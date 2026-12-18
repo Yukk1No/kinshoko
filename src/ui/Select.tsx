@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Select as Base } from "@base-ui/react/select";
 import { Check, ChevronDown } from "kubai-icons-react/line";
+import { ScrollArea } from "./ScrollArea";
 import { Tip } from "./Tip";
 
 export type SelectOption<V extends string = string> = { value: V; label: ReactNode; disabled?: boolean };
@@ -61,25 +62,27 @@ export function Select<V extends string>({
           sideOffset={4}
         >
           <Base.Popup className={`k-popup k-select-popup${fit ? " is-fit" : ""}`}>
-            <Base.List className="k-listbox">
-              {options.map((option) => (
-                <Base.Item
-                  key={option.value}
-                  value={option.value}
-                  disabled={option.disabled}
-                  className="k-item k-option"
-                  data-value={option.value}
-                  data-kubai-trigger
-                >
-                  <span className="k-item-ind" aria-hidden="true">
-                    <Base.ItemIndicator>
-                      <Check size={14} trigger="parent" strokeWidth={1.75} />
-                    </Base.ItemIndicator>
-                  </span>
-                  <Base.ItemText className="k-item-label">{option.label}</Base.ItemText>
-                </Base.Item>
-              ))}
-            </Base.List>
+            <ScrollArea lane="menu">
+              <Base.List className="k-listbox">
+                {options.map((option) => (
+                  <Base.Item
+                    key={option.value}
+                    value={option.value}
+                    disabled={option.disabled}
+                    className="k-item k-option"
+                    data-value={option.value}
+                    data-kubai-trigger
+                  >
+                    <span className="k-item-ind" aria-hidden="true">
+                      <Base.ItemIndicator>
+                        <Check size={14} trigger="parent" strokeWidth={1.75} />
+                      </Base.ItemIndicator>
+                    </span>
+                    <Base.ItemText className="k-item-label">{option.label}</Base.ItemText>
+                  </Base.Item>
+                ))}
+              </Base.List>
+            </ScrollArea>
           </Base.Popup>
         </Base.Positioner>
       </Base.Portal>

@@ -150,6 +150,8 @@ input.k-input {
 .k-listbox.is-embedded {
   width: auto;
   max-height: 240px;
+}
+.k-listbox-frame {
   margin-top: 6px;
 }
 .k-option {
@@ -292,7 +294,7 @@ select.k-select {
     right 10px center;
   background-size: 4px 4px;
 }
-/* Select 的浮层与触发器同宽，自己滚动；里面的列表不再限宽限高。 */
+/* Select 的浮层与触发器同宽、限高；里面的列表在滚动区里滚动（src/ui/ScrollArea.tsx），不再自己限宽限高。 */
 .k-select-popup {
   box-sizing: border-box;
   width: var(--anchor-width);
@@ -307,5 +309,4 @@ select.k-select {
 .k-select-popup .k-listbox {
   width: auto;
   max-height: none;
-  overflow: visible;
 }

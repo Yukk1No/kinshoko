@@ -1,0 +1,95 @@
+import {
+  Children,
+  cloneElement,
+  type CSSProperties,
+  type ReactElement,
+  type Ref,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import { attachScrollbar } from "./scroll/engine";
+
+const FORCED_QUERY = "(forced-colors: active)";
+
+const forcedNow = () => window.matchMedia(FORCED_QUERY).matches;
+function subscribeForced(onChange: () => void) {
+  const query = window.matchMedia(FORCED_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+
+/** Windows 高对比度开着时为真：滚动区还原系统滚动条，不画自绘的。 */
+function useForcedColors(): boolean {
+  return useSyncExternalStore(subscribeForced, forcedNow);
+}
+
+function assign<T>(ref: Ref<T> | undefined, value: T) {
+  if (typeof ref === "function") ref(value);
+  else if (ref) (ref as { current: T }).current = value;
+}
+
+type Viewport = ReactElement<{ ref?: Ref<HTMLElement> }>;
+
+/**
+ * 滚动区（design/ui-system/scroll-area.md）：唯一的子元素是滚动的那个元素，保留它的类名、ref、
+ * 角色与可聚焦；外面套一层定位用的外框，系统滚动条藏起，细滑块叠在外框右缘，不占宽度。
+ *
+ * - `className` 给外框：原来决定这块区域在父布局里多大的规则（flex、宽、百分比最高、边线）写在外框上。
+ * - `lane="menu"`：菜单、下拉、浮层里用。溢出时列表右侧让出一条道，滑块居中，不压在行的高亮上。
+ * - `onBeforeScroll`：拖滑块、点轨道之前调用，让自己接管了滚轮的区域先停下（图片墙的平滑滚轮）。
+ */
+export function ScrollArea({
+  children,
+  className,
+  style,
+  lane = "edge",
+  onBeforeScroll,
+}: {
+  children: Viewport;
+  className?: string;
+  style?: CSSProperties;
+  lane?: "edge" | "menu";
+  onBeforeScroll?: () => void;
+}) {
+  const forced = useForcedColors();
+  const child = Children.only(children);
+  const outer = child.props.ref;
+  const [viewport, setViewport] = useState<HTMLElement | null>(null);
+  const ref = useCallback(
+    (node: HTMLElement | null) => {
+      assign(outer, node);
+      setViewport(node);
+    },
+    [outer],
+  );
+  const frame = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const thumb = useRef<HTMLDivElement>(null);
+  const before = useRef(onBeforeScroll);
+  before.current = onBeforeScroll;
+
+  useLayoutEffect(() => {
+    if (forced || !viewport || !frame.current || !bar.current || !thumb.current) return;
+    return attachScrollbar({
+      frame: frame.current,
+      viewport,
+      bar: bar.current,
+      thumb: thumb.current,
+      beforeScroll: () => before.current?.(),
+    });
+  }, [forced, viewport]);
+
+  return (
+    <div ref={frame} className={className ? `k-scroll ${className}` : "k-scroll"} style={style} data-lane={lane}>
+      {cloneElement(child, { ref, "data-k-scroll-viewport": "" } as Partial<Viewport["props"]>)}
+      {!forced && (
+        <div ref={bar} className="k-scrollbar" aria-hidden="true">
+          <div ref={thumb} className="k-scrollbar-thumb" />
+        </div>
+      )}
+    </div>
+  );
+}

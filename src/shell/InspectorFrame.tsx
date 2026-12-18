@@ -1,6 +1,7 @@
 import { PanelRightClose } from "kubai-icons-react/line";
 import { type CSSProperties, type ReactNode, type Ref, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { ScrollArea } from "../ui/ScrollArea";
 import { Tip } from "../ui/Tip";
 import { WinCtrls } from "../ui/WinCtrls";
 import { InspectorResizer, useInspectorWidth } from "./InspectorResizer";
@@ -102,7 +103,9 @@ export function InspectorFrame({
         <span className="insp-title">{t("inspector.title")}</span>
         {open && <WinCtrls />}
       </header>
-      <div className="insp-body">{children}</div>
+      <ScrollArea className="insp-scroll">
+        <div className="insp-body">{children}</div>
+      </ScrollArea>
     </aside>
   );
 }

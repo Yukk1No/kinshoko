@@ -6,6 +6,7 @@ import { Languages, Plus } from "kubai-icons-react/line";
 import { Tip } from "./Tip";
 import { EmptyState } from "./EmptyState";
 import { isComposingKey } from "./composing";
+import { ScrollArea } from "./ScrollArea";
 
 /** 一个候选。`label` 通常用 `Highlight` 标出匹配的字；`create` 是放在最后的新建项。 */
 export type ComboboxOption = {
@@ -292,16 +293,18 @@ export function Combobox<T extends ComboboxOption>({
       )}
       {embedded ? (
         shown && (
-          <div
-            ref={list}
-            id={listId}
-            role="listbox"
-            aria-label={label}
-            className="k-listbox is-embedded"
-            onMouseDown={(event) => event.preventDefault()}
-          >
-            {content}
-          </div>
+          <ScrollArea lane="menu" className="k-listbox-frame">
+            <div
+              ref={list}
+              id={listId}
+              role="listbox"
+              aria-label={label}
+              className="k-listbox is-embedded"
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              {content}
+            </div>
+          </ScrollArea>
         )
       ) : (
         <Popover.Root open={shown} modal={false}>
@@ -324,7 +327,9 @@ export function Combobox<T extends ComboboxOption>({
                 // 点选时不让输入框失去焦点，列表不会先收起。
                 onMouseDown={(event) => event.preventDefault()}
               >
-                {shown ? content : last.current}
+                <ScrollArea lane="menu">
+                  <div className="k-listbox-scroll">{shown ? content : last.current}</div>
+                </ScrollArea>
               </Popover.Popup>
             </Popover.Positioner>
           </Popover.Portal>

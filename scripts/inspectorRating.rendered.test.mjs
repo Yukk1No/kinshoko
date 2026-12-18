@@ -15,6 +15,7 @@ const STYLES = appStyles(
     "src/styles/tokens-materials.css",
     "src/styles/base.css",
     "src/ui/ui.css",
+    "src/ui/scroll-area.css",
     "src/shell/inspector.css",
   ],
   { inlineFonts: true },
@@ -136,7 +137,7 @@ async function render({ width, lang, labels, title, tags = [], sweepWidths = fal
       ${inspectorHeight ? `.inspector { height: ${inspectorHeight}px; }` : ".insp-body { overflow-y: scroll; }"}`;
   const page = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="rating.css"><pre id="geometry"></pre>
         <section class="inspector" lang="${lang}" style="--inspector-width:${width}px">
-          <div class="insp-body"><dl class="insp-props k-tags">
+          <div class="k-scroll insp-scroll"><div class="insp-body" data-k-scroll-viewport><dl class="insp-props k-tags">
             ${tags.map((tag) => `<div class="insp-prop"><dt>${tag}</dt><dd><ul class="tag-list k-tag-chips"><li>Sample</li></ul></dd></div>`).join("")}
             <div class="insp-prop is-rating"><dt>${title}</dt><dd>
               <div class="insp-rate-slot"><div class="k-seg insp-rate">
@@ -151,7 +152,7 @@ async function render({ width, lang, labels, title, tags = [], sweepWidths = fal
                   .join("")}
               </div></div>
             </dd></div>
-          </dl></div>
+          </dl></div></div>
         </section>
       <script>
         document.fonts.ready.then(() => {

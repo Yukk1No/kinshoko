@@ -19,6 +19,7 @@ import { Menu as BaseMenu } from "@base-ui/react/menu";
 import { Check, ChevronRight } from "kubai-icons-react/line";
 import { CascadeController, menuDebugEnabled } from "./menu/cascade";
 import { menuMotionVars } from "./menu/timing";
+import { ScrollArea } from "./ScrollArea";
 
 /**
  * Shared Base UI menu parts with the project styling (design/ui-system/components.md, 菜单).
@@ -122,7 +123,9 @@ function Level({
           {title}
         </div>
       )}
-      {children}
+      <ScrollArea lane="menu">
+        <div className="k-menu-list">{children}</div>
+      </ScrollArea>
     </BaseMenu.Popup>
   );
 }

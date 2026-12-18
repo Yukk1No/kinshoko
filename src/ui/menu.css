@@ -18,6 +18,12 @@
     box-shadow var(--menu-theme-fade),
     color var(--menu-theme-fade);
 }
+/* 菜单行在滚动区（src/ui/ScrollArea.tsx）的视口里，按同样的间距竖排。 */
+.k-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
 .k-popup[data-k-level] [role="group"] {
   display: flex;
   flex-direction: column;

@@ -11,6 +11,7 @@
 @import "../ui/ui-dock.css" layer(ui);
 @import "../ui/menu.css" layer(ui);
 @import "../ui/fields.css" layer(ui);
+@import "../ui/scroll-area.css" layer(ui);
 
 /* feature：框选与菜单窗口本身。 */
 @import "../desktop/capture.css" layer(feature);
