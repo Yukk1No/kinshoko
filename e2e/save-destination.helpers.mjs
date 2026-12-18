@@ -252,7 +252,7 @@ export function importUi(app, { until }) {
     await readyClick("//*[@role='menu' and @aria-label='图库']//*[@role='menuitem' and normalize-space()='新建图库…']");
     await app.session.type("//label[contains(.,'图库名称')]/input", name);
     await pick(parent);
-    await readyClick("//button[normalize-space()='选择存放位置…']");
+    await readyClick("//button[@aria-label='选择存放位置' or @aria-label='更换存放位置']");
     await readyClick("//button[normalize-space()='新建图库']");
   };
   return {

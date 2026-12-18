@@ -160,6 +160,7 @@ export function ShareImportDialog({
         }
       />
       <NewLibraryFields
+        labels={{ name: t("newName") }}
         value={{ name, parent }}
         picking={picking}
         disabled={busy || !preview}

@@ -75,6 +75,7 @@ it("升级提示不挡操作，稍后或 Esc 退出后仍能从管理图库找�
   expect(
     screen.getByRole("dialog", { description: /升级前会在原处备份图库信息.*升级后旧版软件可能无法打开图库/ }),
   ).toBe(single);
+  expect(within(single).getByText("升级后旧版软件可能无法打开图库").querySelector(".k-warn-icon")).toBeTruthy();
   expect(within(single).getByText(old.name).parentElement?.textContent).toBe(old.name + old.root);
   fireEvent.keyDown(single, { key: "Escape" });
   await waitFor(() => expect(activeWizard()).toBeNull());
@@ -147,7 +148,7 @@ it("移动前可以改文件夹名，核对失败时保留输入，重试后才�
   expect(within(review.getByRole("group", { name: "原位置" })).getByText(ready.root)).toBeTruthy();
   expect((review.getByRole("button", { name: "移动图库" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(review.getByRole("textbox", { name: "文件夹名" }), { target: { value: "Reference" } });
-  fireEvent.click(review.getByRole("button", { name: "选择存放位置…" }));
+  fireEvent.click(review.getByRole("button", { name: "选择存放位置" }));
   expect(await review.findByText(moved.root)).toBeTruthy();
   expect(api.calls("move_library")).toHaveLength(0);
   fireEvent.click(review.getByRole("button", { name: "移动图库" }));
@@ -184,7 +185,7 @@ it("复制时显示完整新位置，Esc 不打断复制，取消只发给这一
   fireEvent.click(await list.findByRole("button", { name: "移动 工作图库" }));
   const dialog = await screen.findByRole("dialog", { name: "移动图库" });
   const review = within(dialog);
-  fireEvent.click(review.getByRole("button", { name: "选择存放位置…" }));
+  fireEvent.click(review.getByRole("button", { name: "选择存放位置" }));
   const target = parent + "\\工作图库";
   expect(await review.findByText(target)).toBeTruthy();
   fireEvent.click(review.getByRole("button", { name: "移动图库" }));
@@ -227,7 +228,7 @@ it("已复制但切换失败时只让用户关闭，不会对已有副本重复�
   const list = await manage();
   fireEvent.click(await list.findByRole("button", { name: "移动 工作图库" }));
   const review = within(await screen.findByRole("dialog", { name: "移动图库" }));
-  fireEvent.click(review.getByRole("button", { name: "选择存放位置…" }));
+  fireEvent.click(review.getByRole("button", { name: "选择存放位置" }));
   const target = parent + "\\工作图库";
   await review.findByText(target);
   fireEvent.click(review.getByRole("button", { name: "移动图库" }));

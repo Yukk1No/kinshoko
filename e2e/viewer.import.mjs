@@ -9,7 +9,11 @@ export async function createAndImport({ wd, until, find, click, exec, check, bas
   await wd("POST", `${base}/element/${name}/clear`, {});
   await wd("POST", `${base}/element/${name}/value`, { text: "原图查看器验证" });
   await exec("window.__KINSHOKO_TEST_PICKS__ = [arguments[0]]", [parent]);
-  await click("选择存放位置…");
+  await wd(
+    "POST",
+    `${base}/element/${await find("//button[@aria-label='选择存放位置' or @aria-label='更换存放位置']")}/click`,
+    {},
+  );
   await click("新建图库");
   // #113: no current library in the UI (ADR-0008); the new library shows up as a sidebar group head “名称（N 张）”.
   await until("打开图库", () =>

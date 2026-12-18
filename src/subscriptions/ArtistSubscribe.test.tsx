@@ -269,7 +269,7 @@ describe("订阅画师", () => {
     const create = await screen.findByRole("dialog", { name: "新建图库" });
     fireEvent.change(within(create).getByLabelText("图库名称"), { target: { value: "画师新作" } });
     window.__KINSHOKO_TEST_PICKS__ = ["D:/参考"];
-    fireEvent.click(within(create).getByRole("button", { name: "选择存放位置…" }));
+    fireEvent.click(within(create).getByRole("button", { name: /^(选择|更换)存放位置$/ }));
     expect(await within(create).findByText("D:/参考\\画师新作")).toBeTruthy();
     fireEvent.click(within(create).getByRole("button", { name: "新建图库" }));
 
@@ -316,7 +316,7 @@ describe("订阅画师", () => {
     await chooseOption(within(dialog).getByRole("combobox", { name: "图库" }), "新建图库…");
     const create = await screen.findByRole("dialog", { name: "新建图库" });
     window.__KINSHOKO_TEST_PICKS__ = ["D:/参考"];
-    fireEvent.click(within(create).getByRole("button", { name: "选择存放位置…" }));
+    fireEvent.click(within(create).getByRole("button", { name: /^(选择|更换)存放位置$/ }));
     await within(create).findByText("D:/参考\\我的参考");
     fireEvent.click(within(create).getByRole("button", { name: "新建图库" }));
     await waitFor(() => expect(subscribe.disabled).toBe(false));

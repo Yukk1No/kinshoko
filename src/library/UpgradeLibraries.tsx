@@ -5,6 +5,7 @@ import { upgradeLibrary } from "../ipc";
 import { errorText } from "../ipc/commandError";
 import { CheckItem, CheckList } from "../ui/Checkbox";
 import { DialogShell } from "../ui/DialogShell";
+import { WarnIcon } from "../ui/WarnIcon";
 import { MaintenanceError } from "./MaintenanceError";
 
 type Outcome = { done: true } | { done: false; error: string };
@@ -75,7 +76,10 @@ export function UpgradeLibraries({
         <>
           {t("backup")}
           <br />
-          {t("compatibility")}
+          <span className="k-list-desc is-warn">
+            <WarnIcon />
+            {t("compatibility")}
+          </span>
         </>
       }
       footer={

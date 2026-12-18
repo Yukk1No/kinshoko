@@ -30,8 +30,9 @@ const settingsPreview = { fingerprint: "f1", safeMode: true };
 
 async function chooseLocation() {
   window.__KINSHOKO_TEST_PICKS__ = ["D:/图库"];
-  fireEvent.click(screen.getByRole("button", { name: "选择…" }));
+  fireEvent.click(screen.getByRole("button", { name: "选择存放位置" }));
   await screen.findByText("D:/图库");
+  expect(screen.getByRole("button", { name: "更换存放位置" }).textContent).toBe("更换…");
 }
 
 /** 名字由后端异步算好后「恢复」才可点。 */
@@ -52,6 +53,20 @@ describe("从备份文件恢复", () => {
       snapshot: { ...view().preview.snapshot, libraries: [], groups: [unnamed] },
       groupLibraries: [unnamedDetails],
     },
+  });
+
+  it("存放位置在勾选列表前，进入后先聚焦选择按钮，单独恢复偏好设置不需要位置", async () => {
+    fakeBackend.typed({ plan_restore_names: planNames() });
+    render(<BackupFileRestore view={view({ settingsDefault: true })} onClose={vi.fn()} />);
+    const choose = screen.getByRole("button", { name: "选择存放位置" });
+    const boxes = screen.getAllByRole("checkbox");
+    expect(choose.compareDocumentPosition(boxes[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(choose));
+    for (const box of boxes) {
+      if (box !== screen.getByRole("checkbox", { name: "随这份备份恢复" })) fireEvent.click(box);
+    }
+    expect(screen.queryByRole("group", { name: "存放位置" })).toBeNull();
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "恢复" }).disabled).toBe(false);
   });
 
   it("用新建时间标注没有名称的参考组", async () => {
@@ -138,6 +153,7 @@ describe("从备份文件恢复", () => {
     await screen.findByText("还需图库「练习」");
     for (const name of ["带上图库", "跳过此组", "重命名：场景参考"]) {
       const action = screen.getByRole("button", { name });
+      expect(action.classList.contains("is-reveal")).toBe(false);
       expect(action.querySelector("svg")).not.toBeNull();
       expect(action.closest("label, .k-check-below")).toBeNull();
     }
@@ -350,6 +366,26 @@ describe("从备份文件恢复", () => {
     ]);
   });
 
+  it("有多个图库副本时，打开按钮标出实际打开的图库", () => {
+    fakeBackend.typed({ plan_restore_names: planNames() });
+    const copies = {
+      libraries: [
+        { id: "A2", name: "场景参考" },
+        { id: "B2", name: "练习" },
+      ],
+      groups: [],
+    };
+    render(<BackupFileRestore view={view({ copies })} onClose={vi.fn()} />);
+    const opened: string[] = [];
+    const stop = registerLibraryOpener((id) => opened.push(id));
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "打开「场景参考」" }));
+      expect(opened).toEqual(["A2"]);
+    } finally {
+      stop();
+    }
+  });
+
   it("这份备份恢复过时先问：打开已有的副本，或另建一份", async () => {
     fakeBackend.typed({ plan_restore_names: planNames() });
     const opened: string[] = [];
@@ -358,7 +394,7 @@ describe("从备份文件恢复", () => {
     const copies = { libraries: [{ id: "A2", name: "场景参考（恢复）" }], groups: [] };
     const first = render(<BackupFileRestore view={view({ copies })} onClose={onClose} />);
     expect(screen.getByText("这份备份已经恢复过：场景参考（恢复）")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "打开" }));
+    fireEvent.click(screen.getByRole("button", { name: "打开图库" }));
     expect(opened).toEqual(["A2"]);
     expect(onClose).toHaveBeenCalledTimes(1);
     first.unmount();
@@ -370,7 +406,6 @@ describe("从备份文件恢复", () => {
     expect(another.classList.contains("is-primary")).toBe(true);
     another.focus();
     fireEvent.click(another);
-    // 按钮被换掉后，焦点交给下一步：勾选列表的第一项。
-    expect(document.activeElement).toBe(screen.getByRole("checkbox", { name: "场景参考" }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "选择存放位置" }));
   });
 });

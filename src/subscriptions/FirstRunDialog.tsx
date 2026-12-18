@@ -40,15 +40,15 @@ export function FirstRunDialog({
   const { t } = useTranslation("subscriptions");
   const points = [
     {
-      icon: <Info size={16} strokeWidth={1.75} trigger="none" />,
-      title: t("firstRun.unofficialTitle"),
-      body: t("firstRun.unofficialBody"),
-    },
-    {
       icon: <TriangleAlert size={16} strokeWidth={1.75} trigger="none" />,
       title: t("firstRun.accountTitle"),
       body: t("firstRun.accountBody"),
       warn: true,
+    },
+    {
+      icon: <Info size={16} strokeWidth={1.75} trigger="none" />,
+      title: t("firstRun.unofficialTitle"),
+      body: t("firstRun.unofficialBody"),
     },
     {
       icon: <Clock size={16} strokeWidth={1.75} trigger="none" />,

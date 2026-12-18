@@ -24,7 +24,7 @@ import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
 import { RestoreResult, stampText } from "../settings/Backup";
 import { rememberViewerBackground } from "../viewer/background";
-import { openRestoredLibrary } from "./kinshokoFile";
+import { OpenRestoredCopy } from "./OpenRestoredCopy";
 import { RestoreProgress } from "./RestoreProgress";
 import { isErrorCode } from "../ipc/commandError";
 
@@ -49,6 +49,7 @@ export function BackupFileRestore({
   restoreSettings?: RestoreSettings;
 }) {
   const { t } = useTranslation("backup", { keyPrefix: "file" });
+  const { t: locationText } = useTranslation("library", { keyPrefix: "create" });
   const ids = useId();
   const { preview, copies } = view;
   const { snapshot } = preview;
@@ -64,6 +65,7 @@ export function BackupFileRestore({
   const [error, setError] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<ApplicationSettingsPreview | null>(null);
   const [done, setDone] = useState<Done | null>(null);
+  const chooser = useRef<HTMLButtonElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
   // 偏好设置直接从备份文件里的那一段读，不另存文件。
   const settingsSource: SettingsSource = { kind: "backupFile", path: view.path, packageId: preview.packageId };
@@ -203,26 +205,15 @@ export function BackupFileRestore({
       <button type="button" className="k-btn" onClick={onClose}>
         <span className="k-label">{t("cancel")}</span>
       </button>
-      {copies.libraries.length > 0 && (
-        <button
-          type="button"
-          className="k-btn"
-          onClick={() => {
-            if (openRestoredLibrary(copies.libraries[0].id)) onClose();
-            else setError(t("openUnavailable"));
-          }}
-        >
-          <span className="k-label">{t("openCopy")}</span>
-        </button>
-      )}
+      <OpenRestoredCopy libraries={copies.libraries} onClose={onClose} onError={setError} />
       <button
         type="button"
         className="k-btn is-primary"
         onClick={(e) => {
-          // 这个按钮会被换掉：焦点交给下一步，勾选列表的第一项。
+          // 这个按钮会被换掉，下一步先选存放位置；只恢复偏好设置时直接勾选。
           const dialog = e.currentTarget.closest<HTMLElement>(".k-dialog");
           flushSync(() => setAskCopies(false));
-          dialog?.querySelector<HTMLElement>('[role="checkbox"]')?.focus();
+          (chooser.current ?? dialog?.querySelector<HTMLElement>('[role="checkbox"]'))?.focus();
         }}
       >
         <span className="k-label">{t("newCopy")}</span>
@@ -250,6 +241,7 @@ export function BackupFileRestore({
       onOpenChange={(open) => {
         if (!open && !busy) onClose();
       }}
+      initialFocus={!askCopies && content && !into ? chooser : undefined}
       className="backup-file-dialog"
       footer={footer}
     >
@@ -261,6 +253,29 @@ export function BackupFileRestore({
         </p>
       ) : (
         <>
+          {content && (
+            <div className="k-field" role="group" aria-labelledby={`${ids}-into`}>
+              <span className="k-section-label" id={`${ids}-into`}>
+                {t("into")}
+              </span>
+              <div className={`create-library-path${into ? " is-set" : ""}`}>
+                <FolderOpen size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />
+                <Tip label={into ?? ""} align="start">
+                  <span className="create-library-path-text">{into ?? locationText("notChosen")}</span>
+                </Tip>
+                <button
+                  ref={chooser}
+                  aria-label={into ? locationText("changeLocation") : locationText("chooseLocation")}
+                  type="button"
+                  className="k-btn is-sm is-quiet"
+                  disabled={busy}
+                  onClick={() => void choose()}
+                >
+                  <span className="k-label">{into ? locationText("change") : locationText("choose")}</span>
+                </button>
+              </div>
+            </div>
+          )}
           {snapshot.libraries.length > 0 && (
             <CheckList label={t("libraries")} disabled={busy}>
               {snapshot.libraries.map((l) => {
@@ -275,7 +290,6 @@ export function BackupFileRestore({
                       !state.editing && (
                         <CheckAction
                           icon={Pencil}
-                          reveal
                           tip={t("renameShort")}
                           label={t("rename", { name: l.name })}
                           onClick={() =>
@@ -372,22 +386,6 @@ export function BackupFileRestore({
                 {t("settingsItem")}
               </CheckItem>
             </CheckList>
-          )}
-          {content && (
-            <div className="k-field" role="group" aria-labelledby={`${ids}-into`}>
-              <span className="k-section-label" id={`${ids}-into`}>
-                {t("into")}
-              </span>
-              <div className={`create-library-path${into ? " is-set" : ""}`}>
-                <FolderOpen size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />
-                <Tip label={into ?? ""} align="start">
-                  <span className="create-library-path-text">{into ?? t("notChosen")}</span>
-                </Tip>
-                <button type="button" className="k-btn is-sm is-quiet" disabled={busy} onClick={() => void choose()}>
-                  <span className="k-label">{into ? t("change") : t("choose")}</span>
-                </button>
-              </div>
-            </div>
           )}
           {preview.skippedSections.length > 0 && <p className="k-list-desc">{t("skipped")}</p>}
           {busy && (

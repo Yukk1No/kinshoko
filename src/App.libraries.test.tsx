@@ -190,7 +190,7 @@ describe("主窗口", () => {
     expect(document.querySelector('[data-id="a"]')).toBeTruthy();
     expect(document.querySelector(".library-start-content")).toBeNull();
     window.__KINSHOKO_TEST_PICKS__ = ["D:\\新"];
-    fireEvent.click(within(dialog).getByRole("button", { name: "选择存放位置…" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: /^(选择|更换)存放位置$/ }));
     expect(await within(dialog).findByText("D:\\新\\我的参考")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "新建图库" }));
 
@@ -277,9 +277,12 @@ describe("主窗口", () => {
     });
     expect((screen.getByRole("button", { name: "新建图库" }) as HTMLButtonElement).disabled).toBe(true);
     window.__KINSHOKO_TEST_PICKS__ = ["D:\\参考"];
-    fireEvent.click(
-      within(screen.getByRole("group", { name: "存放位置" })).getByRole("button", { name: "选择存放位置…" }),
-    );
+    const choose = within(screen.getByRole("group", { name: "存放位置" })).getByRole("button", {
+      name: "选择存放位置",
+    });
+    expect(screen.getByText("还没选")).toBeTruthy();
+    expect(choose.textContent).toBe("选择…");
+    fireEvent.click(choose);
     expect(await screen.findByText("D:\\参考\\工作参考")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "新建图库" }));
 
@@ -327,7 +330,8 @@ describe("主窗口", () => {
     const submit = dialog.getByRole<HTMLButtonElement>("button", { name: "新建图库" });
     expect(submit.disabled).toBe(false);
 
-    const chooser = dialog.getByRole<HTMLButtonElement>("button", { name: "选择存放位置…" });
+    const chooser = dialog.getByRole<HTMLButtonElement>("button", { name: "更换存放位置" });
+    expect(chooser.textContent).toBe("更换…");
     act(() => chooser.focus());
     expect(document.activeElement).toBe(chooser);
     fireEvent.click(chooser);
