@@ -78,6 +78,11 @@ function step(area: Area, now: number, dt: number): boolean {
   const track = Math.max(client - 2 * TRACK_END, 0);
   const overflow = content > client + 1;
   toggle(root, "overflow", overflow);
+  // 不溢出时命中区整个拿掉，指针离开的事件可能等不到。
+  if (!overflow && area.hover) {
+    area.hover = false;
+    toggle(root, "hover", false);
+  }
   const target = thumbLength({ client, content, track });
   const length = area.length === null || reducedNow() || !overflow ? target : easeLength(area.length, target, dt);
   area.length = length;
