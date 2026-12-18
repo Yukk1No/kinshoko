@@ -181,10 +181,8 @@
 .k-dialog.k-import-dialog.is-wide {
   width: min(640px, calc(100vw - 48px));
 }
-/* ---- 对象摘要块（ObjectSummary）：图标、名称、一行事实、一行警告，一块底色 ----
-   k-import-summary、k-big-tag-icon 是导入计划对话框（ImportBarParts）还在用的旧类名，那边换成 ObjectSummary 后删去。 */
-.k-object-summary,
-.k-import-summary {
+/* ---- 对象摘要块（ObjectSummary）：图标、名称、一行事实、一行警告，一块底色 ---- */
+.k-object-summary {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -194,8 +192,7 @@
   background: var(--surface-2);
 }
 /* 外圆角 12 减去 12 的内边距为 0，取最小档 4 */
-.k-object-summary-icon,
-.k-big-tag-icon {
+.k-object-summary-icon {
   display: grid;
   flex: none;
   place-items: center;
