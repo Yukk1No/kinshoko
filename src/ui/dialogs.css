@@ -25,29 +25,31 @@
 .legacy-name-migration > .k-dialog-foot > .k-link:disabled {
   box-shadow: var(--btn-lift-disabled);
 }
-/* ---- Radio cards (import target, old-name wizard) ---- */
+/* ---- Radio rows (import target, old-name wizard) ---- */
 .k-radio-cards {
   display: flex;
   flex-direction: column;
-  gap: 8px;
 }
 .k-radio-card {
+  --radio-gap: 10px;
   position: relative;
   display: flex;
-  gap: 10px;
-  padding: 12px;
-  border-radius: var(--r);
-  box-shadow: inset 0 0 0 1px var(--line-2);
+  gap: var(--radio-gap);
+  padding-block: 10px;
   cursor: pointer;
-  transition:
-    background var(--t-fast),
-    box-shadow var(--t-fast);
+  transition: background var(--t-fast);
+}
+.k-radio-card + .k-radio-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto calc(16px + var(--radio-gap));
+  height: 1px;
+  background: var(--line);
 }
 .k-radio-card:hover {
   background: var(--hover);
 }
 .k-radio-card.is-on {
-  box-shadow: inset 0 0 0 1.5px var(--accent);
   background: var(--accent-soft);
 }
 .k-radio-card input[type="radio"] {

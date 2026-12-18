@@ -140,11 +140,16 @@
   align-items: center;
   gap: 8px;
   min-width: 0;
-  height: 32px;
-  padding: 0 4px 0 12px;
-  border-radius: var(--r);
+  --path-radius: var(--r);
+  --path-gap: calc((var(--h) - var(--h-sm)) / 2);
+  min-height: var(--h);
+  padding: var(--path-gap) var(--path-gap) var(--path-gap) 12px;
+  border-radius: var(--path-radius);
   background: var(--sunken);
   color: var(--ink-2);
+}
+.create-library-path > .k-btn {
+  border-radius: calc(var(--path-radius) - var(--path-gap));
 }
 .create-library-path.is-set {
   color: var(--ink);
@@ -179,8 +184,8 @@
   gap: 8px;
 }
 .create-library-path.is-compact {
+  --path-radius: var(--r-s);
   padding-left: 10px;
-  border-radius: var(--r-s);
   background: var(--surface-2);
   color: var(--ink-3);
 }
@@ -205,19 +210,11 @@
 .library-maintenance .k-dialog-foot {
   margin: 0;
 }
-.library-maintenance .k-check-below {
-  margin-top: 2px;
-}
 .library-maintenance .k-list-desc {
   line-height: 18px;
   user-select: text;
 }
 
-.library-maintenance .create-library-path {
-  height: auto;
-  min-height: 32px;
-  padding-block: 5px;
-}
 .library-maintenance .create-library-path-text {
   white-space: normal;
   overflow-wrap: anywhere;
