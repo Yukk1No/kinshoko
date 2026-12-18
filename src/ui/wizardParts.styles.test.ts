@@ -31,6 +31,15 @@ it("单选行之间用细线，选中只加底色", () => {
   expect(cssRule(dialogs, ".k-radio-card + .k-radio-card::before").height).toBe("1px");
 });
 
+it("未选的单选圈与勾选框空框同一圈 --ink-3，去掉卡片边框后仍过 3:1", () => {
+  const flat = (value: string | undefined) => value?.replace(/\s+/g, " ");
+  const radio = cssRule(dialogs, '.k-radio-card input[type="radio"]');
+  const box = cssRule(ui, ".k-checkbox");
+  expect(flat(radio["box-shadow"])).toBe(flat(box["box-shadow"]));
+  expect(radio.background).toBe(box.background);
+  expect(flat(box["box-shadow"])).toContain("var(--ink-3)");
+});
+
 it("移动图库的位置随容器宽度从一栏变两栏，路径和按钮可以换行", () => {
   expect(cssRule(welcome, ".move-fields")["container-type"]).toBe("inline-size");
   expect(welcome).toMatch(
