@@ -217,6 +217,17 @@
   width: 40px;
   height: 40px;
 }
+.k-list.eagle-libraries {
+  box-shadow: none;
+  border-radius: 0;
+}
+.eagle-libraries > .k-list-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  padding-inline: 0;
+  border-top: 0;
+  overflow-wrap: anywhere;
+}
 .k-import-dialog .k-list {
   max-height: 260px;
   overflow: auto;

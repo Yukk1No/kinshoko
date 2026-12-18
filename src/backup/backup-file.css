@@ -3,6 +3,9 @@
 .k-dialog.backup-file-dialog {
   width: min(480px, calc(100vw - 48px));
 }
+.backup-file-secondary > legend.k-section-label {
+  font-weight: 400;
+}
 /* 改的名字重名：勾选项第二行里另起一行，排在输入框或“将新建”那一行下面。 */
 .backup-file-taken {
   flex-basis: 100%;

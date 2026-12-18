@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ReactNode, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PackageProgress } from "../bindings/PackageProgress";
 import type { RegisteredLibrary } from "../bindings/RegisteredLibrary";
@@ -20,6 +20,7 @@ export function MoveLibrary({
   onMoved: (library: RegisteredLibrary) => void;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "maintenance" });
+  const originalId = useId();
   const [name, setName] = useState(library.name);
   const [parent, setParent] = useState<string | null>(null);
   const [picking, setPicking] = useState(false);
@@ -67,6 +68,25 @@ export function MoveLibrary({
       setError({ message: errorText(failure) });
     });
   }
+  function locations(target: ReactNode) {
+    return (
+      <div className="move-fields">
+        <div className="move-locations">
+          <div className="k-field" role="group" aria-labelledby={originalId}>
+            <span className="k-section-label" id={originalId}>
+              {t("original")}
+            </span>
+            <div className="library-identity">
+              <span className="k-list-title">{library.name}</span>
+              <span className="k-list-desc">{library.root}</span>
+            </div>
+          </div>
+          {target}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <DialogShell
       open
@@ -105,16 +125,12 @@ export function MoveLibrary({
         </>
       }
     >
-      <div className="k-field">
-        <span className="k-section-label">{t("original")}</span>
-        <span className="k-list-title">{library.name}</span>
-        <span className="k-list-desc">{library.root}</span>
-      </div>
-      {!job && !error?.copied && (
+      {!job && !error?.copied ? (
         <NewLibraryFields
           value={{ name, parent }}
           disabled={busy}
           picking={picking}
+          renderLocation={locations}
           labels={{ name: t("folder"), location: t("target") }}
           onNameChange={(value) => {
             setName(value);
@@ -122,28 +138,29 @@ export function MoveLibrary({
           }}
           onChoose={() => void choose()}
         />
-      )}
-      {(job || error?.copied) && (
-        <div className="k-field">
-          <span className="k-section-label">{t("target")}</span>
-          <span className="k-list-desc">{parent && libraryFolderPreview(parent, name.trim())}</span>
-          {job && (
-            <>
-              <span role="status">{switching ? t("switching") : t("moving")}</span>
-              <progress
-                className="k-task-progress"
-                aria-label={t("moving")}
-                max={progress?.totalBytes ?? 1}
-                value={progress?.doneBytes}
-              />
-              {progress && (
-                <span className="k-list-meta">
-                  {formatBytes(progress.doneBytes)} / {formatBytes(progress.totalBytes)}
-                </span>
-              )}
-            </>
-          )}
-        </div>
+      ) : (
+        locations(
+          <div className="k-field">
+            <span className="k-section-label">{t("target")}</span>
+            <span className="k-list-desc">{parent && libraryFolderPreview(parent, name.trim())}</span>
+            {job && (
+              <>
+                <span role="status">{switching ? t("switching") : t("moving")}</span>
+                <progress
+                  className="k-task-progress"
+                  aria-label={t("moving")}
+                  max={progress?.totalBytes ?? 1}
+                  value={progress?.doneBytes}
+                />
+                {progress && (
+                  <span className="k-list-meta">
+                    {formatBytes(progress.doneBytes)} / {formatBytes(progress.totalBytes)}
+                  </span>
+                )}
+              </>
+            )}
+          </div>,
+        )
       )}
       {!error?.copied && <p className="k-list-desc">{t("keep")}</p>}
       {error && <MaintenanceError message={error.message} />}

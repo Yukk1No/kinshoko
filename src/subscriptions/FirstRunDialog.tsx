@@ -97,7 +97,7 @@ export function FirstRunDialog({
       }
     >
       <span className="sr-only">{t("unofficial")}</span>
-      <ul className="subs-first-run-points">
+      <ul className="subs-first-run-points k-text-dividers">
         {points.map((p) => (
           <li key={p.title} className={p.warn ? "is-warn" : undefined}>
             <span className="subs-first-run-icon" aria-hidden="true">

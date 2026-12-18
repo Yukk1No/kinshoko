@@ -324,7 +324,7 @@ export function BackupFileRestore({
             </CheckList>
           )}
           {snapshot.groups.length > 0 && (
-            <CheckList label={t("groups")} disabled={busy}>
+            <CheckList className="backup-file-secondary" label={t("groups")} disabled={busy}>
               {snapshot.groups.map((g) => {
                 const lacking = missing.get(g.id);
                 const createdAt = preview.groupLibraries.find(({ group }) => group === g.id)?.createdAt;
@@ -367,7 +367,7 @@ export function BackupFileRestore({
             </CheckList>
           )}
           {preview.settings && (
-            <CheckList label={t("settings")} disabled={busy}>
+            <CheckList className="backup-file-secondary" label={t("settings")} disabled={busy}>
               <CheckItem checked={settings} onCheckedChange={setSettings}>
                 {t("settingsItem")}
               </CheckItem>

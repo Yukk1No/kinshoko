@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { DialogShell } from "../ui/DialogShell";
 import { ChevronLeft, FolderOpen } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
@@ -29,6 +29,7 @@ export function NewLibraryFields({
   disabled,
   compact = false,
   labels,
+  renderLocation,
 }: {
   value: NewLibraryDraft;
   onNameChange: (name: string) => void;
@@ -37,6 +38,7 @@ export function NewLibraryFields({
   disabled?: boolean;
   compact?: boolean;
   labels?: { name: string; location: string };
+  renderLocation?: (field: ReactNode) => ReactNode;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "create" });
   const ids = useId();
@@ -70,6 +72,22 @@ export function NewLibraryFields({
         </div>
       </div>
     );
+  const location = (
+    <div className="k-field" role="group" aria-labelledby={`${ids}-loc`}>
+      <span className="k-section-label" id={`${ids}-loc`}>
+        {labels?.location ?? t("location")}
+      </span>
+      <div className={`create-library-path${value.parent ? " is-set" : ""}`}>
+        <FolderOpen size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />
+        <Tip label={value.parent ? path : null} align="start">
+          <span className="create-library-path-text">{path}</span>
+        </Tip>
+        <button ref={chooser} type="button" className="k-btn is-sm is-quiet" disabled={disabled} onClick={onChoose}>
+          <span className="k-label">{chooseLabel}</span>
+        </button>
+      </div>
+    </div>
+  );
   return (
     <>
       <label className="k-field">
@@ -81,20 +99,7 @@ export function NewLibraryFields({
           onChange={(e) => onNameChange(e.target.value)}
         />
       </label>
-      <div className="k-field" role="group" aria-labelledby={`${ids}-loc`}>
-        <span className="k-section-label" id={`${ids}-loc`}>
-          {labels?.location ?? t("location")}
-        </span>
-        <div className={`create-library-path${value.parent ? " is-set" : ""}`}>
-          <FolderOpen size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />
-          <Tip label={value.parent ? path : null} align="start">
-            <span className="create-library-path-text">{path}</span>
-          </Tip>
-          <button ref={chooser} type="button" className="k-btn is-sm is-quiet" disabled={disabled} onClick={onChoose}>
-            <span className="k-label">{chooseLabel}</span>
-          </button>
-        </div>
-      </div>
+      {renderLocation ? renderLocation(location) : location}
     </>
   );
 }
