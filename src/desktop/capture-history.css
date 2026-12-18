@@ -1,13 +1,11 @@
 /* 截图（#62 / #149）与参考组（#66）侧栏面板（#98）。标题在侧栏标题行，面板只放内容。 */
 
-/* 参考组面板：滚动区，左右 10 px 与标题行对齐（scripts/deskCard.layout.test.mjs 用这条规则量参考组卡片）。 */
+/* 参考组面板只做外框，自己不滚：名单与读不出来的原因都在里面的滚动区里（desk-groups.css）。 */
 .reference-groups {
   display: flex;
   flex-direction: column;
-  gap: 10px;
   min-width: 0;
-  padding: 4px 10px 16px;
-  overflow-y: auto;
+  overflow: hidden;
   color: var(--ink);
 }
 

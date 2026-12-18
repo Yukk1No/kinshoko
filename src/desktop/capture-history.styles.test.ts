@@ -158,14 +158,12 @@ describe("截图侧栏：卡上的小控件", () => {
 });
 
 describe("截图侧栏：旧规则", () => {
-  it("参考组面板的滚动区原样保留（scripts/deskCard.layout.test.mjs 用它量参考组卡片）", () => {
+  it("参考组面板只做外框，自己不滚：名单与读不出来的原因都在里面的滚动区里", () => {
     expect(cssRule(css, ".reference-groups")).toEqual({
       display: "flex",
       "flex-direction": "column",
-      gap: "10px",
       "min-width": "0",
-      padding: "4px 10px 16px",
-      "overflow-y": "auto",
+      overflow: "hidden",
       color: "var(--ink)",
     });
   });

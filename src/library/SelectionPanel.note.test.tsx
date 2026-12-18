@@ -34,6 +34,14 @@ describe("选中一张图：备注防丢与快捷保存（#717）", () => {
     return calls;
   }
 
+  it("备注框在滚动区里滚：写长了出细滑块，不出系统滚动条", async () => {
+    noteBackend({ img: detail({}) });
+    renderPanel();
+    const box = await screen.findByRole("textbox", { name: "备注" });
+    expect(box.hasAttribute("data-k-scroll-viewport")).toBe(true);
+    expect(box.parentElement!.matches(".k-scroll.insp-note-area")).toBe(true);
+  });
+
   it("Ctrl+Enter 立即保存备注且随后失焦不重复提交", async () => {
     const calls = noteBackend({ img: detail({}) });
     renderPanel();

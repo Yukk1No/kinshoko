@@ -7,7 +7,7 @@
 .sidebar {
   width: 220px;
   flex-shrink: 0;
-  overflow-y: auto;
+  overflow: hidden;
   padding: 8px;
   border-right: 1px solid var(--line);
   display: flex;
@@ -20,16 +20,6 @@
   width: 237px;
   flex: 1;
   min-height: 0;
-}
-
-.sidebar-slot .selection {
-  box-sizing: border-box;
-  width: 237px;
-  max-height: 50%;
-  overflow: auto;
-  flex-shrink: 0;
-  border-top: 1px solid var(--line);
-  border-right: 1px solid var(--line);
 }
 
 .sidebar-count {
@@ -45,17 +35,6 @@
 
 .sidebar-tree .sidebar-tree {
   padding-left: 14px;
-}
-
-.sidebar-slot .sidebar-tag-groups {
-  box-sizing: border-box;
-  width: 237px;
-  max-height: 40%;
-  overflow: auto;
-  flex-shrink: 0;
-  padding: 0 8px 8px;
-  border-top: 1px solid var(--line);
-  border-right: 1px solid var(--line);
 }
 
 .sidebar-tag-group-head,

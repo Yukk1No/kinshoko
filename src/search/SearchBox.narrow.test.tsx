@@ -72,6 +72,17 @@ it("窄查找框只显示末尾放得下的条件，其余收进“+n”，点�
   expect(onChange).toHaveBeenLastCalledWith({ conditions: [text("云"), text("夕阳")], exact: false });
 });
 
+it("收起的条件多到放不下时在滚动区里滚，浮层自己不滚", () => {
+  searchWidth = 300;
+  box(three);
+  fireEvent.click(screen.getByRole("button", { name: "还有 2 个条件" }));
+  const pop = screen.getByRole("dialog", { name: "收起的查找条件" });
+  const list = pop.querySelector(".search-chips")!;
+  expect(list.hasAttribute("data-k-scroll-viewport")).toBe(true);
+  expect(list.parentElement!.matches(".k-scroll[data-lane='menu']")).toBe(true);
+  expect(list.parentElement!.parentElement).toBe(pop);
+});
+
 it("收起的条件也能排除", () => {
   searchWidth = 300;
   const onChange = box(three);

@@ -1,9 +1,13 @@
 /* 还原度门槛实验（#45） */
 
+/* 整页在滚动区里（src/ui/ScrollArea.tsx）：外框占满窗口高，视口滚；宽表格仍可横着滚。 */
+.gate-area {
+  height: 100vh;
+}
+
 .gate {
   padding: 16px 24px;
   overflow: auto;
-  height: 100vh;
   box-sizing: border-box;
 }
 

@@ -331,10 +331,22 @@
 }
 
 .pw-dir-filter-pop {
-  display: grid;
-  gap: 8px;
   min-width: 230px;
   padding: 8px;
+}
+
+/* 内容在滚动区里（lane="menu"），浮层只做外框。视口会裁切，输入框的焦点环（2 px 外 2 px）要落在视口里：
+   外框向外伸进浮层的内边距 4 px，内容补回 4 px，仍离浮层边 8 px；命中区再伸 4 px 到浮层边，
+   溢出时内容右侧让出 12 px，共 16 px。 */
+.pw-dir-pop-area {
+  --k-bar-reach: 4px;
+  margin: -4px;
+}
+
+.pw-dir-pop-body {
+  display: grid;
+  gap: 8px;
+  padding: 4px;
 }
 
 .pw-dir-filter-pop .pw-dir-searchbox {

@@ -7,6 +7,7 @@ import type { GatePlan } from "../bindings/GatePlan";
 import type { PinGate } from "../bindings/PinGate";
 import { gateImage, gatePins, gatePlan, gateSave } from "../ipc";
 import { deltaE2000, p3ToLab, patchMean, type Lab } from "./colour";
+import { ScrollArea } from "../ui/ScrollArea";
 import { Select } from "../ui/Select";
 import { PinGateSection, pinGateMarkdown, pinGatePassed } from "./pinGate";
 import { useTranslation } from "react-i18next";
@@ -316,93 +317,95 @@ export function FidelityGate() {
   }, [done]);
 
   return (
-    <main className="gate">
-      <h1>{t("title")}</h1>
-      <p>{t("intro", { threshold: THRESHOLD })}</p>
-      {error && <p role="alert">{t("error", { error })}</p>}
-      {!plan && !error && <p>{t("preparing")}</p>}
-      {plan && (
-        <p>
-          {t("progress", { done: results.length, total: plan.items.length })}
-          {canvasSpace && canvasSpace !== "display-p3" && t("canvasSpace", { space: canvasSpace })}
-          {done && t("verdict", { verdict: t(passed ? "passed" : "failed") })}
-        </p>
-      )}
-      {done && !plan?.autoSave && (
-        <fieldset className="gate-manual">
-          <legend>{t("manualLegend")}</legend>
-          <div className="k-field">
-            <span className="k-section-label">HDR</span>
-            <Select
-              label="HDR"
-              value={manual.hdr}
-              options={switchOptions}
-              onChange={(hdr) => setManual({ ...manual, hdr })}
-            />
-          </div>
-          <div className="k-field">
-            <span className="k-section-label">{t("autoColour")}</span>
-            <Select
-              label={t("autoColour")}
-              value={manual.autoColour}
-              options={switchOptions}
-              onChange={(autoColour) => setManual({ ...manual, autoColour })}
-            />
-          </div>
-          <label className="k-field">
-            <span className="k-section-label">{t("monitorIcc")}</span>
-            <input
-              className="k-input"
-              value={manual.monitorIcc}
-              onChange={(e) => setManual({ ...manual, monitorIcc: e.target.value })}
-            />
-          </label>
-          <label className="k-field">
-            <span className="k-section-label">{t("remarks")}</span>
-            <input
-              className="k-input"
-              value={manual.remarks}
-              onChange={(e) => setManual({ ...manual, remarks: e.target.value })}
-            />
-          </label>
-          <button type="button" className="k-btn is-sm" onClick={() => void save()}>
-            {t("save")}
-          </button>
-        </fieldset>
-      )}
-      {saved && <p>{t("saved", { path: saved })}</p>}
-      <table className="gate-table">
-        <thead>
-          <tr>
-            <th>{t("column.sample")}</th>
-            <th>{t("column.shown")}</th>
-            <th>{t("column.thumbnail")}</th>
-            <th>{t("column.maxDeltaE")}</th>
-            <th>{t("column.result")}</th>
-          </tr>
-        </thead>
-        <tbody>
-          {results.map((r) => (
-            <tr key={r.fileName}>
-              <td>
-                <strong>{r.fileName}</strong>
-                <br />
-                {r.note}
-              </td>
-              <td>{r.originalUrl && <img src={r.originalUrl} alt="" width={THUMB_PX} />}</td>
-              <td>
-                {r.thumbnailUrl && (
-                  // 按设备像素 1:1 显示缩略图。
-                  <img src={r.thumbnailUrl} alt="" style={{ width: THUMB_PX / window.devicePixelRatio }} />
-                )}
-              </td>
-              <td>{r.maxDeltaE?.toFixed(2) ?? "—"}</td>
-              <td>{sampleVerdict(r)}</td>
+    <ScrollArea className="gate-area">
+      <main className="gate">
+        <h1>{t("title")}</h1>
+        <p>{t("intro", { threshold: THRESHOLD })}</p>
+        {error && <p role="alert">{t("error", { error })}</p>}
+        {!plan && !error && <p>{t("preparing")}</p>}
+        {plan && (
+          <p>
+            {t("progress", { done: results.length, total: plan.items.length })}
+            {canvasSpace && canvasSpace !== "display-p3" && t("canvasSpace", { space: canvasSpace })}
+            {done && t("verdict", { verdict: t(passed ? "passed" : "failed") })}
+          </p>
+        )}
+        {done && !plan?.autoSave && (
+          <fieldset className="gate-manual">
+            <legend>{t("manualLegend")}</legend>
+            <div className="k-field">
+              <span className="k-section-label">HDR</span>
+              <Select
+                label="HDR"
+                value={manual.hdr}
+                options={switchOptions}
+                onChange={(hdr) => setManual({ ...manual, hdr })}
+              />
+            </div>
+            <div className="k-field">
+              <span className="k-section-label">{t("autoColour")}</span>
+              <Select
+                label={t("autoColour")}
+                value={manual.autoColour}
+                options={switchOptions}
+                onChange={(autoColour) => setManual({ ...manual, autoColour })}
+              />
+            </div>
+            <label className="k-field">
+              <span className="k-section-label">{t("monitorIcc")}</span>
+              <input
+                className="k-input"
+                value={manual.monitorIcc}
+                onChange={(e) => setManual({ ...manual, monitorIcc: e.target.value })}
+              />
+            </label>
+            <label className="k-field">
+              <span className="k-section-label">{t("remarks")}</span>
+              <input
+                className="k-input"
+                value={manual.remarks}
+                onChange={(e) => setManual({ ...manual, remarks: e.target.value })}
+              />
+            </label>
+            <button type="button" className="k-btn is-sm" onClick={() => void save()}>
+              {t("save")}
+            </button>
+          </fieldset>
+        )}
+        {saved && <p>{t("saved", { path: saved })}</p>}
+        <table className="gate-table">
+          <thead>
+            <tr>
+              <th>{t("column.sample")}</th>
+              <th>{t("column.shown")}</th>
+              <th>{t("column.thumbnail")}</th>
+              <th>{t("column.maxDeltaE")}</th>
+              <th>{t("column.result")}</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
-      {plan && <PinGateSection pins={pins} />}
-    </main>
+          </thead>
+          <tbody>
+            {results.map((r) => (
+              <tr key={r.fileName}>
+                <td>
+                  <strong>{r.fileName}</strong>
+                  <br />
+                  {r.note}
+                </td>
+                <td>{r.originalUrl && <img src={r.originalUrl} alt="" width={THUMB_PX} />}</td>
+                <td>
+                  {r.thumbnailUrl && (
+                    // 按设备像素 1:1 显示缩略图。
+                    <img src={r.thumbnailUrl} alt="" style={{ width: THUMB_PX / window.devicePixelRatio }} />
+                  )}
+                </td>
+                <td>{r.maxDeltaE?.toFixed(2) ?? "—"}</td>
+                <td>{sampleVerdict(r)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {plan && <PinGateSection pins={pins} />}
+      </main>
+    </ScrollArea>
   );
 }

@@ -259,7 +259,7 @@
 }
 .k-popup:where(:not([data-k-level])) {
   max-height: min(var(--available-height, 480px), 480px);
-  overflow: auto;
+  overflow: hidden;
 }
 .k-popup {
   min-width: 200px;

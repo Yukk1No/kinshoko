@@ -66,10 +66,6 @@
   --inverse-danger: light-dark(#f08a8a, #b23a3a);
   /* 详情面板里有底的标签（#482）：人写的与模型高档。夜间 --surface-2 贴近面板底，所以另取深一档。 */
   --tag-fill: light-dark(#f1ebdf, #48426a);
-  /* scrollbar thumb at rest, hovered, dragged; the track stays transparent */
-  --scroll-thumb: light-dark(rgba(43, 39, 71, 0.16), rgba(244, 236, 220, 0.14));
-  --scroll-thumb-hover: light-dark(rgba(43, 39, 71, 0.36), rgba(244, 236, 220, 0.32));
-  --scroll-thumb-active: light-dark(rgba(43, 39, 71, 0.5), rgba(244, 236, 220, 0.46));
   /* 滚动区的细滑块（src/ui/ScrollArea.tsx）：墨色静止 40%、悬停 50%、拖动 60%；系统设为“滚动时显示”时静止 30%；
      悬停时的轨道 6%。夜间的墨色是浅色，比例不变。 */
   --scrollbar-thumb: color-mix(in srgb, var(--ink) 40%, transparent);

@@ -64,6 +64,8 @@ it("一路解码失败时，已创建的 Object URL 仍随卸载回收（#716）
   const view = render(<FidelityGate />);
   await waitFor(() => expect(fake.calls("gate_pins")).toHaveLength(1));
   expect(create).toHaveBeenCalledTimes(1);
+  // 整页在滚动区里滚（design/ui-system/scroll-area.md）。
+  expect(document.querySelector(".k-scroll.gate-area > main.gate[data-k-scroll-viewport]")).not.toBeNull();
   view.unmount();
   expect(revoke).toHaveBeenCalledWith("blob:gate-1");
 });

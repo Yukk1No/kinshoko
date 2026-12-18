@@ -53,11 +53,15 @@ export function ReferenceGroups() {
   if (lists === null) {
     if (!error) return <section className="reference-groups" aria-busy="true" />;
     return (
-      <section className="reference-groups desk-groups-failed" aria-label={t("groups.label")}>
-        <p className="k-error-text">{errorText(error)}</p>
-        <button type="button" className="k-btn is-sm is-quiet" onClick={() => deskMirror.invalidate(DESK_KEY)}>
-          <span className="k-label">{t("deskPanel.retry")}</span>
-        </button>
+      <section className="reference-groups desk-groups side-bands" aria-label={t("groups.label")}>
+        <ScrollArea className="side-scroll-area">
+          <div className="side-scroll desk-groups-failed">
+            <p className="k-error-text">{errorText(error)}</p>
+            <button type="button" className="k-btn is-sm is-quiet" onClick={() => deskMirror.invalidate(DESK_KEY)}>
+              <span className="k-label">{t("deskPanel.retry")}</span>
+            </button>
+          </div>
+        </ScrollArea>
       </section>
     );
   }
