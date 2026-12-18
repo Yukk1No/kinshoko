@@ -121,7 +121,7 @@ describe("英文界面：导入", () => {
     const found = await screen.findByRole("dialog", { name: "Import from Eagle" });
     expect(within(found).getByText("3 images")).toBeTruthy();
     expectNoChinese(document.body, data);
-    fireEvent.click(within(found).getByRole("button", { name: "Import 主库" }));
+    fireEvent.click(within(found).getByRole("button", { name: "Select 主库" }));
     expect(await screen.findByRole("radio", { name: /Keep skipping/ })).toBeTruthy();
     expectNoChinese(document.body, data);
   });
