@@ -17,6 +17,7 @@ import type { EagleLibraryCandidate } from "../bindings/EagleLibraryCandidate";
 import { describeCommandError } from "../ipc/commandError";
 import type { FinishedImport, RunningImport } from "./ImportBar";
 import { DialogShell } from "../ui/DialogShell";
+import { ObjectSummary } from "../ui/ObjectSummary";
 import { WarnIcon } from "../ui/WarnIcon";
 import type { ToastOptions } from "../ui/Toast";
 import { useTranslation } from "react-i18next";
@@ -352,30 +353,27 @@ export function ImportPlanDialog({
       {/* Popup 留在 Root 下，只让内容随状态出现：卸下 Popup 会让关闭动画等不到结束，遮罩留下盖住窗口（#98 本机 r12）。 */}
       {plan && (
         <>
-          <div className="k-import-summary">
-            <span className="k-big-tag-icon" aria-hidden="true">
-              {plan.eagle ? (
+          <ObjectSummary
+            icon={
+              plan.eagle ? (
                 <Library size={18} trigger="none" strokeWidth={1.75} />
               ) : (
                 <Images size={18} trigger="none" strokeWidth={1.75} />
-              )}
-            </span>
-            <div className="k-list-text">
-              <div className="k-list-title">
-                {plan.paths.length === 1 ? baseName(plan.paths[0]) : t("paths", { count: plan.paths.length })}
-              </div>
-              <details className="k-task-more">
-                <summary>{t("from")}</summary>
-                <ul>
-                  {plan.paths.map((path) => (
-                    <li key={path}>
-                      <span className="import-report-path">{path}</span>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            </div>
-          </div>
+              )
+            }
+            title={plan.paths.length === 1 ? baseName(plan.paths[0]) : t("paths", { count: plan.paths.length })}
+          >
+            <details className="k-task-more">
+              <summary>{t("from")}</summary>
+              <ul>
+                {plan.paths.map((path) => (
+                  <li key={path}>
+                    <span className="import-report-path">{path}</span>
+                  </li>
+                ))}
+              </ul>
+            </details>
+          </ObjectSummary>
           {picker}
           {plan.eagle && (
             <fieldset className="k-fieldset" disabled={preparing || !!running}>

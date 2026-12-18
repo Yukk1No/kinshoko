@@ -3,6 +3,12 @@ import { describe, expect, it } from "vitest";
 import dialogs from "./dialogs.css?raw";
 import { ObjectSummary } from "./ObjectSummary";
 
+const sources = import.meta.glob<string>(["../**/*.{ts,tsx,css}", "!./ObjectSummary.test.tsx"], {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
 describe("对象摘要块", () => {
   it("名称一行、事实一行、警告一行，都在同一块底色里", () => {
     render(<ObjectSummary icon={<svg />} title="插画参考" facts="1,284 张，3 GB" warning="有些内容不会导入" />);
@@ -21,16 +27,18 @@ describe("对象摘要块", () => {
     expect(container.querySelectorAll(".k-object-summary-text > *")).toHaveLength(1);
   });
 
-  it("只有一份底色块样式：导入摘要和大标签块不再各写一份", () => {
-    // 导入计划对话框还写着旧类名，暂时作为别名并在同一条规则里；不许再单独写一份。
+  it("只有一份底色块样式，导入摘要和大标签块的旧类名不再出现在 src/", () => {
     const plain = dialogs.replace(/\/\*[\s\S]*?\*\//g, "");
-    const rules = [...plain.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
-    const block = rules.find(([, selector]) => selector.split(",").some((s) => s.trim() === ".k-object-summary"));
+    const block = [...plain.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find(
+      ([, selector]) => selector.trim() === ".k-object-summary",
+    );
     expect(block?.[2]).toMatch(/background:\s*var\(--surface-2\)/);
     expect(block?.[2]).toMatch(/border-radius:\s*var\(--r\)/);
-    for (const retired of [".k-big-tag", ".k-big-tag-name", ".k-import-summary", ".k-big-tag-icon"]) {
-      const alone = rules.filter(([, selector]) => selector.trim() === retired);
-      expect(alone, retired).toEqual([]);
-    }
+    const hits = Object.entries(sources).flatMap(([path, text]) =>
+      ["k-big-tag", "k-import-summary"]
+        .filter((name) => new RegExp(`(?<![\\w-])${name}`).test(text))
+        .map((name) => `${path}: ${name}`),
+    );
+    expect(hits).toEqual([]);
   });
 });
