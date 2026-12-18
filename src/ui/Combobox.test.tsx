@@ -309,4 +309,44 @@ describe("Combobox 高亮跟着候选", () => {
     expect(seen.length).toBeGreaterThan(0);
     expect(seen.every((text) => text?.includes("丙"))).toBe(true);
   });
+
+  it("给了 toggleLabel 时输入框右端有展开箭头：按下不夺走焦点，点一下展开，再点收起", async () => {
+    render(
+      <Combobox
+        label="外部名称"
+        toggleLabel="查看候选"
+        value="sunset"
+        onValueChange={() => {}}
+        options={[
+          { id: "sunset", label: "sunset" },
+          { id: "sunset_sky", label: "sunset_sky" },
+        ]}
+        onSelect={() => {}}
+        autoHighlight={false}
+      />,
+    );
+    const field = screen.getByRole("combobox", { name: "外部名称" });
+    const toggle = screen.getByRole("button", { name: "查看候选" });
+    expect(toggle.closest(".k-input")).not.toBeNull();
+    expect(toggle.tabIndex).toBe(-1);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    // 按下时不让焦点离开输入框，否则 blur 先收起列表。
+    expect(fireEvent.mouseDown(toggle)).toBe(false);
+
+    fireEvent.click(toggle);
+    await act(async () => {});
+    expect(document.activeElement).toBe(field);
+    expect(screen.getAllByRole("option")).toHaveLength(2);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+
+    fireEvent.click(toggle);
+    await act(async () => {});
+    expect(screen.queryByRole("listbox")).toBeNull();
+    expect(document.activeElement).toBe(field);
+  });
+
+  it("没给 toggleLabel 时没有展开箭头", () => {
+    render(<TagAdder />);
+    expect(screen.queryByRole("button")).toBeNull();
+  });
 });

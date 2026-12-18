@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { fakeBackend } from "../test/backend";
+import { tipText } from "../test/tip";
 import type { LegacyNameMigrationWorkspace } from "../bindings/LegacyNameMigrationWorkspace";
 import { emit } from "@tauri-apps/api/event";
 import { useState } from "react";
@@ -54,7 +55,8 @@ it("一步的布局：进度与已选同一行，警告在标签块里，离开�
   await within(wizard).findByRole("radio", { name: /保留为全局偏好「分开的头发」/ });
 
   const steps = within(wizard).getByText("1 / 1").closest(".k-steps-row") as HTMLElement;
-  expect(within(steps).getByText("已选 0 / 1")).toBeTruthy();
+  expect(within(steps).getByText("已选 0 项")).toBeTruthy();
+  expect(within(steps).queryByText(/已选 0 \/ 1/)).toBeNull();
 
   const warning = within(wizard).getByText(/和你之前定的「自然分缝」不同/);
   const block = warning.closest(".k-object-summary") as HTMLElement;
@@ -234,9 +236,13 @@ it("uses the default only for remaining unchosen names without conflicts, leaves
   });
   render(<Host />);
   const wizard = await openWizard();
-  fireEvent.click(await within(wizard).findByRole("button", { name: "剩下的都用默认（250）" }));
+  const bulk = await within(wizard).findByRole("button", { name: "剩下的都用默认（250）" });
+  // 名称沿用既定说法，悬停或聚焦时说明只含哪些项。
+  expect(bulk.getAttribute("aria-description")).toBe("只含没设偏好、只有一个旧名的未选项");
+  expect(await tipText(bulk)).toBe("只含没设偏好、只有一个旧名的未选项");
+  fireEvent.click(bulk);
   // 跳到第一个还要决定的：已有叫法不同于旧名称。
-  expect(within(wizard).getByText(/已选 250 \/ 252/)).toBeTruthy();
+  expect(within(wizard).getByText("已选 250 项")).toBeTruthy();
   expect(within(wizard).getByText("251 / 252")).toBeTruthy();
   expect(within(wizard).getByRole<HTMLInputElement>("radio", { name: /跟随默认.*「分缝发型」/ }).checked).toBe(false);
   expect(within(wizard).getByRole<HTMLButtonElement>("button", { name: /剩下的都用默认/ }).disabled).toBe(true);

@@ -1,4 +1,3 @@
-import { SkipForward } from "kubai-icons-react/line";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { EagleTagMapping } from "../bindings/EagleTagMapping";
@@ -10,7 +9,6 @@ import { useUiLang } from "../i18n";
 import { Combobox, Highlight } from "../ui/Combobox";
 import { DialogShell } from "../ui/DialogShell";
 import { Name } from "../ui/Name";
-import { Tip } from "../ui/Tip";
 
 const SUGGESTIONS = 8;
 
@@ -76,12 +74,15 @@ function UnmatchedRow({
           </span>
           <span className="eagle-tag-count">{t("count", { count: item.count })}</span>
         </span>
-        {item.candidates.length > 1 && <span className="import-report-reason">{t("ambiguous")}</span>}
+        {/* 还要画师选的提示用强调色；已处理的说明（并入、补上）用次要色。 */}
+        {item.candidates.length > 1 && <span className="import-report-reason eagle-tag-pending">{t("ambiguous")}</span>}
       </div>
       <div className="eagle-tag-controls">
         <Combobox
           label={t("externalLabel", { name })}
           placeholder={t("placeholder")}
+          // 框里已预填第一个候选；箭头提示还有别的，选中候选就直接补上，不必再点“补上”。
+          toggleLabel={item.candidates.length > 1 ? t("candidatesLabel", { name }) : undefined}
           value={draft}
           disabled={busy}
           autoHighlight={false}
@@ -105,18 +106,15 @@ function UnmatchedRow({
         >
           {t("map")}
         </button>
-        <Tip label={t("skip")}>
-          <button
-            type="button"
-            className="k-icon-btn"
-            aria-label={t("skipLabel", { name })}
-            disabled={busy}
-            onClick={onSkip}
-            data-kubai-trigger
-          >
-            <SkipForward size={16} strokeWidth={1.75} aria-hidden="true" trigger="parent" />
-          </button>
-        </Tip>
+        <button
+          type="button"
+          className="k-btn is-quiet is-sm"
+          aria-label={t("skipLabel", { name })}
+          disabled={busy}
+          onClick={onSkip}
+        >
+          <span className="k-label">{t("skip")}</span>
+        </button>
       </div>
     </li>
   );
@@ -126,7 +124,7 @@ function UnmatchedRow({
  * 迁入向导“标签的外部对应”：Eagle 标签迁入后按名称与翻译表自动匹配外部对应，列出没对上的，
  * 画师可以逐个补上或跳过。跳过的标签早已照常迁入，只是不参与内置近似对应表。
  * 外部对应已属于库内另一个标签（例如打标模型先建了“蓝瞳”）的 Eagle 标签并入那个标签，单独列出（#217）。
- * 它是一个对话框：标题在左上，匹配结果作说明，“全部跳过 / 完成”在底栏右下。
+ * 它是一个对话框：标题在左上，匹配结果作说明，“全部跳过 / 完成”在底栏右下，旁边说明跳过也会保留标签。
  */
 export function EagleTagStep({ open = true, libraryId, onClose }: Props) {
   const lang = useUiLang();
@@ -179,6 +177,7 @@ export function EagleTagStep({ open = true, libraryId, onClose }: Props) {
       autoHeight
       footer={
         <>
+          {remaining.length > 0 && <span className="k-description">{t("skipKeeps")}</span>}
           <span className="k-grow" />
           <button type="button" className="k-btn is-primary" onClick={onClose}>
             <span className="k-label">{remaining.length ? t("skipAll") : t("done")}</span>
@@ -212,7 +211,7 @@ export function EagleTagStep({ open = true, libraryId, onClose }: Props) {
         </ul>
       )}
       {remaining.length > 0 && (
-        <ul aria-label={t("unmatchedLabel")}>
+        <ul className="eagle-tag-rows" aria-label={t("unmatchedLabel")}>
           {remaining.map((item) => (
             <UnmatchedRow
               key={item.tag.id}

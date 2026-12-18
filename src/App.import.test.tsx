@@ -337,7 +337,7 @@ describe("Eagle 迁入完成后的标签外部对应（#77 UI-E）", () => {
   }
   async function startEagle() {
     fireEvent.click(importAction("从 Eagle 导入…"));
-    fireEvent.click(await screen.findByRole("button", { name: "导入 主库" }));
+    fireEvent.click(await screen.findByRole("button", { name: "选择 主库" }));
     await confirmImport();
   }
   async function startFiles(count: number) {
