@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from "react";
+import { useCallback, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { arcSpring } from "./motion";
 import { reducedNow, useReducedMotion } from "./reducedMotion";
@@ -7,9 +7,26 @@ import { reducedNow, useReducedMotion } from "./reducedMotion";
  * 对话框里会变高的那一段（#453）。放在标题与底部按钮之间：高度从旧值过渡到新值，`.k-dialog` 靠 translate
  * 居中，上下边缘于是对称移动，标题与按钮跟着边缘走。内容超出对话框的 max-height 时这一段滚动，高度停在上限。
  * 空闲时高度是 auto，只有过渡期间才写像素值。`className` 给需要自己定内边距的场合（设置页）。
+ * 它自己就是滚动的那一段，常作为滚动区（src/ui/ScrollArea.tsx）的视口：`ref` 交给滚动区。
  */
-export function DialogHeight({ children, className = "" }: { children: ReactNode; className?: string }) {
+export function DialogHeight({
+  children,
+  className = "",
+  ref,
+}: {
+  children: ReactNode;
+  className?: string;
+  ref?: Ref<HTMLDivElement>;
+}) {
   const outerRef = useRef<HTMLDivElement>(null);
+  const setOuter = useCallback(
+    (node: HTMLDivElement | null) => {
+      outerRef.current = node;
+      if (typeof ref === "function") ref(node);
+      else if (ref) ref.current = node;
+    },
+    [ref],
+  );
   const innerRef = useRef<HTMLDivElement>(null);
 
   useLayoutEffect(() => {
@@ -56,7 +73,7 @@ export function DialogHeight({ children, className = "" }: { children: ReactNode
   }, []);
 
   return (
-    <div ref={outerRef} className={`k-dialog-height ${className}`.trimEnd()}>
+    <div ref={setOuter} className={`k-dialog-height ${className}`.trimEnd()}>
       <div ref={innerRef} className="k-dialog-height-inner">
         {children}
       </div>

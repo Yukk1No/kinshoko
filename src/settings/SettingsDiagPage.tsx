@@ -4,6 +4,7 @@ import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import { clearRunLog, errorText } from "../ipc";
 import { type ShellSettingsIntent } from "../shell/useShellSettings";
 import { RuntimeDetails, useDiagnosticsReport } from "../RuntimeSupport";
+import { ScrollArea } from "../ui/ScrollArea";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
 import { Switch } from "../ui/Switch";
 
@@ -29,9 +30,11 @@ export function DiagPage({ view, diagnostics, setError, apply }: Props) {
           below={
             <>
               {diagnostics.text !== null && (
-                <pre className="settings-diagnostics" aria-label={t("diag.report")}>
-                  {diagnostics.text}
-                </pre>
+                <ScrollArea className="settings-diagnostics-area">
+                  <pre className="settings-diagnostics" aria-label={t("diag.report")}>
+                    {diagnostics.text}
+                  </pre>
+                </ScrollArea>
               )}
             </>
           }

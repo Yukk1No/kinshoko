@@ -24,7 +24,7 @@ const SHELL_LAYOUT =
 const SHELL_OVERRIDE_ALLOWLIST: Record<string, string> = {
   "../settings/settings.css: .k-dialog.k-settings-dialog":
     "设置是满版两栏：导栏贴边，正文在右栏里自己滚（.k-set-main），外壳不留内边距、最高 620 px",
-  "../settings/settings.css: .k-settings-dialog > .k-dialog-body":
+  "../settings/settings.css: .k-settings-dialog > .k-dialog-body-area > .k-dialog-body":
     "设置的正文不另起滚动区，交给右栏的 .k-set-main；这里只让它撑满对话框、去掉焦点环外扩",
 };
 

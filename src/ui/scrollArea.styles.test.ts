@@ -10,9 +10,6 @@ const LEGACY: Record<string, { pattern: RegExp; reason: string }[]> = {
       reason: "还没套滚动区的地方仍用这条全局细条；所有滚动区迁完后的最后一步拆掉它和 --scroll-thumb* 令牌",
     },
   ],
-  "../settings/settings.css": [
-    { pattern: /scrollbar-gutter/, reason: "设置对话框正文 .k-set-main 随对话框外壳改好后迁移" },
-  ],
   "../pixiv/artist-directory.css": [
     { pattern: /scrollbar-gutter/, reason: "画师目录 .pw-dir-index 与图片墙、订阅墙一批迁移" },
   ],

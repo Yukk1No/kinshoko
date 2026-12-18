@@ -4,6 +4,7 @@ import { X } from "kubai-icons-react/line";
 import { useRef, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogHeight } from "./DialogHeight";
+import { ScrollArea } from "./ScrollArea";
 
 type InitialFocus = ComponentProps<typeof Dialog.Popup>["initialFocus"];
 
@@ -19,10 +20,15 @@ export function DialogFooter({ children }: { children: ReactNode }) {
  * `autoHeight` 时这一段同时是 DialogHeight，高度随内容过渡。
  */
 function DialogBody({ autoHeight = false, children }: { autoHeight?: boolean; children: ReactNode }) {
-  return autoHeight ? (
-    <DialogHeight className="k-dialog-body">{children}</DialogHeight>
-  ) : (
-    <div className="k-dialog-body">{children}</div>
+  // 正文是滚动区的视口；细滑块落在对话框右边的内边距里（lane="inset"），正文不让出宽度。
+  return (
+    <ScrollArea lane="inset" className="k-dialog-body-area">
+      {autoHeight ? (
+        <DialogHeight className="k-dialog-body">{children}</DialogHeight>
+      ) : (
+        <div className="k-dialog-body">{children}</div>
+      )}
+    </ScrollArea>
   );
 }
 

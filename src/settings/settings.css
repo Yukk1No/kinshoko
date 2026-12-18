@@ -21,10 +21,11 @@
   margin: 4px 0 8px;
 }
 
+/* 报告在滚动区里（src/ui/ScrollArea.tsx）：右边留 16，字不落在滑块的命中区下。 */
 .settings-diagnostics {
   max-height: 240px;
   overflow: auto;
-  padding: 8px;
+  padding: 8px 16px 8px 8px;
   border: 1px solid var(--line);
   font-size: 12px;
   white-space: pre-wrap;
@@ -81,8 +82,12 @@
   overflow: hidden;
   gap: 0;
 }
-/* 满版两栏：外壳的正文不另起滚动区，只撑满对话框；滚动交给右栏的 .k-set-main（登记在 dialog-shell.styles.test.ts）。 */
-.k-settings-dialog > .k-dialog-body {
+/* 满版两栏：外壳的正文不另起滚动区，只撑满对话框；滚动交给右栏的 .k-set-main（登记在 dialog-shell.styles.test.ts）。
+   正文设成 overflow: hidden，外壳的滑块因此不挂（src/ui/scroll/engine.ts）。 */
+.k-settings-dialog > .k-dialog-body-area {
+  flex: 1 1 auto;
+}
+.k-settings-dialog > .k-dialog-body-area > .k-dialog-body {
   flex: 1 1 auto;
   margin: 0;
   padding: 0;
@@ -122,12 +127,15 @@
 .k-set-nav > .k-title {
   margin: 0 0 12px 10px;
 }
+/* 页签在滚动区里（窗口很矮时才滚）：滑块在导栏 12 px 的内边距与溢出时让出的道里。 */
+.k-set-tabs-area {
+  --k-bar-reach: 12px;
+}
 .k-set-tabs {
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  min-height: 0;
   overflow-y: auto;
 }
 /* 选中底板（#454）：在 tab 之间滑动，曲线同左侧导栏的 .rail-indicator。tab 本身叠在它上面。 */
@@ -180,13 +188,12 @@
   font-size: 12px;
   color: var(--ink-2);
 }
-/* 滚动条的位置一直留着（12 px，右内边距相应少 12）：切页与过渡结束时内容宽度不变。 */
+/* 右栏在滚动区里（src/ui/ScrollArea.tsx）：细滑块不占宽度，右边与左边同样留 24，不落在命中区下。 */
 .k-dialog-height.k-set-main {
   position: relative;
   min-width: 0;
   margin: 0;
-  padding: 20px 12px 24px 24px;
-  scrollbar-gutter: stable;
+  padding: 20px 24px 24px;
 }
 .k-set-page {
   outline: 0;
@@ -410,7 +417,7 @@ section + section {
     padding: 0 6px;
   }
   .k-dialog-height.k-set-main {
-    padding: 16px 8px 20px 10px;
+    padding: 16px 16px 20px 10px;
   }
   .k-set-page > .k-title {
     padding-right: 28px;
@@ -643,11 +650,14 @@ section + section {
   gap: 8px;
   margin-top: 8px;
 }
+.k-settings .settings-diagnostics-area {
+  margin-top: 6px;
+}
 .k-settings .settings-diagnostics {
   max-height: 220px;
   overflow: auto;
-  margin: 6px 0 0;
-  padding: 10px;
+  margin: 0;
+  padding: 10px 16px 10px 10px;
   border-radius: var(--r-s);
   background: var(--sunken);
   white-space: pre-wrap;
