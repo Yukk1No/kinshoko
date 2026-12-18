@@ -63,6 +63,18 @@ describe("滚动区", () => {
     expect(setup(100).root.dataset.overflow).toBeUndefined();
   });
 
+  it("视口此刻不滚（overflow: hidden，如对话框高度过渡中）时不挂滑块", () => {
+    const { root, viewport } = setup(1100);
+    viewport.style.overflowY = "hidden";
+    resize(viewport);
+    frame();
+    expect(root.dataset.overflow).toBeUndefined();
+    viewport.style.overflowY = "";
+    resize(viewport);
+    frame();
+    expect(root.dataset.overflow).toBe("");
+  });
+
   it("滑块长度按看得见的比例，位置跟着滚动", () => {
     // 轨道 = 100 − 两端各 3 = 94；露出 1/11，按比例只有 8.5，取下限 32。
     const { viewport, thumb } = setup();

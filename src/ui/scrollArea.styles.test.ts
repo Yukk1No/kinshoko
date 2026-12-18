@@ -49,7 +49,8 @@ describe("滚动条只由滚动区画", () => {
 
   it("视口自己滚动：装着滚动区的浮层不再滚，滚动交给视口", () => {
     const css = code(sheets["./scroll-area.css"]);
-    expect(css).toMatch(/\.k-scroll > \[data-k-scroll-viewport\] \{[^}]*overflow-y: auto;/);
+    // 默认值的特异性为 0：视口自己的规则（如对话框高度过渡时的 overflow: hidden）总能盖过它。
+    expect(css).toMatch(/:where\(\.k-scroll > \[data-k-scroll-viewport\]\) \{[^}]*overflow-y: auto;/);
     expect(css).toMatch(/\.k-popup:has\(> \.k-scroll\) \{[^}]*overflow: hidden;/);
   });
 

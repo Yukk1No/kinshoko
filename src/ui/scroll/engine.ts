@@ -78,7 +78,9 @@ function step(area: Area, now: number, dt: number): boolean {
   const client = viewport.clientHeight;
   const content = viewport.scrollHeight;
   const track = Math.max(client - 2 * TRACK_END, 0);
-  const overflow = content > client + 1;
+  // 视口此刻被设成不滚（对话框高度过渡中的 overflow: hidden）时不挂滑块。
+  const clipped = /^(?:hidden|clip)$/.test(getComputedStyle(viewport).overflowY);
+  const overflow = !clipped && content > client + 1;
   toggle(root, "overflow", overflow);
   // 不溢出时命中区整个拿掉，指针离开的事件可能等不到。
   if (!overflow && area.hover) {

@@ -13,7 +13,8 @@
   min-width: 0;
   min-height: 0;
 }
-.k-scroll > [data-k-scroll-viewport] {
+/* 视口的默认值特异性为 0：各区域自己的规则（含对话框高度过渡时的 overflow: hidden）总能盖过它。 */
+:where(.k-scroll > [data-k-scroll-viewport]) {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
