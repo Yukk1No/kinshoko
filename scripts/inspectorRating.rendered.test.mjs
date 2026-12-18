@@ -179,7 +179,11 @@ async function render({ width, lang, labels, title, tags = [], sweepWidths = fal
 }
 
 describe.runIf(browserAvailable())("Details rating rendered geometry", () => {
-  it("keeps the rating layout stable when stacking removes vertical overflow", { timeout: 60000 }, async () => {
+  // 以前滚动条出现时吃掉 12 px，评分行因此折行、溢出消失、滚动条又收回，来回跳。现在滚动区的细滑块不占宽度
+  // （src/ui/ScrollArea.tsx）：面板溢出时内容区仍是全宽，评分行的样子每次重排都一样。
+  it("keeps the rating layout stable while the panel overflows: the scroll bar takes no width", {
+    timeout: 60000,
+  }, async () => {
     const states = await render({
       lang: "en",
       width: 208,
@@ -188,7 +192,8 @@ describe.runIf(browserAvailable())("Details rating rendered geometry", () => {
       title: enInspector.rating.title,
       tags: [enTags.namespaceOption.character],
     });
-    expect(states).toEqual(Array(6).fill({ ...states[0], stacked: true, scrolls: false }));
+    // 208 宽减去左右各 16 的内边距。
+    expect(states).toEqual(Array(6).fill({ ...states[0], contentWidth: 208 - 32, scrolls: true }));
   });
   it.each(cases)("shows the row label and each full option: $name", { timeout: 60000 }, async (scenario) => {
     const { options, title, besideTitle, belowTitle, rows, trackWidth } = await render(scenario);
