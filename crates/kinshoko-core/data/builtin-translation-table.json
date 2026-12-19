@@ -1,7 +1,7 @@
 {
   "format": "kinshoko.builtin-translation-table",
   "format_version": 2,
-  "table_version": 4,
+  "table_version": 5,
   "vocabulary": {"name": "PixAI Tagger v1.0 (Mexes/pixai-tagger-v1.0-onnx-fp32-fp16-int8)", "url": "https://huggingface.co/Mexes/pixai-tagger-v1.0-onnx-fp32-fp16-int8/resolve/0800778563144a0e6fdf41ddadd84aae3cb0dbcf/selected_tags.csv", "sha256": "a9455cbf0a910d4a3890739f2f70bd986278f4594285ef1049121a03896e2a6d"},
   "languages": ["zh-CN"],
   "entries": [
@@ -17484,7 +17484,7 @@
     {"external": "world_witches_series", "namespace": "work", "names": {"zh-CN": "世界魔女系列"}, "aliases": []},
     {"external": "wrestle_angels", "namespace": "work", "names": {"zh-CN": "摔角天使"}, "aliases": []},
     {"external": "wrestle_angels_survivor", "namespace": "work", "names": {"zh-CN": "摔角天使 Survivor"}, "aliases": []},
-    {"external": "wuthering_waves", "namespace": "work", "names": {"zh-CN": "鸣潮"}, "aliases": []},
+    {"external": "wuthering_waves", "namespace": "work", "names": {"zh-CN": "鸣潮"}, "aliases": [{"name": "鳴潮", "lang": "zh-CN"}]},
     {"external": "x-men", "namespace": "work", "names": {"zh-CN": "X战警"}, "aliases": []},
     {"external": "x-men_film_series", "namespace": "work", "names": {"zh-CN": "X战警电影系列"}, "aliases": []},
     {"external": "xblaze", "namespace": "work", "names": {"zh-CN": "XBLAZE"}, "aliases": []},
