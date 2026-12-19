@@ -199,6 +199,31 @@ mod tests {
     }
 
     #[test]
+    fn shortcut_area_follows_composition_in_physical_pixels_across_monitors() {
+        use kinshoko_core::desktop::pin_area;
+
+        let mut s = Slots::new();
+        let first = rect(-1920, -100, 1000, 600);
+        let content = rect(-1920, -40, 450, 300);
+        let area = pin_area(content);
+        s.set_key_area(0, Some(area));
+        assert_eq!(s.key_area(false), None);
+        s.show(first);
+        assert_eq!(s.key_area(false), Some(rect(-1920, -48, 458, 316)));
+        assert_eq!(s.key_area(true), None);
+        let second = rect(-400, -100, 900, 700);
+        let next = pin_area(rect(-300, 0, 600, 400));
+        s.stage(second);
+        s.set_key_area(1, Some(next));
+        s.request_swap(1).unwrap();
+        assert_eq!(s.key_area(false), area.intersect(&first));
+        s.complete(1);
+        assert_eq!(s.key_area(false), Some(next));
+        s.set_key_area(1, None);
+        assert_eq!(s.key_area(false), None);
+    }
+
+    #[test]
     fn cancelled_swap_never_completes() {
         let mut s = Slots::new();
         s.show(rect(0, 0, 10, 10));

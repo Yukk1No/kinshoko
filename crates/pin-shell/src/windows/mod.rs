@@ -7,6 +7,7 @@
 
 mod clock;
 pub(crate) mod foreground;
+mod hit;
 mod hook;
 mod input;
 mod monitors;
