@@ -18,7 +18,7 @@ fn native_pins_are_disposed_before_process_exit() {
     if let Ok(mode) = std::env::var(CHILD_ENV) {
         child(&mode);
     }
-    for mode in ["loading", "pin", "empty"] {
+    for mode in ["loading", "pin", "closing", "empty"] {
         let output = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", TEST, "--nocapture"])
             .env(CHILD_ENV, mode)
@@ -100,6 +100,10 @@ fn child(mode: &str) -> ! {
         native
             .open(Frame::at_home(pin, Look::default()), Instant::now())
             .unwrap();
+        if mode == "closing" {
+            native.close("exit-test", Default::default());
+            assert!(native.is_closing("exit-test"));
+        }
         assert!(!native.is_empty());
         NATIVE.with(|slot| *slot.borrow_mut() = Some(native));
     }

@@ -135,3 +135,37 @@ fn cancellation_after_timer_post_discards_only_the_old_tick() {
     assert_eq!(posts.load(Ordering::Relaxed), 1);
     assert!(matches!(inbox.take()[..], [Event::Input(_)]));
 }
+
+#[test]
+fn permanently_rejected_detach_quiets_down_and_new_input_recovers_the_fifo() {
+    let (tx, rx) = channel();
+    let count = Arc::new(AtomicUsize::new(0));
+    let attempts = count.clone();
+    let inbox = Inbox::new(
+        move || {
+            if attempts.fetch_add(1, Ordering::Relaxed) < 7 {
+                Err("full".into())
+            } else {
+                Ok(())
+            }
+        },
+        move |job| tx.send(job).unwrap(),
+    );
+    inbox.render(RenderEvent::Detached {
+        pin: pin_shell::PinId(1),
+    });
+    for _ in 0..6 {
+        let Job::PumpFailed(_, _, retry) = rx.try_recv().unwrap() else {
+            panic!()
+        };
+        retry.upgrade().unwrap().retry();
+    }
+    assert!(rx.try_recv().is_err());
+    inbox.retry();
+    assert_eq!(count.load(Ordering::Relaxed), 7);
+    input(&inbox);
+    assert!(matches!(
+        inbox.take()[..],
+        [Event::Render(RenderEvent::Detached { .. }), Event::Input(_)]
+    ));
+}
