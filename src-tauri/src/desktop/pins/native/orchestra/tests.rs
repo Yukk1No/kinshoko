@@ -600,11 +600,18 @@ fn missing_detach_and_partial_destroy_keep_the_last_host_alive() {
     let mut r = Rig::shown();
     r.o.render_event(RenderEvent::Detached { pin: A }, r.now);
     assert!(!r.o.is_empty());
+    r.o.shell().hold_swaps(true);
+    r.o.shell().stage(A, SCREEN);
+    r.o.shell().swap(A);
+    assert!(r.o.shell().swap_pending(A));
     r.o.shell().fail_next_slot(1);
     r.o.close("marker", Default::default());
     r.o.close("marker", Default::default());
     assert!(r.o.views(r.now).is_empty());
     assert!(r.o.shell().window(A).is_none());
+    assert!(!r.o.shell().swap_pending(A));
+    r.o.shell().finish_swaps();
+    assert!(r.o.shell().pump().is_empty());
     assert_eq!(r.o.render().calls, [RCall::Detach(A)]);
     r.o.render().open.clear();
     r.o.retry_close("marker");

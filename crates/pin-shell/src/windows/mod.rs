@@ -628,3 +628,32 @@ impl PinShell for WinShell {
         done
     }
 }
+
+#[cfg(test)]
+mod close_tests {
+    use super::*;
+
+    #[test]
+    fn recycled_handle_and_pin_number_cannot_acknowledge_a_new_slot() {
+        let pin = PinId(1);
+        let mut shell = WinShell::new(|| {}).unwrap();
+        shell.create(pin).unwrap();
+        let mut stale = shell.state.borrow().pins[&pin].windows[0].ticket.clone();
+        assert!(stale.owns_window());
+        assert_eq!(shell.close_observed(pin, Default::default()), [true; 2]);
+        assert!(stale.destroyed.get());
+        drop(shell);
+
+        let mut fresh = WinShell::new(|| {}).unwrap();
+        fresh.create(pin).unwrap();
+        let live = fresh.state.borrow().pins[&pin].windows[0].ticket.clone();
+        // Simulate handle reuse and loss of the previous generation's acknowledgement.
+        stale.hwnd = live.hwnd;
+        stale.destroyed.set(false);
+        assert!(!stale.owns_window());
+        assert!(live.owns_window());
+        assert_eq!(fresh.close_observed(pin, Default::default()), [true; 2]);
+        assert!(!stale.destroyed.get());
+        assert!(live.destroyed.get());
+    }
+}
