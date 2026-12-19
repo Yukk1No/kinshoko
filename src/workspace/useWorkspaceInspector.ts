@@ -1,13 +1,4 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type Dispatch,
-  type SetStateAction,
-  useMemo,
-} from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction, useMemo } from "react";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceCard as SourcesCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
@@ -41,7 +32,6 @@ export function useWorkspaceInspector({
   hidden,
   viewing,
   inspectorWidth,
-  fitPanel,
   inspectorShown,
   onInspectorShown,
 }: {
@@ -55,8 +45,6 @@ export function useWorkspaceInspector({
   hidden: boolean;
   viewing: BrowserCard | null;
   inspectorWidth?: number;
-  /** 窄窗口里详情面板实际画多宽（paneFit）；保存的宽度不变。 */
-  fitPanel?: (width: number) => number;
   /** 详情面板是否打开：只由画师亲手开合，选择图片不改变它，所以点图时图片墙不会重排。 */
   inspectorShown: boolean;
   onInspectorShown: (open: boolean) => void;
@@ -180,17 +168,6 @@ export function useWorkspaceInspector({
   // 拖动边缘时图片墙不逐帧重排，松手后重排一次（#157）。
   const drag = useInspectorDrag(inspectorWidth);
   const panelWidth = drag.width;
-  const shownWidth = fitPanel ? fitPanel(panelWidth) : panelWidth;
-  // 面板与右下角的任务卡片（挂在 body 上）共用这个宽度。
-  useLayoutEffect(() => {
-    document.documentElement.style.setProperty("--inspector-width", `${shownWidth}px`);
-  }, [shownWidth]);
-  useEffect(
-    () => () => {
-      document.documentElement.style.removeProperty("--inspector-width");
-    },
-    [],
-  );
   /** 收起面板。墙外那张图的来源整理留着：再打开时还是它，不露出图片墙上的选择。 */
   const closeInspector = useCallback(() => {
     if (!viewingOutside) setSources(null);
@@ -225,7 +202,6 @@ export function useWorkspaceInspector({
     inspectorOpen,
     inspectorElement,
     setInspectorElement,
-    shownWidth,
     drag,
     panelWidth,
     closeInspector,

@@ -1,4 +1,5 @@
-import { useRef } from "react";
+import { useContext, useRef } from "react";
+import { PaneOpenContext } from "./paneFit";
 import { useWallHost } from "../workspace/useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useTaggingButtonShown } from "../tagging/TaggingFeedbackProvider";
@@ -23,7 +24,6 @@ import { SheetDesk, SideSheet } from "./WindowSheets";
 
 type Props = {
   hasProviders: boolean | undefined;
-  paneOpen: boolean;
   section: Section;
   setPaneOpen: (open: boolean) => void;
   captureRequest: CaptureRequest | null;
@@ -42,7 +42,6 @@ type Props = {
  */
 export function EmptyWorkspace({
   hasProviders,
-  paneOpen,
   section,
   setPaneOpen,
   captureRequest,
@@ -55,6 +54,7 @@ export function EmptyWorkspace({
   creating,
 }: Props) {
   const { t } = useTranslation("shell");
+  const paneOpen = useContext(PaneOpenContext);
   const { setAppBody, attach, preview } = useWallHost(!hasProviders && section === "captures", setPaneOpen);
   const toast = useToast();
   // 换电脑后第一步常是把备份文件拖进来。

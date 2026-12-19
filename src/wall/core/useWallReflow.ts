@@ -1,6 +1,6 @@
 // Width synchronization, hold/settle reflow scheduling, scroll anchor restoration, and FLIP animations.
 
-import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import type { MutableRefObject } from "react";
 import { flushSync } from "react-dom";
 import { remeasureScrollbar } from "../../ui/ScrollArea";
@@ -86,7 +86,11 @@ export function useWallReflow({
   settle: WallSlide | null;
   animateReflow: boolean;
 }) {
-  const [size, setSize] = useState({ width: 0, height: 0, inset });
+  // 量的是整块可用空间。侧栏占多少在渲染时已知，不用先画旧列再等 ResizeObserver。
+  const [room, setRoom] = useState({ width: 0, height: 0 });
+  const previousInset = useRef(inset);
+  const offset = holdReflow ? previousInset.current : inset;
+  const size = { width: Math.max(0, room.width - offset), height: room.height };
 
   useEffect(() => {
     const reflow = reflowRef.current;
@@ -147,41 +151,41 @@ export function useWallReflow({
     [scrollerRef, reflowRef, liveRef],
   );
 
-  // 侧栏平移时宽度已到终点。只有详情面板开合需要预估，过渡结束后按实测宽度校正。
   const sync = useEffectEvent((slide: WallSlide | null = null) => {
     const el = scrollerRef.current;
     if (!el) return;
     const reflow = reflowRef.current;
     const held = holdReflow || (!slide && reflow.clickHoldTimer);
-    if (!held || !size.width) {
-      // 面板和墙相加后才取整，避免反向时差一个像素。途中开合侧栏，只改之前算好的终点。
-      const width = slide
-        ? Math.round(el.getBoundingClientRect().width + slide.by)
-        : settle && size.width
-          ? size.width + size.inset - inset
-          : el.clientWidth;
+    if (!held || !room.width) {
+      // 面板和墙相加后才取整，避免反向时差一个像素。
+      const current = settle ? size.width : el.clientWidth;
+      const width = slide ? Math.round(el.getBoundingClientRect().width + slide.by) : current;
       const height = el.clientHeight;
       if (width !== size.width) {
-        const shifted = inset !== size.inset;
-        if (shifted) remeasureScrollbar(el, "instant");
-        prepareReflow(true, shifted);
+        prepareReflow(true, previousInset.current !== offset);
         reflow.slideMotion = slide;
       }
-      if (width !== size.width || height !== size.height || inset !== size.inset) setSize({ width, height, inset });
+      if (width !== size.width || height !== size.height) setRoom({ width: width + offset, height });
     }
     viewportRef.current.scrollTop = el.scrollTop;
     syncMount(el);
   });
 
-  // 拖动结束时若详情还在过渡，等它停下再量，不能把起步时的变化量加两遍。
-  const still = !settle && (!holdReflow || !size.width);
+  // 拖动松手后只按实宽排。拖动中途已开始的过渡，剩余距离已过期。
+  const target = holdReflow && !settle ? undefined : settle;
+  useLayoutEffect(() => sync(target), [target]);
+
+  // 侧栏平移时只取消旧动画，卡片已在终点。拖动详情时等松手再移。
   useLayoutEffect(() => {
-    if (still || settle) sync(settle);
-  }, [still, settle]);
+    if (previousInset.current === offset) return;
+    previousInset.current = offset;
+    prepareReflow(true, true);
+    remeasureScrollbar(scrollerRef.current!, "instant");
+  }, [offset, prepareReflow, scrollerRef]);
 
   const resize = useEffectEvent((el: HTMLElement) => {
-    const widthOnly = el.clientHeight === size.height && el.scrollTop === viewportRef.current.scrollTop;
-    if (widthOnly && settle && !holdReflow && inset === size.inset) return;
+    if (settle && !holdReflow && el.clientHeight === size.height && el.scrollTop === viewportRef.current.scrollTop)
+      return;
     flushSync(sync);
   });
   useLayoutEffect(() => {
@@ -372,5 +376,6 @@ export function useWallReflow({
     [animateReflow, scrollerRef, reflowRef, viewportRef, size.width, syncMount, liveRef],
   );
 
-  return { size, prepareReflow, scheduleReflow, holdForDoubleClick, applyAfterLayout };
+  const shifted = previousInset.current !== offset;
+  return { size, shifted, prepareReflow, scheduleReflow, holdForDoubleClick, applyAfterLayout };
 }

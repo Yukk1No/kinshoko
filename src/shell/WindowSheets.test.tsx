@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { App } from "../App";
-import { SideSheet } from "./WindowSheets";
+import { PaneLayout, SideSheet } from "./WindowSheets";
 import { backend, library } from "../App.fixtures";
 import { cssRule } from "../ui/cssRule";
 import frame from "./frame.css?raw";
@@ -91,13 +91,18 @@ describe("收起工作区侧栏（Orca #193）", () => {
   });
 
   it("窄窗口开合与回到并排共用同一张纸，不需占位", () => {
-    const { container, rerender } = render(<SideSheet collapse={{ open: true, floating: true }} />);
+    const sheet = (open: boolean, floating = false) => (
+      <PaneLayout value={{ open, floating, sidebar: 0, inset: 0, panelSlide: null }}>
+        <SideSheet />
+      </PaneLayout>
+    );
+    const { container, rerender } = render(sheet(true, true));
     const aside = container.querySelector("aside")!;
     expect(aside.hasAttribute("data-float")).toBe(true);
-    rerender(<SideSheet collapse={{ open: false }} />);
+    rerender(sheet(false));
     expect(aside.hasAttribute("data-float")).toBe(false);
     expect(aside.hasAttribute("inert")).toBe(true);
-    rerender(<SideSheet collapse={{ open: true }} />);
+    rerender(sheet(true));
     expect(container.querySelector("aside")).toBe(aside);
     expect(aside.nextElementSibling).toBeNull();
     expect(aside.hasAttribute("inert")).toBe(false);
@@ -105,7 +110,7 @@ describe("收起工作区侧栏（Orca #193）", () => {
 
   it("把元素交给调用方的 ref", () => {
     let seen: HTMLElement | null = null;
-    render(<SideSheet collapse={{ open: true }} ref={(element) => void (seen = element)} />);
+    render(<SideSheet ref={(element) => void (seen = element)} />);
     expect(seen).toBeInstanceOf(HTMLElement);
   });
 });

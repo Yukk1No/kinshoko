@@ -2,6 +2,8 @@ import { thumbnailTier } from "./wall/thumbnailTier";
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
+import * as settings from "./shell/MainSettingsDialog";
+import * as folders from "./library/WorkspacePane";
 import { resize as report } from "./test/platform";
 import {
   library,
@@ -137,6 +139,30 @@ describe("主窗口", () => {
     fireEvent.click(within(panel).getByRole("button", { name: /蓝发/ }));
     await waitFor(() => expect(screen.getByRole("list", { name: "查找条件" }).textContent).toBe(""));
     await waitFor(() => expect(screen.queryByRole("status", { name: "查找结果" })).toBeNull());
+  });
+
+  it("侧栏开合只刷新外框，文件夹树和设置对话框都不跟着重画", async () => {
+    const dialog = vi.spyOn(settings, "MainSettingsDialog");
+    const tree = vi.spyOn(folders, "WorkspacePane");
+    try {
+      backend(library);
+      render(<App />);
+      await screen.findAllByRole("img");
+      const item = screen.getByRole("button", { name: "图片与文件夹" });
+      expect(dialog).toHaveBeenCalled();
+      expect(tree).toHaveBeenCalled();
+      dialog.mockClear();
+      tree.mockClear();
+      fireEvent.keyDown(window, { key: "b", ctrlKey: true });
+      expect(item.getAttribute("aria-expanded")).toBe("false");
+      fireEvent.click(screen.getByRole("button", { name: "展开侧栏" }));
+      expect(item.getAttribute("aria-expanded")).toBe("true");
+      expect(dialog).not.toHaveBeenCalled();
+      expect(tree).not.toHaveBeenCalled();
+    } finally {
+      dialog.mockRestore();
+      tree.mockRestore();
+    }
   });
 
   it("侧栏开合时图片墙一开始就按终点宽度排好，过渡中与结束时不再重排，并保持阅读偏移", async () => {

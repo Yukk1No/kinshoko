@@ -62,7 +62,7 @@
 }
 /* 左边那张纸：256 = 纸 + 右边 8 px 桌面（#608）。宽度由工作区算好写在 .app-body 的 --sidebar-width 上，
    平时 256，窄时按余量与详情面板一起让到 200；收起时留着收起前的宽度，由主区盖住它
-   （src/workspace/useWorkspacePanes.ts）。还没有图库时没有这个变量，取 256。 */
+   （src/workspace/WorkspacePanes.tsx）。还没有图库时没有这个变量，取 256。 */
 .side-sheet {
   width: calc(var(--sidebar-width, 256px) - var(--sheet-gap));
   flex: none;

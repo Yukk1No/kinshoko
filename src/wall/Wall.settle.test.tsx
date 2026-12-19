@@ -1,6 +1,6 @@
 // 侧栏直接改变墙宽、整面平移。详情面板按开合终点重排一次，单独开合时卡片跟着面板的节奏移动。
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { type FakeAnimation, resize as report, setMedia } from "../test/platform";
 import { workspacePage } from "../test/workspacePage";
@@ -108,12 +108,63 @@ it("主区整体滑动时卡片直接就位，不从旧列飞过相邻图片，�
   const before = placement();
   const change = (inset: number) => slide(null, false, inset);
   change(0);
+  // 侧栏让出了多少空间已知，第一轮渲染就用上，不等浏览器报告宽度才再排一次。
+  const wide = placement();
+  expect(wide).not.toEqual(before);
   resize(1256);
-  expect(placement()).not.toEqual(before);
+  expect(placement()).toEqual(wide);
   change(256);
+  expect(placement()).toEqual(before);
   resize(1000);
   expect(placement()).toEqual(before);
   expect(motions).toHaveLength(0);
+});
+
+it("读到长图墙深处再换列，原来正在看的图片不被卸下重建", async () => {
+  const { wall, slide } = await setup(256);
+  wall.scrollTop = 9500;
+  fireEvent.scroll(wall);
+  const visible = [...wall.querySelectorAll<HTMLElement>("[data-wall-item]")].filter(
+    (node) => node.getBoundingClientRect().top >= 0 && node.getBoundingClientRect().bottom <= 800,
+  );
+  expect(visible.length).toBeGreaterThan(0);
+  width = 1256;
+  slide(null, false, 0);
+  resize(width);
+  for (const card of visible) expect(wall.contains(card)).toBe(true);
+});
+
+it("为保留阅读位置而改的滚动值不进入手动滚动状态", async () => {
+  const { wall, slide } = await setup(256);
+  await waitFor(() => expect(wall.dataset.scrolling).toBeUndefined());
+  const top = wall.scrollTop;
+  slide(null, false, 0);
+  expect(wall.scrollTop).not.toBe(top);
+  fireEvent.scroll(wall);
+  expect(wall.dataset.scrolling).toBeUndefined();
+  wall.scrollTop += 60;
+  fireEvent.scroll(wall);
+  expect(wall.dataset.scrolling).toBeDefined();
+});
+
+it("侧栏到位后，下一次窗口改宽仍按普通节奏排图", async () => {
+  const { slide } = await setup(256);
+  slide(null, false, 0);
+  resize(1256);
+  expect(motions).toEqual([]);
+  resize(900);
+  expect(motions.length).toBeGreaterThan(0);
+});
+
+it("拖动详情时侧栏被挤窄也不提前重排，松手时只有整面墙移动", async () => {
+  const { slide } = await setup(256);
+  const before = placement();
+  slide(null, true, 220);
+  resize(950);
+  expect(placement()).toEqual(before);
+  slide(null, false, 220);
+  expect(placement()).not.toEqual(before);
+  expect(motions).toEqual([]);
 });
 
 it("卡片的位移动画用面板过渡的时长、缓动与起点", async () => {

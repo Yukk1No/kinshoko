@@ -90,7 +90,7 @@ export function PixivInspectorProvider({
   // 窄窗口里面板让位，主区不低于 300；再窄就浮在主区上面，不占主区宽度。保存的宽度不变。订阅页没有侧栏。
   const floating = inspectorFloats(bodyWidth);
   const shownWidth = floating ? Math.min(drag.width, bodyWidth) : fitPanes(bodyWidth, drag.width, false).inspector;
-  const settle = usePanelSlide(element, floating ? null : shown ? shownWidth : 0);
+  const settle = usePanelSlide(floating ? null : element, shown ? shownWidth : 0);
 
   const [current, setCurrent] = useState<{ owner: object; report: InspectorReport } | null>(null);
   const report = useCallback((owner: object, next: InspectorReport | null) => {

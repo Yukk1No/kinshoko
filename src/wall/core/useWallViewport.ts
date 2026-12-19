@@ -143,20 +143,22 @@ export function useWallViewport({
     viewportRef.current.anchor = anchorStorageKey ? loadStoredAnchor(anchorStorageKey) : null;
   }
 
-  const syncMount = useCallback(
-    (el: HTMLElement) => {
-      const vp = viewportRef.current;
-      const top = el.scrollTop;
-      const height = el.clientHeight;
-      const previous = vp.mountWindow;
-      if (landing.current && previous && previous.top <= top && previous.bottom >= top + height) return;
-      const buffer = landing.current ? Math.min(MOUNT_CHUNK, overscan) : overscan;
-      const next = mountWindow(previous, top, height, buffer);
-      if (next === vp.mountWindow) return;
-      vp.mountWindow = next;
-      setMount(next);
+  const mountAt = useCallback(
+    (top: number, height: number) => {
+      const previous = viewportRef.current.mountWindow;
+      if (landing.current && previous && previous.top <= top && previous.bottom >= top + height) return previous;
+      return mountWindow(previous, top, height, landing.current ? Math.min(MOUNT_CHUNK, overscan) : overscan);
     },
     [overscan, viewportRef],
+  );
+  const syncMount = useCallback(
+    (el: HTMLElement) => {
+      const next = mountAt(el.scrollTop, el.clientHeight);
+      if (next === viewportRef.current.mountWindow) return;
+      viewportRef.current.mountWindow = next;
+      setMount(next);
+    },
+    [mountAt, viewportRef],
   );
 
   const saveMappedAnchor = useCallback((key: string, anchor: Anchor | null) => {
@@ -223,6 +225,12 @@ export function useWallViewport({
       const el = e.currentTarget;
       const vp = viewportRef.current;
       const top = el.scrollTop;
+      const before = vp.scrollTop;
+      vp.scrollTop = top;
+      checkEdges(top, el.clientHeight);
+      // 排图时已经按锚点挂载过。浏览器补发的滚动事件无需重设悬停和预取方向。
+      if (vp.settledTop !== null && Math.abs(top - vp.settledTop) < 1) return;
+      if (top !== before) vp.scrollDirection = top > before ? 1 : -1;
       const previous = vp.mountWindow;
       if (prioritizeScrollLanding && previous && (top >= previous.bottom || top + el.clientHeight <= previous.top)) {
         landing.current = true;
@@ -238,14 +246,9 @@ export function useWallViewport({
           syncMount(el);
         }
       }, SCROLLING_MS);
-      if (top !== vp.scrollTop) vp.scrollDirection = top > vp.scrollTop ? 1 : -1;
-      vp.scrollTop = top;
-      checkEdges(top, el.clientHeight);
 
       const live = liveViewportRef.current;
-      if (!live.singleSection || !live.layout) return;
-      const own = vp.settledTop !== null && Math.abs(top - vp.settledTop) < 1;
-      if (own || vp.restoring) return;
+      if (!live.singleSection || !live.layout || vp.restoring) return;
       vp.settledTop = null;
       vp.anchor = captureAnchor(live.layout, live.ids, top, el.clientHeight);
       if (live.anchorStorageKey) {
@@ -327,5 +330,5 @@ export function useWallViewport({
     };
   }, [scrollerRef, viewportRef, liveViewportRef, smoothWheelEnabled, zoomable, prepareReflow, setPreviewDensity]);
 
-  return { mount, syncMount, onScroll, checkEdges, saveMappedAnchor };
+  return { mount, mountAt, syncMount, onScroll, checkEdges, saveMappedAnchor };
 }

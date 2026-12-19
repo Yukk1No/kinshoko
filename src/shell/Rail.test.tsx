@@ -44,14 +44,7 @@ const drawn = (markup: string) => {
 
 const rail = (safeMode: boolean) =>
   render(
-    <Rail
-      section="browse"
-      paneOpen
-      safeMode={safeMode}
-      onSection={() => {}}
-      onSafeMode={() => {}}
-      onSettings={() => {}}
-    />,
+    <Rail section="browse" safeMode={safeMode} onSection={() => {}} onSafeMode={() => {}} onSettings={() => {}} />,
   );
 
 describe("图标轨", () => {
@@ -79,14 +72,7 @@ describe("图标轨", () => {
     const fake = backend([], []);
     render(
       <>
-        <Rail
-          section="browse"
-          paneOpen
-          safeMode={false}
-          onSection={() => {}}
-          onSafeMode={() => {}}
-          onSettings={() => {}}
-        />
+        <Rail section="browse" safeMode={false} onSection={() => {}} onSafeMode={() => {}} onSettings={() => {}} />
         <CaptureHistoryPanel />
       </>,
     );

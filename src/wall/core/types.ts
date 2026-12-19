@@ -177,7 +177,7 @@ export type MasonryWallProps<T extends WallItem> = {
   onDensityCommit?: (value: number) => void;
   /** Hold width-driven reflow while an adjacent panel is dragging. */
   holdReflow?: boolean;
-  /** Change in horizontal origin: move the whole wall, without individual card flights. */
+  /** Width reserved for the sidebar after the inspector yields space. Move the wall as a unit. */
   inset?: number;
   /** Synchronized panel slide transition driving reflow to end width. */
   settle?: WallSlide | null;

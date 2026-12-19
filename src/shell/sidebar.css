@@ -96,10 +96,10 @@
   isolation: isolate;
 }
 
-/* 主区滑到位才隐藏底纸，免得主区的圆角下露出底纸。展开时立即可见。 */
+/* 收起时 inert 立即生效。主区盖住侧栏后隐藏整层，避免逐行重算文件夹的 visibility。 */
 .sidebar-slot[data-collapsed="true"] {
-  visibility: hidden;
-  transition: visibility 0s var(--t-slow);
+  opacity: 0;
+  transition: opacity 0s var(--t-slow);
 }
 
 /* 主区按终点宽度排一次，只有位移做过渡。外框裁住右沿，露出侧栏的透明部分不截住点击。 */

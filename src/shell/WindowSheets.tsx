@@ -1,4 +1,10 @@
-import type { CSSProperties, HTMLAttributes, ReactNode, Ref } from "react";
+import { createContext, useContext, type CSSProperties, type HTMLAttributes, type ReactNode, type Ref } from "react";
+import type { usePaneFold } from "./paneFit";
+import type { PanelSlide } from "./usePanelSlide";
+
+/** 开合只更新纸的外框和图片墙。静态页面不提供布局，左栏由页面自己控制。 */
+type Layout = ReturnType<typeof usePaneFold> & { open: boolean; panelSlide: PanelSlide | null };
+export const PaneLayout = createContext<Layout | undefined>(undefined);
 
 /**
  * 窗口外壳的桌面与纸（design/ui-system/main-window-material.md“桌面与纸”）。
@@ -30,25 +36,23 @@ export function SheetDesk({
 /**
  * 左边那张纸：宽度、纸间缝、纵向排列，里面的面板（`.capture-history`、`.reference-groups`）占满余下的高度，底部操作沉到底。
  *
- * `collapse` 打开工作区侧栏的行为，挂上 `.sidebar-slot`：随 Ctrl+B 收起（`data-collapsed`，收起的那一刻起不可聚焦）、
+ * 有 `PaneLayout` 时挂上 `.sidebar-slot`：随 Ctrl+B 收起（`data-collapsed`，收起的那一刻起不可聚焦）、
  * 窄窗口里侧栏浮在主区上（`data-float`）、文件夹树拖动排顺序时以它为边界（`src/library/folderDrag.ts`）。
- * 不给 `collapse` 的是一张静态的纸（还没有图库时）：由调用方控制显隐。
  */
 export function SideSheet({
-  collapse,
   children,
   ...props
 }: Omit<HTMLAttributes<HTMLElement>, "className" | "aria-hidden" | "inert"> & {
   ref?: Ref<HTMLElement>;
-  collapse?: { open: boolean; floating?: boolean };
 }) {
-  const collapsed = collapse && !collapse.open;
+  const layout = useContext(PaneLayout);
+  const collapsed = layout && !layout.open;
   return (
     <aside
       {...props}
-      className={collapse ? "side-sheet sidebar-slot pane" : "side-sheet pane"}
+      className={layout ? "side-sheet sidebar-slot pane" : "side-sheet pane"}
       data-collapsed={collapsed}
-      data-float={collapse?.floating || undefined}
+      data-float={layout?.floating || undefined}
       aria-hidden={collapsed}
       inert={collapsed}
     >
@@ -57,9 +61,10 @@ export function SideSheet({
   );
 }
 
-export function SlidingMain({ inset, children }: { inset: number; children: ReactNode }) {
+export function SlidingMain({ children }: { children: ReactNode }) {
+  const { sidebar } = useContext(PaneLayout)!;
   return (
-    <div className="main-shadow" style={{ "--sidebar-offset": `${inset}px` } as CSSProperties}>
+    <div className="main-shadow" style={{ "--sidebar-offset": `${sidebar}px` } as CSSProperties}>
       <div className="main-clip">
         <main className="app-main main">{children}</main>
       </div>

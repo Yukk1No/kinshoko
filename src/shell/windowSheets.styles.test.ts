@@ -52,7 +52,10 @@ describe("窗口外壳（#967）", () => {
     const paper = ["overflow", "border-radius", "background", "box-shadow"];
     expect(Object.keys(cssRule(sidebar, ".sidebar-slot")).filter((key) => paper.includes(key))).toEqual([]);
     expect(cssRule(sidebar, ".sidebar-slot")).toMatchObject({ position: "absolute", isolation: "isolate" });
-    expect(cssRule(sidebar, '.sidebar-slot[data-collapsed="true"]').visibility).toBe("hidden");
+    expect(cssRule(sidebar, '.sidebar-slot[data-collapsed="true"]')).toMatchObject({
+      opacity: "0",
+      transition: "opacity 0s var(--t-slow)",
+    });
     const changedPaper = /\.sidebar-slot\[data-collapsed[^\]]*\]\s*\{[^}]*(?:width|transform|translate|radius):/;
     expect(sidebar).not.toMatch(changedPaper);
     expect(sidebar).not.toMatch(/\.sidebar-space|transition:\s*width/);

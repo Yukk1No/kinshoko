@@ -7,9 +7,12 @@ afterEach(() => vi.restoreAllMocks());
 function setup(width = 320) {
   const panel = document.createElement("aside");
   const rect = vi.spyOn(panel, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, width, 800));
-  const { result, rerender } = renderHook((final: number | null) => usePanelSlide(panel, final), {
-    initialProps: width as number | null,
-  });
+  const { result, rerender } = renderHook(
+    (final: number | null) => usePanelSlide(final === null ? null : panel, final ?? 0),
+    {
+      initialProps: width as number | null,
+    },
+  );
   const run = (final: number | null, duration = 260, startTime: number | null = null) => {
     const animation = Object.assign(panel.animate([], { duration, easing: "ease-out" }), {
       transitionProperty: "--inspector-open",
