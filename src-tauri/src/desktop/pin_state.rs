@@ -65,10 +65,17 @@ impl PinState {
 
     /// 画师关掉了钉图：成员留在参考组里标为已关闭；截图钉图在截图历史里不再算钉住。
     /// 返回截图历史有没有变。
-    pub fn close(&mut self, id: &str, history: &mut CaptureHistory) -> bool {
-        self.0
-            .close(id, history)
-            .is_some_and(|p| p.capture_id().is_some())
+    pub fn close(
+        &mut self,
+        id: &str,
+        history: &mut CaptureHistory,
+        trace: pin_shell::trace::Trace,
+    ) -> bool {
+        let closed = self.0.close(id, history);
+        trace.mark(pin_shell::trace::Step::Desk {
+            removed: closed.is_some(),
+        });
+        closed.is_some_and(|p| p.capture_id().is_some())
     }
 
     /// 写回磁盘。写不进时改动留着，下次再写。返回参考组列表上看不看得出（见 [`Desk::flush`]）。

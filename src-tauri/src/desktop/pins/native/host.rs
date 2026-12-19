@@ -128,7 +128,7 @@ fn build(app: &AppHandle) -> Result<Native, String> {
     let wake = app.clone();
     let report = app.clone();
     let shell = WinShell::with_hook_events(
-        move |key| courier::send(&wake, Job::Wake(key)),
+        move |key, trace| courier::send(&wake, Job::Wake(key, trace)),
         move |event| courier::send(&report, Job::Hook(event)),
     )
     .map_err(|e| e.to_string())?;

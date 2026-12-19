@@ -244,17 +244,27 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     }
 
     // 不上界面：快捷键交到编排后未作用于钉图的原因只写入运行日志。
-    pub(super) fn key(&mut self, pin: PinId, key: Key, shift: bool) {
+    pub(super) fn key(
+        &mut self,
+        pin: PinId,
+        key: Key,
+        shift: bool,
+        trace: pin_shell::trace::Trace,
+    ) {
+        use pin_shell::trace::Step;
         if self.menu_keys.is_open() {
+            trace.mark(Step::MenuBlocked);
             self.key_ignored(key, "菜单正在打开或已经打开");
             return;
         }
         if self.live(pin).is_none() {
+            trace.mark(Step::Missing);
             self.key_ignored(key, "目标钉图已关闭或正在关闭");
             return;
         }
         // 菜单“整组移动”之后：Esc 先取消它，不关钉图。
         if key == Key::Escape && self.disarm_group_move() {
+            trace.mark(Step::GroupCancelled);
             self.key_ignored(key, "已取消整组移动");
             return;
         }
@@ -268,7 +278,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             (Key::Escape, _) => {
                 let key = live.key.clone();
                 live.gesture = None;
-                self.effects.push(Effect::CloseRequested(key));
+                trace.mark(Step::CloseRequested);
+                self.effects.push(Effect::CloseRequested(key, trace));
                 return;
             }
             (Key::Letter('H'), false) => Turn::FlipHorizontal,
@@ -280,8 +291,9 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         self.untuck(pin);
         let live = self.pins.get_mut(&pin).expect("上面找到");
         live.pin.turn(turn);
+        trace.mark(Step::TurnApplied);
         live.fresh = false;
-        self.changed(pin, 0, Some(SaveField::Placement));
+        self.changed(pin, 0, Some(SaveField::Turn(trace)));
     }
 
     // 不上界面：钉图快捷键交给编排后未作用于钉图的原因。

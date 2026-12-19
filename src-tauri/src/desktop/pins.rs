@@ -70,6 +70,7 @@ pub struct PinRecord {
     capture_id: Option<String>,
     /// 画师正在关闭它（菜单、Esc 或 Alt+F4）。
     closing: bool,
+    close_trace: pin_shell::trace::Trace,
     /// 钉图内容要到（或已在）的位置。收起、滑出时不同于原位。
     content: ScreenRect,
     /// 让点击穿过（收起且没滑出时）。

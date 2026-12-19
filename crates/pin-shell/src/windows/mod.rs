@@ -6,7 +6,7 @@
 //! 没有别的消息循环时（工具、测试）调 [`dispatch_pending`]。进程必须是 Per-Monitor V2（Tauri 已设）。
 
 mod clock;
-mod foreground;
+pub(crate) mod foreground;
 mod hook;
 mod input;
 mod monitors;
@@ -96,14 +96,14 @@ impl WinShell {
     /// `wake` 在有新输入或通知时（在本线程上）调用，提醒宿主找机会 [`PinShell::pump`]；它不能同步
     /// 回调平台层（可能正处在平台层的方法里），应当投递到事件循环里再 pump。
     pub fn new(wake: impl Fn() + 'static) -> Result<WinShell, ShellError> {
-        Self::with_hook_events(move |_| wake(), |_| {})
+        Self::with_hook_events(move |_, _| wake(), |_| {})
     }
 
     /// `wake` also carries the shortcut that triggered the wake, if any. Hook diagnostics take
     /// a separate route so a failed window post or input pump cannot hide them. The report
     /// callback only enqueues work and is never called inside WH_KEYBOARD_LL.
     pub fn with_hook_events(
-        wake: impl Fn(Option<crate::Key>) + 'static,
+        wake: impl Fn(Option<crate::Key>, crate::trace::Trace) + 'static,
         report: impl Fn(crate::HookEvent) + Send + Sync + 'static,
     ) -> Result<WinShell, ShellError> {
         if proc::bound() {
@@ -533,11 +533,20 @@ impl PinShell for WinShell {
     }
 
     fn close(&mut self, pin: PinId) {
+        self.close_observed(pin, Default::default());
+    }
+    fn close_observed(&mut self, pin: PinId, trace: crate::trace::Trace) {
         let mut s = self.state.borrow_mut();
         let Some(p) = s.pins.remove(&pin) else { return };
-        for slot in &p.windows {
+        for (i, slot) in p.windows.iter().enumerate() {
             // SAFETY：本线程的窗口；槽数据在 WM_NCDESTROY 里释放。
-            let _ = unsafe { DestroyWindow(slot.hwnd) };
+            let result = unsafe { DestroyWindow(slot.hwnd) }.map_err(|e| e.code().0);
+            use crate::trace::Step;
+            trace.mark(if i == 0 {
+                Step::SlotA(result)
+            } else {
+                Step::SlotB(result)
+            });
         }
         s.order.retain(|&id| id != pin);
         s.commit();

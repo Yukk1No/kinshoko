@@ -182,6 +182,23 @@ impl ForegroundProcess {
     }
 }
 
+/// A later observation, never attributed to the exact instant of the key.
+pub(crate) fn higher_now() -> Option<bool> {
+    let pid = current_pid();
+    if pid == 0 {
+        return None;
+    }
+    // SAFETY: read-only handle owned until CloseHandle below.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }.ok()?;
+    let front = integrity(process);
+    // SAFETY: last use of our query handle.
+    let _ = unsafe { CloseHandle(process) };
+    match (front, ForegroundProcess::own_integrity()) {
+        (Integrity::Level(a), Integrity::Level(b)) if current_pid() == pid => Some(a > b),
+        _ => None,
+    }
+}
+
 fn integrity(process: HANDLE) -> Integrity {
     let mut token = HANDLE::default();
     // SAFETY: token is writable and is closed below.

@@ -22,6 +22,7 @@ use std::time::{Duration, Instant};
 
 use kinshoko_core::desktop::frame::{ContentMotion, Monitor, SourceSize, source_size};
 use kinshoko_core::desktop::{SavedPin, ScreenRect};
+use pin_shell::trace::{Step, Trace};
 use pin_shell::{
     Display, Key, MenuKeyGate, MenuKeyTicket, PinCursor, PinId, PinInput, PinKeys, PinShell,
 };
@@ -64,6 +65,7 @@ const KEYS: [Key; 4] = [
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(super) enum SaveField {
     Placement,
+    Turn(Trace),
     Opacity,
 }
 
@@ -75,7 +77,7 @@ pub enum Effect {
     /// 钉图第一次显示出来。
     Shown(String),
     /// 画师要关掉它（Esc）：走应用的关闭流程，流程里再调 [`Orchestra::close`]。
-    CloseRequested(String),
+    CloseRequested(String, Trace),
     /// 钉图的窗口已关。
     Closed(String),
     /// 第一帧之前读不到图或画不上：钉图已在收掉，应用收掉本次运行的记录，状态留到下次启动。
@@ -152,6 +154,7 @@ struct Live {
     /// 底部的提示与它消失的时刻。
     notice: Option<(String, Instant)>,
     closing: bool,
+    close_trace: Trace,
     /// 设备丢失后等重新显示（`window` 为 `None`）时，丢失的时刻：不再出现提示框。
     restoring: Option<Instant>,
     /// 设备丢失时还在路上的绘制：它的回报随后到，不能当成重建后那一次的。
@@ -283,6 +286,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 appeared: None,
                 notice: None,
                 closing: false,
+                close_trace: Trace::default(),
                 restoring: None,
                 stale_draw: false,
                 outlined: self.group.outlined(),
@@ -302,11 +306,18 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     }
 
     /// 关掉一张钉图：先让渲染层丢掉 Surface，报完再关窗口（[`Effect::Closed`]）。
-    pub fn close(&mut self, key: &str) {
-        let Some(id) = self.id_of(key) else { return };
+    pub fn close(&mut self, key: &str, trace: Trace) {
+        let Some(id) = self.id_of(key) else {
+            trace.mark(Step::CloseMissing);
+            return;
+        };
         let live = self.pins.get_mut(&id).expect("刚找到");
         if !std::mem::replace(&mut live.closing, true) {
+            live.close_trace = trace;
+            trace.mark(Step::DetachRequested);
             self.render.detach(id);
+        } else {
+            trace.mark(Step::AlreadyClosing);
         }
         if self.group.dragged_by(id) {
             self.end_group_drag();
@@ -391,8 +402,15 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             } => self.wheel(pin, at, notches, ctrl, alt),
             PinInput::Pointer(p) => self.pointer(p),
             PinInput::Key {
-                pin, key, shift, ..
-            } => self.key(pin, key, shift),
+                pin,
+                key,
+                shift,
+                trace,
+                ..
+            } => {
+                trace.mark(Step::Drained);
+                self.key(pin, key, shift, trace)
+            }
             PinInput::DisplaysChanged => {
                 self.screens = to_screens(self.shell.displays());
                 let ids: Vec<PinId> = self.pins.keys().copied().collect();
@@ -446,7 +464,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             }
             RenderEvent::Detached { pin } => {
                 if let Some(live) = self.pins.remove(&pin) {
-                    self.shell.close(pin);
+                    live.close_trace.mark(Step::Detached);
+                    self.shell.close_observed(pin, live.close_trace);
                     self.effects.push(Effect::Closed(live.key));
                 }
             }

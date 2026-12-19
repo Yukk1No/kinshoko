@@ -25,6 +25,7 @@ macro_rules! command_registry {
             diagnostics::runtime_status,
             diagnostics::open_runtime_update,
             diagnostics::export_diagnostics,
+            diagnostics::pin_diagnostics,
             updater::update_status,
             updater::check_update,
             updater::install_update,

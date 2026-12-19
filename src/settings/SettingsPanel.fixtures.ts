@@ -25,5 +25,5 @@ export const defaults: ShellSettingsView = shellSettings({
 
 /** 设置测试的假后端：设置读回 `defaults`，其余命令照 `replies` 回答。 */
 export function backend(replies: TypedReplies = {}) {
-  return fakeBackend.typed({ shell_settings: defaults, ...replies });
+  return fakeBackend.typed({ shell_settings: defaults, pin_diagnostics: 0, ...replies });
 }

@@ -195,6 +195,7 @@ pub fn open_pin(app: &AppHandle, pin: &SavedPin) {
         PinRecord {
             capture_id: pin.capture_id().map(str::to_owned),
             closing: false,
+            close_trace: Default::default(),
             content: pin.rect(),
             click_through: false,
             shown: false,

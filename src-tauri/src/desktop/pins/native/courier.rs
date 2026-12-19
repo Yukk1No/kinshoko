@@ -11,6 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::{Duration, Instant};
 
+use pin_shell::trace::{Step, Trace};
 use pin_shell::{HookEvent, Key};
 use tauri::AppHandle;
 
@@ -22,7 +23,7 @@ use crate::desktop::{lock, state};
 
 pub enum Job {
     /// 平台层有输入排着。
-    Wake(Option<Key>),
+    Wake(Option<Key>, Trace),
     Hook(HookEvent),
     PumpFailed(Option<Key>, String),
     /// 最早的手势结束时刻（`None`：没有手势）。
@@ -56,7 +57,9 @@ pub fn send(app: &AppHandle, job: Job) {
                     match job {
                         Ok(Job::Deadline(at)) => deadline = at,
                         Ok(Job::Hook(event)) => diagnostics.report(event),
-                        Ok(Job::Wake(key)) => wake_pump(&app, key, &mut last_wake_warning),
+                        Ok(Job::Wake(key, trace)) => {
+                            wake_pump(&app, key, trace, &mut last_wake_warning)
+                        }
                         Ok(Job::PumpFailed(key, reason)) => warn_pump(
                             &mut last_pump_warning,
                             "钉图界面线程未能取走输入",
@@ -84,21 +87,29 @@ pub fn send(app: &AppHandle, job: Job) {
 }
 
 // 不上界面：输入泵异常只写入运行日志。
-fn wake_pump(app: &AppHandle, key: Option<Key>, last_warned: &mut [Option<Instant>; 3]) {
+fn wake_pump(
+    app: &AppHandle,
+    key: Option<Key>,
+    trace: Trace,
+    last_warned: &mut [Option<Instant>; 3],
+) {
     let handle = app.clone();
-    if let Err(error) = queue_pump(&PUMP_QUEUED, || {
+    if let Err(error) = queue_pump(&PUMP_QUEUED, trace, || {
         app.run_on_main_thread(move || {
             PUMP_QUEUED.store(false, Ordering::Release);
+            trace.mark(Step::PumpEntered);
             let failure = match host::pump(&handle) {
                 Ok(false) if key.is_some() => Some("输入到达时原生钉图宿主已关闭".into()),
                 Err(reason) => Some(reason),
                 _ => None,
             };
             if let Some(reason) = failure {
+                trace.mark(Step::PumpFailed);
                 send(&handle, Job::PumpFailed(key, reason));
             }
         })
     }) {
+        trace.mark(Step::WakeFailed);
         warn_pump(
             last_warned,
             "钉图输入泵唤醒失败，后续输入可以重试",
@@ -108,10 +119,17 @@ fn wake_pump(app: &AppHandle, key: Option<Key>, last_warned: &mut [Option<Instan
     }
 }
 
-fn queue_pump<E>(queued: &AtomicBool, schedule: impl FnOnce() -> Result<(), E>) -> Result<(), E> {
-    if !queued.swap(true, Ordering::AcqRel)
-        && let Err(error) = schedule()
-    {
+fn queue_pump<E>(
+    queued: &AtomicBool,
+    trace: Trace,
+    schedule: impl FnOnce() -> Result<(), E>,
+) -> Result<(), E> {
+    if queued.swap(true, Ordering::AcqRel) {
+        trace.mark(Step::WakeMerged);
+        return Ok(());
+    }
+    trace.mark(Step::WakeRequested);
+    if let Err(error) = schedule() {
         queued.store(false, Ordering::Release);
         return Err(error);
     }
@@ -151,7 +169,7 @@ fn apply(app: &AppHandle, effect: Effect) {
             app,
             super::super::alignment::NativeReport::Shown(pin),
         ),
-        Effect::CloseRequested(pin) => super::super::close(app, &pin),
+        Effect::CloseRequested(pin, trace) => super::super::close(app, &pin, trace),
         Effect::Menu { pin, reveal, keys } => super::super::native_menu(app, pin, reveal, keys),
         Effect::Released(pin) => {
             lock(&state(app).edge).release(&pin);
@@ -176,16 +194,31 @@ mod tests {
     use super::*;
 
     #[test]
+    fn merged_wake_is_not_reported_as_a_second_pump() {
+        let generation = pin_shell::trace::control("start", true) as u32;
+        let queued = AtomicBool::new(true);
+        let token = Trace::menu_close();
+        queue_pump::<()>(&queued, token, || panic!("already scheduled")).unwrap();
+        pin_shell::trace::control("stop", true);
+        let report = pin_shell::trace::attachment(Some(generation)).unwrap();
+        pin_shell::trace::control("discard", true);
+        assert!(report.contains("WakeMerged"));
+        assert!(!report.contains("PumpEntered"));
+    }
+
+    #[test]
     fn failed_wake_leaves_the_next_input_free_to_schedule_a_pump() {
         let queued = AtomicBool::new(false);
         assert_eq!(
-            queue_pump(&queued, || Err("event loop rejected wake")),
+            queue_pump(&queued, Trace::default(), || Err(
+                "event loop rejected wake"
+            )),
             Err("event loop rejected wake")
         );
         assert!(!queued.load(Ordering::Acquire));
         let mut scheduled = 0;
         for _ in 0..2 {
-            queue_pump(&queued, || {
+            queue_pump(&queued, Trace::default(), || {
                 scheduled += 1;
                 Ok::<(), &str>(())
             })

@@ -44,6 +44,27 @@ describe("设置：诊断", () => {
     await waitFor(() => expect(fake.calls("clear_run_log").length > 0).toBe(true));
   });
 
+  it("只有明确选附才导出本次按键记录，取消后普通保存仍不附带", async () => {
+    const fake = backend({
+      pin_diagnostics: ({ action }) => (action === "start" ? 7 : action === "stop" ? -7 : 0),
+      export_diagnostics: false,
+    });
+    render(<SettingsPanel initialTab="diag" />);
+    const start = await screen.findByRole("button", { name: "记录 60 秒" });
+    await waitFor(() => expect(start.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(start);
+    const stop = await screen.findByRole("button", { name: "停止记录" });
+    await waitFor(() => expect(stop.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(stop);
+    fireEvent.click(await screen.findByRole("button", { name: "附在诊断信息中保存…" }));
+    await waitFor(() => expect(fake.calls("export_diagnostics")[0]?.args.pinSession).toBe(7));
+    fireEvent.click(screen.getByRole("button", { name: "存成文件…" }));
+    await waitFor(() => expect(fake.calls("export_diagnostics")).toHaveLength(2));
+    expect(fake.calls("export_diagnostics")[1]?.args.pinSession).toBeUndefined();
+    fireEvent.click(screen.getByRole("button", { name: "丢弃" }));
+    await screen.findByRole("button", { name: "记录 60 秒" });
+  });
+
   it("显示诊断信息并可以存成文件", async () => {
     const fake = backend({
       diagnostics_report: "Kinshoko 0.1.0 诊断信息\nWebView2：154.0",

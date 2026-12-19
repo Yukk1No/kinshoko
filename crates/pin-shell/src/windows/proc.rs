@@ -57,7 +57,7 @@ thread_local! {
     static HOST: Cell<isize> = const { Cell::new(0) };
 }
 
-type Wake = dyn Fn(Option<Key>);
+type Wake = dyn Fn(Option<Key>, crate::trace::Trace);
 
 /// 本线程的平台层：宿主窗口过程从这里找到状态，输入排进这里的队列。
 pub(super) fn bind(state: &Rc<RefCell<State>>, host: HWND, wake: Rc<Wake>) {
@@ -80,22 +80,27 @@ pub(super) fn bound() -> bool {
 pub(super) fn push(events: impl IntoIterator<Item = PinInput>) {
     let mut any = false;
     let mut shortcut = None;
+    let mut token = crate::trace::Trace::default();
     EVENTS.with(|q| {
         let mut q = q.borrow_mut();
         for e in events {
             if let PinInput::Key {
                 key: key @ (Key::Escape | Key::Letter('R')),
+                trace,
                 ..
             } = e
             {
                 shortcut = Some(key);
+                token = trace;
             }
             q.push_back(e);
             any = true;
         }
     });
+    token.mark(crate::trace::Step::Queued);
     if any && let Some(wake) = WAKE.with(|w| w.borrow().clone()) {
-        wake(shortcut);
+        token.mark(crate::trace::Step::WakeSent);
+        wake(shortcut, token);
     }
 }
 
@@ -365,7 +370,10 @@ pub(super) unsafe extern "system" fn host_proc(
     match msg {
         WM_PIN_KEY => {
             if let Some(c) = unpack_key(wp.0, lp.0) {
+                let trace = crate::trace::Trace::unpack(wp.0);
+                trace.mark(crate::trace::Step::Received);
                 push([PinInput::Key {
+                    trace,
                     pin: c.pin,
                     key: c.key,
                     shift: c.shift,

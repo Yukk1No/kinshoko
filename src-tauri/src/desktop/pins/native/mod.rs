@@ -85,9 +85,9 @@ pub(super) fn open(app: &AppHandle, frame: Frame) {
 
 /// 关掉一张钉图的窗口（任意线程）。应用的关闭流程（参考组成员状态、截图历史）由调用方做。
 #[cfg(windows)]
-pub(super) fn close(app: &AppHandle, pin: &str) {
+pub(super) fn close(app: &AppHandle, pin: &str, trace: pin_shell::trace::Trace) {
     let pin = pin.to_owned();
-    host::post_existing(app, move |o| o.close(&pin));
+    host::post_existing(app, move |o| o.close(&pin, trace));
 }
 
 /// 应用壳改了钉图或它的外观（菜单动作、贴边隐藏、遮蔽、设置）：照着帧显示（任意线程）。
@@ -153,4 +153,4 @@ pub(super) fn open(app: &AppHandle, frame: Frame) {
 pub(super) fn frame(_: &AppHandle, _: Frame) {}
 
 #[cfg(not(windows))]
-pub(super) fn close(_: &AppHandle, _: &str) {}
+pub(super) fn close(_: &AppHandle, _: &str, _: pin_shell::trace::Trace) {}

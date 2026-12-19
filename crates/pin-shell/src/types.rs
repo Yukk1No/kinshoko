@@ -30,6 +30,7 @@ pub enum PinInput {
         key: Key,
         shift: bool,
         repeat: bool,
+        trace: crate::trace::Trace,
     },
     /// [`PinShell::swap`](crate::PinShell::swap) 完成：备用槽已换上。`waited_ms` 是从调用 `swap` 到换上的时间。
     Swapped {
