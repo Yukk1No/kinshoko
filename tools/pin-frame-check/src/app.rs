@@ -224,7 +224,11 @@ impl App {
     }
 
     fn draw(&mut self, i: usize, slot: usize, window: ScreenRect) -> Result<(), String> {
-        draw_pin(&self.render, &self.lut, &mut self.pins[i], slot, window)
+        draw_pin(&self.render, &self.lut, &mut self.pins[i], slot, window)?;
+        let pin = &self.pins[i];
+        let area = kinshoko_core::desktop::pin_area(pin.pin.rect());
+        self.shell.set_key_area(pin.id, slot, Some(area));
+        Ok(())
     }
 
     /// 往看得见的槽重画一帧（不改窗口）。
@@ -328,6 +332,9 @@ impl App {
                 }
                 Step::Move(r) => {
                     self.shell.translate(id, r);
+                    let area = kinshoko_core::desktop::pin_area(content);
+                    let slot = self.shell.visible_slot(id);
+                    self.shell.set_key_area(id, slot, Some(area));
                     self.pins[i].window = r;
                     "move"
                 }

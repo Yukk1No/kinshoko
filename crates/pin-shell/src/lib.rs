@@ -64,6 +64,10 @@ pub trait PinShell {
     /// 看得见的槽号（0 或 1）；备用槽是另一个。
     fn visible_slot(&self, pin: PinId) -> usize;
 
+    /// Physical bounds of the painted pin including shadow, never the gesture envelope.
+    /// A standby slot becomes eligible only on composition. None removes the target.
+    fn set_key_area(&mut self, pin: PinId, slot: usize, area: Option<ScreenRect>);
+
     /// 放到所有钉图的最上面。
     fn raise(&mut self, pin: PinId);
 

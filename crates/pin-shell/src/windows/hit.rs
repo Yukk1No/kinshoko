@@ -1,3 +1,97 @@
+//! The hook never dereferences a window's thread-local SlotData.
+//! A physical rectangle is only a candidate. The window at that point must
+//! still belong to the same pair of slots, with the same visible geometry.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use windows::Win32::Foundation::{HWND, POINT, RECT};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetWindowRect, IsIconic, IsWindowVisible, WindowFromPoint,
+};
+
+use super::WinPin;
+use crate::keys::HitTable;
+use crate::{PinId, ScreenRect};
+
+#[derive(Default)]
+pub(super) struct Snapshot {
+    pub table: HitTable,
+    targets: BTreeMap<PinId, Target>,
+}
+
+impl Snapshot {
+    pub fn add(&mut self, id: PinId, pin: &WinPin) {
+        let Some(area) = pin.slots.key_area(pin.click_through) else {
+            return;
+        };
+        let Some(window) = pin.slots.window() else {
+            return;
+        };
+        let slots = pin.windows.each_ref();
+        let target = Target {
+            window,
+            handles: slots.map(|s| if s.shown { s.hwnd.0 as isize } else { 0 }),
+            visible: pin.slots.visible(),
+            destroyed: slots.map(|s| s.ticket.destroyed.clone()),
+        };
+        self.targets.insert(id, target);
+        self.table.pins.push((id, area));
+    }
+
+    pub fn confirms(&self, id: PinId, point: POINT) -> bool {
+        let Some(target) = self.targets.get(&id) else {
+            return false;
+        };
+        // SAFETY: the dedicated hook thread owns no windows. No window
+        // procedures or slot pointers are accessed across threads.
+        let top = unsafe { WindowFromPoint(point) };
+        let visible = HWND(target.handles[target.visible] as *mut _);
+        target.matches(top.0 as isize, visible_rect(visible))
+    }
+}
+
+struct Target {
+    window: ScreenRect,
+    handles: [isize; 2],
+    visible: usize,
+    destroyed: [Arc<AtomicBool>; 2],
+}
+
+impl Target {
+    fn matches(&self, top: isize, actual: Option<ScreenRect>) -> bool {
+        // The transparent retiring slot can still be above the visible one.
+        // Destruction revokes even snapshots taken before HWND reuse.
+        top != 0
+            && actual == Some(self.window)
+            && !self.destroyed[self.visible].load(Ordering::Acquire)
+            && self
+                .handles
+                .iter()
+                .zip(&self.destroyed)
+                .any(|(&hwnd, dead)| hwnd == top && !dead.load(Ordering::Acquire))
+    }
+}
+
+fn visible_rect(hwnd: HWND) -> Option<ScreenRect> {
+    let mut rect = RECT::default();
+    // SAFETY: query only. The hook uses the same per-monitor V2 physical
+    // coordinates as the UI. A stale or minimized window is not a hit.
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() {
+            return None;
+        }
+        GetWindowRect(hwnd, &mut rect).ok()?;
+    }
+    Some(ScreenRect {
+        x: rect.left,
+        y: rect.top,
+        width: rect.right.checked_sub(rect.left)?.try_into().ok()?,
+        height: rect.bottom.checked_sub(rect.top)?.try_into().ok()?,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

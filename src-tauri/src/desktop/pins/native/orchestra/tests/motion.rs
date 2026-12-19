@@ -53,6 +53,9 @@ fn a_wheel_notch_eases_out_cubic_over_zoom_ms_frame_by_frame() {
         let want = lerp(from, to, t as f64 / f64::from(ZOOM_MS));
         let last = *seen.borrow().last().expect("每帧都提交");
         near(last.content, want);
+        let area = kinshoko_core::desktop::pin_area(last.content);
+        let window = r.o.shell().window(A).unwrap();
+        assert_eq!(r.o.shell().key_area(A), area.intersect(&window));
     }
     assert_eq!(seen.borrow().last().unwrap().content, to);
     let frames = seen.borrow().len();

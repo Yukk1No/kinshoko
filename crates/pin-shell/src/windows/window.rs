@@ -9,7 +9,8 @@
 //! 时钟线程、钩子线程投来的消息。
 
 use std::cell::Cell;
-use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use windows::Win32::Foundation::{ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, POINT};
 use windows::Win32::Graphics::DirectComposition::{
@@ -31,10 +32,10 @@ use crate::types::{PinCursor, PinId};
 pub(super) const SLOT_CLASS: PCWSTR = w!("KinshokoPinSlot");
 pub(super) const HOST_CLASS: PCWSTR = w!("KinshokoPinHost");
 
-/// 每个槽窗口自己的数据，指针放在 `GWLP_USERDATA`，窗口销毁时释放。只用 `Cell`：窗口过程可能在
+/// 每个槽窗口自己的数据，指针放在 `GWLP_USERDATA`，窗口销毁时释放。销毁回执外只用 `Cell`：窗口过程可能在
 /// 平台层的方法里被同步调用（`SetWindowPos`、`SetCapture` 发出的消息），不能借用平台层的状态。
 pub(super) struct SlotData {
-    pub destroyed: Rc<Cell<bool>>,
+    pub destroyed: Arc<AtomicBool>,
     pub pin: PinId,
     pub cursor: Cell<HCURSOR>,
     /// 有指针按在这个槽上（鼠标捕获、笔或触摸接触中）：换下后要等松开才收起。
@@ -78,7 +79,7 @@ pub(super) struct Slot {
 #[derive(Clone)]
 pub(super) struct Ticket {
     pub hwnd: HWND,
-    pub destroyed: Rc<Cell<bool>>,
+    pub destroyed: Arc<AtomicBool>,
 }
 
 impl Ticket {
@@ -86,9 +87,9 @@ impl Ticket {
     // owner both keep it alive, so even a recycled HWND and PinId cannot match it.
     pub fn owns_window(&self) -> bool {
         // SAFETY: same-thread class check, no calls into the window while borrowed.
-        !self.destroyed.get()
+        !self.destroyed.load(Ordering::Acquire)
             && unsafe { any_slot_data(self.hwnd) }
-                .is_some_and(|data| Rc::ptr_eq(&data.destroyed, &self.destroyed))
+                .is_some_and(|data| Arc::ptr_eq(&data.destroyed, &self.destroyed))
     }
 }
 
@@ -147,7 +148,7 @@ pub(super) fn create_slot(
     opacity: f32,
     allocated: &mut Option<Ticket>,
 ) -> windows::core::Result<Slot> {
-    let destroyed = Rc::new(Cell::new(false));
+    let destroyed = Arc::new(AtomicBool::new(false));
     let data = Box::new(SlotData {
         destroyed: destroyed.clone(),
         pin,

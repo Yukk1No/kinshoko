@@ -113,7 +113,13 @@ pub(super) fn should_take_keys() -> bool {
     });
     let front = ForegroundProcess::inspect(current_pid()).integrity;
     // 先比完整性：平常前台是普通程序，不必再问系统。
-    outranks(front, own) && !fullscreen_running()
+    click_activation(front, own, fullscreen_running)
+}
+
+// Fullscreen is a veto for explicit clicks, not a classifier for windowed
+// games. Hover never invokes this policy or changes the foreground.
+fn click_activation(front: Integrity, own: Integrity, fullscreen: impl FnOnce() -> bool) -> bool {
+    outranks(front, own) && !fullscreen()
 }
 
 /// 只有两边都查得到、前台确实更高时才算：查不到的前台不抢它的焦点。
@@ -267,6 +273,16 @@ mod tests {
         let process = ForegroundProcess::inspect(std::process::id());
         assert_eq!(process.integrity, own);
         assert!(!process.name.is_empty());
+    }
+
+    #[test]
+    fn activation_requires_a_higher_foreground_and_no_fullscreen_veto() {
+        let own = Integrity::Level(0x2000);
+        let admin = Integrity::Level(0x3000);
+        assert!(click_activation(admin, own, || false));
+        assert!(!click_activation(admin, own, || true));
+        assert!(!click_activation(own, own, || unreachable!()));
+        assert!(!click_activation(Integrity::NoForeground, own, || false));
     }
 
     #[test]

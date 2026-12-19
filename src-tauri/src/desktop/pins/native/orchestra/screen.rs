@@ -7,10 +7,10 @@
 
 use std::time::Duration;
 
-use kinshoko_core::desktop::ScreenRect;
 use kinshoko_core::desktop::frame::{
     APPEAR_MS, RectF, Step, appear_ring, plan, veil_left, window_for,
 };
+use kinshoko_core::desktop::{ScreenRect, pin_area};
 use pin_shell::{PinId, PinShell};
 
 use super::super::caption::Caption;
@@ -176,8 +176,14 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 None => return,
             },
             Some(window) => match plan(window, live.drawn, content, &monitors, gesture) {
-                Step::Hidden => return,
-                Step::Redraw if live.fresh && live.drawn == content => return,
+                Step::Hidden => {
+                    self.shell.set_key_area(pin, visible, None);
+                    return;
+                }
+                Step::Redraw if live.fresh && live.drawn == content => {
+                    self.shell.set_key_area(pin, visible, Some(pin_area(content)));
+                    return;
+                }
                 Step::Redraw => (visible, window, Then::Keep),
                 Step::Move(to) => {
                     let submit = submit(pin, live, content, to);
@@ -185,6 +191,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                     live.drawn = content;
                     self.submit(&submit);
                     self.shell.translate(pin, to);
+                    self.shell.set_key_area(pin, visible, Some(pin_area(content)));
                     // 同时还有别的变化（透明度）：平移之后在新位置重画。
                     let live = self.pins.get_mut(&pin).expect("上面找到");
                     if live.fresh {
@@ -201,6 +208,11 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             },
         };
         let live = self.pins.get_mut(&pin).expect("上面找到");
+        if then == Then::Keep && live.drawn != content {
+            // Present can precede its receipt. Only the overlap is certain meanwhile.
+            let overlap = pin_area(live.drawn).intersect(&pin_area(content));
+            self.shell.set_key_area(pin, slot, overlap);
+        }
         live.fresh = true;
         live.profile.clone_from(&profile);
         live.pending = Some(Pending::Draw {
@@ -259,6 +271,10 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 // 没画上：窗口不动，下一次更新重来。
                 live.fresh = false;
                 self.effects.push(Effect::Warn("原生钉图画不上", e));
+                if then == Then::Keep && !live.closing {
+                    let slot = self.shell.visible_slot(pin);
+                    self.shell.set_key_area(pin, slot, Some(pin_area(live.drawn)));
+                }
                 if matches!(then, Then::Show) {
                     self.give_up_unshown(pin);
                 } else {
@@ -270,6 +286,12 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         if live.closing {
             return;
         }
+        let visible = self.shell.visible_slot(pin);
+        let slot = match then {
+            Then::Swap => 1 - visible,
+            Then::Show | Then::Keep => visible,
+        };
+        self.shell.set_key_area(pin, slot, Some(pin_area(content)));
         match then {
             Then::Show => {
                 live.window = Some(window);

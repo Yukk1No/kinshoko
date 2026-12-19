@@ -18,6 +18,7 @@ pub(crate) enum Misuse {
 pub(crate) struct Slots {
     visible: usize,
     rects: [Option<ScreenRect>; 2],
+    key_areas: [Option<ScreenRect>; 2],
     shown: bool,
     staged: bool,
     /// 等合成器收下的 `swap`：适配器给的序号。
@@ -29,6 +30,7 @@ impl Slots {
         Slots {
             visible: 0,
             rects: [None, None],
+            key_areas: [None, None],
             shown: false,
             staged: false,
             pending: None,
@@ -57,6 +59,18 @@ impl Slots {
         }
     }
 
+    pub fn key_area(&self, click_through: bool) -> Option<ScreenRect> {
+        if click_through {
+            return None;
+        }
+        self.key_areas[self.visible]?.intersect(&self.window()?)
+    }
+
+    pub fn set_key_area(&mut self, slot: usize, area: Option<ScreenRect>) -> bool {
+        let old = std::mem::replace(&mut self.key_areas[slot], area);
+        slot == self.visible && self.shown && old != area
+    }
+
     pub fn pending(&self) -> Option<u64> {
         self.pending
     }
@@ -71,12 +85,14 @@ impl Slots {
         if (now.width, now.height) != (rect.width, rect.height) {
             return Err(Misuse::Resized);
         }
+        self.key_areas[self.visible] = None;
         self.rects[self.visible] = Some(rect);
         Ok(())
     }
 
     /// 摆备用槽；还没完成的 `swap` 作废。
     pub fn stage(&mut self, rect: ScreenRect) {
+        self.key_areas[self.standby()] = None;
         self.rects[self.standby()] = Some(rect);
         self.staged = true;
         self.pending = None;

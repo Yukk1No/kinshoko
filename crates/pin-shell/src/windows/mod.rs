@@ -18,6 +18,7 @@ mod window;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::HWND;
@@ -38,7 +39,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::displays::{Display, DisplayWatch};
-use crate::keys::{HitTable, PinKeys};
+use crate::keys::PinKeys;
 use crate::slots::Slots;
 use crate::types::{PinCursor, PinId, PinInput, ShellError};
 use crate::{PinShell, ScreenRect};
@@ -244,20 +245,14 @@ impl State {
 
     /// 把钩子要查的表换成现在的样子。
     fn publish(&self) {
-        let pins = self
-            .order
-            .iter()
-            .filter_map(|id| {
-                let p = &self.pins[id];
-                (!p.click_through).then_some(())?;
-                Some((*id, p.slots.window()?))
-            })
-            .collect();
-        self.hook.publish(HitTable {
-            pins,
-            keys: self.keys.clone(),
-            visible: self.pins.values().any(|p| p.slots.window().is_some()),
-        });
+        let mut snapshot = hit::Snapshot::default();
+        snapshot.table.keys = self.keys.clone();
+        for id in &self.order {
+            let pin = &self.pins[id];
+            snapshot.table.visible |= pin.slots.window().is_some();
+            snapshot.add(*id, pin);
+        }
+        self.hook.publish(snapshot);
     }
 
     fn commit(&self) {
@@ -434,7 +429,10 @@ impl PinShell for WinShell {
         };
         p.windows[0].visual = a;
         p.windows[1].visual = b;
-        Ok([p.windows[0].surface_target(), p.windows[1].surface_target()])
+        let targets = [p.windows[0].surface_target(), p.windows[1].surface_target()];
+        p.slots.set_key_area(visible, None);
+        s.publish();
+        Ok(targets)
     }
 
     fn show(&mut self, pin: PinId, rect: ScreenRect) {
@@ -495,6 +493,15 @@ impl PinShell for WinShell {
             .pins
             .get(&pin)
             .map_or(0, |p| p.slots.visible())
+    }
+
+    fn set_key_area(&mut self, pin: PinId, slot: usize, area: Option<ScreenRect>) {
+        let mut s = self.state.borrow_mut();
+        if let Some(p) = s.pin(pin)
+            && p.slots.set_key_area(slot, area)
+        {
+            s.publish();
+        }
     }
 
     fn raise(&mut self, pin: PinId) {
@@ -614,9 +621,11 @@ impl PinShell for WinShell {
                 Step::SlotB(result)
             });
         }
-        let done = tickets
-            .each_ref()
-            .map(|ticket| ticket.as_ref().is_none_or(|slot| slot.destroyed.get()));
+        let done = tickets.each_ref().map(|ticket| {
+            ticket
+                .as_ref()
+                .is_none_or(|slot| slot.destroyed.load(Ordering::Acquire))
+        });
         let mut s = self.state.borrow_mut();
         if done != [true, true] {
             if let Some(p) = full {
@@ -642,7 +651,7 @@ mod close_tests {
         let mut stale = shell.state.borrow().pins[&pin].windows[0].ticket.clone();
         assert!(stale.owns_window());
         assert_eq!(shell.close_observed(pin, Default::default()), [true; 2]);
-        assert!(stale.destroyed.get());
+        assert!(stale.destroyed.load(Ordering::Acquire));
         drop(shell);
 
         let mut fresh = WinShell::new(|| {}).unwrap();
@@ -650,11 +659,11 @@ mod close_tests {
         let live = fresh.state.borrow().pins[&pin].windows[0].ticket.clone();
         // Simulate handle reuse and loss of the previous generation's acknowledgement.
         stale.hwnd = live.hwnd;
-        stale.destroyed.set(false);
+        stale.destroyed.store(false, Ordering::Release);
         assert!(!stale.owns_window());
         assert!(live.owns_window());
         assert_eq!(fresh.close_observed(pin, Default::default()), [true; 2]);
-        assert!(!stale.destroyed.get());
-        assert!(live.destroyed.get());
+        assert!(!stale.destroyed.load(Ordering::Acquire));
+        assert!(live.destroyed.load(Ordering::Acquire));
     }
 }
