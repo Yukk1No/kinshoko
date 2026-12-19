@@ -218,11 +218,17 @@ struct Press {
 #[derive(Debug)]
 pub(crate) struct KeyGate {
     held: [Option<Press>; 40],
+    // Refresh may retire a capture without observing its up. This bit does
+    // not keep the hook alive or prevent refresh. The next edge consumes it.
+    pending_up: [bool; 40],
 }
 
 impl Default for KeyGate {
     fn default() -> Self {
-        Self { held: [None; 40] }
+        Self {
+            held: [None; 40],
+            pending_up: [false; 40],
+        }
     }
 }
 
@@ -258,10 +264,21 @@ impl KeyGate {
             .max()
     }
 
+    // After silence, a repeat and a fresh down following a lost up look
+    // identical. Forward that entire ambiguous press, never retarget it.
     pub fn expire(&mut self, key: Key, now: Instant) -> bool {
-        let slot = &mut self.held[key.slot()];
-        if slot.is_some_and(|press| now.duration_since(press.last) >= PRESS_TIMEOUT) {
-            *slot = None;
+        let i = key.slot();
+        if self.pending_up[i] {
+            self.unavailable(key);
+            return true;
+        }
+        if let Some(press) = self.held[i]
+            && now.duration_since(press.last) >= PRESS_TIMEOUT
+        {
+            self.held[i] = None;
+            if press.owner.is_some() {
+                self.unavailable(key);
+            }
             return true;
         }
         false
@@ -289,6 +306,7 @@ impl KeyGate {
     }
 
     pub fn unavailable(&mut self, key: Key) -> bool {
+        self.pending_up[key.slot()] = false;
         let now = Instant::now();
         let press = self.held[key.slot()].get_or_insert(Press {
             key,
@@ -340,19 +358,25 @@ impl KeyGate {
 
     /// 忘掉物理上已经松开的键：钩子被系统移除期间松开的键，钩子收不到它的松开。
     pub fn forget_released(&mut self, now: Instant, still_down: impl Fn(Key) -> bool) {
-        for slot in &mut self.held {
+        for (i, slot) in self.held.iter_mut().enumerate() {
             if let Some(press) = slot
                 && (press.owner.is_none() || now.duration_since(press.last) >= PRESS_TIMEOUT)
                 && !still_down(press.key)
             {
+                self.pending_up[i] = press.owner.is_some();
                 *slot = None;
             }
         }
     }
 
     pub fn up(&mut self, key: Option<Key>) -> Verdict {
-        let press = key.and_then(|key| self.held[key.slot()].take());
-        if press.is_some_and(|p| p.owner.is_some()) {
+        let Some(key) = key else {
+            return Verdict::Pass;
+        };
+        let i = key.slot();
+        let pending = std::mem::take(&mut self.pending_up[i]);
+        let captured = self.held[i].take().is_some_and(|p| p.owner.is_some());
+        if captured || pending {
             Verdict::Swallow(None)
         } else {
             Verdict::Pass
@@ -603,7 +627,12 @@ mod tests {
         assert!(!g.idle());
         g.forget_released(now + PRESS_TIMEOUT, |_| false);
         assert!(g.idle());
-        // 忘掉之后再按，重新判断。
+        assert!(g.expire(H, now + PRESS_TIMEOUT));
+        assert_eq!(
+            g.down(&table(), Some(H), (10, 10), Mods::default()),
+            Verdict::Pass
+        );
+        assert_eq!(g.up(Some(H)), Verdict::Pass);
         assert!(matches!(
             g.down(&table(), Some(H), (10, 10), Mods::default()),
             Verdict::Swallow(Some(Captured { repeat: false, .. }))
@@ -714,7 +743,8 @@ mod tests {
                 assert!(g.idle());
             }
             g.expire(Key::Escape, later);
-            assert_eq!(g.down(&t, esc, (60, 10), Mods::default()), Verdict::Pass);
+            let other = g.down(&t, esc, (60, 10), Mods::default());
+            assert_eq!(other, Verdict::Pass);
             assert_eq!(g.last_capture(), None);
             assert_eq!(g.up(esc), Verdict::Pass);
             assert!(matches!(
