@@ -52,3 +52,13 @@ export function InspectorTags({ busy = false, children }: { busy?: boolean; chil
     </section>
   );
 }
+
+/** 低频文件信息用原生披露控件，保留键盘开合与可访问的展开状态。 */
+export function InspectorMetadata({ summary, children }: { summary: ReactNode; children: ReactNode }) {
+  return (
+    <details className="insp-file-meta">
+      <summary>{summary}</summary>
+      {children}
+    </details>
+  );
+}

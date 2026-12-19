@@ -355,6 +355,13 @@ describe("选中一张图：文件信息", () => {
       if (!found) throw new Error("文件信息还没出来");
       return found;
     });
+    expect(meta).toHaveProperty("open", false);
+    const summary = meta.querySelector("summary");
+    if (!summary) throw new Error("缺少文件信息入口");
+    summary.focus();
+    expect(document.activeElement).toBe(summary);
+    fireEvent.click(summary);
+    expect(meta).toHaveProperty("open", true);
     expect(meta.textContent).toMatch(/收进$/);
     expect(meta.textContent).not.toContain("收集");
   });

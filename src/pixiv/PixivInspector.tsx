@@ -154,6 +154,7 @@ export function PixivInspectorProvider({
             key={`${works[0].id}:${pages.join(",")}`}
             work={works[0]}
             pages={pages}
+            onArtist={onArtist}
             collecting={collecting}
           />
         ) : works.length === 1 ? (

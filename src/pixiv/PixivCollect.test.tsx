@@ -174,14 +174,14 @@ describe("应用内浏览的收图", () => {
     );
     renderHome();
     const band = await inspectWork("作品1，画师");
-    await waitFor(() => expect(within(band).getByText("已收藏")).toBeTruthy());
+    await waitFor(() => expect(within(band).getByText("已在 pixiv 收藏")).toBeTruthy());
     await panelAction(band, "取消 pixiv 收藏");
     await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1));
     expect(db.fake.calls("subscription_set_bookmark")[0].args).toEqual({ illustId: "1", on: false, private: false });
     // 没收藏了，又能在 pixiv 收藏；图库里那张还在（已收、再收一次）。
     expect(within(band).getByRole("button", { name: "在 pixiv 收藏" })).toBeTruthy();
     expect(within(band).getByText("已收")).toBeTruthy();
-    expect(within(band).getByText("未收藏")).toBeTruthy();
+    expect(within(band).queryByText("已在 pixiv 收藏")).toBeNull();
 
     db.fake.on("subscription_set_bookmark", () => {
       throw { code: "subscriptionSource", reason: { code: "network" } };
@@ -190,7 +190,7 @@ describe("应用内浏览的收图", () => {
     expect(await screen.findByText(/无法加入 pixiv 收藏/)).toBeTruthy();
     expect(document.querySelectorAll('.k-toast[data-tone="error"]')).toHaveLength(1);
     expect(document.querySelector(".pw-status")).toBeNull();
-    await waitFor(() => expect(within(band).getByText("未收藏")).toBeTruthy());
+    await waitFor(() => expect(within(band).queryByText("已在 pixiv 收藏")).toBeNull());
     expect(within(band).getByRole("button", { name: "在 pixiv 收藏" })).toHaveProperty("disabled", false);
   });
 
@@ -204,7 +204,7 @@ describe("应用内浏览的收图", () => {
     db.fake.on("subscription_set_bookmark", () => new Promise(() => {}));
     renderHome();
     const band = await inspectWork("作品1，画师");
-    await waitFor(() => expect(within(band).getByText("已收藏")).toBeTruthy());
+    await waitFor(() => expect(within(band).getByText("已在 pixiv 收藏")).toBeTruthy());
     await panelAction(band, "取消 pixiv 收藏");
     expect(within(band).getByRole("button", { name: "在 pixiv 收藏" })).toHaveProperty("disabled", true);
   });

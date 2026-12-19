@@ -48,7 +48,7 @@ beforeEach(() => {
   stored = [{ workId: "5", libraryId: "L", pages: [0, 2] }];
   works = [
     work("1"),
-    work("5", { pages: pages("5", 3) }),
+    work("5", { pages: pages("5", 3), tags: [{ name: "海岸" }, { name: "空" }] }),
     work("6", { pages: pages("6", 2) }),
     work("7", { kind: "animation", pages: [{ ...pages("7", 1)[0], original: null }] }),
     work("8"),
@@ -340,22 +340,29 @@ describe("订阅墙上的一摞与托盘", () => {
     const panel = screen.getByRole("complementary", { name: "详情" });
     expect(within(panel).getByRole("heading", { name: "作品5" })).toBeTruthy();
     expect(within(panel).getByText("第 2 页，共 3 页")).toBeTruthy();
-    expect(within(panel).getByRole("button", { name: "只收这一页" }).closest("div")).toBe(
-      within(panel).getByText("这一页").parentElement,
-    );
-    expect(within(panel).getByText("这一页").nextElementSibling?.textContent).toBe("未收");
-    expect(within(panel).getByText("整件作品").nextElementSibling?.textContent).toBe("已收 2 / 3 页");
-    expect(within(panel).queryByRole("button", { name: "收藏" })).toBeNull();
+    expect(within(panel).getByRole("button", { name: "只收这一页" })).toBeTruthy();
+    expect(within(panel).getByText("已收 2 / 3 页")).toBeTruthy();
+    const tags = panel.querySelector(".insp-chips")?.textContent;
+    expect(tags).toBe("海岸空");
+    expect(within(panel).queryByRole("button", { name: /收藏/ })).toBeNull();
 
     fireEvent.click(card("作品5，第 3 页"));
     expect(within(panel).getByText("第 3 页，共 3 页")).toBeTruthy();
-    expect(within(panel).getByText("这一页").nextElementSibling?.textContent).toBe("已收");
+    expect(within(panel).getByText("本页已收")).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "只收这一页" })).toBeNull();
+    expect(panel.querySelector(".insp-chips")?.textContent).toBe(tags);
+    fireEvent.click(card("作品5，第 2 页"));
+    fireEvent.click(card("作品5，第 1 页"));
+    expect(within(panel).getByText("第 1 页，共 3 页")).toBeTruthy();
+    expect(within(panel).getByText("本页已收")).toBeTruthy();
+    expect(within(panel).getByRole("heading", { name: "作品5" })).toBeTruthy();
+    expect(panel.querySelector(".insp-chips")?.textContent).toBe(tags);
 
     fireEvent.click(card("作品5，第 2 页"));
     fireEvent.click(within(panel).getByRole("button", { name: "只收这一页" }));
     await waitFor(() => expect(fake.calls("subscription_collect")).toHaveLength(1));
     expect(fake.calls("subscription_collect")[0].args.selection).toMatchObject({ kind: "pages", pages: [1] });
-    await waitFor(() => expect(within(panel).getByText("整件作品").nextElementSibling?.textContent).toBe("已收"));
+    await waitFor(() => expect(within(panel).getByText("全部已收")).toBeTruthy());
 
     // 几页时显示页数；托盘关上后选中的是这一摞，详情回到整件作品。
     fireEvent.click(card("作品5，第 3 页"), { ctrlKey: true });
