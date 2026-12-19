@@ -439,7 +439,9 @@ pub(super) unsafe extern "system" fn host_proc(
             return LRESULT(0);
         }
         WM_PIN_ALT => {
-            push([PinInput::Alt { held: wp.0 != 0 }]);
+            if super::hook::current_alt(lp.0) && HOST.get() == hwnd.0 as isize {
+                push([PinInput::Alt { held: wp.0 != 0 }]);
+            }
             return LRESULT(0);
         }
         WM_COMPOSED | WM_RETIRE | WM_DISPLAYS => {
