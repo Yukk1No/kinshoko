@@ -1,4 +1,4 @@
-import { Tags } from "kubai-icons-react/line";
+import { InspectorDetails } from "../shell/InspectorDetails";
 import { useTranslation } from "react-i18next";
 import { useUiLang } from "../i18n";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
@@ -149,7 +149,7 @@ function WorkspaceInspectorPanel({
           }}
         />
       ) : owner && inspector.frozen && selectionLibrary && !(inspector.frozen.count === 1 && panelIds.length === 1) ? (
-        <div className="selection">
+        <InspectorDetails>
           <TagPanel
             libraryId={selectionLibrary}
             ids={[]}
@@ -162,7 +162,7 @@ function WorkspaceInspectorPanel({
             generation={vocabularyKey}
             onError={onError}
           />
-        </div>
+        </InspectorDetails>
       ) : panelIds.length === 0 ? (
         <InspectorEmpty />
       ) : (
@@ -193,32 +193,26 @@ function ImageSetTags({
   libraryId: string;
   setKey: string;
 }) {
-  const { t } = useTranslation(["tags", "inspector"]);
+  const { t } = useTranslation("inspector");
   const lang = useUiLang();
   const key = JSON.stringify([libraryId, setKey, lang, safe, safeModeScope]);
   const { value, error, loading } = useBackendMirror(imageSetTagsMirror, key);
   useMirrorErrorReport(error, onError);
   return (
-    <div className="selection">
-      <section className="tag-panel insp-sec k-tags" aria-label={t("panel.label")} aria-busy={loading}>
-        <h4>
-          <Tags size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
-          {t("panel.title")}
-        </h4>
-        {value &&
-          (value.length ? (
-            <ul className="insp-chips">
-              {value.map((tag) => (
-                <li key={tag.id} className="insp-chip">
-                  {tagName(tag)}
-                  <TagMarks tag={tag} />
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="insp-file-meta">{t("inspector:selection.noCommonTags")}</p>
-          ))}
-      </section>
-    </div>
+    <InspectorDetails
+      tags={{
+        loading,
+        items: (value ?? []).map((tag) => ({
+          key: tag.id,
+          label: (
+            <>
+              {tagName(tag)}
+              <TagMarks tag={tag} />
+            </>
+          ),
+        })),
+        empty: value?.length === 0 ? t("selection.noCommonTags") : undefined,
+      }}
+    />
   );
 }

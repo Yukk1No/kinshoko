@@ -168,7 +168,7 @@ describe("已收账本", () => {
     expect(open).toHaveBeenLastCalledWith(target);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
-    fireEvent.click(within(panel).getByRole("button", { name: "看全图" }));
+    fireEvent.keyDown(card("作品1，画师"), { key: "Enter" });
     expect(viewer()).toBeTruthy();
     fireEvent.click(within(viewerDock()).getByRole("button", { name: "已收进图库" }));
     fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: "在图库里查看" }));

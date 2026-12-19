@@ -181,8 +181,8 @@ export function PixivWall({
 
   // 详情面板显示画师眼下看着的那面墙的选择。在绘制之前报：换了安全模式时面板不会先画一帧已经藏起的作品。
   const details = useMemo<InspectorReport | null>(
-    () => (active ? { works: selection.works, pages: selection.pages, open: openWork, onArtist } : null),
-    [active, selection, openWork, onArtist],
+    () => (active ? { works: selection.works, pages: selection.pages, onArtist } : null),
+    [active, selection, onArtist],
   );
   useInspectorSlot(inspector?.report, owner, details, null);
 

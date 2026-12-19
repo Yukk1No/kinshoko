@@ -70,13 +70,16 @@ it("整摞只读共同标签，托盘单页恢复自己的标签", async () => {
   const badge = await screen.findByRole("button", { name: "2 张" });
   fireEvent.click(card("cover"));
   expect(card("p1")).toBeNull();
-  const panel = within(screen.getByRole("complementary", { name: "详情" }));
+  const sidebar = screen.getByRole("complementary", { name: "详情" });
+  const panel = within(sidebar);
   expect(await panel.findByText("共同")).toBeTruthy();
+  expect(sidebar.querySelector("img, .pw-insp-preview")).toBeNull();
   expect(panel.queryByText("单页")).toBeNull();
   fireEvent.click(badge);
   await waitFor(() => expect(card("p1")).toBeTruthy());
   fireEvent.click(card("p1"));
   expect(await panel.findByText("单页")).toBeTruthy();
+  expect(sidebar.querySelector("img, .pw-insp-preview")).toBeNull();
   expect(panel.queryByText("共同")).toBeNull();
 });
 
