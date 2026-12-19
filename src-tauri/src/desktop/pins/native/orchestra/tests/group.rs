@@ -170,6 +170,13 @@ fn the_menu_arms_one_group_drag_and_escape_cancels_it_without_closing() {
     r.o.arm_group_move(r.now);
     r.o.take_effects();
     r.key(Key::Escape, false);
+    r.input(PinInput::Key {
+        pin: A,
+        key: Key::Escape,
+        shift: false,
+        repeat: true,
+        trace: Default::default(),
+    });
     assert_eq!(r.outlined(), (false, false));
     assert!(
         !r.o.take_effects()

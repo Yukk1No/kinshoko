@@ -605,7 +605,24 @@ mod tests {
             Ok(Verdict::Swallow(Some(Captured { repeat: false, .. })))
         ));
         assert_eq!(send(&mut gate, Err(42)), Err(42));
-        assert_eq!(gate.up(Some(R)), Verdict::Pass);
+        assert_eq!(gate.up(Some(R)), Verdict::Swallow(None));
+    }
+
+    #[test]
+    fn escape_only_acts_once_and_repeat_cannot_switch_pins() {
+        let mut g = KeyGate::default();
+        let t = table();
+        for key in [Key::Escape, R] {
+            g.down(&t, Some(key), (10, 10), Mods::default());
+            assert_eq!(
+                g.down(&t, Some(key), (60, 10), Mods::default()),
+                Verdict::Swallow(None)
+            );
+        }
+        assert_eq!(
+            g.down(&t, Some(Key::Escape), (10, 10), Mods::default()),
+            Verdict::Swallow(None)
+        );
     }
 
     #[test]
