@@ -231,7 +231,6 @@ macro_rules! command_registry {
             desktop_menu,
             desktop_menu_shown,
             close_desktop_menu,
-            report_in_page_shortcut,
             take_open_request,
             copy_capture,
             pins::pin_reference,

@@ -325,7 +325,7 @@ export function WallMenu({
         <MenuItem icon={icon(Pin)} kbd="P" onClick={() => actions.pin(cards, point)}>
           {t("common:image.pinWhole")}
         </MenuItem>
-        <MenuItem icon={icon(Crop)} kbd="F1" onClick={() => actions.crop(card)}>
+        <MenuItem icon={icon(Crop)} onClick={() => actions.crop(card)}>
           {t("menu.cropPin")}
         </MenuItem>
         <MenuItem icon={icon(Copy)} kbd="Ctrl C" onClick={() => actions.copy(card)}>

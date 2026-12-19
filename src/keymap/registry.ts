@@ -159,9 +159,9 @@ export const KEYMAP_ENTRIES = [
   {
     scope: "viewer",
     action: "viewer.cropMode",
-    labelKey: "settings:keys.viewer.cropMode",
+    // 仅在系统未占用 F1、按键送达页面时生效，不能作为固定快捷键展示。
+    labelKey: "viewer:tools.crop",
     bindings: [key("F1")],
-    settings: { group: "viewer" },
   },
   {
     scope: "viewer",

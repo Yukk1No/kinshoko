@@ -120,7 +120,6 @@ describe("KeymapRegistry 声明表", () => {
       "viewer.zoom",
       "viewer.pan",
       "viewer.cropGesture",
-      "viewer.cropMode",
       "viewer.previous",
       "viewer.next",
       "viewer.fit",

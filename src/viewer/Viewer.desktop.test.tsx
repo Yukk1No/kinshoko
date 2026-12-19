@@ -298,7 +298,7 @@ describe("查看器标题行与 dock（#98）", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: /^原始像素/ }));
   });
 
-  it("dock 的名称带快捷键；0 / 1 / P / F1 与点按 dock 执行同一操作", async () => {
+  it("dock 不提示全局 F1；截图改绑后送达页面的 F1 仍能切换框选", async () => {
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
     const dock = screen.getByRole("toolbar", { name: "查看工具" });
     const names = within(dock)
@@ -308,7 +308,7 @@ describe("查看器标题行与 dock（#98）", () => {
       "适应窗口，0",
       "原始像素，1",
       "水平翻转，H",
-      "框选局部，F1",
+      "框选局部",
       "钉住整图，P",
       "背景",
       "显示详情，I",

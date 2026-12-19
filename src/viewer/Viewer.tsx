@@ -3,7 +3,6 @@ import type { ImageCard } from "../bindings/ImageCard";
 import type { Region } from "../bindings/Region";
 import { copyReferenceImage, isUnknownImage, pinReference, revealReferenceImage } from "../ipc";
 import { captureImage, useCaptureSources } from "../desktop/captureSources";
-import { useInPageShortcut } from "../desktop/inPageShortcut";
 import { cropOnScreen, toScreenRect, type CssRect, type Point } from "./crop";
 import { useTranslation } from "react-i18next";
 import { useToast } from "../ui/Toast";
@@ -29,7 +28,7 @@ type Props = {
   position?: { index: number; total: number };
   /** 换到上一张（-1）或下一张（1）。 */
   onStep?: (delta: -1 | 1) => void;
-  /** 打开时即进入框选（图片墙右键“框选局部钉住”或 F1）；换到别的图后不再自动框选。 */
+  /** 打开时即进入框选（图片墙右键“框选局部钉住”或页内 F1）；换到别的图后不再自动框选。 */
   startCrop?: boolean;
   /** 右键菜单“移到回收站”（#114）；不给出时（例如正在看回收站里的图）菜单里没有这一项。 */
   onTrash?: () => void;
@@ -170,15 +169,6 @@ export function Viewer({
     select.current = null;
   };
   const toggleSelecting = () => setSelecting((on) => !on);
-  useInPageShortcut(
-    "F1",
-    () => {
-      const root = stage.current?.closest("section");
-      const active = document.activeElement;
-      return !!root && active instanceof Element && root.contains(active) && !active.closest("[role='menu']");
-    },
-    toggleSelecting,
-  );
   /** 资料库参考图才有的按键：黑白预览、复制、框选、钉住。 */
   const libraryKey = (action: KeymapAction | undefined, e: KeyboardEvent<HTMLElement>) => {
     if (action === "viewer.copy" && !window.getSelection()?.toString()) {

@@ -317,9 +317,9 @@ impl HotkeyRegistrar for TauriHotkeys {
         let shortcut: Shortcut = accelerator.parse().map_err(|_| HotkeyFailure::UnknownKey)?;
         self.app
             .global_shortcut()
-            .on_shortcut(shortcut, move |app, pressed, event| {
-                if event.state() == ShortcutState::Pressed {
-                    desktop::on_shortcut(app, action, *pressed);
+            .on_shortcut(shortcut, move |app, _, event| {
+                if let Some(action) = pressed_action(event.state(), action) {
+                    desktop::on_shortcut(app, action);
                 }
             })
             .map_err(|e| {
@@ -338,5 +338,21 @@ impl HotkeyRegistrar for TauriHotkeys {
         {
             crate::run_log::warn("注销快捷键失败", format!("{accelerator}：{e}"));
         }
+    }
+}
+
+fn pressed_action(state: ShortcutState, action: ShortcutAction) -> Option<ShortcutAction> {
+    (state == ShortcutState::Pressed).then_some(action)
+}
+
+#[test]
+fn one_press_and_release_dispatches_the_registered_action_once() {
+    use ShortcutAction::{Capture, HideAllPins, PinClipboard};
+    for action in [Capture, PinClipboard, HideAllPins] {
+        let dispatched = [ShortcutState::Pressed, ShortcutState::Released]
+            .into_iter()
+            .filter_map(|state| pressed_action(state, action))
+            .collect::<Vec<_>>();
+        assert_eq!(dispatched, [action]);
     }
 }

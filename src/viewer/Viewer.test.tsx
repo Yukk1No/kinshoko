@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { Viewer } from "./Viewer";
+import { useMainPageKeymap } from "../shell/useMainPageKeymap";
 import { fakeBackend } from "../test/backend";
 import type { ImageDetail } from "../bindings/ImageDetail";
 
@@ -47,6 +48,30 @@ afterEach(() => {
 });
 
 describe("查看器设备像素", () => {
+  it("其他页和聚焦的查看器都不接管全局 F1，截图只请求当前参考图", async () => {
+    fakeBackend.typed({ image: (args) => testImageDetail(args.imageId) });
+    function Main({ viewing }: { viewing: boolean }) {
+      useMainPageKeymap({ setSection: vi.fn(), setPaneOpen: vi.fn(), subscriptionsOn: () => true });
+      return viewing ? (
+        <Viewer
+          libraryId="L1"
+          card={{ id: "a", width: 1200, height: 800, thumbnail: "", adult: false }}
+          onClose={() => {}}
+        />
+      ) : (
+        <input autoFocus />
+      );
+    }
+    const page = render(<Main viewing={false} />);
+    expect(document.activeElement).toBe(screen.getByRole("textbox"));
+    expect(events.has("in-page-shortcut-request")).toBe(false);
+    page.rerender(<Main viewing />);
+    await waitFor(() => expect(events.has("capture-reference-request")).toBe(true));
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "原图查看器" }));
+    expect(events.has("in-page-shortcut-request")).toBe(false);
+    expect(screen.getByRole("button", { name: "框选局部" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
   it("F1 reads only the currently loaded image through a fresh native request", async () => {
     const reports: any[] = [];
     fakeBackend.typed({
