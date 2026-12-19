@@ -196,6 +196,11 @@ fn provider_aliases_unite_but_saved_group_ids_remain_addressable() {
             false,
         )
         .unwrap();
+    let mut second = subscription_page("304", 0);
+    second.tags = vec![WorkTag::from("鸣潮")];
+    f.library
+        .import_from_subscription(second, &png(45))
+        .unwrap();
     let b = f.device.create(&f.dir.path().join("other"), "B").unwrap();
     b.use_translations_for_new_tags(TagTranslations::bundled());
     let id = b
@@ -227,7 +232,24 @@ fn provider_aliases_unite_but_saved_group_ids_remain_addressable() {
             )
             .unwrap();
         assert_eq!(result.len(), 1, "{result:?}");
-        assert_eq!(result[0].count, 2);
+        assert_eq!(result[0].count, 3);
+        for spelling in ["鸣潮", "鳴潮"] {
+            let local = f
+                .workspace
+                .library_candidates(
+                    &f.device,
+                    &mut f.catalog,
+                    &f.library.info().id,
+                    spelling,
+                    "zh-CN",
+                    10,
+                    safe,
+                    &builtin,
+                )
+                .unwrap();
+            assert_eq!(local.len(), 1, "{local:?}");
+            assert_eq!(local[0].count, 2);
+        }
         let groups = f
             .workspace
             .tag_groups(

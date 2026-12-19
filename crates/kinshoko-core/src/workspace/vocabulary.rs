@@ -445,39 +445,35 @@ impl Workspace {
                 .iter()
                 .map(|tag| &tag.id)
                 .collect::<BTreeSet<_>>();
-            let targets = snapshot
-                .catalog
-                .mappings
-                .iter()
-                .filter(|m| m.library_id == library_id && available.contains(&m.local_tag_id))
-                .map(|m| &m.catalog_id)
-                .collect::<BTreeSet<_>>();
-            let mut hidden = BTreeSet::new();
-            let mappings = projected
-                .mappings
-                .iter()
-                .zip(&snapshot.catalog.mappings)
-                .filter(|(m, _)| m.library_id == library_id)
-                .map(|(m, raw)| {
-                    if m.catalog_id != raw.catalog_id && targets.contains(&m.catalog_id) {
-                        hidden.insert(&m.local_tag_id);
-                        changed.insert(&m.catalog_id);
-                    }
-                    (&m.local_tag_id, &m.catalog_id)
-                })
-                .collect::<FastMap<_, _>>();
+            // The global representative can belong to another library.
+            // Prefer its local mapping, then a stable visible local alias.
+            let mut representatives = FastMap::default();
+            let mut mappings = FastMap::default();
+            for (m, raw) in projected.mappings.iter().zip(&snapshot.catalog.mappings) {
+                if m.library_id != library_id || !available.contains(&m.local_tag_id) {
+                    continue;
+                }
+                let redirected = m.catalog_id != raw.catalog_id;
+                if redirected {
+                    changed.insert(&m.catalog_id);
+                }
+                let candidate = (redirected, &m.local_tag_id);
+                let best = representatives.entry(&m.catalog_id).or_insert(candidate);
+                *best = candidate.min(*best);
+                mappings.insert(&m.local_tag_id, &m.catalog_id);
+            }
             let merged = count::aggregate_by_sets(projected, &[source], &lens)
                 .into_iter()
                 .map(|t| (t.id.clone(), t))
                 .collect::<FastMap<_, _>>();
             vocabulary.tags.retain_mut(|t| {
-                if hidden.contains(&t.id) {
-                    return false;
-                }
                 if let Some(&owner) = mappings.get(&t.id)
                     && changed.contains(owner)
                     && let Some(group) = merged.get(owner)
                 {
+                    if representatives[owner].1 != &t.id {
+                        return false;
+                    }
                     t.count = group.count;
                     merge(t, group);
                 }
