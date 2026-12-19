@@ -63,7 +63,6 @@ export default {
       zoom: "缩放",
       pan: "平移",
       crop: "框选局部",
-      cropMode: "进入框选",
       previous: "上一张",
       next: "下一张",
       fit: "适应窗口",

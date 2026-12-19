@@ -125,7 +125,6 @@ export function viewerDockItems(background: Background, inspectorOpen: boolean, 
       id: "crop",
       label: i18n.t("viewer:tools.crop"),
       icon: <CropIcon size={19} strokeWidth={1.75} trigger="parent" />,
-      shortcut: "F1",
     },
     {
       id: "pin",
@@ -265,7 +264,7 @@ export function ViewerMenu({
       <MenuItem icon={<Pin size={14} strokeWidth={1.75} trigger="parent" />} kbd="P" onClick={() => pin(null)}>
         {t("common:image.pinWhole")}
       </MenuItem>
-      <MenuItem icon={<CropIcon size={14} strokeWidth={1.75} trigger="parent" />} kbd="F1" onClick={pinPart}>
+      <MenuItem icon={<CropIcon size={14} strokeWidth={1.75} trigger="parent" />} onClick={pinPart}>
         {t("common:image.pinPart")}
       </MenuItem>
       <MenuItem icon={<Copy size={14} strokeWidth={1.75} trigger="parent" />} kbd="Ctrl C" onClick={copy}>

@@ -120,7 +120,6 @@ describe("KeymapRegistry 声明表", () => {
       "viewer.zoom",
       "viewer.pan",
       "viewer.cropGesture",
-      "viewer.cropMode",
       "viewer.previous",
       "viewer.next",
       "viewer.fit",
@@ -142,8 +141,10 @@ describe("KeymapRegistry 声明表", () => {
   });
 
   it("键帽显示由按键定义生成", () => {
-    const safeMode = keymapRegistry.settingsEntries("main")[0].bindings[0];
-    const previous = keymapRegistry.settingsEntries("viewer")[4].bindings[0];
+    const main = keymapRegistry.settingsEntries("main");
+    const viewer = keymapRegistry.settingsEntries("viewer");
+    const safeMode = main.find((entry) => entry.action === "main.safeMode")!.bindings[0];
+    const previous = viewer.find((entry) => entry.action === "viewer.previous")!.bindings[0];
     expect(safeMode.kind).toBe("key");
     expect(previous.kind).toBe("key");
     if (safeMode.kind === "key") expect(formatKeyBinding(safeMode)).toBe("Ctrl+Shift+S");

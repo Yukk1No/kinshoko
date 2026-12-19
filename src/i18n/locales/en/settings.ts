@@ -61,7 +61,6 @@ const settings: Translation<typeof zh> = {
       zoom: "Zoom",
       pan: "Pan",
       crop: "Select a crop",
-      cropMode: "Start selecting",
       previous: "Previous image",
       next: "Next image",
       fit: "Fit to window",

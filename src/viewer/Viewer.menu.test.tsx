@@ -71,7 +71,7 @@ describe("查看器右键菜单（#114）", () => {
     const menu = await openMenu();
     expect(rows(menu)).toEqual([
       "钉住整图P",
-      "钉住局部F1",
+      "钉住局部",
       "复制图片Ctrl C",
       "适应窗口0",
       "原始像素1",

@@ -71,12 +71,18 @@ fn rebinding_takes_effect_immediately_and_is_remembered_after_restart() {
     let mut settings = AppSettings::open(dir.path()).unwrap();
     let hotkeys = FakeHotkeys::default();
     let mut shortcuts = GlobalShortcuts::start(hotkeys.clone(), &settings);
+    assert_eq!(hotkeys.press("F1"), Some(ShortcutAction::Capture));
 
     shortcuts
         .rebind(&mut settings, ShortcutAction::Capture, Some("Ctrl+Alt+A"))
         .unwrap();
 
     assert_eq!(hotkeys.press("F1"), None);
+    assert_eq!(hotkeys.press("Ctrl+Alt+A"), Some(ShortcutAction::Capture));
+    shortcuts
+        .rebind(&mut settings, ShortcutAction::PinClipboard, Some("F1"))
+        .unwrap();
+    assert_eq!(hotkeys.press("F1"), Some(ShortcutAction::PinClipboard));
     assert_eq!(hotkeys.press("Ctrl+Alt+A"), Some(ShortcutAction::Capture));
     let reopened = AppSettings::open(dir.path()).unwrap();
     assert_eq!(
