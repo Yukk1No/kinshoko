@@ -58,6 +58,10 @@ impl PinKeys {
         self.menu_open() || self.keys.is_empty()
     }
 
+    pub(crate) fn stamp(&self, at: Instant) -> KeyStamp {
+        KeyStamp::new(at, self.menu.as_ref())
+    }
+
     pub(crate) fn menu_open(&self) -> bool {
         self.menu.as_ref().is_some_and(MenuKeyGate::is_open)
     }
@@ -66,6 +70,7 @@ impl PinKeys {
 /// 菜单请求与键盘钩子共用的状态。关菜单只释放当前代次，无需投递恢复拦键的消息。
 #[derive(Debug, Default)]
 struct MenuGenerations {
+    revision: AtomicU64,
     pending: AtomicU64,
     open: AtomicU64,
 }
@@ -81,11 +86,47 @@ impl PartialEq for MenuKeyGate {
 
 impl Eq for MenuKeyGate {}
 
+/// A shortcut keeps its original deadline through both queues and the courier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyStamp {
+    expires: Instant,
+    revision: u64,
+}
+
+impl KeyStamp {
+    fn new(at: Instant, gate: Option<&MenuKeyGate>) -> Self {
+        Self {
+            expires: at + Duration::from_millis(u64::from(LATE_MS)),
+            revision: gate.map_or(0, |g| g.0.revision.load(Ordering::Acquire)),
+        }
+    }
+
+    pub(crate) fn expired(self, now: Instant) -> bool {
+        now >= self.expires
+    }
+
+    pub fn valid(self, gate: &MenuKeyGate, now: Instant) -> bool {
+        !self.expired(now)
+            && !gate.is_open()
+            && self.revision == gate.0.revision.load(Ordering::Acquire)
+    }
+}
+
 impl MenuKeyGate {
+    pub fn stamp(&self, at: Instant) -> KeyStamp {
+        KeyStamp::new(at, Some(self))
+    }
+
+    pub fn invalidate(&self) {
+        self.0.pending.store(0, Ordering::Release);
+        self.0.revision.fetch_add(1, Ordering::AcqRel);
+    }
+
     pub fn open(&self) -> MenuKeyTicket {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let generation = NEXT.fetch_add(1, Ordering::Relaxed);
         self.0.pending.store(generation, Ordering::Release);
+        self.0.revision.fetch_add(1, Ordering::AcqRel);
         MenuKeyTicket {
             gate: self.clone(),
             generation,
@@ -122,12 +163,12 @@ impl MenuKeyTicket {
 impl Drop for MenuKeyTicket {
     fn drop(&mut self) {
         for generation in [&self.gate.0.open, &self.gate.0.pending] {
-            let _ = generation.compare_exchange(
-                self.generation,
-                0,
-                Ordering::AcqRel,
-                Ordering::Acquire,
-            );
+            if generation
+                .compare_exchange(self.generation, 0, Ordering::AcqRel, Ordering::Acquire)
+                .is_ok()
+            {
+                self.gate.0.revision.fetch_add(1, Ordering::AcqRel);
+            }
         }
     }
 }
