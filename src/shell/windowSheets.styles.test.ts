@@ -69,6 +69,7 @@ describe("窗口外壳（#967）", () => {
     expect(cssRule(sidebar, ".main-clip .wall-area > .wall").translate).toBe("var(--sidebar-offset)");
     expect(Object.keys(cssRule(inspector, ".inspector")).filter((key) => paper.includes(key))).toEqual([]);
     expect(cssRule(inspector, ".inspector").position).toBeUndefined();
+    expect(cssRule(inspector, ".insp-head")["align-self"]).toBe("flex-end");
   });
 
   it("窄窗口只浮出侧栏，留出窗口按钮，不平移主区和详情", () => {

@@ -52,8 +52,10 @@ export function createReflowState(): ReflowState {
 }
 
 function measureVisibleItems(el: HTMLElement): Map<string, DOMRect> {
-  const viewport = el.getBoundingClientRect();
   const measured = new Map<string, DOMRect>();
+  // 侧栏还在滑时打开详情，屏幕上的位置仍在变，不能用作单张图片的动画起点。
+  if (el.getAnimations().some((a) => (a as CSSTransition).transitionProperty === "translate")) return measured;
+  const viewport = el.getBoundingClientRect();
   el.querySelectorAll<HTMLElement>("[data-wall-item]").forEach((node) => {
     const id = node.dataset.wallItem;
     if (!id) return;

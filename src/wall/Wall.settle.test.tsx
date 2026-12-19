@@ -257,6 +257,21 @@ it("左右同时让位时按合计宽度排一次，不测卡片、不起单图�
   expect(motions).toEqual([]);
 });
 
+it("侧栏还在滑时打开详情，等墙停下才恢复单图动画", async () => {
+  const { wall, slide } = await setup(256);
+  width = 1256;
+  slide(null, false, 0);
+  const moving = Object.assign(wall.animate([], { duration: 260 }), { transitionProperty: "translate" });
+  motions = [];
+  slide(expand, false, 0);
+  expect(motions).toHaveLength(0);
+  moving.finish();
+  resize(936);
+  slide(null, false, 0);
+  resize(1100);
+  expect(motions.length).toBeGreaterThan(0);
+});
+
 it("详情打开到一半时收起侧栏，按新的终点排并取消旧的卡片动画", async () => {
   const { slide } = await setup(256);
   slide(expand);

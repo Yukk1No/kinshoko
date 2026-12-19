@@ -50,7 +50,9 @@
   outline: var(--focus-ring);
   outline-offset: var(--focus-inset);
 }
+/* 标题行贴着右沿展开，避免窗口按钮从屏幕外滑进来。 */
 .insp-head {
+  align-self: flex-end;
   width: calc(var(--inspector-width, 320px) - var(--sheet-gap));
   container: inspector-header / inline-size;
   height: var(--page-topbar-h);
