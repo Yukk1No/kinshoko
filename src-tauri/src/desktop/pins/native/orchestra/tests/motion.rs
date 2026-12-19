@@ -8,6 +8,41 @@ use kinshoko_core::desktop::frame::{ContentMotion, RectF, ease_out_cubic};
 
 use super::*;
 
+#[test]
+fn shortcut_bounds_stay_in_physical_pixels_on_mixed_dpi_displays() {
+    use kinshoko_core::desktop::pin_area;
+
+    let mut r = Rig::shown_on(vec![
+        Display {
+            id: "left".into(),
+            rect: ScreenRect { x: -2560, ..SCREEN },
+            scale: 1.5,
+            profile: None,
+        },
+        Display {
+            id: "right".into(),
+            rect: SCREEN,
+            scale: 1.0,
+            profile: None,
+        },
+    ]);
+    for x in [-1200, -200, 100] {
+        let mut frame = r.home_frame(PinMotion::Jump);
+        frame.content.x = x;
+        let expected = pin_area(frame.content);
+        r.frame(frame);
+        assert_eq!(r.o.shell().key_area(A), Some(expected));
+    }
+    let mut hidden = r.home_frame(PinMotion::Jump);
+    hidden.content.x = -5000;
+    r.frame(hidden);
+    assert_eq!(r.o.shell().key_area(A), None);
+    r.frame(r.home_frame(PinMotion::Jump));
+    assert!(r.o.shell().key_area(A).is_some());
+    r.o.close("marker", Trace::default());
+    assert_eq!(r.o.shell().key_area(A), None);
+}
+
 /// 记下每一次提交。
 fn log(r: &mut Rig) -> Rc<RefCell<Vec<Submit>>> {
     let seen = Rc::new(RefCell::new(Vec::new()));

@@ -127,6 +127,44 @@ mod tests {
     }
 
     #[test]
+    fn occlusion_changes_cannot_split_a_press() {
+        use crate::Key;
+        use crate::keys::{KeyGate, KeyHit, Mods, Verdict};
+
+        let window = rect(-1536, 640);
+        let target = Target {
+            window,
+            handles: [11, 12],
+            visible: 0,
+            destroyed: [Arc::default(), Arc::default()],
+        };
+        let hit = |top| KeyHit {
+            pin: target.matches(top, Some(window)).then_some(PinId(1)),
+            enabled: true,
+            menu_open: false,
+        };
+        let mut gate = KeyGate::default();
+        let keys = [
+            Key::Escape,
+            Key::Letter('R'),
+            Key::Letter('H'),
+            Key::Letter('V'),
+        ];
+        for key in keys {
+            let down = |gate: &mut KeyGate, top| {
+                gate.dispatch_down(hit(top), key, Mods::default(), |_| Ok::<_, ()>(()))
+                    .unwrap()
+            };
+            assert_eq!(down(&mut gate, 31), Verdict::Pass);
+            assert_eq!(down(&mut gate, 11), Verdict::Pass);
+            assert_eq!(gate.up(Some(key)), Verdict::Pass);
+            assert!(matches!(down(&mut gate, 12), Verdict::Swallow(Some(_))));
+            assert_eq!(down(&mut gate, 31), Verdict::Swallow(None));
+            assert_eq!(gate.up(Some(key)), Verdict::Swallow(None));
+        }
+    }
+
+    #[test]
     fn only_the_window_at_the_pixel_can_confirm_a_shortcut() {
         let window = rect(-1536, 640);
         let target = Target {
