@@ -72,15 +72,15 @@ pub fn send(app: &AppHandle, job: Job) {
                             );
                         }
                         Ok(Job::Effect(effect, owner)) => {
-                            let current = match (effect.key(), owner) {
+                            let current = match (effect.key(), owner.as_ref()) {
                                 (None, _) => true,
                                 (Some(key), Some(ticket)) => {
-                                    super::current_owner(&app, key, &ticket)
+                                    super::current_owner(&app, key, ticket)
                                 }
                                 _ => false,
                             };
                             if current {
-                                apply(&app, effect);
+                                apply(&app, effect, owner);
                             }
                         }
                         Err(RecvTimeoutError::Timeout) => {}
@@ -171,7 +171,7 @@ fn warn_pump(
     }
 }
 
-fn apply(app: &AppHandle, effect: Effect) {
+fn apply(app: &AppHandle, effect: Effect, owner: Option<Weak<std::sync::atomic::AtomicBool>>) {
     match effect {
         Effect::Saved(update) => super::super::alignment::native_report(
             app,
@@ -181,7 +181,11 @@ fn apply(app: &AppHandle, effect: Effect) {
             app,
             super::super::alignment::NativeReport::Shown(pin),
         ),
-        Effect::CloseRequested(pin, trace) => super::super::request_close(app, &pin, trace),
+        Effect::CloseRequested(pin, trace, stamp) => {
+            if let Some(owner) = owner {
+                super::super::request_key_close(app, &pin, trace, stamp, owner);
+            }
+        }
         Effect::Menu { pin, reveal, keys } => super::super::native_menu(app, pin, reveal, keys),
         Effect::Released(pin) => {
             lock(&state(app).edge).release(&pin);

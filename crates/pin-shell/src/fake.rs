@@ -134,6 +134,11 @@ impl FakeShell {
         self.pin(pin).slots.pending().is_some()
     }
 
+    pub fn key_area(&self, pin: PinId) -> Option<ScreenRect> {
+        let p = self.pin(pin);
+        p.slots.key_area(p.click_through)
+    }
+
     pub fn click_through(&self, pin: PinId) -> bool {
         self.pin(pin).click_through
     }
@@ -205,7 +210,9 @@ impl PinShell for FakeShell {
         if self.fail_retarget {
             return Err(ShellError("建不了 visual".into()));
         }
-        self.pin_mut(pin).slots.cancel_swap();
+        let slots = &mut self.pin_mut(pin).slots;
+        slots.cancel_swap();
+        slots.set_key_area(slots.visible(), None);
         Ok(FakeShell::targets(pin))
     }
 
@@ -238,6 +245,10 @@ impl PinShell for FakeShell {
 
     fn visible_slot(&self, pin: PinId) -> usize {
         self.pin(pin).slots.visible()
+    }
+
+    fn set_key_area(&mut self, pin: PinId, slot: usize, area: Option<ScreenRect>) {
+        self.pin_mut(pin).slots.set_key_area(slot, area);
     }
 
     fn raise(&mut self, pin: PinId) {

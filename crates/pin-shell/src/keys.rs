@@ -58,6 +58,10 @@ impl PinKeys {
         self.menu_open() || self.keys.is_empty()
     }
 
+    pub(crate) fn stamp(&self, at: Instant) -> KeyStamp {
+        KeyStamp::new(at, self.menu.as_ref())
+    }
+
     pub(crate) fn menu_open(&self) -> bool {
         self.menu.as_ref().is_some_and(MenuKeyGate::is_open)
     }
@@ -66,6 +70,7 @@ impl PinKeys {
 /// 菜单请求与键盘钩子共用的状态。关菜单只释放当前代次，无需投递恢复拦键的消息。
 #[derive(Debug, Default)]
 struct MenuGenerations {
+    revision: AtomicU64,
     pending: AtomicU64,
     open: AtomicU64,
 }
@@ -81,11 +86,50 @@ impl PartialEq for MenuKeyGate {
 
 impl Eq for MenuKeyGate {}
 
+/// A shortcut keeps its original deadline through both queues and the courier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyStamp {
+    expires: Instant,
+    revision: u64,
+}
+
+impl KeyStamp {
+    fn new(at: Instant, gate: Option<&MenuKeyGate>) -> Self {
+        let revision = gate.map_or(0, |g| g.0.revision.load(Ordering::Acquire));
+        let expires = if gate.is_some_and(MenuKeyGate::is_open) {
+            at
+        } else {
+            at + Duration::from_millis(u64::from(LATE_MS))
+        };
+        Self { expires, revision }
+    }
+
+    pub(crate) fn expired(self, now: Instant) -> bool {
+        now >= self.expires
+    }
+
+    pub fn valid(self, gate: &MenuKeyGate, now: Instant) -> bool {
+        !self.expired(now)
+            && !gate.is_open()
+            && self.revision == gate.0.revision.load(Ordering::Acquire)
+    }
+}
+
 impl MenuKeyGate {
+    pub fn stamp(&self, at: Instant) -> KeyStamp {
+        KeyStamp::new(at, Some(self))
+    }
+
+    pub fn invalidate(&self) {
+        self.0.pending.store(0, Ordering::Release);
+        self.0.revision.fetch_add(1, Ordering::AcqRel);
+    }
+
     pub fn open(&self) -> MenuKeyTicket {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let generation = NEXT.fetch_add(1, Ordering::Relaxed);
         self.0.pending.store(generation, Ordering::Release);
+        self.0.revision.fetch_add(1, Ordering::AcqRel);
         MenuKeyTicket {
             gate: self.clone(),
             generation,
@@ -657,6 +701,22 @@ mod tests {
             g.down(&table(), Some(H), (10, 10), Mods::default()),
             Verdict::Swallow(Some(_))
         ));
+    }
+
+    #[test]
+    fn desk_change_revokes_pending_popup_and_old_keys_even_after_repin() {
+        let gate = MenuKeyGate::default();
+        let now = Instant::now();
+        let old = gate.stamp(now);
+        let pending = gate.open();
+        gate.invalidate();
+        assert!(!pending.activate());
+        assert!(!gate.is_open());
+        assert!(!old.valid(&gate, now));
+        let fresh = gate.stamp(now);
+        drop(pending);
+        assert!(fresh.valid(&gate, now));
+        assert!(!fresh.valid(&gate, now + Duration::from_millis(200)));
     }
 
     #[test]

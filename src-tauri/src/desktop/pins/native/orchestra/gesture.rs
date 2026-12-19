@@ -251,6 +251,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         shift: bool,
         repeat: bool,
         trace: pin_shell::trace::Trace,
+        stamp: pin_shell::KeyStamp,
     ) {
         use pin_shell::trace::Step;
         if key == Key::Escape && repeat {
@@ -265,6 +266,16 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         if self.live(pin).is_none() {
             trace.mark(Step::Missing);
             self.key_ignored(key, "目标钉图已关闭或正在关闭");
+            return;
+        }
+        let live = &self.pins[&pin];
+        let cancelled = self.owners.get(&live.key).is_some_and(|owner| {
+            owner
+                .upgrade()
+                .is_none_or(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
+        });
+        if cancelled || live.click_through || !stamp.valid(&self.menu_keys, self.now) {
+            trace.mark(Step::Suppressed);
             return;
         }
         // 菜单“整组移动”之后：Esc 先取消它，不关钉图。
@@ -284,7 +295,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 let key = live.key.clone();
                 live.gesture = None;
                 trace.mark(Step::CloseRequested);
-                self.effects.push(Effect::CloseRequested(key, trace));
+                self.effects.push(Effect::CloseRequested(key, trace, stamp));
                 return;
             }
             (Key::Letter('H'), false) => Turn::FlipHorizontal,
