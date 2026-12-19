@@ -55,7 +55,7 @@ describe("已收账本", () => {
       "已收进「参考库」「草稿库」，另有 1 个已移除的图库",
     );
     const panel = await inspectWork("作品1，画师");
-    expect(within(panel).getByText("所在图库")).toBeTruthy();
+    expect(within(panel).getByLabelText("所在图库")).toBeTruthy();
     expect(within(panel).getByText("「参考库」「草稿库」，另有 1 个已移除的图库")).toBeTruthy();
     // 只收在已移除的库里：不借保存目标的名字冒充。
     fireEvent.click(screen.getByRole("option", { name: "作品2，画师" }));
@@ -72,8 +72,7 @@ describe("已收账本", () => {
     const panel = await inspectWork("作品3，画师");
     expect(within(panel).getByText("已收 1 / 2 页")).toBeTruthy();
     expect(within(panel).getByText("「草稿库」")).toBeTruthy();
-    const more = await openPanelMenu(panel);
-    fireEvent.click(within(more).getByRole("menuitem", { name: "补收其余 1 页" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "补收其余 1 页" }));
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
     expect(db.fake.calls("subscription_collect")[0].args.selection).toEqual({ kind: "missing" });
     await waitFor(() => expect(within(card("作品3，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
@@ -92,7 +91,7 @@ describe("已收账本", () => {
     const panel = await inspectWork("作品3，画师");
     expect(within(panel).getByText("已收")).toBeTruthy();
     const more = await openPanelMenu(panel);
-    expect(menuLabels(more)).toEqual(["在图库里查看", "收进图库", "再收一次", "收到别处…"]);
+    expect(menuLabels(more)).toEqual(["在图库里查看", "再收一次", "收到别处…"]);
     fireEvent.click(within(more).getByRole("menuitem", { name: "在图库里查看" }));
     expect(open).toHaveBeenCalledWith({ workId: "3", pageCount: 2, page: null });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -104,7 +103,7 @@ describe("已收账本", () => {
     expect(menuLabels(menu)).not.toContain("补收其余 1 页");
     fireEvent.keyDown(menu, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    fireEvent.click(within(await openPanelMenu(panel)).getByRole("menuitem", { name: "收进图库" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "收进图库" }));
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
     expect(db.fake.calls("subscription_collect")[0].args.selection).toEqual({ kind: "all", again: false });
   });
@@ -207,4 +206,16 @@ describe("已收账本", () => {
       expect(call.args.destination).toEqual({ libraryId: "L", folderId: null });
     }
   });
+});
+
+it("账本读取失败不声称未收，也不藏起收图入口", async () => {
+  setup({ libraryId: "L", folderId: null });
+  db.fake.on("subscription_collected", () => Promise.reject({ code: "io" }));
+  renderWith();
+  fireEvent.click(await screen.findByRole("option", { name: "作品1，画师" }));
+  fireEvent.click(screen.getByRole("button", { name: "详情" }));
+  const panel = within(await screen.findByRole("complementary", { name: "详情" }));
+  expect(await panel.findByText("无法读取收图记录")).toBeTruthy();
+  expect(panel.queryByText("未收")).toBeNull();
+  expect(panel.getByRole("button", { name: "收进图库" })).toBeTruthy();
 });

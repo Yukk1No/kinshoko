@@ -367,15 +367,9 @@
   gap: 2px;
 }
 
-.pw-insp-artist,
-.pw-insp-meta {
-  grid-column: 1 / -1;
-  color: var(--ink-2);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
 .pw-insp-artist {
+  grid-column: 1;
+  overflow-wrap: anywhere;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -408,72 +402,51 @@
   outline-offset: var(--focus-offset);
 }
 
-.pw-insp-meta {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
-  margin: 0;
+.pw-insp-head > details {
+  grid-column: 2;
+  grid-row: 2;
+  text-align: end;
 }
-
-/* 操作跟随对应状态，窄栏放到该状态下方。 */
-.pw-insp-state {
+.pw-insp-head summary {
+  margin-inline-start: auto;
+}
+.pw-insp-task {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr) auto;
-  gap: 6px 10px;
-  container-type: inline-size;
-  margin: 0;
-}
-
-.pw-insp-state > div {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: center;
-}
-
-.pw-insp-state dd {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-width: 0;
-  margin: 0;
-  color: var(--ink-2);
 }
-
-.pw-insp-state dd:only-of-type {
-  grid-column: 2 / -1;
-}
-
-.pw-insp-state dd + dd {
-  justify-self: end;
-}
-
-@container (width < 240px) {
-  .pw-insp-state dd + dd {
-    grid-column: 2 / -1;
-    justify-self: start;
-  }
-}
-
-.pw-insp-state dd[data-on] {
-  color: var(--ink);
-}
-
-/* 所在图库：名字可能又长又多，换行显示，不撑宽面板；与类别名顶端对齐。 */
-.pw-insp-state > .pw-insp-places {
-  align-items: start;
-}
-
-.pw-insp-places dd {
-  display: block;
+.pw-insp-choices,
+.pw-insp-page,
+.pw-insp-receipt {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
   overflow-wrap: anywhere;
 }
-
-.pw-insp-state dd > svg {
-  flex: none;
-  color: var(--accent-strong);
+.pw-insp-page {
+  justify-content: space-between;
+  min-height: 34px;
 }
-
+.pw-insp-choices .k-btn {
+  flex: 1 1 auto;
+  padding-inline: 10px;
+  white-space: normal;
+  height: auto;
+  min-height: 34px;
+}
+.pw-insp-receipt span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.pw-insp-receipt span svg {
+  flex: none;
+}
+.pw-insp-choices:empty,
+.pw-insp-receipt:empty {
+  display: none;
+}
 .pw-insp-actions {
   display: flex;
   flex-wrap: wrap;

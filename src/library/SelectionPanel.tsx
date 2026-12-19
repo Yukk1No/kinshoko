@@ -1,4 +1,4 @@
-import { InspectorDetails } from "../shell/InspectorDetails";
+import { InspectorDetails, InspectorMetadata } from "../shell/InspectorDetails";
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatMoment } from "../i18n/format";
@@ -139,12 +139,16 @@ function Detail({
         <Tip label={detail.originalName} align="start">
           <h2 className="insp-file-name">{detail.originalName}</h2>
         </Tip>
-        <div className="insp-file-meta k-parts">
-          <span>
-            {detail.width} × {detail.height}
-          </span>
-          <span>{t("file.collectedAt", { at: formatMoment(detail.collectedAt) })}</span>
-        </div>
+        <InspectorMetadata
+          key={detail.id}
+          summary={
+            <>
+              {detail.width} × {detail.height}
+            </>
+          }
+        >
+          {t("file.collectedAt", { at: formatMoment(detail.collectedAt) })}
+        </InspectorMetadata>
       </div>
       {detail.versions.previous && <p className="selection-version">{t("file.newVersion")}</p>}
       {detail.versions.newer.length > 0 && <p className="selection-version">{t("file.oldVersion")}</p>}

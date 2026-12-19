@@ -152,6 +152,15 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
+.insp-file-meta summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.insp-file-meta summary:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--r-s);
+}
 .insp-sec h4,
 .insp-h {
   margin: 0 0 8px;
