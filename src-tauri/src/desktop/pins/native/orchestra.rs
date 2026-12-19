@@ -405,11 +405,11 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 pin,
                 key,
                 shift,
+                repeat,
                 trace,
-                ..
             } => {
                 trace.mark(Step::Drained);
-                self.key(pin, key, shift, trace)
+                self.key(pin, key, shift, repeat, trace)
             }
             PinInput::DisplaysChanged => {
                 self.screens = to_screens(self.shell.displays());

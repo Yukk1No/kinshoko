@@ -9,7 +9,7 @@
 //! “Alt 按下又松开”，会激活它的菜单栏。
 
 use std::cell::{Cell, RefCell};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -33,7 +33,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::foreground;
 use super::input::{key_from_vk, pack_key, vk_from_key};
-use crate::keys::{HitTable, Key, KeyContext, KeyGate, Mods, Verdict, late_ms};
+use crate::keys::{HitTable, Key, KeyContext, KeyGate, Mods, PRESS_TIMEOUT, Verdict, late_ms};
 use crate::trace::{Step, Trace};
 use crate::{HookEvent, HookFailure, KeyHandoff, Reinstall};
 
@@ -66,9 +66,25 @@ pub(super) struct Messages {
 
 struct Shared {
     table: Mutex<Arc<HitTable>>,
+    epoch: Instant,
+    capture_until_ms: AtomicU64,
     target: isize,
     messages: Messages,
     report: Box<dyn Fn(HookEvent) + Send + Sync>,
+}
+
+impl Shared {
+    fn reserve(&self, last: Option<Instant>) {
+        let until = last.map_or(0, |at| {
+            (at.duration_since(self.epoch) + PRESS_TIMEOUT).as_millis() as u64
+        });
+        self.capture_until_ms.store(until, Ordering::Release);
+    }
+
+    fn draining_keys(&self) -> bool {
+        let until = self.capture_until_ms.load(Ordering::Acquire);
+        until > self.epoch.elapsed().as_millis() as u64
+    }
 }
 
 #[derive(Default)]
@@ -108,6 +124,8 @@ impl Hook {
     ) -> Hook {
         let shared = Arc::new(Shared {
             table: Mutex::new(Arc::new(HitTable::default())),
+            epoch: Instant::now(),
+            capture_until_ms: AtomicU64::new(0),
             target: target.0 as isize,
             messages,
             report: Box::new(report),
@@ -137,6 +155,10 @@ impl Hook {
             thread_id,
             thread,
         }
+    }
+
+    pub fn draining_keys(&self) -> bool {
+        self.shared.draining_keys()
     }
 
     /// 换上新的表（钉图窗口、拦哪些键）。
@@ -195,7 +217,20 @@ fn failed(shared: &Shared, stage: HookFailure, error: windows::core::Error) {
 fn install(shared: &Shared) -> Option<HHOOK> {
     // SAFETY：回调是本模块的 `extern "system"` 函数；低级钩子不需要模块句柄。
     match unsafe { SetWindowsHookExW(WH_KEYBOARD_LL, Some(callback), None, 0) } {
-        Ok(h) => Some(h),
+        Ok(h) => {
+            // Do not claim a foreground key already down when the hook starts.
+            GATE.with_borrow_mut(|gate| {
+                for vk in 0..=255 {
+                    if let Some(key) = key_from_vk(vk)
+                        && !gate.repeating(key)
+                        && held(vk as u16)
+                    {
+                        gate.unavailable(key);
+                    }
+                }
+            });
+            Some(h)
+        }
         Err(e) => {
             failed(shared, HookFailure::Install, e);
             None
@@ -288,7 +323,7 @@ fn keys_idle() -> bool {
     // 钩子被移除期间松开的键收不到松开，按物理状态清掉，否则兜底永远等不到空闲。
     GATE.with(|g| {
         let mut g = g.borrow_mut();
-        g.forget_released(|key| {
+        g.forget_released(Instant::now(), |key| {
             let down = held(vk_from_key(key) as u16);
             if !down {
                 remember(key, Trace::default());
@@ -400,6 +435,15 @@ fn decide(vk: u32, down: bool, injected: bool) -> bool {
     let Some(key) = key_from_vk(vk) else {
         return false;
     };
+    let Some(shared) = SHARED.with(|s| s.borrow().clone()) else {
+        return false;
+    };
+    let swallowed = decide_key(&shared, key, down, injected);
+    shared.reserve(GATE.with_borrow(KeyGate::last_capture));
+    swallowed
+}
+
+fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool) -> bool {
     if !down {
         let swallowed = matches!(
             GATE.with(|g| g.borrow_mut().up(Some(key))),
@@ -408,13 +452,32 @@ fn decide(vk: u32, down: bool, injected: bool) -> bool {
         remember(key, Trace::default()).mark(Step::Up { swallowed });
         return swallowed;
     }
+    let (repeat, captured) = GATE.with_borrow_mut(|gate| {
+        if gate.expire(key, Instant::now()) {
+            remember(key, Trace::default());
+            if held(vk_from_key(key) as u16) {
+                gate.unavailable(key);
+            }
+        }
+        (gate.repeating(key), gate.captured(key))
+    });
+    if repeat && !captured {
+        return GATE.with_borrow_mut(|gate| gate.unavailable(key));
+    }
     let generation = Trace::generation();
-    let Some(shared) = SHARED.with(|s| s.borrow().clone()) else {
-        return false;
+    let Ok(table) = shared.table.try_lock().map(|table| {
+        // Reserve before releasing the snapshot lock: the UI may publish an
+        // empty table and check for outstanding ups before PostMessage returns.
+        if !table.pins.is_empty() {
+            shared.reserve(Some(Instant::now()));
+        }
+        table.clone()
+    }) else {
+        return GATE.with_borrow_mut(|gate| gate.unavailable(key));
     };
-    let Ok(table) = shared.table.lock().map(|table| table.clone()) else {
-        return false;
-    };
+    if !table.visible && !table.keys.menu_open() {
+        return GATE.with_borrow_mut(|gate| gate.unavailable(key));
+    }
     let mut p = POINT::default();
     // SAFETY：`p` 由本函数持有。
     let cursor = unsafe { GetCursorPos(&mut p) };
@@ -429,7 +492,6 @@ fn decide(vk: u32, down: bool, injected: bool) -> bool {
         let mut g = g.borrow_mut();
         let held = !g.idle();
         let trace = if matches!(key, Key::Escape | Key::Letter('R')) && generation != 0 {
-            let repeat = g.repeating(key);
             let trace = Trace::down(
                 generation,
                 key,
@@ -453,10 +515,10 @@ fn decide(vk: u32, down: bool, injected: bool) -> bool {
                     repeat: captured.repeat,
                 });
                 let (wp, lp) = pack_key(captured, trace);
-                post(&shared, shared.messages.key, wp, lp).map_err(KeyHandoff::PostFailed)
+                post(shared, shared.messages.key, wp, lp).map_err(KeyHandoff::PostFailed)
             }),
             Err(error) => {
-                g.forward_down(key);
+                g.unavailable(key);
                 Err(KeyHandoff::CursorUnavailable(error.code().0))
             }
         };
@@ -469,7 +531,7 @@ fn decide(vk: u32, down: bool, injected: bool) -> bool {
         }
         Ok(Verdict::Swallow(None)) => (true, KeyHandoff::SuppressedRepeat),
         Ok(Verdict::Pass) => (false, KeyHandoff::Passed),
-        Err(handoff) => (false, handoff),
+        Err(handoff) => (GATE.with_borrow(|g| g.captured(key)), handoff),
     };
     match handoff {
         KeyHandoff::Passed => trace.mark(Step::Passed),
@@ -543,5 +605,49 @@ fn flush_reports(shared: &Shared) {
 fn foreground_changed(pid: u32) {
     if let Some(shared) = SHARED.with(|s| s.borrow().clone()) {
         (shared.report)(HookEvent::Foreground { pid });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::PinId;
+    use crate::keys::KeyHit;
+
+    #[test]
+    fn busy_then_empty_table_drains_only_the_captured_key() {
+        let shared = Arc::new(Shared {
+            table: Mutex::new(Arc::new(HitTable::default())),
+            epoch: Instant::now(),
+            capture_until_ms: AtomicU64::new(0),
+            target: 0,
+            messages: Messages { key: 0, alt: 0 },
+            report: Box::new(|_| unreachable!()),
+        });
+        SHARED.with_borrow_mut(|slot| *slot = Some(shared.clone()));
+        let hit = KeyHit {
+            pin: Some(PinId(1)),
+            enabled: true,
+            menu_open: false,
+        };
+        let esc = vk_from_key(Key::Escape);
+        let r = vk_from_key(Key::Letter('R'));
+        GATE.with_borrow_mut(|gate| {
+            gate.dispatch_down(hit, Key::Escape, Mods::default(), |_| Ok::<_, ()>(()))
+                .unwrap();
+        });
+        let busy = shared.table.lock().unwrap();
+        assert!(decide(esc, true, false));
+        assert!(!decide(r, true, false));
+        assert!(shared.draining_keys());
+        drop(busy);
+        assert!(decide(esc, true, false));
+        assert!(!decide(r, true, false));
+        assert!(decide(esc, false, false));
+        assert!(!shared.draining_keys());
+        assert!(!decide(r, false, false));
+        assert!(!decide(esc, true, false));
+        assert!(!decide(esc, false, false));
+        SHARED.with_borrow_mut(|slot| *slot = None);
     }
 }

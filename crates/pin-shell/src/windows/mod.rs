@@ -162,6 +162,11 @@ impl WinShell {
         Ok(WinShell { state })
     }
 
+    /// Keep the hook alive only for outstanding releases, never for passed keys.
+    pub fn draining_keys(&self) -> bool {
+        self.state.borrow().hook.draining_keys()
+    }
+
     /// 看得见的槽的窗口句柄（按整数）：应用壳据此查哪些窗口盖在钉图上（F1 截图冻结时的遮挡）。
     pub fn window_handle(&self, pin: PinId) -> Option<isize> {
         let s = self.state.borrow();
@@ -538,6 +543,8 @@ impl PinShell for WinShell {
     fn close_observed(&mut self, pin: PinId, trace: crate::trace::Trace) {
         let mut s = self.state.borrow_mut();
         let Some(p) = s.pins.remove(&pin) else { return };
+        s.order.retain(|&id| id != pin);
+        s.publish();
         for (i, slot) in p.windows.iter().enumerate() {
             // SAFETY：本线程的窗口；槽数据在 WM_NCDESTROY 里释放。
             let result = unsafe { DestroyWindow(slot.hwnd) }.map_err(|e| e.code().0);
@@ -548,8 +555,6 @@ impl PinShell for WinShell {
                 Step::SlotB(result)
             });
         }
-        s.order.retain(|&id| id != pin);
         s.commit();
-        s.publish();
     }
 }
