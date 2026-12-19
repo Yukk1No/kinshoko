@@ -1081,6 +1081,11 @@ mod tests {
         });
         let mut listener = 1;
         assert_eq!(replace(&mut listener, |_| Some(2)), Some(1));
+        let late = KeyTime::new(u32::MAX - 100, 100);
+        assert!(late.late.is_some());
+        assert!(!decide(r, true, false, late));
+        assert!(GATE.with_borrow(|g| g.repeating(Key::Letter('R'))));
+        assert!(decide(esc, true, false, late));
         let busy = shared.table.lock().unwrap();
         assert!(decide(esc, true, false));
         assert!(!decide(r, true, false));

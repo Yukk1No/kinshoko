@@ -247,3 +247,52 @@ fn a_group_drag_during_a_zoom_animation_starts_from_what_is_shown() {
     r.grab((151, 150), PointerEvent::Move, true);
     assert_eq!(r.at(A), (shown.x + 1, shown.y));
 }
+
+#[cfg(windows)]
+#[test]
+fn seven_rejected_wakes_preserve_detach_and_fresh_turn_but_not_old_escape() {
+    use std::sync::atomic::AtomicUsize;
+    use std::sync::mpsc::channel;
+
+    use crate::desktop::pins::native::courier::Job;
+    use crate::desktop::pins::native::inbox::{Event, Inbox};
+
+    let mut r = Rig::two();
+    r.o.close("other", Trace::default());
+    let (tx, rx) = channel();
+    let posts = AtomicUsize::new(0);
+    let inbox = Inbox::new(
+        move || {
+            if posts.fetch_add(1, Ordering::Relaxed) < 7 {
+                Err("full".into())
+            } else {
+                Ok(())
+            }
+        },
+        move |job| tx.send(job).unwrap(),
+    );
+    inbox.render(RenderEvent::Detached { pin: B });
+    let old = r.shortcut(Key::Escape);
+    inbox.push(Event::Input(old), Some(Key::Escape), Trace::default());
+    for _ in 0..6 {
+        let Job::PumpFailed(_, _, retry) = rx.try_recv().unwrap() else {
+            panic!()
+        };
+        retry.upgrade().unwrap().retry();
+    }
+    assert!(rx.try_recv().is_err());
+    r.now += Duration::from_secs(1);
+    let turn = Key::Letter('R');
+    inbox.push(Event::Input(r.shortcut(turn)), Some(turn), Trace::default());
+    for event in inbox.take() {
+        match event {
+            Event::Input(input) => r.o.input(input, r.now),
+            Event::Render(event) => r.o.render_event(event, r.now),
+            Event::Tick(_) => unreachable!(),
+        }
+    }
+    assert!(!r.o.pins.contains_key(&B));
+    assert_eq!(r.o.pins[&A].pin.placement.rotation, 1);
+    let effects = r.o.take_effects();
+    assert!(!effects.iter().any(|e| matches!(e, Effect::CloseRequested(..))));
+}

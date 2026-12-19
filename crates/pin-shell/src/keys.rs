@@ -660,6 +660,22 @@ mod tests {
     }
 
     #[test]
+    fn desk_change_revokes_pending_popup_and_old_keys_even_after_repin() {
+        let gate = MenuKeyGate::default();
+        let now = Instant::now();
+        let old = gate.stamp(now);
+        let pending = gate.open();
+        gate.invalidate();
+        assert!(!pending.activate());
+        assert!(!gate.is_open());
+        assert!(!old.valid(&gate, now));
+        let fresh = gate.stamp(now);
+        drop(pending);
+        assert!(fresh.valid(&gate, now));
+        assert!(!fresh.valid(&gate, now + Duration::from_millis(200)));
+    }
+
+    #[test]
     fn late_delivery_is_detected_across_wraparound() {
         assert_eq!(late_ms(1000, 1100), None);
         assert_eq!(late_ms(1000, 1000 + LATE_MS), Some(LATE_MS));

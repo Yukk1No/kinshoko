@@ -725,3 +725,37 @@ fn partial_creation_retries_only_the_allocated_slot_without_detach() {
     assert!(o.render().calls.is_empty());
     assert_eq!(o.take_effects(), [Effect::Closed("marker".into())]);
 }
+
+impl Rig {
+    fn shortcut(&self, key: Key) -> PinInput {
+        PinInput::Key {
+            pin: A,
+            key,
+            shift: false,
+            repeat: false,
+            trace: Trace::default(),
+            stamp: self.o.menu_keys.stamp(self.now),
+        }
+    }
+}
+
+#[test]
+fn a_menu_cycle_click_through_and_a_new_instance_invalidate_shortcuts() {
+    let mut r = Rig::shown();
+    let old = r.shortcut(Key::Escape);
+    let menu = r.o.menu_keys.open();
+    assert!(menu.activate());
+    drop(menu);
+    r.input(old);
+    r.o.pins.get_mut(&A).unwrap().click_through = true;
+    r.key(Key::Escape, false);
+    r.o.pins.get_mut(&A).unwrap().click_through = false;
+    let old = r.shortcut(Key::Escape);
+    r.o.close("marker", Trace::default());
+    r.finish_render();
+    r.o.open(Frame::at_home(marker(), Look::default()), r.now)
+        .unwrap();
+    r.input(old);
+    let effects = r.o.take_effects();
+    assert!(!effects.iter().any(|e| matches!(e, Effect::CloseRequested(..))));
+}
