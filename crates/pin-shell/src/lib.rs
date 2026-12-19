@@ -18,6 +18,7 @@ mod displays;
 pub mod fake;
 mod keys;
 mod slots;
+pub mod trace;
 mod types;
 #[cfg(windows)]
 #[allow(unsafe_code)]
@@ -83,4 +84,7 @@ pub trait PinShell {
 
     /// 关掉这张钉图的两个槽。之后这个 `pin` 可以再 `create`。
     fn close(&mut self, pin: PinId);
+    fn close_observed(&mut self, pin: PinId, _trace: trace::Trace) {
+        self.close(pin);
+    }
 }

@@ -107,6 +107,11 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             let key = live.key.clone();
             let update = match field {
                 SaveField::Placement => super::PinSave::placement(&key, live.pin.placement),
+                SaveField::Turn(trace) => {
+                    let mut update = super::PinSave::placement(&key, live.pin.placement);
+                    update.trace = trace;
+                    update
+                }
                 SaveField::Opacity => super::PinSave::opacity(&key, live.pin.opacity),
             };
             self.effects.push(Effect::Saved(update));

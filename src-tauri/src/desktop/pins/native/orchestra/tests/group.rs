@@ -174,13 +174,13 @@ fn the_menu_arms_one_group_drag_and_escape_cancels_it_without_closing() {
     assert!(
         !r.o.take_effects()
             .iter()
-            .any(|e| matches!(e, Effect::CloseRequested(_)))
+            .any(|e| matches!(e, Effect::CloseRequested(..)))
     );
     r.key(Key::Escape, false);
     assert!(
         r.o.take_effects()
             .iter()
-            .any(|e| matches!(e, Effect::CloseRequested(_)))
+            .any(|e| matches!(e, Effect::CloseRequested(..)))
     );
 }
 

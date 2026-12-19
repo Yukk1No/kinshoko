@@ -81,9 +81,14 @@ pub async fn pin_menu_action(
     if super::super::menu::close(&app, generation).as_deref() != Some(pin.as_str()) {
         return Ok(None);
     }
+    let trace = if action == ACTION_CLOSE {
+        pin_shell::trace::Trace::menu_close()
+    } else {
+        Default::default()
+    };
     blocking::command(move || {
         if action == ACTION_CLOSE {
-            close(&app, &pin);
+            close(&app, &pin, trace);
             return Ok(None);
         }
         if action == ACTION_OPEN {

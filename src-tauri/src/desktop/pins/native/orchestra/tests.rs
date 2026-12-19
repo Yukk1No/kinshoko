@@ -185,6 +185,7 @@ impl Rig {
             key,
             shift,
             repeat: false,
+            trace: Default::default(),
         });
     }
 
@@ -505,13 +506,14 @@ fn escape_asks_the_app_to_close_and_close_tears_down_after_the_renderer() {
         key: Key::Escape,
         shift: false,
         repeat: false,
+        trace: Default::default(),
     });
     r.o.pump(r.now);
     assert_eq!(
         r.o.take_effects(),
-        [Effect::CloseRequested("marker".into())]
+        [Effect::CloseRequested("marker".into(), Default::default())]
     );
-    r.o.close("marker");
+    r.o.close("marker", Default::default());
     assert_eq!(r.o.render().calls, [RCall::Detach(A)]);
     assert_eq!(r.shell_calls(), [], "Surface 丢掉之前不关窗口");
     r.finish_render();
@@ -523,7 +525,7 @@ fn escape_asks_the_app_to_close_and_close_tears_down_after_the_renderer() {
 #[test]
 fn input_for_a_closing_pin_is_ignored() {
     let mut r = Rig::shown();
-    r.o.close("marker");
+    r.o.close("marker", Default::default());
     r.o.render().calls.clear();
     r.o.input(
         PinInput::Wheel {

@@ -123,16 +123,26 @@ pub async fn diagnostics_report(
     .await
 }
 
+#[tauri::command]
+pub async fn pin_diagnostics(
+    state: State<'_, ShellState>,
+    action: String,
+) -> Result<i32, CommandError> {
+    let shell = state.0.lock().map_err(CommandError::system)?;
+    Ok(pin_shell::trace::control(&action, shell.settings.run_log()))
+}
+
 /// 把诊断信息连同最近几天的运行日志存成 zip；画师取消时返回 false。
 #[tauri::command]
 pub async fn export_diagnostics(
     app: AppHandle,
     state: State<'_, ShellState>,
     runtime: Option<RuntimeCapabilities>,
+    pin_session: Option<u32>,
 ) -> Result<bool, CommandError> {
     let facts = app_facts(&app, &state)?;
     blocking::command(move || {
-        let text = report_with_runtime(&facts, &system_facts(), now(), runtime.as_ref());
+        let mut text = report_with_runtime(&facts, &system_facts(), now(), runtime.as_ref());
         let name = format!(
             "{}-{}.zip",
             ui_text::text(Text::DiagnosticsFileName),
@@ -141,6 +151,9 @@ pub async fn export_diagnostics(
         let Some(path) = save_dialog(&app, &name, ui_text::text(Text::FilterZip), "zip") else {
             return Ok(false);
         };
+        if let Some(rows) = pin_shell::trace::attachment(pin_session) {
+            text.push_str(&rows);
+        }
         save_report(crate::run_log::log(), &path, &text).map(|()| true)
     })
     .await

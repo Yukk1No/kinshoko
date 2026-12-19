@@ -61,9 +61,9 @@ pub(super) fn vk_from_key(key: Key) -> u32 {
 }
 
 /// 拦下的按键装进一条投递消息的 `(wParam, lParam)`：键码、Shift、重复在 `wParam`，钉图编号在 `lParam`。
-pub(super) fn pack_key(c: Captured) -> (usize, isize) {
+pub(super) fn pack_key(c: Captured, trace: crate::trace::Trace) -> (usize, isize) {
     let wp = vk_from_key(c.key) as usize | usize::from(c.shift) << 16 | usize::from(c.repeat) << 17;
-    (wp, c.pin.0 as isize)
+    (wp | trace.pack(), c.pin.0 as isize)
 }
 
 pub(super) fn unpack_key(wp: usize, lp: isize) -> Option<Captured> {
@@ -137,14 +137,18 @@ mod tests {
             shift: true,
             repeat: false,
         };
-        let (wp, lp) = pack_key(c);
+        let trace = crate::trace::Trace::unpack(usize::MAX);
+        let (wp, lp) = pack_key(c, trace);
+        assert_eq!(crate::trace::Trace::unpack(wp), trace);
         assert_eq!(unpack_key(wp, lp), Some(c));
         let c = Captured {
             repeat: true,
             shift: false,
             ..c
         };
-        let (wp, lp) = pack_key(c);
+        let trace = crate::trace::Trace::unpack(usize::MAX);
+        let (wp, lp) = pack_key(c, trace);
+        assert_eq!(crate::trace::Trace::unpack(wp), trace);
         assert_eq!(unpack_key(wp, lp), Some(c));
     }
 }

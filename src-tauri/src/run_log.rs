@@ -121,12 +121,16 @@ pub async fn set_run_log(
     if let Some(log) = log() {
         log.set_enabled(on);
     }
+    if !on {
+        pin_shell::trace::control("discard", false);
+    }
     Ok(shell.view())
 }
 
 /// 删掉已记录的运行日志。
 #[tauri::command]
 pub async fn clear_run_log() -> Result<(), CommandError> {
+    pin_shell::trace::control("discard", false);
     clear_log(log())
 }
 

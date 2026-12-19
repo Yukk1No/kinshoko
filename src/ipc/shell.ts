@@ -131,8 +131,12 @@ export function diagnosticsReport(runtime?: RuntimeCapabilities): Promise<string
 }
 
 /** 把诊断信息连同最近几天的运行日志存成 zip；画师取消时为 false。 */
-export function exportDiagnostics(runtime?: RuntimeCapabilities): Promise<boolean> {
-  return commands.diagnostics.exportDiagnostics({ runtime });
+export function exportDiagnostics(runtime?: RuntimeCapabilities, pinSession?: number): Promise<boolean> {
+  return commands.diagnostics.exportDiagnostics({ runtime, pinSession });
+}
+
+export function pinDiagnostics(action: "read" | "start" | "stop" | "discard"): Promise<number> {
+  return commands.diagnostics.pinDiagnostics({ action });
 }
 
 /** 当前窗口实际渲染能力的解释；不根据 Runtime 版本猜测。 */

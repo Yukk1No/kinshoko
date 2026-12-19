@@ -164,9 +164,9 @@ impl HitTable {
 
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct KeyHit {
-    pin: Option<PinId>,
-    enabled: bool,
-    menu_open: bool,
+    pub pin: Option<PinId>,
+    pub enabled: bool,
+    pub menu_open: bool,
 }
 
 fn contains(r: &ScreenRect, (x, y): (i32, i32)) -> bool {
@@ -212,6 +212,10 @@ pub(crate) struct KeyGate {
 }
 
 impl KeyGate {
+    pub fn repeating(&self, key: Key) -> bool {
+        self.held.contains_key(&key)
+    }
+
     /// 宿主接下按键才拦。失败后，这次按下的自动重复与松开都归前台程序。
     pub fn dispatch_down<E>(
         &mut self,

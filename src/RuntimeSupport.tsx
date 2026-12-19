@@ -65,9 +65,9 @@ export function useDiagnosticsReport(onError: (error: unknown) => void) {
         .then(diagnosticsReport)
         .then(setText)
         .catch((e) => onError(e)),
-    save: () =>
+    save: (pinSession?: number) =>
       void facts()
-        .then(exportDiagnostics)
+        .then((runtime) => exportDiagnostics(runtime, pinSession))
         .catch((e) => onError(e)),
   };
 }

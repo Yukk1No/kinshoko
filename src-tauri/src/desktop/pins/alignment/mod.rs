@@ -35,12 +35,14 @@ pub(in crate::desktop) struct PinSave {
     pub pin: String,
     pub placement: Option<Placement>,
     pub opacity: Option<f64>,
+    pub trace: pin_shell::trace::Trace,
 }
 
 impl PinSave {
     pub(in crate::desktop) fn placement(pin: &str, placement: Placement) -> PinSave {
         PinSave {
             pin: pin.to_owned(),
+            trace: Default::default(),
             placement: Some(placement),
             opacity: None,
         }
@@ -49,6 +51,7 @@ impl PinSave {
     pub(in crate::desktop) fn opacity(pin: &str, opacity: f64) -> PinSave {
         PinSave {
             pin: pin.to_owned(),
+            trace: Default::default(),
             placement: None,
             opacity: Some(opacity),
         }
@@ -380,6 +383,9 @@ fn writeback(app: &AppHandle, save: PinSave) {
     let rect = super::edit(app, &pin, |pin| {
         save.apply_to(pin);
         save.placement.map(|_| pin.rect())
+    });
+    save.trace.mark(pin_shell::trace::Step::PlacementWriteback {
+        accepted: rect.is_some(),
     });
     let tucked = lock(&state(app).edge).is_hidden(&pin);
     if let (Some(Some(rect)), Some(record)) = (rect, lock(&state(app).pins).get_mut(&pin))

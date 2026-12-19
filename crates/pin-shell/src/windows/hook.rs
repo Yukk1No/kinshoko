@@ -34,6 +34,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use super::foreground;
 use super::input::{key_from_vk, pack_key, vk_from_key};
 use crate::keys::{HitTable, Key, KeyContext, KeyGate, Mods, Verdict, late_ms};
+use crate::trace::{Step, Trace};
 use crate::{HookEvent, HookFailure, KeyHandoff, Reinstall};
 
 /// 回调返回后，在消息循环里处理键盘诊断与重装。
@@ -287,7 +288,13 @@ fn keys_idle() -> bool {
     // 钩子被移除期间松开的键收不到松开，按物理状态清掉，否则兜底永远等不到空闲。
     GATE.with(|g| {
         let mut g = g.borrow_mut();
-        g.forget_released(|key| held(vk_from_key(key) as u16));
+        g.forget_released(|key| {
+            let down = held(vk_from_key(key) as u16);
+            if !down {
+                remember(key, Trace::default());
+            }
+            down
+        });
         g.idle()
     })
 }
@@ -370,17 +377,38 @@ fn alt(vk: u32, down: bool) -> bool {
     sent as usize == inputs.len()
 }
 
+/// Only the original down owns its eventual up, even across cursor movement.
+fn remember(key: Key, trace: Trace) -> Trace {
+    thread_local! {
+        static LAST: std::cell::Cell<[Trace; 2]> = std::cell::Cell::new([Trace::default(); 2]);
+    }
+    let slot = match key {
+        Key::Escape => 0,
+        Key::Letter('R') => 1,
+        _ => return Trace::default(),
+    };
+    LAST.with(|last| {
+        let mut keys = last.get();
+        let old = std::mem::replace(&mut keys[slot], trace);
+        last.set(keys);
+        old
+    })
+}
+
 /// 不是钉图认的键直接放行，不碰表也不取光标。
 fn decide(vk: u32, down: bool, injected: bool) -> bool {
     let Some(key) = key_from_vk(vk) else {
         return false;
     };
     if !down {
-        return matches!(
+        let swallowed = matches!(
             GATE.with(|g| g.borrow_mut().up(Some(key))),
             Verdict::Swallow(_)
         );
+        remember(key, Trace::default()).mark(Step::Up { swallowed });
+        return swallowed;
     }
+    let generation = Trace::generation();
     let Some(shared) = SHARED.with(|s| s.borrow().clone()) else {
         return false;
     };
@@ -397,12 +425,34 @@ fn decide(vk: u32, down: bool, injected: bool) -> bool {
         win: held(VK_LWIN.0) || held(VK_RWIN.0),
     };
     let hit = table.hit(key, cursor.as_ref().ok().map(|()| (p.x, p.y)));
-    let (held, outcome) = GATE.with(|g| {
+    let (held, outcome, trace) = GATE.with(|g| {
         let mut g = g.borrow_mut();
         let held = !g.idle();
+        let trace = if matches!(key, Key::Escape | Key::Letter('R')) && generation != 0 {
+            let repeat = g.repeating(key);
+            let trace = Trace::down(
+                generation,
+                key,
+                hit.pin.is_some(),
+                hit.menu_open,
+                hit.enabled,
+                repeat,
+                mods.ctrl || mods.alt || mods.win,
+            );
+            if !repeat {
+                remember(key, trace);
+            }
+            trace
+        } else {
+            Trace::default()
+        };
         let outcome = match cursor {
             Ok(()) => g.dispatch_down(hit, key, mods, |captured| {
-                let (wp, lp) = pack_key(captured);
+                trace.mark(Step::Posting {
+                    shift: captured.shift,
+                    repeat: captured.repeat,
+                });
+                let (wp, lp) = pack_key(captured, trace);
                 post(&shared, shared.messages.key, wp, lp).map_err(KeyHandoff::PostFailed)
             }),
             Err(error) => {
@@ -410,14 +460,23 @@ fn decide(vk: u32, down: bool, injected: bool) -> bool {
                 Err(KeyHandoff::CursorUnavailable(error.code().0))
             }
         };
-        (held, outcome)
+        (held, outcome, trace)
     });
     let (swallow, handoff) = match outcome {
-        Ok(Verdict::Swallow(Some(_))) => return true,
+        Ok(Verdict::Swallow(Some(_))) => {
+            trace.mark(Step::Posted);
+            return true;
+        }
         Ok(Verdict::Swallow(None)) => (true, KeyHandoff::SuppressedRepeat),
         Ok(Verdict::Pass) => (false, KeyHandoff::Passed),
         Err(handoff) => (false, handoff),
     };
+    match handoff {
+        KeyHandoff::Passed => trace.mark(Step::Passed),
+        KeyHandoff::SuppressedRepeat => trace.mark(Step::Suppressed),
+        KeyHandoff::PostFailed(code) => trace.mark(Step::PostFailed(code)),
+        KeyHandoff::CursorUnavailable(_) => {}
+    }
     if matches!(key, Key::Escape | Key::Letter('R')) || matches!(handoff, KeyHandoff::PostFailed(_))
     {
         let context = KeyContext::new(hit, &table.keys, mods, injected, held);

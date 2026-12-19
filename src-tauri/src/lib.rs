@@ -131,7 +131,10 @@ pub fn run() {
                 shell::observe_main_window(app, true);
             }
         }
-        RunEvent::Exit => desktop::on_exit(app),
+        RunEvent::Exit => {
+            pin_shell::trace::control("discard", false);
+            desktop::on_exit(app);
+        }
         RunEvent::WindowEvent {
             label,
             event:

@@ -87,18 +87,21 @@ pub(super) fn content_of(app: &AppHandle, pin: &str) -> Option<ScreenRect> {
     lock(&state(app).pins).get(pin).map(|r| r.content)
 }
 
-pub(super) fn mark_closing(app: &AppHandle, pin: &str) {
+pub(super) fn mark_closing(app: &AppHandle, pin: &str, trace: pin_shell::trace::Trace) {
     if let Some(record) = lock(&state(app).pins).get_mut(pin) {
+        if !record.closing {
+            record.close_trace = trace;
+        }
         record.closing = true;
     }
 }
 
 /// 关闭钉图（Esc、菜单、Alt+F4）：先把关闭意图写进桌面上的参考组，窗口动作交给对齐模块。
 /// 在别的线程上调用。
-pub(super) fn close(app: &AppHandle, pin: &str) {
+pub(super) fn close(app: &AppHandle, pin: &str, trace: pin_shell::trace::Trace) {
     let history_updated = crate::library::workspace_session(app).with_visibility(|_| {
-        mark_closing(app, pin);
-        let updated = lock(&state(app).store).close(pin, &mut lock(&state(app).history));
+        mark_closing(app, pin, trace);
+        let updated = lock(&state(app).store).close(pin, &mut lock(&state(app).history), trace);
         state(app).dirty.store(true, Ordering::Relaxed);
         updated
     });
@@ -109,20 +112,26 @@ pub(super) fn close(app: &AppHandle, pin: &str) {
 }
 
 /// 收掉本次运行的钉图记录（窗口可能已经关了，也可能关闭还在路上）。
-fn retire(app: &AppHandle, pin: &str) {
-    crate::library::workspace_session(app).with_visibility(|_| {
-        lock(&state(app).pins).remove(pin);
+fn retire(app: &AppHandle, pin: &str) -> pin_shell::trace::Trace {
+    let trace = crate::library::workspace_session(app).with_visibility(|_| {
+        let trace = lock(&state(app).pins)
+            .remove(pin)
+            .map(|r| r.close_trace)
+            .unwrap_or_default();
         lock(&state(app).veils).forget(pin);
         lock(&state(app).edge).release(pin);
+        trace
     });
     stop_waiting(app, pin);
+    trace.mark(pin_shell::trace::Step::Retired);
+    trace
 }
 
 /// 对齐模块决定关掉这张窗口：收掉本次运行的记录并通知原生钉图，钉图状态不动（调用方已改好）。
 /// 在别的线程上调用。
 pub(in crate::desktop) fn dismiss(app: &AppHandle, pin: &str) {
-    retire(app, pin);
-    native::close(app, pin);
+    let trace = retire(app, pin);
+    native::close(app, pin, trace);
 }
 
 /// 钉图没了，但没有关闭动作要做（打开失败，或原生窗口已经关上）。状态留着，下次启动恢复。
