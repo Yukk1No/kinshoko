@@ -432,8 +432,30 @@
 .pw-insp-row svg {
   flex: none;
 }
-.pw-insp-row .k-btn {
+.pw-insp-row .pw-insp-toggle,
+.pw-insp-held {
+  display: inline-flex;
+  align-items: center;
+  width: auto;
+  min-width: 36px;
+  min-height: 36px;
+  justify-content: center;
+  gap: 8px;
   margin-inline-start: auto;
+}
+.pw-insp-row .pw-insp-toggle[data-progress] {
+  padding-inline: 8px;
+}
+.pw-insp-toggle {
+  position: relative;
+}
+.pw-insp-toggle svg + .k-spinner {
+  position: absolute;
+  inset: 0 0 auto auto;
+}
+.pw-insp-pair {
+  display: inline-flex;
+  gap: 4px;
 }
 .pw-insp-task .k-btn {
   height: auto;
@@ -442,13 +464,13 @@
   overflow-wrap: anywhere;
 }
 .pw-insp-both {
-  margin-block-start: 6px;
+  justify-self: end;
+  margin-block-start: 4px;
 }
 .pw-insp-receipt {
   display: flex;
   flex-wrap: wrap;
   gap: 4px 8px;
-  padding-inline-start: 24px;
   overflow-wrap: anywhere;
 }
 .pw-insp-receipt:empty {

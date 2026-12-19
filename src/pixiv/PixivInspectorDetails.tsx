@@ -1,4 +1,16 @@
-import { Check, ExternalLink, FolderInput, Heart, Images, MoreHorizontal, RotateCw } from "kubai-icons-react/line";
+import {
+  Check,
+  ExternalLink,
+  FolderInput,
+  Heart,
+  Images,
+  LoaderCircle,
+  Plus,
+  UserPlus,
+  UserRoundCheck,
+  MoreHorizontal,
+  RotateCw,
+} from "kubai-icons-react/line";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
@@ -6,7 +18,7 @@ import type { PixivWork } from "../bindings/PixivWork";
 import { InspectorDetails, InspectorMetadata } from "../shell/InspectorDetails";
 import { Menu, MenuItem, MenuPopup } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
-import { FollowButton } from "./FollowButton";
+import { useFollowState } from "./FollowButton";
 import { pageTarget, useOpenCollectedContext, workTarget } from "./openCollected";
 import { collectedPlaces } from "./PixivCardCorners";
 import type { Collecting } from "./useCollect";
@@ -82,35 +94,26 @@ export function WorkDetails({
       <div className="pw-insp-task" aria-busy={busy || bookmarking}>
         <BookmarkRow work={work} busy={busy} />
         <div className="pw-insp-row">
-          <span>
-            <Images size={16} trigger="none" aria-hidden="true" />
-            {t("browse.libraryLabel")}
-          </span>
+          <span>{t("browse.libraryLabel")}</span>
           {state.animation ? (
             t("browse.animationSkipped")
           ) : state.allCollected ? (
-            <span role="status">
-              <Check size={15} trigger="none" aria-hidden="true" />
-              {t("browse.collected")}
-            </span>
+            <Held label={t("browse.collected")} />
           ) : (
-            <button
-              type="button"
-              className="k-btn is-sm"
-              disabled={busy}
-              aria-label={collectLabel}
-              onClick={(e) => collecting.collect(work, { missing: state.partial, from: from(e) })}
-            >
-              {busy ? t("browse.collecting") : state.partial ? collectLabel : t("browse.addShort")}
-            </button>
+            <AddButton
+              label={collectLabel}
+              busy={busy}
+              progress={
+                state.partial
+                  ? t("browse.collectedSome", { count: state.collectedPages, total: state.pages })
+                  : undefined
+              }
+              onAdd={(e) => collecting.collect(work, { missing: state.partial, from: from(e) })}
+            />
           )}
         </div>
         <div role="status" className="pw-insp-receipt insp-file-meta">
-          {state.held &&
-            !state.allCollected &&
-            (state.unverified
-              ? t("browse.collected")
-              : t("browse.collectedSome", { count: state.collectedPages, total: state.pages }))}
+          {state.held && state.unverified && t("browse.collected")}
           {places && (
             <span role="group" aria-label={t("browse.places")}>
               {places}
@@ -123,16 +126,72 @@ export function WorkDetails({
             <button
               type="button"
               aria-label={t("browse.favoriteAndCollect")}
-              className="k-btn is-primary pw-insp-both"
+              className="k-btn is-sm pw-insp-both"
               disabled={busy || bookmarking}
-              onClick={(e) => collecting.collect(work, { bookmark: true, from: from(e) })}
+              onClick={(e) => {
+                if (e.detail < 2) collecting.collect(work, { bookmark: true, from: from(e) });
+              }}
             >
+              <BothIcons />
               {t("browse.bothShort")}
             </button>
           </Tip>
         )}
       </div>
     </InspectorDetails>
+  );
+}
+
+function Writing() {
+  return <LoaderCircle className="k-spinner" size={12} trigger="none" aria-hidden="true" />;
+}
+
+function BothIcons() {
+  return (
+    <span className="pw-insp-pair" aria-hidden="true">
+      <Heart size={16} trigger="none" />
+      <Images size={16} trigger="none" />
+    </span>
+  );
+}
+
+function Held({ label }: { label: string }) {
+  return (
+    <span role="status" className="pw-insp-held" title={label}>
+      <Check size={19} trigger="none" aria-hidden="true" />
+      <span className="sr-only">{label}</span>
+    </span>
+  );
+}
+
+function AddButton({
+  label,
+  busy,
+  progress,
+  onAdd,
+}: {
+  label: string;
+  busy: boolean;
+  progress?: string;
+  onAdd: (event: { currentTarget: Element }) => void;
+}) {
+  return (
+    <Tip label={label}>
+      <button
+        type="button"
+        className="k-icon-btn pw-insp-toggle"
+        data-progress={progress ? "" : undefined}
+        aria-label={label}
+        aria-busy={busy}
+        disabled={busy}
+        onClick={(event) => {
+          if (event.detail < 2) onAdd(event);
+        }}
+      >
+        {progress && <span className="insp-file-meta">{progress}</span>}
+        {busy ? <Writing /> : <Plus size={19} trigger="none" aria-hidden="true" />}
+      </button>
+    </Tip>
   );
 }
 
@@ -143,20 +202,10 @@ function BookmarkRow({ work, busy, whole = false }: { work: PixivWork; busy: boo
   if (!feedback && !on) return null;
   const pending = feedback?.bookmarkPending(work.id) ?? false;
   const action = on ? t("browse.unbookmark") : t("browse.bookmark");
-  const verb = whole
-    ? on
-      ? t("browse.removeWhole")
-      : t("browse.bookmarkWhole")
-    : on
-      ? t("browse.removeBookmark")
-      : t("browse.favorite");
   const name = whole ? t("browse.wholeBookmark", { action }) : action;
   return (
     <div className="pw-insp-row">
-      <span>
-        <Heart className={on ? "pw-heart-filled" : undefined} size={16} trigger="none" aria-hidden="true" />
-        {t("browse.pixivLabel")}
-      </span>
+      <span>{whole ? t("browse.pixivWork") : t("browse.pixivLabel")}</span>
       {!feedback ? (
         t("browse.favorited")
       ) : feedback.expired ? (
@@ -165,7 +214,9 @@ function BookmarkRow({ work, busy, whole = false }: { work: PixivWork; busy: boo
         <Tip label={name}>
           <button
             type="button"
-            className="k-btn is-sm"
+            className="k-icon-btn pw-insp-toggle"
+            aria-pressed={on}
+            aria-busy={pending}
             aria-label={name}
             disabled={busy || pending}
             onClick={(e) => {
@@ -174,7 +225,8 @@ function BookmarkRow({ work, busy, whole = false }: { work: PixivWork; busy: boo
               else void feedback.setBookmark(work, true);
             }}
           >
-            {pending ? t("browse.savingBookmark") : verb}
+            <Heart className={on ? "pw-heart-filled" : undefined} size={19} trigger="none" aria-hidden="true" />
+            {pending && <Writing />}
           </button>
         </Tip>
       )}
@@ -198,6 +250,8 @@ function WorkHeading({
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
   const following = feedback ? (feedback.followed(work.artist.userId) ?? work.followed) : null;
+  const follow = useFollowState(!!following, feedback?.followPending(work.artist.userId) ?? false);
+  const ArtistIcon = following ? UserRoundCheck : UserPlus;
   return (
     <div className="pw-insp-head">
       <h2 className="insp-file-name">{title ?? work.title}</h2>
@@ -214,12 +268,22 @@ function WorkHeading({
           <span>{work.artist.name}</span>
         )}
         {feedback && following !== null && (
-          <FollowButton
-            quiet
-            followed={following}
-            busy={feedback.followPending(work.artist.userId)}
-            onToggle={() => void feedback.setFollow(work.artist, !following)}
-          />
+          <Tip label={following ? t("browse.unfollowArtist") : t("browse.follow")}>
+            <button
+              type="button"
+              className="k-icon-btn pw-insp-toggle"
+              aria-label={follow.label}
+              aria-pressed={following}
+              disabled={follow.writing}
+              aria-busy={follow.writing && !feedback.expired}
+              onClick={(event) => {
+                if (event.detail < 2) void feedback.setFollow(work.artist, !following);
+              }}
+            >
+              <ArtistIcon size={17} trigger="none" aria-hidden="true" />
+              {follow.writing && !feedback.expired && <Writing />}
+            </button>
+          </Tip>
         )}
       </div>
 
@@ -289,14 +353,11 @@ export function PageDetails({
   const from = (e: { currentTarget: Element }) => e.currentTarget.closest(".pw-inspector");
   const panel = () => document.querySelector(".pw-inspector");
   const collectButton = (
-    <button
-      type="button"
-      className="k-btn is-sm"
-      disabled={busy}
-      onClick={(e) => collecting.collect(work, { pages, from: from(e) })}
-    >
-      {busy ? t("browse.collecting") : single ? t("browse.collectPage") : t("browse.collect")}
-    </button>
+    <AddButton
+      label={single ? t("browse.collectPage") : t("browse.collect")}
+      busy={busy}
+      onAdd={(e) => collecting.collect(work, { pages, from: from(e) })}
+    />
   );
   return (
     <InspectorDetails tags={single ? workTags(work) : undefined}>
@@ -341,10 +402,12 @@ export function PageDetails({
         <BookmarkRow work={work} busy={busy} whole />
         <div className="pw-insp-row">
           <span>
-            <Images size={16} trigger="none" aria-hidden="true" />
-            {single ? t("browse.page", { page: work.pages[page].sourcePage + 1, count: state.pages }) : work.title}
+            <span>{t("browse.libraryLabel")}</span>
+            <span className="insp-file-meta">
+              {single ? t("browse.page", { page: work.pages[page].sourcePage + 1, count: state.pages }) : work.title}
+            </span>
           </span>
-          {allCollected ? <span>{single ? t("browse.pageHeld") : t("browse.collected")}</span> : collectButton}
+          {allCollected ? <Held label={single ? t("browse.pageHeld") : t("browse.collected")} /> : collectButton}
         </div>
         <div role="status" className="pw-insp-receipt insp-file-meta">
           {collecting.lookup.unreadable.has(work.id)
@@ -380,6 +443,7 @@ export function ManyDetails({ works, collecting }: { works: PixivWork[]; collect
           disabled={collecting.batching}
           onClick={() => collecting.collectMany(works, "favorite")}
         >
+          <BothIcons />
           {t("browse.bothShort")}
         </button>
         <button

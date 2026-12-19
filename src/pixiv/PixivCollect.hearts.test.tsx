@@ -95,6 +95,13 @@ describe("详情面板的按钮层级", () => {
     expect(within(panel).getByRole("button", { name: "在 pixiv 收藏" })).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "收进图库" })).toBeTruthy();
     expect(within(panel).queryByText("未收")).toBeNull();
+    const heart = within(panel).getByRole("button", { name: "在 pixiv 收藏", pressed: false });
+    heart.focus();
+    expect(document.activeElement).toBe(heart);
+    expect(heart.textContent).toBe("");
+    expect(heart.querySelector("svg")).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "收进图库" }).textContent).toBe("");
+    expect(within(panel).getByRole("button", { name: "在 pixiv 收藏并收图" }).querySelectorAll("svg")).toHaveLength(2);
     const open = within(panel).getByRole("link", { name: "在 pixiv 打开" });
     expect(open.className).toBe("k-icon-btn");
     expect(open.textContent).toBe("");
@@ -108,7 +115,9 @@ describe("详情面板的按钮层级", () => {
     fireEvent.click(card("作品3，画师"));
     await waitFor(() => expect(within(panel).getByRole("heading", { name: "作品3" })).toBeTruthy());
     expect(within(panel).getByRole("button", { name: "收进图库" })).toBeTruthy();
-    expect(within(panel).getByRole("button", { name: "取消 pixiv 收藏" })).toBeTruthy();
+    expect(
+      within(panel).getByRole("button", { name: "取消 pixiv 收藏", pressed: true }).querySelector(".pw-heart-filled"),
+    ).toBeTruthy();
 
     fireEvent.click(card("作品4，画师"));
     await waitFor(() => expect(within(panel).getByRole("heading", { name: "作品4" })).toBeTruthy());
@@ -266,6 +275,6 @@ describe("取消收藏", () => {
     const band = await inspectWork("作品1，画师");
     await waitFor(() => expect(within(band).getByRole("button", { name: "取消 pixiv 收藏" })).toBeTruthy());
     fireEvent.click(within(band).getByRole("button", { name: "取消 pixiv 收藏" }));
-    expect(within(band).getByRole("button", { name: "在 pixiv 收藏" })).toHaveProperty("disabled", true);
+    expect(within(band).getByRole("button", { name: "在 pixiv 收藏", busy: true })).toHaveProperty("disabled", true);
   });
 });
