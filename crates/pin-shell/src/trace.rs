@@ -110,7 +110,7 @@ fn sample(generation: u32, f: impl FnOnce(&mut Session)) {
         return;
     }
     let Ok(mut guard) = SESSION.try_lock() else {
-        let _ = BUSY.fetch_update(SeqCst, SeqCst, |v| {
+        let _ = BUSY.try_update(SeqCst, SeqCst, |v| {
             (v >> 32 == u64::from(generation) && v as u32 != u32::MAX).then(|| v + 1)
         });
         return;
@@ -124,12 +124,12 @@ fn sample(generation: u32, f: impl FnOnce(&mut Session)) {
 }
 
 impl Trace {
-    pub(crate) fn enabled() -> bool {
-        ACTIVE.load(SeqCst) != 0
+    pub(crate) fn generation() -> u32 {
+        ACTIVE.load(SeqCst)
     }
-    fn begin(step: Step) -> Self {
+
+    fn begin(generation: u32, step: Step) -> Self {
         let mut trace = Self::default();
-        let generation = ACTIVE.load(SeqCst);
         sample(generation, |s| {
             if s.rows.len() == LIMIT {
                 s.full += 1;
@@ -145,10 +145,11 @@ impl Trace {
     }
 
     pub fn menu_close() -> Self {
-        Self::begin(Step::MenuClose)
+        Self::begin(Self::generation(), Step::MenuClose)
     }
 
     pub(crate) fn down(
+        generation: u32,
         key: Key,
         over: bool,
         menu: bool,
@@ -159,21 +160,24 @@ impl Trace {
         if !over {
             return Self::default();
         }
-        Self::begin(match key {
-            Key::Escape => Step::Esc {
-                menu,
-                enabled,
-                repeat,
-                modified,
+        Self::begin(
+            generation,
+            match key {
+                Key::Escape => Step::Esc {
+                    menu,
+                    enabled,
+                    repeat,
+                    modified,
+                },
+                Key::Letter('R') => Step::Rotate {
+                    menu,
+                    enabled,
+                    repeat,
+                    modified,
+                },
+                _ => return Self::default(),
             },
-            Key::Letter('R') => Step::Rotate {
-                menu,
-                enabled,
-                repeat,
-                modified,
-            },
-            _ => return Self::default(),
-        })
+        )
     }
 
     pub fn mark(self, step: Step) {
@@ -199,7 +203,7 @@ pub fn control(action: &str, enabled: bool) -> i32 {
     } else if action == "start" {
         ACTIVE.store(0, SeqCst);
         let Ok(generation) =
-            NEXT.fetch_update(SeqCst, SeqCst, |v| (v < i32::MAX as u32).then(|| v + 1))
+            NEXT.try_update(SeqCst, SeqCst, |v| (v < i32::MAX as u32).then(|| v + 1))
         else {
             *guard = None;
             return 0;
@@ -284,8 +288,9 @@ mod tests {
 
     #[test]
     fn private_bounded_frozen_and_generation_scoped() {
-        let hit = |key, over| Trace::down(key, over, false, true, false, false);
-        assert!(!Trace::enabled());
+        let hit =
+            |key, over| Trace::down(Trace::generation(), key, over, false, true, false, false);
+        assert_eq!(Trace::generation(), 0);
         assert_eq!(hit(Key::Escape, true), Trace::default());
         assert_eq!(control("start", false), 0);
         let id = control("start", true) as u32;
@@ -307,6 +312,10 @@ mod tests {
         assert!(!text.contains("Posted"));
         let next = control("start", true) as u32;
         old.mark(Step::Drained);
+        assert_eq!(
+            Trace::down(id, Key::Escape, true, false, true, false, false),
+            Trace::default()
+        );
         hit(Key::Letter('R'), true);
         SESSION.lock().unwrap().as_mut().unwrap().start -= TIME;
         assert_eq!(control("read", true), -(next as i32));

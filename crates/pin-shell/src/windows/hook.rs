@@ -408,6 +408,7 @@ fn decide(vk: u32, down: bool, injected: bool) -> bool {
         remember(key, Trace::default()).mark(Step::Up { swallowed });
         return swallowed;
     }
+    let generation = Trace::generation();
     let Some(shared) = SHARED.with(|s| s.borrow().clone()) else {
         return false;
     };
@@ -427,9 +428,10 @@ fn decide(vk: u32, down: bool, injected: bool) -> bool {
     let (held, outcome, trace) = GATE.with(|g| {
         let mut g = g.borrow_mut();
         let held = !g.idle();
-        let trace = if matches!(key, Key::Escape | Key::Letter('R')) && Trace::enabled() {
+        let trace = if matches!(key, Key::Escape | Key::Letter('R')) && generation != 0 {
             let repeat = g.repeating(key);
             let trace = Trace::down(
+                generation,
                 key,
                 hit.pin.is_some(),
                 hit.menu_open,
