@@ -248,3 +248,95 @@ fn every_exposed_page_carries_its_placeholder_even_from_another_library() {
     assert!(cells[0].placeholder.is_some());
     assert!(set.pages.iter().all(|p| p.placeholder.is_some()));
 }
+
+#[test]
+fn common_tags_ignore_search_paging_other_libraries_and_deleted_or_sealed_members() {
+    use kinshoko_core::approx::BuiltinApproxTable;
+    use kinshoko_core::library::{Error, SafeMode, TagEdit, TagNamespace, TagRef};
+    use kinshoko_core::safe_mode::SafeModeState;
+    use kinshoko_core::search::{ConditionInput, SearchInput, TermInput};
+    use kinshoko_core::tag_catalog::CatalogError;
+
+    let mut f = Fixture::new();
+    let a = f.collect("500", 0, 50);
+    let b = f.collect("500", 1, 51);
+    let c = f.collect("500", 2, 52);
+    let other = f.device.create(&f.dir.path().join("b"), "B").unwrap();
+    other
+        .import_from_subscription(subscription_page("500", 3), &png(53))
+        .unwrap();
+    let add = |name: &str| TagEdit::Add {
+        tag: TagRef::Named {
+            namespace: TagNamespace::General,
+            name: name.into(),
+            lang: "en".into(),
+        },
+    };
+    f.library
+        .edit_tags(&[a.clone(), b.clone()], &[add("shared")])
+        .unwrap();
+    f.library
+        .edit_tags(std::slice::from_ref(&a), &[add("alone")])
+        .unwrap();
+
+    let mut q = query(false);
+    q.limit = 1;
+    q.conditions = f
+        .workspace
+        .resolve(
+            &f.device,
+            &mut f.catalog,
+            &SearchInput {
+                conditions: vec![ConditionInput {
+                    any: vec![TermInput::Text {
+                        text: "shared".into(),
+                        dismissed: vec![],
+                    }],
+                    negate: false,
+                }],
+                exact: true,
+            },
+            "en",
+            false,
+            &BuiltinApproxTable::default(),
+        )
+        .unwrap();
+    let page = f
+        .workspace
+        .browse(&f.device, &mut f.catalog, &q, false)
+        .unwrap();
+    assert_eq!(page.total, 2);
+    assert!(page.next_cursor.is_some());
+
+    let read = |f: &mut Fixture, on| {
+        // The fixture retains A's writer after creating B. Keep it in sync
+        // with the read lens, as the application does on a mode change.
+        f.library.set_safe_mode(on);
+        f.workspace
+            .image_set_tags(
+                &f.device,
+                &mut f.catalog,
+                &SafeModeState::new(SafeMode::new(on, Default::default())),
+                &f.library.info().id,
+                "pixiv:500",
+                "en",
+            )
+            .map(|tags| tags.into_iter().map(|tag| tag.name).collect::<Vec<_>>())
+    };
+    assert!(read(&mut f, false).unwrap().is_empty());
+    let seal = ImageEdit::SetRating {
+        rating: ContentRating::Explicit,
+    };
+    f.library
+        .edit(std::slice::from_ref(&c), std::slice::from_ref(&seal))
+        .unwrap();
+    assert_eq!(read(&mut f, true).unwrap(), ["shared"]);
+    assert!(read(&mut f, false).unwrap().is_empty());
+    f.library.edit(&[c], &[ImageEdit::Delete]).unwrap();
+    assert_eq!(read(&mut f, false).unwrap(), ["shared"]);
+    f.library.edit(&[a, b], &[seal]).unwrap();
+    assert!(matches!(
+        read(&mut f, true),
+        Err(CatalogError::Library(Error::UnknownImage))
+    ));
+}

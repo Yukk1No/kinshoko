@@ -58,6 +58,10 @@ export function publishTagDefinitions(libraryId: string): Promise<TagCatalogWork
   return commands.tags.publishTagDefinitions({ libraryId });
 }
 
+export function imageSetTags(libraryId: string, setKey: string, lang: string) {
+  return commands.workspace.imageSetTags({ libraryId, setKey, lang });
+}
+
 export function catalogImageTags(libraryId: string, imageId: string, lang: string): Promise<CatalogImageTags> {
   return commands.workspace.catalogImageTags({ libraryId, imageId, lang });
 }

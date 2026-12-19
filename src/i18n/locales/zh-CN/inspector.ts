@@ -11,6 +11,7 @@ export default {
     missing: "无法定位这张图",
   },
   selection: {
+    noCommonTags: "暂无共同标签",
     label: "已选参考图",
     actions: "已选参考图操作",
     count_other: "已选 {{count, number}} 张",
