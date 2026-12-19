@@ -110,7 +110,7 @@ export function WorkDetails({
             </Menu.Root>
           )}
         </div>
-        <div className="pw-insp-artist">
+        <div className="insp-file-meta pw-insp-artist">
           {onArtist ? (
             <button type="button" className="pw-insp-link" onClick={() => onArtist(work.artist)}>
               {work.artist.name}
