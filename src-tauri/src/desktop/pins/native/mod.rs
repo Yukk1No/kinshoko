@@ -28,7 +28,8 @@ mod render;
 mod surface;
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Mutex, Weak};
 
 use kinshoko_core::desktop::ScreenRect;
 
@@ -68,11 +69,16 @@ fn publish(seen: BTreeMap<String, Seen>) {
 
 /// 打开一张钉图（任意线程）。打不开时写运行日志、收掉本次运行的钉图记录，状态留到下次启动。
 #[cfg(windows)]
-pub(super) fn open(app: &AppHandle, frame: Frame) {
+pub(super) fn open(app: &AppHandle, frame: Frame, cancelled: Arc<AtomicBool>) {
     let (handle, key) = (app.clone(), frame.pin.id.clone());
     host::post(
         app,
-        move |o| o.open(frame, std::time::Instant::now()),
+        move |o| {
+            if cancelled.load(std::sync::atomic::Ordering::Acquire) {
+                return Err("pin opening cancelled".into());
+            }
+            o.open(frame, std::time::Instant::now())
+        },
         move |e| {
             crate::run_log::error("无法打开原生钉图", e);
             std::thread::spawn(move || {
@@ -87,9 +93,33 @@ pub(super) fn open(app: &AppHandle, frame: Frame) {
 
 /// 关掉一张钉图的窗口（任意线程）。应用的关闭流程（参考组成员状态、截图历史）由调用方做。
 #[cfg(windows)]
-pub(super) fn close(app: &AppHandle, pin: &str, trace: pin_shell::trace::Trace) {
+pub(super) fn close(
+    app: &AppHandle,
+    pin: &str,
+    trace: pin_shell::trace::Trace,
+    owner: Weak<AtomicBool>,
+) {
     let pin = pin.to_owned();
-    host::post_existing(app, move |o| o.close(&pin, trace));
+    let handle = app.clone();
+    let attempt = move |retry: bool| {
+        if owner.strong_count() == 0 {
+            return false;
+        }
+        let (key, ticket) = (pin.clone(), owner.clone());
+        host::post_existing(&handle, move |o| {
+            if ticket.upgrade().is_some() {
+                if retry && o.is_closing(&key) {
+                    o.retry_close(&key);
+                } else {
+                    o.close(&key, trace);
+                }
+            }
+        });
+        true
+    };
+    if attempt(false) {
+        courier::send(app, courier::Job::Watch(Box::new(move || attempt(true))));
+    }
 }
 
 /// 应用壳改了钉图或它的外观（菜单动作、贴边隐藏、遮蔽、设置）：照着帧显示（任意线程）。
@@ -144,7 +174,7 @@ pub(super) fn notice_at(_: &AppHandle, _: (i32, i32), _: &str) {}
 
 /// 别的平台上没有原生钉图：本次运行的记录收掉，状态留到下次启动。
 #[cfg(not(windows))]
-pub(super) fn open(app: &AppHandle, frame: Frame) {
+pub(super) fn open(app: &AppHandle, frame: Frame, _: Arc<AtomicBool>) {
     let (app, key) = (app.clone(), frame.pin.id);
     std::thread::spawn(move || {
         super::alignment::native_report(&app, super::alignment::NativeReport::Failed(key));
@@ -155,4 +185,4 @@ pub(super) fn open(app: &AppHandle, frame: Frame) {
 pub(super) fn frame(_: &AppHandle, _: Frame) {}
 
 #[cfg(not(windows))]
-pub(super) fn close(_: &AppHandle, _: &str, _: pin_shell::trace::Trace) {}
+pub(super) fn close(_: &AppHandle, _: &str, _: pin_shell::trace::Trace, _: Weak<AtomicBool>) {}

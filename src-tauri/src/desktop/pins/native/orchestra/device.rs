@@ -40,6 +40,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                         .push(Effect::Warn("原生钉图设备丢失后换不了目标", e.to_string()));
                     live.closing = true;
                     self.effects.push(Effect::Failed(live.key.clone()));
+                    self.shell.withdraw(id);
                     self.render.detach(id);
                     continue;
                 }

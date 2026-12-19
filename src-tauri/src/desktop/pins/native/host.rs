@@ -31,7 +31,13 @@ pub(in crate::desktop) fn shutdown() {
     EXITING.set(true);
     INBOX.take();
     let native = NATIVE.with(|slot| slot.borrow_mut().take());
-    drop(native);
+    if let Some(native) = native
+        && !native.renderer().stop_for_exit()
+    {
+        // Process exit only. Never destroy targets under a stalled GPU worker.
+        std::mem::forget(native);
+        crate::run_log::warn("pin shutdown", "renderer release unconfirmed");
+    }
     super::publish(Default::default());
 }
 
@@ -46,12 +52,17 @@ pub fn post(
     failed: impl FnOnce(String) + Send + 'static,
 ) {
     let handle = app.clone();
+    let failed = Arc::new(std::sync::Mutex::new(Some(failed)));
+    let on_ui = failed.clone();
     if let Err(e) = app.run_on_main_thread(move || {
-        if let Err(e) = with(&handle, true, f) {
+        if let Err(e) = with(&handle, true, f)
+            && let Some(failed) = lock(&on_ui).take()
+        {
             failed(e);
         }
-    }) {
-        crate::run_log::error("原生钉图投递到界面线程失败", e);
+    }) && let Some(failed) = lock(&failed).take()
+    {
+        failed(e.to_string());
     }
 }
 

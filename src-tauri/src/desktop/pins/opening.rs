@@ -190,16 +190,30 @@ pub fn reference_file(app: &AppHandle, pin: &str, size: &str) -> Option<std::pat
 /// 截图历史此前已经记下它被钉住。
 pub fn open_pin(app: &AppHandle, pin: &SavedPin) {
     super::super::timing("pin.window.begin");
+    let cancel_open = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     lock(&state(app).pins).insert(
         pin.id.clone(),
         PinRecord {
             capture_id: pin.capture_id().map(str::to_owned),
             closing: false,
+            cancel_open: cancel_open.clone(),
+            watching: false,
             close_trace: Default::default(),
             content: pin.rect(),
             click_through: false,
             shown: false,
         },
     );
-    native::open(app, native::Frame::at_home(pin.clone(), look(app, pin)));
+    if lock(&state(app).store).get(&pin.id).is_none() {
+        let (app, id) = (app.clone(), pin.id.clone());
+        std::thread::spawn(move || {
+            alignment::native_report(&app, alignment::NativeReport::Failed(id));
+        });
+        return;
+    }
+    native::open(
+        app,
+        native::Frame::at_home(pin.clone(), look(app, pin)),
+        cancel_open,
+    );
 }

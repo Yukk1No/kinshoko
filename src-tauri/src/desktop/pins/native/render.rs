@@ -58,6 +58,7 @@ enum Msg {
 pub struct RenderThread {
     tx: Sender<Msg>,
     worker: Option<JoinHandle<()>>,
+    stopped: Receiver<()>,
     read: Arc<ReadSource>,
     notify: Arc<Notify>,
     seq: u64,
@@ -67,6 +68,7 @@ impl RenderThread {
     pub fn start(read: Arc<ReadSource>, notify: Arc<Notify>) -> RenderThread {
         let (tx, rx) = channel();
         let n = notify.clone();
+        let (done, stopped) = channel();
         let worker = std::thread::Builder::new()
             .name("pin-render".into())
             .spawn(move || {
@@ -79,15 +81,25 @@ impl RenderThread {
                     ..Worker::default()
                 }
                 .run(&rx, &*n);
+                drop(n);
+                let _ = done.send(());
             })
             .expect("建渲染线程");
         RenderThread {
             tx,
             worker: Some(worker),
+            stopped,
             read,
             notify,
             seq: 0,
         }
+    }
+}
+
+impl RenderThread {
+    pub fn stop_for_exit(&self) -> bool {
+        let _ = self.tx.send(Msg::Stop);
+        self.stopped.recv_timeout(Duration::from_secs(2)).is_ok()
     }
 }
 

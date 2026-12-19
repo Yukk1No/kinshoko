@@ -32,6 +32,7 @@ pub enum Call {
 
 #[derive(Debug)]
 struct FakePin {
+    destroyed: [bool; 2],
     slots: Slots,
     click_through: bool,
     cursor: PinCursor,
@@ -49,9 +50,19 @@ pub struct FakeShell {
     hold_swaps: bool,
     fail_retarget: bool,
     tickets: u64,
+    fail_slot: Option<usize>,
+    attempts: [usize; 2],
 }
 
 impl FakeShell {
+    pub fn fail_next_slot(&mut self, index: usize) {
+        self.fail_slot = Some(index);
+    }
+
+    pub fn destroy_attempts(&self) -> [usize; 2] {
+        self.attempts
+    }
+
     pub fn new(displays: Vec<Display>) -> FakeShell {
         FakeShell {
             displays,
@@ -169,6 +180,7 @@ impl PinShell for FakeShell {
         self.pins.insert(
             pin,
             FakePin {
+                destroyed: [false; 2],
                 slots: Slots::new(),
                 click_through: false,
                 cursor: PinCursor::default(),
@@ -247,6 +259,27 @@ impl PinShell for FakeShell {
             self.finish_swaps();
         }
         self.queue.drain(..).collect()
+    }
+
+    fn withdraw(&mut self, pin: PinId) {
+        self.pin_mut(pin).slots = Slots::new();
+        self.order.retain(|&p| p != pin);
+    }
+
+    fn close_observed(&mut self, pin: PinId, _: crate::trace::Trace) -> [bool; 2] {
+        let failed = self.fail_slot.take();
+        let mut done = self.pin(pin).destroyed;
+        for (i, slot) in done.iter_mut().enumerate() {
+            if !*slot {
+                self.attempts[i] += 1;
+                *slot = failed != Some(i);
+            }
+        }
+        self.pin_mut(pin).destroyed = done;
+        if done == [true, true] {
+            self.close(pin);
+        }
+        done
     }
 
     fn close(&mut self, pin: PinId) {

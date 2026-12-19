@@ -93,25 +93,33 @@ pub(super) fn mark_closing(app: &AppHandle, pin: &str, trace: pin_shell::trace::
             record.close_trace = trace;
         }
         record.closing = true;
+        record.cancel_open.store(true, Ordering::Release);
     }
 }
 
 /// 关闭钉图（Esc、菜单、Alt+F4）：先把关闭意图写进桌面上的参考组，窗口动作交给对齐模块。
 /// 在别的线程上调用。
-pub(super) fn close(app: &AppHandle, pin: &str, trace: pin_shell::trace::Trace) {
-    let history_updated = crate::library::workspace_session(app).with_visibility(|_| {
-        mark_closing(app, pin, trace);
-        let updated = lock(&state(app).store).close(pin, &mut lock(&state(app).history), trace);
-        state(app).dirty.store(true, Ordering::Relaxed);
-        updated
+pub(super) fn request_close(app: &AppHandle, pin: &str, trace: pin_shell::trace::Trace) {
+    use crate::desktop::pin_state::CloseOutcome;
+
+    let outcome = crate::library::workspace_session(app).with_visibility(|_| {
+        let outcome = lock(&state(app).store).close(pin, &mut lock(&state(app).history), trace);
+        if matches!(outcome, CloseOutcome::Changed { .. }) {
+            mark_closing(app, pin, trace);
+            state(app).dirty.store(true, Ordering::Relaxed);
+        }
+        outcome
     });
+    let CloseOutcome::Changed { history_updated } = outcome else {
+        return;
+    };
     if history_updated {
         history_changed(app);
     }
     super::alignment::submit(app, super::alignment::AlignIntent::Close);
 }
 
-/// 收掉本次运行的钉图记录（窗口可能已经关了，也可能关闭还在路上）。
+/// Retire only after both slots are gone or no window was created.
 fn retire(app: &AppHandle, pin: &str) -> pin_shell::trace::Trace {
     let trace = crate::library::workspace_session(app).with_visibility(|_| {
         let trace = lock(&state(app).pins)
@@ -127,11 +135,24 @@ fn retire(app: &AppHandle, pin: &str) -> pin_shell::trace::Trace {
     trace
 }
 
-/// 对齐模块决定关掉这张窗口：收掉本次运行的记录并通知原生钉图，钉图状态不动（调用方已改好）。
-/// 在别的线程上调用。
+/// Start physical teardown. The runtime record owns the watchdog until retirement.
 pub(in crate::desktop) fn dismiss(app: &AppHandle, pin: &str) {
-    let trace = retire(app, pin);
-    native::close(app, pin, trace);
+    mark_closing(app, pin, Default::default());
+    let (trace, owner) = {
+        let mut pins = lock(&state(app).pins);
+        let Some(record) = pins.get_mut(pin) else {
+            return;
+        };
+        if std::mem::replace(&mut record.watching, true) {
+            return;
+        }
+        (
+            record.close_trace,
+            std::sync::Arc::downgrade(&record.cancel_open),
+        )
+    };
+    stop_waiting(app, pin);
+    native::close(app, pin, trace, owner);
 }
 
 /// 钉图没了，但没有关闭动作要做（打开失败，或原生窗口已经关上）。状态留着，下次启动恢复。

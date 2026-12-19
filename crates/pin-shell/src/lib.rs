@@ -84,7 +84,15 @@ pub trait PinShell {
 
     /// 关掉这张钉图的两个槽。之后这个 `pin` 可以再 `create`。
     fn close(&mut self, pin: PinId);
-    fn close_observed(&mut self, pin: PinId, _trace: trace::Trace) {
-        self.close(pin);
+    /// A failed create may have allocated a window without returning surface targets.
+    fn partial_creation(&self, _pin: PinId) -> bool {
+        false
     }
+
+    /// Cancel pending swaps, remove hit targets and hide without activating.
+    /// Keep the surface targets alive until the renderer acknowledges detach.
+    fn withdraw(&mut self, pin: PinId);
+
+    /// Per-slot destruction receipts. Repeating skips acknowledged slots.
+    fn close_observed(&mut self, pin: PinId, trace: trace::Trace) -> [bool; 2];
 }

@@ -9,6 +9,7 @@
 //! 时钟线程、钩子线程投来的消息。
 
 use std::cell::Cell;
+use std::rc::Rc;
 
 use windows::Win32::Foundation::{ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, POINT};
 use windows::Win32::Graphics::DirectComposition::{
@@ -17,7 +18,7 @@ use windows::Win32::Graphics::DirectComposition::{
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GWLP_USERDATA, GetClassNameW, GetCursorPos, GetWindowLongPtrW,
+    CreateWindowExW, GWLP_USERDATA, GetClassNameW, GetCursorPos, GetWindowLongPtrW,
     GetWindowThreadProcessId, HCURSOR, IDC_ARROW, IDC_SIZEALL, IDC_SIZENWSE, LoadCursorW,
     RegisterClassExW, SetWindowLongPtrW, WNDCLASSEXW, WNDPROC, WS_EX_NOACTIVATE,
     WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WindowFromPoint,
@@ -33,6 +34,7 @@ pub(super) const HOST_CLASS: PCWSTR = w!("KinshokoPinHost");
 /// 每个槽窗口自己的数据，指针放在 `GWLP_USERDATA`，窗口销毁时释放。只用 `Cell`：窗口过程可能在
 /// 平台层的方法里被同步调用（`SetWindowPos`、`SetCapture` 发出的消息），不能借用平台层的状态。
 pub(super) struct SlotData {
+    pub destroyed: Rc<Cell<bool>>,
     pub pin: PinId,
     pub cursor: Cell<HCURSOR>,
     /// 有指针按在这个槽上（鼠标捕获、笔或触摸接触中）：换下后要等松开才收起。
@@ -65,11 +67,29 @@ pub(super) fn pin_under_cursor() -> Option<PinId> {
 
 /// 一个槽：窗口与它的 DComp 目标、根 visual。
 pub(super) struct Slot {
+    pub ticket: Ticket,
     pub hwnd: HWND,
     pub target: IDCompositionTarget,
     pub visual: IDCompositionVisual3,
     /// 窗口当前是显示着的（不透明度为 0 时也算）。
     pub shown: bool,
+}
+
+#[derive(Clone)]
+pub(super) struct Ticket {
+    pub hwnd: HWND,
+    pub destroyed: Rc<Cell<bool>>,
+}
+
+impl Ticket {
+    // This allocation belongs to exactly one host, creation and slot. The window and
+    // owner both keep it alive, so even a recycled HWND and PinId cannot match it.
+    pub fn owns_window(&self) -> bool {
+        // SAFETY: same-thread class check, no calls into the window while borrowed.
+        !self.destroyed.get()
+            && unsafe { any_slot_data(self.hwnd) }
+                .is_some_and(|data| Rc::ptr_eq(&data.destroyed, &self.destroyed))
+    }
 }
 
 impl Slot {
@@ -125,8 +145,11 @@ pub(super) fn create_slot(
     dcomp: &IDCompositionDesktopDevice,
     pin: PinId,
     opacity: f32,
+    allocated: &mut Option<Ticket>,
 ) -> windows::core::Result<Slot> {
+    let destroyed = Rc::new(Cell::new(false));
     let data = Box::new(SlotData {
+        destroyed: destroyed.clone(),
         pin,
         cursor: Cell::new(cursor(PinCursor::Arrow)),
         pressed: Cell::new(false),
@@ -152,21 +175,19 @@ pub(super) fn create_slot(
             None,
         )?;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(data) as isize);
+        let ticket = Ticket { hwnd, destroyed };
+        *allocated = Some(ticket.clone());
         let composed = dcomp
             .CreateTargetForHwnd(hwnd, true)
             .and_then(|target| Ok((new_visual(dcomp, &target, opacity)?, target)));
-        match composed {
-            Ok((visual, target)) => Ok(Slot {
-                hwnd,
-                target,
-                visual,
-                shown: false,
-            }),
-            Err(e) => {
-                let _ = DestroyWindow(hwnd);
-                Err(e)
-            }
-        }
+        let (visual, target) = composed?;
+        Ok(Slot {
+            ticket,
+            hwnd,
+            target,
+            visual,
+            shown: false,
+        })
     }
 }
 

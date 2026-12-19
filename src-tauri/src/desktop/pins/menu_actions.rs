@@ -88,7 +88,7 @@ pub async fn pin_menu_action(
     };
     blocking::command(move || {
         if action == ACTION_CLOSE {
-            close(&app, &pin, trace);
+            request_close(&app, &pin, trace);
             return Ok(None);
         }
         if action == ACTION_OPEN {

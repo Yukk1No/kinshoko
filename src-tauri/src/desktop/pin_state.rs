@@ -27,6 +27,12 @@ impl Added {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+pub enum CloseOutcome {
+    Missing,
+    Changed { history_updated: bool },
+}
+
 pub struct PinState(Box<Desk>);
 
 impl PinState {
@@ -70,12 +76,22 @@ impl PinState {
         id: &str,
         history: &mut CaptureHistory,
         trace: pin_shell::trace::Trace,
-    ) -> bool {
+    ) -> CloseOutcome {
+        // Even a missing Desk::close drains previously deferred history holds.
+        if self.0.get(id).is_none() {
+            trace.mark(pin_shell::trace::Step::Desk { removed: false });
+            return CloseOutcome::Missing;
+        }
         let closed = self.0.close(id, history);
         trace.mark(pin_shell::trace::Step::Desk {
             removed: closed.is_some(),
         });
-        closed.is_some_and(|p| p.capture_id().is_some())
+        match closed {
+            Some(pin) => CloseOutcome::Changed {
+                history_updated: pin.capture_id().is_some(),
+            },
+            None => CloseOutcome::Missing,
+        }
     }
 
     /// 写回磁盘。写不进时改动留着，下次再写。返回参考组列表上看不看得出（见 [`Desk::flush`]）。

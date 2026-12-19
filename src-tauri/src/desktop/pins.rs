@@ -70,6 +70,8 @@ pub struct PinRecord {
     capture_id: Option<String>,
     /// 画师正在关闭它（菜单、Esc 或 Alt+F4）。
     closing: bool,
+    cancel_open: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    watching: bool,
     close_trace: pin_shell::trace::Trace,
     /// 钉图内容要到（或已在）的位置。收起、滑出时不同于原位。
     content: ScreenRect,
@@ -148,7 +150,11 @@ pub fn monitors() -> Vec<ScreenRect> {
 
 /// 已打开钉图的状态（按桌面上参考组的先后）。
 pub fn open_pins(app: &AppHandle) -> Vec<SavedPin> {
-    let open: Vec<String> = lock(&state(app).pins).keys().cloned().collect();
+    let open: Vec<String> = lock(&state(app).pins)
+        .iter()
+        .filter(|(_, record)| !record.closing)
+        .map(|(key, _)| key.clone())
+        .collect();
     lock(&state(app).store)
         .pins()
         .iter()
@@ -247,7 +253,9 @@ pub(super) fn wait_shown(app: &AppHandle, pin: &str, timeout: std::time::Duratio
     let waiters = &state(app).pin_shown;
     lock(&waiters.pins).insert(pin.to_owned(), false);
     // 登记之前就已显示（或钉图已不在）时不必等。
-    let pending = lock(&state(app).pins).get(pin).is_some_and(|r| !r.shown);
+    let pending = lock(&state(app).pins)
+        .get(pin)
+        .is_some_and(|r| !r.shown && !r.closing);
     let mut pins = lock(&waiters.pins);
     if pending {
         pins = waiters

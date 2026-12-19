@@ -572,7 +572,10 @@ mod recall_tests {
         std::fs::rename(&away, &source).unwrap();
         store.save().unwrap();
         store.desk().new_desk(&mut history).unwrap();
-        store.desk().switch_to(&member.group_id, &mut history).unwrap();
+        store
+            .desk()
+            .switch_to(&member.group_id, &mut history)
+            .unwrap();
         let fresh = store
             .desk()
             .repin(&member.member_id, &mut history)
