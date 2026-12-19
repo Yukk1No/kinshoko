@@ -476,6 +476,32 @@ mod tests {
 
     use super::*;
 
+    #[cfg(windows)]
+    #[test]
+    fn attaching_while_the_reader_is_blocked_does_not_start_the_gpu() {
+        use pin_shell::PinShell;
+        use pin_shell::windows::WinShell;
+
+        let mut shell = WinShell::new(|| {}).unwrap();
+        let pin = PinId(1);
+        let windows = shell.create(pin).unwrap();
+        let targets = windows.each_ref().map(|t| Target::of(t).unwrap());
+        let mut worker = Worker::default();
+        worker.attach(pin, Ok(targets)).unwrap();
+        assert!(worker.renderer.is_none());
+        assert!(worker.pins[&pin].surfaces.is_none());
+
+        let (tx, rx) = channel();
+        tx.send(Msg::Want(pin, 1)).unwrap();
+        tx.send(Msg::Detach(pin)).unwrap();
+        tx.send(Msg::Stop).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        worker.run(&rx, &move |e| log.lock().unwrap().push(e));
+        assert_eq!(*seen.lock().unwrap(), [RenderEvent::Detached { pin }]);
+        assert_eq!(shell.close_observed(pin, Default::default()), [true; 2]);
+    }
+
     #[test]
     fn a_lost_device_is_dropped_with_everything_made_on_it_and_reported_once() {
         let mut worker = Worker::default();
