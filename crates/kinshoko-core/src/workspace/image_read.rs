@@ -72,9 +72,23 @@ impl Workspace {
             .into_iter()
             .map(|entry| entry.tag)
             .collect();
+        let keys = snapshot
+            .query_catalog(safe)
+            .mappings
+            .iter()
+            .filter(|m| m.library_id == library_id)
+            .map(|m| (m.local_tag_id.as_str(), m.catalog_id.as_str()))
+            .collect::<FastMap<_, _>>();
         for id in rest {
             let member = memberships.take(id);
-            tags.retain(|tag| member.iter().any(|local| local == &tag.id));
+            tags.retain(|tag| {
+                member.iter().any(|local| {
+                    local == &tag.id
+                        || keys
+                            .get(tag.id.as_str())
+                            .is_some_and(|key| Some(key) == keys.get(local.as_str()))
+                })
+            });
             if tags.is_empty() {
                 break;
             }

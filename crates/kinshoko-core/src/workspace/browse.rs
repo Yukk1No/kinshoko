@@ -282,7 +282,7 @@ fn collect_rows<'s>(
             let library = reader(&provider.registration.library)?;
             let found = library.provider_matches(
                 &scope,
-                &local_tree(&query.conditions, &snapshot.catalog, id),
+                &snapshot.conditions_for(&query.conditions, id, safe),
             )?;
             if library.provider_revision()? != (provider.list, provider.revision) {
                 return Err(Error::CursorExpired.into());

@@ -213,7 +213,7 @@ fn a_translation_another_tag_already_uses_is_skipped() {
 }
 
 #[test]
-fn a_new_tag_whose_translation_names_an_existing_tag_joins_it() {
+fn a_translation_alone_cannot_join_an_existing_tag() {
     let dir = tempfile::tempdir().unwrap();
     let library = library(dir.path());
     let earlier = collect(&library, 1, page("1", None, vec![tag("原创角色", None)]));
@@ -222,9 +222,9 @@ fn a_new_tag_whose_translation_names_an_existing_tag_joins_it() {
         2,
         page("2", None, vec![tag("オリキャラ", Some("原创角色"))]),
     );
-    assert_eq!(shown(&library, &image, "zh-CN"), ["原创角色"]);
+    assert_eq!(shown(&library, &image, "zh-CN"), ["オリキャラ"]);
     assert_eq!(shown(&library, &image, "ja"), ["オリキャラ"]);
-    assert_eq!(
+    assert_ne!(
         library.image_tags(&earlier, "zh-CN").unwrap().tags[0]
             .tag
             .id,
@@ -289,9 +289,9 @@ fn exact_builtin_table_names_join_the_unified_tag() {
                 tag("large_breasts", None),
                 tag("VTuber", Some("虚拟主播")),
                 tag("魔女", Some("魔女")),
-                // 原文不在表里，译名在。
+                // 原文是表中已有的日文别名。
                 tag("金髪", Some("金发")),
-                // 只做精确匹配：不规范化、不去括号。
+                // 展示时归一空格，带括号的限定仍是另一个标签。
                 tag("Large Breasts", None),
                 tag("魔女(原神)", None),
             ],
@@ -299,14 +299,7 @@ fn exact_builtin_table_names_join_the_unified_tag() {
     );
     assert_eq!(
         shown(&library, &first, "zh-CN"),
-        [
-            "Large Breasts",
-            "女巫",
-            "巨乳",
-            "虚拟主播",
-            "金发",
-            "魔女(原神)"
-        ]
+        ["女巫", "巨乳", "虚拟主播", "金发", "魔女(原神)"]
     );
     let witch = vocabulary_tag(&library, "witch");
     assert_eq!(witch.external, ["witch"]);
@@ -413,16 +406,13 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
     library.set_safe_mode(false);
     assert_eq!(
         shown(&library, &image, "zh-CN"),
-        ["原神", "女巫", "巨乳", "金髪", "鳴潮"]
+        ["原神", "女巫", "巨乳", "金发", "鳴潮"]
     );
     assert_eq!(
         vocabulary_tag(&library, "鳴潮").source_names,
         [n("und", "鳴潮")]
     );
-    assert_eq!(
-        vocabulary_tag(&library, "金髪").source_names,
-        [n("ja", "金髪")]
-    );
+    assert_eq!(vocabulary_tag(&library, "金髪").external, ["blonde_hair"]);
     assert_eq!(
         vocabulary_tag(&library, "原神").source_names,
         [n("zh-CN", "原神")]
@@ -443,88 +433,5 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
     }));
 }
 
-#[test]
-fn recognized_work_hides_only_duplicate_pixiv_tags_even_after_reopening() {
-    use kinshoko_core::library::{FactSource, SourceTag, TagEdit, TagRef};
-    let dir = tempfile::tempdir().unwrap();
-    let lib = library(dir.path());
-    let id = collect(
-        &lib,
-        1,
-        page(
-            "151658629",
-            None,
-            vec![
-                tag("WutheringWaves", None),
-                tag("鳴潮", None),
-                tag("鸣潮", None),
-                tag("wuThering  WaVes", None),
-                tag("碧蓝档案", None),
-                tag("鸣潮同人", None),
-            ],
-        ),
-    );
-    let before = shown(&lib, &id, "zh-CN");
-    assert_eq!(before.len(), 6);
-    let manual = vocabulary_tag(&lib, "鸣潮").id;
-    let model = FactSource::model("pixai-v1.0");
-    let works = ["wuthering_waves", "blue_archive"].map(|name| SourceTag {
-        tag: TagRef::External {
-            namespace: TagNamespace::Work,
-            name: name.into(),
-        },
-        score: Some(0.9),
-    });
-    for _ in 0..2 {
-        lib.replace_source_tags(&model, &id, &works).unwrap();
-        assert_eq!(shown(&lib, &id, "zh-CN"), ["鸣潮同人"]);
-    }
-    drop(lib);
-    let lib = Library::open(&dir.path().join("kinshoko")).unwrap();
-    lib.set_safe_mode(false);
-    lib.use_translations_for_new_tags(TagTranslations::bundled());
-    assert_eq!(shown(&lib, &id, "ja"), ["鸣潮同人"]);
-    let tags = lib.image_tags(&id, "zh-CN").unwrap();
-    assert_eq!(
-        tags.tags
-            .iter()
-            .filter(|t| t.tag.namespace == TagNamespace::Work)
-            .count(),
-        2
-    );
-    let search = kinshoko_core::search::Search::new(
-        &lib.vocabulary().unwrap(),
-        &kinshoko_core::approx::BuiltinApproxTable::default(),
-    );
-    assert!(
-        search
-            .candidates("鸣潮", "zh-CN", 10)
-            .iter()
-            .any(|c| c.tag.id == manual && c.count == 1)
-    );
-    let mut ambiguous = TagTranslations::bundled();
-    ambiguous
-        .entries
-        .push(kinshoko_core::library::TagTranslation {
-            namespace: TagNamespace::Work,
-            external: "another_work".into(),
-            names: [("en".into(), "Wuthering Waves".into())].into(),
-            aliases: vec![],
-        });
-    lib.use_translations_for_new_tags(ambiguous);
-    assert_eq!(
-        shown(&lib, &id, "zh-CN"),
-        ["WutheringWaves", "wuThering  WaVes", "鸣潮同人"]
-    );
-    lib.use_translations_for_new_tags(TagTranslations::bundled());
-    lib.edit_tags(
-        std::slice::from_ref(&id),
-        &[TagEdit::Add {
-            tag: TagRef::Id { id: manual },
-        }],
-    )
-    .unwrap();
-    assert_eq!(shown(&lib, &id, "zh-CN"), ["鸣潮", "鸣潮同人"]);
-    lib.replace_source_tags(&model, &id, &[]).unwrap();
-    assert_eq!(shown(&lib, &id, "zh-CN"), before);
-}
+#[path = "pixiv_tags/identity.rs"]
+mod identity;

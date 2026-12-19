@@ -340,3 +340,84 @@ fn common_tags_ignore_search_paging_other_libraries_and_deleted_or_sealed_member
         Err(CatalogError::Library(Error::UnknownImage))
     ));
 }
+
+#[test]
+fn automatic_aliases_are_common_and_search_counts_distinct_images() {
+    use kinshoko_core::approx::BuiltinApproxTable;
+    use kinshoko_core::library::{SafeMode, TagTranslations, WorkTag};
+    use kinshoko_core::safe_mode::SafeModeState;
+    use kinshoko_core::search::{ConditionInput, SearchInput, TermInput};
+    let mut f = Fixture::new();
+    f.library
+        .use_translations_for_new_tags(TagTranslations::bundled());
+    for (page, names) in [vec!["鳴潮", "鸣潮"], vec!["WutheringWaves"]]
+        .into_iter()
+        .enumerate()
+    {
+        let mut input = subscription_page("789", page as u32);
+        input.tags = names.into_iter().map(WorkTag::from).collect();
+        f.library
+            .import_from_subscription(input, &png(page as u8 + 71))
+            .unwrap();
+    }
+    let builtin = BuiltinApproxTable::default();
+    for safe in [false, true] {
+        let tags = f
+            .workspace
+            .image_set_tags(
+                &f.device,
+                &mut f.catalog,
+                &SafeModeState::new(SafeMode::new(safe, Default::default())),
+                &f.library.info().id,
+                "pixiv:789",
+                "zh-CN",
+            )
+            .unwrap();
+        assert_eq!(tags.len(), 1, "{tags:?}");
+        for word in ["鳴潮", "鸣潮", "WutheringWaves"] {
+            let result = f
+                .workspace
+                .candidates(&f.device, &mut f.catalog, word, "zh-CN", 10, safe, &builtin)
+                .unwrap();
+            assert_eq!(result.len(), 1, "{result:?}");
+            assert_eq!(result[0].count, 2);
+            let local = f
+                .workspace
+                .library_candidates(
+                    &f.device,
+                    &mut f.catalog,
+                    &f.library.info().id,
+                    word,
+                    "zh-CN",
+                    10,
+                    safe,
+                    &builtin,
+                )
+                .unwrap();
+            assert_eq!(local.len(), 1, "{local:?}");
+            assert_eq!(local[0].count, 2);
+            let mut q = query(false);
+            q.conditions = f
+                .workspace
+                .resolve(
+                    &f.device,
+                    &mut f.catalog,
+                    &SearchInput {
+                        conditions: vec![ConditionInput {
+                            any: vec![TermInput::Tag {
+                                id: result[0].tag.id.clone(),
+                                dismissed: vec![],
+                            }],
+                            negate: false,
+                        }],
+                        exact: true,
+                    },
+                    "zh-CN",
+                    safe,
+                    &builtin,
+                )
+                .unwrap();
+            assert_eq!(f.browse(&q, safe).len(), 2);
+        }
+    }
+}

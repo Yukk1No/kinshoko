@@ -96,6 +96,7 @@ impl Started {
         providers: &mut [Arc<Provider>],
         readers: &BTreeMap<String, Arc<crate::Library>>,
         catalog: &CatalogInspection,
+        projected: &CatalogInspection,
     ) -> Result<(), CatalogError> {
         // Every read is joined before any failure returns.
         let results: Vec<_> = std::mem::take(&mut self.0)
@@ -123,11 +124,17 @@ impl Started {
             let facts = listed.as_ref().unwrap_or(provider.images.tags());
             // The merged groups depend only on the catalog and the vocabulary. Usage read again
             // forgets the groups together with the revisions they were settled at.
-            if listed.is_none() && facts.settled() == Some(at) {
+            if listed.is_none() && facts.settled() == Some(at) && std::ptr::eq(catalog, projected) {
                 continue;
             }
             let id = &provider.registration.library.id;
-            let groups: Vec<_> = merged_tags(catalog, id, vocabulary)
+            let mut groups = merged_tags(catalog, id, vocabulary);
+            if !std::ptr::eq(catalog, projected) {
+                groups.extend(merged_tags(projected, id, vocabulary));
+                groups.sort_unstable();
+                groups.dedup();
+            }
+            let groups: Vec<_> = groups
                 .into_iter()
                 .filter(|group| facts.needs_group(group))
                 .collect();

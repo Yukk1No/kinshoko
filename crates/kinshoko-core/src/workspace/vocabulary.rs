@@ -1,6 +1,8 @@
 //! 工作区的标签目录与词表：按安全模式与实际使用决定哪些定义可见，以及用它们的整理入口。
 use super::*;
 
+mod projection;
+pub(super) use projection::project_catalog;
 mod count;
 mod dense;
 pub(super) use count::merged_tags;
@@ -39,6 +41,7 @@ impl<'a> LocalIds<'a> {
 pub(super) fn local_tree(
     tree: &ConditionTree,
     catalog: &CatalogInspection,
+    projected: &CatalogInspection,
     library: &str,
 ) -> ConditionTree {
     let terms = || tree.conditions.iter().flat_map(|c| &c.any);
@@ -62,7 +65,19 @@ pub(super) fn local_tree(
         return tree.clone();
     }
     let locals = if uses_local_tags {
-        LocalIds::new(catalog, library)
+        let mut locals = LocalIds::new(catalog, library);
+        if !std::ptr::eq(catalog, projected) {
+            for (m, raw) in projected.mappings.iter().zip(&catalog.mappings) {
+                if m.library_id == library && m.catalog_id != raw.catalog_id {
+                    locals
+                        .by_catalog
+                        .entry(&m.catalog_id)
+                        .or_default()
+                        .push(&m.local_tag_id);
+                }
+            }
+        }
+        locals
     } else {
         LocalIds {
             by_catalog: Default::default(),
@@ -131,7 +146,7 @@ pub(super) fn local_tree(
 }
 /// Preserve definitions with no effective usage. Hide only definitions whose usage is all vetoed.
 /// Deleted images still establish usage, matching Library's sealed-only rule; counts exclude trash.
-pub(super) fn visible_catalog(snapshot: &Snapshot, safe: bool) -> CatalogInspection {
+fn visible_mappings(snapshot: &Snapshot, safe: bool) -> BTreeSet<(&str, &str)> {
     let seals = |sha: &str| snapshot.adult.contains(sha);
     let lens = Lens::new(safe, snapshot.scope, &seals);
     let mut visible = BTreeSet::new();
@@ -152,7 +167,19 @@ pub(super) fn visible_catalog(snapshot: &Snapshot, safe: bool) -> CatalogInspect
                 .map(|tag| (source.library, tag.id.as_str())),
         );
     }
-    let mut catalog = (*snapshot.catalog).clone();
+    visible
+}
+
+pub(super) fn visible_catalog(snapshot: &Snapshot, safe: bool) -> CatalogInspection {
+    catalog_view(snapshot, safe, snapshot.query_catalog(safe))
+}
+pub(super) fn catalog_view(
+    snapshot: &Snapshot,
+    safe: bool,
+    base: &CatalogInspection,
+) -> CatalogInspection {
+    let visible = visible_mappings(snapshot, safe);
+    let mut catalog = base.clone();
     catalog.mappings.retain(|mapping| {
         visible.contains(&(mapping.library_id.as_str(), mapping.local_tag_id.as_str()))
     });
@@ -275,8 +302,21 @@ pub(super) fn build_vocabulary(snapshot: &Snapshot, safe: bool) -> Vocabulary {
     let sources = Source::all(snapshot);
     let seals = |sha: &str| snapshot.adult.contains(sha);
     let lens = Lens::new(safe, snapshot.scope, &seals);
-    let tags = dense::aggregate(&snapshot.catalog, &sources, &lens)
-        .unwrap_or_else(|| aggregate_by_sets(&snapshot.catalog, &sources, &lens));
+    let projected = snapshot.query_catalog(safe);
+    let mut tags = dense::aggregate(projected, &sources, &lens)
+        .unwrap_or_else(|| aggregate_by_sets(projected, &sources, &lens));
+    if !std::ptr::eq(projected, snapshot.catalog.as_ref()) {
+        let ns = projected
+            .tags
+            .iter()
+            .map(|t| (&t.id, t.namespace))
+            .collect::<FastMap<_, _>>();
+        for tag in &mut tags {
+            if let Some(namespace) = ns.get(&tag.id) {
+                tag.namespace = *namespace;
+            }
+        }
+    }
     Vocabulary {
         revision: snapshot.catalog.revision,
         tags,
@@ -391,6 +431,43 @@ impl Workspace {
             tag.count = counts.get(tag.id.as_str()).copied().unwrap_or(0);
             !sealed.contains(tag.id.as_str()) || unsealed.contains(tag.id.as_str())
         });
+        let projected = snapshot.query_catalog(safe);
+        if !std::ptr::eq(projected, snapshot.catalog.as_ref()) {
+            // Reuse the aggregate for its union counts, keeping the real local
+            // ID of the representative for edits. Never offer a sealed alias.
+            let mut changed = BTreeSet::new();
+            let mut hidden = BTreeSet::new();
+            let mappings = projected
+                .mappings
+                .iter()
+                .zip(&snapshot.catalog.mappings)
+                .filter(|(m, _)| m.library_id == library_id)
+                .map(|(m, raw)| {
+                    if m.catalog_id != raw.catalog_id {
+                        hidden.insert(&m.local_tag_id);
+                        changed.insert(&m.catalog_id);
+                    }
+                    (&m.local_tag_id, &m.catalog_id)
+                })
+                .collect::<FastMap<_, _>>();
+            let merged = count::aggregate_by_sets(projected, &[source], &lens)
+                .into_iter()
+                .map(|t| (t.id.clone(), t))
+                .collect::<FastMap<_, _>>();
+            vocabulary.tags.retain_mut(|t| {
+                if hidden.contains(&t.id) {
+                    return false;
+                }
+                if let Some(&owner) = mappings.get(&t.id)
+                    && changed.contains(owner)
+                    && let Some(group) = merged.get(owner)
+                {
+                    t.count = group.count;
+                    merge(t, group);
+                }
+                true
+            });
+        }
         // 这份 Search 只查这一次，不建前置索引。
         Ok(Search::new(&vocabulary, builtin).scan_candidates(text, lang, limit))
     }

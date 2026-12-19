@@ -209,7 +209,7 @@ impl Workspace {
                 if !track_membership && !library.has_untracked_eagle_source()? {
                     continue;
                 }
-                let tree = local_tree(&query.conditions, &snapshot.catalog, id);
+                let tree = snapshot.conditions_for(&query.conditions, id, safe);
                 let membership = library.tracked_matches(&scope, &tree)?;
                 if library.provider_revision()? != (p.list, p.revision) {
                     return Err(Error::CursorExpired.into());

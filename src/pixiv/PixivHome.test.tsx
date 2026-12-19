@@ -308,9 +308,13 @@ it("单击整摞与打开后单击一页均显示原作标签", async () => {
   fireEvent.keyDown(document.body, { key: "i" });
   fireEvent.click(stack);
   const panel = within(screen.getByRole("complementary", { name: "详情" }));
-  expect(panel.getByText("オリジナル")).toBeTruthy();
+  expect(panel.getByText("鳴潮")).toBeTruthy();
+  expect(panel.getByText("鸣潮同人")).toBeTruthy();
+  expect(panel.queryByText("鸣潮")).toBeNull();
   expect(screen.queryByRole("option", { name: "作品3，第 2 页" })).toBeNull();
   fireEvent.click(stack);
   fireEvent.click(await screen.findByRole("option", { name: "作品3，第 2 页" }));
-  expect(panel.getByText("オリジナル")).toBeTruthy();
+  expect(panel.getByText("鳴潮")).toBeTruthy();
+  expect(panel.getByText("鸣潮同人")).toBeTruthy();
+  expect(panel.queryByText("鸣潮")).toBeNull();
 });

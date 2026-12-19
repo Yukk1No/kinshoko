@@ -222,6 +222,7 @@ fn pixiv_work() -> PixivWork {
             user_id: "10".into(),
             name: "Artist".into(),
         },
+        display_tags: None,
         tags: vec![],
         explicit: false,
         width: 4,

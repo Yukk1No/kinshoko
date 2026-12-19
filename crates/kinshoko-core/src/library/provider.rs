@@ -484,8 +484,22 @@ fn delta(
     }))
 }
 
-/// Inventory rows, newest first: every image, or only those the change log names after `since`.
-/// Sources keep their insertion order either way, since a set is recognized from the first match.
+impl Library {
+    /// Check candidates in one pinned read. Never substitute a different local
+    /// tag for an artist's decision, even if it also has automatic facts.
+    pub(crate) fn protected_tags(&self, expected: (i64, i64)) -> Result<BTreeSet<String>, Error> {
+        let mut conn = self.inner.readers.get();
+        let tx = conn.transaction()?;
+        if revisions(&tx)? != expected {
+            return Err(Error::CursorExpired);
+        }
+        let mut stmt = tx.prepare("SELECT DISTINCT tag_id FROM tag_decision")?;
+        Ok(stmt
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

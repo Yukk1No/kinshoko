@@ -3,8 +3,8 @@
 use super::*;
 
 pub(in crate::library) struct TagRow {
-    namespace: TagNamespace,
-    names: Vec<LocalizedName>,
+    pub(super) namespace: TagNamespace,
+    pub(super) names: Vec<LocalizedName>,
     pub(super) source_names: Vec<LocalizedName>,
     pub(in crate::library) external: Vec<String>,
 }
@@ -160,7 +160,14 @@ pub(in crate::library) fn image_tags(
             origins,
         })
         .collect();
-    work_names::collapse(&mut tags, &rows, &inner.translations());
+    let installed = inner.translations();
+    // Detached workspace readers do not install a writer's initial-name table.
+    let index = if installed.is_empty() {
+        TranslationIndex::bundled()
+    } else {
+        &installed
+    };
+    identity::collapse(&mut tags, &rows, index);
     tags.sort_by(|a, b| {
         (a.tag.namespace, &a.tag.name, &a.tag.id).cmp(&(b.tag.namespace, &b.tag.name, &b.tag.id))
     });

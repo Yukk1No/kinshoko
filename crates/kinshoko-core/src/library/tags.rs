@@ -255,14 +255,16 @@ impl TagTranslations {
 
 /// 先按命名空间、再按外部名称查找。同名的角色、作品不参与一般标签的反查。
 #[derive(Debug, Default)]
-pub(crate) struct TranslationIndex(HashMap<TagNamespace, NamespaceTranslations>);
+pub(crate) struct TranslationIndex(
+    HashMap<TagNamespace, NamespaceTranslations>,
+    std::sync::OnceLock<identity::Spellings>,
+);
 
 #[derive(Debug, Default)]
 struct NamespaceTranslations {
     by_external: HashMap<String, TagTranslation>,
     /// 只在需要按叫法反查时建立。一个叫法有多个外部名称时不猜。
     by_text: std::sync::OnceLock<HashMap<String, Vec<String>>>,
-    work_names: std::sync::OnceLock<HashMap<String, String>>,
 }
 
 impl TranslationIndex {
@@ -436,9 +438,9 @@ pub struct TagGroupView {
 
 mod approx;
 mod groups;
+pub(crate) mod identity;
 mod names;
 mod read;
-mod work_names;
 mod write;
 
 pub(super) use approx::*;

@@ -221,14 +221,15 @@ export function WorkDetails({
 
 function WorkTags({ work }: { work: PixivWork }) {
   const { t } = useTranslation("subscriptions");
-  if (!work.tags.length) return null;
+  const names = work.displayTags ?? work.tags.map((tag) => tag.name);
+  if (!names.length) return null;
   return (
     <section className="insp-sec" aria-label={t("browse.tags")}>
       <h4>{t("browse.tags")}</h4>
       <ul className="insp-chips">
-        {work.tags.map((tag) => (
-          <li key={tag.name} className="insp-chip">
-            {tag.name}
+        {names.map((name) => (
+          <li key={name} className="insp-chip">
+            {name}
           </li>
         ))}
       </ul>

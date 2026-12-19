@@ -208,6 +208,7 @@ fn work() -> PixivWork {
             user_id: "010".into(),
             name: " ".into(),
         },
+        display_tags: None,
         tags: vec![],
         explicit: false,
         width: 1,

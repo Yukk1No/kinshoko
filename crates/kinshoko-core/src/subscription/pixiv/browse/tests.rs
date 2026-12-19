@@ -307,3 +307,19 @@ fn browsed_works_carry_tag_translations_into_the_library() {
     let back: PixivWork = serde_json::from_value(sent).unwrap();
     assert_eq!(back, browser);
 }
+
+#[test]
+fn display_aliases_keep_the_first_original_and_all_collectable_facts() {
+    let mut input = single(16);
+    input["tags"] = json!([
+        {"name":"鳴潮"},{"name":"WutheringWaves"},{"name":"鸣潮同人"},
+        {"name":"吟霖"},{"name":"Yinlin"},{"name":"赤髪"},{"name":"红发"},
+        {"name":"a","translated_name":"重名"},{"name":"b","translated_name":"重名"}
+    ]);
+    let work = pixiv_work(&input).unwrap();
+    assert_eq!(
+        work.display_tags.as_ref().unwrap(),
+        &["鳴潮", "鸣潮同人", "吟霖", "赤髪", "a", "b"]
+    );
+    assert_eq!(work.to_work().tags.len(), 9);
+}

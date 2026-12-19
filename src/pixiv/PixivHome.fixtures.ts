@@ -58,7 +58,12 @@ export function homeBackend() {
         works: [
           work("1"),
           work("2", { explicit: true }),
-          work("3", { pageCount: 2, pages: [work("3").pages[0], { ...work("3").pages[0], sourcePage: 1 }] }),
+          work("3", {
+            pageCount: 2,
+            pages: [work("3").pages[0], { ...work("3").pages[0], sourcePage: 1 }],
+            tags: [{ name: "鳴潮" }, { name: "鸣潮" }, { name: "鸣潮同人" }],
+            displayTags: ["鳴潮", "鸣潮同人"],
+          }),
           work("10"),
           work("11"),
         ],

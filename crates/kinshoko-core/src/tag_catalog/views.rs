@@ -212,6 +212,13 @@ impl TagCatalog {
                 ),
             });
         }
+        let shared = identities
+            .iter()
+            .map(|i| (i.local_tag_id.as_str(), i.catalog_id.as_str()))
+            .collect::<FastMap<_, _>>();
+        crate::library::collapse_by(&mut image.tags, |entry| {
+            shared.get(entry.tag.id.as_str()).copied()
+        });
         Ok(CatalogImageTags { image, identities })
     }
 }
