@@ -93,8 +93,8 @@ describe("应用内浏览的收图", () => {
   it("查看器的 Dock 上可以只收这一页，收好后这一格是勾形，查看器不关", async () => {
     setup({ libraryId: "L", folderId: null });
     renderHome();
-    const panel = await inspectWork("作品3，画师");
-    fireEvent.click(within(panel).getByRole("button", { name: "看全图" }));
+    fireEvent.contextMenu(await screen.findByRole("option", { name: "作品3，画师" }));
+    fireEvent.click(within(await screen.findByRole("menu")).getByRole("menuitem", { name: /^打开/ }));
     expect(viewerTitle()).toBe("作品3，第 1 页");
     fireEvent.keyDown(viewer(), { key: "ArrowRight" });
     expect(viewerTitle()).toBe("作品3，第 2 页");

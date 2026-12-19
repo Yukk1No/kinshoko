@@ -1,3 +1,4 @@
+import { InspectorDetails } from "../shell/InspectorDetails";
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatMoment } from "../i18n/format";
@@ -300,7 +301,7 @@ export function SelectionPanel({
     !(safeMode && ratingInSafeScope(noteDetail.rating.effective, safeModeScope));
 
   return (
-    <div className="selection" aria-label={t("selection.label")}>
+    <InspectorDetails label={t("selection.label")}>
       {/* 标签面板保持在原位置（编辑中的输入不因详情重读而重置）；详情面板用 CSS order 把文件名排在它前面。
           分级是标签面板里属性表的最后一行（#518）：控件按图片重挂，换一张图时指示块直接出现在新位置，不从上一张的档位滑过来。 */}
       {!failed && (
@@ -351,6 +352,6 @@ export function SelectionPanel({
           }
         />
       )}
-    </div>
+    </InspectorDetails>
   );
 }

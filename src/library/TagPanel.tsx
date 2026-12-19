@@ -1,3 +1,4 @@
+import { InspectorTags } from "../shell/InspectorDetails";
 import { ArtistButton, besideArtist } from "../subscriptions/artistJump";
 import { use, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -17,7 +18,7 @@ import { TagChip } from "../tags/TagChip";
 import { UntranslatedRename } from "../tags/UntranslatedRename";
 import { useTagDisplay } from "../tags/TagDisplayContext";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
-import { AtSign, Ban, Check, Plus, Sparkles, Tags, Undo2 } from "kubai-icons-react/line";
+import { AtSign, Ban, Check, Plus, Sparkles, Undo2 } from "kubai-icons-react/line";
 import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
 import { AliasEditor } from "./TagAliasEditor";
@@ -345,15 +346,7 @@ export function TagPanel({ workId, libraryId, ids, frozen, safe, generation, onE
       )}
       {!beside && action}
       {/* aria-busy：这张图的标签还没读到，或还留着上一张的（src/perf/inspector.ts 靠它判断面板显示完了）。 */}
-      <section
-        className="tag-panel insp-sec k-tags"
-        aria-label={t("panel.label")}
-        aria-busy={single !== null && (tags === null || stale)}
-      >
-        <h4>
-          <Tags size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
-          {t("panel.title")}
-        </h4>
+      <InspectorTags busy={single !== null && (tags === null || stale)}>
         {tags && (
           <>
             {grouped && general.length > 0
@@ -456,7 +449,7 @@ export function TagPanel({ workId, libraryId, ids, frozen, safe, generation, onE
             onClose={() => setAliasFor(null)}
           />
         )}
-      </section>
+      </InspectorTags>
     </>
   );
 }

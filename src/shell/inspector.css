@@ -251,6 +251,7 @@ button.insp-dir:active {
   white-space: nowrap;
 }
 .inspector .selection {
+  min-width: 0;
   padding: 0;
   border: 0;
   display: flex;

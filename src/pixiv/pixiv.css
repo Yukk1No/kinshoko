@@ -349,37 +349,6 @@
   position: relative;
 }
 
-/* ---- 详情面板（#733）：一件 pixiv 作品的缩略图、标题、画师、两种状态与操作；不是图库的整理面板。 ---- */
-.pw-insp {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-
-.pw-insp-preview {
-  display: block;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r);
-  background: var(--sunken);
-  box-shadow: var(--well-inset);
-  overflow: hidden;
-  cursor: zoom-in;
-}
-
-.pw-insp-preview:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-
-.pw-insp-preview img {
-  display: block;
-  width: 100%;
-  max-height: 320px;
-  object-fit: contain;
-}
-
 .pw-insp-head {
   display: flex;
   flex-direction: column;

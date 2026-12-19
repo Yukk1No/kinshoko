@@ -11,7 +11,7 @@ import {
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
-import { pixivImageSrc } from "../ipc/pixivBrowse";
+import { InspectorDetails } from "../shell/InspectorDetails";
 import { Menu, MenuItem, MenuPopup } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { FollowButton } from "./FollowButton";
@@ -25,17 +25,15 @@ import { heartAction, pageCollected, workState } from "./workState";
 
 const menuIcon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} trigger="parent" />;
 
-/** 一件作品：缩略图、标题、画师、页数、标签，图库与 pixiv 收藏两种状态，以及收藏、收图与打开的操作。 */
+/** 一件作品：标题、画师、页数、标签，图库与 pixiv 收藏两种状态，以及收藏、收图与打开的操作。 */
 export function WorkDetails({
   work,
   collecting,
   onArtist,
-  onOpen,
 }: {
   work: PixivWork;
   collecting: Collecting;
   onArtist?: (artist: Artist) => void;
-  onOpen: (work: PixivWork) => void;
 }) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
@@ -46,7 +44,6 @@ export function WorkDetails({
   const following = feedback ? (feedback.followed(work.artist.userId) ?? work.followed) : null;
   const busy = collecting.busy.has(work.id);
   const bookmarking = feedback?.bookmarkPending(work.id) ?? false;
-  const src = pixivImageSrc(work.pages[0]?.preview ?? "");
   const from = (e: { currentTarget: Element }) => e.currentTarget.closest(".pw-inspector");
   const panel = () => document.querySelector(".pw-inspector");
   const collectable = !state.animation;
@@ -57,10 +54,7 @@ export function WorkDetails({
   const rest = state.pages - state.collectedPages;
   const collectLabel = state.partial ? t("browse.collectRest", { count: rest }) : t("browse.collect");
   return (
-    <div className="pw-insp">
-      <button type="button" className="pw-insp-preview" aria-label={t("browse.viewFull")} onClick={() => onOpen(work)}>
-        {src && <img src={src} alt="" draggable={false} />}
-      </button>
+    <InspectorDetails tags={workTags(work)}>
       <div className="pw-insp-head">
         <h2 className="k-title pw-insp-title">{work.title}</h2>
         <div className="pw-insp-artist">
@@ -214,44 +208,20 @@ export function WorkDetails({
           </Menu.Root>
         )}
       </div>
-      <WorkTags work={work} />
-    </div>
+    </InspectorDetails>
   );
 }
 
-function WorkTags({ work }: { work: PixivWork }) {
-  const { t } = useTranslation("subscriptions");
+function workTags(work: PixivWork) {
   const names = work.displayTags ?? work.tags.map((tag) => tag.name);
-  if (!names.length) return null;
-  return (
-    <section className="insp-sec" aria-label={t("browse.tags")}>
-      <h4>{t("browse.tags")}</h4>
-      <ul className="insp-chips">
-        {names.map((name) => (
-          <li key={name} className="insp-chip">
-            {name}
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
+  return { items: names.map((name) => ({ key: name, label: name })) };
 }
 
 /**
- * 托盘里选中的页（#734）：一页时是这一页的缩略图、页序与是否已收；几页时是页数。整件作品已收几页写在旁边。
+ * 托盘里选中的页（#734）：一页时是这一页的页序与是否已收；几页时是页数。整件作品已收几页写在旁边。
  * 页上只收图，不写 pixiv 收藏：pixiv 收藏是整件作品的事，在这一摞上做。
  */
-export function PageDetails({
-  work,
-  pages,
-  collecting,
-  onOpen,
-}: {
-  work: PixivWork;
-  pages: number[];
-  collecting: Collecting;
-  onOpen: (work: PixivWork, page?: number) => void;
-}) {
+export function PageDetails({ work, pages, collecting }: { work: PixivWork; pages: number[]; collecting: Collecting }) {
   const { t } = useTranslation("subscriptions");
   const openCollected = useOpenCollectedContext();
   const receipt = collecting.collected.get(work.id);
@@ -262,21 +232,10 @@ export function PageDetails({
   // 旧版多页记录不知道收的是哪几页：页上不说收没收，也不按页跳到图库。
   const done = pages.filter((p) => pageCollected(receipt, work.pages[p].sourcePage)).length;
   const allCollected = done === pages.length;
-  const src = pixivImageSrc(work.pages[page]?.preview ?? "");
   const from = (e: { currentTarget: Element }) => e.currentTarget.closest(".pw-inspector");
   const panel = () => document.querySelector(".pw-inspector");
   return (
-    <div className="pw-insp">
-      {single && (
-        <button
-          type="button"
-          className="pw-insp-preview"
-          aria-label={t("browse.viewFull")}
-          onClick={() => onOpen(work, page)}
-        >
-          {src && <img src={src} alt="" draggable={false} />}
-        </button>
-      )}
+    <InspectorDetails tags={single ? workTags(work) : undefined}>
       <div className="pw-insp-head">
         <h2 className="k-title pw-insp-title">
           {single
@@ -361,8 +320,7 @@ export function PageDetails({
           </MenuPopup>
         </Menu.Root>
       </div>
-      {single && <WorkTags work={work} />}
-    </div>
+    </InspectorDetails>
   );
 }
 
@@ -370,7 +328,7 @@ export function PageDetails({
 export function ManyDetails({ works, collecting }: { works: PixivWork[]; collecting: Collecting }) {
   const { t } = useTranslation("subscriptions");
   return (
-    <div className="pw-insp">
+    <InspectorDetails>
       <p className="k-title pw-insp-title">{t("browse.selectedWorks", { count: works.length })}</p>
       <div className="pw-insp-actions">
         <button
@@ -402,6 +360,6 @@ export function ManyDetails({ works, collecting }: { works: PixivWork[]; collect
           </button>
         </Tip>
       </div>
-    </div>
+    </InspectorDetails>
   );
 }
