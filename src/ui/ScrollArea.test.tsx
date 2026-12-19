@@ -2,8 +2,8 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { createRef, type ReactNode, type Ref } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { animations, FakeScrollTimeline, resize, setMedia } from "../test/platform";
-import { ScrollArea } from "./ScrollArea";
-import { remeasureScrollbar, SCROLLBAR_TIMING } from "./scroll/engine";
+import { remeasureScrollbar, ScrollArea } from "./ScrollArea";
+import { SCROLLBAR_TIMING } from "./scroll/engine";
 
 /** jsdom 没有排版：给视口一个 100 高的窗口和 `content` 高的内容。 */
 function size(el: HTMLElement, content: number, client = 100) {

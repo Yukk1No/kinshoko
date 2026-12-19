@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import type { MutableRefObject } from "react";
 import { flushSync } from "react-dom";
-import { remeasureScrollbar } from "../../ui/scroll/engine";
+import { remeasureScrollbar } from "../../ui/ScrollArea";
 import { reducedNow } from "../../ui/reducedMotion";
 import { doubleClickSettings } from "./doubleClick";
 import { captureAnchor, resolveAnchor, zoomScrollTop, type Anchor, type Layout } from "./layout";
