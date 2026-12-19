@@ -702,6 +702,40 @@ mod tests {
     }
 
     #[test]
+    fn delayed_escape_cannot_close_another_pin_even_after_a_refresh() {
+        let t = table();
+        let esc = Some(Key::Escape);
+        for refresh in [false, true] {
+            let mut g = KeyGate::default();
+            g.down(&t, esc, (10, 10), Mods::default());
+            let later = g.last_capture().unwrap() + PRESS_TIMEOUT + Duration::from_secs(1);
+            if refresh {
+                g.forget_released(later, |_| false);
+                assert!(g.idle());
+            }
+            g.expire(Key::Escape, later);
+            assert_eq!(g.down(&t, esc, (60, 10), Mods::default()), Verdict::Pass);
+            assert_eq!(g.last_capture(), None);
+            assert_eq!(g.up(esc), Verdict::Pass);
+            assert!(matches!(
+                g.down(&t, esc, (60, 10), Mods::default()),
+                Verdict::Swallow(Some(Captured { pin: PinId(1), .. }))
+            ));
+        }
+    }
+
+    #[test]
+    fn refresh_after_silence_does_not_leak_an_unpaired_release() {
+        let mut g = KeyGate::default();
+        g.down(&table(), Some(R), (10, 10), Mods::default());
+        g.forget_released(Instant::now() + PRESS_TIMEOUT, |_| false);
+        assert!(g.idle());
+        assert_eq!(g.last_capture(), None);
+        assert_eq!(g.up(Some(R)), Verdict::Swallow(None));
+        assert_eq!(g.up(Some(R)), Verdict::Pass);
+    }
+
+    #[test]
     fn replacing_a_pin_at_the_same_point_requires_a_fresh_press() {
         let mut g = KeyGate::default();
         let mut t = table();

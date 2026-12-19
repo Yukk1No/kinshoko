@@ -47,10 +47,9 @@ impl HookDiagnostics {
                     KeyHandoff::SuppressedRepeat => {
                         ("钉图键盘钩子拦下重复键，未交给钉图", String::new())
                     }
-                    KeyHandoff::PostFailed(code) => (
-                        "钉图键盘钩子投递失败",
-                        format!("投递错误码 {code:#x}，"),
-                    ),
+                    KeyHandoff::PostFailed(code) => {
+                        ("钉图键盘钩子投递失败", format!("投递错误码 {code:#x}，"))
+                    }
                     KeyHandoff::CursorUnavailable(code) => (
                         "钉图键盘钩子取不到光标位置",
                         format!("光标查询错误码 {code:#x}，"),
