@@ -33,6 +33,7 @@ export const imageDetailMirror = createBackendMirror<string, ImageDetail>({
 export const imageDetailKey = (libraryId: string, imageId: string) => JSON.stringify([libraryId, imageId]);
 
 export const imageSetTagsMirror = createBackendMirror<string, TagLabel[]>({
+  topics: ["workspace", "library-list", "library-images", "vocabulary", "safe-mode", "library-safe-mode"],
   read: (key) => {
     const [libraryId, setKey, lang] = JSON.parse(key) as [string, string, string];
     return imageSetTags(libraryId, setKey, lang);

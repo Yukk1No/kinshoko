@@ -133,14 +133,7 @@ function WorkspaceInspectorPanel({
       onRestoreFocus={onRestoreFocus}
     >
       {!keepContent ? null : inspector.imageSet ? (
-        <ImageSetTags
-          {...inspector.imageSet}
-          safe={safe}
-          safeModeScope={safeModeScope}
-          reloadKey={reloadKey}
-          vocabularyKey={vocabularyKey}
-          onError={onError}
-        />
+        <ImageSetTags {...inspector.imageSet} safe={safe} safeModeScope={safeModeScope} onError={onError} />
       ) : inspected ? (
         <WorkspaceSources
           key={inspected.id}
@@ -195,16 +188,14 @@ function ImageSetTags({
   setKey,
   safe,
   safeModeScope,
-  reloadKey,
-  vocabularyKey,
   onError,
-}: Pick<PanelProps, "safe" | "safeModeScope" | "reloadKey" | "vocabularyKey" | "onError"> & {
+}: Pick<PanelProps, "safe" | "safeModeScope" | "onError"> & {
   libraryId: string;
   setKey: string;
 }) {
   const { t } = useTranslation(["tags", "inspector"]);
   const lang = useUiLang();
-  const key = JSON.stringify([libraryId, setKey, lang, safe, safeModeScope, reloadKey, vocabularyKey]);
+  const key = JSON.stringify([libraryId, setKey, lang, safe, safeModeScope]);
   const { value, error, loading } = useBackendMirror(imageSetTagsMirror, key);
   useMirrorErrorReport(error, onError);
   return (
