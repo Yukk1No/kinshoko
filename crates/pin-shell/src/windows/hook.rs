@@ -10,7 +10,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
@@ -51,12 +51,73 @@ const WM_WORK: u32 = WM_APP + 1;
 const REINSTALL_GAP: Duration = Duration::from_secs(1);
 /// 松开 Alt 前补的键：没有分配用途的虚拟键码（与 AutoHotkey 的“菜单遮罩”相同）。
 const MASK_KEY: u16 = 0xE8;
-/// 这次按着 Alt 时在钉图上按下过或滚过（界面线程记，钩子线程在松开 Alt 时取走）。
-static ALT_USED: AtomicBool = AtomicBool::new(false);
+// One state per shell. Workers are joined before replacement. Only the UI
+// marks a gesture as used, and only the worker updates the reported state.
+struct AltState {
+    generation: isize,
+    observed: AtomicBool,
+    reported: AtomicBool,
+    used: AtomicBool,
+}
+
+impl Default for AltState {
+    fn default() -> Self {
+        static NEXT: AtomicIsize = AtomicIsize::new(1);
+        Self {
+            generation: NEXT.fetch_add(1, Ordering::Relaxed),
+            observed: AtomicBool::new(false),
+            reported: AtomicBool::new(false),
+            used: AtomicBool::new(false),
+        }
+    }
+}
+
+impl AltState {
+    fn update(&self, down: bool, post: impl FnOnce(bool) -> Result<(), i32>) -> Result<(), i32> {
+        if !self.observed.swap(down, Ordering::Relaxed) && down {
+            self.used.store(false, Ordering::Relaxed);
+        }
+        self.retry(post)
+    }
+
+    fn retry(&self, post: impl FnOnce(bool) -> Result<(), i32>) -> Result<(), i32> {
+        let down = self.observed.load(Ordering::Relaxed);
+        if self.reported.load(Ordering::Relaxed) != down {
+            post(down)?;
+            self.reported.store(down, Ordering::Relaxed);
+        }
+        Ok(())
+    }
+
+    fn reconcile(&self, down: bool, post: impl FnOnce(bool) -> Result<(), i32>) -> Result<(), i32> {
+        // A sampled release must never send a mask key or swallow a later up.
+        if !down {
+            self.used.store(false, Ordering::Relaxed);
+        }
+        self.observed.store(down, Ordering::Relaxed);
+        self.retry(post)
+    }
+
+    fn take_mask(&self) -> bool {
+        self.used.swap(false, Ordering::Relaxed)
+    }
+}
+
+thread_local! {
+    static UI_ALT: RefCell<Option<Arc<AltState>>> = const { RefCell::new(None) };
+}
+
+pub(super) fn current_alt(generation: isize) -> bool {
+    UI_ALT.with_borrow(|slot| matches!(slot, Some(alt) if alt.generation == generation))
+}
 
 /// 按着 Alt 在钉图上按下或滚了滚轮（界面线程）：松开 Alt 时不让前台程序激活菜单栏。
 pub(super) fn alt_used() {
-    ALT_USED.store(true, Ordering::Relaxed);
+    UI_ALT.with_borrow(|slot| {
+        if let Some(alt) = slot {
+            alt.used.store(true, Ordering::Relaxed);
+        }
+    });
 }
 
 /// 兜底：系统移除钩子之后不再有回调，晚到的回调也就看不到。每隔这么久没有按着的键时悄悄重装一次。
@@ -73,6 +134,7 @@ pub(super) struct Messages {
 }
 
 struct Shared {
+    alt: Arc<AltState>,
     table: Mutex<Arc<HitTable>>,
     epoch: Instant,
     capture_until_ms: AtomicU64,
@@ -112,8 +174,7 @@ thread_local! {
     static GATE: RefCell<KeyGate> = RefCell::new(KeyGate::default());
     static ACTIVE: Cell<bool> = const { Cell::new(false) };
     static THREAD: Cell<u32> = const { Cell::new(0) };
-    /// 上一次报出的 Alt 状态（按住不放的自动重复不再报）。
-    static ALT: Cell<bool> = const { Cell::new(false) };
+    static ALT_RETRY: Cell<Option<Instant>> = const { Cell::new(None) };
     static REPORTS: RefCell<Reports> = RefCell::new(Reports::default());
     static LATE: Cell<Option<u32>> = const { Cell::new(None) };
     static ALT_POST_ERROR: Cell<Option<i32>> = const { Cell::new(None) };
@@ -291,6 +352,7 @@ impl Hook {
         report: impl Fn(HookEvent) + Send + Sync + 'static,
     ) -> Hook {
         let shared = Arc::new(Shared {
+            alt: Arc::default(),
             table: Mutex::new(Arc::new(HitTable::default())),
             epoch: Instant::now(),
             capture_until_ms: AtomicU64::new(0),
@@ -298,6 +360,7 @@ impl Hook {
             messages,
             report: Box::new(report),
         });
+        UI_ALT.set(Some(shared.alt.clone()));
         let listener = Listener::start(shared.clone())
             .map_err(|e| failed(&shared, HookFailure::StartThread, e))
             .ok();
@@ -324,6 +387,9 @@ impl Hook {
 impl Hook {
     /// 卸下钩子、停下线程并等它退出；之后不再投消息。可以调多次。
     pub fn stop(&mut self) {
+        if current_alt(self.shared.alt.generation) {
+            UI_ALT.set(None);
+        }
         self.listener = None;
     }
 }
@@ -370,6 +436,9 @@ fn install(shared: &Shared, slot: bool) -> Option<Installed> {
                     }
                 }
             });
+            let down = held(VK_MENU.0);
+            let result = shared.alt.reconcile(down, |held| post_alt(shared, held));
+            check_alt_post(result);
             Some(Installed(h))
         }
         Err(e) => {
@@ -452,7 +521,8 @@ fn run(host: Arc<Host>, ready: mpsc::Sender<()>) {
     let mut refresh = Instant::now() + REFRESH;
     let mut msg = MSG::default();
     loop {
-        let remaining = refresh.saturating_duration_since(Instant::now());
+        let deadline = ALT_RETRY.get().map_or(refresh, |at| at.min(refresh));
+        let remaining = deadline.saturating_duration_since(Instant::now());
         let ms = remaining.as_nanos().div_ceil(1_000_000) as u32;
         match host.stop.wait_for_input(ms) {
             Ok(false) => return,
@@ -469,6 +539,12 @@ fn run(host: Arc<Host>, ready: mpsc::Sender<()>) {
             return;
         }
         flush_reports(shared);
+        if ALT_RETRY.get().is_some_and(|at| Instant::now() >= at) {
+            ALT_RETRY.set(None);
+            if let Err(code) = shared.alt.retry(|down| post_alt(shared, down)) {
+                ALT_POST_ERROR.set(Some(code));
+            }
+        }
         if let Some(code) = ALT_POST_ERROR.take()
             && last_alt_failure.is_none_or(|at| at.elapsed() >= REPORT_GAP)
         {
@@ -567,20 +643,37 @@ fn is_alt(vk: u32) -> bool {
         .any(|k| u32::from(k.0) == vk)
 }
 
-/// Alt 按下、松开：状态变了报给界面线程。返回要不要拦下这次松开（已改为补发遮罩键再松开）。
-fn alt(vk: u32, down: bool) -> bool {
-    if ALT.with(|a| a.replace(down)) != down {
-        if down {
-            ALT_USED.store(false, Ordering::Relaxed);
+fn post_alt(shared: &Shared, down: bool) -> Result<(), i32> {
+    post(
+        shared,
+        shared.messages.alt,
+        usize::from(down),
+        shared.alt.generation,
+    )
+}
+
+fn check_alt_post(result: Result<(), i32>) {
+    if let Err(code) = result {
+        // One deferred retry of the latest state, never a loop in the hook.
+        if ALT_RETRY.get().is_none() {
+            ALT_RETRY.set(Some(Instant::now() + Duration::from_millis(250)));
         }
-        if let Some(shared) = SHARED.with(|s| s.borrow().clone())
-            && let Err(code) = post(&shared, shared.messages.alt, usize::from(down), 0)
-            && ALT_POST_ERROR.replace(Some(code)).is_none()
-        {
+        if ALT_POST_ERROR.replace(Some(code)).is_none() {
             wake_reports();
         }
+    } else {
+        ALT_RETRY.set(None);
     }
-    if down || !ALT_USED.swap(false, Ordering::Relaxed) {
+}
+
+/// Alt 按下、松开：状态变了报给界面线程。返回要不要拦下这次松开（已改为补发遮罩键再松开）。
+fn alt(vk: u32, down: bool) -> bool {
+    let Some(shared) = SHARED.with_borrow(Clone::clone) else {
+        return false;
+    };
+    let result = shared.alt.update(down, |held| post_alt(&shared, held));
+    check_alt_post(result);
+    if down || !shared.alt.take_mask() {
         return false;
     }
     let key = |vk: u16, up: bool| INPUT {
@@ -845,8 +938,14 @@ mod tests {
         })
         .unwrap();
         assert_eq!(alt.reconcile(false, |_| Err(2)), Err(2));
-        let next = AltState::default();
-        assert_ne!(alt.generation, next.generation);
+        let next = Arc::new(AltState::default());
+        UI_ALT.set(Some(next.clone()));
+        assert!(!current_alt(alt.generation));
+        assert!(current_alt(next.generation));
+        alt_used();
+        assert!(next.take_mask());
+        assert!(!alt.take_mask());
+        UI_ALT.set(None);
         next.reconcile(false, |_| unreachable!()).unwrap();
         alt.retry(|down| {
             assert!(!down);
@@ -960,6 +1059,7 @@ mod tests {
     #[test]
     fn busy_then_empty_table_drains_only_the_captured_key() {
         let shared = Arc::new(Shared {
+            alt: Arc::default(),
             table: Mutex::new(Arc::new(HitTable::default())),
             epoch: Instant::now(),
             capture_until_ms: AtomicU64::new(0),
