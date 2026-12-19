@@ -20,9 +20,9 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{
-    CallbackMayRunLong, CloseThreadpoolWork, CreateEventW, CreateThreadpoolWork, GetCurrentThreadId,
-    PTP_CALLBACK_INSTANCE, PTP_WORK, SetEvent, SubmitThreadpoolWork, WaitForSingleObject,
-    WaitForThreadpoolWorkCallbacks,
+    CallbackMayRunLong, CloseThreadpoolWork, CreateEventW, CreateThreadpoolWork,
+    GetCurrentThreadId, PTP_CALLBACK_INSTANCE, PTP_WORK, SetEvent, SubmitThreadpoolWork,
+    WaitForSingleObject, WaitForThreadpoolWorkCallbacks,
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext,
@@ -811,6 +811,55 @@ mod tests {
     use super::*;
     use crate::PinId;
     use crate::keys::KeyHit;
+
+    #[test]
+    fn alt_survives_restart_and_reconciles_a_release_during_backoff() {
+        let alt = AltState::default();
+        let mut sent = Vec::new();
+        let mut post = |down| {
+            sent.push(down);
+            Ok(())
+        };
+        alt.update(true, &mut post).unwrap();
+        alt.used.store(true, Ordering::Relaxed);
+        alt.reconcile(true, &mut post).unwrap();
+        alt.update(true, &mut post).unwrap();
+        assert!(alt.take_mask());
+        alt.update(false, &mut post).unwrap();
+        alt.update(true, &mut post).unwrap();
+        alt.used.store(true, Ordering::Relaxed);
+        alt.reconcile(false, &mut post).unwrap();
+        assert!(!alt.take_mask());
+        alt.update(false, &mut post).unwrap();
+        assert_eq!(sent, [true, false, true, false]);
+    }
+
+    #[test]
+    fn failed_alt_posts_are_not_acknowledged_or_replayed_into_a_new_host() {
+        let alt = AltState::default();
+        assert_eq!(alt.update(true, |_| Err(1)), Err(1));
+        alt.update(false, |_| unreachable!()).unwrap();
+        alt.reconcile(true, |down| {
+            assert!(down);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(alt.reconcile(false, |_| Err(2)), Err(2));
+        let next = AltState::default();
+        assert_ne!(alt.generation, next.generation);
+        next.reconcile(false, |_| unreachable!()).unwrap();
+        alt.retry(|down| {
+            assert!(!down);
+            Ok(())
+        })
+        .unwrap();
+        alt.retry(|_| unreachable!()).unwrap();
+        next.reconcile(true, |down| {
+            assert!(down);
+            Ok(())
+        })
+        .unwrap();
+    }
 
     #[test]
     fn retries_are_bounded_and_stop_invalidates_the_old_host() {
