@@ -5,7 +5,7 @@
 //! - 界面线程（Tauri 主线程）：[`Orchestra`]、Windows 平台层（窗口消息、`translate`／`stage`／`swap`）。
 //!   编排放在线程局部变量里，别的线程经 `run_on_main_thread` 投递；
 //! - 渲染线程（[`RenderThread`]）：GPU 设备、上传、绘制；读图与颜色转换在读图线程上；
-//! - 跑腿线程（[`courier`]）：提醒界面线程取输入、到时收尾手势，把编排的结果（保存、关闭、日志）
+//! - 跑腿线程（[`courier`]）：拒投后重试、到时收尾手势，把编排的结果（保存、关闭、日志）
 //!   交给应用。这些都可能要等锁，不放在界面线程上。
 //!
 //! 没有钉图时不建平台层和 GPU 设备；最后一张关掉后整个丢掉。
@@ -18,6 +18,8 @@ mod diagnostics;
 mod draw;
 #[cfg(windows)]
 mod host;
+#[cfg(windows)]
+mod inbox;
 #[cfg(all(test, windows))]
 mod offscreen_tests;
 mod orchestra;
