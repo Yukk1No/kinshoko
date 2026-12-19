@@ -251,7 +251,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             Ok(targets) => targets,
             Err(e) if self.shell.partial_creation(id) => {
                 self.partial.insert(frame.pin.id.clone(), id);
-                self.effects.push(Effect::Warn("pin creation", e.to_string()));
+                self.effects
+                    .push(Effect::Warn("pin creation", e.to_string()));
                 self.effects.push(Effect::Failed(frame.pin.id));
                 return Ok(());
             }
