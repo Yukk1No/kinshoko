@@ -1,3 +1,9 @@
+import { Tags } from "kubai-icons-react/line";
+import { useTranslation } from "react-i18next";
+import { useUiLang } from "../i18n";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { imageSetTagsMirror } from "../state/library";
+import { TagMarks, tagName } from "../search/SearchBox";
 import { ArtistOrigin, useArtistReturnTarget } from "../subscriptions/artistJump";
 import { useMemo, useRef, useState } from "react";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
@@ -126,7 +132,16 @@ function WorkspaceInspectorPanel({
       onCollapse={closeInspector}
       onRestoreFocus={onRestoreFocus}
     >
-      {!keepContent ? null : inspected ? (
+      {!keepContent ? null : inspector.imageSet ? (
+        <ImageSetTags
+          {...inspector.imageSet}
+          safe={safe}
+          safeModeScope={safeModeScope}
+          reloadKey={reloadKey}
+          vocabularyKey={vocabularyKey}
+          onError={onError}
+        />
+      ) : inspected ? (
         <WorkspaceSources
           key={inspected.id}
           picked={picked}
@@ -172,5 +187,47 @@ function WorkspaceInspectorPanel({
         )
       )}
     </InspectorFrame>
+  );
+}
+
+function ImageSetTags({
+  libraryId,
+  setKey,
+  safe,
+  safeModeScope,
+  reloadKey,
+  vocabularyKey,
+  onError,
+}: Pick<PanelProps, "safe" | "safeModeScope" | "reloadKey" | "vocabularyKey" | "onError"> & {
+  libraryId: string;
+  setKey: string;
+}) {
+  const { t } = useTranslation(["tags", "inspector"]);
+  const lang = useUiLang();
+  const key = JSON.stringify([libraryId, setKey, lang, safe, safeModeScope, reloadKey, vocabularyKey]);
+  const { value, error, loading } = useBackendMirror(imageSetTagsMirror, key);
+  useMirrorErrorReport(error, onError);
+  return (
+    <div className="selection">
+      <section className="tag-panel insp-sec k-tags" aria-label={t("panel.label")} aria-busy={loading}>
+        <h4>
+          <Tags size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
+          {t("panel.title")}
+        </h4>
+        {value &&
+          (value.length ? (
+            <ul className="insp-chips">
+              {value.map((tag) => (
+                <li key={tag.id} className="insp-chip">
+                  {tagName(tag)}
+                  <TagMarks tag={tag} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="insp-file-meta">{t("inspector:selection.noCommonTags")}</p>
+          ))}
+      </section>
+    </div>
   );
 }

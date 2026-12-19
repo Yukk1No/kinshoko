@@ -48,3 +48,62 @@ it.each([true, false])("取消选中封面后收起图集（全选：%s）", asy
     expect(new Set(edit?.ids)).toEqual(new Set(ids));
   });
 });
+
+it("整摞只读共同标签，托盘单页恢复自己的标签", async () => {
+  const pages = ["cover", "p1"].map((id) => workspaceCard({ id, width: 100, height: 100 }));
+  const label = (name: string) => ({ id: name, name, namespace: "general", untranslated: false, hasExternal: false });
+  backend(library, clean, {
+    workspace_browse: () => ({
+      cards: [{ ...pages[0], set: { key: "pixiv:42", pages } }],
+      total: 1,
+      images: 2,
+      nextCursor: null,
+      status: { revision: "fixture-0", libraries: [] },
+    }),
+    image_set_tags: () => [label("共同")],
+    catalog_image_tags: (args: { imageId: string }) => ({
+      image: { imageId: args.imageId, tags: [{ tag: label("单页"), origins: [] }], rejected: [] },
+      identities: [],
+    }),
+  });
+  render(<App />);
+  const badge = await screen.findByRole("button", { name: "2 张" });
+  fireEvent.click(card("cover"));
+  expect(card("p1")).toBeNull();
+  const panel = within(screen.getByRole("complementary", { name: "详情" }));
+  expect(await panel.findByText("共同")).toBeTruthy();
+  expect(panel.queryByText("单页")).toBeNull();
+  fireEvent.click(badge);
+  await waitFor(() => expect(card("p1")).toBeTruthy());
+  fireEvent.click(card("p1"));
+  expect(await panel.findByText("单页")).toBeTruthy();
+  expect(panel.queryByText("共同")).toBeNull();
+});
+
+it("切换图集时忽略迟到的共同标签，空交集显示空状态", async () => {
+  const cards = ["first", "second"].map((id) => {
+    const pages = [id, id + "-page"].map((key) => workspaceCard({ id: key, width: 100, height: 100 }));
+    return { ...pages[0], set: { key: id, pages } };
+  });
+  const late = Promise.withResolvers<unknown[]>();
+  backend(library, clean, {
+    workspace_browse: () => ({
+      cards,
+      total: 2,
+      images: 4,
+      nextCursor: null,
+      status: { revision: "fixture-0", libraries: [] },
+    }),
+    image_set_tags: ({ setKey }: { setKey: string }) => (setKey === "first" ? late.promise : []),
+  });
+  render(<App />);
+  await waitFor(() => expect(card("first")).toBeTruthy());
+  fireEvent.click(card("first"));
+  await waitFor(() => expect(sent("image_set_tags")).toHaveLength(1));
+  fireEvent.click(card("second"));
+  expect(await screen.findByText("暂无共同标签")).toBeTruthy();
+  late.resolve([{ id: "old", name: "旧标签", namespace: "general" }]);
+  await late.promise;
+  expect(screen.queryByText("旧标签")).toBeNull();
+  expect(screen.getByText("暂无共同标签")).toBeTruthy();
+});

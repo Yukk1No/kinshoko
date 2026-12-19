@@ -119,6 +119,7 @@ macro_rules! command_registry {
             workspace::workspace_library_candidates,
             workspace::image,
             workspace::catalog_image_tags,
+            workspace::image_set_tags,
             workspace::workspace_card,
             workspace::workspace_sidebar,
             workspace::workspace_directories,
