@@ -143,6 +143,18 @@ impl Snapshot {
         }
     }
 
+    fn image_set<'a>(
+        &'a self,
+        image: &'a ProviderImage,
+    ) -> Option<&'a crate::library::image_set::ImageSetPage> {
+        image.set.as_ref().or_else(|| {
+            self.by_sha256()
+                .get(&image.sha256)?
+                .iter()
+                .find_map(|&(p, i)| self.providers[p].images[i].set.as_ref())
+        })
+    }
+
     pub(super) fn by_sha256(&self) -> &snapshot::Sources {
         self.by_sha256
             .get_or_init(|| snapshot::Sources::new(&self.providers))

@@ -343,3 +343,5 @@ fn common_tags_ignore_search_paging_other_libraries_and_deleted_or_sealed_member
 
 #[path = "workspace_image_sets/aliases.rs"]
 mod aliases;
+#[path = "workspace_image_sets/projection.rs"]
+mod projection;

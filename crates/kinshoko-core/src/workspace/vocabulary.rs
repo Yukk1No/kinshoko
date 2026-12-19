@@ -258,6 +258,9 @@ pub(super) fn management_vocabulary(snapshot: &Snapshot, safe: bool) -> &Vocabul
     };
     cache.get_or_init(|| {
         let mut vocabulary = global_vocabulary(snapshot, safe).clone();
+        vocabulary
+            .personal_approx
+            .clone_from(&snapshot.personal_approx);
         let present = vocabulary
             .tags
             .iter()
@@ -321,10 +324,29 @@ pub(super) fn build_vocabulary(snapshot: &Snapshot, safe: bool) -> Vocabulary {
             }
         }
     }
+    let mut personal_approx = snapshot.personal_approx.clone();
+    if !personal_approx.is_empty() && !std::ptr::eq(projected, snapshot.catalog.as_ref()) {
+        let active = tags.iter().map(|t| &t.id).collect::<BTreeSet<_>>();
+        let redirected = snapshot
+            .catalog
+            .mappings
+            .iter()
+            .zip(&projected.mappings)
+            .filter(|(raw, m)| !active.contains(&raw.catalog_id) && active.contains(&m.catalog_id))
+            .map(|(raw, m)| (&raw.catalog_id, &m.catalog_id))
+            .collect::<FastMap<_, _>>();
+        for rule in &mut personal_approx {
+            for endpoint in [&mut rule.a, &mut rule.b] {
+                if let Some(target) = redirected.get(endpoint) {
+                    endpoint.clone_from(target);
+                }
+            }
+        }
+    }
     Vocabulary {
         revision: snapshot.catalog.revision,
         tags,
-        personal_approx: snapshot.personal_approx.clone(),
+        personal_approx,
         safe_mode: safe,
         safe_mode_scope: snapshot.scope,
     }

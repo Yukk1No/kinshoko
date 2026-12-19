@@ -338,14 +338,10 @@ fn collect_rows<'s>(
         b_key.cmp(a_key).then_with(|| a.cmp(b))
     });
     let rows = if query.stack_sets {
-        stack(sorted.into_iter().map(|(sha, (_, shown @ (p, i)))| {
+        stack(sorted.into_iter().map(|(_, (_, shown @ (p, i)))| {
             let provider = &snapshot.providers[p];
             let image = &provider.images[i];
-            let set = image.set.as_ref().or_else(|| {
-                snapshot.by_sha256()[sha]
-                    .iter()
-                    .find_map(|&(p, i)| snapshot.providers[p].images[i].set.as_ref())
-            });
+            let set = snapshot.image_set(image);
             (set, addition_key(&query.scope, provider, image), shown)
         }))
     } else {

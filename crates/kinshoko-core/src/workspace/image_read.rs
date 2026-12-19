@@ -53,7 +53,9 @@ impl Workspace {
             .iter()
             .filter(|image| {
                 !image.deleted
-                    && image.set.as_ref().is_some_and(|set| set.key == set_key)
+                    && snapshot
+                        .image_set(image)
+                        .is_some_and(|set| set.key == set_key)
                     && snapshot.visible_source(library_id, &image.id, safe)
             })
             .map(|image| image.id.clone())

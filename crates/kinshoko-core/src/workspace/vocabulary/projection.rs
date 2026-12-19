@@ -39,12 +39,10 @@ pub(in crate::workspace) fn project_catalog(
             ) {
                 continue;
             }
-            let names = if tag.source_names.is_empty() {
-                &tag.names
-            } else {
-                &tag.source_names
-            };
-            if let Some(owner) = index.automatic_owner(tag.namespace, &tag.external, names) {
+
+            if let Some(owner) =
+                index.automatic_owner(tag.namespace, &tag.external, &tag.source_names)
+            {
                 groups
                     .entry(owner)
                     .or_default()
@@ -77,24 +75,28 @@ impl Snapshot {
         self.safe_projected.get_or_init(|| {
             let visible = visible_mappings(self, true);
             let mut result = self.projected.clone();
-            let visible_targets = self
-                .catalog
-                .mappings
-                .iter()
-                .filter(|m| visible.contains(&(m.library_id.as_str(), m.local_tag_id.as_str())))
-                .map(|m| &m.catalog_id)
-                .collect::<BTreeSet<_>>();
-            for (i, (raw, m)) in self
-                .catalog
-                .mappings
-                .iter()
-                .zip(&self.projected.mappings)
-                .enumerate()
-            {
-                if raw.catalog_id != m.catalog_id && !visible_targets.contains(&m.catalog_id) {
+            let pairs = || self.catalog.mappings.iter().zip(&self.projected.mappings);
+            let allowed = |m: &crate::tag_catalog::LibraryTagMapping| {
+                visible.contains(&(m.library_id.as_str(), m.local_tag_id.as_str()))
+            };
+            // A sealed owner cannot supply a display name. Elect a visible
+            // member of the same group, preferring the original target.
+            let mut winners = FastMap::default();
+            for (raw, m) in pairs().filter(|(raw, _)| allowed(raw)) {
+                let candidate = (raw.catalog_id != m.catalog_id, &raw.catalog_id);
+                let best = winners.entry(&m.catalog_id).or_insert(candidate);
+                *best = candidate.min(*best);
+            }
+            // Relabel whole groups. The lens filters hidden rows and names,
+            // while the snapshot's union counts require unchanged membership.
+            for (i, m) in self.projected.mappings.iter().enumerate() {
+                let Some(&(_, target)) = winners.get(&m.catalog_id) else {
+                    continue;
+                };
+                if target != &m.catalog_id {
                     Arc::make_mut(&mut result).mappings[i]
                         .catalog_id
-                        .clone_from(&raw.catalog_id);
+                        .clone_from(target);
                 }
             }
             result

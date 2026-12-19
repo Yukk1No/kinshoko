@@ -171,14 +171,10 @@ pub(in crate::library) fn image_tags(
         .iter()
         .filter_map(|item| {
             let row = &rows[&item.tag.id];
-            let names = if row.source_names.is_empty() {
-                &row.names
-            } else {
-                &row.source_names
-            };
+
             Some((
                 item.tag.id.clone(),
-                index.automatic_owner(row.namespace, &row.external, names)?,
+                index.automatic_owner(row.namespace, &row.external, &row.source_names)?,
             ))
         })
         .collect();

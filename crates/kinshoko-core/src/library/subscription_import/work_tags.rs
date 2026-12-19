@@ -34,6 +34,15 @@ pub(super) fn resolve(
         .filter(|t| *t != name && source_names::is_simplified_chinese(t));
     let translated = translated.as_deref();
     if let Some(id) = tags::find_named(tx, GENERAL, &name)? {
+        // Keep the original even when a user-defined display name matched.
+        // An undetermined language does not overwrite a localized preference.
+        tx.execute(
+            "INSERT OR IGNORE INTO tag_source_name (tag_id, name, lang, source)
+             SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (
+                 SELECT 1 FROM tag_source_name WHERE tag_id = ?1 AND name = ?2)
+                 AND NOT EXISTS (SELECT 1 FROM tag_external WHERE tag_id = ?1)",
+            params![id, name, UND, PIXIV],
+        )?;
         // 原文恰是已有标签的名称：记为不分语言的别名，名称以后改了也还找得到这个标签。
         tx.execute(
             "INSERT INTO tag_alias (tag_id, name, lang)
