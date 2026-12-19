@@ -309,6 +309,9 @@ fn common_tags_ignore_search_paging_other_libraries_and_deleted_or_sealed_member
     assert!(page.next_cursor.is_some());
 
     let read = |f: &mut Fixture, on| {
+        // The fixture retains A's writer after creating B. Keep it in sync
+        // with the read lens, as the application does on a mode change.
+        f.library.set_safe_mode(on);
         f.workspace
             .image_set_tags(
                 &f.device,
