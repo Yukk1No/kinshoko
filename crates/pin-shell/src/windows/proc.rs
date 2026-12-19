@@ -47,10 +47,46 @@ pub(super) const WM_PIN_KEY: u32 = WM_APP + 0x12;
 pub(super) const WM_PIN_ALT: u32 = WM_APP + 0x15;
 /// 重新看一遍显示器。
 pub(super) const WM_DISPLAYS: u32 = WM_APP + 0x14;
+const WM_PIN_DRAIN: u32 = WM_APP + 0x16;
+
+/// A posted message for this binding only, even if Windows recycles the HWND.
+pub struct DrainTarget {
+    hwnd: isize,
+    generation: usize,
+}
+
+impl DrainTarget {
+    pub fn post(&self) -> Result<(), String> {
+        let hwnd = HWND(self.hwnd as *mut _);
+        // SAFETY: no pointer payload. The receiver checks both HWND and generation.
+        let wp = WPARAM(self.generation);
+        unsafe { PostMessageW(Some(hwnd), WM_PIN_DRAIN, wp, LPARAM(0)) }
+            .map_err(|error| error.to_string())
+    }
+}
+
+struct Binding {
+    generation: usize,
+    run: Rc<dyn Fn()>,
+}
+
+pub(super) fn install(host: HWND, run: Rc<dyn Fn()>) -> DrainTarget {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    static NEXT: AtomicUsize = AtomicUsize::new(1);
+    let generation = NEXT.fetch_add(1, Ordering::Relaxed);
+    DRAIN.with(|slot| slot.replace(Some(Binding { generation, run })));
+    DrainTarget {
+        hwnd: host.0 as isize,
+        generation,
+    }
+}
+
 /// 定时重看显示器（颜色配置文件改了没有系统通知）。
 pub(super) const DISPLAY_TIMER: usize = 1;
 
 thread_local! {
+    static DRAIN: RefCell<Option<Binding>> = const { RefCell::new(None) };
     static EVENTS: RefCell<VecDeque<PinInput>> = const { RefCell::new(VecDeque::new()) };
     static WAKE: RefCell<Option<Rc<Wake>>> = const { RefCell::new(None) };
     static STATE: RefCell<Weak<RefCell<State>>> = const { RefCell::new(Weak::new()) };
@@ -67,6 +103,7 @@ pub(super) fn bind(state: &Rc<RefCell<State>>, host: HWND, wake: Rc<Wake>) {
 }
 
 pub(super) fn unbind() {
+    DRAIN.with(|slot| slot.take());
     STATE.with(|s| *s.borrow_mut() = Weak::new());
     HOST.with(|h| h.set(0));
     WAKE.with(|w| *w.borrow_mut() = None);
@@ -102,6 +139,10 @@ pub(super) fn push(events: impl IntoIterator<Item = PinInput>) {
         token.mark(crate::trace::Step::WakeSent);
         wake(shortcut, token);
     }
+}
+
+pub(super) fn pop() -> Option<PinInput> {
+    EVENTS.with(|q| q.borrow_mut().pop_front())
 }
 
 pub(super) fn drain() -> Vec<PinInput> {
@@ -368,6 +409,19 @@ pub(super) unsafe extern "system" fn host_proc(
     lp: LPARAM,
 ) -> LRESULT {
     match msg {
+        WM_PIN_DRAIN => {
+            let run = DRAIN.with(|slot| {
+                slot.borrow()
+                    .as_ref()
+                    .filter(|b| b.generation == wp.0 && HOST.get() == hwnd.0 as isize)
+                    .map(|b| b.run.clone())
+            });
+            // No TLS borrow across dispatch: the last release can destroy this host.
+            if let Some(run) = run {
+                run();
+            }
+            return LRESULT(0);
+        }
         WM_PIN_KEY => {
             if let Some(c) = unpack_key(wp.0, lp.0) {
                 let trace = crate::trace::Trace::unpack(wp.0);
@@ -425,4 +479,24 @@ fn with_state(msg: u32, wp: usize) {
 pub(super) fn holds_capture(hwnd: HWND) -> bool {
     // SAFETY：只查询。
     unsafe { GetCapture() == hwnd }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::windows::{WinShell, dispatch_pending};
+
+    #[test]
+    fn posted_drain_is_async_and_generation_checked_even_for_the_same_hwnd() {
+        let shell = WinShell::new(|| {}).unwrap();
+        let turns = Rc::new(Cell::new(0));
+        let old = shell.drain_target(|| panic!("stale binding"));
+        let seen = turns.clone();
+        let live = shell.drain_target(move || seen.set(seen.get() + 1));
+        old.post().unwrap();
+        live.post().unwrap();
+        assert_eq!(turns.get(), 0);
+        dispatch_pending();
+        assert_eq!(turns.get(), 1);
+    }
 }

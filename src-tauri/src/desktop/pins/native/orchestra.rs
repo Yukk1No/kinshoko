@@ -348,6 +348,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     }
 
     /// 取出平台层排着的输入并处理。
+    #[cfg(test)]
     pub fn pump(&mut self, now: Instant) {
         for input in self.shell.pump() {
             self.input(input, now);

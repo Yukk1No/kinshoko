@@ -11,6 +11,7 @@ use pin_shell::windows::WinShell;
 use tauri::AppHandle;
 
 use super::courier::{self, Job};
+use super::inbox::{Event, Inbox};
 use super::orchestra::Submit;
 use super::{Orchestra, RenderThread};
 use crate::desktop::{lock, state};
@@ -22,11 +23,13 @@ pub(super) type Native = Orchestra<WinShell, RenderThread>;
 
 thread_local! {
     static NATIVE: RefCell<Option<Native>> = const { RefCell::new(None) };
+    static INBOX: RefCell<Option<Arc<Inbox>>> = const { RefCell::new(None) };
     static EXITING: Cell<bool> = const { Cell::new(false) };
 }
 
 pub(in crate::desktop) fn shutdown() {
     EXITING.set(true);
+    INBOX.take();
     let native = NATIVE.with(|slot| slot.borrow_mut().take());
     drop(native);
     super::publish(Default::default());
@@ -66,15 +69,27 @@ pub fn with_existing(app: &AppHandle, f: impl FnOnce(&mut Native)) {
     });
 }
 
-/// 取输入与普通通知共用编排，但保留取输入失败的原因，交给跑腿线程报告。
-pub fn pump(app: &AppHandle) -> Result<bool, String> {
-    let mut pumped = false;
-    with(app, false, |o| {
-        o.pump(Instant::now());
-        pumped = true;
+fn current() -> Option<Arc<Inbox>> {
+    INBOX.with(|cell| cell.borrow().clone())
+}
+
+fn drain(app: &AppHandle) {
+    let Some(inbox) = current() else { return };
+    // Borrow first. A nested message must leave the entire FIFO for the retry.
+    let result = with(app, false, |o| {
+        for event in inbox.take() {
+            let now = Instant::now();
+            match event {
+                Event::Input(input) => o.input(input, now),
+                Event::Render(event) => o.render_event(event, now),
+                Event::Tick(_) => o.tick(now),
+            }
+        }
         Ok(())
-    })?;
-    Ok(pumped)
+    });
+    if result.is_err() {
+        inbox.busy();
+    }
 }
 
 fn with(
@@ -117,30 +132,53 @@ fn with(
         }
         let deadline = if !o.is_empty() {
             o.next_deadline()
-        } else if o.platform().draining_keys() {
-            // No windows remain. Reuse the courier timer until up or expiry.
-            Some(Instant::now() + Duration::from_millis(100))
         } else {
-            *slot = None;
-            None
+            let check = release_check(o.platform().draining_keys(), Instant::now());
+            if check.is_none() {
+                INBOX.take();
+                *slot = None;
+            }
+            check
         };
-        courier::send(app, Job::Deadline(deadline));
+        if let Some(inbox) = current() {
+            inbox.deadline(deadline);
+        }
         result
     })
 }
 
+// No windows remain. Reuse the courier timer until up or expiry.
+pub(super) fn release_check(held: bool, now: Instant) -> Option<Instant> {
+    held.then(|| now + Duration::from_millis(100))
+}
+
 fn build(app: &AppHandle) -> Result<Native, String> {
-    let wake = app.clone();
     let report = app.clone();
     let shell = WinShell::with_hook_events(
-        move |key, trace| courier::send(&wake, Job::Wake(key, trace)),
+        |key, trace| {
+            if let Some(inbox) = current() {
+                while let Some(input) = WinShell::take_pending() {
+                    inbox.push(Event::Input(input), key, trace);
+                }
+            }
+        },
         move |event| courier::send(&report, Job::Hook(event)),
     )
     .map_err(|e| e.to_string())?;
-    let (reader, notifier) = (app.clone(), app.clone());
+    let ui = app.clone();
+    let target = shell.drain_target(move || drain(&ui));
+    let sender = app.clone();
+    let send = move |job| courier::send(&sender, job);
+    let inbox = Inbox::new(move || target.post(), send);
+    let notifier = Arc::downgrade(&inbox);
+    let reader = app.clone();
     let render = RenderThread::start(
         Arc::new(move |pin: &SavedPin, size| read_source(&reader, pin, size)),
-        Arc::new(move |event| courier::send(&notifier, Job::Render(event))),
+        Arc::new(move |event| {
+            if let Some(inbox) = notifier.upgrade() {
+                inbox.render(event);
+            }
+        }),
     );
     let keys = lock(&state(app).menu).keys.clone();
     let mut o = Orchestra::with_menu_keys(shell, render, keys);
@@ -171,6 +209,7 @@ fn build(app: &AppHandle) -> Result<Native, String> {
             );
         });
     }
+    INBOX.set(Some(inbox));
     Ok(o)
 }
 
