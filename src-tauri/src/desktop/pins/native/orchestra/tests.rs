@@ -513,7 +513,11 @@ fn escape_asks_the_app_to_close_and_close_tears_down_after_the_renderer() {
     let stamp = r.o.menu_keys.stamp(r.now);
     assert_eq!(
         r.o.take_effects(),
-        [Effect::CloseRequested("marker".into(), Trace::default(), stamp)]
+        [Effect::CloseRequested(
+            "marker".into(),
+            Trace::default(),
+            stamp
+        )]
     );
     r.o.close("marker", Default::default());
     assert_eq!(r.o.render().calls, [RCall::Detach(A)]);
