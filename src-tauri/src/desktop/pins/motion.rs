@@ -1,6 +1,8 @@
 //! 推给原生钉图的帧、提示与关闭。
 
 use super::*;
+use std::sync::atomic::AtomicBool;
+use std::sync::{Arc, Weak};
 
 /// 推给原生钉图（[`native`]）的一帧：钉图状态、内容要到哪、外观。会查资料库，不要持有锁调用。
 /// `geometry`：应用壳改了几何（[`show`]）；为假时只刷新外观（[`refresh`]）。
@@ -89,23 +91,75 @@ pub(super) fn content_of(app: &AppHandle, pin: &str) -> Option<ScreenRect> {
 
 pub(super) fn mark_closing(app: &AppHandle, pin: &str, trace: pin_shell::trace::Trace) {
     if let Some(record) = lock(&state(app).pins).get_mut(pin) {
-        if !record.closing {
-            record.close_trace = trace;
-        }
-        record.closing = true;
-        record.cancel_open.store(true, Ordering::Release);
+        mark_record(record, trace);
     }
+}
+
+fn mark_record(record: &mut PinRecord, trace: pin_shell::trace::Trace) {
+    if !record.closing {
+        record.close_trace = trace;
+    }
+    record.closing = true;
+    record.cancel_open.store(true, Ordering::Release);
+}
+
+struct KeyClose {
+    stamp: pin_shell::KeyStamp,
+    owner: Weak<AtomicBool>,
+}
+
+impl KeyClose {
+    fn valid(&self, record: &PinRecord, gate: &pin_shell::MenuKeyGate, now: Instant) -> bool {
+        !record.closing
+            && !record.click_through
+            && self.owner.ptr_eq(&Arc::downgrade(&record.cancel_open))
+            && !record.cancel_open.load(Ordering::Acquire)
+            && self.stamp.valid(gate, now)
+    }
+}
+
+#[cfg(windows)]
+pub(super) fn request_key_close(
+    app: &AppHandle,
+    pin: &str,
+    trace: pin_shell::trace::Trace,
+    stamp: pin_shell::KeyStamp,
+    owner: Weak<AtomicBool>,
+) {
+    commit_close(app, pin, trace, Some(KeyClose { stamp, owner }));
 }
 
 /// 关闭钉图（Esc、菜单、Alt+F4）：先把关闭意图写进桌面上的参考组，窗口动作交给对齐模块。
 /// 在别的线程上调用。
 pub(super) fn request_close(app: &AppHandle, pin: &str, trace: pin_shell::trace::Trace) {
+    commit_close(app, pin, trace, None);
+}
+
+fn commit_close(
+    app: &AppHandle,
+    pin: &str,
+    trace: pin_shell::trace::Trace,
+    key: Option<KeyClose>,
+) {
     use crate::desktop::pin_state::CloseOutcome;
 
     let outcome = crate::library::workspace_session(app).with_visibility(|_| {
-        let outcome = lock(&state(app).store).close(pin, &mut lock(&state(app).history), trace);
+        let mut store = lock(&state(app).store);
+        let mut history = lock(&state(app).history);
+        let mut pins = lock(&state(app).pins);
+        if let Some(key) = key {
+            let gate = lock(&state(app).menu).keys.clone();
+            let now = Instant::now();
+            if !pins.get(pin).is_some_and(|r| key.valid(r, &gate, now)) {
+                trace.mark(pin_shell::trace::Step::CloseStale);
+                return CloseOutcome::Missing;
+            }
+        }
+        let outcome = store.close(pin, &mut history, trace);
         if matches!(outcome, CloseOutcome::Changed { .. }) {
-            mark_closing(app, pin, trace);
+            if let Some(record) = pins.get_mut(pin) {
+                mark_record(record, trace);
+            }
             state(app).dirty.store(true, Ordering::Relaxed);
         }
         outcome
@@ -158,4 +212,48 @@ pub(in crate::desktop) fn dismiss(app: &AppHandle, pin: &str) {
 /// 钉图没了，但没有关闭动作要做（打开失败，或原生窗口已经关上）。状态留着，下次启动恢复。
 pub(super) fn closed(app: &AppHandle, pin: &str) {
     retire(app, pin);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn courier_rechecks_deadline_menu_and_record_after_waiting_for_the_store() {
+        let gate = pin_shell::MenuKeyGate::default();
+        let now = Instant::now();
+        let mut record = PinRecord {
+            capture_id: None,
+            closing: false,
+            cancel_open: Arc::new(AtomicBool::new(false)),
+            watching: false,
+            close_trace: Default::default(),
+            content: ScreenRect {
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1,
+            },
+            click_through: false,
+            shown: true,
+        };
+        let key = KeyClose {
+            stamp: gate.stamp(now),
+            owner: Arc::downgrade(&record.cancel_open),
+        };
+        assert!(key.valid(&record, &gate, now));
+        let late = now + std::time::Duration::from_secs(1);
+        assert!(!key.valid(&record, &gate, late));
+        record.click_through = true;
+        assert!(!key.valid(&record, &gate, now));
+        record.click_through = false;
+        drop(gate.open());
+        assert!(!key.valid(&record, &gate, now));
+        let key = KeyClose {
+            stamp: gate.stamp(now),
+            ..key
+        };
+        record.cancel_open = Arc::new(AtomicBool::new(false));
+        assert!(!key.valid(&record, &gate, now));
+    }
 }

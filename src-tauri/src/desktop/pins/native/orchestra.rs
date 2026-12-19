@@ -78,7 +78,7 @@ pub enum Effect {
     /// 钉图第一次显示出来。
     Shown(String),
     /// 画师要关掉它（Esc）：走应用的关闭流程，流程里再调 [`Orchestra::close`]。
-    CloseRequested(String, Trace),
+    CloseRequested(String, Trace, pin_shell::KeyStamp),
     /// 钉图的窗口已关。
     Closed(String),
     /// 第一帧之前读不到图或画不上：钉图已在收掉，应用收掉本次运行的记录，状态留到下次启动。
@@ -102,7 +102,7 @@ impl Effect {
             Self::Warn(..) => None,
             Self::Saved(update) => Some(&update.pin),
             Self::Menu { pin, .. }
-            | Self::CloseRequested(pin, _)
+            | Self::CloseRequested(pin, ..)
             | Self::Released(pin)
             | Self::Failed(pin)
             | Self::Closed(pin)
@@ -551,9 +551,10 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 shift,
                 repeat,
                 trace,
+                stamp,
             } => {
                 trace.mark(Step::Drained);
-                self.key(pin, key, shift, repeat, trace)
+                self.key(pin, key, shift, repeat, trace, stamp)
             }
             PinInput::DisplaysChanged => {
                 self.screens = to_screens(self.shell.displays());

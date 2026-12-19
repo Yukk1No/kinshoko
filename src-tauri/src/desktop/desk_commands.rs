@@ -44,7 +44,12 @@ pub(super) fn with_desk<T>(
     let mut store = lock(&state(app).store);
     let desk = store.desk();
     let mut history = lock(&state(app).history);
+    let previous = desk.group().map(|g| g.id.clone());
     let result = f(desk, &mut history);
+    if desk.group().map(|g| g.id.as_str()) != previous.as_deref() {
+        // Invalidate before releasing the store, even if window alignment is delayed.
+        lock(&state(app).menu).keys.invalidate();
+    }
     // 失败回滚后可能留着要重写的（例如并入时删掉的那组放回了内存）：交给后台线程与退出前的落盘。
     if desk.is_dirty() {
         mark_dirty(app);

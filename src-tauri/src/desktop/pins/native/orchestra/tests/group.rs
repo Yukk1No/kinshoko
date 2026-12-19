@@ -175,6 +175,7 @@ fn the_menu_arms_one_group_drag_and_escape_cancels_it_without_closing() {
         key: Key::Escape,
         shift: false,
         repeat: true,
+        stamp: r.o.menu_keys.stamp(r.now),
         trace: Default::default(),
     });
     assert_eq!(r.outlined(), (false, false));
@@ -294,5 +295,9 @@ fn seven_rejected_wakes_preserve_detach_and_fresh_turn_but_not_old_escape() {
     assert!(!r.o.pins.contains_key(&B));
     assert_eq!(r.o.pins[&A].pin.placement.rotation, 1);
     let effects = r.o.take_effects();
-    assert!(!effects.iter().any(|e| matches!(e, Effect::CloseRequested(..))));
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::CloseRequested(..)))
+    );
 }

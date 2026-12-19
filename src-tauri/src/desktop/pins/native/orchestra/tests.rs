@@ -190,6 +190,7 @@ impl Rig {
             key,
             shift,
             repeat: false,
+            stamp: self.o.menu_keys.stamp(self.now),
             trace: Default::default(),
         });
     }
@@ -506,17 +507,13 @@ fn a_stale_load_is_ignored() {
 #[test]
 fn escape_asks_the_app_to_close_and_close_tears_down_after_the_renderer() {
     let mut r = Rig::shown();
-    r.o.shell().push(PinInput::Key {
-        pin: A,
-        key: Key::Escape,
-        shift: false,
-        repeat: false,
-        trace: Default::default(),
-    });
+    let esc = r.shortcut(Key::Escape);
+    r.o.shell().push(esc);
     r.o.pump(r.now);
+    let stamp = r.o.menu_keys.stamp(r.now);
     assert_eq!(
         r.o.take_effects(),
-        [Effect::CloseRequested("marker".into(), Default::default())]
+        [Effect::CloseRequested("marker".into(), Trace::default(), stamp)]
     );
     r.o.close("marker", Default::default());
     assert_eq!(r.o.render().calls, [RCall::Detach(A)]);
@@ -757,5 +754,9 @@ fn a_menu_cycle_click_through_and_a_new_instance_invalidate_shortcuts() {
         .unwrap();
     r.input(old);
     let effects = r.o.take_effects();
-    assert!(!effects.iter().any(|e| matches!(e, Effect::CloseRequested(..))));
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::CloseRequested(..)))
+    );
 }
