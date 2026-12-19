@@ -1,8 +1,9 @@
 // Width synchronization, hold/settle reflow scheduling, scroll anchor restoration, and FLIP animations.
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useState } from "react";
 import type { MutableRefObject } from "react";
 import { flushSync } from "react-dom";
+import { remeasureScrollbar } from "../../ui/scroll/engine";
 import { reducedNow } from "../../ui/reducedMotion";
 import { doubleClickSettings } from "./doubleClick";
 import { captureAnchor, resolveAnchor, zoomScrollTop, type Anchor, type Layout } from "./layout";
@@ -26,8 +27,6 @@ export type ReflowState = {
   activeTiming: ScheduledEntry | null;
   slideMotion: WallSlide | null;
   trayMotion: { flights: ReadonlySet<string> } | null;
-  layoutWidth: number;
-  clickHoldUntil: number;
   clickHoldTimer: number;
 };
 
@@ -48,8 +47,6 @@ export function createReflowState(): ReflowState {
     activeTiming: null,
     slideMotion: null,
     trayMotion: null,
-    layoutWidth: 0,
-    clickHoldUntil: 0,
     clickHoldTimer: 0,
   };
 }
@@ -75,6 +72,7 @@ export function useWallReflow({
   liveRef,
   syncMount,
   holdReflow,
+  inset,
   settle,
   animateReflow,
 }: {
@@ -84,18 +82,11 @@ export function useWallReflow({
   liveRef: MutableRefObject<LiveGeometry>;
   syncMount: (el: HTMLElement) => void;
   holdReflow: boolean;
+  inset: number;
   settle: WallSlide | null;
   animateReflow: boolean;
 }) {
-  const [size, setSize] = useState({ width: 0, height: 0 });
-  const viewportHeightRef = useRef(0);
-  const holdingRef = useRef(holdReflow || !!settle);
-  holdingRef.current = holdReflow || !!settle;
-  const holdReflowOnlyRef = useRef(holdReflow);
-  holdReflowOnlyRef.current = holdReflow;
-  /** 面板滑动中（不是拖动面板边缘）：墙已按终点宽度排好，中途只变宽的尺寸报告没有要同步的。 */
-  const slidingRef = useRef(false);
-  slidingRef.current = !!settle && !holdReflow;
+  const [size, setSize] = useState({ width: 0, height: 0, inset });
 
   useEffect(() => {
     const reflow = reflowRef.current;
@@ -156,68 +147,58 @@ export function useWallReflow({
     [scrollerRef, reflowRef, liveRef],
   );
 
-  const syncWidthRef = useRef<() => void>(() => {});
+  // 侧栏平移时宽度已到终点。只有详情面板开合需要预估，过渡结束后按实测宽度校正。
+  const sync = useEffectEvent((slide: WallSlide | null = null) => {
+    const el = scrollerRef.current;
+    if (!el) return;
+    const reflow = reflowRef.current;
+    const held = holdReflow || (!slide && reflow.clickHoldTimer);
+    if (!held || !size.width) {
+      // 面板和墙相加后才取整，避免反向时差一个像素。途中开合侧栏，只改之前算好的终点。
+      const width = slide
+        ? Math.round(el.getBoundingClientRect().width + slide.by)
+        : settle && size.width
+          ? size.width + size.inset - inset
+          : el.clientWidth;
+      const height = el.clientHeight;
+      if (width !== size.width) {
+        const shifted = inset !== size.inset;
+        if (shifted) remeasureScrollbar(el, "instant");
+        prepareReflow(true, shifted);
+        reflow.slideMotion = slide;
+      }
+      if (width !== size.width || height !== size.height || inset !== size.inset) setSize({ width, height, inset });
+    }
+    viewportRef.current.scrollTop = el.scrollTop;
+    syncMount(el);
+  });
+
+  // 拖动结束时若详情还在过渡，等它停下再量，不能把起步时的变化量加两遍。
+  const still = !settle && (!holdReflow || !size.width);
+  useLayoutEffect(() => {
+    if (still || settle) sync(settle);
+  }, [still, settle]);
+
+  const resize = useEffectEvent((el: HTMLElement) => {
+    const widthOnly = el.clientHeight === size.height && el.scrollTop === viewportRef.current.scrollTop;
+    if (widthOnly && settle && !holdReflow && inset === size.inset) return;
+    flushSync(sync);
+  });
   useLayoutEffect(() => {
     const el = scrollerRef.current;
     if (!el) return;
-    const sync = () => {
-      const reflow = reflowRef.current;
-      const held = holdingRef.current || performance.now() < reflow.clickHoldUntil;
-      const w = el.clientWidth;
-      const h = el.clientHeight;
-      if ((!held || !reflow.layoutWidth) && (w !== reflow.layoutWidth || h !== viewportHeightRef.current)) {
-        if (w !== reflow.layoutWidth) prepareReflow(true);
-        reflow.layoutWidth = w;
-        viewportHeightRef.current = h;
-        setSize((prev) => (prev.width === w && prev.height === h ? prev : { width: w, height: h }));
-      }
-      viewportRef.current.scrollTop = el.scrollTop;
-      syncMount(el);
-    };
-    syncWidthRef.current = sync;
-    sync();
-    // 面板滑动的每一帧都报一次尺寸：高度没变、滚动也已同步过（onScroll 与 sync 都记在 viewportRef）时，
-    // sync 既不重排（宽度被 settle 压着）也不改挂载窗口，跳过这次同步提交。高度或滚动变了照常同步；
-    // 结束时由 still 那一步按实际宽度校正。高度只比上一次报告时的值，不碰 layoutWidth 与 viewportHeightRef：
-    // 它们在压着时故意不跟，结束校正靠它们。
-    let seenHeight = el.clientHeight;
-    const ro = new ResizeObserver(() => {
-      const height = el.clientHeight;
-      const widthOnly = height === seenHeight && el.scrollTop === viewportRef.current.scrollTop;
-      seenHeight = height;
-      if (widthOnly && slidingRef.current) return;
-      flushSync(sync);
-    });
+    const ro = new ResizeObserver(() => resize(el));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [scrollerRef, reflowRef, viewportRef, prepareReflow, syncMount]);
-
-  useLayoutEffect(() => {
-    const el = scrollerRef.current;
-    const reflow = reflowRef.current;
-    if (!settle || holdReflowOnlyRef.current || !el || !reflow.layoutWidth) return;
-    const target = Math.round(el.clientWidth + settle.by);
-    if (target <= 0 || target === reflow.layoutWidth) return;
-    prepareReflow(true, settle.moveAsUnit);
-    reflow.slideMotion = settle;
-    reflow.layoutWidth = target;
-    setSize((prev) => ({ width: target, height: prev.height || el.clientHeight }));
-  }, [settle, scrollerRef, reflowRef, prepareReflow]);
-
-  const still = !holdReflow && !settle;
-  useLayoutEffect(() => {
-    if (still) syncWidthRef.current();
-  }, [still]);
+  }, [scrollerRef]);
 
   const holdForDoubleClick = useCallback(() => {
     const reflow = reflowRef.current;
-    const wait = doubleClickSettings().intervalMs;
-    reflow.clickHoldUntil = performance.now() + wait;
     clearTimeout(reflow.clickHoldTimer);
     reflow.clickHoldTimer = window.setTimeout(() => {
-      reflow.clickHoldUntil = 0;
-      if (!holdingRef.current) syncWidthRef.current();
-    }, wait);
+      reflow.clickHoldTimer = 0;
+      sync();
+    }, doubleClickSettings().intervalMs);
   }, [reflowRef]);
 
   const applyAfterLayout = useCallback(
@@ -283,7 +264,7 @@ export function useWallReflow({
       const from = reflow.beforeReflow;
       const scheduled = reflow.activeTiming;
       const fromBoxes = reflow.beforeBoxes;
-      const slide = reflow.slideMotion;
+      const slide = reflow.slideMotion?.motion;
       const trayed = reflow.trayMotion;
       reflow.trayMotion = null;
       reflow.slideMotion = null;
@@ -309,9 +290,9 @@ export function useWallReflow({
       syncMount(el);
       onPostSync?.(el);
 
-      const timing: KeyframeAnimationOptions = slide
-        ? { duration: slide.duration, easing: slide.easing }
-        : scheduled
+      const timing: KeyframeAnimationOptions =
+        slide?.effect?.getTiming() ??
+        (scheduled
           ? {
               duration: scheduled.duration,
               delay: Math.max(0, scheduled.at + scheduled.delay - performance.now()),
@@ -320,7 +301,7 @@ export function useWallReflow({
             }
           : trayed
             ? { duration: tokenMs("--t-slow"), easing: tokenEasing("--ease") }
-            : { duration: 200, easing: "cubic-bezier(0.2,0.8,0.2,1)" };
+            : { duration: 200, easing: "cubic-bezier(0.2,0.8,0.2,1)" });
       const flight: KeyframeAnimationOptions | null = trayed ? { ...timing, easing: tokenEasing("--spring") } : null;
 
       if ((from.size || fromBoxes) && !reducedNow()) {

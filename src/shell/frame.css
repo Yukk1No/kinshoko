@@ -51,6 +51,15 @@
   min-height: 0;
   container: main / inline-size;
 }
+/* 右沿的投影在裁切外；跟着主区滑过侧栏的左沿仍用纸本身的投影。 */
+.main-shadow {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  margin-left: var(--sidebar-offset);
+  border-radius: var(--r);
+  box-shadow: var(--sheet-lift);
+}
 /* 左边那张纸：256 = 纸 + 右边 8 px 桌面（#608）。宽度由工作区算好写在 .app-body 的 --sidebar-width 上，
    平时 256，窄时按余量与详情面板一起让到 200；收起时留着收起前的宽度，由主区盖住它
    （src/workspace/useWorkspacePanes.ts）。还没有图库时没有这个变量，取 256。 */

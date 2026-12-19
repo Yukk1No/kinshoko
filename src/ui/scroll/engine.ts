@@ -171,10 +171,11 @@ function onResize(entries: ResizeObserverEntry[]) {
   wake();
 }
 
-/** 视口的内容变了而观察器看不到时（受控 textarea 由外部换了值），让它下一帧重量。没挂滑块的视口忽略。 */
-export function remeasureScrollbar(viewport: HTMLElement) {
+/** 下一帧重算滑块。视口随整块面板移动时，长度和行程也直接到位，避免逐帧改布局。 */
+export function remeasureScrollbar(viewport: HTMLElement, mode?: "instant") {
   const area = areas.get(viewport);
   if (!area) return;
+  if (mode === "instant") area.length = null;
   area.dirty = true;
   wake();
 }

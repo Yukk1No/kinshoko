@@ -1,5 +1,4 @@
-// 面板开合（settle，侧栏与详情面板同一条路）：过渡一开始就按终点宽度重排，主区平移时整面墙一起走，单独开合详情时卡片按面板节奏移动；
-// 进行中容器逐帧变宽不再重排，结束时宽度与终点相符就不再排。
+// 侧栏直接改变墙宽、整面平移。详情面板按开合终点重排一次，单独开合时卡片跟着面板的节奏移动。
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
@@ -62,15 +61,15 @@ const props = {
   viewerOpen: false,
 };
 
-async function setup() {
-  const view = render(<Wall {...props} />);
+async function setup(inset = 0) {
+  const view = render(<Wall {...props} inset={inset} />);
   await screen.findAllByRole("img");
   const wall = document.querySelector<HTMLElement>(".wall")!;
   wall.scrollTop = 2000;
   fireEvent.scroll(wall);
   motions = [];
-  const slide = (settle: PanelSlide | null, holdReflow = false) =>
-    view.rerender(<Wall {...props} settle={settle} holdReflow={holdReflow} />);
+  const slide = (settle: PanelSlide | null, holdReflow = false, nextInset = inset) =>
+    view.rerender(<Wall {...props} settle={settle} holdReflow={holdReflow} inset={nextInset} />);
   return { wall, slide };
 }
 
@@ -84,7 +83,13 @@ const placement = () =>
   [...document.querySelectorAll<HTMLElement>(".wall .card")].map((node) =>
     [node.dataset.id, node.style.left, node.style.top, node.style.width].join(" "),
   );
-const collapse: PanelSlide = { by: 256, duration: 260, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", startTime: 1234 };
+const easing = "cubic-bezier(0.2, 0.8, 0.2, 1)";
+const panel = (by: number, duration = 260, startTime = 1234): PanelSlide => {
+  const motion = document.createElement("aside").animate([], { duration, easing });
+  motion.startTime = startTime;
+  return { by, motion };
+};
+const collapse = panel(256);
 
 it("面板一开始滑就按终点宽度重排，进行中与结束时都不再排", async () => {
   const { slide } = await setup();
@@ -99,17 +104,14 @@ it("面板一开始滑就按终点宽度重排，进行中与结束时都不再�
 });
 
 it("主区整体滑动时卡片直接就位，不从旧列飞过相邻图片，中途反向也一样", async () => {
-  const { slide } = await setup();
+  const { slide } = await setup(256);
   const before = placement();
-  const together = { ...collapse, moveAsUnit: true };
-  slide(together);
-  const settled = placement();
-  expect(settled).not.toEqual(before);
-  resize(1128);
-  expect(placement()).toEqual(settled);
-  slide({ ...together, by: -128 });
+  const change = (inset: number) => slide(null, false, inset);
+  change(0);
+  resize(1256);
+  expect(placement()).not.toEqual(before);
+  change(256);
   resize(1000);
-  slide(null);
   expect(placement()).toEqual(before);
   expect(motions).toHaveLength(0);
 });
@@ -146,7 +148,7 @@ it("结束时宽度与终点不符，按实际宽度再排一次", async () => {
   expect(placement()).not.toEqual(settled);
 });
 
-const expand: PanelSlide = { by: -320, duration: 260, easing: "cubic-bezier(0.2, 0.8, 0.2, 1)", startTime: 1234 };
+const expand = panel(-320);
 
 it("详情面板打开（墙变窄）：一开始就按终点宽度排，进行中与结束时都不再排", async () => {
   const { slide } = await setup();
@@ -172,7 +174,7 @@ it("中途反向：从当前位置按新过渡排回新的终点，只重排这�
   resize(840);
   motions = [];
   // 面板从 160 退回 0：墙现在 840，终点 1000。
-  slide({ ...expand, by: 160, duration: 130, startTime: 1300 });
+  slide(panel(160, 130, 1300));
   expect(placement()).toEqual(before);
   expect(first.every((motion) => motion.cancel.mock.calls.length === 1)).toBe(true);
   expect(motions.length).toBeGreaterThan(0);
@@ -188,15 +190,48 @@ it("中途反向：从当前位置按新过渡排回新的终点，只重排这�
   expect(motions.length).toBe(back);
 });
 
-it("两个面板一起滑时第二个开始不重复排", async () => {
-  const { slide } = await setup();
-  slide(expand);
-  const settled = placement(),
-    started = motions.length;
-  // 同一帧里第二个面板的 transitionrun：算出的终点相同。
-  slide({ ...expand });
+it("左右同时让位时按合计宽度排一次，不测卡片、不起单图动画", async () => {
+  const { slide } = await setup(256);
+  const before = placement();
+  const read = vi.mocked(HTMLElement.prototype.getBoundingClientRect);
+  read.mockClear();
+  width = 1256;
+  slide(expand, false, 0);
+  const settled = placement();
+  expect(settled).not.toEqual(before);
+  for (const next of [1160, 1020, 936]) resize(next);
+  slide(null, false, 0);
   expect(placement()).toEqual(settled);
-  expect(motions.length).toBe(started);
+  expect(read.mock.contexts.some((node) => (node as HTMLElement).hasAttribute("data-wall-item"))).toBe(false);
+  expect(motions).toEqual([]);
+});
+
+it("详情打开到一半时收起侧栏，按新的终点排并取消旧的卡片动画", async () => {
+  const { slide } = await setup(256);
+  slide(expand);
+  const first = [...motions];
+  expect(first.length).toBeGreaterThan(0);
+  resize(840);
+  slide(expand, false, 0);
+  resize(1096);
+  const settled = placement();
+  expect(first.every((motion) => motion.cancel.mock.calls.length === 1)).toBe(true);
+  resize(936);
+  slide(null, false, 0);
+  expect(placement()).toEqual(settled);
+  expect(motions).toHaveLength(first.length);
+});
+
+it("面板反向时先加上剩余的亚像素宽度再取整，停下时不补动画", async () => {
+  const { wall, slide } = await setup();
+  vi.spyOn(wall, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 999.6, 800));
+  slide({ ...collapse, by: 100.6 });
+  const settled = placement();
+  const started = motions.length;
+  resize(1100);
+  slide(null);
+  expect(placement()).toEqual(settled);
+  expect(motions).toHaveLength(started);
 });
 
 it("拖动面板边缘（holdReflow）期间另一个面板的 slide 不触发重排，松手后等它结束才按实际宽度排一次", async () => {
@@ -253,7 +288,7 @@ describe("面板滑动中不做白工（Orca #193）", () => {
       const node = document.querySelector<HTMLElement>(`.wall [data-id="${motion.id}"]`);
       if (node?.dataset.wallItem === undefined) continue;
       expect(visible.has(node)).toBe(true);
-      expect(motion.animation.effect.getTiming()).toMatchObject({ duration: 260, easing: expand.easing });
+      expect(motion.animation.effect.getTiming()).toMatchObject({ duration: 260, easing });
       expect(motion.animation.startTime).toBe(1234);
     }
   });

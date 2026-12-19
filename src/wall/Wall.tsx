@@ -70,6 +70,7 @@ export function Wall({
   reloadKey,
   safeMode = true,
   holdReflow = false,
+  inset = 0,
   settle = null,
   selected,
   onSelectionChange,
@@ -471,6 +472,7 @@ export function Wall({
         onDensityPreview={onDensityPreview}
         onDensityCommit={onDensityCommit}
         holdReflow={holdReflow}
+        inset={inset}
         settle={settle}
         hasMore={cursor !== null}
         nearEndOffset={OVERSCAN * 2}

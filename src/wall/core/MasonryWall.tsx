@@ -65,6 +65,7 @@ export function MasonryWall<T extends WallItem>({
   onDensityPreview,
   onDensityCommit,
   holdReflow = false,
+  inset = 0,
   settle = null,
   animateReflow = true,
   smoothWheel = true,
@@ -181,6 +182,7 @@ export function MasonryWall<T extends WallItem>({
     liveRef: liveGeometryRef,
     syncMount: syncMountStable,
     holdReflow,
+    inset,
     settle,
     animateReflow,
   });

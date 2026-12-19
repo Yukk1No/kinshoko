@@ -118,7 +118,7 @@
 }
 
 .app-body:has(.viewer-flight[data-dim]) > :is(.sidebar-slot, .inspector)::after,
-.app-body:has(.viewer-flight[data-dim]) > .app-main > .topbar::after {
+.app-body:has(.viewer-flight[data-dim]) .app-main > .topbar::after {
   opacity: 0.6;
 }
 

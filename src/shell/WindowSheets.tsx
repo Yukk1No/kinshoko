@@ -1,4 +1,4 @@
-import type { HTMLAttributes, Ref } from "react";
+import type { CSSProperties, HTMLAttributes, ReactNode, Ref } from "react";
 
 /**
  * 窗口外壳的桌面与纸（design/ui-system/main-window-material.md“桌面与纸”）。
@@ -40,28 +40,29 @@ export function SideSheet({
   ...props
 }: Omit<HTMLAttributes<HTMLElement>, "className" | "aria-hidden" | "inert"> & {
   ref?: Ref<HTMLElement>;
-  collapse?: { open: boolean; floating?: boolean; spaceRef?: Ref<HTMLDivElement> };
+  collapse?: { open: boolean; floating?: boolean };
 }) {
-  if (!collapse) {
-    return (
-      <aside {...props} className="side-sheet pane">
-        {children}
-      </aside>
-    );
-  }
+  const collapsed = collapse && !collapse.open;
   return (
-    <>
-      <aside
-        {...props}
-        className="side-sheet sidebar-slot pane"
-        data-collapsed={!collapse.open}
-        data-float={collapse.floating || undefined}
-        aria-hidden={!collapse.open}
-        inert={!collapse.open}
-      >
-        {children}
-      </aside>
-      <div className="sidebar-space" aria-hidden="true" ref={collapse.spaceRef} />
-    </>
+    <aside
+      {...props}
+      className={collapse ? "side-sheet sidebar-slot pane" : "side-sheet pane"}
+      data-collapsed={collapsed}
+      data-float={collapse?.floating || undefined}
+      aria-hidden={collapsed}
+      inert={collapsed}
+    >
+      {children}
+    </aside>
+  );
+}
+
+export function SlidingMain({ inset, children }: { inset: number; children: ReactNode }) {
+  return (
+    <div className="main-shadow" style={{ "--sidebar-offset": `${inset}px` } as CSSProperties}>
+      <div className="main-clip">
+        <main className="app-main main">{children}</main>
+      </div>
+    </div>
   );
 }

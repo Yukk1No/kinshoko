@@ -328,7 +328,8 @@ describe("共用图片墙契约：虚拟挂载、#713 节点复用、多段与�
     expect(document.querySelector<HTMLElement>('[data-wall-item="m-50"]')!.style.width).toBe(widthBefore);
 
     // settle 打开时直接按终点宽度排。
-    const slide: WallSlide = { by: 100, duration: 200, easing: "ease", startTime: null };
+    vi.spyOn(wall, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, width, 800));
+    const slide: WallSlide = { by: 100, motion: wall.animate([], { duration: 200, easing: "ease" }) };
     rerender(
       <MasonryWall
         items={items}

@@ -10,7 +10,7 @@ import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { type ImportControl } from "../library/ImportMenu";
 import { fitPanes, floatingInspectorWidth, inspectorFloats, isNarrow } from "../shell/paneFit";
-import { SheetDesk } from "../shell/WindowSheets";
+import { SheetDesk, SlidingMain } from "../shell/WindowSheets";
 import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
@@ -211,7 +211,7 @@ export function LibraryWorkspace({
   });
   const { selectionLibrary, selectedCards, inspected, panelIds, inspectorOpen, drag, toggleInspector, openSources } =
     inspector;
-  const { panes, sheetWidth, panelSlide, setSidebarSpace, restoreInspectorFocus } = useWorkspacePanes(
+  const { panes, sheetWidth, panelSlide, restoreInspectorFocus } = useWorkspacePanes(
     inspector,
     appBody,
     host,
@@ -317,7 +317,6 @@ export function LibraryWorkspace({
             section={section}
             paneOpen={paneOpen}
             floating={panes.floating}
-            spaceRef={setSidebarSpace}
             onPaneToggle={onPaneToggle}
             libraryControls={libraryControls}
             status={status}
@@ -333,7 +332,7 @@ export function LibraryWorkspace({
             onScope={enterScope}
             smartFolders={smartFolders.actions}
           />
-          <main className="app-main main">
+          <SlidingMain inset={panes.sidebar}>
             <WorkspaceTopbar
               paneOpen={paneOpen}
               onPaneToggle={onPaneToggle}
@@ -380,6 +379,7 @@ export function LibraryWorkspace({
                 reloadKey={reloadKey}
                 safeMode={safe}
                 holdReflow={drag.resizing}
+                inset={panes.sidebar}
                 settle={panelSlide}
                 selected={selected}
                 frozenSelection={choice.owner}
@@ -482,7 +482,7 @@ export function LibraryWorkspace({
                 wallActions={wallActions}
               />
             </div>
-          </main>
+          </SlidingMain>
           <WorkspaceInspector
             viewKey={actionGate.view}
             viewerId={viewing?.id}

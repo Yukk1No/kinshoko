@@ -19,9 +19,9 @@ function shownDesk(): HTMLElement {
 
 /** 桌面上的纸，依次是标签名与它是哪一张。 */
 function sheets(desk: HTMLElement): string[] {
-  return [...desk.children]
-    .filter((el) => el.matches(".side-sheet, .app-main"))
-    .map((el) => `${el.tagName.toLowerCase()}${el.matches(".side-sheet") ? ".side-sheet" : ".app-main"}`);
+  return [...desk.querySelectorAll(".side-sheet, .app-main")].map(
+    (el) => `${el.tagName.toLowerCase()}${el.matches(".side-sheet") ? ".side-sheet" : ".app-main"}`,
+  );
 }
 
 async function openGroups() {
@@ -76,30 +76,30 @@ describe("收起工作区侧栏（Orca #193）", () => {
     expect(pane.dataset.collapsed).toBe("true");
     expect(pane.hasAttribute("inert")).toBe(true);
     expect(desk.style.getPropertyValue("--sidebar-width")).toBe(width);
-    const space = pane.nextElementSibling!;
-    expect(space.matches(".sidebar-space")).toBe(true);
-    expect(space.nextElementSibling?.matches(".app-main")).toBe(true);
+    const slot = desk.querySelector<HTMLElement>(".main-shadow")!;
+    expect(slot.style.getPropertyValue("--sidebar-offset")).toBe("0px");
+    expect(!!slot.querySelector(".main-clip > .app-main")).toBe(true);
     expect(desk.querySelector(".pane-scrim")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "展开侧栏" }));
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(pane.dataset.collapsed).toBe("false");
     expect(desk.style.getPropertyValue("--sidebar-width")).toBe(width);
+    expect(slot.style.getPropertyValue("--sidebar-offset")).toBe(width);
     const pickers = document.querySelectorAll('[aria-label="打开、新建或管理图库"]');
     expect(pickers).toHaveLength(1);
     expect(pane.contains(pickers[0])).toBe(true);
   });
 
-  it("窄窗口开合与回到并排共用同一张纸和占位，不等宽度动画结束", () => {
+  it("窄窗口开合与回到并排共用同一张纸，不需占位", () => {
     const { container, rerender } = render(<SideSheet collapse={{ open: true, floating: true }} />);
     const aside = container.querySelector("aside")!;
-    const space = aside.nextElementSibling;
     expect(aside.hasAttribute("data-float")).toBe(true);
     rerender(<SideSheet collapse={{ open: false }} />);
     expect(aside.hasAttribute("data-float")).toBe(false);
     expect(aside.hasAttribute("inert")).toBe(true);
     rerender(<SideSheet collapse={{ open: true }} />);
     expect(container.querySelector("aside")).toBe(aside);
-    expect(aside.nextElementSibling).toBe(space);
+    expect(aside.nextElementSibling).toBeNull();
     expect(aside.hasAttribute("inert")).toBe(false);
   });
 

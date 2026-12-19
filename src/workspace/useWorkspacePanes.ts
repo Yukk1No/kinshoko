@@ -36,7 +36,6 @@ export function useWorkspacePanes(
     focusWithin: inspector.inspectorElement,
     restoreFocus: restoreInspectorFocus,
   });
-  const [sidebarSpace, setSidebarSpace] = useState<HTMLElement | null>(null);
   const panes = usePaneFold({
     body: bodyWidth,
     inspector: inspector.inspectorOpen || inspectorTemporarilyHidden ? inspector.panelWidth : 0,
@@ -44,18 +43,13 @@ export function useWorkspacePanes(
     paneOpen,
     onPaneOpen,
   });
-  // 开合只改变主区左边的占位。侧栏整张纸留在原地，收起时仍按上次并排的宽度画。
+  // 主区滑过侧栏，留在原地的纸保持上次并排时的宽度。
   const [sheetWidth, setSheetWidth] = useState(panes.sidebar || SIDEBAR_WIDTH.initial);
   if (panes.sidebar > 0 && panes.sidebar !== sheetWidth) setSheetWidth(panes.sidebar);
-  // 面板开合时图片墙一开始就按终点宽度排，侧栏开合时由主区带着整面墙移动，窄窗口浮出侧栏不改变墙宽。
-  // 窄窗口里两边会一起让位或收回，变化一并算进终点。
-  const panelSlide = usePanelSlide([
-    { element: sidebarSpace, finalWidth: panes.floating ? null : panes.sidebar, moveAsUnit: true },
-    {
-      element: inspector.inspectorElement,
-      finalWidth: inspectorFloating ? null : inspector.inspectorOpen ? inspector.shownWidth : 0,
-    },
-  ]);
+  const panelSlide = usePanelSlide(
+    inspector.inspectorElement,
+    inspectorFloating ? null : inspector.inspectorOpen ? inspector.shownWidth : 0,
+  );
 
-  return { panes, sheetWidth, panelSlide, setSidebarSpace, restoreInspectorFocus };
+  return { panes, sheetWidth, panelSlide, restoreInspectorFocus };
 }

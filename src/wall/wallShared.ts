@@ -141,6 +141,7 @@ export type WallProps = {
   reloadKey: number;
   safeMode?: boolean;
   holdReflow?: boolean;
+  inset?: number;
   settle?: PanelSlide | null;
   selected: ReadonlySet<string>;
   onSelectionChange: (selected: Set<string>) => void;

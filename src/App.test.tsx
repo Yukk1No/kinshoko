@@ -20,11 +20,20 @@ import {
 } from "./App.fixtures";
 import type { Args } from "./test/backend";
 
-/** 宽度变了：工作区与图片墙各自的 ResizeObserver 报告一次。 */
-const reportResize = () =>
-  act(() => {
-    for (const el of document.querySelectorAll(".app-body, .wall")) report(el);
+// 面板开合只改变墙宽，窗口自身不跟着缩窄。
+function mockWallWidth() {
+  let width = 1000;
+  Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return this.classList.contains("wall") ? width : 1600;
+    },
   });
+  return (next: number) => {
+    width = next;
+    act(() => report(document.querySelector(".wall")!));
+  };
+}
 
 describe("主窗口", () => {
   it("查找头部显示真实结果数，图片大小滑块改变布局，导入操作按需展开", async () => {
@@ -131,8 +140,7 @@ describe("主窗口", () => {
   });
 
   it("侧栏开合时图片墙一开始就按终点宽度排好，过渡中与结束时不再重排，并保持阅读偏移", async () => {
-    let available = 1000;
-    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => available });
+    const resize = mockWallWidth();
     // 详情面板按新装的默认关着：这里只看侧栏。
     setInspectorOpen(false);
     backend(library);
@@ -140,37 +148,25 @@ describe("主窗口", () => {
     await screen.findAllByRole("img");
     const wall = document.querySelector<HTMLElement>(".wall")!;
     const card = document.querySelector<HTMLElement>('[data-id="a"]')!;
-    const sidebar = document.querySelector<HTMLElement>(".sidebar-space")!;
-    // 收起前侧栏宽 256：墙最终会宽 256。
-    vi.spyOn(sidebar, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 256, 800));
     wall.scrollTop = 60;
     fireEvent.scroll(wall);
     const offset = parseFloat(card.style.top) - wall.scrollTop;
     const initial = parseFloat(card.style.width);
-    const resize = (next: number) => {
-      available = next;
-      reportResize();
-    };
+    // 只报告终点宽度，没有中间帧或过渡事件。反向也只排一次，不给单图起动画。
+    const animate = vi.spyOn(card, "animate");
     fireEvent.click(screen.getByRole("button", { name: "收起侧栏" }));
-    act(() => {
-      Object.assign(sidebar.animate([], { duration: 260, easing: "ease-out" }), { transitionProperty: "width" });
-      sidebar.dispatchEvent(new TransitionEvent("transitionrun", { propertyName: "width" }));
-    });
-    const settled = parseFloat(card.style.width);
-    expect(settled).toBeGreaterThan(initial);
+    resize(1256);
+    expect(parseFloat(card.style.width)).toBeGreaterThan(initial);
     expect(parseFloat(card.style.top) - wall.scrollTop).toBeCloseTo(offset);
-    for (const next of [1040, 1100, 1180, 1256]) resize(next);
-    expect(parseFloat(card.style.width)).toBe(settled);
-    act(() => {
-      sidebar.dispatchEvent(new TransitionEvent("transitionend", { propertyName: "width" }));
-    });
-    expect(parseFloat(card.style.width)).toBe(settled);
+    fireEvent.click(screen.getByRole("button", { name: "展开侧栏" }));
+    resize(1000);
+    expect(parseFloat(card.style.width)).toBe(initial);
     expect(parseFloat(card.style.top) - wall.scrollTop).toBeCloseTo(offset);
+    expect(animate).not.toHaveBeenCalled();
   });
 
   it("详情面板开合时图片墙一开始就按终点宽度排好，过渡中与结束时不再重排，并保持阅读偏移（#450）", async () => {
-    let available = 1000;
-    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => available });
+    const resize = mockWallWidth();
     vi.stubGlobal("innerWidth", 1600);
     setInspectorOpen(false);
     backend(library);
@@ -179,41 +175,31 @@ describe("主窗口", () => {
     const wall = document.querySelector<HTMLElement>(".wall")!;
     const card = document.querySelector<HTMLElement>('[data-id="a"]')!;
     const inspector = document.querySelector<HTMLElement>(".inspector")!;
-    const sidebar = document.querySelector<HTMLElement>(".sidebar-space")!;
     // 现在详情 0、侧栏 256：详情打开后墙窄 320。
+    vi.spyOn(wall, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, wall.clientWidth, 800));
     vi.spyOn(inspector, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 0, 800));
-    vi.spyOn(sidebar, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 256, 800));
     wall.scrollTop = 60;
     fireEvent.scroll(wall);
     const offset = parseFloat(card.style.top) - wall.scrollTop;
     const initial = parseFloat(card.style.width);
-    const resize = (next: number) => {
-      available = next;
-      reportResize();
-    };
+    // jsdom 不创建 CSS 过渡，模拟点开详情时可读到的那一条。
+    const motion = Object.assign(inspector.animate([], { duration: 260, easing: "ease-out" }), {
+      transitionProperty: "--inspector-open",
+    });
     fireEvent.click(screen.getByRole("button", { name: "显示详情" }));
     await waitFor(() => expect(inspector.getAttribute("data-collapsed")).toBe("false"));
-    // 过渡开始之前，墙还是原来的布局。
-    expect(parseFloat(card.style.width)).toBe(initial);
-    act(() => {
-      Object.assign(inspector.animate([], { duration: 260, easing: "ease-out" }), { transitionProperty: "width" });
-      inspector.dispatchEvent(new TransitionEvent("transitionrun", { propertyName: "width" }));
-    });
     const settled = parseFloat(card.style.width);
     expect(settled).toBeLessThan(initial);
     expect(parseFloat(card.style.top) - wall.scrollTop).toBeCloseTo(offset);
     for (const next of [960, 880, 760, 680]) resize(next);
     expect(parseFloat(card.style.width)).toBe(settled);
-    act(() => {
-      inspector.dispatchEvent(new TransitionEvent("transitionend", { propertyName: "width" }));
-    });
+    await act(async () => motion.finish());
     expect(parseFloat(card.style.width)).toBe(settled);
     expect(parseFloat(card.style.top) - wall.scrollTop).toBeCloseTo(offset);
   });
 
   it("拖动详情面板边缘时图片墙不逐帧重排，松手后重排一次（#157）", async () => {
-    let available = 1000;
-    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => available });
+    const resize = mockWallWidth();
     vi.stubGlobal("innerWidth", 1600);
     backend(library);
     render(<App />);
@@ -226,8 +212,7 @@ describe("主窗口", () => {
     fireEvent.pointerDown(handle, { clientX: 1000, button: 0, pointerId: 1 });
     for (const x of [980, 940, 900]) {
       fireEvent.pointerMove(handle, { clientX: x, pointerId: 1 });
-      available = 1000 - (1000 - x);
-      reportResize();
+      resize(x);
       expect(card.style.width).toBe(initial);
     }
     fireEvent.pointerUp(handle, { clientX: 900, pointerId: 1 });

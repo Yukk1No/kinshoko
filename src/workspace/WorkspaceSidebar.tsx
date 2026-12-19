@@ -17,7 +17,6 @@ export function WorkspaceSidebar({
   section,
   paneOpen,
   floating,
-  spaceRef,
   onPaneToggle,
   libraryControls,
   status,
@@ -37,8 +36,6 @@ export function WorkspaceSidebar({
   paneOpen: boolean;
   /** 窄窗口里侧栏浮在主区上（paneFit）；Esc 收回。 */
   floating?: boolean;
-  /** 侧栏占位，主窗口据此看它的宽度过渡，过渡中图片墙不逐帧重排。 */
-  spaceRef?: (element: HTMLElement | null) => void;
   onPaneToggle: () => void;
   libraryControls: ReactNode;
   status: WorkspaceStatus | null;
@@ -60,7 +57,7 @@ export function WorkspaceSidebar({
   const sectionName = section === "groups" ? t("pane.groups") : t("pane.captures");
   return (
     <SideSheet
-      collapse={{ open: paneOpen, floating, spaceRef }}
+      collapse={{ open: paneOpen, floating }}
       aria-label={
         section === "browse" ? t("pane.folders") : section === "groups" ? t("pane.groups") : t("pane.capturesLabel")
       }

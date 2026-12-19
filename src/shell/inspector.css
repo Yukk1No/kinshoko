@@ -1,20 +1,22 @@
 /* 详情面板（右边的纸）：头部、属性表、标签与备注、没选图片时的占位。宽度写在 :root 的 --inspector-width 上。 */
-/* 宽度由主窗口写在 :root 的 --inspector-width 上（#157，280–560，默认 320）；头部与内容区按它定宽，开合过渡中不跟着挤。 */
-/* 320 = 左边 8 px 桌面 + 纸（#608），图片墙的宽度因此与没有桌面时相同。 */
+/* 只过渡开合比例。两栏在窄窗口里互相让宽时直接到位，不再带着主区逐帧改宽。 */
+@property --inspector-open {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 1;
+}
+
 .inspector {
-  width: calc(var(--inspector-width, 320px) - var(--sheet-gap));
+  width: calc((var(--inspector-width, 320px) - var(--sheet-gap)) * var(--inspector-open));
   flex: none;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  margin-left: var(--sheet-gap);
-  transition:
-    width var(--t-slow) var(--ease),
-    margin var(--t-slow) var(--ease);
+  margin-left: calc(var(--sheet-gap) * var(--inspector-open));
+  transition: --inspector-open var(--t-slow) var(--ease);
 }
 .inspector[data-collapsed="true"] {
-  width: 0;
-  margin-left: 0;
+  --inspector-open: 0;
   box-shadow: none;
 }
 /* 工作区窄到主区与面板不能并排时，面板浮在主区上面（#830）：不扣主区宽度，通知层仍在它上面。 */

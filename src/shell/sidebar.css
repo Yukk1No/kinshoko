@@ -99,18 +99,39 @@
 /* 主区滑到位才隐藏底纸，免得主区的圆角下露出底纸。展开时立即可见。 */
 .sidebar-slot[data-collapsed="true"] {
   visibility: hidden;
-  transition: visibility var(--t-slow) var(--ease);
+  transition: visibility 0s var(--t-slow);
 }
 
-/* 只有主区左侧的空位改变宽度，usePanelSlide 仍能按终点一次排好图片墙。 */
-.sidebar-space {
-  flex: none;
-  width: var(--sidebar-width);
-  transition: width var(--t-slow) var(--ease);
+/* 主区按终点宽度排一次，只有位移做过渡。外框裁住右沿，露出侧栏的透明部分不截住点击。 */
+.main-clip {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  margin-left: calc(-1 * var(--sidebar-offset));
+  overflow: clip;
+  pointer-events: none;
+  border-radius: inherit;
+  isolation: isolate;
+}
+.main-clip > .app-main {
+  pointer-events: auto;
+  padding-right: var(--sidebar-offset);
+  background: var(--wall);
+  translate: var(--sidebar-offset);
+  transition: translate var(--t-slow) var(--ease);
 }
 
-.sidebar-slot[data-collapsed="true"] + .sidebar-space {
-  width: 0;
+/* 工具和通知以不动的墙框为准，只有里面的图片跟着主区走。 */
+.main-clip :is(.topbar-tools, .wall-host) {
+  left: var(--sidebar-offset);
+  translate: calc(-1 * var(--sidebar-offset));
+  transition: translate var(--t-slow) var(--ease);
+}
+.main-clip .wall-area > .wall {
+  position: relative;
+  left: calc(-1 * var(--sidebar-offset));
+  translate: var(--sidebar-offset);
+  transition: translate var(--t-slow) var(--ease);
 }
 
 /* 窄窗口临时浮出侧栏。始终让出顶栏，连详情也浮起时仍能使用窗口按钮。 */
@@ -118,14 +139,6 @@
   z-index: var(--z-sidebar-float);
   top: calc(var(--sheet-gap) + var(--page-topbar-h));
   box-shadow: var(--shadow-pop);
-}
-
-.sidebar-slot[data-float] + .sidebar-space {
-  width: 0;
-}
-
-.sidebar-slot ~ .app-main {
-  isolation: isolate;
 }
 
 .pane-head {
