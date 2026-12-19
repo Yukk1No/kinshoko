@@ -135,12 +135,7 @@ pub(super) fn request_close(app: &AppHandle, pin: &str, trace: pin_shell::trace:
     commit_close(app, pin, trace, None);
 }
 
-fn commit_close(
-    app: &AppHandle,
-    pin: &str,
-    trace: pin_shell::trace::Trace,
-    key: Option<KeyClose>,
-) {
+fn commit_close(app: &AppHandle, pin: &str, trace: pin_shell::trace::Trace, key: Option<KeyClose>) {
     use crate::desktop::pin_state::CloseOutcome;
 
     let outcome = crate::library::workspace_session(app).with_visibility(|_| {

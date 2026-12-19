@@ -1,4 +1,4 @@
-//! 窗口消息参数的换算（纯函数）：坐标、滚轮、虚拟键码，以及钩子线程投给界面线程的按键打包。
+//! 窗口消息参数的换算与钩子线程投给界面线程的一次性按键凭据。
 //! 进程是 Per-Monitor V2，消息里的坐标已是物理像素，这里不做 DPI 换算。
 
 use std::sync::Mutex;
@@ -213,7 +213,8 @@ mod tests {
             repeat: false,
         };
         let now = Instant::now();
-        let stamp = crate::MenuKeyGate::default().stamp(now + std::time::Duration::from_secs(5));
+        let future = now + std::time::Duration::from_secs(5);
+        let stamp = crate::MenuKeyGate::default().stamp(future);
         let trace = Trace::default();
         assert_eq!(posts.send(c, stamp, trace, |_| Err(7)), Err(7));
         assert!(posts.take(1, now).is_none());

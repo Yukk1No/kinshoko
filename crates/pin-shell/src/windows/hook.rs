@@ -108,12 +108,12 @@ thread_local! {
     static UI_ALT: RefCell<Option<Arc<AltState>>> = const { RefCell::new(None) };
 }
 
-pub(super) fn current_alt(generation: isize) -> bool {
+pub(super) fn current_host(generation: isize) -> bool {
     UI_ALT.with_borrow(|slot| matches!(slot, Some(alt) if alt.generation == generation))
 }
 
 pub(super) fn take_key(ticket: usize, generation: isize) -> Option<crate::PinInput> {
-    if !current_alt(generation) {
+    if !current_host(generation) {
         return None;
     }
     UI_KEYS.with_borrow(|keys| keys.as_ref()?.take(ticket, Instant::now()))
@@ -398,7 +398,7 @@ impl Hook {
 impl Hook {
     /// 卸下钩子、停下线程并等它退出；之后不再投消息。可以调多次。
     pub fn stop(&mut self) {
-        if current_alt(self.shared.alt.generation) {
+        if current_host(self.shared.alt.generation) {
             UI_KEYS.set(None);
             UI_ALT.set(None);
         }
@@ -976,8 +976,8 @@ mod tests {
         assert_eq!(alt.reconcile(false, |_| Err(2)), Err(2));
         let next = Arc::new(AltState::default());
         UI_ALT.set(Some(next.clone()));
-        assert!(!current_alt(alt.generation));
-        assert!(current_alt(next.generation));
+        assert!(!current_host(alt.generation));
+        assert!(current_host(next.generation));
         alt_used();
         assert!(next.take_mask());
         assert!(!alt.take_mask());
@@ -994,6 +994,30 @@ mod tests {
             Ok(())
         })
         .unwrap();
+    }
+
+    #[test]
+    fn another_host_cannot_spend_a_reused_ticket_number() {
+        let old = AltState::default();
+        let current = Arc::new(AltState::default());
+        let posts = Arc::new(KeyPosts::default());
+        UI_ALT.set(Some(current.clone()));
+        UI_KEYS.set(Some(posts.clone()));
+        let captured = crate::keys::Captured {
+            pin: PinId(1),
+            key: Key::Escape,
+            shift: false,
+            repeat: false,
+        };
+        let stamp = crate::MenuKeyGate::default().stamp(Instant::now() + REPORT_GAP);
+        posts
+            .send(captured, stamp, Trace::default(), |_| Ok(()))
+            .unwrap();
+        assert!(take_key(1, old.generation).is_none());
+        assert!(take_key(1, current.generation).is_some());
+        assert!(take_key(1, current.generation).is_none());
+        UI_KEYS.set(None);
+        UI_ALT.set(None);
     }
 
     #[test]
@@ -1118,6 +1142,8 @@ mod tests {
         });
         let mut listener = 1;
         assert_eq!(replace(&mut listener, |_| Some(2)), Some(1));
+        let fresh = KeyTime::new(u32::MAX - 100, 98);
+        assert_eq!(fresh.late, None);
         let late = KeyTime::new(u32::MAX - 100, 100);
         assert!(late.late.is_some());
         assert!(!decide(r, true, false, late));

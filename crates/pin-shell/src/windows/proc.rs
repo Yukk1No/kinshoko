@@ -30,9 +30,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::State;
-use super::input::{
-    buttons_held, client_to_screen, lparam_point, wheel_ctrl, wheel_notches,
-};
+use super::input::{buttons_held, client_to_screen, lparam_point, wheel_ctrl, wheel_notches};
 use super::window::{SlotData, any_slot_data, pin_under_cursor, slot_data};
 use crate::types::{PinInput, Pointer, PointerEvent};
 use crate::{Key, PointerButton, PointerKind};
@@ -433,7 +431,7 @@ pub(super) unsafe extern "system" fn host_proc(
             return LRESULT(0);
         }
         WM_PIN_ALT => {
-            if super::hook::current_alt(lp.0) && HOST.get() == hwnd.0 as isize {
+            if super::hook::current_host(lp.0) && HOST.get() == hwnd.0 as isize {
                 push([PinInput::Alt { held: wp.0 != 0 }]);
             }
             return LRESULT(0);

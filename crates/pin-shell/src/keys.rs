@@ -95,10 +95,13 @@ pub struct KeyStamp {
 
 impl KeyStamp {
     fn new(at: Instant, gate: Option<&MenuKeyGate>) -> Self {
-        Self {
-            expires: at + Duration::from_millis(u64::from(LATE_MS)),
-            revision: gate.map_or(0, |g| g.0.revision.load(Ordering::Acquire)),
-        }
+        let revision = gate.map_or(0, |g| g.0.revision.load(Ordering::Acquire));
+        let expires = if gate.is_some_and(MenuKeyGate::is_open) {
+            at
+        } else {
+            at + Duration::from_millis(u64::from(LATE_MS))
+        };
+        Self { expires, revision }
     }
 
     pub(crate) fn expired(self, now: Instant) -> bool {
@@ -163,12 +166,12 @@ impl MenuKeyTicket {
 impl Drop for MenuKeyTicket {
     fn drop(&mut self) {
         for generation in [&self.gate.0.open, &self.gate.0.pending] {
-            if generation
-                .compare_exchange(self.generation, 0, Ordering::AcqRel, Ordering::Acquire)
-                .is_ok()
-            {
-                self.gate.0.revision.fetch_add(1, Ordering::AcqRel);
-            }
+            let _ = generation.compare_exchange(
+                self.generation,
+                0,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            );
         }
     }
 }
