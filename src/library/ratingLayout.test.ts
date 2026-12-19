@@ -17,6 +17,12 @@ it("窄栏让分级全组移到标题下，拉宽后恢复同行", () => {
   fitRatingLayout(row);
   expect(row.hasAttribute("data-stacked")).toBe(true);
   expect(track.style.inlineSize).toBe("");
+  width = 180;
+  fitRatingLayout(row);
+  expect(row.hasAttribute("data-stacked")).toBe(false);
+  width = 100;
+  fitRatingLayout(row);
+  expect(row.hasAttribute("data-stacked")).toBe(true);
   width = 280;
   fitRatingLayout(row);
   expect(row.hasAttribute("data-stacked")).toBe(false);
