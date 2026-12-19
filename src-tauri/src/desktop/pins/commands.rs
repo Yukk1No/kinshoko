@@ -547,7 +547,7 @@ mod recall_tests {
             store.close("a", history, Default::default())
         };
         let results = std::thread::scope(|scope| {
-            let menu = scope.spawn(&close);
+            let menu = scope.spawn(close);
             let escape = close();
             [menu.join().unwrap(), escape]
         });

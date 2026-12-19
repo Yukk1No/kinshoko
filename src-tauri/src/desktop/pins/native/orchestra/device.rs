@@ -41,7 +41,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                     live.closing = true;
                     self.effects.push(Effect::Failed(live.key.clone()));
                     self.shell.withdraw(id);
-                    self.render.detach(id);
+                    self.request_detach(id);
                     continue;
                 }
             };

@@ -32,6 +32,7 @@ enum RCall {
 
 #[derive(Default)]
 struct FakeRender {
+    reject_detach: bool,
     calls: Vec<RCall>,
     /// 还没回报的调用。
     open: Vec<RCall>,
@@ -49,9 +50,13 @@ impl RenderPort for FakeRender {
         self.calls.push(RCall::Draw(Box::new(job.clone())));
         self.open.push(RCall::Draw(Box::new(job)));
     }
-    fn detach(&mut self, pin: PinId) {
+    fn detach(&mut self, pin: PinId) -> bool {
         self.calls.push(RCall::Detach(pin));
+        if self.reject_detach {
+            return false;
+        }
         self.open.push(RCall::Detach(pin));
+        true
     }
 }
 
@@ -656,6 +661,12 @@ fn a_live_old_ticket_cannot_close_the_same_key_on_a_new_host() {
     first.close_owned("marker", &Arc::downgrade(&old), Trace::default(), false);
     assert!(first.is_closing("marker"));
     assert!(!second.is_closing("marker"));
+    first.render_event(RenderEvent::Detached { pin: A }, Instant::now());
+    let late = first.take_effects().pop().unwrap();
+    let retired = first.effect_owner(&late).unwrap();
+    assert!(retired.ptr_eq(&Arc::downgrade(&old)));
+    assert!(!retired.ptr_eq(&Arc::downgrade(&fresh)));
+    assert!(first.effect_owner(&late).is_none());
 }
 
 #[test]
@@ -669,7 +680,8 @@ fn cancelled_open_never_allocates_a_surface() {
     )
     .unwrap();
     assert!(o.is_empty());
-    assert!(o.shell().calls().iter().all(|c| matches!(c, Call::Keys(_))));
+    let calls = o.shell().calls();
+    assert!(calls.iter().all(|c| matches!(c, Call::Keys(_))));
     assert!(o.render().calls.is_empty());
     assert_eq!(o.take_effects(), [Effect::Cancelled("marker".into())]);
 }
@@ -680,6 +692,7 @@ fn rejected_detach_and_device_loss_do_not_authorize_destruction() {
     r.o.render().reject_detach = true;
     r.o.close("marker", Trace::default());
     r.o.render_event(RenderEvent::DeviceLost, r.now);
+    r.o.render_event(RenderEvent::Detached { pin: A }, r.now);
     assert!(r.o.render().open.is_empty());
     assert!(r.shell_calls().is_empty());
     assert!(!r.o.is_empty());

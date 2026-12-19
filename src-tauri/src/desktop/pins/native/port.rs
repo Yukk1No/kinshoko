@@ -68,5 +68,6 @@ pub trait RenderPort {
     fn load(&mut self, pin: PinId, state: &SavedPin, size: SourceSize);
     fn draw(&mut self, job: DrawJob);
     /// 丢掉这张钉图的 Surface 与图；完成后报 [`RenderEvent::Detached`]。最后一张丢掉后释放 GPU 设备。
-    fn detach(&mut self, pin: PinId);
+    /// True only means queued. Only Detached proves the surfaces were released.
+    fn detach(&mut self, pin: PinId) -> bool;
 }

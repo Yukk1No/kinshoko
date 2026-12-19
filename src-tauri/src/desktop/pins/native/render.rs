@@ -153,8 +153,8 @@ impl RenderPort for RenderThread {
         let _ = self.tx.send(Msg::Draw(Box::new(job)));
     }
 
-    fn detach(&mut self, pin: PinId) {
-        let _ = self.tx.send(Msg::Detach(pin));
+    fn detach(&mut self, pin: PinId) -> bool {
+        self.tx.send(Msg::Detach(pin)).is_ok()
     }
 }
 

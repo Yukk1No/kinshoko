@@ -49,12 +49,18 @@ pub struct FakeShell {
     keys: PinKeys,
     hold_swaps: bool,
     fail_retarget: bool,
+    fail_creation: bool,
+    partial: Option<PinId>,
     tickets: u64,
     fail_slot: Option<usize>,
     attempts: [usize; 2],
 }
 
 impl FakeShell {
+    pub fn fail_second_creation(&mut self) {
+        self.fail_creation = true;
+    }
+
     pub fn fail_next_slot(&mut self, index: usize) {
         self.fail_slot = Some(index);
     }
@@ -186,6 +192,11 @@ impl PinShell for FakeShell {
                 cursor: PinCursor::default(),
             },
         );
+        if std::mem::take(&mut self.fail_creation) {
+            self.pin_mut(pin).destroyed[1] = true;
+            self.partial = Some(pin);
+            return Err(ShellError("second slot".into()));
+        }
         Ok(FakeShell::targets(pin))
     }
 
@@ -261,6 +272,10 @@ impl PinShell for FakeShell {
         self.queue.drain(..).collect()
     }
 
+    fn partial_creation(&self, pin: PinId) -> bool {
+        self.partial == Some(pin)
+    }
+
     fn withdraw(&mut self, pin: PinId) {
         self.pin_mut(pin).slots = Slots::new();
         self.order.retain(|&p| p != pin);
@@ -283,6 +298,9 @@ impl PinShell for FakeShell {
     }
 
     fn close(&mut self, pin: PinId) {
+        if self.partial == Some(pin) {
+            self.partial = None;
+        }
         self.calls.push(Call::Close(pin));
         self.pins
             .remove(&pin)

@@ -65,6 +65,20 @@ pub enum Step {
     },
     Retired,
     CloseMissing,
+    ClosePostRejected,
+    CloseBusy,
+    CloseNoHost,
+    CloseStale,
+    CloseExiting,
+    CloseRetry(u32),
+    RetryDispatch,
+    RetryDetach,
+    RetrySlots,
+    CloseExhausted,
+    DetachRejected,
+    DetachUnconfirmed,
+    SlotReceipts([bool; 2]),
+    DetachWakeExhausted,
     AlreadyClosing,
     DetachRequested,
     Detached,
@@ -327,11 +341,29 @@ mod tests {
         assert!(attachment(Some(next)).is_none());
         let id = control("start", true) as u32;
         let menu = Trace::menu_close();
+        menu.mark(Step::ClosePostRejected);
+        menu.mark(Step::CloseBusy);
+        menu.mark(Step::CloseNoHost);
+        menu.mark(Step::DetachRejected);
+        menu.mark(Step::DetachUnconfirmed);
+        menu.mark(Step::SlotReceipts([true, false]));
+        menu.mark(Step::CloseExhausted);
         menu.mark(Step::SlotA(Ok(())));
         menu.mark(Step::SlotB(Err(5)));
         control("stop", true);
         let report = attachment(Some(id)).unwrap();
-        assert!(report.contains("MenuClose"));
+        for event in [
+            "MenuClose",
+            "ClosePostRejected",
+            "CloseBusy",
+            "CloseNoHost",
+            "DetachRejected",
+            "DetachUnconfirmed",
+            "SlotReceipts([true, false])",
+            "CloseExhausted",
+        ] {
+            assert!(report.contains(event));
+        }
         assert!(report.contains("SlotB(Err(5))"));
         control("read", false);
         assert!(attachment(Some(id)).is_none());
