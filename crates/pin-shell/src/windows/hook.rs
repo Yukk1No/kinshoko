@@ -1,6 +1,6 @@
 //! 低级键盘钩子，跑在自己的线程（自带消息循环）上：钉图窗口不激活、拿不到键盘焦点（ADR 0013）。
 //!
-//! 回调只查表（[`KeyGate`]）：光标在某张钉图（含阴影）上、键在拦截表里才拦下，投给界面线程；
+//! 回调核对上屏区域和光标下的窗口，再由 [`KeyGate`] 判断是否拦下，投给界面线程；
 //! 其余放行。表由界面线程发布，回调只在锁里取一个 `Arc`。回调送达得太晚时（系统可能已因超时
 //! 移除钩子）重装，并报给编排写日志。
 //!
@@ -40,8 +40,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::foreground;
+use super::hit::Snapshot;
 use super::input::{KeyPosts, key_from_vk, vk_from_key};
-use crate::keys::{HitTable, Key, KeyContext, KeyGate, Mods, PRESS_TIMEOUT, Verdict, late_ms};
+use crate::keys::{Key, KeyContext, KeyGate, Mods, PRESS_TIMEOUT, Verdict, late_ms};
 use crate::trace::{Step, Trace};
 use crate::{HookEvent, HookFailure, KeyHandoff, Reinstall};
 
@@ -144,7 +145,7 @@ pub(super) struct Messages {
 struct Shared {
     alt: Arc<AltState>,
     posts: Arc<KeyPosts>,
-    table: Mutex<Arc<HitTable>>,
+    table: Mutex<Arc<Snapshot>>,
     epoch: Instant,
     capture_until_ms: AtomicU64,
     target: isize,
@@ -363,7 +364,7 @@ impl Hook {
         let shared = Arc::new(Shared {
             alt: Arc::default(),
             posts: Arc::default(),
-            table: Mutex::new(Arc::new(HitTable::default())),
+            table: Mutex::new(Arc::new(Snapshot::default())),
             epoch: Instant::now(),
             capture_until_ms: AtomicU64::new(0),
             target: target.0 as isize,
@@ -383,7 +384,7 @@ impl Hook {
     }
 
     /// 换上新的表（钉图窗口、拦哪些键）。
-    pub fn publish(&self, table: HitTable) {
+    pub fn publish(&self, table: Snapshot) {
         let table = Arc::new(table);
         let old = self
             .shared
@@ -506,7 +507,12 @@ fn run(host: Arc<Host>, ready: mpsc::Sender<()>) {
     let shared = &host.shared;
     // SAFETY: set DPI awareness and create this thread's queue before installing.
     unsafe {
-        let _ = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        let dpi = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        if dpi.0.is_null() {
+            let error = windows::core::Error::from_thread();
+            failed(shared, HookFailure::Install, error);
+            return;
+        }
         let mut msg = MSG::default();
         let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
         THREAD.set(GetCurrentThreadId());
@@ -787,16 +793,17 @@ fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool, time: KeyTi
         return GATE.with_borrow_mut(|gate| gate.unavailable(key));
     }
     let generation = Trace::generation();
-    let Ok(table) = shared.table.try_lock().map(|table| {
+    let Ok(snapshot) = shared.table.try_lock().map(|snapshot| {
         // Reserve before releasing the snapshot lock: the UI may publish an
         // empty table and check for outstanding ups before PostMessage returns.
-        if !table.pins.is_empty() {
+        if !snapshot.table.pins.is_empty() {
             shared.reserve(Some(Instant::now()));
         }
-        table.clone()
+        snapshot.clone()
     }) else {
         return GATE.with_borrow_mut(|gate| gate.unavailable(key));
     };
+    let table = &snapshot.table;
     let stamp = table.keys.stamp(time.at);
     if !table.visible && !table.keys.menu_open() {
         return GATE.with_borrow_mut(|gate| gate.unavailable(key));
@@ -810,7 +817,14 @@ fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool, time: KeyTi
         alt: held(VK_MENU.0),
         win: held(VK_LWIN.0) || held(VK_RWIN.0),
     };
-    let hit = table.hit(key, cursor.as_ref().ok().map(|()| (p.x, p.y)));
+    let mut hit = table.hit(key, cursor.as_ref().ok().map(|()| (p.x, p.y)));
+    hit.pin = hit.pin.filter(|&pin| {
+        snapshot.confirms(pin, p)
+            && shared
+                .table
+                .try_lock()
+                .is_ok_and(|current| Arc::ptr_eq(&current, &snapshot))
+    });
     let (held, outcome, trace) = GATE.with(|g| {
         let mut g = g.borrow_mut();
         let held = !g.idle();
@@ -1121,7 +1135,7 @@ mod tests {
         let shared = Arc::new(Shared {
             alt: Arc::default(),
             posts: Arc::default(),
-            table: Mutex::new(Arc::new(HitTable::default())),
+            table: Mutex::new(Arc::new(Snapshot::default())),
             epoch: Instant::now(),
             capture_until_ms: AtomicU64::new(0),
             target: 0,

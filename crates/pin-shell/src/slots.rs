@@ -18,6 +18,7 @@ pub(crate) enum Misuse {
 pub(crate) struct Slots {
     visible: usize,
     rects: [Option<ScreenRect>; 2],
+    key_areas: [Option<ScreenRect>; 2],
     shown: bool,
     staged: bool,
     /// 等合成器收下的 `swap`：适配器给的序号。
@@ -29,6 +30,7 @@ impl Slots {
         Slots {
             visible: 0,
             rects: [None, None],
+            key_areas: [None, None],
             shown: false,
             staged: false,
             pending: None,
@@ -57,6 +59,18 @@ impl Slots {
         }
     }
 
+    pub fn key_area(&self, click_through: bool) -> Option<ScreenRect> {
+        if click_through {
+            return None;
+        }
+        self.key_areas[self.visible]?.intersect(&self.window()?)
+    }
+
+    pub fn set_key_area(&mut self, slot: usize, area: Option<ScreenRect>) -> bool {
+        let old = std::mem::replace(&mut self.key_areas[slot], area);
+        slot == self.visible && self.shown && old != area
+    }
+
     pub fn pending(&self) -> Option<u64> {
         self.pending
     }
@@ -71,12 +85,14 @@ impl Slots {
         if (now.width, now.height) != (rect.width, rect.height) {
             return Err(Misuse::Resized);
         }
+        self.key_areas[self.visible] = None;
         self.rects[self.visible] = Some(rect);
         Ok(())
     }
 
     /// 摆备用槽；还没完成的 `swap` 作废。
     pub fn stage(&mut self, rect: ScreenRect) {
+        self.key_areas[self.standby()] = None;
         self.rects[self.standby()] = Some(rect);
         self.staged = true;
         self.pending = None;
@@ -196,6 +212,31 @@ mod tests {
         assert_eq!(s.rect(0), Some(rect(1, 1, 5, 5)));
         s.request_swap(2).unwrap();
         assert_eq!(s.complete(2), Some((1, 0)));
+    }
+
+    #[test]
+    fn shortcut_area_follows_composition_in_physical_pixels_across_monitors() {
+        use kinshoko_core::desktop::pin_area;
+
+        let mut s = Slots::new();
+        let first = rect(-1920, -100, 1000, 600);
+        let content = rect(-1920, -40, 450, 300);
+        let area = pin_area(content);
+        s.set_key_area(0, Some(area));
+        assert_eq!(s.key_area(false), None);
+        s.show(first);
+        assert_eq!(s.key_area(false), Some(rect(-1920, -48, 458, 316)));
+        assert_eq!(s.key_area(true), None);
+        let second = rect(-400, -100, 900, 700);
+        let next = pin_area(rect(-300, 0, 600, 400));
+        s.stage(second);
+        s.set_key_area(1, Some(next));
+        s.request_swap(1).unwrap();
+        assert_eq!(s.key_area(false), area.intersect(&first));
+        s.complete(1);
+        assert_eq!(s.key_area(false), Some(next));
+        s.set_key_area(1, None);
+        assert_eq!(s.key_area(false), None);
     }
 
     #[test]

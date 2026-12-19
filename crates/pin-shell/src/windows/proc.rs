@@ -10,6 +10,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::rc::{Rc, Weak};
+use std::sync::atomic::Ordering;
 
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::UI::Controls::WM_MOUSELEAVE;
@@ -69,7 +70,7 @@ struct Binding {
 }
 
 pub(super) fn install(host: HWND, run: Rc<dyn Fn()>) -> DrainTarget {
-    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::atomic::AtomicUsize;
 
     static NEXT: AtomicUsize = AtomicUsize::new(1);
     let generation = NEXT.fetch_add(1, Ordering::Relaxed);
@@ -201,7 +202,7 @@ pub(super) unsafe extern "system" fn slot_proc(
             if !p.is_null() {
                 // Synchronous inside DestroyWindow: never borrow State or dispatch here.
                 let data = Box::from_raw(p);
-                data.destroyed.set(true);
+                data.destroyed.store(true, Ordering::Release);
             }
         }
     }
