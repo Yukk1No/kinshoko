@@ -5,7 +5,7 @@ use super::*;
 pub(in crate::library) struct TagRow {
     namespace: TagNamespace,
     names: Vec<LocalizedName>,
-    source_names: Vec<LocalizedName>,
+    pub(super) source_names: Vec<LocalizedName>,
     pub(in crate::library) external: Vec<String>,
 }
 
@@ -160,6 +160,7 @@ pub(in crate::library) fn image_tags(
             origins,
         })
         .collect();
+    work_names::collapse(&mut tags, &rows, &inner.translations());
     tags.sort_by(|a, b| {
         (a.tag.namespace, &a.tag.name, &a.tag.id).cmp(&(b.tag.namespace, &b.tag.name, &b.tag.id))
     });

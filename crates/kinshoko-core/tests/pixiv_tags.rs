@@ -442,3 +442,89 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
             && definition.default_names.contains(&n("zh-CN", "女巫"))
     }));
 }
+
+#[test]
+fn recognized_work_hides_only_duplicate_pixiv_tags_even_after_reopening() {
+    use kinshoko_core::library::{FactSource, SourceTag, TagEdit, TagRef};
+    let dir = tempfile::tempdir().unwrap();
+    let lib = library(dir.path());
+    let id = collect(
+        &lib,
+        1,
+        page(
+            "151658629",
+            None,
+            vec![
+                tag("WutheringWaves", None),
+                tag("鳴潮", None),
+                tag("鸣潮", None),
+                tag("wuThering  WaVes", None),
+                tag("碧蓝档案", None),
+                tag("鸣潮同人", None),
+            ],
+        ),
+    );
+    let before = shown(&lib, &id, "zh-CN");
+    assert_eq!(before.len(), 6);
+    let manual = vocabulary_tag(&lib, "鸣潮").id;
+    let model = FactSource::model("pixai-v1.0");
+    let works = ["wuthering_waves", "blue_archive"].map(|name| SourceTag {
+        tag: TagRef::External {
+            namespace: TagNamespace::Work,
+            name: name.into(),
+        },
+        score: Some(0.9),
+    });
+    for _ in 0..2 {
+        lib.replace_source_tags(&model, &id, &works).unwrap();
+        assert_eq!(shown(&lib, &id, "zh-CN"), ["鸣潮同人"]);
+    }
+    drop(lib);
+    let lib = Library::open(&dir.path().join("kinshoko")).unwrap();
+    lib.set_safe_mode(false);
+    lib.use_translations_for_new_tags(TagTranslations::bundled());
+    assert_eq!(shown(&lib, &id, "ja"), ["鸣潮同人"]);
+    let tags = lib.image_tags(&id, "zh-CN").unwrap();
+    assert_eq!(
+        tags.tags
+            .iter()
+            .filter(|t| t.tag.namespace == TagNamespace::Work)
+            .count(),
+        2
+    );
+    let search = kinshoko_core::search::Search::new(
+        &lib.vocabulary().unwrap(),
+        &kinshoko_core::approx::BuiltinApproxTable::default(),
+    );
+    assert!(
+        search
+            .candidates("鸣潮", "zh-CN", 10)
+            .iter()
+            .any(|c| c.tag.id == manual && c.count == 1)
+    );
+    let mut ambiguous = TagTranslations::bundled();
+    ambiguous
+        .entries
+        .push(kinshoko_core::library::TagTranslation {
+            namespace: TagNamespace::Work,
+            external: "another_work".into(),
+            names: [("en".into(), "Wuthering Waves".into())].into(),
+            aliases: vec![],
+        });
+    lib.use_translations_for_new_tags(ambiguous);
+    assert_eq!(
+        shown(&lib, &id, "zh-CN"),
+        ["WutheringWaves", "wuThering  WaVes", "鸣潮同人"]
+    );
+    lib.use_translations_for_new_tags(TagTranslations::bundled());
+    lib.edit_tags(
+        std::slice::from_ref(&id),
+        &[TagEdit::Add {
+            tag: TagRef::Id { id: manual },
+        }],
+    )
+    .unwrap();
+    assert_eq!(shown(&lib, &id, "zh-CN"), ["鸣潮", "鸣潮同人"]);
+    lib.replace_source_tags(&model, &id, &[]).unwrap();
+    assert_eq!(shown(&lib, &id, "zh-CN"), before);
+}

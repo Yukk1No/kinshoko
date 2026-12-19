@@ -262,6 +262,7 @@ struct NamespaceTranslations {
     by_external: HashMap<String, TagTranslation>,
     /// 只在需要按叫法反查时建立。一个叫法有多个外部名称时不猜。
     by_text: std::sync::OnceLock<HashMap<String, Vec<String>>>,
+    work_names: std::sync::OnceLock<HashMap<String, String>>,
 }
 
 impl TranslationIndex {
@@ -437,6 +438,7 @@ mod approx;
 mod groups;
 mod names;
 mod read;
+mod work_names;
 mod write;
 
 pub(super) use approx::*;
