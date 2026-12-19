@@ -291,3 +291,20 @@ fn late_shown_does_not_publish_a_closing_or_retired_instance() {
     assert!(a.report(NativeReport::Closed("old".into())).is_empty());
     assert!(a.windows.contains_key("fresh"));
 }
+
+#[test]
+fn switching_back_before_old_teardown_keeps_the_new_a() {
+    let mut a = PinAlignment::new();
+    a.submit(AlignIntent::Desk, vec![pin("a1")]);
+    a.report(NativeReport::Shown("a1".into()));
+    a.submit(AlignIntent::Desk, vec![pin("b")]);
+    a.submit(AlignIntent::Desk, vec![pin("a2")]);
+    a.report(NativeReport::Shown("a2".into()));
+    for old in ["b", "a1"] {
+        a.report(NativeReport::Closed(old.into()));
+        assert!(a.report(NativeReport::Shown(old.into())).is_empty());
+        assert!(a.report(NativeReport::Closed(old.into())).is_empty());
+    }
+    assert_eq!(a.windows.len(), 1);
+    assert_eq!(a.windows["a2"].stage, Stage::Open);
+}

@@ -153,8 +153,8 @@ impl RenderPort for RenderThread {
         let _ = self.tx.send(Msg::Draw(Box::new(job)));
     }
 
-    fn detach(&mut self, pin: PinId) {
-        let _ = self.tx.send(Msg::Detach(pin));
+    fn detach(&mut self, pin: PinId) -> bool {
+        self.tx.send(Msg::Detach(pin)).is_ok()
     }
 }
 
@@ -168,6 +168,7 @@ fn decode(state: &SavedPin, bytes: &[u8]) -> Result<PinPixels, String> {
 
 #[derive(Default)]
 struct Slot {
+    pending_targets: Option<[Target; 2]>,
     surfaces: Option<[Surface; 2]>,
     image: Option<Image>,
     /// 源图的配置文件（查找表的源空间）。
@@ -297,6 +298,7 @@ impl Worker {
             return false;
         }
         for slot in self.pins.values_mut() {
+            slot.pending_targets = None;
             slot.surfaces = None;
             slot.image = None;
             slot.source = None;
@@ -313,11 +315,21 @@ impl Worker {
         // 先登记：建不起来也要等 Detach 才算完。
         let slot = self.pins.entry(pin).or_default();
         slot.surfaces = None;
-        let renderer = self.renderer()?;
-        let surfaces = surface::surfaces(renderer, targets?).map_err(|e| e.to_string())?;
-        if let Some(slot) = self.pins.get_mut(&pin) {
-            slot.surfaces = Some(surfaces);
-        }
+        slot.pending_targets = targets.as_ref().ok().copied();
+        targets.map(|_| ())
+    }
+
+    // Attach precedes the asynchronous read. A Stop or Detach during that read must
+    // not queue behind adapter discovery and device creation for an undrawn pin.
+    // The shell owns both visuals until Detached. Device loss invalidates both.
+    fn ensure_surfaces(&mut self, pin: PinId) -> Result<(), String> {
+        let Some(targets) = self.pins.get(&pin).and_then(|slot| slot.pending_targets) else {
+            return Ok(());
+        };
+        let surfaces = surface::surfaces(self.renderer()?, targets).map_err(|e| e.to_string())?;
+        let slot = self.pins.get_mut(&pin).expect("registered target");
+        slot.pending_targets = None;
+        slot.surfaces = Some(surfaces);
         Ok(())
     }
 
@@ -341,6 +353,7 @@ impl Worker {
     }
 
     fn draw(&mut self, job: &DrawJob) -> Result<Option<ScreenRect>, String> {
+        self.ensure_surfaces(job.pin)?;
         let slot = self.pins.get(&job.pin).ok_or("钉图不在渲染层")?;
         // 占位不用源图，也就没有源图的配置文件：按 sRGB。
         let source = if job.placeholder {
@@ -475,6 +488,56 @@ mod tests {
     use std::sync::Mutex;
 
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn attaching_while_the_reader_is_blocked_does_not_start_the_gpu() {
+        use pin_shell::PinShell;
+        use pin_shell::windows::WinShell;
+
+        let mut shell = WinShell::new(|| {}).unwrap();
+        let pin = PinId(1);
+        let windows = shell.create(pin).unwrap();
+        let targets = windows.each_ref().map(|t| Target::of(t).unwrap());
+        let mut worker = Worker::default();
+        worker.attach(pin, Ok(targets)).unwrap();
+        assert!(worker.renderer.is_none());
+        assert!(worker.pins[&pin].surfaces.is_none());
+
+        let (tx, rx) = channel();
+        tx.send(Msg::Want(pin, 1)).unwrap();
+        tx.send(Msg::Detach(pin)).unwrap();
+        tx.send(Msg::Stop).unwrap();
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let log = seen.clone();
+        worker.run(&rx, &move |e| log.lock().unwrap().push(e));
+        assert_eq!(*seen.lock().unwrap(), [RenderEvent::Detached { pin }]);
+        assert_eq!(shell.close_observed(pin, Default::default()), [true; 2]);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn first_draw_materializes_both_targets_and_detach_releases_them() {
+        use pin_shell::PinShell;
+        use pin_shell::windows::WinShell;
+
+        let mut shell = WinShell::new(|| {}).unwrap();
+        let pin = PinId(1);
+        let windows = shell.create(pin).unwrap();
+        let targets = windows.each_ref().map(|t| Target::of(t).unwrap());
+        let mut worker = Worker::default();
+        worker.attach(pin, Ok(targets)).unwrap();
+        worker.ensure_surfaces(pin).unwrap();
+        assert!(worker.pins[&pin].pending_targets.is_none());
+        assert!(worker.pins[&pin].surfaces.is_some());
+        let (tx, rx) = channel();
+        tx.send(Msg::Detach(pin)).unwrap();
+        tx.send(Msg::Stop).unwrap();
+        let (done, receipt) = channel();
+        worker.run(&rx, &move |event| done.send(event).unwrap());
+        assert_eq!(receipt.try_recv().unwrap(), RenderEvent::Detached { pin });
+        assert_eq!(shell.close_observed(pin, Default::default()), [true; 2]);
+    }
 
     #[test]
     fn a_lost_device_is_dropped_with_everything_made_on_it_and_reported_once() {

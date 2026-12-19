@@ -538,16 +538,23 @@ mod recall_tests {
                 .unwrap();
         }
         store.save().unwrap();
-        assert_eq!(
-            store.close("a", &mut history, Default::default()),
-            CloseOutcome::Changed {
-                history_updated: true
-            }
-        );
-        assert_eq!(
-            store.close("a", &mut history, Default::default()),
-            CloseOutcome::Missing
-        );
+        let state = std::sync::Mutex::new((&mut store, &mut history));
+        let start = std::sync::Barrier::new(2);
+        let close = || {
+            start.wait();
+            let mut pair = state.lock().unwrap();
+            let (store, history) = &mut *pair;
+            store.close("a", history, Default::default())
+        };
+        let results = std::thread::scope(|scope| {
+            let menu = scope.spawn(close);
+            let escape = close();
+            [menu.join().unwrap(), escape]
+        });
+        assert!(results.contains(&CloseOutcome::Changed {
+            history_updated: true
+        }));
+        assert!(results.contains(&CloseOutcome::Missing));
         assert!(history.entry(&entry.id).unwrap().pinned);
         store.close("b", &mut history, Default::default());
         assert!(!history.entry(&entry.id).unwrap().pinned);

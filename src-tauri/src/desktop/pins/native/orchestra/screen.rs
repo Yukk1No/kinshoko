@@ -317,7 +317,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         }
         self.effects.push(Effect::Failed(live.key.clone()));
         self.shell.withdraw(pin);
-        self.render.detach(pin);
+        self.request_detach(pin);
     }
 
     pub(super) fn swapped(&mut self, pin: PinId) {

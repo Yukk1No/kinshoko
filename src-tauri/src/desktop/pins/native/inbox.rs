@@ -34,6 +34,7 @@ enum Wake {
 #[derive(Default)]
 struct Queue {
     events: VecDeque<Event>,
+    receipt_retries: u8,
     wake: Wake,
     key: Option<Key>,
     trace: Trace,
@@ -89,6 +90,22 @@ impl Inbox {
         if !matches!(q.wake, Wake::Posted) {
             return;
         }
+        // Stop retrying stuck teardown queues after six retries. Keep normal input
+        // wake ownership unchanged until a detach receipt actually joins the queue.
+        // Keep the FIFO intact. A new event can restart it, including a retried detach.
+        let has_receipt = q
+            .events
+            .iter()
+            .any(|e| matches!(e, Event::Render(RenderEvent::Detached { .. })));
+        if has_receipt {
+            if q.receipt_retries == 6 {
+                q.trace.mark(Step::DetachWakeExhausted);
+                q.wake = Wake::Idle;
+                q.receipt_retries = 0;
+                return;
+            }
+            q.receipt_retries += 1;
+        }
         q.wake = Wake::Backoff;
         let key = q.key;
         drop(q);
@@ -116,6 +133,7 @@ impl Inbox {
             return Vec::new();
         }
         q.wake = Wake::Idle;
+        q.receipt_retries = 0;
         q.trace.mark(Step::PumpEntered);
         let count = BATCH.min(q.events.len());
         let mut batch: Vec<_> = q.events.drain(..count).collect();

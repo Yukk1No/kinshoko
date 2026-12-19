@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use kinshoko_core::desktop::frame::SourceSize;
 use kinshoko_core::desktop::{PinContent, SavedPin};
+use pin_shell::trace::{Step, Trace};
 use pin_shell::windows::WinShell;
 use tauri::AppHandle;
 
@@ -80,6 +81,30 @@ pub fn with_existing(app: &AppHandle, f: impl FnOnce(&mut Native)) {
     });
 }
 
+pub fn post_close(app: &AppHandle, trace: Trace, f: impl FnOnce(&mut Native) + Send + 'static) {
+    let handle = app.clone();
+    let posted = app.run_on_main_thread(move || {
+        if EXITING.get() {
+            trace.mark(Step::CloseExiting);
+            return;
+        }
+        let mut entered = false;
+        let result = with(&handle, false, |o| {
+            entered = true;
+            f(o);
+            Ok(())
+        });
+        if result.is_err() {
+            trace.mark(Step::CloseBusy);
+        } else if !entered {
+            trace.mark(Step::CloseNoHost);
+        }
+    });
+    if posted.is_err() {
+        trace.mark(Step::ClosePostRejected);
+    }
+}
+
 fn current() -> Option<Arc<Inbox>> {
     INBOX.with(|cell| cell.borrow().clone())
 }
@@ -139,7 +164,8 @@ fn with(
                 .collect(),
         );
         for effect in o.take_effects() {
-            courier::send(app, Job::Effect(effect));
+            let owner = o.effect_owner(&effect);
+            courier::send(app, Job::Effect(effect, owner));
         }
         let deadline = if !o.is_empty() {
             o.next_deadline()

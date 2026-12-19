@@ -17,7 +17,13 @@ use super::inbox::Inbox;
 use super::orchestra::Effect;
 use crate::desktop::{lock, state};
 
-type Retry = Box<dyn Fn() -> bool + Send>;
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WatchStep {
+    Retry(u32),
+    Exhausted,
+}
+
+type Retry = Box<dyn Fn(WatchStep) -> bool + Send>;
 
 pub enum Job {
     Watch(Retry),
@@ -25,7 +31,7 @@ pub enum Job {
     PumpFailed(Option<Key>, String, Weak<Inbox>),
     /// 最早的手势结束时刻（`None`：没有手势）。
     Deadline(Option<Instant>, Weak<Inbox>),
-    Effect(Effect),
+    Effect(Effect, Option<Weak<std::sync::atomic::AtomicBool>>),
 }
 
 static COURIER: OnceLock<Sender<Job>> = OnceLock::new();
@@ -65,7 +71,18 @@ pub fn send(app: &AppHandle, job: Job) {
                                 reason,
                             );
                         }
-                        Ok(Job::Effect(effect)) => apply(&app, effect),
+                        Ok(Job::Effect(effect, owner)) => {
+                            let current = match (effect.key(), owner) {
+                                (None, _) => true,
+                                (Some(key), Some(ticket)) => {
+                                    super::current_owner(&app, key, &ticket)
+                                }
+                                _ => false,
+                            };
+                            if current {
+                                apply(&app, effect);
+                            }
+                        }
                         Err(RecvTimeoutError::Timeout) => {}
                         Err(RecvTimeoutError::Disconnected) => break,
                     }
@@ -105,12 +122,12 @@ impl Timers {
             if *at > now {
                 return true;
             }
-            if !retry() {
+            if *attempt == 6 {
+                retry(WatchStep::Exhausted);
                 return false;
             }
             *attempt += 1;
-            if *attempt == 6 {
-                crate::run_log::warn("pin teardown", "last retry posted; awaiting confirmation");
+            if !retry(WatchStep::Retry(*attempt)) {
                 return false;
             }
             *at = now + Duration::from_millis(125 << *attempt);
@@ -176,6 +193,10 @@ fn apply(app: &AppHandle, effect: Effect) {
             app,
             super::super::alignment::NativeReport::Closed(pin),
         ),
+        Effect::Cancelled(pin) => super::super::alignment::native_report(
+            app,
+            super::super::alignment::NativeReport::Failed(pin),
+        ),
         Effect::Failed(pin) => super::super::alignment::native_report(
             app,
             super::super::alignment::NativeReport::Failing(pin),
@@ -197,7 +218,7 @@ mod tests {
         let (tx, rx) = mpsc::channel();
         let mut timers = Timers::default();
         let now = Instant::now();
-        timers.watch(Box::new(move || tx.send(()).is_ok()), now);
+        timers.watch(Box::new(move |_| tx.send(()).is_ok()), now);
         timers.fire(now);
         assert!(rx.try_recv().is_err());
         let first = timers.next().unwrap();
@@ -208,6 +229,29 @@ mod tests {
         drop(rx);
         timers.fire(second);
         assert!(timers.next().is_none());
+    }
+
+    #[test]
+    fn exhaustion_waits_for_the_last_receipt_and_cannot_spin() {
+        let (tx, rx) = mpsc::channel();
+        let mut timers = Timers::default();
+        let mut now = Instant::now();
+        timers.watch(Box::new(move |step| tx.send(step).is_ok()), now);
+        for n in 1..=6 {
+            let next = timers.next().unwrap();
+            assert!(next > now);
+            now = next;
+            timers.fire(now);
+            assert_eq!(rx.try_recv().unwrap(), WatchStep::Retry(n));
+        }
+        assert!(rx.try_recv().is_err());
+        let last = timers.next().unwrap();
+        assert!(last > now);
+        timers.fire(last);
+        assert_eq!(rx.try_recv().unwrap(), WatchStep::Exhausted);
+        assert!(timers.next().is_none());
+        timers.fire(last + Duration::from_secs(60));
+        assert!(rx.try_recv().is_err());
     }
 
     #[test]

@@ -67,21 +67,28 @@ fn publish(seen: BTreeMap<String, Seen>) {
     *crate::desktop::lock(&SEEN) = seen;
 }
 
+#[cfg(windows)]
+fn current_owner(app: &AppHandle, key: &str, owner: &Weak<AtomicBool>) -> bool {
+    let pins = super::lock(&super::state(app).pins);
+    pins.get(key)
+        .is_some_and(|r| owner.ptr_eq(&Arc::downgrade(&r.cancel_open)))
+}
+
 /// 打开一张钉图（任意线程）。打不开时写运行日志、收掉本次运行的钉图记录，状态留到下次启动。
 #[cfg(windows)]
 pub(super) fn open(app: &AppHandle, frame: Frame, cancelled: Arc<AtomicBool>) {
     let (handle, key) = (app.clone(), frame.pin.id.clone());
+    let owner = Arc::downgrade(&cancelled);
+    let pending = owner.clone();
     host::post(
         app,
-        move |o| {
-            if cancelled.load(std::sync::atomic::Ordering::Acquire) {
-                return Err("pin opening cancelled".into());
-            }
-            o.open(frame, std::time::Instant::now())
-        },
+        move |o| o.open_owned(frame, std::time::Instant::now(), pending),
         move |e| {
             crate::run_log::error("无法打开原生钉图", e);
             std::thread::spawn(move || {
+                if !current_owner(&handle, &key, &owner) {
+                    return;
+                }
                 super::alignment::native_report(
                     &handle,
                     super::alignment::NativeReport::Failed(key),
@@ -101,24 +108,32 @@ pub(super) fn close(
 ) {
     let pin = pin.to_owned();
     let handle = app.clone();
-    let attempt = move |retry: bool| {
+    let attempt = move |retry: Option<courier::WatchStep>| {
+        use courier::WatchStep;
+        use pin_shell::trace::Step;
+
         if owner.strong_count() == 0 {
             return false;
         }
-        let (key, ticket) = (pin.clone(), owner.clone());
-        host::post_existing(&handle, move |o| {
-            if ticket.upgrade().is_some() {
-                if retry && o.is_closing(&key) {
-                    o.retry_close(&key);
-                } else {
-                    o.close(&key, trace);
-                }
+        match retry {
+            Some(WatchStep::Exhausted) => {
+                trace.mark(Step::CloseExhausted);
+                let reason = "retry limit reached without confirmation";
+                crate::run_log::warn("pin teardown", reason);
+                return false;
             }
+            Some(WatchStep::Retry(n)) => trace.mark(Step::CloseRetry(n)),
+            None => {}
+        }
+        let (key, ticket) = (pin.clone(), owner.clone());
+        host::post_close(&handle, trace, move |o| {
+            o.close_owned(&key, &ticket, trace, retry.is_some());
         });
         true
     };
-    if attempt(false) {
-        courier::send(app, courier::Job::Watch(Box::new(move || attempt(true))));
+    if attempt(None) {
+        let watch = courier::Job::Watch(Box::new(move |step| attempt(Some(step))));
+        courier::send(app, watch);
     }
 }
 

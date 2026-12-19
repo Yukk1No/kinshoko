@@ -32,6 +32,7 @@ enum RCall {
 
 #[derive(Default)]
 struct FakeRender {
+    reject_detach: bool,
     calls: Vec<RCall>,
     /// 还没回报的调用。
     open: Vec<RCall>,
@@ -49,9 +50,13 @@ impl RenderPort for FakeRender {
         self.calls.push(RCall::Draw(Box::new(job.clone())));
         self.open.push(RCall::Draw(Box::new(job)));
     }
-    fn detach(&mut self, pin: PinId) {
+    fn detach(&mut self, pin: PinId) -> bool {
         self.calls.push(RCall::Detach(pin));
+        if self.reject_detach {
+            return false;
+        }
         self.open.push(RCall::Detach(pin));
+        true
     }
 }
 
@@ -630,4 +635,93 @@ fn missing_detach_and_partial_destroy_keep_the_last_host_alive() {
     fresh.o.retry_close("marker");
     assert!(fresh.o.render().calls.is_empty());
     assert!(!fresh.o.is_empty());
+}
+
+#[test]
+fn a_live_old_ticket_cannot_close_the_same_key_on_a_new_host() {
+    let old = Arc::new(AtomicBool::new(false));
+    let fresh = Arc::new(AtomicBool::new(false));
+    let mut first = Orchestra::new(FakeShell::default(), FakeRender::default());
+    let mut second = Orchestra::new(FakeShell::default(), FakeRender::default());
+    for (host, ticket) in [(&mut first, &old), (&mut second, &fresh)] {
+        host.open_owned(
+            Frame::at_home(marker(), Look::default()),
+            Instant::now(),
+            Arc::downgrade(ticket),
+        )
+        .unwrap();
+        assert_eq!(host.id_of("marker"), Some(A));
+    }
+    old.store(true, Ordering::Release);
+    for retry in [false, true] {
+        second.close_owned("marker", &Arc::downgrade(&old), Trace::default(), retry);
+    }
+    assert!(!second.is_closing("marker"));
+    assert!(second.take_effects().is_empty());
+    first.close_owned("marker", &Arc::downgrade(&old), Trace::default(), false);
+    assert!(first.is_closing("marker"));
+    assert!(!second.is_closing("marker"));
+    first.render_event(RenderEvent::Detached { pin: A }, Instant::now());
+    let late = first.take_effects().pop().unwrap();
+    let retired = first.effect_owner(&late).unwrap();
+    assert!(retired.ptr_eq(&Arc::downgrade(&old)));
+    assert!(!retired.ptr_eq(&Arc::downgrade(&fresh)));
+    assert!(first.effect_owner(&late).is_none());
+}
+
+#[test]
+fn cancelled_open_never_allocates_a_surface() {
+    let owner = Arc::new(AtomicBool::new(true));
+    let mut o = Orchestra::new(FakeShell::default(), FakeRender::default());
+    o.open_owned(
+        Frame::at_home(marker(), Look::default()),
+        Instant::now(),
+        Arc::downgrade(&owner),
+    )
+    .unwrap();
+    assert!(o.is_empty());
+    let calls = o.shell().calls();
+    assert!(calls.iter().all(|c| matches!(c, Call::Keys(_))));
+    assert!(o.render().calls.is_empty());
+    assert_eq!(o.take_effects(), [Effect::Cancelled("marker".into())]);
+}
+
+#[test]
+fn rejected_detach_and_device_loss_do_not_authorize_destruction() {
+    let mut r = Rig::shown();
+    r.o.render().reject_detach = true;
+    r.o.close("marker", Trace::default());
+    r.o.render_event(RenderEvent::DeviceLost, r.now);
+    r.o.render_event(RenderEvent::Detached { pin: A }, r.now);
+    assert!(r.o.render().open.is_empty());
+    assert!(r.shell_calls().is_empty());
+    assert!(!r.o.is_empty());
+    assert!(!r.o.pins[&A].detach_sent);
+    r.o.render().reject_detach = false;
+    r.o.retry_close("marker");
+    assert!(r.o.pins[&A].detach_sent);
+    r.finish_render();
+    r.o.render_event(RenderEvent::Detached { pin: A }, r.now);
+    assert!(r.o.is_empty());
+    assert_eq!(r.shell_calls(), [Call::Close(A)]);
+}
+
+#[test]
+fn partial_creation_retries_only_the_allocated_slot_without_detach() {
+    let mut shell = FakeShell::default();
+    shell.fail_second_creation();
+    let mut o = Orchestra::new(shell, FakeRender::default());
+    o.open(Frame::at_home(marker(), Look::default()), Instant::now())
+        .unwrap();
+    assert!(!o.is_empty());
+    o.take_effects();
+    o.shell().fail_next_slot(0);
+    o.close("marker", Trace::default());
+    assert!(o.take_effects().is_empty());
+    assert!(!o.is_empty());
+    o.close("marker", Trace::default());
+    assert!(o.is_empty());
+    assert_eq!(o.shell().destroy_attempts(), [2, 0]);
+    assert!(o.render().calls.is_empty());
+    assert_eq!(o.take_effects(), [Effect::Closed("marker".into())]);
 }
