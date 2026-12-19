@@ -7,10 +7,10 @@ export function fitRatingLayout(row: HTMLElement) {
   const gap = Number.parseFloat(getComputedStyle(table).columnGap);
   const beside = row.getBoundingClientRect().width - title.getBoundingClientRect().width - gap;
   const previous = track.style.inlineSize;
-  track.style.inlineSize = "min-content";
-  const minimum = track.getBoundingClientRect().width;
+  track.style.inlineSize = "max-content";
+  const singleLine = track.getBoundingClientRect().width;
   track.style.inlineSize = previous;
-  row.toggleAttribute("data-stacked", minimum > beside);
+  row.toggleAttribute("data-stacked", singleLine > beside);
 }
 
 export function observeRatingLayout(row: HTMLElement) {
