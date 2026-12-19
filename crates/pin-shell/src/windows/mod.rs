@@ -77,6 +77,7 @@ pub(crate) struct State {
     dcomp: IDCompositionDesktopDevice,
     host: HWND,
     pins: BTreeMap<PinId, WinPin>,
+    partial: BTreeMap<PinId, [Option<window::Ticket>; 2]>,
     /// 钉图从上到下。
     order: Vec<PinId>,
     keys: PinKeys,
@@ -142,6 +143,7 @@ impl WinShell {
             dcomp,
             host,
             pins: BTreeMap::new(),
+            partial: BTreeMap::new(),
             order: Vec::new(),
             keys: PinKeys::none(),
             tickets: 0,
@@ -373,15 +375,19 @@ impl State {
 impl PinShell for WinShell {
     fn create(&mut self, pin: PinId) -> Result<[wgpu::SurfaceTargetUnsafe; 2], ShellError> {
         let mut s = self.state.borrow_mut();
-        if s.pins.contains_key(&pin) {
+        if s.pins.contains_key(&pin) || s.partial.contains_key(&pin) {
             return Err(ShellError(format!("钉图 {pin:?} 已经建过")));
         }
-        let a = window::create_slot(&s.dcomp, pin, 1.0).map_err(|e| err("建窗口", e))?;
-        let b = match window::create_slot(&s.dcomp, pin, 0.0) {
-            Ok(b) => b,
+        let mut allocated = [None, None];
+        let pair = window::create_slot(&s.dcomp, pin, 1.0, &mut allocated[0]).and_then(|a| {
+            window::create_slot(&s.dcomp, pin, 0.0, &mut allocated[1]).map(|b| (a, b))
+        });
+        let (a, b) = match pair {
+            Ok(pair) => pair,
             Err(e) => {
-                // SAFETY：刚建的本线程窗口。
-                let _ = unsafe { DestroyWindow(a.hwnd) };
+                s.partial.insert(pin, allocated);
+                drop(s);
+                self.close(pin);
                 return Err(err("建窗口", e));
             }
         };
@@ -552,12 +558,52 @@ impl PinShell for WinShell {
     fn close(&mut self, pin: PinId) {
         self.close_observed(pin, Default::default());
     }
-    fn close_observed(&mut self, pin: PinId, trace: crate::trace::Trace) {
+
+    fn partial_creation(&self, pin: PinId) -> bool {
+        self.state.borrow().partial.contains_key(&pin)
+    }
+
+    fn withdraw(&mut self, pin: PinId) {
         let mut s = self.state.borrow_mut();
-        let Some(p) = s.pins.remove(&pin) else { return };
+        let Some(p) = s.pins.get_mut(&pin) else {
+            return;
+        };
+        p.slots = Slots::new();
+        p.retire = None;
+        p.swap_at = None;
+        for slot in &mut p.windows {
+            if slot.ticket.owns_window() {
+                set_pos(
+                    slot.hwnd,
+                    None,
+                    None,
+                    SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
+                );
+                slot.shown = false;
+            }
+        }
         s.order.retain(|&id| id != pin);
         s.publish();
-        for (i, slot) in p.windows.iter().enumerate() {
+    }
+
+    fn close_observed(&mut self, pin: PinId, trace: crate::trace::Trace) -> [bool; 2] {
+        let mut s = self.state.borrow_mut();
+        let full = s.pins.remove(&pin);
+        let tickets = match &full {
+            Some(p) => p.windows.each_ref().map(|slot| Some(slot.ticket.clone())),
+            None => match s.partial.remove(&pin) {
+                Some(partial) => partial,
+                None => return [false; 2],
+            },
+        };
+        s.order.retain(|&id| id != pin);
+        s.publish();
+        drop(s);
+        for (i, ticket) in tickets.iter().enumerate() {
+            let Some(slot) = ticket else { continue };
+            if !slot.owns_window() {
+                continue;
+            }
             // SAFETY：本线程的窗口；槽数据在 WM_NCDESTROY 里释放。
             let result = unsafe { DestroyWindow(slot.hwnd) }.map_err(|e| e.code().0);
             use crate::trace::Step;
@@ -567,6 +613,47 @@ impl PinShell for WinShell {
                 Step::SlotB(result)
             });
         }
+        let done = tickets
+            .each_ref()
+            .map(|ticket| ticket.as_ref().is_none_or(|slot| slot.destroyed.get()));
+        let mut s = self.state.borrow_mut();
+        if done != [true, true] {
+            if let Some(p) = full {
+                s.pins.insert(pin, p);
+            } else {
+                s.partial.insert(pin, tickets);
+            }
+        }
         s.commit();
+        done
+    }
+}
+
+#[cfg(test)]
+mod close_tests {
+    use super::*;
+
+    #[test]
+    fn recycled_handle_and_pin_number_cannot_acknowledge_a_new_slot() {
+        let pin = PinId(1);
+        let mut shell = WinShell::new(|| {}).unwrap();
+        shell.create(pin).unwrap();
+        let mut stale = shell.state.borrow().pins[&pin].windows[0].ticket.clone();
+        assert!(stale.owns_window());
+        assert_eq!(shell.close_observed(pin, Default::default()), [true; 2]);
+        assert!(stale.destroyed.get());
+        drop(shell);
+
+        let mut fresh = WinShell::new(|| {}).unwrap();
+        fresh.create(pin).unwrap();
+        let live = fresh.state.borrow().pins[&pin].windows[0].ticket.clone();
+        // Simulate handle reuse and loss of the previous generation's acknowledgement.
+        stale.hwnd = live.hwnd;
+        stale.destroyed.set(false);
+        assert!(!stale.owns_window());
+        assert!(live.owns_window());
+        assert_eq!(fresh.close_observed(pin, Default::default()), [true; 2]);
+        assert!(!stale.destroyed.get());
+        assert!(live.destroyed.get());
     }
 }

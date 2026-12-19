@@ -201,7 +201,9 @@ pub(super) unsafe extern "system" fn slot_proc(
         unsafe {
             let p = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *mut SlotData;
             if !p.is_null() {
-                drop(Box::from_raw(p));
+                // Synchronous inside DestroyWindow: never borrow State or dispatch here.
+                let data = Box::from_raw(p);
+                data.destroyed.set(true);
             }
         }
     }

@@ -72,6 +72,7 @@ impl PinSave {
 pub(in crate::desktop) enum NativeReport {
     Shown(String),
     Closed(String),
+    Failing(String),
     Failed(String),
     Saved(PinSave),
 }
@@ -97,6 +98,7 @@ enum Stage {
     Opening { close_after: bool },
     Open,
     Closing,
+    Failing,
     Failed,
 }
 
@@ -135,13 +137,21 @@ impl PinAlignment {
         match report {
             NativeReport::Saved(save) => vec![AlignmentAction::Writeback(save)],
             NativeReport::Shown(pin) => self.shown(pin),
+            NativeReport::Failing(pin) => {
+                let Some(window) = self.windows.get_mut(&pin) else {
+                    return Vec::new();
+                };
+                window.stage = Stage::Failing;
+                self.recalls.remove(&pin);
+                vec![AlignmentAction::Close(pin)]
+            }
             NativeReport::Failed(pin) => self.failed(pin),
             NativeReport::Closed(pin) => self.closed(pin),
         }
     }
 
     fn shown(&mut self, pin: String) -> Vec<AlignmentAction> {
-        let mut actions = vec![AlignmentAction::Shown(pin.clone())];
+        let mut actions = Vec::new();
         let Some(window) = self.windows.get_mut(&pin) else {
             return actions;
         };
@@ -152,6 +162,7 @@ impl PinAlignment {
             }
             Stage::Opening { close_after: false } => {
                 window.stage = Stage::Open;
+                actions.push(AlignmentAction::Shown(pin.clone()));
                 if self.recalls.remove(&pin) {
                     actions.push(AlignmentAction::Recall(pin.clone()));
                 }
@@ -168,7 +179,6 @@ impl PinAlignment {
             Some(window) => *window,
             None => return Vec::new(),
         };
-        // 关闭动作可能赶在打开记录登记之前空操作；终端回报时再收一次，重复的 retire 是幂等的。
         let actions = vec![AlignmentAction::Retire(pin.clone())];
         if wanted {
             window.stage = Stage::Failed;
@@ -183,12 +193,14 @@ impl PinAlignment {
         let Some(window) = self.windows.get(&pin).copied() else {
             return Vec::new();
         };
+        if window.stage == Stage::Failing {
+            return self.failed(pin);
+        }
         if window.stage == Stage::Failed {
             // 打开失败已经在 Failed 回报时收掉记录；它随后的 Closed 不是新的关闭意图，不能触发重试。
             return Vec::new();
         }
         self.windows.remove(&pin);
-        // 关闭动作可能赶在打开记录登记之前空操作；终端回报时再收一次，重复的 retire 是幂等的。
         let mut actions = vec![AlignmentAction::Retire(pin)];
         actions.extend(self.reconcile());
         actions
@@ -198,7 +210,7 @@ impl PinAlignment {
     fn failed_pins(&self) -> std::collections::HashSet<String> {
         self.windows
             .iter()
-            .filter(|(_, window)| window.stage == Stage::Failed)
+            .filter(|(_, window)| matches!(window.stage, Stage::Failed | Stage::Failing))
             .map(|(pin, _)| pin.clone())
             .collect()
     }

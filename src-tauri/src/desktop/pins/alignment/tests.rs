@@ -274,3 +274,20 @@ fn a_desk_switch_drops_a_recall_intent_before_the_late_shown_report() {
     r.deliver_next();
     assert!(r.recalls.is_empty(), "切桌后的晚到 Shown 绝不补召回");
 }
+
+#[test]
+fn late_shown_does_not_publish_a_closing_or_retired_instance() {
+    let mut a = PinAlignment::new();
+    a.submit(AlignIntent::Pin, vec![pin("old")]);
+    assert!(!a.note_recall("old"));
+    a.submit(AlignIntent::Close, vec![]);
+    assert_eq!(
+        a.report(NativeReport::Shown("old".into())),
+        [AlignmentAction::Close("old".into())]
+    );
+    a.submit(AlignIntent::Desk, vec![pin("fresh")]);
+    a.report(NativeReport::Closed("old".into()));
+    assert!(a.report(NativeReport::Shown("old".into())).is_empty());
+    assert!(a.report(NativeReport::Closed("old".into())).is_empty());
+    assert!(a.windows.contains_key("fresh"));
+}

@@ -316,6 +316,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             return;
         }
         self.effects.push(Effect::Failed(live.key.clone()));
+        self.shell.withdraw(pin);
         self.render.detach(pin);
     }
 

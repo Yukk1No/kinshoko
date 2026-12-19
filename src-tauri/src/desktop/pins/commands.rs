@@ -525,4 +525,67 @@ mod recall_tests {
             "终局失败的窗口不能召回，应走新钉分支"
         );
     }
+
+    #[test]
+    fn menu_and_escape_only_release_one_history_hold() {
+        use crate::desktop::pin_state::{CloseOutcome, PinState};
+
+        let (_dir, mut history, desk, entry) = fixture();
+        let mut store = PinState::new(desk);
+        for id in ["a", "b"] {
+            store
+                .add(capture_pin(id, &entry.id, 20), &mut history)
+                .unwrap();
+        }
+        store.save().unwrap();
+        assert_eq!(
+            store.close("a", &mut history, Default::default()),
+            CloseOutcome::Changed {
+                history_updated: true
+            }
+        );
+        assert_eq!(
+            store.close("a", &mut history, Default::default()),
+            CloseOutcome::Missing
+        );
+        assert!(history.entry(&entry.id).unwrap().pinned);
+        store.close("b", &mut history, Default::default());
+        assert!(!history.entry(&entry.id).unwrap().pinned);
+    }
+
+    #[test]
+    fn failed_copy_then_switch_and_repin_rejects_the_old_close() {
+        use crate::desktop::pin_state::{CloseOutcome, PinState};
+
+        let (dir, mut history, desk, entry) = fixture();
+        let mut store = PinState::new(desk);
+        let added = store
+            .add(capture_pin("old", &entry.id, 20), &mut history)
+            .unwrap();
+        let member = added.pin.member.unwrap();
+        let source = history.file(&entry.id).unwrap();
+        let away = dir.path().join("away");
+        std::fs::rename(&source, &away).unwrap();
+        store.close("old", &mut history, Default::default());
+        assert!(store.save().is_err());
+        assert!(history.entry(&entry.id).unwrap().pinned);
+        std::fs::rename(&away, &source).unwrap();
+        store.save().unwrap();
+        store.desk().new_desk(&mut history).unwrap();
+        store
+            .desk()
+            .switch_to(&member.group_id, &mut history)
+            .unwrap();
+        let fresh = store
+            .desk()
+            .repin(&member.member_id, &mut history)
+            .unwrap()
+            .unwrap();
+        assert_ne!(fresh.id, "old");
+        assert_eq!(
+            store.close("old", &mut history, Default::default()),
+            CloseOutcome::Missing
+        );
+        assert!(store.get(&fresh.id).is_some());
+    }
 }

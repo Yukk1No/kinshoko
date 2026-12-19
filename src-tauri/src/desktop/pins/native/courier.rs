@@ -17,7 +17,10 @@ use super::inbox::Inbox;
 use super::orchestra::Effect;
 use crate::desktop::{lock, state};
 
+type Retry = Box<dyn Fn() -> bool + Send>;
+
 pub enum Job {
+    Watch(Retry),
     Hook(HookEvent),
     PumpFailed(Option<Key>, String, Weak<Inbox>),
     /// 最早的手势结束时刻（`None`：没有手势）。
@@ -48,6 +51,7 @@ pub fn send(app: &AppHandle, job: Job) {
                         None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
                     };
                     match job {
+                        Ok(Job::Watch(retry)) => timers.watch(retry, Instant::now()),
                         Ok(Job::Deadline(at, inbox)) => {
                             timers.deadline = at.map(|at| (at, inbox));
                         }
@@ -75,20 +79,43 @@ pub fn send(app: &AppHandle, job: Job) {
 
 #[derive(Default)]
 struct Timers {
+    closing: Vec<(Instant, u32, Retry)>,
     deadline: Option<(Instant, Weak<Inbox>)>,
     retries: VecDeque<(Instant, Weak<Inbox>)>,
 }
 
 impl Timers {
+    fn watch(&mut self, retry: Retry, now: Instant) {
+        self.closing
+            .push((now + Duration::from_millis(125), 0, retry));
+    }
+
     fn next(&self) -> Option<Instant> {
         self.deadline
             .iter()
             .chain(self.retries.front())
             .map(|(at, _)| *at)
+            .chain(self.closing.iter().map(|(at, _, _)| *at))
             .min()
     }
 
     fn fire(&mut self, now: Instant) {
+        // Independent of the host FIFO, including rejected or reentrant UI posts.
+        self.closing.retain_mut(|(at, attempt, retry)| {
+            if *at > now {
+                return true;
+            }
+            if !retry() {
+                return false;
+            }
+            *attempt += 1;
+            if *attempt == 6 {
+                crate::run_log::warn("pin teardown", "last retry posted; awaiting confirmation");
+                return false;
+            }
+            *at = now + Duration::from_millis(125 << *attempt);
+            true
+        });
         if let Some((at, inbox)) = self.deadline.take_if(|(at, _)| *at <= now)
             && let Some(inbox) = inbox.upgrade()
         {
@@ -137,7 +164,7 @@ fn apply(app: &AppHandle, effect: Effect) {
             app,
             super::super::alignment::NativeReport::Shown(pin),
         ),
-        Effect::CloseRequested(pin, trace) => super::super::close(app, &pin, trace),
+        Effect::CloseRequested(pin, trace) => super::super::request_close(app, &pin, trace),
         Effect::Menu { pin, reveal, keys } => super::super::native_menu(app, pin, reveal, keys),
         Effect::Released(pin) => {
             lock(&state(app).edge).release(&pin);
@@ -151,7 +178,7 @@ fn apply(app: &AppHandle, effect: Effect) {
         ),
         Effect::Failed(pin) => super::super::alignment::native_report(
             app,
-            super::super::alignment::NativeReport::Failed(pin),
+            super::super::alignment::NativeReport::Failing(pin),
         ),
         Effect::Warn(site, detail) => crate::run_log::warn(site, detail),
     }
@@ -164,6 +191,24 @@ mod tests {
     use super::*;
     use crate::desktop::pins::native::host::release_check;
     use crate::desktop::pins::native::inbox::Event;
+
+    #[test]
+    fn teardown_retries_are_independent_and_stop_when_the_owner_retires() {
+        let (tx, rx) = mpsc::channel();
+        let mut timers = Timers::default();
+        let now = Instant::now();
+        timers.watch(Box::new(move || tx.send(()).is_ok()), now);
+        timers.fire(now);
+        assert!(rx.try_recv().is_err());
+        let first = timers.next().unwrap();
+        timers.fire(first);
+        rx.try_recv().unwrap();
+        let second = timers.next().unwrap();
+        assert!(second - first > first - now);
+        drop(rx);
+        timers.fire(second);
+        assert!(timers.next().is_none());
+    }
 
     #[test]
     fn last_pin_waits_for_release_even_if_the_timer_reenters() {

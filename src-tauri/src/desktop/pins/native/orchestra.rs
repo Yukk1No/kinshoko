@@ -154,6 +154,7 @@ struct Live {
     /// 底部的提示与它消失的时刻。
     notice: Option<(String, Instant)>,
     closing: bool,
+    detached: bool,
     close_trace: Trace,
     /// 设备丢失后等重新显示（`window` 为 `None`）时，丢失的时刻：不再出现提示框。
     restoring: Option<Instant>,
@@ -186,6 +187,7 @@ pub struct Orchestra<S: PinShell, R: RenderPort> {
     render: R,
     shell: S,
     pins: BTreeMap<PinId, Live>,
+    partial: BTreeMap<String, PinId>,
     next: u64,
     screens: Vec<Screen>,
     effects: Vec<Effect>,
@@ -217,6 +219,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             shell,
             render,
             pins: BTreeMap::new(),
+            partial: BTreeMap::new(),
             next: 1,
             screens,
             effects: Vec::new(),
@@ -244,7 +247,17 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         }
         let id = PinId(self.next);
         self.next += 1;
-        let targets = self.shell.create(id).map_err(|e| e.to_string())?;
+        let targets = match self.shell.create(id) {
+            Ok(targets) => targets,
+            Err(e) if self.shell.partial_creation(id) => {
+                self.partial.insert(frame.pin.id.clone(), id);
+                self.effects
+                    .push(Effect::Warn("pin creation", e.to_string()));
+                self.effects.push(Effect::Failed(frame.pin.id));
+                return Ok(());
+            }
+            Err(e) => return Err(e.to_string()),
+        };
         self.render.attach(id, targets);
         let size = source_size(&frame.pin, frame.look.veiled);
         // 已知读不到（资料库不可用、本设备没登记、原图不在，#66）：不读，直接画占位。
@@ -286,6 +299,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 appeared: None,
                 notice: None,
                 closing: false,
+                detached: false,
                 close_trace: Trace::default(),
                 restoring: None,
                 stale_draw: false,
@@ -300,13 +314,22 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
 
     /// 放到最上面（框选窗口关掉后，系统把激活交还的置顶窗口会盖住新钉图）。
     pub fn raise(&mut self, key: &str) {
-        if let Some(id) = self.id_of(key) {
+        if let Some(id) = self.id_of(key)
+            && !self.pins[&id].closing
+        {
             self.shell.raise(id);
         }
     }
 
     /// 关掉一张钉图：先让渲染层丢掉 Surface，报完再关窗口（[`Effect::Closed`]）。
     pub fn close(&mut self, key: &str, trace: Trace) {
+        if let Some(&id) = self.partial.get(key) {
+            if self.shell.close_observed(id, trace) == [true, true] {
+                self.partial.remove(key);
+                self.effects.push(Effect::Closed(key.to_owned()));
+            }
+            return;
+        }
         let Some(id) = self.id_of(key) else {
             trace.mark(Step::CloseMissing);
             return;
@@ -314,6 +337,9 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let live = self.pins.get_mut(&id).expect("刚找到");
         if !std::mem::replace(&mut live.closing, true) {
             live.close_trace = trace;
+            live.pending = None;
+            live.dirty = None;
+            self.shell.withdraw(id);
             trace.mark(Step::DetachRequested);
             self.render.detach(id);
         } else {
@@ -321,6 +347,32 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         }
         if self.group.dragged_by(id) {
             self.end_group_drag();
+        }
+    }
+
+    pub fn is_closing(&self, key: &str) -> bool {
+        self.id_of(key).is_some_and(|id| self.pins[&id].closing)
+    }
+
+    pub fn retry_close(&mut self, key: &str) {
+        let Some(id) = self.id_of(key) else { return };
+        let live = &self.pins[&id];
+        if !live.closing {
+            return;
+        }
+        if live.detached {
+            self.finish_close(id);
+        } else {
+            // The render worker serializes detach and acknowledges even a repeated remove.
+            self.render.detach(id);
+        }
+    }
+
+    fn finish_close(&mut self, pin: PinId) {
+        let trace = self.pins[&pin].close_trace;
+        if self.shell.close_observed(pin, trace) == [true, true] {
+            let live = self.pins.remove(&pin).expect("detached pin");
+            self.effects.push(Effect::Closed(live.key));
         }
     }
 
@@ -464,14 +516,21 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 }
             }
             RenderEvent::Detached { pin } => {
-                if let Some(live) = self.pins.remove(&pin) {
+                if let Some(live) = self.pins.get_mut(&pin)
+                    && live.closing
+                    && !live.detached
+                {
+                    live.detached = true;
                     live.close_trace.mark(Step::Detached);
-                    self.shell.close_observed(pin, live.close_trace);
-                    self.effects.push(Effect::Closed(live.key));
+                    self.finish_close(pin);
                 }
             }
             RenderEvent::DeviceLost => self.device_lost(),
         }
+    }
+
+    pub fn renderer(&self) -> &R {
+        &self.render
     }
 
     /// 平台层（应用壳查窗口句柄用）。
