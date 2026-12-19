@@ -60,6 +60,7 @@ pub fn dispatch_pending() {
 }
 
 pub use foreground::{ForegroundProcess, Integrity};
+pub use proc::DrainTarget;
 
 struct WinPin {
     slots: Slots,
@@ -160,6 +161,17 @@ impl WinShell {
         // SAFETY：本线程的宿主窗口；颜色配置文件改了没有系统通知，两秒看一次。
         unsafe { SetTimer(Some(host), proc::DISPLAY_TIMER, 2000, None) };
         Ok(WinShell { state })
+    }
+
+    /// Install an asynchronous UI turn, scoped to this shell's lifetime.
+    pub fn drain_target(&self, run: impl Fn() + 'static) -> DrainTarget {
+        proc::install(self.state.borrow().host, Rc::new(run))
+    }
+
+    /// Move the current thread's input into the application FIFO inside the wake callback.
+    /// This only takes the queue, never borrowing the shell or calling the orchestrator.
+    pub fn take_pending() -> Option<PinInput> {
+        proc::pop()
     }
 
     /// Keep the hook alive only for outstanding releases, never for passed keys.

@@ -21,7 +21,11 @@ fn rig(reject: bool) -> (Arc<Inbox>, Arc<AtomicUsize>, Receiver<Job>) {
 }
 
 fn input(inbox: &Arc<Inbox>) {
-    inbox.push(Event::Input(PinInput::DisplaysChanged), None, Trace::default());
+    inbox.push(
+        Event::Input(PinInput::DisplaysChanged),
+        None,
+        Trace::default(),
+    );
 }
 
 #[test]
@@ -29,7 +33,7 @@ fn rejection_and_nested_dispatch_retry_without_more_input() {
     let (inbox, posts, rx) = rig(true);
     input(&inbox);
     for attempt in 1..=2 {
-        let Job::PumpFailed(_, _, retry) = rx.recv().unwrap() else {
+        let Job::PumpFailed(_, _, retry) = rx.try_recv().unwrap() else {
             panic!()
         };
         assert_eq!(posts.load(Ordering::Relaxed), attempt);
@@ -47,7 +51,11 @@ fn merged_wake_is_not_reported_as_a_second_pump() {
     let (inbox, posts, _rx) = rig(false);
     input(&inbox);
     let generation = pin_shell::trace::control("start", true) as u32;
-    inbox.push(Event::Input(PinInput::DisplaysChanged), None, Trace::menu_close());
+    inbox.push(
+        Event::Input(PinInput::DisplaysChanged),
+        None,
+        Trace::menu_close(),
+    );
     pin_shell::trace::control("stop", true);
     let report = pin_shell::trace::attachment(Some(generation)).unwrap();
     pin_shell::trace::control("discard", true);
@@ -82,12 +90,12 @@ fn render_during_drain_keeps_fifo_and_gets_another_turn() {
 fn old_retry_and_timer_cannot_wake_a_replacement() {
     let (old, _, rx) = rig(true);
     input(&old);
-    let Job::PumpFailed(_, _, retry) = rx.recv().unwrap() else {
+    let Job::PumpFailed(_, _, retry) = rx.try_recv().unwrap() else {
         panic!()
     };
     let at = Instant::now();
     old.deadline(Some(at));
-    let Job::Deadline(_, timer) = rx.recv().unwrap() else {
+    let Job::Deadline(_, timer) = rx.try_recv().unwrap() else {
         panic!()
     };
     drop(old);
@@ -109,9 +117,21 @@ fn cancelled_timer_is_inert_and_due_tick_survives_rejection() {
     inbox.expire(at);
     assert_eq!(posts.load(Ordering::Relaxed), 1);
     for _ in 0..3 {
-        assert!(matches!(rx.recv().unwrap(), Job::Deadline(..)));
+        assert!(matches!(rx.try_recv().unwrap(), Job::Deadline(..)));
     }
-    assert!(matches!(rx.recv().unwrap(), Job::PumpFailed(..)));
+    assert!(matches!(rx.try_recv().unwrap(), Job::PumpFailed(..)));
     inbox.retry();
-    assert!(matches!(inbox.take()[..], [Event::Tick]));
+    assert!(matches!(inbox.take()[..], [Event::Tick(_)]));
+}
+
+#[test]
+fn cancellation_after_timer_post_discards_only_the_old_tick() {
+    let (inbox, posts, _rx) = rig(false);
+    let at = Instant::now();
+    inbox.deadline(Some(at));
+    inbox.expire(at);
+    inbox.deadline(None);
+    input(&inbox);
+    assert_eq!(posts.load(Ordering::Relaxed), 1);
+    assert!(matches!(inbox.take()[..], [Event::Input(_)]));
 }
