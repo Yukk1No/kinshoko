@@ -137,7 +137,7 @@ function Detail({
     <div className="selection-detail" aria-busy={stale} inert={stale}>
       <div className="insp-file">
         <Tip label={detail.originalName} align="start">
-          <div className="insp-file-name">{detail.originalName}</div>
+          <h2 className="insp-file-name">{detail.originalName}</h2>
         </Tip>
         <div className="insp-file-meta k-parts">
           <span>

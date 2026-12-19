@@ -338,13 +338,17 @@ describe("订阅墙上的一摞与托盘", () => {
     fireEvent.click(card("作品5，第 2 页"));
     fireEvent.keyDown(document.body, { key: "i" });
     const panel = screen.getByRole("complementary", { name: "详情" });
-    expect(within(panel).getByRole("heading", { name: "第 2 页，共 3 页" })).toBeTruthy();
+    expect(within(panel).getByRole("heading", { name: "作品5" })).toBeTruthy();
+    expect(within(panel).getByText("第 2 页，共 3 页")).toBeTruthy();
+    expect(within(panel).getByRole("button", { name: "只收这一页" }).closest("div")).toBe(
+      within(panel).getByText("这一页").parentElement,
+    );
     expect(within(panel).getByText("这一页").nextElementSibling?.textContent).toBe("未收");
     expect(within(panel).getByText("整件作品").nextElementSibling?.textContent).toBe("已收 2 / 3 页");
     expect(within(panel).queryByRole("button", { name: "收藏" })).toBeNull();
 
     fireEvent.click(card("作品5，第 3 页"));
-    expect(within(panel).getByRole("heading", { name: "第 3 页，共 3 页" })).toBeTruthy();
+    expect(within(panel).getByText("第 3 页，共 3 页")).toBeTruthy();
     expect(within(panel).getByText("这一页").nextElementSibling?.textContent).toBe("已收");
 
     fireEvent.click(card("作品5，第 2 页"));

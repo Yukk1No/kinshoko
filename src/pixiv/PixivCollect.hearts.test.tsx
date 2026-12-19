@@ -101,11 +101,17 @@ describe("详情面板的按钮层级", () => {
     fireEvent.click(card("作品2，画师"));
     await waitFor(() => expect(within(panel).getByRole("heading", { name: "作品2" })).toBeTruthy());
     expect(primaries(panel)).toEqual(["在 pixiv 收藏"]);
+    expect(within(panel).getByRole("button", { name: "在 pixiv 收藏" }).closest("div")).toBe(
+      within(panel).getByText("未收藏").closest("div"),
+    );
     expect(within(panel).getByText("未收藏")).toBeTruthy();
 
     fireEvent.click(card("作品3，画师"));
     await waitFor(() => expect(within(panel).getByRole("heading", { name: "作品3" })).toBeTruthy());
     expect(primaries(panel)).toEqual(["收进图库"]);
+    expect(within(panel).getByRole("button", { name: "收进图库" }).closest("div")).toBe(
+      within(panel).getByText("图库").closest("div"),
+    );
     expect(within(panel).getByText("已收藏")).toBeTruthy();
 
     fireEvent.click(card("作品4，画师"));
