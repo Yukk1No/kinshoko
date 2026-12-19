@@ -40,7 +40,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use super::foreground;
-use super::input::{key_from_vk, pack_key, vk_from_key};
+use super::input::{KeyPosts, key_from_vk, vk_from_key};
 use crate::keys::{HitTable, Key, KeyContext, KeyGate, Mods, PRESS_TIMEOUT, Verdict, late_ms};
 use crate::trace::{Step, Trace};
 use crate::{HookEvent, HookFailure, KeyHandoff, Reinstall};
@@ -104,11 +104,19 @@ impl AltState {
 }
 
 thread_local! {
+    static UI_KEYS: RefCell<Option<Arc<KeyPosts>>> = const { RefCell::new(None) };
     static UI_ALT: RefCell<Option<Arc<AltState>>> = const { RefCell::new(None) };
 }
 
-pub(super) fn current_alt(generation: isize) -> bool {
+pub(super) fn current_host(generation: isize) -> bool {
     UI_ALT.with_borrow(|slot| matches!(slot, Some(alt) if alt.generation == generation))
+}
+
+pub(super) fn take_key(ticket: usize, generation: isize) -> Option<crate::PinInput> {
+    if !current_host(generation) {
+        return None;
+    }
+    UI_KEYS.with_borrow(|keys| keys.as_ref()?.take(ticket, Instant::now()))
 }
 
 /// 按着 Alt 在钉图上按下或滚了滚轮（界面线程）：松开 Alt 时不让前台程序激活菜单栏。
@@ -127,7 +135,7 @@ const REPORT_GAP: Duration = Duration::from_secs(2);
 /// 发给宿主窗口的消息号。
 #[derive(Clone, Copy)]
 pub(super) struct Messages {
-    /// 拦下的按键，参数见 [`pack_key`]。
+    /// 拦下的按键，参数见 [`KeyPosts`]。
     pub key: u32,
     /// Alt 按下（`wParam` 1）或松开（0）。
     pub alt: u32,
@@ -135,6 +143,7 @@ pub(super) struct Messages {
 
 struct Shared {
     alt: Arc<AltState>,
+    posts: Arc<KeyPosts>,
     table: Mutex<Arc<HitTable>>,
     epoch: Instant,
     capture_until_ms: AtomicU64,
@@ -353,6 +362,7 @@ impl Hook {
     ) -> Hook {
         let shared = Arc::new(Shared {
             alt: Arc::default(),
+            posts: Arc::default(),
             table: Mutex::new(Arc::new(HitTable::default())),
             epoch: Instant::now(),
             capture_until_ms: AtomicU64::new(0),
@@ -360,6 +370,7 @@ impl Hook {
             messages,
             report: Box::new(report),
         });
+        UI_KEYS.set(Some(shared.posts.clone()));
         UI_ALT.set(Some(shared.alt.clone()));
         let listener = Listener::start(shared.clone())
             .map_err(|e| failed(&shared, HookFailure::StartThread, e))
@@ -387,7 +398,8 @@ impl Hook {
 impl Hook {
     /// 卸下钩子、停下线程并等它退出；之后不再投消息。可以调多次。
     pub fn stop(&mut self) {
-        if current_alt(self.shared.alt.generation) {
+        if current_host(self.shared.alt.generation) {
+            UI_KEYS.set(None);
             UI_ALT.set(None);
         }
         self.listener = None;
@@ -605,6 +617,24 @@ fn held(vk: u16) -> bool {
     (unsafe { GetAsyncKeyState(i32::from(vk)) }) < 0
 }
 
+#[derive(Clone, Copy)]
+struct KeyTime {
+    at: Instant,
+    late: Option<u32>,
+}
+
+impl KeyTime {
+    fn new(event: u32, now: u32) -> Self {
+        let age = now.wrapping_sub(event) as i32;
+        let elapsed = Duration::from_millis(age.max(0) as u64);
+        let at = Instant::now();
+        Self {
+            at: at.checked_sub(elapsed).unwrap_or(at),
+            late: late_ms(event, now),
+        }
+    }
+}
+
 unsafe extern "system" fn primary(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe { callback(false, code, wp, lp) }
 }
@@ -618,7 +648,8 @@ unsafe fn callback(slot: bool, code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         // SAFETY：HC_ACTION 时 lParam 指向系统给的 KBDLLHOOKSTRUCT，回调期间有效。
         let k = unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) };
         // SAFETY：无参数。
-        if let Some(late) = late_ms(k.time, unsafe { GetTickCount() })
+        let time = KeyTime::new(k.time, unsafe { GetTickCount() });
+        if let Some(late) = time.late
             && LATE.replace(Some(late)).is_none()
         {
             wake_reports();
@@ -629,7 +660,7 @@ unsafe fn callback(slot: bool, code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         if is_alt(k.vkCode) && !injected && alt(k.vkCode, down) {
             return LRESULT(1);
         }
-        if decide(k.vkCode, down, injected) {
+        if decide(k.vkCode, down, injected, time) {
             return LRESULT(1);
         }
     }
@@ -722,19 +753,19 @@ fn remember(key: Key, trace: Trace) -> Trace {
 }
 
 /// 不是钉图认的键直接放行，不碰表也不取光标。
-fn decide(vk: u32, down: bool, injected: bool) -> bool {
+fn decide(vk: u32, down: bool, injected: bool, time: KeyTime) -> bool {
     let Some(key) = key_from_vk(vk) else {
         return false;
     };
     let Some(shared) = SHARED.with(|s| s.borrow().clone()) else {
         return false;
     };
-    let swallowed = decide_key(&shared, key, down, injected);
+    let swallowed = decide_key(&shared, key, down, injected, time);
     shared.reserve(GATE.with_borrow(KeyGate::last_capture));
     swallowed
 }
 
-fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool) -> bool {
+fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool, time: KeyTime) -> bool {
     if !down {
         let swallowed = matches!(
             GATE.with(|g| g.borrow_mut().up(Some(key))),
@@ -752,7 +783,7 @@ fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool) -> bool {
         }
         (gate.repeating(key), gate.captured(key))
     });
-    if repeat && !captured {
+    if time.late.is_some() || (repeat && !captured) {
         return GATE.with_borrow_mut(|gate| gate.unavailable(key));
     }
     let generation = Trace::generation();
@@ -766,6 +797,7 @@ fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool) -> bool {
     }) else {
         return GATE.with_borrow_mut(|gate| gate.unavailable(key));
     };
+    let stamp = table.keys.stamp(time.at);
     if !table.visible && !table.keys.menu_open() {
         return GATE.with_borrow_mut(|gate| gate.unavailable(key));
     }
@@ -805,8 +837,12 @@ fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool) -> bool {
                     shift: captured.shift,
                     repeat: captured.repeat,
                 });
-                let (wp, lp) = pack_key(captured, trace);
-                post(shared, shared.messages.key, wp, lp).map_err(KeyHandoff::PostFailed)
+                shared
+                    .posts
+                    .send(captured, stamp, trace, |ticket| {
+                        post(shared, shared.messages.key, ticket, shared.alt.generation)
+                    })
+                    .map_err(KeyHandoff::PostFailed)
             }),
             Err(error) => {
                 g.unavailable(key);
@@ -940,8 +976,8 @@ mod tests {
         assert_eq!(alt.reconcile(false, |_| Err(2)), Err(2));
         let next = Arc::new(AltState::default());
         UI_ALT.set(Some(next.clone()));
-        assert!(!current_alt(alt.generation));
-        assert!(current_alt(next.generation));
+        assert!(!current_host(alt.generation));
+        assert!(current_host(next.generation));
         alt_used();
         assert!(next.take_mask());
         assert!(!alt.take_mask());
@@ -958,6 +994,30 @@ mod tests {
             Ok(())
         })
         .unwrap();
+    }
+
+    #[test]
+    fn another_host_cannot_spend_a_reused_ticket_number() {
+        let old = AltState::default();
+        let current = Arc::new(AltState::default());
+        let posts = Arc::new(KeyPosts::default());
+        UI_ALT.set(Some(current.clone()));
+        UI_KEYS.set(Some(posts.clone()));
+        let captured = crate::keys::Captured {
+            pin: PinId(1),
+            key: Key::Escape,
+            shift: false,
+            repeat: false,
+        };
+        let stamp = crate::MenuKeyGate::default().stamp(Instant::now() + REPORT_GAP);
+        posts
+            .send(captured, stamp, Trace::default(), |_| Ok(()))
+            .unwrap();
+        assert!(take_key(1, old.generation).is_none());
+        assert!(take_key(1, current.generation).is_some());
+        assert!(take_key(1, current.generation).is_none());
+        UI_KEYS.set(None);
+        UI_ALT.set(None);
     }
 
     #[test]
@@ -1060,6 +1120,7 @@ mod tests {
     fn busy_then_empty_table_drains_only_the_captured_key() {
         let shared = Arc::new(Shared {
             alt: Arc::default(),
+            posts: Arc::default(),
             table: Mutex::new(Arc::new(HitTable::default())),
             epoch: Instant::now(),
             capture_until_ms: AtomicU64::new(0),
@@ -1081,6 +1142,14 @@ mod tests {
         });
         let mut listener = 1;
         assert_eq!(replace(&mut listener, |_| Some(2)), Some(1));
+        let fresh = KeyTime::new(u32::MAX - 100, 98);
+        assert_eq!(fresh.late, None);
+        let late = KeyTime::new(u32::MAX - 100, 100);
+        assert!(late.late.is_some());
+        assert!(!decide(r, true, false, late));
+        assert!(GATE.with_borrow(|g| g.repeating(Key::Letter('R'))));
+        assert!(decide(esc, true, false, late));
+        let decide = |vk, down, injected| decide(vk, down, injected, KeyTime::new(1, 1));
         let busy = shared.table.lock().unwrap();
         assert!(decide(esc, true, false));
         assert!(!decide(r, true, false));

@@ -190,6 +190,7 @@ impl Rig {
             key,
             shift,
             repeat: false,
+            stamp: self.o.menu_keys.stamp(self.now),
             trace: Default::default(),
         });
     }
@@ -506,17 +507,17 @@ fn a_stale_load_is_ignored() {
 #[test]
 fn escape_asks_the_app_to_close_and_close_tears_down_after_the_renderer() {
     let mut r = Rig::shown();
-    r.o.shell().push(PinInput::Key {
-        pin: A,
-        key: Key::Escape,
-        shift: false,
-        repeat: false,
-        trace: Default::default(),
-    });
+    let esc = r.shortcut(Key::Escape);
+    r.o.shell().push(esc);
     r.o.pump(r.now);
+    let stamp = r.o.menu_keys.stamp(r.now);
     assert_eq!(
         r.o.take_effects(),
-        [Effect::CloseRequested("marker".into(), Default::default())]
+        [Effect::CloseRequested(
+            "marker".into(),
+            Trace::default(),
+            stamp
+        )]
     );
     r.o.close("marker", Default::default());
     assert_eq!(r.o.render().calls, [RCall::Detach(A)]);
@@ -724,4 +725,42 @@ fn partial_creation_retries_only_the_allocated_slot_without_detach() {
     assert_eq!(o.shell().destroy_attempts(), [2, 0]);
     assert!(o.render().calls.is_empty());
     assert_eq!(o.take_effects(), [Effect::Closed("marker".into())]);
+}
+
+impl Rig {
+    fn shortcut(&self, key: Key) -> PinInput {
+        PinInput::Key {
+            pin: A,
+            key,
+            shift: false,
+            repeat: false,
+            trace: Trace::default(),
+            stamp: self.o.menu_keys.stamp(self.now),
+        }
+    }
+}
+
+#[test]
+fn a_menu_cycle_click_through_and_a_new_instance_invalidate_shortcuts() {
+    let mut r = Rig::shown();
+    let old = r.shortcut(Key::Escape);
+    let menu = r.o.menu_keys.open();
+    assert!(menu.activate());
+    drop(menu);
+    r.input(old);
+    r.o.pins.get_mut(&A).unwrap().click_through = true;
+    r.key(Key::Escape, false);
+    r.o.pins.get_mut(&A).unwrap().click_through = false;
+    let old = r.shortcut(Key::Escape);
+    r.o.close("marker", Trace::default());
+    r.finish_render();
+    r.o.open(Frame::at_home(marker(), Look::default()), r.now)
+        .unwrap();
+    r.input(old);
+    let effects = r.o.take_effects();
+    assert!(
+        !effects
+            .iter()
+            .any(|e| matches!(e, Effect::CloseRequested(..)))
+    );
 }

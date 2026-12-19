@@ -251,10 +251,11 @@ fn close_on_main(app: &AppHandle, generation: u32) -> Option<String> {
 
 /// 关掉此刻打开着的菜单（换一桌钉图之前，#591）。没有打开的菜单时什么都不做。
 pub fn close_open(app: &AppHandle) {
-    let generation = lock(&state(app).menu)
-        .open
-        .as_ref()
-        .map(|o| o.request.generation);
+    let generation = {
+        let menus = lock(&state(app).menu);
+        menus.keys.invalidate();
+        menus.open.as_ref().map(|o| o.request.generation)
+    };
     if let Some(generation) = generation {
         close(app, generation);
     }
