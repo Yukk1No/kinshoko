@@ -136,9 +136,15 @@
   text-align: center;
   text-wrap: balance;
 }
+.insp-file {
+  display: grid;
+  gap: 4px;
+}
 .insp-file-name {
+  margin: 0;
   font-weight: 600;
-  font-size: 13px;
+  font-size: 15px;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .insp-file-meta {
@@ -213,6 +219,12 @@ button.insp-dir:active {
   color: var(--ink);
 }
 /* 底色用 --tag-fill，和标签一样：--surface-2 在夜间面板上看不出来。 */
+.insp-chips > .insp-chip {
+  height: auto;
+  min-height: 26px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 .insp-chip {
   display: inline-flex;
   align-items: center;

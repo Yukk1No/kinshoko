@@ -309,6 +309,7 @@ it("单击整摞与打开后单击一页均显示原作标签", async () => {
   fireEvent.click(stack);
   const sidebar = screen.getByRole("complementary", { name: "详情" });
   const panel = within(sidebar);
+  expect(panel.getByRole("heading", { name: "作品3" })).toBeTruthy();
   expect(panel.getByText("鳴潮")).toBeTruthy();
   expect(panel.getByText("鸣潮同人")).toBeTruthy();
   expect(panel.queryByText("鸣潮")).toBeNull();
@@ -319,6 +320,7 @@ it("单击整摞与打开后单击一页均显示原作标签", async () => {
   const page = await screen.findByRole("option", { name: "作品3，第 2 页" });
   expect(page.querySelector("img")).toBeTruthy();
   fireEvent.click(page);
+  expect(panel.getByRole("heading", { name: "作品3" })).toBeTruthy();
   expect(panel.getByText("鳴潮")).toBeTruthy();
   expect(panel.getByText("鸣潮同人")).toBeTruthy();
   expect(panel.queryByText("鸣潮")).toBeNull();

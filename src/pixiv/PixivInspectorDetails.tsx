@@ -56,7 +56,60 @@ export function WorkDetails({
   return (
     <InspectorDetails tags={workTags(work)}>
       <div className="pw-insp-head">
-        <h2 className="k-title pw-insp-title">{work.title}</h2>
+        <h2 className="insp-file-name">{work.title}</h2>
+        <div className="pw-insp-actions">
+          <OpenWork work={work} />
+          {(collectable || (feedback && state.bookmarked) || (openCollected && state.held)) && (
+            <Menu.Root>
+              <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={t("browse.moreActions")}>
+                <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
+              </Menu.Trigger>
+              <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
+                {openCollected && state.held && (
+                  <MenuItem icon={menuIcon(Images)} onClick={() => openCollected(workTarget(work))}>
+                    {t("browse.openCollected")}
+                  </MenuItem>
+                )}
+                {collectable && !state.allCollected && primary !== "collect" && (
+                  <MenuItem
+                    icon={menuIcon(ArrowDownToLine)}
+                    disabled={busy}
+                    onClick={() => collecting.collect(work, { missing: state.partial, from: panel() })}
+                  >
+                    {collectLabel}
+                  </MenuItem>
+                )}
+                {collectable && (state.allCollected || state.unverified) && (
+                  <MenuItem
+                    icon={menuIcon(RotateCw)}
+                    disabled={busy}
+                    onClick={() => collecting.collect(work, { again: true, from: panel() })}
+                  >
+                    {t("browse.collectAgain")}
+                  </MenuItem>
+                )}
+                {collectable && (
+                  <MenuItem
+                    icon={menuIcon(FolderInput)}
+                    disabled={busy}
+                    onClick={() => collecting.collect(work, { choose: true, from: panel() })}
+                  >
+                    {t("browse.collectElsewhere")}
+                  </MenuItem>
+                )}
+                {feedback && state.bookmarked && (
+                  <MenuItem
+                    icon={menuIcon(Heart)}
+                    disabled={bookmarking}
+                    onClick={() => void feedback.unbookmark(work)}
+                  >
+                    {t("browse.unbookmark")}
+                  </MenuItem>
+                )}
+              </MenuPopup>
+            </Menu.Root>
+          )}
+        </div>
         <div className="pw-insp-artist">
           {onArtist ? (
             <button type="button" className="pw-insp-link" onClick={() => onArtist(work.artist)}>
@@ -102,6 +155,18 @@ export function WorkDetails({
               t("browse.notCollected")
             )}
           </dd>
+          {primary === "collect" && (
+            <dd>
+              <button
+                type="button"
+                className="k-btn is-primary"
+                disabled={busy}
+                onClick={(e) => collecting.collect(work, { missing: state.partial, from: from(e) })}
+              >
+                {collectLabel}
+              </button>
+            </dd>
+          )}
         </div>
         {places && (
           <div className="pw-insp-places">
@@ -115,100 +180,43 @@ export function WorkDetails({
             {state.bookmarked && <Heart size={14} strokeWidth={2} className="pw-heart-filled" trigger="none" />}
             {state.bookmarked ? t("browse.favorited") : t("browse.notBookmarked")}
           </dd>
+          {(primary === "favorite" || primary === "bookmark") && (
+            <dd>
+              <button
+                type="button"
+                className="k-btn is-primary"
+                disabled={busy || bookmarking}
+                onClick={(e) =>
+                  primary === "favorite"
+                    ? collecting.collect(work, { bookmark: true, from: from(e) })
+                    : void feedback?.setBookmark(work, true)
+                }
+              >
+                {primary === "favorite" ? t("browse.favorite") : t("browse.bookmark")}
+              </button>
+            </dd>
+          )}
         </div>
       </dl>
-      {/* 一个实底主操作，旁边是安静的在 pixiv 打开；其余收图方式与取消收藏收在菜单里。 */}
-      <div className="pw-insp-actions">
-        {primary === "favorite" && (
-          <button
-            type="button"
-            className="k-btn is-primary"
-            disabled={busy || bookmarking}
-            onClick={(e) => collecting.collect(work, { bookmark: true, from: from(e) })}
-          >
-            {t("browse.favorite")}
-          </button>
-        )}
-        {primary === "bookmark" && feedback && (
-          <button
-            type="button"
-            className="k-btn is-primary"
-            disabled={busy || bookmarking}
-            onClick={() => void feedback.setBookmark(work, true)}
-          >
-            {t("browse.bookmark")}
-          </button>
-        )}
-        {primary === "collect" && (
-          <button
-            type="button"
-            className="k-btn is-primary"
-            disabled={busy}
-            onClick={(e) => collecting.collect(work, { missing: state.partial, from: from(e) })}
-          >
-            {collectLabel}
-          </button>
-        )}
-        <Tip label={t("browse.openOnPixiv")}>
-          <a
-            className="k-icon-btn"
-            data-kubai-trigger
-            href={work.pageUrl}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={t("browse.openOnPixiv")}
-          >
-            <ExternalLink size={16} strokeWidth={1.75} trigger="parent" />
-          </a>
-        </Tip>
-        {(collectable || (feedback && state.bookmarked) || (openCollected && state.held)) && (
-          <Menu.Root>
-            <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={t("browse.moreActions")}>
-              <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
-            </Menu.Trigger>
-            <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
-              {openCollected && state.held && (
-                <MenuItem icon={menuIcon(Images)} onClick={() => openCollected(workTarget(work))}>
-                  {t("browse.openCollected")}
-                </MenuItem>
-              )}
-              {collectable && !state.allCollected && primary !== "collect" && (
-                <MenuItem
-                  icon={menuIcon(ArrowDownToLine)}
-                  disabled={busy}
-                  onClick={() => collecting.collect(work, { missing: state.partial, from: panel() })}
-                >
-                  {collectLabel}
-                </MenuItem>
-              )}
-              {collectable && (state.allCollected || state.unverified) && (
-                <MenuItem
-                  icon={menuIcon(RotateCw)}
-                  disabled={busy}
-                  onClick={() => collecting.collect(work, { again: true, from: panel() })}
-                >
-                  {t("browse.collectAgain")}
-                </MenuItem>
-              )}
-              {collectable && (
-                <MenuItem
-                  icon={menuIcon(FolderInput)}
-                  disabled={busy}
-                  onClick={() => collecting.collect(work, { choose: true, from: panel() })}
-                >
-                  {t("browse.collectElsewhere")}
-                </MenuItem>
-              )}
-              {feedback && state.bookmarked && (
-                <MenuItem icon={menuIcon(Heart)} disabled={bookmarking} onClick={() => void feedback.unbookmark(work)}>
-                  {t("browse.unbookmark")}
-                </MenuItem>
-              )}
-            </MenuPopup>
-          </Menu.Root>
-        )}
-      </div>
     </InspectorDetails>
+  );
+}
+
+function OpenWork({ work }: { work: PixivWork }) {
+  const { t } = useTranslation("subscriptions");
+  return (
+    <Tip label={t("browse.openOnPixiv")}>
+      <a
+        className="k-icon-btn"
+        data-kubai-trigger
+        href={work.pageUrl}
+        target="_blank"
+        rel="noreferrer"
+        aria-label={t("browse.openOnPixiv")}
+      >
+        <ExternalLink size={16} strokeWidth={1.75} trigger="parent" />
+      </a>
+    </Tip>
   );
 }
 
@@ -234,16 +242,55 @@ export function PageDetails({ work, pages, collecting }: { work: PixivWork; page
   const allCollected = done === pages.length;
   const from = (e: { currentTarget: Element }) => e.currentTarget.closest(".pw-inspector");
   const panel = () => document.querySelector(".pw-inspector");
+  const collectButton = !allCollected && (
+    <button
+      type="button"
+      className="k-btn is-primary"
+      disabled={busy}
+      onClick={(e) => collecting.collect(work, { pages, from: from(e) })}
+    >
+      {single ? t("browse.collectPage") : t("browse.collect")}
+    </button>
+  );
   return (
     <InspectorDetails tags={single ? workTags(work) : undefined}>
       <div className="pw-insp-head">
-        <h2 className="k-title pw-insp-title">
-          {single
-            ? t("browse.page", { page: work.pages[page].sourcePage + 1, count: state.pages })
-            : t("browse.selectedPages", { count: pages.length })}
-        </h2>
+        <h2 className="insp-file-name">{single ? work.title : t("browse.selectedPages", { count: pages.length })}</h2>
+        <div className="pw-insp-actions">
+          <OpenWork work={work} />
+          <Menu.Root>
+            <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={t("browse.moreActions")}>
+              <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
+            </Menu.Trigger>
+            <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
+              {openCollected && single && done > 0 && (
+                <MenuItem icon={menuIcon(Images)} onClick={() => openCollected(pageTarget(work, page))}>
+                  {t("browse.openCollected")}
+                </MenuItem>
+              )}
+              {allCollected && (
+                <MenuItem
+                  icon={menuIcon(RotateCw)}
+                  disabled={busy}
+                  onClick={() => collecting.collect(work, { pages, again: true, from: panel() })}
+                >
+                  {t("browse.collectAgain")}
+                </MenuItem>
+              )}
+              <MenuItem
+                icon={menuIcon(FolderInput)}
+                disabled={busy}
+                onClick={() => collecting.collect(work, { pages, choose: true, from: panel() })}
+              >
+                {t("browse.collectElsewhere")}
+              </MenuItem>
+            </MenuPopup>
+          </Menu.Root>
+        </div>
+
         <p className="insp-file-meta pw-insp-meta">
-          <span>{work.title}</span>
+          <span>{single ? work.artist.name : work.title}</span>
+          {single && <span>{t("browse.page", { page: work.pages[page].sourcePage + 1, count: state.pages })}</span>}
         </p>
       </div>
       <dl className="pw-insp-state">
@@ -264,6 +311,7 @@ export function PageDetails({ work, pages, collecting }: { work: PixivWork; page
                 t("browse.notCollected")
               )}
             </dd>
+            {collectButton && <dd>{collectButton}</dd>}
           </div>
         )}
         <div>
@@ -277,49 +325,7 @@ export function PageDetails({ work, pages, collecting }: { work: PixivWork; page
           </dd>
         </div>
       </dl>
-      <div className="pw-insp-actions">
-        {!allCollected && (
-          <button
-            type="button"
-            className="k-btn is-primary"
-            disabled={busy}
-            onClick={(e) => collecting.collect(work, { pages, from: from(e) })}
-          >
-            {single ? t("browse.collectPage") : t("browse.collect")}
-          </button>
-        )}
-        <a className="k-btn" href={work.pageUrl} target="_blank" rel="noreferrer">
-          {t("browse.openOnPixiv")}
-        </a>
-        <Menu.Root>
-          <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={t("browse.moreActions")}>
-            <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
-          </Menu.Trigger>
-          <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
-            {openCollected && single && done > 0 && (
-              <MenuItem icon={menuIcon(Images)} onClick={() => openCollected(pageTarget(work, page))}>
-                {t("browse.openCollected")}
-              </MenuItem>
-            )}
-            {allCollected && (
-              <MenuItem
-                icon={menuIcon(RotateCw)}
-                disabled={busy}
-                onClick={() => collecting.collect(work, { pages, again: true, from: panel() })}
-              >
-                {t("browse.collectAgain")}
-              </MenuItem>
-            )}
-            <MenuItem
-              icon={menuIcon(FolderInput)}
-              disabled={busy}
-              onClick={() => collecting.collect(work, { pages, choose: true, from: panel() })}
-            >
-              {t("browse.collectElsewhere")}
-            </MenuItem>
-          </MenuPopup>
-        </Menu.Root>
-      </div>
+      {state.unverified && collectButton}
     </InspectorDetails>
   );
 }

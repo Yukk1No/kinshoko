@@ -341,7 +341,7 @@ fn collect_rows<'s>(
         stack(sorted.into_iter().map(|(_, (_, shown @ (p, i)))| {
             let provider = &snapshot.providers[p];
             let image = &provider.images[i];
-            let set = snapshot.image_set(image);
+            let set = snapshot.image_set_page(image);
             (set, addition_key(&query.scope, provider, image), shown)
         }))
     } else {
@@ -351,6 +351,23 @@ fn collect_rows<'s>(
             .collect()
     };
     Ok(BrowseResult::new(snapshot.clone(), providers, rows))
+}
+
+impl Snapshot {
+    // Match WallOrder: prefer this copy, then the first source in provider order.
+    // Only membership is inherited. The caller still owns the source and its tags.
+    pub(super) fn image_set_page<'a>(
+        &'a self,
+        image: &'a ProviderImage,
+    ) -> Option<&'a crate::library::image_set::ImageSetPage> {
+        image.set.as_ref().or_else(|| {
+            self.order
+                .duplicates
+                .get(&image.sha256)?
+                .iter()
+                .find_map(|&(p, i)| self.providers[p].images[i].set.as_ref())
+        })
+    }
 }
 
 /// 同一图集的卡片合成一格（#418），占最新那一页的位置；封面是页序最前的一页。一次遍历，O(n)

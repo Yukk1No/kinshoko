@@ -350,14 +350,28 @@
 }
 
 .pw-insp-head {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 8px;
   min-width: 0;
 }
 
 .pw-insp-title {
   margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.pw-insp-head .pw-insp-actions {
+  align-self: start;
+  gap: 2px;
+}
+
+.pw-insp-artist,
+.pw-insp-meta {
+  grid-column: 1 / -1;
+  color: var(--ink-2);
+  font-size: 12px;
   overflow-wrap: anywhere;
 }
 
@@ -373,7 +387,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: var(--ink);
+  color: inherit;
   font: inherit;
   font-weight: 500;
   text-decoration: underline;
@@ -401,11 +415,12 @@
   margin: 0;
 }
 
-/* 两种状态各占一行：图库（勾形）与 pixiv 收藏（心形）。左列是类别名，右列是状态。 */
+/* 操作跟随对应状态，窄栏放到该状态下方。 */
 .pw-insp-state {
   display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 10px 12px;
+  grid-template-columns: max-content minmax(0, 1fr) auto;
+  gap: 6px 10px;
+  container-type: inline-size;
   margin: 0;
 }
 
@@ -423,6 +438,21 @@
   min-width: 0;
   margin: 0;
   color: var(--ink-2);
+}
+
+.pw-insp-state dd:only-of-type {
+  grid-column: 2 / -1;
+}
+
+.pw-insp-state dd + dd {
+  justify-self: end;
+}
+
+@container (width < 240px) {
+  .pw-insp-state dd + dd {
+    grid-column: 2 / -1;
+    justify-self: start;
+  }
 }
 
 .pw-insp-state dd[data-on] {
