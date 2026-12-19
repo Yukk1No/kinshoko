@@ -11,7 +11,7 @@ import { pageTarget, useOpenCollectedContext, workTarget } from "./openCollected
 import { collectedPlaces } from "./PixivCardCorners";
 import type { Collecting } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
-import { heartAction, pageCollected, workState } from "./workState";
+import { pageCollected, workState } from "./workState";
 
 // 订阅页详情面板的内容（#733，从 PixivInspector.tsx 原样移出）：一件作品、托盘里的页、几件作品。
 
@@ -39,20 +39,18 @@ export function WorkDetails({
   const from = (e: { currentTarget: Element }) => e.currentTarget.closest(".pw-inspector");
   const panel = () => document.querySelector(".pw-inspector");
   const collectable = !state.animation;
-  // 唯一的实底按钮（#736）：没收藏时是心形动作（收藏，或图已收齐时只在 pixiv 收藏），已收藏但还有页没收时是收进图库
-  // （收了几页、知道缺哪几页时是“补收其余 N 页”，只收缺的页）。
-  const heart = feedback ? heartAction(state, true) : null;
-  const primary = heart ?? (collectable && !state.allCollected ? "collect" : null);
   const rest = state.pages - state.collectedPages;
   const collectLabel = state.partial ? t("browse.collectRest", { count: rest }) : t("browse.collect");
   return (
     <InspectorDetails tags={workTags(work)}>
       <WorkHeading work={work} onArtist={onArtist}>
-        {(collectable || (feedback && state.bookmarked) || (openCollected && state.held)) && (
+        {(collectable || (openCollected && state.held)) && (
           <Menu.Root>
-            <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={t("browse.moreActions")}>
-              <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
-            </Menu.Trigger>
+            <Tip label={t("browse.moreActions")}>
+              <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={t("browse.moreActions")}>
+                <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
+              </Menu.Trigger>
+            </Tip>
             <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
               {openCollected && state.held && (
                 <MenuItem icon={menuIcon(Images)} onClick={() => openCollected(workTarget(work))}>
@@ -77,76 +75,110 @@ export function WorkDetails({
                   {t("browse.collectElsewhere")}
                 </MenuItem>
               )}
-              {feedback && state.bookmarked && (
-                <MenuItem icon={menuIcon(Heart)} disabled={bookmarking} onClick={() => void feedback.unbookmark(work)}>
-                  {t("browse.unbookmark")}
-                </MenuItem>
-              )}
             </MenuPopup>
           </Menu.Root>
         )}
       </WorkHeading>
       <div className="pw-insp-task" aria-busy={busy || bookmarking}>
-        <div className="pw-insp-choices">
-          {primary === "favorite" && (
+        <BookmarkRow work={work} busy={busy} />
+        <div className="pw-insp-row">
+          <span>
+            <Images size={16} trigger="none" aria-hidden="true" />
+            {t("browse.libraryLabel")}
+          </span>
+          {state.animation ? (
+            t("browse.animationSkipped")
+          ) : state.allCollected ? (
+            <span role="status">
+              <Check size={15} trigger="none" aria-hidden="true" />
+              {t("browse.collected")}
+            </span>
+          ) : (
             <button
               type="button"
-              className="k-btn is-primary"
-              disabled={busy || bookmarking}
-              onClick={(e) => collecting.collect(work, { bookmark: true, from: from(e) })}
-            >
-              {t("browse.favoriteAndCollect")}
-            </button>
-          )}
-          {primary === "bookmark" && feedback && (
-            <button
-              type="button"
-              className="k-btn is-primary"
-              disabled={busy || bookmarking}
-              onClick={() => void feedback.setBookmark(work, true)}
-            >
-              {t("browse.bookmark")}
-            </button>
-          )}
-          {collectable && !state.allCollected && (
-            <button
-              type="button"
-              className={primary === "collect" ? "k-btn is-primary" : "k-btn is-quiet"}
+              className="k-btn is-sm"
               disabled={busy}
+              aria-label={collectLabel}
               onClick={(e) => collecting.collect(work, { missing: state.partial, from: from(e) })}
             >
-              {collectLabel}
+              {busy ? t("browse.collecting") : state.partial ? collectLabel : t("browse.addShort")}
             </button>
           )}
         </div>
         <div role="status" className="pw-insp-receipt insp-file-meta">
-          {busy ? (
-            t("browse.collecting")
-          ) : state.animation ? (
-            t("browse.animationSkipped")
-          ) : state.held ? (
-            <span>
-              <Check size={14} trigger="none" aria-hidden="true" />
-              {!state.allCollected && !state.unverified
-                ? t("browse.collectedSome", { count: state.collectedPages, total: state.pages })
-                : t("browse.collected")}
-            </span>
-          ) : null}
+          {state.held &&
+            !state.allCollected &&
+            (state.unverified
+              ? t("browse.collected")
+              : t("browse.collectedSome", { count: state.collectedPages, total: state.pages }))}
           {places && (
-            <span aria-label={t("browse.places")} role="group">
+            <span role="group" aria-label={t("browse.places")}>
               {places}
-            </span>
-          )}
-          {state.bookmarked && (
-            <span>
-              <Heart size={14} className="pw-heart-filled" trigger="none" aria-hidden="true" />
-              {t("browse.bookmarkedState")}
             </span>
           )}
           {collecting.lookup.unreadable.has(work.id) && t("browse.receiptUnavailable")}
         </div>
+        {feedback && !feedback.expired && !state.bookmarked && collectable && !state.allCollected && (
+          <Tip label={t("browse.favoriteAndCollect")}>
+            <button
+              type="button"
+              aria-label={t("browse.favoriteAndCollect")}
+              className="k-btn is-primary pw-insp-both"
+              disabled={busy || bookmarking}
+              onClick={(e) => collecting.collect(work, { bookmark: true, from: from(e) })}
+            >
+              {t("browse.bothShort")}
+            </button>
+          </Tip>
+        )}
       </div>
     </InspectorDetails>
+  );
+}
+
+function BookmarkRow({ work, busy, whole = false }: { work: PixivWork; busy: boolean; whole?: boolean }) {
+  const { t } = useTranslation("subscriptions");
+  const feedback = useFeedbackContext();
+  const on = feedback?.bookmarked(work) ?? work.bookmarked;
+  if (!feedback && !on) return null;
+  const pending = feedback?.bookmarkPending(work.id) ?? false;
+  const action = on ? t("browse.unbookmark") : t("browse.bookmark");
+  const verb = whole
+    ? on
+      ? t("browse.removeWhole")
+      : t("browse.bookmarkWhole")
+    : on
+      ? t("browse.removeBookmark")
+      : t("browse.favorite");
+  const name = whole ? t("browse.wholeBookmark", { action }) : action;
+  return (
+    <div className="pw-insp-row">
+      <span>
+        <Heart className={on ? "pw-heart-filled" : undefined} size={16} trigger="none" aria-hidden="true" />
+        {t("browse.pixivLabel")}
+      </span>
+      {!feedback ? (
+        t("browse.favorited")
+      ) : feedback.expired ? (
+        <span className="insp-file-meta">{t("reason.loginExpired")}</span>
+      ) : (
+        <Tip label={name}>
+          <button
+            type="button"
+            className="k-btn is-sm"
+            aria-label={name}
+            disabled={busy || pending}
+            onClick={(e) => {
+              if (e.detail > 1) return;
+              if (on) void feedback.unbookmark(work);
+              else void feedback.setBookmark(work, true);
+            }}
+          >
+            {pending ? t("browse.savingBookmark") : verb}
+          </button>
+        </Tip>
+      )}
+    </div>
   );
 }
 
@@ -231,7 +263,7 @@ function workTags(work: PixivWork) {
 
 /**
  * 托盘里选中的页（#734）：一页时是这一页的页序与是否已收；几页时是页数。整件作品已收几页写在旁边。
- * 页上只收图，不写 pixiv 收藏：pixiv 收藏是整件作品的事，在这一摞上做。
+ * 收图只作用于选中的页，单列的 pixiv 收藏始终作用于整件作品。
  */
 export function PageDetails({
   work,
@@ -259,7 +291,7 @@ export function PageDetails({
   const collectButton = (
     <button
       type="button"
-      className="k-btn is-primary"
+      className="k-btn is-sm"
       disabled={busy}
       onClick={(e) => collecting.collect(work, { pages, from: from(e) })}
     >
@@ -275,9 +307,11 @@ export function PageDetails({
         title={single ? undefined : t("browse.selectedPages", { count: pages.length })}
       >
         <Menu.Root>
-          <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={t("browse.moreActions")}>
-            <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
-          </Menu.Trigger>
+          <Tip label={t("browse.moreActions")}>
+            <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={t("browse.moreActions")}>
+              <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />
+            </Menu.Trigger>
+          </Tip>
           <MenuPopup label={t("browse.moreActions")} align="end" width={220}>
             {openCollected && single && done > 0 && (
               <MenuItem icon={menuIcon(Images)} onClick={() => openCollected(pageTarget(work, page))}>
@@ -304,8 +338,10 @@ export function PageDetails({
         </Menu.Root>
       </WorkHeading>
       <div className="pw-insp-task" aria-busy={busy}>
-        <div className="pw-insp-page">
-          <span className="insp-file-meta">
+        <BookmarkRow work={work} busy={busy} whole />
+        <div className="pw-insp-row">
+          <span>
+            <Images size={16} trigger="none" aria-hidden="true" />
             {single ? t("browse.page", { page: work.pages[page].sourcePage + 1, count: state.pages }) : work.title}
           </span>
           {allCollected ? <span>{single ? t("browse.pageHeld") : t("browse.collected")}</span> : collectButton}
@@ -344,7 +380,7 @@ export function ManyDetails({ works, collecting }: { works: PixivWork[]; collect
           disabled={collecting.batching}
           onClick={() => collecting.collectMany(works, "favorite")}
         >
-          {t("browse.favorite")}
+          {t("browse.bothShort")}
         </button>
         <button
           type="button"

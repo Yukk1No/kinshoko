@@ -29,7 +29,7 @@ export function SelectionDock({ selection, compact }: { selection: CompassSelect
       label = t("browse.selectedWorks", { count });
       short = t("compass.worksShort", { count });
       items = [
-        { id: "favorite", label: t("browse.favorite"), tone: "primary", icon: <Heart {...ICON} />, disabled: busy },
+        { id: "favorite", label: t("browse.bothShort"), tone: "primary", icon: <Heart {...ICON} />, disabled: busy },
         { id: "collect", label: t("browse.collect"), icon: <ArrowDownToLine {...ICON} />, disabled: busy },
         { id: "elsewhere", label: t("browse.collectElsewhere"), icon: <FolderInput {...ICON} />, disabled: busy },
       ];

@@ -58,7 +58,7 @@ describe("卡片角上的角标与按钮", () => {
       screen.getByRole("button", { name: "补收“作品5”其余 1 页" }),
       screen.getByRole("button", { name: "收进图库“作品6”" }),
       screen.getByRole("button", { name: "取消 pixiv 收藏“作品5”" }),
-      screen.getByRole("button", { name: "收藏“作品8”" }),
+      screen.getByRole("button", { name: "在 pixiv 收藏并收图“作品8”" }),
     ];
     for (const button of buttons) {
       expect(button.getAttribute("tabindex")).toBe("-1");

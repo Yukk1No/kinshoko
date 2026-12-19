@@ -74,8 +74,8 @@ export function usePixivViewerActions({
   const feedback = useFeedbackContext();
   const openCollected = useOpenCollectedContext();
   const state = workState(work, collected, feedback?.bookmarked(work) ?? work.bookmarked);
-  const heart = heartAction(state, !!feedback);
-  const bookmarking = feedback?.bookmarkPending(work.id) ?? false;
+  const heart = heartAction(state, !!feedback, feedback?.removedBookmark(work.id));
+  const bookmarking = feedback?.expired || feedback?.bookmarkPending(work.id) || false;
   const collectable = !!onCollect && !state.animation;
   const multi = state.pages > 1;
   const thisPage = pageCollected(collected, work.pages[page].sourcePage);
@@ -103,7 +103,7 @@ export function usePixivViewerActions({
   const table: PixivCommand<ViewerTarget>[] = [
     {
       id: "favorite",
-      label: t("browse.favorite"),
+      label: t("browse.favoriteAndCollect"),
       icon: menuIcon(Heart),
       when: (x) => x.heart === "favorite" && !!onCollect,
       disabled: (x) => x.busy || x.bookmarking,
@@ -191,7 +191,7 @@ export function usePixivViewerActions({
   if (heart === "favorite" && onCollect)
     slots.push({
       id: "favorite",
-      label: t("browse.favorite"),
+      label: t("browse.favoriteAndCollect"),
       tone: "primary",
       icon: dockIcon(Heart),
       disabled: busy || bookmarking,
