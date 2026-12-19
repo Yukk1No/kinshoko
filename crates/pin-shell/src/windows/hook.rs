@@ -615,6 +615,69 @@ mod tests {
     use crate::keys::KeyHit;
 
     #[test]
+    fn retries_are_bounded_and_stop_invalidates_the_old_host() {
+        let mut attempts = 0;
+        let mut delays = Vec::new();
+        let exhausted = supervise(
+            |ms| {
+                delays.push(ms);
+                false
+            },
+            || attempts += 1,
+        );
+        assert!(exhausted);
+        assert_eq!(attempts, 5);
+        assert_eq!(delays, [0, 250, 1000, 4000, 16000]);
+
+        let mut attempts = 0;
+        assert!(!supervise(|ms| ms != 0, || attempts += 1));
+        assert_eq!(attempts, 1);
+        assert!(!supervise(|_| true, || panic!("retired host")));
+    }
+
+    #[test]
+    fn stop_wins_over_queued_work_without_a_quit_post() {
+        let stop = Stop::new().unwrap();
+        let mut msg = MSG::default();
+        // SAFETY: create a queue and enqueue work for this test thread only.
+        unsafe {
+            let _ = PeekMessageW(&mut msg, None, 0, 0, PM_NOREMOVE);
+            PostThreadMessageW(GetCurrentThreadId(), WM_WORK, WPARAM(0), LPARAM(0)).unwrap();
+        }
+        stop.signal().unwrap();
+        assert!(!stop.wait_for_input(1000).unwrap());
+        assert!(stop.cancelled(16000));
+        // SAFETY: remove only this test's message.
+        unsafe {
+            assert!(PeekMessageW(&mut msg, None, WM_WORK, WM_WORK, PM_REMOVE).as_bool());
+        }
+    }
+
+    #[test]
+    fn failed_refresh_keeps_owner_and_overlap_dispatches_only_once() {
+        let mut installed = 1;
+        ACTIVE.set(false);
+        assert_eq!(replace(&mut installed, |_| None), None);
+        assert_eq!(installed, 1);
+        assert!(!ACTIVE.get());
+        let old = replace(&mut installed, |next| {
+            assert!(next);
+            assert!(!ACTIVE.get());
+            Some(2)
+        });
+        assert_eq!(old, Some(1));
+        assert_eq!(installed, 2);
+        let mut calls = 0;
+        for slot in [true, false] {
+            if owns_input(slot) {
+                calls += 1;
+            }
+        }
+        assert_eq!(calls, 1);
+        ACTIVE.set(false);
+    }
+
+    #[test]
     fn busy_then_empty_table_drains_only_the_captured_key() {
         let shared = Arc::new(Shared {
             table: Mutex::new(Arc::new(HitTable::default())),
@@ -636,6 +699,8 @@ mod tests {
             gate.dispatch_down(hit, Key::Escape, Mods::default(), |_| Ok::<_, ()>(()))
                 .unwrap();
         });
+        let mut listener = 1;
+        assert_eq!(replace(&mut listener, |_| Some(2)), Some(1));
         let busy = shared.table.lock().unwrap();
         assert!(decide(esc, true, false));
         assert!(!decide(r, true, false));
