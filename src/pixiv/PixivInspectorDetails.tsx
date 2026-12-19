@@ -214,19 +214,25 @@ export function WorkDetails({
           </Menu.Root>
         )}
       </div>
-      {work.tags.length > 0 && (
-        <section className="insp-sec" aria-label={t("browse.tags")}>
-          <h4>{t("browse.tags")}</h4>
-          <ul className="insp-chips">
-            {work.tags.map((tag) => (
-              <li key={tag.name} className="insp-chip">
-                {tag.name}
-              </li>
-            ))}
-          </ul>
-        </section>
-      )}
+      <WorkTags work={work} />
     </div>
+  );
+}
+
+function WorkTags({ work }: { work: PixivWork }) {
+  const { t } = useTranslation("subscriptions");
+  if (!work.tags.length) return null;
+  return (
+    <section className="insp-sec" aria-label={t("browse.tags")}>
+      <h4>{t("browse.tags")}</h4>
+      <ul className="insp-chips">
+        {work.tags.map((tag) => (
+          <li key={tag.name} className="insp-chip">
+            {tag.name}
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
@@ -354,6 +360,7 @@ export function PageDetails({
           </MenuPopup>
         </Menu.Root>
       </div>
+      {single && <WorkTags work={work} />}
     </div>
   );
 }

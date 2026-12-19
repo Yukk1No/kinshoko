@@ -103,6 +103,10 @@ export function useWorkspaceInspector({
       : lastSelection.current && sameInspectorContent(lastSelection.current.selected, selected)
         ? lastSelection.current.cards
         : [];
+  const stack =
+    !viewing && !frozen && !sources && selected.size === 1 && !isLeafSelection(selected)
+      ? loadedCards.find((card) => selected.has(card.id))
+      : undefined;
   const soleLibrary = selectedCards[0]?.sources?.length === 1 ? selectedCards[0].sources[0].libraryId : null;
   const selectionLibrary =
     "libraryId" in workspaceScope
@@ -218,6 +222,10 @@ export function useWorkspaceInspector({
     selected,
     selectionLibrary,
     selectedCards,
+    imageSet:
+      stack?.set && (selectionLibrary || stack.libraryId)
+        ? { libraryId: selectionLibrary ?? stack.libraryId!, setKey: stack.set.key }
+        : null,
     eligible,
     inspected,
     inspectorContent,

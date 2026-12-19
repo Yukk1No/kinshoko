@@ -1,3 +1,4 @@
+import type { TagLabel } from "../bindings/TagLabel";
 import type { CatalogImageTags } from "../bindings/CatalogImageTags";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
@@ -17,7 +18,7 @@ import {
 } from "../ipc";
 import { type BackendMirror, createBackendMirror } from "../ipc/backendMirror";
 import { isLensChanged } from "../ipc/tagsAndSearch";
-import { onWorkspaceChanged as onWorkspaceStatus, workspaceStatus } from "../ipc/workspace";
+import { imageSetTags, onWorkspaceChanged as onWorkspaceStatus, workspaceStatus } from "../ipc/workspace";
 
 // 资料库与工作区的后端镜像（#147 S12-b 从 library/、workspace/ 集中到这里）：组件与 hook 只用镜像。
 
@@ -30,6 +31,15 @@ export const imageDetailMirror = createBackendMirror<string, ImageDetail>({
   stale: isLensChanged,
 });
 export const imageDetailKey = (libraryId: string, imageId: string) => JSON.stringify([libraryId, imageId]);
+
+export const imageSetTagsMirror = createBackendMirror<string, TagLabel[]>({
+  topics: ["workspace", "library-list", "library-images", "vocabulary", "safe-mode", "library-safe-mode"],
+  read: (key) => {
+    const [libraryId, setKey, lang] = JSON.parse(key) as [string, string, string];
+    return imageSetTags(libraryId, setKey, lang);
+  },
+  stale: (error) => isLensChanged(error) || isCursorExpired(error),
+});
 
 /** 单图标签与统一标签身份的后端镜像（#780）：同一资料库、图与语言共用读取、过期重试与代次防乱序。 */
 export const imageTagsMirror = createBackendMirror<string, CatalogImageTags>({

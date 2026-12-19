@@ -462,6 +462,25 @@ pub(super) async fn catalog_image_tags<R: Runtime>(
     .await
 }
 
+#[tauri::command]
+pub(super) async fn image_set_tags<R: Runtime>(
+    app: AppHandle<R>,
+    library_id: String,
+    set_key: String,
+    lang: String,
+) -> Result<Vec<kinshoko_core::library::TagLabel>, CommandError> {
+    blocking::command(move || {
+        let state = app.state::<LibraryState>();
+        state
+            .session
+            .with_workspace_resources(|w, d, c| {
+                w.image_set_tags(d, c, state.safe_mode(), &library_id, &set_key, &lang)
+            })
+            .map_err(CommandError::from)
+    })
+    .await
+}
+
 /// 一张图的卡片，与图片墙同样构成（钉图“在 Kinshoko 中打开”用）：查看器里的整理按它核对来源。
 #[tauri::command]
 pub(super) async fn workspace_card<R: Runtime>(
