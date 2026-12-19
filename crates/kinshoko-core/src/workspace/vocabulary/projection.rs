@@ -15,14 +15,18 @@ pub(in crate::workspace) fn project_catalog(
     for (i, m) in original.mappings.iter().enumerate() {
         positions.insert((&m.library_id, &m.local_tag_id), i);
     }
+    let mut groups = FastMap::<_, Vec<_>>::default();
     for provider in providers {
         let library = &provider.registration.library.id;
         let Some(vocabulary) = &provider.vocabulary else {
             continue;
         };
-        let mut groups = FastMap::<_, Vec<_>>::default();
+        let protected = readers
+            .get(library)
+            .ok_or(Error::CursorExpired)?
+            .protected_tags((provider.list, provider.revision))?;
         for tag in &vocabulary.tags {
-            if !provider.images.tags().used(&tag.id) {
+            if protected.contains(&tag.id) || !provider.images.tags().used(&tag.id) {
                 continue;
             }
             let Some(&pos) = positions.get(&(library, &tag.id)) else {
@@ -47,27 +51,18 @@ pub(in crate::workspace) fn project_catalog(
                     .push((tag.external.is_empty(), &tag.id, pos));
             }
         }
-        groups.retain(|_, v| v.len() > 1);
-        if groups.is_empty() {
+    }
+    for group in groups.values_mut().filter(|g| g.len() > 1) {
+        group.sort_unstable();
+        let Some(((_, _, first), others)) = group.split_first() else {
             continue;
-        }
-        let protected = readers
-            .get(library)
-            .ok_or(Error::CursorExpired)?
-            .protected_tags((provider.list, provider.revision))?;
-        for group in groups.values_mut() {
-            group.retain(|(_, id, _)| !protected.contains(*id));
-            group.sort_unstable();
-            let Some(((_, _, first), others)) = group.split_first() else {
-                continue;
-            };
-            let target = &original.mappings[*first].catalog_id;
-            for (_, _, pos) in others {
-                if original.mappings[*pos].catalog_id != *target {
-                    Arc::make_mut(&mut projected).mappings[*pos]
-                        .catalog_id
-                        .clone_from(target);
-                }
+        };
+        let target = &original.mappings[*first].catalog_id;
+        for (_, _, pos) in others {
+            if original.mappings[*pos].catalog_id != *target {
+                Arc::make_mut(&mut projected).mappings[*pos]
+                    .catalog_id
+                    .clone_from(target);
             }
         }
     }
@@ -87,7 +82,7 @@ impl Snapshot {
                 .mappings
                 .iter()
                 .filter(|m| visible.contains(&(m.library_id.as_str(), m.local_tag_id.as_str())))
-                .map(|m| (&m.library_id, &m.catalog_id))
+                .map(|m| &m.catalog_id)
                 .collect::<BTreeSet<_>>();
             for (i, (raw, m)) in self
                 .catalog
@@ -96,9 +91,7 @@ impl Snapshot {
                 .zip(&self.projected.mappings)
                 .enumerate()
             {
-                if raw.catalog_id != m.catalog_id
-                    && !visible_targets.contains(&(&m.library_id, &m.catalog_id))
-                {
+                if raw.catalog_id != m.catalog_id && !visible_targets.contains(&m.catalog_id) {
                     Arc::make_mut(&mut result).mappings[i]
                         .catalog_id
                         .clone_from(&raw.catalog_id);

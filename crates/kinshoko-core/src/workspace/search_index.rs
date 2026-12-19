@@ -28,14 +28,6 @@ impl Resolver<'_> {
                     .map(|tag| {
                         display_label(id, tag.namespace, &tag.names, &tag.external, self.lang)
                     })
-                    .or_else(|| {
-                        // A saved ID may now be displayed under another spelling.
-                        let raw = catalog_view(self.snapshot, self.safe, &self.snapshot.catalog);
-                        raw.tags
-                            .iter()
-                            .find(|t| t.id == id)
-                            .map(|t| display_label(id, t.namespace, &t.names, &[], self.lang))
-                    })
             },
             &self.groups,
             now,

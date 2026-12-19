@@ -485,15 +485,24 @@ fn delta(
 }
 
 impl Library {
-    /// Check candidates in one pinned read. Never substitute a different local
-    /// tag for an artist's decision, even if it also has automatic facts.
+    /// A manual-only label must keep its own identity. Decisions on other
+    /// images cannot disqualify an automatic spelling. Probe only the IDs
+    /// carrying positive decisions, using the inverted membership index.
     pub(crate) fn protected_tags(&self, expected: (i64, i64)) -> Result<BTreeSet<String>, Error> {
         let mut conn = self.inner.readers.get();
         let tx = conn.transaction()?;
         if revisions(&tx)? != expected {
             return Err(Error::CursorExpired);
         }
-        let mut stmt = tx.prepare("SELECT DISTINCT tag_id FROM tag_decision")?;
+        let mut stmt = tx.prepare(
+            "WITH manual AS (SELECT DISTINCT tag_id FROM tag_decision WHERE decision IN ('add','conflict'))
+             SELECT tag_id FROM manual m WHERE NOT EXISTS (
+                 SELECT 1 FROM effective_tag_mat e JOIN image i ON i.id=e.image_id
+                 WHERE e.tag_id=m.tag_id AND i.deleted_at IS NULL AND NOT EXISTS (
+                     SELECT 1 FROM tag_decision d WHERE d.image_id=e.image_id AND d.tag_id=e.tag_id
+                 )
+             )"
+        )?;
         Ok(stmt
             .query_map([], |r| r.get(0))?
             .collect::<Result<_, _>>()?)

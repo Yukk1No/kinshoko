@@ -263,7 +263,11 @@ pub(super) fn management_vocabulary(snapshot: &Snapshot, safe: bool) -> &Vocabul
             .iter()
             .map(|tag| tag.id.clone())
             .collect::<BTreeSet<_>>();
-        for tag in visible_catalog(snapshot, safe).tags.into_iter() {
+        // Explicit groups and saved conditions store the original identity.
+        for tag in catalog_view(snapshot, safe, &snapshot.catalog)
+            .tags
+            .into_iter()
+        {
             if !present.contains(&tag.id) {
                 vocabulary.tags.push(VocabularyTag {
                     id: tag.id,
@@ -436,6 +440,18 @@ impl Workspace {
             // Reuse the aggregate for its union counts, keeping the real local
             // ID of the representative for edits. Never offer a sealed alias.
             let mut changed = BTreeSet::new();
+            let available = vocabulary
+                .tags
+                .iter()
+                .map(|tag| &tag.id)
+                .collect::<BTreeSet<_>>();
+            let targets = snapshot
+                .catalog
+                .mappings
+                .iter()
+                .filter(|m| m.library_id == library_id && available.contains(&m.local_tag_id))
+                .map(|m| &m.catalog_id)
+                .collect::<BTreeSet<_>>();
             let mut hidden = BTreeSet::new();
             let mappings = projected
                 .mappings
@@ -443,7 +459,7 @@ impl Workspace {
                 .zip(&snapshot.catalog.mappings)
                 .filter(|(m, _)| m.library_id == library_id)
                 .map(|(m, raw)| {
-                    if m.catalog_id != raw.catalog_id {
+                    if m.catalog_id != raw.catalog_id && targets.contains(&m.catalog_id) {
                         hidden.insert(&m.local_tag_id);
                         changed.insert(&m.catalog_id);
                     }

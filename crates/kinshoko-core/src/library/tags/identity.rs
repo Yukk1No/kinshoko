@@ -88,23 +88,24 @@ impl TranslationIndex {
     }
 }
 
-// Keep a real local ID for edits. Prefer the explicit external correspondence,
-// then a deterministic local ID. Manual decisions always remain addressable.
-pub(super) fn collapse(
-    tags: &mut Vec<ImageTag>,
-    rows: &HashMap<String, read::TagRow>,
-    index: &TranslationIndex,
-) {
-    tags.sort_by_key(|t| !t.tag.has_external);
-    collapse_by(tags, |item| {
-        let row = &rows[&item.tag.id];
-        let names = if row.source_names.is_empty() {
-            &row.names
-        } else {
-            &row.source_names
-        };
-        index.automatic_owner(row.namespace, &row.external, names)
-    })
+pub(crate) struct EffectiveImage {
+    pub(crate) image: ImageTags,
+    pub(crate) owners: HashMap<String, Owner>,
+}
+
+impl EffectiveImage {
+    pub(crate) fn collapse(mut self) -> ImageTags {
+        self.image.tags.sort_by_key(|t| !t.tag.has_external);
+        collapse_by(&mut self.image.tags, |item| self.owners.get(&item.tag.id));
+        self.image.tags.sort_by(|a, b| {
+            (a.tag.namespace, &a.tag.name, &a.tag.id).cmp(&(
+                b.tag.namespace,
+                &b.tag.name,
+                &b.tag.id,
+            ))
+        });
+        self.image
+    }
 }
 
 pub(crate) fn collapse_by<K: Eq + std::hash::Hash>(

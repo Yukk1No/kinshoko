@@ -66,7 +66,7 @@ impl Workspace {
             .provider_tags(rest, &[], (provider.list, provider.revision))?
             .ok_or(Error::CursorExpired)?;
         let mut tags: Vec<_> = catalog
-            .image_tags(&library, first, lang)?
+            .resolved_image_tags(&library, first, lang, false)?
             .image
             .tags
             .into_iter()
@@ -79,20 +79,37 @@ impl Workspace {
             .filter(|m| m.library_id == library_id)
             .map(|m| (m.local_tag_id.as_str(), m.catalog_id.as_str()))
             .collect::<FastMap<_, _>>();
+        // Prefer a literal common membership to one present only as an alias.
+        // The seed must retain every local ID until all other pages are read.
+        let mut exact = tags
+            .iter()
+            .map(|tag| tag.id.clone())
+            .collect::<BTreeSet<_>>();
         for id in rest {
             let member = memberships.take(id);
+            let locals = member.iter().collect::<BTreeSet<_>>();
+            let shared = member
+                .iter()
+                .filter_map(|local| keys.get(local.as_str()))
+                .collect::<BTreeSet<_>>();
+            exact.retain(|local| locals.contains(local));
             tags.retain(|tag| {
-                member.iter().any(|local| {
-                    local == &tag.id
-                        || keys
-                            .get(tag.id.as_str())
-                            .is_some_and(|key| Some(key) == keys.get(local.as_str()))
-                })
+                locals.contains(&tag.id)
+                    || keys
+                        .get(tag.id.as_str())
+                        .is_some_and(|key| shared.contains(key))
             });
             if tags.is_empty() {
                 break;
             }
         }
+        tags.sort_by_key(|tag| (!exact.contains(&tag.id), !tag.has_external));
+        let mut seen = BTreeSet::new();
+        tags.retain(|tag| {
+            keys.get(tag.id.as_str())
+                .is_none_or(|key| seen.insert(*key))
+        });
+        tags.sort_by(|a, b| (a.namespace, &a.name, &a.id).cmp(&(b.namespace, &b.name, &b.id)));
         if !safe_mode.still(&expected) {
             return Err(Error::LensChanged.into());
         }
