@@ -3,7 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::io::Write as _;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use kinshoko_core::desktop::frame::SourceSize;
 use kinshoko_core::desktop::{PinContent, SavedPin};
@@ -115,11 +115,16 @@ fn with(
         for effect in o.take_effects() {
             courier::send(app, Job::Effect(effect));
         }
-        courier::send(app, Job::Deadline(o.next_deadline()));
-        if o.is_empty() {
-            // 平台层（窗口、键盘钩子）与渲染线程（GPU 设备）都随之释放。
+        let deadline = if !o.is_empty() {
+            o.next_deadline()
+        } else if o.platform().draining_keys() {
+            // No windows remain. Reuse the courier timer until up or expiry.
+            Some(Instant::now() + Duration::from_millis(100))
+        } else {
             *slot = None;
-        }
+            None
+        };
+        courier::send(app, Job::Deadline(deadline));
         result
     })
 }

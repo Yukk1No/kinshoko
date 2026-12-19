@@ -249,9 +249,14 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         pin: PinId,
         key: Key,
         shift: bool,
+        repeat: bool,
         trace: pin_shell::trace::Trace,
     ) {
         use pin_shell::trace::Step;
+        if key == Key::Escape && repeat {
+            trace.mark(Step::Suppressed);
+            return;
+        }
         if self.menu_keys.is_open() {
             trace.mark(Step::MenuBlocked);
             self.key_ignored(key, "菜单正在打开或已经打开");
