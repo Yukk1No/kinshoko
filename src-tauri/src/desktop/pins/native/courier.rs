@@ -211,6 +211,29 @@ mod tests {
     }
 
     #[test]
+    fn exhaustion_waits_for_the_last_receipt_and_cannot_spin() {
+        let (tx, rx) = mpsc::channel();
+        let mut timers = Timers::default();
+        let mut now = Instant::now();
+        timers.watch(Box::new(move |step| tx.send(step).is_ok()), now);
+        for n in 1..=6 {
+            let next = timers.next().unwrap();
+            assert!(next > now);
+            now = next;
+            timers.fire(now);
+            assert_eq!(rx.try_recv().unwrap(), WatchStep::Retry(n));
+        }
+        assert!(rx.try_recv().is_err());
+        let last = timers.next().unwrap();
+        assert!(last > now);
+        timers.fire(last);
+        assert_eq!(rx.try_recv().unwrap(), WatchStep::Exhausted);
+        assert!(timers.next().is_none());
+        timers.fire(last + Duration::from_secs(60));
+        assert!(rx.try_recv().is_err());
+    }
+
+    #[test]
     fn last_pin_waits_for_release_even_if_the_timer_reenters() {
         let (tx, rx) = mpsc::channel();
         let (post, attempts) = mpsc::channel();
