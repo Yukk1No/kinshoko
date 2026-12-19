@@ -1,8 +1,12 @@
-//! 窗口消息参数的换算（纯函数）：坐标、滚轮、虚拟键码，以及钩子线程投给界面线程的按键打包。
+//! 窗口消息参数的换算与钩子线程投给界面线程的一次性按键凭据。
 //! 进程是 Per-Monitor V2，消息里的坐标已是物理像素，这里不做 DPI 换算。
 
+use std::sync::Mutex;
+use std::time::Instant;
+
 use crate::keys::{Captured, Key};
-use crate::types::PinId;
+use crate::trace::Trace;
+use crate::{KeyStamp, PinInput};
 
 /// `lParam` 里的点（低 16 位 x、高 16 位 y，各自有符号：左边、上边的显示器坐标为负）。
 pub(super) fn lparam_point(lp: isize) -> (i32, i32) {
@@ -60,19 +64,89 @@ pub(super) fn vk_from_key(key: Key) -> u32 {
     }
 }
 
-/// 拦下的按键装进一条投递消息的 `(wParam, lParam)`：键码、Shift、重复在 `wParam`，钉图编号在 `lParam`。
-pub(super) fn pack_key(c: Captured, trace: crate::trace::Trace) -> (usize, isize) {
-    let wp = vk_from_key(c.key) as usize | usize::from(c.shift) << 16 | usize::from(c.repeat) << 17;
-    (wp | trace.pack(), c.pin.0 as isize)
+const CAPACITY: usize = 128;
+
+#[derive(Clone, Copy)]
+struct Delivery {
+    ticket: usize,
+    captured: Captured,
+    stamp: KeyStamp,
+    trace: Trace,
 }
 
-pub(super) fn unpack_key(wp: usize, lp: isize) -> Option<Captured> {
-    Some(Captured {
-        pin: PinId(lp as u64),
-        key: key_from_vk((wp & 0xffff) as u32)?,
-        shift: wp & (1 << 16) != 0,
-        repeat: wp & (1 << 17) != 0,
-    })
+struct Slots {
+    next: usize,
+    pending: [Option<Delivery>; CAPACITY],
+}
+
+pub(super) struct KeyPosts(Mutex<Slots>);
+
+impl Default for KeyPosts {
+    fn default() -> Self {
+        Self(Mutex::new(Slots {
+            next: 0,
+            pending: [None; CAPACITY],
+        }))
+    }
+}
+
+impl KeyPosts {
+    // Only the opaque ticket and host generation cross the message queue.
+    // Never evict a live delivery. Contention follows the same path as a rejected post.
+    pub fn send(
+        &self,
+        captured: Captured,
+        stamp: KeyStamp,
+        trace: Trace,
+        post: impl FnOnce(usize) -> Result<(), i32>,
+    ) -> Result<(), i32> {
+        let busy = windows::Win32::Foundation::ERROR_BUSY.0 as i32;
+        let mut slots = self.0.try_lock().map_err(|_| busy)?;
+        let now = Instant::now();
+        if stamp.expired(now) {
+            return Err(busy);
+        }
+        let ticket = slots.next.checked_add(1).ok_or(busy)?;
+        slots.next = ticket;
+        let slot = slots
+            .pending
+            .iter_mut()
+            .find(|entry| entry.is_none_or(|d| d.stamp.expired(now)))
+            .ok_or(busy)?;
+        *slot = Some(Delivery {
+            ticket,
+            captured,
+            stamp,
+            trace,
+        });
+        if let Err(code) = post(ticket) {
+            *slot = None;
+            return Err(code);
+        }
+        Ok(())
+    }
+
+    pub fn take(&self, ticket: usize, now: Instant) -> Option<PinInput> {
+        let mut slots = self.0.lock().ok()?;
+        let slot = slots
+            .pending
+            .iter_mut()
+            .find(|entry| entry.is_some_and(|d| d.ticket == ticket))?;
+        let delivery = slot.take()?;
+        if delivery.stamp.expired(now) {
+            return None;
+        }
+        let c = delivery.captured;
+        delivery.trace.mark(crate::trace::Step::Received);
+        Some(PinInput::Key {
+            pin: c.pin,
+            key: c.key,
+            shift: c.shift,
+            repeat: c.repeat,
+            stamp: delivery.stamp,
+            trace: delivery.trace,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -130,25 +204,31 @@ mod tests {
     }
 
     #[test]
-    fn captured_keys_survive_the_trip_to_the_ui_thread() {
+    fn tickets_are_bounded_single_use_and_revoked_on_failure() {
+        let posts = KeyPosts::default();
         let c = Captured {
-            pin: PinId(u64::MAX - 3),
+            pin: crate::PinId(u64::MAX - 3),
             key: Key::Letter('R'),
             shift: true,
             repeat: false,
         };
-        let trace = crate::trace::Trace::unpack(usize::MAX);
-        let (wp, lp) = pack_key(c, trace);
-        assert_eq!(crate::trace::Trace::unpack(wp), trace);
-        assert_eq!(unpack_key(wp, lp), Some(c));
-        let c = Captured {
-            repeat: true,
-            shift: false,
-            ..c
-        };
-        let trace = crate::trace::Trace::unpack(usize::MAX);
-        let (wp, lp) = pack_key(c, trace);
-        assert_eq!(crate::trace::Trace::unpack(wp), trace);
-        assert_eq!(unpack_key(wp, lp), Some(c));
+        let now = Instant::now();
+        let future = now + std::time::Duration::from_secs(5);
+        let stamp = crate::MenuKeyGate::default().stamp(future);
+        let trace = Trace::default();
+        assert_eq!(posts.send(c, stamp, trace, |_| Err(7)), Err(7));
+        assert!(posts.take(1, now).is_none());
+        for _ in 0..CAPACITY {
+            posts.send(c, stamp, trace, |_| Ok(())).unwrap();
+        }
+        assert!(posts.send(c, stamp, trace, |_| unreachable!()).is_err());
+        assert!(matches!(
+            posts.take(2, now),
+            Some(PinInput::Key { pin, shift: true, repeat: false, .. }) if pin == c.pin
+        ));
+        assert!(posts.take(2, now).is_none());
+        let later = now + std::time::Duration::from_secs(6);
+        assert!(posts.take(3, later).is_none());
+        assert!(posts.take(3, now).is_none());
     }
 }

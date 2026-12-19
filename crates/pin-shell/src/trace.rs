@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 const LIMIT: usize = 512;
 const TIME: Duration = Duration::from_secs(60);
-// 10 bits cover all 512 possible starting slots; 36 remain in a 64-bit WPARAM.
+// 10 bits cover all 512 possible starting slots.
 const ID_BITS: u32 = 10;
 static ACTIVE: AtomicU32 = AtomicU32::new(0);
 static NEXT: AtomicU32 = AtomicU32::new(1);
@@ -198,13 +198,6 @@ impl Trace {
         if self.0 != 0 {
             sample((self.0 >> ID_BITS) as u32, |s| s.push(self, step));
         }
-    }
-
-    pub(crate) fn pack(self) -> usize {
-        (self.0 as usize) << 18
-    }
-    pub(crate) fn unpack(wp: usize) -> Self {
-        Self((wp >> 18) as u64)
     }
 }
 

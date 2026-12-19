@@ -83,9 +83,10 @@ fn queued_esc_and_r_are_ignored_while_the_menu_is_open_and_logged_once_each() {
 
     drop(menu);
     r.key(Key::Escape, false);
+    let stamp = r.o.menu_keys.stamp(r.now);
     assert_eq!(
         r.o.take_effects(),
-        [Effect::CloseRequested("marker".into(), Default::default())]
+        [Effect::CloseRequested("marker".into(), Trace::default(), stamp)]
     );
 }
 
