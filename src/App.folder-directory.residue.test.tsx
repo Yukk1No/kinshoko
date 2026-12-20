@@ -1,11 +1,22 @@
 // 文件夹跳转（#519）没走完时不该留下东西；目录读不到要说一次。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { App } from "./App";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
 import type { WorkspacePage } from "./bindings/WorkspacePage";
-import { backend, card, inFolder, other, row, select, status, target, tile } from "./App.folder-directory.fixtures";
+import {
+  backend,
+  card,
+  inFolder,
+  other,
+  row,
+  scopes,
+  select,
+  status,
+  target,
+  tile,
+} from "./App.folder-directory.fixtures";
 
 beforeEach(() => {
   localStorage.clear();
@@ -78,11 +89,15 @@ describe("跳转没走完（#519）", () => {
     fireEvent.click(screen.getByRole("button", { name: /全部图片/ }));
     await waitFor(() => expect(tile("sha-other")).toBeTruthy());
     const earlier = asked.length;
-    // 点左栏里 L2 的那个文件夹（两个图库有同名文件夹，取后一个）。
-    const folders = () => [...document.querySelectorAll<HTMLElement>('[data-folder-id="RH"]')];
-    await waitFor(() => expect(folders().length).toBeGreaterThan(0));
-    fireEvent.click(folders().at(-1) as HTMLElement);
+    // “全部图片”收起所有图库。等旧托盘卸下再展开 L2，不能点正在收起的行；两库有同编号的文件夹。
+    const library = document.querySelector<HTMLElement>('[data-library-id="L2"]')!;
+    const folder = () => library.querySelector<HTMLButtonElement>('button[data-folder-id="RH"]');
+    await waitFor(() => expect(folder()).toBeNull());
+    fireEvent.click(within(library).getByRole("button", { name: "展开甲库" }));
+    await waitFor(() => expect(folder()).toBeTruthy());
+    fireEvent.click(folder()!);
     await waitFor(() => expect(asked.length).toBeGreaterThan(earlier));
+    expect(scopes(app).at(-1)).toEqual(inFolder("L2", "RH"));
     await waitFor(() => expect(tile("sha-m0")).toBeTruthy());
     await settle();
     expect(asked.slice(earlier).filter((cursor) => cursor !== null && cursor !== "35")).toEqual([]);
