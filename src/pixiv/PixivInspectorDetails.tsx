@@ -143,7 +143,11 @@ export function WorkDetails({
 }
 
 function Writing() {
-  return <LoaderCircle className="k-spinner" size={12} trigger="none" aria-hidden="true" />;
+  return (
+    <span className="pw-insp-writing" aria-hidden="true">
+      <LoaderCircle className="k-spinner" size={12} trigger="none" />
+    </span>
+  );
 }
 
 function BothIcons() {

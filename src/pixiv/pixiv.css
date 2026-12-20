@@ -449,7 +449,10 @@
 .pw-insp-toggle {
   position: relative;
 }
-.pw-insp-toggle svg + .k-spinner {
+.pw-insp-writing {
+  display: inline-flex;
+}
+.pw-insp-toggle svg + .pw-insp-writing {
   position: absolute;
   inset: 0 0 auto auto;
 }
