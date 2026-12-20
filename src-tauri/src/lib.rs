@@ -47,7 +47,12 @@ pub fn run() {
             std::process::exit(1);
         }
     };
-    let app = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Always removes tao's unused keyboard/mouse Raw Input registrations. Keeping them
+    // breaks pin Esc/R while the main window is in the foreground (#658).
+    #[cfg(windows)]
+    let builder = builder.device_event_filter(tauri::DeviceEventFilter::Always);
+    let app = builder
         // 第二次启动（例如开机自启后又双击图标）只把已有进程的主窗口叫出来；
         // 双击的是 `.ksk` 文件时把它交给已有进程打开（#1143）。
         // 带 `--fidelity-gate` 时改为开始还原度门槛实验。
