@@ -13,6 +13,7 @@ const inspector: Translation<typeof zh> = {
     missing: "Can’t locate this image",
   },
   selection: {
+    noCommonTags: "No tags in common",
     label: "Selected reference images",
     actions: "Actions for selected reference images",
     count_one: "{{count, number}} selected",

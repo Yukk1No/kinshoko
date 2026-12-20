@@ -3,9 +3,9 @@
 use super::*;
 
 pub(in crate::library) struct TagRow {
-    namespace: TagNamespace,
-    names: Vec<LocalizedName>,
-    source_names: Vec<LocalizedName>,
+    pub(super) namespace: TagNamespace,
+    pub(super) names: Vec<LocalizedName>,
+    pub(super) source_names: Vec<LocalizedName>,
     pub(in crate::library) external: Vec<String>,
 }
 
@@ -112,7 +112,7 @@ pub(in crate::library) fn image_tags(
     inner: &Inner,
     image_id: &str,
     lang: &str,
-) -> Result<ImageTags, Error> {
+) -> Result<identity::EffectiveImage, Error> {
     let conn = inner.readers.get();
     inner.require_visible(&conn, image_id)?;
 
@@ -160,6 +160,24 @@ pub(in crate::library) fn image_tags(
             origins,
         })
         .collect();
+    let installed = inner.translations();
+    // Detached workspace readers do not install a writer's initial-name table.
+    let index = if installed.is_empty() {
+        TranslationIndex::bundled()
+    } else {
+        &installed
+    };
+    let owners = tags
+        .iter()
+        .filter_map(|item| {
+            let row = &rows[&item.tag.id];
+
+            Some((
+                item.tag.id.clone(),
+                index.automatic_owner(row.namespace, &row.external, &row.source_names)?,
+            ))
+        })
+        .collect();
     tags.sort_by(|a, b| {
         (a.tag.namespace, &a.tag.name, &a.tag.id).cmp(&(b.tag.namespace, &b.tag.name, &b.tag.id))
     });
@@ -168,10 +186,13 @@ pub(in crate::library) fn image_tags(
         .map(|id| label(id, &rows[id], lang))
         .collect();
     sort_labels(&mut rejected);
-    Ok(ImageTags {
-        image_id: image_id.to_owned(),
-        tags,
-        rejected,
+    Ok(identity::EffectiveImage {
+        image: ImageTags {
+            image_id: image_id.to_owned(),
+            tags,
+            rejected,
+        },
+        owners,
     })
 }
 

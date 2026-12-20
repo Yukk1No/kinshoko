@@ -302,3 +302,28 @@ it("直达首屏不挂新作，切漫画保留返回，切去处后不恢复", a
   expect(screen.queryByRole("button", { name: "返回图库" })).toBeNull();
   expect(screen.getAllByRole("button", { name: "返回画师" }).length).toBeGreaterThan(0);
 });
+it("单击整摞与打开后单击一页均显示原作标签", async () => {
+  render(<PixivHome safe={false} />);
+  const stack = await screen.findByRole("option", { name: "作品3，画师" });
+  fireEvent.keyDown(document.body, { key: "i" });
+  fireEvent.click(stack);
+  const sidebar = screen.getByRole("complementary", { name: "详情" });
+  const panel = within(sidebar);
+  expect(panel.getByRole("heading", { name: "作品3" })).toBeTruthy();
+  expect(panel.getByText("鳴潮")).toBeTruthy();
+  expect(panel.getByText("鸣潮同人")).toBeTruthy();
+  expect(panel.queryByText("鸣潮")).toBeNull();
+  expect(sidebar.querySelector("img, .pw-insp-preview")).toBeNull();
+  expect(panel.queryByRole("button", { name: "看全图" })).toBeNull();
+  expect(screen.queryByRole("option", { name: "作品3，第 2 页" })).toBeNull();
+  fireEvent.click(stack);
+  const page = await screen.findByRole("option", { name: "作品3，第 2 页" });
+  expect(page.querySelector("img")).toBeTruthy();
+  fireEvent.click(page);
+  expect(panel.getByRole("heading", { name: "作品3" })).toBeTruthy();
+  expect(panel.getByText("鳴潮")).toBeTruthy();
+  expect(panel.getByText("鸣潮同人")).toBeTruthy();
+  expect(panel.queryByText("鸣潮")).toBeNull();
+  expect(sidebar.querySelector("img, .pw-insp-preview")).toBeNull();
+  expect(panel.queryByRole("button", { name: "看全图" })).toBeNull();
+});

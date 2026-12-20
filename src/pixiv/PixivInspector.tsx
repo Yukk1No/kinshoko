@@ -21,13 +21,12 @@ export type InspectorControl = {
 };
 
 /**
- * 眼下这面墙选中的作品，从详情面板打开大图的入口，以及点画师名去哪（画师页自己的墙上没有，画师名不可点）。
+ * 眼下这面墙选中的作品，以及点画师名去哪（画师页自己的墙上没有，画师名不可点）。
  */
 export type InspectorReport = {
   works: PixivWork[];
   /** 选中的是托盘里同一件作品的这几页（#734，从 0 起）；选中作品时为空。 */
   pages?: number[] | null;
-  open: (work: PixivWork, page?: number) => void;
   onArtist?: (artist: Artist) => void;
 };
 
@@ -59,7 +58,7 @@ export function usePixivInspectorContext(): InspectorContextValue | null {
  */
 export const WallActiveContext = createContext(true);
 
-const NO_REPORT: InspectorReport = { works: [], open: () => {} };
+const NO_REPORT: InspectorReport = { works: [] };
 
 /**
  * 订阅页的详情面板（#733）：开合、宽度、I 键与图片页同一套规则；内容是眼下这面墙选中的 pixiv 作品。
@@ -132,7 +131,7 @@ export function PixivInspectorProvider({
     }),
     [shown, toggle, settle, drag.resizing, report, viewerOpen, reportViewer, element, floating],
   );
-  const { works, pages, open, onArtist } = current?.report ?? NO_REPORT;
+  const { works, pages, onArtist } = current?.report ?? NO_REPORT;
 
   const panel = (
     <InspectorFrame
@@ -155,11 +154,11 @@ export function PixivInspectorProvider({
             key={`${works[0].id}:${pages.join(",")}`}
             work={works[0]}
             pages={pages}
+            onArtist={onArtist}
             collecting={collecting}
-            onOpen={open}
           />
         ) : works.length === 1 ? (
-          <WorkDetails key={works[0].id} work={works[0]} collecting={collecting} onArtist={onArtist} onOpen={open} />
+          <WorkDetails key={works[0].id} work={works[0]} collecting={collecting} onArtist={onArtist} />
         ) : (
           <ManyDetails works={works} collecting={collecting} />
         ))}

@@ -255,7 +255,10 @@ impl TagTranslations {
 
 /// 先按命名空间、再按外部名称查找。同名的角色、作品不参与一般标签的反查。
 #[derive(Debug, Default)]
-pub(crate) struct TranslationIndex(HashMap<TagNamespace, NamespaceTranslations>);
+pub(crate) struct TranslationIndex(
+    HashMap<TagNamespace, NamespaceTranslations>,
+    std::sync::OnceLock<identity::Spellings>,
+);
 
 #[derive(Debug, Default)]
 struct NamespaceTranslations {
@@ -435,6 +438,7 @@ pub struct TagGroupView {
 
 mod approx;
 mod groups;
+pub(crate) mod identity;
 mod names;
 mod read;
 mod write;

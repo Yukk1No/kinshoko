@@ -93,7 +93,9 @@ describe("详情面板的按钮层级", () => {
     quadrants();
     await waitFor(() => expect(checkState("作品2，画师")).toBeTruthy());
     const panel = await inspectWork("作品1，画师");
-    expect(primaries(panel)).toEqual(["收藏"]);
+    expect(primaries(panel)).toEqual(["在 pixiv 收藏并收图"]);
+    expect(within(panel).getByRole("button", { name: "收进图库" })).toBeTruthy();
+    expect(within(panel).queryByText("未收")).toBeNull();
     const open = within(panel).getByRole("link", { name: "在 pixiv 打开" });
     expect(open.className).toBe("k-icon-btn");
     expect(open.textContent).toBe("");
@@ -101,12 +103,12 @@ describe("详情面板的按钮层级", () => {
     fireEvent.click(card("作品2，画师"));
     await waitFor(() => expect(within(panel).getByRole("heading", { name: "作品2" })).toBeTruthy());
     expect(primaries(panel)).toEqual(["在 pixiv 收藏"]);
-    expect(within(panel).getByText("未收藏")).toBeTruthy();
+    expect(within(panel).queryByText("未收藏")).toBeNull();
 
     fireEvent.click(card("作品3，画师"));
     await waitFor(() => expect(within(panel).getByRole("heading", { name: "作品3" })).toBeTruthy());
     expect(primaries(panel)).toEqual(["收进图库"]);
-    expect(within(panel).getByText("已收藏")).toBeTruthy();
+    expect(within(panel).getByText("已在 pixiv 收藏")).toBeTruthy();
 
     fireEvent.click(card("作品4，画师"));
     await waitFor(() => expect(within(panel).getByRole("heading", { name: "作品4" })).toBeTruthy());
@@ -119,7 +121,7 @@ describe("详情面板的按钮层级", () => {
     await waitFor(() => expect(checkState("作品2，画师")).toBeTruthy());
     const panel = await inspectWork("作品2，画师");
     fireEvent.click(within(panel).getByRole("button", { name: "在 pixiv 收藏" }));
-    await waitFor(() => expect(within(panel).getByText("已收藏")).toBeTruthy());
+    await waitFor(() => expect(within(panel).getByText("已在 pixiv 收藏")).toBeTruthy());
     expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
     expect(db.fake.calls("subscription_collect")).toHaveLength(0);
     expect(screen.queryByRole("dialog")).toBeNull();

@@ -1,3 +1,4 @@
+import { InspectorDetails, InspectorMetadata } from "../shell/InspectorDetails";
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatMoment } from "../i18n/format";
@@ -136,14 +137,18 @@ function Detail({
     <div className="selection-detail" aria-busy={stale} inert={stale}>
       <div className="insp-file">
         <Tip label={detail.originalName} align="start">
-          <div className="insp-file-name">{detail.originalName}</div>
+          <h2 className="insp-file-name">{detail.originalName}</h2>
         </Tip>
-        <div className="insp-file-meta k-parts">
-          <span>
-            {detail.width} × {detail.height}
-          </span>
-          <span>{t("file.collectedAt", { at: formatMoment(detail.collectedAt) })}</span>
-        </div>
+        <InspectorMetadata
+          key={detail.id}
+          summary={
+            <>
+              {detail.width} × {detail.height}
+            </>
+          }
+        >
+          {t("file.collectedAt", { at: formatMoment(detail.collectedAt) })}
+        </InspectorMetadata>
       </div>
       {detail.versions.previous && <p className="selection-version">{t("file.newVersion")}</p>}
       {detail.versions.newer.length > 0 && <p className="selection-version">{t("file.oldVersion")}</p>}
@@ -300,7 +305,7 @@ export function SelectionPanel({
     !(safeMode && ratingInSafeScope(noteDetail.rating.effective, safeModeScope));
 
   return (
-    <div className="selection" aria-label={t("selection.label")}>
+    <InspectorDetails label={t("selection.label")}>
       {/* 标签面板保持在原位置（编辑中的输入不因详情重读而重置）；详情面板用 CSS order 把文件名排在它前面。
           分级是标签面板里属性表的最后一行（#518）：控件按图片重挂，换一张图时指示块直接出现在新位置，不从上一张的档位滑过来。 */}
       {!failed && (
@@ -351,6 +356,6 @@ export function SelectionPanel({
           }
         />
       )}
-    </div>
+    </InspectorDetails>
   );
 }

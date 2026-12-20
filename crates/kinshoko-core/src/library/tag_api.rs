@@ -33,6 +33,14 @@ impl Library {
 
     /// 一张参考图的有效标签及出处、被否决的标签，名称按界面语言 `lang`。
     pub fn image_tags(&self, image_id: &str, lang: &str) -> Result<ImageTags, Error> {
+        Ok(self.effective_image_tags(image_id, lang)?.collapse())
+    }
+
+    pub(crate) fn effective_image_tags(
+        &self,
+        image_id: &str,
+        lang: &str,
+    ) -> Result<tags::identity::EffectiveImage, Error> {
         tags::image_tags(&self.inner, image_id, lang)
     }
 

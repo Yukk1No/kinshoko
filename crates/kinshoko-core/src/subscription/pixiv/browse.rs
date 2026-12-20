@@ -67,6 +67,9 @@ pub struct PixivWork {
     pub followed: bool,
     /// 作品页链接。
     pub page_url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub display_tags: Option<Vec<String>>,
 }
 
 /// 作品的一页。
@@ -289,13 +292,27 @@ pub(super) fn pixiv_work(v: &Value) -> Option<PixivWork> {
         return None;
     }
     let size = |key: &str| v[key].as_u64().and_then(|n| u32::try_from(n).ok());
+    let tags = super::parse::tags(v);
+    let mut seen = std::collections::HashSet::new();
+    let index = crate::library::TranslationIndex::bundled();
+    let names: Vec<_> = tags
+        .iter()
+        .filter(|t| {
+            seen.insert(index.owner(&t.name).map_or_else(
+                || (None, t.name.clone()),
+                |(ns, name)| (Some(*ns), name.clone()),
+            ))
+        })
+        .map(|t| t.name.clone())
+        .collect();
     Some(PixivWork {
         page_url: format!("https://www.pixiv.net/artworks/{id}"),
         id,
         kind,
         title: v["title"].as_str().unwrap_or_default().trim().to_owned(),
         artist: user(&v["user"])?,
-        tags: super::parse::tags(v),
+        display_tags: (names.len() != tags.len()).then_some(names),
+        tags,
         explicit: v["x_restrict"].as_i64().unwrap_or(0) > 0,
         width: size("width").unwrap_or(0),
         height: size("height").unwrap_or(0),

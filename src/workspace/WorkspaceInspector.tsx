@@ -1,3 +1,9 @@
+import { InspectorDetails } from "../shell/InspectorDetails";
+import { useTranslation } from "react-i18next";
+import { useUiLang } from "../i18n";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { imageSetTagsMirror } from "../state/library";
+import { TagMarks, tagName } from "../search/SearchBox";
 import { ArtistOrigin, useArtistReturnTarget } from "../subscriptions/artistJump";
 import { useMemo, useRef, useState } from "react";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
@@ -126,7 +132,9 @@ function WorkspaceInspectorPanel({
       onCollapse={closeInspector}
       onRestoreFocus={onRestoreFocus}
     >
-      {!keepContent ? null : inspected ? (
+      {!keepContent ? null : inspector.imageSet ? (
+        <ImageSetTags {...inspector.imageSet} safe={safe} safeModeScope={safeModeScope} onError={onError} />
+      ) : inspected ? (
         <WorkspaceSources
           key={inspected.id}
           picked={picked}
@@ -141,7 +149,7 @@ function WorkspaceInspectorPanel({
           }}
         />
       ) : owner && inspector.frozen && selectionLibrary && !(inspector.frozen.count === 1 && panelIds.length === 1) ? (
-        <div className="selection">
+        <InspectorDetails>
           <TagPanel
             libraryId={selectionLibrary}
             ids={[]}
@@ -154,7 +162,7 @@ function WorkspaceInspectorPanel({
             generation={vocabularyKey}
             onError={onError}
           />
-        </div>
+        </InspectorDetails>
       ) : panelIds.length === 0 ? (
         <InspectorEmpty />
       ) : (
@@ -172,5 +180,39 @@ function WorkspaceInspectorPanel({
         )
       )}
     </InspectorFrame>
+  );
+}
+
+function ImageSetTags({
+  libraryId,
+  setKey,
+  safe,
+  safeModeScope,
+  onError,
+}: Pick<PanelProps, "safe" | "safeModeScope" | "onError"> & {
+  libraryId: string;
+  setKey: string;
+}) {
+  const { t } = useTranslation("inspector");
+  const lang = useUiLang();
+  const key = JSON.stringify([libraryId, setKey, lang, safe, safeModeScope]);
+  const { value, error, loading } = useBackendMirror(imageSetTagsMirror, key);
+  useMirrorErrorReport(error, onError);
+  return (
+    <InspectorDetails
+      tags={{
+        loading,
+        items: (value ?? []).map((tag) => ({
+          key: tag.id,
+          label: (
+            <>
+              {tagName(tag)}
+              <TagMarks tag={tag} />
+            </>
+          ),
+        })),
+        empty: value?.length === 0 ? t("selection.noCommonTags") : undefined,
+      }}
+    />
   );
 }

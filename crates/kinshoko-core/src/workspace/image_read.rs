@@ -29,6 +29,98 @@ impl Workspace {
         )
     }
 
+    /// Resolve membership before ordinary search and pagination, at the same
+    /// provider revision as the effective tags. Never expose a hidden member.
+    pub fn image_set_tags(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        safe_mode: &SafeModeState,
+        library_id: &str,
+        set_key: &str,
+        lang: &str,
+    ) -> Result<Vec<TagLabel>, CatalogError> {
+        let expected = safe_mode.snapshot();
+        let safe = safe_mode.current().on;
+        let snapshot = self.snapshot_for_library(device, catalog, library_id)?;
+        let provider = snapshot
+            .providers
+            .iter()
+            .find(|p| p.registration.library.id == library_id)
+            .ok_or(Error::UnknownImage)?;
+        let ids: Vec<_> = provider
+            .images
+            .iter()
+            .filter(|image| {
+                !image.deleted
+                    && snapshot
+                        .image_set_page(image)
+                        .is_some_and(|set| set.key == set_key)
+                    && snapshot.visible_source(library_id, &image.id, safe)
+            })
+            .map(|image| image.id.clone())
+            .collect();
+        let (first, rest) = ids.split_first().ok_or(Error::UnknownImage)?;
+        let library = device
+            .resolve(library_id, safe)
+            .map_err(CatalogError::from)?;
+        let mut memberships = library
+            .provider_tags(rest, &[], (provider.list, provider.revision))?
+            .ok_or(Error::CursorExpired)?;
+        let mut tags: Vec<_> = catalog
+            .resolved_image_tags(&library, first, lang, false)?
+            .image
+            .tags
+            .into_iter()
+            .map(|entry| entry.tag)
+            .collect();
+        let keys = snapshot
+            .query_catalog(safe)
+            .mappings
+            .iter()
+            .filter(|m| m.library_id == library_id)
+            .map(|m| (m.local_tag_id.as_str(), m.catalog_id.as_str()))
+            .collect::<FastMap<_, _>>();
+        // Prefer a literal common membership to one present only as an alias.
+        // The seed must retain every local ID until all other pages are read.
+        let mut exact = tags
+            .iter()
+            .map(|tag| tag.id.clone())
+            .collect::<BTreeSet<_>>();
+        for id in rest {
+            let member = memberships.take(id);
+            let locals = member.iter().collect::<BTreeSet<_>>();
+            let shared = member
+                .iter()
+                .filter_map(|local| keys.get(local.as_str()))
+                .collect::<BTreeSet<_>>();
+            exact.retain(|local| locals.contains(local));
+            tags.retain(|tag| {
+                locals.contains(&tag.id)
+                    || keys
+                        .get(tag.id.as_str())
+                        .is_some_and(|key| shared.contains(key))
+            });
+            if tags.is_empty() {
+                break;
+            }
+        }
+        tags.sort_by_key(|tag| (!exact.contains(&tag.id), !tag.has_external));
+        let mut seen = BTreeSet::new();
+        tags.retain(|tag| {
+            keys.get(tag.id.as_str())
+                .is_none_or(|key| seen.insert(*key))
+        });
+        tags.sort_by(|a, b| (a.namespace, &a.name, &a.id).cmp(&(b.namespace, &b.name, &b.id)));
+        if !safe_mode.still(&expected) {
+            return Err(Error::LensChanged.into());
+        }
+        if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
+            return Err(Error::CursorExpired.into());
+        }
+        Ok(tags)
+    }
+
     pub fn image_tags(
         &mut self,
         device: &DeviceLibraries,

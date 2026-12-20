@@ -213,7 +213,7 @@ fn a_translation_another_tag_already_uses_is_skipped() {
 }
 
 #[test]
-fn a_new_tag_whose_translation_names_an_existing_tag_joins_it() {
+fn a_translation_alone_cannot_join_an_existing_tag() {
     let dir = tempfile::tempdir().unwrap();
     let library = library(dir.path());
     let earlier = collect(&library, 1, page("1", None, vec![tag("原创角色", None)]));
@@ -222,9 +222,9 @@ fn a_new_tag_whose_translation_names_an_existing_tag_joins_it() {
         2,
         page("2", None, vec![tag("オリキャラ", Some("原创角色"))]),
     );
-    assert_eq!(shown(&library, &image, "zh-CN"), ["原创角色"]);
+    assert_eq!(shown(&library, &image, "zh-CN"), ["オリキャラ"]);
     assert_eq!(shown(&library, &image, "ja"), ["オリキャラ"]);
-    assert_eq!(
+    assert_ne!(
         library.image_tags(&earlier, "zh-CN").unwrap().tags[0]
             .tag
             .id,
@@ -289,9 +289,9 @@ fn exact_builtin_table_names_join_the_unified_tag() {
                 tag("large_breasts", None),
                 tag("VTuber", Some("虚拟主播")),
                 tag("魔女", Some("魔女")),
-                // 原文不在表里，译名在。
+                // 原文是表中已有的日文别名。
                 tag("金髪", Some("金发")),
-                // 只做精确匹配：不规范化、不去括号。
+                // 展示时归一空格，带括号的限定仍是另一个标签。
                 tag("Large Breasts", None),
                 tag("魔女(原神)", None),
             ],
@@ -299,14 +299,7 @@ fn exact_builtin_table_names_join_the_unified_tag() {
     );
     assert_eq!(
         shown(&library, &first, "zh-CN"),
-        [
-            "Large Breasts",
-            "女巫",
-            "巨乳",
-            "虚拟主播",
-            "金发",
-            "魔女(原神)"
-        ]
+        ["女巫", "巨乳", "虚拟主播", "金发", "魔女(原神)"]
     );
     let witch = vocabulary_tag(&library, "witch");
     assert_eq!(witch.external, ["witch"]);
@@ -413,16 +406,13 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
     library.set_safe_mode(false);
     assert_eq!(
         shown(&library, &image, "zh-CN"),
-        ["原神", "女巫", "巨乳", "金髪", "鳴潮"]
+        ["原神", "女巫", "巨乳", "金发", "鳴潮"]
     );
     assert_eq!(
         vocabulary_tag(&library, "鳴潮").source_names,
         [n("und", "鳴潮")]
     );
-    assert_eq!(
-        vocabulary_tag(&library, "金髪").source_names,
-        [n("ja", "金髪")]
-    );
+    assert_eq!(vocabulary_tag(&library, "金髪").external, ["blonde_hair"]);
     assert_eq!(
         vocabulary_tag(&library, "原神").source_names,
         [n("zh-CN", "原神")]
@@ -442,3 +432,6 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
             && definition.default_names.contains(&n("zh-CN", "女巫"))
     }));
 }
+
+#[path = "pixiv_tags/identity.rs"]
+mod identity;

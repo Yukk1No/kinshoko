@@ -223,7 +223,7 @@ impl Workspace {
                 let count = if tree.conditions.is_empty() {
                     all
                 } else {
-                    let local = local_tree(&tree, &snapshot.catalog, library_id);
+                    let local = snapshot.conditions_for(&tree, library_id, key.safe);
                     let matches = library.tracked_matches(&BrowseScope::All, &local)?;
                     matches.ids.len() - sealed.iter().filter(|id| matches.ids.contains(id)).count()
                 };

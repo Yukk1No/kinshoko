@@ -2,10 +2,8 @@
 //!
 //! 一个标签按下面的顺序找，找到就停：
 //! 1. 名称、来源名称或别名就是原文的标签（以前收进来过的都在这里找到）。
-//! 2. 原文、再译名，与内置翻译表某个外部名称的外部名称、名称或别名写法完全相同：那个外部名称的标签。
-//!    原文与译名成为它的别名，显示跟随默认名称（ADR-0012）。不规范化、不去括号；对上多个外部名称时不对齐。
-//! 3. 名称、来源名称或别名就是译名的标签。
-//! 4. 新建：原文按文字判断语言后成为来源名称，译名成为简体中文来源名称（[`PIXIV_TRANSLATION`]）。
+//! 2. 原文唯一对应一般标签的内置叫法时，沿用外部对应。
+//! 3. 其他原文独立保存。来源译名只用于显示，不证明两个原文等价。
 //!
 //! 有译名时原文不当简体中文：判断出 `zh-CN` 的改为未注明语言，免得压住译名。
 //! 叫法已属于本命名空间另一个标签时不写，免得画师输入它时对不上唯一的标签。
@@ -36,6 +34,15 @@ pub(super) fn resolve(
         .filter(|t| *t != name && source_names::is_simplified_chinese(t));
     let translated = translated.as_deref();
     if let Some(id) = tags::find_named(tx, GENERAL, &name)? {
+        // Keep the original even when a user-defined display name matched.
+        // An undetermined language does not overwrite a localized preference.
+        tx.execute(
+            "INSERT OR IGNORE INTO tag_source_name (tag_id, name, lang, source)
+             SELECT ?1, ?2, ?3, ?4 WHERE NOT EXISTS (
+                 SELECT 1 FROM tag_source_name WHERE tag_id = ?1 AND name = ?2)
+                 AND NOT EXISTS (SELECT 1 FROM tag_external WHERE tag_id = ?1)",
+            params![id, name, UND, PIXIV],
+        )?;
         // 原文恰是已有标签的名称：记为不分语言的别名，名称以后改了也还找得到这个标签。
         tx.execute(
             "INSERT INTO tag_alias (tag_id, name, lang)
@@ -49,26 +56,19 @@ pub(super) fn resolve(
         }
         return Ok(id);
     }
-    for text in std::iter::once(name.as_str()).chain(translated) {
-        if let Some(translation) = translations.named(GENERAL, text)
-            && let Some(id) = aligned(tx, translations, translation)?
-        {
-            let lang = table_lang(translation, &name).unwrap_or_else(|| {
-                let lang = original_lang(&name, translated.is_some());
-                (lang != UND).then_some(lang)
-            });
-            add_alias(tx, &id, &name, lang.as_deref())?;
-            if let Some(translated) = translated {
-                let lang = table_lang(translation, translated).unwrap_or(Some("zh-CN".into()));
-                add_alias(tx, &id, translated, lang.as_deref())?;
-            }
-            return Ok(id);
-        }
-    }
-    if let Some(translated) = translated
-        && let Ok(Some(id)) = tags::find_named(tx, GENERAL, translated)
+    if let Some(translation) = translations.named(GENERAL, &name)
+        && translations.owner(&name).is_some_and(|o| o.0 == GENERAL)
+        && let Some(id) = aligned(tx, translations, translation)?
     {
-        add_original(tx, &id, &name)?;
+        let lang = table_lang(translation, &name).unwrap_or_else(|| {
+            let lang = original_lang(&name, translated.is_some());
+            (lang != UND).then_some(lang)
+        });
+        add_alias(tx, &id, &name, lang.as_deref())?;
+        if let Some(translated) = translated {
+            let lang = table_lang(translation, translated).unwrap_or(Some("zh-CN".into()));
+            add_alias(tx, &id, translated, lang.as_deref())?;
+        }
         return Ok(id);
     }
     let id = tags::new_tag(tx, GENERAL)?;
@@ -170,18 +170,6 @@ fn has_external(tx: &Transaction, tag_id: &str) -> Result<bool, Error> {
         [tag_id],
         |r| r.get(0),
     )?)
-}
-
-/// 按译名找到的标签记上原文：有外部对应的标签（显示跟随默认名称）记为别名，其余记为来源名称。
-fn add_original(tx: &Transaction, tag_id: &str, name: &str) -> Result<(), Error> {
-    let lang = original_lang(name, true);
-    if has_external(tx, tag_id)? {
-        add_alias(tx, tag_id, name, (lang != UND).then_some(lang.as_str()))
-    } else if free_for(tx, tag_id, name)? {
-        source_names::insert(tx, tag_id, name, &lang, PIXIV)
-    } else {
-        Ok(())
-    }
 }
 
 /// 标签记上简体中文译名。有外部对应的标签记为简体中文别名，不压住默认名称；其余记为简体中文

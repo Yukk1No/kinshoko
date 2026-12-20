@@ -162,6 +162,13 @@ impl TagFacts {
         facts
     }
 
+    pub(crate) fn used(&self, tag: &str) -> bool {
+        self.usage
+            .0
+            .get(tag)
+            .is_some_and(|u| u.count(|_, live| live) > 0)
+    }
+
     /// Unlisted rows carrying `tag`.
     pub(crate) fn counted(&self, tag: &str) -> Usage {
         let Some(all) = self.usage.0.get(tag) else {

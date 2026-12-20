@@ -140,14 +140,25 @@ impl TagCatalog {
         image_id: &str,
         lang: &str,
     ) -> Result<CatalogImageTags, CatalogError> {
+        self.resolved_image_tags(library, image_id, lang, true)
+    }
+
+    pub(crate) fn resolved_image_tags(
+        &mut self,
+        library: &Library,
+        image_id: &str,
+        lang: &str,
+        collapse: bool,
+    ) -> Result<CatalogImageTags, CatalogError> {
         // 选中一张图就读一次（#158）：词表与目录都没变时只查这张图自己的标签对应。
         if !self.is_synchronized(library)? {
             self.synchronize_definitions(library)?;
         }
-        let mut image = library.image_tags(image_id, lang)?;
+        let mut effective = library.effective_image_tags(image_id, lang)?;
+        let image = &mut effective.image;
         let library_id = &library.info().id;
         let mut mapping = self.conn.prepare_cached(
-            "SELECT m.catalog_id,m.name_provenance,coalesce(s.names,'[]') FROM library_tag_mapping m
+            "SELECT m.catalog_id,m.name_provenance,coalesce(s.names,'[]'),m.basis FROM library_tag_mapping m
              LEFT JOIN library_tag_source_name s ON s.library_id=m.library_id AND s.local_tag_id=m.local_tag_id
              WHERE m.library_id=?1 AND m.local_tag_id=?2",
         )?;
@@ -161,18 +172,25 @@ impl TagCatalog {
             .map(|t| &mut t.tag)
             .chain(image.rejected.iter_mut())
         {
-            let Some((catalog_id, provenance, sources)) = mapping
+            let Some((catalog_id, provenance, sources, basis)) = mapping
                 .query_row(params![library_id, label.id], |row| {
                     Ok((
                         row.get::<_, String>(0)?,
                         row.get::<_, String>(1)?,
                         row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
                     ))
                 })
                 .optional()?
             else {
                 continue;
             };
+            if matches!(
+                serde_json::from_str::<CatalogMatchBasis>(&basis)?,
+                CatalogMatchBasis::Corrected | CatalogMatchBasis::ConflictingExternal
+            ) {
+                effective.owners.remove(&label.id);
+            }
             let sources: Vec<LocalizedName> = serde_json::from_str(&sources)?;
             let Some(text) = definition
                 .query_row([&catalog_id], |row| row.get::<_, String>(0))
@@ -212,6 +230,20 @@ impl TagCatalog {
                 ),
             });
         }
+        if !collapse {
+            return Ok(CatalogImageTags {
+                image: effective.image,
+                identities,
+            });
+        }
+        let mut image = effective.collapse();
+        let shared = identities
+            .iter()
+            .map(|i| (i.local_tag_id.as_str(), i.catalog_id.as_str()))
+            .collect::<FastMap<_, _>>();
+        crate::library::collapse_by(&mut image.tags, |entry| {
+            shared.get(entry.tag.id.as_str()).copied()
+        });
         Ok(CatalogImageTags { image, identities })
     }
 }

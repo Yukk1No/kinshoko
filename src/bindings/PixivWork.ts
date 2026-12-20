@@ -39,4 +39,4 @@ followed: boolean,
 /**
  * 作品页链接。
  */
-pageUrl: string, };
+pageUrl: string, displayTags?: Array<string>, };

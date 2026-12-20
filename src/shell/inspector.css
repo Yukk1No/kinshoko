@@ -140,15 +140,30 @@
   text-align: center;
   text-wrap: balance;
 }
+.insp-file {
+  display: grid;
+  gap: 4px;
+}
 .insp-file-name {
+  margin: 0;
   font-weight: 600;
-  font-size: 13px;
+  font-size: 15px;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .insp-file-meta {
   color: var(--ink-2);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+.insp-file-meta summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.insp-file-meta summary:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+  border-radius: var(--r-s);
 }
 .insp-sec h4,
 .insp-h {
@@ -217,6 +232,12 @@ button.insp-dir:active {
   color: var(--ink);
 }
 /* 底色用 --tag-fill，和标签一样：--surface-2 在夜间面板上看不出来。 */
+.insp-chips > .insp-chip {
+  height: auto;
+  min-height: 26px;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 .insp-chip {
   display: inline-flex;
   align-items: center;
@@ -255,6 +276,7 @@ button.insp-dir:active {
   white-space: nowrap;
 }
 .inspector .selection {
+  min-width: 0;
   padding: 0;
   border: 0;
   display: flex;

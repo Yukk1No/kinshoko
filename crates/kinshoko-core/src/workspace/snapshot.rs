@@ -374,7 +374,8 @@ impl Workspace {
             _ => std::sync::Arc::new(catalog.inspect()?),
         };
         // Tags of repeated originals and merged tag groups, which `tag_usage` cannot count.
-        listing.finish(&mut providers, &readers, &inspection)?;
+        let projected = project_catalog(&inspection, &providers, &readers)?;
+        listing.finish(&mut providers, &readers, &inspection, &projected)?;
         let key = fingerprint(inspection.revision)?;
         // Revisions alone can repeat on different branches of a restored backup.
         // Bind both index kinds to the live facts, in the same order as their coordinates.
@@ -404,6 +405,8 @@ impl Workspace {
             personal_approx: catalog.approx_search_rules()?,
             providers,
             catalog: inspection,
+            projected,
+            safe_projected: Default::default(),
             status,
             scope,
             adult,

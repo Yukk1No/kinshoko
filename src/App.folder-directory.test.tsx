@@ -246,10 +246,18 @@ describe("详情面板的文件夹目录（#519）", () => {
     const app = backend();
     render(<App />);
     await select("sha-target");
-    fireEvent.click(await row("人物 / 发型"), { detail: 1 });
-    // 点过的那一行不再列出，另一行挪到了指针下面。
-    const moved = await row("参考 / 发型");
-    fireEvent.click(moved, { detail: 2 });
+    // 两次点击的间隔由测试给出，不把等待界面重绘的耗时算进连点。
+    const start = performance.now();
+    const clock = vi.spyOn(performance, "now").mockReturnValue(start);
+    try {
+      fireEvent.click(await row("人物 / 发型"), { detail: 1 });
+      // 点过的那一行不再列出，另一行挪到了指针下面。
+      const moved = await row("参考 / 发型");
+      clock.mockReturnValue(start + 100);
+      fireEvent.click(moved, { detail: 2 });
+    } finally {
+      clock.mockRestore();
+    }
 
     await waitFor(() => expect(scopes(app).at(-1)).toEqual(inFolder("L2", "PH")));
     expect(scopes(app)).not.toContainEqual(inFolder("L2", "RH"));

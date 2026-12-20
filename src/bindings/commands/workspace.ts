@@ -22,6 +22,7 @@ import type { SelectionSeed } from "../SelectionSeed";
 import type { SelectionSummary } from "../SelectionSummary";
 import type { Sidebar } from "../Sidebar";
 import type { TagGroupView } from "../TagGroupView";
+import type { TagLabel } from "../TagLabel";
 import type { WorkspaceCard } from "../WorkspaceCard";
 import type { WorkspaceDirectories } from "../WorkspaceDirectories";
 import type { WorkspacePage } from "../WorkspacePage";
@@ -32,6 +33,7 @@ import type { WorkspaceStatus } from "../WorkspaceStatus";
 export type WorkspaceCommands = {
   catalog_image_tags: Command<"library", { libraryId: string; imageId: string; lang: string }, CatalogImageTags>;
   image: Command<"library", { libraryId: string; imageId: string }, ImageDetail>;
+  image_set_tags: Command<"library", { libraryId: string; setKey: string; lang: string }, Array<TagLabel>>;
   workspace_browse: Command<"library", { query: WorkspaceQuery; safeMode: boolean; packed?: boolean | null }, WorkspacePage | ArrayBuffer | number[]>;
   workspace_candidates: Command<"library", { text: string; lang: string; limit: number; safeMode: boolean }, Array<Candidate>>;
   workspace_card: Command<"library", { libraryId: string; imageId: string; safeMode: boolean }, WorkspaceCard>;
@@ -59,6 +61,7 @@ const call = bind<WorkspaceCommands>("library");
 export const workspace = {
   catalogImageTags: call("catalog_image_tags"),
   image: call("image"),
+  imageSetTags: call("image_set_tags"),
   workspaceBrowse: call("workspace_browse"),
   workspaceCandidates: call("workspace_candidates"),
   workspaceCard: call("workspace_card"),
