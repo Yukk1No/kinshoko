@@ -2,7 +2,7 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { createRef, type ReactNode, type Ref } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { animations, FakeScrollTimeline, resize, setMedia } from "../test/platform";
-import { ScrollArea } from "./ScrollArea";
+import { remeasureScrollbar, ScrollArea } from "./ScrollArea";
 import { SCROLLBAR_TIMING } from "./scroll/engine";
 
 /** jsdom 没有排版：给视口一个 100 高的窗口和 `content` 高的内容。 */
@@ -182,6 +182,20 @@ describe("滚动区", () => {
     // 轨道 = 100 − 14 − 两端各 3 = 80；露出一半，上限 40% 是 32，能走 48。
     expect(thumb?.style.height).toBe("32px");
     expect(travel(thumb).to).toBe("translateY(48px)");
+  });
+
+  it("图片墙整体平移时滑块一次到位，后续内容变化仍缓动", () => {
+    const { viewport, thumb } = setup(200);
+    size(viewport, 2000);
+    remeasureScrollbar(viewport, "instant");
+    frame();
+    expect(thumb?.style.height).toBe("32px");
+    expect(travel(thumb).to).toBe("translateY(62px)");
+    size(viewport, 200);
+    remeasureScrollbar(viewport);
+    frame();
+    expect(parseFloat(thumb!.style.height)).toBeGreaterThan(32);
+    expect(parseFloat(thumb!.style.height)).toBeLessThan(37.6);
   });
 
   it("内容变长时长度缓动到新值；减弱动效时直接到位", () => {

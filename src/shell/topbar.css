@@ -152,14 +152,19 @@
   outline: 0;
 }
 
-/* 查找框靠左，导入与窗口控件一组靠右：导入吃掉余下的宽度，宽屏时两组分开、紧凑时自然相邻。 */
-
-.topbar > .import-menu {
-  margin-left: auto;
+/* 右侧按钮固定，查找框随纸面滑到它们下面。 */
+.main-clip .topbar {
+  margin-right: calc(-1 * var(--sidebar-offset));
+  padding-right: calc(8px + var(--sidebar-offset));
 }
-
-.topbar > .k-win-ctrls {
-  margin-left: 0;
+.topbar-tools {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: inherit;
+  margin: -4px -8px -4px auto;
+  padding: 4px 8px 4px 0;
+  background: var(--sheet-main);
 }
 
 /* 精确查找（#102 方案 C3）：查找框 40 高、圆角 12，开关 32 × 32 内缩 4 → 圆角 8，同心。

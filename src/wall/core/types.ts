@@ -40,12 +40,8 @@ export type WallSectionInput<T extends WallItem> = {
 
 /** Synchronized panel slide transition driving reflow timing from start to end width. */
 export type WallSlide = {
-  /** The container moves the entire wall. Place items at their destinations without individual flights. */
-  moveAsUnit?: boolean;
   by: number;
-  duration: number;
-  easing: string;
-  startTime: number | null;
+  motion: Animation;
 };
 
 /** Caller-scheduled reflow curve (e.g. deferred layout transition after an async exit animation). */
@@ -181,6 +177,8 @@ export type MasonryWallProps<T extends WallItem> = {
   onDensityCommit?: (value: number) => void;
   /** Hold width-driven reflow while an adjacent panel is dragging. */
   holdReflow?: boolean;
+  /** Width reserved for the sidebar after the inspector yields space. Move the wall as a unit. */
+  inset?: number;
   /** Synchronized panel slide transition driving reflow to end width. */
   settle?: WallSlide | null;
   animateReflow?: boolean;

@@ -1,4 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ComponentType } from "react";
+import {
+  useContext,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentType,
+} from "react";
+import { PaneOpenContext } from "./paneFit";
 import { useTranslation } from "react-i18next";
 // Ported from bd8aea44:prototype/reference-browser/src/components/Rail.tsx: icon shapes, logo path,
 // indicator and dark number badges. The badge counts are the app's real ones. 参考组不用 Layers：
@@ -13,7 +22,6 @@ import { useCaptureHistory, useReferenceGroups } from "../desktop/desktopMirrors
 export type Section = "browse" | "groups" | "captures" | "subscriptions";
 type Props = {
   section: Section;
-  paneOpen: boolean;
   safeMode: boolean;
   onSection: (s: Section) => void;
   onSafeMode: () => void;
@@ -52,6 +60,7 @@ function useBadges(): Partial<Record<Section, number>> {
 /** The icon rail the brief asked for: names on hover and focus, the selection always visible,
  * an indicator that follows the selection (Axolotl's feedback, not its code). */
 export function Rail(p: Props) {
+  const paneOpen = useContext(PaneOpenContext);
   const { t } = useTranslation("shell");
   const nav = useRef<HTMLDivElement>(null);
   const badges: Partial<Record<Section, number>> = {
@@ -88,7 +97,7 @@ export function Rail(p: Props) {
                 className={`rail-btn${p.section === id ? " is-active" : ""}`}
                 aria-current={p.section === id ? "page" : undefined}
                 aria-label={label}
-                aria-expanded={p.section === id ? p.paneOpen : undefined}
+                aria-expanded={p.section === id ? paneOpen : undefined}
                 data-kubai-trigger
                 onClick={() => p.onSection(id)}
               >

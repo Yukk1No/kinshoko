@@ -152,6 +152,20 @@ describe("通知的根变量没变时不重写（Orca #193）", () => {
     expect(root.style.getPropertyValue("--k-notice-bottom")).toBe("80px");
   });
 
+  it("侧栏开合前后都放得下通知时不重算整页样式；窄时仍按实际余量收窄", () => {
+    root.style.setProperty("--notice-max-w", "340px");
+    try {
+      writeNotice("wall", anchor);
+      const set = vi.spyOn(root.style, "setProperty");
+      writeNotice("wall", { ...anchor, maxWidth: 856 });
+      expect(set).not.toHaveBeenCalled();
+      writeNotice("wall", { ...anchor, maxWidth: 268 });
+      expect(set.mock.calls).toEqual([["--k-notice-max", "268px"]]);
+    } finally {
+      root.style.removeProperty("--notice-max-w");
+    }
+  });
+
   it("面板滑动中尺寸报告不断、停靠位置没变时，不再改根上的变量", () => {
     fakeBackend.typed({ tagging_status: { state: "paused" } });
     const host = document.createElement("div");

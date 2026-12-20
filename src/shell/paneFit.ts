@@ -1,6 +1,9 @@
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
+import { createContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { escapeKey } from "../keymap/escape";
 import { INSPECTOR_WIDTH } from "./InspectorResizer";
+
+/** 只有图标轨和工作区需要订阅侧栏开合。 */
+export const PaneOpenContext = createContext(true);
 
 /** 侧栏宽度：平时 256，窗口窄时最窄让到 200。 */
 export const SIDEBAR_WIDTH = { initial: 256, min: 200 } as const;
@@ -79,7 +82,7 @@ export function usePaneFold({
   inspectorTemporarilyHidden?: boolean;
   paneOpen: boolean;
   onPaneOpen: (open: boolean) => void;
-}): { sidebar: number; floating: boolean } {
+}): { sidebar: number; inset: number; floating: boolean } {
   const narrow = isNarrow(body, inspector);
   /** 变窄前侧栏开着没有；不窄时为 null。 */
   const before = useRef<boolean | null>(null);
@@ -97,7 +100,10 @@ export function usePaneFold({
   // 临时让出详情面板时只调整排版，不能把恢复详情面板当成窗口变窄而收起焦点所在的侧栏。
   const visibleWidth = inspectorTemporarilyHidden ? 0 : inspector;
   const floating = paneOpen && isNarrow(body, visibleWidth);
-  return { sidebar: fitPanes(body, visibleWidth, paneOpen && !floating).sidebar, floating };
+  const fit = fitPanes(body, visibleWidth, paneOpen && !floating);
+  // 两栏一起让位时，详情面板让出的那部分仍归图片墙。
+  const inset = fit.sidebar + fit.inspector - fitPanes(body, visibleWidth, false).inspector;
+  return { sidebar: fit.sidebar, inset, floating };
 }
 
 type FloatEscapePane = "sidebar" | "inspector";

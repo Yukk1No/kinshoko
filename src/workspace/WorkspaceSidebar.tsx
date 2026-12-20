@@ -7,7 +7,6 @@ import { CaptureHistoryPanel } from "../desktop/CaptureHistoryPanel";
 import { DeskNewGroupButton, ReferenceGroups } from "../desktop/DeskGroupsPanel";
 import { WorkspacePane } from "../library/WorkspacePane";
 import { SmartFolderContext, type SmartFolderActions } from "./useSmartFolders";
-import { useFloatEscape } from "../shell/paneFit";
 import type { Section } from "../shell/Rail";
 import { SideSheet } from "../shell/WindowSheets";
 import { Tip } from "../ui/Tip";
@@ -15,10 +14,7 @@ import { Tip } from "../ui/Tip";
 /** 工作区左栏：文件夹（图库与查找范围）、参考组或截图历史。 */
 export function WorkspaceSidebar({
   section,
-  paneOpen,
-  floating,
-  spaceRef,
-  onPaneToggle,
+  onPaneOpen,
   libraryControls,
   status,
   workspaceScope,
@@ -34,12 +30,7 @@ export function WorkspaceSidebar({
   smartFolders = null,
 }: {
   section: Section;
-  paneOpen: boolean;
-  /** 窄窗口里侧栏浮在主区上（paneFit）；Esc 收回。 */
-  floating?: boolean;
-  /** 侧栏占位，主窗口据此看它的宽度过渡，过渡中图片墙不逐帧重排。 */
-  spaceRef?: (element: HTMLElement | null) => void;
-  onPaneToggle: () => void;
+  onPaneOpen: (open: boolean) => void;
   libraryControls: ReactNode;
   status: WorkspaceStatus | null;
   workspaceScope: WorkspaceScope;
@@ -55,12 +46,10 @@ export function WorkspaceSidebar({
   /** 智能文件夹的新建与编辑（挡板关着时为 null）。 */
   smartFolders?: SmartFolderActions | null;
 }) {
-  useFloatEscape(!!floating, onPaneToggle);
   const { t } = useTranslation("workspace");
   const sectionName = section === "groups" ? t("pane.groups") : t("pane.captures");
   return (
     <SideSheet
-      collapse={{ open: paneOpen, floating, spaceRef }}
       aria-label={
         section === "browse" ? t("pane.folders") : section === "groups" ? t("pane.groups") : t("pane.capturesLabel")
       }
@@ -78,7 +67,7 @@ export function WorkspaceSidebar({
             type="button"
             className="k-icon-btn"
             aria-label={t("collapsePane")}
-            onClick={onPaneToggle}
+            onClick={() => onPaneOpen(false)}
             data-kubai-trigger
           >
             <PanelLeftClose size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />

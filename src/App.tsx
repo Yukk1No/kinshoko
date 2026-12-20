@@ -4,9 +4,17 @@ import { EmptyWorkspace } from "./shell/EmptyWorkspace";
 import { DEFAULT_SAFE_MODE_SCOPE } from "./shell/safeLens";
 import { useSafeMode } from "./shell/useSafeMode";
 import { SafeIntentContext } from "./shell/safeIntent";
-import { registerLibrary } from "./ipc";
 import { SaveDestinationProvider } from "./library/SaveDestination";
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import { i18n } from "./i18n";
 import { ToastProvider, useToast } from "./ui/Toast";
 import { MainSettingsDialog } from "./shell/MainSettingsDialog";
@@ -14,7 +22,7 @@ import type { AppInfo } from "./bindings/AppInfo";
 import type { ShellSettingsView } from "./bindings/ShellSettingsView";
 import type { LibraryInfo } from "./bindings/LibraryInfo";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
-import { appInfo, openLastLibrary, safeMode, changeSetting, uiScale } from "./ipc";
+import { appInfo, openLastLibrary, registerLibrary, safeMode, changeSetting, uiScale } from "./ipc";
 import { useBackendMirror } from "./ipc/useBackendMirror";
 import { workspaceStatusKey, workspaceStatusMirror } from "./state/library";
 import { useOpenInKinshoko } from "./desktop/openInKinshoko";
@@ -50,17 +58,21 @@ import { LoginExpiredNotice, SubscriptionSection, useSubscriptionSection } from 
 import { OpenCollectedContext, useOpenCollected } from "./pixiv/openCollected";
 import { usePageSwap } from "./shell/usePageSwap";
 import { useMainPageKeymap } from "./shell/useMainPageKeymap";
+import { PaneOpenContext } from "./shell/paneFit";
 import { errorText } from "./ipc/commandError";
 
 export function App() {
+  const [paneOpen, setPaneOpen] = useState(true);
   return (
     <ToastProvider>
-      <MainWindow />
+      <PaneOpenContext value={paneOpen}>
+        <MainWindow setPaneOpen={setPaneOpen} />
+      </PaneOpenContext>
     </ToastProvider>
   );
 }
 
-function MainWindow() {
+const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Dispatch<SetStateAction<boolean>> }) {
   useCaptureSources(() => [], -100);
   const toast = useToast();
   useDeskGroupStarted();
@@ -89,7 +101,6 @@ function MainWindow() {
   /** 订阅页翻上来的那一小段里图片页还看得见：它的侧栏停在原来那一页，不跟着变成订阅。 */
   const librarySection = useRef<Section>("browse");
   if (section !== "subscriptions") librarySection.current = section;
-  const [paneOpen, setPaneOpen] = useState(true);
   const {
     request: captureRequest,
     handled: collectionHandled,
@@ -98,11 +109,10 @@ function MainWindow() {
     setSection("captures");
     setPaneOpen(true);
   });
-  const togglePane = useCallback(() => setPaneOpen((open) => !open), []);
   const openBrowse = useCallback(() => {
     setSection("browse");
     setPaneOpen(true);
-  }, []);
+  }, [setPaneOpen]);
   const subscriptions = useSubscriptionSection(section, setSection);
   const swap = usePageSwap(subscriptions.page !== null);
   const [showCreate, setShowCreate] = useState(false);
@@ -264,7 +274,6 @@ function MainWindow() {
               <div className="rail-slot">
                 <Rail
                   section={section}
-                  paneOpen={paneOpen}
                   safeMode={safe}
                   onSafeMode={toggleSafe}
                   onSection={(next) => {
@@ -293,9 +302,7 @@ function MainWindow() {
                       cardRequest={cardRequest}
                       section={empty ? "browse" : librarySection.current}
                       returnActive={section !== "subscriptions"}
-                      paneOpen={paneOpen}
                       swapUnder={swap.under}
-                      onPaneToggle={togglePane}
                       onPaneOpen={setPaneOpen}
                       onOpenBrowse={openBrowse}
                       libraryControls={libraryControls}
@@ -335,7 +342,6 @@ function MainWindow() {
                 {empty && !subscriptions.page && (
                   <EmptyWorkspace
                     hasProviders={hasProviders}
-                    paneOpen={paneOpen}
                     section={section}
                     setPaneOpen={setPaneOpen}
                     captureRequest={captureRequest}
@@ -421,4 +427,4 @@ function MainWindow() {
       </ArtistJump>
     </TaggingFeedbackProvider>
   );
-}
+});

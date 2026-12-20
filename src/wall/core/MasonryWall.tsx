@@ -9,6 +9,7 @@ import {
   layoutSections,
   masonryColumns,
   mergeSectionLayouts,
+  resolveAnchor,
   visible,
   type Layout,
   type LayoutBreak,
@@ -65,6 +66,7 @@ export function MasonryWall<T extends WallItem>({
   onDensityPreview,
   onDensityCommit,
   holdReflow = false,
+  inset = 0,
   settle = null,
   animateReflow = true,
   smoothWheel = true,
@@ -174,18 +176,26 @@ export function MasonryWall<T extends WallItem>({
   const syncMountProxy = useRef<(el: HTMLElement) => void>(() => {});
   const syncMountStable = useCallback((el: HTMLElement) => syncMountProxy.current(el), []);
 
-  const { size, prepareReflow, scheduleReflow, holdForDoubleClick, applyAfterLayout } = useWallReflow({
+  const { size, shifted, prepareReflow, scheduleReflow, holdForDoubleClick, applyAfterLayout } = useWallReflow({
     scrollerRef,
     reflowRef,
     viewportRef,
     liveRef: liveGeometryRef,
     syncMount: syncMountStable,
     holdReflow,
+    inset,
     settle,
     animateReflow,
   });
 
-  const { mount, syncMount, onScroll, checkEdges, saveMappedAnchor } = useWallViewport({
+  const {
+    mount: currentMount,
+    mountAt,
+    syncMount,
+    onScroll,
+    checkEdges,
+    saveMappedAnchor,
+  } = useWallViewport({
     scrollerRef,
     viewportRef,
     liveViewportRef,
@@ -336,6 +346,10 @@ export function MasonryWall<T extends WallItem>({
     }
   }, [singleSection, onNearEnd, onTopSectionChange, checkEdges, normalizedSections, totalHeight, size.height]);
 
+  // 换列后同一张图可能已隔了几屏。按将要恢复的阅读位置挂载，避免先把它卸下再装回来。
+  const anchorTop =
+    shifted && singleSection && animateReflow ? resolveAnchor(wallLayout, ids, viewportRef.current.anchor) : null;
+  const mount = anchorTop === null ? currentMount : mountAt(anchorTop, size.height);
   const lastOpenedId = interactionRef.current.lastOpened;
   const mountedSingle = useMemo(() => {
     if (!singleSection) return null;

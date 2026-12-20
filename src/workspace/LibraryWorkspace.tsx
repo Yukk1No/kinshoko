@@ -1,16 +1,16 @@
 import { TrashBarSlot } from "../library/TrashWall";
 import { isTrashScope } from "../library/trashScope";
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import { useTranslation } from "react-i18next";
 import { useImportShortcut } from "./useImportShortcut";
-import { useWorkspacePanes } from "./useWorkspacePanes";
+import { useInspectorFocus, WorkspaceDesk } from "./WorkspacePanes";
 import { useWorkspaceScope } from "./useWorkspaceScope";
 import { useFolderJump } from "./useFolderJump";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { type ImportControl } from "../library/ImportMenu";
-import { fitPanes, floatingInspectorWidth, inspectorFloats, isNarrow } from "../shell/paneFit";
-import { SheetDesk } from "../shell/WindowSheets";
+import { inspectorFloats, isNarrow } from "../shell/paneFit";
+import { PaneLayout, SlidingMain } from "../shell/WindowSheets";
 import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
@@ -43,6 +43,11 @@ import { LibraryViewer } from "./LibraryViewer";
 import { WorkspaceTopbar } from "./WorkspaceTopbar";
 import type { WorkspaceProps } from "./workspaceProps";
 
+function WorkspaceWall(props: ComponentProps<typeof Wall>) {
+  const { inset, panelSlide } = useContext(PaneLayout)!;
+  return <Wall {...props} inset={inset} settle={panelSlide} />;
+}
+
 /** 同一工作区浏览已登记资料库。可写句柄的切换不改变浏览范围（ADR-0008）。 */
 export function LibraryWorkspace({
   captureRequest,
@@ -52,8 +57,6 @@ export function LibraryWorkspace({
   cardRequest = null,
   section,
   returnActive,
-  paneOpen,
-  onPaneToggle,
   onPaneOpen,
   onOpenBrowse,
   libraryControls,
@@ -204,25 +207,10 @@ export function LibraryWorkspace({
     inspectorWidth,
     inspectorShown: inspectorShown && !previewing,
     onInspectorShown,
-    fitPanel: (width) =>
-      inspectorFloating
-        ? floatingInspectorWidth(bodyWidth, width)
-        : fitPanes(bodyWidth, width, paneOpen && !isNarrow(bodyWidth, width)).inspector,
   });
   const { selectionLibrary, selectedCards, inspected, panelIds, inspectorOpen, drag, toggleInspector, openSources } =
     inspector;
-  const { panes, sheetWidth, panelSlide, setSidebarSpace, restoreInspectorFocus } = useWorkspacePanes(
-    inspector,
-    appBody,
-    host,
-    inspectorFloating,
-    hidden,
-    viewerOpen,
-    bodyWidth,
-    previewing && inspectorShown,
-    paneOpen,
-    onPaneOpen,
-  );
+  const restoreInspectorFocus = useInspectorFocus(inspector, appBody, host, inspectorFloating, hidden, viewerOpen);
 
   // 详情面板点文件夹（#519）。
   const folderJump = useFolderJump({
@@ -252,7 +240,7 @@ export function LibraryWorkspace({
     // 查看中在左栏换范围：离开查看器，进入新的范围（#179）。
     setWorkspaceScope(next);
     invalidate({ kind: "scopeChanged" });
-    if (panes.floating) onPaneOpen(false);
+    if (isNarrow(bodyWidth, inspectorOpen ? inspector.panelWidth : 0)) onPaneOpen(false);
   };
   const smartFolders = useSmartFolders({
     safe,
@@ -308,17 +296,17 @@ export function LibraryWorkspace({
         cards={loadedCards}
         removeCards={removeCards}
       >
-        <SheetDesk
+        <WorkspaceDesk
           frame={{ hidden, "data-swap-under": swapUnder ?? undefined }}
           ref={setAppBody}
-          style={{ "--sidebar-width": `${sheetWidth}px` } as CSSProperties}
+          inspector={inspector}
+          bodyWidth={bodyWidth}
+          inspectorTemporarilyHidden={previewing && inspectorShown}
+          onPaneOpen={onPaneOpen}
         >
           <WorkspaceSidebar
             section={section}
-            paneOpen={paneOpen}
-            floating={panes.floating}
-            spaceRef={setSidebarSpace}
-            onPaneToggle={onPaneToggle}
+            onPaneOpen={onPaneOpen}
             libraryControls={libraryControls}
             status={status}
             workspaceScope={workspaceScope}
@@ -333,10 +321,9 @@ export function LibraryWorkspace({
             onScope={enterScope}
             smartFolders={smartFolders.actions}
           />
-          <main className="app-main main">
+          <SlidingMain>
             <WorkspaceTopbar
-              paneOpen={paneOpen}
-              onPaneToggle={onPaneToggle}
+              onPaneOpen={onPaneOpen}
               safe={safe}
               vocabularyKey={vocabularyKey}
               search={search}
@@ -358,7 +345,7 @@ export function LibraryWorkspace({
             />
             {isTrashScope(scope) && <TrashBarSlot />}
             <div className="wall-host" ref={attach} tabIndex={-1}>
-              <Wall
+              <WorkspaceWall
                 ref={wall}
                 hidden={hidden || swapUnder === "leave"}
                 density={density}
@@ -380,7 +367,6 @@ export function LibraryWorkspace({
                 reloadKey={reloadKey}
                 safeMode={safe}
                 holdReflow={drag.resizing}
-                settle={panelSlide}
                 selected={selected}
                 frozenSelection={choice.owner}
                 onSelectAllStart={() => {
@@ -482,7 +468,7 @@ export function LibraryWorkspace({
                 wallActions={wallActions}
               />
             </div>
-          </main>
+          </SlidingMain>
           <WorkspaceInspector
             viewKey={actionGate.view}
             viewerId={viewing?.id}
@@ -502,7 +488,7 @@ export function LibraryWorkspace({
             onInspectorWidth={onInspectorWidth}
             onRestoreFocus={restoreInspectorFocus}
           />
-        </SheetDesk>
+        </WorkspaceDesk>
         {wallDialogs}
       </WorkspaceActions>
     </FrozenContext>

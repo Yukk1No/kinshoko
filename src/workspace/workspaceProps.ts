@@ -17,8 +17,6 @@ export type WorkspaceProps = {
   section: Section;
   /** 图库是不是当前正在去的页面。订阅翻上来时，图库仍挂着但不能用旧返回。 */
   returnActive: boolean;
-  paneOpen: boolean;
-  onPaneToggle: () => void;
   /** 窄窗口里自动收起、恢复侧栏，以及点开浮起的侧栏后收回。 */
   onPaneOpen: (open: boolean) => void;
   onOpenBrowse: () => void;

@@ -12,6 +12,8 @@ import {
 } from "react";
 import { attachScrollbar, remeasureScrollbar } from "./scroll/engine";
 
+export { remeasureScrollbar };
+
 const FORCED_QUERY = "(forced-colors: active)";
 
 const forcedNow = () => window.matchMedia(FORCED_QUERY).matches;

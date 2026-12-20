@@ -176,7 +176,10 @@ export function writeNotice(owner: string, anchor: { right: number; bottom: numb
   const now = noticeOwner();
   if (now !== undefined && now !== owner) return;
   const root = document.documentElement.style;
-  const values = [`${anchor.right}px`, `${anchor.bottom}px`, `${anchor.maxWidth}px`];
+  // 多出的空地不改变通知宽度，侧栏开合时也就不用为它重算整页样式。
+  const limit = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--notice-max-w"));
+  const maxWidth = Math.min(anchor.maxWidth, limit || anchor.maxWidth);
+  const values = [`${anchor.right}px`, `${anchor.bottom}px`, `${maxWidth}px`];
   NOTICE_VARS.forEach((name, i) => {
     if (root.getPropertyValue(name) !== values[i]) root.setProperty(name, values[i]);
   });

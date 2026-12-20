@@ -1,4 +1,5 @@
-import { memo, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { PaneOpenContext } from "../shell/paneFit";
+import { memo, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { PanelLeftOpen, PanelRight } from "kubai-icons-react/line";
@@ -21,8 +22,7 @@ import { escapeKey } from "../keymap/escape";
 type Search = ReturnType<typeof useSearchTree>;
 
 type Props = {
-  paneOpen: boolean;
-  onPaneToggle: () => void;
+  onPaneOpen: (open: boolean) => void;
   safe: boolean;
   vocabularyKey: number;
   search: Search["search"];
@@ -45,8 +45,7 @@ type Props = {
 };
 
 export const WorkspaceTopbar = memo(function WorkspaceTopbar({
-  paneOpen,
-  onPaneToggle,
+  onPaneOpen,
   safe,
   vocabularyKey,
   search,
@@ -66,6 +65,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
   toggleInspector,
   smartFolders,
 }: Props) {
+  const paneOpen = useContext(PaneOpenContext);
   const { t } = useTranslation(["workspace", "viewer"]);
   const [editingGroups, setEditingGroups] = useState(false);
   // 从备份文件恢复时“打开”已有副本：回到图片页，看那个图库的全部图。
@@ -142,7 +142,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
             <button
               type="button"
               className="k-icon-btn"
-              onClick={onPaneToggle}
+              onClick={() => onPaneOpen(true)}
               aria-label={t("expandPane")}
               data-kubai-trigger
             >
@@ -164,45 +164,48 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           lead={lead}
         />
         <SmartFolderEditBar editing={smartFolders?.editing ?? null} />
-        <ImportMenu
-          control={importControl}
-          scope={workspaceScope}
-          enabled={!hidden}
-          onOpenTrash={(owner) => {
-            onOpenBrowse();
-            setWorkspaceScope({ kind: "library", libraryId: owner, scope: { kind: "trash" } });
-            // 来源面板保持现状（与换左栏范围不同）。
-            changeSearch({ conditions: [], exact: false });
-          }}
-          onShowDestination={(destination) => {
-            onOpenBrowse();
-            setWorkspaceScope({
-              kind: "library",
-              libraryId: destination.libraryId,
-              // 没选文件夹时打开整个图库：Eagle 导入与合并的重复项会保留原有文件夹，“未归类”可能一张也看不到。
-              scope: destination.folderId === null ? { kind: "all" } : { kind: "folderTree", id: destination.folderId },
-            });
-            changeSearch((prev) => ({ ...prev, conditions: [] }));
-          }}
-        />
-        {!inspectorOpen && (
-          <>
-            {toggleInspector && (
-              <Tip label={t("viewer:tools.showInspector")}>
-                <button
-                  type="button"
-                  className="k-icon-btn"
-                  aria-label={t("viewer:tools.showInspector")}
-                  onClick={toggleInspector}
-                  data-kubai-trigger
-                >
-                  <PanelRight size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
-                </button>
-              </Tip>
-            )}
-            <WinCtrls />
-          </>
-        )}
+        <div className="topbar-tools" data-tauri-drag-region>
+          <ImportMenu
+            control={importControl}
+            scope={workspaceScope}
+            enabled={!hidden}
+            onOpenTrash={(owner) => {
+              onOpenBrowse();
+              setWorkspaceScope({ kind: "library", libraryId: owner, scope: { kind: "trash" } });
+              // 来源面板保持现状（与换左栏范围不同）。
+              changeSearch({ conditions: [], exact: false });
+            }}
+            onShowDestination={(destination) => {
+              onOpenBrowse();
+              setWorkspaceScope({
+                kind: "library",
+                libraryId: destination.libraryId,
+                // 没选文件夹时打开整个图库：Eagle 导入与合并的重复项会保留原有文件夹，“未归类”可能一张也看不到。
+                scope:
+                  destination.folderId === null ? { kind: "all" } : { kind: "folderTree", id: destination.folderId },
+              });
+              changeSearch((prev) => ({ ...prev, conditions: [] }));
+            }}
+          />
+          {!inspectorOpen && (
+            <>
+              {toggleInspector && (
+                <Tip label={t("viewer:tools.showInspector")}>
+                  <button
+                    type="button"
+                    className="k-icon-btn"
+                    aria-label={t("viewer:tools.showInspector")}
+                    onClick={toggleInspector}
+                    data-kubai-trigger
+                  >
+                    <PanelRight size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+                  </button>
+                </Tip>
+              )}
+              <WinCtrls />
+            </>
+          )}
+        </div>
       </header>
       <TagGroupsDialog
         open={editingGroups}

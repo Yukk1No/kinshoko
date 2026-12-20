@@ -68,13 +68,23 @@ describe("usePaneFold", () => {
     return { view, onPaneOpen };
   };
 
+  it("详情面板也在让位时，墙只扣去开侧栏实际占掉的宽度", () => {
+    const { view } = fold(814, 320, true);
+    // 侧栏占 220，详情由 320 变成 294，图片墙实际少了 194。
+    expect(view.result.current).toEqual({ sidebar: 220, inset: 194, floating: false });
+    view.rerender({ body: 814, inspector: 320, paneOpen: false });
+    expect(view.result.current).toEqual({ sidebar: 0, inset: 0, floating: false });
+    view.rerender({ body: 814, inspector: 0, paneOpen: true });
+    expect(view.result.current).toEqual({ sidebar: 256, inset: 256, floating: false });
+  });
+
   it("变窄时收起侧栏，变宽后回到原来开着", () => {
     const { view, onPaneOpen } = fold(844, 320, true);
-    expect(view.result.current).toEqual({ sidebar: 237, floating: false });
+    expect(view.result.current).toEqual({ sidebar: 237, inset: 224, floating: false });
     view.rerender({ body: 708, inspector: 320, paneOpen: true });
     expect(onPaneOpen).toHaveBeenLastCalledWith(false);
     view.rerender({ body: 708, inspector: 320, paneOpen: false });
-    expect(view.result.current).toEqual({ sidebar: 0, floating: false });
+    expect(view.result.current).toEqual({ sidebar: 0, inset: 0, floating: false });
     view.rerender({ body: 900, inspector: 320, paneOpen: false });
     expect(onPaneOpen).toHaveBeenLastCalledWith(true);
   });
@@ -94,7 +104,7 @@ describe("usePaneFold", () => {
     );
     onPaneOpen.mockClear();
     view.rerender(true);
-    expect(view.result.current).toEqual({ sidebar: 256, floating: false });
+    expect(view.result.current).toEqual({ sidebar: 256, inset: 256, floating: false });
     view.rerender(false);
     expect(view.result.current.floating).toBe(true);
     expect(onPaneOpen).not.toHaveBeenCalled();
