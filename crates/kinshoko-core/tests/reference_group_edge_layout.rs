@@ -334,3 +334,96 @@ fn write_failure_leaves_existing_placements_and_no_phantom_undo() {
     std::fs::rename(backup, file).unwrap();
     assert_eq!(t.restart().len(), initial.len());
 }
+
+// Verification-only: replay the calls captured from the browser on a synthetic
+// 1280 × 800 screen. Use the real Desk, group JSON and placement math. Never
+// open an app or use a real library. The body is in the edge_layout test module.
+#[test]
+fn replay_chromium_reference_session() {
+    use kinshoko_core::desktop::{Region, initial_scale, place_new_pin};
+    use serde_json::{Value, from_value, json};
+
+    let trace: Value = serde_json::from_str(include_str!("reference-layout-trace.json")).unwrap();
+    let steps = trace["observations"].as_array().unwrap();
+    let writes = steps.iter().find_map(|r| r["writes"].as_array()).unwrap();
+    let mut t = TestDesk::new();
+    let mut results = Vec::new();
+    let mut record = |t: &TestDesk, stage: &str| {
+        let expected = steps.iter().find(|s| s["action"] == stage).unwrap()["desk"].as_array().unwrap();
+        let members = &t.desk.group().unwrap().members;
+        assert_eq!(members.len(), expected.len(), "{stage}");
+        for (member, expected) in members.iter().zip(expected) {
+            assert_eq!(member.pinned, expected["pinned"].as_bool().unwrap(), "{stage}");
+            assert_eq!(member.crop, from_value::<Option<Region>>(expected["crop"].clone()).unwrap(), "{stage}");
+            let placement: Placement = from_value(expected["placement"].clone()).unwrap();
+            assert_eq!(member.placement, placement, "{stage}");
+        }
+        let boxes: Vec<_> = t.desk.pins().iter().map(SavedPin::rect).collect();
+        let canvas = ScreenRect { x: 320, y: 0, width: 640, height: 800 };
+        if matches!(stage, "right" | "left" | "reopen") {
+            for (i, r) in boxes.iter().enumerate() {
+                assert!(display().work.contains(r));
+                assert!(canvas.intersect(r).is_none(), "covers central half");
+                assert!(boxes[..i].iter().all(|s| r.intersect(s).is_none()), "overlap");
+            }
+        }
+        results.push(json!({"stage":stage,"visible":boxes}));
+    };
+    for (step, write) in writes.iter().enumerate() {
+        let args = &write["args"];
+        match write["command"].as_str().unwrap() {
+            "pin_reference" => {
+                let image = ReferenceImage {
+                    id: args["imageId"].as_str().unwrap().into(), width:480, height:600, sealed:false,
+                };
+                let crop: Option<Region> = from_value(args["crop"].clone()).unwrap();
+                let shown: ScreenRect = from_value(args["shown"].clone()).unwrap();
+                let mut pin = SavedPin::reference(&format!("pin-{step}"),args["libraryId"].as_str().unwrap(), &image, crop, Placement::default()).unwrap();
+                let d = display().bounds;
+                pin.placement.scale = initial_scale(pin.width, pin.height, d);
+                let (width,height) = pin.window_size();
+                let at = ScreenRect {
+                    x: shown.x + (shown.width/2) as i32 - (width/2) as i32,
+                    y: shown.y + (shown.height/2) as i32 - (height/2) as i32,
+                    width, height
+                };
+                let existing: Vec<_> = t.desk.pins().iter().map(SavedPin::rect).collect();
+                (pin.placement.x,pin.placement.y)=place_new_pin(at,d,&existing,16);
+                t.desk.pin(pin,&mut t.history).unwrap();
+                if step == 2 {record(&t,"start");}
+                if crop.is_some() {
+                    record(&t,"add-crop");
+                    assert!(t.desk.edge_layout(&t.desk_id(), &display()).unwrap().targets(Restore).is_none());
+                }
+            }
+            "place_desk_layout" => {
+                let action: LayoutAction = from_value(args["action"].clone()).unwrap();
+                let proposal = t.desk.edge_layout(&t.desk_id(), &display()).unwrap();
+                assert!(t.desk.commit_edge_layout(&proposal,action,&display()).unwrap());
+                record(&t,args["action"].as_str().unwrap());
+            }
+            "repin_all_group_members" => {
+                let id = t.desk_id();
+                let previous: Vec<_> = t.desk.pins().iter().map(|p|p.member.clone()).collect();
+                for p in t.desk.pins().to_vec() { t.desk.close(&p.id,&mut t.history).unwrap(); }
+                record(&t, "close");
+                assert!(t.restart().is_empty());
+                assert_eq!(id,t.desk_id());
+                let reopened=t.desk.repin_all(&id,&mut t.history).unwrap();
+                assert_eq!(reopened.pins.len(),4);
+                assert!(reopened.problems.is_empty());
+                record(&t,"reopen");
+                let pins=t.restart();
+                assert_eq!(pins.iter().map(|p|p.member.clone()).collect::<Vec<_>>(),previous);
+                record(&t,"reopen");
+                assert!(t.desk.edge_layout(&id, &display()).unwrap().targets(Restore).is_none());
+            }
+            _ => unreachable!()
+        }
+    }
+    assert_eq!(results.len(),9);
+    let evidence = std::env::temp_dir().join("kinshoko-check-layout-trace");
+    std::fs::create_dir_all(&evidence).unwrap();
+    std::fs::write(evidence.join("positions.json"),serde_json::to_string_pretty(&results).unwrap()).unwrap();
+}
+

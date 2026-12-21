@@ -1,0 +1,696 @@
+{
+  "revision": "bfd6475506f30b26e6c1eb8f359321653ee71a94",
+  "scene": "combined-after",
+  "observations": [
+    {
+      "name": "01-three-selected",
+      "misses": [],
+      "logs": [],
+      "w": 1280,
+      "h": 800
+    },
+    {
+      "action": "start",
+      "desk": [
+        {
+          "id": "member-img1",
+          "libraryId": "L1",
+          "imageId": "img1",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 732,
+            "y": 0,
+            "scale": 0.8,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img2",
+          "libraryId": "L1",
+          "imageId": "img2",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 760,
+            "y": 22,
+            "scale": 0.8,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img3",
+          "libraryId": "L1",
+          "imageId": "img3",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 788,
+            "y": 50,
+            "scale": 0.8,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        }
+      ]
+    },
+    {
+      "name": "02-preview-right",
+      "misses": [],
+      "logs": [],
+      "w": 1280,
+      "h": 800
+    },
+    {
+      "action": "right",
+      "desk": [
+        {
+          "id": "member-img1",
+          "libraryId": "L1",
+          "imageId": "img1",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 1064,
+            "y": 18,
+            "scale": 0.413333333,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img2",
+          "libraryId": "L1",
+          "imageId": "img2",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 1064,
+            "y": 276,
+            "scale": 0.413333333,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img3",
+          "libraryId": "L1",
+          "imageId": "img3",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 1064,
+            "y": 534,
+            "scale": 0.413333333,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        }
+      ]
+    },
+    {
+      "name": "03-search",
+      "misses": [],
+      "logs": [],
+      "w": 1280,
+      "h": 800
+    },
+    {
+      "name": "04-detail",
+      "misses": [],
+      "logs": [],
+      "w": 1280,
+      "h": 800
+    },
+    {
+      "action": "add-crop",
+      "desk": [
+        {
+          "id": "member-img1",
+          "libraryId": "L1",
+          "imageId": "img1",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 1064,
+            "y": 18,
+            "scale": 0.413333333,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img2",
+          "libraryId": "L1",
+          "imageId": "img2",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 1064,
+            "y": 276,
+            "scale": 0.413333333,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img3",
+          "libraryId": "L1",
+          "imageId": "img3",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 1064,
+            "y": 534,
+            "scale": 0.413333333,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img7",
+          "libraryId": "L1",
+          "imageId": "img7",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": {
+            "x": 81,
+            "y": 183,
+            "width": 315,
+            "height": 224
+          },
+          "pinned": true,
+          "placement": {
+            "x": 650,
+            "y": 355,
+            "scale": 1,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        }
+      ]
+    },
+    {
+      "name": "05-preview-four",
+      "misses": [],
+      "logs": [],
+      "w": 1280,
+      "h": 800
+    },
+    {
+      "action": "left",
+      "desk": [
+        {
+          "id": "member-img1",
+          "libraryId": "L1",
+          "imageId": "img1",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 18,
+            "y": 18,
+            "scale": 0.305,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img2",
+          "libraryId": "L1",
+          "imageId": "img2",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 18,
+            "y": 211,
+            "scale": 0.305,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img3",
+          "libraryId": "L1",
+          "imageId": "img3",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 18,
+            "y": 404,
+            "scale": 0.305,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img7",
+          "libraryId": "L1",
+          "imageId": "img7",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": {
+            "x": 81,
+            "y": 183,
+            "width": 315,
+            "height": 224
+          },
+          "pinned": true,
+          "placement": {
+            "x": 18,
+            "y": 597,
+            "scale": 0.816964285,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        }
+      ]
+    },
+    {
+      "name": "06-restore",
+      "misses": [],
+      "logs": [],
+      "w": 1280,
+      "h": 800
+    },
+    {
+      "action": "restore",
+      "desk": [
+        {
+          "id": "member-img1",
+          "libraryId": "L1",
+          "imageId": "img1",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 1064,
+            "y": 18,
+            "scale": 0.413333333,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img2",
+          "libraryId": "L1",
+          "imageId": "img2",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 1064,
+            "y": 276,
+            "scale": 0.413333333,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img3",
+          "libraryId": "L1",
+          "imageId": "img3",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 1064,
+            "y": 534,
+            "scale": 0.413333333,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img7",
+          "libraryId": "L1",
+          "imageId": "img7",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": {
+            "x": 81,
+            "y": 183,
+            "width": 315,
+            "height": 224
+          },
+          "pinned": true,
+          "placement": {
+            "x": 650,
+            "y": 355,
+            "scale": 1,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        }
+      ]
+    },
+    {
+      "name": "07-closed",
+      "misses": [],
+      "logs": [],
+      "w": 1280,
+      "h": 800
+    },
+    {
+      "action": "close",
+      "desk": [
+        {
+          "id": "member-img1",
+          "libraryId": "L1",
+          "imageId": "img1",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": false,
+          "placement": {
+            "x": 18,
+            "y": 18,
+            "scale": 0.305,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img2",
+          "libraryId": "L1",
+          "imageId": "img2",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": false,
+          "placement": {
+            "x": 18,
+            "y": 211,
+            "scale": 0.305,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img3",
+          "libraryId": "L1",
+          "imageId": "img3",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": false,
+          "placement": {
+            "x": 18,
+            "y": 404,
+            "scale": 0.305,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img7",
+          "libraryId": "L1",
+          "imageId": "img7",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": {
+            "x": 81,
+            "y": 183,
+            "width": 315,
+            "height": 224
+          },
+          "pinned": false,
+          "placement": {
+            "x": 18,
+            "y": 597,
+            "scale": 0.816964285,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        }
+      ]
+    },
+    {
+      "action": "reopen",
+      "desk": [
+        {
+          "id": "member-img1",
+          "libraryId": "L1",
+          "imageId": "img1",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 18,
+            "y": 18,
+            "scale": 0.305,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img2",
+          "libraryId": "L1",
+          "imageId": "img2",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 18,
+            "y": 211,
+            "scale": 0.305,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img3",
+          "libraryId": "L1",
+          "imageId": "img3",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": null,
+          "pinned": true,
+          "placement": {
+            "x": 18,
+            "y": 404,
+            "scale": 0.305,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        },
+        {
+          "id": "member-img7",
+          "libraryId": "L1",
+          "imageId": "img7",
+          "sourceWidth": 480,
+          "sourceHeight": 600,
+          "crop": {
+            "x": 81,
+            "y": 183,
+            "width": 315,
+            "height": 224
+          },
+          "pinned": true,
+          "placement": {
+            "x": 18,
+            "y": 597,
+            "scale": 0.816964285,
+            "rotation": 0,
+            "flipH": false,
+            "flipV": false
+          },
+          "addedAt": 1796795262698
+        }
+      ]
+    },
+    {
+      "name": "08-reopened-four",
+      "misses": [],
+      "logs": [],
+      "w": 1280,
+      "h": 800
+    },
+    {
+      "writes": [
+        {
+          "command": "pin_reference",
+          "args": {
+            "libraryId": "L1",
+            "imageId": "img1",
+            "crop": null,
+            "shown": {
+              "x": 907,
+              "y": 217,
+              "width": 2,
+              "height": 2
+            }
+          }
+        },
+        {
+          "command": "pin_reference",
+          "args": {
+            "libraryId": "L1",
+            "imageId": "img2",
+            "crop": null,
+            "shown": {
+              "x": 935,
+              "y": 245,
+              "width": 2,
+              "height": 2
+            }
+          }
+        },
+        {
+          "command": "pin_reference",
+          "args": {
+            "libraryId": "L1",
+            "imageId": "img3",
+            "crop": null,
+            "shown": {
+              "x": 963,
+              "y": 273,
+              "width": 2,
+              "height": 2
+            }
+          }
+        },
+        {
+          "command": "place_desk_layout",
+          "args": {
+            "groupId": "demo-desk",
+            "token": "demo-3",
+            "action": "right"
+          }
+        },
+        {
+          "command": "pin_reference",
+          "args": {
+            "libraryId": "L1",
+            "imageId": "img7",
+            "crop": {
+              "x": 81,
+              "y": 183,
+              "width": 315,
+              "height": 224
+            },
+            "shown": {
+              "x": 309,
+              "y": 108,
+              "width": 965,
+              "height": 687
+            }
+          }
+        },
+        {
+          "command": "place_desk_layout",
+          "args": {
+            "groupId": "demo-desk",
+            "token": "demo-5",
+            "action": "left"
+          }
+        },
+        {
+          "command": "place_desk_layout",
+          "args": {
+            "groupId": "demo-desk",
+            "token": "demo-6",
+            "action": "restore"
+          }
+        },
+        {
+          "command": "place_desk_layout",
+          "args": {
+            "groupId": "demo-desk",
+            "token": "demo-7",
+            "action": "left"
+          }
+        },
+        {
+          "command": "repin_all_group_members",
+          "args": {
+            "groupId": "demo-desk"
+          }
+        }
+      ]
+    }
+  ],
+  "blocked": [],
+  "errors": [],
+  "browser": "131.0.6778.0"
+}
