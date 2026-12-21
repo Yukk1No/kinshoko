@@ -69,6 +69,75 @@ function renderBar(scope: BrowseScope = { kind: "all" }, onClear = vi.fn(), ids 
   return { onClear, bar: screen.getByRole("toolbar", { name: "已选参考图操作" }) };
 }
 
+const destinations = ["眼睛", "人物", "雨天"].map((name, index) => ({
+  id: "root-" + index,
+  name,
+  count: 0,
+  children: [{ id: "child-" + index, name: "练习", count: 0, children: [] }],
+}));
+
+async function openPicker() {
+  const edits = backend(destinations);
+  const { bar } = renderBar();
+  const trigger = within(bar).getByRole("button", { name: /文件夹/ });
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
+  fireEvent.click(trigger);
+  const input = await screen.findByRole("combobox", { name: "查找文件夹" });
+  await waitFor(() => expect(document.activeElement).toBe(input));
+  return { trigger, input, edits };
+}
+
+describe("多选加入文件夹", () => {
+  it("相同末段按完整路径区分。回车不选第一条，End 后提交的是末项 ID", async () => {
+    const { trigger, input, edits } = await openPicker();
+    fireEvent.change(input, { target: { value: "练习" } });
+    const rows = screen.getAllByRole("option");
+    expect(rows.map((row) => row.textContent)).toEqual(["眼睛 / 练习", "人物 / 练习", "雨天 / 练习"]);
+    fireEvent.mouseMove(rows[0]);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.hasAttribute("aria-activedescendant")).toBe(false);
+    expect(edits).toHaveLength(0);
+    fireEvent.keyDown(input, { key: "End" });
+    expect(input.getAttribute("aria-activedescendant")).toBe(rows[2].id);
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() =>
+      expect(edits).toEqual([{ libraryId: "L1", ids: ["a", "b"], edits: [{ kind: "addToFolder", folderId: "child-2" }] }]),
+    );
+    expect(document.activeElement).toBe(trigger);
+  });
+
+  it("改字、选字都放下旧高亮，输入法的 Enter 和 Esc 不提交也不关闭", async () => {
+    const { trigger, input, edits } = await openPicker();
+    fireEvent.keyDown(input, { key: "End" });
+    fireEvent.change(input, { target: { value: "练" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(edits).toHaveLength(0);
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.compositionStart(input);
+    fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+    fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+    fireEvent.compositionEnd(input);
+    expect(input.getAttribute("aria-activedescendant")).toBeNull();
+    expect(document.activeElement).toBe(input);
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(screen.queryByRole("combobox", { name: "查找文件夹" })).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    expect(edits).toHaveLength(0);
+  });
+
+  it("没有匹配时不落回原列表，唯一匹配可用回车提交", async () => {
+    const { input, edits } = await openPicker();
+    fireEvent.change(input, { target: { value: "没有这个目录" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
+    expect(edits).toHaveLength(0);
+    fireEvent.change(input, { target: { value: "人物 / 练习" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(edits).toHaveLength(1));
+    expect(edits[0]).toMatchObject({ edits: [{ kind: "addToFolder", folderId: "child-1" }] });
+  });
+});
+
 describe("多选悬浮栏（#180）", () => {
   it("用 Dock 显示“已选 N 张”和只有图标的操作，悬停看标签", async () => {
     backend();
