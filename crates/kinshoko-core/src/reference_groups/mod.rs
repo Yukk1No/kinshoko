@@ -44,6 +44,7 @@ use ts_rs::TS;
 use captures::write_atomically;
 
 pub use captures::{CaptureFiles, OpenedPins, RelinkFailure, RelinkReport};
+pub use desk::edge_layout::{EdgeLayout, LayoutAction, LayoutDisplay};
 pub use desk::{
     Collected, Desk, DeskLists, DeskSwap, OLDER_AFTER_MS, Pinned, Pruned, Split, Switched,
 };
