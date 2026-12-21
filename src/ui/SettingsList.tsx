@@ -1,6 +1,22 @@
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { WarnIcon } from "./WarnIcon";
 import { Tip } from "./Tip";
+import { ScrollArea } from "./ScrollArea";
+
+/** 标题和外壳右上角的关闭按钮占同一行，下面的控件单独滚动。 */
+export function SettingsPage({ title, mark, children }: { title: string; mark?: ReactNode; children: ReactNode }) {
+  return (
+    <>
+      <div className="k-set-page-head">
+        <h3 className="k-title">{title}</h3>
+        {mark}
+      </div>
+      <ScrollArea className="k-set-main-area">
+        <div className="k-set-main">{children}</div>
+      </ScrollArea>
+    </>
+  );
+}
 
 /**
  * 设置与对话框里的一行（设计系统 SettingsList）：图标、名称、右侧控件，一般没有描述行。

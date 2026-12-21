@@ -51,20 +51,135 @@ pub(super) struct Seen {
     pub window: ScreenRect,
     /// 显示出来了，不在动画、手势中。
     pub still: bool,
+    pub layout_ready: bool,
     pub click_through: bool,
     /// 看得见的槽的窗口：查哪些窗口盖在它上面。
     pub hwnd: isize,
 }
 
-static SEEN: Mutex<BTreeMap<String, Seen>> = Mutex::new(BTreeMap::new());
+// A settled read watches the next edit even when the pins span displays.
+// During motion wait for one settled frame instead of reporting every move.
+enum PreviewWake {
+    Edit,
+    Settled(String),
+}
+
+#[derive(Default)]
+struct PublishedFrames {
+    views: BTreeMap<String, Seen>,
+    waiting: Option<PreviewWake>,
+}
+
+impl PublishedFrames {
+    fn preview(&mut self, pin: &str) -> Option<Seen> {
+        let view = self.views.get(pin)?;
+        if view.layout_ready {
+            self.waiting = Some(PreviewWake::Edit);
+            return Some(*view);
+        }
+        self.waiting = Some(PreviewWake::Settled(pin.to_owned()));
+        None
+    }
+
+    fn edited(&mut self) -> bool {
+        self.waiting
+            .take_if(|wait| matches!(wait, PreviewWake::Edit))
+            .is_some()
+    }
+
+    fn publish(&mut self, views: BTreeMap<String, Seen>) -> bool {
+        self.views = views;
+        let Some(PreviewWake::Settled(pin)) = &self.waiting else {
+            return false;
+        };
+        let frame = self.views.get(pin);
+        if frame.is_some_and(|v| !v.layout_ready) {
+            return false;
+        }
+        self.waiting = None;
+        frame.is_some()
+    }
+}
+
+static SEEN: Mutex<PublishedFrames> = Mutex::new(PublishedFrames {
+    views: BTreeMap::new(),
+    waiting: None,
+});
 
 /// 原生钉图此刻的样子；还没显示、已关时为 `None`。
 pub(super) fn seen(pin: &str) -> Option<Seen> {
-    crate::desktop::lock(&SEEN).get(pin).copied()
+    crate::desktop::lock(&SEEN).views.get(pin).copied()
 }
 
-fn publish(seen: BTreeMap<String, Seen>) {
-    *crate::desktop::lock(&SEEN) = seen;
+/// Observe the whole desk under one lock. Stop at the first unsettled pin
+/// so its subscription cannot be replaced by another pin in this read.
+pub(super) fn preview_ready<'a>(mut pins: impl Iterator<Item = &'a str>) -> bool {
+    let mut frames = crate::desktop::lock(&SEEN);
+    pins.all(|pin| frames.preview(pin).is_some())
+}
+
+pub(super) fn preview_edited() -> bool {
+    crate::desktop::lock(&SEEN).edited()
+}
+
+#[cfg(windows)]
+pub(super) fn confirmed_window(seen: Seen) -> bool {
+    crate::desktop::win32::pin_window_at(seen.hwnd, seen.window)
+}
+
+#[cfg(not(windows))]
+pub(super) fn confirmed_window(_: Seen) -> bool {
+    false
+}
+
+/// The UI thread only rechecks an existing owner, visibility generation and
+/// live frame. It never opens a window or waits for application locks.
+pub(super) fn queue_layout(
+    app: &AppHandle,
+    before: Vec<kinshoko_core::desktop::SavedPin>,
+    next: Vec<kinshoko_core::desktop::SavedPin>,
+    owners: Vec<Weak<AtomicBool>>,
+    grant: Option<kinshoko_core::session::Grant>,
+) -> std::sync::mpsc::Receiver<bool> {
+    let (sent, receipt) = std::sync::mpsc::channel();
+    #[cfg(windows)]
+    {
+        use std::time::{Duration, Instant};
+        let handle = app.clone();
+        let deadline = Instant::now() + Duration::from_secs(1);
+        host::post_existing(app, move |o| {
+            let now = Instant::now();
+            let ok = if now > deadline {
+                false
+            } else if let Some(grant) = grant {
+                crate::library::workspace_session(&handle).is_grant_current(&grant)
+                    && before.len() == owners.len()
+                    && before
+                        .iter()
+                        .zip(&owners)
+                        .all(|(pin, owner)| o.layout_owner(&pin.id, owner))
+                    && o.place_layout(&before, &next, now)
+            } else {
+                for ((from, to), owner) in before.iter().zip(&next).zip(&owners) {
+                    if o.layout_owner(&from.id, owner) {
+                        o.recover_layout(std::slice::from_ref(from), std::slice::from_ref(to), now);
+                    }
+                }
+                true
+            };
+            let _ = sent.send(ok);
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, before, next, owners, grant);
+        let _ = sent.send(false);
+    }
+    receipt
+}
+
+fn publish(seen: BTreeMap<String, Seen>) -> bool {
+    crate::desktop::lock(&SEEN).publish(seen)
 }
 
 #[cfg(windows)]
@@ -201,3 +316,60 @@ pub(super) fn frame(_: &AppHandle, _: Frame) {}
 
 #[cfg(not(windows))]
 pub(super) fn close(_: &AppHandle, _: &str, _: pin_shell::trace::Trace, _: Weak<AtomicBool>) {}
+
+#[test]
+fn edge_layout_requested_during_drag_wakes_once_when_that_pin_settles() {
+    let mut frames = PublishedFrames::default();
+    let view = |x, ready| {
+        let rect = ScreenRect {
+            x,
+            y: 20,
+            width: 280,
+            height: 200,
+        };
+        Seen {
+            content: rect,
+            window: rect,
+            still: ready,
+            layout_ready: ready,
+            click_through: false,
+            hwnd: 1,
+        }
+    };
+    let pair = |x, ready| {
+        BTreeMap::from([
+            ("moving".into(), view(x, ready)),
+            ("other".into(), view(540, true)),
+        ])
+    };
+    // First move straddles the left display edge. No layout is possible here.
+    // The pin returns before release, without a second preview request.
+    assert!(!frames.publish(pair(-65, false)));
+    assert!(frames.preview("other").is_some());
+    assert!(frames.preview("moving").is_none());
+    assert!(!frames.publish(pair(33, false)));
+    assert!(frames.publish(pair(84, true)));
+    assert_eq!(frames.preview("moving"), Some(view(84, true)));
+    assert!(!frames.publish(pair(84, true)));
+    assert!(!frames.publish(pair(100, false)));
+    assert!(!frames.publish(pair(130, true)));
+    assert!(!frames.publish(pair(145, false)));
+    assert!(frames.preview("moving").is_none());
+    assert!(!frames.publish(BTreeMap::new()));
+    assert!(!frames.publish(pair(145, true)));
+
+    // Release with part of the pin off-screen. The settled preview cannot
+    // offer any positions, but the next drag can make the desk eligible.
+    assert!(!frames.publish(pair(-65, false)));
+    assert!(frames.preview("moving").is_none());
+    assert!(!frames.edited());
+    assert!(frames.publish(pair(-65, true)));
+    assert_eq!(frames.preview("moving"), Some(view(-65, true)));
+    assert!(!frames.publish(pair(-50, false)));
+    assert!(frames.edited());
+    assert!(!frames.edited());
+    assert!(frames.preview("moving").is_none());
+    assert!(!frames.edited());
+    assert!(frames.publish(pair(66, true)));
+    assert!(!frames.publish(pair(66, true)));
+}

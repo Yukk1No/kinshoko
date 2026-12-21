@@ -33,6 +33,7 @@ impl Desk {
             on_desk,
             left: Vec::new(),
             pins: Vec::new(),
+            layout: Default::default(),
             favorites,
             used_at,
             trashed_from_desk: BTreeSet::new(),
