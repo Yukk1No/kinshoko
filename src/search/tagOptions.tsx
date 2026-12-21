@@ -25,7 +25,7 @@ export function searchTagOptions(candidates: Candidate[], query: string): TagOpt
       label: (
         <>
           {option.label}
-          <span className="search-tag-detail">
+          <span className="k-description search-tag-detail">
             {showOriginal && <span>{i18n.t("search:originalName", { name: original })}</span>}
             {!distinct && libraries && <span>{i18n.t("search:matchingLibraries", { names: libraries })}</span>}
           </span>
