@@ -54,12 +54,36 @@ if(params.has('desk')){
  const entries=params.get('desk')==='empty'?[]:['img1','img2','img3'].map(entry);
  const summary=()=>({id:"demo-desk",name:"雨中侧脸",memberCount:entries.length,createdAt:at.unixMs,updatedAt:at.unixMs,libraryIds:["L1"],problem:null});
  const view=()=>({group:{...summary(),members:entries.map(e=>({...e}))},members:entries.map(e=>({memberId:e.id,state:{kind:"available",sealed:false},libraryId:e.libraryId,imageId:e.imageId}))});
- const arrange=({groupId,ids,changes})=>{
-  if(groupId!=='demo-desk'||ids.join("/")!==entries.map(e=>e.id).join("/")||ids.length!==changes.length)throw {code:'captureSourceChanged'};
-  entries.forEach((e,i)=>e.placement=changes[i]);setTimeout(()=>emit("state-changed",{topics:["reference-groups"]}),60);return view();
+ if(params.get('desk')==='closed')entries.forEach(e=>e.pinned=false);
+ if(params.get('desk')==='locked')entries[1].locked=true;
+ if(params.get('desk')==='mixed')entries[2].pinned=false;
+ let version=0, original=null, token=null, pending=null;
+ const emitGroup=()=>setTimeout(()=>emit("state-changed",{topics:["reference-groups"]}),30);
+ const active=()=>entries.filter(e=>e.pinned);
+ const reset=()=>{version++;token=null; original=null;};
+ const preview=({groupId})=>{
+  const pins=active();if(groupId!=='demo-desk'||pins.length<2||pins.length>4||pins.some(x=>x.locked))return null;
+  const height=Math.floor((800-36-10*(pins.length-1))/pins.length),width=Math.round(height*.8);
+  const column=x=>pins.map((_,i)=>({x,y:18+i*(height+10),width,height}));
+  const current=pins.map(({placement:{x,y,scale}})=>({x,y,width:Math.round(480*scale),height:Math.round(600*scale)}));
+  token='demo-'+version;
+  pending={token,width:1280,height:800,current,left:column(18),right:column(1280-18-width),restore:original};
+  return pending;
  };
- Object.assign(known,{desk_reference_groups:()=>({onDesk:entries.length?summary().id:null,favorites:[],recent:entries.length?[summary()]:[],older:[]}),reference_groups:()=>entries.length?[summary()]:[],reference_group:()=>view(),place_desk_preview:arrange,pin_reference:(args)=>{pinned.push(args);let item=entry(args.imageId,entries.length);item.placement.x=Math.min(896,Math.max(0,args.shown.x+17-192));item.placement.y=Math.min(320,Math.max(0,args.shown.y+17-240));if(!entries.find(e=>e.imageId===args.imageId))entries.push(item);setTimeout(()=>emit("state-changed",{topics:["reference-groups"]}),60);return null}});
- window.deskSample={entries,view};
+ const arrange=({groupId,token:submitted,action})=>{
+  if(groupId!=='demo-desk'||submitted!==token||!pending?.[action])return {kind:'stale'};
+  const status=window.deskSample.next; window.deskSample.next=null;
+  if(status)return status;
+  original=action==='restore'?null:original??pending.current;
+  active().forEach((e,i)=>{const r=pending[action][i];e.placement={...e.placement,x:r.x,y:r.y,scale:r.height/600}});
+  version++;token=null;emitGroup();return {kind:'applied'};
+ };
+ const repin=({groupId})=>{
+  const closed=entries.filter(e=>!e.pinned);if(groupId!=='demo-desk')return {opened:0,failed:0};
+  for(const e of closed)e.pinned=true;reset();emitGroup();return {opened:closed.length,failed:0};
+ };
+ Object.assign(known,{desk_reference_groups:()=>({onDesk:entries.length?summary().id:null,favorites:[],recent:entries.length?[summary()]:[],older:[]}),reference_groups:()=>entries.length?[summary()]:[],reference_group:()=>view(),preview_desk_layout:preview,place_desk_layout:arrange,repin_all_group_members:repin,pin_reference:(args)=>{reset();pinned.push(args);let item=entry(args.imageId,entries.length);item.placement.x=Math.min(896,Math.max(0,args.shown.x+17-192));item.placement.y=Math.min(320,Math.max(0,args.shown.y+17-240));if(!entries.find(e=>e.imageId===args.imageId))entries.push(item);setTimeout(()=>emit("state-changed",{topics:["reference-groups"]}),60);return null}});
+ window.deskSample={entries,view,close:()=>{entries.forEach(e=>e.pinned=false);reset();emitGroup()},manual:()=>{entries[0].placement.x+=10;reset();emitGroup()}};
 }
 Object.assign(known,{remember_pixiv_destination:null,remember_subscription_destination:null,save_memory:()=>({importDestination:null,newLibraryParent:null,pixivDestination:params.has("remember")?{libraryId:"L1",folderId:null}:null})});const fake=backend(data.current,clean,known,!params.has('unsealed'));
 window.fake=fake;window.misses=[];
@@ -67,6 +91,7 @@ window.__TAURI_INTERNALS__.convertFileSrc=(path,protocol)=>location.origin+'/art
 const real=window.__TAURI_INTERNALS__.invoke;
 window.__TAURI_INTERNALS__.invoke=async(cmd,args,...rest)=>{try{return await real(cmd,args,...rest)}catch(e){if(String(e).includes('fake backend: no reply'))window.misses.push(cmd);throw e}};
 await import('./src/main');
+
 
 
 
