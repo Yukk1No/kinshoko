@@ -238,7 +238,9 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
             onClick: () => {
               if (!mounted.current || active.current !== session) return;
               const retry = { work, bookmark: bookmarkError ? bookmark : null, collect: !!collectError };
-              setAsking({ steps: [retry], batch: null, session, options: { missing: !!collectError } });
+              // 保留原来的页范围，不强制再收。旧版账本不知道缺哪几页，不能改用 missing。
+              const scope = { pages: options.pages, missing: options.missing };
+              setAsking({ steps: [retry], batch: null, session, options: scope });
             },
           },
         });

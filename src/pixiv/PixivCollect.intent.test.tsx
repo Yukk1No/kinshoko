@@ -76,7 +76,7 @@ describe("收图与 pixiv 收藏的决定分开", () => {
     expect(db.fake.calls("remember_pixiv_destination")).toHaveLength(0);
   });
 
-  it("站外成功、本地失败时重试只收缺页，不重放收藏", async () => {
+  it("站外成功、本地失败时保留原页范围，不重放收藏", async () => {
     setup(destination);
     db.fake.on("subscription_collect", () => {
       throw { code: "subscriptionSource", reason: { code: "network" } };
@@ -89,7 +89,21 @@ describe("收图与 pixiv 收藏的决定分开", () => {
     fireEvent.click(await screen.findByText("重试收图", { selector: "button.k-toast-action" }));
     await confirmSave("收进图库");
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(2));
-    expect(db.fake.calls("subscription_collect")[1].args.selection).toEqual({ kind: "missing" });
+    expect(db.fake.calls("subscription_collect")[1].args.selection).toEqual({ kind: "all", again: false });
+    expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
+  });
+
+  it("旧版多页记录不确定缺页时重试用全部页，仍跳过已证实收好的页", async () => {
+    setup(destination);
+    db.stored.push({ workId: "3", libraryId: "L", pages: [0], unverified: true });
+    db.fake.on("subscription_collect", () => ({ collected: 0, already: 0, failed: 1, skipped: false }));
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: /收藏.*“作品3”/ }));
+    await confirmSave();
+    fireEvent.click(await screen.findByText("重试收图", { selector: "button.k-toast-action" }));
+    await confirmSave("收进图库");
+    await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(2));
+    expect(db.fake.calls("subscription_collect")[1].args.selection).toEqual({ kind: "all", again: false });
     expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
   });
 
