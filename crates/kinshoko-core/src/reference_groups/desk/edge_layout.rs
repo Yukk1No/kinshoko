@@ -270,8 +270,10 @@ fn column(pins: &[SavedPin], display: &LayoutDisplay) -> Option<(Vec<Placement>,
         let (w, h) = pin.exact_size();
         // Persist a short decimal instead of a repeating ratio: 248/600 used to
         // reopen one float step larger. Never round a fitted size out of its slot.
-        let fit = (f64::from(width) / w).min(f64::from(height) / h).min(1.0);
-        pin.placement.scale = pin.clamp_scale((fit * 1e9).floor() / 1e9);
+        let fit = (f64::from(width) / w).min(f64::from(height) / h);
+        // Manual zoom can enlarge a tiny crop to MIN_SIDE. Like a fresh pin,
+        // automatic layout must stop at the original pixels even in that case.
+        pin.placement.scale = pin.clamp_scale((fit * 1e9).floor() / 1e9).min(1.0);
         let (w, h) = pin.window_size();
         if w > width || h > height {
             return None;

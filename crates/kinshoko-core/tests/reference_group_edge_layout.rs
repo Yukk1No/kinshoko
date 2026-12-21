@@ -5,7 +5,7 @@ mod desk;
 
 use LayoutAction::{Left, Restore, Right};
 use desk::{TestDesk, assert_matches};
-use kinshoko_core::desktop::{Placement, SavedPin, ScreenRect};
+use kinshoko_core::desktop::{Placement, Region, SavedPin, ScreenRect};
 use kinshoko_core::library::ReferenceImage;
 use kinshoko_core::reference_groups::{LayoutAction, LayoutDisplay};
 
@@ -107,6 +107,33 @@ fn both_edges_leave_the_canvas_free_and_restore_the_original_manual_layout_once(
                 .targets(Restore)
                 .is_none()
         );
+    }
+}
+
+#[test]
+fn edge_layout_never_enlarges_a_tiny_image_or_crop_to_the_manual_zoom_minimum() {
+    let mut t = TestDesk::new();
+    let image = ReferenceImage {
+        id: "icon".into(),
+        width: 16,
+        height: 16,
+        sealed: false,
+    };
+    let detail = Region {
+        x: 2,
+        y: 4,
+        width: 12,
+        height: 8,
+    };
+    for (id, crop) in [("whole", None), ("detail", Some(detail))] {
+        let pin = SavedPin::reference(id, "lib", &image, crop, Placement::default()).unwrap();
+        t.desk.pin(pin, &mut t.history).unwrap();
+    }
+    let preview = t.desk.edge_layout(&t.desk_id(), &display()).unwrap();
+    for side in [Left, Right] {
+        let targets = preview.targets(side).unwrap();
+        assert_eq!(targets[0].window_size(), (16, 16));
+        assert_eq!(targets[1].window_size(), (12, 8));
     }
 }
 
