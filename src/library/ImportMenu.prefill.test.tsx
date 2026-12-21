@@ -60,8 +60,8 @@ function setup({
       started.push(args.destination);
       return `T${++next}`;
     },
+    smart_folders: smartFolders,
   });
-  fakeBackend.on("smart_folders", smartFolders);
   const control = createRef<ImportControl>();
   const ui = (value: WorkspaceScope) => (
     <>
