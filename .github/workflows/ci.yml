@@ -48,6 +48,24 @@ jobs:
           fi
           echo "npm run check $FILTER exit=$status" | tee -a "$GITHUB_STEP_SUMMARY"
           exit "$status"
+      - name: Collect check output and suggested formatting on a separate checkout
+        if: always()
+        run: |
+          mkdir -p /tmp/notes
+          if [[ -d node_modules ]]; then
+            npm run typecheck > /tmp/notes/types.log 2>&1 || tail -60 /tmp/notes/types.log
+            ./node_modules/.bin/biome check --write > /tmp/notes/format.log 2>&1 || tail -60 /tmp/notes/format.log
+            git diff -- src > /tmp/notes/format.patch
+          fi
+          for d in /tmp/kinshoko-check-*; do
+            if [[ -d "$d" ]]; then cp -r "$d" /tmp/notes/; fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: notes
+          path: /tmp/notes/
+          retention-days: 7
   screenshots:
     if: ${{ inputs.screenshots }}
     runs-on: ubuntu-latest
@@ -93,4 +111,5 @@ jobs:
           path: source/evidence/
           if-no-files-found: error
           retention-days: 30
+
 
