@@ -1,4 +1,5 @@
 import type { SaveDestination } from "../bindings/SaveDestination";
+import type { SmartFolder } from "../bindings/SmartFolder";
 import type { WorkspaceDirectory } from "../bindings/WorkspaceDirectory";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { parentFolder } from "./library-path";
@@ -21,18 +22,38 @@ function settle(destination: SaveDestination | null, providers: WorkspaceDirecto
   return folderExists ? destination : { libraryId: destination.libraryId, folderId: null };
 }
 
-/** 导入：浏览范围指了位置就用它（资料库的全部按未归类），「全部图片」下用导入上次亲手选的。 */
+/**
+ * 智能文件夹所在的普通文件夹：下级智能文件夹沿上级找到最上面的那个，看它放在哪里。
+ * 放在图库顶层，或这个智能文件夹已经不在时为 null。
+ */
+export function containingFolder(folders: readonly SmartFolder[], id: string): string | null {
+  const byId = new Map(folders.map((folder) => [folder.id, folder]));
+  const seen = new Set<string>();
+  let at = byId.get(id);
+  while (at && !seen.has(at.id)) {
+    if (at.parentId === null) return at.folderId;
+    seen.add(at.id);
+    at = byId.get(at.parentId);
+  }
+  return null;
+}
+
+/**
+ * 导入：浏览范围指了位置就用它（资料库的全部按未归类；智能文件夹按它所在的普通文件夹，新图才有机会出现在里面），
+ * 「全部图片」下用导入上次亲手选的。`smartFolders` 是浏览范围所在图库的智能文件夹。
+ */
 export function importPrefill(
   scope: WorkspaceScope | undefined,
   remembered: SaveDestination | null,
   providers: WorkspaceDirectory[],
+  smartFolders: readonly SmartFolder[] = [],
 ): SaveDestination | null {
   const inFolder = scope?.kind === "library" && (scope.scope.kind === "folder" || scope.scope.kind === "folderTree");
   const pointed =
     scope?.kind === "library"
       ? { libraryId: scope.libraryId, folderId: inFolder && "id" in scope.scope ? scope.scope.id : null }
       : scope?.kind === "smartFolder"
-        ? { libraryId: scope.libraryId, folderId: null }
+        ? { libraryId: scope.libraryId, folderId: containingFolder(smartFolders, scope.id) }
         : null;
   const earliest = providers.find(usable);
   return (

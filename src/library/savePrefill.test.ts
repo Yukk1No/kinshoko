@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { SmartFolder } from "../bindings/SmartFolder";
 import type { WorkspaceDirectory } from "../bindings/WorkspaceDirectory";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { capturePrefill, createLibraryParentPrefill, importPrefill, newLibraryParentPrefill } from "./savePrefill";
@@ -35,6 +36,28 @@ describe("导入预填（ADR-0016）", () => {
     expect(importPrefill(inLibrary("B", scope), { libraryId: "A", folderId: "fa" }, [a, b])).toEqual({
       libraryId: "B",
       folderId: null,
+    });
+  });
+
+  describe("在智能文件夹里导入", () => {
+    const smart = (id: string, parentId: string | null, folderId: string | null) =>
+      ({ id, parentId, folderId }) as SmartFolder;
+    const inSmart: WorkspaceScope = { kind: "smartFolder", libraryId: "B", id: "S" };
+    const remembered = { libraryId: "A", folderId: "fa" };
+
+    it.each([
+      ["放在普通文件夹里：这个文件夹", [smart("S", null, "fb")], "fb"],
+      [
+        "在别的智能文件夹下面：最上面那个所在的文件夹",
+        [smart("S", "P", null), smart("P", "R", null), smart("R", null, "fb")],
+        "fb",
+      ],
+      ["在图库顶层：未归类", [smart("S", null, null)], null],
+      ["所在的文件夹已删除：未归类", [smart("S", null, "已删")], null],
+      ["它自己已经不在：未归类", [smart("别的", null, "fb")], null],
+      ["上下级成环：未归类", [smart("S", "P", null), smart("P", "S", null)], null],
+    ])("%s", (_, folders, folderId) => {
+      expect(importPrefill(inSmart, remembered, [a, b], folders)).toEqual({ libraryId: "B", folderId });
     });
   });
 
