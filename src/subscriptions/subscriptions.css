@@ -72,14 +72,6 @@
   color: var(--ink-2);
 }
 
-/* ---- 设置 › 订阅 ---- */
-.subs-settings-head {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 4px;
-}
-
 /* ---- 订阅画师与订阅设置（#369 草图 A、B） ---- */
 .k-dialog.subs-artist-dialog {
   width: min(480px, calc(100vw - 48px));
