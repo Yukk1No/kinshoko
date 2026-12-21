@@ -6,7 +6,6 @@ import { Link2, Sparkles } from "kubai-icons-react/line";
 import { Segmented } from "../ui/Segmented";
 import type { ContentRating } from "../bindings/ContentRating";
 import type { ImageRating } from "../bindings/ImageRating";
-import type { FolderNode } from "../bindings/FolderNode";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import type { ImageEdit } from "../bindings/ImageEdit";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
@@ -44,15 +43,6 @@ type Props = {
 };
 
 type LoadedDetail = { key: string; libraryId: string; detail: ImageDetail; visibility: NoteVisibility };
-
-/** 文件夹树摊平成带缩进的选项。 */
-export function flattenFolders(nodes: FolderNode[], depth = 0): { id: string; label: string }[] {
-  return nodes.flatMap((n) => [
-    // 全角空格缩进，与文件夹名对齐，不是界面文案。
-    { id: n.id, label: `${"\u3000".repeat(depth)}${n.name}` },
-    ...flattenFolders(n.children, depth + 1),
-  ]);
-}
 
 const RATINGS: ContentRating[] = ["general", "sensitive", "questionable", "explicit"];
 

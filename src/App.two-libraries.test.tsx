@@ -88,8 +88,8 @@ describe("A 库导入中，整理 B 库文件夹", () => {
     await organizeInB();
     await screen.findByText(`放到 ${library.name} / 未归类`);
 
-    fireEvent.click(screen.getByRole("button", { name: "移到文件夹" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: /发型/ }));
+    fireEvent.click(screen.getByRole("button", { name: "加入文件夹" }));
+    fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
     await waitFor(() =>
       expect(sent("edit")).toEqual([
         { libraryId: "L2", ids: ["a", "b"], edits: [{ kind: "addToFolder", folderId: "F2" }] },

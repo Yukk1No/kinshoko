@@ -150,10 +150,10 @@ describe("多选悬浮栏（#180）", () => {
       within(bar)
         .getAllByRole("button")
         .map((b) => b.getAttribute("aria-label")),
-    ).toEqual(["移到文件夹", "移到回收站，Del", "取消选择"]);
+    ).toEqual(["加入文件夹", "移到回收站，Del", "取消选择"]);
     expect(bar.querySelector(".k-dock-item")?.textContent).toBe("");
     await waitFor(() =>
-      expect(within(bar).getByRole("button", { name: "移到文件夹" })).toHaveProperty("disabled", false),
+      expect(within(bar).getByRole("button", { name: "加入文件夹" })).toHaveProperty("disabled", false),
     );
     expect(joined).not.toHaveBeenCalled();
   });
@@ -206,13 +206,13 @@ describe("多选悬浮栏（#180）", () => {
     expect(onClear).toHaveBeenCalledTimes(clears ? 1 : 0);
   });
 
-  it("放入文件夹弹出文件夹菜单，选中后放入；删除后取消选择", async () => {
+  it("加入文件夹弹出路径列表，选中后加入；删除后取消选择", async () => {
     const edits = backend();
     const { bar, onClear } = renderBar();
-    const put = within(bar).getByRole("button", { name: "移到文件夹" });
+    const put = within(bar).getByRole("button", { name: "加入文件夹" });
     await waitFor(() => expect(put).toHaveProperty("disabled", false));
     fireEvent.click(put);
-    fireEvent.click(await screen.findByRole("menuitem", { name: /发型/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
     await waitFor(() =>
       expect(edits).toEqual([{ libraryId: "L1", ids: ["a", "b"], edits: [{ kind: "addToFolder", folderId: "F2" }] }]),
     );
@@ -237,7 +237,7 @@ describe("多选悬浮栏（#180）", () => {
       onWidth: () => {},
     };
     const { rerender } = render(<SelectionBar {...props} reloadKey={0} />);
-    const put = screen.getByRole("button", { name: "移到文件夹" });
+    const put = screen.getByRole("button", { name: "加入文件夹" });
     await waitFor(() => expect(put).toHaveProperty("disabled", false));
     rerender(<SelectionBar {...props} reloadKey={1} />);
     expect(put).toHaveProperty("disabled", false);
@@ -254,7 +254,7 @@ describe("多选悬浮栏（#180）", () => {
     const { bar } = renderBar();
 
     await waitFor(() =>
-      expect(within(bar).getByRole("button", { name: "移到文件夹" })).toHaveProperty("disabled", false),
+      expect(within(bar).getByRole("button", { name: "加入文件夹" })).toHaveProperty("disabled", false),
     );
     expect(calls).toBe(2);
   });
@@ -296,18 +296,18 @@ describe("多选悬浮栏（#180）", () => {
     await act(async () => pending[1](newSidebar));
     await act(async () => pending[0](oldSidebar));
 
-    const put = screen.getByRole("button", { name: "移到文件夹" });
+    const put = screen.getByRole("button", { name: "加入文件夹" });
     await waitFor(() => expect(put).toHaveProperty("disabled", false));
     fireEvent.click(put);
-    expect(await screen.findByRole("menuitem", { name: /新文件夹/ })).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: /旧文件夹/ })).toBeNull();
+    expect(await screen.findByRole("option", { name: /新文件夹/ })).toBeTruthy();
+    expect(screen.queryByRole("option", { name: /旧文件夹/ })).toBeNull();
   });
 
   it("没有文件夹时“放入文件夹”禁用", async () => {
     backend([]);
     const { bar } = renderBar();
     await waitFor(() => expect(bar.querySelector('[data-dock-id="put"] .k-dock-item')).toBeTruthy());
-    expect(within(bar).getByRole("button", { name: "移到文件夹" })).toHaveProperty("disabled", true);
+    expect(within(bar).getByRole("button", { name: "加入文件夹" })).toHaveProperty("disabled", true);
   });
 
   it("文件夹浏览范围里多一项“移出此文件夹”", async () => {

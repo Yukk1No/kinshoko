@@ -10,9 +10,10 @@ import { useBackendMirror } from "../ipc/useBackendMirror";
 import { workspaceSidebarKey, workspaceSidebarMirror } from "../state/library";
 import { Dock, type DockItem } from "../ui/Dock";
 import { arcSpring } from "../ui/motion";
-import { MenuItem } from "../ui/Menu";
+import { folderChoices } from "./SaveDestination";
+import { SelectionFolderPicker } from "./SelectionFolderPicker";
 import { useReducedMotion } from "../ui/reducedMotion";
-import { flattenFolders, PermanentDeleteConfirm } from "./SelectionPanel";
+import { PermanentDeleteConfirm } from "./SelectionPanel";
 import { useToast } from "../ui/Toast";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
 import { removalIntent, type RemoveFromWall } from "../wall/removal";
@@ -20,7 +21,7 @@ import type { RemovalIntent } from "../wall/wallShared";
 
 /**
  * 多选的悬浮操作栏（#98，#180）：查看器同款 Dock，浮在图片墙底部。读数是“已选 N 张”，每项一格图标：
- * 移到文件夹 | 移出此文件夹（文件夹浏览范围） | 移到回收站（轻提示里可撤销）；回收站里只有 恢复 | 永久删除…；最后是取消选择。
+ * 加入文件夹 | 移出此文件夹（文件夹浏览范围） | 移到回收站（轻提示里可撤销）；回收站里只有 恢复 | 永久删除…；最后是取消选择。
  * 只在选了两张及以上时出现（单张的这些操作在右键菜单里）。left 是悬浮栏中心到图片墙左侧的距离；
  * onWidth 报告自己的宽度。升起、离开与左右挪动都用 Dock 的形变弹簧，减少动画时直接到位。
  * 选择定不下一个图库时（跨图库，或含多份来源的图）libraryId 是 null，操作交给 acrossLibraries。
@@ -95,7 +96,20 @@ export function SelectionBar({
   const folderLibrary = libraryId ?? frozenActions?.folderLibrary ?? acrossLibraries?.folderLibrary ?? null;
   const sidebarKey = workspaceSidebarKey(folderLibrary, safeMode);
   const sidebar = useBackendMirror(workspaceSidebarMirror, sidebarKey, folderLibrary !== null, [reloadKey]);
-  const folders = sidebar.value ? flattenFolders(sidebar.value.folders) : null;
+  const folders = sidebar.value?.folders;
+  const [picker, setPicker] = useState<{
+    key: string;
+    anchor: HTMLButtonElement;
+    isCurrent: () => boolean;
+  } | null>(null);
+  const trash = isTrashScope(scope);
+  const currentPicker = !trash && folders?.length && picker?.key === sidebarKey && picker.isCurrent() ? picker : null;
+  if (picker && !currentPicker) setPicker(null);
+
+  const closePicker = (restore: boolean) => {
+    setPicker(null);
+    if (restore) currentPicker?.anchor.focus({ preventScroll: true });
+  };
 
   // 观察者只接一次，报告时读这次渲染的 onWidth 与 compact。
   const reportWidth = useEffectEvent((width: number) => onWidth(width, compact));
@@ -174,7 +188,6 @@ export function SelectionBar({
   };
 
   const hasFolders = !!folders?.length;
-  const trash = isTrashScope(scope);
   const items: DockItem[] = [
     ...(trash
       ? []
@@ -185,12 +198,8 @@ export function SelectionBar({
             icon: <FolderInput size={18} strokeWidth={1.75} trigger="parent" />,
             disabled: !hasFolders,
             note: folders && !hasFolders ? t("selection.noFolders") : undefined,
-            menuWidth: 220,
-            menu: (folders ?? []).map((f) => (
-              <MenuItem key={f.id} onClick={() => edit([{ kind: "addToFolder", folderId: f.id }], false)}>
-                {f.label}
-              </MenuItem>
-            )),
+            popup: "dialog" as const,
+            expanded: !!currentPicker,
           },
           // 选文件夹总是连同子文件夹（#608）：范围是 folderTree 时只移出直接在这个文件夹里的图，和右键菜单同一条规则。
           ...((scope.kind === "folder" || scope.kind === "folderTree") && libraryId !== null
@@ -231,7 +240,11 @@ export function SelectionBar({
   ];
   const run = (id: string) => {
     if (id !== "clear" && (!canActOnSelection() || selectionIsCurrent?.() === false)) return;
-    if (id === "remove" && (scope.kind === "folder" || scope.kind === "folderTree")) removeFromFolder(scope.id);
+    if (id === "put") {
+      const anchor = root.current?.querySelector<HTMLButtonElement>('[data-dock-id="put"] > button');
+      if (currentPicker) closePicker(true);
+      else if (anchor && hasFolders) setPicker({ key: sidebarKey, anchor, isCurrent: () => stillSelected(ids) });
+    } else if (id === "remove" && (scope.kind === "folder" || scope.kind === "folderTree")) removeFromFolder(scope.id);
     else if (id === "restore") edit([{ kind: "restore" }], true);
     else if (id === "delete") edit([{ kind: "delete" }], true);
     else if (id === "purge" && frozenActions) frozenActions.purge();
@@ -263,6 +276,17 @@ export function SelectionBar({
           )
         }
       />
+      {currentPicker && folders && (
+        <SelectionFolderPicker
+          anchor={currentPicker.anchor}
+          folders={folderChoices(folders)}
+          onClose={closePicker}
+          onChoose={(folderId) => {
+            closePicker(true);
+            if (currentPicker.isCurrent()) edit([{ kind: "addToFolder", folderId }], false);
+          }}
+        />
+      )}
       {currentPurge && libraryId !== null && trash && (
         <PermanentDeleteConfirm
           libraryId={libraryId}

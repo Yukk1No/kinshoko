@@ -269,10 +269,10 @@ it.each([
   if (entry === "toolbar trash") {
     fireEvent.click(within(await bar()).getByRole("button", { name: "移到回收站，Del" }));
   } else if (entry === "toolbar folder") {
-    const put = within(await bar()).getByRole("button", { name: "移到文件夹" });
+    const put = within(await bar()).getByRole("button", { name: "加入文件夹" });
     await waitFor(() => expect(put).toHaveProperty("disabled", false));
     fireEvent.click(put);
-    fireEvent.click(await screen.findByRole("menuitem", { name: /发型/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
   } else if (entry === "keyboard pin") {
     fireEvent.keyDown(card("p0"), { key: "p" });
   } else if (entry === "keyboard copy") {

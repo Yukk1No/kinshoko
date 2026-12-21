@@ -402,6 +402,20 @@
   bottom: 20px;
   z-index: 6;
 }
+/* 查找框、间距、浮层内边距与边框给列表留出余量，滚动只在列表内。 */
+.selection-folder-picker {
+  width: min(344px, calc(100vw - 16px));
+}
+
+.selection-folder-picker .k-listbox.is-embedded {
+  max-height: min(264px, calc(var(--available-height) - 56px));
+  overscroll-behavior: contain;
+}
+
+.selection-folder-picker .k-option:hover {
+  background: var(--hover);
+}
+
 /* 图片墙很窄时（selectionBarCompact）：读数只写“N 张”，让出宽度。 */
 .selbar-float .k-dock.is-compact .k-dock-readout {
   min-width: 0;
