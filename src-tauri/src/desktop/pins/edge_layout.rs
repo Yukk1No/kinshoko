@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use kinshoko_core::desktop::{PinContent, SavedPin, ScreenRect};
+use kinshoko_core::desktop::{SavedPin, ScreenRect};
 use kinshoko_core::reference_groups::{
     DeskLayoutPreview, DeskLayoutResult, EdgeLayout, LayoutAction, LayoutDisplay,
 };
@@ -68,11 +68,9 @@ fn displays(app: &AppHandle) -> Vec<LayoutDisplay> {
 
 /// Read only the active native slots, never windows of a drawing application.
 fn presented(pin: &SavedPin) -> bool {
-    native::seen(&pin.id).is_some_and(|seen| seen.layout_ready && matches_window(pin, seen))
-}
-
-fn matches_window(pin: &SavedPin, seen: native::Seen) -> bool {
-    seen.content == pin.rect() && native::confirmed_window(seen)
+    native::seen(&pin.id).is_some_and(|seen| {
+        seen.layout_ready && seen.content == pin.rect() && native::confirmed_window(seen)
+    })
 }
 
 fn unconfirmed(pins: &[SavedPin]) -> Vec<u32> {
@@ -92,15 +90,10 @@ fn unconfirmed(pins: &[SavedPin]) -> Vec<u32> {
 }
 
 fn visible(app: &AppHandle, pins: &[SavedPin]) -> bool {
-    let session = workspace_session(app);
-    pins.iter().all(|pin| match &pin.content {
-        PinContent::Reference {
-            library_id,
-            image_id,
-            ..
-        } => session.visible_source(library_id, image_id).is_ok(),
-        PinContent::Capture { .. } => true,
-    })
+    // Recheck the existing pins under the visibility permit. New pins and
+    // clipboard writes still require their own source authorization.
+    pins.iter()
+        .all(|pin| super::appearance(app, pin).displayable())
 }
 
 fn owners(app: &AppHandle, pins: &[SavedPin]) -> Option<Vec<Weak<AtomicBool>>> {
@@ -125,13 +118,18 @@ fn read_offer(app: &AppHandle, group_id: &str) -> Option<Offer> {
     let grant = workspace_session(app).grant();
     let screens = displays(app);
     let layout = with_desk_only(app, |desk| {
+        // The first drag frame can straddle a display boundary. Observe it
+        // before asking whether the current rectangles fit on one display.
+        if !desk
+            .pins()
+            .iter()
+            .all(|pin| native::preview_frame(&pin.id).is_some())
+        {
+            return None;
+        }
         screens.iter().find_map(|d| desk.edge_layout(group_id, d))
     })?;
-    if !layout
-        .current()
-        .iter()
-        .all(|pin| native::preview_frame(&pin.id).is_some_and(|seen| matches_window(pin, seen)))
-    {
+    if !layout.current().iter().all(presented) {
         return None;
     }
     let owners = owners(app, layout.current())?;

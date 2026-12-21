@@ -325,10 +325,12 @@ fn edge_layout_requested_during_drag_wakes_once_when_that_pin_settles() {
             ("other".into(), view(540, true)),
         ])
     };
-    assert!(!frames.publish(pair(10, false)));
+    // First move straddles the left display edge. No layout is possible here.
+    // The pin returns before release, without a second preview request.
+    assert!(!frames.publish(pair(-65, false)));
+    assert!(frames.preview("other").is_some());
     assert!(frames.preview("moving").is_none());
     assert!(!frames.publish(pair(33, false)));
-    assert!(frames.preview("moving").is_none());
     assert!(frames.publish(pair(84, true)));
     assert_eq!(frames.preview("moving"), Some(view(84, true)));
     assert!(!frames.publish(pair(84, true)));

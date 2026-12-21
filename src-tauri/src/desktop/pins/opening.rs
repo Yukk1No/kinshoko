@@ -1,7 +1,7 @@
 //! 打开钉图：从截图历史、参考图或选区开出钉图，以及钉图的外观。
 
 use super::*;
-use kinshoko_core::desktop::CaptureError;
+use kinshoko_core::desktop::{CaptureError, PinVeils};
 
 /// 改一个钉图的状态并安排保存。钉图不在时为 `None`。
 pub(super) fn edit<T>(app: &AppHandle, pin: &str, f: impl FnOnce(&mut SavedPin) -> T) -> Option<T> {
@@ -141,28 +141,65 @@ pub(super) struct PinAppearance {
     pub unavailable: Option<String>,
 }
 
+impl PinAppearance {
+    fn new(pin: &SavedPin, veils: &PinVeils, source: Result<bool, String>) -> Self {
+        let sealed = source.as_ref().ok().copied();
+        Self {
+            veiled: veils.veiled(pin, sealed),
+            copy_blocked: veils.copy_blocked(pin, sealed),
+            unavailable: source.err(),
+        }
+    }
+
+    /// Confirmation applies to this existing pin only, never to browsing or copying.
+    pub(super) fn displayable(&self) -> bool {
+        !self.veiled && self.unavailable.is_none()
+    }
+}
+
+#[test]
+fn edge_layout_accepts_only_the_available_pin_confirmed_for_display() {
+    use kinshoko_core::library::ReferenceImage;
+
+    let image = ReferenceImage {
+        id: "image".into(),
+        width: 480,
+        height: 600,
+        sealed: true,
+    };
+    let pin = SavedPin::reference("pin", "lib", &image, None, Placement::default()).unwrap();
+    let mut other = pin.clone();
+    other.id = "other".into();
+    let mut veils = PinVeils::new(true);
+    let look = |veils: &PinVeils, pin: &SavedPin| PinAppearance::new(pin, veils, Ok(image.sealed));
+    assert!(!look(&veils, &pin).displayable());
+    veils.reveal(&pin.id);
+    assert!(look(&veils, &pin).displayable());
+    assert!(look(&veils, &pin).copy_blocked);
+    assert!(!look(&veils, &other).displayable());
+    assert!(!PinAppearance::new(&pin, &veils, Err("missing".into())).displayable());
+    veils.set_safe_mode(false);
+    veils.set_safe_mode(true);
+    assert!(!look(&veils, &pin).displayable());
+}
+
 /// 钉图此刻要不要原位遮蔽（模糊并显示小圆锁，见 [`kinshoko_core::desktop::PinVeils`]）、能不能复制，以及暂时
 /// 不能显示的原因（资料库没登记、不可用、图已删除、原图缺失，#66）。资料库钉图经参考视角核对：活动资料库现取句柄，
 /// 未激活的已登记资料库只读打开（#66）。会查资料库，不要持有桌面状态的锁调用。
 pub(super) fn appearance(app: &AppHandle, pin: &SavedPin) -> PinAppearance {
     // 核对不了（资料库没登记、不可用、图已不在）时 sealed 为 None，安全模式开启时按被封印处理。
-    let (sealed, unavailable) = match &pin.content {
+    let source = match &pin.content {
         PinContent::Reference {
             library_id,
             image_id,
             ..
-        } => match crate::library::with_references(app, |refs| refs.image(library_id, image_id)) {
-            Ok(image) => (Some(image.sealed), None),
-            Err(reason) => (None, Some(crate::ui_text::unavailable(&reason))),
-        },
-        PinContent::Capture { .. } => (Some(false), None),
+        } => crate::library::with_references(app, |refs| refs.image(library_id, image_id))
+            .map(|image| image.sealed)
+            .map_err(|reason| crate::ui_text::unavailable(&reason)),
+        PinContent::Capture { .. } => Ok(false),
     };
     let veils = lock(&state(app).veils);
-    PinAppearance {
-        veiled: veils.veiled(pin, sealed),
-        copy_blocked: veils.copy_blocked(pin, sealed),
-        unavailable,
-    }
+    PinAppearance::new(pin, &veils, source)
 }
 
 /// 资料库钉图要显示的文件：`size` 为 `full`（1:1）或 `fit-<像素>`（整张缩到的宽度）。经参考视角读取；
