@@ -266,23 +266,35 @@ fn negative_origins_dpi_taskbar_and_small_work_areas_are_physical_pixels() {
     let mut t = setup(4);
     let mut d = display();
     d.bounds.x = -1280;
+    d.bounds.y = -800;
     d.work.x = -1200;
-    d.work.y = 52;
+    d.work.y = -748;
     d.work.width = 1200;
     d.work.height = 700;
-    d.scale = 1.25;
     for p in t.desk.pins().to_vec() {
-        t.desk.edit(&p.id, |p| p.placement.x -= 1280);
+        t.desk.edit(&p.id, |p| {
+            p.placement.x -= 1280;
+            p.placement.y -= 800;
+        });
     }
-    for scale in [1.25, 2.0] {
+    let group = t.desk_id();
+    let manual = t.desk.pins().to_vec();
+    for (scale, inset) in [(1.25, 23), (2.0, 36)] {
         d.scale = scale;
         for side in [Left, Right] {
             let planned = t
                 .desk
-                .edge_layout(&t.desk_id(), &d)
+                .edge_layout(&group, &d)
                 .unwrap()
                 .targets(side)
                 .unwrap();
+            let first = planned[0].rect();
+            assert_eq!(first.y, -748 + inset);
+            match side {
+                Left => assert_eq!(first.x, -1200 + inset),
+                Right => assert_eq!(first.x + first.width as i32, -inset),
+                Restore => unreachable!(),
+            }
             assert!(planned.iter().all(|p| d.work.contains(&p.rect())));
             assert!(
                 planned
@@ -291,16 +303,30 @@ fn negative_origins_dpi_taskbar_and_small_work_areas_are_physical_pixels() {
             );
         }
     }
-    let preview = t
-        .desk
-        .edge_layout(&t.desk_id(), &d)
-        .unwrap()
-        .preview("t".into());
-    assert!(preview.current.iter().all(|r| r.x >= 0 && r.y >= 0));
+    let offer = t.desk.edge_layout(&group, &d).unwrap();
+    let preview = offer.preview("t".into());
+    assert_eq!((preview.current[0].x, preview.current[0].y), (464, 176));
+    assert_eq!((preview.left[0].x, preview.left[0].y), (116, 88));
     let public = serde_json::to_string(&preview).unwrap();
     for private in ["synthetic", "pin-0", "img-0", &t.desk_id()] {
         assert!(!public.contains(private));
     }
+    assert!(t.desk.commit_edge_layout(&offer, Left, &d).unwrap());
+    let undo = t.desk.edge_layout(&group, &d).unwrap();
+    let mut rescaled = d.clone();
+    rescaled.scale = 1.25;
+    let changed = t.desk.edge_layout(&group, &rescaled).unwrap();
+    assert!(changed.targets(Restore).is_none());
+    assert!(
+        !t.desk
+            .commit_edge_layout(&undo, Restore, &rescaled)
+            .unwrap()
+    );
+    assert_eq!(t.desk.pins(), undo.current());
+    assert!(t.desk.commit_edge_layout(&undo, Restore, &d).unwrap());
+    assert_eq!(t.desk.pins(), manual);
+    assert_matches(t.desk.pins(), &t.groups().get(&group).unwrap());
+
     d.work.height = 80;
     assert!(t.desk.edge_layout(&t.desk_id(), &d).is_none());
 }

@@ -57,11 +57,52 @@ pub(super) struct Seen {
     pub hwnd: isize,
 }
 
-static SEEN: Mutex<BTreeMap<String, Seen>> = Mutex::new(BTreeMap::new());
+#[derive(Default)]
+struct PublishedFrames {
+    views: BTreeMap<String, Seen>,
+    // Only the open layout preview waits for a frame. A read stops at its
+    // first unsettled pin, so one pending key covers the entire desk.
+    waiting: Option<String>,
+}
+
+impl PublishedFrames {
+    fn preview(&mut self, pin: &str) -> Option<Seen> {
+        let view = self.views.get(pin)?;
+        if view.layout_ready {
+            return Some(*view);
+        }
+        self.waiting = Some(pin.to_owned());
+        None
+    }
+
+    fn publish(&mut self, views: BTreeMap<String, Seen>) -> bool {
+        self.views = views;
+        let Some(pin) = &self.waiting else {
+            return false;
+        };
+        let frame = self.views.get(pin);
+        if frame.is_some_and(|v| !v.layout_ready) {
+            return false;
+        }
+        self.waiting = None;
+        frame.is_some()
+    }
+}
+
+static SEEN: Mutex<PublishedFrames> = Mutex::new(PublishedFrames {
+    views: BTreeMap::new(),
+    waiting: None,
+});
 
 /// 原生钉图此刻的样子；还没显示、已关时为 `None`。
 pub(super) fn seen(pin: &str) -> Option<Seen> {
-    crate::desktop::lock(&SEEN).get(pin).copied()
+    crate::desktop::lock(&SEEN).views.get(pin).copied()
+}
+
+/// Observe and subscribe under the same lock so a release cannot be lost
+/// between a failed preview and registration. Never used by placement itself.
+pub(super) fn preview_frame(pin: &str) -> Option<Seen> {
+    crate::desktop::lock(&SEEN).preview(pin)
 }
 
 #[cfg(windows)]
@@ -120,8 +161,8 @@ pub(super) fn queue_layout(
     receipt
 }
 
-fn publish(seen: BTreeMap<String, Seen>) {
-    *crate::desktop::lock(&SEEN) = seen;
+fn publish(seen: BTreeMap<String, Seen>) -> bool {
+    crate::desktop::lock(&SEEN).publish(seen)
 }
 
 #[cfg(windows)]
@@ -258,3 +299,43 @@ pub(super) fn frame(_: &AppHandle, _: Frame) {}
 
 #[cfg(not(windows))]
 pub(super) fn close(_: &AppHandle, _: &str, _: pin_shell::trace::Trace, _: Weak<AtomicBool>) {}
+
+#[test]
+fn edge_layout_requested_during_drag_wakes_once_when_that_pin_settles() {
+    let mut frames = PublishedFrames::default();
+    let view = |x, ready| {
+        let rect = ScreenRect {
+            x,
+            y: 20,
+            width: 280,
+            height: 200,
+        };
+        Seen {
+            content: rect,
+            window: rect,
+            still: ready,
+            layout_ready: ready,
+            click_through: false,
+            hwnd: 1,
+        }
+    };
+    let pair = |x, ready| {
+        BTreeMap::from([
+            ("moving".into(), view(x, ready)),
+            ("other".into(), view(540, true)),
+        ])
+    };
+    assert!(!frames.publish(pair(10, false)));
+    assert!(frames.preview("moving").is_none());
+    assert!(!frames.publish(pair(33, false)));
+    assert!(frames.preview("moving").is_none());
+    assert!(frames.publish(pair(84, true)));
+    assert_eq!(frames.preview("moving"), Some(view(84, true)));
+    assert!(!frames.publish(pair(84, true)));
+    assert!(!frames.publish(pair(100, false)));
+    assert!(!frames.publish(pair(130, true)));
+    assert!(!frames.publish(pair(145, false)));
+    assert!(frames.preview("moving").is_none());
+    assert!(!frames.publish(BTreeMap::new()));
+    assert!(!frames.publish(pair(145, true)));
+}

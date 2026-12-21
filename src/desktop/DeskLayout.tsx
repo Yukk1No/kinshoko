@@ -10,8 +10,11 @@ import { deskLayoutMirror } from "../state/desk";
 import { ScrollArea } from "../ui/ScrollArea";
 import { useToast } from "../ui/Toast";
 
-function unchanged(preview: DeskLayoutPreview, action: LayoutAction) {
-  return preview[action]?.every(({ x, y, width, height }, i) => {
+type Positions = DeskLayoutPreview["current"];
+
+function unchanged(preview: DeskLayoutPreview, target: Positions) {
+  if (preview.current.length !== target.length) return false;
+  return target.every(({ x, y, width, height }, i) => {
     const r = preview.current[i];
     return r && x === r.x && y === r.y && width === r.width && height === r.height;
   });
@@ -63,21 +66,23 @@ export function DeskLayout({ groupId }: { groupId: string }) {
   const [placing, setPlacing] = useState(false);
   const busy = useRef(false);
   const heading = useRef<HTMLHeadingElement>(null);
-  const [notice, setNotice] = useState<{ message: string; failed: boolean } | null>(null);
-  const report = (message: string, failed = true) => {
+  const [notice, setNotice] = useState<{ message: string; target: Positions | null } | null>(null);
+  const report = (message: string, target: Positions | null = null) => {
     if (heading.current?.closest(".desk-layout:not([data-ending-style])")) {
-      setNotice({ message, failed });
-    } else if (failed) {
+      setNotice({ message, target });
+    } else if (!target) {
       toast.error(message);
     }
   };
   const { value, error, refreshing } = useBackendMirror(deskLayoutMirror, groupId, open);
   useMirrorErrorReport(error, (e) => report(errorText(e)));
   const preview = !error && !refreshing ? value : null;
+  const success = preview && notice?.target && unchanged(preview, notice.target) ? notice.message : "";
   const refresh = () => deskLayoutMirror.invalidate(groupId);
 
   const place = async (action: LayoutAction) => {
-    if (busy.current || !preview || !preview[action] || unchanged(preview, action)) return;
+    const target = preview?.[action];
+    if (busy.current || !preview || !target || unchanged(preview, target)) return;
     busy.current = true;
     setPlacing(true);
     setNotice(null);
@@ -85,7 +90,7 @@ export function DeskLayout({ groupId }: { groupId: string }) {
     try {
       const result = await placeDeskLayout(groupId, preview.token, action);
       if (result.kind === "applied") {
-        report(t(action === "restore" ? "layout.restored" : "layout.applied"), false);
+        report(t(action === "restore" ? "layout.restored" : "layout.applied"), target);
       } else if (result.kind === "unconfirmed") {
         const positions = new Intl.ListFormat(i18n.language).format(result.positions.map(String));
         report(t("layout.unconfirmed", { positions }));
@@ -109,7 +114,7 @@ export function DeskLayout({ groupId }: { groupId: string }) {
       <button
         type="button"
         className={`k-btn is-sm${action === "restore" ? " is-quiet" : ""}`}
-        disabled={placing || unchanged(preview, action)}
+        disabled={placing || unchanged(preview, preview[action])}
         onPointerEnter={() => setSample(action)}
         onPointerLeave={() => setSample(null)}
         onFocus={() => setSample(action)}
@@ -143,10 +148,10 @@ export function DeskLayout({ groupId }: { groupId: string }) {
                     {t("layout.title")}
                   </Popover.Title>
                   <span className="k-description" role="status">
-                    {placing ? t("layout.placing") : notice && !notice.failed ? notice.message : ""}
+                    {placing ? t("layout.placing") : success}
                   </span>
                 </div>
-                {notice?.failed && (
+                {notice && !notice.target && (
                   <p className="k-error-text" role="alert">
                     {notice.message}
                   </p>

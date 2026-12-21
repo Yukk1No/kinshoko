@@ -68,9 +68,11 @@ fn displays(app: &AppHandle) -> Vec<LayoutDisplay> {
 
 /// Read only the active native slots, never windows of a drawing application.
 fn presented(pin: &SavedPin) -> bool {
-    native::seen(&pin.id).is_some_and(|seen| {
-        seen.layout_ready && seen.content == pin.rect() && native::confirmed_window(seen)
-    })
+    native::seen(&pin.id).is_some_and(|seen| seen.layout_ready && matches_window(pin, seen))
+}
+
+fn matches_window(pin: &SavedPin, seen: native::Seen) -> bool {
+    seen.content == pin.rect() && native::confirmed_window(seen)
 }
 
 fn unconfirmed(pins: &[SavedPin]) -> Vec<u32> {
@@ -125,7 +127,11 @@ fn read_offer(app: &AppHandle, group_id: &str) -> Option<Offer> {
     let layout = with_desk_only(app, |desk| {
         screens.iter().find_map(|d| desk.edge_layout(group_id, d))
     })?;
-    if !layout.current().iter().all(presented) {
+    if !layout
+        .current()
+        .iter()
+        .all(|pin| native::preview_frame(&pin.id).is_some_and(|seen| matches_window(pin, seen)))
+    {
         return None;
     }
     let owners = owners(app, layout.current())?;

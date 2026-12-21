@@ -81,6 +81,41 @@ it("安全模式重读期间撤下上次的预览和还原，失效后也不能�
   expect(backend.calls("place_desk_layout")).toHaveLength(0);
 });
 
+it("排好后手动拖图，撤下上次的成功提示；松手后不用重试，只能按新位置排布", async () => {
+  const backend = fakeBackend.typed({ preview_desk_layout: preview, place_desk_layout: { kind: "applied" } });
+  open();
+  const right = await screen.findByRole("button", { name: "靠右排" });
+  backend.on("preview_desk_layout", { ...preview, token: "placed", current: preview.right });
+  fireEvent.click(right);
+  await screen.findByText("已排好钉图");
+  await screen.findByRole("button", { name: "还原排布" });
+
+  backend.on("preview_desk_layout", null);
+  await act(async () => {
+    await pushStateChanged(["reference-groups"]);
+  });
+  await screen.findByRole("button", { name: "重试" });
+  expect(screen.queryByText("已排好钉图")).toBeNull();
+  expect(screen.queryByRole("button", { name: "还原排布" })).toBeNull();
+
+  backend.on("preview_desk_layout", { ...preview, token: "dragged", current: column(420), restore: null });
+  await act(async () => {
+    await pushStateChanged(["reference-groups"]);
+  });
+  const left = await screen.findByRole("button", { name: "靠左排" });
+  expect(screen.queryByText("已排好钉图")).toBeNull();
+  expect(screen.queryByRole("button", { name: "还原排布" })).toBeNull();
+  expect(backend.calls("place_desk_layout")).toHaveLength(1);
+  fireEvent.click(left);
+  await waitFor(() =>
+    expect(backend.calls("place_desk_layout").at(-1)?.args).toEqual({
+      groupId: "g",
+      token: "dragged",
+      action: "left",
+    }),
+  );
+});
+
 it("预览读取失败只报一次，重试后只提交新凭据，旧凭据过期不会自动再排一次", async () => {
   const backend = fakeBackend.typed({
     preview_desk_layout: () => Promise.reject({ code: "captureSourceChanged" }),
