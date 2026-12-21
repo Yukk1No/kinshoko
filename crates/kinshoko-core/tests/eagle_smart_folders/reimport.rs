@@ -1,4 +1,5 @@
 use super::*;
+use kinshoko_core::library::SmartFolderEdit;
 use kinshoko_core::search::SearchInput;
 
 #[test]
@@ -46,16 +47,19 @@ fn reimport_follows_the_source_without_overwriting_local_edits_or_deletions() {
     library.convert_eagle_smart_folders(true).unwrap();
     let originals = snapshot(&library);
     let local = &originals["文件夹-全部"].id;
-    library
-        .rename_smart_folder(local, "Renamed locally")
-        .unwrap();
-    library
-        .move_smart_folder(local, Some(&originals["分组A"].id), None, 0)
-        .unwrap();
     let mut catalog = TagCatalog::open(dir.path()).unwrap();
     let catalog = catalog.synchronize(&library).unwrap();
     library
-        .update_smart_folder_query(local, SearchInput::default(), catalog)
+        .edit_smart_folder(
+            local,
+            SmartFolderEdit {
+                name: "Renamed locally".into(),
+                parent: Some(originals["分组A"].id.clone()),
+                containing_folder_id: None,
+                query: SearchInput::default(),
+            },
+            catalog,
+        )
         .unwrap();
     let deleted = &originals["网址-开头"].id;
     library.delete_smart_folder(deleted).unwrap();

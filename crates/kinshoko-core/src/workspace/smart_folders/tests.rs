@@ -1,7 +1,8 @@
 use super::*;
 use crate::approx::{ApproxRelation, PersonalApprox};
 use crate::library::{
-    ContentRating, ImageEdit, ImportSource, SafeModeScope, TagEdit, TagNamespace, TagRef,
+    ContentRating, ImageEdit, ImportSource, SafeModeScope, SmartFolderEdit, TagEdit, TagNamespace,
+    TagRef,
 };
 use crate::search::ConditionInput;
 use crate::tag_catalog::{CatalogApproxEdit, CatalogCorrection, CatalogGroupEdit};
@@ -252,8 +253,17 @@ fn nested_scope_intersects_the_wall_and_counts_live_visible_images() {
             .image_id,
         visible
     );
-    a.update_smart_folder_query(&parent, SearchInput::default(), inspection)
-        .unwrap();
+    a.edit_smart_folder(
+        &parent,
+        SmartFolderEdit {
+            name: "Sky".into(),
+            parent: None,
+            containing_folder_id: None,
+            query: SearchInput::default(),
+        },
+        inspection,
+    )
+    .unwrap();
     let updated = workspace
         .smart_folder_counts(&device, &mut catalog, &a.info().id, false)
         .unwrap();

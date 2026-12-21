@@ -436,6 +436,21 @@ impl Library {
     }
 }
 
+impl Library {
+    /// How many of `ids` carry each effective tag.
+    pub(crate) fn tag_counts_among(&self, ids: &[&str]) -> Result<BTreeMap<String, u32>, Error> {
+        let conn = self.inner.readers.get();
+        let mut stmt = conn.prepare_cached(
+            "SELECT e.tag_id,count(*) FROM json_each(?1) AS j
+             CROSS JOIN effective_tag_mat AS e ON e.image_id=j.value GROUP BY e.tag_id",
+        )?;
+        let ids = serde_json::to_string(ids).map_err(std::io::Error::from)?;
+        Ok(stmt
+            .query_map([ids], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?)
+    }
+}
+
 #[cfg(test)]
 impl TagFacts {
     /// Every tag with every row carrying it, listed or not.

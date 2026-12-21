@@ -130,7 +130,8 @@ pub use share_package::{
 };
 pub use sidebar::Sidebar;
 pub use smart_folders::{
-    DeletedSmartFolder, SmartFolder, SmartFolderReference, SmartFolderReferenceKind,
+    DeletedSmartFolder, SmartFolder, SmartFolderEdit, SmartFolderReference,
+    SmartFolderReferenceKind,
 };
 pub use source_names::{UND, compose as compose_names, detect_lang};
 pub use subscription_import::{SubscriptionPage, WorkTag};

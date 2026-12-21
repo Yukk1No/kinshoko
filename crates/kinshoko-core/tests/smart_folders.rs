@@ -2,7 +2,9 @@
 mod backup_content;
 
 use kinshoko_core::Library;
-use kinshoko_core::library::{Error, RestoreProvenance, SmartFolderReferenceKind};
+use kinshoko_core::library::{
+    Error, RestoreProvenance, SmartFolder, SmartFolderEdit, SmartFolderReferenceKind,
+};
 use kinshoko_core::search::{ConditionInput, SearchInput, TermInput};
 use kinshoko_core::tag_catalog::TagCatalog;
 use rusqlite::Connection;
@@ -15,6 +17,96 @@ fn input(terms: Vec<TermInput>) -> SearchInput {
         }],
         exact: true,
     }
+}
+
+/// What the edit dialog sends when the artist changes nothing.
+fn unchanged(folder: &SmartFolder) -> SmartFolderEdit {
+    SmartFolderEdit {
+        name: folder.name.clone(),
+        parent: folder.parent_id.clone(),
+        containing_folder_id: folder.folder_id.clone(),
+        query: folder.query.clone(),
+    }
+}
+
+#[test]
+fn one_edit_saves_name_location_and_conditions_or_none_of_them() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = Library::create(&temp.path().join("library"), "Library").unwrap();
+    let catalog = TagCatalog::open(&temp.path().join("app"))
+        .unwrap()
+        .inspect()
+        .unwrap();
+    let folder = library.create_folder("People", None).unwrap();
+    let create = |name, parent| {
+        library
+            .create_smart_folder(name, parent, None, SearchInput::default(), catalog.clone())
+            .unwrap()
+    };
+    let first = create("First", None);
+    let second = create("Second", None);
+    let child = create("Child", Some(&first));
+    let names = || {
+        library
+            .smart_folders()
+            .unwrap()
+            .into_iter()
+            .map(|f| (f.name, f.parent_id, f.folder_id, f.ord))
+            .collect::<Vec<_>>()
+    };
+
+    let before = names();
+    let query = input(vec![TermInput::Text {
+        text: "red".into(),
+        dismissed: vec![],
+    }]);
+    // Under its own child: the new name and conditions must not be saved either.
+    let failed = library.edit_smart_folder(
+        &first,
+        SmartFolderEdit {
+            name: "Renamed".into(),
+            parent: Some(child.clone()),
+            containing_folder_id: None,
+            query: query.clone(),
+        },
+        catalog.clone(),
+    );
+    assert!(matches!(failed, Err(Error::SmartFolderCycle)));
+    assert_eq!(names(), before);
+    assert_eq!(
+        library.smart_folders().unwrap()[0].query,
+        SearchInput::default()
+    );
+
+    // The same place keeps the order; another place puts it last there.
+    let folders = library.smart_folders().unwrap();
+    let saved = folders.iter().find(|f| f.id == first).unwrap();
+    library
+        .edit_smart_folder(&first, unchanged(saved), catalog.clone())
+        .unwrap();
+    assert_eq!(names(), before);
+    library
+        .edit_smart_folder(
+            &first,
+            SmartFolderEdit {
+                name: "Red".into(),
+                parent: None,
+                containing_folder_id: Some(folder.clone()),
+                query: query.clone(),
+            },
+            catalog,
+        )
+        .unwrap();
+    let folders = library.smart_folders().unwrap();
+    let edited = folders.iter().find(|f| f.id == first).unwrap();
+    assert_eq!(edited.name, "Red");
+    assert_eq!(edited.folder_id.as_deref(), Some(folder.as_str()));
+    assert_eq!(edited.query, query);
+    assert_eq!(folders.iter().find(|f| f.id == second).unwrap().ord, 0);
+    assert_eq!(
+        folders.iter().find(|f| f.id == child).unwrap().parent_id,
+        Some(first)
+    );
 }
 
 #[test]
@@ -46,12 +138,20 @@ fn nesting_order_and_undo_are_atomic() {
     library
         .move_smart_folder(&child, Some(&b), None, 0)
         .unwrap();
-    library.rename_smart_folder(&child, " Renamed ").unwrap();
     let new_input = input(vec![TermInput::SourceLink {
         text: "example.org".into(),
     }]);
     library
-        .update_smart_folder_query(&child, new_input.clone(), catalog)
+        .edit_smart_folder(
+            &child,
+            SmartFolderEdit {
+                name: " Renamed ".into(),
+                parent: Some(b.clone()),
+                containing_folder_id: None,
+                query: new_input.clone(),
+            },
+            catalog,
+        )
         .unwrap();
     let visible = library.smart_folders().unwrap();
     assert_eq!(
@@ -229,7 +329,7 @@ fn tag_registration_and_invalid_references_preserve_the_saved_input() {
     );
     assert_eq!(raw_query(&library, &id), before);
     library
-        .update_smart_folder_query(&id, saved.query, catalog.inspect().unwrap())
+        .edit_smart_folder(&id, unchanged(&saved), catalog.inspect().unwrap())
         .unwrap();
     assert_eq!(raw_query(&library, &id), before);
 }

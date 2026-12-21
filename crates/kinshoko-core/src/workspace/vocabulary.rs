@@ -144,6 +144,22 @@ pub(super) fn local_tree(
             .collect(),
     }
 }
+/// Live images the lens shows per local tag of one library, from the snapshot alone.
+pub(super) fn library_tag_counts(
+    snapshot: &Snapshot,
+    library: &str,
+    safe: bool,
+) -> BTreeMap<String, u32> {
+    let seals = |sha: &str| snapshot.adult.contains(sha);
+    let lens = Lens::new(safe, snapshot.scope, &seals);
+    Source::all(snapshot)
+        .iter()
+        .filter(|source| source.library == library)
+        .flat_map(|source| local_counts(source, &lens))
+        .map(|(tag, count)| (tag.to_owned(), count))
+        .collect()
+}
+
 /// Preserve definitions with no effective usage. Hide only definitions whose usage is all vetoed.
 /// Deleted images still establish usage, matching Library's sealed-only rule; counts exclude trash.
 fn visible_mappings(snapshot: &Snapshot, safe: bool) -> BTreeSet<(&str, &str)> {
