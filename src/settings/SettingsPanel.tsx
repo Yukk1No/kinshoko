@@ -259,10 +259,7 @@ export function SettingsPanel({
                 </>
               )}
               {tagView === "groups" && (
-                <SharedTagGroupsSettings
-                  key={`groups/${settingsGeneration}`}
-                  onError={(e) => setError(errorText(e))}
-                />
+                <SharedTagGroupsSettings key={`groups/${settingsGeneration}`} onError={(e) => setError(errorText(e))} />
               )}
               {tagView === "approx" && (
                 <>
