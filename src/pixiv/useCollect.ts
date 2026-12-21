@@ -362,6 +362,7 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
     (destination: SaveDestination | null) => {
       if (!asking || asking !== pending.current || asking.session !== active.current) return Promise.resolve();
       pending.current = null;
+      setAsking(null);
       if (
         destination &&
         (destination.libraryId !== remembered?.libraryId || destination.folderId !== remembered.folderId)

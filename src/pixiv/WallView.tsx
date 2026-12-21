@@ -102,10 +102,7 @@ export function CollectPrompts({ collecting }: { collecting: Collecting }) {
             <button
               type="button"
               className="k-btn is-primary"
-              onClick={() => {
-                void confirm(null);
-                cancel();
-              }}
+              onClick={() => void confirm(null)}
             >
               <span className="k-label">{label}</span>
             </button>
