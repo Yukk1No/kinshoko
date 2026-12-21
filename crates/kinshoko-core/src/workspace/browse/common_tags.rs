@@ -120,24 +120,19 @@ impl Workspace {
                 ..
             }
         );
-        let local = if whole {
+        let shared = if whole {
             // The snapshot already counts whole libraries; reading every membership is slow.
-            library_tag_counts(snapshot, library_id, safe)
+            library_shared_counts(snapshot, library_id, safe)
         } else {
             let at = snapshot
                 .providers
                 .iter()
                 .position(|p| p.registration.library.id == library_id);
-            library.tag_counts_among(&at.map(|p| shown.image_ids(p)).unwrap_or_default())?
+            library.shared_tag_counts_among(
+                &at.map(|p| shown.image_ids(p)).unwrap_or_default(),
+                &shared_ids(snapshot.query_catalog(safe), library_id),
+            )?
         };
-        let mut shared = BTreeMap::<&str, u32>::new();
-        for mapping in &snapshot.query_catalog(safe).mappings {
-            if mapping.library_id == library_id
-                && let Some(count) = local.get(&mapping.local_tag_id)
-            {
-                *shared.entry(mapping.catalog_id.as_str()).or_default() += count;
-            }
-        }
         let mut ranked: Vec<_> = shared.into_iter().collect();
         let images = shown.images() as u64;
         ranked.sort_unstable_by_key(|&(id, count)| {

@@ -113,7 +113,7 @@ export function SmartFolderDialog({
 
   const searching = input.conditions.length > 0;
   const tree = useBackendMirror(searchTreeMirror, searchTreeKey(input, lang, safe, [], libraryId), open && searching);
-  const shownTree = useHeld(tree.value, searching);
+  const shownTree = useHeld(tree.value, searching, String(safe));
 
   // 只取要的条件的名称；都是“不要…”，或只有文件夹、日期这类项时起不出名称。
   const fromConditions =
@@ -123,7 +123,7 @@ export function SmartFolderDialog({
           .flatMap((c, i) => (c.negate ? [] : (conditionName(c, tree.value?.conditions[i]) ?? [])))
           .join(" ") || t("unnamed");
   const automatic = folder ? folder.name : searching ? fromConditions : "";
-  const shownAutomatic = useHeld(automatic || null, searching || folder !== null) ?? "";
+  const shownAutomatic = useHeld(automatic || null, searching || folder !== null, String(safe)) ?? "";
   const name = typed ?? shownAutomatic;
   const finalName = name.trim() || automatic;
   const ready = searching && finalName !== "" && !busy;

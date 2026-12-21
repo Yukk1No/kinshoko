@@ -267,6 +267,20 @@ describe("新建", () => {
     await waitFor(() => expect(document.querySelector('button[aria-label="展开侧栏"]')).toBeNull());
   });
 
+  it("对话框开着时打开安全模式：之前的图立即不见，新的读到以前不露出来", async () => {
+    const fake = smartApp();
+    fake.on("set_safe_mode", (args) => !!args.on);
+    render(<App />);
+    const dialog = await newInPeople();
+    dialogParts(dialog).write("手");
+    await waitFor(() => expect(dialog.querySelectorAll(".smart-folder-cards img")).toHaveLength(2));
+    fake.on("workspace_browse", () => new Promise<never>(() => {}));
+    fireEvent.keyDown(window, { key: "S", ctrlKey: true, shiftKey: true });
+    await waitFor(() => expect(dialog.querySelectorAll(".smart-folder-thumb")).toHaveLength(0));
+    expect(screen.queryByRole("dialog")).toBe(dialog);
+    expect(dialogParts(dialog).conditions).toBeTruthy();
+  });
+
   it("正在自动加标签时写明还有几张，现在的张数可能还会变", async () => {
     const fake = smartApp();
     fake.on("tagging_status", () => ({

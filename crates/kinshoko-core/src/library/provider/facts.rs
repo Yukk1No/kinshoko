@@ -437,17 +437,39 @@ impl Library {
 }
 
 impl Library {
-    /// How many of `ids` carry each effective tag.
-    pub(crate) fn tag_counts_among(&self, ids: &[&str]) -> Result<BTreeMap<String, u32>, Error> {
+    /// How many of `ids` carry each shared tag; `shared` maps local tags to them. An image
+    /// carrying several local tags of one shared tag counts once.
+    pub(crate) fn shared_tag_counts_among<'c>(
+        &self,
+        ids: &[&str],
+        shared: &FastMap<&str, &'c str>,
+    ) -> Result<BTreeMap<&'c str, u32>, Error> {
         let conn = self.inner.readers.get();
+        // CROSS JOIN keeps the rows of one image together.
         let mut stmt = conn.prepare_cached(
-            "SELECT e.tag_id,count(*) FROM json_each(?1) AS j
-             CROSS JOIN effective_tag_mat AS e ON e.image_id=j.value GROUP BY e.tag_id",
+            "SELECT j.key,e.tag_id FROM json_each(?1) AS j
+             CROSS JOIN effective_tag_mat AS e ON e.image_id=j.value",
         )?;
         let ids = serde_json::to_string(ids).map_err(std::io::Error::from)?;
-        Ok(stmt
-            .query_map([ids], |row| Ok((row.get(0)?, row.get(1)?)))?
-            .collect::<Result<_, _>>()?)
+        let mut rows = stmt.query([ids])?;
+        // Per shared tag: images so far, and the last one counted.
+        let mut counts = BTreeMap::<&str, (u32, Option<i64>)>::new();
+        while let Some(row) = rows.next()? {
+            let image: i64 = row.get(0)?;
+            let local = row.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?;
+            let Some(&id) = shared.get(local) else {
+                continue;
+            };
+            let (count, last) = counts.entry(id).or_default();
+            if *last != Some(image) {
+                *count += 1;
+                *last = Some(image);
+            }
+        }
+        Ok(counts
+            .into_iter()
+            .map(|(id, (count, _))| (id, count))
+            .collect())
     }
 }
 

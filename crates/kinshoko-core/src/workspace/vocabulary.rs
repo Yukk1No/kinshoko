@@ -7,6 +7,7 @@ mod count;
 mod dense;
 pub(super) use count::merged_tags;
 use count::{Lens, Source, aggregate_by_sets, local_counts, presence};
+pub(super) use count::{library_shared_counts, shared_ids};
 
 /// 一个资料库里各统一标签对应的本库标签，按映射顺序；每次展开条件树建一次，不再逐个标签扫全部映射。
 struct LocalIds<'a> {
@@ -144,22 +145,6 @@ pub(super) fn local_tree(
             .collect(),
     }
 }
-/// Live images the lens shows per local tag of one library, from the snapshot alone.
-pub(super) fn library_tag_counts(
-    snapshot: &Snapshot,
-    library: &str,
-    safe: bool,
-) -> BTreeMap<String, u32> {
-    let seals = |sha: &str| snapshot.adult.contains(sha);
-    let lens = Lens::new(safe, snapshot.scope, &seals);
-    Source::all(snapshot)
-        .iter()
-        .filter(|source| source.library == library)
-        .flat_map(|source| local_counts(source, &lens))
-        .map(|(tag, count)| (tag.to_owned(), count))
-        .collect()
-}
-
 /// Preserve definitions with no effective usage. Hide only definitions whose usage is all vetoed.
 /// Deleted images still establish usage, matching Library's sealed-only rule; counts exclude trash.
 fn visible_mappings(snapshot: &Snapshot, safe: bool) -> BTreeSet<(&str, &str)> {

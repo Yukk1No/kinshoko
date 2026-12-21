@@ -27,12 +27,15 @@ const NO_CONDITIONS: ConditionTree = { conditions: [] };
 /** 一张也没有时最多试着去掉几个条件。 */
 const MOST_REMOVALS = 6;
 
-/** 新的一份还在路上时先留着上一份；`keep` 为假时放下。 */
-export function useHeld<T>(value: T | null, keep: boolean): T | null {
-  const last = useRef(value);
-  if (!keep) last.current = null;
-  else if (value !== null) last.current = value;
-  return keep ? last.current : null;
+/**
+ * 新的一份还在路上时先留着上一份；`keep` 为假时放下。`lens` 是安全模式的视角：换了就立即放下，
+ * 打开安全模式后，之前读到的图和标签名不能还留在屏幕上。
+ */
+export function useHeld<T>(value: T | null, keep: boolean, lens: string): T | null {
+  const last = useRef({ lens, value });
+  if (!keep) last.current = { lens, value: null };
+  else if (value !== null || last.current.lens !== lens) last.current = { lens, value };
+  return last.current.value;
 }
 
 /** 一个条件写成名称：标签、文字、分级照原样，几项任一用顿号隔开；文件夹、日期这类项写不成时为 null。 */
@@ -183,7 +186,7 @@ export function SmartFolderOutcome({
     open && searching && tree.value !== null && !saved?.unchanged,
   );
   const preview = saved?.unchanged ? before : now;
-  const cards = useHeld(preview.value, searching)?.cards ?? [];
+  const cards = useHeld(preview.value, searching, `${safe} ${generation}`)?.cards ?? [];
 
   if (!searching)
     return (

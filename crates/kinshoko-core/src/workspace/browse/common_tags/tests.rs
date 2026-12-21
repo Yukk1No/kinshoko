@@ -3,7 +3,7 @@ use crate::approx::{ApproxRelation, PersonalApprox};
 use crate::library::{
     ContentRating, ImageEdit, ImportSource, Library, TagEdit, TagNamespace, TagRef,
 };
-use crate::tag_catalog::CatalogApproxEdit;
+use crate::tag_catalog::{CatalogApproxEdit, CatalogCorrection};
 
 fn import(library: &Library, shade: u8, tags: &[&str]) -> String {
     let file = library.info().root.join(format!("tile-{shade}.png"));
@@ -285,6 +285,68 @@ fn similar_tags_share_one_suggestion_that_counts_both() {
             .map(|c| (c.tag.id.clone(), c.count))
             .collect::<Vec<_>>(),
         [(red, 5), (outside, 1)]
+    );
+}
+
+/// Two local tags of one shared tag on the same images are one tag on those images, not twice
+/// as many: half of a place must not pass for "nearly all of it" and drop behind rarer tags.
+#[test]
+fn merged_tags_count_each_image_once() {
+    let mut f = fixture();
+    let place = f.library.create_folder("Merged", None).unwrap();
+    for shade in 20..30 {
+        let tags: &[&str] = match shade {
+            20..25 => &["fixture-hue", "fixture-colour"],
+            25 => &["fixture-rare"],
+            _ => &[],
+        };
+        let id = import(&f.library, shade, tags);
+        f.library
+            .edit(
+                &[id],
+                &[ImageEdit::AddToFolder {
+                    folder_id: place.clone(),
+                }],
+            )
+            .unwrap();
+    }
+    let synced = f.catalog.synchronize(&f.library).unwrap();
+    let mapping = |name: &str| {
+        synced
+            .mappings
+            .iter()
+            .find(|m| m.legacy.names.iter().any(|n| n.name == name))
+            .unwrap()
+    };
+    let shared = mapping("fixture-hue").catalog_id.clone();
+    f.catalog
+        .correct(
+            &f.library,
+            &mapping("fixture-colour").local_tag_id,
+            CatalogCorrection::Use {
+                catalog_id: shared.clone(),
+            },
+        )
+        .unwrap();
+    let place = f.in_library(BrowseScope::FolderTree { id: place });
+    let found = f.common(&place, 6, true);
+    assert_eq!(
+        found.iter().map(|c| c.count).collect::<Vec<_>>(),
+        [5, 1],
+        "the merged tag comes first with its five images"
+    );
+    assert_eq!(found[0].tag.id, shared);
+    let whole = f.in_library(BrowseScope::All);
+    let snapshot = f.workspace.snapshot(&f.device, &mut f.catalog).unwrap();
+    let id = f.library.info().id;
+    assert_eq!(
+        library_shared_counts(&snapshot, &id, true)[shared.as_str()],
+        5
+    );
+    assert!(
+        f.common(&whole, 6, true)
+            .iter()
+            .any(|c| c.tag.id == shared && c.count == 5)
     );
 }
 
