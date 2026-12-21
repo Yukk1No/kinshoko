@@ -143,7 +143,22 @@ const measurements = await withCdp(async (send) => {
             (span !== null && span.getBoundingClientRect().right > t.getBoundingClientRect().right + 1)
           );
         }).length;
-        return { listScrollOverflow: list.scrollWidth - list.clientWidth, navTabsClipped, rows };
+        const tabs = [...document.querySelectorAll(".k-set-tab")];
+        const dialog = document.querySelector(".k-settings-dialog");
+        const center = (tab) => {
+          const r = tab.getBoundingClientRect();
+          return [r.left + r.width / 2, r.top + r.height / 2];
+        };
+        const anchors = () => {
+          const r = dialog.getBoundingClientRect();
+          return { corner: [r.right, r.top], centers: tabs.map(center) };
+        };
+        const long = anchors();
+        list.style.display = "none";
+        const short = anchors();
+        const hits = tabs.map((tab, i) => tab.contains(document.elementFromPoint(...long.centers[i])));
+        list.style.removeProperty("display");
+        return { listScrollOverflow: list.scrollWidth - list.clientWidth, navTabsClipped, rows, long, short, hits };
       })()\`,
     });
     results.push({ label: vp.label, tag: vp.tag, ...res.result.value });
@@ -209,6 +224,12 @@ describe.runIf(browserAvailable())("settings row rendered geometry at 200% scale
     };
     return measured;
   }
+
+  it.each(VIEWPORTS)("keeps the dialog corner and tab targets still across content heights at $label", ({ label }) => {
+    const { long, short, hits } = getMeasurements().byLabel.get(label);
+    expect(short).toEqual(long);
+    expect(hits).toEqual([true, true]);
+  });
 
   it.each(VIEWPORTS.filter((v) => v.narrow).map((v) => [v.label]))(
     "keeps every trailing and nested control inside the card edge at %s",
