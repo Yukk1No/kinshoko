@@ -176,6 +176,8 @@ export function SmartFolderDialog({
       title={folder ? t("editTitle") : t("newTitle")}
       className="smart-folder-dialog"
       busy={busy}
+      // 常见的几种内容一样高；没有标签、出错、正在加标签时才变，变的时候过渡。
+      autoHeight
       // 条件已经有了（存为智能文件夹）就先起名，其他时候先写条件。
       initialFocus={naming ? nameField : conditionField}
       footer={
