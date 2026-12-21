@@ -116,11 +116,35 @@ export function runViewerTool(
   return true;
 }
 
+function VisiblePin({ size }: { size: number }) {
+  return (
+    <span className="viewer-visible-pin" aria-hidden="true">
+      <Scan size={size} strokeWidth={1.75} trigger="none" />
+      <Pin size={Math.round(size * 0.72)} strokeWidth={2} trigger="parent" />
+    </span>
+  );
+}
+
 /** 图片页查看器 dock 的工具。 */
-export function viewerDockItems(background: Background, inspectorOpen: boolean, flipped = false): DockItem[] {
+export function viewerDockItems(
+  background: Background,
+  inspectorOpen: boolean,
+  flipped = false,
+  visible: Region | null = null,
+): DockItem[] {
   return [
     ...viewerViewItems(flipped),
     "sep",
+    ...(visible
+      ? [
+          {
+            id: "pinVisible",
+            label: i18n.t("viewer:tools.pinVisible"),
+            note: i18n.t("viewer:tools.visibleSize", { width: visible.width, height: visible.height }),
+            icon: <VisiblePin size={19} />,
+          },
+        ]
+      : []),
     {
       id: "crop",
       label: i18n.t("viewer:tools.crop"),
@@ -230,6 +254,7 @@ export function ViewerImages({
 export function ViewerMenu({
   pin,
   pinPart,
+  visible,
   copy,
   reveal,
   reset,
@@ -245,6 +270,7 @@ export function ViewerMenu({
 }: {
   pin: (region: Region | null) => void;
   pinPart: () => void;
+  visible: Region | null;
   copy: () => void;
   reveal: () => void;
   reset: (next: "fit" | "pixels") => void;
@@ -264,6 +290,11 @@ export function ViewerMenu({
       <MenuItem icon={<Pin size={14} strokeWidth={1.75} trigger="parent" />} kbd="P" onClick={() => pin(null)}>
         {t("common:image.pinWhole")}
       </MenuItem>
+      {visible && (
+        <MenuItem icon={<VisiblePin size={14} />} onClick={() => pin(visible)}>
+          {t("tools.pinVisible")}
+        </MenuItem>
+      )}
       <MenuItem icon={<CropIcon size={14} strokeWidth={1.75} trigger="parent" />} onClick={pinPart}>
         {t("common:image.pinPart")}
       </MenuItem>

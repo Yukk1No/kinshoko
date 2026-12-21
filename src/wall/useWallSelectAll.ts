@@ -5,7 +5,7 @@ import { isLeafSelection, leafSelection } from "../workspace/localLeaves";
 import type { WallSelectionConfig, WallViewportInfo } from "./core/types";
 import { visible } from "./core/layout";
 import { memberWindow, sourceEdits, wallSpan } from "./selectionSpan";
-import { pagesOf } from "./imageSets";
+import { pagesOf, selectedWallCards } from "./imageSets";
 import type { BrowserCard, BrowsePager, WallProps } from "./wallShared";
 
 const idsOf = (cards: BrowserCard[]) => pagesOf(cards).map((card) => card.id);
@@ -221,8 +221,7 @@ export function useWallSelectAll(o: {
     },
     [syncMembers],
   );
-  const selectedCards = () =>
-    (isLeafSelection(o.selected) ? pagesOf(o.cards) : o.shown).filter((c) => o.selected.has(c.id));
+  const selectedCards = () => selectedWallCards(o.shown, o.selected);
   return {
     span,
     viewport,

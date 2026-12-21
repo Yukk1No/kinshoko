@@ -236,6 +236,8 @@ macro_rules! command_registry {
             take_open_request,
             copy_capture,
             pins::pin_reference,
+            pins::edge_layout::preview_desk_layout,
+            pins::edge_layout::place_desk_layout,
             image_actions::copy_reference_image,
             image_actions::reveal_reference_image,
             image_actions::reveal_library,

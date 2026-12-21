@@ -104,7 +104,8 @@
 .pw-card:is(:hover, :focus-visible) + .pw-corner + .pw-corner,
 .pw-card:is(:hover, :focus-visible) + .card-count + .pw-corner + .pw-corner,
 .pw-canvas > .pw-corner:hover,
-.pw-canvas > .pw-corner:has(+ .pw-corner:hover) {
+.pw-canvas > .pw-corner:has(+ .pw-corner:hover),
+.pw-canvas > .pw-arrow:hover + .pw-heart {
   opacity: 1;
 }
 
@@ -117,19 +118,11 @@
   pointer-events: none;
 }
 
-/*
- * Kubai 的线性心形把填充写在路径上。已收藏的心形是实心，悬停时变空心，示意点下去是取消收藏；没收藏的心形悬停时
- * 填实，示意点下去是收藏。
- */
+/* 实心始终代表已在 pixiv 收藏。悬停只放大，不提前改变收藏状态。 */
 .pw-bookmarked path,
 .pw-heart-filled path,
-.pw-canvas > .pw-heart.is-on path,
-.pw-canvas > .pw-heart:not(.is-on):hover:not(:disabled) path {
+.pw-canvas > .pw-heart.is-on path {
   fill: currentColor;
-}
-
-.pw-canvas > .pw-heart.is-on:hover:not(:disabled) path {
-  fill: none;
 }
 
 /* 悬停时稍稍放大，按下时缩回（#737 定稿的微交互）。 */

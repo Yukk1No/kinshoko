@@ -59,6 +59,19 @@ describe("设置页 tab（#454）", () => {
     expect(indicatorTop()).toBe(`${tabTop(screen.getByRole("tab", { name: "备份" }))}px`);
   });
 
+  it("右栏标题留在滚动区之外，长页滚动后换页从头开始", async () => {
+    render(<SettingsPanel initialTab="keys" />);
+    const keys = await screen.findByRole("heading", { name: "快捷键", level: 3 });
+    expect(keys.closest("[data-k-scroll-viewport]")).toBeNull();
+    const main = keys.closest(".k-set-page")!.querySelector<HTMLElement>(".k-set-main")!;
+    main.scrollTop = 180;
+    await tab("备份");
+    const backup = await screen.findByRole("heading", { name: "备份", level: 3 });
+    const area = backup.closest(".k-set-page")!.querySelector<HTMLElement>(".k-set-main")!;
+    expect(area.hasAttribute("data-k-scroll-viewport")).toBe(true);
+    expect(area.scrollTop).toBe(0);
+  });
+
   it("切页时旧页先留着淡出，它不可操作也不被读屏读到，结束后移除", async () => {
     render(<SettingsPanel initialTab="general" />);
     const general = await screen.findByRole("heading", { name: "通用", level: 3 });
@@ -68,7 +81,7 @@ describe("设置页 tab（#454）", () => {
     expect(general.closest("[inert]")).not.toBeNull();
     expect(screen.queryByRole("heading", { name: "通用", level: 3 })).toBeNull();
     // Tabs.Panel 给未选中的页加 hidden；样式要让它在淡出期间仍然画出来。
-    expect(cssRule(settingsCss, ".k-set-page[hidden]").display).toBe("block");
+    expect(cssRule(settingsCss, ".k-set-page[hidden]").display).toBe("flex");
     await waitFor(() => expect(general.isConnected).toBe(false));
   });
 

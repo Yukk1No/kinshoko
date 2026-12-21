@@ -30,6 +30,8 @@ const viewer: Translation<typeof zh> = {
     flipHorizontal: "Flip horizontally",
     grayscale: "Grayscale preview",
     crop: "Select a region",
+    pinVisible: "Pin visible area",
+    visibleSize: "{{width}} × {{height}} original pixels",
     background: "Background",
     showInspector: "Show details",
     hideInspector: "Hide details",

@@ -131,6 +131,84 @@ pub struct View {
 }
 
 impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
+    #[cfg(windows)]
+    pub fn layout_owner(
+        &self,
+        id: &str,
+        owner: &std::sync::Weak<std::sync::atomic::AtomicBool>,
+    ) -> bool {
+        self.owners.get(id).is_some_and(|live| live.ptr_eq(owner))
+            && owner
+                .upgrade()
+                .is_some_and(|cancel| !cancel.load(std::sync::atomic::Ordering::Acquire))
+    }
+
+    /// Only a settled, visible frame can take part in desk placement. The target
+    /// alone is insufficient: the renderer or a slot swap may still be in flight.
+    pub fn layout_ready(&self, id: pin_shell::PinId) -> bool {
+        self.pins.get(&id).is_some_and(|live| {
+            live.window.is_some()
+                && !live.closing
+                && !live.tucked
+                && !live.click_through
+                && !live.placeholder
+                && !live.pin.locked
+                && !live.look.veiled
+                && live.look.unavailable.is_none()
+                && live.reveal == Reveal::Idle
+                && live.gesture.is_none()
+                && live.gesture_until.is_none()
+                && live.pending.is_none()
+                && live.dirty.is_none()
+                && live.restoring.is_none()
+                && live.drawn == live.pin.rect()
+                && live.target == live.drawn
+        })
+    }
+
+    /// Check the entire batch before moving any window. A queued gesture can
+    /// have changed the native pin before its writeback reaches the desk.
+    pub fn place_layout(&mut self, before: &[SavedPin], next: &[SavedPin], now: Instant) -> bool {
+        if before.len() != next.len()
+            || !before.iter().zip(next).all(|(from, to)| {
+                from.id == to.id
+                    && self
+                        .id_of(&from.id)
+                        .is_some_and(|id| self.layout_ready(id) && self.pins[&id].pin == *from)
+            })
+        {
+            return false;
+        }
+        self.recover_layout(before, next, now);
+        true
+    }
+
+    /// Roll back each still-owned target independently. A manual change, a
+    /// disappearing window or an in-progress drag always wins. Keep the current
+    /// appearance, including any veil added since this operation began.
+    pub fn recover_layout(&mut self, from: &[SavedPin], to: &[SavedPin], now: Instant) {
+        for (expected, dest) in from.iter().zip(to) {
+            let Some(id) = self.id_of(&expected.id) else {
+                continue;
+            };
+            let Some(live) = self.live(id) else { continue };
+            if live.pin != *expected
+                || live.gesture.is_some()
+                || live.gesture_until.is_some()
+                || live.tucked
+                || live.click_through
+                || live.pin.locked
+                || dest.id != expected.id
+            {
+                continue;
+            }
+            let mut pin = live.pin.clone();
+            pin.placement = dest.placement;
+            let frame = Frame::at_home(pin, live.look.clone());
+            self.frame(frame, now);
+        }
+    }
+
     /// 各钉图此刻的样子（还没显示、正在关的不算）。
     pub fn views(&self, now: Instant) -> Vec<View> {
         let at = self.ms(now);
