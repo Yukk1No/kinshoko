@@ -194,9 +194,7 @@ export function ActiveDeskCard({
   } else if (state) {
     body = (
       <>
-        {pinned.length >= 2 && pinned.length <= 4 && (
-          <DeskLayout key={group.id} groupId={group.id} />
-        )}
+        {pinned.length >= 2 && pinned.length <= 4 && <DeskLayout key={group.id} groupId={group.id} />}
         <div className="desk-card-pinned" data-region="pinned">
           <MemberDays entries={pinned} earliest={earliest} onSplit={onSplit} {...tile("pinned")} />
         </div>

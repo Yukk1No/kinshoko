@@ -22,12 +22,22 @@ function Diagram({ preview, action }: { preview: DeskLayoutPreview; action: Layo
   const { t } = useTranslation("desktop");
   const { width, height } = preview;
   const target = action && preview[action] ? action : "current";
+  const rects = preview[target] ?? preview.current;
+  // 叠在一起时只画叠放轮廓。靠边的预览里各自占一行，编号始终按同一个顺序。
+  const numbered = !rects.some((a, i) =>
+    rects.slice(0, i).some((b) =>
+      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height,
+    ),
+  );
   return (
     <div className="desk-diagram">
-      <div className="desk-screen" aria-hidden="true" style={{ aspectRatio: width / height, maxWidth: (152 * width) / height }}>
-        {(preview[target] ?? preview.current).map((r, i) => (
+      <div
+        className="desk-screen"
+        aria-hidden="true"
+        style={{ aspectRatio: width / height, maxWidth: (152 * width) / height }}
+      >
+        {rects.map((r, i) => (
           <span
-            // biome-ignore lint/suspicious/noArrayIndexKey: 编号就是窗口回执中的位置，没有组件状态
             key={i}
             style={{
               left: `${(100 * r.x) / width}%`,
@@ -36,7 +46,7 @@ function Diagram({ preview, action }: { preview: DeskLayoutPreview; action: Layo
               height: `${(100 * r.height) / height}%`,
             }}
           >
-            {i + 1}
+            {numbered && <span>{i + 1}</span>}
           </span>
         ))}
       </div>
@@ -52,8 +62,17 @@ export function DeskLayout({ groupId }: { groupId: string }) {
   const [sample, setSample] = useState<LayoutAction | null>(null);
   const [placing, setPlacing] = useState(false);
   const busy = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const [notice, setNotice] = useState<{ message: string; failed: boolean } | null>(null);
+  const report = (message: string, failed = true) => {
+    if (heading.current?.closest(".desk-layout:not([data-ending-style])")) {
+      setNotice({ message, failed });
+    } else if (failed) {
+      toast.error(message);
+    }
+  };
   const { value, error, refreshing } = useBackendMirror(deskLayoutMirror, groupId, open);
-  useMirrorErrorReport(error, (e) => toast.error(errorText(e)));
+  useMirrorErrorReport(error, (e) => report(errorText(e)));
   const preview = !error && !refreshing ? value : null;
   const refresh = () => deskLayoutMirror.invalidate(groupId);
 
@@ -61,18 +80,20 @@ export function DeskLayout({ groupId }: { groupId: string }) {
     if (busy.current || !preview || !preview[action] || unchanged(preview, action)) return;
     busy.current = true;
     setPlacing(true);
+    setNotice(null);
+    heading.current?.focus({ preventScroll: true });
     try {
       const result = await placeDeskLayout(groupId, preview.token, action);
       if (result.kind === "applied") {
-        toast.show({ title: t(action === "restore" ? "layout.restored" : "layout.applied"), tone: "success" });
+        report(t(action === "restore" ? "layout.restored" : "layout.applied"), false);
       } else if (result.kind === "unconfirmed") {
         const positions = new Intl.ListFormat(i18n.language).format(result.positions.map(String));
-        toast.error(t("layout.unconfirmed", { positions }));
+        report(t("layout.unconfirmed", { positions }));
       } else {
-        toast.error(t(`layout.${result.kind}`));
+        report(t(`layout.${result.kind}`));
       }
     } catch (e) {
-      toast.error(errorText(e));
+      report(errorText(e));
     } finally {
       // IPC 返回的是结果，位置真相只从窗口确认后的预览重读。
       refresh();
@@ -105,6 +126,7 @@ export function DeskLayout({ groupId }: { groupId: string }) {
       open={open}
       onOpenChange={(next) => {
         setSample(null);
+        setNotice(null);
         setOpen(next);
       }}
     >
@@ -113,10 +135,14 @@ export function DeskLayout({ groupId }: { groupId: string }) {
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner className="k-positioner" side="right" align="start" sideOffset={12} collisionPadding={12}>
-          <Popover.Popup className="k-popup desk-layout">
+          <Popover.Popup className="k-popup desk-layout" initialFocus={heading}>
             <ScrollArea lane="menu">
               <div className="desk-layout-content">
-                <Popover.Title className="k-section-label">{t("layout.title")}</Popover.Title>
+                <div className="desk-layout-head">
+                  <Popover.Title ref={heading} tabIndex={-1} className="k-section-label">{t("layout.title")}</Popover.Title>
+                  <span className="k-description" role="status">{placing ? t("layout.placing") : notice && !notice.failed ? notice.message : ""}</span>
+                </div>
+                {notice?.failed && <p className="k-error-text" role="alert">{notice.message}</p>}
                 {preview ? (
                   <>
                     <Diagram preview={preview} action={sample} />
@@ -131,11 +157,13 @@ export function DeskLayout({ groupId }: { groupId: string }) {
                   </>
                 ) : (
                   <>
-                    <p className="k-description" role="status">
-                      {placing ? t("layout.placing") : refreshing ? t("layout.pending") : error ? errorText(error) : t("layout.unavailable")}
-                    </p>
+                    {!placing && !error && (
+                      <p className="k-description" role="status">
+                        {refreshing ? t("layout.pending") : t("layout.unavailable")}
+                      </p>
+                    )}
                     {!refreshing && !placing && (
-                      <button type="button" className="k-btn is-sm" onClick={refresh}>
+                      <button type="button" className="k-btn is-sm" onClick={() => { setNotice(null); refresh(); }}>
                         <span className="k-label">{t("deskPanel.retry")}</span>
                       </button>
                     )}

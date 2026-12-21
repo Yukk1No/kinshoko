@@ -154,6 +154,15 @@
 .desk-layout-content > * {
   flex: none;
 }
+.desk-layout-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+.desk-layout-head .k-section-label {
+  outline: none;
+}
 .desk-layout-sides {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -172,6 +181,7 @@
   border-radius: var(--r-s);
 }
 .desk-screen > span {
+  container-type: size;
   position: absolute;
   display: grid;
   place-items: center;
@@ -183,6 +193,12 @@
   font-size: 12px;
   font-weight: 600;
   line-height: 1;
+}
+
+@container (width < 14px) or (height < 14px) {
+  .desk-screen > span > span {
+    display: none;
+  }
 }
 
 /* ---- 缩略图 ---- */

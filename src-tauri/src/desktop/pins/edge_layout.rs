@@ -31,6 +31,12 @@ struct Offer {
     owners: Vec<Weak<AtomicBool>>,
 }
 
+impl Offer {
+    fn same_owners(&self, owners: &[Weak<AtomicBool>]) -> bool {
+        self.owners.len() == owners.len() && self.owners.iter().zip(owners).all(|(a, b)| a.ptr_eq(b))
+    }
+}
+
 const READY_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn displays(app: &AppHandle) -> Vec<LayoutDisplay> {
@@ -137,18 +143,25 @@ pub async fn preview_desk_layout(
 ) -> Result<Option<DeskLayoutPreview>, CommandError> {
     blocking::command(move || {
         let service = &state(&app).layout;
-        let Ok(_one) = service.placing.try_lock() else {
-            return Ok(None);
-        };
-        let Some(offer) = read_offer(&app, &group_id) else {
+        // The event and the command receipt can both trigger reads. Serialize
+        // these worker duties and reuse the token for an unchanged preview.
+        let _one = lock(&service.placing);
+        let Some(mut offer) = read_offer(&app, &group_id) else {
+            *lock(&service.offer) = None;
             return Ok(None);
         };
         let preview = workspace_session(&app).with_visibility(|permit| {
             if permit.confirm(&offer.grant).is_err() || !visible(&app, offer.layout.current()) {
                 return None;
             }
+            let mut held = lock(&service.offer);
+            if let Some(old) = held.as_ref()
+                && old.layout == offer.layout && old.grant == offer.grant && old.same_owners(&offer.owners)
+            {
+                offer.token.clone_from(&old.token);
+            }
             let preview = offer.layout.preview(offer.token.clone());
-            *lock(&service.offer) = Some(offer);
+            *held = Some(offer);
             Some(preview)
         });
         Ok(preview)
@@ -174,9 +187,7 @@ pub async fn place_desk_layout(
 ) -> Result<DeskLayoutResult, CommandError> {
     blocking::command(move || {
         let service = &state(&app).layout;
-        let Ok(one) = service.placing.try_lock() else {
-            return Ok(DeskLayoutResult::Stale);
-        };
+        let one = lock(&service.placing);
         let offer = lock(&service.offer)
             .take_if(|it| it.token == token && it.layout.group_id() == group_id);
         let Some(offer) = offer else {
@@ -193,7 +204,7 @@ pub async fn place_desk_layout(
 fn still_owned(app: &AppHandle, offer: &Offer) -> bool {
     let layout = &offer.layout;
     owners(app, layout.current())
-        .is_some_and(|current| current.iter().zip(&offer.owners).all(|(a, b)| a.ptr_eq(b)))
+        .is_some_and(|current| offer.same_owners(&current))
 }
 
 fn place(

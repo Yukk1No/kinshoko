@@ -194,6 +194,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             let Some(live) = self.live(id) else { continue };
             if live.pin != *expected
                 || live.gesture.is_some()
+                || live.gesture_until.is_some()
                 || live.tucked
                 || live.click_through
                 || live.pin.locked

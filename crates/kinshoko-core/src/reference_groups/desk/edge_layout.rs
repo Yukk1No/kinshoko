@@ -53,6 +53,7 @@ pub enum DeskLayoutResult {
 /// It never enters a package or the desk file.
 struct Previous {
     display: LayoutDisplay,
+    members: Vec<String>,
     arranged: Vec<SavedPin>,
     original: Vec<Placement>,
 }
@@ -74,6 +75,7 @@ impl LayoutMemory {
 #[derive(Clone, Debug, PartialEq)]
 pub struct EdgeLayout {
     group: String,
+    members: Vec<String>,
     revision: u64,
     display: LayoutDisplay,
     current: Vec<SavedPin>,
@@ -169,14 +171,17 @@ impl Desk {
             }
         }
         let (left, right) = column(&self.pins, display)?;
+        // A closed member can be removed without touching any live window.
+        let members: Vec<_> = group.members.iter().map(|m| m.id.clone()).collect();
         let restore = self
             .layout
             .previous
             .as_ref()
-            .filter(|old| old.display == *display && old.arranged == self.pins)
+            .filter(|old| old.display == *display && old.members == members && old.arranged == self.pins)
             .map(|old| old.original.clone());
         Some(EdgeLayout {
             group: group_id.to_owned(),
+            members,
             revision: self.layout.revision,
             display: display.clone(),
             current: self.pins.clone(),
@@ -229,6 +234,7 @@ impl Desk {
                 .unwrap_or_else(|| self.pins.iter().map(|p| p.placement).collect());
             self.layout.previous = Some(Previous {
                 display: display.clone(),
+                members: offer.members.clone(),
                 arranged: next.clone(),
                 original,
             });

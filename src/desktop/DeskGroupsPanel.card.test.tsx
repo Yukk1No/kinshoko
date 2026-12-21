@@ -195,12 +195,25 @@ describe("参考组面板：活动卡片", () => {
     members = [member("m1"), member("m2"), member("m3", { pinned: false })];
     const column = (x: number) => [0, 100].map((y) => ({ x, y, width: 100, height: 80 }));
     const original = column(350);
-    const preview = { token: "old", width: 800, height: 600, left: column(18), right: column(682), current: original, restore: null };
+    const preview = {
+      token: "old",
+      width: 800,
+      height: 600,
+      left: column(18),
+      right: column(682),
+      current: original,
+      restore: null,
+    };
     ipc.preview.mockResolvedValue(preview);
     let finish!: () => void;
-    ipc.place.mockImplementationOnce(() => new Promise((resolve) => {
-      finish = () => resolve({ kind: "applied" });
-    })).mockResolvedValue({ kind: "applied" });
+    ipc.place
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve({ kind: "applied" });
+          }),
+      )
+      .mockResolvedValue({ kind: "applied" });
     await show(lists({ recent: [hair] }));
     expect(ipc.preview).not.toHaveBeenCalled();
     fireEvent.click(within(card()).getByRole("button", { name: "排布钉图" }));
