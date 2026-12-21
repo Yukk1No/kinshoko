@@ -74,18 +74,18 @@ describe("多选悬浮栏：选择跨图库", () => {
     await screen.findAllByRole("img");
     pick("a", "b");
     await waitFor(async () =>
-      expect(within(await bar()).getByRole("button", { name: "移到文件夹" })).toHaveProperty("disabled", false),
+      expect(within(await bar()).getByRole("button", { name: "加入文件夹" })).toHaveProperty("disabled", false),
     );
 
     fireEvent.click(card("x"), { ctrlKey: true });
     await settled();
     const toolbar = await bar();
     expect(within(toolbar).getByText("已选 3 张")).toBeTruthy();
-    expect(within(toolbar).getByRole("button", { name: "移到文件夹" })).toHaveProperty("disabled", true);
+    expect(within(toolbar).getByRole("button", { name: "加入文件夹" })).toHaveProperty("disabled", true);
 
     fireEvent.click(card("x"), { ctrlKey: true });
     await waitFor(() =>
-      expect(within(selectionBar()!).getByRole("button", { name: "移到文件夹" })).toHaveProperty("disabled", false),
+      expect(within(selectionBar()!).getByRole("button", { name: "加入文件夹" })).toHaveProperty("disabled", false),
     );
   });
 
@@ -114,10 +114,10 @@ describe("多选悬浮栏：选择跨图库", () => {
     await screen.findAllByRole("img");
     pick("a", "m");
     await settled();
-    const put = within(await bar()).getByRole("button", { name: "移到文件夹" });
+    const put = within(await bar()).getByRole("button", { name: "加入文件夹" });
     await waitFor(() => expect(put).toHaveProperty("disabled", false));
     fireEvent.click(put);
-    fireEvent.click(await screen.findByRole("menuitem", { name: /发型/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
     await waitFor(() =>
       expect(sent("workspace_edit_sources").at(-1)).toMatchObject({
         targets: [

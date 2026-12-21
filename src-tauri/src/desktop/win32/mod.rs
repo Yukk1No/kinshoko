@@ -34,6 +34,32 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_LAYERED, WS_EX_TOOLWINDOW,
 };
 
+/// Verify only the visible native slot registered for one of our own pins.
+/// Coordinate updates can fail even after the renderer has accepted the frame.
+pub(super) fn pin_window_at(handle: isize, expected: kinshoko_core::desktop::ScreenRect) -> bool {
+    let hwnd = handle as HWND;
+    let mut process = 0;
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
+    // SAFETY: the two outputs are local buffers. A destroyed or recycled
+    // window must not confirm a placement for this process.
+    unsafe {
+        GetWindowThreadProcessId(hwnd, &mut process) != 0
+            && process == std::process::id()
+            && IsWindowVisible(hwnd) != 0
+            && IsIconic(hwnd) == 0
+            && GetWindowRect(hwnd, &mut rect) != 0
+            && rect.left == expected.x
+            && rect.top == expected.y
+            && rect.left.checked_add_unsigned(expected.width) == Some(rect.right)
+            && rect.top.checked_add_unsigned(expected.height) == Some(rect.bottom)
+    }
+}
+
 /// 启动失败、还没有任何窗口时的错误提示（#145：数据文件夹不可写）。
 pub fn show_error(title: &str, text: &str) {
     let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();

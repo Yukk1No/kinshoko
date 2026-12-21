@@ -10,7 +10,7 @@ import { useOptionalToast } from "../ui/Toast";
 import { displayName } from "./rankingNames";
 import { useSaveDestination } from "../library/SaveDestination";
 import { Select } from "../ui/Select";
-import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
+import { SettingsGroup, SettingsPage, SettingsRow } from "../ui/SettingsList";
 import { Switch } from "../ui/Switch";
 import { accountActions } from "./accountActions";
 import { checkedText, checkView, retryText, useNow } from "./checkStatus";
@@ -49,11 +49,7 @@ export function SubscriptionSettings({
     setSubscriptionsEnabled(next).then(onStatus, (e) => onError(t("settings.switchFailed", { error: errorText(e) })));
   };
   return (
-    <>
-      <div className="subs-settings-head">
-        <h3 className="k-title">{t("settings.tab")}</h3>
-        <UnofficialMark />
-      </div>
+    <SettingsPage title={t("settings.tab")} mark={<UnofficialMark />}>
       {error !== null && (
         <p className="k-error-text is-boxed" role="alert">
           {error}
@@ -114,7 +110,7 @@ export function SubscriptionSettings({
           actions.signIn();
         }}
       />
-    </>
+    </SettingsPage>
   );
 }
 

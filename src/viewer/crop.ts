@@ -49,6 +49,13 @@ export function cropFromDrag(a: Point, b: Point, shown: Shown, natural: Size, fl
   return { x: left, y: top, width: right - left, height: bottom - top };
 }
 
+/** 当前舞台露出的原图像素，边界和手动框选一样向外取整。没有交集或已经是整图时不给新动作。 */
+export function visibleRegion(viewport: Size, shown: Shown, natural: Size): Region | null {
+  if (viewport.width <= 0 || viewport.height <= 0 || shown.width <= 0 || shown.height <= 0) return null;
+  const part = cropFromDrag({ x: 0, y: 0 }, { x: viewport.width, y: viewport.height }, shown, natural);
+  return part && (part.width < natural.width || part.height < natural.height) ? part : null;
+}
+
 /** 选区（原图像素）此刻在舞台上的位置（CSS 像素）。 */
 export function cropOnScreen(crop: Region, shown: Shown, natural: Size, flipped = false): CssRect {
   const sx = shown.width / natural.width;

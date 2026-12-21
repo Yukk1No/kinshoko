@@ -22,9 +22,9 @@ import { AutoTaggingSettings } from "./AutoTaggingSettings";
 import { UpdateSection } from "../Update";
 import { useDiagnosticsReport } from "../RuntimeSupport";
 import { Segmented } from "../ui/Segmented";
-import { DialogHeight, DialogSwap } from "../ui/DialogHeight";
+import { DialogSwap } from "../ui/DialogHeight";
 import { ScrollArea } from "../ui/ScrollArea";
-import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
+import { SettingsGroup, SettingsPage, SettingsRow } from "../ui/SettingsList";
 import { Switch } from "../ui/Switch";
 import { UI_SCALE_LEVELS } from "../shell/uiScale";
 import { Select } from "../ui/Select";
@@ -127,25 +127,23 @@ export function SettingsPanel({
     return restored;
   };
   // 只渲染当前页，退场由 DialogSwap 保留旧元素。keepMounted 不能省：否则旧页一转为未选中，Tabs.Panel 就自己卸载，淡出看不到。
-  const panel = (value: SettingsTab, children: ReactNode, full = false) =>
+  const panel = (value: SettingsTab, children: ReactNode) =>
     value !== tab ? null : (
-      <Tabs.Panel keepMounted value={value} className={full ? "k-set-page is-full" : "k-set-page"}>
+      <Tabs.Panel keepMounted value={value} className="k-set-page">
         {children}
       </Tabs.Panel>
     );
-  const page = (value: SettingsTab, children: ReactNode, full = false) =>
+  const page = (value: SettingsTab, children: ReactNode) =>
     panel(
       value,
-      <>
-        <h3 className="k-title">{tabName(value)}</h3>
+      <SettingsPage title={tabName(value)}>
         {error !== null && (
           <p className="k-error-text is-boxed" role="alert">
             {error}
           </p>
         )}
         {children}
-      </>,
-      full,
+      </SettingsPage>,
     );
 
   return (
@@ -176,163 +174,155 @@ export function SettingsPanel({
           <span className="k-grow" />
           {version && <p className="k-set-version">{version}</p>}
         </nav>
-        <ScrollArea className="k-set-main-area">
-          <DialogHeight className="k-set-main">
-            {/* 序号按含订阅的完整顺序算：订阅状态晚到时，当前页的序号不变，不会多播一次交替。 */}
-            <DialogSwap step={tabsWith(true).findIndex((entry) => entry.value === tab)} axis="y">
-              {page(
-                "general",
-                <>
-                  <SettingsGroup label={t("general.group")}>
-                    <SettingsRow
-                      icon={<Power size={16} strokeWidth={1.75} trigger="none" />}
-                      title={t("general.autostart")}
-                      hint={t("general.autostartHint")}
-                    >
-                      <Switch
-                        label={t("general.autostart")}
-                        checked={view.autostart}
-                        onCheckedChange={(on) => void apply({ kind: "autostart", on })}
-                      />
-                    </SettingsRow>
-                    <InterfaceLanguageSetting onError={setError} />
-                    {uiScale !== undefined && onUiScale && (
-                      <SettingsRow
-                        icon={<Scaling size={16} strokeWidth={1.75} trigger="none" />}
-                        title={t("general.uiScale")}
-                        hint={t("general.uiScaleHint")}
-                      >
-                        <Select
-                          label={t("general.uiScale")}
-                          value={String(uiScale)}
-                          onChange={(value) => onUiScale(Number(value))}
-                          options={UI_SCALE_LEVELS.map((percent) => ({ value: String(percent), label: `${percent}%` }))}
-                          fit
-                        />
-                      </SettingsRow>
-                    )}
-                  </SettingsGroup>
-                  <SettingsGroup label={t("general.pinsGroup")}>
-                    <SettingsRow
-                      icon={<Pin size={16} strokeWidth={1.75} trigger="none" />}
-                      title={t("general.pinEdge")}
-                      hint={t("general.pinEdgeHint")}
-                    >
-                      <Switch
-                        label={t("general.pinEdge")}
-                        checked={view.pinEdgeContrast}
-                        onCheckedChange={(on) => void apply({ kind: "pinEdgeContrast", on })}
-                      />
-                    </SettingsRow>
-                  </SettingsGroup>
-                  <EagleSmartFolderEntry safe={safe ?? true} />
-                </>,
-              )}
-              {page(
-                "keys",
-                <KeysPage
-                  view={view}
-                  recording={recording}
-                  setRecording={setRecording}
-                  apply={apply}
-                  pauseShortcuts={settings.pauseShortcuts}
-                  onError={setError}
-                />,
-              )}
-              {page(
-                "tags",
-                <>
-                  <Segmented<TagView>
-                    className="k-set-seg"
-                    label={t("tags.viewLabel")}
-                    value={tagView}
-                    onChange={setTagView}
-                    options={TAG_VIEWS.map((value) => ({ value, label: t(`tags.view.${value}`) }))}
+        {/* 序号按含订阅的完整顺序算：订阅状态晚到时，当前页的序号不变，不会多播一次交替。 */}
+        <DialogSwap step={tabsWith(true).findIndex((entry) => entry.value === tab)} axis="y">
+          {page(
+            "general",
+            <>
+              <SettingsGroup label={t("general.group")}>
+                <SettingsRow
+                  icon={<Power size={16} strokeWidth={1.75} trigger="none" />}
+                  title={t("general.autostart")}
+                  hint={t("general.autostartHint")}
+                >
+                  <Switch
+                    label={t("general.autostart")}
+                    checked={view.autostart}
+                    onCheckedChange={(on) => void apply({ kind: "autostart", on })}
                   />
-                  {tagView === "appearance" && (
-                    <TagDisplaySettings
-                      key={`appearance/${settingsGeneration}`}
-                      display={settings.tagDisplay}
-                      onChange={settings.changeTagDisplay}
+                </SettingsRow>
+                <InterfaceLanguageSetting onError={setError} />
+                {uiScale !== undefined && onUiScale && (
+                  <SettingsRow
+                    icon={<Scaling size={16} strokeWidth={1.75} trigger="none" />}
+                    title={t("general.uiScale")}
+                    hint={t("general.uiScaleHint")}
+                  >
+                    <Select
+                      label={t("general.uiScale")}
+                      value={String(uiScale)}
+                      onChange={(value) => onUiScale(Number(value))}
+                      options={UI_SCALE_LEVELS.map((percent) => ({ value: String(percent), label: `${percent}%` }))}
+                      fit
                     />
-                  )}
-                  {tagView === "names" && (
-                    <>
-                      <TagNamePanel key={`names/${settingsGeneration}`} focus={initialTagFocus} />
-                      <LegacyNameEntry onOpen={onOpenNameWizard} />
-                    </>
-                  )}
-                  {tagView === "groups" && (
-                    <SharedTagGroupsSettings
-                      key={`groups/${settingsGeneration}`}
-                      onError={(e) => setError(errorText(e))}
-                    />
-                  )}
-                  {tagView === "approx" && (
-                    <>
-                      <SettingsGroup label={t("tags.approxGroup")}>
-                        <SettingsRow
-                          icon={<Tags size={16} strokeWidth={1.75} trigger="none" />}
-                          title={t("tags.showSource")}
-                          hint={t("tags.showSourceHint")}
-                        >
-                          <Switch
-                            label={t("tags.showSource")}
-                            checked={view.showApproxSource}
-                            onCheckedChange={(on) => void apply({ kind: "showApproxSource", on })}
-                          />
-                        </SettingsRow>
-                      </SettingsGroup>
-                      <SharedPersonalApproxSettings
-                        key={`approx/${settingsGeneration}`}
-                        onError={(e) => setError(errorText(e))}
-                      />
-                    </>
-                  )}
-                  {tagView === "mapping" && <TagIdentityPanel key={`identity/${settingsGeneration}`} />}
-                </>,
-                true,
-              )}
-              {page(
-                "tagging",
-                <AutoTaggingSettings
-                  key={`tagging/${settingsGeneration}`}
-                  hasLibrary={hasLibrary}
-                  onShowUnfinished={onShowUnfinishedTagging}
-                />,
-              )}
-              {page(
-                "backup",
-                <>
-                  <BackupFileSettings />
-                  <ApplicationSettingsBackup restore={restore} />
-                  <BackupSettings />
-                </>,
-              )}
-              {page("safety", <SafetyPage view={view} safe={safe} onSafeMode={onSafeMode} apply={apply} />)}
-              {subscriptions &&
-                panel(
-                  "subscriptions",
-                  <SubscriptionSettings
-                    status={subscriptions.status}
-                    onStatus={subscriptions.onStatus}
-                    safe={safe}
-                    error={error}
-                    onError={setError}
-                  />,
+                  </SettingsRow>
                 )}
-              {page(
-                "update",
-                <UpdateSection
-                  version={version ?? null}
-                  channel={view.updateChannel}
-                  onChannel={(channel) => apply({ kind: "updateChannel", channel })}
-                />,
+              </SettingsGroup>
+              <SettingsGroup label={t("general.pinsGroup")}>
+                <SettingsRow
+                  icon={<Pin size={16} strokeWidth={1.75} trigger="none" />}
+                  title={t("general.pinEdge")}
+                  hint={t("general.pinEdgeHint")}
+                >
+                  <Switch
+                    label={t("general.pinEdge")}
+                    checked={view.pinEdgeContrast}
+                    onCheckedChange={(on) => void apply({ kind: "pinEdgeContrast", on })}
+                  />
+                </SettingsRow>
+              </SettingsGroup>
+              <EagleSmartFolderEntry safe={safe ?? true} />
+            </>,
+          )}
+          {page(
+            "keys",
+            <KeysPage
+              view={view}
+              recording={recording}
+              setRecording={setRecording}
+              apply={apply}
+              pauseShortcuts={settings.pauseShortcuts}
+              onError={setError}
+            />,
+          )}
+          {page(
+            "tags",
+            <>
+              <Segmented<TagView>
+                className="k-set-seg"
+                label={t("tags.viewLabel")}
+                value={tagView}
+                onChange={setTagView}
+                options={TAG_VIEWS.map((value) => ({ value, label: t(`tags.view.${value}`) }))}
+              />
+              {tagView === "appearance" && (
+                <TagDisplaySettings
+                  key={`appearance/${settingsGeneration}`}
+                  display={settings.tagDisplay}
+                  onChange={settings.changeTagDisplay}
+                />
               )}
-              {page("diag", <DiagPage view={view} diagnostics={diagnostics} setError={setError} apply={apply} />)}
-            </DialogSwap>
-          </DialogHeight>
-        </ScrollArea>
+              {tagView === "names" && (
+                <>
+                  <TagNamePanel key={`names/${settingsGeneration}`} focus={initialTagFocus} />
+                  <LegacyNameEntry onOpen={onOpenNameWizard} />
+                </>
+              )}
+              {tagView === "groups" && (
+                <SharedTagGroupsSettings key={`groups/${settingsGeneration}`} onError={(e) => setError(errorText(e))} />
+              )}
+              {tagView === "approx" && (
+                <>
+                  <SettingsGroup label={t("tags.approxGroup")}>
+                    <SettingsRow
+                      icon={<Tags size={16} strokeWidth={1.75} trigger="none" />}
+                      title={t("tags.showSource")}
+                      hint={t("tags.showSourceHint")}
+                    >
+                      <Switch
+                        label={t("tags.showSource")}
+                        checked={view.showApproxSource}
+                        onCheckedChange={(on) => void apply({ kind: "showApproxSource", on })}
+                      />
+                    </SettingsRow>
+                  </SettingsGroup>
+                  <SharedPersonalApproxSettings
+                    key={`approx/${settingsGeneration}`}
+                    onError={(e) => setError(errorText(e))}
+                  />
+                </>
+              )}
+              {tagView === "mapping" && <TagIdentityPanel key={`identity/${settingsGeneration}`} />}
+            </>,
+          )}
+          {page(
+            "tagging",
+            <AutoTaggingSettings
+              key={`tagging/${settingsGeneration}`}
+              hasLibrary={hasLibrary}
+              onShowUnfinished={onShowUnfinishedTagging}
+            />,
+          )}
+          {page(
+            "backup",
+            <>
+              <BackupFileSettings />
+              <ApplicationSettingsBackup restore={restore} />
+              <BackupSettings />
+            </>,
+          )}
+          {page("safety", <SafetyPage view={view} safe={safe} onSafeMode={onSafeMode} apply={apply} />)}
+          {subscriptions &&
+            panel(
+              "subscriptions",
+              <SubscriptionSettings
+                status={subscriptions.status}
+                onStatus={subscriptions.onStatus}
+                safe={safe}
+                error={error}
+                onError={setError}
+              />,
+            )}
+          {page(
+            "update",
+            <UpdateSection
+              version={version ?? null}
+              channel={view.updateChannel}
+              onChannel={(channel) => apply({ kind: "updateChannel", channel })}
+            />,
+          )}
+          {page("diag", <DiagPage view={view} diagnostics={diagnostics} setError={setError} apply={apply} />)}
+        </DialogSwap>
       </Tabs.Root>
     </section>
   );

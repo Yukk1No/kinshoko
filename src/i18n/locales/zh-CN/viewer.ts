@@ -28,6 +28,8 @@ export default {
     flipHorizontal: "水平翻转",
     grayscale: "黑白预览",
     crop: "框选局部",
+    pinVisible: "钉住可见部分",
+    visibleSize: "原始像素 {{width}} × {{height}}",
     background: "背景",
     showInspector: "显示详情",
     hideInspector: "隐藏详情",

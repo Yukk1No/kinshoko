@@ -116,6 +116,8 @@ export default {
     title: "导出图库",
     loading: "正在读取…",
     summary_other: "{{count, number}} 张，{{size}}",
+    hiddenScope: "如有安全模式隐藏的图片，也会导出",
+    trashScope: "不导出回收站里的图片",
     include: "一起带上",
     notes: "备注",
     sourceLinks: "来源链接",
