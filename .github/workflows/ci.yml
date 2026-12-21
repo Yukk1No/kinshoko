@@ -12,6 +12,10 @@ on:
       filter:
         description: Optional Vitest path or test name
         default: ''
+      rust:
+        type: choice
+        default: none
+        options: [none, geometry, shell, full, bindings, format]
       screenshots:
         type: boolean
         default: true
@@ -66,6 +70,74 @@ jobs:
           name: notes
           path: /tmp/notes/
           retention-days: 7
+  rust:
+    if: ${{ inputs.rust != 'none' }}
+    runs-on: windows-2022
+    timeout-minutes: 65
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.revision }}
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: "1.100"
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+        if: inputs.rust != 'format'
+        with:
+          save-if: false
+      - uses: taiki-e/install-action@v2
+        if: inputs.rust != 'format'
+        with:
+          tool: nextest
+      - uses: actions/setup-node@v4
+        if: inputs.rust != 'format'
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+        if: inputs.rust != 'format'
+      - name: Verify the exact revision
+        shell: pwsh
+        env:
+          MODE: ${{ inputs.rust }}
+        run: |
+          git rev-parse HEAD
+          switch ($env:MODE) {
+            "geometry" { npm run check -- --rust-only edge_layout }
+            "bindings" { npm run bindings }
+            "shell" {
+              npm run vite:build
+              if ($LASTEXITCODE) { exit $LASTEXITCODE }
+              cargo nextest run -p kinshoko --locked --no-fail-fast edge_layout
+            }
+            "full" { npm run check -- --rust }
+            "format" { cargo fmt --all --check }
+          }
+          $code = $LASTEXITCODE
+          "check $env:MODE exit=$code" | Tee-Object -FilePath $env:GITHUB_STEP_SUMMARY -Append
+          exit $code
+      - name: Save logs, bindings and formatting suggestions
+        if: always()
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path rust-notes
+          cargo fmt --all
+          git add -N -- src/bindings
+          git diff --output=rust-notes/bindings.patch -- src/bindings
+          git diff --output=rust-notes/format.patch -- crates src-tauri
+          if (Test-Path node_modules/.bin/biome.cmd) {
+            ./node_modules/.bin/biome.cmd check --write *> rust-notes/biome.log
+            git diff --output=rust-notes/ui.patch -- src ':!src/bindings'
+          }
+          Get-ChildItem -Path $env:TEMP -Directory -Filter 'kinshoko-check-*' | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination rust-notes -Recurse }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rust-notes
+          path: rust-notes/
+          retention-days: 7
   screenshots:
     if: ${{ inputs.screenshots }}
     runs-on: ubuntu-latest
@@ -111,5 +183,6 @@ jobs:
           path: source/evidence/
           if-no-files-found: error
           retention-days: 30
+
 
 
