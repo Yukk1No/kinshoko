@@ -35,8 +35,8 @@ remember_import_destination:null,remember_new_library_parent:null,share_export_p
 // Synthetic subscription responses. The real IPC URL translator routes all images to the isolated loopback origin.
 if(params.get('sub')==='1'){
  const artists=['橙花','小舟','林和','Daylight','柴崎遥','Y. Aoki','纸灯','夏至'];
- const account={userId:'99901',name:'画稿',explicitAllowed:false,avatar:''};
- const works=names.concat(names).map((title,i)=>{const count=i===1?3:i===5?5:1;const pages=Array.from({length:count},(_,j)=>{const url='https://i.pximg.net/img'+(1+i+j)+'/preview';return {sourcePage:j,preview:url,large:url,original:url}});return {id:String(510000+i),kind:'illustration',title,artist:{userId:String(100+i%8),name:artists[i%8],avatar:null},tags:[],explicit:false,width:480,height:600,pageCount:count,pagesComplete:true,pages,postedAt:Date.now()-5700000,bookmarked:i===0||i===2,followed:true,pageUrl:''}});
+ const account={userId:'99901',name:'画稿',explicitAllowed:params.has('unsealed'),avatar:''};
+ const works=names.concat(names).map((title,i)=>{const count=i===1?3:i===5?5:1;const pages=Array.from({length:count},(_,j)=>{const url='https://i.pximg.net/img'+(1+i+j)+'/preview';return {sourcePage:j,preview:url,large:url,original:url}});return {id:String(510000+i),kind:'illustration',title,artist:{userId:String(100+i%8),name:artists[i%8],avatar:null},tags:[],explicit:i===4&&params.has('unsealed'),width:480,height:600,pageCount:count,pagesComplete:true,pages,postedAt:Date.now()-5700000,bookmarked:i===0||i===2,followed:true,pageUrl:''}});
  const received=works.slice(1,3).map((w,i)=>({workId:w.id,libraries:[{libraryId:'L1',name:owner.name,pages:[0]}],coverage:{kind:'known',missing:i===0?[1,2]:[]}}));
  const rows=artists.map((name,i)=>({userId:String(100+i),name,avatar:null,follow:'public',followSeenAt:Date.now(),subscription:null,received:i===1||i===2?1:0,lastReceivedAt:null,previewWorks:works.slice(i,i+3).map(w=>({workId:w.id,page:0,url:w.pages[0].preview,rating:'general'}))}));
  const sync={complete:true,lastFullSyncAt:Date.now(),lastHeadCheckAt:null,running:null,error:null};
@@ -56,12 +56,13 @@ if(params.has('desk')){
  Object.assign(known,{desk_reference_groups:()=>({onDesk:entries.length?summary().id:null,favorites:[],recent:entries.length?[summary()]:[],older:[]}),reference_groups:()=>entries.length?[summary()]:[],reference_group:()=>view(),place_desk_preview:arrange,pin_reference:(args)=>{pinned.push(args);let item=entry(args.imageId,entries.length);item.placement.x=Math.min(896,Math.max(0,args.shown.x+17-192));item.placement.y=Math.min(320,Math.max(0,args.shown.y+17-240));if(!entries.find(e=>e.imageId===args.imageId))entries.push(item);setTimeout(()=>emit("state-changed",{topics:["reference-groups"]}),60);return null}});
  window.deskSample={entries,view};
 }
-Object.assign(known,{remember_pixiv_destination:null,remember_subscription_destination:null,save_memory:()=>({importDestination:null,newLibraryParent:null,pixivDestination:params.has("remember")?{libraryId:"L1",folderId:null}:null})});const fake=backend(data.current,clean,known,true);
+Object.assign(known,{remember_pixiv_destination:null,remember_subscription_destination:null,save_memory:()=>({importDestination:null,newLibraryParent:null,pixivDestination:params.has("remember")?{libraryId:"L1",folderId:null}:null})});const fake=backend(data.current,clean,known,!params.has('unsealed'));
 window.fake=fake;window.misses=[];
 window.__TAURI_INTERNALS__.convertFileSrc=(path,protocol)=>location.origin+'/art/'+(protocol||'thumb')+'/'+path;
 const real=window.__TAURI_INTERNALS__.invoke;
 window.__TAURI_INTERNALS__.invoke=async(cmd,args,...rest)=>{try{return await real(cmd,args,...rest)}catch(e){if(String(e).includes('fake backend: no reply'))window.misses.push(cmd);throw e}};
 await import('./src/main');
+
 
 
 
