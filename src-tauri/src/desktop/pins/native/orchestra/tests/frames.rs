@@ -330,3 +330,78 @@ fn views_tell_the_app_what_is_shown_and_whether_it_is_still() {
     r.animate(u64::from(SLIDE_MS) / 2 + SETTLE_MS);
     assert!(r.o.views(r.now)[0].still);
 }
+
+fn edge_layout_pair() -> (Rig, Vec<SavedPin>, Vec<SavedPin>) {
+    let mut r = Rig::shown();
+    let first = marker();
+    let mut second = marker();
+    second.id = "second".into();
+    second.placement.x = 900;
+    r.o.open(Frame::at_home(second.clone(), Look::default()), r.now).unwrap();
+    r.finish_render();
+    r.animate(u64::from(kinshoko_core::desktop::frame::APPEAR_MS));
+    let original = vec![first, second];
+    let mut placed = original.clone();
+    for (i, p) in placed.iter_mut().enumerate() {
+        p.placement.x = 2200;
+        p.placement.y = 30 + i as i32 * 460;
+        p.placement.scale = 0.13;
+    }
+    (r, original, placed)
+}
+
+#[test]
+fn edge_layout_waits_for_presentation_and_reverses_without_writing_as_a_gesture() {
+    let (mut r, original, placed) = edge_layout_pair();
+    assert!(r.o.place_layout(&original, &placed, r.now));
+    assert!(!r.o.layout_ready(A));
+    r.run();
+    r.animate(SETTLE_MS + 4);
+    assert!(r.o.layout_ready(A));
+    assert_eq!(r.o.shown(A,r.now), placed[0].rect());
+    assert!(!r.o.take_effects().iter().any(|e| matches!(e, Effect::Saved(_))));
+    r.o.recover_layout(&placed, &original, r.now);
+    r.run();
+    r.animate(SETTLE_MS + 4);
+    for before in original {
+        let id = r.o.id_of(&before.id).unwrap();
+        assert!(r.o.layout_ready(id));
+        assert_eq!(r.o.shown(id, r.now), before.rect());
+    }
+}
+
+#[test]
+fn edge_layout_checks_every_live_owner_before_changing_any_window() {
+    for changed in 0..7 {
+        let (mut r, original, placed) = edge_layout_pair();
+        let id = r.o.id_of("second").unwrap();
+        let live = r.o.live(id).unwrap();
+        match changed {
+            0 => live.look.veiled = true,
+            1 => live.placeholder = true,
+            2 => live.pin.locked = true,
+            3 => live.tucked = true,
+            4 => live.gesture_until = Some(r.now + Duration::from_secs(1)),
+            5 => live.pin.placement.x += 1,
+            _ => live.closing = true,
+        }
+        assert!(!r.o.place_layout(&original, &placed, r.now));
+        assert_eq!(r.o.pins[&A].pin, original[0]);
+    }
+}
+
+#[test]
+fn edge_layout_failure_recovery_does_not_move_a_pin_the_artist_just_edited() {
+    let (mut r, original, placed) = edge_layout_pair();
+    assert!(r.o.place_layout(&original, &placed, r.now));
+    r.run();
+    r.animate(SETTLE_MS + 4);
+    let mut edited = placed[0].clone();
+    edited.placement.x -= 150;
+    r.frame(Frame::at_home(edited.clone(), Look::default()));
+    r.o.recover_layout(&placed, &original, r.now);
+    r.run();
+    r.animate(SETTLE_MS + 4);
+    assert_eq!(r.o.shown(A,r.now), edited.rect());
+    assert_eq!(r.o.shown(r.o.id_of("second").unwrap(),r.now), original[1].rect());
+}

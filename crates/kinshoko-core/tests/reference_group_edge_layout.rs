@@ -261,6 +261,12 @@ fn negative_origins_dpi_taskbar_and_small_work_areas_are_physical_pixels() {
             );
         }
     }
+    let preview = t.desk.edge_layout(&t.desk_id(), &d).unwrap().preview("t".into());
+    assert!(preview.current.iter().all(|r| r.x >= 0 && r.y >= 0));
+    let public = serde_json::to_string(&preview).unwrap();
+    for private in ["synthetic", "pin-0", "img-0", &t.desk_id()] {
+        assert!(!public.contains(private));
+    }
     d.work.height = 80;
     assert!(t.desk.edge_layout(&t.desk_id(), &d).is_none());
 }

@@ -156,6 +156,7 @@ fn with(
                         content: v.content,
                         window: v.window,
                         still: v.still,
+                        layout_ready: v.still && o.layout_ready(v.id),
                         click_through: v.click_through,
                         hwnd,
                     };

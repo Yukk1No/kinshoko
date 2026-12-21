@@ -51,6 +51,7 @@ pub(super) struct Seen {
     pub window: ScreenRect,
     /// 显示出来了，不在动画、手势中。
     pub still: bool,
+    pub layout_ready: bool,
     pub click_through: bool,
     /// 看得见的槽的窗口：查哪些窗口盖在它上面。
     pub hwnd: isize,
@@ -61,6 +62,59 @@ static SEEN: Mutex<BTreeMap<String, Seen>> = Mutex::new(BTreeMap::new());
 /// 原生钉图此刻的样子；还没显示、已关时为 `None`。
 pub(super) fn seen(pin: &str) -> Option<Seen> {
     crate::desktop::lock(&SEEN).get(pin).copied()
+}
+
+#[cfg(windows)]
+pub(super) fn confirmed_window(seen: Seen) -> bool {
+    crate::desktop::win32::pin_window_at(seen.hwnd, seen.window)
+}
+
+#[cfg(not(windows))]
+pub(super) fn confirmed_window(_: Seen) -> bool {
+    false
+}
+
+/// The UI thread only rechecks an existing owner, visibility generation and
+/// live frame. It never opens a window or waits for application locks.
+pub(super) fn queue_layout(
+    app: &AppHandle,
+    before: Vec<kinshoko_core::desktop::SavedPin>,
+    next: Vec<kinshoko_core::desktop::SavedPin>,
+    owners: Vec<Weak<AtomicBool>>,
+    grant: Option<kinshoko_core::session::Grant>,
+) -> std::sync::mpsc::Receiver<bool> {
+    let (sent, receipt) = std::sync::mpsc::channel();
+    #[cfg(windows)]
+    {
+        use std::time::{Duration, Instant};
+        let handle = app.clone();
+        let deadline = Instant::now() + Duration::from_secs(1);
+        host::post_existing(app, move |o| {
+            let now = Instant::now();
+            let ok = if now > deadline {
+                false
+            } else if let Some(grant) = grant {
+                crate::library::workspace_session(&handle).is_grant_current(&grant)
+                    && before.len() == owners.len()
+                    && before.iter().zip(&owners).all(|(pin, owner)| o.layout_owner(&pin.id, owner))
+                    && o.place_layout(&before, &next, now)
+            } else {
+                for ((from, to), owner) in before.iter().zip(&next).zip(&owners) {
+                    if o.layout_owner(&from.id, owner) {
+                        o.recover_layout(std::slice::from_ref(from), std::slice::from_ref(to), now);
+                    }
+                }
+                true
+            };
+            let _ = sent.send(ok);
+        });
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (app, before, next, owners, grant);
+        let _ = sent.send(false);
+    }
+    receipt
 }
 
 fn publish(seen: BTreeMap<String, Seen>) {

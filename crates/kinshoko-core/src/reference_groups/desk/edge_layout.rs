@@ -12,11 +12,39 @@ pub struct LayoutDisplay {
     pub scale: f64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Deserialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum LayoutAction {
     Left,
     Right,
     Restore,
+}
+
+/// Only relative geometry crosses the IPC boundary. The token names a snapshot
+/// on the desktop, not a collection of client-controlled coordinates.
+#[derive(Clone, Debug, serde::Serialize, ts_rs::TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DeskLayoutPreview {
+    pub token: String,
+    pub width: u32,
+    pub height: u32,
+    pub current: Vec<ScreenRect>,
+    pub left: Vec<ScreenRect>,
+    pub right: Vec<ScreenRect>,
+    pub restore: Option<Vec<ScreenRect>>,
+}
+
+#[derive(Debug, PartialEq, Eq, serde::Serialize, ts_rs::TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum DeskLayoutResult {
+    Applied,
+    Stale,
+    Reverted,
+    /// One-based positions in the preview, never paths or member IDs.
+    Unconfirmed { positions: Vec<u32> },
 }
 
 /// Only one original arrangement survives a sequence of left/right changes.
@@ -63,6 +91,27 @@ impl EdgeLayout {
 
     pub fn display(&self) -> &LayoutDisplay {
         &self.display
+    }
+
+    pub fn preview(&self, token: String) -> DeskLayoutPreview {
+        let bounds = self.display.bounds;
+        let boxes = |pins: &[SavedPin]| pins.iter().map(|p| {
+            let rect = p.rect();
+            ScreenRect {
+                x: rect.x.saturating_sub(bounds.x),
+                y: rect.y.saturating_sub(bounds.y),
+                ..rect
+            }
+        }).collect();
+        DeskLayoutPreview {
+            token,
+            width: bounds.width,
+            height: bounds.height,
+            current: boxes(&self.current),
+            left: boxes(&self.targets(LayoutAction::Left).expect("left placement")),
+            right: boxes(&self.targets(LayoutAction::Right).expect("right placement")),
+            restore: self.targets(LayoutAction::Restore).map(|pins| boxes(&pins)),
+        }
     }
 
     pub fn targets(&self, action: LayoutAction) -> Option<Vec<SavedPin>> {

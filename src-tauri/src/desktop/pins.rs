@@ -36,6 +36,7 @@ use kinshoko_core::diagnostics::{LogEvent, PinSource};
 
 pub(in crate::desktop) mod alignment;
 mod commands;
+pub(super) mod edge_layout;
 pub use commands::*;
 mod menu_actions;
 pub use menu_actions::*;
