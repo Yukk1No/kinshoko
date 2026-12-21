@@ -324,11 +324,12 @@
   --k-bar-reach: 20px;
   gap: inherit;
 }
-/* 底栏固定在正文下面，不跟着滚 */
+/* 底栏固定在正文下面，不跟着滚；按钮靠右，左端还要放东西时在后面加一个 .k-grow */
 .k-dialog-foot {
   display: flex;
   flex: none;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--dialog-gap-in);
 }
 .k-dialog.is-alert {

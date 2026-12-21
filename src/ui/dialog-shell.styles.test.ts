@@ -94,6 +94,10 @@ describe("对话框外壳的节奏", () => {
     expect(cssRule(uiDock, ".k-dialog-body-area").gap).toBe("inherit");
   });
 
+  it("底栏的按钮由外壳靠右，调用方忘了撑开也不会落在左边", () => {
+    expect(cssRule(uiDock, ".k-dialog-foot")["justify-content"]).toBe("flex-end");
+  });
+
   it("正文是唯一会滚的一段，标题和底栏不缩也不滚", () => {
     const body = cssRule(uiDock, ".k-dialog-body");
     expect(body.overflow).toBe("auto");
