@@ -1,5 +1,5 @@
 // 智能文件夹对话框的下半部分：还没写条件时是这个位置里的常见标签，写了以后是现在有哪些图、以后会怎样。
-import { useRef } from "react";
+import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { Condition } from "../bindings/Condition";
 import type { ConditionTree } from "../bindings/ConditionTree";
@@ -9,7 +9,7 @@ import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { i18n, useUiLang } from "../i18n";
 import { errorText, isLensChanged, thumbnailUrl } from "../ipc";
 import type { MirrorSnapshot } from "../ipc/backendMirror";
-import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { useBackendMirror, useBackendMirrors, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { ratingName } from "../search/tagLabel";
 import { resolvedTerm } from "../search/termResolution";
 import { SAFE_MODE_KEY, safeModeMirror } from "../state/settings";
@@ -73,36 +73,56 @@ function Thumb({ card, px }: { card: WorkspaceCard; px: number }) {
   );
 }
 
-/** 去掉第 `at` 个条件后有几张；仍是 0 张、或还没读到时不出现。 */
-function RemoveCondition({
-  at,
+/** 一张也没有时：去掉哪个条件就有图。仍是 0 张、或还没读到的不出现；几个一起读不到时原因只说一次。 */
+function Removals({
   scope,
   tree,
   input,
   safe,
   generation,
   onRemove,
+  onError,
 }: {
-  at: number;
   scope: WorkspaceScope;
   tree: ConditionTree;
   input: SearchInput;
   safe: boolean;
   generation: number;
-  onRemove: () => void;
+  onRemove: (condition: number) => void;
+  onError: (error: unknown) => void;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
-  const rest = { conditions: tree.conditions.filter((_, i) => i !== at) };
-  const key = smartFolderPreviewKey(scope, rest, safe, generation);
-  const count = useBackendMirror(smartFolderPreviewMirror, key).value?.total ?? 0;
-  if (count === 0) return null;
-  const name = conditionName(input.conditions[at]!, tree.conditions[at]);
+  // 键照内容比较：每次渲染的 `scope` 是新对象，键没变就不重新订阅。
+  const wanted = JSON.stringify(
+    tree.conditions
+      .slice(0, MOST_REMOVALS)
+      .map((_, at) =>
+        smartFolderPreviewKey(scope, { conditions: tree.conditions.filter((_, i) => i !== at) }, safe, generation),
+      ),
+  );
+  const keys = useMemo(() => JSON.parse(wanted) as string[], [wanted]);
+  const found = useBackendMirrors(smartFolderPreviewMirror, keys);
+  const failures: unknown[] = found.flatMap(({ error }) => (error === null || isLensChanged(error) ? [] : [error]));
+  const told = useRef<unknown>(null);
+  if (!failures.includes(told.current)) told.current = failures[0] ?? null;
+  useMirrorErrorReport(told.current, onError);
   return (
-    <button type="button" className="k-btn" onClick={onRemove}>
-      <span className="k-label">
-        {name === null ? t("withoutNth", { nth: at + 1, count }) : t("without", { name, count })}
-      </span>
-    </button>
+    <div className="smart-folder-removals">
+      {found.map(({ value }, at) => {
+        const condition = input.conditions[at];
+        if (!value?.total || !condition) return null;
+        const name = conditionName(condition, tree.conditions[at]);
+        return (
+          <button key={keys[at]} type="button" className="k-btn" onClick={() => onRemove(at)}>
+            <span className="k-label">
+              {name === null
+                ? t("withoutNth", { nth: at + 1, count: value.total })
+                : t("without", { name, count: value.total })}
+            </span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -178,7 +198,7 @@ export function SmartFolderOutcome({
   open: boolean;
   onTag: (id: string) => void;
   onRemove: (condition: number) => void;
-  /** 常见标签读取失败；条件的读取失败写在预览的位置。 */
+  /** 常见标签、去掉条件后的张数读取失败；条件和预览的读取失败写在预览的位置。 */
   onError: (error: unknown) => void;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
@@ -213,7 +233,8 @@ export function SmartFolderOutcome({
 
   const count = preview.value?.total;
   const changed = saved && !saved.unchanged && before.value !== null && count !== undefined;
-  const failure = [tree.error, preview.error].find((e) => e !== null && !isLensChanged(e)) ?? null;
+  const failure =
+    [tree.error, preview.error, saved && before.error].find((e) => e !== null && !isLensChanged(e)) ?? null;
   const remaining = tagging?.state === "running" ? tagging.remaining : 0;
   return (
     <section className="smart-folder-outcome" aria-busy={count === undefined && failure === null}>
@@ -244,20 +265,15 @@ export function SmartFolderOutcome({
       {count === 0 ? (
         input.conditions.length > 1 &&
         tree.value !== null && (
-          <div className="smart-folder-removals">
-            {input.conditions.slice(0, MOST_REMOVALS).map((_, i) => (
-              <RemoveCondition
-                key={i}
-                at={i}
-                scope={scope}
-                tree={tree.value!}
-                input={input}
-                safe={safe}
-                generation={generation}
-                onRemove={() => onRemove(i)}
-              />
-            ))}
-          </div>
+          <Removals
+            scope={scope}
+            tree={tree.value}
+            input={input}
+            safe={safe}
+            generation={generation}
+            onRemove={onRemove}
+            onError={onError}
+          />
         )
       ) : (
         <div className="smart-folder-cards" aria-hidden="true">

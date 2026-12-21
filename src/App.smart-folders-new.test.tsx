@@ -116,6 +116,28 @@ describe("打开新建智能文件夹的对话框", () => {
     expect(screen.getAllByText(/读不出标签/)).toHaveLength(1);
   });
 
+  it("零结果时查不出去掉哪个条件有图：原因只说一次，仍能新建", async () => {
+    let failing = false;
+    smartApp({
+      matches: ({ conditions }) => {
+        if (failing && conditions.conditions.length === 2) throw { code: "message", message: "读不出预览" };
+        return 0;
+      },
+    });
+    render(<App />);
+    const dialog = await newInPeople();
+    const { write, confirm } = dialogParts(dialog);
+    write("红");
+    write("蓝");
+    await within(dialog).findByText("「人物」里的 0 张");
+    failing = true;
+    write("绿");
+    await screen.findByText(/读不出预览/);
+    await within(dialog).findByText("「人物」里的 0 张");
+    expect(screen.getAllByText(/读不出预览/)).toHaveLength(1);
+    expect(confirm.disabled).toBe(false);
+  });
+
   it("这个位置里没有标签时不列，仍能写条件", async () => {
     smartApp();
     render(<App />);
