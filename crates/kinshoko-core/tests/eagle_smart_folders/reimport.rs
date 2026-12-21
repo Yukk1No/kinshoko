@@ -61,6 +61,9 @@ fn reimport_follows_the_source_without_overwriting_local_edits_or_deletions() {
             catalog,
         )
         .unwrap();
+    library
+        .move_smart_folder(local, Some(&originals["分组A"].id), None, 0)
+        .unwrap();
     let deleted = &originals["网址-开头"].id;
     library.delete_smart_folder(deleted).unwrap();
     let deleted_parent = &originals["蓝发作品"].id;
