@@ -115,7 +115,7 @@ export function usePixivViewerActions({
       icon: menuIcon(Heart),
       when: (x) => x.heart === "bookmark",
       disabled: (x) => x.bookmarking,
-      run: (x) => void feedback?.setBookmark(x.work, true),
+      run: (x) => collect(x, { bookmark: "only" }),
     },
     {
       id: "openCollected",

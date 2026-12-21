@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { CollectSelection } from "../bindings/CollectSelection";
 import type { Received } from "../bindings/Received";
@@ -146,6 +146,11 @@ export function renderHome() {
       <PixivHome safe={false} />
     </SaveDestinationProvider>,
   );
+}
+
+export async function confirmSave(name = "在 pixiv 公开收藏并收图") {
+  const dialog = within(await screen.findByRole("dialog"));
+  fireEvent.click(dialog.getByRole("button", { name }));
 }
 
 export const card = (name: string) => screen.getByRole("option", { name });
