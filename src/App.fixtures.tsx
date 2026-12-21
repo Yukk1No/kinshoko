@@ -217,6 +217,7 @@ export function backend(
   };
   const replies: Record<string, (args: Args) => unknown> = {
     take_collection_request: appStartup.take_collection_request,
+    desk_reference_groups: () => ({ onDesk: null, favorites: [], recent: [], older: [] }),
     app_info: () => info,
     current_library: () => current,
     create_library: () => (current = library),

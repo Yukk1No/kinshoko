@@ -72,12 +72,10 @@
   max-width: 680px;
 }
 
-/* 起始高度够大多数页面用，切页时容器不动；只有放不下的长页才长高，最高到 --k-settings-max。 */
+/* 共用同一个外框：页面、筛选结果和加载状态变化时，导航与关闭按钮都留在原位。 */
 .k-dialog.k-settings-dialog {
-  --k-settings-max: min(620px, calc(100vh - 48px));
   width: min(860px, calc(100vw - 48px));
-  min-height: min(480px, calc(100vh - 48px));
-  max-height: var(--k-settings-max);
+  height: min(620px, calc(100vh - 48px));
   padding: 0;
   overflow: hidden;
   gap: 0;
@@ -188,28 +186,40 @@
   font-size: 12px;
   color: var(--ink-2);
 }
-/* 右栏在滚动区里（src/ui/ScrollArea.tsx）：细滑块不占宽度，右边与左边同样留 24，不落在命中区下。
-   右栏撑满外框（原来是拉满一行的 grid 项），短页换到放得下的长页时高度不过渡，内容不被裁着露出来。 */
-.k-dialog-height.k-set-main {
-  flex: 1 1 auto;
-  position: relative;
-  min-width: 0;
-  margin: 0;
-  padding: 20px 24px 24px;
+/* 交替的两页各有自己的滚动区。减弱动效时没有中间的 step。 */
+.k-set-body > .k-dialog-swap {
+  overflow: clip;
+  min-height: 0;
+}
+.k-set-body > .k-dialog-swap > .k-dialog-swap-step,
+.k-set-body > .k-dialog-swap > .k-dialog-swap-page,
+.k-set-body > .k-dialog-swap > .k-dialog-swap-step > .k-dialog-swap-page {
+  height: 100%;
 }
 .k-set-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
   outline: 0;
 }
 /* 同时只挂当前页和退场中的旧页，带 hidden 的只有旧页（SettingsPanel 的 keepMounted）：淡出期间要看得见。 */
 .k-set-page[hidden] {
-  display: block;
+  display: flex;
 }
-/* 带搜索和列表的页面停在最大高度：筛选结果变少时，搜索框不跟着对话框移动。44 px 是 .k-set-main 的上下内边距。 */
-.k-set-page.is-full {
-  min-height: calc(var(--k-settings-max) - 44px);
+.k-set-page-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 20px 52px 12px 24px;
 }
-.k-set-page > .k-title {
-  margin-bottom: 16px;
+.k-set-main-area {
+  flex: 1;
+}
+.k-set-main {
+  padding: 4px 24px 24px;
 }
 /* 一组设置（#310）：下沉槽托盘里放一张浮起的卡，组与组靠托盘分开，不写组名。托盘 20 − 内边距 8 = 卡片 12（同心）。
    整组的说明在卡片下方、仍在托盘里，与卡内文字同一左边；行下方的内容是卡片底部的内槽。 */
@@ -419,11 +429,11 @@ section + section {
     padding: 0 6px;
   }
   /* 右边 8 加设置组托盘自带的 8，行里能点的东西仍离右缘 16 px，不落在滑块的命中区下。 */
-  .k-dialog-height.k-set-main {
-    padding: 16px 8px 20px 10px;
+  .k-set-main {
+    padding: 4px 8px 20px 10px;
   }
-  .k-set-page > .k-title {
-    padding-right: 28px;
+  .k-set-page-head {
+    padding: 16px 48px 12px 10px;
   }
 }
 /* 窄卡片（如 200% 缩放）下，名称仍保底可读宽度，右侧控件放不下时折到下一行并自动换行，不被卡片边缘裁掉。 */

@@ -8,6 +8,7 @@ pub(super) fn edit<T>(app: &AppHandle, pin: &str, f: impl FnOnce(&mut SavedPin) 
     let out = lock(&state(app).store).edit(pin, f);
     if out.is_some() {
         state(app).dirty.store(true, Ordering::Relaxed);
+        edge_layout::edited(app);
     }
     out
 }

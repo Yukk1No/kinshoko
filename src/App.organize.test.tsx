@@ -105,10 +105,10 @@ describe("整理", () => {
     fireEvent.click(card("b"), { ctrlKey: true });
     expect(within(selectionBar()!).getByText("已选 2 张")).toBeTruthy();
 
-    const put = screen.getByRole("button", { name: "移到文件夹" });
+    const put = screen.getByRole("button", { name: "加入文件夹" });
     await waitFor(() => expect(put).toHaveProperty("disabled", false));
     fireEvent.click(put);
-    fireEvent.click(await screen.findByRole("menuitem", { name: /发型/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
     await waitFor(() =>
       expect(sent("edit")).toEqual([
         { libraryId: "L1", ids: ["a", "b"], edits: [{ kind: "addToFolder", folderId: "F2" }] },
@@ -183,10 +183,10 @@ describe("整理", () => {
     fireEvent.click(card("b"), { ctrlKey: true });
     expect(within(await waitFor(() => selectionBar()!)).getByText("已选 2 张")).toBeTruthy();
 
-    const put = screen.getByRole("button", { name: "移到文件夹" });
+    const put = screen.getByRole("button", { name: "加入文件夹" });
     await waitFor(() => expect(put).toHaveProperty("disabled", false));
     fireEvent.click(put);
-    fireEvent.click(await screen.findByRole("menuitem", { name: /发型/ }));
+    fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
     await waitFor(() =>
       expect(sent("edit")).toEqual([
         { libraryId: "L2", ids: ["a", "b"], edits: [{ kind: "addToFolder", folderId: "F2" }] },

@@ -299,6 +299,7 @@ describe("参考组面板的“更多”", () => {
   it("底部保留“导入参考组包”", async () => {
     await show(lists({ onDesk: null }));
     expect(screen.getByText("还没有参考组。")).toBeTruthy();
+    expect(screen.getByText(/按 P 钉住.*换个词查找/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "导入参考组包" })).toBeTruthy();
   });
 

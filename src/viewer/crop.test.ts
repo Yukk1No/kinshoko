@@ -1,11 +1,37 @@
 import { describe, expect, it } from "vitest";
-import { cropFromDrag, cropOnScreen, toScreenRect } from "./crop";
+import { cropFromDrag, cropOnScreen, toScreenRect, visibleRegion } from "./crop";
 
 // 查看器里框选局部（#65）：选区按原图像素记，不随查看器缩放平移改变。
 
 // 800×600 的原图在查看器里显示成 400×300 CSS 像素，左上角在 (100, 50)。
 const shown = { left: 100, top: 50, width: 400, height: 300 };
 const natural = { width: 800, height: 600 };
+
+describe("钉住可见部分", () => {
+  it("不保留舞台外和空白处，按原图像素向外取整", () => {
+    const viewport = { width: 960, height: 684 };
+    const frame = { left: -251, top: -561, width: 1471, height: 1839 };
+    expect(visibleRegion(viewport, frame, { width: 480, height: 600 })).toEqual({
+      x: 81,
+      y: 183,
+      width: 315,
+      height: 224,
+    });
+    expect(visibleRegion({ width: 300, height: 700 }, shown, natural)).toEqual({
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 600,
+    });
+  });
+
+  it("整张都看得到、完全在舞台外、尚未排好都没有可钉的局部", () => {
+    expect(visibleRegion(natural, shown, natural)).toBeNull();
+    expect(visibleRegion(natural, { ...shown, left: natural.width }, natural)).toBeNull();
+    expect(visibleRegion({ width: 0, height: 100 }, shown, natural)).toBeNull();
+    expect(visibleRegion(natural, { ...shown, width: 0 }, natural)).toBeNull();
+  });
+});
 
 describe("拖出的选区换算成原图像素", () => {
   it("按显示比例换算，向外取整到整像素", () => {
