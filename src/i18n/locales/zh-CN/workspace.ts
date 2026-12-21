@@ -15,9 +15,9 @@ export default {
   /** 查找框里的智能文件夹（docs/design/smart-folders.md 第 5 节）。 */
   smartFolders: {
     saveAs: "存为智能文件夹",
+    /** 菜单项：先打开对话框。 */
+    saveAsItem: "存为智能文件夹…",
     editing: "编辑{{name}}的条件",
-    save: "保存",
-    cancel: "取消",
   },
   empty: {
     importFiles: "导入图片",

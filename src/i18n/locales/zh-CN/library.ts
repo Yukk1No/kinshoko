@@ -104,7 +104,7 @@ export default {
     move: "移动图库…",
     upgrade: "升级图库…",
     newFolder: "新建文件夹",
-    newSmartFolder: "新建智能文件夹",
+    newSmartFolder: "新建智能文件夹…",
     rename: "重命名",
     reveal: "在资源管理器中显示",
     export: "导出图库…",
@@ -161,9 +161,8 @@ export default {
   },
   /** 与文件夹同一棵树里的智能文件夹（docs/design/smart-folders.md 第 5 节）。 */
   smartFolders: {
-    newName: "智能文件夹名称",
     name: "智能文件夹名称",
-    editQuery: "编辑条件",
+    editQuery: "编辑条件…",
     delete: "删除智能文件夹",
     deleted: "已删除智能文件夹",
     /** 行尾提醒图标的悬停提示：条件里有标签或文件夹已不在。 */
@@ -173,9 +172,39 @@ export default {
     movedTop: "已移到顶层",
     movedCount: "{{name}}：{{before, number}} → {{after, number}} 张",
     /** 右键菜单：在这个文件夹或智能文件夹下面新建。 */
-    new: "新建智能文件夹",
-    /** 新建时侧栏里先占住位置的那一行，与查找框旁的名字。 */
-    placeholder: "新的智能文件夹",
+    new: "新建智能文件夹…",
+    /** 新建与编辑共用的对话框（docs/design/smart-folders.md 第 5 节）。 */
+    dialog: {
+      newTitle: "新建智能文件夹",
+      editTitle: "编辑条件",
+      name: "名称",
+      place: "放在",
+      conditions: "条件",
+      firstCondition: "标签或文字",
+      nextCondition: "再加一个",
+      /** 还没写条件时：这个位置里的常见标签，每个带三张图。 */
+      common: "「{{place}}」里常见的标签",
+      tagCount_other: "{{count, number}} 张",
+      /** 并排的两项短事实：现在有几张，以后会怎样。 */
+      now: "现在",
+      nowCount_other: "「{{place}}」里的 {{count, number}} 张",
+      nowLoading: "「{{place}}」里的 … 张",
+      nowChange_other: "{{before, number}} → {{count, number}} 张",
+      later: "以后",
+      laterAdded: "「{{place}}」里符合的自动加入",
+      tagging_other: "还有 {{count, number}} 张正在自动加标签",
+      /** 一张也没有时：去掉哪个条件就有图。 */
+      without_other: "去掉“{{name}}”，有 {{count, number}} 张",
+      withoutNth_other: "去掉第 {{nth, number}} 个条件，有 {{count, number}} 张",
+      /** 条件写不成名称时（例如只排除）用的名称。 */
+      unnamed: "新的智能文件夹",
+      cancel: "取消",
+      create: "新建",
+      save: "保存",
+      readFailed: "无法读取：{{error}}",
+      createFailed: "无法新建：{{error}}",
+      saveFailed: "无法保存：{{error}}",
+    },
   },
   /**
    * 从 Eagle 迁入的智能文件夹里没照原样转换的条件（docs/design/smart-folders.md 第 7 节）：

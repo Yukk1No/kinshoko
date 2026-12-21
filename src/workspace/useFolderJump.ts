@@ -68,8 +68,7 @@ export function useFolderJump({
   workspaceScope: WorkspaceScope;
   setWorkspaceScope: (scope: WorkspaceScope) => void;
   search: SearchInput;
-  /** `owner`：查找框里的文件夹按哪个图库找。 */
-  changeSearch: (next: SetStateAction<SearchInput>, owner?: string) => void;
+  changeSearch: (next: SetStateAction<SearchInput>) => void;
   keep: SearchKeep;
   invalidate: Invalidate;
   /** 详情面板正在整理的卡片在这里把图片编号换成墙上认的卡片编号。 */
@@ -120,11 +119,11 @@ export function useFolderJump({
   }, [stale, abandon]);
 
   /** 回到跳转前的范围和查找，尽量定位到原来那张图。 */
-  const restore = ({ search: before, owner, scope: from, cardId, adopt }: SearchSnapshot) => {
+  const restore = ({ search: before, scope: from, cardId, adopt }: SearchSnapshot) => {
     abandon();
     openReference(null);
     setSources(null);
-    changeSearch(before, owner);
+    changeSearch(before);
     adopt();
     // 墙的结果会换掉，先把焦点交给仍挂着的外框，免得提示退场时带走焦点。
     host?.focus({ preventScroll: true });
@@ -191,7 +190,7 @@ export function useFolderJump({
     // 条件还没解析出来时不给返回：拿不出对得上的结果。
     if (adopt && section === "browse")
       offerReturn(
-        { search, owner: keep.owner, scope: workspaceScope, cardId: card.id, adopt },
+        { search, scope: workspaceScope, cardId: card.id, adopt },
         { workspaceScope: next, search: cleared, lens, vocabularyKey, section, hidden, status },
       );
   };
@@ -232,7 +231,7 @@ export function useFolderJump({
     // 和点文件夹一样：从别的页面跳过来、原来的条件还没解析出来时不给返回。
     if (moving && adopt && section === "browse")
       offerReturn(
-        { search, owner: keep.owner, scope: workspaceScope, cardId: card.id, adopt },
+        { search, scope: workspaceScope, cardId: card.id, adopt },
         { workspaceScope: next, search: wanted, lens, vocabularyKey, section, hidden, status },
         "tag",
       );

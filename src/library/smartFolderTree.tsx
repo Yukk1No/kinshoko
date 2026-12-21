@@ -21,8 +21,6 @@ import { SAFE_MODE_KEY, safeModeMirror } from "../state/settings";
 import { SmartFolderContext, type SmartFolderPlace } from "../workspace/useSmartFolders";
 import { keymapRegistry } from "../keymap/registry";
 import type { FolderDragHost } from "./folderDrag";
-import { SidebarNameInput } from "./SidebarNameInput";
-import { SmartFolderPlaceholder } from "./SmartFolderRow";
 import { moveAndSettle, placesNow } from "./folderDragMotion";
 import { useMoveCount } from "./smartFolderMoveCount";
 import { LAST, locate, placeAfter, smartKeyMove, type FolderMove, type MixedNode } from "./folderMove";
@@ -116,9 +114,6 @@ export function useSmartFolderTree({
   const incomplete = new Set(eagle.value?.filter(isIncomplete).map((r) => r.smartFolderId));
   const deletedInEagle = new Set(eagle.value?.filter((r) => r.sourceDeleted).map((r) => r.smartFolderId));
 
-  const draft = actions?.draft?.libraryId === libraryId ? actions.draft : null;
-  const composing = actions?.composing?.libraryId === libraryId ? actions.composing : null;
-  const at = composing ?? draft;
   const reveal = actions?.reveal?.libraryId === libraryId ? actions.reveal.id : null;
   const latest = useRef(current);
   latest.current = current;
@@ -129,9 +124,8 @@ export function useSmartFolderTree({
     reconvertEagleSmartFolders(libraryId);
   };
   const run = (p: Promise<unknown>) => p.then(refresh, onError);
-  /** 删掉了这些智能文件夹（自己删的，或随普通文件夹一起删的）：编辑放下，正在看的没了就回到图库的全部。 */
+  /** 删掉了这些智能文件夹（自己删的，或随普通文件夹一起删的）：正在看的没了就回到图库的全部。 */
   const gone = (ids: string[]) => {
-    actions?.forget(libraryId, ids);
     if (latest.current !== null && ids.includes(latest.current)) onLeave();
   };
 
@@ -232,32 +226,10 @@ export function useSmartFolderTree({
         incomplete.has(id) && t("eagleReport.incomplete"),
         deletedInEagle.has(id) && t("eagleReport.sourceDeletedRow"),
       ].filter((warning): warning is string => !!warning),
-    /**
-     * 新建的智能文件夹（还在写条件的占位行，或等着起名的名字框）放在哪一行下面：智能文件夹或普通文件夹的 id，
-     * null 为顶层，undefined 为没有。
-     */
-    draftAt: at ? (at.parent ?? at.folderId) : undefined,
-    newInput: composing ? (
-      <SmartFolderPlaceholder />
-    ) : (
-      <SidebarNameInput
-        smart
-        label={t("smartFolders.newName")}
-        initial=""
-        onDone={(name) => actions?.finishDraft(name)}
-      />
-    ),
-    /** 右键的“新建智能文件夹”；挡板关着时没有。 */
+    /** 右键的“新建智能文件夹…”；挡板关着时没有。 */
     startNew: on ? (place: SmartFolderPlace) => actions?.startNew(libraryId, place) : undefined,
-    /**
-     * 侧栏把选中标在哪里：改条件时是被改的那一行，新建时是占位行（null）；undefined 时照墙上看的范围标。
-     */
-    held: actions?.held?.libraryId === libraryId ? actions.held.id : undefined,
     reveal,
     revealed: () => actions?.revealed(),
-    /** 侧栏点了一个范围（普通文件夹、未归类）：改条件、新建都放下。 */
-    leave: () => actions?.leave(),
-    isEditing: (id: string) => actions?.editing?.libraryId === libraryId && actions.editing.id === id,
     open: (id: string) => actions?.open(libraryId, id),
     edit: (folder: SmartFolder) => actions?.edit(folder, libraryId),
     rename: (node: MixedNode, name: string | null) => {
@@ -288,7 +260,7 @@ export type SmartTree = ReturnType<typeof useSmartFolderTree>;
 
 /**
  * 树里智能文件夹那几行的挪动与“存后展开”：拖动的转接（拖动跨好几帧，调用时用最新的树）、Alt + 方向键，
- * 以及刚存好的那个——沿路折起的先展开，再滚到那一行、焦点放上去。
+ * 以及刚建好的那个——沿路折起的先展开，再滚到那一行、焦点放上去。
  */
 /** 新行所在的分支（或收着的托盘）刚展开时高度从 0 长开，滚的那一下还够不到它：在这段时间里每长完一层再滚一次。 */
 const GROWTH_MS = 1000;

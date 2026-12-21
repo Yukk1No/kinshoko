@@ -1,6 +1,8 @@
 import { commands } from "../bindings/commands";
 import type { DeletedSmartFolder } from "../bindings/DeletedSmartFolder";
 import type { SearchInput } from "../bindings/SearchInput";
+import type { SmartFolderEdit } from "../bindings/SmartFolderEdit";
+import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 
 export const smartFolders = (libraryId: string) => commands.smartFolders.smartFolders({ libraryId });
 
@@ -21,8 +23,13 @@ export const createSmartFolder = (
 export const renameSmartFolder = (libraryId: string, folderId: string, name: string) =>
   commands.smartFolders.renameSmartFolder({ libraryId, folderId, name });
 
-export const updateSmartFolderQuery = (libraryId: string, folderId: string, query: SearchInput) =>
-  commands.smartFolders.updateSmartFolderQuery({ libraryId, folderId, query });
+/** 名称、位置与条件一次写入：有一样写不进就都不改。 */
+export const editSmartFolder = (libraryId: string, folderId: string, edit: SmartFolderEdit) =>
+  commands.smartFolders.editSmartFolder({ libraryId, folderId, edit });
+
+/** 这个范围里常见的标签，每个带着选它以后有几张、最新的三张。 */
+export const smartFolderCommonTags = (scope: WorkspaceScope, lang: string, limit: number, safeMode: boolean) =>
+  commands.smartFolders.smartFolderCommonTags({ scope, lang, limit, safeMode });
 
 export const moveSmartFolder = (
   libraryId: string,

@@ -16,9 +16,8 @@ const workspace: Translation<typeof zh> = {
   copyOneOnly: "Copies one image at a time",
   smartFolders: {
     saveAs: "Save as smart folder",
+    saveAsItem: "Save as smart folder…",
     editing: "Editing conditions of {{name}}",
-    save: "Save",
-    cancel: "Cancel",
   },
   empty: {
     importFiles: "Import images",
