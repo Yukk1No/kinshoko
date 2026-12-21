@@ -101,7 +101,9 @@ describe("多选加入文件夹", () => {
     expect(input.getAttribute("aria-activedescendant")).toBe(rows[2].id);
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() =>
-      expect(edits).toEqual([{ libraryId: "L1", ids: ["a", "b"], edits: [{ kind: "addToFolder", folderId: "child-2" }] }]),
+      expect(edits).toEqual([
+        { libraryId: "L1", ids: ["a", "b"], edits: [{ kind: "addToFolder", folderId: "child-2" }] },
+      ]),
     );
     expect(document.activeElement).toBe(trigger);
   });
@@ -122,6 +124,36 @@ describe("多选加入文件夹", () => {
     fireEvent.keyDown(input, { key: "Escape" });
     expect(screen.queryByRole("combobox", { name: "查找文件夹" })).toBeNull();
     expect(document.activeElement).toBe(trigger);
+    expect(edits).toHaveLength(0);
+  });
+
+  it("目录重读后即使只剩一个同名项，也不把回车给它。换选区收起列表", async () => {
+    const edits = backend(destinations);
+    const props = {
+      libraryId: "L1",
+      scope: { kind: "all" } as BrowseScope,
+      left: 0,
+      onClear: vi.fn(),
+      onError: vi.fn(),
+      onWidth: vi.fn(),
+    };
+    const { rerender } = render(<SelectionBar {...props} ids={["a", "b"]} reloadKey={0} />);
+    const trigger = screen.getByRole("button", { name: "加入文件夹" });
+    await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
+    fireEvent.click(trigger);
+    const input = await screen.findByRole("combobox", { name: "查找文件夹" });
+    await waitFor(() => expect(document.activeElement).toBe(input));
+    fireEvent.change(input, { target: { value: "练习" } });
+    fireEvent.keyDown(input, { key: "End" });
+    expect(input.hasAttribute("aria-activedescendant")).toBe(true);
+    fake.on("workspace_sidebar", () => ({ all: 2, trash: 0, folders: [destinations[0]] }));
+    rerender(<SelectionBar {...props} ids={["a", "b"]} reloadKey={1} />);
+    await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
+    expect(input.hasAttribute("aria-activedescendant")).toBe(false);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(edits).toHaveLength(0);
+    rerender(<SelectionBar {...props} ids={["b", "c"]} reloadKey={1} />);
+    expect(screen.queryByRole("combobox", { name: "查找文件夹" })).toBeNull();
     expect(edits).toHaveLength(0);
   });
 
