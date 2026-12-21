@@ -272,7 +272,8 @@ it.each([
     const put = within(await bar()).getByRole("button", { name: "加入文件夹" });
     await waitFor(() => expect(put).toHaveProperty("disabled", false));
     fireEvent.click(put);
-    fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
+    expect(screen.queryByRole("combobox", { name: "查找文件夹" })).toBeNull();
+    expect(put.getAttribute("aria-expanded")).toBe("false");
   } else if (entry === "keyboard pin") {
     fireEvent.keyDown(card("p0"), { key: "p" });
   } else if (entry === "keyboard copy") {
@@ -300,6 +301,18 @@ it.each([
   expect(sent("edit_tags")).toHaveLength(0);
   await act(() => pending.resolve(cards));
   expect(await within(await bar()).findByText("已选 501 张")).toBeTruthy();
+  if (entry === "toolbar folder") {
+    const put = within(await bar()).getByRole("button", { name: "加入文件夹" });
+    await waitFor(() => expect(put).toHaveProperty("disabled", false));
+    fireEvent.click(put);
+    fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
+    await waitFor(() =>
+      expect(sent("workspace_edit_sources")).toMatchObject([
+        { targets: cards.map(({ id }) => ({ imageId: id })), edits: [{ kind: "addToFolder", folderId: "F2" }] },
+      ]),
+    );
+    expect(sent("edit")).toHaveLength(0);
+  }
 });
 
 it("全选后在查看器换图，返回墙上能删除当前选中的图", async () => {
