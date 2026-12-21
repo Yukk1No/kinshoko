@@ -126,6 +126,26 @@ const results = await withCdp(async (send) => {
       await wheelToEnd();
       multi = await measure();
       await shot(c.name + "-multi-end");
+      await evaluate('document.querySelector(".selbar-float [data-dock-id=put] button").click()');
+      await sleep(300);
+      for (const type of ["rawKeyDown", "keyUp"])
+        await send("Input.dispatchKeyEvent", { type, key: "End", code: "End", windowsVirtualKeyCode: 35 });
+      await sleep(200);
+      multi.picker = await evaluate(\`(() => {
+        const picker = document.querySelector(".selection-folder-picker");
+        if (!picker) return null;
+        const list = picker.querySelector("[role=listbox]");
+        const last = list.querySelector("[role=option]:last-child");
+        const box = picker.getBoundingClientRect(), r = last.getBoundingClientRect();
+        return {
+          inside: box.top >= 0 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+          active: document.activeElement.getAttribute("aria-activedescendant") === last.id,
+          reachable: last.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+          scrolled: list.scrollTop > 0,
+        };
+      })()\`);
+      multi.afterPicker = (await measure()).left;
+      await shot(c.name + "-folders-end");
     }
     out[c.name] = { start, end, zoomed, multi };
   }
@@ -235,6 +255,11 @@ describe.runIf(browserAvailable())("bottom floats leave the wall's end and the d
   it("adds no scrolling to a wall that fits or is empty", () => {
     expect(results["library-few"].end.room).toBe(0);
     expect(results["library-empty"].end.room).toBe(0);
+  });
+  it.each(["library-min", "library-wide"])("End scrolls the folder list without moving the wall: %s", (name) => {
+    const { multi } = results[name];
+    expect(multi.picker).toEqual({ inside: true, active: true, reachable: true, scrolled: true });
+    expect(multi.afterPicker).toBe(multi.left);
   });
   it.each(VIEWER)("keeps both end labels inside the pane: $name", ({ name }) => {
     for (const tip of results[name].tips) {
