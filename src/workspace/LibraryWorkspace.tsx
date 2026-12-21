@@ -1,20 +1,20 @@
 import { TrashBarSlot } from "../library/TrashWall";
 import { isTrashScope } from "../library/trashScope";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useImportShortcut } from "./useImportShortcut";
-import { useInspectorFocus, WorkspaceDesk } from "./WorkspacePanes";
+import { useInspectorFocus, WorkspaceDesk, WorkspaceWall } from "./WorkspacePanes";
 import { useWorkspaceScope } from "./useWorkspaceScope";
 import { useFolderJump } from "./useFolderJump";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { type ImportControl } from "../library/ImportMenu";
 import { inspectorFloats, isNarrow } from "../shell/paneFit";
-import { PaneLayout, SlidingMain } from "../shell/WindowSheets";
+import { SlidingMain } from "../shell/WindowSheets";
 import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
-import { scopeKey, Wall, type WallHandle, type BrowserCard } from "../wall/Wall";
+import { scopeKey, type WallHandle, type BrowserCard } from "../wall/Wall";
 import { useWallExit } from "../wall/exit";
 import { useStackSetsSetting, viewedPage } from "../wall/imageSets";
 import { FrozenContext } from "./frozenConsumers";
@@ -42,11 +42,6 @@ import { wallRemover } from "../wall/removal";
 import { LibraryViewer } from "./LibraryViewer";
 import { WorkspaceTopbar } from "./WorkspaceTopbar";
 import type { WorkspaceProps } from "./workspaceProps";
-
-function WorkspaceWall(props: ComponentProps<typeof Wall>) {
-  const { inset, panelSlide } = useContext(PaneLayout)!;
-  return <Wall {...props} inset={inset} settle={panelSlide} />;
-}
 
 /** 同一工作区浏览已登记资料库。可写句柄的切换不改变浏览范围（ADR-0008）。 */
 export function LibraryWorkspace({
@@ -209,8 +204,7 @@ export function LibraryWorkspace({
     inspectorShown: inspectorShown && !previewing,
     onInspectorShown,
   });
-  const { selectionLibrary, selectedCards, inspected, panelIds, inspectorOpen, drag, toggleInspector, openSources } =
-    inspector;
+  const { inspectorOpen, drag, toggleInspector, openSources } = inspector;
   const restoreInspectorFocus = useInspectorFocus(inspector, appBody, host, inspectorFloating, hidden, viewerOpen);
 
   // 详情面板点文件夹（#519）。
@@ -255,6 +249,7 @@ export function LibraryWorkspace({
     root: appBody,
   });
 
+  // 图片墙的右键菜单与卡片快捷键（#102）。
   const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`;
   const wallExit = useWallExit({ host, wall, lensKey: `${wallViewKey}/${section}`, safe, viewerOpen, hidden });
   const {
@@ -440,20 +435,16 @@ export function LibraryWorkspace({
                       }
                 }
                 bar={wallFloatBar({
-                  frozen: choice.projection?.summary,
+                  inspector,
                   pinTarget: { loadedCards, selected, lastCard, wall, inGroups: section === "groups" },
-                  inspected,
                   hidden,
                   viewerOpen,
-                  selectionLibrary,
-                  panelIds,
                   scope,
                   selectionIsCurrent,
                   onClear: clearCurrentSelection,
                   reloadKey,
                   onError,
                   safe,
-                  selectedCards,
                   wallActions: choice.projection ? frozenActions : wallActions,
                   removeCards,
                   onUndo: wallExit.cancelAll,
