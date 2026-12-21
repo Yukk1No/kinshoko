@@ -84,26 +84,40 @@ impl Desk {
     /// locked, on another display or cannot fit, leave the entire desk alone.
     pub fn edge_layout(&self, group_id: &str, display: &LayoutDisplay) -> Option<EdgeLayout> {
         let group = self.group()?;
-        if group.id != group_id || !(2..=4).contains(&self.pins.len())
+        if group.id != group_id
+            || !(2..=4).contains(&self.pins.len())
             || !display.bounds.contains(&display.work)
-            || !display.scale.is_finite() || display.scale <= 0.0
+            || !display.scale.is_finite()
+            || display.scale <= 0.0
             || group.members.iter().filter(|m| m.pinned).count() != self.pins.len()
         {
             return None;
         }
         for (i, pin) in self.pins.iter().enumerate() {
             let member = pin.member.as_ref()?;
-            if pin.locked || pin.width == 0 || pin.height == 0
-                || !pin.placement.scale.is_finite() || pin.placement.scale <= 0.0
-                || !display.bounds.contains(&pin.rect()) || member.group_id != group_id
-                || !group.members.iter().any(|m| m.id == member.member_id && m.pinned)
-                || self.pins[..i].iter().any(|p| p.member == pin.member || p.id == pin.id)
+            if pin.locked
+                || pin.width == 0
+                || pin.height == 0
+                || !pin.placement.scale.is_finite()
+                || pin.placement.scale <= 0.0
+                || !display.bounds.contains(&pin.rect())
+                || member.group_id != group_id
+                || !group
+                    .members
+                    .iter()
+                    .any(|m| m.id == member.member_id && m.pinned)
+                || self.pins[..i]
+                    .iter()
+                    .any(|p| p.member == pin.member || p.id == pin.id)
             {
                 return None;
             }
         }
         let (left, right) = column(&self.pins, display)?;
-        let restore = self.layout.previous.as_ref()
+        let restore = self
+            .layout
+            .previous
+            .as_ref()
             .filter(|old| old.display == *display && old.arranged == self.pins)
             .map(|old| old.original.clone());
         Some(EdgeLayout {
@@ -111,7 +125,9 @@ impl Desk {
             revision: self.layout.revision,
             display: display.clone(),
             current: self.pins.clone(),
-            left, right, restore,
+            left,
+            right,
+            restore,
         })
     }
 
@@ -126,17 +142,23 @@ impl Desk {
         if self.edge_layout(offer.group_id(), display).as_ref() != Some(offer) {
             return Ok(false);
         }
-        let Some(next) = offer.targets(action) else { return Ok(false) };
+        let Some(next) = offer.targets(action) else {
+            return Ok(false);
+        };
         if next == self.pins {
             return Ok(false);
         }
         // First persist any pre-existing changes and pending capture copies. Then
         // atomically replace only this group's file, publishing in memory last.
         self.flush()?;
-        let Some(held) = self.on_desk.as_mut() else { return Ok(false) };
+        let Some(held) = self.on_desk.as_mut() else {
+            return Ok(false);
+        };
         let mut group = held.group.clone();
         for pin in &next {
-            let Some(at) = &pin.member else { return Ok(false) };
+            let Some(at) = &pin.member else {
+                return Ok(false);
+            };
             let Some(m) = group.members.iter_mut().find(|m| m.id == at.member_id) else {
                 return Ok(false);
             };
@@ -146,7 +168,9 @@ impl Desk {
         self.groups.write(&group)?;
         self.layout.invalidate();
         if action != LayoutAction::Restore {
-            let original = offer.restore.clone()
+            let original = offer
+                .restore
+                .clone()
                 .unwrap_or_else(|| self.pins.iter().map(|p| p.placement).collect());
             self.layout.previous = Some(Previous {
                 display: display.clone(),
@@ -170,7 +194,9 @@ fn column(pins: &[SavedPin], display: &LayoutDisplay) -> Option<(Vec<Placement>,
     let gap = px(10.0);
     let count = pins.len() as u32;
     let width = (work.width / 4).checked_sub(margin)?;
-    let space = work.height.checked_sub(2u32.checked_mul(margin)?)?
+    let space = work
+        .height
+        .checked_sub(2u32.checked_mul(margin)?)?
         .checked_sub((count - 1).checked_mul(gap)?)?;
     let height = space / count;
     let mut left = Vec::with_capacity(pins.len());
@@ -179,12 +205,21 @@ fn column(pins: &[SavedPin], display: &LayoutDisplay) -> Option<(Vec<Placement>,
         let mut pin = p.clone();
         pin.placement.scale = 1.0;
         let (w, h) = pin.exact_size();
-        pin.placement.scale = pin.clamp_scale((f64::from(width) / w).min(f64::from(height) / h).min(1.0));
+        // Persist a short decimal instead of a repeating ratio: 248/600 used to
+        // reopen one float step larger. Never round a fitted size out of its slot.
+        let fit = (f64::from(width) / w).min(f64::from(height) / h).min(1.0);
+        pin.placement.scale = pin.clamp_scale((fit * 1e9).floor() / 1e9);
         let (w, h) = pin.window_size();
-        if w > width || h > height { return None; }
+        if w > width || h > height {
+            return None;
+        }
         let row = margin + i as u32 * (height + gap) + (height - h) / 2;
         let y = work.y.checked_add_unsigned(row)?;
-        left.push(Placement { x: work.x.checked_add_unsigned(margin)?, y, ..pin.placement });
+        left.push(Placement {
+            x: work.x.checked_add_unsigned(margin)?,
+            y,
+            ..pin.placement
+        });
         right.push(Placement {
             x: work.x.checked_add_unsigned(work.width - margin - w)?,
             y,
