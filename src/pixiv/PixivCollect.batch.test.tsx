@@ -6,7 +6,7 @@ import { ToastProvider } from "../ui/Toast";
 import { PixivHome } from "./PixivHome";
 import type { PixivWork } from "../bindings/PixivWork";
 import { inspectWork } from "../test/pixiv";
-import { card, db, prepare, renderHome, setup } from "./PixivCollect.fixtures";
+import { card, confirmSave, db, prepare, renderHome, setup } from "./PixivCollect.fixtures";
 
 // 订阅页的双轨状态与多选批量处理（#733）：已收与 pixiv 收藏分开显示；批量按顺序做，说明做成、跳过与没做成的。
 
@@ -37,6 +37,7 @@ describe("应用内浏览的批量收藏与收图", () => {
     fireEvent.contextMenu(card(last));
     const menu = await screen.findByRole("menu", { name: /^已选/ });
     fireEvent.click(within(menu).getByRole("menuitem", { name: action }));
+    if (action !== "收进图库" && db.remembered) await confirmSave();
   }
 
   it("多选“收藏”一件接一件写 pixiv 收藏并收图；说明做成几件、哪几件没做成，不重试", async () => {

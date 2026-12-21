@@ -13,7 +13,7 @@ import { heartAction, type WorkReceipt, type WorkState } from "./workState";
 /**
  * 墙上的一件作品。卡片本身是共用墙的选项（单击选中、Enter 打开）；左下是图库（#730）：收齐了是一个圆形的勾（悬停时
  * 写收进了哪个库），收了几页是“✓ 已收页 / 总页”。右下是 pixiv 收藏：已收藏时实心心形一直在，点它就取消收藏（做完
- * 给带“撤销”的轻提示，收进图库的图不动）；没收藏时悬停才出现空心心形（#736）。已收藏但还有页没收时，悬停在心形左边
+ * 给带“撤销”的轻提示，收进图库的图不动）；没收藏时悬停才出现空心心形（#736）。还有页没收时，悬停在心形左边
  * 出现收图箭头。角上的按钮都是卡片的兄弟元素，不参与选择，也不进 Tab 顺序（键盘走右键菜单与详情面板）。
  */
 export const PixivWallCard = memo(function PixivWallCard({
@@ -66,7 +66,7 @@ export const PixivWallCard = memo(function PixivWallCard({
   // 收了几页、知道缺哪几页时是“补收其余 N 页”，只收缺的页；旧版多页记录不知道缺哪几页，按“收进图库”收全部。
   const rest = work.pageCount - state.collectedPages;
   const some = state.partial && rest > 0;
-  const arrow = onCollect && !busy && bookmarked && !animation && !allCollected;
+  const arrow = onCollect && !busy && !animation && !allCollected;
   const pending = feedback?.expired || feedback?.bookmarkPending(work.id) || false;
   const inset = stack?.inset ?? 0;
   const control = itemProps?.["data-wall-item"];
@@ -104,7 +104,7 @@ export const PixivWallCard = memo(function PixivWallCard({
         <CornerButton
           className="pw-arrow"
           control={control}
-          tip={some ? t("browse.collectRest", { count: rest }) : t("browse.collect")}
+          tip={some ? t("browse.collectRest", { count: rest }) : t("browse.localAction")}
           label={
             some
               ? t("browse.collectRestOf", { title: work.title, count: rest })
@@ -142,7 +142,7 @@ export const PixivWallCard = memo(function PixivWallCard({
           onClick={(e) => {
             if (e.detail > 1) return;
             if (action === "favorite") onCollect?.(work, { bookmark: true, from: cardBefore(e.currentTarget) });
-            else void feedback?.setBookmark(work, true);
+            else onCollect?.(work, { bookmark: "only" });
           }}
         >
           <Heart size={14} strokeWidth={2} trigger="parent" />

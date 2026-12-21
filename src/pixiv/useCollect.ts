@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { CollectSelection } from "../bindings/CollectSelection";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { SaveDestination } from "../bindings/SaveDestination";
+import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { errorText } from "../ipc";
 import type { MirrorSnapshot } from "../ipc/backendMirror";
 import { subscriptionCollect } from "../ipc/pixivBrowse";
@@ -19,6 +20,7 @@ import {
   ledgerSettled,
   reading,
 } from "./collectedLedger";
+import { collectSession, type SaveIntent, type SaveStep, saveSteps } from "./collectIntent";
 import { flyToLibrary } from "./flyToLibrary";
 import type { Feedback } from "./useFeedback";
 import { type BatchMode, type BatchOutcome, batchSteps, type WorkReceipt, workReceipt, workState } from "./workState";
@@ -42,15 +44,13 @@ export type CollectOptions = {
   missing?: boolean;
   choose?: boolean;
   again?: boolean;
-  bookmark?: boolean;
+  /** true 同时收图；only 只在 pixiv 收藏，不选保存目标。 */
+  bookmark?: true | "only";
   from?: Element | null;
 };
 
 /** 多选的批量处理：`choose` 时先选保存目标（“收到别处…”）。 */
 export type CollectManyOptions = { choose?: boolean };
-
-/** 等画师选保存目标的那一次：单件作品的收图（`batch` 为空），或几件作品的批量处理。 */
-type Asking = { works: PixivWork[]; options: CollectOptions; batch: BatchMode | null };
 
 function selection(work: PixivWork, options: CollectOptions, again: boolean): CollectSelection {
   if (options.pages) {
@@ -93,7 +93,10 @@ function project(keys: readonly string[], snapshots: readonly MirrorSnapshot<Led
  * 查看器共用。收图的回执只有数量，不当账本：写完只让含这件作品的页重读，重读落定才放下“正在收”。
  * 保存目标用这个入口上次亲手选的；第一次使用、记住的目标不在了或画师要换地方时先让画师选（`asking`）。
  */
-export function useCollect(feedback: Feedback | null = null) {
+export function useCollect(feedback: Feedback | null = null, status: SubscriptionStatus | null = null, safe = false) {
+  const session = collectSession(status, safe);
+  const active = useRef(session);
+  active.current = session;
   const { t } = useTranslation("subscriptions");
   const save = useSaveDestination();
   /** 各面墙交进来的页（键 → 交了几次）：同一页在两面墙上只读一份。 */
@@ -103,7 +106,13 @@ export function useCollect(feedback: Feedback | null = null) {
   const ledger = useMemo(() => project(keys, snapshots), [keys, snapshots]);
   const { collected, lookup } = ledger;
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  const [asking, setAsking] = useState<Asking | null>(null);
+  const [intent, setAsking] = useState<SaveIntent | null>(null);
+  const asking = intent?.session === session ? intent : null;
+  const pending = useRef(asking);
+  pending.current = asking;
+  useEffect(() => {
+    setAsking((pending) => (pending?.session === session ? pending : null));
+  }, [session]);
   /** 一次批量处理正在做：做完之前不再开始第二次，免得两条队列同时写 pixiv。 */
   const [batching, setBatching] = useState(false);
   const batchingRef = useRef(false);
@@ -179,25 +188,38 @@ export function useCollect(feedback: Feedback | null = null) {
   }, []);
 
   const run = useCallback(
-    async (work: PixivWork, destination: SaveDestination, options: CollectOptions) => {
-      if (writing.current.has(work.id)) return;
+    async (step: SaveStep, destination: SaveDestination | null, options: CollectOptions) => {
+      const { work, bookmark, collect } = step;
+      if (!session || writing.current.has(work.id) || active.current !== session) return;
       writing.current.add(work.id);
       setBusy((s) => new Set(s).add(work.id));
+      let bookmarkError: string | null = null;
+      let collectError: string | null = null;
       try {
-        // 选定了保存目标才写 pixiv 收藏：在对话框里取消时两样都不做。写失败另有说明，图照收。
-        if (options.bookmark && feedback && !feedback.bookmarked(work)) await feedback.setBookmark(work, true);
-        // 换了地方收（choose）时已收的页也再收一次：同一个资料库里字节相同的图只合并来源，并放进新选的文件夹。
-        const again = (options.again ?? false) || (options.choose ?? false);
-        const report = await subscriptionCollect(work, destination, selection(work, options, again));
-        if (report.skipped) toastRef.current?.show({ title: t("browse.animationSkipped"), tone: "info" });
-        else if (report.failed) toastRef.current?.error(t("browse.collectPartly", { count: report.failed }));
-        if (!report.skipped && report.collected > 0) flyToLibrary(options.from);
+        const fb = feedbackRef.current;
+        if (bookmark && fb && !fb.bookmarked(work)) {
+          const written = await fb.setBookmark(work, true, {
+            private: bookmark === "private",
+            quiet: true,
+            onError: (error) => {
+              bookmarkError = t("browse.bookmarkFailed", { error: errorText(error) });
+            },
+          });
+          if (!written) bookmarkError ??= t("browse.batchWriteBusy");
+        }
+        if (collect && destination && active.current === session) {
+          const again = !!(options.again || options.choose);
+          const report = await subscriptionCollect(work, destination, selection(work, options, again));
+          if (report.skipped) collectError = t("browse.animationSkipped");
+          else if (report.failed) collectError = t("browse.collectPartly", { count: report.failed });
+          if (!report.skipped && report.collected > 0) flyToLibrary(options.from);
+        }
       } catch (error) {
-        toastRef.current?.error(t("browse.collectFailed", { error: errorText(error) }));
+        collectError = t("browse.collectFailed", { error: errorText(error) });
       } finally {
         writing.current.delete(work.id);
         // 回执只有数量，不能当账本：让含这件作品的页重读，落定了才放下“正在收”。
-        await refresh([work.id]);
+        if (collect) await refresh([work.id]);
         if (mounted.current) {
           setBusy((s) => {
             const next = new Set(s);
@@ -206,8 +228,23 @@ export function useCollect(feedback: Feedback | null = null) {
           });
         }
       }
+      if (!bookmarkError && !collectError) return;
+      const reasons = [bookmarkError, collectError].filter(Boolean).join(t("browse.partJoin"));
+      if (bookmark && collect && (!bookmarkError || !collectError)) {
+        toastRef.current?.error(t(bookmarkError ? "browse.localSucceeded" : "browse.bookmarkSucceeded"), {
+          description: reasons,
+          action: {
+            label: t(bookmarkError ? "browse.retryBookmark" : "browse.retryCollect"),
+            onClick: () => {
+              if (!mounted.current || active.current !== session) return;
+              const retry = { work, bookmark: bookmarkError ? bookmark : null, collect: !!collectError };
+              setAsking({ steps: [retry], batch: null, session, options: { missing: !!collectError } });
+            },
+          },
+        });
+      } else toastRef.current?.error(reasons);
     },
-    [refresh, t, feedback],
+    [refresh, session, t],
   );
 
   const mark = useCallback((id: string, on: boolean) => {
@@ -225,19 +262,21 @@ export function useCollect(feedback: Feedback | null = null) {
    * 画师中途离开订阅页时队列照做完，全局轻提示仍在，免得已经接下的作品悄悄没做。
    */
   const runBatch = useCallback(
-    async (works: PixivWork[], destination: SaveDestination, mode: BatchMode, again = false) => {
+    async (plan: SaveStep[], destination: SaveDestination | null, mode: BatchMode, again = false) => {
       if (batchingRef.current) return;
       batchingRef.current = true;
       setBatching(true);
       const outcome: BatchOutcome = { mode, done: 0, skipped: 0, failed: [] };
       const reasons = new Map<string, string>();
       try {
-        for (const work of works) {
+        for (const item of plan) {
+          const { work } = item;
           const fb = feedbackRef.current;
           const state = workState(work, collectedRef.current.get(work.id), fb?.bookmarked(work) ?? work.bookmarked);
           const steps = batchSteps(mode, state, again);
-          const bookmark = steps.bookmark && !!fb;
-          if ((!bookmark && !steps.collect) || writing.current.has(work.id)) {
+          const bookmark = item.bookmark && steps.bookmark && fb && active.current === session;
+          const collect = item.collect && steps.collect && destination && active.current === session;
+          if ((!bookmark && !collect) || writing.current.has(work.id)) {
             outcome.skipped += 1;
             continue;
           }
@@ -248,6 +287,7 @@ export function useCollect(feedback: Feedback | null = null) {
           try {
             if (bookmark) {
               const written = await fb.setBookmark(work, true, {
+                private: item.bookmark === "private",
                 quiet: true,
                 onError: (error) => {
                   reason = errorText(error);
@@ -258,7 +298,7 @@ export function useCollect(feedback: Feedback | null = null) {
                 reason ??= t("browse.batchWriteBusy");
               }
             }
-            if (steps.collect) {
+            if (collect && destination && active.current === session) {
               const report = await subscriptionCollect(work, destination, { kind: "all", again });
               if (report.failed > 0) {
                 ok = false;
@@ -270,7 +310,7 @@ export function useCollect(feedback: Feedback | null = null) {
             reason ??= errorText(error);
           } finally {
             writing.current.delete(work.id);
-            await refresh([work.id]);
+            if (collect) await refresh([work.id]);
             if (mounted.current) mark(work.id, false);
           }
           if (ok) outcome.done += 1;
@@ -287,7 +327,7 @@ export function useCollect(feedback: Feedback | null = null) {
       if (summary.failed) toastRef.current?.error(summary.title, { description: summary.description });
       else toastRef.current?.show({ title: summary.title, tone: outcome.done ? "success" : "info" });
     },
-    [mark, refresh, t],
+    [mark, refresh, session, t],
   );
 
   const remembered = save.memory.pixivDestination;
@@ -295,37 +335,46 @@ export function useCollect(feedback: Feedback | null = null) {
 
   const collect = useCallback(
     (work: PixivWork, options: CollectOptions = {}) => {
-      if (!options.choose && usable && remembered) void run(work, remembered, options);
-      else setAsking({ works: [work], options, batch: null });
+      if (!session) return;
+      const steps = saveSteps([work], null, options, collectedRef.current, feedbackRef.current);
+      const step = steps[0];
+      if (!step.collect && !step.bookmark) return;
+      if (!step.bookmark && !options.choose && usable && remembered) void run(step, remembered, options);
+      else setAsking({ steps, options, batch: null, session });
     },
-    [run, remembered, usable],
+    [run, remembered, session, usable],
   );
 
-  /**
-   * 多选的“收藏”“收进图库”或“收到别处…”（`choose`）。保存目标在写任何东西之前定下；在对话框里取消时什么也不做。
-   * 换了地方收时同单件：已收的作品也再收一次。
-   */
   const collectMany = useCallback(
     (works: PixivWork[], mode: BatchMode, options: CollectManyOptions = {}) => {
-      if (!works.length || batchingRef.current) return;
-      if (!options.choose && usable && remembered) void runBatch(works, remembered, mode);
-      else setAsking({ works, options: { choose: options.choose }, batch: mode });
+      if (!session || !works.length || batchingRef.current) return;
+      const steps = saveSteps(works, mode, options, collectedRef.current, feedbackRef.current);
+      const local = steps.some((s) => s.collect);
+      if (steps.some((s) => s.bookmark) || (local && (options.choose || !usable))) {
+        setAsking({ steps, options, batch: mode, session });
+      } else void runBatch(steps, remembered, mode);
     },
-    [runBatch, remembered, usable],
+    [runBatch, remembered, session, usable],
   );
 
-  /** 画师在保存目标对话框里选定了：记住它，再收。批量处理在后台一件件做，对话框先关。 */
+  /** 位置记忆只决定本地去向。每次在 pixiv 新增收藏都要确认，确认前不做任何写入。 */
   const confirm = useCallback(
-    (destination: SaveDestination) => {
-      if (!asking) return Promise.resolve();
-      save.rememberPixiv(destination);
+    (destination: SaveDestination | null) => {
+      if (!asking || asking !== pending.current || asking.session !== active.current) return Promise.resolve();
+      pending.current = null;
+      setAsking(null);
+      if (
+        destination &&
+        (destination.libraryId !== remembered?.libraryId || destination.folderId !== remembered.folderId)
+      )
+        save.rememberPixiv(destination);
       if (asking.batch) {
-        void runBatch(asking.works, destination, asking.batch, asking.options.choose ?? false);
+        void runBatch(asking.steps, destination, asking.batch, asking.options.choose);
         return Promise.resolve();
       }
-      return run(asking.works[0], destination, asking.options);
+      return run(asking.steps[0], destination, asking.options);
     },
-    [asking, run, runBatch, save],
+    [asking, remembered, run, runBatch, save],
   );
 
   return {

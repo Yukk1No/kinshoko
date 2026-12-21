@@ -9,7 +9,7 @@ import { chooseOption } from "../test/select";
 import { ToastProvider } from "../ui/Toast";
 import { invalidateCollected } from "./collectedLedger";
 import { useCollect } from "./useCollect";
-import { card, db, prepare, received, renderHome, setup, work } from "./PixivCollect.fixtures";
+import { card, confirmSave, db, prepare, received, renderHome, setup, work } from "./PixivCollect.fixtures";
 import { viewer, viewerDock, viewerTitle } from "./PixivViewer.fixtures";
 
 // 应用内浏览的收图（#461 第 3 步）：已收标记、单击就收、第一次先选保存目标、看全图时只收这一页。
@@ -39,7 +39,7 @@ describe("应用内浏览的收图", () => {
     await new Promise((r) => setTimeout(r, 0));
     fireEvent.click(within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name: "榜单" }));
     await screen.findByRole("option", { name: "作品2，画师" });
-    fireEvent.click(screen.getByRole("button", { name: "在 pixiv 收藏并收图“作品2”" }));
+    fireEvent.click(screen.getByRole("button", { name: "收进图库“作品2”" }));
     await waitFor(() => expect(within(card("作品2，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     fireEvent.click(within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name: "新作" }));
     expect(within(card("作品2，画师")).getByRole("img", { name: "已收" })).toBeTruthy();
@@ -48,7 +48,7 @@ describe("应用内浏览的收图", () => {
   it("记得这个入口上次选的保存目标时，点一次就收进去", async () => {
     setup({ libraryId: "L", folderId: "F" });
     renderHome();
-    const collect = await screen.findByRole("button", { name: "在 pixiv 收藏并收图“作品2”" });
+    const collect = await screen.findByRole("button", { name: "收进图库“作品2”" });
     await waitFor(() => expect(db.fake.calls("save_memory").length).toBeGreaterThan(0));
     // 等资料库列表读进来，记住的目标才能用。
     await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
@@ -64,7 +64,7 @@ describe("应用内浏览的收图", () => {
   it("第一次收图时先选保存目标，之后记住它", async () => {
     setup(null);
     renderHome();
-    fireEvent.click(await screen.findByRole("button", { name: "在 pixiv 收藏并收图“作品2”" }));
+    fireEvent.click(await screen.findByRole("button", { name: "收进图库“作品2”" }));
     const dialog = await screen.findByRole("dialog", { name: "收进哪里" });
     await chooseOption(within(dialog).getByRole("combobox", { name: "图库" }), /参考库/);
     fireEvent.click(within(dialog).getByRole("button", { name: "收进图库" }));
@@ -127,6 +127,7 @@ describe("应用内浏览的收图", () => {
     await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
     await new Promise((r) => setTimeout(r, 0));
     fireEvent.click(collect);
+    await confirmSave();
     expect(await screen.findByText(/无法收进图库/)).toBeTruthy();
     expect(document.querySelectorAll('.k-toast[data-tone="error"]')).toHaveLength(1);
     expect(document.querySelector(".pw-status")).toBeNull();
@@ -137,7 +138,7 @@ describe("应用内浏览的收图", () => {
     expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
   });
 
-  it("“收藏”一次就写 pixiv 收藏并收进图库；R-18 作品收成非公开", async () => {
+  it("确认后写 pixiv 收藏并收图，R-18 作品非公开", async () => {
     setup({ libraryId: "L", folderId: null });
     db.fake.on("subscription_browse", (args) =>
       args.feed.kind === "following"
@@ -149,8 +150,10 @@ describe("应用内浏览的收图", () => {
     await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
     await new Promise((r) => setTimeout(r, 0));
     fireEvent.click(screen.getByRole("button", { name: "在 pixiv 收藏并收图“作品2”" }));
+    await confirmSave();
     await waitFor(() => expect(within(card("作品2，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     fireEvent.click(screen.getByRole("button", { name: "在 pixiv 收藏并收图“作品5”" }));
+    await confirmSave("在 pixiv 非公开收藏并收图");
     await waitFor(() => expect(within(card("作品5，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     expect(db.fake.calls("subscription_set_bookmark").map((c) => c.args)).toEqual([
       { illustId: "2", on: true, private: false },

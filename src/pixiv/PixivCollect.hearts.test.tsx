@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { act, renderHook, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useFeedback } from "./useFeedback";
 import { inspectWork } from "../test/pixiv";
-import { card, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
+import { card, confirmSave, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
 
 // 勾形与心形（#736）：勾形只说收进了图库，心形只说 pixiv 收藏或收藏动作。四种组合下卡片与详情面板的状态、
 // 按钮名称和点下去写的东西都分开。
@@ -70,6 +70,7 @@ describe("卡片上的勾形与心形", () => {
     quadrants();
     await waitFor(() => expect(heartButton("作品2")?.getAttribute("aria-label")).toBe("在 pixiv 收藏“作品2”"));
     fireEvent.click(heartButton("作品2") as HTMLElement);
+    await confirmSave("在 pixiv 公开收藏");
     await waitFor(() => expect(heartState("作品2，画师")).toBeTruthy());
     expect(db.fake.calls("subscription_set_bookmark")[0].args).toEqual({ illustId: "2", on: true, private: false });
     expect(db.fake.calls("subscription_collect")).toHaveLength(0);
@@ -131,6 +132,7 @@ describe("详情面板的按钮层级", () => {
     await waitFor(() => expect(checkState("作品2，画师")).toBeTruthy());
     const panel = await inspectWork("作品2，画师");
     fireEvent.click(within(panel).getByRole("button", { name: "在 pixiv 收藏" }));
+    await confirmSave("在 pixiv 公开收藏");
     await waitFor(() => expect(within(panel).getByRole("button", { name: "取消 pixiv 收藏" })).toBeTruthy());
     expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
     expect(db.fake.calls("subscription_collect")).toHaveLength(0);
@@ -147,12 +149,14 @@ it("未收作品在侧栏收藏、取消、从墙上再收藏都只写 pixiv，�
     fireEvent.click(button, { detail });
   };
   await click("在 pixiv 收藏");
+  await confirmSave("在 pixiv 公开收藏");
   await click("取消 pixiv 收藏", 2);
   expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
   await click("取消 pixiv 收藏");
   const again = await screen.findByRole("button", { name: "在 pixiv 收藏“作品1”" });
   await waitFor(() => expect(again).toHaveProperty("disabled", false));
   fireEvent.click(again);
+  await confirmSave("在 pixiv 公开收藏");
   await panel.findByRole("button", { name: "取消 pixiv 收藏" });
   expect(db.fake.calls("subscription_set_bookmark").map((c) => c.args.on)).toEqual([true, false, true]);
   expect(db.fake.calls("subscription_collect")).toHaveLength(0);
@@ -225,9 +229,11 @@ it("联动时收藏失败仍保留已收的图库记录，重试只写 pixiv", a
   const panel = within(await inspectWork("作品2，画师"));
   await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
   fireEvent.click(panel.getByRole("button", { name: "在 pixiv 收藏并收图" }));
+  await confirmSave();
   expect(await panel.findByText("已收")).toBeTruthy();
   db.fake.on("subscription_set_bookmark", null);
   fireEvent.click(panel.getByRole("button", { name: "在 pixiv 收藏" }));
+  await confirmSave("在 pixiv 公开收藏");
   await panel.findByRole("button", { name: "取消 pixiv 收藏" });
   expect(db.fake.calls("subscription_collect")).toHaveLength(1);
   expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(2);
@@ -256,6 +262,7 @@ describe("取消收藏", () => {
       throw { code: "subscriptionSource", reason: { code: "network" } };
     });
     fireEvent.click(within(band).getByRole("button", { name: "在 pixiv 收藏" }));
+    await confirmSave("在 pixiv 公开收藏");
     expect(await screen.findByText(/无法加入 pixiv 收藏/)).toBeTruthy();
     expect(document.querySelectorAll('.k-toast[data-tone="error"]')).toHaveLength(1);
     expect(document.querySelector(".pw-status")).toBeNull();

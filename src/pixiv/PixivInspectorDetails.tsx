@@ -92,7 +92,7 @@ export function WorkDetails({
         )}
       </WorkHeading>
       <div className="pw-insp-task" aria-busy={busy || bookmarking}>
-        <BookmarkRow work={work} busy={busy} />
+        <BookmarkRow work={work} busy={busy} collecting={collecting} />
         <div className="pw-insp-row">
           <span>{t("browse.libraryLabel")}</span>
           {state.animation ? (
@@ -199,7 +199,17 @@ function AddButton({
   );
 }
 
-function BookmarkRow({ work, busy, whole = false }: { work: PixivWork; busy: boolean; whole?: boolean }) {
+function BookmarkRow({
+  work,
+  busy,
+  whole = false,
+  collecting,
+}: {
+  work: PixivWork;
+  busy: boolean;
+  whole?: boolean;
+  collecting: Collecting;
+}) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
   const on = feedback?.bookmarked(work) ?? work.bookmarked;
@@ -226,7 +236,7 @@ function BookmarkRow({ work, busy, whole = false }: { work: PixivWork; busy: boo
             onClick={(e) => {
               if (e.detail > 1) return;
               if (on) void feedback.unbookmark(work);
-              else void feedback.setBookmark(work, true);
+              else collecting.collect(work, { bookmark: "only" });
             }}
           >
             <Heart className={on ? "pw-heart-filled" : undefined} size={19} trigger="none" aria-hidden="true" />
@@ -403,7 +413,7 @@ export function PageDetails({
         </Menu.Root>
       </WorkHeading>
       <div className="pw-insp-task" aria-busy={busy}>
-        <BookmarkRow work={work} busy={busy} whole />
+        <BookmarkRow work={work} busy={busy} collecting={collecting} whole />
         <div className="pw-insp-row">
           <span>
             <span>{t("browse.libraryLabel")}</span>

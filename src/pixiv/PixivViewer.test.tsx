@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { status } from "../subscriptions/subscriptions.fixtures";
 import { ToastProvider } from "../ui/Toast";
-import { card, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
+import { card, confirmSave, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
 import { PixivHome } from "./PixivHome";
 import { SubscriptionsMain } from "./SubscriptionsMain";
 import { ORIGINAL_DWELL_MS } from "./pixivViewerSource";
@@ -107,6 +107,7 @@ describe("订阅页查看器的 Dock", () => {
     await open("作品1，画师");
     await waitFor(() => expect(db.fake.calls("save_memory").length).toBeGreaterThan(0));
     fireEvent.click(within(viewerDock()).getByRole("button", { name: "在 pixiv 收藏并收图" }));
+    await confirmSave();
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
     await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1));
     expect(db.fake.calls("subscription_set_bookmark")[0].args).toMatchObject({ on: true });

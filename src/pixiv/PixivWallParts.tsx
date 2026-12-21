@@ -377,7 +377,7 @@ function SingleWorkMenu({
       "favorite",
       bookmarkOnly ? t("browse.bookmark") : t("browse.favoriteAndCollect"),
       icon(Heart),
-      (x) => (bookmarkOnly ? void feedback?.setBookmark(x.work, true) : x.collect({ bookmark: true })),
+      (x) => x.collect({ bookmark: bookmarkOnly ? "only" : true }),
       {
         group: "collect",
         when: (x) => bookmarkOnly || (heart === "favorite" && x.collectable),
