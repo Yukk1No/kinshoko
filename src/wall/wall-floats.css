@@ -416,6 +416,12 @@
   background: var(--hover);
 }
 
+/* 指针经过不会改变回车的目标。把它留在行内，滚到首末行也看得到。 */
+.selection-folder-picker .k-option[data-highlighted] {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
 /* 图片墙很窄时（selectionBarCompact）：读数只写“N 张”，让出宽度。 */
 .selbar-float .k-dock.is-compact .k-dock-readout {
   min-width: 0;

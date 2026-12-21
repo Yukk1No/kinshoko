@@ -20,8 +20,10 @@ export function SelectionFolderPicker({
 }) {
   const { t } = useTranslation("inspector", { keyPrefix: "selection" });
   const input = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState("");
-  const needle = query.trim().toLocaleLowerCase();
+  // 只有刚输入时就唯一的匹配才默认高亮。目录重读后缩到一条，不能接走原来的回车。
+  const tree = JSON.stringify(folders);
+  const [query, setQuery] = useState({ value: "", tree });
+  const needle = query.value.trim().toLocaleLowerCase();
   const options = folders
     .filter((f) => f.path.toLocaleLowerCase().includes(needle))
     .map((f) => ({
@@ -61,10 +63,10 @@ export function SelectionFolderPicker({
               placeholder={t("findFolder")}
               leading={<Search size={16} strokeWidth={1.75} trigger="none" aria-hidden="true" />}
               inputRef={input}
-              value={query}
-              onValueChange={setQuery}
+              value={query.value}
+              onValueChange={(value) => setQuery({ value, tree })}
               options={options}
-              autoHighlight={!!needle && options.length === 1}
+              autoHighlight={!!needle && query.tree === tree && options.length === 1}
               empty={t("folderNotFound")}
               onKeyDown={(event) => {
                 if (escapeKey(event)) onClose(true);
