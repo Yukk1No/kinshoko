@@ -135,7 +135,7 @@ function CommonTags({
                 ))}
               </span>
               <span className="smart-folder-tag-name">{tag.name}</span>{" "}
-              <span className="smart-folder-tag-count">{t("tagCount", { count })}</span>
+              <span className="k-description smart-folder-tag-count">{t("tagCount", { count })}</span>
             </button>
           </li>
         ))}
@@ -213,7 +213,9 @@ export function SmartFolderOutcome({
                 ? t("nowChange", { before: before.value!.total, count })
                 : t("nowCount", { place: placeName, count })}
           </dd>
-          {remaining > 0 && <dd className="smart-folder-fact-more">{t("tagging", { count: remaining })}</dd>}
+          {remaining > 0 && (
+            <dd className="k-description smart-folder-fact-more">{t("tagging", { count: remaining })}</dd>
+          )}
         </div>
         <div>
           <dt className="k-section-label">{t("later")}</dt>
