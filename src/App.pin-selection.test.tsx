@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import { backend, clean, library, selectionBar, sent } from "./App.fixtures";
+import { card as sourceCard } from "./App.folder-directory.fixtures";
 import { frozenFixture } from "./workspace/frozenSelection.fixtures";
 import { workspaceCard } from "./test/workspacePage";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
@@ -53,6 +54,44 @@ it("浮条从最后聚焦的卡片钉起，跨图库与 P 选用相同的来源�
   fireEvent.keyDown(last, { key: "p" });
   await waitFor(() => expect(sent("pin_reference")).toEqual([...expected, ...expected]));
   expect(sent("edit")).toEqual([]);
+});
+
+it("换搜索后同一格改从另一个图库展示，钉住新来源，保留当前参考组", async () => {
+  const fake = await show([sourceCard("shared", "L1", "first"), image("old")]);
+  fireEvent.click(button(/^钉住 2 张/));
+  await waitFor(() => expect(sent("pin_reference")).toHaveLength(2));
+  fake.on("desk_reference_groups", desk("current"));
+  await act(() => emit("state-changed", { topics: ["reference-groups"] }));
+
+  fake.on("workspace_browse", {
+    cards: [sourceCard("shared", "L2", "second"), image("new")],
+    total: 2,
+    nextCursor: null,
+    status: { revision: "fixture-0", libraries: [] },
+  });
+  const box = screen.getByRole("combobox", { name: "查找参考图" });
+  fireEvent.change(box, { target: { value: "雨伞" } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await waitFor(() => expect(card("new")).toBeTruthy());
+  expect(sent("workspace_browse").at(-1)).toMatchObject({
+    query: { conditions: { conditions: [{ any: [{ text: "雨伞" }] }] } },
+  });
+  fireEvent.click(card("shared"));
+  fireEvent.click(card("new"), { ctrlKey: true });
+  const pin = button(/^钉住 2 张/);
+  act(() => pin.focus());
+  expect(await screen.findByText("加入当前参考组")).toBeTruthy();
+  fireEvent.click(pin);
+  await waitFor(() =>
+    expect(sent("pin_reference")).toMatchObject([
+      { libraryId: "L1", imageId: "first" },
+      { libraryId: "L1", imageId: "old" },
+      { libraryId: "L2", imageId: "second" },
+      { libraryId: "L1", imageId: "new" },
+    ]),
+  );
+  expect(sent("new_reference_desk")).toEqual([]);
+  expect(sent("switch_reference_group")).toEqual([]);
 });
 
 it("文件夹侧栏下参考组重读失败只报一次，放下旧去向", async () => {
