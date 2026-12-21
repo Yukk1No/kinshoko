@@ -151,9 +151,11 @@ impl Workspace {
         builtin: &BuiltinApproxTable,
     ) -> Result<Vec<Candidate>, CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
-        Ok(self
+        let mut hits = self
             .candidate_search(&snapshot, safe, builtin)
-            .candidates(text, lang, limit))
+            .candidates(text, lang, limit);
+        describe_candidates(&snapshot, safe, &mut hits);
+        Ok(hits)
     }
     fn candidate_search(
         &mut self,

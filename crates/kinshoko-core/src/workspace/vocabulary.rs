@@ -3,6 +3,8 @@ use super::*;
 
 mod projection;
 pub(super) use projection::project_catalog;
+mod candidates;
+pub(super) use candidates::describe_candidates;
 mod count;
 mod dense;
 pub(super) use count::merged_tags;

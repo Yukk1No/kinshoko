@@ -7,6 +7,8 @@ const search: Translation<typeof zh> = {
   findText: "Search for “{{text}}”",
   ratingVia: "alias",
   tagVia: "alias",
+  originalName: "Original name {{name}}",
+  matchingLibraries: "Library {{names}}",
   ratingMark: "Rating",
   r18: "R18",
   conditions: "Search conditions",

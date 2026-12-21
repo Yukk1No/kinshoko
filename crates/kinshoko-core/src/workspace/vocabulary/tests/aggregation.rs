@@ -1,4 +1,5 @@
 //! 词表聚合：列出每张图（#147 S24 以前的做法）与按 `tag_usage` 直方图计数、只列出重复原图的结果相同。
+use super::super::candidates::{describe_homonyms, homonyms};
 use super::*;
 use crate::library::provider::{ProviderTags, TagFacts};
 use crate::library::{ContentRating, SafeModeScope};
@@ -285,6 +286,59 @@ fn dense_aggregation_matches_the_set_aggregation() {
     assert_eq!(count(true, "c-cat"), None);
     // 只在回收站的图上的标签不列出。
     assert_eq!(count(false, "c-unused"), None);
+}
+
+#[test]
+fn homonyms_use_only_live_visible_mappings_without_changing_counts() {
+    let (mut catalog, mut libraries, hidden) = aggregation_fixture();
+    for tag in &mut catalog.tags[..2] {
+        tag.names = vec![name("en", "same")];
+    }
+    // s4 is sealed. b-only is trashed. Neither may supply a name in safe mode.
+    catalog.mappings.push(mapping(
+        "library-b",
+        "secret",
+        "c-blue",
+        vec![name("en", "hidden")],
+    ));
+    catalog.mappings[6] = mapping("library-b", "b-only", "c-blue", vec![name("en", "trash")]);
+    libraries[1].vocabulary.tags.push(legacy("secret"));
+    libraries[1].rows[2].tags.push("secret".into());
+    // Only s4 contributes to blue in B. Sky still has matches in both libraries.
+    libraries[1].rows[0].tags.retain(|id| id != "b-blue");
+    let held = counted(&catalog, &libraries, false);
+    let sources = sources(&libraries, &held);
+    let seals = |sha: &str| hidden.contains(sha);
+    for safe in [true, false] {
+        let lens = Lens::new(safe, SCOPE, &seals);
+        let vocabulary = local_vocabulary(aggregate_by_sets(&catalog, &sources, &lens));
+        let search = Search::new(&vocabulary, &BuiltinApproxTable::from_pairs(0, []));
+        let mut hits = search.candidates("same", "en", 8);
+        assert_eq!(hits.len(), 2);
+        assert!(homonyms(&hits[..1]).is_empty());
+        let wanted = homonyms(&hits);
+        describe_homonyms(
+            &mut hits,
+            &wanted,
+            &catalog,
+            sources.iter().map(|s| (s, s.library)),
+            &lens,
+        );
+        let blue = hits.iter().find(|c| c.tag.id == "c-blue").unwrap();
+        let sky = hits.iter().find(|c| c.tag.id == "c-sky").unwrap();
+        assert_eq!(blue.count, if safe { 3 } else { 4 });
+        assert_eq!(blue.count, sky.count);
+        assert_eq!(sky.library_names, ["library-a", "library-b"]);
+        assert_eq!(sky.source_names, ["sky"]);
+        if safe {
+            assert_eq!(blue.library_names, ["library-a"]);
+            assert_eq!(blue.source_names, ["蓝"]);
+        } else {
+            assert_eq!(blue.library_names, ["library-a", "library-b"]);
+            assert!(blue.source_names.iter().any(|name| name == "hidden"));
+        }
+        assert!(!blue.source_names.iter().any(|name| name == "trash"));
+    }
 }
 
 /// 线性同余的伪随机数，测试可重现。
