@@ -359,12 +359,18 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
     [runBatch, remembered, session, usable],
   );
 
+  /** 取消和确认都立即作废这次请求，不能等到下一次渲染才挡住迟到的回调。 */
+  const dismiss = useCallback(() => {
+    if (!mounted.current || !asking || asking !== pending.current || asking.session !== active.current) return false;
+    pending.current = null;
+    setAsking(null);
+    return true;
+  }, [asking]);
+
   /** 位置记忆只决定本地去向。每次在 pixiv 新增收藏都要确认，确认前不做任何写入。 */
   const confirm = useCallback(
     (destination: SaveDestination | null) => {
-      if (!asking || asking !== pending.current || asking.session !== active.current) return Promise.resolve();
-      pending.current = null;
-      setAsking(null);
+      if (!asking || !dismiss()) return Promise.resolve();
       if (
         destination &&
         (destination.libraryId !== remembered?.libraryId || destination.folderId !== remembered.folderId)
@@ -376,7 +382,7 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
       }
       return run(asking.steps[0], destination, asking.options);
     },
-    [asking, remembered, run, runBatch, save],
+    [asking, dismiss, remembered, run, runBatch, save],
   );
 
   return {
@@ -389,7 +395,7 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
     batching,
     asking,
     confirm,
-    cancel: () => setAsking(null),
+    cancel: dismiss,
     remembered: save.memory.pixivDestination,
   };
 }

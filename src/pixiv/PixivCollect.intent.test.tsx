@@ -18,9 +18,9 @@ async function ready() {
 }
 
 function noWrites() {
-  expect(db.fake.calls("remember_pixiv_destination")).toHaveLength(0);
-  expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(0);
-  expect(db.fake.calls("subscription_collect")).toHaveLength(0);
+  const writes = ["remember_pixiv_destination", "subscription_set_bookmark", "subscription_collect"];
+  const commands = db.fake.calls().map(({ command }) => command);
+  expect(commands.filter((command) => writes.includes(command))).toEqual([]);
 }
 
 describe("收图与 pixiv 收藏的决定分开", () => {
@@ -124,6 +124,22 @@ describe("收图与 pixiv 收藏的决定分开", () => {
     expect(db.fake.calls("subscription_collect")).toHaveLength(1);
   });
 
+  it.each(["取消", "卸载"])("%s后立即作废确认，即使旧回调在同一轮里迟到也不写入", async (action) => {
+    setup(null);
+    const { result, unmount } = renderHook(() => useCollect(useFeedback(), status()), {
+      wrapper: ({ children }) => <SaveDestinationProvider safe={false}>{children}</SaveDestinationProvider>,
+    });
+    act(() => result.current.collect(work("2"), { bookmark: true }));
+    expect(result.current.asking).toBeTruthy();
+    const { cancel, confirm } = result.current;
+    await act(async () => {
+      if (action === "取消") cancel();
+      else unmount();
+      await confirm(destination);
+    });
+    noWrites();
+  });
+
   it("登录过期后丢掉待确认的请求，旧的确认函数也失效", async () => {
     setup(destination);
     const { result, rerender } = renderHook((current) => useCollect(useFeedback(), current), {
@@ -141,7 +157,7 @@ describe("收图与 pixiv 收藏的决定分开", () => {
     noWrites();
   });
 
-  it("批量把公开、非公开、只收图分开数，取消不写入", async () => {
+  it.each(["取消", "确认"])("批量把公开、非公开、只收图分开数，%s时按每件作品的决定执行", async (action) => {
     setup(destination);
     db.fake.on("subscription_browse", () => ({
       works: [work("1"), work("2", { explicit: true }), work("3", { bookmarked: true })],
@@ -156,8 +172,21 @@ describe("收图与 pixiv 收藏的决定分开", () => {
     expect(dialog.getByText(/公开收藏 1 件.*非公开收藏 1 件/)).toBeTruthy();
     expect(dialog.getByText(/收进图库 2 件/)).toBeTruthy();
     noWrites();
-    fireEvent.click(dialog.getByRole("button", { name: "取消" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    noWrites();
+    if (action === "取消") {
+      fireEvent.click(dialog.getByRole("button", { name: "取消" }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      noWrites();
+      return;
+    }
+    await confirmSave("在 pixiv 收藏并收图");
+    await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(2));
+    expect(db.fake.calls("subscription_set_bookmark").map(({ args }) => args)).toEqual([
+      { illustId: "1", on: true, private: false },
+      { illustId: "2", on: true, private: true },
+    ]);
+    expect(db.fake.calls("subscription_collect").map(({ args }) => args)).toMatchObject([
+      { work: { id: "2" }, destination },
+      { work: { id: "3" }, destination },
+    ]);
   });
 });
