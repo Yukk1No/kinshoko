@@ -9,7 +9,7 @@ if(params.get('night'))document.documentElement.dataset.theme='dark';
 const names=['雨伞','侧脸','眼睛','暮色','发饰','春山','桥边','月光'], cards=Array.from({length:count},(_,i)=>({id:'img'+(i+1),width:480,height:600,adult:false,thumbnail:'L1/img'+(i+1)+'/256'}));
 const folderNames=['本期草图','动态','头发','眼睛','表情','手部','衣饰','鞋靴','饰物','花草','水面','林间','山石','夜景','巷口','建筑','窗格','室内','餐桌','器物','市集','雪景','原野','春日','配色','晴天','远景','人物','雨天','夏日','道具','笔刷','版式','后期'];
 const makeFolder=(name,i)=>({name,id:'F'+i,count:i===0?count:i===1?2:0,children:[]});
-let folders=folderNames.slice(0,Number(params.get('folders')||31)).map(makeFolder);
+let folders=Array.from({length:Number(params.get('folders')||31)},(_,i)=>makeFolder(folderNames[i]??('画稿 '+i),i<50?i:i+100));
 for(const [k,j] of [[3,1],[27,2],[28,3]])if(folders[k])folders[k].children=[makeFolder('练习',50+j)];
 if(scene==='welcome'){Object.assign(library,{name:'我的参考',root:'D:\\参考\\我的参考'})}
 const owner={...library,name:scene==='welcome'?library.name:'插画参考'}, fullName=id=>names[(+id.slice(3)-1)%8]+' · '+id.slice(3)+'.png';
@@ -67,6 +67,7 @@ window.__TAURI_INTERNALS__.convertFileSrc=(path,protocol)=>location.origin+'/art
 const real=window.__TAURI_INTERNALS__.invoke;
 window.__TAURI_INTERNALS__.invoke=async(cmd,args,...rest)=>{try{return await real(cmd,args,...rest)}catch(e){if(String(e).includes('fake backend: no reply'))window.misses.push(cmd);throw e}};
 await import('./src/main');
+
 
 
 
