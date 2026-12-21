@@ -234,7 +234,7 @@ describe("参考组面板：活动卡片", () => {
   it("只显示位置说明，点全部钉上才恢复已关闭的成员", async () => {
     members = [member("m1", { pinned: false }), member("m2", { pinned: false })];
     await show(lists({ recent: [hair] }));
-    expect(within(card()).getByText("按上次的位置和大小钉回。")).toBeTruthy();
+    expect(within(card()).getByText("按上次的位置和大小钉住。")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "排布钉图" })).toBeNull();
     expect(ipc.repinAll).not.toHaveBeenCalled();
     fireEvent.click(within(card()).getByRole("button", { name: "全部钉上" }));
@@ -242,7 +242,7 @@ describe("参考组面板：活动卡片", () => {
     expect(ipc.repinAll).toHaveBeenCalledExactlyOnceWith("g1");
   });
 
-  it("全部钉着：卡头实心点、不写张数，没有已关闭的凹槽和钉回或移出按钮", async () => {
+  it("全部钉着：卡头实心点、不写张数，没有已关闭的凹槽和全部钉上或移出按钮", async () => {
     members = [member("m1"), member("m2")];
     await show(lists({ recent: [hair] }));
     expect(idle()).toBe(false);
