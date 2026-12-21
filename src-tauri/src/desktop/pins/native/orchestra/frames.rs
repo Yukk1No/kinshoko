@@ -132,9 +132,15 @@ pub struct View {
 
 impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     #[cfg(windows)]
-    pub fn layout_owner(&self, id: &str, owner: &std::sync::Weak<std::sync::atomic::AtomicBool>) -> bool {
+    pub fn layout_owner(
+        &self,
+        id: &str,
+        owner: &std::sync::Weak<std::sync::atomic::AtomicBool>,
+    ) -> bool {
         self.owners.get(id).is_some_and(|live| live.ptr_eq(owner))
-            && owner.upgrade().is_some_and(|cancel| !cancel.load(std::sync::atomic::Ordering::Acquire))
+            && owner
+                .upgrade()
+                .is_some_and(|cancel| !cancel.load(std::sync::atomic::Ordering::Acquire))
     }
 
     /// Only a settled, visible frame can take part in desk placement. The target
@@ -163,11 +169,14 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     /// Check the entire batch before moving any window. A queued gesture can
     /// have changed the native pin before its writeback reaches the desk.
     pub fn place_layout(&mut self, before: &[SavedPin], next: &[SavedPin], now: Instant) -> bool {
-        if before.len() != next.len() || !before.iter().zip(next).all(|(from, to)| {
-            from.id == to.id && self.id_of(&from.id).is_some_and(|id| {
-                self.layout_ready(id) && self.pins[&id].pin == *from
+        if before.len() != next.len()
+            || !before.iter().zip(next).all(|(from, to)| {
+                from.id == to.id
+                    && self
+                        .id_of(&from.id)
+                        .is_some_and(|id| self.layout_ready(id) && self.pins[&id].pin == *from)
             })
-        }) {
+        {
             return false;
         }
         self.recover_layout(before, next, now);
@@ -179,10 +188,16 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     /// appearance, including any veil added since this operation began.
     pub fn recover_layout(&mut self, from: &[SavedPin], to: &[SavedPin], now: Instant) {
         for (expected, dest) in from.iter().zip(to) {
-            let Some(id) = self.id_of(&expected.id) else { continue };
+            let Some(id) = self.id_of(&expected.id) else {
+                continue;
+            };
             let Some(live) = self.live(id) else { continue };
-            if live.pin != *expected || live.gesture.is_some() || live.tucked
-                || live.click_through || live.pin.locked || dest.id != expected.id
+            if live.pin != *expected
+                || live.gesture.is_some()
+                || live.tucked
+                || live.click_through
+                || live.pin.locked
+                || dest.id != expected.id
             {
                 continue;
             }

@@ -7,12 +7,24 @@ import { onBackendEvent, type Unlisten as UnlistenFn } from "./stateEvents";
 import type { GatePlan } from "../bindings/GatePlan";
 import type { PinGate } from "../bindings/PinGate";
 import type { DeletedGroup } from "../bindings/DeletedGroup";
+import type { DeskLayoutPreview } from "../bindings/DeskLayoutPreview";
+import type { DeskLayoutResult } from "../bindings/DeskLayoutResult";
+import type { LayoutAction } from "../bindings/LayoutAction";
 import type { DeskLists } from "../bindings/DeskLists";
 import type { GroupSummary } from "../bindings/GroupSummary";
 import type { ReferenceGroup } from "../bindings/ReferenceGroup";
 import type { ReferenceGroupView } from "../bindings/ReferenceGroupView";
 import { testPick } from "./plugins";
 import { THUMBNAIL_MAX_WIDTH, THUMBNAIL_PIPELINE, thumbnailTier } from "../wall/thumbnailTier";
+
+/** 只读取当前组在一块屏幕内的相对位置。提交时只传本次预览的凭据与选择。 */
+export function previewDeskLayout(groupId: string): Promise<DeskLayoutPreview | null> {
+  return commands.pins.previewDeskLayout({ groupId });
+}
+
+export function placeDeskLayout(groupId: string, token: string, action: LayoutAction): Promise<DeskLayoutResult> {
+  return commands.pins.placeDeskLayout({ groupId, token, action });
+}
 
 /** 本设备的参考组，最近保存的在前；读不懂的文件也列出（`problem`）。 */
 export function referenceGroups(): Promise<GroupSummary[]> {

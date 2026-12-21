@@ -39,7 +39,12 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 pub(super) fn pin_window_at(handle: isize, expected: kinshoko_core::desktop::ScreenRect) -> bool {
     let hwnd = handle as HWND;
     let mut process = 0;
-    let mut rect = RECT { left: 0, top: 0, right: 0, bottom: 0 };
+    let mut rect = RECT {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
     // SAFETY: the two outputs are local buffers. A destroyed or recycled
     // window must not confirm a placement for this process.
     unsafe {

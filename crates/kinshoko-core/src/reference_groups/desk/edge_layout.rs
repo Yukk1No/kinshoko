@@ -44,7 +44,9 @@ pub enum DeskLayoutResult {
     Stale,
     Reverted,
     /// One-based positions in the preview, never paths or member IDs.
-    Unconfirmed { positions: Vec<u32> },
+    Unconfirmed {
+        positions: Vec<u32>,
+    },
 }
 
 /// Only one original arrangement survives a sequence of left/right changes.
@@ -95,14 +97,18 @@ impl EdgeLayout {
 
     pub fn preview(&self, token: String) -> DeskLayoutPreview {
         let bounds = self.display.bounds;
-        let boxes = |pins: &[SavedPin]| pins.iter().map(|p| {
-            let rect = p.rect();
-            ScreenRect {
-                x: rect.x.saturating_sub(bounds.x),
-                y: rect.y.saturating_sub(bounds.y),
-                ..rect
-            }
-        }).collect();
+        let boxes = |pins: &[SavedPin]| {
+            pins.iter()
+                .map(|p| {
+                    let rect = p.rect();
+                    ScreenRect {
+                        x: rect.x.saturating_sub(bounds.x),
+                        y: rect.y.saturating_sub(bounds.y),
+                        ..rect
+                    }
+                })
+                .collect()
+        };
         DeskLayoutPreview {
             token,
             width: bounds.width,

@@ -337,7 +337,8 @@ fn edge_layout_pair() -> (Rig, Vec<SavedPin>, Vec<SavedPin>) {
     let mut second = marker();
     second.id = "second".into();
     second.placement.x = 900;
-    r.o.open(Frame::at_home(second.clone(), Look::default()), r.now).unwrap();
+    r.o.open(Frame::at_home(second.clone(), Look::default()), r.now)
+        .unwrap();
     r.finish_render();
     r.animate(u64::from(kinshoko_core::desktop::frame::APPEAR_MS));
     let original = vec![first, second];
@@ -358,8 +359,12 @@ fn edge_layout_waits_for_presentation_and_reverses_without_writing_as_a_gesture(
     r.run();
     r.animate(SETTLE_MS + 4);
     assert!(r.o.layout_ready(A));
-    assert_eq!(r.o.shown(A,r.now), placed[0].rect());
-    assert!(!r.o.take_effects().iter().any(|e| matches!(e, Effect::Saved(_))));
+    assert_eq!(r.o.shown(A, r.now), placed[0].rect());
+    assert!(
+        !r.o.take_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::Saved(_)))
+    );
     r.o.recover_layout(&placed, &original, r.now);
     r.run();
     r.animate(SETTLE_MS + 4);
@@ -402,6 +407,9 @@ fn edge_layout_failure_recovery_does_not_move_a_pin_the_artist_just_edited() {
     r.o.recover_layout(&placed, &original, r.now);
     r.run();
     r.animate(SETTLE_MS + 4);
-    assert_eq!(r.o.shown(A,r.now), edited.rect());
-    assert_eq!(r.o.shown(r.o.id_of("second").unwrap(),r.now), original[1].rect());
+    assert_eq!(r.o.shown(A, r.now), edited.rect());
+    assert_eq!(
+        r.o.shown(r.o.id_of("second").unwrap(), r.now),
+        original[1].rect()
+    );
 }

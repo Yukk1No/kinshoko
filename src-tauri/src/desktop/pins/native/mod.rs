@@ -96,7 +96,10 @@ pub(super) fn queue_layout(
             } else if let Some(grant) = grant {
                 crate::library::workspace_session(&handle).is_grant_current(&grant)
                     && before.len() == owners.len()
-                    && before.iter().zip(&owners).all(|(pin, owner)| o.layout_owner(&pin.id, owner))
+                    && before
+                        .iter()
+                        .zip(&owners)
+                        .all(|(pin, owner)| o.layout_owner(&pin.id, owner))
                     && o.place_layout(&before, &next, now)
             } else {
                 for ((from, to), owner) in before.iter().zip(&next).zip(&owners) {

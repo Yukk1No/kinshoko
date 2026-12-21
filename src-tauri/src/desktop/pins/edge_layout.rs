@@ -34,25 +34,29 @@ struct Offer {
 const READY_TIMEOUT: Duration = Duration::from_secs(2);
 
 fn displays(app: &AppHandle) -> Vec<LayoutDisplay> {
-    app.available_monitors().unwrap_or_default().into_iter().filter_map(|m| {
-        let work = m.work_area();
-        Some(LayoutDisplay {
-            id: m.name()?.clone(),
-            scale: m.scale_factor(),
-            bounds: ScreenRect {
-                x: m.position().x,
-                y: m.position().y,
-                width: m.size().width,
-                height: m.size().height,
-            },
-            work: ScreenRect {
-                x: work.position.x,
-                y: work.position.y,
-                width: work.size.width,
-                height: work.size.height,
-            },
+    app.available_monitors()
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|m| {
+            let work = m.work_area();
+            Some(LayoutDisplay {
+                id: m.name()?.clone(),
+                scale: m.scale_factor(),
+                bounds: ScreenRect {
+                    x: m.position().x,
+                    y: m.position().y,
+                    width: m.size().width,
+                    height: m.size().height,
+                },
+                work: ScreenRect {
+                    x: work.position.x,
+                    y: work.position.y,
+                    width: work.size.width,
+                    height: work.size.height,
+                },
+            })
         })
-    }).collect()
+        .collect()
 }
 
 /// Read only the active native slots, never windows of a drawing application.
@@ -65,8 +69,12 @@ fn presented(pin: &SavedPin) -> bool {
 fn unconfirmed(pins: &[SavedPin]) -> Vec<u32> {
     let deadline = Instant::now() + READY_TIMEOUT;
     loop {
-        let missing: Vec<_> = pins.iter().enumerate().filter(|(_, p)| !presented(p))
-            .map(|(index, _)| index as u32 + 1).collect();
+        let missing: Vec<_> = pins
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| !presented(p))
+            .map(|(index, _)| index as u32 + 1)
+            .collect();
         if missing.is_empty() || Instant::now() >= deadline {
             return missing;
         }
@@ -77,9 +85,11 @@ fn unconfirmed(pins: &[SavedPin]) -> Vec<u32> {
 fn visible(app: &AppHandle, pins: &[SavedPin]) -> bool {
     let session = workspace_session(app);
     pins.iter().all(|pin| match &pin.content {
-        PinContent::Reference { library_id, image_id, .. } => {
-            session.visible_source(library_id, image_id).is_ok()
-        }
+        PinContent::Reference {
+            library_id,
+            image_id,
+            ..
+        } => session.visible_source(library_id, image_id).is_ok(),
         PinContent::Capture { .. } => true,
     })
 }
@@ -89,11 +99,17 @@ fn owners(app: &AppHandle, pins: &[SavedPin]) -> Option<Vec<Weak<AtomicBool>>> {
         return None;
     }
     let records = lock(&state(app).pins);
-    pins.iter().map(|pin| {
-        let r = records.get(&pin.id)?;
-        (r.shown && !r.closing && !r.click_through && r.content == pin.rect()
-            && !r.cancel_open.load(Ordering::Acquire)).then(|| Arc::downgrade(&r.cancel_open))
-    }).collect()
+    pins.iter()
+        .map(|pin| {
+            let r = records.get(&pin.id)?;
+            (r.shown
+                && !r.closing
+                && !r.click_through
+                && r.content == pin.rect()
+                && !r.cancel_open.load(Ordering::Acquire))
+            .then(|| Arc::downgrade(&r.cancel_open))
+        })
+        .collect()
 }
 
 fn read_offer(app: &AppHandle, group_id: &str) -> Option<Offer> {
@@ -106,7 +122,12 @@ fn read_offer(app: &AppHandle, group_id: &str) -> Option<Offer> {
         return None;
     }
     let owners = owners(app, layout.current())?;
-    Some(Offer { layout, grant, owners, token: uuid::Uuid::new_v4().to_string() })
+    Some(Offer {
+        layout,
+        grant,
+        owners,
+        token: uuid::Uuid::new_v4().to_string(),
+    })
 }
 
 #[tauri::command]
@@ -116,8 +137,12 @@ pub async fn preview_desk_layout(
 ) -> Result<Option<DeskLayoutPreview>, CommandError> {
     blocking::command(move || {
         let service = &state(&app).layout;
-        let Ok(_one) = service.placing.try_lock() else { return Ok(None) };
-        let Some(offer) = read_offer(&app, &group_id) else { return Ok(None) };
+        let Ok(_one) = service.placing.try_lock() else {
+            return Ok(None);
+        };
+        let Some(offer) = read_offer(&app, &group_id) else {
+            return Ok(None);
+        };
         let preview = workspace_session(&app).with_visibility(|permit| {
             if permit.confirm(&offer.grant).is_err() || !visible(&app, offer.layout.current()) {
                 return None;
@@ -127,7 +152,8 @@ pub async fn preview_desk_layout(
             Some(preview)
         });
         Ok(preview)
-    }).await
+    })
+    .await
 }
 
 /// A drag invalidates one visible preview once. Motion itself does not subscribe the
@@ -148,52 +174,79 @@ pub async fn place_desk_layout(
 ) -> Result<DeskLayoutResult, CommandError> {
     blocking::command(move || {
         let service = &state(&app).layout;
-        let Ok(one) = service.placing.try_lock() else { return Ok(DeskLayoutResult::Stale) };
-        let offer = lock(&service.offer).take_if(|it| it.token == token && it.layout.group_id() == group_id);
-        let Some(offer) = offer else { return Ok(DeskLayoutResult::Stale) };
+        let Ok(one) = service.placing.try_lock() else {
+            return Ok(DeskLayoutResult::Stale);
+        };
+        let offer = lock(&service.offer)
+            .take_if(|it| it.token == token && it.layout.group_id() == group_id);
+        let Some(offer) = offer else {
+            return Ok(DeskLayoutResult::Stale);
+        };
         let result = place(&app, &offer, action);
         drop(one);
         changed(&app);
         result
-    }).await
+    })
+    .await
 }
 
 fn still_owned(app: &AppHandle, offer: &Offer) -> bool {
     let layout = &offer.layout;
-    owners(app, layout.current()).is_some_and(|current| {
-        current.iter().zip(&offer.owners).all(|(a,b)| a.ptr_eq(b))
-    })
+    owners(app, layout.current())
+        .is_some_and(|current| current.iter().zip(&offer.owners).all(|(a, b)| a.ptr_eq(b)))
 }
 
-fn place(app: &AppHandle, offer: &Offer, action: LayoutAction) -> Result<DeskLayoutResult, CommandError> {
+fn place(
+    app: &AppHandle,
+    offer: &Offer,
+    action: LayoutAction,
+) -> Result<DeskLayoutResult, CommandError> {
     let layout = &offer.layout;
-    let Some(next) = layout.targets(action) else { return Ok(DeskLayoutResult::Stale) };
+    let Some(next) = layout.targets(action) else {
+        return Ok(DeskLayoutResult::Stale);
+    };
     let before = layout.current();
-    if next == before || !displays(app).contains(layout.display()) || !before.iter().all(presented) {
+    if next == before || !displays(app).contains(layout.display()) || !before.iter().all(presented)
+    {
         return Ok(DeskLayoutResult::Stale);
     }
     let session = workspace_session(app);
     let queued = session.with_visibility(|permit| {
-        if permit.confirm(&offer.grant).is_err() || !visible(app, before)
+        if permit.confirm(&offer.grant).is_err()
+            || !visible(app, before)
             || !still_owned(app, offer)
             || !with_desk_only(app, |desk| {
-                desk.edge_layout(layout.group_id(), layout.display()).as_ref() == Some(layout)
+                desk.edge_layout(layout.group_id(), layout.display())
+                    .as_ref()
+                    == Some(layout)
             })
         {
             return None;
         }
-        Some(native::queue_layout(app, before.to_vec(), next.clone(), offer.owners.clone(), Some(offer.grant)))
+        Some(native::queue_layout(
+            app,
+            before.to_vec(),
+            next.clone(),
+            offer.owners.clone(),
+            Some(offer.grant),
+        ))
     });
-    let Some(receipt) = queued else { return Ok(DeskLayoutResult::Stale) };
+    let Some(receipt) = queued else {
+        return Ok(DeskLayoutResult::Stale);
+    };
     let accepted = receipt.recv_timeout(READY_TIMEOUT);
     if accepted == Ok(false) {
         return Ok(DeskLayoutResult::Stale);
     }
-    let result = if accepted == Ok(true) && unconfirmed(&next).is_empty()
+    let result = if accepted == Ok(true)
+        && unconfirmed(&next).is_empty()
         && displays(app).contains(layout.display())
     {
         session.with_visibility(|permit| {
-            if permit.confirm(&offer.grant).is_err() || !visible(app, before) || !still_owned(app, offer) {
+            if permit.confirm(&offer.grant).is_err()
+                || !visible(app, before)
+                || !still_owned(app, offer)
+            {
                 return Ok(false);
             }
             with_desk_only(app, |desk| {
@@ -203,7 +256,8 @@ fn place(app: &AppHandle, offer: &Offer, action: LayoutAction) -> Result<DeskLay
                 let mut records = lock(&state(app).pins);
                 for (pin, owner) in next.iter().zip(&offer.owners) {
                     if let Some(r) = records.get_mut(&pin.id)
-                        && owner.ptr_eq(&Arc::downgrade(&r.cancel_open)) && !r.closing
+                        && owner.ptr_eq(&Arc::downgrade(&r.cancel_open))
+                        && !r.closing
                     {
                         r.content = pin.rect();
                     }
