@@ -12,7 +12,7 @@ import { Ban, Search, X } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { Combobox, Highlight, type ComboboxOption } from "../ui/Combobox";
 import { ExactToggle } from "./ExactToggle";
-import { tagOption } from "./tagOptions";
+import { searchTagOptions } from "./tagOptions";
 import { chipsThatFit, SUMMARY_WIDTH } from "./fitChips";
 import { RatingName, ratingName, tagName } from "./tagLabel";
 import { TermView } from "./TermView";
@@ -183,9 +183,9 @@ export const SearchBox = memo(function SearchBox({
           ) : undefined,
           term: { kind: "rating" as const, ratings: r.rating.ratings },
         })),
-        ...candidates.map((c) => ({
-          ...tagOption(c, query),
-          term: { kind: "tag" as const, id: c.tag.id, dismissed: [] },
+        ...searchTagOptions(candidates, query).map((option) => ({
+          ...option,
+          term: { kind: "tag" as const, id: option.tag.id, dismissed: [] },
         })),
       ]
     : [];

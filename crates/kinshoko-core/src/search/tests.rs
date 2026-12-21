@@ -60,6 +60,8 @@ fn reference(search: &Search, text: &str, lang: &str, limit: usize) -> Vec<Candi
                     tag,
                     via,
                     count: e.count,
+                    source_names: Vec::new(),
+                    library_names: Vec::new(),
                 },
             ))
         })

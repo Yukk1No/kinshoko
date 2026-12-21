@@ -68,6 +68,12 @@ pub struct Candidate {
     pub via: Option<String>,
     /// 有这个标签的参考图张数。
     pub count: u32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub source_names: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub library_names: Vec<String>,
 }
 
 /// 词表中一个标签可被查到的叫法。
@@ -121,6 +127,8 @@ impl Entry {
                 tag,
                 via,
                 count: self.count,
+                source_names: Vec::new(),
+                library_names: Vec::new(),
             },
         ))
     }

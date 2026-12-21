@@ -6,6 +6,7 @@ import type { SearchInput } from "./bindings/SearchInput";
 import { App } from "./App";
 import {
   library,
+  label,
   candidates,
   resolved,
   setShowApproxSource,
@@ -77,6 +78,75 @@ describe("查找", () => {
         .map((o) => o.textContent),
     ).toEqual(["查找“某某”", "角色：某某8", "作者：某某3", "蓝发别名 某某色1"]);
     expect(sent("workspace_candidates").at(-1)).toMatchObject({ text: "某某", lang: "zh-CN" });
+  });
+
+  it.each([
+    ["鼠标", "原名"],
+    ["键盘", "原名"],
+    ["鼠标", "图库"],
+    ["键盘", "图库"],
+  ])("%s按%s选择同名同张数的作者，保留浏览范围和标签身份", async (method, detail) => {
+    const authors = ["春", "秋"].map((season, index) => ({
+      tag: label(season, "artist", "天三月"),
+      via: null,
+      count: 3,
+      sourceNames: [detail === "原名" ? `天三月＠${season}` : "天三月"],
+      libraryNames: [index === 0 ? "收藏" : "速写"],
+    }));
+    backend(library, clean, {
+      workspace_candidates: () => authors,
+      workspace_resolve: (args: Args) => {
+        const term = (args.input as SearchInput).conditions[0]?.any[0];
+        if (term?.kind !== "tag") return resolved(args.input as SearchInput);
+        const tag = authors.find((a) => a.tag.id === term.id)?.tag;
+        return { conditions: [{ negate: false, any: [{ kind: "tag", tag, similar: [] }] }] };
+      },
+    });
+    render(<App />);
+    const input = await box();
+    fireEvent.change(input, { target: { value: "天三月" } });
+    const options = await screen.findAllByRole("option", { name: /作者：天三月/ });
+    expect(options).toHaveLength(2);
+    options.forEach((row, index) => {
+      const expected = detail === "原名" ? authors[index].sourceNames[0] : authors[index].libraryNames[0];
+      expect(row.textContent).toBe(`作者：天三月${detail} ${expected}3`);
+      expect(within(row).getByText("3")).toBeTruthy();
+    });
+    if (method === "鼠标") {
+      fireEvent.click(options[0]);
+    } else {
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "Enter" });
+    }
+    const { tag } = authors[method === "鼠标" ? 0 : 1];
+    await waitFor(() =>
+      expect(lastQuery()).toMatchObject({
+        scope: { kind: "all" },
+        conditions: { conditions: [{ negate: false, any: [{ kind: "tag", tag, similar: [] }] }] },
+      }),
+    );
+  });
+
+  it("原名相同或缺失时列出有图的图库，证据相同仍保留独立选项", async () => {
+    backend(library, clean, {
+      workspace_candidates: () =>
+        [["收藏", "速写"], ["构图"], ["构图"]].map((libraryNames, i) => ({
+          tag: label(`private-${i}`, "character", "小雪"),
+          via: null,
+          count: 3,
+          sourceNames: i === 2 ? [] : ["小雪"],
+          libraryNames,
+        })),
+    });
+    render(<App />);
+    fireEvent.change(await box(), { target: { value: "小雪" } });
+    const options = await screen.findAllByRole("option", { name: /角色：小雪/ });
+    expect(options.map((row) => row.textContent)).toEqual([
+      "角色：小雪图库 收藏、速写3",
+      "角色：小雪图库 构图3",
+      "角色：小雪图库 构图3",
+    ]);
   });
 
   it("不选候选直接回车就按文字查找，点选候选只查这个标签；图片墙按条件树重新浏览", async () => {

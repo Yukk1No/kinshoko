@@ -12,4 +12,4 @@ via: string | null,
 /**
  * 有这个标签的参考图张数。
  */
-count: number, };
+count: number, sourceNames?: Array<string>, libraryNames?: Array<string>, };

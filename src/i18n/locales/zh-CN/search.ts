@@ -7,6 +7,8 @@ export default {
   ratingVia: "别名",
   /** 标签候选匹配到的别名。 */
   tagVia: "别名",
+  originalName: "原名 {{name}}",
+  matchingLibraries: "图库 {{names}}",
   ratingMark: "分级",
   r18: "R18",
   conditions: "查找条件",

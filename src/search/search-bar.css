@@ -1,5 +1,22 @@
 /* 窄顶栏里的查找框（#222）。排在 shell/topbar.css 之后，覆盖那里的顶栏查找框规则。 */
 
+/* 同名候选的原名和图库放在名称下面，长文字换行，张数留在行尾。 */
+.search-tag-detail {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 8px;
+  overflow-wrap: anywhere;
+}
+.k-option:has(.search-tag-detail) {
+  padding-block: 4px;
+}
+.k-option:has(.search-tag-detail) .k-option-via {
+  flex: 0 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 /* 输入框先留 80 px（fitChips.ts 的 INPUT_MIN），条件标签不挤占（写着几项任一的收起按钮例外，见下）；主区窄到连这 80 px 都放不下时，
    输入框跟着查找框一起变窄，不撑出查找框；打不下的文字和提示裁成省略号。 */
 .topbar > .search .search-field {

@@ -4,6 +4,20 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { SearchInput } from "../bindings/SearchInput";
 import { SearchBox } from "./SearchBox";
 import { fakeBackend } from "../test/backend";
+import { cssRule } from "../ui/cssRule";
+import searchBar from "./search-bar.css?raw";
+
+it("窄时同名候选的原名、图库和别名可换行", () => {
+  expect(cssRule(searchBar, ".search-tag-detail")).toMatchObject({
+    "flex-wrap": "wrap",
+    "overflow-wrap": "anywhere",
+  });
+  expect(cssRule(searchBar, ".k-option:has(.search-tag-detail) .k-option-via")).toMatchObject({
+    "min-width": "0",
+    "white-space": "normal",
+    "overflow-wrap": "anywhere",
+  });
+});
 
 const text = (t: string) => ({ any: [{ kind: "text" as const, text: t, dismissed: [] }], negate: false });
 const three: SearchInput = { conditions: [text("天空"), text("云"), text("夕阳")], exact: false };
