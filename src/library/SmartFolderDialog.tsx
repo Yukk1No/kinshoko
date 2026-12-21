@@ -17,6 +17,7 @@ import { isComposingKey } from "../ui/composing";
 import { DialogShell } from "../ui/DialogShell";
 import { Select, type SelectOption } from "../ui/Select";
 import type { MixedNode } from "./folderMove";
+import { MaintenanceError } from "./MaintenanceError";
 import { mixFolders } from "./smartFolderTree";
 import { conditionName, SmartFolderOutcome, useHeld } from "./SmartFolderOutcome";
 import { useWorkspaceDirectories } from "./workspaceDirectoriesMirror";
@@ -240,11 +241,7 @@ export function SmartFolderDialog({
           onError={onError}
         />
       </div>
-      {error && (
-        <p className="k-error-text" role="alert">
-          {error}
-        </p>
-      )}
+      {error && <MaintenanceError message={error} />}
       <SmartFolderOutcome
         libraryId={libraryId}
         location={location}

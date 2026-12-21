@@ -57,12 +57,22 @@
   opacity: 1;
 }
 
-/* 选标签、看结果都在这一块里换，高度先留够，对话框不跳。 */
+/* 选标签、看结果都在这一块里换，高度按两行图留够，对话框不跳。没有标签可列、窗口矮时不留。 */
 .smart-folder-outcome {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  min-height: 236px;
+  min-height: 246px;
+}
+
+.smart-folder-outcome[data-none] {
+  min-height: 0;
+}
+
+@media (max-height: 600px) {
+  .smart-folder-outcome {
+    min-height: 0;
+  }
 }
 
 .smart-folder-facts {

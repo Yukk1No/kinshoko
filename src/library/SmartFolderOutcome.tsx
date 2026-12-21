@@ -121,9 +121,9 @@ function CommonTags({
 }) {
   const { t } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
   const tags = useBackendMirror(commonTagsMirror, commonTagsKey(scope, useUiLang(), safe, generation), enabled).value;
-  if (!tags?.length) return null;
+  if (!tags?.length) return <section className="smart-folder-outcome" data-none={tags ? "" : undefined} />;
   return (
-    <>
+    <section className="smart-folder-outcome">
       <h3 className="k-section-label">{t("common", { place: placeName })}</h3>
       <ul className="smart-folder-tags">
         {tags.map(({ tag, count, cards }) => (
@@ -140,7 +140,7 @@ function CommonTags({
           </li>
         ))}
       </ul>
-    </>
+    </section>
   );
 }
 
@@ -187,16 +187,14 @@ export function SmartFolderOutcome({
 
   if (!searching)
     return (
-      <section className="smart-folder-outcome">
-        <CommonTags
-          scope={scope}
-          placeName={placeName}
-          safe={safe}
-          generation={generation}
-          enabled={open}
-          onTag={onTag}
-        />
-      </section>
+      <CommonTags
+        scope={scope}
+        placeName={placeName}
+        safe={safe}
+        generation={generation}
+        enabled={open}
+        onTag={onTag}
+      />
     );
 
   const count = preview.value?.total;
