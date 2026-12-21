@@ -80,6 +80,7 @@ export function SelectionBar({
   const { t } = useTranslation("inspector");
   const reduced = useReducedMotion();
   const toast = useToast();
+  const pinItem = useSelectionPinItem(isTrashScope(scope) ? undefined : pin);
   const canActOnSelection = useCanActOnSelection();
   const [purge, setPurge] = useState<{ ids: string[]; isCurrent: () => boolean; clear: () => void } | null>(null);
   const root = useRef<HTMLDivElement>(null);
@@ -179,7 +180,6 @@ export function SelectionBar({
 
   const hasFolders = !!folders?.length;
   const trash = isTrashScope(scope);
-  const pinItem = useSelectionPinItem(trash ? undefined : pin);
   const items: DockItem[] = [
     ...(pinItem ? [pinItem] : []),
     ...(trash
