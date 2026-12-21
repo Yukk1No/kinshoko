@@ -233,6 +233,7 @@ it("未收的作品取消收藏后再点心形不触发收图", async () => {
   const restore = await within(viewerDock()).findByRole("button", { name: "在 pixiv 收藏" });
   await waitFor(() => expect(restore).toHaveProperty("disabled", false));
   fireEvent.click(restore);
+  await confirmSave("在 pixiv 公开收藏");
   await waitFor(() => expect(db.fake.calls("subscription_set_bookmark").map((c) => c.args.on)).toEqual([false, true]));
   expect(db.fake.calls("subscription_collect")).toHaveLength(0);
 });

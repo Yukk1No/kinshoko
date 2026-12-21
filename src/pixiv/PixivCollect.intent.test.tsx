@@ -93,6 +93,20 @@ describe("收图与 pixiv 收藏的决定分开", () => {
     expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
   });
 
+  it("旧版多页记录不确定缺页时重试用全部页，仍跳过已证实收好的页", async () => {
+    setup(destination);
+    db.stored.push({ workId: "3", libraryId: "L", pages: [0], unverified: true });
+    db.fake.on("subscription_collect", () => ({ collected: 0, already: 0, failed: 1, skipped: false }));
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: /收藏.*“作品3”/ }));
+    await confirmSave();
+    fireEvent.click(await screen.findByText("重试收图", { selector: "button.k-toast-action" }));
+    await confirmSave("收进图库");
+    await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(2));
+    expect(db.fake.calls("subscription_collect")[1].args.selection).toEqual({ kind: "all", again: false });
+    expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
+  });
+
   it("本地成功、站外失败时重试仍要确认公开性，不再收图", async () => {
     setup(destination);
     db.fake.on("subscription_set_bookmark", () => {
