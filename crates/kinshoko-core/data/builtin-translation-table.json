@@ -1,7 +1,7 @@
 {
   "format": "kinshoko.builtin-translation-table",
   "format_version": 2,
-  "table_version": 6,
+  "table_version": 7,
   "vocabulary": {"name": "PixAI Tagger v1.0 (Mexes/pixai-tagger-v1.0-onnx-fp32-fp16-int8)", "url": "https://huggingface.co/Mexes/pixai-tagger-v1.0-onnx-fp32-fp16-int8/resolve/0800778563144a0e6fdf41ddadd84aae3cb0dbcf/selected_tags.csv", "sha256": "a9455cbf0a910d4a3890739f2f70bd986278f4594285ef1049121a03896e2a6d"},
   "languages": ["zh-CN"],
   "entries": [
@@ -24554,8 +24554,8 @@
     {"external": "sunday_(sacerdos'_relived_ordeal)_(honkai:_star_rail)", "namespace": "character", "names": {"zh-CN": "星期日（祭司重历的试炼）"}, "aliases": []},
     {"external": "sunday_silence_(racehorse)", "namespace": "character", "names": {"zh-CN": "星期日寂静（赛马）"}, "aliases": []},
     {"external": "sung_jin-woo", "namespace": "character", "names": {"zh-CN": "程肖宇"}, "aliases": [{"name": "成振宇", "lang": "zh-CN"}, {"name": "水筱旬", "lang": "zh-CN"}]},
-    {"external": "sunna_(afternoon_tea_break)_(zenless_zone_zero)", "namespace": "character", "names": {"zh-CN": "桑娜（午后茶歇）"}, "aliases": []},
-    {"external": "sunna_(zenless_zone_zero)", "namespace": "character", "names": {"zh-CN": "苏娜"}, "aliases": []},
+    {"external": "sunna_(afternoon_tea_break)_(zenless_zone_zero)", "namespace": "character", "names": {"zh-CN": "千夏（午后茶歇）"}, "aliases": []},
+    {"external": "sunna_(zenless_zone_zero)", "namespace": "character", "names": {"zh-CN": "千夏（绝区零）"}, "aliases": []},
     {"external": "sunny_(omori)", "namespace": "character", "names": {"zh-CN": "桑尼（OMORI）"}, "aliases": []},
     {"external": "sunny_(shadow_slave)", "namespace": "character", "names": {"zh-CN": "桑尼"}, "aliases": []},
     {"external": "sunny_milk", "namespace": "character", "names": {"zh-CN": "桑妮米尔克"}, "aliases": []},
