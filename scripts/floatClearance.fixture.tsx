@@ -11,7 +11,7 @@ import { ViewerShell } from "../src/viewer/ViewerShell";
 import { viewerDockItems } from "../src/viewer/ViewerParts";
 import { useViewerGeometry } from "../src/viewer/useViewerGeometry";
 import type { ViewerStage } from "../src/viewer/useViewerStage";
-import { mockIPC } from "@tauri-apps/api/mocks";
+import { fakeBackend } from "../src/test/backend";
 import { DensityIsland } from "../src/wall/DensityIsland";
 import { WallFloats } from "../src/wall/WallFloats";
 import { MasonryWall, type WallCardAdapter } from "../src/wall/core";
@@ -24,8 +24,13 @@ const count = Number(params.get("count") ?? 9);
 void i18n.changeLanguage(params.get("lang") ?? "zh-CN");
 
 if (view === "library") {
-  const folders = Array.from({ length: 40 }, (_, i) => ({ id: String(i), name: `Folder ${i}`, count: 0, children: [] }));
-  mockIPC((cmd) => (cmd === "plugin:library|workspace_sidebar" ? { all: count, trash: 0, folders } : null));
+  const folders = Array.from({ length: 40 }, (_, i) => ({
+    id: String(i),
+    name: `Folder ${i}`,
+    count: 0,
+    children: [],
+  }));
+  fakeBackend.typed({ workspace_sidebar: { all: count, trash: 0, folders } });
 }
 
 const make = (from: number, n: number): Item[] =>
