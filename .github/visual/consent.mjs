@@ -41,10 +41,11 @@ export default async function ({sub,before,page,snap,btn,by,sel,wait,note,calls,
   await (await clickAt(510003,'heart')).click();await btn('在 pixiv 公开收藏并收图').click();await wait(900);
   await snap('failed-'+mode);
   note({mode,toast:await sel('.k-toast').first().evaluate(el=>[el.innerText,el.querySelector('button')?.outerHTML.slice(0,340),el.closest('[aria-hidden]')?.className])});
-  await btn(mode==='local'?'重试收图':'重试 pixiv 收藏').click();
+  const retry=sel('.k-toast-action').filter({hasText:mode==='local'?'重试收图':'重试 pixiv 收藏'}); await retry.hover();await retry.click();
   await btn(mode==='local'?'收进图库':'在 pixiv 公开收藏').click();await wait(550);
   const done=await writes();note({mode,done});
   assert.equal(done.filter(w=>w.command==='subscription_set_bookmark').length,mode==='local'?1:2);
   assert.equal(done.filter(w=>w.command==='subscription_collect').length,mode==='local'?2:1);
  }
 }
+
