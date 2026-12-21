@@ -441,7 +441,7 @@ export function LibraryWorkspace({
                 }
                 bar={wallFloatBar({
                   frozen: choice.projection?.summary,
-                  pinTarget: { loadedCards, selected, lastCard, wall },
+                  pinTarget: { loadedCards, selected, lastCard, wall, inGroups: section === "groups" },
                   inspected,
                   hidden,
                   viewerOpen,

@@ -80,7 +80,7 @@ export function SelectionBar({
   const { t } = useTranslation("inspector");
   const reduced = useReducedMotion();
   const toast = useToast();
-  const pinItem = useSelectionPinItem(isTrashScope(scope) ? undefined : pin);
+  const pinItem = useSelectionPinItem(isTrashScope(scope) ? undefined : pin, onError);
   const canActOnSelection = useCanActOnSelection();
   const [purge, setPurge] = useState<{ ids: string[]; isCurrent: () => boolean; clear: () => void } | null>(null);
   const root = useRef<HTMLDivElement>(null);

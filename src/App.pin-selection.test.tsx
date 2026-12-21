@@ -55,6 +55,21 @@ it("浮条从最后聚焦的卡片钉起，跨图库与 P 选用相同的来源�
   expect(sent("edit")).toEqual([]);
 });
 
+it("文件夹侧栏下参考组重读失败只报一次，放下旧去向", async () => {
+  const fake = await show([image("a"), image("b")]);
+  const pin = button(/^钉住 2 张，P$/);
+  act(() => pin.focus());
+  expect(await screen.findByText("新建参考组")).toBeTruthy();
+  fake.on("desk_reference_groups", () => Promise.reject({ code: "unknownGroup" }));
+  await act(() => emit("state-changed", { topics: ["reference-groups"] }));
+  expect(await screen.findByText("没有这个参考组，可能已被删除")).toBeTruthy();
+  expect(screen.queryByText("新建参考组")).toBeNull();
+  act(() => pin.blur());
+  act(() => pin.focus());
+  expect(screen.getAllByText("没有这个参考组，可能已被删除")).toHaveLength(1);
+  expect(sent("pin_reference")).toEqual([]);
+});
+
 it("图集收起时按封面钉，整理读数仍按全部页", async () => {
   const pages = [image("cover"), image("page")];
   await show([{ ...pages[0], set: { key: "pixiv:test", pages } }, image("other")]);
