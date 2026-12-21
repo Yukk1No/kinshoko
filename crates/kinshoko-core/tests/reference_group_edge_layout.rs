@@ -203,6 +203,22 @@ fn manual_edits_even_if_moved_back_and_membership_changes_expire_old_offers() {
 }
 
 #[test]
+fn removing_a_closed_member_expires_the_open_offer_and_undo() {
+    let mut t = setup(3);
+    let group = t.desk_id();
+    let third = t.desk.pins()[2].id.clone();
+    t.desk.close(&third, &mut t.history);
+    let offer = t.desk.edge_layout(&group, &display()).unwrap();
+    assert!(t.desk.commit_edge_layout(&offer, Right, &display()).unwrap());
+    let undo = t.desk.edge_layout(&group, &display()).unwrap();
+    let arranged = t.desk.pins().to_vec();
+    t.desk.prune_unpinned(&group).unwrap().unwrap();
+    assert!(!t.desk.commit_edge_layout(&undo, Restore, &display()).unwrap());
+    assert_eq!(t.desk.pins(), arranged);
+    assert!(t.desk.edge_layout(&group, &display()).unwrap().targets(Restore).is_none());
+}
+
+#[test]
 fn require_two_to_four_unlocked_pins_on_one_unchanged_display_and_group() {
     for n in [1, 5] {
         let t = setup(n);
