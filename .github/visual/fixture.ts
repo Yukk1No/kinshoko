@@ -90,7 +90,10 @@ if(params.has('desk')){
   const closed=entries.filter(e=>!e.pinned);if(groupId!=='demo-desk')return {opened:0,failed:0};
   for(const e of closed)e.pinned=true;reset();emitGroup();return {opened:closed.length,failed:0};
  };
- Object.assign(known,{desk_reference_groups:()=>({onDesk:entries.length?summary().id:null,favorites:[],recent:entries.length?[summary()]:[],older:[]}),reference_groups:()=>entries.length?[summary()]:[],reference_group:()=>view(),preview_desk_layout:preview,place_desk_layout:arrange,repin_all_group_members:repin,pin_reference:(args)=>{reset();pinned.push(args);let item=entry(args.imageId,entries.length);item.crop=args.crop??null;item.placement.x=Math.min(896,Math.max(0,args.shown.x+17-192));item.placement.y=Math.min(320,Math.max(0,args.shown.y+17-240));if(!entries.find(e=>e.imageId===args.imageId))entries.push(item);setTimeout(()=>emit("state-changed",{topics:["reference-groups"]}),60);return null}});
+ Object.assign(known,{desk_reference_groups:()=>({onDesk:entries.length?summary().id:null,favorites:[],recent:entries.length?[summary()]:[],older:[]}),reference_groups:()=>entries.length?[summary()]:[],reference_group:()=>view(),preview_desk_layout:preview,place_desk_layout:arrange,repin_all_group_members:repin,pin_reference:(args)=>{reset();pinned.push(args);let item=entry(args.imageId,entries.length);item.crop=args.crop??null;const sw=item.crop?.width??480, sh=item.crop?.height??600, scale=Math.min(1,768/sw,480/sh), w=Math.round(sw*scale), h=Math.round(sh*scale);
+ item.placement.scale=scale;
+ item.placement.x=Math.min(1280-w,Math.max(0,args.shown.x+Math.floor(args.shown.width/2)+16-Math.floor(w/2)));
+ item.placement.y=Math.min(800-h,Math.max(0,args.shown.y+Math.floor(args.shown.height/2)+16-Math.floor(h/2)));if(!entries.find(e=>e.imageId===args.imageId))entries.push(item);setTimeout(()=>emit("state-changed",{topics:["reference-groups"]}),60);return null}});
  window.deskSample={entries,view,close:()=>{entries.forEach(e=>e.pinned=false);reset();emitGroup()},manual:()=>{entries[0].placement.x+=10;reset();emitGroup()}};
 }
 Object.assign(known,{remember_pixiv_destination:null,remember_subscription_destination:null,save_memory:()=>({importDestination:null,newLibraryParent:null,pixivDestination:params.has("remember")?{libraryId:"L1",folderId:null}:null})});const fake=backend(data.current,clean,known,!params.has('unsealed'));
@@ -99,6 +102,7 @@ window.__TAURI_INTERNALS__.convertFileSrc=(path,protocol)=>location.origin+'/art
 const real=window.__TAURI_INTERNALS__.invoke;
 window.__TAURI_INTERNALS__.invoke=async(cmd,args,...rest)=>{try{return await real(cmd,args,...rest)}catch(e){if(String(e).includes('fake backend: no reply'))window.misses.push(cmd);throw e}};
 await import('./src/main');
+
 
 
 
