@@ -64,9 +64,7 @@ export function describeIntent(t: TFunction<"subscriptions">, { steps, batch }: 
   else if (privateCount) label = t(local ? "browse.privateAndCollect" : "browse.privateBookmark");
   let facts: string = t("browse.onlyLocal");
   if (publicCount || privateCount) {
-    facts = batch
-      ? parts.join(t("browse.partJoin"))
-      : t(local ? "browse.bookmarkAndSaveHint" : "browse.onlyBookmark");
+    facts = batch ? parts.join(t("browse.partJoin")) : t(local ? "browse.bookmarkAndSaveHint" : "browse.onlyBookmark");
   }
   return { title, facts, label, local };
 }

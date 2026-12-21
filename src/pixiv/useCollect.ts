@@ -108,6 +108,8 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [intent, setAsking] = useState<SaveIntent | null>(null);
   const asking = intent?.session === session ? intent : null;
+  const pending = useRef(asking);
+  pending.current = asking;
   useEffect(() => {
     setAsking((pending) => (pending?.session === session ? pending : null));
   }, [session]);
@@ -358,8 +360,12 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
   /** 位置记忆只决定本地去向。每次在 pixiv 新增收藏都要确认，确认前不做任何写入。 */
   const confirm = useCallback(
     (destination: SaveDestination | null) => {
-      if (!asking || asking.session !== active.current) return Promise.resolve();
-      if (destination && (destination.libraryId !== remembered?.libraryId || destination.folderId !== remembered.folderId))
+      if (!asking || asking !== pending.current || asking.session !== active.current) return Promise.resolve();
+      pending.current = null;
+      if (
+        destination &&
+        (destination.libraryId !== remembered?.libraryId || destination.folderId !== remembered.folderId)
+      )
         save.rememberPixiv(destination);
       if (asking.batch) {
         void runBatch(asking.steps, destination, asking.batch, asking.options.choose);

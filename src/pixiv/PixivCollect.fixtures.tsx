@@ -149,7 +149,7 @@ export function renderHome() {
 }
 
 export async function confirmSave(name = "在 pixiv 公开收藏并收图") {
-  const dialog = within(await screen.findByRole("dialog"));
+  const dialog = within(await screen.findByRole("dialog", { name: /^(收进哪里|在 pixiv 收藏)$/ }));
   fireEvent.click(dialog.getByRole("button", { name }));
 }
 

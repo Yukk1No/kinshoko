@@ -58,7 +58,8 @@ export const PixivWallCard = memo(function PixivWallCard({
   const { allCollected } = state;
   // 墙不收图（单独渲染）时卡片不给收图与收藏按钮；动图不收进图库，心形只写 pixiv 收藏。
   const action = onCollect && !busy ? heartAction({ animation, allCollected, bookmarked }, !!feedback) : null;
-  const label = action === "favorite" ? t("browse.favoriteAndCollect") : action === "bookmark" ? t("browse.bookmark") : null;
+  const label =
+    action === "favorite" ? t("browse.favoriteAndCollect") : action === "bookmark" ? t("browse.bookmark") : null;
   // 收了几页、知道缺哪几页时是“补收其余 N 页”，只收缺的页；旧版多页记录不知道缺哪几页，按“收进图库”收全部。
   const rest = work.pageCount - state.collectedPages;
   const some = state.partial && rest > 0;

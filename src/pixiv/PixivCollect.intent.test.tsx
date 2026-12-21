@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { card, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
+import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
+import { SaveDestinationProvider } from "../library/SaveDestination";
+import { account, status } from "../subscriptions/subscriptions.fixtures";
+import { card, confirmSave, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
+import { useCollect } from "./useCollect";
+import { useFeedback } from "./useFeedback";
 
 beforeEach(prepare);
 afterEach(cleanup);
@@ -70,6 +74,57 @@ describe("收图与 pixiv 收藏的决定分开", () => {
     expect(db.fake.calls("subscription_set_bookmark")[0].args).toEqual({ illustId: "4", on: true, private: true });
     expect(db.fake.calls("subscription_collect")).toHaveLength(0);
     expect(db.fake.calls("remember_pixiv_destination")).toHaveLength(0);
+  });
+
+  it("站外成功、本地失败时重试只收缺页，不重放收藏", async () => {
+    setup(destination);
+    db.fake.on("subscription_collect", () => {
+      throw { code: "subscriptionSource", reason: { code: "network" } };
+    });
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: /收藏.*“作品2”/ }));
+    await confirmSave();
+    expect(await screen.findByText("已在 pixiv 收藏，未能全部收进图库")).toBeTruthy();
+    db.fake.on("subscription_collect", () => ({ collected: 1, already: 0, failed: 0, skipped: false }));
+    fireEvent.click(await screen.findByRole("button", { name: "重试收图" }));
+    await confirmSave("收进图库");
+    await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(2));
+    expect(db.fake.calls("subscription_collect")[1].args.selection).toEqual({ kind: "missing" });
+    expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
+  });
+
+  it("本地成功、站外失败时重试仍要确认公开性，不再收图", async () => {
+    setup(destination);
+    db.fake.on("subscription_set_bookmark", () => {
+      throw { code: "subscriptionSource", reason: { code: "network" } };
+    });
+    await ready();
+    fireEvent.click(screen.getByRole("button", { name: /收藏.*“作品2”/ }));
+    await confirmSave();
+    expect(await screen.findByText("已收进图库，未能在 pixiv 收藏")).toBeTruthy();
+    db.fake.on("subscription_set_bookmark", () => null);
+    fireEvent.click(await screen.findByRole("button", { name: "重试 pixiv 收藏" }));
+    expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
+    await confirmSave("在 pixiv 公开收藏");
+    await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(2));
+    expect(db.fake.calls("subscription_collect")).toHaveLength(1);
+  });
+
+  it("登录过期后丢掉待确认的请求，旧的确认函数也失效", async () => {
+    setup(destination);
+    const { result, rerender } = renderHook((current) => useCollect(useFeedback(), current), {
+      initialProps: status(),
+      wrapper: ({ children }) => <SaveDestinationProvider safe={false}>{children}</SaveDestinationProvider>,
+    });
+    act(() => result.current.collect(work("2"), { bookmark: true }));
+    expect(result.current.asking).toBeTruthy();
+    const confirm = result.current.confirm;
+    rerender(status({ login: { state: "expired", account } }));
+    expect(result.current.asking).toBeNull();
+    await act(() => confirm(destination));
+    rerender(status());
+    expect(result.current.asking).toBeNull();
+    noWrites();
   });
 
   it("批量把公开、非公开、只收图分开数，取消不写入", async () => {

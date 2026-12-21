@@ -80,6 +80,7 @@ export function WallView({
 /** 订阅页的墙、详情和查看器共用一次确认。只收藏时没有本地去向。 */
 export function CollectPrompts({ collecting }: { collecting: Collecting }) {
   const { t } = useTranslation("subscriptions");
+  const { t: common } = useTranslation("common");
   const { asking, cancel, confirm, remembered } = collecting;
   if (!asking) return null;
   const { title, facts, label, local } = describeIntent(t, asking);
@@ -96,7 +97,7 @@ export function CollectPrompts({ collecting }: { collecting: Collecting }) {
           <>
             <span className="k-grow" />
             <button type="button" className="k-btn" onClick={cancel}>
-              <span className="k-label">{t("common:saveDestination.cancel")}</span>
+              <span className="k-label">{common("saveDestination.cancel")}</span>
             </button>
             <button
               type="button"
