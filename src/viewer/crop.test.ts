@@ -25,6 +25,20 @@ describe("钉住可见部分", () => {
     });
   });
 
+  it("舞台边缘落在小数坐标时，向外取整后仍是整图就不另给局部动作", () => {
+    const viewport = { width: 158, height: 119 };
+    const original = { width: 100, height: 75 };
+    const frame = { left: -0.5, top: -0.25, width: 160, height: 120 };
+    // 最右边落在原图的 99.0625 像素处，最后一列仍可见。右移四分之一 CSS 像素后才少一列。
+    expect(visibleRegion(viewport, frame, original)).toBeNull();
+    expect(visibleRegion(viewport, { ...frame, left: -0.25 }, original)).toEqual({
+      x: 0,
+      y: 0,
+      width: 99,
+      height: 75,
+    });
+  });
+
   it("整张都看得到、完全在舞台外、尚未排好都没有可钉的局部", () => {
     expect(visibleRegion(natural, shown, natural)).toBeNull();
     expect(visibleRegion(natural, { ...shown, left: natural.width }, natural)).toBeNull();
