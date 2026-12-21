@@ -86,7 +86,7 @@ describe("收图与 pixiv 收藏的决定分开", () => {
     await confirmSave();
     expect(await screen.findByText("已在 pixiv 收藏，未能全部收进图库")).toBeTruthy();
     db.fake.on("subscription_collect", () => ({ collected: 1, already: 0, failed: 0, skipped: false }));
-    fireEvent.click(await screen.findByRole("button", { name: "重试收图" }));
+    fireEvent.click(await screen.findByText("重试收图", { selector: "button.k-toast-action" }));
     await confirmSave("收进图库");
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(2));
     expect(db.fake.calls("subscription_collect")[1].args.selection).toEqual({ kind: "missing" });
@@ -103,7 +103,7 @@ describe("收图与 pixiv 收藏的决定分开", () => {
     await confirmSave();
     expect(await screen.findByText("已收进图库，未能在 pixiv 收藏")).toBeTruthy();
     db.fake.on("subscription_set_bookmark", () => null);
-    fireEvent.click(await screen.findByRole("button", { name: "重试 pixiv 收藏" }));
+    fireEvent.click(await screen.findByText("重试 pixiv 收藏", { selector: "button.k-toast-action" }));
     expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
     await confirmSave("在 pixiv 公开收藏");
     await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(2));

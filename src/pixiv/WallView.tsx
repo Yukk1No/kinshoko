@@ -99,11 +99,7 @@ export function CollectPrompts({ collecting }: { collecting: Collecting }) {
             <button type="button" className="k-btn" onClick={cancel}>
               <span className="k-label">{common("saveDestination.cancel")}</span>
             </button>
-            <button
-              type="button"
-              className="k-btn is-primary"
-              onClick={() => void confirm(null)}
-            >
+            <button type="button" className="k-btn is-primary" onClick={() => void confirm(null)}>
               <span className="k-label">{label}</span>
             </button>
           </>
