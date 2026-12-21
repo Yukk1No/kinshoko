@@ -75,14 +75,19 @@ export const smartFolderPreviewMirror = createBackendMirror<string, SmartFolderP
   stale: (error) => isCursorExpired(error) || isLensChanged(error),
 });
 
-export const commonTagsKey = (scope: WorkspaceScope, lang: string, safeMode: boolean, safeGeneration: number) =>
-  JSON.stringify([scope, lang, safeMode, safeGeneration]);
+export const commonTagsKey = (
+  scope: WorkspaceScope,
+  lang: string,
+  exact: boolean,
+  safeMode: boolean,
+  safeGeneration: number,
+) => JSON.stringify([scope, lang, exact, safeMode, safeGeneration]);
 
-/** 还没写条件时给画师挑的常见标签。 */
+/** 还没写条件时给画师挑的常见标签；张数和图按 `exact`（精确查找）算，和点了以后查到的一致。 */
 export const commonTagsMirror = createBackendMirror<string, CommonTag[]>({
   read: (key) => {
-    const [scope, lang, safeMode] = JSON.parse(key) as [WorkspaceScope, string, boolean];
-    return smartFolderCommonTags(scope, lang, COMMON_TAGS, safeMode);
+    const [scope, lang, exact, safeMode] = JSON.parse(key) as [WorkspaceScope, string, boolean, boolean];
+    return smartFolderCommonTags(scope, lang, COMMON_TAGS, exact, safeMode);
   },
   topics: (key) => ["language", ...placeTopics((JSON.parse(key) as [WorkspaceScope])[0])],
   topicThrottleMs: 3000,

@@ -91,6 +91,31 @@ describe("打开新建智能文件夹的对话框", () => {
     expect(confirm.disabled).toBe(false);
   });
 
+  it("打开精确查找后按精确的重新列：张数和点了以后查到的一致", async () => {
+    const fake = smartApp({ commonTags: [commonTag("红发", 3)] });
+    render(<App />);
+    const dialog = await newInPeople();
+    await within(dialog).findByText("「人物」里常见的标签");
+    expect(fake.calls("smart_folder_common_tags").at(-1)?.args).toMatchObject({ exact: false });
+    fireEvent.click(within(dialog).getByRole("button", { name: "精确查找" }));
+    await waitFor(() =>
+      expect(fake.calls("smart_folder_common_tags").at(-1)?.args).toMatchObject({ scope: inPeople, exact: true }),
+    );
+  });
+
+  it("常见的标签读不到：说一次原因，对话框照常能用", async () => {
+    const fake = smartApp({ matches: () => 3 });
+    fake.on("smart_folder_common_tags", () => Promise.reject({ code: "message", message: "读不出标签" }));
+    render(<App />);
+    const dialog = await newInPeople();
+    await screen.findByText(/读不出标签/);
+    const { conditions, confirm } = dialogParts(dialog);
+    fireEvent.change(conditions, { target: { value: "红" } });
+    fireEvent.keyDown(conditions, { key: "Enter" });
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    expect(screen.getAllByText(/读不出标签/)).toHaveLength(1);
+  });
+
   it("这个位置里没有标签时不列，仍能写条件", async () => {
     smartApp();
     render(<App />);

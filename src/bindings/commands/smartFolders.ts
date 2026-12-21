@@ -17,7 +17,7 @@ export type SmartFoldersCommands = {
   move_smart_folder: Command<"library", { libraryId: string; folderId: string; parent?: string | null; containingFolderId?: string | null; position: number }, null>;
   rename_smart_folder: Command<"library", { libraryId: string; folderId: string; name: string }, null>;
   restore_smart_folder: Command<"library", { libraryId: string; deleted: DeletedSmartFolder }, null>;
-  smart_folder_common_tags: Command<"library", { scope: WorkspaceScope; lang: string; limit: number; safeMode: boolean }, Array<CommonTag>>;
+  smart_folder_common_tags: Command<"library", { scope: WorkspaceScope; lang: string; limit: number; exact: boolean; safeMode: boolean }, Array<CommonTag>>;
   smart_folder_counts: Command<"library", { libraryId: string; safeMode: boolean }, Array<SmartFolderCount>>;
   smart_folders: Command<"library", { libraryId: string }, Array<SmartFolder>>;
 };

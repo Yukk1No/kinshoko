@@ -12,7 +12,8 @@ const TRIES: usize = 4;
 impl Workspace {
     /// At most `limit` tags of `scope`, most images first. Tags on more than four in five of its
     /// images hardly narrow anything and come last. Empty outside a library, and where no
-    /// visible image has a tag.
+    /// visible image has a tag. `exact` is the search the condition will run in: without it,
+    /// similar tags count too.
     #[allow(clippy::too_many_arguments)]
     pub fn common_tags(
         &mut self,
@@ -21,6 +22,7 @@ impl Workspace {
         scope: &WorkspaceScope,
         lang: &str,
         limit: usize,
+        exact: bool,
         safe: bool,
         builtin: &BuiltinApproxTable,
     ) -> Result<Vec<CommonTag>, CatalogError> {
@@ -37,7 +39,7 @@ impl Workspace {
                     }],
                     negate: false,
                 }],
-                exact: false,
+                exact,
             })
             .collect();
         let resolver = self.resolver(&snapshot, catalog, &inputs, lang, safe, builtin)?;

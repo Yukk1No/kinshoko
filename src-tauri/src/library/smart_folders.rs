@@ -54,6 +54,7 @@ pub(super) async fn smart_folder_common_tags<R: Runtime>(
     scope: WorkspaceScope,
     lang: String,
     limit: u32,
+    exact: bool,
     safe_mode: bool,
 ) -> Result<Vec<CommonTag>, CommandError> {
     let search = app.state::<LibraryState>().search().clone();
@@ -64,6 +65,7 @@ pub(super) async fn smart_folder_common_tags<R: Runtime>(
             &scope,
             &lang,
             limit.min(24) as usize,
+            exact,
             safe_mode,
             search.builtin_approx(),
         )

@@ -28,8 +28,13 @@ export const editSmartFolder = (libraryId: string, folderId: string, edit: Smart
   commands.smartFolders.editSmartFolder({ libraryId, folderId, edit });
 
 /** 这个范围里常见的标签，每个带着选它以后有几张、最新的三张。 */
-export const smartFolderCommonTags = (scope: WorkspaceScope, lang: string, limit: number, safeMode: boolean) =>
-  commands.smartFolders.smartFolderCommonTags({ scope, lang, limit, safeMode });
+export const smartFolderCommonTags = (
+  scope: WorkspaceScope,
+  lang: string,
+  limit: number,
+  exact: boolean,
+  safeMode: boolean,
+) => commands.smartFolders.smartFolderCommonTags({ scope, lang, limit, exact, safeMode });
 
 export const moveSmartFolder = (
   libraryId: string,

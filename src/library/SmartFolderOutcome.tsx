@@ -9,7 +9,7 @@ import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { i18n, useUiLang } from "../i18n";
 import { errorText, isLensChanged, thumbnailUrl } from "../ipc";
 import type { MirrorSnapshot } from "../ipc/backendMirror";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { ratingName } from "../search/tagLabel";
 import { resolvedTerm } from "../search/termResolution";
 import { SAFE_MODE_KEY, safeModeMirror } from "../state/settings";
@@ -106,24 +106,30 @@ function RemoveCondition({
   );
 }
 
-/** 还没写条件：这个位置里常见的标签，看着图挑。读不到、或没有标签时不占话。 */
+/** 还没写条件：这个位置里常见的标签，看着图挑。没有标签、或读不到时不列；读不到的原因另说一次。 */
 function CommonTags({
   scope,
   placeName,
+  exact,
   safe,
   generation,
   enabled,
   onTag,
+  onError,
 }: {
   scope: WorkspaceScope;
   placeName: string;
+  exact: boolean;
   safe: boolean;
   generation: number;
   enabled: boolean;
   onTag: (id: string) => void;
+  onError: (error: unknown) => void;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
-  const tags = useBackendMirror(commonTagsMirror, commonTagsKey(scope, useUiLang(), safe, generation), enabled).value;
+  const key = commonTagsKey(scope, useUiLang(), exact, safe, generation);
+  const { value: tags, error } = useBackendMirror(commonTagsMirror, key, enabled);
+  useMirrorErrorReport(error, onError, isLensChanged);
   if (!tags?.length) return <section className="smart-folder-outcome" data-none={tags ? "" : undefined} />;
   return (
     <section className="smart-folder-outcome">
@@ -158,6 +164,7 @@ export function SmartFolderOutcome({
   open,
   onTag,
   onRemove,
+  onError,
 }: {
   libraryId: string;
   location: SmartFolderLocation;
@@ -171,6 +178,8 @@ export function SmartFolderOutcome({
   open: boolean;
   onTag: (id: string) => void;
   onRemove: (condition: number) => void;
+  /** 常见标签读取失败；条件的读取失败写在预览的位置。 */
+  onError: (error: unknown) => void;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
   const generation = useBackendMirror(safeModeMirror, SAFE_MODE_KEY).value?.generation ?? 0;
@@ -193,10 +202,12 @@ export function SmartFolderOutcome({
       <CommonTags
         scope={scope}
         placeName={placeName}
+        exact={input.exact}
         safe={safe}
         generation={generation}
         enabled={open}
         onTag={onTag}
+        onError={onError}
       />
     );
 

@@ -255,6 +255,7 @@ export function SmartFolderDialog({
         safe={safe}
         open={open}
         onTag={addTag}
+        onError={onError}
         onRemove={(i) => {
           change({ ...input, conditions: input.conditions.filter((_, j) => j !== i) });
           conditionField.current?.focus();

@@ -116,6 +116,16 @@ impl Fixture {
     }
 
     fn common(&mut self, scope: &WorkspaceScope, limit: usize, safe: bool) -> Vec<CommonTag> {
+        self.offered(scope, limit, false, safe)
+    }
+
+    fn offered(
+        &mut self,
+        scope: &WorkspaceScope,
+        limit: usize,
+        exact: bool,
+        safe: bool,
+    ) -> Vec<CommonTag> {
         self.workspace
             .common_tags(
                 &self.device,
@@ -123,6 +133,7 @@ impl Fixture {
                 scope,
                 "en",
                 limit,
+                exact,
                 safe,
                 &BuiltinApproxTable::default(),
             )
@@ -130,7 +141,13 @@ impl Fixture {
     }
 
     /// What the dialog previews once this tag is the only condition.
-    fn preview(&mut self, scope: &WorkspaceScope, tag: &str, safe: bool) -> WorkspacePage {
+    fn preview(
+        &mut self,
+        scope: &WorkspaceScope,
+        tag: &str,
+        exact: bool,
+        safe: bool,
+    ) -> WorkspacePage {
         let input = SearchInput {
             conditions: vec![ConditionInput {
                 any: vec![TermInput::Tag {
@@ -139,7 +156,7 @@ impl Fixture {
                 }],
                 negate: false,
             }],
-            exact: false,
+            exact,
         };
         let conditions = self
             .workspace
@@ -244,7 +261,7 @@ fn each_place_offers_its_own_tags_and_their_real_results() {
     for scope in [&folder, &smart, &whole] {
         for safe in [true, false] {
             for offered in f.common(scope, 6, safe) {
-                let page = f.preview(scope, &offered.tag.id, safe);
+                let page = f.preview(scope, &offered.tag.id, false, safe);
                 assert_eq!(offered.count, page.total);
                 let ids = |cards: &[WorkspaceCard]| {
                     cards.iter().map(|c| c.id.clone()).collect::<Vec<_>>()
@@ -284,8 +301,23 @@ fn similar_tags_share_one_suggestion_that_counts_both() {
             .iter()
             .map(|c| (c.tag.id.clone(), c.count))
             .collect::<Vec<_>>(),
-        [(red, 5), (outside, 1)]
+        [(red.clone(), 5), (outside.clone(), 1)]
     );
+
+    // An exact search takes each tag alone, and so does what is offered for it.
+    let side = f.ids["fixture-side"].clone();
+    let found = f.offered(&whole, 6, true, true);
+    assert_eq!(
+        found
+            .iter()
+            .map(|c| (c.tag.id.clone(), c.count))
+            .collect::<Vec<_>>(),
+        [(red, 4), (side, 2), (outside, 1)]
+    );
+    for offered in found {
+        let page = f.preview(&whole, &offered.tag.id, true, true);
+        assert_eq!(offered.count, page.total);
+    }
 }
 
 /// Two local tags of one shared tag on the same images are one tag on those images, not twice
