@@ -57,27 +57,39 @@ pub(super) struct Seen {
     pub hwnd: isize,
 }
 
+// A settled read watches the next edit even when the pins span displays.
+// During motion wait for one settled frame instead of reporting every move.
+enum PreviewWake {
+    Edit,
+    Settled(String),
+}
+
 #[derive(Default)]
 struct PublishedFrames {
     views: BTreeMap<String, Seen>,
-    // Only the open layout preview waits for a frame. A read stops at its
-    // first unsettled pin, so one pending key covers the entire desk.
-    waiting: Option<String>,
+    waiting: Option<PreviewWake>,
 }
 
 impl PublishedFrames {
     fn preview(&mut self, pin: &str) -> Option<Seen> {
         let view = self.views.get(pin)?;
         if view.layout_ready {
+            self.waiting = Some(PreviewWake::Edit);
             return Some(*view);
         }
-        self.waiting = Some(pin.to_owned());
+        self.waiting = Some(PreviewWake::Settled(pin.to_owned()));
         None
+    }
+
+    fn edited(&mut self) -> bool {
+        self.waiting
+            .take_if(|wait| matches!(wait, PreviewWake::Edit))
+            .is_some()
     }
 
     fn publish(&mut self, views: BTreeMap<String, Seen>) -> bool {
         self.views = views;
-        let Some(pin) = &self.waiting else {
+        let Some(PreviewWake::Settled(pin)) = &self.waiting else {
             return false;
         };
         let frame = self.views.get(pin);
@@ -99,10 +111,15 @@ pub(super) fn seen(pin: &str) -> Option<Seen> {
     crate::desktop::lock(&SEEN).views.get(pin).copied()
 }
 
-/// Observe and subscribe under the same lock so a release cannot be lost
-/// between a failed preview and registration. Never used by placement itself.
-pub(super) fn preview_frame(pin: &str) -> Option<Seen> {
-    crate::desktop::lock(&SEEN).preview(pin)
+/// Observe the whole desk under one lock. Stop at the first unsettled pin
+/// so its subscription cannot be replaced by another pin in this read.
+pub(super) fn preview_ready<'a>(mut pins: impl Iterator<Item = &'a str>) -> bool {
+    let mut frames = crate::desktop::lock(&SEEN);
+    pins.all(|pin| frames.preview(pin).is_some())
+}
+
+pub(super) fn preview_edited() -> bool {
+    crate::desktop::lock(&SEEN).edited()
 }
 
 #[cfg(windows)]
@@ -340,4 +357,19 @@ fn edge_layout_requested_during_drag_wakes_once_when_that_pin_settles() {
     assert!(frames.preview("moving").is_none());
     assert!(!frames.publish(BTreeMap::new()));
     assert!(!frames.publish(pair(145, true)));
+
+    // Release with part of the pin off-screen. The settled preview cannot
+    // offer any positions, but the next drag can make the desk eligible.
+    assert!(!frames.publish(pair(-65, false)));
+    assert!(frames.preview("moving").is_none());
+    assert!(!frames.edited());
+    assert!(frames.publish(pair(-65, true)));
+    assert_eq!(frames.preview("moving"), Some(view(-65, true)));
+    assert!(!frames.publish(pair(-50, false)));
+    assert!(frames.edited());
+    assert!(!frames.edited());
+    assert!(frames.preview("moving").is_none());
+    assert!(!frames.edited());
+    assert!(frames.publish(pair(66, true)));
+    assert!(!frames.publish(pair(66, true)));
 }

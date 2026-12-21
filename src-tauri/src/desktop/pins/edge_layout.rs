@@ -120,11 +120,7 @@ fn read_offer(app: &AppHandle, group_id: &str) -> Option<Offer> {
     let layout = with_desk_only(app, |desk| {
         // The first drag frame can straddle a display boundary. Observe it
         // before asking whether the current rectangles fit on one display.
-        if !desk
-            .pins()
-            .iter()
-            .all(|pin| native::preview_frame(&pin.id).is_some())
-        {
+        if !native::preview_ready(desk.pins().iter().map(|pin| pin.id.as_str())) {
             return None;
         }
         screens.iter().find_map(|d| desk.edge_layout(group_id, d))
@@ -176,11 +172,11 @@ pub async fn preview_desk_layout(
     .await
 }
 
-/// A drag invalidates one visible preview once. Motion itself does not subscribe the
-/// sidebar to a stream of positions.
+/// An unavailable preview has no offer to take, but a new drag can still
+/// bring all the pins back onto one screen.
 pub(super) fn edited(app: &AppHandle) {
-    let stale = lock(&state(app).layout.offer).take().is_some();
-    if stale {
+    if native::preview_edited() {
+        *lock(&state(app).layout.offer) = None;
         changed(app);
     }
 }
