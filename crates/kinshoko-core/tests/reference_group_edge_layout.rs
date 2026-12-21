@@ -209,13 +209,27 @@ fn removing_a_closed_member_expires_the_open_offer_and_undo() {
     let third = t.desk.pins()[2].id.clone();
     t.desk.close(&third, &mut t.history);
     let offer = t.desk.edge_layout(&group, &display()).unwrap();
-    assert!(t.desk.commit_edge_layout(&offer, Right, &display()).unwrap());
+    assert!(
+        t.desk
+            .commit_edge_layout(&offer, Right, &display())
+            .unwrap()
+    );
     let undo = t.desk.edge_layout(&group, &display()).unwrap();
     let arranged = t.desk.pins().to_vec();
     t.desk.prune_unpinned(&group).unwrap().unwrap();
-    assert!(!t.desk.commit_edge_layout(&undo, Restore, &display()).unwrap());
+    assert!(
+        !t.desk
+            .commit_edge_layout(&undo, Restore, &display())
+            .unwrap()
+    );
     assert_eq!(t.desk.pins(), arranged);
-    assert!(t.desk.edge_layout(&group, &display()).unwrap().targets(Restore).is_none());
+    assert!(
+        t.desk
+            .edge_layout(&group, &display())
+            .unwrap()
+            .targets(Restore)
+            .is_none()
+    );
 }
 
 #[test]

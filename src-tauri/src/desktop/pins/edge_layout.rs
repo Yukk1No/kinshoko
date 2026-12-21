@@ -33,7 +33,8 @@ struct Offer {
 
 impl Offer {
     fn same_owners(&self, owners: &[Weak<AtomicBool>]) -> bool {
-        self.owners.len() == owners.len() && self.owners.iter().zip(owners).all(|(a, b)| a.ptr_eq(b))
+        self.owners.len() == owners.len()
+            && self.owners.iter().zip(owners).all(|(a, b)| a.ptr_eq(b))
     }
 }
 
@@ -156,7 +157,9 @@ pub async fn preview_desk_layout(
             }
             let mut held = lock(&service.offer);
             if let Some(old) = held.as_ref()
-                && old.layout == offer.layout && old.grant == offer.grant && old.same_owners(&offer.owners)
+                && old.layout == offer.layout
+                && old.grant == offer.grant
+                && old.same_owners(&offer.owners)
             {
                 offer.token.clone_from(&old.token);
             }
@@ -203,8 +206,7 @@ pub async fn place_desk_layout(
 
 fn still_owned(app: &AppHandle, offer: &Offer) -> bool {
     let layout = &offer.layout;
-    owners(app, layout.current())
-        .is_some_and(|current| offer.same_owners(&current))
+    owners(app, layout.current()).is_some_and(|current| offer.same_owners(&current))
 }
 
 fn place(

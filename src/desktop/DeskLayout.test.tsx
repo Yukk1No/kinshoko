@@ -6,14 +6,19 @@ import { pushStateChanged } from "../test/stateChanged";
 import { DeskLayout } from "./DeskLayout";
 
 beforeAll(() => {
-  vi.stubGlobal("ResizeObserver", class {
-    observe() {}
-    unobserve() {}
-    disconnect() {}
-  });
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
 });
 afterEach(cleanup);
-afterAll(() => { vi.unstubAllGlobals(); });
+afterAll(() => {
+  vi.unstubAllGlobals();
+});
 
 const column = (x: number) => [50, 180].map((y) => ({ x, y, width: 100, height: 100 }));
 const preview: DeskLayoutPreview = {
@@ -44,7 +49,9 @@ it("不从界面传坐标。只预览不提交，位置未确认时在浮层里�
   const problem = await screen.findByRole("alert");
   expect(problem.textContent).toContain("第 2 张");
   expect(problem.closest(".desk-layout")).not.toBeNull();
-  expect(backend.calls("place_desk_layout").map(({args})=>args)).toEqual([{ groupId: "g", token: "offer", action: "left" }]);
+  expect(backend.calls("place_desk_layout").map(({ args }) => args)).toEqual([
+    { groupId: "g", token: "offer", action: "left" },
+  ]);
   expect(await screen.findByRole("button", { name: "靠右排" })).toBeTruthy();
 });
 
@@ -53,12 +60,20 @@ it("安全模式重读期间撤下上次的预览和还原，失效后也不能�
   open();
   await screen.findByRole("button", { name: "还原排布" });
   let resolve!: () => void;
-  backend.on("preview_desk_layout", () => new Promise<DeskLayoutPreview | null>((done) => { resolve = () => done(null); }));
-  await act(async () => { await pushStateChanged(["safe-mode"]); });
+  backend.on(
+    "preview_desk_layout",
+    () =>
+      new Promise<DeskLayoutPreview | null>((done) => {
+        resolve = () => done(null);
+      }),
+  );
+  await act(async () => {
+    await pushStateChanged(["safe-mode"]);
+  });
   await waitFor(() => expect(screen.queryByRole("button", { name: "还原排布" })).toBeNull());
   expect(document.querySelector(".desk-screen")).toBeNull();
   await act(async () => resolve());
-  const retry=await screen.findByRole("button", { name: "重试" });
+  const retry = await screen.findByRole("button", { name: "重试" });
   backend.on("preview_desk_layout", { ...preview, token: "fresh", restore: null });
   fireEvent.click(retry);
   await screen.findByRole("button", { name: "靠右排" });

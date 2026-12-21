@@ -177,7 +177,9 @@ impl Desk {
             .layout
             .previous
             .as_ref()
-            .filter(|old| old.display == *display && old.members == members && old.arranged == self.pins)
+            .filter(|old| {
+                old.display == *display && old.members == members && old.arranged == self.pins
+            })
             .map(|old| old.original.clone());
         Some(EdgeLayout {
             group: group_id.to_owned(),

@@ -242,7 +242,7 @@ describe("参考组面板：活动卡片", () => {
     expect(ipc.repinAll).toHaveBeenCalledExactlyOnceWith("g1");
   });
 
-  it("全部钉着：卡头实心点、不写张数；只有缩略图，没有已关闭的凹槽和批量按钮", async () => {
+  it("全部钉着：卡头实心点、不写张数，没有已关闭的凹槽和钉回或移出按钮", async () => {
     members = [member("m1"), member("m2")];
     await show(lists({ recent: [hair] }));
     expect(idle()).toBe(false);

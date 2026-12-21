@@ -25,9 +25,9 @@ function Diagram({ preview, action }: { preview: DeskLayoutPreview; action: Layo
   const rects = preview[target] ?? preview.current;
   // 叠在一起时只画叠放轮廓。靠边的预览里各自占一行，编号始终按同一个顺序。
   const numbered = !rects.some((a, i) =>
-    rects.slice(0, i).some((b) =>
-      a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height,
-    ),
+    rects
+      .slice(0, i)
+      .some((b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height),
   );
   return (
     <div className="desk-diagram">
@@ -139,10 +139,18 @@ export function DeskLayout({ groupId }: { groupId: string }) {
             <ScrollArea lane="menu">
               <div className="desk-layout-content">
                 <div className="desk-layout-head">
-                  <Popover.Title ref={heading} tabIndex={-1} className="k-section-label">{t("layout.title")}</Popover.Title>
-                  <span className="k-description" role="status">{placing ? t("layout.placing") : notice && !notice.failed ? notice.message : ""}</span>
+                  <Popover.Title ref={heading} tabIndex={-1} className="k-section-label">
+                    {t("layout.title")}
+                  </Popover.Title>
+                  <span className="k-description" role="status">
+                    {placing ? t("layout.placing") : notice && !notice.failed ? notice.message : ""}
+                  </span>
                 </div>
-                {notice?.failed && <p className="k-error-text" role="alert">{notice.message}</p>}
+                {notice?.failed && (
+                  <p className="k-error-text" role="alert">
+                    {notice.message}
+                  </p>
+                )}
                 {preview ? (
                   <>
                     <Diagram preview={preview} action={sample} />
@@ -163,7 +171,14 @@ export function DeskLayout({ groupId }: { groupId: string }) {
                       </p>
                     )}
                     {!refreshing && !placing && (
-                      <button type="button" className="k-btn is-sm" onClick={() => { setNotice(null); refresh(); }}>
+                      <button
+                        type="button"
+                        className="k-btn is-sm"
+                        onClick={() => {
+                          setNotice(null);
+                          refresh();
+                        }}
+                      >
                         <span className="k-label">{t("deskPanel.retry")}</span>
                       </button>
                     )}
