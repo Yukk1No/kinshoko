@@ -41,6 +41,11 @@ if(params.get('sub')==='1'){
  const rows=artists.map((name,i)=>({userId:String(100+i),name,avatar:null,follow:'public',followSeenAt:Date.now(),subscription:null,received:i===1||i===2?1:0,lastReceivedAt:null,previewWorks:works.slice(i,i+3).map(w=>({workId:w.id,page:0,url:w.pages[0].preview,rating:'general'}))}));
  const sync={complete:true,lastFullSyncAt:Date.now(),lastHeadCheckAt:null,running:null,error:null};
  Object.assign(known,{subscription_old_images:[],subscription_status:{...subscription,login:{state:params.has('expired')?'expired':'loggedIn',account}},subscription_artist_profile:({userId})=>({kind:"fresh",artist:{userId,name:artists[Number(userId)-100],avatar:null},bio:null}),subscription_browse:({feed})=>({works:feed.kind==='search'?[]:works,next:null}),subscription_collected:()=>received,subscription_collect:({work})=>({collected:work.pageCount,already:0,failed:0,skipped:false}),subscription_set_bookmark:null,subscription_mark_seen:null,subscription_search_artists:()=>({artists:[],next:null}),artist_directory_read:({safeMode})=>({context:{ownerUserId:account.userId,safeMode},revision:1,rows,sync}),artist_directory_sync:()=>sync});
+ if(params.has("fail")){
+  let fail=true;
+  const cmd=params.get('fail')==='local'?'subscription_collect':'subscription_set_bookmark';
+  const success=known[cmd];known[cmd]=(args)=>{if(fail){fail=false;throw {code:"subscriptionSource",reason:{code:"network"}}}return success?.(args)??null};
+ }
  window.subFixture={works,received,rows}
 }
 
@@ -62,6 +67,7 @@ window.__TAURI_INTERNALS__.convertFileSrc=(path,protocol)=>location.origin+'/art
 const real=window.__TAURI_INTERNALS__.invoke;
 window.__TAURI_INTERNALS__.invoke=async(cmd,args,...rest)=>{try{return await real(cmd,args,...rest)}catch(e){if(String(e).includes('fake backend: no reply'))window.misses.push(cmd);throw e}};
 await import('./src/main');
+
 
 
 
