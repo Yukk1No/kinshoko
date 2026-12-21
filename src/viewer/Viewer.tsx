@@ -3,7 +3,7 @@ import type { ImageCard } from "../bindings/ImageCard";
 import type { Region } from "../bindings/Region";
 import { copyReferenceImage, isUnknownImage, pinReference, revealReferenceImage } from "../ipc";
 import { captureImage, useCaptureSources } from "../desktop/captureSources";
-import { cropOnScreen, toScreenRect, type CssRect, type Point } from "./crop";
+import { cropOnScreen, toScreenRect, type CssRect, type Point, visibleRegion } from "./crop";
 import { useTranslation } from "react-i18next";
 import { useToast } from "../ui/Toast";
 import type { KeymapAction } from "../keymap/registry";
@@ -201,11 +201,17 @@ export function Viewer({
     return true;
   };
   const shownCropRect = cropRect && crop && !dragging ? cropRect : null;
-  const viewerTools = viewerDockItems(background, inspectorOpen, flipped);
+  // 与截图来源同一边界。只钉原图上的区域，不把替身、翻转、黑白或手工框选解释成视野。
+  const visible =
+    source.exactShown && !hideImage && !flipped && !grayscale && !selecting && !dragging && !crop
+      ? visibleRegion(viewport, shown, natural)
+      : null;
+  const viewerTools = viewerDockItems(background, inspectorOpen, flipped, visible);
   const tool = (id: string, member?: string) => {
     if (runViewerTool(id, member, { reset, toggleFlip, setBackground, onToggleInspector })) return;
     if (id === "crop") toggleSelecting();
     else if (id === "pin") pin(null);
+    else if (id === "pinVisible" && visible) pin(visible);
   };
   const cropTool = (id: string) => {
     stage.current?.closest<HTMLElement>(".viewer")?.focus({ preventScroll: true });
@@ -234,6 +240,7 @@ export function Viewer({
         <ViewerMenu
           pin={pin}
           pinPart={pinPart}
+          visible={visible}
           copy={copy}
           reveal={reveal}
           reset={reset}
