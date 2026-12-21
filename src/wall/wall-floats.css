@@ -402,6 +402,31 @@
   bottom: 20px;
   z-index: 6;
 }
+.selbar-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.selbar-float .k-dock:not(.is-compact) [data-dock-id="pin"] > button {
+  width: auto;
+  padding: 0 10px;
+}
+.selbar-float .is-compact .selbar-pin > span {
+  display: none;
+}
+.selbar-float .k-dock-tip:has(.k-dock-tip-note) {
+  display: grid;
+  grid-template-columns: auto max-content;
+  gap: 2px 8px;
+  max-width: min(288px, 80vw);
+  white-space: normal;
+  text-wrap: balance;
+}
+.selbar-float .k-dock-tip-note {
+  grid-column: 1 / -1;
+}
+
 /* 图片墙很窄时（selectionBarCompact）：读数只写“N 张”，让出宽度。 */
 .selbar-float .k-dock.is-compact .k-dock-readout {
   min-width: 0;

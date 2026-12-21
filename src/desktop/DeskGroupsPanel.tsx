@@ -333,7 +333,18 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
       )}
       <ScrollArea className="side-scroll-area">
         <div className="side-scroll">
-          {all.length === 0 && <EmptyState size="list" className="desk-groups-empty" title={t("groups.empty")} />}
+          {all.length === 0 && (
+            <EmptyState
+              size="list"
+              className="desk-groups-empty"
+              title={
+                <>
+                  <strong>{t("groups.empty")}</strong>
+                  {t("groups.firstPin")}
+                </>
+              }
+            />
+          )}
           {section("favorites", lists.favorites)}
           {section("recent", lists.recent)}
           {section("older", lists.older)}

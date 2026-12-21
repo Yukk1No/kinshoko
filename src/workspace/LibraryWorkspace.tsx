@@ -89,6 +89,7 @@ export function LibraryWorkspace({
   const [zoomPreview, setZoomPreview] = useState<number | null>(null);
   const [resultCount, setResultCount] = useState<number | null>(null);
   const wall = useRef<WallHandle>(null);
+  const lastCard = useRef<string | null>(null);
   const removeCards = wallRemover(wall);
   const canActOnSelection = useCallback(() => wall.current?.canActOnSelection() ?? true, []);
   const scope: BrowseScope =
@@ -254,7 +255,6 @@ export function LibraryWorkspace({
     root: appBody,
   });
 
-  // 图片墙的右键菜单与卡片快捷键（#102）。
   const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`;
   const wallExit = useWallExit({ host, wall, lensKey: `${wallViewKey}/${section}`, safe, viewerOpen, hidden });
   const {
@@ -344,7 +344,14 @@ export function LibraryWorkspace({
               smartFolders={smartFolders.topbar}
             />
             {isTrashScope(scope) && <TrashBarSlot />}
-            <div className="wall-host" ref={attach} tabIndex={-1}>
+            <div
+              className="wall-host"
+              ref={attach}
+              tabIndex={-1}
+              onFocusCapture={(e) => {
+                if (e.target.dataset.wallItem) lastCard.current = e.target.dataset.wallItem;
+              }}
+            >
               <WorkspaceWall
                 ref={wall}
                 hidden={hidden || swapUnder === "leave"}
@@ -434,6 +441,7 @@ export function LibraryWorkspace({
                 }
                 bar={wallFloatBar({
                   frozen: choice.projection?.summary,
+                  pinTarget: { loadedCards, selected, lastCard, wall },
                   inspected,
                   hidden,
                   viewerOpen,

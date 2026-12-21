@@ -3,6 +3,7 @@ import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { motion } from "motion/react";
 import { FolderInput, FolderMinus, RotateCcw, Trash, X } from "kubai-icons-react/line";
+import { type SelectionPin, useSelectionPinItem } from "../wall/selectionPin";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { ImageEdit } from "../bindings/ImageEdit";
 import { editImages, workspaceImage } from "../ipc";
@@ -23,6 +24,7 @@ import type { RemovalIntent } from "../wall/wallShared";
  * 移到文件夹 | 移出此文件夹（文件夹浏览范围） | 移到回收站（轻提示里可撤销）；回收站里只有 恢复 | 永久删除…；最后是取消选择。
  * 只在选了两张及以上时出现（单张的这些操作在右键菜单里）。left 是悬浮栏中心到图片墙左侧的距离；
  * onWidth 报告自己的宽度。升起、离开与左右挪动都用 Dock 的形变弹簧，减少动画时直接到位。
+ * 钉图交给图片墙，与 P 一样按画师看见的格子选图。
  * 选择定不下一个图库时（跨图库，或含多份来源的图）libraryId 是 null，操作交给 acrossLibraries。
  */
 export function SelectionBar({
@@ -41,6 +43,7 @@ export function SelectionBar({
   safeMode = false,
   left,
   onWidth,
+  pin,
   compact = false,
 }: {
   libraryId: string | null;
@@ -72,6 +75,7 @@ export function SelectionBar({
   onWidth: (width: number, compact: boolean) => void;
   /** 图片墙很窄时（selectionBarCompact）：读数只写“N 张”。 */
   compact?: boolean;
+  pin?: SelectionPin;
 }) {
   const { t } = useTranslation("inspector");
   const reduced = useReducedMotion();
@@ -175,7 +179,9 @@ export function SelectionBar({
 
   const hasFolders = !!folders?.length;
   const trash = isTrashScope(scope);
+  const pinItem = useSelectionPinItem(trash ? undefined : pin);
   const items: DockItem[] = [
+    ...(pinItem ? [pinItem] : []),
     ...(trash
       ? []
       : [
@@ -238,6 +244,7 @@ export function SelectionBar({
     else if (id === "purge" && acrossLibraries) acrossLibraries.purge();
     else if (id === "purge") setPurge({ ids, isCurrent: () => stillSelected(ids), clear: onClear });
     else if (id === "clear") onClear();
+    else if (id === "pin" && pinItem) pin?.run();
   };
 
   const instant = { duration: 0 };
