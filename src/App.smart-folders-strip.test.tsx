@@ -8,6 +8,8 @@ import { lastQuery } from "./App.folder-directory.fixtures";
 import {
   boxConditions,
   chips,
+  dialogParts,
+  editDialog,
   openL1,
   smartApp,
   smartFolder,
@@ -76,15 +78,16 @@ describe("打开智能文件夹时的条件条", () => {
     await waitFor(async () => expect(await tipText(lead)).toBe("“横”不要“草稿”"));
   });
 
-  it("点条件条进入编辑条件：条件放进查找框，条件条收起", async () => {
+  it("点条件条打开编辑条件的对话框，查找框不动", async () => {
     const fake = smartApp({ folders: [wide] });
     render(<App />);
     await openL1();
     fireEvent.click(await smartRow("横图"));
     fireEvent.click(await waitFor(() => strip() as HTMLElement));
-    await screen.findByRole("group", { name: "编辑横图的条件" });
-    await waitFor(() => expect(boxConditions(fake)).toHaveLength(2));
-    expect(strip()).toBeNull();
+    const dialog = await editDialog();
+    await waitFor(() => expect(dialogParts(dialog).chips()).toEqual(["“横”", "不要“草稿”"]));
+    expect(boxConditions(fake)).toEqual([]);
+    expect(strip()).toBeTruthy();
   });
 
   it("不在智能文件夹里时没有条件条", async () => {

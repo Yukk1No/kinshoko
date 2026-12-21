@@ -34,7 +34,7 @@ it("开关关着：不读智能文件夹，侧栏、图库菜单与查找框都�
 
   fireEvent.click(screen.getAllByRole("button", { name: "甲库 的操作" })[0] as HTMLElement);
   await screen.findByRole("menuitem", { name: "新建文件夹" });
-  expect(screen.queryByRole("menuitem", { name: "新建智能文件夹" })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: /智能文件夹/ })).toBeNull();
   fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
 
   await type("手");
@@ -44,6 +44,7 @@ it("开关关着：不读智能文件夹，侧栏、图库菜单与查找框都�
 
   expect(fake.calls("smart_folders")).toEqual([]);
   expect(fake.calls("smart_folder_counts")).toEqual([]);
+  expect(fake.calls("smart_folder_common_tags")).toEqual([]);
   // 开关关着时不转换 Eagle 智能文件夹，也没有条件不全的提示（第 7、9 节）。
   expect(fake.calls("convert_eagle_smart_folders")).toEqual([]);
   expect(screen.queryByText(/从 Eagle 迁入的智能文件夹条件不全/)).toBeNull();
