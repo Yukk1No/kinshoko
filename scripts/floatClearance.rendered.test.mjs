@@ -44,6 +44,24 @@ const results = await withCdp(async (send) => {
       await sleep(50);
       if (await evaluate('!!document.querySelector("#fixture > *")').catch(() => false)) break;
     }
+    if (c.windowControls) {
+      out[c.name] = await evaluate(\`(() => {
+        const band = document.querySelector("[data-tauri-drag-region]");
+        const b = band.getBoundingClientRect();
+        const buttons = [...document.querySelectorAll(".k-win-btn")];
+        return {
+          drag: band.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)),
+          hits: buttons.map((button) => {
+            const r = button.getBoundingClientRect();
+            const points = [0.15, 0.5, 0.85];
+            return points.every(x => points.every(y =>
+              button.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))
+            ));
+          }),
+        };
+      })()\`);
+      continue;
+    }
     await sleep(500);
     if (c.viewer) {
       const tips = [];
@@ -145,6 +163,10 @@ const WALL = [
   { name: "pixiv-narrow", query: "view=pixiv&count=9", width: 500, height: 420 },
   { name: "pixiv-wide", query: "view=pixiv&count=24", width: 900, height: 700 },
 ];
+const WINDOW_CONTROLS = [
+  { name: "signed-out", query: "view=signed-out", width: 584, height: 480, windowControls: true },
+  { name: "waiting", query: "view=signed-out&waiting", width: 1224, height: 800, windowControls: true },
+];
 const VIEWER = [
   { name: "viewer-zh", query: "view=viewer&lang=zh-CN", width: 292, height: 360, viewer: true },
   { name: "viewer-en", query: "view=viewer&lang=en", width: 292, height: 360, viewer: true },
@@ -176,7 +198,7 @@ async function render() {
     );
     return JSON.parse(
       execFileSync(process.execPath, ["--input-type=module", "-e", CDP_RUNNER], {
-        input: JSON.stringify({ page: pathToFileURL(page).href, cases: [...WALL, ...VIEWER] }),
+        input: JSON.stringify({ page: pathToFileURL(page).href, cases: [...WALL, ...VIEWER, ...WINDOW_CONTROLS] }),
         encoding: "utf8",
         maxBuffer: 16 * 1024 * 1024,
         timeout: 150000,
@@ -187,7 +209,7 @@ async function render() {
   }
 }
 
-describe.runIf(browserAvailable())("bottom floats leave the wall's end and the dock's labels readable", () => {
+describe.runIf(browserAvailable())("floating controls in the main window", () => {
   let results;
   beforeAll(async () => {
     results = await render();
@@ -196,6 +218,10 @@ describe.runIf(browserAvailable())("bottom floats leave the wall's end and the d
   }, LAUNCH_TIMEOUT + 160_000);
   afterAll(() => {
     results = undefined;
+  });
+
+  it.each(WINDOW_CONTROLS)("keeps all three window buttons above the drag region: $name", ({ name }) => {
+    expect(results[name]).toEqual({ drag: true, hits: [true, true, true] });
   });
 
   const clear = (m) => {

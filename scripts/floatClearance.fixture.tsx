@@ -1,10 +1,11 @@
 // 底部浮动件与查看器 Dock 提示的排版夹具：真实的 MasonryWall、WallFloats、罗盘外的 DensityIsland、ViewerShell，卡片是合成色块。
-// 由网址参数选场景：?view=library|pixiv|viewer，&count=、&lang=、&pages=1（滚到底附近时再接一页）。
+// 由网址参数选场景：?view=library|pixiv|viewer|signed-out，&count=、&lang=、&pages=1（滚到底附近时再接一页）。
 import "../src/test/i18nBundles";
 import { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { i18n } from "../src/i18n/instance";
+import { SubscriptionsEmpty } from "../src/subscriptions/SubscriptionsEmpty";
 import { TipProvider } from "../src/ui/Tip";
 import { ToastProvider } from "../src/ui/Toast";
 import { ViewerShell } from "../src/viewer/ViewerShell";
@@ -132,10 +133,29 @@ function Viewer() {
   );
 }
 
+function Page() {
+  if (view === "viewer") return <Viewer />;
+  if (view === "signed-out") {
+    const noop = () => {};
+    return (
+      <main className="app-main pw-main">
+        <SubscriptionsEmpty
+          signingIn={params.has("waiting")}
+          actions={{ signIn: noop, signOut: noop, cancel: noop }}
+          setFirstRun={noop}
+        />
+      </main>
+    );
+  }
+  return <Wall pixiv={view === "pixiv"} />;
+}
+
 flushSync(() =>
   createRoot(document.getElementById("fixture")!).render(
     <ToastProvider>
-      <TipProvider>{view === "viewer" ? <Viewer /> : <Wall pixiv={view === "pixiv"} />}</TipProvider>
+      <TipProvider>
+        <Page />
+      </TipProvider>
     </ToastProvider>,
   ),
 );
