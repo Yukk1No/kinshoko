@@ -121,7 +121,8 @@ export const allDecls = (sheets: Record<string, string>) =>
 /** 高对比度下的系统色块：颜色由系统定，不受纸面与焦点环的规则管。 */
 export const inForcedColors = (decl: CssDecl) => /forced-colors:\s*active/.test(decl.at);
 
-const NAMED = "white|black|red|green|blue|gray|grey|yellow|orange|purple|pink|brown|navy|teal|silver|gold|beige|ivory";
+export const NAMED =
+  "white|black|red|green|blue|gray|grey|yellow|orange|purple|pink|brown|navy|teal|silver|gold|beige|ivory";
 const RAW_COLOUR = new RegExp(
   `#[0-9a-f]{3,8}\\b|\\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch)\\(|(?<![\\w-])(?:${NAMED})(?![\\w-])|(?<![\\w-])color\\(`,
   "i",
@@ -215,8 +216,8 @@ export const menuScrolls = (decls: readonly CssDecl[]) =>
 
 // ---- TSX ----
 
-type Node = { type: string; start: number; end: number } & Record<string, unknown>;
-const isNode = (value: unknown): value is Node =>
+export type Node = { type: string; start: number; end: number } & Record<string, unknown>;
+export const isNode = (value: unknown): value is Node =>
   typeof value === "object" && value !== null && typeof (value as Node).type === "string";
 
 export interface JsxEl {

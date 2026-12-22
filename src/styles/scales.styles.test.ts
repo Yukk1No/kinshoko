@@ -1,5 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { allDecls, type Exemption, hardRadii, inlineStyles, jsxTree, repoFiles, settle } from "../ui/popupWizard.scan";
+import { codeLayers } from "../ui/codeStyle.scan";
+import {
+  allDecls,
+  type Exemption,
+  hardRadii,
+  inlineStyles,
+  jsxTree,
+  repoFiles,
+  settle,
+  show,
+} from "../ui/popupWizard.scan";
 
 // 控件高度、层级、不可用、半透明面板只取令牌（design/ui-system/scales.md）。
 // 令牌分两份：基础令牌与复合材质（tokens-materials.css）。
@@ -8,6 +18,13 @@ const TOKEN_FILES = new Set(["./tokens.css", "./tokens-materials.css"]);
 const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
 
 const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.*", "!../test/**"], {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+// 层级也会写在代码里（`style`、`el.style.zIndex`），样式表的扫描看不到。
+const code = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.*", "!../test/**"], {
   query: "?raw",
   import: "default",
   eager: true,
@@ -94,6 +111,22 @@ function offenders(scan: (css: string) => string[]): string[] {
 describe("档位令牌", () => {
   it("10 以上的层级只用 --z-* 令牌", () => {
     expect(offenders(bigZIndexes)).toEqual([]);
+    expect(codeLayers(repoFiles(code, "src/styles")).map(show)).toEqual([]);
+  });
+
+  it("代码里的层级扫描认得出各种写法，1–9 的组件内叠放与令牌放行", () => {
+    const hits = codeLayers({
+      "a.tsx": [
+        "const A = { zIndex: 40 };",
+        'el.style.zIndex = "99";',
+        'el.style.setProperty("z-index", "10");',
+        "export const B = () => <i style={{ zIndex: 1000 }} />;",
+        'const C = { zIndex: 1, "z-index": "var(--z-popup)" };',
+        'el.style.zIndex = on ? "2" : "";',
+        'el.style.setProperty("--n", "40");',
+      ].join("\n"),
+    });
+    expect(hits.map((hit) => `${hit.line} ${hit.value}`)).toEqual(["1 40", "2 99", "3 10", "4 1000"]);
   });
 
   it("不可用的深浅只用 --disabled-opacity", () => {
