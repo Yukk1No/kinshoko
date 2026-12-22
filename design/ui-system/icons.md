@@ -8,6 +8,9 @@
 - 名字和 lucide 不同的几个：`Trash2` → `Trash`，`RefreshCw` → `RotateCw`，`Settings2`、`SlidersHorizontal` → `Sliders`，`PenLine` → `PencilLine`，`PackageOpen` → `Package`，`Maximize2` → `Maximize`，`CheckSquare` → `Checkbox`，`FlaskConical` → `Flask`。
 - 库里没有的图标用 Kubai Icons 技能照它的线性规则画（见 `docs/agents/kubai-icons.md`），不从别的图标库借，也不手写一个风格不同的。
 - 意思相近的几个各有归属，不混用：`Undo`（拱形回转箭头）只用于轻提示里的“撤销”；`Undo2`（折回的箭头）是详情面板标签的“改回自动”；`RotateCcw`（整圈回转）是回收站与备份的“恢复”、设置里的重置和裁切的“重选”这类回到原样、重来一遍的动作。
+- 同一个意思处处用同一个图标：参考组与“加入参考组”是 `LayoutDashboard`（拼贴板），图标轨、右键菜单、参考组面板都一样；设置里的“旧名称”是 `Replace`（把旧名称换成新的）。
+- 星形（`Sparkles`）只表示智能功能：自动标签、模型给的标签。订阅页 Dock 的“新作”还没换掉；别处不再拿它表示“新”或“推荐”。
+- 水平、垂直翻转 Kubai 还没有，暂用 lucide，按图形取名：水平翻转是 `TrianglesCenterlineDashedVertical`（中线是竖的，左右对翻），垂直翻转是 `TrianglesCenterlineDashedHorizontal`（中线是横的，上下对翻）。lucide 1.x 的 `FlipHorizontal2`、`FlipVertical2` 说的是中线的方向，照字面用会正好画反。
 - 不能换的：图标轨顶部的书签标、封印书，见 [brand-invariants.md](brand-invariants.md)。
 
 ## 尺寸与线宽
@@ -29,9 +32,10 @@
 
 ## 悬停动效
 
-Kubai 的图标自带一段表现意思的悬停动作（信从收件盘抽出、齿轮转半圈）。
+Kubai 的图标自带一段表现意思的悬停动作（信从收件盘抽出、齿轮转半圈）。平时画实，指针悬停或键盘聚焦到控件时才播。
 
 - 动作只在能点的控件上播放：图标放在按钮、菜单项、图标轨项里时传 `trigger="parent"`，指针移到整个控件上才动；控件上要加 `data-kubai-trigger`，以免图标外面套了一层 `span` 时只认那层。
+- 逐段明暗的图标（“⋯”、键盘、调色板这类）平时停在动作的第 0 帧，有几段只有 25% 不透明，看着像不可用。`src/styles/base.css` 在没有悬停、没有键盘聚焦时把它们一律画实，减弱动效时始终画实；各处不另写透明度。
 - 不能点的地方（属性表、状态文字前的警示图标、提示里的图标）传 `trigger="none"`。
 - 减弱动效时库自己停掉动作，不用另写。
 - 一个控件里只让一个图标动。

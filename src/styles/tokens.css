@@ -32,7 +32,7 @@
   --paper-rule: light-dark(rgba(45, 38, 32, 0.07), rgba(244, 236, 220, 0.07));
   /* 托盘里指针所在的一行：朝 --paper-2 提亮半档 */
   --tray-hover: color-mix(in srgb, var(--paper-2) 36%, transparent);
-  /* 分段槽（在 --paper-1 上再压一档的浅暖灰）与它上面浮起的滑块投影 */
+  /* 分段槽（在 --paper-1 上再压一档的浅暖灰，托盘里没有语气的胶囊也用它作底）与它上面浮起的滑块投影 */
   --seg-track: light-dark(rgba(45, 38, 32, 0.06), rgba(0, 0, 0, 0.22));
   --seg-lift:
     0 1px 2px light-dark(rgba(35, 25, 18, 0.08), rgba(0, 0, 0, 0.36)),
@@ -238,8 +238,9 @@
   --z-task: 50;
   --z-drop: 80;
   --z-dialog: 91;
+  /* 轻提示盖得住对话框，盖不住正在点选的菜单与浮层 */
+  --z-toast: 93;
   --z-popup: 95;
-  --z-toast: 200;
   /* 左栏拖文件夹（#636）：落点线与手里那一张，盖过一切浮层。 */
   --z-drag-line: 299;
   --z-drag: 300;

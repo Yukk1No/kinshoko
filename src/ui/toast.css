@@ -4,7 +4,8 @@
 /* A frosted card like the Dock (design system Toast). The stack collapses behind the newest toast, each older one
    peeking 8 px above it a step smaller, and fans out while the stack is hovered or focused (Base UI's --toast-* variables). */
 /* 停在哪（#609）：在图片墙里时右边与右下角那一组对齐、底边在底排浮动件上方（WallFloats 量好写在根元素上，
-   规则见 src/wall/noticeAnchor.ts 与 interaction-flows.md）；不在图片墙时回到窗口右下角。 */
+   规则见 src/wall/noticeAnchor.ts 与 interaction-flows.md）；不在图片墙时回到窗口右下角。
+   容器不接指针，只有卡片接：空出来的地方不挡下面的界面。 */
 .k-toasts {
   position: fixed;
   right: var(--k-notice-right, 18px);
@@ -12,6 +13,7 @@
   z-index: var(--z-toast);
   width: var(--notice-max-w);
   max-width: min(calc(100vw - 36px), var(--k-notice-max, 100vw));
+  pointer-events: none;
   outline: 0;
   transition:
     right var(--t) var(--spring),
@@ -31,6 +33,7 @@
   min-width: min(var(--notice-min-w), 100%);
   width: fit-content;
   max-width: 100%;
+  pointer-events: auto;
   interpolate-size: allow-keywords;
   z-index: calc(100 - var(--toast-index));
   box-sizing: border-box;
@@ -82,8 +85,10 @@
 .k-toast[data-ending-style][data-swipe-direction="down"] {
   transform: translateY(calc(var(--toast-swipe-movement-y) + 120%));
 }
+/* 超出上限、看不见的几条也不接指针 */
 .k-toast[data-limited] {
   opacity: 0;
+  pointer-events: none;
 }
 .k-toast:focus-visible {
   outline: var(--focus-ring);

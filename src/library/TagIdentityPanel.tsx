@@ -17,6 +17,7 @@ import { i18n } from "../i18n/instance";
 import { useTranslation } from "react-i18next";
 import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
+import { Disclosure } from "../ui/Disclosure";
 
 const namespaceName = (namespace: TagNamespace) => i18n.t(`tags:namespaceOption.${namespace}`);
 const nameOf = (tag: CatalogTag, lang: string) =>
@@ -237,30 +238,28 @@ function MappingRow({
                 aliases: mapping.legacy.aliases.map((a) => a.name).join(t("separator")) || t("none"),
               })}
         </p>
-        <details>
-          <summary>{t("details")}</summary>
+        <Disclosure label={t("details")}>
           <p>{t("identity.localId", { id: mapping.localTagId })}</p>
           <p>
             {t("names.external", {
               names: mapping.legacy.external.map((name) => `danbooru:${name}`).join(t("separator")) || t("none"),
             })}
           </p>
-        </details>
+        </Disclosure>
       </th>
       <td>
         <span className="k-parts">
           <span>{shared ? nameOf(shared, lang) : i18n.t("tags:unnamed")}</span>
           <small>{t(`identity.basis.${mapping.basis}`)}</small>
         </span>
-        <details>
-          <summary>{t("details")}</summary>
+        <Disclosure label={t("details")}>
           <p>{t("identity.catalogId", { id: mapping.catalogId })}</p>
           <p>
             {t("names.external", {
               names: shared?.external.map((e) => `${e.vocabulary}:${e.name}`).join(t("separator")) || t("none"),
             })}
           </p>
-        </details>
+        </Disclosure>
       </td>
       <td>
         <div className="tag-identity-correct">

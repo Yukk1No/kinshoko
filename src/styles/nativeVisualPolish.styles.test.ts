@@ -53,6 +53,24 @@ describe("左边线对齐", () => {
   });
 });
 
+describe("折叠开关", () => {
+  const summary = rule(settings, ".k-more > summary");
+  it("不用浏览器的三角，换成展开时转 90 度的细箭头，时长与曲线取令牌", () => {
+    expect(summary["list-style"]).toBe("none");
+    expect(rule(settings, ".k-more > summary::-webkit-details-marker").display).toBe("none");
+    expect(rule(settings, ".k-more > summary > .kubai-icon").transition).toBe("transform var(--t) var(--ease)");
+    expect(rule(settings, ".k-more[open] > summary > .kubai-icon").transform).toBe("rotate(90deg)");
+  });
+
+  it("展开的说明与开关的文字同一左边：箭头 12 + 间距", () => {
+    expect(px(rule(settings, ".k-more > p")["padding-left"])).toBe(12 + px(summary.gap));
+  });
+
+  it("不去掉焦点环", () => {
+    expect(flatCss(settings)).not.toMatch(/\.k-more[^{]*\{[^}]*outline/);
+  });
+});
+
 describe("勾与文字同高", () => {
   it("下拉与菜单的勾外面那层不按行内文字排，不被行高顶高", () => {
     expect(rule(ui, ".k-item-ind > span").display).toBe("flex");

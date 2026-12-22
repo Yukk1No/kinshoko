@@ -18,6 +18,7 @@ import { currentName } from "../tags/catalogName";
 import { sourceLanguages } from "../tags/languages";
 import { Select } from "../ui/Select";
 import { CheckItem } from "../ui/Checkbox";
+import { Disclosure } from "../ui/Disclosure";
 import { Combobox } from "../ui/Combobox";
 import { useUiLang } from "../i18n";
 import { externalOptions } from "./EagleTagStep";
@@ -400,8 +401,7 @@ function NameRow({
                 }
               />
             )}
-            <details className="k-more">
-              <summary>{t("details")}</summary>
+            <Disclosure label={t("details")}>
               <p className="k-parts">
                 <span>{i18n.t(`tags:namespaceOption.${tag.namespace}`)}</span>
                 <span>{t("names.id", { id: tag.id })}</span>
@@ -412,7 +412,7 @@ function NameRow({
                     tag.external.map((entry) => `${entry.vocabulary}:${entry.name}`).join(t("separator")) || t("none"),
                 })}
               </p>
-            </details>
+            </Disclosure>
           </div>
         )
       }

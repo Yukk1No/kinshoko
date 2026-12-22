@@ -720,8 +720,35 @@ section + section:has(> .k-set-group > .k-section-label) {
   margin-top: 8px;
   color: var(--ink-2);
 }
-.k-more summary {
+/* 折叠开关（src/ui/Disclosure.tsx）：不用浏览器自带的三角，行首一枚细箭头，展开时转 90 度。 */
+.k-more > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  min-height: var(--h-xs);
+  border-radius: var(--r-xs);
+  list-style: none;
   cursor: pointer;
+}
+.k-more > summary::-webkit-details-marker {
+  display: none;
+}
+.k-more > summary:hover {
+  color: var(--ink);
+}
+.k-more > summary > .kubai-icon {
+  flex: none;
+  color: var(--ink-3);
+  transition: transform var(--t) var(--ease);
+}
+.k-more[open] > summary > .kubai-icon {
+  transform: rotate(90deg);
+}
+/* 展开的说明与开关的文字左对齐：箭头 12 + 间距 4 */
+.k-more > p {
+  margin: 4px 0 0;
+  padding-left: 16px;
 }
 .k-settings .backup-preview p,
 .k-settings .backup-result p {

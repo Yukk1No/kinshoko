@@ -75,6 +75,12 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
     expect(cssRule(dialogsCss, ".k-task-top b")["font-weight"]).toBe(rule(".k-toast-title")["font-weight"]);
   });
 
+  it("容器不接指针，只有看得见的卡片接：空处与藏起来的几条不挡下面的菜单", () => {
+    expect(rule(".k-toasts")["pointer-events"]).toBe("none");
+    expect(toast["pointer-events"]).toBe("auto");
+    expect(rule(".k-toast[data-limited]")).toEqual({ opacity: "0", "pointer-events": "none" });
+  });
+
   it("不写死颜色", () => {
     const block = css.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(block).not.toMatch(/#[0-9a-f]{3,8}|rgba?\(/i);

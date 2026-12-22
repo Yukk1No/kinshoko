@@ -259,7 +259,7 @@
 }
 
 /* ---- Popups: menus and popovers (Base UI parts) ---- */
-/* 菜单、小确认、悬停提示常在对话框（.k-dialog 91）里打开，浮层要压在对话框之上。 */
+/* 菜单、小确认、悬停提示常在对话框里打开，也会与常驻的轻提示重叠：浮层压在两者之上（--z-*）。 */
 .k-positioner {
   z-index: var(--z-popup);
   outline: 0;
