@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cssRule } from "./cssRule";
+import { cssDecls, jsxTree, repoFiles, scrollsVertically } from "./popupWizard.scan";
 import { SCROLL_BAR_HIT } from "./ScrollArea";
 
 // 滚动条只有一种：滚动区（src/ui/ScrollArea.tsx，design/ui-system/scroll-area.md）。会滚的地方一律套它，
@@ -103,13 +104,27 @@ describe("滚动条只由滚动区画", () => {
   });
 
   it("会竖着滚的元素都是滚动区的视口", () => {
+    // 两个值的简写（hidden auto）与逻辑属性 overflow-block 也算。
     const scrolling = Object.entries(sheets).flatMap(([path, css]) =>
-      [...code(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)]
-        .filter(([, , body]) => /(^|[;\s])overflow(-y)?:\s*(auto|scroll)/.test(body))
-        .map(([, selector]) => `${path}: ${selector.trim().replace(/\s+/g, " ")}`),
+      cssDecls(path, css)
+        .filter(scrollsVertically)
+        .map((decl) => `${path}: ${decl.scope}`),
     );
     expect(scrolling.filter((key) => !VIEWPORTS.has(key))).toEqual([]);
     expect([...VIEWPORTS].filter((key) => !scrolling.includes(key))).toEqual([]);
+  });
+
+  it("登记的视口还有界面在用：类名已经没人画的样式要删掉，不留着当例外", () => {
+    const files = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.tsx"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    const used = new Set(jsxTree(repoFiles(files, "src/ui")).elements.flatMap((el) => [...el.classes]));
+    const dead = [...VIEWPORTS].filter((key) =>
+      [...key.slice(key.indexOf(": ")).matchAll(/\.([\w-]+)/g)].some(([, name]) => !used.has(name)),
+    );
+    expect(dead).toEqual([]);
   });
 
   it("会滚的 textarea 套在滚动区里", () => {
