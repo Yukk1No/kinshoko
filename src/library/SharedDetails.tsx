@@ -1,8 +1,9 @@
 import { useTranslation } from "react-i18next";
 import type { ImageEdit } from "../bindings/ImageEdit";
 import type { SelectionOverview } from "../bindings/SelectionOverview";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { thumbnailUrl } from "../ipc/tagsAndSearch";
+import { passing } from "./FolderDirectory";
 import { workspaceSidebarKey, workspaceSidebarMirror } from "../state/library";
 import { thumbnailTier } from "../wall/thumbnailTier";
 import { SharedRatingSelect } from "./RatingSelect";
@@ -41,20 +42,23 @@ export function SharedFacts({
   total,
   safeMode,
   edit,
+  onError,
 }: {
   libraryId: string;
   overview: SelectionOverview;
   total: number;
   safeMode: boolean;
   edit: (edits: ImageEdit[]) => void;
+  onError: (error: unknown) => void;
 }) {
   const { t } = useTranslation("inspector");
-  // 文件夹的名字只在侧栏的树里；读不到时这一行不出现，侧栏自己会报告失败。
+  // 文件夹的名字只在侧栏的树里；读不到时这一行不出现，并说明原因。
   const sidebar = useBackendMirror(
     workspaceSidebarMirror,
     workspaceSidebarKey(libraryId, safeMode),
     overview.folders.length > 0,
   );
+  useMirrorErrorReport(sidebar.error, onError, passing);
   const folders = overview.folders.flatMap(({ folderId, count }) => {
     const path = sidebar.value && folderPath(sidebar.value.folders, folderId);
     return path ? [{ folderId, count, path: path.join(" / ") }] : [];

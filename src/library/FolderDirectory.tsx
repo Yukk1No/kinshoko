@@ -20,7 +20,7 @@ export const FolderJumpContext = createContext<FolderJump | null>(null);
 const failureOpen = new WeakSet<ToastApi>();
 
 /** 过期重读和视角切换不是读取失败。 */
-const passing = (error: unknown) => isCursorExpired(error) || isLensChanged(error);
+export const passing = (error: unknown) => isCursorExpired(error) || isLensChanged(error);
 
 /**
  * 这张图所在的文件夹（#519），是详情里的一行：写完整层级，点一个跳过去。正在看的那个文件夹不列；一个都没有时整行不出现。

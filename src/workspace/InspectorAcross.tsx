@@ -10,11 +10,13 @@ export function InspectorAcross({
   count,
   shares,
   several,
+  safe,
   onKeep,
 }: {
   count: number;
   shares: LibraryShare[];
   several: number;
+  safe: boolean;
   onKeep: (share: LibraryShare) => void;
 }) {
   const { t } = useTranslation("workspace", { keyPrefix: "inspector.across" });
@@ -32,15 +34,19 @@ export function InspectorAcross({
             <span className="k-description">{t("keep", { count: share.cards.length })}</span>
           </span>
           <span className="insp-share-images" aria-hidden="true">
-            {share.cards.slice(0, SAMPLES).map((card) => (
-              <img
-                key={card.id}
-                src={thumbnailUrl(stripAddress(share.libraryId, card.imageId))}
-                alt=""
-                crossOrigin="anonymous"
-                draggable={false}
-              />
-            ))}
+            {/* 安全模式一开，成人图当场收起，不等选择跟着图片墙去掉它们。 */}
+            {share.cards
+              .filter((card) => !(safe && card.adult))
+              .slice(0, SAMPLES)
+              .map((card) => (
+                <img
+                  key={card.id}
+                  src={thumbnailUrl(stripAddress(share.libraryId, card.imageId))}
+                  alt=""
+                  crossOrigin="anonymous"
+                  draggable={false}
+                />
+              ))}
           </span>
         </button>
       ))}

@@ -179,7 +179,7 @@ function WorkspaceInspectorPanel({
           />
         </InspectorDetails>
       ) : inspector.across ? (
-        <InspectorAcross {...inspector.across} onKeep={inspector.keepShare} />
+        <InspectorAcross {...inspector.across} safe={safe} onKeep={inspector.keepShare} />
       ) : panelIds.length === 0 ? (
         <InspectorIdle {...idle} safe={safe} onError={onError} />
       ) : (

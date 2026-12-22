@@ -322,6 +322,7 @@ export function SelectionPanel({
           total={ids.length}
           safeMode={safeMode}
           edit={edit}
+          onError={onError}
         />
       )}
       {loaded && (
