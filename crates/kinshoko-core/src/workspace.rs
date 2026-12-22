@@ -16,6 +16,8 @@ mod image_read;
 pub use gate::ImageGate;
 pub mod selection;
 mod selection_frame;
+mod selection_overview;
+pub use selection_overview::{FolderTally, RatingTally, SelectionOverview, TagTally};
 mod snapshot;
 mod types;
 mod wall_index;

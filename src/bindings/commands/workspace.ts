@@ -17,12 +17,14 @@ import type { SearchInput } from "../SearchInput";
 import type { SelectionCursor } from "../SelectionCursor";
 import type { SelectionHandle } from "../SelectionHandle";
 import type { SelectionMutation } from "../SelectionMutation";
+import type { SelectionOverview } from "../SelectionOverview";
 import type { SelectionPage } from "../SelectionPage";
 import type { SelectionSeed } from "../SelectionSeed";
 import type { SelectionSummary } from "../SelectionSummary";
 import type { Sidebar } from "../Sidebar";
 import type { TagGroupView } from "../TagGroupView";
 import type { TagLabel } from "../TagLabel";
+import type { TagTally } from "../TagTally";
 import type { WorkspaceCard } from "../WorkspaceCard";
 import type { WorkspaceDirectories } from "../WorkspaceDirectories";
 import type { WorkspacePage } from "../WorkspacePage";
@@ -34,6 +36,7 @@ export type WorkspaceCommands = {
   catalog_image_tags: Command<"library", { libraryId: string; imageId: string; lang: string }, CatalogImageTags>;
   image: Command<"library", { libraryId: string; imageId: string }, ImageDetail>;
   image_set_tags: Command<"library", { libraryId: string; setKey: string; lang: string }, Array<TagLabel>>;
+  selection_overview: Command<"library", { libraryId: string; imageIds: Array<string>; lang: string }, SelectionOverview>;
   workspace_browse: Command<"library", { query: WorkspaceQuery; safeMode: boolean; packed?: boolean | null }, WorkspacePage | ArrayBuffer | number[]>;
   workspace_candidates: Command<"library", { text: string; lang: string; limit: number; safeMode: boolean }, Array<Candidate>>;
   workspace_card: Command<"library", { libraryId: string; imageId: string; safeMode: boolean }, WorkspaceCard>;
@@ -55,6 +58,7 @@ export type WorkspaceCommands = {
   workspace_source_group_batch: Command<"library", { targets: Array<WorkspaceSourceTarget>; safeMode: boolean; groupId: string; shown: Array<ScreenRect> }, GroupAddReceipt>;
   workspace_status: Command<"library", { safeMode: boolean }, WorkspaceStatus>;
   workspace_tag_groups: Command<"library", { libraryId: string; lang: string; safeMode: boolean }, Array<TagGroupView>>;
+  workspace_top_tags: Command<"library", { lang: string; limit: number; safeMode: boolean }, Array<TagTally>>;
 };
 
 const call = bind<WorkspaceCommands>("library");
@@ -62,6 +66,7 @@ export const workspace = {
   catalogImageTags: call("catalog_image_tags"),
   image: call("image"),
   imageSetTags: call("image_set_tags"),
+  selectionOverview: call("selection_overview"),
   workspaceBrowse: call("workspace_browse"),
   workspaceCandidates: call("workspace_candidates"),
   workspaceCard: call("workspace_card"),
@@ -83,4 +88,5 @@ export const workspace = {
   workspaceSourceGroupBatch: call("workspace_source_group_batch"),
   workspaceStatus: call("workspace_status"),
   workspaceTagGroups: call("workspace_tag_groups"),
+  workspaceTopTags: call("workspace_top_tags"),
 };

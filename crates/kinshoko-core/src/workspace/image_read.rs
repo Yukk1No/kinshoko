@@ -184,7 +184,7 @@ impl Workspace {
         Ok(action(writer)?)
     }
 
-    fn require_visible_images(
+    pub(super) fn require_visible_images(
         &mut self,
         device: &DeviceLibraries,
         catalog: &mut TagCatalog,
