@@ -5,6 +5,7 @@ import { backend, clean, library, sent } from "./App.fixtures";
 import { book, cardOf, changed } from "./App.safe-mode.fixtures";
 import { pageSwapMs } from "./shell/usePageSwap";
 import { status } from "./subscriptions/subscriptions.fixtures";
+import "./test/subscriptionsPage";
 
 afterEach(() => {
   vi.useRealTimers();

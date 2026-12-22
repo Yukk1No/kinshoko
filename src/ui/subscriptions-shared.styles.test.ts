@@ -48,7 +48,7 @@ describe("订阅页共用部件", () => {
     expect(sources["../subscriptions/SubscriptionsEmpty.tsx"]).toContain(
       '<LoaderCircle className="k-spinner is-accent" size={24} strokeWidth={1.75} trigger="none" />',
     );
-    expect(cssRule(sheets["./fields.css"], ".k-input > :is(.lucide, .kubai-icon)").color).toBe("var(--ink-3)");
+    expect(cssRule(sheets["./fields.css"], ".k-input > .kubai-icon").color).toBe("var(--ink-3)");
   });
 
   it("全局减弱动效规则不截断共用转圈与打标动画", () => {

@@ -49,7 +49,7 @@ async function measureAtViewport(width, height, timeout) {
                   <div class="k-list-end">
                     <button type="button" class="k-select">
                       <span class="k-select-value">Follow system</span>
-                      <svg class="lucide" width="16" height="16"></svg>
+                      <svg class="kubai-icon kubai-line" width="16" height="16"></svg>
                     </button>
                   </div>
                 </div>
@@ -61,7 +61,7 @@ async function measureAtViewport(width, height, timeout) {
                   <div class="k-list-end">
                     <button type="button" class="k-select">
                       <span class="k-select-value">200%</span>
-                      <svg class="lucide" width="16" height="16"></svg>
+                      <svg class="kubai-icon kubai-line" width="16" height="16"></svg>
                     </button>
                   </div>
                 </div>
@@ -74,7 +74,7 @@ async function measureAtViewport(width, height, timeout) {
                     <span class="k-list-meta">CPU, about 4.7 GB of memory, 1.8 GB to download</span>
                     <button type="button" class="k-select">
                       <span class="k-select-value">CPU, about 4.7 GB of memory, 1.8 GB to download</span>
-                      <svg class="lucide" width="16" height="16"></svg>
+                      <svg class="kubai-icon kubai-line" width="16" height="16"></svg>
                     </button>
                   </div>
                 </div>
@@ -86,7 +86,7 @@ async function measureAtViewport(width, height, timeout) {
                   <div class="k-list-end">
                     <button type="button" class="k-select">
                       <span class="k-select-value">Same as similar subscriptions</span>
-                      <svg class="lucide" width="16" height="16"></svg>
+                      <svg class="kubai-icon kubai-line" width="16" height="16"></svg>
                     </button>
                   </div>
                 </div>

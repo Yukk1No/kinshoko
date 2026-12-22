@@ -85,10 +85,10 @@ input.k-input {
   color: var(--ink-2);
   opacity: 1;
 }
-.k-input:has(> :is(.lucide, .kubai-icon):first-child) {
+.k-input:has(> .kubai-icon:first-child) {
   padding-left: 8px;
 } /* 光学对齐，与按钮相同 */
-.k-input > :is(.lucide, .kubai-icon) {
+.k-input > .kubai-icon {
   flex: none;
   color: var(--ink-3);
 }
@@ -156,10 +156,10 @@ input.k-input {
 .k-combo-toggle:hover:not(:disabled) {
   color: var(--ink-2);
 }
-.k-combo-toggle > :is(.lucide, .kubai-icon) {
+.k-combo-toggle > .kubai-icon {
   transition: transform var(--t-slow) var(--spring);
 }
-.k-combo-toggle[aria-expanded="true"] > :is(.lucide, .kubai-icon) {
+.k-combo-toggle[aria-expanded="true"] > .kubai-icon {
   transform: rotate(180deg);
 }
 /* 列表与输入框同宽，最多约 8 行（8 × 32 + 内边距），超出滚动。 */
@@ -277,7 +277,7 @@ input.k-input {
   box-shadow: var(--field-line);
   transition: box-shadow var(--t) var(--ease);
 }
-.k-select:has(> :is(.lucide, .kubai-icon):first-child) {
+.k-select:has(> .kubai-icon:first-child) {
   padding-left: 8px;
 }
 .k-select:hover:not(:disabled):not([data-disabled]):not([data-popup-open]):not(:focus-visible) {
@@ -299,14 +299,14 @@ input.k-input {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.k-select > :is(.lucide, .kubai-icon) {
+.k-select > .kubai-icon {
   flex: none;
   color: var(--ink-3);
 }
-.k-select > :is(.lucide, .kubai-icon):last-child {
+.k-select > .kubai-icon:last-child {
   transition: transform var(--t-slow) var(--spring);
 }
-.k-select[data-popup-open] > :is(.lucide, .kubai-icon):last-child {
+.k-select[data-popup-open] > .kubai-icon:last-child {
   transform: rotate(180deg);
 }
 /* Select 的浮层与触发器同宽、限高；里面的列表在滚动区里滚动（src/ui/ScrollArea.tsx），不再自己限宽限高。 */
