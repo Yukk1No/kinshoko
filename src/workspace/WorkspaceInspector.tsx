@@ -181,7 +181,7 @@ function WorkspaceInspectorPanel({
       ) : inspector.across ? (
         <InspectorAcross {...inspector.across} onKeep={inspector.keepShare} />
       ) : panelIds.length === 0 ? (
-        <InspectorIdle {...idle} safe={safe} />
+        <InspectorIdle {...idle} safe={safe} onError={onError} />
       ) : (
         eligible && (
           <SelectionPanel

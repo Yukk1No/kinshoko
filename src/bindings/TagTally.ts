@@ -2,6 +2,6 @@
 import type { TagLabel } from "./TagLabel";
 
 /**
- * 一个标签在选中的图里有几张。
+ * 一个标签有几张。
  */
 export type TagTally = { tag: TagLabel, count: number, };

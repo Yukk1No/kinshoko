@@ -4,7 +4,7 @@ use kinshoko_core::library::{
     ContentRating, Error, ImageEdit, ImportSource, SafeMode, TagEdit, TagNamespace, TagRef,
 };
 use kinshoko_core::safe_mode::SafeModeState;
-use kinshoko_core::tag_catalog::{CatalogError, TagCatalog};
+use kinshoko_core::tag_catalog::{CatalogCorrection, CatalogError, TagCatalog};
 use kinshoko_core::workspace::{SelectionOverview, Workspace};
 use kinshoko_core::{DeviceLibraries, Library};
 
@@ -140,6 +140,51 @@ fn a_tally_tag_can_be_added_to_every_chosen_image() {
         )
         .unwrap();
     assert_eq!(names(&f.overview(&ids, false).unwrap()), [("cat", 2)]);
+}
+
+/// 两张图各带一个本库标签，两个标签是同一个统一标签：张数合起来算，也交出两个本库 id。
+#[test]
+fn a_tally_names_every_local_tag_it_counts() {
+    let mut f = Fixture::new(2);
+    let ids = f.ids.clone();
+    f.library.edit_tags(&ids[..1], &[tag("cat")]).unwrap();
+    f.library.edit_tags(&ids[1..], &[tag("kitty")]).unwrap();
+    let before = f.overview(&ids, false).unwrap();
+    let mut locals = before
+        .tags
+        .iter()
+        .flat_map(|t| t.local_ids.clone())
+        .collect::<Vec<_>>();
+    locals.sort();
+    assert_eq!(locals.len(), 2);
+    let inspection = f.catalog.synchronize(&f.library).unwrap();
+    let catalog_id = |local: &str| {
+        let found = inspection.mappings.iter().find(|m| m.local_tag_id == local);
+        found.unwrap().catalog_id.clone()
+    };
+    let target = catalog_id(&locals[0]);
+    f.catalog
+        .correct(
+            &f.library,
+            &locals[1],
+            CatalogCorrection::Use { catalog_id: target },
+        )
+        .unwrap();
+
+    let found = f.overview(&ids, false).unwrap();
+    assert_eq!(found.tags.len(), 1);
+    assert_eq!(
+        (found.tags[0].count, &found.tags[0].local_ids),
+        (2, &locals)
+    );
+    let rejects = locals
+        .iter()
+        .map(|id| TagEdit::Reject {
+            tag: TagRef::Id { id: id.clone() },
+        })
+        .collect::<Vec<_>>();
+    f.library.edit_tags(&ids, &rejects).unwrap();
+    assert!(f.overview(&ids, false).unwrap().tags.is_empty());
 }
 
 #[test]

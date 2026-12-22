@@ -5,12 +5,23 @@ use crate::library::ContentRating;
 /// 一次最多给出多少个标签：详情面板放不下更多，超出的是张数最少的。
 const TAG_LIMIT: usize = 60;
 
-/// 一个标签在选中的图里有几张。
+/// 一个标签有几张。
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct TagTally {
     pub tag: TagLabel,
     pub count: u32,
+}
+
+/// 一个标签在选中的图里有几张。
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SelectionTag {
+    pub tag: TagLabel,
+    pub count: u32,
+    /// 选中的图上算作这个标签的全部本库标签；否决、改回自动要对每一个都做，才和张数说的是同一件事。
+    pub local_ids: Vec<String>,
 }
 
 /// 一个文件夹里直接放着选中的几张。
@@ -34,7 +45,7 @@ pub struct RatingTally {
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[ts(export)]
 pub struct SelectionOverview {
-    pub tags: Vec<TagTally>,
+    pub tags: Vec<SelectionTag>,
     pub folders: Vec<FolderTally>,
     pub ratings: Vec<RatingTally>,
 }
@@ -101,18 +112,17 @@ impl Workspace {
         // 统一标签 → 张数，以及带着它的一张图：名称从那张图读，与单张详情同一个写法。
         let mut tally = BTreeMap::<String, u32>::new();
         let mut seen_on = BTreeMap::<String, &String>::new();
+        let mut locals = BTreeMap::<String, BTreeSet<String>>::new();
         for id in &ids {
-            let own = memberships
-                .take(id)
-                .iter()
-                .map(|local| {
-                    shared
-                        .get(local.as_str())
-                        .copied()
-                        .unwrap_or(local)
-                        .to_owned()
-                })
-                .collect::<BTreeSet<_>>();
+            let mut own = BTreeSet::new();
+            for local in memberships.take(id).iter() {
+                let key = shared.get(local.as_str()).copied().unwrap_or(local);
+                locals
+                    .entry(key.to_owned())
+                    .or_default()
+                    .insert(local.to_string());
+                own.insert(key.to_owned());
+            }
             for key in own {
                 seen_on.entry(key.clone()).or_insert(id);
                 *tally.entry(key).or_default() += 1;
@@ -137,7 +147,14 @@ impl Workspace {
         }
         let tags = top
             .into_iter()
-            .filter_map(|(key, count)| labels.remove(&key).map(|tag| TagTally { tag, count }))
+            .filter_map(|(key, count)| {
+                let local_ids = locals.remove(&key)?.into_iter().collect();
+                labels.remove(&key).map(|tag| SelectionTag {
+                    tag,
+                    count,
+                    local_ids,
+                })
+            })
             .collect();
 
         if !safe_mode.still(&expected) {

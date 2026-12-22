@@ -16,17 +16,18 @@ export const stripAddress = (libraryId: string, imageId: string) =>
   `${libraryId}/${imageId}/${thumbnailTier(STRIP_WIDTH * window.devicePixelRatio)}`;
 
 /** 选中的几张并排放着，下面写有几张。 */
-export function SelectionStrip({ libraryId, ids }: { libraryId: string; ids: string[] }) {
+export function SelectionStrip({ libraryId, ids, sealed }: { libraryId: string; ids: string[]; sealed: boolean }) {
   const { t } = useTranslation("inspector");
   const more = ids.length - STRIP;
   return (
     <header className="insp-many">
       <div className="insp-strip" aria-hidden="true">
-        {ids.slice(0, STRIP).map((id, i) => (
-          <span key={id} data-more={i === STRIP - 1 && more > 0 ? `+${more}` : undefined}>
-            <img src={thumbnailUrl(stripAddress(libraryId, id))} alt="" crossOrigin="anonymous" draggable={false} />
-          </span>
-        ))}
+        {!sealed &&
+          ids.slice(0, STRIP).map((id, i) => (
+            <span key={id} data-more={i === STRIP - 1 && more > 0 ? `+${more}` : undefined}>
+              <img src={thumbnailUrl(stripAddress(libraryId, id))} alt="" crossOrigin="anonymous" draggable={false} />
+            </span>
+          ))}
       </div>
       <h2 className="insp-headline">{t("shared.title", { count: ids.length })}</h2>
     </header>

@@ -7,7 +7,7 @@ import type { TagLabel } from "../bindings/TagLabel";
 import type { TagNamespace } from "../bindings/TagNamespace";
 import type { ImageTag } from "../bindings/ImageTag";
 import type { TagRef } from "../bindings/TagRef";
-import type { TagTally } from "../bindings/TagTally";
+import type { SelectionTag } from "../bindings/SelectionTag";
 import { editTags } from "../ipc";
 import { useImageTags } from "./imageTagsMirror";
 import { TagMarks, tagName } from "../search/SearchBox";
@@ -44,7 +44,7 @@ type Props = {
   /** 只选一张时：没有作者标签的图用文件名当标题。 */
   title?: string;
   /** 选中几张时每个标签有几张：每张都有的和部分图片有的分开列。 */
-  tallies?: TagTally[];
+  tallies?: SelectionTag[];
   /** 选中几张时写入成功后调用：张数要重新读。 */
   onEdited?: () => void;
   /** 排在作者、角色、作品之后、一般标签之前的内容（钉住与加入参考组）。 */
@@ -131,12 +131,12 @@ export function TagPanel({
   const parsed = parseTyped(text, (value) => t(`namespace.${value}`));
   const kind = parsed.namespace ?? namespace;
   const typed = (): TagRef | null => (parsed.name ? { kind: "named", namespace: kind, name: parsed.name, lang } : null);
-  const decide = (kind: TagEdit["kind"], tag: TagRef | null = typed()) => {
+  const decide = (kind: TagEdit["kind"], tag: TagRef | TagRef[] | null = typed()) => {
     if (!tag || !canActOnSelection()) return;
     setText("");
     // 新建项上选的类别只管这一次。
     setNamespace("general");
-    void edit([{ kind, tag }]);
+    void edit([tag].flat().map((ref) => ({ kind, tag: ref })));
   };
 
   // 名称偏好保存后重读标签（词表变化事件也会让代次递增）。
@@ -317,7 +317,8 @@ export function TagPanel({
     );
   };
   // 每张都有的标签：浮层里的两个动作都作用于选中的每一张。
-  const sharedChip = (tag: TagLabel) => {
+  const sharedChip = ({ tag, localIds }: SelectionTag) => {
+    const refs = localIds.map((id): TagRef => ({ kind: "id", id }));
     const name = tagName(tag);
     return (
       <TagChip
@@ -330,7 +331,7 @@ export function TagPanel({
               type="button"
               className="k-tag-tip-btn"
               aria-label={t("panel.clearLabel", { name })}
-              onClick={() => decide("clear", byId(tag))}
+              onClick={() => decide("clear", refs)}
               data-kubai-trigger
             >
               <Undo2 size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
@@ -340,7 +341,7 @@ export function TagPanel({
               type="button"
               className="k-tag-tip-btn"
               aria-label={t("panel.rejectLabel", { name })}
-              onClick={() => decide("reject", byId(tag))}
+              onClick={() => decide("reject", refs)}
               data-kubai-trigger
             >
               <Ban size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />

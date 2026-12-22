@@ -2,8 +2,8 @@ import { useTranslation } from "react-i18next";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { useUiLang } from "../i18n";
-import { useBackendMirror } from "../ipc/useBackendMirror";
-import { thumbnailUrl } from "../ipc/tagsAndSearch";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { isLensChanged, thumbnailUrl } from "../ipc/tagsAndSearch";
 import { stripAddress } from "../library/SharedDetails";
 import { folderPath } from "../library/WorkspacePaneRows";
 import { TagMarks, tagName } from "../search/SearchBox";
@@ -53,14 +53,18 @@ export function InspectorIdle({
   safe,
   onTag,
   onOpen,
-}: InspectorIdleProps & { safe: boolean }) {
+  onError,
+}: InspectorIdleProps & { safe: boolean; onError: (error: unknown) => void }) {
   const { t } = useTranslation("workspace");
   const lang = useUiLang();
   const scopeName = useScopeName(scope, safe);
   const name = searching ? t("results") : scopeName;
-  // 这两项只是入口：读不到就不列，图片墙自己会报告同一个原因。
-  const tags = useBackendMirror(topTagsMirror, topTagsKey(lang, safe)).value ?? [];
-  const recent = useBackendMirror(recentCardsMirror, recentCardsKey(safe)).value ?? [];
+  const topTags = useBackendMirror(topTagsMirror, topTagsKey(lang, safe));
+  const recentCards = useBackendMirror(recentCardsMirror, recentCardsKey(safe));
+  useMirrorErrorReport(topTags.error, onError, isLensChanged);
+  useMirrorErrorReport(recentCards.error, onError, isLensChanged);
+  const tags = topTags.value ?? [];
+  const recent = recentCards.value ?? [];
   if (tags.length === 0 && recent.length === 0) return <InspectorEmpty />;
   return (
     <div className="insp-idle">

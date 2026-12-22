@@ -70,8 +70,8 @@ it("选中几张：每张都有的和部分图片有的分开列，点部分的�
     workspace_browse: () => wallPage(page),
     selection_overview: () => ({
       tags: [
-        { tag: general("T1", "蓝发"), count: 2 },
-        { tag: general("T2", "逆光"), count: shared ? 2 : 1 },
+        { tag: general("T1", "蓝发"), count: 2, localIds: ["T1", "T1b"] },
+        { tag: general("T2", "逆光"), count: shared ? 2 : 1, localIds: ["T2"] },
       ],
       folders: [{ folderId: "F1", count: 1 }],
       ratings: [
@@ -101,6 +101,22 @@ it("选中几张：每张都有的和部分图片有的分开列，点部分的�
     }),
   );
   await waitFor(() => expect(inside().getByRole("list", { name: "每张都有" }).textContent).toBe("蓝发逆光"));
+
+  // 两张图上是两个不同的本库标签，算同一个：排除时两个都排除。
+  fireEvent.focus(
+    within(inside().getByRole("list", { name: "每张都有" }))
+      .getByText("蓝发")
+      .closest("li")!,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "排除“蓝发”" }));
+  await waitFor(() =>
+    expect(sent("edit_tags").at(-1)).toMatchObject({
+      edits: [
+        { kind: "reject", tag: { kind: "id", id: "T1" } },
+        { kind: "reject", tag: { kind: "id", id: "T1b" } },
+      ],
+    }),
+  );
 
   const rating = inside().getByRole("combobox", { name: "内容分级" });
   expect(rating.textContent).toBe("不一样");
@@ -144,4 +160,14 @@ it("点颜色复制色值", async () => {
   expect(written).toEqual(["#ffffff"]);
   expect(await screen.findByText("已复制 #ffffff")).toBeTruthy();
   vi.restoreAllMocks();
+});
+
+it("没有选中：常用标签或最近收进读不到时说出来，不当成没有", async () => {
+  backend(library, clean, {
+    workspace_browse: () => wallPage(page),
+    workspace_top_tags: () => Promise.reject({ code: "system", detail: "磁盘读不了" }),
+  });
+  render(<App />);
+  await waitFor(() => expect(tile("a")).toBeTruthy());
+  expect(await screen.findAllByText(/磁盘读不了/)).not.toHaveLength(0);
 });

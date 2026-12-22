@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 import { Plus } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
+import type { SelectionTag } from "../bindings/SelectionTag";
 import type { TagLabel } from "../bindings/TagLabel";
-import type { TagTally } from "../bindings/TagTally";
 import { tagName } from "../search/SearchBox";
 import { Tip } from "../ui/Tip";
 
@@ -13,17 +13,17 @@ export function SharedTags({
   empty,
   chip,
 }: {
-  tallies: TagTally[];
+  tallies: SelectionTag[];
   title: string;
   empty: string;
-  chip: (tag: TagLabel) => ReactNode;
+  chip: (entry: SelectionTag) => ReactNode;
 }) {
   return (
     <>
       <p className="k-tags-sub">{title}</p>
       {tallies.length > 0 ? (
         <ul className="tag-list k-tag-chips" aria-label={title}>
-          {tallies.map((entry) => chip(entry.tag))}
+          {tallies.map(chip)}
         </ul>
       ) : (
         <p className="k-description">{empty}</p>
@@ -38,7 +38,7 @@ export function PartialTags({
   total,
   onAdd,
 }: {
-  tallies: TagTally[];
+  tallies: SelectionTag[];
   total: number;
   onAdd: (tag: TagLabel) => void;
 }) {

@@ -3,6 +3,7 @@ import { type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef
 import { useTranslation } from "react-i18next";
 import { useUiLang } from "../i18n";
 import { formatMoment } from "../i18n/format";
+import type { ContentRating } from "../bindings/ContentRating";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import type { ImageEdit } from "../bindings/ImageEdit";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
@@ -215,6 +216,16 @@ export function SelectionPanel({
   const detail = loaded?.detail ?? null;
   const stale = loaded?.key !== detailKey;
 
+  // 安全模式一开，已经画出来的图当场收起，不等重读的结果：读到过分级的按分级判断；几张的汇总还没读到时，
+  // 只有这次选择是在安全模式里做的才显示。
+  const [picked, setPicked] = useState({ key: selectionKey, safeMode });
+  if (picked.key !== selectionKey || (picked.safeMode && !safeMode)) setPicked({ key: selectionKey, safeMode });
+  const sealed = (rating: ContentRating | null) => safeMode && ratingInSafeScope(rating, safeModeScope);
+  const heroSealed = detail !== null && sealed(detail.rating.effective);
+  const stripSealed = overview.value
+    ? overview.value.ratings.some((entry) => sealed(entry.rating))
+    : safeMode && !picked.safeMode;
+
   const edit = (edits: ImageEdit[]) => {
     if (!canActOnSelection()) return;
     void editImages(libraryId, ids, edits).then(
@@ -273,12 +284,13 @@ export function SelectionPanel({
   return (
     <InspectorDetails label={t("selection.label")}>
       {single
-        ? loaded && (
+        ? loaded &&
+          !heroSealed && (
             <div className="insp-hero-slot" aria-busy={stale} inert={stale}>
               <ImageHero key={loadedTarget} libraryId={loaded.libraryId} detail={loaded.detail} />
             </div>
           )
-        : ids.length > 1 && <SelectionStrip libraryId={libraryId} ids={ids} />}
+        : ids.length > 1 && <SelectionStrip libraryId={libraryId} ids={ids} sealed={stripSealed} />}
       {/* 标签面板保持在原位置（编辑中的输入不因详情重读而重置）。 */}
       {!failed && (
         <TagPanel
