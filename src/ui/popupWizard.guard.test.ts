@@ -74,13 +74,6 @@ const NATIVE_CHOICES: Exemption[] = [
     prop: "input[type=radio]",
     reason: "ChoiceGroup 自己画的单选；业务界面要带说明的单选时用它",
   },
-  {
-    file: "src/subscriptions/artistOptions.tsx",
-    scope: "BacklogCards",
-    prop: "input[type=radio]",
-    count: 3,
-    reason: "TODO(#226 C)：已有作品收多少（全部、最近几张、不收）的详细选择，换成共用的选择组",
-  },
 ];
 
 describe("原生下拉与单选", () => {
@@ -94,16 +87,6 @@ describe("原生下拉与单选", () => {
   });
 });
 
-const TODO_MENU_ICON = "TODO(#226 C)：同一层的其他行带图标，等 A 的菜单行接口合并后补上图标";
-const MENU_ROWS: Exemption[] = [
-  { file: "src/viewer/ViewerDock.tsx", scope: "ViewerDock", prop: "menu-icon", count: 2, reason: TODO_MENU_ICON },
-  { file: "src/pixiv/ArtistHeroCard.tsx", scope: "HeroMenu", prop: "menu-icon", count: 2, reason: TODO_MENU_ICON },
-  { file: "src/pixiv/LibraryMenu.tsx", scope: "LibraryChoices", prop: "menu-icon", reason: TODO_MENU_ICON },
-  { file: "src/pixiv/compass/libraries.tsx", scope: "LibraryChoiceItems", prop: "menu-icon", reason: TODO_MENU_ICON },
-  { file: "src/desktop/CapturePreview.tsx", scope: "CaptureViewer", prop: "menu-icon", reason: TODO_MENU_ICON },
-  { file: "src/desktop/PinMenu.tsx", scope: "PinMenuItems", prop: "menu-icon", reason: TODO_MENU_ICON },
-];
-
 describe("右键菜单永不滚动", () => {
   it("菜单浮层、列表与菜单行不写会竖着滚的 overflow（含两个值的简写），也不套滚动区", () => {
     expectSettled(menuScrolls(decls), [], "菜单放不下时拆成子菜单，长名单用 PickerPopover");
@@ -111,7 +94,7 @@ describe("右键菜单永不滚动", () => {
   });
 
   it("菜单里不套滚动区，禁用原因不写在行尾，同一层的行要么都有图标要么都没有", () => {
-    expectSettled(menuStructure(tree.elements), MENU_ROWS, "长名单用 PickerPopover；禁用原因用 MenuItem 的 reason");
+    expectSettled(menuStructure(tree.elements), [], "长名单用 PickerPopover；禁用原因用 MenuItem 的 reason");
   });
 
   it("滚轮在菜单上被拦下，不带动背景", () => {

@@ -16,29 +16,8 @@ const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.*", "!..
 });
 
 const LINE = "线条的圆头：2–3 px 宽的指示线，圆角只是半个线宽";
-const TODO_DIRECTORY = "TODO(#226 C)：画师名单改用列表行、控件与 SegmentedControl 的圆角令牌";
 // 写成数值的圆角。带 TODO 的迁完就删；其余是长期例外。
 const RADII: Exemption[] = [
-  {
-    file: "src/pixiv/artist-directory.css",
-    scope: '.pw-dir-card[data-mode="list"] .pw-dir-open',
-    prop: "border-radius",
-    reason: TODO_DIRECTORY,
-  },
-  {
-    file: "src/pixiv/artist-directory.css",
-    scope: '.pw-dir-card[data-mode="list"] .pw-dir-thumbs > img, .pw-dir-card[data-mode="list"] .pw-dir-thumb-empty',
-    prop: "border-radius",
-    reason: TODO_DIRECTORY,
-  },
-  { file: "src/pixiv/artist-directory.css", scope: ".pw-dir-sync", prop: "border-radius", reason: TODO_DIRECTORY },
-  { file: "src/pixiv/artist-directory.css", scope: ".pw-dir-mode", prop: "border-radius", reason: TODO_DIRECTORY },
-  {
-    file: "src/pixiv/artist-directory.css",
-    scope: ".pw-dir-mode > button",
-    prop: "border-radius",
-    reason: TODO_DIRECTORY,
-  },
   { file: "src/desktop/capture.css", scope: ".capture-handle", prop: "border-radius", reason: "框选的 8 px 小手柄" },
   {
     file: "src/desktop/desk-groups.css",

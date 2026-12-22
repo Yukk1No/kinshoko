@@ -121,6 +121,26 @@ describe("截图侧栏：空态（#151 方案 A2，位置甲）", () => {
 });
 
 describe("截图侧栏：卡上的小控件", () => {
+  it("多选圈、删除钮、状态胶囊与底条只写一份材质：玻璃底、模糊、细边与投影", () => {
+    expect(
+      cssRule(css, ":is(.capture-tile-check, .capture-tile-remove, .capture-tile-status, .capture-tile-bar)"),
+    ).toEqual({
+      "border-radius": "var(--r-pill)",
+      background: "var(--glass-bg)",
+      "backdrop-filter": "var(--glass-blur)",
+      "box-shadow": "var(--island-lift)",
+    });
+    for (const selector of [
+      ".capture-tile-check",
+      ".capture-tile-remove",
+      ".capture-tile-status",
+      ".capture-tile-bar",
+    ]) {
+      const own = cssRule(css, selector);
+      for (const key of ["background", "backdrop-filter", "box-shadow"]) expect(own[key], selector).toBeUndefined();
+    }
+  });
+
   it("多选圈与删除钮平时隐去，悬停或焦点在卡里时出现；多选时圈一直在", () => {
     expect(cssRule(css, ".capture-tile-check").opacity).toBe("0");
     expect(cssRule(css, ".capture-tile-remove").opacity).toBe("0");

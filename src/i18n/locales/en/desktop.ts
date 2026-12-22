@@ -27,7 +27,6 @@ const desktop: Translation<typeof zh> = {
     opacity: "Opacity",
     lock: "Lock position and size",
     collect: "Collect to…",
-    collectNoLibrary: "Collect (no library yet)",
     copy: "Copy",
     revealVeiled: "Show (hidden by Safe mode)",
     openInKinshoko: "Open in Kinshoko",

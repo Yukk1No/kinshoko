@@ -47,6 +47,8 @@ export const OneToOne = ({ size = 19 }: { size?: number }) => (
     <path d="M12 11.2v.1M12 14v.1" />
   </svg>
 );
+/** 菜单里“水平翻转”的图标；截图查看器的菜单也用这一个。 */
+export const FlipIcon = () => <FlipHorizontal2 size={14} strokeWidth={1.75} aria-hidden="true" />;
 
 /** 查看器的背景：本设备设置，读到之前沿用本机缓存。只在画师选背景时写核心设置。 */
 export function useViewerBackground() {
@@ -372,12 +374,7 @@ export function ViewerViewMenuItems({
       <MenuItem icon={<OneToOne size={14} />} kbd="1" onClick={() => reset("pixels")}>
         {t("originalPixels")}
       </MenuItem>
-      <MenuCheckboxItem
-        icon={<FlipHorizontal2 size={14} strokeWidth={1.75} aria-hidden="true" />}
-        checked={flipped}
-        onCheckedChange={() => onToggleFlip?.()}
-        kbd="H"
-      >
+      <MenuCheckboxItem icon={<FlipIcon />} checked={flipped} onCheckedChange={() => onToggleFlip?.()} kbd="H">
         {t("tools.flipHorizontal")}
       </MenuCheckboxItem>
       {onToggleGrayscale && (

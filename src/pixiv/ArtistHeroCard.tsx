@@ -1,18 +1,18 @@
-import { ExternalLink, FolderInput, MoreHorizontal, Plus, Sliders } from "kubai-icons-react/line";
+import { ExternalLink, FolderInput, MoreHorizontal, Plus, Sliders, UserMinus, UserPlus } from "kubai-icons-react/line";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ArtistDetail } from "../bindings/ArtistDetail";
 import type { Subscription } from "../bindings/Subscription";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
-import { useLibraryOptions } from "../subscriptions/artistOptions";
 import { pixivArtistKey } from "../subscriptions/pixivArtistId";
 import { useWidth } from "../shell/paneFit";
-import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator, MenuSubmenu } from "../ui/Menu";
+import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
 import { Segmented } from "../ui/Segmented";
 import { Tip } from "../ui/Tip";
 import type { ArtistHead } from "./ArtistsView";
 import { FollowButton, useFollowState } from "./FollowButton";
-import { LibraryChip, LibraryChoices, useLibraryChange } from "./LibraryMenu";
+import { LibraryPicker, useLibraryHandoff, useLibraryRows } from "./compass/libraries";
+import { LibraryChip, useLibraryChange } from "./LibraryMenu";
 import { useFeedbackContext } from "./useFeedback";
 import { useSubscriptionsContext } from "./useSubscriptions";
 import type { ArtistDirectoryControl } from "./useArtistDirectoryControl";
@@ -223,17 +223,17 @@ function HeroMenu({
   const { t } = useTranslation("subscriptions");
   const subs = useSubscriptionsContext();
   const { writing } = useFollowState(following ?? false, busy);
-  const { allOptions } = useLibraryOptions();
+  const { name: library, state } = useLibraryRows(subscription?.libraryId ?? null);
+  const handoff = useLibraryHandoff();
   const change = useLibraryChange(() => (subscription ? [subscription] : []));
-  const library = subscription && allOptions.find((o) => o.value === subscription.libraryId)?.label;
   const label = t("browse.artistMore", { name: artist.name });
   return (
     <>
-      <Menu.Root>
-        <Menu.Trigger className="k-icon-btn" data-kubai-trigger aria-label={label}>
+      <Menu.Root onOpenChange={handoff.onMenuOpenChange}>
+        <Menu.Trigger ref={handoff.trigger} className="k-icon-btn" data-kubai-trigger aria-label={label}>
           <MoreHorizontal size={18} strokeWidth={1.75} trigger="parent" />
         </Menu.Trigger>
-        <MenuPopup label={label} align="end">
+        <MenuPopup label={label} align="end" finalFocus={handoff.finalFocus}>
           {onSubscribe && (
             <MenuItem
               icon={<Plus size={14} strokeWidth={1.75} trigger="parent" />}
@@ -244,18 +244,24 @@ function HeroMenu({
             </MenuItem>
           )}
           {following !== null && collapsedFollow && (
-            <MenuCheckboxItem checked={following} disabled={writing} onCheckedChange={onFollow}>
+            <MenuCheckboxItem
+              icon={<UserPlus size={14} strokeWidth={1.75} trigger="parent" />}
+              checked={following}
+              disabled={writing}
+              onCheckedChange={onFollow}
+            >
               {t("browse.follow")}
             </MenuCheckboxItem>
           )}
           {subscription && collapsedLibrary && (
-            <MenuSubmenu
-              icon={<FolderInput size={14} strokeWidth={1.75} trigger="none" />}
-              label={t("browse.changeLibrary")}
-              meta={library ?? t("browse.savesIntoMissing")}
+            <MenuItem
+              icon={<FolderInput size={14} strokeWidth={1.75} trigger="parent" />}
+              className="has-meta"
+              onClick={handoff.show}
             >
-              <LibraryChoices current={subscription.libraryId} onPick={change.pick} onCreate={change.create} />
-            </MenuSubmenu>
+              {t("browse.changeLibrary")}
+              <span className="k-item-meta">{state === "missing" ? t("browse.savesIntoMissing") : library}</span>
+            </MenuItem>
           )}
           {openUrl && (
             <MenuItem
@@ -277,6 +283,7 @@ function HeroMenu({
           {subscription && <MenuSeparator />}
           {subscription && (
             <MenuItem
+              icon={<UserMinus size={14} strokeWidth={1.75} trigger="parent" />}
               disabled={!!subs?.pending(subscription.id)}
               onClick={() =>
                 void (
@@ -290,6 +297,18 @@ function HeroMenu({
           )}
         </MenuPopup>
       </Menu.Root>
+      {subscription && collapsedLibrary && (
+        <LibraryPicker
+          open={handoff.open}
+          anchor={handoff.trigger.current}
+          align="end"
+          current={subscription.libraryId}
+          disabled={!!subs?.pending("library")}
+          onPick={change.pick}
+          onCreate={change.create}
+          onClose={handoff.close}
+        />
+      )}
       {change.dialog}
     </>
   );

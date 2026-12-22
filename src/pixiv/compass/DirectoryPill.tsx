@@ -120,31 +120,31 @@ function FilterSelects({ view }: { view: ArtistDirectoryView }) {
   );
 }
 
-function ModeSwitch({ view }: { view: ArtistDirectoryView }) {
+/** 网格 / 列表：岛里沿用岛的分段；收进浮层后落在纸面上，用纸面分段。 */
+function ModeSwitch({ view, paper }: { view: ArtistDirectoryView; paper?: boolean }) {
   const { t } = useTranslation("subscriptions");
   return (
-    <div className="pw-seg pw-dir-mode" role="group" aria-label={t("browse.directoryViewMode")}>
-      <button
-        type="button"
-        className={view.mode === "grid" ? "is-on" : ""}
-        aria-label={t("browse.gridView")}
-        aria-pressed={view.mode === "grid"}
-        onClick={() => view.setMode("grid")}
-        data-kubai-trigger
-      >
-        <LayoutGrid size={15} strokeWidth={1.75} trigger="parent" />
-      </button>
-      <button
-        type="button"
-        className={view.mode === "list" ? "is-on" : ""}
-        aria-label={t("browse.listView")}
-        aria-pressed={view.mode === "list"}
-        onClick={() => view.setMode("list")}
-        data-kubai-trigger
-      >
-        <List size={15} strokeWidth={1.75} trigger="parent" />
-      </button>
-    </div>
+    <Segmented
+      paper={paper}
+      className="pw-dir-mode"
+      label={t("browse.directoryViewMode")}
+      value={view.mode}
+      onChange={view.setMode}
+      options={[
+        {
+          value: "grid",
+          label: null,
+          icon: <LayoutGrid size={15} strokeWidth={1.75} trigger="none" />,
+          ariaLabel: t("browse.gridView"),
+        },
+        {
+          value: "list",
+          label: null,
+          icon: <List size={15} strokeWidth={1.75} trigger="none" />,
+          ariaLabel: t("browse.listView"),
+        },
+      ]}
+    />
   );
 }
 
@@ -290,7 +290,7 @@ function FilterPopover({
       {includeSync && <SyncState directory={directory} />}
       {includeActions && (
         <div className="pw-dir-pop-actions">
-          <ModeSwitch view={directory.view} />
+          <ModeSwitch paper view={directory.view} />
           <ChooseAdd directory={directory} />
         </div>
       )}
@@ -318,6 +318,7 @@ function TinyDirectoryPopover({ directory }: { directory: DirectoryTopControls }
           <Popover.Popup className="k-popup pw-dir-filter-pop" aria-label={t("browse.directoryRelation")}>
             <PopBody>
               <Segmented<DirectoryRelation>
+                paper
                 label={t("browse.directoryRelation")}
                 value={view.relation}
                 onChange={view.setRelation}
@@ -327,7 +328,7 @@ function TinyDirectoryPopover({ directory }: { directory: DirectoryTopControls }
               <FilterSelects view={view} />
               <SyncState directory={directory} />
               <div className="pw-dir-pop-actions">
-                <ModeSwitch view={view} />
+                <ModeSwitch paper view={view} />
                 <ChooseAdd directory={directory} />
               </div>
             </PopBody>
