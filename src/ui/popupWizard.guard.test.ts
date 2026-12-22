@@ -179,7 +179,7 @@ describe("分段滑块", () => {
 });
 
 describe("弹窗里不用孤零零的单选", () => {
-  it("智能文件夹对话框的收图范围不用单选卡片，也不和下拉框同时控制一个字段", () => {
+  it("智能文件夹对话框的收图范围不用带说明的单选，也不和下拉框同时控制一个字段", () => {
     for (const source of [smartDialog, smartOutcome]) {
       expect(source).not.toMatch(/k-radio-card|type="radio"/);
       expect(source).not.toMatch(/<Select\b/);

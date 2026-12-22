@@ -163,7 +163,7 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
   };
 
   /**
-   * 显示一张：已关闭的那张钉出来后，凹槽里那格卸载。焦点到凹槽里的下一张、上一张；凹槽空了或折着时到钉着那区的
+   * 显示一张：已关闭的那张钉出来后，它原来那格卸载。焦点到已关闭的下一张、上一张；没有了或折着时到钉着那区的
    * 同一张；都没有时到钉着的第一张、卡片标题行、列表。
    */
   const showMember = async (groupId: string, entry: Entry) => {

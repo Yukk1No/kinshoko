@@ -12,7 +12,7 @@
 
 ## 层次
 
-- 底 `--bg`，面板 `--surface`，下沉 `--sunken`（普通分段控件的槽）。弹窗、浮层与设置页另用三层纸，见 [tokens.md](tokens.md)“纸感表面”。
+- 底 `--bg`，面板 `--surface`，下沉 `--sunken`（主窗口里普通分段的槽）。对话框、浮层与设置页另用三层纸，见 [tokens.md](tokens.md)“纸感表面”。
 - 菜单、下拉、可搜索下拉、气泡统一用 `.k-popup` 外形，见 [scales.md](scales.md)“半透明浮动面板”。
 - 对话框圆角 32 px，四边内边距 20。
 - 一般悬停提示与 Dock 提示外形相同，见 [components.md](components.md)“图标提示”。

@@ -243,7 +243,7 @@ describe("参考组面板：活动卡片", () => {
     expect(ipc.repinAll).toHaveBeenCalledExactlyOnceWith("g1");
   });
 
-  it("全部钉着：卡头实心点、不写张数，没有已关闭的凹槽和全部钉上或移出按钮", async () => {
+  it("全部钉着：卡头实心点、不写张数，没有已关闭那一区和全部钉上或移出按钮", async () => {
     members = [member("m1"), member("m2")];
     await show(lists({ recent: [hair] }));
     expect(idle()).toBe(false);
@@ -270,7 +270,7 @@ describe("参考组面板：活动卡片", () => {
     expect(within(memberGroup()).getByRole("button", { name: "移出 第 2 张（主库）" })).toBeTruthy();
   });
 
-  it("有钉着也有已关闭（没收藏）：已关闭的折在凹槽里，不展开也能全部钉上、移出已关闭；展开后点一下钉住", async () => {
+  it("有钉着也有已关闭（没收藏）：已关闭的先折起，不展开也能全部钉上、移出已关闭；展开后点一下钉住", async () => {
     members = [member("m1", { pinned: false }), member("m2")];
     await show(lists({ recent: [hair] }));
     const fold = within(card()).getByRole("button", { name: "已关闭 1 张" });
@@ -285,7 +285,7 @@ describe("参考组面板：活动卡片", () => {
     expect(ipc.repin).toHaveBeenCalledWith("g1", "m1");
   });
 
-  it("收藏的组：已关闭的凹槽默认展开", async () => {
+  it("收藏的组：已关闭那一区默认展开", async () => {
     members = [member("m1", { pinned: false }), member("m2")];
     await show(lists({ favorites: [hair] }));
     expect(within(card()).getByRole("button", { name: "已关闭 1 张" }).getAttribute("aria-expanded")).toBe("true");

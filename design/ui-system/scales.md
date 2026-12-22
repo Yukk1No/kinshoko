@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | `--r-xs` | 4 | 最内层的小块 |
 | `--r-s` | 8 | 菜单项、分段项、开关 |
-| `--r` | 12 | 输入框、按钮、面板、浮层 |
+| `--r` | 12 | 主窗口的输入框、按钮、面板、浮层 |
 | `--r-l` | 16 | 轻提示、任务卡 |
 | `--r-xl` | 20 | dock 与它的托盘、拖入提示 |
 | `--r-2xl` | 32 | 对话框 |
@@ -34,12 +34,12 @@
 
 ### 纸感层的同心阶梯
 
-弹窗里的分组面、分段与选择浮层用一组更紧的同心圆角（[tokens.md](tokens.md)“纸感表面”）。这组是 4 px 网格的例外：外层 14、内边距 3 与 5 都不在网格上，为的是让每一层的内圆角正好等于外圆角减内边距，视觉上同心。
+对话框、设置页里的分组面、分段与选择浮层用一组更紧的同心圆角（[tokens.md](tokens.md)“纸感表面”）。这组是 4 px 网格的例外：外层 14、内边距 3 与 5 都不在网格上，为的是让每一层的内圆角正好等于外圆角减内边距，视觉上同心。
 
 | 令牌 | 值 | 用处 |
 | --- | --- | --- |
 | `--r-group` | 14 | 无外框的分组面（`--paper-1`）：设置组、勾选列表、对象摘要 |
-| `--r-ctl` | 10 | 分组面里的控件与分段槽 |
+| `--r-ctl` | 10 | 分组面里的控件与分段槽、纸面上的字段（`--field-radius`） |
 | `--r-ctl-in` | 7 | 分段槽里的滑块（10 − 3 内边距）、选择浮层的行（12 − 5） |
 | `--picker-pad` | 5 | 选择浮层的内边距（外圆角取 `--r`，12） |
 
@@ -91,6 +91,8 @@
 | `--notice-max-w` | 340 | 轻提示与任务卡的最大宽度 |
 | `--notice-pad` | 8 | 浮卡内边距 |
 | `--notice-gap` | 12 | 行首图标、文字与行末操作之间的间距 |
+
+行首图标的底是一个浅槽：`--sunken` 底加 `--notice-icon-inset`（见 [tokens.md](tokens.md)“字段”）。
 
 所有轻提示都按内容在 `--notice-min-w` 到 `--notice-max-w` 之间伸缩，可用空间更窄时随容器收窄。出错、没有操作、带撤销图标或带查看、打开、重试、安装等文字按钮的提示都用这套尺寸。行末操作离右边和图标槽离左边都是 `--notice-pad`。
 
@@ -186,13 +188,15 @@
 | 选择浮层 | `PickerPopover`；表单字段用 `PickerField`（`.k-picker`，字段外形同 `.k-select`） | `src/ui/paper-controls.css` |
 | 浮层外壳 | `.k-positioner`、`.k-popup` | `src/ui/ui.css` |
 | 菜单 | `Menu`（`src/ui/menu/`） | `src/ui/menu.css` |
-| 分段控件 | 普通的 `Segmented`（`.k-seg`）；弹窗里纸感的 `SegmentedControl`（`.k-seg.is-paper`） | `src/ui/ui.css`、`src/ui/paper-controls.css` |
+| 分段控件 | 主窗口里普通的 `Segmented`（`.k-seg`）；纸面上纸感的 `SegmentedControl`、`Segmented` 加 `paper`（`.k-seg.is-paper`） | `src/ui/ui.css`、`src/ui/paper-controls.css` |
 | 开关 | `Switch`（`.k-switch`） | `src/ui/` |
 | 悬停提示 | `Tip`（`.k-tip`）与 Dock（`.k-dock-tip`）共用纸面、墨字、6 / 10 内边距 | `src/ui/ui-dock.css` |
 | 轻提示 | `Toast`（`.k-toast`） | `src/ui/toast.css` |
 | 对话框 | `.k-dialog`、`DialogHeight` | `src/ui/ui-dock.css` |
 | 设置行 | `SettingsList`（`.k-set-row`） | `src/settings/settings.css` |
-| 分组托盘 | `.k-tray`（设置组与勾选列表共用） | `src/ui/ui-dock.css` |
+| 分组托盘 | `.k-tray`（设置组、名单、勾选列表、带说明的单选共用） | `src/ui/ui-dock.css` |
+| 名单 | `.k-list k-tray` 加 `.k-list-row`：行的排布在前者，底、圆角与行间细线都由托盘给，不单写 `.k-list` | `src/ui/ui-dock.css` |
+| 带说明的单选 | `ChoiceGroup`（`.k-radio-cards`），见 [radio.md](radio.md) | `src/ui/ChoiceGroup.tsx`、`src/ui/dialogs.css` |
 | 对象摘要 | `ObjectSummary`（`.k-object-summary`，见 [layout-rules.md](layout-rules.md)“短事实成块”） | `src/ui/dialogs.css` |
 | 单独成条的风险提醒 | `RiskNote`（同上） | `src/ui/paper-controls.css` |
 | 胶囊 | `.k-pill`（`.is-ok`、`.is-warn`、`.is-accent`、`.is-mine`） | `src/ui/ui-dock.css` |
@@ -240,6 +244,7 @@
 - `src/styles/scales.styles.test.ts`：10 以上的 `z-index` 数字、不可用规则里写死的透明度、写死的 `backdrop-filter`、写成数值的圆角
 - `src/ui/headings.styles.test.ts`：`.k-title`、`.k-section-label` 以外另写的标题、分组名字形，以及收掉的旧类名
 - `src/ui/note-error.styles.test.ts`：`.k-description`、`.k-error-text` 以外另写的说明、报错字形，以及收掉的旧类名
+- `src/ui/scrollArea.styles.test.ts`：没登记成滚动区视口的竖向滚动、自己写的滚动条样式
 - `src/ui/checkbox.guard.test.ts`：扫描生产 TSX，挡住原生复选框
 - `src/ui/popupWizard.guard.test.ts`：扫描生产 CSS 与 TSX，挡住原生下拉与单选、三层以上的框、托盘套托盘、会滚的菜单与菜单里的键帽、设置窗上叠大对话框，以及行首引号、半角冒号；也读 `e2e/` 的源码，挡住过时的选择写法。扫描本身在 `src/ui/popupWizard.scan.ts`
 - `src/ui/low-emphasis-buttons.styles.test.ts`：扫描全部 CSS、TS、TSX，挡住低强调按钮旧类名的用处和样式定义

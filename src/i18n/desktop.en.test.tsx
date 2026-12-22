@@ -257,7 +257,7 @@ describe("英文界面：桌面", () => {
     await settle();
     expectNoChinese(document.body, data);
 
-    // 桌面上那组在顶上的活动卡片里（#592）；已关闭的放进凹槽，槽头有全部钉上与移出已关闭。
+    // 桌面上那组在顶上的活动卡片里（#592）；已关闭的在下面一区，区头有全部钉上与移出已关闭。
     expect(screen.getByRole("group", { name: /members/i })).toBeTruthy();
     expect(screen.getByRole("button", { name: /^Recent\s*\d+$/ })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Pin all" })).toBeTruthy();
