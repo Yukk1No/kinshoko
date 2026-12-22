@@ -18,19 +18,13 @@ const scripts = import.meta.glob<string>("../../{scripts,e2e}/**/*.mjs", {
 
 // 还没换成 Kubai 的旧文件。新文件不能再从 lucide-react 引入；换完一个就从这里删一个。
 const LUCIDE_ALLOWLIST = new Set<string>([
-  // kubai-icons-react 0.18.0 没有 FlipHorizontal2 / FlipVertical2 或对应别名；待 Kubai 技能补绘或升包。
+  // kubai-icons-react 0.18.0 没有水平、垂直翻转（虚线中轴的一对三角）；待 Kubai 技能补绘或升包。
   "src/desktop/PinMenu.tsx",
   // kubai-icons-react 0.18.0 没有 ArchiveRestore 或对应别名；待 Kubai 技能补绘或升包。
   "src/library/ImportCards.tsx",
-  // kubai-icons-react 0.18.0 没有 FlipHorizontal2 或对应别名；待 Kubai 技能补绘或升包。
+  // kubai-icons-react 0.18.0 没有水平翻转（虚线中轴的一对三角）；待 Kubai 技能补绘或升包。
   "src/viewer/ViewerParts.tsx",
 ]);
-
-// 样式里还按 lucide 类名写的旧选择器。只有这一份：账号面板的图标早已换成 Kubai，这两条不生效，
-// 由正在改这份样式的 PR 修正。两边先后合并都不该失败，所以不查登记是否过期；它合并后删掉这一项。
-const LUCIDE_SELECTOR_ALLOWLIST: Record<string, string[]> = {
-  "src/pixiv/pixiv-account.css": [".pw-account-item > .lucide", ".pw-account-item > .lucide.is-warn"],
-};
 
 // 线宽不在 1.75 / 2 两档里的既有图标，各写理由。
 const STROKE_ALLOWLIST: Record<string, string> = {
@@ -115,12 +109,9 @@ describe("图标护栏", () => {
   });
 
   it("样式不按 lucide 的类名认图标：图标换成 Kubai 后这类规则不报错，只是不再生效", () => {
-    const hits = Object.entries(sheets).flatMap(([key, css]) => {
-      const file = srcPath(key);
-      return lucideSelectors(css)
-        .filter((selector) => !LUCIDE_SELECTOR_ALLOWLIST[file]?.includes(selector))
-        .map((selector) => `${file}: ${selector}`);
-    });
+    const hits = Object.entries(sheets).flatMap(([key, css]) =>
+      lucideSelectors(css).map((selector) => `${srcPath(key)}: ${selector}`),
+    );
     expect(hits, "Kubai 图标用 .kubai-icon；还留着的 lucide 图标由调用处传自己的 className").toEqual([]);
   });
 

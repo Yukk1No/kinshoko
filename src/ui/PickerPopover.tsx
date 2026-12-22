@@ -60,6 +60,7 @@ const lastEnabled = (items: PickerItem[]) => items.findLastIndex((item) => !item
  *   匹配才默认高亮；名单重读后放下高亮，不让回车落到挪了位置的行上。
  *
  * 开合由调用方管：`open` 为真时挂在 `anchor` 上；`onClose(restore)` 里 `restore` 为真时把焦点交回触发器。
+ * 开着时再按触发器，收起只由它随后的那一下点击来做，这里不抢先收起。
  */
 export function PickerPopover({
   open,
@@ -189,6 +190,9 @@ export function PickerPopover({
       onOpenChange={(next, details) => {
         if (next) return;
         if (details.event.target instanceof Node && anchor?.contains(details.event.target)) return;
+        // 焦点回到触发器不算离开：按下触发器时焦点先移过去，这里抢先收起的话，随后的点击又把它打开。
+        const focused = details.event instanceof FocusEvent ? details.event.relatedTarget : null;
+        if (focused instanceof Node && anchor?.contains(focused)) return;
         onClose(details.reason !== "outside-press" && details.reason !== "focus-out");
       }}
     >

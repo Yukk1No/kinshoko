@@ -6,7 +6,8 @@ import { changeSetting } from "../ipc";
 import { useBackendMirror } from "../ipc/useBackendMirror";
 import { VIEWER_BACKGROUND_KEY, type ViewerBackground, viewerBackgroundMirror } from "../state/settings";
 import { cachedViewerBackground, rememberViewerBackground } from "./background";
-import { FlipHorizontal2 } from "lucide-react";
+// lucide 1.x 的 FlipHorizontal2 指中线是横的，画的是上下翻转；这里按图形的名字取。
+import { TrianglesCenterlineDashedVertical } from "lucide-react";
 import {
   Contrast,
   Copy,
@@ -48,7 +49,7 @@ export const OneToOne = ({ size = 19 }: { size?: number }) => (
   </svg>
 );
 /** 菜单里“水平翻转”的图标；截图查看器的菜单也用这一个。 */
-export const FlipIcon = () => <FlipHorizontal2 size={14} strokeWidth={1.75} aria-hidden="true" />;
+export const FlipIcon = () => <TrianglesCenterlineDashedVertical size={14} strokeWidth={1.75} aria-hidden="true" />;
 
 /** 查看器的背景：本设备设置，读到之前沿用本机缓存。只在画师选背景时写核心设置。 */
 export function useViewerBackground() {
@@ -78,7 +79,7 @@ export function viewerViewItems(flipped = false): DockItem[] {
     {
       id: "flip",
       label: i18n.t("viewer:tools.flipHorizontal"),
-      icon: <FlipHorizontal2 size={19} strokeWidth={1.75} />,
+      icon: <TrianglesCenterlineDashedVertical size={19} strokeWidth={1.75} />,
       shortcut: "H",
       pressed: flipped,
     },

@@ -50,6 +50,11 @@ it("其他入口登记的新资料库随工作区变化出现在“管理图库�
   const dialog = await screen.findByRole("dialog", { name: "管理图库" });
   await act(async () => {});
   expect(within(dialog).queryByText("同名资料库（恢复）")).toBeNull();
+  // 路径按目录换行，一层目录的名字不从中间拆开。
+  expect([...dialog.querySelectorAll(".k-list-desc .k-path > span")].map((part) => part.textContent)).toEqual([
+    "D:\\",
+    "参考",
+  ]);
 
   registered = [...registered, { library: restored, unavailable: { code: "system" as const, detail: "移动盘没插" } }];
   const before = reads;

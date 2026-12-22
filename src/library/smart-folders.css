@@ -98,6 +98,10 @@ li[data-branch] > .k-fluid-row .smart-folder-row .kubai-icon-folder-search {
 .eagle-report-row {
   align-items: flex-start;
 }
+/* 图标与第一行名称对齐，不随下面的规则往下走 */
+.eagle-report-row > .k-list-icon {
+  height: 20px;
+}
 
 .eagle-report-rules {
   list-style: none;

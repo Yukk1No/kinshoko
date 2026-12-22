@@ -329,7 +329,9 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
       )}
       {all.length > 0 && (
         // 活动卡片固定在列表上面，不随列表滚走；成员多时卡片里自己滚（desk-groups.css）。
-        <div className="desk-active-slot">{card ?? <EmptyState size="list" title={t("deskPanel.deskEmpty")} />}</div>
+        <div className={`desk-active-slot${card ? "" : " is-empty"}`}>
+          {card ?? <EmptyState size="list" title={t("deskPanel.deskEmpty")} />}
+        </div>
       )}
       <ScrollArea className="side-scroll-area">
         <div className="side-scroll">

@@ -331,6 +331,10 @@
   place-items: center;
   color: var(--ink-3);
 }
+/* 勾外面还有一层（Base UI 的 Indicator），行内排会被行高顶高 */
+.k-item-ind > span {
+  display: flex;
+}
 .k-item-ind svg.kubai-icon-check {
   color: var(--accent-strong);
 }
@@ -800,7 +804,6 @@
   border: 0;
   border-radius: var(--r-s);
   padding: 0;
-  margin-left: 10px;
   background: none;
   color: var(--accent-strong);
   font: inherit;

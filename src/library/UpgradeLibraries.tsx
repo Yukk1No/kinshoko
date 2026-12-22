@@ -4,6 +4,7 @@ import { Library } from "kubai-icons-react/line";
 import type { RegisteredLibrary } from "../bindings/RegisteredLibrary";
 import { upgradeLibrary } from "../ipc";
 import { errorText } from "../ipc/commandError";
+import { PathText } from "../ui/PathText";
 import { CheckItem, CheckList } from "../ui/Checkbox";
 import { DialogShell } from "../ui/DialogShell";
 import { ObjectSummary } from "../ui/ObjectSummary";
@@ -96,7 +97,7 @@ export function UpgradeLibraries({
           compact
           icon={<Library size={18} trigger="none" strokeWidth={1.75} />}
           title={libraries[0].name}
-          facts={libraries[0].root}
+          facts={<PathText path={libraries[0].root} />}
         >
           {progress(libraries[0])}
         </ObjectSummary>
@@ -111,7 +112,9 @@ export function UpgradeLibraries({
               disabled={outcomes[library.id]?.done}
               below={
                 <>
-                  <div className="k-list-desc">{library.root}</div>
+                  <div className="k-list-desc">
+                    <PathText path={library.root} />
+                  </div>
                   {progress(library)}
                 </>
               }
