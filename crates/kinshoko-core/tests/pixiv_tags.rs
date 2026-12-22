@@ -379,13 +379,10 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
         );
     }
     {
-        // 退回上一版：热度标记进了库；只有汉字的原文都记成简体中文；与翻译表写法相同的标签另建了
+        // 退回 v30 标签修复前的 v29：热度标记进了库；只有汉字的原文都记成简体中文；与翻译表写法相同的标签另建了
         // 一个（其中 large_breasts 的统一标签已经有了，魔女的还没有）。
         let conn = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
-        let version: i64 = conn
-            .query_row("PRAGMA user_version", [], |r| r.get(0))
-            .unwrap();
-        conn.execute_batch(&format!(
+        conn.execute_batch(
             "UPDATE tag_source_name SET lang = 'zh-CN' WHERE source = 'pixiv';
              UPDATE tag_source_name SET name = 'オリジナル10000users入り' WHERE name = '占位热度';
              UPDATE tag_source_name SET source = 'eagle', name = '10000users入り'
@@ -396,9 +393,8 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
              UPDATE tag_source_name SET name = '魔女' WHERE name = '占位魔女';
              INSERT INTO tag_source_name (tag_id, name, lang, source)
              SELECT tag_id, 'Eagle witch', 'en', 'eagle' FROM tag_source_name WHERE name = '魔女';
-             PRAGMA user_version = {};",
-            version - 1
-        ))
+             PRAGMA user_version = 29;",
+        )
         .unwrap();
     }
 
