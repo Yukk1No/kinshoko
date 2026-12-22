@@ -178,7 +178,10 @@
 .scope-heading {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+}
+.scope-heading > .k-section-label {
+  flex: none;
 }
 .smart-folder-dialog .scope-cards {
   display: grid;
