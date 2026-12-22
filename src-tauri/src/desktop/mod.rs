@@ -300,6 +300,10 @@ pub fn init() -> TauriPlugin<Wry> {
             let from_overlay = ctx.webview_label() == CAPTURE_WINDOW;
             let path = request.uri().path().trim_start_matches('/').to_owned();
             let query = request.uri().query().map(str::to_owned);
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "protocol callback, not a command"
+            )]
             tauri::async_runtime::spawn_blocking(move || {
                 if let Some(token) = path.strip_prefix("screen/") {
                     capture::send_screen(&app, token, from_overlay, responder);

@@ -67,6 +67,10 @@ pub fn tagging_writer<R: Runtime>(
 /// lock and owns any error shown in the UI.
 pub(crate) fn begin_foreground_restore<R: Runtime>(app: &AppHandle<R>) {
     let app = app.clone();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "early restore at startup, not a command"
+    )]
     tauri::async_runtime::spawn_blocking(move || {
         let _ = restore(&app);
     });
@@ -166,6 +170,10 @@ pub(super) fn readable<R: Runtime>(
     library_id: &str,
 ) -> Result<Arc<Library>, CommandError> {
     let state = app.state::<LibraryState>();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "read-only opens skip configure_library; the switch goes to DeviceLibraries::resolve"
+    )]
     let safe = saved_safe_mode(app);
     with_libraries(&state, |libraries| libraries.resolve(library_id, safe))
 }
@@ -207,11 +215,16 @@ pub fn with_references<R: Runtime, T>(
         })
         .unwrap_or_default();
     let current = lock(&state.reference).clone();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "References carries the saved switch and the core decides by it"
+    )]
+    let safe_mode = saved_safe_mode(app);
     f(&References {
         current,
         registry: &registry,
         detached: &state.detached,
-        safe_mode: saved_safe_mode(app),
+        safe_mode,
     })
 }
 
@@ -261,6 +274,10 @@ pub fn revoke_import_preview_context<R: Runtime>(app: &AppHandle<R>) {
     // immediately, then retire the session in the normal permit -> resources order.
     app.state::<LibraryState>().session.fence_import_preview();
     let app = app.clone();
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "window teardown callback, not a command"
+    )]
     tauri::async_runtime::spawn_blocking(move || {
         app.state::<LibraryState>()
             .session
