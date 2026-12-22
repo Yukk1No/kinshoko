@@ -7,6 +7,12 @@ import { pickSharePackagePath } from "../ipc/sharePackage";
 import { isErrorCode } from "../ipc/commandError";
 
 let current: OpenedPackage | null = null;
+/**
+ * 当前这份显示在哪里：`window` 是应用最外层的对话框；`settings` 是设置窗里的一页（从 设置 › 备份 选的备份文件），
+ * 不在设置上再叠一个大对话框。两处共用这里的队列：恢复期间来的别的文件照样排在后面。
+ */
+export type PackageHostKind = "window" | "settings";
+let host: PackageHostKind = "window";
 /** 对话框开着时又来的文件：关掉当前的再依次打开，不打断正在进行的恢复或导入。 */
 let waiting: OpenedPackage[] = [];
 /** 排着的下一份正在重新读取：这时对话框算开着，新来的照旧排在它后面。 */
@@ -23,11 +29,13 @@ export function packagePath(opened: OpenedPackage): string {
   return opened.kind === "backup" ? opened.view.path : opened.path;
 }
 
-/** 显示对话框；已经开着时排在后面，同一份文件不重复排。 */
-export function showPackage(opened: OpenedPackage) {
+/** 显示出来；已经有开着的就排在后面（轮到时在应用最外层打开），同一份文件不重复排。只有备份文件能在设置里显示。 */
+export function showPackage(opened: OpenedPackage, where: PackageHostKind = "window") {
   const path = packagePath(opened);
-  if (current === null && pending === null) current = opened;
-  else if (
+  if (current === null && pending === null) {
+    current = opened;
+    host = opened.kind === "backup" ? where : "window";
+  } else if (
     (current === null || packagePath(current) !== path) &&
     pending !== path &&
     !waiting.some((w) => packagePath(w) === path)
@@ -45,6 +53,7 @@ export function closePackage() {
   const next = waiting.shift() ?? null;
   current = null;
   pending = null;
+  host = "window";
   if (next?.kind === "library") current = next;
   emit();
   if (next?.kind !== "backup") return;
@@ -69,28 +78,34 @@ export function closeAllPackages() {
   waiting = [];
   pending = null;
   current = null;
+  host = "window";
   emit();
 }
 
-export function usePackageRequest(): OpenedPackage | null {
-  return useSyncExternalStore(
-    (listener) => {
-      listeners.add(listener);
-      return () => listeners.delete(listener);
-    },
-    () => current,
-  );
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+};
+
+/** 在 `where` 这一处要显示的那份文件；显示在另一处时为 `null`。 */
+export function usePackageRequest(where: PackageHostKind = "window"): OpenedPackage | null {
+  return useSyncExternalStore(subscribe, () => (host === where ? current : null));
+}
+
+/** 关掉显示在设置里的那份；显示在别处的不动。 */
+export function closeSettingsPackage() {
+  if (host === "settings" && current !== null) closePackage();
 }
 
 /** 读取 `path`，是 Kinshoko 文件就打开对应的对话框；不是或读不了时 reject。 */
-export async function openPackageDialog(path: string): Promise<void> {
-  showPackage(await openPackage(path));
+export async function openPackageDialog(path: string, where?: PackageHostKind): Promise<void> {
+  showPackage(await openPackage(path), where);
 }
 
-/** 选一个备份文件并打开；没选时什么也不做。 */
-export async function chooseBackupFile(): Promise<void> {
+/** 选一个备份文件并打开；没选时什么也不做。`where` 是恢复显示在哪里。 */
+export async function chooseBackupFile(where?: PackageHostKind): Promise<void> {
   const path = await pickBackupFile(false);
-  if (path) await openPackageDialog(path);
+  if (path) await openPackageDialog(path, where);
 }
 
 /** 选一个图库文件（分享包）并打开导入确认；没选时什么也不做。 */

@@ -193,3 +193,34 @@
   padding: 6px 10px 4px;
   border-top: 1px solid var(--paper-rule);
 }
+/* 名称下面的次要小字（同名图库的位置、未连接）：这一行升到两行高 */
+.k-picker-row:has(.k-picker-detail) {
+  min-height: 44px;
+}
+.k-picker-label:has(> .k-picker-detail) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+.k-picker-detail {
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* ---- 提醒条：一条柔和的琥珀底，没有描边 ---- */
+.k-risk-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: var(--r-ctl);
+  background: var(--warn-soft);
+  color: var(--warn-strong);
+  font-size: 12px;
+  line-height: 18px;
+}
+.k-risk-note > .k-warn-icon {
+  margin: 2px 0 0;
+}

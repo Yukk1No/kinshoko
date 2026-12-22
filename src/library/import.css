@@ -158,11 +158,6 @@
   margin: 0;
 }
 
-.save-final-position {
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
 /* Approved prototype Dialog structure, with real receipt-backed read-only content. */
 
 .k-dialog.sealed-import-preview {

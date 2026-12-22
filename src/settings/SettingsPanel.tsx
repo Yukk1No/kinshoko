@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Tabs } from "@base-ui/react/tabs";
 import { useTranslation } from "react-i18next";
 import { Pin, Power, Scaling, Tags } from "kubai-icons-react/line";
@@ -17,6 +17,8 @@ import { ApplicationSettingsBackup } from "./ApplicationSettingsBackup";
 import { TagDisplaySettings } from "./TagDisplaySettings";
 import { InterfaceLanguageSetting } from "./InterfaceLanguageSetting";
 import { BackupSettings } from "./Backup";
+import { BackupFileRestore } from "../backup/BackupFileRestore";
+import { closePackage, closeSettingsPackage, usePackageRequest } from "../backup/kinshokoFile";
 import { BackupFileSettings } from "./BackupFileSettings";
 import { AutoTaggingSettings } from "./AutoTaggingSettings";
 import { UpdateSection } from "../Update";
@@ -67,6 +69,8 @@ type Props = {
   subscriptions?: { status: SubscriptionStatus; onStatus: (status: SubscriptionStatus) => void } | null;
   /** 自动标签里“查看”没有完成的图（#475）：关掉设置，回到图片墙筛出这些图。 */
   onShowUnfinishedTagging?: () => void;
+  /** 正在从备份文件恢复：这时不能关设置、不能切页。 */
+  onBusyChange?: (busy: boolean) => void;
 };
 
 /**
@@ -88,6 +92,7 @@ export function SettingsPanel({
   onUiScale,
   subscriptions,
   onShowUnfinishedTagging,
+  onBusyChange,
 }: Props) {
   const { t } = useTranslation("settings");
   const settings = useShellSettings(shared, onChange);
@@ -97,6 +102,15 @@ export function SettingsPanel({
   const [tab, setTab] = useState<SettingsTab>(initialTab);
   const [tagView, setTagView] = useState<TagView>("names");
   const diagnostics = useDiagnosticsReport((e) => setError(errorText(e)));
+
+  // 从备份页选的备份文件在右栏里恢复；关掉设置或切到别的页就算放弃。
+  const restoring = usePackageRequest("settings");
+  const [restoreBusy, setRestoreBusy] = useState(false);
+  useEffect(() => closeSettingsPackage, []);
+  const reportRestoreBusy = (busy: boolean) => {
+    setRestoreBusy(busy);
+    onBusyChange?.(busy);
+  };
 
   /** 提交一项改动；返回是否成功，失败时说明原因，界面留在已接受的设置上。 */
   const apply = (intent: ShellSettingsIntent) => settings.submit(intent);
@@ -146,11 +160,15 @@ export function SettingsPanel({
       </SettingsPage>,
     );
 
+  const showRestore = tab === "backup" && restoring?.kind === "backup";
+
   return (
     <section className="k-settings" aria-label={t("label")}>
       <Tabs.Root
         value={tab}
         onValueChange={(next) => {
+          if (restoreBusy) return;
+          closeSettingsPackage();
           setTab(next as SettingsTab);
           setRecording(null);
           setError(null);
@@ -175,7 +193,8 @@ export function SettingsPanel({
           {version && <p className="k-set-version">{version}</p>}
         </nav>
         {/* 序号按含订阅的完整顺序算：订阅状态晚到时，当前页的序号不变，不会多播一次交替。 */}
-        <DialogSwap step={tabsWith(true).findIndex((entry) => entry.value === tab)} axis="y">
+        {/* 恢复是备份的下一层：序号落在备份和后一页之间，进入时往前、返回时往回。 */}
+        <DialogSwap step={tabsWith(true).findIndex((entry) => entry.value === tab) + (showRestore ? 0.5 : 0)} axis="y">
           {page(
             "general",
             <>
@@ -293,14 +312,26 @@ export function SettingsPanel({
               onShowUnfinished={onShowUnfinishedTagging}
             />,
           )}
-          {page(
-            "backup",
-            <>
-              <BackupFileSettings />
-              <ApplicationSettingsBackup restore={restore} />
-              <BackupSettings />
-            </>,
-          )}
+          {showRestore
+            ? panel(
+                "backup",
+                <BackupFileRestore
+                  key={restoring.view.preview.packageId + restoring.view.path}
+                  view={restoring.view}
+                  onClose={closePackage}
+                  restoreSettings={restore}
+                  inSettings
+                  onBusyChange={reportRestoreBusy}
+                />,
+              )
+            : page(
+                "backup",
+                <>
+                  <BackupFileSettings />
+                  <ApplicationSettingsBackup restore={restore} />
+                  <BackupSettings />
+                </>,
+              )}
           {page("safety", <SafetyPage view={view} safe={safe} onSafeMode={onSafeMode} apply={apply} />)}
           {subscriptions &&
             panel(

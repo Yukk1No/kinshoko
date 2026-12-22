@@ -484,7 +484,7 @@ function HomeCanvas({
         onArtist={viewArtistFromDirect}
       />
 
-      <CollectPrompts collecting={collecting} />
+      <CollectPrompts collecting={collecting} safe={safe} />
       {subs.creatingLibrary && (
         <CreateLibraryDialog
           onClose={() => {

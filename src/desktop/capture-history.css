@@ -562,28 +562,3 @@
     corner-shape: round;
   }
 }
-
-/* ---- 收藏对话框里的截图：缩略图、时间与尺寸（对象摘要块 .k-object-summary 里） ---- */
-
-.capture-collect-thumb {
-  width: 64px;
-  height: 48px;
-  flex: none;
-  border-radius: var(--r-xs);
-  object-fit: cover;
-  background: var(--card);
-}
-
-.capture-collect-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.capture-collect-name {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}

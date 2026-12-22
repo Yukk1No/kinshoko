@@ -154,7 +154,7 @@ export function BackupSettings() {
   if (plan.target === null)
     return (
       <section className="backup-settings" aria-label={t("label")}>
-        <SettingsGroup label={t("group")}>
+        <SettingsGroup label={t("group")} showLabel>
           <SettingsRow
             icon={<HardDrive size={16} strokeWidth={1.75} trigger="none" />}
             title={t("group")}
@@ -220,7 +220,7 @@ export function BackupSettings() {
 
   return (
     <section className="backup-settings" aria-label={t("label")}>
-      <SettingsGroup label={t("group")}>
+      <SettingsGroup label={t("group")} showLabel>
         <SettingsRow
           icon={<HardDrive size={16} strokeWidth={1.75} trigger="none" />}
           title={t("target")}

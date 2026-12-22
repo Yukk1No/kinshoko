@@ -242,4 +242,22 @@ describe("AlertDialog 骨架", () => {
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(onOpenChange).not.toHaveBeenCalled();
   });
+
+  it("叠在另一个对话框上时也有自己的遮罩，盖在底下那层之后", async () => {
+    render(
+      <DialogShell open purpose="info" title="设置" onOpenChange={() => {}}>
+        <DialogShell open purpose="form" title="选择图库" onOpenChange={() => {}}>
+          内容
+        </DialogShell>
+      </DialogShell>,
+    );
+    const upper = await screen.findByRole("dialog", { name: "选择图库" });
+    const lower = [...document.querySelectorAll<HTMLElement>(".k-dialog")].find((d) => d !== upper)!;
+    const [, dim] = document.querySelectorAll<HTMLElement>(".k-backdrop");
+    expect(dim).toBeTruthy();
+    expect(dim.parentElement).toBe(upper.parentElement);
+    expect(lower.compareDocumentPosition(dim) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // ui-dock.css 按浮层节点的先后认出“叠在对话框上”，这里守住它依据的结构。
+    expect(dim.matches(".k-dialog ~ [data-base-ui-portal] > .k-backdrop")).toBe(true);
+  });
 });

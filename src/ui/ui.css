@@ -685,7 +685,33 @@
   border: 0;
 }
 .k-checklist > legend.k-section-label {
-  padding: 0 0 2px;
+  padding: 0 0 6px;
+}
+/* 托盘里的一项：44 px 高，除行尾的操作外整行都能点；第二行与文字左对齐。 */
+.k-tray > .k-check-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin: 0;
+}
+.k-tray > .k-check-item > .k-check-label {
+  width: auto;
+  min-height: 44px;
+  padding: 12px 14px;
+}
+.k-tray > .k-check-item > .k-check-actions {
+  padding: 10px 10px 0 0;
+}
+.k-tray > .k-check-item > .k-check-actions > .k-icon-btn:not(:hover, :focus-visible) {
+  color: var(--ink-3);
+}
+.k-tray > .k-check-item > .k-check-below {
+  margin-top: -10px;
+  padding: 0 14px 12px 38px;
+}
+@media (hover: hover) {
+  .k-tray > .k-check-item:not([data-disabled]):hover {
+    background: var(--tray-hover);
+  }
 }
 
 /* ---- Segmented switch ---- */

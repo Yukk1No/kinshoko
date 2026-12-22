@@ -142,6 +142,8 @@ const desktop: Translation<typeof zh> = {
     dockLabel: "Selected screenshots",
     cleanUncollected: "Clear uncollected",
     pinSelected: "Pin ({{count, number}})",
+    collectCount_one: "{{count, number}} screenshot",
+    collectCount_other: "{{count, number}} screenshots",
     collectSelected: "Collect ({{count, number}})",
     deleteSelected: "Delete ({{count, number}})",
     menuLabel: "Screenshot menu",

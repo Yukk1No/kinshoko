@@ -5,7 +5,7 @@ import type { Artist } from "../bindings/Artist";
 import { SaveDestinationDialog } from "../library/SaveDestination";
 import { DialogShell } from "../ui/DialogShell";
 import { ObjectSummary } from "../ui/ObjectSummary";
-import { describeIntent } from "./collectIntent";
+import { describeIntent, intentThumbs } from "./collectIntent";
 import { PixivWall, type WallSection } from "./PixivWall";
 import { PixivStatus } from "./Status";
 import type { Collecting } from "./useCollect";
@@ -78,7 +78,7 @@ export function WallView({
 }
 
 /** 订阅页的墙、详情和查看器共用一次确认。只收藏时没有本地去向。 */
-export function CollectPrompts({ collecting }: { collecting: Collecting }) {
+export function CollectPrompts({ collecting, safe }: { collecting: Collecting; safe: boolean }) {
   const { t } = useTranslation("subscriptions");
   const { t: common } = useTranslation("common");
   const { asking, cancel, confirm, remembered } = collecting;
@@ -105,19 +105,14 @@ export function CollectPrompts({ collecting }: { collecting: Collecting }) {
           </>
         }
       >
-        <ObjectSummary title={title} facts={facts} />
+        <ObjectSummary compact title={title} facts={facts} thumbs={intentThumbs(asking, safe)} />
       </DialogShell>
     );
   }
   return (
     <SaveDestinationDialog
       title={t("browse.chooseDestination")}
-      summary={
-        <div className="k-object-summary-text">
-          <div className="k-object-summary-title">{title}</div>
-          <div className="k-list-desc">{facts}</div>
-        </div>
-      }
+      summary={<ObjectSummary compact title={title} facts={facts} thumbs={intentThumbs(asking, safe)} />}
       confirmLabel={label}
       initial={remembered}
       onConfirm={confirm}

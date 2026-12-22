@@ -31,6 +31,8 @@
   /* 纸感层里的细线：浮层与控件的精密外轮廓、分组面里的内缩分隔线 */
   --pop-edge: light-dark(rgba(45, 38, 32, 0.1), rgba(244, 236, 220, 0.1));
   --paper-rule: light-dark(rgba(45, 38, 32, 0.07), rgba(244, 236, 220, 0.07));
+  /* 托盘里指针所在的一行：朝 --paper-2 提亮半档 */
+  --tray-hover: color-mix(in srgb, var(--paper-2) 60%, transparent);
   /* 分段槽（在 --paper-1 上再压一档的浅暖灰）与它上面浮起的滑块投影 */
   --seg-track: light-dark(rgba(45, 38, 32, 0.06), rgba(0, 0, 0, 0.22));
   --seg-lift:
@@ -140,6 +142,8 @@
     inset 0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.08), rgba(244, 236, 220, 0.06));
   --shadow-pin: 0 2px 6px rgba(0, 0, 0, 0.25), 0 12px 32px rgba(0, 0, 0, 0.22);
   --overlay: rgba(30, 28, 44, 0.38); /* behind dialogs, outside a crop */
+  --overlay-stacked: rgba(30, 26, 24, 0.34); /* behind a dialog opened over another dialog */
+  --overlay-stacked-blur: blur(2px);
   /* over images and the frozen screen, the same in both themes */
   --scrim-label: rgba(0, 0, 0, 0.6); /* labels on top of an image */
   --scrim-capture: rgba(0, 0, 0, 0.25); /* T17 冻结像素核对依据，不要改 */
@@ -232,7 +236,6 @@
   --z-fx: 38;
   --z-task: 50;
   --z-drop: 80;
-  --z-backdrop: 90;
   --z-dialog: 91;
   --z-popup: 95;
   --z-toast: 200;

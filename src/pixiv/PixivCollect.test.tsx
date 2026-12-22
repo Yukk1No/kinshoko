@@ -5,7 +5,6 @@ import type { HandReport } from "../bindings/HandReport";
 import type { PixivWork } from "../bindings/PixivWork";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { inspectWork, openPanelMenu, panelAction } from "../test/pixiv";
-import { chooseOption } from "../test/select";
 import { pickOption } from "../test/picker";
 import { ToastProvider } from "../ui/Toast";
 import { invalidateCollected } from "./collectedLedger";
@@ -64,7 +63,7 @@ describe("应用内浏览的收图", () => {
     renderHome();
     fireEvent.click(await screen.findByRole("button", { name: "收进图库“作品2”" }));
     const dialog = await screen.findByRole("dialog", { name: "收进哪里" });
-    await chooseOption(within(dialog).getByRole("combobox", { name: "图库" }), /参考库/);
+    await pickOption(within(dialog).getByRole("combobox", { name: "图库" }), "参考库");
     fireEvent.click(within(dialog).getByRole("button", { name: "收进图库" }));
     await waitFor(() => expect(within(card("作品2，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     expect(db.remembered).toEqual({ libraryId: "L", folderId: null });

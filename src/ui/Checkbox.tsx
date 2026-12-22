@@ -48,7 +48,7 @@ export function Checkbox({
 }
 
 /**
- * A box with its text: the whole text is the hit area, the box sits on the first line. `below` is the
+ * A box with its text: the text is the hit area (in a `CheckList`, the whole row), the box sits on the first line. `below` is the
  * row's second line, aligned with the text (a note, an inline rename field, a warning). Trailing actions sit beside the
  * label, so their buttons stay separate controls.
  */
@@ -120,6 +120,8 @@ export function CheckAction({
 /**
  * A group of `CheckItem`s under a 12 px group name (`.k-section-label`), which is the group's
  * accessible name; `hideLabel` keeps it for screen readers only. `disabled` turns off every item.
+ * The items sit in one borderless tray (`.k-tray`): each is a 44 px row whose whole width toggles it,
+ * up to the trailing actions.
  */
 export function CheckList({
   label,
@@ -137,7 +139,9 @@ export function CheckList({
   return (
     <fieldset className={`k-checklist ${className}`} disabled={disabled}>
       <legend className={hideLabel ? "sr-only" : "k-section-label"}>{label}</legend>
-      <ListDisabled.Provider value={disabled}>{children}</ListDisabled.Provider>
+      <div className="k-tray">
+        <ListDisabled.Provider value={disabled}>{children}</ListDisabled.Provider>
+      </div>
     </fieldset>
   );
 }

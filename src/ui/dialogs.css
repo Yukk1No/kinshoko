@@ -197,12 +197,6 @@
   min-width: 0;
   align-items: stretch;
 }
-.k-destination .save-final-position {
-  margin: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
 .k-fieldset {
   margin: 0;
   padding: 0;
@@ -226,11 +220,44 @@
   align-items: center;
   gap: 12px;
   min-width: 0;
-  padding: 12px;
-  border-radius: var(--r);
-  background: var(--surface-2);
+  padding: 12px 14px;
+  border-radius: var(--r-group);
+  background: var(--paper-1);
 }
-/* 外圆角 12 减去 12 的内边距为 0，取最小档 4 */
+/* 对象头：没有底色和内边距，落在对话框的纸底上 */
+.k-object-summary.is-compact {
+  padding: 0;
+  background: none;
+}
+/* 缩略图叠卡：最前一张正放，后面的各露出一条边。三张都是实物，张数写在旁边。 */
+.k-object-stack {
+  position: relative;
+  flex: none;
+  width: 56px;
+  height: 44px;
+}
+.k-object-stack > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--r-s);
+  object-fit: cover;
+  background: var(--paper-1);
+  box-shadow:
+    0 0 0 1px var(--pop-edge),
+    var(--shadow-raise);
+}
+.k-object-stack:has(> img + img) {
+  margin-right: 8px;
+}
+.k-object-stack > img:nth-last-child(2) {
+  transform: translate(5px, 1px) rotate(4deg);
+}
+.k-object-stack > img:nth-last-child(3) {
+  transform: translate(9px, 2px) rotate(8deg);
+}
+/* 外圆角 14 减去 12 的内边距不足最小档，取 --r-xs */
 .k-object-summary-icon {
   display: grid;
   flex: none;
@@ -238,8 +265,12 @@
   width: 40px;
   height: 40px;
   border-radius: var(--r-xs);
-  background: var(--surface);
+  background: var(--paper-2);
   color: var(--ink-2);
+}
+.k-object-summary.is-compact > .k-object-summary-icon {
+  border-radius: var(--r-ctl);
+  background: var(--paper-1);
 }
 .k-object-summary-text {
   display: flex;

@@ -5,7 +5,7 @@ import type { SaveMemory } from "../bindings/SaveMemory";
 import type { SmartFolder } from "../bindings/SmartFolder";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { fakeBackend } from "../test/backend";
-import { chooseOption } from "../test/select";
+import { destinationShown, pickOption } from "../test/picker";
 import { ImportMenu, type ImportControl } from "./ImportMenu";
 import { SaveDestinationProvider } from "./SaveDestination";
 
@@ -87,7 +87,7 @@ function setup({
 it("「全部图片」下没记过时，预填登记最早的可用资料库的未归类；照预填确认不写进记忆", async () => {
   const { open, confirm, started, remembered } = setup();
   const dialog = await open();
-  await within(dialog).findByText("放到：最早库 / 未归类");
+  await destinationShown(dialog, "最早库", "未归类");
   await confirm(dialog);
   await waitFor(() => expect(started).toEqual([{ libraryId: "A", folderId: null }]));
   expect(remembered).toEqual([]);
@@ -96,7 +96,7 @@ it("「全部图片」下没记过时，预填登记最早的可用资料库的�
 it("登记最早看登记先后，不看目录接口返回的顺序", async () => {
   const { open } = setup({ listed: [...libraries].reverse() });
   const dialog = await open();
-  await within(dialog).findByText("放到：最早库 / 未归类");
+  await destinationShown(dialog, "最早库", "未归类");
 });
 
 const inSmart: WorkspaceScope = { kind: "smartFolder", libraryId: "B", id: "smart" };
@@ -116,7 +116,7 @@ const smartFolder = (folderId: string | null): SmartFolder => ({
 it("在智能文件夹里导入预填范围指向的普通文件夹，只用这一次，不写进记忆", async () => {
   const { open, confirm, started, remembered } = setup({ scope: inSmart, smartFolders: () => [smartFolder("fb")] });
   const dialog = await open();
-  await within(dialog).findByText("放到：第二库 / 人物");
+  await destinationShown(dialog, "第二库", "人物");
   await confirm(dialog);
   await waitFor(() => expect(started).toEqual([{ libraryId: "B", folderId: "fb" }]));
   expect(remembered).toEqual([]);
@@ -125,7 +125,7 @@ it("在智能文件夹里导入预填范围指向的普通文件夹，只用这�
 it("放进普通夹的全库智能文件夹预填这个图库的未归类", async () => {
   const { open, confirm, started } = setup({ scope: inSmart, smartFolders: () => [smartFolder(null)] });
   const dialog = await open();
-  await within(dialog).findByText("放到：第二库 / 未归类");
+  await destinationShown(dialog, "第二库", "未归类");
   await confirm(dialog);
   await waitFor(() => expect(started).toEqual([{ libraryId: "B", folderId: null }]));
 });
@@ -133,7 +133,7 @@ it("放进普通夹的全库智能文件夹预填这个图库的未归类", asyn
 it("读不到智能文件夹的范围时按未归类，照样能导入", async () => {
   const { open } = setup({ scope: inSmart, smartFolders: () => Promise.reject(new Error("读取失败")) });
   const dialog = await open();
-  await within(dialog).findByText("放到：第二库 / 未归类");
+  await destinationShown(dialog, "第二库", "未归类");
 });
 
 it("在智能文件夹里亲手选了位置：之后才读到它的范围也不改", async () => {
@@ -145,9 +145,9 @@ it("在智能文件夹里亲手选了位置：之后才读到它的范围也不�
   const dialog = await open();
   // 还不知道的范围：不先按未归类开始。
   expect(within(dialog).getByRole("button", { name: "开始导入" })).toHaveProperty("disabled", true);
-  await chooseOption(await within(dialog).findByRole("combobox", { name: "放到图库" }), /^最早库/);
+  await pickOption(await within(dialog).findByRole("combobox", { name: "放到图库" }), "最早库");
   await act(async () => arrive([smartFolder("fb")]));
-  await within(dialog).findByText("放到：最早库 / 未归类");
+  await destinationShown(dialog, "最早库", "未归类");
   await confirm(dialog);
   await waitFor(() => expect(started).toEqual([{ libraryId: "A", folderId: null }]));
   expect(remembered).toEqual([{ libraryId: "A", folderId: null }]);
@@ -164,7 +164,7 @@ it("「全部图片」下用导入上次亲手选的保存目标", async () => {
     },
   });
   const dialog = await open();
-  await within(dialog).findByText("放到：第二库 / 人物");
+  await destinationShown(dialog, "第二库", "人物");
   await confirm(dialog);
   await waitFor(() => expect(started).toEqual([{ libraryId: "B", folderId: "fb" }]));
 });
@@ -172,7 +172,7 @@ it("「全部图片」下用导入上次亲手选的保存目标", async () => {
 it("在对话框里亲手选的写进记忆，下一次导入预填它", async () => {
   const { open, confirm, started, remembered } = setup();
   const dialog = await open();
-  await chooseOption(await within(dialog).findByRole("combobox", { name: "放到图库" }), /^第二库/);
+  await pickOption(await within(dialog).findByRole("combobox", { name: "放到图库" }), "第二库");
   await confirm(dialog);
   await waitFor(() => expect(remembered).toEqual([{ libraryId: "B", folderId: null }]));
   expect(started).toEqual([{ libraryId: "B", folderId: null }]);
@@ -190,7 +190,7 @@ it("在文件夹里导入预填这个文件夹，只用这一次，不写进记�
     },
   });
   const dialog = await open();
-  await within(dialog).findByText("放到：第二库 / 人物");
+  await destinationShown(dialog, "第二库", "人物");
   await confirm(dialog);
   await waitFor(() => expect(started).toEqual([{ libraryId: "B", folderId: "fb" }]));
   expect(remembered).toEqual([]);
@@ -199,18 +199,18 @@ it("在文件夹里导入预填这个文件夹，只用这一次，不写进记�
 it("在资料库的全部里导入放进它的未归类", async () => {
   const { open } = setup({ scope: { kind: "library", libraryId: "B", scope: { kind: "all" } } });
   const dialog = await open();
-  await within(dialog).findByText("放到：第二库 / 未归类");
+  await destinationShown(dialog, "第二库", "未归类");
 });
 
 it("取消后换了浏览范围，下一次按新范围预填，不留上次对话框里选的", async () => {
   const { open, rerender, remembered } = setup();
   const dialog = await open();
-  await chooseOption(await within(dialog).findByRole("combobox", { name: "放到图库" }), /^第二库/);
+  await pickOption(await within(dialog).findByRole("combobox", { name: "放到图库" }), "第二库");
   fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
   await waitFor(() => expect(screen.queryByRole("dialog", { name: "导入图片" })).toBeNull());
 
   rerender({ kind: "library", libraryId: "A", scope: { kind: "all" } });
   const again = await open();
-  await within(again).findByText("放到：最早库 / 未归类");
+  await destinationShown(again, "最早库", "未归类");
   expect(remembered).toEqual([]);
 });

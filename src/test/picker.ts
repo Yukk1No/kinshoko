@@ -1,4 +1,5 @@
-import { act, fireEvent, waitFor } from "@testing-library/react";
+import { act, fireEvent, waitFor, within } from "@testing-library/react";
+import { expect } from "vitest";
 
 /** 点开选择浮层（src/ui/PickerPopover.tsx）的触发器，等它的列表出现。 */
 async function open(trigger: HTMLElement) {
@@ -25,6 +26,18 @@ export async function pickOption(trigger: HTMLElement, name: string) {
   await act(async () => {});
 }
 
+/** 在选择浮层里按这一行的 id（`data-value`）选。 */
+export async function pickValue(trigger: HTMLElement, value: string) {
+  const list = await open(trigger);
+  const row = await waitFor(() => {
+    const found = rows(list).find((r) => r.dataset.value === value && r.getAttribute("aria-disabled") !== "true");
+    if (!found) throw new Error(`选择浮层里没有 ${value}`);
+    return found;
+  });
+  fireEvent.click(row);
+  await act(async () => {});
+}
+
 /** 展开选择浮层读出各行名称，再按 Esc 收起。 */
 export async function pickerNames(trigger: HTMLElement) {
   const list = await open(trigger);
@@ -45,4 +58,10 @@ export function pickerRows() {
         depth: Number(r.style.getPropertyValue("--depth") || 0),
       }))
     : [];
+}
+
+/** 等保存位置（图库、文件夹两个字段）写成 `library`、`folder`；`scope` 是对话框。 */
+export async function destinationShown(scope: HTMLElement, library: string, folder: string) {
+  const text = (name: RegExp) => within(scope).getByRole("combobox", { name }).textContent;
+  await waitFor(() => expect([text(/^(放到图库|图库)$/), text(/^文件夹$/)]).toEqual([library, folder]));
 }

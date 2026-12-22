@@ -99,7 +99,7 @@ export function BackupFileSettings() {
 
   return (
     <section className="backup-file-settings" aria-label={t("label")}>
-      <SettingsGroup label={t("group")}>
+      <SettingsGroup label={t("group")} showLabel>
         <SettingsRow
           icon={<Archive size={16} strokeWidth={1.75} trigger="none" />}
           title={t("backup")}
@@ -145,7 +145,7 @@ export function BackupFileSettings() {
             type="button"
             className="k-btn is-sm"
             disabled={folder.busy}
-            onClick={() => void chooseBackupFile().catch(fail)}
+            onClick={() => void chooseBackupFile("settings").catch(fail)}
           >
             <span className="k-label">{t("chooseFile")}</span>
           </button>

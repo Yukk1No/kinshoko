@@ -333,7 +333,8 @@ export function ImportPlanDialog({
       onOpenChange={(open) => {
         if (!open && !preparing) setPlan(null);
       }}
-      className="k-import-dialog"
+      // Eagle 导入有三步（选库、确认、标签），三步同宽。
+      className={plan?.eagle ? "k-import-dialog is-wide" : "k-import-dialog"}
       footer={
         plan ? (
           <>
@@ -357,6 +358,7 @@ export function ImportPlanDialog({
       {plan && (
         <>
           <ObjectSummary
+            compact
             icon={
               plan.eagle ? (
                 <Library size={18} trigger="none" strokeWidth={1.75} />
@@ -440,7 +442,7 @@ export function EagleLibrariesDialog({
       onOpenChange={(open) => {
         if (!open) setEagleLibraries(null);
       }}
-      className="k-import-dialog"
+      className="k-import-dialog is-wide"
       footer={
         eagleLibraries ? (
           <>

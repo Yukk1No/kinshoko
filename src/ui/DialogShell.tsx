@@ -59,6 +59,8 @@ type DialogShellProps = {
  * 可见标题通过 `title` 渲染；无可见标题的步骤弹窗必须显式提供 `aria-label`。
  * 初始焦点落在对话框容器本身（不画焦点环），按 Tab 再进入内部焦点顺序；特定表单可显式覆盖。
  * 竖排节奏、正文滚动与固定底栏都由外壳给，调用方只定宽度和正文里的内容排版。
+ * 叠在另一个对话框上时也画自己的遮罩（`forceRender`；Base UI 默认不给嵌套的画），底下那层压暗并轻微模糊
+ * （ui-dock.css「叠在对话框上的遮罩」）。
  */
 export function DialogShell({
   open,
@@ -92,7 +94,7 @@ export function DialogShell({
       }}
     >
       <Dialog.Portal>
-        <Dialog.Backdrop className="k-backdrop" />
+        <Dialog.Backdrop className="k-backdrop" forceRender />
         <Dialog.Popup
           ref={popup}
           initialFocus={initialFocus ?? popup}
@@ -160,7 +162,7 @@ export function AlertDialog({
       }}
     >
       <BaseAlertDialog.Portal>
-        <BaseAlertDialog.Backdrop className="k-backdrop" />
+        <BaseAlertDialog.Backdrop className="k-backdrop" forceRender />
         <BaseAlertDialog.Popup initialFocus={cancelRef} className={classes("k-dialog", "is-alert", className)}>
           <div className="k-dialog-head">
             <BaseAlertDialog.Title className="k-title">{title}</BaseAlertDialog.Title>

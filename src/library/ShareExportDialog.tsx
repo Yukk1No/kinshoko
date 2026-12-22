@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState } from "react";
+import { Library } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { DialogShell } from "../ui/DialogShell";
 import { CheckItem, CheckList } from "../ui/Checkbox";
 import { ObjectSummary } from "../ui/ObjectSummary";
+import { RiskNote } from "../ui/RiskNote";
 import { formatBytes, percentOf } from "../i18n/format";
 import { errorText, isErrorCode } from "../ipc/commandError";
 import {
@@ -139,6 +141,7 @@ export function ShareExportDialog({
       }
     >
       <ObjectSummary
+        icon={<Library size={18} trigger="none" strokeWidth={1.75} />}
         title={libraryName}
         facts={
           preview
@@ -148,10 +151,10 @@ export function ShareExportDialog({
               })
             : t("loading")
         }
-        warning={t("hiddenScope")}
       >
         <div className="k-list-desc">{t("trashScope")}</div>
       </ObjectSummary>
+      <RiskNote>{t("hiddenScope")}</RiskNote>
       <CheckList label={t("include")} disabled={busy || !preview}>
         <CheckItem checked={includeNotes} onCheckedChange={setIncludeNotes}>
           {t("notes")}
@@ -161,7 +164,7 @@ export function ShareExportDialog({
         </CheckItem>
       </CheckList>
       {smartFoldersLeftOut > 0 && (
-        <p className="k-list-desc">
+        <p className="k-description">
           <span>{t("smartFoldersLeftOut", { count: smartFoldersLeftOut })}</span>
           <br />
           <span>{t("smartFoldersPromoted")}</span>

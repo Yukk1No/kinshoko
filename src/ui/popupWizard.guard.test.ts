@@ -10,6 +10,15 @@ import smartDialog from "../library/SmartFolderDialog.tsx?raw";
 import smartOutcome from "../library/SmartFolderOutcome.tsx?raw";
 import saveDestination from "../library/SaveDestination.tsx?raw";
 import saveFolderField from "../library/SaveFolderField.tsx?raw";
+import saveLibraryField from "../library/SaveLibraryField.tsx?raw";
+import pickerField from "./PickerField.tsx?raw";
+import settingsList from "./SettingsList.tsx?raw";
+import checkbox from "./Checkbox.tsx?raw";
+import dialogShell from "./DialogShell.tsx?raw";
+import dockCss from "./ui-dock.css?raw";
+import settingsCss from "../settings/settings.css?raw";
+import settingsPanel from "../settings/SettingsPanel.tsx?raw";
+import backupFileSettings from "../settings/BackupFileSettings.tsx?raw";
 import selectionFolderPicker from "../library/SelectionFolderPicker.tsx?raw";
 import { cssRule } from "./cssRule";
 
@@ -17,6 +26,11 @@ import { cssRule } from "./cssRule";
 // interface-text-rules.md）：能机器判断的几条写成检查，防止退回去。
 const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
 const locales = import.meta.glob<string>("../i18n/locales/zh-CN/**/*.ts", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.tsx"], {
   query: "?raw",
   import: "default",
   eager: true,
@@ -59,11 +73,6 @@ describe("菜单的三列扫描标尺", () => {
 
   it("禁用项的原因只放悬停提示，不在行尾写长句", () => {
     expect(menuSource).toMatch(/title=\{reason\}/);
-    const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.tsx"], {
-      query: "?raw",
-      import: "default",
-      eager: true,
-    });
     const offenders = Object.entries(sources)
       .filter(([, source]) => /<MenuItem[^>]*\bdisabled\b[^>]*>[\s\S]{0,200}?className="k-item-meta"/.test(source))
       .map(([path]) => path);
@@ -137,10 +146,107 @@ describe("弹窗里不用孤零零的单选", () => {
   });
 
   it("挑文件夹（保存位置、加入文件夹）走选择浮层，不用下拉", () => {
-    for (const source of [saveFolderField, selectionFolderPicker]) expect(source).toMatch(/<PickerPopover\b/);
-    // 保存位置里只剩“图库”一个下拉；文件夹是 SaveFolderField。
-    expect(saveDestination.match(/<Select\b/g)).toHaveLength(1);
+    expect(selectionFolderPicker).toMatch(/<PickerPopover\b/);
+    for (const source of [saveFolderField, saveLibraryField]) expect(source).toMatch(/<PickerField\b/);
+    expect(pickerField).toMatch(/<PickerPopover\b/);
+    expect(saveDestination).not.toMatch(/<Select\b/);
+    expect(saveDestination).toMatch(/<SaveLibraryField\b/);
     expect(saveDestination).toMatch(/<SaveFolderField\b/);
+  });
+});
+
+describe("保存位置", () => {
+  it("触发器不拼磁盘路径：路径只在重名时进浮层的次要小字", () => {
+    expect(saveLibraryField.match(/libraryPathHint\(/g)).toHaveLength(1);
+    expect(saveLibraryField).toMatch(/twin && libraryPathHint\(/);
+    expect(saveLibraryField).toMatch(/shown=\{shown\?\.name \?\?/);
+  });
+
+  it("字段下面不复述去处", () => {
+    expect(saveDestination).not.toMatch(/putIn"|save-final-position/);
+    for (const [path, css] of Object.entries(sheets)) expect(css, path).not.toMatch(/save-final-position/);
+    for (const [path, source] of Object.entries(locales)) expect(source, path).not.toMatch(/"放到：/);
+  });
+});
+
+/** 画成边框的写法：`border` 有宽度，或一圈 1 px 以上的内描边。 */
+const outlined = (rule: Record<string, string>) =>
+  /\b[1-9]\d*px/.test(rule.border ?? "") || /inset 0 0 0 [1-9]/.test(rule["box-shadow"] ?? "");
+
+describe("设置与向导不套娃", () => {
+  it("托盘没有描边，直接落在纸底上；组、行和行下内容不再各画一层", () => {
+    const tray = cssRule(dockCss, ".k-tray");
+    expect(tray).toMatchObject({
+      background: "var(--paper-1)",
+      "border-radius": "var(--r-group)",
+      "box-shadow": "none",
+    });
+    expect(cssRule(dockCss, ".k-tray > * + *::before")).toMatchObject({
+      inset: "0 14px auto",
+      background: "var(--paper-rule)",
+    });
+    for (const [, selector] of code(settingsCss).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+      const name = selector.trim();
+      if (!/\.k-set-(?:group|list|row|row-main|row-below(?:-clip|-body)?)$/.test(name)) continue;
+      const rule = cssRule(settingsCss, name);
+      expect(outlined(rule), name).toBe(false);
+      expect(rule["border-top"] ?? "0", name).toBe("0");
+      if (!/k-set-row$/.test(name)) expect(rule.background, name).toBeUndefined();
+    }
+    expect(cssRule(settingsCss, ".k-set-row-main > .k-list-icon").background).toBe("none");
+  });
+
+  it("设置组和勾选列表共用这一个托盘，托盘里不再放一组", () => {
+    expect(settingsList).toMatch(/className="k-list k-tray k-set-list"/);
+    expect(checkbox).toMatch(/<div className="k-tray">/);
+    const nested = Object.entries(sources).filter(([, source]) => {
+      for (const [, body] of source.matchAll(/<SettingsGroup\b[^>]*>([\s\S]*?)<\/SettingsGroup>/g))
+        if (/<SettingsGroup\b/.test(body)) return true;
+      for (const [, body] of source.matchAll(/<CheckList\b[^>]*>([\s\S]*?)<\/CheckList>/g))
+        if (/<(?:CheckList|SettingsGroup)\b/.test(body)) return true;
+      return false;
+    });
+    expect(nested.map(([path]) => path)).toEqual([]);
+    // 行下方展开的勾选列表沿用这一行的底，不再起一块。
+    expect(cssRule(settingsCss, ".k-set-row-below-body .k-tray").background).toBe("none");
+  });
+
+  it("托盘里的勾选行 44 px 高，整行都是热区", () => {
+    expect(cssRule(uiCss, ".k-tray > .k-check-item > .k-check-label")).toMatchObject({
+      width: "auto",
+      "min-height": "44px",
+    });
+  });
+});
+
+describe("弹窗不叠罗汉", () => {
+  it("设置里选的备份文件在设置窗里恢复，不再叠一个大对话框", () => {
+    expect(backupFileSettings).toMatch(/chooseBackupFile\("settings"\)/);
+    expect(settingsPanel).toMatch(/usePackageRequest\("settings"\)/);
+    expect(settingsPanel).toMatch(/inSettings/);
+  });
+
+  it("必须叠一层时，底下那层压暗并轻微模糊", () => {
+    expect(
+      dialogShell.match(/<(?:Dialog|BaseAlertDialog)\.Backdrop className="k-backdrop" forceRender \/>/g),
+    ).toHaveLength(2);
+    // 遮罩与对话框同一档层级，才按挂上的先后叠：第二层的遮罩盖得住第一层的对话框。
+    expect(cssRule(dockCss, ".k-backdrop")["z-index"]).toBe(cssRule(dockCss, ".k-dialog")["z-index"]);
+    expect(code(dockCss)).toMatch(
+      /> \.k-backdrop \{\s*background: var\(--overlay-stacked\);\s*backdrop-filter: var\(--overlay-stacked-blur\);/,
+    );
+    expect(tokensCss).toMatch(/--overlay-stacked: rgba\(30, 26, 24, 0\.34\);/);
+    expect(tokensCss).toMatch(/--overlay-stacked-blur: blur\(2px\);/);
+  });
+});
+
+describe("中文后不混英文半角冒号", () => {
+  it("中文界面文字里，汉字或全角括号、引号后面的冒号是全角的", () => {
+    const found: string[] = [];
+    for (const [path, source] of Object.entries(locales))
+      for (const [, key, value] of source.matchAll(/\b(\w+):\s*"((?:[^"\\\n]|\\.)*)"/g))
+        if (/[\u4e00-\u9fff）」”》]\s*:/.test(value)) found.push(`${path} ${key}: ${value}`);
+    expect(found).toEqual([]);
   });
 });
 
