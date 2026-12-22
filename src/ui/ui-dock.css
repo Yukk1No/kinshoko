@@ -286,10 +286,10 @@
 }
 .k-dialog-x {
   position: absolute;
-  top: 14px;
-  right: 14px;
+  top: var(--dialog-x-inset, 14px);
+  right: var(--dialog-x-inset, 14px);
   z-index: 1;
-} /* 32 px button centred on the 24 px title line inside the 20 px inset */
+} /* 32 px button centred on the 24 px title line inside the 20 px inset; 设置窗的纸比外框往里收，自己给 --dialog-x-inset */
 /* 标题和说明是一组；标题右端给右上角的 × 让出位置 */
 .k-dialog-head {
   display: flex;

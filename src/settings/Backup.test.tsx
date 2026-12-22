@@ -196,7 +196,7 @@ describe("设置：备份", () => {
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "备份" })).toBeNull();
     fireEvent.click(within(off).getByRole("button", { name: "开启" }));
-    await screen.findByText("E:\\备份");
+    await waitFor(() => expect(screen.getByRole("listitem", { name: "备份位置" }).textContent).toContain("E:\\备份"));
     expect(fake.calls("set_backup_target")[0]?.args).toEqual({ target: "E:\\备份" });
     expect(screen.getByText(/10月5日 08:00$/)).toBeTruthy();
     expect(screen.getByText("已备份")).toBeTruthy();

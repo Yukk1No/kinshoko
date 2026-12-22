@@ -17,6 +17,7 @@ import {
   errorText,
 } from "../ipc";
 import { Archive, CircleCheck, HardDrive, Library } from "kubai-icons-react/line";
+import { PathText } from "../ui/PathText";
 import { SettingsGroup, SettingsRow, StatusPill } from "../ui/SettingsList";
 import { CheckItem, CheckList } from "../ui/Checkbox";
 import { WarnIcon } from "../ui/WarnIcon";
@@ -224,7 +225,7 @@ export function BackupSettings() {
         <SettingsRow
           icon={<HardDrive size={16} strokeWidth={1.75} trigger="none" />}
           title={t("target")}
-          meta={plan.target ?? t("noTarget")}
+          meta={<PathText path={plan.target} />}
           hint={t("targetHint")}
           label={t("target")}
         >

@@ -35,6 +35,7 @@ import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { KeysPage } from "./SettingsKeysPage";
 import { SafetyPage } from "./SettingsSafetyPage";
 import { DiagPage } from "./SettingsDiagPage";
+import { SettingsLoading } from "./SettingsLoading";
 import { SubscriptionSettings } from "../subscriptions/SubscriptionSettings";
 
 export type { SettingsTab };
@@ -115,26 +116,7 @@ export function SettingsPanel({
   /** 提交一项改动；返回是否成功，失败时说明原因，界面留在已接受的设置上。 */
   const apply = (intent: ShellSettingsIntent) => settings.submit(intent);
 
-  if (view === null) {
-    return (
-      <section className="k-settings is-loading" aria-label={t("label")}>
-        {loadError === null ? (
-          <p className="k-description is-spaced" role="status">
-            {t("loading")}
-          </p>
-        ) : (
-          <div className="k-set-retry">
-            <p className="k-error-text is-boxed" role="alert">
-              {t("loadFailed", { error: loadError })}
-            </p>
-            <button type="button" className="k-btn" onClick={settings.retryLoad}>
-              <span className="k-label">{t("retry")}</span>
-            </button>
-          </div>
-        )}
-      </section>
-    );
-  }
+  if (view === null) return <SettingsLoading error={loadError} onRetry={settings.retryLoad} />;
   const restore = async (source: SettingsSource, fingerprint: string) => {
     const restored = await settings.restore(source, fingerprint);
     onRestored?.();
