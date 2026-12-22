@@ -51,6 +51,11 @@
     0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.22), rgba(0, 0, 0, 0.75)),
     0 1px 2px light-dark(rgba(43, 39, 71, 0.1), rgba(0, 0, 0, 0.45)),
     0 6px 16px -6px light-dark(rgba(43, 39, 71, 0.14), rgba(0, 0, 0, 0.4));
+  /* 设置窗里的两张纸：日间同上；夜间背后是压暗的主窗口，纸影轻两成，免得中缝与底边像一道黑槽。 */
+  --sheet-lift-dialog:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.22), rgba(0, 0, 0, 0.6)),
+    0 1px 2px light-dark(rgba(43, 39, 71, 0.1), rgba(0, 0, 0, 0.36)),
+    0 6px 16px -6px light-dark(rgba(43, 39, 71, 0.14), rgba(0, 0, 0, 0.32));
   --sheet-top: inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(244, 236, 220, 0.09));
   /* 左栏的行（#635 甲 指示条）：悬停与选中都是平的 --hover 底，按下深一档。 */
   --row-press: light-dark(rgba(43, 39, 71, 0.11), rgba(244, 236, 220, 0.11));

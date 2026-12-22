@@ -68,20 +68,18 @@
   max-width: 680px;
 }
 
-/* 共用同一个外框：页面、筛选结果和加载状态变化时，导航与关闭按钮都留在原位。 */
+/* 共用同一个外框：页面、筛选结果和加载状态变化时，导航与关闭按钮都留在原位。
+   和主窗口一样分层：外框是桌面，导航与右栏是放在上面的两张同色的纸（纸的外观在 src/shell/frame.css），之间与四周露出同宽的桌面。
+   外侧的角与外框同心：外圆角 − 露出的桌面；中缝两边的角同窗口的纸（--r）。读取中也是这两张纸（SettingsLoading.tsx）。 */
 .k-dialog.k-settings-dialog {
+  --set-gap: var(--sheet-gap);
+  --set-sheet-r: calc(var(--r-2xl) - var(--set-gap));
+  --dialog-x-inset: calc(var(--set-gap) + 12px);
   width: min(860px, calc(100vw - 48px));
   height: min(620px, calc(100vh - 48px));
   padding: 0;
   overflow: hidden;
   gap: 0;
-}
-/* 和主窗口一样分层：外框是桌面，导航与右栏是放在上面的两张纸（纸的外观在 src/shell/frame.css），之间与四周露出同宽的桌面。
-   外侧的角与外框同心：外圆角 − 露出的桌面；中缝两边的角同窗口的纸（--r）。还没有两栏时（读取中）仍是一张整纸。 */
-.k-settings-dialog:has(.k-set-body) {
-  --set-gap: var(--sheet-gap);
-  --set-sheet-r: calc(var(--r-2xl) - var(--set-gap));
-  --dialog-x-inset: calc(var(--set-gap) + 12px);
   background: var(--desk);
   box-shadow:
     0 0 0 1px var(--pop-edge),
@@ -107,10 +105,20 @@
   display: flex;
   flex-direction: column;
 }
-.k-settings.is-loading {
-  display: grid;
-  place-items: center;
+/* 读取中：右边那张纸中间一句话，稍等才淡入，很快读完时不闪这一句。 */
+.k-set-loading {
+  align-items: center;
+  justify-content: center;
   padding: 48px;
+}
+.k-set-loading > [role="status"] {
+  margin: 0;
+  transition: opacity var(--t) var(--ease) var(--t);
+}
+@starting-style {
+  .k-set-loading > [role="status"] {
+    opacity: 0;
+  }
 }
 .k-set-retry {
   display: grid;
@@ -499,10 +507,8 @@ section + section:has(> .k-set-group > .k-section-label) {
 /* 极窄视口（如 640–872px @ 200%）下收紧导栏与留白，保留竖排导航并把宽度还给右侧设置卡，同时保持长英文标签（如 Subscriptions）不被裁切。 */
 @media (max-width: 480px) {
   .k-dialog.k-settings-dialog {
-    width: min(860px, calc(100vw - 16px));
-  }
-  .k-settings-dialog:has(.k-set-body) {
     --set-gap: 4px;
+    width: min(860px, calc(100vw - 16px));
   }
   .k-set-body {
     grid-template-columns: 136px minmax(0, 1fr);

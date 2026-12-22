@@ -14,7 +14,6 @@ export default {
   turnOn: "开启",
   history: "历史",
   target: "备份位置",
-  noTarget: "还没选",
   targetHint: "最好放在另一块硬盘",
   change: "更换",
   last: "上次备份",

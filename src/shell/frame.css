@@ -51,13 +51,13 @@
   min-height: 0;
   container: main / inline-size;
 }
-/* 设置窗里的两张纸（src/settings/settings.css）：导航与右栏，和窗口的三张纸同一套边、投影与上沿亮边。
+/* 设置窗里的两张纸（src/settings/settings.css）：导航与右栏，和窗口的三张纸同一套边、投影与上沿亮边，夜间投影轻两成。
    两张纸同色，只靠纸缘与露出的桌面分开；圆角写在 settings.css。 */
 :is(.k-set-nav, .k-set-body > .k-dialog-swap) {
   position: relative;
   overflow: hidden;
   background: var(--surface);
-  box-shadow: var(--sheet-lift);
+  box-shadow: var(--sheet-lift-dialog);
 }
 :is(.k-set-nav, .k-set-body > .k-dialog-swap)::before {
   content: "";

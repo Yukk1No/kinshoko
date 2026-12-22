@@ -15,7 +15,6 @@ const backup: Translation<typeof zh> = {
   turnOn: "Turn on",
   history: "History",
   target: "Backup location",
-  noTarget: "Not chosen yet",
   targetHint: "Best on another drive",
   change: "Change",
   last: "Last backup",
