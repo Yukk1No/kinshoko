@@ -81,7 +81,7 @@
   - `required`：必须明确响应。Esc 与点遮罩都不关闭。
 - `purpose` 决定的默认值只在三种情况覆盖：向导可带右上角 `×`；底栏已有替代 `×` 的离开操作时，`info` 可不显示 `×`；预览为防止误关可用 `form`，但仍保留预览应有的右上角 `×`。每处覆盖都要在 `src/ui/l1-primitives.styles.test.ts` 登记理由。
 - `DialogShell` 的初始焦点落在对话框容器本身；容器获得焦点不画环，按 Tab 后进入内部正常的焦点顺序。特定表单如需首字段聚焦，可显式覆盖。
-- 竖排间距、会滚的正文、固定底栏和 `autoHeight` 都归外壳，调用方只定宽度和正文排版，见 [layout-rules.md](layout-rules.md)“对话框”。
+- 竖排间距、会滚的正文、固定底栏（按钮靠右）和 `autoHeight` 都归外壳，调用方只定宽度和正文排版，见 [layout-rules.md](layout-rules.md)“对话框”。
 - 底部操作区由 `footer` 交给外壳，不手写 `.k-dialog-foot`。
 
 ### 媒体卡片骨架

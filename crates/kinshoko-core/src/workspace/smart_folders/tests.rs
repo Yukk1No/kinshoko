@@ -1,7 +1,8 @@
 use super::*;
 use crate::approx::{ApproxRelation, PersonalApprox};
 use crate::library::{
-    ContentRating, ImageEdit, ImportSource, SafeModeScope, TagEdit, TagNamespace, TagRef,
+    ContentRating, ImageEdit, ImportSource, SafeModeScope, SmartFolderEdit, TagEdit, TagNamespace,
+    TagRef,
 };
 use crate::search::ConditionInput;
 use crate::tag_catalog::{CatalogApproxEdit, CatalogCorrection, CatalogGroupEdit};
@@ -252,8 +253,17 @@ fn nested_scope_intersects_the_wall_and_counts_live_visible_images() {
             .image_id,
         visible
     );
-    a.update_smart_folder_query(&parent, SearchInput::default(), inspection)
-        .unwrap();
+    a.edit_smart_folder(
+        &parent,
+        SmartFolderEdit {
+            name: "Sky".into(),
+            parent: None,
+            containing_folder_id: None,
+            query: SearchInput::default(),
+        },
+        inspection,
+    )
+    .unwrap();
     let updated = workspace
         .smart_folder_counts(&device, &mut catalog, &a.info().id, false)
         .unwrap();
@@ -516,4 +526,71 @@ fn folder_location_limits_descendants_and_moves_invalidate_counts() {
             expected
         );
     }
+}
+
+/// What the dialog's "later" line promises (Q113): nobody files the image by hand.
+#[test]
+fn images_join_and_leave_as_tags_and_folders_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let folder = a.create_folder("People", None).unwrap();
+    let file_away = |id: &str| {
+        a.edit(
+            &[id.to_owned()],
+            &[ImageEdit::AddToFolder {
+                folder_id: folder.clone(),
+            }],
+        )
+        .unwrap();
+    };
+    let first = import(&a, 1);
+    let plain = import(&a, 2);
+    file_away(&first);
+    file_away(&plain);
+    tag(&a, &first, "fixture-red");
+    let mut catalog = TagCatalog::open(dir.path()).unwrap();
+    let inspection = catalog.synchronize(&a).unwrap();
+    let red = inspection
+        .mappings
+        .iter()
+        .find(|m| m.legacy.names.iter().any(|n| n.name == "fixture-red"))
+        .unwrap()
+        .catalog_id
+        .clone();
+    let smart = a
+        .create_smart_folder(
+            "Red",
+            None,
+            Some(&folder),
+            input(vec![TermInput::Tag {
+                id: red,
+                dismissed: vec![],
+            }]),
+            inspection,
+        )
+        .unwrap();
+    let mut workspace = Workspace::open(dir.path()).unwrap();
+    let mut holds = |expected: &[&String]| {
+        let page = workspace
+            .browse(&device, &mut catalog, &smart_query(&a, &smart), false)
+            .unwrap();
+        let shown: BTreeSet<_> = page.cards.iter().map(|c| c.image_id.clone()).collect();
+        assert_eq!(shown, expected.iter().map(|id| (*id).clone()).collect());
+        let counts = workspace
+            .smart_folder_counts(&device, &mut catalog, &a.info().id, false)
+            .unwrap();
+        assert_eq!(counts[0].count as usize, expected.len());
+    };
+    holds(&[&first]);
+    tag(&a, &plain, "fixture-red");
+    holds(&[&first, &plain]);
+    // Tagged outside the folder it searches: it joins once it is in there.
+    let later = import(&a, 3);
+    tag(&a, &later, "fixture-red");
+    holds(&[&first, &plain]);
+    file_away(&later);
+    holds(&[&first, &plain, &later]);
+    a.edit(&[first], &[ImageEdit::Delete]).unwrap();
+    holds(&[&plain, &later]);
 }

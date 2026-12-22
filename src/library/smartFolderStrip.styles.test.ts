@@ -1,0 +1,33 @@
+import { describe, expect, it } from "vitest";
+import { appCss } from "../test/appCss";
+import { flatRules } from "../test/flatCss";
+
+// 查找框里的条件条与张数图标（Item #176 PR 2/2）：jsdom 不做布局，这里锁住几条声明。
+const rules = flatRules(appCss);
+const declarations = (selector: string) =>
+  new Map(
+    rules
+      .filter((rule) => rule.slice(0, rule.indexOf("{")).trim() === selector)
+      .flatMap((rule) => rule.slice(rule.indexOf("{") + 1, -1).split(";"))
+      .filter((decl) => decl.includes(":"))
+      .map((decl) => {
+        const [name, ...rest] = decl.split(":");
+        return [name!.trim(), rest.join(":").trim()] as const;
+      }),
+  );
+
+describe("查找框里的智能文件夹", () => {
+  it("条件条最多占查找框四成，放不下的条件块在末尾省略，条件块是浅色、不能删的", () => {
+    expect(declarations(".search-lead").get("max-width")).toBe("40%");
+    expect(declarations(".search-lead").get("min-width")).toBe("0");
+    const query = declarations(".search-lead > .smart-folder-query");
+    expect(query.get("text-overflow")).toBe("ellipsis");
+    expect(query.get("white-space")).toBe("nowrap");
+    expect(declarations(".search-lead > .smart-folder-query > span").get("background")).toBe("var(--surface-2)");
+  });
+
+  it("张数前给 12 px 的图标留出位置，图标在菜单按钮里", () => {
+    expect(declarations(".search-extras .result-count-wrap").get("padding-left")).toBe("14px");
+    expect(declarations(".search-extras .result-count-menu > svg").get("position")).toBe("absolute");
+  });
+});

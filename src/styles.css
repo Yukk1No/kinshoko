@@ -52,6 +52,7 @@
 @import "./library/import.css" layer(feature);
 @import "./library/legacy-name-migration.css" layer(feature);
 @import "./library/smart-folders.css" layer(feature);
+@import "./library/smart-folder-dialog.css" layer(feature);
 @import "./wall/wall-floats.css" layer(feature);
 @import "./shell/inspector.css" layer(feature);
 @import "./shell/welcome.css" layer(feature);

@@ -55,6 +55,18 @@ pub struct DeletedSmartFolder {
     deleted_at: i64,
 }
 
+/// Everything the edit dialog confirms at once. At most one of `parent` and
+/// `containing_folder_id` is set; neither is the library root.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SmartFolderEdit {
+    pub name: String,
+    pub parent: Option<String>,
+    pub containing_folder_id: Option<String>,
+    pub query: SearchInput,
+}
+
 // A tombstone hides its entire subtree. Previously deleted descendants keep
 // their own tombstones, so undoing the parent cannot resurrect them.
 pub(in crate::library) const ACTIVE: &str = "WITH RECURSIVE active(id) AS (
@@ -163,25 +175,39 @@ impl Library {
         })
     }
 
-    pub fn update_smart_folder_query(
+    /// Save the name, location and conditions together, or none of them. A changed
+    /// location puts the folder last among its new siblings; an unchanged one keeps its order.
+    pub fn edit_smart_folder(
         &self,
         id: &str,
-        search: SearchInput,
+        edit: SmartFolderEdit,
         catalog: CatalogInspection,
     ) -> Result<(), Error> {
         let id = id.to_owned();
+        let name = valid_name(&edit.name)?;
         let library_id = self.info().id.clone();
         self.inner.commit(move |tx, effects| {
             require_active(tx, &id)?;
-            let previous: String =
-                tx.query_row("SELECT query FROM smart_folder WHERE id=?1", [&id], |row| {
-                    row.get(0)
-                })?;
+            let (previous, parent, folder): (String, Option<String>, Option<String>) = tx
+                .query_row(
+                    "SELECT query,parent_id,folder_id FROM smart_folder WHERE id=?1",
+                    [&id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )?;
+            if (&parent, &folder) != (&edit.parent, &edit.containing_folder_id) {
+                relocate(
+                    tx,
+                    &id,
+                    edit.parent.as_deref(),
+                    edit.containing_folder_id.as_deref(),
+                    usize::MAX,
+                )?;
+            }
             let (query, tags_changed) =
-                query::save(tx, &library_id, search, &catalog, Some(&previous))?;
+                query::save(tx, &library_id, edit.query, &catalog, Some(&previous))?;
             tx.execute(
-                &format!("UPDATE smart_folder SET query=?3,edited_at={TOUCH} WHERE id=?1"),
-                params![id, now_ms(), query],
+                &format!("UPDATE smart_folder SET name=?3,query=?4,edited_at={TOUCH} WHERE id=?1"),
+                params![id, now_ms(), name, query],
             )?;
             effects.list_stale();
             if tags_changed {
@@ -203,31 +229,13 @@ impl Library {
         let folder = folder.map(str::to_owned);
         self.inner.write(move |tx| {
             require_active(tx, &id)?;
-            require_location(tx, parent.as_deref(), folder.as_deref())?;
-            let cycle: bool = tx.query_row(
-                "WITH RECURSIVE ancestors(id) AS (
-                    SELECT ?2 UNION ALL SELECT f.parent_id FROM smart_folder f JOIN ancestors a ON a.id=f.id
-                 ) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id=?1)",
-                params![id, parent], |row| row.get(0),
-            )?;
-            if cycle {
-                return Err(Error::SmartFolderCycle);
-            }
-            let (old_parent, old_folder): (Option<String>, Option<String>) = tx.query_row(
-                "SELECT parent_id,folder_id FROM smart_folder WHERE id=?1",
-                [&id], |row| Ok((row.get(0)?, row.get(1)?)),
-            )?;
-            let mut destination = siblings(tx, parent.as_deref(), folder.as_deref(), &id)?;
-            destination.insert((position as usize).min(destination.len()), id.clone());
-            tx.execute(
-                &format!("UPDATE smart_folder SET parent_id=?3,folder_id=?4,edited_at={TOUCH} WHERE id=?1"),
-                params![id, now_ms(), parent, folder],
-            )?;
-            renumber(tx, &destination)?;
-            if old_parent != parent || old_folder != folder {
-                renumber(tx, &siblings(tx, old_parent.as_deref(), old_folder.as_deref(), &id)?)?;
-            }
-            Ok(())
+            relocate(
+                tx,
+                &id,
+                parent.as_deref(),
+                folder.as_deref(),
+                position as usize,
+            )
         })
     }
 
@@ -268,6 +276,45 @@ impl Library {
             renumber(tx, &siblings)
         })
     }
+}
+
+fn relocate(
+    tx: &Connection,
+    id: &str,
+    parent: Option<&str>,
+    folder: Option<&str>,
+    position: usize,
+) -> Result<(), Error> {
+    require_location(tx, parent, folder)?;
+    let cycle: bool = tx.query_row(
+        "WITH RECURSIVE ancestors(id) AS (
+            SELECT ?2 UNION ALL SELECT f.parent_id FROM smart_folder f JOIN ancestors a ON a.id=f.id
+         ) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id=?1)",
+        params![id, parent],
+        |row| row.get(0),
+    )?;
+    if cycle {
+        return Err(Error::SmartFolderCycle);
+    }
+    let (old_parent, old_folder): (Option<String>, Option<String>) = tx.query_row(
+        "SELECT parent_id,folder_id FROM smart_folder WHERE id=?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let mut destination = siblings(tx, parent, folder, id)?;
+    destination.insert(position.min(destination.len()), id.to_owned());
+    tx.execute(
+        &format!("UPDATE smart_folder SET parent_id=?3,folder_id=?4,edited_at={TOUCH} WHERE id=?1"),
+        params![id, now_ms(), parent, folder],
+    )?;
+    renumber(tx, &destination)?;
+    if old_parent.as_deref() != parent || old_folder.as_deref() != folder {
+        renumber(
+            tx,
+            &siblings(tx, old_parent.as_deref(), old_folder.as_deref(), id)?,
+        )?;
+    }
+    Ok(())
 }
 
 fn require_location(

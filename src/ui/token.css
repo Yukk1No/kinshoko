@@ -284,7 +284,8 @@
 }
 .k-token-action.is-condition-action {
   display: inline-grid;
-  vertical-align: middle;
+  /* 和 20 px 的行高一样高：贴着行顶就与字居中，middle 会低 1–2 px。 */
+  vertical-align: top;
   transition:
     background-color var(--t-fast),
     color var(--t-fast);

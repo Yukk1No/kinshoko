@@ -33,6 +33,7 @@ import { useSearchTree } from "./useSearchTree";
 import { useWorkspaceError } from "./useWorkspaceError";
 import { useShowUnfinishedTagging } from "./useShowUnfinishedTagging";
 import { useSmartFolders } from "./useSmartFolders";
+import { SmartFolderDialog } from "../library/SmartFolderDialog";
 import { useViewerStep } from "./useViewerStep";
 import { WorkspaceInspector } from "./WorkspaceInspector";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
@@ -245,8 +246,7 @@ export function LibraryWorkspace({
     enterScope,
     status,
     onOpenBrowse,
-    onError,
-    root: appBody,
+    onEdited: () => invalidate({ kind: "contentEdited" }),
   });
 
   // 图片墙的右键菜单与卡片快捷键（#102）。
@@ -489,6 +489,16 @@ export function LibraryWorkspace({
           />
         </WorkspaceDesk>
         {wallDialogs}
+        {smartFolders.dialog && (
+          <SmartFolderDialog
+            {...smartFolders.dialog}
+            key={smartFolders.dialog.session}
+            safe={safe}
+            generation={vocabularyKey}
+            showSource={showApproxSource}
+            onError={onError}
+          />
+        )}
       </WorkspaceActions>
     </FrozenContext>
   );

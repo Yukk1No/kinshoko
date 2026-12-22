@@ -1,9 +1,11 @@
 //! Command adapters for smart-folder configuration.
 
 use super::*;
-use kinshoko_core::library::{DeletedSmartFolder, EagleSmartFolderReport, SmartFolder};
+use kinshoko_core::library::{
+    DeletedSmartFolder, EagleSmartFolderReport, SmartFolder, SmartFolderEdit,
+};
 use kinshoko_core::tag_catalog::CatalogInspection;
-use kinshoko_core::workspace::SmartFolderCount;
+use kinshoko_core::workspace::{CommonTag, SmartFolderCount, WorkspaceScope};
 
 #[tauri::command]
 pub(super) async fn smart_folders<R: Runtime>(
@@ -45,6 +47,32 @@ pub(super) async fn smart_folder_counts<R: Runtime>(
     .await
 }
 
+/// `scope` 里常见的标签，各带点选后能找到的张数与几张图；新建智能文件夹还没有条件时用。
+#[tauri::command]
+pub(super) async fn smart_folder_common_tags<R: Runtime>(
+    app: AppHandle<R>,
+    scope: WorkspaceScope,
+    lang: String,
+    limit: u32,
+    exact: bool,
+    safe_mode: bool,
+) -> Result<Vec<CommonTag>, CommandError> {
+    let search = app.state::<LibraryState>().search().clone();
+    verbs::lens(app, safe_mode, Hold::Stable, move |w, d, c| {
+        w.common_tags(
+            d,
+            c,
+            &scope,
+            &lang,
+            limit.min(24) as usize,
+            exact,
+            safe_mode,
+            search.builtin_approx(),
+        )
+    })
+    .await
+}
+
 #[tauri::command]
 pub(super) async fn create_smart_folder<R: Runtime>(
     app: AppHandle<R>,
@@ -79,15 +107,16 @@ pub(super) async fn rename_smart_folder<R: Runtime>(
     .await
 }
 
+/// 一次保存名称、位置与条件，三样要么都存、要么都不动。
 #[tauri::command]
-pub(super) async fn update_smart_folder_query<R: Runtime>(
+pub(super) async fn edit_smart_folder<R: Runtime>(
     app: AppHandle<R>,
     library_id: String,
     folder_id: String,
-    query: SearchInput,
+    edit: SmartFolderEdit,
 ) -> Result<(), CommandError> {
     organize_query(app, library_id, move |library, catalog| {
-        library.update_smart_folder_query(&folder_id, query, catalog)
+        library.edit_smart_folder(&folder_id, edit, catalog)
     })
     .await
 }
