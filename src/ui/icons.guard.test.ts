@@ -18,13 +18,23 @@ const scripts = import.meta.glob<string>("../../{scripts,e2e}/**/*.mjs", {
 
 // 还没换成 Kubai 的旧文件。新文件不能再从 lucide-react 引入；换完一个就从这里删一个。
 const LUCIDE_ALLOWLIST = new Set<string>([
-  // kubai-icons-react 0.18.0 没有水平、垂直翻转（虚线中轴的一对三角）；待 Kubai 技能补绘或升包。
+  // kubai-icons-react 到 0.31.1 都没有水平、垂直翻转（虚线中轴的一对三角）；待 Kubai 技能补绘或升包。
   "src/desktop/PinMenu.tsx",
-  // kubai-icons-react 0.18.0 没有 ArchiveRestore 或对应别名；待 Kubai 技能补绘或升包。
+  // kubai-icons-react 到 0.31.1 都没有 ArchiveRestore 或对应别名；待 Kubai 技能补绘或升包。
   "src/library/ImportCards.tsx",
-  // kubai-icons-react 0.18.0 没有水平翻转（虚线中轴的一对三角）；待 Kubai 技能补绘或升包。
+  // kubai-icons-react 到 0.31.1 都没有水平翻转（虚线中轴的一对三角）；待 Kubai 技能补绘或升包。
   "src/viewer/ViewerParts.tsx",
 ]);
+
+// 星形只表示智能功能（自动标签、模型给的标签），这几处长期保留；“新”“推荐”用别的图标。
+const SPARKLES: Record<string, string> = {
+  "src/library/TagPanel.tsx": "“自动标签”分组标题前",
+  "src/tags/TagChip.tsx": "标签浮层里打标模型那一行前",
+  "src/settings/AutoTaggingSettings.tsx": "设置里自动标签的模型一行",
+  "src/settings/settingsTabs.tsx": "设置导栏的“自动标签”",
+};
+// 过渡：#1295 重做详情面板时会拿掉这一处，先后合入都不该让这条检查失败，所以不查过期；#1295 合入后删掉这一条。
+const SPARKLES_LEAVING = new Set(["src/library/SelectionPanel.tsx"]);
 
 // 线宽不在 1.75 / 2 两档里的既有图标，各写理由。
 const STROKE_ALLOWLIST: Record<string, string> = {
@@ -76,6 +86,10 @@ export function iconProblems(source: string): string[] {
   }
   return problems;
 }
+
+/** 引入了星形图标（`Sparkles` 及其变体，不管改成什么名字）。 */
+export const usesSparkles = (source: string): boolean =>
+  [...source.matchAll(KUBAI_LINE_IMPORT)].some((match) => /(?:^|[\s,])Sparkles?\w*/.test(match[1]));
 
 /** 样式表里按 lucide 类名（`.lucide`、`.lucide-check`、`[class*="lucide"]`）认图标的选择器。 */
 export function lucideSelectors(css: string): string[] {
@@ -132,6 +146,18 @@ describe("图标护栏", () => {
       { unlisted, stale },
       '能点的控件里传 trigger="parent" 并给控件加 data-kubai-trigger，别处传 trigger="none"（design/ui-system/icons.md）',
     ).toEqual({ unlisted: [], stale: [] });
+  });
+
+  it("星形只用在智能功能上", () => {
+    const found = Object.entries(sources)
+      .filter(([, source]) => usesSparkles(source))
+      .map(([key]) => srcPath(key));
+    expect({
+      unlisted: found.filter((file) => !(file in SPARKLES) && !SPARKLES_LEAVING.has(file)),
+      stale: Object.keys(SPARKLES).filter((file) => !found.includes(file)),
+    }).toEqual({ unlisted: [], stale: [] });
+    expect(usesSparkles('import { Clock, Sparkles as New } from "kubai-icons-react/line";')).toBe(true);
+    expect(usesSparkles('import { Clock } from "kubai-icons-react/line"; // 原来是 Sparkles')).toBe(false);
   });
 
   it("lucide 选择器的扫描认得出各种写法，不误报注释、属性值与别的类名", () => {
