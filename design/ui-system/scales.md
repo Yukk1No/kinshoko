@@ -117,7 +117,7 @@
 | 启动画面 | 1000 | `--z-splash` | `.startup-splash`（`src/shell/startup-splash.css`） |
 | 菜单调试面板（只在开发时出现） | 9999 | `--z-debug` | `.k-menu-debug`（`src/ui/menu.css`） |
 
-浮层高于对话框，所以对话框里的下拉能盖住对话框。轻提示夹在两者之间：对话框开着时仍看得见，但不盖住正在点选的菜单、下拉与选择浮层；提示自己的悬停说明是浮层，照样在它上面。轻提示的容器不接指针（`pointer-events: none`），只有看得见的卡片接。`src/styles/layers.styles.test.ts` 按这张表核对令牌的数值与次序。新加一层时先找能不能落进已有的一层，确实不行再在表里插一行。
+浮层高于对话框，所以对话框里的下拉能盖住对话框。轻提示夹在两者之间：对话框开着时仍看得见，但不盖住正在点选的菜单、下拉与选择浮层；提示自己的悬停说明是浮层，照样在它上面。轻提示的容器不接指针（`pointer-events: none`），只有看得见的卡片接。`src/styles/layers.styles.test.ts` 核对这几层的先后。新加一层时先找能不能落进已有的一层，确实不行再在表里插一行。
 
 ## 不可用
 
@@ -196,7 +196,7 @@
 | 轻提示 | `Toast`（`.k-toast`） | `src/ui/toast.css` |
 | 对话框 | `.k-dialog`、`DialogHeight` | `src/ui/ui-dock.css` |
 | 设置行 | `SettingsList`（`.k-set-row`），宽度与对齐见 [layout-rules.md](layout-rules.md)“设置行” | `src/settings/settings.css` |
-| 折叠的少用内容（“详情”“进阶选项”） | `Disclosure`（`.k-more`）：原生 `details`，不用浏览器的三角；行首 12 px `ChevronRight`、`--ink-3`，展开时用 `--t` 转 90 度，开关最小高 24（`--h-xs`），展开的说明与开关文字左对齐 | `src/ui/Disclosure.tsx`、`src/settings/settings.css` |
+| 折叠的少用内容（“详情”“进阶选项”） | `Disclosure`（`.k-more`）：原生 `details`，不用浏览器的三角；行首 12 px `ChevronRight`、`--ink-3`，展开时用 `--t` 转 90 度，开关最小高 24（`--h-xs`），展开的说明文字与开关的文字左对齐，字段与箭头左对齐 | `src/ui/Disclosure.tsx`、`src/settings/settings.css` |
 | 分组托盘 | `.k-tray`（设置组、名单、勾选列表、带说明的单选共用） | `src/ui/ui-dock.css` |
 | 名单 | `.k-list k-tray` 加 `.k-list-row`：行的排布在前者，底、圆角与行间细线都由托盘给，不单写 `.k-list` | `src/ui/ui-dock.css` |
 | 带说明的单选 | `ChoiceGroup`（`.k-radio-cards`），见 [radio.md](radio.md) | `src/ui/ChoiceGroup.tsx`、`src/ui/dialogs.css` |

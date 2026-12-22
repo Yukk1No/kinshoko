@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
+import enLibrary from "../src/i18n/locales/en/library";
+import enSubscriptions from "../src/i18n/locales/en/subscriptions";
 import enWorkspace from "../src/i18n/locales/en/workspace";
+import zhLibrary from "../src/i18n/locales/zh-CN/library";
+import zhSubscriptions from "../src/i18n/locales/zh-CN/subscriptions";
 import zhWorkspace from "../src/i18n/locales/zh-CN/workspace";
 import { appStyles, browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
 
@@ -52,6 +56,51 @@ describe.runIf(browserAvailable())("visual polish rendered geometry", () => {
     expect(zhNarrow).toEqual(zh);
     expect(en.join(" ")).toBe(enWorkspace.inspector.empty);
     expect(en.at(-1).split(" ").length).toBeGreaterThan(1);
+  });
+
+  it("leaves no single character or word alone on the last line of a page empty state", {
+    timeout: 60000,
+  }, async () => {
+    const texts = (library, subscriptions, workspace) => [
+      ["title", workspace.empty.container],
+      ["hint", workspace.empty.expandSmart],
+      ["title", library.maintenance.update],
+      ["hint", library.maintenance.reason],
+      ...Object.entries(subscriptions.empty)
+        .filter(([key]) => /Title$|Hint$/.test(key))
+        .map(([key, text]) => [key.endsWith("Title") ? "title" : "hint", text]),
+      ...Object.entries(subscriptions.browse)
+        .filter(([key]) => key.startsWith("empty"))
+        .map(([, text]) => ["title", text.replace("{{word}}", "初音未来")]),
+    ];
+    const cases = [
+      ...texts(zhLibrary, zhSubscriptions, zhWorkspace).map((entry) => ["zh-CN", ...entry]),
+      // 一段没有标点、自己就比一行宽的中文：退回段内断行，末行也不能只剩一个字。
+      ["zh-CN", "title", "这个图库里的智能文件夹还没有任何符合条件的参考图"],
+      ...texts(enLibrary, enSubscriptions, enWorkspace).map((entry) => ["en", ...entry]),
+    ];
+    // 640 宽窗口在 200% 缩放下，主区里约剩 216；其余是常见的窄窗。
+    const widths = [264, 328, 448];
+    const markup = widths.flatMap((width) =>
+      cases.map(
+        ([lang, kind, text]) =>
+          `<div class="k-empty is-page" lang="${lang}" style="width:${width}px">${
+            kind === "title"
+              ? `<h2 class="k-title" data-lines>${text}</h2>`
+              : `<p class="k-empty-hint" data-lines>${text}</p>`
+          }</div>`,
+      ),
+    );
+    const drawn = await render(markup.join(""), lines);
+    expect(drawn).toHaveLength(widths.length * cases.length);
+    const lonely = drawn.filter((rows, index) => {
+      const last = rows.at(-1);
+      const units = cases[index % cases.length][0] === "en" ? last.split(" ") : [...last.replace(/[\p{P}\s]/gu, "")];
+      // 英文两三个词的短句分成两行时，末行一个词是正常的。
+      const short = cases[index % cases.length][0] === "en" && rows.join(" ").split(" ").length <= 3;
+      return rows.length > 1 && !short && units.length < 2;
+    });
+    expect(lonely).toEqual([]);
   });
 
   it("puts an open menu above a toast, and the toast above a dialog", { timeout: 60000 }, async () => {

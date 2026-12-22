@@ -8,8 +8,8 @@ import { ChevronRight } from "kubai-icons-react/line";
 export function Disclosure({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <details className="k-more">
-      <summary data-kubai-trigger>
-        <ChevronRight size={12} strokeWidth={2} trigger="parent" aria-hidden="true" />
+      <summary>
+        <ChevronRight size={12} strokeWidth={2} trigger="none" aria-hidden="true" />
         <span className="k-label">{label}</span>
       </summary>
       {children}
