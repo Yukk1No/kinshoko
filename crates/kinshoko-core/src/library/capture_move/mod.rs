@@ -312,16 +312,6 @@ impl Library {
         move_row(&self.inner.readers.get(), operation, role)
     }
 
-    /// 本库里所有还没做完的移动（预留着的原图或准备好的目标）：启动恢复据此找移动日志对不上的残留。
-    pub fn prepared_capture_moves(&self) -> Result<Vec<String>, Error> {
-        let conn = self.inner.readers.get();
-        let mut stmt = conn.prepare_cached(
-            "SELECT DISTINCT operation_id FROM capture_move WHERE phase = 'prepared' ORDER BY 1",
-        )?;
-        let rows = stmt.query_map([], |row| row.get(0))?;
-        Ok(rows.collect::<Result<_, _>>()?)
-    }
-
     /// 决定没有提交：撤回这次在本库的准备（预留与私有准备行），删掉私有暂存。已应用的不动。
     pub fn abandon_capture_move(&self, operation: &str) -> Result<(), Error> {
         let op = operation.to_owned();
@@ -336,18 +326,6 @@ impl Library {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
             Err(e) => Err(e.into()),
         }
-    }
-
-    /// 这次移动在本库的记录都做完了：去掉记录（已应用的回执由移动日志之外的调用方另存）。
-    pub fn forget_capture_move(&self, operation: &str) -> Result<(), Error> {
-        let op = operation.to_owned();
-        self.inner.writer.run(move |conn| {
-            conn.execute(
-                "DELETE FROM capture_move WHERE operation_id = ?1 AND phase = 'applied'",
-                [&op],
-            )
-        })?;
-        Ok(())
     }
 }
 

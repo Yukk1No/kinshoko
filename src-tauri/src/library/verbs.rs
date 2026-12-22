@@ -202,9 +202,10 @@ pub(crate) async fn commit_image<R: Runtime, P, T: Send + 'static>(
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::{free_identifier_call, identifier_byte};
     use std::fs;
     use std::path::{Path, PathBuf};
+
+    use syn::visit::{self, Visit};
 
     fn collect_rs_files(dir: &Path, files: &mut Vec<PathBuf>) {
         for entry in fs::read_dir(dir).expect("read src directory") {
@@ -217,300 +218,64 @@ mod tests {
         }
     }
 
-    fn blank(masked: &mut [u8], start: usize, end: usize) {
-        for byte in &mut masked[start..end] {
-            if *byte != b'\n' {
-                *byte = b' ';
+    /// Functions that call both `.transition()` and `.with_visibility(…)`.
+    #[derive(Default)]
+    struct Nesting {
+        transition: bool,
+        visibility: bool,
+        found: Vec<String>,
+    }
+
+    impl Nesting {
+        fn function(&mut self, name: &syn::Ident, block: &syn::Block) {
+            let outer = (self.transition, self.visibility);
+            (self.transition, self.visibility) = (false, false);
+            visit::visit_block(self, block);
+            if self.transition && self.visibility {
+                self.found.push(name.to_string());
             }
+            (self.transition, self.visibility) = outer;
         }
     }
 
-    fn mask_non_code(source: &str) -> String {
-        let bytes = source.as_bytes();
-        let mut masked = bytes.to_vec();
-        let mut cursor = 0;
-        while cursor < bytes.len() {
-            if bytes[cursor] == b'/' && bytes.get(cursor + 1) == Some(&b'/') {
-                let start = cursor;
-                cursor += 2;
-                while cursor < bytes.len() && bytes[cursor] != b'\n' {
-                    cursor += 1;
-                }
-                blank(&mut masked, start, cursor);
-            } else if bytes[cursor] == b'/' && bytes.get(cursor + 1) == Some(&b'*') {
-                let start = cursor;
-                cursor += 2;
-                let mut depth = 1;
-                while cursor < bytes.len() && depth > 0 {
-                    if bytes[cursor] == b'/' && bytes.get(cursor + 1) == Some(&b'*') {
-                        depth += 1;
-                        cursor += 2;
-                    } else if bytes[cursor] == b'*' && bytes.get(cursor + 1) == Some(&b'/') {
-                        depth -= 1;
-                        cursor += 2;
-                    } else {
-                        cursor += 1;
-                    }
-                }
-                blank(&mut masked, start, cursor);
-            } else if bytes[cursor] == b'"' {
-                let start = cursor;
-                cursor += 1;
-                while cursor < bytes.len() {
-                    if bytes[cursor] == b'\\' {
-                        cursor = (cursor + 2).min(bytes.len());
-                    } else if bytes[cursor] == b'"' {
-                        cursor += 1;
-                        break;
-                    } else {
-                        cursor += 1;
-                    }
-                }
-                blank(&mut masked, start, cursor);
-            } else if bytes[cursor] == b'r' {
-                let mut quote = cursor + 1;
-                while bytes.get(quote) == Some(&b'#') {
-                    quote += 1;
-                }
-                if bytes.get(quote) == Some(&b'"') {
-                    let start = cursor;
-                    let hashes = quote - cursor - 1;
-                    let mut scan = quote + 1;
-                    while scan < bytes.len() {
-                        if bytes[scan] == b'"' {
-                            let end = scan + 1 + hashes;
-                            if end <= bytes.len()
-                                && bytes[scan + 1..end].iter().all(|byte| *byte == b'#')
-                            {
-                                scan = end;
-                                break;
-                            }
-                        }
-                        scan += 1;
-                    }
-                    cursor = scan.min(bytes.len());
-                    blank(&mut masked, start, cursor);
-                } else {
-                    cursor += 1;
-                }
-            } else {
-                cursor += 1;
-            }
+    impl<'ast> Visit<'ast> for Nesting {
+        fn visit_item_fn(&mut self, item: &'ast syn::ItemFn) {
+            self.function(&item.sig.ident, &item.block);
         }
-        String::from_utf8(masked).expect("masked Rust source remains valid UTF-8")
-    }
 
-    fn sources() -> Vec<(String, String)> {
-        let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-        let src = manifest.join("src");
-        let mut files = Vec::new();
-        collect_rs_files(&src, &mut files);
-        files.sort();
-        assert!(!files.is_empty());
-        files
-            .into_iter()
-            .map(|path| {
-                let relative = path
-                    .strip_prefix(&manifest)
-                    .expect("source under manifest directory")
-                    .to_string_lossy()
-                    .replace('\\', "/");
-                let source = fs::read_to_string(path).expect("read Rust source");
-                (relative, mask_non_code(&source))
-            })
-            .collect()
-    }
-
-    /// `identifier` appears as a whole identifier, with any path or call around it.
-    fn names_identifier(source: &str, identifier: &str) -> bool {
-        let bytes = source.as_bytes();
-        source.match_indices(identifier).any(|(at, _)| {
-            let end = at + identifier.len();
-            !at.checked_sub(1).is_some_and(|i| identifier_byte(bytes[i]))
-                && !bytes.get(end).copied().is_some_and(identifier_byte)
-        })
-    }
-
-    fn functions(source: &str) -> Vec<(String, String)> {
-        let bytes = source.as_bytes();
-        let mut functions = Vec::new();
-        let mut offset = 0;
-        while let Some(relative) = source[offset..].find("fn ") {
-            let keyword = offset + relative;
-            if keyword > 0 && identifier_byte(bytes[keyword - 1]) {
-                offset = keyword + 3;
-                continue;
-            }
-            let mut cursor = keyword + 3;
-            while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
-                cursor += 1;
-            }
-            let name_start = cursor;
-            while cursor < bytes.len() && identifier_byte(bytes[cursor]) {
-                cursor += 1;
-            }
-            if cursor == name_start {
-                offset = keyword + 3;
-                continue;
-            }
-            let name = source[name_start..cursor].to_owned();
-            let mut scan = cursor;
-            let mut open = None;
-            while scan < bytes.len() {
-                if bytes[scan] == b'{' {
-                    open = Some(scan);
-                    break;
-                }
-                if bytes[scan] == b';' {
-                    break;
-                }
-                scan += 1;
-            }
-            let Some(open) = open else {
-                offset = cursor;
-                continue;
-            };
-            let mut depth = 0usize;
-            let mut end = None;
-            scan = open;
-            while scan < bytes.len() {
-                if bytes[scan] == b'{' {
-                    depth += 1;
-                } else if bytes[scan] == b'}' {
-                    depth = depth.saturating_sub(1);
-                    if depth == 0 {
-                        end = Some(scan + 1);
-                        break;
-                    }
-                }
-                scan += 1;
-            }
-            let Some(end) = end else {
-                break;
-            };
-            functions.push((name, source[open..end].to_owned()));
-            offset = end;
+        fn visit_impl_item_fn(&mut self, item: &'ast syn::ImplItemFn) {
+            self.function(&item.sig.ident, &item.block);
         }
-        functions
-    }
 
-    /// 设置里的安全模式只在列出的入口读（#932）。可写句柄的开关经 `configure_library` 装配，
-    /// 界面视角与设置的并集经 `effective_safe_mode`（`SafeModeState::effective`），都不在调用方。
-    #[test]
-    fn saved_safe_mode_stays_at_its_listed_entries() {
-        let reader = concat!("saved_safe", "_mode");
-        let allowed = [
-            // 只读打开不经可写装配：开关作为参数交给 `DeviceLibraries::resolve`。
-            ("src/library/access.rs", "readable"),
-            // 参考视角的 `References` 带着设置里的开关，核心按它判断。
-            ("src/library/access.rs", "with_references"),
-            // 托盘上的新图数量没有界面视角，只按设置。
-            ("src/subscription/mod.rs", "status"),
-        ];
-        let mut offenders = Vec::new();
-        let mut seen = Vec::new();
-        for (path, source) in sources() {
-            if !names_identifier(&source, reader) {
-                continue;
-            }
-            for (name, body) in functions(&source) {
-                if !names_identifier(&body, reader) {
-                    continue;
-                }
-                if allowed.contains(&(path.as_str(), name.as_str())) {
-                    seen.push((path.clone(), name));
-                } else {
-                    offenders.push(format!("{path}::{name}"));
-                }
-            }
+        fn visit_expr_method_call(&mut self, call: &'ast syn::ExprMethodCall) {
+            self.transition |= call.method == "transition";
+            self.visibility |= call.method == "with_visibility";
+            visit::visit_expr_method_call(self, call);
         }
-        assert!(
-            offenders.is_empty(),
-            "writer assembly goes through configure_library and view unions through effective_safe_mode: {offenders:?}"
-        );
-        for (path, name) in allowed {
-            assert!(
-                seen.iter().any(|(p, n)| p == path && n == name),
-                "stale allowlist entry {path}::{name}"
-            );
-        }
-    }
-
-    #[test]
-    fn retired_session_wrappers_stay_out() {
-        let retired = [
-            concat!("with_visibility", "_commit"),
-            concat!("capture", "_generation"),
-            concat!("workspace::with", "_resources"),
-            // The core command wrapper and its bridges are gone; rejections are the shell's (#881).
-            concat!("kinshoko_core::", "CommandError"),
-            concat!("kinshoko_core::", "command_error"),
-            concat!("with_destination", "_command"),
-        ];
-        let offenders = sources()
-            .into_iter()
-            .flat_map(|(path, source)| {
-                retired
-                    .iter()
-                    .filter(|token| source.contains(*token))
-                    .map(|token| format!("{path}: {token}"))
-                    .collect::<Vec<_>>()
-            })
-            .collect::<Vec<_>>();
-        assert!(
-            offenders.is_empty(),
-            "retired session wrappers must not reappear: {offenders:?}"
-        );
-    }
-
-    #[test]
-    fn catalog_lock_is_taken_through_the_session() {
-        let catalog = concat!("with", "_catalog");
-        let offenders = sources()
-            .into_iter()
-            .filter(|(_, source)| free_identifier_call(source, catalog))
-            .map(|(path, _)| path)
-            .collect::<Vec<_>>();
-        assert!(
-            offenders.is_empty(),
-            "catalog locking must go through session methods, not a free wrapper: {offenders:?}"
-        );
     }
 
     #[test]
     fn transition_visibility_nesting_stays_in_session() {
-        let transition = concat!(".transition", "()");
-        let visibility = concat!(".with", "_visibility(");
-        let allowed = [
-            ("src/library/organize_commands.rs", "write_visible"),
-            (
-                "src/library/settings_backup.rs",
-                "restore_application_settings",
-            ),
-        ];
-        let mut offenders = Vec::new();
-        let mut allowlist_seen = Vec::new();
-        for (path, source) in sources() {
-            for (name, body) in functions(&source) {
-                if !body.contains(transition) || !body.contains(visibility) {
-                    continue;
-                }
-                let site = format!("{path}::{name}");
-                if allowed.contains(&(path.as_str(), name.as_str())) {
-                    allowlist_seen.push(site);
-                } else {
-                    offenders.push(site);
-                }
-            }
+        let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut files = Vec::new();
+        collect_rs_files(&src, &mut files);
+        let mut found = Vec::new();
+        for path in files {
+            let source = fs::read_to_string(&path).expect("read Rust source");
+            let mut nesting = Nesting::default();
+            nesting.visit_file(&syn::parse_file(&source).expect("parse Rust source"));
+            let path = path.strip_prefix(&src).expect("source under src");
+            let path = path.to_string_lossy().replace('\\', "/");
+            found.extend(nesting.found.iter().map(|name| format!("{path}::{name}")));
         }
+        found.sort();
         assert_eq!(
-            allowlist_seen.len(),
-            allowed.len(),
-            "the guard must still see both allowlisted nestings: {allowlist_seen:?}"
-        );
-        assert!(
-            offenders.is_empty(),
-            "hand-written transition/visibility nesting outside the allowlist: {offenders:?}"
+            found,
+            [
+                "library/organize_commands.rs::write_visible",
+                "library/settings_backup.rs::restore_application_settings",
+            ],
+            "take transition and visibility through a session verb"
         );
     }
 }

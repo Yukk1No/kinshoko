@@ -20,7 +20,7 @@
    - `TAURI_SIGNING_PRIVATE_KEY`：`kinshoko-updater.key` 文件的全部内容；
    - `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`：第 1 步设的密码。
 3. 把 `kinshoko-updater.key.pub` 的内容（一行 base64）填进 `src-tauri/tauri.conf.json` 的 `plugins.updater.pubkey`，提交。公钥可以公开。
-4. **更新地址必须能匿名访问。** `plugins.updater.endpoints` 指向 `https://github.com/Yukk1No/kinshoko/releases/latest/download/latest.json`；仓库目前是私有的，画师的 Kinshoko 访问它会得到 404，自动更新不会工作。二选一：把仓库改为公开；或另建一个公开的发布仓库，把 endpoints 改成那个仓库，并让发布工作流把 Release 建到那里（需要一个对该仓库有写权限的令牌作为 secret，替换 `gh release create` 用的 `github.token`）。
+4. **更新地址必须能匿名访问。** `plugins.updater.endpoints` 指向 `https://github.com/Yukk1No/kinshoko/releases/latest/download/latest.json`。仓库是公开的，现在满足；仓库改为私有后这个地址会返回 404，已安装的 Kinshoko 就收不到更新。
 
 工作流的配对检查：有私钥没公钥时失败；推送标签时有公钥没私钥也失败（否则这个版本的更新包没有签名，已安装的用户收不到）。
 

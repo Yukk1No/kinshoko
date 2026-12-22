@@ -1,11 +1,51 @@
 import { describe, expect, it } from "vitest";
-import { cropFromDrag, cropOnScreen, toScreenRect } from "./crop";
+import { cropFromDrag, cropOnScreen, toScreenRect, visibleRegion } from "./crop";
 
 // 查看器里框选局部（#65）：选区按原图像素记，不随查看器缩放平移改变。
 
 // 800×600 的原图在查看器里显示成 400×300 CSS 像素，左上角在 (100, 50)。
 const shown = { left: 100, top: 50, width: 400, height: 300 };
 const natural = { width: 800, height: 600 };
+
+describe("钉住可见部分", () => {
+  it("不保留舞台外和空白处，按原图像素向外取整", () => {
+    const viewport = { width: 960, height: 684 };
+    const frame = { left: -251, top: -561, width: 1471, height: 1839 };
+    expect(visibleRegion(viewport, frame, { width: 480, height: 600 })).toEqual({
+      x: 81,
+      y: 183,
+      width: 315,
+      height: 224,
+    });
+    expect(visibleRegion({ width: 300, height: 700 }, shown, natural)).toEqual({
+      x: 0,
+      y: 0,
+      width: 400,
+      height: 600,
+    });
+  });
+
+  it("舞台边缘落在小数坐标时，向外取整后仍是整图就不另给局部动作", () => {
+    const viewport = { width: 158, height: 119 };
+    const original = { width: 100, height: 75 };
+    const frame = { left: -0.5, top: -0.25, width: 160, height: 120 };
+    // 最右边落在原图的 99.0625 像素处，最后一列仍可见。右移四分之一 CSS 像素后才少一列。
+    expect(visibleRegion(viewport, frame, original)).toBeNull();
+    expect(visibleRegion(viewport, { ...frame, left: -0.25 }, original)).toEqual({
+      x: 0,
+      y: 0,
+      width: 99,
+      height: 75,
+    });
+  });
+
+  it("整张都看得到、完全在舞台外、尚未排好都没有可钉的局部", () => {
+    expect(visibleRegion(natural, shown, natural)).toBeNull();
+    expect(visibleRegion(natural, { ...shown, left: natural.width }, natural)).toBeNull();
+    expect(visibleRegion({ width: 0, height: 100 }, shown, natural)).toBeNull();
+    expect(visibleRegion(natural, { ...shown, width: 0 }, natural)).toBeNull();
+  });
+});
 
 describe("拖出的选区换算成原图像素", () => {
   it("按显示比例换算，向外取整到整像素", () => {

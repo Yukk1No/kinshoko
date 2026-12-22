@@ -146,6 +146,8 @@ export const replies: Record<string, Reply> = {
   },
   subscription_status: () => ({ enabled: true, login: { state: "loggedOut" }, signingIn: false, checking: false, newCount: 0, backoffUntil: null }),
   take_open_request: () => null,
+  take_opened_files: () => [],
+  convert_eagle_smart_folders: () => [],
   double_click: () => null,
   plan_legacy_names: () => ({ plan: { libraries: [], entries: [], groups: [] }, libraries: registrations }),
   update_status: () => (notices ? { state: "available", version: "1.2.0" } : { state: "upToDate" }),

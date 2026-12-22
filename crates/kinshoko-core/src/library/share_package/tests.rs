@@ -1,7 +1,7 @@
 //! 分享包往返与排除项的行为测试。
 
 use super::*;
-use crate::library::{ImageEdit as Edit, ImportSource, Library};
+use crate::library::{ContentRating, ImageEdit as Edit, ImportSource, Library};
 use crate::package::VolumeLimits;
 use std::path::Path;
 
@@ -130,6 +130,21 @@ fn share_round_trip_restores_live_images_folders_notes_links_rating_and_tags() {
             &[Edit::AddToFolder { folder_id: folder }],
         )
         .unwrap();
+    let before = library.share_export_preview().unwrap();
+    assert_eq!(before.image_count, 1);
+    assert_eq!(library.sidebar().unwrap().all, 1);
+    library.set_safe_mode(false);
+    library
+        .edit(
+            std::slice::from_ref(&image),
+            &[Edit::SetRating {
+                rating: ContentRating::Explicit,
+            }],
+        )
+        .unwrap();
+    library.set_safe_mode(true);
+    assert_eq!(library.sidebar().unwrap().all, 0);
+    assert_eq!(library.share_export_preview().unwrap(), before);
     let out = dir.path().join("角色参考.ksk");
     library
         .export_share_package(
@@ -147,6 +162,8 @@ fn share_round_trip_restores_live_images_folders_notes_links_rating_and_tags() {
 
     let restored = Library::create(&dir.path().join("restored"), "角色参考 2").unwrap();
     import_share_package(&out, &restored, None, &mut tick).unwrap();
+    restored.set_safe_mode(true);
+    assert_eq!(restored.sidebar().unwrap().all, 0);
     restored.set_safe_mode(false);
     let page = restored
         .browse(&crate::library::BrowseQuery {
@@ -160,6 +177,7 @@ fn share_round_trip_restores_live_images_folders_notes_links_rating_and_tags() {
     assert_eq!(page.total, 1);
     let id = page.cards[0].id.clone();
     let detail = restored.image(&id).unwrap();
+    assert_eq!(detail.rating.effective, Some(ContentRating::Explicit));
     assert_eq!(detail.note.manual, None);
     assert_eq!(
         detail

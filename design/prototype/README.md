@@ -23,4 +23,4 @@
 
 ## 主界面质感原型（#606）
 
-[main-window-material/](main-window-material/README.md) 是 #606 的一次性原型：查找框、左栏的行与面板的材质方案（第一轮 A、B、C，之后三轮在 C 上迭代到 C4，并重做了标签分组的摆法），叠在正式程序的界面上切换着看，附截图。选定的规则写进 `design/ui-system/` 之后，这个目录可以删掉。
+[main-window-material/](main-window-material/README.md) 是 #606 的一次性原型：查找框、左栏的行与面板的材质方案（第一轮 A、B、C，之后三轮在 C 上迭代到 C4，并重做了标签分组的摆法），叠在正式程序的界面上切换着看，附截图。其中的开发服务器与样本后端（`vite.config.ts`、`backend.ts`、`main.tsx`）也是 `run-kinshoko` 技能在浏览器里打开正式界面的办法；要删这个目录，先把这几个文件搬走。

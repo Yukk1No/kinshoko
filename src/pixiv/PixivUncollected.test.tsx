@@ -135,7 +135,7 @@ describe("订阅页上的“仅看未收”", () => {
     await waitFor(() => expect(within(card("作品5，画师")).getByText("1/2")).toBeTruthy());
     const browsed = db.fake.calls("subscription_browse").length;
 
-    fireEvent.click(screen.getByRole("button", { name: "收藏“作品5”" }));
+    fireEvent.click(screen.getByRole("button", { name: "补收“作品5”其余 1 页" }));
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
     await waitFor(() => expect(card("作品5，画师").querySelector(".pw-collected.is-all")).toBeTruthy());
     // 拨开关不换墙：已读的页不重读。

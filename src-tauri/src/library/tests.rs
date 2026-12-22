@@ -143,36 +143,6 @@ pub(super) fn unknown_library() -> (Value, String) {
     )
 }
 
-pub(super) fn identifier_byte(byte: u8) -> bool {
-    byte.is_ascii_alphanumeric() || byte == b'_'
-}
-
-pub(super) fn free_identifier_call(source: &str, identifier: &str) -> bool {
-    let bytes = source.as_bytes();
-    let mut offset = 0;
-    while let Some(relative) = source[offset..].find(identifier) {
-        let at = offset + relative;
-        let end = at + identifier.len();
-        offset = end;
-        let before = at.checked_sub(1).map(|index| bytes[index]);
-        let after = bytes.get(end).copied();
-        if before.is_some_and(identifier_byte) || after.is_some_and(identifier_byte) {
-            continue;
-        }
-        if matches!(before, Some(b'.') | Some(b':')) {
-            continue;
-        }
-        let mut tail = end;
-        while tail < bytes.len() && bytes[tail].is_ascii_whitespace() {
-            tail += 1;
-        }
-        if bytes.get(tail) == Some(&b'(') {
-            return true;
-        }
-    }
-    false
-}
-
 fn library_with_image(dir: &Path, name: &str) -> (Library, String) {
     let library = Library::create(&dir.join(name), name).unwrap();
     let path = dir.join(format!("{name}.png"));

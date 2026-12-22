@@ -148,7 +148,10 @@ export function ShareExportDialog({
               })
             : t("loading")
         }
-      />
+        warning={t("hiddenScope")}
+      >
+        <div className="k-list-desc">{t("trashScope")}</div>
+      </ObjectSummary>
       <CheckList label={t("include")} disabled={busy || !preview}>
         <CheckItem checked={includeNotes} onCheckedChange={setIncludeNotes}>
           {t("notes")}

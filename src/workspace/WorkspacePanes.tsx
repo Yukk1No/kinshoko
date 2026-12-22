@@ -12,9 +12,15 @@ import {
 } from "../shell/paneFit";
 import { PaneLayout, SheetDesk } from "../shell/WindowSheets";
 import { usePanelSlide } from "../shell/usePanelSlide";
+import { Wall } from "../wall/Wall";
 import { focusWallCard } from "../wall/wallFocus";
 import { useInspectorShortcut } from "./useInspectorShortcut";
 import type { WorkspaceInspectorState } from "./useWorkspaceInspector";
+
+export function WorkspaceWall(props: ComponentProps<typeof Wall>) {
+  const { inset, panelSlide } = useContext(PaneLayout)!;
+  return <Wall {...props} inset={inset} settle={panelSlide} />;
+}
 
 export function useInspectorFocus(
   inspector: WorkspaceInspectorState,

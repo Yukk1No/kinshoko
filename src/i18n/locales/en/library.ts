@@ -121,6 +121,8 @@ const library: Translation<typeof zh> = {
     loading: "Loading…",
     summary_one: "{{count, number}} image, {{size}}",
     summary_other: "{{count, number}} images, {{size}}",
+    hiddenScope: "Any images hidden by Safe Mode will also be exported.",
+    trashScope: "Images in the trash are excluded.",
     include: "Include",
     notes: "Notes",
     sourceLinks: "Source links",

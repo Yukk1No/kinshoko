@@ -171,6 +171,7 @@ export default {
     importConfirm: "选择参考组包并导入",
     imported: "已导入参考组「{{name}}」，原图保存到所选图库和文件夹",
     empty: "还没有参考组。",
+    firstPin: "选中图片，按 P 钉住。换个词查找，钉图还在这一组。",
     memberCount_other: "{{count, number}} 张",
     renameTitle: "重命名",
     nameLabel: "参考组名称",
