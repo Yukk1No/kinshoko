@@ -97,6 +97,7 @@ describe("英文界面：查看器与导入按钮", () => {
         <ViewerMenu
           pin={vi.fn()}
           pinPart={vi.fn()}
+          visible={{ x: 20, y: 8, width: 240, height: 178 }}
           copy={vi.fn()}
           reveal={vi.fn()}
           reset={vi.fn()}
@@ -108,6 +109,7 @@ describe("英文界面：查看器与导入按钮", () => {
         />
       </ContextMenu.Root>,
     );
+    expect(screen.getByRole("menuitem", { name: "Pin visible area" })).toBeTruthy();
     fireEvent.click(screen.getByRole("menuitem", { name: "Background" }));
     expectNoChinese(document.body);
   });
