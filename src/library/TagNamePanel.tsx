@@ -28,6 +28,7 @@ import { Tip } from "../ui/Tip";
 import { nameConflict } from "../tags/nameConflict";
 import { NameConflictWarning } from "../tags/NameConflictWarning";
 import { acceptTagCatalog, invalidateTagCatalog, useTagCatalog } from "../state/tagCatalog";
+import { EmptyState } from "../ui/EmptyState";
 
 const LIMIT = 80;
 /** 行描述里的类别名；一般标签不写。 */
@@ -182,9 +183,11 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
               </p>
             ))}
           {shown.length === 0 ? (
-            <p className="k-description is-spaced">
-              {workspace.catalog.tags.length === 0 ? t("noTags") : t("names.noMatch")}
-            </p>
+            <EmptyState
+              size="list"
+              spaced
+              title={workspace.catalog.tags.length === 0 ? t("noTags") : t("names.noMatch")}
+            />
           ) : (
             <ul className="k-list k-tray k-set-list" aria-label={t("names.list")}>
               {shown.map((tag) => (

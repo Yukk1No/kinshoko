@@ -34,7 +34,6 @@ const HANDWRITTEN_GUARD_ALLOWLIST: Record<string, string> = {
   "library/EagleTagStep.tsx": "一次交互只读一次",
   "wall/WallMenu.tsx": "一次交互只读一次（三处菜单读取）",
   "workspace/useReferenceRequest.ts": "一次交互只读一次",
-  "pixiv/artistCovers.ts": "一次交互只读一次",
   "library/CreateLibrary.tsx": "一次交互只读一次（live）",
   "library/useImportRecovery.ts": "一次交互只读一次",
   "library/ShareExportDialog.tsx": "一次交互只读一次（导出预览）",

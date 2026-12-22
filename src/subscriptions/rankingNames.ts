@@ -14,10 +14,6 @@ export const RANKINGS: Ranking[] = [
   { key: "weekExplicit", period: "week", explicit: true },
 ];
 
-/** 可选的名次（与后端 `RANKING_TOPS` 一致）。 */
-export const TOPS = [10, 50, 100] as const;
-export type Top = (typeof TOPS)[number];
-
 export function rankingKey(period: RankingPeriod, explicit: boolean): RankingKey {
   return RANKINGS.find((r) => r.period === period && r.explicit === explicit)!.key;
 }

@@ -26,6 +26,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
 import { Tip } from "../ui/Tip";
 import { useLingering } from "../ui/useLingering";
+import { EmptyState } from "../ui/EmptyState";
 
 export type ImportPlan = { paths: string[]; options: ImportOptions; eagle: boolean };
 type Begin = (paths: string[], fromEagle?: boolean, options?: ImportOptions, fixed?: SaveDestination) => Promise<void>;
@@ -488,9 +489,7 @@ export function EagleLibrariesDialog({
             ))}
           </ul>
         ) : (
-          <p className="k-description is-spaced" role="status">
-            {t("none")}
-          </p>
+          <EmptyState size="list" role="status" title={t("none")} />
         ))}
     </DialogShell>
   );
