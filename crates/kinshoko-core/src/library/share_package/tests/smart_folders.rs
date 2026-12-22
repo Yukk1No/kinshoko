@@ -1,6 +1,8 @@
 //! 分享包里的智能文件夹：往返换 id、不带备注或来源链接时整个不带、旧版跳过这一段。
 
 use super::*;
+use crate::library::SmartFolderEdit;
+use crate::library::SmartFolderScope;
 use crate::library::{SmartFolderReferenceKind, TagEdit, TagNamespace, TagRef};
 use crate::search::{ConditionInput, SearchInput, TermInput};
 use crate::tag_catalog::{CatalogCorrection, CatalogGroupEdit, TagCatalog};
@@ -128,10 +130,13 @@ fn a_round_trip_keeps_conditions_with_the_receivers_ids() {
     };
     let parent = library
         .create_smart_folder(
-            "人物",
-            None,
-            Some(&folder),
-            parent_input,
+            SmartFolderEdit {
+                name: "人物".into(),
+                parent: None,
+                containing_folder_id: Some(folder.clone()),
+                scope: SmartFolderScope::Folder { id: folder.clone() },
+                query: parent_input,
+            },
             catalog.inspect().unwrap(),
         )
         .unwrap();
@@ -145,10 +150,13 @@ fn a_round_trip_keeps_conditions_with_the_receivers_ids() {
     };
     library
         .create_smart_folder(
-            "最近",
-            Some(&parent),
-            None,
-            child_input.clone(),
+            SmartFolderEdit {
+                name: "最近".into(),
+                parent: Some(parent.clone()),
+                containing_folder_id: None,
+                scope: SmartFolderScope::SmartFolder { id: parent.clone() },
+                query: child_input.clone(),
+            },
             catalog.inspect().unwrap(),
         )
         .unwrap();
@@ -268,7 +276,18 @@ fn smart_folders_that_use_left_out_notes_or_links_stay_out() {
             exact: false,
         };
         library
-            .create_smart_folder(name, parent, None, input, catalog.inspect().unwrap())
+            .create_smart_folder(
+                SmartFolderEdit {
+                    name: name.into(),
+                    parent: parent.map(str::to_owned),
+                    containing_folder_id: None,
+                    scope: parent.map_or(SmartFolderScope::Library, |id| {
+                        SmartFolderScope::SmartFolder { id: id.to_owned() }
+                    }),
+                    query: input,
+                },
+                catalog.inspect().unwrap(),
+            )
             .unwrap()
     };
     let text = create(
@@ -372,10 +391,13 @@ fn a_version_without_smart_folders_skips_the_section() {
 
     library
         .create_smart_folder(
-            "全部",
-            None,
-            None,
-            SearchInput::default(),
+            SmartFolderEdit {
+                name: "全部".into(),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query: SearchInput::default(),
+            },
             catalog.inspect().unwrap(),
         )
         .unwrap();
@@ -438,15 +460,18 @@ fn a_corrected_mapping_counts_before_it_is_written_back() {
     let black = shared(&mut catalog, &other, &local_black);
     library
         .create_smart_folder(
-            "黑",
-            None,
-            None,
-            SearchInput {
-                conditions: vec![one(vec![TermInput::Tag {
-                    id: black.clone(),
-                    dismissed: vec![],
-                }])],
-                exact: true,
+            SmartFolderEdit {
+                name: "黑".into(),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query: SearchInput {
+                    conditions: vec![one(vec![TermInput::Tag {
+                        id: black.clone(),
+                        dismissed: vec![],
+                    }])],
+                    exact: true,
+                },
             },
             catalog.inspect().unwrap(),
         )

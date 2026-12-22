@@ -1,5 +1,7 @@
 use super::*;
 use crate::approx::{ApproxRelation, PersonalApprox};
+use crate::library::SmartFolderEdit;
+use crate::library::SmartFolderScope;
 use crate::library::{
     ContentRating, ImageEdit, ImportSource, Library, TagEdit, TagNamespace, TagRef,
 };
@@ -208,18 +210,23 @@ fn each_place_offers_its_own_tags_and_their_real_results() {
     let smart = f
         .library
         .create_smart_folder(
-            "Side",
-            None,
-            Some(&f.folder),
-            SearchInput {
-                conditions: vec![ConditionInput {
-                    any: vec![TermInput::Tag {
-                        id: f.ids["fixture-side"].clone(),
-                        dismissed: vec![],
+            SmartFolderEdit {
+                name: "Side".into(),
+                parent: None,
+                containing_folder_id: Some(f.folder.clone()),
+                scope: SmartFolderScope::Folder {
+                    id: f.folder.clone(),
+                },
+                query: SearchInput {
+                    conditions: vec![ConditionInput {
+                        any: vec![TermInput::Tag {
+                            id: f.ids["fixture-side"].clone(),
+                            dismissed: vec![],
+                        }],
+                        negate: false,
                     }],
-                    negate: false,
-                }],
-                exact: false,
+                    exact: false,
+                },
             },
             inspection,
         )

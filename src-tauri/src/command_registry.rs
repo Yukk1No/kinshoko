@@ -162,6 +162,7 @@ macro_rules! command_registry {
             smart_folders::rename_smart_folder,
             smart_folders::edit_smart_folder,
             smart_folders::move_smart_folder,
+            smart_folders::set_smart_folder_scope,
             smart_folders::delete_smart_folder,
             smart_folders::restore_smart_folder,
             recovery,

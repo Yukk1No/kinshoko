@@ -52,17 +52,25 @@ fn reimport_follows_the_source_without_overwriting_local_edits_or_deletions() {
     library
         .edit_smart_folder(
             local,
+            originals["文件夹-全部"].edit_token.clone(),
             SmartFolderEdit {
                 name: "Renamed locally".into(),
                 parent: Some(originals["分组A"].id.clone()),
                 containing_folder_id: None,
+                scope: originals["文件夹-全部"].scope.clone(),
                 query: SearchInput::default(),
             },
             catalog,
         )
         .unwrap();
     library
-        .move_smart_folder(local, Some(&originals["分组A"].id), None, 0)
+        .move_smart_folder(
+            local,
+            Some(&originals["分组A"].id),
+            None,
+            0,
+            snapshot(&library)["Renamed locally"].edit_token.clone(),
+        )
         .unwrap();
     let deleted = &originals["网址-开头"].id;
     library.delete_smart_folder(deleted).unwrap();

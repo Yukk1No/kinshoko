@@ -129,9 +129,11 @@ pub use share_package::{
     import_share_package, read_share_package,
 };
 pub use sidebar::Sidebar;
+
+pub(crate) use smart_folders::scope::ScopePlans;
 pub use smart_folders::{
-    DeletedSmartFolder, SmartFolder, SmartFolderEdit, SmartFolderReference,
-    SmartFolderReferenceKind,
+    DeletedSmartFolder, SmartFolder, SmartFolderBase, SmartFolderEdit, SmartFolderReference,
+    SmartFolderReferenceKind, SmartFolderScope,
 };
 pub use source_names::{UND, compose as compose_names, detect_lang};
 pub use subscription_import::{SubscriptionPage, WorkTag};
