@@ -15,6 +15,7 @@ import {
   Layers,
   Maximize,
   Pin,
+  Plus,
   RotateCcw,
   ShieldCheck,
   Trash,
@@ -46,6 +47,8 @@ export type WallMenuActions = {
   edit: (cards: BrowserCard[], edits: ImageEdit[], clear: boolean) => void;
   /** `point`：右键处；加进的正是桌面上的参考组时图钉在这里。 */
   addToGroup: (cards: BrowserCard[], groupId: string, point?: { x: number; y: number }) => void;
+  /** 新参考组：换成空桌面，把这些图钉上去；原来桌面上那一组留着。 */
+  newGroup: (cards: BrowserCard[], point: { x: number; y: number }) => void;
   inspectSources: (card: BrowserCard) => void;
   /** 彻底删除（先确认受影响的参考组）。 */
   purge: (cards: BrowserCard[]) => void;
@@ -130,14 +133,17 @@ function GroupList({
   cards: BrowserCard[];
   point: { x: number; y: number };
 }) {
-  const { t } = useTranslation(["wall", "common"]);
+  const { t } = useTranslation(["wall", "desktop"]);
   const { items, problem } = useList(actions.groups);
-  if (!items) return <MenuTip>{t("menu.loadingGroups")}</MenuTip>;
-  if (problem) return <MenuTip>{problem}</MenuTip>;
-  const usable = items.filter((g) => !g.problem);
-  if (!usable.length) return <MenuTip>{t("menu.noGroups")}</MenuTip>;
+  const usable = items?.filter((g) => !g.problem) ?? [];
   return (
     <>
+      <MenuItem icon={icon(Plus)} onClick={() => actions.newGroup(cards, point)}>
+        {t("desktop:deskPanel.newGroup")}
+      </MenuItem>
+      {(!items || problem || usable.length > 0) && <MenuSeparator />}
+      {!items && <MenuTip>{t("menu.loadingGroups")}</MenuTip>}
+      {problem && <MenuTip>{problem}</MenuTip>}
       {usable.map((g) => (
         <MenuItem key={g.id} onClick={() => actions.addToGroup(cards, g.id, point)}>
           {groupLabel(g)}

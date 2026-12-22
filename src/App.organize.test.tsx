@@ -137,22 +137,26 @@ describe("整理", () => {
     );
   });
 
-  it("多选时右下角那一组收成圆形按钮让位，取消多选后恢复（#180）", async () => {
+  it("图片大小平时就是圆形按钮，悬停长出滑条；多选时右下角那一组让位，取消多选后恢复（#180）", async () => {
     backend(library);
     render(<App />);
     await screen.findAllByRole("img");
     const island = () => screen.getByRole("group", { name: "图片大小" });
     fireEvent.keyDown(card("a"), { key: " " });
-    expect(island().hasAttribute("data-collapsed")).toBe(false);
+    const corner = document.querySelector<HTMLElement>(".k-wall-corner")!;
+    expect(corner.hasAttribute("data-collapsed")).toBe(false);
+    expect(screen.queryByRole("slider", { name: "图片大小" })).toBeNull();
+    fireEvent.mouseEnter(island());
+    expect(screen.getByRole("slider", { name: "图片大小" })).toBeTruthy();
+    fireEvent.mouseLeave(island());
     fireEvent.click(card("b"), { ctrlKey: true });
-    expect(island().hasAttribute("data-collapsed")).toBe(true);
+    expect(corner.hasAttribute("data-collapsed")).toBe(true);
     expect(screen.queryByRole("slider", { name: "图片大小" })).toBeNull();
     expect(within(island()).getByRole("button", { name: "图片大小" })).toBeTruthy();
 
     fireEvent.click(within(selectionBar()!).getByRole("button", { name: "取消选择" }));
     await waitFor(() => expect(selectionBar()).toBeNull());
-    expect(island().hasAttribute("data-collapsed")).toBe(false);
-    expect(screen.getByRole("slider", { name: "图片大小" })).toBeTruthy();
+    expect(corner.hasAttribute("data-collapsed")).toBe(false);
   });
 
   it("多选时打开查看器，悬浮栏隐藏（#180）", async () => {

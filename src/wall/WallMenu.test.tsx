@@ -28,6 +28,7 @@ function actions(): WallMenuActions {
     crop: vi.fn(),
     edit: vi.fn(),
     addToGroup: vi.fn(),
+    newGroup: vi.fn(),
     inspectSources: vi.fn(),
     purge: vi.fn(),
     importFrom: vi.fn(),
@@ -233,6 +234,16 @@ it("子菜单：内容分级与加入参考组", async () => {
   expect(await screen.findByRole("menuitem", { name: /^11月18日/ })).toBeTruthy();
   fireEvent.click(await screen.findByRole("menuitem", { name: "光影" }));
   expect(again.a.addToGroup).toHaveBeenCalledWith([one], "g1", point);
+});
+
+it("加入参考组里可以直接新建一组，一组都没有时也可以", async () => {
+  const cards = [card("1"), card("2")];
+  const { a } = show({ kind: "cards", cards, point });
+  a.groups = vi.fn(async () => []);
+  fireEvent.click(screen.getByRole("menuitem", { name: "加入参考组" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "新参考组" }));
+  expect(a.newGroup).toHaveBeenCalledWith(cards, point);
+  expect(a.addToGroup).not.toHaveBeenCalled();
 });
 
 it("多张来自不同图库时也没有移到文件夹", () => {

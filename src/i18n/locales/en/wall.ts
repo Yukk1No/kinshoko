@@ -57,7 +57,6 @@ const wall: Translation<typeof zh> = {
     rating: "Content rating",
     revertRating: "Back to automatic",
     loadingGroups: "Loading reference groups…",
-    noGroups: "No reference groups yet. Create one under Reference groups in the sidebar",
   },
   notice: {
     pinnedFirst_one: "Pinned the first {{count, number}} image",

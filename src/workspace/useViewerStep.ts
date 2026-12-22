@@ -24,18 +24,20 @@ export function useViewerStep({
   const sequence = useMemo(() => pagesOf(loadedCards), [loadedCards]);
   const viewingIndex = viewing ? sequence.findIndex((card) => card.id === viewing.id) : -1;
   const pendingStep = useRef<{ from: string; index: number } | null>(null);
-  const step = (delta: -1 | 1) => {
+  /** 返回是否已当场换图；要先读下一页、或那一头没有图时是 false。 */
+  const step = (delta: -1 | 1): boolean => {
     const index = viewingIndex + delta;
     const next = sequence[index];
     if (next) {
       pendingStep.current = null;
       setViewing(next);
-      return;
+      return true;
     }
     if (delta === 1 && viewing && index < (resultCount ?? 0)) {
       pendingStep.current = { from: viewing.id, index };
       wall.current?.loadMore();
     }
+    return false;
   };
   useEffect(() => {
     const pending = pendingStep.current;

@@ -41,9 +41,10 @@
 }
 
 .k-groups-list {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+  display: grid;
+  /* 分组名、标签、“任一成员”三列，各分组共用列宽，名字最多占四分之一。 */
+  grid-template-columns: fit-content(25%) 1fr auto;
+  gap: 10px 12px;
   max-height: min(520px, calc(100vh - 220px));
   overflow-y: auto;
   padding: 8px 8px 12px;
@@ -53,18 +54,39 @@
   padding-right: calc(var(--k-bar-hit) - var(--k-bar-reach));
 }
 
-.k-groups-section header {
-  display: flex;
-  align-items: center;
-  height: 22px;
-  margin-bottom: 6px;
+.k-groups-section,
+.k-groups-list > .k-empty {
+  grid-column: 1 / -1;
 }
 
-/* 任一成员：指针移到分组上（或键盘走到、已按下）时才出现在分组名右边。 */
+.k-groups-section {
+  display: grid;
+  grid-template-columns: subgrid;
+  align-items: start;
+  /* 设置页的 section + section 间距不用在这里。 */
+  margin: 0;
+}
+
+/* 分组名与“任一成员”各进一列，和第一行标签（高 28）对齐。 */
+.k-groups-section header {
+  display: contents;
+}
+
+.k-groups-section h3 {
+  grid-area: 1 / 1;
+  padding-block: 5px;
+  overflow-wrap: anywhere;
+}
+
+.k-groups-section .chips {
+  grid-area: 1 / 2;
+}
+
+/* 任一成员：指针移到分组上（或键盘走到、已按下）时才出现在这一行最右边。 */
 
 .group-any {
-  height: 22px;
-  margin-left: auto;
+  grid-area: 1 / 3;
+  height: 28px;
   padding: 0 6px;
   border: 0;
   border-radius: var(--r-xs);

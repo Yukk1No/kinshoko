@@ -134,6 +134,50 @@ describe("主窗口", () => {
     );
   });
 
+  it("查看器里按 Del：移到回收站并换到下一张；最后一张换到上一张，删完关闭", async () => {
+    const left = new Set(["a", "b", "c"]);
+    let revision = 0;
+    const cards = ["a", "b", "c"].map((id) => ({
+      id,
+      width: 100,
+      height: 100,
+      thumbnail: `L1/${id}/256`,
+      adult: false,
+    }));
+    backend(library, clean, {
+      workspace_browse: () => {
+        const shown = cards.filter((card) => left.has(card.id));
+        return wallPage({ cards: shown, nextCursor: null, total: shown.length }, library, `del-${revision}`);
+      },
+      workspace_edit_sources: (args: Args) => {
+        for (const target of (args as { targets: { imageId: string }[] }).targets) left.delete(target.imageId);
+        revision += 1;
+        return [];
+      },
+    });
+    render(<App />);
+    await screen.findAllByRole("img");
+    doubleClick(document.querySelector<HTMLElement>('[data-id="b"]')!);
+    const viewer = await screen.findByRole("region", { name: "原图查看器" });
+    const shows = (id: string) =>
+      waitFor(() =>
+        expect(viewer.querySelector("img")?.getAttribute("src")).toBe(`http://thumb.localhost/L1/${id}/full`),
+      );
+    fireEvent.keyDown(viewer, { key: "Delete" });
+    await shows("c");
+    expect(await screen.findByText("已移到回收站")).toBeTruthy();
+    await within(viewer).findByText("2 / 2");
+    // 按住不放不会接着删。
+    fireEvent.keyDown(viewer, { key: "Delete", repeat: true });
+    expect(sent("workspace_edit_sources")).toHaveLength(1);
+    fireEvent.keyDown(viewer, { key: "Delete" });
+    await shows("a");
+    await within(viewer).findByText("1 / 1");
+    fireEvent.keyDown(viewer, { key: "Delete" });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "原图查看器" })).toBeNull());
+    expect(sent("workspace_edit_sources")).toHaveLength(3);
+  });
+
   it.each([
     { button: "下一张", nextKey: "ArrowLeft", startAtEnd: false },
     { button: "上一张", nextKey: "ArrowRight", startAtEnd: true },

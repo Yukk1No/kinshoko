@@ -24,6 +24,7 @@ export function setupWallActions() {
       pin_reference: null,
       copy_reference_image: null,
       reveal_reference_image: null,
+      new_reference_desk: null,
       workspace_source_group: { id: "G1", name: "", createdAt: 0, updatedAt: 0, members: [] },
       permanent_delete: null,
     });

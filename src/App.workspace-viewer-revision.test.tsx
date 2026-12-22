@@ -403,7 +403,7 @@ it("查看器右键“移到回收站”把正在看的这份来源移进回收�
   const viewer = await open();
   fireEvent.contextMenu(viewer.querySelector<HTMLElement>(".viewer-stage")!, { clientX: 50, clientY: 50 });
   const menu = await screen.findByRole("menu", { name: "查看器菜单" });
-  fireEvent.click(within(menu).getByRole("menuitem", { name: "移到回收站" }));
+  fireEvent.click(within(menu).getByRole("menuitem", { name: /^移到回收站/ }));
   await waitFor(() => expect(screen.queryByRole("region", { name: "原图查看器" })).toBeNull());
   await waitFor(() =>
     expect(fake.calls("workspace_edit_sources").map((c) => c.args)).toEqual([
@@ -418,7 +418,7 @@ it("查看器是否给“移到回收站”看正在看的这份来源，不看�
   const viewer = await open();
   fireEvent.contextMenu(viewer.querySelector<HTMLElement>(".viewer-stage")!, { clientX: 50, clientY: 50 });
   const menu = await screen.findByRole("menu", { name: "查看器菜单" });
-  expect(within(menu).queryByRole("menuitem", { name: "移到回收站" })).toBeNull();
+  expect(within(menu).queryByRole("menuitem", { name: /^移到回收站/ })).toBeNull();
 });
 
 it("从真实的图片墙飞进查看器；返回时查看器留到落地，图片墙当场接回焦点（#449）", async () => {

@@ -53,6 +53,14 @@ export const KEYMAP_ENTRIES = [
     ignoreRepeat: true,
     settings: { group: "main", hintKey: "settings:keys.fixedHint" },
   },
+  // 图片页的查找框；订阅页是另一个查找（subscriptionSearch.open），键位相同。
+  {
+    scope: "main",
+    action: "main.search",
+    labelKey: "settings:keys.search",
+    bindings: [key("f", { mod: true, shift: false, editable: "allow" }), key("/")],
+    settings: { group: "main", hintKey: "settings:keys.fixedHint" },
+  },
   {
     scope: "main",
     action: "main.importImages",
@@ -250,6 +258,14 @@ export const KEYMAP_ENTRIES = [
     action: "viewer.pinCrop",
     labelKey: "common:image.pinPart",
     bindings: [key("Enter", { mod: "any", alt: "any" })],
+  },
+  {
+    scope: "viewer",
+    action: "viewer.trash",
+    labelKey: "common:image.trash",
+    bindings: [key("Delete")],
+    // 删完接着显示下一张：按住不放不能一路删下去。
+    ignoreRepeat: true,
   },
 
   // 订阅页搜索。

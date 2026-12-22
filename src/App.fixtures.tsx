@@ -412,6 +412,11 @@ export const chooseDestination = async () => {
   if (selector && !selector.dataset.value && !selector.hasAttribute("disabled")) await chooseValue(selector, "L1");
 };
 /** 侧栏标题行“图库 ＋”的菜单（方案 D，#113）：打开 / 新建 / 管理，没有图库切换。 */
+/** 图片大小的滑条；平时收成圆钮，先移上去展开。 */
+export const densitySlider = () => {
+  fireEvent.mouseEnter(screen.getByRole("group", { name: "图片大小" }));
+  return screen.getByRole<HTMLInputElement>("slider", { name: "图片大小" });
+};
 export const libraryMenu = () => screen.findByRole("button", { name: "打开、新建或管理图库" });
 export async function libraryAction(name: RegExp) {
   fireEvent.click(await libraryMenu());

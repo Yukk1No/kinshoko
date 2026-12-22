@@ -1,5 +1,4 @@
 import { isTrashScope } from "../library/trashScope";
-import type { ComponentProps } from "react";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import { type BrowserCard } from "../wall/Wall";
 import { type WallMenuActions } from "../wall/WallMenu";
@@ -26,7 +25,8 @@ type Props = {
   revoked: number;
   reloadKey: number;
   viewerPosition: { current: { index: number; total: number } | undefined };
-  step: ComponentProps<typeof Viewer>["onStep"];
+  /** 换到上一张或下一张；返回是否已当场换图。 */
+  step: (delta: -1 | 1) => boolean;
   viewCrop: boolean;
   inspectorOpen: boolean;
   toggleInspector: () => void;
@@ -75,7 +75,8 @@ export function LibraryViewer({
               ? undefined
               : () => {
                   wallActions.edit([viewing], [{ kind: "delete" }], true);
-                  setViewing(null);
+                  // 接着看下一张，后面没有了就看上一张。这张不在浏览结果里（没有序号）时没有“下一张”，关闭查看器。
+                  if (!viewerPosition.current || !(step(1) || step(-1))) setViewing(null);
                 }
           }
         />

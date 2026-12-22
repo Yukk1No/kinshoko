@@ -365,7 +365,7 @@ export function CompassDock({
           className="pw-density"
           data-tier={tier}
           data-compact={compact || undefined}
-          data-rising={(rising && tier === "knob") || undefined}
+          data-rising={rising || undefined}
           style={shift}
           {...away}
         >
@@ -383,8 +383,8 @@ export function CompassDock({
                 setPreview(null);
                 density.onCommit(v);
               }}
-              collapsed={tier === "knob"}
-              rise={tier === "knob"}
+              // 左边是 Dock 或打标圆钮时滑条往上升，不盖住它们。
+              rise={tier === "knob" || fit.badge === "row"}
               onRising={setRising}
             />
           )}

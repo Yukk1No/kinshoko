@@ -37,13 +37,19 @@
 .k-density-slot {
   --density-gap: 10px;
   --density-pad: 14px;
+  position: relative;
   display: inline-flex;
+  width: 40px;
+  height: 40px;
 }
 .k-density-island {
+  position: absolute;
+  right: 0;
+  bottom: 0;
   display: inline-flex;
   align-items: center;
   height: 40px;
-  padding: 0 var(--density-pad);
+  padding: 0;
   overflow: hidden;
   background: var(--glass-bg);
   backdrop-filter: var(--glass-blur);
@@ -63,23 +69,12 @@
 .k-density-island .k-range {
   width: 140px;
 }
-/* 多选时（#180）右下角收成一个 40 px 圆形按钮，悬停或点按时按钮自身形变为滑条（#452）：
-   占位始终 40 px，周围不动；形状贴右下长出，左边放不下时升到占位上方。打标状态是右上角的小圆点。 */
+/* 平时是一个 40 px 圆形按钮，悬停或点按时按钮自身形变为滑条（#452）：占位始终 40 px，周围不动；
+   形状贴右下长出，左边放不下时升到占位上方。多选时打标状态是右上角的小圆点（#180）。 */
 .k-wall-corner {
   transform-origin: 100% 100%;
 }
-.k-density-slot[data-collapsed] {
-  position: relative;
-  width: 40px;
-  height: 40px;
-}
-.k-density-slot[data-collapsed] .k-density-island {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  padding: 0;
-}
-.k-density-slot[data-collapsed] .k-density-island[data-open] {
+.k-density-island[data-open] {
   padding-left: var(--density-pad);
 }
 /* 按钮的图标留在原处，就是滑条右端的大图标；焦点顺序仍是先按钮后滑条。 */

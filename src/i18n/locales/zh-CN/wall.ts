@@ -50,7 +50,6 @@ export default {
     rating: "内容分级",
     revertRating: "改回自动",
     loadingGroups: "正在读取参考组…",
-    noGroups: "还没有参考组，可在侧栏“参考组”里新建",
   },
   notice: {
     pinnedFirst_other: "已钉住前 {{count, number}} 张",

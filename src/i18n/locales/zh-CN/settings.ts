@@ -57,6 +57,7 @@ export default {
     zoomIn: "放大界面",
     zoomOut: "缩小界面",
     zoomReset: "界面复位到 100%",
+    search: "查找图片",
     viewerGroup: "查看器",
     /** 查看器里的固定操作（#179）。 */
     viewer: {

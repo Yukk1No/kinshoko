@@ -42,6 +42,7 @@ const actions = (): WallMenuActions => ({
   crop: vi.fn(),
   edit: vi.fn(),
   addToGroup: vi.fn(),
+  newGroup: vi.fn(),
   inspectSources: vi.fn(),
   purge: vi.fn(),
   importFrom: vi.fn(),
