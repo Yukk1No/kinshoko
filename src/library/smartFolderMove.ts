@@ -1,17 +1,19 @@
 import type { SmartFolder } from "../bindings/SmartFolder";
 import type { SmartFolderScope } from "../bindings/SmartFolderScope";
 
-/** 仅给直接挪动的行建议。普通目标必须有可见成员，移进智能夹不建议。 */
+/** 仅给直接挪动的行建议。仅在缩小全库范围时要求普通目标有可见成员。 */
 export function suggestScope(
   folder: SmartFolder,
   parent: string | null,
   intoSmart: boolean,
   members: number | undefined,
 ): SmartFolderScope | null {
-  if (folder.scopeBase.kind === "unavailable" || parent === (folder.parentId ?? folder.folderId) || intoSmart)
-    return null;
-  if (parent !== null && (members ?? 0) <= 0) return null;
-  if (folder.scope.kind === "library") return parent === null ? null : { kind: "folder", id: parent };
-  if (folder.scope.kind === "folder" && folder.scope.id === parent) return null;
-  return { kind: "library" };
+  if (folder.scopeBase.kind === "unavailable") return null;
+  const unchanged = intoSmart ? parent === folder.parentId : folder.parentId === null && parent === folder.folderId;
+  if (unchanged) return null;
+  if (folder.scope.kind === "library") {
+    return !intoSmart && parent !== null && (members ?? 0) > 0 ? { kind: "folder", id: parent } : null;
+  }
+  const atScope = folder.scope.id === parent && (folder.scope.kind === "smartFolder") === intoSmart;
+  return atScope ? null : { kind: "library" };
 }

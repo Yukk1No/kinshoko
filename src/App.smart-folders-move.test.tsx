@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { App } from "./App";
+import { suggestScope } from "./library/smartFolderMove";
 import {
   smartFolders,
   smartFolder,
@@ -106,6 +107,35 @@ describe("挪动只改位置", () => {
     await waitFor(() => expect(fake.calls("move_smart_folder")).toHaveLength(2));
     expect(screen.queryByText(/仍查整个图库/)).toBeNull();
     expect(fake.calls("set_smart_folder_scope")).toHaveLength(0);
+  });
+  it.each(["folder", "smartFolder"] as const)("限定 %s 移到其他父位置才建议全库", (kind) => {
+    const row = { ...smartFolder("child", "竖版", "previous", 0, textQuery("竖")), scope: { kind, id: "origin" } };
+    for (const [parent, smart, members] of [
+      [null, false, undefined],
+      ["empty", false, 0],
+      ["full", false, 3],
+      ["another", true, undefined],
+      ["origin", kind !== "smartFolder", 0],
+    ] as const) {
+      expect(suggestScope(row, parent, smart, members)).toEqual({ kind: "library" });
+    }
+    expect(suggestScope(row, "origin", kind === "smartFolder", 2)).toBeNull();
+    expect(suggestScope(row, "previous", true, undefined)).toBeNull();
+  });
+  it("限定智能夹移进空普通夹，点击建议才改查全库", async () => {
+    const fake = smartApp({
+      descendants: { R: 0 },
+      folders: [{ ...smartFolders[0], scope: { kind: "smartFolder", id: "SF2" } }, ...smartFolders.slice(1)],
+    });
+    fake.on("set_smart_folder_scope", () => "changed");
+    render(<App />);
+    await openL1();
+    await intoOrdinary();
+    await screen.findByText("仍只查「坏引用」内");
+    expect(fake.calls("set_smart_folder_scope")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "改查全库" }));
+    await screen.findByText("已改为查整个图库");
+    expect(fake.calls("set_smart_folder_scope")[0]?.args.scope).toEqual({ kind: "library" });
   });
   it("旧移动迟到不覆盖新建议", async () => {
     const fake = smartApp();
