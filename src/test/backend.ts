@@ -1,6 +1,6 @@
 // 测试用的假后端（#520）：前端到后端只有 src/ipc/invoke.ts 一处接缝，这里是它在测试里的另一个适配器。
 // 测试仍然经过真实的 src/ipc 包装与错误转换，只是 Tauri 的 invoke 换成按命令名查表回答。
-import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
+import { mockConvertFileSrc, mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import type { CommandMap } from "../bindings/commands";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
@@ -221,6 +221,8 @@ function installBackend(replies: Record<string, AnyReply>): FakeBackend {
   on("set_shortcuts_paused", () => settings);
   for (const [command, reply] of Object.entries(replies)) on(command, reply);
   mockWindows("main");
+  // 详情面板一显示就要拼缩略图地址。
+  mockConvertFileSrc("windows");
   mockIPC(
     async (command, args) => {
       const commandName = bare(command);

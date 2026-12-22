@@ -99,7 +99,9 @@ describe("跳转没走完（#519）", () => {
     ] as const) {
       await waitFor(() => expect(tile(id)).toBeTruthy());
       fireEvent.click(tile(id));
-      await waitFor(() => expect(document.querySelector(".insp-file-name")?.textContent).toBe(name));
+      await waitFor(() =>
+        expect(document.querySelector(".insp-file-name, .insp-file-original")?.textContent).toBe(name),
+      );
       await screen.findByText(/无法读取文件夹位置/);
       await settle();
       expect(screen.getAllByText(/无法读取文件夹位置/)).toHaveLength(1);

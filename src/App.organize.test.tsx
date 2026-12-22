@@ -302,7 +302,7 @@ describe("整理", () => {
     render(<App />);
     await screen.findAllByRole("img");
     fireEvent.keyDown(card("a"), { key: " " });
-    expect(within(await screen.findByRole("region", { name: "所在文件夹" })).getByText("人物")).toBeTruthy();
+    expect(within(await screen.findByRole("list", { name: "所在文件夹" })).getByText("人物")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("备注"), { target: { value: "看左手" } });
     fireEvent.click(screen.getByRole("button", { name: "保存备注" }));

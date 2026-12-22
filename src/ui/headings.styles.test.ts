@@ -26,7 +26,6 @@ const RETIRED = [
 const ALLOWED: Record<string, string> = {
   ".k-pill": "胶囊自带底色和圆角，是控件不是分组名",
   ".insp-sec h4, .insp-h": "检查器分区标题沿用 h4 的 24 px 行高，并进来会改检查器的行距，单独处理",
-  ".insp-prop > dt": "检查器属性名，行高跟着 28 px 的属性行",
 };
 
 function stripComments(css: string): string {

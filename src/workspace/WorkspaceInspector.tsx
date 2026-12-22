@@ -14,7 +14,9 @@ import { InspectorFrame } from "../shell/InspectorFrame";
 import { sameInspectorContent, type InspectorContent, type WorkspaceInspectorState } from "./useWorkspaceInspector";
 import { TagPanel } from "../library/TagPanel";
 import { tagFrozen, useFrozenOwner } from "./frozenConsumers";
-import { InspectorEmpty } from "./InspectorEmpty";
+import { InspectorAcross } from "./InspectorAcross";
+import { InspectorIdle, type InspectorIdleProps } from "./InspectorIdle";
+import { type InspectorActions, InspectorActionsContext } from "../library/inspectorActions";
 import { FolderJumpContext, type FolderJump } from "../library/FolderDirectory";
 import { TagSearchContext, type TagSearch } from "../library/tagSearch";
 import { createInspectorNoteDrafts, InspectorNoteDraftsContext } from "../library/inspectorNoteDrafts";
@@ -33,6 +35,8 @@ type PanelProps = {
   onError: (error: unknown) => void;
   onInspectorWidth: (width: number) => void;
   onRestoreFocus: () => void;
+  /** 没有选中图片时显示的内容。 */
+  idle: InspectorIdleProps;
 };
 
 export function WorkspaceInspector({
@@ -41,6 +45,7 @@ export function WorkspaceInspector({
   viewerId,
   folderJump,
   tagSearch,
+  wallActions,
   ...props
 }: PanelProps & {
   hidden: boolean;
@@ -48,6 +53,7 @@ export function WorkspaceInspector({
   viewerId?: string;
   folderJump: FolderJump;
   tagSearch: TagSearch;
+  wallActions: InspectorActions["wall"];
 }) {
   // 切到订阅时卸载正在看的详情，草稿随仍挂载的图库工作区保留。
   const [drafts] = useState(createInspectorNoteDrafts);
@@ -65,18 +71,21 @@ export function WorkspaceInspector({
     : null;
   useArtistReturnTarget(origin);
   if (hidden) return null;
+  const actions = card ? { card, viewing: viewerId !== undefined, wall: wallActions } : null;
   return (
     <FolderJumpContext value={folderJump}>
       <TagSearchContext value={tagSearch}>
         <InspectorNoteDraftsContext value={noteContext}>
           <ArtistOrigin value={inspectorOpen ? origin : null}>
-            <WorkspaceInspectorPanel
-              {...props}
-              picked={choice?.source}
-              pick={(source) => {
-                if (inspected) setChoice({ cardId: inspected.id, source });
-              }}
-            />
+            <InspectorActionsContext value={actions}>
+              <WorkspaceInspectorPanel
+                {...props}
+                picked={choice?.source}
+                pick={(source) => {
+                  if (inspected) setChoice({ cardId: inspected.id, source });
+                }}
+              />
+            </InspectorActionsContext>
           </ArtistOrigin>
         </InspectorNoteDraftsContext>
       </TagSearchContext>
@@ -100,7 +109,9 @@ function WorkspaceInspectorPanel({
   floating,
   picked,
   pick,
+  idle,
 }: PanelProps & { picked?: string; pick: (source: string) => void }) {
+  const { t } = useTranslation("inspector");
   const owner = useFrozenOwner();
   const {
     setInspectorElement,
@@ -150,6 +161,10 @@ function WorkspaceInspectorPanel({
         />
       ) : owner && inspector.frozen && selectionLibrary && !(inspector.frozen.count === 1 && panelIds.length === 1) ? (
         <InspectorDetails>
+          <header className="insp-many">
+            <h2 className="insp-headline">{t("shared.title", { count: inspector.frozen.count })}</h2>
+            <p className="k-description is-body">{t("shared.uncounted")}</p>
+          </header>
           <TagPanel
             libraryId={selectionLibrary}
             ids={[]}
@@ -163,8 +178,10 @@ function WorkspaceInspectorPanel({
             onError={onError}
           />
         </InspectorDetails>
+      ) : inspector.across ? (
+        <InspectorAcross {...inspector.across} onKeep={inspector.keepShare} />
       ) : panelIds.length === 0 ? (
-        <InspectorEmpty />
+        <InspectorIdle {...idle} safe={safe} />
       ) : (
         eligible && (
           <SelectionPanel

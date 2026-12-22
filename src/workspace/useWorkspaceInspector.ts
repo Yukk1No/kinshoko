@@ -4,7 +4,8 @@ import type { WorkspaceCard as SourcesCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { useInspectorDrag } from "../shell/InspectorFrame";
 import type { BrowserCard } from "../wall/Wall";
-import { isLeafSelection } from "./localLeaves";
+import { isLeafSelection, leafSelection } from "./localLeaves";
+import { splitByLibrary, type LibraryShare } from "./splitByLibrary";
 import { pagesOf, stackHolding, viewedPage } from "../wall/imageSets";
 import type { SelectionSummary } from "../bindings/SelectionSummary";
 
@@ -134,6 +135,23 @@ export function useWorkspaceInspector({
     }
     return ids;
   }, [selectedCards, selectionLibrary]);
+  // 选中的图不在同一个图库：按图库分开，画师挑一个留下。全选没有读到每张卡片，分不开，只说明原因。
+  const total = frozen?.count ?? selected.size;
+  const across = useMemo(() => {
+    if (viewing || total < 2 || selectionLibrary !== null) return null;
+    if (frozen) return { count: total, shares: [], several: 0 };
+    if (selectedCards.length < 2) return null;
+    const leaves = isLeafSelection(selected);
+    const picked = leaves
+      ? selectedCards.map((card) => ({ id: card.id, cards: [card] }))
+      : allCards.filter((card) => selected.has(card.id)).map((card) => ({ id: card.id, cards: pagesOf([card]) }));
+    return { count: selectedCards.length, ...splitByLibrary(picked) };
+  }, [viewing, total, selectionLibrary, frozen, selectedCards, selected, allCards]);
+  /** 只留这个图库的图。 */
+  const keepShare = (share: LibraryShare) => {
+    const ids = new Set(share.ids);
+    setSelected(isLeafSelection(selected) ? leafSelection(ids) : ids);
+  };
   /** 来源整理是查看器为墙外那张图打开的（不是画师点来源按钮打开的）。 */
   const viewedSources = useRef(false);
   const viewingOutside = viewedSources.current && sources !== null;
@@ -207,6 +225,8 @@ export function useWorkspaceInspector({
     inspected,
     inspectorContent,
     panelIds,
+    across,
+    keepShare,
     inspectorOpen,
     inspectorElement,
     setInspectorElement,

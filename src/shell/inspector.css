@@ -144,7 +144,8 @@
   display: grid;
   gap: 4px;
 }
-.insp-file-name {
+.insp-file-name,
+.insp-headline {
   margin: 0;
   font-weight: 600;
   font-size: 15px;
@@ -183,47 +184,41 @@
   padding: 0;
   list-style: none;
 }
-/* 所在文件夹的目录（#519）：一行一个完整路径，长名字换行不截断。 */
+/* 所在文件夹（#519）：一行一个完整路径，长名字换行不截断。 */
 .insp-dirs {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  /* 悬停底色向两边伸出，文字仍与节标题对齐。 */
-  margin: 0 -8px;
+  gap: 4px;
+  margin: 0;
   padding: 0;
   list-style: none;
 }
 .insp-dir {
-  display: block;
-  width: 100%;
-  min-height: 26px;
-  padding: 4px 8px;
+  padding: 0;
   border: 0;
-  border-radius: var(--r-s);
   background: none;
   font: inherit;
-  font-size: 12px;
-  line-height: 18px;
   text-align: start;
   overflow-wrap: anywhere;
 }
-/* 能点的行在末尾带一个箭头，和只写路径的行分得开。 */
+/* 能点的在末尾带一个箭头，和只写路径的分得开。 */
 button.insp-dir {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 4px;
+  border-radius: var(--r-xs);
   cursor: pointer;
 }
 button.insp-dir svg {
   flex: none;
   color: var(--ink-3);
 }
-button.insp-dir:hover {
-  background: var(--hover);
+button.insp-dir:hover .insp-dir-leaf {
+  color: var(--accent-strong);
 }
-button.insp-dir:active {
-  background: var(--press);
+button.insp-dir:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 .insp-dir-up {
   color: var(--ink-2);
@@ -252,28 +247,17 @@ button.insp-dir:active {
   margin: 0;
   padding: 0;
   list-style: none;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
 }
 .insp-links li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   min-width: 0;
-  color: var(--ink-2);
-}
-.insp-links li svg {
-  flex: none;
-  color: var(--ink-3);
+  overflow-wrap: anywhere;
 }
 .insp-links a {
   color: var(--accent-strong);
   text-decoration: none;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+.insp-links a:hover {
+  text-decoration: underline;
 }
 .inspector .selection {
   min-width: 0;
@@ -283,24 +267,11 @@ button.insp-dir:active {
   flex-direction: column;
   gap: 16px;
 }
-/* detail rows join the panel's column so the file name sits above the tags (preview 02 order) */
+/* 备注和信息排在标签后面，与面板的其他部分同一列。 */
 .inspector .selection-detail {
   display: contents;
 }
-.inspector .selection > * {
-  order: 1;
-}
-.inspector .selection-detail > * {
-  order: 2;
-}
-.inspector .selection-detail > .insp-file,
-.inspector .selection-detail > .selection-version {
-  order: 0;
-}
 /* 没有完成自动标签（#475）：紧跟在标签面板下面的一行，下沉底色。 */
-.inspector .selection-detail > .insp-tagging {
-  order: 1;
-}
 .insp-tagging {
   display: flex;
   align-items: center;
@@ -327,17 +298,23 @@ button.insp-dir:active {
   gap: 0;
 }
 .inspector .selection-note-field textarea {
-  min-height: 60px;
-  padding: 8px 10px;
+  field-sizing: content;
+  min-height: 40px;
+  max-height: 240px;
+  padding: 10px 12px;
   border: 0;
   border-radius: var(--r);
-  box-shadow: var(--well-inset);
-  background: var(--well-floor);
+  box-shadow: none;
+  background: var(--sunken);
   color: var(--ink);
-  font-size: 12px;
-  line-height: 18px;
-  resize: vertical;
+  font-size: 13px;
+  line-height: 20px;
+  resize: none;
   transition: box-shadow var(--t) var(--ease);
+}
+/* 写了字的备注是一张便签：和人工添加的标记同一种黄。 */
+.inspector .selection-note-field textarea:not(:placeholder-shown) {
+  background: var(--manual-soft);
 }
 .inspector .selection-note-field textarea:hover:not(:focus) {
   box-shadow: var(--well-inset-hover);
@@ -347,68 +324,304 @@ button.insp-dir:active {
   outline: 0;
   box-shadow: var(--well-focus);
 }
-/* 备注框是滚动区的视口（src/ui/ScrollArea.tsx）：写长了出细滑块。命中区底下让出 14 px，右下角的拉伸柄仍点得到；
-   溢出时右内边距加到 16 px，字不压在滑块下。 */
-.insp-note-area > .k-scrollbar {
-  bottom: 14px;
-}
+/* 备注框是滚动区的视口（src/ui/ScrollArea.tsx）：随字数长高，到顶后出细滑块；溢出时右内边距加到 16 px，字不压在滑块下。 */
 .inspector .insp-note-area[data-overflow] > textarea {
   padding-right: 16px;
 }
 .inspector .selection-note-field + .selection-actions {
   margin-top: 8px;
 }
-/* 属性表（#518）：文件名下面，作者、角色、作品（一级标签）与分级各占一行，四行同级。左列是类别名，宽度取最长的那个；
-   右列是内容。没有标签的类别不占行；分级总在最后一行。类别名与右列第一行的内容对齐中线（行高等于右列的行高）。 */
+/* 作者、角色、作品（一级标签，#518）：作者是这张图的标题，角色与作品排在下面一行，都是能点的字，不画底（字形在 src/ui/token.css）。
+   类别名只给读屏；浮层里写全名。 */
 .insp-props.k-tags {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 10px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
   margin: 0;
 }
 .insp-prop {
-  display: grid;
-  grid-column: 1 / -1;
-  grid-template-columns: subgrid;
-  align-items: start;
+  min-width: 0;
+}
+.insp-prop[data-namespace="artist"] {
+  flex: 1 0 100%;
 }
 .insp-prop > dt {
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 28px;
-  color: var(--ink-2);
-}
-.insp-prop.is-rating > dt {
-  line-height: 36px;
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
 }
 .insp-prop > dd {
   min-width: 0;
   margin: 0;
 }
-.insp-prop.is-rating[data-stacked] > dd {
-  grid-column: 1 / -1;
+.insp-props.k-tags .k-tag-chips {
+  gap: 2px 12px;
 }
-.insp-rate {
-  flex-wrap: wrap;
+/* 最上面的大图：贴着面板两边，按原比例放，底是图片墙的灰。 */
+.insp-hero {
+  margin: -14px -16px 0;
 }
-/* 分级各档先按文字占宽，放不下的档移到下一行，每行余下的宽度平分。 */
-.insp-rate .k-seg-item {
-  flex: 1 1 auto;
-  min-inline-size: max-content;
-  padding: 0 6px;
+.insp-hero-slot {
+  display: contents;
+}
+.insp-hero-open {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: var(--wall);
+  cursor: zoom-in;
+}
+.insp-hero > img {
+  background: var(--wall);
+}
+.insp-hero img {
+  display: block;
+  width: 100%;
+  max-height: min(360px, 46vh);
+  object-fit: contain;
+}
+.insp-hero img[hidden] {
+  display: none;
+}
+.insp-hero-open:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+.insp-hero-mark {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  display: grid;
+  place-items: center;
+  width: var(--h);
+  height: var(--h);
+  border-radius: var(--r-s);
+  background: var(--glass-bg);
+  color: var(--ink);
+  opacity: 0;
+  transition: opacity var(--t-fast);
+}
+.insp-hero-open:is(:hover, :focus-visible) .insp-hero-mark {
+  opacity: 1;
+}
+/* 主色条：每段的宽度是这种颜色占的比例，最窄也点得到。 */
+.insp-palette {
+  display: flex;
+  height: 14px;
+}
+.insp-palette button {
+  flex: 1 1 0;
+  min-width: 24px;
+  padding: 0;
+  border: 0;
+  cursor: copy;
+}
+.insp-palette button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+.insp-do {
+  display: grid;
+  grid-template-columns: 1fr 1.25fr;
+  gap: 8px;
+}
+.insp-do > .k-btn {
+  justify-content: center;
+}
+
+/* 低频信息：左边是名称，右边是内容，不画线。 */
+.insp-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+  margin: 0;
+  line-height: 20px;
+}
+.insp-facts > dt {
+  color: var(--ink-2);
+}
+.insp-facts > dd {
+  min-width: 0;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.insp-file-original {
+  overflow-wrap: anywhere;
+}
+/* 混在字里的下拉：没有框，悬停时才有底。 */
+.insp-facts .k-select.is-plain {
+  width: fit-content;
+  height: 20px;
+  margin-inline: -4px;
+  padding: 0 4px;
   gap: 4px;
+  border-radius: var(--r-xs);
+  background: none;
+  box-shadow: none;
+}
+.insp-facts .k-select.is-plain:is(:hover, [data-popup-open]) {
+  background: var(--hover);
+}
+.insp-auto,
+.insp-count {
+  color: var(--ink-2);
   font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
-/* 星标代表“智能”（#482）：在模型给的那一档上，跟文字同色。画师改过之后星留在原处，变成图标色；悬停那一档时星亮回文字色，
-   示意点下去改回自动。 */
-.insp-rate-star {
-  transition: color var(--t-fast);
+/* 选中几张：几张并排，下面一句有几张。 */
+.insp-many {
+  display: grid;
+  gap: 12px;
 }
-.insp-rate-star.is-idle {
+.insp-strip {
+  display: flex;
+  gap: 4px;
+  height: 96px;
+}
+.insp-strip > span {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  border-radius: var(--r-s);
+  overflow: hidden;
+  background: var(--wall);
+}
+.insp-strip > [data-more]::after {
+  content: attr(data-more);
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: var(--glass-bg);
+  color: var(--ink);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+:is(.insp-strip, .insp-recent, .insp-share-images) img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 25%;
+}
+/* 只有部分图片有的标签：细线框，点一下加到每张。 */
+.insp-partial {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 26px;
+  padding: 0 8px 0 6px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.insp-partial svg {
+  flex: none;
   color: var(--ink-3);
 }
-.insp-rate .k-seg-item:hover .insp-rate-star.is-idle {
-  color: currentColor;
+.insp-partial:hover {
+  background: var(--hover);
+}
+.insp-partial:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.insp-partial-title {
+  margin-top: 8px;
+}
+
+/* 选中的图不在同一个图库：一个图库一张卡，点了只留它的图。 */
+.insp-across,
+.insp-idle {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.insp-share {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 0;
+  border-radius: var(--r-l);
+  background: var(--sunken);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background var(--t-fast);
+}
+.insp-share:hover {
+  background: var(--surface-2);
+}
+.insp-share:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.insp-share-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.insp-share-text > b {
+  font-weight: 600;
+}
+.insp-share-images {
+  display: flex;
+  flex: none;
+}
+.insp-share-images img {
+  width: 40px;
+  height: 52px;
+  border-radius: var(--r-s);
+  box-shadow: 0 0 0 2px var(--sunken);
+}
+.insp-share-images img + img {
+  margin-left: -16px;
+}
+
+/* 没有选中图片：常用标签和最近收进的图都能点。 */
+.insp-chip.is-button {
+  border: 0;
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.insp-chip.is-button:hover {
+  background: var(--hover);
+}
+.insp-chip.is-button:focus-visible,
+.insp-recent button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.insp-recent {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.insp-recent button {
+  flex: 1 1 72px;
+  height: 96px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-s);
+  overflow: hidden;
+  background: var(--wall);
+  cursor: zoom-in;
 }
 
 /* 详情面板的标签与备注（#98，#160）：现有标签是小标签，只写名称；出处、可信度与操作在悬停或聚焦时的浮层里。
@@ -519,6 +732,19 @@ button.insp-dir:active {
   min-width: 0;
   max-width: 100%;
 }
-.inspector .selection > .artist-jump {
-  order: 3;
+
+/* 添加标签：平时只是标签后面一个小按钮大的框，点进去才展开。 */
+.inspector .k-tag-add .k-input {
+  margin-inline: -8px;
+  padding-inline: 8px;
+  height: var(--h-sm);
+  background: none;
+  box-shadow: none;
+}
+.inspector .k-tag-add .k-input:hover {
+  background: var(--hover);
+}
+.inspector .k-tag-add .k-input:focus-within {
+  background: var(--well-floor);
+  box-shadow: var(--well-focus);
 }

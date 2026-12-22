@@ -121,12 +121,12 @@ function useList<T>(load: () => Promise<T[]>) {
   return state;
 }
 
-function GroupList({
+export function GroupList({
   actions,
   cards,
   point,
 }: {
-  actions: WallMenuActions;
+  actions: Pick<WallMenuActions, "addToGroup" | "groups">;
   cards: BrowserCard[];
   point: { x: number; y: number };
 }) {

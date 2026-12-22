@@ -40,11 +40,20 @@ export function InspectorDetails({
   );
 }
 
-export function InspectorTags({ busy = false, children }: { busy?: boolean; children: ReactNode }) {
+/** `quietTitle`：标题只给读屏，标签紧跟在图片的名字下面时用。 */
+export function InspectorTags({
+  busy = false,
+  quietTitle = false,
+  children,
+}: {
+  busy?: boolean;
+  quietTitle?: boolean;
+  children: ReactNode;
+}) {
   const { t } = useTranslation("tags");
   return (
     <section className="tag-panel insp-sec k-tags" aria-label={t("panel.label")} aria-busy={busy}>
-      <h4>
+      <h4 className={quietTitle ? "sr-only" : undefined}>
         <Tags size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
         {t("panel.title")}
       </h4>

@@ -34,7 +34,24 @@ export default {
     label: "详情",
     collapse: "收起详情",
     title: "详情",
-    empty: "选中图片后，这里显示它的标签与出处",
+    empty: "选中图片后，这里显示它的详情",
+    /** 选中的图不在同一个图库。 */
+    across: {
+      title_other: "这 {{count, number}} 张不在同一个图库",
+      reason: "标签和文件夹分图库保存，一次只能整理一个图库里的图。",
+      choose: "选一个图库，只留它的图：",
+      keep_other: "只留这 {{count, number}} 张",
+      several_other: "有 {{count, number}} 张在几个图库里都有，请单独选中整理。",
+    },
+    /** 没有选中图片时。 */
+    idle: {
+      all: "全部图片",
+      trash: "回收站",
+      unassigned: "未归类",
+      tags: "常用标签",
+      recent: "最近收进",
+      open: "打开这张图",
+    },
   },
   organizeWaiting: {
     title: "导入完成后再整理",
