@@ -223,6 +223,10 @@ pub(crate) fn on_notice(app: &AppHandle, notice: &AppNotice) {
 }
 
 fn status<R: Runtime>(app: &AppHandle<R>, state: &SubscriptionState) -> SubscriptionStatus {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the tray count has no view lens, only the setting"
+    )]
     let safe = crate::library::saved_safe_mode(app);
     SubscriptionStatus {
         enabled: state.account.enabled(),

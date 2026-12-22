@@ -57,8 +57,6 @@ const subscriptions: Translation<typeof zh> = {
     recent: "Latest",
     recentUnit: "images",
     recentLabel: "Number of latest images",
-    recentOption_one: "Latest {{count, number}} image",
-    recentOption_other: "Latest {{count, number}} images",
     all: "All",
     manga: "Manga",
     explicit: "R-18 works",

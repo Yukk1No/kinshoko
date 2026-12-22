@@ -278,6 +278,10 @@ pub fn init<R: Runtime>() -> TauriPlugin<R> {
                 .get(header::ORIGIN)
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_owned);
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "protocol callback, not a command"
+            )]
             tauri::async_runtime::spawn_blocking(move || {
                 responder.respond(thumbnail_response(&app, &path, origin.as_deref()));
             });
@@ -346,8 +350,7 @@ pub(crate) fn image_shown<R: Runtime>(
 
 /// 设置里的安全模式开关，只给不带界面视角的入口用：只读打开（`access::readable`）、
 /// 参考视角（`access::with_references`）与订阅的托盘数量。可写句柄的开关经
-/// `LibraryState::configure_library` 装配；`verbs.rs` 的扫描测试
-/// `saved_safe_mode_stays_at_its_listed_entries` 守着调用处（#932）。
+/// `LibraryState::configure_library` 装配；`src-tauri/clippy.toml` 守着调用处（#932）。
 pub(crate) fn saved_safe_mode<R: Runtime>(app: &AppHandle<R>) -> bool {
     saved_mode(app).on
 }
