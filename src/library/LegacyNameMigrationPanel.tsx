@@ -16,6 +16,7 @@ import { SettingsSubpage } from "../ui/SettingsList";
 import { Tip } from "../ui/Tip";
 
 import { acceptLegacyNamesPlan, invalidateTagCatalog, useLegacyNamesPreview } from "../state/tagCatalog";
+import { EmptyState } from "../ui/EmptyState";
 
 export { LegacyNameEntry, LegacyNameMigrationNotice } from "./LegacyNameNotice";
 const PREVIEW_PAGE = 20;
@@ -289,7 +290,7 @@ function LegacyNameSteps({ draft }: { draft: LegacyNames }) {
           </p>
         ))}
       {saved && <p role="status">{t("saved")}</p>}
-      {view && groups.length === 0 && <p className="k-description is-spaced">{t("none")}</p>}
+      {view && groups.length === 0 && <EmptyState size="list" spaced title={t("none")} />}
       {groups.length > 0 && (
         <>
           <div className="k-steps-row">

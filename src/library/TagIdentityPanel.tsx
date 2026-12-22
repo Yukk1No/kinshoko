@@ -16,6 +16,7 @@ import { useUiLang } from "../i18n";
 import { i18n } from "../i18n/instance";
 import { useTranslation } from "react-i18next";
 import { Tip } from "../ui/Tip";
+import { EmptyState } from "../ui/EmptyState";
 
 const namespaceName = (namespace: TagNamespace) => i18n.t(`tags:namespaceOption.${namespace}`);
 const nameOf = (tag: CatalogTag, lang: string) =>
@@ -127,7 +128,7 @@ export function TagIdentityPanel() {
               </p>
             ))}
           {workspace.catalog.mappings.length === 0 ? (
-            <p className="k-description is-spaced">{t("noTags")}</p>
+            <EmptyState size="list" spaced title={t("noTags")} />
           ) : (
             <table className="settings-shortcuts">
               <thead>

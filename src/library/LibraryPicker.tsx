@@ -24,6 +24,7 @@ import { WarnIcon } from "../ui/WarnIcon";
 import { Tip } from "../ui/Tip";
 import { offerUndoRemoval } from "./undoRemoval";
 import { chooseBackupFile, chooseSharePackage } from "../backup/kinshokoFile";
+import { EmptyState } from "../ui/EmptyState";
 
 /** 欢迎页的一个入口：托盘里的一整行；首选的那个图标用深底。 */
 function WelcomeChoice({
@@ -340,7 +341,7 @@ export function LibraryPicker({
             })}
           </ul>
         ) : (
-          <p className="k-dialog-desc">{t("manage.none")}</p>
+          <EmptyState size="list" title={t("manage.none")} />
         )}
       </DialogShell>
     </>
