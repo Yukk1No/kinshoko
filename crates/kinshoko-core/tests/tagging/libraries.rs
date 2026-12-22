@@ -19,11 +19,10 @@ fn start_with(
 ) -> Tagging {
     f.fake.set_gpu(Some(GPU_BUDGET));
     let spec = f.server.publish("gpu", Device::DirectMl, b"model");
+    f.prepare(&spec);
     let mut config = f.config(vec![spec]);
     config.poll_interval = poll;
-    let tagging = Tagging::start(libraries, Arc::new(f.fake.clone()), config);
-    tagging.download();
-    tagging
+    Tagging::start(libraries, Arc::new(f.fake.clone()), config)
 }
 
 /// 假 tagger 打过的图里，属于 `library` 的有几张。
@@ -64,7 +63,7 @@ fn status_is_not_all_done_until_every_library_is_tagged() {
     let f = Fixture::new(2);
     let b = second_library(&f);
     import_into(&f.dir, &b, 100..103);
-    f.fake.set_delay(Duration::from_millis(30));
+    f.fake.hold_after(0);
     let tagging = start_with(
         &f,
         Arc::new(vec![f.library.clone(), b.clone()]),
@@ -78,6 +77,7 @@ fn status_is_not_all_done_until_every_library_is_tagged() {
         unreachable!()
     };
     assert_eq!(remaining, 5, "两个库合计");
+    f.fake.release();
     let status = idle(&tagging);
     assert_eq!(
         (tagged_in(&f, &f.library), tagged_in(&f, &b)),
@@ -128,11 +128,12 @@ fn an_unavailable_library_is_skipped_and_keeps_the_status_from_reporting_all_don
 
 #[test]
 fn one_session_at_a_time_and_the_next_batch_comes_from_the_preferred_library() {
-    // 一批 16 张：A 有 20 张，打 A 的第一批时换成优先 B，B 的图接在这一批后面。
+    // 一批 16 张：A 有 20 张，打 A 的第一批时（停在第一张上）换成优先 B，B 的图接在这一批后面。
     let f = Fixture::new(20);
     let b = second_library(&f);
     import_into(&f.dir, &b, 100..102);
     f.fake.set_delay(Duration::from_millis(20));
+    f.fake.hold_after(0);
     let tagging = start_with(
         &f,
         Arc::new(vec![f.library.clone(), b.clone()]),
@@ -144,6 +145,7 @@ fn one_session_at_a_time_and_the_next_batch_comes_from_the_preferred_library() {
     });
     assert_eq!(tagging.tagging_library(), Some(f.library.info().id.clone()));
     tagging.prefer(&b.info().id);
+    f.fake.release();
 
     let mut most = 0;
     while !matches!(tagging.status(), TaggingStatus::Idle { .. }) {
@@ -172,23 +174,23 @@ fn pausing_survives_a_change_of_preferred_library() {
     let f = Fixture::new(3);
     let b = second_library(&f);
     import_into(&f.dir, &b, 100..102);
-    f.fake.set_delay(Duration::from_millis(50));
+    f.fake.hold_after(1);
     let tagging = start_with(
         &f,
         Arc::new(vec![f.library.clone(), b.clone()]),
         Duration::from_millis(20),
     );
-    wait_for(&tagging, "开始打标", |s| {
-        matches!(s, TaggingStatus::Running { .. })
+    wait_for(&tagging, "打第二张", |s| {
+        matches!(s, TaggingStatus::Running { done: 1, .. })
     });
     tagging.pause();
     wait_for(&tagging, "暂停", |s| matches!(s, TaggingStatus::Paused));
-    let done = f.fake.tagged().len();
+    f.fake.release();
 
     tagging.prefer(&b.info().id);
     std::thread::sleep(Duration::from_millis(200));
     assert!(matches!(tagging.status(), TaggingStatus::Paused));
-    assert_eq!(f.fake.tagged().len(), done, "换了优先库仍暂停");
+    assert_eq!(f.fake.tagged().len(), 1, "换了优先库仍暂停");
 
     tagging.resume();
     idle(&tagging);

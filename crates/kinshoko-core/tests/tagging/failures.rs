@@ -136,8 +136,8 @@ fn retrying_an_image_that_still_cannot_be_decoded_records_it_again() {
     assert_eq!(failures(&idle(&tagging)), Some(failed(1, 0)));
 
     tagging.retry_failed();
-    // 重试后先离开 Idle（或直接又记为失败）；等它再次稳定。
-    std::thread::sleep(Duration::from_millis(100));
+    // 重试会再开一个会话；等到它才算真的重试过，不把重试前的 Idle 当成结果。
+    wait_for(&tagging, "重试", |_| f.fake.started().len() == 2);
     let status = idle(&tagging);
     assert_eq!(failures(&status), Some(failed(1, 0)));
     assert!(f.fake.tagged().is_empty());

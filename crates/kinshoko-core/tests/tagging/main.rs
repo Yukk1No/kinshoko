@@ -72,6 +72,17 @@ impl Fixture {
         config
     }
 
+    /// 先把模型备好，不经过“需要下载”。轮询间隔长的用例用它：后台线程正要睡下时 `download`
+    /// 叫不醒它，下一次轮询又太远。
+    fn prepare(&self, spec: &kinshoko_core::tagging::ModelSpec) {
+        kinshoko_core::tagging::ModelStore::new(
+            self.dir.path().join("models"),
+            self.server.base_url(),
+        )
+        .prepare(spec, &mut |_| {}, &AtomicBool::new(false))
+        .unwrap();
+    }
+
     fn start(&self, config: TaggingConfig) -> Tagging {
         Tagging::start(
             Arc::new(vec![self.library.clone()]),
