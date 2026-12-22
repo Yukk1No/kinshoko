@@ -38,7 +38,7 @@
   background: transparent;
 }
 
-/* 未翻译标记（#160）：lucide 的 Languages 图标，跟着文字颜色，略淡。 */
+/* 未翻译标记（#160）：Languages 图标，跟着文字颜色，略淡。 */
 
 .untranslated {
   display: inline-flex;

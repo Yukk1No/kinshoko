@@ -4,6 +4,7 @@
 
 - 界面图标用 [Kubai Icons](https://icons.kubai.design/) 的线性风格，从 `kubai-icons-react/line` 按名字引入：`import { Folder } from "kubai-icons-react/line"`。不用分层（默认导出）和双色风格：分层的投影和质感会干扰画师判断参考图颜色，双色的主色点缀和强调色抢位置。
 - 还没换过来的地方暂时是 lucide。新写的界面不再从 `lucide-react` 引入。
+- 样式按 `.kubai-icon` 或 `.kubai-icon-<名字>` 认图标，不写 `.lucide`：图标换成 Kubai 后这样的规则不报错，只是不再生效。还留着的 lucide 图标要单独的样子时，由调用处传自己的 `className`。`src/ui/icons.guard.test.ts` 检查这一条。
 - 名字和 lucide 不同的几个：`Trash2` → `Trash`，`RefreshCw` → `RotateCw`，`Settings2`、`SlidersHorizontal` → `Sliders`，`PenLine` → `PencilLine`，`PackageOpen` → `Package`，`Maximize2` → `Maximize`，`CheckSquare` → `Checkbox`，`FlaskConical` → `Flask`。
 - 库里没有的图标用 Kubai Icons 技能照它的线性规则画（见 `docs/agents/kubai-icons.md`），不从别的图标库借，也不手写一个风格不同的。
 - 意思相近的几个各有归属，不混用：`Undo`（拱形回转箭头）只用于轻提示里的“撤销”；`Undo2`（折回的箭头）是详情面板标签的“改回自动”；`RotateCcw`（整圈回转）是回收站与备份的“恢复”、设置里的重置和裁切的“重选”这类回到原样、重来一遍的动作。

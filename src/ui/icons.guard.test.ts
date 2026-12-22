@@ -1,7 +1,16 @@
+import postcss, { type Rule } from "postcss";
 import { describe, expect, it } from "vitest";
 
 // 图标规则（design/ui-system/icons.md）里能机器判断的部分。
 const sources = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.*", "!../test/**"], {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
+// 渲染测试手拼的样例：图标还写着 lucide 的类名时，量到的不是界面里那条规则。
+const scripts = import.meta.glob<string>("../../{scripts,e2e}/**/*.mjs", {
   query: "?raw",
   import: "default",
   eager: true,
@@ -24,7 +33,11 @@ const STROKE_ALLOWLIST: Record<string, string> = {
 };
 
 // 同目录的文件键以 `./` 开头，其余以 `../` 开头；统一成仓库里的路径。
-const srcPath = (key: string) => key.replace(/^\.\//, "src/ui/").replace(/^\.\.\//, "src/");
+const srcPath = (key: string) =>
+  key
+    .replace(/^\.\//, "src/ui/")
+    .replace(/^\.\.\/\.\.\//, "")
+    .replace(/^\.\.\//, "src/");
 
 const LUCIDE_IMPORT = /from\s+["']lucide-react["']/;
 const KUBAI_SPECIFIER = /from\s+["'](kubai-icons-react[^"']*)["']/g;
@@ -64,6 +77,24 @@ export function iconProblems(source: string): string[] {
   return problems;
 }
 
+/** 样式表里按 lucide 类名（`.lucide`、`.lucide-check`、`[class*="lucide"]`）认图标的选择器。 */
+export function lucideSelectors(css: string): string[] {
+  const found: string[] = [];
+  postcss.parse(css).walkRules((rule: Rule) => {
+    for (const selector of rule.selectors) {
+      const text = selector
+        .replace(/\/\*[\s\S]*?\*\//g, "")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (/\.lucide(?![A-Za-z0-9_])|\[\s*class[^\]]*lucide/i.test(text)) found.push(text);
+    }
+  });
+  return found;
+}
+
+/** 手拼的样例里带 lucide 类名的元素。 */
+export const lucideSamples = (source: string): string[] => source.match(/\bclass=\\?["'][^"']*\blucide\b/g) ?? [];
+
 describe("图标护栏", () => {
   it("lucide-react 只留在登记过的旧文件里", () => {
     const found = Object.entries(sources)
@@ -75,6 +106,20 @@ describe("图标护栏", () => {
       unlisted: [],
       stale: [],
     });
+  });
+
+  it("样式不按 lucide 的类名认图标：图标换成 Kubai 后这类规则不报错，只是不再生效", () => {
+    const hits = Object.entries(sheets).flatMap(([key, css]) =>
+      lucideSelectors(css).map((selector) => `${srcPath(key)}: ${selector}`),
+    );
+    expect(hits, "Kubai 图标用 .kubai-icon；还留着的 lucide 图标由调用处传自己的 className").toEqual([]);
+  });
+
+  it("渲染测试的样例不用 lucide 的类名", () => {
+    const hits = Object.entries(scripts).flatMap(([key, source]) =>
+      lucideSamples(source).map((text) => `${srcPath(key)}: ${text}`),
+    );
+    expect(hits, '样例里的图标写 class="kubai-icon kubai-line"').toEqual([]);
   });
 
   it("Kubai 图标只用线性风格；不传 color / variant；线宽 1.75 或 2；写明 trigger", () => {
@@ -89,6 +134,26 @@ describe("图标护栏", () => {
     ).toEqual({ unlisted: [], stale: [] });
   });
 
+  it("lucide 选择器的扫描认得出各种写法，不误报注释、属性值与别的类名", () => {
+    const css = [
+      "/* .lucide 的旧规则 */",
+      ".a > .lucide, .b { color: red }",
+      "@media (min-width: 1px) { .c:has(> :is(.lucide, .kubai-icon)) { gap: 1px } }",
+      ".d { & svg.lucide-check { flex: none } }",
+      '.e [class*="lucide"] { flex: none }',
+      '.f .kubai-icon::before { content: ".lucide" }',
+      ".lucidely { flex: none }",
+    ].join("\n");
+    expect(lucideSelectors(css)).toEqual([
+      ".a > .lucide",
+      ".c:has(> :is(.lucide, .kubai-icon))",
+      "& svg.lucide-check",
+      '.e [class*="lucide"]',
+    ]);
+    expect(lucideSamples('<svg class="lucide" />')).toEqual(['class="lucide']);
+    expect(lucideSamples('import { X } from "lucide-react"; // 照 lucide 1.52 的 Images')).toEqual([]);
+  });
+
   it("扫描规则认得出违规写法", () => {
     const bad = [
       'import { Folder } from "kubai-icons-react";',
@@ -101,16 +166,5 @@ describe("图标护栏", () => {
     expect(
       iconProblems('import { X } from "kubai-icons-react/line";\n<X size={12} strokeWidth={2} trigger="parent" />'),
     ).toEqual([]);
-  });
-
-  it("样式选图标时认得 Kubai 图标，不只写 .lucide", () => {
-    const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
-    const hits = Object.entries(sheets).flatMap(([path, css]) =>
-      [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{/g)]
-        .map(([, selector]) => selector!.trim().replace(/\s+/g, " "))
-        .filter((selector) => /\.lucide(?![a-z])/.test(selector) && !selector.includes(".kubai-icon"))
-        .map((selector) => `${path}: ${selector}`),
-    );
-    expect(hits).toEqual([]);
   });
 });

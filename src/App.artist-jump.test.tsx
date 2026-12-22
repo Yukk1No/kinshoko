@@ -7,6 +7,7 @@ import { work } from "./pixiv/PixivHome.fixtures";
 import { App } from "./App";
 import { backend, select, target, other, lastQuery, tile } from "./App.folder-directory.fixtures";
 import { status, account } from "./subscriptions/subscriptions.fixtures";
+import "./test/subscriptionsPage";
 import type { Artist } from "./bindings/Artist";
 
 beforeEach(() => {

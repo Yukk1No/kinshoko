@@ -335,7 +335,7 @@
 .k-item-ind > span {
   display: flex;
 }
-.k-item-ind svg:is(.lucide-check, .kubai-icon-check) {
+.k-item-ind svg.kubai-icon-check {
   color: var(--accent-strong);
 }
 .k-item-label {
