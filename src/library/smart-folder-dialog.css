@@ -119,7 +119,7 @@
 }
 
 .search.is-form:focus-within {
-  box-shadow: var(--field-line-focus);
+  box-shadow: var(--paper-field-focus);
 }
 
 .search.is-form .search-field {

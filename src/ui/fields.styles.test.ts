@@ -25,24 +25,27 @@ describe("浮层", () => {
 // 字段的底、线、圆角只写在 --field-* 里：主窗口是槽，纸面上换成一圈细线。各处不再抄一遍。
 describe("字段外观只有一份", () => {
   const root = cssRule(tokens.replace(/\/\*[\s\S]*?\*\//g, ""), ":root");
-  const onPaper = cssRule(fields, ":where(.k-dialog, .k-popup, .k-paper)");
-  const names = ["face", "line", "line-hover", "line-focus", "radius"].map((part) => `--field-${part}`);
+  const onPaper = cssRule(tokens, ":where(.k-dialog, .k-popup, .k-paper)");
+  const names = ["face", "line", "line-hover", "radius"].map((part) => `--field-${part}`);
 
   it("主窗口取槽，对话框、浮层与整页表单取纸面，两套一项不缺", () => {
     expect(names.map((name) => root[name])).toEqual([
       "var(--well-floor)",
       "var(--well-inset)",
       "var(--well-inset-hover)",
-      "var(--well-focus)",
       "var(--r)",
     ]);
     expect(names.map((name) => onPaper[name])).toEqual([
       "var(--paper-2)",
       "var(--paper-field)",
       "var(--paper-field)",
-      "var(--paper-field-focus)",
       "var(--r-ctl)",
     ]);
+    const focus = (scope: string) => `${scope}.k-input:focus-within,\n${scope}.k-input[data-focus]`;
+    expect(cssRule(fields, focus(""))["box-shadow"]).toBe("var(--well-focus)");
+    expect(cssRule(fields, focus(":where(.k-dialog, .k-popup, .k-paper) "))["box-shadow"]).toBe(
+      "var(--paper-field-focus)",
+    );
   });
 
   it("输入框、选择触发器、位置一行与表单里的查找框都从 --field-* 取", () => {
@@ -56,7 +59,7 @@ describe("字段外观只有一份", () => {
       expect(rule["box-shadow"]).toBe("var(--field-line)");
     }
     expect(cssRule(welcome, ".create-library-path")["--path-radius"]).toBe("var(--field-radius)");
-    expect(smartFolder).not.toContain("--paper-field");
+    expect(cssRule(smartFolder, ".search.is-form:focus-within")["box-shadow"]).toBe("var(--paper-field-focus)");
     expect(cssRule(smartFolder, ".smart-folder-dialog .smart-folder-name")).toEqual({
       height: "var(--h-lg)",
       padding: "0 12px",

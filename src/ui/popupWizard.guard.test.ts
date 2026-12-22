@@ -75,18 +75,6 @@ const NATIVE_CHOICES: Exemption[] = [
     reason: "TODO(#226 B)：回收站的图库筛选换成 Select",
   },
   {
-    file: "src/library/ImportBarParts.tsx",
-    scope: "ImportPlanDialog",
-    prop: "input[type=radio]",
-    reason: "TODO(#226 A)：从 Eagle 导入“删过的图”的详细选择，换成共用的选择组",
-  },
-  {
-    file: "src/library/LegacyNameMigrationPanel.tsx",
-    scope: "LegacyNameWizard",
-    prop: "input[type=radio]",
-    reason: "TODO(#226 A)：旧名逐组选择，换成共用的选择组",
-  },
-  {
     file: "src/subscriptions/artistOptions.tsx",
     scope: "BacklogCards",
     prop: "input[type=radio]",
@@ -316,21 +304,7 @@ describe("弹窗不叠罗汉", () => {
   });
 
   it("设置里的入口在设置窗里换页，不另开一个大窗口", () => {
-    const WINDOWS: Exemption[] = [
-      {
-        file: "src/App.tsx",
-        scope: "MainWindow",
-        prop: "settings-window",
-        reason: "TODO(#226 A)：旧名整理换成设置窗里的二级页",
-      },
-      {
-        file: "src/library/EagleSmartFolderReport.tsx",
-        scope: "Entry",
-        prop: "settings-window",
-        reason: "TODO(#226 A)：智能文件夹转换报告换成设置窗里的二级页",
-      },
-    ];
-    expectSettled(settingsWindows(tree.elements), WINDOWS, "用 SettingsSubpage 在设置窗里换页");
+    expectSettled(settingsWindows(tree.elements), [], "用 SettingsSubpage 在设置窗里换页");
     const SHORT: Exemption[] = [
       {
         file: "src/settings/BackupFileSettings.tsx",
