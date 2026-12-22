@@ -59,6 +59,7 @@ const RADII: Exemption[] = [
     reason: "标签底边 3 px 高的把握程度线，只圆露在外面的一角",
   },
   { file: "src/shell/rail.css", scope: ".rail-indicator", prop: "border-radius", reason: LINE },
+  { file: "src/settings/settings.css", scope: ".k-set-tab-indicator::before", prop: "border-radius", reason: LINE },
   { file: "src/shell/sidebar.css", scope: ".side-bands[data-sliding]::after", prop: "border-radius", reason: LINE },
   {
     file: "src/shell/sidebar.css",

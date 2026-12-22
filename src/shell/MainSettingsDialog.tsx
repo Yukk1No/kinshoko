@@ -1,6 +1,7 @@
 import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
+import { SettingsLoading } from "../settings/SettingsLoading";
 import type { SettingsTab } from "../settings/settingsTabs";
 import { DialogShell } from "../ui/DialogShell";
 import type { ShellSettings } from "./useShellSettings";
@@ -39,7 +40,7 @@ export function MainSettingsDialog({
   subscriptions: { status: SubscriptionStatus; onStatus: (status: SubscriptionStatus) => void } | null;
   onShowUnfinishedTagging: () => void;
 }) {
-  const { t } = useTranslation(["shell", "settings"]);
+  const { t } = useTranslation("shell");
   const [busy, setBusy] = useState(false);
   return (
     <DialogShell
@@ -52,13 +53,7 @@ export function MainSettingsDialog({
       closeLabel={t("closeSettings")}
       className="k-settings-dialog"
     >
-      <Suspense
-        fallback={
-          <p className="k-description is-spaced" role="status">
-            {t("settings:loading")}
-          </p>
-        }
-      >
+      <Suspense fallback={<SettingsLoading />}>
         <SettingsPanel
           version={version}
           hasLibrary={hasLibrary}

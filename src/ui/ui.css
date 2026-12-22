@@ -17,6 +17,12 @@
   min-width: 0;
   overflow-x: clip;
 }
+/* 路径（PathText.tsx）：一层目录整个换行，比整行还宽时才在名字里折。 */
+.k-path > span {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 /* 用户自己起的名字（Name 组件，src/ui/Name.tsx）是唯一可以用省略号截断的文字；程序自己的文字放不下就换行、改短或让容器变宽（#481）。 */
 .k-name {
   min-width: 0;

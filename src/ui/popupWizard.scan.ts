@@ -745,7 +745,7 @@ export class Layers {
 
   /** 路径上画了一圈的容器；单个控件、图片与键帽自己的边不算一层容器。 */
   outlined(path: readonly Box[]): Box[] {
-    return path.filter((box, i) => !isControl(box) && !isWindow(box) && this.framed(path, i));
+    return path.filter((box, i) => !isControl(box) && !isWindow(box, path.slice(0, i)) && this.framed(path, i));
   }
 
   /** 从外到里三层以上都画了框的位置，报最里面那一层。 */
@@ -778,8 +778,11 @@ export class Layers {
 /** 算作“一组”的容器类名：托盘、名单、卡、分组。 */
 const GROUP = /(?:^|\s)(?:k-(?:tray|list|group|checklist|set-list)|[\w-]*-(?:card|panel|list|tray|group))(?:\s|$)/;
 const name = (box: Box) => [box.tag, ...box.classes].join(".");
-/** 主窗口的几张纸（正文、侧栏、详情）是底，不是套在内容外面的一层框。 */
-const isWindow = (box: Box) => ["main-shadow", "app-main", "side-sheet", "inspector"].some((c) => box.classes.has(c));
+/** 主窗口的几张纸（正文、侧栏、详情），设置窗的桌面与它上面的两张纸（src/shell/frame.css）：是底，不是套在内容外面的一层框。 */
+const SHEETS = ["main-shadow", "app-main", "side-sheet", "inspector", "k-settings-dialog", "k-set-nav"];
+const isWindow = (box: Box, outside: readonly Box[]) =>
+  SHEETS.some((c) => box.classes.has(c)) ||
+  (box.classes.has("k-dialog-swap") && outside.some((b) => b.classes.has("k-set-body")));
 const CONTROL_TAG =
   /^(?:button|input|select|textarea|a|summary|img|svg|canvas|video|kbd|progress|i|label)$|(?:Trigger|Button|Input)$/;
 const CONTROL_CLASS = /^k-(?:btn|icon-btn|input|select|checkbox|switch|seg|seg-item|search|pill|token|key|media-card)$/;

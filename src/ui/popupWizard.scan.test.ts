@@ -254,6 +254,23 @@ describe("G4 容器层次", () => {
     expect(triples(`<ul className="list"><p className="part" /><p className="card" /></ul>`)).toEqual([]);
   });
 
+  it("设置窗的桌面和两张纸是底；纸里再套三层照样报，别的对话框换步骤的那层不算纸", () => {
+    const styles = css(`${FRAMES} .k-settings-dialog, .k-dialog-swap { box-shadow: var(--dialog-edge) }`);
+    const inside = (outer: string, body: string) =>
+      new Layers(
+        styles,
+        tsx(
+          `<div className="${outer}"><div className="k-set-body"><div className="k-dialog-swap">${body}</div></div></div>`,
+        ),
+      ).tripleFrames();
+    const two = `<ul className="list"><li className="part" /></ul>`;
+    const three = `<ul className="list"><li className="part"><p className="card" /></li></ul>`;
+    expect(inside("k-settings-dialog", two)).toEqual([]);
+    expect(inside("k-settings-dialog", three)).toHaveLength(1);
+    const plain = `<div className="k-dialog"><div className="k-dialog-swap"><ul className="list" /></div></div>`;
+    expect(new Layers(styles, tsx(plain)).tripleFrames()).toHaveLength(1);
+  });
+
   it("跟着组件画出来的层走；渲染到别处的浮层另算", () => {
     const tree = jsxTree({
       "a.tsx": `export function Frame({ children, below }) {

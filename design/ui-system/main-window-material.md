@@ -20,16 +20,28 @@
 
 ### 纸里的画板与凹槽
 
-纸里最多再分两层，都不加投影（`--sheet-lift` 只属于桌面上的三张纸）：
+纸里最多再分两层，都不加投影（`--sheet-lift` 只属于桌面上的纸）：
 
 1. **画板**：`--bg` 底、1 px `--line` 描边、圆角 `--r`、内边距 8。用在“正在操作的那一块”，如参考组侧栏顶上桌面上那组的活动卡片。
 2. **凹槽**：画板里退居二线的内容放进 `--sunken` 底、0.5 px `--line` 内描边、圆角 `--r-s`、内边距 6 的凹槽，如活动卡片里已关闭的成员。
 
 画板里的格子、缩略图仍是中性灰 `--card`，不染米黄或夜紫，免得画师看错参考图的颜色。
 
+### 设置窗里的两张纸
+
+设置窗和主窗口同一种分层：外框是桌面，导航与右栏是放在上面的两张纸。
+
+- **同色**：两张纸都是 `--surface`，导航不另外压深。分开它们的是纸缘和中间露出的桌面，不是颜色，也不画分隔线。
+- **纸缘**：和窗口的纸写在同一处（`src/shell/frame.css`），上沿亮边同为 `--sheet-top`；边与投影用 `--sheet-lift-dialog`，日间与 `--sheet-lift` 相同，夜间投影轻两成，免得中缝与底边像一道黑槽。不另加亮边。
+- **桌面**：外框底色 `--desk`，外面一圈 1 px `--pop-edge`。四周与中缝同宽，露出 8 px（`--sheet-gap`）；视口不超过 480 px 时收到 4。
+- **圆角**：外侧的角与外框同心，是 `--r-2xl` 减去露出的桌面；中缝两边的角同窗口的纸，用 `--r`。
+- 读取设置时也是这两张纸，见 [组件](components.md#设置)。
+
+护栏在 `src/shell/windowSheets.styles.test.ts`。其余对话框仍是一张整纸。
+
 ### 订阅页画布上的卡片
 
-订阅页主区没有顶栏，墙直接铺在主区那张纸里；墙上浮着的卡片不是桌面上的纸，不用 `--sheet-lift` 与 `--sheet-top`（`src/shell/windowSheets.styles.test.ts` 只许 `frame.css` 写这两个令牌）。
+订阅页主区没有顶栏，墙直接铺在主区那张纸里；墙上浮着的卡片不是桌面上的纸，不用 `--sheet-lift`、`--sheet-lift-dialog` 与 `--sheet-top`（`src/shell/windowSheets.styles.test.ts` 只许 `frame.css` 写这几个令牌）。
 
 - **单画师页的卷首名片**（`ArtistHeroCard`，`.pw-artist-hero`）：从顶行下沿 `--pw-top` 起，没有另加的上外边距；宽档高 68 px（内边距 12 + 44 px 头像），左右离主区 16 px，下面离墙 12 px，主区窄于 360 px 时左右与下面都收到 8。底色 `--canvas-card`，圆角 `--r`，投影 `--hero-lift`（与已订阅画师卡同一档 `--canvas-card-lift`），静止不浮起。
 - 名片上放头像、名字、插画 / 漫画、订阅、关注、在 pixiv 打开与“⋯”；返回画师名录在左上的岛与 Dock 的返回格里，名片上不放。
@@ -123,6 +135,7 @@
 | 令牌 | 用在哪里 |
 | --- | --- |
 | `--desk`、`--sheet-gap`、`--sheet-main`、`--sheet-lift`、`--sheet-top` | 桌面与纸 |
+| `--sheet-lift-dialog` | 设置窗里的两张纸 |
 | `--well-floor`、`--well-inset`、`--well-inset-hover`、`--well-focus` | 槽 |
 | `--row-press` | 侧栏的行按下 |
 | `--crease`、`--crease-edge` | 子文件夹的折痕 |
