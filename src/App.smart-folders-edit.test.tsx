@@ -20,7 +20,7 @@ import {
   wallQuery,
 } from "./App.smart-folders.fixtures";
 import type { SearchInput } from "./bindings/SearchInput";
-import { chooseOption, optionNames } from "./test/select";
+import { pickerNames, pickOption } from "./test/picker";
 
 vi.mock("./state/smartFolders", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./state/smartFolders")>()),
@@ -183,10 +183,23 @@ describe("编辑条件", () => {
     });
     render(<App />);
     const dialog = await edit("旧图");
-    expect(within(dialog).getByRole<HTMLInputElement>("radio", { name: "范围不可用" }).checked).toBe(true);
+    // 失效范围是一枚提醒胶囊，不是单选；预览处只说先重选，不查整个图库。
+    expect(within(dialog).queryAllByRole("radio")).toEqual([]);
+    expect(
+      within(dialog)
+        .getByRole("button", { name: /原文件夹已删除/ })
+        .getAttribute("aria-haspopup"),
+    ).toBe("listbox");
+    within(dialog).getByText("原来的来源文件夹已被删除，请先重新选择收图范围");
     expect(dialog.querySelector(".smart-folder-outcome")).toBeNull();
-    fireEvent.click(within(dialog).getByRole("radio", { name: /整个图库/ }));
-    await within(dialog).findByText("整个图库 2 → 2 张");
+    fireEvent.click(within(dialog).getByRole("button", { name: "改用整个图库" }));
+    await within(dialog).findByText("原 2 张 → 现 2 张");
+    // 原范围已经没有了：修好后不再并排一格坏掉的范围，只剩整个图库的胶囊。
+    expect(
+      within(dialog)
+        .getByRole("button", { name: /^整个图库/ })
+        .getAttribute("aria-haspopup"),
+    ).toBe("listbox");
     fireEvent.click(dialogParts(dialog).confirm);
     await waitFor(() =>
       expect(fake.calls("edit_smart_folder")[0]?.args.edit).toMatchObject({ scope: { kind: "library" } }),
@@ -201,7 +214,8 @@ describe("编辑条件", () => {
     expect(name.value).toBe("竖版");
     await waitFor(() => expect(place.textContent).toBe("横图"));
     expect(dialogChips()).toEqual(["“竖”"]);
-    await within(dialog).findByText("「横图」中有 2 张符合");
+    await within(dialog).findByText("当前符合 2 张");
+    within(dialog).getByText("之后「横图」内的新图会自动收进来");
     expect(wallQuery(fake).scope).toEqual({ kind: "library", libraryId: "L1", scope: { kind: "all" } });
     expect(chips()).toEqual([]);
   });
@@ -213,12 +227,12 @@ describe("编辑条件", () => {
     });
     render(<App />);
     const dialog = await edit("竖版");
-    await within(dialog).findByText("「横图」中有 3 张符合");
+    await within(dialog).findByText("当前符合 3 张");
     const { name, place, write, confirm } = dialogParts(dialog);
     write("少女");
-    await within(dialog).findByText("「横图」中 3 → 1 张");
+    await within(dialog).findByText("原 3 张 → 现 1 张");
     fireEvent.change(name, { target: { value: "竖版少女" } });
-    await chooseOption(place, "人物");
+    await pickOption(place, "人物");
     expect(fake.calls("edit_smart_folder")).toEqual([]);
     const wall = wallQuery(fake).scope;
     fireEvent.click(confirm);
@@ -245,7 +259,7 @@ describe("编辑条件", () => {
     render(<App />);
     const { place } = dialogParts(await edit("横图"));
     await waitFor(() => expect(place.textContent).toBe("甲库"));
-    expect(await optionNames(place)).toEqual(["甲库", "人物", "发型", "参考", "发型", "坏引用"]);
+    expect(await pickerNames(place)).toEqual(["甲库", "人物", "发型", "参考", "发型", "坏引用"]);
   });
 
   it("清空条件后不能保存，名称还是原来的；取消不写", async () => {

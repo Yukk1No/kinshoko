@@ -1,0 +1,195 @@
+/* 纸感层的两个共用原语（design/ui-system/components.md「分段控件」「选择浮层」）：
+   SegmentedControl（src/ui/SegmentedControl.tsx）与 PickerPopover（src/ui/PickerPopover.tsx）。
+   数值只取令牌：三层纸感表面 --paper-0/1/2、同心圆角 --r-ctl / --r-ctl-in、浮层 --r / --picker-pad。 */
+
+/* ---- 紧凑分段滑块：浅暖灰无框底槽 10，内边距 3，滑块 7（10 − 3，同心） ---- */
+.k-seg.is-paper {
+  display: inline-flex;
+  max-width: 100%;
+  padding: 3px;
+  gap: 0;
+  border-radius: var(--r-ctl);
+  background: var(--seg-track);
+  box-shadow: none;
+}
+.k-seg.is-paper > .k-seg-thumb {
+  border-radius: var(--r-ctl-in);
+  background: var(--paper-2);
+  box-shadow: var(--seg-lift);
+}
+.k-seg.is-paper > .k-seg-item {
+  flex: 0 1 auto;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: var(--r-ctl-in);
+  cursor: pointer;
+  outline: 0;
+}
+.k-seg.is-paper > .k-seg-item:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+.k-seg.is-paper > .k-seg-item[data-checked] {
+  color: var(--ink);
+}
+.k-seg.is-paper > .k-seg-item > svg {
+  color: var(--ink-3);
+}
+.k-seg.is-paper > .k-seg-item[data-checked] > svg {
+  color: var(--accent-strong);
+}
+/* 长文件夹名在段里省略（.k-name），张数完整 */
+.k-seg.is-paper .k-seg-label {
+  max-width: 140px;
+}
+.k-seg-count {
+  flex: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 选择浮层：外圆角 12，内边距 5，行 7（12 − 5，同心）；限高 min(360px, 60vh)，四边离窗口 12 ---- */
+.k-popup.k-picker {
+  display: flex;
+  flex-direction: column;
+  width: clamp(220px, var(--anchor-width, 0px), 272px);
+  max-height: min(360px, 60vh, var(--available-height, 360px));
+  padding: var(--picker-pad);
+}
+/* 查找框不滚：无框，只在底下压一条内缩细线 */
+.k-picker-search {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  margin: 0 0 4px;
+  padding: 0 8px;
+  border-radius: var(--r-ctl-in);
+  background: var(--seg-track);
+  color: var(--ink-3);
+}
+.k-picker-search > input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+}
+.k-picker-search > input::placeholder {
+  color: var(--ink-2);
+  opacity: 1;
+}
+.k-picker-scroll {
+  flex: 1 1 auto;
+}
+.k-scroll[data-lane="menu"].k-picker-scroll {
+  --k-bar-reach: var(--picker-pad);
+}
+.k-picker-list {
+  display: flex;
+  flex-direction: column;
+  outline: 0;
+}
+/* 一行：勾 16 | 缩进 | 图标 16 | 名称（单行省略）| 张数（右对齐等宽） */
+.k-picker-row {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 0 10px 0 6px;
+  border-radius: var(--r-ctl-in);
+  color: var(--ink);
+  cursor: pointer;
+  user-select: none;
+}
+.k-picker-row[data-highlighted],
+.k-picker-row.is-hoverable:hover:not([aria-disabled="true"]) {
+  background: var(--hover);
+}
+/* 去处名单：指针经过只出底色，回车的目标另画一圈内焦点环，滚到首末行也看得到 */
+.k-picker-row.is-hoverable[data-highlighted] {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+.k-picker-row[aria-disabled="true"] {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+.k-picker-check {
+  display: inline-flex;
+  flex: none;
+  width: 16px;
+  justify-content: center;
+  color: var(--accent-strong);
+}
+/* 缩进与引导线：每层 16 px，线落在上一层图标的中线上 */
+.k-picker-icon {
+  display: inline-flex;
+  flex: none;
+  margin-left: calc(var(--depth, 0) * 16px);
+  color: var(--ink-3);
+}
+.k-picker-row:is([aria-selected="true"], [data-highlighted]) .k-picker-icon {
+  color: var(--ink-2);
+}
+.k-picker-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: calc(6px + 16px + 8px + 8px);
+  width: calc(var(--depth, 0) * 16px);
+  background: repeating-linear-gradient(to right, var(--tree-guide) 0 1px, transparent 1px 16px);
+  pointer-events: none;
+}
+.k-picker-label {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.k-picker-name {
+  flex: 0 1 auto;
+}
+.k-picker-row[aria-selected="true"] .k-picker-name {
+  font-weight: 500;
+}
+.k-picker-path {
+  flex: 0 1000 auto;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.k-picker-count {
+  flex: none;
+  margin-left: auto;
+  padding-left: 16px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.k-picker-sep {
+  flex: none;
+  height: 1px;
+  margin: 4px 8px;
+  background: var(--paper-rule);
+}
+.k-picker-empty {
+  padding: 8px 10px;
+  color: var(--ink-2);
+}
+.k-picker-note {
+  flex: none;
+  margin: 4px 0 0;
+  padding: 6px 10px 4px;
+  border-top: 1px solid var(--paper-rule);
+}

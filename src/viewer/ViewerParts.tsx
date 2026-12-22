@@ -7,7 +7,17 @@ import { useBackendMirror } from "../ipc/useBackendMirror";
 import { VIEWER_BACKGROUND_KEY, type ViewerBackground, viewerBackgroundMirror } from "../state/settings";
 import { cachedViewerBackground, rememberViewerBackground } from "./background";
 import { FlipHorizontal2 } from "lucide-react";
-import { Copy, Crop as CropIcon, FolderSearch, PanelRight, Palette, Pin, Scan, Trash } from "kubai-icons-react/line";
+import {
+  Contrast,
+  Copy,
+  Crop as CropIcon,
+  FolderSearch,
+  PanelRight,
+  Palette,
+  Pin,
+  Scan,
+  Trash,
+} from "kubai-icons-react/line";
 import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuRadioItem, MenuSeparator, MenuSubmenu } from "../ui/Menu";
 import type { DockItem } from "../ui/Dock";
 import type { CSSProperties } from "react";
@@ -313,7 +323,6 @@ export function ViewerMenu({
         inspectorOpen={inspectorOpen}
         onToggleInspector={onToggleInspector}
       />
-      <MenuSeparator />
       <MenuItem icon={<FolderSearch size={14} strokeWidth={1.75} trigger="parent" />} onClick={reveal}>
         {t("common:image.reveal")}
       </MenuItem>
@@ -363,11 +372,21 @@ export function ViewerViewMenuItems({
       <MenuItem icon={<OneToOne size={14} />} kbd="1" onClick={() => reset("pixels")}>
         {t("originalPixels")}
       </MenuItem>
-      <MenuCheckboxItem checked={flipped} onCheckedChange={() => onToggleFlip?.()} kbd="H">
+      <MenuCheckboxItem
+        icon={<FlipHorizontal2 size={14} strokeWidth={1.75} aria-hidden="true" />}
+        checked={flipped}
+        onCheckedChange={() => onToggleFlip?.()}
+        kbd="H"
+      >
         {t("tools.flipHorizontal")}
       </MenuCheckboxItem>
       {onToggleGrayscale && (
-        <MenuCheckboxItem checked={grayscale} onCheckedChange={onToggleGrayscale} kbd="G">
+        <MenuCheckboxItem
+          icon={<Contrast size={14} strokeWidth={1.75} trigger="parent" />}
+          checked={grayscale}
+          onCheckedChange={onToggleGrayscale}
+          kbd="G"
+        >
           {t("tools.grayscale")}
         </MenuCheckboxItem>
       )}
@@ -384,7 +403,12 @@ export function ViewerViewMenuItems({
           ))}
         </Menu.RadioGroup>
       </MenuSubmenu>
-      <MenuCheckboxItem checked={inspectorOpen} onCheckedChange={() => onToggleInspector?.()} kbd="I">
+      <MenuCheckboxItem
+        icon={<PanelRight size={14} strokeWidth={1.75} trigger="parent" />}
+        checked={inspectorOpen}
+        onCheckedChange={() => onToggleInspector?.()}
+        kbd="I"
+      >
         {t("menu.inspector")}
       </MenuCheckboxItem>
     </>

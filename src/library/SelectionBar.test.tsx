@@ -69,7 +69,8 @@ function renderBar(scope: BrowseScope = { kind: "all" }, onClear = vi.fn(), ids 
   return { onClear, bar: screen.getByRole("toolbar", { name: "已选参考图操作" }) };
 }
 
-const destinations = ["眼睛", "人物", "雨天"].map((name, index) => ({
+// 四支各带一个同名子文件夹，共 8 行：满 8 行时选择浮层顶上出现查找框。
+const destinations = ["眼睛", "人物", "雨天", "草图"].map((name, index) => ({
   id: "root-" + index,
   name,
   count: 0,
@@ -92,17 +93,19 @@ describe("多选加入文件夹", () => {
     const { trigger, input, edits } = await openPicker();
     fireEvent.change(input, { target: { value: "练习" } });
     const rows = screen.getAllByRole("option");
-    expect(rows.map((row) => row.textContent)).toEqual(["眼睛 / 练习", "人物 / 练习", "雨天 / 练习"]);
+    // 查找时不缩进，名称后面写上级路径；悬停提示是完整路径。
+    expect(rows.map((row) => row.title)).toEqual(["眼睛 / 练习", "人物 / 练习", "雨天 / 练习", "草图 / 练习"]);
+    expect(rows.map((row) => row.textContent)).toEqual(["练习眼睛0", "练习人物0", "练习雨天0", "练习草图0"]);
     fireEvent.mouseMove(rows[0]);
     fireEvent.keyDown(input, { key: "Enter" });
     expect(input.hasAttribute("aria-activedescendant")).toBe(false);
     expect(edits).toHaveLength(0);
     fireEvent.keyDown(input, { key: "End" });
-    expect(input.getAttribute("aria-activedescendant")).toBe(rows[2].id);
+    expect(input.getAttribute("aria-activedescendant")).toBe(rows[3].id);
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() =>
       expect(edits).toEqual([
-        { libraryId: "L1", ids: ["a", "b"], edits: [{ kind: "addToFolder", folderId: "child-2" }] },
+        { libraryId: "L1", ids: ["a", "b"], edits: [{ kind: "addToFolder", folderId: "child-3" }] },
       ]),
     );
     expect(document.activeElement).toBe(trigger);

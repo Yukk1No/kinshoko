@@ -127,7 +127,7 @@ describe("查看器右键菜单（#114）", () => {
     expect(backend.calls("pin_reference")[0].args.crop).toEqual({ x: 250, y: 0, width: 300, height: 600 });
   });
 
-  it("菜单项与 #102 表一致：危险项置底红字，三条分隔线", async () => {
+  it("菜单项与 #102 表一致：危险项置底红字，两条分隔线（“在资源管理器中显示”并进查看一组，不成孤岛）", async () => {
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} onTrash={() => {}} />);
     const menu = await openMenu();
     expect(rows(menu)).toEqual([
@@ -143,7 +143,7 @@ describe("查看器右键菜单（#114）", () => {
       "在资源管理器中显示",
       "移到回收站",
     ]);
-    expect(within(menu).getAllByRole("separator")).toHaveLength(3);
+    expect(within(menu).getAllByRole("separator")).toHaveLength(2);
     const danger = within(menu)
       .getAllByRole("menuitem")
       .filter((item) => item.className.includes("is-danger"));
@@ -154,7 +154,7 @@ describe("查看器右键菜单（#114）", () => {
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
     const menu = await openMenu();
     expect(rows(menu).at(-1)).toBe("在资源管理器中显示");
-    expect(within(menu).getAllByRole("separator")).toHaveLength(2);
+    expect(within(menu).getAllByRole("separator")).toHaveLength(1);
   });
 
   it("复制图片与在资源管理器中显示作用于正在看的这张；失败时说明原因", async () => {

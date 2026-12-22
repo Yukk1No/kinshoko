@@ -161,12 +161,14 @@ it("单张：各项调用对应的动作", () => {
   expect(third.a.edit).toHaveBeenCalledWith([one], [{ kind: "delete" }], true);
 });
 
-it("多张：钉住 N 张、复制禁用并提示一次只能复制一张，回收站项带张数", () => {
+it("多张：钉住 N 张、复制禁用（原因只在悬停时出现，不撑宽菜单），回收站项带张数", () => {
   const cards = [card("1"), card("2"), card("3")];
   const { menu, rows, a } = show({ kind: "cards", cards, point });
-  expect(rows()).toEqual(["钉住 3 张P", "复制一次只能复制一张", "加入参考组", "内容分级", "移到回收站（3 张）Del"]);
+  expect(rows()).toEqual(["钉住 3 张P", "复制", "加入参考组", "内容分级", "移到回收站（3 张）Del"]);
   const copy = within(menu).getByRole("menuitem", { name: /复制/ });
   expect(copy.getAttribute("aria-disabled")).toBe("true");
+  expect(copy.title).toBe("一次只能复制一张");
+  expect(copy.querySelector(".k-item-meta")).toBeNull();
   fireEvent.click(copy);
   fireEvent.click(within(menu).getByRole("menuitem", { name: /钉住 3 张/ }));
   expect(a.pin).toHaveBeenCalledWith(cards, point);
@@ -278,4 +280,48 @@ it("空白处：给出「叠放图集」开关时多出一项勾选，点它切�
   expect(item.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(item);
   expect(toggle).toHaveBeenCalled();
+});
+
+/** 一层菜单里的行（菜单项、勾选项、子菜单入口）与分隔线，按出现的顺序。 */
+function levelRows(menu: HTMLElement) {
+  return [...menu.querySelectorAll<HTMLElement>(".k-menu-list > *, .k-menu-list > [role=group] > *")].filter((el) =>
+    el.matches("[role^=menuitem], [role=separator]"),
+  );
+}
+
+// 右键菜单的模具（design/ui-system/components.md「菜单」）：三列扫描标尺、没有孤岛、禁用项不写长句。
+it.each([
+  ["单张", { kind: "cards", cards: [card("1")], point } as WallMenuTarget],
+  ["多张", { kind: "cards", cards: [card("1"), card("2")], point } as WallMenuTarget],
+  ["空白处", { kind: "blank", point } as WallMenuTarget],
+])("%s：有图标就全员齐配；分隔线之间不夹单独一项；禁用项没有行尾说明", (_, target) => {
+  render(
+    <ContextMenu.Root open>
+      <MenuPopup label="图片墙菜单">
+        <WallMenu
+          target={target}
+          scope={{ kind: "all" }}
+          density={240}
+          actions={actions()}
+          inspectorOpen={false}
+          onToggleInspector={() => {}}
+          stackSets={{ on: false, toggle: () => {} }}
+        />
+      </MenuPopup>
+    </ContextMenu.Root>,
+  );
+  const rows = levelRows(screen.getByRole("menu"));
+  const items = rows.filter((row) => row.getAttribute("role") !== "separator");
+  const withIcon = items.filter((row) => row.querySelector(".k-item-ind svg"));
+  expect(withIcon.length === 0 || withIcon.length === items.length, "左槽图标缺了一颗").toBe(true);
+  const runs = rows
+    .map((row) => (row.getAttribute("role") === "separator" ? "|" : "x"))
+    .join("")
+    .split("|");
+  expect(
+    runs.slice(1, -1).filter((run) => run.length === 1),
+    "两条分隔线夹着单独一项",
+  ).toEqual([]);
+  for (const row of items.filter((r) => r.getAttribute("aria-disabled") === "true"))
+    expect(row.querySelector(".k-item-meta")).toBeNull();
 });

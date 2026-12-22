@@ -25,6 +25,7 @@ const EXPECTED: Record<string, string> = {
   "./ui/row.css": "ui",
   "./ui/text-select.css": "ui",
   "./ui/scroll-area.css": "ui",
+  "./ui/paper-controls.css": "ui",
   "./shell/rail.css": "layout",
   "./shell/page-swap.css": "layout",
   "./shell/seal-fx.css": "layout",

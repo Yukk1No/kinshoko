@@ -60,6 +60,10 @@ const ALLOWED: Record<string, string> = {
   ".desk-groups-toggle .sidebar-count": "参考组侧栏段标题的计数，同 .k-row .sidebar-count",
   ".desk-group-day-head": "成员区按天分段的日期读数",
   ".desk-shelf-toggle, .desk-shelf-title": "活动卡片里“已关闭 N”的折叠按钮与区头",
+  ".k-seg-count": "分段里的张数读数",
+  ".k-picker-count": "选择浮层行尾的张数读数",
+  ".k-picker-path": "选择浮层查找时名称后面的上级路径",
+  ".smart-folder-trigger-count": "收图范围胶囊里的张数读数",
 };
 
 function typeRoleRules(css: string): string[] {

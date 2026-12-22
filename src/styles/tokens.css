@@ -23,6 +23,26 @@
   --ink-3: light-dark(#76718c, #9890a8); /* icons only */
   --line: light-dark(#e3daca, #353249);
   --line-2: light-dark(#d4c9b5, #45415c);
+  /* 三层纸感表面（design/ui-system/tokens.md「纸感表面」）：0 是对话框与浮层的纸，1 是无外框的浅暖沙分组面（工作台、分段槽），
+     2 是聚焦控件面（输入框、分段的浮起滑块）。夜间一层比一层亮，按同样顺序叠。 */
+  --paper-0: var(--surface);
+  --paper-1: light-dark(#f4efe6, #2d2a41);
+  --paper-2: light-dark(#ffffff, #34314b);
+  /* 纸感层里的细线：浮层与控件的精密外轮廓、分组面里的内缩分隔线 */
+  --pop-edge: light-dark(rgba(45, 38, 32, 0.1), rgba(244, 236, 220, 0.1));
+  --paper-rule: light-dark(rgba(45, 38, 32, 0.07), rgba(244, 236, 220, 0.07));
+  /* 分段槽（在 --paper-1 上再压一档的浅暖灰）与它上面浮起的滑块投影 */
+  --seg-track: light-dark(rgba(45, 38, 32, 0.06), rgba(0, 0, 0, 0.22));
+  --seg-lift:
+    0 1px 2px light-dark(rgba(35, 25, 18, 0.08), rgba(0, 0, 0, 0.36)),
+    0 0 0 0.5px light-dark(rgba(35, 25, 18, 0.06), rgba(244, 236, 220, 0.08));
+  /* 纸感层的输入框（--paper-2 底）：平时一圈精密细线，聚焦时细线换成强调色淡线，外加 3 px 温暖微光；不画黑色双线框。 */
+  --paper-field: inset 0 0 0 1px var(--pop-edge);
+  --paper-field-focus:
+    inset 0 0 0 1px light-dark(rgba(224, 118, 143, 0.6), rgba(227, 179, 79, 0.6)),
+    0 0 0 3px light-dark(rgba(224, 118, 143, 0.16), rgba(227, 179, 79, 0.16));
+  /* 树形选择里的竖向引导线 */
+  --tree-guide: light-dark(rgba(45, 38, 32, 0.1), rgba(244, 236, 220, 0.1));
   --accent: light-dark(#e0768f, #e3b34f); /* sakura: selection, focus, indicator; never carries text */
   --accent-strong: light-dark(#a63a55, #e9c26e); /* accent as text */
   --accent-soft: light-dark(rgba(224, 118, 143, 0.14), rgba(227, 179, 79, 0.16));
@@ -90,7 +110,7 @@
     inset 0 1px 0 light-dark(rgba(43, 39, 71, 0.06), rgba(0, 0, 0, 0.3)),
     inset 0 2px 3px -1px light-dark(rgba(43, 39, 71, 0.1), rgba(0, 0, 0, 0.5)),
     inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.55), rgba(244, 236, 220, 0.5)),
-    0 0 0 3px light-dark(rgba(43, 39, 71, 0.08), rgba(244, 236, 220, 0.08));
+    0 0 0 3px light-dark(rgba(224, 118, 143, 0.16), rgba(227, 179, 79, 0.16));
   /* the wordmark's gold star, the same in both themes */
   --star: #e3b34f;
   /* 安全模式遮蔽的墨色 */
@@ -98,10 +118,12 @@
   /* shadows and the dialog overlay take ink purple, not black; only things that float get one */
   --shadow-raise: 0 1px 2px light-dark(rgba(43, 39, 71, 0.08), rgba(0, 0, 0, 0.4));
   /* 夜间没有近处那一层，那一层夜间透明 */
-  --shadow-pop:
-    0 0 0 1px light-dark(rgba(43, 39, 71, 0.06), rgba(244, 236, 220, 0.08)),
-    0 2px 4px light-dark(rgba(43, 39, 71, 0.06), transparent),
-    0 12px 32px light-dark(rgba(43, 39, 71, 0.14), rgba(0, 0, 0, 0.45));
+  /* 浮起的双层柔和投影（design/ui-system/tokens.md「纸感表面」）：近处一层收紧、远处一层铺开。
+     .k-popup 自己有 1 px --pop-edge 描边，只取 --shadow-float；没有描边的浮起物（提示、浮卡）取 --shadow-pop，前面多一圈同色细环。 */
+  --shadow-float:
+    0 4px 12px -2px light-dark(rgba(43, 39, 71, 0.08), rgba(0, 0, 0, 0.32)),
+    0 14px 32px -4px light-dark(rgba(43, 39, 71, 0.13), rgba(0, 0, 0, 0.46));
+  --shadow-pop: 0 0 0 1px var(--pop-edge), var(--shadow-float);
   --shadow-dialog: 0 24px 64px light-dark(rgba(30, 28, 44, 0.3), rgba(0, 0, 0, 0.55));
   /* a frosted toast: a hairline, a near drop, a far drop pulled in, and a lit top edge */
   --shadow-toast:
@@ -141,6 +163,12 @@
   --r-xl: 20px;
   --r-2xl: 32px;
   --r-pill: 999px;
+  /* 纸感层的同心圆角阶梯（design/ui-system/scales.md「圆角」）：分组面 14 → 控件与分段槽 10 → 槽里的滑块 7（10 − 3）；
+     选择浮层外圆角取 --r（12），内边距 5，行 7（12 − 5）。 */
+  --r-group: 14px;
+  --r-ctl: 10px;
+  --r-ctl-in: 7px;
+  --picker-pad: 5px;
   --spring: cubic-bezier(0.2, 0.9, 0.25, 1.05);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   --t-fast: 120ms;
