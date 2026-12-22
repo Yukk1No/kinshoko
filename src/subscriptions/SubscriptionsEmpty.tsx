@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { LoaderCircle, Rss } from "kubai-icons-react/line";
 import type { accountActions } from "./accountActions";
 import { EmptyState } from "../ui/EmptyState";
-import { WinCtrls } from "../ui/WinCtrls";
+import { WindowIsland } from "./WindowIsland";
 
 type Props = {
   signingIn: boolean;
@@ -18,9 +18,7 @@ export function SubscriptionsEmpty({ signingIn, actions, setFirstRun }: Props) {
     <>
       {/* 与登录后的订阅页同一套零顶栏：透明拖窗带，右上浮标里是窗口按钮。 */}
       <div className="pw-dragband" data-tauri-drag-region />
-      <div className="pw-window-island">
-        <WinCtrls />
-      </div>
+      <WindowIsland />
       <EmptyState
         size="page"
         headingAs="h1"

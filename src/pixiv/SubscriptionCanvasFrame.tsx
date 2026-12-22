@@ -1,9 +1,9 @@
-import { type CSSProperties, type ReactNode, type Ref, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { PanelRight } from "kubai-icons-react/line";
 import { PageFrame } from "../ui/PageFrame";
 import type { TopFit } from "./compass/CompassTop";
-import { WinCtrls } from "../ui/WinCtrls";
+import { WindowIsland } from "../subscriptions/WindowIsland";
 import { usePixivInspectorContext } from "./PixivInspector";
 
 /** 各去处里滚动的那一层；藏起来的去处（`data-away`）不算。 */
@@ -35,7 +35,9 @@ export function SubscriptionCanvasFrame({
 }) {
   const page = useRef<HTMLDivElement>(null);
   const corner = useRef<HTMLDivElement>(null);
-  const inspectorOpen = usePixivInspectorContext()?.open ?? false;
+  const { t } = useTranslation("workspace");
+  const inspector = usePixivInspectorContext();
+  const inspectorOpen = inspector?.open ?? false;
   const [box, setBox] = useState({ width: 0, corner: 0 });
   const [scrolled, setScrolled] = useState(false);
 
@@ -85,7 +87,19 @@ export function SubscriptionCanvasFrame({
           {left}
         </div>
       )}
-      {!inspectorOpen && <WindowIsland ref={corner} viewerOpen={viewerOpen} />}
+      {!inspectorOpen && (
+        <WindowIsland ref={corner} viewerOpen={viewerOpen}>
+          <button
+            type="button"
+            className="k-icon-btn"
+            aria-label={t("inspector.title")}
+            aria-pressed={false}
+            onClick={inspector?.toggle}
+          >
+            <PanelRight size={18} strokeWidth={1.75} trigger="parent" />
+          </button>
+        </WindowIsland>
+      )}
       {children}
     </PageFrame>
   );
@@ -95,30 +109,4 @@ export function SubscriptionCanvasFrame({
 export function fitFor(width: number): TopFit {
   if (width <= 0 || width >= 400) return "wide";
   return width < 360 ? "narrow" : "compact";
-}
-
-/** 右上的角岛：详情开关；查看器没开时兼作窗口按钮宿主。查看器开着时让开。 */
-function WindowIsland({ viewerOpen, ref }: { viewerOpen: boolean; ref: Ref<HTMLDivElement> }) {
-  const { t } = useTranslation(["workspace", "subscriptions"]);
-  const inspector = usePixivInspectorContext();
-  return (
-    <div
-      ref={ref}
-      className="pw-top-island pw-corner-island"
-      data-away={viewerOpen || undefined}
-      aria-hidden={viewerOpen || undefined}
-      inert={viewerOpen}
-    >
-      <button
-        type="button"
-        className="k-icon-btn"
-        aria-label={t("workspace:inspector.title")}
-        aria-pressed={false}
-        onClick={inspector?.toggle}
-      >
-        <PanelRight size={18} strokeWidth={1.75} trigger="parent" />
-      </button>
-      {!viewerOpen && <WinCtrls />}
-    </div>
-  );
 }
