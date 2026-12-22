@@ -48,6 +48,7 @@ const EXPECTED: Record<string, string> = {
   "./library/import.css": "feature",
   "./library/legacy-name-migration.css": "feature",
   "./library/smart-folders.css": "feature",
+  "./library/smart-folder-dialog.css": "feature",
   "./wall/wall-floats.css": "feature",
   "./shell/inspector.css": "feature",
   "./shell/welcome.css": "feature",

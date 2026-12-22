@@ -102,7 +102,7 @@ export function ShareExportDialog({
     void cancelSharePackage(operation).catch(() => {});
   };
   const percent = progress && progress.totalBytes > 0 ? percentOf(progress.doneBytes, progress.totalBytes) : 0;
-  // 用到备注或来源链接的智能文件夹，取消对应的勾选后整个不带（连同下面各级）。
+  // 用到备注或来源链接的智能文件夹，取消对应的勾选后整个不带（包括通过范围引用它们的行）。
   const smartFoldersLeftOut = SMART_FOLDERS_VISIBLE
     ? (preview?.smartFolderNeeds ?? []).filter(
         (needs) => (needs.notes && !includeNotes) || (needs.sourceLinks && !includeSourceLinks),
@@ -161,7 +161,11 @@ export function ShareExportDialog({
         </CheckItem>
       </CheckList>
       {smartFoldersLeftOut > 0 && (
-        <p className="k-list-desc">{t("smartFoldersLeftOut", { count: smartFoldersLeftOut })}</p>
+        <p className="k-list-desc">
+          <span>{t("smartFoldersLeftOut", { count: smartFoldersLeftOut })}</span>
+          <br />
+          <span>{t("smartFoldersPromoted")}</span>
+        </p>
       )}
       {busy && (
         <div className="k-field" role="group" aria-label={t("progress")}>

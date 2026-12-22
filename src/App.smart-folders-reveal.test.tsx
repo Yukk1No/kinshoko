@@ -1,18 +1,18 @@
 // 存好的智能文件夹在侧栏里滚到看得见（#1210）：它所在的分支刚展开时高度从 0 长开，长完要再滚一次。
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { App } from "./App";
 import { lastQuery } from "./App.folder-directory.fixtures";
 import {
-  boxConditions,
+  dialogParts,
   openL1,
+  saveAsDialog,
   smartApp,
   smartFolder,
   smartFolders,
   smartRow,
   textQuery,
-  type,
 } from "./App.smart-folders.fixtures";
 
 vi.mock("./state/smartFolders", async (importOriginal) => ({
@@ -47,14 +47,11 @@ it("存进没有下级的智能文件夹：新分支长开后再滚一次，新�
   await openL1();
   fireEvent.click(await smartRow("坏引用"));
   await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ kind: "smartFolder", id: "SF2" }));
-  await type("手");
-  await waitFor(() => expect(boxConditions(fake)).toHaveLength(1));
-  fireEvent.click(await screen.findByRole("button", { name: "存为智能文件夹" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "存为智能文件夹" }));
-  const field = await screen.findByRole("textbox", { name: "智能文件夹名称" });
+  const { name, confirm } = dialogParts(await saveAsDialog(fake));
+  await waitFor(() => expect(confirm.disabled).toBe(false));
   fake.setFolders([...smartFolders, smartFolder("SF9", "坏引用里的手", "SF2", 0, textQuery("手"))]);
-  fireEvent.change(field, { target: { value: "坏引用里的手" } });
-  fireEvent.keyDown(field, { key: "Enter" });
+  fireEvent.change(name, { target: { value: "坏引用里的手" } });
+  fireEvent.keyDown(name, { key: "Enter" });
 
   const row = await smartRow("坏引用里的手");
   await waitFor(() => expect(row.getAttribute("aria-current")).toBe("page"));

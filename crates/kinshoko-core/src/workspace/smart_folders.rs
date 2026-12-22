@@ -1,7 +1,7 @@
 //! Saved conditions are resolved against the same snapshot as ordinary search.
 
 use super::*;
-use crate::library::{Library, SmartFolder, SmartFolderReferenceKind};
+use crate::library::{Library, ScopePlans, SmartFolder, SmartFolderReferenceKind};
 use crate::search::TermInput;
 use jiff::ZonedDateTime;
 use std::collections::VecDeque;
@@ -101,10 +101,13 @@ impl Workspace {
         safe: bool,
     ) -> Result<(WorkspaceQuery, SmartFolderRead, SearchDay), CatalogError> {
         let version = library.provider_data_version()?;
-        let folders = library.smart_folders_in_catalog(&snapshot.catalog)?;
+        let (folders, plans) = library.smart_folders_in_catalog(&snapshot.catalog)?;
         let by_id = folders_by_id(&folders);
-        let saved = lineage(&by_id, id)?;
-        let inputs: Vec<_> = saved.into_iter().map(live_input).collect();
+        let saved = plans.chain(id)?;
+        let inputs: Vec<_> = saved
+            .into_iter()
+            .map(|id| live_input(by_id[id], &plans))
+            .collect();
         let now = (self.smart_folders.now)();
         let day = SearchDay::current(&now);
         let builtin = self.smart_folders.builtin();
@@ -183,11 +186,14 @@ impl Workspace {
         now: &ZonedDateTime,
         key: &CountsKey,
     ) -> Result<Vec<SmartFolderCount>, CatalogError> {
-        let folders = library.smart_folders_in_catalog(&snapshot.catalog)?;
+        let (folders, plans) = library.smart_folders_in_catalog(&snapshot.catalog)?;
         if folders.is_empty() {
             return Ok(Vec::new());
         }
-        let inputs: Vec<_> = folders.iter().map(live_input).collect();
+        let inputs: Vec<_> = folders
+            .iter()
+            .map(|folder| live_input(folder, &plans))
+            .collect();
         let builtin = self.smart_folders.builtin();
         let resolver =
             self.resolver(snapshot, catalog, &inputs, key.day.lang, key.safe, &builtin)?;
@@ -211,13 +217,13 @@ impl Workspace {
                 all += 1;
             }
         }
-        let by_id = folders_by_id(&folders);
         folders
             .iter()
             .map(|folder| {
-                let conditions = lineage(&by_id, &folder.id)?
+                let conditions = plans
+                    .chain(&folder.id)?
                     .into_iter()
-                    .flat_map(|ancestor| trees[ancestor.id.as_str()].conditions.iter().cloned())
+                    .flat_map(|ancestor| trees[ancestor].conditions.iter().cloned())
                     .collect();
                 let tree = ConditionTree { conditions };
                 let count = if tree.conditions.is_empty() {
@@ -243,25 +249,7 @@ fn folders_by_id(folders: &[SmartFolder]) -> BTreeMap<&str, &SmartFolder> {
         .collect()
 }
 
-fn lineage<'a>(
-    folders: &BTreeMap<&str, &'a SmartFolder>,
-    id: &str,
-) -> Result<Vec<&'a SmartFolder>, Error> {
-    let mut path = Vec::new();
-    let mut at = Some(id);
-    while let Some(id) = at {
-        if path.len() == folders.len() && !path.is_empty() {
-            return Err(Error::SmartFolderCycle);
-        }
-        let folder = *folders.get(id).ok_or(Error::UnknownSmartFolder)?;
-        path.push(folder);
-        at = folder.parent_id.as_deref();
-    }
-    path.reverse();
-    Ok(path)
-}
-
-fn live_input(folder: &SmartFolder) -> SearchInput {
+fn live_input(folder: &SmartFolder, plans: &ScopePlans) -> SearchInput {
     let mut input = folder.query.clone();
     for (condition, group) in input.conditions.iter_mut().enumerate() {
         let mut term = 0;
@@ -284,14 +272,8 @@ fn live_input(folder: &SmartFolder) -> SearchInput {
         });
     }
     // Prepend only after removing invalid terms, whose indices refer to the saved input.
-    if let Some(id) = &folder.folder_id {
-        input.conditions.insert(
-            0,
-            crate::search::ConditionInput {
-                any: vec![TermInput::Folder { id: id.clone() }],
-                negate: false,
-            },
-        );
+    if let Some(condition) = plans.restriction(&folder.id) {
+        input.conditions.insert(0, condition);
     }
     input
 }

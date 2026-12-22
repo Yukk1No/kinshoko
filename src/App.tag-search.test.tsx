@@ -262,6 +262,9 @@ describe("点作者以后返回（Item #176）", () => {
               parentId: null,
               folderId: null,
               ord: 0,
+              scope: { kind: "library" },
+              scopeBase: { kind: "library" },
+              editToken: "token",
               invalidReferences: [],
               query: {
                 conditions: [{ any: [{ kind: "text", text: "横", dismissed: [] }], negate: false }],
@@ -291,39 +294,6 @@ describe("点作者以后返回（Item #176）", () => {
     await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "smartFolder", libraryId: "L2", id: "SF1" }));
     expect(lastQuery(fake).conditions.conditions).toEqual([]);
     await waitFor(() => expect(tile("sha-target")?.getAttribute("aria-selected")).toBe("true"));
-  });
-
-  it("改条件时查找框里有文件夹：“返回”时文件夹仍按这个图库找", async () => {
-    const fake = app();
-    const query: SearchInput = { conditions: [{ any: [{ kind: "folder", id: "P" }], negate: false }], exact: false };
-    fake.on("smart_folders", (args) =>
-      args.libraryId === "L2"
-        ? [{ id: "SF1", name: "人物里", parentId: null, folderId: null, ord: 0, invalidReferences: [], query }]
-        : [],
-    );
-    fake.on("smart_folder_counts", () => [{ id: "SF1", count: 2 }]);
-    fake.on("convert_eagle_smart_folders", () => []);
-    render(<App />);
-    fireEvent.click((await screen.findAllByRole("button", { name: "甲库（2 张）" }))[1] as HTMLElement);
-    const row = await waitFor(() => {
-      const found = document.querySelector<HTMLElement>('button[data-folder-id="SF1"]');
-      if (!found) throw new Error("智能文件夹还没出来");
-      return found;
-    });
-    fireEvent.contextMenu(row);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "编辑条件" }));
-    const folderTerm = { kind: "folder", id: "P", libraryId: "L2" };
-    const firstTerms = () => (lastQuery(fake).conditions.conditions[0] as { any: unknown[] } | undefined)?.any;
-    await waitFor(() => expect(firstTerms()).toContainEqual(folderTerm));
-    await select("sha-target");
-    fireEvent.click(await find("作者：某画师"));
-    await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "all" }));
-
-    fireEvent.click(await back());
-    await waitFor(() =>
-      expect(lastQuery(fake).scope).toEqual({ kind: "library", libraryId: "L2", scope: { kind: "all" } }),
-    );
-    await waitFor(() => expect(firstTerms()).toContainEqual(folderTerm));
   });
 
   it("跳过去以后又改了查找：提示收起，不能再返回", async () => {

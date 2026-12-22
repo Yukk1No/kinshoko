@@ -1,7 +1,9 @@
 use super::*;
 use crate::approx::{ApproxRelation, PersonalApprox};
+use crate::library::SmartFolderScope;
 use crate::library::{
-    ContentRating, ImageEdit, ImportSource, SafeModeScope, TagEdit, TagNamespace, TagRef,
+    ContentRating, ImageEdit, ImportSource, SafeModeScope, SmartFolderEdit, TagEdit, TagNamespace,
+    TagRef,
 };
 use crate::search::ConditionInput;
 use crate::tag_catalog::{CatalogApproxEdit, CatalogCorrection, CatalogGroupEdit};
@@ -142,19 +144,25 @@ fn nested_scope_intersects_the_wall_and_counts_live_visible_images() {
     let descendants = TermInput::Folder { id: folder };
     let parent = a
         .create_smart_folder(
-            "Sky",
-            None,
-            None,
-            input(vec![sky.clone()]),
+            SmartFolderEdit {
+                name: "Sky".into(),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query: input(vec![sky.clone()]),
+            },
             inspection.clone(),
         )
         .unwrap();
     let child = a
         .create_smart_folder(
-            "Inside",
-            Some(&parent),
-            None,
-            input(vec![descendants.clone()]),
+            SmartFolderEdit {
+                name: "Inside".into(),
+                parent: Some(parent.clone()),
+                containing_folder_id: None,
+                scope: SmartFolderScope::SmartFolder { id: parent.clone() },
+                query: input(vec![descendants.clone()]),
+            },
             inspection.clone(),
         )
         .unwrap();
@@ -165,6 +173,17 @@ fn nested_scope_intersects_the_wall_and_counts_live_visible_images() {
         scope: BrowseScope::All,
     });
     let builtin = BuiltinApproxTable::default();
+    let raw = || {
+        rusqlite::Connection::open(a.info().root.join(crate::library::DB_FILE))
+            .unwrap()
+            .query_row(
+                "SELECT query FROM smart_folder WHERE id=?1",
+                [&child],
+                |r| r.get::<_, String>(0),
+            )
+            .unwrap()
+    };
+    let original = raw();
     for (safe, expected) in [(true, 1), (false, 2), (true, 1)] {
         ordinary.conditions = workspace
             .resolve(
@@ -198,6 +217,7 @@ fn nested_scope_intersects_the_wall_and_counts_live_visible_images() {
         assert_eq!(saved.total, expected);
         assert_eq!(ids(saved), ids(found));
     }
+    assert_eq!(original, raw());
     smart.stack_sets = true;
     let stacked = workspace
         .browse(&device, &mut catalog, &smart, false)
@@ -252,8 +272,19 @@ fn nested_scope_intersects_the_wall_and_counts_live_visible_images() {
             .image_id,
         visible
     );
-    a.update_smart_folder_query(&parent, SearchInput::default(), inspection)
-        .unwrap();
+    a.edit_smart_folder(
+        &parent,
+        edit_token(&a, &parent),
+        SmartFolderEdit {
+            name: "Sky".into(),
+            parent: None,
+            containing_folder_id: None,
+            scope: SmartFolderScope::Library,
+            query: SearchInput::default(),
+        },
+        inspection,
+    )
+    .unwrap();
     let updated = workspace
         .smart_folder_counts(&device, &mut catalog, &a.info().id, false)
         .unwrap();
@@ -298,22 +329,28 @@ fn group_and_personal_approximation_edits_refresh_saved_conditions() {
     let group = catalog.create_group("Fixture", None).unwrap();
     let grouped = library
         .create_smart_folder(
-            "Group",
-            None,
-            None,
-            input(vec![TermInput::Group { id: group.clone() }]),
+            SmartFolderEdit {
+                name: "Group".into(),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query: input(vec![TermInput::Group { id: group.clone() }]),
+            },
             inspection.clone(),
         )
         .unwrap();
     let approx = library
         .create_smart_folder(
-            "Tag",
-            None,
-            None,
-            input(vec![TermInput::Tag {
-                id: coat.clone(),
-                dismissed: vec![],
-            }]),
+            SmartFolderEdit {
+                name: "Tag".into(),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query: input(vec![TermInput::Tag {
+                    id: coat.clone(),
+                    dismissed: vec![],
+                }]),
+            },
             inspection,
         )
         .unwrap();
@@ -410,14 +447,17 @@ fn relative_date_rolls_over_on_the_next_browse_and_count() {
     let inspection = catalog.synchronize(&library).unwrap();
     let id = library
         .create_smart_folder(
-            "Today",
-            None,
-            None,
-            input(vec![TermInput::Collected {
-                after: None,
-                before: None,
-                within_days: Some(1),
-            }]),
+            SmartFolderEdit {
+                name: "Today".into(),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query: input(vec![TermInput::Collected {
+                    after: None,
+                    before: None,
+                    within_days: Some(1),
+                }]),
+            },
             inspection,
         )
         .unwrap();
@@ -466,54 +506,271 @@ fn relative_date_rolls_over_on_the_next_browse_and_count() {
 }
 
 #[test]
-fn folder_location_limits_descendants_and_moves_invalidate_counts() {
+fn explicit_scope_survives_moves() {
     let dir = tempfile::tempdir().unwrap();
     let mut device = DeviceLibraries::open(dir.path()).unwrap();
     let a = device.create(&dir.path().join("a"), "A").unwrap();
     let inside = import(&a, 1);
-    import(&a, 2);
+    let outside = import(&a, 2);
     let folder = a.create_folder("Parent", None).unwrap();
     let sub = a.create_folder("Sub", Some(&folder)).unwrap();
-    a.edit(&[inside], &[ImageEdit::AddToFolder { folder_id: sub }])
-        .unwrap();
+    a.edit(
+        std::slice::from_ref(&inside),
+        &[ImageEdit::AddToFolder { folder_id: sub }],
+    )
+    .unwrap();
     let mut catalog = TagCatalog::open(dir.path()).unwrap();
     let inspection = catalog.synchronize(&a).unwrap();
     let parent = a
         .create_smart_folder(
-            "All",
-            None,
-            Some(&folder),
-            SearchInput::default(),
+            SmartFolderEdit {
+                name: "All".into(),
+                parent: None,
+                containing_folder_id: Some(folder.clone()),
+                scope: SmartFolderScope::Folder { id: folder.clone() },
+                query: SearchInput::default(),
+            },
             inspection.clone(),
         )
         .unwrap();
     let child = a
         .create_smart_folder(
-            "Child",
-            Some(&parent),
-            None,
-            SearchInput::default(),
+            SmartFolderEdit {
+                name: "Child".into(),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::SmartFolder { id: parent.clone() },
+                query: SearchInput::default(),
+            },
             inspection,
         )
         .unwrap();
     let mut workspace = Workspace::open(dir.path()).unwrap();
     let empty = a.create_folder("Empty", None).unwrap();
-    for (location, expected) in [
-        (Some(folder.as_str()), 1),
-        (Some(empty.as_str()), 0),
-        (None, 2),
-    ] {
-        a.move_smart_folder(&parent, None, location, 0).unwrap();
+    let mut check = |expected: Vec<&str>| {
         let page = workspace
             .browse(&device, &mut catalog, &smart_query(&a, &child), false)
             .unwrap();
-        assert_eq!(page.total, expected);
+        let mut ids: Vec<_> = page.cards.iter().map(|c| c.image_id.as_str()).collect();
+        ids.sort_unstable();
+        let mut expected = expected;
+        expected.sort_unstable();
+        assert_eq!(ids, expected);
+        if ids.len() > 1 {
+            let mut q = smart_query(&a, &child);
+            q.limit = 1;
+            let first = workspace.browse(&device, &mut catalog, &q, false).unwrap();
+            q.cursor = Some(first.next_cursor.unwrap());
+            let second = workspace.browse(&device, &mut catalog, &q, false).unwrap();
+            assert_eq!(first.cards[0].image_id, page.cards[0].image_id);
+            assert_eq!(second.cards[0].image_id, page.cards[1].image_id);
+        }
+        let selected = workspace
+            .select_all(&device, &mut catalog, &smart_query(&a, &child), false)
+            .unwrap();
+        assert_eq!(
+            selected.iter().map(|c| &c.image_id).collect::<Vec<_>>(),
+            page.cards.iter().map(|c| &c.image_id).collect::<Vec<_>>()
+        );
         let counts = workspace
             .smart_folder_counts(&device, &mut catalog, &a.info().id, false)
             .unwrap();
         assert_eq!(
-            counts.iter().find(|c| c.id == child).unwrap().count,
-            expected
+            counts.iter().find(|c| c.id == child).unwrap().count as usize,
+            expected.len()
         );
+    };
+    for location in [Some(folder.as_str()), Some(empty.as_str()), None] {
+        let token = a
+            .move_smart_folder(&parent, None, location, 0, edit_token(&a, &parent))
+            .unwrap();
+        assert_eq!(token, edit_token(&a, &parent));
+        check(vec![&inside]);
     }
+    let old = edit_token(&a, &child);
+    let receipt = a.delete_folder(&folder).unwrap();
+    check(vec![]);
+    assert!(matches!(
+        a.set_smart_folder_scope(&child, old, SmartFolderScope::Library),
+        Err(crate::library::Error::SmartFolderChanged)
+    ));
+    a.restore_folder(receipt).unwrap();
+    check(vec![&inside]);
+    let receipt = a.delete_smart_folder(&parent).unwrap();
+    check(vec![]);
+    a.restore_smart_folder(receipt).unwrap();
+    check(vec![&inside]);
+    a.edit(
+        std::slice::from_ref(&outside),
+        &[ImageEdit::AddToFolder {
+            folder_id: empty.clone(),
+        }],
+    )
+    .unwrap();
+    check(vec![&inside]);
+    let token = a
+        .set_smart_folder_scope(
+            &parent,
+            edit_token(&a, &parent),
+            SmartFolderScope::Folder { id: empty.clone() },
+        )
+        .unwrap();
+    check(vec![&outside]);
+    a.set_smart_folder_scope(&parent, token, SmartFolderScope::Library)
+        .unwrap();
+    for location in [Some(folder.as_str()), Some(empty.as_str()), None] {
+        a.move_smart_folder(&parent, None, location, 0, edit_token(&a, &parent))
+            .unwrap();
+        check(vec![&inside, &outside]);
+    }
+}
+
+#[test]
+fn placement_is_not_a_query_or_a_scope_write() {
+    let query = include_str!("../smart_folders.rs");
+    for field in [".parent_id", ".folder_id"] {
+        assert!(!query.contains(field));
+    }
+    let source = include_str!("../../library/smart_folders.rs");
+    let relocate = source
+        .split_once("fn relocate(")
+        .unwrap()
+        .1
+        .split_once("fn require_location")
+        .unwrap()
+        .0;
+    let update = relocate
+        .split_once("UPDATE smart_folder SET")
+        .unwrap()
+        .1
+        .split_once("WHERE")
+        .unwrap()
+        .0;
+    assert!(!update.contains("scope_") && !update.contains("query"));
+    let columns = source
+        .split_once("INSERT INTO smart_folder(")
+        .unwrap()
+        .1
+        .split_once(')')
+        .unwrap()
+        .0;
+    assert!(columns.contains("scope_folder_id") && columns.contains("scope_smart_id"));
+}
+
+/// What the dialog's "later" line promises (Q113): nobody files the image by hand.
+#[test]
+fn images_join_and_leave_as_tags_and_folders_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let folder = a.create_folder("People", None).unwrap();
+    let file_away = |id: &str| {
+        a.edit(
+            &[id.to_owned()],
+            &[ImageEdit::AddToFolder {
+                folder_id: folder.clone(),
+            }],
+        )
+        .unwrap();
+    };
+    let first = import(&a, 1);
+    let plain = import(&a, 2);
+    file_away(&first);
+    file_away(&plain);
+    tag(&a, &first, "fixture-red");
+    let mut catalog = TagCatalog::open(dir.path()).unwrap();
+    let inspection = catalog.synchronize(&a).unwrap();
+    let red = inspection
+        .mappings
+        .iter()
+        .find(|m| m.legacy.names.iter().any(|n| n.name == "fixture-red"))
+        .unwrap()
+        .catalog_id
+        .clone();
+    let smart = a
+        .create_smart_folder(
+            SmartFolderEdit {
+                name: "Red".into(),
+                parent: None,
+                containing_folder_id: Some(folder.clone()),
+                scope: SmartFolderScope::Folder { id: folder.clone() },
+                query: input(vec![TermInput::Tag {
+                    id: red,
+                    dismissed: vec![],
+                }]),
+            },
+            inspection,
+        )
+        .unwrap();
+    let mut workspace = Workspace::open(dir.path()).unwrap();
+    let mut holds = |expected: &[&String]| {
+        let page = workspace
+            .browse(&device, &mut catalog, &smart_query(&a, &smart), false)
+            .unwrap();
+        let shown: BTreeSet<_> = page.cards.iter().map(|c| c.image_id.clone()).collect();
+        assert_eq!(shown, expected.iter().map(|id| (*id).clone()).collect());
+        let counts = workspace
+            .smart_folder_counts(&device, &mut catalog, &a.info().id, false)
+            .unwrap();
+        assert_eq!(counts[0].count as usize, expected.len());
+    };
+    holds(&[&first]);
+    tag(&a, &plain, "fixture-red");
+    holds(&[&first, &plain]);
+    // Tagged outside the folder it searches: it joins once it is in there.
+    let later = import(&a, 3);
+    tag(&a, &later, "fixture-red");
+    holds(&[&first, &plain]);
+    file_away(&later);
+    holds(&[&first, &plain, &later]);
+    a.edit(&[first], &[ImageEdit::Delete]).unwrap();
+    holds(&[&plain, &later]);
+}
+
+fn edit_token(lib: &Library, id: &str) -> String {
+    lib.smart_folders()
+        .unwrap()
+        .into_iter()
+        .find(|f| f.id == id)
+        .unwrap()
+        .edit_token
+}
+
+#[test]
+fn reopened_reader_does_not_reuse_counts_for_same_revision() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let library = device.create(&dir.path().join("lib"), "A").unwrap();
+    import(&library, 1);
+    let empty = library.create_folder("Empty", None).unwrap();
+    let mut catalog = TagCatalog::open(dir.path()).unwrap();
+    let id = library
+        .create_smart_folder(
+            SmartFolderEdit {
+                name: "All".into(),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query: SearchInput::default(),
+            },
+            catalog.synchronize(&library).unwrap(),
+        )
+        .unwrap();
+    let mut workspace = Workspace::open(dir.path()).unwrap();
+    let mut count = |workspace: &mut Workspace| {
+        workspace
+            .smart_folder_counts(&device, &mut catalog, &library.info().id, false)
+            .unwrap()[0]
+            .count
+    };
+    assert_eq!(count(&mut workspace), 1);
+    workspace.release_readers();
+    library
+        .set_smart_folder_scope(
+            &id,
+            edit_token(&library, &id),
+            SmartFolderScope::Folder { id: empty },
+        )
+        .unwrap();
+    assert_eq!(count(&mut workspace), 0);
 }

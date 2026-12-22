@@ -1,0 +1,204 @@
+/* 新建与编辑智能文件夹的对话框（docs/design/smart-folders.md 第 5 节）。外壳管竖排、滚动与底栏，这里只排正文里的几组。 */
+
+.k-dialog.smart-folder-dialog {
+  width: min(640px, calc(100vw - 48px));
+}
+
+/* 名称和位置并排，窄了上下排。 */
+.smart-folder-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: var(--dialog-gap);
+}
+
+/* 位置列表按层级缩进，和侧栏同样每层 16；收起的框里只写名字，不缩进。 */
+.k-listbox .smart-folder-location {
+  padding-left: calc(var(--depth) * 16px);
+}
+
+.smart-folder-location > svg {
+  margin-right: 6px;
+  color: var(--ink-3);
+  vertical-align: -2px;
+}
+
+/* 表单里的查找框：槽和别的输入框一样，条件换行全部列出，框随着长高。一行时高 40，与精确查找开关同心。 */
+.search.is-form {
+  gap: 4px;
+  padding: 4px 4px 4px 6px;
+  border: 0;
+  border-radius: var(--r);
+  background: var(--well-floor);
+  box-shadow: var(--well-inset);
+  transition: box-shadow var(--t) var(--ease);
+}
+
+.search.is-form:hover:not(:focus-within) {
+  box-shadow: var(--well-inset-hover);
+}
+
+.search.is-form:focus-within {
+  box-shadow: var(--well-focus);
+}
+
+.search.is-form .search-field {
+  min-width: 120px;
+}
+
+.search.is-form .search-field input {
+  height: 32px;
+  padding: 0 4px;
+  border: 0;
+  outline: 0;
+}
+
+.search.is-form .search-field input::placeholder {
+  color: var(--ink-2);
+  opacity: 1;
+}
+
+/* 选标签、看结果都在这一块里换，高度按两行图留够，对话框不跳。没有标签可列、窗口矮时不留。 */
+.smart-folder-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 246px;
+}
+
+.smart-folder-outcome[data-none] {
+  min-height: 0;
+}
+
+@media (max-height: 600px) {
+  .smart-folder-outcome {
+    min-height: 0;
+  }
+}
+
+.smart-folder-facts {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 8px var(--dialog-gap);
+  margin: 0;
+}
+
+.smart-folder-facts dd {
+  margin: 0;
+  font-weight: 500;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.smart-folder-facts .smart-folder-fact-more {
+  font-weight: 400;
+}
+
+.smart-folder-thumb {
+  display: block;
+  aspect-ratio: 1;
+  border-radius: var(--r-xs);
+  background: var(--line) center / cover no-repeat;
+  overflow: hidden;
+}
+
+.smart-folder-thumb > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.smart-folder-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+  gap: 8px;
+}
+
+/* 常见标签：整块是一个按钮，三张图在上，名称和张数在下。圆角 10，内边距 6，图的圆角 4。 */
+.smart-folder-tags {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.smart-folder-tag {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 6px 8px;
+  width: 100%;
+  padding: 6px 6px 8px;
+  border: 0;
+  border-radius: var(--r);
+  background: var(--surface-2);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: box-shadow var(--t-fast);
+}
+
+.smart-folder-tag:hover {
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+.smart-folder-tag:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.smart-folder-tag-cards {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.smart-folder-tag-name {
+  padding-left: 2px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.smart-folder-tag-count {
+  padding-right: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.smart-folder-removals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.scope-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.scope-heading > .k-section-label {
+  flex: none;
+}
+.smart-folder-dialog .scope-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+.scope-cards .k-radio-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.scope-cards .scope-title {
+  min-width: 0;
+  flex: 1 1 96px;
+}
+.scope-cards small {
+  color: var(--ink-3);
+  font-size: 12px;
+}

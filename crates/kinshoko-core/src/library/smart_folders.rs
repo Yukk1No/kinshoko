@@ -7,7 +7,10 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 mod query;
+pub(crate) mod scope;
 mod share;
+use scope::ScopePlans;
+pub use scope::{SmartFolderBase, SmartFolderScope};
 
 pub(in crate::library) use query::encode;
 pub(in crate::library) use share::{StoredSmartFolder, bound_definition, references, stored};
@@ -20,6 +23,9 @@ pub struct SmartFolder {
     pub name: String,
     pub parent_id: Option<String>,
     pub folder_id: Option<String>,
+    pub scope: SmartFolderScope,
+    pub scope_base: SmartFolderBase,
+    pub edit_token: String,
     pub ord: u32,
     // Shared tag identities for editing and resolving through the workspace.
     pub query: SearchInput,
@@ -55,6 +61,19 @@ pub struct DeletedSmartFolder {
     deleted_at: i64,
 }
 
+/// Everything the edit dialog confirms at once. At most one of `parent` and
+/// `containing_folder_id` is set; neither is the library root.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SmartFolderEdit {
+    pub name: String,
+    pub parent: Option<String>,
+    pub containing_folder_id: Option<String>,
+    pub scope: SmartFolderScope,
+    pub query: SearchInput,
+}
+
 // A tombstone hides its entire subtree. Previously deleted descendants keep
 // their own tombstones, so undoing the parent cannot resurrect them.
 pub(in crate::library) const ACTIVE: &str = "WITH RECURSIVE active(id) AS (
@@ -68,13 +87,13 @@ pub(super) const TOUCH: &str = "max(?2, coalesce(edited_at, created_at) + 1)";
 
 impl Library {
     pub fn smart_folders(&self) -> Result<Vec<SmartFolder>, Error> {
-        self.read_smart_folders(|_| None)
+        self.read_smart_folders(|_| None).map(|(rows, _)| rows)
     }
 
     pub(crate) fn smart_folders_in_catalog(
         &self,
         catalog: &CatalogInspection,
-    ) -> Result<Vec<SmartFolder>, Error> {
+    ) -> Result<(Vec<SmartFolder>, ScopePlans), Error> {
         let library_id = self.info().id;
         self.read_smart_folders(|local_id| {
             // Catalog snapshots sort mappings by library and local tag ID. A
@@ -93,11 +112,13 @@ impl Library {
     fn read_smart_folders<'a>(
         &self,
         current_tag: impl Fn(&str) -> Option<&'a str>,
-    ) -> Result<Vec<SmartFolder>, Error> {
+    ) -> Result<(Vec<SmartFolder>, ScopePlans), Error> {
         let mut conn = self.inner.readers.get();
         let tx = conn.transaction()?;
+        let plans = ScopePlans::read(&tx)?;
+        let library = self.info().id;
         let mut stmt = tx.prepare(&format!(
-            "{ACTIVE} SELECT f.id,f.name,f.parent_id,f.ord,f.query,f.folder_id FROM smart_folder f
+            "{ACTIVE} SELECT f.id,f.name,f.parent_id,f.ord,f.query,f.folder_id,{FACTS} FROM smart_folder f
               JOIN active a ON a.id=f.id ORDER BY f.parent_id,f.folder_id,f.ord,f.id"
         ))?;
         let mut rows = stmt.query([])?;
@@ -108,8 +129,12 @@ impl Library {
                 row.get_ref(4)?.as_str().map_err(rusqlite::Error::from)?,
                 &current_tag,
             )?;
+            let id: String = row.get(0)?;
             result.push(SmartFolder {
-                id: row.get(0)?,
+                scope: plans.scope(&id).clone(),
+                scope_base: plans.base(&id).clone(),
+                edit_token: token(&library, &row.get::<_, String>(6)?, plans.base(&id)),
+                id,
                 name: row.get(1)?,
                 parent_id: row.get(2)?,
                 folder_id: row.get(5)?,
@@ -118,29 +143,34 @@ impl Library {
                 invalid_references,
             });
         }
-        Ok(result)
+        Ok((result, plans))
     }
 
     pub fn create_smart_folder(
         &self,
-        name: &str,
-        parent: Option<&str>,
-        folder: Option<&str>,
-        search: SearchInput,
+        edit: SmartFolderEdit,
         catalog: CatalogInspection,
     ) -> Result<String, Error> {
-        let name = valid_name(name)?;
-        let parent = parent.map(str::to_owned);
-        let folder = folder.map(str::to_owned);
+        let name = valid_name(&edit.name)?;
+        let SmartFolderEdit {
+            parent,
+            containing_folder_id: folder,
+            scope,
+            query: search,
+            ..
+        } = edit;
         let library_id = self.info().id.clone();
         self.inner.commit(move |tx, effects| {
             require_location(tx, parent.as_deref(), folder.as_deref())?;
             let (query, tags_changed) = query::save(tx, &library_id, search, &catalog, None)?;
             let id = uuid::Uuid::now_v7().simple().to_string();
+            ScopePlans::read(tx)?.validate(&id, &scope)?;
+            let (ordinary, smart) = scope.columns();
             let ord = siblings(tx, parent.as_deref(), folder.as_deref(), &id)?.len() as i64;
             tx.execute(
-                "INSERT INTO smart_folder(id,name,parent_id,ord,query,created_at,folder_id) VALUES (?1,?2,?3,?4,?5,?6,?7)",
-                params![id, name, parent, ord, query, now_ms(), folder],
+                "INSERT INTO smart_folder(id,name,parent_id,ord,query,created_at,folder_id,scope_folder_id,scope_smart_id)
+                 VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+                params![id, name, parent, ord, query, now_ms(), folder, ordinary, smart],
             )?;
             effects.list_stale();
             if tags_changed {
@@ -163,25 +193,48 @@ impl Library {
         })
     }
 
-    pub fn update_smart_folder_query(
+    /// Save the name, location, scope and conditions together, or none of them. A changed
+    /// location puts the folder last among its new siblings; an unchanged one keeps its order.
+    pub fn edit_smart_folder(
         &self,
         id: &str,
-        search: SearchInput,
+        expected_token: String,
+        edit: SmartFolderEdit,
         catalog: CatalogInspection,
     ) -> Result<(), Error> {
         let id = id.to_owned();
+        let name = valid_name(&edit.name)?;
         let library_id = self.info().id.clone();
         self.inner.commit(move |tx, effects| {
-            require_active(tx, &id)?;
-            let previous: String =
-                tx.query_row("SELECT query FROM smart_folder WHERE id=?1", [&id], |row| {
-                    row.get(0)
-                })?;
+            let plans = checked(tx, &library_id, &id, &expected_token)?;
+            if plans.scope(&id) != &edit.scope {
+                plans.validate(&id, &edit.scope)?;
+            }
+            let (ordinary, smart) = edit.scope.columns();
+            let (previous, parent, folder): (String, Option<String>, Option<String>) = tx
+                .query_row(
+                    "SELECT query,parent_id,folder_id FROM smart_folder WHERE id=?1",
+                    [&id],
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+                )?;
+            if (&parent, &folder) != (&edit.parent, &edit.containing_folder_id) {
+                relocate(
+                    tx,
+                    &id,
+                    edit.parent.as_deref(),
+                    edit.containing_folder_id.as_deref(),
+                    usize::MAX,
+                )?;
+            }
             let (query, tags_changed) =
-                query::save(tx, &library_id, search, &catalog, Some(&previous))?;
+                if query::read(tx, &previous, |_| None)?.0 == edit.query {
+                    (previous, false)
+                } else {
+                    query::save(tx, &library_id, edit.query, &catalog, Some(&previous))?
+                };
             tx.execute(
-                &format!("UPDATE smart_folder SET query=?3,edited_at={TOUCH} WHERE id=?1"),
-                params![id, now_ms(), query],
+                &format!("UPDATE smart_folder SET name=?3,query=?4,scope_folder_id=?5,scope_smart_id=?6,edited_at={TOUCH} WHERE id=?1"),
+                params![id, now_ms(), name, query, ordinary, smart],
             )?;
             effects.list_stale();
             if tags_changed {
@@ -191,43 +244,51 @@ impl Library {
         })
     }
 
+    pub fn set_smart_folder_scope(
+        &self,
+        id: &str,
+        expected_token: String,
+        scope: SmartFolderScope,
+    ) -> Result<String, Error> {
+        let library = self.info().id;
+        let id = id.to_owned();
+        self.inner.write(move |tx| {
+            let plans = checked(tx, &library, &id, &expected_token)?;
+            plans.validate(&id, &scope)?;
+            let (ordinary, smart) = scope.columns();
+            tx.execute(
+                &format!(
+                    "UPDATE smart_folder SET scope_folder_id=?3,scope_smart_id=?4,
+                    edited_at={TOUCH} WHERE id=?1"
+                ),
+                params![id, now_ms(), ordinary, smart],
+            )?;
+            current_token(tx, &library, &id, &ScopePlans::read(tx)?)
+        })
+    }
+
     pub fn move_smart_folder(
         &self,
         id: &str,
         parent: Option<&str>,
         folder: Option<&str>,
         position: u32,
-    ) -> Result<(), Error> {
+        expected_token: String,
+    ) -> Result<String, Error> {
+        let library = self.info().id;
         let id = id.to_owned();
         let parent = parent.map(str::to_owned);
         let folder = folder.map(str::to_owned);
         self.inner.write(move |tx| {
-            require_active(tx, &id)?;
-            require_location(tx, parent.as_deref(), folder.as_deref())?;
-            let cycle: bool = tx.query_row(
-                "WITH RECURSIVE ancestors(id) AS (
-                    SELECT ?2 UNION ALL SELECT f.parent_id FROM smart_folder f JOIN ancestors a ON a.id=f.id
-                 ) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id=?1)",
-                params![id, parent], |row| row.get(0),
+            let plans = checked(tx, &library, &id, &expected_token)?;
+            relocate(
+                tx,
+                &id,
+                parent.as_deref(),
+                folder.as_deref(),
+                position as usize,
             )?;
-            if cycle {
-                return Err(Error::SmartFolderCycle);
-            }
-            let (old_parent, old_folder): (Option<String>, Option<String>) = tx.query_row(
-                "SELECT parent_id,folder_id FROM smart_folder WHERE id=?1",
-                [&id], |row| Ok((row.get(0)?, row.get(1)?)),
-            )?;
-            let mut destination = siblings(tx, parent.as_deref(), folder.as_deref(), &id)?;
-            destination.insert((position as usize).min(destination.len()), id.clone());
-            tx.execute(
-                &format!("UPDATE smart_folder SET parent_id=?3,folder_id=?4,edited_at={TOUCH} WHERE id=?1"),
-                params![id, now_ms(), parent, folder],
-            )?;
-            renumber(tx, &destination)?;
-            if old_parent != parent || old_folder != folder {
-                renumber(tx, &siblings(tx, old_parent.as_deref(), old_folder.as_deref(), &id)?)?;
-            }
-            Ok(())
+            current_token(tx, &library, &id, &plans)
         })
     }
 
@@ -268,6 +329,45 @@ impl Library {
             renumber(tx, &siblings)
         })
     }
+}
+
+fn relocate(
+    tx: &Connection,
+    id: &str,
+    parent: Option<&str>,
+    folder: Option<&str>,
+    position: usize,
+) -> Result<(), Error> {
+    require_location(tx, parent, folder)?;
+    let cycle: bool = tx.query_row(
+        "WITH RECURSIVE ancestors(id) AS (
+            SELECT ?2 UNION ALL SELECT f.parent_id FROM smart_folder f JOIN ancestors a ON a.id=f.id
+         ) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id=?1)",
+        params![id, parent],
+        |row| row.get(0),
+    )?;
+    if cycle {
+        return Err(Error::SmartFolderCycle);
+    }
+    let (old_parent, old_folder): (Option<String>, Option<String>) = tx.query_row(
+        "SELECT parent_id,folder_id FROM smart_folder WHERE id=?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let mut destination = siblings(tx, parent, folder, id)?;
+    destination.insert(position.min(destination.len()), id.to_owned());
+    tx.execute(
+        &format!("UPDATE smart_folder SET parent_id=?3,folder_id=?4,edited_at={TOUCH} WHERE id=?1"),
+        params![id, now_ms(), parent, folder],
+    )?;
+    renumber(tx, &destination)?;
+    if old_parent.as_deref() != parent || old_folder.as_deref() != folder {
+        renumber(
+            tx,
+            &siblings(tx, old_parent.as_deref(), old_folder.as_deref(), id)?,
+        )?;
+    }
+    Ok(())
 }
 
 fn require_location(
@@ -314,4 +414,33 @@ pub(in crate::library) fn renumber(conn: &Connection, ids: &[String]) -> Result<
         stmt.execute(params![id, ord as i64])?;
     }
     Ok(())
+}
+
+// JSON framing keeps nullable fields and the original query bytes distinct.
+const FACTS: &str = "json_array(f.id,f.name,f.parent_id,f.folder_id,f.ord,f.query,f.created_at,f.edited_at,f.scope_folder_id,f.scope_smart_id)";
+fn token(library: &str, facts: &str, base: &SmartFolderBase) -> String {
+    use sha2::{Digest, Sha256};
+    let bytes = serde_json::to_vec(&(library, facts, base)).expect("serializable scope facts");
+    format!("{:x}", Sha256::digest(bytes))
+}
+fn current_token(
+    db: &Connection,
+    library: &str,
+    id: &str,
+    plans: &ScopePlans,
+) -> Result<String, Error> {
+    let facts: String = db.query_row(
+        &format!("SELECT {FACTS} FROM smart_folder f WHERE id=?1"),
+        [id],
+        |r| r.get(0),
+    )?;
+    Ok(token(library, &facts, plans.base(id)))
+}
+fn checked(db: &Connection, library: &str, id: &str, expected: &str) -> Result<ScopePlans, Error> {
+    require_active(db, id)?;
+    let plans = ScopePlans::read(db)?;
+    if current_token(db, library, id, &plans)? != expected {
+        return Err(Error::SmartFolderChanged);
+    }
+    Ok(plans)
 }
