@@ -22,7 +22,7 @@ import { useActionGate, useWallChoice, useCurrentChoice } from "./useWallChoice"
 import { WallFloats } from "../wall/WallFloats";
 import { WallMenu } from "../wall/WallMenu";
 import { WorkspaceActions } from "./WorkspaceActions";
-import { WallEmptyAction } from "./WallEmptyAction";
+import { useContainerEmpty, WallEmptyAction } from "./WallEmptyAction";
 import { useBlockedLibraries } from "../library/LibraryMaintenance";
 import { useWallActions } from "../wall/useWallActions";
 import { wallTiles } from "../viewer/tileAnchor";
@@ -250,6 +250,7 @@ export function LibraryWorkspace({
   });
 
   // 图片墙的右键菜单与卡片快捷键（#102）。
+  const containerEmpty = useContainerEmpty(workspaceScope, safe, !blocked && !searching && resultCount === 0);
   const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`;
   const wallExit = useWallExit({ host, wall, lensKey: `${wallViewKey}/${section}`, safe, viewerOpen, hidden });
   const {
@@ -409,9 +410,14 @@ export function LibraryWorkspace({
                 onPaste={wallActions.importClipboard}
                 onRemoving={wallExit.onRemoving}
                 onPutBack={wallExit.cancel}
-                emptyOverride={blocked}
+                emptyOverride={blocked ?? containerEmpty}
                 emptyAction={(empty) => (
                   <WallEmptyAction
+                    repair={
+                      smartFolders.topbar?.current?.folder.scopeBase.kind === "unavailable"
+                        ? smartFolders.topbar.current.edit
+                        : undefined
+                    }
                     searching={empty}
                     scope={scope}
                     smartFolder={workspaceScope.kind === "smartFolder"}

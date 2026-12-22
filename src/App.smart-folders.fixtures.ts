@@ -12,7 +12,7 @@ import type { TagLabel } from "./bindings/TagLabel";
 import type { Term } from "./bindings/Term";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
 import type { WorkspaceQuery } from "./bindings/WorkspaceQuery";
-import { backend, card, other, status, target } from "./App.folder-directory.fixtures";
+import { libraries, sidebar, backend, card, other, status, target } from "./App.folder-directory.fixtures";
 
 export const textQuery = (text: string): SearchInput => ({
   conditions: [{ any: [{ kind: "text", text, dismissed: [] }], negate: false }],
@@ -33,13 +33,16 @@ export const smartFolder = (
   folderId,
   ord,
   query,
+  scope: { kind: "library" },
+  scopeBase: { kind: "library" },
+  editToken: id,
   invalidReferences: [],
 });
 
 /** 甲库（L1）的智能文件夹：横图下面有竖版；坏引用的条件里有已删除的标签。 */
 export const smartFolders: SmartFolder[] = [
   smartFolder("SF1", "横图", null, 0, textQuery("横")),
-  smartFolder("SF1a", "竖版", "SF1", 0, textQuery("竖")),
+  { ...smartFolder("SF1a", "竖版", "SF1", 0, textQuery("竖")), scope: { kind: "smartFolder", id: "SF1" } },
   {
     ...smartFolder("SF2", "坏引用", null, 1, textQuery("旧")),
     invalidReferences: [{ condition: 0, term: 0, kind: "tag", id: "gone" }],
@@ -102,6 +105,7 @@ export function resolved(input: SearchInput): ConditionTree {
 
 /** `counts` 给一个函数时张数由测试决定何时到。`eagleReports` 是甲库（L1）的 Eagle 转换报告。 */
 export function smartApp({
+  descendants = { P: 1, R: 1, PH: 0, RH: 0 },
   folders = smartFolders,
   countsReply = () => counts,
   eagleReports = [],
@@ -109,6 +113,7 @@ export function smartApp({
   commonTags = [],
   matches = () => cards.length,
 }: {
+  descendants?: Record<string, number>;
   folders?: SmartFolder[];
   countsReply?: () => SmartFolderCount[] | Promise<SmartFolderCount[]>;
   eagleReports?: EagleSmartFolderReport[];
@@ -120,6 +125,16 @@ export function smartApp({
   matches?: (query: WorkspaceQuery) => number;
 } = {}) {
   const fake = backend({ cards });
+  fake.on("workspace_directories", () => ({
+    status,
+    registrationOrder: [],
+    providers: libraries.map((registration) => ({
+      registration,
+      sidebar,
+      unassigned: 0,
+      descendants,
+    })),
+  }));
   let list = folders;
   fake.on("smart_folders", (args) => (args.libraryId === "L1" ? list : []));
   fake.on("convert_eagle_smart_folders", (args) => (args.libraryId === "L1" ? eagleReports : []));
@@ -132,7 +147,7 @@ export function smartApp({
     const query = args.query as WorkspaceQuery;
     return { cards, total: isPreview(query) ? matches(query) : cards.length, nextCursor: null, status };
   });
-  fake.on("move_smart_folder", () => null);
+  fake.on("move_smart_folder", () => "moved");
   fake.on("delete_smart_folder", (args) => ({ libraryId: args.libraryId, id: args.folderId, deletedAt: 7 }));
   fake.on("restore_smart_folder", () => null);
   fake.on("workspace_resolve", (args) => resolved(args.input as SearchInput));

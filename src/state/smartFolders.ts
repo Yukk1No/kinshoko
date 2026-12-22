@@ -1,3 +1,4 @@
+import { i18n } from "../i18n";
 import type { CommonTag } from "../bindings/CommonTag";
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { SmartFolder } from "../bindings/SmartFolder";
@@ -58,7 +59,7 @@ export const smartFolderPreviewKey = (
   conditions: ConditionTree,
   safeMode: boolean,
   safeGeneration: number,
-) => JSON.stringify([scope, conditions, safeMode, safeGeneration]);
+) => JSON.stringify([scope, conditions, safeMode, safeGeneration, i18n.language]);
 
 /** 新建与编辑对话框的预览：这个范围里现在符合条件的张数和最新的几张，和图片墙同一个查询。 */
 export const smartFolderPreviewMirror = createBackendMirror<string, SmartFolderPreview>({
@@ -98,4 +99,6 @@ export const commonTagsMirror = createBackendMirror<string, CommonTag[]>({
 export function refreshSmartFolders(libraryId: string) {
   smartFoldersMirror.invalidate(libraryId);
   smartFolderCountsMirror.invalidate();
+  smartFolderPreviewMirror.invalidate();
+  commonTagsMirror.invalidate();
 }

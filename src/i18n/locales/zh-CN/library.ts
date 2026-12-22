@@ -170,14 +170,30 @@ export default {
     deleted: "已删除智能文件夹",
     /** 行尾提醒图标的悬停提示：条件里有标签或文件夹已不在。 */
     broken: "有条件用到的标签或文件夹已不在",
-    /** 挪动后张数变了的轻提示（Item #176）：只说去了哪里和前后张数，带“撤销”。 */
-    movedInto: "已移到「{{target}}」",
-    movedTop: "已移到顶层",
-    movedCount: "{{name}}：{{before, number}} → {{after, number}} 张",
-    /** 右键菜单：在这个文件夹或智能文件夹下面新建。 */
+    /** 移动只改摆放。主动切换范围后，同一条提示提供撤销。 */
+    stillAll: "「{{name}}」仍查整个图库",
+    stillOnly: "仍只查「{{name}}」内",
+    only: "仅查「{{name}}」",
+    here: "改查这里",
+    all: "改查全库",
+    changedOnly: "已改为仅查「{{name}}」",
+    changedAll: "已改为查整个图库",
     new: "新建智能文件夹…",
     /** 新建与编辑共用的对话框（docs/design/smart-folders.md 第 5 节）。 */
     dialog: {
+      source: "从哪找图",
+      whole: "整个图库",
+      only: "仅「{{name}}」内",
+      within: "「{{name}}」内",
+      among: "「{{name}}」中",
+      children: "包含子文件夹",
+      smartHint: "在这个智能文件夹的结果里找",
+      changeScope: "更改范围",
+      unavailable: "范围不可用",
+      repair: "请更改范围以查看符合的图片",
+      images_other: "{{count}} 张",
+      zero: "暂无符合的图",
+      unreadable: "暂时无法读取",
       newTitle: "新建智能文件夹",
       editTitle: "编辑条件",
       name: "名称",
@@ -186,15 +202,15 @@ export default {
       firstCondition: "标签或文字",
       nextCondition: "再加一个",
       /** 还没写条件时：这个位置里的常见标签，每个带三张图。 */
-      common: "「{{place}}」里常见的标签",
+      common: "{{place}}常见的标签",
       tagCount_other: "{{count, number}} 张",
       /** 并排的两项短事实：现在有几张，以后会怎样。 */
       now: "现在",
-      nowCount_other: "「{{place}}」里的 {{count, number}} 张",
-      nowLoading: "「{{place}}」里的 … 张",
-      nowChange_other: "{{before, number}} → {{count, number}} 张",
+      nowCount_other: "{{place}}有 {{count, number}} 张符合",
+      nowLoading: "{{place}}…",
+      nowChange_other: "{{place}} {{before, number}} → {{count, number}} 张",
       later: "以后",
-      laterAdded: "「{{place}}」里符合的自动加入",
+      laterAdded: "{{place}}符合的图自动加入",
       tagging_other: "还有 {{count, number}} 张正在自动加标签",
       /** 一张也没有时：去掉哪个条件就有图。 */
       without_other: "去掉“{{name}}”，有 {{count, number}} 张",

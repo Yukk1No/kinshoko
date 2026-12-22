@@ -64,10 +64,13 @@ describe("存为智能文件夹", () => {
     await waitFor(() => expect(fake.calls("create_smart_folder")).toHaveLength(1));
     expect(fake.calls("create_smart_folder")[0]!.args).toEqual({
       libraryId: "L1",
-      name: "手部",
-      parent: null,
-      containingFolderId: null,
-      query: { conditions: [hand], exact: false },
+      edit: {
+        scope: { kind: "library" },
+        name: "手部",
+        parent: null,
+        containingFolderId: null,
+        query: { conditions: [hand], exact: false },
+      },
     });
     await waitFor(() => expect(wallQuery(fake).scope).toEqual({ kind: "smartFolder", libraryId: "L1", id: "SF9" }));
     expect(boxConditions(fake)).toEqual([]);
@@ -94,8 +97,7 @@ describe("存为智能文件夹", () => {
     await waitFor(() =>
       expect(fake.calls("create_smart_folder")[0]?.args).toMatchObject({
         libraryId: "L2",
-        parent: null,
-        query: { conditions: [hand] },
+        edit: { scope: { kind: "library" }, parent: null, query: { conditions: [hand] } },
       }),
     );
   });
@@ -114,7 +116,8 @@ describe("存为智能文件夹", () => {
     fireEvent.change(name, { target: { value: "人物的手" } });
     fireEvent.click(confirm);
     await waitFor(() => expect(fake.calls("create_smart_folder")).toHaveLength(1));
-    expect(fake.calls("create_smart_folder")[0]!.args).toMatchObject({
+    expect(fake.calls("create_smart_folder")[0]!.args.edit).toMatchObject({
+      scope: { kind: "folder", id: "P" },
       name: "人物的手",
       parent: null,
       containingFolderId: "P",
@@ -152,7 +155,11 @@ describe("存为智能文件夹", () => {
     await waitFor(() => expect(confirm.disabled).toBe(false));
     fireEvent.click(confirm);
     await waitFor(() =>
-      expect(fake.calls("create_smart_folder")[0]?.args).toMatchObject({ parent: "SF1", containingFolderId: null }),
+      expect(fake.calls("create_smart_folder")[0]?.args.edit).toMatchObject({
+        scope: { kind: "smartFolder", id: "SF1" },
+        parent: "SF1",
+        containingFolderId: null,
+      }),
     );
   });
 });
@@ -164,6 +171,27 @@ describe("编辑条件", () => {
     return editDialog();
   }
 
+  it("顶层失效范围不给全库预览，主动修复后才查询", async () => {
+    const fake = smartApp({
+      folders: [
+        {
+          ...smartFolder("lost", "旧图", null, 0, textQuery("旧")),
+          scope: { kind: "folder", id: "gone" },
+          scopeBase: { kind: "unavailable" },
+        },
+      ],
+    });
+    render(<App />);
+    const dialog = await edit("旧图");
+    expect(within(dialog).getByRole<HTMLInputElement>("radio", { name: "范围不可用" }).checked).toBe(true);
+    expect(dialog.querySelector(".smart-folder-outcome")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("radio", { name: /整个图库/ }));
+    await within(dialog).findByText("整个图库 2 → 2 张");
+    fireEvent.click(dialogParts(dialog).confirm);
+    await waitFor(() =>
+      expect(fake.calls("edit_smart_folder")[0]?.args.edit).toMatchObject({ scope: { kind: "library" } }),
+    );
+  });
   it("名称、位置、条件都是保存的样子，预览是它现在的图；墙不动", async () => {
     const fake = smartApp();
     render(<App />);
@@ -173,7 +201,7 @@ describe("编辑条件", () => {
     expect(name.value).toBe("竖版");
     await waitFor(() => expect(place.textContent).toBe("横图"));
     expect(dialogChips()).toEqual(["“竖”"]);
-    await within(dialog).findByText("「横图」里的 2 张");
+    await within(dialog).findByText("「横图」中有 2 张符合");
     expect(wallQuery(fake).scope).toEqual({ kind: "library", libraryId: "L1", scope: { kind: "all" } });
     expect(chips()).toEqual([]);
   });
@@ -185,10 +213,10 @@ describe("编辑条件", () => {
     });
     render(<App />);
     const dialog = await edit("竖版");
-    await within(dialog).findByText("「横图」里的 3 张");
+    await within(dialog).findByText("「横图」中有 3 张符合");
     const { name, place, write, confirm } = dialogParts(dialog);
     write("少女");
-    await within(dialog).findByText("3 → 1 张");
+    await within(dialog).findByText("「横图」中 3 → 1 张");
     fireEvent.change(name, { target: { value: "竖版少女" } });
     await chooseOption(place, "人物");
     expect(fake.calls("edit_smart_folder")).toEqual([]);
@@ -199,7 +227,9 @@ describe("编辑条件", () => {
       {
         libraryId: "L1",
         folderId: "SF1a",
+        expectedToken: "SF1a",
         edit: {
+          scope: { kind: "smartFolder", id: "SF1" },
           name: "竖版少女",
           parent: null,
           containingFolderId: "P",

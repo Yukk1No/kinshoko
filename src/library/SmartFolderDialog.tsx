@@ -1,3 +1,7 @@
+import { browseScope, scopeKey, scopeTargets, whole } from "./smartFolderScope";
+import { safeModeMirror, SAFE_MODE_KEY } from "../state/settings";
+import { smartFolderCountsKey, smartFolderCountsMirror } from "../state/smartFolders";
+import type { SmartFolderScope } from "../bindings/SmartFolderScope";
 // 新建与编辑智能文件夹共用的对话框（docs/design/smart-folders.md 第 5 节，Q113）：名称、位置、条件和里面的图都在一屏，
 // 一次确认才写入；取消、Esc 什么都不改。写入与之后去哪里由 useSmartFolders 决定。
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
@@ -29,6 +33,7 @@ export type SmartFolderLocation = { parent: string | null; folderId: string | nu
 export type SmartFolderRequest = {
   libraryId: string;
   folder: SmartFolder | null;
+  scope: SmartFolderScope;
   location: SmartFolderLocation;
   query: SearchInput;
 };
@@ -61,7 +66,7 @@ function LocationName({ name, depth, icon: Icon }: { name: string; depth: number
 }
 
 export function SmartFolderDialog({
-  request: { libraryId, folder, location: from, query },
+  request: { libraryId, folder, location: from, scope: initial, query },
   open,
   safe,
   generation,
@@ -92,7 +97,10 @@ export function SmartFolderDialog({
   const nameField = useRef<HTMLInputElement>(null);
   const conditionField = useRef<HTMLInputElement>(null);
 
-  const directories = useWorkspaceDirectories(safe, open).value;
+  const [scope, setScope] = useState(initial);
+  const lens = useBackendMirror(safeModeMirror, SAFE_MODE_KEY).value?.generation;
+  const dirs = useWorkspaceDirectories(safe, open && lens !== undefined, [lens]);
+  const directories = dirs.error ? null : dirs.value;
   const smartFolders = useBackendMirror(smartFoldersMirror, libraryId, open).value;
   const library = directories?.providers.find((p) => p.registration.library.id === libraryId);
   const { forest, byId } = useMemo(
@@ -102,7 +110,51 @@ export function SmartFolderDialog({
   const libraryName = library?.registration.library.name ?? "…";
   const places = locations(forest, folder?.id ?? null);
   const at = location.parent ?? location.folderId ?? TOP;
-  const placeName = at === TOP ? libraryName : (places.find((p) => p.id === at)?.name ?? "…");
+  const targets = useMemo(() => scopeTargets(forest), [forest]);
+  const selected = targets.get(scopeKey(scope));
+  const disabled = (value: SmartFolderScope) =>
+    value.kind === "smartFolder" && (value.id === folder?.id || byId.get(value.id)?.scopeBase.kind === "unavailable");
+  const brokenTarget = (value: SmartFolderScope) =>
+    value.kind !== "library" &&
+    (disabled(value) || (!targets.has(scopeKey(value)) && !!library?.sidebar && !!smartFolders));
+  const unavailable =
+    brokenTarget(scope) ||
+    (scopeKey(scope) === scopeKey(initial) && folder?.scopeBase.kind === "unavailable" && !selected);
+  const suggested =
+    scope.kind !== "library"
+      ? scope
+      : initial.kind !== "library"
+        ? initial
+        : location.parent
+          ? { kind: "smartFolder" as const, id: location.parent }
+          : location.folderId && (library?.descendants[location.folderId] ?? 0) > 0
+            ? { kind: "folder" as const, id: location.folderId }
+            : null;
+  const counts = useBackendMirror(
+    smartFolderCountsMirror,
+    smartFolderCountsKey(libraryId, safe, lens ?? 0, lang),
+    open && lens !== undefined && suggested?.kind === "smartFolder",
+  );
+  const cards = suggested ? [whole, suggested] : [whole];
+  const pick = (next: SmartFolderScope) => {
+    setScope(next);
+    setError(null);
+  };
+  const scopeOptions: SelectOption[] = [
+    { value: "", label: t("changeScope"), disabled: true },
+    { value: "library", label: t("whole") },
+    ...Array.from(targets, ([value, target]) => ({
+      value,
+      label: (
+        <LocationName depth={0} name={target.path} icon={target.scope.kind === "folder" ? Folder : FolderSearch} />
+      ),
+      disabled: disabled(target.scope),
+    })),
+  ];
+  const rangeName =
+    scope.kind === "library"
+      ? t("whole")
+      : t(scope.kind === "folder" ? "within" : "among", { name: selected?.name ?? "…" });
   const options: SelectOption[] = [
     { value: TOP, label: <LocationName name={libraryName} depth={0} icon={Library} /> },
     ...places.map((p) => ({
@@ -113,7 +165,7 @@ export function SmartFolderDialog({
 
   const searching = input.conditions.length > 0;
   const tree = useBackendMirror(searchTreeMirror, searchTreeKey(input, lang, safe, [], libraryId), open && searching);
-  const shownTree = useHeld(tree.value, searching, String(safe));
+  const shownTree = useHeld(tree.value, searching, JSON.stringify([libraryId, safe, lens, lang]));
 
   // 只取要的条件的名称；都是“不要…”，或只有文件夹、日期这类项时起不出名称。
   const fromConditions =
@@ -123,10 +175,15 @@ export function SmartFolderDialog({
           .flatMap((c, i) => (c.negate ? [] : (conditionName(c, tree.value?.conditions[i]) ?? [])))
           .join(" ") || t("unnamed");
   const automatic = folder ? folder.name : searching ? fromConditions : "";
-  const shownAutomatic = useHeld(automatic || null, searching || folder !== null, String(safe)) ?? "";
+  const shownAutomatic =
+    useHeld(automatic || null, searching || folder !== null, JSON.stringify([libraryId, safe, lens, lang])) ?? "";
   const name = typed ?? shownAutomatic;
   const finalName = name.trim() || automatic;
-  const ready = searching && finalName !== "" && !busy;
+  const ready =
+    (!unavailable || (folder?.scopeBase.kind === "unavailable" && scopeKey(scope) === scopeKey(initial))) &&
+    (searching || folder?.query.conditions.length === 0) &&
+    finalName !== "" &&
+    !busy;
 
   // 自动起的名称晚一步才到：焦点已在名称框里时照样整段选中，直接打字就换掉它。
   // biome-ignore lint/correctness/useExhaustiveDependencies(shownAutomatic): 自动名称换了才重新选中
@@ -152,6 +209,7 @@ export function SmartFolderDialog({
     setError(null);
     try {
       await onSubmit({
+        scope,
         name: finalName,
         parent: location.parent,
         containingFolderId: location.folderId,
@@ -164,7 +222,7 @@ export function SmartFolderDialog({
   };
 
   const conditionsChanged = JSON.stringify(input) !== JSON.stringify(query);
-  const moved = location.parent !== from.parent || location.folderId !== from.folderId;
+  const scopeChanged = scopeKey(scope) !== scopeKey(initial);
   const naming = !folder && query.conditions.length > 0;
   return (
     <DialogShell
@@ -224,6 +282,64 @@ export function SmartFolderDialog({
         </div>
       </div>
       <div className="k-field">
+        <div className="scope-heading">
+          <span className="k-section-label">{t("source")}</span>
+          <Select
+            fit
+            label={t("changeScope")}
+            value=""
+            options={scopeOptions}
+            onChange={(key) => {
+              const next = key === "library" ? whole : targets.get(key)?.scope;
+              if (next) pick(next);
+            }}
+          />
+        </div>
+        <div className="k-radio-cards is-detailed scope-cards" role="radiogroup" aria-label={t("source")}>
+          {cards.map((value) => {
+            const key = scopeKey(value);
+            const target = targets.get(key);
+            const checked = key === scopeKey(scope);
+            const broken = brokenTarget(value) || (checked && unavailable);
+            const count =
+              value.kind === "library"
+                ? library?.sidebar?.all
+                : value.kind === "folder"
+                  ? library?.descendants[value.id]
+                  : counts.error
+                    ? undefined
+                    : counts.value?.find((row) => row.id === value.id)?.count;
+            const title =
+              value.kind === "library"
+                ? t("whole")
+                : broken
+                  ? t("unavailable")
+                  : t("only", { name: target?.name ?? "…" });
+            return (
+              <label
+                key={key}
+                className={"k-radio-card" + (checked ? " is-on" : "")}
+                title={broken ? undefined : target?.path}
+              >
+                <input
+                  type="radio"
+                  name="smart-scope"
+                  aria-description={broken ? undefined : target?.path}
+                  checked={checked}
+                  disabled={broken}
+                  onChange={() => pick(value)}
+                />
+                <span className="scope-title">{title}</span>
+                {!broken && <span>{count === undefined || lens === undefined ? "…" : t("images", { count })}</span>}
+                {value.kind === "folder" && !broken && <small>{t("children")}</small>}
+              </label>
+            );
+          })}
+        </div>
+        {unavailable && <span className="k-description">{t("repair")}</span>}
+        {error && <MaintenanceError message={error} />}
+      </div>
+      <div className="k-field">
         <span className="k-section-label" aria-hidden="true">
           {t("conditions")}
         </span>
@@ -243,24 +359,27 @@ export function SmartFolderDialog({
           onError={onError}
         />
       </div>
-      {error && <MaintenanceError message={error} />}
-      <SmartFolderOutcome
-        libraryId={libraryId}
-        location={location}
-        placeName={placeName}
-        input={input}
-        tree={tree}
-        // 条件和位置都没动时预览就是它现在的内容，前后张数不会差出一截。
-        saved={folder && { id: folder.id, unchanged: !conditionsChanged && !moved }}
-        safe={safe}
-        open={open}
-        onTag={addTag}
-        onError={onError}
-        onRemove={(i) => {
-          change({ ...input, conditions: input.conditions.filter((_, j) => j !== i) });
-          conditionField.current?.focus();
-        }}
-      />
+      {!unavailable && lens !== undefined && (
+        <SmartFolderOutcome
+          key={JSON.stringify([libraryId, scopeKey(scope), safe, lens, lang])}
+          generation={lens}
+          libraryId={libraryId}
+          scope={browseScope(libraryId, scope)}
+          rangeName={rangeName}
+          input={input}
+          tree={tree}
+          // 条件和范围都没动时预览就是它现在的内容，前后张数不会差出一截。
+          saved={folder && { id: folder.id, unchanged: !conditionsChanged && !scopeChanged }}
+          safe={safe}
+          open={open}
+          onTag={addTag}
+          onError={onError}
+          onRemove={(i) => {
+            change({ ...input, conditions: input.conditions.filter((_, j) => j !== i) });
+            conditionField.current?.focus();
+          }}
+        />
+      )}
     </DialogShell>
   );
 }

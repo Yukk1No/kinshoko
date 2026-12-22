@@ -262,6 +262,9 @@ describe("点作者以后返回（Item #176）", () => {
               parentId: null,
               folderId: null,
               ord: 0,
+              scope: { kind: "library" },
+              scopeBase: { kind: "library" },
+              editToken: "token",
               invalidReferences: [],
               query: {
                 conditions: [{ any: [{ kind: "text", text: "横", dismissed: [] }], negate: false }],

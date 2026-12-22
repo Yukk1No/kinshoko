@@ -166,3 +166,11 @@ li[data-branch] > .k-fluid-row .smart-folder-row .kubai-icon-folder-search {
 .search-lead > .smart-folder-query > span + span {
   margin-left: 4px;
 }
+
+.search-lead > .smart-folder-scope {
+  flex: none;
+  max-width: calc(100% - 26px);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

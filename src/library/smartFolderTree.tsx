@@ -1,11 +1,17 @@
 // 侧栏里的智能文件夹（docs/design/smart-folders.md 第 5 节，#1184）：与普通文件夹同一棵树，每一层普通文件夹在前、智能文件夹在后。
 // 这里读智能文件夹、张数与 Eagle 报告，画智能文件夹的一行，处理改名、挪动、删除；树怎么排、怎么拖在 SidebarPane 与 folderDrag。
-import { use, useEffect, useMemo, useRef, type KeyboardEvent } from "react";
+import { use, useLayoutEffect, useCallback, useEffect, useMemo, useRef, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { FolderNode } from "../bindings/FolderNode";
 import type { SmartFolder } from "../bindings/SmartFolder";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
-import { deleteSmartFolder, moveSmartFolder, renameSmartFolder, restoreSmartFolder } from "../ipc/smartFolders";
+import {
+  setSmartFolderScope,
+  deleteSmartFolder,
+  moveSmartFolder,
+  renameSmartFolder,
+  restoreSmartFolder,
+} from "../ipc/smartFolders";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { isLensChanged } from "../ipc";
 import { eagleSmartFolderReportsMirror, isIncomplete, reconvertEagleSmartFolders } from "../state/eagleSmartFolders";
@@ -22,12 +28,13 @@ import { SmartFolderContext, type SmartFolderPlace } from "../workspace/useSmart
 import { keymapRegistry } from "../keymap/registry";
 import type { FolderDragHost } from "./folderDrag";
 import { moveAndSettle, placesNow } from "./folderDragMotion";
-import { useMoveCount } from "./smartFolderMoveCount";
+import { suggestScope } from "./smartFolderMove";
 import { LAST, locate, placeAfter, smartKeyMove, type FolderMove, type MixedNode } from "./folderMove";
 
 type Entry = Pick<SmartFolder, "id" | "name" | "parentId" | "folderId" | "ord">;
 
 export function mixFolders<T extends Entry>(ordinary: FolderNode[], folders: readonly T[]) {
+  const containers = new Set<string>();
   const byId = new Map<string, T>();
   const buckets = new Map<string | null, T[]>();
   const parents = new Map<string, string | null>();
@@ -42,7 +49,9 @@ export function mixFolders<T extends Entry>(ordinary: FolderNode[], folders: rea
   const mix = (nodes: FolderNode[], parent: string | null): MixedNode[] => {
     const result: MixedNode[] = nodes.map((node) => {
       parents.set(node.id, parent);
-      return { ...node, smart: false, children: mix(node.children, node.id) };
+      const children = mix(node.children, node.id);
+      if (children.some((child) => child.smart || containers.has(child.id))) containers.add(node.id);
+      return { ...node, smart: false, children };
     });
     for (const { id, name } of buckets.get(parent) ?? []) {
       parents.set(id, parent);
@@ -50,7 +59,23 @@ export function mixFolders<T extends Entry>(ordinary: FolderNode[], folders: rea
     }
     return result;
   };
-  return { forest: mix(ordinary, null), parents, buckets, byId };
+  return { forest: mix(ordinary, null), parents, containers, byId };
+}
+
+// 侧栏和空墙共享同一份不可变目录快照的混合树。折叠后仍可按当前普通夹订阅。
+const mixedTrees = new WeakMap<FolderNode[], WeakMap<SmartFolder[], ReturnType<typeof mixFolders<SmartFolder>>>>();
+export function mixedTree(ordinary: FolderNode[], rows: SmartFolder[]) {
+  let entries = mixedTrees.get(ordinary);
+  if (!entries) {
+    entries = new WeakMap();
+    mixedTrees.set(ordinary, entries);
+  }
+  let tree = entries.get(rows);
+  if (!tree) {
+    tree = mixFolders(ordinary, rows);
+    entries.set(rows, tree);
+  }
+  return tree;
 }
 
 export function ancestors(parents: ReadonlyMap<string, string | null>, id: string | null | undefined) {
@@ -72,6 +97,7 @@ export const branchIds = (node: MixedNode): string[] => [node.id, ...node.childr
  */
 export function useSmartFolderTree({
   ordinary,
+  descendants,
   libraryId,
   current,
   onLeave,
@@ -81,6 +107,7 @@ export function useSmartFolderTree({
   unfold,
 }: {
   ordinary: FolderNode[];
+  descendants?: Record<string, number | undefined>;
   libraryId: string;
   /** 正在看这个图库里的哪个智能文件夹。 */
   current: string | null;
@@ -101,13 +128,13 @@ export function useSmartFolderTree({
   const list = useBackendMirror(smartFoldersMirror, libraryId, on);
   const countsKey = smartFolderCountsKey(libraryId, actions?.safe ?? true, safeMode?.generation ?? 0, i18n.language);
   const counts = useBackendMirror(smartFolderCountsMirror, countsKey, on && safeMode !== null);
-  const moveCount = useMoveCount(countsKey);
+
   // 从 Eagle 转换来、条件不全的智能文件夹（第 7 节）；读不出时主窗口的报告记日志，这里不另报。
   const eagle = useBackendMirror(eagleSmartFolderReportsMirror, libraryId, on);
   useMirrorErrorReport(list.error, onError);
   useMirrorErrorReport(counts.error, onError, isLensChanged);
-  const { forest, parents, buckets, byId } = useMemo(
-    () => mixFolders(ordinary, on ? (list.value ?? []) : []),
+  const { forest, parents, containers, byId } = useMemo(
+    () => mixedTree(ordinary, on ? (list.value ?? []) : []),
     [ordinary, on, list.value],
   );
   const countOf = new Map(counts.value?.map((c) => [c.id, c.count]));
@@ -135,7 +162,7 @@ export function useSmartFolderTree({
   };
 
   const remove = (node: MixedNode) => {
-    moveCount.cancel();
+    cancelSuggestion();
     const removed = branchIds(node);
     deleteSmartFolder(libraryId, node.id).then((deleted) => {
       const viewed = latest.current !== null && removed.includes(latest.current) ? latest.current : null;
@@ -155,44 +182,111 @@ export function useSmartFolderTree({
     }, onError);
   };
 
-  /**
-   * 挪一个智能文件夹（拖动、Alt + 方向键、移到顶层都走这里）。挪动前知道张数、挪完重读的张数变了时，
-   * 给一条只说结果的轻提示（去了哪里、前后张数），“撤销”放回原来的上级与位置；撤销本身不再提示。
-   */
-  const relocate = (id: string, to: FolderMove, inside: { name: string } | undefined) => {
-    const mine = moveCount.start();
+  // 只保留最近一次直接移动的建议。收起图库、换安全代次和删除都会令在途回调失效。
+  const turn = useRef(0);
+  const notice = useRef<{ key: string; valid: () => boolean } | null>(null);
+  const cancelSuggestion = useCallback(() => {
+    turn.current++;
+    if (notice.current) toast.close(notice.current.key);
+    notice.current = null;
+  }, [toast]);
+  useLayoutEffect(() => {
+    if (!countsKey) return;
+    return cancelSuggestion;
+  }, [countsKey, cancelSuggestion]);
+  const currentTree = useRef({ forest, byId, descendants, error: list.error });
+  currentTree.current = { forest, byId, descendants, error: list.error };
+  useLayoutEffect(() => {
+    if (notice.current && !notice.current.valid()) cancelSuggestion();
+  });
+  const nameOf = (id: string) => locate(currentTree.current.forest, id)?.siblings.find((n) => n.id === id)?.name;
+  const relocate = async (id: string, to: FolderMove) => {
+    cancelSuggestion();
+    const mine = turn.current;
     const folder = byId.get(id);
-    const before = countOf.get(id);
+    if (!folder) return;
     const intoSmart = to.parent !== null && byId.has(to.parent);
-    const home = folder && {
-      parent: folder.parentId,
-      folderId: folder.parentId ? null : folder.folderId,
-      position: (buckets.get(folder.parentId ?? folder.folderId) ?? []).indexOf(folder),
+    const next = suggestScope(folder, to.parent, intoSmart, to.parent ? descendants?.[to.parent] : undefined);
+    const target = next?.kind === "folder" ? next.id : folder.scope.kind === "library" ? null : folder.scope.id;
+    const name = target && nameOf(target);
+    let token: string;
+    try {
+      token = await moveSmartFolder(
+        libraryId,
+        id,
+        folder.editToken,
+        intoSmart ? to.parent : null,
+        to.position,
+        intoSmart ? null : to.parent,
+      );
+    } catch (error) {
+      onError(error);
+      throw error;
+    }
+    refresh();
+    if (!next || !target || !name || !safeMode || list.error) return;
+    const narrowing = next.kind === "folder";
+    const originalMoveToken = token;
+    let pending = false;
+    let changed = false;
+    const valid = () => {
+      const row = currentTree.current.byId.get(id);
+      return (
+        mine === turn.current &&
+        !currentTree.current.error &&
+        row?.name === folder.name &&
+        row.scopeBase.kind !== "unavailable" &&
+        nameOf(target) === name &&
+        (pending ||
+          row.editToken === token ||
+          row.editToken === originalMoveToken ||
+          row.editToken === folder.editToken) &&
+        (!narrowing || changed || (currentTree.current.descendants?.[target] ?? 0) > 0)
+      );
     };
-    return moveSmartFolder(libraryId, id, intoSmart ? to.parent : null, to.position, intoSmart ? null : to.parent).then(
-      () => {
+    if (!valid()) return;
+    const fail = (error: unknown) => {
+      if (mine === turn.current) cancelSuggestion();
+      onError(error);
+    };
+    const undo = () => {
+      if (pending || !valid()) return;
+      pending = true;
+      void setSmartFolderScope(libraryId, id, token, folder.scope).then(refresh, fail);
+    };
+    const apply = () => {
+      if (pending || changed || !valid()) return;
+      pending = true;
+      void setSmartFolderScope(libraryId, id, token, next).then((updated) => {
         refresh();
-        if (!folder || !home) return;
-        moveCount.watch(mine, id, before, (after) =>
-          toast.show({
-            title: inside ? t("smartFolders.movedInto", { target: inside.name }) : t("smartFolders.movedTop"),
-            description: t("smartFolders.movedCount", { name: folder.name, before, after }),
-            tone: "success",
-            action: {
-              kind: "undo",
-              onClick: () => {
-                moveCount.cancel();
-                void run(moveSmartFolder(libraryId, id, home.parent, home.position, home.folderId));
-              },
-            },
-          }),
-        );
+        if (!valid()) return;
+        token = updated;
+        changed = true;
+        pending = false;
+        toast.update(key, {
+          tone: "success",
+          title: narrowing ? t("smartFolders.changedOnly", { name }) : t("smartFolders.changedAll"),
+          action: { kind: "undo", onClick: undo },
+        });
+      }, fail);
+    };
+    const long = narrowing && Array.from(name).length > 6;
+    const key = toast.show({
+      title: narrowing ? t("smartFolders.stillAll", { name: folder.name }) : t("smartFolders.stillOnly", { name }),
+      description: long ? name : undefined,
+      action: {
+        label: narrowing ? (long ? t("smartFolders.here") : t("smartFolders.only", { name })) : t("smartFolders.all"),
+        keepOpen: true,
+        onClick: apply,
       },
-      (e: unknown) => {
-        onError(e);
-        throw e;
+      onClose: () => {
+        if (notice.current?.key === key) {
+          notice.current = null;
+          turn.current++;
+        }
       },
-    );
+    });
+    notice.current = { key, valid };
   };
 
   /** 挪到 to：上级是智能文件夹就成为它的下级，是普通文件夹就放进这个文件夹，两样不同时给。 */
@@ -200,7 +294,7 @@ export function useSmartFolderTree({
     const node = byId.get(id);
     const inside = to.parent === null ? undefined : locate(forest, to.parent)?.siblings.find((n) => n.id === to.parent);
     const place = placeAfter(forest, id, to, (n) => (n as MixedNode).smart);
-    return relocate(id, to, inside).then(() => {
+    return relocate(id, to).then(() => {
       if (inside) unfold(inside.id);
       if (node)
         announce(
@@ -217,11 +311,13 @@ export function useSmartFolderTree({
     libraryId,
     /** 这一页查询用的安全模式视角：悬停看条件时按它解析。 */
     safe: actions?.safe ?? true,
+    hideZero: (id: string) => !list.error && descendants?.[id] === 0 && containers.has(id),
     has: (id: string) => byId.has(id),
     folder: (id: string) => byId.get(id),
     count: (id: string) => countOf.get(id),
     warnings: (id: string) =>
       [
+        byId.get(id)?.scopeBase.kind === "unavailable" && t("smartFolders.dialog.unavailable"),
         (byId.get(id)?.invalidReferences.length ?? 0) > 0 && t("smartFolders.broken"),
         incomplete.has(id) && t("eagleReport.incomplete"),
         deletedInEagle.has(id) && t("eagleReport.sourceDeletedRow"),
@@ -238,14 +334,14 @@ export function useSmartFolderTree({
     remove,
     move,
     moveToTop: (id: string) =>
-      void relocate(id, { parent: null, position: LAST }, undefined).catch(
+      void relocate(id, { parent: null, position: LAST }).catch(
         // 忽略失败：relocate 已经报给画师，这里只是不让拒绝的 Promise 没人接。
         () => {},
       ),
     /** 删掉普通文件夹时里面的智能文件夹一起删了，撤销时一起放回：两次都重读。 */
     removedWith: (ids: string[]) => {
       if (!on) return;
-      moveCount.cancel();
+      cancelSuggestion();
       refresh();
       gone(ids);
     },

@@ -112,20 +112,37 @@ export function useSmartFolders({
     if (!canSave) return;
     const inSameLibrary = "libraryId" in workspaceScope && workspaceScope.libraryId === libraryId;
     const parent = inSameLibrary && workspaceScope.kind === "smartFolder" ? workspaceScope.id : null;
-    // 放进文件夹就只在这个文件夹（连同子文件夹）里找，和墙上看到的一样，条件里不用再写文件夹。
+
     const folderId = inSameLibrary ? folderOf(workspaceScope) : null;
-    show({ libraryId, folder: null, location: { parent, folderId }, query: search });
+    show({
+      libraryId,
+      folder: null,
+      scope: parent
+        ? { kind: "smartFolder", id: parent }
+        : folderId
+          ? { kind: "folder", id: folderId }
+          : { kind: "library" },
+      location: { parent, folderId },
+      query: search,
+    });
   };
   const startNew = (libraryId: string, at: SmartFolderPlace = {}) => {
     const parent = at.parent ?? null;
     const location: SmartFolderLocation = { parent, folderId: parent ? null : (at.folderId ?? null) };
-    show({ libraryId, folder: null, location, query: { conditions: [], exact: false } });
+    show({
+      libraryId,
+      folder: null,
+      scope: parent ? { kind: "smartFolder", id: parent } : { kind: "library" },
+      location,
+      query: { conditions: [], exact: false },
+    });
   };
   const edit = (folder: SmartFolder, libraryId: string) =>
     show({
       libraryId,
       folder,
       location: { parent: folder.parentId, folderId: folder.parentId ? null : folder.folderId },
+      scope: folder.scope,
       query: folder.query,
     });
 
@@ -137,14 +154,14 @@ export function useSmartFolders({
 
   const submit = async ({ libraryId, folder }: SmartFolderRequest, next: SmartFolderEdit) => {
     if (folder) {
-      await editSmartFolder(libraryId, folder.id, next);
+      await editSmartFolder(libraryId, folder.id, folder.editToken, next);
       refreshSmartFolders(libraryId);
       // 名称变了，Eagle 转换报告里写的名称也跟着变。
       reconvertEagleSmartFolders(libraryId);
       onEdited();
       return close();
     }
-    const id = await createSmartFolder(libraryId, next.name, next.parent, next.query, next.containingFolderId);
+    const id = await createSmartFolder(libraryId, next);
     refreshSmartFolders(libraryId);
     close();
     // 打开新建的那个；侧栏收着或在别的面板时先打开，新的一行才看得见。

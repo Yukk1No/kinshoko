@@ -20,6 +20,8 @@ const workspace: Translation<typeof zh> = {
     editing: "Editing conditions of {{name}}",
   },
   empty: {
+    container: "No images here yet",
+    expandSmart: "Expand this folder to open its smart folders",
     importFiles: "Import images",
     importFolder: "Import a folder",
     clearConditions: "Clear search",

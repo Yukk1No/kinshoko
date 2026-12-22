@@ -37,6 +37,9 @@ function start(initial = status(), multi = false, stack = false) {
             parentId: null,
             folderId: null,
             ord: 0,
+            scope: { kind: "library" },
+            scopeBase: { kind: "library" },
+            editToken: "token",
             invalidReferences: [],
             query: {
               conditions: [{ any: [{ kind: "text", text: "横", dismissed: [] }], negate: false }],

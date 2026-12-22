@@ -50,7 +50,7 @@ describe("打开智能文件夹时的条件条", () => {
     fireEvent.click(await smartRow("横图"));
     await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "smartFolder", libraryId: "L1", id: "SF1" }));
     const lead = await waitFor(() => strip() as HTMLElement);
-    expect(lead.getAttribute("aria-label")).toBe("编辑横图的条件");
+    expect(lead.getAttribute("aria-label")).toBe("编辑横图的条件 整个图库");
     expect(lead.querySelector(".kubai-icon-folder-search")).toBeTruthy();
     await waitFor(() =>
       expect([...lead.querySelectorAll(".smart-folder-query > *")].map((c) => c.textContent)).toEqual([
@@ -75,7 +75,7 @@ describe("打开智能文件夹时的条件条", () => {
     await openL1();
     fireEvent.click(await smartRow("横图"));
     const lead = await waitFor(() => strip() as HTMLElement);
-    await waitFor(async () => expect(await tipText(lead)).toBe("“横”不要“草稿”"));
+    await waitFor(async () => expect(await tipText(lead)).toBe("整个图库“横”不要“草稿”"));
   });
 
   it("点条件条打开编辑条件的对话框，查找框不动", async () => {
