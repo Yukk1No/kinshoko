@@ -110,12 +110,14 @@
 | 任务卡 | 50 | `--z-task` | `.k-task-cards`（`src/ui/dialogs-tasks.css`） |
 | 拖入提示 | 80 | `--z-drop` | `.k-drop-hint`（同上） |
 | 对话框与它的遮罩 | 91 | `--z-dialog` | `.k-backdrop`、`.k-dialog`（`src/ui/ui-dock.css`）。两者同层，按打开的先后叠放，后开的遮罩因此盖住先开的对话框 |
-| 浮层（菜单、下拉、气泡、悬停提示） | 95 | `--z-popup` | `.k-positioner`（`src/ui/ui.css`） |
-| 轻提示 | 200（每条 `100 − 序号` 叠在容器内） | `--z-toast` | `.k-toasts`（`src/ui/toast.css`） |
+| 轻提示 | 93（每条 `100 − 序号` 叠在容器内） | `--z-toast` | `.k-toasts`（`src/ui/toast.css`） |
+| 浮层（菜单、下拉、选择浮层、气泡、悬停提示） | 95 | `--z-popup` | `.k-positioner`（`src/ui/ui.css`） |
+| 左栏拖文件夹的落点线 | 299 | `--z-drag-line` | `src/shell/sidebar.css` |
+| 左栏拖着的那一张 | 300 | `--z-drag` | 同上 |
 | 启动画面 | 1000 | `--z-splash` | `.startup-splash`（`src/shell/startup-splash.css`） |
 | 菜单调试面板（只在开发时出现） | 9999 | `--z-debug` | `.k-menu-debug`（`src/ui/menu.css`） |
 
-浮层高于对话框，所以对话框里的下拉能盖住对话框；轻提示高于一切常驻界面。新加一层时先找能不能落进已有的一层，确实不行再在表里插一行。
+浮层高于对话框，所以对话框里的下拉能盖住对话框。轻提示夹在两者之间：对话框开着时仍看得见，但不盖住正在点选的菜单、下拉与选择浮层；提示自己的悬停说明是浮层，照样在它上面。轻提示的容器不接指针（`pointer-events: none`），只有看得见的卡片接。`src/styles/layers.styles.test.ts` 核对这几层的先后。新加一层时先找能不能落进已有的一层，确实不行再在表里插一行。
 
 ## 不可用
 
@@ -193,13 +195,14 @@
 | 悬停提示 | `Tip`（`.k-tip`）与 Dock（`.k-dock-tip`）共用纸面、墨字、6 / 10 内边距 | `src/ui/ui-dock.css` |
 | 轻提示 | `Toast`（`.k-toast`） | `src/ui/toast.css` |
 | 对话框 | `.k-dialog`、`DialogHeight` | `src/ui/ui-dock.css` |
-| 设置行 | `SettingsList`（`.k-set-row`） | `src/settings/settings.css` |
+| 设置行 | `SettingsList`（`.k-set-row`），宽度与对齐见 [layout-rules.md](layout-rules.md)“设置行” | `src/settings/settings.css` |
+| 折叠的少用内容（“详情”“进阶选项”） | `Disclosure`（`.k-more`）：原生 `details`，不用浏览器的三角；行首 12 px `ChevronRight`、`--ink-3`，展开时用 `--t` 转 90 度，开关最小高 24（`--h-xs`），展开的说明文字与开关的文字左对齐，字段与箭头左对齐 | `src/ui/Disclosure.tsx`、`src/settings/settings.css` |
 | 分组托盘 | `.k-tray`（设置组、名单、勾选列表、带说明的单选共用） | `src/ui/ui-dock.css` |
 | 名单 | `.k-list k-tray` 加 `.k-list-row`：行的排布在前者，底、圆角与行间细线都由托盘给，不单写 `.k-list` | `src/ui/ui-dock.css` |
 | 带说明的单选 | `ChoiceGroup`（`.k-radio-cards`），见 [radio.md](radio.md) | `src/ui/ChoiceGroup.tsx`、`src/ui/dialogs.css` |
 | 对象摘要 | `ObjectSummary`（`.k-object-summary`，见 [layout-rules.md](layout-rules.md)“短事实成块”） | `src/ui/dialogs.css` |
 | 单独成条的风险提醒 | `RiskNote`（同上） | `src/ui/paper-controls.css` |
-| 胶囊 | `.k-pill`（`.is-ok`、`.is-warn`、`.is-accent`、`.is-mine`） | `src/ui/ui-dock.css` |
+| 胶囊 | `.k-pill`（`.is-ok`、`.is-warn`、`.is-accent`、`.is-mine`）；没有语气的（如“默认”）落在托盘上时换 `--seg-track` 底加一圈 1 px `--pop-edge`，字仍是 `--ink-2` | `src/ui/ui-dock.css` |
 | 菜单行尾的快捷键 | `.k-kbd`（淡色小字，不画键帽） | `src/ui/ui.css` |
 | 快捷键设置、悬停提示里的按键名 | `Keys`（`.k-keys`、`.k-key`，画键帽） | `src/ui/ui-dock.css` |
 | 侧栏行 | `.k-row`（30 高，图标、名字、张数；选中是指示条） | `src/ui/row.css` |

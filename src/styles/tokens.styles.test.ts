@@ -11,6 +11,7 @@ import {
   settle,
   tokenOverrides,
 } from "../ui/popupWizard.scan";
+import { cssRule } from "../ui/cssRule";
 
 // 颜色只在令牌文件里写值（design/ui-system/tokens.md「令牌来源」）；其他样式表只写 var(--token)。
 // 令牌分两份：基础令牌与复合材质（tokens-materials.css）。
@@ -191,6 +192,27 @@ describe("安静危险按钮的浅底与深字", () => {
     it(`${name}：危险深字不和警告深字共用一个值`, () => {
       expect(t["--danger-strong"]).not.toBe(t["--warn-strong"]);
       expect(t["--danger-soft"]).not.toBe(t["--warn-soft"]);
+    });
+  }
+});
+
+describe("托盘里没有语气的胶囊（“默认”）", () => {
+  const pill = ".k-tray .k-pill:not(.is-ok, .is-warn, .is-accent, .is-mine)";
+  it("只换底和一圈细线，都取令牌；有语气的胶囊不受影响", () => {
+    expect(cssRule(sheets["../ui/ui-dock.css"], pill)).toEqual({
+      background: "var(--seg-track)",
+      "box-shadow": "inset 0 0 0 1px var(--pop-edge)",
+    });
+    expect(cssRule(sheets["../ui/ui-dock.css"], ".k-pill").color).toBe("var(--ink-2)");
+  });
+  for (const theme of ["day", "night"] as const) {
+    const t = themeTokens(theme);
+    const name = theme === "day" ? "日间" : "夜间";
+    it(`${name}：底与托盘分得开（原来的 --surface-2 分不开），字到 4.5:1`, () => {
+      const onTray = (fg: string) => contrast(fg, t["--seg-track"], t["--paper-1"]);
+      expect(contrast(t["--paper-1"], t["--surface-2"])).toBeLessThan(1.05);
+      expect(onTray(t["--paper-1"])).toBeGreaterThan(1.1);
+      expect(onTray(t["--ink-2"])).toBeGreaterThanOrEqual(4.5);
     });
   }
 });

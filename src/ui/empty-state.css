@@ -10,6 +10,14 @@
   padding: 0 24px 80px;
   text-align: center;
 }
+/* 居中的短句：中文只在标点后换行，几行差不多长，不把“显示”这样的词拆成两行；一段自己就比一行宽时才在段内断。
+   不在 EmptyState 里的同类短句（详情面板没选图时的一句）直接加 .k-phrases。 */
+.k-empty.is-page > :is(.k-title, .k-empty-hint),
+.k-phrases {
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
 .k-empty-icon {
   flex: none;
   width: 56px;
@@ -46,6 +54,7 @@
   line-height: 18px;
   color: var(--ink-2);
   text-align: left;
+  text-wrap: pretty;
   background: none;
 }
 .k-empty.is-list:where(.is-spaced) {

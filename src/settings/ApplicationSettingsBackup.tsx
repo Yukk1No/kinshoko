@@ -11,6 +11,7 @@ import {
 import { Sliders } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { ReplacePreview } from "../backup/BackupFileResult";
+import { Disclosure } from "../ui/Disclosure";
 import { useToast } from "../ui/Toast";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
 import { rememberViewerBackground } from "../viewer/background";
@@ -81,8 +82,7 @@ export function ApplicationSettingsBackup({
           below={
             <>
               {/* 平时用文件对话框选；要直接填路径时才展开。 */}
-              <details className="k-more k-set-advanced">
-                <summary>{t("advanced")}</summary>
+              <Disclosure label={t("advanced")}>
                 <div className="k-set-inline">
                   <input
                     className="k-input"
@@ -102,7 +102,7 @@ export function ApplicationSettingsBackup({
                     </button>
                   )}
                 </div>
-              </details>
+              </Disclosure>
               {busy && (
                 <p className="k-description" role="status">
                   {t("busy")}

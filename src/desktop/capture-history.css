@@ -44,13 +44,12 @@
   margin-top: 16px;
 }
 
-/* 跨天时才有分段头；字形用共用的 .k-description，这里只管高度。与本组第一张隔 6 px。 */
+/* 跨天时才有分段头；字形用共用的 .k-description，这里只管高度。文字与下面卡片的左边缘对齐，与本组第一张隔 6 px。 */
 .capture-day-head {
   display: flex;
   align-items: center;
   min-height: var(--h-xs);
   margin-bottom: -4px;
-  padding: 0 2px;
   font-variant-numeric: tabular-nums;
 }
 

@@ -41,6 +41,14 @@ describe("截图侧栏：单列画幅", () => {
     expect(cssRule(css, ".capture-gallery").padding).toBe("4px 16px 16px 10px");
     expect(px(cssRule(css, ".capture-day").gap)).toBe(10);
   });
+
+  it("“今天”与下面卡片同一左边缘：分段头自己不加左右内边距", () => {
+    const head = cssRule(css, ".capture-day-head");
+    expect(Object.keys(head).filter((name) => /^(?:padding|margin-(?:left|inline)|text-indent)/.test(name))).toEqual(
+      [],
+    );
+    expect(head["margin-bottom"]).toBe("-4px");
+  });
 });
 
 describe("截图侧栏：空态（#151 方案 A2，位置甲）", () => {
