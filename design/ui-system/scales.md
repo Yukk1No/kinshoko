@@ -2,7 +2,7 @@
 
 这份文件是写样式时取数值的地方：字号、圆角、控件高度、层级、不可用、半透明面板、动效各有哪几档，共用类有哪些，样式写在哪个文件里。颜色令牌见 [tokens.md](tokens.md)。
 
-数值的唯一来源是 `src/styles/tokens.css` 与合成材质的 `src/styles/tokens-materials.css`（分工见 [tokens.md](tokens.md)）。这里只写有哪几档、各用在哪里；两边对不上时以 `tokens.css` 为准，并在同一个 PR 里改这份文件。
+数值的唯一来源是 `src/styles/tokens.css` 与合成材质的 `src/styles/tokens-materials.css`（分工见 [tokens.md](tokens.md)）。这里只写有哪几档、各用在哪里；两边对不上时以令牌文件为准，并在同一个 PR 里改这份文件。
 
 ## 字号
 
@@ -26,7 +26,7 @@
 | `--r-s` | 8 | 菜单项、分段项、开关 |
 | `--r` | 12 | 输入框、按钮、面板、浮层 |
 | `--r-l` | 16 | 轻提示、任务卡 |
-| `--r-xl` | 20 | dock、设置组 |
+| `--r-xl` | 20 | dock 与它的托盘、拖入提示 |
 | `--r-2xl` | 32 | 对话框 |
 | `--r-pill` | 999 | 胶囊、圆形 |
 
@@ -38,12 +38,21 @@
 
 | 令牌 | 值 | 用处 |
 | --- | --- | --- |
-| `--r-group` | 14 | 无外框的分组面（`--paper-1`） |
+| `--r-group` | 14 | 无外框的分组面（`--paper-1`）：设置组、勾选列表、对象摘要 |
 | `--r-ctl` | 10 | 分组面里的控件与分段槽 |
 | `--r-ctl-in` | 7 | 分段槽里的滑块（10 − 3 内边距）、选择浮层的行（12 − 5） |
 | `--picker-pad` | 5 | 选择浮层的内边距（外圆角取 `--r`，12） |
 
 `src/ui/popupWizard.guard.test.ts` 检查这两组差值：`--r` − `--picker-pad` = `--r-ctl-in`，分段槽 `--r-ctl` 减它的 3 px 内边距 = `--r-ctl-in`。
+
+三组同心关系不要混用：
+
+| 部件 | 外圆角 | 内边距 | 里面的圆角 |
+| --- | --- | --- | --- |
+| 菜单、下拉、气泡（`.k-popup`） | 12 | 6 | 8（例外，不按差值算） |
+| 选择浮层（`.k-picker`） | 12 | 5 | 7 |
+| 普通分段（`.k-seg`） | 12 | 4 | 8 |
+| 纸感分段（`.k-seg.is-paper`） | 10 | 3 | 7 |
 
 ## 控件高度
 
@@ -54,7 +63,7 @@
 | `--h` | 32 | 按钮、输入框、下拉、设置里的查找框 |
 | `--h-lg` | 40 | 顶栏查找框、顶栏导入按钮 |
 
-按钮、图标按钮、输入框、下拉、分段项、dock 项、图标轨按钮的高度只取这四档。图标按钮的 `.is-sm` 是 24（`--h-xs`），比文字按钮的 `.is-sm`（28）小一档：它和 12 px 字、侧栏行里的张数并排。胶囊（22）、标签（26 / 28）、侧栏行（30）、角标不是控件，不在此列。
+按钮、图标按钮、输入框、下拉、分段项、dock 项、图标轨按钮的高度只取这四档；例外是纸感分段的一段 26（槽内边距 3，整条正好 32）。图标按钮的 `.is-sm` 是 24（`--h-xs`），比文字按钮的 `.is-sm`（28）小一档：它和 12 px 字、侧栏行里的张数并排。胶囊（22）、标签（26 / 28）、侧栏行（30）、角标不是控件，不在此列。
 
 ## 页面骨架高度
 
@@ -116,7 +125,7 @@
 
 用它的：dock、dock 托盘、图片大小浮岛、订阅页顶行的玻璃岛、打标进度、轻提示、任务卡。顶行玻璃岛贴着窗沿常驻，投影用比 `--shadow-pop` 轻一档的 `--island-lift`。钉图上的墨色提示条（`src/desktop/capture.css`）只用模糊，底色仍是墨色。
 
-菜单、下拉、可搜索下拉与气泡统一用 `.k-popup`：12 圆角、6 内边距、1 px `--pop-edge` 描边、`--surface` 底、`--shadow-float` 双层投影，模糊取 `--popup-blur`（`blur(18px) saturate(135%)`）。这一外形与半透明浮动面板分开。
+菜单、下拉、可搜索下拉与气泡统一用 `.k-popup`：12 圆角、6 内边距、1 px `--pop-edge` 描边、`--paper-0` 底（`--surface` 的别名）、`--shadow-float` 双层投影，模糊取 `--popup-blur`（`blur(18px) saturate(135%)`）。这一外形与半透明浮动面板分开。
 
 ## 动效
 
@@ -174,16 +183,21 @@
 | 控件里的单行文字 | `.k-label` | `src/ui/ui.css` |
 | 输入框 | `.k-input` | `src/ui/fields.css` |
 | 下拉、可搜索下拉 | `Select`、`Combobox`（`.k-select`、`.k-combo`） | `src/ui/` |
+| 选择浮层 | `PickerPopover`；表单字段用 `PickerField`（`.k-picker`，字段外形同 `.k-select`） | `src/ui/paper-controls.css` |
 | 浮层外壳 | `.k-positioner`、`.k-popup` | `src/ui/ui.css` |
 | 菜单 | `Menu`（`src/ui/menu/`） | `src/ui/menu.css` |
-| 分段控件 | `Segmented`（`.k-seg`） | `src/ui/` |
+| 分段控件 | 普通的 `Segmented`（`.k-seg`）；弹窗里纸感的 `SegmentedControl`（`.k-seg.is-paper`） | `src/ui/ui.css`、`src/ui/paper-controls.css` |
 | 开关 | `Switch`（`.k-switch`） | `src/ui/` |
 | 悬停提示 | `Tip`（`.k-tip`）与 Dock（`.k-dock-tip`）共用纸面、墨字、6 / 10 内边距 | `src/ui/ui-dock.css` |
 | 轻提示 | `Toast`（`.k-toast`） | `src/ui/toast.css` |
 | 对话框 | `.k-dialog`、`DialogHeight` | `src/ui/ui-dock.css` |
 | 设置行 | `SettingsList`（`.k-set-row`） | `src/settings/settings.css` |
+| 分组托盘 | `.k-tray`（设置组与勾选列表共用） | `src/ui/ui-dock.css` |
+| 对象摘要 | `ObjectSummary`（`.k-object-summary`，见 [layout-rules.md](layout-rules.md)“短事实成块”） | `src/ui/dialogs.css` |
+| 单独成条的风险提醒 | `RiskNote`（同上） | `src/ui/paper-controls.css` |
 | 胶囊 | `.k-pill`（`.is-ok`、`.is-warn`、`.is-accent`、`.is-mine`） | `src/ui/ui-dock.css` |
-| 按键名 | `.k-keys`、`.k-key` | `src/ui/ui-dock.css` |
+| 菜单行尾的快捷键 | `.k-kbd`（淡色小字，不画键帽） | `src/ui/ui.css` |
+| 快捷键设置、悬停提示里的按键名 | `Keys`（`.k-keys`、`.k-key`，画键帽） | `src/ui/ui-dock.css` |
 | 侧栏行 | `.k-row`（30 高，图标、名字、张数；选中是指示条） | `src/ui/row.css` |
 | Dock | `Dock`（`.k-dock`） | `src/ui/ui-dock.css` |
 | 计数角标 | `.k-badge`（图标按钮右上角的墨色数字，图标轨与 Dock 共用） | `src/ui/ui-dock.css` |
@@ -217,16 +231,17 @@
 
 ### 挡住回退的测试
 
-下面这些样式测试扫描全部样式表，发现档位以外的写法就失败；确有理由的例外列进 `ALLOWED` 并写理由。
+下面这些样式测试扫描全部样式表，发现档位以外的写法就失败；确有理由的例外登记在测试里并写理由，例外用完了没删也会失败。
 
-- `src/styles/tokens.styles.test.ts`：令牌文件以外的十六进制颜色
-- `src/styles/focus.styles.test.ts`：焦点环以外的焦点写法
+- `src/styles/tokens.styles.test.ts`：令牌文件以外写死的颜色、在别处给令牌另取值、`:root` 里重复的令牌、没登记的自写投影
+- `src/styles/focus.styles.test.ts`：焦点环以外的焦点写法；去掉焦点环又没有别的焦点提示
 - `src/ui/popup.styles.test.ts`：浮层外形
 - `src/styles/motion.styles.test.ts`：令牌文件以外的 `transition`、`animation` 里写死的时长
-- `src/styles/scales.styles.test.ts`：10 以上的 `z-index` 数字、不可用规则里写死的透明度、写死的 `backdrop-filter`
+- `src/styles/scales.styles.test.ts`：10 以上的 `z-index` 数字、不可用规则里写死的透明度、写死的 `backdrop-filter`、写成数值的圆角
 - `src/ui/headings.styles.test.ts`：`.k-title`、`.k-section-label` 以外另写的标题、分组名字形，以及收掉的旧类名
 - `src/ui/note-error.styles.test.ts`：`.k-description`、`.k-error-text` 以外另写的说明、报错字形，以及收掉的旧类名
 - `src/ui/checkbox.guard.test.ts`：扫描生产 TSX，挡住原生复选框
+- `src/ui/popupWizard.guard.test.ts`：扫描生产 CSS 与 TSX，挡住原生下拉与单选、三层以上的框、托盘套托盘、会滚的菜单与菜单里的键帽、设置窗上叠大对话框，以及行首引号、半角冒号；也读 `e2e/` 的源码，挡住过时的选择写法。扫描本身在 `src/ui/popupWizard.scan.ts`
 - `src/ui/low-emphasis-buttons.styles.test.ts`：扫描全部 CSS、TS、TSX，挡住低强调按钮旧类名的用处和样式定义
 - `src/ui/empty-state.styles.test.ts`：扫描生产 CSS、TS、TSX，挡住空状态旧类名；锁住两档共用样式与可搜索下拉的行布局
 - `src/ui/token.styles.test.ts`：挡住标签块旧类名与区域字形、颜色、尺寸覆盖；锁住共用档位、一级标签 28 px 与可信度三档

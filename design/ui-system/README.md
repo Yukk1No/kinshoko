@@ -2,7 +2,7 @@
 
 本目录写正式程序现在的界面规则，按主题分文件。体验基线是认可原型 `design/prototype/reference-browser/`（固定提交 `bd8aea44`）及其 [设计说明](../prototype/reference-browser/DESIGN-NOTES.md)；这里只补正式程序需要、原型没有覆盖的部分。
 
-- 数值的唯一来源是 `src/styles/tokens.css`。文档与它对不上时以 `tokens.css` 为准，并在同一个 PR 里改文档。
+- 数值的唯一来源是两份令牌文件：基础令牌 `src/styles/tokens.css` 与由它合成的材质 `src/styles/tokens-materials.css`（分工见 [tokens.md](tokens.md)）。文档与它们对不上时以令牌文件为准，并在同一个 PR 里改文档。
 - 文档与代码对不上时，先查清哪边对：代码对就改文档，代码错就开工单，不在文档里留两种说法。
 - 每份文档只写现在的规则，不写改版经过。工单编号只在读者需要去看那个工单时写。
 - 同一样东西只用一个叫法，见 [interface-terms.md](interface-terms.md)“界面部件”。
@@ -15,7 +15,7 @@
 | [tokens.md](tokens.md) | 令牌来源、日夜写法、强调 / 人工 / 警告三种颜色、焦点环 | 加或改颜色令牌；写焦点样式 |
 | [layout-rules.md](layout-rules.md) | 分隔从弱到强、固定位置、短事实成块、按信息类型选组件；对话框外壳管什么；对应的检查 | 排一屏或一个对话框的布局；审布局改动 |
 | [components.md](components.md) | 组件库的用法、“界面 → 组件”对照、各组件的规格 | 选组件；改菜单、设置、详情面板、轻提示、标签分组 |
-| [scroll-area.md](scroll-area.md) | 滚动区：自绘细滑块、跟随系统设置、菜单里的道、不许写的滚动条样式 | 加或改会滚动的区域（面板、列表、菜单、下拉） |
+| [scroll-area.md](scroll-area.md) | 滚动区：自绘细滑块、跟随系统设置、下拉与名单的滚动区、不许写的滚动条样式 | 加或改会滚动的区域（面板、列表、下拉、名单） |
 | [checkbox.md](checkbox.md) | 复选框与勾选列表：什么时候用、尺寸与热区、层级、各状态的颜色、键盘与读屏、动效 | 加或改勾选项、勾选列表 |
 | [radio.md](radio.md) | 单选：圆圈、焦点、整行可点；带说明的单选用细边框卡片 | 加或改单选 |
 | [icons.md](icons.md) | 图标从哪来、尺寸与线宽、悬停动效 | 加图标、换图标、画库里没有的图标 |

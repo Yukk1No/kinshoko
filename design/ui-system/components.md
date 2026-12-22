@@ -42,24 +42,27 @@
 | 设置 | `DialogShell` + `Tabs`（竖排） |
 | 一组设置、一行设置 | `SettingsGroup`、`SettingsRow`（`src/ui/SettingsList.tsx`，见“设置”） |
 | 设置窗里的第二步（恢复图库） | `SettingsSubpage`（同上，见“设置”） |
-| 导入、收藏截图、复制到、收进图库的去处 | `SaveDestinationPicker`（`src/library/SaveDestination.tsx`，见“保存位置”） |
+| 导入、收藏截图、导入参考组包的去处 | `SaveDestinationPicker`（`src/library/SaveDestination.tsx`，见“保存位置”） |
 | 对话框里单独成条的风险提醒 | `RiskNote`（`src/ui/RiskNote.tsx`，规则见 [layout-rules.md](layout-rules.md)“短事实成块”） |
 | 一般对话框、危险确认 | `DialogShell`、`AlertDialog`（`src/ui/DialogShell.tsx`） |
 | 对话框里会变高的内容 | `DialogHeight`、`DialogSwap`（`src/ui/DialogHeight.tsx`） |
 | 开关项 | `Switch` |
 | 勾选项、勾选列表 | `CheckItem`、`CheckList`（`checkbox.md`） |
-| 范围、来源切换 | `ToggleGroup`（`src/ui/Segmented.tsx`） |
+| 范围、来源切换 | `Segmented`（`src/ui/Segmented.tsx`，普通分段） |
 | 弹窗里二选一的范围（智能文件夹的收图范围） | `SegmentedControl`（`src/ui/SegmentedControl.tsx`，纸感分段，单选组语义） |
-| 从一长串文件夹里挑一个（收图范围的“其他”、“放在”、多选“加入文件夹”），保存位置的“图库”和“文件夹” | `PickerPopover`（`src/ui/PickerPopover.tsx`，见“选择浮层”） |
+| 从一长串文件夹里挑一个，触发器自己画（收图范围的“其他”、“放在”、多选“加入文件夹”） | `PickerPopover`（`src/ui/PickerPopover.tsx`，见“选择浮层”） |
+| 表单字段里挑图库或文件夹（保存位置的“图库”和“文件夹”） | `PickerField`（`src/ui/PickerField.tsx`），点开是同一个 `PickerPopover` |
 | 详情面板的属性表 | `dl` |
-| 下拉选择 | `Select`；挑标签用 `Combobox` |
+| 几个固定短值里选一个 | `Select`（`src/ui/Select.tsx`） |
+| 打字查找再选（标签、作者） | `Combobox`（`src/ui/Combobox.tsx`） |
+| 列表里每一项要说明后果的单选 | 原生单选，见 [radio.md](radio.md)“带说明的单选” |
 | 轻提示 | `Toast` |
 | 图标提示 | `Tooltip` |
 | 标签分组、详情面板的标签（出处浮层） | `Popover` |
 | 详情面板的添加标签 | `Combobox` |
 | 精确查找 | `Toggle` + `Tooltip` |
 | 图片大小 | 原生 `range` 加自绘样式 |
-| 导入 | `Menu` |
+| 导入（图片、文件夹、从 Eagle 导入、图库文件、导入任务） | `Menu`（`src/ui/ImportButton.tsx`） |
 | 截图、查看器、框选的工具 | 自建 Dock |
 | 媒体卡片骨架 | `MediaCardFrame`（`src/ui/MediaCardFrame.tsx`） |
 | 区头加区内批量动作 | 见下面“区头与行内动作” |
@@ -80,7 +83,7 @@
 
 #739 拍板：对话框只分两类外壳，不再各写各的骨架。
 
-- `AlertDialog` 只用于危险或不可撤销的确认（含 `RemoveDialog`）：没有右上角 `×`，点遮罩不关闭，Esc 仍可取消；不包 `DialogHeight`。初始焦点必须落在“取消”按钮，绝不能落在红色危险按钮。组件用 `cancelRef` 强制调用方给出这个落点。
+- `AlertDialog` 只用于危险或不可撤销的确认（含 `RemoveDialog`，如永久删除、清空回收站；删除文件夹能撤销，不确认，轻提示带“撤销”）：没有右上角 `×`，点遮罩不关闭，Esc 仍可取消；不包 `DialogHeight`。初始焦点必须落在“取消”按钮，绝不能落在红色危险按钮。组件用 `cancelRef` 强制调用方给出这个落点。
 - `DialogShell` 用 `purpose` 区分剩下的模态框：
   - `info`：看一看就能走开的信息。Esc 与点遮罩都关闭，默认显示右上角 `×`。
   - `form`：里面已有输入或选择，点遮罩不能丢掉未提交的内容；Esc 仍可取消，默认没有右上角 `×`。
@@ -103,7 +106,7 @@
 - 菜单永不滚动。右键菜单、子菜单和“更多”菜单不限高，不用 `ScrollArea`。遇到窗口边缘先翻向另一侧，再沿边平移。滚轮也不带动背景。
 
 - 侧栏标题“图库 ＋”的菜单：打开图库…、新建图库…、管理图库。没有“当前图库”（ADR-0008）。
-- 图库标题的 `⋯` 悬停时出现，和图库标题的右键菜单是同一组菜单项：新建文件夹、在资源管理器中打开、重新连接（未连接时）、分隔线、从列表移除。
+- 图库标题的 `⋯` 悬停时出现，和图库标题的右键菜单是同一组菜单项（`src/library/WorkspacePaneRows.tsx`），依次是：新建文件夹、新建智能文件夹…、重命名 F2、在资源管理器中显示、导出图库…、移动图库…（已连接时）、升级图库…（需要升级时）、重新连接（未连接时）、分隔线、从列表移除。未连接或还没读完目录时，新建、重命名与导出不能用。
 - 图片右键菜单每项有图标和快捷键提示；危险项放在最下面，红字。
 - 查看器、侧栏文件夹与回收站的右键菜单与图片右键菜单同一样式。
 
@@ -111,7 +114,7 @@
 
 每一行按同一把三栏尺子排：左边 20 px 的图标槽，中间名称，右边快捷键或子菜单箭头。
 
-- 图标槽固定 20 px（`.k-item-ind`）。一个菜单里只要有一行带图标，每一行都带；勾选项（如“详情”“灰度”）的图标照样在左槽，勾放到右边。
+- 图标槽固定 20 px（`.k-item-ind`）。一个菜单里只要有一行带图标，每一行都带；勾选项（如“详情”“灰度”）的图标照样在左槽，勾放到右边。单选项的勾在左槽。图标画成 18 px，由菜单样式统一，见 [icons.md](icons.md)“尺寸与线宽”。
 - 快捷键是 `--ink-2` 的普通小字（`.k-kbd`，12 px、`tabular-nums`），不画键帽框。
 - 不能用的项不写解释句，整行按 `--disabled-opacity` 变淡，原因放在悬停提示里（`MenuItem` 的 `reason`）。例：多选时的“复制图片”。
 - 分隔线克制（`--paper-rule`）：只分开意思不同的几组，不为一项单独围一块“孤岛”。危险项单独一组放在最后，字是 `--danger`，悬停是 `--danger-soft` 浅红底。
@@ -122,14 +125,14 @@
 `PickerPopover`（`src/ui/PickerPopover.tsx`）：从一长串有层级的目标里挑一个。外形是 `.k-popup.k-picker`。
 
 - 高度不超过 `min(360px, 60vh)`，离窗口四边至少 12 px（`collisionPadding`）；宽度跟着触发钮，在 220–272 px 之间。列表放在 `ScrollArea lane="menu"` 里，搜索框不随列表滚动。
-- 8 项以上时顶上有一个无边框的查找框（`--paper-1` 底）；查找时每行在名称后面写上级路径。
+- 8 项以上时顶上有一个无边框的查找框（`--seg-track` 底，不随名单滚动）；查找时每行在名称后面写上级路径。
 - 树形：每级缩进 16 px，下级前面有一条淡竖线（`--tree-guide`）；每行左边是勾槽、图标、名称，张数靠右对齐，`tabular-nums`。
 - 一行可以带第二行小字（`detail`，`--ink-2`）：只用来分清同名的几项或写“未连接”，不是说明。
 - 表单里的触发器用 `PickerField`（`src/ui/PickerField.tsx`），外形同下拉。
 - 同心圆角：浮层 `--r`（12）、内边距 `--picker-pad`（5）、每行 `--r-ctl-in`（7）。
 - 方向键、Home、End 在行间走，Enter 选中；Esc 经 `escapeKey` 只关浮层，焦点回到触发钮。输入法组字时不选。
 - 写入去处的名单（多选“加入文件夹”）打开时什么都不高亮，悬停不改变 Enter 的目标；只有刚打字后唯一匹配的一项会自动高亮，列表重读或开始组字时取消高亮。
-- 清空回收站走 `AlertDialog` 确认；删除文件夹不确认，轻提示带“撤销”。
+- 真实应用的脚本按 `data-value`（选项的 id）驱动它，见 `e2e/README.md`“选图库与文件夹”。
 
 ## 来源按钮
 
@@ -150,19 +153,22 @@
 
 ## 保存位置
 
-导入、收藏截图、复制到、收进图库共用 `SaveDestinationPicker`：并排两个字段，“图库”和“文件夹”，都打开[选择浮层](#选择浮层)。
+导入、收藏截图、导入参考组包共用 `SaveDestinationPicker`：并排两个字段，“图库”和“文件夹”，都打开[选择浮层](#选择浮层)。导入弹窗里图库字段写“放到图库”，因为标题下还列着来源。预填规则见 [ADR 0016](../../docs/adr/0016-save-destination-prefill.md)。
 
-- 触发器只写名称，不拼磁盘路径。有同名图库时，路径末尾两级写在浮层里那一行的次要小字（`PickerItem.detail`）；连不上的图库在同一位置写“未连接”。
+- 触发器只写名称，不拼磁盘路径。有同名图库时，浮层里那一行的次要小字（`PickerItem.detail`）写路径末尾至少两级，两级还分不开就再往上加，直到能区分（`src/library/library-path.ts`）；连不上的图库在同一位置写“未连接”。
 - 字段写的就是去处，下面不再用一行话复述。
 - 对话框标题下是要保存的东西：`ObjectSummary compact`，有图时放缩略图（几张时叠成一小摞，最多三张），旁边写张数或名称。安全模式下 R-18 作品的缩略图不放进来。
 - 多步的导入向导各步同宽。
 
 ## 分段控件
 
-弹窗里的纸感分段（`SegmentedControl`，`.k-seg.is-paper`）：槽是 `--seg-track`，没有边框，圆角 `--r-ctl`、内边距 3；滑块是 `--paper-2` 加 `--seg-lift` 浮起，圆角 `--r-ctl-in`。每段 26 px 高，可带图标与 `tabular-nums` 张数。它是单选组：方向键换段，Tab 只停在当前段。下面几条两种分段都适用。
+弹窗里的纸感分段（`SegmentedControl`，`.k-seg.is-paper`）：槽是 `--seg-track`，没有边框，圆角 `--r-ctl`、内边距 3；滑块是 `--paper-2` 加 `--seg-lift` 浮起，圆角 `--r-ctl-in`。每段 26 px 高，可带图标与 `tabular-nums` 张数。它是单选组：方向键换段，Tab 只停在当前段。
 
+普通分段（`Segmented`，`.k-seg`）用在页面和设置里：槽是 `--sunken` 加 1 px `--line` 内线，圆角 `--r`、内边距 4；滑块是 `--surface` 底加 1 px `--line` 内线，圆角 `--r-s`。
 
-- 选中的一段由一个指示块标出（`.k-seg-thumb`，`--surface` 底、1 px `--line` 内线），不是每段各有底色。
+下面几条两种分段都适用：
+
+- 选中的一段由一个指示块标出（`.k-seg-thumb`），不是每段各有底色。
 - 指示块按选中那一段的位置和宽度摆，各段可以不等宽。
 - 换一段时指示块滑过去（`--t-slow` 加弹簧，与开关的圆钮相同）。第一次出现和尺寸变化时直接到位。
 - 还没有选中任何一段时不出现指示块。
@@ -191,7 +197,7 @@
   - 低档：无底、1 px `--line-2` 虚线框（`outline`）、`--ink-2` 字。
 - 档位只改颜色和线，不改字重和尺寸。人工和导入在标签上不做区分。
 - 排列：人写的在前（你添加的、导入），模型标签按可信度从高到低。按出处分组时依次是“你添加的 / 导入 / 自动标签”。
-- 星星代表“智能”，只出现在三处：“自动标签”分组标题前、浮层里打标模型那行前、属性表里模型给的那一档分级前。图标是 lucide `Sparkles`，与设置里自动标签页签同一个，跟文字同色。
+- 星星代表“智能”，只出现在三处：“自动标签”分组标题前、浮层里打标模型那行前、属性表里模型给的那一档分级前。图标是 Kubai `Sparkles`，与设置里自动标签页签同一个，跟文字同色。
 
 ## 详情面板的添加标签
 

@@ -49,7 +49,7 @@
 - 日间槽底不变暗，深度只画在槽口（字的对比度不能降）；夜间槽底变暗，亮字对比度反而升高。
 - **输入类控件获得焦点时不画强调色的焦点环**，换成 `--well-focus`；查找框开头的放大镜同时从 `--ink-3` 变成 `--ink`。适用于查找框、`.k-input`、备注框；`.k-select` 是按钮一样的触发器，仍按焦点环规则。这是 [tokens.md](tokens.md)“焦点环”的例外。
 - 填错的输入框（`[data-invalid]`、`[aria-invalid="true"]`）仍是红线，不用 `--well-focus`。
-- 分段控件的槽同族：槽 `--well-inset`，选中的一段是 `--btn-face` 配 `--btn-lift`。
+- 分段控件不用这几个令牌，两种分段各自的槽与滑块见 [components.md](components.md)“分段控件”。弹窗里的输入框用纸感的 `--paper-field`，见 [tokens.md](tokens.md)“纸感表面”。
 
 ## 顶栏
 

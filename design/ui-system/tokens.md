@@ -8,7 +8,7 @@
 - `src/styles/tokens-materials.css`：由基础令牌合成的材质。滑条与圆钮、实体按钮、主纸与纸边、折痕、拿起与落点、图库托盘、主次按钮，订阅页的画布卡片（`--canvas-card*`、`--thumb-empty`）与单画师页卷首名片（`--hero-lift`）、顶行玻璃岛（`--island-lift`、`--seg-thumb-in-glass*`）与 Dock 头像细环（`--dock-avatar-ring`），以及连续圆角（`corner-shape: superellipse`）与它的正圆排除名单。它在入口里紧跟 `tokens.css` 导入，同属 `tokens` 层。
 - 两份各自不超过 20 KB（`src/styles/tokensSize.styles.test.ts`）；层级、页面骨架高度、模糊与减弱动效必须留在 `tokens.css`。
 - 改颜色只改令牌文件。其他样式表只写 `var(--token)`，不写十六进制颜色。
-- `src/styles/tokens.styles.test.ts` 扫描 `src/` 下所有样式表，在两份令牌文件之外发现十六进制颜色就失败。确有理由写死的，列进该测试的 `ALLOWED` 并写明理由。
+- `src/styles/tokens.styles.test.ts` 扫描 `src/` 下所有样式表，在两份令牌文件之外发现写死的颜色就失败：十六进制、颜色名，以及直接写数值的 `rgb()`、`hsl()`、`oklch()` 等颜色函数都算；`color-mix()` 里混令牌可以。确有理由写死的，列进该测试的例外并写明理由。同一份测试也不让别的样式表给令牌另取值，或让同一个令牌在 `:root` 里写两次。
 - claude.ai 上的 Kinshoko 设计系统（`project/README.md`、`tokens.json`）从这两份文件导出。改了令牌就把新值同步过去；两边不一致时以令牌文件为准。
 - 查颜色只看两份令牌文件，不必在各个组件样式表里搜。
 
@@ -34,7 +34,7 @@
 
 - 强调色用描边加浅底认出来，如 `.chip.pick.is-on`。
 - 人工色只用在 `.k-pill.is-mine`：浅底配 `--manual-strong` 字。标签不用人工色，标签按可信度分三档（见 [components.md](components.md)“详情面板的标签”）。
-- 警告在文字、胶囊和圆点处一律带警告图标（`WarnIcon`，lucide 三角，跟文字同色）。
+- 警告在文字、胶囊和圆点处一律带警告图标（`WarnIcon`，Kubai `TriangleAlert`，跟文字同色）。
 - 琥珀橙和危险红（日 `#b23a3a`、夜 `#f08a8a`）色相只差约 26°，所以警告不能只靠颜色。
 - `StatusPill tone="warn"` 默认带图标；其他地方在文字前放 `<WarnIcon />`。本身就是图标的地方（订阅行失败、打标“有图没有完成”的状态图标）不另加。
 - `--warn` 在 `bg`、`surface`、`surface-2`、`sunken` 上的对比度：日间 4.68–5.67，夜间 6.22–7.79。胶囊字在各自浅底上都过 4.5:1。
@@ -57,7 +57,7 @@
 
 | 令牌 | 层 | 日间 | 夜间 | 用在哪里 |
 | --- | --- | --- | --- | --- |
-| `--paper-0` | 0 纸 | 同 `--surface` | 同 `--surface` | 对话框、选择浮层、菜单的底 |
+| `--paper-0` | 0 纸 | `--surface` 的别名 | `--surface` 的别名 | 对话框、选择浮层、菜单的底 |
 | `--paper-1` | 1 沙 | `#f4efe6` | `#2d2a41` | 无外框的分组面（设置组、勾选列表、对象摘要、智能文件夹的“自动收集工作台”）、设置的导航栏、分段槽所在的面 |
 | `--paper-2` | 2 控件 | `#ffffff` | `#34314b` | 分组面里的输入框、分段的浮起滑块、常用标签卡 |
 
