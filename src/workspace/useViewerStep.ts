@@ -10,7 +10,7 @@ export function useViewerStep({
   wall,
 }: {
   viewing: BrowserCard | null;
-  setViewing: (card: BrowserCard) => void;
+  setViewing: (card: BrowserCard | null) => void;
   loadedCards: BrowserCard[];
   resultCount: number | null;
   wall: RefObject<WallHandle | null>;
@@ -24,7 +24,7 @@ export function useViewerStep({
   const sequence = useMemo(() => pagesOf(loadedCards), [loadedCards]);
   const viewingIndex = viewing ? sequence.findIndex((card) => card.id === viewing.id) : -1;
   const pendingStep = useRef<{ from: string; index: number } | null>(null);
-  /** 返回是否已当场换图；要先读下一页、或那一头没有图时是 false。 */
+  /** 返回那一头还有没有图：已换过去，或正在读下一页、读到就换，都是 true。 */
   const step = (delta: -1 | 1): boolean => {
     const index = viewingIndex + delta;
     const next = sequence[index];
@@ -36,23 +36,33 @@ export function useViewerStep({
     if (delta === 1 && viewing && index < (resultCount ?? 0)) {
       pendingStep.current = { from: viewing.id, index };
       wall.current?.loadMore();
+      return true;
     }
     return false;
   };
   useEffect(() => {
     const pending = pendingStep.current;
     if (!pending) return;
-    // 换了图、关了查看器或结果变了：放弃这次等待。
-    if (viewing?.id !== pending.from || sequence[pending.index - 1]?.id !== pending.from) {
+    const at = sequence.findIndex((card) => card.id === pending.from);
+    // 换了图、关了查看器或结果变了：放弃这次等待。正在看的这张刚被移走（在查看器里删除）时接着等，后一张补到它的位置。
+    if (viewing?.id !== pending.from || (at >= 0 && at !== pending.index - 1)) {
       pendingStep.current = null;
       return;
     }
-    const next = sequence[pending.index];
+    const nextIndex = at < 0 ? pending.index - 1 : pending.index;
+    const next = sequence[nextIndex];
     if (next) {
       pendingStep.current = null;
       setViewing(next);
+    } else if (at < 0 && nextIndex >= (resultCount ?? 0)) {
+      // 后面其实没有图了：看上一张，一张不剩就关闭。
+      pendingStep.current = null;
+      setViewing(sequence[nextIndex - 1] ?? null);
+    } else if (at < 0) {
+      // 移走时图片墙会重读，刚才那次读下一页可能已作废。
+      wall.current?.loadMore();
     }
-  }, [sequence, viewing, setViewing]);
+  }, [sequence, resultCount, viewing, setViewing, wall]);
 
   return { viewingIndex, step, loaded: sequence.length };
 }

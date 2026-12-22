@@ -25,7 +25,7 @@ type Props = {
   revoked: number;
   reloadKey: number;
   viewerPosition: { current: { index: number; total: number } | undefined };
-  /** 换到上一张或下一张；返回是否已当场换图。 */
+  /** 换到上一张或下一张；返回那一头还有没有图（可能要先读下一页）。 */
   step: (delta: -1 | 1) => boolean;
   viewCrop: boolean;
   inspectorOpen: boolean;
