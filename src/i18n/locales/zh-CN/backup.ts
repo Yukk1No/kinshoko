@@ -71,6 +71,7 @@ export default {
   },
   /** 备份文件：存成一个文件、从文件或文件夹恢复（`src/settings/BackupFileSettings.tsx`、`src/backup/BackupFileRestore.tsx`）。 */
   file: {
+    backToBackup: "返回备份",
     unnamedGroup: "未命名参考组",
     label: "备份与恢复",
     group: "图库",
@@ -138,6 +139,7 @@ export default {
     group: "偏好设置",
     title: "标签名称、分组与快捷键",
     hint: "存成一个文件，换电脑也能用",
+    advanced: "进阶选项",
     file: "偏好设置备份文件",
     filePlaceholder: "或输入 .kinshoko-settings 文件位置",
     read: "读取",

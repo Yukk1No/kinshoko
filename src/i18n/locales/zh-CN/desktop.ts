@@ -141,6 +141,7 @@ export default {
     dockLabel: "已选截图",
     cleanUncollected: "清理未收藏",
     pinSelected: "钉住（{{count, number}} 张）",
+    collectCount_other: "{{count, number}} 张截图",
     collectSelected: "收藏（{{count, number}} 张）",
     deleteSelected: "删除（{{count, number}} 张）",
     menuLabel: "截图菜单",

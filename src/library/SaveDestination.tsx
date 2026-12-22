@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Library } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
 import type { SaveDestination } from "../bindings/SaveDestination";
@@ -18,12 +17,10 @@ import {
   useSaveMemory,
   useWorkspaceDirectories,
 } from "./workspaceDirectoriesMirror";
-import { libraryPathHint } from "./library-path";
 import { DialogShell } from "../ui/DialogShell";
-import { Select } from "../ui/Select";
 import { errorText } from "../ipc/commandError";
-import { Tip } from "../ui/Tip";
 import { SaveFolderField } from "./SaveFolderField";
+import { SaveLibraryField } from "./SaveLibraryField";
 
 type SaveContext = {
   providers: WorkspaceDirectory[];
@@ -146,7 +143,8 @@ export function destinationAvailable(value: SaveDestination | null, providers: W
 }
 
 /**
- * 保存位置（#98）：并排两个选择——图库与文件夹；写入从不改变浏览范围。
+ * 保存位置（#98）：导入、收藏截图、订阅收进与参考组包共用。并排两个选择——图库与文件夹；写入从不改变浏览范围。
+ * 去处就是这两个字段写的，下面不再复述一遍。
  * 两个选择的读屏名称就是可见标签（`putInLibrary` 时为“放到图库”，否则“图库”，以及“文件夹”）。
  */
 export function SaveDestinationPicker({
@@ -164,7 +162,6 @@ export function SaveDestinationPicker({
   const libraryLabel = t(putInLibrary ? "putInLibrary" : "library");
   const { providers, problem, ready } = useSaveDestination();
   const provider = providers.find((p) => p.registration.library.id === value?.libraryId);
-  const paths = providers.map((p) => p.registration.library.root);
   const folders = folderChoices(provider?.sidebar?.folders ?? []);
   return (
     <fieldset className="save-destination k-destination" disabled={disabled}>
@@ -172,24 +169,12 @@ export function SaveDestinationPicker({
       <div className="k-destination-grid">
         <div className="k-field">
           <span className="k-section-label">{libraryLabel}</span>
-          <Select
+          <SaveLibraryField
             label={libraryLabel}
-            icon={<Library size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
+            libraryId={value?.libraryId ?? null}
+            providers={providers}
             disabled={disabled}
-            value={value?.libraryId ?? ""}
-            onChange={(id) => onChange(id ? { libraryId: id, folderId: null } : null)}
-            options={[
-              { value: "", label: t("chooseLibrary") },
-              ...(value && !provider ? [{ value: value.libraryId, label: t("libraryClosed"), disabled: true }] : []),
-              ...providers.map((p) => ({
-                value: p.registration.library.id,
-                disabled: !!p.registration.unavailable || !p.sidebar,
-                label: t(p.registration.unavailable ? "libraryOptionOffline" : "libraryOption", {
-                  name: p.registration.library.name,
-                  path: libraryPathHint(p.registration.library.root, paths),
-                }),
-              })),
-            ]}
+            onChange={(libraryId) => onChange({ libraryId, folderId: null })}
           />
         </div>
         <div className="k-field">
@@ -203,13 +188,6 @@ export function SaveDestinationPicker({
           />
         </div>
       </div>
-      {value && (
-        <Tip label={provider?.registration.library.root} align="start">
-          <p className="save-final-position k-description is-spaced">
-            {t("putIn", { place: destinationLabel(value, providers) })}
-          </p>
-        </Tip>
-      )}
       {(!ready || problem) && (
         <p className="k-description is-spaced" role="status">
           {problem ?? t("loading")}
@@ -226,7 +204,7 @@ export function SaveDestinationPicker({
 
 /**
  * 选好保存位置再执行的对话框（收藏截图、复制到、导入参考组包）。`summary`
- * 是标题下要保存的内容（例如截图缩略图与尺寸）。
+ * 是标题下要保存的东西（`ObjectSummary compact`：缩略图、名称或张数）。
  */
 export function SaveDestinationDialog({
   title,
@@ -302,7 +280,7 @@ export function SaveDestinationDialog({
         </>
       }
     >
-      {summary && <div className="k-object-summary">{summary}</div>}
+      {summary}
       <SaveDestinationPicker value={value} onChange={setValue} disabled={busy} />
       {error && (
         <p className="k-error-text is-boxed" role="alert">

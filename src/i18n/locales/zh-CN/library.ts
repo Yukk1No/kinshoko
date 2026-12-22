@@ -121,7 +121,7 @@ export default {
     include: "一起带上",
     notes: "备注",
     sourceLinks: "来源链接",
-    smartFoldersPromoted: "上级若不导出，保留的子项上移",
+    smartFoldersPromoted: "里面留下的会移到上一层",
     smartFoldersLeftOut_other: "{{count, number}} 个智能文件夹用到它们，这次不带",
     cancel: "取消",
     choose: "选择位置…",

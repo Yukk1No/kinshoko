@@ -63,6 +63,7 @@ const ALLOWED: Record<string, string> = {
   ".k-seg-count": "分段里的张数读数",
   ".k-picker-count": "选择浮层行尾的张数读数",
   ".k-picker-path": "选择浮层查找时名称后面的上级路径",
+  ".k-picker-detail": "选择浮层里名称下面的次要小字（同名图库的位置、未连接）",
   ".smart-folder-trigger-count": "收图范围胶囊里的张数读数",
 };
 
@@ -163,7 +164,7 @@ describe("说明与报错文字", () => {
     expect(cssRule(sheets["./ui.css"], ".k-description:where(.is-spaced)")).toMatchObject({ "margin-top": "8px" });
     expect(cssRule(sheets["../settings/settings.css"], ".k-set-group > .k-description")).toMatchObject({
       margin: "0",
-      padding: "8px 12px 6px",
+      padding: "8px 0 0",
     });
     expect(cssRule(sheets["../settings/settings.css"], ".k-set-row .k-list-text > .k-description")).toMatchObject({
       display: "none",

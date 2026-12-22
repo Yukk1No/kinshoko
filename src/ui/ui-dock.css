@@ -217,13 +217,23 @@
 .k-backdrop {
   position: fixed;
   inset: 0;
-  z-index: var(--z-backdrop);
+  z-index: var(--z-dialog);
   background: var(--overlay);
   transition: opacity var(--t);
 }
 .k-backdrop[data-starting-style],
 .k-backdrop[data-ending-style] {
   opacity: 0;
+}
+/* 叠在对话框上的遮罩：两层弹窗同一种底色，靠压暗和轻微模糊把底下那层推远。遮罩和对话框同一档层级，按挂上的先后叠，
+   所以第二层的遮罩盖得住第一层的对话框。写在对话框组件里的，浮层节点在上一层对话框旁边；另挂在应用外层的，两个浮层节点并排。 */
+:is(
+    .k-dialog:not([data-ending-style]) ~ [data-base-ui-portal],
+    [data-base-ui-portal]:has(> .k-dialog:not([data-ending-style])) ~ [data-base-ui-portal]
+  )
+  > .k-backdrop {
+  background: var(--overlay-stacked);
+  backdrop-filter: var(--overlay-stacked-blur);
 }
 /* 外壳自己竖排（design/ui-system/layout-rules.md）：标题组、正文、底栏之间是组间距；只有正文会滚 */
 .k-dialog {
@@ -390,6 +400,24 @@
 }
 .k-list-row:first-child {
   border-top: 0;
+}
+/* 设置组与勾选列表共用的托盘：--paper-1 直接落在 --paper-0 上，没有描边，里面也不再套卡片；
+   行间一道左右各缩进 14 的细线。 */
+.k-tray {
+  overflow: hidden;
+  border-radius: var(--r-group);
+  background: var(--paper-1);
+  box-shadow: none;
+}
+.k-tray > * {
+  position: relative;
+}
+.k-tray > * + *::before {
+  content: "";
+  position: absolute;
+  inset: 0 14px auto;
+  height: 1px;
+  background: var(--paper-rule);
 }
 .k-list-icon {
   width: 28px;

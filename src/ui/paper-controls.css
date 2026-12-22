@@ -141,13 +141,14 @@
 .k-picker-row:is([aria-selected="true"], [data-highlighted]) .k-picker-icon {
   color: var(--ink-2);
 }
+/* 树形的竖向引导线。宽度少半格：正好是 16 的倍数时，缩放取整会在右端多漏出一条线，穿过图标 */
 .k-picker-row::before {
   content: "";
   position: absolute;
   top: 0;
   bottom: 0;
   left: calc(6px + 16px + 8px + 8px);
-  width: calc(var(--depth, 0) * 16px);
+  width: calc(var(--depth, 0) * 16px - 8px);
   background: repeating-linear-gradient(to right, var(--tree-guide) 0 1px, transparent 1px 16px);
   pointer-events: none;
 }
@@ -192,4 +193,35 @@
   margin: 4px 0 0;
   padding: 6px 10px 4px;
   border-top: 1px solid var(--paper-rule);
+}
+/* 名称下面的次要小字（同名图库的位置、未连接）：这一行升到两行高 */
+.k-picker-row:has(.k-picker-detail) {
+  min-height: 44px;
+}
+.k-picker-label:has(> .k-picker-detail) {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+}
+.k-picker-detail {
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+/* ---- 提醒条：一条柔和的琥珀底，没有描边 ---- */
+.k-risk-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  padding: 8px 14px;
+  border-radius: var(--r-ctl);
+  background: var(--warn-soft);
+  color: var(--warn-strong);
+  font-size: 12px;
+  line-height: 18px;
+}
+.k-risk-note > .k-warn-icon {
+  margin: 2px 0 0;
 }

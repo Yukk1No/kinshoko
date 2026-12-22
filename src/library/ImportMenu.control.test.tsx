@@ -4,7 +4,7 @@ import { createRef } from "react";
 import { ImportMenu, type ImportControl } from "./ImportMenu";
 import { SaveDestinationProvider } from "./SaveDestination";
 import { fakeBackend } from "../test/backend";
-import { chooseOption } from "../test/select";
+import { pickOption } from "../test/picker";
 
 it("图片墙右键的“导入 ▸”与导入按钮走同一入口：选图片文件、选文件夹", async () => {
   const fake = fakeBackend.typed({
@@ -62,7 +62,7 @@ it("从剪贴板导入（#105）：剪贴板图片暂存成文件后走同一导
   expect(within(dialog).getByText("剪贴板图片-1.png")).toBeTruthy();
   // 确认之前不开始。
   expect(submitted).toBeNull();
-  await chooseOption(await within(dialog).findByRole("combobox", { name: "放到图库" }), /^保存库/);
+  await pickOption(await within(dialog).findByRole("combobox", { name: "放到图库" }), "保存库");
   await waitFor(() => expect(start).toHaveProperty("disabled", false));
   fireEvent.click(start);
   await waitFor(() =>

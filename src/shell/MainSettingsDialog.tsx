@@ -1,4 +1,4 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import type { SettingsTab } from "../settings/settingsTabs";
@@ -40,11 +40,13 @@ export function MainSettingsDialog({
   onShowUnfinishedTagging: () => void;
 }) {
   const { t } = useTranslation(["shell", "settings"]);
+  const [busy, setBusy] = useState(false);
   return (
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
       purpose="info"
+      busy={busy}
       title={t("settingsTitle")}
       titleClassName="sr-only"
       closeLabel={t("closeSettings")}
@@ -70,6 +72,7 @@ export function MainSettingsDialog({
           onUiScale={onUiScale}
           subscriptions={subscriptions}
           onShowUnfinishedTagging={onShowUnfinishedTagging}
+          onBusyChange={setBusy}
         />
       </Suspense>
     </DialogShell>

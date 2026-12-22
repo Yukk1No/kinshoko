@@ -8,6 +8,7 @@ import { errorText, isErrorCode } from "../ipc/commandError";
 import { destinationLabel, SaveDestinationDialog, useSaveDestination } from "../library/SaveDestination";
 import { capturePrefill } from "../library/savePrefill";
 import { acceptSaveMemoryUpdate } from "../library/workspaceDirectoriesMirror";
+import { ObjectSummary } from "../ui/ObjectSummary";
 import { useToast } from "../ui/Toast";
 import { captureTime, placeLabel } from "./captureGallery";
 
@@ -168,23 +169,22 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
   return { collect, collectTo, dialogs };
 }
 
-/** 收藏对话框里要收藏的截图：一张时写缩略图、时间与尺寸，几张时写张数。 */
+/** 收藏对话框里要收藏的截图：缩略图（几张时叠起来），一张时写时间与尺寸，几张时写张数。 */
 function CollectSummary({ ids, entry }: { ids: string[]; entry: (id: string) => CaptureEntry | undefined }) {
   const { t } = useTranslation("desktop", { keyPrefix: "history" });
-  if (ids.length !== 1)
-    return <span className="capture-collect-name">{t("collectSelected", { count: ids.length })}</span>;
-  const shown = entry(ids[0]);
+  const shown = ids.length === 1 ? entry(ids[0]) : undefined;
   return (
-    <>
-      <img className="capture-collect-thumb" src={captureThumbUrl(ids[0], 128)} alt="" draggable={false} />
-      <span className="capture-collect-text">
-        <span className="capture-collect-name">{shown ? captureTime(shown.createdAt) : t("unnamed")}</span>
-        {shown && (
-          <span className="k-description">
-            {shown.width} × {shown.height}
-          </span>
-        )}
-      </span>
-    </>
+    <ObjectSummary
+      compact
+      thumbs={ids.slice(0, 3).map((id) => captureThumbUrl(id, 128))}
+      title={
+        ids.length !== 1
+          ? t("collectCount", { count: ids.length })
+          : shown
+            ? captureTime(shown.createdAt)
+            : t("unnamed")
+      }
+      facts={shown && `${shown.width} × ${shown.height}`}
+    />
   );
 }

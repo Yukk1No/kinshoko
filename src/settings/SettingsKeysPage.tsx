@@ -140,7 +140,7 @@ export function KeysPage({ view, recording, setRecording, apply, pauseShortcuts,
         })}
       </SettingsGroup>
       {/* 查看器的操作提示（#179，原在查看器的信息浮层里）。 */}
-      <SettingsGroup label={t("keys.viewerGroup")}>
+      <SettingsGroup label={t("keys.viewerGroup")} showLabel>
         {keymapRegistry.settingsEntries("viewer").map((entry) => {
           const label = keymapText(entry.labelKey);
           return (

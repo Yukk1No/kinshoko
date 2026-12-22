@@ -73,32 +73,36 @@ export function ApplicationSettingsBackup({
     });
   return (
     <section className="application-settings-backup" aria-label={t("label")}>
-      <SettingsGroup label={t("group")}>
+      <SettingsGroup label={t("group")} showLabel>
         <SettingsRow
           icon={<Sliders size={16} strokeWidth={1.75} trigger="none" />}
           title={t("title")}
           hint={t("hint")}
           below={
             <>
-              <div className="k-set-inline">
-                <input
-                  className="k-input"
-                  aria-label={t("file")}
-                  value={path}
-                  disabled={busy}
-                  placeholder={t("filePlaceholder")}
-                  onChange={(e) => {
-                    setPath(e.target.value);
-                    setPreview(null);
-                    setError(null);
-                  }}
-                />
-                {path.trim() && !preview && (
-                  <button type="button" className="k-btn is-sm" disabled={busy} onClick={() => void inspect()}>
-                    <span className="k-label">{t("read")}</span>
-                  </button>
-                )}
-              </div>
+              {/* 平时用文件对话框选；要直接填路径时才展开。 */}
+              <details className="k-more k-set-advanced">
+                <summary>{t("advanced")}</summary>
+                <div className="k-set-inline">
+                  <input
+                    className="k-input"
+                    aria-label={t("file")}
+                    value={path}
+                    disabled={busy}
+                    placeholder={t("filePlaceholder")}
+                    onChange={(e) => {
+                      setPath(e.target.value);
+                      setPreview(null);
+                      setError(null);
+                    }}
+                  />
+                  {path.trim() && !preview && (
+                    <button type="button" className="k-btn is-sm" disabled={busy} onClick={() => void inspect()}>
+                      <span className="k-label">{t("read")}</span>
+                    </button>
+                  )}
+                </div>
+              </details>
               {busy && <p role="status">{t("busy")}</p>}
               {preview && (
                 <div className="k-confirm" role="group" aria-label={t("confirm")}>

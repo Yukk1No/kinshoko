@@ -155,8 +155,12 @@ describe("从备份文件恢复", () => {
       const action = screen.getByRole("button", { name });
       expect(action.classList.contains("is-reveal")).toBe(false);
       expect(action.querySelector("svg")).not.toBeNull();
-      expect(action.closest("label, .k-check-below")).toBeNull();
+      expect(action.closest("label")).toBeNull();
     }
+    // 改名紧跟着它要改的那个名字，不飘到行的另一头。
+    expect(screen.getByRole("button", { name: "重命名：场景参考" }).previousElementSibling?.textContent).toBe(
+      "将新建「场景参考（恢复）」",
+    );
     await chooseLocation();
     const restore = screen.getByRole<HTMLButtonElement>("button", { name: "恢复" });
     expect(restore.disabled).toBe(true);

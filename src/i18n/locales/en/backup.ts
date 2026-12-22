@@ -72,6 +72,7 @@ const backup: Translation<typeof zh> = {
     restored: "Restored libraries: {{libraries}}; reference groups: {{groups}}",
   },
   file: {
+    backToBackup: "Back to Backup",
     unnamedGroup: "Unnamed reference group",
     label: "Backup and restore",
     group: "Libraries",
@@ -137,6 +138,7 @@ const backup: Translation<typeof zh> = {
     title: "Tag names, groups and shortcuts",
     hint: "Saved as one file, usable on another computer",
     file: "Preferences backup file",
+    advanced: "Advanced options",
     filePlaceholder: "Or enter the location of a .kinshoko-settings file",
     read: "Read",
     busy: "Reading or saving preferences…",

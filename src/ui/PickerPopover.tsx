@@ -25,6 +25,10 @@ export type PickerItem = {
   /** 右对齐的等宽读数（张数）；还没读到时传 null，不给时不占位。 */
   count?: number | null;
   path?: string;
+  /** 名称下面的次要小字，只在要分得清同名项（两个同名图库的位置）或说明状态（未连接）时给。 */
+  detail?: string;
+  /** 悬停看到的完整文字；不给时用 `path`。 */
+  tip?: string;
   /** 另外能查到这一行的名称（原名、别名）。 */
   keywords?: string[];
   disabled?: boolean;
@@ -259,7 +263,7 @@ export function PickerPopover({
                         data-highlighted={index === at ? "" : undefined}
                         className={destination ? "k-picker-row is-hoverable" : "k-picker-row"}
                         style={{ "--depth": needle ? 0 : (item.depth ?? 0) } as CSSProperties}
-                        title={item.disabled ? item.reason : item.path}
+                        title={item.disabled ? item.reason : (item.tip ?? item.path)}
                         onPointerMove={() => !destination && !item.disabled && index !== at && setActive(index)}
                         onClick={() => !item.disabled && onChoose(item.id)}
                       >
@@ -274,6 +278,7 @@ export function PickerPopover({
                         <span className="k-picker-label">
                           <span className="k-name k-picker-name">{item.label}</span>
                           {parent && <span className="k-name k-picker-path">{parent}</span>}
+                          {item.detail && <span className="k-name k-picker-detail">{item.detail}</span>}
                         </span>
                         {item.count !== undefined && (
                           <span className="k-picker-count">{item.count === null ? "…" : item.count}</span>

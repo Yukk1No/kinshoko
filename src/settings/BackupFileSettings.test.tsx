@@ -26,7 +26,7 @@ const exported: PackageExportReport = {
 };
 
 function Requested() {
-  const opened = usePackageRequest();
+  const opened = usePackageRequest("settings");
   return <output aria-label="恢复请求">{opened ? packagePath(opened) : ""}</output>;
 }
 
@@ -177,7 +177,7 @@ describe("备份文件", () => {
     expect(list.textContent).toContain("参考组「人体」引用的图库没在本机打开");
   });
 
-  it("“选文件”读取备份文件后打开恢复对话框", async () => {
+  it("“选文件”读取备份文件后在设置里恢复，不交给应用最外层的对话框", async () => {
     const fake = backend({
       backup_status: empty,
       pick_backup_file: "E:/备份.ksk",

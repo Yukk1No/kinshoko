@@ -12,7 +12,6 @@ const ALLOWED = new Set([
   ".pw-result-word",
   ".viewer-title",
   ".create-library-path-text",
-  ".k-destination .save-final-position",
   ".insp-links a",
   "input.k-input",
   ".k-input input",

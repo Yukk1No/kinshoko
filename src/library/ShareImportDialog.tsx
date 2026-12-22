@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Library } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { DialogShell } from "../ui/DialogShell";
 import { ObjectSummary } from "../ui/ObjectSummary";
@@ -145,6 +146,7 @@ export function ShareImportDialog({
       }
     >
       <ObjectSummary
+        icon={<Library size={18} trigger="none" strokeWidth={1.75} />}
         title={preview?.libraryName ?? path}
         facts={
           preview
