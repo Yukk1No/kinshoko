@@ -49,6 +49,8 @@ export function SelectionFolderPicker({
       anchor={anchor}
       side="top"
       align="center"
+      // 多选浮条内边距 8 + 浮层常规间距 6。
+      offset={14}
       label={t("moveToFolder")}
       searchLabel={t("findFolder")}
       empty={t("folderNotFound")}

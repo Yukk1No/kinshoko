@@ -71,6 +71,7 @@ export function PickerPopover({
   note,
   side = "bottom",
   align = "start",
+  offset = 6,
   destination = false,
   className = "",
 }: {
@@ -91,6 +92,8 @@ export function PickerPopover({
   note?: ReactNode;
   side?: "top" | "bottom";
   align?: "start" | "center" | "end";
+  /** 离触发按钮的距离；触发按钮在一条有内边距的浮条里时，加上那段内边距，浮层不压住浮条。 */
+  offset?: number;
   /** 写入去处的名单：见上面。 */
   destination?: boolean;
   className?: string;
@@ -186,7 +189,7 @@ export function PickerPopover({
           anchor={anchor}
           side={side}
           align={align}
-          sideOffset={6}
+          sideOffset={offset}
           collisionPadding={12}
         >
           <Popover.Popup

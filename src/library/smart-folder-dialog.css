@@ -325,3 +325,8 @@
 .smart-folder-place > .smart-folder-trigger {
   max-width: 240px;
 }
+
+/* 本范围没有、整个图库有：一个普通小按钮，左缘对齐上面那行。 */
+.smart-folder-rescue {
+  align-self: flex-start;
+}

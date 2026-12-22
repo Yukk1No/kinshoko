@@ -2,6 +2,9 @@
 
 单选是原生 `<input type="radio">` 放在 `<label class="k-radio-card">` 里，一组放在 `.k-radio-cards` 里。样式在 `src/ui/dialogs.css`，检查在 `src/ui/wizardParts.styles.test.ts`。
 
+- 弹窗里二选一的范围（如智能文件夹的“收图范围”）用纸感分段 `SegmentedControl`，不用单选卡片，见 [components.md](components.md)“分段控件”。
+- 对话框里不出现只有一个选项的单选：只有一个可选时直接写出那一项（胶囊按钮或文字），`src/ui/popupWizard.guard.test.ts` 检查智能文件夹表单里没有单选卡片。
+
 ## 共同的部分
 
 - 整行可点，点标题或说明都会选中；方向键在组内换选项。

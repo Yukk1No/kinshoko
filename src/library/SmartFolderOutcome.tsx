@@ -192,7 +192,7 @@ function Rescue({
   const { value } = useBackendMirror(smartFolderPreviewMirror, smartFolderPreviewKey(scope, tree, safe, generation));
   if (!value?.total) return null;
   return (
-    <button type="button" className="k-btn is-quiet is-sm smart-folder-rescue" onClick={onUse}>
+    <button type="button" className="k-btn is-sm smart-folder-rescue" onClick={onUse}>
       <span className="k-label">{t("rescue", { count: value.total })}</span>
     </button>
   );
