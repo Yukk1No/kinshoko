@@ -113,6 +113,12 @@
     inset 0 2px 3px -1px light-dark(rgba(43, 39, 71, 0.1), rgba(0, 0, 0, 0.5)),
     inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.55), rgba(244, 236, 220, 0.5)),
     0 0 0 3px light-dark(rgba(224, 118, 143, 0.16), rgba(227, 179, 79, 0.16));
+  /* 字段（.k-input、.k-select、路径槽）的底、线与圆角：主窗口里是槽；对话框、浮层等纸面上由 src/ui/fields.css 换成 --paper-field 那一套。 */
+  --field-face: var(--well-floor);
+  --field-line: var(--well-inset);
+  --field-line-hover: var(--well-inset-hover);
+  --field-line-focus: var(--well-focus);
+  --field-radius: var(--r);
   /* the wordmark's gold star, the same in both themes */
   --star: #e3b34f;
   /* 安全模式遮蔽的墨色 */

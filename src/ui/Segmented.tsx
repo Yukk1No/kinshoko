@@ -8,6 +8,10 @@ import { Tip } from "./Tip";
  * Segmented switch (Base UI ToggleGroup, single choice) on the sunken track. `value` null means no
  * segment is chosen yet; choosing the pressed segment again keeps it (no deselect).
  *
+ * `paper`: on paper surfaces (settings, dialogs, popovers) use the frameless track and lifted thumb of
+ * SegmentedControl (`.k-seg.is-paper`, paper-controls.css). Semantics stay pressed buttons, for switching a view;
+ * a setting's value is a radio group, so it uses SegmentedControl. Glass islands keep their own recipe.
+ *
  * The chosen segment is marked by one thumb that slides from the old segment to the new one
  * (design/ui-system/visual-and-motion.md, 指示块). It is placed by measuring the chosen segment, so
  * segments may differ in width. It only slides when the choice changes: the first placement and
@@ -19,11 +23,13 @@ export function Segmented<T extends string>({
   onChange,
   label,
   className = "",
+  paper = false,
 }: {
   value: T | null;
   onChange: (value: T) => void;
   label: string;
   className?: string;
+  paper?: boolean;
   options: { value: T; label: ReactNode; icon?: ReactNode; disabled?: boolean; tip?: string; ariaLabel?: string }[];
 }) {
   const group = useRef<HTMLDivElement>(null);
@@ -34,7 +40,7 @@ export function Segmented<T extends string>({
   return (
     <ToggleGroup
       ref={group}
-      className={`k-seg ${className}`}
+      className={`k-seg${paper ? " is-paper" : ""} ${className}`}
       aria-label={label}
       value={value === null ? [] : [value]}
       onValueChange={(next) => {

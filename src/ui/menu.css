@@ -75,7 +75,7 @@
 [data-k-level][data-k-input="keyboard"] .k-item.is-danger[data-highlighted] {
   background: var(--danger-soft);
 }
-/* 带图标的勾选行：勾落在行尾，强调色 */
+/* 带图标的勾选行、单选行：勾落在行尾，强调色 */
 [data-k-level] .k-item-check {
   display: inline-flex;
   flex: none;
@@ -97,7 +97,7 @@
   color: var(--ink-2);
   font-weight: 400;
 }
-/* 三列扫描标尺：左槽固定 20 px（图标或勾），中列单行主文案，右槽弱化的快捷键或读数 */
+/* 三列扫描标尺（Menu.tsx 的 RowBody）：左槽固定 20 px（图标或勾），中列单行主文案，右槽依次是勾、弱化的读数、快捷键、子菜单箭头 */
 [data-k-level] .k-item-ind {
   display: inline-flex;
   flex: none;

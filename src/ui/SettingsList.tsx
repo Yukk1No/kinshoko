@@ -21,8 +21,8 @@ export function SettingsPage({ title, mark, children }: { title: string; mark?: 
 }
 
 /**
- * 设置里的二级页（从备份文件恢复）：占住同一个右栏，外框不变，左上角返回上一页。不在设置上再叠一个大对话框。
- * 标题、正文、底栏的分工同对话框外壳：正文滚动，底栏留在原处。挂上时焦点落在返回按钮。
+ * 设置里的二级页（从备份文件恢复、确认旧名称、Eagle 报告）：占住同一个右栏，外框不变，左上角返回上一页。不在设置上再叠一个大对话框。
+ * 标题、正文、底栏的分工同对话框外壳：正文滚动，底栏留在原处；只读的页没有底栏。挂上时焦点落在返回按钮。
  */
 export function SettingsSubpage({
   title,
@@ -40,7 +40,7 @@ export function SettingsSubpage({
   back: string;
   busy?: boolean;
   onBack: () => void;
-  footer: ReactNode;
+  footer?: ReactNode;
   className?: string;
   children: ReactNode;
 }) {
@@ -69,9 +69,11 @@ export function SettingsSubpage({
       <ScrollArea className="k-set-main-area">
         <div className="k-set-main">{children}</div>
       </ScrollArea>
-      <div className="k-set-subpage-foot">
-        <DialogFooter>{footer}</DialogFooter>
-      </div>
+      {footer && (
+        <div className="k-set-subpage-foot">
+          <DialogFooter>{footer}</DialogFooter>
+        </div>
+      )}
     </section>
   );
 }

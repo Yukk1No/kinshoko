@@ -27,6 +27,16 @@ const panel = (value: string | null, onChange: (value: string) => void = () => {
   <Segmented label="档位" value={value} options={OPTIONS} onChange={onChange} />
 );
 
+it("`paper` 只换成纸面外观，仍是按下的按钮；不写时沿用原来的槽", () => {
+  const view = render(panel("a"));
+  const group = () => screen.getByRole("group", { name: "档位" });
+  expect(group().classList.contains("is-paper")).toBe(false);
+  view.rerender(<Segmented paper label="档位" value="a" options={OPTIONS} onChange={() => {}} />);
+  expect(group().classList.contains("is-paper")).toBe(true);
+  expect(screen.getByRole("button", { name: "甲" }).getAttribute("aria-pressed")).toBe("true");
+  expect(screen.queryByRole("radio")).toBeNull();
+});
+
 describe("分段控件的指示块", () => {
   it("没有选中时不出现；选中的那一段按下", () => {
     const view = render(panel(null));

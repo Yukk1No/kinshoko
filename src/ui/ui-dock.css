@@ -250,7 +250,7 @@
   translate: -50% -50%;
   padding: 20px;
   border-radius: var(--r-2xl);
-  background: var(--surface);
+  background: var(--paper-0);
   color: var(--ink);
   box-shadow: var(--shadow-dialog);
   transition:
@@ -383,6 +383,7 @@
   column-gap: 8px;
   min-width: 0;
 }
+/* 名单一律写成 `k-list k-tray`（下面的 .k-tray）。只写 `k-list` 时还带一圈框，留给没迁完的两处标签名单（TagNamePanel），它们迁走后删掉。 */
 .k-list {
   list-style: none;
   margin: 0;
@@ -401,7 +402,7 @@
 .k-list-row:first-child {
   border-top: 0;
 }
-/* 设置组与勾选列表共用的托盘：--paper-1 直接落在 --paper-0 上，没有描边，里面也不再套卡片；
+/* 设置组、名单、勾选列表与带说明的单选共用的托盘：--paper-1 直接落在 --paper-0 上，没有描边，里面也不再套卡片；
    行间一道左右各缩进 14 的细线。 */
 .k-tray {
   overflow: hidden;
@@ -418,6 +419,17 @@
   inset: 0 14px auto;
   height: 1px;
   background: var(--paper-rule);
+}
+/* 托盘里的名单行：左右留白和分隔线对齐，行间只有托盘那道线；图标落在托盘上，不再垫底色。 */
+.k-tray > .k-list-row {
+  padding-inline: 14px;
+  border-top: 0;
+}
+.k-tray > .k-list-row > .k-list-icon {
+  background: none;
+}
+.k-tray > .k-list-row > .k-list-text > .k-list-title {
+  overflow-wrap: anywhere;
 }
 .k-list-icon {
   width: 28px;

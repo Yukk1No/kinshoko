@@ -33,7 +33,7 @@ describe("浮层与悬停提示只有一套表面", () => {
       padding: "6px",
       border: "1px solid var(--pop-edge)",
       "border-radius": "var(--r)",
-      background: "var(--surface)",
+      background: "var(--paper-0)",
       color: "var(--ink)",
       "font-size": "13px",
       "box-shadow": "var(--shadow-float)",
@@ -47,6 +47,12 @@ describe("浮层与悬停提示只有一套表面", () => {
     expect(cssRule(menuCss, "[data-k-level] .k-item")["font-size"]).toBeUndefined();
     expect(rule(".k-section-label")["font-size"]).toBe("12px");
     expect(cssRule(menuCss, ".k-menu-title")["font-size"]).toBeUndefined();
+  });
+
+  it("浮层与对话框同一张纸：都引用 --paper-0，不各写底色", () => {
+    expect(rule(".k-dialog").background).toBe("var(--paper-0)");
+    expect(popup.background).toBe(rule(".k-dialog").background);
+    expect(tokensCss).toContain("--paper-0: var(--surface);");
   });
 
   it("浮层模糊用独立令牌，菜单不再给通用颜色和阴影另起别名", () => {
