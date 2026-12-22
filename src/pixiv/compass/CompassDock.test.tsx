@@ -134,8 +134,16 @@ describe("再点当前去处", () => {
     expect(within(menu).getByRole("menuitemcheckbox", { name: "同步收藏到图库" }).getAttribute("aria-checked")).toBe(
       "true",
     );
-    fireEvent.click(within(menu).getByRole("menuitemradio", { name: "照片" }));
+    expect(menu.textContent).toContain("收进「参考」");
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "改收进的库" }));
+    const photos = await screen.findByRole("option", { name: "照片" });
+    expect(screen.queryByRole("menu")).toBeNull();
+    const cell = within(nav()).getByRole("button", { name: "我的收藏" });
+    expect(cell.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(photos);
     expect(props.bookmarks.onPickLibrary).toHaveBeenCalledWith("sub-b", "lib-b");
+    expect(document.activeElement).toBe(cell);
+    expect(cell.getAttribute("aria-expanded")).toBe("false");
   });
 
   it("换了去处、进了搜索，菜单收起", async () => {

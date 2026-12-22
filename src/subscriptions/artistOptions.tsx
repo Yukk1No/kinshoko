@@ -5,7 +5,6 @@ import type { Backlog } from "../bindings/Backlog";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { CreateLibraryDialog, type CreatedLibrary } from "../library/CreateLibrary";
 import { useSaveDestination } from "../library/SaveDestination";
-import { libraryPathHint } from "../library/library-path";
 import { ChoiceGroup } from "../ui/ChoiceGroup";
 import { Select } from "../ui/Select";
 import { Switch } from "../ui/Switch";
@@ -48,19 +47,13 @@ export function explicitChoice(status: SubscriptionStatus): boolean {
   return status.login.state === "loggedIn" && status.login.account.explicitAllowed;
 }
 
-/** 能收进去的资料库（开着、在线的）。`allOptions` 另带离线的登记，供选择菜单把它们列为禁用项。 */
+/** 能收进去的资料库（开着、在线的）。 */
 export function useLibraryOptions() {
   const { providers, ready } = useSaveDestination();
-  const paths = providers.map((p) => p.registration.library.root);
-  const allOptions = providers
-    .filter((p) => p.sidebar)
-    .map((p) => ({
-      value: p.registration.library.id,
-      label: p.registration.library.name,
-      hint: libraryPathHint(p.registration.library.root, paths),
-      disabled: !!p.registration.unavailable,
-    }));
-  return { options: allOptions.filter((o) => !o.disabled), allOptions, ready };
+  const options = providers
+    .filter((p) => p.sidebar && !p.registration.unavailable)
+    .map((p) => ({ value: p.registration.library.id, label: p.registration.library.name }));
+  return { options, ready };
 }
 
 /** 旧作几个选项与张数字段的文字。 */

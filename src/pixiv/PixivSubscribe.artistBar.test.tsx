@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { pickOption, pickerRows } from "../test/picker";
 import type { ArtistDetail } from "../bindings/ArtistDetail";
 import type { PixivWork } from "../bindings/PixivWork";
 import { intersect } from "../test/platform";
@@ -226,8 +227,7 @@ describe("单画师页卷首名片", () => {
     fireEvent.click(card);
     expect(card.getAttribute("aria-selected")).toBe("true");
 
-    fireEvent.click(within(hero()).getByRole("button", { name: "改收进的库，现在收进「参考库」" }));
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "pixiv" }));
+    await pickOption(within(hero()).getByRole("button", { name: "改收进的库，现在收进「参考库」" }), "pixiv");
     await screen.findByRole("button", { name: "改收进的库，现在收进「pixiv」" });
     expect(card.getAttribute("aria-selected")).toBe("true");
 
@@ -236,7 +236,7 @@ describe("单画师页卷首名片", () => {
     expect(card.getAttribute("aria-selected")).toBe("true");
   });
 
-  it("选库菜单写出路径提示，离线图库禁用但不消失", async () => {
+  it("图库名单里悬停写路径，离线图库禁用但不消失", async () => {
     const registration = (id: string, name: string, root: string, offline: boolean) => ({
       library: { id, name, root },
       unavailable: offline ? ({ code: "message", message: "未连接" } as const) : null,
@@ -257,10 +257,16 @@ describe("单画师页卷首名片", () => {
     await openYamada();
 
     fireEvent.click(within(hero()).getByRole("button", { name: "改收进的库，现在收进「参考库」" }));
-    const offline = await screen.findByRole("menuitemradio", { name: "pixiv" });
-    expect(offline.hasAttribute("data-disabled")).toBe(true);
-    expect(offline.textContent).toContain("C:/p");
-    expect(screen.getByRole("menuitemradio", { name: "参考库" }).hasAttribute("data-disabled")).toBe(false);
+    const offline = await screen.findByRole("option", { name: /^pixiv/ });
+    expect(offline.getAttribute("aria-disabled")).toBe("true");
+    expect(offline.title).toBe("C:/p");
+    expect(offline.textContent).toContain("未连接");
+    // 只选图库：没有文件夹那几行。
+    expect(pickerRows()).toEqual([
+      { name: "参考库", selected: true, disabled: false, depth: 0 },
+      { name: "pixiv", selected: false, disabled: true, depth: 0 },
+      { name: "新建图库…", selected: false, disabled: false, depth: 0 },
+    ]);
   });
 
   it("窄时关注与选库收进“⋯”，bio 收起；最窄时去掉头像并把在 pixiv 打开也收进去", async () => {
@@ -278,8 +284,14 @@ describe("单画师页卷首名片", () => {
     fireEvent.click(within(hero()).getByRole("button", { name: "更多操作：山田" }));
     const menu = await screen.findByRole("menu", { name: "更多操作：山田" });
     expect(within(menu).getByRole("menuitemcheckbox", { name: "关注" }).getAttribute("aria-checked")).toBe("true");
-    expect(within(menu).getByRole("menuitem", { name: /改收进的库/ })).toBeTruthy();
-    fireEvent.keyDown(menu, { key: "Escape" });
+    const change = within(menu).getByRole("menuitem", { name: /改收进的库/ });
+    expect(change.textContent).toContain("参考库");
+    // 菜单收起，名单挂到同一个“⋯”上；选完焦点回到“⋯”。
+    fireEvent.click(change);
+    fireEvent.click(await screen.findByRole("option", { name: "pixiv" }));
+    await waitFor(() => expect(fake.calls("subscription_set_libraries")).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole("listbox", { name: "收进哪个图库" })).toBeNull());
+    expect(document.activeElement).toBe(within(hero()).getByRole("button", { name: "更多操作：山田" }));
   });
 
   it("最窄时去掉头像，在 pixiv 打开收进“⋯”", async () => {

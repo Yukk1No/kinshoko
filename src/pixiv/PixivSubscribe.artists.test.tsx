@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { pickOption } from "../test/picker";
 import type { Subscription } from "../bindings/Subscription";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import {
@@ -151,11 +152,22 @@ describe("统一画师目录", () => {
     renderHome();
     const cards = await artistCards();
     const card = cardOf(cards, "山田");
-    fireEvent.click(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" }));
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "pixiv" }));
+    await pickOption(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" }), "pixiv");
     await waitFor(() =>
       expect(within(card).queryByRole("button", { name: "改收进的库，现在收进「pixiv」" })).toBeTruthy(),
     );
+  });
+
+  it("多选时在卡片上改库，点名单里的图库不算点卡片", async () => {
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    const card = cardOf(cards, "山田");
+    await pickOption(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" }), "pixiv");
+    await within(card).findByRole("button", { name: "改收进的库，现在收进「pixiv」" });
+    expect(card.getAttribute("aria-selected")).toBe("false");
+    fireEvent.click(card);
+    expect(card.getAttribute("aria-selected")).toBe("true");
   });
 
   it("改库后旧图还没移完时，⋯ 里保留“移过来”", async () => {
@@ -215,8 +227,7 @@ describe("统一画师目录", () => {
     expect(screen.queryByRole("toolbar", { name: /已选/ })).toBeNull();
     fireEvent.keyDown(cards, { key: "a", ctrlKey: true });
     const dock = await screen.findByRole("toolbar", { name: "已选 3 位" });
-    fireEvent.click(within(dock).getByRole("button", { name: "订阅到图库" }));
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "pixiv" }));
+    await pickOption(within(dock).getByRole("button", { name: "订阅到图库" }), "pixiv");
     await waitFor(() => expect(fake.calls("artist_subscriptions_set")).toHaveLength(1));
     const { desired } = fake.calls("artist_subscriptions_set")[0].args as {
       desired: { userId: string; subscription: unknown }[];

@@ -112,7 +112,8 @@ describe("就地开关", () => {
     // 还没有订阅榜单：收进这个入口上次亲手选的库。
     expect(added.libraryId).toBe("P");
 
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "参考库" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "改收进的库" }));
+    fireEvent.click(await screen.findByRole("option", { name: "参考库" }));
     await waitFor(() => expect(fake.calls("subscription_set_libraries")).toHaveLength(1));
     expect(fake.calls("subscription_set_libraries")[0].args).toMatchObject({
       changes: [{ id: "new-1", libraryId: "P", toLibraryId: "L" }],
