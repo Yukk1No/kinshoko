@@ -477,6 +477,7 @@ export function LibraryWorkspace({
             wallActions={wallActions}
             idle={{
               scope: workspaceScope,
+              searching: search.conditions.length > 0,
               count: resultCount,
               onTag: (id) => {
                 const conditions = [{ any: [{ kind: "tag" as const, id, dismissed: [] }], negate: false }];

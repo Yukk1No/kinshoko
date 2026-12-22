@@ -21,6 +21,8 @@ import { InspectorEmpty } from "./InspectorEmpty";
 /** 图片墙给空着的详情面板的内容与动作。 */
 export type InspectorIdleProps = {
   scope: WorkspaceScope;
+  /** 有查找条件：张数是结果的张数，标题写“查找结果”。 */
+  searching: boolean;
   /** 图片墙上有多少；还没读到时为空。 */
   count: number | null;
   onTag: (catalogId: string) => void;
@@ -44,10 +46,18 @@ function useScopeName(scope: WorkspaceScope, safe: boolean): string {
 }
 
 /** 没有选中图片时：正在看哪里、有多少，常用标签点一下查找，最近收进的点一下打开。还没有图时只有占位画。 */
-export function InspectorIdle({ scope, count, safe, onTag, onOpen }: InspectorIdleProps & { safe: boolean }) {
+export function InspectorIdle({
+  scope,
+  searching,
+  count,
+  safe,
+  onTag,
+  onOpen,
+}: InspectorIdleProps & { safe: boolean }) {
   const { t } = useTranslation("workspace");
   const lang = useUiLang();
-  const name = useScopeName(scope, safe);
+  const scopeName = useScopeName(scope, safe);
+  const name = searching ? t("results") : scopeName;
   // 这两项只是入口：读不到就不列，图片墙自己会报告同一个原因。
   const tags = useBackendMirror(topTagsMirror, topTagsKey(lang, safe)).value ?? [];
   const recent = useBackendMirror(recentCardsMirror, recentCardsKey(safe)).value ?? [];

@@ -122,6 +122,8 @@ it("没有选中：写正在看哪里，点常用标签就到全部图片里查�
       input: { conditions: [{ any: [{ kind: "tag", id: "B" }], negate: false }] },
     }),
   );
+  // 查找之后张数是结果的张数，标题不能还写“全部图片”。
+  expect(await inside().findByRole("heading", { name: "查找结果" })).toBeTruthy();
 });
 
 it("点颜色复制色值", async () => {
