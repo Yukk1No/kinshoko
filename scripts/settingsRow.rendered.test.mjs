@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -201,6 +202,25 @@ const VIEWPORTS = [
   { label: "1280x800 @ 150%", tag: "150", width: 853, height: 533, narrow: false },
   { label: "1280x800 @ 100%", tag: "100", width: 1280, height: 800, narrow: false },
 ];
+
+// 样例是手写的 HTML：外层类名与产品对不上时，下面量到的就不是设置页的样子。这一条不用浏览器。
+describe("settings row fixtures", () => {
+  const source = (path) => readFileSync(join(import.meta.dirname, "..", path), "utf8");
+  const fixtures = [
+    ["settingsRow.fixtures.mjs", FIXTURE_HTML + COMBINED_RUNTIME_HTML],
+    ["settingsRow.layout.test.mjs", source("scripts/settingsRow.layout.test.mjs")],
+  ];
+  const classes = (html, name) =>
+    [...html.matchAll(/class="([^"]+)"/g)].map((m) => m[1]).filter((value) => value.split(" ").includes(name));
+
+  it.each(fixtures)("uses the list and select markup SettingsList and Select render: %s", (_name, html) => {
+    const list = /<ul\s+className="([^"]*\bk-set-list\b[^"]*)"/.exec(source("src/ui/SettingsList.tsx"))[1];
+    const value = /<Base\.Value className="([^"]+)"/.exec(source("src/ui/Select.tsx"))[1];
+    expect(new Set(classes(html, "k-set-list"))).toEqual(new Set([list]));
+    expect(classes(html, "k-select")).toHaveLength(classes(html, value).length);
+    expect(classes(html, value).length).toBeGreaterThan(0);
+  });
+});
 
 describe.runIf(browserAvailable())("settings row rendered geometry at 200% scale", () => {
   let measured = null;

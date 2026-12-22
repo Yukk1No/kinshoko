@@ -30,7 +30,7 @@ ${STYLES}
       <div class="k-set-page">
       <div class="k-scroll k-set-main-area">
         <div class="k-set-main" data-k-scroll-viewport>
-          <div class="k-set-group"><ul class="k-list k-set-list">
+          <div class="k-set-group"><ul class="k-list k-tray k-set-list">
             <li class="k-list-row k-set-row is-runtime-display" data-case="diag-runtime" data-meta-beside="1280,1106,1024">
               <div class="k-set-row-main">
                 <span class="k-list-icon">I</span>
@@ -147,7 +147,7 @@ ${STYLES}
                 <div class="k-list-text"><div class="k-list-title">备份范围</div></div>
                 <div class="k-list-end">
                   <span class="k-list-meta">约 0 B</span>
-                  <button type="button" class="k-select"><span class="k-select-label">全部图库</span></button>
+                  <button type="button" class="k-select"><span class="k-select-value">全部图库</span></button>
                 </div>
               </div>
             </li>
@@ -266,7 +266,7 @@ ${STYLES}
                 <div class="k-list-text"><div class="k-list-title">硬件加速</div></div>
                 <div class="k-list-end">
                   <span class="k-list-meta">自动：显卡不可用，改用 CPU</span>
-                  <button type="button" class="k-select"><span class="k-select-label">自动</span></button>
+                  <button type="button" class="k-select"><span class="k-select-value">自动</span></button>
                 </div>
               </div>
             </li>
@@ -283,7 +283,7 @@ export const COMBINED_RUNTIME_HTML = `<!doctype html><html><head><meta charset="
 ${STYLES}
 </style></head><body>
   <div class="k-set-group" style="width: 152px; padding: 0;">
-    <ul class="k-list k-set-list" style="width: 100%;">
+    <ul class="k-list k-tray k-set-list" style="width: 100%;">
       <li class="k-list-row k-set-row is-runtime-display">
         <div class="k-set-row-main">
           <span class="k-list-icon">I</span>

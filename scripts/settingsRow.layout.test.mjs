@@ -32,7 +32,7 @@ async function measureAtViewport(width, height, timeout) {
         <nav class="k-set-nav"></nav>
         <main class="k-set-main">
           <div class="k-set-group">
-            <ul class="k-list k-set-list">
+            <ul class="k-list k-tray k-set-list">
               <li id="row-toggle" class="k-list-row k-set-row">
                 <div class="k-set-row-main">
                   <span class="k-list-icon"></span>
