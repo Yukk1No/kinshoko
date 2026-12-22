@@ -37,6 +37,27 @@ async function open() {
   await act(async () => {});
 }
 
+it.each([0, 3])("导出 %i 张时都说明整库范围，不探查隐藏图片", async (imageCount) => {
+  fake.on("share_export_preview", {
+    libraryName: "人物参考",
+    imageCount,
+    totalBytes: 1024,
+    skippedSections: [],
+    smartFolderNeeds: [],
+  });
+  await open();
+  const scope = screen.getByText("如有安全模式隐藏的图片，也会导出");
+  expect(scope.closest(".k-object-summary")?.textContent).toContain("不导出回收站里的图片");
+  fireEvent.click(screen.getByRole("checkbox", { name: "备注" }));
+  expect(screen.getByRole("checkbox", { name: "来源链接" }).getAttribute("aria-checked")).toBe("true");
+  expect(scope.isConnected).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "取消" }));
+  expect(fake.calls("share_export_preview")).toHaveLength(1);
+  expect(fake.calls("safe_mode")).toHaveLength(0);
+  expect(fake.calls("pick_share_export_path")).toHaveLength(0);
+  expect(fake.calls("export_share_package")).toHaveLength(0);
+});
+
 it.each(["失败前", "重试后"])("进度监听在%s注册完，导出重试都不受旧回调影响且只退订一次", async (when) => {
   const registration = Promise.withResolvers<() => void>();
   const stopFirst = vi.fn();
