@@ -15,7 +15,7 @@ it("移动不按前后张数判断，也不回搬", () => {
   expect(tree).not.toMatch(/useMoveCount|nextCount|movedCount/);
   expect(tree.match(/\bmoveSmartFolder\(/g)).toHaveLength(1);
 });
-it("同级、失效、智能夹、原目标、空夹和未知计数不建议", () => {
+it("限定范围离开目标就建议全库，只有缩小全库范围才要求普通夹有可见成员", () => {
   const row: SmartFolder = {
     id: "S",
     name: "S",
@@ -30,9 +30,14 @@ it("同级、失效、智能夹、原目标、空夹和未知计数不建议", (
   };
   expect(suggestScope(row, "A", false, 2)).toBeNull();
   expect(suggestScope(row, "B", false, 2)).toBeNull();
-  expect(suggestScope(row, "C", false, 0)).toBeNull();
-  expect(suggestScope(row, "C", false, undefined)).toBeNull();
-  expect(suggestScope(row, "T", true, 4)).toBeNull();
+  const whole: SmartFolder = { ...row, scope: { kind: "library" }, scopeBase: { kind: "library" } };
+  expect(suggestScope(whole, "C", false, 0)).toBeNull();
+  expect(suggestScope(whole, "C", false, undefined)).toBeNull();
+  expect(suggestScope(whole, "T", true, 4)).toBeNull();
+  expect(suggestScope(whole, "C", false, 1)).toEqual({ kind: "folder", id: "C" });
+  expect(suggestScope(row, "C", false, 0)).toEqual({ kind: "library" });
+  expect(suggestScope(row, "C", false, undefined)).toEqual({ kind: "library" });
+  expect(suggestScope(row, "T", true, 4)).toEqual({ kind: "library" });
   expect(suggestScope({ ...row, scopeBase: { kind: "unavailable" } }, null, false, undefined)).toBeNull();
   expect(suggestScope(row, "C", false, 2)).toEqual({ kind: "library" });
   expect(suggestScope(row, null, false, undefined)).toEqual({ kind: "library" });
