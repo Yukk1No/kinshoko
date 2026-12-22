@@ -73,7 +73,7 @@ const measurements = await withCdp(async (send) => {
           }
           const brokenWords = [];
           const wordTargets = row.querySelectorAll(
-            ".k-list-meta, .k-btn, .k-seg-item, .k-pill, .k-confirm-actions, .backup-snapshots",
+            ".k-list-meta, .k-btn, .k-seg-item, .k-pill, .backup-replace, .settings-actions, .backup-snapshots",
           );
           for (const el of wordTargets) {
             const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -219,6 +219,24 @@ describe("settings row fixtures", () => {
     expect(new Set(classes(html, "k-set-list"))).toEqual(new Set([list]));
     expect(classes(html, "k-select")).toHaveLength(classes(html, value).length);
     expect(classes(html, value).length).toBeGreaterThan(0);
+  });
+
+  it("uses the segment and replace-confirmation markup the settings pages render", () => {
+    const html = FIXTURE_HTML;
+    // 设置行里的分段都是 SegmentedControl，不是页面上的 Segmented。
+    const segmented = source("src/ui/SegmentedControl.tsx");
+    const group = /className=\{`(k-seg [\w-]+)/.exec(segmented)[1];
+    const label = /<span className="([^"]*\bk-seg-label\b[^"]*)"/.exec(segmented)[1];
+    expect(new Set(classes(html, "k-seg"))).toEqual(new Set([group]));
+    expect(classes(html, "k-seg-item").length).toBeGreaterThan(0);
+    expect(classes(html, label.split(" ").at(-1))).toEqual(classes(html, "k-seg-item").map(() => label));
+    // 恢复偏好设置前的确认是风险提醒加一排按钮（ReplacePreview、ApplicationSettingsBackup）。
+    const replace = /<div className="([^"]+)"/.exec(
+      source("src/backup/BackupFileResult.tsx").split("function ReplacePreview")[1],
+    )[1];
+    const note = /<p className="([^"]+)"/.exec(source("src/ui/RiskNote.tsx"))[1];
+    for (const name of [replace, note, "settings-actions"]) expect(classes(html, name)).toEqual([name]);
+    expect(source("src/settings/ApplicationSettingsBackup.tsx")).toContain('className="settings-actions"');
   });
 });
 
