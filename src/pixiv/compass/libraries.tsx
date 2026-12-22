@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { FolderPlus, Library } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { WorkspaceDirectory } from "../../bindings/WorkspaceDirectory";
@@ -91,6 +91,17 @@ export function LibraryPicker({
   const { t } = useTranslation("subscriptions");
   const { t: td } = useTranslation("common", { keyPrefix: "saveDestination" });
   const { providers, ready } = useSaveDestination();
+  // 开着时按下的正是触发按钮：焦点移过去不算离开，收起交给随后的那一下点击，不然先收起、点击又打开。
+  const pressingAnchor = useRef(false);
+  useEffect(() => {
+    if (!open) return;
+    pressingAnchor.current = false;
+    const press = (e: PointerEvent) => {
+      pressingAnchor.current = e.target instanceof Node && !!anchor?.contains(e.target);
+    };
+    document.addEventListener("pointerdown", press, true);
+    return () => document.removeEventListener("pointerdown", press, true);
+  }, [open, anchor]);
   const rows = ready ? libraryRows(providers, current) : [];
   const registered = providers.map((p) => p.registration.library);
   const rootOf = (id: string) => registered.find((l) => l.id === id)?.root;
@@ -138,7 +149,9 @@ export function LibraryPicker({
         if (id === NEW_LIBRARY) onCreate();
         else if (id !== current) onPick(id);
       }}
-      onClose={onClose}
+      onClose={(restore) => {
+        if (restore || !pressingAnchor.current) onClose(restore);
+      }}
     />
   );
 }

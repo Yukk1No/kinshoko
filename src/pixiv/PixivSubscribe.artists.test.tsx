@@ -170,6 +170,62 @@ describe("统一画师目录", () => {
     expect(card.getAttribute("aria-selected")).toBe("true");
   });
 
+  it("图库名单里的按键只归名单：回车选中图库，Esc 只收起名单，不动卡片与多选", async () => {
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    const card = cardOf(cards, "山田");
+    const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+    fireEvent.click(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" }));
+    const picker = await screen.findByRole("dialog", { name: "收进哪个图库" });
+    await waitFor(() => expect(picker.contains(document.activeElement)).toBe(true));
+    press(" ");
+    press("ArrowDown");
+    press("Enter");
+    await within(card).findByRole("button", { name: "改收进的库，现在收进「pixiv」" });
+    expect(card.getAttribute("aria-selected")).toBe("false");
+
+    fireEvent.click(card);
+    const dock = await screen.findByRole("toolbar", { name: "已选 1 位" });
+    const change = within(dock).getByRole("button", { name: "改收进的库" });
+    await waitFor(() => expect((change as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(change);
+    const again = await screen.findByRole("dialog", { name: "收进哪个图库" });
+    await waitFor(() => expect(again.contains(document.activeElement)).toBe(true));
+    press("Escape");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "收进哪个图库" })).toBeNull());
+    expect(screen.getByRole("toolbar", { name: "已选 1 位" })).toBeTruthy();
+    expect(document.activeElement).toBe(change);
+  });
+
+  it("名单开着时再点同一个按钮就收起，不会又打开", async () => {
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    const card = cardOf(cards, "山田");
+    fireEvent.click(card);
+    const dock = await screen.findByRole("toolbar", { name: "已选 1 位" });
+    for (const trigger of [
+      within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" }),
+      within(dock).getByRole("button", { name: "改收进的库" }),
+    ]) {
+      fireEvent.click(trigger);
+      const picker = await screen.findByRole("dialog", { name: "收进哪个图库" });
+      await waitFor(() => expect(picker.contains(document.activeElement)).toBe(true));
+      // 真实的一次按下：先按、焦点移到按钮，再抬起成点击。
+      fireEvent.pointerDown(trigger);
+      fireEvent.mouseDown(trigger);
+      act(() => trigger.focus());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      fireEvent.pointerUp(trigger);
+      fireEvent.mouseUp(trigger);
+      fireEvent.click(trigger);
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "收进哪个图库" })).toBeNull());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(screen.queryByRole("dialog", { name: "收进哪个图库" })).toBeNull();
+    }
+  });
+
   it("改库后旧图还没移完时，⋯ 里保留“移过来”", async () => {
     fake.on("subscription_old_images", () => [{ subscriptionId: "s-2", libraryId: "P", movable: 2, kept: 0 }]);
     renderHome();
