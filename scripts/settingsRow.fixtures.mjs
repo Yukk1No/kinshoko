@@ -27,9 +27,9 @@ ${STYLES}
         </div>
         </div>
       </nav>
+      <div class="k-set-page">
       <div class="k-scroll k-set-main-area">
-      <div class="k-dialog-height k-set-main" data-k-scroll-viewport>
-        <div class="k-set-page">
+        <div class="k-set-main" data-k-scroll-viewport>
           <div class="k-set-group"><ul class="k-list k-set-list">
             <li class="k-list-row k-set-row is-runtime-display" data-case="diag-runtime" data-meta-beside="1280,1106,1024">
               <div class="k-set-row-main">
