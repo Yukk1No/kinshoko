@@ -39,10 +39,10 @@ export type RestoreSettings = (source: SettingsSource, fingerprint: string) => P
  */
 export function BackupFileRestore({
   view,
-  onClose,
   restoreSettings = restoreApplicationSettings,
   inSettings = false,
   onBusyChange,
+  ...props
 }: {
   view: BackupPackageView;
   onClose: () => void;
@@ -57,6 +57,12 @@ export function BackupFileRestore({
   const ids = useId();
   const { preview, copies } = view;
   const { snapshot } = preview;
+  // 设置里的这一页是自己关的（返回、取消、完成）：焦点回到进来的“选文件”按钮。切到别的分页不经过这里，焦点跟着分页走。
+  const onClose = () => {
+    if (!inSettings) return props.onClose();
+    flushSync(props.onClose);
+    document.querySelector<HTMLElement>('[data-subpage-entry="backupFile"]')?.focus();
+  };
   const [askCopies, setAskCopies] = useState(copies.libraries.length + copies.groups.length > 0);
   // `name` 是画师改的名字，空字符串表示用默认名。
   const [libraries, setLibraries] = useState(() =>
@@ -397,6 +403,7 @@ export function BackupFileRestore({
       )}
       <AlertDialog
         open={confirm !== null}
+        busy={busy}
         onOpenChange={(open) => {
           if (!open) setConfirm(null);
         }}

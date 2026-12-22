@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import type { TagLabel } from "../bindings/TagLabel";
 import { Popover } from "@base-ui/react/popover";
 import { useTranslation } from "react-i18next";
+import { escapeKey } from "../keymap/escape";
 import { Combobox } from "../ui/Combobox";
 import { searchTagOptions } from "./tagOptions";
 import { tagName } from "./tagLabel";
@@ -73,7 +74,7 @@ function AddSimilarPicker({
         onValueChange={setText}
         onSelect={(option) => onPick(option.tag)}
         onKeyDown={(e) => {
-          if (e.key === "Escape") onCancel();
+          if (escapeKey(e)) onCancel();
         }}
       />
     </>

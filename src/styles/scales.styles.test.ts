@@ -20,12 +20,6 @@ const TODO_DIRECTORY = "TODO(#226 C)：画师名单改用列表行、控件与 S
 // 写成数值的圆角。带 TODO 的迁完就删；其余是长期例外。
 const RADII: Exemption[] = [
   {
-    file: "src/wall/wall.css",
-    scope: ".trash-origin",
-    prop: "border-radius",
-    reason: "TODO(#226 B)：回收站图片上的来源标签改用圆角令牌",
-  },
-  {
     file: "src/pixiv/artist-directory.css",
     scope: '.pw-dir-card[data-mode="list"] .pw-dir-open',
     prop: "border-radius",

@@ -85,20 +85,20 @@ describe("设置：近似查找", () => {
     const seen: ShellSettingsView[] = [];
     render(<SettingsPanel onChange={(v) => seen.push(v)} initialTab="safety" safe onSafeMode={() => {}} />);
 
-    const scope = await screen.findByRole("group", { name: "安全模式范围" });
+    const scope = await screen.findByRole("radiogroup", { name: "安全模式范围" });
     expect(
       within(scope)
-        .getAllByRole("button")
-        .map((b) => [b.textContent, b.getAttribute("aria-pressed")]),
+        .getAllByRole("radio")
+        .map((b) => [b.textContent, b.getAttribute("aria-checked")]),
     ).toEqual([
       ["轻度及以上", "false"],
       ["敏感及以上", "true"],
       ["仅成人", "false"],
     ]);
-    fireEvent.click(within(scope).getByRole("button", { name: "仅成人" }));
+    fireEvent.click(within(scope).getByRole("radio", { name: "仅成人" }));
 
     await waitFor(() =>
-      expect(within(scope).getByRole("button", { name: "仅成人" }).getAttribute("aria-pressed")).toBe("true"),
+      expect(within(scope).getByRole("radio", { name: "仅成人" }).getAttribute("aria-checked")).toBe("true"),
     );
     expect(fake.calls("set_safe_mode_scope")[0]?.args).toEqual({ scope: "explicit" });
     expect(seen.at(-1)?.safeModeScope).toBe("explicit");
@@ -116,12 +116,14 @@ describe("设置：近似查找", () => {
     const settings = createShellSettings((view) => seen.push(view));
     const first = render(<SettingsPanel settings={settings} initialTab="safety" safe onSafeMode={() => {}} />);
     fireEvent.click(
-      within(await screen.findByRole("group", { name: "安全模式范围" })).getByRole("button", { name: "仅成人" }),
+      within(await screen.findByRole("radiogroup", { name: "安全模式范围" })).getByRole("radio", { name: "仅成人" }),
     );
     first.unmount();
     render(<SettingsPanel settings={settings} initialTab="safety" safe onSafeMode={() => {}} />);
     fireEvent.click(
-      within(await screen.findByRole("group", { name: "安全模式范围" })).getByRole("button", { name: "轻度及以上" }),
+      within(await screen.findByRole("radiogroup", { name: "安全模式范围" })).getByRole("radio", {
+        name: "轻度及以上",
+      }),
     );
     const scopes = () => fake.calls("set_safe_mode_scope").map((c) => c.args.scope);
     await waitFor(() => expect(waiting.length).toBe(1));
@@ -131,9 +133,9 @@ describe("设置：近似查找", () => {
     waiting.shift()!();
     await waitFor(() => expect(seen.map((view) => view.safeModeScope)).toEqual(["explicit", "sensitive"]));
     expect(
-      within(screen.getByRole("group", { name: "安全模式范围" }))
-        .getByRole("button", { name: "轻度及以上" })
-        .getAttribute("aria-pressed"),
+      within(screen.getByRole("radiogroup", { name: "安全模式范围" }))
+        .getByRole("radio", { name: "轻度及以上" })
+        .getAttribute("aria-checked"),
     ).toBe("true");
   });
 
@@ -265,7 +267,7 @@ describe("偏好设置备份", () => {
     fireEvent.click(await screen.findByRole("button", { name: "替换偏好设置" }));
     await tab("标签");
     fireEvent.click(await screen.findByRole("button", { name: "外观" }));
-    fireEvent.click(await screen.findByRole("button", { name: "按出处分组" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "按出处分组" }));
     releaseRestore();
     await waitFor(() =>
       expect(fake.calls("change_setting")[0]?.args).toEqual({

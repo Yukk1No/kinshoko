@@ -8,6 +8,7 @@ import { nameConflict } from "../tags/nameConflict";
 import { NameConflictWarning } from "../tags/NameConflictWarning";
 import { tagName } from "../search/SearchBox";
 import { useUiLang } from "../i18n";
+import { escapeKey } from "../keymap/escape";
 import { isComposingKey } from "../ui/composing";
 import { X } from "kubai-icons-react/line";
 import { Tip } from "../ui/Tip";
@@ -84,9 +85,9 @@ export function AliasEditor({
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
+          if (escapeKey(e)) return onClose();
           if (isComposingKey(e)) return;
           if (e.key === "Enter") add();
-          if (e.key === "Escape") onClose();
         }}
       />
       <NameConflictWarning tag={nameConflict(others, { namespace: tag.namespace }, draft)} lang={lang} />

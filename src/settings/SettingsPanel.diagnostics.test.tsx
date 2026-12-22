@@ -113,15 +113,15 @@ describe("设置：更新", () => {
     });
     render(<SettingsPanel initialTab="update" />);
 
-    const stable = await screen.findByRole("button", { name: "正式版" });
-    expect(stable.getAttribute("aria-pressed")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "测试版" }));
+    const stable = await screen.findByRole("radio", { name: "正式版" });
+    expect(stable.getAttribute("aria-checked")).toBe("true");
+    fireEvent.click(screen.getByRole("radio", { name: "测试版" }));
 
     expect(await screen.findByText("可以更新到 1.0.0-beta.2")).toBeTruthy();
     expect(fake.calls("set_update_channel")[0]?.args).toEqual({ channel: "beta" });
     const order = fake.calls().map((c) => c.command);
     expect(order.lastIndexOf("check_update")).toBeGreaterThan(order.indexOf("set_update_channel"));
-    expect(screen.getByRole("button", { name: "测试版" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("radio", { name: "测试版" }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("保存通道失败时留在原来的通道，不重新检查", async () => {
@@ -133,10 +133,10 @@ describe("设置：更新", () => {
     });
     render(<SettingsPanel initialTab="update" />);
 
-    fireEvent.click(await screen.findByRole("button", { name: "测试版" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "测试版" }));
 
     expect(await screen.findByText(/磁盘已满/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "正式版" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("radio", { name: "正式版" }).getAttribute("aria-checked")).toBe("true");
     expect(fake.calls().map((c) => c.command)).not.toContain("check_update");
   });
 
@@ -148,7 +148,7 @@ describe("设置：更新", () => {
       backend({ update_status: status });
       render(<SettingsPanel initialTab="update" />);
       expect(await screen.findByText(status.state === "manual" ? "手动更新" : "自动更新")).toBeTruthy();
-      expect(screen.queryByRole("group", { name: "更新通道" })).toBeNull();
+      expect(screen.queryByRole("radiogroup")).toBeNull();
       cleanup();
     }
   });

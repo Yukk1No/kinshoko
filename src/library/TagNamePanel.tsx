@@ -121,7 +121,7 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
   return (
     <section className="tag-names" aria-label={t("names.label")} aria-busy={busy}>
       <div className="k-set-toolbar">
-        <label className="k-search">
+        <label className="k-input k-search">
           <Search size={14} aria-hidden="true" trigger="none" strokeWidth={1.75} />
           <input
             aria-label={t("names.filter")}
@@ -184,7 +184,7 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
               {workspace.catalog.tags.length === 0 ? t("noTags") : t("names.noMatch")}
             </p>
           ) : (
-            <ul className="k-list k-set-list" aria-label={t("names.list")}>
+            <ul className="k-list k-tray k-set-list" aria-label={t("names.list")}>
               {shown.map((tag) => (
                 <NameRow
                   key={`${tag.id}/${language}`}
@@ -354,7 +354,7 @@ function NameRow({
             </div>
             <NameConflictWarning tag={nameConflict(tags, tag, alias, conflictMappings)} lang={lang} />
             {mappings.some((mapping) => mapping.sourceNames?.length) && (
-              <ul className="k-list" aria-label={t("names.sourceNames")}>
+              <ul className="k-list k-tray" aria-label={t("names.sourceNames")}>
                 {mappings.flatMap((mapping) =>
                   (mapping.sourceNames ?? []).map((source) => (
                     <li key={`${mapping.libraryId}/${mapping.localTagId}/${source.name}`} className="k-set-inline">

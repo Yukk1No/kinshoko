@@ -7,7 +7,7 @@ import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
 import type { VocabularyTag } from "../bindings/VocabularyTag";
 import { fakeBackend } from "../test/backend";
 import { TagIdentityPanel } from "./TagIdentityPanel";
-import { chooseValue, optionNames } from "../test/select";
+import { pickerNames, pickerRows, pickValue } from "../test/picker";
 
 it("inspects ambiguous local tags and saves an explicit shared correspondence", async () => {
   const tag = (id: string, name: string): CatalogTag => ({
@@ -67,7 +67,7 @@ it("inspects ambiguous local tags and saves an explicit shared correspondence", 
   render(<TagIdentityPanel />);
   fireEvent.click(screen.getByRole("button", { name: "检查标签对应" }));
   const row = await screen.findByRole("row", { name: /第二库.*青丝/ });
-  await chooseValue(within(row).getByRole("combobox"), "blue");
+  await pickValue(within(row).getByRole("combobox"), "blue");
   await waitFor(() =>
     expect(within(row).getByRole<HTMLButtonElement>("button", { name: "保存对应" }).disabled).toBe(false),
   );
@@ -77,7 +77,7 @@ it("inspects ambiguous local tags and saves an explicit shared correspondence", 
   expect(within(corrected).getByText(/旧名称待确认/)).toBeTruthy();
   // 编号只在“详情”里，下拉选项也不带编号。
   expect(corrected.querySelectorAll("details > summary")[0]?.textContent).toBe("详情");
-  for (const name of await optionNames(within(corrected).getByRole("combobox"))) expect(name).not.toMatch(/blue|local/);
+  for (const name of await pickerNames(within(corrected).getByRole("combobox"))) expect(name).not.toMatch(/blue|local/);
 });
 
 it.each(["inspect", "correct"])(
@@ -138,7 +138,7 @@ it.each(["inspect", "correct"])(
     fireEvent.click(screen.getByRole("button", { name: "检查标签对应" }));
     const row = await screen.findByRole("row", { name: /资料库.*封印标签/ });
     if (action === "correct") {
-      await chooseValue(within(row).getByRole("combobox"), "other");
+      await pickValue(within(row).getByRole("combobox"), "other");
       fireEvent.click(within(row).getByRole("button", { name: "保存对应" }));
     } else {
       fireEvent.click(screen.getByRole("button", { name: "检查标签对应" }));
@@ -307,7 +307,7 @@ it("keeps a correction publication failure through queued and later vocabulary r
   render(<TagIdentityPanel />);
   fireEvent.click(screen.getByRole("button", { name: "检查标签对应" }));
   const row = await screen.findByRole("row", { name: /画稿库.*白/ });
-  await chooseValue(within(row).getByRole("combobox"), "split");
+  await pickValue(within(row).getByRole("combobox"), "split");
   fireEvent.click(within(row).getByRole("button", { name: "保存对应" }));
   await act(async () => {
     await emit("library-event", { kind: "vocabularyChanged", libraryId: "b", revision: 3 });
@@ -380,11 +380,75 @@ it("keeps a correction chosen right after the rows appear, before their mount ef
     observer.observe(document.body, { childList: true, subtree: true });
   });
   fireEvent.click(screen.getByRole("button", { name: "检查标签对应" }));
-  await chooseValue(await opened, "split");
+  await pickValue(await opened, "split");
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
   });
   const row = screen.getByRole("row", { name: /画稿库.*白/ });
   expect(within(row).getByRole("combobox").dataset.value).toBe("split");
   expect(within(row).getByRole<HTMLButtonElement>("button", { name: "保存对应" }).disabled).toBe(false);
+});
+
+it("finds a correction target by alias or external name and tells same-named tags apart", async () => {
+  const tag = (id: string, name: string, more: Partial<CatalogTag> = {}): CatalogTag => ({
+    id,
+    namespace: "general",
+    names: [{ lang: "zh-CN", name }],
+    defaultNames: [],
+    namePreferences: [],
+    aliases: [],
+    external: [],
+    ...more,
+  });
+  const external = (name: string) => [{ vocabulary: "danbooru", name }];
+  fakeBackend.typed({
+    inspect_tag_catalog: (): TagCatalogWorkspace => ({
+      libraries: [{ library: { id: "a", name: "资料库", root: "a" }, unavailable: null }],
+      catalog: {
+        revision: 1,
+        tags: [
+          tag("own", "蓝发"),
+          tag("white-1", "白", { external: external("white_hair") }),
+          tag("white-2", "白", { external: external("white_background") }),
+          tag("eyes", "碧眼", { aliases: [{ lang: "zh-CN", name: "绿眼睛" }] }),
+          ...["一", "二", "三", "四", "五"].map((name) => tag(`more-${name}`, `其他${name}`)),
+        ],
+        mappings: [
+          {
+            libraryId: "a",
+            localTagId: "local",
+            catalogId: "own",
+            legacy: {
+              id: "local",
+              namespace: "general",
+              names: [{ lang: "zh-CN", name: "蓝发" }],
+              aliases: [],
+              external: [],
+              count: 1,
+            },
+            basis: "independent",
+            nameProvenance: "catalog",
+          },
+        ],
+      },
+    }),
+  });
+  render(<TagIdentityPanel />);
+  fireEvent.click(screen.getByRole("button", { name: "检查标签对应" }));
+  const row = await screen.findByRole("row", { name: /资料库.*蓝发/ });
+  const trigger = within(row).getByRole("combobox");
+  fireEvent.click(trigger);
+  const search = await screen.findByRole("combobox", { name: "查找标签" });
+  fireEvent.change(search, { target: { value: "绿眼睛" } });
+  expect(pickerRows().map((r) => r.name)).toEqual(["碧眼（一般）"]);
+  fireEvent.change(search, { target: { value: "没有这样的" } });
+  expect(screen.getByText("没有这个标签")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "白" } });
+  expect(screen.getByText("white_hair")).toBeTruthy();
+  expect(screen.getByText("white_background")).toBeTruthy();
+  fireEvent.change(search, { target: { value: "white background" } });
+  expect(pickerRows()).toHaveLength(1);
+  await pickValue(trigger, "white-2");
+  expect(trigger.dataset.value).toBe("white-2");
+  expect(document.activeElement).toBe(trigger);
 });

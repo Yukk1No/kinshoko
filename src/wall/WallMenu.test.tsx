@@ -1,9 +1,11 @@
+import { useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { MenuPopup } from "../ui/Menu";
-import { WallMenu, type WallMenuActions, type WallMenuTarget } from "./WallMenu";
+import { useGroupPicker, WallMenu, type WallMenuActions, type WallMenuTarget } from "./WallMenu";
 import type { BrowserCard } from "./Wall";
+import { pickerNames, pickValue } from "../test/picker";
 import type { BrowseScope } from "../bindings/BrowseScope";
 
 afterEach(cleanup);
@@ -324,4 +326,98 @@ it.each([
   ).toEqual([]);
   for (const row of items.filter((r) => r.getAttribute("aria-disabled") === "true"))
     expect(row.querySelector(".k-item-meta")).toBeNull();
+});
+
+const manyGroups = (count: number) =>
+  vi.fn(async () =>
+    Array.from({ length: count }, (_, i) => ({
+      id: `g${i}`,
+      // 最后两个同名：按 id 选，不按名称。
+      name: i >= count - 2 ? "光影" : `参考组 ${i}`,
+      memberCount: i,
+      libraryIds: ["L1"],
+      createdAt: 0,
+      updatedAt: 0,
+      problem: null,
+    })),
+  );
+
+/** 与图片墙一样：右键菜单一关就卸载，参考组名单由外面的页面持有。 */
+function Page({ a, safe = false }: { a: WallMenuActions; safe?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const groups = useGroupPicker(safe);
+  return (
+    <>
+      <ContextMenu.Root open={open} onOpenChange={setOpen}>
+        <ContextMenu.Trigger render={<div tabIndex={0} data-testid="card" />} />
+        {open && (
+          <MenuPopup label="图片墙菜单">
+            <WallMenu
+              target={{ kind: "cards", cards: [card("1")], point }}
+              scope={{ kind: "all" }}
+              density={240}
+              actions={a}
+              onPickGroup={groups.onPickGroup}
+            />
+          </MenuPopup>
+        )}
+      </ContextMenu.Root>
+      {groups.view}
+    </>
+  );
+}
+
+async function openGroupPicker(a: WallMenuActions) {
+  const view = render(<Page a={a} />);
+  const origin = screen.getByTestId("card");
+  origin.focus();
+  fireEvent.contextMenu(origin);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "加入参考组…" }));
+  const search = await screen.findByRole("combobox", { name: "查找参考组" });
+  await waitFor(() => expect(document.activeElement).toBe(search));
+  return { ...view, origin, search };
+}
+
+it("参考组多时关掉菜单，改在能查找、能滚的浮层里按 id 选，焦点回到图片", async () => {
+  const a = actions();
+  a.groups = manyGroups(9);
+  const { origin, search } = await openGroupPicker(a);
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.querySelector(".k-picker .k-scroll [role=listbox]")).toBeTruthy();
+  expect(await pickerNames(search)).toHaveLength(9);
+  expect(document.activeElement).toBe(origin);
+  expect(a.addToGroup).not.toHaveBeenCalled();
+  cleanup();
+
+  const again = await openGroupPicker(a);
+  // 写入去处：打开时什么都不高亮，回车不会加进哪一组。
+  fireEvent.keyDown(again.search, { key: "Enter" });
+  expect(a.addToGroup).not.toHaveBeenCalled();
+  await pickValue(again.search, "g8");
+  expect(a.addToGroup).toHaveBeenCalledExactlyOnceWith([card("1")], "g8", point);
+  expect(document.activeElement).toBe(again.origin);
+});
+
+it("参考组名单开着时换了安全模式就收起，不加入", async () => {
+  const a = actions();
+  a.groups = manyGroups(9);
+  const { rerender } = await openGroupPicker(a);
+  rerender(<Page a={a} safe />);
+  await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+  expect(a.addToGroup).not.toHaveBeenCalled();
+});
+
+it("参考组不多时仍是子菜单；名单读不到时在子菜单里说原因", async () => {
+  const a = actions();
+  a.groups = manyGroups(7);
+  const view = render(<Page a={a} />);
+  fireEvent.contextMenu(screen.getByTestId("card"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "加入参考组" }));
+  expect(await screen.findAllByRole("menuitem", { name: "光影" })).toHaveLength(2);
+  view.unmount();
+  a.groups = vi.fn(() => Promise.reject({ code: "message", message: "读不出参考组" }));
+  render(<Page a={a} />);
+  fireEvent.contextMenu(screen.getByTestId("card"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "加入参考组" }));
+  expect(await screen.findByText("读不出参考组")).toBeTruthy();
 });

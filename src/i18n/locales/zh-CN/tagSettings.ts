@@ -79,6 +79,8 @@ export default {
     catalogId: "编号：{{id}}",
     correctLabel: "纠正 {{library}} 的 {{name}} 对应",
     separate: "单独成标签",
+    find: "查找标签",
+    notFound: "没有这个标签",
     save: "保存对应",
   },
   approx: {
