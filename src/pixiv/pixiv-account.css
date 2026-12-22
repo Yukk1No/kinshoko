@@ -35,11 +35,11 @@
   font: inherit;
   text-align: left;
 }
-.pw-account-item > .lucide {
+.pw-account-item > .kubai-icon {
   flex: none;
   color: var(--ink-3);
 }
-.pw-account-item > .lucide.is-warn {
+.pw-account-item > .kubai-icon.is-warn {
   color: var(--warn);
 }
 button.pw-account-item:hover:not(:disabled) {

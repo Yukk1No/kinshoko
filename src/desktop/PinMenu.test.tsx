@@ -104,6 +104,13 @@ describe("钉图菜单项", () => {
     expect(within(popup).getAllByRole("separator")).toHaveLength(4);
   });
 
+  it("翻转的图标与意思一致：水平翻转中线是竖的，垂直翻转中线是横的", () => {
+    show(capture);
+    const icon = (name: RegExp) => screen.getByRole("menuitem", { name }).querySelector("svg.lucide")?.classList;
+    expect(icon(/水平翻转/)).toContain("lucide-triangles-centerline-dashed-vertical");
+    expect(icon(/垂直翻转/)).toContain("lucide-triangles-centerline-dashed-horizontal");
+  });
+
   it("资料库钉图：没有收藏；遮蔽时有“显示这张图”、复制不可用", () => {
     const { rows } = show(reference);
     expect(rows()).toEqual([

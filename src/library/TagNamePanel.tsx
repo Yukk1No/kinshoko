@@ -130,12 +130,6 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
             placeholder={t("names.filterPlaceholder")}
           />
         </label>
-        <CheckItem checked={preferencesOnly} onCheckedChange={setPreferencesOnly}>
-          {t("names.renamedOnly")}
-        </CheckItem>
-        <CheckItem checked={unmappedOnly} onCheckedChange={setUnmappedOnly}>
-          {t("names.unmappedOnly")}
-        </CheckItem>
         <label className="k-lang">
           {t("names.langShort")}
           <input
@@ -146,6 +140,14 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
             placeholder="zh-CN"
           />
         </label>
+        <div className="k-set-filters">
+          <CheckItem checked={preferencesOnly} onCheckedChange={setPreferencesOnly}>
+            {t("names.renamedOnly")}
+          </CheckItem>
+          <CheckItem checked={unmappedOnly} onCheckedChange={setUnmappedOnly}>
+            {t("names.unmappedOnly")}
+          </CheckItem>
+        </div>
       </div>
       {busy && !workspace && (
         <p className="k-description is-spaced" role="status">

@@ -102,6 +102,10 @@
 .k-task-acts .import-backup-dismiss:disabled {
   --k-lift: var(--btn-lift-disabled);
 }
+/* 接在一句话后面的文字链接：和前面的字隔开 */
+.k-task-sub > button {
+  margin-left: 10px;
+}
 .k-task-sub.is-danger,
 .k-task-stats .is-danger,
 .k-task-stats .is-danger b {
@@ -447,6 +451,10 @@
 }
 .k-group-new > .k-group-icon {
   margin-right: 4px;
+}
+/* 图标落在分组图标那一列（28 居中），文字与分组名同一左边（40）：8 + 14 + 18 */
+.k-group-new > .k-btn {
+  gap: 18px;
 }
 .k-group-new > .k-input {
   flex: 1 1 140px;

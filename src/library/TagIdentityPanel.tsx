@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { Tag } from "kubai-icons-react/line";
+import { Library, Tag } from "kubai-icons-react/line";
 import type { CatalogTag } from "../bindings/CatalogTag";
 import type { LibraryTagMapping } from "../bindings/LibraryTagMapping";
 import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
@@ -87,30 +87,37 @@ export function TagIdentityPanel() {
       {shownError && <p role="alert">{shownError}</p>}
       {workspace && (
         <>
-          {workspace.libraries.map(({ library, unavailable }) => (
-            <div key={"definitions-" + library.id} className="settings-actions">
-              <Tip label={library.root} align="start">
-                <span className="k-parts">
-                  <span>{library.name}</span>
-                  <span className="k-description is-spaced">
-                    {libraryPathHint(
-                      library.root,
-                      workspace.libraries.map((entry) => entry.library.root),
-                    )}
-                  </span>
+          <ul className="k-list k-tray tag-identity-libraries">
+            {workspace.libraries.map(({ library, unavailable }) => (
+              <li key={"definitions-" + library.id} className="k-list-row">
+                <span className="k-list-icon" aria-hidden="true">
+                  <Library size={16} trigger="none" strokeWidth={1.75} />
                 </span>
-              </Tip>
-              <button
-                type="button"
-                className="k-btn is-sm"
-                aria-label={t("identity.publishLabel", { name: library.name })}
-                disabled={busy || Boolean(unavailable)}
-                onClick={() => void run(() => publishTagDefinitions(library.id), t("identity.published"))}
-              >
-                <span className="k-label">{t("identity.publish")}</span>
-              </button>
-            </div>
-          ))}
+                <div className="k-list-text">
+                  <div className="k-list-title">{library.name}</div>
+                  <Tip label={library.root} align="start">
+                    <div className="k-list-desc">
+                      {libraryPathHint(
+                        library.root,
+                        workspace.libraries.map((entry) => entry.library.root),
+                      )}
+                    </div>
+                  </Tip>
+                </div>
+                <div className="k-list-end">
+                  <button
+                    type="button"
+                    className="k-btn is-sm"
+                    aria-label={t("identity.publishLabel", { name: library.name })}
+                    disabled={busy || Boolean(unavailable)}
+                    onClick={() => void run(() => publishTagDefinitions(library.id), t("identity.published"))}
+                  >
+                    <span className="k-label">{t("identity.publish")}</span>
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
           {workspace.libraries
             .filter((entry) => entry.unavailable)
             .map(({ library, unavailable }) => (
@@ -247,28 +254,30 @@ function MappingRow({
         </details>
       </td>
       <td>
-        <PickerField
-          label={t("identity.correctLabel", {
-            library: library?.name ?? t("libraryClosed"),
-            name: localName(mapping, lang),
-          })}
-          icon={<Tag size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
-          shown={items.find((item) => item.id === target)?.label ?? i18n.t("tags:unnamed")}
-          items={items}
-          value={target}
-          disabled={busy}
-          onChoose={setTarget}
-          searchLabel={t("identity.find")}
-          empty={t("identity.notFound")}
-        />
-        <button
-          type="button"
-          className="k-btn is-sm"
-          disabled={busy || target === mapping.catalogId}
-          onClick={() => onSave(target)}
-        >
-          <span className="k-label">{t("identity.save")}</span>
-        </button>
+        <div className="tag-identity-correct">
+          <PickerField
+            label={t("identity.correctLabel", {
+              library: library?.name ?? t("libraryClosed"),
+              name: localName(mapping, lang),
+            })}
+            icon={<Tag size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
+            shown={items.find((item) => item.id === target)?.label ?? i18n.t("tags:unnamed")}
+            items={items}
+            value={target}
+            disabled={busy}
+            onChoose={setTarget}
+            searchLabel={t("identity.find")}
+            empty={t("identity.notFound")}
+          />
+          <button
+            type="button"
+            className="k-btn is-sm"
+            disabled={busy || target === mapping.catalogId}
+            onClick={() => onSave(target)}
+          >
+            <span className="k-label">{t("identity.save")}</span>
+          </button>
+        </div>
       </td>
     </tr>
   );

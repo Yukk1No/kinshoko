@@ -33,7 +33,7 @@ describe("settings row horizontal layout", () => {
     const end = rule(settings, ".k-set-row-main > .k-list-end");
     expect(end.flex).toBe("0 1 auto");
     expect(end["min-width"]).toBe("0");
-    expect(end["max-width"]).toBe("55%");
+    expect(end["max-width"]).toBe("70%");
   });
 
   it("keeps select triggers single-line at control height (--h) with ellipsis overflow", () => {

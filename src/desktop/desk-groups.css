@@ -54,6 +54,10 @@
   padding: 8px;
   border-bottom: 1px solid var(--line);
 }
+/* 空桌的一句话与面板标题、活动卡片的内容同一左边（空状态自带 2 px） */
+.desk-active-slot.is-empty {
+  padding: 12px 14px;
+}
 
 /* 没有自己的框和底，8 px 内边距给滚动区的命中区留位；卡片内宽决定缩略图几列与“移出已关闭”是否只留图标。 */
 .desk-active-card {

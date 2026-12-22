@@ -9,11 +9,11 @@ const sources = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.*",
 
 // 还没换成 Kubai 的旧文件。新文件不能再从 lucide-react 引入；换完一个就从这里删一个。
 const LUCIDE_ALLOWLIST = new Set<string>([
-  // kubai-icons-react 0.18.0 没有 FlipHorizontal2 / FlipVertical2 或对应别名；待 Kubai 技能补绘或升包。
+  // kubai-icons-react 0.18.0 没有水平、垂直翻转（虚线中轴的一对三角）；待 Kubai 技能补绘或升包。
   "src/desktop/PinMenu.tsx",
   // kubai-icons-react 0.18.0 没有 ArchiveRestore 或对应别名；待 Kubai 技能补绘或升包。
   "src/library/ImportCards.tsx",
-  // kubai-icons-react 0.18.0 没有 FlipHorizontal2 或对应别名；待 Kubai 技能补绘或升包。
+  // kubai-icons-react 0.18.0 没有水平翻转（虚线中轴的一对三角）；待 Kubai 技能补绘或升包。
   "src/viewer/ViewerParts.tsx",
 ]);
 
@@ -101,5 +101,16 @@ describe("图标护栏", () => {
     expect(
       iconProblems('import { X } from "kubai-icons-react/line";\n<X size={12} strokeWidth={2} trigger="parent" />'),
     ).toEqual([]);
+  });
+
+  it("样式选图标时认得 Kubai 图标，不只写 .lucide", () => {
+    const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
+    const hits = Object.entries(sheets).flatMap(([path, css]) =>
+      [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{/g)]
+        .map(([, selector]) => selector!.trim().replace(/\s+/g, " "))
+        .filter((selector) => /\.lucide(?![a-z])/.test(selector) && !selector.includes(".kubai-icon"))
+        .map((selector) => `${path}: ${selector}`),
+    );
+    expect(hits).toEqual([]);
   });
 });
