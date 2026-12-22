@@ -419,3 +419,36 @@ describe("取消", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 });
+
+describe("所选范围里一张也没有", () => {
+  const scoped = (scope: unknown) => JSON.stringify(scope) === JSON.stringify(inPeople);
+
+  it("整个图库里有时，给一颗按钮切到整个图库，条件不动", async () => {
+    const fake = smartApp({ matches: ({ scope }) => (scoped(scope) ? 0 : 4) });
+    render(<App />);
+    const dialog = await newInPeople();
+    fireEvent.click(await within(dialog).findByRole("radio", { name: "仅「人物」内" }));
+    dialogParts(dialog).write("手");
+    await within(dialog).findByText("这里暂时没有符合的图");
+    fireEvent.click(await within(dialog).findByRole("button", { name: "整个图库有 4 张，切到整个图库" }));
+    await waitFor(() => expect(previewQuery(fake).scope).toEqual(wholeLibrary));
+    await within(dialog).findByText("当前符合 4 张");
+    expect(previewQuery(fake).conditions.conditions).toHaveLength(1);
+  });
+
+  it("读不出整个图库的预览时说一次原因，不出切换按钮", async () => {
+    smartApp({
+      matches: ({ scope }) => {
+        if (!scoped(scope)) throw { code: "message", message: "读不出全库" };
+        return 0;
+      },
+    });
+    render(<App />);
+    const dialog = await newInPeople();
+    fireEvent.click(await within(dialog).findByRole("radio", { name: "仅「人物」内" }));
+    dialogParts(dialog).write("手");
+    await screen.findByText(/读不出全库/);
+    expect(within(dialog).queryByRole("button", { name: /切到整个图库/ })).toBeNull();
+    expect(screen.getAllByText(/读不出全库/)).toHaveLength(1);
+  });
+});

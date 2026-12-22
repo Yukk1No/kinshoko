@@ -34,6 +34,8 @@ const common: Translation<typeof zh> = {
     libraryOption: "{{name}} ({{path}})",
     libraryOptionOffline: "{{name}} ({{path}}) (not connected)",
     folder: "Folder",
+    findFolder: "Find a folder",
+    folderNotFound: "No matching folder",
     putIn: "Goes to: {{place}}",
     loading: "Loading libraries…",
     unavailable: "This location isn't available right now. Reconnect the original library, or choose another location.",

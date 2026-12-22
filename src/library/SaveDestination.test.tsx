@@ -9,6 +9,7 @@ import { fakeBackend } from "../test/backend";
 import { ImportMenu } from "./ImportMenu";
 import { SaveDestinationDialog, SaveDestinationProvider } from "./SaveDestination";
 import { chooseOption } from "../test/select";
+import { pickOption } from "../test/picker";
 const a = { id: "A", name: "浏览库", root: "C:/a" },
   b = { id: "B", name: "保存库", root: "D:/b" };
 const libraries = [a, b].map((library) => ({ library, unavailable: null }));
@@ -59,7 +60,7 @@ it("global import shows the prefilled destination, can be changed by hand and do
   expect(submitted).toBeNull();
   await within(menu).findByText(/放到：浏览库/);
   await chooseOption(await within(menu).findByRole("combobox", { name: "放到图库" }), /^保存库/);
-  await chooseOption(within(menu).getByRole("combobox", { name: "文件夹" }), "最终目录");
+  await pickOption(within(menu).getByRole("combobox", { name: "文件夹" }), "最终目录");
   expect(within(menu).getByText(/放到：保存库.*最终目录/)).toBeTruthy();
   await waitFor(() => expect(start).toHaveProperty("disabled", false));
   fireEvent.click(start);

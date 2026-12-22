@@ -80,3 +80,37 @@ it("去处名单：打开时不高亮，指针经过不改回车目标", () => {
   fireEvent.keyDown(list, { key: "Enter" });
   expect(onChoose).not.toHaveBeenCalled();
 });
+
+it("去处名单：文件夹改名后名单重读，即使 id 顺序没变也放下高亮，回车不落到挪了位置的行上", () => {
+  const anchor = document.createElement("button");
+  document.body.append(anchor);
+  const onChoose = vi.fn();
+  const folders = (first: string) => [
+    { id: "a", label: first, depth: 0, path: first },
+    { id: "b", label: "夜景二", depth: 0, path: "夜景二" },
+    ...Array.from({ length: 6 }, (_, i) => ({ id: `x${i}`, label: `草图${i}`, depth: 0, path: `草图${i}` })),
+  ];
+  const picker = (items: PickerItem[]) => (
+    <PickerPopover
+      open
+      destination
+      anchor={anchor}
+      label="加入文件夹"
+      searchLabel="查找文件夹"
+      empty="没有这个文件夹"
+      items={items}
+      value={null}
+      onChoose={onChoose}
+      onClose={() => {}}
+    />
+  );
+  const { rerender } = render(picker(folders("夜景一")));
+  const input = screen.getByRole("combobox", { name: "查找文件夹" });
+  fireEvent.change(input, { target: { value: "夜景" } });
+  fireEvent.keyDown(input, { key: "ArrowDown" });
+  expect(input.getAttribute("aria-activedescendant")).toBe(screen.getAllByRole("option")[0]!.id);
+  rerender(picker(folders("海边")));
+  expect(screen.getAllByRole("option")).toHaveLength(1);
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(onChoose).not.toHaveBeenCalled();
+});

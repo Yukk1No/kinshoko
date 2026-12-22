@@ -174,23 +174,29 @@ function CommonTags({
   );
 }
 
-/** 局部范围一张也没有：整个图库里有几张。有的时候给一个切过去的按钮；读不到、也是 0 张时不出现。 */
+/** 局部范围一张也没有：整个图库里有几张。有的时候给一个切过去的按钮；也是 0 张时不出现，读不到时说一次原因。 */
 function Rescue({
   scope,
   tree,
   safe,
   generation,
   onUse,
+  onError,
 }: {
   scope: WorkspaceScope;
   tree: ConditionTree;
   safe: boolean;
   generation: number;
   onUse: () => void;
+  onError: (error: unknown) => void;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
-  const { value } = useBackendMirror(smartFolderPreviewMirror, smartFolderPreviewKey(scope, tree, safe, generation));
-  if (!value?.total) return null;
+  const { value, error } = useBackendMirror(
+    smartFolderPreviewMirror,
+    smartFolderPreviewKey(scope, tree, safe, generation),
+  );
+  useMirrorErrorReport(error, onError, isLensChanged);
+  if (error || !value?.total) return null;
   return (
     <button type="button" className="k-btn is-sm smart-folder-rescue" onClick={onUse}>
       <span className="k-label">{t("rescue", { count: value.total })}</span>
@@ -305,7 +311,14 @@ export function SmartFolderOutcome({
       {count === 0 ? (
         <div className="smart-folder-removals">
           {whole && tree.value !== null && (
-            <Rescue scope={whole.scope} tree={tree.value} safe={safe} generation={generation} onUse={whole.use} />
+            <Rescue
+              scope={whole.scope}
+              tree={tree.value}
+              safe={safe}
+              generation={generation}
+              onUse={whole.use}
+              onError={onError}
+            />
           )}
           {input.conditions.length > 1 && tree.value !== null && (
             <Removals

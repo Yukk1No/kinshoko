@@ -126,7 +126,12 @@ export function PickerPopover({
   }, [open]);
 
   // 打开时高亮选中的那一行，查找词变了高亮第一行可选的；去处名单只在唯一匹配时高亮，名单重读后放下。
-  const listKey = items.map((item) => item.id).join("\n");
+  // 名单的身份连同能查到它的文字：改名、移动后 id 顺序不变，过滤结果也会挪位，要当作重读。
+  const listKey = items
+    .map((item) =>
+      [item.id, item.label, item.path ?? "", ...(item.keywords ?? []), item.disabled ? "x" : ""].join("\t"),
+    )
+    .join("\n");
   const lastList = useRef(listKey);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在开合、查找词与名单变化时重定高亮
   useLayoutEffect(() => {

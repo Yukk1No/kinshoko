@@ -46,7 +46,7 @@
 | 勾选项、勾选列表 | `CheckItem`、`CheckList`（`checkbox.md`） |
 | 范围、来源切换 | `ToggleGroup`（`src/ui/Segmented.tsx`） |
 | 弹窗里二选一的范围（智能文件夹的收图范围） | `SegmentedControl`（`src/ui/SegmentedControl.tsx`，纸感分段，单选组语义） |
-| 从一长串文件夹里挑一个（收图范围的“其他”、“放在”、多选“加入文件夹”） | `PickerPopover`（`src/ui/PickerPopover.tsx`，见“选择浮层”） |
+| 从一长串文件夹里挑一个（收图范围的“其他”、“放在”、多选“加入文件夹”、保存位置的“文件夹”） | `PickerPopover`（`src/ui/PickerPopover.tsx`，见“选择浮层”） |
 | 详情面板的属性表 | `dl` |
 | 下拉选择 | `Select`；挑标签用 `Combobox` |
 | 轻提示 | `Toast` |

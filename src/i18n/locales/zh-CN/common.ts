@@ -35,6 +35,8 @@ export default {
     libraryOption: "{{name}}（{{path}}）",
     libraryOptionOffline: "{{name}}（{{path}}）（未连接）",
     folder: "文件夹",
+    findFolder: "查找文件夹",
+    folderNotFound: "没有这个文件夹",
     putIn: "放到：{{place}}",
     loading: "正在读取图库…",
     unavailable: "这个位置暂时无法使用。请接上原图库，或换一个位置。",

@@ -8,6 +8,9 @@ import pickerSource from "./PickerPopover.tsx?raw";
 import segmentedSource from "./SegmentedControl.tsx?raw";
 import smartDialog from "../library/SmartFolderDialog.tsx?raw";
 import smartOutcome from "../library/SmartFolderOutcome.tsx?raw";
+import saveDestination from "../library/SaveDestination.tsx?raw";
+import saveFolderField from "../library/SaveFolderField.tsx?raw";
+import selectionFolderPicker from "../library/SelectionFolderPicker.tsx?raw";
 import { cssRule } from "./cssRule";
 
 // 向导弹窗与多选项弹出菜单的系统规范（design/ui-system/components.md「菜单」「选择浮层」「分段控件」，
@@ -131,6 +134,13 @@ describe("弹窗里不用孤零零的单选", () => {
     }
     // 只有一个选项时是一枚下拉胶囊；有一个能并排的具体范围时才是两格分段。
     expect(smartDialog).toMatch(/segment \? \(/);
+  });
+
+  it("挑文件夹（保存位置、加入文件夹）走选择浮层，不用下拉", () => {
+    for (const source of [saveFolderField, selectionFolderPicker]) expect(source).toMatch(/<PickerPopover\b/);
+    // 保存位置里只剩“图库”一个下拉；文件夹是 SaveFolderField。
+    expect(saveDestination.match(/<Select\b/g)).toHaveLength(1);
+    expect(saveDestination).toMatch(/<SaveFolderField\b/);
   });
 });
 
