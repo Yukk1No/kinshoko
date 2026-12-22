@@ -35,6 +35,7 @@ describe("主窗口", () => {
     expect(screen.queryByRole("button", { name: "全部图片（0 张）" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "升级图库" }));
     const dialog = await screen.findByRole("dialog", { name: "升级图库" });
+    // 路径按目录分段写（PathText），末段与图库同名：不限定标题，每次都会找到两处。
     expect(within(dialog).getByText(library.name, { selector: ".k-object-summary-title" })).toBeTruthy();
     expect(sent("upgrade_library")).toEqual([]);
   });

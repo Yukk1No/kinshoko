@@ -40,12 +40,14 @@
 | 来源按钮 | 按钮，打开详情面板 |
 | 页面骨架 | `PageFrame`、`PageTopbar`、`PageSubbar`、`PageSurface`（`src/ui/PageFrame.tsx`） |
 | 设置 | `DialogShell` + `Tabs`（竖排） |
-| 一组设置、一行设置 | `SettingsGroup`、`SettingsRow`（`src/ui/SettingsList.tsx`，见“设置”） |
+| 一组设置、一行设置 | `SettingsGroup`、`SettingsRow`（`src/ui/SettingsList.tsx`，见“设置”；宽度与对齐见 [layout-rules.md](layout-rules.md#设置行)） |
 | 设置窗里的第二步（从备份文件恢复、确认旧名称、Eagle 智能文件夹的报告） | `SettingsSubpage`（同上，见“设置”） |
+| 选一个磁盘文件夹（新建、移动、导入图库的位置，恢复到哪里） | `FolderField`（`src/library/FolderField.tsx`）：路径槽里写选好的位置，右端是“选择…”或“更换…” |
+| 折叠的少用内容（“详情”“进阶选项”） | `Disclosure`（`src/ui/Disclosure.tsx`，样子见 [scales.md](scales.md)“共用类”） |
 | 导入、收藏截图、导入参考组包的去处 | `SaveDestinationPicker`（`src/library/SaveDestination.tsx`，见“保存位置”） |
 | 对话框里单独成条的风险提醒 | `RiskNote`（`src/ui/RiskNote.tsx`，规则见 [layout-rules.md](layout-rules.md)“短事实成块”） |
 | 空状态（整页一块、列表或面板里一行） | `EmptyState`（`src/ui/EmptyState.tsx`，规则见 [visual-and-motion.md](visual-and-motion.md)“空状态”） |
-| 读取或写入失败：原因加一个“重试” | `RetryNotice`（`src/ui/RetryNotice.tsx`，见“原因与重试”） |
+| 读取或写入失败：原因加一个“重试” | `RetryNotice`（`src/ui/RetryNotice.tsx`，见[原因与重试](#原因与重试)） |
 | 正在读取、说明与报错的一行文字 | `.k-description`（`role="status"`）、`.k-error-text`（`role="alert"`），字形见 [scales.md](scales.md)“共用类” |
 | 一般对话框、危险确认 | `DialogShell`、`AlertDialog`（`src/ui/DialogShell.tsx`） |
 | 对话框里会变高的内容 | `DialogHeight`、`DialogSwap`（`src/ui/DialogHeight.tsx`） |
@@ -180,11 +182,11 @@
 - 读取中（`SettingsLoading`）就是同样的两张纸：左边只有“设置”标题，右边中间一句“正在读取设置…”，稍等才淡入。读完后外框、纸和关闭按钮都不动。读取失败时，右边那张纸里换成整块的[原因与重试](#原因与重试)。
 - 每项一行：图标、名称、右侧控件；行宽不足 440 px 时，非下拉控件放不下会折到第二行右对齐（状态小字保底可读宽度并尽量留在首个控件左边同一行，放不下时控件折到状态下方而不拆断英文单词；超出卡宽的按钮、胶囊与分段项按词折行不裁切），控件是下拉时状态与下拉一起折到第二行（行宽 280 px 以上时与名称左对齐），状态仍留在下拉左边同一行；行宽不足 220 px 时下拉行的状态折到下拉上方以保留可读宽度，不足 160 px 时整卡所有行一起收起装饰性图标以保持同一左边线并把整行宽度留给名称。诊断页的“图片显示”一项，版本号和胶囊在同一行放不下时，胶囊换到版本号下方。补充说明放在悬停提示里；例外是设置 › 备份的“备份”“恢复图库”两行，说明用 `description` 常显在名称下方，不弹提示。
 - 一组设置是一块浅暖沙托盘（`SettingsGroup`，`.k-tray`）：`--paper-1` 底、`--r-group` 圆角，没有描边和投影，直接落在 `--paper-0` 的页面上。托盘里不再放卡片、内槽或第二块托盘。
-- 行（`SettingsRow`）至少 44 px 高，左右内边距 14；行与行之间一道 `--paper-rule` 细线，左右各缩进 14。指针在行上时这一行换 `--tray-hover`。行里只有一个开关时，点整行都能切换。
+- 行（`SettingsRow`）至少 44 px 高，左右内边距 14，右侧控件最宽占 70%（见[设置行](layout-rules.md#设置行)）；行与行之间一道 `--paper-rule` 细线，左右各缩进 14。指针在行上时这一行换 `--tray-hover`。行里只有一个开关时，点整行都能切换。
 - 一页有几组、各说各的事时，组名用 `showLabel` 写成托盘上方的微标题（`.k-section-label`），与页标题、托盘外沿同一左边；组名和页标题相同（“快捷键”页的第一组）时只给读屏。整组的说明写在托盘下方。
 - 行下方的内容留在这一行里，与名称左对齐，不另起底色和描边；里面的勾选列表也不再起托盘。
 - 行里的路径用 `PathText`（`src/ui/PathText.tsx`）：写全，不省略；放不下时先在文件夹分隔符后面换行，只有一段名字自己就比一行宽时才在段内断开。右侧按钮的位置不变。
-- 少用的字段（备份页的偏好设置文件位置）收进“进阶选项”，默认收起。
+- 少用的字段（备份页的偏好设置文件位置）收进“进阶选项”（`Disclosure`），默认收起。
 - 从设置里进入的第二步在同一个窗口里换页（`SettingsSubpage`），不在设置窗上再叠一个大对话框。现在有三处：从备份文件恢复、确认旧名称、Eagle 智能文件夹的报告。
   - 左上角的返回按钮写回到哪里（“返回备份”“返回标签”“返回通用”），下面是标题和正文；要写入的页有固定的底栏，只读的报告没有。外框、导航和关闭按钮不动。
   - 换进来时焦点落在返回按钮上，返回后交回打开它的那个按钮。正在写入时不能切到别的页，返回与关闭也不可用。
