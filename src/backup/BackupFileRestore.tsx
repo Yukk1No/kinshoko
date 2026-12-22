@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { FolderOpen, FolderPlus, Pencil, X } from "kubai-icons-react/line";
+import { FolderPlus, Pencil, X } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { ApplicationSettingsPreview } from "../bindings/ApplicationSettingsPreview";
 import type { ApplicationSettingsRestored } from "../bindings/ApplicationSettingsRestored";
@@ -9,6 +9,7 @@ import type { PlannedName } from "../bindings/PlannedName";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import type { SettingsSource } from "../bindings/SettingsSource";
 import { groupLabel } from "../desktop/groupLabel";
+import { FolderField } from "../library/FolderField";
 import {
   describeCommandError,
   errorText,
@@ -21,9 +22,8 @@ import {
 import { CheckAction, CheckItem, CheckList } from "../ui/Checkbox";
 import { AlertDialog, DialogShell } from "../ui/DialogShell";
 import { SettingsSubpage } from "../ui/SettingsList";
-import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
-import { stampText } from "../settings/Backup";
+import { stampText } from "../settings/SnapshotRestore";
 import { rememberViewerBackground } from "../viewer/background";
 import { DoneView, ReplacePreview, type Done, type SettingsOutcome } from "./BackupFileResult";
 import { OpenRestoredCopy } from "./OpenRestoredCopy";
@@ -53,7 +53,6 @@ export function BackupFileRestore({
   onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useTranslation("backup", { keyPrefix: "file" });
-  const { t: locationText } = useTranslation("library", { keyPrefix: "create" });
   const ids = useId();
   const { preview, copies } = view;
   const { snapshot } = preview;
@@ -258,27 +257,13 @@ export function BackupFileRestore({
       ) : (
         <>
           {content && (
-            <div className="k-field" role="group" aria-labelledby={`${ids}-into`}>
-              <span className="k-section-label" id={`${ids}-into`}>
-                {t("into")}
-              </span>
-              <div className={`create-library-path${into ? " is-set" : ""}`}>
-                <FolderOpen size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />
-                <Tip label={into ?? ""} align="start">
-                  <span className="create-library-path-text">{into ?? locationText("notChosen")}</span>
-                </Tip>
-                <button
-                  ref={chooser}
-                  aria-label={into ? locationText("changeLocation") : locationText("chooseLocation")}
-                  type="button"
-                  className="k-btn is-sm is-quiet"
-                  disabled={busy}
-                  onClick={() => void choose()}
-                >
-                  <span className="k-label">{into ? locationText("change") : locationText("choose")}</span>
-                </button>
-              </div>
-            </div>
+            <FolderField
+              label={t("into")}
+              path={into}
+              disabled={busy}
+              chooserRef={chooser}
+              onChoose={() => void choose()}
+            />
           )}
           {snapshot.libraries.length > 0 && (
             <CheckList label={t("libraries")} disabled={busy}>
@@ -447,7 +432,7 @@ export function BackupFileRestore({
       title={t("title")}
       description={description}
       onOpenChange={(open) => {
-        if (!open && !busy) onClose();
+        if (!open) onClose();
       }}
       initialFocus={!askCopies && content && !into ? chooser : undefined}
       className="backup-file-dialog"

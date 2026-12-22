@@ -1,7 +1,7 @@
 import { useTranslation } from "react-i18next";
 import type { ApplicationSettingsPreview } from "../bindings/ApplicationSettingsPreview";
 import type { RestoreReport } from "../bindings/RestoreReport";
-import { RestoreResult } from "../settings/Backup";
+import { RestoreResult } from "../settings/SnapshotRestore";
 import { RetryNotice } from "../ui/RetryNotice";
 import { RiskNote } from "../ui/RiskNote";
 import { WarnIcon } from "../ui/WarnIcon";

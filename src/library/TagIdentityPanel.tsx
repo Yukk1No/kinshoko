@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Library, Tag } from "kubai-icons-react/line";
 import type { CatalogTag } from "../bindings/CatalogTag";
 import type { LibraryTagMapping } from "../bindings/LibraryTagMapping";
 import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
 import type { TagNamespace } from "../bindings/TagNamespace";
 import { describeCommandError, errorText } from "../ipc/commandError";
-import { correctTagMapping, onSafeModeSetting, publishTagDefinitions } from "../ipc";
+import { correctTagMapping, publishTagDefinitions } from "../ipc";
 
 import { libraryPathHint } from "./library-path";
 import { acceptTagCatalog, invalidateTagCatalog, useTagCatalog } from "../state/tagCatalog";
@@ -18,6 +18,7 @@ import { useTranslation } from "react-i18next";
 import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
 import { Disclosure } from "../ui/Disclosure";
+import { useLensAction } from "./useLensAction";
 
 const namespaceName = (namespace: TagNamespace) => i18n.t(`tags:namespaceOption.${namespace}`);
 const nameOf = (tag: CatalogTag, lang: string) =>
@@ -36,39 +37,13 @@ export function TagIdentityPanel() {
   const { t } = useTranslation("tagSettings");
   const [inspected, setInspected] = useState(false);
   const catalog = useTagCatalog(inspected);
-  const [error, setError] = useState<string | null>(null);
   const toast = useToast();
-  const [actionBusy, setActionBusy] = useState(false);
-  const generation = useRef(0);
-  useEffect(() => {
-    const unlisten = onSafeModeSetting(() => {
-      generation.current++;
-      setInspected(false);
-      setError(null);
-      setActionBusy(false);
+  const { busy: actionBusy, error, setError, run: act } = useLensAction(() => setInspected(false));
+  const run = (write: () => Promise<TagCatalogWorkspace>, success?: string) =>
+    void act(write, (next) => {
+      acceptTagCatalog(next);
+      if (success) toast.show({ title: success, tone: "success" });
     });
-    return () => {
-      generation.current++;
-      // 忽略失败：收尾时取消监听；之后的事件不再处理。
-      void unlisten.then((stop) => stop()).catch(() => {});
-    };
-  }, []);
-  const run = async (action: () => Promise<TagCatalogWorkspace>, success?: string) => {
-    const request = ++generation.current;
-    setActionBusy(true);
-    setError(null);
-    try {
-      const next = await action();
-      if (request === generation.current) {
-        acceptTagCatalog(next);
-        if (success) toast.show({ title: success, tone: "success" });
-      }
-    } catch (reason) {
-      if (request === generation.current) setError(errorText(reason));
-    } finally {
-      if (request === generation.current) setActionBusy(false);
-    }
-  };
   const inspect = () => {
     setError(null);
     setInspected(true);
@@ -120,7 +95,7 @@ export function TagIdentityPanel() {
                     className="k-btn is-sm"
                     aria-label={t("identity.publishLabel", { name: library.name })}
                     disabled={busy || Boolean(unavailable)}
-                    onClick={() => void run(() => publishTagDefinitions(library.id), t("identity.published"))}
+                    onClick={() => run(() => publishTagDefinitions(library.id), t("identity.published"))}
                   >
                     <span className="k-label">{t("identity.publish")}</span>
                   </button>
@@ -154,7 +129,7 @@ export function TagIdentityPanel() {
                     workspace={workspace}
                     busy={busy}
                     onSave={(catalogId) =>
-                      void run(() =>
+                      run(() =>
                         correctTagMapping(
                           mapping.libraryId,
                           mapping.localTagId,

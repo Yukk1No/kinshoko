@@ -149,7 +149,7 @@ export const savingModule = {
   folderChoices: () => [],
 };
 
-export const memoryModule = { acceptSaveMemoryUpdate: saving.accept, refreshSaveMemory: vi.fn() };
+export const memoryModule = { acceptSaveMemoryUpdate: saving.accept };
 
 /** 等列表读出来（镜像读取与几次重绘）。 */
 export async function settle() {
