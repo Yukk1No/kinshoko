@@ -36,7 +36,7 @@
 | `spec78-frontend.mjs`、`.helpers.mjs`、`.steps.mjs` | 待定 | `node e2e/spec78-frontend.mjs <kinshoko.exe> <msedgedriver.exe> [tauri-driver.exe]`；Esc 关闭活动钉图没有测（钉图是原生窗口，WebDriver 送不进按键），报告里写“未测” |
 | `spec78-prototype.mjs` | 待定 | `node e2e/spec78-prototype.mjs <msedgedriver.exe> [输出目录]`；`design/prototype/README.md` 用它生成对照样本 |
 | `lib/driver.mjs`、`lib/fixtures.mjs` | 共用 | 不单独运行 |
-| `lib/picker.mjs`、`lib/picker.test.mjs` | 共用 | 选图库与文件夹的驱动；单元测试不开应用：`node --test e2e/lib/picker.test.mjs` |
+| `lib/picker.mjs`、`lib/picker.test.mjs` | 共用 | 选图库与文件夹的驱动；单元测试不开应用：`node --test e2e/lib/picker.test.mjs`，`npm run check` 与 CI 也会跑 |
 
 `spec78-frontend.mjs` 与 `spec78-prototype.mjs` 的默认输出目录 `docs/implementation/evidence/spec78-t01` 已不在仓库里（见下）；跑之前给一个输出目录。
 
