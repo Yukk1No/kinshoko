@@ -18,12 +18,6 @@ const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.*", "!..
 const LINE = "线条的圆头：2–3 px 宽的指示线，圆角只是半个线宽";
 // 写成数值的圆角。带 TODO 的迁完就删；其余是长期例外。
 const RADII: Exemption[] = [
-  {
-    file: "src/wall/wall.css",
-    scope: ".trash-origin",
-    prop: "border-radius",
-    reason: "TODO(#226 B)：回收站图片上的来源标签改用圆角令牌",
-  },
   { file: "src/desktop/capture.css", scope: ".capture-handle", prop: "border-radius", reason: "框选的 8 px 小手柄" },
   {
     file: "src/desktop/desk-groups.css",

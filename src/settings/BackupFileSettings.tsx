@@ -144,6 +144,7 @@ export function BackupFileSettings() {
           <button
             type="button"
             className="k-btn is-sm"
+            data-subpage-entry="backupFile"
             disabled={folder.busy}
             onClick={() => void chooseBackupFile("settings").catch(fail)}
           >

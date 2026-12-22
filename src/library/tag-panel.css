@@ -35,10 +35,6 @@
   padding: 0 6px;
 }
 
-.-empty {
-  color: var(--ink-2);
-}
-
 .tag-add {
   display: flex;
   flex-wrap: wrap;
@@ -46,9 +42,7 @@
   align-items: center;
 }
 
-.tag-alias-editor input,
-.sidebar-new-group select,
-.sidebar-pick-tag input {
+.tag-alias-editor input {
   font: inherit;
   min-width: 0;
 }
@@ -57,9 +51,6 @@
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
 }
 
 .tag-alias-editor p {

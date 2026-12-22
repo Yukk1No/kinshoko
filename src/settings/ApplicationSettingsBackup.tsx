@@ -10,9 +10,9 @@ import {
 } from "../ipc";
 import { Sliders } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
+import { ReplacePreview } from "../backup/BackupFileResult";
 import { useToast } from "../ui/Toast";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
-import { WarnIcon } from "../ui/WarnIcon";
 import { rememberViewerBackground } from "../viewer/background";
 import { errorText } from "../ipc/commandError";
 
@@ -105,18 +105,9 @@ export function ApplicationSettingsBackup({
               </details>
               {busy && <p role="status">{t("busy")}</p>}
               {preview && (
-                <div className="k-confirm" role="group" aria-label={t("confirm")}>
-                  <p>
-                    <WarnIcon />
-                    {t("replaces")}
-                  </p>
-                  <p>{t("deletes")}</p>
-                  <p>
-                    {t("safeModeAfter")}
-                    <strong>{preview.safeMode ? t("safeOn") : t("safeOff")}</strong>
-                    {t("safeModeEnd")}
-                  </p>
-                  <div className="k-confirm-actions">
+                <div role="group" aria-label={t("confirm")}>
+                  <ReplacePreview preview={preview} />
+                  <div className="settings-actions">
                     <button
                       type="button"
                       className="k-btn is-sm is-primary"

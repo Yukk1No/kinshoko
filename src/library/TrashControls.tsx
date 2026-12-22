@@ -6,6 +6,7 @@ import { Trash } from "kubai-icons-react/line";
 import type { WorkspaceDirectory } from "../bindings/WorkspaceDirectory";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { MenuItem } from "../ui/Menu";
+import { Select } from "../ui/Select";
 import { TrashRow } from "./WorkspacePaneRows";
 import { TrashWallContext } from "./TrashWall";
 import { PermanentDeleteConfirm } from "./PermanentDeleteConfirm";
@@ -78,24 +79,21 @@ export function TrashControls({
         createPortal(
           <div className="trash-bar">
             {libraries.length > 1 ? (
-              <select
-                aria-label={t("title")}
+              <Select
+                fit
+                label={t("title")}
                 value={filter}
-                onChange={(e) =>
-                  onScope(
-                    e.target.value
-                      ? { kind: "library", libraryId: e.target.value, scope: { kind: "trash" } }
-                      : { kind: "trash" },
-                  )
+                options={[
+                  { value: "", label: t("all") },
+                  ...libraries.map((l) => ({
+                    value: l.id,
+                    label: t("libraryCount", { name: l.name, count: l.count }),
+                  })),
+                ]}
+                onChange={(libraryId) =>
+                  onScope(libraryId ? { kind: "library", libraryId, scope: { kind: "trash" } } : { kind: "trash" })
                 }
-              >
-                <option value="">{t("all")}</option>
-                {libraries.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {t("libraryCount", { name: l.name, count: l.count })}
-                  </option>
-                ))}
-              </select>
+              />
             ) : (
               <span>{t("title")}</span>
             )}

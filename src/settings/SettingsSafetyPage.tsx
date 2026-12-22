@@ -3,7 +3,7 @@ import { Layers, MousePointerClick, ShieldCheck } from "kubai-icons-react/line";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import { type ShellSettingsIntent } from "../shell/useShellSettings";
-import { Segmented } from "../ui/Segmented";
+import { SegmentedControl } from "../ui/SegmentedControl";
 import { SettingsGroup, SettingsRow, StatusPill } from "../ui/SettingsList";
 import { Switch } from "../ui/Switch";
 import { SealLock } from "../ui/SealLock";
@@ -42,7 +42,7 @@ export function SafetyPage({ view, safe, onSafeMode, apply }: Props) {
         title={t("safety.scope")}
         hint={t("safety.scopeHint")}
       >
-        <Segmented<SafeModeScope>
+        <SegmentedControl<SafeModeScope>
           label={t("safety.scope")}
           value={view.safeModeScope ?? "questionable"}
           onChange={(scope) => void apply({ kind: "safeModeScope", scope })}

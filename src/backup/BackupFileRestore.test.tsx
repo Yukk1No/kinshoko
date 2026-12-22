@@ -7,6 +7,9 @@ import { fakeBackend, shellSettings } from "../test/backend";
 import { BackupFileRestore } from "./BackupFileRestore";
 import { planNames, view } from "./BackupFileRestore.fixtures";
 import { closeAllPackages, registerLibraryOpener } from "./kinshokoFile";
+import { empty } from "../settings/Backup.fixtures";
+import { SettingsPanel } from "../settings/SettingsPanel";
+import { backend as settingsBackend, resetSettingsTest, tab } from "../settings/SettingsPanel.fixtures";
 
 afterEach(() => {
   delete window.__KINSHOKO_TEST_PICKS__;
@@ -338,7 +341,16 @@ describe("从备份文件恢复", () => {
     await chooseLocation();
     await restoreWhenReady();
     const confirm = await screen.findByRole("alertdialog", { name: "将替换快捷键和名称偏好" });
-    expect(within(confirm).getByText(/备份里没有的名称偏好和相近规则会删除/)).toBeTruthy();
+    // 先停在“保留本机”上；风险色只给会替换什么那一句。
+    await waitFor(() => expect(document.activeElement).toBe(within(confirm).getByRole("button", { name: "保留本机" })));
+    expect([...confirm.querySelectorAll(".k-risk-note")].map((note) => note.textContent)).toEqual([
+      expect.stringContaining("会替换："),
+    ]);
+    expect(
+      within(confirm)
+        .getByText(/备份里没有的名称偏好和相近规则会删除/)
+        .closest(".k-risk-note"),
+    ).toBeNull();
     expect(within(confirm).getByText("恢复后的安全模式：", { exact: false }).textContent).toBe(
       "恢复后的安全模式：开启。",
     );
@@ -411,5 +423,35 @@ describe("从备份文件恢复", () => {
     another.focus();
     fireEvent.click(another);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "选择存放位置" }));
+  });
+});
+
+// 恢复页的返回不经过 SettingsPanel 的二级页状态：回焦由这一页自己做，按 `data-subpage-entry` 找进来的按钮。
+describe("离开设置里的恢复页", () => {
+  afterEach(() => resetSettingsTest());
+
+  async function openRestore() {
+    settingsBackend({
+      plan_restore_names: planNames(),
+      pick_backup_file: "E:/备份.ksk",
+      open_package: ({ path }: { path: string }) => ({ kind: "backup" as const, view: view({ path }) }),
+      backup_status: empty,
+    });
+    render(<SettingsPanel initialTab="backup" />);
+    fireEvent.click(await screen.findByRole("button", { name: "选文件" }));
+    return within(await screen.findByRole("region", { name: "恢复图库" }));
+  }
+
+  it.each(["返回备份", "取消"])("“%s”后焦点回到“选文件”", async (name) => {
+    const page = await openRestore();
+    fireEvent.click(page.getByRole("button", { name }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "选文件" }));
+  });
+
+  it("切到别的分页再回来，不抢走分页上的焦点", async () => {
+    await openRestore();
+    await tab("快捷键");
+    await tab("备份");
+    expect(await screen.findByRole("button", { name: "选文件" })).not.toBe(document.activeElement);
   });
 });

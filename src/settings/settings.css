@@ -1,34 +1,24 @@
 /* Settings dialog: vertical tabs + rows (split from dialogs.css; design/ui-system/components.md「设置」).
    Built on the shared `.k-dialog` / `.k-list` shell in ui.css and the form controls in dialogs.css. */
 
-/* 设置（#61） */
-
-.settings {
-  padding: 12px 16px;
-  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
-}
-
-.settings h2 {
-  margin: 0 0 8px;
-  font-size: 16px;
-}
-
 /* 诊断与更新（#70） */
 
 .settings-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin: 4px 0 8px;
 }
 
-/* 报告在滚动区里（src/ui/ScrollArea.tsx）：右边留 16，字不落在滑块的命中区下。 */
+/* 报告是这一行下面能选中复制的正文，没有自己的底和框；在滚动区里（src/ui/ScrollArea.tsx），右边留 16，字不落在滑块的命中区下。 */
 .settings-diagnostics {
-  max-height: 240px;
   overflow: auto;
-  padding: 8px 16px 8px 8px;
-  border: 1px solid var(--line);
+  margin: 0;
+  padding: 0 16px 0 0;
+  color: var(--ink);
   font-size: 12px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   user-select: text;
 }
 
@@ -62,10 +52,6 @@
 
 .settings-approx td {
   padding: 2px 8px 2px 0;
-}
-
-.settings .sidebar-tag-groups {
-  max-width: 680px;
 }
 
 /* 共用同一个外框：页面、筛选结果和加载状态变化时，导航与关闭按钮都留在原位。
@@ -637,9 +623,6 @@ section + section:has(> .k-set-group > .k-section-label) {
   .k-set-group .k-set-row-below-body {
     padding-inline: 8px;
   }
-  .k-set-row-below .k-confirm {
-    padding: 6px;
-  }
   .k-set-row-below .k-btn {
     padding-inline: 4px;
     font-size: 12px;
@@ -698,27 +681,6 @@ section + section:has(> .k-set-group > .k-section-label) {
   flex: 1;
   /* 英文的筛选项较长：放不下时筛选项换到下一行，查找框不被挤窄（#358）。 */
   min-width: 240px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: var(--h);
-  padding: 0 10px;
-  border-radius: var(--r);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-  color: var(--ink-3);
-}
-.k-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-}
-.k-search:focus-within {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
 }
 .k-lang {
   display: inline-flex;
@@ -743,34 +705,9 @@ section + section:has(> .k-set-group > .k-section-label) {
 .k-more summary {
   cursor: pointer;
 }
-.k-confirm {
-  margin-top: 8px;
-  padding: 10px 12px;
-  border-radius: var(--r);
-  background: var(--warn-soft);
-  color: var(--warn-strong);
-}
-.k-confirm p {
-  margin: 0 0 6px;
-}
-.k-confirm-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
-}
-.k-settings .settings-diagnostics-area {
-  margin-top: 6px;
-}
 .k-settings .settings-diagnostics {
   max-height: 220px;
   overflow: auto;
-  margin: 0;
-  padding: 10px 16px 10px 10px;
-  border-radius: var(--r-s);
-  background: var(--sunken);
-  white-space: pre-wrap;
-  font-size: 12px;
 }
 .k-settings .backup-preview p,
 .k-settings .backup-result p {
@@ -835,12 +772,14 @@ section + section:has(> .k-set-group > .k-section-label) {
   vertical-align: top;
   overflow-wrap: anywhere;
 }
-.k-settings select:not(.k-select) {
-  max-width: 100%;
-}
 
 /* 设置里的分段开关不截断（#358）：英文的选项长短不一，等分宽度会把最长的一项截掉；
    每段至少放下自己的文字，多出的地方再平分。 */
 .k-settings .k-seg-item {
   flex: 1 0 auto;
+}
+.k-settings .k-seg-label {
+  max-width: none;
+  overflow: visible;
+  white-space: inherit;
 }

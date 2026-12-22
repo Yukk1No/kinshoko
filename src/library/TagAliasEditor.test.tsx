@@ -9,18 +9,22 @@ function setup(save: () => Promise<null>) {
     add_tag_alias: save,
   });
   const onError = vi.fn();
+  const onClose = vi.fn();
+  const onOuterKeyDown = vi.fn();
   render(
-    <AliasEditor
-      libraryId="A"
-      tag={{ id: "1", namespace: "general", name: "blue eyes", untranslated: false, hasExternal: false }}
-      generation={0}
-      onError={onError}
-      onClose={() => {}}
-    />,
+    <div onKeyDown={onOuterKeyDown}>
+      <AliasEditor
+        libraryId="A"
+        tag={{ id: "1", namespace: "general", name: "blue eyes", untranslated: false, hasExternal: false }}
+        generation={0}
+        onError={onError}
+        onClose={onClose}
+      />
+    </div>,
   );
   const input = screen.getByRole<HTMLInputElement>("textbox");
   const add = screen.getByRole<HTMLButtonElement>("button", { name: "添加别名" });
-  return { backend, onError, input, add };
+  return { backend, onError, onClose, onOuterKeyDown, input, add };
 }
 
 it("keeps a rejected alias draft and allows retry while reporting the failure", async () => {
@@ -74,4 +78,13 @@ it("does not submit an empty or whitespace-only draft", () => {
   fireEvent.keyDown(input, { key: "Enter" });
   expect(add.disabled).toBe(true);
   expect(backend.calls("add_tag_alias")).toHaveLength(0);
+});
+
+it("closes on Escape without passing it on, and leaves an Escape that ends an IME composition alone", () => {
+  const { input, onClose, onOuterKeyDown } = setup(() => Promise.resolve(null));
+  fireEvent.keyDown(input, { key: "Escape", isComposing: true });
+  expect(onClose).not.toHaveBeenCalled();
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(onClose).toHaveBeenCalledOnce();
+  expect(onOuterKeyDown).not.toHaveBeenCalled();
 });

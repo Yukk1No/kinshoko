@@ -84,7 +84,6 @@ export function InspectorNote({
         </span>
         <ScrollArea className="insp-note-area">
           <textarea
-            className="k-textarea"
             aria-label={t("note.title")}
             placeholder={t("note.placeholder")}
             value={preedit ?? state.draft?.text ?? saved}

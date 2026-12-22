@@ -24,6 +24,15 @@
   justify-items: start;
 }
 
+/* 替换偏好设置前的影响（`ReplacePreview`）：提醒在上，其余两句是普通正文。 */
+.backup-replace {
+  display: grid;
+  gap: 8px;
+}
+.backup-replace > p {
+  margin: 0;
+}
+
 /* 恢复期间的进度与取消（`RestoreProgress`）：文字与按钮同一行。 */
 .restore-progress {
   display: inline-flex;

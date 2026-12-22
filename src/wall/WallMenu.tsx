@@ -1,5 +1,6 @@
 import { isTrashScope } from "../library/trashScope";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import {
   Checkbox,
@@ -21,6 +22,7 @@ import {
   Trash,
 } from "kubai-icons-react/line";
 import { Menu, MenuCheckboxItem, MenuItem, MenuRadioItem, MenuSeparator, MenuSubmenu, MenuTip } from "../ui/Menu";
+import { PICKER_SEARCH_FROM, PickerPopover } from "../ui/PickerPopover";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { ContentRating } from "../bindings/ContentRating";
 import type { GroupSummary } from "../bindings/GroupSummary";
@@ -122,30 +124,111 @@ function useList<T>(load: () => Promise<T[]>) {
   return state;
 }
 
-function GroupList({
+/** 参考组多得菜单里放不下：关掉菜单，在指针处打开选择浮层去挑。 */
+export type GroupPick = {
+  groups: GroupSummary[];
+  point: { x: number; y: number };
+  choose: (groupId: string) => void;
+};
+
+/**
+ * “加入参考组”：几个组时是子菜单；多了菜单会超出窗口又不能滚，改成一项，交给 `onPickGroup` 打开选择浮层。
+ * 名单在菜单打开时读一次，读到之前先是子菜单，里面写读取中。
+ */
+function AddToGroup({
   actions,
   cards,
   point,
+  onPickGroup,
 }: {
   actions: WallMenuActions;
   cards: BrowserCard[];
   point: { x: number; y: number };
+  onPickGroup?: (pick: GroupPick) => void;
 }) {
   const { t } = useTranslation(["wall", "common"]);
   const { items, problem } = useList(actions.groups);
-  if (!items) return <MenuTip>{t("menu.loadingGroups")}</MenuTip>;
-  if (problem) return <MenuTip>{problem}</MenuTip>;
-  const usable = items.filter((g) => !g.problem);
-  if (!usable.length) return <MenuTip>{t("menu.noGroups")}</MenuTip>;
+  const usable = items?.filter((g) => !g.problem) ?? [];
+  const choose = (groupId: string) => actions.addToGroup(cards, groupId, point);
+  const label = t("menu.addToGroup");
+  if (onPickGroup && usable.length >= PICKER_SEARCH_FROM)
+    return (
+      <MenuItem icon={icon(Layers)} onClick={() => onPickGroup({ groups: usable, point, choose })}>
+        {t("menu.addToGroupItem")}
+      </MenuItem>
+    );
   return (
-    <>
-      {usable.map((g) => (
-        <MenuItem key={g.id} onClick={() => actions.addToGroup(cards, g.id, point)}>
-          {groupLabel(g)}
-        </MenuItem>
-      ))}
-    </>
+    <MenuSubmenu icon={icon(Layers)} label={label} popupLabel={label} width={220}>
+      {!items ? (
+        <MenuTip>{t("menu.loadingGroups")}</MenuTip>
+      ) : problem ? (
+        <MenuTip>{problem}</MenuTip>
+      ) : usable.length ? (
+        usable.map((g) => (
+          <MenuItem key={g.id} onClick={() => choose(g.id)}>
+            {groupLabel(g)}
+          </MenuItem>
+        ))
+      ) : (
+        <MenuTip>{t("menu.noGroups")}</MenuTip>
+      )}
+    </MenuSubmenu>
   );
+}
+
+/**
+ * 右键菜单关掉后在原来的指针处打开的参考组名单。菜单先把焦点还给图片墙，浮层再拿走；关掉浮层时交回同一处。
+ */
+function GroupPicker({ pick, onClose }: { pick: GroupPick; onClose: () => void }) {
+  const { t } = useTranslation("wall");
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [origin, setOrigin] = useState<{ el: HTMLElement | null } | null>(null);
+  useEffect(() => {
+    const frame = requestAnimationFrame(() =>
+      setOrigin({ el: document.activeElement instanceof HTMLElement ? document.activeElement : null }),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, []);
+  const close = (restore: boolean) => {
+    onClose();
+    if (restore) origin?.el?.focus({ preventScroll: true });
+  };
+  return createPortal(
+    <>
+      <span
+        ref={anchor}
+        aria-hidden="true"
+        style={{ position: "fixed", left: pick.point.x, top: pick.point.y, width: 0, height: 0 }}
+      />
+      <PickerPopover
+        open={origin !== null}
+        destination
+        anchor={anchor.current}
+        offset={0}
+        label={t("menu.addToGroup")}
+        searchLabel={t("menu.findGroup")}
+        empty={t("menu.groupNotFound")}
+        items={pick.groups.map((g) => ({ id: g.id, label: groupLabel(g), count: g.memberCount }))}
+        value={null}
+        onChoose={(groupId) => {
+          close(true);
+          pick.choose(groupId);
+        }}
+        onClose={close}
+      />
+    </>,
+    document.body,
+  );
+}
+
+/** 参考组名单的开合，由放图片墙的页面持有：右键菜单一关就卸载，浮层不能放在它里面。换了安全模式就收起。 */
+export function useGroupPicker(safe: boolean) {
+  const [open, setOpen] = useState<{ pick: GroupPick; safe: boolean } | null>(null);
+  if (open && open.safe !== safe) setOpen(null);
+  return {
+    onPickGroup: (pick: GroupPick) => setOpen({ pick, safe }),
+    view: open && <GroupPicker pick={open.pick} onClose={() => setOpen(null)} />,
+  };
 }
 
 /**
@@ -194,12 +277,14 @@ function Organize({
   scope,
   single,
   point,
+  onPickGroup,
 }: {
   cards: BrowserCard[];
   actions: WallMenuActions;
   scope: BrowseScope;
   single: boolean;
   point: { x: number; y: number };
+  onPickGroup?: (pick: GroupPick) => void;
 }) {
   const { t } = useTranslation(["wall", "common"]);
   return (
@@ -207,9 +292,7 @@ function Organize({
       {single && (scope.kind === "folder" || scope.kind === "folderTree") && (
         <RemoveFromFolder card={cards[0]} folderId={scope.id} direct={scope.kind === "folder"} actions={actions} />
       )}
-      <MenuSubmenu icon={icon(Layers)} label={t("menu.addToGroup")} popupLabel={t("menu.addToGroup")} width={220}>
-        <GroupList actions={actions} cards={cards} point={point} />
-      </MenuSubmenu>
+      <AddToGroup actions={actions} cards={cards} point={point} onPickGroup={onPickGroup} />
       <MenuSubmenu icon={icon(ShieldCheck)} label={t("menu.rating")} popupLabel={t("menu.rating")}>
         {RATINGS.map((rating) => (
           <MenuItem key={rating} onClick={() => actions.edit(cards, [{ kind: "setRating", rating }], false)}>
@@ -238,6 +321,7 @@ export function WallMenu({
   inspectorOpen = false,
   onToggleInspector,
   stackSets,
+  onPickGroup,
 }: {
   target: WallMenuTarget;
   scope: BrowseScope;
@@ -247,6 +331,8 @@ export function WallMenu({
   onToggleInspector?: () => void;
   /** 「叠放图集」开关（#418）；不给出时没有这一项。 */
   stackSets?: { on: boolean; toggle: () => void };
+  /** 参考组多时打开选择浮层（`useGroupPicker`）；不给出时照旧全列在子菜单里。 */
+  onPickGroup?: (pick: GroupPick) => void;
 }) {
   const { t } = useTranslation(["wall", "common", "viewer"]);
   // 详情面板一项不另起一组：跟在“查看管理”那组的末尾，免得一条线夹着它成孤岛。
@@ -336,7 +422,7 @@ export function WallMenu({
           {t("common:image.copy")}
         </MenuItem>
         <MenuSeparator />
-        <Organize cards={cards} actions={actions} scope={scope} single point={point} />
+        <Organize cards={cards} actions={actions} scope={scope} single point={point} onPickGroup={onPickGroup} />
         {sources.length >= 2 && (
           <MenuItem icon={icon(Layers)} onClick={() => actions.inspectSources(card)}>
             {t("menu.inspectSources")}
@@ -363,7 +449,7 @@ export function WallMenu({
         {t("menu.copyMany")}
       </MenuItem>
       <MenuSeparator />
-      <Organize cards={cards} actions={actions} scope={scope} single={false} point={point} />
+      <Organize cards={cards} actions={actions} scope={scope} single={false} point={point} onPickGroup={onPickGroup} />
       {inspector}
       <MenuSeparator />
       <MenuItem icon={icon(Trash)} kbd="Del" danger onClick={() => actions.edit(cards, [{ kind: "delete" }], true)}>

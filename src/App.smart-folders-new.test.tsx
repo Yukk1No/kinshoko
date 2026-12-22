@@ -20,7 +20,9 @@ import {
   textQuery,
   wallQuery,
 } from "./App.smart-folders.fixtures";
-import { pickerNames, pickOption } from "./test/picker";
+import { fakeBackend } from "./test/backend";
+import { pickerNames, pickerRows, pickOption, pickValue } from "./test/picker";
+import { ResultCountMenu } from "./workspace/SmartFolderTopbar";
 
 vi.mock("./state/smartFolders", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./state/smartFolders")>()),
@@ -450,5 +452,51 @@ describe("所选范围里一张也没有", () => {
     await screen.findByText(/读不出全库/);
     expect(within(dialog).queryByRole("button", { name: /切到整个图库/ })).toBeNull();
     expect(screen.getAllByText(/读不出全库/)).toHaveLength(1);
+  });
+});
+
+describe("存为智能文件夹时挑图库", () => {
+  const library = (i: number) => ({ id: `L${i}`, name: i > 6 ? "速写" : `图库 ${i}`, root: `D:/参考/${i}/速写/库` });
+  function show(count: number) {
+    const libraries = Array.from({ length: count }, (_, i) => library(i));
+    fakeBackend.typed({ registered_libraries: () => libraries.map((l) => ({ library: l, unavailable: null })) });
+    const saveAs = vi.fn();
+    const targets = libraries.map((l) => ({ libraryId: l.id, name: l.name }));
+    render(<ResultCountMenu save={{ here: null, targets, saveAs }}>9 张</ResultCountMenu>);
+    const trigger = screen.getByRole("button", { name: "存为智能文件夹" });
+    trigger.focus();
+    fireEvent.click(trigger);
+    return { saveAs, trigger };
+  }
+
+  it("图库多时关掉菜单，在能查找、能滚的浮层里按 id 选；同名的写出位置，焦点回到张数按钮", async () => {
+    const { saveAs, trigger } = show(9);
+    const open = async () => {
+      fireEvent.click(await screen.findByRole("menuitem", { name: "存为智能文件夹…" }));
+      const search = await screen.findByRole("combobox", { name: "查找图库" });
+      await waitFor(() => expect(document.activeElement).toBe(search));
+      return search;
+    };
+    const search = await open();
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(document.activeElement).toBe(search);
+    expect(pickerRows()).toHaveLength(9);
+    await waitFor(() => expect(document.querySelectorAll(".k-picker-detail")).toHaveLength(2));
+    const [one, other] = [...document.querySelectorAll(".k-picker-detail")].map((detail) => detail.textContent);
+    expect(one).not.toBe(other);
+    fireEvent.keyDown(search, { key: "Escape" });
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(saveAs).not.toHaveBeenCalled();
+
+    fireEvent.click(trigger);
+    await pickValue(await open(), "L8");
+    expect(saveAs).toHaveBeenCalledExactlyOnceWith("L8");
+  });
+
+  it("图库不多时仍在子菜单里挑", async () => {
+    const { saveAs } = show(3);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "存为智能文件夹" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "图库 1" }));
+    expect(saveAs).toHaveBeenCalledExactlyOnceWith("L1");
   });
 });
