@@ -93,12 +93,6 @@ const SHADOWS: Exemption[] = [
   },
   { file: "src/ui/ui-dock.css", scope: ".k-key", prop: "box-shadow", reason: "实体键帽的底边线，只用在设置与提示里" },
   {
-    file: "src/ui/ui-dock.css",
-    scope: ":is(.k-tip, .k-dock-tip) .k-key",
-    prop: "box-shadow",
-    reason: "提示里键帽的底边线",
-  },
-  {
     file: "src/ui/ui.css",
     scope: ".k-checkbox:is([data-checked], [data-indeterminate])",
     prop: "box-shadow",

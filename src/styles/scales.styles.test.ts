@@ -4,8 +4,6 @@ import { allDecls, type Exemption, hardRadii, inlineStyles, jsxTree, repoFiles, 
 // 控件高度、层级、不可用、半透明面板只取令牌（design/ui-system/scales.md）。
 // 令牌分两份：基础令牌与复合材质（tokens-materials.css）。
 const TOKEN_FILES = new Set(["./tokens.css", "./tokens-materials.css"]);
-// 确有理由写死的地方列在这里，并写明理由。
-const ALLOWED_BACKDROP: Record<string, string> = {};
 
 const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
 
@@ -16,7 +14,7 @@ const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.*", "!..
 });
 
 const LINE = "线条的圆头：2–3 px 宽的指示线，圆角只是半个线宽";
-// 写成数值的圆角。带 TODO 的迁完就删；其余是长期例外。
+// 写成数值的圆角，都是长期例外，各写理由；不再命中时 settle 会报过期。
 const RADII: Exemption[] = [
   { file: "src/desktop/capture.css", scope: ".capture-handle", prop: "border-radius", reason: "框选的 8 px 小手柄" },
   {
@@ -87,9 +85,9 @@ function hardBackdrops(css: string): string[] {
     .filter((v) => !/^var\(--[\w-]+\)$/.test(v) && v !== "none");
 }
 
-function offenders(scan: (css: string) => string[], allowed: Record<string, string> = {}): string[] {
+function offenders(scan: (css: string) => string[]): string[] {
   return Object.entries(sheets)
-    .filter(([path]) => !TOKEN_FILES.has(path) && !(path in allowed))
+    .filter(([path]) => !TOKEN_FILES.has(path))
     .flatMap(([path, css]) => scan(css).map((hit) => `${path}: ${hit}`));
 }
 
@@ -103,7 +101,7 @@ describe("档位令牌", () => {
   });
 
   it("半透明面板的模糊只用令牌", () => {
-    expect(offenders(hardBackdrops, ALLOWED_BACKDROP)).toEqual([]);
+    expect(offenders(hardBackdrops)).toEqual([]);
   });
 
   it("圆角只取令牌；写成数值的只有登记的几处", () => {

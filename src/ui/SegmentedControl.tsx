@@ -21,7 +21,7 @@ export type SegmentOption<T extends string> = {
  * 紧凑分段滑块（design/ui-system/components.md「分段控件」）：2–3 个高频互斥的短选项。
  * 纸感档：浅暖灰无框底槽（`--seg-track`），选中段是暖白微影浮起的滑块（`--paper-2` + `--seg-lift`），
  * 滑块按选中段的位置和宽度摆，换段时滑过去。语义是单选组（Base UI RadioGroup）：Tab 进出整组，方向键在段间换选。
- * 取代成排的单选卡片；弹窗里只有一个选项时不用它，改用一枚下拉胶囊。
+ * 选项要写成一句话时用 ChoiceGroup；对话框里只有一个选项时不用它，改用一枚下拉胶囊。
  */
 export function SegmentedControl<T extends string>({
   value,

@@ -37,24 +37,6 @@
   padding-left: 14px;
 }
 
-.sidebar-tag-group-head,
-.sidebar-tag {
-  display: flex;
-  align-items: center;
-}
-
-.sidebar-tag .sidebar-item {
-  padding-left: 18px;
-}
-
-.sidebar-new-group,
-.sidebar-pick-tag {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 4px;
-}
-
 .sidebar-slot .sidebar {
   width: auto;
   flex: none;
@@ -288,12 +270,6 @@
 
 .sidebar-slot .k-fluid:has(.k-row:active:not(:disabled, [aria-current="page"], [aria-current="true"])) > .k-fluid-pill {
   background: var(--row-press);
-}
-
-/* 文件夹图标：只有线框。 */
-
-.sidebar-slot .k-row-icon :is(.lucide-folder, .lucide-folder-open) {
-  stroke-width: 1.75;
 }
 
 .workspace-scope {

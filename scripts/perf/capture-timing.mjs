@@ -169,7 +169,6 @@ const capture = createCapture({
   until,
   native,
   desktop,
-  invoke,
   sleep,
   marks,
   after,
@@ -327,7 +326,6 @@ try {
               covered: run.stages.covered,
               original: run.result.original,
               finishEnd: run.result.finishEnd,
-              pinReady: run.result.pinReady,
             }),
           );
           await sleep(400);

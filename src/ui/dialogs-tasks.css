@@ -426,36 +426,6 @@
     padding-right: 5px;
   }
 }
-/* 加标签：行内的轻操作，颜色与悬停同无底按钮（.k-btn.is-quiet）。 */
-.k-group-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 8px 0 6px;
-  border: 0;
-  border-radius: var(--r-s);
-  background: transparent;
-  color: var(--ink-2);
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-  transition:
-    background var(--t-fast),
-    color var(--t-fast);
-}
-.k-group-add:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--ink);
-}
-.k-group-add:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-.k-group-add:disabled {
-  opacity: var(--disabled-opacity);
-  cursor: default;
-}
 .k-group-pick {
   align-items: center;
   gap: 4px;
@@ -468,39 +438,6 @@
   height: 26px;
   padding: 0 8px;
   border-radius: var(--r-s);
-}
-/* 末行：新建分组（与分组行同样的图标列与对齐），点开换成新建表单。 */
-.k-group-create {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 48px;
-  padding: 10px 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  color: var(--ink-2);
-  font: inherit;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  transition: color var(--t-fast);
-}
-.k-group-create:hover:not(:disabled) {
-  color: var(--ink);
-}
-.k-group-create:hover:not(:disabled) > .k-group-icon {
-  color: var(--ink-2);
-}
-.k-group-create:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
-  border-radius: var(--r-s);
-}
-.k-group-create:disabled {
-  opacity: var(--disabled-opacity);
-  cursor: default;
 }
 .k-group-new {
   display: flex;

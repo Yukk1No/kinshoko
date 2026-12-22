@@ -15,6 +15,12 @@ import dialogs from "./dialogs.css?raw";
 import ui from "./uiCss";
 import { cssRule } from "./cssRule";
 
+const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.tsx"], {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
 it("路径槽内只用无框轻按钮，内圆角扣掉四周间隙", () => {
   for (const source of [create, restore]) {
     const slots = [...source.matchAll(/<div className=\{.create-library-path[^>]*>([\s\S]*?)<\/div>/g)];
@@ -35,26 +41,28 @@ it("带说明的单选（从 Eagle 导入、确认旧名称）是一块托盘里
   expect(choiceGroup).toContain('className="k-radio-cards k-tray"');
   expect(artistOptions).not.toContain("k-tray");
   expect(dialogs).not.toContain("is-detailed");
-  const row = cssRule(dialogs, ".k-radio-cards.k-tray > .k-radio-card");
-  expect(row).toEqual({ padding: "12px 14px" });
-  // 分隔线从文字起点开始：左内边距 14 + 圆圈 16 + 间距。
-  expect(cssRule(dialogs, ".k-radio-cards.k-tray > .k-radio-card + .k-radio-card::before")).toEqual({
+  const row = cssRule(dialogs, ".k-radio-card");
+  expect(row.padding).toBe("12px 14px");
+  expect(row["box-shadow"]).toBeUndefined();
+  // 分隔线用托盘那道，只把起点移到文字：左内边距 14 + 圆圈 16 + 间距。
+  expect(cssRule(dialogs, ".k-radio-cards > .k-radio-card + .k-radio-card::before")).toEqual({
     inset: "0 14px auto calc(14px + 16px + var(--radio-gap))",
-    background: "var(--paper-rule)",
   });
   expect(cssRule(dialogs, ".k-radio-card.is-on")).toEqual({ background: "var(--accent-soft)" });
-  expect(cssRule(dialogs, ".k-fieldset:has(> .k-radio-cards.k-tray) > legend").padding).toBe(
-    "0 0 var(--dialog-gap-in)",
-  );
+  expect(cssRule(dialogs, ".k-fieldset:has(> .k-radio-cards) > legend").padding).toBe("0 0 var(--dialog-gap-in)");
 });
 
 it("名单落在托盘上：没有外框、没有图标底色，行间只有托盘那道线", () => {
-  for (const source of [picker, eagle, eagleReport]) {
-    expect(source).toMatch(/className="k-list k-tray/);
-    expect(source).not.toMatch(/className="k-list(?! k-tray)(?:"| )/);
-  }
-  expect(cssRule(ui, ".k-tray > .k-list-row")).toEqual({ "padding-inline": "14px", "border-top": "0" });
-  expect(cssRule(ui, ".k-tray > .k-list-row > .k-list-icon").background).toBe("none");
+  for (const source of [picker, eagle, eagleReport]) expect(source).toMatch(/className="k-list k-tray/);
+  // 样式表里没有给“只写 k-list”留的外框，所以全部界面都要带上托盘。
+  for (const [path, source] of Object.entries(sources))
+    expect(source, path).not.toMatch(/className="k-list(?! k-tray)(?:"| )/);
+  const list = cssRule(ui, ".k-list");
+  for (const key of ["background", "box-shadow", "border", "border-radius"]) expect(list[key]).toBeUndefined();
+  const listRow = cssRule(ui, ".k-list-row");
+  expect(listRow.padding).toBe("8px 14px");
+  expect(listRow["border-top"]).toBeUndefined();
+  expect(cssRule(ui, ".k-list-icon").background).toBeUndefined();
   expect(dialogs).not.toContain("eagle-libraries");
 });
 

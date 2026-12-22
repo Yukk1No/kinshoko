@@ -32,9 +32,6 @@ const ALLOWED: Record<string, string> = {
   ".k-token-count": "标签计数",
   ".selection-hint": "选择栏的状态读数",
   ".viewer-index": "查看器页码",
-  ".subs-account-sub": "订阅账号行的元数据，订阅页行样式另行收拢",
-  ".subs-check": "订阅页的复选控件",
-  ".subs-rank-foot-note": "榜单页脚，订阅页行样式另行收拢",
   ".k-task-count": "任务计数",
   ".k-task-sub": "任务状态行，任务区域另行收拢",
   ".k-task-stats": "任务统计读数",
@@ -92,6 +89,11 @@ describe("说明与报错文字", () => {
         .map((selector) => `${path}: ${selector}`),
     );
     expect(hits).toEqual([]);
+  });
+
+  it("登记的字形都还在样式表里：规则删掉或收进共用类后，名单里也要删", () => {
+    const found = new Set(Object.values(sheets).flatMap(typeRoleRules));
+    expect(Object.keys(ALLOWED).filter((selector) => !found.has(selector))).toEqual([]);
   });
 
   it("说明 12 / 18 次要墨色，报错 12 危险色并保留继承行高", () => {

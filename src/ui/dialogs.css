@@ -1,7 +1,7 @@
 /* 向导、导入与保存对话框的内容（design/ui-system/README.md，预览 04–09、11、13–17）；设置页在 settings.css。
    对话框外壳 `.k-dialog` 与列表 `.k-list` 在 ui-dock.css，令牌在 src/styles/tokens.css。 */
 
-/* ---- 单选行：订阅横排用细线分行；带说明的单选（ChoiceGroup：从 Eagle 导入、确认旧名称）见下面 .k-radio-cards.k-tray ---- */
+/* ---- 带说明的单选（src/ui/ChoiceGroup.tsx）：一组一块托盘（.k-tray），一项一整行，整行都可点；选中的一行换 --accent-soft 底，不画边 ---- */
 .k-radio-cards {
   display: flex;
   flex-direction: column;
@@ -11,19 +11,16 @@
   position: relative;
   display: flex;
   gap: var(--radio-gap);
-  padding-block: 10px;
+  padding: 12px 14px;
   cursor: pointer;
   transition: background var(--t-fast);
 }
-.k-radio-card + .k-radio-card::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto calc(16px + var(--radio-gap));
-  height: 1px;
-  background: var(--line);
+/* 分隔线是托盘那道，只把起点移到文字左边，不穿过圆圈。 */
+.k-radio-cards > .k-radio-card + .k-radio-card::before {
+  inset: 0 14px auto calc(14px + 16px + var(--radio-gap));
 }
-.k-radio-card:hover {
-  background: var(--hover);
+.k-radio-card:not(.is-on):hover {
+  background: var(--tray-hover);
 }
 .k-radio-card.is-on {
   background: var(--accent-soft);
@@ -60,19 +57,7 @@
     box-shadow: none;
   }
 }
-/* 带说明的单选（src/ui/ChoiceGroup.tsx）：一组一块托盘，一项一整行，整行都可点；选中的一行换 --accent-soft 底，不画边。
-   分隔线从文字起点开始，不穿过圆圈。 */
-.k-radio-cards.k-tray > .k-radio-card {
-  padding: 12px 14px;
-}
-.k-radio-cards.k-tray > .k-radio-card + .k-radio-card::before {
-  inset: 0 14px auto calc(14px + 16px + var(--radio-gap));
-  background: var(--paper-rule);
-}
-.k-radio-cards.k-tray > .k-radio-card:not(.is-on):hover {
-  background: var(--tray-hover);
-}
-.k-fieldset:has(> .k-radio-cards.k-tray) > legend {
+.k-fieldset:has(> .k-radio-cards) > legend {
   padding: 0 0 var(--dialog-gap-in);
 }
 .k-radio-title {

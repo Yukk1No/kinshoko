@@ -1,5 +1,5 @@
 /* Settings dialog: vertical tabs + rows (split from dialogs.css; design/ui-system/components.md「设置」).
-   Built on the shared `.k-dialog` / `.k-list` shell in ui.css and the form controls in dialogs.css. */
+   Built on the shared `.k-dialog` / `.k-list k-tray` shell in ui-dock.css and the form controls in dialogs.css. */
 
 /* 诊断与更新（#70） */
 
@@ -12,6 +12,7 @@
 
 /* 报告是这一行下面能选中复制的正文，没有自己的底和框；在滚动区里（src/ui/ScrollArea.tsx），右边留 16，字不落在滑块的命中区下。 */
 .settings-diagnostics {
+  max-height: 220px;
   overflow: auto;
   margin: 0;
   padding: 0 16px 0 0;
@@ -319,7 +320,6 @@ section + section:has(> .k-set-group > .k-section-label) {
   display: block;
   min-height: 44px;
   padding: 0;
-  border-top: 0;
   container: settings-row / inline-size;
 }
 @media (hover: hover) {
@@ -339,10 +339,8 @@ section + section:has(> .k-set-group > .k-section-label) {
   min-height: 44px;
   padding: 6px 14px;
 }
-/* 行首图标直接落在托盘上，不再垫一块小底 */
 .k-set-row-main > .k-list-icon {
   inline-size: var(--h-sm);
-  background: none;
 }
 /* 行下方的内容与名称左对齐；状态小字折行时仍靠着右边的控件（窄行里它折到名称下面，跟名称左对齐） */
 @container settings-row (width > 440px) {
@@ -704,10 +702,6 @@ section + section:has(> .k-set-group > .k-section-label) {
 }
 .k-more summary {
   cursor: pointer;
-}
-.k-settings .settings-diagnostics {
-  max-height: 220px;
-  overflow: auto;
 }
 .k-settings .backup-preview p,
 .k-settings .backup-result p {

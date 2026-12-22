@@ -21,7 +21,6 @@ const VIEWPORTS = new Set([
   "./ui-dock.css: .k-dialog-height",
   "../settings/settings.css: .k-set-tabs",
   "../settings/settings.css: .settings-diagnostics",
-  "../settings/settings.css: .k-settings .settings-diagnostics",
   "./dialogs-tasks.css: .k-task-more ul",
   "./dialogs-tasks.css: .k-task-cards-list",
   "../search/tag-groups.css: .k-groups-list",
@@ -64,6 +63,8 @@ describe("滚动条只由滚动区画", () => {
           .map(([declaration]) => `${path}: ${declaration}`),
       );
     expect(offenders).toEqual([]);
+    const stale = [...HIDDEN_ONLY].filter((path) => !/scrollbar-width:\s*none/.test(code(sheets[path] ?? "")));
+    expect(stale, "已经不藏滚动条，从 HIDDEN_ONLY 删掉").toEqual([]);
   });
 
   it("视口自己滚动：装着滚动区的浮层不再滚，滚动交给视口", () => {

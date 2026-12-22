@@ -1,4 +1,5 @@
 // 共享 Picker 驱动的单元测试：node --test e2e/lib/picker.test.mjs
+// npm run check 与 CI 的前端测试经 scripts/e2e-picker.test.mjs 跑到这一份。
 // 页面换成 jsdom 里按 PickerField、PickerPopover、DialogShell 的结构搭的小界面，注入脚本与真机跑的是同一份。
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
