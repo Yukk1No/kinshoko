@@ -72,11 +72,13 @@ it("升级提示不挡操作，稍后或 Esc 退出后仍能从管理图库找�
   fireEvent.click(await list.findByRole("button", { name: "升级 习作参考" }));
   const single = await screen.findByRole("dialog", { name: "升级图库" });
   expect(within(single).queryByText(second.name)).toBeNull();
-  expect(
-    screen.getByRole("dialog", { description: /升级前会在原处备份图库信息.*升级后旧版软件可能无法打开图库/ }),
-  ).toBe(single);
-  expect(within(single).getByText("升级后旧版软件可能无法打开图库").querySelector(".k-warn-icon")).toBeTruthy();
-  expect(within(single).getByText(old.name).parentElement?.textContent).toBe(old.name + old.root);
+  expect(screen.getByRole("dialog", { description: "升级前会在原处备份图库信息" })).toBe(single);
+  const risk = within(single).getByText("升级后旧版软件可能无法打开图库").closest(".k-risk-note");
+  expect(risk?.querySelector(".k-warn-icon")).toBeTruthy();
+  expect(single.querySelectorAll(".k-risk-note")).toHaveLength(1);
+  // 对象块在前，提醒紧跟着它。
+  expect(risk?.previousElementSibling?.textContent).toBe(old.name + old.root);
+  expect(risk?.previousElementSibling?.className).toContain("k-object-summary is-compact");
   fireEvent.keyDown(single, { key: "Escape" });
   await waitFor(() => expect(activeWizard()).toBeNull());
   expect(api.calls("upgrade_library")).toHaveLength(0);

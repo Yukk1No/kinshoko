@@ -259,6 +259,7 @@ const library: Translation<typeof zh> = {
     sourceDeleted: "Deleted in Eagle",
     sourceDeletedRow: "This smart folder was deleted in Eagle",
     close: "Close",
+    backToGeneral: "Back to General",
     reason: {
       includesDescendants: "Now also counts images in subfolders",
       substringInsteadOfPrefix: "Now matches the text anywhere in the link",

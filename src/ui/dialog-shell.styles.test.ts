@@ -142,7 +142,7 @@ describe("对话框外壳的静态护栏", () => {
       shellOverrides(
         [
           ".k-dialog.k-wizard { width: min(520px, calc(100vw - 48px)); }",
-          ".legacy-name-migration > .k-dialog-foot > .k-link { padding: 0 12px 0 0; }",
+          ".k-wizard > .k-dialog-foot > .k-btn { padding: 0 12px 0 0; }",
           ".k-wizard .k-steps { gap: 4px; margin: 0; }",
         ].join("\n"),
         popups,

@@ -164,3 +164,22 @@ it("侧栏里条件不全的行，行尾提醒图标说明条件不全；坏引�
     ),
   );
 });
+
+it("从设置打开报告：在设置窗里换页，不叠第二个窗；看过后主窗口不再提示", async () => {
+  smartApp({ eagleReports: reports });
+  render(<App />);
+  await screen.findByText(NOTICE);
+  fireEvent.click(screen.getByRole("button", { name: "设置" }));
+  const settings = await screen.findByRole("dialog", { name: "程序设置" });
+  const entry = (await within(settings).findByText("1 个条件不全")).closest("li")!;
+  fireEvent.click(within(entry).getByRole("button", { name: "查看" }));
+  const page = await within(settings).findByRole("region", { name: "条件不全的智能文件夹" });
+  expect(within(page).getByText("横图")).toBeTruthy();
+  expect(screen.getAllByRole("dialog")).toEqual([settings]);
+  fireEvent.click(within(page).getByRole("button", { name: "返回通用" }));
+  const again = (await within(settings).findByText("1 个条件不全")).closest("li")!;
+  await waitFor(() => expect(document.activeElement).toBe(within(again).getByRole("button", { name: "查看" })));
+  fireEvent.click(within(settings).getByRole("button", { name: "关闭设置" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.queryByText(NOTICE)).toBeNull();
+});

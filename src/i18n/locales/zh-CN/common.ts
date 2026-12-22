@@ -21,7 +21,7 @@ export default {
   /** 按图库报告没完成的部分：“「图库」：原因；「图库」：原因”。 */
   libraryFailure: "「{{name}}」：{{error}}",
   libraryFailureSeparator: "；",
-  /** 选保存位置（`library/SaveDestination.tsx`）：收藏截图、复制到、导入参考组包与导入。 */
+  /** 选保存位置（`library/SaveDestination.tsx`）：收藏截图、导入参考组包与导入。 */
   saveDestination: {
     chooseBoth: "请选择图库和文件夹",
     unassigned: "未归类",

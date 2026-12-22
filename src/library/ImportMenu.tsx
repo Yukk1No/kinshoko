@@ -18,7 +18,7 @@ import { importPhase } from "./importReceipts";
 import { useEagleReconversion } from "./useEagleReconversion";
 
 /**
- * 顶栏的导入分体按钮（#98）：左半直接选图片文件，箭头里选文件夹或 Eagle；选好后在对话框里确认图库和文件夹，
+ * 顶栏的导入按钮（#98）：点开菜单选图片、文件夹、Eagle 或图库文件；选好后在对话框里确认图库和文件夹，
  * 进度与结果回执是右下角的卡片。任务回执带着自己的保存目标，跨浏览范围的变化保留。
  */
 /**

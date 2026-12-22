@@ -31,7 +31,7 @@ function backend() {
   });
 }
 
-/** 导入入口在顶栏的分体按钮里（#98），它经 `actionsRef` 调用导入栏；测试同样经它调用。 */
+/** 导入入口是顶栏的导入按钮（#98），它经 `actionsRef` 调用导入栏；测试同样经它调用。 */
 const actions = createRef<ImportActions>() as { current: ImportActions | null };
 const fromEagle = () =>
   act(() => {

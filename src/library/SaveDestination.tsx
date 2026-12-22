@@ -164,7 +164,7 @@ export function SaveDestinationPicker({
   const provider = providers.find((p) => p.registration.library.id === value?.libraryId);
   const folders = folderChoices(provider?.sidebar?.folders ?? []);
   return (
-    <fieldset className="save-destination k-destination" disabled={disabled}>
+    <fieldset className="k-destination" disabled={disabled}>
       <legend className="sr-only">{t("legend")}</legend>
       <div className="k-destination-grid">
         <div className="k-field">
@@ -203,7 +203,7 @@ export function SaveDestinationPicker({
 }
 
 /**
- * 选好保存位置再执行的对话框（收藏截图、复制到、导入参考组包）。`summary`
+ * 选好保存位置再执行的对话框（收藏截图、导入参考组包）。`summary`
  * 是标题下要保存的东西（`ObjectSummary compact`：缩略图、名称或张数）。
  */
 export function SaveDestinationDialog({

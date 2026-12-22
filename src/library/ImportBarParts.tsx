@@ -16,6 +16,7 @@ import type { ImportReport } from "../bindings/ImportReport";
 import type { EagleLibraryCandidate } from "../bindings/EagleLibraryCandidate";
 import { describeCommandError } from "../ipc/commandError";
 import type { FinishedImport, RunningImport } from "./ImportBar";
+import { ChoiceGroup } from "../ui/ChoiceGroup";
 import { DialogShell } from "../ui/DialogShell";
 import { ObjectSummary } from "../ui/ObjectSummary";
 import { ScrollArea } from "../ui/ScrollArea";
@@ -385,30 +386,14 @@ export function ImportPlanDialog({
           {plan.eagle && (
             <fieldset className="k-fieldset" disabled={preparing || !!running}>
               <legend className="k-section-label">{t("deleted")}</legend>
-              <div className="k-radio-cards is-detailed">
-                {(
-                  [
-                    ["skipDeleted", t("skipDeleted"), t("skipDeletedHint")],
-                    ["allowThisImport", t("allowThisImport"), t("allowThisImportHint")],
-                  ] as const
-                ).map(([value, title, desc]) => (
-                  <label
-                    key={value}
-                    className={`k-radio-card${plan.options.eagleDeletedContent === value ? " is-on" : ""}`}
-                  >
-                    <input
-                      type="radio"
-                      name="eagle-deleted-content"
-                      checked={plan.options.eagleDeletedContent === value}
-                      onChange={() => setPlan({ ...plan, options: { eagleDeletedContent: value } })}
-                    />
-                    <span>
-                      <span className="k-radio-title">{title}</span>
-                      <span className="k-radio-desc">{desc}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
+              <ChoiceGroup
+                value={plan.options.eagleDeletedContent}
+                options={[
+                  { value: "skipDeleted", title: t("skipDeleted"), description: t("skipDeletedHint") },
+                  { value: "allowThisImport", title: t("allowThisImport"), description: t("allowThisImportHint") },
+                ]}
+                onChange={(eagleDeletedContent) => setPlan({ ...plan, options: { eagleDeletedContent } })}
+              />
             </fieldset>
           )}
         </>
@@ -469,7 +454,7 @@ export function EagleLibrariesDialog({
     >
       {eagleLibraries &&
         (eagleLibraries.length ? (
-          <ul className="k-list eagle-libraries k-text-dividers" aria-label={t("found")}>
+          <ul className="k-list k-tray" aria-label={t("found")}>
             {eagleLibraries.map((candidate) => (
               <li key={candidate.path} className="k-list-row">
                 <span className="k-list-icon" aria-hidden="true">

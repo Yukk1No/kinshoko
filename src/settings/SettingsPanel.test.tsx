@@ -2,6 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { afterEach, describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { CatalogApproxEntry } from "../bindings/CatalogApproxEntry";
+import type { LegacyNameMigrationWorkspace } from "../bindings/LegacyNameMigrationWorkspace";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { TagLabel } from "../bindings/TagLabel";
 import { SettingsPanel } from "./SettingsPanel";
@@ -376,39 +377,108 @@ describe("设置：分页", () => {
     expect(screen.getByRole("switch", { name: "安全模式" }).getAttribute("aria-checked")).toBe("false");
     expect(screen.getByText("未开启")).toBeTruthy();
   });
+});
 
-  it("标签分页的旧名称提示打开确认向导", async () => {
-    let opened = 0;
-    backend({
-      plan_legacy_names: {
-        libraries: [],
-        plan: {
-          revision: 1,
-          groups: [
-            {
-              catalogId: "c",
-              namespace: "general",
-              lang: "zh-CN",
-              defaultName: "蓝瞳",
-              existingPreference: null,
-              affectedLibraries: [],
-              sources: [],
-            },
-          ],
-        },
-      },
-      inspect_tag_catalog: { libraries: [], catalog: { revision: 1, tags: [], mappings: [] } },
-    });
-    render(
-      <SettingsPanel
-        initialTab="tags"
-        onOpenNameWizard={() => {
-          opened++;
-        }}
-      />,
-    );
+describe("旧名称在设置窗里逐个确认", () => {
+  const plan = (groups = 1): LegacyNameMigrationWorkspace => ({
+    libraries: [],
+    plan: {
+      revision: 1,
+      groups: Array.from({ length: groups }, (_, index) => ({
+        catalogId: `c${index}`,
+        namespace: "general",
+        lang: "zh-CN",
+        defaultName: "蓝瞳",
+        existingPreference: null,
+        affectedLibraries: [],
+        sources: [],
+      })),
+    },
+  });
+  const tags = { inspect_tag_catalog: { libraries: [], catalog: { revision: 1, tags: [], mappings: [] } } };
+  const title = "确认旧名称";
+  const openNames = async () => {
     expect(await screen.findByText("1 个旧名称待确认")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "逐个确认" }));
-    expect(opened).toBe(1);
+    const page = await screen.findByRole("region", { name: title });
+    await within(page).findByRole("radio", { name: /跟随默认/ });
+    return page;
+  };
+
+  it("在右栏换页，不叠对话框；返回后焦点回到进去的按钮，草稿不留", async () => {
+    backend({ plan_legacy_names: () => plan(), ...tags });
+    render(<SettingsPanel initialTab="tags" />);
+    let page = await openNames();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(page.closest(".k-settings")).toBeTruthy();
+    const back = within(page).getByRole("button", { name: "返回标签" });
+    expect(document.activeElement).toBe(back);
+    fireEvent.click(within(page).getByRole("radio", { name: /跟随默认/ }));
+    fireEvent.click(back);
+    const entry = await screen.findByRole("button", { name: "逐个确认" });
+    await waitFor(() => expect(document.activeElement).toBe(entry));
+    await waitFor(() => expect(screen.queryByRole("region", { name: title })).toBeNull());
+    page = await openNames();
+    expect(within(page).getByRole<HTMLInputElement>("radio", { name: /跟随默认/ }).checked).toBe(false);
+  });
+
+  it("切到别的分页就放弃这份草稿；还在读时也能离开", async () => {
+    let hold = false;
+    backend({ plan_legacy_names: () => (hold ? new Promise(() => {}) : plan()), ...tags });
+    render(<SettingsPanel initialTab="tags" />);
+    await openNames();
+    await tab("快捷键");
+    await tab("标签");
+    expect(screen.queryByRole("region", { name: title })).toBeNull();
+    hold = true;
+    fireEvent.click(await screen.findByRole("button", { name: "逐个确认" }));
+    const page = await screen.findByRole("region", { name: title });
+    expect(within(page).getByRole<HTMLButtonElement>("button", { name: "返回标签" }).disabled).toBe(false);
+    await tab("快捷键");
+    expect(screen.queryByRole("region", { name: title })).toBeNull();
+  });
+
+  it("写入期间不能返回、不能切页，并告诉设置窗别关；全部确认后焦点落在当前分页", async () => {
+    let finish = () => {};
+    let done = false;
+    let writes = 0;
+    backend({
+      plan_legacy_names: () => plan(done ? 0 : 1),
+      preview_legacy_names: {
+        revision: 1,
+        outcomes: [{ catalogId: "c0", lang: "zh-CN", displayName: "蓝瞳", preferenceName: null }],
+      },
+      confirm_legacy_names: () => {
+        writes++;
+        return new Promise((resolve) => {
+          finish = () => {
+            done = true;
+            resolve(plan(0));
+          };
+        });
+      },
+      ...tags,
+    });
+    const busy: boolean[] = [];
+    render(<SettingsPanel initialTab="tags" onBusyChange={(value) => busy.push(value)} />);
+    const page = await openNames();
+    expect(busy).toEqual([]);
+    fireEvent.click(within(page).getByRole("radio", { name: /跟随默认/ }));
+    fireEvent.click(within(page).getByRole("button", { name: "下一个" }));
+    const confirm = await within(page).findByRole<HTMLButtonElement>("button", { name: "确认名称" });
+    await waitFor(() => expect(confirm.disabled).toBe(false));
+    fireEvent.click(confirm);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(busy).toEqual([true]));
+    expect(writes).toBe(1);
+    expect(within(page).getByRole<HTMLButtonElement>("button", { name: "返回标签" }).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("tab", { name: "快捷键" }));
+    expect(screen.getByRole("region", { name: title })).toBeTruthy();
+    await act(async () => finish());
+    await within(page).findByText("旧名称已确认。");
+    expect(busy).toEqual([true, false]);
+    fireEvent.click(within(page).getByRole("button", { name: "完成" }));
+    // 都确认完，进去的那一行没有了。
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("tab", { name: "标签" })));
   });
 });

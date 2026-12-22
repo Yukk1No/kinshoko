@@ -371,7 +371,6 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                   initialTagFocus={settingsTagFocus}
                   safe={safe}
                   onSafeMode={toggleSafe}
-                  onOpenNameWizard={() => setNameWizard(true)}
                   settings={shellSettingsStore}
                   uiScale={uiScalePercent}
                   onUiScale={(percent) => void chooseUiScale(percent)}
