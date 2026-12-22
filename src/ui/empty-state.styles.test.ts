@@ -13,6 +13,7 @@ const oldNames = (text: string) => [...text.matchAll(retired)].map(([name]) => n
 const sharedSelectors = new Set([
   ".k-empty.is-page",
   ".k-empty.is-list",
+  ".k-empty.is-list:where(.is-spaced)",
   ".k-empty-icon",
   ".k-empty-hint",
   ".k-empty-actions",

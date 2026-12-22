@@ -30,7 +30,6 @@ const ALLOWED: Record<string, string> = {
   ".group-any": "标签分组的匹配条件标记",
   ".k-empty.is-list": "列表内空状态使用共用组件的 12 / 18 字形",
   ".k-token-count": "标签计数",
-  ".selection-hint": "选择栏的状态读数",
   ".viewer-index": "查看器页码",
   ".k-task-count": "任务计数",
   ".k-task-sub": "任务状态行，任务区域另行收拢",

@@ -48,3 +48,6 @@
   text-align: left;
   background: none;
 }
+.k-empty.is-list:where(.is-spaced) {
+  margin-top: 8px;
+}

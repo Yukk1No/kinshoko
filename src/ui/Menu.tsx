@@ -39,8 +39,6 @@ function blockMenuWheel(event: WheelEvent) {
 
 type Cascade = { ctrl: CascadeController; depth: number };
 const CascadeContext = createContext<Cascade | null>(null);
-/** 文件夹行的子菜单是否展开（FolderGlyph 读它）。 */
-const SubmenuOpenContext = createContext(false);
 
 const newController = () => {
   const ctrl = new CascadeController();
@@ -381,11 +379,9 @@ export function MenuSubmenu({
         disabled={disabled}
         openOnHover={false}
       >
-        <SubmenuOpenContext value={row.open}>
-          <RowBody icon={icon} meta={meta} arrow>
-            {label}
-          </RowBody>
-        </SubmenuOpenContext>
+        <RowBody icon={icon} meta={meta} arrow>
+          {label}
+        </RowBody>
       </BaseMenu.SubmenuTrigger>
       <CascadeContext value={child}>
         <BaseMenu.Portal>
@@ -410,45 +406,6 @@ export function MenuSubmenu({
         </BaseMenu.Portal>
       </CascadeContext>
     </BaseMenu.SubmenuRoot>
-  );
-}
-
-/** 文件夹的两种形状共用同一组路径命令，开合时路径直接变形（Chromium 支持过渡 CSS `d`）。 */
-const FOLDER_PATHS = {
-  back: {
-    closed: "M3 19 L3 5.5 Q3 4 4.5 4 L9 4 L11 6 L19.5 6 Q21 6 21 7.5 L21 9",
-    open: "M3 19 L3 5.5 Q3 4 4.5 4 L9 4 L11 6 L17.5 6 Q19 6 19 7.5 L19 10",
-  },
-  front: {
-    closed: "M3 9 L21 9 L21 18.5 Q21 20 19.5 20 L4.5 20 Q3 20 3 18.5 Z",
-    open: "M6 10 L22.5 10 L20.3 18.9 Q20 20 18.8 20 L4.5 20 Q3 20 3 18.5 Z",
-  },
-};
-
-/** 文件夹行的图标：子菜单展开时是打开的文件夹，收起时合上。只在 MenuSubmenu 的 icon 里用。 */
-export function FolderGlyph({ size = 18 }: { size?: number }) {
-  const open = useContext(SubmenuOpenContext);
-  const path = (part: keyof typeof FOLDER_PATHS) => {
-    const d = FOLDER_PATHS[part][open ? "open" : "closed"];
-    return <path className={`k-folder-${part}`} d={d} style={{ d: `path("${d}")` } as CSSProperties} />;
-  };
-  return (
-    <svg
-      className="k-folder"
-      data-open={open || undefined}
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={2}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      {path("back")}
-      {path("front")}
-    </svg>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useId, type ComponentType, type SVGProps } from "react";
+import { useId, type SVGProps } from "react";
 
 // 图标轨里要按部件做悬停动效的图标：图片与收件盘的外形照 lucide 1.52 的 Images 与 Inbox，取景框照 Scan 加一幅画；
 // 24 网格、线宽跟着 strokeWidth。
@@ -6,8 +6,6 @@ import { useId, type ComponentType, type SVGProps } from "react";
 // 再用遮罩藏起挡住的那块。遮罩里的形状跟着挡在前面的部件一起动（shell.css 的 `.rail-ic-browse`、`.rail-ic-subscriptions`）。
 
 type IconProps = { size?: number; strokeWidth?: number; className?: string };
-/** 图标轨能放的图标：lucide 的或这里自画的。 */
-export type RailIcon = ComponentType<IconProps>;
 
 const svgProps = ({ size = 24, strokeWidth = 2, className }: IconProps): SVGProps<SVGSVGElement> => ({
   xmlns: "http://www.w3.org/2000/svg",

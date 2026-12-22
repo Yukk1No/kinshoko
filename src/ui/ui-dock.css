@@ -501,9 +501,6 @@
   background: var(--manual-soft);
   color: var(--manual-strong);
 }
-.k-item-meta .is-warn {
-  color: var(--warn);
-}
 
 /* ---- A dock that follows a selection (viewer crop, screen capture) ---- */
 .k-follow-dock {

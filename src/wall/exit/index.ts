@@ -27,7 +27,6 @@ export {
   PEEL_REFLOW_EXPIRES_MS,
   PEEL_RELEASE_MS,
   PEEL_TOTAL_MS,
-  PERSPECTIVE_PX,
   type BadgeSnapshot,
   type CardSnapshot,
   type ExitFxController,

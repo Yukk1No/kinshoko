@@ -28,6 +28,11 @@ it("整页只有一个标题，说明与操作可选，图标不被读出", () =
   expect(screen.getByRole("button").parentElement?.className).toBe("k-empty-actions");
 });
 
+it("列表内的段前间距按需要加，与别的类并存", () => {
+  render(<EmptyState size="list" spaced className="here" title="还没有标签" />);
+  expect(screen.getByText("还没有标签").className).toBe("k-empty is-list is-spaced here");
+});
+
 it("列表内保留列表语义，空说明和重复说明不另占一行", () => {
   const { rerender } = render(
     <ul>

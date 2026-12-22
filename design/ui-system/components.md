@@ -44,6 +44,8 @@
 | 设置窗里的第二步（从备份文件恢复、确认旧名称、Eagle 智能文件夹的报告） | `SettingsSubpage`（同上，见“设置”） |
 | 导入、收藏截图、导入参考组包的去处 | `SaveDestinationPicker`（`src/library/SaveDestination.tsx`，见“保存位置”） |
 | 对话框里单独成条的风险提醒 | `RiskNote`（`src/ui/RiskNote.tsx`，规则见 [layout-rules.md](layout-rules.md)“短事实成块”） |
+| 空状态（整页一块、列表或面板里一行） | `EmptyState`（`src/ui/EmptyState.tsx`，规则见 [visual-and-motion.md](visual-and-motion.md)“空状态”） |
+| 正在读取、说明与报错的一行文字 | `.k-description`（`role="status"`）、`.k-error-text`（`role="alert"`），字形见 [scales.md](scales.md)“共用类” |
 | 一般对话框、危险确认 | `DialogShell`、`AlertDialog`（`src/ui/DialogShell.tsx`） |
 | 对话框里会变高的内容 | `DialogHeight`、`DialogSwap`（`src/ui/DialogHeight.tsx`） |
 | 开关项 | `Switch` |

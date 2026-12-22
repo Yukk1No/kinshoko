@@ -7,13 +7,6 @@
   padding: 0;
 }
 
-.selection-hint {
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--ink-2);
-  white-space: nowrap;
-}
-
 /* 顶栏的结果数与图片大小滑条，读屏专用的隐藏文字。 */
 
 .result-count {

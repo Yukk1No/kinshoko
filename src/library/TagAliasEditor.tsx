@@ -12,6 +12,7 @@ import { escapeKey } from "../keymap/escape";
 import { isComposingKey } from "../ui/composing";
 import { X } from "kubai-icons-react/line";
 import { Tip } from "../ui/Tip";
+import { EmptyState } from "../ui/EmptyState";
 
 /** 一个标签的别名：列出已有的，加新的叫法或去掉一个。别名随词表（vocabulary）刷新。 */
 export function AliasEditor({
@@ -75,7 +76,7 @@ export function AliasEditor({
           ))}
         </ul>
       ) : (
-        <p className="selection-hint">{t("alias.none")}</p>
+        <EmptyState size="list" title={t("alias.none")} />
       )}
       <input
         className="k-input"

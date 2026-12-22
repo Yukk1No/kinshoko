@@ -103,7 +103,11 @@ export function ApplicationSettingsBackup({
                   )}
                 </div>
               </details>
-              {busy && <p role="status">{t("busy")}</p>}
+              {busy && (
+                <p className="k-description" role="status">
+                  {t("busy")}
+                </p>
+              )}
               {preview && (
                 <div role="group" aria-label={t("confirm")}>
                   <ReplacePreview preview={preview} />
