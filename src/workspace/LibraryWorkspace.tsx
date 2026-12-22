@@ -412,6 +412,11 @@ export function LibraryWorkspace({
                 emptyOverride={blocked}
                 emptyAction={(empty) => (
                   <WallEmptyAction
+                    repair={
+                      smartFolders.topbar?.current?.folder.scopeBase.kind === "unavailable"
+                        ? smartFolders.topbar.current.edit
+                        : undefined
+                    }
                     searching={empty}
                     scope={scope}
                     smartFolder={workspaceScope.kind === "smartFolder"}

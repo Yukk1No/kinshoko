@@ -174,3 +174,31 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+
+.scope-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.smart-folder-dialog .scope-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+}
+.scope-cards .k-radio-card {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.scope-cards .scope-title {
+  min-width: 0;
+  flex: 1 1 96px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.scope-cards small {
+  color: var(--ink-3);
+  font-size: 12px;
+}

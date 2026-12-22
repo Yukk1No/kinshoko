@@ -162,6 +162,7 @@ export function useSmartFolderTree({
   const relocate = (id: string, to: FolderMove, inside: { name: string } | undefined) => {
     const mine = moveCount.start();
     const folder = byId.get(id);
+    if (!folder) return Promise.resolve();
     const before = countOf.get(id);
     const intoSmart = to.parent !== null && byId.has(to.parent);
     const home = folder && {
@@ -169,8 +170,15 @@ export function useSmartFolderTree({
       folderId: folder.parentId ? null : folder.folderId,
       position: (buckets.get(folder.parentId ?? folder.folderId) ?? []).indexOf(folder),
     };
-    return moveSmartFolder(libraryId, id, intoSmart ? to.parent : null, to.position, intoSmart ? null : to.parent).then(
-      () => {
+    return moveSmartFolder(
+      libraryId,
+      id,
+      folder.editToken,
+      intoSmart ? to.parent : null,
+      to.position,
+      intoSmart ? null : to.parent,
+    ).then(
+      (token) => {
         refresh();
         if (!folder || !home) return;
         moveCount.watch(mine, id, before, (after) =>
@@ -182,7 +190,7 @@ export function useSmartFolderTree({
               kind: "undo",
               onClick: () => {
                 moveCount.cancel();
-                void run(moveSmartFolder(libraryId, id, home.parent, home.position, home.folderId));
+                void run(moveSmartFolder(libraryId, id, token, home.parent, home.position, home.folderId));
               },
             },
           }),
@@ -222,6 +230,7 @@ export function useSmartFolderTree({
     count: (id: string) => countOf.get(id),
     warnings: (id: string) =>
       [
+        byId.get(id)?.scopeBase.kind === "unavailable" && t("smartFolders.dialog.unavailable"),
         (byId.get(id)?.invalidReferences.length ?? 0) > 0 && t("smartFolders.broken"),
         incomplete.has(id) && t("eagleReport.incomplete"),
         deletedInEagle.has(id) && t("eagleReport.sourceDeletedRow"),

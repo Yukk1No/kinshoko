@@ -26,6 +26,10 @@ describe("查找框里的智能文件夹", () => {
     expect(declarations(".search-lead > .smart-folder-query > span").get("background")).toBe("var(--surface-2)");
   });
 
+  it("优先收起条件，保留范围", () => {
+    expect(declarations(".search-lead > .smart-folder-scope").get("flex")).toBe("none");
+    expect(declarations(".search-lead > .smart-folder-scope").get("text-overflow")).toBe("ellipsis");
+  });
   it("张数前给 12 px 的图标留出位置，图标在菜单按钮里", () => {
     expect(declarations(".search-extras .result-count-wrap").get("padding-left")).toBe("14px");
     expect(declarations(".search-extras .result-count-menu > svg").get("position")).toBe("absolute");

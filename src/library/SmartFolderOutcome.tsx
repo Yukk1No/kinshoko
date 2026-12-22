@@ -1,4 +1,4 @@
-// 智能文件夹对话框的下半部分：还没写条件时是这个位置里的常见标签，写了以后是现在有哪些图、以后会怎样。
+// 智能文件夹对话框的下半部分：还没写条件时是这个范围里的常见标签，写了以后是现在有哪些图、以后会怎样。
 import { useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { Condition } from "../bindings/Condition";
@@ -12,7 +12,6 @@ import type { MirrorSnapshot } from "../ipc/backendMirror";
 import { useBackendMirror, useBackendMirrors, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { ratingName } from "../search/tagLabel";
 import { resolvedTerm } from "../search/termResolution";
-import { SAFE_MODE_KEY, safeModeMirror } from "../state/settings";
 import {
   commonTagsKey,
   commonTagsMirror,
@@ -21,7 +20,6 @@ import {
 } from "../state/smartFolders";
 import { useTaggingStatus } from "../tagging/useTaggingStatus";
 import { cardThumbnail } from "../wall/thumbnailTier";
-import type { SmartFolderLocation } from "./SmartFolderDialog";
 
 const NO_CONDITIONS: ConditionTree = { conditions: [] };
 /** 一张也没有时最多试着去掉几个条件。 */
@@ -48,12 +46,6 @@ export function conditionName(input: SearchInput["conditions"][number], resolved
     return [];
   });
   return names.length > 0 ? names.join(i18n.t("search:listSeparator")) : null;
-}
-
-/** 建好以后它在哪些图里找：上级智能文件夹的结果、所在文件夹连同子文件夹，或整个图库。 */
-function placeScope(libraryId: string, { parent, folderId }: SmartFolderLocation): WorkspaceScope {
-  if (parent) return { kind: "smartFolder", libraryId, id: parent };
-  return { kind: "library", libraryId, scope: folderId ? { kind: "folderTree", id: folderId } : { kind: "all" } };
 }
 
 function Thumb({ card, px }: { card: WorkspaceCard; px: number }) {
@@ -126,10 +118,10 @@ function Removals({
   );
 }
 
-/** 还没写条件：这个位置里常见的标签，看着图挑。没有标签、或读不到时不列；读不到的原因另说一次。 */
+/** 还没写条件：这个范围里常见的标签，看着图挑。没有标签、或读不到时不列；读不到的原因另说一次。 */
 function CommonTags({
   scope,
-  placeName,
+  rangeName,
   exact,
   safe,
   generation,
@@ -138,7 +130,7 @@ function CommonTags({
   onError,
 }: {
   scope: WorkspaceScope;
-  placeName: string;
+  rangeName: string;
   exact: boolean;
   safe: boolean;
   generation: number;
@@ -150,10 +142,10 @@ function CommonTags({
   const key = commonTagsKey(scope, useUiLang(), exact, safe, generation);
   const { value: tags, error } = useBackendMirror(commonTagsMirror, key, enabled);
   useMirrorErrorReport(error, onError, isLensChanged);
-  if (!tags?.length) return <section className="smart-folder-outcome" data-none={tags ? "" : undefined} />;
+  if (error || !tags?.length) return <section className="smart-folder-outcome" data-none={tags ? "" : undefined} />;
   return (
     <section className="smart-folder-outcome">
-      <h3 className="k-section-label">{t("common", { place: placeName })}</h3>
+      <h3 className="k-section-label">{t("common", { place: rangeName })}</h3>
       <ul className="smart-folder-tags">
         {tags.map(({ tag, count, cards }) => (
           <li key={tag.id}>
@@ -175,8 +167,9 @@ function CommonTags({
 
 export function SmartFolderOutcome({
   libraryId,
-  location,
-  placeName,
+  scope,
+  generation,
+  rangeName,
   input,
   tree,
   saved,
@@ -187,12 +180,13 @@ export function SmartFolderOutcome({
   onError,
 }: {
   libraryId: string;
-  location: SmartFolderLocation;
-  placeName: string;
+  scope: WorkspaceScope;
+  generation: number;
+  rangeName: string;
   input: SearchInput;
   /** 现在的条件解析成的条件树。 */
   tree: MirrorSnapshot<ConditionTree>;
-  /** 正在编辑的那个；`unchanged` 时条件和位置都还是保存的样子。 */
+  /** 正在编辑的那个；`unchanged` 时条件和范围都还是保存的样子。 */
   saved: { id: string; unchanged: boolean } | null;
   safe: boolean;
   open: boolean;
@@ -202,10 +196,8 @@ export function SmartFolderOutcome({
   onError: (error: unknown) => void;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
-  const generation = useBackendMirror(safeModeMirror, SAFE_MODE_KEY).value?.generation ?? 0;
   const tagging = useTaggingStatus();
   const searching = input.conditions.length > 0;
-  const scope = placeScope(libraryId, location);
   const own: WorkspaceScope = { kind: "smartFolder", libraryId, id: saved?.id ?? "" };
   const ownKey = smartFolderPreviewKey(own, NO_CONDITIONS, safe, generation);
   const before = useBackendMirror(smartFolderPreviewMirror, ownKey, open && saved !== null);
@@ -215,13 +207,14 @@ export function SmartFolderOutcome({
     open && searching && tree.value !== null && !saved?.unchanged,
   );
   const preview = saved?.unchanged ? before : now;
-  const cards = useHeld(preview.value, searching, `${safe} ${generation}`)?.cards ?? [];
+  const cards =
+    useHeld(preview.value, searching && !preview.error && !tree.error, `${safe} ${generation}`)?.cards ?? [];
 
   if (!searching)
     return (
       <CommonTags
         scope={scope}
-        placeName={placeName}
+        rangeName={rangeName}
         exact={input.exact}
         safe={safe}
         generation={generation}
@@ -231,7 +224,7 @@ export function SmartFolderOutcome({
       />
     );
 
-  const count = preview.value?.total;
+  const count = preview.error || tree.error ? undefined : preview.value?.total;
   const changed = saved && !saved.unchanged && before.value !== null && count !== undefined;
   const failure =
     [tree.error, preview.error, saved && before.error].find((e) => e !== null && !isLensChanged(e)) ?? null;
@@ -242,11 +235,15 @@ export function SmartFolderOutcome({
         <div>
           <dt className="k-section-label">{t("now")}</dt>
           <dd role="status">
-            {count === undefined
-              ? t("nowLoading", { place: placeName })
-              : changed
-                ? t("nowChange", { before: before.value!.total, count })
-                : t("nowCount", { place: placeName, count })}
+            {failure
+              ? t("unreadable")
+              : count === 0
+                ? t("zero")
+                : count === undefined
+                  ? t("nowLoading", { place: rangeName })
+                  : changed
+                    ? t("nowChange", { place: rangeName, before: before.value!.total, count })
+                    : t("nowCount", { place: rangeName, count })}
           </dd>
           {remaining > 0 && (
             <dd className="k-description smart-folder-fact-more">{t("tagging", { count: remaining })}</dd>
@@ -254,7 +251,7 @@ export function SmartFolderOutcome({
         </div>
         <div>
           <dt className="k-section-label">{t("later")}</dt>
-          <dd>{t("laterAdded", { place: placeName })}</dd>
+          <dd>{t("laterAdded", { place: rangeName })}</dd>
         </div>
       </dl>
       {failure !== null && (

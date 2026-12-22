@@ -111,7 +111,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
   const current = smartFolders?.current ?? null;
   const editCurrent = useRef(current?.edit);
   editCurrent.current = current?.edit;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: current 每次都是新对象，只看里面这三样
+  // biome-ignore lint/correctness/useExhaustiveDependencies: current 每次都是新对象，条件条自行订阅同库目录与范围名称
   const lead = useMemo(
     () =>
       current && (
@@ -122,7 +122,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           onEdit={() => editCurrent.current?.()}
         />
       ),
-    [current?.folder, current?.libraryId, current?.safe],
+    [current?.folder, current?.libraryId, current?.safe, current?.folder.scopeBase],
   );
   return (
     <>

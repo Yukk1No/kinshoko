@@ -57,6 +57,26 @@ async function newInPeople() {
 }
 
 describe("打开新建智能文件夹的对话框", () => {
+  it("普通夹右键默认全库，主动切换才限定范围", async () => {
+    const fake = smartApp();
+    render(<App />);
+    const dialog = await newInPeople();
+    expect(within(dialog).getByRole<HTMLInputElement>("radio", { name: /整个图库/ }).checked).toBe(true);
+    fireEvent.click(await within(dialog).findByRole("radio", { name: /仅「人物」内/ }));
+    dialogParts(dialog).write("手");
+    await waitFor(() => expect(previewQuery(fake)?.scope).toEqual(inPeople));
+  });
+  it("空普通夹不默认限定，仍可按完整路径选择同名空夹", async () => {
+    const fake = smartApp();
+    render(<App />);
+    await openL1();
+    fireEvent.click(await menuItem(await folderRow("PH"), "新建智能文件夹…"));
+    const dialog = await newDialog();
+    expect(within(dialog).getAllByRole("radio")).toHaveLength(1);
+    await chooseOption(within(dialog).getByRole("combobox", { name: "更改范围" }), "参考 / 发型");
+    dialogParts(dialog).write("手");
+    await waitFor(() => expect(previewQuery(fake)?.scope).toMatchObject({ scope: { kind: "folderTree", id: "RH" } }));
+  });
   it("位置先填右键的文件夹，光标在条件里，还没条件时不能新建；墙不动", async () => {
     const fake = smartApp();
     render(<App />);
@@ -73,19 +93,19 @@ describe("打开新建智能文件夹的对话框", () => {
     const fake = smartApp({ commonTags: [commonTag("红发", 3), commonTag("侧脸", 1)], matches: () => 3 });
     render(<App />);
     const dialog = await newInPeople();
-    await within(dialog).findByText("「人物」里常见的标签");
-    expect(fake.calls("smart_folder_common_tags").at(-1)?.args).toMatchObject({ scope: inPeople, safeMode: false });
+    await within(dialog).findByText("整个图库常见的标签");
+    expect(fake.calls("smart_folder_common_tags").at(-1)?.args).toMatchObject({ scope: wholeLibrary, safeMode: false });
     const red = within(dialog).getByRole("button", { name: "红发 3 张" });
     expect(red.querySelectorAll("img")).toHaveLength(3);
     fireEvent.click(red);
     const { name, conditions, confirm } = dialogParts(dialog);
     expect(document.activeElement).toBe(conditions);
     await waitFor(() => expect(name.value).toBe("红发"));
-    await within(dialog).findByText("「人物」里的 3 张");
-    expect(within(dialog).getByText("「人物」里符合的自动加入")).toBeTruthy();
-    expect(within(dialog).queryByText("「人物」里常见的标签")).toBeNull();
+    await within(dialog).findByText("整个图库有 3 张符合");
+    expect(within(dialog).getByText("整个图库符合的图自动加入")).toBeTruthy();
+    expect(within(dialog).queryByText("整个图库常见的标签")).toBeNull();
     expect(previewQuery(fake)).toMatchObject({
-      scope: inPeople,
+      scope: wholeLibrary,
       conditions: { conditions: [{ any: [{ kind: "tag", tag: { id: "红发" } }], negate: false }] },
     });
     expect(confirm.disabled).toBe(false);
@@ -95,11 +115,11 @@ describe("打开新建智能文件夹的对话框", () => {
     const fake = smartApp({ commonTags: [commonTag("红发", 3)] });
     render(<App />);
     const dialog = await newInPeople();
-    await within(dialog).findByText("「人物」里常见的标签");
+    await within(dialog).findByText("整个图库常见的标签");
     expect(fake.calls("smart_folder_common_tags").at(-1)?.args).toMatchObject({ exact: false });
     fireEvent.click(within(dialog).getByRole("button", { name: "精确查找" }));
     await waitFor(() =>
-      expect(fake.calls("smart_folder_common_tags").at(-1)?.args).toMatchObject({ scope: inPeople, exact: true }),
+      expect(fake.calls("smart_folder_common_tags").at(-1)?.args).toMatchObject({ scope: wholeLibrary, exact: true }),
     );
   });
 
@@ -129,11 +149,11 @@ describe("打开新建智能文件夹的对话框", () => {
     const { write, confirm } = dialogParts(dialog);
     write("红");
     write("蓝");
-    await within(dialog).findByText("「人物」里的 0 张");
+    await within(dialog).findByText("暂无符合的图");
     failing = true;
     write("绿");
     await screen.findByText(/读不出预览/);
-    await within(dialog).findByText("「人物」里的 0 张");
+    await within(dialog).findByText("暂无符合的图");
     expect(screen.getAllByText(/读不出预览/)).toHaveLength(1);
     expect(confirm.disabled).toBe(false);
   });
@@ -143,7 +163,7 @@ describe("打开新建智能文件夹的对话框", () => {
     render(<App />);
     const dialog = await newInPeople();
     dialogParts(dialog).write("手");
-    await within(dialog).findByText("「人物」里的 2 张");
+    await within(dialog).findByText("整个图库有 2 张符合");
     expect(dialog.querySelectorAll(".smart-folder-cards img")).toHaveLength(2);
   });
 
@@ -161,11 +181,15 @@ describe("打开新建智能文件夹的对话框", () => {
     await waitFor(() => expect(confirm.disabled).toBe(false));
     fireEvent.click(confirm);
     await waitFor(() =>
-      expect(fake.calls("create_smart_folder")[0]?.args).toMatchObject({ parent: "SF1", containingFolderId: null }),
+      expect(fake.calls("create_smart_folder")[0]?.args.edit).toMatchObject({
+        scope: { kind: "smartFolder", id: "SF1" },
+        parent: "SF1",
+        containingFolderId: null,
+      }),
     );
   });
 
-  it("图库菜单：放在图库顶层；能改放到别的文件夹或智能文件夹，预览跟着换", async () => {
+  it("图库菜单：放在图库顶层；能改放到别的文件夹或智能文件夹，预览仍查整个图库", async () => {
     const fake = smartApp();
     render(<App />);
     await openL1();
@@ -176,15 +200,19 @@ describe("打开新建智能文件夹的对话框", () => {
     await waitFor(() => expect(place.textContent).toBe("甲库"));
     expect(await optionNames(place)).toEqual(["甲库", "人物", "发型", "参考", "发型", "横图", "竖版", "坏引用"]);
     write("手");
-    await within(dialog).findByText("「甲库」里的 2 张");
+    await within(dialog).findByText("整个图库有 2 张符合");
     expect(previewQuery(fake).scope).toEqual(wholeLibrary);
     await chooseOption(place, "竖版");
-    await within(dialog).findByText("「竖版」里的 2 张");
-    expect(previewQuery(fake).scope).toEqual({ kind: "smartFolder", libraryId: "L1", id: "SF1a" });
+    await within(dialog).findByText("整个图库有 2 张符合");
+    expect(previewQuery(fake).scope).toEqual(wholeLibrary);
     await chooseOption(place, "人物");
     fireEvent.click(confirm);
     await waitFor(() =>
-      expect(fake.calls("create_smart_folder")[0]?.args).toMatchObject({ parent: null, containingFolderId: "P" }),
+      expect(fake.calls("create_smart_folder")[0]?.args.edit).toMatchObject({
+        scope: { kind: "library" },
+        parent: null,
+        containingFolderId: "P",
+      }),
     );
   });
 });
@@ -229,7 +257,7 @@ describe("名称", () => {
     expect(fake.calls("create_smart_folder")).toEqual([]);
     fireEvent.keyDown(name, { key: "Enter" });
     await waitFor(() => expect(fake.calls("create_smart_folder")).toHaveLength(1));
-    expect(fake.calls("create_smart_folder")[0]!.args).toMatchObject({ name: "手部" });
+    expect(fake.calls("create_smart_folder")[0]!.args.edit).toMatchObject({ name: "手部" });
   });
 });
 
@@ -245,10 +273,7 @@ describe("新建", () => {
     await waitFor(() => expect(fake.calls("create_smart_folder")).toHaveLength(1));
     expect(fake.calls("create_smart_folder")[0]!.args).toEqual({
       libraryId: "L1",
-      name: "手",
-      parent: null,
-      containingFolderId: "P",
-      query: textQuery("手"),
+      edit: { scope: { kind: "library" }, name: "手", parent: null, containingFolderId: "P", query: textQuery("手") },
     });
     await waitFor(() => expect(wallQuery(fake).scope).toEqual({ kind: "smartFolder", libraryId: "L1", id: "SF9" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -268,16 +293,16 @@ describe("新建", () => {
     const { write, confirm, chips: dialogChips } = dialogParts(dialog);
     write("红发");
     write("夜景");
-    await within(dialog).findByText("「人物」里的 0 张");
-    expect(within(dialog).getByText("「人物」里符合的自动加入")).toBeTruthy();
+    await within(dialog).findByText("暂无符合的图");
+    expect(within(dialog).getByText("整个图库符合的图自动加入")).toBeTruthy();
     const without = await within(dialog).findByRole("button", { name: "去掉“夜景”，有 1 张" });
     expect(within(dialog).queryByRole("button", { name: /去掉“红发”/ })).toBeNull();
     expect(confirm.disabled).toBe(false);
     fireEvent.click(without);
-    await within(dialog).findByText("「人物」里的 1 张");
+    await within(dialog).findByText("整个图库有 1 张符合");
     expect(dialogChips()).toEqual(["“红发”"]);
     write("夜景");
-    await within(dialog).findByText("「人物」里的 0 张");
+    await within(dialog).findByText("暂无符合的图");
     fireEvent.click(confirm);
     await waitFor(() => expect(fake.calls("create_smart_folder")).toHaveLength(1));
   });
@@ -358,7 +383,7 @@ describe("取消", () => {
     const walls = fake.calls("workspace_browse").length;
     const { write, cancel } = dialogParts(dialog);
     write("手");
-    await within(dialog).findByText("「人物」里的 2 张");
+    await within(dialog).findByText("整个图库有 2 张符合");
     fireEvent.click(cancel);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(fake.calls("create_smart_folder")).toEqual([]);

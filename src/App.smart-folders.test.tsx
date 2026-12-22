@@ -179,6 +179,7 @@ describe("侧栏的智能文件夹", () => {
       expect(fake.calls("move_smart_folder").at(-1)?.args).toEqual({
         libraryId: "L1",
         folderId: "SF1a",
+        expectedToken: "SF1a",
         parent: null,
         containingFolderId: null,
         position: 2 ** 31,
@@ -216,6 +217,7 @@ describe("侧栏的智能文件夹", () => {
       expect(fake.calls("move_smart_folder").at(-1)?.args).toEqual({
         libraryId: "L1",
         folderId: "SF1",
+        expectedToken: "SF1",
         parent: null,
         containingFolderId: "R",
         position: 2 ** 31,

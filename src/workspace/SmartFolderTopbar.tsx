@@ -1,3 +1,8 @@
+import { useWorkspaceDirectories } from "../library/workspaceDirectoriesMirror";
+import { useBackendMirror } from "../ipc/useBackendMirror";
+import { smartFoldersMirror } from "../state/smartFolders";
+import { mixFolders } from "../library/smartFolderTree";
+import { scopeTargets, scopeKey } from "../library/smartFolderScope";
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { FolderSearch } from "kubai-icons-react/line";
@@ -65,16 +70,40 @@ export function SmartFolderLead({
   onEdit: () => void;
 }) {
   const { t } = useTranslation("workspace");
+  const { t: label } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
+  const dirs = useWorkspaceDirectories(safe).value;
+  const rows = useBackendMirror(smartFoldersMirror, libraryId).value;
+  const ordinary = dirs?.providers.find((p) => p.registration.library.id === libraryId)?.sidebar?.folders;
+  const target = scopeTargets(mixFolders(ordinary ?? [], rows ?? []).forest).get(scopeKey(folder.scope));
+  const invalid = folder.scopeBase.kind === "unavailable";
+  const name = invalid
+    ? label("unavailable")
+    : folder.scope.kind === "library"
+      ? label("whole")
+      : label("only", { name: target?.name ?? "…" });
+  const hint =
+    invalid || folder.scope.kind === "library"
+      ? name
+      : [target?.path, label(folder.scope.kind === "folder" ? "children" : "smartHint")].join(" ");
   return (
-    <Tip label={<SmartFolderQuery query={folder.query} libraryId={libraryId} safe={safe} />} side="bottom">
+    <Tip
+      label={
+        <>
+          {hint}
+          <SmartFolderQuery query={folder.query} libraryId={libraryId} safe={safe} />
+        </>
+      }
+      side="bottom"
+    >
       <button
         type="button"
         className="search-lead"
-        aria-label={t("smartFolders.editing", { name: folder.name })}
+        aria-label={[t("smartFolders.editing", { name: folder.name }), hint].join(" ")}
         onClick={onEdit}
         data-kubai-trigger
       >
         <FolderSearch size={14} trigger="parent" strokeWidth={1.75} />
+        <span className="smart-folder-scope">{name}</span>
         <SmartFolderQuery query={folder.query} libraryId={libraryId} safe={safe} />
       </button>
     </Tip>

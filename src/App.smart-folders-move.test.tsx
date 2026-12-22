@@ -30,7 +30,7 @@ function movedApp(after: number) {
   });
   fake.on("move_smart_folder", () => {
     moved = true;
-    return null;
+    return "moved";
   });
   return fake;
 }
@@ -52,6 +52,7 @@ describe("挪动后张数变了", () => {
     expect(fake.calls("move_smart_folder")[1]!.args).toEqual({
       libraryId: "L1",
       folderId: "SF1a",
+      expectedToken: "moved",
       parent: "SF1",
       containingFolderId: null,
       position: 0,
@@ -71,7 +72,7 @@ describe("挪动后张数变了", () => {
     });
     fake.on("move_smart_folder", () => {
       moved = true;
-      return null;
+      return "moved";
     });
     render(<App />);
     await openL1();
@@ -100,7 +101,7 @@ describe("挪动后张数变了", () => {
     const fake = smartApp({ countsReply: () => reply() });
     fake.on("move_smart_folder", () => {
       reply = () => slow.promise;
-      return null;
+      return "moved";
     });
     render(<App />);
     await openL1();
@@ -117,7 +118,7 @@ describe("挪动后张数变了", () => {
   });
 
   it("前一次挪动还没答应就又挪了一次：前一次答应以后不弹，也不撤掉后一次的提示", async () => {
-    const slowFirst = deferred<null>();
+    const slowFirst = deferred<string>();
     let moves = 0;
     const fake = smartApp({
       countsReply: () =>
@@ -125,7 +126,7 @@ describe("挪动后张数变了", () => {
     });
     fake.on("move_smart_folder", () => {
       moves += 1;
-      return moves === 1 ? slowFirst.promise : null;
+      return moves === 1 ? slowFirst.promise : "moved";
     });
     render(<App />);
     await openL1();
@@ -136,7 +137,7 @@ describe("挪动后张数变了", () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     fireEvent.keyDown(await smartRow("坏引用"), { key: "ArrowUp", altKey: true });
     expect(await screen.findByText("坏引用：0 → 4 张")).toBeTruthy();
-    await act(async () => slowFirst.resolve(null));
+    await act(async () => slowFirst.resolve("moved"));
     await act(async () => {
       await new Promise((done) => setTimeout(done, 80));
     });
@@ -145,7 +146,7 @@ describe("挪动后张数变了", () => {
   });
 
   it("挪动还没答应就收起了这个图库：答应以后也不弹", async () => {
-    const slowMove = deferred<null>();
+    const slowMove = deferred<string>();
     let moved = false;
     const fake = smartApp({
       countsReply: () => (moved ? counts.map((c) => (c.id === "SF1a" ? { ...c, count: 5 } : c)) : counts),
@@ -159,7 +160,7 @@ describe("挪动后张数变了", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "收起甲库" })[0] as HTMLElement);
     await waitFor(() => expect(screen.queryAllByRole("navigation", { name: "甲库的目录" })).toHaveLength(0));
     moved = true;
-    await act(async () => slowMove.resolve(null));
+    await act(async () => slowMove.resolve("moved"));
     await act(async () => {
       await new Promise((done) => setTimeout(done, 50));
     });
@@ -172,7 +173,7 @@ describe("挪动后张数变了", () => {
     const fake = smartApp({ countsReply: () => reply() });
     fake.on("move_smart_folder", () => {
       reply = () => slow.promise;
-      return null;
+      return "moved";
     });
     render(<App />);
     await openL1();
@@ -201,7 +202,7 @@ describe("挪动后张数变了", () => {
     const fake = smartApp({ countsReply: () => reply() });
     fake.on("move_smart_folder", () => {
       reply = () => slow.promise;
-      return null;
+      return "moved";
     });
     render(<App />);
     await openL1();

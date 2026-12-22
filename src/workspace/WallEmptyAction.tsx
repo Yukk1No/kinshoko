@@ -9,12 +9,14 @@ import type { ImportControl } from "../library/ImportMenu";
  * 不让新手先去找右上角的导入按钮。其他范围（文件夹、未归类、回收站、智能文件夹）只有那句话。
  */
 export function WallEmptyAction({
+  repair,
   searching,
   scope,
   smartFolder,
   importControl,
   onClearConditions,
 }: {
+  repair?: () => void;
   searching: boolean;
   scope: BrowseScope;
   /** 在智能文件夹里：浏览范围是图库的全部，但空着不是图库空着。 */
@@ -23,6 +25,13 @@ export function WallEmptyAction({
   onClearConditions: () => void;
 }) {
   const { t } = useTranslation("workspace");
+  const { t: label } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
+  if (repair)
+    return (
+      <button type="button" className="k-btn" onClick={repair}>
+        <span className="k-label">{label("changeScope")}</span>
+      </button>
+    );
   if (searching) {
     return (
       <button type="button" className="k-btn" onClick={onClearConditions}>

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import type { SmartFolderBase } from "../bindings/SmartFolderBase";
 import type { WorkspaceDirectory } from "../bindings/WorkspaceDirectory";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { capturePrefill, createLibraryParentPrefill, importPrefill, newLibraryParentPrefill } from "./savePrefill";
@@ -35,6 +36,21 @@ describe("导入预填（ADR-0016）", () => {
     expect(importPrefill(inLibrary("B", scope), { libraryId: "A", folderId: "fa" }, [a, b])).toEqual({
       libraryId: "B",
       folderId: null,
+    });
+  });
+
+  describe("在智能文件夹里导入", () => {
+    const inSmart: WorkspaceScope = { kind: "smartFolder", libraryId: "B", id: "S" };
+    const remembered = { libraryId: "A", folderId: "fa" };
+
+    it.each<[string, SmartFolderBase | undefined, string | null]>([
+      ["多层引用落到普通夹", { kind: "folder", id: "fb" }, "fb"],
+      ["全库", { kind: "library" }, null],
+      ["不可用", { kind: "unavailable" }, null],
+      ["目标已删除", { kind: "folder", id: "gone" }, null],
+      ["行已删除", undefined, null],
+    ])("%s", (_, base, folderId) => {
+      expect(importPrefill(inSmart, remembered, [a, b], base)).toEqual({ libraryId: "B", folderId });
     });
   });
 
