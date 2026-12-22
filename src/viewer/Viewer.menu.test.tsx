@@ -66,6 +66,67 @@ describe("查看器右键菜单（#114）", () => {
   };
   const rows = (menu: HTMLElement) => [...menu.querySelectorAll("[role^='menuitem']")].map((row) => row.textContent);
 
+  async function ready() {
+    const image = screen.getByAltText("正在查看的参考图");
+    Object.defineProperty(image, "decode", { configurable: true, value: () => Promise.resolve() });
+    await act(async () => {
+      fireEvent.load(image);
+    });
+  }
+
+  it("精确来源只露出局部时可直接钉住，P 仍钉住整图，框选、黑白和翻转不混用", async () => {
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 400 });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 320 });
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1.25 });
+    const { rerender } = render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
+    const visible = () => screen.queryByRole("button", { name: "钉住可见部分" });
+    const key = (key: string) => fireEvent.keyDown(stageOf(), { key });
+    await ready();
+    expect(visible()).toBeNull();
+    key("1");
+    expect(visible()).toBeNull();
+    await ready();
+    expect(visible()).toBeTruthy();
+    for (const mode of ["h", "g"]) {
+      key(mode);
+      expect(visible()).toBeNull();
+      key(mode);
+      expect(visible()).toBeTruthy();
+    }
+    fireEvent.click(screen.getByRole("button", { name: "框选局部" }));
+    expect(visible()).toBeNull();
+    key("Escape");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "钉住可见部分" }));
+    });
+    expect(backend.calls("pin_reference")[0].args).toEqual({
+      libraryId: "L1",
+      imageId: "a",
+      crop: { x: 150, y: 100, width: 500, height: 400 },
+      shown: { x: 0, y: 0, width: 500, height: 400 },
+    });
+    await act(async () => {
+      key("p");
+    });
+    expect(backend.calls("pin_reference")[1].args.crop).toBeNull();
+    key("0");
+    expect(visible()).toBeNull();
+    rerender(<Viewer libraryId="L1" card={{ ...card, id: "b" }} onClose={() => {}} />);
+    expect(visible()).toBeNull();
+  });
+
+  it("窄舞台用 Shift+F10 打开同一动作，只钉住原图与舞台的交集", async () => {
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 300 });
+    render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
+    fireEvent.keyDown(stageOf(), { key: "1" });
+    await ready();
+    fireEvent.keyDown(stageOf(), { key: "F10", shiftKey: true });
+    const menu = within(await screen.findByRole("menu", { name: "查看器菜单" }));
+    fireEvent.click(menu.getByRole("menuitem", { name: "钉住可见部分" }));
+    await waitFor(() => expect(backend.calls("pin_reference")).toHaveLength(1));
+    expect(backend.calls("pin_reference")[0].args.crop).toEqual({ x: 250, y: 0, width: 300, height: 600 });
+  });
+
   it("菜单项与 #102 表一致：危险项置底红字，三条分隔线", async () => {
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} onTrash={() => {}} />);
     const menu = await openMenu();

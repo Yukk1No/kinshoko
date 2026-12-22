@@ -155,6 +155,7 @@ const desktop: Translation<typeof zh> = {
     importConfirm: "Choose and import",
     imported: "Imported reference group “{{name}}”; originals saved to the chosen library and folder",
     empty: "No reference groups yet.",
+    firstPin: "Select images and press P to pin them. New searches keep your pins together.",
     memberCount_one: "{{count, number}} image",
     memberCount_other: "{{count, number}} images",
     renameTitle: "Rename",

@@ -74,7 +74,7 @@ function useSnappedGlyphs(group: RefObject<HTMLDivElement | null>, maximized: bo
  * Maximized or not, they keep the same size, inset and corners; only the middle glyph changes to restore.
  * Closing keeps today's semantics: only this window closes, Kinshoko stays in the tray (ADR 0004).
  */
-export function WinCtrls() {
+export function WinCtrls({ divider = true }: { divider?: boolean }) {
   const { t } = useTranslation("shell");
   const [maximized, setMaximized] = useState(false);
   const group = useRef<HTMLDivElement>(null);
@@ -104,7 +104,7 @@ export function WinCtrls() {
   };
   return (
     <div ref={group} className="k-win-ctrls">
-      <span className="k-win-div" aria-hidden="true" />
+      {divider && <span className="k-win-div" aria-hidden="true" />}
       <Tip label={t("window.minimize")}>
         <button
           type="button"

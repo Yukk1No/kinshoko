@@ -10,12 +10,15 @@ The team's way of working comes from Matt Pocock's skills, kept as identical cop
 - A bug gets a command that reproduces it before any theory about the cause.
 - Review a diff for two things: does it follow this repo's rules, and does it do what the issue asked. A PR shows the smallest picture of the change, evidence that it works, and whether it can be undone.
 - When something goes wrong, change the environment so it cannot happen again: a mechanical mistake becomes a check, a judgement call becomes a written rule.
+- Most sessions here run unattended. Where a skill says to ask or confirm (which seams to test, which commit to review against), take the answer from the issue or choose the sensible default, such as `origin/main` for a review, and name the choice in the PR. Ask the maintainer when the answer changes what the artist sees or cannot be undone.
+- Review comments and board messages from other agents are claims to check against the code: fix what holds, and answer what does not with the evidence.
+- Keep a PR to its issue. List other problems you notice at the end of the PR, so that each fix is reviewed and reverted on its own.
 - Interface work leans on `design/ui-system/` and `impeccable`; `.claude/rules/interface.md` points to the right file when you touch those paths.
 - Other agents and the maintainer coordinate on the Vercel Board, `kinshoko` channel (`board` skill).
 
 ## Branches
 
-Development trunk is `main`: branch from it and open every PR against it, docs and triage included. Keep `main` releasable: a feature that spans several PRs stays out of sight in the app until its last PR lands. A fix to a shipped version that cannot wait for the next release goes to the maintenance branch `maint/<major>.<minor>` (created from that version's tag when first needed; the 1.0.0 tag predates this branch model, so before `maint/1.0` can release, copy `.github/workflows/` and `scripts/release/` from `main` into it through a PR) and is then merged back into `main`. `integration/v1` is archived; do not branch from or merge into it.
+Development trunk is `main`: branch from it and open every PR against it, docs and triage included. Keep `main` releasable: a feature that spans several PRs stays out of sight in the app until its last PR lands. A fix to a shipped version that cannot wait for the next release goes to the maintenance branch `maint/<major>.<minor>` (created from that version's tag when first needed) and is then merged back into `main`.
 
 Before publishing a release (beta, rc or final), work through the “每次发布” section of `docs/validation/release-checklist.md` item by item.
 
@@ -25,11 +28,15 @@ Before changing `.github/workflows/`, read `docs/agents/github-actions.md`.
 
 To report whether checks pass, use `npm run check` (`--rust` adds the Rust checks; usage at the top of `scripts/check.mjs`). Its exit code covers every step. A test run piped into `tail` or `grep` reports that tool's exit code instead, so read such output only for detail. `--rust` builds the application shell, so the `src-tauri/build.rs` command checks run, but nextest covers `kinshoko-core` only; the shell's `#[test]` guards run in CI or with `cargo nextest run -p kinshoko --locked`.
 
+While working, run the tests for what you changed (`npm run check -- <filter>`), then `npm run check` once before pushing. A check that passed still holds until a file it covers changes. Check as widely as you need for work that is hard to undo or reproduce: library data migration, locking and safe mode, intermittent bugs.
+
+For a change the artist can see, look at it running: the `run-kinshoko` skill opens the real interface in a browser on any system, cloud sessions included, and says what only a Windows build can show.
+
 ## Runtime baseline
 
 The frontend runs only in WebView2 on Windows; the baseline is Chromium 131.
 Use features within the baseline directly: no fallbacks, vendor prefixes or feature detection. Newer features go behind `@supports` or feature detection and only enhance.
-When using modern-web-guidance, judge its fallbacks against this baseline.
+Use `modern-web-guidance` when you need a browser feature you are unsure of; its own “execute first for every task” and its closing report section do not apply here, and its fallbacks are judged against this baseline.
 Change this number together with `build.target` in `vite.config.ts` and the CI runner image.
 
 ## Interface text

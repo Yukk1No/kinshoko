@@ -35,8 +35,15 @@
   gap: 10px;
   padding: 8px 16px;
 }
-.desk-groups-empty {
-  margin-bottom: 10px;
+.reference-groups .desk-groups-empty {
+  display: grid;
+  gap: 4px;
+  margin: 8px 0 10px;
+  text-wrap: pretty;
+}
+.desk-groups-empty strong {
+  color: var(--ink);
+  font-weight: 500;
 }
 
 /* ---- 活动卡片 ---- */

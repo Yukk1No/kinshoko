@@ -1,20 +1,20 @@
 import { TrashBarSlot } from "../library/TrashWall";
 import { isTrashScope } from "../library/trashScope";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useImportShortcut } from "./useImportShortcut";
-import { useInspectorFocus, WorkspaceDesk } from "./WorkspacePanes";
+import { useInspectorFocus, WorkspaceDesk, WorkspaceWall } from "./WorkspacePanes";
 import { useWorkspaceScope } from "./useWorkspaceScope";
 import { useFolderJump } from "./useFolderJump";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { type ImportControl } from "../library/ImportMenu";
 import { inspectorFloats, isNarrow } from "../shell/paneFit";
-import { PaneLayout, SlidingMain } from "../shell/WindowSheets";
+import { SlidingMain } from "../shell/WindowSheets";
 import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
-import { scopeKey, Wall, type WallHandle } from "../wall/Wall";
+import { scopeKey, type WallHandle } from "../wall/Wall";
 import { useWallResults } from "../wall/wallResults";
 import { useWallExit } from "../wall/exit";
 import { useStackSetsSetting, viewedPage } from "../wall/imageSets";
@@ -43,11 +43,6 @@ import { wallRemover } from "../wall/removal";
 import { LibraryViewer } from "./LibraryViewer";
 import { WorkspaceTopbar } from "./WorkspaceTopbar";
 import type { WorkspaceProps } from "./workspaceProps";
-
-function WorkspaceWall(props: ComponentProps<typeof Wall>) {
-  const { inset, panelSlide } = useContext(PaneLayout)!;
-  return <Wall {...props} inset={inset} settle={panelSlide} />;
-}
 
 /** 同一工作区浏览已登记资料库。可写句柄的切换不改变浏览范围（ADR-0008）。 */
 export function LibraryWorkspace({
@@ -88,6 +83,7 @@ export function LibraryWorkspace({
   /** 图片墙上 Ctrl+滚轮缩放中的预览值（#111），滑条跟着走。 */
   const [zoomPreview, setZoomPreview] = useState<number | null>(null);
   const wall = useRef<WallHandle>(null);
+  const lastCard = useRef<string | null>(null);
   const removeCards = wallRemover(wall);
   const canActOnSelection = useCallback(() => wall.current?.canActOnSelection() ?? true, []);
   const scope: BrowseScope =
@@ -211,8 +207,7 @@ export function LibraryWorkspace({
     inspectorShown: inspectorShown && !previewing,
     onInspectorShown,
   });
-  const { selectionLibrary, selectedCards, inspected, panelIds, inspectorOpen, drag, toggleInspector, openSources } =
-    inspector;
+  const { inspectorOpen, drag, toggleInspector, openSources } = inspector;
   const restoreInspectorFocus = useInspectorFocus(inspector, appBody, host, inspectorFloating, hidden, viewerOpen);
 
   // 详情面板点文件夹（#519）。
@@ -346,7 +341,14 @@ export function LibraryWorkspace({
               smartFolders={smartFolders.topbar}
             />
             {isTrashScope(scope) && <TrashBarSlot />}
-            <div className="wall-host" ref={attach} tabIndex={-1}>
+            <div
+              className="wall-host"
+              ref={attach}
+              tabIndex={-1}
+              onFocusCapture={(e) => {
+                if (e.target.dataset.wallItem) lastCard.current = e.target.dataset.wallItem;
+              }}
+            >
               <WorkspaceWall
                 ref={wall}
                 hidden={hidden || swapUnder === "leave"}
@@ -434,19 +436,16 @@ export function LibraryWorkspace({
                       }
                 }
                 bar={wallFloatBar({
-                  frozen: choice.projection?.summary,
-                  inspected,
+                  inspector,
+                  pinTarget: { loadedCards, selected, lastCard, wall, inGroups: section === "groups" },
                   hidden,
                   viewerOpen,
-                  selectionLibrary,
-                  panelIds,
                   scope,
                   selectionIsCurrent,
                   onClear: clearCurrentSelection,
                   reloadKey,
                   onError,
                   safe,
-                  selectedCards,
                   wallActions: choice.projection ? frozenActions : wallActions,
                   removeCards,
                   onUndo: wallExit.cancelAll,

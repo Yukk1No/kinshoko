@@ -3,6 +3,9 @@ import { type ReactNode, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import { SaveDestinationDialog } from "../library/SaveDestination";
+import { DialogShell } from "../ui/DialogShell";
+import { ObjectSummary } from "../ui/ObjectSummary";
+import { describeIntent } from "./collectIntent";
 import { PixivWall, type WallSection } from "./PixivWall";
 import { PixivStatus } from "./Status";
 import type { Collecting } from "./useCollect";
@@ -74,25 +77,51 @@ export function WallView({
   );
 }
 
-/** 第一次选保存目标的对话框，整页只放一份；收图、pixiv 收藏与关注的结果都由全局轻提示说明。 */
+/** 订阅页的墙、详情和查看器共用一次确认。只收藏时没有本地去向。 */
 export function CollectPrompts({ collecting }: { collecting: Collecting }) {
   const { t } = useTranslation("subscriptions");
+  const { t: common } = useTranslation("common");
+  const { asking, cancel, confirm, remembered } = collecting;
+  if (!asking) return null;
+  const { title, facts, label, local } = describeIntent(t, asking);
+  if (!local) {
+    return (
+      <DialogShell
+        open
+        purpose="form"
+        title={t("browse.bookmark")}
+        onOpenChange={(open) => {
+          if (!open) cancel();
+        }}
+        footer={
+          <>
+            <span className="k-grow" />
+            <button type="button" className="k-btn" onClick={cancel}>
+              <span className="k-label">{common("saveDestination.cancel")}</span>
+            </button>
+            <button type="button" className="k-btn is-primary" onClick={() => void confirm(null)}>
+              <span className="k-label">{label}</span>
+            </button>
+          </>
+        }
+      >
+        <ObjectSummary title={title} facts={facts} />
+      </DialogShell>
+    );
+  }
   return (
-    <>
-      {collecting.asking && (
-        <SaveDestinationDialog
-          title={t("browse.chooseDestination")}
-          summary={
-            collecting.asking.works.length === 1
-              ? collecting.asking.works[0].title
-              : t("browse.worksCount", { count: collecting.asking.works.length })
-          }
-          confirmLabel={t("browse.collect")}
-          initial={collecting.remembered}
-          onConfirm={collecting.confirm}
-          onClose={collecting.cancel}
-        />
-      )}
-    </>
+    <SaveDestinationDialog
+      title={t("browse.chooseDestination")}
+      summary={
+        <div className="k-object-summary-text">
+          <div className="k-object-summary-title">{title}</div>
+          <div className="k-list-desc">{facts}</div>
+        </div>
+      }
+      confirmLabel={label}
+      initial={remembered}
+      onConfirm={confirm}
+      onClose={cancel}
+    />
   );
 }
