@@ -1,5 +1,6 @@
 // 图片墙上的图集（#418）：叠成一摞的格子，与打开时让出的原位托盘。
 import { useMemo, useState } from "react";
+import { isLeafSelection } from "../workspace/localLeaves";
 import type { Anchor, LayoutInput } from "./core";
 import { stackInset } from "./stackPaper";
 import { CAP_RATIO, type BrowserCard } from "./wallShared";
@@ -29,6 +30,11 @@ export function expandTray(
  */
 export function pagesOf(cards: readonly BrowserCard[]): BrowserCard[] {
   return cards.flatMap((card) => (card.set ? (card.set.pages as BrowserCard[]) : [card]));
+}
+
+/** Shared by keyboard and toolbar. A selection of individual pages survives closing a stack. */
+export function selectedWallCards(shown: BrowserCard[], selected: ReadonlySet<string>) {
+  return (isLeafSelection(selected) ? pagesOf(shown) : shown).filter((card) => selected.has(card.id));
 }
 
 export function withoutPages(cards: BrowserCard[], ids: ReadonlySet<string>): BrowserCard[] {
