@@ -53,6 +53,12 @@ describe("左边线对齐", () => {
   });
 });
 
+describe("勾与文字同高", () => {
+  it("下拉与菜单的勾外面那层不按行内文字排，不被行高顶高", () => {
+    expect(rule(ui, ".k-item-ind > span").display).toBe("flex");
+  });
+});
+
 describe("放得下就不折、不挤", () => {
   it("轻提示的标题折行时两行差不多长", () => {
     expect(rule(toast, ".k-toast-title")["text-wrap"]).toBe("balance");
