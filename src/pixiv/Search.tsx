@@ -117,7 +117,7 @@ export function ArtistResults({
           </ul>
         )}
         {done && !loading && !failed && !artists.length && empty}
-        <PixivStatus loading={loading} failed={failed || null} retry={() => load(next)} />
+        <PixivStatus page={!artists.length} loading={loading} failed={failed || null} retry={() => load(next)} />
       </div>
     </ScrollArea>
   );

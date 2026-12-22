@@ -209,6 +209,7 @@
 | 12 px 分组名 | `.k-section-label`（菜单、字段、浮层里的分组名；菜单里加 `.is-menu` 与选项文字对齐） | `src/ui/ui.css` |
 | 说明文字 | `.k-description`（12 / 18，次要墨色；段前间距加 `.is-spaced`；正文档加 `.is-body`，13 px、行高继承） | `src/ui/ui.css` |
 | 报错文字 | `.k-error-text`（12 px，危险色，行高继承；底框加 `.is-boxed`，字段图标行加 `.is-field`） | `src/ui/ui.css` |
+| 原因与重试 | `RetryNotice`（`.k-retry.is-inline` 横条、`.k-retry.is-block` 整块；不收 `className`） | `src/ui/RetryNotice.tsx`、`src/ui/paper-controls.css` |
 | 空状态 | `EmptyState`（`.k-empty.is-page` 整页、`.k-empty.is-list` 列表内，段前间距用 `spaced`；标题必填，说明与操作可选） | `src/ui/EmptyState.tsx`、`src/ui/empty-state.css` |
 | 标签块与块内操作 | `.k-token`（24 / 26 / 28 px、圆角与底色修饰类）、`.k-token-action`（16 / 18 / 20 px） | `src/ui/token.css` |
 | 转圈 | `.k-spinner`（颜色继承，强调色加 `.is-accent`；尺寸沿用图标） | `src/ui/spinner.css` |
@@ -250,6 +251,7 @@
 - `src/ui/low-emphasis-buttons.styles.test.ts`：扫描全部 CSS、TS、TSX，挡住低强调按钮旧类名的用处和样式定义
 - `src/ui/empty-state.styles.test.ts`：扫描生产 CSS、TS、TSX，挡住空状态旧类名；锁住两档共用样式与可搜索下拉的行布局
 - `src/ui/emptyState.guard.test.ts`：扫描生产 TSX 与 CSS，挡住名单空着时直接画的原生元素、另起的 `xxx-empty` 类，以及借 `className` 改 `EmptyState` 字形、颜色、间距的规则
+- `src/ui/retryNotice.guard.test.ts`：扫描生产 TSX 与 CSS，挡住手写的“报错文字加重试按钮”，以及在别处改 `.k-retry` 的规则
 - `src/ui/token.styles.test.ts`：挡住标签块旧类名与区域字形、颜色、尺寸覆盖；锁住共用档位、一级标签 28 px 与可信度三档
 - `src/ui/l1-primitives.styles.test.ts`：业务模块直接拼底层对话框、手写底部操作区、重写顶栏 / 次栏高度数字、复制卡片选中描边
 - `src/styles/layers.styles.test.ts`：每份样式入口的层声明、每份样式表的归层与次序、各入口之间次序一致，以及生产 TS 绕过入口直接导入部件样式

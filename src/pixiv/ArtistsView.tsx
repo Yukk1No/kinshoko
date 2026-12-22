@@ -157,6 +157,8 @@ function ArtistWorkWall({
   const learn = useFeedbackContext()?.learn;
   useEffect(() => learn?.(allWorks.map((w) => [w.artist.userId, w.followed])), [allWorks, learn]);
   const empty = state.done && !state.loading && !state.error && !state.works.length;
+  // 一件也没读到就失败了：在卷首名片下面整块说原因（同 WallView）。
+  const blank = !state.loading && !!state.error && !state.works.length;
   return (
     <>
       <PixivWall
@@ -177,10 +179,12 @@ function ArtistWorkWall({
               icon={<Users size={24} strokeWidth={1.75} trigger="none" />}
               title={t(feed.kind === "artist" && feed.manga ? "browse.emptyArtistManga" : "browse.emptyArtistIllust")}
             />
+          ) : blank ? (
+            <PixivStatus page failed={state.error} retry={state.retry} />
           ) : null
         }
       />
-      <PixivStatus loading={state.loading} failed={state.error || null} retry={state.retry} />
+      {!blank && <PixivStatus loading={state.loading} failed={state.error || null} retry={state.retry} />}
     </>
   );
 }

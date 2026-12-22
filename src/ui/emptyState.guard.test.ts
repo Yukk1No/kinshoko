@@ -138,12 +138,6 @@ const CLASSES: Exemption[] = [
     reason: "截图侧栏的专属结构空态",
   },
   {
-    file: "src/desktop/CaptureHistoryPanel.tsx",
-    scope: "CaptureHistoryPanel",
-    prop: "capture-empty",
-    reason: "第一次就读不出来时借同一块位置写原因与重试",
-  },
-  {
     file: "src/workspace/InspectorEmpty.tsx",
     scope: "InspectorEmpty",
     prop: "insp-empty",
@@ -170,21 +164,6 @@ const CLASSES: Exemption[] = [
   { file: "src/ui/PickerPopover.tsx", scope: "PickerPopover", prop: "k-picker-empty", reason: PICKER },
   { file: "src/ui/EmptyState.tsx", scope: "EmptyState", prop: "k-empty", reason: "共用组件本身" },
 ];
-const FIRST_PIN = "一个参考组也没有时标题下多一句怎么开始，标题提成正文墨色";
-const RESTYLED: Exemption[] = [
-  ...["gap", "margin"].map((prop) => ({
-    file: "src/desktop/desk-groups.css",
-    scope: ".reference-groups .desk-groups-empty",
-    prop,
-    reason: FIRST_PIN,
-  })),
-  ...["color", "font-weight"].map((prop) => ({
-    file: "src/desktop/desk-groups.css",
-    scope: ".desk-groups-empty strong",
-    prop,
-    reason: FIRST_PIN,
-  })),
-];
 
 describe("空状态只用 EmptyState", () => {
   it("名单空着时不直接画原生元素", () => {
@@ -196,7 +175,7 @@ describe("空状态只用 EmptyState", () => {
   });
 
   it("传给 EmptyState 的类只管它在区域里的位置", () => {
-    expect(settle(restyled(sources, sheets), RESTYLED)).toEqual({ fresh: [], stale: [] });
+    expect(settle(restyled(sources, sheets), [])).toEqual({ fresh: [], stale: [] });
   });
 
   it("扫描认得出各种写法的空名单，放过组件、按钮、有东西时画的与无关的条件", () => {

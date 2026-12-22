@@ -116,7 +116,12 @@ describe("新作与推荐两面墙", () => {
     });
     render(<PixivHome safe={false} />);
     const retry = await screen.findByRole("button", { name: "重试" });
-    expect(screen.getByRole("status").textContent).toContain("读取失败");
+    // 一件也没读到：占住墙的位置，不留一面空墙；底下也不再重复一行。
+    const failed = screen.getByRole("alert");
+    expect(failed.textContent).toContain("读取失败");
+    expect(failed.className).toBe("k-retry is-block");
+    expect(failed.parentElement!.className).toContain("pw-wall");
+    expect(document.querySelector(".pw-status")).toBeNull();
     fake.on("subscription_browse", { works: [work("5")], next: null });
     fireEvent.click(retry);
     await screen.findByRole("option", { name: "作品5，画师" });

@@ -3,32 +3,38 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { errorText } from "../ipc";
 import { EmptyState } from "../ui/EmptyState";
+import { RetryNotice } from "../ui/RetryNotice";
 
 /**
- * 应用内浏览里一处列表的读取状态（#461 第 7 步）：读取中是转圈加一句话，读失败是错误字加“重试”。
- * 两种都是 `role="status"`，读屏会报出来。读完了一个也没有时不在这里说，见 `PixivEmpty`。
+ * 应用内浏览里一处列表的读取状态（#461 第 7 步）：读取中是转圈加一句话，读失败是原因加“重试”（`RetryNotice`）。
+ * 已经读到一些、只是下一页没成时，失败写在列表末尾的一行里；`page` 是一样也没读到，失败占满这一处。
+ * 读完了一个也没有时不在这里说，见 `PixivEmpty`。
  */
 export function PixivStatus({
   loading = false,
   failed,
   retry,
+  page = false,
 }: {
   loading?: boolean;
   failed?: unknown;
   retry?: () => void;
+  page?: boolean;
 }) {
   const { t } = useTranslation("subscriptions");
-  if (failed != null && failed !== false)
+  if (failed != null && failed !== false) {
+    const notice = {
+      reason: t("browse.failed", { error: errorText(failed) }),
+      label: t("browse.retry"),
+      onRetry: retry,
+    };
+    if (page) return <RetryNotice variant="block" {...notice} />;
     return (
-      <div className="pw-status" role="status">
-        <span className="k-error-text">{t("browse.failed", { error: errorText(failed) })}</span>
-        {retry && (
-          <button type="button" className="k-btn is-sm" onClick={retry}>
-            {t("browse.retry")}
-          </button>
-        )}
+      <div className="pw-status">
+        <RetryNotice variant="inline" {...notice} />
       </div>
     );
+  }
   if (loading)
     return (
       <div className="pw-status" role="status">

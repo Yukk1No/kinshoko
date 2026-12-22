@@ -2,6 +2,7 @@ import { useTranslation } from "react-i18next";
 import type { ApplicationSettingsPreview } from "../bindings/ApplicationSettingsPreview";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import { RestoreResult } from "../settings/Backup";
+import { RetryNotice } from "../ui/RetryNotice";
 import { RiskNote } from "../ui/RiskNote";
 import { WarnIcon } from "../ui/WarnIcon";
 
@@ -45,16 +46,19 @@ export function DoneView({ done, busy, onRetrySettings }: { done: Done; busy: bo
         </>
       )}
       {failed && (
-        <div className="backup-file-retry" role="alert">
-          <p className="k-list-desc is-warn">
-            <WarnIcon />
-            {done.report ? t("librariesOnly") : t("settingsFailed")}
-          </p>
-          <p className="k-error-text">{failed.error}</p>
-          <button type="button" className="k-btn is-sm" disabled={busy} onClick={onRetrySettings}>
-            <span className="k-label">{t("retrySettings")}</span>
-          </button>
-        </div>
+        <RetryNotice
+          variant="inline"
+          lead={
+            <>
+              <WarnIcon />
+              {done.report ? t("librariesOnly") : t("settingsFailed")}
+            </>
+          }
+          reason={failed.error}
+          label={t("retrySettings")}
+          busy={busy}
+          onRetry={onRetrySettings}
+        />
       )}
     </div>
   );

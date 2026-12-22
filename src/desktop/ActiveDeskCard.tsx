@@ -7,6 +7,7 @@ import { describeCommandError, errorText } from "../ipc/commandError";
 import { EmptyState } from "../ui/EmptyState";
 import { Menu, MenuPopup } from "../ui/Menu";
 import { Name } from "../ui/Name";
+import { RetryNotice } from "../ui/RetryNotice";
 import { ScrollArea } from "../ui/ScrollArea";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
@@ -151,12 +152,7 @@ export function ActiveDeskCard({
     );
   } else if (!view && viewError) {
     body = (
-      <div className="desk-card-failed">
-        <p className="k-error-text">{errorText(viewError)}</p>
-        <button type="button" className="k-btn is-xs is-quiet" onClick={onRetry}>
-          <span className="k-label">{t("deskPanel.retry")}</span>
-        </button>
-      </div>
+      <RetryNotice variant="inline" reason={errorText(viewError)} label={t("deskPanel.retry")} onRetry={onRetry} />
     );
   } else if (state === "empty") {
     body = <EmptyState size="list" title={t("deskPanel.groupEmpty")} />;

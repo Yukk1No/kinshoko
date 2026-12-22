@@ -17,8 +17,7 @@
 .backup-file-done p {
   margin: 0;
 }
-.backup-file-done,
-.backup-file-retry {
+.backup-file-done {
   display: grid;
   gap: 8px;
   justify-items: start;

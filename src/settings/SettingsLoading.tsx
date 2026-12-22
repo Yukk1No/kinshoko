@@ -1,4 +1,5 @@
 import { useTranslation } from "react-i18next";
+import { RetryNotice } from "../ui/RetryNotice";
 
 /**
  * 设置还没读到时的骨架：导航与右栏两张纸已经在各自的位置，读完只往里填内容，不会从一张整纸跳成两张。
@@ -18,14 +19,7 @@ export function SettingsLoading({ error = null, onRetry }: { error?: string | nu
               {t("loading")}
             </p>
           ) : (
-            <div className="k-set-retry">
-              <p className="k-error-text is-boxed" role="alert">
-                {t("loadFailed", { error })}
-              </p>
-              <button type="button" className="k-btn" onClick={onRetry}>
-                <span className="k-label">{t("retry")}</span>
-              </button>
-            </div>
+            <RetryNotice variant="block" reason={t("loadFailed", { error })} label={t("retry")} onRetry={onRetry} />
           )}
         </div>
       </div>
