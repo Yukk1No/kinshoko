@@ -66,8 +66,14 @@ const code = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 const px = (name: string) => Number(new RegExp(`${name}:\\s*(\\d+)px`).exec(tokensCss)?.[1]);
 
 // 过渡例外：蓝图 Item 226 点名、还没迁走的旧位置，写明由哪个包退役；迁完这里会变红，删掉对应一行。
-// radio 只留在成组的详细选择里；抽出共用的选择组以后，这几处也从这里退出。
+// radio 只在共用的 ChoiceGroup 里画，那一条长期保留；其余几处换成它以后从这里退出。
 const NATIVE_CHOICES: Exemption[] = [
+  {
+    file: "src/ui/ChoiceGroup.tsx",
+    scope: "ChoiceGroup",
+    prop: "input[type=radio]",
+    reason: "ChoiceGroup 自己画的单选；业务界面要带说明的单选时用它",
+  },
   {
     file: "src/library/TrashControls.tsx",
     scope: "TrashControls",
