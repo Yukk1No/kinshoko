@@ -169,11 +169,14 @@ export default {
     deleted: "已删除智能文件夹",
     /** 行尾提醒图标的悬停提示：条件里有标签或文件夹已不在。 */
     broken: "有条件用到的标签或文件夹已不在",
-    /** 挪动后张数变了的轻提示（Item #176）：只说去了哪里和前后张数，带“撤销”。 */
-    movedInto: "已移到「{{target}}」",
-    movedTop: "已移到顶层",
-    movedCount: "{{name}}：{{before, number}} → {{after, number}} 张",
-    /** 右键菜单：在这个文件夹或智能文件夹下面新建。 */
+    /** 移动只改摆放。主动切换范围后，同一条提示提供撤销。 */
+    stillAll: "「{{name}}」仍查整个图库",
+    stillOnly: "仍只查「{{name}}」内",
+    only: "仅查「{{name}}」",
+    here: "改查这里",
+    all: "改查全库",
+    changedOnly: "已改为仅查「{{name}}」",
+    changedAll: "已改为查整个图库",
     new: "新建智能文件夹…",
     /** 新建与编辑共用的对话框（docs/design/smart-folders.md 第 5 节）。 */
     dialog: {

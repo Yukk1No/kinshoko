@@ -1,3 +1,9 @@
+import { EmptyState } from "../ui/EmptyState";
+import { useWorkspaceDirectories } from "../library/workspaceDirectoriesMirror";
+import { mixedTree } from "../library/smartFolderTree";
+import { useBackendMirror } from "../ipc/useBackendMirror";
+import { smartFoldersMirror, SMART_FOLDERS_VISIBLE } from "../state/smartFolders";
+import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { FileImage, FolderOpen } from "kubai-icons-react/line";
@@ -56,5 +62,34 @@ export function WallEmptyAction({
         <span className="k-label">{t("empty.importFolder")}</span>
       </button>
     </>
+  );
+}
+
+export function useContainerEmpty(scope: WorkspaceScope, safe: boolean, enabled: boolean) {
+  const { t } = useTranslation("workspace");
+  const id =
+    scope.kind === "library" && (scope.scope.kind === "folderTree" || scope.scope.kind === "folder")
+      ? scope.scope.id
+      : null;
+  const libraryId = scope.kind === "library" ? scope.libraryId : "";
+  const dirs = useWorkspaceDirectories(safe, enabled && !!id && SMART_FOLDERS_VISIBLE);
+  const provider = dirs.value?.providers.find((p) => p.registration.library.id === libraryId);
+  const empty = !!id && !dirs.error && provider?.descendants[id] === 0;
+  const rows = useBackendMirror(smartFoldersMirror, libraryId, empty);
+  if (
+    !empty ||
+    !provider?.sidebar ||
+    !rows.value ||
+    rows.error ||
+    !mixedTree(provider.sidebar.folders, rows.value).containers.has(id)
+  )
+    return null;
+  return (
+    <EmptyState
+      size="page"
+      icon={<FolderOpen size={24} strokeWidth={1.75} trigger="none" />}
+      title={t("empty.container")}
+      hint={t("empty.expandSmart")}
+    />
   );
 }

@@ -116,6 +116,7 @@ export function SidebarPane({
   const stillAtAll = () => mounted.current && here.current;
   const smart = useSmartFolderTree({
     ordinary: directory.folders,
+    descendants: descendantCounts,
     libraryId,
     current: currentSmart,
     onLeave: () => onScope({ kind: "all" }),
@@ -324,7 +325,7 @@ export function SidebarPane({
                 parent={parent}
                 fold={fold}
                 current={current({ kind: "folder", id: node.id })}
-                count={count(node)}
+                count={smart.hideZero(node.id) ? null : count(node)}
                 drop={dropTarget === node.id}
                 onOpen={() => onScope({ kind: "folder", id: node.id })}
                 onRename={() => setRenaming(node.id)}

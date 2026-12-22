@@ -20,6 +20,8 @@ export default {
     editing: "编辑{{name}}的条件",
   },
   empty: {
+    container: "这里还没有图片",
+    expandSmart: "展开后可打开智能文件夹",
     importFiles: "导入图片",
     importFolder: "导入文件夹",
     clearConditions: "清除条件",

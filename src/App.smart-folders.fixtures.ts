@@ -105,6 +105,7 @@ export function resolved(input: SearchInput): ConditionTree {
 
 /** `counts` 给一个函数时张数由测试决定何时到。`eagleReports` 是甲库（L1）的 Eagle 转换报告。 */
 export function smartApp({
+  descendants = { P: 1, R: 1, PH: 0, RH: 0 },
   folders = smartFolders,
   countsReply = () => counts,
   eagleReports = [],
@@ -112,6 +113,7 @@ export function smartApp({
   commonTags = [],
   matches = () => cards.length,
 }: {
+  descendants?: Record<string, number>;
   folders?: SmartFolder[];
   countsReply?: () => SmartFolderCount[] | Promise<SmartFolderCount[]>;
   eagleReports?: EagleSmartFolderReport[];
@@ -130,7 +132,7 @@ export function smartApp({
       registration,
       sidebar,
       unassigned: 0,
-      descendants: { P: 1, R: 1, PH: 0, RH: 0 },
+      descendants,
     })),
   }));
   let list = folders;
