@@ -8,7 +8,6 @@
   --font:
     "Kinshoko Inter", "Kinshoko Han", "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", "Segoe UI Emoji",
     system-ui, sans-serif;
-  --font-cjk: "Kinshoko Han Punct", var(--font);
   font-synthesis: none;
 
   --bg: light-dark(#f7f3ea, #1e1c2c); /* paper */
@@ -84,8 +83,6 @@
   --ok: light-dark(#2f6b3e, #8fcb9c);
   --ok-strong: light-dark(#2f6b3e, #b5e3bf);
   --ok-soft: light-dark(#e3f1e6, rgba(127, 179, 138, 0.16));
-  /* danger text on an `ink` bar (the floating selection bar): the other theme's colour */
-  --inverse-danger: light-dark(#f08a8a, #b23a3a);
   /* 详情面板里有底的标签（#482）：人写的与模型高档。夜间 --surface-2 贴近面板底，所以另取深一档。 */
   --tag-fill: light-dark(#f1ebdf, #48426a);
   /* 滚动区的细滑块（src/ui/ScrollArea.tsx）：墨色静止 40%、悬停 50%、拖动 60%；系统设为“滚动时显示”时静止 30%；
@@ -156,8 +153,6 @@
   --scrim-capture-out: rgba(0, 0, 0, 0.35);
   --guide: rgba(255, 255, 255, 0.4); /* crop thirds */
   --pin-ring: rgba(255, 255, 255, 0.6);
-  --pin-shadow-near: rgba(0, 0, 0, 0.3);
-  --pin-shadow-far: rgba(0, 0, 0, 0.28);
   /* viewer grounds: neutral greys and checks; the mid ground stays at 50 % gray for judging values */
   --ground-dark: #202020;
   --ground-mid: #808080;

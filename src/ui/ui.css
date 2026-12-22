@@ -345,9 +345,6 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-.k-item-meta.is-warn {
-  color: var(--warn);
-}
 .k-item.is-danger {
   color: var(--danger);
 }

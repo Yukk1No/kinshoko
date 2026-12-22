@@ -131,11 +131,6 @@
   padding: 4px 8px 0 36px;
 }
 
-/* a folder row's icon opens while its submenu is open: the two glyphs share their structure, so the paths morph */
-.k-folder path {
-  transition: d var(--menu-folder) var(--menu-folder-ease);
-}
-
 /* debug overlay for the safe zone (off by default; src/ui/menu/cascade.ts menuDebugEnabled) */
 .k-menu-debug {
   position: fixed;
