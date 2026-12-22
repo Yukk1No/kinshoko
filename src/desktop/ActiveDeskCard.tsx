@@ -10,6 +10,7 @@ import { Name } from "../ui/Name";
 import { ScrollArea } from "../ui/ScrollArea";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
+import { DeskLayout } from "./DeskLayout";
 import { captureCount, entriesOf, isClosed, memberDays, MemberDays, MemberTiles, type Entry } from "./DeskGroupMembers";
 
 /** 活动卡片上的区域：焦点回退按它找同一区里的下一张。 */
@@ -166,6 +167,7 @@ export function ActiveDeskCard({
           <Pin {...ICON} />
           <span className="k-label">{t("deskPanel.repinAll")}</span>
         </button>
+        <p className="k-description">{t("deskPanel.repinHint")}</p>
         <div className="desk-shelf is-flat" data-region="closed">
           <div className="desk-shelf-head">
             <span className="desk-shelf-title">
@@ -192,6 +194,7 @@ export function ActiveDeskCard({
   } else if (state) {
     body = (
       <>
+        {pinned.length >= 2 && pinned.length <= 4 && <DeskLayout key={group.id} groupId={group.id} />}
         <div className="desk-card-pinned" data-region="pinned">
           <MemberDays entries={pinned} earliest={earliest} onSplit={onSplit} {...tile("pinned")} />
         </div>

@@ -26,6 +26,7 @@ pub enum WatchStep {
 type Retry = Box<dyn Fn(WatchStep) -> bool + Send>;
 
 pub enum Job {
+    LayoutReady,
     Watch(Retry),
     Hook(HookEvent),
     PumpFailed(Option<Key>, String, Weak<Inbox>),
@@ -57,6 +58,7 @@ pub fn send(app: &AppHandle, job: Job) {
                         None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
                     };
                     match job {
+                        Ok(Job::LayoutReady) => crate::desktop::groups::changed(&app),
                         Ok(Job::Watch(retry)) => timers.watch(retry, Instant::now()),
                         Ok(Job::Deadline(at, inbox)) => {
                             timers.deadline = at.map(|at| (at, inbox));
@@ -177,6 +179,13 @@ fn apply(app: &AppHandle, effect: Effect, owner: Option<Weak<std::sync::atomic::
             app,
             super::super::alignment::NativeReport::Saved(update),
         ),
+        Effect::Raised(pin) => {
+            if lock(&state(app).store).desk().raise_pin(&pin) {
+                state(app)
+                    .dirty
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         Effect::Shown(pin) => super::super::alignment::native_report(
             app,
             super::super::alignment::NativeReport::Shown(pin),

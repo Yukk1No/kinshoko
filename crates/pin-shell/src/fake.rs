@@ -43,7 +43,7 @@ pub struct FakeShell {
     calls: Vec<Call>,
     pins: BTreeMap<PinId, FakePin>,
     /// 从上到下。
-    order: Vec<PinId>,
+    order: crate::order::Order,
     queue: VecDeque<PinInput>,
     displays: Vec<Display>,
     keys: PinKeys,
@@ -153,7 +153,7 @@ impl FakeShell {
 
     /// 钉图从上到下的次序。
     pub fn order(&self) -> &[PinId] {
-        &self.order
+        self.order.front_to_back()
     }
 
     fn pin(&self, pin: PinId) -> &FakePin {
@@ -168,11 +168,6 @@ impl FakeShell {
             .unwrap_or_else(|| panic!("钉图 {pin:?} 不存在或已关"))
     }
 
-    fn put_on_top(&mut self, pin: PinId) {
-        self.order.retain(|&p| p != pin);
-        self.order.insert(0, pin);
-    }
-
     /// 假的 Surface 目标：不能真的建 Surface，只用来认出是哪张钉图的哪个槽。
     fn targets(pin: PinId) -> [wgpu::SurfaceTargetUnsafe; 2] {
         [0u32, 1].map(|slot| wgpu::SurfaceTargetUnsafe::RawHandle {
@@ -185,7 +180,11 @@ impl FakeShell {
 }
 
 impl PinShell for FakeShell {
-    fn create(&mut self, pin: PinId) -> Result<[wgpu::SurfaceTargetUnsafe; 2], ShellError> {
+    fn create_below(
+        &mut self,
+        pin: PinId,
+        above: &std::collections::BTreeSet<PinId>,
+    ) -> Result<[wgpu::SurfaceTargetUnsafe; 2], ShellError> {
         self.calls.push(Call::Create(pin));
         assert!(!self.pins.contains_key(&pin), "钉图 {pin:?} 已经建过");
         self.pins.insert(
@@ -202,6 +201,7 @@ impl PinShell for FakeShell {
             self.partial = Some(pin);
             return Err(ShellError("second slot".into()));
         }
+        self.order.insert(pin, above);
         Ok(FakeShell::targets(pin))
     }
 
@@ -219,7 +219,6 @@ impl PinShell for FakeShell {
     fn show(&mut self, pin: PinId, rect: ScreenRect) {
         self.calls.push(Call::Show(pin, rect));
         self.pin_mut(pin).slots.show(rect);
-        self.put_on_top(pin);
     }
 
     fn translate(&mut self, pin: PinId, rect: ScreenRect) {
@@ -251,10 +250,10 @@ impl PinShell for FakeShell {
         self.pin_mut(pin).slots.set_key_area(slot, area);
     }
 
-    fn raise(&mut self, pin: PinId) {
+    fn raise(&mut self, pin: PinId) -> bool {
         self.calls.push(Call::Raise(pin));
         self.pin(pin);
-        self.put_on_top(pin);
+        self.order.raise(pin)
     }
 
     fn set_click_through(&mut self, pin: PinId, on: bool) {
@@ -289,7 +288,7 @@ impl PinShell for FakeShell {
 
     fn withdraw(&mut self, pin: PinId) {
         self.pin_mut(pin).slots = Slots::new();
-        self.order.retain(|&p| p != pin);
+        self.order.remove(pin);
     }
 
     fn close_observed(&mut self, pin: PinId, _: crate::trace::Trace) -> [bool; 2] {
@@ -316,7 +315,7 @@ impl PinShell for FakeShell {
         self.pins
             .remove(&pin)
             .unwrap_or_else(|| panic!("钉图 {pin:?} 不存在或已关"));
-        self.order.retain(|&p| p != pin);
+        self.order.remove(pin);
     }
 }
 
@@ -448,6 +447,21 @@ mod tests {
         s.push(down.clone());
         s.set_displays(vec![]);
         assert_eq!(s.pump(), [down, PinInput::DisplaysChanged]);
+    }
+
+    #[test]
+    fn first_frame_order_and_device_recovery_must_not_restack_pins() {
+        let mut s = FakeShell::default();
+        let rect = rect(0, 0, 200, 300);
+        s.create(A).unwrap();
+        s.create(B).unwrap();
+        s.show(B, rect);
+        s.show(A, rect);
+        assert_eq!(s.order(), [B, A]);
+        s.raise(A);
+        s.retarget(B).unwrap();
+        s.show(B, rect);
+        assert_eq!(s.order(), [A, B]);
     }
 
     #[test]
