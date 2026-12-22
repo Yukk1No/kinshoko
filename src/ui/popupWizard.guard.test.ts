@@ -65,8 +65,7 @@ function expectSettled(hits: readonly Hit[], exemptions: readonly Exemption[], u
 const code = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 const px = (name: string) => Number(new RegExp(`${name}:\\s*(\\d+)px`).exec(tokensCss)?.[1]);
 
-// 过渡例外：蓝图 Item 226 点名、还没迁走的旧位置，写明由哪个包退役；迁完这里会变红，删掉对应一行。
-// radio 只在共用的 ChoiceGroup 里画，那一条长期保留；其余几处换成它以后从这里退出。
+// 原生单选只在共用的 ChoiceGroup 里画，这一条长期保留；业务界面用 ChoiceGroup，不往这里加。
 const NATIVE_CHOICES: Exemption[] = [
   {
     file: "src/ui/ChoiceGroup.tsx",
@@ -243,7 +242,7 @@ describe("设置与向导不套娃", () => {
       expect(rule["border-top"] ?? "0", name).toBe("0");
       if (!/k-set-row$/.test(name)) expect(rule.background, name).toBeUndefined();
     }
-    expect(cssRule(settingsCss, ".k-set-row-main > .k-list-icon").background).toBe("none");
+    expect(cssRule(settingsCss, ".k-set-row-main > .k-list-icon").background).toBeUndefined();
   });
 
   it("设置组和勾选列表共用这一个托盘，托盘里不再放一组", () => {

@@ -736,8 +736,9 @@
   }
 }
 
-/* ---- Segmented switch ---- */
-/* slot 12, padding 4, item 8: concentric */
+/* ---- 分段（Segmented.tsx）：槽 12、内边距 4、段 8，同心 ---- */
+/* 主窗口用的凹槽样子，长期保留：详情面板的分级与来源、画师名片、订阅页顶行的岛都直接落在 --surface 或玻璃上。
+   落在纸面上（弹窗、设置页、浮层）的用 .k-seg.is-paper（paper-controls.css），不用这一档。 */
 .k-seg {
   position: relative;
   display: flex;
