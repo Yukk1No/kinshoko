@@ -183,3 +183,22 @@ it("从设置打开报告：在设置窗里换页，不叠第二个窗；看过�
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.queryByText(NOTICE)).toBeNull();
 });
+
+it("关闭安全模式还没得到后端确认时，设置里的报告仍只写标签个数", async () => {
+  const fake = smartApp({ eagleReports: reports });
+  render(<App />);
+  await screen.findByText(NOTICE);
+  const toggle = () => fireEvent.keyDown(window, { key: "S", ctrlKey: true, shiftKey: true });
+  fake.on("set_safe_mode", (args) => (args.on ? true : new Promise<never>(() => {})));
+  toggle();
+  await waitFor(() => expect(fake.calls("set_safe_mode")).toHaveLength(1));
+  toggle();
+  await waitFor(() => expect(fake.calls("set_safe_mode").at(-1)?.args).toEqual({ on: false }));
+  fireEvent.click(screen.getByRole("button", { name: "设置" }));
+  const settings = await screen.findByRole("dialog", { name: "程序设置" });
+  const entry = (await within(settings).findByText("1 个条件不全")).closest("li")!;
+  fireEvent.click(within(entry).getByRole("button", { name: "查看" }));
+  const page = await within(settings).findByRole("region", { name: "条件不全的智能文件夹" });
+  expect(page.textContent).toContain("标签 相等");
+  expect(page.textContent).not.toContain("蓝发");
+});

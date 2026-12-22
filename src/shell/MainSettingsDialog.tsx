@@ -17,6 +17,7 @@ export function MainSettingsDialog({
   initialTab,
   initialTagFocus,
   safe,
+  lensSafe,
   onSafeMode,
   settings,
   uiScale,
@@ -31,6 +32,7 @@ export function MainSettingsDialog({
   initialTab: SettingsTab;
   initialTagFocus?: string;
   safe: boolean;
+  lensSafe: boolean;
   onSafeMode: () => void;
   settings: ShellSettings;
   uiScale: number;
@@ -58,6 +60,7 @@ export function MainSettingsDialog({
           initialTab={initialTab}
           initialTagFocus={initialTagFocus}
           safe={safe}
+          lensSafe={lensSafe}
           onSafeMode={onSafeMode}
           settings={settings}
           uiScale={uiScale}

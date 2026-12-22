@@ -62,6 +62,8 @@ type Props = {
   version?: string | null;
   /** 安全模式（主窗口持有）；没有时安全分页只说明行为。 */
   safe?: boolean;
+  /** 查询资料库用的安全模式：关闭要等后端确认才放开（`SafeLens`）。没有时按开启处理。 */
+  lensSafe?: boolean;
   onSafeMode?: () => void;
   /** 界面缩放档位（主窗口持有，#173）；没有时通用分页不显示这一项。 */
   uiScale?: number;
@@ -87,6 +89,7 @@ export function SettingsPanel({
   initialTagFocus,
   version,
   safe,
+  lensSafe = true,
   onSafeMode,
   uiScale,
   onUiScale,
@@ -199,10 +202,7 @@ export function SettingsPanel({
         {/* 二级页是所在分页的下一层：序号落在这一页和后一页之间，进入时往前、返回时往回。 */}
         <DialogSwap step={tabsWith(true).findIndex((entry) => entry.value === tab) + (deeper ? 0.5 : 0)} axis="y">
           {subpage === "eagleReport"
-            ? panel(
-                "general",
-                <EagleSmartFolderReportPage key={visit.current} safe={safe ?? true} onBack={leaveSubpage} />,
-              )
+            ? panel("general", <EagleSmartFolderReportPage key={visit.current} safe={lensSafe} onBack={leaveSubpage} />)
             : page(
                 "general",
                 <>
@@ -248,7 +248,7 @@ export function SettingsPanel({
                       />
                     </SettingsRow>
                   </SettingsGroup>
-                  <EagleSmartFolderEntry safe={safe ?? true} onOpen={() => enterSubpage("eagleReport")} />
+                  <EagleSmartFolderEntry safe={lensSafe} onOpen={() => enterSubpage("eagleReport")} />
                 </>,
               )}
           {page(
