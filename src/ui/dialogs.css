@@ -248,23 +248,30 @@
     0 0 0 1px var(--pop-edge),
     var(--shadow-raise);
 }
+/* 几张时像一小摞相纸：每张留一圈纸白边，后面的往右错开、逐张多转一点，露出自己的画面。 */
 .k-object-stack:has(> img + img) {
-  margin-right: 8px;
+  margin-right: 20px;
+}
+.k-object-stack:has(> img + img) > img {
+  box-shadow:
+    0 0 0 1.5px var(--paper-0),
+    0 0 0 2.5px var(--pop-edge),
+    var(--shadow-raise);
 }
 .k-object-stack > img:nth-last-child(2) {
-  transform: translate(5px, 1px) rotate(4deg);
+  transform: translate(10px, 0) rotate(5deg) scale(0.96);
 }
 .k-object-stack > img:nth-last-child(3) {
-  transform: translate(9px, 2px) rotate(8deg);
+  transform: translate(20px, 1px) rotate(10deg) scale(0.92);
 }
-/* 外圆角 14 减去 12 的内边距不足最小档，取 --r-xs */
+/* 图标垫一小块 --paper-2，与控件内层同圆角 */
 .k-object-summary-icon {
   display: grid;
   flex: none;
   place-items: center;
   width: 40px;
   height: 40px;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-ctl-in);
   background: var(--paper-2);
   color: var(--ink-2);
 }

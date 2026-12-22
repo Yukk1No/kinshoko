@@ -660,7 +660,7 @@
   opacity: var(--disabled-opacity);
   cursor: default;
 }
-.k-check-item:has(> .k-check-below) + .k-check-item {
+.k-check-item:where(:has(> .k-check-below)) + .k-check-item {
   margin-top: 4px;
 }
 .k-check-below {
@@ -687,7 +687,8 @@
 .k-checklist > legend.k-section-label {
   padding: 0 0 6px;
 }
-/* 托盘里的一项：44 px 高，除行尾的操作外整行都能点；第二行与文字左对齐。 */
+/* 托盘里的一项：44 px 高，除操作和输入框外整行都能点（label 的 ::after 铺满这一项，控件浮在它上面）；
+   第二行与文字左对齐，紧跟着文字的操作（恢复向导的改名）与它同一行。 */
 .k-tray > .k-check-item {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -698,15 +699,30 @@
   min-height: 44px;
   padding: 12px 14px;
 }
+.k-tray > .k-check-item > .k-check-label::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.k-tray > .k-check-item > .k-check-actions,
+.k-tray > .k-check-item > .k-check-below :is(button, input) {
+  position: relative;
+  z-index: 1;
+}
 .k-tray > .k-check-item > .k-check-actions {
   padding: 10px 10px 0 0;
 }
-.k-tray > .k-check-item > .k-check-actions > .k-icon-btn:not(:hover, :focus-visible) {
+.k-tray > .k-check-item > :is(.k-check-actions, .k-check-below) > .k-icon-btn:not(:hover, :focus-visible) {
   color: var(--ink-3);
 }
 .k-tray > .k-check-item > .k-check-below {
+  gap: 4px;
   margin-top: -10px;
   padding: 0 14px 12px 38px;
+}
+.k-tray > .k-check-item > .k-check-below:has(> .k-icon-btn) {
+  margin-top: -14px;
+  padding-bottom: 6px;
 }
 @media (hover: hover) {
   .k-tray > .k-check-item:not([data-disabled]):hover {

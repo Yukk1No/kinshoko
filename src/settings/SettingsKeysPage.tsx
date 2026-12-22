@@ -68,7 +68,7 @@ export function KeysPage({ view, recording, setRecording, apply, pauseShortcuts,
 
   return (
     <>
-      <SettingsGroup label={t("keys.group")} showLabel>
+      <SettingsGroup label={t("keys.group")}>
         {view.shortcuts.map((binding: ShortcutBinding) => {
           const label = t(`keys.action.${binding.action}`);
           const isRecording = recording === binding.action;

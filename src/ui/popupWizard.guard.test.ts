@@ -110,6 +110,8 @@ describe("选择浮层", () => {
   it("树形缩进每层 16 px，配竖向引导线；张数右对齐等宽", () => {
     expect(cssRule(paperCss, ".k-picker-icon")["margin-left"]).toBe("calc(var(--depth, 0) * 16px)");
     expect(cssRule(paperCss, ".k-picker-row::before").background).toContain("var(--tree-guide)");
+    // 宽度不是 16 的整倍数：否则缩放取整时右端多一条线，穿过图标。
+    expect(cssRule(paperCss, ".k-picker-row::before").width).toBe("calc(var(--depth, 0) * 16px - 8px)");
     expect(cssRule(paperCss, ".k-picker-count")).toMatchObject({
       "margin-left": "auto",
       "font-variant-numeric": "tabular-nums",
@@ -215,6 +217,10 @@ describe("设置与向导不套娃", () => {
     expect(cssRule(uiCss, ".k-tray > .k-check-item > .k-check-label")).toMatchObject({
       width: "auto",
       "min-height": "44px",
+    });
+    expect(cssRule(uiCss, ".k-tray > .k-check-item > .k-check-label::after")).toMatchObject({
+      position: "absolute",
+      inset: "0",
     });
   });
 });

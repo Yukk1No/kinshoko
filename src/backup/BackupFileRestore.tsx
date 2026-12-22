@@ -283,19 +283,6 @@ export function BackupFileRestore({
                     key={l.id}
                     checked={state.on}
                     onCheckedChange={(on) => setLibrary(l.id, { on })}
-                    actions={
-                      state.on &&
-                      !state.editing && (
-                        <CheckAction
-                          icon={Pencil}
-                          tip={t("renameShort")}
-                          label={t("rename", { name: l.name })}
-                          onClick={() =>
-                            setLibrary(l.id, { editing: true, name: state.name || (planned(l.id)?.name ?? "") })
-                          }
-                        />
-                      )
-                    }
                     below={
                       state.on && (
                         <>
@@ -311,9 +298,19 @@ export function BackupFileRestore({
                               onBlur={() => setLibrary(l.id, { editing: false })}
                             />
                           ) : (
-                            <span className="k-description k-grow">
-                              {t("willCreate", { name: planned(l.id)?.name ?? "…" })}
-                            </span>
+                            <>
+                              <span className="k-description">
+                                {t("willCreate", { name: planned(l.id)?.name ?? "…" })}
+                              </span>
+                              <CheckAction
+                                icon={Pencil}
+                                tip={t("renameShort")}
+                                label={t("rename", { name: l.name })}
+                                onClick={() =>
+                                  setLibrary(l.id, { editing: true, name: state.name || (planned(l.id)?.name ?? "") })
+                                }
+                              />
+                            </>
                           )}
                           {planned(l.id)?.taken && (
                             <span

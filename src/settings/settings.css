@@ -36,10 +36,6 @@
   white-space: pre-wrap;
 }
 
-.runtime-details {
-  margin: 10px 0;
-}
-
 /* 本地备份与恢复（#69） */
 
 .backup-preview,
@@ -250,14 +246,14 @@
   padding: 4px 24px 24px;
 }
 /* 一组设置：微标题与整组说明写在 --paper-0 上，行在一块没有描边的托盘（`.k-tray`，ui-dock.css）里。
-   微标题、说明与行里的文字同一左边。行下方的内容仍在这一行里，不另起底色和描边。 */
+   微标题、说明与页标题、托盘外沿同一左边，与勾选列表的组名一致。行下方的内容仍在这一行里，不另起底色和描边。 */
 .k-set-group > .k-section-label {
   margin: 0;
-  padding: 0 14px 6px;
+  padding: 0 0 6px;
 }
 .k-set-group > .k-description {
   margin: 0;
-  padding: 8px 14px 0;
+  padding: 8px 0 0;
 }
 .k-set-group .k-set-row-below-body {
   padding: 2px 14px 14px;
@@ -295,6 +291,7 @@ section + section:has(> .k-set-group > .k-section-label) {
 }
 .k-list-row.k-set-row {
   display: block;
+  min-height: 44px;
   padding: 0;
   border-top: 0;
   container: settings-row / inline-size;
@@ -351,6 +348,10 @@ section + section:has(> .k-set-group > .k-section-label) {
   min-width: 0;
   max-width: 55%;
   flex: 0 1 auto;
+}
+/* 状态小字折行时仍靠着右边的控件 */
+.k-set-row-main > .k-list-end > .k-list-meta {
+  text-align: end;
 }
 .k-set-row-main > .k-list-end > .k-select {
   width: 240px;

@@ -147,7 +147,8 @@
   top: 0;
   bottom: 0;
   left: calc(6px + 16px + 8px + 8px);
-  width: calc(var(--depth, 0) * 16px);
+  /* 少半格：宽度正好是 16 的倍数时，缩放取整会在右端多漏出一条线，穿过图标 */
+  width: calc(var(--depth, 0) * 16px - 8px);
   background: repeating-linear-gradient(to right, var(--tree-guide) 0 1px, transparent 1px 16px);
   pointer-events: none;
 }

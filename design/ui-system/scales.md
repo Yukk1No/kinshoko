@@ -98,8 +98,7 @@
 | 界面特效层 | 38 | `--z-fx` | `.fx-layer`（`src/shell/seal-fx.css`） |
 | 任务卡 | 50 | `--z-task` | `.k-task-cards`（`src/ui/dialogs-tasks.css`） |
 | 拖入提示 | 80 | `--z-drop` | `.k-drop-hint`（同上） |
-| 对话框遮罩 | 90 | `--z-backdrop` | `.k-backdrop`（`src/ui/ui-dock.css`） |
-| 对话框 | 91 | `--z-dialog` | `.k-dialog`（同上） |
+| 对话框与它的遮罩 | 91 | `--z-dialog` | `.k-backdrop`、`.k-dialog`（`src/ui/ui-dock.css`）。两者同层，按打开的先后叠放，后开的遮罩因此盖住先开的对话框 |
 | 浮层（菜单、下拉、气泡、悬停提示） | 95 | `--z-popup` | `.k-positioner`（`src/ui/ui.css`） |
 | 轻提示 | 200（每条 `100 − 序号` 叠在容器内） | `--z-toast` | `.k-toasts`（`src/ui/toast.css`） |
 | 启动画面 | 1000 | `--z-splash` | `.startup-splash`（`src/shell/startup-splash.css`） |

@@ -32,7 +32,7 @@
   --pop-edge: light-dark(rgba(45, 38, 32, 0.1), rgba(244, 236, 220, 0.1));
   --paper-rule: light-dark(rgba(45, 38, 32, 0.07), rgba(244, 236, 220, 0.07));
   /* 托盘里指针所在的一行：朝 --paper-2 提亮半档 */
-  --tray-hover: color-mix(in srgb, var(--paper-2) 60%, transparent);
+  --tray-hover: color-mix(in srgb, var(--paper-2) 36%, transparent);
   /* 分段槽（在 --paper-1 上再压一档的浅暖灰）与它上面浮起的滑块投影 */
   --seg-track: light-dark(rgba(45, 38, 32, 0.06), rgba(0, 0, 0, 0.22));
   --seg-lift:

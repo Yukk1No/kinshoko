@@ -164,7 +164,7 @@ describe("说明与报错文字", () => {
     expect(cssRule(sheets["./ui.css"], ".k-description:where(.is-spaced)")).toMatchObject({ "margin-top": "8px" });
     expect(cssRule(sheets["../settings/settings.css"], ".k-set-group > .k-description")).toMatchObject({
       margin: "0",
-      padding: "8px 14px 0",
+      padding: "8px 0 0",
     });
     expect(cssRule(sheets["../settings/settings.css"], ".k-set-row .k-list-text > .k-description")).toMatchObject({
       display: "none",
