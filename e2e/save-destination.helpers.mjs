@@ -112,7 +112,13 @@ export function driverClient({ driverUrl, application, work }) {
 }
 
 export function importUi(app, { until }) {
-  const query = { scope: { kind: "all" }, conditions: { conditions: [] }, cursor: null, limit: 100, thumbnailPx: 128 };
+  const query = {
+    scope: { kind: "all" },
+    conditions: { conditions: [] },
+    cursor: null,
+    limit: 100,
+    knownPlaceholders: [],
+  };
   const local = (libraryId, folderId = null) =>
     app.session.invoke("workspace_browse", {
       query: {

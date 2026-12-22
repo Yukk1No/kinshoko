@@ -201,13 +201,13 @@ try {
     "图片墙完整构图显示，超长图整体缩小而不裁切",
   );
   const browseMetrics = await exec(
-    "const c=document.querySelector('.card');const w=document.querySelector('.wall');return {cardRadius:getComputedStyle(c).borderRadius,radiusToken:getComputedStyle(document.documentElement).getPropertyValue('--r-s').trim(),wallTop:w.getBoundingClientRect().top,cardTop:c.getBoundingClientRect().top,cardWidth:parseFloat(c.style.width),count:document.querySelector('[aria-label=查找结果]').textContent,density:document.querySelector('.density input').value}",
+    "const c=document.querySelector('.card');const w=document.querySelector('.wall');return {cardRadius:getComputedStyle(c).borderRadius,radiusToken:getComputedStyle(document.documentElement).getPropertyValue('--r-s').trim(),wallTop:w.getBoundingClientRect().top,cardTop:c.getBoundingClientRect().top,cardWidth:parseFloat(c.style.width),count:w.dataset.total,density:document.querySelector('.density input').value}",
   );
   check(
     browseMetrics.cardRadius === browseMetrics.radiusToken &&
-      browseMetrics.count === "43 张" &&
+      browseMetrics.count === "43" &&
       browseMetrics.density === "240",
-    "图片卡片用小圆角 --r-s，结果数与图片大小滑块正确",
+    "图片卡片用小圆角 --r-s，张数与图片大小滑块正确",
   );
   const densityInput = await find("//input[@type='range']");
   await wd("POST", base + "/element/" + densityInput + "/click", {});

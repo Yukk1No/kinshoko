@@ -55,7 +55,7 @@
 | 详情面板的属性表 | `dl` |
 | 几个固定短值里选一个 | `Select`（`src/ui/Select.tsx`） |
 | 打字查找再选（标签、作者） | `Combobox`（`src/ui/Combobox.tsx`） |
-| 列表里每一项要说明后果的单选 | 原生单选，见 [radio.md](radio.md)“带说明的单选” |
+| 列表里每一项要说明后果的单选 | 原生单选，见 [radio.md](radio.md)“带说明的单选”；用到的地方要在 `src/ui/popupWizard.guard.test.ts` 登记 |
 | 轻提示 | `Toast` |
 | 图标提示 | `Tooltip` |
 | 标签分组、详情面板的标签（出处浮层） | `Popover` |
