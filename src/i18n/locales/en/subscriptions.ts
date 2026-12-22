@@ -54,7 +54,7 @@ const subscriptions: Translation<typeof zh> = {
     library: "Library",
     backlog: "Earlier works",
     newOnly: "New works only",
-    recent: "Latest",
+    recent: "Latest images",
     recentUnit: "images",
     recentLabel: "Number of latest images",
     all: "All",

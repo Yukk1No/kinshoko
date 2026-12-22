@@ -1,5 +1,6 @@
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
+import { FlipHorizontal2 } from "lucide-react";
 import { Copy, Pin, Scan, Trash } from "kubai-icons-react/line";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import { captureUrl } from "../ipc";
@@ -147,7 +148,12 @@ function CaptureViewer({
           <MenuItem icon={<OneToOne size={14} />} kbd="1" onClick={() => reset("pixels")}>
             {t("viewer:originalPixels")}
           </MenuItem>
-          <MenuCheckboxItem checked={flipped} onCheckedChange={toggleFlip} kbd="H">
+          <MenuCheckboxItem
+            icon={<FlipHorizontal2 size={14} strokeWidth={1.75} aria-hidden="true" />}
+            checked={flipped}
+            onCheckedChange={toggleFlip}
+            kbd="H"
+          >
             {t("viewer:tools.flipHorizontal")}
           </MenuCheckboxItem>
           <MenuSeparator />

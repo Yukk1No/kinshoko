@@ -80,13 +80,6 @@ const NATIVE_CHOICES: Exemption[] = [
     prop: "select",
     reason: "TODO(#226 B)：回收站的图库筛选换成 Select",
   },
-  {
-    file: "src/subscriptions/artistOptions.tsx",
-    scope: "BacklogCards",
-    prop: "input[type=radio]",
-    count: 3,
-    reason: "TODO(#226 C)：已有作品收多少（全部、最近几张、不收）的详细选择，换成共用的选择组",
-  },
 ];
 
 describe("原生下拉与单选", () => {
@@ -102,12 +95,8 @@ describe("原生下拉与单选", () => {
 
 const TODO_MENU_ICON = "TODO(#226 C)：同一层的其他行带图标，等 A 的菜单行接口合并后补上图标";
 const MENU_ROWS: Exemption[] = [
-  { file: "src/viewer/ViewerDock.tsx", scope: "ViewerDock", prop: "menu-icon", count: 2, reason: TODO_MENU_ICON },
-  { file: "src/pixiv/ArtistHeroCard.tsx", scope: "HeroMenu", prop: "menu-icon", count: 2, reason: TODO_MENU_ICON },
   { file: "src/pixiv/LibraryMenu.tsx", scope: "LibraryChoices", prop: "menu-icon", reason: TODO_MENU_ICON },
   { file: "src/pixiv/compass/libraries.tsx", scope: "LibraryChoiceItems", prop: "menu-icon", reason: TODO_MENU_ICON },
-  { file: "src/desktop/CapturePreview.tsx", scope: "CaptureViewer", prop: "menu-icon", reason: TODO_MENU_ICON },
-  { file: "src/desktop/PinMenu.tsx", scope: "PinMenuItems", prop: "menu-icon", reason: TODO_MENU_ICON },
 ];
 
 describe("右键菜单永不滚动", () => {

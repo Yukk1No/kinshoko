@@ -115,19 +115,29 @@
 
 /* ---- 卡上的小控件：一律是纸面轻玻璃，只给指针用，不进 Tab 顺序 ---- */
 
-/* 左上：多选圈，与图片墙的 .card-check 一个样子。悬停或多选时出现。 */
-.capture-tile-check {
+/* 多选圈、删除钮、状态胶囊与底条同一种材质：玻璃底托住图标，浮在任何照片上都看得清；细边与投影同岛。 */
+:is(.capture-tile-check, .capture-tile-remove, .capture-tile-status, .capture-tile-bar) {
+  border-radius: var(--r-pill);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--island-lift);
+}
+
+/* 圆形图标钮：多选圈、删除，与底条里的三个。 */
+:is(.capture-tile-check, .capture-tile-remove, .capture-tile-bar-btn) {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: var(--h-xs);
+  height: var(--h-xs);
   padding: 0;
   border: 0;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--surface) 90%, transparent);
-  backdrop-filter: var(--glass-blur);
+}
+
+/* 左上：多选圈，与图片墙的 .card-check 一个样子。悬停或多选时出现。 */
+.capture-tile-check {
+  width: 22px;
+  height: 22px;
   color: var(--ink-3);
-  box-shadow: var(--shadow-raise);
   opacity: 0;
   transition:
     opacity var(--t-fast),
@@ -152,17 +162,7 @@
 
 /* 右上：删除，24 px 的圆钮；指到它自己时变红。 */
 .capture-tile-remove {
-  display: grid;
-  place-items: center;
-  width: var(--h-xs);
-  height: var(--h-xs);
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  backdrop-filter: var(--glass-blur);
   color: var(--ink-2);
-  box-shadow: var(--shadow-raise);
   opacity: 0;
   transition:
     opacity var(--t-fast),
@@ -188,13 +188,7 @@
   min-width: 22px;
   height: 22px;
   padding: 0 7px;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
-  backdrop-filter: var(--glass-blur);
   color: var(--ink);
-  box-shadow:
-    var(--shadow-raise),
-    inset 0 0 0 0.5px color-mix(in srgb, var(--ink) 10%, transparent);
   pointer-events: none;
   transition: opacity var(--t-fast);
 }
@@ -213,10 +207,6 @@
   gap: 2px;
   height: var(--h-sm);
   padding: 2px 3px;
-  border-radius: var(--r-pill);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--island-lift);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--t-fast);
@@ -228,12 +218,6 @@
 }
 
 .capture-tile-bar-btn {
-  display: grid;
-  place-items: center;
-  width: var(--h-xs);
-  height: var(--h-xs);
-  padding: 0;
-  border: 0;
   border-radius: var(--r-pill);
   background: transparent;
   color: var(--ink);

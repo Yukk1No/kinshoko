@@ -6,6 +6,7 @@ import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { CreateLibraryDialog, type CreatedLibrary } from "../library/CreateLibrary";
 import { useSaveDestination } from "../library/SaveDestination";
 import { libraryPathHint } from "../library/library-path";
+import { ChoiceGroup } from "../ui/ChoiceGroup";
 import { Select } from "../ui/Select";
 import { Switch } from "../ui/Switch";
 
@@ -62,83 +63,58 @@ export function useLibraryOptions() {
   return { options: allOptions.filter((o) => !o.disabled), allOptions, ready };
 }
 
-/** 旧作几张单选卡片的文字。 */
-export type BacklogLabels = { newOnly: string; recent: string; recentUnit: string; recentLabel: string; all: string };
+/** 旧作几个选项与张数字段的文字。 */
+type BacklogLabels = { newOnly: string; recent: string; recentUnit: string; recentLabel: string; all: string };
 
 /**
- * 旧作收多少的三张单选卡片：只收新作／最近几张（卡片里带输入框）／全部。`inline` 时三张排成一行（收藏夹的公开、
- * 非公开收藏各一行，#371），否则竖排。
+ * 旧作收多少：只收新作／最近的作品／全部，下面另有一个张数字段。张数不塞进选项的 label 里，各有各的名称；
+ * 光标进到张数里就选中“最近的作品”。宽窄都是这一份，没有第二份可聚焦的控件。
  */
-export function BacklogCards({
-  name,
+function BacklogField({
   label,
   labels,
   value,
   onChange,
   disabled,
-  inline,
 }: {
-  /** 单选组的名字，同一个对话框里几组不能重。 */
-  name: string;
   label: string;
   labels: BacklogLabels;
   value: Pick<ArtistChoices, "backlog" | "recentCount">;
   onChange: (value: Pick<ArtistChoices, "backlog" | "recentCount">) => void;
   disabled?: boolean;
-  inline?: boolean;
 }) {
   const set = (patch: Partial<Pick<ArtistChoices, "backlog" | "recentCount">>) => onChange({ ...value, ...patch });
   const invalid = value.backlog === "recent" && !backlogOf({ ...initialChoices(""), ...value });
   return (
-    <div className="k-field" role="radiogroup" aria-label={label}>
+    <div className="k-field">
       <span className="k-section-label" aria-hidden="true">
         {label}
       </span>
-      <div className={`k-radio-cards${inline ? " subs-backlog-row" : ""}`}>
-        <label className={`k-radio-card subs-backlog-card${value.backlog === "newOnly" ? " is-on" : ""}`}>
-          <input
-            type="radio"
-            name={name}
-            disabled={disabled}
-            checked={value.backlog === "newOnly"}
-            onChange={() => set({ backlog: "newOnly" })}
-          />
-          <span className="k-radio-title">{labels.newOnly}</span>
-        </label>
-        <label
-          className={`k-radio-card subs-backlog-card subs-recent-card${value.backlog === "recent" ? " is-on" : ""}`}
-        >
-          <input
-            type="radio"
-            name={name}
-            disabled={disabled}
-            checked={value.backlog === "recent"}
-            onChange={() => set({ backlog: "recent" })}
-          />
-          <span className="k-radio-title k-grow">{labels.recent}</span>
-          <span className="k-input is-num" aria-invalid={invalid ? true : undefined}>
-            <input
-              inputMode="numeric"
-              aria-label={labels.recentLabel}
-              disabled={disabled}
-              value={value.recentCount}
-              onFocus={() => set({ backlog: "recent" })}
-              onChange={(e) => set({ backlog: "recent", recentCount: e.target.value.replace(/[^\d]/g, "") })}
-            />
-          </span>
-          <span className="k-field-unit">{labels.recentUnit}</span>
-        </label>
-        <label className={`k-radio-card subs-backlog-card${value.backlog === "all" ? " is-on" : ""}`}>
-          <input
-            type="radio"
-            name={name}
-            disabled={disabled}
-            checked={value.backlog === "all"}
-            onChange={() => set({ backlog: "all" })}
-          />
-          <span className="k-radio-title">{labels.all}</span>
-        </label>
-      </div>
+      <ChoiceGroup
+        label={label}
+        value={value.backlog}
+        disabled={disabled}
+        onChange={(backlog) => set({ backlog })}
+        options={[
+          { value: "newOnly", title: labels.newOnly },
+          { value: "recent", title: labels.recent },
+          { value: "all", title: labels.all },
+        ]}
+      />
+      <label className="k-field-row subs-recent-count">
+        <span className="k-label">{labels.recentLabel}</span>
+        <input
+          className="k-input is-num"
+          inputMode="numeric"
+          aria-label={labels.recentLabel}
+          aria-invalid={invalid || undefined}
+          disabled={disabled}
+          value={value.recentCount}
+          onFocus={() => set({ backlog: "recent" })}
+          onChange={(e) => set({ backlog: "recent", recentCount: e.target.value.replace(/[^\d]/g, "") })}
+        />
+        <span className="k-field-unit">{labels.recentUnit}</span>
+      </label>
     </div>
   );
 }
@@ -268,7 +244,7 @@ export function KindSwitches({
 }
 
 /**
- * 资料库、旧作、漫画与 R-18 几行。`backlogAs` 为 cards 时旧作是三张单选卡片（订阅画师），为空时不显示
+ * 资料库、旧作、漫画与 R-18 几行。`backlogAs` 为 cards 时旧作是一组单选（订阅画师），为空时不显示
  * （订阅设置里不改旧作与资料库）。
  */
 export function ArtistOptionFields({
@@ -297,8 +273,7 @@ export function ArtistOptionFields({
         />
       )}
       {backlogAs === "cards" && (
-        <BacklogCards
-          name="artist-backlog"
+        <BacklogField
           label={t("backlog")}
           value={value}
           onChange={set}

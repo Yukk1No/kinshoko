@@ -1,4 +1,4 @@
-import { ExternalLink, FolderInput, MoreHorizontal, Plus, Sliders } from "kubai-icons-react/line";
+import { ExternalLink, FolderInput, MoreHorizontal, Plus, Sliders, UserMinus, UserPlus } from "kubai-icons-react/line";
 import { useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ArtistDetail } from "../bindings/ArtistDetail";
@@ -244,7 +244,12 @@ function HeroMenu({
             </MenuItem>
           )}
           {following !== null && collapsedFollow && (
-            <MenuCheckboxItem checked={following} disabled={writing} onCheckedChange={onFollow}>
+            <MenuCheckboxItem
+              icon={<UserPlus size={14} strokeWidth={1.75} trigger="parent" />}
+              checked={following}
+              disabled={writing}
+              onCheckedChange={onFollow}
+            >
               {t("browse.follow")}
             </MenuCheckboxItem>
           )}
@@ -277,6 +282,7 @@ function HeroMenu({
           {subscription && <MenuSeparator />}
           {subscription && (
             <MenuItem
+              icon={<UserMinus size={14} strokeWidth={1.75} trigger="parent" />}
               disabled={!!subs?.pending(subscription.id)}
               onClick={() =>
                 void (

@@ -135,7 +135,9 @@ describe("钉图菜单项", () => {
 
   it("被遮蔽的资料库钉图不能复制", () => {
     show(reference);
-    expect(screen.getByRole("menuitem", { name: "复制" }).getAttribute("aria-disabled")).toBe("true");
+    const copy = screen.getByRole("menuitem", { name: "复制" });
+    expect(copy.getAttribute("aria-disabled")).toBe("true");
+    expect(copy.title).toBe("安全模式下不能复制这张图");
   });
 
   it.each([true, false])("安全模式禁止打开被遮蔽的资料库钉图，即使已显示（遮蔽：%s）", (veiled) => {
@@ -235,7 +237,18 @@ describe("钉图菜单项", () => {
 
   it("还没有图库时收藏不可用，并说明原因", () => {
     show({ ...capture, canCollect: false });
-    expect(screen.getByRole("menuitem", { name: "收藏（还没有图库）" }).getAttribute("aria-disabled")).toBe("true");
+    const collect = screen.getByRole("menuitem", { name: "收藏到…" });
+    expect(collect.getAttribute("aria-disabled")).toBe("true");
+    // 名称保持短动作名，原因是悬停提示，也是读屏的描述。
+    expect(collect.title).toBe("还没有图库");
+    expect(screen.queryByRole("menuitem", { name: /还没有图库/ })).toBeNull();
+  });
+
+  it("锁定和其他行一样左边有图标，打勾时勾在行尾", () => {
+    show({ ...capture, locked: true });
+    const lock = screen.getByRole("menuitemcheckbox", { name: "锁定位置与大小", checked: true });
+    expect(lock.querySelector(".k-item-ind > svg")).not.toBeNull();
+    expect(lock.querySelector(".k-item-label ~ .k-item-check")).not.toBeNull();
   });
 
   it("透明度子菜单：当前一档打勾，选中一档改透明度", async () => {

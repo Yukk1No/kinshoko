@@ -1,6 +1,6 @@
 /* 参考组侧栏（#592，design/ui-system/interaction-flows.md“参考组”）：顶上桌面上那组的活动卡片，下面收藏、最近、
    更早三段的切换列表。列表的行、托盘、选中的短条照左栏图库（window-frame-and-sidebar.md“三种行”）；
-   活动卡片是纸里的一块 --bg 画板，已关闭的成员放进卡片里的 --sunken 凹槽（main-window-material.md“纸里的画板”）。
+   活动卡片直接落在侧栏的纸上，不另画框或垫底：和下面的列表隔一道线，卡片里已关闭的成员也只隔一道线。
    字号只用 13 / 12；圆角、高度、时长、曲线都取 tokens.css 的变量。 */
 
 /* 改名（GroupNameForm）：字段名与关闭按钮一行，输入框与“保存”同高 32 并排、间距 8。 */
@@ -55,7 +55,7 @@
   border-bottom: 1px solid var(--line);
 }
 
-/* 纸里的画板：--bg 底、1 px --line 描边、不加投影；卡片内宽决定缩略图几列与“移出已关闭”是否只留图标。 */
+/* 没有自己的框和底，8 px 内边距给滚动区的命中区留位；卡片内宽决定缩略图几列与“移出已关闭”是否只留图标。 */
 .desk-active-card {
   container: desk-card / inline-size;
   display: flex;
@@ -63,9 +63,6 @@
   gap: 8px;
   min-width: 0;
   padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: var(--bg);
 }
 .desk-active-card .group-name-form {
   padding: 0;
@@ -364,20 +361,15 @@
 .desk-repin-all {
   width: 100%;
 }
-/* 凹槽：--sunken 底、0.5 px 线、圆角 8、内边距 6。全部已关闭时不画槽（.is-flat），只留一行区头。 */
+/* 一行区头加成员，不套凹槽；上面有钉着的成员时用一道线隔开。 */
 .desk-shelf {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 6px;
-  border-radius: var(--r-s);
-  background: var(--sunken);
-  box-shadow: inset 0 0 0 0.5px var(--line);
 }
-.desk-shelf.is-flat {
-  padding: 0;
-  background: none;
-  box-shadow: none;
+.desk-card-pinned + .desk-shelf {
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
 }
 /* 区头 24 高：左边折叠（或静态的“已关闭 N”），右边动作组；两者是兄弟，不嵌套按钮。 */
 .desk-shelf-head {

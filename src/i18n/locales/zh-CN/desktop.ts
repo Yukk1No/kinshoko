@@ -26,7 +26,6 @@ export default {
     opacity: "透明度",
     lock: "锁定位置与大小",
     collect: "收藏到…",
-    collectNoLibrary: "收藏（还没有图库）",
     copy: "复制",
     revealVeiled: "显示这张图（安全模式下已遮蔽）",
     openInKinshoko: "在 Kinshoko 中打开",

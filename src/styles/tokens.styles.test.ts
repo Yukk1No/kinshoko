@@ -53,12 +53,6 @@ const RAW_COLOURS: Exemption[] = [
     prop: "stroke",
     reason: "SVG 蒙版里黑色表示挖空，不是界面颜色",
   },
-  {
-    file: "src/pixiv/artist-directory.css",
-    scope: ".pw-dir-mode > button.is-on",
-    prop: "box-shadow",
-    reason: "TODO(#226 C)：两钮分段换成 SegmentedControl，黑影随它删掉",
-  },
 ];
 
 const STACK = "一摞的纸：细边、落影与高光按纸张摆法一层层画，颜色取 --sheet-* 与 --contact";
@@ -112,12 +106,6 @@ const SHADOWS: Exemption[] = [
   },
   { file: "src/shell/seal-fx.css", scope: ".fx-burst", prop: "box-shadow", reason: "切换安全模式时的一次光点动效" },
   { file: "src/shell/topbar.css", scope: ".topbar", prop: "box-shadow", reason: "顶栏的下边线，画在里面不占高度" },
-  {
-    file: "src/pixiv/artist-directory.css",
-    scope: ".pw-dir-mode > button.is-on",
-    prop: "box-shadow",
-    reason: "TODO(#226 C)：两钮分段换成 SegmentedControl，黑影随它删掉",
-  },
 ];
 
 describe("颜色令牌", () => {

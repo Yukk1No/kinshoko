@@ -5,6 +5,7 @@ import {
   Copy,
   Eye,
   ExternalLink,
+  Lock,
   Move,
   PanelRightClose,
   RotateCcw,
@@ -93,16 +94,26 @@ export function PinMenuItems({
           ))}
         </Menu.RadioGroup>
       </MenuSubmenu>
-      <MenuCheckboxItem checked={menu.locked} onCheckedChange={() => act("lock")}>
+      <MenuCheckboxItem icon={icon(Lock)} checked={menu.locked} onCheckedChange={() => act("lock")}>
         {t("lock")}
       </MenuCheckboxItem>
       <MenuSeparator />
       {menu.capture && (
-        <MenuItem icon={icon(BookmarkPlus)} disabled={!menu.canCollect} onClick={() => act("collect")}>
-          {menu.canCollect ? t("collect") : t("collectNoLibrary")}
+        <MenuItem
+          icon={icon(BookmarkPlus)}
+          disabled={!menu.canCollect}
+          reason={menu.canCollect ? undefined : describeCommandError({ code: "noLibrary" })}
+          onClick={() => act("collect")}
+        >
+          {t("collect")}
         </MenuItem>
       )}
-      <MenuItem icon={icon(Copy)} disabled={menu.copyBlocked} onClick={() => act("copy")}>
+      <MenuItem
+        icon={icon(Copy)}
+        disabled={menu.copyBlocked}
+        reason={menu.copyBlocked ? describeCommandError({ code: "pinVeiledNoCopy" }) : undefined}
+        onClick={() => act("copy")}
+      >
         {t("copy")}
       </MenuItem>
       {menu.copyBlocked && !menu.veiled && <MenuTip>{describeCommandError({ code: "pinVeiledNoCopy" })}</MenuTip>}
@@ -112,7 +123,12 @@ export function PinMenuItems({
         </MenuItem>
       )}
       <MenuSeparator />
-      <MenuItem icon={icon(ExternalLink)} disabled={menu.copyBlocked} onClick={() => act("openInKinshoko")}>
+      <MenuItem
+        icon={icon(ExternalLink)}
+        disabled={menu.copyBlocked}
+        reason={menu.copyBlocked ? describeCommandError({ code: "pinVeiledNoOpen" }) : undefined}
+        onClick={() => act("openInKinshoko")}
+      >
         {t("openInKinshoko")}
       </MenuItem>
       {menu.copyBlocked && !menu.veiled && <MenuTip>{describeCommandError({ code: "pinVeiledNoOpen" })}</MenuTip>}

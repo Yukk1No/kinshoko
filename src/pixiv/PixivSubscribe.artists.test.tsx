@@ -46,6 +46,19 @@ describe("统一画师目录", () => {
     expect(card.closest(".is-subscribed")).toBeTruthy();
   });
 
+  it("卡片与列表是一组两段的切换：按下的那段说得出名字，点另一段换样子", async () => {
+    renderHome();
+    const cards = await artistCards();
+    const mode = screen.getByRole("group", { name: "目录样子" });
+    const grid = within(mode).getByRole("button", { name: "卡片" });
+    const list = within(mode).getByRole("button", { name: "列表" });
+    expect([grid, list].map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+    expect(cards.dataset.mode).toBe("grid");
+    fireEvent.click(list);
+    expect([grid, list].map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+    expect(screen.getByRole("listbox", { name: "画师" }).dataset.mode).toBe("list");
+  });
+
   it("目录晚到时，虚拟窗口仍按挂上的名录元素测量", async () => {
     let release = () => {};
     fake.on(
