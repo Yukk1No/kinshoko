@@ -115,7 +115,7 @@
   place-items: center;
   border-radius: var(--r-s);
   background: var(--sunken);
-  box-shadow: var(--well-inset);
+  box-shadow: var(--notice-icon-inset);
   color: var(--ink-2);
 }
 .k-toast[data-tone="alert"] .k-toast-icon,

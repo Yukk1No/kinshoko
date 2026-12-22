@@ -80,3 +80,50 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
     expect(block).not.toMatch(/#[0-9a-f]{3,8}|rgba?\(/i);
   });
 });
+
+/** 同一块规则（连同外面的 @media 等）里写了两次的声明：后一次悄悄盖掉前一次。 */
+function repeatedDeclarations(css: string): string[] {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const found: string[] = [];
+  const open: { name: string; seen: Set<string> }[] = [];
+  let start = 0;
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    if (depth > 0 || !"{};".includes(ch)) continue;
+    const piece = text.slice(start, i).trim().replace(/\s+/g, " ");
+    start = i + 1;
+    if (ch === "{") {
+      open.push({ name: piece, seen: new Set() });
+      continue;
+    }
+    const block = open.at(-1);
+    const prop = /^([\w-]+)\s*:/.exec(piece)?.[1];
+    if (block && prop) {
+      if (block.seen.has(prop)) found.push(`${open.map((b) => b.name).join(" ")} ${prop}`);
+      block.seen.add(prop);
+    }
+    if (ch === "}") open.pop();
+  }
+  return found;
+}
+
+describe("令牌在一块里只写一次", () => {
+  it("tokens.css 没有同名令牌盖掉前一个", () => {
+    expect(repeatedDeclarations(tokens)).toEqual([]);
+  });
+
+  it("输入槽是四层，通知图标的凹槽另有名字", () => {
+    const root = cssRule(tokens.replace(/\/\*[\s\S]*?\*\//g, ""), ":root");
+    expect(root["--well-inset"].match(/light-dark\(/g)).toHaveLength(4);
+    expect(root["--notice-icon-inset"].match(/light-dark\(/g)).toHaveLength(2);
+  });
+
+  it("扫描认得出重复，也分得清不同的块", () => {
+    expect(repeatedDeclarations(":root { --a: 1; --b: rgba(0; 0); --a: 2; }")).toEqual([":root --a"]);
+    expect(repeatedDeclarations(":root { --a: 1; /* --a: 2; */ } @media (x: y) { :root { --a: 3; } }")).toEqual([]);
+    expect(repeatedDeclarations("@media print { .a { color: red; color: blue } }")).toEqual(["@media print .a color"]);
+  });
+});
