@@ -28,7 +28,7 @@
 - WebView2 Runtime（evergreen）。Windows 11 自带。前端基线为 Chromium 131，见 `AGENTS.md` 的 “Runtime baseline”。
 - Python 3：用于 pre-commit 钩子和 `scripts/probe/` 下的探测脚本。
 
-克隆后启用仓库的 git 钩子（pre-commit 拦截超过 5,000 token 的暂存文件；pre-push 跑 `cargo fmt --check` 和 `npm run typecheck`，约 10 秒）：
+克隆后启用仓库的 git 钩子（pre-commit 拦截超过 10,000 token 的暂存文件；pre-push 跑 `cargo fmt --check` 和 `npm run typecheck`，约 10 秒）：
 
 ```sh
 git config core.hooksPath .githooks
@@ -71,7 +71,7 @@ src/、scripts/、e2e/ 下的文件和 biome.json 一律按 LF 换行检出（�
 | `crates/kinshoko-core/` | 领域核心 crate，不依赖 Tauri。领域逻辑都放这里，测试在它的对外接口上用临时目录里的真 SQLite 与真文件。 |
 | `crates/kinshoko-tagger/` | 打标子进程：ONNX Runtime + DirectML 推理，没有独显时走 CPU。 |
 | `src-tauri/` | Tauri 2 应用壳（crate `kinshoko`）。命令层只做转发、类型转换和事件推送。 |
-| `src/` | React 19＋TS＋Vite 前端；`src/ipc.ts` 是调用 Tauri 命令的唯一入口。`src/` 根目录只放入口与启动相关的文件，功能代码进各自的文件夹。 |
+| `src/` | React 19＋TS＋Vite 前端；调用 Tauri 命令只经过 `src/ipc.ts` 与 `src/ipc/` 里的模块。`src/` 根目录只放入口与启动相关的文件，功能代码进各自的文件夹。 |
 | `src/bindings/` | ts-rs 从核心 crate 生成的前后端契约类型，**不要手改**，生成后提交。 |
 | `e2e/` | Tauri WebDriver 冒烟测试（建库、导入、浏览、重开），只用 Node 自带模块。 |
 | `tools/` | 自带依赖或锁文件的独立工具（探针、内置表格的生成器），不在 Cargo 工作区内。 |

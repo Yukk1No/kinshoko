@@ -23,3 +23,8 @@ __pycache__/
 # Kubai Icons skill: licence allows unmodified sharing only, installed by scripts/kubai-skill.mjs
 .claude/skills/kubai-icons/
 .agents/skills/kubai-icons/
+
+# Claude Code: one person's own settings and notes, and its worktrees
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md
