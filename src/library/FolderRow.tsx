@@ -143,7 +143,6 @@ export function FolderRow({
           <MenuItem icon={<Pencil size={14} trigger="parent" strokeWidth={1.75} />} kbd="F2" onClick={onRename}>
             {t("folders.rename")}
           </MenuItem>
-          <MenuSeparator />
           <MenuItem
             icon={<FolderUp size={14} trigger="parent" strokeWidth={1.75} />}
             disabled={depth === 0}

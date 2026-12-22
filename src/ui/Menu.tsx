@@ -204,23 +204,29 @@ export function MenuPopup({
   );
 }
 
-/** One menu row: leading icon aligned in an 18 px column, optional shortcut hint, danger rows in red. */
+/**
+ * One menu row: leading icon in a 20 px column, optional shortcut as plain quiet text, danger rows in red.
+ * A disabled row says why only on hover (`reason`), never as a sentence that widens the menu.
+ */
 export function MenuItem({
   icon,
   children,
   kbd,
   danger,
+  reason,
   className = "",
   ...props
 }: ComponentProps<typeof BaseMenu.Item> & {
   icon?: ReactNode;
   kbd?: string;
   danger?: boolean;
+  reason?: string;
 }) {
   const row = useRow("plain");
   return (
     <BaseMenu.Item
       data-kubai-trigger=""
+      title={reason}
       {...props}
       {...row.props}
       className={`k-item${danger ? " is-danger" : ""} ${className}`}
@@ -255,14 +261,23 @@ export function MenuRadioItem({
   );
 }
 
-/** A checkbox row (“锁定位置与大小”) with a check in the leading column. */
+/**
+ * A checkbox row (“锁定位置与大小”). Without `icon` the check sits in the leading column; with one (rows in a menu
+ * whose other rows carry icons) the icon keeps the column and the check moves to the trailing side.
+ */
 export function MenuCheckboxItem({
   children,
   kbd,
+  icon,
   className = "",
   ...props
-}: ComponentProps<typeof BaseMenu.CheckboxItem> & { kbd?: string }) {
+}: ComponentProps<typeof BaseMenu.CheckboxItem> & { kbd?: string; icon?: ReactNode }) {
   const row = useRow("plain");
+  const check = (
+    <BaseMenu.CheckboxItemIndicator className={icon ? "k-item-check" : undefined}>
+      <Check size={14} trigger="parent" strokeWidth={1.75} />
+    </BaseMenu.CheckboxItemIndicator>
+  );
   return (
     <BaseMenu.CheckboxItem
       closeOnClick
@@ -272,11 +287,10 @@ export function MenuCheckboxItem({
       className={`k-item ${className}`}
     >
       <span className="k-item-ind" aria-hidden="true">
-        <BaseMenu.CheckboxItemIndicator>
-          <Check size={14} trigger="parent" strokeWidth={1.75} />
-        </BaseMenu.CheckboxItemIndicator>
+        {icon ?? check}
       </span>
       <span className="k-item-label">{children}</span>
+      {icon && check}
       {kbd && <kbd className="k-kbd">{kbd}</kbd>}
     </BaseMenu.CheckboxItem>
   );

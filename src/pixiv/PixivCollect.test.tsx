@@ -6,6 +6,7 @@ import type { PixivWork } from "../bindings/PixivWork";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { inspectWork, openPanelMenu, panelAction } from "../test/pixiv";
 import { chooseOption } from "../test/select";
+import { pickOption } from "../test/picker";
 import { ToastProvider } from "../ui/Toast";
 import { invalidateCollected } from "./collectedLedger";
 import { useCollect } from "./useCollect";
@@ -79,7 +80,7 @@ describe("应用内浏览的收图", () => {
     expect(within(more).getByRole("menuitem", { name: "再收一次" })).toBeTruthy();
     fireEvent.click(within(more).getByRole("menuitem", { name: "收到别处…" }));
     const dialog = await screen.findByRole("dialog", { name: "收进哪里" });
-    await chooseOption(within(dialog).getByRole("combobox", { name: "文件夹" }), /人体/);
+    await pickOption(within(dialog).getByRole("combobox", { name: "文件夹" }), "人体");
     fireEvent.click(within(dialog).getByRole("button", { name: "收进图库" }));
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
     const call = db.fake.calls("subscription_collect")[0].args;

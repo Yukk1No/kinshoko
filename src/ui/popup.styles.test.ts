@@ -28,15 +28,15 @@ describe("浮层与悬停提示只有一套表面", () => {
   const popup = rule(".k-popup");
   const menu = cssRule(menuCss, ".k-popup[data-k-level]");
 
-  it("菜单、下拉、气泡共用 12 圆角、6 内边距、细线与 13 px 字", () => {
+  it("菜单、下拉、气泡共用 12 圆角、6 内边距、精密外轮廓与 13 px 字", () => {
     expect(popup).toMatchObject({
       padding: "6px",
-      border: "1px solid var(--line)",
+      border: "1px solid var(--pop-edge)",
       "border-radius": "var(--r)",
       background: "var(--surface)",
       color: "var(--ink)",
       "font-size": "13px",
-      "box-shadow": "var(--shadow-pop)",
+      "box-shadow": "var(--shadow-float)",
       "backdrop-filter": "var(--popup-blur)",
     });
     for (const key of surfaceKeys) {

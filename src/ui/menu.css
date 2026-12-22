@@ -70,6 +70,17 @@
 [data-k-level] .k-item.is-danger .k-item-ind {
   color: var(--danger);
 }
+/* 危险项悬停：极浅暖红底 */
+[data-k-level][data-k-input="pointer"] .k-item.is-danger[data-k-hover],
+[data-k-level][data-k-input="keyboard"] .k-item.is-danger[data-highlighted] {
+  background: var(--danger-soft);
+}
+/* 带图标的勾选行：勾落在行尾，强调色 */
+[data-k-level] .k-item-check {
+  display: inline-flex;
+  flex: none;
+  color: var(--accent-strong);
+}
 /* highlight comes from cascade state, not :hover and not Base UI's pointer-following data-highlighted:
    rows the pointer crosses inside the safe zone stay dark */
 [data-k-level] .k-item[data-highlighted] {
@@ -86,8 +97,12 @@
   color: var(--ink-2);
   font-weight: 400;
 }
+/* 三列扫描标尺：左槽固定 20 px（图标或勾），中列单行主文案，右槽弱化的快捷键或读数 */
 [data-k-level] .k-item-ind {
-  width: 18px;
+  display: inline-flex;
+  flex: none;
+  justify-content: center;
+  width: 20px;
   color: var(--ink-3);
   transition: color var(--menu-theme-fade);
 }
@@ -106,13 +121,14 @@
   color: var(--ink-3);
   transition: color var(--menu-theme-fade);
 }
+/* 分组线极淡、两端内缩 */
 [data-k-level] .k-sep {
   flex: none;
   margin: 0 8px;
-  background: var(--line);
+  background: var(--paper-rule);
 }
 [data-k-level] .k-section-label.is-menu {
-  padding: 4px 8px 0 34px;
+  padding: 4px 8px 0 36px;
 }
 
 /* a folder row's icon opens while its submenu is open: the two glyphs share their structure, so the paths morph */

@@ -215,7 +215,7 @@ export function dialogParts(dialog: HTMLElement) {
   const inside = within(dialog);
   return {
     name: inside.getByRole<HTMLInputElement>("textbox", { name: "名称" }),
-    place: inside.getByRole("combobox", { name: "放在" }),
+    place: inside.getByRole("button", { name: "放在" }),
     conditions: inside.getByRole<HTMLInputElement>("combobox", { name: "条件" }),
     confirm: inside.getByRole<HTMLButtonElement>("button", { name: /^(新建|保存)$/ }),
     cancel: inside.getByRole<HTMLButtonElement>("button", { name: "取消" }),
@@ -229,6 +229,7 @@ export function dialogParts(dialog: HTMLElement) {
   };
 }
 export const newDialog = () => screen.findByRole("dialog", { name: "新建智能文件夹" });
+export const saveDialog = () => screen.findByRole("dialog", { name: "存为智能文件夹" });
 export const editDialog = () => screen.findByRole("dialog", { name: "编辑条件" });
 
 /** 查找框里写一个词，点张数，选“存为智能文件夹…”；`library` 是在全部图片里挑第几个图库。 */
@@ -241,5 +242,5 @@ export async function saveAsDialog(fake: SmartApp, library?: number) {
     fireEvent.click(await screen.findByRole("menuitem", { name: "存为智能文件夹" }));
     fireEvent.click((await screen.findAllByRole("menuitem", { name: "甲库" }))[library] as HTMLElement);
   }
-  return newDialog();
+  return saveDialog();
 }

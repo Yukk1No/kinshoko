@@ -14,6 +14,7 @@ import {
   Images,
   Layers,
   Maximize,
+  PanelRight,
   Pin,
   RotateCcw,
   ShieldCheck,
@@ -216,7 +217,7 @@ function Organize({
           </MenuItem>
         ))}
         <MenuSeparator />
-        <MenuItem icon={icon(RotateCcw)} onClick={() => actions.edit(cards, [{ kind: "revertRating" }], false)}>
+        <MenuItem onClick={() => actions.edit(cards, [{ kind: "revertRating" }], false)}>
           {t("menu.revertRating")}
         </MenuItem>
       </MenuSubmenu>
@@ -248,13 +249,11 @@ export function WallMenu({
   stackSets?: { on: boolean; toggle: () => void };
 }) {
   const { t } = useTranslation(["wall", "common", "viewer"]);
+  // 详情面板一项不另起一组：跟在“查看管理”那组的末尾，免得一条线夹着它成孤岛。
   const inspector = onToggleInspector && (
-    <>
-      <MenuSeparator />
-      <MenuCheckboxItem checked={inspectorOpen} onCheckedChange={onToggleInspector} kbd="I">
-        {t("viewer:menu.inspector")}
-      </MenuCheckboxItem>
-    </>
+    <MenuCheckboxItem icon={icon(PanelRight)} checked={inspectorOpen} onCheckedChange={onToggleInspector} kbd="I">
+      {t("viewer:menu.inspector")}
+    </MenuCheckboxItem>
   );
   if (target.kind === "blank") {
     // 回收站里不能发起新的导入（ADR-0016）。
@@ -289,11 +288,16 @@ export function WallMenu({
           </Menu.RadioGroup>
         </MenuSubmenu>
         {stackSets && (
-          <MenuCheckboxItem checked={stackSets.on} onCheckedChange={stackSets.toggle}>
+          <MenuCheckboxItem icon={icon(Layers)} checked={stackSets.on} onCheckedChange={stackSets.toggle}>
             {t("menu.stackSets")}
           </MenuCheckboxItem>
         )}
-        {inspector}
+        {inspector && (
+          <>
+            <MenuSeparator />
+            {inspector}
+          </>
+        )}
       </>
     );
   }
@@ -355,9 +359,8 @@ export function WallMenu({
       <MenuItem icon={icon(Pin)} kbd="P" onClick={() => actions.pin(cards, point)}>
         {t("menu.pinCount", { count })}
       </MenuItem>
-      <MenuItem icon={icon(Copy)} disabled className="has-meta">
+      <MenuItem icon={icon(Copy)} disabled reason={t("menu.copyOneOnly")}>
         {t("menu.copyMany")}
-        <span className="k-item-meta">{t("menu.copyOneOnly")}</span>
       </MenuItem>
       <MenuSeparator />
       <Organize cards={cards} actions={actions} scope={scope} single={false} point={point} />

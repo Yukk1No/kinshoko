@@ -1,0 +1,193 @@
+import { describe, expect, it } from "vitest";
+import menuCss from "./menu.css?raw";
+import uiCss from "./ui.css?raw";
+import paperCss from "./paper-controls.css?raw";
+import tokensCss from "../styles/tokens.css?raw";
+import menuSource from "./Menu.tsx?raw";
+import pickerSource from "./PickerPopover.tsx?raw";
+import segmentedSource from "./SegmentedControl.tsx?raw";
+import smartDialog from "../library/SmartFolderDialog.tsx?raw";
+import smartOutcome from "../library/SmartFolderOutcome.tsx?raw";
+import saveDestination from "../library/SaveDestination.tsx?raw";
+import saveFolderField from "../library/SaveFolderField.tsx?raw";
+import selectionFolderPicker from "../library/SelectionFolderPicker.tsx?raw";
+import { cssRule } from "./cssRule";
+
+// 向导弹窗与多选项弹出菜单的系统规范（design/ui-system/components.md「菜单」「选择浮层」「分段控件」，
+// interface-text-rules.md）：能机器判断的几条写成检查，防止退回去。
+const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
+const locales = import.meta.glob<string>("../i18n/locales/zh-CN/**/*.ts", {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+const code = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+const px = (name: string) => Number(new RegExp(`${name}:\\s*(\\d+)px`).exec(tokensCss)?.[1]);
+
+describe("右键菜单永不滚动", () => {
+  it("菜单浮层与菜单列表不写 overflow 为 auto / scroll，也不套滚动区", () => {
+    const found: string[] = [];
+    for (const [path, css] of Object.entries(sheets)) {
+      for (const [, selector, body] of code(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+        if (!/\[data-k-level\]|\.k-menu-list/.test(selector)) continue;
+        if (/overflow(?:-y)?:\s*(?:auto|scroll)/.test(body)) found.push(`${path} ${selector.trim()}`);
+      }
+    }
+    expect(found).toEqual([]);
+    expect(menuSource).not.toMatch(/ScrollArea/);
+  });
+
+  it("滚轮在菜单上被拦下，不带动背景", () => {
+    expect(menuSource).toMatch(/addEventListener\("wheel", blockMenuWheel, \{ passive: false \}\)/);
+  });
+});
+
+describe("菜单的三列扫描标尺", () => {
+  it("左槽固定 20 px", () => {
+    expect(cssRule(menuCss, "[data-k-level] .k-item-ind")).toMatchObject({ width: "20px", flex: "none" });
+  });
+
+  it("快捷键是柔和的纯文字：不画描边方框、不加底色", () => {
+    const kbd = cssRule(uiCss, ".k-kbd");
+    expect(kbd["box-shadow"]).toBeUndefined();
+    expect(kbd["border-radius"]).toBeUndefined();
+    expect(kbd.border ?? "0").toBe("0");
+    expect(kbd.background ?? "none").toBe("none");
+    expect(kbd.color).toBe("var(--ink-2)");
+    expect(cssRule(menuCss, "[data-k-level] .k-kbd")["box-shadow"]).toBeUndefined();
+  });
+
+  it("禁用项的原因只放悬停提示，不在行尾写长句", () => {
+    expect(menuSource).toMatch(/title=\{reason\}/);
+    const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.tsx"], {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    });
+    const offenders = Object.entries(sources)
+      .filter(([, source]) => /<MenuItem[^>]*\bdisabled\b[^>]*>[\s\S]{0,200}?className="k-item-meta"/.test(source))
+      .map(([path]) => path);
+    expect(offenders).toEqual([]);
+  });
+
+  it("危险项悬停是极浅暖红底", () => {
+    const selector =
+      '[data-k-level][data-k-input="pointer"] .k-item.is-danger[data-k-hover],\n[data-k-level][data-k-input="keyboard"] .k-item.is-danger[data-highlighted]';
+    expect(cssRule(menuCss, selector).background).toBe("var(--danger-soft)");
+  });
+});
+
+describe("选择浮层", () => {
+  const picker = cssRule(paperCss, ".k-popup.k-picker");
+
+  it("限高 min(360px, 60vh)，四边离窗口至少 12 px，宽 220–272", () => {
+    expect(picker["max-height"]).toMatch(/^min\(360px, 60vh/);
+    expect(picker.width).toBe("clamp(220px, var(--anchor-width, 0px), 272px)");
+    expect(pickerSource).toMatch(/collisionPadding=\{12\}/);
+  });
+
+  it("同心圆角：外 12、内边距 5、行 7", () => {
+    expect(picker.padding).toBe("var(--picker-pad)");
+    expect(cssRule(paperCss, ".k-picker-row")["border-radius"]).toBe("var(--r-ctl-in)");
+    expect(px("--r") - px("--picker-pad")).toBe(px("--r-ctl-in"));
+  });
+
+  it("名单在滚动区里，查找框与注脚不跟着滚；满 8 项自动出现查找框", () => {
+    expect(pickerSource).toMatch(/<ScrollArea lane="menu" className="k-picker-scroll">/);
+    expect(pickerSource).toMatch(/PICKER_SEARCH_FROM = 8/);
+    expect(pickerSource).toMatch(/escapeKey\(event\)/);
+  });
+
+  it("树形缩进每层 16 px，配竖向引导线；张数右对齐等宽", () => {
+    expect(cssRule(paperCss, ".k-picker-icon")["margin-left"]).toBe("calc(var(--depth, 0) * 16px)");
+    expect(cssRule(paperCss, ".k-picker-row::before").background).toContain("var(--tree-guide)");
+    expect(cssRule(paperCss, ".k-picker-count")).toMatchObject({
+      "margin-left": "auto",
+      "font-variant-numeric": "tabular-nums",
+    });
+  });
+});
+
+describe("分段滑块", () => {
+  it("纸感档：无框底槽 10、内边距 3、滑块 7（同心），滑块浮起", () => {
+    expect(cssRule(paperCss, ".k-seg.is-paper")).toMatchObject({
+      padding: "3px",
+      "border-radius": "var(--r-ctl)",
+      background: "var(--seg-track)",
+      "box-shadow": "none",
+    });
+    expect(px("--r-ctl") - 3).toBe(px("--r-ctl-in"));
+    expect(cssRule(paperCss, ".k-seg.is-paper > .k-seg-thumb")["box-shadow"]).toBe("var(--seg-lift)");
+    expect(cssRule(paperCss, ".k-seg-count")["font-variant-numeric"]).toBe("tabular-nums");
+  });
+
+  it("语义是单选组，方向键在段间换选", () => {
+    expect(segmentedSource).toMatch(/from "@base-ui\/react\/radio-group"/);
+  });
+});
+
+describe("弹窗里不用孤零零的单选", () => {
+  it("智能文件夹对话框的收图范围不用单选卡片，也不和下拉框同时控制一个字段", () => {
+    for (const source of [smartDialog, smartOutcome]) {
+      expect(source).not.toMatch(/k-radio-card|type="radio"/);
+      expect(source).not.toMatch(/<Select\b/);
+    }
+    // 只有一个选项时是一枚下拉胶囊；有一个能并排的具体范围时才是两格分段。
+    expect(smartDialog).toMatch(/segment \? \(/);
+  });
+
+  it("挑文件夹（保存位置、加入文件夹）走选择浮层，不用下拉", () => {
+    for (const source of [saveFolderField, selectionFolderPicker]) expect(source).toMatch(/<PickerPopover\b/);
+    // 保存位置里只剩“图库”一个下拉；文件夹是 SaveFolderField。
+    expect(saveDestination.match(/<Select\b/g)).toHaveLength(1);
+    expect(saveDestination).toMatch(/<SaveFolderField\b/);
+  });
+});
+
+// 左对齐的行首不放全角左引号：它让一行看起来往里缩了半个字（interface-text-rules.md）。
+// 下面是存量，多是悬停提示、读屏名称与芯片（芯片自带外框，引号不会显得内缩）；新加的界面文字不能再这样开头。
+const LEADING_QUOTE_KNOWN = new Set([
+  "backup.ts missed",
+  "backup.ts missedNever",
+  "backup.ts unavailable",
+  "backup.ts noneReadable",
+  "backup.ts skippedName",
+  "common.ts libraryFailure",
+  "errors/domain.ts libraryName",
+  "library.ts stillAll",
+  "search.ts quoted",
+  "subscriptions.ts quoted",
+  "subscriptions.ts placesIn",
+  "subscriptions.ts placesInMore_other",
+  "tags.ts aliasesLabel",
+  "tags.ts label",
+  "tagSettings.ts externalLabel",
+  "tagSettings.ts displayName",
+  "tagSettings.ts newAlias",
+  "tagSettings.ts sourceLang",
+  "wall.ts libraryUnavailable_other",
+  "workspace.ts name",
+]);
+
+describe("行首不放全角左引号", () => {
+  it("中文界面文字不以「或“开头（存量除外）", () => {
+    const found: string[] = [];
+    for (const [path, source] of Object.entries(locales)) {
+      const file = path.replace("../i18n/locales/zh-CN/", "");
+      for (const [, key, value] of source.matchAll(/\b(\w+):\s*"((?:[^"\\\n]|\\.)*)"/g)) {
+        if (/^[「“]/.test(value) && !LEADING_QUOTE_KNOWN.has(`${file} ${key}`)) found.push(`${file} ${key}: ${value}`);
+      }
+    }
+    expect(found).toEqual([]);
+  });
+
+  it("存量名单里没有已经改掉的条目", () => {
+    const present = new Set<string>();
+    for (const [path, source] of Object.entries(locales)) {
+      const file = path.replace("../i18n/locales/zh-CN/", "");
+      for (const [, key, value] of source.matchAll(/\b(\w+):\s*"((?:[^"\\\n]|\\.)*)"/g))
+        if (/^[「“]/.test(value)) present.add(`${file} ${key}`);
+    }
+    expect([...LEADING_QUOTE_KNOWN].filter((entry) => !present.has(entry))).toEqual([]);
+  });
+});

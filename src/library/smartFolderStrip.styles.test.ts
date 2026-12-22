@@ -17,9 +17,9 @@ const declarations = (selector: string) =>
   );
 
 describe("查找框里的智能文件夹", () => {
-  it("范围选择器给「从哪找图」留足一行和间距", () => {
-    expect(declarations(".scope-heading > .k-section-label").get("flex")).toBe("none");
-    expect(declarations(".scope-heading").get("gap")).toBe("8px");
+  it("收图范围的眉栏给名称留足一行和间距", () => {
+    expect(declarations(".smart-folder-scope > .k-section-label").get("flex")).toBe("none");
+    expect(declarations(".smart-folder-scope").get("gap")).toBe("8px");
   });
 
   it("条件条最多占查找框四成，放不下的条件块在末尾省略，条件块是浅色、不能删的", () => {

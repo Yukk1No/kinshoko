@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Folder, Library } from "kubai-icons-react/line";
+import { Library } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
 import type { SaveDestination } from "../bindings/SaveDestination";
@@ -23,6 +23,7 @@ import { DialogShell } from "../ui/DialogShell";
 import { Select } from "../ui/Select";
 import { errorText } from "../ipc/commandError";
 import { Tip } from "../ui/Tip";
+import { SaveFolderField } from "./SaveFolderField";
 
 type SaveContext = {
   providers: WorkspaceDirectory[];
@@ -193,19 +194,12 @@ export function SaveDestinationPicker({
         </div>
         <div className="k-field">
           <span className="k-section-label">{t("folder")}</span>
-          <Select
-            label={t("folder")}
-            icon={<Folder size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
-            value={value?.folderId ?? ""}
+          <SaveFolderField
+            folderId={value?.folderId ?? null}
+            folders={provider?.sidebar?.folders ?? []}
+            paths={folders}
             disabled={disabled || !provider || !!provider.registration.unavailable}
-            onChange={(id) => value && onChange({ ...value, folderId: id || null })}
-            options={[
-              { value: "", label: t("unassigned") },
-              ...(value?.folderId && !folders.some((f) => f.id === value.folderId)
-                ? [{ value: value.folderId, label: t("folderGone"), disabled: true }]
-                : []),
-              ...folders.map((folder) => ({ value: folder.id, label: folder.path })),
-            ]}
+            onChange={(folderId) => value && onChange({ ...value, folderId })}
           />
         </div>
       </div>

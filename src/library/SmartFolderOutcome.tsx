@@ -1,5 +1,6 @@
-// 智能文件夹对话框的下半部分：还没写条件时是这个范围里的常见标签，写了以后是现在有哪些图、以后会怎样。
+// 智能文件夹对话框的下半部分：还没写条件时是这个范围里的常用标签，写了以后是一行状态（现在几张、以后怎样）加一排图。
 import { useMemo, useRef } from "react";
+import { InboxArrowDown } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { Condition } from "../bindings/Condition";
 import type { ConditionTree } from "../bindings/ConditionTree";
@@ -22,6 +23,11 @@ import { useTaggingStatus } from "../tagging/useTaggingStatus";
 import { cardThumbnail } from "../wall/thumbnailTier";
 
 const NO_CONDITIONS: ConditionTree = { conditions: [] };
+/** 预览一排最多几格；超出时末格写“+N”。 */
+const GALLERY = 6;
+
+/** 收图范围是哪一种、叫什么：常用标签的标题与自动收图那一句按它说。 */
+export type OutcomeRange = { kind: "library" | "folder" | "smartFolder"; name: string };
 /** 一张也没有时最多试着去掉几个条件。 */
 const MOST_REMOVALS = 6;
 
@@ -99,13 +105,13 @@ function Removals({
   if (!failures.includes(told.current)) told.current = failures[0] ?? null;
   useMirrorErrorReport(told.current, onError);
   return (
-    <div className="smart-folder-removals">
+    <>
       {found.map(({ value }, at) => {
         const condition = input.conditions[at];
         if (!value?.total || !condition) return null;
         const name = conditionName(condition, tree.conditions[at]);
         return (
-          <button key={keys[at]} type="button" className="k-btn" onClick={() => onRemove(at)}>
+          <button key={keys[at]} type="button" className="k-btn is-quiet is-sm" onClick={() => onRemove(at)}>
             <span className="k-label">
               {name === null
                 ? t("withoutNth", { nth: at + 1, count: value.total })
@@ -114,14 +120,14 @@ function Removals({
           </button>
         );
       })}
-    </div>
+    </>
   );
 }
 
 /** 还没写条件：这个范围里常见的标签，看着图挑。没有标签、或读不到时不列；读不到的原因另说一次。 */
 function CommonTags({
   scope,
-  rangeName,
+  range,
   exact,
   safe,
   generation,
@@ -130,7 +136,7 @@ function CommonTags({
   onError,
 }: {
   scope: WorkspaceScope;
-  rangeName: string;
+  range: OutcomeRange;
   exact: boolean;
   safe: boolean;
   generation: number;
@@ -145,7 +151,10 @@ function CommonTags({
   if (error || !tags?.length) return <section className="smart-folder-outcome" data-none={tags ? "" : undefined} />;
   return (
     <section className="smart-folder-outcome">
-      <h3 className="k-section-label">{t("common", { place: rangeName })}</h3>
+      <h3 className="k-section-label smart-folder-heading">
+        {range.kind === "library" ? t("commonWhole") : t("commonIn", { name: range.name })}
+        {range.kind === "folder" && <span className="smart-folder-heading-note">{t("children")}</span>}
+      </h3>
       <ul className="smart-folder-tags">
         {tags.map(({ tag, count, cards }) => (
           <li key={tag.id}>
@@ -165,11 +174,42 @@ function CommonTags({
   );
 }
 
+/** 局部范围一张也没有：整个图库里有几张。有的时候给一个切过去的按钮；也是 0 张时不出现，读不到时说一次原因。 */
+function Rescue({
+  scope,
+  tree,
+  safe,
+  generation,
+  onUse,
+  onError,
+}: {
+  scope: WorkspaceScope;
+  tree: ConditionTree;
+  safe: boolean;
+  generation: number;
+  onUse: () => void;
+  onError: (error: unknown) => void;
+}) {
+  const { t } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
+  const { value, error } = useBackendMirror(
+    smartFolderPreviewMirror,
+    smartFolderPreviewKey(scope, tree, safe, generation),
+  );
+  useMirrorErrorReport(error, onError, isLensChanged);
+  if (error || !value?.total) return null;
+  return (
+    <button type="button" className="k-btn is-sm smart-folder-rescue" onClick={onUse}>
+      <span className="k-label">{t("rescue", { count: value.total })}</span>
+    </button>
+  );
+}
+
 export function SmartFolderOutcome({
   libraryId,
   scope,
   generation,
-  rangeName,
+  range,
+  whole,
   input,
   tree,
   saved,
@@ -182,7 +222,9 @@ export function SmartFolderOutcome({
   libraryId: string;
   scope: WorkspaceScope;
   generation: number;
-  rangeName: string;
+  range: OutcomeRange;
+  /** 范围不是整个图库时：整个图库的浏览范围与切过去的动作，0 张时用来救场。 */
+  whole: { scope: WorkspaceScope; use: () => void } | null;
   input: SearchInput;
   /** 现在的条件解析成的条件树。 */
   tree: MirrorSnapshot<ConditionTree>;
@@ -192,7 +234,7 @@ export function SmartFolderOutcome({
   open: boolean;
   onTag: (id: string) => void;
   onRemove: (condition: number) => void;
-  /** 常见标签、去掉条件后的张数读取失败；条件和预览的读取失败写在预览的位置。 */
+  /** 常用标签、去掉条件后的张数读取失败；条件和预览的读取失败写在预览的位置。 */
   onError: (error: unknown) => void;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
@@ -214,7 +256,7 @@ export function SmartFolderOutcome({
     return (
       <CommonTags
         scope={scope}
-        rangeName={rangeName}
+        range={range}
         exact={input.exact}
         safe={safe}
         generation={generation}
@@ -229,53 +271,76 @@ export function SmartFolderOutcome({
   const failure =
     [tree.error, preview.error, saved && before.error].find((e) => e !== null && !isLensChanged(e)) ?? null;
   const remaining = tagging?.state === "running" ? tagging.remaining : 0;
+  const auto =
+    range.kind === "library"
+      ? t("autoWhole")
+      : t(range.kind === "folder" ? "autoFolder" : "autoSmart", { name: range.name });
+  // 一排最多 GALLERY 格；还有更多时末格盖一层“+N”。
+  const total = count ?? cards.length;
+  const shown = cards.slice(0, GALLERY);
+  const more = total > shown.length ? total - (shown.length - 1) : 0;
   return (
     <section className="smart-folder-outcome" aria-busy={count === undefined && failure === null}>
-      <dl className="smart-folder-facts">
-        <div>
-          <dt className="k-section-label">{t("now")}</dt>
-          <dd role="status">
-            {failure
-              ? t("unreadable")
-              : count === 0
-                ? t("zero")
-                : count === undefined
-                  ? t("nowLoading", { place: rangeName })
-                  : changed
-                    ? t("nowChange", { place: rangeName, before: before.value!.total, count })
-                    : t("nowCount", { place: rangeName, count })}
-          </dd>
-          {remaining > 0 && (
-            <dd className="k-description smart-folder-fact-more">{t("tagging", { count: remaining })}</dd>
-          )}
-        </div>
-        <div>
-          <dt className="k-section-label">{t("later")}</dt>
-          <dd>{t("laterAdded", { place: rangeName })}</dd>
-        </div>
-      </dl>
+      <div className="smart-folder-status">
+        <span className="smart-folder-count" role="status">
+          {failure
+            ? t("unreadable")
+            : count === 0
+              ? whole
+                ? t("emptyHere")
+                : t("emptyAll")
+              : count === undefined
+                ? t("matchLoading")
+                : changed
+                  ? t("matchChange", { before: before.value!.total, count })
+                  : t("match", { count })}
+        </span>
+        {count !== 0 && (
+          <span className="k-description smart-folder-auto">
+            <InboxArrowDown size={14} strokeWidth={1.75} trigger="none" aria-hidden="true" />
+            {auto}
+          </span>
+        )}
+      </div>
+      {remaining > 0 && <p className="k-description">{t("tagging", { count: remaining })}</p>}
       {failure !== null && (
         <p className="k-error-text" role="alert">
           {t("readFailed", { error: errorText(failure) })}
         </p>
       )}
       {count === 0 ? (
-        input.conditions.length > 1 &&
-        tree.value !== null && (
-          <Removals
-            scope={scope}
-            tree={tree.value}
-            input={input}
-            safe={safe}
-            generation={generation}
-            onRemove={onRemove}
-            onError={onError}
-          />
-        )
+        <div className="smart-folder-removals">
+          {whole && tree.value !== null && (
+            <Rescue
+              scope={whole.scope}
+              tree={tree.value}
+              safe={safe}
+              generation={generation}
+              onUse={whole.use}
+              onError={onError}
+            />
+          )}
+          {input.conditions.length > 1 && tree.value !== null && (
+            <Removals
+              scope={scope}
+              tree={tree.value}
+              input={input}
+              safe={safe}
+              generation={generation}
+              onRemove={onRemove}
+              onError={onError}
+            />
+          )}
+        </div>
       ) : (
         <div className="smart-folder-cards" aria-hidden="true">
-          {cards.map((card) => (
-            <Thumb key={card.id} card={card} px={192} />
+          {shown.map((card, at) => (
+            <span key={card.id} className="smart-folder-card">
+              <Thumb card={card} px={192} />
+              {more > 0 && at === shown.length - 1 && (
+                <span className="smart-folder-more">{t("moreCards", { count: more })}</span>
+              )}
+            </span>
           ))}
         </div>
       )}
