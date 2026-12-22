@@ -62,6 +62,9 @@ describe("打开新建智能文件夹的对话框", () => {
     render(<App />);
     const dialog = await newInPeople();
     expect(within(dialog).getByRole<HTMLInputElement>("radio", { name: /整个图库/ }).checked).toBe(true);
+    const cards = within(within(dialog).getByRole("radiogroup"));
+    expect((await cards.findByText("仅「人物」内")).classList.contains("k-name")).toBe(true);
+    expect(cards.getByText("整个图库").classList.contains("k-name")).toBe(false);
     fireEvent.click(await within(dialog).findByRole("radio", { name: /仅「人物」内/ }));
     dialogParts(dialog).write("手");
     await waitFor(() => expect(previewQuery(fake)?.scope).toEqual(inPeople));

@@ -171,6 +171,4 @@ li[data-branch] > .k-fluid-row .smart-folder-row .kubai-icon-folder-search {
   flex: none;
   max-width: calc(100% - 26px);
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }

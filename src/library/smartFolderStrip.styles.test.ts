@@ -28,7 +28,7 @@ describe("查找框里的智能文件夹", () => {
 
   it("优先收起条件，保留范围", () => {
     expect(declarations(".search-lead > .smart-folder-scope").get("flex")).toBe("none");
-    expect(declarations(".search-lead > .smart-folder-scope").get("text-overflow")).toBe("ellipsis");
+    expect(declarations(".search-lead > .smart-folder-scope").get("max-width")).toBe("calc(100% - 26px)");
   });
   it("张数前给 12 px 的图标留出位置，图标在菜单按钮里", () => {
     expect(declarations(".search-extras .result-count-wrap").get("padding-left")).toBe("14px");

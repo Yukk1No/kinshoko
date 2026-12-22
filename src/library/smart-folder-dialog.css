@@ -194,9 +194,6 @@
 .scope-cards .scope-title {
   min-width: 0;
   flex: 1 1 96px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .scope-cards small {
   color: var(--ink-3);

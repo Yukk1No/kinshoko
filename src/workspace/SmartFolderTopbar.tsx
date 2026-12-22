@@ -81,10 +81,10 @@ export function SmartFolderLead({
     : folder.scope.kind === "library"
       ? label("whole")
       : label("only", { name: target?.name ?? "…" });
-  const hint =
-    invalid || folder.scope.kind === "library"
-      ? name
-      : [target?.path, label(folder.scope.kind === "folder" ? "children" : "smartHint")].join(" ");
+  const named = !invalid && folder.scope.kind !== "library";
+  const hint = named
+    ? [target?.path, label(folder.scope.kind === "folder" ? "children" : "smartHint")].join(" ")
+    : name;
   return (
     <Tip
       label={
@@ -103,7 +103,7 @@ export function SmartFolderLead({
         data-kubai-trigger
       >
         <FolderSearch size={14} trigger="parent" strokeWidth={1.75} />
-        <span className="smart-folder-scope">{name}</span>
+        <span className={named ? "smart-folder-scope k-name" : "smart-folder-scope"}>{name}</span>
         <SmartFolderQuery query={folder.query} libraryId={libraryId} safe={safe} />
       </button>
     </Tip>

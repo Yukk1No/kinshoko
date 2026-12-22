@@ -301,6 +301,7 @@ export function SmartFolderDialog({
             const target = targets.get(key);
             const checked = key === scopeKey(scope);
             const broken = brokenTarget(value) || (checked && unavailable);
+            const named = !broken && value.kind !== "library";
             const count =
               value.kind === "library"
                 ? library?.sidebar?.all
@@ -329,7 +330,7 @@ export function SmartFolderDialog({
                   disabled={broken}
                   onChange={() => pick(value)}
                 />
-                <span className="scope-title">{title}</span>
+                <span className={named ? "scope-title k-name" : "scope-title"}>{title}</span>
                 {!broken && <span>{count === undefined || lens === undefined ? "…" : t("images", { count })}</span>}
                 {value.kind === "folder" && !broken && <small>{t("children")}</small>}
               </label>
