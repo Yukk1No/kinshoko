@@ -14,6 +14,7 @@ import {
   FolderSearch,
   Images,
   Layers,
+  LayoutDashboard,
   Maximize,
   PanelRight,
   Pin,
@@ -153,12 +154,12 @@ function AddToGroup({
   const label = t("menu.addToGroup");
   if (onPickGroup && usable.length >= PICKER_SEARCH_FROM)
     return (
-      <MenuItem icon={icon(Layers)} onClick={() => onPickGroup({ groups: usable, point, choose })}>
+      <MenuItem icon={icon(LayoutDashboard)} onClick={() => onPickGroup({ groups: usable, point, choose })}>
         {t("menu.addToGroupItem")}
       </MenuItem>
     );
   return (
-    <MenuSubmenu icon={icon(Layers)} label={label} popupLabel={label} width={220}>
+    <MenuSubmenu icon={icon(LayoutDashboard)} label={label} popupLabel={label} width={220}>
       {!items ? (
         <MenuTip>{t("menu.loadingGroups")}</MenuTip>
       ) : problem ? (
@@ -208,7 +209,12 @@ function GroupPicker({ pick, onClose }: { pick: GroupPick; onClose: () => void }
         label={t("menu.addToGroup")}
         searchLabel={t("menu.findGroup")}
         empty={t("menu.groupNotFound")}
-        items={pick.groups.map((g) => ({ id: g.id, label: groupLabel(g), count: g.memberCount }))}
+        items={pick.groups.map((g) => ({
+          id: g.id,
+          label: groupLabel(g),
+          count: g.memberCount,
+          icon: <LayoutDashboard size={16} strokeWidth={1.75} trigger="none" />,
+        }))}
         value={null}
         onChoose={(groupId) => {
           close(true);

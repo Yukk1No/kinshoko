@@ -16,6 +16,7 @@ import { useLibraryMaintenance } from "./LibraryMaintenance";
 import { pickFolder, registerLibrary, unregisterLibrary } from "../ipc";
 import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { invalidateRegisteredLibraries, useRegisteredLibraries } from "./workspaceDirectoriesMirror";
+import { PathText } from "../ui/PathText";
 import { DialogShell } from "../ui/DialogShell";
 import { BrandMark } from "../ui/BrandMark";
 import { Menu, MenuItem, MenuPopup } from "../ui/Menu";
@@ -274,7 +275,9 @@ export function LibraryPicker({
                   <div className="k-list-text">
                     <div className="k-list-title">{library.name}</div>
                     <Tip label={library.root} align="start">
-                      <div className="k-list-desc">{library.root}</div>
+                      <div className="k-list-desc">
+                        <PathText path={library.root} />
+                      </div>
                     </Tip>
                     {unavailable && !format && (
                       <p className="k-list-desc is-warn" role="status">

@@ -390,6 +390,9 @@ it("参考组多时关掉菜单，改在能查找、能滚的浮层里按 id 选
   cleanup();
 
   const again = await openGroupPicker(a);
+  // 每行都是勾槽、图标、名称、张数，名称前不空着一截。
+  const options = screen.getAllByRole("option");
+  expect(options.every((row) => row.querySelector(".k-picker-icon > .kubai-icon-layout-dashboard"))).toBe(true);
   // 写入去处：打开时什么都不高亮，回车不会加进哪一组。
   fireEvent.keyDown(again.search, { key: "Enter" });
   expect(a.addToGroup).not.toHaveBeenCalled();

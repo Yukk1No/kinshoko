@@ -98,6 +98,12 @@ describe("Viewer Dock overflow", () => {
       expect(row.querySelector(".k-item-label")?.children).toHaveLength(0);
       expect(row.querySelector(".k-item-meta")).toBeNull();
     }
+    // 水平翻转是左右对调：中线是竖的，三角在两边。
+    expect(
+      menu
+        .getByRole("menuitemcheckbox", { name: /^水平翻转/ })
+        .querySelector(".lucide-triangles-centerline-dashed-vertical"),
+    ).not.toBeNull();
     expect(fit.querySelector(".k-item-label ~ .k-item-check")).not.toBeNull();
     expect(fit.querySelector(":scope > .k-kbd")?.textContent).toBe("0");
     fireEvent.click(menu.getByRole("menuitemradio", { name: /^原始像素/, checked: false }));

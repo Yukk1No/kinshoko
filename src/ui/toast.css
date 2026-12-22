@@ -126,11 +126,13 @@
   flex: 1;
   min-width: 0;
 }
+/* 标题折行时两行差不多长，末行不剩一个字 */
 .k-toast-title {
   margin: 0;
   font-size: 13px;
   font-weight: 500;
   line-height: 20px;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 .k-toast-desc {

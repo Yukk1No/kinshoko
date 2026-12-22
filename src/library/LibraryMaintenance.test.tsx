@@ -147,7 +147,7 @@ it("移动前可以改文件夹名，核对失败时保留输入，重试后才�
   const list = await manage();
   fireEvent.click(await list.findByRole("button", { name: "移动 工作图库" }));
   const review = within(await screen.findByRole("dialog", { name: "移动图库" }));
-  expect(within(review.getByRole("group", { name: "原位置" })).getByText(ready.root)).toBeTruthy();
+  expect(review.getByRole("group", { name: "原位置" }).querySelector(".k-path")?.textContent).toBe(ready.root);
   expect((review.getByRole("button", { name: "移动图库" }) as HTMLButtonElement).disabled).toBe(true);
   fireEvent.change(review.getByRole("textbox", { name: "文件夹名" }), { target: { value: "Reference" } });
   fireEvent.click(review.getByRole("button", { name: "选择存放位置" }));

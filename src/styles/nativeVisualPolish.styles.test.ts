@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { cssRule } from "../ui/cssRule";
+import { flatCss } from "../test/flatCss";
+import dialogsTasks from "../ui/dialogs-tasks.css?raw";
+import empty from "../ui/empty-state.css?raw";
+import toast from "../ui/toast.css?raw";
+import desk from "../desktop/desk-groups.css?raw";
+import smartFolders from "../library/smart-folders.css?raw";
+import directory from "../pixiv/artist-directory.css?raw";
+import settings from "../settings/settings.css?raw";
+import ui from "../ui/uiCss";
+import wall from "../wall/wall.css?raw";
+import base from "./base.css?raw";
+
+// 真机 2 倍图里看出来的对齐、折行与图标明暗：jsdom 不做布局，这里锁住起作用的声明。
+const rule = (css: string, selector: string) => cssRule(flatCss(css), selector);
+const px = (value: string | undefined) => Number.parseFloat(value ?? "");
+
+describe("图标平时画实", () => {
+  it("Kubai 停在动作第 0 帧的图标，除悬停与键盘聚焦外都不淡", () => {
+    const css = flatCss(base);
+    expect(rule(base, ".kubai-line:not([data-kubai-trigger]:is(:hover, :focus-visible) *) [data-vc]").opacity).toBe(
+      "1",
+    );
+    // 减弱动效时悬停也不播动作，不能露出第 0 帧。
+    expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.kubai-line \[data-vc\]\s*\{\s*opacity: 1/);
+  });
+});
+
+describe("左边线对齐", () => {
+  it("“新建分组”的文字与分组名同在 40：按钮左内边距 8 + 图标 14 + 间距", () => {
+    expect(8 + 14 + px(rule(dialogsTasks, ".k-group-new > .k-btn").gap)).toBe(40);
+  });
+
+  it("空桌的一句话与活动卡片的内容同一左边", () => {
+    const inline = (value: string | undefined) => px(value?.split(" ").at(-1));
+    // 空状态自带 2，活动卡片再加自己的内边距。
+    expect(
+      inline(rule(desk, ".desk-active-slot.is-empty").padding) + inline(rule(empty, ".k-empty.is-list").padding),
+    ).toBe(px(rule(desk, ".desk-active-slot").padding) + px(rule(desk, ".desk-active-card").padding));
+  });
+
+  it("设置行下方的文字链接不带句子里的那段左空，窄行里也与名称对齐", () => {
+    expect(rule(ui, ".k-link")["margin-left"]).toBeUndefined();
+    expect(rule(dialogsTasks, ".k-task-sub > button")["margin-left"]).toBe("10px");
+    expect(flatCss(settings)).toMatch(
+      /@container settings-row \(min-width: 280px\) and \(max-width: 440px\)\s*\{.*?\.k-set-row-main:has\(> \.k-list-icon\) \+ \.k-set-row-below[^{]*\{\s*padding-left: calc\(12px \+ var\(--h-sm\) \+ 12px\)/,
+    );
+  });
+
+  it("Eagle 报告的图标盒与名称首行同高，不往下沉", () => {
+    expect(rule(smartFolders, ".eagle-report-row > .k-list-icon").height).toBe("20px");
+  });
+});
+
+describe("放得下就不折、不挤", () => {
+  it("轻提示的标题折行时两行差不多长", () => {
+    expect(rule(toast, ".k-toast-title")["text-wrap"]).toBe("balance");
+  });
+
+  it("显示名的筛选项自成一行，“对应”的字段与按钮之间留空", () => {
+    expect(rule(settings, ".k-set-filters").flex).toBe("1 0 100%");
+    expect(px(rule(settings, ".tag-identity-correct").gap)).toBe(8);
+  });
+
+  it("画师名录顶行谁都不收窄，下拉按内容宽", () => {
+    expect(rule(directory, ".pw-dir-top > *").flex).toBe("none");
+    expect(rule(directory, ".pw-dir-top > .k-select").width).toBe("auto");
+  });
+
+  it("画师列表的图库按钮不按百分比限宽，宽时两列定宽让各行对齐", () => {
+    expect(rule(directory, '.pw-dir-card[data-mode="list"] .pw-dir-foot .pw-library-chip')["max-width"]).toMatch(/px$/);
+    expect(flatCss(directory)).toMatch(
+      /@container \(width >= 640px\)\s*\{\s*\.pw-dir-card\[data-mode="list"\]\s*\{\s*grid-template-columns: auto minmax\(0, 1fr\) \d+px \d+px/,
+    );
+  });
+
+  it("回收站顶上的一行上面留 12，下面用图片墙的 12，不贴着顶栏", () => {
+    expect(rule(wall, ".trash-bar")).toMatchObject({ padding: "12px 16px 0" });
+    expect(rule(wall, ".trash-bar").height).toBeUndefined();
+  });
+});

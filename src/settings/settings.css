@@ -50,6 +50,15 @@
 .settings-shortcuts td {
   padding: 2px 8px 2px 0;
 }
+/* 设置 › 标签 › 对应：各图库一份名单，下面是纠正表；纠正的字段与“保存对应”上下隔开 */
+.tag-identity-libraries {
+  margin: 12px 0;
+}
+.tag-identity-correct {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
 
 .settings-approx td {
   padding: 2px 8px 2px 0;
@@ -373,7 +382,7 @@ section + section:has(> .k-set-group > .k-section-label) {
 }
 .k-set-row-main > .k-list-end {
   min-width: 0;
-  max-width: 55%;
+  max-width: 70%;
   flex: 0 1 auto;
 }
 .k-set-row-main > .k-list-end > .k-select {
@@ -430,6 +439,10 @@ section + section:has(> .k-set-group > .k-section-label) {
 @container settings-row (min-width: 280px) and (max-width: 440px) {
   .k-set-row-main:has(> .k-list-icon):has(> .k-list-end > .k-select) > .k-list-end {
     padding-left: 40px;
+  }
+  /* 窄行的左右内边距是 12，行首图标还在，行下方的内容照样与名称左对齐 */
+  .k-set-row-main:has(> .k-list-icon) + .k-set-row-below > .k-set-row-below-clip > .k-set-row-below-body {
+    padding-left: calc(12px + var(--h-sm) + 12px);
   }
 }
 /* 极窄行（如 1024 px / 872 px @ 200%，行宽不足 220 px）：状态与下拉并排会把下拉挤得过窄，退回上下两行。 */
@@ -679,6 +692,13 @@ section + section:has(> .k-set-group > .k-section-label) {
   flex: 1;
   /* 英文的筛选项较长：放不下时筛选项换到下一行，查找框不被挤窄（#358）。 */
   min-width: 240px;
+}
+/* 筛选项自成一行：查找与语言在上面一行，中英文都不剩一个字段单独折下去 */
+.k-set-filters {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 8px 16px;
 }
 .k-lang {
   display: inline-flex;

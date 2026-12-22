@@ -10,9 +10,10 @@ import {
   Sliders,
   X,
 } from "kubai-icons-react/line";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { useUiLang } from "../../i18n";
 import type { DirectorySync } from "../../bindings/DirectorySync";
 import { isErrorCode } from "../../ipc/commandError";
 import { ScrollArea } from "../../ui/ScrollArea";
@@ -339,17 +340,30 @@ function TinyDirectoryPopover({ directory }: { directory: DirectoryTopControls }
   );
 }
 
+/** 筛选至少要这么宽才展开；实际要多宽看字数（英文比中文宽两百多），展开时量到放不下就记住，不再来回变。 */
+const FILTERS_MIN = 940;
+/** 岛左右内边距之和（pixiv.css 的 .pw-top-island）。 */
+const ISLAND_PADDING = 8;
+
 /** 画师名录自己的顶行（M3）：关系分段、搜索、筛选、同步状态、网格/列表与选择/添加。 */
 export function DirectoryPill({ directory, fit }: { directory: DirectoryTopControls; fit: TopFit }) {
   const { t } = useTranslation("subscriptions");
   const { view } = directory;
   const host = useOwnWidth();
+  const lang = useUiLang();
+  const [need, setNeed] = useState({ lang, width: FILTERS_MIN });
   const fallback = fit === "narrow" ? 150 : fit === "compact" ? 450 : 1200;
   const width = host.width || fallback;
   const tiny = width < 160;
   const relationCollapsed = width < 300;
   const compact = width < 480;
-  const filtersCollapsed = width < 940;
+  const filtersCollapsed = width < (need.lang === lang ? need.width : FILTERS_MIN);
+  useLayoutEffect(() => {
+    const row = host.ref.current;
+    if (!row || filtersCollapsed) return;
+    const natural = row.scrollWidth + ISLAND_PADDING;
+    if (natural > width) setNeed({ lang, width: natural });
+  });
   const options = relationOptions(view, t);
   if (tiny) {
     return (

@@ -800,7 +800,6 @@
   border: 0;
   border-radius: var(--r-s);
   padding: 0;
-  margin-left: 10px;
   background: none;
   color: var(--accent-strong);
   font: inherit;

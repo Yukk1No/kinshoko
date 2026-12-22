@@ -264,6 +264,17 @@
 .pw-dir-card[data-mode="list"] .pw-dir-foot {
   justify-content: end;
 }
+/* 这一列的宽由图库按钮撑出来：不按百分比限宽，图库名放得下就写全。 */
+.pw-dir-card[data-mode="list"] .pw-dir-foot .pw-library-chip {
+  max-width: 168px;
+}
+
+/* 宽时更新时间与图库按钮各占定宽的一列：每行是各自的网格，不定宽就左右参差。 */
+@container (width >= 640px) {
+  .pw-dir-card[data-mode="list"] {
+    grid-template-columns: auto minmax(0, 1fr) 160px 204px;
+  }
+}
 
 @container (width < 460px) {
   .pw-dir-card[data-mode="list"] .pw-dir-open {
@@ -292,6 +303,15 @@
   min-width: 0;
   align-items: center;
   gap: 6px;
+}
+
+/* 下拉按内容宽，不占满：共用的 Select 默认 100% 宽，会把后面的“选择”“订阅画师”挤得只剩半个字。
+   谁都不收窄，整行放不下时先把筛选收进浮层（DirectoryPill.tsx 量实际宽度），再不够才在岛里横向滚动。 */
+.pw-dir-top > * {
+  flex: none;
+}
+.pw-dir-top > .k-select {
+  width: auto;
 }
 
 .pw-dir-searchbox {
