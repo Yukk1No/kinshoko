@@ -75,12 +75,6 @@ const NATIVE_CHOICES: Exemption[] = [
     reason: "ChoiceGroup 自己画的单选；业务界面要带说明的单选时用它",
   },
   {
-    file: "src/library/TrashControls.tsx",
-    scope: "TrashControls",
-    prop: "select",
-    reason: "TODO(#226 B)：回收站的图库筛选换成 Select",
-  },
-  {
     file: "src/subscriptions/artistOptions.tsx",
     scope: "BacklogCards",
     prop: "input[type=radio]",

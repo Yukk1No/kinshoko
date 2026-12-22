@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { render, screen, fireEvent, within, waitFor } from "@testing-library/react";
 import { fakeBackend } from "../test/backend";
+import { chooseValue, optionNames } from "../test/select";
 import { forest, actions, answers, calls, inA } from "./SidebarMenus.fixtures";
 import { TrashControls } from "./TrashControls";
 import { TrashWall, TrashBarSlot, TrashOrigin } from "./TrashWall";
@@ -41,20 +42,18 @@ function setup() {
   };
 }
 
-it("filters only connected libraries, labels each copy and disables emptying an empty library", () => {
+it("filters only connected libraries, labels each copy and disables emptying an empty library", async () => {
   const { onScope, update, value } = setup();
   expect(screen.getByText("人物参考")).toBeTruthy();
   expect(screen.getByText("风景参考")).toBeTruthy();
-  const select = screen.getByRole("combobox");
-  expect(
-    within(select)
-      .getAllByRole("option")
-      .map((o) => o.textContent),
-  ).toEqual(["全部", "人物参考（2 张）", "风景参考（1 张）"]);
-  fireEvent.change(select, { target: { value: "B" } });
+  const select = screen.getByRole("combobox", { name: "回收站" });
+  expect(select.textContent).toBe("全部");
+  expect(await optionNames(select)).toEqual(["全部", "人物参考（2 张）", "风景参考（1 张）"]);
+  await chooseValue(select, "B");
   expect(onScope).toHaveBeenCalledWith({ kind: "library", libraryId: "B", scope: { kind: "trash" } });
   update(inA({ kind: "trash" }));
-  fireEvent.change(select, { target: { value: "" } });
+  expect(select.textContent).toBe("人物参考（2 张）");
+  await chooseValue(select, "");
   expect(onScope).toHaveBeenLastCalledWith({ kind: "trash" });
   value.providers[0].sidebar!.trash = 0;
   update({ kind: "trash" }, true);
@@ -118,4 +117,27 @@ it("uses single library confirmation for the filter", async () => {
   await screen.findByText(/光影/);
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(calls[0]).toEqual({ command: "preview_empty_trash", args: { libraryId: "A" } });
+});
+
+it("puts focus on cancel and holds the confirmation open while the deletion is running", async () => {
+  const { update } = setup();
+  update(inA({ kind: "trash" }));
+  let finish = () => {};
+  answers.preview_empty_trash = preview[0].preview;
+  answers.permanent_delete = new Promise<null>((resolve) => {
+    finish = () => resolve(null);
+  });
+  fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
+  const dialog = await screen.findByRole("alertdialog");
+  const cancel = within(dialog).getByRole("button", { name: "取消" });
+  await waitFor(() => expect(document.activeElement).toBe(cancel));
+  await within(dialog).findByText(/光影/);
+  const confirm = within(dialog).getByRole<HTMLButtonElement>("button", { name: "清空回收站" });
+  fireEvent.click(confirm);
+  fireEvent.click(confirm);
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  expect(screen.getByRole("alertdialog")).toBe(dialog);
+  expect(calls.filter((c) => c.command === "permanent_delete")).toHaveLength(1);
+  finish();
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
 });

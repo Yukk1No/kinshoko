@@ -298,7 +298,7 @@ export function GroupRow({
               <li>
                 <button
                   type="button"
-                  className="k-group-add"
+                  className="k-btn is-sm is-quiet"
                   data-focus-key={`${group.id}:add`}
                   aria-label={t("member.addLabel", { group: group.name })}
                   disabled={busy}

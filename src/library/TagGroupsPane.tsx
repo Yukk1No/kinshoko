@@ -175,20 +175,20 @@ export function TagGroupsPane({ safe, generation, onBrowse, onError, label: labe
             }}
           />
         ) : (
-          <button
-            type="button"
-            className="k-group-create"
-            aria-label={t("create.open")}
-            data-focus-key="new"
-            disabled={busy || !fresh}
-            onClick={() => setCreating(true)}
-            data-kubai-trigger
-          >
-            <span className="k-group-icon" aria-hidden="true">
-              <Plus size={16} trigger="parent" strokeWidth={1.75} />
-            </span>
-            <span className="k-label">{t("create.button")}</span>
-          </button>
+          <div className="k-group-new">
+            <button
+              type="button"
+              className="k-btn is-sm is-quiet"
+              aria-label={t("create.open")}
+              data-focus-key="new"
+              disabled={busy || !fresh}
+              onClick={() => setCreating(true)}
+              data-kubai-trigger
+            >
+              <Plus size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+              <span className="k-label">{t("create.button")}</span>
+            </button>
+          </div>
         )}
       </div>
     </section>

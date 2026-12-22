@@ -20,7 +20,7 @@ import { useStackSetsSetting, viewedPage } from "../wall/imageSets";
 import { FrozenContext } from "./frozenConsumers";
 import { useActionGate, useWallChoice, useCurrentChoice } from "./useWallChoice";
 import { WallFloats } from "../wall/WallFloats";
-import { WallMenu } from "../wall/WallMenu";
+import { useGroupPicker, WallMenu } from "../wall/WallMenu";
 import { WorkspaceActions } from "./WorkspaceActions";
 import { useContainerEmpty, WallEmptyAction } from "./WallEmptyAction";
 import { useBlockedLibraries } from "../library/LibraryMaintenance";
@@ -91,6 +91,7 @@ export function LibraryWorkspace({
   const scope: BrowseScope =
     workspaceScope.kind === "library" ? workspaceScope.scope : { kind: isTrashScope(workspaceScope) ? "trash" : "all" };
   const choice = useWallChoice(safe);
+  const groupPicker = useGroupPicker(safe);
   const { selected, setSelected } = choice;
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
   const { appBody, setAppBody, bodyWidth, host, attach, viewing, viewCrop, openReference, openCrop, preview } =
@@ -395,6 +396,7 @@ export function LibraryWorkspace({
                     inspectorOpen={inspectorOpen}
                     onToggleInspector={toggleInspector}
                     stackSets={stacking.menu}
+                    onPickGroup={groupPicker.onPickGroup}
                   />
                 )}
                 onCardCommand={(command, cards, point) => {
@@ -426,6 +428,7 @@ export function LibraryWorkspace({
                   />
                 )}
               />
+              {groupPicker.view}
               <div className="wall-exit-layer" ref={wallExit.layerRef} aria-hidden="true" inert />
               <WallFloats
                 inspectorElement={inspectorFloating ? inspector.inspectorElement : null}

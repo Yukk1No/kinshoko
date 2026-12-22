@@ -1,12 +1,11 @@
 /* 搜索框（#54）：条件以标签块排在输入框前，下拉候选浮在图片墙上。 */
 
 .search {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
 }
 
 .search-chips {
@@ -60,10 +59,6 @@
 }
 
 /* 近似查找（#56）：相近标签以较淡的字列在条件里，可关掉；“精确查找”一键不展开。 */
-
-.search {
-  position: relative;
-}
 
 .search-similar {
   margin-left: 4px;

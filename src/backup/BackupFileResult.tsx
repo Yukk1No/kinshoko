@@ -2,18 +2,19 @@ import { useTranslation } from "react-i18next";
 import type { ApplicationSettingsPreview } from "../bindings/ApplicationSettingsPreview";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import { RestoreResult } from "../settings/Backup";
+import { RiskNote } from "../ui/RiskNote";
 import { WarnIcon } from "../ui/WarnIcon";
 
 /** 偏好设置的结果：`problems` 是已替换但没完全生效的部分。 */
 export type SettingsOutcome = { ok: true; problems: string[] } | { ok: false; error: string };
 export type Done = { report: RestoreReport | null; settings: SettingsOutcome | null };
 
-/** 替换偏好设置前列出实际影响，与 设置 › 备份 › 偏好设置 的确认同一份文字。 */
+/** 替换偏好设置前列出实际影响，设置 › 备份 › 偏好设置 的确认也用它。会替换什么用 `RiskNote`，其余是普通正文。 */
 export function ReplacePreview({ preview }: { preview: ApplicationSettingsPreview }) {
   const { t } = useTranslation("backup", { keyPrefix: "settings" });
   return (
-    <div className="k-confirm">
-      <p>{t("replaces")}</p>
+    <div className="backup-replace">
+      <RiskNote>{t("replaces")}</RiskNote>
       <p>{t("deletes")}</p>
       <p>
         {t("safeModeAfter")}

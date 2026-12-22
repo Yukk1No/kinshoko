@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Tag } from "kubai-icons-react/line";
 import type { CatalogTag } from "../bindings/CatalogTag";
 import type { LibraryTagMapping } from "../bindings/LibraryTagMapping";
 import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
@@ -8,7 +9,8 @@ import { correctTagMapping, onSafeModeSetting, publishTagDefinitions } from "../
 
 import { libraryPathHint } from "./library-path";
 import { acceptTagCatalog, invalidateTagCatalog, useTagCatalog } from "../state/tagCatalog";
-import { Select } from "../ui/Select";
+import { PickerField } from "../ui/PickerField";
+import type { PickerItem } from "../ui/PickerPopover";
 import { useToast } from "../ui/Toast";
 import { useUiLang } from "../i18n";
 import { i18n } from "../i18n/instance";
@@ -179,20 +181,31 @@ function MappingRow({
   const candidates = workspace.catalog.tags.filter((tag) => tag.namespace === mapping.legacy.namespace);
   // 同名候选按出现顺序编号区分，不显示内部编号。
   const seen = new Map<string, number>();
-  const choices = candidates.map((tag) => {
+  const choices = candidates.map((tag, index): PickerItem => {
     const name = nameOf(tag, lang),
       n = (seen.get(name) ?? 0) + 1;
     seen.set(name, n);
     const same = candidates.filter((other) => nameOf(other, lang) === name).length > 1;
+    const external = tag.external.map((entry) => entry.name);
     return {
-      tag,
+      id: tag.id,
       label: t(same ? "identity.choiceNumbered" : "identity.choice", {
         name,
         namespace: namespaceName(tag.namespace),
         n,
       }),
+      // 同名的标签另写一行外部名称，查找时名称、别名和外部名称都算。
+      detail: same ? external.join(t("separator")) || undefined : undefined,
+      keywords: [...tag.names, ...tag.aliases]
+        .map((entry) => entry.name)
+        .concat(
+          external,
+          external.map((entry) => entry.replaceAll("_", " ")),
+        ),
+      divider: index === candidates.length - 1,
     };
   });
+  const items: PickerItem[] = [...choices, { id: "separate", label: t("identity.separate") }];
   return (
     <tr data-library-id={mapping.libraryId} data-local-tag-id={mapping.localTagId}>
       <th scope="row">
@@ -234,18 +247,19 @@ function MappingRow({
         </details>
       </td>
       <td>
-        <Select
+        <PickerField
           label={t("identity.correctLabel", {
             library: library?.name ?? t("libraryClosed"),
             name: localName(mapping, lang),
           })}
+          icon={<Tag size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
+          shown={items.find((item) => item.id === target)?.label ?? i18n.t("tags:unnamed")}
+          items={items}
           value={target}
           disabled={busy}
-          onChange={setTarget}
-          options={[
-            ...choices.map(({ tag, label }) => ({ value: tag.id, label })),
-            { value: "separate", label: t("identity.separate") },
-          ]}
+          onChoose={setTarget}
+          searchLabel={t("identity.find")}
+          empty={t("identity.notFound")}
         />
         <button
           type="button"
