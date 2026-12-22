@@ -14,6 +14,7 @@ import {
   openLibrary,
   confirmImport,
 } from "./App.fixtures";
+import "./test/settingsPanel";
 
 describe("主窗口", () => {
   it("只有待升级的图库时，图片墙直接给升级入口，不说没有图片，也不重复弹提示", async () => {

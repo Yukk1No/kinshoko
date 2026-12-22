@@ -6,6 +6,7 @@ import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { App } from "./App";
 import { menuItem, openL1, smartApp, smartRow } from "./App.smart-folders.fixtures";
 import type { EagleSmartFolderReport } from "./bindings/EagleSmartFolderReport";
+import "./test/settingsPanel";
 
 vi.mock("./state/smartFolders", async (importOriginal) => ({
   ...(await importOriginal<typeof import("./state/smartFolders")>()),
