@@ -341,7 +341,11 @@ function LegacyNameSteps({ draft }: { draft: LegacyNames }) {
           )}
           {reviewing && (
             <>
-              {previewBusy && <p role="status">{t("checking")}</p>}
+              {previewBusy && (
+                <p className="k-description" role="status">
+                  {t("checking")}
+                </p>
+              )}
               {outcomes && (
                 <>
                   <table className="k-preview-table" aria-label={t("preview.label")}>

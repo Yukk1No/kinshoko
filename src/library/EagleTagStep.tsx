@@ -186,7 +186,11 @@ export function EagleTagStep({ open = true, libraryId, onClose }: Props) {
       }
     >
       {mapping && mapping.vocabularySize === 0 && <p>{t("noVocabulary")}</p>}
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p className="k-error-text" role="alert">
+          {error}
+        </p>
+      )}
       {merged.length > 0 && (
         <ul aria-label={t("mergedLabel")}>
           {merged.map((m) => (

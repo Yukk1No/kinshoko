@@ -80,11 +80,19 @@ export function TagIdentityPanel() {
   const shownError = error ?? mirrorError;
   return (
     <section className="tag-identity" aria-label={t("identity.label")}>
+      {shownError && (
+        <p className="k-error-text is-boxed" role="alert">
+          {shownError}
+        </p>
+      )}
       <button type="button" className="k-btn is-sm" disabled={busy} onClick={inspect}>
         <span className="k-label">{t("identity.inspect")}</span>
       </button>
-      {busy && <p role="status">{t("identity.loading")}</p>}
-      {shownError && <p role="alert">{shownError}</p>}
+      {busy && (
+        <p className="k-description is-spaced" role="status">
+          {t("identity.loading")}
+        </p>
+      )}
       {workspace && (
         <>
           {workspace.libraries.map(({ library, unavailable }) => (
@@ -114,7 +122,7 @@ export function TagIdentityPanel() {
           {workspace.libraries
             .filter((entry) => entry.unavailable)
             .map(({ library, unavailable }) => (
-              <p key={library.id} role="status">
+              <p key={library.id} className="k-description is-spaced" role="status">
                 {t("libraryUnavailable", { name: library.name, reason: describeCommandError(unavailable!) })}
               </p>
             ))}

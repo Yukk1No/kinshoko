@@ -42,7 +42,9 @@ export function SharedPersonalApproxSettings({ onError }: { onError: (error: unk
   return (
     <section aria-label={t("label")} aria-busy={busy}>
       {view === null ? (
-        <p role="status">{t("loading")}</p>
+        <p className="k-description is-spaced" role="status">
+          {t("loading")}
+        </p>
       ) : (
         <>
           {view.entries.length === 0 ? (
