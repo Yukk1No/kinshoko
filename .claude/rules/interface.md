@@ -3,6 +3,7 @@ paths:
   - "src/**/*.tsx"
   - "src/**/*.css"
   - "src/i18n/locales/**"
+  - "src-tauri/src/ui_text.rs"
 ---
 
 # Interface work
