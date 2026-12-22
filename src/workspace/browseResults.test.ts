@@ -19,7 +19,6 @@ const card = (id: string): BrowserCard => ({
   sources: [],
 });
 const status = (revision: string) => ({ revision, libraries: [] });
-const ids = (cards: readonly BrowserCard[]) => cards.map((item) => item.id);
 
 function accepted(revision = "r1") {
   return applyBrowseEvent(initialBrowseResults, {
@@ -49,7 +48,7 @@ describe("浏览结果原子交付", () => {
 
     const stale = acceptBrowsePage(
       state,
-      { token: old.token, status: status("r1"), cards: [card("old")], total: 1 },
+      { token: old.token, status: status("r1"), cards: [card("old")] },
       { selected: new Set(["keep", "drop"]), viewerOpen: true },
     );
     expect(stale.acceptedPage).toBe(false);
@@ -58,14 +57,12 @@ describe("浏览结果原子交付", () => {
     const reread = beginBrowse(state);
     const fresh = acceptBrowsePage(
       reread.state,
-      { token: reread.token, status: status("r2"), cards: [card("keep")], total: 1 },
+      { token: reread.token, status: status("r2"), cards: [card("keep")] },
       viewOf(state),
     );
     expect(fresh.acceptedPage).toBe(true);
     expect(fresh.decision.pruneSelection).toBe(true);
     expect(fresh.state.status?.revision).toBe("r2");
-    expect(ids(fresh.state.cards)).toEqual(["keep"]);
-    expect(fresh.state.total).toBe(1);
     expect([...fresh.state.selected]).toEqual(["keep"]);
     expect(fresh.state.viewerOpen).toBe(true);
   });
@@ -76,12 +73,11 @@ describe("浏览结果原子交付", () => {
     const opened = { selected: new Set(["old", "keep"]), viewerOpen: true };
     const oldPage = acceptBrowsePage(
       old.state,
-      { token: old.token, status: status("r1"), cards: [card("old"), card("keep")], total: 2 },
+      { token: old.token, status: status("r1"), cards: [card("old"), card("keep")] },
       opened,
     );
     expect(oldPage.acceptedPage).toBe(true);
     state = oldPage.state;
-    expect(ids(state.cards)).toEqual(["old", "keep"]);
 
     const notice = applyBrowseEvent(
       state,
@@ -94,12 +90,10 @@ describe("浏览结果原子交付", () => {
     const reread = beginBrowse(state);
     const fresh = acceptBrowsePage(
       reread.state,
-      { token: reread.token, status: status("r2"), cards: [card("keep")], total: 1 },
+      { token: reread.token, status: status("r2"), cards: [card("keep")] },
       viewOf(state),
     );
     expect(fresh.state.status?.revision).toBe("r2");
-    expect(ids(fresh.state.cards)).toEqual(["keep"]);
-    expect(fresh.state.total).toBe(1);
     expect([...fresh.state.selected]).toEqual(["keep"]);
     expect(fresh.state.viewerOpen).toBe(true);
   });
@@ -109,7 +103,7 @@ describe("浏览结果原子交付", () => {
     const first = beginBrowse(state);
     const initial = acceptBrowsePage(
       first.state,
-      { token: first.token, status: status("r1"), cards: [card("keep"), card("drop")], total: 2 },
+      { token: first.token, status: status("r1"), cards: [card("keep"), card("drop")] },
       { selected: new Set(["keep", "drop"]), viewerOpen: true },
     );
     state = initial.state;
@@ -121,15 +115,13 @@ describe("浏览结果原子交付", () => {
     const reread = beginBrowse(state);
     const fresh = acceptBrowsePage(
       reread.state,
-      { token: reread.token, status: status("r2"), cards: [card("keep")], total: 1 },
+      { token: reread.token, status: status("r2"), cards: [card("keep")] },
       viewOf(state),
     );
     expect(fresh.acceptedPage).toBe(true);
     expect(fresh.decision.closeViewer).toBe(false);
     expect(fresh.decision.pruneSelection).toBe(true);
     expect(fresh.state.status?.revision).toBe("r2");
-    expect(ids(fresh.state.cards)).toEqual(["keep"]);
-    expect(fresh.state.total).toBe(1);
     expect([...fresh.state.selected]).toEqual(["keep"]);
     expect(fresh.state.viewerOpen).toBe(true);
   });

@@ -1,5 +1,5 @@
 // 图片墙上的图集（#418）：叠成一摞的格子，与打开时让出的原位托盘。
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import type { Anchor, LayoutInput } from "./core";
 import { stackInset } from "./stackPaper";
 import { CAP_RATIO, type BrowserCard } from "./wallShared";
@@ -91,22 +91,6 @@ export function layoutItems(shown: BrowserCard[], uiScale: number): LayoutInput 
       ? { w: card.width, h: card.height, inset: (columnWidth: number) => cardInset(card, columnWidth, uiScale) }
       : { w: card.width, h: card.height },
   );
-}
-
-/**
- * 打开着托盘的那一摞（同一时刻只开一个），与墙上实际排的格子：那一摞换成它的各页，排进托盘。
- * 那一摞离开结果时（删除、换了查找）托盘随之关上。
- */
-export function useOpenTray(cards: BrowserCard[], stackSets: boolean) {
-  const [openSet, setOpenSet] = useState<string | null>(null);
-  const { shown, tray } = useMemo(() => expandTray(cards, stackSets ? openSet : null), [cards, openSet, stackSets]);
-  const trayIds = useMemo(
-    () => new Set(tray ? shown.slice(tray.at, tray.at + tray.count).map((c) => c.id) : []),
-    [shown, tray],
-  );
-  // 那一摞已不在结果里：在渲染中就关上托盘，不留一帧打开着的状态。
-  if (openSet !== null && !tray) setOpenSet(null);
-  return { openSet, setOpenSet, shown, tray, trayIds };
 }
 
 /**

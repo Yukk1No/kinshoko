@@ -3,6 +3,7 @@ import { act, render } from "@testing-library/react";
 import { useRef } from "react";
 import type { MasonryWallHandle } from "./core";
 import type { BrowserCard } from "./wallShared";
+import type { WallStore } from "./wallResults";
 import { useSealRelease } from "./useSealRelease";
 
 function makeCard(id: string, adult: boolean): BrowserCard {
@@ -26,10 +27,13 @@ describe("useSealRelease 引用稳定", () => {
     vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
     const revealedHistory: ReadonlySet<string>[] = [];
 
+    const store: WallStore = {
+      now: () => ({ cards: [], cursor: null, total: null, stacked: 0, error: null, openSet: null }),
+      update: () => {},
+    };
+
     function Harness({ cards }: { cards: BrowserCard[] }) {
       const scroller = useRef<HTMLDivElement>(null);
-      const shownCards = useRef(cards);
-      shownCards.current = cards;
       const coreRef = useRef<MasonryWallHandle | null>({
         scroller: () => scroller.current,
         layout: () => null,
@@ -52,9 +56,8 @@ describe("useSealRelease 引用稳定", () => {
       const { revealed, fxHost } = useSealRelease({
         safeMode: false,
         cards,
-        setCards: () => {},
+        store,
         coreRef,
-        shownCards,
         sealDrop,
         viewerOpen: false,
         releasePage,

@@ -1,4 +1,5 @@
-// 浏览结果的原子交付（#742）：一页的修订、卡片、总数、选择修剪与查看器开闭在同一个 transition 里决定。
+// 浏览结果的原子交付（#742）：一页的修订、选择修剪与查看器开闭在同一个 transition 里决定。
+// 卡片与总数只存在图片墙的结果里（wallResults.ts），这里只借这一页修剪选择。
 // 图片墙仍负责发出分页请求与保持滚动位置；这里只做接受/拒绝响应、失效与最终投影，不碰 React。
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { pagesOf } from "../wall/imageSets";
@@ -23,17 +24,12 @@ export type BrowseResultsState = BrowseView & {
   /** 浏览响应令牌代次：只有当代响应可以交付。失效决定收拢在这里，调用方不再另记顺序契约。 */
   generation: number;
   status: WorkspaceStatus | null;
-  cards: BrowserCard[];
-  /** 画师看到的总张数（叠放时按各页计），不是分页游标或滚动状态。 */
-  total: number | null;
 };
 
 export const initialBrowseResults: BrowseResultsState = {
   invalidation: initialInvalidation,
   generation: 0,
   status: null,
-  cards: [],
-  total: null,
   selected: new Set(),
   viewerOpen: false,
 };
@@ -97,20 +93,17 @@ function project(
   invalidation: InvalidationState,
   decision: Decision,
   view: BrowseView,
-  page?: Pick<BrowsePageDelivery, "cards" | "total">,
+  page?: Pick<BrowsePageDelivery, "cards">,
 ): BrowseResultsState {
-  const cards = page?.cards ?? state.cards;
   const selected = decision.clearSelection
     ? new Set<string>()
-    : decision.pruneSelection
-      ? prune(view.selected, cards)
+    : decision.pruneSelection && page
+      ? prune(view.selected, page.cards)
       : view.selected;
   return {
     ...state,
     invalidation,
     generation: decision.revokeWall ? state.generation + 1 : state.generation,
-    cards,
-    total: page?.total ?? state.total,
     selected,
     viewerOpen: decision.closeViewer ? false : view.viewerOpen,
   };
@@ -122,7 +115,7 @@ function projectStatus(
   decision: Decision,
   status: WorkspaceStatus | null,
   view: BrowseView,
-  page?: Pick<BrowsePageDelivery, "cards" | "total">,
+  page?: Pick<BrowsePageDelivery, "cards">,
 ): BrowseResultsState {
   const projected = project(state, invalidation, decision, view, page);
   return decision.acceptStatus && status ? { ...projected, status } : projected;

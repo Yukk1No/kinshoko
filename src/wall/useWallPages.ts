@@ -1,6 +1,6 @@
 // 图片墙的分页浏览：从头重新浏览（reload）与读下一页（loadMore）。
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
-import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from "react";
+import type { MutableRefObject, RefObject } from "react";
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
@@ -8,6 +8,7 @@ import { workspaceBrowse, isCursorExpired, isLensChanged } from "../ipc";
 import { safeTiming } from "../shell/safeTiming";
 import type { MasonryWallHandle } from "./core";
 import { OVERSCAN, PAGE, type BrowserCard, type BrowsePager } from "./wallShared";
+import type { WallStore } from "./wallResults";
 import { startupWallPage } from "../startupGate";
 import { markStartup } from "../startupTiming";
 import { errorText } from "../ipc/commandError";
@@ -19,16 +20,10 @@ const MAX_RELOAD = PAGE * 4;
 export function useWallPages({
   coreRef,
   columnWidth,
-  setCards,
+  store,
   cursor,
-  setCursor,
-  setTotal,
-  setError,
   pager,
-  inflight,
   view,
-  shownCards,
-  publishCards,
   preservedIds,
   syncSelection,
   releasePage,
@@ -38,20 +33,13 @@ export function useWallPages({
   safeMode,
   pendingRemoval,
   stackSets,
-  setStacked,
 }: {
   coreRef: RefObject<MasonryWallHandle | null>;
   columnWidth: number;
-  setCards: Dispatch<SetStateAction<BrowserCard[]>>;
+  store: WallStore;
   cursor: string | null;
-  setCursor: Dispatch<SetStateAction<string | null>>;
-  setTotal: Dispatch<SetStateAction<number | null>>;
-  setError: Dispatch<SetStateAction<string | null>>;
   pager: BrowsePager;
-  inflight: MutableRefObject<number | null>;
   view: MutableRefObject<{ conditions: ConditionTree; workspaceScope: WorkspaceScope; safeMode: boolean }>;
-  shownCards: MutableRefObject<BrowserCard[]>;
-  publishCards: MutableRefObject<(cards: BrowserCard[]) => void>;
   preservedIds: MutableRefObject<ReadonlySet<string>>;
   syncSelection: (cards: BrowserCard[], append: boolean, all: BrowserCard[], more: string | null) => void;
   releasePage: MutableRefObject<boolean>;
@@ -61,8 +49,9 @@ export function useWallPages({
   safeMode: boolean;
   pendingRemoval: MutableRefObject<Set<string>>;
   stackSets: boolean;
-  setStacked: Dispatch<SetStateAction<number>>;
 }) {
+  /** 正在读的那次浏览的令牌；浏览作废后令牌过期，不必另外清。 */
+  const inflight = useRef<number | null>(null);
   const workspaceKey = JSON.stringify(workspaceScope);
   const currentColumnWidth = useRef(columnWidth);
   const prefetchCursor = useRef<string | null>(null);
@@ -72,17 +61,14 @@ export function useWallPages({
   // biome-ignore lint/correctness/useExhaustiveDependencies(safeMode): 安全模式切换时作废在途请求（卡片保留）
   useLayoutEffect(() => {
     pager.invalidate();
-    inflight.current = null;
     if (clearedFor.current === workspaceKey) return;
     clearedFor.current = workspaceKey;
     coreRef.current?.beginRestore();
-    setCards([]);
-    setTotal(null);
-    setCursor(null);
-  }, [reloadKey, safeMode, workspaceKey, pager, inflight, coreRef, setCards, setTotal, setCursor]);
+    store.update(() => ({ cards: [], total: null, cursor: null }));
+  }, [reloadKey, safeMode, workspaceKey, pager, coreRef, store]);
 
   const reloadTarget = useCallback(() => {
-    const shown = shownCards.current;
+    const shown = store.now().cards;
     if (!shown.length) {
       const el = coreRef.current?.scroller();
       const width = currentColumnWidth.current;
@@ -105,7 +91,7 @@ export function useWallPages({
     }
     if (furthest >= 0 && shown.length > PAGE) return Math.max(PAGE, Math.min(shown.length, furthest + KNOWN_MARGIN));
     return Math.min(Math.max(shown.length, PAGE), MAX_RELOAD);
-  }, [shownCards, coreRef, preservedIds]);
+  }, [store, coreRef, preservedIds]);
 
   const reload = useCallback(
     async (want: number) => {
@@ -114,7 +100,7 @@ export function useWallPages({
       const { conditions, workspaceScope, safeMode } = view.current;
       const current = () => pager.current(gen);
       if (!safeMode) safeTiming.mark("rebrowse-start");
-      const shown = shownCards.current;
+      const shown = store.now().cards;
       const held = new Map<string, string>();
       for (const card of shown) if (card.placeholder) held.set(card.id, card.placeholder);
       const knownFrom = (start: number) =>
@@ -172,55 +158,35 @@ export function useWallPages({
             count -= next.length - kept.length;
             next.splice(0, next.length, ...kept);
           }
-          const prev = shownCards.current;
+          const prev = store.now().cards;
           const unchanged =
             prev.length === next.length &&
             prev.every((c, i) => c.id === next[i].id && c.width === next[i].width && c.height === next[i].height);
           if (!unchanged) coreRef.current?.prepareReflow();
           if (!acceptedStatus) return;
           // 选择修剪看后端实际还在的卡片（含刚先移走、后端尚未结算的）：期间别的图库推修订或部分失败放回时，不提前剪掉仍在途的选中项。
-          if (!pager.deliver({ token: gen, status: acceptedStatus, cards: fetched, total: count + stacked })) return;
-          publishCards.current(next);
+          if (!pager.deliver({ token: gen, status: acceptedStatus, cards: fetched })) return;
           syncSelection(next, false, next, after);
           if (!safeMode) {
             safeTiming.mark("cards-returned");
             releasePage.current = true;
           }
-          setCards(next);
           prefetchCursor.current = !shown.length && next.length < PAGE ? after : null;
-          setCursor(after);
-          setTotal(count);
-          setStacked(stacked);
-          setError(null);
+          store.update(() => ({ cards: next, cursor: after, total: count, stacked, error: null }));
           return;
         }
       } catch (e) {
-        if (current() && !isLensChanged(e)) setError(errorText(e));
+        if (current() && !isLensChanged(e)) store.update(() => ({ error: errorText(e) }));
       } finally {
         if (inflight.current === gen) inflight.current = null;
       }
     },
-    [
-      coreRef,
-      stackSets,
-      pager,
-      inflight,
-      view,
-      shownCards,
-      publishCards,
-      syncSelection,
-      pendingRemoval,
-      releasePage,
-      setCards,
-      setCursor,
-      setTotal,
-      setStacked,
-      setError,
-    ],
+    [coreRef, stackSets, pager, view, store, syncSelection, pendingRemoval, releasePage],
   );
 
   const loadMore = useCallback(async () => {
-    if (inflight.current !== null || !cursor || pendingRemoval.current.size) return;
+    const reading = inflight.current !== null && pager.current(inflight.current);
+    if (reading || !cursor || pendingRemoval.current.size) return;
     const gen = pager.token();
     inflight.current = gen;
     const { conditions, workspaceScope, safeMode } = view.current;
@@ -231,42 +197,20 @@ export function useWallPages({
         safeMode,
       );
       if (!pager.current(gen)) return;
-      const next = [...shownCards.current, ...page.cards];
+      const next = [...store.now().cards, ...page.cards];
       const stacked = (page.images ?? page.total) - page.total;
-      if (!pager.deliver({ token: gen, status: page.status, cards: next, total: page.total + stacked })) return;
-      publishCards.current(next);
+      if (!pager.deliver({ token: gen, status: page.status, cards: next })) return;
       syncSelection(page.cards, true, next, page.nextCursor);
-      setCards(next);
-      setCursor(page.nextCursor);
-      setTotal(page.total);
-      setStacked(stacked);
-      setError(null);
+      store.update(() => ({ cards: next, cursor: page.nextCursor, total: page.total, stacked, error: null }));
     } catch (e) {
       if (!pager.current(gen)) return;
       if (isCursorExpired(e)) expired = true;
-      else if (!isLensChanged(e)) setError(errorText(e));
+      else if (!isLensChanged(e)) store.update(() => ({ error: errorText(e) }));
     } finally {
       if (inflight.current === gen) inflight.current = null;
     }
     if (expired) void reload(reloadTarget());
-  }, [
-    shownCards,
-    publishCards,
-    syncSelection,
-    reloadTarget,
-    cursor,
-    reload,
-    stackSets,
-    inflight,
-    pendingRemoval,
-    pager,
-    view,
-    setCards,
-    setCursor,
-    setTotal,
-    setStacked,
-    setError,
-  ]);
+  }, [store, syncSelection, reloadTarget, cursor, reload, stackSets, pendingRemoval, pager, view]);
   loadMoreRef.current = () => {
     void loadMore();
   };

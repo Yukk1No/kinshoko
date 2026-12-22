@@ -1,27 +1,26 @@
 // 安全模式的封印与释放（#27，原型 sealfx）。
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { Dispatch, MutableRefObject, RefObject, SetStateAction } from "react";
+import type { MutableRefObject, RefObject } from "react";
 import { MAX_GHOSTS, SAFE_REFLOW, SEAL, SealFx, type FxArrival, type FxSource } from "../shell/sealfx";
 import { safeTiming } from "../shell/safeTiming";
 import { reducedNow, useReducedMotion } from "../ui/reducedMotion";
 import type { MasonryWallHandle } from "./core";
 import { findCardElement, RELEASE_WAIT, type BrowserCard } from "./wallShared";
+import type { WallStore } from "./wallResults";
 
 export function useSealRelease({
   safeMode,
   cards,
-  setCards,
+  store,
   coreRef,
-  shownCards,
   sealDrop,
   viewerOpen,
   releasePage,
 }: {
   safeMode: boolean;
   cards: BrowserCard[];
-  setCards: Dispatch<SetStateAction<BrowserCard[]>>;
+  store: WallStore;
   coreRef: RefObject<MasonryWallHandle | null>;
-  shownCards: MutableRefObject<BrowserCard[]>;
   sealDrop: MutableRefObject<number>;
   viewerOpen: boolean;
   releasePage: MutableRefObject<boolean>;
@@ -128,6 +127,8 @@ export function useSealRelease({
     f.release(arrivals, b, landed);
   };
 
+  const dropAdult = () => store.update(({ cards }) => ({ cards: cards.filter((c) => !c.adult) }));
+
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在安全模式切换的那次提交里起封印或释放
   useLayoutEffect(() => {
     if (lastSafe.current === safeMode) return;
@@ -142,7 +143,7 @@ export function useSealRelease({
     if (!b || viewerOpen || reducedNow()) {
       f?.clear();
       setArriving(new Set());
-      if (safeMode && shownCards.current.some((c) => c.adult)) setCards((current) => current.filter((c) => !c.adult));
+      if (safeMode && store.now().cards.some((c) => c.adult)) dropAdult();
       return;
     }
     if (!safeMode && sealing) {
@@ -164,12 +165,12 @@ export function useSealRelease({
           return;
         }
         sealDrop.current = 0;
-        if (!shownCards.current.some((c) => c.adult)) {
+        if (!store.now().cards.some((c) => c.adult)) {
           coreRef.current?.scheduleReflow(null);
           return;
         }
         coreRef.current?.prepareReflow();
-        setCards((current) => current.filter((c) => !c.adult));
+        dropAdult();
       };
       sealDrop.current = requestAnimationFrame(drop);
     } else if (f) {

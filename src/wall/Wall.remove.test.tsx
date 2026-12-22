@@ -5,6 +5,7 @@ import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { WorkspacePage } from "../bindings/WorkspacePage";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { Wall, type WallHandle } from "./Wall";
+import { ObservedWall } from "./Wall.results.fixtures";
 import { fakeBackend } from "../test/backend";
 
 const card = (id: string): WorkspaceCard => ({
@@ -101,7 +102,7 @@ it.each([[], ["missing"], ["p0"], ["p1"], ["p0", "p2"], ["p0", "p1", "p2"]].map(
     const onTotalChange = vi.fn();
     const onCardsChange = vi.fn();
     render(
-      <Wall
+      <ObservedWall
         ref={ref}
         scope={{ kind: "all" }}
         workspaceScope={{ kind: "all" }}
@@ -162,7 +163,7 @@ it("keeps pending page removals across reload and restores only failed pages in 
     onTotalChange,
     onCardsChange,
   };
-  const view = render(<Wall ref={ref} {...props} reloadKey={0} />);
+  const view = render(<ObservedWall ref={ref} {...props} reloadKey={0} />);
   await settle();
   let done!: (failed: string[]) => void;
   act(() => {
@@ -170,7 +171,7 @@ it("keeps pending page removals across reload and restores only failed pages in 
   });
   expect(shown()).toEqual(["a", "p1", "b"]);
   expect(onCardsChange.mock.lastCall![0][1]).toEqual(pages[1]);
-  view.rerender(<Wall ref={ref} {...props} reloadKey={1} />);
+  view.rerender(<ObservedWall ref={ref} {...props} reloadKey={1} />);
   await settle();
   expect(shown()).toEqual(["a", "p1", "b"]);
   expect(onTotalChange).toHaveBeenLastCalledWith(3);
@@ -211,7 +212,7 @@ it.each(["p0", "p1"])(
       onTotalChange,
       onCardsChange,
     };
-    const view = render(<Wall ref={ref} {...props} reloadKey={0} />);
+    const view = render(<ObservedWall ref={ref} {...props} reloadKey={0} />);
     await settle();
     fireEvent.click(screen.getByRole("button", { name: "2 张" }));
     let done!: (failed: string[]) => void;
@@ -225,7 +226,7 @@ it.each(["p0", "p1"])(
     expect(onTotalChange).toHaveBeenLastCalledWith(3);
     fireEvent.keyDown(document.querySelector(`.card[data-id="${survivor.id}"]`)!, { key: "Enter" });
     expect(onOpenImage).toHaveBeenCalledWith(survivor);
-    view.rerender(<Wall ref={ref} {...props} reloadKey={1} />);
+    view.rerender(<ObservedWall ref={ref} {...props} reloadKey={1} />);
     await settle();
     expect(onCardsChange.mock.lastCall![0]).toEqual(expected);
     expect(onTotalChange).toHaveBeenLastCalledWith(3);
@@ -254,7 +255,7 @@ it.each([false, true])("overlapping page removals preserve both rollbacks, rever
   const onCardsChange = vi.fn();
   const onTotalChange = vi.fn();
   render(
-    <Wall
+    <ObservedWall
       ref={ref}
       scope={{ kind: "all" }}
       workspaceScope={{ kind: "all" }}
@@ -492,4 +493,27 @@ it("整理还没结束时不翻下一页，重新浏览回来的页也去掉移�
   act(() => ref.current!.loadMore());
   await settle();
   expect(nextPages).toEqual(["p2"]);
+});
+
+it("同一刻先后移走两张：两张都不在墙上，总数减二", async () => {
+  const ref = createRef<WallHandle>();
+  render(
+    <Wall
+      ref={ref}
+      scope={{ kind: "all" }}
+      workspaceScope={{ kind: "all" }}
+      selected={new Set()}
+      onSelectionChange={() => {}}
+      onOpenImage={() => {}}
+      viewerOpen={false}
+      reloadKey={0}
+    />,
+  );
+  await settle();
+  act(() => {
+    ref.current!.remove(["a"], "trash");
+    ref.current!.remove(["b"], "trash");
+  });
+  expect(shown()).toEqual(["c", "d"]);
+  expect(total()).toBe("2");
 });
