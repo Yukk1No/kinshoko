@@ -35,6 +35,12 @@ describe("查找框里的智能文件夹", () => {
     expect(declarations(".search-lead > .smart-folder-scope").get("flex")).toBe("none");
     expect(declarations(".search-lead > .smart-folder-scope").get("max-width")).toBe("calc(100% - 26px)");
   });
+  it("首个条件也能整块省略，窄窗不露出半个引号", () => {
+    const leading = declarations(".search-lead > .smart-folder-query::before");
+    expect(leading.get("content")).toBe('""');
+    expect(leading.get("display")).toBe("inline-block");
+    expect(leading.get("width")).toBe("0");
+  });
   it("张数前给 12 px 的图标留出位置，图标在菜单按钮里", () => {
     expect(declarations(".search-extras .result-count-wrap").get("padding-left")).toBe("14px");
     expect(declarations(".search-extras .result-count-menu > svg").get("position")).toBe("absolute");

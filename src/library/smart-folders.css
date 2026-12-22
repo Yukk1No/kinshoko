@@ -153,6 +153,13 @@ li[data-branch] > .k-fluid-row .smart-folder-row .kubai-icon-folder-search {
   text-overflow: ellipsis;
 }
 
+/* 浏览器会裁切行首第一个行内盒。用零宽盒占住行首，首个条件也能整块让位给省略号。 */
+.search-lead > .smart-folder-query::before {
+  content: "";
+  display: inline-block;
+  width: 0;
+}
+
 .search-lead > .smart-folder-query > span {
   display: inline-block;
   height: 22px;
