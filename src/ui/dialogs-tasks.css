@@ -68,7 +68,7 @@
   padding: 6px;
   border-radius: var(--r-s);
   background: var(--sunken);
-  box-shadow: var(--well-inset);
+  box-shadow: var(--notice-icon-inset);
   color: var(--ink-2);
 }
 .k-task-icon.is-error {
@@ -248,7 +248,7 @@
   }
 }
 
-/* 编辑分组（#98）：平铺在对话框上，不套卡片（#488）。分组之间是 1 px line 分隔线，没有外框和底色；
+/* 编辑分组（#98）：平铺在对话框上，不套卡片（#488）。分组之间是一道从文字起点（图标列之后）开始的淡线，没有外框和底色；
    每个分组一行：28 px 图标列、名称、靠右的成员数或命名空间胶囊；下面是与名称左对齐的成员（28 + 12 = 40）。
    成员是对话框里唯一带底色的一层（--surface-2 实心，同查找框里的条件）。
    末行是“新建分组”，点开就地变成新建表单。 */
@@ -261,15 +261,20 @@
 .k-group-list {
   min-width: 0;
 }
-.k-group-rows:not(:empty) {
-  border-bottom: 1px solid var(--line);
-}
 .k-group {
+  position: relative;
   padding: 10px 0 12px;
-  border-top: 1px solid var(--line);
 }
-.k-group-rows > .k-group:first-child {
-  border-top: 0;
+.k-group-rows > .k-group + .k-group::before,
+.k-group-rows:not(:empty) + *::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 40px;
+  height: 1px;
+  background: var(--paper-rule);
+}
+.k-group-rows:not(:empty) + * {
+  position: relative;
 }
 .k-group-icon {
   width: 28px;
@@ -421,7 +426,7 @@
     padding-right: 5px;
   }
 }
-/* 加标签：行内的轻操作，accent-strong 字，悬停 accent-soft。 */
+/* 加标签：行内的轻操作，颜色与悬停同无底按钮（.k-btn.is-quiet）。 */
 .k-group-add {
   display: inline-flex;
   align-items: center;
@@ -431,14 +436,17 @@
   border: 0;
   border-radius: var(--r-s);
   background: transparent;
-  color: var(--accent-strong);
+  color: var(--ink-2);
   font: inherit;
   font-weight: 500;
   cursor: pointer;
-  transition: background var(--t-fast);
+  transition:
+    background var(--t-fast),
+    color var(--t-fast);
 }
 .k-group-add:hover:not(:disabled) {
-  background: var(--accent-soft);
+  background: var(--hover);
+  color: var(--ink);
 }
 .k-group-add:focus-visible {
   outline: var(--focus-ring);
@@ -461,7 +469,7 @@
   padding: 0 8px;
   border-radius: var(--r-s);
 }
-/* 末行：新建分组（与分组行同样的图标方块与对齐），点开换成新建表单。 */
+/* 末行：新建分组（与分组行同样的图标列与对齐），点开换成新建表单。 */
 .k-group-create {
   display: flex;
   align-items: center;
@@ -472,22 +480,18 @@
   border: 0;
   border-radius: 0;
   background: none;
-  color: var(--accent-strong);
+  color: var(--ink-2);
   font: inherit;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
-  transition: background var(--t-fast);
+  transition: color var(--t-fast);
 }
-.k-group-create > .k-group-icon {
-  border-radius: var(--r-xs);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
+.k-group-create:hover:not(:disabled) {
+  color: var(--ink);
 }
-.k-group-create:hover:not(:disabled) .k-label {
-  text-decoration: underline;
-  text-decoration-color: currentColor;
-  text-underline-offset: 3px;
+.k-group-create:hover:not(:disabled) > .k-group-icon {
+  color: var(--ink-2);
 }
 .k-group-create:focus-visible {
   outline: var(--focus-ring);

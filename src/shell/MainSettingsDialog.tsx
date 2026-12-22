@@ -17,8 +17,8 @@ export function MainSettingsDialog({
   initialTab,
   initialTagFocus,
   safe,
+  lensSafe,
   onSafeMode,
-  onOpenNameWizard,
   settings,
   uiScale,
   onUiScale,
@@ -32,8 +32,8 @@ export function MainSettingsDialog({
   initialTab: SettingsTab;
   initialTagFocus?: string;
   safe: boolean;
+  lensSafe: boolean;
   onSafeMode: () => void;
-  onOpenNameWizard: () => void;
   settings: ShellSettings;
   uiScale: number;
   onUiScale: (percent: number) => void;
@@ -60,8 +60,8 @@ export function MainSettingsDialog({
           initialTab={initialTab}
           initialTagFocus={initialTagFocus}
           safe={safe}
+          lensSafe={lensSafe}
           onSafeMode={onSafeMode}
-          onOpenNameWizard={onOpenNameWizard}
           settings={settings}
           uiScale={uiScale}
           onUiScale={onUiScale}

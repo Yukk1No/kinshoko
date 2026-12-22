@@ -258,6 +258,8 @@ export default {
     /** 侧栏行尾提醒图标的悬停提示：Eagle 里删掉了，这里留着（第 7 节）。 */
     sourceDeletedRow: "这个智能文件夹在 Eagle 里已删除",
     close: "关闭",
+    /** 设置里的二级页左上角的返回。 */
+    backToGeneral: "返回通用",
     reason: {
       includesDescendants: "现在也算子文件夹里的图",
       substringInsteadOfPrefix: "现在链接里任何位置有这段文字都算",

@@ -18,7 +18,7 @@ export function libraryFolderPreview(parent: string, name: string) {
 }
 
 /**
- * 新建图库的名称与存放位置两栏（受控）。`compact` 用在订阅榜单「新建图库」卡片里：不带栏名，位置一行更矮。
+ * 新建图库的名称与存放位置两栏（受控）：首次建库、菜单与订阅里的新建、导入图库文件、移动图库都用它。
  * 新文件夹在所选位置下、与图库同名；位置一栏预览完整路径。
  */
 export function NewLibraryFields({
@@ -27,7 +27,6 @@ export function NewLibraryFields({
   onChoose,
   picking,
   disabled,
-  compact = false,
   labels,
   renderLocation,
 }: {
@@ -36,7 +35,6 @@ export function NewLibraryFields({
   onChoose: () => void;
   picking: boolean;
   disabled?: boolean;
-  compact?: boolean;
   labels?: { name: string; location?: string };
   renderLocation?: (field: ReactNode) => ReactNode;
 }) {
@@ -51,35 +49,6 @@ export function NewLibraryFields({
   const path = value.parent ? libraryFolderPreview(value.parent, value.name.trim() || "…") : t("notChosen");
   const chooseLabel = value.parent ? t("change") : t("choose");
   const locationLabel = value.parent ? t("changeLocation") : t("chooseLocation");
-  if (compact)
-    return (
-      <div className="create-library-compact">
-        <span className="k-input">
-          <input
-            aria-label={t("name")}
-            value={value.name}
-            disabled={disabled}
-            onChange={(e) => onNameChange(e.target.value)}
-          />
-        </span>
-        <div className={`create-library-path is-compact${value.parent ? " is-set" : ""}`}>
-          <FolderOpen size={14} aria-hidden="true" trigger="none" strokeWidth={1.75} />
-          <Tip label={value.parent} align="start">
-            <span className="create-library-path-text">{path}</span>
-          </Tip>
-          <button
-            ref={chooser}
-            aria-label={locationLabel}
-            type="button"
-            className="k-btn is-sm is-quiet"
-            disabled={disabled}
-            onClick={onChoose}
-          >
-            <span className="k-label">{chooseLabel}</span>
-          </button>
-        </div>
-      </div>
-    );
   const location = (
     <div className="k-field" role="group" aria-labelledby={`${ids}-loc`}>
       <span className="k-section-label" id={`${ids}-loc`}>
@@ -256,8 +225,8 @@ export function CreateLibrary({
   const ids = useId();
   return (
     <div className="welcome">
-      <section className="create-library" aria-labelledby={`${ids}-title`}>
-        <button type="button" className="welcome-back" disabled={busy} onClick={onBack} data-kubai-trigger>
+      <section className="create-library k-paper" aria-labelledby={`${ids}-title`}>
+        <button type="button" className="k-btn is-sm is-quiet" disabled={busy} onClick={onBack} data-kubai-trigger>
           <ChevronLeft size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
           <span className="k-label">{backLabel}</span>
         </button>

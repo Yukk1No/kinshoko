@@ -204,6 +204,49 @@ export function MenuPopup({
   );
 }
 
+/** 勾选行、单选行左槽里的勾；左槽放了图标时移到行尾。 */
+type RowCheck = typeof BaseMenu.RadioItemIndicator | typeof BaseMenu.CheckboxItemIndicator;
+
+/**
+ * 一行里的三列，各种行共用：左槽 20 px（图标；没有图标的勾选行是勾）→ 主文案 → 行尾。
+ * 行尾依次是勾（左槽被图标占了时）、读数、快捷键、子菜单箭头，缺哪个就不占地方，调用方不再各写偏移。
+ */
+function RowBody({
+  icon,
+  check: Indicator,
+  meta,
+  kbd,
+  arrow = false,
+  children,
+}: {
+  icon?: ReactNode;
+  check?: RowCheck;
+  meta?: ReactNode;
+  kbd?: string;
+  arrow?: boolean;
+  children: ReactNode;
+}) {
+  const check = Indicator && (
+    <Indicator className={icon ? "k-item-check" : undefined}>
+      <Check size={14} trigger="parent" strokeWidth={1.75} />
+    </Indicator>
+  );
+  return (
+    <>
+      <span className="k-item-ind" aria-hidden="true">
+        {icon ?? check}
+      </span>
+      <span className="k-item-label">{children}</span>
+      {icon && check}
+      {meta !== undefined && <span className="k-item-meta">{meta}</span>}
+      {kbd && <kbd className="k-kbd">{kbd}</kbd>}
+      {arrow && (
+        <ChevronRight className="k-item-sub" size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+      )}
+    </>
+  );
+}
+
 /**
  * One menu row: leading icon in a 20 px column, optional shortcut as plain quiet text, danger rows in red.
  * A disabled row says why only on hover (`reason`), never as a sentence that widens the menu.
@@ -231,67 +274,66 @@ export function MenuItem({
       {...row.props}
       className={`k-item${danger ? " is-danger" : ""} ${className}`}
     >
-      <span className="k-item-ind" aria-hidden="true">
-        {icon}
-      </span>
-      <span className="k-item-label">{children}</span>
-      {kbd && <kbd className="k-kbd">{kbd}</kbd>}
+      <RowBody icon={icon} kbd={kbd}>
+        {children}
+      </RowBody>
     </BaseMenu.Item>
   );
 }
 
-/** A radio row with a check in the leading column. */
+/** 单选行与勾选行共有的可选部分。不给 `icon` 时勾在左槽；同一层的其他行带图标时给它图标，勾移到行尾。 */
+type ChoiceRowProps = { icon?: ReactNode; meta?: ReactNode; kbd?: string; reason?: string };
+
+/** A radio row: one value of a group (“适应窗口”). */
 export function MenuRadioItem({
   children,
-  meta,
-  className = "",
-  ...props
-}: ComponentProps<typeof BaseMenu.RadioItem> & { meta?: ReactNode }) {
-  const row = useRow("plain");
-  return (
-    <BaseMenu.RadioItem closeOnClick data-kubai-trigger="" {...props} {...row.props} className={`k-item ${className}`}>
-      <span className="k-item-ind" aria-hidden="true">
-        <BaseMenu.RadioItemIndicator>
-          <Check size={14} trigger="parent" strokeWidth={1.75} />
-        </BaseMenu.RadioItemIndicator>
-      </span>
-      <span className="k-item-label">{children}</span>
-      {meta !== undefined && <span className="k-item-meta">{meta}</span>}
-    </BaseMenu.RadioItem>
-  );
-}
-
-/**
- * A checkbox row (“锁定位置与大小”). Without `icon` the check sits in the leading column; with one (rows in a menu
- * whose other rows carry icons) the icon keeps the column and the check moves to the trailing side.
- */
-export function MenuCheckboxItem({
-  children,
-  kbd,
   icon,
+  meta,
+  kbd,
+  reason,
   className = "",
   ...props
-}: ComponentProps<typeof BaseMenu.CheckboxItem> & { kbd?: string; icon?: ReactNode }) {
+}: ComponentProps<typeof BaseMenu.RadioItem> & ChoiceRowProps) {
   const row = useRow("plain");
-  const check = (
-    <BaseMenu.CheckboxItemIndicator className={icon ? "k-item-check" : undefined}>
-      <Check size={14} trigger="parent" strokeWidth={1.75} />
-    </BaseMenu.CheckboxItemIndicator>
-  );
   return (
-    <BaseMenu.CheckboxItem
+    <BaseMenu.RadioItem
       closeOnClick
       data-kubai-trigger=""
+      title={reason}
       {...props}
       {...row.props}
       className={`k-item ${className}`}
     >
-      <span className="k-item-ind" aria-hidden="true">
-        {icon ?? check}
-      </span>
-      <span className="k-item-label">{children}</span>
-      {icon && check}
-      {kbd && <kbd className="k-kbd">{kbd}</kbd>}
+      <RowBody icon={icon} check={BaseMenu.RadioItemIndicator} meta={meta} kbd={kbd}>
+        {children}
+      </RowBody>
+    </BaseMenu.RadioItem>
+  );
+}
+
+/** A checkbox row (“锁定位置与大小”). */
+export function MenuCheckboxItem({
+  children,
+  icon,
+  meta,
+  kbd,
+  reason,
+  className = "",
+  ...props
+}: ComponentProps<typeof BaseMenu.CheckboxItem> & ChoiceRowProps) {
+  const row = useRow("plain");
+  return (
+    <BaseMenu.CheckboxItem
+      closeOnClick
+      data-kubai-trigger=""
+      title={reason}
+      {...props}
+      {...row.props}
+      className={`k-item ${className}`}
+    >
+      <RowBody icon={icon} check={BaseMenu.CheckboxItemIndicator} meta={meta} kbd={kbd}>
+        {children}
+      </RowBody>
     </BaseMenu.CheckboxItem>
   );
 }
@@ -340,12 +382,9 @@ export function MenuSubmenu({
         openOnHover={false}
       >
         <SubmenuOpenContext value={row.open}>
-          <span className="k-item-ind" aria-hidden="true">
-            {icon}
-          </span>
-          <span className="k-item-label">{label}</span>
-          {meta !== undefined && <span className="k-item-meta">{meta}</span>}
-          <ChevronRight className="k-item-sub" size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+          <RowBody icon={icon} meta={meta} arrow>
+            {label}
+          </RowBody>
         </SubmenuOpenContext>
       </BaseMenu.SubmenuTrigger>
       <CascadeContext value={child}>
@@ -425,10 +464,7 @@ export function MenuLabel({ children }: { children: ReactNode }) {
 export function MenuTip({ icon, children }: { icon?: ReactNode; children: ReactNode }) {
   return (
     <div className="k-item is-tip" role="note">
-      <span className="k-item-ind" aria-hidden="true">
-        {icon}
-      </span>
-      <span className="k-item-label">{children}</span>
+      <RowBody icon={icon}>{children}</RowBody>
     </div>
   );
 }

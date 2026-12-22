@@ -113,6 +113,12 @@
     inset 0 2px 3px -1px light-dark(rgba(43, 39, 71, 0.1), rgba(0, 0, 0, 0.5)),
     inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.55), rgba(244, 236, 220, 0.5)),
     0 0 0 3px light-dark(rgba(224, 118, 143, 0.16), rgba(227, 179, 79, 0.16));
+  /* 字段（.k-input、.k-select、路径槽）的底、线与圆角：主窗口里是槽；纸面上的一套在本文件末尾。
+     聚焦的线不设别名：主窗口写 --well-focus，纸面写 --paper-field-focus，焦点守卫按这两个名字认。 */
+  --field-face: var(--well-floor);
+  --field-line: var(--well-inset);
+  --field-line-hover: var(--well-inset-hover);
+  --field-radius: var(--r);
   /* the wordmark's gold star, the same in both themes */
   --star: #e3b34f;
   /* 安全模式遮蔽的墨色 */
@@ -136,8 +142,8 @@
       rgba(43, 39, 71, 0.06),
       rgba(0, 0, 0, 0.3)
     ), 0 16px 32px -8px light-dark(rgba(43, 39, 71, 0.2), rgba(0, 0, 0, 0.6));
-  /* a sunken well for an icon (toast) */
-  --well-inset:
+  /* 通知里图标的凹槽（轻提示、任务卡）：只有两层，比输入槽浅 */
+  --notice-icon-inset:
     inset 0 1px 1.5px light-dark(rgba(43, 39, 71, 0.12), rgba(0, 0, 0, 0.5)),
     inset 0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.08), rgba(244, 236, 220, 0.06));
   --shadow-pin: 0 2px 6px rgba(0, 0, 0, 0.25), 0 12px 32px rgba(0, 0, 0, 0.22);
@@ -306,4 +312,12 @@
 }
 :root[data-theme="dark"] {
   --seal-acc: #e3b34f;
+}
+
+/* 纸面上的字段：对话框、浮层与标了 .k-paper 的整页表单里，暖白底加一圈细线，圆角 10。 */
+:where(.k-dialog, .k-popup, .k-paper) {
+  --field-face: var(--paper-2);
+  --field-line: var(--paper-field);
+  --field-line-hover: var(--paper-field);
+  --field-radius: var(--r-ctl);
 }

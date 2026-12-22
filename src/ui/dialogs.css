@@ -1,31 +1,7 @@
 /* 向导、导入与保存对话框的内容（design/ui-system/README.md，预览 04–09、11、13–17）；设置页在 settings.css。
    对话框外壳 `.k-dialog` 与列表 `.k-list` 在 ui-dock.css，令牌在 src/styles/tokens.css。 */
 
-/* ---- Form controls ---- */
-/* 输入框、下拉选择与候选列表在 fields.css。 */
-.legacy-name-migration > .k-dialog-foot > .k-link {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: var(--h);
-  padding: 0 12px 0 0;
-  border-radius: var(--r);
-  white-space: nowrap;
-  margin-left: 0;
-  box-shadow: none;
-  transition:
-    background var(--t-fast),
-    box-shadow var(--t-fast),
-    transform var(--t-fast) var(--spring);
-}
-.legacy-name-migration > .k-dialog-foot > .k-link:active:not(:disabled) {
-  transform: translateY(0.5px);
-}
-.legacy-name-migration > .k-dialog-foot > .k-link:disabled {
-  box-shadow: var(--btn-lift-disabled);
-}
-/* ---- Radio rows: 订阅横排用细线分行；带说明的单选（从 Eagle 导入、确认旧名称）见下面 .is-detailed ---- */
+/* ---- 单选行：订阅横排用细线分行；带说明的单选（ChoiceGroup：从 Eagle 导入、确认旧名称）见下面 .k-radio-cards.k-tray ---- */
 .k-radio-cards {
   display: flex;
   flex-direction: column;
@@ -52,7 +28,7 @@
 .k-radio-card.is-on {
   background: var(--accent-soft);
 }
-/* 行没有卡片边框，圆圈是未选项唯一的标记：与勾选框空框同一圈 --ink-3，过 3:1。 */
+/* 行没有边框，圆圈是未选项唯一的标记：与勾选框空框同一圈 --ink-3，过 3:1。 */
 .k-radio-card input[type="radio"] {
   appearance: none;
   flex: none;
@@ -84,28 +60,19 @@
     box-shadow: none;
   }
 }
-/* 带说明的单选：每项一张细边框卡片，项间 8 px。未选边线是 --ink-3 混入弹窗底，对弹窗底约 3:1
-   （亮 3.16:1、暗 3.74:1；--line、--line-2 只有约 1.3、1.6:1，看不清）。选中换 --accent-soft 底和 1 px 强调色边，不加粗。 */
-.k-radio-cards.is-detailed {
-  --choice-line: color-mix(in srgb, var(--ink-3) 80%, var(--surface));
-  gap: var(--dialog-gap-in);
+/* 带说明的单选（src/ui/ChoiceGroup.tsx）：一组一块托盘，一项一整行，整行都可点；选中的一行换 --accent-soft 底，不画边。
+   分隔线从文字起点开始，不穿过圆圈。 */
+.k-radio-cards.k-tray > .k-radio-card {
+  padding: 12px 14px;
 }
-.k-radio-cards.is-detailed > .k-radio-card {
-  padding: var(--dialog-gap-in) 12px;
-  border-radius: var(--r);
-  box-shadow: inset 0 0 0 1px var(--choice-line);
-  transition:
-    background var(--t-fast),
-    box-shadow var(--t-fast);
+.k-radio-cards.k-tray > .k-radio-card + .k-radio-card::before {
+  inset: 0 14px auto calc(14px + 16px + var(--radio-gap));
+  background: var(--paper-rule);
 }
-.k-radio-cards.is-detailed > .k-radio-card + .k-radio-card::before {
-  content: none;
+.k-radio-cards.k-tray > .k-radio-card:not(.is-on):hover {
+  background: var(--tray-hover);
 }
-.k-radio-cards.is-detailed > .k-radio-card.is-on {
-  background: var(--accent-soft);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-.k-fieldset:has(> .k-radio-cards.is-detailed) > legend {
+.k-fieldset:has(> .k-radio-cards.k-tray) > legend {
   padding: 0 0 var(--dialog-gap-in);
 }
 .k-radio-title {
@@ -162,7 +129,7 @@
 .k-preview-table th,
 .k-preview-table td {
   padding: 5px 8px;
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--paper-rule);
   text-align: left;
   overflow-wrap: anywhere;
 }
@@ -184,6 +151,9 @@
   min-width: 0;
   display: grid;
   gap: 6px;
+}
+.k-destination p {
+  margin: 0;
 }
 .k-destination-grid {
   display: grid;
@@ -290,16 +260,5 @@
   font-size: 13px;
   line-height: 20px;
   font-weight: 600;
-  overflow-wrap: anywhere;
-}
-.k-list.eagle-libraries {
-  box-shadow: none;
-  border-radius: 0;
-}
-.eagle-libraries > .k-list-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  padding-inline: 0;
-  border-top: 0;
   overflow-wrap: anywhere;
 }

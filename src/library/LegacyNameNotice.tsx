@@ -54,11 +54,11 @@ export function LegacyNameMigrationNotice(props: {
   return null;
 }
 
-/** 设置 › 标签 › 显示名底部：通知关掉后从这里进向导。 */
-export function LegacyNameEntry({ onOpen }: { onOpen?: () => void }) {
+/** 设置 › 标签 › 显示名底部：通知关掉后从这里进向导（设置窗里的二级页）。 */
+export function LegacyNameEntry({ onOpen }: { onOpen: () => void }) {
   const { t } = useTranslation("legacyNames");
   const { count: pending } = useLegacyNameCount();
-  if (pending === 0 || !onOpen) return null;
+  if (pending === 0) return null;
   return (
     <SettingsGroup label={t("entry.title")}>
       <SettingsRow
@@ -67,7 +67,7 @@ export function LegacyNameEntry({ onOpen }: { onOpen?: () => void }) {
         hint={t("entry.hint")}
         warn={<span role="status">{t("notice.title", { count: pending })}</span>}
       >
-        <button type="button" className="k-btn is-sm" onClick={onOpen}>
+        <button type="button" className="k-btn is-sm" data-subpage-entry="legacyNames" onClick={onOpen}>
           <span className="k-label">{t("notice.open")}</span>
         </button>
       </SettingsRow>

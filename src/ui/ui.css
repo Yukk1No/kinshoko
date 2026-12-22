@@ -272,7 +272,7 @@
   min-width: 200px;
   padding: 6px;
   border: 1px solid var(--pop-edge);
-  background: var(--surface);
+  background: var(--paper-0);
   color: var(--ink);
   font-size: 13px;
   border-radius: var(--r);

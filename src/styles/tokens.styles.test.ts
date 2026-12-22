@@ -120,15 +120,6 @@ const SHADOWS: Exemption[] = [
   },
 ];
 
-const DUPLICATES: Exemption[] = [
-  {
-    file: "src/styles/tokens.css",
-    scope: ":root",
-    prop: "--well-inset",
-    reason: "TODO(#226 A)：后一次是提示图标的凹槽，盖掉了输入槽的四层；改成自己的名字",
-  },
-];
-
 describe("颜色令牌", () => {
   it("令牌文件之外不直接写颜色：十六进制、颜色函数、颜色名、渐变与混色里的色值都算", () => {
     expect(settle(rawColours(business), RAW_COLOURS), "改用 tokens.css 或 tokens-materials.css 里的 var(--…)").toEqual(
@@ -143,7 +134,7 @@ describe("颜色令牌", () => {
   });
 
   it("同一主题里一个令牌只定义一次，两份文件一起查", () => {
-    expect(settle(duplicateTokens(tokenDecls), DUPLICATES)).toEqual(CLEAN);
+    expect(settle(duplicateTokens(tokenDecls), [])).toEqual(CLEAN);
   });
 
   it("投影用令牌；自己写偏移与模糊的只有登记的几处", () => {

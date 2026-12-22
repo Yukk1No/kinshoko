@@ -22,7 +22,6 @@ const RETIRED = [
 const ALLOWED: Record<string, string> = {
   ".insp-file-meta": "文件元数据行",
   ".inspector .selection-version": "版本读数",
-  ".welcome-back": "返回入口的链接",
   ".k-tags .k-tags-sub": "标签区的操作行",
   ".k-tag-kind": "标签类型标记",
   ".k-row .sidebar-count": "侧栏计数",
@@ -31,8 +30,6 @@ const ALLOWED: Record<string, string> = {
   ".group-any": "标签分组的匹配条件标记",
   ".k-empty.is-list": "列表内空状态使用共用组件的 12 / 18 字形",
   ".k-token-count": "标签计数",
-  ".legacy-name-migration .settings-shortcuts small": "迁入列表里的元数据",
-  ".save-destination legend": "保存目标字段名",
   ".selection-hint": "选择栏的状态读数",
   ".viewer-index": "查看器页码",
   ".subs-account-sub": "订阅账号行的元数据，订阅页行样式另行收拢",
@@ -141,7 +138,7 @@ describe("说明与报错文字", () => {
       ".k-error-text:where(.is-boxed)",
       ".k-error-text:where(.is-field)",
     ]);
-    expect(cssRule(sheets["../library/import.css"], ".save-destination p")).toMatchObject({ margin: "0" });
+    expect(cssRule(sheets["./dialogs.css"], ".k-destination p")).toMatchObject({ margin: "0" });
     expect(
       cssRule(sheets["../settings/settings.css"], ".k-set-row-below-body > p,\n.k-set-row-below-body > div > p"),
     ).toMatchObject({

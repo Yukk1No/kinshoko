@@ -1,5 +1,5 @@
 /* 纸感层的两个共用原语（design/ui-system/components.md「分段控件」「选择浮层」）：
-   SegmentedControl（src/ui/SegmentedControl.tsx）与 PickerPopover（src/ui/PickerPopover.tsx）。
+   SegmentedControl（src/ui/SegmentedControl.tsx，以及 Segmented 的 `paper`）与 PickerPopover（src/ui/PickerPopover.tsx）。
    数值只取令牌：三层纸感表面 --paper-0/1/2、同心圆角 --r-ctl / --r-ctl-in、浮层 --r / --picker-pad。 */
 
 /* ---- 紧凑分段滑块：浅暖灰无框底槽 10，内边距 3，滑块 7（10 − 3，同心） ---- */
@@ -35,7 +35,7 @@
 .k-seg.is-paper > .k-seg-item > svg {
   color: var(--ink-3);
 }
-.k-seg.is-paper > .k-seg-item[data-checked] > svg {
+.k-seg.is-paper > .k-seg-item:is([data-checked], [data-pressed]) > svg {
   color: var(--accent-strong);
 }
 /* 长文件夹名在段里省略（.k-name），张数完整 */
@@ -58,7 +58,7 @@
   max-height: min(360px, 60vh, var(--available-height, 360px));
   padding: var(--picker-pad);
 }
-/* 查找框不滚：无框，只在底下压一条内缩细线 */
+/* 查找框固定在名单上面，不跟着滚：一块无框的 --paper-1 */
 .k-picker-search {
   display: flex;
   flex: none;
@@ -68,7 +68,7 @@
   margin: 0 0 4px;
   padding: 0 8px;
   border-radius: var(--r-ctl-in);
-  background: var(--seg-track);
+  background: var(--paper-1);
   color: var(--ink-3);
 }
 .k-picker-search > input {

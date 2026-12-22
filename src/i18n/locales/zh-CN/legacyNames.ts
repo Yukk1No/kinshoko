@@ -1,6 +1,8 @@
 /** 确认旧名称（`src/library/LegacyNameMigrationPanel.tsx`）：较早图库的标签叫法逐个确认，以及主窗口与设置里的提示条。 */
 export default {
   close: "关闭",
+  /** 设置里的二级页左上角的返回。 */
+  backToTags: "返回标签",
   title: "确认旧名称",
   busy: "正在读取或保存旧名称…",
   libraryOffline: "{{library}}：{{reason}}。重新连接后再确认它的旧名称。",

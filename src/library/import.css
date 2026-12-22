@@ -1,4 +1,4 @@
-/* 导入：导入条与回执、保存位置（SaveDestination）、封印图预览（SealedImportPreview）、导入按钮的菜单（ImportMenu）。 */
+/* 导入：导入条与回执、标签的外部对应（EagleTagStep）、封印图预览（SealedImportPreview）、导入按钮的菜单（ImportMenu）。 */
 
 /* 导入 */
 
@@ -20,7 +20,7 @@
   color: var(--accent-strong);
 }
 
-/* 标签的外部对应（EagleTagStep）：三份列表各是正文里的一组；行间用细线，原因在名称下一行。
+/* 标签的外部对应（EagleTagStep）：三份列表各是正文里的一组；行间一道从文字起点开始的淡线，原因在名称下一行。
    正文整段会滚，列表不再自己限高。 */
 .eagle-tag-step ul {
   margin: 0;
@@ -37,7 +37,7 @@
 }
 
 .eagle-tag-step li + li {
-  border-top: 1px solid var(--line);
+  border-top: 1px solid var(--paper-rule);
 }
 
 /* 没对上的标签：名称列约 168 px，列距 12 px，输入和按钮至少 280 px，各行输入框左端对齐；
@@ -120,42 +120,6 @@
 
 .eagle-tag-controls > .k-btn {
   flex: none;
-}
-
-/* Accepted settings fieldset pattern; a portable backup path can be longer than the window. */
-
-/* T10: shared explicit save position, adapted from the accepted provider selectors. */
-
-.save-destination {
-  display: grid;
-  gap: 8px;
-  margin: 8px 0 12px;
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  min-width: 0;
-}
-
-.save-destination legend {
-  padding: 0 5px;
-  color: var(--ink-2);
-  font-size: 12px;
-}
-
-.save-destination label {
-  display: grid;
-  grid-template-columns: 84px minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-}
-
-.save-destination select {
-  width: 100%;
-  min-width: 0;
-}
-
-.save-destination p {
-  margin: 0;
 }
 
 /* Approved prototype Dialog structure, with real receipt-backed read-only content. */
