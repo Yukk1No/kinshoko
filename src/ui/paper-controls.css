@@ -1,4 +1,4 @@
-/* 纸感层的两个共用原语（design/ui-system/components.md「分段控件」「选择浮层」）：
+/* 纸感层的共用原语（design/ui-system/components.md「分段控件」「选择浮层」），末尾是提醒条与“原因 + 重试”：
    SegmentedControl（src/ui/SegmentedControl.tsx，以及 Segmented 的 `paper`）与 PickerPopover（src/ui/PickerPopover.tsx）。
    数值只取令牌：三层纸感表面 --paper-0/1/2、同心圆角 --r-ctl / --r-ctl-in、浮层 --r / --picker-pad。 */
 
@@ -224,4 +224,52 @@
 }
 .k-risk-note > .k-warn-icon {
   margin: 2px 0 0;
+}
+
+/* ---- 原因与重试（src/ui/RetryNotice.tsx）：字形用 .k-error-text，这里只管排布，离边多远归所在区域 ---- */
+.k-retry {
+  display: flex;
+  min-width: 0;
+}
+/* 横条：原因至少留 144 px，连同按钮放不下时按钮整个折到下一行，仍从左边起 */
+.k-retry.is-inline {
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+.k-retry-lead {
+  flex: 1 0 100%;
+}
+.k-retry.is-inline > .k-retry-reason {
+  display: -webkit-box;
+  flex: 1 1 144px;
+  min-width: 0;
+  overflow: hidden;
+  line-height: 18px;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+/* 键盘走到按钮上时原因展开写全：悬停提示只有鼠标看得到 */
+.k-retry.is-inline:has(:focus-visible) > .k-retry-reason {
+  -webkit-line-clamp: none;
+}
+.k-retry > .k-btn {
+  flex: none;
+  max-width: 100%;
+}
+/* 整块：在所在区域里居中，没有图标、底和描边；原因最宽 360，区域窄时跟着收 */
+.k-retry.is-block {
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  gap: 12px;
+  padding: 24px 16px;
+  text-align: center;
+}
+.k-retry.is-block > .k-retry-reason {
+  box-sizing: border-box;
+  width: min(360px, 100%);
+  line-height: 18px;
 }

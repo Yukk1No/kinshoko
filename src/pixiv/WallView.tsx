@@ -55,6 +55,8 @@ export function WallView({
   const learn = useFeedbackContext()?.learn;
   useEffect(() => learn?.(allWorks.map((w) => [w.artist.userId, w.followed])), [allWorks, learn]);
   const { loading, failed, retry } = status;
+  // 一件也没读到就失败了：和空状态同一个位置说原因，不留一面空墙加底下一行字。
+  const blank = !loading && !!failed && allWorks.length === 0;
   return (
     <>
       <PixivWall
@@ -69,9 +71,9 @@ export function WallView({
         batching={collecting.batching}
         onNearEnd={onNearEnd}
         onArtist={onArtist}
-        empty={status.empty ? empty : null}
+        empty={status.empty ? empty : blank ? <PixivStatus page failed={failed} retry={retry} /> : null}
       />
-      <PixivStatus loading={loading} failed={failed || null} retry={retry} />
+      {!blank && <PixivStatus loading={loading} failed={failed || null} retry={retry} />}
       {footer}
     </>
   );

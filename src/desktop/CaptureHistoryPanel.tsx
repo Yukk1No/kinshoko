@@ -27,6 +27,7 @@ import {
   selectAllSelection,
   type SelectionResult,
 } from "../ui/selectionModel";
+import { RetryNotice } from "../ui/RetryNotice";
 import { ScrollArea } from "../ui/ScrollArea";
 import { useToast } from "../ui/Toast";
 import { CaptureEmpty } from "./CaptureEmpty";
@@ -317,11 +318,14 @@ export function CaptureHistoryPanel({
         >
           {entries === null ? (
             error ? (
-              <div className="capture-empty is-error">
-                <p className="k-error-text">{errorText(error)}</p>
-                <button type="button" className="k-btn is-sm is-quiet" onClick={retryCaptureHistory}>
-                  <span className="k-label">{t("retry")}</span>
-                </button>
+              // 贴在纸顶、边距同画廊：和读取时的占位在同一块位置。
+              <div className="capture-gallery">
+                <RetryNotice
+                  variant="inline"
+                  reason={errorText(error)}
+                  label={t("retry")}
+                  onRetry={retryCaptureHistory}
+                />
               </div>
             ) : (
               <div className="capture-gallery" aria-hidden="true">

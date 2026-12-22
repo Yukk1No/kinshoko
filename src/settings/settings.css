@@ -101,11 +101,11 @@
   display: flex;
   flex-direction: column;
 }
-/* 读取中：右边那张纸中间一句话，稍等才淡入，很快读完时不闪这一句。 */
+/* 读取中：右边那张纸中间一句话，稍等才淡入，很快读完时不闪这一句。读不出来时换成整块的原因与重试（RetryNotice）。 */
 .k-set-loading {
   align-items: center;
   justify-content: center;
-  padding: 48px;
+  padding: 24px;
 }
 .k-set-loading > [role="status"] {
   margin: 0;
@@ -115,11 +115,6 @@
   .k-set-loading > [role="status"] {
     opacity: 0;
   }
-}
-.k-set-retry {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
 }
 .k-set-body {
   display: grid;
@@ -671,7 +666,9 @@ section + section:has(> .k-set-group > .k-section-label) {
 .k-set-row-below-body .k-error-text {
   margin: 6px 0 0;
 }
+/* 各段不截断（见 .k-settings .k-seg-item）；窄窗放大后一行放不下五段时折到下一行，不撑出右栏。 */
 .k-set-seg {
+  flex-wrap: wrap;
   width: min(400px, 100%);
   margin-bottom: 14px;
 }

@@ -138,3 +138,7 @@ it("强制颜色模式下单选回到系统外观：阴影画的圆圈会被去�
   expect(radio.appearance).toBe("auto");
   expect(radio["box-shadow"]).toBe("none");
 });
+
+it("带说明的单选里，文字列可以收窄，没有空格的长标签名在行内折，不撑宽托盘", () => {
+  expect(cssRule(dialogs, ".k-radio-card > span")).toMatchObject({ "min-width": "0", "overflow-wrap": "anywhere" });
+});

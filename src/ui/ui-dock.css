@@ -341,6 +341,12 @@
   justify-content: flex-end;
   gap: var(--dialog-gap-in);
 }
+/* 640 px 的窗口放大到 150% 以上：底栏只剩两百多像素，英文的两个按钮并排放不下就折行，仍靠右，不从左边溢出去 */
+@media (max-width: 480px) {
+  .k-dialog-foot {
+    flex-wrap: wrap;
+  }
+}
 .k-dialog.is-alert {
   width: min(400px, calc(100vw - 48px));
 }

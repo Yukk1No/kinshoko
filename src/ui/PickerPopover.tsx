@@ -1,5 +1,7 @@
 import {
   Fragment,
+  useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useMemo,
@@ -60,7 +62,8 @@ const lastEnabled = (items: PickerItem[]) => items.findLastIndex((item) => !item
  *   匹配才默认高亮；名单重读后放下高亮，不让回车落到挪了位置的行上。
  *
  * 开合由调用方管：`open` 为真时挂在 `anchor` 上；`onClose(restore)` 里 `restore` 为真时把焦点交回触发器。
- * 开着时再按触发器，收起只由它随后的那一下点击来做，这里不抢先收起。
+ * 开着时再按触发器，收起只由它随后的那一下点击来做，这里不抢先收起。这时焦点已经在触发器上，Esc 也归浮层：
+ * 触发器由调用方画，不是 Base UI 的 Trigger，不接住的话 Esc 会冒到外层对话框，两层一起关。
  */
 export function PickerPopover({
   open,
@@ -182,6 +185,15 @@ export function PickerPopover({
       onChoose(shown[at]!.id);
     }
   };
+  const anchorKeyDown = useEffectEvent((event: globalThis.KeyboardEvent) => {
+    if (escapeKey(event)) onClose(true);
+  });
+  useEffect(() => {
+    if (!open || !anchor) return;
+    const onKey = (event: globalThis.KeyboardEvent) => anchorKeyDown(event);
+    anchor.addEventListener("keydown", onKey);
+    return () => anchor.removeEventListener("keydown", onKey);
+  }, [open, anchor]);
   const optionId = (index: number) => `${listId}-${index}`;
 
   return (

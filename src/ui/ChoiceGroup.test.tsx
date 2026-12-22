@@ -50,3 +50,12 @@ it("外面有带标题的 fieldset 时自己不再起一个组，并随它一起
   expect(screen.queryByRole("radiogroup")).toBeNull();
   expect(radios().every((radio) => radio.matches(":disabled"))).toBe(true);
 });
+
+it("每行只有圆圈和一个文字列：dialogs.css 按“行的直接子 span”给文字列收窄与折行", () => {
+  render(<Host label="删过的图" />);
+  for (const radio of radios()) {
+    const column = radio.closest(".k-radio-card")!.querySelectorAll(":scope > span");
+    expect(column).toHaveLength(1);
+    expect(column[0].querySelector(".k-radio-title")).toBeTruthy();
+  }
+});

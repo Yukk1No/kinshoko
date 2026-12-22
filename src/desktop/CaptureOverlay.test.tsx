@@ -5,6 +5,7 @@ import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 import { CaptureOverlay } from "./CaptureOverlay";
 import { fakeBackend } from "../test/backend";
+import { flushEffects } from "../test/hover";
 
 let reduced = false;
 vi.mock("motion/react", async (actual) => ({
@@ -45,6 +46,8 @@ const sent = (name: NonNullable<Parameters<typeof backend.calls>[0]>) => backend
 async function open() {
   const { container } = render(<CaptureOverlay />);
   const image = await screen.findByAltText("");
+  // 截图一挂上 findBy 就返回，框选自己的键盘监听还排在副作用里，谁先到不一定（#1305 的 CI 因此失败过）。
+  flushEffects();
   return { root: container.querySelector<HTMLElement>(".capture")!, image };
 }
 /** Drag from (x0, y0) to (x1, y1) in CSS pixels. */
@@ -243,10 +246,12 @@ describe("调整已有选区（与常见截图工具相同）", () => {
       frames.delete(id);
     });
     const addSpy = vi.spyOn(window, "addEventListener");
+    const removeSpy = vi.spyOn(window, "removeEventListener");
+    const keydowns = (spy: typeof addSpy | typeof removeSpy) =>
+      spy.mock.calls.filter(([type]) => type === "keydown").length;
     try {
       const { root } = await open();
-      const keydownListeners = () => addSpy.mock.calls.filter(([type]) => type === "keydown").length;
-      const before = keydownListeners();
+      const installed = keydowns(addSpy);
 
       fireEvent.pointerDown(root, { pointerId: 1, button: 0, clientX: 100, clientY: 80 });
       fireEvent.pointerMove(root, { pointerId: 1, clientX: 140, clientY: 120 });
@@ -255,7 +260,7 @@ describe("调整已有选区（与常见截图工具相同）", () => {
       await act(async () => {});
       expect(frames.size).toBe(1);
       expect(sent("capture_readout")).toEqual([]);
-      expect(keydownListeners()).toBe(before);
+      expect(keydowns(addSpy)).toBe(installed);
 
       await act(async () => {
         for (const callback of [...frames.values()]) callback(0);
@@ -264,7 +269,8 @@ describe("调整已有选区（与常见截图工具相同）", () => {
       fireEvent.pointerUp(root, { pointerId: 1, clientX: 180, clientY: 150 });
       await act(async () => {});
       expect(sent("capture_readout")).toHaveLength(2);
-      expect(keydownListeners()).toBe(before);
+      expect(keydowns(addSpy)).toBe(installed);
+      expect(keydowns(removeSpy)).toBe(0);
     } finally {
       vi.restoreAllMocks();
     }

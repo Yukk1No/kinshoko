@@ -27,25 +27,6 @@
   margin-left: auto;
 }
 
-/* 名单第一次就读不出来：原因与“重试”，同名单一样在左栏的滚动区里（.side-bands > .side-scroll-area）。 */
-.desk-groups-failed {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 8px 16px;
-}
-.reference-groups .desk-groups-empty {
-  display: grid;
-  gap: 4px;
-  margin: 8px 0 10px;
-  text-wrap: pretty;
-}
-.desk-groups-empty strong {
-  color: var(--ink);
-  font-weight: 500;
-}
-
 /* ---- 活动卡片 ---- */
 
 /* 固定在切换列表上面的一段：换组、点列表时它不随列表滚走，下面用一道线与列表分开。 */
@@ -116,12 +97,6 @@
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
-}
-.desk-card-failed {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
 }
 /* 成员很多时在卡片里滚，给下面的切换列表留出大半高度。 */
 .desk-card-body {

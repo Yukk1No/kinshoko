@@ -15,6 +15,12 @@
   cursor: pointer;
   transition: background var(--t-fast);
 }
+/* 文字占余下的宽度；没有空格的长标签名在行内折，不把托盘撑宽。 */
+.k-radio-card > span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 /* 分隔线是托盘那道，只把起点移到文字左边，不穿过圆圈。 */
 .k-radio-cards > .k-radio-card + .k-radio-card::before {
   inset: 0 14px auto calc(14px + 16px + var(--radio-gap));
