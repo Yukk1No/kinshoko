@@ -22,6 +22,7 @@ struct Source<'a, 'db> {
     order: BTreeMap<Option<String>, Vec<String>>,
     visited: BTreeSet<String>,
     tags_changed: &'a mut bool,
+    reparented: &'a mut Vec<String>,
 }
 
 pub(super) fn reconcile(
@@ -32,6 +33,7 @@ pub(super) fn reconcile(
     let sources: Vec<(String, String)> = tx.prepare(
         "SELECT id,raw_library_json FROM import_source WHERE kind='eagle' ORDER BY registered_at,id"
     )?.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?.collect::<Result<_, _>>()?;
+    let mut reparented = Vec::new();
     for (id, raw) in sources {
         let metadata: Metadata = serde_json::from_str(raw.trim_start_matches('\u{feff}'))
             .map_err(Error::SmartFolderQuery)?;
@@ -64,9 +66,28 @@ pub(super) fn reconcile(
             order: BTreeMap::new(),
             visited: BTreeSet::new(),
             tags_changed,
+            reparented: &mut reparented,
         };
         source.sync(metadata.smart_folders.as_deref().unwrap_or_default(), None)?;
         source.finish()?;
+    }
+    // A retained local edge can point back into the incoming tree. Validate
+    // the final graph, since another source may still move the target.
+    for id in reparented {
+        for (column, error) in [
+            ("scope_smart_id", Error::SmartFolderScopeCycle),
+            ("parent_id", Error::SmartFolderCycle),
+        ] {
+            let sql = format!(
+                "WITH RECURSIVE ancestors(id) AS (
+              SELECT {column} FROM smart_folder WHERE id=?1
+              UNION SELECT f.{column} FROM smart_folder f JOIN ancestors a ON a.id=f.id
+            ) SELECT 1 FROM ancestors WHERE id=?1"
+            );
+            if tx.prepare_cached(&sql)?.exists([&id])? {
+                return Err(error);
+            }
+        }
     }
     Ok(())
 }
@@ -121,15 +142,15 @@ impl Source<'_, '_> {
             (None, None)
         };
         let (id, parent) = if let Some(existing) = existing {
-            let parent = match parent {
-                Some(parent) if would_cycle(self.tx, &existing.id, parent)? => {
-                    existing.parent.as_deref()
-                }
-                _ => parent,
-            };
+            if existing.parent.as_deref() != parent {
+                self.reparented.push(existing.id.clone());
+            }
             self.tx.execute(
                 "UPDATE smart_folder
-                 SET name=?2,query=coalesce(?3,query),parent_id=?4,
+                 SET name=?2,query=coalesce(?3,query),
+                     scope_smart_id=CASE WHEN parent_id IS NOT ?4 THEN ?4 ELSE scope_smart_id END,
+                     scope_folder_id=CASE WHEN parent_id IS NOT ?4 THEN NULL ELSE scope_folder_id END,
+                     parent_id=?4,
                      ord=CASE WHEN parent_id IS NOT ?4 THEN ?5 ELSE ord END
                  WHERE id=?1 AND (name IS NOT ?2 OR (?3 IS NOT NULL AND query IS NOT ?3) OR parent_id IS NOT ?4)",
                 params![existing.id, name, query, parent, next_ord(self.tx, parent)?],
@@ -138,7 +159,8 @@ impl Source<'_, '_> {
         } else {
             let id = uuid::Uuid::now_v7().simple().to_string();
             self.tx.execute(
-                "INSERT INTO smart_folder(id,name,parent_id,ord,query,created_at) VALUES (?1,?2,?3,?4,?5,?6)",
+                "INSERT INTO smart_folder(id,name,parent_id,ord,query,created_at,scope_folder_id,scope_smart_id)
+                 VALUES (?1,?2,?3,?4,?5,?6,NULL,?3)",
                 params![id, name, parent, next_ord(self.tx, parent)?, query, now_ms()],
             )?;
             (id, parent.map(str::to_owned))
@@ -196,16 +218,6 @@ impl Source<'_, '_> {
 
 fn next_ord(tx: &Transaction, parent: Option<&str>) -> Result<i64, Error> {
     Ok(tx.query_row("SELECT coalesce(max(ord)+1,0) FROM smart_folder WHERE parent_id IS ?1 AND folder_id IS NULL AND deleted_at IS NULL", [parent], |row| row.get(0))?)
-}
-
-fn would_cycle(tx: &Transaction, id: &str, parent: &str) -> Result<bool, Error> {
-    Ok(tx.query_row(
-        "WITH RECURSIVE ancestors(id) AS (
-            SELECT ?2 UNION ALL SELECT f.parent_id FROM smart_folder f JOIN ancestors a ON a.id=f.id
-         ) SELECT EXISTS(SELECT 1 FROM ancestors WHERE id=?1)",
-        params![id, parent],
-        |row| row.get(0),
-    )?)
 }
 
 pub(super) fn reports(tx: &Transaction) -> Result<Vec<EagleSmartFolderReport>, Error> {

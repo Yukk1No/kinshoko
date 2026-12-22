@@ -105,8 +105,10 @@ it.each(["失败前", "重试后"])("进度监听在%s注册完，导出重试�
 it("取消备注或来源链接后，预览写明有几个智能文件夹这次不带", async () => {
   await open();
   expect(screen.queryByText(/个智能文件夹/)).toBeNull();
+  expect(screen.queryByText("上级若不导出，保留的子项上移")).toBeNull();
   fireEvent.click(screen.getByRole("checkbox", { name: "备注" }));
   expect(screen.getByText("2 个智能文件夹用到它们，这次不带")).toBeTruthy();
+  expect(screen.getByText("上级若不导出，保留的子项上移")).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: "来源链接" }));
   expect(screen.getByText("3 个智能文件夹用到它们，这次不带")).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: "备注" }));
@@ -119,4 +121,5 @@ it("开关关着时不显示智能文件夹的说明", async () => {
   fireEvent.click(screen.getByRole("checkbox", { name: "备注" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "来源链接" }));
   expect(screen.queryByText(/个智能文件夹/)).toBeNull();
+  expect(screen.queryByText("上级若不导出，保留的子项上移")).toBeNull();
 });

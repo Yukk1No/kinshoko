@@ -226,6 +226,18 @@ fn a_round_trip_keeps_conditions_with_the_receivers_ids() {
         .clone();
     assert_ne!(folder_copy, folder);
     assert_eq!(parent_copy.folder_id.as_ref(), Some(&folder_copy));
+    assert_eq!(
+        parent_copy.scope,
+        SmartFolderScope::Folder {
+            id: folder_copy.clone()
+        }
+    );
+    assert_eq!(
+        child_copy.scope,
+        SmartFolderScope::SmartFolder {
+            id: parent_copy.id.clone()
+        }
+    );
     let expected = SearchInput {
         conditions: vec![
             one(vec![TermInput::Tag {
@@ -425,10 +437,43 @@ fn a_version_without_smart_folders_skips_the_section() {
             .is_empty()
     );
 
+    // Repack the same original under a future optional section. Preview must
+    // name the skipped section, and importing must still recover the image.
+    let future = dir.path().join("future.ksk");
+    let mut writer = crate::package::PackageWriter::create(&future).unwrap();
+    let mut manifest = reader.manifest().clone();
+    let mut content = compatible;
+    content["smartFolders"]["version"] = serde_json::json!(4);
+    let file = content["images"][0]["file"].as_str().unwrap();
+    let image = reader.read(file, CONTENT_LIMIT).unwrap();
+    writer
+        .add_stored(file, &mut image.as_slice(), image.len() as u64, &mut |_| {
+            Ok(())
+        })
+        .unwrap();
+    let bytes = serde_json::to_vec(&content).unwrap();
+    writer.add_deflated(CONTENT, &bytes).unwrap();
+    let section = manifest
+        .sections
+        .iter_mut()
+        .find(|s| s.name == "content")
+        .unwrap();
+    section.size = Some(bytes.len() as u64);
+    use sha2::Digest;
+    section.sha256 = Some(crate::package::sha256_hex(&sha2::Sha256::digest(&bytes)));
+    writer.publish(&manifest).unwrap();
+    let preview = read_share_package(&future).unwrap();
+    assert_eq!(preview.skipped_sections, ["smartFolders"]);
+    assert_eq!(preview.image_count, 1);
+    let copy = Library::create(&dir.path().join("future-copy"), "Copy").unwrap();
+    import_share_package(&future, &copy, None, &mut tick).unwrap();
+    assert!(copy.smart_folders().unwrap().is_empty());
+    assert_eq!(copy.share_export_preview().unwrap().image_count, 1);
+
     // 以后的段版本，这个版本同样跳过。
     assert!(
         super::super::smart_folders::parse(
-            &serde_json::json!({"version": 3, "tags": [], "folders": []}),
+            &serde_json::json!({"version": 4, "tags": [], "folders": []}),
             &[]
         )
         .unwrap()
@@ -505,4 +550,233 @@ fn a_corrected_mapping_counts_before_it_is_written_back() {
         corrected.as_str()
     );
     assert_eq!(section["tags"][0]["id"], corrected.as_str());
+}
+
+#[test]
+fn v3_remaps_forward_scopes_and_preserves_unavailable_targets() {
+    use crate::library::{SmartFolderBase as Base, SmartFolderScope as Scope};
+    let (dir, library, _) = fixture();
+    let catalog = TagCatalog::open(&dir.path().join("app")).unwrap();
+    let ordinary = library.create_folder("F", None).unwrap();
+    let gone = library.create_folder("Gone", None).unwrap();
+    let create = |name: &str, location: Option<String>, scope| {
+        library
+            .create_smart_folder(
+                SmartFolderEdit {
+                    name: name.into(),
+                    parent: None,
+                    containing_folder_id: location,
+                    scope,
+                    query: SearchInput::default(),
+                },
+                catalog.inspect().unwrap(),
+            )
+            .unwrap()
+    };
+    let first = create("First", None, Scope::Library);
+    let target = create(
+        "Target",
+        None,
+        Scope::Folder {
+            id: ordinary.clone(),
+        },
+    );
+    create("All", Some(ordinary.clone()), Scope::Library);
+    create("Missing", None, Scope::Folder { id: gone.clone() });
+    let deleted = create("Deleted", None, Scope::Library);
+    let broken = create(
+        "Broken",
+        None,
+        Scope::SmartFolder {
+            id: deleted.clone(),
+        },
+    );
+    create("Indirect", None, Scope::SmartFolder { id: broken });
+    let token = library
+        .smart_folders()
+        .unwrap()
+        .into_iter()
+        .find(|row| row.id == first)
+        .unwrap()
+        .edit_token;
+    library
+        .set_smart_folder_scope(&first, token, Scope::SmartFolder { id: target })
+        .unwrap();
+    library.delete_folder(&gone).unwrap();
+    library.delete_smart_folder(&deleted).unwrap();
+    let out = dir.path().join("v3.ksk");
+    export(&library, &out, ShareExportOptions::default(), &catalog);
+    let bytes = PackageReader::open(&out)
+        .unwrap()
+        .read(CONTENT, CONTENT_LIMIT)
+        .unwrap();
+    let content: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    let section = &content["smartFolders"];
+    assert_eq!(section["version"], 3);
+    assert!(!section.to_string().contains(&gone));
+    assert!(!section.to_string().contains(&deleted));
+    let restored = Library::create(&dir.path().join("restored"), "Copy").unwrap();
+    import_share_package(&out, &restored, None, &mut tick).unwrap();
+    let rows = restored.smart_folders().unwrap();
+    let row = |name: &str| rows.iter().find(|r| r.name == name).unwrap();
+    let f = row("All").folder_id.clone().unwrap();
+    assert_ne!(ordinary, f);
+    assert_eq!(row("All").scope, Scope::Library);
+    assert!(matches!(row("Missing").scope, Scope::Folder{ref id} if id!=&gone && !id.is_empty()));
+    assert!(
+        matches!(row("Broken").scope, Scope::SmartFolder{ref id} if id!=&deleted && !id.is_empty())
+    );
+    assert_eq!(
+        row("First").scope,
+        Scope::SmartFolder {
+            id: row("Target").id.clone()
+        }
+    );
+    assert_eq!(row("First").scope_base, Base::Folder { id: f });
+    assert_eq!(
+        row("Indirect").scope,
+        Scope::SmartFolder {
+            id: row("Broken").id.clone()
+        }
+    );
+    for name in ["Missing", "Broken", "Indirect"] {
+        assert_eq!(row(name).scope_base, Base::Unavailable);
+    }
+}
+
+#[test]
+fn preflight_rejects_invalid_v3_relationships() {
+    use serde_json::json;
+    let row = json!({"id":"a","name":"A","ord":0,"query":{"conditions":[],"exact":false},"scope":{"kind":"library"}});
+    let mut other = row.clone();
+    other["id"] = json!("b");
+    let check = |rows| {
+        super::super::smart_folders::parse(&json!({"version":3,"tags":[],"folders":rows}), &[])
+    };
+    assert!(check(json!([row, other])).unwrap().is_some());
+    for scope in [
+        json!(null),
+        json!({"kind":"folder","id":"gone"}),
+        json!({"kind":"smartFolder","id":"gone"}),
+        json!({"kind":"smartFolder","id":"b","libraryId":"other"}),
+        json!({"kind":"library","libraryId":"other"}),
+    ] {
+        let mut bad = row.clone();
+        bad["scope"] = scope;
+        assert!(check(json!([bad, other])).is_err());
+    }
+    for field in ["id", "parentId", "folderId", "libraryId"] {
+        let mut bad = row.clone();
+        bad[field] = json!(if field == "id" { "" } else { "absent" });
+        assert!(check(json!([bad])).is_err());
+    }
+    let mut missing = row.clone();
+    missing.as_object_mut().unwrap().remove("scope");
+    assert!(check(json!([missing])).is_err());
+    assert!(check(json!([row, row])).is_err());
+    let mut first = row.clone();
+    first["scope"] = json!({"kind":"smartFolder","id":"b"});
+    other["parentId"] = json!("a");
+    assert!(check(json!([first, other])).unwrap().is_some());
+    first["parentId"] = json!("b");
+    assert!(check(json!([first, other])).is_err());
+    first["parentId"] = json!(null);
+    other["scope"] = json!({"kind":"smartFolder","id":"a"});
+    assert!(check(json!([first, other])).is_err());
+}
+
+#[test]
+fn omissions_follow_scope_while_independent_children_keep_tree_order() {
+    use crate::library::SmartFolderScope as Scope;
+    let (dir, library, _) = fixture();
+    let catalog = TagCatalog::open(&dir.path().join("app")).unwrap();
+    let create = |name: &str, parent: Option<&str>, target: Option<&str>, private: bool| {
+        let mut query = SearchInput::default();
+        if private {
+            query.conditions.push(one(vec![TermInput::Text {
+                text: "secret".into(),
+                dismissed: vec![],
+            }]))
+        }
+        library
+            .create_smart_folder(
+                SmartFolderEdit {
+                    name: name.into(),
+                    parent: parent.map(str::to_owned),
+                    containing_folder_id: None,
+                    scope: target.map_or(Scope::Library, |id| Scope::SmartFolder { id: id.into() }),
+                    query,
+                },
+                catalog.inspect().unwrap(),
+            )
+            .unwrap()
+    };
+    let root = create("Root", None, None, false);
+    create("Before", Some(&root), None, false);
+    let hidden = create("Private", Some(&root), None, true);
+    let dependent = create("Dependent", None, Some(&hidden), false);
+    create("Indirect", None, Some(&dependent), false);
+    create("Promoted", Some(&hidden), None, false);
+    create("After", Some(&root), None, false);
+    create("Top", Some(&dependent), None, false);
+    let preview = library.share_export_preview().unwrap();
+    assert_eq!(preview.smart_folder_needs.len(), 3);
+    let out = dir.path().join("privacy.ksk");
+    export(
+        &library,
+        &out,
+        ShareExportOptions {
+            include_notes: false,
+            include_source_links: true,
+        },
+        &catalog,
+    );
+    let restored = Library::create(&dir.path().join("restored"), "Copy").unwrap();
+    import_share_package(&out, &restored, None, &mut tick).unwrap();
+    let rows = restored.smart_folders().unwrap();
+    assert_eq!(rows.len() + preview.smart_folder_needs.len(), 8);
+    let root = &rows.iter().find(|r| r.name == "Root").unwrap().id;
+    let children = |parent: Option<&String>| {
+        rows.iter()
+            .filter(|r| r.parent_id.as_ref() == parent)
+            .map(|r| (r.name.as_str(), r.ord))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(children(None), [("Root", 0), ("Top", 1)]);
+    assert_eq!(
+        children(Some(root)),
+        [("Before", 0), ("Promoted", 1), ("After", 2)]
+    );
+}
+
+#[test]
+fn every_smart_folder_insert_binds_scope_and_privacy_ignores_placement() {
+    for source in [
+        include_str!("../../smart_folders.rs"),
+        include_str!("../../smart_folders/share.rs"),
+        include_str!("../../eagle/smart_folders/storage.rs"),
+    ] {
+        let normalized = source
+            .split_whitespace()
+            .collect::<String>()
+            .to_ascii_lowercase();
+        let mut inserts = normalized
+            .split("insertintosmart_folder(")
+            .skip(1)
+            .peekable();
+        assert!(inserts.peek().is_some());
+        for insert in inserts {
+            let columns = insert.split_once(')').unwrap().0;
+            assert!(columns.contains("scope_folder_id") && columns.contains("scope_smart_id"));
+        }
+    }
+    let source = include_str!("../smart_folders.rs");
+    let needs = source
+        .split_once("fn needs(")
+        .unwrap()
+        .1
+        .split_once("pub(super) fn preview")
+        .unwrap()
+        .0;
+    assert!(!needs.contains(".parent_id") && !needs.contains(".folder_id"));
 }

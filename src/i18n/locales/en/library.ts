@@ -126,6 +126,7 @@ const library: Translation<typeof zh> = {
     include: "Include",
     notes: "Notes",
     sourceLinks: "Source links",
+    smartFoldersPromoted: "If a parent is left out, any included subfolders move up.",
     smartFoldersLeftOut_one: "{{count, number}} smart folder uses them and won't be included",
     smartFoldersLeftOut_other: "{{count, number}} smart folders use them and won't be included",
     cancel: "Cancel",
