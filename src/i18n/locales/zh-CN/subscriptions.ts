@@ -54,7 +54,6 @@ export default {
     recent: "最近",
     recentUnit: "张",
     recentLabel: "最近几张",
-    recentOption_other: "最近 {{count, number}} 张",
     all: "全部",
     manga: "漫画",
     explicit: "R-18 作品",
