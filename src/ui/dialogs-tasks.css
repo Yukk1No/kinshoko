@@ -161,9 +161,6 @@
   font-size: 12px;
   color: var(--ink-2);
 }
-.k-task-more summary {
-  cursor: pointer;
-}
 /* 列表在滚动区里（src/ui/ScrollArea.tsx）：右边留 16，字不落在滑块的命中区下。 */
 .k-task-more-area {
   margin-top: 4px;

@@ -18,6 +18,7 @@ import { describeCommandError } from "../ipc/commandError";
 import type { FinishedImport, RunningImport } from "./ImportBar";
 import { ChoiceGroup } from "../ui/ChoiceGroup";
 import { DialogShell } from "../ui/DialogShell";
+import { Disclosure } from "../ui/Disclosure";
 import { ObjectSummary } from "../ui/ObjectSummary";
 import { ScrollArea } from "../ui/ScrollArea";
 import { WarnIcon } from "../ui/WarnIcon";
@@ -370,8 +371,7 @@ export function ImportPlanDialog({
             }
             title={plan.paths.length === 1 ? baseName(plan.paths[0]) : t("paths", { count: plan.paths.length })}
           >
-            <details className="k-task-more">
-              <summary>{t("from")}</summary>
+            <Disclosure label={t("from")} className="k-task-more">
               <ScrollArea className="k-task-more-area">
                 <ul>
                   {plan.paths.map((path) => (
@@ -381,7 +381,7 @@ export function ImportPlanDialog({
                   ))}
                 </ul>
               </ScrollArea>
-            </details>
+            </Disclosure>
           </ObjectSummary>
           {picker}
           {plan.eagle && (
