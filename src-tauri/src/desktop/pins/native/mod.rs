@@ -27,7 +27,7 @@ mod port;
 mod render;
 mod surface;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, Weak};
 
@@ -191,13 +191,18 @@ fn current_owner(app: &AppHandle, key: &str, owner: &Weak<AtomicBool>) -> bool {
 
 /// 打开一张钉图（任意线程）。打不开时写运行日志、收掉本次运行的钉图记录，状态留到下次启动。
 #[cfg(windows)]
-pub(super) fn open(app: &AppHandle, frame: Frame, cancelled: Arc<AtomicBool>) {
+pub(super) fn open(
+    app: &AppHandle,
+    frame: Frame,
+    cancelled: Arc<AtomicBool>,
+    above: BTreeSet<String>,
+) {
     let (handle, key) = (app.clone(), frame.pin.id.clone());
     let owner = Arc::downgrade(&cancelled);
     let pending = owner.clone();
     host::post(
         app,
-        move |o| o.open_owned(frame, std::time::Instant::now(), pending),
+        move |o| o.open_owned(frame, std::time::Instant::now(), pending, &above),
         move |e| {
             crate::run_log::error("无法打开原生钉图", e);
             std::thread::spawn(move || {
@@ -304,7 +309,7 @@ pub(super) fn notice_at(_: &AppHandle, _: (i32, i32), _: &str) {}
 
 /// 别的平台上没有原生钉图：本次运行的记录收掉，状态留到下次启动。
 #[cfg(not(windows))]
-pub(super) fn open(app: &AppHandle, frame: Frame, _: Arc<AtomicBool>) {
+pub(super) fn open(app: &AppHandle, frame: Frame, _: Arc<AtomicBool>, _: BTreeSet<String>) {
     let (app, key) = (app.clone(), frame.pin.id);
     std::thread::spawn(move || {
         super::alignment::native_report(&app, super::alignment::NativeReport::Failed(key));

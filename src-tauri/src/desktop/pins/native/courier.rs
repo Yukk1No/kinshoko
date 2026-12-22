@@ -179,6 +179,13 @@ fn apply(app: &AppHandle, effect: Effect, owner: Option<Weak<std::sync::atomic::
             app,
             super::super::alignment::NativeReport::Saved(update),
         ),
+        Effect::Raised(pin) => {
+            if lock(&state(app).store).desk().raise_pin(&pin) {
+                state(app)
+                    .dirty
+                    .store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        }
         Effect::Shown(pin) => super::super::alignment::native_report(
             app,
             super::super::alignment::NativeReport::Shown(pin),

@@ -2,7 +2,7 @@
 //! one display is the only input from the desktop. No drawing window is inspected.
 
 use super::{Desk, GroupError};
-use crate::desktop::{Placement, SavedPin, ScreenRect};
+use crate::desktop::{PIN_EDGE, Placement, SavedPin, ScreenRect};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct LayoutDisplay {
@@ -247,16 +247,20 @@ impl Desk {
     }
 }
 
-/// Divide the available height into equal slots. Each pin keeps its own aspect
-/// ratio and fits in the outer quarter of the work area without upscaling.
+/// Keep the middle three fifths of the work area free, including hit areas
+/// and shadows. Leave one row gap toward the canvas for off-center clients.
+/// Only pins too wide for the column need to shrink further to fit.
 /// All offsets and extents below are physical pixels, including negative origins.
 fn column(pins: &[SavedPin], display: &LayoutDisplay) -> Option<(Vec<Placement>, Vec<Placement>)> {
     let work = display.work;
     let px = |dip: f64| (dip * display.scale).round().max(1.0) as u32;
-    let margin = px(18.0);
+    let margin = px(18.0).max(PIN_EDGE);
     let gap = px(10.0);
     let count = pins.len() as u32;
-    let width = (work.width / 4).checked_sub(margin)?;
+    let width = (work.width / 5)
+        .checked_sub(margin)?
+        .checked_sub(PIN_EDGE)?
+        .checked_sub(gap)?;
     let space = work
         .height
         .checked_sub(2u32.checked_mul(margin)?)?

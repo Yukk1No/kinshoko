@@ -17,6 +17,7 @@
 mod displays;
 pub mod fake;
 mod keys;
+mod order;
 mod slots;
 pub mod trace;
 mod types;
@@ -41,7 +42,16 @@ pub trait PinShell {
     /// 新建一张钉图的两个槽（都还看不见），返回给渲染层建 Surface 用的目标，下标就是槽号。
     ///
     /// 目标在 [`PinShell::close`] 或 [`PinShell::retarget`] 之前有效。
-    fn create(&mut self, pin: PinId) -> Result<[wgpu::SurfaceTargetUnsafe; 2], ShellError>;
+    fn create(&mut self, pin: PinId) -> Result<[wgpu::SurfaceTargetUnsafe; 2], ShellError> {
+        self.create_below(pin, &Default::default())
+    }
+
+    /// 同 [`Self::create`]，但在 `above` 这些钉图下面留好位置，包括尚未显示的。
+    fn create_below(
+        &mut self,
+        pin: PinId,
+        above: &std::collections::BTreeSet<PinId>,
+    ) -> Result<[wgpu::SurfaceTargetUnsafe; 2], ShellError>;
 
     /// 设备丢失、渲染层重建之后，给同一对窗口换新的 Surface 目标，还没完成的 `swap` 作废。调用前先丢掉旧的 Surface；之后
     /// 往可见槽画一帧，再 [`PinShell::show`] 一次才会显示出来。
@@ -68,8 +78,8 @@ pub trait PinShell {
     /// A standby slot becomes eligible only on composition. None removes the target.
     fn set_key_area(&mut self, pin: PinId, slot: usize, area: Option<ScreenRect>);
 
-    /// 放到所有钉图的最上面。
-    fn raise(&mut self, pin: PinId);
+    /// 放到所有钉图的最上面，返回前后顺序有没有变化。
+    fn raise(&mut self, pin: PinId) -> bool;
 
     /// 点击穿透：打开时指针和键盘钩子都落到下面的程序，画面不变。
     fn set_click_through(&mut self, pin: PinId, on: bool);

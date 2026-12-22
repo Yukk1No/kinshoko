@@ -152,6 +152,10 @@ impl Desk {
             .iter()
             .find(|p| p.member.as_ref().is_some_and(|m| m.member_id == member_id))
             .map(|p| p.id.clone());
+        // 点一张时把它带到前面；“全部钉上”仍按上次的前后顺序。
+        if let Some(pin) = &pin_id {
+            self.raise_pin(pin);
+        }
         Ok(ShownMember {
             switched,
             opened,

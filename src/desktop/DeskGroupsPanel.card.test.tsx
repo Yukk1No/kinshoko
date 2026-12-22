@@ -218,6 +218,7 @@ describe("参考组面板：活动卡片", () => {
     expect(ipc.preview).not.toHaveBeenCalled();
     fireEvent.click(within(card()).getByRole("button", { name: "排布钉图" }));
     const right = await screen.findByRole("button", { name: "靠右排" });
+    expect(screen.getByText("钉图排在屏幕一侧，可能挡住较宽或靠边的画布。")).toBeTruthy();
     expect(ipc.preview).toHaveBeenCalledWith("g1");
     expect(ipc.place).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "还原排布" })).toBeNull();
@@ -231,10 +232,10 @@ describe("参考组面板：活动卡片", () => {
     expect(ipc.place).toHaveBeenLastCalledWith("g1", "new", "restore");
   });
 
-  it("只显示位置说明，点全部钉上才恢复已关闭的成员", async () => {
+  it("先说明会恢复上次的摆放，点全部钉上才恢复已关闭的成员", async () => {
     members = [member("m1", { pinned: false }), member("m2", { pinned: false })];
     await show(lists({ recent: [hair] }));
-    expect(within(card()).getByText("按上次的位置和大小钉住。")).toBeTruthy();
+    expect(within(card()).getByText("按上次的位置、大小和前后顺序钉住。")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "排布钉图" })).toBeNull();
     expect(ipc.repinAll).not.toHaveBeenCalled();
     fireEvent.click(within(card()).getByRole("button", { name: "全部钉上" }));

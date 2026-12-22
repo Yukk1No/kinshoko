@@ -242,16 +242,17 @@ pub fn open_pin(app: &AppHandle, pin: &SavedPin) {
             shown: false,
         },
     );
-    if lock(&state(app).store).get(&pin.id).is_none() {
+    let Some(above) = lock(&state(app).store).desk().pins_above(&pin.id) else {
         let (app, id) = (app.clone(), pin.id.clone());
         std::thread::spawn(move || {
             alignment::native_report(&app, alignment::NativeReport::Failed(id));
         });
         return;
-    }
+    };
     native::open(
         app,
         native::Frame::at_home(pin.clone(), look(app, pin)),
         cancel_open,
+        above,
     );
 }

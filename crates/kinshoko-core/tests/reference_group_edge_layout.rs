@@ -5,7 +5,7 @@ mod desk;
 
 use LayoutAction::{Left, Restore, Right};
 use desk::{TestDesk, assert_matches};
-use kinshoko_core::desktop::{Placement, Region, SavedPin, ScreenRect};
+use kinshoko_core::desktop::{Placement, Region, SavedPin, ScreenRect, pin_area};
 use kinshoko_core::library::ReferenceImage;
 use kinshoko_core::reference_groups::{LayoutAction, LayoutDisplay};
 
@@ -111,6 +111,137 @@ fn both_edges_leave_the_canvas_free_and_restore_the_original_manual_layout_once(
 }
 
 #[test]
+fn edge_layout_keeps_window_edges_off_a_wide_canvas_without_resizing_every_pin() {
+    // A 1536 × 864 canvas in a maximized editor at 106 DPI. Its center is
+    // one pixel left of the work area's, even at an integral screen size.
+    let canvas = ScreenRect {
+        x: 511,
+        y: 335,
+        width: 1536,
+        height: 864,
+    };
+    let d = LayoutDisplay {
+        bounds: ScreenRect {
+            x: 0,
+            y: 0,
+            width: 2560,
+            height: 1440,
+        },
+        work: ScreenRect {
+            x: 0,
+            y: 0,
+            width: 2560,
+            height: 1387,
+        },
+        scale: 106.0 / 96.0,
+        ..display()
+    };
+    let mut t = TestDesk::new();
+    let crop = Region {
+        x: 340,
+        y: 650,
+        width: 929,
+        height: 663,
+    };
+    for (i, (width, height)) in [(1000, 1000), (1520, 1000), (920, 1220), (1536, 2048)]
+        .into_iter()
+        .enumerate()
+    {
+        let image = ReferenceImage {
+            id: format!("image-{i}"),
+            width,
+            height,
+            sealed: false,
+        };
+        let pin = SavedPin::reference(
+            &format!("pin-{i}"),
+            "lib",
+            &image,
+            (i == 3).then_some(crop),
+            Placement {
+                x: 400,
+                y: 300,
+                scale: 0.25,
+                ..Placement::default()
+            },
+        )
+        .unwrap();
+        t.desk.pin(pin, &mut t.history).unwrap();
+    }
+    let offer = t.desk.edge_layout(&t.desk_id(), &d).unwrap();
+    for side in [Left, Right] {
+        let targets = offer.targets(side).unwrap();
+        for pin in &targets {
+            let frame = pin_area(pin.rect());
+            assert!(d.work.contains(&frame));
+            assert_eq!(frame.intersect(&canvas), None, "{side:?}: {frame:?}");
+        }
+        for (i, size) in [(0, (328, 328)), (2, (247, 328)), (3, (460, 328))] {
+            assert_eq!(targets[i].window_size(), size);
+        }
+        assert_eq!(targets[3].crop, Some(crop));
+    }
+}
+
+#[test]
+fn edge_layout_contains_the_full_pin_in_the_outer_fifth_at_fractional_dpi() {
+    let mut t = setup(2);
+    let id = t.desk_id();
+    for p in t.desk.pins().to_vec() {
+        t.desk.edit(&p.id, |pin| {
+            pin.placement.x = -1080;
+            pin.placement.y = -704;
+            pin.placement.rotation = 1;
+        });
+    }
+    let original = t.desk.pins().to_vec();
+    for scale in [1.0, 1.25, 1.5, 2.0] {
+        let d = LayoutDisplay {
+            bounds: ScreenRect {
+                x: -1537,
+                y: -906,
+                width: 1537,
+                height: 906,
+            },
+            work: ScreenRect {
+                x: -1489,
+                y: -891,
+                width: 1489,
+                height: 841,
+            },
+            scale,
+            ..display()
+        };
+        for side in [Left, Right] {
+            let offer = t.desk.edge_layout(&id, &d).unwrap();
+            for pin in offer.targets(side).unwrap() {
+                let slot = pin_area(pin.rect());
+                assert!(d.work.contains(&slot));
+                let w = d.work.width / 5;
+                let x = if side == Left {
+                    d.work.x
+                } else {
+                    d.work.x + (d.work.width - w) as i32
+                };
+                assert!(
+                    ScreenRect {
+                        x,
+                        width: w,
+                        ..d.work
+                    }
+                    .contains(&slot)
+                );
+                assert_eq!(pin.placement.rotation, 1);
+            }
+            assert!(t.desk.commit_edge_layout(&offer, side, &d).unwrap());
+            let undo = t.desk.edge_layout(&id, &d).unwrap();
+            assert!(t.desk.commit_edge_layout(&undo, Restore, &d).unwrap());
+            assert_eq!(t.desk.pins(), original);
+        }
+    }
+}
+
+#[test]
 fn edge_layout_never_enlarges_a_tiny_image_or_crop_to_the_manual_zoom_minimum() {
     let mut t = TestDesk::new();
     let image = ReferenceImage {
@@ -181,6 +312,80 @@ fn mixed_crops_turns_and_a_closed_member_survive_a_real_restart() {
     );
     t.desk.repin_all(&id, &mut t.history).unwrap();
     assert_eq!(t.desk.pins()[3].placement, closed.placement);
+}
+
+#[test]
+fn manual_stack_survives_close_repin_switch_and_restart_without_reordering_the_group() {
+    let mut t = setup(4);
+    let group = t.desk_id();
+    let original = t.desk.group().unwrap().members.clone();
+    let check_stack = |t: &TestDesk, expected: [usize; 4]| {
+        let group = t.desk.group().unwrap();
+        assert!(
+            group
+                .members
+                .iter()
+                .map(|m| &m.id)
+                .eq(original.iter().map(|m| &m.id))
+        );
+        let mut above = std::collections::BTreeSet::new();
+        for index in expected {
+            let pin = t
+                .desk
+                .pins()
+                .iter()
+                .find(|p| p.member.as_ref().unwrap().member_id == original[index].id)
+                .unwrap();
+            assert_eq!(t.desk.pins_above(&pin.id).unwrap(), above);
+            above.insert(pin.id.clone());
+        }
+    };
+    check_stack(&t, [3, 2, 1, 0]);
+    assert!(!t.desk.raise_pin("gone"));
+    assert!(!t.desk.raise_pin("pin-3"));
+    assert_eq!(t.desk.group().unwrap().members, original);
+    t.desk
+        .show_member(&group, &original[1].id, &mut t.history)
+        .unwrap();
+    assert!(t.desk.raise_pin("pin-0"));
+    t.desk.edit("pin-0", |p| p.placement.y += 14);
+    let expected = [0, 1, 3, 2];
+    let manual = t.desk.pins().to_vec();
+    check_stack(&t, expected);
+    let offer = t.desk.edge_layout(&group, &display()).unwrap();
+    assert!(
+        t.desk
+            .commit_edge_layout(&offer, Right, &display())
+            .unwrap()
+    );
+    let offer = t.desk.edge_layout(&group, &display()).unwrap();
+    assert!(
+        t.desk
+            .commit_edge_layout(&offer, Restore, &display())
+            .unwrap()
+    );
+    assert_eq!(t.desk.pins(), manual);
+    check_stack(&t, expected);
+    t.desk.close("pin-1", &mut t.history).unwrap();
+    t.desk.repin_all(&group, &mut t.history).unwrap();
+    check_stack(&t, expected);
+    for p in t.desk.pins().to_vec() {
+        t.desk.close(&p.id, &mut t.history).unwrap();
+    }
+    assert!(t.restart().is_empty());
+    t.desk.repin_all(&group, &mut t.history).unwrap();
+    check_stack(&t, expected);
+    t.desk.new_desk(&mut t.history).unwrap();
+    t.desk.switch_to(&group, &mut t.history).unwrap();
+    check_stack(&t, expected);
+    t.restart();
+    check_stack(&t, expected);
+    for (actual, original) in t.desk.group().unwrap().members.iter().zip(&manual) {
+        assert_eq!(actual.placement, original.placement);
+        assert_eq!(actual.crop, original.crop);
+    }
+    let newest = t.pin_reference("fresh", 662);
+    assert!(t.desk.pins_above(&newest.id).unwrap().is_empty());
 }
 
 #[test]
