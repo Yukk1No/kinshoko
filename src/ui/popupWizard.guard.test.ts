@@ -20,7 +20,23 @@ import settingsCss from "../settings/settings.css?raw";
 import settingsPanel from "../settings/SettingsPanel.tsx?raw";
 import backupFileSettings from "../settings/BackupFileSettings.tsx?raw";
 import selectionFolderPicker from "../library/SelectionFolderPicker.tsx?raw";
+import uiText from "../../src-tauri/src/ui_text.rs?raw";
 import { cssRule } from "./cssRule";
+import {
+  allDecls,
+  type Exemption,
+  type Hit,
+  jsxTree,
+  Layers,
+  menuKeycaps,
+  menuScrolls,
+  menuStructure,
+  nativeControls,
+  repoFiles,
+  settingsWindows,
+  settle,
+  usages,
+} from "./popupWizard.scan";
 
 // 向导弹窗与多选项弹出菜单的系统规范（design/ui-system/components.md「菜单」「选择浮层」「分段控件」，
 // interface-text-rules.md）：能机器判断的几条写成检查，防止退回去。
@@ -35,20 +51,79 @@ const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.tsx"], {
   import: "default",
   eager: true,
 });
+const decls = allDecls(repoFiles(sheets, "src/ui"));
+const tree = jsxTree(repoFiles(sources, "src/ui"));
+const layers = new Layers(decls, tree);
+
+/** 命中正好等于登记的例外：多一处是新增违规，少一处是登记过期。`use` 写该换成哪个原语。 */
+function expectSettled(hits: readonly Hit[], exemptions: readonly Exemption[], use: string) {
+  const { fresh, stale } = settle(hits, exemptions);
+  expect(fresh, use).toEqual([]);
+  expect(stale, "登记的旧位置已经改掉，删掉这几条例外").toEqual([]);
+}
+
 const code = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
 const px = (name: string) => Number(new RegExp(`${name}:\\s*(\\d+)px`).exec(tokensCss)?.[1]);
 
+// 过渡例外：蓝图 Item 226 点名、还没迁走的旧位置，写明由哪个包退役；迁完这里会变红，删掉对应一行。
+// radio 只留在成组的详细选择里；抽出共用的选择组以后，这几处也从这里退出。
+const NATIVE_CHOICES: Exemption[] = [
+  {
+    file: "src/library/TrashControls.tsx",
+    scope: "TrashControls",
+    prop: "select",
+    reason: "TODO(#226 B)：回收站的图库筛选换成 Select",
+  },
+  {
+    file: "src/library/ImportBarParts.tsx",
+    scope: "ImportPlanDialog",
+    prop: "input[type=radio]",
+    reason: "TODO(#226 A)：从 Eagle 导入“删过的图”的详细选择，换成共用的选择组",
+  },
+  {
+    file: "src/library/LegacyNameMigrationPanel.tsx",
+    scope: "LegacyNameWizard",
+    prop: "input[type=radio]",
+    reason: "TODO(#226 A)：旧名逐组选择，换成共用的选择组",
+  },
+  {
+    file: "src/subscriptions/artistOptions.tsx",
+    scope: "BacklogCards",
+    prop: "input[type=radio]",
+    count: 3,
+    reason: "TODO(#226 C)：已有作品收多少（全部、最近几张、不收）的详细选择，换成共用的选择组",
+  },
+];
+
+describe("原生下拉与单选", () => {
+  it("业务界面不写原生 select、radio，也不写算不出类型的 input", () => {
+    const hits = nativeControls(tree.elements).filter((hit) => hit.prop !== "input[type=checkbox]");
+    expectSettled(
+      hits,
+      NATIVE_CHOICES,
+      "下拉用 Select 或 PickerField，短的几选一用 SegmentedControl，勾选用 CheckItem",
+    );
+  });
+});
+
+const TODO_MENU_ICON = "TODO(#226 C)：同一层的其他行带图标，等 A 的菜单行接口合并后补上图标";
+const MENU_ROWS: Exemption[] = [
+  { file: "src/viewer/ViewerDock.tsx", scope: "ViewerDock", prop: "menu-icon", count: 2, reason: TODO_MENU_ICON },
+  { file: "src/pixiv/ArtistHeroCard.tsx", scope: "HeroMenu", prop: "menu-icon", count: 2, reason: TODO_MENU_ICON },
+  { file: "src/pixiv/LibraryMenu.tsx", scope: "LibraryChoices", prop: "menu-icon", reason: TODO_MENU_ICON },
+  { file: "src/pixiv/compass/libraries.tsx", scope: "LibraryChoiceItems", prop: "menu-icon", reason: TODO_MENU_ICON },
+  { file: "src/desktop/CapturePreview.tsx", scope: "CaptureViewer", prop: "menu-icon", reason: TODO_MENU_ICON },
+  { file: "src/desktop/PinMenu.tsx", scope: "PinMenuItems", prop: "menu-icon", reason: TODO_MENU_ICON },
+];
+
 describe("右键菜单永不滚动", () => {
-  it("菜单浮层与菜单列表不写 overflow 为 auto / scroll，也不套滚动区", () => {
-    const found: string[] = [];
-    for (const [path, css] of Object.entries(sheets)) {
-      for (const [, selector, body] of code(css).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-        if (!/\[data-k-level\]|\.k-menu-list/.test(selector)) continue;
-        if (/overflow(?:-y)?:\s*(?:auto|scroll)/.test(body)) found.push(`${path} ${selector.trim()}`);
-      }
-    }
-    expect(found).toEqual([]);
+  it("菜单浮层、列表与菜单行不写会竖着滚的 overflow（含两个值的简写），也不套滚动区", () => {
+    expectSettled(menuScrolls(decls), [], "菜单放不下时拆成子菜单，长名单用 PickerPopover");
     expect(menuSource).not.toMatch(/ScrollArea/);
+  });
+
+  it("菜单里不套滚动区，禁用原因不写在行尾，同一层的行要么都有图标要么都没有", () => {
+    expectSettled(menuStructure(tree.elements), MENU_ROWS, "长名单用 PickerPopover；禁用原因用 MenuItem 的 reason");
   });
 
   it("滚轮在菜单上被拦下，不带动背景", () => {
@@ -68,15 +143,11 @@ describe("菜单的三列扫描标尺", () => {
     expect(kbd.border ?? "0").toBe("0");
     expect(kbd.background ?? "none").toBe("none");
     expect(kbd.color).toBe("var(--ink-2)");
-    expect(cssRule(menuCss, "[data-k-level] .k-kbd")["box-shadow"]).toBeUndefined();
+    expectSettled(menuKeycaps(decls), [], "菜单里的快捷键用 MenuItem 的 kbd，不另加底色、边框、圆角");
   });
 
-  it("禁用项的原因只放悬停提示，不在行尾写长句", () => {
+  it("禁用项的原因只放悬停提示", () => {
     expect(menuSource).toMatch(/title=\{reason\}/);
-    const offenders = Object.entries(sources)
-      .filter(([, source]) => /<MenuItem[^>]*\bdisabled\b[^>]*>[\s\S]{0,200}?className="k-item-meta"/.test(source))
-      .map(([path]) => path);
-    expect(offenders).toEqual([]);
   });
 
   it("危险项悬停是极浅暖红底", () => {
@@ -207,16 +278,22 @@ describe("设置与向导不套娃", () => {
   it("设置组和勾选列表共用这一个托盘，托盘里不再放一组", () => {
     expect(settingsList).toMatch(/className="k-list k-tray k-set-list"/);
     expect(checkbox).toMatch(/<div className="k-tray">/);
-    const nested = Object.entries(sources).filter(([, source]) => {
-      for (const [, body] of source.matchAll(/<SettingsGroup\b[^>]*>([\s\S]*?)<\/SettingsGroup>/g))
-        if (/<SettingsGroup\b/.test(body)) return true;
-      for (const [, body] of source.matchAll(/<CheckList\b[^>]*>([\s\S]*?)<\/CheckList>/g))
-        if (/<(?:CheckList|SettingsGroup)\b/.test(body)) return true;
-      return false;
-    });
-    expect(nested.map(([path]) => path)).toEqual([]);
+    expectSettled(layers.nestedTrays(), [], "一块托盘里只放行；要分组就并排放两块托盘");
     // 行下方展开的勾选列表沿用这一行的底，不再起一块。
     expect(cssRule(settingsCss, ".k-set-row-below-body .k-tray").background).toBe("none");
+  });
+
+  it("任何位置都不套三层描边", () => {
+    const FRAMES: Exemption[] = [
+      {
+        file: "src/desktop/DeskLayout.tsx",
+        scope: "Diagram",
+        prop: "frames",
+        count: 2,
+        reason: "排布示意图：小方框画的是屏幕与参考图本身，不是界面分组",
+      },
+    ];
+    expectSettled(layers.tripleFrames(), FRAMES, "去掉中间那层框：分组用 k-tray，行之间只画一条线");
   });
 
   it("托盘里的勾选行 44 px 高，整行都是热区", () => {
@@ -238,6 +315,34 @@ describe("弹窗不叠罗汉", () => {
     expect(settingsPanel).toMatch(/inSettings/);
   });
 
+  it("设置里的入口在设置窗里换页，不另开一个大窗口", () => {
+    const WINDOWS: Exemption[] = [
+      {
+        file: "src/App.tsx",
+        scope: "MainWindow",
+        prop: "settings-window",
+        reason: "TODO(#226 A)：旧名整理换成设置窗里的二级页",
+      },
+      {
+        file: "src/library/EagleSmartFolderReport.tsx",
+        scope: "Entry",
+        prop: "settings-window",
+        reason: "TODO(#226 A)：智能文件夹转换报告换成设置窗里的二级页",
+      },
+    ];
+    expectSettled(settingsWindows(tree.elements), WINDOWS, "用 SettingsSubpage 在设置窗里换页");
+    const SHORT: Exemption[] = [
+      {
+        file: "src/settings/BackupFileSettings.tsx",
+        scope: "LibraryChooser",
+        prop: "DialogShell",
+        reason: "只勾选备份哪些图库的小表单",
+      },
+    ];
+    const dialogs = usages(tree.elements, "DialogShell").filter((hit) => hit.file.startsWith("src/settings/"));
+    expectSettled(dialogs, SHORT, "用 SettingsSubpage 在设置窗里换页");
+  });
+
   it("必须叠一层时，底下那层压暗并轻微模糊", () => {
     expect(
       dialogShell.match(/<(?:Dialog|BaseAlertDialog)\.Backdrop className="k-backdrop" forceRender \/>/g),
@@ -252,13 +357,59 @@ describe("弹窗不叠罗汉", () => {
   });
 });
 
+/** 界面文字：中文资源里的每一条，加上 Rust 画的托盘、对话框与钉图文字。 */
+const uiTexts = [
+  ...Object.entries(locales).flatMap(([path, source]) =>
+    [...source.matchAll(/\b(\w+):\s*"((?:[^"\\\n]|\\.)*)"/g)].map(([, key, value]) => ({
+      name: `${path.replace("../i18n/locales/zh-CN/", "")} ${key}`,
+      value,
+    })),
+  ),
+  ...[...uiText.replace(/^\s*\/\/.*$/gm, "").matchAll(/"((?:[^"\\]|\\[\s\S])*)"/g)].map(([, value]) => ({
+    name: "ui_text.rs",
+    value,
+  })),
+];
+const HALF_COLON = /[\u4e00-\u9fff）」”》]\s*:/;
+
 describe("中文后不混英文半角冒号", () => {
   it("中文界面文字里，汉字或全角括号、引号后面的冒号是全角的", () => {
-    const found: string[] = [];
-    for (const [path, source] of Object.entries(locales))
-      for (const [, key, value] of source.matchAll(/\b(\w+):\s*"((?:[^"\\\n]|\\.)*)"/g))
-        if (/[\u4e00-\u9fff）」”》]\s*:/.test(value)) found.push(`${path} ${key}: ${value}`);
-    expect(found).toEqual([]);
+    expect(uiTexts.some((entry) => entry.name === "ui_text.rs" && /打开/.test(entry.value))).toBe(true);
+    expect(uiTexts.filter((entry) => HALF_COLON.test(entry.value))).toEqual([]);
+  });
+
+  it("时间、比例、网址、盘符不受影响", () => {
+    for (const text of ["图库: {name}", "（可选）: 名称", "“旧名” : 新名"])
+      expect(HALF_COLON.test(text), text).toBe(true);
+    for (const text of ["12:30 备份", "比例 16:9", "https://example.com", "D:\\图库", "放到图库", "原因：{error}"])
+      expect(HALF_COLON.test(text), text).toBe(false);
+  });
+});
+
+// 真实应用的脚本不进 CI，旧写法只会在手动跑时才发现；这里读它们的源码，规则与正反样例在 e2e/lib/picker.mjs 旁边。
+describe("真实应用的脚本用共享的选择驱动", () => {
+  const driver = Object.values(
+    import.meta.glob<{
+      staleDrivers: (source: string) => { rule: string; line: number; snippet: string }[];
+      NOT_DRIVERS: string[];
+    }>("../../e2e/lib/picker.mjs", { eager: true }),
+  )[0];
+  const scripts = import.meta.glob<string>(["../../e2e/**/*.mjs", "../../scripts/perf/*.mjs"], {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  });
+
+  it("没有原生 select、按序号取选项、模拟 change，也不把原生钉图当网页查", () => {
+    const files = Object.entries(scripts)
+      .map(([path, source]) => ({ file: path.replace("../../", ""), source }))
+      .filter(({ file }) => !driver.NOT_DRIVERS.includes(file));
+    expect(files.map(({ file }) => file)).toContain("e2e/save-destination.helpers.mjs");
+    expect(files.map(({ file }) => file)).toContain("scripts/perf/capture-timing.mjs");
+    const found = files.flatMap(({ file, source }) =>
+      driver.staleDrivers(source).map((hit) => `${file}:${hit.line} ${hit.rule} ${hit.snippet}`),
+    );
+    expect(found, "改用 e2e/lib/picker.mjs 的 createPicker").toEqual([]);
   });
 });
 
@@ -288,24 +439,15 @@ const LEADING_QUOTE_KNOWN = new Set([
 ]);
 
 describe("行首不放全角左引号", () => {
+  const leading = uiTexts.filter((entry) => /^[「“]/.test(entry.value));
+
   it("中文界面文字不以「或“开头（存量除外）", () => {
-    const found: string[] = [];
-    for (const [path, source] of Object.entries(locales)) {
-      const file = path.replace("../i18n/locales/zh-CN/", "");
-      for (const [, key, value] of source.matchAll(/\b(\w+):\s*"((?:[^"\\\n]|\\.)*)"/g)) {
-        if (/^[「“]/.test(value) && !LEADING_QUOTE_KNOWN.has(`${file} ${key}`)) found.push(`${file} ${key}: ${value}`);
-      }
-    }
-    expect(found).toEqual([]);
+    expect(leading.filter((entry) => !LEADING_QUOTE_KNOWN.has(entry.name))).toEqual([]);
   });
 
-  it("存量名单里没有已经改掉的条目", () => {
-    const present = new Set<string>();
-    for (const [path, source] of Object.entries(locales)) {
-      const file = path.replace("../i18n/locales/zh-CN/", "");
-      for (const [, key, value] of source.matchAll(/\b(\w+):\s*"((?:[^"\\\n]|\\.)*)"/g))
-        if (/^[「“]/.test(value)) present.add(`${file} ${key}`);
-    }
+  it("存量名单只减不增，也没有已经改掉的条目", () => {
+    const present = new Set(leading.map((entry) => entry.name));
     expect([...LEADING_QUOTE_KNOWN].filter((entry) => !present.has(entry))).toEqual([]);
+    expect(LEADING_QUOTE_KNOWN.size).toBeLessThanOrEqual(20);
   });
 });

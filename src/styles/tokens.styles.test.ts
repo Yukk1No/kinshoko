@@ -1,29 +1,153 @@
 import { describe, expect, it } from "vitest";
+import {
+  allDecls,
+  duplicateTokens,
+  type Exemption,
+  hardShadows,
+  inlineStyles,
+  jsxTree,
+  rawColours,
+  repoFiles,
+  settle,
+  tokenOverrides,
+} from "../ui/popupWizard.scan";
 
 // 颜色只在令牌文件里写值（design/ui-system/tokens.md「令牌来源」）；其他样式表只写 var(--token)。
 // 令牌分两份：基础令牌与复合材质（tokens-materials.css）。
 const TOKEN_FILES = new Set(["./tokens.css", "./tokens-materials.css"]);
-// 确有理由写死颜色的样式表列在这里，并写明理由。目前没有。
-const ALLOWED: Record<string, string> = {};
-
 const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
 
-function hexLiterals(css: string): string[] {
-  // 注释里的 #102 之类是工单号，不是颜色。
-  const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  return code.match(/#[0-9a-fA-F]{3,8}\b/g) ?? [];
-}
+const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.*", "!../test/**"], {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+const isToken = (path: string) => TOKEN_FILES.has(path);
+const pick = (keep: (path: string) => boolean) =>
+  allDecls(repoFiles(Object.fromEntries(Object.entries(sheets).filter(([path]) => keep(path))), "src/styles"));
+const tokenDecls = pick(isToken);
+// 业务样式与 TSX 里算得出的行内样式一起查。
+const business = [
+  ...pick((path) => !isToken(path)),
+  ...inlineStyles(jsxTree(repoFiles(sources, "src/styles")).elements),
+];
+const CLEAN = { fresh: [], stale: [] };
+
+const DEBUG = "菜单安全区的调试图形，默认不显示，不属于界面配色";
+const RAW_COLOURS: Exemption[] = [
+  { file: "src/ui/menu.css", scope: ".k-menu-debug-zone", prop: "fill", reason: DEBUG },
+  { file: "src/ui/menu.css", scope: ".k-menu-debug-zone", prop: "stroke", reason: DEBUG },
+  { file: "src/ui/menu.css", scope: ".k-menu-debug-strip", prop: "stroke", reason: DEBUG },
+  { file: "src/ui/menu.css", scope: ".k-menu-debug-timer", prop: "background", reason: DEBUG },
+  { file: "src/ui/menu.css", scope: ".k-menu-debug-timer", prop: "color", reason: DEBUG },
+  {
+    file: "src/shell/sidebar.css",
+    scope: ".k-fold-icon mask .flap",
+    prop: "fill",
+    reason: "SVG 蒙版里黑色表示挖空，不是界面颜色",
+  },
+  {
+    file: "src/shell/sidebar.css",
+    scope: ".k-fold-icon mask .flap",
+    prop: "stroke",
+    reason: "SVG 蒙版里黑色表示挖空，不是界面颜色",
+  },
+  {
+    file: "src/pixiv/artist-directory.css",
+    scope: ".pw-dir-mode > button.is-on",
+    prop: "box-shadow",
+    reason: "TODO(#226 C)：两钮分段换成 SegmentedControl，黑影随它删掉",
+  },
+];
+
+const STACK = "一摞的纸：细边、落影与高光按纸张摆法一层层画，颜色取 --sheet-* 与 --contact";
+const SHADOWS: Exemption[] = [
+  { file: "src/wall/wall.css", scope: ".card.is-stack > .stack-sheet", prop: "box-shadow", reason: STACK },
+  { file: "src/wall/wall.css", scope: ".card.is-stack > .stack-cover", prop: "box-shadow", reason: STACK },
+  {
+    file: "src/wall/wall.css",
+    scope: ".card.is-stack > .stack-sheet::after, .card.is-stack > .stack-cover::after",
+    prop: "box-shadow",
+    reason: STACK,
+  },
+  { file: "src/wall/wall.css", scope: ".card.is-stack:hover > .stack-cover", prop: "box-shadow", reason: STACK },
+  { file: "src/wall/wall.css", scope: ".tray-ghost", prop: "box-shadow", reason: STACK },
+  {
+    file: "src/wall/wall.css",
+    scope: ".wall-tray",
+    prop: "box-shadow",
+    reason: "图片墙上原位展开的凹槽，只有这一处，颜色取 --contact 与 --tray-rim",
+  },
+  {
+    file: "src/ui/media-card.css",
+    scope: ".k-media-card.is-stack .k-media-card-content",
+    prop: "box-shadow",
+    reason: STACK,
+  },
+  {
+    file: "src/ui/media-card.css",
+    scope: ".k-media-card.is-stack:hover .k-media-card-content",
+    prop: "box-shadow",
+    reason: STACK,
+  },
+  {
+    file: "src/ui/media-card.css",
+    scope: ".k-media-card.is-stack > .k-media-sheet",
+    prop: "box-shadow",
+    reason: STACK,
+  },
+  { file: "src/ui/ui-dock.css", scope: ".k-key", prop: "box-shadow", reason: "实体键帽的底边线，只用在设置与提示里" },
+  {
+    file: "src/ui/ui-dock.css",
+    scope: ":is(.k-tip, .k-dock-tip) .k-key",
+    prop: "box-shadow",
+    reason: "提示里键帽的底边线",
+  },
+  {
+    file: "src/ui/ui.css",
+    scope: ".k-checkbox:is([data-checked], [data-indeterminate])",
+    prop: "box-shadow",
+    reason: "勾选方框的顶边高光，投影取 --shadow-raise（checkbox.md）",
+  },
+  { file: "src/shell/seal-fx.css", scope: ".fx-burst", prop: "box-shadow", reason: "切换安全模式时的一次光点动效" },
+  { file: "src/shell/topbar.css", scope: ".topbar", prop: "box-shadow", reason: "顶栏的下边线，画在里面不占高度" },
+  {
+    file: "src/pixiv/artist-directory.css",
+    scope: ".pw-dir-mode > button.is-on",
+    prop: "box-shadow",
+    reason: "TODO(#226 C)：两钮分段换成 SegmentedControl，黑影随它删掉",
+  },
+];
+
+const DUPLICATES: Exemption[] = [
+  {
+    file: "src/styles/tokens.css",
+    scope: ":root",
+    prop: "--well-inset",
+    reason: "TODO(#226 A)：后一次是提示图标的凹槽，盖掉了输入槽的四层；改成自己的名字",
+  },
+];
 
 describe("颜色令牌", () => {
-  it("令牌文件之外的样式表不写十六进制颜色", () => {
-    const offenders = Object.entries(sheets)
-      .filter(([path]) => !TOKEN_FILES.has(path) && !(path in ALLOWED))
-      .flatMap(([path, css]) => hexLiterals(css).map((hex) => `${path}: ${hex}`));
-    expect(offenders).toEqual([]);
+  it("令牌文件之外不直接写颜色：十六进制、颜色函数、颜色名、渐变与混色里的色值都算", () => {
+    expect(settle(rawColours(business), RAW_COLOURS), "改用 tokens.css 或 tokens-materials.css 里的 var(--…)").toEqual(
+      CLEAN,
+    );
   });
 
-  it("扫描能认出写在样式里的颜色，跳过注释", () => {
-    expect(hexLiterals("/* #102 */ .a { color: #fff; border: 1px solid #A63A55cc; }")).toEqual(["#fff", "#A63A55cc"]);
+  it("令牌只在两份令牌文件里定义，别处不改写", () => {
+    const names = new Set(tokenDecls.map((decl) => decl.prop).filter((prop) => prop.startsWith("--")));
+    expect(names.has("--paper-1")).toBe(true);
+    expect(settle(tokenOverrides(business, names), [])).toEqual(CLEAN);
+  });
+
+  it("同一主题里一个令牌只定义一次，两份文件一起查", () => {
+    expect(settle(duplicateTokens(tokenDecls), DUPLICATES)).toEqual(CLEAN);
+  });
+
+  it("投影用令牌；自己写偏移与模糊的只有登记的几处", () => {
+    expect(settle(hardShadows(business), SHADOWS), "浮起取 --shadow-float，控件取 --shadow-raise").toEqual(CLEAN);
   });
 });
 

@@ -5,7 +5,8 @@
 // 独立应用 identifier、临时数据目录和 WebView 用户数据目录；不碰真实资料库。
 // 生成合成原图（不同尺寸与格式）导入临时图库，逐张打开查看器后：
 // - 用真实的全局快捷键按键（改绑的组合键，见 HOTKEY）触发框选，记录按键 → 框选窗口就绪 → 显示（可拖动）；
-// - 在参考图内完成“复制”与“钉住”，记录确认 → 结果可用（剪贴板写好／钉图显示）。
+// - 在参考图内完成“复制”，记录确认 → 结果可用（剪贴板写好）。
+// “钉住”没有测：钉图改成原生窗口后不再是 WebView，也不写 pin.ready 标记，这里量不到它的显示时刻；报告里写“未测”。
 // 每张图先冷后热（冷 = 该图在本进程内第一次截取），第一张同时是应用冷启动后的首截。
 // 最后关掉主窗口（托盘常驻），隔 0／1.5／8 秒按快捷键，并记录常驻内存。
 // 时间戳来自应用写到 KINSHOKO_CAPTURE_TIMING_LOG 的阶段标记（capture.timing，epoch ms）与本脚本的按键时刻。
@@ -28,6 +29,7 @@ import {
 } from "node:fs";
 import { release, tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
+import { createPicker, importInto } from "../../e2e/lib/picker.mjs";
 import { createOsHelpers } from "./capture-timing-os.mjs";
 import { generateFixtures } from "./capture-timing-fixtures.mjs";
 import { createCapture } from "./capture-timing-capture.mjs";
@@ -59,6 +61,7 @@ const report = {
   sourceRevision: process.env.KINSHOKO_SOURCE_REVISION ?? "uncommitted",
   label: process.env.KINSHOKO_CAPTURE_LABEL ?? "",
   runs: [],
+  pinToShown: "未测",
 };
 async function wd(method, path, body) {
   const response = await fetch(endpoint + path, {
@@ -101,6 +104,11 @@ async function invoke(command, args = {}) {
 const desktop = (name, args) => invoke(`plugin:desktop|${name}`, args);
 const native = (name, label) => invoke(`plugin:window|${name}`, { label });
 const windows = () => invoke("plugin:window|get_all_windows");
+const picker = createPicker({
+  exec,
+  until,
+  click: (element) => wd("POST", `${base}/element/${element[elementKey] ?? element.ELEMENT}/click`, {}),
+});
 const find = async (xpath) => {
   const element = await wd("POST", `${base}/element`, { using: "xpath", value: xpath });
   return element[elementKey] ?? element.ELEMENT;
@@ -179,6 +187,8 @@ const driver = spawn(
       APPDATA: join(work, "roaming"),
       LOCALAPPDATA: join(work, "local"),
       KINSHOKO_DATA_DIR: data,
+      // 测试按中文界面写；没有这项时界面跟随系统，CI 的英文 Windows 上会是英文（#358）。
+      KINSHOKO_INTERFACE_LANG: "zh-CN",
       KINSHOKO_SKIP_AUTOSTART: "1",
       KINSHOKO_CAPTURE_TIMING_LOG: marksFile,
     },
@@ -215,41 +225,45 @@ try {
       `${base}/element/${await find("//button[@aria-label='选择存放位置' or @aria-label='更换存放位置']")}/click`,
       {},
     );
-    await click("建立图库");
-    // #113：没有“当前图库”，新库显示为侧栏分组头“名称（N 张）”。导入经拆分按钮菜单和导入对话框（#98）。
+    await click("新建图库");
+    // #113：没有“当前图库”，新库显示为侧栏分组头“名称（N 张）”。导入经“导入”菜单和导入弹窗。
     await until("打开图库", () =>
       find(
         "//nav[@aria-label='查找范围']//*[@data-library-id]//button[contains(@class,'lib-head-name') and starts-with(@aria-label,'框选计时（') and not(@disabled)]",
       ),
     );
     await exec("window.__KINSHOKO_TEST_PICKS__=[arguments[0]]", [source]);
-    await click("更多导入方式");
+    await click("导入");
     await wd(
       "POST",
-      `${base}/element/${await until("整个文件夹菜单项", () => find("//*[@role='menuitem' and normalize-space()='整个文件夹…']"))}/click`,
+      `${base}/element/${await until("文件夹菜单项", () => find("//*[@role='menuitem' and normalize-space()='文件夹']"))}/click`,
       {},
     );
-    const librarySelect =
-      "[...document.querySelectorAll('.k-import-dialog select')].find(s=>s.labels?.[0]?.querySelector('.k-section-label')?.textContent.trim()==='放到图库')";
-    await until("导入对话框", () => exec(`return !!${librarySelect}?.options[1]`));
-    await exec(
-      `const s=${librarySelect};s.value=s.options[1].value;s.dispatchEvent(new Event('change',{bubbles:true}));`,
-    );
+    await importInto(picker, (await invoke("plugin:library|current_library")).id);
     await until("开始导入可用", () =>
       exec(
         "return [...document.querySelectorAll('.k-import-dialog button')].some(b=>b.textContent.trim()==='开始导入'&&!b.disabled)",
       ),
     );
     await click("开始导入");
+    // 导入结束是一条轻提示，没有要处理的图时不出结果卡（#388）；任务回执另外核对没有失败项。
     await until(
       "导入完成",
       () =>
         exec(
-          "const c=document.querySelector('section[aria-label=导入结果]');return c?.textContent.includes('导入完成');",
+          "return [...document.querySelectorAll('.k-toast')].some(t=>t.querySelector('.k-toast-title')?.textContent==='导入完成'&&t.querySelector('.k-toast-stats')?.textContent.includes('新增 '+arguments[0]));",
+          [FIXTURES.length],
         ),
       180000,
     );
-    await click("关闭导入结果");
+    const [task] = await until("导入任务收尾", async () => {
+      const tasks = await invoke("plugin:library|import_tasks");
+      return tasks.length === 1 && tasks[0].report && !tasks[0].finishing ? tasks : null;
+    });
+    const missed = task.report.items.filter((item) => item.outcome.kind !== "imported");
+    if (missed.length) throw new Error(`有 ${missed.length} 张没有导入：${missed.map((item) => item.outcome.kind)}`);
+    await exec("document.querySelectorAll('.k-toast .k-toast-close').forEach(b=>b.click())");
+    await until("提示已收起", () => exec("return !document.querySelector('.k-toast')"));
     await invoke("rebind_shortcut", { action: "capture", accelerator: HOTKEY });
     // 开发机桌面上还有别的窗口；让测试主窗口置顶，参考图不被遮挡，选区才走原图（参考视图）路径。
     if (process.env.KINSHOKO_CAPTURE_TOPMOST !== "0") topmost();
@@ -290,7 +304,7 @@ try {
         height: fitted.height,
       };
       for (let pass = 0; pass < repeats; pass++)
-        for (const action of ["copy", "pin"]) {
+        for (const action of ["copy"]) {
           const run = await capture(shown, action);
           const entry = {
             image: fitted.name,
