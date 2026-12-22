@@ -1,4 +1,5 @@
-// #79 / #78 stories 1–4: real formal-app import, folders/search, single-click, return, reflow and active-pin Esc.
+// #79 / #78 stories 1–4: real formal-app import, folders/search, single-click, return and reflow.
+// 钉图是原生窗口（ADR 0013），不是网页：这里只核对钉住的张数，Esc 关闭活动钉图没有测，报告里写“未测”。
 // 用法：node e2e/spec78-frontend.mjs <kinshoko.exe> <msedgedriver.exe> [tauri-driver.exe]
 // 本地并行测试宜以独立 identifier 构建；默认使用 4467 / 4468，不占用 #44 的端口。
 import { spawn, execFileSync } from "node:child_process";
@@ -7,8 +8,9 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { copyStandaloneRuntime } from "./native-standalone-guard.mjs";
 import { png } from "./spec78-frontend.helpers.mjs";
-import { escClosesActivePin, folderSearchRoundTrip, writePrototypeInput } from "./spec78-frontend.steps.mjs";
+import { folderSearchRoundTrip, nativePins, writePrototypeInput } from "./spec78-frontend.steps.mjs";
 import { createDriver } from "./lib/driver.mjs";
+import { createPicker, importInto } from "./lib/picker.mjs";
 
 const [, , appArg, edgeArg, driverArg = "tauri-driver"] = process.argv;
 if (!appArg || !edgeArg)
@@ -69,6 +71,21 @@ const driver = spawn(
 const stopped = new Promise((resolve) => driver.once("exit", resolve));
 let base;
 const exec = (script, args = []) => wd("POST", `${base}/execute/sync`, { script, args });
+const invoke = async (command, args = {}) => {
+  const result = await wd("POST", `${base}/execute/async`, {
+    script:
+      "const done=arguments[arguments.length-1]; window.__TAURI_INTERNALS__.invoke(arguments[0],arguments[1]).then(value=>done({value}),error=>done({failure:JSON.stringify(error)}));",
+    args: [command, args],
+  });
+  if (result.failure) throw new Error(`${command}: ${result.failure}`);
+  return result.value;
+};
+const library = (command, args) => invoke(`plugin:library|${command}`, args);
+const picker = createPicker({
+  exec,
+  until,
+  click: (element) => wd("POST", `${base}/element/${element[ELEMENT] ?? element.ELEMENT}/click`, {}),
+});
 const find = async (xpath) => {
   const element = await wd("POST", `${base}/element`, { using: "xpath", value: xpath });
   return element[ELEMENT] ?? element.ELEMENT;
@@ -145,13 +162,10 @@ try {
       "/click",
     {},
   );
-  // 保存位置的图库选择按可见标签“放到图库”命名。
-  const librarySelect =
-    "[...document.querySelectorAll('.k-import-dialog select')].find(s=>s.labels?.[0]?.querySelector('.k-section-label')?.textContent.trim()==='放到图库')";
-  await until("导入对话框", () => exec(`return !!${librarySelect}?.options[1]`));
-  await exec(
-    `const s=${librarySelect};s.value=s.options[1].value;s.dispatchEvent(new Event('change',{bubbles:true}));`,
-  );
+  // 只有一个图库：导入弹窗已预填它的“未归类”（ADR-0016），确认后不用再选。
+  const current = (await library("current_library")).id;
+  const prefilled = await importInto(picker, current);
+  check(prefilled === current, "导入弹窗预填刚建的图库");
   await until("开始导入可用", () =>
     exec(
       "return [...document.querySelectorAll('.k-import-dialog button')].some(b=>b.textContent.trim()==='开始导入'&&!b.disabled)",
@@ -167,7 +181,6 @@ try {
   // 导入结束是一条轻提示（#388），没有回执卡可关；收起提示，免得盖住右下角。
   await exec("document.querySelectorAll('.k-toast .k-toast-close').forEach(b=>b.click())");
   await until("提示已收起", () => exec("return !document.querySelector('.k-toast')"));
-  await until("关闭导入报告，稳定浏览", () => exec("return !document.querySelector('section[aria-label=导入结果]')"));
   const viewport = await exec(
     "return {width:innerWidth,height:innerHeight,dpr:devicePixelRatio,userAgent:navigator.userAgent}",
   );
@@ -177,9 +190,9 @@ try {
   writeFileSync(join(output, "formal-wall.png"), Buffer.from(await wd("GET", base + "/screenshot"), "base64"));
   check(
     await exec(
-      "return !!document.querySelector('nav[aria-label=主导航]') && !!document.querySelector('aside[aria-label=文件夹]') && !!document.querySelector('[role=toolbar][aria-label=标签分组]')",
+      "return !!document.querySelector('nav[aria-label=主导航]') && !!document.querySelector('nav[aria-label=查找范围]') && !!document.querySelector('.k-groups-btn[aria-label=标签分组]')",
     ),
-    "认可的图标轨、上下文侧栏和标签分组查找区在同一工作区",
+    "图标栏、查找范围侧栏和标签分组按钮在同一工作区",
   );
   check(
     await exec(
@@ -188,11 +201,13 @@ try {
     "图片墙完整构图显示，超长图整体缩小而不裁切",
   );
   const browseMetrics = await exec(
-    "const c=document.querySelector('.card');const w=document.querySelector('.wall');return {cardRadius:getComputedStyle(c).borderRadius,wallTop:w.getBoundingClientRect().top,cardTop:c.getBoundingClientRect().top,cardWidth:parseFloat(c.style.width),count:document.querySelector('[aria-label=查找结果]').textContent,density:document.querySelector('.density input').value}",
+    "const c=document.querySelector('.card');const w=document.querySelector('.wall');return {cardRadius:getComputedStyle(c).borderRadius,radiusToken:getComputedStyle(document.documentElement).getPropertyValue('--r-s').trim(),wallTop:w.getBoundingClientRect().top,cardTop:c.getBoundingClientRect().top,cardWidth:parseFloat(c.style.width),count:document.querySelector('[aria-label=查找结果]').textContent,density:document.querySelector('.density input').value}",
   );
   check(
-    browseMetrics.cardRadius === "6px" && browseMetrics.count === "43 张" && browseMetrics.density === "240",
-    "稳定浏览保留认可的圆角、真实结果数和图片大小滑块",
+    browseMetrics.cardRadius === browseMetrics.radiusToken &&
+      browseMetrics.count === "43 张" &&
+      browseMetrics.density === "240",
+    "图片卡片用小圆角 --r-s，结果数与图片大小滑块正确",
   );
   const densityInput = await find("//input[@type='range']");
   await wd("POST", base + "/element/" + densityInput + "/click", {});
@@ -330,7 +345,7 @@ try {
   resizeViewports.push(await exec("return {width:innerWidth,height:innerHeight}"));
   await until("窗口变宽锚点稳定", anchorStable);
   check(true, "原生窗口宽度往返保持同一张图的偏移");
-  await escClosesActivePin({ wd, base, exec, find, until, check, key, click, image, ELEMENT });
+  const pins = await nativePins({ wd, base, exec, invoke, until, check, key, click, image });
   const sourceCommit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   writeFileSync(
     join(output, "report.json"),
@@ -351,7 +366,8 @@ try {
         reading,
         reflow,
         resizeViewports,
-        pinEscape: true,
+        pins,
+        pinEscape: "未测",
         samples: manifest.length,
       },
       null,

@@ -89,7 +89,7 @@ let base, driver, stopped;
 const exec = (script, args = []) => wd("POST", `${base}/execute/sync`, { script, args });
 async function invoke(command, args = {}) {
   const result = await wd("POST", `${base}/execute/async`, {
-    script: `const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1]).then(value => done({ok:true,value}), error => done({ok:false,error:String(error)}));`,
+    script: `const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke(arguments[0], arguments[1]).then(value => done({ok:true,value}), error => done({ok:false,error:typeof error==='string'?error:JSON.stringify(error)}));`,
     args: [command, args],
   });
   if (!result.ok) throw new Error(`${command}: ${result.error}`);
@@ -102,6 +102,16 @@ const find = async (xpath) => {
   return element[elementKey] ?? element.ELEMENT;
 };
 const clickXPath = async (xpath) => wd("POST", `${base}/element/${await find(xpath)}/click`, {});
+const present = async (xpath) =>
+  exec(
+    "return !!document.evaluate(arguments[0],document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;",
+    [xpath],
+  );
+const clickXPathWhenReady = (label, xpath) =>
+  until(label, async () => {
+    await clickXPath(xpath);
+    return true;
+  });
 const click = (text) => clickXPath(`//button[normalize-space()='${text}']`);
 const screenshot = async (name) =>
   writeFileSync(join(output, `${name}.png`), Buffer.from(await wd("GET", `${base}/screenshot`), "base64"));
@@ -128,65 +138,98 @@ const browse = async () => {
 };
 const detail = (id) => lib("image", { imageId: id });
 const sidebar = async () => lib("workspace_sidebar", { safeMode: await invoke("plugin:library|safe_mode") });
-const policy = () => exec("return !!document.querySelector('[aria-label=\"Eagle 重导选择\"]')");
-const defaultChecked = () =>
-  exec("return [...document.querySelectorAll('[aria-label=\"Eagle 重导选择\"] input')].map(i=>i.checked)");
+// 导入前的确认弹窗里“删过的图”那两个选项；弹窗关着时没有。
+const choices = "[...document.querySelectorAll('[role=dialog] input[name=eagle-deleted-content]')]";
+const policy = () => exec(`return ${choices}.length===2`);
+const defaultChecked = () => exec(`return ${choices}.map(i=>i.checked)`);
+const planDialog = "//*[@role='dialog' and @aria-labelledby=//*[normalize-space()='从 Eagle 导入']/@id]";
+const allowThisImport = () => clickXPath(`${planDialog}//label[.//*[normalize-space()='这次也导入']]`);
+const resultText = () => exec("return document.querySelector('section[aria-label=导入结果]')?.textContent || null");
+const importTasks = () => invoke("plugin:library|import_tasks");
+const TAG_STEP = "//*[@role='dialog' and @aria-labelledby=//*[normalize-space()='标签的外部对应']/@id]";
+// 每次 Eagle 导入结束都会打开“标签的外部对应”，盖住主窗口；没有要确认的标签时按钮是“完成”。
 async function closeTagStep() {
-  if (await exec("return !!document.querySelector('[aria-label=\"标签的外部对应\"]')"))
-    await clickXPath("//*[@aria-label='标签的外部对应']/header/button");
+  const button = `${TAG_STEP}//button[normalize-space()='全部跳过' or normalize-space()='完成']`;
+  await clickXPathWhenReady("tag step", button);
+  await until("tag step closed", async () => !(await present(TAG_STEP)));
 }
-async function importMenu(open) {
-  const current = await exec(
-    "const b=document.querySelector('button[aria-label=\"导入参考图\"]'); return b ? b.getAttribute('aria-expanded')==='true' : null;",
-  );
-  if (current !== null && current !== open) await clickXPath("//button[@aria-label='导入参考图']");
+async function closeToasts() {
+  await exec("document.querySelectorAll('.k-toast .k-toast-close').forEach(b=>b.click())");
+  await until("toasts closed", () => exec("return !document.querySelector('.k-toast')"));
+}
+async function importMenuItem(name) {
+  await clickXPathWhenReady("import button", "//button[@aria-label='导入' and not(@disabled)]");
+  await clickXPathWhenReady("import menu", `//*[@role='menu']//*[@role='menuitem' and normalize-space()='${name}']`);
 }
 async function prepare(path = sourceParent) {
-  await closeTagStep();
-  await importMenu(true);
+  if (await resultText()) await clickXPath("//button[@aria-label='关闭导入结果']");
+  await until("previous result closed", async () => (await resultText()) === null);
   await exec("window.__KINSHOKO_TEST_PICKS__=[arguments[0]]", [path]);
-  await click("导入文件夹…");
-  await until("Eagle policy step", policy);
+  await importMenuItem("文件夹");
+  await until("Eagle plan dialog", policy);
 }
+/** 开始导入，等这一次的任务收尾，返回结果卡上的文字。 */
 async function finishImport() {
-  await click("开始 Eagle 导入");
-  await until(
-    "import completed",
-    async () =>
-      !(await policy()) &&
-      (await exec("return document.querySelector('[aria-label=\"导入结果\"]')?.textContent || null")),
-  );
-  await closeTagStep();
-  return exec("return document.querySelector('[aria-label=\"导入结果\"]')?.textContent || ''");
-}
-async function selectCard(id) {
-  await importMenu(false);
-  const card = await until("visible reference card", () => find(`//*[@data-id='${id}']`));
-  await wd("POST", `${base}/actions`, {
-    actions: [{ type: "key", id: "keyboard", actions: [{ type: "keyDown", value: "\uE009" }] }],
+  const known = new Set((await importTasks()).map((task) => task.taskId));
+  const before = await resultText();
+  await clickXPathWhenReady("start import", `${planDialog}//button[normalize-space()='开始导入' and not(@disabled)]`);
+  await until("import completed", async () => {
+    const task = (await importTasks()).find((entry) => !known.has(entry.taskId));
+    return task?.report && !task.finishing;
   });
-  try {
-    await wd("POST", `${base}/element/${card}/click`, {});
-  } finally {
-    await wd("DELETE", `${base}/actions`);
+  await closeTagStep();
+  await closeToasts();
+  // 没有要处理的图时只出轻提示，结果卡从菜单打开；从结果卡重导时它会自己换成新结果。
+  const changed = async () => {
+    const text = await resultText();
+    return text !== before && text;
+  };
+  const shown = await until("import result", changed, 3000).catch(() => null);
+  if (shown) return shown;
+  await importMenuItem("导入任务");
+  return until("import result", changed);
+}
+const toolbar = "//*[@role='toolbar' and @aria-label='已选参考图操作']";
+/** 浮动操作条的按钮：窄窗口里只剩图标，按读屏名找；带快捷键时读屏名是“名称，快捷键”。 */
+const selectionAction = (name) =>
+  clickXPathWhenReady(
+    name,
+    `${toolbar}//button[normalize-space()='${name}' or @aria-label='${name}' or starts-with(@aria-label,'${name}，')]`,
+  );
+async function selectCard(id) {
+  const card = await until("visible reference card", () => find(`//*[@data-id='${id}']`));
+  if (
+    (await exec("return document.querySelector('[data-id=\"'+arguments[0]+'\"]').getAttribute('aria-selected')", [
+      id,
+    ])) !== "true"
+  ) {
+    await wd("POST", `${base}/actions`, {
+      actions: [{ type: "key", id: "keyboard", actions: [{ type: "keyDown", value: "\uE009" }] }],
+    });
+    try {
+      await wd("POST", `${base}/element/${card}/click`, {});
+    } finally {
+      await wd("DELETE", `${base}/actions`);
+    }
   }
-  await until("reference selected", () => find("//aside[@aria-label='已选参考图']"));
+  await until("reference selected", () => find(toolbar));
 }
 async function showAll() {
-  await importMenu(false);
   await clickXPath("//nav[@aria-label='查找范围']//button[starts-with(@aria-label,'全部图片')]");
 }
 async function deleteViaUi(id) {
   await showAll();
   await selectCard(id);
-  await click("删除");
+  await selectionAction("移到回收站");
   await until("soft delete", async () => (await detail(id)).deletedAt !== null);
-  // #113: the foot row is “回收站 · 全部图库（N 张）”; with one library it opens that library's bin.
-  await clickXPath("//nav[@aria-label='查找范围']//button[starts-with(@aria-label,'回收站 · ')]");
+  // With one library the foot row “回收站（N 张）” opens that library's bin.
+  await clickXPath("//nav[@aria-label='查找范围']//button[starts-with(@aria-label,'回收站（')]");
   await selectCard(id);
-  await click("永久删除…");
-  await until("delete preview", () => find("//*[@role='alertdialog' and @aria-label='永久删除']"));
-  await click("确认永久删除");
+  await selectionAction("永久删除…");
+  await clickXPathWhenReady(
+    "delete confirmation",
+    "//*[@role='alertdialog']//button[normalize-space()='确认永久删除' and not(@disabled)]",
+  );
   await until("permanent delete", async () => (await sidebar()).trash === 0);
 }
 async function startSession() {
@@ -261,7 +304,8 @@ try {
   );
   const before = await sidebar();
   await screenshot("default-choice");
-  await clickXPath("//*[@aria-label='Eagle 重导选择']//button[normalize-space()='取消']");
+  await clickXPath(`${planDialog}//button[normalize-space()='取消']`);
+  await until("plan dialog closed", async () => !(await policy()));
   check(
     (await browse()).total === 0 && (await sidebar()).folders.length === before.folders.length,
     "Cancelling before start leaves the target library unchanged",
@@ -275,14 +319,15 @@ try {
   await prepare();
   let text = await finishImport();
   check(
-    text.includes("曾永久删除的同一内容已跳过") && (await browse()).total === 0,
+    text.includes("删过的图已跳过。") && (await browse()).total === 0,
     "Default reimport reports skipped permanently deleted content",
   );
   await screenshot("default-skip-report");
 
-  await click("重新选择永久删除重导策略…");
+  await click("这次也导入…");
   await until("allow choice", policy);
-  await clickXPath("//*[@aria-label='Eagle 重导选择']//label[contains(.,'允许本次重新导入')]/input");
+  await allowThisImport();
+  check(JSON.stringify(await defaultChecked()) === "[false,true]", "这次也导入 is chosen for this import only");
   await screenshot("allow-this-import");
   await finishImport();
   cards = await browse();
@@ -303,7 +348,7 @@ try {
   text = await finishImport();
   const curated = await detail(allowed);
   check(
-    text.includes("更新 Eagle 信息") &&
+    text.includes("更新 1 张") &&
       curated.note.manual === "人工备注" &&
       curated.folders.some((entry) => entry.id === folder),
     "Normal reimport refreshes Eagle facts while preserving manual notes and folders",
@@ -311,22 +356,22 @@ try {
 
   await showAll();
   await selectCard(allowed);
-  await click("删除");
+  await selectionAction("移到回收站");
   await until("trash item", async () => (await detail(allowed)).deletedAt !== null);
   await prepare();
   text = await finishImport();
   check(
-    text.includes("有内容与回收站重复，已保持删除状态") && (await detail(allowed)).deletedAt !== null,
+    text.includes("有图在回收站里，保持删除。") && (await detail(allowed)).deletedAt !== null,
     "Trash duplicates retain deletion and show a generic restore entry",
   );
   check(
-    !text.includes("test") && !/回收站重复.*\d/.test(text),
+    !text.includes("test") && !/回收站[^。]*\d/.test(text),
     "The duplicate notice exposes neither image names nor a duplicate count",
   );
   await screenshot("trash-duplicate");
-  await click("前往回收站恢复");
+  await click("去回收站");
   await selectCard(allowed);
-  await click("恢复");
+  await selectionAction("恢复");
   await until("explicit restoration", async () => (await detail(allowed)).deletedAt === null);
   check(true, "The recycle-bin entry restores only after the user's Restore action");
   await deleteViaUi(allowed);
@@ -337,7 +382,7 @@ try {
   await prepare();
   text = await finishImport();
   check(
-    text.includes("曾永久删除的同一内容已跳过") && (await browse()).total === 0,
+    text.includes("删过的图已跳过。") && (await browse()).total === 0,
     "Deletion memory survives explicit allow, deletion again, and a real process restart",
   );
 
@@ -357,15 +402,15 @@ try {
   );
   await deleteViaUi(changed);
   await prepare();
-  await clickXPath("//*[@aria-label='Eagle 重导选择']//label[contains(.,'允许本次重新导入')]/input");
+  await allowThisImport();
   rmSync(original);
   text = await finishImport();
   check(
-    text.includes("重试失败的 1 项") && (await browse()).total === 0,
+    text.includes("未导入 1 张") && text.includes("重试失败") && (await browse()).total === 0,
     "An allowed import with a missing source reports a retryable read failure",
   );
   writeFileSync(original, newBytes);
-  await click("重试失败的 1 项");
+  await clickXPath("//button[@aria-label='重试失败的 1 项']");
   await until("retry policy", policy);
   check(
     JSON.stringify(await defaultChecked()) === "[false,true]",

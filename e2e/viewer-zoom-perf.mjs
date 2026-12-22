@@ -18,6 +18,7 @@ import { deflateSync } from "node:zlib";
 import { copyStandaloneRuntime } from "./native-standalone-guard.mjs";
 import { createDriver } from "./lib/driver.mjs";
 import { chunk } from "./lib/fixtures.mjs";
+import { createPicker, importInto } from "./lib/picker.mjs";
 
 const [, , appArg, edgeArg, driverArg = "tauri-driver"] = process.argv;
 if (!appArg || !edgeArg)
@@ -93,6 +94,11 @@ const stopped = new Promise((resolve) => driver.once("exit", resolve));
 let base;
 const exec = (script, args = []) => wd("POST", `${base}/execute/sync`, { script, args });
 const execAsync = (script, args = []) => wd("POST", `${base}/execute/async`, { script, args });
+const picker = createPicker({
+  exec,
+  until,
+  click: (element) => wd("POST", `${base}/element/${element[ELEMENT] ?? element.ELEMENT}/click`, {}),
+});
 const find = async (xpath) => {
   const element = await wd("POST", `${base}/element`, { using: "xpath", value: xpath });
   return element[ELEMENT] ?? element.ELEMENT;
@@ -264,12 +270,10 @@ try {
     `${base}/element/${await until("文件夹菜单项", () => find("//*[@role='menuitem' and normalize-space()='文件夹']"))}/click`,
     {},
   );
-  const librarySelect =
-    "[...document.querySelectorAll('.k-import-dialog select')].find(s=>s.labels?.[0]?.querySelector('.k-section-label')?.textContent.trim()==='放到图库')";
-  await until("导入对话框", () => exec(`return !!${librarySelect}?.options[1]`));
-  await exec(
-    `const s=${librarySelect};s.value=s.options[1].value;s.dispatchEvent(new Event('change',{bubbles:true}));`,
+  const { id: library } = await execAsync(
+    "const done=arguments[arguments.length-1]; window.__TAURI_INTERNALS__.invoke('plugin:library|current_library').then(done,error=>done({error:JSON.stringify(error)}));",
   );
+  await importInto(picker, library);
   await until("开始导入可用", () =>
     exec(
       "return [...document.querySelectorAll('.k-import-dialog button')].some(b=>b.textContent.trim()==='开始导入'&&!b.disabled)",
@@ -287,6 +291,16 @@ try {
   // 导入结束是一条轻提示（#388），没有回执卡可关；收起提示，免得盖住右下角。
   await exec("document.querySelectorAll('.k-toast .k-toast-close').forEach(b=>b.click())");
   await until("提示已收起", () => exec("return !document.querySelector('.k-toast')"));
+  // 计时前等图片墙安静下来：张数到齐、看得见的缩略图解码完、导入弹窗与名单都收走。
+  await until(
+    "图片墙就绪",
+    () =>
+      exec(
+        "const images=[...document.querySelectorAll('.card img')];return document.querySelector('.wall')?.dataset.total===arguments[0]&&images.length>0&&images.every(i=>i.complete&&i.naturalWidth>0)&&!document.querySelector('.k-import-dialog,.k-picker,[role=menu]');",
+        [String(SIZES.length)],
+      ),
+    120000,
+  );
   const card = await until("卡片", () => find("//*[contains(@class,'card') and @data-id]"));
   await wd("POST", `${base}/element/${card}/click`, {});
   await key("");

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { createDriver } from "./lib/driver.mjs";
 import { chunk } from "./lib/fixtures.mjs";
+import { createPicker, IMPORT_DIALOGS, importInto, UNASSIGNED } from "./lib/picker.mjs";
 
 export function writeTestPng(imagePath) {
   const width = 160,
@@ -61,7 +62,7 @@ export function driverClient({ driverUrl, application, work }) {
     async invoke(command, args = {}) {
       const result = await wd("POST", `${this.base}/execute/async`, {
         script:
-          "const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke('plugin:library|' + arguments[0], arguments[1]).then(value => done({ value }), error => done({ failure: String(error) }));",
+          "const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke('plugin:library|' + arguments[0], arguments[1]).then(value => done({ value }), error => done({ failure: typeof error === 'string' ? error : JSON.stringify(error) }));",
         args: [command, args],
       });
       if (result.failure) throw new Error(`${command}: ${result.failure}`);
@@ -70,7 +71,7 @@ export function driverClient({ driverUrl, application, work }) {
     async desktop(command, args = {}) {
       const result = await wd("POST", `${this.base}/execute/async`, {
         script:
-          "const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke('plugin:desktop|' + arguments[0], arguments[1]).then(value => done({ value }), error => done({ failure: String(error) }));",
+          "const done = arguments[arguments.length - 1]; window.__TAURI_INTERNALS__.invoke('plugin:desktop|' + arguments[0], arguments[1]).then(value => done({ value }), error => done({ failure: typeof error === 'string' ? error : JSON.stringify(error) }));",
         args: [command, args],
       });
       if (result.failure) throw new Error(`${command}: ${result.failure}`);
@@ -96,6 +97,9 @@ export function driverClient({ driverUrl, application, work }) {
           await delay(150);
         }
       }
+    }
+    clickElement(element) {
+      return wd("POST", `${this.base}/element/${element[ELEMENT]}/click`, {});
     }
     close() {
       return wd("DELETE", this.base);
@@ -133,71 +137,74 @@ export function importUi(app, { until }) {
   const lit = (value) => (value.includes("'") ? `concat('${value.split("'").join(`',"'",'`)}')` : `'${value}'`);
   const dialogX = (name) =>
     `//*[@role='dialog' and (@aria-label=${lit(name)} or @aria-labelledby=//*[normalize-space()=${lit(name)}]/@id)]`;
-  const importDialog = dialogX("导入图片"),
-    eagleDialog = dialogX("从 Eagle 导入");
-  const libraryChoice = (prefix) =>
-    `${prefix}//label[span[@class='k-section-label' and contains(normalize-space(),'图库')]]//select`;
-  const folderChoice = (prefix) =>
-    `${prefix}//label[span[@class='k-section-label' and normalize-space()='文件夹']]//select`;
+  const PACKAGE_DIALOG = "导入参考组包",
+    COLLECT_DIALOG = "收藏截图";
   const shown = (xpath) =>
     app.session.exec(
       "const n=document.evaluate(arguments[0],document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;return !!n&&n.getClientRects().length>0&&!n.disabled;",
       [xpath],
     );
-  const setSelect = async (xpath, value) => {
-    await until("choice loaded " + xpath, () =>
-      app.session.exec(
-        "const s=document.evaluate(arguments[0],document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;return !!s&&s.getClientRects().length>0&&!s.disabled&&[...s.options].some(o=>o.value===arguments[1]&&!o.disabled);",
-        [xpath, value],
-      ),
-    );
-    await app.session.exec(
-      "const s=document.evaluate(arguments[0],document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;s.value=arguments[1];s.dispatchEvent(new Event('change',{bubbles:true}));",
-      [xpath, value],
-    );
-    await until("choice applied " + xpath, () =>
-      app.session.exec(
-        "const s=document.evaluate(arguments[0],document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;return s?.value===arguments[1];",
-        [xpath, value],
-      ),
-    );
-  };
-  const choose = async (libraryId, folderId = null, prefix = importDialog) => {
-    await setSelect(libraryChoice(prefix), libraryId);
-    await setSelect(folderChoice(prefix), folderId ?? "");
+  const picker = createPicker({
+    exec: (script, args) => app.session.exec(script, args),
+    until,
+    click: (element) => app.session.clickElement(element),
+  });
+  // The import dialog labels its library field 放到图库; the package and capture dialogs say 图库.
+  const chooseIn = async (dialog, libraryId, folderId = null) => {
+    await picker.choose(dialog, "图库", libraryId);
+    await picker.choose(dialog, "文件夹", folderId ?? UNASSIGNED);
   };
   const pick = (value) => app.session.exec("window.__KINSHOKO_TEST_PICKS__=[arguments[0]];", [value]);
   const readyClick = async (xpath) => {
     await until("enabled " + xpath, () => shown(xpath));
     await app.session.click(xpath);
   };
-  // Opening the import dialog by picking files first; the dialog then asks where to save.
+  const importMenu = async (item) => {
+    await readyClick("//button[@aria-label='导入']");
+    await readyClick(`//*[@role='menu']//*[@role='menuitem' and ${item}]`);
+  };
+  // Picking comes first; the dialog then asks where to save. Resolves to the prefilled destination (ADR-0016).
+  const opened = async (dialog) => ({
+    libraryId: await picker.value(dialog, "放到图库", undefined, true),
+    folderId: await picker.value(dialog, "文件夹", undefined, true),
+  });
   const openImport = async (paths) => {
     await pick(paths);
-    await readyClick("//button[@aria-label='导入']");
-    await readyClick("//*[@role='menu']//*[@role='menuitem' and starts-with(normalize-space(),'图片')]");
-    await until("import dialog", () => shown(libraryChoice(importDialog)));
+    await importMenu("starts-with(normalize-space(),'图片')");
+    return opened("导入图片");
   };
-  async function startOpened(libraryId, folderId = null, prefix = importDialog) {
+  /** 文件夹 opens the Eagle dialog by itself when the picked folder is an Eagle library. */
+  const openFolderImport = async (path, dialog = "导入图片") => {
+    await pick(path);
+    await importMenu("normalize-space()='文件夹'");
+    return opened(dialog);
+  };
+  /** The named Eagle entry: the first dialog lists found libraries, 手动选择… opens the plan for the picked one. */
+  const openEagleImport = async (path) => {
+    await pick(path);
+    await importMenu("normalize-space()='从 Eagle 导入'");
+    await readyClick(`${dialogX("从 Eagle 导入")}//button[normalize-space()='手动选择…']`);
+    return opened("从 Eagle 导入");
+  };
+  async function startOpened(libraryId, folderId = null) {
     const previous = new Set((await app.session.invoke("import_tasks")).map((t) => t.taskId));
-    await choose(libraryId, folderId, prefix);
-    await readyClick(`${prefix}//button[normalize-space()='开始导入']`);
+    await importInto(picker, libraryId, folderId);
+    await readyClick(`(${IMPORT_DIALOGS.map(dialogX).join(" | ")})//button[normalize-space()='开始导入']`);
     const receipt = await until("new owned import", async () =>
       (await app.session.invoke("import_tasks")).find((t) => !previous.has(t.taskId)),
     );
     return receipt.taskId;
   }
-  async function begin(paths, libraryId, folderId = null, eagle = false) {
-    if (eagle) {
-      await pick(paths[0]);
-      await readyClick("//button[@aria-label='导入']");
-      await readyClick("//*[@role='menu']//*[@role='menuitem' and normalize-space()='文件夹']");
-      await until("Eagle import dialog", () => shown(libraryChoice(eagleDialog)));
-      return startOpened(libraryId, folderId, eagleDialog);
-    }
+  async function begin(paths, libraryId, folderId = null) {
     await openImport(paths);
     return startOpened(libraryId, folderId);
   }
+  // A finished Eagle import opens 标签的外部对应 over the window; its footer button reads 全部跳过 or 完成.
+  const finishEagleTags = async () => {
+    const step = dialogX("标签的外部对应");
+    await readyClick(`${step}//button[normalize-space()='全部跳过' or normalize-space()='完成']`);
+    await until("Eagle tag step closed", async () => !(await exists(step)));
+  };
   const exists = (xpath) =>
     app.session.exec(
       "return !!document.evaluate(arguments[0],document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;",
@@ -208,8 +215,8 @@ export function importUi(app, { until }) {
   const chooseNextTarget = async (libraryId, folderId = null) => {
     await openPane("参考组");
     await readyClick("//button[normalize-space()='导入参考组包']");
-    const dialog = dialogX("导入参考组包");
-    await choose(libraryId, folderId, dialog);
+    const dialog = dialogX(PACKAGE_DIALOG);
+    await chooseIn(PACKAGE_DIALOG, libraryId, folderId);
     await readyClick(`${dialog}//button[normalize-space()='取消']`);
     await until("package dialog closed", async () => !(await shown(dialog)));
     await openPane("图片与文件夹");
@@ -237,7 +244,7 @@ export function importUi(app, { until }) {
     );
   const browseAll = async () => {
     await openPane("图片与文件夹");
-    const xpath = "//nav[@aria-label='查找范围']//button[normalize-space()='全部图片']";
+    const xpath = "//nav[@aria-label='查找范围']//button[starts-with(@aria-label,'全部图片')]";
     await readyClick(xpath);
     await until("all images scope", () =>
       app.session.exec(
@@ -262,15 +269,16 @@ export function importUi(app, { until }) {
     finish,
     lit,
     dialogX,
-    importDialog,
-    libraryChoice,
-    folderChoice,
+    PACKAGE_DIALOG,
+    COLLECT_DIALOG,
     shown,
-    setSelect,
-    choose,
+    chooseIn,
     pick,
     readyClick,
     openImport,
+    openFolderImport,
+    openEagleImport,
+    finishEagleTags,
     startOpened,
     begin,
     exists,
@@ -280,6 +288,5 @@ export function importUi(app, { until }) {
     browseAll,
     runningCard,
     createLibraryFromMenu,
-    eagleDialog,
   };
 }

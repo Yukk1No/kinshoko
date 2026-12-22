@@ -386,6 +386,33 @@ describe("中文后不混英文半角冒号", () => {
   });
 });
 
+// 真实应用的脚本不进 CI，旧写法只会在手动跑时才发现；这里读它们的源码，规则与正反样例在 e2e/lib/picker.mjs 旁边。
+describe("真实应用的脚本用共享的选择驱动", () => {
+  const driver = Object.values(
+    import.meta.glob<{
+      staleDrivers: (source: string) => { rule: string; line: number; snippet: string }[];
+      NOT_DRIVERS: string[];
+    }>("../../e2e/lib/picker.mjs", { eager: true }),
+  )[0];
+  const scripts = import.meta.glob<string>(["../../e2e/**/*.mjs", "../../scripts/perf/*.mjs"], {
+    query: "?raw",
+    import: "default",
+    eager: true,
+  });
+
+  it("没有原生 select、按序号取选项、模拟 change，也不把原生钉图当网页查", () => {
+    const files = Object.entries(scripts)
+      .map(([path, source]) => ({ file: path.replace("../../", ""), source }))
+      .filter(({ file }) => !driver.NOT_DRIVERS.includes(file));
+    expect(files.map(({ file }) => file)).toContain("e2e/save-destination.helpers.mjs");
+    expect(files.map(({ file }) => file)).toContain("scripts/perf/capture-timing.mjs");
+    const found = files.flatMap(({ file, source }) =>
+      driver.staleDrivers(source).map((hit) => `${file}:${hit.line} ${hit.rule} ${hit.snippet}`),
+    );
+    expect(found, "改用 e2e/lib/picker.mjs 的 createPicker").toEqual([]);
+  });
+});
+
 // 左对齐的行首不放全角左引号：它让一行看起来往里缩了半个字（interface-text-rules.md）。
 // 下面是存量，多是悬停提示、读屏名称与芯片（芯片自带外框，引号不会显得内缩）；新加的界面文字不能再这样开头。
 const LEADING_QUOTE_KNOWN = new Set([
