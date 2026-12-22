@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn thumbnails_fetched_at_once_reuse_their_connections() {
         use std::sync::atomic::Ordering;
-        let (address, connections) = super::super::test_server::keep_alive(JPEG);
+        let (address, connections) = super::super::test_server::keep_alive(JPEG, THUMBNAIL_SLOTS);
         let agent = image_agent();
         // 一页缩略图按名额同时下载，分好几批：每批都该接着用上一批留下的连接，不再重新握手。
         for _ in 0..3 {
