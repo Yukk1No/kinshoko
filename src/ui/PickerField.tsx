@@ -60,7 +60,8 @@ export function PickerField({
       </Tip>
       <PickerPopover
         open={open && !disabled}
-        anchor={anchor.current}
+        // 以整个字段为锚：往上开时让出字段名，不压住它。
+        anchor={anchor.current?.closest<HTMLElement>(".k-field") ?? anchor.current}
         label={label}
         searchLabel={searchLabel}
         empty={empty}

@@ -175,6 +175,12 @@ describe("保存位置", () => {
 const outlined = (rule: Record<string, string>) =>
   /\b[1-9]\d*px/.test(rule.border ?? "") || /inset 0 0 0 [1-9]/.test(rule["box-shadow"] ?? "");
 
+describe("表单里的选择浮层", () => {
+  it("以整个字段为锚，往上开时不压住字段名", () => {
+    expect(pickerField).toMatch(/anchor=\{anchor\.current\?\.closest<HTMLElement>\("\.k-field"\)/);
+  });
+});
+
 describe("设置与向导不套娃", () => {
   it("托盘没有描边，直接落在纸底上；组、行和行下内容不再各画一层", () => {
     const tray = cssRule(dockCss, ".k-tray");

@@ -1,8 +1,8 @@
 // 设置 › 备份 选的备份文件在设置窗里恢复：同一个外框换页，不叠第二个对话框。
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { planNames, view } from "../backup/BackupFileRestore.fixtures";
-import { closeAllPackages } from "../backup/kinshokoFile";
+import { closeAllPackages, showPackage, usePackageRequest } from "../backup/kinshokoFile";
 import { empty } from "./Backup.fixtures";
 import { SettingsPanel } from "./SettingsPanel";
 import { backend, resetSettingsTest, tab } from "./SettingsPanel.fixtures";
@@ -49,6 +49,28 @@ describe("从备份文件恢复是设置里的二级页", () => {
     render(<SettingsPanel initialTab="backup" />);
     expect(await screen.findByRole("button", { name: "选文件" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: "恢复图库" })).toBeNull();
+  });
+
+  it.each(["切到别的分页", "关掉设置"])("还在读备份时%s，读完也不再打开，不挡住后来的文件", async (leave) => {
+    let read = () => {};
+    backend({
+      ...opened,
+      open_package: ({ path }: { path: string }) =>
+        new Promise((resolve) => {
+          read = () => resolve({ kind: "backup" as const, view: view({ path }) });
+        }),
+    });
+    const { unmount } = render(<SettingsPanel initialTab="backup" />);
+    fireEvent.click(await screen.findByRole("button", { name: "选文件" }));
+    await waitFor(() => expect(read.toString()).toContain("resolve"));
+    if (leave === "关掉设置") unmount();
+    else await tab("快捷键");
+    await act(async () => read());
+
+    const later = { kind: "backup" as const, view: view({ path: "E:/另一份.ksk" }) };
+    const { result } = renderHook(() => usePackageRequest("window"));
+    act(() => showPackage(later));
+    expect(result.current).toBe(later);
   });
 
   it("恢复期间不能返回、不能切走，并告诉设置窗别关", async () => {

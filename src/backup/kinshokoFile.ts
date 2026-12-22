@@ -92,20 +92,28 @@ export function usePackageRequest(where: PackageHostKind = "window"): OpenedPack
   return useSyncExternalStore(subscribe, () => (host === where ? current : null));
 }
 
-/** 关掉显示在设置里的那份；显示在别处的不动。 */
+/** 每离开一次设置里的恢复页就加一：离开前选的、还在读的那份读完也不再打开。 */
+let settingsVisit = 0;
+
+/** 离开设置里的恢复页：关掉显示在那里的那份，还在读的作废；显示在别处的不动。 */
 export function closeSettingsPackage() {
+  settingsVisit += 1;
   if (host === "settings" && current !== null) closePackage();
 }
 
 /** 读取 `path`，是 Kinshoko 文件就打开对应的对话框；不是或读不了时 reject。 */
-export async function openPackageDialog(path: string, where?: PackageHostKind): Promise<void> {
-  showPackage(await openPackage(path), where);
+export async function openPackageDialog(path: string): Promise<void> {
+  showPackage(await openPackage(path));
 }
 
 /** 选一个备份文件并打开；没选时什么也不做。`where` 是恢复显示在哪里。 */
 export async function chooseBackupFile(where?: PackageHostKind): Promise<void> {
+  const visit = settingsVisit;
+  const left = () => where === "settings" && visit !== settingsVisit;
   const path = await pickBackupFile(false);
-  if (path) await openPackageDialog(path, where);
+  if (!path || left()) return;
+  const opened = await openPackage(path);
+  if (!left()) showPackage(opened, where);
 }
 
 /** 选一个图库文件（分享包）并打开导入确认；没选时什么也不做。 */
