@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { SettingsGroup, SettingsRow } from "./SettingsList";
+import { SettingsGroup, SettingsRow, SettingsSubpage } from "./SettingsList";
 import { Switch } from "./Switch";
 import settings from "../settings/settings.css?raw";
 import { flatCss } from "../test/flatCss";
@@ -106,4 +106,15 @@ it("行下方的内容消失后不留在页面里", () => {
     </ul>,
   );
   expect(screen.queryByLabelText("下载进度")).toBeNull();
+});
+
+it("二级页的标题、正文与底栏在同一个滚动区里：窗口很矮时一起滚，用自绘滑块", () => {
+  render(
+    <SettingsSubpage title="恢复图库" back="返回备份" onBack={() => {}} footer={<button type="button">恢复</button>}>
+      <p>正文</p>
+    </SettingsSubpage>,
+  );
+  const page = screen.getByRole("region", { name: "恢复图库" });
+  expect(page.hasAttribute("data-k-scroll-viewport")).toBe(true);
+  expect(page.contains(screen.getByRole("button", { name: "恢复" }))).toBe(true);
 });

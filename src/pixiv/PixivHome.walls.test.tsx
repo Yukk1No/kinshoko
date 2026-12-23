@@ -126,4 +126,20 @@ describe("新作与推荐两面墙", () => {
     fireEvent.click(retry);
     await screen.findByRole("option", { name: "作品5，画师" });
   });
+
+  it("翻到一半读不了：原因与重试接在作品后面、在墙里一起滚，墙的底内边距让它停在 Dock 上方", async () => {
+    fake.on("subscription_browse", (args) => {
+      if (args.next) throw { code: "subscriptionSource", reason: { code: "network" } };
+      return { works: [work("5")], next: "https://app-api.pixiv.net/v1/illust/recommended?p=2" };
+    });
+    render(<PixivHome safe={false} />);
+    await screen.findByRole("option", { name: "作品5，画师" });
+    const retry = await screen.findByRole("button", { name: "重试" });
+    const failed = screen.getByRole("alert");
+    expect(failed.className).toBe("k-retry is-inline");
+    expect(failed.contains(retry)).toBe(true);
+    expect(failed.closest(".pw-wall")).toBeTruthy();
+    // 在作品列表外面：列表里只有作品。
+    expect(failed.closest('[role="listbox"]')).toBeNull();
+  });
 });

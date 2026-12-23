@@ -202,7 +202,7 @@
 | 带说明的单选 | `ChoiceGroup`（`.k-radio-cards`），见 [radio.md](radio.md) | `src/ui/ChoiceGroup.tsx`、`src/ui/dialogs.css` |
 | 对象摘要 | `ObjectSummary`（`.k-object-summary`，见 [layout-rules.md](layout-rules.md)“短事实成块”） | `src/ui/dialogs.css` |
 | 单独成条的风险提醒 | `RiskNote`（同上） | `src/ui/paper-controls.css` |
-| 胶囊 | `.k-pill`（`.is-ok`、`.is-warn`、`.is-accent`、`.is-mine`）；没有语气的（如“默认”）落在托盘上时换 `--seg-track` 底加一圈 1 px `--pop-edge`，字仍是 `--ink-2` | `src/ui/ui-dock.css` |
+| 胶囊 | `.k-pill`（`.is-ok`、`.is-warn`、`.is-accent`、`.is-mine`）；没有语气的（如“默认”）和 `.k-token.is-surface`（显示名里的别名）落在托盘上时换 `--seg-track` 底加一圈 1 px `--pop-edge`，字仍是 `--ink-2` | `src/ui/ui-dock.css` |
 | 菜单行尾的快捷键 | `.k-kbd`（淡色小字，不画键帽） | `src/ui/ui.css` |
 | 快捷键设置、悬停提示里的按键名 | `Keys`（`.k-keys`、`.k-key`，画键帽） | `src/ui/ui-dock.css` |
 | 侧栏行 | `.k-row`（30 高，图标、名字、张数；选中是指示条） | `src/ui/row.css` |

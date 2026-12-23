@@ -190,6 +190,10 @@
   padding: 0;
   background: none;
 }
+/* 里面有折叠开关（导入的“来自”）时图标和第一行齐顶，展开后不跟着往下掉 */
+.k-object-summary:has(.k-more) {
+  align-items: flex-start;
+}
 /* 缩略图叠卡：最前一张正放，后面的各露出一条边。三张都是实物，张数写在旁边。 */
 .k-object-stack {
   position: relative;

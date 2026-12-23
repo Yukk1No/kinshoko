@@ -160,31 +160,29 @@ function ArtistWorkWall({
   // 一件也没读到就失败了：在卷首名片下面整块说原因（同 WallView）。
   const blank = !state.loading && !!state.error && !state.works.length;
   return (
-    <>
-      <PixivWall
-        interaction={state.interaction}
-        sections={sections}
-        density={density ?? undefined}
-        safe={safe}
-        collected={collecting.collected}
-        busy={collecting.busy}
-        onCollect={collecting.collect}
-        onCollectMany={collecting.collectMany}
-        batching={collecting.batching}
-        onNearEnd={state.more}
-        header={header}
-        empty={
-          empty ? (
-            <PixivEmpty
-              icon={<Users size={24} strokeWidth={1.75} trigger="none" />}
-              title={t(feed.kind === "artist" && feed.manga ? "browse.emptyArtistManga" : "browse.emptyArtistIllust")}
-            />
-          ) : blank ? (
-            <PixivStatus page failed={state.error} retry={state.retry} />
-          ) : null
-        }
-      />
-      {!blank && <PixivStatus loading={state.loading} failed={state.error || null} retry={state.retry} />}
-    </>
+    <PixivWall
+      interaction={state.interaction}
+      sections={sections}
+      density={density ?? undefined}
+      safe={safe}
+      collected={collecting.collected}
+      busy={collecting.busy}
+      onCollect={collecting.collect}
+      onCollectMany={collecting.collectMany}
+      batching={collecting.batching}
+      onNearEnd={state.more}
+      header={header}
+      empty={
+        empty ? (
+          <PixivEmpty
+            icon={<Users size={24} strokeWidth={1.75} trigger="none" />}
+            title={t(feed.kind === "artist" && feed.manga ? "browse.emptyArtistManga" : "browse.emptyArtistIllust")}
+          />
+        ) : blank ? (
+          <PixivStatus page failed={state.error} retry={state.retry} />
+        ) : null
+      }
+      tail={!blank && <PixivStatus loading={state.loading} failed={state.error || null} retry={state.retry} />}
+    />
   );
 }

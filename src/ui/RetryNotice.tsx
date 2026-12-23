@@ -1,5 +1,6 @@
-import { type ReactNode, useId, useState } from "react";
+import { type ReactNode, useId } from "react";
 import { Tip } from "./Tip";
+import { useCut } from "./useCut";
 
 /**
  * 读取或写入失败后的“原因 + 重试”只从这里画（design/ui-system/components.md「原因与重试」），两档：
@@ -27,16 +28,13 @@ export function RetryNotice({
   onRetry?: () => void;
 }) {
   const reasonId = useId();
-  const [cut, setCut] = useState(false);
+  const [cut, measure] = useCut("height");
   return (
     <div className={`k-retry is-${variant}`} role="alert">
       {lead && <p className="k-list-desc is-warn k-retry-lead">{lead}</p>}
-      <Tip label={cut ? reason : ""} align="start" focus={false}>
-        <p
-          id={reasonId}
-          className="k-error-text k-retry-reason"
-          onPointerEnter={(e) => setCut(e.currentTarget.scrollHeight > e.currentTarget.clientHeight)}
-        >
+      {/* id 交给触发器：写在里面的元素上会盖掉 Base UI 登记的 id，提示一弹出就被当成触发器没了而关掉。 */}
+      <Tip id={reasonId} label={cut ? reason : ""} align="start" focus={false}>
+        <p className="k-error-text k-retry-reason" onPointerEnter={measure}>
           {reason}
         </p>
       </Tip>

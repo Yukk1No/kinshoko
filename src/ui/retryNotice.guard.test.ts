@@ -96,11 +96,13 @@ describe("“原因 + 重试”只用 RetryNotice", () => {
     const elsewhere = allDecls(sheets).filter(
       (decl) => /\.k-retry(?![\w])/.test(decl.scope) && decl.file !== "src/ui/paper-controls.css",
     );
-    expect(elsewhere.map((decl) => `${decl.file} ${decl.scope} { ${decl.prop} }`)).toEqual(
+    expect(elsewhere.map((decl) => `${decl.file} ${decl.scope} { ${decl.prop} }`)).toEqual([
+      // 侧栏自己的内边距：原因与空状态的说明同一左边；没有动组件。
+      "src/desktop/desk-groups.css .reference-groups .side-scroll:has(> .k-retry) { padding-left }",
       // 墙本身改成竖排，让整块能占满墙头以下的高度；没有动组件。
-      ["display", "flex-direction"].map(
+      ...["display", "flex-direction"].map(
         (prop) => `src/pixiv/pixiv.css .pw-wall:has(> :is(.pw-empty-page, .k-retry)) { ${prop} }`,
       ),
-    );
+    ]);
   });
 });

@@ -239,6 +239,9 @@
   padding: 16px 52px 12px 24px;
 }
 /* 二级页（从备份文件恢复）：返回按钮在标题上面一行，正文与底栏同对话框 */
+.k-set-subpage-area {
+  flex: 1;
+}
 .k-set-subpage {
   display: flex;
   flex: 1;
@@ -522,6 +525,19 @@ section + section:has(> .k-set-group > .k-section-label) {
   .k-set-page-head {
     padding: 16px 48px 12px 16px;
   }
+  /* 英文的“返回…”比这一栏宽：折行，不压到右上角的关闭按钮 */
+  .k-set-page-head.is-sub > .k-set-back {
+    height: auto;
+    min-height: var(--h-sm);
+    white-space: normal;
+    text-align: left;
+  }
+}
+/* 最矮的窗口放大到 150% 以上：标题与底栏占满了高度，整页一起滚，底栏的主按钮才到得了 */
+@media (max-height: 340px) {
+  .k-set-subpage {
+    display: block;
+  }
 }
 /* 窄卡片（如 200% 缩放）下，名称仍保底可读宽度，右侧控件放不下时折到下一行并自动换行，不被卡片边缘裁掉。 */
 .k-set-list {
@@ -688,7 +704,7 @@ section + section:has(> .k-set-group > .k-section-label) {
 .k-search {
   flex: 1;
   /* 英文的筛选项较长：放不下时筛选项换到下一行，查找框不被挤窄（#358）。 */
-  min-width: 240px;
+  min-width: min(240px, 100%);
 }
 /* 筛选项自成一行：查找与语言在上面一行，中英文都不剩一个字段单独折下去 */
 .k-set-filters {
@@ -724,6 +740,8 @@ section + section:has(> .k-set-group > .k-section-label) {
   gap: 4px;
   width: fit-content;
   min-height: var(--h-xs);
+  /* 焦点环右边和左边一样留空：左边的箭头自带 4 */
+  padding-inline-end: 4px;
   border-radius: var(--r-xs);
   list-style: none;
   cursor: pointer;

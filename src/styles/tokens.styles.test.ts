@@ -250,8 +250,8 @@ describe("安静危险按钮的浅底与深字", () => {
   }
 });
 
-describe("托盘里没有语气的胶囊（“默认”）", () => {
-  const pill = ".k-tray .k-pill:not(.is-ok, .is-warn, .is-accent, .is-mine)";
+describe("托盘里没有语气的胶囊（“默认”）与别名标签", () => {
+  const pill = ".k-tray :is(.k-pill:not(.is-ok, .is-warn, .is-accent, .is-mine), .k-token.is-surface)";
   it("只换底和一圈细线，都取令牌；有语气的胶囊不受影响", () => {
     expect(cssRule(sheets["../ui/ui-dock.css"], pill)).toEqual({
       background: "var(--seg-track)",

@@ -490,8 +490,8 @@
   color: var(--ink-2);
   gap: 4px;
 }
-/* 托盘（--paper-1）与 --surface-2 几乎同色：没有语气的胶囊换成压下去半档的中性底，外加一圈极淡的细线 */
-.k-tray .k-pill:not(.is-ok, .is-warn, .is-accent, .is-mine) {
+/* 托盘（--paper-1）与 --surface-2 几乎同色：没有语气的胶囊与别名标签换成压下去半档的中性底，外加一圈极淡的细线 */
+.k-tray :is(.k-pill:not(.is-ok, .is-warn, .is-accent, .is-mine), .k-token.is-surface) {
   background: var(--seg-track);
   box-shadow: inset 0 0 0 1px var(--pop-edge);
 }

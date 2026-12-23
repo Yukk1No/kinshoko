@@ -42,3 +42,14 @@ it("两行放得下时悬停不弹，放不下时提示给全文；文字本身�
   Object.defineProperty(reason, "clientHeight", { configurable: true, value: 36 });
   expect(await tipText(reason)).toBe(LONG);
 });
+
+it("提示弹出后留着：原因的 id 由触发器登记，按钮仍用它指向原因", async () => {
+  render(<RetryNotice variant="inline" reason={LONG} label="重试" />);
+  const reason = screen.getByText(LONG);
+  Object.defineProperty(reason, "scrollHeight", { configurable: true, value: 54 });
+  Object.defineProperty(reason, "clientHeight", { configurable: true, value: 36 });
+  expect(await tipText(reason)).toBe(LONG);
+  await act(() => new Promise((done) => setTimeout(done, 100)));
+  expect(document.querySelector(".k-tip")?.textContent).toBe(LONG);
+  expect(screen.getByRole("button", { name: "重试" }).getAttribute("aria-describedby")).toBe(reason.id);
+});
