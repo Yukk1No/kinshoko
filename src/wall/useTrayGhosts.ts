@@ -1,6 +1,6 @@
 // 托盘开合时资料库卡片的影子飞回动画（#418）。
 import { useCallback, useLayoutEffect, useRef } from "react";
-import type { Dispatch, RefObject, SetStateAction } from "react";
+import type { RefObject } from "react";
 import { thumbnailUrl } from "../ipc";
 import { reducedNow } from "../ui/reducedMotion";
 import { findWallItem, tokenEasing, tokenMs, type Box, type MasonryWallHandle } from "./core";
@@ -24,7 +24,7 @@ export function useTrayGhosts({
   shown: BrowserCard[];
   tray: OpenTraySpan | null;
   openSet: string | null;
-  setOpenSet: Dispatch<SetStateAction<string | null>>;
+  setOpenSet: (key: string | null) => void;
   thumbnailPx: number;
   veiled: (card: BrowserCard) => boolean;
   safeMode: boolean;

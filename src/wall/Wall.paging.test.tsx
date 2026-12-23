@@ -10,6 +10,7 @@ import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { type CardSeed, workspacePage } from "../test/workspacePage";
 import { Wall, type WallHandle } from "./Wall";
+import { ObservedWall } from "./Wall.results.fixtures";
 import { PAGE, type BrowsePageDelivery, type BrowsePager } from "./wallShared";
 import { fakeBackend } from "../test/backend";
 
@@ -164,7 +165,7 @@ it("查看器里跨页浏览时重新浏览保留正在看的图", async () => {
     loadedIds = cards.map((c) => c.id);
   };
   const view = render(
-    <Wall ref={wallRef} {...base} safeMode={false} reloadKey={0} viewerOpen onCardsChange={record} />,
+    <ObservedWall ref={wallRef} {...base} safeMode={false} reloadKey={0} viewerOpen onCardsChange={record} />,
   );
   await settle();
 
@@ -187,7 +188,7 @@ it("查看器里跨页浏览时重新浏览保留正在看的图", async () => {
   // 查看器已经走到第 3 页；墙因查看器盖着没有滚动，视口锚点仍停在首页。
   const reloadStarts = calls.length;
   view.rerender(
-    <Wall
+    <ObservedWall
       ref={wallRef}
       {...base}
       safeMode={false}
@@ -218,7 +219,7 @@ it("视口锚点图被移走时重新浏览仍以邻近可见位置为下界", a
   const record = (cards: { id: string }[]) => {
     loadedIds = cards.map((c) => c.id);
   };
-  const view = render(<Wall ref={wallRef} {...base} safeMode={false} reloadKey={0} onCardsChange={record} />);
+  const view = render(<ObservedWall ref={wallRef} {...base} safeMode={false} reloadKey={0} onCardsChange={record} />);
   await settle();
 
   for (let page = 0; page < 5; page++) {
@@ -242,7 +243,7 @@ it("视口锚点图被移走时重新浏览仍以邻近可见位置为下界", a
   expect(loadedIds).not.toContain("c2000");
 
   const reloadStarts = calls.length;
-  view.rerender(<Wall ref={wallRef} {...base} safeMode={false} reloadKey={1} onCardsChange={record} />);
+  view.rerender(<ObservedWall ref={wallRef} {...base} safeMode={false} reloadKey={1} onCardsChange={record} />);
   await settle();
   expect(calls.length).toBeGreaterThan(reloadStarts);
   for (let page = 0; page < 5; page++) {

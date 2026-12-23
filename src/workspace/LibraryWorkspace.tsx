@@ -14,7 +14,8 @@ import { SlidingMain } from "../shell/WindowSheets";
 import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
-import { scopeKey, type WallHandle, type BrowserCard } from "../wall/Wall";
+import { scopeKey, type WallHandle } from "../wall/Wall";
+import { useWallResults } from "../wall/wallResults";
 import { useWallExit } from "../wall/exit";
 import { useStackSetsSetting, viewedPage } from "../wall/imageSets";
 import { FrozenContext } from "./frozenConsumers";
@@ -78,12 +79,10 @@ export function LibraryWorkspace({
   keepSelectionOnSafeRef.current = keepSelectionOnSafe;
   const toast = useToast();
   const [sources, setSources] = useState<WorkspaceCard | null>(null);
-  const [loadedCards, setLoadedCards] = useState<BrowserCard[]>([]);
   const { workspaceScope, setWorkspaceScope } = useWorkspaceScope();
   const [reloadKey, setReloadKey] = useState(0);
   /** 图片墙上 Ctrl+滚轮缩放中的预览值（#111），滑条跟着走。 */
   const [zoomPreview, setZoomPreview] = useState<number | null>(null);
-  const [resultCount, setResultCount] = useState<number | null>(null);
   const wall = useRef<WallHandle>(null);
   const lastCard = useRef<string | null>(null);
   const removeCards = wallRemover(wall);
@@ -126,7 +125,6 @@ export function LibraryWorkspace({
       if (reason === "prune") choice.prune(ids);
       else setSelected(ids);
     },
-    setResultCount,
     setReloadKey,
     setVocabularyKey,
   });
@@ -141,18 +139,6 @@ export function LibraryWorkspace({
   errorHandler.current = onError;
   const safeChanged = useRef(onSafeChanged);
   safeChanged.current = onSafeChanged;
-  const { viewingIndex, step, loaded } = useViewerStep({
-    viewing,
-    setViewing: openReference,
-    loadedCards,
-    resultCount,
-    wall,
-  });
-  /** 序号在飞回途中留着：顶栏淡出时不跳动。 */
-  const viewerPosition = useRef<{ index: number; total: number } | undefined>(undefined);
-  if (viewing)
-    viewerPosition.current =
-      viewingIndex < 0 ? undefined : { index: viewingIndex, total: Math.max(resultCount ?? 0, loaded) };
 
   // 视角变化时同步推进重读序号（#183），让图片墙重读先于其他刷新发出。
   const [reloadedFor, setReloadedFor] = useState(safe);
@@ -175,6 +161,23 @@ export function LibraryWorkspace({
     setReloadKey,
     invalidate,
   });
+
+  /** 图片墙的视图键：范围、查找条件或叠放方式变了，图片墙重新挂载，结果从空开始。 */
+  const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`;
+  const results = useWallResults(wallViewKey);
+  const { shown: loadedCards, count: resultCount } = results;
+  const { viewingIndex, step, loaded } = useViewerStep({
+    viewing,
+    setViewing: openReference,
+    loadedCards,
+    resultCount,
+    wall,
+  });
+  /** 序号在飞回途中留着：顶栏淡出时不跳动。 */
+  const viewerPosition = useRef<{ index: number; total: number } | undefined>(undefined);
+  if (viewing)
+    viewerPosition.current =
+      viewingIndex < 0 ? undefined : { index: viewingIndex, total: Math.max(resultCount ?? 0, loaded) };
 
   const { actionGate, gateWithRevision } = useActionGate(
     canActOnSelection,
@@ -252,7 +255,6 @@ export function LibraryWorkspace({
 
   // 图片墙的右键菜单与卡片快捷键（#102）。
   const containerEmpty = useContainerEmpty(workspaceScope, safe, !blocked && !searching && resultCount === 0);
-  const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`;
   const wallExit = useWallExit({ host, wall, lensKey: `${wallViewKey}/${section}`, safe, viewerOpen, hidden });
   const {
     actions: wallActions,
@@ -358,13 +360,12 @@ export function LibraryWorkspace({
                   setZoomPreview(null);
                   setDensity(value);
                 }}
-                onTotalChange={setResultCount}
                 onError={onError}
                 key={wallViewKey}
                 stackSets={stacking.on}
                 workspaceScope={workspaceScope}
                 onInspectSources={openSources}
-                onCardsChange={setLoadedCards}
+                results={results}
                 browsePager={pager}
                 scope={scope}
                 conditions={tree}
