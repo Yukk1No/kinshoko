@@ -1,4 +1,12 @@
-import { useCallback, useContext, useLayoutEffect, useState, type ComponentProps, type CSSProperties } from "react";
+import {
+  useCallback,
+  useContext,
+  useLayoutEffect,
+  useMemo,
+  useState,
+  type ComponentProps,
+  type CSSProperties,
+} from "react";
 import { useTranslation } from "react-i18next";
 import {
   fitPanes,
@@ -93,9 +101,14 @@ export function WorkspaceDesk({
     inspector.inspectorOpen ? shownWidth : 0,
   );
 
+  const layout = useMemo(
+    () => ({ sidebar: panes.sidebar, inset: panes.inset, floating: panes.floating, open: paneOpen, panelSlide }),
+    [panes.sidebar, panes.inset, panes.floating, paneOpen, panelSlide],
+  );
+
   return (
     <SheetDesk {...desk} style={{ "--sidebar-width": `${sheetWidth}px` } as CSSProperties}>
-      <PaneLayout value={{ ...panes, open: paneOpen, panelSlide }}>{children}</PaneLayout>
+      <PaneLayout value={layout}>{children}</PaneLayout>
     </SheetDesk>
   );
 }

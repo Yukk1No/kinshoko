@@ -235,13 +235,25 @@ export function LibraryWorkspace({
     status,
   });
 
-  const enterScope: typeof setWorkspaceScope = (next) => {
-    folderJump.cancel();
-    // 查看中在左栏换范围：离开查看器，进入新的范围（#179）。
-    setWorkspaceScope(next);
-    invalidate({ kind: "scopeChanged" });
-    if (isNarrow(bodyWidth, inspectorOpen ? inspector.panelWidth : 0)) onPaneOpen(false);
-  };
+  const enterScope = useCallback<typeof setWorkspaceScope>(
+    (next) => {
+      folderJump.cancel();
+      // 查看中在左栏换范围：离开查看器，进入新的范围（#179）。
+      setWorkspaceScope(next);
+      invalidate({ kind: "scopeChanged" });
+      if (isNarrow(bodyWidth, inspectorOpen ? inspector.panelWidth : 0)) onPaneOpen(false);
+    },
+    [folderJump.cancel, setWorkspaceScope, invalidate, bodyWidth, inspectorOpen, inspector.panelWidth, onPaneOpen],
+  );
+  const capture = useMemo(
+    () => ({
+      request: captureRequest,
+      onRequestHandled: onCaptureRequestHandled,
+      onOpenReference,
+      preview: { host: preview.host, id: preview.id, onChange: preview.onChange },
+    }),
+    [captureRequest, onCaptureRequestHandled, onOpenReference, preview.host, preview.id, preview.onChange],
+  );
   const smartFolders = useSmartFolders({
     safe,
     search,
@@ -287,6 +299,21 @@ export function LibraryWorkspace({
     setDensity,
   });
 
+  const idle = useMemo(
+    () => ({
+      scope: workspaceScope,
+      searching: search.conditions.length > 0,
+      count: resultCount,
+      onTag: (id: string) => {
+        const conditions = [{ any: [{ kind: "tag" as const, id, dismissed: [] }], negate: false }];
+        changeSearch((prev) => ({ ...prev, conditions }));
+        enterScope({ kind: "all" });
+      },
+      onOpen: wallActions.open,
+    }),
+    [workspaceScope, search.conditions.length, resultCount, changeSearch, enterScope, wallActions.open],
+  );
+
   return (
     <FrozenContext value={choice.owner}>
       <WorkspaceActions
@@ -316,7 +343,7 @@ export function LibraryWorkspace({
             recheck={recheck}
             onLibraryRemoved={onLibraryRemoved}
             onLibraryRestore={onLibraryRestore}
-            capture={{ request: captureRequest, onRequestHandled: onCaptureRequestHandled, onOpenReference, preview }}
+            capture={capture}
             onScope={enterScope}
             smartFolders={smartFolders.actions}
           />
@@ -486,17 +513,7 @@ export function LibraryWorkspace({
             tagSearch={folderJump.searchTag}
             wallActions={wallActions}
             onPickGroup={groupPicker.onPickGroup}
-            idle={{
-              scope: workspaceScope,
-              searching: search.conditions.length > 0,
-              count: resultCount,
-              onTag: (id) => {
-                const conditions = [{ any: [{ kind: "tag" as const, id, dismissed: [] }], negate: false }];
-                changeSearch((prev) => ({ ...prev, conditions }));
-                enterScope({ kind: "all" });
-              },
-              onOpen: wallActions.open,
-            }}
+            idle={idle}
             inspector={inspector}
             floating={inspectorFloating}
             status={status}

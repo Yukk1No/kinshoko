@@ -1,6 +1,6 @@
 import { PanelLeftClose } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
-import type { ComponentProps, ReactNode } from "react";
+import { memo, type ComponentProps, type ReactNode } from "react";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { CaptureHistoryPanel } from "../desktop/CaptureHistoryPanel";
@@ -12,7 +12,7 @@ import { SideSheet } from "../shell/WindowSheets";
 import { Tip } from "../ui/Tip";
 
 /** 工作区左栏：文件夹（图库与查找范围）、参考组或截图历史。 */
-export function WorkspaceSidebar({
+export const WorkspaceSidebar = memo(function WorkspaceSidebar({
   section,
   onPaneOpen,
   libraryControls,
@@ -98,4 +98,4 @@ export function WorkspaceSidebar({
       {section === "captures" && <CaptureHistoryPanel {...capture} />}
     </SideSheet>
   );
-}
+});

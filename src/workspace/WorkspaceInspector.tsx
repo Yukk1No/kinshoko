@@ -5,7 +5,7 @@ import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror"
 import { imageSetTagsMirror } from "../state/library";
 import { TagMarks, tagName } from "../search/SearchBox";
 import { ArtistOrigin, useArtistReturnTarget } from "../subscriptions/artistJump";
-import { useMemo, useRef, useState } from "react";
+import { memo, useMemo, useRef, useState } from "react";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { SelectionPanel } from "../library/SelectionPanel";
@@ -39,7 +39,7 @@ type PanelProps = {
   idle: InspectorIdleProps;
 };
 
-export function WorkspaceInspector({
+export const WorkspaceInspector = memo(function WorkspaceInspector({
   hidden,
   viewKey,
   viewerId,
@@ -93,7 +93,7 @@ export function WorkspaceInspector({
       </TagSearchContext>
     </FolderJumpContext>
   );
-}
+});
 
 /** 工作区右侧的详情面板：明确打开的来源整理，或当前选择的整理；没有可整理的内容时留空，宽度不变。收起时不读详情。 */
 function WorkspaceInspectorPanel({
