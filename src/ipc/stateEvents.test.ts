@@ -2,13 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { describe, expect, it, vi } from "vitest";
 import { fakeBackend } from "../test/backend";
 import { createBackendMirror } from "./backendMirror";
-import {
-  createStateTopicBus,
-  type EventSource,
-  LEGACY_TOPICS,
-  STATE_CHANGED_EVENT,
-  type StateTopic,
-} from "./stateEvents";
+import { createStateTopicBus, type EventSource, STATE_CHANGED_EVENT, type StateTopic } from "./stateEvents";
 
 /** 假的后端事件源：记下挂着的处理函数，`send` 按事件名派发；`hold` 让 listen 先不 resolve。 */
 function fakeSource() {
@@ -58,35 +52,12 @@ describe("状态主题总线", () => {
     expect(second).toEqual([["workspace", "safe-mode"]]);
   });
 
-  it("还没收到 state-changed 时，从旧事件推出同样的主题", async () => {
-    const events = fakeSource();
-    const bus = createStateTopicBus(events.source);
-    const seen: (readonly StateTopic[])[] = [];
-    bus.subscribe((topics) => seen.push(topics));
-    await flush();
-    events.send("backup-status", { running: false });
-    events.send("library-event", { kind: "vocabularyChanged", libraryId: "L", revision: 3 });
-    expect(seen).toEqual([["backup"], ["vocabulary", "vocabulary:L", "library:L"]]);
-  });
-
-  it("收到 state-changed 之后旧事件不再推主题，同一次变化只失效一次", async () => {
-    const events = fakeSource();
-    const bus = createStateTopicBus(events.source);
-    const seen: (readonly StateTopic[])[] = [];
-    bus.subscribe((topics) => seen.push(topics));
-    await flush();
-    // 后端先发 state-changed，再发同一次变化的旧事件。
-    events.send(STATE_CHANGED_EVENT, { topics: ["workspace"] });
-    events.send("workspace-changed", { revision: "r2", libraries: [] });
-    expect(seen).toEqual([["workspace"]]);
-  });
-
-  it("最后一个订阅者离开时全部退订；重新挂上后旧事件又能推主题", async () => {
+  it("第一个订阅者只挂一条 state-changed，最后一个离开时退订，重新挂上照常接收", async () => {
     const events = fakeSource();
     const bus = createStateTopicBus(events.source);
     const stop = bus.subscribe(() => {});
     await flush();
-    expect(events.attached()).toBe(Object.keys(LEGACY_TOPICS).length + 1);
+    expect(events.attached()).toBe(1);
     events.send(STATE_CHANGED_EVENT, { topics: ["desk"] });
     stop();
     expect(events.attached()).toBe(0);
@@ -94,7 +65,8 @@ describe("状态主题总线", () => {
     const seen: (readonly StateTopic[])[] = [];
     bus.subscribe((topics) => seen.push(topics));
     await flush();
-    events.send("reference-groups");
+    expect(events.attached()).toBe(1);
+    events.send(STATE_CHANGED_EVENT, { topics: ["reference-groups"] });
     expect(seen).toEqual([["reference-groups"]]);
   });
 
@@ -126,36 +98,15 @@ describe("状态主题总线", () => {
     const seen: (readonly StateTopic[])[] = [];
     bus.subscribe((topics) => seen.push(topics));
     await flush();
-    events.send("library-event", { kind: "unknownKind", libraryId: "L" });
-    events.send("library-event", null);
     events.send(STATE_CHANGED_EVENT, { topics: [] });
+    events.send(STATE_CHANGED_EVENT, { topics: [123, null] });
     events.send(STATE_CHANGED_EVENT, null);
     expect(seen).toEqual([]);
-  });
-
-  it("每种资料库事件都有自己的种类主题", () => {
-    const kinds = [
-      "listStale",
-      "imagesChanged",
-      "vocabularyChanged",
-      "safeModeChanged",
-      "taskProgress",
-      "taskFinished",
-    ];
-    const topics = kinds.map((kind) => LEGACY_TOPICS["library-event"]({ kind, libraryId: "L" })[0]);
-    expect(topics).toEqual([
-      "library-list",
-      "library-images",
-      "vocabulary",
-      "library-safe-mode",
-      "task-progress",
-      "task-finished",
-    ]);
   });
 });
 
 describe("全应用的主题总线", () => {
-  it("后端先发 state-changed 再发旧事件：主题镜像只重读一次", async () => {
+  it("后端发 state-changed 再发旧事件：主题镜像只重读一次", async () => {
     fakeBackend.typed({});
     let reads = 0;
     const mirror = createBackendMirror({
@@ -164,7 +115,7 @@ describe("全应用的主题总线", () => {
     });
     const stop = mirror.subscribe("k", () => {});
     await vi.waitFor(() => expect(mirror.snapshot("k").value).toBe(1));
-    // 等总线把 state-changed 与旧事件都挂上。
+    // 等总线把 state-changed 挂上。
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     await emit(STATE_CHANGED_EVENT, { topics: ["update-channel"] });

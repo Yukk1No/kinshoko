@@ -4,6 +4,7 @@ import { emit } from "@tauri-apps/api/event";
 import { UpdateNotice, UpdateSection } from "./Update";
 import type { UpdateStatus } from "./bindings/UpdateStatus";
 import { fakeBackend } from "./test/backend";
+import { pushStateChanged } from "./test/stateChanged";
 
 /** 发出过的命令名，按先后。 */
 const sent = (fake: ReturnType<typeof fakeBackend.typed>) => fake.calls().map((call) => call.command);
@@ -65,7 +66,7 @@ describe("主窗口的更新通知", () => {
     expect(await screen.findByText("Kinshoko 1.0.0-beta.2 可以更新")).toBeTruthy();
 
     await act(async () => {
-      await emit("update-channel-changed");
+      await pushStateChanged(["update-channel"]);
     });
 
     await waitFor(() => expect(screen.queryByText(/可以更新/)).toBeNull());

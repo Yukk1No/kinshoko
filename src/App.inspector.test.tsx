@@ -8,6 +8,7 @@ import type { ShellSettingsView } from "./bindings/ShellSettingsView";
 import type { WorkspacePage } from "./bindings/WorkspacePage";
 import { shellSettings } from "./test/backend";
 import { resize } from "./test/platform";
+import { pushStateChanged } from "./test/stateChanged";
 import {
   backend,
   opened,
@@ -288,7 +289,10 @@ describe("图片墙重新读取时", () => {
     fireEvent.click(tile(select));
     return {
       remount: async () => {
-        await act(() => emit("library-event", { kind: "vocabularyChanged", libraryId: "L1" }));
+        await act(async () => {
+          await pushStateChanged(["vocabulary", "vocabulary:L1", "library:L1"]);
+          await emit("library-event", { kind: "vocabularyChanged", libraryId: "L1" });
+        });
         await waitFor(() => expect(release).not.toBeNull());
         await waitFor(() => expect(tile(select)).toBeNull());
       },

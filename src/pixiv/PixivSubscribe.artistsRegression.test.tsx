@@ -3,6 +3,7 @@ import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapsho
 import type { Subscription } from "../bindings/Subscription";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
+import { pushStateChanged } from "../test/stateChanged";
 import {
   fake,
   list,
@@ -97,14 +98,15 @@ describe("统一画师目录的写入与焦点回归", () => {
       list.map((subscription) => (subscription.id === "new-88" ? { ...subscription, id: "other-88" } : subscription)),
     );
     const readsBefore = fake.calls("subscriptions").length;
-    await act(() =>
-      emit("subscription-status", {
+    await act(async () => {
+      await pushStateChanged(["subscription"]);
+      await emit("subscription-status", {
         enabled: true,
         login: { state: "loggedIn", account: { userId: "1", name: "me", explicit: true } },
         checking: false,
         newCount: 0,
-      }),
-    );
+      });
+    });
     await waitFor(() => expect(fake.calls("subscriptions").length).toBeGreaterThan(readsBefore));
     fake.on("artist_subscriptions_set", () => {
       throw { code: "subscriptionUnknown" };

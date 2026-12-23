@@ -1,9 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { emit } from "@tauri-apps/api/event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Received } from "../bindings/Received";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { inspectWork, openPanelMenu } from "../test/pixiv";
+import { pushStateChanged } from "../test/stateChanged";
 import { tipText } from "../test/tip";
 import { ToastProvider } from "../ui/Toast";
 import { OpenCollectedContext } from "./openCollected";
@@ -149,7 +149,7 @@ describe("已收账本", () => {
       ),
     );
     const before = db.fake.calls("subscription_collected").length;
-    await act(() => emit("workspace-changed", { revision: "r2", libraries: [] }));
+    await act(() => pushStateChanged(["workspace"]));
     await waitFor(() => expect(within(panel).getByText("「人体参考」")).toBeTruthy());
     expect(db.fake.calls("subscription_collected").length).toBeGreaterThan(before);
   });

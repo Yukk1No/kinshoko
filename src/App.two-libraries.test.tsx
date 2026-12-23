@@ -5,6 +5,7 @@ import { act } from "react";
 import { App } from "./App";
 import { backend, clean, library, push, selectionBar, sent } from "./App.fixtures";
 import type { CaptureEntry } from "./bindings/CaptureEntry";
+import { pushStateChanged } from "./test/stateChanged";
 import { workspaceCard } from "./test/workspacePage";
 
 it("在图库里查看已收藏截图：打开原图并切到收藏它的图库", async () => {
@@ -96,7 +97,7 @@ describe("A 库导入中，整理 B 库文件夹", () => {
       ]),
     );
 
-    await act(() => emit("writable-library", other));
+    await act(() => pushStateChanged(["writable-library"]));
     await push({ kind: "taskProgress", libraryId: "L1", taskId: "T1", progress: { done: 2, total: 5 } });
 
     expect(within(selectionBar()!).getByText("已选 2 张")).toBeTruthy();

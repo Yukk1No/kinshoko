@@ -79,8 +79,7 @@ struct StateChanged {
     topics: Vec<String>,
 }
 
-/// Topics of a state change. Keep in step with `LEGACY_TOPICS` in `src/ipc/stateEvents.ts`,
-/// which derives the same topics from the per-notice events.
+/// Topics of a state change. Keep in step with `StateTopic` in `src/ipc/stateEvents.ts`.
 fn state_topics(notice: &AppNotice) -> Vec<String> {
     match notice {
         AppNotice::Library(event) => library_topics(event),
