@@ -85,12 +85,13 @@ export const emptyRing: RingMemory = { wave: null, arc: null, final: false, held
  * 不后退：分母又变大时留着已画的弧、改成不定态，比例追上了再往前走。
  * 中间的空档与核对时不画满。暂停与全屏让出时停在原处；真正打完时清掉。
  */
-export function ringStep(memory: RingMemory, status: TaggingSnapshot): { memory: RingMemory; ring: RingView } {
+export function ringStep(before: RingMemory, status: TaggingSnapshot): { memory: RingMemory; ring: RingView } {
   const wave = status.feedback?.wave ?? null;
+  // 收图一开始，之前的总数就不再是最终的；暂停、出错时收的图也算，所以先于各状态处理。
+  const memory = wave?.inputOpen ? { ...before, final: false } : before;
   const same = wave !== null && memory.wave === wave.id;
   const kept = same ? memory.arc : null;
-  // 收图一开始，之前的总数就不再是最终的。
-  const locked = same && memory.final && !wave.inputOpen;
+  const locked = same && memory.final;
   const hold = (arc: number | null, pending: boolean, final = locked) => ({
     memory: { wave: wave?.id ?? memory.wave, arc: wave ? arc : memory.arc, final, held: arc },
     ring: { arc, pending },

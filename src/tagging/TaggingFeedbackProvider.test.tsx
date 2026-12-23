@@ -306,6 +306,21 @@ describe("圆钮的外圈与预计用时（#175）", () => {
     expect(button()?.dataset.pending).toBeUndefined();
   });
 
+  it.each<[string, TaggingSnapshot]>([
+    ["暂停", { state: "paused" }],
+    ["全屏让出", { state: "yieldedToFullScreen" }],
+    ["出错", { state: "failed", reason: { code: "system", detail: "超时" } }],
+  ])("%s时收过图，恢复后按新的总数画，不停在之前的弧上", async (_, stopped) => {
+    backend(snap(running(9, 1), wave("w", false, 9, 0.9)));
+    mount();
+    await waitFor(() => expect(arc()).toBe("90 100"));
+    await push(snap(stopped, wave("w", true, 9)));
+    await push(snap(stopped, wave("w", false, 9)));
+    await push(snap(running(10, 40), wave("w", false, 10, 0.2)));
+    await waitFor(() => expect(arc()).toBe("20 100"));
+    expect(button()?.dataset.pending).toBeUndefined();
+  });
+
   it("同一轮中途重新加载模型时留着已画的弧，加载中暂停也停在那里", async () => {
     backend(snap(running(6, 4), wave("w", false, 6, 0.6)));
     mount();
