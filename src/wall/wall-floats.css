@@ -419,11 +419,15 @@
   display: grid;
   grid-template-columns: auto max-content;
   gap: 2px 8px;
+  width: max-content;
   max-width: min(288px, 80vw);
   white-space: normal;
   text-wrap: balance;
+  /* 名称没有快捷键撑着时也不逐字换行，只有说明可以换行。 */
+  word-break: keep-all;
 }
 .selbar-float .k-dock-tip-note {
+  word-break: normal;
   grid-column: 1 / -1;
 }
 
