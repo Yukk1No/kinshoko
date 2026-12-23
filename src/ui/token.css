@@ -179,14 +179,28 @@
   overflow-wrap: anywhere;
   text-wrap: balance;
 }
+/* 作者、角色、作品：能点的字，不画底。作者是这张图的标题。 */
 .k-token.is-inspector.is-primary-tag {
-  min-height: 28px;
-  padding-block: 4px;
-  padding-inline: 10px;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  color: var(--ink-2);
   font-size: 13px;
 }
 .k-token.is-inspector.is-primary-tag .tag-name {
+  font-weight: 400;
   line-height: 20px;
+}
+.k-token.is-inspector.is-primary-tag.is-title {
+  color: var(--ink);
+  font-size: 16px;
+}
+.k-token.is-inspector.is-primary-tag.is-title .tag-name {
+  font-weight: 600;
+  line-height: 24px;
+}
+.k-token.is-inspector.is-primary-tag:hover {
+  color: var(--accent-strong);
 }
 .k-token.is-inspector:focus-visible {
   outline: var(--focus-ring);
@@ -235,13 +249,26 @@
 }
 .k-token.is-inspector[data-band="low"] {
   background: transparent;
+  color: var(--ink-2);
+}
+.k-token.is-inspector[data-band="low"]:not(.is-primary-tag) {
   outline: 1px dashed var(--line-2);
   outline-offset: -1px;
-  color: var(--ink-2);
 }
 .k-token.is-inspector[data-band="low"]:focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
+}
+/* 没有底的一级标签不画框：中档、低档在字下画线，虚实同一般标签的框。 */
+.k-token.is-inspector.is-primary-tag[data-band="mid"] {
+  box-shadow: none;
+}
+.k-token.is-inspector.is-primary-tag:is([data-band="mid"], [data-band="low"]):not(:hover) .tag-name {
+  text-decoration: underline var(--line-2);
+  text-underline-offset: 4px;
+}
+.k-token.is-inspector.is-primary-tag[data-band="low"]:not(:hover) .tag-name {
+  text-decoration-style: dashed;
 }
 .k-token.is-rejected {
   background: transparent;

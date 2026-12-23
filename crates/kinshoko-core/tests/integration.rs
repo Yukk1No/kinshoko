@@ -248,6 +248,8 @@ mod workspace_image_sets;
 mod workspace_image_writes;
 #[path = "workspace_paging.rs"]
 mod workspace_paging;
+#[path = "workspace_selection_overview.rs"]
+mod workspace_selection_overview;
 #[path = "workspace_session.rs"]
 mod workspace_session;
 #[path = "workspace_session_assembly.rs"]

@@ -36,17 +36,31 @@ export default {
     unreadable: "无法读取这张图",
     crashed: "处理这张图时出错",
   },
-  /** 分级（#518）：星标在模型给的那一档上；画师改过之后，点带星的那一档改回自动。 */
+  /** 面板最上面的大图与它的主色。 */
+  hero: {
+    open: "看大图",
+    palette: "这张图的颜色",
+    copyColor: "复制 {{color}}",
+    copied: "已复制 {{color}}",
+    copyFailed: "无法复制：{{error}}",
+  },
+  /** 选中几张时。 */
+  shared: {
+    title_other: "{{count, number}} 张一起整理",
+    uncounted: "全选时不统计每个标签有几张。",
+  },
+  /** 分级（#518）：模型给的那一档写“自动”；画师改过之后，选它就是改回自动。 */
   rating: {
     label: "内容分级",
     title: "分级",
-    revert: "改回自动",
-    /** 带星那一档的读屏名：分级是自动的 / 画师改过，点它改回自动。 */
-    autoOption: "{{rating}}，自动",
-    revertOption: "{{rating}}，改回自动",
+    auto: "自动",
+    none: "未分级",
+    mixed: "不一样",
   },
   file: {
-    collectedAt: "{{at}} 收进",
+    size: "尺寸",
+    collected: "收进",
+    name: "文件",
     newVersion: "新版本：Eagle 中这张图的内容变了，旧版本仍保留在图库里",
     oldVersion: "旧版本：Eagle 中这张图的内容后来变了，新版本另存为一张图",
   },
@@ -69,7 +83,10 @@ export default {
     revertEmptyTitle: "来源没有提供备注，改回后备注为空",
     revert: "改回来源备注",
   },
-  links: "来源链接",
+  links: {
+    title: "来源",
+    label: "来源链接",
+  },
   sources: {
     label: "图库来源",
     picker: "所在图库",

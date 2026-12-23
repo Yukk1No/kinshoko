@@ -57,8 +57,9 @@ describe.runIf(browserAvailable())("visual polish rendered geometry", () => {
         hint("en", enWorkspace.inspector.empty, 200),
       lines,
     );
-    expect(zh).toEqual(["选中图片后，", "这里显示它的标签与出处"]);
-    expect(zhNarrow).toEqual(zh);
+    // 平时的宽度放得下一行；侧栏收窄后只在逗号后断开。
+    expect(zh).toEqual(["选中图片后，这里显示它的详情"]);
+    expect(zhNarrow).toEqual(["选中图片后，", "这里显示它的详情"]);
     expect(en.join(" ")).toBe(enWorkspace.inspector.empty);
     expect(en.at(-1).split(" ").length).toBeGreaterThan(1);
   });

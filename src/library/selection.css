@@ -15,11 +15,6 @@
   align-items: center;
 }
 
-.selection-folders {
-  margin: 0;
-  font-size: 12px;
-}
-
 .selection-note-field {
   display: flex;
   flex-direction: column;

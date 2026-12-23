@@ -62,6 +62,16 @@ export function imageSetTags(libraryId: string, setKey: string, lang: string) {
   return commands.workspace.imageSetTags({ libraryId, setKey, lang });
 }
 
+/** 同一图库里选中几张图时，标签、文件夹和分级各有几张。 */
+export function selectionOverview(libraryId: string, imageIds: string[], lang: string) {
+  return commands.workspace.selectionOverview({ libraryId, imageIds, lang });
+}
+
+/** 用得最多的一般标签，张数按当前视角算。 */
+export function workspaceTopTags(lang: string, limit: number, safeMode: boolean) {
+  return commands.workspace.workspaceTopTags({ lang, limit, safeMode });
+}
+
 export function catalogImageTags(libraryId: string, imageId: string, lang: string): Promise<CatalogImageTags> {
   return commands.workspace.catalogImageTags({ libraryId, imageId, lang });
 }

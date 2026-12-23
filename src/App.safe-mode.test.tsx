@@ -9,6 +9,7 @@ import {
   setSafeOn,
   backend,
   sent,
+  wallBrowses,
   selectionPanel,
   selectionBar,
 } from "./App.fixtures";
@@ -76,18 +77,18 @@ describe("安全模式", () => {
     render(<App />);
     await screen.findAllByRole("img");
     const button = await book();
-    const before = sent("workspace_browse").length;
+    const before = wallBrowses().length;
 
     fireEvent.click(button);
     expect(button.getAttribute("aria-pressed")).toBe("false");
     await waitFor(() => expect(sent("set_safe_mode")).toEqual([{ on: false }]));
     // 后端还没提交：不按关闭发出注定被拒绝或作废的浏览。
     await act(async () => {});
-    expect(sent("workspace_browse").length).toBe(before);
+    expect(wallBrowses().length).toBe(before);
 
     // 资料库事件先于命令返回到达，也不提前放开、不重读。
     await changed(false);
-    expect(sent("workspace_browse").length).toBe(before);
+    expect(wallBrowses().length).toBe(before);
     expect(cardOf("x")).toBeNull();
 
     const committedAt = calls().length;
@@ -96,7 +97,7 @@ describe("安全模式", () => {
     });
     await waitFor(() => expect(cardOf("x")).toBeTruthy());
     await act(async () => {});
-    expect(sent("workspace_browse").length).toBe(before + 1);
+    expect(wallBrowses().length).toBe(before + 1);
     // 后端按到达顺序在同一把锁上排队：图片墙的浏览先发出，状态、侧栏等刷新排在它后面。
     const after = calls()
       .slice(committedAt)

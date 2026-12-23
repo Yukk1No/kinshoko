@@ -357,6 +357,11 @@
   min-width: 0;
 }
 
+/* 尺寸的折叠开关跟着上面几行的行距走。 */
+.pw-insp-head > .k-more {
+  margin-top: 0;
+}
+
 .pw-insp-title {
   margin: 0;
   overflow-wrap: anywhere;

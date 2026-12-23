@@ -78,7 +78,8 @@ export function InspectorNote({
   return (
     <section className="insp-sec k-note" ref={section}>
       <label className="selection-note-field">
-        <span className="insp-h">
+        {/* 自己写的备注一眼就看得出是备注，标题只给读屏；来自来源的要写明。 */}
+        <span className={manual === null && sources.length > 0 ? "insp-h" : "insp-h sr-only"}>
           <StickyNote size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
           {manual === null && sources.length > 0 ? t("note.fromSource") : t("note.title")}
         </span>

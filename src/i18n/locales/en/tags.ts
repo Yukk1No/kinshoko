@@ -53,6 +53,13 @@ const tags: Translation<typeof zh> = {
     noMatch: "No matching tags",
     findLabel: "Find “{{name}}” in All images",
   },
+  shared: {
+    all: "On every image",
+    none: "No tags on every image",
+    some: "On some images",
+    addToAll: "Add to every image",
+    addLabel: "Add “{{name}}” to every image; now on {{count, number}} of {{total, number}}",
+  },
   alias: {
     removeLabel: "Remove alias “{{name}}”",
     removeTitle: "Remove",

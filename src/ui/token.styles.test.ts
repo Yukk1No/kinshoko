@@ -153,16 +153,18 @@ describe("shared tag tokens", () => {
     });
     expect(declarations('.k-token.is-inspector[data-band="low"]')).toMatchObject({
       background: "transparent",
+      color: "var(--ink-2)",
+    });
+    expect(declarations('.k-token.is-inspector[data-band="low"]:not(.is-primary-tag)')).toMatchObject({
       outline: "1px dashed var(--line-2)",
       "outline-offset": "-1px",
-      color: "var(--ink-2)",
     });
     expect(sources["../search/TagGroupPicker.tsx"]).toContain("k-token is-28");
     expect(sources["../search/SearchBox.tsx"]).toContain("is-28");
     expect(sources["../tags/TagChip.tsx"]).toContain("is-inspector");
     expect(sources["../tags/TagChip.tsx"]).toContain("is-primary-tag");
   });
-  it("restores the primary 28px design-system size above the ordinary rules in the cascade", () => {
+  it("draws primary tags as plain text above the ordinary rules in the cascade", () => {
     const legacy = ["k", "tag", "chip"].join("-");
     const primary = cascade([
       `.insp-props .${legacy}`,
@@ -172,9 +174,9 @@ describe("shared tag tokens", () => {
       ".k-token.is-inspector",
       ".k-token.is-inspector.is-primary-tag",
     ]);
-    expect(primary["min-height"]).toBe("28px");
-    expect(primary["padding-inline"]).toBe("10px");
-    expect(primary["padding-block"]).toBe("4px");
+    expect(primary["min-height"]).toBe("0");
+    expect(primary.padding).toBe("0");
+    expect(primary.background).toBe("none");
     expect(primary["font-size"]).toBe("13px");
     expect(
       cascade([
@@ -185,9 +187,8 @@ describe("shared tag tokens", () => {
       ])["line-height"],
     ).toBe("20px");
     expect(declarations(".k-token.is-inspector.is-primary-tag")).toMatchObject({
-      "min-height": "28px",
-      "padding-inline": "10px",
-      "padding-block": "4px",
+      "min-height": "0",
+      padding: "0",
       "font-size": "13px",
     });
   });

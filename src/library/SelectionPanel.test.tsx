@@ -2,11 +2,12 @@ import { ArtistOrigin, ArtistJump } from "../subscriptions/artistJump";
 import { status } from "../subscriptions/subscriptions.fixtures";
 import { ToastProvider } from "../ui/Toast";
 import { describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import type { ImageRating } from "../bindings/ImageRating";
 import { SelectionPanel } from "./SelectionPanel";
 import { fakeBackend } from "../test/backend";
+import { chooseValue, optionNames } from "../test/select";
 import { tipText } from "../test/tip";
 
 const NO_TAGS = { image: { imageId: "img", tags: [], rejected: [] }, identities: [] };
@@ -47,72 +48,43 @@ function renderPanel() {
   );
 }
 
-const stars = (rating: HTMLElement) =>
-  within(rating)
-    .getAllByRole("button")
-    .map((b) => b.querySelector("svg")?.getAttribute("class") ?? null);
+const ratingBox = () => screen.findByRole("combobox", { name: "内容分级" });
+const shows = (value: string) =>
+  waitFor(async () => expect((await ratingBox()).getAttribute("data-value")).toBe(value));
 
 describe("选中一张图：内容分级（#518）", () => {
-  it("自动分级：选中的就是模型给的那一档，只有它带星；没有说明行", async () => {
+  it("自动分级：显示模型给的那一档并写“自动”，别的档不写", async () => {
     const edits = backend(detail({}), detail({}));
     renderPanel();
-
-    const rating = await screen.findByRole("group", { name: "内容分级" });
-    expect(
-      within(rating)
-        .getAllByRole("button")
-        .map((b) => b.getAttribute("aria-pressed")),
-    ).toEqual(["false", "false", "false", "true"]);
-    expect(stars(rating).map((star) => star !== null)).toEqual([false, false, false, true]);
-    // 自动的星跟文字同色（没有 is-idle）。
-    expect(stars(rating)[3]).not.toContain("is-idle");
-    expect(within(rating).getByRole("button", { name: "成人，自动" })).toBeTruthy();
-    expect(screen.queryByText(/自动分级|已手动修正/)).toBeNull();
-
-    // 点已经生效的自动那一档，不记成画师的分级。
-    fireEvent.click(within(rating).getByRole("button", { name: "成人，自动" }));
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    const box = await ratingBox();
+    expect(box.textContent).toBe("成人 自动");
+    expect(await optionNames(box)).toEqual(["全年龄", "轻度", "敏感", "成人 自动"]);
     expect(edits).toEqual([]);
   });
 
-  it("画师改成别的分级：选中的换到那一档，星留在模型给的那一档上、变淡", async () => {
+  it("画师改成别的分级：“自动”留在模型给的那一档上", async () => {
     const edits = backend(detail({}), detail({ manual: "general", effective: "general" }));
     renderPanel();
-
-    const rating = await screen.findByRole("group", { name: "内容分级" });
-    fireEvent.click(within(rating).getByRole("button", { name: "全年龄" }));
-
-    const revert = await within(rating).findByRole("button", { name: "成人，改回自动" });
+    await chooseValue(await ratingBox(), "general");
     expect(edits).toEqual([[{ kind: "setRating", rating: "general" }]]);
-    expect(
-      within(rating)
-        .getAllByRole("button")
-        .map((b) => b.getAttribute("aria-pressed")),
-    ).toEqual(["true", "false", "false", "false"]);
-    expect(revert.querySelector("svg")!.getAttribute("class")).toContain("is-idle");
-    expect(await tipText(revert)).toBe("改回自动");
-    expect(screen.queryByText("已手动修正")).toBeNull();
+    await shows("general");
+    const box = await ratingBox();
+    expect(box.textContent).toBe("全年龄");
+    expect(await optionNames(box)).toEqual(["全年龄", "轻度", "敏感", "成人 自动"]);
   });
 
-  it("没有自动分级时哪一档都不带星；画师选的那一档照常选中", async () => {
+  it("没有自动分级时写“未分级”，哪一档都不写“自动”；画师选的那一档照常生效", async () => {
     backend(
       detail({ suggested: null, manual: null, effective: null }),
       detail({ suggested: null, manual: "sensitive", effective: "sensitive" }),
     );
     renderPanel();
-
-    const rating = await screen.findByRole("group", { name: "内容分级" });
-    expect(
-      within(rating)
-        .getAllByRole("button")
-        .map((b) => b.getAttribute("aria-pressed")),
-    ).toEqual(["false", "false", "false", "false"]);
-    expect(stars(rating)).toEqual([null, null, null, null]);
-    fireEvent.click(within(rating).getByRole("button", { name: "轻度" }));
-    await waitFor(() =>
-      expect(within(rating).getByRole("button", { name: "轻度" }).getAttribute("aria-pressed")).toBe("true"),
-    );
-    expect(stars(rating)).toEqual([null, null, null, null]);
+    const box = await ratingBox();
+    expect(box.textContent).toBe("未分级");
+    expect(await optionNames(box)).toEqual(["未分级", "全年龄", "轻度", "敏感", "成人"]);
+    await chooseValue(box, "sensitive");
+    await shows("sensitive");
+    expect((await ratingBox()).textContent).toBe("轻度");
   });
 
   it("安全模式下改成含成人内容的分级，图被封印，随即取消选择", async () => {
@@ -132,8 +104,8 @@ describe("选中一张图：内容分级（#518）", () => {
       />,
     );
 
-    const rating = await screen.findByRole("group", { name: "内容分级" });
-    fireEvent.click(within(rating).getByRole("button", { name: "成人" }));
+    const rating = await ratingBox();
+    await chooseValue(rating, "explicit");
 
     await waitFor(() => expect(cleared).toBe(true));
   });
@@ -162,12 +134,12 @@ describe("选中一张图：内容分级（#518）", () => {
       />,
     );
 
-    const rating = await screen.findByRole("group", { name: "内容分级" });
-    fireEvent.click(within(rating).getByRole("button", { name: "全年龄，自动" }));
+    const rating = await ratingBox();
+    await chooseValue(rating, "general");
     await act(async () => {});
     expect(clears).toBe(0);
 
-    fireEvent.click(within(rating).getByRole("button", { name: "轻度" }));
+    await chooseValue(rating, "sensitive");
     await waitFor(() => expect(clears).toBe(1));
   });
 
@@ -195,14 +167,12 @@ describe("选中一张图：内容分级（#518）", () => {
       />,
     );
 
-    const rating = await screen.findByRole("group", { name: "内容分级" });
-    fireEvent.click(within(rating).getByRole("button", { name: "敏感" }));
-    await waitFor(() =>
-      expect(within(rating).getByRole("button", { name: "敏感" }).getAttribute("aria-pressed")).toBe("true"),
-    );
+    const rating = await ratingBox();
+    await chooseValue(rating, "questionable");
+    await shows("questionable");
     expect(clears).toBe(0);
 
-    fireEvent.click(within(rating).getByRole("button", { name: "成人" }));
+    await chooseValue(rating, "explicit");
     await waitFor(() => expect(clears).toBe(1));
   });
 
@@ -224,37 +194,25 @@ describe("选中一张图：内容分级（#518）", () => {
       />,
     );
 
-    const rating = await screen.findByRole("group", { name: "内容分级" });
-    fireEvent.click(within(rating).getByRole("button", { name: "成人" }));
-    await waitFor(() =>
-      expect(within(rating).getByRole("button", { name: "成人" }).getAttribute("aria-pressed")).toBe("true"),
-    );
+    const rating = await ratingBox();
+    await chooseValue(rating, "explicit");
+    await shows("explicit");
     expect(cleared).toBe(false);
   });
 
-  it("点带星的那一档就是改回自动，不另放按钮", async () => {
+  it("选写着“自动”的那一档就是改回自动，不另放按钮", async () => {
     const edits = backend(detail({ manual: "general", effective: "general" }), detail({}));
     renderPanel();
-
-    const rating = await screen.findByRole("group", { name: "内容分级" });
-    expect(within(rating).getByRole("button", { name: "全年龄" }).getAttribute("aria-pressed")).toBe("true");
-    expect(within(rating).getAllByRole("button")).toHaveLength(4);
-    fireEvent.click(within(rating).getByRole("button", { name: "成人，改回自动" }));
-
+    await chooseValue(await ratingBox(), "explicit");
     await waitFor(() => expect(edits).toEqual([[{ kind: "revertRating" }]]));
-    expect((await within(rating).findByRole("button", { name: "成人，自动" })).getAttribute("aria-pressed")).toBe(
-      "true",
-    );
+    await shows("explicit");
   });
 
-  it("分级是属性表的最后一行，排在文件夹与备注之前；不在任何文件夹里时没有文件夹这一块", async () => {
+  it("不在任何文件夹里时没有文件夹这一行", async () => {
     backend(detail({}), detail({}));
     renderPanel();
-    const rating = await screen.findByRole("group", { name: "内容分级" });
-    const row = rating.closest(".insp-prop")!;
-    expect(row.querySelector("dt")!.textContent).toBe("分级");
-    expect(row.parentElement!.lastElementChild).toBe(row);
-    expect(screen.queryByRole("region", { name: "所在文件夹" })).toBeNull();
+    await ratingBox();
+    expect(screen.queryByRole("list", { name: "所在文件夹" })).toBeNull();
     expect(screen.queryByText("不在任何文件夹里")).toBeNull();
   });
 });
@@ -331,7 +289,7 @@ describe("选中一张图：自动标签未完成（#475）", () => {
       />
     );
     const view = render(panel(0));
-    await screen.findByRole("group", { name: "内容分级" });
+    await ratingBox();
     expect(screen.queryByText("自动标签未完成")).toBeNull();
     failure = "unreadable";
     view.rerender(panel(1));
@@ -341,7 +299,7 @@ describe("选中一张图：自动标签未完成（#475）", () => {
   it("打完了的图没有这一行", async () => {
     backend(detail({}), detail({}));
     renderPanel();
-    await screen.findByRole("group", { name: "内容分级" });
+    await ratingBox();
     expect(screen.queryByText("自动标签未完成")).toBeNull();
   });
 });
@@ -350,20 +308,17 @@ describe("选中一张图：文件信息", () => {
   it("收进时间照词表写“收进”，不写“收集于”（GLOSSARY.md 收进时间）", async () => {
     backend(detail({}), detail({}));
     renderPanel();
-    const meta = await waitFor(() => {
-      const found = document.querySelector(".insp-file-meta");
-      if (!found) throw new Error("文件信息还没出来");
-      return found;
-    });
-    expect(meta).toHaveProperty("open", false);
-    const summary = meta.querySelector("summary");
-    if (!summary) throw new Error("缺少文件信息入口");
-    summary.focus();
-    expect(document.activeElement).toBe(summary);
-    fireEvent.click(summary);
-    expect(meta).toHaveProperty("open", true);
-    expect(meta.textContent).toMatch(/收进$/);
-    expect(meta.textContent).not.toContain("收集");
+    expect((await screen.findByText("收进")).tagName).toBe("DT");
+    expect(document.querySelector(".insp-facts")!.textContent).not.toContain("收集");
+  });
+
+  it("没有作者标签时文件名是标题；来源只写网站名", async () => {
+    const image = { ...detail({}), sourceLinks: ["https://www.example.com/works/1?from=home"] };
+    backend(image, image);
+    renderPanel();
+    expect(await screen.findByRole("heading", { name: "img.png" })).toBeTruthy();
+    const link = await screen.findByRole("link", { name: "example.com" });
+    expect(link.getAttribute("href")).toBe("https://www.example.com/works/1?from=home");
   });
 });
 

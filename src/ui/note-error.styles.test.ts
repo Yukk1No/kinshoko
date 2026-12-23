@@ -21,6 +21,7 @@ const RETIRED = [
 ];
 const ALLOWED: Record<string, string> = {
   ".insp-file-meta": "文件元数据行",
+  ".insp-auto, .insp-count": "跟在名称后面的张数与“自动”",
   ".inspector .selection-version": "版本读数",
   ".k-tags .k-tags-sub": "标签区的操作行",
   ".k-tag-kind": "标签类型标记",

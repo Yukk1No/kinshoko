@@ -1,6 +1,6 @@
 import { createContext, use } from "react";
 import { useTranslation } from "react-i18next";
-import { ChevronRight, Folder } from "kubai-icons-react/line";
+import { ChevronRight } from "kubai-icons-react/line";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import { errorText, isCursorExpired, isLensChanged } from "../ipc";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
@@ -20,10 +20,10 @@ export const FolderJumpContext = createContext<FolderJump | null>(null);
 const failureOpen = new WeakSet<ToastApi>();
 
 /** 过期重读和视角切换不是读取失败。 */
-const passing = (error: unknown) => isCursorExpired(error) || isLensChanged(error);
+export const passing = (error: unknown) => isCursorExpired(error) || isLensChanged(error);
 
 /**
- * 这张图所在的文件夹（#519）：写完整层级，点一行跳过去。正在看的那个文件夹不列；一行都没有时整块不出现。
+ * 这张图所在的文件夹（#519），是详情里的一行：写完整层级，点一个跳过去。正在看的那个文件夹不列；一个都没有时整行不出现。
  * 回收站里的图、树里找不到的文件夹只写名字：跳过去也看不到这张图。
  */
 export function FolderDirectory({
@@ -57,46 +57,44 @@ export function FolderDirectory({
   if (folders.length === 0) return null;
   // 点过的行随即消失，下面的行顶到指针下面：连点的第二下不接管焦点，否则回车会跳去另一个文件夹。
   return (
-    <section
-      className="insp-sec selection-folders"
-      aria-label={t("folders.label")}
-      onMouseDown={(e) => {
-        if (e.detail > 1) e.preventDefault();
-      }}
-    >
-      <h4>
-        <Folder size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
-        {t("folders.title")}
-      </h4>
-      <ul className="insp-dirs">
-        {folders.map((folder) => {
-          const found = sidebar.value ? folderPath(sidebar.value.folders, folder.id) : null;
-          const path = found ?? [folder.name];
-          const text = (
-            <>
-              {path.length > 1 && <span className="insp-dir-up">{`${path.slice(0, -1).join(" / ")} / `}</span>}
-              <span className="insp-dir-leaf">{path.at(-1)}</span>
-            </>
-          );
-          return (
-            <li key={folder.id}>
-              {jump && found && detail.deletedAt === null ? (
-                <button
-                  type="button"
-                  className="insp-dir"
-                  onClick={() => jump.open(libraryId, folder.id, detail.id)}
-                  data-kubai-trigger
-                >
-                  <span>{text}</span>
-                  <ChevronRight size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
-                </button>
-              ) : (
-                <span className="insp-dir">{text}</span>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
+    <>
+      <dt>{t("folders.title")}</dt>
+      <dd
+        className="selection-folders"
+        onMouseDown={(e) => {
+          if (e.detail > 1) e.preventDefault();
+        }}
+      >
+        <ul className="insp-dirs" aria-label={t("folders.label")}>
+          {folders.map((folder) => {
+            const found = sidebar.value ? folderPath(sidebar.value.folders, folder.id) : null;
+            const path = found ?? [folder.name];
+            const text = (
+              <>
+                {path.length > 1 && <span className="insp-dir-up">{`${path.slice(0, -1).join(" / ")} / `}</span>}
+                <span className="insp-dir-leaf">{path.at(-1)}</span>
+              </>
+            );
+            return (
+              <li key={folder.id}>
+                {jump && found && detail.deletedAt === null ? (
+                  <button
+                    type="button"
+                    className="insp-dir"
+                    onClick={() => jump.open(libraryId, folder.id, detail.id)}
+                    data-kubai-trigger
+                  >
+                    <span>{text}</span>
+                    <ChevronRight size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                  </button>
+                ) : (
+                  <span className="insp-dir">{text}</span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      </dd>
+    </>
   );
 }

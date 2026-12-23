@@ -78,6 +78,8 @@ export function backend(override: Override = {}, shown = true) {
       })),
     },
     workspace_tag_groups: [],
+    selection_overview: { tags: [], folders: [], ratings: [] },
+    workspace_top_tags: [],
     import_tasks: [],
     reference_groups: [],
     workspace_candidates: [],
@@ -179,7 +181,7 @@ export const panel = () => document.querySelector<HTMLElement>("aside.inspector"
 export const opened = () => panel()?.dataset.collapsed === "false";
 /** 面板里读到的文件名是“图库/图片”，所以它同时说明了整理的是哪个图库的哪一份。 */
 export const shows = (name: string) =>
-  waitFor(() => expect(panel()?.querySelector(".insp-file-name")?.textContent).toBe(name));
+  waitFor(() => expect(panel()?.querySelector(".insp-file-name, .insp-file-original")?.textContent).toBe(name));
 export async function start(override?: Parameters<typeof backend>[0], shown = true) {
   const state = backend(override, shown);
   render(<App />);

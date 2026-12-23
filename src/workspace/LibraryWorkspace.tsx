@@ -484,6 +484,19 @@ export function LibraryWorkspace({
             hidden={hidden}
             folderJump={folderJump.context}
             tagSearch={folderJump.searchTag}
+            wallActions={wallActions}
+            onPickGroup={groupPicker.onPickGroup}
+            idle={{
+              scope: workspaceScope,
+              searching: search.conditions.length > 0,
+              count: resultCount,
+              onTag: (id) => {
+                const conditions = [{ any: [{ kind: "tag" as const, id, dismissed: [] }], negate: false }];
+                changeSearch((prev) => ({ ...prev, conditions }));
+                enterScope({ kind: "all" });
+              },
+              onOpen: wallActions.open,
+            }}
             inspector={inspector}
             floating={inspectorFloating}
             status={status}

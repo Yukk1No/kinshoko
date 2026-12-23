@@ -5,6 +5,7 @@ import type { CatalogImageTags } from "../bindings/CatalogImageTags";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { fakeBackend } from "../test/backend";
+import { chooseValue } from "../test/select";
 import { tipText } from "../test/tip";
 
 const card: WorkspaceCard = {
@@ -86,7 +87,7 @@ it("换到 B 后，A 迟到的分级响应不能关闭 B 的面板", async () =>
   const close = vi.fn();
   render(<WorkspaceSources card={card} onClose={close} />);
   await screen.findByRole("textbox", { name: "备注" });
-  fireEvent.click(screen.getByRole("button", { name: "成人" }));
+  await chooseValue(await screen.findByRole("combobox", { name: "内容分级" }), "explicit");
   fireEvent.click(within(screen.getByRole("group", { name: "所在图库" })).getByRole("button", { name: "移动盘参考" }));
   await waitFor(() =>
     expect((screen.getByRole("textbox", { name: "备注" }) as HTMLTextAreaElement).value).toBe("b 的备注"),
@@ -114,7 +115,7 @@ it("安全模式下把这一份改成成人分级，面板随之关闭", async (
   const close = vi.fn();
   render(<WorkspaceSources card={card} onClose={close} />);
   await screen.findByRole("textbox", { name: "备注" });
-  fireEvent.click(screen.getByRole("button", { name: "成人" }));
+  await chooseValue(await screen.findByRole("combobox", { name: "内容分级" }), "explicit");
   await waitFor(() => expect(close).toHaveBeenCalled());
 });
 

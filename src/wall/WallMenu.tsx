@@ -140,48 +140,74 @@ export type GroupPick = {
 /** “新参考组”在选择浮层里的行号；参考组自己的编号是 UUID，不会相同。 */
 const NEW_GROUP = "new";
 
-/**
- * “加入参考组”：几个组时是子菜单；多了菜单会超出窗口又不能滚，改成一项，交给 `onPickGroup` 打开选择浮层。
- * 名单在菜单打开时读一次，读到之前先是子菜单，里面写读取中。
- */
-function AddToGroup({
-  actions,
-  cards,
-  point,
-  onPickGroup,
-}: {
-  actions: WallMenuActions;
+type GroupTarget = {
+  actions: Pick<WallMenuActions, "addToGroup" | "newGroup" | "groups">;
   cards: BrowserCard[];
+  /** 图钉钉在哪里。 */
   point: { x: number; y: number };
-  onPickGroup?: (pick: GroupPick) => void;
-}) {
-  const { t } = useTranslation(["wall", "desktop"]);
+};
+
+/** 能加入的参考组与“新参考组”。名单在菜单打开时读一次；`pick` 只在多得菜单里放不下时给出。 */
+function useGroups({ actions, cards, point }: GroupTarget) {
   const { items, problem } = useList(actions.groups);
-  const usable = items?.filter((g) => !g.problem) ?? [];
+  const groups = items?.filter((g) => !g.problem) ?? [];
   const choose = (groupId: string) => actions.addToGroup(cards, groupId, point);
   const create = () => actions.newGroup(cards, point);
+  const pick: GroupPick | null = groups.length >= PICKER_SEARCH_FROM ? { groups, point, choose, create } : null;
+  return { loading: !items, problem, groups, choose, create, pick };
+}
+
+/** “新参考组”与各个参考组的菜单行。 */
+function GroupRows({ loading, problem, groups, choose, create }: ReturnType<typeof useGroups>) {
+  const { t } = useTranslation(["wall", "desktop"]);
+  return (
+    <>
+      <MenuItem icon={icon(Plus)} onClick={create}>
+        {t("desktop:deskPanel.newGroup")}
+      </MenuItem>
+      {(loading || problem || groups.length > 0) && <MenuSeparator />}
+      {loading && <MenuTip>{t("menu.loadingGroups")}</MenuTip>}
+      {problem && <MenuTip>{problem}</MenuTip>}
+      {groups.map((g) => (
+        <MenuItem key={g.id} icon={icon(LayoutDashboard)} onClick={() => choose(g.id)}>
+          {groupLabel(g)}
+        </MenuItem>
+      ))}
+    </>
+  );
+}
+
+/**
+ * “加入参考组”：几个组时是子菜单；多了菜单会超出窗口又不能滚，改成一项，交给 `onPickGroup` 打开选择浮层。
+ * 读到名单之前先是子菜单，里面写读取中。
+ */
+function AddToGroup({ onPickGroup, ...target }: GroupTarget & { onPickGroup?: (pick: GroupPick) => void }) {
+  const { t } = useTranslation("wall");
+  const groups = useGroups(target);
+  const { pick } = groups;
   const label = t("menu.addToGroup");
-  if (onPickGroup && usable.length >= PICKER_SEARCH_FROM)
+  if (onPickGroup && pick)
     return (
-      <MenuItem icon={icon(LayoutDashboard)} onClick={() => onPickGroup({ groups: usable, point, choose, create })}>
+      <MenuItem icon={icon(LayoutDashboard)} onClick={() => onPickGroup(pick)}>
         {t("menu.addToGroupItem")}
       </MenuItem>
     );
   return (
     <MenuSubmenu icon={icon(LayoutDashboard)} label={label} popupLabel={label} width={220}>
-      <MenuItem icon={icon(Plus)} onClick={create}>
-        {t("desktop:deskPanel.newGroup")}
-      </MenuItem>
-      {(!items || problem || usable.length > 0) && <MenuSeparator />}
-      {!items && <MenuTip>{t("menu.loadingGroups")}</MenuTip>}
-      {problem && <MenuTip>{problem}</MenuTip>}
-      {usable.map((g) => (
-        <MenuItem key={g.id} icon={icon(LayoutDashboard)} onClick={() => choose(g.id)}>
-          {groupLabel(g)}
-        </MenuItem>
-      ))}
+      <GroupRows {...groups} />
     </MenuSubmenu>
   );
+}
+
+/** 详情面板“加入参考组”按钮的菜单内容，和右键菜单同一份名单；组多时交给 `onPickGroup`，由调用方收起菜单。 */
+export function GroupList({ onPickGroup, ...target }: GroupTarget & { onPickGroup: (pick: GroupPick) => void }) {
+  const groups = useGroups(target);
+  const many = groups.pick !== null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 名单读到后只交一次
+  useEffect(() => {
+    if (groups.pick) onPickGroup(groups.pick);
+  }, [many]);
+  return many ? null : <GroupRows {...groups} />;
 }
 
 /**

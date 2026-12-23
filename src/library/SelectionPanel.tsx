@@ -1,20 +1,22 @@
-import { InspectorDetails, InspectorMetadata } from "../shell/InspectorDetails";
+import { InspectorDetails } from "../shell/InspectorDetails";
 import { type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useUiLang } from "../i18n";
 import { formatMoment } from "../i18n/format";
-import { Link2, Sparkles } from "kubai-icons-react/line";
-import { Segmented } from "../ui/Segmented";
 import type { ContentRating } from "../bindings/ContentRating";
-import type { ImageRating } from "../bindings/ImageRating";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import type { ImageEdit } from "../bindings/ImageEdit";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { TaggingFailure } from "../bindings/TaggingFailure";
 import { editImages } from "../ipc";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
-import { imageDetailKey, imageDetailMirror } from "../state/library";
+import { imageDetailKey, imageDetailMirror, imageTagsKey, imageTagsMirror } from "../state/library";
 import { TagPanel } from "./TagPanel";
 import { FolderDirectory } from "./FolderDirectory";
+import { ImageHero, ImageHeroActions } from "./ImageHero";
+import { RatingSelect } from "./RatingSelect";
+import { SelectionStrip, SharedFacts } from "./SharedDetails";
+import { useSelectionOverview } from "./useSelectionOverview";
 import { DEFAULT_SAFE_MODE_SCOPE, ratingInSafeScope } from "../shell/safeLens";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
@@ -44,48 +46,6 @@ type Props = {
 
 type LoadedDetail = { key: string; libraryId: string; detail: ImageDetail; visibility: NoteVisibility };
 
-const RATINGS: ContentRating[] = ["general", "sensitive", "questionable", "explicit"];
-
-/**
- * 内容分级（#518）：指示块始终停在当前生效的那一档，切换时滑过去。星标（“智能”）在模型给的那一档上：分级是自动的，
- * 星跟文字同色；画师改过之后星留在原处、变成图标色，点带星的那一档就是改回自动。没有说明行，也没有另外的按钮。
- */
-function RatingPicker({ rating, edit }: { rating: ImageRating; edit: (edits: ImageEdit[]) => void }) {
-  const { t } = useTranslation(["inspector", "common"]);
-  const { suggested, manual, effective } = rating;
-  // 画师的分级和模型的不一样时，带星的那一档是“改回自动”。
-  const overridden = manual !== null && suggested !== null && manual !== suggested;
-  return (
-    <Segmented<ContentRating>
-      label={t("rating.label")}
-      className="insp-rate"
-      value={effective}
-      onChange={(value) =>
-        edit([overridden && value === suggested ? { kind: "revertRating" } : { kind: "setRating", rating: value }])
-      }
-      options={RATINGS.map((r) => {
-        const name = t(`common:rating.${r}`);
-        if (r !== suggested) return { value: r, label: name };
-        return {
-          value: r,
-          label: name,
-          icon: (
-            <Sparkles
-              size={12}
-              aria-hidden="true"
-              className={manual === null ? "insp-rate-star" : "insp-rate-star is-idle"}
-              trigger="none"
-              strokeWidth={2}
-            />
-          ),
-          tip: overridden ? t("rating.revert") : undefined,
-          ariaLabel: overridden ? t("rating.revertOption", { rating: name }) : t("rating.autoOption", { rating: name }),
-        };
-      })}
-    />
-  );
-}
-
 /** 这张图没有完成自动标签（#475）：一行状态与重试，原因在悬停提示。紧跟在标签面板下面。 */
 function TaggingUnfinished({ failure, edit }: { failure: TaggingFailure; edit: (edits: ImageEdit[]) => void }) {
   const { t } = useTranslation("inspector");
@@ -104,7 +64,9 @@ function TaggingUnfinished({ failure, edit }: { failure: TaggingFailure; edit: (
   );
 }
 
-/** 只选中一张时：文件名、所在文件夹与备注。分级在标签面板的属性表里（见 SelectionPanel）。 */
+const isWebLink = (url: string) => /^https?:\/\//i.test(url) && URL.canParse(url);
+
+/** 只选中一张时，标签下面的内容：备注，以及文件夹、分级、尺寸、收进时间、来源和文件名。 */
 function Detail({
   libraryId,
   detail,
@@ -122,45 +84,58 @@ function Detail({
   stale?: boolean;
 }) {
   const { t } = useTranslation("inspector");
+  const lang = useUiLang();
+  // 没有作者标签的图用文件名当标题（TagPanel 的 `title`），下面不再写一遍。
+  const tags = useBackendMirror(imageTagsMirror, imageTagsKey(libraryId, detail.id, lang)).value;
+  const hasArtist = tags?.image.tags.some((entry) => entry.tag.namespace === "artist") ?? false;
 
   return (
     <div className="selection-detail" aria-busy={stale} inert={stale}>
-      <div className="insp-file">
-        <Tip label={detail.originalName} align="start">
-          <h2 className="insp-file-name">{detail.originalName}</h2>
-        </Tip>
-        <InspectorMetadata
-          key={detail.id}
-          summary={
-            <>
-              {detail.width} × {detail.height}
-            </>
-          }
-        >
-          {t("file.collectedAt", { at: formatMoment(detail.collectedAt) })}
-        </InspectorMetadata>
-      </div>
       {detail.versions.previous && <p className="selection-version">{t("file.newVersion")}</p>}
       {detail.versions.newer.length > 0 && <p className="selection-version">{t("file.oldVersion")}</p>}
       {detail.taggingFailure && <TaggingUnfinished failure={detail.taggingFailure} edit={edit} />}
       {note}
-      <FolderDirectory libraryId={libraryId} detail={detail} safeMode={safeMode} />
-      {detail.sourceLinks?.length > 0 && (
-        <ul className="insp-links" aria-label={t("links")}>
-          {detail.sourceLinks.map((url) => (
-            <li key={url}>
-              <Link2 size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
-              {/^https?:\/\//i.test(url) ? (
-                <a href={url} target="_blank" rel="noreferrer">
-                  {url}
-                </a>
-              ) : (
-                <span>{url}</span>
-              )}
-            </li>
-          ))}
-        </ul>
-      )}
+      <dl className="insp-facts">
+        <FolderDirectory libraryId={libraryId} detail={detail} safeMode={safeMode} />
+        <dt>{t("rating.title")}</dt>
+        <dd>
+          <RatingSelect rating={detail.rating} edit={edit} />
+        </dd>
+        <dt>{t("file.size")}</dt>
+        <dd>
+          {detail.width} × {detail.height}
+        </dd>
+        <dt>{t("file.collected")}</dt>
+        <dd>{formatMoment(detail.collectedAt)}</dd>
+        {detail.sourceLinks?.length > 0 && (
+          <>
+            <dt>{t("links.title")}</dt>
+            <dd>
+              <ul className="insp-links" aria-label={t("links.label")}>
+                {detail.sourceLinks.map((url) => (
+                  <li key={url}>
+                    {isWebLink(url) ? (
+                      <Tip label={url} align="start">
+                        <a href={url} target="_blank" rel="noreferrer">
+                          {new URL(url).host.replace(/^www\./, "")}
+                        </a>
+                      </Tip>
+                    ) : (
+                      <span>{url}</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            </dd>
+          </>
+        )}
+        {hasArtist && (
+          <>
+            <dt>{t("file.name")}</dt>
+            <dd className="insp-file-original">{detail.originalName}</dd>
+          </>
+        )}
+      </dl>
     </div>
   );
 }
@@ -237,14 +212,26 @@ export function SelectionPanel({
   }, [mirror.error]);
   useMirrorErrorReport(mirror.error, onError);
   const failed = mirror.error !== null;
+  const overview = useSelectionOverview(libraryId, ids, [reloadKey, generation, visibility], onError);
   const detail = loaded?.detail ?? null;
   const stale = loaded?.key !== detailKey;
+
+  // 安全模式一开，已经画出来的图当场收起，不等重读的结果：读到过分级的按分级判断；几张的汇总还没读到时，
+  // 只有这次选择是在安全模式里做的才显示。
+  const [picked, setPicked] = useState({ key: selectionKey, safeMode });
+  if (picked.key !== selectionKey || (picked.safeMode && !safeMode)) setPicked({ key: selectionKey, safeMode });
+  const sealed = (rating: ContentRating | null) => safeMode && ratingInSafeScope(rating, safeModeScope);
+  const heroSealed = detail !== null && sealed(detail.rating.effective);
+  const stripSealed = overview.value
+    ? overview.value.ratings.some((entry) => sealed(entry.rating))
+    : safeMode && !picked.safeMode;
 
   const edit = (edits: ImageEdit[]) => {
     if (!canActOnSelection()) return;
     void editImages(libraryId, ids, edits).then(
       (details) => {
         if (currentKey.current !== requestKey) return;
+        if (!single) overview.reload();
         // 写入已成功：最新详情直接交回镜像，还在路上的旧读取不能把它盖掉。
         if (single && details[0]) {
           const key = imageDetailKey(libraryId, single);
@@ -296,8 +283,15 @@ export function SelectionPanel({
 
   return (
     <InspectorDetails label={t("selection.label")}>
-      {/* 标签面板保持在原位置（编辑中的输入不因详情重读而重置）；详情面板用 CSS order 把文件名排在它前面。
-          分级是标签面板里属性表的最后一行（#518）：控件按图片重挂，换一张图时指示块直接出现在新位置，不从上一张的档位滑过来。 */}
+      {single
+        ? loaded &&
+          !heroSealed && (
+            <div className="insp-hero-slot" aria-busy={stale} inert={stale}>
+              <ImageHero key={loadedTarget} libraryId={loaded.libraryId} detail={loaded.detail} />
+            </div>
+          )
+        : ids.length > 1 && <SelectionStrip libraryId={libraryId} ids={ids} sealed={stripSealed} />}
+      {/* 标签面板保持在原位置（编辑中的输入不因详情重读而重置）。 */}
       {!failed && (
         <TagPanel
           libraryId={libraryId}
@@ -310,18 +304,25 @@ export function SelectionPanel({
           safe={safeMode}
           generation={generation}
           onError={onError}
-          rating={
-            detail
-              ? {
-                  label: t("rating.title"),
-                  control: (
-                    <div className="insp-rate-slot" aria-busy={stale} inert={stale}>
-                      <RatingPicker key={detail.id} rating={detail.rating} edit={(e) => void edit(e)} />
-                    </div>
-                  ),
-                }
-              : undefined
-          }
+          title={detail?.originalName}
+          tallies={overview.value?.tags}
+          onEdited={overview.reload}
+        >
+          {detail && (
+            <div className="insp-hero-slot" aria-busy={stale} inert={stale}>
+              <ImageHeroActions libraryId={loaded?.libraryId ?? libraryId} detail={detail} />
+            </div>
+          )}
+        </TagPanel>
+      )}
+      {!single && overview.value && (
+        <SharedFacts
+          libraryId={libraryId}
+          overview={overview.value}
+          total={ids.length}
+          safeMode={safeMode}
+          edit={edit}
+          onError={onError}
         />
       )}
       {loaded && (

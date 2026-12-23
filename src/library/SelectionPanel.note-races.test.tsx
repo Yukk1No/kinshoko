@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import type { ImageEdit } from "../bindings/ImageEdit";
 import { fakeBackend } from "../test/backend";
+import { chooseValue } from "../test/select";
 import { SelectionPanel } from "./SelectionPanel";
 import { deferred, detail, NO_TAGS, renderPanel } from "./SelectionPanel.note.fixtures";
 
@@ -182,7 +183,7 @@ describe("图库详情备注的保存时序", () => {
     });
     renderPanel();
     const box = await screen.findByRole<HTMLTextAreaElement>("textbox", { name: "备注" });
-    fireEvent.click(screen.getByRole("button", { name: "轻度" }));
+    await chooseValue(screen.getByRole("combobox", { name: "内容分级" }), "sensitive");
     const ratingReply = current;
     fireEvent.change(box, { target: { value: "Saved" } });
     fireEvent.keyDown(box, { key: "Enter", ctrlKey: true });
@@ -190,7 +191,7 @@ describe("图库详情备注的保存时序", () => {
 
     await act(async () => lateRating.resolve([ratingReply]));
     expect(box.value).toBe("Saved");
-    expect(screen.getByRole("button", { name: "轻度" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("combobox", { name: "内容分级" }).getAttribute("data-value")).toBe("sensitive");
   });
 
   it("安全模式切换时即刻隐藏旧备注，旧保存回包也不会让它重新出现", async () => {

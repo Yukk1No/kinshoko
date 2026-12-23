@@ -88,7 +88,7 @@ export function TagChip({ tag, origins, notes = [], actions, meter = false, rena
           <li
             role="listitem"
             tabIndex={find ? undefined : 0}
-            className={`tag-row k-token is-26 is-tag-fill is-inspector${bare ? " is-primary-tag" : ""}${manual ? " is-manual" : ""}${find ? " is-findable" : ""}`}
+            className={`tag-row k-token is-26 is-tag-fill is-inspector${bare ? " is-primary-tag" : ""}${bare && tag.namespace === "artist" ? " is-title" : ""}${manual ? " is-manual" : ""}${find ? " is-findable" : ""}`}
             data-band={display.style === "bands" ? chipBand(origins, display) : undefined}
             onFocus={() => setOpen(true)}
           />

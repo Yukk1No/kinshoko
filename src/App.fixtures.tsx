@@ -257,6 +257,9 @@ export function backend(
     },
     workspace_sidebar: () => side,
     workspace_tag_groups: () => [],
+    selection_overview: () => ({ tags: [], folders: [], ratings: [] }),
+    workspace_top_tags: () => [],
+    reference_groups: () => [],
     workspace_local_tags: (args) => args.ids,
     rating_candidates: () => [],
     safe_mode: () => safeOn,
@@ -386,6 +389,9 @@ export function LocalSearchFixture() {
 }
 
 export const sent = (command: string) => fake.calls(command).map((call) => call.args);
+/** 图片墙发出的浏览。没选图时详情里的“最近收进”也走这条命令，每次只读 6 张，不算在内。 */
+export const wallBrowses = () =>
+  sent("workspace_browse").filter((args) => (args.query as { limit?: number }).limit !== 6);
 /** 最后一次发出 `command` 之后，图片墙又浏览过。 */
 export const browsedAfter = (command: string) => {
   const order = fake.calls().map((call) => call.command);

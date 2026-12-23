@@ -56,6 +56,14 @@ export default {
     noMatch: "没有匹配的标签",
     findLabel: "在全部图片里查找“{{name}}”",
   },
+  /** 选中几张时，标签按有几张分开列。 */
+  shared: {
+    all: "每张都有",
+    none: "没有每张都有的标签",
+    some: "部分图片有",
+    addToAll: "加到每张",
+    addLabel: "把“{{name}}”加到每张，现在 {{total, number}} 张里有 {{count, number}} 张",
+  },
   alias: {
     removeLabel: "去掉别名“{{name}}”",
     removeTitle: "去掉",

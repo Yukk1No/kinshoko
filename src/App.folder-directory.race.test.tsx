@@ -180,7 +180,7 @@ describe("文件夹跳转的其他边界（#519）", () => {
     await waitFor(() => expect(tile("sha-page2")).toBeTruthy());
     await waitFor(() => expect(tile("sha-target").getAttribute("aria-selected")).toBe("true"));
     expect(tile("sha-page2").getAttribute("aria-selected")).toBe("false");
-    expect(document.querySelector(".insp-file-name")?.textContent).toBe("L2/j9");
+    expect(document.querySelector(".insp-file-name, .insp-file-original")?.textContent).toBe("L2/j9");
   });
 
   it.each([false, true])("目标在很后面的页（跳转时在查找：%s）：每一页只读一次，读到它就停", async (searching) => {
