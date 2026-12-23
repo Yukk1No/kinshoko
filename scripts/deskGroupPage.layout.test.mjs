@@ -10,8 +10,13 @@ const SIDEBAR_SLOTS = { narrowest: 200 - 8, initial: 256 - 8 };
 
 // 头右边的按钮取中英两种写法（src/i18n/locales/*/desktop.ts 的 deskPanel.split 与段名）。
 const TEXT = {
-  zh: { split: "移到新参考组", onDesk: "桌面上", offDesk: "不在桌面上", days: ["12月5日", "12月6日", "12月7日"] },
-  en: { split: "Move to new group", onDesk: "On desktop", offDesk: "Off desktop", days: ["Dec 5", "Dec 6", "Dec 7"] },
+  zh: { split: "移到新参考组", onDesk: "桌面上", offDesk: "不在桌面上", days: ["12月5日", "昨天", "今天"] },
+  en: {
+    split: "Move to new group",
+    onDesk: "On desktop",
+    offDesk: "Off desktop",
+    days: ["Dec 5", "Yesterday", "Today"],
+  },
 };
 
 const THUMB = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'/%3E";
@@ -97,6 +102,7 @@ async function measure(slotWidth) {
         scrolls: body.scrollHeight > body.clientHeight,
         actions: [...body.querySelectorAll(".desk-shelf-act")].map(box),
         titles: [...body.querySelectorAll(".desk-shelf-title")].map(box),
+        cut: [...body.querySelectorAll(".desk-day .desk-shelf-title .k-label")].filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent),
         plates: [...body.querySelectorAll(".desk-plate")].map(box),
         repin: { top: at(0), end: at(1e6) },
       };
@@ -126,10 +132,11 @@ describe.runIf(browserAvailable())("reference group page in Chromium", () => {
           for (const plate of slot.plates) expect([plate.left, plate.right], `${name} plate`).toEqual([16, 16]);
           for (const action of slot.actions) {
             expect(action.right, `${name} action`).toBe(16);
-            // 放不下时应当省略标题，按钮不折行。
+            // 放不下时按钮整个换到下一行，自己不折行。
             expect(action.height, `${name} action height`).toBe(24);
           }
         }
+        expect(slots[`${lang}-days`].cut, `${label} ${lang} day names cut off`).toEqual([]);
         expect(slots[`${lang}-days`].actions, `${label} ${lang} split buttons rendered`).toHaveLength(2);
       }
     });

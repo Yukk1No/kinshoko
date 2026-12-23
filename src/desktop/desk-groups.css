@@ -129,10 +129,10 @@ button.desk-span:hover > svg {
   align-items: center;
   min-width: 0;
 }
-/* 箭头与下面的日期、图同一左边 */
+/* 箭头与下面的日期、图同一左边；右边空 6，焦点环（2 + 2）不压到标题 */
 .desk-back {
   flex: none;
-  margin-left: -4px;
+  margin: 0 6px 0 -4px;
 }
 .desk-back-head > .desk-back + .k-title {
   padding-left: 0;
@@ -374,6 +374,14 @@ button.desk-span:hover > svg {
 
 .desk-day + .desk-day {
   margin-top: 16px;
+}
+/* 英文在最窄的侧栏里一行放不下时，按钮换到下一行、仍靠右，段名不截断。 */
+.desk-day .desk-shelf-head {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.desk-day .desk-shelf-act {
+  margin-left: auto;
 }
 .desk-day-plates {
   margin: 0 16px;
