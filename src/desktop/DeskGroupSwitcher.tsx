@@ -28,7 +28,7 @@ export function DeskGroupSwitcher({
     <Popover.Root open={open} onOpenChange={onOpenChange}>
       <Popover.Trigger className="desk-title">
         <Name>{name}</Name>
-        <ChevronDown className="desk-title-chevron" size={14} strokeWidth={2} trigger="none" aria-hidden="true" />
+        <ChevronDown className="desk-title-chevron" size={13} strokeWidth={2} trigger="none" aria-hidden="true" />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner className="k-positioner" side="bottom" align="start" sideOffset={6} collisionPadding={12}>

@@ -236,15 +236,17 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
           {all.length > 0 ? (
             <DeskGroupList home lists={lists} onPick={pick} menuItems={menuItems} />
           ) : (
-            <EmptyState
-              size="list"
-              title={
-                <>
-                  <div>{t("groups.empty")}</div>
-                  <div>{t("groups.firstPin")}</div>
-                </>
-              }
-            />
+            <div className="desk-page-note">
+              <EmptyState
+                size="list"
+                title={
+                  <>
+                    <div>{t("groups.empty")}</div>
+                    <div>{t("groups.firstPin")}</div>
+                  </>
+                }
+              />
+            </div>
           )}
         </div>
       </ScrollArea>
