@@ -52,6 +52,7 @@ export default {
     selectAll: "全选",
     moveToFolder: "移到文件夹…",
     addToFolder: "加入文件夹…",
+    mixedLibraries: "这一摞图来自不同图库",
     removeFromFolder: "移出此文件夹",
     addToGroup: "加入参考组",
     addToGroupItem: "加入参考组…",

@@ -60,6 +60,7 @@ const wall: Translation<typeof zh> = {
     selectAll: "Select all",
     moveToFolder: "Move to folder…",
     addToFolder: "Add to folder…",
+    mixedLibraries: "The images in this stack are from different libraries",
     removeFromFolder: "Remove from this folder",
     addToGroup: "Add to reference group",
     addToGroupItem: "Add to reference group…",

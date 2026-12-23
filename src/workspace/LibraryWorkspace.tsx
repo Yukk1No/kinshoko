@@ -130,7 +130,6 @@ export function LibraryWorkspace({
     setVocabularyKey,
   });
   const onError = useWorkspaceError(toast, invalidate);
-  const pickers = useWallPickers(safe, onError);
   const blocked = useBlockedLibraries(workspaceScope, status?.libraries);
   useReferenceRequest(referenceRequest, safe, openReference, (libraryId) => {
     setWorkspaceScope({ kind: "library", libraryId, scope: { kind: "all" } });
@@ -253,6 +252,7 @@ export function LibraryWorkspace({
   // 图片墙的右键菜单与卡片快捷键（#102）。
   const containerEmpty = useContainerEmpty(workspaceScope, safe, !blocked && !searching && resultCount === 0);
   const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`;
+  const pickers = useWallPickers(safe, `${wallViewKey}/${section}`, selected, onError);
   const wallExit = useWallExit({ host, wall, lensKey: `${wallViewKey}/${section}`, safe, viewerOpen, hidden });
   const {
     actions: wallActions,

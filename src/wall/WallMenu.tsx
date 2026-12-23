@@ -30,7 +30,7 @@ import type { ContentRating } from "../bindings/ContentRating";
 import type { GroupSummary } from "../bindings/GroupSummary";
 import type { ImageEdit } from "../bindings/ImageEdit";
 import { PointPicker } from "./PointPicker";
-import type { FolderPut } from "./putInFolder";
+import { type FolderPut, targetsIn } from "./putInFolder";
 import type { BrowserCard } from "./Wall";
 import { type FolderPick, WallFolderPicker } from "./WallFolderPicker";
 import { pagesOf } from "./imageSets";
@@ -230,15 +230,32 @@ function GroupPicker({ pick, onClose }: { pick: GroupPick; onClose: () => void }
   );
 }
 
-/** 参考组名单与文件夹名单的开合，由放图片墙的页面持有：右键菜单一关就卸载，浮层不能放在它里面。换了安全模式就收起。 */
-export function useWallPickers(safe: boolean, onError: (error: unknown) => void) {
-  const [group, setGroup] = useState<{ pick: GroupPick; safe: boolean } | null>(null);
-  const [folder, setFolder] = useState<{ pick: FolderPick; safe: boolean } | null>(null);
-  if (group && group.safe !== safe) setGroup(null);
-  if (folder && folder.safe !== safe) setFolder(null);
+/** 名单是在哪个画面上打开的：安全模式、浏览范围与条件、选中的图。 */
+type PickerOrigin = { safe: boolean; view: string; selected: ReadonlySet<string> };
+const sameOrigin = (a: PickerOrigin, b: PickerOrigin) =>
+  a.safe === b.safe &&
+  a.view === b.view &&
+  (a.selected === b.selected ||
+    (a.selected.size === b.selected.size && [...a.selected].every((id) => b.selected.has(id))));
+
+/**
+ * 参考组名单与文件夹名单的开合，由放图片墙的页面持有：右键菜单一关就卸载，浮层不能放在它里面。
+ * 换了画面（`view`）、选择或安全模式就收起，还在读文件夹的那一个也不再打开。
+ */
+export function useWallPickers(
+  safe: boolean,
+  view: string,
+  selected: ReadonlySet<string>,
+  onError: (error: unknown) => void,
+) {
+  const origin: PickerOrigin = { safe, view, selected };
+  const [group, setGroup] = useState<{ pick: GroupPick; origin: PickerOrigin } | null>(null);
+  const [folder, setFolder] = useState<{ pick: FolderPick; origin: PickerOrigin } | null>(null);
+  if (group && !sameOrigin(group.origin, origin)) setGroup(null);
+  if (folder && !sameOrigin(folder.origin, origin)) setFolder(null);
   return {
-    onPickGroup: (pick: GroupPick) => setGroup({ pick, safe }),
-    onPickFolder: (pick: FolderPick) => setFolder({ pick, safe }),
+    onPickGroup: (pick: GroupPick) => setGroup({ pick, origin }),
+    onPickFolder: (pick: FolderPick) => setFolder({ pick, origin }),
     view: (
       <>
         {group && <GroupPicker pick={group.pick} onClose={() => setGroup(null)} />}
@@ -310,11 +327,16 @@ function Organize({
   const { t } = useTranslation(["wall", "common"]);
   const viewed = scope.kind === "folder" || scope.kind === "folderTree" ? scope.id : null;
   const libraryId = cards[0]?.libraryId;
+  // 一摞里的每一页都要在这个图库里有一份，不能只移走一部分。
+  const pages = pagesOf(cards);
+  const oneLibrary = !!libraryId && targetsIn(pages, libraryId).length === pages.length;
   return (
     <>
       {single && onPickFolder && libraryId && (
         <MenuItem
           icon={icon(FolderInput)}
+          disabled={!oneLibrary}
+          reason={oneLibrary ? undefined : t("menu.mixedLibraries")}
           onClick={() =>
             onPickFolder({ libraryId, from: viewed, point, choose: (put) => actions.putInFolder(cards, put) })
           }

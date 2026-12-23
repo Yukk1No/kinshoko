@@ -7,6 +7,7 @@ import { useWallPickers, WallMenu, type WallMenuActions, type WallMenuTarget } f
 import type { BrowserCard } from "./Wall";
 import { fakeBackend } from "../test/backend";
 import { pickerNames, pickValue } from "../test/picker";
+import type { Sidebar } from "../bindings/Sidebar";
 import type { BrowseScope } from "../bindings/BrowseScope";
 
 // 没有名称的参考组写新建时间，跨年后会带上年份：日期固定在参考组新建后两天的正午。
@@ -367,18 +368,24 @@ const manyGroups = (count: number) =>
     })),
   );
 
+const NONE: ReadonlySet<string> = new Set();
+
 /** 与图片墙一样：右键菜单一关就卸载，参考组名单由外面的页面持有。 */
 function Page({
   a,
   safe = false,
   scope = { kind: "all" },
+  selected = NONE,
+  target = card("1"),
 }: {
   a: WallMenuActions;
   safe?: boolean;
   scope?: BrowseScope;
+  selected?: ReadonlySet<string>;
+  target?: BrowserCard;
 }) {
   const [open, setOpen] = useState(false);
-  const groups = useWallPickers(safe, vi.fn());
+  const groups = useWallPickers(safe, JSON.stringify(scope), selected, vi.fn());
   return (
     <>
       <ContextMenu.Root open={open} onOpenChange={setOpen}>
@@ -386,7 +393,7 @@ function Page({
         {open && (
           <MenuPopup label="图片墙菜单">
             <WallMenu
-              target={{ kind: "cards", cards: [card("1")], point }}
+              target={{ kind: "cards", cards: [target], point }}
               scope={scope}
               density={240}
               actions={a}
@@ -505,4 +512,34 @@ it("只右键一张图也能放进文件夹：看着文件夹时是移到，别�
     name: "人物",
     from: null,
   });
+});
+
+it.each([
+  ["换了文件夹", { scope: { kind: "folderTree", id: "F2" } as BrowseScope }],
+  ["换了选择", { selected: new Set(["2"]) }],
+])("文件夹名单还没读到时%s，读到后不再打开", async (_name, next) => {
+  const sidebar = Promise.withResolvers<Sidebar>();
+  fakeBackend.typed({
+    workspace_sidebar: () => sidebar.promise,
+    workspace_directories: { status: { revision: "1", libraries: [] }, providers: [], registrationOrder: [] },
+  });
+  const a = actions();
+  const view = render(<Page a={a} />);
+  fireEvent.contextMenu(screen.getByTestId("card"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "加入文件夹…" }));
+  view.rerender(<Page a={a} {...next} />);
+  await act(async () =>
+    sidebar.resolve({ all: 1, trash: 0, folders: [{ id: "F1", name: "人物", count: 1, children: [] }] }),
+  );
+  expect(screen.queryByRole("option")).toBeNull();
+});
+
+it("一摞图里有别的图库的页时，不能只移走一部分：这一项禁用并说明", async () => {
+  const pages = [card("1"), card("2", { libraryId: "L2", sources: [] })];
+  const stack = card("1", { set: { key: "pixiv:1", pages } } as Partial<BrowserCard>);
+  render(<Page a={actions()} target={stack} />);
+  fireEvent.contextMenu(screen.getByTestId("card"));
+  const item = await screen.findByRole("menuitem", { name: /加入文件夹…/ });
+  expect(item.getAttribute("aria-disabled")).toBe("true");
+  expect(document.body.innerHTML).toContain("这一摞图来自不同图库");
 });
