@@ -118,4 +118,108 @@ describe.runIf(browserAvailable())("visual polish rendered geometry", () => {
     };
     expect(await render(markup, hits)).toEqual(["menu", "toast", "dialog"]);
   });
+
+  it("keeps a persistent toast above an open dialog but clear of its footer, down to the smallest window", {
+    timeout: 60000,
+  }, async () => {
+    // 结构照 Dialog.Portal 与 Toast.Portal 画出来的那样（选择器对不对得上真实组件由 src/ui/Toast.test.tsx 看着）。
+    // 只给 Base UI 会写的变量，位置、叠放与展开都由应用的样式算。
+    const heights = [44, 62, 44];
+    const toasts = (count, expanded) =>
+      heights
+        .slice(0, count)
+        .map((height, index) => {
+          const offset = heights.slice(0, index).reduce((sum, h) => sum + h, 0);
+          return `<div class="k-toast" ${index === 0 ? "data-front" : ""} ${expanded ? "data-expanded" : ""}
+            style="--toast-index:${index};--toast-offset-y:${offset}px;--toast-height:${height}px;--toast-swipe-movement-x:0px;--toast-swipe-movement-y:0px">
+            <div class="k-toast-content" ${expanded ? "data-expanded" : index ? "data-behind" : ""}>
+              <span class="k-toast-icon"></span>
+              <div class="k-toast-text"><h2 class="k-toast-title">4 个旧名称待确认</h2></div>
+              <button class="k-toast-action">逐个确认</button>
+            </div></div>`;
+        })
+        .join("");
+    const page = ({ dialog, count, expanded }) => `<!doctype html><meta charset="utf-8">
+      <link rel="stylesheet" href="app.css">
+      <body style="--k-notice-right:24px;--k-notice-bottom:76px">
+        <div data-base-ui-portal><div class="k-toasts" style="--toast-frontmost-height:${heights[0]}px">${toasts(count, expanded)}</div></div>
+        ${
+          dialog
+            ? `<div data-base-ui-portal><div class="k-backdrop"></div><div class="k-dialog k-import-dialog is-wide">
+                 <div class="k-dialog-head"><h2 class="k-title">从 Eagle 导入</h2></div>
+                 <div class="k-dialog-body-area" style="display:flex;min-height:0"><div class="k-dialog-body" style="flex:1"><div style="flex:none;height:${dialog}px"></div></div></div>
+                 <div class="k-dialog-foot"><button class="k-btn">取消</button><button class="k-btn is-primary">开始导入</button></div>
+               </div></div>`
+            : ""
+        }`;
+    // 640×480 是最小窗口；320×240 是它放大到 200%。正文 294 px 时对话框高 422 px，与报告问题的那张截图一样；900 px 时撑到上限。
+    const cases = [
+      { width: 640, height: 480, dialog: 0, count: 1 },
+      { width: 640, height: 480, dialog: 294, count: 1 },
+      { width: 640, height: 480, dialog: 900, count: 1 },
+      { width: 640, height: 480, dialog: 900, count: 3 },
+      { width: 640, height: 480, dialog: 900, count: 3, expanded: true },
+      { width: 320, height: 240, dialog: 900, count: 1 },
+    ];
+    const attribute = (html) => html.replaceAll("&", "&amp;").replaceAll('"', "&quot;");
+    const markup = cases
+      .map(
+        (entry) =>
+          `<iframe style="border:0;width:${entry.width}px;height:${entry.height}px" srcdoc="${attribute(page(entry))}"></iframe>`,
+      )
+      .join("");
+    const measure = () =>
+      [...document.querySelectorAll("iframe")].map(({ contentWindow, contentDocument: doc }) => {
+        const box = (element) => {
+          const { left, top, right, bottom } = element.getBoundingClientRect();
+          return { left, top, right, bottom };
+        };
+        const centre = (element) => {
+          const { left, top, right, bottom } = box(element);
+          return doc.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+        };
+        const action = doc.querySelector(".k-toast[data-front] .k-toast-action");
+        const foot = doc.querySelector(".k-dialog-foot");
+        const buttons = foot ? [...foot.children] : [];
+        return {
+          viewport: [contentWindow.innerWidth, contentWindow.innerHeight],
+          toasts: [...doc.querySelectorAll(".k-toast")].map(box),
+          dialog: foot && box(foot.parentElement),
+          foot: foot && box(foot),
+          buttons: buttons.map(box),
+          toastHit: centre(action) === action,
+          buttonHits: buttons.map((button) => centre(button) === button),
+        };
+      });
+    const drawn = await render(markup, measure);
+    expect(drawn.map(({ viewport }) => viewport)).toEqual(cases.map(({ width, height }) => [width, height]));
+    const overlaps = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+
+    // 没有对话框时停在图片墙量出的右下角；这个位置正压着对话框的主按钮，所以下面的零重叠不是碰巧。
+    const [resting, reported] = drawn;
+    expect(resting.toasts[0].right).toBeCloseTo(640 - 24, 0);
+    expect(resting.toasts[0].bottom).toBeCloseTo(480 - 76, 0);
+    expect(reported.dialog.bottom - reported.dialog.top).toBeCloseTo(422, 0);
+    expect(overlaps(resting.toasts[0], reported.buttons[1])).toBe(true);
+
+    for (const [index, { viewport, toasts: cards, dialog, foot, toastHit, buttonHits }] of drawn.entries()) {
+      if (!dialog) continue;
+      const label = JSON.stringify(cases[index]);
+      expect(cards[0].top, label).toBeCloseTo(12, 0);
+      expect((cards[0].left + cards[0].right) / 2, label).toBeCloseTo(viewport[0] / 2, 0);
+      expect(overlaps(cards[0], dialog), label).toBe(true);
+      expect(toastHit, label).toBe(true);
+      expect(buttonHits, label).toEqual([true, true]);
+      for (const card of cards) {
+        expect(card.top, label).toBeGreaterThanOrEqual(0);
+        expect(overlaps(card, foot), label).toBe(false);
+      }
+    }
+    // 后面的几条往下露边 8 px，展开时逐条往下排，隔 8 px。
+    const [stacked, fanned] = [drawn[3].toasts, drawn[4].toasts];
+    expect(stacked[1].bottom - stacked[0].bottom).toBeCloseTo(8, 0);
+    expect(stacked[2].bottom - stacked[1].bottom).toBeCloseTo(8, 0);
+    expect(fanned[1].top - fanned[0].bottom).toBeCloseTo(8, 0);
+    expect(fanned[2].top - fanned[1].bottom).toBeCloseTo(8, 0);
+  });
 });

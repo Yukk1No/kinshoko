@@ -5,8 +5,10 @@
    peeking 8 px above it a step smaller, and fans out while the stack is hovered or focused (Base UI's --toast-* variables). */
 /* 停在哪（#609）：在图片墙里时右边与右下角那一组对齐、底边在底排浮动件上方（WallFloats 量好写在根元素上，
    规则见 src/wall/noticeAnchor.ts 与 interaction-flows.md）；不在图片墙时回到窗口右下角。
-   容器不接指针，只有卡片接：空出来的地方不挡下面的界面。 */
+   容器不接指针，只有卡片接：空出来的地方不挡下面的界面。
+   --k-toast-dir 是一摞往哪边叠、往哪边展开：-1 往上（停在下面时），1 往下（让到顶上时）。 */
 .k-toasts {
+  --k-toast-dir: -1;
   position: fixed;
   right: var(--k-notice-right, 18px);
   bottom: var(--k-notice-bottom, 18px);
@@ -19,13 +21,29 @@
     right var(--t) var(--spring),
     bottom var(--t) var(--spring);
 }
+/* 对话框开着时让到窗口顶部居中，不压它底栏的按钮；对话框一开始关就回到原来的位置（副本和正在退场的不算开着）。
+   容器停在中线上，卡片用 translate 往左、往下各挪自己的一半与整高：和 right、bottom 一起过渡，整张卡片连着移过去。 */
+body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost)) .k-toasts {
+  --k-toast-dir: 1;
+  right: 50%;
+  bottom: calc(100% - 12px);
+  max-width: calc(100vw - 36px);
+}
+body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost)) .k-toast {
+  translate: 50% 100%;
+  transform-origin: 50% 0;
+}
 .k-toast {
   --gap: 8px;
   --peek: 8px;
   --scale: calc(max(0, 1 - var(--toast-index) * 0.05));
   --shrink: calc(1 - var(--scale));
   --height: var(--toast-frontmost-height, var(--toast-height));
-  --offset-y: calc(var(--toast-offset-y) * -1 - var(--toast-index) * var(--gap) + var(--toast-swipe-movement-y));
+  --offset-y: calc(
+    var(--k-toast-dir) *
+    (var(--toast-offset-y) + var(--toast-index) * var(--gap)) +
+    var(--toast-swipe-movement-y)
+  );
   /* as wide as its content, up to the stack's width, and held to the right edge */
   position: absolute;
   right: 0;
@@ -47,10 +65,17 @@
   user-select: none;
   transform-origin: 50% 100%;
   transform: translateX(var(--toast-swipe-movement-x))
-    translateY(calc(var(--toast-swipe-movement-y) - var(--toast-index) * var(--peek) - var(--shrink) * var(--height)))
+    translateY(
+      calc(
+        var(--toast-swipe-movement-y) +
+        var(--k-toast-dir) *
+        (var(--toast-index) * var(--peek) + var(--shrink) * var(--height))
+      )
+    )
     scale(var(--scale));
   transition:
     transform var(--t-toast) var(--spring),
+    translate var(--t) var(--spring),
     opacity var(--t) var(--ease),
     height var(--t-fast) var(--ease),
     width var(--t-toast) var(--spring);
@@ -74,7 +99,7 @@
 }
 .k-toast[data-starting-style] {
   opacity: 0;
-  transform: translateY(calc(100% + 18px));
+  transform: translateY(calc(var(--k-toast-dir) * (-100% - 18px)));
 }
 .k-toast[data-ending-style] {
   opacity: 0;
