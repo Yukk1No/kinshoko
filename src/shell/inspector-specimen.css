@@ -1,0 +1,344 @@
+/* 详情面板选中一张时的“标本卡”：名字与动作、尺寸与一笔色卡、标签、事实托盘、便签、文件信息。
+   纸里的分块不加投影，只用留白、浅暖沙托盘和暖黄便签分开（紧跟在 inspector.css 与 inspector-tags.css 之后）。 */
+.inspector .selection {
+  container: insp-selection / inline-size;
+}
+/* 有空余时撑到纸底，文件信息落在最下面。 */
+.insp-body > .workspace-sources:has(.insp-single),
+.insp-body .workspace-source-editor:has(.insp-single),
+.inspector .selection:has(.insp-single) {
+  flex: 1 0 auto;
+}
+.inspector .selection:has(.insp-single) {
+  gap: 24px;
+}
+/* 名字：作者是标题，行尾两个 28 px 图标按钮；角色、作品在下一行。 */
+.insp-name {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+.insp-slot {
+  display: contents;
+}
+.insp-acts {
+  display: flex;
+  gap: 2px;
+  /* 按钮比标题行高 4，图标与下面几行的右沿对齐 */
+  margin: -2px -6px 0 0;
+}
+.insp-acts > .k-icon-btn {
+  width: var(--h-sm);
+  height: var(--h-sm);
+}
+/* 尺寸与色卡是一组，紧跟在名字下面。 */
+.insp-look {
+  display: grid;
+  gap: 4px;
+  margin-top: -18px;
+}
+.insp-size {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: var(--h-xs);
+  color: var(--ink);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.insp-size > span {
+  white-space: nowrap;
+}
+.insp-frame {
+  flex: none;
+  box-sizing: border-box;
+  border: 1.5px solid var(--ink-3);
+}
+.insp-size > .k-icon-btn {
+  margin-right: -5px;
+}
+:is(.insp-size, .insp-source-acts) > .k-icon-btn:not(:hover, :focus-visible, [aria-pressed="true"]) {
+  color: var(--ink-3);
+}
+/* 悬停的颜色：色值与占比写在尺寸行的空处，不弹浮层。 */
+.insp-reading {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: auto;
+}
+.insp-reading > b {
+  font-weight: 600;
+}
+/* 一笔色卡：SVG 只管画，上面排着真正的按钮。 */
+.insp-stroke {
+  position: relative;
+  height: 44px;
+}
+.insp-stroke > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.insp-stroke g {
+  transition: opacity var(--t) var(--ease);
+}
+/* 看其中一种时，别的像被水洗淡了。 */
+.insp-stroke g[data-washed] {
+  opacity: 0.24;
+}
+.insp-stroke path {
+  fill: none;
+}
+.insp-paint {
+  stroke: var(--own);
+  stroke-width: 1.02;
+}
+/* 笔毛犁出来的细纹，一深一浅；积在两侧边上的颜料朝墨色深一档，米白或深炭落在纸上也看得出边。 */
+.insp-paint-dark {
+  stroke: color-mix(in oklab, var(--own) 82%, var(--ink));
+  stroke-width: 0.55;
+  opacity: 0.55;
+}
+.insp-paint-lit {
+  stroke: color-mix(in oklab, var(--own) 80%, var(--paper-2));
+  stroke-width: 0.5;
+  opacity: 0.55;
+}
+.insp-paint-pool {
+  stroke: color-mix(in oklab, var(--own) 74%, var(--ink));
+  stroke-width: 0.9;
+  opacity: 0.8;
+}
+.insp-stroke > button {
+  position: absolute;
+  inset-block: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  cursor: copy;
+}
+.insp-stroke > button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+/* 面板拖窄时，悬停的读数和尺寸仍排在一行：先收间距，再让出近似比例，最后让出占比。 */
+@container insp-selection (width < 260px) {
+  .insp-size,
+  .insp-reading {
+    gap: 5px;
+  }
+}
+@container insp-selection (width < 230px) {
+  .insp-size:has(b) > .insp-ratio {
+    display: none;
+  }
+}
+@container insp-selection (width < 190px) {
+  .insp-reading > b + span {
+    display: none;
+  }
+}
+/* 收到哪一档（src/library/tagFold.ts）：先整档收低可信，再整档收中可信；已排除的跟着低可信一起收。 */
+.insp-fold {
+  display: contents;
+}
+.insp-fold:not([data-fold="0"], [data-open]) [data-tier="low"],
+.insp-fold[data-fold="2"]:not([data-open]) [data-tier="mid"],
+.insp-fold:not([data-fold="0"], [data-open]) > .insp-excluded {
+  display: none;
+}
+.insp-excluded {
+  display: grid;
+  gap: 8px;
+}
+/* 收着几个：安静的胶囊，和方角的标签分得开。 */
+.insp-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 8px 0 10px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+  color: var(--ink-2);
+  font: inherit;
+  cursor: pointer;
+}
+.insp-more:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.insp-more:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.insp-more svg {
+  flex: none;
+  color: var(--ink-3);
+  transition: rotate var(--t) var(--ease);
+}
+.insp-more[aria-expanded="true"] svg {
+  rotate: 180deg;
+}
+/* 事实托盘：浅暖沙，没有描边和投影；选中几张时的文件夹与分级也放在里面。 */
+.insp-facts.is-tray {
+  align-items: baseline;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border-radius: var(--r);
+  background: var(--paper-1);
+}
+.insp-facts > dd:is(.insp-source, .insp-rating) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+.insp-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.insp-link > span {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.insp-link svg {
+  flex: none;
+  color: var(--ink-3);
+}
+.insp-link:hover {
+  color: var(--accent-strong);
+}
+.insp-link:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+/* 24 高的图标按钮放在 20 高的行里，不把这一行撑高。 */
+.insp-source-acts {
+  display: flex;
+  margin: -2px -5px -2px auto;
+}
+.insp-like[aria-pressed="true"] {
+  color: var(--accent);
+}
+/* 点了去不成时的原因与下一步，自己占一行。 */
+.insp-source-problem {
+  flex-basis: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.insp-source-problem > [role="status"] {
+  flex-basis: 100%;
+}
+/* 安静按钮的字和上面的说明左对齐。 */
+.insp-source-problem > .k-btn:nth-child(2) {
+  margin-left: -8px;
+}
+.insp-source-problem > a {
+  text-decoration: none;
+}
+.insp-rating > time {
+  margin-left: auto;
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* 星：这一档分级是打标模型给的。 */
+.insp-auto {
+  white-space: nowrap;
+}
+.insp-auto > svg {
+  display: inline-block;
+  margin-inline: 2px 3px;
+  vertical-align: -1.5px;
+}
+/* 面板拖到 272 时来源和分级仍各占一行；浮在主区上、比这更窄时名称放到内容上面。 */
+@container insp-selection (width < 260px) {
+  .insp-facts.is-tray {
+    column-gap: 8px;
+  }
+  .insp-facts > dd:is(.insp-source, .insp-rating) {
+    column-gap: 5px;
+  }
+  .insp-rating .k-select.is-plain {
+    gap: 1px;
+  }
+}
+@container insp-selection (width < 190px) {
+  .insp-facts.is-tray {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 2px;
+  }
+  .insp-facts.is-tray > dd + dt {
+    margin-top: 6px;
+  }
+}
+/* 便签：没有未保存的修改时，下面那排按钮只在编辑时出现。 */
+.insp-single .k-note:not(:focus-within) > .k-note-acts:not([data-dirty]) {
+  display: none;
+}
+/* 托盘、便签、文件信息都是这张图的说明，彼此近一些。 */
+.insp-single .k-note {
+  margin-top: -12px;
+}
+/* 便签本来就该有点余地接着写。 */
+.inspector .insp-single .selection-note-field textarea {
+  min-height: 64px;
+}
+/* 文件信息落在纸底，像标本卡最下面的一行。 */
+.insp-single > .insp-file-info {
+  margin-top: auto;
+  font-size: 12px;
+}
+.insp-file-info > summary {
+  max-width: 100%;
+}
+.insp-file-info > summary > .k-label {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
+  white-space: nowrap;
+}
+.insp-file-brief {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.insp-file-info[open] .insp-file-brief {
+  display: none;
+}
+.insp-file-info > .insp-facts {
+  margin-top: 4px;
+  padding-left: 15px;
+}
+/* 矮窗：各块之间收一档，先给标签让出位置。 */
+@media (height < 780px) {
+  .inspector .selection:has(.insp-single) {
+    gap: 16px;
+  }
+  .insp-look {
+    margin-top: -12px;
+  }
+  .insp-single .k-note {
+    margin-top: -4px;
+  }
+  .inspector .insp-single .selection-note-field textarea {
+    min-height: 40px;
+  }
+}

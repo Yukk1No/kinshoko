@@ -6,9 +6,9 @@ import type { GroupPick, WallMenuActions } from "../wall/WallMenu";
 export type InspectorActions = {
   /** 面板正在显示的那张。 */
   card: BrowserCard;
-  /** 查看器开着：大图已经在旁边，面板不再放一张。 */
+  /** 查看器开着：它自己有钉住，面板上不再放一个。 */
   viewing: boolean;
-  wall: Pick<WallMenuActions, "open" | "pin" | "addToGroup" | "newGroup" | "groups">;
+  wall: Pick<WallMenuActions, "pin" | "addToGroup" | "newGroup" | "groups">;
   /** 参考组多时打开选择浮层，和右键菜单是同一个。 */
   onPickGroup: (pick: GroupPick) => void;
 };

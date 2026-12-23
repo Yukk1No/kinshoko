@@ -3,12 +3,13 @@ import type { ContentRating } from "../bindings/ContentRating";
 import type { ImageEdit } from "../bindings/ImageEdit";
 import type { ImageRating } from "../bindings/ImageRating";
 import type { RatingTally } from "../bindings/RatingTally";
+import { Sparkles } from "kubai-icons-react/line";
 import { Select } from "../ui/Select";
 
 const RATINGS: ContentRating[] = ["general", "sensitive", "questionable", "explicit"];
 
 /**
- * 一张图的内容分级（#518）：下拉里模型给的那一档写“自动”。画师改过之后，选写着“自动”的那一档就是改回自动。
+ * 一张图的内容分级（#518）：下拉里模型给的那一档写“自动”，前面画星；画师改过之后当前这一档没有星也没有“自动”。画师改过之后，选写着“自动”的那一档就是改回自动。
  */
 export function RatingSelect({ rating, edit }: { rating: ImageRating; edit: (edits: ImageEdit[]) => void }) {
   const { t } = useTranslation(["inspector", "common"]);
@@ -18,6 +19,7 @@ export function RatingSelect({ rating, edit }: { rating: ImageRating; edit: (edi
     <Select<ContentRating | "none">
       label={t("rating.label")}
       className="is-plain"
+      tip={suggested !== null && effective === suggested ? t("rating.autoTip") : undefined}
       fit
       value={effective ?? "none"}
       onChange={(value) => {
@@ -31,7 +33,11 @@ export function RatingSelect({ rating, edit }: { rating: ImageRating; edit: (edi
           label:
             value === suggested ? (
               <>
-                {t(`common:rating.${value}`)} <span className="insp-auto">{t("rating.auto")}</span>
+                {t(`common:rating.${value}`)}{" "}
+                <span className="insp-auto">
+                  <Sparkles size={12} aria-hidden="true" trigger="none" strokeWidth={2} />
+                  {t("rating.auto")}
+                </span>
               </>
             ) : (
               t(`common:rating.${value}`)

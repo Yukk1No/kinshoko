@@ -5,6 +5,7 @@ import type { PixivWork } from "../bindings/PixivWork";
 import { errorText } from "../ipc";
 import { subscriptionSetBookmark, subscriptionSetFollow } from "../ipc/pixivBrowse";
 import { useOptionalToast } from "../ui/Toast";
+import { BookmarkMemory } from "../subscriptions/bookmarkMemory";
 import type { Subscriptions } from "./useSubscriptions";
 
 /** 单件写 pixiv 的选项。批量处理自己汇总失败时用 `quiet`，免得几件失败叠几条轻提示。 */
@@ -39,6 +40,8 @@ function restore(map: ReadonlyMap<string, boolean>, key: string, before: boolean
 export function useFeedback(subs: Subscriptions | null = null, expired = false) {
   const { t } = useTranslation("subscriptions");
   const toast = useOptionalToast();
+  // 改成了的收藏也记进会话记忆，图库的详情面板据此显示心形。
+  const remember = useContext(BookmarkMemory)?.remember;
   const [bookmarks, setBookmarks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [follows, setFollows] = useState<ReadonlyMap<string, boolean>>(new Map());
   /** 读回来的作品里带着的关注状态，画师页顶上的“关注”用它。 */
@@ -122,6 +125,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
           options.private ?? (work.explicit || (on && visibility.current.get(work.id) === true)),
         );
         lastChange.current.set(work.id, ++sequence.current);
+        remember?.(work, on);
         return true;
       } catch (error) {
         setBookmarks((map) => restore(map, work.id, before));
@@ -133,7 +137,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
         end(key);
       }
     },
-    [t, begin, end, bookmarks, toast, expired],
+    [t, begin, end, bookmarks, toast, expired, remember],
   );
 
   /** 轻提示上的“订阅”晚些才点：用那时的订阅名单。 */

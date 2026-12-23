@@ -174,9 +174,9 @@ it("慢请求 A B A 和双击不跳旧图", async () => {
   fireEvent.click(entry);
   expect(fake.calls(resolve)).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "L2" }));
-  await screen.findByText("L2/j9");
+  await screen.findByRole("heading", { name: "L2/j9" });
   fireEvent.click(screen.getByRole("button", { name: "L1" }));
-  await screen.findByText("L1/i1");
+  await screen.findByRole("heading", { name: "L1/i1" });
   await act(async () => finish(artist));
   expect(screen.queryByRole("main", { name: "订阅" })).toBeNull();
   expect((await button()).getAttribute("aria-busy")).toBe("false");
@@ -200,11 +200,31 @@ it("关闭、未登录、登录过期均不解析", async () => {
   expect(screen.queryByText("画师页")).toBeNull();
   await act(() => emit("subscription-status", status({ login: { state: "loggedOut" } })));
   fireEvent.click(await button());
-  await screen.findByText("请先登录 pixiv");
+  await screen.findByText("登录 pixiv 后可以在这里看");
   expect(screen.getByText("去登录")).toBeTruthy();
   await act(() => emit("subscription-status", status({ login: { state: "expired", account } })));
   fireEvent.click(await button());
   expect(fake.calls(resolve)).toHaveLength(0);
+});
+
+it("“pixiv 作品”在订阅页打开这件作品；关掉它就回到原图，焦点回到原按钮，心形记得收藏", async () => {
+  const fake = start();
+  fake.on("subscription_work", work("42", { bookmarked: true }));
+  fake.on("subscription_collected", []);
+  await select(target.id);
+  const entry = await screen.findByRole("button", { name: "在订阅页查看这件作品" });
+  expect(screen.getByRole("button", { name: "在 pixiv 收藏" })).toBeTruthy();
+  entry.focus();
+  expect(fake.calls("subscription_work")).toHaveLength(0);
+  fireEvent.click(entry);
+  await screen.findByRole("region", { name: "原图查看器" });
+  expect(screen.getAllByText(/作品42/).length).toBeGreaterThan(0);
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "在订阅页查看这件作品" })),
+  );
+  expect(screen.getByRole("heading", { name: "L2/j9" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "取消 pixiv 收藏" }).getAttribute("aria-pressed")).toBe("true");
 });
 
 it.each(["account", "section", "search"])("等待时切换 %s 丢弃旧结果", async (change) => {

@@ -79,7 +79,7 @@ it("整摞只读共同标签，托盘单页恢复自己的标签", async () => {
   await waitFor(() => expect(card("p1")).toBeTruthy());
   fireEvent.click(card("p1"));
   expect(await panel.findByText("单页")).toBeTruthy();
-  expect(sidebar.querySelector(".insp-hero img")?.getAttribute("src")).toContain("/p1/");
+  expect(sidebar.querySelector(".insp-size")?.textContent).toMatch(/\d+ × \d+/);
   expect(panel.queryByText("共同")).toBeNull();
 });
 
