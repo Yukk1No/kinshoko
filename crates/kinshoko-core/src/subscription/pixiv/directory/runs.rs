@@ -8,7 +8,6 @@
 //! 这一轮照样登记着、照样显示在读（它读到的页也还在库里），停下它的原因记着，
 //! 下一次拿锁停它（再开始、取消、退出登录或读取线程自己收尾）时重做清理。
 
-use std::io::Write;
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -277,30 +276,7 @@ fn persist_marker_intent(owner: Option<&str>, marker: &Path) -> Result<String, D
         Err(_) => Some(Vec::new()),
     };
     let intent = merged_marker_intent(pending.as_deref(), owner);
-    let dir = marker.parent().ok_or_else(|| {
-        StoreError::Io(std::io::Error::new(
-            std::io::ErrorKind::InvalidInput,
-            "follow forget marker has no parent",
-        ))
-    })?;
-    let temporary = dir.join(format!(
-        ".pixiv-follow.forget.{}.tmp",
-        uuid::Uuid::new_v4().simple()
-    ));
-    let written = (|| {
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)?;
-        file.write_all(intent.as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        std::fs::rename(&temporary, marker)
-    })();
-    if written.is_err() {
-        let _ = std::fs::remove_file(&temporary);
-    }
-    written.map_err(StoreError::Io)?;
+    crate::atomic_file::replace_shared(marker, intent.as_bytes()).map_err(StoreError::Io)?;
     Ok(intent)
 }
 

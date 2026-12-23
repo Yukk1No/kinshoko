@@ -7,6 +7,9 @@ use super::*;
 const FAR: Duration = Duration::from_secs(3600);
 const PATIENCE: Duration = Duration::from_secs(30);
 
+/// 一个入口：失败时报的名字与怎样调用。
+type Entry = (&'static str, fn(&Tagging));
+
 /// 没有后台线程的调度，由用例扮演它。
 fn idle_tagging() -> Tagging {
     Tagging {
@@ -29,7 +32,7 @@ fn returns_at_once(tagging: &Tagging, what: &str, wait: impl FnOnce(&Shared) + S
 /// 每个会叫醒后台线程的入口都算数：这一轮已经开始、还没睡下时调用，接下来那次睡眠立即返回。
 #[test]
 fn every_wake_before_the_sleep_ends_it() {
-    let calls: [(&str, fn(&Tagging)); 9] = [
+    let calls: [Entry; 9] = [
         ("wake", Tagging::wake),
         ("download", Tagging::download),
         ("cancel_download", Tagging::cancel_download),
@@ -51,7 +54,7 @@ fn every_wake_before_the_sleep_ends_it() {
 /// 暂停着等待时，恢复或停止赶在等待之前也算数。
 #[test]
 fn a_resume_or_stop_before_the_paused_wait_ends_it() {
-    let calls: [(&str, fn(&Tagging)); 2] = [
+    let calls: [Entry; 2] = [
         ("恢复", Tagging::resume),
         ("停止", |t| t.shared.interrupt(|c| c.stop = true)),
     ];

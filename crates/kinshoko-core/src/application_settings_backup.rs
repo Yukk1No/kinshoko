@@ -10,8 +10,8 @@ use crate::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
-use std::fs::{self, File};
-use std::io::{self, Write};
+use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use ts_rs::TS;
@@ -147,18 +147,8 @@ fn read(path: &Path) -> Result<Package, SettingsBackupError> {
 fn write(path: &Path, package: &Package) -> Result<(), SettingsBackupError> {
     let parent = path.parent().ok_or(SettingsBackupError::NoLocation)?;
     fs::create_dir_all(parent)?;
-    let temp = parent.join(format!(".settings-{}.tmp", uuid::Uuid::now_v7().simple()));
-    let result = (|| -> Result<(), SettingsBackupError> {
-        let mut file = File::create(&temp)?;
-        file.write_all(&serde_json::to_vec_pretty(package).map_err(SettingsBackupError::Encode)?)?;
-        file.sync_all()?;
-        drop(file);
-        Ok(fs::rename(&temp, path)?)
-    })();
-    if result.is_err() {
-        let _ = fs::remove_file(&temp);
-    }
-    result
+    let bytes = serde_json::to_vec_pretty(package).map_err(SettingsBackupError::Encode)?;
+    Ok(crate::atomic_file::replace_shared(path, &bytes)?)
 }
 fn recover_in_place(
     settings: &mut AppSettings,

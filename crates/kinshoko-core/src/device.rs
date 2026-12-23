@@ -287,17 +287,9 @@ impl DeviceRegistry {
         let mut next = stored.clone();
         edit(&mut next);
         if next != stored {
-            use std::io::Write;
             // Invalidate before the replacement. Failed writes may cause an extra refresh.
             self.generation.fetch_add(1, Ordering::SeqCst);
-            let tmp = self.path.with_extension("json.tmp");
-            let bytes = serde_json::to_vec_pretty(&next).map_err(std::io::Error::other)?;
-            {
-                let mut file = std::fs::File::create(&tmp)?;
-                file.write_all(&bytes)?;
-                file.sync_all()?;
-            }
-            std::fs::rename(&tmp, &self.path)?;
+            crate::atomic_file::replace_json(&self.path, &next)?;
         }
         self.state = Arc::new(next);
         Ok(())

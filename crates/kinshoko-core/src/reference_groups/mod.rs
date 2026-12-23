@@ -41,8 +41,6 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use captures::write_atomically;
-
 pub use captures::{CaptureFiles, OpenedPins, RelinkFailure, RelinkReport};
 pub use desk::edge_layout::{
     DeskLayoutPreview, DeskLayoutResult, EdgeLayout, LayoutAction, LayoutDisplay,
@@ -413,7 +411,7 @@ impl ReferenceGroups {
             group: group.clone(),
         };
         let bytes = serde_json::to_vec_pretty(&file).map_err(io::Error::other)?;
-        Ok(write_atomically(path, &bytes)?)
+        Ok(crate::atomic_file::replace_shared(path, &bytes)?)
     }
 }
 

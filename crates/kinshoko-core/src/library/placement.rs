@@ -165,6 +165,18 @@ fn row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PlacementRecord> {
 const COLUMNS: &str = "placement_id, request_id, location, image_id, created, folder_id,
                        folder_added, source_added, members, recorded_at";
 
+pub(super) fn find(
+    conn: &Connection,
+    placement_id: &str,
+) -> Result<Option<PlacementRecord>, Error> {
+    Ok(conn
+        .prepare_cached(&format!(
+            "SELECT {COLUMNS} FROM collect_placement WHERE placement_id=?1"
+        ))?
+        .query_row([placement_id], row)
+        .optional()?)
+}
+
 impl Library {
     /// 这次收藏（`request_id`）登记过的放置，按登记先后。
     pub fn collect_placements(&self, request_id: &str) -> Result<Vec<PlacementRecord>, Error> {
@@ -178,13 +190,7 @@ impl Library {
 
     /// 一项放置。
     pub fn collect_placement(&self, placement_id: &str) -> Result<Option<PlacementRecord>, Error> {
-        let conn = self.inner.readers.get();
-        Ok(conn
-            .prepare_cached(&format!(
-                "SELECT {COLUMNS} FROM collect_placement WHERE placement_id=?1"
-            ))?
-            .query_row([placement_id], row)
-            .optional()?)
+        find(&self.inner.readers.get(), placement_id)
     }
 
     /// 后续阶段都可恢复地登记完：写下这项放置连带改连的成员（JSON），换位置据此判断能否移动。

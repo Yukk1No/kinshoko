@@ -1,6 +1,7 @@
 //! 跨库移动的备料与准备：独占与引用核对、原图副本、日志与各参与者的准备行（#149）。
 
 use super::*;
+use crate::atomic_file;
 
 impl CaptureMoves {
     /// 各参与者此刻有没有本次收藏以外的引用：参考组（含回收位置）、等撤销的移出与拆分、别的截图。
@@ -64,11 +65,11 @@ impl CaptureMoves {
         // 日志先写下（未决定），再写副本与暂存：任何一步停下，撤回都知道该清哪个库的暂存。
         journal.save(&self.root)?;
         let prepared = (|| -> Result<crate::library::MovedSource, CaptureMoveError> {
-            journal::write_durably(&journal.original(&self.root), &bytes)?;
+            atomic_file::replace(&journal.original(&self.root), &bytes)?;
             if plan.created {
                 let staging = target.moving_target_staging(&request.request_id);
                 std::fs::create_dir_all(&staging)?;
-                journal::write_durably(&moving_staged_file(&staging, &facts), &bytes)?;
+                atomic_file::replace(&moving_staged_file(&staging, &facts), &bytes)?;
             }
             crate::library::fault::hit(faults::BEFORE_PREPARED);
             // 预留时在同一个写事务里重读的事实为准：之后它不再变（分级、整理都被预留挡住），

@@ -19,7 +19,6 @@ use rusqlite::{OptionalExtension, Transaction, params};
 use serde::Serialize;
 use ts_rs::TS;
 
-use super::events::LibraryEvent;
 use super::source_names;
 use super::tags::{self, TagLabel, TagNamespace, TagTranslation, TagTranslations};
 use super::{Error, Inner};
@@ -301,7 +300,7 @@ pub(super) fn map_eagle_tags(
     };
     let vocabulary = vocabulary.clone();
     let shown_lang = lang.to_owned();
-    let (outcomes, changed) = tags::write(inner, Vec::new(), move |tx, _| {
+    let outcomes = inner.commit(move |tx, effects| {
         let mut outcomes = HashMap::new();
         let mut changed = Vec::new();
         for tag_id in eagle_tag_ids(tx)? {
@@ -314,14 +313,10 @@ pub(super) fn map_eagle_tags(
             let outcome = match_tag(tx, &vocabulary, &tag_id, &mut changed)?;
             outcomes.insert(tag_id, (outcome, label));
         }
-        Ok((outcomes, changed))
+        effects.images(changed);
+        effects.vocabulary();
+        Ok(outcomes)
     })?;
-    if !changed.is_empty() {
-        inner.hub.publish(LibraryEvent::ImagesChanged {
-            library_id: inner.info.id.clone(),
-            image_ids: changed,
-        });
-    }
 
     let conn = inner.readers.get();
     let hidden = inner.sealed_only_tags(&conn)?;
@@ -430,18 +425,15 @@ pub(super) fn map_tag_external(
     };
     let vocabulary = vocabulary.clone();
     let (tag_id, written) = (tag_id.to_owned(), external.clone());
-    let (merged_into, changed) = tags::write(inner, Vec::new(), move |tx, _| {
+    let merged_into = inner.commit(move |tx, effects| {
         tx.query_row("SELECT 1 FROM tag WHERE id = ?1", [&tag_id], |_| Ok(()))
             .optional()?
             .ok_or(Error::UnknownTag)?;
-        attach(tx, &vocabulary, &tag_id, &written)
+        let (merged_into, changed) = attach(tx, &vocabulary, &tag_id, &written)?;
+        effects.images(changed);
+        effects.vocabulary();
+        Ok(merged_into)
     })?;
-    if !changed.is_empty() {
-        inner.hub.publish(LibraryEvent::ImagesChanged {
-            library_id: inner.info.id.clone(),
-            image_ids: changed,
-        });
-    }
     Ok(MappedExternal {
         external,
         known,
