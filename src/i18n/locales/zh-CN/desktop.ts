@@ -23,10 +23,13 @@ export default {
     rotateCw: "顺时针旋转 90°",
     rotateCcw: "逆时针旋转 90°",
     actualSize: "原始大小（100%）",
+    /** 顶部凹槽上排四个图标合起来的名称，读屏用。 */
+    turn: "翻转与旋转",
     opacity: "透明度",
     lock: "锁定位置与大小",
     collect: "收藏到…",
     copy: "复制",
+    copyAndOpenBlocked: "安全模式下不能复制或打开这张图",
     revealVeiled: "显示这张图（安全模式下已遮蔽）",
     openInKinshoko: "在 Kinshoko 中打开",
     edgeHide: "收起钉图",
