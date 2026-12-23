@@ -14,6 +14,7 @@ import {
   referenceGroups,
 } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
+import type { StateTopic } from "../ipc/stateEvents";
 
 // 桌面参考组、截图历史与钉图菜单的后端镜像（#147 S12-b 从 desktop/ 集中到这里）。
 
@@ -56,24 +57,30 @@ export const referenceGroupsMirror = createBackendMirror<typeof REFERENCE_GROUPS
   topics: ["reference-groups"],
 });
 
-/** 桌面上一个参考组的成员视图，按参考组 id 建键；事件不带成员真相，失效后重读。 */
+/** 成员能不能显示要看的后端状态：图片、分级、登记与离线、安全模式。 */
+const MEMBER_TOPICS: readonly StateTopic[] = [
+  "reference-groups",
+  "library-list",
+  "library-images",
+  "library-safe-mode",
+  "workspace",
+  "safe-mode",
+  "settings-restored",
+];
+
+/**
+ * 一个参考组的成员视图，按参考组 id 建键；事件不带成员真相，失效后重读。侧栏里桌面上那组的成员与名单里各组的封面
+ * 共用它：封印与否由后端核对，所以安全模式、分级一变就要重读，不然开了安全模式，封面还是原来那张。
+ */
 export const deskGroupViewMirror = createBackendMirror<string, ReferenceGroupView>({
   read: (groupId) => referenceGroup(groupId),
-  topics: ["reference-groups"],
+  topics: MEMBER_TOPICS,
 });
 
 /** 只在展开排布时订阅。位置、成员、可见性任一改变都要重新取得预览凭据。 */
 export const deskLayoutMirror = createBackendMirror<string, DeskLayoutPreview | null>({
   read: (groupId) => previewDeskLayout(groupId),
-  topics: [
-    "reference-groups",
-    "library-list",
-    "library-images",
-    "library-safe-mode",
-    "workspace",
-    "safe-mode",
-    "settings-restored",
-  ],
+  topics: MEMBER_TOPICS,
 });
 
 export const DESKTOP_MENU_KEY = "desktop-menu";

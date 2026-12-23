@@ -31,6 +31,7 @@ vi.mock("../ipc", () => ({
 }));
 
 import { DesktopMenuView, menuAnchor, PinMenuItems } from "./PinMenu";
+import { OPACITY_STEPS, opacityAt } from "./PinMenuSlot";
 import { Menu } from "../ui/Menu";
 
 afterEach(() => {
@@ -79,20 +80,15 @@ function show(menu: PinMenu) {
   );
   const popup = screen.getByRole("menu", { name: "钉图菜单" });
   const rows = () =>
-    [...popup.querySelectorAll('[role="menuitem"], [role="menuitemcheckbox"]')].map((row) => row.textContent);
+    [...popup.querySelectorAll('.k-item:is([role="menuitem"], [role="menuitemcheckbox"])')].map((r) => r.textContent);
   return { act, popup, rows };
 }
 
 describe("钉图菜单项", () => {
-  it("截图钉图：保留原生菜单全部项，再加在 Kinshoko 中打开、整组移动、收起钉图与关闭钉图（没有“切换到”“移到参考组”，#596）", () => {
+  it("截图钉图：列表从原始大小开始，关闭钉图单独在最后（没有“切换到”“移到参考组”，#596）", () => {
     const { rows, popup } = show(capture);
     expect(rows()).toEqual([
-      "水平翻转H",
-      "垂直翻转V",
-      "顺时针旋转 90°R",
-      "逆时针旋转 90°Shift R",
       "原始大小（100%）",
-      "透明度70%",
       "锁定位置与大小",
       "收藏到…",
       "复制",
@@ -101,7 +97,7 @@ describe("钉图菜单项", () => {
       "收起钉图",
       "关闭钉图Esc",
     ]);
-    expect(within(popup).getAllByRole("separator")).toHaveLength(4);
+    expect(within(popup).getAllByRole("separator")).toHaveLength(3);
   });
 
   it("翻转的图标与意思一致：水平翻转中线是竖的，垂直翻转中线是横的", () => {
@@ -114,16 +110,11 @@ describe("钉图菜单项", () => {
   it("资料库钉图：没有收藏；遮蔽时有“显示这张图”、复制不可用", () => {
     const { rows } = show(reference);
     expect(rows()).toEqual([
-      "水平翻转H",
-      "垂直翻转V",
-      "顺时针旋转 90°R",
-      "逆时针旋转 90°Shift R",
       "原始大小（100%）",
-      "透明度100%",
       "锁定位置与大小",
       "复制",
-      "显示这张图（安全模式下已遮蔽）",
       "在 Kinshoko 中打开",
+      "显示这张图（安全模式下已遮蔽）",
       "整组移动Alt",
       "收起钉图",
       "关闭钉图Esc",
@@ -133,7 +124,7 @@ describe("钉图菜单项", () => {
   it("资料库钉图没有遮蔽时，中间那一段只有能用的“复制”（#289）", () => {
     const { rows, popup, act } = show({ ...reference, veiled: false, copyBlocked: false });
     expect(rows()).not.toContain("显示这张图（安全模式下已遮蔽）");
-    expect(within(popup).getAllByRole("separator")).toHaveLength(4);
+    expect(within(popup).getAllByRole("separator")).toHaveLength(3);
     const copy = screen.getByRole("menuitem", { name: "复制" });
     expect(copy.getAttribute("aria-disabled")).toBeNull();
     fireEvent.click(copy);
@@ -166,17 +157,14 @@ describe("钉图菜单项", () => {
     },
   );
 
-  it("只显示这张被安全模式遮蔽的钉图后，复制仍不可用，并说明原因", () => {
+  it("只显示这张被安全模式遮蔽的钉图后，复制与打开仍不可用，原因合写成一行", () => {
     const revealed = { ...reference, veiled: false };
     const { act } = show(revealed);
     const copy = screen.getByRole("menuitem", { name: "复制" });
     expect(copy.getAttribute("aria-disabled")).toBe("true");
     fireEvent.click(copy);
     expect(act).not.toHaveBeenCalled();
-    expect(screen.getAllByRole("note").map((note) => note.textContent)).toEqual([
-      "安全模式下不能复制这张图",
-      "安全模式下不能打开这张图",
-    ]);
+    expect(screen.getAllByRole("note").map((note) => note.textContent)).toEqual(["安全模式下不能复制或打开这张图"]);
     expect(screen.queryByRole("menuitem", { name: /显示这张图/ })).toBeNull();
   });
 
@@ -209,6 +197,7 @@ describe("钉图菜单项", () => {
     click(/垂直翻转/);
     click(/顺时针/);
     click(/逆时针/);
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "40%" }));
     click("原始大小（100%）");
     fireEvent.click(screen.getByRole("menuitemcheckbox", { name: "锁定位置与大小" }));
     click("收藏到…");
@@ -222,6 +211,7 @@ describe("钉图菜单项", () => {
       "flipV",
       "rotateCw",
       "rotateCcw",
+      "opacity:40",
       "actualSize",
       "lock",
       "collect",
@@ -258,32 +248,132 @@ describe("钉图菜单项", () => {
     expect(lock.querySelector(".k-item-label ~ .k-item-check")).not.toBeNull();
   });
 
-  it("透明度子菜单：当前一档打勾，选中一档改透明度", async () => {
-    const { act } = show(capture);
-    fireEvent.click(screen.getByRole("menuitem", { name: /透明度/ }));
-    const items = await screen.findAllByRole("menuitemradio");
-    expect(items.map((i) => i.textContent)).toEqual([
-      "100%",
-      "90%",
-      "80%",
-      "70%",
-      "60%",
-      "50%",
-      "40%",
-      "30%",
-      "20%",
-      "10%",
-    ]);
-    expect(screen.getByRole("menuitemradio", { name: "70%" }).getAttribute("aria-checked")).toBe("true");
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "40%" }));
-    expect(act).toHaveBeenCalledWith("opacity:40");
-  });
-
   it("钉图菜单里没有“切换到”“移到参考组”“加入参考组”（#596）", () => {
     show(reference);
     for (const name of [/切换到/, /移到参考组/, /加入参考组/]) {
       expect(screen.queryByRole("menuitem", { name })).toBeNull();
     }
+  });
+});
+
+describe("顶部凹槽", () => {
+  const cell = (percent: number) => screen.getByRole("menuitemradio", { name: `${percent}%` });
+  const icon = (name: string) => screen.getByRole("menuitem", { name });
+  const readout = () => document.querySelector(".pin-scale-read")!;
+  const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+
+  it("四个图标只有图形，名称与快捷键给读屏；没有透明度子菜单", () => {
+    const { popup } = show(capture);
+    const keys = [...within(popup).getByRole("group", { name: "翻转与旋转" }).querySelectorAll('[role="menuitem"]')];
+    expect(keys.map((key) => [key.getAttribute("aria-label"), key.getAttribute("aria-keyshortcuts")])).toEqual([
+      ["水平翻转", "H"],
+      ["垂直翻转", "V"],
+      ["逆时针旋转 90°", "Shift+R"],
+      ["顺时针旋转 90°", "R"],
+    ]);
+    expect(keys.map((key) => key.textContent)).toEqual(["", "", "", ""]);
+    expect(popup.querySelector("[aria-haspopup]")).toBeNull();
+  });
+
+  it("十格从 10% 到 100%，当前一格选中；换一格读数跟着换，再点同一格不重复做", () => {
+    const { act } = show(capture);
+    expect(screen.getAllByRole("menuitemradio").map((item) => item.getAttribute("aria-label"))).toEqual(
+      OPACITY_STEPS.map((step) => `${step}%`),
+    );
+    expect(cell(70).getAttribute("aria-checked")).toBe("true");
+    expect(readout().textContent).toBe("70%");
+    fireEvent.click(cell(40));
+    fireEvent.click(cell(40));
+    expect(act.mock.calls).toEqual([["opacity:40"]]);
+    expect(cell(40).getAttribute("aria-checked")).toBe("true");
+    expect(cell(70).getAttribute("aria-checked")).toBe("false");
+    expect(readout().textContent).toBe("40%");
+  });
+
+  it("旧数据里不是整十的透明度：只有读数，没有选中的格子", () => {
+    show({ ...capture, opacity: 75 });
+    expect(readout().textContent).toBe("75%");
+    expect(screen.queryByRole("menuitemradio", { checked: true })).toBeNull();
+  });
+
+  it("横向位置换算成一档，滑出两端停在 10% 或 100%", () => {
+    const strip = { left: 100, width: 200 };
+    expect([100, 119, 120, 239, 299, 300].map((x) => opacityAt(x, strip))).toEqual([10, 10, 20, 70, 100, 100]);
+    expect([-50, 900].map((x) => opacityAt(x, strip))).toEqual([10, 100]);
+    expect(opacityAt(100, { left: 100, width: 0 })).toBeNull();
+  });
+
+  it("按住左右滑动，经过哪格就是哪格；松开后只预览", () => {
+    const { act } = show(capture);
+    const strip = screen.getByRole("group", { name: "透明度" });
+    vi.spyOn(strip, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 200, height: 34 }));
+    fireEvent.pointerMove(strip, { pointerId: 1, clientX: 30 });
+    expect(act).not.toHaveBeenCalled();
+    expect(readout().textContent).toBe("20%");
+    expect(readout().hasAttribute("data-peek")).toBe(true);
+
+    fireEvent.pointerDown(strip, { pointerId: 1, button: 0, clientX: 70 });
+    fireEvent.pointerMove(strip, { pointerId: 1, clientX: 75 });
+    fireEvent.pointerMove(strip, { pointerId: 1, clientX: 95 });
+    fireEvent.pointerMove(strip, { pointerId: 1, clientX: 400 });
+    fireEvent.pointerUp(strip, { pointerId: 1 });
+    fireEvent.pointerMove(strip, { pointerId: 1, clientX: 30 });
+    expect(act.mock.calls.map(([action]) => action)).toEqual(["opacity:40", "opacity:50", "opacity:100"]);
+    fireEvent.pointerLeave(strip);
+    expect(readout().textContent).toBe("100%");
+  });
+
+  it("右键按在色阶上不改透明度", () => {
+    const { act } = show(capture);
+    const strip = screen.getByRole("group", { name: "透明度" });
+    vi.spyOn(strip, "getBoundingClientRect").mockReturnValue(DOMRect.fromRect({ x: 0, y: 0, width: 200, height: 34 }));
+    fireEvent.pointerDown(strip, { pointerId: 1, button: 2, clientX: 70 });
+    fireEvent.pointerMove(strip, { pointerId: 1, clientX: 95 });
+    expect(act).not.toHaveBeenCalled();
+  });
+
+  it("左右键在同一排里走，到头停住；回车与空格触发", () => {
+    const { act: action } = show(capture);
+    act(() => icon("水平翻转").focus());
+    press("ArrowLeft");
+    expect(document.activeElement).toBe(icon("水平翻转"));
+    press("ArrowRight");
+    press("ArrowRight");
+    expect(document.activeElement).toBe(icon("逆时针旋转 90°"));
+    press("Enter");
+    press("ArrowRight");
+    press("ArrowRight");
+    expect(document.activeElement).toBe(icon("顺时针旋转 90°"));
+    press(" ");
+    expect(action.mock.calls.map(([a]) => a)).toEqual(["rotateCcw", "rotateCw"]);
+  });
+
+  it("上下键在图标、当前一格与列表之间换；走到的一格先预览，回车才改", () => {
+    const { act: action } = show(capture);
+    act(() => icon("水平翻转").focus());
+    press("ArrowDown");
+    expect(document.activeElement).toBe(cell(70));
+    press("ArrowLeft");
+    expect(document.activeElement).toBe(cell(60));
+    expect(readout().textContent).toBe("60%");
+    expect(action).not.toHaveBeenCalled();
+    press("Enter");
+    expect(action.mock.calls).toEqual([["opacity:60"]]);
+    press("ArrowDown");
+    expect(document.activeElement).toBe(icon("原始大小（100%）"));
+    press("ArrowUp");
+    expect(document.activeElement).toBe(cell(60));
+    press("ArrowUp");
+    expect(document.activeElement).toBe(icon("逆时针旋转 90°"));
+    press("ArrowUp");
+    expect(document.activeElement?.textContent).toBe("关闭钉图Esc");
+  });
+
+  it("第一行不能用时，上键照样回到色阶；不是整十时落在最近的一格", () => {
+    show({ ...capture, locked: true, opacity: 34 });
+    act(() => icon("原始大小（100%）").focus());
+    press("ArrowUp");
+    expect(document.activeElement).toBe(cell(30));
   });
 });
 
@@ -336,15 +426,71 @@ describe("菜单窗口", () => {
     expect(screen.queryByRole("menu", { name: "钉图菜单" })).toBeNull();
   });
 
-  it("选中一项：把动作连同这次菜单的编号交给应用壳，不再另外关闭", async () => {
+  it("选中列表里的一项：把动作连同这次菜单的编号交给应用壳，不再另外关闭", async () => {
     render(<DesktopMenuView />);
     await settle();
     act(() => ipc.next!(open(4)));
-    fireEvent.click(await screen.findByRole("menuitem", { name: /水平翻转/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "复制" }));
     await settle();
-    expect(ipc.action).toHaveBeenCalledWith("P1", "flipH", 4);
+    expect(ipc.action).toHaveBeenCalledWith("P1", "copy", 4);
     expect(ipc.close).not.toHaveBeenCalled();
     expect(screen.queryByRole("menu", { name: "钉图菜单" })).toBeNull();
+  });
+
+  it("顶部凹槽里的动作连着做，菜单一直开着；之后 Esc 照常关一次", async () => {
+    render(<DesktopMenuView />);
+    await settle();
+    act(() => ipc.next!(open(12)));
+    const flip = await screen.findByRole("menuitem", { name: "水平翻转" });
+    fireEvent.click(flip);
+    await settle();
+    fireEvent.click(flip);
+    await settle();
+    fireEvent.click(screen.getByRole("menuitem", { name: "顺时针旋转 90°" }));
+    await settle();
+    fireEvent.click(screen.getByRole("menuitemradio", { name: "40%" }));
+    await settle();
+    expect(ipc.action.mock.calls).toEqual([
+      ["P1", "flipH", 12],
+      ["P1", "flipH", 12],
+      ["P1", "rotateCw", 12],
+      ["P1", "opacity:40", 12],
+    ]);
+    expect(ipc.close).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole("menu", { name: "钉图菜单" }), { key: "Escape" });
+    await settle();
+    expect(ipc.close.mock.calls).toEqual([[12]]);
+    expect(screen.queryByRole("menu", { name: "钉图菜单" })).toBeNull();
+  });
+
+  it("透明度还在改时关菜单：先改完最后一档，再收起菜单窗口", async () => {
+    render(<DesktopMenuView />);
+    await settle();
+    let finish!: (notice: PinNotice | null) => void;
+    ipc.action.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+    act(() => ipc.next!(open(13)));
+    for (const name of ["60%", "50%", "40%"]) fireEvent.click(await screen.findByRole("menuitemradio", { name }));
+    expect(ipc.action.mock.calls.map(([, action]) => action)).toEqual(["opacity:60"]);
+    fireEvent.keyDown(screen.getByRole("menu", { name: "钉图菜单" }), { key: "Escape" });
+    await settle();
+    expect(screen.queryByRole("menu", { name: "钉图菜单" })).toBeNull();
+    expect(ipc.close).not.toHaveBeenCalled();
+    finish(null);
+    await settle();
+    expect(ipc.action.mock.calls.map(([, action]) => action)).toEqual(["opacity:60", "opacity:40"]);
+    expect(ipc.close.mock.calls).toEqual([[13]]);
+    expect(ipc.close.mock.invocationCallOrder[0]).toBeGreaterThan(ipc.action.mock.invocationCallOrder[1]!);
+  });
+
+  it("指针从列表移进凹槽，列表里那一行不再高亮", async () => {
+    render(<DesktopMenuView />);
+    await settle();
+    act(() => ipc.next!(open(14)));
+    const row = await screen.findByRole("menuitem", { name: "原始大小（100%）" });
+    fireEvent.pointerMove(row, { pointerType: "mouse" });
+    expect(row.hasAttribute("data-k-hover")).toBe(true);
+    fireEvent.pointerMove(screen.getByRole("menuitemradio", { name: "40%" }), { pointerType: "mouse" });
+    expect(row.hasAttribute("data-k-hover")).toBe(false);
   });
 
   it("做完一项后按界面语言写好提示，交回钉图显示", async () => {
@@ -352,7 +498,7 @@ describe("菜单窗口", () => {
     await settle();
     ipc.action.mockResolvedValueOnce({ kind: "copied" });
     act(() => ipc.next!(open(6)));
-    fireEvent.click(await screen.findByRole("menuitem", { name: /水平翻转/ }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "复制" }));
     await settle();
     expect(ipc.notice).toHaveBeenCalledWith("P1", "已复制");
 
@@ -404,77 +550,6 @@ describe("菜单窗口", () => {
     });
     expect(ipc.close).toHaveBeenLastCalledWith(7);
     expect(ipc.close).toHaveBeenCalledTimes(3);
-  });
-
-  it("悬停在带子菜单的项上：展开子菜单，主菜单不关（#309）", async () => {
-    render(<DesktopMenuView />);
-    await settle();
-    act(() => ipc.next!(open(10, reference)));
-    for (const name of [/透明度/]) {
-      const trigger = await screen.findByRole("menuitem", { name });
-      fireEvent.pointerEnter(trigger, { pointerType: "mouse" });
-      fireEvent.mouseEnter(trigger);
-      fireEvent.pointerMove(trigger, { pointerType: "mouse" });
-      fireEvent.mouseMove(trigger);
-      await act(async () => {
-        await new Promise((r) => setTimeout(r, 200));
-      });
-      await settle();
-      expect(screen.queryByRole("menu", { name: "钉图菜单" })).toBeTruthy();
-      expect(ipc.close).not.toHaveBeenCalled();
-    }
-    expect(await screen.findByRole("menuitemradio", { name: "40%" })).toBeTruthy();
-  });
-
-  it("从触发项移进子菜单再选一档：子菜单与主菜单都不收（#309）", async () => {
-    // 触发项在左，子菜单贴在它右边；jsdom 没有布局，按真实摆放给出矩形，让悬停的安全区按几何判断。
-    const rect = (x: number, y: number, w: number, h: number) => DOMRect.fromRect({ x, y, width: w, height: h });
-    const boxes = new Map<Element, DOMRect>();
-    const spy = vi.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
-      for (const [el, box] of boxes)
-        if (el === this || (el.parentElement === this && this.classList.contains("k-positioner"))) return box;
-      return rect(0, 0, 0, 0);
-    });
-    try {
-      render(<DesktopMenuView />);
-      await settle();
-      act(() => ipc.next!(open(11, reference)));
-      const trigger = await screen.findByRole("menuitem", { name: /透明度/ });
-      boxes.set(trigger, rect(0, 100, 200, 30));
-      const wait = (ms: number) =>
-        act(async () => {
-          await new Promise((r) => setTimeout(r, ms));
-        });
-      const at = (x: number, y: number) => ({ clientX: x, clientY: y, pointerType: "mouse" as const });
-      fireEvent.pointerEnter(trigger, at(100, 115));
-      fireEvent.mouseEnter(trigger, at(100, 115));
-      fireEvent.pointerMove(trigger, at(150, 115));
-      fireEvent.mouseMove(trigger, at(150, 115));
-      await wait(150);
-      const sub = await screen.findByRole("menu", { name: /^透明度/ });
-      boxes.set(sub, rect(202, 100, 120, 300));
-      const backdrop = document.querySelector(".desktop-menu-backdrop")!;
-      fireEvent.pointerLeave(trigger, { ...at(201, 116), relatedTarget: backdrop });
-      fireEvent.mouseLeave(trigger, { ...at(201, 116), relatedTarget: backdrop });
-      fireEvent.mouseMove(backdrop, at(202, 118));
-      const item = within(sub).getByRole("menuitemradio", { name: "40%" });
-      boxes.set(item, rect(202, 250, 120, 28));
-      for (const target of [sub, item]) {
-        fireEvent.pointerEnter(target, at(220, 260));
-        fireEvent.mouseEnter(target, at(220, 260));
-        fireEvent.pointerMove(target, at(220, 262));
-        fireEvent.mouseMove(target, at(220, 262));
-      }
-      await wait(300);
-      expect(screen.getByRole("menu", { name: "钉图菜单" })).toBeTruthy();
-      expect(screen.getByRole("menu", { name: /^透明度/ })).toBeTruthy();
-      fireEvent.click(within(sub).getByRole("menuitemradio", { name: "40%" }));
-      await settle();
-      expect(ipc.action).toHaveBeenCalledWith("P2", "opacity:40", 11);
-      expect(ipc.close).not.toHaveBeenCalled();
-    } finally {
-      spy.mockRestore();
-    }
   });
 
   it("又右键了别的钉图：换成新的菜单", async () => {

@@ -1,6 +1,6 @@
-/* 参考组侧栏（#592，design/ui-system/interaction-flows.md“参考组”）：顶上桌面上那组的活动卡片，下面收藏、最近、
-   更早三段的切换列表。列表的行、托盘、选中的短条照左栏图库（window-frame-and-sidebar.md“三种行”）；
-   活动卡片直接落在侧栏的纸上，不另画框或垫底：和下面的列表隔一道线，卡片里已关闭的成员也只隔一道线。
+/* 参考组侧栏，一页一组（design/ui-system/interaction-flows/reference-groups.md）：组名是页标题，下面是桌面上那组的图。
+   横向只有一条标尺：文字、图、按钮都从 16 起、到右边 16 止（右边正好让出滑块的命中区）；沙色托盘从 8 起、
+   内边距 8，里面的图因此落在同一条线上。白纸上的图在桌面上，托盘里的不在，图上不加圆点、虚线框与角标。
    字号只用 13 / 12；圆角、高度、时长、曲线都取 tokens.css 的变量。 */
 
 /* 改名（GroupNameForm）：字段名与关闭按钮一行，输入框与“保存”同高 32 并排、间距 8。 */
@@ -22,111 +22,583 @@
   flex: none;
 }
 
-/* 侧栏标题行：“新参考组”贴着右边的收起按钮。 */
-.pane-head > .desk-new-group {
-  margin-left: auto;
-}
-
 /* 整栏没读出来时，原因与空状态的说明同一左边（`.k-empty.is-list` 自带 2）。 */
 .reference-groups .side-scroll:has(> .k-retry) {
   padding-left: 10px;
 }
 
-/* ---- 活动卡片 ---- */
+/* ---- 标题行 ---- */
 
-/* 固定在切换列表上面的一段：换组、点列表时它不随列表滚走，下面用一道线与列表分开。 */
-.desk-active-slot {
-  flex: none;
-  padding: 8px;
-  border-bottom: 1px solid var(--line);
-}
-/* 空桌的一句话与面板标题、活动卡片的内容同一左边（空状态自带 2 px） */
-.desk-active-slot.is-empty {
-  padding: 12px 14px;
-}
-
-/* 没有自己的框和底，8 px 内边距给滚动区的命中区留位；卡片内宽决定缩略图几列与“移出已关闭”是否只留图标。 */
-.desk-active-card {
-  container: desk-card / inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  padding: 8px;
-}
-.desk-active-card .group-name-form {
-  padding: 0;
-}
-.desk-card-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  min-height: var(--h-sm);
-}
-/* 有钉图在桌面上是实心点；全部已关闭或空组是空心圈。 */
-.desk-card-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  margin: 0 2px 0 4px;
-  border-radius: var(--r-pill);
-  background: var(--accent);
-}
-.desk-card-dot.is-idle {
-  background: transparent;
-  box-shadow: inset 0 0 0 1.5px var(--ink-3);
-}
-/* 卡头一行：状态点、名称、收藏、⋯ 在同一条中线上；张数看下面的缩略图与区头，不另写读数。 */
-.desk-card-name {
+/* 组名就是页标题，也是换组的入口：悬停出浅底，箭头在浮层开着时转过去。左边负 2 让字与下面的图同在 16。 */
+.desk-heading {
   display: flex;
   flex: 1;
   min-width: 0;
-  color: var(--ink);
-  font-size: 13px;
+}
+.pane-head .desk-heading {
+  padding-left: 0;
+}
+.desk-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  height: var(--h);
+  margin-left: -2px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  transition: background var(--t-fast);
+}
+.desk-title:is(:hover, [data-popup-open]) {
+  background: var(--hover);
+}
+.desk-title:active {
+  background: var(--press);
+}
+.desk-title-chevron {
+  flex: none;
+  color: var(--ink-3);
+  transition: rotate var(--t) var(--ease);
+}
+.desk-title[data-popup-open] .desk-title-chevron {
+  rotate: 180deg;
+}
+
+/* 标题下面一行：日期（跨多天时点它按天分开）在左，⋯ 在右。整页的日期只在这里写一次。 */
+.desk-line {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: var(--h-xs);
+  margin-top: -10px;
+  padding: 0 16px;
+}
+.desk-span {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-size: 12px;
   line-height: 20px;
-  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
-.desk-card-star.is-on {
-  color: var(--accent-strong);
+.desk-span > svg {
+  flex: none;
+  color: var(--ink-3);
+  transition: translate var(--t-fast) var(--ease);
 }
-/* 收藏了：星填实，不只靠颜色认出来（图标不用 variant，design/ui-system/icons.md）。 */
-.desk-card-star.is-on svg path {
-  fill: currentColor;
+button.desk-span:hover {
+  color: var(--ink);
 }
-.desk-card-problem {
+button.desk-span:hover > svg {
+  translate: 2px 0;
+}
+/* 图标离按钮边 4，三个点自己再空 1：往右挪 5，点的右端与下面的图对齐。这一行在滚动区上面，不碰滑块。 */
+.desk-line > .desk-more {
+  margin-right: -5px;
+}
+
+/* 改名时表单占标题与日期两行的位置（56 + 14），下面的图不动。 */
+.desk-rename {
+  flex: none;
+  box-sizing: border-box;
+  min-height: calc(var(--page-topbar-h) + 14px);
+  padding: 8px 14px 0;
+}
+
+/* 按天分开：返回与标题 */
+.desk-back-head {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  min-width: 0;
+}
+/* 箭头与下面的日期、图同一左边；右边空 6，焦点环（2 + 2）不压到标题 */
+.desk-back {
+  flex: none;
+  margin: 0 6px 0 -4px;
+}
+.desk-back-head > .desk-back + .k-title {
+  padding-left: 0;
+}
+
+/* ---- 滚动的正文 ---- */
+
+.desk-scroll-area {
+  flex: 1;
+  margin-top: 10px;
+}
+/* 自成一层：两块的头叠在图上面，但不盖住滑块。底边的留白写成内容，不写成内边距，贴底的头才贴得到底。 */
+.desk-scroll {
+  isolation: isolate;
+  overflow-y: auto;
+}
+.desk-scroll::after {
+  content: "";
+  display: block;
+  height: 12px;
+}
+.desk-page-note {
+  padding: 2px 14px;
+}
+.desk-page-problem {
   display: flex;
   gap: 6px;
   margin: 0;
+  padding: 0 2px;
   color: var(--warn);
   font-size: 12px;
   line-height: 18px;
   overflow-wrap: anywhere;
 }
-/* 成员很多时在卡片里滚，给下面的切换列表留出大半高度。 */
-.desk-card-body {
+
+/* 每块的头都留得住：滚过去贴在顶上，还没滚到时贴在底边。“全部钉上”因此一直在。 */
+.desk-stick {
+  position: sticky;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  padding: 0 16px;
+  background: var(--surface);
+}
+.desk-shelf-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 32px;
+}
+.desk-shelf-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  color: var(--ink);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 600;
+}
+.desk-shelf-count {
+  color: var(--ink-2);
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+/* 头上的字按钮（排布、移到新参考组）：字的右端与图对齐，再往右就是滑块的命中区，所以不出悬停底，只加深字色。 */
+.k-btn.desk-shelf-act {
+  --k-face-hover: transparent;
+  --k-face-press: transparent;
+  flex: none;
+  padding: 0 0 0 6px;
+}
+
+/* 桌面上的：直接放在纸上，带一点很浅的投影 */
+.desk-sheet {
+  padding: 0 16px 20px;
+}
+.desk-sheet .desk-picture {
+  box-shadow:
+    0 0 0 0.5px var(--sheet-edge),
+    0 1px 2px color-mix(in srgb, var(--contact) 14%, transparent),
+    0 8px 16px -8px color-mix(in srgb, var(--contact) 34%, transparent);
+}
+
+/* 不在桌面上的：沙色托盘。头与身是一整块，上面两角在头上、下面两角在身上。 */
+.desk-stick.is-tray {
+  padding: 0 8px;
+}
+.desk-stick.is-tray > .desk-shelf-head {
+  height: 44px;
+  padding: 0 8px;
+  border-radius: var(--r-group) var(--r-group) 0 0;
+  background: var(--paper-1);
+}
+.desk-tray {
+  margin: 0 8px;
+  padding: 0 8px 8px;
+  border-radius: 0 0 var(--r-group) var(--r-group);
+  background: var(--paper-1);
+}
+
+/* 全部钉上：沙色上的一枚纸面小方钮，和周围的纸是同一种料，靠边线与浮起认出能点。
+   整组都不在桌面上时换成实底（.is-primary），是这一页唯一的主要动作。 */
+.desk-repin-all {
+  flex: none;
+  width: var(--h-sm);
+  padding: 0;
+}
+.desk-repin-all:has(> svg:first-child) {
+  padding: 0;
+}
+
+/* ---- 图 ---- */
+
+/* 位置与大小由 plateRows.ts 算好写在每一格上：整张图按原比例排成齐边的几行，不裁切。 */
+.desk-plates {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.desk-plate {
+  position: absolute;
+}
+.desk-plate-body {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--r-group) - 8px);
+  background: transparent;
+  /* 键盘走到被贴住的头盖住的图时，让它露出来 */
+  scroll-margin-block: 52px;
+}
+/* 正文会滚动，外圈的焦点环会被裁掉：画在里面。 */
+.desk-plate-body:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+.desk-picture {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: calc(var(--r-group) - 8px);
+  overflow: hidden;
+  background: var(--card);
+}
+.desk-picture > img {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: contain;
+}
+/* 封印、缺图：小圆锁或警示图标放在正中，都不出图。 */
+.desk-picture:is(.is-sealed, .is-missing) {
+  display: grid;
+  place-items: center;
+}
+.desk-picture.is-sealed {
+  background: var(--veil);
+}
+.desk-picture.is-missing {
+  background: repeating-linear-gradient(135deg, var(--card) 0 5px, var(--surface-2) 5px 10px);
+  color: var(--warn);
+}
+.desk-picture > .k-warn-icon {
+  margin: 0;
+}
+/* 不在桌面上的图淡一些、褪一点色；停上去或键盘走到时恢复，预告点了就钉住。
+   整组都不在时没有鲜亮的图作对比，少褪一点，留住画面。 */
+.desk-tray .desk-picture > img {
+  opacity: 0.66;
+  filter: saturate(0.6);
+  transition:
+    opacity var(--t),
+    filter var(--t);
+}
+.desk-tray.is-only .desk-picture > img {
+  opacity: 0.84;
+  filter: saturate(0.78);
+}
+.desk-tray .desk-plate:is(:hover, :has(:focus-visible)) .desk-picture > img {
+  opacity: 1;
+  filter: none;
+}
+/* 移出（右上）与图钉（左下，只是预告，点整张图就钉住）：24 的玻璃小圆片，停上去或键盘走到时才出现。 */
+.desk-plate-badge {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  width: var(--h-xs);
+  height: var(--h-xs);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--glass-bg);
+  color: var(--ink);
+  opacity: 0;
+  transition:
+    opacity var(--t-fast),
+    background var(--t-fast),
+    color var(--t-fast);
+}
+.desk-plate-badge.is-pin {
+  bottom: 4px;
+  left: 4px;
+  pointer-events: none;
+}
+.desk-plate-badge.is-remove {
+  top: 4px;
+  right: 4px;
+}
+.desk-plate:is(:hover, :has(:focus-visible)) .desk-plate-badge {
+  opacity: 1;
+}
+.desk-plate-badge.is-remove:hover {
+  background: var(--danger-solid);
+  color: var(--on-solid);
+}
+.desk-plate-badge.is-remove:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+@media (hover: none) {
+  .desk-plate-badge {
+    opacity: 1;
+  }
+}
+
+/* ---- 按天分开 ---- */
+
+.desk-day + .desk-day {
+  margin-top: 16px;
+}
+/* 英文在最窄的侧栏里一行放不下时，按钮换到下一行、仍靠右，段名不截断。 */
+.desk-day .desk-shelf-head {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+.desk-day .desk-shelf-act {
+  margin-left: auto;
+}
+.desk-day-plates {
+  margin: 0 16px;
+  transition: opacity var(--t);
+}
+/* 停在一天的“移到新参考组”上：别的几天是留下的，变淡。 */
+.desk-scroll:has(.desk-shelf-act:is(:hover, :focus-visible))
+  > .desk-day:not(:has(.desk-shelf-act:is(:hover, :focus-visible)))
+  .desk-day-plates {
+  opacity: 0.28;
+}
+
+/* ---- 名单：换组的浮层与空桌面 ---- */
+
+.desk-scroll.is-home {
+  padding: 18px 8px 0;
+}
+/* 一组都没有时没有名单行的内边距，文字自己让到 16（空状态自带 2）。 */
+.desk-scroll.is-home.is-none {
+  padding-inline: 14px;
+}
+.desk-switcher {
+  width: min(264px, var(--available-width));
+}
+.desk-switcher > .k-sep {
+  margin: 6px 8px;
+}
+.desk-switcher-list {
+  overflow-y: auto;
+}
+.k-row.desk-switcher-import {
+  flex: none;
+  height: 32px;
+  gap: 10px;
+}
+/* 图标在封面那一列的正中，字与上面的组名同一左边 */
+.desk-switcher-import > .k-row-icon {
+  width: 32px;
+}
+.k-row.desk-switcher-import:hover {
+  background: var(--hover);
+}
+.desk-group-list {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  min-width: 0;
-  max-height: min(256px, 40vh);
-  /* 2 px 内边距加等量负外边距：按钮的焦点环画在外面也不被滚动区裁掉，内容仍与卡片边对齐。 */
-  margin: -2px;
-  padding: 2px;
-  overflow-y: auto;
 }
-/* 成员区在滚动区里（src/ui/ScrollArea.tsx，lane="menu"）：命中区伸进卡片 8 px 的内边距，溢出时右内边距加到 10，
-   内容离命中区的外缘 16 px，缩略图角上的按钮不落在它下面。功能层的 padding 简写盖过菜单道，这里补回。 */
-.desk-card-body-area {
-  --k-bar-reach: 8px;
+/* 段距只由名单的 gap 定（设置页有一条不限范围的 section + section） */
+.desk-group-section {
+  margin: 0;
 }
-.k-scroll[data-overflow] > .desk-card-body {
-  padding-right: calc(var(--k-bar-hit) - var(--k-bar-reach) + 2px);
+.desk-group-section-title {
+  margin: 0;
+  padding: 0 8px;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 24px;
+  font-weight: 400;
 }
-/* 成员区放不下时整体竖着滚，里面的块保持原高；不然弹性布局先压矮它们，“全部钉上”会被挤成一条。 */
-.desk-card-body > * {
+.desk-group-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.desk-group-older {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  width: 100%;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-xs);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+.desk-group-older:hover {
+  color: var(--ink);
+}
+.desk-group-older > svg {
+  color: var(--ink-3);
+  transition: rotate var(--t-slow) var(--spring);
+}
+.desk-group-older[aria-expanded="true"] > svg {
+  rotate: 90deg;
+}
+.desk-group-older-count {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+.desk-group.is-renaming {
+  padding: 6px 8px;
+}
+.desk-group-row {
+  position: relative;
+}
+.k-row.desk-group-head {
+  height: 44px;
+  gap: 10px;
+  line-height: 20px;
+}
+/* 选中的短条照侧栏的行：3 × 14，放在行的正中 */
+.k-row.desk-group-head[aria-current]::after {
+  top: 15px;
+  bottom: 15px;
+}
+.desk-group-head:focus-visible,
+.desk-group-older:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+.desk-cover {
   flex: none;
+  position: relative;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-xs);
+  overflow: hidden;
 }
+.desk-cover.is-blank {
+  display: grid;
+  place-items: center;
+  background: var(--paper-1);
+  color: var(--ink-3);
+}
+.desk-cover > .k-warn-icon {
+  margin: 0;
+  color: var(--warn);
+}
+/* 封面是方的：铺满，不留边 */
+.desk-cover .desk-picture {
+  border-radius: 0;
+}
+.desk-cover .desk-picture > img {
+  object-fit: cover;
+}
+.desk-group-text {
+  display: flex;
+  flex: 1;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+.desk-group-meta {
+  display: inline-flex;
+  flex: none;
+  gap: 8px;
+  white-space: nowrap;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+/* ⋯ 浮在张数的位置上：停上去、键盘走到或菜单开着时张数让出来，不另占一列（同图库行的 .lib-more）。 */
+.desk-group-more {
+  position: absolute;
+  top: calc(50% - var(--h-xs) / 2);
+  right: 2px;
+  opacity: 0;
+  transition: opacity var(--t-fast);
+}
+.desk-group-head .sidebar-count {
+  transition: opacity var(--t-fast);
+}
+.desk-group-row:is(:hover, :has(:focus-visible), :has(.desk-group-more[data-popup-open])) .desk-group-more {
+  opacity: 1;
+}
+.desk-group-row:is(:hover, :has(:focus-visible), :has(.desk-group-more[data-popup-open])) .sidebar-count {
+  opacity: 0;
+}
+/* 读不懂的参考组：警示图标占封面的位置，原因写在行下面，与名字对齐。 */
+.desk-group-head:not(button) {
+  cursor: default;
+}
+.desk-group-problem {
+  margin: 0;
+  padding: 0 8px 6px 50px;
+  color: var(--warn);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* 桌面空着：名单就是正文，封面 56，名字下面写日期与张数 */
+.desk-group-list.is-home {
+  gap: 16px;
+}
+.is-home .k-row.desk-group-head {
+  height: 72px;
+  gap: 12px;
+}
+.is-home .desk-cover {
+  width: 56px;
+  height: 56px;
+  border-radius: calc(var(--r-group) - 8px);
+}
+.is-home .desk-group-text {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+  font-weight: 500;
+}
+/* ⋯ 出现时才给它让出 24；平时整行都给名字，侧栏收到最窄也写得下。 */
+.is-home .desk-group-row:is(:hover, :has(:focus-visible), :has(.desk-group-more[data-popup-open])) .desk-group-text {
+  padding-right: 24px;
+}
+.is-home .desk-group-meta {
+  overflow: hidden;
+}
+.is-home .desk-group-problem {
+  padding-left: 76px;
+}
+
+/* ---- 排布 ---- */
 
 /* 排布浮层只画窗口轮廓。两侧按钮的悬停和键盘焦点只换预览。 */
 .desk-layout {
@@ -189,378 +661,9 @@
   }
 }
 
-/* ---- 缩略图 ---- */
-
-/* 卡片宽时四列，窄窗（卡片内宽不到 196）三列；格子是中性灰 --card，不染米黄或夜紫。 */
-.desk-group-tiles {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 6px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-@container desk-card (max-width: 196px) {
-  .desk-group-tiles {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-.desk-group-tile {
-  position: relative;
-  min-width: 0;
-}
-.desk-group-tile-body {
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-xs);
-  background: transparent;
-}
-/* 卡片里会滚动，外圈的焦点环会被裁掉：画在里面。 */
-.desk-group-tile-body:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
-}
-.desk-group-thumb {
-  display: grid;
-  place-items: center;
-  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
-  box-sizing: border-box;
-  width: 100%;
-  aspect-ratio: 1;
-  border: 1px solid transparent;
-  border-radius: var(--r-xs);
-  overflow: hidden;
-  background: var(--card);
-  transition:
-    opacity var(--t-fast),
-    filter var(--t-fast),
-    border-color var(--t-fast);
-}
-.desk-group-thumb img {
-  width: 100%;
-  height: 100%;
-  display: block;
-  object-fit: cover;
-}
-/* 封印、缺图：小圆锁或警示图标放在正中。 */
-.desk-group-thumb.is-sealed {
-  background: var(--veil);
-}
-.desk-group-thumb.is-missing {
-  background: repeating-linear-gradient(135deg, var(--card) 0 5px, var(--surface-2) 5px 10px);
-  color: var(--warn);
-}
-.desk-group-thumb > .k-warn-icon {
-  margin: 0;
-}
-.desk-group-tile-body:hover .desk-group-thumb {
-  border-color: var(--line-2);
-}
-/* 已关闭（visual-and-motion.md“已关闭的缩略图”）：淡一些、去掉大半饱和度、虚线框；悬停回到全彩实线，预告点了就钉住。 */
-.desk-group-tile.is-unpinned .desk-group-thumb {
-  opacity: 0.62;
-  filter: saturate(0.35);
-  border: 1px dashed var(--line-2);
-}
-.desk-group-tile.is-unpinned .desk-group-tile-body:hover .desk-group-thumb {
-  opacity: 1;
-  filter: none;
-  border-style: solid;
-  border-color: var(--accent);
-}
-/* 移出：24 × 24 的按钮贴在卡内右上角，不压相邻的格子；看得见的是 2 px 内缩的 18 px 小圆盘，悬停或键盘走到时出现。 */
-.desk-group-tile-remove {
-  position: absolute;
-  top: 0;
-  right: 0;
-  display: grid;
-  place-items: start end;
-  width: var(--h-xs);
-  height: var(--h-xs);
-  padding: 2px;
-  border: 0;
-  /* 小格子里移出按钮会盖到图心。只让右上角的扇形接住移出，其余留给缩略图。 */
-  border-radius: 0 var(--r-xs) 0 100%;
-  background: transparent;
-}
-.desk-group-tile-remove-dot {
-  pointer-events: none;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--r-pill);
-  background: var(--scrim-label);
-  color: var(--on-solid);
-  opacity: 0;
-  transition:
-    opacity var(--t-fast),
-    background var(--t-fast);
-}
-.desk-group-tile:hover .desk-group-tile-remove-dot,
-.desk-group-tile-remove:focus-visible .desk-group-tile-remove-dot {
-  opacity: 1;
-}
-.desk-group-tile-remove:hover .desk-group-tile-remove-dot {
-  background: var(--danger-solid);
-}
-.desk-group-tile-remove:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
-}
-
-/* 成员跨几天时按添加日期分段；英文的“移到新参考组”放不下就换到下一行，不撑出横向滚动。 */
-.desk-group-day + .desk-group-day {
-  margin-top: 8px;
-}
-.desk-group-day-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 2px 8px;
-  min-height: var(--h-xs);
-  margin: 0 0 4px;
-  color: var(--ink-2);
-  font-size: 12px;
-  line-height: 18px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-.desk-group-day-head h4 {
-  margin: 0;
-  font: inherit;
-}
-/* 字的右端与缩略图右边对齐，按钮只伸进滚动区的 2 px 内边距（.desk-card-body），再多就撑出横向滚动条。 */
-.desk-group-split {
-  margin-right: -2px;
-  padding-right: 4px;
-}
-
-/* ---- 已关闭 ---- */
-
-/* 全部已关闭时顶上的“全部钉上”：整宽的主按钮，本屏唯一的实底。 */
-.desk-repin-all {
-  width: 100%;
-}
-/* 一行区头加成员，不套凹槽；上面有钉着的成员时用一道线隔开。 */
-.desk-shelf {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.desk-card-pinned + .desk-shelf {
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-}
-/* 区头 24 高：左边折叠（或静态的“已关闭 N”），右边动作组；两者是兄弟，不嵌套按钮。 */
-.desk-shelf-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  min-height: var(--h-xs);
-}
-.desk-shelf-toggle,
-.desk-shelf-title {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  height: var(--h-xs);
-  padding: 0 6px 0 0;
-  border: 0;
-  border-radius: var(--r-xs);
-  background: transparent;
-  color: var(--ink-2);
-  font-size: 12px;
-}
-.desk-shelf-title {
-  padding-left: 2px;
-}
-.desk-shelf-toggle:hover {
-  background: var(--hover);
-  color: var(--ink);
-}
-.desk-shelf-toggle:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
-}
-.desk-shelf-toggle[aria-expanded="true"] .desk-groups-chevron {
-  rotate: 90deg;
-}
-.desk-shelf-count {
-  margin-left: 2px;
-  font-variant-numeric: tabular-nums;
-}
-/* 全部钉上｜移出已关闭：两个 24 px 图标按钮，中间 4 + 1 px 竖线 + 4 隔开，恢复在左、清理在右。 */
-.desk-shelf-actions {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 4px;
-}
-.desk-shelf-divider {
-  width: 1px;
-  height: 12px;
-  background: var(--line-2);
-}
-/* 全部已关闭时区头右边的“移出已关闭”：卡片宽时只写字，窄窗只留图标（名称在无障碍名称与悬停提示里）。 */
-.desk-prune > svg {
-  display: none;
-}
-@container desk-card (max-width: 176px) {
-  .desk-shelf-head {
-    gap: 4px;
-  }
-  .desk-shelf-toggle {
-    padding-right: 4px;
-  }
-  .desk-prune {
-    width: var(--h-xs);
-    padding: 0;
-  }
-  .desk-prune > svg {
-    display: block;
-  }
-  .desk-prune > .k-label {
-    display: none;
-  }
-}
-
-/* ---- 切换列表 ---- */
-
-/* 段与段之间空 10，不画分界线（同图库与图库之间）。 */
-.desk-groups-section + .desk-groups-section {
-  margin-top: 10px;
-}
-.desk-groups-head {
-  margin: 0;
-  font: inherit;
-}
-/* 段标题 = 图库行：30 高、13 px 加粗墨色，前面 18 px 宽的展开箭头，张数 12 px 成一列。 */
-.desk-groups-toggle {
-  display: flex;
-  align-items: center;
-  gap: 0;
-  width: 100%;
-  height: 30px;
-  /* 右边 12 = 托盘内边距 4 + 行的内边距 8：段的张数与托盘里各行的张数成一列。 */
-  padding: 0 12px 0 0;
-  border: 0;
-  border-radius: var(--r-s);
-  background: transparent;
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 20px;
-  font-weight: 600;
-  text-align: left;
-  transition: background var(--t-fast);
-}
-.desk-groups-toggle:hover {
-  background: var(--hover);
-}
-.desk-groups-toggle:active {
-  background: var(--row-press);
-}
-.desk-groups-toggle:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
-}
-.desk-groups-chevron {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 18px;
-  color: var(--ink-3);
-  transition: rotate var(--t-slow) var(--spring);
-}
-.desk-groups-toggle[aria-expanded="true"] .desk-groups-chevron {
-  rotate: 90deg;
-}
-.desk-groups-toggle .sidebar-label {
-  flex: 1;
-  min-width: 0;
-  padding-left: 8px;
-  letter-spacing: 0.02em;
-}
-.desk-groups-toggle .sidebar-count {
-  color: var(--ink-2);
-  font-size: 12px;
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
-
-/* 托盘（#608 甲）：很浅的凹槽，内边距 4，离标题行 2；同心圆角：行的 --r-s（8）+ 内边距 4 = --r（12），同图库托盘。 */
-.desk-groups-tray {
-  margin-top: 2px;
-  padding: 4px;
-  border-radius: var(--r);
-  background: var(--lib-tray);
-  box-shadow: var(--lib-tray-edge);
-}
-.desk-groups-list {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-.desk-group {
-  min-width: 0;
-}
-.desk-group .group-name-form {
-  padding: 4px;
-}
-/* ⋯ 浮在张数的位置上：悬停、键盘走到或菜单开着时张数让出来，不另占一列（同图库行的 .lib-more）。 */
-.desk-group-row {
-  position: relative;
-}
-.desk-group-head .sidebar-count {
-  transition: opacity var(--t-fast);
-}
-.desk-group-more {
-  position: absolute;
-  top: 3px;
-  right: 3px;
-  width: var(--h-xs);
-  height: var(--h-xs);
-  border-radius: var(--r-xs);
-  opacity: 0;
-  transition: opacity var(--t-fast);
-}
-.desk-group-row:is(:hover, :has(:focus-visible), :has(.desk-group-more[data-popup-open])) .desk-group-more {
-  opacity: 1;
-}
-.desk-group-row:is(:hover, :has(:focus-visible), :has(.desk-group-more[data-popup-open])) .sidebar-count {
-  opacity: 0;
-}
-.desk-group-head:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
-}
-/* 读不懂的参考组：行里是警示图标，原因写在行下面，与名字对齐。 */
-.desk-group-head:not(button) {
-  cursor: default;
-}
-.desk-group-head:not(button) .k-row-icon {
-  color: var(--warn);
-}
-.desk-group-problem {
-  margin: 0;
-  padding: 0 8px 6px 31px;
-  color: var(--warn);
-  font-size: 12px;
-  line-height: 18px;
-  overflow-wrap: anywhere;
-}
-/* 小圆点不跟全局的超椭圆走（tokens.css），保持正圆。 */
+/* 小圆片不跟全局的超椭圆走（tokens.css），保持正圆。 */
 @supports (corner-shape: superellipse(1.25)) {
-  .desk-card-dot,
-  .desk-group-tile-remove-dot {
+  .desk-plate-badge {
     corner-shape: round;
   }
 }

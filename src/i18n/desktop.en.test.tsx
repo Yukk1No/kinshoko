@@ -191,8 +191,7 @@ describe("英文界面：桌面", () => {
     cleanup();
     expectNoChinese(pinMenu(pin({ veiled: false })));
     expect(screen.getAllByRole("note").map((note) => note.textContent)).toEqual([
-      "Can't copy this image in Safe mode",
-      "Can't open this image in Safe mode",
+      "Can't copy or open this image in Safe mode",
     ]);
     cleanup();
     expectNoChinese(pinMenu(pin({ confirmReveal: true })));
@@ -266,36 +265,45 @@ describe("英文界面：桌面", () => {
     expectNoChinese(document.body);
   });
 
-  it("参考组：卡片、成员、更多操作与删除可撤销", async () => {
-    ipc.lists.mockResolvedValue({ onDesk: "g1", favorites: [], recent: [summary], older: [] });
-    ipc.group.mockResolvedValue(view);
+  it("参考组：两块成员、换组的名单、按天分开、更多操作与删除可撤销", async () => {
+    const other = { ...summary, id: "g2", name: "" };
+    ipc.lists.mockResolvedValue({ onDesk: "g1", favorites: [], recent: [summary, other], older: [] });
+    const dated = structuredClone(view);
+    dated.group.members[0]!.addedAt = NOON - 86_400_000;
+    dated.group.members[1]!.addedAt = NOON;
+    ipc.group.mockResolvedValue(dated);
     render(
       <SaveDestinationProvider safe>
-        <ReferenceGroups />
+        <ReferenceGroups collapse={null} />
       </SaveDestinationProvider>,
     );
     await settle();
     expectNoChinese(document.body, data);
 
-    // 桌面上那组在顶上的活动卡片里（#592）；已关闭的在下面一区，区头有全部钉上与移出已关闭。
     expect(screen.getByRole("group", { name: /members/i })).toBeTruthy();
-    expect(screen.getByRole("button", { name: /^Recent\s*\d+$/ })).toBeTruthy();
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
+      "On desktop1",
+      "Off desktop1",
+    ]);
     expect(screen.getByRole("button", { name: "Pin all" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Remove closed" })).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "1 closed" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Split by day: Oct 9\s–\s10$/ }));
+    await settle();
+    expect(screen.getByRole("button", { name: "Move to new group" })).toBeTruthy();
     expectNoChinese(document.body, data);
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
 
-    fireEvent.click(screen.getAllByRole("button", { name: /More actions/ })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "头发参考" }));
+    expect(await screen.findByRole("button", { name: /^Untitled [A-Z][a-z]{2} / })).toBeTruthy();
+    expectNoChinese(document.body, data);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(screen.getByRole("button", { name: /More actions/ }));
+    expect(await screen.findByRole("menuitem", { name: "Remove those off desktop" })).toBeTruthy();
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     expect(await screen.findByText("Reference group deleted")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
     expectNoChinese(document.body, data);
-  });
-
-  it("移出已关闭的悬停提示：截图一张用单数", () => {
-    const tip = (count: number) => i18n.t("desktop:deskPanel.pruneTipCaptures", { count, closed: 3 });
-    expect(tip(1)).toBe("Remove closed (3, 1 screenshot)");
-    expect(tip(2)).toBe("Remove closed (3, 2 screenshots)");
   });
 
   it("侧栏卡片上的相对时间", () => {

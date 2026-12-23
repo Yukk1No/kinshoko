@@ -78,7 +78,7 @@
 
 ## 参考组（#588）
 
-参考组的桌面切换、侧栏卡片、三段列表、缩略图状态与“⋯”菜单见 [interaction-flows/reference-groups.md](interaction-flows/reference-groups.md)。
+参考组侧栏的一页一组、换组的名单、按天分开、排布与“⋯”菜单见 [interaction-flows/reference-groups.md](interaction-flows/reference-groups.md)。
 
 ## 订阅页
 

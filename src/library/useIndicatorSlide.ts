@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, type RefObject } from "react";
 import { tokenMs } from "../ui/motion";
 import { reducedNow } from "../ui/reducedMotion";
 
-// 参考组切换列表上桌面上那组标 `aria-current="true"`（它是“当前的一项”，不是页面），其余选中行标 `"page"`。
+// 选中的行多半标 `aria-current="page"`；是“当前的一项”而不是页面的标 `"true"`。
 const SELECTED = ':is(.k-row, .lib-head-name):is([aria-current="page"], [aria-current="true"])';
 
 type Point = { x: number; y: number };
@@ -39,7 +39,7 @@ export function useIndicatorSlide(nav: RefObject<HTMLElement | null>) {
       if (
         event.propertyName !== "height" ||
         !(event.target instanceof Element) ||
-        !event.target.matches(".lib-fold,.sidebar-tree,.desk-groups-tray")
+        !event.target.matches(".lib-fold,.sidebar-tree")
       )
         return;
       const row = root.querySelector<HTMLElement>(SELECTED);

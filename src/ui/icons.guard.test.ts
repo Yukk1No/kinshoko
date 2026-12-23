@@ -19,7 +19,7 @@ const scripts = import.meta.glob<string>("../../{scripts,e2e}/**/*.mjs", {
 // 还没换成 Kubai 的旧文件。新文件不能再从 lucide-react 引入；换完一个就从这里删一个。
 const LUCIDE_ALLOWLIST = new Set<string>([
   // kubai-icons-react 到 0.31.1 都没有水平、垂直翻转（虚线中轴的一对三角）；待 Kubai 技能补绘或升包。
-  "src/desktop/PinMenu.tsx",
+  "src/desktop/PinMenuSlot.tsx",
   // kubai-icons-react 到 0.31.1 都没有 ArchiveRestore 或对应别名；待 Kubai 技能补绘或升包。
   "src/library/ImportCards.tsx",
   // kubai-icons-react 到 0.31.1 都没有水平翻转（虚线中轴的一对三角）；待 Kubai 技能补绘或升包。

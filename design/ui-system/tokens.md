@@ -5,7 +5,7 @@
 界面令牌只在两份令牌文件的 `:root` 里，档位见 [scales.md](scales.md)：
 
 - `src/styles/tokens.css`：基础令牌。颜色、封印书的 `--seal-acc`、圆角、控件与页面骨架高度、层级、动效时长、凹槽、毛玻璃与弹出层模糊（`--popup-blur`），以及全局减弱动效规则。
-- `src/styles/tokens-materials.css`：由基础令牌合成的材质。滑条与圆钮、实体按钮、主纸与纸边、折痕、拿起与落点、图库托盘、主次按钮，订阅页的画布卡片（`--canvas-card*`、`--thumb-empty`）与单画师页卷首名片（`--hero-lift`）、顶行玻璃岛（`--island-lift`、`--seg-thumb-in-glass*`）与 Dock 头像细环（`--dock-avatar-ring`），以及连续圆角（`corner-shape: superellipse`）与它的正圆排除名单。它在入口里紧跟 `tokens.css` 导入，同属 `tokens` 层。
+- `src/styles/tokens-materials.css`：由基础令牌合成的材质。滑条与圆钮、实体按钮、主纸与纸边、折痕、拿起与落点、图库托盘、主次按钮，订阅页的画布卡片（`--canvas-card*`、`--thumb-empty`）与单画师页卷首名片（`--hero-lift`）、顶行玻璃岛（`--island-lift`、`--seg-thumb-in-glass*`）与 Dock 头像细环（`--dock-avatar-ring`），钉图右键菜单顶部的凹槽与十格透明度（`--pin-slot*`、`--pin-key-*`、`--pin-cell-*`），以及连续圆角（`corner-shape: superellipse`）与它的正圆排除名单。它在入口里紧跟 `tokens.css` 导入，同属 `tokens` 层。
 - 两份各自不超过 20 KB（`src/styles/tokensSize.styles.test.ts`）；层级、页面骨架高度、模糊与减弱动效必须留在 `tokens.css`。
 - 改颜色只改令牌文件。其他样式表只写 `var(--token)`，不写十六进制颜色。
 - `src/styles/tokens.styles.test.ts` 扫描 `src/` 下所有样式表，在两份令牌文件之外发现写死的颜色就失败：十六进制、颜色名，以及直接写数值的 `rgb()`、`hsl()`、`oklch()` 等颜色函数都算；`color-mix()` 里混令牌可以。确有理由写死的，列进该测试的例外并写明理由。同一份测试也不让别的样式表给令牌另取值，或让同一个令牌在 `:root` 里写两次。
@@ -48,7 +48,7 @@
 | `--danger-solid` | 确认对话框里的红色实底按钮、缩略图上“移出”小圆盘的悬停 | `#b23a3a` | `#c94a4a` |
 | `--danger-strong`、`--danger-soft` | 安静危险按钮（`.k-btn.is-quiet.is-danger`、`.k-icon-btn.is-danger`）悬停、按下时的字与浅底 | `#8d2525` 配 10% 红 | `#f6a6a6` 配 14% 红 |
 
-- 常驻界面里能撤销的清理（参考组的“移出已关闭”）平时不挂红，用 `--ink-2`；只在悬停、按下时出浅红底深红字。红色实底只留给确认对话框。
+- 常驻界面里能撤销的清理（标签分组里的删除）平时不挂红，用 `--ink-2`；只在悬停、按下时出浅红底深红字。红色实底只留给确认对话框。
 - `--danger-strong` 叠在 `--danger-soft` 上，落在 `bg`、`surface`、`surface-2`、`sunken` 上都过 4.5:1；它不和 `--warn-strong` 共用一个值。`src/styles/tokens.styles.test.ts` 检查这两条。
 
 ## 纸感表面

@@ -8,7 +8,8 @@ export type KeymapScope =
   | "sidebar"
   | "inspector"
   | "capture"
-  | "captures";
+  | "captures"
+  | "groups";
 export type KeymapSettingsGroup = "main" | "viewer";
 export type EditableKeyPolicy = "ignore" | "allow";
 type ModifierRule = boolean | "any";

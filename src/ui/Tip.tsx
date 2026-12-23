@@ -14,6 +14,7 @@ export function TipProvider({ children }: { children: ReactNode }) {
  * 悬停提示（Base UI Tooltip，`.k-tip`）：只给名称或补全被截断的文字，不是唯一的说明，控件仍要有自己的 aria-label。
  * 取代原生 `title`：原生提示画在网页外面，键盘聚焦看不到，样式也不属于设计系统。
  * `keys` 是快捷键，排在名称后面，用键帽显示。`label` 为空时不弹。`focus={false}`：聚焦时不弹（这一行聚焦时已经把说明显示出来了）。
+ * `hoverable={false}`：指针穿过提示，不能停在上面；提示可能翻过来盖住旁边能点的控件时用。
  */
 export function Tip({
   label,
@@ -22,6 +23,7 @@ export function Tip({
   side = "bottom",
   align = "center",
   focus = true,
+  hoverable = true,
   ...trigger
 }: {
   label: ReactNode;
@@ -30,12 +32,14 @@ export function Tip({
   side?: "top" | "bottom" | "left" | "right";
   align?: "start" | "center" | "end";
   focus?: boolean;
+  hoverable?: boolean;
 } & Omit<Tooltip.Trigger.Props, "render" | "children">) {
   // 别的触发器（菜单、小确认）把它当 render 时，传进来的属性与 ref 交给 Tooltip.Trigger，再落到 children 上。
   const empty = label === undefined || label === null || label === false || label === "";
   return (
     <Tooltip.Root
       disabled={empty}
+      disableHoverablePopup={!hoverable}
       onOpenChange={(open, details) => {
         if (open && !focus && details.reason === "trigger-focus") details.cancel();
       }}
