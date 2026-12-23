@@ -72,17 +72,17 @@ def screen_rect():
 def tucked(home, screen, image):
     """贴边收起后：细边在屏幕上的矩形与那里应显示的钉图像素，以及滑出时内容的矩形。
     与 kinshoko-core 的 `EdgeHide` 相同：收到最近的屏幕边。钉图未缩放、未翻转。"""
-    l, t, r, b = home
+    left, t, r, b = home
     sl, st, sr, sb = screen
     w, h = image.size
-    nearest = min(range(4), key=lambda i: (l - sl, sr - r, t - st, sb - b)[i])
+    nearest = min(range(4), key=lambda i: (left - sl, sr - r, t - st, sb - b)[i])
     if nearest == 0:
         return (sl, t, sl + SLIVER, b), image.crop((w - SLIVER, 0, w, h)), (sl, t, sl + w, b)
     if nearest == 1:
         return (sr - SLIVER, t, sr, b), image.crop((0, 0, SLIVER, h)), (sr - w, t, sr, b)
     if nearest == 2:
-        return (l, st, r, st + SLIVER), image.crop((0, h - SLIVER, w, h)), (l, st, r, st + h)
-    return (l, sb - SLIVER, r, sb), image.crop((0, 0, w, SLIVER)), (l, sb - h, r, sb)
+        return (left, st, r, st + SLIVER), image.crop((0, h - SLIVER, w, h)), (left, st, r, st + h)
+    return (left, sb - SLIVER, r, sb), image.crop((0, 0, w, SLIVER)), (left, sb - h, r, sb)
 
 
 def click_through(pid, title):

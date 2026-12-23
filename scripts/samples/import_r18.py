@@ -7,7 +7,11 @@ Keep pixiv's file names (<artworkId>_p<page>.<ext>; an optional -<hash> after th
 artwork ID is accepted). Ground truth is pixiv's R-18 flag only: no degree and no
 author tags are needed. Re-running rebuilds the manifest.
 """
-import hashlib, json, os, re, sys
+import hashlib
+import json
+import os
+import re
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 src = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "samples/pixiv-r18")

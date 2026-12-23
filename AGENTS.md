@@ -30,6 +30,8 @@ To report whether checks pass, use `npm run check` (`--rust` adds the Rust check
 
 While working, run the tests for what you changed (`npm run check -- <filter>`), then `npm run check` once before pushing. A check that passed still holds until a file it covers changes. Check as widely as you need for work that is hard to undo or reproduce: library data migration, locking and safe mode, intermittent bugs.
 
+For standalone shell, PowerShell, and operational Python scripts (matching CI's `scripts-lint` job in `.github/workflows/ci.yml`), run: `shellcheck .githooks/pre-commit .githooks/pre-push tools/pin-frame-check/scripts/run-all.sh`; `pwsh` parser checks (`[System.Management.Automation.Language.Parser]::ParseFile`) and `Invoke-ScriptAnalyzer` on the five `.ps1` scripts under `scripts/release/`, `benchmarks/wall/`, and `tools/pin-frame-check/scripts/`; and `python3 -m py_compile` plus `ruff check --select E4,E7,E9,F` on `scripts/` and `tools/`.
+
 For a change the artist can see, look at it running: the `run-kinshoko` skill opens the real interface in a browser on any system, cloud sessions included, and says what only a Windows build can show.
 
 ## Runtime baseline

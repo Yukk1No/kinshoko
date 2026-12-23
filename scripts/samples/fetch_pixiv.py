@@ -6,7 +6,12 @@ Defaults: docs/validation/sample-manifest.pixiv.json -> samples/pixiv/
 Only all-ages works whose original URL pixiv exposes without login are fetched.
 Existing files are verified instead of re-downloaded. Exits 1 on any mismatch or failure.
 """
-import hashlib, json, os, sys, time, urllib.request
+import hashlib
+import json
+import os
+import sys
+import time
+import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 manifest = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, "docs/validation/sample-manifest.pixiv.json")

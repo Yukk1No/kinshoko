@@ -223,6 +223,124 @@ jobs:
       - name: actionlint
         run: '"$RUNNER_TEMP/actionlint/actionlint" -color'
 
+  # 独立 shell 钩子与脚本、PowerShell 脚本、scripts/ 与 tools/ 下的 Python 脚本（不含 .agents/.claude 模板与 design/ 原型）。
+  scripts-lint:
+    needs: classify
+    if: ${{ needs.classify.outputs.code == 'true' }}
+    name: 脚本静态检查
+    runs-on: ubuntu-latest
+    env:
+      RUFF_VERSION: "0.17.6"
+      # ruff 0.17.6 release 的 ruff-x86_64-unknown-linux-gnu.tar.gz.sha256；升级版本时一起改。
+      RUFF_SHA256: 94b33791f48cd54ab35ad673a443a5c001d3e6d87effeaba9899070b700d45f3
+      PSSCRIPTANALYZER_VERSION: "1.25.0"
+      # PSGallery PSScriptAnalyzer 1.25.0 nupkg 的 SHA256；升级版本时一起改。
+      PSSCRIPTANALYZER_SHA256: 14e634c828eb98efb9f40b2918ba90f139ed5eccdf663a2a747736d996995d60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: shellcheck（独立 shell 脚本）
+        run: >-
+          shellcheck
+          .githooks/pre-commit
+          .githooks/pre-push
+          tools/pin-frame-check/scripts/run-all.sh
+
+      - name: 恢复 PSScriptAnalyzer 缓存
+        id: psscriptanalyzer-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/psmodules
+          key: psscriptanalyzer-${{ env.PSSCRIPTANALYZER_VERSION }}
+
+      - name: 下载 PSScriptAnalyzer（缓存未命中）
+        if: steps.psscriptanalyzer-cache.outputs.cache-hit != 'true'
+        env:
+          DIR: ${{ runner.temp }}/psmodules/PSScriptAnalyzer/${{ env.PSSCRIPTANALYZER_VERSION }}
+        run: |
+          pkg="$RUNNER_TEMP/psscriptanalyzer-${PSSCRIPTANALYZER_VERSION}.nupkg"
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 --max-time 300 \
+            -o "$pkg" \
+            "https://www.powershellgallery.com/api/v2/package/PSScriptAnalyzer/${PSSCRIPTANALYZER_VERSION}"
+          echo "$PSSCRIPTANALYZER_SHA256  $pkg" | sha256sum -c -
+          mkdir -p "$DIR"
+          unzip -q -o "$pkg" -d "$DIR"
+
+      - name: PowerShell 语法与 PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PSModulePath = (Join-Path $env:RUNNER_TEMP 'psmodules') + [System.IO.Path]::PathSeparator + $env:PSModulePath
+          Import-Module PSScriptAnalyzer -RequiredVersion $env:PSSCRIPTANALYZER_VERSION
+
+          $files = @(
+            'scripts/release/check-installer.ps1',
+            'scripts/release/fetch-tauri-nsis.ps1',
+            'benchmarks/wall/comparison.ps1',
+            'benchmarks/wall/restart.ps1',
+            'tools/pin-frame-check/scripts/foreground.ps1'
+          )
+          $excludeRules = @(
+            'PSAvoidUsingWriteHost',
+            'PSUseBOMForUnicodeEncodedFile',
+            'PSUseSingularNouns',
+            'PSAvoidUsingBrokenHashAlgorithms',
+            'PSAvoidAssignmentToAutomaticVariable'
+          )
+
+          $failed = $false
+          foreach ($file in $files) {
+            $tokens = $null
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path $file).Path, [ref]$tokens, [ref]$parseErrors) | Out-Null
+            if ($parseErrors.Count -gt 0) {
+              $failed = $true
+              Write-Host "Parse errors in ${file}:"
+              $parseErrors | Format-Table -AutoSize | Out-String | Write-Host
+            }
+
+            $findings = @(Invoke-ScriptAnalyzer -Path $file -Severity Error, Warning -ExcludeRule $excludeRules)
+            if ($findings.Count -gt 0) {
+              $failed = $true
+              Write-Host "PSScriptAnalyzer findings in ${file}:"
+              $findings | Format-Table Severity, RuleName, Line, Message -AutoSize | Out-String | Write-Host
+            }
+          }
+
+          if ($failed) {
+            exit 1
+          }
+
+      - name: 恢复 ruff 缓存
+        id: ruff-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ruff
+          key: ruff-${{ env.RUFF_VERSION }}-linux-x86_64
+
+      - name: 下载 ruff（缓存未命中）
+        if: steps.ruff-cache.outputs.cache-hit != 'true'
+        env:
+          DIR: ${{ runner.temp }}/ruff
+        run: |
+          archive="ruff-x86_64-unknown-linux-gnu.tar.gz"
+          curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 --connect-timeout 30 --max-time 300 \
+            -o "$RUNNER_TEMP/$archive" \
+            "https://github.com/astral-sh/ruff/releases/download/${RUFF_VERSION}/$archive"
+          echo "$RUFF_SHA256  $RUNNER_TEMP/$archive" | sha256sum -c -
+          mkdir -p "$DIR"
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$DIR" --strip-components=1 ruff-x86_64-unknown-linux-gnu/ruff
+
+      - name: Python 语法与 ruff（scripts/、tools/）
+        run: |
+          mapfile -d '' py_files < <(find scripts tools -name '*.py' -print0 | sort -z)
+          if [ "${#py_files[@]}" -eq 0 ]; then
+            echo "No Python files found under scripts/ or tools/" >&2
+            exit 1
+          fi
+          python3 -m py_compile "${py_files[@]}"
+          "$RUNNER_TEMP/ruff/ruff" check --select E4,E7,E9,F "${py_files[@]}"
+
   # 界面文字应放进 i18n 资源（#359）：有命中即失败。PR 里这次新增的行排在最前面。
   hardcoded-text:
     needs: classify
@@ -352,6 +470,7 @@ jobs:
       - rust-render
       - hardcoded-text
       - workflows
+      - scripts-lint
       - app
       - docs
       - probe-guard

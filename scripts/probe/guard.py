@@ -127,8 +127,8 @@ def fullscreen_reason(window, quns, own_pids):
         return f"Windows 报告{QUNS_FULLSCREEN[quns]}"
     if window is None or window.cls in SHELL_CLASSES:
         return None
-    (l, t, r, b), (ml, mt, mr, mb) = window.rect, window.monitor
-    if not (l <= ml and t <= mt and r >= mr and b >= mb):
+    (left, t, r, b), (ml, mt, mr, mb) = window.rect, window.monitor
+    if not (left <= ml and t <= mt and r >= mr and b >= mb):
         return None
     if window.style & WS_MAXIMIZE and window.style & WS_CAPTION == WS_CAPTION:
         return None
