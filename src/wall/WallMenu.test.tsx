@@ -1,12 +1,21 @@
-import { afterEach, expect, it, vi } from "vitest";
+import { useState } from "react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { MenuPopup } from "../ui/Menu";
-import { WallMenu, type WallMenuActions, type WallMenuTarget } from "./WallMenu";
+import { useGroupPicker, WallMenu, type WallMenuActions, type WallMenuTarget } from "./WallMenu";
 import type { BrowserCard } from "./Wall";
+import { pickerNames, pickValue } from "../test/picker";
 import type { BrowseScope } from "../bindings/BrowseScope";
 
-afterEach(cleanup);
+// 没有名称的参考组写新建时间，跨年后会带上年份：日期固定在参考组新建后两天的正午。
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 20, 12) });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const card = (id: string, extra: Partial<BrowserCard> = {}): BrowserCard => ({
   id,
@@ -162,12 +171,14 @@ it("单张：各项调用对应的动作", () => {
   expect(third.a.edit).toHaveBeenCalledWith([one], [{ kind: "delete" }], true);
 });
 
-it("多张：钉住 N 张、复制禁用并提示一次只能复制一张，回收站项带张数", () => {
+it("多张：钉住 N 张、复制禁用（原因只在悬停时出现，不撑宽菜单），回收站项带张数", () => {
   const cards = [card("1"), card("2"), card("3")];
   const { menu, rows, a } = show({ kind: "cards", cards, point });
-  expect(rows()).toEqual(["钉住 3 张P", "复制一次只能复制一张", "加入参考组", "内容分级", "移到回收站（3 张）Del"]);
+  expect(rows()).toEqual(["钉住 3 张P", "复制", "加入参考组", "内容分级", "移到回收站（3 张）Del"]);
   const copy = within(menu).getByRole("menuitem", { name: /复制/ });
   expect(copy.getAttribute("aria-disabled")).toBe("true");
+  expect(copy.title).toBe("一次只能复制一张");
+  expect(copy.querySelector(".k-item-meta")).toBeNull();
   fireEvent.click(copy);
   fireEvent.click(within(menu).getByRole("menuitem", { name: /钉住 3 张/ }));
   expect(a.pin).toHaveBeenCalledWith(cards, point);
@@ -232,6 +243,11 @@ it("子菜单：内容分级与加入参考组", async () => {
   fireEvent.click(screen.getByRole("menuitem", { name: "加入参考组" }));
   // 没有名称的参考组写新建时间，与侧栏相同。
   expect(await screen.findByRole("menuitem", { name: /^11月18日/ })).toBeTruthy();
+  // 同一层里图标全员齐配：“新参考组”与各组都带。
+  const level = screen.getByRole("menuitem", { name: "新参考组" }).closest<HTMLElement>("[role=menu]")!;
+  const rows = levelRows(level);
+  expect(rows.map((row) => row.getAttribute("role"))).toEqual(["menuitem", "separator", "menuitem", "menuitem"]);
+  expect(rows.filter((row) => row.matches("[role=menuitem]") && !row.querySelector(".k-item-ind svg"))).toEqual([]);
   fireEvent.click(await screen.findByRole("menuitem", { name: "光影" }));
   expect(again.a.addToGroup).toHaveBeenCalledWith([one], "g1", point);
 });
@@ -289,4 +305,160 @@ it("空白处：给出「叠放图集」开关时多出一项勾选，点它切�
   expect(item.getAttribute("aria-checked")).toBe("true");
   fireEvent.click(item);
   expect(toggle).toHaveBeenCalled();
+});
+
+/** 一层菜单里的行（菜单项、勾选项、子菜单入口）与分隔线，按出现的顺序。 */
+function levelRows(menu: HTMLElement) {
+  return [...menu.querySelectorAll<HTMLElement>(".k-menu-list > *, .k-menu-list > [role=group] > *")].filter((el) =>
+    el.matches("[role^=menuitem], [role=separator]"),
+  );
+}
+
+// 右键菜单的模具（design/ui-system/components.md「菜单」）：三列扫描标尺、没有孤岛、禁用项不写长句。
+it.each([
+  ["单张", { kind: "cards", cards: [card("1")], point } as WallMenuTarget],
+  ["多张", { kind: "cards", cards: [card("1"), card("2")], point } as WallMenuTarget],
+  ["空白处", { kind: "blank", point } as WallMenuTarget],
+])("%s：有图标就全员齐配；分隔线之间不夹单独一项；禁用项没有行尾说明", (_, target) => {
+  render(
+    <ContextMenu.Root open>
+      <MenuPopup label="图片墙菜单">
+        <WallMenu
+          target={target}
+          scope={{ kind: "all" }}
+          density={240}
+          actions={actions()}
+          inspectorOpen={false}
+          onToggleInspector={() => {}}
+          stackSets={{ on: false, toggle: () => {} }}
+        />
+      </MenuPopup>
+    </ContextMenu.Root>,
+  );
+  const rows = levelRows(screen.getByRole("menu"));
+  const items = rows.filter((row) => row.getAttribute("role") !== "separator");
+  const withIcon = items.filter((row) => row.querySelector(".k-item-ind svg"));
+  expect(withIcon.length === 0 || withIcon.length === items.length, "左槽图标缺了一颗").toBe(true);
+  const runs = rows
+    .map((row) => (row.getAttribute("role") === "separator" ? "|" : "x"))
+    .join("")
+    .split("|");
+  expect(
+    runs.slice(1, -1).filter((run) => run.length === 1),
+    "两条分隔线夹着单独一项",
+  ).toEqual([]);
+  for (const row of items.filter((r) => r.getAttribute("aria-disabled") === "true"))
+    expect(row.querySelector(".k-item-meta")).toBeNull();
+});
+
+const manyGroups = (count: number) =>
+  vi.fn(async () =>
+    Array.from({ length: count }, (_, i) => ({
+      id: `g${i}`,
+      // 最后两个同名：按 id 选，不按名称。
+      name: i >= count - 2 ? "光影" : `参考组 ${i}`,
+      memberCount: i,
+      libraryIds: ["L1"],
+      createdAt: 0,
+      updatedAt: 0,
+      problem: null,
+    })),
+  );
+
+/** 与图片墙一样：右键菜单一关就卸载，参考组名单由外面的页面持有。 */
+function Page({ a, safe = false }: { a: WallMenuActions; safe?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const groups = useGroupPicker(safe);
+  return (
+    <>
+      <ContextMenu.Root open={open} onOpenChange={setOpen}>
+        <ContextMenu.Trigger render={<div tabIndex={0} data-testid="card" />} />
+        {open && (
+          <MenuPopup label="图片墙菜单">
+            <WallMenu
+              target={{ kind: "cards", cards: [card("1")], point }}
+              scope={{ kind: "all" }}
+              density={240}
+              actions={a}
+              onPickGroup={groups.onPickGroup}
+            />
+          </MenuPopup>
+        )}
+      </ContextMenu.Root>
+      {groups.view}
+    </>
+  );
+}
+
+async function openGroupPicker(a: WallMenuActions) {
+  const view = render(<Page a={a} />);
+  const origin = screen.getByTestId("card");
+  origin.focus();
+  fireEvent.contextMenu(origin);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "加入参考组…" }));
+  const search = await screen.findByRole("combobox", { name: "查找参考组" });
+  await waitFor(() => expect(document.activeElement).toBe(search));
+  return { ...view, origin, search };
+}
+
+it("参考组多时关掉菜单，改在能查找、能滚的浮层里按 id 选，焦点回到图片", async () => {
+  const a = actions();
+  a.groups = manyGroups(9);
+  const { origin, search } = await openGroupPicker(a);
+  expect(screen.queryByRole("menu")).toBeNull();
+  expect(document.querySelector(".k-picker .k-scroll [role=listbox]")).toBeTruthy();
+  const names = await pickerNames(search);
+  expect(names).toHaveLength(10);
+  expect(names[0]).toBe("新参考组");
+  expect(document.activeElement).toBe(origin);
+  expect(a.addToGroup).not.toHaveBeenCalled();
+  cleanup();
+
+  const again = await openGroupPicker(a);
+  // 每行都是勾槽、图标、名称、张数，名称前不空着一截。
+  const [create, ...options] = screen.getAllByRole("option");
+  expect(create!.querySelector(".k-picker-icon > .kubai-icon-plus")).toBeTruthy();
+  expect(options.every((row) => row.querySelector(".k-picker-icon > .kubai-icon-layout-dashboard"))).toBe(true);
+  // 写入去处：打开时什么都不高亮，回车不会加进哪一组。
+  fireEvent.keyDown(again.search, { key: "Enter" });
+  expect(a.addToGroup).not.toHaveBeenCalled();
+  await pickValue(again.search, "g8");
+  expect(a.addToGroup).toHaveBeenCalledExactlyOnceWith([card("1")], "g8", point);
+  expect(document.activeElement).toBe(again.origin);
+});
+
+it("参考组多时浮层第一行也能新建一组，焦点回到图片", async () => {
+  const a = actions();
+  a.groups = manyGroups(9);
+  const { origin, search } = await openGroupPicker(a);
+  fireEvent.change(search, { target: { value: "新参考组" } });
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(a.newGroup).toHaveBeenCalledExactlyOnceWith([card("1")], point);
+  expect(a.addToGroup).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+  expect(document.activeElement).toBe(origin);
+});
+
+it("参考组名单开着时换了安全模式就收起，不加入", async () => {
+  const a = actions();
+  a.groups = manyGroups(9);
+  const { rerender } = await openGroupPicker(a);
+  rerender(<Page a={a} safe />);
+  await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+  expect(a.addToGroup).not.toHaveBeenCalled();
+});
+
+it("参考组不多时仍是子菜单；名单读不到时在子菜单里说原因", async () => {
+  const a = actions();
+  a.groups = manyGroups(7);
+  const view = render(<Page a={a} />);
+  fireEvent.contextMenu(screen.getByTestId("card"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "加入参考组" }));
+  expect(await screen.findAllByRole("menuitem", { name: "光影" })).toHaveLength(2);
+  view.unmount();
+  a.groups = vi.fn(() => Promise.reject({ code: "message", message: "读不出参考组" }));
+  render(<Page a={a} />);
+  fireEvent.contextMenu(screen.getByTestId("card"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "加入参考组" }));
+  expect(await screen.findByText("读不出参考组")).toBeTruthy();
 });

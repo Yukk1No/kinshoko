@@ -2,7 +2,7 @@
 //! 子进程崩溃、卡住都只结束子进程，调度重启后继续。
 //!
 //! 子进程就是本测试程序自己：设了环境变量时，测试 `child_tagger_worker` 扮演打标子进程，
-//! 用按文件名决定行为的假推理后端跑 [`serve`]（名字含 crash 就直接中止进程、含 hang 就卡住、
+//! 用按文件名决定行为的假推理后端跑 [`serve`]（名字含 crash 就不作回答直接退出、含 hang 就卡住、
 //! 含 bad 就报告坏图，其余返回以文件名为外部名称的标签；也可以用环境变量指定会崩溃的原图，
 //! 或让第一次加载模型卡住，模拟 DirectML 编译图的漫长加载）。
 
@@ -23,7 +23,7 @@ use kinshoko_core::tagging::{
 
 const CHILD: &str = "child_tagger_worker";
 const CHILD_ENV: &str = "KINSHOKO_TEST_TAGGER_CHILD";
-/// 打到这张原图时子进程中止。
+/// 打到这张原图时子进程崩溃。
 const CRASH_ON_ENV: &str = "KINSHOKO_TEST_TAGGER_CRASH_ON";
 /// 这个文件还不存在时，加载模型先把子进程 PID 写进去，然后卡住；之后的加载照常。
 const SLOW_LOAD_ENV: &str = "KINSHOKO_TEST_TAGGER_SLOW_LOAD";
@@ -69,7 +69,9 @@ impl Engine for FakeEngine {
         let name = image.file_stem().unwrap().to_string_lossy().into_owned();
         let crash_on = std::env::var_os(CRASH_ON_ENV).map(PathBuf::from);
         if name.contains("crash") || crash_on.as_deref() == Some(image) {
-            std::process::abort();
+            // 用 `abort()` 的退出码直接结束：真的 abort 会先经过 Windows 错误报告，
+            // 子进程被它占住几秒到几十秒才断开，用例就成了在赌它的快慢。
+            std::process::exit(0xC000_0409_u32 as i32);
         }
         if name.contains("hang") {
             std::thread::sleep(Duration::from_secs(3600));
@@ -114,7 +116,8 @@ fn tagger() -> ProcessTagger {
         vec![CHILD.into(), "--exact".into(), "--nocapture".into()],
     )
     .env(CHILD_ENV, "1");
-    t.image_timeout = Duration::from_secs(2);
+    // 兜底：只有专门测超时的用例才改短。
+    t.image_timeout = Duration::from_secs(60);
     t
 }
 
@@ -209,12 +212,11 @@ fn running_out_of_video_memory_mid_inference_ends_the_session_as_a_device_proble
     let mut session = tagger()
         .start(&model(dir.path()), Device::DirectMl, &|_| {})
         .unwrap();
-    let t = Instant::now();
+    // 这张图永远打不完：没有立即结束就会等到超时，报的是崩溃而不是显卡问题。
     assert!(matches!(
         session.tag(&dir.path().join("vram.png")),
         Err(TagFailure::DeviceLost(_))
     ));
-    assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
 }
 
 #[test]
@@ -229,7 +231,9 @@ fn a_crash_or_hang_in_the_subprocess_ends_only_the_session() {
         Err(TagFailure::Crashed(_))
     ));
 
-    let mut session = tagger.start(&model, Device::DirectMl, &|_| {}).unwrap();
+    let mut impatient = tagger.clone();
+    impatient.image_timeout = Duration::from_secs(2);
+    let mut session = impatient.start(&model, Device::DirectMl, &|_| {}).unwrap();
     let t = Instant::now();
     assert!(matches!(
         session.tag(&dir.path().join("hang.png")),
@@ -244,8 +248,7 @@ fn a_crash_or_hang_in_the_subprocess_ends_only_the_session() {
 #[test]
 fn stopping_a_session_ends_the_subprocess_in_the_middle_of_an_image() {
     let dir = tempfile::tempdir().unwrap();
-    let mut tagger = tagger();
-    tagger.image_timeout = Duration::from_secs(60);
+    let tagger = tagger();
     let slot: Arc<Mutex<Option<SessionStopper>>> = Arc::default();
     let mut session = tagger
         .start(&model(dir.path()), Device::DirectMl, &|stop| {
@@ -467,8 +470,16 @@ fn a_load_timeout_ends_and_reaps_the_subprocess() {
     let marker = dir.path().join("loading.pid");
     let mut tagger = tagger().env(SLOW_LOAD_ENV, marker.to_str().unwrap());
     tagger.load_timeout = Duration::from_secs(1);
-    let result = tagger.start(&model(dir.path()), Device::DirectMl, &|_| {});
-    assert!(matches!(result, Err(TagFailure::Crashed(_))));
+    // 超时从启动子进程算起：机器忙时它还没开始加载就被结束了，放宽一倍再来，直到超时落在加载途中。
+    while !marker.exists() {
+        assert!(
+            tagger.load_timeout < Duration::from_secs(60),
+            "子进程没有开始加载"
+        );
+        let result = tagger.start(&model(dir.path()), Device::DirectMl, &|_| {});
+        assert!(matches!(result, Err(TagFailure::Crashed(_))));
+        tagger.load_timeout *= 2;
+    }
     let pid = loading_child(&marker, || "已超时".into());
     within(Duration::from_secs(5), "回收子进程", || !alive(pid));
 }

@@ -44,6 +44,24 @@ const results = await withCdp(async (send) => {
       await sleep(50);
       if (await evaluate('!!document.querySelector("#fixture > *")').catch(() => false)) break;
     }
+    if (c.windowControls) {
+      out[c.name] = await evaluate(\`(() => {
+        const band = document.querySelector("[data-tauri-drag-region]");
+        const b = band.getBoundingClientRect();
+        const buttons = [...document.querySelectorAll(".k-win-btn")];
+        return {
+          drag: band.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)),
+          hits: buttons.map((button) => {
+            const r = button.getBoundingClientRect();
+            const points = [0.15, 0.5, 0.85];
+            return points.every(x => points.every(y =>
+              button.contains(document.elementFromPoint(r.x + r.width * x, r.y + r.height * y))
+            ));
+          }),
+        };
+      })()\`);
+      continue;
+    }
     await sleep(500);
     if (c.viewer) {
       const tips = [];
@@ -126,6 +144,26 @@ const results = await withCdp(async (send) => {
       await wheelToEnd();
       multi = await measure();
       await shot(c.name + "-multi-end");
+      await evaluate('document.querySelector(".selbar-float [data-dock-id=put] button").click()');
+      await sleep(300);
+      for (const type of ["rawKeyDown", "keyUp"])
+        await send("Input.dispatchKeyEvent", { type, key: "End", code: "End", windowsVirtualKeyCode: 35 });
+      await sleep(200);
+      multi.picker = await evaluate(\`(() => {
+        const picker = document.querySelector(".selection-folder-picker");
+        if (!picker) return null;
+        const list = picker.querySelector("[role=listbox]");
+        const last = list.querySelector("[role=option]:last-child");
+        const box = picker.getBoundingClientRect(), r = last.getBoundingClientRect();
+        return {
+          inside: box.top >= 0 && box.left >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+          active: document.activeElement.getAttribute("aria-activedescendant") === last.id,
+          reachable: last.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)),
+          scrolled: list.scrollTop > 0,
+        };
+      })()\`);
+      multi.afterPicker = (await measure()).left;
+      await shot(c.name + "-folders-end");
     }
     out[c.name] = { start, end, zoomed, multi };
   }
@@ -144,6 +182,10 @@ const WALL = [
   { name: "library-empty", query: "view=library&count=0", width: 292, height: 360 },
   { name: "pixiv-narrow", query: "view=pixiv&count=9", width: 500, height: 420 },
   { name: "pixiv-wide", query: "view=pixiv&count=24", width: 900, height: 700 },
+];
+const WINDOW_CONTROLS = [
+  { name: "signed-out", query: "view=signed-out", width: 584, height: 480, windowControls: true },
+  { name: "waiting", query: "view=signed-out&waiting", width: 1224, height: 800, windowControls: true },
 ];
 const VIEWER = [
   { name: "viewer-zh", query: "view=viewer&lang=zh-CN", width: 292, height: 360, viewer: true },
@@ -176,7 +218,7 @@ async function render() {
     );
     return JSON.parse(
       execFileSync(process.execPath, ["--input-type=module", "-e", CDP_RUNNER], {
-        input: JSON.stringify({ page: pathToFileURL(page).href, cases: [...WALL, ...VIEWER] }),
+        input: JSON.stringify({ page: pathToFileURL(page).href, cases: [...WALL, ...VIEWER, ...WINDOW_CONTROLS] }),
         encoding: "utf8",
         maxBuffer: 16 * 1024 * 1024,
         timeout: 150000,
@@ -187,7 +229,7 @@ async function render() {
   }
 }
 
-describe.runIf(browserAvailable())("bottom floats leave the wall's end and the dock's labels readable", () => {
+describe.runIf(browserAvailable())("floating controls in the main window", () => {
   let results;
   beforeAll(async () => {
     results = await render();
@@ -196,6 +238,10 @@ describe.runIf(browserAvailable())("bottom floats leave the wall's end and the d
   }, LAUNCH_TIMEOUT + 160_000);
   afterAll(() => {
     results = undefined;
+  });
+
+  it.each(WINDOW_CONTROLS)("keeps all three window buttons above the drag region: $name", ({ name }) => {
+    expect(results[name]).toEqual({ drag: true, hits: [true, true, true] });
   });
 
   const clear = (m) => {
@@ -235,6 +281,11 @@ describe.runIf(browserAvailable())("bottom floats leave the wall's end and the d
   it("adds no scrolling to a wall that fits or is empty", () => {
     expect(results["library-few"].end.room).toBe(0);
     expect(results["library-empty"].end.room).toBe(0);
+  });
+  it.each(["library-min", "library-wide"])("End scrolls the folder list without moving the wall: %s", (name) => {
+    const { multi } = results[name];
+    expect(multi.picker).toEqual({ inside: true, active: true, reachable: true, scrolled: true });
+    expect(multi.afterPicker).toBe(multi.left);
   });
   it.each(VIEWER)("keeps both end labels inside the pane: $name", ({ name }) => {
     for (const tip of results[name].tips) {

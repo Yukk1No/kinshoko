@@ -164,7 +164,7 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
 }
 /* 打标图标（#144、#372）：与浮岛同材质的小圆钮。外圈进度环随下载字节或这一轮的张数前进，加载时没有进度，
-   整圈强调色慢慢明暗；星星不转，两颗小星交替闪烁。暂停时环停在原处变灰，图标换成暂停。
+   整圈强调色慢慢明暗；大星不动，右上角的小星慢慢明暗（只动不透明度：Kubai 自己的动作写在 transform 属性里，不去碰）。暂停时环停在原处变灰，图标换成暂停。
    减少动态效果时不闪不明暗，进度环本身表示“进行中”。 */
 .k-tagging-activity {
   position: relative;
@@ -229,11 +229,8 @@
   opacity: 0.55;
   animation: k-tagging-breathe 2.4s ease-in-out infinite;
 }
-.k-twinkle-a {
+.k-tagging-now .kubai-icon-sparkles [data-l="small"] {
   animation: k-tagging-twinkle 2.8s ease-in-out infinite;
-}
-.k-twinkle-b {
-  animation: k-tagging-twinkle 2.8s ease-in-out 1.4s infinite;
 }
 @keyframes k-tagging-breathe {
   0%,
@@ -255,11 +252,12 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .k-tagging-track,
-  .k-tagging-arc,
-  .k-twinkle-a,
-  .k-twinkle-b {
+  .k-tagging-arc {
     animation: none !important;
     transition: none;
+  }
+  .k-tagging-now .kubai-icon-sparkles [data-l="small"] {
+    animation: none;
   }
 }
 /* 有图没有完成（#475）：提示图标用警示色，没有环，常驻到画师忽略。 */
@@ -402,6 +400,31 @@
   min-width: 0;
   padding: 0 8px 0 4px;
   margin-right: 4px;
+}
+
+.selbar-pin {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.selbar-float .k-dock:not(.is-compact) [data-dock-id="pin"] > button {
+  width: auto;
+  padding: 0 10px;
+}
+.selbar-float .is-compact .selbar-pin > span {
+  display: none;
+}
+.selbar-float .k-dock-tip:has(.k-dock-tip-note) {
+  display: grid;
+  grid-template-columns: auto max-content;
+  gap: 2px 8px;
+  max-width: min(288px, 80vw);
+  white-space: normal;
+  text-wrap: balance;
+}
+.selbar-float .k-dock-tip-note {
+  grid-column: 1 / -1;
 }
 
 /* 窄主区（例如打开详情面板）：查找框收窄而不换行——条件标签横向滚动，精确查找开关保持在尾部；

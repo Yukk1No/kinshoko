@@ -11,13 +11,14 @@
 
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::Mutex;
 
 use super::{
     CACHE_DIR, Error, Inner, colour,
     media_cache_pack::{MediaCachePack, media_type, verified_bytes},
 };
 use crate::fidelity::{DEFAULT_DOWNSCALE, render, thumbnail_pipeline, thumbnail_tier};
+use crate::single_flight::{Lead, SingleFlight};
 
 /// 缩略图管线版本：共享常量的说明见 `fidelity`。管线变化时旧目录整体作废。
 pub(crate) const PIPELINE: &str = thumbnail_pipeline(DEFAULT_DOWNSCALE);

@@ -101,6 +101,7 @@ pub struct DesktopState {
     capture_geometry_generation: AtomicU64,
     /// 本次运行中打开着的钉图。
     pins: Mutex<HashMap<String, pins::PinRecord>>,
+    layout: pins::edge_layout::LayoutState,
     /// 钉图状态（桌面上的参考组，#588），重新打开后恢复。
     store: Mutex<pin_state::PinState>,
     /// 钉图状态改了还没写回文件。
@@ -131,6 +132,7 @@ impl DesktopState {
             pin_shown: pins::ShownWaiters::default(),
             capture_geometry_generation: AtomicU64::new(0),
             pins: Mutex::default(),
+            layout: Default::default(),
             store: Mutex::new(pin_state::PinState::new(desk)),
             dirty: AtomicBool::new(false),
             edge: Mutex::default(),
@@ -300,6 +302,10 @@ pub fn init() -> TauriPlugin<Wry> {
             let from_overlay = ctx.webview_label() == CAPTURE_WINDOW;
             let path = request.uri().path().trim_start_matches('/').to_owned();
             let query = request.uri().query().map(str::to_owned);
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "protocol callback, not a command"
+            )]
             tauri::async_runtime::spawn_blocking(move || {
                 if let Some(token) = path.strip_prefix("screen/") {
                     capture::send_screen(&app, token, from_overlay, responder);

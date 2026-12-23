@@ -1,6 +1,6 @@
 import { useEffect, useRef, type CSSProperties } from "react";
 import { motion } from "motion/react";
-import { History, X } from "kubai-icons-react/line";
+import { History, XSmall } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { arcSpring } from "../../ui/motion";
 import { useReducedMotion } from "../../ui/reducedMotion";
@@ -128,7 +128,7 @@ export function RecentSearches({
                     onContextMenu={(e) => e.preventDefault()}
                   >
                     <History className="pw-recent-clock" size={15} strokeWidth={1.75} trigger="none" />
-                    <X className="pw-recent-x" size={14} strokeWidth={2} trigger="none" />
+                    <XSmall className="pw-recent-x" size={14} strokeWidth={2} trigger="none" />
                   </button>
                 </Tip>
                 <span className="k-name">{entry.word}</span>

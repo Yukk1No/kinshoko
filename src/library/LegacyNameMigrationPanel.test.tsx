@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { fakeBackend } from "../test/backend";
 import { tipText } from "../test/tip";
@@ -353,27 +353,33 @@ it("coalesces a burst of vocabulary changes during automatic tagging into one pl
   render(<LegacyNameMigrationNotice safe={true} enabled hidden={false} onOpen={() => {}} />);
   expect(await screen.findByText(/1 个旧名称待确认/)).toBeTruthy();
   calls = 0;
-  const bursts = 50;
-  for (let index = 0; index < bursts; index++) {
-    // 最后一次写入后多出一个待确认的旧名称：最终显示要反映它。
-    if (index === bursts - 1)
-      state = {
-        ...state,
-        plan: { ...state.plan, groups: [...state.plan.groups, { ...state.plan.groups[0], catalogId: "later" }] },
-      };
+  // 事件间隔、作答与补读间隔都走假时钟：读几次只由这三个数决定，和机器快慢无关。
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const bursts = 50;
+    for (let index = 0; index < bursts; index++) {
+      // 最后一次写入后多出一个待确认的旧名称：最终显示要反映它。
+      if (index === bursts - 1)
+        state = {
+          ...state,
+          plan: { ...state.plan, groups: [...state.plan.groups, { ...state.plan.groups[0], catalogId: "later" }] },
+        };
+      await act(async () => {
+        await emit("library-event", { kind: "vocabularyChanged", libraryId: "a" });
+        await vi.advanceTimersByTimeAsync(10);
+      });
+    }
     await act(async () => {
-      await emit("library-event", { kind: "vocabularyChanged", libraryId: "a" });
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      await vi.advanceTimersByTimeAsync(1000);
     });
+    expect(screen.getByText(/2 个旧名称待确认/)).toBeTruthy();
+    expect(peak).toBe(1);
+    // 第一个事件后 200 ms 补读，后端 25 ms 作答；作答后再隔 200 ms 补读下一次：200、425、650 ms 各一次。
+    expect(calls).toBe(3);
+    expect(inFlight).toBe(0);
+  } finally {
+    vi.useRealTimers();
   }
-  expect(await screen.findByText(/2 个旧名称待确认/, {}, { timeout: 2000 })).toBeTruthy();
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  });
-  expect(peak).toBe(1);
-  // 后端 25 ms 作答、补读间隔 200 ms：约 3–4 次；留余量给慢机器。
-  expect(calls).toBeLessThanOrEqual(10);
-  expect(inFlight).toBe(0);
 });
 
 describe("登记的资料库变化时刷新旧名称提示（#426）", () => {

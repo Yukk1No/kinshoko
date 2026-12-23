@@ -58,6 +58,8 @@ type Props<T extends ComboboxOption> = {
   empty?: ReactNode;
   /** 默认高亮第一项，Enter 直接选它；自由输入的框关掉，Enter 交给 `onKeyDown`。 */
   autoHighlight?: boolean;
+  /** 目的地列表：Home / End 到首末行，悬停不替回车选中一项。 */
+  listNavigation?: boolean;
   /** 在空框里按退格。 */
   onBackspaceEmpty?: () => void;
   /** 先于内置按键处理；调用 `preventDefault()` 跳过内置处理。 */
@@ -94,6 +96,7 @@ export function Combobox<T extends ComboboxOption>({
   label,
   empty,
   autoHighlight = true,
+  listNavigation = false,
   onBackspaceEmpty,
   onKeyDown,
   bare,
@@ -158,6 +161,13 @@ export function Combobox<T extends ComboboxOption>({
     if (event.defaultPrevented) return;
     const n = options.length;
     switch (event.key) {
+      case "Home":
+      case "End":
+        if (listNavigation && shown && n && !event.shiftKey && !event.ctrlKey) {
+          event.preventDefault();
+          setActive(event.key === "Home" ? 0 : n - 1);
+        }
+        return;
       case "ArrowDown":
       case "ArrowUp": {
         if (!n) return;
@@ -174,7 +184,7 @@ export function Combobox<T extends ComboboxOption>({
         if (shown && current >= 0) {
           event.preventDefault();
           pick(options[current], event);
-        }
+        } else if (listNavigation) event.preventDefault();
         return;
       case "Escape":
         if (shown) {
@@ -213,11 +223,13 @@ export function Combobox<T extends ComboboxOption>({
         setOpen(true);
       }}
       onKeyDown={keyDown}
+      onCompositionStart={listNavigation ? () => setActive(-1) : undefined}
       onFocus={(event) => {
         setOpen(true);
         onFocus?.(event);
       }}
       onBlur={(event) => {
+        if (listNavigation) setActive(-1);
         setOpen(false);
         onBlur?.(event);
       }}
@@ -243,7 +255,7 @@ export function Combobox<T extends ComboboxOption>({
           className={`k-item k-option${option.create ? " is-create" : ""}`}
           data-highlighted={i === current ? "" : undefined}
           data-kubai-trigger
-          onMouseMove={() => i !== current && setActive(i)}
+          onMouseMove={listNavigation ? undefined : () => i !== current && setActive(i)}
           onClick={(event) => pick(option, event)}
         >
           <span className="k-item-ind" aria-hidden="true">
@@ -312,7 +324,7 @@ export function Combobox<T extends ComboboxOption>({
                 setOpen(!wasShown);
               }}
             >
-              <ChevronDown size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />
+              <ChevronDown size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
             </button>
           )}
         </div>

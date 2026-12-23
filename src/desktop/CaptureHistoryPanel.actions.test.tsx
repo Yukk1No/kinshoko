@@ -74,15 +74,24 @@ describe("截图侧栏：动作", () => {
   });
 
   it("到了后端的撤销时限：提示自己关掉，不再给“撤销”（悬停暂停计时也一样）", async () => {
-    ipc.remove.mockResolvedValueOnce({ ...deleteReceipt(["s1"], "tok-e"), expiresAtMs: now + 60 });
+    // 计时也走假时钟：时限前一毫秒还在，到点就关，和机器快慢无关。
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(now);
+    // 时限比提示自己的 8 秒长：悬停若没有暂停提示的计时，提示会先于时限关掉，下面第一条断言就不成立。
+    const limit = 9000;
+    ipc.remove.mockResolvedValueOnce({ ...deleteReceipt(["s1"], "tok-e"), expiresAtMs: now + limit });
     await show([entry("s1", 3)]);
     await act(async () => {
       fireEvent.click(within(tile("s1")).getByRole("button", { name: /^删除 / }));
     });
-    const title = await toast("已删除");
+    const title = screen.getByText("已删除", { selector: ".k-toast-title" });
     fireEvent.mouseEnter(title.closest(".k-toast")!);
+    await act(async () => vi.advanceTimersByTimeAsync(limit - 1));
+    expect(ipc.forget).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "撤销" })).toBeTruthy();
     // 时限一到提示自己关掉（onClose 放掉那批），不等悬停结束。
-    await waitFor(() => expect(ipc.forget).toHaveBeenCalledWith("tok-e"));
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(ipc.forget).toHaveBeenCalledExactlyOnceWith("tok-e");
   });
 
   it("提示关掉而没有撤销：放掉后端留着的那批", async () => {

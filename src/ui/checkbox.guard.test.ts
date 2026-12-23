@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { type Exemption, jsxTree, nativeControls, repoFiles, settle, usages } from "./popupWizard.scan";
 
 // 复选框只用 src/ui/Checkbox.tsx（design/ui-system/checkbox.md）：原生复选框的勾选色、尺寸和热区都由浏览器决定。
 const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.*", "!../test/**"], {
@@ -6,26 +7,22 @@ const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.*", "!..
   import: "default",
   eager: true,
 });
+const { elements } = jsxTree(repoFiles(sources, "src/ui"));
 
-// 还没换过来的文件，各写理由；换完一个就删一个。
-const ALLOWLIST: Record<string, string> = {};
-
-const srcPath = (key: string) => key.replace(/^\.\//, "src/ui/").replace(/^\.\.\//, "src/");
-const NATIVE = /type\s*=\s*["'{]\s*["']?checkbox["']?/;
+// 还没换过来的位置，各写理由；换完一处就删一处。目前没有。
+const NATIVE: Exemption[] = [];
+// 带文字的复选框用 CheckItem，文字就是热区；裸的方框只在它里面画。
+const BARE: Exemption[] = [
+  { file: "src/ui/Checkbox.tsx", scope: "CheckItem", prop: "Checkbox", reason: "CheckItem 自己画的方框" },
+];
 
 describe("原生复选框", () => {
-  it("只在登记的文件里出现", () => {
-    const offenders = Object.entries(sources)
-      .filter(([key, source]) => NATIVE.test(source) && !(srcPath(key) in ALLOWLIST))
-      .map(([key]) => srcPath(key));
-    expect(offenders).toEqual([]);
+  it("只在登记的位置出现，登记的位置都还在", () => {
+    const hits = nativeControls(elements).filter((hit) => hit.prop === "input[type=checkbox]");
+    expect(settle(hits, NATIVE)).toEqual({ fresh: [], stale: [] });
   });
 
-  it("登记的文件还在用原生复选框", () => {
-    const stale = Object.keys(ALLOWLIST).filter((path) => {
-      const entry = Object.entries(sources).find(([key]) => srcPath(key) === path);
-      return !entry || !NATIVE.test(entry[1]);
-    });
-    expect(stale).toEqual([]);
+  it("业务界面用 CheckItem，不直接放裸的 Checkbox", () => {
+    expect(settle(usages(elements, "Checkbox"), BARE)).toEqual({ fresh: [], stale: [] });
   });
 });

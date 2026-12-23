@@ -24,8 +24,6 @@ export const FADE_DURATION_FALLBACK_MS = 220;
 export const MESH_CELL_PX = 5;
 /** 模切白边宽度（CSS px）。 */
 export const DIE_CUT_PX = 6;
-/** 透视焦距（CSS px）。 */
-export const PERSPECTIVE_PX = 1400;
 /** Peel 邻居最大拉扯基数（CSS px，乘尺寸系数 k 与 1 / |d|）。 */
 export const NEIGHBOR_PULL_PX = 6;
 

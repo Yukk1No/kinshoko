@@ -194,6 +194,15 @@ impl BrowseResult {
         result
     }
 
+    /// The images of one provider this result shows, one per original.
+    pub(super) fn image_ids(&self, provider: usize) -> Vec<&str> {
+        self.rows
+            .iter()
+            .flat_map(BrowseRow::pages)
+            .filter(|(p, _)| *p == provider)
+            .map(|&(p, i)| self.snapshot.providers[p].images[i].id.as_str())
+            .collect()
+    }
     pub(super) fn len(&self) -> usize {
         self.rows.len()
     }

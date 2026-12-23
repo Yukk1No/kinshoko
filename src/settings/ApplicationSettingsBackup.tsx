@@ -10,9 +10,10 @@ import {
 } from "../ipc";
 import { Sliders } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
+import { ReplacePreview } from "../backup/BackupFileResult";
+import { Disclosure } from "../ui/Disclosure";
 import { useToast } from "../ui/Toast";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
-import { WarnIcon } from "../ui/WarnIcon";
 import { rememberViewerBackground } from "../viewer/background";
 import { errorText } from "../ipc/commandError";
 
@@ -73,46 +74,44 @@ export function ApplicationSettingsBackup({
     });
   return (
     <section className="application-settings-backup" aria-label={t("label")}>
-      <SettingsGroup label={t("group")}>
+      <SettingsGroup label={t("group")} showLabel>
         <SettingsRow
           icon={<Sliders size={16} strokeWidth={1.75} trigger="none" />}
           title={t("title")}
           hint={t("hint")}
           below={
             <>
-              <div className="k-set-inline">
-                <input
-                  className="k-input"
-                  aria-label={t("file")}
-                  value={path}
-                  disabled={busy}
-                  placeholder={t("filePlaceholder")}
-                  onChange={(e) => {
-                    setPath(e.target.value);
-                    setPreview(null);
-                    setError(null);
-                  }}
-                />
-                {path.trim() && !preview && (
-                  <button type="button" className="k-btn is-sm" disabled={busy} onClick={() => void inspect()}>
-                    <span className="k-label">{t("read")}</span>
-                  </button>
-                )}
-              </div>
-              {busy && <p role="status">{t("busy")}</p>}
+              {/* 平时用文件对话框选；要直接填路径时才展开。 */}
+              <Disclosure label={t("advanced")}>
+                <div className="k-set-inline">
+                  <input
+                    className="k-input"
+                    aria-label={t("file")}
+                    value={path}
+                    disabled={busy}
+                    placeholder={t("filePlaceholder")}
+                    onChange={(e) => {
+                      setPath(e.target.value);
+                      setPreview(null);
+                      setError(null);
+                    }}
+                  />
+                  {path.trim() && !preview && (
+                    <button type="button" className="k-btn is-sm" disabled={busy} onClick={() => void inspect()}>
+                      <span className="k-label">{t("read")}</span>
+                    </button>
+                  )}
+                </div>
+              </Disclosure>
+              {busy && (
+                <p className="k-description" role="status">
+                  {t("busy")}
+                </p>
+              )}
               {preview && (
-                <div className="k-confirm" role="group" aria-label={t("confirm")}>
-                  <p>
-                    <WarnIcon />
-                    {t("replaces")}
-                  </p>
-                  <p>{t("deletes")}</p>
-                  <p>
-                    {t("safeModeAfter")}
-                    <strong>{preview.safeMode ? t("safeOn") : t("safeOff")}</strong>
-                    {t("safeModeEnd")}
-                  </p>
-                  <div className="k-confirm-actions">
+                <div role="group" aria-label={t("confirm")}>
+                  <ReplacePreview preview={preview} />
+                  <div className="settings-actions">
                     <button
                       type="button"
                       className="k-btn is-sm is-primary"

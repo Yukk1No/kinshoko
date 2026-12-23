@@ -97,19 +97,22 @@ export function FirstRunDialog({
       }
     >
       <span className="sr-only">{t("unofficial")}</span>
-      <ul className="subs-first-run-points k-text-dividers">
-        {points.map((p) => (
-          <li key={p.title} className={p.warn ? "is-warn" : undefined}>
-            <span className="subs-first-run-icon" aria-hidden="true">
-              {p.icon}
-            </span>
-            <div>
-              <p className="subs-first-run-title">{p.title}</p>
-              {p.body && <p className="subs-first-run-body">{p.body}</p>}
-            </div>
-          </li>
-        ))}
-      </ul>
+      {/* 底色与圆角来自共用托盘；行间线从文字列开始，由 k-text-dividers 画，托盘里只有这一个子元素，不会再叠一道。 */}
+      <div className="k-tray">
+        <ul className="subs-first-run-points k-text-dividers">
+          {points.map((p) => (
+            <li key={p.title} className={p.warn ? "is-warn" : undefined}>
+              <span className="subs-first-run-icon" aria-hidden="true">
+                {p.icon}
+              </span>
+              <div>
+                <p className="subs-first-run-title">{p.title}</p>
+                {p.body && <p className="subs-first-run-body">{p.body}</p>}
+              </div>
+            </li>
+          ))}
+        </ul>
+      </div>
     </DialogShell>
   );
 }

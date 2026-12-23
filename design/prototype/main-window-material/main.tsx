@@ -23,9 +23,11 @@ if (pose.theme) document.documentElement.dataset.theme = pose.theme;
 await import("../../../src/styles.css");
 await import("./prototype-overrides.css");
 
-const [{ App }, { RuntimeProvider }, { TipProvider }, { followInterfaceLanguage }] = await Promise.all([
-  import("../../../src/App"), import("../../../src/RuntimeSupport"), import("../../../src/ui/Tip"), import("../../../src/i18n"),
+const [{ App }, { RuntimeProvider }, { TipProvider }, { followInterfaceLanguage }, { loadWindowText }] = await Promise.all([
+  import("../../../src/App"), import("../../../src/RuntimeSupport"), import("../../../src/ui/Tip"), import("../../../src/i18n"), import("../../../src/i18n/bundles"),
 ]);
+// 与正式入口（src/entries/bootstrap.tsx）一样，先等主窗口的文案到齐再渲染，否则界面显示文案的键。
+await loadWindowText("main");
 followInterfaceLanguage();
 
 createRoot(document.getElementById("root")!).render(

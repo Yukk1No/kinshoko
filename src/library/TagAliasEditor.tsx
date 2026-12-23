@@ -8,9 +8,11 @@ import { nameConflict } from "../tags/nameConflict";
 import { NameConflictWarning } from "../tags/NameConflictWarning";
 import { tagName } from "../search/SearchBox";
 import { useUiLang } from "../i18n";
+import { escapeKey } from "../keymap/escape";
 import { isComposingKey } from "../ui/composing";
-import { X } from "kubai-icons-react/line";
+import { XSmall } from "kubai-icons-react/line";
 import { Tip } from "../ui/Tip";
+import { EmptyState } from "../ui/EmptyState";
 
 /** 一个标签的别名：列出已有的，加新的叫法或去掉一个。别名随词表（vocabulary）刷新。 */
 export function AliasEditor({
@@ -67,14 +69,14 @@ export function AliasEditor({
                   onClick={() => removeTagAlias(libraryId, tag.id, a.name).catch((e) => onError(e))}
                   data-kubai-trigger
                 >
-                  <X size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                  <XSmall size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
                 </button>
               </Tip>
             </li>
           ))}
         </ul>
       ) : (
-        <p className="selection-hint">{t("alias.none")}</p>
+        <EmptyState size="list" title={t("alias.none")} />
       )}
       <input
         className="k-input"
@@ -84,9 +86,9 @@ export function AliasEditor({
         value={draft}
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={(e) => {
+          if (escapeKey(e)) return onClose();
           if (isComposingKey(e)) return;
           if (e.key === "Enter") add();
-          if (e.key === "Escape") onClose();
         }}
       />
       <NameConflictWarning tag={nameConflict(others, { namespace: tag.namespace }, draft)} lang={lang} />

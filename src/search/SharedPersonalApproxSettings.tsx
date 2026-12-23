@@ -10,6 +10,7 @@ import { useUiLang } from "../i18n";
 import { i18n } from "../i18n/instance";
 import { useTranslation } from "react-i18next";
 import { Tip } from "../ui/Tip";
+import { EmptyState } from "../ui/EmptyState";
 
 const relationName = (relation: string) =>
   i18n.t(relation === "similar" ? "tagSettings:approx.similar" : "tagSettings:approx.notSimilar");
@@ -42,11 +43,13 @@ export function SharedPersonalApproxSettings({ onError }: { onError: (error: unk
   return (
     <section aria-label={t("label")} aria-busy={busy}>
       {view === null ? (
-        <p role="status">{t("loading")}</p>
+        <p className="k-description is-spaced" role="status">
+          {t("loading")}
+        </p>
       ) : (
         <>
           {view.entries.length === 0 ? (
-            <p className="k-description is-spaced">{t("empty")}</p>
+            <EmptyState size="list" spaced title={t("empty")} />
           ) : (
             <table className="settings-approx" aria-label={t("table")}>
               <tbody>

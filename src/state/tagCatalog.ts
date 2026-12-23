@@ -168,11 +168,6 @@ export function acceptLegacyNamesPlan(next: LegacyNameMigrationWorkspace) {
   legacyNamesMirror.accept(LEGACY_NAMES_KEY, next);
 }
 
-export function invalidateLegacyNamesPlan() {
-  clearLegacyReread();
-  legacyNamesMirror.invalidate(LEGACY_NAMES_KEY);
-}
-
 /** 向导确认前的预览按修订与整套选择建键；选择一变就是另一个查询，迟到的旧预览自然不能交付。 */
 const legacyNamesPreviewMirror = createBackendMirror<string, LegacyNameMigrationPreview>({
   read: (key) => {

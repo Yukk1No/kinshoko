@@ -218,6 +218,21 @@ pub(super) fn leased(library_id: &str) -> bool {
         .contains_key(library_id)
 }
 
+fn restore_provenance(conn: &Connection) -> Result<Vec<RestoreProvenance>, Error> {
+    let mut stmt = conn.prepare(
+        "SELECT old_library_id, backup_id, restored_at FROM restore_provenance
+         ORDER BY restored_at, rowid",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(RestoreProvenance {
+            old_library_id: r.get(0)?,
+            backup_id: r.get(1)?,
+            restored_at: r.get(2)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 impl Library {
     /// 有备份正在复制这个资料库的原文件（原文件租约）。持有期间不得清理原文件。
     pub fn originals_leased(&self) -> bool {
@@ -226,19 +241,7 @@ impl Library {
 
     /// 这个资料库的恢复来源，先恢复的在前；不是恢复出来的库为空。
     pub fn restore_provenance(&self) -> Result<Vec<RestoreProvenance>, Error> {
-        let conn = self.inner.readers.get();
-        let mut stmt = conn.prepare(
-            "SELECT old_library_id, backup_id, restored_at FROM restore_provenance
-             ORDER BY restored_at, rowid",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok(RestoreProvenance {
-                old_library_id: r.get(0)?,
-                backup_id: r.get(1)?,
-                restored_at: r.get(2)?,
-            })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        restore_provenance(&self.inner.readers.get())
     }
 
     /// 位置 `root` 上的资料库的恢复来源（只读，不升级、不对账）；旧库没有这张表时为空。
@@ -256,18 +259,7 @@ impl Library {
         if !present {
             return Ok(Vec::new());
         }
-        let mut stmt = conn.prepare(
-            "SELECT old_library_id, backup_id, restored_at FROM restore_provenance
-             ORDER BY restored_at, rowid",
-        )?;
-        let rows = stmt.query_map([], |r| {
-            Ok(RestoreProvenance {
-                old_library_id: r.get(0)?,
-                backup_id: r.get(1)?,
-                restored_at: r.get(2)?,
-            })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        restore_provenance(&conn)
     }
 
     /// 依赖清单（只读，不升级、不对账）：数据库大小与引用的全部原文件。

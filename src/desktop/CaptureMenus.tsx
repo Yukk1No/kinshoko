@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { BookmarkCheck, BookmarkPlus, Check, Copy, Image, Maximize, Pin, Trash, X } from "kubai-icons-react/line";
+import { BookmarkCheck, BookmarkPlus, Check, Copy, Image, Maximize, Pin, Trash, XSmall } from "kubai-icons-react/line";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import { Dock, type DockItem } from "../ui/Dock";
 import { MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
@@ -162,7 +162,7 @@ export function CaptureDock({
     {
       id: "stop",
       label: t("stopSelecting"),
-      icon: <X size={size} strokeWidth={1.75} trigger="parent" />,
+      icon: <XSmall size={size} strokeWidth={1.75} trigger="parent" />,
       shortcut: "Esc",
     },
   ];

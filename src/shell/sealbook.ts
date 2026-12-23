@@ -167,6 +167,3 @@ export function sealBookSVG(p: number, col: SealColours = SEAL_VARS) {
   }
   return s;
 }
-
-/** The lock alone, centred in its own box (viewBox 7 4 10 11): the marker on blurred pins and group thumbnails. */
-export const LOCK_VIEWBOX = "7 4 10 11";

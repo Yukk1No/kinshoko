@@ -321,11 +321,6 @@ button.insp-dir:active {
   font-size: 12px;
   color: var(--ink-2);
 }
-.inspector .selection-note-field {
-  display: flex;
-  flex-direction: column;
-  gap: 0;
-}
 .inspector .selection-note-field textarea {
   min-height: 60px;
   padding: 8px 10px;
@@ -456,13 +451,13 @@ button.insp-dir:active {
   opacity: 0.7;
 }
 /* 打标模型那行与“自动标签”分组标题前的星（#482）：星在 Kinshoko 里代表“智能”，跟文字同色。 */
-.k-tag-tip .k-tag-tip-line:has(> :is(.lucide, .kubai-icon)),
-.k-tags .k-tags-sub:has(> :is(.lucide, .kubai-icon)) {
+.k-tag-tip .k-tag-tip-line:has(> .kubai-icon),
+.k-tags .k-tags-sub:has(> .kubai-icon) {
   display: flex;
   align-items: center;
   gap: 4px;
 }
-:is(.k-tag-tip-line, .k-tags-sub) > :is(.lucide, .kubai-icon) {
+:is(.k-tag-tip-line, .k-tags-sub) > .kubai-icon {
   flex: none;
 }
 .k-tag-tip .k-tag-tip-acts {

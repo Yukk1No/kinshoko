@@ -1,13 +1,17 @@
-// #78 T10 native follow-up: visible running owner and copy confirmation after source refresh.
-// Setup uses public Tauri actions; curation uses the rendered explicit-source controls.
+// #78 T10 native follow-up: the running task keeps its visible owner while the current library and next target change.
+// Setup uses public Tauri actions; the import, new library and next target go through the rendered controls.
 // Usage: node e2e/save-destination-followup.mjs <owned kinshoko.exe> <matching msedgedriver.exe>
 import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { resolve, join } from "node:path";
+import { UNASSIGNED } from "./lib/picker.mjs";
 import { driverClient, importUi, writeTestPng } from "./save-destination.helpers.mjs";
 import { copyStandaloneRuntime } from "./native-standalone-guard.mjs";
 
+// #425 removed copying between libraries, so there is nothing left for --copy-only to check: refuse it instead of passing.
+if (process.argv.includes("--copy-only"))
+  throw new Error("--copy-only was retired with cross-library copying (#425); run without it");
 const [, , appArg, edgeArg, manifestArg, driverArg = "tauri-driver"] = process.argv;
 if (!appArg || !edgeArg)
   throw new Error("Usage: node e2e/save-destination-followup.mjs <owned kinshoko.exe> <msedgedriver.exe>");
@@ -76,10 +80,6 @@ const {
   task,
   finish,
   dialogX,
-  importDialog,
-  libraryChoice,
-  shown,
-  choose,
   readyClick,
   openImport,
   startOpened,
@@ -153,13 +153,10 @@ try {
   await session.invoke("switch_library", { libraryId: a.id });
   await session.exec("location.reload();");
   await until("formal current A", () => shownCurrentName("浏览库 A"));
-  await openImport([imagePath]);
+  const prefilled = await openImport([imagePath]);
   assert(
-    await session.exec(
-      "const s=document.evaluate(arguments[0],document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;return !!s&&s.value==='';",
-      [libraryChoice(importDialog)],
-    ),
-    "global import begins with an explicit unchosen destination",
+    prefilled.libraryId === a.id && prefilled.folderId === UNASSIGNED,
+    "global import is prefilled with the earliest usable library and its unassigned images (ADR-0016)",
   );
   const first = await startOpened(b.id, bFolder);
   const firstReceipt = await finish(first);
@@ -177,75 +174,64 @@ try {
     "saving into B does not activate B or change browsing current A",
   );
   await session.screenshot("explicit-import-destination.png");
-  if (process.argv.includes("--copy-only")) {
-    c = await session.invoke("create_library", { parent: libraries, name: "新浏览库 C" });
-    await session.exec("location.reload();");
-    await until("formal current C", () => shownCurrentName("新浏览库 C"));
-  } else {
-    const long = await begin(Array(2000).fill(imagePath), b.id, bFolder);
-    const before = await running(long);
-    receipts.push({ phase: "before-current-create-target-change", receipt: before });
-    // The actual new-library page must preserve the running task while its current provider changes.
-    await createLibraryFromMenu("新浏览库 C", libraries);
-    c = await until("created current C", async () => {
-      const value = await session.invoke("current_library");
-      return value?.name === "新浏览库 C" ? value : null;
-    });
-    await until("formal current C", () => shownCurrentName("新浏览库 C"));
-    await chooseNextTarget(a.id, aFolder);
-    await browseAll();
-    const during = await task(long);
-    receipts.push({ phase: "after-current-create-target-change", receipt: during });
-    assert(
-      during.report === null && during.destination.libraryId === b.id && during.destination.folderId === bFolder,
-      "changing current by creating C and selecting save A while running keeps B task ownership",
-    );
-    assert(
-      await until("visible running card", () =>
-        session.exec(
-          "const card=document.evaluate(arguments[0],document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;return !!card&&card.getClientRects().length>0&&[...card.querySelectorAll('.k-task-sub')].some(n=>n.textContent.includes('放到 保存库 B / B 最终目录'));",
-          [runningCard],
-        ),
-      ),
-      "formal progress visibly reports original B position after selecting A",
-    );
-    assert(
-      !(await session.exec(
-        "return [...document.querySelectorAll('.k-task')].some(card=>card.textContent.includes('已导入，正在把标签定义存进图库'));",
-      )),
-      "running task does not claim content completion before its actual report",
-    );
-    assert(
-      await session.invoke("cancel_import", { libraryId: a.id, taskId: long }).then(
-        () => false,
-        () => true,
-      ),
-      "wrong-owner cancellation is rejected during the real task",
-    );
-    await session.screenshot("running-owner-after-current-and-target-change.png");
-    const completed = await finish(long);
-    receipts.push(completed);
-    assert(
-      !completed.report.cancelled && completed.report.items.length === 2000,
-      "B task completes all 2000 entries after current/create/target changes",
-    );
-    assert(
-      (await local(a.id)).total === 0 && (await local(c.id)).total === 0 && (await local(b.id, bFolder)).total === 1,
-      "completed content stays in B rather than new current or newly selected A",
-    );
-  }
-  const bCard = (await local(b.id, bFolder)).cards[0];
-  await session.invoke("edit", {
-    libraryId: b.id,
-    ids: [bCard.imageId],
-    edits: [{ kind: "setNote", text: "B 原来源备注" }],
+  const long = await begin(Array(2000).fill(imagePath), b.id, bFolder);
+  const before = await running(long);
+  receipts.push({ phase: "before-current-create-target-change", receipt: before });
+  // The actual new-library page must preserve the running task while its current provider changes.
+  await createLibraryFromMenu("新浏览库 C", libraries);
+  c = await until("created current C", async () => {
+    const value = await session.invoke("current_library");
+    return value?.name === "新浏览库 C" ? value : null;
   });
+  await until("formal current C", () => shownCurrentName("新浏览库 C"));
+  await chooseNextTarget(a.id, aFolder);
+  await browseAll();
+  const during = await task(long);
+  receipts.push({ phase: "after-current-create-target-change", receipt: during });
+  assert(
+    during.report === null && during.destination.libraryId === b.id && during.destination.folderId === bFolder,
+    "changing current by creating C and selecting save A while running keeps B task ownership",
+  );
+  assert(
+    await until("visible running card", () =>
+      session.exec(
+        "const card=document.evaluate(arguments[0],document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;return !!card&&card.getClientRects().length>0&&[...card.querySelectorAll('.k-task-sub')].some(n=>n.textContent.includes('放到 保存库 B / B 最终目录'));",
+        [runningCard],
+      ),
+    ),
+    "formal progress visibly reports original B position after selecting A",
+  );
+  assert(
+    !during.finishing &&
+      !(await session.exec(
+        "return [...document.querySelectorAll('.k-task')].some(card=>card.textContent.includes('已导入，正在把标签信息存进图库'));",
+      )),
+    "running task does not claim content completion before its actual report",
+  );
+  assert(
+    await session.invoke("cancel_import", { libraryId: a.id, taskId: long }).then(
+      () => false,
+      () => true,
+    ),
+    "wrong-owner cancellation is rejected during the real task",
+  );
+  await session.screenshot("running-owner-after-current-and-target-change.png");
+  const completed = await finish(long);
+  receipts.push(completed);
+  assert(
+    !completed.report.cancelled && completed.report.items.length === 2000,
+    "B task completes all 2000 entries after current/create/target changes",
+  );
+  assert(
+    (await local(a.id)).total === 0 && (await local(c.id)).total === 0 && (await local(b.id, bFolder)).total === 1,
+    "completed content stays in B rather than new current or newly selected A",
+  );
   writeFileSync(
     join(work, "result.json"),
     JSON.stringify(
       {
         status: "passed",
-        scope: process.argv.includes("--copy-only") ? "copy-only" : "visible-owner-and-copy",
+        scope: "visible-owner",
         source,
         binarySha256,
         application,
@@ -277,7 +263,7 @@ try {
     JSON.stringify(
       {
         status: "failed",
-        scope: process.argv.includes("--copy-only") ? "copy-only" : "visible-owner-and-copy",
+        scope: "visible-owner",
         source,
         binarySha256,
         application,

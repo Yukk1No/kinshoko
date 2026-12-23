@@ -16,7 +16,7 @@
 //! 手势（滚轮、拖动、动画）在最后一次变化、动画结束后 [`SETTLE_MS`] 结束（[`Orchestra::tick`]）：
 //! 窗口收回刚好盖住钉图，再按显示尺寸要一张派生图（[`source_size`]）。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
@@ -75,6 +75,8 @@ pub(super) enum SaveField {
 pub enum Effect {
     /// 钉图状态改了，写进桌面上的参考组；只提交这次交互改的字段。
     Saved(PinSave),
+    /// 画师把这张钉图提到了最前面，不改变它的位置和大小。
+    Raised(String),
     /// 钉图第一次显示出来。
     Shown(String),
     /// 画师要关掉它（Esc）：走应用的关闭流程，流程里再调 [`Orchestra::close`]。
@@ -102,6 +104,7 @@ impl Effect {
             Self::Warn(..) => None,
             Self::Saved(update) => Some(&update.pin),
             Self::Menu { pin, .. }
+            | Self::Raised(pin)
             | Self::CloseRequested(pin, ..)
             | Self::Released(pin)
             | Self::Failed(pin)
@@ -265,6 +268,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         frame: Frame,
         now: Instant,
         owner: Weak<AtomicBool>,
+        above: &BTreeSet<String>,
     ) -> Result<(), String> {
         let key = frame.pin.id.clone();
         if self.owners.contains_key(&key) {
@@ -276,7 +280,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         if ticket.load(Ordering::Acquire) {
             self.effects.push(Effect::Cancelled(key.clone()));
         } else {
-            self.open(frame, now)?;
+            self.open_below(frame, now, above)?;
         }
         self.owners.insert(key, owner);
         Ok(())
@@ -311,15 +315,30 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         }
     }
 
-    /// 打开一张钉图：建窗口槽，要源图；图到了以后画好再显示。已经开着时什么都不做。
+    #[cfg(test)]
     pub fn open(&mut self, frame: Frame, now: Instant) -> Result<(), String> {
+        self.open_below(frame, now, &BTreeSet::new())
+    }
+
+    /// 建窗时按桌面的前后顺序排在已有钉图之间。图到了以后画好再显示。
+    fn open_below(
+        &mut self,
+        frame: Frame,
+        now: Instant,
+        above: &BTreeSet<String>,
+    ) -> Result<(), String> {
         self.now = now;
         if self.id_of(&frame.pin.id).is_some() {
             return Ok(());
         }
         let id = PinId(self.next);
         self.next += 1;
-        let targets = match self.shell.create(id) {
+        let above = self
+            .pins
+            .iter()
+            .filter_map(|(&id, p)| (!p.closing && above.contains(&p.key)).then_some(id))
+            .collect();
+        let targets = match self.shell.create_below(id, &above) {
             Ok(targets) => targets,
             Err(e) if self.shell.partial_creation(id) => {
                 self.partial.insert(frame.pin.id.clone(), id);

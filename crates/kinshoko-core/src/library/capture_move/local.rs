@@ -30,7 +30,7 @@ impl Library {
             if placement_moved(tx, &placement_id, &operation)? {
                 return conflict();
             }
-            let p = placement_in(tx, &placement_id)?.ok_or(Error::CaptureMoveConflict)?;
+            let p = placement::find(tx, &placement_id)?.ok_or(Error::CaptureMoveConflict)?;
             let live: bool = tx
                 .query_row(
                     "SELECT deleted_at IS NULL FROM image WHERE id = ?1",

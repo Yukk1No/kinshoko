@@ -74,6 +74,8 @@ import { SaveDestinationProvider } from "../library/SaveDestination";
 
 const DAY = 24 * 60 * 60 * 1000;
 const NOV_18 = new Date(2026, 10, 18, 10).getTime();
+/** “现在”固定在同一年：不在今年的日期带年份（“2026年11月18日”），读真实时钟的话一跨年断言就不成立。 */
+const NOW = new Date(2026, 10, 20, 12).getTime();
 
 const group = (id: string, name: string, extra: Partial<GroupSummary> = {}): GroupSummary => ({
   id,
@@ -156,6 +158,7 @@ const ids = (name: string) =>
 let topicSubscriptions: ReturnType<typeof trackTopicSubscriptions>;
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOW });
   // 组件的 IPC 在上面逐条替换；假后端只提供 Tauri 事件循环给状态主题总线。
   fakeBackend.typed();
   topicSubscriptions = trackTopicSubscriptions();
@@ -180,6 +183,7 @@ afterEach(() => {
   cleanup();
   topicSubscriptions.restore();
   vi.clearAllMocks();
+  vi.useRealTimers();
   members = [member("m1"), member("m2", { pinned: false })];
 });
 

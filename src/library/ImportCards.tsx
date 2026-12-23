@@ -10,7 +10,7 @@ import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import { backupSourceSnapshots, pickFolder, restoreBackupSource } from "../ipc";
 import { errorText, isErrorCode } from "../ipc/commandError";
 import { RestoreProgress } from "../backup/RestoreProgress";
-import { stampText } from "../settings/Backup";
+import { stampText } from "../settings/SnapshotRestore";
 import { Tip } from "../ui/Tip";
 import { useToast } from "../ui/Toast";
 

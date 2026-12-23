@@ -90,6 +90,31 @@ fn a_plain_drag_still_moves_one_pin() {
     r.drag((150, 150), (250, 200), false);
     assert_eq!(r.at(A), (200, 150));
     assert_eq!(r.at(B), (1000, 100));
+    assert_eq!(r.o.shell().order(), [A, B]);
+    assert!(
+        r.o.take_effects()
+            .contains(&Effect::Raised("marker".into()))
+    );
+}
+
+#[test]
+fn a_reopened_pin_can_finish_last_without_covering_the_one_above_it() {
+    let mut r = Rig::shown();
+    let mut pin = other();
+    pin.placement = marker().placement;
+    let owner = Arc::new(AtomicBool::new(false));
+    r.o.open_owned(
+        Frame::at_home(pin, Look::default()),
+        r.now,
+        Arc::downgrade(&owner),
+        &["marker".into()].into(),
+    )
+    .unwrap();
+    r.finish_render();
+    assert_eq!(r.o.shell().order(), [A, B]);
+    assert_eq!(r.o.take_effects(), [Effect::Shown("other".into())]);
+    r.o.raise("other");
+    assert_eq!(r.o.shell().order(), [B, A]);
 }
 
 #[test]

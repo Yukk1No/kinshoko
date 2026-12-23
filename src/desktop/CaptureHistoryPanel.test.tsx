@@ -126,11 +126,12 @@ describe("截图侧栏：单列画廊", () => {
     ipc.history.mockRejectedValueOnce({ code: "message", message: "读不出来" });
     render(<CaptureHistoryPanel />);
     await settle();
-    expect(screen.getByText("读不出来").className).toBe("k-error-text");
-    // 错误不居中：贴在纸顶左对齐（capture-history.css 的 .capture-empty.is-error），也没有画卷与快捷键。
-    const failed = document.querySelector<HTMLElement>(".capture-empty")!;
-    expect(failed.className).toBe("capture-empty is-error");
-    expect(failed.querySelector(".capture-empty-art, .capture-empty-shortcut")).toBeNull();
+    // 错误不居中：在画廊的位置贴着纸顶（RetryNotice 的横条），也没有画卷与快捷键。
+    const failed = screen.getByRole("alert");
+    expect(failed.className).toBe("k-retry is-inline");
+    expect(failed.textContent).toBe("读不出来重试");
+    expect(failed.parentElement!.className).toBe("capture-gallery");
+    expect(document.querySelector(".capture-empty, .capture-empty-art, .capture-empty-shortcut")).toBeNull();
     ipc.history.mockResolvedValue([entry("s1", 3)]);
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "重试" }));

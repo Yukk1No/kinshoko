@@ -342,7 +342,15 @@ fn long_lock_waits_and_holds_are_recorded_with_where_the_lock_was_taken() {
     set_timing_sink(capture);
     let site = std::panic::Location::caller();
 
-    drop(HeldLock::acquired("测试锁：短", site, Instant::now()));
+    // 机器正好在取放之间停顿时，这一次就不算短：清掉重来。
+    loop {
+        CAPTURED.lock().unwrap().clear();
+        let start = Instant::now();
+        drop(HeldLock::acquired("测试锁：短", site, start));
+        if start.elapsed() < Duration::from_millis(100) {
+            break;
+        }
+    }
     {
         let _held = HeldLock::acquired(
             "测试锁：长",

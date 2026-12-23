@@ -1,6 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { FolderOpen, FolderPlus, Pencil, X } from "kubai-icons-react/line";
+import { FolderPlus, Pencil, XSmall } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { ApplicationSettingsPreview } from "../bindings/ApplicationSettingsPreview";
 import type { ApplicationSettingsRestored } from "../bindings/ApplicationSettingsRestored";
@@ -9,6 +9,7 @@ import type { PlannedName } from "../bindings/PlannedName";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import type { SettingsSource } from "../bindings/SettingsSource";
 import { groupLabel } from "../desktop/groupLabel";
+import { FolderField } from "../library/FolderField";
 import {
   describeCommandError,
   errorText,
@@ -20,19 +21,16 @@ import {
 } from "../ipc";
 import { CheckAction, CheckItem, CheckList } from "../ui/Checkbox";
 import { AlertDialog, DialogShell } from "../ui/DialogShell";
-import { Tip } from "../ui/Tip";
+import { SettingsSubpage } from "../ui/SettingsList";
 import { WarnIcon } from "../ui/WarnIcon";
-import { RestoreResult, stampText } from "../settings/Backup";
+import { stampText } from "../settings/SnapshotRestore";
 import { rememberViewerBackground } from "../viewer/background";
+import { DoneView, ReplacePreview, type Done, type SettingsOutcome } from "./BackupFileResult";
 import { OpenRestoredCopy } from "./OpenRestoredCopy";
 import { RestoreProgress } from "./RestoreProgress";
 import { isErrorCode } from "../ipc/commandError";
 
 export type RestoreSettings = (source: SettingsSource, fingerprint: string) => Promise<ApplicationSettingsRestored>;
-
-/** 偏好设置的结果：`problems` 是已替换但没完全生效的部分。 */
-type SettingsOutcome = { ok: true; problems: string[] } | { ok: false; error: string };
-type Done = { report: RestoreReport | null; settings: SettingsOutcome | null };
 
 /**
  * 从备份文件恢复（ADR 0019、0021）：按整个图库、整个参考组与偏好设置勾选，恢复成独立副本，不改自动备份。
@@ -41,18 +39,29 @@ type Done = { report: RestoreReport | null; settings: SettingsOutcome | null };
  */
 export function BackupFileRestore({
   view,
-  onClose,
   restoreSettings = restoreApplicationSettings,
+  inSettings = false,
+  onBusyChange,
+  ...props
 }: {
   view: BackupPackageView;
   onClose: () => void;
   restoreSettings?: RestoreSettings;
+  /** 显示成设置窗里的一页（左上角返回备份），不另开对话框。 */
+  inSettings?: boolean;
+  /** 恢复期间为真：外面据此不让关、不让切走。 */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const { t } = useTranslation("backup", { keyPrefix: "file" });
-  const { t: locationText } = useTranslation("library", { keyPrefix: "create" });
   const ids = useId();
   const { preview, copies } = view;
   const { snapshot } = preview;
+  // 设置里的这一页是自己关的（返回、取消、完成）：焦点回到进来的“选文件”按钮。切到别的分页不经过这里，焦点跟着分页走。
+  const onClose = () => {
+    if (!inSettings) return props.onClose();
+    flushSync(props.onClose);
+    document.querySelector<HTMLElement>('[data-subpage-entry="backupFile"]')?.focus();
+  };
   const [askCopies, setAskCopies] = useState(copies.libraries.length + copies.groups.length > 0);
   // `name` 是画师改的名字，空字符串表示用默认名。
   const [libraries, setLibraries] = useState(() =>
@@ -107,6 +116,11 @@ export function BackupFileRestore({
       },
     );
   }, [nameRequest, done]);
+  const reportBusy = useEffectEvent((now: boolean) => onBusyChange?.(now));
+  useEffect(() => {
+    reportBusy(busy);
+    return () => reportBusy(false);
+  }, [busy]);
   const planned = (id: string) => plan?.names.get(id);
   const namesReady =
     chosenLibraries.length === 0 ||
@@ -231,20 +245,9 @@ export function BackupFileRestore({
     </>
   );
 
-  return (
-    <DialogShell
-      open
-      purpose="form"
-      busy={busy}
-      title={t("title")}
-      description={t("createdAt", { at: stampText(snapshot.createdAt) })}
-      onOpenChange={(open) => {
-        if (!open && !busy) onClose();
-      }}
-      initialFocus={!askCopies && content && !into ? chooser : undefined}
-      className="backup-file-dialog"
-      footer={footer}
-    >
+  const description = t("createdAt", { at: stampText(snapshot.createdAt) });
+  const body = (
+    <>
       {done ? (
         <DoneView done={done} busy={busy} onRetrySettings={() => void retrySettings()} />
       ) : askCopies ? (
@@ -254,27 +257,13 @@ export function BackupFileRestore({
       ) : (
         <>
           {content && (
-            <div className="k-field" role="group" aria-labelledby={`${ids}-into`}>
-              <span className="k-section-label" id={`${ids}-into`}>
-                {t("into")}
-              </span>
-              <div className={`create-library-path${into ? " is-set" : ""}`}>
-                <FolderOpen size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />
-                <Tip label={into ?? ""} align="start">
-                  <span className="create-library-path-text">{into ?? locationText("notChosen")}</span>
-                </Tip>
-                <button
-                  ref={chooser}
-                  aria-label={into ? locationText("changeLocation") : locationText("chooseLocation")}
-                  type="button"
-                  className="k-btn is-sm is-quiet"
-                  disabled={busy}
-                  onClick={() => void choose()}
-                >
-                  <span className="k-label">{into ? locationText("change") : locationText("choose")}</span>
-                </button>
-              </div>
-            </div>
+            <FolderField
+              label={t("into")}
+              path={into}
+              disabled={busy}
+              chooserRef={chooser}
+              onChoose={() => void choose()}
+            />
           )}
           {snapshot.libraries.length > 0 && (
             <CheckList label={t("libraries")} disabled={busy}>
@@ -285,19 +274,6 @@ export function BackupFileRestore({
                     key={l.id}
                     checked={state.on}
                     onCheckedChange={(on) => setLibrary(l.id, { on })}
-                    actions={
-                      state.on &&
-                      !state.editing && (
-                        <CheckAction
-                          icon={Pencil}
-                          tip={t("renameShort")}
-                          label={t("rename", { name: l.name })}
-                          onClick={() =>
-                            setLibrary(l.id, { editing: true, name: state.name || (planned(l.id)?.name ?? "") })
-                          }
-                        />
-                      )
-                    }
                     below={
                       state.on && (
                         <>
@@ -313,9 +289,19 @@ export function BackupFileRestore({
                               onBlur={() => setLibrary(l.id, { editing: false })}
                             />
                           ) : (
-                            <span className="k-description k-grow">
-                              {t("willCreate", { name: planned(l.id)?.name ?? "…" })}
-                            </span>
+                            <>
+                              <span className="k-description">
+                                {t("willCreate", { name: planned(l.id)?.name ?? "…" })}
+                              </span>
+                              <CheckAction
+                                icon={Pencil}
+                                tip={t("renameShort")}
+                                label={t("rename", { name: l.name })}
+                                onClick={() =>
+                                  setLibrary(l.id, { editing: true, name: state.name || (planned(l.id)?.name ?? "") })
+                                }
+                              />
+                            </>
                           )}
                           {planned(l.id)?.taken && (
                             <span
@@ -358,7 +344,7 @@ export function BackupFileRestore({
                             }}
                           />
                           <CheckAction
-                            icon={X}
+                            icon={XSmall}
                             label={t("skipGroup")}
                             onClick={() => setGroups((all) => ({ ...all, [g.id]: false }))}
                           />
@@ -402,6 +388,7 @@ export function BackupFileRestore({
       )}
       <AlertDialog
         open={confirm !== null}
+        busy={busy}
         onOpenChange={(open) => {
           if (!open) setConfirm(null);
         }}
@@ -421,56 +408,37 @@ export function BackupFileRestore({
       >
         {confirm && <ReplacePreview preview={confirm} />}
       </AlertDialog>
+    </>
+  );
+  if (inSettings)
+    return (
+      <SettingsSubpage
+        title={t("title")}
+        description={description}
+        back={t("backToBackup")}
+        busy={busy}
+        onBack={onClose}
+        footer={footer}
+        className="backup-file-page"
+      >
+        {body}
+      </SettingsSubpage>
+    );
+  return (
+    <DialogShell
+      open
+      purpose="form"
+      busy={busy}
+      title={t("title")}
+      description={description}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      initialFocus={!askCopies && content && !into ? chooser : undefined}
+      className="backup-file-dialog"
+      footer={footer}
+    >
+      {body}
     </DialogShell>
-  );
-}
-
-/** 替换偏好设置前列出实际影响，与 设置 › 备份 › 偏好设置 的确认同一份文字。 */
-function ReplacePreview({ preview }: { preview: ApplicationSettingsPreview }) {
-  const { t } = useTranslation("backup", { keyPrefix: "settings" });
-  return (
-    <div className="k-confirm">
-      <p>{t("replaces")}</p>
-      <p>{t("deletes")}</p>
-      <p>
-        {t("safeModeAfter")}
-        <strong>{preview.safeMode ? t("safeOn") : t("safeOff")}</strong>
-        {t("safeModeEnd")}
-      </p>
-    </div>
-  );
-}
-
-function DoneView({ done, busy, onRetrySettings }: { done: Done; busy: boolean; onRetrySettings: () => void }) {
-  const { t } = useTranslation("backup", { keyPrefix: "file" });
-  const failed = done.settings !== null && !done.settings.ok ? done.settings : null;
-  return (
-    <div className="backup-file-done">
-      {done.report && <RestoreResult report={done.report} />}
-      {done.settings?.ok && (
-        <>
-          <p role="status">{t("settingsRestored")}</p>
-          {done.settings.problems.length > 0 && (
-            <ul className="k-list-desc is-warn" aria-label={t("settingsProblems")}>
-              {done.settings.problems.map((p, i) => (
-                <li key={i}>{p}</li>
-              ))}
-            </ul>
-          )}
-        </>
-      )}
-      {failed && (
-        <div className="backup-file-retry" role="alert">
-          <p className="k-list-desc is-warn">
-            <WarnIcon />
-            {done.report ? t("librariesOnly") : t("settingsFailed")}
-          </p>
-          <p className="k-error-text">{failed.error}</p>
-          <button type="button" className="k-btn is-sm" disabled={busy} onClick={onRetrySettings}>
-            <span className="k-label">{t("retrySettings")}</span>
-          </button>
-        </div>
-      )}
-    </div>
   );
 }

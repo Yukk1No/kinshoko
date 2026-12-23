@@ -56,8 +56,7 @@ impl TaggingInput {
 
 impl Drop for TaggingInput {
     fn drop(&mut self) {
-        self.0.control().round.input(false);
-        self.0.wake.notify_all();
+        self.0.wake(|c| c.round.input(false));
     }
 }
 

@@ -105,16 +105,6 @@ pub struct PinGate {
     pub error: Option<String>,
 }
 
-impl PinGate {
-    /// 计入门槛的样本最差色块都 ΔE2000 < 1，且没有出错。
-    pub fn passed(&self) -> bool {
-        self.error.is_none()
-            && self.items.iter().all(|i| {
-                !i.gated || (i.error.is_none() && i.worst_delta_e.is_some_and(|d| d < 1.0))
-            })
-    }
-}
-
 /// 一个样本的钉图比较结果。
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

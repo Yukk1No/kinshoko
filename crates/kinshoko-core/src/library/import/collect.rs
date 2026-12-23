@@ -171,12 +171,36 @@ pub(super) const BATCH_TIMING: BatchTiming = BatchTiming {
     hold: BATCH_HOLD,
 };
 
+/// Where a batch gets its prepared items, together with the clock its pauses are judged on.
+/// The two belong together: a batch ends when nothing arrives within a span of that clock.
+pub(super) trait PreparedFeed {
+    fn now(&self) -> Instant;
+
+    /// The next prepared item with its position, waiting at most `within`, or for as long as it
+    /// takes when there is no limit. `None` means nothing arrived in time, or nothing will.
+    fn next(&mut self, within: Option<Duration>) -> Option<(usize, Prepared)>;
+}
+
+/// The preparation workers, on the real clock.
+impl PreparedFeed for &std::sync::mpsc::Receiver<(usize, Prepared)> {
+    fn now(&self) -> Instant {
+        Instant::now()
+    }
+
+    fn next(&mut self, within: Option<Duration>) -> Option<(usize, Prepared)> {
+        match within {
+            Some(within) => self.recv_timeout(within).ok(),
+            None => self.recv().ok(),
+        }
+    }
+}
+
 /// Collect a contiguous prefix of ready inputs; out-of-order preparations wait for their turn.
 /// The batch keeps growing while preparation keeps delivering, so a steady stream of staged
 /// originals shares one pair of FULL commits instead of being cut a fixed time after its
 /// first item.
 pub(super) fn collect_batch(
-    results: &std::sync::mpsc::Receiver<(usize, Prepared)>,
+    mut feed: impl PreparedFeed,
     waiting: &mut std::collections::BTreeMap<usize, Prepared>,
     committed: usize,
     total: usize,
@@ -189,7 +213,7 @@ pub(super) fn collect_batch(
     } else {
         BATCH_ITEMS
     };
-    let (mut started, mut arrived) = (Instant::now(), Instant::now());
+    let (mut started, mut arrived) = (feed.now(), feed.now());
     while batch.len() < limit && committed + batch.len() < total {
         let index = committed + batch.len();
         if let Some(item) = waiting.remove(&index) {
@@ -204,28 +228,28 @@ pub(super) fn collect_batch(
                 break;
             }
             if batch.is_empty() {
-                started = Instant::now();
+                started = feed.now();
             }
             bytes = bytes.saturating_add(size);
             batch.push(item);
-            if started.elapsed() >= timing.hold || bytes >= BATCH_BYTES {
+            if feed.now().duration_since(started) >= timing.hold || bytes >= BATCH_BYTES {
                 break;
             }
         } else {
             let next = if batch.is_empty() {
-                results.recv().ok()
+                feed.next(None)
             } else {
-                let gap = timing.gap.checked_sub(arrived.elapsed());
-                let hold = timing.hold.checked_sub(started.elapsed());
+                let gap = timing.gap.checked_sub(feed.now().duration_since(arrived));
+                let hold = timing.hold.checked_sub(feed.now().duration_since(started));
                 let Some(left) = gap.zip(hold).map(|(gap, hold)| gap.min(hold)) else {
                     break;
                 };
-                results.recv_timeout(left).ok()
+                feed.next(Some(left))
             };
             let Some((index, item)) = next else {
                 break;
             };
-            arrived = Instant::now();
+            arrived = feed.now();
             waiting.insert(index, item);
         }
     }

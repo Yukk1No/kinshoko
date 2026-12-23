@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Sparkles } from "kubai-icons-react/line";
+import { Replace } from "kubai-icons-react/line";
 import { logFailure } from "../runLog";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
 import { NOTICE_ORDER, usePersistentToast } from "../ui/Toast";
@@ -54,20 +54,20 @@ export function LegacyNameMigrationNotice(props: {
   return null;
 }
 
-/** 设置 › 标签 › 显示名底部：通知关掉后从这里进向导。 */
-export function LegacyNameEntry({ onOpen }: { onOpen?: () => void }) {
+/** 设置 › 标签 › 显示名底部：通知关掉后从这里进向导（设置窗里的二级页）。 */
+export function LegacyNameEntry({ onOpen }: { onOpen: () => void }) {
   const { t } = useTranslation("legacyNames");
   const { count: pending } = useLegacyNameCount();
-  if (pending === 0 || !onOpen) return null;
+  if (pending === 0) return null;
   return (
     <SettingsGroup label={t("entry.title")}>
       <SettingsRow
-        icon={<Sparkles size={16} trigger="none" strokeWidth={1.75} />}
+        icon={<Replace size={16} trigger="none" strokeWidth={1.75} />}
         title={t("entry.title")}
         hint={t("entry.hint")}
         warn={<span role="status">{t("notice.title", { count: pending })}</span>}
       >
-        <button type="button" className="k-btn is-sm" onClick={onOpen}>
+        <button type="button" className="k-btn is-sm" data-subpage-entry="legacyNames" onClick={onOpen}>
           <span className="k-label">{t("notice.open")}</span>
         </button>
       </SettingsRow>

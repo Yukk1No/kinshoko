@@ -114,6 +114,9 @@ struct Control {
     round: round::Round,
     paused: bool,
     stop: bool,
+    /// 这一轮开始之后有人叫醒过后台线程。通知只有正在等的线程收得到，所以先记在这里：
+    /// 后台线程睡下前看它，赶在睡下之前的叫醒也不会丢。
+    woken: bool,
     /// 画师确认了下载（对当前选的模型；换硬件档或自动档退到另一个模型后要重新确认）。
     download: bool,
     /// 画师取消了下载（#213）；再确认下载时清掉。
@@ -126,9 +129,11 @@ struct Control {
     retry_failed: bool,
 }
 
+#[derive(Default)]
 struct Shared {
     control: Mutex<Control>,
-    wake: Condvar,
+    /// 后台线程睡在上面。只经 [`Shared::wake`] 通知。
+    woken: Condvar,
 
     /// 打断正在进行的下载（暂停、取消下载或停止时），已下载的部分保留。在持有 `control` 时置位，
     /// 后台线程也在持有 `control` 并确认可以下载后才清掉，不会漏掉一次打断。
@@ -195,23 +200,47 @@ impl Shared {
         self.tagging_changed.notify_all();
     }
 
-    /// 等到被唤醒或超时；返回时可能已暂停或停止。
-    fn sleep(&self, timeout: Duration) {
-        let control = self.control();
-        if control.stop {
-            return;
-        }
-        let _ = self.wake.wait_timeout(control, timeout);
-    }
-
-    /// 持有 `control` 时改控制并置位 `cancel`，打断正在进行的下载，再唤醒后台线程。
-    fn interrupt(&self, change: impl FnOnce(&mut Control)) {
+    /// 改控制并叫醒后台线程。改动与 `woken` 在同一段锁里写下：后台线程要么这一轮就读到改动，
+    /// 要么睡下前看到 `woken`。
+    fn wake(&self, change: impl FnOnce(&mut Control)) {
         let mut control = self.control();
         change(&mut control);
-        control.round.invalidate();
-        self.cancel.store(true, Ordering::Relaxed);
+        control.woken = true;
         drop(control);
-        self.wake.notify_all();
+        self.woken.notify_all();
+    }
+
+    /// 后台线程开始新的一轮，返回是否要停止、是否暂停着。之前的叫醒都由这一轮处理，从此刻起的留给
+    /// 这一轮末尾的 [`Shared::sleep`]。
+    fn begin_pass(&self) -> (bool, bool) {
+        let mut control = self.control();
+        control.woken = false;
+        (control.stop, control.paused)
+    }
+
+    /// 等到被叫醒或超时；这一轮里已经有人叫醒过时立即返回。返回时可能已暂停或停止。
+    fn sleep(&self, timeout: Duration) {
+        drop(
+            self.woken
+                .wait_timeout_while(self.control(), timeout, |c| !c.woken),
+        );
+    }
+
+    /// 等到恢复或停止。
+    fn wait_while_paused(&self) {
+        drop(
+            self.woken
+                .wait_while(self.control(), |c| c.paused && !c.stop),
+        );
+    }
+
+    /// 改控制并置位 `cancel`，打断正在进行的下载，再叫醒后台线程。
+    fn interrupt(&self, change: impl FnOnce(&mut Control)) {
+        self.wake(|control| {
+            change(control);
+            control.round.invalidate();
+            self.cancel.store(true, Ordering::Relaxed);
+        });
     }
 
     /// 暂停、停止，或这一批的资料库取消了登记。
@@ -258,12 +287,7 @@ impl Tagging {
                 preferred: config.preferred,
                 ..Control::default()
             }),
-            wake: Condvar::new(),
-            cancel: AtomicBool::new(false),
-            stopper: Mutex::new(None),
-            tagging: Mutex::new(None),
-            tagging_changed: Condvar::new(),
-            released: AtomicBool::new(false),
+            ..Shared::default()
         });
         let input = reserve.then(|| TaggingInput::new(&shared));
         let worker = Worker {
@@ -312,11 +336,10 @@ impl Tagging {
 
     /// 画师确认后开始下载模型（可续传）。之后模型缺失时会自动重新下载。
     pub fn download(&self) {
-        let mut control = self.shared.control();
-        control.download = true;
-        control.cancelled = false;
-        drop(control);
-        self.shared.wake.notify_all();
+        self.shared.wake(|c| {
+            c.download = true;
+            c.cancelled = false;
+        });
     }
 
     /// 暂停打标：立即结束会话（打标子进程），归还显存。打到一半的那张恢复后重打。
@@ -337,45 +360,39 @@ impl Tagging {
     /// 换用画师在设置中选的硬件档（`None` 为自动）。这一档的模型还没下载时先显示大小，等画师确认；
     /// 已经打过的图不重打（同一模型的不同硬件档共用一个来源）。
     pub fn set_device(&self, device: Option<Device>) {
-        let mut control = self.shared.control();
-        if control.preferred != device {
-            control.round.invalidate();
-            control.preferred = device;
-            control.download = false;
-        }
-        drop(control);
-        self.shared.wake.notify_all();
+        self.shared.wake(|c| {
+            if c.preferred != device {
+                c.round.invalidate();
+                c.preferred = device;
+                c.download = false;
+            }
+        });
     }
 
     pub fn resume(&self) {
-        self.shared.control().paused = false;
-        self.shared.wake.notify_all();
+        self.shared.wake(|c| c.paused = false);
     }
 
     /// 有新图时立即检查，不等下一次轮询。不调用也不会漏，只是晚一点开始。
     pub fn wake(&self) {
-        self.shared.wake.notify_all();
+        self.shared.wake(|_| {});
     }
 
     /// 画师要重试打不上标的图（#475）：当前模型在各库打不上标的图（两类都算）重新成为待打标的图，
     /// 各打一次；再打不上时照常记下。不打断手上这一批。
     pub fn retry_failed(&self) {
-        let mut c = self.shared.control();
-        c.retry_failed = true;
-        c.round.invalidate();
-        drop(c);
-        self.shared.wake.notify_all();
+        self.shared.wake(|c| {
+            c.retry_failed = true;
+            c.round.invalidate();
+        });
     }
 
     /// 画师正在整理这个库：下一批先从它取（不打断手上这一批）。不调用也会轮到它。
     pub fn prefer(&self, library_id: &str) {
-        let mut control = self.shared.control();
-        if control.library.as_deref() == Some(library_id) {
-            return;
+        if self.shared.control().library.as_deref() != Some(library_id) {
+            self.shared
+                .wake(|c| c.library = Some(library_id.to_owned()));
         }
-        control.library = Some(library_id.to_owned());
-        drop(control);
-        self.shared.wake.notify_all();
     }
 
     /// 资料库取消了登记：正在打它的这一批立即中止（结束会话，打到一半的结果不写），等到调度器放下
@@ -484,3 +501,7 @@ struct Choice {
     spec: ModelSpec,
     fallback: Option<Vec<TaggingProblem>>,
 }
+
+#[cfg(test)]
+#[path = "scheduler/wake_tests.rs"]
+mod wake_tests;

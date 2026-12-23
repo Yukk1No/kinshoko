@@ -15,6 +15,8 @@ export default {
   unknownFolder: "图库中没有这个文件夹",
   folderCycle: "文件夹不能移进它自己或它的子文件夹",
   unknownSmartFolder: "图库中没有这个智能文件夹",
+  smartFolderScopeCycle: "智能文件夹的范围不能互相引用",
+  smartFolderChanged: "智能文件夹已更改，请重新打开",
   smartFolderCycle: "智能文件夹不能移进自己或下级",
   smartFolderUndoStale: "这次删除已无法撤销",
   smartFolderQuery: "无法读取智能文件夹的查找条件",

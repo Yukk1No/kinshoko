@@ -89,11 +89,6 @@ impl FactSource {
         FactSource(format!("model:{model}"))
     }
 
-    /// 参考组包。
-    pub fn package(package_id: &str) -> FactSource {
-        FactSource(format!("package:{package_id}"))
-    }
-
     /// 包内每个来源快照各占一层，同字节去重不合并整理信息的身份。
     pub fn package_image(package_id: &str, library_id: &str, image_id: &str) -> FactSource {
         FactSource(format!("package:{package_id}:{library_id}:{image_id}"))
@@ -102,11 +97,6 @@ impl FactSource {
     /// 订阅收进来的作品（#368），例如 `pixiv:12345`。同一作品的各页共用一层。
     pub fn subscription(source: &str, work_id: &str) -> FactSource {
         FactSource(format!("{source}:{work_id}"))
-    }
-
-    /// 从备份恢复。
-    pub fn restore() -> FactSource {
-        FactSource("restore".into())
     }
 
     pub fn as_str(&self) -> &str {

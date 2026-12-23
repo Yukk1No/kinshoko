@@ -11,6 +11,7 @@ import { formatMoment } from "../i18n/format";
 import { i18n } from "../i18n/instance";
 import { StatusPill } from "../ui/SettingsList";
 import { restorePoints } from "./restorePoints";
+import { EmptyState } from "../ui/EmptyState";
 
 /** 日期时间，按记录时的时区偏移，例如“10月5日 08:00”；不在今年时带年份。 */
 export function stampText(s: Stamp): string {
@@ -71,7 +72,7 @@ export function useSnapshotRestore(onError: (error: unknown) => void): {
   const shown = snapshots !== null || busy || report !== null;
   const view = shown && (
     <>
-      {snapshots !== null && snapshots.length === 0 && <p className="k-description is-spaced">{t("empty")}</p>}
+      {snapshots !== null && snapshots.length === 0 && <EmptyState size="list" spaced title={t("empty")} />}
       {snapshots !== null && <RestorePoints snapshots={snapshots} />}
       {snapshots !== null && snapshots.length > 0 && source !== null && (
         <ul className="backup-snapshots" aria-label={t("dates")}>

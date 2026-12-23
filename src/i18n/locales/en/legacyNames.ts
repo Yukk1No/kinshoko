@@ -3,6 +3,7 @@ import type { Translation } from "../../translation";
 
 const legacyNames: Translation<typeof zh> = {
   close: "Close",
+  backToTags: "Back to Tags",
   title: "Confirm older names",
   busy: "Loading or saving older names…",
   libraryOffline: "{{library}}: {{reason}}. Reconnect it, then confirm its older names.",

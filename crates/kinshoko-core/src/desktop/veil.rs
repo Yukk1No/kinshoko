@@ -28,14 +28,6 @@ impl PinVeils {
         }
     }
 
-    pub fn safe_mode(&self) -> bool {
-        self.safe_mode
-    }
-
-    pub fn scope(&self) -> SafeModeScope {
-        self.scope
-    }
-
     /// 安全模式范围变了时返回 true：全部资料库钉图要重新核对。收紧（范围变大）时之前的确认
     /// 作废，放宽时保留（#223）。
     pub fn set_scope(&mut self, scope: SafeModeScope) -> bool {

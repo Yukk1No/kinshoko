@@ -1,6 +1,7 @@
 // 图片墙上的图集（#418）：叠成一摞的格子，与打开时让出的原位托盘。
 import { useMemo, useState } from "react";
-import type { Anchor, LayoutInput } from "./core";
+import { isLeafSelection } from "../workspace/localLeaves";
+import type { Anchor } from "./core";
 import { stackInset } from "./stackPaper";
 import { CAP_RATIO, type BrowserCard } from "./wallShared";
 
@@ -29,6 +30,11 @@ export function expandTray(
  */
 export function pagesOf(cards: readonly BrowserCard[]): BrowserCard[] {
   return cards.flatMap((card) => (card.set ? (card.set.pages as BrowserCard[]) : [card]));
+}
+
+/** Shared by keyboard and toolbar. A selection of individual pages survives closing a stack. */
+export function selectedWallCards(shown: BrowserCard[], selected: ReadonlySet<string>) {
+  return (isLeafSelection(selected) ? pagesOf(shown) : shown).filter((card) => selected.has(card.id));
 }
 
 export function withoutPages(cards: BrowserCard[], ids: ReadonlySet<string>): BrowserCard[] {
@@ -82,15 +88,6 @@ export function veiledSheets(card: BrowserCard, safeMode: boolean, revealed: Rea
         .map((p) => p.id)
         .join(" ")
     : "";
-}
-
-/** 排瀑布流用的尺寸：一摞四周留出纸边的内缩。 */
-export function layoutItems(shown: BrowserCard[], uiScale: number): LayoutInput {
-  return shown.map((card) =>
-    card.set
-      ? { w: card.width, h: card.height, inset: (columnWidth: number) => cardInset(card, columnWidth, uiScale) }
-      : { w: card.width, h: card.height },
-  );
 }
 
 /**

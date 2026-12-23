@@ -19,17 +19,6 @@ const dockWidth = (items: DockItem[]) =>
 
 const isViewMode = (item: DockItem): item is DockEntry => item !== "sep" && (item.id === "fit" || item.id === "pixels");
 
-function ToolLabel({ icon, label }: Pick<DockEntry, "icon" | "label">) {
-  return (
-    <span className="viewer-menu-option">
-      <span className="viewer-menu-icon" aria-hidden="true">
-        {icon}
-      </span>
-      {label}
-    </span>
-  );
-}
-
 export function ViewerDock({
   viewport,
   items,
@@ -107,8 +96,8 @@ export function ViewerDock({
           <MenuSubmenu key={item.id} label={item.label} icon={item.icon} disabled={item.disabled}>
             <Menu.RadioGroup value={item.trayValue} onValueChange={(member) => onSelect(item.id, member)}>
               {item.tray.map((option) => (
-                <MenuRadioItem key={option.id} value={option.id}>
-                  <ToolLabel icon={option.icon} label={option.label} />
+                <MenuRadioItem key={option.id} value={option.id} icon={option.icon}>
+                  {option.label}
                 </MenuRadioItem>
               ))}
             </Menu.RadioGroup>
@@ -118,12 +107,13 @@ export function ViewerDock({
         return (
           <MenuCheckboxItem
             key={item.id}
+            icon={item.icon}
             checked={item.pressed ?? value === item.id}
             disabled={item.disabled}
             kbd={item.shortcut}
             onCheckedChange={() => onSelect(item.id)}
           >
-            <ToolLabel icon={item.icon} label={item.label} />
+            {item.label}
           </MenuCheckboxItem>
         );
       if (item.menu)
@@ -161,11 +151,12 @@ export function ViewerDock({
             <MenuRadioItem
               key={item.id}
               value={item.id}
+              icon={item.icon}
+              kbd={item.shortcut}
               disabled={item.disabled}
-              meta={item.shortcut && <kbd className="k-kbd">{item.shortcut}</kbd>}
               onClick={() => onSelect(item.id)}
             >
-              <ToolLabel icon={item.icon} label={item.label} />
+              {item.label}
             </MenuRadioItem>
           ))}
         </Menu.RadioGroup>

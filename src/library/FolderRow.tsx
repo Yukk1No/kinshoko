@@ -45,7 +45,7 @@ export function FolderRow({
   parent: boolean;
   fold: boolean;
   current: "page" | undefined;
-  count: number;
+  count: number | null;
   /** 图片拖到这一行上，放下就进这个文件夹。 */
   drop: boolean;
   onOpen: () => void;
@@ -77,7 +77,7 @@ export function FolderRow({
               data-parent-folder={parentId ?? undefined}
               data-drop={drop || undefined}
               aria-current={current}
-              aria-label={t("folders.folderCount", { name: node.name, count })}
+              aria-label={count === null ? node.name : t("folders.folderCount", { name: node.name, count })}
               onClick={onOpen}
               onDoubleClick={onRename}
               onPointerDown={onPointerDown}
@@ -143,7 +143,6 @@ export function FolderRow({
           <MenuItem icon={<Pencil size={14} trigger="parent" strokeWidth={1.75} />} kbd="F2" onClick={onRename}>
             {t("folders.rename")}
           </MenuItem>
-          <MenuSeparator />
           <MenuItem
             icon={<FolderUp size={14} trigger="parent" strokeWidth={1.75} />}
             disabled={depth === 0}

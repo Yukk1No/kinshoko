@@ -68,7 +68,7 @@
   padding: 6px;
   border-radius: var(--r-s);
   background: var(--sunken);
-  box-shadow: var(--well-inset);
+  box-shadow: var(--notice-icon-inset);
   color: var(--ink-2);
 }
 .k-task-icon.is-error {
@@ -101,6 +101,10 @@
 }
 .k-task-acts .import-backup-dismiss:disabled {
   --k-lift: var(--btn-lift-disabled);
+}
+/* 接在一句话后面的文字链接：和前面的字隔开 */
+.k-task-sub > button {
+  margin-left: 10px;
 }
 .k-task-sub.is-danger,
 .k-task-stats .is-danger,
@@ -156,9 +160,6 @@
   margin-top: 6px;
   font-size: 12px;
   color: var(--ink-2);
-}
-.k-task-more summary {
-  cursor: pointer;
 }
 /* 列表在滚动区里（src/ui/ScrollArea.tsx）：右边留 16，字不落在滑块的命中区下。 */
 .k-task-more-area {
@@ -248,7 +249,7 @@
   }
 }
 
-/* 编辑分组（#98）：平铺在对话框上，不套卡片（#488）。分组之间是 1 px line 分隔线，没有外框和底色；
+/* 编辑分组（#98）：平铺在对话框上，不套卡片（#488）。分组之间是一道从文字起点（图标列之后）开始的淡线，没有外框和底色；
    每个分组一行：28 px 图标列、名称、靠右的成员数或命名空间胶囊；下面是与名称左对齐的成员（28 + 12 = 40）。
    成员是对话框里唯一带底色的一层（--surface-2 实心，同查找框里的条件）。
    末行是“新建分组”，点开就地变成新建表单。 */
@@ -261,15 +262,20 @@
 .k-group-list {
   min-width: 0;
 }
-.k-group-rows:not(:empty) {
-  border-bottom: 1px solid var(--line);
-}
 .k-group {
+  position: relative;
   padding: 10px 0 12px;
-  border-top: 1px solid var(--line);
 }
-.k-group-rows > .k-group:first-child {
-  border-top: 0;
+.k-group-rows > .k-group + .k-group::before,
+.k-group-rows:not(:empty) + *::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 auto 40px;
+  height: 1px;
+  background: var(--paper-rule);
+}
+.k-group-rows:not(:empty) + * {
+  position: relative;
 }
 .k-group-icon {
   width: 28px;
@@ -421,33 +427,6 @@
     padding-right: 5px;
   }
 }
-/* 加标签：行内的轻操作，accent-strong 字，悬停 accent-soft。 */
-.k-group-add {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 8px 0 6px;
-  border: 0;
-  border-radius: var(--r-s);
-  background: transparent;
-  color: var(--accent-strong);
-  font: inherit;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background var(--t-fast);
-}
-.k-group-add:hover:not(:disabled) {
-  background: var(--accent-soft);
-}
-.k-group-add:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-.k-group-add:disabled {
-  opacity: var(--disabled-opacity);
-  cursor: default;
-}
 .k-group-pick {
   align-items: center;
   gap: 4px;
@@ -461,43 +440,6 @@
   padding: 0 8px;
   border-radius: var(--r-s);
 }
-/* 末行：新建分组（与分组行同样的图标方块与对齐），点开换成新建表单。 */
-.k-group-create {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  width: 100%;
-  min-height: 48px;
-  padding: 10px 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  color: var(--accent-strong);
-  font: inherit;
-  font-weight: 500;
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--t-fast);
-}
-.k-group-create > .k-group-icon {
-  border-radius: var(--r-xs);
-  background: var(--accent-soft);
-  color: var(--accent-strong);
-}
-.k-group-create:hover:not(:disabled) .k-label {
-  text-decoration: underline;
-  text-decoration-color: currentColor;
-  text-underline-offset: 3px;
-}
-.k-group-create:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
-  border-radius: var(--r-s);
-}
-.k-group-create:disabled {
-  opacity: var(--disabled-opacity);
-  cursor: default;
-}
 .k-group-new {
   display: flex;
   align-items: center;
@@ -506,6 +448,10 @@
 }
 .k-group-new > .k-group-icon {
   margin-right: 4px;
+}
+/* 图标落在分组图标那一列（28 居中），文字与分组名同一左边（40）：8 + 14 + 18 */
+.k-group-new > .k-btn {
+  gap: 18px;
 }
 .k-group-new > .k-input {
   flex: 1 1 140px;

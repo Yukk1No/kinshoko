@@ -30,11 +30,9 @@ export function useSearchTree({
 }) {
   const lang = useUiLang();
   const [search, setSearch] = useState<SearchInput>({ conditions: [], exact: false });
-  const [folderLibrary, setFolderLibrary] = useState<string>();
   /** 改查找条件：图片墙随之重新查。 */
   const changeSearch = useCallback(
-    (next: SetStateAction<SearchInput>, owner?: string) => {
-      if (owner !== undefined) setFolderLibrary(owner);
+    (next: SetStateAction<SearchInput>) => {
       setSearch(next);
       invalidate({ kind: "conditionsChanged" });
     },
@@ -50,9 +48,7 @@ export function useSearchTree({
   // 图片墙不切回“全部参考图”；安全模式在查询键里，旧视角的解析不能交付到新视角。
   const searching = search.conditions.length > 0;
   const providers = status?.libraries.filter((entry) => !entry.unavailable).map((entry) => entry.library.id) ?? [];
-  const hasFolder = search.conditions.some((c) => c.any.some((t) => t.kind === "folder"));
-  if (!hasFolder && folderLibrary !== undefined) setFolderLibrary(undefined);
-  const key = searchTreeKey(search, lang, safe, providers, hasFolder ? folderLibrary : undefined);
+  const key = searchTreeKey(search, lang, safe, providers);
   const mirror = useBackendMirror(searchTreeMirror, key, searching);
 
   const reloaded = useRef<{ key: string; value: ConditionTree } | null>(null);
@@ -83,8 +79,6 @@ export function useSearchTree({
    */
   const keep = {
     tree: shown,
-    /** 查找框里的文件夹按哪个图库找（编辑智能文件夹的条件时）；返回时一起放回。 */
-    owner: hasFolder ? folderLibrary : undefined,
     current: searching && treeKey === key,
     vocabularyKey: termVersion,
     hold: () => {

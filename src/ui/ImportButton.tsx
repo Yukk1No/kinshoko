@@ -21,8 +21,8 @@ const EagleMark = () => (
 );
 
 /**
- * 导入（设计系统 ImportButton）：顶栏里一个无底的按钮，点开菜单再选来源：图片（Ctrl O）、文件夹、从 Eagle 导入。
- * 不用分体按钮，用户不必先判断点左半还是右半；最常用的导入图片有快捷键，拖进窗口也能直接导入。
+ * 导入（设计系统 ImportButton）：顶栏里一个无底的按钮，点开菜单再选来源：图片（Ctrl O）、文件夹、从 Eagle 导入、
+ * 图库文件。整个按钮只有这一个动作；最常用的导入图片有快捷键，拖进窗口也能直接导入。
  * 导入进行中、回收站里（`canStart` 为否）不能开始新的导入，但运行中与已结束的任务仍能从菜单打开。
  */
 export function ImportButton({
@@ -56,7 +56,7 @@ export function ImportButton({
           data-kubai-trigger
         >
           <Download size={18} strokeWidth={1.75} aria-hidden="true" trigger="parent" />
-          <ChevronDown className="k-import-chev" size={14} aria-hidden="true" trigger="none" strokeWidth={1.75} />
+          <ChevronDown className="k-import-chev" size={12} aria-hidden="true" trigger="none" strokeWidth={2} />
         </Menu.Trigger>
       </Tip>
       <MenuPopup align="end" sideOffset={8} width={220}>

@@ -21,7 +21,7 @@ export default {
   /** 按图库报告没完成的部分：“「图库」：原因；「图库」：原因”。 */
   libraryFailure: "「{{name}}」：{{error}}",
   libraryFailureSeparator: "；",
-  /** 选保存位置（`library/SaveDestination.tsx`）：收藏截图、复制到、导入参考组包与导入。 */
+  /** 选保存位置（`library/SaveDestination.tsx`）：收藏截图、导入参考组包与导入。 */
   saveDestination: {
     chooseBoth: "请选择图库和文件夹",
     unassigned: "未归类",
@@ -32,10 +32,13 @@ export default {
     library: "图库",
     putInLibrary: "放到图库",
     chooseLibrary: "选择图库…",
-    libraryOption: "{{name}}（{{path}}）",
-    libraryOptionOffline: "{{name}}（{{path}}）（未连接）",
+    libraryOffline: "未连接",
+    detailJoin: "，",
+    findLibrary: "查找图库",
+    libraryNotFound: "没有这个图库",
     folder: "文件夹",
-    putIn: "放到：{{place}}",
+    findFolder: "查找文件夹",
+    folderNotFound: "没有这个文件夹",
     loading: "正在读取图库…",
     unavailable: "这个位置暂时无法使用。请接上原图库，或换一个位置。",
     save: "保存",

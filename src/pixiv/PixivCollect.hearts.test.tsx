@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { inspectWork } from "../test/pixiv";
-import { card, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
+import { card, confirmSave, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
 
 // 勾形与心形（#736）：勾形只说收进了图库，心形只说 pixiv 收藏或收藏动作。四种组合下卡片与详情面板的状态、
 // 按钮名称和点下去写的东西都分开。
@@ -69,6 +69,7 @@ describe("卡片上的勾形与心形", () => {
     quadrants();
     await waitFor(() => expect(heartButton("作品2")?.getAttribute("aria-label")).toBe("在 pixiv 收藏“作品2”"));
     fireEvent.click(heartButton("作品2") as HTMLElement);
+    await confirmSave("在 pixiv 公开收藏");
     await waitFor(() => expect(heartState("作品2，画师")).toBeTruthy());
     expect(db.fake.calls("subscription_set_bookmark")[0].args).toEqual({ illustId: "2", on: true, private: false });
     expect(db.fake.calls("subscription_collect")).toHaveLength(0);
@@ -121,6 +122,7 @@ describe("详情面板的按钮层级", () => {
     await waitFor(() => expect(checkState("作品2，画师")).toBeTruthy());
     const panel = await inspectWork("作品2，画师");
     fireEvent.click(within(panel).getByRole("button", { name: "在 pixiv 收藏" }));
+    await confirmSave("在 pixiv 公开收藏");
     await waitFor(() => expect(within(panel).getByText("已在 pixiv 收藏")).toBeTruthy());
     expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
     expect(db.fake.calls("subscription_collect")).toHaveLength(0);

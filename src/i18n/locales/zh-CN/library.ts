@@ -104,7 +104,7 @@ export default {
     move: "移动图库…",
     upgrade: "升级图库…",
     newFolder: "新建文件夹",
-    newSmartFolder: "新建智能文件夹",
+    newSmartFolder: "新建智能文件夹…",
     rename: "重命名",
     reveal: "在资源管理器中显示",
     export: "导出图库…",
@@ -116,9 +116,12 @@ export default {
     title: "导出图库",
     loading: "正在读取…",
     summary_other: "{{count, number}} 张，{{size}}",
+    hiddenScope: "如有安全模式隐藏的图片，也会导出",
+    trashScope: "不导出回收站里的图片",
     include: "一起带上",
     notes: "备注",
     sourceLinks: "来源链接",
+    smartFoldersPromoted: "里面留下的会移到上一层",
     smartFoldersLeftOut_other: "{{count, number}} 个智能文件夹用到它们，这次不带",
     cancel: "取消",
     choose: "选择位置…",
@@ -161,21 +164,80 @@ export default {
   },
   /** 与文件夹同一棵树里的智能文件夹（docs/design/smart-folders.md 第 5 节）。 */
   smartFolders: {
-    newName: "智能文件夹名称",
     name: "智能文件夹名称",
-    editQuery: "编辑条件",
+    editQuery: "编辑条件…",
     delete: "删除智能文件夹",
     deleted: "已删除智能文件夹",
     /** 行尾提醒图标的悬停提示：条件里有标签或文件夹已不在。 */
     broken: "有条件用到的标签或文件夹已不在",
-    /** 挪动后张数变了的轻提示（Item #176）：只说去了哪里和前后张数，带“撤销”。 */
-    movedInto: "已移到「{{target}}」",
-    movedTop: "已移到顶层",
-    movedCount: "{{name}}：{{before, number}} → {{after, number}} 张",
-    /** 右键菜单：在这个文件夹或智能文件夹下面新建。 */
-    new: "新建智能文件夹",
-    /** 新建时侧栏里先占住位置的那一行，与查找框旁的名字。 */
-    placeholder: "新的智能文件夹",
+    /** 移动只改摆放。主动切换范围后，同一条提示提供撤销。 */
+    stillAll: "「{{name}}」仍查整个图库",
+    stillOnly: "仍只查「{{name}}」内",
+    only: "仅查「{{name}}」",
+    here: "改查这里",
+    all: "改查全库",
+    changedOnly: "已改为仅查「{{name}}」",
+    changedAll: "已改为查整个图库",
+    new: "新建智能文件夹…",
+    /** 新建与编辑共用的对话框（docs/design/smart-folders.md 第 5 节）。 */
+    dialog: {
+      whole: "整个图库",
+      only: "仅「{{name}}」内",
+      children: "包含子文件夹",
+      smartHint: "在这个智能文件夹的结果里找",
+      changeScope: "更改范围",
+      unavailable: "范围不可用",
+      images_other: "{{count}} 张",
+      unreadable: "暂时无法读取",
+      newTitle: "新建智能文件夹",
+      saveAsTitle: "存为智能文件夹",
+      editTitle: "编辑条件",
+      name: "名称",
+      namePlaceholder: "起个好记的名字（如：星光夜景）",
+      place: "放在",
+      /** 收图范围：分段里的两格，右边“其他”展开整棵树。 */
+      scope: "收图范围",
+      other: "其他",
+      scopeNote: "选普通文件夹时，会自动包含里面的子文件夹",
+      findFolder: "查找文件夹",
+      folderNotFound: "没有这个文件夹",
+      /** 编辑时原来的范围找不到了。 */
+      gone: "原文件夹已删除",
+      reselect: "重选",
+      useWhole: "改用整个图库",
+      goneHint: "原来的来源文件夹已被删除，请先重新选择收图范围",
+      conditions: "条件",
+      firstCondition: "输入标签或关键词，按回车添加",
+      nextCondition: "再加一个条件…",
+      /** 还没写条件时：这个范围里的常用标签，每个带三张图。 */
+      commonWhole: "整个图库里的常用标签",
+      commonIn: "在「{{name}}」里常用的标签",
+      tagCount_other: "{{count, number}} 张",
+      /** 写了条件以后的一行状态：左边现在有几张，右边以后会怎样。 */
+      match_other: "当前符合 {{count, number}} 张",
+      matchLoading: "当前符合 … 张",
+      matchChange_other: "原 {{before, number}} 张 → 现 {{count, number}} 张",
+      autoWhole: "之后有符合的新图会自动收进来",
+      autoFolder: "之后「{{name}}」内（含子文件夹）的新图会自动收进来",
+      autoSmart: "之后「{{name}}」内的新图会自动收进来",
+      moreCards: "+{{count, number}}",
+      /** 一张也没有时。 */
+      emptyHere: "这里暂时没有符合的图",
+      rescue_other: "整个图库有 {{count, number}} 张，切到整个图库",
+      emptyAll: "暂时还没有符合的图，之后新加入的符合图片会自动收进来",
+      tagging_other: "还有 {{count, number}} 张正在自动加标签",
+      /** 一张也没有时：去掉哪个条件就有图。 */
+      without_other: "去掉“{{name}}”，有 {{count, number}} 张",
+      withoutNth_other: "去掉第 {{nth, number}} 个条件，有 {{count, number}} 张",
+      /** 条件写不成名称时（例如只排除）用的名称。 */
+      unnamed: "新的智能文件夹",
+      cancel: "取消",
+      create: "新建",
+      save: "保存",
+      readFailed: "无法读取：{{error}}",
+      createFailed: "无法新建：{{error}}",
+      saveFailed: "无法保存：{{error}}",
+    },
   },
   /**
    * 从 Eagle 迁入的智能文件夹里没照原样转换的条件（docs/design/smart-folders.md 第 7 节）：
@@ -196,6 +258,8 @@ export default {
     /** 侧栏行尾提醒图标的悬停提示：Eagle 里删掉了，这里留着（第 7 节）。 */
     sourceDeletedRow: "这个智能文件夹在 Eagle 里已删除",
     close: "关闭",
+    /** 设置里的二级页左上角的返回。 */
+    backToGeneral: "返回通用",
     reason: {
       includesDescendants: "现在也算子文件夹里的图",
       substringInsteadOfPrefix: "现在链接里任何位置有这段文字都算",

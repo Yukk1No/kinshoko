@@ -5,6 +5,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { resolve, join } from "node:path";
+import { UNASSIGNED } from "./lib/picker.mjs";
 import { driverClient, importUi, writeTestPng } from "./save-destination.helpers.mjs";
 
 const [, , appArg, edgeArg] = process.argv;
@@ -73,13 +74,15 @@ const {
   task,
   finish,
   dialogX,
-  importDialog,
-  libraryChoice,
-  shown,
-  choose,
+  PACKAGE_DIALOG,
+  COLLECT_DIALOG,
+  chooseIn,
   pick,
   readyClick,
   openImport,
+  openFolderImport,
+  openEagleImport,
+  finishEagleTags,
   startOpened,
   begin,
   exists,
@@ -152,13 +155,10 @@ try {
   await session.invoke("switch_library", { libraryId: a.id });
   await session.exec("location.reload();");
   await until("formal current A", () => shownCurrentName("浏览库 A"));
-  await openImport([imagePath]);
+  const prefilled = await openImport([imagePath]);
   assert(
-    await session.exec(
-      "const s=document.evaluate(arguments[0],document,null,XPathResult.FIRST_ORDERED_NODE_TYPE,null).singleNodeValue;return !!s&&s.value==='';",
-      [libraryChoice(importDialog)],
-    ),
-    "global import begins with an explicit unchosen destination",
+    prefilled.libraryId === a.id && prefilled.folderId === UNASSIGNED,
+    "global import is prefilled with the earliest usable library and its unassigned images (ADR-0016)",
   );
   const first = await startOpened(b.id, bFolder);
   const firstReceipt = await finish(first);
@@ -204,9 +204,10 @@ try {
     "formal progress visibly reports original B position after selecting A",
   );
   assert(
-    !(await session.exec(
-      "return [...document.querySelectorAll('.k-task')].some(card=>card.textContent.includes('已导入，正在把标签定义存进图库'));",
-    )),
+    !during.finishing &&
+      !(await session.exec(
+        "return [...document.querySelectorAll('.k-task')].some(card=>card.textContent.includes('已导入，正在把标签信息存进图库'));",
+      )),
     "running task does not claim content completion before its actual report",
   );
   assert(
@@ -261,7 +262,12 @@ try {
     "running target loss reports completed and failed items instead of a whole-batch success",
   );
   assert(
-    rejected.every((item) => /保存目标不可用|没有这个文件夹/.test(item.outcome.reason)),
+    // The reason is an error code; the lost folder shows up either while preparing or while writing the item.
+    rejected.every(
+      ({ outcome: { reason } }) =>
+        ["importTargetUnavailable", "importWriteFailed"].includes(reason.code) &&
+        reason.cause?.code === "unknownFolder",
+    ),
     "remaining failures name the actual unavailable destination",
   );
   assert(
@@ -281,6 +287,20 @@ try {
     "formal cancel applies to original B even when the next target is A",
   );
   assert((await local(a.id)).total === 0, "cancelled B work never writes into the next A target");
+  // An ordinary folder goes through the same dialog and is not mistaken for Eagle.
+  const plainFolder = join(work, "plain-folder");
+  mkdirSync(plainFolder);
+  writeFileSync(join(plainFolder, "plain.png"), readFileSync(imagePath));
+  await openFolderImport(plainFolder);
+  const folderReceipt = await finish(await startOpened(b.id, bFolder));
+  receipts.push(folderReceipt);
+  assert(
+    !folderReceipt.report.fromEagle &&
+      folderReceipt.report.items.length === 1 &&
+      folderReceipt.report.items[0].outcome.kind !== "readFailed" &&
+      folderReceipt.destination.folderId === bFolder,
+    "ordinary folder import uses the chosen final folder",
+  );
   // Eagle uses the same destination and retains its provider folders.
   const eagleRoot = join(work, "eagle.library");
   mkdirSync(join(eagleRoot, "images", "ITEM1.info"), { recursive: true });
@@ -308,19 +328,22 @@ try {
     join(eagleRoot, "metadata.json"),
     JSON.stringify({ applicationVersion: "4.0.0", folders: [{ id: "SOURCE", name: "Eagle 原目录", children: [] }] }),
   );
-  const eagleTask = await begin([eagleRoot], b.id, bFolder, true);
-  const eagleReceipt = await finish(eagleTask);
-  receipts.push(eagleReceipt);
-  assert(
-    eagleReceipt.report.fromEagle &&
-      eagleReceipt.report.items[0].outcome.kind !== "readFailed" &&
-      eagleReceipt.destination.folderId === bFolder,
-    "real Eagle entry uses the chosen final folder",
-  );
-  // A finished Eagle import opens its 标签的外部对应 step over the window; close it as the combined Eagle stage does.
-  await until("Eagle tag step", () => exists("//*[@aria-label='标签的外部对应']"));
-  await readyClick("//*[@aria-label='标签的外部对应']/header/button");
-  await until("Eagle tag step closed", async () => !(await exists("//*[@aria-label='标签的外部对应']")));
+  // 文件夹 recognises an Eagle library by itself; 从 Eagle 导入 is the named entry. Both ask for the same destination.
+  for (const [entry, open] of [
+    ["the folder entry that detects Eagle", () => openFolderImport(eagleRoot, "从 Eagle 导入")],
+    ["the named Eagle entry", () => openEagleImport(eagleRoot)],
+  ]) {
+    await open();
+    const eagleReceipt = await finish(await startOpened(b.id, bFolder));
+    receipts.push(eagleReceipt);
+    assert(
+      eagleReceipt.report.fromEagle &&
+        eagleReceipt.report.items[0].outcome.kind !== "readFailed" &&
+        eagleReceipt.destination.folderId === bFolder,
+      `${entry} uses the chosen final folder`,
+    );
+    await finishEagleTags();
+  }
   const bCard = (await local(b.id, bFolder)).cards[0];
   const target = { libraryId: b.id, imageId: bCard.imageId, contentId: bCard.id };
   // 参考组是桌面上的参考组（#588）：换到空桌、钉上这张图，再起名。
@@ -341,8 +364,8 @@ try {
   await session.desktop("export_reference_group_package", { groupId: sourceGroup.id, path: packagePath });
   await openPane("参考组");
   await readyClick("//button[normalize-space()='导入参考组包']");
-  const packageDialog = dialogX("导入参考组包");
-  await choose(a.id, aFolder, packageDialog);
+  const packageDialog = dialogX(PACKAGE_DIALOG);
+  await chooseIn(PACKAGE_DIALOG, a.id, aFolder);
   await pick(packagePath);
   await readyClick(`${packageDialog}//button[normalize-space()='选择参考组包并导入']`);
   await until("package saved to A", async () => (await local(a.id, aFolder)).total === 1);
@@ -375,8 +398,8 @@ try {
   );
   await readyClick("//*[@role='menuitem' and starts-with(normalize-space(), '收藏到…')]");
   // The 收藏截图 save-target dialog: one dialog, two choices (图库, 文件夹).
-  const collectDialog = dialogX("收藏截图");
-  await choose(b.id, bFolder, collectDialog);
+  const collectDialog = dialogX(COLLECT_DIALOG);
+  await chooseIn(COLLECT_DIALOG, b.id, bFolder);
   await session.screenshot("capture-save-target-dialog.png");
   await readyClick(`${collectDialog}//button[normalize-space()='收藏']`);
   await until("collect dialog closed", async () => !(await exists(collectDialog)));

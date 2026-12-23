@@ -9,6 +9,8 @@ export function SharedTagGroupsSettings({ onError }: { onError: (error: unknown)
   return lens.ready ? (
     <TagGroupsPane label={t("settingsLabel")} safe={lens.safe} generation={lens.generation} onError={onError} />
   ) : (
-    <p role="status">{t("settingsLoading")}</p>
+    <p className="k-description is-spaced" role="status">
+      {t("settingsLoading")}
+    </p>
   );
 }

@@ -126,7 +126,7 @@ export function useFeedback(subs: Subscriptions | null = null) {
             title: t("browse.followedArtist", { name: artist.name }),
             action: {
               label: t("browse.subscribe"),
-              onClick: () => void latestSubs.current?.subscribeArtist(artist, undefined, { notify: true }),
+              onClick: () => void latestSubs.current?.subscribeArtist(artist),
             },
           });
         return true;

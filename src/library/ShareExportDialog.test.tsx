@@ -37,6 +37,30 @@ async function open() {
   await act(async () => {});
 }
 
+it.each([0, 3])("导出 %i 张时都说明整库范围，不探查隐藏图片", async (imageCount) => {
+  fake.on("share_export_preview", {
+    libraryName: "人物参考",
+    imageCount,
+    totalBytes: 1024,
+    skippedSections: [],
+    smartFolderNeeds: [],
+  });
+  await open();
+  const scope = screen.getByText("如有安全模式隐藏的图片，也会导出");
+  // 对象与范围在摘要块里；隐私提醒单独成一条，不混在事实里。
+  expect(scope.closest(".k-risk-note")).toBeTruthy();
+  expect(scope.closest(".k-object-summary")).toBeNull();
+  expect(screen.getByText("不导出回收站里的图片").closest(".k-object-summary")?.textContent).toContain("人物参考");
+  fireEvent.click(screen.getByRole("checkbox", { name: "备注" }));
+  expect(screen.getByRole("checkbox", { name: "来源链接" }).getAttribute("aria-checked")).toBe("true");
+  expect(scope.isConnected).toBe(true);
+  fireEvent.click(screen.getByRole("button", { name: "取消" }));
+  expect(fake.calls("share_export_preview")).toHaveLength(1);
+  expect(fake.calls("safe_mode")).toHaveLength(0);
+  expect(fake.calls("pick_share_export_path")).toHaveLength(0);
+  expect(fake.calls("export_share_package")).toHaveLength(0);
+});
+
 it.each(["失败前", "重试后"])("进度监听在%s注册完，导出重试都不受旧回调影响且只退订一次", async (when) => {
   const registration = Promise.withResolvers<() => void>();
   const stopFirst = vi.fn();
@@ -84,8 +108,10 @@ it.each(["失败前", "重试后"])("进度监听在%s注册完，导出重试�
 it("取消备注或来源链接后，预览写明有几个智能文件夹这次不带", async () => {
   await open();
   expect(screen.queryByText(/个智能文件夹/)).toBeNull();
+  expect(screen.queryByText("里面留下的会移到上一层")).toBeNull();
   fireEvent.click(screen.getByRole("checkbox", { name: "备注" }));
   expect(screen.getByText("2 个智能文件夹用到它们，这次不带")).toBeTruthy();
+  expect(screen.getByText("里面留下的会移到上一层")).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: "来源链接" }));
   expect(screen.getByText("3 个智能文件夹用到它们，这次不带")).toBeTruthy();
   fireEvent.click(screen.getByRole("checkbox", { name: "备注" }));
@@ -98,4 +124,5 @@ it("开关关着时不显示智能文件夹的说明", async () => {
   fireEvent.click(screen.getByRole("checkbox", { name: "备注" }));
   fireEvent.click(screen.getByRole("checkbox", { name: "来源链接" }));
   expect(screen.queryByText(/个智能文件夹/)).toBeNull();
+  expect(screen.queryByText("里面留下的会移到上一层")).toBeNull();
 });

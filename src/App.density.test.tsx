@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { App } from "./App";
 import { backend, clean, densitySlider, library } from "./App.fixtures";
 import { shellSettings, type Args } from "./test/backend";
+import "./test/settingsPanel";
 
 it("keeps the latest wall size when an earlier settings write returns", async () => {
   let finishSetting!: () => void;

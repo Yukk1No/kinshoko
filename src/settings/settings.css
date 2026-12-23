@@ -1,43 +1,30 @@
 /* Settings dialog: vertical tabs + rows (split from dialogs.css; design/ui-system/components.md「设置」).
-   Built on the shared `.k-dialog` / `.k-list` shell in ui.css and the form controls in dialogs.css. */
-
-/* 设置（#61） */
-
-.settings {
-  padding: 12px 16px;
-  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
-}
-
-.settings h2 {
-  margin: 0 0 8px;
-  font-size: 16px;
-}
+   Built on the shared `.k-dialog` / `.k-list k-tray` shell in ui-dock.css and the form controls in dialogs.css. */
 
 /* 诊断与更新（#70） */
 
 .settings-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin: 4px 0 8px;
 }
 
-/* 报告在滚动区里（src/ui/ScrollArea.tsx）：右边留 16，字不落在滑块的命中区下。 */
+/* 报告是这一行下面能选中复制的正文，没有自己的底和框；在滚动区里（src/ui/ScrollArea.tsx），右边留 16，字不落在滑块的命中区下。 */
 .settings-diagnostics {
-  max-height: 240px;
+  max-height: 220px;
   overflow: auto;
-  padding: 8px 16px 8px 8px;
-  border: 1px solid var(--line);
+  margin: 0;
+  padding: 0 16px 0 0;
+  color: var(--ink);
   font-size: 12px;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
   user-select: text;
 }
 
 .update-notes {
   white-space: pre-wrap;
-}
-
-.runtime-details {
-  margin: 10px 0;
 }
 
 /* 本地备份与恢复（#69） */
@@ -63,24 +50,36 @@
 .settings-shortcuts td {
   padding: 2px 8px 2px 0;
 }
+/* 设置 › 标签 › 对应：各图库一份名单，下面是纠正表；纠正的字段与“保存对应”上下隔开 */
+.tag-identity-libraries {
+  margin: 12px 0;
+}
+.tag-identity-correct {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
 
 .settings-approx td {
   padding: 2px 8px 2px 0;
 }
 
-.settings .sidebar-tag-groups {
-  max-width: 680px;
-}
-
-/* 起始高度够大多数页面用，切页时容器不动；只有放不下的长页才长高，最高到 --k-settings-max。 */
+/* 共用同一个外框：页面、筛选结果和加载状态变化时，导航与关闭按钮都留在原位。
+   和主窗口一样分层：外框是桌面，导航与右栏是放在上面的两张同色的纸（纸的外观在 src/shell/frame.css），之间与四周露出同宽的桌面。
+   外侧的角与外框同心：外圆角 − 露出的桌面；中缝两边的角同窗口的纸（--r）。读取中也是这两张纸（SettingsLoading.tsx）。 */
 .k-dialog.k-settings-dialog {
-  --k-settings-max: min(620px, calc(100vh - 48px));
+  --set-gap: var(--sheet-gap);
+  --set-sheet-r: calc(var(--r-2xl) - var(--set-gap));
+  --dialog-x-inset: calc(var(--set-gap) + 12px);
   width: min(860px, calc(100vw - 48px));
-  min-height: min(480px, calc(100vh - 48px));
-  max-height: var(--k-settings-max);
+  height: min(620px, calc(100vh - 48px));
   padding: 0;
   overflow: hidden;
   gap: 0;
+  background: var(--desk);
+  box-shadow:
+    0 0 0 1px var(--pop-edge),
+    var(--shadow-dialog);
 }
 /* 满版两栏：外壳的正文不另起滚动区，只撑满对话框；滚动交给右栏的 .k-set-main（登记在 dialog-shell.styles.test.ts）。
    正文设成 overflow: hidden，外壳的滑块因此不挂（src/ui/scroll/engine.ts）。 */
@@ -102,34 +101,41 @@
   display: flex;
   flex-direction: column;
 }
-.k-settings.is-loading {
-  display: grid;
-  place-items: center;
-  padding: 48px;
+/* 读取中：右边那张纸中间一句话，稍等才淡入，很快读完时不闪这一句。读不出来时换成整块的原因与重试（RetryNotice）。 */
+.k-set-loading {
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
 }
-.k-set-retry {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
+.k-set-loading > [role="status"] {
+  margin: 0;
+  transition: opacity var(--t) var(--ease) var(--t);
+}
+@starting-style {
+  .k-set-loading > [role="status"] {
+    opacity: 0;
+  }
 }
 .k-set-body {
   display: grid;
-  grid-template-columns: 200px minmax(0, 1fr);
+  grid-template-columns: 192px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
+  gap: var(--set-gap);
+  padding: var(--set-gap);
 }
 .k-set-nav {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 20px 12px;
-  background: var(--surface-2);
+  padding: 16px 8px;
+  border-radius: var(--set-sheet-r) var(--r) var(--r) var(--set-sheet-r);
 }
 .k-set-nav > .k-title {
-  margin: 0 0 12px 10px;
+  margin: 0 0 12px 8px;
 }
-/* 页签在滚动区里（窗口很矮时才滚）：滑块在导栏 12 px 的内边距与溢出时让出的道里。 */
+/* 页签在滚动区里（窗口很矮时才滚）：滑块在导栏 8 px 的内边距与溢出时让出的道里。 */
 .k-set-tabs-area {
-  --k-bar-reach: 12px;
+  --k-bar-reach: 8px;
 }
 .k-set-tabs {
   position: relative;
@@ -138,7 +144,8 @@
   gap: 2px;
   overflow-y: auto;
 }
-/* 选中底板（#454）：在 tab 之间滑动，曲线同左侧导栏的 .rail-indicator。tab 本身叠在它上面。 */
+/* 选中底板（#454）：在 tab 之间滑动，曲线同左侧导栏的 .rail-indicator。tab 本身叠在它上面。
+   样子同主窗口侧栏选中的一行：平的 --hover 底，左边一根强调色短条，不凸起。 */
 .k-set-tab-indicator {
   position: absolute;
   top: 0;
@@ -146,10 +153,17 @@
   width: var(--active-tab-width);
   height: var(--active-tab-height);
   border-radius: var(--r-s);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
+  background: var(--hover);
   transform: translateY(var(--active-tab-top));
   transition: transform var(--t-slow) var(--ease);
+}
+.k-set-tab-indicator::before {
+  content: "";
+  position: absolute;
+  inset: 10px auto 10px 0;
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent);
 }
 .k-set-tab {
   position: relative;
@@ -178,59 +192,117 @@
   color: var(--ink);
   font-weight: 500;
 }
+.k-set-tab[data-active] > svg {
+  color: var(--accent-strong);
+}
+.k-set-tab:active {
+  background: var(--row-press);
+}
 .k-set-tab:focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-inset);
 }
 .k-set-version {
   margin: 0;
-  padding: 0 10px;
+  padding: 0 8px;
   font-size: 12px;
   color: var(--ink-2);
 }
-/* 右栏在滚动区里（src/ui/ScrollArea.tsx）：细滑块不占宽度，右边与左边同样留 24，不落在命中区下。
-   右栏撑满外框（原来是拉满一行的 grid 项），短页换到放得下的长页时高度不过渡，内容不被裁着露出来。 */
-.k-dialog-height.k-set-main {
-  flex: 1 1 auto;
-  position: relative;
-  min-width: 0;
-  margin: 0;
-  padding: 20px 24px 24px;
+/* 交替的两页各有自己的滚动区。减弱动效时没有中间的 step。 */
+.k-set-body > .k-dialog-swap {
+  overflow: clip;
+  min-height: 0;
+  border-radius: var(--r) var(--set-sheet-r) var(--set-sheet-r) var(--r);
+}
+.k-set-body > .k-dialog-swap > .k-dialog-swap-step,
+.k-set-body > .k-dialog-swap > .k-dialog-swap-page,
+.k-set-body > .k-dialog-swap > .k-dialog-swap-step > .k-dialog-swap-page {
+  height: 100%;
 }
 .k-set-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
   outline: 0;
 }
 /* 同时只挂当前页和退场中的旧页，带 hidden 的只有旧页（SettingsPanel 的 keepMounted）：淡出期间要看得见。 */
 .k-set-page[hidden] {
-  display: block;
+  display: flex;
 }
-/* 带搜索和列表的页面停在最大高度：筛选结果变少时，搜索框不跟着对话框移动。44 px 是 .k-set-main 的上下内边距。 */
-.k-set-page.is-full {
-  min-height: calc(var(--k-settings-max) - 44px);
+.k-set-page-head {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 52px 12px 24px;
 }
-.k-set-page > .k-title {
-  margin-bottom: 16px;
+/* 二级页（从备份文件恢复）：返回按钮在标题上面一行，正文与底栏同对话框 */
+.k-set-subpage-area {
+  flex: 1;
 }
-/* 一组设置（#310）：下沉槽托盘里放一张浮起的卡，组与组靠托盘分开，不写组名。托盘 20 − 内边距 8 = 卡片 12（同心）。
-   整组的说明在卡片下方、仍在托盘里，与卡内文字同一左边；行下方的内容是卡片底部的内槽。 */
-.k-set-group {
-  padding: 8px;
-  border-radius: var(--r-xl);
-  background: var(--sunken);
+.k-set-subpage {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
-.k-set-group > .k-set-list {
-  overflow: hidden;
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
+.k-set-page-head.is-sub {
+  display: grid;
+  justify-items: start;
+  gap: 4px;
+  padding-top: 14px;
+}
+.k-set-page-head.is-sub > .k-set-back {
+  margin: 0 0 4px -8px;
+}
+.k-set-page-head.is-sub > .k-description {
+  margin: 0;
+}
+.k-set-subpage .k-set-main {
+  display: grid;
+  align-content: start;
+  gap: var(--dialog-gap);
+}
+.k-set-subpage-foot {
+  flex: none;
+  padding: 12px 24px 20px;
+}
+.k-set-main-area {
+  flex: 1;
+}
+/* 滚到底时滑块停在纸的圆角之上，不被切掉一角（恢复页下面有底栏，不用让）。 */
+.k-set-page > .k-set-main-area > .k-scrollbar {
+  bottom: 10px;
+}
+.k-set-main {
+  padding: 4px 24px 24px;
+}
+/* 一组设置：微标题与整组说明写在 --paper-0 上，行在一块没有描边的托盘（`.k-tray`，ui-dock.css）里。
+   微标题、说明与页标题、托盘外沿同一左边，与勾选列表的组名一致。行下方的内容仍在这一行里，不另起底色和描边。 */
+.k-set-group > .k-section-label {
+  margin: 0;
+  padding: 0 0 6px;
 }
 .k-set-group > .k-description {
   margin: 0;
-  padding: 8px 12px 6px;
+  padding: 8px 0 0;
 }
 .k-set-group .k-set-row-below-body {
-  padding: 10px 12px 12px;
-  background: var(--bg);
-  border-top: 1px solid var(--line);
+  padding: 2px 14px 14px;
+}
+/* 行下方的勾选列表：就用这一行的底，不再起一块托盘；左边与名称对齐 */
+.k-set-row-below-body .k-tray {
+  border-radius: 0;
+  background: none;
+}
+.k-set-row-below-body .k-tray > *::before {
+  content: none;
+}
+.k-set-row-below-body .k-tray > .k-check-item > .k-check-label {
+  min-height: var(--h);
+  padding: 6px 0;
 }
 .k-set-group .k-set-row-below-body > :first-child {
   margin-top: 0;
@@ -244,23 +316,47 @@
 section + .k-set-group,
 .k-set-list + section,
 section + section {
-  margin-top: 12px;
+  margin-top: 16px;
+}
+/* 前后有微标题时，组与组拉开一档：标题离自己的托盘近，离上一组远。 */
+.k-set-group + .k-set-group:has(> .k-section-label),
+section + section:has(> .k-set-group > .k-section-label) {
+  margin-top: 24px;
 }
 .k-list-row.k-set-row {
   display: block;
+  min-height: 44px;
   padding: 0;
   container: settings-row / inline-size;
+}
+@media (hover: hover) {
+  .k-set-row:hover {
+    background: var(--tray-hover);
+  }
+}
+/* 行里只有一个开关时整行都是它的热区（SettingsList.tsx 的 toggleRow） */
+.k-set-row-main:has(> .k-list-end > .k-switch:only-child) {
+  cursor: pointer;
 }
 .k-set-row-main {
   --k-set-row-gap: 12px;
   display: flex;
   align-items: center;
   gap: var(--k-set-row-gap);
-  min-height: 48px;
-  padding: 8px 12px;
+  min-height: 44px;
+  padding: 6px 14px;
 }
 .k-set-row-main > .k-list-icon {
   inline-size: var(--h-sm);
+}
+/* 行下方的内容与名称左对齐；状态小字折行时仍靠着右边的控件（窄行里它折到名称下面，跟名称左对齐） */
+@container settings-row (width > 440px) {
+  .k-set-row-main > .k-list-end > .k-list-meta {
+    text-align: end;
+  }
+  .k-set-row-main:has(> .k-list-icon) + .k-set-row-below > .k-set-row-below-clip > .k-set-row-below-body {
+    padding-left: calc(14px + var(--h-sm) + 12px);
+  }
 }
 /* 名称与描述允许换行，不让给控件；宽控件（如列出模型的下拉）限宽，选项文字过长时在框里换行。 */
 .k-set-row-main > .k-list-text {
@@ -284,7 +380,7 @@ section + section {
 }
 .k-set-row-main > .k-list-end {
   min-width: 0;
-  max-width: 55%;
+  max-width: 70%;
   flex: 0 1 auto;
 }
 .k-set-row-main > .k-list-end > .k-select {
@@ -342,6 +438,10 @@ section + section {
   .k-set-row-main:has(> .k-list-icon):has(> .k-list-end > .k-select) > .k-list-end {
     padding-left: 40px;
   }
+  /* 窄行的左右内边距是 12，行首图标还在，行下方的内容照样与名称左对齐 */
+  .k-set-row-main:has(> .k-list-icon) + .k-set-row-below > .k-set-row-below-clip > .k-set-row-below-body {
+    padding-left: calc(12px + var(--h-sm) + 12px);
+  }
 }
 /* 极窄行（如 1024 px / 872 px @ 200%，行宽不足 220 px）：状态与下拉并排会把下拉挤得过窄，退回上下两行。 */
 @container settings-row (max-width: 220px) {
@@ -387,7 +487,7 @@ section + section {
   overflow: hidden;
 }
 .k-set-row-below-body {
-  padding: 0 12px 12px 52px;
+  padding: 0 14px 14px;
   color: var(--ink-2);
   font-size: 12px;
 }
@@ -402,13 +502,14 @@ section + section {
 /* 极窄视口（如 640–872px @ 200%）下收紧导栏与留白，保留竖排导航并把宽度还给右侧设置卡，同时保持长英文标签（如 Subscriptions）不被裁切。 */
 @media (max-width: 480px) {
   .k-dialog.k-settings-dialog {
+    --set-gap: 4px;
     width: min(860px, calc(100vw - 16px));
   }
   .k-set-body {
-    grid-template-columns: 140px minmax(0, 1fr);
+    grid-template-columns: 136px minmax(0, 1fr);
   }
   .k-set-nav {
-    padding: 16px 6px;
+    padding: 16px 4px;
   }
   .k-set-tab {
     gap: 6px;
@@ -418,12 +519,24 @@ section + section {
   .k-set-version {
     padding: 0 6px;
   }
-  /* 右边 8 加设置组托盘自带的 8，行里能点的东西仍离右缘 16 px，不落在滑块的命中区下。 */
-  .k-dialog-height.k-set-main {
-    padding: 16px 8px 20px 10px;
+  .k-set-main {
+    padding: 4px 16px 20px;
   }
-  .k-set-page > .k-title {
-    padding-right: 28px;
+  .k-set-page-head {
+    padding: 16px 48px 12px 16px;
+  }
+  /* 英文的“返回…”比这一栏宽：折行，不压到右上角的关闭按钮 */
+  .k-set-page-head.is-sub > .k-set-back {
+    height: auto;
+    min-height: var(--h-sm);
+    white-space: normal;
+    text-align: left;
+  }
+}
+/* 最矮的窗口放大到 150% 以上：标题与底栏占满了高度，整页一起滚，底栏的主按钮才到得了 */
+@media (max-height: 340px) {
+  .k-set-subpage {
+    display: block;
   }
 }
 /* 窄卡片（如 200% 缩放）下，名称仍保底可读宽度，右侧控件放不下时折到下一行并自动换行，不被卡片边缘裁掉。 */
@@ -445,6 +558,7 @@ section + section {
   .k-set-row-main {
     flex-wrap: wrap;
     row-gap: 8px;
+    padding-inline: 12px;
   }
   .k-set-row-main > .k-list-text {
     flex: 1 1 min(6em, calc(100% - 40px));
@@ -531,9 +645,6 @@ section + section {
   .k-set-group .k-set-row-below-body {
     padding-inline: 8px;
   }
-  .k-set-row-below .k-confirm {
-    padding: 6px;
-  }
   .k-set-row-below .k-btn {
     padding-inline: 4px;
     font-size: 12px;
@@ -571,7 +682,9 @@ section + section {
 .k-set-row-below-body .k-error-text {
   margin: 6px 0 0;
 }
+/* 各段不截断（见 .k-settings .k-seg-item）；窄窗放大后一行放不下五段时折到下一行，不撑出右栏。 */
 .k-set-seg {
+  flex-wrap: wrap;
   width: min(400px, 100%);
   margin-bottom: 14px;
 }
@@ -591,28 +704,14 @@ section + section {
 .k-search {
   flex: 1;
   /* 英文的筛选项较长：放不下时筛选项换到下一行，查找框不被挤窄（#358）。 */
-  min-width: 240px;
+  min-width: min(240px, 100%);
+}
+/* 筛选项自成一行：查找与语言在上面一行，中英文都不剩一个字段单独折下去 */
+.k-set-filters {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  height: var(--h);
-  padding: 0 10px;
-  border-radius: var(--r);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-  color: var(--ink-3);
-}
-.k-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-}
-.k-search:focus-within {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  gap: 8px 16px;
 }
 .k-lang {
   display: inline-flex;
@@ -634,37 +733,37 @@ section + section {
   margin-top: 8px;
   color: var(--ink-2);
 }
-.k-more summary {
+/* 折叠开关（src/ui/Disclosure.tsx）：不用浏览器自带的三角，行首一枚细箭头，展开时转 90 度。 */
+.k-more > summary {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  min-height: var(--h-xs);
+  /* 焦点环右边和左边一样留空：左边的箭头自带 4 */
+  padding-inline-end: 4px;
+  border-radius: var(--r-xs);
+  list-style: none;
   cursor: pointer;
 }
-.k-confirm {
-  margin-top: 8px;
-  padding: 10px 12px;
-  border-radius: var(--r);
-  background: var(--warn-soft);
-  color: var(--warn-strong);
+.k-more > summary::-webkit-details-marker {
+  display: none;
 }
-.k-confirm p {
-  margin: 0 0 6px;
+.k-more > summary:hover {
+  color: var(--ink);
 }
-.k-confirm-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 8px;
+.k-more > summary > .kubai-icon {
+  flex: none;
+  color: var(--ink-3);
+  transition: transform var(--t) var(--ease);
 }
-.k-settings .settings-diagnostics-area {
-  margin-top: 6px;
+.k-more[open] > summary > .kubai-icon {
+  transform: rotate(90deg);
 }
-.k-settings .settings-diagnostics {
-  max-height: 220px;
-  overflow: auto;
-  margin: 0;
-  padding: 10px 16px 10px 10px;
-  border-radius: var(--r-s);
-  background: var(--sunken);
-  white-space: pre-wrap;
-  font-size: 12px;
+/* 展开的说明与开关的文字左对齐：箭头 12 + 间距 4 */
+.k-more > p {
+  margin: 4px 0 0;
+  padding-left: 16px;
 }
 .k-settings .backup-preview p,
 .k-settings .backup-result p {
@@ -729,12 +828,14 @@ section + section {
   vertical-align: top;
   overflow-wrap: anywhere;
 }
-.k-settings select:not(.k-select) {
-  max-width: 100%;
-}
 
 /* 设置里的分段开关不截断（#358）：英文的选项长短不一，等分宽度会把最长的一项截掉；
    每段至少放下自己的文字，多出的地方再平分。 */
 .k-settings .k-seg-item {
   flex: 1 0 auto;
+}
+.k-settings .k-seg-label {
+  max-width: none;
+  overflow: visible;
+  white-space: inherit;
 }

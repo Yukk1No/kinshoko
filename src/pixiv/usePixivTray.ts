@@ -16,8 +16,8 @@ import { knownPageSizes, measurePageSizes, type PageSize, pageSizeKey } from "./
 import { stackable } from "./PixivStack";
 import { type OpenTray, pageItemId, type WallSection, wallItems, withoutPages } from "./pixivWallItems";
 
-/** 点托盘以外的这些地方也关托盘（同图片墙点顶栏）。 */
-const TRAY_OUTSIDE = ".pw-dock, .pw-window-island";
+/** 角岛里的详情开关要查看托盘选中的页，窗口按钮也不改变选择。 */
+const TRAY_OUTSIDE = ".pw-dock";
 
 /**
  * 订阅墙的托盘（#734，从 PixivWall.tsx 移出）：同一时刻只开一摞。各页尺寸没量过时先读，读好了才开，托盘一次排好；

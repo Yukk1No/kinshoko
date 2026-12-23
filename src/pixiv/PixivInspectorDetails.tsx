@@ -103,7 +103,7 @@ export function WorkDetails({
               type="button"
               className="k-btn is-primary"
               disabled={busy || bookmarking}
-              onClick={() => void feedback.setBookmark(work, true)}
+              onClick={() => collecting.collect(work, { bookmark: "only" })}
             >
               {t("browse.bookmark")}
             </button>

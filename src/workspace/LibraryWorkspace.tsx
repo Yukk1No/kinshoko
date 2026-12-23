@@ -1,28 +1,28 @@
 import { TrashBarSlot } from "../library/TrashWall";
 import { isTrashScope } from "../library/trashScope";
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useImportShortcut } from "./useImportShortcut";
-import { useInspectorFocus, WorkspaceDesk } from "./WorkspacePanes";
+import { useInspectorFocus, WorkspaceDesk, WorkspaceWall } from "./WorkspacePanes";
 import { useWorkspaceScope } from "./useWorkspaceScope";
 import { useFolderJump } from "./useFolderJump";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { type ImportControl } from "../library/ImportMenu";
 import { inspectorFloats, isNarrow } from "../shell/paneFit";
-import { PaneLayout, SlidingMain } from "../shell/WindowSheets";
+import { SlidingMain } from "../shell/WindowSheets";
 import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
-import { scopeKey, Wall, type WallHandle, type BrowserCard } from "../wall/Wall";
+import { scopeKey, type WallHandle, type BrowserCard } from "../wall/Wall";
 import { useWallExit } from "../wall/exit";
 import { useStackSetsSetting, viewedPage } from "../wall/imageSets";
 import { FrozenContext } from "./frozenConsumers";
 import { useActionGate, useWallChoice, useCurrentChoice } from "./useWallChoice";
 import { WallFloats } from "../wall/WallFloats";
-import { WallMenu } from "../wall/WallMenu";
+import { useGroupPicker, WallMenu } from "../wall/WallMenu";
 import { WorkspaceActions } from "./WorkspaceActions";
-import { WallEmptyAction } from "./WallEmptyAction";
+import { useContainerEmpty, WallEmptyAction } from "./WallEmptyAction";
 import { useBlockedLibraries } from "../library/LibraryMaintenance";
 import { useWallActions } from "../wall/useWallActions";
 import { wallTiles } from "../viewer/tileAnchor";
@@ -33,6 +33,7 @@ import { useSearchTree } from "./useSearchTree";
 import { useWorkspaceError } from "./useWorkspaceError";
 import { useShowUnfinishedTagging } from "./useShowUnfinishedTagging";
 import { useSmartFolders } from "./useSmartFolders";
+import { SmartFolderDialog } from "../library/SmartFolderDialog";
 import { useViewerStep } from "./useViewerStep";
 import { WorkspaceInspector } from "./WorkspaceInspector";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
@@ -42,11 +43,6 @@ import { wallRemover } from "../wall/removal";
 import { LibraryViewer } from "./LibraryViewer";
 import { WorkspaceTopbar } from "./WorkspaceTopbar";
 import type { WorkspaceProps } from "./workspaceProps";
-
-function WorkspaceWall(props: ComponentProps<typeof Wall>) {
-  const { inset, panelSlide } = useContext(PaneLayout)!;
-  return <Wall {...props} inset={inset} settle={panelSlide} />;
-}
 
 /** 同一工作区浏览已登记资料库。可写句柄的切换不改变浏览范围（ADR-0008）。 */
 export function LibraryWorkspace({
@@ -89,11 +85,13 @@ export function LibraryWorkspace({
   const [zoomPreview, setZoomPreview] = useState<number | null>(null);
   const [resultCount, setResultCount] = useState<number | null>(null);
   const wall = useRef<WallHandle>(null);
+  const lastCard = useRef<string | null>(null);
   const removeCards = wallRemover(wall);
   const canActOnSelection = useCallback(() => wall.current?.canActOnSelection() ?? true, []);
   const scope: BrowseScope =
     workspaceScope.kind === "library" ? workspaceScope.scope : { kind: isTrashScope(workspaceScope) ? "trash" : "all" };
   const choice = useWallChoice(safe);
+  const groupPicker = useGroupPicker(safe);
   const { selected, setSelected } = choice;
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
   const { appBody, setAppBody, bodyWidth, host, attach, viewing, viewCrop, openReference, openCrop, preview } =
@@ -208,8 +206,7 @@ export function LibraryWorkspace({
     inspectorShown: inspectorShown && !previewing,
     onInspectorShown,
   });
-  const { selectionLibrary, selectedCards, inspected, panelIds, inspectorOpen, drag, toggleInspector, openSources } =
-    inspector;
+  const { inspectorOpen, drag, toggleInspector, openSources } = inspector;
   const restoreInspectorFocus = useInspectorFocus(inspector, appBody, host, inspectorFloating, hidden, viewerOpen);
 
   // 详情面板点文件夹（#519）。
@@ -250,11 +247,11 @@ export function LibraryWorkspace({
     enterScope,
     status,
     onOpenBrowse,
-    onError,
-    root: appBody,
+    onEdited: () => invalidate({ kind: "contentEdited" }),
   });
 
   // 图片墙的右键菜单与卡片快捷键（#102）。
+  const containerEmpty = useContainerEmpty(workspaceScope, safe, !blocked && !searching && resultCount === 0);
   const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`;
   const wallExit = useWallExit({ host, wall, lensKey: `${wallViewKey}/${section}`, safe, viewerOpen, hidden });
   const {
@@ -344,7 +341,14 @@ export function LibraryWorkspace({
               smartFolders={smartFolders.topbar}
             />
             {isTrashScope(scope) && <TrashBarSlot />}
-            <div className="wall-host" ref={attach} tabIndex={-1}>
+            <div
+              className="wall-host"
+              ref={attach}
+              tabIndex={-1}
+              onFocusCapture={(e) => {
+                if (e.target.dataset.wallItem) lastCard.current = e.target.dataset.wallItem;
+              }}
+            >
               <WorkspaceWall
                 ref={wall}
                 hidden={hidden || swapUnder === "leave"}
@@ -392,6 +396,7 @@ export function LibraryWorkspace({
                     inspectorOpen={inspectorOpen}
                     onToggleInspector={toggleInspector}
                     stackSets={stacking.menu}
+                    onPickGroup={groupPicker.onPickGroup}
                   />
                 )}
                 onCardCommand={(command, cards, point) => {
@@ -407,9 +412,14 @@ export function LibraryWorkspace({
                 onPaste={wallActions.importClipboard}
                 onRemoving={wallExit.onRemoving}
                 onPutBack={wallExit.cancel}
-                emptyOverride={blocked}
+                emptyOverride={blocked ?? containerEmpty}
                 emptyAction={(empty) => (
                   <WallEmptyAction
+                    repair={
+                      smartFolders.topbar?.current?.folder.scopeBase.kind === "unavailable"
+                        ? smartFolders.topbar.current.edit
+                        : undefined
+                    }
                     searching={empty}
                     scope={scope}
                     smartFolder={workspaceScope.kind === "smartFolder"}
@@ -418,6 +428,7 @@ export function LibraryWorkspace({
                   />
                 )}
               />
+              {groupPicker.view}
               <div className="wall-exit-layer" ref={wallExit.layerRef} aria-hidden="true" inert />
               <WallFloats
                 inspectorElement={inspectorFloating ? inspector.inspectorElement : null}
@@ -433,19 +444,16 @@ export function LibraryWorkspace({
                       }
                 }
                 bar={wallFloatBar({
-                  frozen: choice.projection?.summary,
-                  inspected,
+                  inspector,
+                  pinTarget: { loadedCards, selected, lastCard, wall, inGroups: section === "groups" },
                   hidden,
                   viewerOpen,
-                  selectionLibrary,
-                  panelIds,
                   scope,
                   selectionIsCurrent,
                   onClear: clearCurrentSelection,
                   reloadKey,
                   onError,
                   safe,
-                  selectedCards,
                   wallActions: choice.projection ? frozenActions : wallActions,
                   removeCards,
                   onUndo: wallExit.cancelAll,
@@ -490,6 +498,16 @@ export function LibraryWorkspace({
           />
         </WorkspaceDesk>
         {wallDialogs}
+        {smartFolders.dialog && (
+          <SmartFolderDialog
+            {...smartFolders.dialog}
+            key={smartFolders.dialog.session}
+            safe={safe}
+            generation={vocabularyKey}
+            showSource={showApproxSource}
+            onError={onError}
+          />
+        )}
       </WorkspaceActions>
     </FrozenContext>
   );

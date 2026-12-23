@@ -234,7 +234,8 @@ fn read_content(reader: &PackageReader) -> Result<ReadContent, SharePackageError
         .collect();
     if folder_ids.len() != content.folders.len()
         || content.folders.iter().any(|folder| {
-            folder.name.trim().is_empty()
+            folder.id.trim().is_empty()
+                || folder.name.trim().is_empty()
                 || folder
                     .parent_id
                     .as_deref()

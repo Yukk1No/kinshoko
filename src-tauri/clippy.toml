@@ -1,0 +1,6 @@
+# 命令的阻塞工作和安全模式的读取只走固定入口；入口处用 #[expect(clippy::disallowed_methods, reason = "…")] 写明理由。
+# 改名导入、当作值传递都查得到；某处不再需要时，expect 自己会报错。
+disallowed-methods = [
+  { path = "tauri::async_runtime::spawn_blocking", reason = "命令走 library/verbs.rs 的动词或 blocking::command" },
+  { path = "kinshoko_app::library::saved_safe_mode", reason = "可写句柄经 configure_library 装配，界面视角经 effective_safe_mode（#932）" },
+]

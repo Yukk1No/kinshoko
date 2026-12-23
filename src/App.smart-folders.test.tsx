@@ -179,6 +179,7 @@ describe("侧栏的智能文件夹", () => {
       expect(fake.calls("move_smart_folder").at(-1)?.args).toEqual({
         libraryId: "L1",
         folderId: "SF1a",
+        expectedToken: "SF1a",
         parent: null,
         containingFolderId: null,
         position: 2 ** 31,
@@ -216,6 +217,7 @@ describe("侧栏的智能文件夹", () => {
       expect(fake.calls("move_smart_folder").at(-1)?.args).toEqual({
         libraryId: "L1",
         folderId: "SF1",
+        expectedToken: "SF1",
         parent: null,
         containingFolderId: "R",
         position: 2 ** 31,
@@ -271,34 +273,5 @@ describe("侧栏的智能文件夹", () => {
     expect(broken.querySelector(".smart-folder-warn")).toBeTruthy();
     expect(broken.getAttribute("aria-description")).toBe("有条件用到的标签或文件夹已不在");
     expect((await smartRow("横图")).querySelector(".smart-folder-warn")).toBeNull();
-  });
-
-  it("图库菜单的“新建智能文件夹”进入这个图库，把光标放进查找框", async () => {
-    const fake = smartApp();
-    render(<App />);
-    await screen.findAllByRole("button", { name: "甲库（2 张）" });
-    const more = screen.getAllByRole("button", { name: "甲库 的操作" })[1] as HTMLElement;
-    fireEvent.click(more);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "新建智能文件夹" }));
-    await waitFor(() =>
-      expect(lastQuery(fake).scope).toEqual({ kind: "library", libraryId: "L2", scope: { kind: "all" } }),
-    );
-    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "查找参考图" })));
-    expect(fake.calls("create_smart_folder")).toEqual([]);
-  });
-
-  it("在这个图库的未归类里点“新建智能文件夹”：先进图库的全部（未归类不能存）", async () => {
-    const fake = smartApp();
-    render(<App />);
-    await openL1();
-    fireEvent.click(await screen.findByRole("button", { name: "未归类（0 张）" }));
-    await waitFor(() =>
-      expect(lastQuery(fake).scope).toMatchObject({ libraryId: "L1", scope: { kind: "unassigned" } }),
-    );
-    fireEvent.click(screen.getAllByRole("button", { name: "甲库 的操作" })[0] as HTMLElement);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "新建智能文件夹" }));
-    await waitFor(() =>
-      expect(lastQuery(fake).scope).toEqual({ kind: "library", libraryId: "L1", scope: { kind: "all" } }),
-    );
   });
 });

@@ -4,6 +4,9 @@ import css from "./toast.css?raw";
 import dialogsCss from "./dialogsCss";
 import { cssRule } from "./cssRule";
 
+/** 有对话框开着：正在退场的和留下缩回按钮的副本（src/ui/dialogOrigin.ts）不算。真实结构对不对得上见 Toast.test.tsx。 */
+const DIALOG_OPEN = "body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost))";
+
 const rule = (selector: string) => cssRule(css, selector);
 
 // 设计系统 v3（Toast）：右下角的磨砂卡片，与 Dock 同一种材质；图标放在凹槽里，语气只落在出错的图标颜色上，文字始终是 ink / ink-2。
@@ -53,7 +56,7 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
     expect(css.indexOf(behind)).toBeGreaterThan(css.indexOf(error));
   });
 
-  it("和导入任务卡同一处停靠，按图片墙量出的位置；不再按 body:has 写死让位（#388、#609）", () => {
+  it("和导入任务卡同一处停靠，按图片墙量出的位置；底排浮动件不靠 body:has 写死让位（#388、#609）", () => {
     expect(rule(".k-toasts").right).toBe("var(--k-notice-right, 18px)");
     expect(rule(".k-toasts").bottom).toBe("var(--k-notice-bottom, 18px)");
     expect(cssRule(dialogsCss, ".k-task-cards").right).toBe("var(--k-notice-right, 18px)");
@@ -62,6 +65,24 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
     );
     expect(css + dialogsCss).not.toContain("body:has(.selbar-float)");
     expect(css + dialogsCss).not.toContain("body:has(.viewer-dock)");
+  });
+
+  it("对话框开着时让到窗口顶部居中，一摞改往下叠；平时的一摞仍往上叠", () => {
+    expect(rule(".k-toasts")["--k-toast-dir"]).toBe("-1");
+    expect(rule(`${DIALOG_OPEN} .k-toasts`)).toEqual({
+      "--k-toast-dir": "1",
+      right: "50%",
+      bottom: "calc(100% - 12px)",
+      "max-width": "calc(100vw - 36px)",
+    });
+    expect(rule(`${DIALOG_OPEN} .k-toast`)).toEqual({ translate: "50% 100%", "transform-origin": "50% 0" });
+    // 露边、展开与入场都按 --k-toast-dir 定方向，不另写一份朝上或朝下的位移。
+    expect(toast["--offset-y"]).toContain("var(--k-toast-dir)");
+    expect(toast.transform).toContain("var(--k-toast-dir)");
+    expect(rule(".k-toast[data-starting-style]").transform).toContain("var(--k-toast-dir)");
+    // 容器与卡片用同一档时长和曲线，整张卡片连着移过去。
+    expect(rule(".k-toasts").transition).toContain("bottom var(--t) var(--spring)");
+    expect(toast.transition).toContain("translate var(--t) var(--spring)");
   });
 
   it("导入任务卡和轻提示同一套外观：磨砂底、圆角、阴影、图标凹槽与标题字号（#388）", () => {
@@ -75,8 +96,61 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
     expect(cssRule(dialogsCss, ".k-task-top b")["font-weight"]).toBe(rule(".k-toast-title")["font-weight"]);
   });
 
+  it("容器不接指针，只有看得见的卡片接：空处与藏起来的几条不挡下面的菜单", () => {
+    expect(rule(".k-toasts")["pointer-events"]).toBe("none");
+    expect(toast["pointer-events"]).toBe("auto");
+    expect(rule(".k-toast[data-limited]")).toEqual({ opacity: "0", "pointer-events": "none" });
+  });
+
   it("不写死颜色", () => {
     const block = css.replace(/\/\*[\s\S]*?\*\//g, "");
     expect(block).not.toMatch(/#[0-9a-f]{3,8}|rgba?\(/i);
+  });
+});
+
+/** 同一块规则（连同外面的 @media 等）里写了两次的声明：后一次悄悄盖掉前一次。 */
+function repeatedDeclarations(css: string): string[] {
+  const text = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const found: string[] = [];
+  const open: { name: string; seen: Set<string> }[] = [];
+  let start = 0;
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    if (depth > 0 || !"{};".includes(ch)) continue;
+    const piece = text.slice(start, i).trim().replace(/\s+/g, " ");
+    start = i + 1;
+    if (ch === "{") {
+      open.push({ name: piece, seen: new Set() });
+      continue;
+    }
+    const block = open.at(-1);
+    const prop = /^([\w-]+)\s*:/.exec(piece)?.[1];
+    if (block && prop) {
+      if (block.seen.has(prop)) found.push(`${open.map((b) => b.name).join(" ")} ${prop}`);
+      block.seen.add(prop);
+    }
+    if (ch === "}") open.pop();
+  }
+  return found;
+}
+
+describe("令牌在一块里只写一次", () => {
+  it("tokens.css 没有同名令牌盖掉前一个", () => {
+    expect(repeatedDeclarations(tokens)).toEqual([]);
+  });
+
+  it("输入槽是四层，通知图标的凹槽另有名字", () => {
+    const root = cssRule(tokens.replace(/\/\*[\s\S]*?\*\//g, ""), ":root");
+    expect(root["--well-inset"].match(/light-dark\(/g)).toHaveLength(4);
+    expect(root["--notice-icon-inset"].match(/light-dark\(/g)).toHaveLength(2);
+  });
+
+  it("扫描认得出重复，也分得清不同的块", () => {
+    expect(repeatedDeclarations(":root { --a: 1; --b: rgba(0; 0); --a: 2; }")).toEqual([":root --a"]);
+    expect(repeatedDeclarations(":root { --a: 1; /* --a: 2; */ } @media (x: y) { :root { --a: 3; } }")).toEqual([]);
+    expect(repeatedDeclarations("@media print { .a { color: red; color: blue } }")).toEqual(["@media print .a color"]);
   });
 });

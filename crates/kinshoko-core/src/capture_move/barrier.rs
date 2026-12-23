@@ -157,17 +157,23 @@ mod tests {
 
     #[test]
     fn a_mover_waits_for_another_movers_publication_on_the_same_library() {
-        let other = std::thread::spawn(|| {
-            let hold = hold(["barrier-test-d"]);
-            std::thread::sleep(Duration::from_millis(100));
-            drop(hold);
-        });
-        std::thread::sleep(Duration::from_millis(30));
+        let published = Arc::new(AtomicBool::new(false));
+        let (standing, stood) = std::sync::mpsc::channel();
+        let other = {
+            let published = published.clone();
+            std::thread::spawn(move || {
+                let hold = hold(["barrier-test-d"]);
+                standing.send(()).unwrap();
+                // 睡多久都不影响对错：读的一方没等的话，多半会在这期间读到旧状态。
+                std::thread::sleep(Duration::from_millis(50));
+                published.store(true, Ordering::SeqCst);
+                drop(hold);
+            })
+        };
+        stood.recv().unwrap();
         let _mine = hold(["barrier-test-d"]);
-        let started = Instant::now();
         // 自己立着屏障，别的线程的那层还在：照样等它放下。
-        read("barrier-test-d", || ());
-        assert!(started.elapsed() >= Duration::from_millis(40));
+        assert!(read("barrier-test-d", || published.load(Ordering::SeqCst)));
         other.join().unwrap();
     }
 

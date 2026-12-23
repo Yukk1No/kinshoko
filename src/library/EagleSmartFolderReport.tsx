@@ -17,7 +17,7 @@ import { workspaceStatusKey, workspaceStatusMirror } from "../state/library";
 import { SMART_FOLDERS_VISIBLE } from "../state/smartFolders";
 import { DialogShell } from "../ui/DialogShell";
 import { Name } from "../ui/Name";
-import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
+import { SettingsGroup, SettingsRow, SettingsSubpage } from "../ui/SettingsList";
 import { NOTICE_ORDER, usePersistentToast } from "../ui/Toast";
 import { describeEagleRule } from "./eagleRuleText";
 
@@ -60,11 +60,12 @@ function ConversionFailure({ error }: { error: unknown }) {
   return null;
 }
 
-const openers = new Set<() => void>();
+const seenListeners = new Set<() => void>();
 
-/** 打开条件不全的报告（设置里的入口用）。 */
-export function openEagleSmartFolderReport() {
-  for (const open of openers) open();
+/** 记下这些报告已看过，主窗口的提示随即收起。通知和设置两个入口都走这里。 */
+function markSeen(groups: readonly LibraryReports[]) {
+  rememberSeenReports(signatures(groups));
+  for (const listener of seenListeners) listener();
 }
 
 const signatures = (groups: readonly LibraryReports[]) =>
@@ -72,6 +73,7 @@ const signatures = (groups: readonly LibraryReports[]) =>
 
 /**
  * 主窗口里的 Eagle 智能文件夹报告：一条常驻提示（照旧名称待确认），点“查看”逐条列出没照原样转换的条件。
+ * 从设置打开时不弹这个对话框，在设置窗里换页（`EagleSmartFolderReportPage`）。
  * 看过一次的报告重开程序后不再提示；Eagle 重新迁入后又有新的条件不全时再提示。挡板关着时什么都不读。
  */
 export function EagleSmartFolderReports(props: { safe: boolean; hidden: boolean }) {
@@ -90,22 +92,17 @@ function Reports({ safe, hidden }: { safe: boolean; hidden: boolean }) {
   // 提示关掉后，只有出现这次启动里没提示过的报告才再弹：按出现过的没看过的报告数，不按眼下的个数。
   const noticed = useRef(new Set<string>());
   for (const signature of fresh) noticed.current.add(signature);
-  const latest = useRef(all);
-  latest.current = all;
-  const show = () => {
-    rememberSeenReports(latest.current);
-    setSeen(seenReports());
-    setOpen(true);
-  };
-  const showRef = useRef(show);
-  showRef.current = show;
   useEffect(() => {
-    const opener = () => showRef.current();
-    openers.add(opener);
+    const listener = () => setSeen(seenReports());
+    seenListeners.add(listener);
     return () => {
-      openers.delete(opener);
+      seenListeners.delete(listener);
     };
   }, []);
+  const show = () => {
+    markSeen(groups);
+    setOpen(true);
+  };
   usePersistentToast(
     unseen > 0 ? { title: t("notice", { count: unseen }), action: { label: t("open"), onClick: show } } : null,
     {
@@ -140,7 +137,7 @@ export function EagleReportList({ groups, safe }: { groups: readonly LibraryRepo
   return groups.map(({ library, reports }) => (
     <section key={library.id} className="eagle-report-library" aria-label={several ? library.name : undefined}>
       {several && <h3 className="k-section-label">{library.name}</h3>}
-      <ul className="k-list" aria-label={several ? undefined : t("title")}>
+      <ul className="k-list k-tray" aria-label={several ? undefined : t("title")}>
         {reports.map((report) => {
           // 规则在 Eagle 里的位置，从 1 数起；这个智能文件夹用到第二组时才写第几组。
           const grouped = report.issues.some((issue) => issue.group > 0);
@@ -179,12 +176,12 @@ export function EagleReportList({ groups, safe }: { groups: readonly LibraryRepo
 }
 
 /** 设置 › 常规的入口：提示关掉或看过后，从这里再看。没有条件不全的智能文件夹时不出现。 */
-export function EagleSmartFolderEntry({ safe }: { safe: boolean }) {
+export function EagleSmartFolderEntry(props: { safe: boolean; onOpen: () => void }) {
   if (!SMART_FOLDERS_VISIBLE) return null;
-  return <Entry safe={safe} />;
+  return <Entry {...props} />;
 }
 
-function Entry({ safe }: { safe: boolean }) {
+function Entry({ safe, onOpen }: { safe: boolean; onOpen: () => void }) {
   const { t } = useTranslation("library", { keyPrefix: "eagleReport" });
   const count = useEagleSmartFolderReports(safe).groups.reduce((sum, entry) => sum + entry.reports.length, 0);
   if (count === 0) return null;
@@ -195,10 +192,23 @@ function Entry({ safe }: { safe: boolean }) {
         title={t("entry")}
         warn={<span role="status">{t("entryStatus", { count })}</span>}
       >
-        <button type="button" className="k-btn is-sm" onClick={openEagleSmartFolderReport}>
+        <button type="button" className="k-btn is-sm" data-subpage-entry="eagleReport" onClick={onOpen}>
           <span className="k-label">{t("open")}</span>
         </button>
       </SettingsRow>
     </SettingsGroup>
+  );
+}
+
+/** 设置 › 通用 里的同一份报告：占住右栏，左上角返回通用页。打开时就算看过，主窗口不再提示。 */
+export function EagleSmartFolderReportPage({ safe, onBack }: { safe: boolean; onBack: () => void }) {
+  const { t } = useTranslation("library", { keyPrefix: "eagleReport" });
+  const { groups } = useEagleSmartFolderReports(safe);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 打开这一页时记一次；之后又迁入的报告另算没看过
+  useEffect(() => markSeen(groups), []);
+  return (
+    <SettingsSubpage title={t("title")} back={t("backToGeneral")} onBack={onBack}>
+      <EagleReportList groups={groups} safe={safe} />
+    </SettingsSubpage>
   );
 }

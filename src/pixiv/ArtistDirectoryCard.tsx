@@ -191,8 +191,10 @@ export function ArtistDirectoryCard({
     selecting ? onToggleSelect(modifiers) : onOpen();
   const click = (event: MouseEvent<HTMLElement>) => {
     if (!selecting) return;
-    const interactive = event.target instanceof Element && event.target.closest("button, input, [role='menu']");
-    if (!interactive) onToggleSelect({ ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey });
+    // 菜单、图库名单与对话框画在卡片外面，点击却会沿 React 树冒上来：不算点卡片。
+    if (!(event.target instanceof Element) || !event.currentTarget.contains(event.target)) return;
+    if (!event.target.closest("button, input"))
+      onToggleSelect({ ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey });
   };
   const keyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.target !== event.currentTarget) return;

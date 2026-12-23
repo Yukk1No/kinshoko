@@ -43,7 +43,7 @@ export type Props = {
   onOpenTrash?: (libraryId: string) => void;
   /** 到导入的位置看结果（结束提示的“打开”）。 */
   onShowDestination?: (destination: SaveDestination) => void;
-  /** 导入入口是顶栏的分体按钮（#98），经 `actionsRef` 调用这里的流程。 */
+  /** 导入入口是顶栏“导入”按钮的菜单，各项经 `actionsRef` 调用这里的流程。 */
   actionsRef?: Ref<ImportActions>;
   /** 能否开始新的导入（与入口按钮的可用状态一致），以及是否正在查找 Eagle 资料库。 */
   onBusyChange?: (busy: boolean, lookingForEagle: boolean) => void;

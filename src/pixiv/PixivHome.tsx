@@ -15,7 +15,7 @@ import { CreateLibraryDialog } from "../library/CreateLibrary";
 import { PageSurface } from "../ui/PageFrame";
 import { useToast } from "../ui/Toast";
 import { rememberSearch } from "./compass/searchHistory";
-import { X } from "kubai-icons-react/line";
+import { XSmall } from "kubai-icons-react/line";
 import { type ArtistHead, ArtistsView } from "./ArtistsView";
 import {
   type InspectorControl,
@@ -89,7 +89,7 @@ function StandalonePixivHome({ safe }: { safe: boolean }) {
 function PixivHomeView({ safe, status, subs, inspector, frame, leaving, account, density }: SharedHome) {
   const visit = useArtistVisit();
   const feedback = useFeedback(subs);
-  const collecting = useCollect(feedback);
+  const collecting = useCollect(feedback, status, safe);
   return (
     <SubscriptionsContext value={subs}>
       <FeedbackContext value={feedback}>
@@ -350,7 +350,7 @@ function HomeCanvas({
               <span className="pw-top-text">{t("browse.searchResult", { word: results.word })}</span>
             </button>
             <button type="button" className="k-icon-btn" aria-label={t("browse.closeSearch")} onClick={clearResults}>
-              <X size={16} strokeWidth={1.75} trigger="parent" />
+              <XSmall size={16} strokeWidth={1.75} trigger="parent" />
             </button>
           </div>
         ) : (
@@ -484,7 +484,7 @@ function HomeCanvas({
         onArtist={viewArtistFromDirect}
       />
 
-      <CollectPrompts collecting={collecting} />
+      <CollectPrompts collecting={collecting} safe={safe} />
       {subs.creatingLibrary && (
         <CreateLibraryDialog
           onClose={() => {

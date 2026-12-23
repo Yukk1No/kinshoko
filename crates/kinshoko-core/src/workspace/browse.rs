@@ -9,6 +9,7 @@ pub(super) fn byte_id(id: &str) -> &str {
     id.split_once(':').map_or(id, |(sha, _)| sha)
 }
 
+mod common_tags;
 mod matches;
 mod pack;
 mod page;

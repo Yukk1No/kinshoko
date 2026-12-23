@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Pre-commit gate: reject staged files larger than 5,000 tokens (tokens = bytes / 4).
+"""Pre-commit gate: reject staged files larger than 10,000 tokens (tokens = bytes / 4).
+
+The limit catches files that have grown several jobs, and is set high enough that
+an ordinary module never has to be cut just to fit: a cut made for size alone
+leaves pieces that pass each other long parameter lists.
 
 Only files staged in this commit are checked, and the size is read from the
 staged blob, not the working tree. Files that agents do not author by hand are
@@ -13,7 +17,7 @@ import fnmatch
 import subprocess
 import sys
 
-MAX_TOKENS = 5_000
+MAX_TOKENS = 10_000
 BYTES_PER_TOKEN = 4
 
 # Universal patterns for files no agent writes by hand. Repo-specific
@@ -120,9 +124,10 @@ def split_hint(path: str) -> str:
         )
     if ext in ("ts", "tsx", "js", "jsx", "mjs", "cjs"):
         return (
-            "Extract each component, hook, or helper group into its own sibling file and "
-            "import it back. For a big component, move subcomponents to `<Name>/<Part>.tsx` "
-            "and state logic to `use<Name>.ts`. Split a large test file by feature into "
+            "Move out a component, hook or helper group that owns its state and needs only a "
+            "few values from the rest. A hook that would take a long list of the component's "
+            "state and setters is the wrong cut: move that state into it, or cut elsewhere. "
+            "Split a large test file by feature into "
             "`<name>.<feature>.test.tsx`, sharing fixtures via a `<name>.fixtures.ts` file."
         )
     if ext in ("css", "scss"):
@@ -192,7 +197,8 @@ def main() -> int:
     print(
         "How to split, for any file:\n"
         "  1. Find the seams: groups of code or sections that change together and only\n"
-        "     talk to each other through a few names.\n"
+        "     talk to each other through a few names. If every cut needs a long parameter\n"
+        "     list, the file's jobs are tangled: untangle them first.\n"
         "  2. Move each group into its own file, verbatim. Do not rewrite logic while moving.\n"
         f"  3. Keep every resulting file under {MAX_TOKENS:,} tokens ({limit_bytes:,} bytes),\n"
         "     ideally well under so the next edit does not trip the limit again.\n"

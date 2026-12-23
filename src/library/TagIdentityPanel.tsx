@@ -1,19 +1,24 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
+import { Library, Tag } from "kubai-icons-react/line";
 import type { CatalogTag } from "../bindings/CatalogTag";
 import type { LibraryTagMapping } from "../bindings/LibraryTagMapping";
 import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
 import type { TagNamespace } from "../bindings/TagNamespace";
 import { describeCommandError, errorText } from "../ipc/commandError";
-import { correctTagMapping, onSafeModeSetting, publishTagDefinitions } from "../ipc";
+import { correctTagMapping, publishTagDefinitions } from "../ipc";
 
 import { libraryPathHint } from "./library-path";
 import { acceptTagCatalog, invalidateTagCatalog, useTagCatalog } from "../state/tagCatalog";
-import { Select } from "../ui/Select";
+import { PickerField } from "../ui/PickerField";
+import type { PickerItem } from "../ui/PickerPopover";
 import { useToast } from "../ui/Toast";
 import { useUiLang } from "../i18n";
 import { i18n } from "../i18n/instance";
 import { useTranslation } from "react-i18next";
 import { Tip } from "../ui/Tip";
+import { EmptyState } from "../ui/EmptyState";
+import { Disclosure } from "../ui/Disclosure";
+import { useLensAction } from "./useLensAction";
 
 const namespaceName = (namespace: TagNamespace) => i18n.t(`tags:namespaceOption.${namespace}`);
 const nameOf = (tag: CatalogTag, lang: string) =>
@@ -32,39 +37,13 @@ export function TagIdentityPanel() {
   const { t } = useTranslation("tagSettings");
   const [inspected, setInspected] = useState(false);
   const catalog = useTagCatalog(inspected);
-  const [error, setError] = useState<string | null>(null);
   const toast = useToast();
-  const [actionBusy, setActionBusy] = useState(false);
-  const generation = useRef(0);
-  useEffect(() => {
-    const unlisten = onSafeModeSetting(() => {
-      generation.current++;
-      setInspected(false);
-      setError(null);
-      setActionBusy(false);
+  const { busy: actionBusy, error, setError, run: act } = useLensAction(() => setInspected(false));
+  const run = (write: () => Promise<TagCatalogWorkspace>, success?: string) =>
+    void act(write, (next) => {
+      acceptTagCatalog(next);
+      if (success) toast.show({ title: success, tone: "success" });
     });
-    return () => {
-      generation.current++;
-      // 忽略失败：收尾时取消监听；之后的事件不再处理。
-      void unlisten.then((stop) => stop()).catch(() => {});
-    };
-  }, []);
-  const run = async (action: () => Promise<TagCatalogWorkspace>, success?: string) => {
-    const request = ++generation.current;
-    setActionBusy(true);
-    setError(null);
-    try {
-      const next = await action();
-      if (request === generation.current) {
-        acceptTagCatalog(next);
-        if (success) toast.show({ title: success, tone: "success" });
-      }
-    } catch (reason) {
-      if (request === generation.current) setError(errorText(reason));
-    } finally {
-      if (request === generation.current) setActionBusy(false);
-    }
-  };
   const inspect = () => {
     setError(null);
     setInspected(true);
@@ -78,46 +57,61 @@ export function TagIdentityPanel() {
   const shownError = error ?? mirrorError;
   return (
     <section className="tag-identity" aria-label={t("identity.label")}>
+      {shownError && (
+        <p className="k-error-text is-boxed" role="alert">
+          {shownError}
+        </p>
+      )}
       <button type="button" className="k-btn is-sm" disabled={busy} onClick={inspect}>
         <span className="k-label">{t("identity.inspect")}</span>
       </button>
-      {busy && <p role="status">{t("identity.loading")}</p>}
-      {shownError && <p role="alert">{shownError}</p>}
+      {busy && (
+        <p className="k-description is-spaced" role="status">
+          {t("identity.loading")}
+        </p>
+      )}
       {workspace && (
         <>
-          {workspace.libraries.map(({ library, unavailable }) => (
-            <div key={"definitions-" + library.id} className="settings-actions">
-              <Tip label={library.root} align="start">
-                <span className="k-parts">
-                  <span>{library.name}</span>
-                  <span className="k-description is-spaced">
-                    {libraryPathHint(
-                      library.root,
-                      workspace.libraries.map((entry) => entry.library.root),
-                    )}
-                  </span>
+          <ul className="k-list k-tray tag-identity-libraries">
+            {workspace.libraries.map(({ library, unavailable }) => (
+              <li key={"definitions-" + library.id} className="k-list-row">
+                <span className="k-list-icon" aria-hidden="true">
+                  <Library size={16} trigger="none" strokeWidth={1.75} />
                 </span>
-              </Tip>
-              <button
-                type="button"
-                className="k-btn is-sm"
-                aria-label={t("identity.publishLabel", { name: library.name })}
-                disabled={busy || Boolean(unavailable)}
-                onClick={() => void run(() => publishTagDefinitions(library.id), t("identity.published"))}
-              >
-                <span className="k-label">{t("identity.publish")}</span>
-              </button>
-            </div>
-          ))}
+                <div className="k-list-text">
+                  <div className="k-list-title">{library.name}</div>
+                  <Tip label={library.root} align="start">
+                    <div className="k-list-desc">
+                      {libraryPathHint(
+                        library.root,
+                        workspace.libraries.map((entry) => entry.library.root),
+                      )}
+                    </div>
+                  </Tip>
+                </div>
+                <div className="k-list-end">
+                  <button
+                    type="button"
+                    className="k-btn is-sm"
+                    aria-label={t("identity.publishLabel", { name: library.name })}
+                    disabled={busy || Boolean(unavailable)}
+                    onClick={() => run(() => publishTagDefinitions(library.id), t("identity.published"))}
+                  >
+                    <span className="k-label">{t("identity.publish")}</span>
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
           {workspace.libraries
             .filter((entry) => entry.unavailable)
             .map(({ library, unavailable }) => (
-              <p key={library.id} role="status">
+              <p key={library.id} className="k-description is-spaced" role="status">
                 {t("libraryUnavailable", { name: library.name, reason: describeCommandError(unavailable!) })}
               </p>
             ))}
           {workspace.catalog.mappings.length === 0 ? (
-            <p className="k-description is-spaced">{t("noTags")}</p>
+            <EmptyState size="list" spaced title={t("noTags")} />
           ) : (
             <table className="settings-shortcuts">
               <thead>
@@ -135,7 +129,7 @@ export function TagIdentityPanel() {
                     workspace={workspace}
                     busy={busy}
                     onSave={(catalogId) =>
-                      void run(() =>
+                      run(() =>
                         correctTagMapping(
                           mapping.libraryId,
                           mapping.localTagId,
@@ -179,20 +173,31 @@ function MappingRow({
   const candidates = workspace.catalog.tags.filter((tag) => tag.namespace === mapping.legacy.namespace);
   // 同名候选按出现顺序编号区分，不显示内部编号。
   const seen = new Map<string, number>();
-  const choices = candidates.map((tag) => {
+  const choices = candidates.map((tag, index): PickerItem => {
     const name = nameOf(tag, lang),
       n = (seen.get(name) ?? 0) + 1;
     seen.set(name, n);
     const same = candidates.filter((other) => nameOf(other, lang) === name).length > 1;
+    const external = tag.external.map((entry) => entry.name);
     return {
-      tag,
+      id: tag.id,
       label: t(same ? "identity.choiceNumbered" : "identity.choice", {
         name,
         namespace: namespaceName(tag.namespace),
         n,
       }),
+      // 同名的标签另写一行外部名称，查找时名称、别名和外部名称都算。
+      detail: same ? external.join(t("separator")) || undefined : undefined,
+      keywords: [...tag.names, ...tag.aliases]
+        .map((entry) => entry.name)
+        .concat(
+          external,
+          external.map((entry) => entry.replaceAll("_", " ")),
+        ),
+      divider: index === candidates.length - 1,
     };
   });
+  const items: PickerItem[] = [...choices, { id: "separate", label: t("identity.separate") }];
   return (
     <tr data-library-id={mapping.libraryId} data-local-tag-id={mapping.localTagId}>
       <th scope="row">
@@ -208,53 +213,54 @@ function MappingRow({
                 aliases: mapping.legacy.aliases.map((a) => a.name).join(t("separator")) || t("none"),
               })}
         </p>
-        <details>
-          <summary>{t("details")}</summary>
+        <Disclosure label={t("details")}>
           <p>{t("identity.localId", { id: mapping.localTagId })}</p>
           <p>
             {t("names.external", {
               names: mapping.legacy.external.map((name) => `danbooru:${name}`).join(t("separator")) || t("none"),
             })}
           </p>
-        </details>
+        </Disclosure>
       </th>
       <td>
         <span className="k-parts">
           <span>{shared ? nameOf(shared, lang) : i18n.t("tags:unnamed")}</span>
           <small>{t(`identity.basis.${mapping.basis}`)}</small>
         </span>
-        <details>
-          <summary>{t("details")}</summary>
+        <Disclosure label={t("details")}>
           <p>{t("identity.catalogId", { id: mapping.catalogId })}</p>
           <p>
             {t("names.external", {
               names: shared?.external.map((e) => `${e.vocabulary}:${e.name}`).join(t("separator")) || t("none"),
             })}
           </p>
-        </details>
+        </Disclosure>
       </td>
       <td>
-        <Select
-          label={t("identity.correctLabel", {
-            library: library?.name ?? t("libraryClosed"),
-            name: localName(mapping, lang),
-          })}
-          value={target}
-          disabled={busy}
-          onChange={setTarget}
-          options={[
-            ...choices.map(({ tag, label }) => ({ value: tag.id, label })),
-            { value: "separate", label: t("identity.separate") },
-          ]}
-        />
-        <button
-          type="button"
-          className="k-btn is-sm"
-          disabled={busy || target === mapping.catalogId}
-          onClick={() => onSave(target)}
-        >
-          <span className="k-label">{t("identity.save")}</span>
-        </button>
+        <div className="tag-identity-correct">
+          <PickerField
+            label={t("identity.correctLabel", {
+              library: library?.name ?? t("libraryClosed"),
+              name: localName(mapping, lang),
+            })}
+            icon={<Tag size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
+            shown={items.find((item) => item.id === target)?.label ?? i18n.t("tags:unnamed")}
+            items={items}
+            value={target}
+            disabled={busy}
+            onChoose={setTarget}
+            searchLabel={t("identity.find")}
+            empty={t("identity.notFound")}
+          />
+          <button
+            type="button"
+            className="k-btn is-sm"
+            disabled={busy || target === mapping.catalogId}
+            onClick={() => onSave(target)}
+          >
+            <span className="k-label">{t("identity.save")}</span>
+          </button>
+        </div>
       </td>
     </tr>
   );

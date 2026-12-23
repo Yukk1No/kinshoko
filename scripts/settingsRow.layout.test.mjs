@@ -22,7 +22,7 @@ async function measureAtViewport(width, height, timeout) {
   html, body { margin: 0; padding: 0; width: ${width}px; height: ${height}px; overflow: hidden; }
   .k-dialog.k-settings-dialog { position: relative; margin: 24px auto; width: min(860px, calc(${width}px - 48px)); }
   /* 右栏右边留 24：细滑块（src/ui/ScrollArea.tsx）不占宽度，窄窗口下也按最宽的情况量。 */
-  .k-dialog-height.k-set-main { padding-right: 24px; }
+  .k-set-main { padding-right: 24px; }
 </style>
 </head>
 <body>
@@ -30,9 +30,9 @@ async function measureAtViewport(width, height, timeout) {
     <div class="k-settings">
       <div class="k-set-body">
         <nav class="k-set-nav"></nav>
-        <main class="k-dialog-height k-set-main">
+        <main class="k-set-main">
           <div class="k-set-group">
-            <ul class="k-list k-set-list">
+            <ul class="k-list k-tray k-set-list">
               <li id="row-toggle" class="k-list-row k-set-row">
                 <div class="k-set-row-main">
                   <span class="k-list-icon"></span>
@@ -49,7 +49,7 @@ async function measureAtViewport(width, height, timeout) {
                   <div class="k-list-end">
                     <button type="button" class="k-select">
                       <span class="k-select-value">Follow system</span>
-                      <svg class="lucide" width="16" height="16"></svg>
+                      <svg class="kubai-icon kubai-line" width="16" height="16"></svg>
                     </button>
                   </div>
                 </div>
@@ -61,7 +61,7 @@ async function measureAtViewport(width, height, timeout) {
                   <div class="k-list-end">
                     <button type="button" class="k-select">
                       <span class="k-select-value">200%</span>
-                      <svg class="lucide" width="16" height="16"></svg>
+                      <svg class="kubai-icon kubai-line" width="16" height="16"></svg>
                     </button>
                   </div>
                 </div>
@@ -74,7 +74,7 @@ async function measureAtViewport(width, height, timeout) {
                     <span class="k-list-meta">CPU, about 4.7 GB of memory, 1.8 GB to download</span>
                     <button type="button" class="k-select">
                       <span class="k-select-value">CPU, about 4.7 GB of memory, 1.8 GB to download</span>
-                      <svg class="lucide" width="16" height="16"></svg>
+                      <svg class="kubai-icon kubai-line" width="16" height="16"></svg>
                     </button>
                   </div>
                 </div>
@@ -86,7 +86,7 @@ async function measureAtViewport(width, height, timeout) {
                   <div class="k-list-end">
                     <button type="button" class="k-select">
                       <span class="k-select-value">Same as similar subscriptions</span>
-                      <svg class="lucide" width="16" height="16"></svg>
+                      <svg class="kubai-icon kubai-line" width="16" height="16"></svg>
                     </button>
                   </div>
                 </div>

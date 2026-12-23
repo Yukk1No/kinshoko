@@ -22,6 +22,13 @@ const padding = (value: string) => {
   return [top, bottom];
 };
 
+describe("设置页顶上的分段页签", () => {
+  it("一行放不下五段时折行：每段不截断、不缩窄，轨道不超过右栏", () => {
+    expect(rule(settings, ".k-set-seg")).toMatchObject({ "flex-wrap": "wrap", width: "min(400px, 100%)" });
+    expect(rule(settings, ".k-settings .k-seg-item").flex).toBe("1 0 auto");
+  });
+});
+
 describe("settings row horizontal layout", () => {
   it("lets long left-hand text shrink while keeping a readable label width", () => {
     const text = rule(settings, ".k-set-row-main > .k-list-text");
@@ -33,7 +40,7 @@ describe("settings row horizontal layout", () => {
     const end = rule(settings, ".k-set-row-main > .k-list-end");
     expect(end.flex).toBe("0 1 auto");
     expect(end["min-width"]).toBe("0");
-    expect(end["max-width"]).toBe("55%");
+    expect(end["max-width"]).toBe("70%");
   });
 
   it("keeps select triggers single-line at control height (--h) with ellipsis overflow", () => {

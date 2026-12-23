@@ -228,6 +228,53 @@ pub(super) fn counted<'c>(
         .collect()
 }
 
+/// The shared tag of each local tag of one library.
+pub(in crate::workspace) fn shared_ids<'c>(
+    catalog: &'c CatalogInspection,
+    library: &str,
+) -> FastMap<&'c str, &'c str> {
+    catalog
+        .mappings
+        .iter()
+        .filter(|m| m.library_id == library)
+        .map(|m| (m.local_tag_id.as_str(), m.catalog_id.as_str()))
+        .collect()
+}
+
+/// Live images the lens shows per shared tag of one library, from the snapshot alone. An image
+/// carrying several local tags of one shared tag counts once.
+pub(in crate::workspace) fn library_shared_counts<'c>(
+    snapshot: &'c Snapshot,
+    library: &str,
+    safe: bool,
+) -> BTreeMap<&'c str, u32> {
+    let seals = |sha: &str| snapshot.adult.contains(sha);
+    let lens = Lens::new(safe, snapshot.scope, &seals);
+    let catalog = snapshot.query_catalog(safe);
+    let Some(source) = Source::all(snapshot)
+        .into_iter()
+        .find(|source| source.library == library)
+    else {
+        return BTreeMap::new();
+    };
+    let slots = slots(catalog, library, source.vocabulary);
+    let mut counts = counted(&source, &slots, &lens);
+    let shared = shared_ids(catalog, library);
+    for (image, tags) in source.listed() {
+        if image.deleted || lens.hides(&image.sha256) {
+            continue;
+        }
+        let own: BTreeSet<&str> = tags
+            .iter()
+            .filter_map(|tag| shared.get(tag.as_str()).copied())
+            .collect();
+        for id in own {
+            *counts.entry(id).or_default() += 1;
+        }
+    }
+    counts
+}
+
 /// 逐个集合的聚合：每个标签收一份看得见的列出图的原图 SHA-256 集合再数，加上直方图里计数的图。
 /// `dense::aggregate` 编不了号时用它；它也是那边的对照。
 pub(super) fn aggregate_by_sets(

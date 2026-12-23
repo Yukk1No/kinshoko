@@ -119,6 +119,10 @@ pub fn run() {
         .register_asynchronous_uri_scheme_protocol("pximg", |ctx, request, responder| {
             let app = ctx.app_handle().clone();
             let path = request.uri().path().to_owned();
+            #[expect(
+                clippy::disallowed_methods,
+                reason = "protocol callback, not a command"
+            )]
             tauri::async_runtime::spawn_blocking(move || {
                 responder.respond(subscription::browse::image_response(&app, &path));
             });

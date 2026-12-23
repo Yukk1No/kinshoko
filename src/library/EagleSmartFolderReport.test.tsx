@@ -1,11 +1,17 @@
 // Eagle 智能文件夹转换报告的列表、设置入口与重新迁入后的转换（#1193）。
+import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import type { EagleSmartFolderReport } from "../bindings/EagleSmartFolderReport";
 import type { ImportReport } from "../bindings/ImportReport";
 import { reconvertEagleSmartFolders } from "../state/eagleSmartFolders";
 import { fakeBackend } from "../test/backend";
-import { EagleReportList, EagleSmartFolderEntry, EagleSmartFolderReports } from "./EagleSmartFolderReport";
+import {
+  EagleReportList,
+  EagleSmartFolderEntry,
+  EagleSmartFolderReportPage,
+  EagleSmartFolderReports,
+} from "./EagleSmartFolderReport";
 import type { ImportCompletion } from "./importReceipts";
 import { useEagleReconversion } from "./useEagleReconversion";
 
@@ -81,25 +87,55 @@ describe("设置里的入口", () => {
       convert_eagle_smart_folders: () => reports,
     });
 
-  it("有条件不全的智能文件夹时出现，点“查看”打开报告；离线的图库不转换", async () => {
-    const backend = serve([report(), report({ externalId: "E2", smartFolderId: "SF2", issues: [] })]);
-    render(
+  /** 设置里的用法：入口和报告在同一个窗里换页；主窗口的提示一直在。 */
+  function Settings() {
+    const [open, setOpen] = useState(false);
+    return (
       <>
-        <EagleSmartFolderEntry safe />
-        <EagleSmartFolderReports safe hidden />
-      </>,
+        {open ? (
+          <EagleSmartFolderReportPage safe onBack={() => setOpen(false)} />
+        ) : (
+          <EagleSmartFolderEntry safe onOpen={() => setOpen(true)} />
+        )}
+        <EagleSmartFolderReports safe hidden={false} />
+      </>
     );
+  }
+  const notice = "1 个从 Eagle 迁入的智能文件夹条件不全";
+
+  it("有条件不全的智能文件夹时出现，点“查看”在原处换成报告，不开对话框；离线的图库不转换", async () => {
+    const backend = serve([report(), report({ externalId: "E2", smartFolderId: "SF2", issues: [] })]);
+    render(<Settings />);
+    const entry = (await screen.findByText("1 个条件不全")).closest("li")!;
+    fireEvent.click(within(entry).getByRole("button", { name: "查看" }));
+    const page = await screen.findByRole("region", { name: "条件不全的智能文件夹" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(page).getByRole("list", { name: "条件不全的智能文件夹" }).className).toBe("k-list k-tray");
+    const back = within(page).getByRole("button", { name: "返回通用" });
+    expect(document.activeElement).toBe(back);
+    fireEvent.click(back);
     expect(await screen.findByText("1 个条件不全")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "查看" }));
-    expect(await screen.findByRole("dialog", { name: "条件不全的智能文件夹" })).toBeTruthy();
     expect(backend.calls("convert_eagle_smart_folders").map((call) => call.args)).toEqual([
       { libraryId: "a", enabled: true },
     ]);
   });
 
+  it("从设置看过就算看过：主窗口的提示收起，重开后也不再出现", async () => {
+    serve([report()]);
+    const { unmount } = render(<Settings />);
+    await screen.findByText(notice);
+    const entry = screen.getByText("1 个条件不全").closest("li")!;
+    fireEvent.click(within(entry).getByRole("button", { name: "查看" }));
+    await waitFor(() => expect(screen.queryByText(notice)).toBeNull());
+    unmount();
+    render(<Settings />);
+    await screen.findByText("1 个条件不全");
+    expect(screen.queryByText(notice)).toBeNull();
+  });
+
   it("都照原样转换时不出现", async () => {
     const backend = serve([report({ issues: [] })]);
-    render(<EagleSmartFolderEntry safe />);
+    render(<EagleSmartFolderEntry safe onOpen={() => {}} />);
     await waitFor(() => expect(backend.calls("convert_eagle_smart_folders")).toHaveLength(1));
     expect(screen.queryByRole("button", { name: "查看" })).toBeNull();
   });

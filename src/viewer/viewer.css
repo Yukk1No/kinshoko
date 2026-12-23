@@ -18,6 +18,15 @@
   outline: none;
 }
 
+.viewer-visible-pin {
+  display: grid;
+  place-items: center;
+}
+
+.viewer-visible-pin > svg {
+  grid-area: 1 / 1;
+}
+
 /* 开合过渡（#449）：图片飞行时查看器的底色淡入盖住墙，顶栏与 Dock 到位后才进入；返回时它们先退出，底色随后淡出。 */
 
 .viewer-bar,
@@ -363,17 +372,6 @@
   left: auto;
   right: 8px;
   translate: none;
-}
-
-.viewer-menu-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.viewer-menu-icon {
-  display: flex;
-  align-items: center;
 }
 
 .viewer-message {

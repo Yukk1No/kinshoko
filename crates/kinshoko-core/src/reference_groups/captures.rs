@@ -1,12 +1,12 @@
 //! 参考组自带的截图（#270）：存在 `<参考组>.captures/` 下，打开参考组时放回截图历史再钉出，
 //! 没有成员再用时删除，收藏后成员改为引用资料库。
 
+use crate::atomic_file;
 use crate::error_projection::ErrorKind;
 use crate::error_projection::Failure;
 use crate::library::PlacementRelinks;
 use std::fs;
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use super::member::valid_capture_file;
 use super::{
@@ -326,7 +326,7 @@ impl ReferenceGroups {
         let written = (|| -> Result<(), GroupError> {
             for (file, from) in copies {
                 fs::create_dir_all(&dir)?;
-                write_atomically(&dir.join(file), &fs::read(from)?)?;
+                atomic_file::replace_shared(&dir.join(file), &fs::read(from)?)?;
             }
             self.write(group)
         })();
@@ -356,7 +356,7 @@ impl ReferenceGroups {
                     ));
                 }
                 fs::create_dir_all(&dir)?;
-                write_atomically(&dir.join(file), bytes)?;
+                atomic_file::replace_shared(&dir.join(file), bytes)?;
             }
             self.write(group)
         })();
@@ -404,7 +404,7 @@ impl ReferenceGroups {
                 continue;
             }
             fs::create_dir_all(&dir)?;
-            write_atomically(&dir.join(file), bytes)?;
+            atomic_file::replace_shared(&dir.join(file), bytes)?;
         }
         Ok(())
     }
@@ -419,7 +419,7 @@ impl ReferenceGroups {
             if !valid_capture_file(file) || fs::create_dir_all(&dir).is_err() {
                 continue;
             }
-            let _ = write_atomically(&dir.join(file), bytes);
+            let _ = atomic_file::replace_shared(&dir.join(file), bytes);
         }
     }
 
@@ -443,20 +443,4 @@ impl ReferenceGroups {
             let _ = fs::remove_dir(&dir);
         }
     }
-}
-
-/// 先写同目录的临时文件并落盘，再改名替换，写到一半断电也不会留下半份。
-pub(super) fn write_atomically(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let tmp = path.with_file_name(format!(".{name}.tmp-{}", new_id()));
-    let written = (|| {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        fs::rename(&tmp, path)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    written
 }
