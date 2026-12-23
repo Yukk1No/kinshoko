@@ -9,10 +9,12 @@ import { useViewerTransition } from "./viewerTransition";
 /** 框选局部（只有能钉图的查看器有）：框选的状态归 Adapter，舞台只负责把 Shift+拖动交给它。 */
 export type StageCrop = {
   selecting: boolean;
-  select: MutableRefObject<{ id: number; start: Point } | null>;
+  select: MutableRefObject<{ id: number; start: Point; moved?: boolean } | null>;
   setSelecting: (selecting: boolean) => void;
   setDragging: (dragging: boolean) => void;
   setCrop: (crop: Region | null) => void;
+  pendingCorner?: Point | null;
+  setPendingCorner?: (point: Point | null) => void;
   /** 正在框选或已有选区：双击不切换缩放。 */
   holdsDoubleClick: boolean;
 };
@@ -39,7 +41,7 @@ export function useViewerStage({
   const geometry = useViewerGeometry(stage, natural);
   const [background, setBackground] = useViewerBackground();
   const drag = useRef<{ id: number; x: number; y: number; offset: { x: number; y: number } } | null>(null);
-  const noSelect = useRef<{ id: number; start: Point } | null>(null);
+  const noSelect = useRef<{ id: number; start: Point; moved?: boolean } | null>(null);
   const select = crop?.select ?? noSelect;
   const transition = useViewerTransition();
   const { setFlipped, reset } = geometry;
@@ -58,6 +60,8 @@ export function useViewerStage({
     selecting: crop?.selecting ?? false,
     selectable: !!crop,
     flipped: geometry.flipped,
+    pendingCorner: crop?.pendingCorner ?? null,
+    setPendingCorner: crop?.setPendingCorner,
     stagePoint: geometry.stagePoint,
     setDragging: crop?.setDragging ?? ignore,
     setSelecting: crop?.setSelecting ?? ignore,

@@ -94,13 +94,21 @@ export function ViewerDock({
       if (item.tray)
         return (
           <MenuSubmenu key={item.id} label={item.label} icon={item.icon} disabled={item.disabled}>
-            <Menu.RadioGroup value={item.trayValue} onValueChange={(member) => onSelect(item.id, member)}>
-              {item.tray.map((option) => (
-                <MenuRadioItem key={option.id} value={option.id} icon={option.icon}>
+            {item.trayKeepOpen ? (
+              item.tray.map((option) => (
+                <MenuItem key={option.id} icon={option.icon} onClick={() => onSelect(item.id, option.id)}>
                   {option.label}
-                </MenuRadioItem>
-              ))}
-            </Menu.RadioGroup>
+                </MenuItem>
+              ))
+            ) : (
+              <Menu.RadioGroup value={item.trayValue} onValueChange={(member) => onSelect(item.id, member)}>
+                {item.tray.map((option) => (
+                  <MenuRadioItem key={option.id} value={option.id} icon={option.icon}>
+                    {option.label}
+                  </MenuRadioItem>
+                ))}
+              </Menu.RadioGroup>
+            )}
           </MenuSubmenu>
         );
       if (item.pressed !== undefined || item.id === "crop")

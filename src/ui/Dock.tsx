@@ -25,6 +25,8 @@ export type DockEntry = {
   pressed?: boolean;
   tray?: DockTrayItem[];
   trayValue?: string;
+  /** 点按托盘项后保持托盘展开（步进微调、方向平移等连续操作）；缺省点完即收起。 */
+  trayKeepOpen?: boolean;
   /** Menu items (`MenuItem`s) that open upward from the dock when the item is clicked (#180). */
   menu?: ReactNode;
   menuWidth?: number;
@@ -264,9 +266,9 @@ export function Dock({
                         key={member.id}
                         className="k-dock-item"
                         aria-label={member.label}
-                        aria-pressed={item.trayValue === member.id}
+                        aria-pressed={item.trayKeepOpen ? undefined : item.trayValue === member.id}
                         onClick={() => {
-                          setOpen(null);
+                          if (!item.trayKeepOpen) setOpen(null);
                           onSelect(item.id, member.id);
                         }}
                         initial={reduced ? false : { opacity: 0, y: 4 }}

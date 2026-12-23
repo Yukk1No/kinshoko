@@ -69,7 +69,7 @@ describe("截图框选（#98 dock）", () => {
     expect(sent("capture_ready")).toEqual([{ token: "tok" }]);
   });
 
-  it("选区下方的 dock 读出屏幕像素，只有复制、钉住、取消", async () => {
+  it("选区下方的 dock 读出屏幕像素，包含调整选区、复制、钉住、取消", async () => {
     const { root } = await open();
     select(root, [100, 80], [200, 160]);
     expect(root.querySelector(".capture-shade")).toBeNull();
@@ -80,7 +80,7 @@ describe("截图框选（#98 dock）", () => {
       within(dock)
         .getAllByRole("button")
         .map((b) => b.getAttribute("aria-label")),
-    ).toEqual(["复制，Ctrl C", "钉住，Enter", "取消，Esc"]);
+    ).toEqual(["调整选区", "复制，Ctrl C", "钉住，Enter", "取消，Esc"]);
     expect(within(dock).getByRole("button", { name: /^钉住/ }).className).toContain("is-primary");
     expect(within(dock).getByRole("button", { name: /^取消/ }).className).toContain("is-danger");
     expect(root.querySelectorAll(".capture-handle")).toHaveLength(8);
@@ -428,5 +428,81 @@ describe("确认后立刻显示进度，结果可用才关（#127）", () => {
     });
     expect(screen.queryByRole("status")).toBeNull();
     expect(root.isConnected).toBe(false);
+  });
+});
+
+describe("无需拖动即可框选与调整（键盘与单击替代）", () => {
+  it("纯键盘：按空格创建默认选区，方向键移动，Shift+方向键调整大小，Enter 钉住并播报状态", async () => {
+    await open();
+    fireEvent.keyDown(window, { key: " " });
+    const dock = screen.getByRole("toolbar", { name: "截图" });
+    // 默认选区：2400×1500 的一半居中 → (600, 375, 1200, 750)
+    expect(within(dock).getByText("1200 × 750")).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("选区：600，375，1200 × 750");
+
+    // 1.25x 屏幕下，单步 16 CSS 像素 = 20 物理像素
+    fireEvent.keyDown(window, { key: "ArrowRight" });
+    fireEvent.keyDown(window, { key: "ArrowDown" });
+    fireEvent.keyDown(window, { key: "ArrowRight", shiftKey: true });
+    fireEvent.keyDown(window, { key: "ArrowDown", shiftKey: true });
+
+    await act(async () => {
+      fireEvent.keyDown(window, { key: "Enter" });
+    });
+    expect(sent("finish_capture")).toEqual([
+      {
+        region: { x: 620, y: 395, width: 1220, height: 770 },
+        action: "pin",
+        token: "tok",
+      },
+    ]);
+  });
+
+  it("两次单击设角点即可框选，未定第二个角点前按 Esc 先取消第一个角点", async () => {
+    const { root } = await open();
+    // 第一次单击（不移动，位移小于阈值）设第一个角点
+    fireEvent.pointerDown(root, { pointerId: 10, button: 0, clientX: 100, clientY: 80 });
+    fireEvent.pointerUp(root, { pointerId: 10, button: 0, clientX: 100, clientY: 80 });
+    expect(root.querySelector(".capture-corner")).toBeTruthy();
+    expect(screen.queryByRole("toolbar")).toBeNull();
+
+    // Esc 清除待定的第一个角点而不关闭整个截图会话
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(root.querySelector(".capture-corner")).toBeNull();
+    expect(sent("cancel_capture")).toEqual([]);
+
+    // 重新两次单击完成框选（1.25x：100,80 → 125,100；260,200 → 325,250；宽 200 高 150）
+    fireEvent.pointerDown(root, { pointerId: 11, button: 0, clientX: 100, clientY: 80 });
+    fireEvent.pointerUp(root, { pointerId: 11, button: 0, clientX: 100, clientY: 80 });
+    fireEvent.pointerDown(root, { pointerId: 12, button: 0, clientX: 260, clientY: 200 });
+    fireEvent.pointerUp(root, { pointerId: 12, button: 0, clientX: 260, clientY: 200 });
+
+    const dock = screen.getByRole("toolbar", { name: "截图" });
+    expect(within(dock).getByText("200 × 150")).toBeTruthy();
+    expect(root.querySelector(".capture-corner")).toBeNull();
+  });
+
+  it("单击居中选区按钮建框，再打开 Dock 调整选区抽屉用单击微调后复制", async () => {
+    await open();
+    fireEvent.click(screen.getByRole("button", { name: "居中选区" }));
+    const dock = screen.getByRole("toolbar", { name: "截图" });
+    expect(within(dock).getByText("1200 × 750")).toBeTruthy();
+
+    fireEvent.click(within(dock).getByRole("button", { name: "调整选区" }));
+    fireEvent.click(screen.getByRole("button", { name: "选区右移" }));
+    fireEvent.click(screen.getByRole("button", { name: "加宽选区" }));
+    fireEvent.click(screen.getByRole("button", { name: "缩矮选区" }));
+    expect(within(dock).getByText("1220 × 730")).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.click(within(dock).getByRole("button", { name: /^复制/ }));
+    });
+    expect(sent("finish_capture")).toEqual([
+      {
+        region: { x: 620, y: 375, width: 1220, height: 730 },
+        action: "copy",
+        token: "tok",
+      },
+    ]);
   });
 });

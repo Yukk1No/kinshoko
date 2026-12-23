@@ -525,6 +525,39 @@
   opacity: 1;
 }
 
+.folder-row-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.folder-row-wrap > .sidebar-item {
+  flex: 1;
+  min-width: 0;
+}
+
+.folder-more {
+  position: absolute;
+  top: 50%;
+  right: 3px;
+  translate: 0 -50%;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: var(--r-xs);
+  opacity: 0;
+  transition: opacity var(--t-fast);
+}
+
+.folder-row-wrap:is(:hover, :has(:focus-visible)) .folder-more,
+.folder-more[data-popup-open] {
+  opacity: 1;
+}
+
+.folder-row-wrap:is(:hover, :has(:focus-visible), :has(.folder-more[data-popup-open])) .sidebar-count {
+  opacity: 0;
+}
+
 .offline-retry {
   flex: none;
   display: inline-flex;

@@ -3,8 +3,18 @@ import type { ImageCard } from "../bindings/ImageCard";
 import type { Region } from "../bindings/Region";
 import { copyReferenceImage, isUnknownImage, pinReference, revealReferenceImage } from "../ipc";
 import { captureImage, useCaptureSources } from "../desktop/captureSources";
-import { cropOnScreen, toScreenRect, type CssRect, type Point, visibleRegion } from "./crop";
+import {
+  cropOnScreen,
+  defaultCropRegion,
+  moveCropRegion,
+  resizeCropRegion,
+  toScreenRect,
+  type CssRect,
+  type Point,
+  visibleRegion,
+} from "./crop";
 import { useTranslation } from "react-i18next";
+import { useDebouncedStatus } from "../ui/useDebouncedStatus";
 import { useToast } from "../ui/Toast";
 import type { KeymapAction } from "../keymap/registry";
 import { runViewerTool, viewerDockItems, ViewerImages, ViewerMenu } from "./ViewerParts";
@@ -63,7 +73,10 @@ export function Viewer({
   const [crop, setCrop] = useState<Region | null>(null);
   const [pinStatus, setPinStatus] = useState<"pending" | "pinnedPart" | "pinnedWhole" | null>(null);
   const [selecting, setSelecting] = useState(false);
-  const select = useRef<{ id: number; start: Point } | null>(null);
+  /** 两点定角模式下已点下的第一个角（舞台 CSS 像素）；取消框选或换图时清零。 */
+  const [pendingCorner, setPendingCorner] = useState<Point | null>(null);
+  const { status: cropStatus, announce: announceCropStatus, clear: clearCropStatus } = useDebouncedStatus();
+  const select = useRef<{ id: number; start: Point; moved?: boolean } | null>(null);
   /** 黑白预览：只改这次查看里位图的显示，不存设置；换一张图或关掉查看器就回到彩色。 */
   const [grayscale, setGrayscale] = useState(false);
   const toggleGrayscale = () => setGrayscale((on) => !on);
@@ -72,7 +85,16 @@ export function Viewer({
   const viewerStage = useViewerStage({
     natural: card,
     itemKey: `${libraryId}\n${card.id}`,
-    crop: { selecting, select, setSelecting, setDragging, setCrop, holdsDoubleClick: selecting || crop !== null },
+    crop: {
+      selecting,
+      select,
+      setSelecting,
+      setDragging,
+      setCrop,
+      pendingCorner,
+      setPendingCorner,
+      holdsDoubleClick: selecting || crop !== null,
+    },
   });
   const { ref: stage, geometry, background, setBackground, hideImage } = viewerStage;
   const { viewport, dpr, mode, flipped, toggleFlip, physicalWidth } = geometry;
@@ -89,12 +111,14 @@ export function Viewer({
     setPinStatus(null);
     setCrop(null);
     setSelecting(false);
+    setPendingCorner(null);
     setDragging(false);
     setGrayscale(false);
+    clearCropStatus();
     return () => {
       active.current = null;
     };
-  }, [detailKey]);
+  }, [detailKey, clearCropStatus]);
   // 在上面的重置之后执行，只在打开时一次。
   // biome-ignore lint/correctness/useExhaustiveDependencies(startCrop): 只在打开时看一次
   useLayoutEffect(() => {
@@ -165,10 +189,68 @@ export function Viewer({
   const cancelCrop = () => {
     setCrop(null);
     setSelecting(false);
+    setPendingCorner(null);
     setDragging(false);
     select.current = null;
+    clearCropStatus();
   };
-  const toggleSelecting = () => setSelecting((on) => !on);
+  const toggleSelecting = () => {
+    setSelecting((on) => {
+      if (on) setPendingCorner(null);
+      return !on;
+    });
+  };
+  const announceCrop = (next: Region, immediate = false) => {
+    announceCropStatus(
+      t("crop.regionStatus", { x: next.x, y: next.y, width: next.width, height: next.height }),
+      immediate,
+    );
+  };
+  const createDefaultCrop = () => {
+    const next = defaultCropRegion(viewport, shown, natural, flipped);
+    setPendingCorner(null);
+    setSelecting(false);
+    setCrop(next);
+    announceCrop(next, true);
+  };
+  const adjustCrop = (member: string, immediate = false, fine = false) => {
+    if (!crop) return;
+    const step = fine ? 1 : Math.max(1, Math.round(16 / Math.max(scale, 0.05)));
+    const hSign = flipped ? -1 : 1;
+    let next = crop;
+    switch (member) {
+      case "moveLeft":
+        next = moveCropRegion(crop, -step * hSign, 0, natural);
+        break;
+      case "moveRight":
+        next = moveCropRegion(crop, step * hSign, 0, natural);
+        break;
+      case "moveUp":
+        next = moveCropRegion(crop, 0, -step, natural);
+        break;
+      case "moveDown":
+        next = moveCropRegion(crop, 0, step, natural);
+        break;
+      case "widen":
+        next = resizeCropRegion(crop, step, 0, natural);
+        break;
+      case "narrow":
+        next = resizeCropRegion(crop, -step, 0, natural);
+        break;
+      case "taller":
+        next = resizeCropRegion(crop, 0, step, natural);
+        break;
+      case "shorter":
+        next = resizeCropRegion(crop, 0, -step, natural);
+        break;
+      default:
+        return;
+    }
+    if (next !== crop) {
+      setCrop(next);
+      announceCrop(next, immediate);
+    }
+  };
   /** 资料库参考图才有的按键：黑白预览、复制、框选、钉住、移到回收站。 */
   const libraryKey = (action: KeymapAction | undefined, e: KeyboardEvent<HTMLElement>) => {
     if (action === "viewer.copy" && !window.getSelection()?.toString()) {
@@ -188,15 +270,62 @@ export function Viewer({
       run();
       return true;
     }
-    if (action === "viewer.pinCrop" && crop && !(e.target instanceof Element && e.target.closest("button, select"))) {
+    const onControl = e.target instanceof Element && !!e.target.closest("button, select");
+    const inDock = e.target instanceof Element && !!e.target.closest(".k-dock");
+    if (action === "viewer.createCrop" && selecting && !crop && !onControl) {
       e.preventDefault();
-      pin(crop);
+      createDefaultCrop();
       return true;
+    }
+    if (action === "viewer.pinCrop" && !onControl) {
+      if (crop) {
+        e.preventDefault();
+        pin(crop);
+        return true;
+      }
+      if (selecting) {
+        e.preventDefault();
+        createDefaultCrop();
+        return true;
+      }
+    }
+    if (crop && !inDock && !e.altKey && !e.ctrlKey && !e.metaKey) {
+      if (action === "viewer.cropResize") {
+        const resizeMap: Record<string, string> = {
+          ArrowLeft: "narrow",
+          ArrowRight: "widen",
+          ArrowUp: "shorter",
+          ArrowDown: "taller",
+        };
+        const member = resizeMap[e.key];
+        if (member) {
+          e.preventDefault();
+          adjustCrop(member, false);
+          return true;
+        }
+      } else if (!e.shiftKey) {
+        const moveMap: Record<string, string> = {
+          ArrowLeft: "moveLeft",
+          ArrowRight: "moveRight",
+          ArrowUp: "moveUp",
+          ArrowDown: "moveDown",
+        };
+        const member = moveMap[e.key];
+        if (member) {
+          e.preventDefault();
+          adjustCrop(member, false);
+          return true;
+        }
+      }
     }
     return false;
   };
-  /** 返回（Esc）先取消框选，再回到图片墙。 */
+  /** 返回（Esc）先取消待定起点，再取消框选，最后回到图片墙。 */
   const backKey = () => {
+    if (pendingCorner) {
+      setPendingCorner(null);
+      return true;
+    }
     if (!crop && !selecting) return false;
     cancelCrop();
     return true;
@@ -214,11 +343,16 @@ export function Viewer({
     else if (id === "pin") pin(null);
     else if (id === "pinVisible" && visible) pin(visible);
   };
-  const cropTool = (id: string) => {
+  const cropTool = (id: string, member?: string) => {
+    if (id === "adjust" && member) {
+      adjustCrop(member, true);
+      return;
+    }
     stage.current?.closest<HTMLElement>(".viewer")?.focus({ preventScroll: true });
     if (id === "pin" && crop) pin(crop);
     else if (id === "redo") {
       setCrop(null);
+      setPendingCorner(null);
       setSelecting(true);
     } else if (id === "cancel") cancelCrop();
   };
@@ -258,7 +392,7 @@ export function Viewer({
       }
     >
       <span className="sr-only" role="status">
-        {pinStatus && pinStatus !== "pending" && t(pinStatus)}
+        {pinStatus && pinStatus !== "pending" ? t(pinStatus) : cropStatus}
       </span>
       <ViewerImages
         source={source}
@@ -269,6 +403,24 @@ export function Viewer({
         flipped={flipped}
         grayscale={grayscale}
       />
+      {selecting && !crop && (
+        <div className="viewer-crop-tip">
+          {pendingCorner ? (
+            <span role="status">{t("crop.cornerTip")}</span>
+          ) : (
+            <button type="button" className="k-btn is-sm" onClick={createDefaultCrop}>
+              <span className="k-label">{t("crop.createDefault")}</span>
+            </button>
+          )}
+        </div>
+      )}
+      {selecting && !crop && pendingCorner && (
+        <span
+          className="viewer-crop-corner"
+          aria-hidden="true"
+          style={{ left: pendingCorner.x, top: pendingCorner.y }}
+        />
+      )}
       {cropRect && crop && (
         <div
           className="viewer-crop"

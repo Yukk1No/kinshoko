@@ -150,3 +150,48 @@ it("窄窗口里浮起时带上标记，不浮时不带", () => {
   render(<Harness floating />);
   expect(panel().hasAttribute("data-float")).toBe(true);
 });
+
+it("标题栏的调宽、恢复默认、调窄按钮可单击调整宽度、遵循边界并播报状态", () => {
+  vi.useFakeTimers();
+  try {
+    render(<Harness />);
+    const aside = panel();
+    const widen = within(aside).getByRole("button", { name: "调宽详情" });
+    const reset = within(aside).getByRole("button", { name: "恢复默认宽度" });
+    const narrow = within(aside).getByRole("button", { name: "调窄详情" });
+
+    // 初始 320px，默认宽度时“恢复默认宽度”禁用
+    expect((reset as HTMLButtonElement).disabled).toBe(true);
+    expect((widen as HTMLButtonElement).disabled).toBe(false);
+    expect((narrow as HTMLButtonElement).disabled).toBe(false);
+
+    // 单击调宽一次 +16px → 336
+    fireEvent.click(widen);
+    expect(saved).toEqual([336]);
+    expect((reset as HTMLButtonElement).disabled).toBe(false);
+
+    // 单击调窄两次 → 320 → 304
+    fireEvent.click(narrow);
+    fireEvent.click(narrow);
+    expect(saved).toEqual([336, 320, 304]);
+
+    // 播报防抖后的宽度
+    vi.advanceTimersByTime(150);
+    expect(within(aside).getByRole("status").textContent).toBe("详情宽度：304 像素");
+
+    // 恢复默认宽度 → 320，立即播报
+    fireEvent.click(reset);
+    expect(saved).toEqual([336, 320, 304, 320]);
+    expect(within(aside).getByRole("status").textContent).toBe("详情宽度：320 像素");
+    expect((reset as HTMLButtonElement).disabled).toBe(true);
+
+    // 连续点击调窄直到下限 280px 后按钮禁用
+    for (let i = 0; i < 6; i += 1) {
+      fireEvent.click(narrow);
+    }
+    expect(saved.at(-1)).toBe(280);
+    expect((narrow as HTMLButtonElement).disabled).toBe(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});

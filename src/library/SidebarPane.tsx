@@ -21,7 +21,7 @@ import { useToast } from "../ui/Toast";
 import { useFolded } from "./useFolded";
 import { armFolderDrag, type FolderDragHost } from "./folderDrag";
 import { moveAndSettle, placesNow } from "./folderDragMotion";
-import { keyMove, LAST, locate, placeAfter, type FolderMove, type MixedNode } from "./folderMove";
+import { keyMove, LAST, locate, placeAfter, smartKeyMove, type FolderMove, type MixedNode } from "./folderMove";
 import { FolderRow } from "./FolderRow";
 import { SidebarNameInput } from "./SidebarNameInput";
 import { ancestors, branchIds, useSmartFolderTree, useSmartRows } from "./smartFolderTree";
@@ -218,6 +218,17 @@ export function SidebarPane({
   const disarm = useRef<() => void>(() => {});
   useEffect(() => () => disarm.current(), []);
 
+  const runFolderMove = (id: string, step: FolderMove) => {
+    const el = nav.current;
+    if (el) void moveAndSettle(el, id, () => moveTo(id, step), placesNow(el));
+    else void moveTo(id, step).catch(() => {});
+  };
+  const runSmartMove = (id: string, step: FolderMove) => {
+    const el = nav.current;
+    if (el) void moveAndSettle(el, id, () => smart.move(forest, id, step), placesNow(el));
+    else void smart.move(forest, id, step).catch(() => {});
+  };
+
   /** Alt + 方向键挪文件夹；只按 Alt 才挪，带别的修饰键或挪不动时也不让按键做别的事。 */
   const folderMoveKey = (node: MixedNode, e: KeyboardEvent<HTMLButtonElement>) => {
     if (!keymapRegistry.matches("sidebar.moveFolder", e.nativeEvent)) return false;
@@ -308,6 +319,12 @@ export function SidebarPane({
                 parent={parent}
                 fold={fold}
                 current={node.id === selected}
+                moves={{
+                  up: smartKeyMove(forest, node.id, "ArrowUp"),
+                  down: smartKeyMove(forest, node.id, "ArrowDown"),
+                  into: smartKeyMove(forest, node.id, "ArrowRight"),
+                  out: smartKeyMove(forest, node.id, "ArrowLeft"),
+                }}
                 onFold={() => toggleFold(node.id)}
                 onRename={() => setRenaming(node.id)}
                 onPointerDown={(e) => {
@@ -315,6 +332,7 @@ export function SidebarPane({
                   disarm.current = armFolderDrag(e.currentTarget, e.nativeEvent, smartHost);
                 }}
                 onMoveKey={(e) => moveKey(node, e)}
+                onMove={(step) => runSmartMove(node.id, step)}
               />
             ) : (
               <FolderRow
@@ -327,10 +345,17 @@ export function SidebarPane({
                 current={current({ kind: "folder", id: node.id })}
                 count={smart.hideZero(node.id) ? null : count(node)}
                 drop={dropTarget === node.id}
+                moves={{
+                  up: keyMove(directory.folders, node.id, "ArrowUp"),
+                  down: keyMove(directory.folders, node.id, "ArrowDown"),
+                  into: keyMove(directory.folders, node.id, "ArrowRight"),
+                  out: keyMove(directory.folders, node.id, "ArrowLeft"),
+                }}
                 onOpen={() => onScope({ kind: "folder", id: node.id })}
                 onRename={() => setRenaming(node.id)}
                 onFold={() => toggleFold(node.id)}
                 onMoveKey={(e) => folderMoveKey(node, e)}
+                onMove={(step) => runFolderMove(node.id, step)}
                 onPointerDown={(e) => {
                   disarm.current();
                   disarm.current = armFolderDrag(e.currentTarget, e.nativeEvent, host);
@@ -343,7 +368,7 @@ export function SidebarPane({
                   setCreatingUnder(node.id);
                 }}
                 onNewSmartFolder={smart.startNew && (() => smart.startNew?.({ folderId: node.id }))}
-                onMoveToTop={() => void run(moveFolder(libraryId, node.id, null, LAST))}
+                onMoveToTop={() => runFolderMove(node.id, { parent: null, position: LAST })}
                 onDelete={() => removeFolder(node)}
               />
             )}

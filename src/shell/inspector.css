@@ -70,9 +70,26 @@
   color: var(--ink-2);
   font-weight: 500;
 }
-/* 四个按钮与分隔线占 149px（含间距）。标题空间不足时让给按钮，面板的读屏名称仍由 aside 提供。 */
+.insp-resize-ctrls {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin-inline-end: 2px;
+}
+.insp-resize-ctrls .k-icon-btn {
+  width: 24px;
+  height: 24px;
+}
+.insp-resize-ctrls .k-icon-btn:disabled {
+  opacity: var(--disabled-opacity);
+}
+/* 按钮空间不足时标题先让位，面板的读屏名称仍由 aside 提供。 */
+@container inspector-header (inline-size < 276px) {
+  .insp-title {
+    display: none;
+  }
+}
 @container inspector-header (inline-size < 204px) {
-  .insp-title,
   .insp-head .k-win-div {
     display: none;
   }

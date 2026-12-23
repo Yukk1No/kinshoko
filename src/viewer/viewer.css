@@ -414,3 +414,38 @@
 .viewer-flier[data-grayscale] img {
   filter: grayscale(1);
 }
+
+.viewer-crop-tip {
+  position: absolute;
+  left: 50%;
+  top: 16px;
+  transform: translateX(-50%);
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  border-radius: var(--r-pill);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.viewer-crop-corner {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  border: 2px solid var(--on-solid);
+  box-shadow: 0 0 0 1px var(--overlay);
+  pointer-events: none;
+}
+
+.viewer-step-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+}

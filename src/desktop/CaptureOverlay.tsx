@@ -5,28 +5,49 @@ import type { FrozenScreen } from "../bindings/FrozenScreen";
 import type { OriginalPixels } from "../bindings/OriginalPixels";
 import { cancelCapture, captureReadout, captureReady, captureUrl, finishCapture, frozenScreen } from "../ipc";
 import {
+  defaultSelection,
   dragSelection,
   editSelection,
   reachEdges,
   selectionPart,
+  selectionRect,
+  stepResizeSelection,
   toDevicePx,
   type Grip,
   type Point,
   type Rect,
   type SelectionPart,
 } from "./pixels";
-import { Copy, Pin, XSmall } from "kubai-icons-react/line";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Copy,
+  Minus,
+  MoveHorizontal,
+  MoveVertical,
+  Pin,
+  Plus,
+  Sliders,
+  XSmall,
+} from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { Dock } from "../ui/Dock";
 import { FollowDock } from "../ui/FollowDock";
 import { OriginalStar } from "../ui/OriginalStar";
 import { Tip } from "../ui/Tip";
+import { useDebouncedStatus } from "../ui/useDebouncedStatus";
 import { keymapRegistry } from "../keymap/registry";
 
 /** 太小的选区多半是误点，不截。 */
 const MIN_SIZE = 4;
 /** 选区的边与角向内外各伸出这么多 CSS 像素都算按在上面。 */
 const GRIP_REACH = 6;
+/** 指针按下到松开位移不超过这个 CSS 像素数时视为单点（两点定角），避免与拖动框选冲突。 */
+const CLICK_THRESHOLD = 4;
+/** 键盘与步进按钮每次移动或缩放的默认步长（CSS 像素，按 dpr 换算到物理像素）。 */
+const STEP_CSS = 16;
 /** 截图窗口的按键动作对应的结束方式。 */
 const CAPTURE_KEYS = {
   "capture.cancel": "cancel",
@@ -92,12 +113,15 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
   const { t } = useTranslation("desktop", { keyPrefix: "capture" });
   const [rect, setRect] = useState<Rect | null>(null);
   const [dragging, setDragging] = useState(false);
+  /** 两点定角模式下已点下的第一个角；Esc、右键或取消指针时清零。 */
+  const [firstCorner, setFirstCorner] = useState<Point | null>(null);
+  const { status: regionStatus, announce: announceStatus, clear: clearStatus } = useDebouncedStatus();
   /** 已确认、正在等结果的动作。 */
   const [busy, setBusy] = useState<CaptureAction | null>(null);
   /** 当前选区的读数（见下）；会话变了就丢掉。 */
   const [readout, setReadout] = useState<{ rect: Rect; original: OriginalPixels | null } | null>(null);
-  /** 按下时的指针位置、按在选区的哪里、当时的选区；松开后为 null。 */
-  const start = useRef<{ at: Point; part: SelectionPart; rect: Rect | null } | null>(null);
+  /** 按下时的指针位置、按在选区的哪里、当时的选区、是否已超过拖动阈值；松开后为 null。 */
+  const start = useRef<{ at: Point; part: SelectionPart; rect: Rect | null; moved: boolean } | null>(null);
   /** 指针在选区的哪里，决定光标；拖动中保持按下时的部分。 */
   const [hover, setHover] = useState<SelectionPart>("outside");
   const dpr = window.devicePixelRatio;
@@ -130,6 +154,58 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
   const same = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
   const original = readout && rect && same(readout.rect, rect) ? readout.original : null;
 
+  const announceRegion = (next: Rect, immediate = false) => {
+    announceStatus(t("regionStatus", { x: next.x, y: next.y, width: next.width, height: next.height }), immediate);
+  };
+
+  const createDefault = () => {
+    if (busy) return;
+    const next = defaultSelection(screen, MIN_SIZE);
+    setFirstCorner(null);
+    setRect(next);
+    announceRegion(next, true);
+  };
+
+  const stepPx = (fine = false) => (fine ? 1 : Math.max(1, Math.round(STEP_CSS * dpr)));
+
+  const adjustRegion = (member: string, immediate = false, fine = false) => {
+    if (busy || !rect) return;
+    const step = stepPx(fine);
+    let next = rect;
+    switch (member) {
+      case "moveLeft":
+        next = editSelection(rect, "inside", -step, 0, screen);
+        break;
+      case "moveRight":
+        next = editSelection(rect, "inside", step, 0, screen);
+        break;
+      case "moveUp":
+        next = editSelection(rect, "inside", 0, -step, screen);
+        break;
+      case "moveDown":
+        next = editSelection(rect, "inside", 0, step, screen);
+        break;
+      case "widen":
+        next = stepResizeSelection(rect, step, 0, screen, MIN_SIZE);
+        break;
+      case "narrow":
+        next = stepResizeSelection(rect, -step, 0, screen, MIN_SIZE);
+        break;
+      case "taller":
+        next = stepResizeSelection(rect, 0, step, screen, MIN_SIZE);
+        break;
+      case "shorter":
+        next = stepResizeSelection(rect, 0, -step, screen, MIN_SIZE);
+        break;
+      default:
+        return;
+    }
+    if (next !== rect) {
+      setRect(next);
+      announceRegion(next, immediate);
+    }
+  };
+
   const finish = (action: CaptureAction | "cancel") => {
     if (busy) return;
     if (action === "cancel") return void cancelCapture(screen.image.slice("screen/".length));
@@ -141,10 +217,40 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
 
   // 截图窗口是独立页面，自己接一处窗口监听；键位登记在声明表的 capture 作用域（#839 D-K2）。
   const handleKey = useEffectEvent((e: KeyboardEvent) => {
-    // 聚焦在 dock 按钮上时，Enter 只执行那个按钮。
-    if (e.key === "Enter" && e.target instanceof Element && e.target.closest(".capture-tools button")) return;
+    const inTools = e.target instanceof Element && !!e.target.closest(".capture-tools");
+    const onButton = e.target instanceof Element && !!e.target.closest(".capture-tools button, .capture-tip button");
+    // 聚焦在 dock 或提示按钮上时，Enter 与 Space 只执行那个按钮。
+    if ((e.key === "Enter" || e.key === " ") && onButton) return;
     const action = keymapRegistry.match(e, "capture")?.action;
-    if (!action || !isCaptureKey(action)) return;
+    if (!action) return;
+    if (action === "capture.cancel") {
+      e.preventDefault();
+      if (firstCorner) {
+        setFirstCorner(null);
+        clearStatus();
+        return;
+      }
+      finish("cancel");
+      return;
+    }
+    if (action === "capture.createRegion") {
+      if (busy || rect) return;
+      e.preventDefault();
+      createDefault();
+      return;
+    }
+    if (action === "capture.move" || action === "capture.resize") {
+      if (busy || !rect || inTools) return;
+      e.preventDefault();
+      const map: Record<string, string> =
+        action === "capture.move"
+          ? { ArrowLeft: "moveLeft", ArrowRight: "moveRight", ArrowUp: "moveUp", ArrowDown: "moveDown" }
+          : { ArrowLeft: "narrow", ArrowRight: "widen", ArrowUp: "shorter", ArrowDown: "taller" };
+      const member = map[e.key];
+      if (member) adjustRegion(member, false, e.altKey);
+      return;
+    }
+    if (!isCaptureKey(action)) return;
     e.preventDefault();
     finish(CAPTURE_KEYS[action]);
   });
@@ -177,30 +283,73 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
   };
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (busy || (e.target as HTMLElement).closest(".capture-tools")) return;
+    if (busy || (e.target as HTMLElement).closest(".capture-tools, .capture-tip")) return;
     if (e.button === 2) {
+      if (firstCorner) {
+        setFirstCorner(null);
+        clearStatus();
+        return;
+      }
       if (!rect) return finish("cancel");
       setRect(null);
       setHover("outside");
+      clearStatus();
       return;
     }
     if (e.button !== 0) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     const point = at(e);
     const part = partAt(point);
-    start.current = { at: point, part, rect };
+    start.current = { at: point, part, rect, moved: false };
     setHover(part);
     setDragging(true);
   };
   const onPointerMove = (e: PointerEvent) => {
-    if (start.current) follow(at(e));
-    else if (!busy && !(e.target as HTMLElement).closest(".capture-tools")) setHover(partAt(at(e)));
+    const gesture = start.current;
+    if (gesture) {
+      const point = at(e);
+      if (!gesture.moved) {
+        const threshold = Math.round(CLICK_THRESHOLD * dpr);
+        if (Math.hypot(point.x - gesture.at.x, point.y - gesture.at.y) > threshold) {
+          gesture.moved = true;
+          if (firstCorner) setFirstCorner(null);
+        }
+      }
+      if (gesture.moved || gesture.rect !== null) follow(point);
+    } else if (!busy && !(e.target as HTMLElement).closest(".capture-tools, .capture-tip")) {
+      setHover(partAt(at(e)));
+    }
   };
   const onPointerUp = (e: PointerEvent) => {
-    if (!start.current) return;
-    follow(at(e));
+    const gesture = start.current;
+    if (!gesture) return;
+    const point = at(e);
     start.current = null;
     setDragging(false);
+    if (!gesture.moved && gesture.rect === null) {
+      if (!firstCorner) {
+        setFirstCorner(point);
+        announceStatus(t("cornerPlaced", { x: point.x, y: point.y }), true);
+      } else {
+        const next = reachEdges(selectionRect(firstCorner, point), screen);
+        if (next.width >= MIN_SIZE && next.height >= MIN_SIZE) {
+          setFirstCorner(null);
+          setRect(next);
+          announceRegion(next, true);
+        } else {
+          setFirstCorner(point);
+          announceStatus(t("cornerPlaced", { x: point.x, y: point.y }), true);
+        }
+      }
+      return;
+    }
+    if (gesture.part === "outside" || !gesture.rect) setRect((previous) => drag(previous, gesture.at, point));
+    else setRect(editSelection(gesture.rect, gesture.part, point.x - gesture.at.x, point.y - gesture.at.y, screen));
+  };
+  const onPointerCancel = () => {
+    start.current = null;
+    setDragging(false);
+    setFirstCorner(null);
   };
 
   const css = (px: number) => `${px / dpr}px`;
@@ -211,12 +360,15 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      onPointerCancel={onPointerCancel}
       onDoubleClick={(e) => {
-        if (!(e.target as HTMLElement).closest(".capture-tools")) finish("pin");
+        if (!(e.target as HTMLElement).closest(".capture-tools, .capture-tip")) finish("pin");
       }}
       onContextMenu={(e) => e.preventDefault()}
     >
+      <span className="sr-only" role="status">
+        {regionStatus}
+      </span>
       <img
         className="capture-screen"
         alt=""
@@ -227,6 +379,13 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
         onError={() => void cancelCapture(screen.image.slice("screen/".length))}
       />
       {!rect && <div className="capture-shade" />}
+      {!rect && firstCorner && (
+        <span
+          className="capture-corner"
+          aria-hidden="true"
+          style={{ left: css(firstCorner.x), top: css(firstCorner.y) }}
+        />
+      )}
       {rect && (
         <div
           className="capture-selection"
@@ -250,7 +409,10 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
         >
           <Dock
             label={t("label")}
-            onSelect={(id) => finish(id as CaptureAction | "cancel")}
+            onSelect={(id, member) => {
+              if (id === "adjust" && member) adjustRegion(member, true);
+              else finish(id as CaptureAction | "cancel");
+            }}
             readout={
               busy ? (
                 <span role="status">
@@ -283,6 +445,59 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
             }
             items={[
               {
+                id: "adjust",
+                label: t("adjust"),
+                icon: <Sliders size={18} strokeWidth={1.75} trigger="parent" />,
+                disabled: !!busy,
+                trayKeepOpen: true,
+                tray: [
+                  { id: "moveLeft", label: t("moveLeft"), icon: <ArrowLeft size={16} strokeWidth={1.75} /> },
+                  { id: "moveUp", label: t("moveUp"), icon: <ArrowUp size={16} strokeWidth={1.75} /> },
+                  { id: "moveDown", label: t("moveDown"), icon: <ArrowDown size={16} strokeWidth={1.75} /> },
+                  { id: "moveRight", label: t("moveRight"), icon: <ArrowRight size={16} strokeWidth={1.75} /> },
+                  {
+                    id: "narrow",
+                    label: t("narrow"),
+                    icon: (
+                      <span className="capture-step-icon" aria-hidden="true">
+                        <MoveHorizontal size={14} strokeWidth={1.75} />
+                        <Minus size={11} strokeWidth={2} />
+                      </span>
+                    ),
+                  },
+                  {
+                    id: "widen",
+                    label: t("widen"),
+                    icon: (
+                      <span className="capture-step-icon" aria-hidden="true">
+                        <MoveHorizontal size={14} strokeWidth={1.75} />
+                        <Plus size={11} strokeWidth={2} />
+                      </span>
+                    ),
+                  },
+                  {
+                    id: "shorter",
+                    label: t("shorter"),
+                    icon: (
+                      <span className="capture-step-icon" aria-hidden="true">
+                        <MoveVertical size={14} strokeWidth={1.75} />
+                        <Minus size={11} strokeWidth={2} />
+                      </span>
+                    ),
+                  },
+                  {
+                    id: "taller",
+                    label: t("taller"),
+                    icon: (
+                      <span className="capture-step-icon" aria-hidden="true">
+                        <MoveVertical size={14} strokeWidth={1.75} />
+                        <Plus size={11} strokeWidth={2} />
+                      </span>
+                    ),
+                  },
+                ],
+              },
+              {
                 id: "copy",
                 label: t("copy"),
                 icon: <Copy size={18} strokeWidth={1.75} trigger="parent" />,
@@ -310,7 +525,16 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
           />
         </FollowDock>
       )}
-      {!rect && <div className="capture-tip">{t("tip")}</div>}
+      {!rect && (
+        <div className="capture-tip">
+          <span>{firstCorner ? t("cornerTip") : t("tip")}</span>
+          {!firstCorner && (
+            <button type="button" className="capture-tip-btn" onClick={createDefault}>
+              {t("createDefault")}
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 }

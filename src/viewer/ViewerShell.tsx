@@ -1,13 +1,18 @@
 import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Move, Scan } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { type KeymapAction, keymapRegistry } from "../keymap/registry";
 import type { DockItem } from "../ui/Dock";
 import { isMenuKey, openMenuAt } from "../ui/menuKey";
+import { useDebouncedStatus } from "../ui/useDebouncedStatus";
 import { ViewerBar } from "./ViewerBar";
 import { ViewerDock } from "./ViewerDock";
 import { useViewerTransition } from "./viewerTransition";
 import type { ViewerStage } from "./useViewerStage";
+
+/** 键盘或平移托盘单次平移的 CSS 像素步长。 */
+const PAN_STEP = 64;
 
 /**
  * 查看器的外壳（#735）：图片页与订阅页共用同一套顶栏（返回、标题、序号、上一张 / 下一张、缩放）、舞台、底部 Dock、
@@ -69,7 +74,19 @@ export function ViewerShell({
   const root = useRef<HTMLElement>(null);
   useLayoutEffect(() => root.current?.focus(), []);
   const { ref: stage, geometry, stageProps, background } = viewerStage;
-  const { reset, zoomAt, toggleFlip } = geometry;
+  const { reset, panBy, zoomAt, toggleFlip, canPan } = geometry;
+  const { status: panStatus, announce: announcePan } = useDebouncedStatus();
+  const pan = (dx: number, dy: number, immediate = false) => {
+    panBy(dx, dy);
+    announcePan(
+      t("pan.status", { x: Math.round(geometry.offset.x + dx), y: Math.round(geometry.offset.y + dy) }),
+      immediate,
+    );
+  };
+  const resetFit = (immediate = false) => {
+    reset("fit");
+    announcePan(t("pan.resetStatus"), immediate);
+  };
   // 开合由查看器层给出；不在查看器层里时直接显示。画师按返回先告诉查看器层，它才飞回格子。
   const transition = useViewerTransition();
   const flight = transition?.attr;
@@ -133,11 +150,15 @@ export function ViewerShell({
     // dock 的快捷键与点按 dock 走同一处理；方向键在 dock 内只移动焦点。
     const inDock = e.target instanceof Element && !!e.target.closest(".k-dock");
     const shortcut: Partial<Record<KeymapAction, () => void>> = {
-      "viewer.fit": () => reset("fit"),
+      "viewer.fit": () => resetFit(true),
       "viewer.actual": () => reset("pixels"),
       "viewer.flip": toggleFlip,
       "viewer.zoomIn": () => zoomAt(1.25),
       "viewer.zoomOut": () => zoomAt(0.8),
+      "viewer.panUp": () => pan(0, PAN_STEP),
+      "viewer.panDown": () => pan(0, -PAN_STEP),
+      "viewer.panLeft": () => pan(PAN_STEP, 0),
+      "viewer.panRight": () => pan(-PAN_STEP, 0),
       "viewer.details": () => onToggleInspector?.(),
     };
     const run = action ? shortcut[action] : undefined;
@@ -153,6 +174,36 @@ export function ViewerShell({
       if (next >= 0 && next < position.total) onStep(delta);
     }
   };
+  const panItem: DockItem = {
+    id: "pan",
+    label: t("pan.label"),
+    icon: <Move size={19} strokeWidth={1.75} trigger="parent" />,
+    trayKeepOpen: true,
+    tray: [
+      { id: "left", label: t("pan.left"), icon: <ArrowLeft size={16} strokeWidth={1.75} /> },
+      { id: "up", label: t("pan.up"), icon: <ArrowUp size={16} strokeWidth={1.75} /> },
+      { id: "down", label: t("pan.down"), icon: <ArrowDown size={16} strokeWidth={1.75} /> },
+      { id: "right", label: t("pan.right"), icon: <ArrowRight size={16} strokeWidth={1.75} /> },
+      { id: "fit", label: t("tools.fit"), icon: <Scan size={16} strokeWidth={1.75} /> },
+    ],
+  };
+  const dockItems: DockItem[] = (() => {
+    if (!canPan) return dock.items;
+    const sepIndex = dock.items.indexOf("sep");
+    if (sepIndex < 0) return [panItem, ...dock.items];
+    return [...dock.items.slice(0, sepIndex), panItem, ...dock.items.slice(sepIndex)];
+  })();
+  const onDockSelect = (id: string, member?: string) => {
+    if (id === "pan" && member) {
+      if (member === "left") pan(PAN_STEP, 0, true);
+      else if (member === "right") pan(-PAN_STEP, 0, true);
+      else if (member === "up") pan(0, PAN_STEP, true);
+      else if (member === "down") pan(0, -PAN_STEP, true);
+      else if (member === "fit") resetFit(true);
+      return;
+    }
+    dock.onSelect(id, member);
+  };
   return (
     <section
       ref={root}
@@ -164,6 +215,9 @@ export function ViewerShell({
       data-flight={flight}
       inert={flight === "land" || flight === "fade-out"}
     >
+      <span className="sr-only" role="status">
+        {panStatus}
+      </span>
       <ViewerBar
         name={name}
         position={position}
@@ -183,7 +237,10 @@ export function ViewerShell({
           <ViewerDock
             viewport={geometry.viewport}
             flight={flight}
-            {...dock}
+            label={dock.label}
+            value={dock.value}
+            items={dockItems}
+            onSelect={onDockSelect}
             restoreDetailsFocus={() => {
               const viewer = root.current;
               (

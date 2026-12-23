@@ -5,7 +5,8 @@ import { Tip } from "../ui/Tip";
 
 /** 详情面板的宽度（#157）：没拖过时 320，可拖到 280–560，同时不超过窗口宽度的一半。 */
 export const INSPECTOR_WIDTH = { initial: 320, min: 280, max: 560 } as const;
-const STEP = 16;
+export const INSPECTOR_STEP = 16;
+const STEP = INSPECTOR_STEP;
 
 /** 窗口允许的最大宽度。 */
 const widest = (viewport = window.innerWidth) => Math.min(INSPECTOR_WIDTH.max, Math.floor(viewport / 2));

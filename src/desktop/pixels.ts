@@ -101,3 +101,27 @@ export function reachEdges(rect: Rect, screen: { width: number; height: number }
   if (bottom >= screen.height - EDGE_REACH) bottom = screen.height;
   return { x, y, width: Math.max(0, right - x), height: Math.max(0, bottom - y) };
 }
+
+/** 没有选区时按快捷键或单点按钮生成的居中默认选区（屏幕宽高各一半，至少 4 像素）。 */
+export function defaultSelection(screen: { width: number; height: number }, minSize = 4): Rect {
+  const width = Math.min(screen.width, Math.max(minSize, Math.round(screen.width / 2)));
+  const height = Math.min(screen.height, Math.max(minSize, Math.round(screen.height / 2)));
+  const x = Math.max(0, Math.round((screen.width - width) / 2));
+  const y = Math.max(0, Math.round((screen.height - height) / 2));
+  return { x, y, width, height };
+}
+
+/** 键盘或步进按钮调整选区宽高：通过 `editSelection` 调整右／下边，缩小时不翻过对边且不小于 `minSize`。 */
+export function stepResizeSelection(
+  rect: Rect,
+  dw: number,
+  dh: number,
+  screen: { width: number; height: number },
+  minSize = 4,
+): Rect {
+  const clampedDw = dw < 0 ? Math.max(dw, minSize - rect.width) : Math.min(dw, screen.width - (rect.x + rect.width));
+  const clampedDh = dh < 0 ? Math.max(dh, minSize - rect.height) : Math.min(dh, screen.height - (rect.y + rect.height));
+  if (clampedDw === 0 && clampedDh === 0) return rect;
+  const part: Grip = clampedDw !== 0 && clampedDh !== 0 ? "se" : clampedDw !== 0 ? "e" : "s";
+  return editSelection(rect, part, clampedDw, clampedDh, screen);
+}

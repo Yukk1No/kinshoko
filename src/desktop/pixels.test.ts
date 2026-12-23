@@ -1,5 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { dragSelection, editSelection, reachEdges, selectionPart, selectionRect, toDevicePx } from "./pixels";
+import {
+  defaultSelection,
+  dragSelection,
+  editSelection,
+  reachEdges,
+  selectionPart,
+  selectionRect,
+  stepResizeSelection,
+  toDevicePx,
+} from "./pixels";
 
 // 框选用 pointer 事件的小数坐标：鼠标事件按整 CSS 像素取整，110% 下会差 ±1 物理像素。
 describe("toDevicePx", () => {
@@ -135,5 +144,34 @@ describe("reachEdges", () => {
   it("离边缘还远时不变", () => {
     const rect = { x: 100, y: 100, width: 300, height: 200 };
     expect(reachEdges(rect, screen)).toEqual(rect);
+  });
+});
+
+describe("defaultSelection", () => {
+  it("creates a centered rectangle clamped to the screen", () => {
+    expect(defaultSelection({ width: 2400, height: 1500 })).toEqual({
+      x: 600,
+      y: 375,
+      width: 1200,
+      height: 750,
+    });
+    expect(defaultSelection({ width: 10, height: 8 })).toEqual({
+      x: 3,
+      y: 2,
+      width: 5,
+      height: 4,
+    });
+  });
+});
+
+describe("stepResizeSelection", () => {
+  const screen = { width: 1920, height: 1080 };
+  const rect = { x: 100, y: 100, width: 200, height: 100 };
+
+  it("grows and shrinks width/height while clamping to minimum size and screen bounds", () => {
+    expect(stepResizeSelection(rect, 20, -10, screen)).toEqual({ x: 100, y: 100, width: 220, height: 90 });
+    expect(stepResizeSelection(rect, -500, -500, screen)).toEqual({ x: 100, y: 100, width: 4, height: 4 });
+    expect(stepResizeSelection(rect, 5000, 5000, screen)).toEqual({ x: 100, y: 100, width: 1820, height: 980 });
+    expect(stepResizeSelection(rect, 0, 0, screen)).toBe(rect);
   });
 });

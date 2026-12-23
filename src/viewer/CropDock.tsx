@@ -1,6 +1,19 @@
 import type { Region } from "../bindings/Region";
 import { type CssRect } from "./crop";
-import { Pin, RotateCcw, XSmall } from "kubai-icons-react/line";
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  Minus,
+  MoveHorizontal,
+  MoveVertical,
+  Pin,
+  Plus,
+  RotateCcw,
+  Sliders,
+  XSmall,
+} from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { Dock } from "../ui/Dock";
 import { Tip } from "../ui/Tip";
@@ -14,7 +27,7 @@ type Props = {
   shownCropRect: CssRect;
   crop: Region;
   viewport: { width: number; height: number; left: number; top: number; dpr: number };
-  cropTool: (id: string) => void;
+  cropTool: (id: string, member?: string) => void;
   pinning: boolean;
 };
 
@@ -35,6 +48,59 @@ export function CropDock({ shownCropRect, crop, viewport, cropTool, pinning }: P
           </Tip>
         }
         items={[
+          {
+            id: "adjust",
+            label: t("crop.adjust"),
+            icon: <Sliders size={18} strokeWidth={1.75} trigger="parent" />,
+            disabled: pinning,
+            trayKeepOpen: true,
+            tray: [
+              { id: "moveLeft", label: t("crop.moveLeft"), icon: <ArrowLeft size={16} strokeWidth={1.75} /> },
+              { id: "moveUp", label: t("crop.moveUp"), icon: <ArrowUp size={16} strokeWidth={1.75} /> },
+              { id: "moveDown", label: t("crop.moveDown"), icon: <ArrowDown size={16} strokeWidth={1.75} /> },
+              { id: "moveRight", label: t("crop.moveRight"), icon: <ArrowRight size={16} strokeWidth={1.75} /> },
+              {
+                id: "narrow",
+                label: t("crop.narrow"),
+                icon: (
+                  <span className="viewer-step-icon" aria-hidden="true">
+                    <MoveHorizontal size={14} strokeWidth={1.75} />
+                    <Minus size={11} strokeWidth={2} />
+                  </span>
+                ),
+              },
+              {
+                id: "widen",
+                label: t("crop.widen"),
+                icon: (
+                  <span className="viewer-step-icon" aria-hidden="true">
+                    <MoveHorizontal size={14} strokeWidth={1.75} />
+                    <Plus size={11} strokeWidth={2} />
+                  </span>
+                ),
+              },
+              {
+                id: "shorter",
+                label: t("crop.shorter"),
+                icon: (
+                  <span className="viewer-step-icon" aria-hidden="true">
+                    <MoveVertical size={14} strokeWidth={1.75} />
+                    <Minus size={11} strokeWidth={2} />
+                  </span>
+                ),
+              },
+              {
+                id: "taller",
+                label: t("crop.taller"),
+                icon: (
+                  <span className="viewer-step-icon" aria-hidden="true">
+                    <MoveVertical size={14} strokeWidth={1.75} />
+                    <Plus size={11} strokeWidth={2} />
+                  </span>
+                ),
+              },
+            ],
+          },
           {
             id: "pin",
             disabled: pinning,

@@ -1,10 +1,17 @@
-import { PanelRightClose } from "kubai-icons-react/line";
+import { ChevronLeft, ChevronRight, PanelRightClose, RotateCcw } from "kubai-icons-react/line";
 import { type CSSProperties, type ReactNode, type Ref, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollArea } from "../ui/ScrollArea";
 import { Tip } from "../ui/Tip";
+import { useDebouncedStatus } from "../ui/useDebouncedStatus";
 import { WinCtrls } from "../ui/WinCtrls";
-import { InspectorResizer, useInspectorWidth } from "./InspectorResizer";
+import {
+  clampInspectorWidth,
+  INSPECTOR_STEP,
+  INSPECTOR_WIDTH,
+  InspectorResizer,
+  useInspectorWidth,
+} from "./InspectorResizer";
 
 /** 详情面板拖宽的状态：拖动中只预览，松手后交给调用方保存。 */
 export type InspectorDrag = {
@@ -60,7 +67,20 @@ export function InspectorFrame({
   children: ReactNode;
   [attribute: `data-${string}`]: string | undefined;
 }) {
-  const { t } = useTranslation("workspace");
+  const { t } = useTranslation(["workspace", "shell"]);
+  const { status: widthStatus, announce: announceWidth } = useDebouncedStatus();
+  const handleResize = (next: number, done: boolean, immediate = false) => {
+    if (!done) {
+      drag.preview(next);
+      return;
+    }
+    drag.preview(null);
+    onWidth(next);
+    announceWidth(t("shell:inspectorWidthStatus", { width: next }), immediate);
+  };
+  const widenTo = clampInspectorWidth(drag.width + INSPECTOR_STEP);
+  const narrowTo = clampInspectorWidth(drag.width - INSPECTOR_STEP);
+  const resetTo = clampInspectorWidth(INSPECTOR_WIDTH.initial);
   return (
     <aside
       ref={ref}
@@ -74,17 +94,10 @@ export function InspectorFrame({
       inert={!open}
       style={width === undefined ? undefined : ({ "--inspector-width": `${width}px` } as CSSProperties)}
     >
-      <InspectorResizer
-        width={drag.width}
-        onResize={(next, done) => {
-          if (!done) {
-            drag.preview(next);
-            return;
-          }
-          drag.preview(null);
-          onWidth(next);
-        }}
-      />
+      <span className="sr-only" role="status">
+        {widthStatus}
+      </span>
+      <InspectorResizer width={drag.width} onResize={(next, done) => handleResize(next, done, false)} />
       <header className="insp-head" data-tauri-drag-region>
         <Tip label={t("inspector.collapse")}>
           <button
@@ -101,6 +114,46 @@ export function InspectorFrame({
           </button>
         </Tip>
         <span className="insp-title">{t("inspector.title")}</span>
+        {open && (
+          <div className="insp-resize-ctrls" role="group" aria-label={t("shell:resizeInspector")}>
+            <Tip label={t("shell:widenInspector")}>
+              <button
+                type="button"
+                className="k-icon-btn"
+                aria-label={t("shell:widenInspector")}
+                disabled={widenTo === drag.width}
+                onClick={() => handleResize(widenTo, true, true)}
+                data-kubai-trigger
+              >
+                <ChevronLeft size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+              </button>
+            </Tip>
+            <Tip label={t("shell:resetInspectorWidth")}>
+              <button
+                type="button"
+                className="k-icon-btn"
+                aria-label={t("shell:resetInspectorWidth")}
+                disabled={resetTo === drag.width}
+                onClick={() => handleResize(resetTo, true, true)}
+                data-kubai-trigger
+              >
+                <RotateCcw size={13} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+              </button>
+            </Tip>
+            <Tip label={t("shell:narrowInspector")}>
+              <button
+                type="button"
+                className="k-icon-btn"
+                aria-label={t("shell:narrowInspector")}
+                disabled={narrowTo === drag.width}
+                onClick={() => handleResize(narrowTo, true, true)}
+                data-kubai-trigger
+              >
+                <ChevronRight size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+              </button>
+            </Tip>
+          </div>
+        )}
         {open && <WinCtrls />}
       </header>
       <ScrollArea className="insp-scroll">

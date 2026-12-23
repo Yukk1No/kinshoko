@@ -295,6 +295,9 @@
   left: 50%;
   top: 24px;
   transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   padding: 6px 12px;
   border-radius: var(--r-pill);
   background: color-mix(in srgb, var(--ink) 80%, transparent);
@@ -302,5 +305,41 @@
   font-family: var(--font);
   font-size: 12px;
   backdrop-filter: var(--glass-blur);
+  pointer-events: auto;
+}
+
+.capture-tip-btn {
+  padding: 2px 8px;
+  border: 1px solid color-mix(in srgb, var(--bg) 32%, transparent);
+  border-radius: var(--r-pill);
+  background: color-mix(in srgb, var(--bg) 16%, transparent);
+  color: inherit;
+  font: 500 12px / 18px var(--font);
+  cursor: pointer;
+}
+
+.capture-tip-btn:hover {
+  background: color-mix(in srgb, var(--bg) 28%, transparent);
+}
+
+.capture-tip-btn:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.capture-corner {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  border: 2px solid var(--on-solid);
+  box-shadow: 0 0 0 1px var(--scrim-capture);
   pointer-events: none;
+}
+
+.capture-step-icon {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
 }

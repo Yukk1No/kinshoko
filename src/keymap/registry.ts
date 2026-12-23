@@ -175,14 +175,14 @@ export const KEYMAP_ENTRIES = [
     scope: "viewer",
     action: "viewer.previous",
     labelKey: "settings:keys.viewer.previous",
-    bindings: [key("ArrowLeft")],
+    bindings: [key("ArrowLeft", { shift: false })],
     settings: { group: "viewer" },
   },
   {
     scope: "viewer",
     action: "viewer.next",
     labelKey: "settings:keys.viewer.next",
-    bindings: [key("ArrowRight")],
+    bindings: [key("ArrowRight", { shift: false })],
     settings: { group: "viewer" },
   },
   {
@@ -258,6 +258,47 @@ export const KEYMAP_ENTRIES = [
     action: "viewer.pinCrop",
     labelKey: "common:image.pinPart",
     bindings: [key("Enter", { mod: "any", alt: "any" })],
+  },
+  {
+    scope: "viewer",
+    action: "viewer.createCrop",
+    labelKey: "viewer:crop.createDefault",
+    bindings: [key(" ", { display: "Space" })],
+  },
+  {
+    scope: "viewer",
+    action: "viewer.panUp",
+    labelKey: "viewer:pan.up",
+    bindings: [key("w"), key("ArrowUp", { alt: true })],
+  },
+  {
+    scope: "viewer",
+    action: "viewer.panDown",
+    labelKey: "viewer:pan.down",
+    bindings: [key("s"), key("ArrowDown", { alt: true })],
+  },
+  {
+    scope: "viewer",
+    action: "viewer.panLeft",
+    labelKey: "viewer:pan.left",
+    bindings: [key("a"), key("ArrowLeft", { alt: true })],
+  },
+  {
+    scope: "viewer",
+    action: "viewer.panRight",
+    labelKey: "viewer:pan.right",
+    bindings: [key("d"), key("ArrowRight", { alt: true })],
+  },
+  {
+    scope: "viewer",
+    action: "viewer.cropResize",
+    labelKey: "viewer:crop.adjust",
+    bindings: [
+      key("ArrowUp", { shift: true }),
+      key("ArrowDown", { shift: true }),
+      key("ArrowLeft", { shift: true }),
+      key("ArrowRight", { shift: true }),
+    ],
   },
   {
     scope: "viewer",
@@ -396,6 +437,34 @@ export const KEYMAP_ENTRIES = [
     action: "capture.copy",
     labelKey: "desktop:capture.copy",
     bindings: [key("c", { mod: true, alt: "any" })],
+  },
+  {
+    scope: "capture",
+    action: "capture.createRegion",
+    labelKey: "desktop:capture.createDefault",
+    bindings: [key(" ", { display: "Space" }), key("r")],
+  },
+  {
+    scope: "capture",
+    action: "capture.move",
+    labelKey: "desktop:capture.adjust",
+    bindings: [
+      key("ArrowUp", { shift: false, alt: "any" }),
+      key("ArrowDown", { shift: false, alt: "any" }),
+      key("ArrowLeft", { shift: false, alt: "any" }),
+      key("ArrowRight", { shift: false, alt: "any" }),
+    ],
+  },
+  {
+    scope: "capture",
+    action: "capture.resize",
+    labelKey: "desktop:capture.adjust",
+    bindings: [
+      key("ArrowUp", { shift: true, alt: "any" }),
+      key("ArrowDown", { shift: true, alt: "any" }),
+      key("ArrowLeft", { shift: true, alt: "any" }),
+      key("ArrowRight", { shift: true, alt: "any" }),
+    ],
   },
 ] as const satisfies readonly KeymapEntry[];
 

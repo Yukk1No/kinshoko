@@ -77,3 +77,41 @@ export function toScreenRect(rect: CssRect, stage: { left: number; top: number }
     height: Math.max(1, Math.round(rect.height * dpr)),
   };
 }
+
+/** 框选模式下按快捷键或单点按钮生成居中默认选区（取当前可见区域的居中一半，无视口时取原图居中一半）。 */
+export function defaultCropRegion(viewport: Size, shown: Shown, natural: Size, flipped = false, minSize = 4): Region {
+  const base =
+    viewport.width > 0 && viewport.height > 0 && shown.width > 0 && shown.height > 0
+      ? (cropFromDrag({ x: 0, y: 0 }, { x: viewport.width, y: viewport.height }, shown, natural, flipped) ?? {
+          x: 0,
+          y: 0,
+          width: natural.width,
+          height: natural.height,
+        })
+      : { x: 0, y: 0, width: natural.width, height: natural.height };
+  const width = Math.min(base.width, Math.max(Math.min(minSize, base.width), Math.round(base.width / 2)));
+  const height = Math.min(base.height, Math.max(Math.min(minSize, base.height), Math.round(base.height / 2)));
+  const x = base.x + Math.round((base.width - width) / 2);
+  const y = base.y + Math.round((base.height - height) / 2);
+  return { x, y, width, height };
+}
+
+/** 平移选区（原图像素），夹在原图边界内，宽高不变。 */
+export function moveCropRegion(crop: Region, dx: number, dy: number, natural: Size): Region {
+  if (dx === 0 && dy === 0) return crop;
+  const x = Math.min(Math.max(0, crop.x + dx), Math.max(0, natural.width - crop.width));
+  const y = Math.min(Math.max(0, crop.y + dy), Math.max(0, natural.height - crop.height));
+  if (x === crop.x && y === crop.y) return crop;
+  return { ...crop, x, y };
+}
+
+/** 调整选区宽高（原图像素），不小于 minSize 且不超出原图右／下边界。 */
+export function resizeCropRegion(crop: Region, dw: number, dh: number, natural: Size, minSize = 4): Region {
+  if (dw === 0 && dh === 0) return crop;
+  const minW = Math.min(minSize, natural.width - crop.x);
+  const minH = Math.min(minSize, natural.height - crop.y);
+  const width = Math.min(natural.width - crop.x, Math.max(minW, crop.width + dw));
+  const height = Math.min(natural.height - crop.y, Math.max(minH, crop.height + dh));
+  if (width === crop.width && height === crop.height) return crop;
+  return { ...crop, width, height };
+}

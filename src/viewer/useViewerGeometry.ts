@@ -30,9 +30,17 @@ export function useViewerGeometry(stage: RefObject<HTMLDivElement | null>, natur
   const left = Math.round((viewport.left + (viewport.width - width) / 2 + offset.x) * dpr) / dpr - viewport.left;
   const top = Math.round((viewport.top + (viewport.height - height) / 2 + offset.y) * dpr) / dpr - viewport.top;
   const scale = physicalWidth / natural.width;
+  const fitScale = fitWidth / natural.width;
+  const canPan =
+    viewport.width > 0 &&
+    viewport.height > 0 &&
+    (scale > fitScale + 1e-4 || width > viewport.width + 0.5 || height > viewport.height + 0.5);
   const reset = (next: "fit" | "pixels") => {
     setMode(next);
     setOffset({ x: 0, y: 0 });
+  };
+  const panBy = (dx: number, dy: number) => {
+    setOffset((prev) => ({ x: prev.x + dx, y: prev.y + dy }));
   };
   const zoomAt = (factor: number, x = viewport.width / 2, y = viewport.height / 2) => {
     const next = Math.min(32, Math.max(1 / natural.width, scale * factor));
@@ -106,10 +114,12 @@ export function useViewerGeometry(stage: RefObject<HTMLDivElement | null>, natur
     left,
     top,
     scale,
+    canPan,
     shown,
     placed,
     manual: mode !== "fit" || offset.x !== 0 || offset.y !== 0,
     reset,
+    panBy,
     zoomAt,
     toggleFitPixelsAt,
     stagePoint,
