@@ -66,7 +66,7 @@ const glyph = (smart: boolean, size = 16) =>
     <Folder size={size} trigger="none" strokeWidth={1.75} aria-hidden="true" />
   );
 const libraryGlyph = <Library size={16} trigger="none" strokeWidth={1.75} aria-hidden="true" />;
-const chevron = <ChevronDown className="k-chevron" size={14} trigger="none" strokeWidth={1.75} aria-hidden="true" />;
+const chevron = <ChevronDown className="k-chevron" size={12} trigger="none" strokeWidth={2} aria-hidden="true" />;
 
 export function SmartFolderDialog({
   request: { libraryId, folder, location: from, scope: initial, query },

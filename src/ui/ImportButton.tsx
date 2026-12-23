@@ -56,7 +56,7 @@ export function ImportButton({
           data-kubai-trigger
         >
           <Download size={18} strokeWidth={1.75} aria-hidden="true" trigger="parent" />
-          <ChevronDown className="k-import-chev" size={14} aria-hidden="true" trigger="none" strokeWidth={1.75} />
+          <ChevronDown className="k-import-chev" size={12} aria-hidden="true" trigger="none" strokeWidth={2} />
         </Menu.Trigger>
       </Tip>
       <MenuPopup align="end" sideOffset={8} width={220}>

@@ -18,7 +18,7 @@ export function Disclosure({
   return (
     <details className={className ? `k-more ${className}` : "k-more"}>
       <summary>
-        <ChevronRight size={12} strokeWidth={2} trigger="none" aria-hidden="true" />
+        <ChevronRight size={11} strokeWidth={2} trigger="none" aria-hidden="true" />
         <span className="k-label">{label}</span>
       </summary>
       {children}

@@ -138,9 +138,9 @@ export function ProviderSection({
                   data-kubai-trigger
                 >
                   {expanded ? (
-                    <ChevronDown size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                    <ChevronDown size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
                   ) : (
-                    <ChevronRight size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                    <ChevronRight size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
                   )}
                 </button>
               ) : (

@@ -8,7 +8,7 @@ import {
   FolderOpen,
   Images,
   Library,
-  X,
+  XSmall,
 } from "kubai-icons-react/line";
 import type { ImportOptions } from "../bindings/ImportOptions";
 import type { ImportOutcome } from "../bindings/ImportOutcome";
@@ -156,7 +156,7 @@ function RejectedFiles({ items }: { items: ImportReport["items"] }) {
           <span>
             {t("rejected")} <b>{t("amount", { count: items.length })}</b>
           </span>
-          <ChevronRight size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+          <ChevronRight size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
         </button>
       </div>
       <div id={list} className="k-task-more" hidden={!open}>
@@ -225,7 +225,7 @@ export function ImportResultCard({
           onClick={onDismissReport}
           data-kubai-trigger
         >
-          <X size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+          <XSmall size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
         </button>
       </div>
       {owner && <p className="k-task-sub">{i18n.t("importing:ownerLine", { owner })}</p>}

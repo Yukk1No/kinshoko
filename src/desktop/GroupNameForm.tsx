@@ -1,4 +1,4 @@
-import { X } from "kubai-icons-react/line";
+import { XSmall } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { escapeKey } from "../keymap/escape";
 import { Tip } from "../ui/Tip";
@@ -52,7 +52,7 @@ export function GroupNameForm({
             disabled={busy}
             onClick={onCancel}
           >
-            <X size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+            <XSmall size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
           </button>
         </Tip>
       </div>

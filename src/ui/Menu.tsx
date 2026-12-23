@@ -238,9 +238,7 @@ function RowBody({
       {icon && check}
       {meta !== undefined && <span className="k-item-meta">{meta}</span>}
       {kbd && <kbd className="k-kbd">{kbd}</kbd>}
-      {arrow && (
-        <ChevronRight className="k-item-sub" size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
-      )}
+      {arrow && <ChevronRight className="k-item-sub" size={13} aria-hidden="true" trigger="parent" strokeWidth={2} />}
     </>
   );
 }

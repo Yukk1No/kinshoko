@@ -107,7 +107,7 @@ export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scal
                 onClick={() => onStep?.(-1)}
                 data-kubai-trigger
               >
-                <ChevronLeft size={16} trigger="parent" strokeWidth={1.75} />
+                <ChevronLeft size={13} trigger="parent" strokeWidth={2} />
               </button>
             </Tip>
             <Tip label={t("next")} keys="→">
@@ -120,7 +120,7 @@ export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scal
                 onClick={() => onStep?.(1)}
                 data-kubai-trigger
               >
-                <ChevronRight size={16} trigger="parent" strokeWidth={1.75} />
+                <ChevronRight size={13} trigger="parent" strokeWidth={2} />
               </button>
             </Tip>
           </div>

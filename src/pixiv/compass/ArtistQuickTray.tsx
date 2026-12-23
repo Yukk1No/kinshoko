@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { motion } from "motion/react";
-import { LayoutGrid, Search as SearchIcon, X } from "kubai-icons-react/line";
+import { LayoutGrid, Search as SearchIcon, XSmall } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { escapeKey } from "../../keymap/escape";
 import { arcSpring } from "../../ui/motion";
@@ -133,7 +133,7 @@ export function ArtistQuickTray({
                   input.current?.focus();
                 }}
               >
-                <X size={13} strokeWidth={2} trigger="parent" />
+                <XSmall size={13} strokeWidth={2} trigger="parent" />
               </button>
             )}
           </div>

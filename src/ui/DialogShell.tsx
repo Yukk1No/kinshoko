@@ -1,6 +1,6 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
-import { X } from "kubai-icons-react/line";
+import { XSmall } from "kubai-icons-react/line";
 import { useRef, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogHeight } from "./DialogHeight";
@@ -108,7 +108,7 @@ export function DialogShell({
               aria-label={closeLabel ?? t("dialogClose")}
               data-kubai-trigger
             >
-              <X size={16} strokeWidth={1.75} trigger="parent" />
+              <XSmall size={14} strokeWidth={1.75} trigger="parent" />
             </Dialog.Close>
           )}
           {(title || description) && (

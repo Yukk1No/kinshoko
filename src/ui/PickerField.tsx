@@ -55,7 +55,7 @@ export function PickerField({
         >
           {icon}
           <span className="k-select-value">{shown}</span>
-          <ChevronDown size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+          <ChevronDown size={13} aria-hidden="true" trigger="parent" strokeWidth={2} />
         </button>
       </Tip>
       <PickerPopover

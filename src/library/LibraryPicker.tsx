@@ -56,7 +56,7 @@ function WelcomeChoice({
         <Icon size={20} trigger="parent" strokeWidth={1.75} />
       </span>
       <b id={`welcome-${id}`}>{label}</b>
-      <ChevronRight size={16} aria-hidden="true" className="welcome-choice-chev" trigger="none" strokeWidth={1.75} />
+      <ChevronRight size={13} aria-hidden="true" className="welcome-choice-chev" trigger="none" strokeWidth={2} />
     </button>
   );
 }

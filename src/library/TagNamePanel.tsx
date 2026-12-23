@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { PencilLine, Search, Tag, X } from "kubai-icons-react/line";
+import { PencilLine, Search, Tag, XSmall } from "kubai-icons-react/line";
 import type { CatalogNameEdit } from "../bindings/CatalogNameEdit";
 import type { CatalogTag } from "../bindings/CatalogTag";
 import type { LibraryTagMapping } from "../bindings/LibraryTagMapping";
@@ -302,7 +302,7 @@ function NameRow({
                     onClick={() => onEdit({ kind: "removeAlias", alias: entry })}
                     data-kubai-trigger
                   >
-                    <X size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                    <XSmall size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
                   </button>
                 </span>
               ))}

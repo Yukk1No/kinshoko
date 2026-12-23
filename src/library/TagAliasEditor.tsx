@@ -10,7 +10,7 @@ import { tagName } from "../search/SearchBox";
 import { useUiLang } from "../i18n";
 import { escapeKey } from "../keymap/escape";
 import { isComposingKey } from "../ui/composing";
-import { X } from "kubai-icons-react/line";
+import { XSmall } from "kubai-icons-react/line";
 import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
 
@@ -69,7 +69,7 @@ export function AliasEditor({
                   onClick={() => removeTagAlias(libraryId, tag.id, a.name).catch((e) => onError(e))}
                   data-kubai-trigger
                 >
-                  <X size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                  <XSmall size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
                 </button>
               </Tip>
             </li>

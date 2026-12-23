@@ -8,7 +8,7 @@ import type { TagLabel } from "../bindings/TagLabel";
 import type { TermInput } from "../bindings/TermInput";
 import type { ReactNode, RefObject } from "react";
 import { Popover } from "@base-ui/react/popover";
-import { Ban, Search, X } from "kubai-icons-react/line";
+import { Ban, Search, XSmall } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { Combobox, Highlight, type ComboboxOption } from "../ui/Combobox";
 import { ExactToggle } from "./ExactToggle";
@@ -311,7 +311,7 @@ export const SearchBox = memo(function SearchBox({
                       <MenuPopup label={t("dismiss.label")}>
                         <MenuLabel>{t("dismiss.prompt", { name: tagName(similar.tag) })}</MenuLabel>
                         <MenuItem
-                          icon={<X size={16} strokeWidth={1.75} trigger="parent" />}
+                          icon={<XSmall size={16} strokeWidth={1.75} trigger="parent" />}
                           onClick={() => dismissOnce({ condition: i, term: place, similar })}
                         >
                           {t("dismiss.once")}
@@ -361,7 +361,7 @@ export const SearchBox = memo(function SearchBox({
             if (last || form) field.current?.focus();
           }}
         >
-          <X size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+          <XSmall size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
         </button>
       </li>
     );

@@ -169,7 +169,7 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
 }
 /* 打标图标（#144、#372）：与浮岛同材质的小圆钮。外圈进度环随下载字节或这一轮的张数前进，加载时没有进度，
-   整圈强调色慢慢明暗；星星不转，两颗小星交替闪烁。暂停时环停在原处变灰，图标换成暂停。
+   整圈强调色慢慢明暗；大星不动，右上角的小星慢慢明暗（只动不透明度：Kubai 自己的动作写在 transform 属性里，不去碰）。暂停时环停在原处变灰，图标换成暂停。
    减少动态效果时不闪不明暗，进度环本身表示“进行中”。 */
 .k-tagging-activity {
   position: relative;
@@ -234,11 +234,8 @@
   opacity: 0.55;
   animation: k-tagging-breathe 2.4s ease-in-out infinite;
 }
-.k-twinkle-a {
+.k-tagging-now .kubai-icon-sparkles [data-l="small"] {
   animation: k-tagging-twinkle 2.8s ease-in-out infinite;
-}
-.k-twinkle-b {
-  animation: k-tagging-twinkle 2.8s ease-in-out 1.4s infinite;
 }
 @keyframes k-tagging-breathe {
   0%,
@@ -260,11 +257,12 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .k-tagging-track,
-  .k-tagging-arc,
-  .k-twinkle-a,
-  .k-twinkle-b {
+  .k-tagging-arc {
     animation: none !important;
     transition: none;
+  }
+  .k-tagging-now .kubai-icon-sparkles [data-l="small"] {
+    animation: none;
   }
 }
 /* 有图没有完成（#475）：提示图标用警示色，没有环，常驻到画师忽略。 */

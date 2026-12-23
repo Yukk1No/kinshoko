@@ -63,7 +63,7 @@ describe("DialogShell", () => {
     const close = await screen.findByRole("button", { name: "关闭" });
     const icon = close.querySelector("svg");
     expect(close.hasAttribute("data-kubai-trigger")).toBe(true);
-    expect(icon?.classList.contains("kubai-icon-x")).toBe(true);
+    expect(icon?.classList.contains("kubai-icon-x-small")).toBe(true);
     expect(icon?.getAttribute("aria-hidden")).toBe("true");
   });
 

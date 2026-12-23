@@ -324,7 +324,7 @@ export function Combobox<T extends ComboboxOption>({
                 setOpen(!wasShown);
               }}
             >
-              <ChevronDown size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />
+              <ChevronDown size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
             </button>
           )}
         </div>

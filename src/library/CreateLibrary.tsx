@@ -152,7 +152,7 @@ export function CreateLibrary({
           onClick={onBack}
           data-kubai-trigger
         >
-          <ChevronLeft size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+          <ChevronLeft size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
           <span className="k-label">{backLabel}</span>
         </button>
         <h1 id={titleId} className="k-title">
