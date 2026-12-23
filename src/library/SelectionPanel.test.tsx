@@ -1,3 +1,5 @@
+import { ArtistJump, ArtistOrigin } from "../subscriptions/artistJump";
+import { status } from "../subscriptions/subscriptions.fixtures";
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ImageDetail } from "../bindings/ImageDetail";
@@ -320,5 +322,49 @@ describe("选中一张图：文件信息", () => {
     expect(await screen.findByRole("heading", { name: "img.png" })).toBeTruthy();
     const link = await screen.findByRole("link", { name: "example.com" });
     expect(link.getAttribute("href")).toBe("https://www.example.com/works/1?from=home");
+  });
+});
+
+describe("来源行有没有 pixiv 控件", () => {
+  const pixiv = "https://www.pixiv.net/artworks/7";
+  it.each<[string, Partial<ImageDetail>, string[]]>([
+    ["pixiv 作品", { pixivWorkId: "7", sourceLinks: [pixiv] }, ["pixiv 作品", "画师页"]],
+    ["回收站里的 pixiv 作品", { pixivWorkId: "7", sourceLinks: [pixiv], deletedAt: 10 }, []],
+    ["别的网站", { sourceLinks: ["https://www.example.com/works/1"] }, []],
+    ["没有来源网址", { sourceLinks: ["老师发的"] }, []],
+  ])("%s", async (_, patch, jumps) => {
+    const image = { ...detail({}), ...patch };
+    const fake = fakeBackend.typed({ catalog_image_tags: NO_TAGS, image });
+    render(
+      <ArtistJump
+        section="browse"
+        generation={0}
+        navigate={() => {}}
+        onOpenSettings={() => {}}
+        safe={false}
+        status={status()}
+      >
+        <ArtistOrigin value={{ cardId: "c", viewKey: "v", current: () => true }}>
+          <SelectionPanel
+            libraryId="L1"
+            selected={new Set(["img"])}
+            onClear={() => {}}
+            reloadKey={0}
+            onError={() => {}}
+          />
+        </ArtistOrigin>
+      </ArtistJump>,
+    );
+    await ratingBox();
+    const row = document.querySelector(".insp-source");
+    expect([...(row?.querySelectorAll(".insp-link[data-jump-from]") ?? [])].map((node) => node.textContent)).toEqual(
+      jumps,
+    );
+    expect(screen.queryAllByRole("button", { name: /pixiv 收藏$/ })).toHaveLength(jumps.length ? 1 : 0);
+    const [link] = patch.sourceLinks!;
+    if (link.startsWith("http")) expect(row!.querySelector("a")!.getAttribute("href")).toBe(link);
+    else expect(row).toBeNull();
+    expect(fake.calls("subscription_work")).toHaveLength(0);
+    expect(fake.calls("subscription_resolve_image_artist")).toHaveLength(0);
   });
 });
