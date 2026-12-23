@@ -1,9 +1,8 @@
 // 移到文件夹与加入文件夹：同一条写入，轻提示里都能撤销。
 import type { FolderMove } from "../bindings/FolderMove";
-import type { ImageEdit } from "../bindings/ImageEdit";
 import type { WorkspaceSourceTarget } from "../bindings/WorkspaceSourceTarget";
 import { i18n } from "../i18n";
-import { workspaceEditSources, workspaceMoveToFolder } from "../ipc/workspace";
+import { workspaceMoveToFolder, workspaceUndoMoveToFolder } from "../ipc/workspace";
 import { errorText } from "../ipc/commandError";
 import type { ToastApi } from "../ui/Toast";
 import type { BrowserCard } from "./wallShared";
@@ -37,26 +36,6 @@ export async function putTargets(
   });
 }
 
-/** 原样放回：放回离开的文件夹，这次才加入的再移出。变化相同的图合成一次写入。 */
-async function putBack(changes: readonly FolderChange[], safe: boolean, folderId: string) {
-  const groups = new Map<string, { targets: WorkspaceSourceTarget[]; edits: ImageEdit[] }>();
-  for (const { target, move } of changes) {
-    const key = JSON.stringify([move.added, move.left]);
-    const group = groups.get(key);
-    if (group) {
-      group.targets.push(target);
-      continue;
-    }
-    const edits: ImageEdit[] = move.left.map((id) => ({ kind: "addToFolder", folderId: id }));
-    if (move.added) edits.push({ kind: "removeFromFolder", folderId });
-    groups.set(key, { targets: [target], edits });
-  }
-  for (const { targets, edits } of groups.values()) {
-    const [failure] = await workspaceEditSources(targets, safe, edits);
-    if (failure) throw failure.error;
-  }
-}
-
 /** 写完后的轻提示：去了哪、几张，带“撤销”。原来就都在那里时只说明。 */
 export function showPut(
   toast: ToastApi,
@@ -77,7 +56,9 @@ export function showPut(
       kind: "undo",
       onClick: () => {
         const { safe, onError, onChanged } = options.current;
-        void putBack(changes, safe, put.folderId)
+        const targets = changes.map((change) => change.target);
+        const moves = changes.map((change) => change.move);
+        void workspaceUndoMoveToFolder(put.libraryId, targets, safe, moves)
           .catch((e) => onError(i18n.t("wall:notice.organizeFailed", { error: errorText(e) })))
           .finally(onChanged);
       },

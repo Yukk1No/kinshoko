@@ -1,6 +1,6 @@
 //! 移到文件夹：离开正看着的那一支，返回的记录能原样放回。
 
-use kinshoko_core::library::{Error, FolderMove, ImageEdit, Library};
+use kinshoko_core::library::{Error, ImageEdit, Library};
 
 use super::organize::library_with;
 
@@ -38,23 +38,35 @@ fn moving_leaves_the_viewed_branch_and_keeps_other_folders() {
     assert_eq!(folders(&library, &ids[0]), ["keep", "scene"]);
     assert_eq!(folders(&library, &ids[1]), ["scene"]);
     assert_eq!(folders(&library, &ids[2]), ["scene"]);
-    let mut both = vec![people.clone(), hands.clone()];
-    both.sort();
-    assert_eq!(
-        moves,
-        [
-            FolderMove {
-                image_id: ids[0].clone(),
-                added: true,
-                left: both,
-            },
-            FolderMove {
-                image_id: ids[1].clone(),
-                added: false,
-                left: vec![hands.clone()],
-            },
-        ]
-    );
+    let touched: Vec<_> = moves.iter().map(|m| m.image_id.clone()).collect();
+    assert_eq!(touched, ids[..2]);
+
+    library.undo_folder_move(&moves).unwrap();
+    assert_eq!(folders(&library, &ids[0]), ["hands", "keep", "people"]);
+    assert_eq!(folders(&library, &ids[1]), ["hands", "scene"]);
+    assert_eq!(folders(&library, &ids[2]), ["scene"]);
+}
+
+/// 撤销前文件夹被删了：目标不在了照样放回；原来的不在了整批不做。
+#[test]
+fn undoing_a_move_needs_only_the_original_folders() {
+    let dir = tempfile::tempdir().unwrap();
+    let (library, ids) = library_with(dir.path(), 1);
+    let people = library.create_folder("people", None).unwrap();
+    let scene = library.create_folder("scene", None).unwrap();
+    let keep = library.create_folder("keep", None).unwrap();
+    put(&library, &ids[0], &people);
+
+    let moves = library.move_to_folder(&ids, &scene, Some(&people)).unwrap();
+    library.delete_folder(&scene).unwrap();
+    library.undo_folder_move(&moves).unwrap();
+    assert_eq!(folders(&library, &ids[0]), ["people"]);
+
+    let moves = library.move_to_folder(&ids, &keep, Some(&people)).unwrap();
+    library.delete_folder(&people).unwrap();
+    let undone = library.undo_folder_move(&moves);
+    assert!(matches!(undone, Err(Error::UnknownFolder)));
+    assert_eq!(folders(&library, &ids[0]), ["keep"]);
 }
 
 /// 移到正看着的文件夹自己或它的子文件夹：只留在选中的那一个里。

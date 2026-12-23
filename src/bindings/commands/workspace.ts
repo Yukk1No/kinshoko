@@ -57,6 +57,7 @@ export type WorkspaceCommands = {
   workspace_source_group_batch: Command<"library", { targets: Array<WorkspaceSourceTarget>; safeMode: boolean; groupId: string; shown: Array<ScreenRect> }, GroupAddReceipt>;
   workspace_status: Command<"library", { safeMode: boolean }, WorkspaceStatus>;
   workspace_tag_groups: Command<"library", { libraryId: string; lang: string; safeMode: boolean }, Array<TagGroupView>>;
+  workspace_undo_move_to_folder: Command<"library", { libraryId: string; targets: Array<WorkspaceSourceTarget>; safeMode: boolean; moves: Array<FolderMove> }, null>;
 };
 
 const call = bind<WorkspaceCommands>("library");
@@ -86,4 +87,5 @@ export const workspace = {
   workspaceSourceGroupBatch: call("workspace_source_group_batch"),
   workspaceStatus: call("workspace_status"),
   workspaceTagGroups: call("workspace_tag_groups"),
+  workspaceUndoMoveToFolder: call("workspace_undo_move_to_folder"),
 };

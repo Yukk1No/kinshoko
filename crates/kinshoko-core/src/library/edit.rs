@@ -39,16 +39,26 @@ pub enum ImageEdit {
     RetryTagging,
 }
 
-/// 一张图换文件夹时变了什么：据此能原样放回。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+/// 一张图换文件夹时动过的那几处归属，记的是动之前的样子：据此能原样放回。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct FolderMove {
     pub image_id: String,
-    /// 这次才放进目标文件夹；`false` 表示原来就在里面。
-    pub added: bool,
-    /// 离开的文件夹。
-    pub left: Vec<String>,
+    pub before: Vec<FolderPlace>,
+}
+
+/// 一张图与一个文件夹的关系。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FolderPlace {
+    pub folder_id: String,
+    /// 放进来的时刻；不在里面时为空。
+    #[ts(type = "number | null")]
+    pub added_at: Option<i64>,
+    /// 画师决定过的归属；为空时归属跟随 Eagle 重导。
+    pub decided: Option<bool>,
 }
 
 /// 参考图所在的一个文件夹。
@@ -227,51 +237,113 @@ pub(super) fn move_to_folder(
             folders::ensure_folder(tx, from)?;
         }
         let mut moves = Vec::new();
-        {
-            let mut member = tx.prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM folder_member WHERE folder_id = ?1 AND image_id = ?2)",
-            )?;
-            let mut leaving = tx.prepare_cached(
-                "WITH RECURSIVE subtree(id) AS (
-                    SELECT ?1 UNION ALL SELECT f.id FROM folder f JOIN subtree s ON f.parent_id = s.id
-                 )
-                 SELECT folder_id FROM folder_member
-                 WHERE image_id = ?2 AND folder_id <> ?3 AND folder_id IN (SELECT id FROM subtree)
-                 ORDER BY folder_id",
-            )?;
-            for id in &ids {
-                let added = !member.query_row(params![folder_id, id], |row| row.get::<_, bool>(0))?;
-                let left = match &from {
-                    Some(from) => leaving
-                        .query_map(params![from, id, folder_id], |row| row.get(0))?
-                        .collect::<Result<Vec<String>, _>>()?,
-                    None => Vec::new(),
+        for id in &ids {
+            let target = place(tx, &folder_id, id)?;
+            let mut before = match &from {
+                Some(from) => leaving(tx, from, id, &folder_id)?,
+                None => Vec::new(),
+            };
+            let image = std::slice::from_ref(id);
+            for left in &before {
+                let edit = ImageEdit::RemoveFromFolder {
+                    folder_id: left.folder_id.clone(),
                 };
-                if added || !left.is_empty() {
-                    moves.push(FolderMove {
-                        image_id: id.clone(),
-                        added,
-                        left,
-                    });
-                }
+                apply(tx, image, &edit, mode.scope)?;
             }
-        }
-        for moved in &moves {
-            let id = std::slice::from_ref(&moved.image_id);
-            if moved.added {
+            if target.added_at.is_none() {
                 let edit = ImageEdit::AddToFolder {
                     folder_id: folder_id.clone(),
                 };
-                apply(tx, id, &edit, mode.scope)?;
+                apply(tx, image, &edit, mode.scope)?;
+                before.push(target);
             }
-            for left in &moved.left {
-                let edit = ImageEdit::RemoveFromFolder {
-                    folder_id: left.clone(),
-                };
-                apply(tx, id, &edit, mode.scope)?;
+            if !before.is_empty() {
+                moves.push(FolderMove {
+                    image_id: id.clone(),
+                    before,
+                });
             }
         }
         Ok(moves)
+    })
+}
+
+/// 这张图与 `folder_id` 现在的关系。
+fn place(conn: &Connection, folder_id: &str, image_id: &str) -> Result<FolderPlace, Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT (SELECT added_at FROM folder_member WHERE folder_id = ?1 AND image_id = ?2),
+                (SELECT member FROM folder_decision WHERE folder_id = ?1 AND image_id = ?2)",
+    )?;
+    Ok(stmt.query_row(params![folder_id, image_id], |row| {
+        Ok(FolderPlace {
+            folder_id: folder_id.to_owned(),
+            added_at: row.get(0)?,
+            decided: row.get(1)?,
+        })
+    })?)
+}
+
+/// 这张图在 `from` 那一支里、除 `keep` 以外的归属。
+fn leaving(
+    conn: &Connection,
+    from: &str,
+    image_id: &str,
+    keep: &str,
+) -> Result<Vec<FolderPlace>, Error> {
+    let mut stmt = conn.prepare_cached(
+        "WITH RECURSIVE subtree(id) AS (
+            SELECT ?1 UNION ALL SELECT f.id FROM folder f JOIN subtree s ON f.parent_id = s.id
+         )
+         SELECT folder_id FROM folder_member
+         WHERE image_id = ?2 AND folder_id <> ?3 AND folder_id IN (SELECT id FROM subtree)
+         ORDER BY folder_id",
+    )?;
+    let folders = stmt
+        .query_map(params![from, image_id, keep], |row| row.get(0))?
+        .collect::<Result<Vec<String>, _>>()?;
+    folders
+        .iter()
+        .map(|folder_id| place(conn, folder_id, image_id))
+        .collect()
+}
+
+/// 撤销 [`move_to_folder`]：动过的归属连同放入时刻和“画师决定过”的记录都回到之前的样子，
+/// 之后 Eagle 重导与没移过时一样。原来所在的文件夹已经删除时整批不做；目标文件夹已删除时不用再移出。
+pub(super) fn undo_folder_move(inner: &Inner, moves: &[FolderMove]) -> Result<(), Error> {
+    let moves = moves.to_vec();
+    let ids: Vec<String> = moves.iter().map(|moved| moved.image_id.clone()).collect();
+    let lens = lens::lens_filter(inner.safe());
+    inner.commit(move |tx, effects| {
+        effects.list_stale();
+        effects.images(ids.clone());
+        for id in &ids {
+            lens::require_visible(tx, &lens, id)?;
+        }
+        super::capture_move::require_unreserved(tx, &ids)?;
+        for FolderMove { image_id, before } in &moves {
+            for was in before {
+                let folder = params![was.folder_id, image_id];
+                tx.prepare_cached("DELETE FROM folder_member WHERE folder_id = ?1 AND image_id = ?2")?
+                    .execute(folder)?;
+                tx.prepare_cached("DELETE FROM folder_decision WHERE folder_id = ?1 AND image_id = ?2")?
+                    .execute(folder)?;
+                match folders::ensure_folder(tx, &was.folder_id) {
+                    Err(Error::UnknownFolder) if was.added_at.is_none() => continue,
+                    exists => exists?,
+                }
+                if let Some(added_at) = was.added_at {
+                    tx.prepare_cached(
+                        "INSERT INTO folder_member (folder_id, image_id, added_at) VALUES (?1, ?2, ?3)",
+                    )?
+                    .execute(params![was.folder_id, image_id, added_at])?;
+                }
+                if let Some(member) = was.decided {
+                    let image = std::slice::from_ref(image_id);
+                    record_folder_decision(tx, &was.folder_id, image, member)?;
+                }
+            }
+        }
+        Ok(())
     })
 }
 

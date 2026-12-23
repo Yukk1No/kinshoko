@@ -56,7 +56,7 @@ pub(super) async fn workspace_edit_sources<R: Runtime>(
 }
 
 /// 把同一个图库的多份来源放进文件夹 `folder_id`，并离开画师正看着的那一支 `from`（空时只加入）。
-/// 全部做成才提交，返回归属变了的图，撤销时照着放回。
+/// 全部做成才提交，返回归属变了的图，交给 `workspace_undo_move_to_folder` 撤销。
 #[tauri::command]
 pub(super) async fn workspace_move_to_folder<R: Runtime>(
     app: AppHandle<R>,
@@ -81,6 +81,36 @@ pub(super) async fn workspace_move_to_folder<R: Runtime>(
         app.state::<LibraryState>().search().invalidate();
         publish(&app, AppNotice::LibraryWriteCommitted);
         Ok(moves)
+    })
+    .await
+}
+
+/// 撤销 `workspace_move_to_folder`：只放回来源核对过的那些图，一起成功才提交。
+#[tauri::command]
+pub(super) async fn workspace_undo_move_to_folder<R: Runtime>(
+    app: AppHandle<R>,
+    library_id: String,
+    targets: Vec<WorkspaceSourceTarget>,
+    safe_mode: bool,
+    moves: Vec<FolderMove>,
+) -> Result<(), CommandError> {
+    blocking::command(move || {
+        let writer = writable(&app, &library_id)?;
+        app.state::<LibraryState>().session.with_lens_at(
+            safe_mode,
+            Hold::Commit,
+            Location::caller(),
+            |w, d, c| {
+                w.write_sources_with(d, c, &targets, safe_mode, &writer, |library, ids| {
+                    let mut moves = moves;
+                    moves.retain(|moved| ids.contains(&moved.image_id));
+                    library.undo_folder_move(&moves)
+                })
+            },
+        )?;
+        app.state::<LibraryState>().search().invalidate();
+        publish(&app, AppNotice::LibraryWriteCommitted);
+        Ok(())
     })
     .await
 }
@@ -440,15 +470,25 @@ mod tests {
         let error = run(changed(&a)).unwrap_err();
         assert_eq!(rejected(&error).0, json!({ "code": "sourceChanged" }));
         assert_eq!(fixture.writes(), before);
-        assert_eq!(
-            run(a.clone()).unwrap(),
-            [FolderMove {
-                image_id: a.image_id.clone(),
-                added: true,
-                left: Vec::new(),
-            }]
-        );
+        let moves = run(a.clone()).unwrap();
+        assert_eq!(moves.len(), 1);
+        assert_eq!(moves[0].image_id, a.image_id);
         assert_eq!(fixture.writes(), before + 1);
+
+        let undo = |target: WorkspaceSourceTarget| {
+            tauri::async_runtime::block_on(workspace_undo_move_to_folder(
+                fixture.handle(),
+                a.library_id.clone(),
+                vec![target],
+                true,
+                moves.clone(),
+            ))
+        };
+        let error = undo(changed(&a)).unwrap_err();
+        assert_eq!(rejected(&error).0, json!({ "code": "sourceChanged" }));
+        assert_eq!(fixture.writes(), before + 1);
+        undo(a.clone()).unwrap();
+        assert_eq!(fixture.writes(), before + 2);
     }
 
     /// 全部失败时不发写入通知；来源变了、视角失效和取不到可写句柄都按资料库列出，整条命令照常返回。

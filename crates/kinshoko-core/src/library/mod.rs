@@ -112,7 +112,8 @@ pub use eagle_tags::{
     UnmatchedEagleTag, VocabularyError,
 };
 pub use edit::{
-    FolderMove, FolderRef, ImageDetail, ImageEdit, ImageNote, ImageVersions, SourceNote,
+    FolderMove, FolderPlace, FolderRef, ImageDetail, ImageEdit, ImageNote, ImageVersions,
+    SourceNote,
 };
 pub use error::{Error, ImageNotImported, ReferenceGroupsCause, TagDefinitionsCause};
 pub use events::{LibraryEvent, forward_coalesced};

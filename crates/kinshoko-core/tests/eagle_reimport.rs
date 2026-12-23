@@ -593,6 +593,37 @@ fn manual_folder_addition_survives_eagle_add_then_remove() {
     manual_folder_decision_survives_eagle(true);
 }
 
+/// 移到别的文件夹又撤销：画师没有留下决定，这张图之后照旧跟随 Eagle；移动前作过的决定还在。
+#[test]
+fn undoing_a_folder_move_leaves_the_image_following_eagle() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut fixture = eagle::build(&dir.path().join("主库.library"), VERSIONS[0], 3);
+    for i in 0..2 {
+        fixture.items[i]["folders"] = json!(["GIRL", "HAIR"]);
+        fixture.save_item(i);
+    }
+    let library = Library::create(&dir.path().join("kinshoko"), "参考").unwrap();
+    let ids = first_import(&library, &fixture);
+    let hair = folder_id(&library, "发型参考");
+    let mine = library.create_folder("我的", None).unwrap();
+    let decide = ImageEdit::AddToFolder {
+        folder_id: hair.clone(),
+    };
+    library.edit(&ids[1..2], &[decide]).unwrap();
+
+    let moves = library
+        .move_to_folder(&ids[..2], &mine, Some(&hair))
+        .unwrap();
+    assert!(!in_folder(&library, &ids[0], &hair));
+    library.undo_folder_move(&moves).unwrap();
+    assert!(in_folder(&library, &ids[0], &hair) && in_folder(&library, &ids[1], &hair));
+
+    eagle_sets_hair(&library, &mut fixture, 0, false);
+    eagle_sets_hair(&library, &mut fixture, 1, false);
+    assert!(!in_folder(&library, &ids[0], &hair), "没决定过的跟随 Eagle");
+    assert!(in_folder(&library, &ids[1], &hair), "决定过的留着");
+}
+
 /// 升级前的库（没有文件夹决定记录）打开后保留原有归属，之后的人工决定照样生效。
 #[test]
 fn a_library_from_before_folder_decisions_upgrades_and_keeps_its_folders() {

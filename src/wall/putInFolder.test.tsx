@@ -11,46 +11,37 @@ setupWallActions();
 
 const put: FolderPut = { libraryId: "L1", folderId: "F2", name: "场景", from: "F1" };
 
+const was = (folderId: string, addedAt: number | null) => ({ folderId, addedAt, decided: null });
+
 it("移到文件夹：提示去了哪，清掉选择；撤销时每张图回到原来的文件夹", async () => {
-  backend.on("workspace_move_to_folder", [
-    { imageId: "ia", added: true, left: ["F1"] },
-    { imageId: "ib", added: true, left: ["F1"] },
-    { imageId: "ic", added: false, left: ["F1", "F3"] },
-  ]);
-  backend.on("workspace_edit_sources", []);
+  const moves = [
+    { imageId: "ia", before: [was("F1", 5), was("F2", null)] },
+    { imageId: "ic", before: [was("F1", 7), was("F3", 8)] },
+  ];
+  backend.on("workspace_move_to_folder", moves);
+  backend.on("workspace_undo_move_to_folder", null);
   const onClearSelection = vi.fn();
   const onChanged = vi.fn();
   render(<Harness onClearSelection={onClearSelection} onChanged={onChanged} />);
   act(() => api.putInFolder([card("a"), card("b"), card("c")], put));
 
   expect(await screen.findByText("已移到「场景」")).toBeTruthy();
-  expect(screen.getByText("3 张")).toBeTruthy();
+  expect(screen.getByText("2 张")).toBeTruthy();
   expect(onClearSelection).toHaveBeenCalledOnce();
   expect(calls("workspace_move_to_folder")[0]!.args).toMatchObject({ folderId: "F2", from: "F1" });
 
   fireEvent.click(screen.getByRole("button", { name: "撤销" }));
-  await waitFor(() => expect(calls("workspace_edit_sources")).toHaveLength(2));
-  expect(calls("workspace_edit_sources").map((call) => call.args)).toMatchObject([
-    {
-      targets: [{ imageId: "ia" }, { imageId: "ib" }],
-      edits: [
-        { kind: "addToFolder", folderId: "F1" },
-        { kind: "removeFromFolder", folderId: "F2" },
-      ],
-    },
-    {
-      targets: [{ imageId: "ic" }],
-      edits: [
-        { kind: "addToFolder", folderId: "F1" },
-        { kind: "addToFolder", folderId: "F3" },
-      ],
-    },
-  ]);
+  await waitFor(() => expect(calls("workspace_undo_move_to_folder")).toHaveLength(1));
+  expect(calls("workspace_undo_move_to_folder")[0]!.args).toMatchObject({
+    libraryId: "L1",
+    targets: [{ imageId: "ia" }, { imageId: "ic" }],
+    moves,
+  });
   await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
 });
 
 it("不在文件夹里时只加入，选择留着；已经在里面时说明，没有撤销", async () => {
-  backend.on("workspace_move_to_folder", [{ imageId: "ia", added: true, left: [] }]);
+  backend.on("workspace_move_to_folder", [{ imageId: "ia", before: [was("F2", null)] }]);
   const onClearSelection = vi.fn();
   render(<Harness onClearSelection={onClearSelection} />);
   act(() => api.putInFolder([card("a")], { ...put, from: null }));
@@ -77,8 +68,9 @@ it("全选的图分批移走，合成一条提示，一次撤销全部放回", a
   const cards = Array.from({ length: 600 }, (_, n) => workspaceCard({ id: String(n), width: 1, height: 1 }));
   const fake = fakeBackend.typed({
     ...frozenFixture(() => cards),
-    workspace_move_to_folder: ({ targets }) => targets.map(({ imageId }) => ({ imageId, added: true, left: ["F1"] })),
-    workspace_edit_sources: [],
+    workspace_move_to_folder: ({ targets }) =>
+      targets.map(({ imageId }) => ({ imageId, before: [was("F1", 1), was("F2", null)] })),
+    workspace_undo_move_to_folder: null,
   });
   const owner = new FrozenSelection();
   await owner.freeze(
@@ -99,6 +91,6 @@ it("全选的图分批移走，合成一条提示，一次撤销全部放回", a
   expect(await screen.findByText("600 张")).toBeTruthy();
   expect(fake.calls("workspace_move_to_folder").length).toBeGreaterThan(1);
   fireEvent.click(screen.getByRole("button", { name: "撤销" }));
-  await waitFor(() => expect(fake.calls("workspace_edit_sources")).toHaveLength(1));
-  expect(fake.calls("workspace_edit_sources")[0]!.args.targets).toHaveLength(600);
+  await waitFor(() => expect(fake.calls("workspace_undo_move_to_folder")).toHaveLength(1));
+  expect(fake.calls("workspace_undo_move_to_folder")[0]!.args.targets).toHaveLength(600);
 });
