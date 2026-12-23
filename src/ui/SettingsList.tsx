@@ -23,6 +23,7 @@ export function SettingsPage({ title, mark, children }: { title: string; mark?: 
 /**
  * 设置里的二级页（从备份文件恢复、确认旧名称、Eagle 报告）：占住同一个右栏，外框不变，左上角返回上一页。不在设置上再叠一个大对话框。
  * 标题、正文、底栏的分工同对话框外壳：正文滚动，底栏留在原处；只读的页没有底栏。挂上时焦点落在返回按钮。
+ * 外层滚动区只在很矮时才滚（最小窗口放大到 150% 以上）：那时标题、正文与底栏一起滚。
  */
 export function SettingsSubpage({
   title,
@@ -48,33 +49,35 @@ export function SettingsSubpage({
   const titleId = useId();
   useLayoutEffect(() => backButton.current?.focus({ preventScroll: true }), []);
   return (
-    <section className={`k-set-subpage ${className}`} aria-labelledby={titleId}>
-      <div className="k-set-page-head is-sub">
-        <button
-          ref={backButton}
-          type="button"
-          className="k-btn is-sm is-quiet k-set-back"
-          disabled={busy}
-          onClick={onBack}
-          data-kubai-trigger
-        >
-          <ArrowLeft size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-          <span className="k-label">{back}</span>
-        </button>
-        <h3 className="k-title" id={titleId}>
-          {title}
-        </h3>
-        {description && <p className="k-description">{description}</p>}
-      </div>
-      <ScrollArea className="k-set-main-area">
-        <div className="k-set-main">{children}</div>
-      </ScrollArea>
-      {footer && (
-        <div className="k-set-subpage-foot">
-          <DialogFooter>{footer}</DialogFooter>
+    <ScrollArea className="k-set-subpage-area">
+      <section className={`k-set-subpage ${className}`} aria-labelledby={titleId}>
+        <div className="k-set-page-head is-sub">
+          <button
+            ref={backButton}
+            type="button"
+            className="k-btn is-sm is-quiet k-set-back"
+            disabled={busy}
+            onClick={onBack}
+            data-kubai-trigger
+          >
+            <ArrowLeft size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+            <span className="k-label">{back}</span>
+          </button>
+          <h3 className="k-title" id={titleId}>
+            {title}
+          </h3>
+          {description && <p className="k-description">{description}</p>}
         </div>
-      )}
-    </section>
+        <ScrollArea className="k-set-main-area">
+          <div className="k-set-main">{children}</div>
+        </ScrollArea>
+        {footer && (
+          <div className="k-set-subpage-foot">
+            <DialogFooter>{footer}</DialogFooter>
+          </div>
+        )}
+      </section>
+    </ScrollArea>
   );
 }
 

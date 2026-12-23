@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { cssRule } from "../ui/cssRule";
 import { flatCss } from "../test/flatCss";
+import dialogs from "../ui/dialogs.css?raw";
 import dialogsTasks from "../ui/dialogs-tasks.css?raw";
 import empty from "../ui/empty-state.css?raw";
 import toast from "../ui/toast.css?raw";
 import desk from "../desktop/desk-groups.css?raw";
 import smartFolders from "../library/smart-folders.css?raw";
 import directory from "../pixiv/artist-directory.css?raw";
+import sidebar from "../shell/sidebar.css?raw";
 import settings from "../settings/settings.css?raw";
 import ui from "../ui/uiCss";
 import wall from "../wall/wall.css?raw";
@@ -28,6 +30,17 @@ describe("图标平时画实", () => {
 });
 
 describe("左边线对齐", () => {
+  it("参考组整栏读取失败的原因与空状态的说明同一左边", () => {
+    const inline = (value: string | undefined) => px(value?.split(" ").at(-1));
+    expect(px(rule(desk, ".reference-groups .side-scroll:has(> .k-retry)")["padding-left"])).toBe(
+      inline(rule(sidebar, ".side-scroll").padding) + inline(rule(empty, ".k-empty.is-list").padding),
+    );
+  });
+
+  it("对象头里有折叠开关时图标齐顶，展开不往下掉", () => {
+    expect(rule(dialogs, ".k-object-summary:has(.k-more)")["align-items"]).toBe("flex-start");
+  });
+
   it("“新建分组”的文字与分组名同在 40：按钮左内边距 8 + 图标 14 + 间距", () => {
     expect(8 + 14 + px(rule(dialogsTasks, ".k-group-new > .k-btn").gap)).toBe(40);
   });
@@ -74,6 +87,18 @@ describe("折叠开关", () => {
 describe("勾与文字同高", () => {
   it("下拉与菜单的勾外面那层不按行内文字排，不被行高顶高", () => {
     expect(rule(ui, ".k-item-ind > span").display).toBe("flex");
+  });
+});
+
+describe("最小窗口放大后仍够得到", () => {
+  it("显示名的查找框不比所在的一栏宽", () => {
+    expect(rule(settings, ".k-search")["min-width"]).toBe("min(240px, 100%)");
+  });
+
+  it("二级页的返回按钮放不下时折行，不压到关闭按钮；很矮时整页一起滚，底栏的主按钮到得了", () => {
+    const css = flatCss(settings);
+    expect(css).toMatch(/\.k-set-page-head\.is-sub > \.k-set-back\s*\{[^}]*height: auto;[^}]*white-space: normal;/);
+    expect(css).toMatch(/@media \(max-height: 340px\)\s*\{\s*\.k-set-subpage\s*\{\s*display: block;/);
   });
 });
 

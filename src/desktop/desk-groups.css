@@ -27,6 +27,11 @@
   margin-left: auto;
 }
 
+/* 整栏没读出来时，原因与空状态的说明同一左边（`.k-empty.is-list` 自带 2）。 */
+.reference-groups .side-scroll:has(> .k-retry) {
+  padding-left: 10px;
+}
+
 /* ---- 活动卡片 ---- */
 
 /* 固定在切换列表上面的一段：换组、点列表时它不随列表滚走，下面用一道线与列表分开。 */

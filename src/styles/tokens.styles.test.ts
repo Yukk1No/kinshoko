@@ -250,13 +250,16 @@ describe("安静危险按钮的浅底与深字", () => {
   }
 });
 
-describe("托盘里没有语气的胶囊（“默认”）", () => {
+describe("托盘里没有语气的胶囊（“默认”）与别名标签", () => {
   const pill = ".k-tray .k-pill:not(.is-ok, .is-warn, .is-accent, .is-mine)";
   it("只换底和一圈细线，都取令牌；有语气的胶囊不受影响", () => {
     expect(cssRule(sheets["../ui/ui-dock.css"], pill)).toEqual({
       background: "var(--seg-track)",
       "box-shadow": "inset 0 0 0 1px var(--pop-edge)",
     });
+    expect(cssRule(sheets["../ui/token.css"], ".k-tray .k-token.is-surface")).toEqual(
+      cssRule(sheets["../ui/ui-dock.css"], pill),
+    );
     expect(cssRule(sheets["../ui/ui-dock.css"], ".k-pill").color).toBe("var(--ink-2)");
   });
   for (const theme of ["day", "night"] as const) {
