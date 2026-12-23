@@ -27,6 +27,11 @@
 .k-token.is-surface {
   background: var(--surface-2);
 }
+/* 托盘与 --surface-2 几乎同色，与托盘里没有语气的胶囊用同一套底和细线（ui-dock.css） */
+.k-tray .k-token.is-surface {
+  background: var(--seg-track);
+  box-shadow: inset 0 0 0 1px var(--pop-edge);
+}
 .k-token.is-tag-fill {
   background: var(--tag-fill);
 }
