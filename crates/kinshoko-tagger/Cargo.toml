@@ -13,6 +13,7 @@ kinshoko-core.workspace = true
 # DirectML.dll 放到 exe 旁边，发布时要随 exe 一起分发。
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "directml", "download-binaries", "copy-dylibs", "tls-rustls"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+fast_image_resize = "6.1"
 csv = "1"
 
 [target.'cfg(windows)'.dependencies]

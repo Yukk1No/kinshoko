@@ -2762,6 +2762,7 @@ name = "kinshoko-tagger"
 version = "1.3.0-beta.7"
 dependencies = [
  "csv",
+ "fast_image_resize",
  "image",
  "kinshoko-core",
  "ort",
