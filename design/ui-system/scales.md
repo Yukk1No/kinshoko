@@ -117,7 +117,7 @@
 | 启动画面 | 1000 | `--z-splash` | `.startup-splash`（`src/shell/startup-splash.css`） |
 | 菜单调试面板（只在开发时出现） | 9999 | `--z-debug` | `.k-menu-debug`（`src/ui/menu.css`） |
 
-浮层高于对话框，所以对话框里的下拉能盖住对话框。轻提示夹在两者之间：对话框开着时仍看得见，但不盖住正在点选的菜单、下拉与选择浮层；提示自己的悬停说明是浮层，照样在它上面。轻提示的容器不接指针（`pointer-events: none`），只有看得见的卡片接。`src/styles/layers.styles.test.ts` 核对这几层的先后。新加一层时先找能不能落进已有的一层，确实不行再在表里插一行。
+浮层高于对话框，所以对话框里的下拉能盖住对话框。轻提示夹在两者之间：对话框开着时仍看得见，并让到窗口顶部居中，不压底栏的按钮（见 [interaction-flows.md](interaction-flows.md#通知)）；它不盖住正在点选的菜单、下拉与选择浮层；提示自己的悬停说明是浮层，照样在它上面。轻提示的容器不接指针（`pointer-events: none`），只有看得见的卡片接。`src/styles/layers.styles.test.ts` 核对这几层的先后。新加一层时先找能不能落进已有的一层，确实不行再在表里插一行。
 
 ## 不可用
 

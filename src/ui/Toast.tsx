@@ -234,7 +234,8 @@ function Stack() {
 
 /**
  * Toast stack (Base UI Toast) replacing the sticky red banners: bottom-right, collapsed behind the newest toast until
- * hovered or focused, auto-dismissing for confirmations, persistent for real errors. Mount once around the window's content.
+ * hovered or focused, auto-dismissing for confirmations, persistent for real errors. While a dialog is open toast.css moves it
+ * to the top centre, clear of the dialog's footer. Mount once around the window's content.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation("shell");
