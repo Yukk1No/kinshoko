@@ -101,13 +101,13 @@ export function ImageLook({ libraryId, detail }: { libraryId: string; detail: Im
 
   return (
     <>
-      <div className="insp-size">
+      <div className="insp-size" data-long={longest >= 10_000 || undefined}>
         <span
           className="insp-frame"
           aria-hidden="true"
           style={{ width: (width / longest) * FRAME, height: (height / longest) * FRAME }}
         />
-        <span>
+        <span className="insp-dims">
           {width} × {height}
         </span>
         <span className="insp-ratio">{ratioName(width, height)}</span>

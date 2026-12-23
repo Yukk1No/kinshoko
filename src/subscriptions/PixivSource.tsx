@@ -135,10 +135,18 @@ function Actions({
       if (currentRef.current()) setProblem(problemOf(error, asked));
     }
   };
-  const lookUp = async () => {
-    const work = await subscriptionWork(workId);
-    if (work) memory?.remember(work);
-    return work && !hidden(work) ? work : null;
+  /** 查这件作品；结果还用得上才记住。 */
+  const lookUp = (asked: Asked, use: (work: PixivWork) => void) => {
+    const accept = memory?.beginRead();
+    return ask(
+      asked,
+      () => subscriptionWork(workId),
+      (found) => {
+        const work = accept?.(found) ?? found;
+        if (hidden(work)) setProblem({ kind: "unavailable", asked });
+        else use(work);
+      },
+    );
   };
 
   const openArtist = () =>
@@ -156,19 +164,16 @@ function Actions({
       },
       (artist) => entry.open(artist, { ...from, via: "artist" }),
     );
-  const openWork = () => ask("work", lookUp, (work) => entry.open(work.artist, { ...from, via: "work" }, work));
+  const openWork = () => lookUp("work", (work) => entry.open(work.artist, { ...from, via: "work" }, work));
   // 不知道收没收：先查，已经收藏的只把心形填实，不当成要取消。知道没收就直接确认，知道收了就取消。
   const heart = () => {
-    if (writing) return;
-    if (liked && ownerUserId) void feedback.unbookmark(known);
-    else
-      void ask(
-        "heart",
-        () => (known && !hidden(known) ? Promise.resolve(known) : lookUp()),
-        (work) => {
-          if (!feedback.bookmarked(work)) setConfirming(work);
-        },
-      );
+    if (writing || !currentRef.current()) return;
+    if (liked && ownerUserId) return void feedback.unbookmark(known);
+    const confirm = (work: PixivWork) => {
+      if (!feedback.bookmarked(work)) setConfirming(work);
+    };
+    if (known && !hidden(known)) void ask("heart", () => Promise.resolve(known), confirm);
+    else void lookUp("heart", confirm);
   };
   const again = { artist: openArtist, work: openWork, heart };
 

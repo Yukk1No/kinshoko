@@ -31,7 +31,7 @@ export function usePalette(libraryId: string, imageId: string): PaletteColor[] |
         colors = readPalette(image);
         remember(address, colors);
       } catch {
-        // 画布读不了像素：没有色卡，其余内容照常。
+        // 忽略失败：画布读不了像素时没有色卡，其余内容照常。
       }
       setRead({ address, colors });
     };

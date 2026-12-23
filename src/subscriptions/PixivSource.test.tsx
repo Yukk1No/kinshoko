@@ -21,16 +21,22 @@ function Visited() {
   return <output>{visit ? `${visit.artist.name}/${visit.work?.id ?? "没有作品"}` : "没有去"}</output>;
 }
 
-type Page = { status?: SubscriptionStatus | null; safe?: boolean; imageId?: string; sources?: WorkspaceSource[] };
+type Page = {
+  status?: SubscriptionStatus | null;
+  safe?: boolean;
+  imageId?: string;
+  ready?: boolean;
+  sources?: WorkspaceSource[];
+};
 const settings = vi.fn();
 
 function Harness({ page }: { page: Page }) {
-  const { status: now = status(), safe = false, imageId = "img", sources } = page;
+  const { status: now = status(), safe = false, imageId = "img", ready = true, sources } = page;
   return (
     <ArtistJump section="browse" generation={0} navigate={navigate} onOpenSettings={settings} safe={safe} status={now}>
       <ArtistOrigin value={{ cardId: "c", viewKey: "v", current: () => true, sources }}>
         <div>
-          <PixivSource key={imageId} libraryId="L1" imageId={imageId} expectedWorkId="42" url={URL} ready />
+          <PixivSource key={imageId} libraryId="L1" imageId={imageId} expectedWorkId="42" url={URL} ready={ready} />
         </div>
       </ArtistOrigin>
       <Visited />
@@ -117,6 +123,46 @@ describe("什么时候联网", () => {
     fireEvent.click(heart());
     fireEvent.click(await screen.findByRole("button", { name: "在 pixiv 公开收藏" }));
     await screen.findByText(/无法.*收藏.*无法连接 pixiv/);
+    expect(filled()).toBe(false);
+  });
+
+  it("详情正在重读时，填实的心形也点不动", async () => {
+    const { fake, show } = start(work("42", { bookmarked: true }));
+    fireEvent.click(heart());
+    await waitFor(() => expect(filled()).toBe(true));
+    show({ ready: false });
+    fireEvent.click(heart());
+    await act(async () => {});
+    expect(filled()).toBe(true);
+    expect(fake.calls("subscription_set_bookmark")).toHaveLength(0);
+  });
+
+  it("换图前查的结果晚到，不盖掉后来写成的收藏", async () => {
+    const reads: ((found: PixivWork) => void)[] = [];
+    const { fake, show } = start(() => new Promise((done) => reads.push(done)));
+    fireEvent.click(heart());
+    show({ imageId: "other" });
+    fireEvent.click(heart());
+    await act(async () => reads[1](work("42")));
+    fireEvent.click(await screen.findByRole("button", { name: "在 pixiv 公开收藏" }));
+    await waitFor(() => expect(filled()).toBe(true));
+    await act(async () => reads[0](work("42")));
+    show({});
+    expect(filled()).toBe(true);
+    expect(fake.calls("subscription_work")).toHaveLength(2);
+  });
+
+  it("查作品的途中取消了收藏，晚到的旧状态不把心形填回去", async () => {
+    const { fake, show } = start(work("42", { bookmarked: true }));
+    fireEvent.click(heart());
+    await waitFor(() => expect(filled()).toBe(true));
+    let finish!: (found: PixivWork) => void;
+    fake.on("subscription_work", () => new Promise<PixivWork>((done) => (finish = done)));
+    fireEvent.click(workButton());
+    fireEvent.click(heart());
+    await screen.findByText("已取消 pixiv 收藏");
+    await act(async () => finish(work("42", { bookmarked: true })));
+    show({ imageId: "other" });
     expect(filled()).toBe(false);
   });
 

@@ -34,6 +34,7 @@
 /* 尺寸与色卡是一组，紧跟在名字下面。 */
 .insp-look {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 4px;
   margin-top: -18px;
 }
@@ -123,20 +124,26 @@
   outline: var(--focus-ring);
   outline-offset: var(--focus-inset);
 }
-/* 面板拖窄时，悬停的读数和尺寸仍排在一行：先收间距，再让出近似比例，最后让出占比。 */
+/* 面板拖窄时，悬停的读数和尺寸仍排在一行：先收间距，再让出近似比例，然后是占比；边长上万的尺寸更早让，
+   最窄时整个让给色值。 */
 @container insp-selection (width < 260px) {
   .insp-size,
   .insp-reading {
     gap: 5px;
   }
-}
-@container insp-selection (width < 230px) {
-  .insp-size:has(b) > .insp-ratio {
+  .insp-size[data-long]:has(b) > .insp-ratio {
     display: none;
   }
 }
-@container insp-selection (width < 190px) {
-  .insp-reading > b + span {
+@container insp-selection (width < 230px) {
+  .insp-size:has(b) > .insp-ratio,
+  .insp-size[data-long] > .insp-reading > b + span {
+    display: none;
+  }
+}
+@container insp-selection (width < 205px) {
+  .insp-size > .insp-reading > b + span,
+  .insp-size[data-long]:has(b) > .insp-dims {
     display: none;
   }
 }
@@ -152,6 +159,13 @@
 .insp-excluded {
   display: grid;
   gap: 8px;
+}
+/* 全部放出时没有它；量高度时按 `data-fold` 决定，不看 `hidden`。 */
+.insp-more-slot {
+  display: block;
+}
+.insp-fold[data-fold="0"] .insp-more-slot {
+  display: none;
 }
 /* 收着几个：安静的胶囊，和方角的标签分得开。 */
 .insp-more {

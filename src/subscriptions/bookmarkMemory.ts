@@ -1,10 +1,13 @@
-import { createContext, useCallback, useMemo, useState } from "react";
+import { createContext, useCallback, useMemo, useRef, useState } from "react";
 import type { PixivWork } from "../bindings/PixivWork";
 
 type Memory = {
   /** 这次打开程序以来查过或改过的作品，`bookmarked` 是最后知道的样子；没查过时为 null。 */
   recall: (workId: string) => PixivWork | null;
-  remember: (work: PixivWork, bookmarked?: boolean) => void;
+  /** 写成了：`bookmarked` 是现在的样子。 */
+  remember: (work: PixivWork, bookmarked: boolean) => void;
+  /** 开始查之前先取，查到后交给它记下；查的途中写过这件作品时以写的为准，返回这件作品现在的样子。 */
+  beginRead: () => (work: PixivWork) => PixivWork;
 };
 
 /**
@@ -21,12 +24,29 @@ export function useBookmarkMemory(account: string): Memory {
   if (known.account !== account) setKnown({ account, works: new Map() });
   const works = known.account === account ? known.works : null;
   const recall = useCallback((workId: string) => works?.get(workId) ?? null, [works]);
-  const remember = useCallback(
-    (work: PixivWork, bookmarked = work.bookmarked) =>
-      setKnown((now) =>
-        now.account === account ? { account, works: new Map(now.works).set(work.id, { ...work, bookmarked }) } : now,
-      ),
+  const keep = useCallback(
+    (work: PixivWork) =>
+      setKnown((now) => (now.account === account ? { account, works: new Map(now.works).set(work.id, work) } : now)),
     [account],
   );
-  return useMemo(() => ({ recall, remember }), [recall, remember]);
+  // 读和写排成一列：比写入更早发出的读取，回来得再晚也不能盖掉写入的结果。
+  const sequence = useRef(0);
+  const written = useRef(new Map<string, { at: number; bookmarked: boolean }>());
+  const remember = useCallback(
+    (work: PixivWork, bookmarked: boolean) => {
+      written.current.set(work.id, { at: ++sequence.current, bookmarked });
+      keep({ ...work, bookmarked });
+    },
+    [keep],
+  );
+  const beginRead = useCallback(() => {
+    const at = ++sequence.current;
+    return (work: PixivWork) => {
+      const write = written.current.get(work.id);
+      const now = write && write.at > at ? { ...work, bookmarked: write.bookmarked } : work;
+      keep(now);
+      return now;
+    };
+  }, [keep]);
+  return useMemo(() => ({ recall, remember, beginRead }), [recall, remember, beginRead]);
 }

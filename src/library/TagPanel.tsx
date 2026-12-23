@@ -369,11 +369,14 @@ export function TagPanel({
   // 地方不够时整档收起低可信、中可信的标签；分档按画师在设置里定的界线。
   const inBand = (band: string) => general.filter((entry) => chipBand(entry.origins, display) === band).length;
   const [low, mid] = single ? [inBand("low"), inBand("mid")] : [0, 0];
-  const excluded = single && general.length > 0 ? (tags?.rejected.length ?? 0) : 0;
-  const fold = useTagFold(foldBox, foldLevels({ low, mid, excluded }), tags);
+  const excluded = single ? (tags?.rejected.length ?? 0) : 0;
+  const levels = foldLevels({ low, mid, excluded });
+  const fold = useTagFold(foldBox, levels, tags);
   const open = unfolded && fold > 0;
-  const more = fold > 0 && (
-    <li key="more" className="insp-more-slot">
+  // 有得收就一直在页面里，全部放出时藏着：量各档高度时才算得进它自己占的地方。只剩已排除的标签时不在列表里。
+  const Slot = general.length > 0 ? "li" : "div";
+  const more = levels.length > 1 && (
+    <Slot key="more" className="insp-more-slot" hidden={fold === 0}>
       <button
         type="button"
         className="insp-more"
@@ -392,7 +395,7 @@ export function TagPanel({
         </span>
         <ChevronDown size={12} aria-hidden="true" trigger="none" strokeWidth={2} />
       </button>
-    </li>
+    </Slot>
   );
   const heading = (
     <>
@@ -468,9 +471,10 @@ export function TagPanel({
                   <ul className="tag-list k-tag-chips" aria-label={t("panel.active")} aria-busy={stale} inert={stale}>
                     {all.length === 0 && <EmptyState as="li" size="list" title={t("panel.empty")} />}
                     {ordered(general).map((entry) => chip(entry, false))}
-                    {more}
+                    {general.length > 0 && more}
                   </ul>
                 )}
+            {general.length === 0 && more}
             {tags.rejected.length > 0 && (
               <div className="insp-excluded">
                 <p className="k-tags-sub">{t("panel.excluded")}</p>

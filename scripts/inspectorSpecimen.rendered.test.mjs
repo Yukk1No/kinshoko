@@ -14,13 +14,19 @@ import { appStyles, browserAvailable, dumpDom, readProbe } from "./layoutHarness
 
 /** 面板宽（拖得到的最窄是 280，窄窗口里浮起时更窄），内容宽再少 8 px 桌面与两边 16 px。 */
 const WIDTHS = [208, 240, 280, 320];
+/** 平常的图、边长上万的图、来源行写着去不成的原因。 */
+const STATES = [
+  ["ready", [2480, 3508]],
+  ["long", [12480, 13508]],
+  ["problem", [2480, 3508]],
+];
 const origins = (score) => [{ kind: "source", source: "model:pixai", score }];
 const tag = (name, score) => ({
   tag: { id: name, namespace: "general", name, untranslated: false, hasExternal: true },
   origins: origins(score),
 });
 
-function backend() {
+function backend(width, height) {
   fakeBackend.typed({
     catalog_image_tags: {
       image: {
@@ -40,8 +46,8 @@ function backend() {
     image: {
       id: "img",
       originalName: "一个很长很长的文件名，长到一行绝对放不下_p0_master1200.png",
-      width: 12480,
-      height: 13508,
+      width,
+      height,
       folders: [],
       note: { manual: "我写的备注", sources: [{ source: "eagle:lib", text: "来源里的备注" }] },
       deletedAt: null,
@@ -55,13 +61,14 @@ function backend() {
   });
 }
 
-/** 一种语言、来源行在不在说明原因，各取一份标记；色卡正悬停在占比最大的颜色上。 */
-async function markup(lang, login, id) {
+/** 一种语言、一种情形取一份标记；色卡正悬停在占比最大的颜色上。 */
+async function markup(lang, state, [width, height]) {
+  const login = state !== "problem";
   await i18n.changeLanguage(lang);
   const images = stubOffscreenImages(
     pixelsOf([[136, 136, 136], 50], [[138, 7, 90], 20], [[196, 71, 58], 15], [[11, 154, 91], 10], [[16, 200, 220], 5]),
   );
-  backend();
+  backend(width, height);
   const view = render(
     h(
       ArtistJump,
@@ -77,7 +84,7 @@ async function markup(lang, login, id) {
         ArtistOrigin,
         { value: { cardId: "c", viewKey: "v", current: () => true } },
         h(SelectionPanel, {
-          libraryId: id,
+          libraryId: `${lang}-${state}`,
           selected: new Set(["img"]),
           onClear: () => {},
           reloadKey: 0,
@@ -112,14 +119,16 @@ function measure() {
   const lines = (node) => {
     const range = document.createRange();
     range.selectNodeContents(node);
-    return new Set([...range.getClientRects()].map((rect) => Math.round(rect.top))).size;
+    // 同一行里换了字体的字，顶边会差一两个像素。
+    const tops = [...range.getClientRects()].map((rect) => rect.top).sort((a, b) => a - b);
+    return tops.filter((top, i) => i === 0 || top - tops[i - 1] > 6).length;
   };
   return [...document.querySelectorAll(".inspector")].map((panel) => {
     const body = panel.querySelector(".insp-body");
     const edge = body.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(body).paddingRight);
     const beyond = [...body.querySelectorAll(".selection *")]
-      .filter((node) => !node.closest(".insp-stroke > svg, .sr-only") && node.checkVisibility())
-      // 图标按钮的底比图标宽，允许伸出 6 px，图标本身和文字对齐。
+      .filter((node) => !node.closest(".insp-stroke > svg, .sr-only, .k-tag-field") && node.checkVisibility())
+      // 添加标签的框两边各伸出 8 px，让里面的字与标签对齐；图标按钮的底比图标宽，允许伸出 6 px，图标本身和文字对齐。
       .filter((node) => node.getBoundingClientRect().right > edge + (node.matches(".k-icon-btn") ? 6 : 0.5))
       .map((node) => `${node.tagName}.${node.getAttribute("class")}`);
     const row = (selector) => panel.querySelector(selector).getBoundingClientRect().height;
@@ -188,10 +197,7 @@ describe.runIf(browserAvailable())("single image details rendered geometry", () 
   beforeAll(async () => {
     mockConvertFileSrc("windows");
     for (const lang of ["zh-CN", "en"])
-      for (const login of [true, false]) {
-        const state = login ? "ready" : "problem";
-        sheets.push({ lang, state, html: await markup(lang, login, `${lang}-${state}`) });
-      }
+      for (const [state, size] of STATES) sheets.push({ lang, state, html: await markup(lang, state, size) });
     await i18n.changeLanguage("zh-CN");
   }, 60000);
   afterEach(() => vi.restoreAllMocks());
@@ -203,7 +209,7 @@ describe.runIf(browserAvailable())("single image details rendered geometry", () 
       WIDTHS.map((width) => inspector(html, width, lang, state)),
     );
     const measured = await run(panels.join(""), measure);
-    expect(measured).toHaveLength(WIDTHS.length * 4);
+    expect(measured).toHaveLength(WIDTHS.length * STATES.length * 2);
     const broken = measured.filter(
       (one) => one.beyond.length > 0 || one.scrollsSideways || one.dateLines !== 1 || !one.sizeLines || !one.hexShown,
     );

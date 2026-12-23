@@ -1,4 +1,4 @@
-// 标签按面板剩下的高度逐级收起。jsdom 不排版：每个露在外面的标签算 40 高，其余内容算 100，面板高度由用例给。
+// 标签按面板剩下的高度逐级收起。jsdom 不排版：每个露在外面的标签算 40 高，收起按钮算 30，其余内容算 100，面板高度由用例给。
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImageTags } from "../bindings/ImageTags";
@@ -42,7 +42,12 @@ beforeEach(() => {
     return this.matches(".insp-body") ? height : 0;
   });
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
-    return new DOMRect(0, 0, 280, this.matches(".selection") && box() ? 100 + shown() * 40 : 0);
+    return new DOMRect(
+      0,
+      0,
+      280,
+      this.matches(".selection") && box() ? 100 + shown() * 40 + (box().dataset.fold === "0" ? 0 : 30) : 0,
+    );
   });
 });
 afterEach(() => vi.restoreAllMocks());
@@ -61,7 +66,7 @@ async function start(tags: ImageTags, display: TagDisplay = DEFAULT_TAG_DISPLAY)
   );
   await waitFor(() => expect(box()).toBeTruthy());
 }
-const more = () => document.querySelector<HTMLButtonElement>(".insp-more");
+const more = () => document.querySelector<HTMLButtonElement>(".insp-more-slot:not([hidden]) > .insp-more");
 
 describe("按剩下的高度收起标签", () => {
   it("放得下全部放出；矮一些整档收低可信和已排除；再矮连中可信一起收", async () => {
@@ -131,6 +136,16 @@ describe("按剩下的高度收起标签", () => {
     await setHeight(150);
     expect(box().dataset.fold).toBe("1");
     expect(more()!.textContent).toBe("+ 1 个已排除标签");
+  });
+
+  it("标签都被排除时，已排除的也照样收起、展开", async () => {
+    await start(image([], ["眼镜", "帽子", "逆光"]));
+    expect(more()).toBeNull();
+    await setHeight(150);
+    expect(box().dataset.fold).toBe("1");
+    expect(more()!.textContent).toBe("+ 3 个已排除标签");
+    fireEvent.click(more()!);
+    expect(shown()).toBe(3);
   });
 
   it("正在写备注时标签不跳，写完离开再重算", async () => {
