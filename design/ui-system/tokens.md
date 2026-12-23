@@ -48,7 +48,7 @@
 | `--danger-solid` | 确认对话框里的红色实底按钮、缩略图上“移出”小圆盘的悬停 | `#b23a3a` | `#c94a4a` |
 | `--danger-strong`、`--danger-soft` | 安静危险按钮（`.k-btn.is-quiet.is-danger`、`.k-icon-btn.is-danger`）悬停、按下时的字与浅底 | `#8d2525` 配 10% 红 | `#f6a6a6` 配 14% 红 |
 
-- 常驻界面里能撤销的清理（参考组的“移出已关闭”）平时不挂红，用 `--ink-2`；只在悬停、按下时出浅红底深红字。红色实底只留给确认对话框。
+- 常驻界面里能撤销的清理（标签分组里的删除）平时不挂红，用 `--ink-2`；只在悬停、按下时出浅红底深红字。红色实底只留给确认对话框。
 - `--danger-strong` 叠在 `--danger-soft` 上，落在 `bg`、`surface`、`surface-2`、`sunken` 上都过 4.5:1；它不和 `--warn-strong` 共用一个值。`src/styles/tokens.styles.test.ts` 检查这两条。
 
 ## 纸感表面
