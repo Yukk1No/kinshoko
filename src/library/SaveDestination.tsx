@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
 import type { SaveDestination } from "../bindings/SaveDestination";
@@ -54,6 +54,23 @@ const Context = createContext<SaveContext>({
 });
 export const useSaveDestination = () => useContext(Context);
 
+/** 记住一个入口亲手选的：写进后端后同步到共享的记忆。 */
+const remember =
+  <Key extends keyof SaveMemory>(key: Key, write: (value: NonNullable<SaveMemory[Key]>) => Promise<unknown>) =>
+  (value: NonNullable<SaveMemory[Key]>) => {
+    // 忽略失败：写不进时只是下次不记得，不打扰这次保存。
+    void write(value).then(
+      () => acceptSaveMemoryUpdate((memory) => ({ ...memory, [key]: value })),
+      () => {},
+    );
+  };
+const REMEMBER = {
+  rememberImport: remember("importDestination", (value) => rememberImportDestination(value)),
+  rememberPixiv: remember("pixivDestination", (value) => rememberPixivDestination(value)),
+  rememberSubscription: remember("subscriptionDestination", (value) => rememberSubscriptionDestination(value)),
+  rememberNewLibraryParent: remember("newLibraryParent", (parent) => rememberNewLibraryParent(parent)),
+};
+
 export function SaveDestinationProvider({
   safe,
   enabled = true,
@@ -71,46 +88,15 @@ export function SaveDestinationProvider({
   const problem = directories.error ? errorText(directories.error) : null;
   const ready = directories.value !== null && !directories.error;
   const memory = useSaveMemory(enabled).value ?? NOTHING_REMEMBERED;
-  const rememberImport = useCallback((importDestination: SaveDestination) => {
-    // 忽略失败：写不进时只是下次不记得，不打扰这次保存。
-    void rememberImportDestination(importDestination).then(
-      () => acceptSaveMemoryUpdate((value) => ({ ...value, importDestination })),
-      () => {},
-    );
-  }, []);
-  const rememberPixiv = useCallback((pixivDestination: SaveDestination) => {
-    // 忽略失败：写不进时只是下次不记得，不打扰这次保存。
-    void rememberPixivDestination(pixivDestination).then(
-      () => acceptSaveMemoryUpdate((value) => ({ ...value, pixivDestination })),
-      () => {},
-    );
-  }, []);
-  const rememberSubscription = useCallback((subscriptionDestination: SaveDestination) => {
-    // 忽略失败：写不进时只是下次不记得。
-    void rememberSubscriptionDestination(subscriptionDestination).then(
-      () => acceptSaveMemoryUpdate((value) => ({ ...value, subscriptionDestination })),
-      () => {},
-    );
-  }, []);
-  const rememberParent = useCallback((newLibraryParent: string) => {
-    // 忽略失败：写不进时只是下次不记得，不打扰这次保存。
-    void rememberNewLibraryParent(newLibraryParent).then(
-      () => acceptSaveMemoryUpdate((value) => ({ ...value, newLibraryParent })),
-      () => {},
-    );
-  }, []);
   const contextValue = useMemo(
     () => ({
       providers,
       problem,
       ready,
       memory,
-      rememberImport,
-      rememberPixiv,
-      rememberSubscription,
-      rememberNewLibraryParent: rememberParent,
+      ...REMEMBER,
     }),
-    [providers, problem, ready, memory, rememberImport, rememberPixiv, rememberSubscription, rememberParent],
+    [providers, problem, ready, memory],
   );
   return <Context value={contextValue}>{children}</Context>;
 }

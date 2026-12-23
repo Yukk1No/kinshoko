@@ -6,7 +6,7 @@ import type { LegacyNameGroup } from "../bindings/LegacyNameGroup";
 import type { LegacyNameMigrationWorkspace } from "../bindings/LegacyNameMigrationWorkspace";
 import type { LegacyNameResolution } from "../bindings/LegacyNameResolution";
 import { describeCommandError, errorText } from "../ipc/commandError";
-import { confirmLegacyNames, onSafeModeSetting, planLegacyNames } from "../ipc";
+import { confirmLegacyNames, planLegacyNames } from "../ipc";
 import { languageName } from "../tags/languages";
 import { ChoiceGroup } from "../ui/ChoiceGroup";
 import { DialogSwap } from "../ui/DialogHeight";
@@ -17,6 +17,7 @@ import { Tip } from "../ui/Tip";
 
 import { acceptLegacyNamesPlan, invalidateTagCatalog, useLegacyNamesPreview } from "../state/tagCatalog";
 import { EmptyState } from "../ui/EmptyState";
+import { useLensAction } from "./useLensAction";
 
 export { LegacyNameEntry, LegacyNameMigrationNotice } from "./LegacyNameNotice";
 const PREVIEW_PAGE = 20;
@@ -45,55 +46,36 @@ function useLegacyNames(active: boolean) {
   const [page, setPage] = useState(0);
   const [previewPage, setPreviewPage] = useState(0);
   // 读取可以随时丢下；写入期间不能离开，也不能再写一次。
-  const [phase, setPhase] = useState<"idle" | "reading" | "writing">("idle");
-  const busy = phase !== "idle";
-  const [error, setError] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState(false);
   const [saved, setSaved] = useState(false);
-  const generation = useRef(0);
-  function reset() {
-    generation.current++;
+  const { busy, error, setError, run: act, discard } = useLensAction(clear);
+  function clear() {
     setView(null);
     setSelected({});
     setPage(0);
-    setError(null);
     setSaved(false);
-    setPhase("idle");
   }
-  // biome-ignore lint/correctness/useExhaustiveDependencies(reset): 监听只装一次；reset 每次渲染都是新函数，只调 setState 与 ref
-  useEffect(() => {
-    const stop = onSafeModeSetting(() => reset());
-    return () => {
-      generation.current++;
-      // 忽略失败：收尾时取消监听；之后的事件不再处理。
-      void stop.then((unlisten) => unlisten()).catch(() => {});
-    };
-  }, []);
-  async function run(action: () => Promise<LegacyNameMigrationWorkspace>, confirming = false) {
-    const request = ++generation.current;
-    setPhase(confirming ? "writing" : "reading");
-    setError(null);
+  function run(action: () => Promise<LegacyNameMigrationWorkspace>, confirms = false) {
+    setConfirming(confirms);
     setSaved(false);
-    try {
-      const next = await action();
-      if (request !== generation.current) return;
+    void act(action, (next) => {
       setView(next);
-      setSaved(confirming);
+      setSaved(confirms);
       setSelected({});
       setPage(0);
-      if (confirming) {
+      if (confirms) {
         acceptLegacyNamesPlan(next);
         invalidateTagCatalog();
       }
-    } catch (reason) {
-      if (request === generation.current) setError(errorText(reason));
-    } finally {
-      if (request === generation.current) setPhase("idle");
-    }
+    });
   }
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在打开或关上时读取或清空；run 与 reset 每次渲染都是新函数
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在打开或关上时读取或清空；这些函数每次渲染都是新的
   useEffect(() => {
-    if (active) void run(planLegacyNames);
-    else reset();
+    if (active) run(planLegacyNames);
+    else {
+      discard();
+      clear();
+    }
   }, [active]);
 
   const groups = view?.plan.groups ?? [];
@@ -120,7 +102,7 @@ function useLegacyNames(active: boolean) {
   }, [view, selected]);
   useEffect(() => {
     if (previewResult.error !== null) setError(errorText(previewResult.error));
-  }, [previewResult.error]);
+  }, [previewResult.error, setError]);
   const bulk = groups.filter((entry) => followsDefaultInBulk(entry, selected));
   const firstUnchosen = (from: Record<string, string>) => groups.findIndex((entry) => !from[key(entry)]);
   function bulkFollow() {
@@ -141,7 +123,7 @@ function useLegacyNames(active: boolean) {
   }
 
   const confirm = () => {
-    if (view && validPreview) void run(() => confirmLegacyNames(view.plan.revision, decisions), true);
+    if (view && validPreview) run(() => confirmLegacyNames(view.plan.revision, decisions), true);
   };
   return {
     view,
@@ -163,7 +145,7 @@ function useLegacyNames(active: boolean) {
     setPreviewPage,
     confirm,
     busy,
-    writing: phase === "writing",
+    writing: busy && confirming,
     error,
     saved,
   };

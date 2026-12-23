@@ -34,10 +34,9 @@ const HANDWRITTEN_GUARD_ALLOWLIST: Record<string, string> = {
   "library/EagleTagStep.tsx": "一次交互只读一次",
   "wall/WallMenu.tsx": "一次交互只读一次（三处菜单读取）",
   "workspace/useReferenceRequest.ts": "一次交互只读一次",
-  "library/CreateLibrary.tsx": "一次交互只读一次（live）",
   "library/useImportRecovery.ts": "一次交互只读一次",
   "library/ShareExportDialog.tsx": "一次交互只读一次（导出预览）",
-  "library/ShareImportDialog.tsx": "一次交互只读一次（分享包预览与图片目录）",
+  "library/ShareImportDialog.tsx": "一次交互只读一次（分享包预览）",
   // C. 非后端状态
   "ui/WinCtrls.tsx": "非后端状态：窗口是否最大化",
   "pixiv/pixivViewerSource.tsx": "非后端状态：图片尺寸",

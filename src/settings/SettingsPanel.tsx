@@ -47,7 +47,6 @@ const TAG_VIEWS: TagView[] = ["names", "groups", "approx", "mapping", "appearanc
 
 type Props = {
   onRestored?: () => void;
-  /** 打开的资料库；自动标签分页从它开始跟随后端的可写资料库。个人规则不依赖它。 */
   /** 本设备登记了资料库（设置 › 打标的状态行）。 */
   hasLibrary?: boolean;
   /** 主窗口持有的设置提交模型（#321）：关掉再打开设置也共用一个队列。没有时设置页自己建一个。 */

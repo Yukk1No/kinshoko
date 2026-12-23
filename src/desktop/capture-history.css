@@ -266,7 +266,7 @@
   background: var(--card);
 }
 
-/* ---- 空态（#151 方案 A2）：远山画卷框出一隅，标题、说明、“框选屏幕”与快捷键一行；读不出来时是原因与重试 ---- */
+/* ---- 空态（#151 方案 A2）：远山画卷框出一隅，标题、说明、“框选屏幕”与快捷键一行 ---- */
 
 /* 占满纸面余下的高度。上下两段空隙按 1:2 分，负外边距抵掉它们与内容之间的 gap，整块落在纸高约 44.7%；
    矮窗时空隙收到 0，不出滚动条。 */
@@ -294,20 +294,6 @@
 .capture-empty::after {
   flex-grow: 2;
   margin-top: -16px;
-}
-
-/* 第一次就读不出来：不居中，原因与重试贴在纸顶左对齐，边距同画廊。 */
-.capture-empty.is-error {
-  flex: none;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 4px 10px 16px;
-  text-align: left;
-}
-
-.capture-empty.is-error::before,
-.capture-empty.is-error::after {
-  content: none;
 }
 
 .capture-empty-art {
@@ -508,10 +494,6 @@
   .capture-empty-btn {
     width: 100%;
     min-width: 0;
-  }
-
-  .capture-empty.is-error {
-    padding: 4px 8px 16px;
   }
 
   .capture-tile {

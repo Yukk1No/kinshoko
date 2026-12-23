@@ -22,11 +22,16 @@ const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.tsx"], {
 });
 
 it("路径槽内只用无框轻按钮，内圆角扣掉四周间隙", () => {
-  for (const source of [create, restore]) {
-    const slots = [...source.matchAll(/<div className=\{.create-library-path[^>]*>([\s\S]*?)<\/div>/g)];
-    expect(slots.length).toBeGreaterThan(0);
-    for (const [, slot] of slots) expect(slot).toMatch(/<button[^>]*className="[^"]*\bis-quiet\b/);
-  }
+  const slots = Object.entries(sources).flatMap(([path, source]) =>
+    [...source.matchAll(/<div className=\{.create-library-path[^>]*>([\s\S]*?)<\/div>/g)].map(([, slot]) => ({
+      path,
+      slot,
+    })),
+  );
+  // 路径槽只在 FolderField 里画，新建、移动、导入与恢复都用它。
+  expect(slots.map(({ path }) => path)).toEqual(["../library/FolderField.tsx"]);
+  for (const { slot } of slots) expect(slot).toMatch(/<button[^>]*className="[^"]*\bis-quiet\b/);
+  for (const source of [create, restore]) expect(source).toMatch(/<FolderField\b/);
   expect(cssRule(ui, ".k-btn.is-quiet")["--k-lift"]).toBe("none");
   expect(cssRule(welcome, ".create-library-path > .k-btn")["border-radius"]).toBe(
     "calc(var(--path-radius) - var(--path-gap))",
