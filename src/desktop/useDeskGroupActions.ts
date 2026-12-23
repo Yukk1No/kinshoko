@@ -17,27 +17,24 @@ import {
 import type { PruneUndoToken } from "../ipc/groups";
 import { errorText } from "../ipc/commandError";
 import { useToast } from "../ui/Toast";
-import type { TileRegion } from "./ActiveDeskCard";
+import { GROUP_ROW } from "./DeskGroupList";
 import { firstOf, type FocusPick } from "./deskFocus";
-import { isClosed, type Entry } from "./DeskGroupMembers";
+import { isClosed, type Entry, type TileRegion } from "./groupMembers";
 import { groupLabel } from "./groupLabel";
 
 // 焦点回退的落点（deskFocus.ts）。
-export const CARD = ".desk-active-card";
-const CARD_TILES = (region: TileRegion) => `${CARD} [data-region="${region}"] .desk-group-tile-body`;
-export const CARD_HEAD = `${CARD} .desk-card-head button`;
-export const FIRST_ROW = ".desk-groups-list .desk-group-head";
-const IMPORT = ".side-foot button";
+const TILES = (region: TileRegion) => `[data-region="${region}"] .desk-plate-body`;
+/** 页标题（换组的入口）。桌面空着时没有它，落到名单第一行；名单也空着时落到底边的“导入参考组包”。 */
+export const TITLE = ".desk-title";
+export const HOME: readonly string[] = [`.desk-group-list.is-home button${GROUP_ROW}`, ".side-foot button"];
 const lastOf =
   (selector: string): FocusPick =>
   (root) => {
     const all = root.querySelectorAll<HTMLElement>(selector);
     return all[all.length - 1] ?? null;
   };
-const tilesOf = (region: TileRegion) => (root: HTMLElement) => [
-  ...root.querySelectorAll<HTMLElement>(CARD_TILES(region)),
-];
-const memberOf = (el: HTMLElement) => el.closest<HTMLElement>(".desk-group-tile")?.dataset.member;
+const tilesOf = (region: TileRegion) => (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>(TILES(region))];
+const memberOf = (el: HTMLElement) => el.closest<HTMLElement>(".desk-plate")?.dataset.member;
 const either =
   (...picks: FocusPick[]): FocusPick =>
   (root) => {
@@ -48,12 +45,12 @@ const either =
     return null;
   };
 
-/** 撤销记录各只有最近一次那份：移出（一张或已关闭的）共用一份，移到新参考组一份。 */
+/** 撤销记录各只有最近一次那份：移出（一张或不在桌面上的）共用一份，移到新参考组一份。 */
 type UndoSlot = "prune" | "split";
 
 /**
- * 参考组侧栏里会改参考组、做完给提示的操作（全部钉上、移出已关闭、移出一张、移到新参考组、删除）：
- * 调命令、给带“撤销”的轻提示、按钮随操作卸载时把焦点放回卡片里（`focusAfter`，见 deskFocus.ts）。
+ * 参考组侧栏里会改参考组、做完给提示的操作（全部钉上、移出不在桌面上的、移出一张、移到新参考组、删除）：
+ * 调命令、给带“撤销”的轻提示、按钮随操作卸载时把焦点放回这一页里（`focusAfter`，见 deskFocus.ts）。
  */
 export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focusAfter: (pick: FocusPick) => void) {
   const { t } = useTranslation("desktop");
@@ -109,7 +106,7 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
 
   const repinAll = (groupId: string) =>
     once(async () => {
-      focusAfter(either(firstOf(CARD_TILES("pinned")), firstOf(CARD_HEAD)));
+      focusAfter(either(firstOf(TILES("pinned")), firstOf(TITLE)));
       try {
         const { failed } = await repinAllGroupMembers(groupId);
         if (failed > 0) toast.error(t("deskPanel.repinFailed", { count: failed }));
@@ -120,7 +117,7 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
 
   const prune = (groupId: string, captures: number) =>
     once(async () => {
-      focusAfter(either(lastOf(CARD_TILES("pinned")), firstOf(CARD_HEAD, FIRST_ROW, IMPORT)));
+      focusAfter(either(lastOf(TILES("pinned")), firstOf(TITLE, ...HOME)));
       try {
         const { count, token } = await pruneUnpinnedMembers(groupId);
         if (count > 0 && token) {
@@ -138,12 +135,12 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
   const removeMember = async (groupId: string, entry: Entry, region: TileRegion) => {
     const tiles = tilesOf(region);
     const at = tiles(paneRef.current ?? document.body).findIndex((el) => memberOf(el) === entry.member.id);
-    // 同一区的下一张（卸载后它占了这个位置）、上一张；这一区空了到另一区、卡片标题行；参考组随之消失时到列表。
+    // 同一块的下一张（卸载后它占了这个位置）、上一张；这一块空了到另一块、页标题；参考组随之消失时到名单。
     focusAfter(
       either(
         (root) => tiles(root)[Math.max(0, at)] ?? tiles(root)[at - 1] ?? null,
-        lastOf(CARD_TILES(region === "pinned" ? "closed" : "pinned")),
-        firstOf(CARD_HEAD, FIRST_ROW, IMPORT),
+        lastOf(TILES(region === "pinned" ? "closed" : "pinned")),
+        firstOf(TITLE, ...HOME),
       ),
     );
     try {
@@ -163,8 +160,8 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
   };
 
   /**
-   * 显示一张：已关闭的那张钉出来后，它原来那格卸载。焦点到已关闭的下一张、上一张；没有了或折着时到钉着那区的
-   * 同一张；都没有时到钉着的第一张、卡片标题行、列表。
+   * 显示一张：不在桌面上的那张钉出来后，它原来那格卸载。焦点到托盘里的下一张、上一张；托盘空了到桌面上那块的
+   * 同一张；都没有时到桌面上的第一张、页标题、名单。
    */
   const showMember = async (groupId: string, entry: Entry) => {
     if (isClosed(entry)) {
@@ -174,7 +171,7 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
         either(
           (root) => (at < 0 ? null : (closed(root)[at] ?? closed(root)[at - 1] ?? null)),
           (root) => tilesOf("pinned")(root).find((el) => memberOf(el) === entry.member.id) ?? null,
-          firstOf(CARD_TILES("pinned"), CARD_HEAD, FIRST_ROW),
+          firstOf(TILES("pinned"), TITLE, ...HOME),
         ),
       );
     }
@@ -186,7 +183,8 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
   };
 
   const split = async (day: string) => {
-    focusAfter(either(firstOf(CARD_TILES("pinned"), CARD_TILES("closed")), firstOf(CARD_HEAD)));
+    // 换到新的那组：落在它的页标题上，读屏先报出是哪一组。
+    focusAfter(firstOf(TITLE));
     try {
       const done = await splitOffReferenceGroup(day);
       if (!done) return;

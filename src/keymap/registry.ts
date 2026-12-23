@@ -361,6 +361,14 @@ export const KEYMAP_ENTRIES = [
     bindings: [key("ArrowDown", { shift: "any" })],
   },
 
+  // 参考组侧栏的“按天分开”：焦点在侧栏里时才响应（DeskGroupsPanel）。
+  {
+    scope: "groups",
+    action: "groups.back",
+    labelKey: "desktop:deskPanel.back",
+    bindings: [key("Escape")],
+  },
+
   // 详情里的备注框。
   {
     scope: "inspector",

@@ -8,7 +8,7 @@ import type { BrowserCard } from "./Wall";
 import { pickerNames, pickValue } from "../test/picker";
 import type { BrowseScope } from "../bindings/BrowseScope";
 
-// 没有名称的参考组写新建时间，跨年后会带上年份：日期固定在参考组新建后两天的正午。
+// 没有名称的参考组写“未命名”加新建时间，跨年后会带上年份：日期固定在参考组新建后两天的正午。
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 20, 12) });
 });
@@ -241,8 +241,8 @@ it("子菜单：内容分级与加入参考组", async () => {
   cleanup();
   const again = show({ kind: "cards", cards: [one], point });
   fireEvent.click(screen.getByRole("menuitem", { name: "加入参考组" }));
-  // 没有名称的参考组写新建时间，与侧栏相同。
-  expect(await screen.findByRole("menuitem", { name: /^11月18日/ })).toBeTruthy();
+  // 没有名称的参考组写“未命名”加新建时间，几个未命名的分得清。
+  expect(await screen.findByRole("menuitem", { name: /^未命名 11月18日/ })).toBeTruthy();
   // 同一层里图标全员齐配：“新参考组”与各组都带。
   const level = screen.getByRole("menuitem", { name: "新参考组" }).closest<HTMLElement>("[role=menu]")!;
   const rows = levelRows(level);

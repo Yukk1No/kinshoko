@@ -1,13 +1,13 @@
 import { useTranslation } from "react-i18next";
-import { Copy, Eraser, Package, PencilLine, Star, StarOff, Trash } from "kubai-icons-react/line";
+import { CalendarDays, Copy, Eraser, Package, PencilLine, Star, StarOff, Trash } from "kubai-icons-react/line";
 import { MenuItem, MenuSeparator } from "../ui/Menu";
 
 /** 菜单行里与 13 px 字并排的图标（design/ui-system/icons.md）。 */
 const ICON = { size: 14, strokeWidth: 1.75, trigger: "parent" } as const;
 
 /**
- * 参考组卡片的菜单项（#592）：“⋯”与卡片的右键菜单是同一组（设计系统“图库标题的 ⋯”一行）。
- * 读不懂的参考组只能删除；危险项置底、红字。
+ * 一组参考组的菜单项（#592）：页标题下面的“⋯”、名单里一行的“⋯”与右键菜单是同一组。“按天分开”与
+ * “移出不在桌面上的”只在桌面上那组；读不懂的参考组只能删除；危险项置底、红字。
  */
 export function DeskGroupMenuItems({
   usable,
@@ -17,6 +17,7 @@ export function DeskGroupMenuItems({
   onRename,
   onFavorite,
   onCopy,
+  onDays,
   onPrune,
   onExport,
   onDelete,
@@ -28,6 +29,8 @@ export function DeskGroupMenuItems({
   onRename: () => void;
   onFavorite: (favorite: boolean) => void;
   onCopy: () => void;
+  /** 跨多天的组才有“按天分开”；只有一天时不给。 */
+  onDays: (() => void) | undefined;
   onPrune: () => void;
   onExport: () => void;
   onDelete: () => void;
@@ -46,8 +49,13 @@ export function DeskGroupMenuItems({
           <MenuItem icon={<Copy {...ICON} />} onClick={onCopy}>
             {t("deskPanel.copy")}
           </MenuItem>
+          {onDays && (
+            <MenuItem icon={<CalendarDays {...ICON} />} onClick={onDays}>
+              {t("deskPanel.byDay")}
+            </MenuItem>
+          )}
           {onDesk && (
-            // 菜单里用橡皮，和下面删除整组的垃圾桶分开；卡片上的按钮同一动作用垃圾桶。
+            // 用橡皮，和下面删除整组的垃圾桶分开。
             <MenuItem icon={<Eraser {...ICON} />} disabled={!canPrune} onClick={onPrune}>
               {t("deskPanel.prune")}
             </MenuItem>

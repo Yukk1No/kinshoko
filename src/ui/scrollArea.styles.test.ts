@@ -30,7 +30,8 @@ const VIEWPORTS = new Set([
   "../pixiv/pixiv.css: .pw-results",
   "../pixiv/artist-directory.css: .pw-dir-index",
   "../desktop/capture-history.css: .capture-history",
-  "../desktop/desk-groups.css: .desk-card-body",
+  "../desktop/desk-groups.css: .desk-scroll",
+  "../desktop/desk-groups.css: .desk-switcher-list",
   "../fidelity/fidelity-gate.css: .gate",
 ]);
 // 会滚的 textarea 不写 overflow，样式扫描看不到：用到 <textarea 的文件要套 ScrollArea，不会滚的写明理由。

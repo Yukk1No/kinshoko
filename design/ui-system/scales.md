@@ -235,7 +235,7 @@
   - `src/shell/sidebar-base.css` 早于 `src/ui/row.css`，`src/shell/sidebar.css` 排在 `src/shell/frame.css`、`topbar.css` 之后：侧栏的行也带 `.k-row`，前者要让 `.k-row` 盖过，后者要盖过共用类。
 - `:focus-visible` 的全局默认在 `ui` 层；`feature` 层的局部焦点例外能按层覆盖它，例外仍只准写令牌、`0` 或 `none`，`src/styles/focus.styles.test.ts` 会挡住。
 - 新规则写进组件旁边的样式表，不往 `src/styles/` 里加；新样式表同时写进用到它的样式入口与 `src/styles/layers.styles.test.ts` 的归层表。只给辅助窗口用的样式表（如 `src/desktop/capture.css`）不进主窗口入口，在归层表的 `NOT_IN_MAIN` 里写明理由。
-- 卡片、侧栏里的块随自己的宽度换列数或把文字按钮收成图标时，用容器查询（`container-type: inline-size` 加 `@container`），不按窗口宽度写媒体查询；断点写在那块的样式表里并说明按什么宽度算。例：参考组活动卡片（`src/desktop/desk-groups.css`）。
+- 卡片、侧栏里的块随自己的宽度换列数或把文字按钮收成图标时，用容器查询（`container-type: inline-size` 加 `@container`），不按窗口宽度写媒体查询；断点写在那块的样式表里并说明按什么宽度算。要按宽度算出每张图的位置时，用 `ResizeObserver` 量容器（参考组页的图，`src/desktop/MemberPlates.tsx`）。
 
 ### 挡住回退的测试
 

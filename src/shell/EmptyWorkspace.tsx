@@ -7,7 +7,7 @@ import { useNoticeAnchor } from "../wall/WallFloats";
 import { FolderOpen, PanelLeftClose } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { CaptureHistoryPanel } from "../desktop/CaptureHistoryPanel";
-import { DeskNewGroupButton, ReferenceGroups } from "../desktop/DeskGroupsPanel";
+import { ReferenceGroups } from "../desktop/DeskGroupsPanel";
 import { CreateLibrary } from "../library/CreateLibrary";
 import { LibraryPicker } from "../library/LibraryPicker";
 import type { LibraryInfo } from "../bindings/LibraryInfo";
@@ -60,6 +60,19 @@ export function EmptyWorkspace({
   // 换电脑后第一步常是把备份文件拖进来。
   usePackageDrop(opened && !createPage, (error) => toast.error(errorText(error)));
   const tagging = useTaggingButtonShown().solo;
+  const collapse = (
+    <Tip label={t("emptyPane.collapse")} keys="Ctrl+B">
+      <button
+        type="button"
+        className="k-icon-btn"
+        aria-label={t("emptyPane.collapse")}
+        data-kubai-trigger
+        onClick={() => setPaneOpen(false)}
+      >
+        <PanelLeftClose size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+      </button>
+    </Tip>
+  );
   return (
     <SheetDesk ref={setAppBody}>
       {!hasProviders && section !== "browse" && (
@@ -67,25 +80,16 @@ export function EmptyWorkspace({
           hidden={!paneOpen}
           aria-label={section === "groups" ? t("emptyPane.groups") : t("emptyPane.capturesLabel")}
         >
-          <header className="pane-head" data-tauri-drag-region>
-            <h2 className="k-title">{section === "groups" ? t("emptyPane.groups") : t("emptyPane.captures")}</h2>
-            {section === "groups" && <DeskNewGroupButton />}
-            <Tip label={t("emptyPane.collapse")} keys="Ctrl+B">
-              <button
-                type="button"
-                className="k-icon-btn"
-                aria-label={t("emptyPane.collapse")}
-                data-kubai-trigger
-                onClick={() => setPaneOpen(false)}
-              >
-                <PanelLeftClose size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
-              </button>
-            </Tip>
-          </header>
           {section === "groups" ? (
-            <ReferenceGroups />
+            <ReferenceGroups collapse={collapse} />
           ) : (
-            <CaptureHistoryPanel request={captureRequest} onRequestHandled={collectionHandled} preview={preview} />
+            <>
+              <header className="pane-head" data-tauri-drag-region>
+                <h2 className="k-title">{t("emptyPane.captures")}</h2>
+                {collapse}
+              </header>
+              <CaptureHistoryPanel request={captureRequest} onRequestHandled={collectionHandled} preview={preview} />
+            </>
           )}
         </SideSheet>
       )}

@@ -133,7 +133,7 @@
 .k-btn.is-quiet.is-warn:active:not(:disabled) {
   color: var(--warn-strong);
 }
-/* 安静危险：常驻界面里能撤销的清理（如“移出已关闭”）。平时同无底按钮，不挂红；悬停、按下才出浅红底深红字。 */
+/* 安静危险：常驻界面里能撤销的清理（如标签分组里的删除）。平时同无底按钮，不挂红；悬停、按下才出浅红底深红字。 */
 .k-btn.is-quiet.is-danger {
   --k-face: transparent;
   --k-face-hover: var(--danger-soft);

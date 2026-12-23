@@ -72,10 +72,10 @@ describe("从备份文件恢复", () => {
     expect(screen.getByRole<HTMLButtonElement>("button", { name: "恢复" }).disabled).toBe(false);
   });
 
-  it("用新建时间标注没有名称的参考组", async () => {
+  it("没有名称的参考组写“未命名”加新建时间", async () => {
     fakeBackend.typed({ plan_restore_names: planNames() });
     render(<BackupFileRestore view={unnamedView} onClose={vi.fn()} />);
-    expect(await screen.findByRole("checkbox", { name: formatMoment(createdAt) })).toBeTruthy();
+    expect(await screen.findByRole("checkbox", { name: `未命名 ${formatMoment(createdAt)}` })).toBeTruthy();
   });
 
   it("恢复结果写出没有名称的参考组，而不是无", async () => {
@@ -97,7 +97,7 @@ describe("从备份文件恢复", () => {
       groups: [unnamed.id],
       names: {},
     });
-    expect(await screen.findByText(`恢复出的图库：无；参考组：${formatMoment(createdAt)}`)).toBeTruthy();
+    expect(await screen.findByText(`恢复出的图库：无；参考组：未命名 ${formatMoment(createdAt)}`)).toBeTruthy();
     expect(screen.getByText("原图 3 张已核对，参考组 1 个已核对一致。")).toBeTruthy();
   });
 

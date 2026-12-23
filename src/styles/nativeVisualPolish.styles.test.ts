@@ -45,12 +45,20 @@ describe("左边线对齐", () => {
     expect(8 + 14 + px(rule(dialogsTasks, ".k-group-new > .k-btn").gap)).toBe(40);
   });
 
-  it("空桌的一句话与活动卡片的内容同一左边", () => {
-    const inline = (value: string | undefined) => px(value?.split(" ").at(-1));
-    // 空状态自带 2，活动卡片再加自己的内边距。
+  it("参考组页的日期、两块的头与图都从 16 起，沙色托盘里的也是", () => {
+    const inline = (value: string | undefined) => px(value?.split(" ")[1]);
+    expect(inline(rule(desk, ".desk-line").padding)).toBe(16);
+    expect(inline(rule(desk, ".desk-stick").padding)).toBe(16);
+    expect(inline(rule(desk, ".desk-sheet").padding)).toBe(16);
+    expect(inline(rule(desk, ".desk-day-plates").margin)).toBe(16);
+    // 托盘自己从 8 起，再空 8。
+    expect(inline(rule(desk, ".desk-tray").margin) + inline(rule(desk, ".desk-tray").padding)).toBe(16);
     expect(
-      inline(rule(desk, ".desk-active-slot.is-empty").padding) + inline(rule(empty, ".k-empty.is-list").padding),
-    ).toBe(px(rule(desk, ".desk-active-slot").padding) + px(rule(desk, ".desk-active-card").padding));
+      inline(rule(desk, ".desk-stick.is-tray").padding) +
+        inline(rule(desk, ".desk-stick.is-tray > .desk-shelf-head").padding),
+    ).toBe(16);
+    // 空状态自带 2。
+    expect(inline(rule(desk, ".desk-page-note").padding) + inline(rule(empty, ".k-empty.is-list").padding)).toBe(16);
   });
 
   it("设置行下方的文字链接不带句子里的那段左空，窄行里也与名称对齐", () => {

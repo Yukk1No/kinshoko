@@ -119,6 +119,12 @@ const SHADOWS: Exemption[] = [
     prop: "box-shadow",
     reason: STACK,
   },
+  {
+    file: "src/desktop/desk-groups.css",
+    scope: ".desk-sheet .desk-picture",
+    prop: "box-shadow",
+    reason: "白纸上的参考图：细边加一道接触投影，颜色取 --sheet-edge 与 --contact（visual-and-motion.md）",
+  },
   { file: "src/ui/ui-dock.css", scope: ".k-key", prop: "box-shadow", reason: "实体键帽的底边线，只用在设置与提示里" },
   {
     file: "src/ui/ui.css",
