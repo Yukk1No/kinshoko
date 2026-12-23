@@ -98,58 +98,101 @@ fn ready(index: usize) -> (usize, Prepared) {
     (index, Prepared::Done(ImportOutcome::EmptyFile, false))
 }
 
+/// Prepared items arriving on a written schedule. Waiting moves this clock instead of passing
+/// time, so how busy the machine is cannot change where a batch ends.
+struct Schedule {
+    start: Instant,
+    now: Instant,
+    arrivals: std::collections::VecDeque<(Duration, usize)>,
+}
+
+impl Schedule {
+    /// `arrivals` holds when each item arrives, counted from the start, and its position.
+    fn new(arrivals: impl IntoIterator<Item = (Duration, usize)>) -> Self {
+        let start = Instant::now();
+        Self {
+            start,
+            now: start,
+            arrivals: arrivals.into_iter().collect(),
+        }
+    }
+
+    fn elapsed(&self) -> Duration {
+        self.now.duration_since(self.start)
+    }
+}
+
+impl PreparedFeed for &mut Schedule {
+    fn now(&self) -> Instant {
+        self.now
+    }
+
+    fn next(&mut self, within: Option<Duration>) -> Option<(usize, Prepared)> {
+        let deadline = within.map(|within| self.now + within);
+        let arrival = self.arrivals.front().map(|(at, _)| self.start + *at);
+        if let Some(at) = arrival
+            && deadline.is_none_or(|deadline| at <= deadline)
+        {
+            self.now = self.now.max(at);
+            return self.arrivals.pop_front().map(|(_, index)| ready(index));
+        }
+        self.now = deadline.unwrap_or(self.now);
+        None
+    }
+}
+
+const fn ms(ms: u64) -> Duration {
+    Duration::from_millis(ms)
+}
+
+const TIMING: BatchTiming = BatchTiming {
+    gap: ms(50),
+    hold: ms(200),
+};
+
 #[test]
 fn a_steady_stream_of_prepared_items_shares_one_batch() {
-    let timing = BatchTiming {
-        gap: Duration::from_millis(300),
-        hold: Duration::from_secs(30),
-    };
-    let (sender, results) = std::sync::mpsc::sync_channel(COMMIT_WINDOW);
-    let feeder = std::thread::spawn(move || {
-        for index in 0..6 {
-            sender.send(ready(index)).unwrap();
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    });
-    let started = Instant::now();
-    let batch = collect_batch(&results, &mut Default::default(), 0, 40, timing);
-    feeder.join().unwrap();
     // The stream outlasts one gap; no pause between two items reaches it.
-    assert!(started.elapsed() > timing.gap);
+    let mut feed = Schedule::new((0..6).map(|index| (ms(20) * index as u32, index)));
+    let batch = collect_batch(&mut feed, &mut Default::default(), 0, 40, TIMING);
     assert_eq!(batch.len(), 6);
+    assert_eq!(feed.elapsed(), ms(100) + TIMING.gap);
 }
 
 #[test]
 fn a_pause_or_the_hold_ends_a_batch() {
-    let paused = BatchTiming {
-        gap: Duration::from_millis(50),
-        hold: Duration::from_secs(30),
+    // The third item arrives just after the pause that ends the batch.
+    let mut feed = Schedule::new([(ms(0), 0), (ms(30), 1), (ms(81), 2)]);
+    let mut waiting = Default::default();
+    let batch = collect_batch(&mut feed, &mut waiting, 0, 40, TIMING);
+    assert_eq!(batch.len(), 2);
+    assert_eq!(feed.elapsed(), ms(80));
+    // It opens the next batch instead.
+    let batch = collect_batch(&mut feed, &mut waiting, 2, 40, TIMING);
+    assert_eq!(batch.len(), 1);
+
+    // Items keep arriving well within the gap; the hold counts from the first one.
+    let mut feed = Schedule::new((0..BATCH_ITEMS).map(|n| (ms(500) + ms(30) * n as u32, n)));
+    let batch = collect_batch(&mut feed, &mut Default::default(), 0, 1000, TIMING);
+    assert_eq!(batch.len(), 7, "arrivals 0, 30, … 180 ms after the first");
+    assert_eq!(feed.elapsed(), ms(500) + TIMING.hold);
+}
+
+/// The feed the import really uses: items come in order of position, and the batch ends once
+/// the workers are gone. The limits are far away, so only the channel can end it.
+#[test]
+fn a_batch_ends_when_the_workers_are_gone() {
+    let timing = BatchTiming {
+        gap: Duration::from_secs(3600),
+        hold: Duration::from_secs(3600),
     };
     let (sender, results) = std::sync::mpsc::sync_channel(COMMIT_WINDOW);
-    sender.send(ready(0)).unwrap();
-    sender.send(ready(1)).unwrap();
-    let batch = collect_batch(&results, &mut Default::default(), 0, 40, paused);
-    assert_eq!(
-        batch.len(),
-        2,
-        "the sender is still open, so only the pause ends it"
-    );
-
-    let held = BatchTiming {
-        gap: Duration::from_secs(30),
-        hold: Duration::from_millis(100),
-    };
-    let feeder = std::thread::spawn(move || {
-        let mut index = 2;
-        while sender.send(ready(index)).is_ok() {
-            index += 1;
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    });
-    let started = Instant::now();
-    let batch = collect_batch(&results, &mut Default::default(), 2, 1000, held);
-    assert!(started.elapsed() < Duration::from_secs(10));
-    assert!(!batch.is_empty() && batch.len() < BATCH_ITEMS);
-    drop(results);
-    feeder.join().unwrap();
+    for index in [1, 0, 3] {
+        sender.send(ready(index)).unwrap();
+    }
+    drop(sender);
+    let mut waiting = Default::default();
+    let batch = collect_batch(&results, &mut waiting, 0, 40, timing);
+    assert_eq!(batch.len(), 2, "item 2 never came");
+    assert_eq!(waiting.into_keys().collect::<Vec<_>>(), [3]);
 }

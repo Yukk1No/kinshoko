@@ -103,7 +103,7 @@ fn tagging_yields_while_a_full_screen_program_is_in_front_and_continues_afterwar
     library.import(ImportSource { paths }).wait();
     let fake = InMemoryTagger::new();
     fake.set_gpu(Some(4_000_000_000));
-    fake.set_delay(Duration::from_millis(100));
+    fake.hold_after(1);
     let server = ModelServer::start();
     let spec = server.publish("gpu", Device::DirectMl, b"model");
     let full_screen = Arc::new(AtomicBool::new(false));
@@ -116,19 +116,19 @@ fn tagging_yields_while_a_full_screen_program_is_in_front_and_continues_afterwar
     let tagging = Tagging::start(Arc::new(vec![library]), Arc::new(fake.clone()), config);
     let input = tagging.begin_input();
     tagging.download();
-    wait_for(&tagging, "开始打标", |s| {
-        matches!(s, TaggingStatus::Running { .. })
+    wait_for(&tagging, "打第二张", |s| {
+        matches!(s, TaggingStatus::Running { done: 1, .. })
     });
 
+    // 手上这张打完才让出，不接着打第三张。
     full_screen.store(true, Ordering::SeqCst);
+    fake.release();
     wait_for(&tagging, "让出", |s| {
         matches!(s, TaggingStatus::YieldedToFullScreen)
     });
     assert_eq!(fake.live_sessions(), 0, "让出时会话结束，显存归还");
-    let done = fake.tagged().len();
-    assert!(done < 4);
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(fake.tagged().len(), done, "让出期间不打标");
+    assert_eq!(fake.tagged().len(), 2, "让出期间不打标");
 
     full_screen.store(false, Ordering::SeqCst);
     wait_for(&tagging, "打完", |s| {
