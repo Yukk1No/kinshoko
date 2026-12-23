@@ -117,6 +117,25 @@ describe("参考组侧栏：换组", () => {
     expect(row(box, "g2").querySelector(".k-seal-lock")).not.toBeNull();
     expect(pane().querySelector('[data-member="m1"] img')).toBeNull();
   });
+
+  it("封面读不出来：几张一起失败、重读后还是失败都只提示一次；刚删掉的组不提示", async () => {
+    await show(lists({ recent: [hair, hands, group("g3", "衣褶"), group("g4", "删掉的")] }));
+    ipc.group.mockImplementation((id) =>
+      id === "g1"
+        ? Promise.resolve(view(id))
+        : Promise.reject(id === "g4" ? { code: "unknownGroup" } : { code: "groupIo", detail: `磁盘忙 ${id}` }),
+    );
+    const dismiss = () => screen.queryAllByRole("button", { name: "知道了", hidden: true });
+    const box = await openSwitcher();
+    expect(dismiss()).toHaveLength(1);
+    expect(screen.getAllByText("无法读写参考组：磁盘忙 g2").length).toBeGreaterThan(0);
+    expect(row(box, "g2").querySelector(".desk-cover.is-blank")).not.toBeNull();
+    await act(async () => {
+      await pushStateChanged(["reference-groups"]);
+    });
+    await flush();
+    expect(dismiss()).toHaveLength(1);
+  });
 });
 
 describe("参考组侧栏：按天分开", () => {

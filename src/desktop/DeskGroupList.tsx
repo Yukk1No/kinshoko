@@ -6,8 +6,8 @@ import type { DeskLists } from "../bindings/DeskLists";
 import type { GroupSummary } from "../bindings/GroupSummary";
 import type { ReferenceGroupView } from "../bindings/ReferenceGroupView";
 import { formatMoment, formatNumber } from "../i18n/format";
-import { describeCommandError } from "../ipc/commandError";
-import { useBackendMirrors } from "../ipc/useBackendMirror";
+import { describeCommandError, isErrorCode } from "../ipc/commandError";
+import { useBackendMirrors, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { deskGroupViewMirror } from "../state/desk";
 import { FluidList, FluidRow } from "../ui/FluidList";
 import { Menu, MenuPopup } from "../ui/Menu";
@@ -27,7 +27,7 @@ export const GROUP_ROW = ".desk-group-head";
 /** 名单交给菜单的两件事：在这一行里改名；这一行要挪走（收藏、取消收藏）或消失（删除）时，把焦点留在名单里。 */
 export type RowActions = { rename: () => void; leaving: () => void };
 
-/** 封面：读回来之前、读不出来时都是一块安静的纸，不转圈，也不另给提示。 */
+/** 封面：读回来之前、读不出来时都是一块安静的纸，不转圈；读不出来由名单统一报一次。 */
 function Cover({ group, view }: { group: GroupSummary; view: ReferenceGroupView | null }) {
   const cover = view ? coverOf(view) : null;
   if (cover?.kind === "picture") {
@@ -58,11 +58,13 @@ export function DeskGroupList({
   lists,
   home = false,
   onPick,
+  onCoverError,
   menuItems,
 }: {
   lists: DeskLists;
   home?: boolean;
   onPick: (group: GroupSummary) => void;
+  onCoverError: (error: unknown) => void;
   menuItems: (group: GroupSummary, row: RowActions) => ReactNode;
 }) {
   const { t } = useTranslation("desktop");
@@ -80,6 +82,15 @@ export function DeskGroupList({
   );
   const covers = useBackendMirrors(deskGroupViewMirror, ids);
   const viewOf = (id: string) => covers[ids.indexOf(id)]?.value ?? null;
+
+  // 错误提示要点掉才收，所以几张封面一起读不出来只报第一份，全好了再重新算。桌面上那组由面板自己报；
+  // 刚删掉的组比名单先重读到时读不到，不算失败。
+  const failed = covers.find(
+    ({ error }, i) => error !== null && ids[i] !== lists.onDesk && !isErrorCode(error, "unknownGroup"),
+  );
+  const [reported, setReported] = useState<{ error: unknown } | null>(null);
+  if (!failed !== !reported) setReported(failed ? { error: failed.error } : null);
+  useMirrorErrorReport(reported ? reported.error : null, onCoverError);
 
   let rowIndex = 0;
   const row = (g: GroupSummary) => {

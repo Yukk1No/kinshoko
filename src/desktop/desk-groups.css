@@ -391,8 +391,9 @@ button.desk-span:hover > svg {
 .desk-scroll.is-home {
   padding: 18px 8px 0;
 }
-.desk-scroll.is-home > .desk-page-note {
-  padding: 0 6px;
+/* 一组都没有时没有名单行的内边距，文字自己让到 16（空状态自带 2）。 */
+.desk-scroll.is-home:has(> .k-empty) {
+  padding-inline: 14px;
 }
 .desk-switcher {
   width: min(264px, var(--available-width));

@@ -235,19 +235,17 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
       <ScrollArea className="desk-scroll-area">
         <div className="desk-scroll is-home">
           {all.length > 0 ? (
-            <DeskGroupList home lists={lists} onPick={pick} menuItems={menuItems} />
+            <DeskGroupList home lists={lists} onPick={pick} onCoverError={reportError} menuItems={menuItems} />
           ) : (
-            <div className="desk-page-note">
-              <EmptyState
-                size="list"
-                title={
-                  <>
-                    <div>{t("groups.empty")}</div>
-                    <div>{t("groups.firstPin")}</div>
-                  </>
-                }
-              />
-            </div>
+            <EmptyState
+              size="list"
+              title={
+                <>
+                  <div>{t("groups.empty")}</div>
+                  <div>{t("groups.firstPin")}</div>
+                </>
+              }
+            />
           )}
         </div>
       </ScrollArea>
@@ -300,6 +298,7 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
               onImport={startImport}
               lists={lists}
               onPick={pick}
+              onCoverError={reportError}
               menuItems={menuItems}
             />
           </h1>
