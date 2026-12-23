@@ -47,7 +47,7 @@ export function writeStoredSort(sort: SortSpec | null): void {
     if (sort === null) localStorage.removeItem(SORT_STORAGE_KEY);
     else localStorage.setItem(SORT_STORAGE_KEY, JSON.stringify(sort));
   } catch {
-    // 隐私模式或存储配额不足时忽略写入失败，当前会话内仍生效。
+    // 忽略失败：隐私模式或存储配额不足时跳过持久化，当前会话内仍生效。
   }
 }
 

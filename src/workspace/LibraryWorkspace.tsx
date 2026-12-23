@@ -100,7 +100,7 @@ export function LibraryWorkspace({
     try {
       localStorage.removeItem(wallAnchorKey(workspaceScope, next));
     } catch {
-      // 忽略存储访问异常。
+      // 忽略失败：存储不可用时跳过清理滚动锚点。
     }
   });
   const { appBody, setAppBody, bodyWidth, host, attach, viewing, viewCrop, openReference, openCrop, preview } =
