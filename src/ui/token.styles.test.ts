@@ -153,9 +153,11 @@ describe("shared tag tokens", () => {
     });
     expect(declarations('.k-token.is-inspector[data-band="low"]')).toMatchObject({
       background: "transparent",
+      color: "var(--ink-2)",
+    });
+    expect(declarations('.k-token.is-inspector[data-band="low"]:not(.is-primary-tag)')).toMatchObject({
       outline: "1px dashed var(--line-2)",
       "outline-offset": "-1px",
-      color: "var(--ink-2)",
     });
     expect(sources["../search/TagGroupPicker.tsx"]).toContain("k-token is-28");
     expect(sources["../search/SearchBox.tsx"]).toContain("is-28");

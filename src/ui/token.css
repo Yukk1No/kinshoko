@@ -249,17 +249,18 @@
 }
 .k-token.is-inspector[data-band="low"] {
   background: transparent;
+  color: var(--ink-2);
+}
+.k-token.is-inspector[data-band="low"]:not(.is-primary-tag) {
   outline: 1px dashed var(--line-2);
   outline-offset: -1px;
-  color: var(--ink-2);
 }
 .k-token.is-inspector[data-band="low"]:focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
 /* 没有底的一级标签不画框：中档、低档在字下画线，虚实同一般标签的框。 */
-.k-token.is-inspector.is-primary-tag:is([data-band="mid"], [data-band="low"]):not(:focus-visible) {
-  outline: 0;
+.k-token.is-inspector.is-primary-tag[data-band="mid"] {
   box-shadow: none;
 }
 .k-token.is-inspector.is-primary-tag:is([data-band="mid"], [data-band="low"]):not(:hover) .tag-name {

@@ -6,6 +6,7 @@ import { backend, clean, library, sent, wallPage, page, tags } from "./App.fixtu
 import { App } from "./App";
 import { panel, shows, start, tile } from "./App.inspector.fixtures";
 import { render } from "@testing-library/react";
+import { pickerNames } from "./test/picker";
 import { chooseValue } from "./test/select";
 
 // 带上位置：jsdom 里不写坐标的点击都落在 (0, 0)，紧接着点别处会被当成在这张图上双击。
@@ -22,6 +23,44 @@ it("选中一张：最上面是这张图，钉住和加入参考组都作用于�
   expect(inside().getByRole("button", { name: "钉住" })).toBeTruthy();
   fireEvent.click(inside().getByRole("button", { name: "加入参考组" }));
   expect(await screen.findByRole("menu")).toBeTruthy();
+});
+
+const groups = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    id: `g${i}`,
+    name: `参考组 ${i}`,
+    memberCount: i,
+    libraryIds: ["L1"],
+    createdAt: 0,
+    updatedAt: 0,
+    problem: null,
+  }));
+
+it("加入参考组：和右键菜单同一份名单，第一项是新参考组", async () => {
+  backend(library, clean, { workspace_browse: () => wallPage(page), reference_groups: () => groups(2) });
+  render(<App />);
+  await waitFor(() => expect(tile("a")).toBeTruthy());
+  fireEvent.click(tile("a"));
+  fireEvent.click(await inside().findByRole("button", { name: "加入参考组" }));
+  await screen.findByRole("menuitem", { name: "参考组 1" });
+  expect(screen.getAllByRole("menuitem").map((item) => item.textContent)).toEqual(["新参考组", "参考组 0", "参考组 1"]);
+});
+
+it("加入参考组：满 8 个改开能查找的浮层，选完焦点回到按钮", async () => {
+  backend(library, clean, { workspace_browse: () => wallPage(page), reference_groups: () => groups(8) });
+  render(<App />);
+  await waitFor(() => expect(tile("a")).toBeTruthy());
+  fireEvent.click(tile("a"));
+  const button = await inside().findByRole("button", { name: "加入参考组" });
+  button.focus();
+  fireEvent.click(button);
+  const search = await screen.findByRole("combobox", { name: "查找参考组" });
+  await waitFor(() => expect(document.activeElement).toBe(search));
+  expect(screen.queryByRole("menu")).toBeNull();
+  const names = await pickerNames(search);
+  expect(names).toHaveLength(9);
+  expect(names[0]).toBe("新参考组");
+  await waitFor(() => expect(document.activeElement).toBe(button));
 });
 
 it("查看器开着时面板不再放一张同样的图", async () => {

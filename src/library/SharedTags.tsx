@@ -4,6 +4,7 @@ import { useTranslation } from "react-i18next";
 import type { SelectionTag } from "../bindings/SelectionTag";
 import type { TagLabel } from "../bindings/TagLabel";
 import { tagName } from "../search/SearchBox";
+import { EmptyState } from "../ui/EmptyState";
 import { Tip } from "../ui/Tip";
 
 /** 选中几张时，每张都有的标签。 */
@@ -26,7 +27,7 @@ export function SharedTags({
           {tallies.map(chip)}
         </ul>
       ) : (
-        <p className="k-description">{empty}</p>
+        <EmptyState size="list" title={empty} />
       )}
     </>
   );
