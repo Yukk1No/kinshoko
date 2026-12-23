@@ -212,6 +212,14 @@ describe("缩放滑块左边的打标图标", () => {
     expect(document.querySelector(".k-tagging-arc")).toBeNull();
   });
 
+  // 底圈和弧同色时，按钮大小下看不出弧，又是一整圈。
+  it("弧停着等比例时底圈不换成强调色，由弧自己明暗；没有弧时才整圈明暗", () => {
+    const busy = '[data-activity="busy"][data-pending]';
+    expect(floats).not.toMatch(/\[data-pending\] \.k-tagging-track\s*[,{]/);
+    expect(cssRule(floats, `${busy} .k-tagging-track:only-child`).stroke).toBe("var(--accent)");
+    expect(cssRule(floats, `${busy} .k-tagging-arc`).animation).toMatch(/^k-tagging-arc-breathe /);
+  });
+
   it("多选收起时右上角是迷你进度环", async () => {
     backend(running(10, 1, 1));
     mount(vi.fn(), true);

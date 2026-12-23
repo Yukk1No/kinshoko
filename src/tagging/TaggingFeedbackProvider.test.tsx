@@ -268,6 +268,59 @@ describe("圆钮的外圈与预计用时（#175）", () => {
     await waitFor(() => expect(arc()).toBe("20 100"));
   });
 
+  it("收图期间按目前已知的总数画弧，新图进来时跟着变短；收完重新数过后才只前进不后退", async () => {
+    // 先来 2 张、打完 1 张：50%。
+    backend(snap(running(1, 1), wave("w", true, 1, 0.5)));
+    mount();
+    await waitFor(() => expect(arc()).toBe("50 100"));
+    expect(button()?.dataset.pending).toBeUndefined();
+    // 总数还会变：悬停只写已完成几张，不写剩余。
+    expect(button()?.getAttribute("aria-label")).toBe("暂停自动标签：正在自动加标签，已完成 1 张");
+    // 又来 98 张：不卡在 50%。
+    await push(snap(running(2, 98), wave("w", true, 2, 0.02)));
+    await waitFor(() => expect(arc()).toBe("2 100"));
+    await push(snap(running(40, 10), wave("w", true, 40, 0.8)));
+    await waitFor(() => expect(arc()).toBe("80 100"));
+    // 收图结束、还没重新数：弧停在原处。
+    await push(snap(running(41, 9), wave("w", false, 41)));
+    await waitFor(() => expect(button()?.dataset.pending).toBe("true"));
+    expect(arc()).toBe("80 100");
+    // 数过之后按最终总数画，收图时画过的更长也不算数；从这里起只前进不后退。
+    await push(snap(running(42, 58), wave("w", false, 42, 0.42)));
+    await waitFor(() => expect(arc()).toBe("42 100"));
+    expect(button()?.dataset.pending).toBeUndefined();
+    await push(snap(running(43, 77), wave("w", false, 43, 0.36)));
+    await waitFor(() => expect(button()?.dataset.pending).toBe("true"));
+    expect(arc()).toBe("42 100");
+  });
+
+  it("空档里开始收图后，下一批按新的总数画，不停在空档前的弧上", async () => {
+    backend(snap(running(9, 1), wave("w", false, 9, 0.9)));
+    mount();
+    await waitFor(() => expect(arc()).toBe("90 100"));
+    await push(snap(idle, wave("w", true, 10)));
+    await waitFor(() => expect(button()?.dataset.pending).toBe("true"));
+    expect(arc()).toBe("90 100");
+    await push(snap(running(10, 40), wave("w", false, 10, 0.2)));
+    await waitFor(() => expect(arc()).toBe("20 100"));
+    expect(button()?.dataset.pending).toBeUndefined();
+  });
+
+  it.each<[string, TaggingSnapshot]>([
+    ["暂停", { state: "paused" }],
+    ["全屏让出", { state: "yieldedToFullScreen" }],
+    ["出错", { state: "failed", reason: { code: "system", detail: "超时" } }],
+  ])("%s时收过图，恢复后按新的总数画，不停在之前的弧上", async (_, stopped) => {
+    backend(snap(running(9, 1), wave("w", false, 9, 0.9)));
+    mount();
+    await waitFor(() => expect(arc()).toBe("90 100"));
+    await push(snap(stopped, wave("w", true, 9)));
+    await push(snap(stopped, wave("w", false, 9)));
+    await push(snap(running(10, 40), wave("w", false, 10, 0.2)));
+    await waitFor(() => expect(arc()).toBe("20 100"));
+    expect(button()?.dataset.pending).toBeUndefined();
+  });
+
   it("同一轮中途重新加载模型时留着已画的弧，加载中暂停也停在那里", async () => {
     backend(snap(running(6, 4), wave("w", false, 6, 0.6)));
     mount();

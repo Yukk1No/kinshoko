@@ -127,6 +127,63 @@ fn an_unavailable_library_is_skipped_and_keeps_the_status_from_reporting_all_don
 }
 
 #[test]
+fn an_unavailable_library_does_not_hide_the_progress_of_the_others() {
+    let f = Fixture::new(4);
+    f.fake.hold_after(1);
+    let tagging = start_with(
+        &f,
+        Arc::new(WithUnavailable {
+            libraries: vec![f.library.clone()],
+        }),
+        Duration::from_millis(20),
+    );
+    wait_for(&tagging, "打第二张", |s| {
+        matches!(s, TaggingStatus::Running { tagged: 1, .. })
+    });
+    let wave = tagging.snapshot().feedback.unwrap().wave.unwrap();
+    assert_eq!((wave.tagged, wave.progress), (1, Some(0.25)));
+    f.fake.release();
+    assert!(completion(&tagging).partial, "打不开的库仍算没有全部处理");
+}
+
+#[test]
+fn progress_follows_the_known_total_while_input_is_still_open() {
+    let f = Fixture::new(4);
+    f.fake.hold_after(1);
+    let tagging = start_with(
+        &f,
+        Arc::new(vec![f.library.clone()]),
+        Duration::from_millis(20),
+    );
+    let input = tagging.begin_input();
+    let at = |tagged: u32| {
+        wait_for(
+            &tagging,
+            "停在下一张",
+            |s| matches!(s, TaggingStatus::Running { tagged: n, .. } if *n == tagged),
+        );
+        tagging.snapshot().feedback.unwrap().wave.unwrap()
+    };
+    let wave = at(1);
+    assert_eq!((wave.input_open, wave.progress), (true, Some(0.25)));
+
+    // 收图途中又进来 12 张：下一批重新数，比例跟着变小（4 / 16），不停在旧总数上。
+    f.import(4..16);
+    f.fake.hold_after(4);
+    assert_eq!(at(4).progress, Some(0.25));
+    // 另一次收图开始时不丢掉已知的总数。
+    let other = tagging.begin_input();
+    assert_eq!(at(4).progress, Some(0.25));
+
+    // 收图刚结束：还没重新数过，旧总数不能当作最终的。
+    drop((input, other));
+    let wave = at(4);
+    assert_eq!((wave.input_open, wave.progress), (false, None));
+    f.fake.release();
+    assert_eq!(completion(&tagging).count, 16);
+}
+
+#[test]
 fn one_session_at_a_time_and_the_next_batch_comes_from_the_preferred_library() {
     // 一批 16 张：A 有 20 张，打 A 的第一批时（停在第一张上）换成优先 B，B 的图接在这一批后面。
     let f = Fixture::new(20);

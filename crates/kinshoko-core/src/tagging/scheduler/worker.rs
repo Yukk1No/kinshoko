@@ -218,8 +218,9 @@ impl Worker {
             self.remaining = remaining.saturating_sub(i as u32).max(1);
             {
                 let mut c = self.shared.control();
-                let known = unknown == 0 && c.round.current(&scan);
-                c.round.work(self.tagged, known.then_some(self.remaining));
+                // 打不开的库这一轮不会打，不算进总数，也不挡住进度；结算时另记为没有全部处理。
+                let counted = c.round.current(&scan);
+                c.round.work(self.tagged, self.remaining, counted);
             }
             if !self.tag_one(&library, &model, &source, id) {
                 break;

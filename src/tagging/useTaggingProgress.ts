@@ -69,23 +69,31 @@ export function useTaggingProgress(status: TaggingSnapshot | null): TaggingProgr
   return { remaining, eta };
 }
 
-/** 外圈：弧（0 到 1，没有为 null）；`pending` 时总量未知，整圈慢慢明暗，已画的弧留着。 */
+/** 外圈：弧（0 到 1，没有为 null）；`pending` 时现在的比例未知：已画的弧留着、慢慢明暗，没有弧时整圈明暗。 */
 export type RingView = { arc: number | null; pending: boolean };
 
-/** 外圈记得的：这一轮（按轮次 id）画到哪，和最近一次显示的弧（暂停时停在那里）。 */
-export type RingMemory = { wave: string | null; arc: number | null; held: number | null };
-export const emptyRing: RingMemory = { wave: null, arc: null, held: null };
+/**
+ * 外圈记得的：这一轮（按轮次 id）画到哪、那段弧是不是按收完图的总数画的（`final`，只有它不许后退），
+ * 和最近一次显示的弧（暂停时停在那里）。
+ */
+export type RingMemory = { wave: string | null; arc: number | null; final: boolean; held: number | null };
+export const emptyRing: RingMemory = { wave: null, arc: null, final: false, held: null };
 
 /**
- * 外圈下一步画什么（#372、#175）。下载看字节；打标优先用后端这一轮的比例，同一轮里只前进不后退：
- * 新图进来让分母变大、图库数不清或又开始收图时，留着已画的弧、改成不定态，比例追上了再往前走。
+ * 外圈下一步画什么（#372、#175）。下载看字节；打标优先用后端这一轮的比例。
+ * 还在收图时按目前已知的总数画，新图进来弧跟着变短，不停在“2 张打完 1 张”的一半上；收完重新数过后只前进
+ * 不后退：分母又变大时留着已画的弧、改成不定态，比例追上了再往前走。
  * 中间的空档与核对时不画满。暂停与全屏让出时停在原处；真正打完时清掉。
  */
-export function ringStep(memory: RingMemory, status: TaggingSnapshot): { memory: RingMemory; ring: RingView } {
+export function ringStep(before: RingMemory, status: TaggingSnapshot): { memory: RingMemory; ring: RingView } {
   const wave = status.feedback?.wave ?? null;
-  const kept = wave && memory.wave === wave.id ? memory.arc : null;
-  const hold = (arc: number | null, pending: boolean) => ({
-    memory: { wave: wave?.id ?? memory.wave, arc: wave ? arc : memory.arc, held: arc },
+  // 收图一开始，之前的总数就不再是最终的；暂停、出错时收的图也算，所以先于各状态处理。
+  const memory = wave?.inputOpen ? { ...before, final: false } : before;
+  const same = wave !== null && memory.wave === wave.id;
+  const kept = same ? memory.arc : null;
+  const locked = same && memory.final;
+  const hold = (arc: number | null, pending: boolean, final = locked) => ({
+    memory: { wave: wave?.id ?? memory.wave, arc: wave ? arc : memory.arc, final, held: arc },
     ring: { arc, pending },
   });
   switch (status.state) {
@@ -95,8 +103,9 @@ export function ringStep(memory: RingMemory, status: TaggingSnapshot): { memory:
     }
     case "running": {
       if (!wave) return hold(status.done / Math.max(1, status.done + status.remaining), false);
-      const live = wave.inputOpen ? null : wave.progress;
-      return live !== null && (kept === null || live >= kept) ? hold(live, false) : hold(kept, true);
+      const live = wave.progress;
+      if (live === null || (locked && kept !== null && live < kept)) return hold(kept, true);
+      return hold(live, false, !wave.inputOpen);
     }
     case "idle":
       return wave ? hold(kept, true) : { memory: emptyRing, ring: { arc: null, pending: false } };
@@ -210,7 +219,7 @@ function failureKinds(failed: FailedTagging): string {
     .join(i18n.t("tagging:activity.separator"));
 }
 
-/** 悬停标签；不显示圆钮的状态为 null。总量未知时不写剩余与用时，只写这一轮已完成几张。 */
+/** 悬停标签；不显示圆钮的状态为 null。还在收图或比例未知时不写剩余与用时，只写这一轮已完成几张。 */
 function activityLabel(
   status: TaggingSnapshot,
   progress: TaggingProgress,
@@ -230,7 +239,7 @@ function activityLabel(
     case "preparing":
       return [i18n.t("tagging:activity.preparing"), null];
     case "running":
-      if (done && ring.pending) return [i18n.t("tagging:activity.working"), done];
+      if (done && (wave?.inputOpen || ring.pending)) return [i18n.t("tagging:activity.working"), done];
       return [i18n.t("tagging:activity.remaining", { count: status.remaining }), eta];
     case "paused":
       return progress.remaining === null

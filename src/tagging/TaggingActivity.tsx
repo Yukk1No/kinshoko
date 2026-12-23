@@ -32,7 +32,7 @@ const ACT_ICON: Record<TaggingAct, ReactNode> = {
 const pausable = (view: TaggingButtonView) =>
   view.act === "pause" || (view.act === "settings" && view.activity === "busy");
 
-/** 进度环：底圈加一段弧；没有进度时只有底圈，进行中时底圈换成强调色慢慢明暗。 */
+/** 进度环：底圈加一段弧；没有进度时只有底圈，进行中时底圈换成强调色慢慢明暗；弧停着等比例时由弧自己明暗。 */
 function Ring({
   className,
   size,
@@ -83,7 +83,7 @@ function stateIcon(view: TaggingButtonView): ReactNode {
 
 /**
  * 自动标签的圆钮（#144、#372、#175）：跟着正在看的那一页，图片页在缩放滑块左边，订阅页与图片大小排成一组，
- * 没有图库或没登录的空页单独一个。外圈是进度环：下载看字节，打标看这一轮；总量未知时整圈慢慢明暗。
+ * 没有图库或没登录的空页单独一个。外圈是进度环：下载看字节，打标看这一轮；还没有比例时整圈慢慢明暗。
  * 状态、外圈与动作都来自主窗口唯一的 TaggingFeedbackProvider，这里只画和转交点击。
  *
  * 点击直接操作：打标中暂停（一键让出显卡）、轮次中间的空档打开设置 › 自动标签、暂停时继续、有图没有完成时重试、
