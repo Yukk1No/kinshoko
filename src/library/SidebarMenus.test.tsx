@@ -177,23 +177,23 @@ it("文件夹：菜单项与表一致，顶层文件夹不能“移到顶层”�
   const top = within(section("A")).getByRole("button", { name: "人物（1 张）" });
   const menu = await openOn(top, "人物 的操作");
   // 智能文件夹的挡板关着：没有“新建智能文件夹”（开着的见 SidebarMenus.smart.test.tsx）。
-  expect(rows(menu)).toEqual(["新建子文件夹", "重命名F2", "移动", "删除文件夹"]);
-  // “移动”并进第一组，删除单独垫底；不留被两条线夹住的孤岛。
+  expect(rows(menu)).toEqual(["新建子文件夹", "重命名F2", "移动", "移到顶层", "删除文件夹"]);
+  // “移动”与“移到顶层”并进第一组，删除单独垫底；不留被两条线夹住的孤岛。
   expect(within(menu).getAllByRole("separator")).toHaveLength(1);
+  expect(enabled(menu, "移到顶层")).toBe(false);
   const danger = within(menu)
     .getAllByRole("menuitem")
     .filter((item) => item.className.includes("is-danger"));
   expect(danger.map((item) => item.textContent)).toEqual(["删除文件夹"]);
 
-  // 打开“移动”子菜单：顶层首项不能上移、不能移入上一个、不能移到上一层或移到顶层。
+  // 打开“移动”子菜单：顶层首项不能上移、不能移入上一个、不能移到上一层。
   fireEvent.click(within(menu).getByRole("menuitem", { name: "移动" }));
   const topMoveMenu = await screen.findByRole("menu", { name: "移动" });
-  expect(rows(topMoveMenu)).toEqual(["上移Alt ↑", "下移Alt ↓", "移入上一个Alt →", "移到上一层Alt ←", "移到顶层"]);
+  expect(rows(topMoveMenu)).toEqual(["上移Alt ↑", "下移Alt ↓", "移入上一个Alt →", "移到上一层Alt ←"]);
   expect(enabled(topMoveMenu, "上移Alt ↑")).toBe(false);
   expect(enabled(topMoveMenu, "下移Alt ↓")).toBe(false);
   expect(enabled(topMoveMenu, "移入上一个Alt →")).toBe(false);
   expect(enabled(topMoveMenu, "移到上一层Alt ←")).toBe(false);
-  expect(enabled(topMoveMenu, "移到顶层")).toBe(false);
 
   fireEvent.keyDown(topMoveMenu, { key: "Escape" });
   fireEvent.keyDown(menu, { key: "Escape" });
@@ -203,11 +203,8 @@ it("文件夹：菜单项与表一致，顶层文件夹不能“移到顶层”�
   const child = within(section("A")).getByRole("button", { name: "动作（1 张）" });
   fireEvent.keyDown(child, { key: "F10", shiftKey: true });
   const childMenu = await screen.findByRole("menu", { name: "动作 的操作" });
-  fireEvent.click(within(childMenu).getByRole("menuitem", { name: "移动" }));
-  const childMoveMenu = await screen.findByRole("menu", { name: "移动" });
-  expect(enabled(childMoveMenu, "移到上一层Alt ←")).toBe(true);
-  expect(enabled(childMoveMenu, "移到顶层")).toBe(true);
-  fireEvent.click(within(childMoveMenu).getByRole("menuitem", { name: "移到顶层" }));
+  expect(enabled(childMenu, "移到顶层")).toBe(true);
+  fireEvent.click(within(childMenu).getByRole("menuitem", { name: "移到顶层" }));
   await settle();
   expect(calls).toEqual([
     { command: "move_folder", args: { libraryId: "A", folderId: "A-child", parent: null, position: 2 ** 31 } },
@@ -219,6 +216,7 @@ it("文件夹：菜单项与表一致，顶层文件夹不能“移到顶层”�
   const moreMenu = await screen.findByRole("menu", { name: "动作 的操作" });
   fireEvent.click(within(moreMenu).getByRole("menuitem", { name: "移动" }));
   const moreMoveMenu = await screen.findByRole("menu", { name: "移动" });
+  expect(enabled(moreMoveMenu, "移到上一层Alt ←")).toBe(true);
   fireEvent.click(within(moreMoveMenu).getByRole("menuitem", { name: /^移到上一层/ }));
   await settle();
   expect(calls).toHaveLength(2);

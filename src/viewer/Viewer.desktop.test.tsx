@@ -367,7 +367,7 @@ describe("查看器标题行与 dock（#98）", () => {
       within(bar)
         .getAllByRole("button")
         .map((b) => b.getAttribute("aria-label")),
-    ).toEqual(["钉住局部，Enter", "重选", "取消，Esc"]);
+    ).toEqual(["调整选区", "钉住局部，Enter", "重选", "取消，Esc"]);
     expect(within(bar).getByRole("button", { name: /^钉住局部/ }).className).toContain("is-primary");
     expect(within(bar).getByRole("button", { name: /^取消/ }).className).toContain("is-danger");
 

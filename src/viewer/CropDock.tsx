@@ -55,17 +55,33 @@ export function CropDock({ shownCropRect, crop, viewport, cropTool, pinning }: P
             disabled: pinning,
             trayKeepOpen: true,
             tray: [
-              { id: "moveLeft", label: t("crop.moveLeft"), icon: <ArrowLeft size={16} strokeWidth={1.75} /> },
-              { id: "moveUp", label: t("crop.moveUp"), icon: <ArrowUp size={16} strokeWidth={1.75} /> },
-              { id: "moveDown", label: t("crop.moveDown"), icon: <ArrowDown size={16} strokeWidth={1.75} /> },
-              { id: "moveRight", label: t("crop.moveRight"), icon: <ArrowRight size={16} strokeWidth={1.75} /> },
+              {
+                id: "moveLeft",
+                label: t("crop.moveLeft"),
+                icon: <ArrowLeft size={16} strokeWidth={1.75} trigger="parent" />,
+              },
+              {
+                id: "moveUp",
+                label: t("crop.moveUp"),
+                icon: <ArrowUp size={16} strokeWidth={1.75} trigger="parent" />,
+              },
+              {
+                id: "moveDown",
+                label: t("crop.moveDown"),
+                icon: <ArrowDown size={16} strokeWidth={1.75} trigger="parent" />,
+              },
+              {
+                id: "moveRight",
+                label: t("crop.moveRight"),
+                icon: <ArrowRight size={16} strokeWidth={1.75} trigger="parent" />,
+              },
               {
                 id: "narrow",
                 label: t("crop.narrow"),
                 icon: (
                   <span className="viewer-step-icon" aria-hidden="true">
-                    <MoveHorizontal size={14} strokeWidth={1.75} />
-                    <Minus size={11} strokeWidth={2} />
+                    <MoveHorizontal size={14} strokeWidth={1.75} trigger="parent" />
+                    <Minus size={11} strokeWidth={2} trigger="none" />
                   </span>
                 ),
               },
@@ -74,8 +90,8 @@ export function CropDock({ shownCropRect, crop, viewport, cropTool, pinning }: P
                 label: t("crop.widen"),
                 icon: (
                   <span className="viewer-step-icon" aria-hidden="true">
-                    <MoveHorizontal size={14} strokeWidth={1.75} />
-                    <Plus size={11} strokeWidth={2} />
+                    <MoveHorizontal size={14} strokeWidth={1.75} trigger="parent" />
+                    <Plus size={11} strokeWidth={2} trigger="none" />
                   </span>
                 ),
               },
@@ -84,8 +100,8 @@ export function CropDock({ shownCropRect, crop, viewport, cropTool, pinning }: P
                 label: t("crop.shorter"),
                 icon: (
                   <span className="viewer-step-icon" aria-hidden="true">
-                    <MoveVertical size={14} strokeWidth={1.75} />
-                    <Minus size={11} strokeWidth={2} />
+                    <MoveVertical size={14} strokeWidth={1.75} trigger="parent" />
+                    <Minus size={11} strokeWidth={2} trigger="none" />
                   </span>
                 ),
               },
@@ -94,8 +110,8 @@ export function CropDock({ shownCropRect, crop, viewport, cropTool, pinning }: P
                 label: t("crop.taller"),
                 icon: (
                   <span className="viewer-step-icon" aria-hidden="true">
-                    <MoveVertical size={14} strokeWidth={1.75} />
-                    <Plus size={11} strokeWidth={2} />
+                    <MoveVertical size={14} strokeWidth={1.75} trigger="parent" />
+                    <Plus size={11} strokeWidth={2} trigger="none" />
                   </span>
                 ),
               },

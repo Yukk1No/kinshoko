@@ -180,11 +180,11 @@ export function ViewerShell({
     icon: <Move size={19} strokeWidth={1.75} trigger="parent" />,
     trayKeepOpen: true,
     tray: [
-      { id: "left", label: t("pan.left"), icon: <ArrowLeft size={16} strokeWidth={1.75} /> },
-      { id: "up", label: t("pan.up"), icon: <ArrowUp size={16} strokeWidth={1.75} /> },
-      { id: "down", label: t("pan.down"), icon: <ArrowDown size={16} strokeWidth={1.75} /> },
-      { id: "right", label: t("pan.right"), icon: <ArrowRight size={16} strokeWidth={1.75} /> },
-      { id: "fit", label: t("tools.fit"), icon: <Scan size={16} strokeWidth={1.75} /> },
+      { id: "left", label: t("pan.left"), icon: <ArrowLeft size={16} strokeWidth={1.75} trigger="parent" /> },
+      { id: "up", label: t("pan.up"), icon: <ArrowUp size={16} strokeWidth={1.75} trigger="parent" /> },
+      { id: "down", label: t("pan.down"), icon: <ArrowDown size={16} strokeWidth={1.75} trigger="parent" /> },
+      { id: "right", label: t("pan.right"), icon: <ArrowRight size={16} strokeWidth={1.75} trigger="parent" /> },
+      { id: "fit", label: t("tools.fit"), icon: <Scan size={16} strokeWidth={1.75} trigger="parent" /> },
     ],
   };
   const dockItems: DockItem[] = (() => {

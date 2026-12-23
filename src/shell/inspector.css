@@ -85,11 +85,12 @@
 }
 /* 按钮空间不足时标题先让位，面板的读屏名称仍由 aside 提供。 */
 @container inspector-header (inline-size < 276px) {
-  .insp-title {
+  .insp-title:has(~ .insp-resize-ctrls) {
     display: none;
   }
 }
 @container inspector-header (inline-size < 204px) {
+  .insp-title,
   .insp-head .k-win-div {
     display: none;
   }

@@ -221,11 +221,13 @@ export function SidebarPane({
   const runFolderMove = (id: string, step: FolderMove) => {
     const el = nav.current;
     if (el) void moveAndSettle(el, id, () => moveTo(id, step), placesNow(el));
+    // 忽略失败：moveTo 已经通过 onError 提示
     else void moveTo(id, step).catch(() => {});
   };
   const runSmartMove = (id: string, step: FolderMove) => {
     const el = nav.current;
     if (el) void moveAndSettle(el, id, () => smart.move(forest, id, step), placesNow(el));
+    // 忽略失败：smart.move 已经自行提示
     else void smart.move(forest, id, step).catch(() => {});
   };
 

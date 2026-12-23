@@ -125,7 +125,7 @@ export function InspectorFrame({
                 onClick={() => handleResize(widenTo, true, true)}
                 data-kubai-trigger
               >
-                <ChevronLeft size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+                <ChevronLeft size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
               </button>
             </Tip>
             <Tip label={t("shell:resetInspectorWidth")}>
@@ -149,7 +149,7 @@ export function InspectorFrame({
                 onClick={() => handleResize(narrowTo, true, true)}
                 data-kubai-trigger
               >
-                <ChevronRight size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+                <ChevronRight size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
               </button>
             </Tip>
           </div>

@@ -27,7 +27,7 @@ it("普通文件夹：“新建智能文件夹…”在“新建子文件夹”�
   await show(inA({ kind: "all" }), undefined, {}, smart);
   const top = within(section("A")).getByRole("button", { name: "人物（1 张）" });
   const menu = await openOn(top, "人物 的操作");
-  expect(rows(menu)).toEqual(["新建子文件夹", "新建智能文件夹…", "重命名F2", "移动", "删除文件夹"]);
+  expect(rows(menu)).toEqual(["新建子文件夹", "新建智能文件夹…", "重命名F2", "移动", "移到顶层", "删除文件夹"]);
   fireEvent.click(within(menu).getByRole("menuitem", { name: "新建智能文件夹…" }));
   expect(smart.startNew).toHaveBeenCalledWith("A", { folderId: "A-root" });
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());

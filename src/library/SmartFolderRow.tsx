@@ -119,15 +119,14 @@ export function SmartFolderRow({
         >
           {t("folders.moveOut")}
         </MenuItem>
-        <MenuSeparator />
-        <MenuItem
-          icon={<FolderUp size={14} trigger="parent" strokeWidth={1.75} />}
-          disabled={depth === 0}
-          onClick={() => tree.moveToTop(node.id)}
-        >
-          {t("folders.moveToTop")}
-        </MenuItem>
       </MenuSubmenu>
+      <MenuItem
+        icon={<FolderUp size={14} trigger="parent" strokeWidth={1.75} />}
+        disabled={depth === 0}
+        onClick={() => tree.moveToTop(node.id)}
+      >
+        {t("folders.moveToTop")}
+      </MenuItem>
       <MenuSeparator />
       <MenuItem
         icon={<FolderX size={14} trigger="parent" strokeWidth={1.75} />}

@@ -451,17 +451,29 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
                 disabled: !!busy,
                 trayKeepOpen: true,
                 tray: [
-                  { id: "moveLeft", label: t("moveLeft"), icon: <ArrowLeft size={16} strokeWidth={1.75} /> },
-                  { id: "moveUp", label: t("moveUp"), icon: <ArrowUp size={16} strokeWidth={1.75} /> },
-                  { id: "moveDown", label: t("moveDown"), icon: <ArrowDown size={16} strokeWidth={1.75} /> },
-                  { id: "moveRight", label: t("moveRight"), icon: <ArrowRight size={16} strokeWidth={1.75} /> },
+                  {
+                    id: "moveLeft",
+                    label: t("moveLeft"),
+                    icon: <ArrowLeft size={16} strokeWidth={1.75} trigger="parent" />,
+                  },
+                  { id: "moveUp", label: t("moveUp"), icon: <ArrowUp size={16} strokeWidth={1.75} trigger="parent" /> },
+                  {
+                    id: "moveDown",
+                    label: t("moveDown"),
+                    icon: <ArrowDown size={16} strokeWidth={1.75} trigger="parent" />,
+                  },
+                  {
+                    id: "moveRight",
+                    label: t("moveRight"),
+                    icon: <ArrowRight size={16} strokeWidth={1.75} trigger="parent" />,
+                  },
                   {
                     id: "narrow",
                     label: t("narrow"),
                     icon: (
                       <span className="capture-step-icon" aria-hidden="true">
-                        <MoveHorizontal size={14} strokeWidth={1.75} />
-                        <Minus size={11} strokeWidth={2} />
+                        <MoveHorizontal size={14} strokeWidth={1.75} trigger="parent" />
+                        <Minus size={11} strokeWidth={2} trigger="none" />
                       </span>
                     ),
                   },
@@ -470,8 +482,8 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
                     label: t("widen"),
                     icon: (
                       <span className="capture-step-icon" aria-hidden="true">
-                        <MoveHorizontal size={14} strokeWidth={1.75} />
-                        <Plus size={11} strokeWidth={2} />
+                        <MoveHorizontal size={14} strokeWidth={1.75} trigger="parent" />
+                        <Plus size={11} strokeWidth={2} trigger="none" />
                       </span>
                     ),
                   },
@@ -480,8 +492,8 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
                     label: t("shorter"),
                     icon: (
                       <span className="capture-step-icon" aria-hidden="true">
-                        <MoveVertical size={14} strokeWidth={1.75} />
-                        <Minus size={11} strokeWidth={2} />
+                        <MoveVertical size={14} strokeWidth={1.75} trigger="parent" />
+                        <Minus size={11} strokeWidth={2} trigger="none" />
                       </span>
                     ),
                   },
@@ -490,8 +502,8 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
                     label: t("taller"),
                     icon: (
                       <span className="capture-step-icon" aria-hidden="true">
-                        <MoveVertical size={14} strokeWidth={1.75} />
-                        <Plus size={11} strokeWidth={2} />
+                        <MoveVertical size={14} strokeWidth={1.75} trigger="parent" />
+                        <Plus size={11} strokeWidth={2} trigger="none" />
                       </span>
                     ),
                   },

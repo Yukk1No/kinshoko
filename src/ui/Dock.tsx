@@ -264,6 +264,7 @@ export function Dock({
                       <motion.button
                         type="button"
                         key={member.id}
+                        data-kubai-trigger=""
                         className="k-dock-item"
                         aria-label={member.label}
                         aria-pressed={item.trayKeepOpen ? undefined : item.trayValue === member.id}
