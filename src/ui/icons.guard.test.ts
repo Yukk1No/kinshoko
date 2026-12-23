@@ -34,8 +34,6 @@ const SPARKLES: Record<string, string> = {
   "src/settings/settingsTabs.tsx": "设置导栏的“自动标签”",
   "src/tagging/TaggingActivity.tsx": "右下角打标圆钮：打标、加载和核对时",
 };
-// 过渡：#1295 重做详情面板时会拿掉这一处，先后合入都不该让这条检查失败，所以不查过期；#1295 合入后删掉这一条。
-const SPARKLES_LEAVING = new Set(["src/library/SelectionPanel.tsx"]);
 
 // 0.31 起 `X` 和尖角箭头比以前大约三成（多数图标只大一成），放在控件里抢眼：叉号一律用 `XSmall`，箭头最大 13 px。
 const CHEVRON_MAX = 13;
@@ -180,7 +178,7 @@ describe("图标护栏", () => {
       .filter(([, source]) => usesSparkles(source))
       .map(([key]) => srcPath(key));
     expect({
-      unlisted: found.filter((file) => !(file in SPARKLES) && !SPARKLES_LEAVING.has(file)),
+      unlisted: found.filter((file) => !(file in SPARKLES)),
       stale: Object.keys(SPARKLES).filter((file) => !found.includes(file)),
     }).toEqual({ unlisted: [], stale: [] });
     expect(usesSparkles('import { Clock, Sparkles as New } from "kubai-icons-react/line";')).toBe(true);

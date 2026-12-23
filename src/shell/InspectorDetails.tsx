@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Tags } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
+import { Disclosure } from "../ui/Disclosure";
 
 type ReadOnlyTags = {
   items: readonly { key: string; label: ReactNode }[];
@@ -62,12 +63,11 @@ export function InspectorTags({
   );
 }
 
-/** 低频文件信息用原生披露控件，保留键盘开合与可访问的展开状态。 */
+/** 低频文件信息收在共用的折叠开关后面。 */
 export function InspectorMetadata({ summary, children }: { summary: ReactNode; children: ReactNode }) {
   return (
-    <details className="insp-file-meta">
-      <summary>{summary}</summary>
-      {children}
-    </details>
+    <Disclosure label={summary} className="insp-file-meta">
+      <p>{children}</p>
+    </Disclosure>
   );
 }

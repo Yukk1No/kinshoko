@@ -113,7 +113,7 @@ export function InspectorIdle({
           </div>
         </section>
       )}
-      <p className="k-description" role="note">
+      <p className="k-description k-phrases" role="note">
         {t("inspector.empty")}
       </p>
     </div>
