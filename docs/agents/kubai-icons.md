@@ -23,9 +23,9 @@ The repository's icons use the line style only. Read `styles/line/SKILL.md` in t
 
 ## Source and maintenance
 
-- Package: `kubai-icons-react` (MIT), pinned in `package.json`. It is pre-1.0 and releases almost daily; read its changelog before bumping.
+- Package: `kubai-icons-react` (MIT), pinned in `package.json`. It is pre-1.0 and releases almost daily; read its changelog before bumping. It stays at 0.28.0: every line icon we use draws the same there as in 0.18.0, while 0.28.1 enlarges the magnifiers and 0.28.2 and later redraw the whole line style (all 116 icons we use differ in 0.31.1). Moving past 0.28.0 is a visual change that needs screenshots at 2x and the maintainer's approval.
 - Skill upstream: https://github.com/kubai087/kubai-icons
-- Commit: in `COMMIT` at the top of `scripts/kubai-skill.mjs` (pinned 2026-11-29, the same day as package 0.18.0).
+- Commit: in `COMMIT` at the top of `scripts/kubai-skill.mjs` (pinned 2026-12-16, the release commit of package 0.28.0).
 - Licensing: `LICENSING.md` in the upstream repository. Icons and packages are MIT; the skill is source-available; the website is all rights reserved.
 
 To update, bump the package, set `COMMIT` to the upstream commit of that release, and run the script again.

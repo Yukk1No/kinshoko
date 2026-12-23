@@ -21,6 +21,7 @@ import {
   viewer,
   wallWidth,
 } from "./App.inspector.fixtures";
+import "./test/settingsPanel";
 
 describe("选择变化时", () => {
   it("面板默认关着：单击只选中，不开面板、不读详情；图片墙不动，第二下照样打开查看器", async () => {

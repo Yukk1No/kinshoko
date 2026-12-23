@@ -19,9 +19,9 @@ const px = (value: string | undefined) => Number.parseFloat(value ?? "");
 describe("图标平时画实", () => {
   it("Kubai 停在动作第 0 帧的图标，除悬停与键盘聚焦外都不淡", () => {
     const css = flatCss(base);
-    expect(rule(base, ".kubai-line:not([data-kubai-trigger]:is(:hover, :focus-visible) *) [data-vc]").opacity).toBe(
-      "1",
-    );
+    const solid =
+      '.kubai-line:not([data-kubai-trigger]:not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible) *) [data-vc]';
+    expect(rule(base, solid).opacity).toBe("1");
     // 减弱动效时悬停也不播动作，不能露出第 0 帧。
     expect(css).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.kubai-line \[data-vc\]\s*\{\s*opacity: 1/);
   });

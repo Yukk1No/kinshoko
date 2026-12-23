@@ -11,6 +11,7 @@ import {
   settle,
   tokenOverrides,
 } from "../ui/popupWizard.scan";
+import { codeColours } from "../ui/codeStyle.scan";
 import { cssRule } from "../ui/cssRule";
 
 // 颜色只在令牌文件里写值（design/ui-system/tokens.md「令牌来源」）；其他样式表只写 var(--token)。
@@ -19,6 +20,13 @@ const TOKEN_FILES = new Set(["./tokens.css", "./tokens-materials.css"]);
 const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
 
 const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.*", "!../test/**"], {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
+
+// 画布、WebGL 与 SVG 属性的颜色写在代码里，上面的样式扫描看不到。
+const code = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.*", "!../**/*fixtures*", "!../test/**"], {
   query: "?raw",
   import: "default",
   eager: true,
@@ -53,6 +61,25 @@ const RAW_COLOURS: Exemption[] = [
     scope: ".k-fold-icon mask .flap",
     prop: "stroke",
     reason: "SVG 蒙版里黑色表示挖空，不是界面颜色",
+  },
+];
+
+const MASK = "SVG 蒙版：白色露出、黑色挖空，不是界面颜色";
+const EXIT = "读不到计算样式时的备用色，与令牌同值，由 wall/exit/colors.test.ts 对照";
+const CODE_COLOURS: Exemption[] = [
+  { file: "src/desktop/CaptureEmpty.tsx", scope: "fill", prop: "color", count: 2, reason: MASK },
+  { file: "src/library/FoldIcon.tsx", scope: "fill", prop: "color", reason: MASK },
+  { file: "src/shell/RailIcons.tsx", scope: "fill", prop: "color", count: 4, reason: MASK },
+  { file: "src/shell/RailIcons.tsx", scope: "stroke", prop: "color", count: 2, reason: MASK },
+  { file: "src/wall/exit/colors.ts", scope: "DAY_CARD", prop: "color", reason: EXIT },
+  { file: "src/wall/exit/colors.ts", scope: "NIGHT_CARD", prop: "color", reason: EXIT },
+  { file: "src/wall/exit/colors.ts", scope: "DAY_VEIL", prop: "color", reason: EXIT },
+  { file: "src/wall/exit/colors.ts", scope: "NIGHT_VEIL", prop: "color", reason: EXIT },
+  {
+    file: "src/wall/exit/snapshot.ts",
+    scope: "BinaryExpression",
+    prop: "color",
+    reason: "和计算样式比对，认出全透明的底，不画出来",
   },
 ];
 
@@ -108,6 +135,33 @@ describe("颜色令牌", () => {
     expect(settle(rawColours(business), RAW_COLOURS), "改用 tokens.css 或 tokens-materials.css 里的 var(--…)").toEqual(
       CLEAN,
     );
+  });
+
+  it("代码里也不直接写颜色：画布、WebGL 与 SVG 属性从令牌读计算值，或用 currentColor", () => {
+    expect(settle(codeColours(repoFiles(code, "src/styles")), CODE_COLOURS)).toEqual(CLEAN);
+  });
+
+  it("代码里的颜色扫描认得出各种写法，不误报编号、类型与注释", () => {
+    const hits = codeColours({
+      "a.tsx": [
+        'const INK = "#2b2747";',
+        'ctx.fillStyle = "rgba(0, 0, 0, 0.5)";',
+        "const css = `color-mix(in oklch, rgb(1 2 3) ${n}%, transparent)`;",
+        'export const Icon = () => <path fill="white" stroke="#000" className="red" />;',
+        "// #ffffff",
+        'type Model = "gray" | "#fff";',
+        'const issue = "见 #1234"; const id = "#a"; const kind = "gray";',
+        "const mask = `url(#${id})`;",
+        'export const Ok = () => <path fill="currentColor" stroke="none" />;',
+      ].join("\n"),
+    });
+    expect(hits.map((hit) => `${hit.line} ${hit.scope}`)).toEqual([
+      "1 INK",
+      "2 AssignmentExpression",
+      "3 TemplateLiteral",
+      "4 fill",
+      "4 stroke",
+    ]);
   });
 
   it("令牌只在两份令牌文件里定义，别处不改写", () => {

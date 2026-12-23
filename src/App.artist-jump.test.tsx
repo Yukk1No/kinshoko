@@ -1,4 +1,4 @@
-import { beforeEach, afterEach, it, expect } from "vitest";
+import { beforeEach, afterEach, it, expect, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
@@ -9,6 +9,7 @@ import { backend, select, target, other, lastQuery, tile } from "./App.folder-di
 import { status, account } from "./subscriptions/subscriptions.fixtures";
 import "./test/subscriptionsPage";
 import type { Artist } from "./bindings/Artist";
+import type { ImageDetail } from "./bindings/ImageDetail";
 
 beforeEach(() => {
   localStorage.clear();
@@ -21,6 +22,21 @@ afterEach(cleanup);
 const resolve = "subscription_resolve_image_artist";
 const artist = { userId: "9", name: "同名画师" };
 const button = () => screen.findByRole("button", { name: "在订阅页查看这位画师" });
+const detail = (libraryId: string, imageId: string): ImageDetail => ({
+  id: imageId,
+  originalName: libraryId + "/" + imageId,
+  width: 10,
+  height: 10,
+  collectedAt: 0,
+  sourceLinks: [],
+  folders: [],
+  note: { manual: null, sources: [] },
+  deletedAt: null,
+  versions: { previous: null, newer: [] },
+  taggingFailure: null,
+  rating: { imageId, manual: null, suggested: null, effective: null },
+  pixivWorkId: libraryId === "L1" ? "41" : "42",
+});
 function start(initial = status(), multi = false, stack = false) {
   const fake = backend({
     cards: stack
@@ -60,21 +76,7 @@ function start(initial = status(), multi = false, stack = false) {
     bio: null,
   }));
   fake.on(resolve, artist);
-  fake.on("image", ({ libraryId, imageId }) => ({
-    id: imageId,
-    originalName: libraryId + "/" + imageId,
-    width: 10,
-    height: 10,
-    collectedAt: 0,
-    sourceLinks: [],
-    folders: [],
-    note: { manual: null, sources: [] },
-    deletedAt: null,
-    versions: { previous: null, newer: [] },
-    taggingFailure: null,
-    rating: { imageId, manual: null, suggested: null, effective: null },
-    pixivWorkId: libraryId === "L1" ? "41" : "42",
-  }));
+  fake.on("image", ({ libraryId, imageId }) => detail(libraryId, imageId));
   render(<App />);
   return fake;
 }
@@ -132,6 +134,29 @@ it.each(["all", "library", "viewer", "copies", "folder", "unassigned", "smart", 
     if (mode === "viewer") expect(document.querySelector(".viewer")).toBeTruthy();
   },
 );
+
+it("返回时机器卡住，详情晚几帧才读回来：焦点仍回到原按钮，不改落到图片卡上", async () => {
+  setMedia("(prefers-reduced-motion: reduce)", true);
+  const fake = start();
+  await select(target.id);
+  fireEvent.click(await button());
+  await screen.findAllByRole("button", { name: "返回图库" });
+  const read = Promise.withResolvers<void>();
+  fake.on("image", ({ libraryId, imageId }) => read.promise.then(() => detail(libraryId, imageId)));
+  // 主线程一卡，两帧之间就过去一秒：按时刻算早已到点，其实只走了一两帧。
+  let now = performance.now();
+  const clock = vi.spyOn(performance, "now").mockImplementation(() => (now += 1000));
+  try {
+    await back();
+    for (let i = 0; i < 5; i++) await act(() => new Promise<void>((done) => requestAnimationFrame(() => done())));
+    await act(async () => read.resolve());
+    await waitFor(() =>
+      expect(document.activeElement).toBe(screen.getByRole("button", { name: "在订阅页查看这位画师" })),
+    );
+  } finally {
+    clock.mockRestore();
+  }
+});
 
 it("慢请求 A B A 和双击不跳旧图", async () => {
   const fake = start(status(), true);

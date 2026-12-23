@@ -10,7 +10,7 @@ import {
 } from "react";
 import { AnimatePresence } from "motion/react";
 import { Popover } from "@base-ui/react/popover";
-import { ArrowLeft, Compass, Heart, Search as SearchIcon, Sparkles, Trophy, Users } from "kubai-icons-react/line";
+import { ArrowLeft, Clock, Compass, Heart, Search as SearchIcon, Trophy, Users } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { escapeKey } from "../../keymap/escape";
 import { noOverlayOpen } from "../../keymap/overlay";
@@ -45,7 +45,7 @@ const SEARCH_OPEN_KEYS = ["subscriptionSearch.open"] as const;
 const ICON = { size: 18, strokeWidth: 1.75, trigger: "parent" } as const;
 /** Dock 上各去处的图标；这一处读完了一件也没有时，空状态用同一个图标。 */
 export const PLACE_ICON = {
-  following: Sparkles,
+  following: Clock,
   recommended: Compass,
   ranking: Trophy,
   bookmarks: Heart,

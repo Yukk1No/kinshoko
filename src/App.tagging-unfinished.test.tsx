@@ -10,6 +10,7 @@ import type { SearchInput } from "./bindings/SearchInput";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
 import type { TaggingSnapshot } from "./bindings/TaggingSnapshot";
 import type { TaggingStatus } from "./bindings/TaggingStatus";
+import "./test/settingsPanel";
 
 // 开机遮罩换成一个按钮：点了就算退场（#175 的结果提示等它）。
 vi.mock("./shell/StartupSplash", () => ({

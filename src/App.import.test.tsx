@@ -14,6 +14,7 @@ import {
   appStartup,
 } from "./App.fixtures";
 import { fakeBackend, shellSettings } from "./test/backend";
+import "./test/settingsPanel";
 
 /** 导入结束是一条轻提示（#388）；有要处理的项时，它的“查看”打开结果回执卡。 */
 const viewReceipt = async () => fireEvent.click(await screen.findByRole("button", { name: "查看" }));
