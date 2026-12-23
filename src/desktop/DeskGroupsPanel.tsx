@@ -132,7 +132,8 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
     setSplitting(id);
   };
   const closeDays = useCallback(() => {
-    focusAfter(firstOf(".desk-span", TITLE));
+    // 只剩一天时日期不能点，直接到页标题。
+    focusAfter(firstOf("button.desk-span", TITLE));
     setSplitting(null);
   }, [focusAfter]);
   // 只剩一天了（移走了一段、撤销、移出）：回到正文，之后又跨多天时不自己翻回来。

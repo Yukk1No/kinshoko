@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
+  bad,
   capture,
   changed,
   closed,
@@ -240,7 +241,8 @@ describe("参考组页：底边", () => {
     await show();
     await pressed("新参考组");
     expect(ipc.newDesk).toHaveBeenCalled();
-    await changed(lists({ onDesk: null }));
+    // 读不懂的组排在第一行：它点不了，焦点跳过它。
+    await changed(lists({ onDesk: null, favorites: [bad] }));
     await settle();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("新参考组");
     expect(screen.getByText("桌面已空")).toBeTruthy();

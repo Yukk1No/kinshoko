@@ -1,6 +1,7 @@
 import { useTranslation } from "react-i18next";
-import { formatMoment, formatNumber } from "../i18n/format";
+import { formatNumber } from "../i18n/format";
 import { ScrollArea } from "../ui/ScrollArea";
+import { dayLabel } from "./captureGallery";
 import type { MemberDay } from "./groupMembers";
 import { MemberPicture } from "./MemberPicture";
 import { PlateRows } from "./MemberPlates";
@@ -24,7 +25,7 @@ export function DeskGroupDays({
     <ScrollArea className="desk-scroll-area">
       <div className="desk-scroll">
         {days.map(({ day, at, entries }, i) => {
-          const date = formatMoment(at, { time: false });
+          const date = dayLabel(at);
           return (
             <section key={day} className="desk-day" aria-label={date}>
               <div className="desk-stick">

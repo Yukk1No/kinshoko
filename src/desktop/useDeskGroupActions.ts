@@ -26,7 +26,7 @@ import { groupLabel } from "./groupLabel";
 const TILES = (region: TileRegion) => `[data-region="${region}"] .desk-plate-body`;
 /** 页标题（换组的入口）。桌面空着时没有它，落到名单第一行；名单也空着时落到底边的“导入参考组包”。 */
 export const TITLE = ".desk-title";
-export const HOME: readonly string[] = [`.desk-group-list.is-home ${GROUP_ROW}`, ".side-foot button"];
+export const HOME: readonly string[] = [`.desk-group-list.is-home button${GROUP_ROW}`, ".side-foot button"];
 const lastOf =
   (selector: string): FocusPick =>
   (root) => {

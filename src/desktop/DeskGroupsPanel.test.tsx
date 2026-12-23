@@ -131,10 +131,10 @@ describe("参考组侧栏：按天分开", () => {
     await openDays();
     await settle();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("按天分开");
-    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["11月18日1", "11月19日1"]);
+    expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual(["11月18日1", "昨天1"]);
     const split = screen.getAllByRole("button", { name: "移到新参考组" });
     expect(split).toHaveLength(1);
-    expect(screen.getByRole("region", { name: "11月19日" }).contains(split[0]!)).toBe(true);
+    expect(screen.getByRole("region", { name: "昨天" }).contains(split[0]!)).toBe(true);
     expect(focused()).toBe("返回");
 
     const outer = vi.fn();
@@ -211,6 +211,7 @@ describe("参考组侧栏：按天分开", () => {
     await changed();
     await settle();
     expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("头发");
+    expect(document.activeElement?.className).toContain("desk-title");
     const undo = (await screen.findAllByRole("button", { name: "撤销", hidden: true })).find(
       (b) => b.getAttribute("data-type") === "error",
     )!;
