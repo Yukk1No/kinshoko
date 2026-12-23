@@ -206,6 +206,38 @@ fn a_sealed_image_refuses_the_whole_overview() {
     ));
 }
 
+/// 本库里没有分级，别的资料库里的同一文件是成人级：同样整个不给。
+#[test]
+fn a_copy_sealed_in_another_library_refuses_the_whole_overview() {
+    let mut f = Fixture::new(2);
+    let ids = f.ids.clone();
+    assert!(f.overview(&ids, true).is_ok());
+    let other = f.device.create(&f._dir.path().join("b"), "B").unwrap();
+    let copy = other
+        .import(ImportSource {
+            paths: vec![f._dir.path().join("0.png")],
+        })
+        .wait()
+        .items[0]
+        .outcome
+        .image_id()
+        .unwrap()
+        .to_owned();
+    other
+        .edit(
+            &[copy],
+            &[ImageEdit::SetRating {
+                rating: ContentRating::Explicit,
+            }],
+        )
+        .unwrap();
+    assert!(f.overview(&ids, false).is_ok());
+    assert!(matches!(
+        f.overview(&ids, true),
+        Err(CatalogError::Library(Error::UnknownImage))
+    ));
+}
+
 #[test]
 fn top_tags_rank_visible_general_tags() {
     let mut f = Fixture::new(3);

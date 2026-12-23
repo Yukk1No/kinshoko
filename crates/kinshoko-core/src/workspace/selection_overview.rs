@@ -71,8 +71,7 @@ impl Workspace {
     ) -> Result<SelectionOverview, CatalogError> {
         let expected = safe_mode.snapshot();
         let safe = safe_mode.current().on;
-        self.require_visible_images(device, catalog, library_id, image_ids, safe)?;
-        let snapshot = self.snapshot(device, catalog)?;
+        let snapshot = self.visible_snapshot(device, catalog, library_id, image_ids, safe)?;
         let provider = snapshot
             .providers
             .iter()

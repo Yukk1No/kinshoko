@@ -1,5 +1,5 @@
 //! 单图详情的读取（#424）与整理的写入（#425）：都按（资料库，图）寻址。读取不切换任何句柄；
-//! 写入用调用方按需取得的可写句柄。可见性复核与安全模式封印都在 `require_visible_images` 这一处。
+//! 写入用调用方按需取得的可写句柄。可见性复核与安全模式封印都在 `visible_snapshot` 这一处。
 use super::*;
 use crate::Library;
 use crate::library::{ImageDetail, PermanentDeletePreview};
@@ -184,7 +184,7 @@ impl Workspace {
         Ok(action(writer)?)
     }
 
-    pub(super) fn require_visible_images(
+    fn require_visible_images(
         &mut self,
         device: &DeviceLibraries,
         catalog: &mut TagCatalog,
@@ -192,6 +192,20 @@ impl Workspace {
         image_ids: &[String],
         safe: bool,
     ) -> Result<(), CatalogError> {
+        self.visible_snapshot(device, catalog, library_id, image_ids, safe)
+            .map(drop)
+    }
+
+    /// 核对过这些图都可见的那份快照。接着要从快照里读内容时用它，不另取一份：
+    /// 两次之间别的资料库里的同一文件可能刚被评成成人级。
+    pub(super) fn visible_snapshot(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        library_id: &str,
+        image_ids: &[String],
+        safe: bool,
+    ) -> Result<std::sync::Arc<Snapshot>, CatalogError> {
         let snapshot = self.snapshot_for_library(device, catalog, library_id)?;
         if image_ids
             .iter()
@@ -199,7 +213,7 @@ impl Workspace {
         {
             return Err(Error::UnknownImage.into());
         }
-        Ok(())
+        Ok(snapshot)
     }
 
     /// Emptying a library's trash uses its deletion order but only previews
