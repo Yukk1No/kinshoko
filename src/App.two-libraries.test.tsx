@@ -91,8 +91,8 @@ describe("A 库导入中，整理 B 库文件夹", () => {
     fireEvent.click(screen.getByRole("button", { name: "加入文件夹" }));
     fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
     await waitFor(() =>
-      expect(sent("edit")).toEqual([
-        { libraryId: "L2", ids: ["a", "b"], edits: [{ kind: "addToFolder", folderId: "F2" }] },
+      expect(sent("workspace_move_to_folder")).toMatchObject([
+        { libraryId: "L2", targets: [{ imageId: "a" }, { imageId: "b" }], folderId: "F2", from: null },
       ]),
     );
 

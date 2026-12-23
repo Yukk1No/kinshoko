@@ -39,6 +39,18 @@ pub enum ImageEdit {
     RetryTagging,
 }
 
+/// 一张图换文件夹时变了什么：据此能原样放回。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FolderMove {
+    pub image_id: String,
+    /// 这次才放进目标文件夹；`false` 表示原来就在里面。
+    pub added: bool,
+    /// 离开的文件夹。
+    pub left: Vec<String>,
+}
+
 /// 参考图所在的一个文件夹。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -185,6 +197,82 @@ fn record_folder_decision(
         stmt.execute(params![folder_id, id, member])?;
     }
     Ok(())
+}
+
+/// 把 `ids` 放进 `folder_id`，并离开 `from` 和它下面的子文件夹（画师正看着的那一支）；`from` 为空时
+/// 保留原来的归属。一个事务内全部成功才提交，返回归属变了的那些图，按 `ids` 顺序、去重。
+pub(super) fn move_to_folder(
+    inner: &Inner,
+    ids: &[String],
+    folder_id: &str,
+    from: Option<&str>,
+) -> Result<Vec<FolderMove>, Error> {
+    let mut ids = ids.to_vec();
+    let mut seen = std::collections::HashSet::new();
+    ids.retain(|id| seen.insert(id.clone()));
+    let folder_id = folder_id.to_owned();
+    let from = from.map(str::to_owned);
+    let changed = ids.clone();
+    let mode = inner.safe();
+    let lens = lens::lens_filter(mode);
+    inner.commit(move |tx, effects| {
+        effects.list_stale();
+        effects.images(changed);
+        for id in &ids {
+            lens::require_visible(tx, &lens, id)?;
+        }
+        super::capture_move::require_unreserved(tx, &ids)?;
+        folders::ensure_folder(tx, &folder_id)?;
+        if let Some(from) = &from {
+            folders::ensure_folder(tx, from)?;
+        }
+        let mut moves = Vec::new();
+        {
+            let mut member = tx.prepare_cached(
+                "SELECT EXISTS (SELECT 1 FROM folder_member WHERE folder_id = ?1 AND image_id = ?2)",
+            )?;
+            let mut leaving = tx.prepare_cached(
+                "WITH RECURSIVE subtree(id) AS (
+                    SELECT ?1 UNION ALL SELECT f.id FROM folder f JOIN subtree s ON f.parent_id = s.id
+                 )
+                 SELECT folder_id FROM folder_member
+                 WHERE image_id = ?2 AND folder_id <> ?3 AND folder_id IN (SELECT id FROM subtree)
+                 ORDER BY folder_id",
+            )?;
+            for id in &ids {
+                let added = !member.query_row(params![folder_id, id], |row| row.get::<_, bool>(0))?;
+                let left = match &from {
+                    Some(from) => leaving
+                        .query_map(params![from, id, folder_id], |row| row.get(0))?
+                        .collect::<Result<Vec<String>, _>>()?,
+                    None => Vec::new(),
+                };
+                if added || !left.is_empty() {
+                    moves.push(FolderMove {
+                        image_id: id.clone(),
+                        added,
+                        left,
+                    });
+                }
+            }
+        }
+        for moved in &moves {
+            let id = std::slice::from_ref(&moved.image_id);
+            if moved.added {
+                let edit = ImageEdit::AddToFolder {
+                    folder_id: folder_id.clone(),
+                };
+                apply(tx, id, &edit, mode.scope)?;
+            }
+            for left in &moved.left {
+                let edit = ImageEdit::RemoveFromFolder {
+                    folder_id: left.clone(),
+                };
+                apply(tx, id, &edit, mode.scope)?;
+            }
+        }
+        Ok(moves)
+    })
 }
 
 /// 返回是否有图因分级改变跨过安全模式范围 `scope`（被安全模式封印或放出）。

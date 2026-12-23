@@ -5,6 +5,7 @@ import type { Candidate } from "../Candidate";
 import type { CatalogImageTags } from "../CatalogImageTags";
 import type { Channel } from "@tauri-apps/api/core";
 import type { ConditionTree } from "../ConditionTree";
+import type { FolderMove } from "../FolderMove";
 import type { FrozenDeleteLibrary } from "../FrozenDeleteLibrary";
 import type { FrozenDeleteToken } from "../FrozenDeleteToken";
 import type { GroupAddReceipt } from "../GroupAddReceipt";
@@ -40,6 +41,7 @@ export type WorkspaceCommands = {
   workspace_directories: Command<"library", { safeMode: boolean }, WorkspaceDirectories>;
   workspace_edit_sources: Command<"library", { targets: Array<WorkspaceSourceTarget>; safeMode: boolean; edits: Array<ImageEdit> }, Array<LibraryBatchFailure>>;
   workspace_library_candidates: Command<"library", { libraryId: string; text: string; lang: string; limit: number; safeMode: boolean }, Array<Candidate>>;
+  workspace_move_to_folder: Command<"library", { libraryId: string; targets: Array<WorkspaceSourceTarget>; safeMode: boolean; folderId: string; from?: string | null }, Array<FolderMove>>;
   workspace_resolve: Command<"library", { input: SearchInput; lang: string; safeMode: boolean }, ConditionTree>;
   workspace_select_all: Command<"library", { query: WorkspaceQuery; safeMode: boolean; selectedIds?: Array<string> | null }, Array<WorkspaceCard>>;
   workspace_selection_action_chunk: Command<"library", { safeMode: boolean; handle: SelectionHandle; cursor?: SelectionCursor | null; limit: number; onChunk: Channel<ActionChunk>; libraryId?: string | null }, null>;
@@ -68,6 +70,7 @@ export const workspace = {
   workspaceDirectories: call("workspace_directories"),
   workspaceEditSources: call("workspace_edit_sources"),
   workspaceLibraryCandidates: call("workspace_library_candidates"),
+  workspaceMoveToFolder: call("workspace_move_to_folder"),
   workspaceResolve: call("workspace_resolve"),
   workspaceSelectAll: call("workspace_select_all"),
   workspaceSelectionActionChunk: call("workspace_selection_action_chunk"),

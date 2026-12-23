@@ -1,3 +1,4 @@
+import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { BrowseScope } from "../bindings/BrowseScope";
@@ -6,6 +7,7 @@ import type { ImageDetail } from "../bindings/ImageDetail";
 import type { Sidebar } from "../bindings/Sidebar";
 import { fakeBackend } from "../test/backend";
 import { resize } from "../test/platform";
+import type { FolderPut } from "../wall/putInFolder";
 import { SelectionBar } from "./SelectionBar";
 
 const FOLDERS: FolderNode[] = [
@@ -33,10 +35,17 @@ function fakeBackendImages(folders: Record<string, string[]>) {
   imageFolders = folders;
 }
 
+/** 交给图片墙动作的“放进文件夹”，每次 `backend()` 清空。 */
+let puts: FolderPut[] = [];
+const Bar = (props: Omit<ComponentProps<typeof SelectionBar>, "putInFolder">) => (
+  <SelectionBar {...props} putInFolder={(put) => puts.push(put)} />
+);
+
 let fake: ReturnType<typeof fakeBackend.typed>;
 
 function backend(folders: FolderNode[] = FOLDERS) {
   const edits: unknown[] = [];
+  puts = [];
   imageFolders = {};
   fake = fakeBackend.typed({
     image: (args) =>
@@ -55,7 +64,7 @@ function backend(folders: FolderNode[] = FOLDERS) {
 
 function renderBar(scope: BrowseScope = { kind: "all" }, onClear = vi.fn(), ids = ["a", "b"]) {
   render(
-    <SelectionBar
+    <Bar
       libraryId="L1"
       scope={scope}
       ids={ids}
@@ -78,14 +87,14 @@ const destinations = ["眼睛", "人物", "雨天", "草图"].map((name, index) 
 }));
 
 async function openPicker() {
-  const edits = backend(destinations);
+  backend(destinations);
   const { bar } = renderBar();
   const trigger = within(bar).getByRole("button", { name: /文件夹/ });
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
   fireEvent.click(trigger);
   const input = await screen.findByRole("combobox", { name: "查找文件夹" });
   await waitFor(() => expect(document.activeElement).toBe(input));
-  return { trigger, input, edits };
+  return { trigger, input, edits: puts };
 }
 
 describe("多选加入文件夹", () => {
@@ -103,11 +112,7 @@ describe("多选加入文件夹", () => {
     fireEvent.keyDown(input, { key: "End" });
     expect(input.getAttribute("aria-activedescendant")).toBe(rows[3].id);
     fireEvent.keyDown(input, { key: "Enter" });
-    await waitFor(() =>
-      expect(edits).toEqual([
-        { libraryId: "L1", ids: ["a", "b"], edits: [{ kind: "addToFolder", folderId: "child-3" }] },
-      ]),
-    );
+    await waitFor(() => expect(edits).toEqual([{ libraryId: "L1", folderId: "child-3", name: "练习", from: null }]));
     expect(document.activeElement).toBe(trigger);
   });
 
@@ -131,7 +136,8 @@ describe("多选加入文件夹", () => {
   });
 
   it("目录重读后即使只剩一个同名项，也不把回车给它。换选区收起列表", async () => {
-    const edits = backend(destinations);
+    backend(destinations);
+    const edits = puts;
     const props = {
       libraryId: "L1",
       scope: { kind: "all" } as BrowseScope,
@@ -140,7 +146,7 @@ describe("多选加入文件夹", () => {
       onError: vi.fn(),
       onWidth: vi.fn(),
     };
-    const { rerender } = render(<SelectionBar {...props} ids={["a", "b"]} reloadKey={0} />);
+    const { rerender } = render(<Bar {...props} ids={["a", "b"]} reloadKey={0} />);
     const trigger = screen.getByRole("button", { name: "加入文件夹" });
     await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
     fireEvent.click(trigger);
@@ -150,12 +156,12 @@ describe("多选加入文件夹", () => {
     fireEvent.keyDown(input, { key: "End" });
     expect(input.hasAttribute("aria-activedescendant")).toBe(true);
     fake.on("workspace_sidebar", () => ({ all: 2, trash: 0, folders: [destinations[0]] }));
-    rerender(<SelectionBar {...props} ids={["a", "b"]} reloadKey={1} />);
+    rerender(<Bar {...props} ids={["a", "b"]} reloadKey={1} />);
     await waitFor(() => expect(screen.getAllByRole("option")).toHaveLength(1));
     expect(input.hasAttribute("aria-activedescendant")).toBe(false);
     fireEvent.keyDown(input, { key: "Enter" });
     expect(edits).toHaveLength(0);
-    rerender(<SelectionBar {...props} ids={["b", "c"]} reloadKey={1} />);
+    rerender(<Bar {...props} ids={["b", "c"]} reloadKey={1} />);
     expect(screen.queryByRole("combobox", { name: "查找文件夹" })).toBeNull();
     expect(edits).toHaveLength(0);
   });
@@ -169,7 +175,7 @@ describe("多选加入文件夹", () => {
     fireEvent.change(input, { target: { value: "人物 / 练习" } });
     fireEvent.keyDown(input, { key: "Enter" });
     await waitFor(() => expect(edits).toHaveLength(1));
-    expect(edits[0]).toMatchObject({ edits: [{ kind: "addToFolder", folderId: "child-1" }] });
+    expect(edits[0]).toMatchObject({ folderId: "child-1" });
   });
 });
 
@@ -205,12 +211,12 @@ describe("多选悬浮栏（#180）", () => {
       onWidth: vi.fn(),
       onError: vi.fn(),
     };
-    const view = render(<SelectionBar {...props} ids={["a", "b"]} />);
+    const view = render(<Bar {...props} ids={["a", "b"]} />);
     fireEvent.click(screen.getByRole("button", { name: "永久删除…" }));
     expect(await screen.findByRole("alertdialog", { name: "永久删除" })).toBeTruthy();
-    view.rerender(<SelectionBar {...props} ids={["a", "b"]} />);
+    view.rerender(<Bar {...props} ids={["a", "b"]} />);
     expect(screen.getByRole("alertdialog", { name: "永久删除" })).toBeTruthy();
-    view.rerender(<SelectionBar {...props} ids={["a", "c"]} />);
+    view.rerender(<Bar {...props} ids={["a", "c"]} />);
     expect(screen.queryByRole("alertdialog", { name: "永久删除" })).toBeNull();
   });
 
@@ -233,10 +239,10 @@ describe("多选悬浮栏（#180）", () => {
       onWidth: vi.fn(),
       onError: vi.fn(),
     };
-    const view = render(<SelectionBar {...props} ids={["a", "b"]} />);
+    const view = render(<Bar {...props} ids={["a", "b"]} />);
     fireEvent.click(screen.getByRole("button", { name: "移到回收站，Del" }));
     await waitFor(() => expect(edit).toHaveBeenCalledOnce());
-    view.rerender(<SelectionBar {...props} ids={next} />);
+    view.rerender(<Bar {...props} ids={next} />);
     await act(async () => pending.resolve([]));
     expect(onClear).toHaveBeenCalledTimes(clears ? 1 : 0);
   });
@@ -248,9 +254,7 @@ describe("多选悬浮栏（#180）", () => {
     await waitFor(() => expect(put).toHaveProperty("disabled", false));
     fireEvent.click(put);
     fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
-    await waitFor(() =>
-      expect(edits).toEqual([{ libraryId: "L1", ids: ["a", "b"], edits: [{ kind: "addToFolder", folderId: "F2" }] }]),
-    );
+    await waitFor(() => expect(puts).toEqual([{ libraryId: "L1", folderId: "F2", name: "发型", from: null }]));
     expect(onClear).not.toHaveBeenCalled();
 
     fireEvent.click(within(bar).getByRole("button", { name: "移到回收站，Del" }));
@@ -271,10 +275,10 @@ describe("多选悬浮栏（#180）", () => {
       left: 0,
       onWidth: () => {},
     };
-    const { rerender } = render(<SelectionBar {...props} reloadKey={0} />);
+    const { rerender } = render(<Bar {...props} reloadKey={0} />);
     const put = screen.getByRole("button", { name: "加入文件夹" });
     await waitFor(() => expect(put).toHaveProperty("disabled", false));
-    rerender(<SelectionBar {...props} reloadKey={1} />);
+    rerender(<Bar {...props} reloadKey={1} />);
     expect(put).toHaveProperty("disabled", false);
   });
 
@@ -313,10 +317,10 @@ describe("多选悬浮栏（#180）", () => {
       left: 0,
       onWidth: () => {},
     };
-    const { rerender } = render(<SelectionBar {...props} reloadKey={0} />);
+    const { rerender } = render(<Bar {...props} reloadKey={0} />);
     await waitFor(() => expect(pending).toHaveLength(1));
 
-    rerender(<SelectionBar {...props} reloadKey={1} />);
+    rerender(<Bar {...props} reloadKey={1} />);
     await waitFor(() => expect(pending).toHaveLength(2));
     const oldSidebar = {
       all: 2,
@@ -343,6 +347,37 @@ describe("多选悬浮栏（#180）", () => {
     const { bar } = renderBar();
     await waitFor(() => expect(bar.querySelector('[data-dock-id="put"] .k-dock-item')).toBeTruthy());
     expect(within(bar).getByRole("button", { name: "加入文件夹" })).toHaveProperty("disabled", true);
+  });
+
+  it("正看着文件夹时是“移到文件夹”，交出要离开的那个文件夹", async () => {
+    backend();
+    const { bar } = renderBar({ kind: "folderTree", id: "F1" });
+    const put = within(bar).getByRole("button", { name: "移到文件夹" });
+    await waitFor(() => expect(put).toHaveProperty("disabled", false));
+    fireEvent.click(put);
+    fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
+    expect(puts).toEqual([{ libraryId: "L1", folderId: "F2", name: "发型", from: "F1" }]);
+  });
+
+  it("选中的图来自不同图库时，“加入文件夹”禁用并说明原因", async () => {
+    backend();
+    render(
+      <Bar
+        libraryId={null}
+        acrossLibraries={{ folderLibrary: null, edit: vi.fn(), purge: vi.fn() }}
+        scope={{ kind: "all" }}
+        ids={["a", "b"]}
+        onClear={vi.fn()}
+        reloadKey={0}
+        onError={vi.fn()}
+        left={0}
+        onWidth={vi.fn()}
+      />,
+    );
+    const put = screen.getByRole("button", { name: /^加入文件夹/ });
+    expect(put).toHaveProperty("disabled", true);
+    fireEvent.mouseEnter(put.closest(".k-dock-cell")!);
+    expect(await screen.findByText("选中的图来自不同图库")).toBeTruthy();
   });
 
   it("文件夹浏览范围里多一项“移出此文件夹”", async () => {
@@ -395,7 +430,7 @@ describe("很窄的图片墙（#180）", () => {
     backend();
     const onWidth = vi.fn();
     render(
-      <SelectionBar
+      <Bar
         compact
         libraryId="L1"
         scope={{ kind: "all" }}

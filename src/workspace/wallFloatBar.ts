@@ -3,6 +3,7 @@ import type { BrowseScope } from "../bindings/BrowseScope";
 import { selectionPin } from "../wall/selectionPin";
 import type { WallFloats } from "../wall/WallFloats";
 import type { WallMenuActions } from "../wall/WallMenu";
+import type { FolderPut } from "../wall/putInFolder";
 import { removeLeaving, type RemoveCards } from "../wall/removal";
 import type { WorkspaceInspectorState } from "./useWorkspaceInspector";
 
@@ -48,6 +49,7 @@ export function wallFloatBar({
     reloadKey,
     onError,
     safeMode: safe,
+    putInFolder: (put: FolderPut) => wallActions.putInFolder(frozen ? [] : selectedCards, put),
   };
   if (frozen) {
     return {

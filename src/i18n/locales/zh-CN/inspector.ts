@@ -16,7 +16,11 @@ export default {
     actions: "已选参考图操作",
     count_other: "已选 {{count, number}} 张",
     countShort_other: "{{count, number}} 张",
-    moveToFolder: "加入文件夹",
+    /** 正看着文件夹时：图会离开它。 */
+    moveToFolder: "移到文件夹",
+    /** 不在文件夹里时：保留原来的归属。 */
+    addToFolder: "加入文件夹",
+    mixedLibraries: "选中的图来自不同图库",
     findFolder: "查找文件夹",
     folderNotFound: "没有找到文件夹",
     noFolders: "还没有文件夹",

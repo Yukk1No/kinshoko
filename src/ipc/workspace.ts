@@ -167,6 +167,17 @@ export function workspaceEditSources(
   return commands.workspace.workspaceEditSources({ targets, safeMode, edits });
 }
 
+/** 把一个图库里的图放进文件夹，并离开 `from` 那一支（null 时只加入）；返回归属变了的图。 */
+export function workspaceMoveToFolder(
+  libraryId: string,
+  targets: import("../bindings/WorkspaceSourceTarget").WorkspaceSourceTarget[],
+  safeMode: boolean,
+  folderId: string,
+  from: string | null,
+) {
+  return commands.workspace.workspaceMoveToFolder({ libraryId, targets, safeMode, folderId, from });
+}
+
 /** 给 `libraryId` 里的图挑标签的候选：标签 id 是这个资料库的，封印按全部来源算（#425）。 */
 export function workspaceLibraryCandidates(
   libraryId: string,

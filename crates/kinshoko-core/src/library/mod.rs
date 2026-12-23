@@ -111,7 +111,9 @@ pub use eagle_tags::{
     EagleTagMapping, EagleTagMatch, ExternalVocabulary, MappedExternal, MatchBasis,
     UnmatchedEagleTag, VocabularyError,
 };
-pub use edit::{FolderRef, ImageDetail, ImageEdit, ImageNote, ImageVersions, SourceNote};
+pub use edit::{
+    FolderMove, FolderRef, ImageDetail, ImageEdit, ImageNote, ImageVersions, SourceNote,
+};
 pub use error::{Error, ImageNotImported, ReferenceGroupsCause, TagDefinitionsCause};
 pub use events::{LibraryEvent, forward_coalesced};
 pub use folders::{DeletedFolders, FolderNode};

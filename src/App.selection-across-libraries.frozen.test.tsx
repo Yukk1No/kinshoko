@@ -307,8 +307,8 @@ it.each([
     fireEvent.click(put);
     fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
     await waitFor(() =>
-      expect(sent("workspace_edit_sources")).toMatchObject([
-        { targets: cards.map(({ id }) => ({ imageId: id })), edits: [{ kind: "addToFolder", folderId: "F2" }] },
+      expect(sent("workspace_move_to_folder")).toMatchObject([
+        { targets: cards.map(({ id }) => ({ imageId: id })), folderId: "F2", from: null },
       ]),
     );
     expect(sent("edit")).toHaveLength(0);

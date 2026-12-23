@@ -25,38 +25,46 @@ export function folderItems(nodes: FolderNode[], counts?: Record<string, number>
 }
 
 /**
- * 多选“加入文件夹”的去处（design/ui-system/components.md「选择浮层」）：限高、可查找的树形名单。
+ * “移到文件夹”（`moving`，正看着某个文件夹时）与“加入文件夹”的去处（design/ui-system/components.md「选择浮层」）：限高、可查找的树形名单。
  * 只认选中的 ID，不拿同名末段猜位置；回车只落在键盘走到、或刚输入时就唯一匹配的那一行。
  */
 export function SelectionFolderPicker({
+  open = true,
   anchor,
+  moving,
+  aboveBar = false,
   folders,
   counts,
   onChoose,
   onClose,
 }: {
-  anchor: HTMLButtonElement;
+  open?: boolean;
+  anchor: HTMLElement | null;
+  moving: boolean;
+  /** 开在多选浮条上方；不给时开在指针处。 */
+  aboveBar?: boolean;
   folders: FolderNode[];
   counts?: Record<string, number>;
-  onChoose: (id: string) => void;
+  onChoose: (id: string, name: string) => void;
   onClose: (restore: boolean) => void;
 }) {
   const { t } = useTranslation("inspector", { keyPrefix: "selection" });
+  const items = folderItems(folders, counts);
   return (
     <PickerPopover
-      open
+      open={open}
       destination
       anchor={anchor}
-      side="top"
-      align="center"
+      side={aboveBar ? "top" : "bottom"}
+      align={aboveBar ? "center" : "start"}
       // 多选浮条内边距 8 + 浮层常规间距 6。
-      offset={14}
-      label={t("moveToFolder")}
+      offset={aboveBar ? 14 : 0}
+      label={t(moving ? "moveToFolder" : "addToFolder")}
       searchLabel={t("findFolder")}
-      empty={t("folderNotFound")}
-      items={folderItems(folders, counts)}
+      empty={t(folders.length ? "folderNotFound" : "noFolders")}
+      items={items}
       value={null}
-      onChoose={onChoose}
+      onChoose={(id) => onChoose(id, items.find((item) => item.id === id)?.label ?? "")}
       onClose={onClose}
       className="selection-folder-picker"
     />

@@ -183,6 +183,7 @@ describe("单图库 SelectionBar 乐观移出与意图（#181）", () => {
 
     const view = render(
       <SelectionBar
+        putInFolder={vi.fn()}
         libraryId="L1"
         scope={{ kind: "all" }}
         ids={["a", "b"]}
@@ -204,6 +205,7 @@ describe("单图库 SelectionBar 乐观移出与意图（#181）", () => {
     putBack.mockClear();
     view.rerender(
       <SelectionBar
+        putInFolder={vi.fn()}
         libraryId="L1"
         scope={{ kind: "trash" }}
         ids={["a", "b"]}

@@ -3,8 +3,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { MenuPopup } from "../ui/Menu";
-import { useGroupPicker, WallMenu, type WallMenuActions, type WallMenuTarget } from "./WallMenu";
+import { useWallPickers, WallMenu, type WallMenuActions, type WallMenuTarget } from "./WallMenu";
 import type { BrowserCard } from "./Wall";
+import { fakeBackend } from "../test/backend";
 import { pickerNames, pickValue } from "../test/picker";
 import type { BrowseScope } from "../bindings/BrowseScope";
 
@@ -37,6 +38,7 @@ function actions(): WallMenuActions {
     crop: vi.fn(),
     edit: vi.fn(),
     addToGroup: vi.fn(),
+    putInFolder: vi.fn(),
     newGroup: vi.fn(),
     inspectSources: vi.fn(),
     purge: vi.fn(),
@@ -366,9 +368,17 @@ const manyGroups = (count: number) =>
   );
 
 /** 与图片墙一样：右键菜单一关就卸载，参考组名单由外面的页面持有。 */
-function Page({ a, safe = false }: { a: WallMenuActions; safe?: boolean }) {
+function Page({
+  a,
+  safe = false,
+  scope = { kind: "all" },
+}: {
+  a: WallMenuActions;
+  safe?: boolean;
+  scope?: BrowseScope;
+}) {
   const [open, setOpen] = useState(false);
-  const groups = useGroupPicker(safe);
+  const groups = useWallPickers(safe, vi.fn());
   return (
     <>
       <ContextMenu.Root open={open} onOpenChange={setOpen}>
@@ -377,10 +387,11 @@ function Page({ a, safe = false }: { a: WallMenuActions; safe?: boolean }) {
           <MenuPopup label="图片墙菜单">
             <WallMenu
               target={{ kind: "cards", cards: [card("1")], point }}
-              scope={{ kind: "all" }}
+              scope={scope}
               density={240}
               actions={a}
               onPickGroup={groups.onPickGroup}
+              onPickFolder={groups.onPickFolder}
             />
           </MenuPopup>
         )}
@@ -461,4 +472,37 @@ it("参考组不多时仍是子菜单；名单读不到时在子菜单里说原�
   fireEvent.contextMenu(screen.getByTestId("card"));
   fireEvent.click(await screen.findByRole("menuitem", { name: "加入参考组" }));
   expect(await screen.findByText("读不出参考组")).toBeTruthy();
+});
+
+async function openFolderPicker(a: WallMenuActions, scope: BrowseScope, item: string) {
+  fakeBackend.typed({
+    workspace_sidebar: { all: 1, trash: 0, folders: [{ id: "F1", name: "人物", count: 1, children: [] }] },
+    workspace_directories: { status: { revision: "1", libraries: [] }, providers: [], registrationOrder: [] },
+  });
+  render(<Page a={a} scope={scope} />);
+  const origin = screen.getByTestId("card");
+  origin.focus();
+  fireEvent.contextMenu(origin);
+  fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+  fireEvent.click(await screen.findByRole("option", { name: /人物/ }));
+  await waitFor(() => expect(document.activeElement).toBe(origin));
+}
+
+it("只右键一张图也能放进文件夹：看着文件夹时是移到，别处是加入，焦点回到图片", async () => {
+  const a = actions();
+  await openFolderPicker(a, { kind: "folderTree", id: "F9" }, "移到文件夹…");
+  expect(a.putInFolder).toHaveBeenLastCalledWith([card("1")], {
+    libraryId: "L1",
+    folderId: "F1",
+    name: "人物",
+    from: "F9",
+  });
+  cleanup();
+  await openFolderPicker(a, { kind: "all" }, "加入文件夹…");
+  expect(a.putInFolder).toHaveBeenLastCalledWith([card("1")], {
+    libraryId: "L1",
+    folderId: "F1",
+    name: "人物",
+    from: null,
+  });
 });

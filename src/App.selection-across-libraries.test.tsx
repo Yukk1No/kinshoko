@@ -119,12 +119,13 @@ describe("多选悬浮栏：选择跨图库", () => {
     fireEvent.click(put);
     fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
     await waitFor(() =>
-      expect(sent("workspace_edit_sources").at(-1)).toMatchObject({
+      expect(sent("workspace_move_to_folder").at(-1)).toMatchObject({
         targets: [
           { libraryId: "L1", imageId: "a" },
           { libraryId: "L1", imageId: "m" },
         ],
-        edits: [{ kind: "addToFolder", folderId: "F2" }],
+        folderId: "F2",
+        from: null,
       }),
     );
     expect(selectionBar()).toBeTruthy();

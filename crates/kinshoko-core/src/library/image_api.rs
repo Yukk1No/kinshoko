@@ -93,6 +93,17 @@ impl Library {
         edit::edit(&self.inner, ids, edits)
     }
 
+    /// 把 `ids` 放进文件夹 `folder_id`，同时离开 `from` 那一支（`from` 为空时保留原来的归属）。
+    /// 返回每张归属变了的图放进、离开了哪些文件夹，撤销时照着放回。
+    pub fn move_to_folder(
+        &self,
+        ids: &[String],
+        folder_id: &str,
+        from: Option<&str>,
+    ) -> Result<Vec<FolderMove>, Error> {
+        edit::move_to_folder(&self.inner, ids, folder_id, from)
+    }
+
     /// 永久删除的预览：`ids` 必须都在回收站里（浏览视角）。经参考组用途 port 查出用到它们的
     /// 参考组，给出令牌。参考组读不懂时无法核对，报错而不是当作没用到。
     pub fn preview_permanent_delete(
