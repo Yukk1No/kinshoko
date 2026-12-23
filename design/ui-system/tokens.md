@@ -33,7 +33,7 @@
 | `--warn`、`--warn-strong`、`--warn-soft` | 要画师处理的问题 | 琥珀橙 `#a14f12`，胶囊字 `#7c3a0e` 配 `#fbeadb` | `#ec9a56`，胶囊字 `#f6b885` 配 `rgba(236, 154, 86, 0.14)` |
 
 - 强调色用描边加浅底认出来，如 `.chip.pick.is-on`。
-- 人工色只用在 `.k-pill.is-mine`：浅底配 `--manual-strong` 字。标签不用人工色，标签按可信度分三档（见 [components.md](components.md)“详情面板的标签”）。
+- 人工色只用在 `.k-pill.is-mine`：浅底配 `--manual-strong` 字。标签不用人工色，标签按可信度分三档（见 [inspector.md](inspector.md)“标签”）。
 - 警告在文字、胶囊和圆点处一律带警告图标（`WarnIcon`，Kubai `TriangleAlert`，跟文字同色）。
 - 琥珀橙和危险红（日 `#b23a3a`、夜 `#f08a8a`）色相只差约 26°，所以警告不能只靠颜色。
 - `StatusPill tone="warn"` 默认带图标；其他地方在文字前放 `<WarnIcon />`。本身就是图标的地方（订阅行失败、打标“有图没有完成”的状态图标）不另加。

@@ -127,7 +127,7 @@ function measure() {
     const body = panel.querySelector(".insp-body");
     const edge = body.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(body).paddingRight);
     const beyond = [...body.querySelectorAll(".selection *")]
-      .filter((node) => !node.closest(".insp-stroke > svg, .sr-only, .k-tag-field") && node.checkVisibility())
+      .filter((node) => !node.closest(".sr-only, .k-tag-field") && node.checkVisibility())
       // 添加标签的框两边各伸出 8 px，让里面的字与标签对齐；图标按钮的底比图标宽，允许伸出 6 px，图标本身和文字对齐。
       .filter((node) => node.getBoundingClientRect().right > edge + (node.matches(".k-icon-btn") ? 6 : 0.5))
       .map((node) => `${node.tagName}.${node.getAttribute("class")}`);

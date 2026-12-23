@@ -48,7 +48,6 @@ afterEach(() => {
 
 const card = () => screen.queryByRole("group", { name: "这张图的颜色" });
 const reading = () => document.querySelector(".insp-reading")!.textContent;
-const washed = () => document.querySelectorAll(".insp-stroke g[data-washed]").length;
 
 describe("一笔色卡", () => {
   it("五种颜色逐个悬停、聚焦都读得出自己的色值与占比，点一下复制它", async () => {
@@ -62,10 +61,8 @@ describe("一笔色卡", () => {
       const share = ["50%", "20%", "15%", "10%", "5%"][i];
       fireEvent.pointerEnter(button);
       expect(reading()).toBe(HEXES[i] + share);
-      expect(washed()).toBe(4);
       fireEvent.pointerLeave(button);
       expect(reading()).toBe("");
-      expect(washed()).toBe(0);
       fireEvent.focus(button);
       expect(reading()).toBe(HEXES[i] + share);
       fireEvent.click(button);
@@ -74,6 +71,15 @@ describe("一笔色卡", () => {
       expect(reading()).toBe("");
     }
     expect(written).toEqual(HEXES);
+  });
+
+  it("纯黑、纯白复制的是原来的色值", async () => {
+    const images = stubOffscreenImages(pixelsOf([[0, 0, 0], 60], [[255, 255, 255], 40]));
+    render(<ImageLook libraryId="L1" detail={detail("mono")} />);
+    await images.load(0);
+    for (const button of within(card()!).getAllByRole("button")) fireEvent.click(button);
+    expect(await screen.findByText("已复制 #FFFFFF")).toBeTruthy();
+    expect(written).toEqual(["#000000", "#FFFFFF"]);
   });
 
   it("行尾一次复制整组", async () => {

@@ -70,46 +70,30 @@
 .insp-reading > b {
   font-weight: 600;
 }
-/* 一笔色卡：SVG 只管画，上面排着真正的按钮。 */
+/* 一笔色卡（src/library/stroke/）：画布只管画，上面排着真正的按钮。几幅叠着交叉淡入，相加正好是整幅，中途不会变淡。 */
 .insp-stroke {
   position: relative;
-  height: 44px;
+  isolation: isolate;
+  height: 48px;
 }
-.insp-stroke > svg {
-  display: block;
+.insp-stroke > canvas {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  overflow: visible;
+  opacity: 0;
+  mix-blend-mode: plus-lighter;
+  pointer-events: none;
+  transition:
+    opacity var(--t) var(--ease),
+    translate var(--t-fast) var(--ease);
 }
-.insp-stroke g {
-  transition: opacity var(--t) var(--ease);
+.insp-stroke > canvas[data-on] {
+  opacity: 1;
 }
-/* 看其中一种时，别的像被水洗淡了。 */
-.insp-stroke g[data-washed] {
-  opacity: 0.24;
-}
-.insp-stroke path {
-  fill: none;
-}
-.insp-paint {
-  stroke: var(--own);
-  stroke-width: 1.02;
-}
-/* 笔毛犁出来的细纹，一深一浅；积在两侧边上的颜料朝墨色深一档，米白或深炭落在纸上也看得出边。 */
-.insp-paint-dark {
-  stroke: color-mix(in oklab, var(--own) 82%, var(--ink));
-  stroke-width: 0.55;
-  opacity: 0.55;
-}
-.insp-paint-lit {
-  stroke: color-mix(in oklab, var(--own) 80%, var(--paper-2));
-  stroke-width: 0.5;
-  opacity: 0.55;
-}
-.insp-paint-pool {
-  stroke: color-mix(in oklab, var(--own) 74%, var(--ink));
-  stroke-width: 0.9;
-  opacity: 0.8;
+/* 按下去，整笔跟着沉一点。 */
+.insp-stroke:has(> button:active) > canvas {
+  translate: 0 0.75px;
 }
 .insp-stroke > button {
   position: absolute;
@@ -119,6 +103,10 @@
   border-radius: var(--r-xs);
   background: none;
   cursor: copy;
+}
+/* 后台画不成时，按钮自己铺平涂的颜色，照样看得见、点得到。 */
+.insp-stroke[data-flat] > button {
+  background: var(--own);
 }
 .insp-stroke > button:focus-visible {
   outline: var(--focus-ring);
@@ -287,7 +275,7 @@
   margin-inline: 2px 3px;
   vertical-align: -1.5px;
 }
-/* 面板拖到 272 时来源和分级仍各占一行；浮在主区上、比这更窄时名称放到内容上面。 */
+/* 面板拖到 280 时来源和分级仍各占一行；浮在主区上、比这更窄时名称放到内容上面。 */
 @container insp-selection (width < 260px) {
   .insp-facts.is-tray {
     column-gap: 8px;

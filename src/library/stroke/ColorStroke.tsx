@@ -1,0 +1,145 @@
+import { type CSSProperties, type RefObject, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { useDevicePixelRatio } from "../../ui/devicePixelRatio";
+import { useNight } from "../../ui/nightTheme";
+import type { PaletteColor } from "../imagePalette";
+import { hitsOf, type Scene, STROKE_HEIGHT, strokeStyle } from "./scene";
+import { orderStroke } from "./strokePainter";
+
+/** 宽度停下来这么久才重画；拖动时把画好的那幅拉宽或压窄。 */
+export const SETTLE = 150;
+/** 还没量到宽度时，按钮按这个宽度排。 */
+const NOMINAL = 280;
+/** 没有在看哪一种颜色。 */
+const NONE = -1;
+
+/** 停稳以后的宽度；第一次当场量。 */
+function useSettledWidth(box: RefObject<HTMLElement | null>) {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const el = box.current!;
+    const measure = () => setWidth(el.clientWidth);
+    measure();
+    let timer = 0;
+    const observer = new ResizeObserver(() => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(measure, SETTLE);
+    });
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      window.clearTimeout(timer);
+    };
+  }, [box]);
+  return width;
+}
+
+type Props = {
+  imageId: string;
+  /** 排好次序的颜色；还没读到时是空的。 */
+  colors: PaletteColor[];
+  loading: boolean;
+  /** 正在看第几种，没有时是 -1。 */
+  active: number;
+  onActive: (change: (now: number) => number) => void;
+  onCopy: (color: string) => void;
+};
+
+/**
+ * 一笔色卡：用这张图的画材把几种颜色一笔画出来，上面排着真正的按钮。
+ * 平常一幅，看其中一种颜色时另有一幅，各在自己的画布上交叉淡入；没画好之前留着原来那幅。
+ */
+export function ColorStroke({ imageId, colors, loading, active, onActive, onCopy }: Props) {
+  const { t } = useTranslation("inspector");
+  const box = useRef<HTMLDivElement>(null);
+  const width = useSettledWidth(box);
+  const scale = useDevicePixelRatio();
+  const night = useNight();
+  const { medium, seed } = strokeStyle(imageId);
+  const scenes = useMemo(
+    () =>
+      width === 0 || colors.length === 0
+        ? []
+        : [NONE, ...colors.keys()].map(
+            (focus): Scene => ({ medium, seed, colors, width, height: STROKE_HEIGHT, scale, night, focus }),
+          ),
+    [medium, seed, colors, width, scale, night],
+  );
+  const [drawn, setDrawn] = useState<Record<number, Scene>>({});
+  const [failed, setFailed] = useState(false);
+  const onDrawn = useCallback((scene: Scene, ok: boolean) => {
+    if (ok) setDrawn((now) => ({ ...now, [scene.focus]: scene }));
+    if (scene.focus === NONE) setFailed(!ok);
+  }, []);
+  // 看过一种颜色，就把看其余几种的也画出来备着；先画正在看的那幅。
+  const visited = colors.some((_, i) => drawn[i] !== undefined);
+  const shown = scenes.some((scene) => scene.focus === active && drawn[active] === scene) ? active : NONE;
+  const hits = hitsOf(medium, colors, width || NOMINAL);
+  const percent = (x: number) => `${(x / (width || NOMINAL)) * 100}%`;
+  return (
+    <div
+      ref={box}
+      className="insp-stroke"
+      role="group"
+      aria-label={t("hero.palette")}
+      aria-busy={loading}
+      data-medium={medium}
+      data-flat={failed || undefined}
+    >
+      {scenes.map((scene) => (
+        <Coat
+          key={scene.focus}
+          scene={scene}
+          wanted={visited || scene.focus === NONE || scene.focus === active}
+          urgent={scene.focus === active}
+          on={scene.focus === shown && drawn[shown] !== undefined}
+          onDrawn={onDrawn}
+        />
+      ))}
+      {colors.map(({ hex }, i) => {
+        const color = hex.toUpperCase();
+        const look = () => onActive(() => i);
+        const leave = () => onActive((now) => (now === i ? NONE : now));
+        return (
+          <button
+            key={hex}
+            type="button"
+            aria-label={t("hero.copyColor", { color })}
+            style={{ left: percent(hits[i]), width: percent(hits[i + 1] - hits[i]), "--own": hex } as CSSProperties}
+            onPointerEnter={look}
+            onPointerLeave={leave}
+            onFocus={look}
+            onBlur={leave}
+            onClick={() => onCopy(color)}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+type CoatProps = {
+  scene: Scene;
+  wanted: boolean;
+  urgent: boolean;
+  on: boolean;
+  onDrawn: (scene: Scene, ok: boolean) => void;
+};
+
+/** 一幅一张画布。新的一幅画好之前，画布上留着旧的。 */
+function Coat({ scene, wanted, urgent, on, onDrawn }: CoatProps) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    if (!wanted) return;
+    return orderStroke(scene, urgent, (bitmap) => {
+      const el = canvas.current!;
+      if (bitmap) {
+        el.width = bitmap.width;
+        el.height = bitmap.height;
+        el.getContext("2d")!.drawImage(bitmap, 0, 0);
+      }
+      onDrawn(scene, bitmap !== null);
+    });
+  }, [scene, wanted, urgent, onDrawn]);
+  return <canvas ref={canvas} data-on={on || undefined} aria-hidden="true" />;
+}

@@ -1,6 +1,6 @@
 import { Menu } from "@base-ui/react/menu";
 import { Copy, LayoutDashboard, Pin } from "kubai-icons-react/line";
-import { type CSSProperties, use, useMemo, useRef, useState } from "react";
+import { use, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import { errorText } from "../ipc/commandError";
@@ -8,8 +8,10 @@ import { MenuPopup } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { useOptionalToast } from "../ui/Toast";
 import { GroupList, type GroupPick } from "../wall/WallMenu";
+import type { PaletteColor } from "./imagePalette";
 import { InspectorActionsContext } from "./inspectorActions";
-import { arrange, STROKE, strokeOf } from "./strokeShape";
+import { ColorStroke } from "./stroke/ColorStroke";
+import { arrange } from "./stroke/scene";
 import { usePalette } from "./usePalette";
 
 /** 标题行尾的两个图标按钮：钉住，加入参考组。查看器自己有钉图按钮，那时只留加入参考组；回收站里的图都不能做。 */
@@ -79,16 +81,16 @@ export function ratioName(width: number, height: number): string {
 const FRAME = 12;
 
 /**
- * 画幅与配色（“标本卡”的一笔色卡）：一行尺寸，下面一笔颜料。每种颜色是一个按钮，悬停或聚焦时色值与占比写在尺寸行的
- * 空处，点一下复制；行尾复制整组。读不到颜色时只有尺寸。
+ * 画幅与配色（“标本卡”的一笔色卡）：一行尺寸，下面一笔颜料（`ColorStroke`）。每种颜色是一个按钮，悬停或聚焦时色值与占比
+ * 写在尺寸行的空处，点一下复制；行尾复制整组。读不到颜色时只有尺寸。
  */
 export function ImageLook({ libraryId, detail }: { libraryId: string; detail: ImageDetail }) {
   const { t } = useTranslation("inspector");
   const toast = useOptionalToast();
-  const colors = usePalette(libraryId, detail.id);
-  const dabs = useMemo(() => strokeOf(arrange(colors ?? [])), [colors]);
-  const [active, setActive] = useState<string | null>(null);
-  const shown = dabs.find((dab) => dab.hex === active);
+  const palette = usePalette(libraryId, detail.id);
+  const colors = useMemo(() => arrange(palette ?? []), [palette]);
+  const [active, setActive] = useState(-1);
+  const shown: PaletteColor | undefined = colors[active];
   const { width, height } = detail;
   const longest = Math.max(width, height);
   const copy = (text: string, title: string) =>
@@ -97,7 +99,7 @@ export function ImageLook({ libraryId, detail }: { libraryId: string; detail: Im
       (e) => toast?.error(t("hero.copyFailed", { error: errorText(e) })),
     );
   const copyAll = () =>
-    copy((colors ?? []).map(({ hex }) => hex.toUpperCase()).join(" "), t("hero.copiedAll", { count: dabs.length }));
+    copy((palette ?? []).map(({ hex }) => hex.toUpperCase()).join(" "), t("hero.copiedAll", { count: colors.length }));
 
   return (
     <>
@@ -119,7 +121,7 @@ export function ImageLook({ libraryId, detail }: { libraryId: string; detail: Im
             </>
           )}
         </span>
-        {dabs.length > 0 && (
+        {colors.length > 0 && (
           <Tip label={t("hero.copyAll")}>
             <button
               type="button"
@@ -133,40 +135,16 @@ export function ImageLook({ libraryId, detail }: { libraryId: string; detail: Im
           </Tip>
         )}
       </div>
-      {(colors === null || dabs.length > 0) && (
-        <div className="insp-stroke" role="group" aria-label={t("hero.palette")} aria-busy={colors === null}>
-          <svg viewBox={`0 0 ${STROKE.width} ${STROKE.height}`} preserveAspectRatio="none" aria-hidden="true">
-            {dabs.map((dab) => (
-              <g
-                key={dab.hex}
-                style={{ "--own": dab.hex } as CSSProperties}
-                data-washed={(shown && shown !== dab) || undefined}
-              >
-                <path className="insp-paint" d={dab.paint} />
-                <path className="insp-paint-dark" d={dab.dark} />
-                <path className="insp-paint-lit" d={dab.lit} />
-                <path className="insp-paint-pool" d={dab.pool} />
-              </g>
-            ))}
-          </svg>
-          {dabs.map(({ hex, from, to }) => {
-            const color = hex.toUpperCase();
-            const leave = () => setActive((now) => (now === hex ? null : now));
-            return (
-              <button
-                key={hex}
-                type="button"
-                aria-label={t("hero.copyColor", { color })}
-                style={{ left: `${(from / STROKE.width) * 100}%`, width: `${((to - from) / STROKE.width) * 100}%` }}
-                onPointerEnter={() => setActive(hex)}
-                onPointerLeave={leave}
-                onFocus={() => setActive(hex)}
-                onBlur={leave}
-                onClick={() => copy(color, t("hero.copied", { color }))}
-              />
-            );
-          })}
-        </div>
+      {(palette === null || colors.length > 0) && (
+        <ColorStroke
+          key={detail.id}
+          imageId={detail.id}
+          colors={colors}
+          loading={palette === null}
+          active={active}
+          onActive={setActive}
+          onCopy={(color) => copy(color, t("hero.copied", { color }))}
+        />
       )}
     </>
   );
