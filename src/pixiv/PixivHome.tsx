@@ -88,7 +88,7 @@ function StandalonePixivHome({ safe }: { safe: boolean }) {
 
 function PixivHomeView({ safe, status, subs, inspector, frame, leaving, account, density }: SharedHome) {
   const visit = useArtistVisit();
-  const feedback = useFeedback(subs);
+  const feedback = useFeedback(subs, status?.login.state === "expired");
   const collecting = useCollect(feedback, status, safe);
   return (
     <SubscriptionsContext value={subs}>

@@ -27,7 +27,7 @@ describe("应用内浏览的批量收藏与收图", () => {
   });
 
   /** 等已收标记与记住的保存目标都读到，再 Ctrl+A 选中墙上的作品，在右键菜单里点 `action`。 */
-  async function batch(names: string[] | "all", action: "收藏" | "收进图库") {
+  async function batch(names: string[] | "all", action: "收藏 + 收图" | "收进图库") {
     await waitFor(() => expect(within(card("作品1，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
     await new Promise((r) => setTimeout(r, 0));
@@ -47,7 +47,7 @@ describe("应用内浏览的批量收藏与收图", () => {
       return null;
     });
     renderHome();
-    await batch("all", "收藏");
+    await batch("all", "收藏 + 收图");
     expect(await screen.findByText("无法收藏 1 件：无法连接 pixiv")).toBeTruthy();
     expect(screen.getByText(/“作品3”/)).toBeTruthy();
     expect(screen.getByText(/已收藏 3 件/)).toBeTruthy();
@@ -65,7 +65,7 @@ describe("应用内浏览的批量收藏与收图", () => {
       return null;
     });
     renderHome();
-    await batch("all", "收藏");
+    await batch("all", "收藏 + 收图");
     expect(await screen.findByText("无法收藏 2 件：无法连接 pixiv")).toBeTruthy();
     expect(screen.getByText(/“作品2”、“作品3”/)).toBeTruthy();
     expect(screen.getByText(/已收藏 2 件/)).toBeTruthy();
@@ -86,12 +86,12 @@ describe("应用内浏览的批量收藏与收图", () => {
     let finish: () => void = () => {};
     db.fake.on("subscription_set_bookmark", () => new Promise<null>((resolve) => (finish = () => resolve(null))));
     renderHome();
-    await batch(["作品2，画师", "作品3，画师"], "收藏");
+    await batch(["作品2，画师", "作品3，画师"], "收藏 + 收图");
     await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     fireEvent.contextMenu(card("作品3，画师"));
     const menu = await screen.findByRole("menu", { name: /^已选/ });
-    expect(within(menu).getByRole("menuitem", { name: "收藏" }).getAttribute("aria-disabled")).toBe("true");
+    expect(within(menu).getByRole("menuitem", { name: "收藏 + 收图" }).getAttribute("aria-disabled")).toBe("true");
     expect(within(menu).getByRole("menuitem", { name: "收进图库" }).getAttribute("aria-disabled")).toBe("true");
     fireEvent.keyDown(menu, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
@@ -123,7 +123,7 @@ describe("应用内浏览的批量收藏与收图", () => {
         </SaveDestinationProvider>
       </ToastProvider>,
     );
-    await batch(["作品2，画师", "作品3，画师"], "收藏");
+    await batch(["作品2，画师", "作品3，画师"], "收藏 + 收图");
     await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1));
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "离开" }));
@@ -138,7 +138,7 @@ describe("应用内浏览的批量收藏与收图", () => {
   it("多选“收藏”时先定保存目标；在对话框里取消，什么也不写", async () => {
     setup(null);
     renderHome();
-    await batch(["作品2，画师", "作品3，画师"], "收藏");
+    await batch(["作品2，画师", "作品3，画师"], "收藏 + 收图");
     const dialog = await screen.findByRole("dialog", { name: "收进哪里" });
     expect(within(dialog).getByText("2 件作品")).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));

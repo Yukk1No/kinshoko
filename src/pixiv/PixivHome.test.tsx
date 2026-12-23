@@ -203,7 +203,15 @@ describe("订阅页主区", () => {
         .map((item) => item.querySelector(".k-item-label")?.textContent);
     fireEvent.contextMenu(await screen.findByRole("option", { name: "作品1，画师" }));
     let menu = await screen.findByRole("menu", { name: "作品1，画师" });
-    expect(labels(menu)).toEqual(["打开", "收藏", "收进图库", "收到别处…", "在 pixiv 打开", "查看这位画师", "关注"]);
+    expect(labels(menu)).toEqual([
+      "打开",
+      "在 pixiv 收藏并收图",
+      "收进图库",
+      "收到别处…",
+      "在 pixiv 打开",
+      "查看这位画师",
+      "关注",
+    ]);
     expect(within(menu).getByRole("menuitemcheckbox", { name: /详情/ }).getAttribute("aria-checked")).toBe("false");
     // 右键的作品成了选择。
     expect(screen.getByRole("option", { name: "作品1，画师", hidden: true }).getAttribute("aria-selected")).toBe(
@@ -218,7 +226,7 @@ describe("订阅页主区", () => {
     fireEvent.click(screen.getByRole("option", { name: "作品3，画师" }), { ctrlKey: true });
     fireEvent.contextMenu(screen.getByRole("option", { name: "作品3，画师" }));
     menu = await screen.findByRole("menu", { name: "已选 2 件" });
-    expect(labels(menu)).toEqual(["收藏", "收进图库", "收到别处…"]);
+    expect(labels(menu)).toEqual(["收藏 + 收图", "收进图库", "收到别处…"]);
     fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /详情/ }));
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     expect(screen.getByRole("complementary", { name: "详情" })).toBeTruthy();

@@ -43,7 +43,7 @@ export function pixivCardAdapter(s: PixivCardState): WallCardAdapter<PixivWallIt
       const isPending = feedback?.bookmarkPending(id) ? 1 : 0;
       const isBookmarked = (feedback?.bookmarked(item.work) ?? item.work.bookmarked) ? 1 : 0;
       const canCollect = s.canCollect ? 1 : 0;
-      const canBookmark = feedback ? 1 : 0;
+      const canBookmark = feedback && !feedback.expired ? 1 : 0;
       const isMeasuring = measuring === item.id ? 1 : 0;
       const isArriving = arriving.has(id) ? 1 : 0;
       return `${isCollected}|${isAll}|${isBusy}|${isPending}|${isBookmarked}|${canCollect}|${canBookmark}|${isMeasuring}|${isArriving}|${isUnverified}|${names}`;

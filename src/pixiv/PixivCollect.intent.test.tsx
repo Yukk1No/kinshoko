@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { account, status } from "../subscriptions/subscriptions.fixtures";
@@ -7,7 +7,10 @@ import { useCollect } from "./useCollect";
 import { useFeedback } from "./useFeedback";
 
 beforeEach(prepare);
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 const destination = { libraryId: "L", folderId: "F" };
 
@@ -31,6 +34,22 @@ describe("收图与 pixiv 收藏的决定分开", () => {
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByRole("button", { name: "在 pixiv 公开收藏并收图" })).toBeTruthy();
     expect(dialog.getByText("人体")).toBeTruthy();
+    noWrites();
+    fireEvent.click(dialog.getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    noWrites();
+  });
+
+  it("右键菜单里只收藏也先确认公开性，取消没有任何写入", async () => {
+    // jsdom 没有 CSS.escape，菜单找起飞的那张卡片要用。
+    vi.stubGlobal("CSS", { escape: (value: string) => value });
+    setup(destination);
+    await ready();
+    fireEvent.contextMenu(card("作品1，画师"));
+    const menu = within(await screen.findByRole("menu", { name: "作品1，画师" }));
+    fireEvent.click(menu.getByRole("menuitem", { name: "在 pixiv 收藏" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "在 pixiv 收藏" }));
+    expect(dialog.getByRole("button", { name: "在 pixiv 公开收藏" })).toBeTruthy();
     noWrites();
     fireEvent.click(dialog.getByRole("button", { name: "取消" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());

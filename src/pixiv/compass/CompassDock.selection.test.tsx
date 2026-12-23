@@ -28,7 +28,7 @@ describe("多选接管", () => {
     const dock = screen.getByRole("toolbar", { name: "已选 3 件" });
     expect(dock.querySelector(".k-dock-readout")?.textContent).toBe("已选 3 件");
     for (const [name, fn] of [
-      ["收藏", works.onFavorite],
+      ["收藏 + 收图", works.onFavorite],
       ["收进图库", works.onCollect],
       ["收到别处…", works.onCollectElsewhere],
       ["退出选择", works.onClear],

@@ -6,6 +6,7 @@ import { subscription } from "../bindings/commands/subscription";
 import { isLensChanged } from "../ipc/tagsAndSearch";
 import type { MasonryWallHandle } from "../wall/core";
 import { BrowseOwner, useFirstPage } from "./firstPage";
+import { useFeedbackContext } from "./useFeedback";
 import { dedupe } from "./pixivWallItems";
 
 export type FeedInteraction = {
@@ -49,6 +50,7 @@ export function usePixivFeed(
   const active = useRef<string | null>(null);
   const key = feed ? JSON.stringify(feed) : null;
   const ownerUserId = useContext(BrowseOwner);
+  const beginBookmarkRead = useFeedbackContext()?.beginBookmarkRead;
   const scoped = !!ownerUserId && !!feed;
   /** 这条流：作品流加账号。安全模式不算在内，开关它不重读、不清墙（R-18 作品由墙按安全模式藏起或放回）。 */
   const stream = key === null ? null : JSON.stringify([key, ownerUserId]);
@@ -92,6 +94,7 @@ export function usePixivFeed(
       ownerUserId
         ? subscription.subscriptionBrowse({ feed, next: cursor, ownerUserId, safeMode: safeNow.current })
         : subscriptionBrowse(feed, cursor);
+    const applyBookmarks = beginBookmarkRead?.();
     const request = read().catch((error: unknown) => {
       // A stricter view can mount just before its setting commits and revokes the first grant.
       if (ownerUserId && gen === generation.current && isLensChanged(error)) return read();
@@ -100,6 +103,7 @@ export function usePixivFeed(
     request.then(
       (page) => {
         if (gen !== generation.current) return;
+        applyBookmarks?.(page.works);
         busy.current = false;
         const first = pages.current === 0;
         const cached = cachedNow.current;
@@ -146,7 +150,7 @@ export function usePixivFeed(
         setState((s) => ({ ...s, loading: false, error }));
       },
     );
-  }, [stream, limit, ownerUserId]);
+  }, [stream, limit, ownerUserId, beginBookmarkRead]);
 
   useLayoutEffect(() => {
     generation.current += 1;
