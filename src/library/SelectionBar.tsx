@@ -18,11 +18,12 @@ import { PermanentDeleteConfirm } from "./SelectionPanel";
 import { useToast } from "../ui/Toast";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
 import { removalIntent, type RemoveFromWall } from "../wall/removal";
+import type { FolderPut } from "../wall/putInFolder";
 import type { RemovalIntent } from "../wall/wallShared";
 
 /**
  * 多选的悬浮操作栏（#98，#180）：查看器同款 Dock，浮在图片墙底部。读数是“已选 N 张”，每项一格图标：
- * 加入文件夹 | 移出此文件夹（文件夹浏览范围） | 移到回收站（轻提示里可撤销）；回收站里只有 恢复 | 永久删除…；最后是取消选择。
+ * 移到文件夹（正看着文件夹时）或加入文件夹 | 移出此文件夹（文件夹浏览范围） | 移到回收站（轻提示里可撤销）；回收站里只有 恢复 | 永久删除…；最后是取消选择。
  * 只在选了两张及以上时出现（单张的这些操作在右键菜单里）。left 是悬浮栏中心到图片墙左侧的距离；
  * onWidth 报告自己的宽度。升起、离开与左右挪动都用 Dock 的形变弹簧，减少动画时直接到位。
  * 钉图交给图片墙，与 P 一样按画师看见的格子选图。
@@ -33,6 +34,7 @@ export function SelectionBar({
   acrossLibraries,
   removeSelected,
   onUndo,
+  putInFolder,
   scope,
   ids,
   count = ids.length,
@@ -58,6 +60,8 @@ export function SelectionBar({
   removeSelected?: (intent: RemovalIntent) => RemoveFromWall;
   /** 画师点击轻提示里的“撤销”时立即中止正在播放的离场演出。 */
   onUndo?: () => void;
+  /** 把选中的图放进文件夹，与右键菜单同一条写入。 */
+  putInFolder: (put: FolderPut) => void;
   scope: BrowseScope;
   ids: string[];
   count?: number;
@@ -108,6 +112,8 @@ export function SelectionBar({
     isCurrent: () => boolean;
   } | null>(null);
   const trash = isTrashScope(scope);
+  /** 正看着的文件夹：图移走时离开它。 */
+  const viewed = scope.kind === "folder" || scope.kind === "folderTree" ? scope.id : null;
   const currentPicker = !trash && folders?.length && picker?.key === sidebarKey && picker.isCurrent() ? picker : null;
   if (picker && !currentPicker) setPicker(null);
   // 名单里的张数与侧栏一致，取整支的；读不到时选择浮层退回直接放着的张数。
@@ -203,15 +209,20 @@ export function SelectionBar({
       : [
           {
             id: "put",
-            label: t("selection.moveToFolder"),
+            label: t(viewed === null ? "selection.addToFolder" : "selection.moveToFolder"),
             icon: <FolderInput size={18} strokeWidth={1.75} trigger="parent" />,
             disabled: !hasFolders,
-            note: folders && !hasFolders ? t("selection.noFolders") : undefined,
+            note:
+              folderLibrary === null
+                ? t("selection.mixedLibraries")
+                : folders && !hasFolders
+                  ? t("selection.noFolders")
+                  : undefined,
             popup: "dialog" as const,
             expanded: !!currentPicker,
           },
           // 选文件夹总是连同子文件夹（#608）：范围是 folderTree 时只移出直接在这个文件夹里的图，和右键菜单同一条规则。
-          ...((scope.kind === "folder" || scope.kind === "folderTree") && libraryId !== null
+          ...(viewed !== null && libraryId !== null
             ? [
                 {
                   id: "remove",
@@ -253,7 +264,7 @@ export function SelectionBar({
       const anchor = root.current?.querySelector<HTMLButtonElement>('[data-dock-id="put"] > button');
       if (currentPicker) closePicker(true);
       else if (anchor && hasFolders) setPicker({ key: sidebarKey, anchor, isCurrent: () => stillSelected(ids) });
-    } else if (id === "remove" && (scope.kind === "folder" || scope.kind === "folderTree")) removeFromFolder(scope.id);
+    } else if (id === "remove" && viewed !== null) removeFromFolder(viewed);
     else if (id === "restore") edit([{ kind: "restore" }], true);
     else if (id === "delete") edit([{ kind: "delete" }], true);
     else if (id === "purge" && frozenActions) frozenActions.purge();
@@ -286,15 +297,18 @@ export function SelectionBar({
           )
         }
       />
-      {currentPicker && folders && (
+      {currentPicker && folders && folderLibrary !== null && (
         <SelectionFolderPicker
+          aboveBar
+          moving={viewed !== null}
           anchor={currentPicker.anchor}
           folders={folders}
           counts={descendants}
           onClose={closePicker}
-          onChoose={(folderId) => {
+          onChoose={(folderId, name) => {
             closePicker(true);
-            if (currentPicker.isCurrent()) edit([{ kind: "addToFolder", folderId }], false);
+            if (currentPicker.isCurrent() && canActOnSelection())
+              putInFolder({ libraryId: folderLibrary, folderId, name, from: viewed });
           }}
         />
       )}

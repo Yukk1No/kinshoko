@@ -93,6 +93,22 @@ impl Library {
         edit::edit(&self.inner, ids, edits)
     }
 
+    /// 把 `ids` 放进文件夹 `folder_id`，同时离开 `from` 那一支（`from` 为空时保留原来的归属）。
+    /// 返回每张归属变了的图动过的几处归属原来的样子，交给 [`Self::undo_folder_move`] 撤销。
+    pub fn move_to_folder(
+        &self,
+        ids: &[String],
+        folder_id: &str,
+        from: Option<&str>,
+    ) -> Result<Vec<FolderMove>, Error> {
+        edit::move_to_folder(&self.inner, ids, folder_id, from)
+    }
+
+    /// 撤销 [`Self::move_to_folder`]：归属和“画师决定过”的记录都回到移动之前。
+    pub fn undo_folder_move(&self, moves: &[FolderMove]) -> Result<(), Error> {
+        edit::undo_folder_move(&self.inner, moves)
+    }
+
     /// 永久删除的预览：`ids` 必须都在回收站里（浏览视角）。经参考组用途 port 查出用到它们的
     /// 参考组，给出令牌。参考组读不懂时无法核对，报错而不是当作没用到。
     pub fn preview_permanent_delete(

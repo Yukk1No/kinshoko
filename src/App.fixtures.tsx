@@ -287,6 +287,11 @@ export function backend(
       return ids.map((id) => detail(id, note));
     },
     workspace_edit_sources: () => [],
+    workspace_move_to_folder: ({ targets, folderId }) =>
+      (targets as { imageId: string }[]).map(({ imageId }) => ({
+        imageId,
+        before: [{ folderId: folderId as string, addedAt: null, decided: null }],
+      })),
     recovery: () => recovery,
     workspace_candidates: (args) => ((args.text as string).trim() ? candidates : []),
     workspace_library_candidates: (args) => ((args.text as string).trim() ? candidates : []),

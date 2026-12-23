@@ -23,6 +23,7 @@ import type { ImportSource, WallMenuActions } from "./WallMenu";
 import { useToast } from "../ui/Toast";
 import { i18n } from "../i18n";
 import { errorText } from "../ipc/commandError";
+import { putTargets, showPut, targetsIn } from "./putInFolder";
 import { leavesView, removalIntent, removeLeaving, type RemoveCards, type SourceRef } from "./removal";
 
 /** 一次最多钉住的张数；超过时只钉前这么多张，再用轻提示说明。 */
@@ -265,6 +266,18 @@ export function useWallActions(o: WallActionsOptions): {
           onChanged();
         }
       })();
+    },
+    putInFolder(cards, put) {
+      if (!canActOnSelection()) return;
+      const { safe, onError, onChanged, onClearSelection } = options.current;
+      const targets = targetsIn(pagesOf(cards), put.libraryId);
+      void putTargets(targets, safe, put)
+        .then((changes) => {
+          if (put.from !== null) onClearSelection();
+          showPut(toast, put, changes, options);
+        })
+        .catch((e) => onError(i18n.t("wall:notice.organizeFailed", { error: errorText(e) })))
+        .finally(onChanged);
     },
     addToGroup(cards, groupId, point) {
       if (!canActOnSelection()) return;

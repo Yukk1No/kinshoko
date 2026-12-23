@@ -7,6 +7,7 @@ use super::*;
 use crate::blocking;
 use crate::command_error::CommandError;
 use kinshoko_core::desktop::ScreenRect;
+use kinshoko_core::library::FolderMove;
 use kinshoko_core::reference_groups::GroupAddReceipt;
 use kinshoko_core::session::VisibilityPermit;
 use kinshoko_core::workspace::{WorkspaceSourceTarget, group_sources};
@@ -50,6 +51,66 @@ pub(super) async fn workspace_edit_sources<R: Runtime>(
                 })
             })
             .collect())
+    })
+    .await
+}
+
+/// 把同一个图库的多份来源放进文件夹 `folder_id`，并离开画师正看着的那一支 `from`（空时只加入）。
+/// 全部做成才提交，返回归属变了的图，交给 `workspace_undo_move_to_folder` 撤销。
+#[tauri::command]
+pub(super) async fn workspace_move_to_folder<R: Runtime>(
+    app: AppHandle<R>,
+    library_id: String,
+    targets: Vec<WorkspaceSourceTarget>,
+    safe_mode: bool,
+    folder_id: String,
+    from: Option<String>,
+) -> Result<Vec<FolderMove>, CommandError> {
+    blocking::command(move || {
+        let writer = writable(&app, &library_id)?;
+        let moves = app.state::<LibraryState>().session.with_lens_at(
+            safe_mode,
+            Hold::Commit,
+            Location::caller(),
+            |w, d, c| {
+                w.write_sources_with(d, c, &targets, safe_mode, &writer, |library, ids| {
+                    library.move_to_folder(ids, &folder_id, from.as_deref())
+                })
+            },
+        )?;
+        app.state::<LibraryState>().search().invalidate();
+        publish(&app, AppNotice::LibraryWriteCommitted);
+        Ok(moves)
+    })
+    .await
+}
+
+/// 撤销 `workspace_move_to_folder`：只放回来源核对过的那些图，一起成功才提交。
+#[tauri::command]
+pub(super) async fn workspace_undo_move_to_folder<R: Runtime>(
+    app: AppHandle<R>,
+    library_id: String,
+    targets: Vec<WorkspaceSourceTarget>,
+    safe_mode: bool,
+    moves: Vec<FolderMove>,
+) -> Result<(), CommandError> {
+    blocking::command(move || {
+        let writer = writable(&app, &library_id)?;
+        app.state::<LibraryState>().session.with_lens_at(
+            safe_mode,
+            Hold::Commit,
+            Location::caller(),
+            |w, d, c| {
+                w.write_sources_with(d, c, &targets, safe_mode, &writer, |library, ids| {
+                    let mut moves = moves;
+                    moves.retain(|moved| ids.contains(&moved.image_id));
+                    library.undo_folder_move(&moves)
+                })
+            },
+        )?;
+        app.state::<LibraryState>().search().invalidate();
+        publish(&app, AppNotice::LibraryWriteCommitted);
+        Ok(())
     })
     .await
 }
@@ -383,6 +444,51 @@ mod tests {
         );
         assert_eq!(fixture.note(0).as_deref(), Some("note"));
         assert_eq!(fixture.writes(), 1);
+    }
+
+    /// 移到文件夹：写成时交回变了的归属并发一次写入通知；来源变了时整批不做，也不通知。
+    #[test]
+    fn moving_to_a_folder_reports_the_change_or_nothing_at_all() {
+        let fixture = fixture();
+        let [a, _] = fixture.sources.clone();
+        let handle = fixture.handle();
+        let folder = writable(&handle, &a.library_id)
+            .unwrap()
+            .create_folder("folder", None)
+            .unwrap();
+        let run = |target: WorkspaceSourceTarget| {
+            tauri::async_runtime::block_on(workspace_move_to_folder(
+                fixture.handle(),
+                a.library_id.clone(),
+                vec![target],
+                true,
+                folder.clone(),
+                None,
+            ))
+        };
+        let before = fixture.writes();
+        let error = run(changed(&a)).unwrap_err();
+        assert_eq!(rejected(&error).0, json!({ "code": "sourceChanged" }));
+        assert_eq!(fixture.writes(), before);
+        let moves = run(a.clone()).unwrap();
+        assert_eq!(moves.len(), 1);
+        assert_eq!(moves[0].image_id, a.image_id);
+        assert_eq!(fixture.writes(), before + 1);
+
+        let undo = |target: WorkspaceSourceTarget| {
+            tauri::async_runtime::block_on(workspace_undo_move_to_folder(
+                fixture.handle(),
+                a.library_id.clone(),
+                vec![target],
+                true,
+                moves.clone(),
+            ))
+        };
+        let error = undo(changed(&a)).unwrap_err();
+        assert_eq!(rejected(&error).0, json!({ "code": "sourceChanged" }));
+        assert_eq!(fixture.writes(), before + 1);
+        undo(a.clone()).unwrap();
+        assert_eq!(fixture.writes(), before + 2);
     }
 
     /// 全部失败时不发写入通知；来源变了、视角失效和取不到可写句柄都按资料库列出，整条命令照常返回。

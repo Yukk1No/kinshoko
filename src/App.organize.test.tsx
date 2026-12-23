@@ -110,8 +110,8 @@ describe("整理", () => {
     fireEvent.click(put);
     fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
     await waitFor(() =>
-      expect(sent("edit")).toEqual([
-        { libraryId: "L1", ids: ["a", "b"], edits: [{ kind: "addToFolder", folderId: "F2" }] },
+      expect(sent("workspace_move_to_folder")).toMatchObject([
+        { libraryId: "L1", targets: [{ imageId: "a" }, { imageId: "b" }], folderId: "F2", from: null },
       ]),
     );
 
@@ -192,8 +192,8 @@ describe("整理", () => {
     fireEvent.click(put);
     fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
     await waitFor(() =>
-      expect(sent("edit")).toEqual([
-        { libraryId: "L2", ids: ["a", "b"], edits: [{ kind: "addToFolder", folderId: "F2" }] },
+      expect(sent("workspace_move_to_folder")).toMatchObject([
+        { libraryId: "L2", targets: [{ imageId: "a" }, { imageId: "b" }], folderId: "F2", from: null },
       ]),
     );
   });

@@ -50,6 +50,9 @@ export default {
     importEagle: "从 Eagle…",
     importClipboard: "从剪贴板导入",
     selectAll: "全选",
+    moveToFolder: "移到文件夹…",
+    addToFolder: "加入文件夹…",
+    mixedLibraries: "这一摞图来自不同图库",
     removeFromFolder: "移出此文件夹",
     addToGroup: "加入参考组",
     addToGroupItem: "加入参考组…",
@@ -69,6 +72,10 @@ export default {
     librariesNotDeleted: "有图库没有删完。{{failures}}",
     trashed: "已移到回收站",
     trashedCount_other: "{{count, number}} 张",
+    movedToFolder: "已移到「{{folder}}」",
+    addedToFolder: "已加入「{{folder}}」",
+    alreadyInFolder: "已经在「{{folder}}」里",
+    folderCount_other: "{{count, number}} 张",
   },
   /** 永久删除与清空回收站的确认。 */
   purge: {

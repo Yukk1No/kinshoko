@@ -1,6 +1,5 @@
 import { isTrashScope } from "../library/trashScope";
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Checkbox,
@@ -9,6 +8,7 @@ import {
   Crop,
   Download,
   FileImage,
+  FolderInput,
   FolderMinus,
   FolderOpen,
   FolderSearch,
@@ -29,7 +29,10 @@ import type { BrowseScope } from "../bindings/BrowseScope";
 import type { ContentRating } from "../bindings/ContentRating";
 import type { GroupSummary } from "../bindings/GroupSummary";
 import type { ImageEdit } from "../bindings/ImageEdit";
+import { PointPicker } from "./PointPicker";
+import { type FolderPut, targetsIn } from "./putInFolder";
 import type { BrowserCard } from "./Wall";
+import { type FolderPick, WallFolderPicker } from "./WallFolderPicker";
 import { pagesOf } from "./imageSets";
 import { groupLabel } from "../desktop/groupLabel";
 import { errorText } from "../ipc/commandError";
@@ -49,6 +52,8 @@ export type WallMenuActions = {
   crop: (card: BrowserCard) => void;
   /** clear：整理后这些图会离开当前范围（移出、删除、还原），随之取消选择。 */
   edit: (cards: BrowserCard[], edits: ImageEdit[], clear: boolean) => void;
+  /** 移到或加入文件夹；轻提示里能撤销。 */
+  putInFolder: (cards: BrowserCard[], put: FolderPut) => void;
   /** `point`：右键处；加进的正是桌面上的参考组时图钉在这里。 */
   addToGroup: (cards: BrowserCard[], groupId: string, point?: { x: number; y: number }) => void;
   /** 新参考组：换成空桌面，把这些图钉上去；原来桌面上那一组留着。 */
@@ -184,72 +189,81 @@ function AddToGroup({
   );
 }
 
-/**
- * 右键菜单关掉后在原来的指针处打开的参考组名单。菜单先把焦点还给图片墙，浮层再拿走；关掉浮层时交回同一处。
- */
+/** 右键菜单关掉后在原来的指针处打开的参考组名单。 */
 function GroupPicker({ pick, onClose }: { pick: GroupPick; onClose: () => void }) {
   const { t } = useTranslation(["wall", "desktop"]);
-  const anchor = useRef<HTMLSpanElement>(null);
-  const [origin, setOrigin] = useState<{ el: HTMLElement | null } | null>(null);
-  useEffect(() => {
-    const frame = requestAnimationFrame(() =>
-      setOrigin({ el: document.activeElement instanceof HTMLElement ? document.activeElement : null }),
-    );
-    return () => cancelAnimationFrame(frame);
-  }, []);
-  const close = (restore: boolean) => {
-    onClose();
-    if (restore) origin?.el?.focus({ preventScroll: true });
-  };
-  return createPortal(
-    <>
-      <span
-        ref={anchor}
-        aria-hidden="true"
-        style={{ position: "fixed", left: pick.point.x, top: pick.point.y, width: 0, height: 0 }}
-      />
-      <PickerPopover
-        open={origin !== null}
-        destination
-        anchor={anchor.current}
-        offset={0}
-        label={t("menu.addToGroup")}
-        searchLabel={t("menu.findGroup")}
-        empty={t("menu.groupNotFound")}
-        items={[
-          {
-            id: NEW_GROUP,
-            label: t("desktop:deskPanel.newGroup"),
-            icon: <Plus size={16} strokeWidth={1.75} trigger="none" />,
-            divider: true,
-          },
-          ...pick.groups.map((g) => ({
-            id: g.id,
-            label: groupLabel(g),
-            count: g.memberCount,
-            icon: <LayoutDashboard size={16} strokeWidth={1.75} trigger="none" />,
-          })),
-        ]}
-        value={null}
-        onChoose={(groupId) => {
-          close(true);
-          if (groupId === NEW_GROUP) pick.create();
-          else pick.choose(groupId);
-        }}
-        onClose={close}
-      />
-    </>,
-    document.body,
+  return (
+    <PointPicker point={pick.point} onClose={onClose}>
+      {({ ready, anchor, close }) => (
+        <PickerPopover
+          open={ready}
+          destination
+          anchor={anchor}
+          offset={0}
+          label={t("menu.addToGroup")}
+          searchLabel={t("menu.findGroup")}
+          empty={t("menu.groupNotFound")}
+          items={[
+            {
+              id: NEW_GROUP,
+              label: t("desktop:deskPanel.newGroup"),
+              icon: <Plus size={16} strokeWidth={1.75} trigger="none" />,
+              divider: true,
+            },
+            ...pick.groups.map((g) => ({
+              id: g.id,
+              label: groupLabel(g),
+              count: g.memberCount,
+              icon: <LayoutDashboard size={16} strokeWidth={1.75} trigger="none" />,
+            })),
+          ]}
+          value={null}
+          onChoose={(groupId) => {
+            close(true);
+            if (groupId === NEW_GROUP) pick.create();
+            else pick.choose(groupId);
+          }}
+          onClose={close}
+        />
+      )}
+    </PointPicker>
   );
 }
 
-/** 参考组名单的开合，由放图片墙的页面持有：右键菜单一关就卸载，浮层不能放在它里面。换了安全模式就收起。 */
-export function useGroupPicker(safe: boolean) {
-  const [open, setOpen] = useState<{ pick: GroupPick; safe: boolean } | null>(null);
-  if (open && open.safe !== safe) setOpen(null);
+/** 名单是在哪个画面上打开的：安全模式、浏览范围与条件、选中的图。 */
+type PickerOrigin = { safe: boolean; view: string; selected: ReadonlySet<string> };
+const sameOrigin = (a: PickerOrigin, b: PickerOrigin) =>
+  a.safe === b.safe &&
+  a.view === b.view &&
+  (a.selected === b.selected ||
+    (a.selected.size === b.selected.size && [...a.selected].every((id) => b.selected.has(id))));
+
+/**
+ * 参考组名单与文件夹名单的开合，由放图片墙的页面持有：右键菜单一关就卸载，浮层不能放在它里面。
+ * 换了画面（`view`）、选择或安全模式就收起，还在读文件夹的那一个也不再打开。
+ */
+export function useWallPickers(
+  safe: boolean,
+  view: string,
+  selected: ReadonlySet<string>,
+  onError: (error: unknown) => void,
+) {
+  const origin: PickerOrigin = { safe, view, selected };
+  const [group, setGroup] = useState<{ pick: GroupPick; origin: PickerOrigin } | null>(null);
+  const [folder, setFolder] = useState<{ pick: FolderPick; origin: PickerOrigin } | null>(null);
+  if (group && !sameOrigin(group.origin, origin)) setGroup(null);
+  if (folder && !sameOrigin(folder.origin, origin)) setFolder(null);
   return {
-    onPickGroup: (pick: GroupPick) => setOpen({ pick, safe }),
-    view: open && <GroupPicker pick={open.pick} onClose={() => setOpen(null)} />,
+    onPickGroup: (pick: GroupPick) => setGroup({ pick, origin }),
+    onPickFolder: (pick: FolderPick) => setFolder({ pick, origin }),
+    view: (
+      <>
+        {group && <GroupPicker pick={group.pick} onClose={() => setGroup(null)} />}
+        {folder && (
+          <WallFolderPicker pick={folder.pick} safe={safe} onClose={() => setFolder(null)} onError={onError} />
+        )}
+      </>
+    ),
   };
 }
 
@@ -300,6 +314,7 @@ function Organize({
   single,
   point,
   onPickGroup,
+  onPickFolder,
 }: {
   cards: BrowserCard[];
   actions: WallMenuActions;
@@ -307,12 +322,30 @@ function Organize({
   single: boolean;
   point: { x: number; y: number };
   onPickGroup?: (pick: GroupPick) => void;
+  onPickFolder?: (pick: FolderPick) => void;
 }) {
   const { t } = useTranslation(["wall", "common"]);
+  const viewed = scope.kind === "folder" || scope.kind === "folderTree" ? scope.id : null;
+  const libraryId = cards[0]?.libraryId;
+  // 一摞里的每一页都要在这个图库里有一份，不能只移走一部分。
+  const pages = pagesOf(cards);
+  const oneLibrary = !!libraryId && targetsIn(pages, libraryId).length === pages.length;
   return (
     <>
-      {single && (scope.kind === "folder" || scope.kind === "folderTree") && (
-        <RemoveFromFolder card={cards[0]} folderId={scope.id} direct={scope.kind === "folder"} actions={actions} />
+      {single && onPickFolder && libraryId && (
+        <MenuItem
+          icon={icon(FolderInput)}
+          disabled={!oneLibrary}
+          reason={oneLibrary ? undefined : t("menu.mixedLibraries")}
+          onClick={() =>
+            onPickFolder({ libraryId, from: viewed, point, choose: (put) => actions.putInFolder(cards, put) })
+          }
+        >
+          {t(viewed === null ? "menu.addToFolder" : "menu.moveToFolder")}
+        </MenuItem>
+      )}
+      {single && viewed !== null && (
+        <RemoveFromFolder card={cards[0]} folderId={viewed} direct={scope.kind === "folder"} actions={actions} />
       )}
       <AddToGroup actions={actions} cards={cards} point={point} onPickGroup={onPickGroup} />
       <MenuSubmenu icon={icon(ShieldCheck)} label={t("menu.rating")} popupLabel={t("menu.rating")}>
@@ -344,6 +377,7 @@ export function WallMenu({
   onToggleInspector,
   stackSets,
   onPickGroup,
+  onPickFolder,
 }: {
   target: WallMenuTarget;
   scope: BrowseScope;
@@ -353,8 +387,10 @@ export function WallMenu({
   onToggleInspector?: () => void;
   /** 「叠放图集」开关（#418）；不给出时没有这一项。 */
   stackSets?: { on: boolean; toggle: () => void };
-  /** 参考组多时打开选择浮层（`useGroupPicker`）；不给出时照旧全列在子菜单里。 */
+  /** 参考组多时打开选择浮层（`useWallPickers`）；不给出时照旧全列在子菜单里。 */
   onPickGroup?: (pick: GroupPick) => void;
+  /** 单张的“移到文件夹…”打开文件夹名单；不给出时没有这一项。 */
+  onPickFolder?: (pick: FolderPick) => void;
 }) {
   const { t } = useTranslation(["wall", "common", "viewer"]);
   // 详情面板一项不另起一组：跟在“查看管理”那组的末尾，免得一条线夹着它成孤岛。
@@ -444,7 +480,15 @@ export function WallMenu({
           {t("common:image.copy")}
         </MenuItem>
         <MenuSeparator />
-        <Organize cards={cards} actions={actions} scope={scope} single point={point} onPickGroup={onPickGroup} />
+        <Organize
+          cards={cards}
+          actions={actions}
+          scope={scope}
+          single
+          point={point}
+          onPickGroup={onPickGroup}
+          onPickFolder={onPickFolder}
+        />
         {sources.length >= 2 && (
           <MenuItem icon={icon(Layers)} onClick={() => actions.inspectSources(card)}>
             {t("menu.inspectSources")}

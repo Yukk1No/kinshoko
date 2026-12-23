@@ -25,6 +25,7 @@ describe("英文界面：详情侧栏", () => {
     fakeBackend.typed({ workspace_sidebar: { all: 2, trash: 0, folders: [] } });
     render(
       <SelectionBar
+        putInFolder={vi.fn()}
         libraryId="L1"
         scope={{ kind: "folder", id: "f" }}
         ids={["a", "b"]}

@@ -103,6 +103,8 @@ macro_rules! command_registry {
             source_actions::workspace_source_group,
             source_actions::workspace_source_group_batch,
             source_actions::workspace_edit_sources,
+            source_actions::workspace_move_to_folder,
+            source_actions::workspace_undo_move_to_folder,
             workspace::workspace_status,
             workspace::workspace_browse,
             workspace::workspace_select_all,

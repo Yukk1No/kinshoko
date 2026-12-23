@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { workspaceSelectionActionChunk } from "../ipc/workspace";
 import { commands } from "../bindings/commands";
 import { i18n } from "../i18n";
+import { errorText } from "../ipc/commandError";
 import { pinReference } from "../ipc";
 import { libraryFailures } from "../library/PermanentDeleteBatch";
 import { useToast } from "../ui/Toast";
@@ -10,11 +11,14 @@ import type { FrozenSelection, FrozenView } from "../workspace/frozenSelection";
 import type { WallMenuActions } from "./WallMenu";
 import { PIN_LIMIT, staggeredPins, startNewGroup, type WallActionsOptions } from "./useWallActions";
 import { editFrozen } from "./editFrozen";
+import { type FolderChange, putTargets, showPut } from "./putInFolder";
 import { FrozenDelete } from "./FrozenDelete";
 import { loadedMembers, removeLeaving } from "./removal";
 
 export function useFrozenActions(o: WallActionsOptions, local: WallMenuActions) {
   const toast = useToast();
+  const options = useRef(o);
+  options.current = o;
   const [purge, setPurge] = useState<{ owner: FrozenSelection; view: FrozenView; current: () => boolean } | null>(null);
   const owner = o.frozen;
   const allowed = () => !!owner?.snapshot() && o.canActOnSelection?.() !== false && o.selectionIsCurrent();
@@ -44,6 +48,28 @@ export function useFrozenActions(o: WallActionsOptions, local: WallMenuActions) 
       void owner.serialize((view, same) =>
         editFrozen(view, () => same() && o.selectionIsCurrent(), edits, clear, o, o.loadedCards ?? [], toast),
       );
+    },
+    putInFolder: (_cards, put) => {
+      if (!owner || !allowed()) return;
+      void owner.serialize(async (view, same) => {
+        const current = () => same() && options.current.selectionIsCurrent();
+        const changes: FolderChange[] = [];
+        let skipped = 0;
+        let done = false;
+        try {
+          skipped = await consumeSelection(view.summary.handle, view.safe, current, async (targets) => {
+            changes.push(...(await putTargets(targets, view.safe, put)));
+          });
+          done = true;
+        } catch (e) {
+          o.onError(i18n.t("wall:notice.organizeFailed", { error: errorText(e) }));
+        }
+        // 中途失败时，已移走的那部分照样能撤销。
+        if (done || changes.length) showPut(toast, put, changes, options);
+        if (skipped) o.onNotice(i18n.t("wall:notice.selectionSkipped", { count: skipped }));
+        if (done && put.from !== null && current()) o.onClearSelection();
+        o.onChanged();
+      });
     },
     addToGroup: (_cards, groupId, point) => {
       if (!owner || !allowed()) return;
