@@ -12,7 +12,9 @@ use crate::command_error::CommandError;
 use crate::ui_text::{Text, text};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
-use std::time::{Duration, Instant};
+#[cfg(test)]
+use std::time::Duration;
+use std::time::Instant;
 
 use kinshoko_core::Library;
 use kinshoko_core::diagnostics::{LogEvent, PauseReason};
@@ -34,6 +36,14 @@ pub struct TaggingState {
     tagging: Option<Arc<Tagging>>,
     /// 画师在设置中选的硬件档；`None` 为自动。
     preferred: Mutex<Option<Device>>,
+}
+
+impl Drop for TaggingState {
+    fn drop(&mut self) {
+        if let Some(tagging) = &self.tagging {
+            tagging.stop();
+        }
+    }
 }
 
 impl TaggingState {
@@ -75,6 +85,10 @@ impl<R: Runtime> TaggingLibraries for DeviceTaggingLibraries<R> {
             true
         })
     }
+
+    fn on_writer_error(&self, library_id: &str) {
+        crate::library::invalidate_tagging_writer(&self.app, library_id);
+    }
 }
 
 /// 本机已就绪模型的词表 `selected_tags.csv`：优先画师选的硬件档，没有就绪时取任一已就绪的。
@@ -108,14 +122,21 @@ pub fn setup<R: Runtime>(
         preferred: Mutex::new(preferred),
     });
     let tagging = tagging?;
-    let app = app.clone();
+    spawn_status_relay(app.clone(), tagging);
+    input
+}
+
+fn spawn_status_relay<R: Runtime>(
+    app: AppHandle<R>,
+    tagging: Arc<Tagging>,
+) -> std::thread::JoinHandle<()> {
     std::thread::Builder::new()
         .name("kinshoko-tagging-status".into())
         .spawn(move || {
             let mut log = TaggingLog::new(None);
             let mut last = None;
-            loop {
-                let status = tagging.snapshot();
+            let mut seen = None;
+            while let Some(status) = tagging.wait_for_change(&mut seen) {
                 let library = tagging.tagging_library();
                 log.set_library(library.and_then(|id| crate::library::library_no(&app, &id)));
                 if let Some(event) = log.observe(&status.status, Instant::now()) {
@@ -124,11 +145,9 @@ pub fn setup<R: Runtime>(
                 if let Some(notice) = changed(&mut last, status) {
                     publish(&app, notice);
                 }
-                std::thread::sleep(Duration::from_millis(300));
             }
         })
-        .expect("无法启动打标状态线程");
-    input
+        .expect("无法启动打标状态线程")
 }
 
 fn changed(last: &mut Option<TaggingSnapshot>, snapshot: TaggingSnapshot) -> Option<AppNotice> {
@@ -149,7 +168,19 @@ pub(crate) fn begin_input<R: Runtime>(app: &AppHandle<R>) -> Option<TaggingInput
 }
 
 pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
-    if matches!(notice, AppNotice::Library(LibraryEvent::ListStale { .. })) {
+    if matches!(notice, AppNotice::RegistryChanged) {
+        crate::library::invalidate_tagging_writers(app);
+    }
+    if matches!(
+        notice,
+        AppNotice::Library(
+            LibraryEvent::ImagesChanged { .. }
+                | LibraryEvent::ListStale { .. }
+                | LibraryEvent::TaskFinished { .. }
+        ) | AppNotice::LibraryWriteCommitted
+            | AppNotice::RegistryChanged
+            | AppNotice::WritableLibraryChanged(_)
+    ) {
         wake(app);
     }
 }
@@ -227,7 +258,9 @@ fn foreground_is_ours() -> bool {
 
 /// 有新图进库时立即检查。不调用也会被下一轮拉取覆盖，只是晚一点开始。
 pub fn wake<R: Runtime>(app: &AppHandle<R>) {
-    if let Some(tagging) = app.state::<TaggingState>().tagging.as_deref() {
+    if let Some(state) = app.try_state::<TaggingState>()
+        && let Some(tagging) = state.tagging.as_deref()
+    {
         tagging.wake();
     }
 }
@@ -438,5 +471,171 @@ mod tests {
         let detail = value["detail"].as_str().unwrap();
         assert_eq!(value.as_object().unwrap().len(), 2, "{value}");
         assert!(error.to_string().ends_with(detail), "{error}");
+    }
+
+    #[test]
+    fn status_relay_emits_immediately_without_300ms_polling_and_exits_on_stop() {
+        use tauri::Listener;
+        use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+
+        let dir = tempfile::tempdir().unwrap();
+        let (t, input) = startup_fixture(dir.path());
+        let tagging = Arc::new(t);
+        let app = mock_builder()
+            .manage(crate::app_notice::AppNotices::<MockRuntime>::new(vec![
+                crate::window_events::on_notice,
+            ]))
+            .manage(TaggingState {
+                models_dir: dir.path().into(),
+                tagging: Some(tagging.clone()),
+                preferred: Mutex::new(None),
+            })
+            .build(mock_context(noop_assets()))
+            .unwrap();
+
+        let (tx, rx) = std::sync::mpsc::channel();
+        app.listen("tagging-status", move |e| {
+            let _ = tx.send(e.payload().to_owned());
+        });
+
+        let relay = spawn_status_relay(app.handle().clone(), tagging.clone());
+
+        // Initial snapshot is emitted immediately.
+        let initial: serde_json::Value =
+            serde_json::from_str(&rx.recv_timeout(Duration::from_secs(2)).unwrap()).unwrap();
+        assert_eq!(initial["state"], "idle");
+
+        // No spurious wakeups or events while idle.
+        assert!(
+            rx.recv_timeout(Duration::from_millis(100)).is_err(),
+            "status relay emitted while idle"
+        );
+
+        // Dropping input closes the wave after quiet_period (20ms); relay must emit
+        // immediately via condvar rather than waiting for a 300ms polling sleep.
+        let started = Instant::now();
+        drop(input);
+        let completion_payload = loop {
+            let raw = rx
+                .recv_timeout(Duration::from_secs(2))
+                .expect("expected tagging-status event after input drop");
+            let value: serde_json::Value = serde_json::from_str(&raw).unwrap();
+            if value["feedback"]["last"]["count"] == 1 {
+                break value;
+            }
+        };
+        assert_eq!(completion_payload["state"], "idle");
+        assert!(
+            started.elapsed() < Duration::from_millis(250),
+            "expected immediate condvar status relay (<250ms), took {:?}",
+            started.elapsed()
+        );
+
+        // Stopping tagging wakes the condvar and lets the status thread exit cleanly.
+        tagging.stop();
+        relay.join().expect("status relay thread exited cleanly");
+    }
+
+    #[test]
+    fn on_notice_wakes_tagging_for_write_and_registry_events() {
+        use kinshoko_core::library::LibraryInfo;
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+
+        let dir = tempfile::tempdir().unwrap();
+        let library = Arc::new(Library::create(&dir.path().join("library"), "test").unwrap());
+        let mut spec = catalog().remove(0);
+        spec.device = Device::Cpu;
+        spec.ram_need = 0;
+        spec.chunking = None;
+        spec.size = 0;
+        spec.tags_sha256 =
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855".into();
+        let model = dir.path().join(&spec.key);
+        std::fs::create_dir_all(&model).unwrap();
+        std::fs::write(model.join("model.onnx"), []).unwrap();
+        std::fs::write(model.join("model.onnx.verified"), &spec.sha256).unwrap();
+        std::fs::write(model.join("selected_tags.csv"), []).unwrap();
+
+        let mut config = TaggingConfig::new(dir.path().into(), vec![spec]);
+        // Long poll interval so only notice-driven wakes can discover imported images promptly.
+        config.poll_interval = Duration::from_secs(60);
+        config.quiet_period = Duration::from_millis(20);
+        let tagging = Arc::new(Tagging::start(
+            Arc::new(vec![library.clone()]),
+            Arc::new(kinshoko_core::tagging::InMemoryTagger::new()),
+            config,
+        ));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !matches!(
+            tagging.status(),
+            kinshoko_core::tagging::TaggingStatus::Idle { .. }
+        ) {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(5));
+        }
+
+        let app = mock_builder()
+            .manage(TaggingState {
+                models_dir: dir.path().into(),
+                tagging: Some(tagging.clone()),
+                preferred: Mutex::new(None),
+            })
+            .build(mock_context(noop_assets()))
+            .unwrap();
+
+        let info = LibraryInfo {
+            id: library.info().id.clone(),
+            name: "test".into(),
+            root: dir.path().join("library"),
+        };
+        let notices = [
+            AppNotice::Library(LibraryEvent::ImagesChanged {
+                library_id: info.id.clone(),
+                image_ids: vec!["img".into()],
+            }),
+            AppNotice::Library(LibraryEvent::ListStale {
+                library_id: info.id.clone(),
+            }),
+            AppNotice::Library(LibraryEvent::TaskFinished {
+                library_id: info.id.clone(),
+                task_id: "t1".into(),
+                report: library
+                    .import(kinshoko_core::library::ImportSource { paths: Vec::new() })
+                    .wait(),
+            }),
+            AppNotice::LibraryWriteCommitted,
+            AppNotice::RegistryChanged,
+            AppNotice::WritableLibraryChanged(info),
+        ];
+
+        for (idx, notice) in notices.into_iter().enumerate() {
+            let expected_tagged = (idx + 1) as u32;
+            let img = dir.path().join(format!("img_{idx}.png"));
+            image::RgbaImage::from_pixel(4, 4, image::Rgba([idx as u8, 1, 2, 255]))
+                .save(&img)
+                .unwrap();
+            library
+                .import(kinshoko_core::library::ImportSource { paths: vec![img] })
+                .wait();
+
+            let started = Instant::now();
+            on_notice(app.handle(), &notice);
+            let wake_deadline = started + Duration::from_secs(2);
+            while !matches!(
+                tagging.status(),
+                kinshoko_core::tagging::TaggingStatus::Idle { tagged, .. } if tagged == expected_tagged
+            ) {
+                assert!(
+                    Instant::now() < wake_deadline,
+                    "notice #{idx} did not wake tagging"
+                );
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            assert!(
+                started.elapsed() < Duration::from_millis(500),
+                "notice #{idx} took {:?}",
+                started.elapsed()
+            );
+        }
     }
 }

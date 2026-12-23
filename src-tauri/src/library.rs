@@ -62,7 +62,9 @@ mod verbs;
 use forward::forward_events;
 pub(crate) use verbs::commit_image;
 
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use kinshoko_core::approx::{ApproxRelation, BuiltinApproxTable};
@@ -130,6 +132,44 @@ struct LibraryState {
     translations: Arc<TagTranslations>,
     /// 迁入向导的外部词表及它读自哪份模型词表；模型变了才重读。
     external_vocabulary: Mutex<Option<(Option<PathBuf>, ExternalVocabulary)>>,
+    /// Tracks whether an already-open live writer handle can be reused by auto-tagging
+    /// without re-running `DeviceLibraries::library_folder` SQLite inspection.
+    tagging_writers: TaggingWriterValidation,
+}
+
+#[derive(Default)]
+struct TaggingWriterValidation {
+    registry_gen: AtomicU64,
+    checked_gen: Mutex<HashMap<String, u64>>,
+    dirty: Mutex<HashSet<String>>,
+    #[cfg(test)]
+    inspect_calls: std::sync::atomic::AtomicUsize,
+}
+
+impl TaggingWriterValidation {
+    fn current_gen(&self) -> u64 {
+        self.registry_gen.load(Ordering::Acquire)
+    }
+
+    fn needs_inspect(&self, library_id: &str, generation: u64) -> bool {
+        if lock(&self.dirty).contains(library_id) {
+            return true;
+        }
+        generation != 0 && lock(&self.checked_gen).get(library_id).copied() != Some(generation)
+    }
+
+    fn mark_verified(&self, library_id: &str, generation: u64) {
+        lock(&self.dirty).remove(library_id);
+        lock(&self.checked_gen).insert(library_id.to_owned(), generation);
+    }
+
+    fn on_registry_changed(&self) {
+        self.registry_gen.fetch_add(1, Ordering::AcqRel);
+    }
+
+    fn on_writer_error(&self, library_id: &str) {
+        lock(&self.dirty).insert(library_id.to_owned());
+    }
 }
 
 impl LibraryState {
@@ -150,6 +190,7 @@ impl LibraryState {
             detached: DetachedLenses::default(),
             translations: Arc::new(translations),
             external_vocabulary: Mutex::new(None),
+            tagging_writers: TaggingWriterValidation::default(),
         }
     }
 

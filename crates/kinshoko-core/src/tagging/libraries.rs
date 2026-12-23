@@ -13,6 +13,9 @@ pub trait TaggingLibraries: Send + Sync {
     fn library_ids(&self) -> Result<Vec<String>, Self::Error>;
     /// 给这个库打标用的可写句柄；同一个库始终是同一个句柄。暂时打不开时返回原因，调度器跳过它。
     fn writer(&self, library_id: &str) -> Result<Arc<Library>, Self::Error>;
+    /// Called when an operation on a previously obtained writer fails, so the source can
+    /// re-validate the library on the next lookup.
+    fn on_writer_error(&self, _library_id: &str) {}
 }
 
 /// 固定的几个资料库，按给出的顺序。

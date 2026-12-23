@@ -38,8 +38,25 @@ pub fn registered_library_ids<R: Runtime>(app: &AppHandle<R>) -> Result<Vec<Stri
     })
 }
 
+/// Marks all tagging writer handles as requiring full folder inspection on next lookup
+/// after a registry change.
+pub fn invalidate_tagging_writers<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<LibraryState>() {
+        state.tagging_writers.on_registry_changed();
+    }
+}
+
+/// Marks a single library's tagging writer as requiring full folder inspection on next lookup
+/// after an I/O error.
+pub fn invalidate_tagging_writer<R: Runtime>(app: &AppHandle<R>, library_id: &str) {
+    if let Some(state) = app.try_state::<LibraryState>() {
+        state.tagging_writers.on_writer_error(library_id);
+    }
+}
+
 /// 自动打标给某个库取可写句柄（#414）：与保存目标一样复用本设备的可写句柄，不切换活动库、
-/// 不改“上次打开”。先在登记表的锁外核对位置，移动盘拔掉、网络盘不通时不在锁里等。
+/// 不改“上次打开”。已有打开的可写句柄且未经历登记变化或 I/O 错误时直接复用，跳过只读 SQLite 核对与切换锁；
+/// 否则先在登记表与切换锁外核对位置，移动盘拔掉、网络盘不通时不在锁里等。
 /// `fresh` 为真时（这个句柄第一次交给打标）经 [`LibraryState::configure_library`] 设上译名表、发布闸门与安全模式，同保存目标的 `fixed_library`。
 pub fn tagging_writer<R: Runtime>(
     app: &AppHandle<R>,
@@ -49,7 +66,28 @@ pub fn tagging_writer<R: Runtime>(
     let state = app
         .try_state::<LibraryState>()
         .ok_or_else(|| CommandError::new(ErrorKind::LibraryNotOpen, "还没有打开资料库"))?;
+    if state.moving.includes(library_id) {
+        return Err(DeviceLibraryError::Move(kinshoko_core::LibraryMoveError::Busy).into());
+    }
+    let generation = state.tagging_writers.current_gen();
+    if !state.tagging_writers.needs_inspect(library_id, generation)
+        && let Some(library) = with_libraries(&state, |device| Ok(device.open_writer(library_id)))?
+    {
+        if fresh(&library) {
+            let _transition = state.session.transition();
+            if state.moving.includes(library_id) {
+                return Err(DeviceLibraryError::Move(kinshoko_core::LibraryMoveError::Busy).into());
+            }
+            state.configure_library(&library);
+        }
+        return Ok(library);
+    }
     let registrations = with_libraries(&state, |libraries| Ok(libraries.libraries().to_vec()))?;
+    #[cfg(test)]
+    state
+        .tagging_writers
+        .inspect_calls
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     DeviceLibraries::library_folder(&registrations, library_id).map_err(CommandError::from)?;
     let _transition = state.session.transition();
     if state.moving.includes(library_id) {
@@ -59,6 +97,7 @@ pub fn tagging_writer<R: Runtime>(
     if fresh(&library) {
         state.configure_library(&library);
     }
+    state.tagging_writers.mark_verified(library_id, generation);
     Ok(library)
 }
 

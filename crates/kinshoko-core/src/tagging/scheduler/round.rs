@@ -50,7 +50,7 @@ pub struct TaggingInput(Arc<Shared>);
 
 impl TaggingInput {
     pub(super) fn new(shared: &Arc<Shared>) -> Self {
-        shared.control().round.input(true);
+        shared.update_control(|c| c.round.input(true));
         Self(shared.clone())
     }
 }
@@ -109,6 +109,31 @@ impl Round {
             wave,
             last: self.last.clone(),
         }
+    }
+
+    pub(super) fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    /// Returns the maximum wait before the next scan when a wave is still open:
+    /// - `Some(remaining)` when waiting for the quiet-period deadline (`since + quiet`),
+    /// - `Some(poll_interval)` when a wave is open without a candidate yet,
+    /// - `None` when no wave is active and the worker is truly idle.
+    pub(super) fn certification_wait(
+        &self,
+        now: Instant,
+        quiet: Duration,
+        poll_interval: Duration,
+    ) -> Option<Duration> {
+        self.wave.as_ref()?;
+        Some(match self.candidate {
+            Some(since) if poll_interval <= quiet => {
+                since.checked_add(quiet).map_or(Duration::ZERO, |deadline| {
+                    deadline.saturating_duration_since(now)
+                })
+            }
+            _ => poll_interval,
+        })
     }
 
     pub(super) fn snapshot(&self, status: TaggingStatus) -> TaggingSnapshot {

@@ -5,16 +5,23 @@ impl Worker {
     pub(super) fn run(mut self) {
         loop {
             let (stop, paused) = self.shared.begin_pass();
+            let wake_seq = self.shared.control().wake_seq;
+            if wake_seq != self.last_wake_seq {
+                self.last_wake_seq = wake_seq;
+                self.idle_backoff.reset();
+            }
             if stop {
                 break;
             }
             if paused {
+                self.idle_backoff.reset();
                 self.end_session();
                 self.shared.set(TaggingStatus::Paused);
                 self.shared.wait_while_paused();
                 continue;
             }
             if self.yields() {
+                self.idle_backoff.reset();
                 self.end_session();
                 self.shared.set(TaggingStatus::YieldedToFullScreen);
                 self.shared.sleep(self.config.poll_interval);
@@ -142,9 +149,10 @@ impl Worker {
         };
         if self.chosen.as_ref().is_some_and(|key| *key != spec.key) {
             // 自动档换到了另一个模型（例如显卡不可用退到 CPU）：它的下载要画师重新确认。
-            let mut c = self.shared.control();
-            c.round.invalidate();
-            c.download = false;
+            self.shared.update_control(|c| {
+                c.round.invalidate();
+                c.download = false;
+            });
         }
         self.chosen = Some(spec.key.clone());
         let Some(model) = self.model(&spec, fallback) else {
@@ -152,8 +160,9 @@ impl Worker {
         };
         let source = FactSource::model(&spec.source);
         let Ok(order) = self.libraries.library_ids() else {
+            self.idle_backoff.reset();
             self.end_session();
-            self.shared.control().round.invalidate();
+            self.shared.update_control(|c| c.round.invalidate());
             self.shared.sleep(self.config.poll_interval);
             return;
         };
@@ -168,11 +177,13 @@ impl Worker {
             self.done = 0;
             self.end_session();
             if self.yields() {
+                self.idle_backoff.reset();
                 self.shared.set(TaggingStatus::YieldedToFullScreen);
                 return;
             }
             if remaining > 0 || pending {
-                self.shared.control().round.invalidate();
+                self.idle_backoff.reset();
+                self.shared.update_control(|c| c.round.invalidate());
                 self.shared.sleep(self.config.poll_interval);
                 return;
             }
@@ -184,22 +195,44 @@ impl Worker {
                 unknown,
                 failed,
             };
-            {
-                let mut c = self.shared.control();
+            let wait = self.shared.update_control(|c| {
                 if c.stop || c.paused || c.retry_failed {
-                    return;
+                    return None;
                 }
+                let now = std::time::Instant::now();
                 c.set(status);
                 c.round.empty(
                     scan,
-                    std::time::Instant::now(),
+                    now,
                     self.config.quiet_period,
                     unknown > 0 || failed.unreadable > 0 || failed.crashed > 0,
                 );
+                Some(c.round.certification_wait(
+                    now,
+                    self.config.quiet_period,
+                    self.config.poll_interval,
+                ))
+            });
+            let Some(certification_wait) = wait else {
+                return;
+            };
+            let sleep_for = match certification_wait {
+                Some(deadline_wait) => {
+                    self.idle_backoff.reset();
+                    deadline_wait
+                }
+                None => {
+                    let delay = self.idle_backoff.delay(self.config.poll_interval);
+                    self.idle_backoff.advance(self.config.poll_interval);
+                    delay
+                }
+            };
+            if !sleep_for.is_zero() {
+                self.shared.sleep(sleep_for);
             }
-            self.shared.sleep(self.config.poll_interval);
             return;
         };
+        self.idle_backoff.reset();
         let library_id = library.info().id.clone();
         self.shared.set_tagging(Some(library_id.clone()));
         for (i, id) in ids.iter().enumerate() {
@@ -216,12 +249,11 @@ impl Worker {
                 break;
             }
             self.remaining = remaining.saturating_sub(i as u32).max(1);
-            {
-                let mut c = self.shared.control();
+            self.shared.update_control(|c| {
                 // 打不开的库这一轮不会打，不算进总数，也不挡住进度；结算时另记为没有全部处理。
                 let counted = c.round.current(&scan);
                 c.round.work(self.tagged, self.remaining, counted);
-            }
+            });
             if !self.tag_one(&library, &model, &source, id) {
                 break;
             }
@@ -248,6 +280,7 @@ impl Worker {
                 library.count_images_to_tag(source),
                 library.count_failed_tagging(source),
             ) else {
+                self.libraries.on_writer_error(&id);
                 pick.unknown += 1;
                 continue;
             };
@@ -257,6 +290,7 @@ impl Worker {
                     Ok(ids) if !ids.is_empty() => pick.batch = Some((library, ids)),
                     Ok(_) => {}
                     Err(_) => {
+                        self.libraries.on_writer_error(&id);
                         pick.unknown += 1;
                         continue;
                     }
@@ -347,6 +381,7 @@ impl Worker {
             // 图在此期间被删除了。
             Err(LibraryError::UnknownImage) => return true,
             Err(e) => {
+                self.libraries.on_writer_error(&library.info().id);
                 self.fail(Fault::OriginalUnreadable(e));
                 return false;
             }
@@ -423,7 +458,8 @@ impl Worker {
                 let written = library.commit_tagging_result(source, id, &result);
                 if written.is_ok() {
                     self.tagged += 1;
-                    self.shared.control().round.committed(self.tagged);
+                    self.shared
+                        .update_control(|c| c.round.committed(self.tagged));
                 }
                 written
             }
@@ -462,6 +498,7 @@ impl Worker {
                 true
             }
             Err(e) => {
+                self.libraries.on_writer_error(&library.info().id);
                 self.fail(Fault::WriteFailed(e));
                 false
             }

@@ -486,6 +486,89 @@ fn every_writable_entry_assembles_the_saved_safe_mode() {
     }
 }
 
+#[test]
+fn tagging_writer_reuses_live_handle_without_inspecting_until_registry_or_io_error() {
+    use crate::app_notice::AppNotices;
+    use std::sync::atomic::Ordering;
+    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root_a = dir.path().join("lib-a");
+    let root_b = dir.path().join("lib-b");
+    let state = LibraryState::new(dir.path().join("device"), SafeMode::from(false));
+    let library_a = state
+        .session
+        .with_libraries(|device| device.create(&root_a, "lib-a"))
+        .unwrap();
+    let id_a = library_a.info().id.clone();
+
+    // Create a second library on disk and register it without opening a live writer handle.
+    let lib_b_id = {
+        let lib_b = Library::create(&root_b, "lib-b").unwrap();
+        lib_b.info().id.clone()
+    };
+    state
+        .session
+        .with_libraries(|device| device.add_registration(&root_b))
+        .unwrap();
+
+    let app = mock_builder()
+        .manage(state)
+        .manage(AppNotices::<MockRuntime>::new(vec![]))
+        .build(mock_context(noop_assets()))
+        .unwrap();
+    let app = app.handle();
+    let inspects = || {
+        app.state::<LibraryState>()
+            .tagging_writers
+            .inspect_calls
+            .load(Ordering::Relaxed)
+    };
+
+    // Already-open library A hits the fast path with zero folder inspections.
+    for _ in 0..5 {
+        let reused = tagging_writer(app, &id_a, |_| false).unwrap();
+        assert!(Arc::ptr_eq(&reused, &library_a));
+    }
+    assert_eq!(inspects(), 0, "already-open library must not re-inspect");
+
+    // Unopened registered library B falls back to full folder inspection once to open its writer,
+    // then reuses the live handle on subsequent polls.
+    let opened_b = tagging_writer(app, &lib_b_id, |_| false).unwrap();
+    assert_eq!(inspects(), 1, "opening a new writer must inspect once");
+    for _ in 0..5 {
+        let reused_b = tagging_writer(app, &lib_b_id, |_| false).unwrap();
+        assert!(Arc::ptr_eq(&reused_b, &opened_b));
+    }
+    assert_eq!(
+        inspects(),
+        1,
+        "reusing newly opened writer must not re-inspect"
+    );
+
+    // After a registry change, tagging_writer falls back to full folder inspection once per library.
+    invalidate_tagging_writers(app);
+    let verified_a = tagging_writer(app, &id_a, |_| false).unwrap();
+    assert!(Arc::ptr_eq(&verified_a, &library_a));
+    assert_eq!(inspects(), 2, "RegistryChanged must trigger re-inspection");
+    let reused_again = tagging_writer(app, &id_a, |_| false).unwrap();
+    assert!(Arc::ptr_eq(&reused_again, &library_a));
+    assert_eq!(
+        inspects(),
+        2,
+        "subsequent calls after verification use fast path"
+    );
+
+    // After an I/O error on library A, tagging_writer falls back to full inspection once.
+    invalidate_tagging_writer(app, &id_a);
+    let recovered = tagging_writer(app, &id_a, |_| false).unwrap();
+    assert!(Arc::ptr_eq(&recovered, &library_a));
+    assert_eq!(inspects(), 3, "writer I/O error must trigger re-inspection");
+    let fast_again = tagging_writer(app, &id_a, |_| false).unwrap();
+    assert!(Arc::ptr_eq(&fast_again, &library_a));
+    assert_eq!(inspects(), 3);
+}
+
 /// 界面视角与设置取并集（#932）：有一个开着就按开着，范围总按设置；还没有资料库状态时按开着。
 /// 订阅预览经它决定是否过滤，不自己取“或”。
 #[test]

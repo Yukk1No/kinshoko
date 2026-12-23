@@ -256,6 +256,18 @@ impl DeviceLibraries {
             })
     }
 
+    /// Returns an already-open live writable handle for `library_id` without opening a fresh
+    /// SQLite inspection connection, provided the library is still registered at the same path.
+    pub fn open_writer(&self, library_id: &str) -> Option<Arc<Library>> {
+        let registration = self.libraries().iter().find(|r| r.id == library_id)?;
+        self.current
+            .as_ref()
+            .filter(|library| library.info().id == library_id)
+            .or_else(|| self.writers.get(library_id))
+            .filter(|library| library.info().root == registration.root)
+            .cloned()
+    }
+
     /// Resolve an explicitly selected registered provider for writing. Every action
     /// rechecks its on-disk identity and path; a matching duplicate in another library
     /// is never a replacement target. Reuse avoids reopening a provider with live work.

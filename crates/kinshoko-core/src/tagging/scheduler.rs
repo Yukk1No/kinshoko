@@ -40,6 +40,32 @@ use super::port::{
 const RAM_MARGIN: u64 = 1_500_000_000;
 /// 一次从资料库取多少张待打标的图。
 const BATCH: u32 = 16;
+/// Upper bound for exponential idle polling backoff (ADR-0008 fallback scan).
+const IDLE_BACKOFF_MAX: Duration = Duration::from_secs(60);
+
+/// Capped exponential backoff schedule for truly idle polling cycles.
+#[derive(Debug, Default, Clone, Copy)]
+struct IdleBackoff {
+    step: u32,
+}
+
+impl IdleBackoff {
+    fn delay(&self, base: Duration) -> Duration {
+        let cap = base.max(IDLE_BACKOFF_MAX);
+        let factor = 1u32.checked_shl(self.step).unwrap_or(u32::MAX);
+        base.saturating_mul(factor).min(cap)
+    }
+
+    fn advance(&mut self, base: Duration) {
+        if self.delay(base) < base.max(IDLE_BACKOFF_MAX) {
+            self.step = self.step.saturating_add(1);
+        }
+    }
+
+    fn reset(&mut self) {
+        self.step = 0;
+    }
+}
 
 /// 调度配置。
 #[derive(Debug, Clone)]
@@ -104,6 +130,7 @@ impl Control {
         if self.status != status {
             self.status = status;
             self.round.status_changed();
+            self.status_seq = self.status_seq.wrapping_add(1);
         }
     }
 }
@@ -117,6 +144,10 @@ struct Control {
     /// 这一轮开始之后有人叫醒过后台线程。通知只有正在等的线程收得到，所以先记在这里：
     /// 后台线程睡下前看它，赶在睡下之前的叫醒也不会丢。
     woken: bool,
+    /// Monotonic counter incremented on every [`Shared::wake`] call to reset idle backoff.
+    wake_seq: u64,
+    /// Monotonic counter incremented on observable status, feedback, active-library, or stop changes.
+    status_seq: u64,
     /// 画师确认了下载（对当前选的模型；换硬件档或自动档退到另一个模型后要重新确认）。
     download: bool,
     /// 画师取消了下载（#213）；再确认下载时清掉。
@@ -134,6 +165,8 @@ struct Shared {
     control: Mutex<Control>,
     /// 后台线程睡在上面。只经 [`Shared::wake`] 通知。
     woken: Condvar,
+    /// Notified whenever `control.status_seq` advances or `control.stop` becomes true.
+    status_changed: Condvar,
 
     /// 打断正在进行的下载（暂停、取消下载或停止时），已下载的部分保留。在持有 `control` 时置位，
     /// 后台线程也在持有 `control` 并确认可以下载后才清掉，不会漏掉一次打断。
@@ -181,33 +214,65 @@ impl Shared {
         self.control.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn set(&self, status: TaggingStatus) {
+    fn update_control<R>(&self, change: impl FnOnce(&mut Control) -> R) -> R {
         let mut c = self.control();
-        if !matches!(
-            status,
-            TaggingStatus::Running { .. } | TaggingStatus::Starting { .. }
-        ) {
-            c.round.invalidate();
+        let before = (c.status_seq, c.round.revision(), c.stop);
+        let result = change(&mut c);
+        let changed = (c.status_seq, c.round.revision(), c.stop) != before;
+        if changed && c.status_seq == before.0 {
+            c.status_seq = c.status_seq.wrapping_add(1);
         }
-        c.set(status);
+        drop(c);
+        if changed {
+            self.status_changed.notify_all();
+        }
+        result
+    }
+
+    fn set(&self, status: TaggingStatus) {
+        self.update_control(|c| {
+            if !matches!(
+                status,
+                TaggingStatus::Running { .. } | TaggingStatus::Starting { .. }
+            ) {
+                c.round.invalidate();
+            }
+            c.set(status);
+        });
     }
 
     fn set_tagging(&self, library_id: Option<String>) {
         let mut tagging = self.tagging.lock().unwrap_or_else(|e| e.into_inner());
+        let changed = *tagging != library_id;
         *tagging = library_id;
         self.released.store(false, Ordering::SeqCst);
         drop(tagging);
         self.tagging_changed.notify_all();
+        if changed {
+            let mut c = self.control();
+            c.status_seq = c.status_seq.wrapping_add(1);
+            drop(c);
+            self.status_changed.notify_all();
+        }
     }
 
     /// 改控制并叫醒后台线程。改动与 `woken` 在同一段锁里写下：后台线程要么这一轮就读到改动，
     /// 要么睡下前看到 `woken`。
     fn wake(&self, change: impl FnOnce(&mut Control)) {
         let mut control = self.control();
+        let before = (control.status_seq, control.round.revision(), control.stop);
         change(&mut control);
         control.woken = true;
+        control.wake_seq = control.wake_seq.wrapping_add(1);
+        let status_changed = (control.status_seq, control.round.revision(), control.stop) != before;
+        if status_changed && control.status_seq == before.0 {
+            control.status_seq = control.status_seq.wrapping_add(1);
+        }
         drop(control);
         self.woken.notify_all();
+        if status_changed {
+            self.status_changed.notify_all();
+        }
     }
 
     /// 后台线程开始新的一轮，返回是否要停止、是否暂停着。之前的叫醒都由这一轮处理，从此刻起的留给
@@ -306,6 +371,8 @@ impl Tagging {
             done: 0,
             remaining: 0,
             chosen: None,
+            idle_backoff: IdleBackoff::default(),
+            last_wake_seq: 0,
         };
         let thread = std::thread::Builder::new()
             .name("kinshoko-tagging".into())
@@ -327,6 +394,33 @@ impl Tagging {
     pub fn snapshot(&self) -> TaggingSnapshot {
         let c = self.shared.control();
         c.round.snapshot(c.status.clone())
+    }
+
+    /// Blocks until the tagging snapshot or active library changes after `seen`, returning the new
+    /// snapshot and updating `seen`. Pass `None` initially to receive the current snapshot
+    /// immediately. Returns `None` once the scheduler has stopped.
+    pub fn wait_for_change(&self, seen: &mut Option<u64>) -> Option<TaggingSnapshot> {
+        let mut control = self.shared.control();
+        loop {
+            if control.stop {
+                return None;
+            }
+            if *seen != Some(control.status_seq) {
+                *seen = Some(control.status_seq);
+                return Some(control.round.snapshot(control.status.clone()));
+            }
+            control = self
+                .shared
+                .status_changed
+                .wait(control)
+                .unwrap_or_else(|e| e.into_inner());
+        }
+    }
+
+    /// Signals the scheduler and any status waiters to stop without blocking on thread join.
+    pub fn stop(&self) {
+        self.shared.interrupt(|c| c.stop = true);
+        self.shared.stop_session();
     }
 
     /// Hold through the last possible write. Scanning continues while this is held.
@@ -436,8 +530,7 @@ impl Tagging {
 
 impl Drop for Tagging {
     fn drop(&mut self) {
-        self.shared.interrupt(|c| c.stop = true);
-        self.shared.stop_session();
+        self.stop();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -448,6 +541,7 @@ impl Drop for Tagging {
 trait Libraries: Send + Sync {
     fn library_ids(&self) -> Result<Vec<String>, Unopened>;
     fn writer(&self, library_id: &str) -> Result<Arc<Library>, Unopened>;
+    fn on_writer_error(&self, library_id: &str);
 }
 
 /// 来源暂时打不开这个库。
@@ -460,6 +554,10 @@ impl<L: TaggingLibraries> Libraries for L {
 
     fn writer(&self, library_id: &str) -> Result<Arc<Library>, Unopened> {
         TaggingLibraries::writer(self, library_id).map_err(|_| Unopened)
+    }
+
+    fn on_writer_error(&self, library_id: &str) {
+        TaggingLibraries::on_writer_error(self, library_id);
     }
 }
 
@@ -484,6 +582,8 @@ struct Worker {
     remaining: u32,
     /// 上一次选中的模型 key；自动档换到另一个模型时，之前的下载确认不再算数。
     chosen: Option<String>,
+    idle_backoff: IdleBackoff,
+    last_wake_seq: u64,
 }
 
 /// 这一步从各库取到的：要打的一批（资料库与参考图）、各库未打标张数合计、数不出来的库个数、

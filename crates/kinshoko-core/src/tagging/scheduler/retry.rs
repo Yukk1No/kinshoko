@@ -31,6 +31,7 @@ impl Worker {
                 self.retry_asked.remove(&key);
                 self.crash_retried.insert(key);
             } else {
+                self.libraries.on_writer_error(&key.0);
                 pending = true;
             }
         }
