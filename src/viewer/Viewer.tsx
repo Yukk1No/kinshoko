@@ -133,7 +133,7 @@ export function Viewer({
     setPinStatus("pending");
     const visit = active.current;
     const rect: CssRect = region ? cropOnScreen(region, shown, natural, flipped) : { x: left, y: top, width, height };
-    pinReference(libraryId, card.id, region, toScreenRect(rect, viewport, dpr)).then(
+    pinReference(libraryId, card.id, region, toScreenRect(rect, viewport, dpr), grayscale).then(
       () => {
         if (active.current !== visit) return;
         setPinStatus(region ? "pinnedPart" : "pinnedWhole");

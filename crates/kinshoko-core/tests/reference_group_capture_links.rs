@@ -42,6 +42,7 @@ fn capture_pin(capture_id: &str) -> SavedPin {
         },
         opacity: 1.0,
         locked: false,
+        grayscale: false,
         member: None,
     }
 }

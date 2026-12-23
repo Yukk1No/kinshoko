@@ -115,6 +115,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 },
                 opacity: 1.0,
                 locked: true,
+                grayscale: false,
                 member: None,
             },
             display,

@@ -67,6 +67,10 @@ pub struct GroupMember {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub locked: bool,
+    /// 黑白显示（不改原图）。彩色时不写出；参考组包不带它。
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub grayscale: bool,
     /// 桌面上从后到前的层次。没有记录时按成员的添加顺序，参考组包不带它。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -137,6 +141,7 @@ impl GroupMember {
             placement: pin.placement,
             opacity: 1.0,
             locked: false,
+            grayscale: false,
             layer: None,
             pinned: true,
             added_at: None,
@@ -161,6 +166,7 @@ impl GroupMember {
             placement: pin.placement,
             opacity: 1.0,
             locked: false,
+            grayscale: false,
             layer: None,
             pinned: true,
             added_at: None,
@@ -168,19 +174,21 @@ impl GroupMember {
         }
     }
 
-    /// 桌面上的参考组（#590）：成员跟着钉图的局部、摆放、透明度与锁定。
+    /// 桌面上的参考组（#590）：成员跟着钉图的局部、摆放、透明度、锁定与黑白显示。
     pub(super) fn follow(&mut self, pin: &SavedPin) {
         self.crop = pin.crop;
         self.placement = pin.placement;
         self.opacity = pin.opacity;
         self.locked = pin.locked;
+        self.grayscale = pin.grayscale;
     }
 
-    /// 参考组包不带透明度、锁定、前后顺序、钉着与关闭时间（#588 决定 3）：导入后都算钉着。添加日期留着。
+    /// 参考组包不带透明度、锁定、黑白显示、前后顺序、钉着与关闭时间（#588 决定 3）：导入后都算钉着。添加日期留着。
     pub(super) fn without_desk_state(&self) -> GroupMember {
         GroupMember {
             opacity: 1.0,
             locked: false,
+            grayscale: false,
             layer: None,
             pinned: true,
             closed_at: None,
@@ -255,6 +263,7 @@ impl GroupMember {
         }
         pin.set_opacity(self.opacity);
         pin.locked = self.locked;
+        pin.grayscale = self.grayscale;
         pin.member = Some(GroupMemberRef {
             group_id: group_id.to_owned(),
             member_id: self.id.clone(),
@@ -281,4 +290,47 @@ pub struct GroupCapture {
     pub file: PathBuf,
     pub width: u32,
     pub height: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn group_member_grayscale_is_backward_compatible_and_syncs_with_pin() {
+        let legacy = serde_json::json!({
+            "id": "m1",
+            "libraryId": "lib",
+            "imageId": "img",
+            "sourceWidth": 200,
+            "sourceHeight": 100,
+            "crop": null,
+            "placement": { "x": 0, "y": 0, "scale": 1.0, "flipH": false, "flipV": false, "rotation": 0 }
+        });
+        let mut member: GroupMember = serde_json::from_value(legacy).unwrap();
+        assert!(!member.grayscale);
+        assert!(
+            serde_json::to_value(&member)
+                .unwrap()
+                .get("grayscale")
+                .is_none()
+        );
+
+        let mut pin = member.pin("p1", "g1", "").unwrap();
+        assert!(!pin.grayscale);
+
+        pin.grayscale = true;
+        member.follow(&pin);
+        assert!(member.grayscale);
+        assert_eq!(
+            serde_json::to_value(&member).unwrap().get("grayscale"),
+            Some(&serde_json::json!(true))
+        );
+
+        let reopened = member.pin("p2", "g1", "").unwrap();
+        assert!(reopened.grayscale);
+
+        let stripped = member.without_desk_state();
+        assert!(!stripped.grayscale);
+    }
 }

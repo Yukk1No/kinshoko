@@ -25,6 +25,10 @@ opacity: number,
  */
 locked: boolean, 
 /**
+ * 黑白显示（不改原图）。
+ */
+grayscale: boolean, 
+/**
  * 从参考组打开的钉图来自哪个成员（#66）；存回这个参考组时更新那个成员。
  */
 member?: GroupMemberRef, };

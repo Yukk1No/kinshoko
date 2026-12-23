@@ -47,6 +47,7 @@ const capture: PinMenu = {
   capture: true,
   opacity: 70,
   locked: false,
+  grayscale: false,
   actualSize: false,
   veiled: false,
   copyBlocked: false,
@@ -58,6 +59,7 @@ const reference: PinMenu = {
   capture: false,
   opacity: 100,
   locked: false,
+  grayscale: false,
   actualSize: true,
   veiled: true,
   copyBlocked: true,
@@ -89,6 +91,7 @@ describe("钉图菜单项", () => {
     const { rows, popup } = show(capture);
     expect(rows()).toEqual([
       "原始大小（100%）",
+      "黑白显示G",
       "锁定位置与大小",
       "收藏到…",
       "复制",
@@ -111,6 +114,7 @@ describe("钉图菜单项", () => {
     const { rows } = show(reference);
     expect(rows()).toEqual([
       "原始大小（100%）",
+      "黑白显示G",
       "锁定位置与大小",
       "复制",
       "在 Kinshoko 中打开",
@@ -119,6 +123,19 @@ describe("钉图菜单项", () => {
       "收起钉图",
       "关闭钉图Esc",
     ]);
+  });
+
+  it("黑白显示勾选态跟随 menu.grayscale，点击触发 grayscale 动作", () => {
+    const first = show({ ...capture, grayscale: false });
+    const unchecked = within(first.popup).getByRole("menuitemcheckbox", { name: /^黑白显示/ });
+    expect(unchecked.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(unchecked);
+    expect(first.act).toHaveBeenCalledWith("grayscale");
+
+    cleanup();
+    const second = show({ ...capture, grayscale: true });
+    const checked = within(second.popup).getByRole("menuitemcheckbox", { name: /^黑白显示/ });
+    expect(checked.getAttribute("aria-checked")).toBe("true");
   });
 
   it("资料库钉图没有遮蔽时，中间那一段只有能用的“复制”（#289）", () => {

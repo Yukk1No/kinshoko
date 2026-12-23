@@ -95,6 +95,7 @@ fn child(mode: &str) -> ! {
             },
             opacity: 1.0,
             locked: false,
+            grayscale: false,
             member: None,
         };
         native

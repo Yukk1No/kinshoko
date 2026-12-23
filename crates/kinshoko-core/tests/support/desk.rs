@@ -160,6 +160,7 @@ pub fn capture_pin(id: &str, capture_id: &str) -> SavedPin {
         },
         opacity: 1.0,
         locked: false,
+        grayscale: false,
         member: None,
     }
 }

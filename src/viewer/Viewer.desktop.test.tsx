@@ -205,6 +205,39 @@ describe("从查看器钉到桌面（#65）", () => {
       },
     ]);
   });
+
+  it("黑白预览开启时钉住整图或局部，把 grayscale: true 传给 pin_reference", async () => {
+    render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
+    const stage = screen.getByAltText("正在查看的参考图").parentElement!;
+    fireEvent.keyDown(stage, { key: "g" });
+
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /^钉住整图/ }));
+    });
+    expect(pins()).toEqual([
+      {
+        libraryId: "L1",
+        imageId: "a",
+        crop: null,
+        shown: { x: 100, y: 100, width: 800, height: 600 },
+        grayscale: true,
+      },
+    ]);
+
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 110, clientY: 110, button: 0, shiftKey: true });
+    fireEvent.pointerMove(stage, { pointerId: 1, clientX: 210, clientY: 160 });
+    fireEvent.pointerUp(stage, { pointerId: 1 });
+    await act(async () => {
+      fireEvent.keyDown(stage, { key: "Enter" });
+    });
+    expect(pins().at(-1)).toEqual({
+      libraryId: "L1",
+      imageId: "a",
+      crop: { x: 10, y: 10, width: 100, height: 50 },
+      shown: { x: 110, y: 110, width: 100, height: 50 },
+      grayscale: true,
+    });
+  });
 });
 
 describe("查看器程序配置", () => {

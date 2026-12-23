@@ -279,10 +279,19 @@ pub async fn pin_reference(
     image_id: String,
     crop: Option<Region>,
     shown: ScreenRect,
+    grayscale: Option<bool>,
 ) -> Result<(), CommandError> {
     blocking::command(move || {
         logged(PinSource::Reference, || {
-            pin_reference_here(&app, &window, &library_id, &image_id, crop, shown)
+            pin_reference_here(
+                &app,
+                &window,
+                &library_id,
+                &image_id,
+                crop,
+                shown,
+                grayscale.unwrap_or(false),
+            )
         })
     })
     .await
@@ -385,6 +394,7 @@ mod recall_tests {
             },
             opacity: 1.0,
             locked: false,
+            grayscale: false,
             member: None,
         }
     }

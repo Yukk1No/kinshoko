@@ -41,6 +41,7 @@ pub fn capture_pin(id: &str, capture_id: &str) -> SavedPin {
         },
         opacity: 0.7,
         locked: true,
+        grayscale: false,
         member: None,
     }
 }

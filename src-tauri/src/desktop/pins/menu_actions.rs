@@ -11,6 +11,7 @@ pub(super) const ACTION_ROTATE_CW: &str = "rotateCw";
 pub(super) const ACTION_ROTATE_CCW: &str = "rotateCcw";
 pub(super) const ACTION_OPACITY: &str = "opacity:";
 pub(super) const ACTION_LOCK: &str = "lock";
+pub(super) const ACTION_GRAYSCALE: &str = "grayscale";
 pub(super) const ACTION_ACTUAL_SIZE: &str = "actualSize";
 pub(super) const ACTION_COLLECT: &str = "collect";
 pub(super) const ACTION_COPY: &str = "copy";
@@ -158,6 +159,11 @@ pub(super) fn menu_action(app: &AppHandle, pin: &str, action: &str) -> Option<Pi
                 PinNotice::Unlocked
             })
         }
+        ACTION_GRAYSCALE => {
+            edit(app, pin, |p| p.grayscale = !p.grayscale)?;
+            refresh(app, pin);
+            None
+        }
         ACTION_ACTUAL_SIZE => zoom(app, pin, 1.0).err().map(PinNotice::from),
         ACTION_REVEAL => reveal_here(app, pin).err().map(PinNotice::from),
         ACTION_EDGE_HIDE => {
@@ -303,6 +309,7 @@ mod tests {
             placement: Placement::default(),
             opacity: 1.0,
             locked: false,
+            grayscale: false,
             member: None,
         };
         let mut veils = PinVeils::new(false);

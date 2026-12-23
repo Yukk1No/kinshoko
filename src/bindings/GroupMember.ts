@@ -32,6 +32,10 @@ opacity?: number,
  */
 locked?: boolean, 
 /**
+ * 黑白显示（不改原图）。彩色时不写出；参考组包不带它。
+ */
+grayscale?: boolean, 
+/**
  * 桌面上从后到前的层次。没有记录时按成员的添加顺序，参考组包不带它。
  */
 layer?: number, 

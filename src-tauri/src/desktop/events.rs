@@ -204,6 +204,7 @@ mod tests {
             placement: Placement::default(),
             opacity: 1.0,
             locked: false,
+            grayscale: false,
             member: None,
         };
         veils.reveal(&pin.id);
@@ -350,6 +351,7 @@ mod tests {
             placement: Placement::default(),
             opacity: 1.0,
             locked: false,
+            grayscale: false,
             member: None,
         };
         let pinned = desk.pin(pin, &mut history).unwrap();

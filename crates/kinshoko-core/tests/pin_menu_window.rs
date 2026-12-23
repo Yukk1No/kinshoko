@@ -92,6 +92,7 @@ fn capture_pin() -> SavedPin {
         placement: Placement::default(),
         opacity: 0.7,
         locked: false,
+        grayscale: false,
         member: None,
     }
 }
@@ -114,6 +115,7 @@ fn reference_pin() -> SavedPin {
         },
         opacity: 1.0,
         locked: true,
+        grayscale: false,
         member: Some(GroupMemberRef {
             group_id: "g1".into(),
             member_id: "m1".into(),
@@ -131,6 +133,7 @@ fn a_capture_pin_menu_carries_its_state() {
             capture: true,
             opacity: 70,
             locked: false,
+            grayscale: false,
             actual_size: true,
             veiled: false,
             copy_blocked: false,

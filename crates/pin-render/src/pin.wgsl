@@ -37,6 +37,7 @@ const LUT_LINEAR: u32 = 4u;
 const BLUR: u32 = 2u;
 // 界面颜色那张表的标志在 flags.w 里左移这么多位。
 const UI_SHIFT: u32 = 3u;
+const GRAYSCALE: u32 = 64u;
 
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -270,7 +271,12 @@ fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
         }
         let a = clamp(lin.a, 0.0, 1.0);
         if (a > 0.0) {
-            colour = shown(vec4<f32>(oetf(lin.rgb / lin.a) * a, a));
+            var rgb = lin.rgb / lin.a;
+            if ((pin.flags.w & GRAYSCALE) != 0u) {
+                let luma = max(dot(rgb, vec3<f32>(0.2126, 0.7152, 0.0722)), 0.0);
+                rgb = vec3<f32>(luma);
+            }
+            colour = shown(vec4<f32>(oetf(rgb) * a, a));
         }
         // 出现提示框（pin-appear 的 inset 描边）：在图上、遮蔽墨色之下。
         let aw = pin.shape.w;

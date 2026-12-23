@@ -43,6 +43,7 @@ pub fn draw_of<'a>(
             flip_v: d.flip_v,
         },
         opacity: job.state.opacity as f32,
+        grayscale: job.state.grayscale,
         edge: if job.caption_only {
             0.0
         } else {
@@ -125,6 +126,7 @@ mod tests {
             },
             opacity: 0.5,
             locked: false,
+            grayscale: false,
             member: None,
         };
         DrawJob {

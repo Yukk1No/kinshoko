@@ -116,6 +116,7 @@ const pin = (extra: Partial<PinMenu>): PinMenu => ({
   capture: false,
   opacity: 70,
   locked: false,
+  grayscale: false,
   actualSize: false,
   veiled: true,
   copyBlocked: true,

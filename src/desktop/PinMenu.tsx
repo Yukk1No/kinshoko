@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   BookmarkPlus,
+  Contrast,
   Copy,
   Eye,
   ExternalLink,
@@ -59,6 +60,9 @@ export function PinMenuItems({
       <MenuItem icon={icon(Scan)} disabled={menu.locked || menu.actualSize} onClick={() => act("actualSize")}>
         {t("actualSize")}
       </MenuItem>
+      <MenuCheckboxItem icon={icon(Contrast)} checked={menu.grayscale} kbd="G" onCheckedChange={() => act("grayscale")}>
+        {t("grayscale")}
+      </MenuCheckboxItem>
       <MenuCheckboxItem icon={icon(Lock)} checked={menu.locked} onCheckedChange={() => act("lock")}>
         {t("lock")}
       </MenuCheckboxItem>

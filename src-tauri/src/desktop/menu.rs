@@ -305,6 +305,7 @@ mod tests {
                     capture: false,
                     opacity: 100,
                     locked: false,
+                    grayscale: false,
                     actual_size: true,
                     veiled: false,
                     copy_blocked: false,

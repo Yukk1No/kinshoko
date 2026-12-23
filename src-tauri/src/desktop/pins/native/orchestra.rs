@@ -54,12 +54,13 @@ pub const NOTICE_MS: u64 = 1600;
 pub fn missing() -> String {
     crate::ui_text::text(crate::ui_text::Text::PinUnreadable).to_owned()
 }
-/// 光标在钉图上时拦下的键：Esc 关闭，H／V 翻转，R／Shift+R 旋转。菜单打开时一个都不拦。
-const KEYS: [Key; 4] = [
+/// 光标在钉图上时拦下的键：Esc 关闭，H／V 翻转，R／Shift+R 旋转，G 黑白显示。菜单打开时一个都不拦。
+const KEYS: [Key; 5] = [
     Key::Escape,
     Key::Letter('H'),
     Key::Letter('V'),
     Key::Letter('R'),
+    Key::Letter('G'),
 ];
 
 /// 这次交互改的是哪组钉图字段。
@@ -68,6 +69,7 @@ pub(super) enum SaveField {
     Placement,
     Turn(Trace),
     Opacity,
+    Grayscale,
 }
 
 /// 编排要应用壳做的事。

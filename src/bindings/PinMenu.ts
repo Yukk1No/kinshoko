@@ -13,6 +13,10 @@ capture: boolean,
  */
 opacity: number, locked: boolean, 
 /**
+ * 黑白显示。
+ */
+grayscale: boolean, 
+/**
  * 已是原始大小（100%）。
  */
 actualSize: boolean, 

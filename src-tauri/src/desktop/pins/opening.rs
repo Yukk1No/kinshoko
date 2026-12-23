@@ -51,6 +51,7 @@ pub(super) fn capture_pin_at(capture: &CaptureEntry, x: i32, y: i32) -> SavedPin
         },
         opacity: 1.0,
         locked: false,
+        grayscale: false,
         member: None,
     }
 }
@@ -65,6 +66,7 @@ pub(super) fn pin_reference_here(
     image_id: &str,
     crop: Option<Region>,
     shown: ScreenRect,
+    grayscale: bool,
 ) -> Result<(), CommandError> {
     crate::library::visible_source(app, library_id, image_id)?
         .image(image_id)
@@ -105,6 +107,7 @@ pub(super) fn pin_reference_here(
     let (x, y) = place_new_pin(at, monitor, &others, (OFFSET * dpi).round() as i32);
     pin.placement.x = x;
     pin.placement.y = y;
+    pin.grayscale = grayscale;
     add_and_open(app, pin)?;
     Ok(())
 }

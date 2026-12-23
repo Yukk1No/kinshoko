@@ -66,6 +66,8 @@ pub struct PinMenu {
     /// 透明度，百分比。
     pub opacity: u32,
     pub locked: bool,
+    /// 黑白显示。
+    pub grayscale: bool,
     /// 已是原始大小（100%）。
     pub actual_size: bool,
     /// 安全模式下被遮蔽着（资料库钉图）。
@@ -87,6 +89,7 @@ impl PinMenu {
             capture,
             opacity: (pin.opacity * 100.0).round() as u32,
             locked: pin.locked,
+            grayscale: pin.grayscale,
             actual_size: (pin.placement.scale - 1.0).abs() < 1e-9,
             veiled,
             copy_blocked,
@@ -185,6 +188,7 @@ mod tests {
             placement: Placement::default(),
             opacity: 1.0,
             locked: false,
+            grayscale: false,
             member: None,
         };
         let mut veils = PinVeils::new(true);

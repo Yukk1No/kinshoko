@@ -26,6 +26,7 @@ export default {
     /** 顶部凹槽上排四个图标合起来的名称，读屏用。 */
     turn: "翻转与旋转",
     opacity: "透明度",
+    grayscale: "黑白显示",
     lock: "锁定位置与大小",
     collect: "收藏到…",
     copy: "复制",

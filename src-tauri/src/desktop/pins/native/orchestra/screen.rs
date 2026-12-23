@@ -113,6 +113,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                     update
                 }
                 SaveField::Opacity => super::PinSave::opacity(&key, live.pin.opacity),
+                SaveField::Grayscale => super::PinSave::grayscale(&key, live.pin.grayscale),
             };
             self.effects.push(Effect::Saved(update));
         }

@@ -95,6 +95,7 @@ fn marker() -> SavedPin {
         },
         opacity: 1.0,
         locked: false,
+        grayscale: false,
         member: None,
     }
 }
@@ -764,5 +765,39 @@ fn a_menu_cycle_click_through_and_a_new_instance_invalidate_shortcuts() {
         !effects
             .iter()
             .any(|e| matches!(e, Effect::CloseRequested(..)))
+    );
+}
+
+#[test]
+fn g_toggles_grayscale_ignores_repeats_works_when_locked_and_does_not_untuck() {
+    let mut r = Rig::shown();
+    r.o.pins.get_mut(&A).unwrap().pin.locked = true;
+    r.o.pins.get_mut(&A).unwrap().tucked = true;
+
+    r.input(r.shortcut(Key::Letter('G')));
+    assert!(r.o.pins[&A].pin.grayscale);
+    assert!(r.o.pins[&A].tucked);
+    assert_eq!(
+        r.o.take_effects(),
+        [Effect::Saved(PinSave::grayscale("marker", true))]
+    );
+
+    r.input(PinInput::Key {
+        pin: A,
+        key: Key::Letter('G'),
+        shift: false,
+        repeat: true,
+        trace: Trace::default(),
+        stamp: r.o.menu_keys.stamp(r.now),
+    });
+    assert!(r.o.pins[&A].pin.grayscale);
+    assert!(r.o.take_effects().is_empty());
+
+    r.input(r.shortcut(Key::Letter('G')));
+    assert!(!r.o.pins[&A].pin.grayscale);
+    assert!(r.o.pins[&A].tucked);
+    assert_eq!(
+        r.o.take_effects(),
+        [Effect::Saved(PinSave::grayscale("marker", false))]
     );
 }

@@ -26,6 +26,7 @@ const desktop: Translation<typeof zh> = {
     actualSize: "Actual size (100%)",
     turn: "Flip and rotate",
     opacity: "Opacity",
+    grayscale: "Grayscale",
     lock: "Lock position and size",
     collect: "Collect to…",
     copy: "Copy",

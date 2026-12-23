@@ -91,6 +91,7 @@ fn a_library_pin_at_100_percent_is_the_original_pixel_for_pixel() {
         },
         opacity: 1.0,
         locked: false,
+        grayscale: false,
         member: None,
     };
     let content = pin.rect();
@@ -169,6 +170,7 @@ fn a_standalone_notice_is_exactly_the_pin_caption_on_a_transparent_surface() {
             placement: Placement::default(),
             opacity: 1.0,
             locked: true,
+            grayscale: false,
             member: None,
         },
         display: None,
@@ -200,4 +202,73 @@ fn a_standalone_notice_is_exactly_the_pin_caption_on_a_transparent_surface() {
             }
         }
     }
+}
+
+#[test]
+fn a_grayscale_pin_desaturates_image_pixels_with_rec709_luminance_and_keeps_ui_color() {
+    let source = RgbaImage::from_pixel(32, 32, image::Rgba([255, 0, 0, 255]));
+    let r = Renderer::new().expect("要有 GPU 适配器（或后备适配器）");
+    let pixels = pin_colour::derivative(&png(&source)).unwrap();
+    let image = r
+        .upload(Pixels {
+            width: pixels.width,
+            height: pixels.height,
+            rgba: &pixels.rgba,
+        })
+        .unwrap();
+    let lut = r.lut(LutData::Identity).unwrap();
+    let pin = SavedPin {
+        id: "p".into(),
+        content: PinContent::Reference {
+            library_id: "l".into(),
+            image_id: "i".into(),
+            source_width: 32,
+            source_height: 32,
+        },
+        crop: None,
+        width: 32,
+        height: 32,
+        placement: Placement::default(),
+        opacity: 1.0,
+        locked: false,
+        grayscale: true,
+        member: None,
+    };
+    let content = pin.rect();
+    let window = pin_area(content);
+    let job = DrawJob {
+        pin: PinId(1),
+        slot: 0,
+        window,
+        content,
+        state: pin,
+        display: None,
+        display_scale: 1.0,
+        veil: 0.0,
+        ring: false,
+        appear: 1.0,
+        dark: false,
+        placeholder: false,
+        caption_only: false,
+        caption: Default::default(),
+    };
+    let out = r
+        .render_offscreen(&image, &draw_of(&job, (32, 32), None), &lut)
+        .unwrap();
+    let (dx, dy) = ((content.x - window.x) as u32, (content.y - window.y) as u32);
+    // Pure linear red (1, 0, 0) -> Rec.709 linear luma 0.2126 -> sRGB ~0.498 -> 127/255.
+    let center = out.pixel(dx + 16, dy + 16);
+    assert_eq!(center[0], center[1]);
+    assert_eq!(center[1], center[2]);
+    assert_eq!(center[3], 255);
+    assert!(
+        (center[0] as i32 - 127).abs() <= 2,
+        "expected ~127 gray, got {center:?}"
+    );
+    // Appear border (2px inset) uses UI color and stays chromatic (R > G).
+    let border = out.pixel(dx, dy);
+    assert!(
+        border[0] > border[1],
+        "UI appear border should stay colored: {border:?}"
+    );
 }

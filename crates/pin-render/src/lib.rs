@@ -125,6 +125,8 @@ pub struct Draw<'a> {
     pub turn: Turn,
     /// 整张钉图（含阴影、细线、说明层）的不透明度。
     pub opacity: f32,
+    /// 黑白显示（只作用于图本身，界面层保持彩色）。
+    pub grayscale: bool,
     /// 阴影那一圈的宽度（`PIN_EDGE`），物理像素；0 时不画阴影。阴影沿用以前钉图层 `pin-edge.css` 的两层投影，
     /// 这一圈里 alpha 至少 1/255，指针按在上面能命中钉图。
     pub edge: f32,
@@ -149,6 +151,7 @@ impl<'a> Draw<'a> {
             crop,
             turn: Turn::default(),
             opacity: 1.0,
+            grayscale: false,
             edge: 0.0,
             ring: 0.0,
             veil: None,

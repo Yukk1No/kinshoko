@@ -128,6 +128,9 @@ pub struct SavedPin {
     /// 锁定后不响应拖动与缩放（#64）。
     #[serde(default)]
     pub locked: bool,
+    /// 黑白显示（不改原图）。
+    #[serde(default)]
+    pub grayscale: bool,
     /// 从参考组打开的钉图来自哪个成员（#66）；存回这个参考组时更新那个成员。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -183,6 +186,7 @@ impl SavedPin {
             placement,
             opacity: 1.0,
             locked: false,
+            grayscale: false,
             member: None,
         })
     }
@@ -506,4 +510,30 @@ pub fn pull_onto_screen(rect: ScreenRect, monitors: &[ScreenRect]) -> (i32, i32)
         clamp(rect.x, m.x, m.width, rect.width, keep_w),
         clamp(rect.y, m.y, m.height, rect.height, keep_h),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn saved_pin_without_grayscale_key_deserializes_as_false_and_true_round_trips() {
+        let legacy = serde_json::json!({
+            "id": "p1",
+            "content": { "kind": "capture", "captureId": "c1" },
+            "crop": null,
+            "width": 100,
+            "height": 80,
+            "placement": { "x": 10, "y": 20, "scale": 1.0, "flipH": false, "flipV": false, "rotation": 0 },
+            "opacity": 0.8,
+            "locked": true
+        });
+        let mut pin: SavedPin = serde_json::from_value(legacy).unwrap();
+        assert!(!pin.grayscale);
+
+        pin.grayscale = true;
+        let round_trip: SavedPin =
+            serde_json::from_value(serde_json::to_value(&pin).unwrap()).unwrap();
+        assert!(round_trip.grayscale);
+    }
 }

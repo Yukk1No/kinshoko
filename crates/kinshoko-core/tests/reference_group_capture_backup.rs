@@ -46,6 +46,7 @@ fn group_with_capture(root: &Path, groups: &ReferenceGroups) -> (ReferenceGroup,
         },
         opacity: 1.0,
         locked: false,
+        grayscale: false,
         member: None,
     }];
     let group = save_group_with_history(groups, &mut history, "一次性", &mut pins).unwrap();

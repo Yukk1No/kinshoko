@@ -183,6 +183,7 @@ mod tests {
             placement,
             opacity: 1.0,
             locked: false,
+            grayscale: false,
             member: None,
         }
     }

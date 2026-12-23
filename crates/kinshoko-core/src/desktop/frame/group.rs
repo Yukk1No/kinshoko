@@ -107,6 +107,7 @@ mod tests {
             },
             opacity: 1.0,
             locked: false,
+            grayscale: false,
             member: None,
         }
     }

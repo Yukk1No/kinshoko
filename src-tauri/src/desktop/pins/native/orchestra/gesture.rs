@@ -293,6 +293,16 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             self.end_group_drag();
         }
         let Some(live) = self.live(pin) else { return };
+        if (key, shift) == (Key::Letter('G'), false) {
+            if repeat {
+                trace.mark(Step::Suppressed);
+                return;
+            }
+            live.pin.grayscale = !live.pin.grayscale;
+            live.fresh = false;
+            self.changed(pin, 0, Some(SaveField::Grayscale));
+            return;
+        }
         let turn = match (key, shift) {
             (Key::Escape, _) => {
                 let key = live.key.clone();

@@ -13,7 +13,7 @@ export type PinsCommands = {
   pin_capture: Command<"desktop", { id: string; mode?: PinCaptureMode | null }, null>;
   pin_clipboard: Command<"desktop", NoArgs, null>;
   pin_menu_action: Command<"desktop", { pin: string; action: string; generation: number }, PinNotice | null>;
-  pin_reference: Command<"desktop", { libraryId: string; imageId: string; crop?: Region | null; shown: ScreenRect }, null>;
+  pin_reference: Command<"desktop", { libraryId: string; imageId: string; crop?: Region | null; shown: ScreenRect; grayscale?: boolean | null }, null>;
   place_desk_layout: Command<"desktop", { groupId: string; token: string; action: LayoutAction }, DeskLayoutResult>;
   preview_desk_layout: Command<"desktop", { groupId: string }, DeskLayoutPreview | null>;
   show_pin_notice: Command<"desktop", { pin: string; text: string }, null>;

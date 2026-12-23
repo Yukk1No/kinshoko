@@ -66,8 +66,15 @@ export async function pinReference(
   imageId: string,
   crop: Region | null,
   shown: ScreenRect,
+  grayscale?: boolean,
 ): Promise<void> {
-  await commands.pins.pinReference({ libraryId, imageId, crop, shown });
+  await commands.pins.pinReference({
+    libraryId,
+    imageId,
+    crop,
+    shown,
+    ...(grayscale ? { grayscale } : {}),
+  });
 }
 
 /** 复制图片（#105）：把参考图的原图像素放进剪贴板；没有这张图、被封印或原文件不在时 reject 中文原因。 */
@@ -112,6 +119,7 @@ export type PinMenuAction =
   | "rotateCcw"
   | `opacity:${number}`
   | "lock"
+  | "grayscale"
   | "actualSize"
   | "collect"
   | "copy"

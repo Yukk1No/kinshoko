@@ -23,6 +23,8 @@ pub(crate) const LUT_LINEAR: u32 = 4;
 pub(crate) const BLUR: u32 = 2;
 /// 界面颜色那张表的 LUT_IDENTITY／LUT_LINEAR 左移这么多位，与 pin.wgsl 相同。
 pub(crate) const UI_SHIFT: u32 = 3;
+/// 黑白显示：线性空间下按 Rec.709 亮度去饱和，不改界面层。
+pub(crate) const GRAYSCALE: u32 = 64;
 
 /// 缩放比例离 1 这么近时按 1:1 逐像素取（与 `pinCanvasSize` 的 `pixelated` 同一个意思）。
 const EXACT: f32 = 1e-3;
@@ -123,6 +125,9 @@ pub(crate) fn pack(
     let mut bits = lut_bits;
     if blur >= MIN_BLUR {
         bits |= BLUR;
+    }
+    if draw.grayscale {
+        bits |= GRAYSCALE;
     }
     PinUniform {
         content: [
@@ -267,5 +272,25 @@ mod tests {
             ..d.veil.unwrap()
         });
         assert_eq!(pack(&d, source(64, 64), None, 0).flags[3] & BLUR, 0);
+    }
+
+    #[test]
+    fn grayscale_sets_its_own_flag_bit_without_colliding_with_lut_or_blur_bits() {
+        let mut d = draw(
+            Rect::new(0.0, 0.0, 100.0, 100.0),
+            Rect::new(0.0, 0.0, 100.0, 100.0),
+        );
+        let lut_bits = LUT_IDENTITY | LUT_LINEAR | ((LUT_IDENTITY | LUT_LINEAR) << UI_SHIFT);
+        assert_eq!(lut_bits & GRAYSCALE, 0);
+        assert_eq!(BLUR & GRAYSCALE, 0);
+
+        let color = pack(&d, source(100, 100), None, lut_bits);
+        assert_eq!(color.flags[3] & GRAYSCALE, 0);
+        assert_eq!(color.flags[3] & lut_bits, lut_bits);
+
+        d.grayscale = true;
+        let gray = pack(&d, source(100, 100), None, lut_bits);
+        assert_eq!(gray.flags[3] & GRAYSCALE, GRAYSCALE);
+        assert_eq!(gray.flags[3] & lut_bits, lut_bits);
     }
 }

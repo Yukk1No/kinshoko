@@ -84,6 +84,7 @@ fn collecting_a_capture_pin_makes_it_a_group_member_without_changing_its_crop_or
         },
         opacity: 0.6,
         locked: true,
+        grayscale: false,
         member: None,
     };
     let mut prepared = history.collect_pin(&pin, &library).unwrap();
@@ -453,6 +454,7 @@ fn collecting_a_deleted_pin_preserves_its_layout_after_the_original_pin_closes()
         },
         opacity: 0.6,
         locked: true,
+        grayscale: false,
         member: Some(GroupMemberRef {
             group_id: "group".into(),
             member_id: "member".into(),

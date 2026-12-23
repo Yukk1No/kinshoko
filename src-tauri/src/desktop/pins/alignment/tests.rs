@@ -133,6 +133,7 @@ fn pin(id: &str) -> SavedPin {
         },
         opacity: 1.0,
         locked: false,
+        grayscale: false,
         member: None,
     }
 }
@@ -307,4 +308,23 @@ fn switching_back_before_old_teardown_keeps_the_new_a() {
     }
     assert_eq!(a.windows.len(), 1);
     assert_eq!(a.windows["a2"].stage, Stage::Open);
+}
+
+#[test]
+fn pin_save_grayscale_updates_only_grayscale_without_clobbering_other_fields() {
+    let mut r = Rig::new();
+    let mut initial = pin("a");
+    initial.opacity = 0.6;
+    initial.placement.x = 123;
+    r.submit(AlignIntent::Pin, vec![initial]);
+    r.deliver_all();
+
+    r.report(NativeReport::Saved(PinSave::grayscale("a", true)));
+    assert!(r.desk[0].grayscale);
+    assert_eq!(r.desk[0].opacity, 0.6);
+    assert_eq!(r.desk[0].placement.x, 123);
+
+    r.report(NativeReport::Saved(PinSave::opacity("a", 0.4)));
+    assert!(r.desk[0].grayscale);
+    assert_eq!(r.desk[0].opacity, 0.4);
 }

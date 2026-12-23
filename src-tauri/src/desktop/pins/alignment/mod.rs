@@ -35,6 +35,7 @@ pub(in crate::desktop) struct PinSave {
     pub pin: String,
     pub placement: Option<Placement>,
     pub opacity: Option<f64>,
+    pub grayscale: Option<bool>,
     pub trace: pin_shell::trace::Trace,
 }
 
@@ -45,6 +46,7 @@ impl PinSave {
             trace: Default::default(),
             placement: Some(placement),
             opacity: None,
+            grayscale: None,
         }
     }
 
@@ -54,6 +56,17 @@ impl PinSave {
             trace: Default::default(),
             placement: None,
             opacity: Some(opacity),
+            grayscale: None,
+        }
+    }
+
+    pub(in crate::desktop) fn grayscale(pin: &str, grayscale: bool) -> PinSave {
+        PinSave {
+            pin: pin.to_owned(),
+            trace: Default::default(),
+            placement: None,
+            opacity: None,
+            grayscale: Some(grayscale),
         }
     }
 
@@ -63,6 +76,9 @@ impl PinSave {
         }
         if let Some(opacity) = self.opacity {
             pin.opacity = opacity;
+        }
+        if let Some(grayscale) = self.grayscale {
+            pin.grayscale = grayscale;
         }
     }
 }
