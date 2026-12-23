@@ -169,10 +169,6 @@ impl WorkspaceSession {
         &self.search
     }
 
-    pub fn gate(&self) -> &Arc<ImageGate> {
-        &self.gate
-    }
-
     /// 取切换锁。必须在许可与资源之前取。
     pub fn transition(&self) -> Transition<'_> {
         let order = order::Held::transition();

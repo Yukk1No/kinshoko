@@ -1,7 +1,5 @@
 //! 参考组包测试的场景：画师的电脑（[`Studio`]）与另一台电脑（[`OtherComputer`]）。
 
-#![allow(dead_code)]
-
 #[path = "group_fixture.rs"]
 mod group_fixture;
 use group_fixture::GroupFixture;

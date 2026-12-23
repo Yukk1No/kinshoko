@@ -22,23 +22,6 @@ pub enum Device {
     Cpu,
 }
 
-impl Device {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Device::DirectMl => "directml",
-            Device::Cpu => "cpu",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Device> {
-        match s {
-            "directml" => Some(Device::DirectMl),
-            "cpu" => Some(Device::Cpu),
-            _ => None,
-        }
-    }
-}
-
 /// 本机的推理条件。
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -1,7 +1,6 @@
 //! 统一标签目录里的来源名称只来自看得见的映射（#217，ADR-0012）。
 
 #[path = "support/eagle.rs"]
-#[allow(dead_code)]
 mod eagle;
 
 use std::collections::BTreeMap;

@@ -243,7 +243,6 @@ fn a_group_that_cannot_be_read_keeps_its_link_while_the_others_are_relinked() {
 /// Windows 上目标是只读文件时替换不了，参考组写不进。
 #[cfg(windows)]
 #[test]
-#[allow(clippy::permissions_set_readonly_false)]
 fn a_group_that_cannot_be_written_keeps_its_link_while_the_others_are_relinked() {
     let mut desk = Desk::new();
     let entry = desk.history.add(&shot(6)).unwrap();

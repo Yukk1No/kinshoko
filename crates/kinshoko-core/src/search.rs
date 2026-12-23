@@ -149,7 +149,6 @@ fn place(folded: &str, needle: &str) -> Option<u8> {
 
 /// 基于一份词表快照的查找。词表修订号不变时可以一直复用。
 pub struct Search {
-    revision: i64,
     /// 词表快照所用的视角：安全模式开启时范围内的分级查不到；“R18”按范围。
     safe: SafeMode,
     entries: Vec<Entry>,
@@ -189,17 +188,11 @@ impl Search {
             .collect();
         let neighbours = similar::neighbours(&entries, vocabulary, builtin);
         Search {
-            revision: vocabulary.revision,
             safe: vocabulary.safe(),
             entries,
             neighbours,
             index: OnceLock::new(),
         }
-    }
-
-    /// 所用词表快照的修订号。
-    pub fn revision(&self) -> i64 {
-        self.revision
     }
 
     /// 打字时的候选：名称或别名含 `text` 的标签，最多 `limit` 个。同一个词命中多个命名空间
