@@ -17,14 +17,12 @@ import {
   SAVE_ANCHOR_MS,
   SCROLLING_MS,
   findWallItem,
-  loadStoredAnchor,
-  saveStoredAnchor,
-  type Anchor,
   type LayoutSnapshot,
   type ScheduledReflowInput,
   type WallSuspension,
 } from "./core";
 import type { PanelSlide } from "../shell/usePanelSlide";
+import type { WallResults } from "./wallResults";
 
 export const GAP = DEFAULT_GAP;
 export const PAD = DEFAULT_PAD;
@@ -99,8 +97,6 @@ export type BrowsePageDelivery = {
   token: number;
   status: WorkspaceStatus;
   cards: BrowserCard[];
-  /** 画师看到的总张数（叠放时按各页计）。 */
-  total: number;
 };
 
 /** 浏览结果模块交给图片墙的最小接缝：图片墙只发请求、交完整页，不再知道修订与卡片的交付顺序。 */
@@ -123,7 +119,8 @@ export type WallProps = {
   onRevealed?: (found: boolean | null) => void;
   workspaceScope: WorkspaceScope;
   onInspectSources?: (card: WorkspaceCard) => void;
-  onCardsChange?: (cards: BrowserCard[]) => void;
+  /** 工作区持有的浏览结果；standalone 图片墙用自己的一份。 */
+  results?: WallResults;
   /** 工作区给的浏览结果接缝； standalone 图片墙用本地令牌 adapter。 */
   browsePager?: BrowsePager;
   /** Artist-selected target card width; preview stays local until the slider commits. */
@@ -132,7 +129,6 @@ export type WallProps = {
   onDensityPreview?: (value: number | null) => void;
   /** Ctrl+滚轮最后一格后 220 ms 提交的图片大小，与滑条提交同一个值。 */
   onDensityCommit?: (value: number) => void;
-  onTotalChange?: (count: number | null) => void;
   onError?: (error: unknown) => void;
   scope: BrowseScope;
   /** Search 给出的条件树；没有条件时是范围内的全部。条件变化时由调用方换 key 重建，从顶部看起。 */
@@ -181,11 +177,7 @@ export function createLocalBrowsePager(): BrowsePager {
 export const scopeKey = (scope: BrowseScope) =>
   scope.kind === "folder" || scope.kind === "folderTree" ? `${scope.kind}.${scope.id}` : scope.kind;
 
-export const CARD_BUTTONS = ".card-sources, .card-count, .card-check";
 export const NO_CONDITIONS: ConditionTree = { conditions: [] };
-
-export const loadAnchor = (key: string): Anchor | null => loadStoredAnchor(key);
-export const saveAnchor = (key: string, anchor: Anchor | null) => saveStoredAnchor(key, anchor);
 
 /** 按 `data-id` 查找墙上卡片节点：不拼属性选择器，避免 id 含特殊字符时 `querySelector` 抛错（#716）。 */
 export function findCardElement(root: ParentNode | null | undefined, id: string): HTMLElement | null {

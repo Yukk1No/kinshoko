@@ -110,7 +110,6 @@
 .k-tag-alias {
   gap: 8px;
   padding: 8px;
-  border: 0;
   border-radius: var(--r);
   background: var(--sunken);
 }

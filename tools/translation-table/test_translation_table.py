@@ -198,6 +198,23 @@ class BuildTable(unittest.TestCase):
         self.assertTrue(text.endswith("}\n"))
 
 
+class BundledCharacters(unittest.TestCase):
+    def test_chinatsu_names_keep_the_work_or_outfit_qualifier(self):
+        with open(tt.DEFAULT_OUT, encoding="utf-8") as f:
+            characters = {e["external"]: e for e in json.load(f)["entries"]
+                          if e.get("namespace") == "character"}
+        for external, expected in {
+            "sunna_(zenless_zone_zero)": "千夏（绝区零）",
+            "sunna_(afternoon_tea_break)_(zenless_zone_zero)": "千夏（午后茶歇）",
+            "chinatsu_(blue_archive)": "千夏（蔚蓝档案）",
+            "yoshikawa_chinatsu": "吉川千夏",
+        }.items():
+            with self.subTest(external=external):
+                entry = characters[external]
+                self.assertEqual(entry["names"]["zh-CN"], expected)
+                self.assertNotIn("千夏", [a["name"] for a in entry["aliases"]])
+
+
 class ReviewSample(unittest.TestCase):
     def test_sample_holds_every_correction_and_drop_plus_every_nth_unchanged_entry(self):
         candidates = cands(general=[f"tag_{i}" for i in range(10)] + ["fixed", "gone"],

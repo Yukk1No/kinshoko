@@ -10,6 +10,7 @@ import type { SearchInput } from "./bindings/SearchInput";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
 import type { TaggingSnapshot } from "./bindings/TaggingSnapshot";
 import type { TaggingStatus } from "./bindings/TaggingStatus";
+import "./test/settingsPanel";
 
 // 开机遮罩换成一个按钮：点了就算退场（#175 的结果提示等它）。
 vi.mock("./shell/StartupSplash", () => ({
@@ -94,6 +95,7 @@ beforeEach(() => {
   mockConvertFileSrc("windows");
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -147,6 +149,8 @@ describe("没有图库时的打标圆钮（#175）", () => {
 
 describe("一轮的结果等开机遮罩退场（#175）", () => {
   it("遮罩还在时不弹，退场后才弹", async () => {
+    // 结算超过 5 秒的结果不弹：停住日期，机器忙时渲染整个窗口花上几秒也还是刚结算。
+    vi.useFakeTimers({ toFake: ["Date"] });
     const finishedAtMs = Date.now();
     backend(libraries, () => ({
       ...unfinished,

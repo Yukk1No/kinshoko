@@ -136,11 +136,20 @@ function sameSource(from: ImageKey, source: WorkspaceSource) {
   );
 }
 
+/**
+ * 等原来的详情重新挂上，最多等这么久。时间与帧数都到了才放弃：机器忙时一卡就是几百毫秒，其间一帧也没走，
+ * 详情根本没有机会挂上，只看时间会提前放弃。平时每秒 60 帧以上，由时间决定，画师等的长短不变。
+ */
+const RESTORE_WAIT_MS = 600;
+const RESTORE_WAIT_FRAMES = 36;
+
 function restoreFocus(from: From, targets: FocusTargets, done: (missing: boolean) => void) {
   // Wait for the original detail to remount. Never reselect a card or open a viewer.
   const started = performance.now();
   let frame: number;
+  let frames = 0;
   const locate = () => {
+    frames++;
     const { origin, button } = targets;
     const detail = imageDetailMirror.snapshot(imageDetailKey(from.libraryId, from.imageId));
     const valid =
@@ -149,7 +158,8 @@ function restoreFocus(from: From, targets: FocusTargets, done: (missing: boolean
       origin?.cardId === from.cardId &&
       origin.sources?.some((source) => sameSource(from, source));
     const ready = valid && button?.dataset.artistFrom === sourceKey(from) && !button.closest("[inert],[hidden]");
-    if (!ready && performance.now() - started < 600) {
+    const waiting = frames < RESTORE_WAIT_FRAMES || performance.now() - started < RESTORE_WAIT_MS;
+    if (!ready && waiting) {
       frame = requestAnimationFrame(locate);
       return;
     }

@@ -169,7 +169,7 @@ export function Viewer({
     select.current = null;
   };
   const toggleSelecting = () => setSelecting((on) => !on);
-  /** 资料库参考图才有的按键：黑白预览、复制、框选、钉住。 */
+  /** 资料库参考图才有的按键：黑白预览、复制、框选、钉住、移到回收站。 */
   const libraryKey = (action: KeymapAction | undefined, e: KeyboardEvent<HTMLElement>) => {
     if (action === "viewer.copy" && !window.getSelection()?.toString()) {
       e.preventDefault();
@@ -180,6 +180,7 @@ export function Viewer({
       "viewer.grayscale": toggleGrayscale,
       "viewer.cropMode": toggleSelecting,
       "viewer.pin": () => pin(null),
+      "viewer.trash": onTrash,
     };
     const run = action ? own[action] : undefined;
     if (run) {

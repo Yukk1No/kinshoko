@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Name } from "../ui/Name";
 import { DialogShell } from "../ui/DialogShell";
+import { ObjectSummary } from "../ui/ObjectSummary";
 import { CircleAlert, LoaderCircle } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
@@ -193,28 +194,21 @@ export function ArtistDialog({
         )}
       </form>
       {found && (
-        <div className="subs-artist-found">
-          <span className="subs-avatar" aria-hidden="true">
-            {found.name.slice(0, 1).toUpperCase()}
-          </span>
-          <span className="subs-account-text">
-            <Name className="subs-account-name">{found.name}</Name>
-            <span className="subs-account-sub">{t("id", { id: found.userId })}</span>
-          </span>
+        <ObjectSummary
+          icon={<span className="subs-artist-initial">{found.name.slice(0, 1).toUpperCase()}</span>}
+          title={<Name>{found.name}</Name>}
+          facts={t("id", { id: found.userId })}
+        >
           {already && (
-            <span className="k-pill">
-              <span className="k-label">{t("already")}</span>
-            </span>
+            <div>
+              <span className="k-pill">
+                <span className="k-label">{t("already")}</span>
+              </span>
+            </div>
           )}
-        </div>
+        </ObjectSummary>
       )}
-      <ArtistOptionFields
-        value={chosen}
-        onChange={setChoices}
-        backlogAs="cards"
-        showExplicit={showExplicit}
-        disabled={busy}
-      />
+      <ArtistOptionFields value={chosen} onChange={setChoices} all showExplicit={showExplicit} disabled={busy} />
       {error && (
         <p className="k-error-text is-field" role="alert">
           <CircleAlert size={14} strokeWidth={1.75} trigger="none" aria-hidden="true" />
@@ -289,13 +283,7 @@ export function ArtistSettingsDialog({
         </>
       }
     >
-      <ArtistOptionFields
-        value={choices}
-        onChange={setChoices}
-        backlogAs={null}
-        showExplicit={showExplicit}
-        disabled={busy}
-      />
+      <ArtistOptionFields value={choices} onChange={setChoices} showExplicit={showExplicit} disabled={busy} />
       {error && (
         <p className="k-error-text is-field" role="alert">
           <CircleAlert size={14} strokeWidth={1.75} trigger="none" aria-hidden="true" />

@@ -9,6 +9,7 @@ import {
   Heart,
   Images,
   Maximize,
+  PanelRight,
   RotateCw,
   User,
   UserMinus,
@@ -190,7 +191,7 @@ export function WorkMenu({
   const details = inspector && (
     <>
       <MenuSeparator />
-      <MenuCheckboxItem checked={inspector.open} onCheckedChange={inspector.toggle} kbd="I">
+      <MenuCheckboxItem icon={icon(PanelRight)} checked={inspector.open} onCheckedChange={inspector.toggle} kbd="I">
         {t("browse.details")}
       </MenuCheckboxItem>
     </>

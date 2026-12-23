@@ -104,6 +104,7 @@ function Preview({ libraryId, ids, emptyTrash, selectionIsCurrent, removeFromWal
   return (
     <AlertDialog
       open
+      busy={busy}
       onOpenChange={(open) => {
         if (!open && !busy) onCancel();
       }}

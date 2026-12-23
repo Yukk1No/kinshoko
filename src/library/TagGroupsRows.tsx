@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Tags, X } from "kubai-icons-react/line";
+import { Tags, XSmall } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { KeyboardEvent } from "react";
 import { i18n } from "../i18n";
@@ -101,7 +101,7 @@ export function PickTag({
           onClick={onCancel}
           data-kubai-trigger
         >
-          <X size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+          <XSmall size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
         </button>
       </Tip>
     </li>

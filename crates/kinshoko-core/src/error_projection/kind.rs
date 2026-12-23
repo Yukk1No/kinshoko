@@ -36,6 +36,8 @@ pub enum ErrorKind {
     FolderCycle,
     UnknownSmartFolder,
     SmartFolderCycle,
+    SmartFolderChanged,
+    SmartFolderScopeCycle,
     SmartFolderUndoStale,
     SmartFolderQuery,
     SmartFolderQueryVersion { version: u32, },

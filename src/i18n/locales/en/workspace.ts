@@ -16,11 +16,12 @@ const workspace: Translation<typeof zh> = {
   copyOneOnly: "Copies one image at a time",
   smartFolders: {
     saveAs: "Save as smart folder",
+    saveAsItem: "Save as smart folder…",
     editing: "Editing conditions of {{name}}",
-    save: "Save",
-    cancel: "Cancel",
   },
   empty: {
+    container: "No images here yet",
+    expandSmart: "Expand this folder to open its smart folders",
     importFiles: "Import images",
     importFolder: "Import a folder",
     clearConditions: "Clear search",

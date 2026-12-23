@@ -71,10 +71,9 @@ export function ProviderSection({
   const upgrade = format === "upgrade" && maintenance ? () => maintenance.upgrade([library]) : undefined;
   const available = !unavailable && Boolean(sidebar);
   const smart = use(SmartFolderContext);
-  // 存为或新建智能文件夹时名字框、占位行在这个托盘里：托盘先展开；存好后要滚到新的一行，托盘就留着展开。
-  const drafting = smart?.draft?.libraryId === library.id || smart?.composing?.libraryId === library.id;
+  // 建好智能文件夹后要滚到新的一行：托盘先展开，之后留着展开。
   const revealing = smart?.reveal?.libraryId === library.id;
-  const expanded = available && (openIds.has(library.id) || sprung === library.id || drafting || revealing);
+  const expanded = available && (openIds.has(library.id) || sprung === library.id || revealing);
   useEffect(() => {
     if (revealing && !openIds.has(library.id)) toggle(library.id, true);
   }, [revealing, openIds, library.id, toggle]);
@@ -139,9 +138,9 @@ export function ProviderSection({
                   data-kubai-trigger
                 >
                   {expanded ? (
-                    <ChevronDown size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                    <ChevronDown size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
                   ) : (
-                    <ChevronRight size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                    <ChevronRight size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
                   )}
                 </button>
               ) : (
@@ -161,16 +160,8 @@ export function ProviderSection({
                           ? t("scope.libraryCount", { name: library.name, count: sidebar.all })
                           : t("scope.libraryCountLoading", { name: library.name })
                   }
-                  // 改条件或新建智能文件夹时选中留在侧栏那一行上（useSmartFolders 的 held），标题不标。
-                  aria-current={
-                    selectedRoot && scope.scope.kind === "all" && smart?.held?.libraryId !== library.id
-                      ? "page"
-                      : undefined
-                  }
-                  onClick={() => {
-                    smart?.leave();
-                    onScope({ kind: "library", libraryId: library.id, scope: { kind: "all" } });
-                  }}
+                  aria-current={selectedRoot && scope.scope.kind === "all" ? "page" : undefined}
+                  onClick={() => onScope({ kind: "library", libraryId: library.id, scope: { kind: "all" } })}
                   onDoubleClick={() => setRenaming(true)}
                   onKeyDown={(e) => {
                     if (e.key === "F2") {

@@ -18,6 +18,7 @@ import {
 } from "./App.fixtures";
 import type { Args } from "./test/backend";
 import { chooseOption } from "./test/select";
+import "./test/settingsPanel";
 
 describe("查找", () => {
   const box = () => screen.findByRole("combobox", { name: "查找参考图" });

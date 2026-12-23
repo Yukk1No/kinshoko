@@ -442,7 +442,7 @@ impl AppSettings {
     }
 
     pub fn replace(&mut self, snapshot: &SettingsSnapshot) -> Result<(), SettingsError> {
-        write_atomically(&self.path, snapshot)?;
+        crate::atomic_file::replace_json(&self.path, snapshot)?;
         self.file = snapshot.clone();
         Ok(())
     }
@@ -452,23 +452,8 @@ impl AppSettings {
         let mut next = self.file.clone();
         change(&mut next);
         next.version = FORMAT_VERSION;
-        write_atomically(&self.path, &next)?;
+        crate::atomic_file::replace_json(&self.path, &next)?;
         self.file = next;
         Ok(())
     }
-}
-
-/// 先写同目录的临时文件再改名，断电或崩溃时不会留下写了一半的设置。
-fn write_atomically(path: &Path, file: &SettingsSnapshot) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let bytes = serde_json::to_vec_pretty(file).map_err(io::Error::other)?;
-    let tmp = path.with_extension("json.tmp");
-    use std::io::Write as _;
-    let mut file = fs::File::create(&tmp)?;
-    file.write_all(&bytes)?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(&tmp, path)
 }

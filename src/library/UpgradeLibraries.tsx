@@ -1,11 +1,14 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { Library } from "kubai-icons-react/line";
 import type { RegisteredLibrary } from "../bindings/RegisteredLibrary";
 import { upgradeLibrary } from "../ipc";
 import { errorText } from "../ipc/commandError";
+import { PathText } from "../ui/PathText";
 import { CheckItem, CheckList } from "../ui/Checkbox";
 import { DialogShell } from "../ui/DialogShell";
-import { WarnIcon } from "../ui/WarnIcon";
+import { ObjectSummary } from "../ui/ObjectSummary";
+import { RiskNote } from "../ui/RiskNote";
 import { MaintenanceError } from "./MaintenanceError";
 
 type Outcome = { done: true } | { done: false; error: string };
@@ -50,11 +53,10 @@ export function UpgradeLibraries({
     setRunning(null);
     if (!failed) onDone(count);
   }
-  function details(library: RegisteredLibrary) {
+  function progress(library: RegisteredLibrary) {
     const outcome = outcomes[library.id];
     return (
       <>
-        <div className="k-list-desc">{library.root}</div>
         {running === library.id && <span role="status">{t("running")}</span>}
         {outcome?.done && <span role="status">{t("upgraded")}</span>}
         {outcome && !outcome.done && running !== library.id && <MaintenanceError message={outcome.error} />}
@@ -72,16 +74,7 @@ export function UpgradeLibraries({
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      description={
-        <>
-          {t("backup")}
-          <br />
-          <span className="k-list-desc is-warn">
-            <WarnIcon />
-            {t("compatibility")}
-          </span>
-        </>
-      }
+      description={t("backup")}
       footer={
         <>
           <span className="k-grow" />
@@ -99,14 +92,32 @@ export function UpgradeLibraries({
         </>
       }
     >
-      {multi ? (
+      {!multi && (
+        <ObjectSummary
+          compact
+          icon={<Library size={18} trigger="none" strokeWidth={1.75} />}
+          title={libraries[0].name}
+          facts={<PathText path={libraries[0].root} />}
+        >
+          {progress(libraries[0])}
+        </ObjectSummary>
+      )}
+      <RiskNote>{t("compatibility")}</RiskNote>
+      {multi && (
         <CheckList label={t("choose")} disabled={busy}>
           {libraries.map((library) => (
             <CheckItem
               key={library.id}
               checked={checked.has(library.id)}
               disabled={outcomes[library.id]?.done}
-              below={details(library)}
+              below={
+                <>
+                  <div className="k-list-desc">
+                    <PathText path={library.root} />
+                  </div>
+                  {progress(library)}
+                </>
+              }
               onCheckedChange={(value) =>
                 setChecked((previous) => {
                   const next = new Set(previous);
@@ -120,11 +131,6 @@ export function UpgradeLibraries({
             </CheckItem>
           ))}
         </CheckList>
-      ) : (
-        <div className="library-identity">
-          <span className="k-list-title">{libraries[0].name}</span>
-          {details(libraries[0])}
-        </div>
       )}
     </DialogShell>
   );

@@ -1,6 +1,6 @@
 import { Menu } from "@base-ui/react/menu";
-import { Expand, ImagePlus, Pin } from "kubai-icons-react/line";
-import { use, useState } from "react";
+import { Expand, LayoutDashboard, Pin } from "kubai-icons-react/line";
+import { use, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import { errorText } from "../ipc/commandError";
@@ -10,7 +10,7 @@ import { MenuPopup } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { useOptionalToast } from "../ui/Toast";
 import { thumbnailTier } from "../wall/thumbnailTier";
-import { GroupList } from "../wall/WallMenu";
+import { GroupList, type GroupPick } from "../wall/WallMenu";
 import { type PaletteColor, readPalette } from "./imagePalette";
 import { InspectorActionsContext } from "./inspectorActions";
 
@@ -88,10 +88,18 @@ export function ImageHero({ libraryId, detail }: { libraryId: string; detail: Im
 export function ImageHeroActions({ libraryId, detail }: { libraryId: string; detail: ImageDetail }) {
   const { t } = useTranslation("wall");
   const actions = use(InspectorActionsContext);
+  const [adding, setAdding] = useState(false);
+  const addButton = useRef<HTMLButtonElement>(null);
   if (!actions || detail.deletedAt !== null) return null;
   const card = { ...actions.card, libraryId, imageId: detail.id };
   // 钉图出现在窗口中间：按钮在右边，钉在指针处会盖住面板。
   const point = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+  // 选择浮层开在按钮下面；图仍钉在窗口中间。
+  const pickGroup = (pick: GroupPick) => {
+    const button = addButton.current?.getBoundingClientRect();
+    setAdding(false);
+    actions.onPickGroup(button ? { ...pick, point: { x: button.left, y: button.bottom + 6 } } : pick);
+  };
   return (
     <div className="insp-do">
       <button
@@ -103,13 +111,13 @@ export function ImageHeroActions({ libraryId, detail }: { libraryId: string; det
         <Pin size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
         <span className="k-label">{t("menu.pin")}</span>
       </button>
-      <Menu.Root modal={false}>
-        <Menu.Trigger className="k-btn" data-kubai-trigger>
-          <ImagePlus size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+      <Menu.Root modal={false} open={adding} onOpenChange={setAdding}>
+        <Menu.Trigger ref={addButton} className="k-btn" data-kubai-trigger>
+          <LayoutDashboard size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
           <span className="k-label">{t("menu.addToGroup")}</span>
         </Menu.Trigger>
         <MenuPopup width={220} align="end" label={t("menu.addToGroup")}>
-          <GroupList actions={actions.wall} cards={[card]} point={point} />
+          <GroupList actions={actions.wall} cards={[card]} point={point} onPickGroup={pickGroup} />
         </MenuPopup>
       </Menu.Root>
     </div>

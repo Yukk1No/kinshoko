@@ -51,7 +51,7 @@ export default {
     library: "图库",
     backlog: "旧作",
     newOnly: "仅同步新作",
-    recent: "最近",
+    recent: "最近的作品",
     recentUnit: "张",
     recentLabel: "最近几张",
     all: "全部",

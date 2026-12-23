@@ -12,7 +12,7 @@ import {
   Plus,
   Tags,
   Trash,
-  X,
+  XSmall,
 } from "kubai-icons-react/line";
 import type { CatalogGroupView } from "../bindings/CatalogGroupView";
 import type { CatalogGroupEdit } from "../bindings/CatalogGroupEdit";
@@ -268,7 +268,7 @@ export function GroupRow({
                           onClick={() => void edit({ kind: "removeMembers", groupId: group.id, tagIds: [tag.id] })}
                           data-kubai-trigger
                         >
-                          <X size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                          <XSmall size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
                         </button>
                       </Tip>
                     </span>
@@ -298,7 +298,7 @@ export function GroupRow({
               <li>
                 <button
                   type="button"
-                  className="k-group-add"
+                  className="k-btn is-sm is-quiet"
                   data-focus-key={`${group.id}:add`}
                   aria-label={t("member.addLabel", { group: group.name })}
                   disabled={busy}

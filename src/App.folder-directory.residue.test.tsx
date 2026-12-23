@@ -78,10 +78,12 @@ describe("跳转没走完（#519）", () => {
     fireEvent.click(screen.getByRole("button", { name: /全部图片/ }));
     await waitFor(() => expect(tile("sha-other")).toBeTruthy());
     const earlier = asked.length;
-    // 点左栏里 L2 的那个文件夹（两个图库有同名文件夹，取后一个）。
-    const folders = () => [...document.querySelectorAll<HTMLElement>('[data-folder-id="RH"]')];
-    await waitFor(() => expect(folders().length).toBeGreaterThan(0));
-    fireEvent.click(folders().at(-1) as HTMLElement);
+    // “全部图片”会收起 L2：收起动画里那棵树还在，但已经 inert、点不到，动画放完就拿掉。照画师的做法先展开，再点文件夹。
+    const library = document.querySelector<HTMLElement>('[data-library-id="L2"]')!;
+    const expand = library.querySelector<HTMLElement>(".workspace-expand")!;
+    expect(expand.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(expand);
+    fireEvent.click(library.querySelector<HTMLElement>('.lib-fold:not([inert]) [data-folder-id="RH"]')!);
     await waitFor(() => expect(asked.length).toBeGreaterThan(earlier));
     await waitFor(() => expect(tile("sha-m0")).toBeTruthy());
     await settle();

@@ -7,9 +7,11 @@ import { describeCommandError, errorText } from "../ipc/commandError";
 import { EmptyState } from "../ui/EmptyState";
 import { Menu, MenuPopup } from "../ui/Menu";
 import { Name } from "../ui/Name";
+import { RetryNotice } from "../ui/RetryNotice";
 import { ScrollArea } from "../ui/ScrollArea";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
+import { DeskLayout } from "./DeskLayout";
 import { captureCount, entriesOf, isClosed, memberDays, MemberDays, MemberTiles, type Entry } from "./DeskGroupMembers";
 
 /** 活动卡片上的区域：焦点回退按它找同一区里的下一张。 */
@@ -34,8 +36,8 @@ const ICON = { size: 14, strokeWidth: 1.75, trigger: "parent" } as const;
  * 侧栏顶上的活动卡片：桌面上那组参考组的成员与两个批量动作（全部钉上、移出已关闭）。
  * 下面的切换列表换组时只有这张卡片的内容换掉，列表各行不挪位置。
  *
- * - 有钉着也有已关闭：钉着的在上面；已关闭的放进下面的凹槽，槽头左边折叠、右边两个图标按钮
- *   （全部钉上｜移出已关闭），不展开也能点。收藏的组凹槽默认展开，没收藏的默认折起；只记在这张卡片上，换组回来按默认。
+ * - 有钉着也有已关闭：钉着的在上面；一道线下面是已关闭的，区头左边折叠、右边两个图标按钮
+ *   （全部钉上｜移出已关闭），不展开也能点。收藏的组这一段默认展开，没收藏的默认折起；只记在这张卡片上，换组回来按默认。
  * - 全部已关闭：顶上一个整宽的“全部钉上”；下面一行“已关闭 N”与文字按钮“移出已关闭”，已关闭的直接平铺。
  * - 一张都没有（有名称的空组）：一行空状态。
  */
@@ -84,7 +86,7 @@ export function ActiveDeskCard({
   const state = view ? deskCardState(entries) : null;
   const pinned = entries.filter((e) => !isClosed(e));
   const closed = entries.filter(isClosed);
-  // 凹槽里刚关的在前；全部已关闭时照参考组里的先后（按天分段）。
+  // 与钉着的分开列时刚关的在前；全部已关闭时照参考组里的先后（按天分段）。
   const recent = closed.toSorted((a, b) => (b.member.closedAt ?? 0) - (a.member.closedAt ?? 0));
   const earliest = memberDays(entries)[0]?.day;
   const captures = captureCount(closed);
@@ -150,12 +152,7 @@ export function ActiveDeskCard({
     );
   } else if (!view && viewError) {
     body = (
-      <div className="desk-card-failed">
-        <p className="k-error-text">{errorText(viewError)}</p>
-        <button type="button" className="k-btn is-xs is-quiet" onClick={onRetry}>
-          <span className="k-label">{t("deskPanel.retry")}</span>
-        </button>
-      </div>
+      <RetryNotice variant="inline" reason={errorText(viewError)} label={t("deskPanel.retry")} onRetry={onRetry} />
     );
   } else if (state === "empty") {
     body = <EmptyState size="list" title={t("deskPanel.groupEmpty")} />;
@@ -166,7 +163,8 @@ export function ActiveDeskCard({
           <Pin {...ICON} />
           <span className="k-label">{t("deskPanel.repinAll")}</span>
         </button>
-        <div className="desk-shelf is-flat" data-region="closed">
+        <p className="k-description">{t("deskPanel.repinHint")}</p>
+        <div className="desk-shelf" data-region="closed">
           <div className="desk-shelf-head">
             <span className="desk-shelf-title">
               <span className="k-label">{t("deskPanel.closed")}</span>
@@ -192,6 +190,7 @@ export function ActiveDeskCard({
   } else if (state) {
     body = (
       <>
+        {pinned.length >= 2 && pinned.length <= 4 && <DeskLayout key={group.id} groupId={group.id} />}
         <div className="desk-card-pinned" data-region="pinned">
           <MemberDays entries={pinned} earliest={earliest} onSplit={onSplit} {...tile("pinned")} />
         </div>
@@ -207,7 +206,7 @@ export function ActiveDeskCard({
                 onClick={() => setShelfOpen((open) => !open)}
               >
                 <span className="desk-groups-chevron" aria-hidden="true">
-                  <ChevronRight size={14} strokeWidth={1.75} trigger="none" />
+                  <ChevronRight size={12} strokeWidth={2} trigger="none" />
                 </span>
                 <span className="k-label">{t("deskPanel.closed")}</span>
                 <span className="desk-shelf-count">{closed.length}</span>

@@ -153,6 +153,36 @@ describe("订阅画师", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  it("旧作的张数是选项外面单独的字段：光标进去就选中“最近的作品”，只留数字，不合范围时不能订阅", async () => {
+    backend();
+    page(status());
+    const dialog = await openArtistDialog();
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "画师主页链接或 ID" }), { target: { value: "777" } });
+    await within(dialog).findByText("Nanashi");
+    const group = within(dialog).getByRole("radiogroup", { name: "旧作" });
+    expect(within(group).queryByRole("textbox")).toBeNull();
+    expect(within(group).getAllByRole("radio")).toHaveLength(3);
+    const counts = within(dialog).getAllByRole("textbox", { name: "最近几张" });
+    expect(counts).toHaveLength(1);
+    const count = counts[0] as HTMLInputElement;
+    const recent = within(group).getByRole("radio", { name: "最近的作品" }) as HTMLInputElement;
+    expect(recent.checked).toBe(false);
+    fireEvent.focus(count);
+    expect(recent.checked).toBe(true);
+
+    const subscribe = within(dialog).getByRole("button", { name: "订阅" }) as HTMLButtonElement;
+    fireEvent.change(count, { target: { value: "1a2" } });
+    expect(count.value).toBe("12");
+    expect(count.getAttribute("aria-invalid")).toBeNull();
+    expect(subscribe.disabled).toBe(false);
+    fireEvent.change(count, { target: { value: "1001" } });
+    expect(count.getAttribute("aria-invalid")).toBe("true");
+    expect(subscribe.disabled).toBe(true);
+    fireEvent.click(within(group).getByRole("radio", { name: "全部" }));
+    expect(count.getAttribute("aria-invalid")).toBeNull();
+    expect(subscribe.disabled).toBe(false);
+  });
+
   it("找不到画师时在输入框下说明；已订阅的画师不能再订阅", async () => {
     backend();
     page(status());

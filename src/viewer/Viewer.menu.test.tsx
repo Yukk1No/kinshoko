@@ -127,7 +127,7 @@ describe("查看器右键菜单（#114）", () => {
     expect(backend.calls("pin_reference")[0].args.crop).toEqual({ x: 250, y: 0, width: 300, height: 600 });
   });
 
-  it("菜单项与 #102 表一致：危险项置底红字，三条分隔线", async () => {
+  it("菜单项与 #102 表一致：危险项置底红字，两条分隔线（“在资源管理器中显示”并进查看一组，不成孤岛）", async () => {
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} onTrash={() => {}} />);
     const menu = await openMenu();
     expect(rows(menu)).toEqual([
@@ -141,20 +141,20 @@ describe("查看器右键菜单（#114）", () => {
       "背景",
       "详情I",
       "在资源管理器中显示",
-      "移到回收站",
+      "移到回收站Del",
     ]);
-    expect(within(menu).getAllByRole("separator")).toHaveLength(3);
+    expect(within(menu).getAllByRole("separator")).toHaveLength(2);
     const danger = within(menu)
       .getAllByRole("menuitem")
       .filter((item) => item.className.includes("is-danger"));
-    expect(danger.map((item) => item.textContent)).toEqual(["移到回收站"]);
+    expect(danger.map((item) => item.textContent)).toEqual(["移到回收站Del"]);
   });
 
   it("没有回收站动作（例如在回收站里查看）时不显示“移到回收站”", async () => {
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
     const menu = await openMenu();
     expect(rows(menu).at(-1)).toBe("在资源管理器中显示");
-    expect(within(menu).getAllByRole("separator")).toHaveLength(2);
+    expect(within(menu).getAllByRole("separator")).toHaveLength(1);
   });
 
   it("复制图片与在资源管理器中显示作用于正在看的这张；失败时说明原因", async () => {
@@ -205,7 +205,7 @@ describe("查看器右键菜单（#114）", () => {
   it("移到回收站交给调用方；Shift+F10 打开同一菜单", async () => {
     const onTrash = vi.fn();
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} onTrash={onTrash} />);
-    fireEvent.click(within(await openMenu()).getByRole("menuitem", { name: "移到回收站" }));
+    fireEvent.click(within(await openMenu()).getByRole("menuitem", { name: /^移到回收站/ }));
     expect(onTrash).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     fireEvent.keyDown(screen.getByRole("region", { name: "原图查看器" }), { key: "F10", shiftKey: true });

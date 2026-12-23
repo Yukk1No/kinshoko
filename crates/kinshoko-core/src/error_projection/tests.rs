@@ -31,6 +31,18 @@ fn fixtures() -> Value {
 
 #[test]
 fn errors_reach_the_interface_as_a_code_with_parameters() {
+    for (error, code) in [
+        (
+            library::Error::SmartFolderScopeCycle,
+            "smartFolderScopeCycle",
+        ),
+        (library::Error::SmartFolderChanged, "smartFolderChanged"),
+    ] {
+        assert_eq!(
+            serde_json::to_value(Failure::project(error)).unwrap(),
+            serde_json::json!({"code":code})
+        );
+    }
     let fixtures = fixtures();
     let json = |e: Failure| serde_json::to_value(e).unwrap();
     let text = |e: Failure| e.to_string();

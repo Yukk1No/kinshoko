@@ -2,7 +2,7 @@
 import type { KeyboardEvent, PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { ContextMenu } from "@base-ui/react/context-menu";
-import { FolderSearch, FolderUp, FolderX, Pencil, PencilLine, SearchCheck } from "kubai-icons-react/line";
+import { FolderSearch, FolderUp, FolderX, Pencil, SearchCheck } from "kubai-icons-react/line";
 import type { SmartFolder } from "../bindings/SmartFolder";
 import { FluidRow } from "../ui/FluidList";
 import { MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
@@ -47,7 +47,6 @@ export function SmartFolderRow({
   const count = tree.count(node.id);
   const warnings = tree.warnings(node.id);
   const icon = <FolderSearch size={15} trigger="parent" strokeWidth={1.75} />;
-  const editing = tree.isEditing(node.id);
   return (
     <FluidRow index={index}>
       <ContextMenu.Root>
@@ -60,9 +59,7 @@ export function SmartFolderRow({
               className="sidebar-item k-row smart-folder-row"
               data-depth={depth}
               data-parent-folder={parentId ?? undefined}
-              data-editing={editing || undefined}
-              // 改条件时墙看的是上级，选中仍标在这一行（“当前的一项”，不是页面）。
-              aria-current={current ? (tree.held === undefined ? "page" : "true") : undefined}
+              aria-current={current ? "page" : undefined}
               aria-label={count === undefined ? node.name : t("folders.folderCount", { name: node.name, count })}
               aria-description={warnings.length > 0 ? warnings.join("\n") : undefined}
               onClick={() => tree.open(node.id)}
@@ -126,7 +123,6 @@ export function SmartFolderRow({
           >
             {node.name}
           </Name>
-          {editing && <EditingMark />}
           {warnings.length > 0 && (
             <Tip label={<span className="smart-folder-warnings">{warnings.join("\n")}</span>} side="right">
               <span className="lib-warn smart-folder-warn" aria-hidden="true">
@@ -154,7 +150,6 @@ export function SmartFolderRow({
           <MenuItem icon={<Pencil size={14} trigger="parent" strokeWidth={1.75} />} kbd="F2" onClick={onRename}>
             {t("folders.rename")}
           </MenuItem>
-          <MenuSeparator />
           <MenuItem
             icon={<FolderUp size={14} trigger="parent" strokeWidth={1.75} />}
             disabled={depth === 0}
@@ -173,31 +168,5 @@ export function SmartFolderRow({
         </MenuPopup>
       </ContextMenu.Root>
     </FluidRow>
-  );
-}
-
-/** 编辑中：名字后面一支小铅笔，和选中短条换成虚线一起表示“正在改它”（smart-folders.css）。 */
-function EditingMark() {
-  return (
-    <span className="smart-folder-editing-mark" aria-hidden="true">
-      <PencilLine size={12} trigger="none" strokeWidth={2} />
-    </span>
-  );
-}
-
-/**
- * 新建智能文件夹、还在查找框里写条件时，侧栏在落点占住的一行：和将来的新行同一层缩进，样子是编辑中的选中行。
- * 不是按钮，也不带 `data-folder-id`：拖动、挪动与落定动画都不认它。点“保存”后原地换成名字框。
- */
-export function SmartFolderPlaceholder() {
-  const { t } = useTranslation("library");
-  return (
-    <div className="sidebar-name k-row smart-folder-placeholder" data-editing="true" aria-current="true">
-      <span className="k-row-icon" aria-hidden="true">
-        <FolderSearch size={15} trigger="none" strokeWidth={1.75} />
-      </span>
-      <span className="sidebar-label k-label">{t("smartFolders.placeholder")}</span>
-      <EditingMark />
-    </div>
   );
 }

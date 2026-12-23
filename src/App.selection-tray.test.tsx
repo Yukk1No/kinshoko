@@ -110,3 +110,41 @@ it("切换图集时忽略迟到的共同标签，空交集显示空状态", asyn
   expect(screen.queryByText("旧标签")).toBeNull();
   expect(screen.getByText("暂无共同标签")).toBeTruthy();
 });
+
+it("参考组多时，右键“加入参考组…”打开可查找的名单，选中后加入并把焦点交回图片", async () => {
+  const cards = [workspaceCard({ id: "a", width: 100, height: 100 })];
+  backend(library, clean, {
+    workspace_browse: () => ({
+      cards,
+      total: 1,
+      images: 1,
+      nextCursor: null,
+      status: { revision: "fixture-0", libraries: [] },
+    }),
+    reference_groups: () =>
+      Array.from({ length: 9 }, (_, i) => ({
+        id: `g${i}`,
+        name: `参考组 ${i}`,
+        memberCount: i,
+        libraryIds: ["L1"],
+        createdAt: 0,
+        updatedAt: 0,
+        problem: null,
+      })),
+    workspace_source_group: () => ({ groupId: "g7", added: 1 }),
+  });
+  render(<App />);
+  await waitFor(() => expect(card("a")).toBeTruthy());
+  card("a").focus();
+  fireEvent.contextMenu(card("a"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "加入参考组…" }));
+  const search = await screen.findByRole("combobox", { name: "查找参考组" });
+  expect(screen.queryByRole("menu")).toBeNull();
+  fireEvent.change(search, { target: { value: "7" } });
+  fireEvent.click(await screen.findByRole("option", { name: /参考组 7/ }));
+  await waitFor(() =>
+    expect(sent("workspace_source_group").at(-1)).toMatchObject({ target: { imageId: "a" }, groupId: "g7" }),
+  );
+  expect(screen.queryByRole("combobox", { name: "查找参考组" })).toBeNull();
+  expect(document.activeElement).toBe(card("a"));
+});

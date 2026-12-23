@@ -1,8 +1,11 @@
+use kinshoko_core::library::SmartFolderScope;
 #[path = "support/backup_content.rs"]
 mod backup_content;
 
 use kinshoko_core::Library;
-use kinshoko_core::library::{Error, RestoreProvenance, SmartFolderReferenceKind};
+use kinshoko_core::library::{
+    Error, RestoreProvenance, SmartFolder, SmartFolderEdit, SmartFolderReferenceKind,
+};
 use kinshoko_core::search::{ConditionInput, SearchInput, TermInput};
 use kinshoko_core::tag_catalog::TagCatalog;
 use rusqlite::Connection;
@@ -17,6 +20,115 @@ fn input(terms: Vec<TermInput>) -> SearchInput {
     }
 }
 
+/// What the edit dialog sends when the artist changes nothing.
+fn unchanged(folder: &SmartFolder) -> SmartFolderEdit {
+    SmartFolderEdit {
+        name: folder.name.clone(),
+        parent: folder.parent_id.clone(),
+        containing_folder_id: folder.folder_id.clone(),
+        scope: folder.scope.clone(),
+        query: folder.query.clone(),
+    }
+}
+
+#[test]
+fn one_edit_saves_name_location_and_conditions_or_none_of_them() {
+    let temp = tempfile::tempdir().unwrap();
+    let library = Library::create(&temp.path().join("library"), "Library").unwrap();
+    let catalog = TagCatalog::open(&temp.path().join("app"))
+        .unwrap()
+        .inspect()
+        .unwrap();
+    let folder = library.create_folder("People", None).unwrap();
+    let create = |name: &str, parent: Option<&str>| {
+        library
+            .create_smart_folder(
+                SmartFolderEdit {
+                    name: name.into(),
+                    parent: parent.map(str::to_owned),
+                    containing_folder_id: None,
+                    scope: SmartFolderScope::Library,
+                    query: SearchInput::default(),
+                },
+                catalog.clone(),
+            )
+            .unwrap()
+    };
+    let first = create("First", None);
+    let second = create("Second", None);
+    let child = create("Child", Some(&first));
+    let names = || {
+        library
+            .smart_folders()
+            .unwrap()
+            .into_iter()
+            .map(|f| (f.name, f.parent_id, f.folder_id, f.ord))
+            .collect::<Vec<_>>()
+    };
+
+    let before = names();
+    let query = input(vec![TermInput::Text {
+        text: "red".into(),
+        dismissed: vec![],
+    }]);
+    // Under its own child: the new name and conditions must not be saved either.
+    let failed = library.edit_smart_folder(
+        &first,
+        edit_token(&library, &first),
+        SmartFolderEdit {
+            name: "Renamed".into(),
+            parent: Some(child.clone()),
+            containing_folder_id: None,
+            scope: SmartFolderScope::Library,
+            query: query.clone(),
+        },
+        catalog.clone(),
+    );
+    assert!(matches!(failed, Err(Error::SmartFolderCycle)));
+    assert_eq!(names(), before);
+    assert_eq!(
+        library.smart_folders().unwrap()[0].query,
+        SearchInput::default()
+    );
+
+    // The same place keeps the order; another place puts it last there.
+    let folders = library.smart_folders().unwrap();
+    let saved = folders.iter().find(|f| f.id == first).unwrap();
+    library
+        .edit_smart_folder(
+            &first,
+            edit_token(&library, &first),
+            unchanged(saved),
+            catalog.clone(),
+        )
+        .unwrap();
+    assert_eq!(names(), before);
+    library
+        .edit_smart_folder(
+            &first,
+            edit_token(&library, &first),
+            SmartFolderEdit {
+                name: "Red".into(),
+                parent: None,
+                containing_folder_id: Some(folder.clone()),
+                scope: SmartFolderScope::Library,
+                query: query.clone(),
+            },
+            catalog,
+        )
+        .unwrap();
+    let folders = library.smart_folders().unwrap();
+    let edited = folders.iter().find(|f| f.id == first).unwrap();
+    assert_eq!(edited.name, "Red");
+    assert_eq!(edited.folder_id.as_deref(), Some(folder.as_str()));
+    assert_eq!(edited.query, query);
+    assert_eq!(folders.iter().find(|f| f.id == second).unwrap().ord, 0);
+    assert_eq!(
+        folders.iter().find(|f| f.id == child).unwrap().parent_id,
+        Some(first)
+    );
+}
+
 #[test]
 fn nesting_order_and_undo_are_atomic() {
     let temp = tempfile::tempdir().unwrap();
@@ -25,9 +137,18 @@ fn nesting_order_and_undo_are_atomic() {
         .unwrap()
         .inspect()
         .unwrap();
-    let create = |name, parent| {
+    let create = |name: &str, parent: Option<&str>| {
         library
-            .create_smart_folder(name, parent, None, SearchInput::default(), catalog.clone())
+            .create_smart_folder(
+                SmartFolderEdit {
+                    name: name.into(),
+                    parent: parent.map(str::to_owned),
+                    containing_folder_id: None,
+                    scope: SmartFolderScope::Library,
+                    query: SearchInput::default(),
+                },
+                catalog.clone(),
+            )
             .unwrap()
     };
     let a = create("A", None);
@@ -35,23 +156,35 @@ fn nesting_order_and_undo_are_atomic() {
     let child = create("Child", Some(&a));
     let leaf = create("Leaf", Some(&child));
     assert!(matches!(
-        library.move_smart_folder(&a, Some(&leaf), None, 0),
+        library.move_smart_folder(&a, Some(&leaf), None, 0, edit_token(&library, &a)),
         Err(Error::SmartFolderCycle)
     ));
     assert!(matches!(
-        library.move_smart_folder(&a, Some(&a), None, 0),
+        library.move_smart_folder(&a, Some(&a), None, 0, edit_token(&library, &a)),
         Err(Error::SmartFolderCycle)
     ));
-    library.move_smart_folder(&b, None, None, 0).unwrap();
     library
-        .move_smart_folder(&child, Some(&b), None, 0)
+        .move_smart_folder(&b, None, None, 0, edit_token(&library, &b))
         .unwrap();
-    library.rename_smart_folder(&child, " Renamed ").unwrap();
+    library
+        .move_smart_folder(&child, Some(&b), None, 0, edit_token(&library, &child))
+        .unwrap();
     let new_input = input(vec![TermInput::SourceLink {
         text: "example.org".into(),
     }]);
     library
-        .update_smart_folder_query(&child, new_input.clone(), catalog)
+        .edit_smart_folder(
+            &child,
+            edit_token(&library, &child),
+            SmartFolderEdit {
+                name: " Renamed ".into(),
+                parent: Some(b.clone()),
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query: new_input.clone(),
+            },
+            catalog,
+        )
         .unwrap();
     let visible = library.smart_folders().unwrap();
     assert_eq!(
@@ -148,7 +281,16 @@ fn tag_registration_and_invalid_references_preserve_the_saved_input() {
         },
     ]);
     assert!(matches!(
-        library.create_smart_folder("Invalid", None, None, invalid, catalog.inspect().unwrap()),
+        library.create_smart_folder(
+            SmartFolderEdit {
+                name: "Invalid".into(),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query: invalid
+            },
+            catalog.inspect().unwrap()
+        ),
         Err(Error::UnknownFolder)
     ));
     assert!(library.smart_folders().unwrap().is_empty());
@@ -157,10 +299,13 @@ fn tag_registration_and_invalid_references_preserve_the_saved_input() {
     let search = input(vec![tag, TermInput::Folder { id: folder.clone() }]);
     let id = library
         .create_smart_folder(
-            "Saved",
-            None,
-            None,
-            search.clone(),
+            SmartFolderEdit {
+                name: "Saved".into(),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query: search.clone(),
+            },
             catalog.inspect().unwrap(),
         )
         .unwrap();
@@ -229,7 +374,12 @@ fn tag_registration_and_invalid_references_preserve_the_saved_input() {
     );
     assert_eq!(raw_query(&library, &id), before);
     library
-        .update_smart_folder_query(&id, saved.query, catalog.inspect().unwrap())
+        .edit_smart_folder(
+            &id,
+            edit_token(&library, &id),
+            unchanged(&saved),
+            catalog.inspect().unwrap(),
+        )
         .unwrap();
     assert_eq!(raw_query(&library, &id), before);
 }
@@ -246,23 +396,38 @@ fn backup_restore_keeps_smart_folder_rows_and_query_bytes() {
         TermInput::Folder { id: folder },
     ]);
     let parent = library
-        .create_smart_folder("Parent", None, None, conditions, catalog.inspect().unwrap())
+        .create_smart_folder(
+            SmartFolderEdit {
+                name: "Parent".into(),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query: conditions,
+            },
+            catalog.inspect().unwrap(),
+        )
         .unwrap();
     let child = library
         .create_smart_folder(
-            "Child",
-            Some(&parent),
-            None,
-            SearchInput::default(),
+            SmartFolderEdit {
+                name: "Child".into(),
+                parent: Some(parent.clone()),
+                containing_folder_id: None,
+                scope: SmartFolderScope::SmartFolder { id: parent.clone() },
+                query: SearchInput::default(),
+            },
             catalog.inspect().unwrap(),
         )
         .unwrap();
     let inactive = library
         .create_smart_folder(
-            "Deleted",
-            Some(&parent),
-            None,
-            SearchInput::default(),
+            SmartFolderEdit {
+                name: "Deleted".into(),
+                parent: Some(parent.clone()),
+                containing_folder_id: None,
+                scope: SmartFolderScope::SmartFolder { id: parent.clone() },
+                query: SearchInput::default(),
+            },
             catalog.inspect().unwrap(),
         )
         .unwrap();
@@ -296,10 +461,9 @@ fn backup_restore_keeps_smart_folder_rows_and_query_bytes() {
         Library::check_restored(&restored.root, &restored.id, &[], &snapshot.curation).unwrap();
     assert!(check.curation_problems.is_empty(), "{check:?}");
     let copy = Library::open(&restored.root).unwrap();
-    assert_eq!(
-        copy.smart_folders().unwrap(),
-        library.smart_folders().unwrap()
-    );
+    let saved = library.smart_folders().unwrap();
+    assert_same_rows(&saved, &copy.smart_folders().unwrap());
+    assert_ne!(edit_token(&copy, &parent), edit_token(&library, &parent));
     for id in [parent, child, inactive] {
         assert_eq!(raw_query(&copy, &id), raw_query(&library, &id));
     }
@@ -315,13 +479,16 @@ fn deleting_a_folder_hides_its_smart_subtrees_until_undo() {
         .unwrap();
     let root = library.create_folder("Root", None).unwrap();
     let sub = library.create_folder("Sub", Some(&root)).unwrap();
-    let create = |name, parent, folder| {
+    let create = |name: &str, parent: Option<&str>, folder: Option<&str>| {
         library
             .create_smart_folder(
-                name,
-                parent,
-                folder,
-                SearchInput::default(),
+                SmartFolderEdit {
+                    name: name.into(),
+                    parent: parent.map(str::to_owned),
+                    containing_folder_id: folder.map(str::to_owned),
+                    scope: SmartFolderScope::Library,
+                    query: SearchInput::default(),
+                },
                 catalog.clone(),
             )
             .unwrap()
@@ -336,12 +503,24 @@ fn deleting_a_folder_hides_its_smart_subtrees_until_undo() {
     assert!(library.create_folder("Invalid", Some(&smart)).is_err());
     assert!(
         library
-            .move_smart_folder(&other, Some(&smart), Some(&sub), 0)
+            .move_smart_folder(
+                &other,
+                Some(&smart),
+                Some(&sub),
+                0,
+                edit_token(&library, &other)
+            )
             .is_err()
     );
     assert!(
         library
-            .move_smart_folder(&other, None, Some("unknown"), 0)
+            .move_smart_folder(
+                &other,
+                None,
+                Some("unknown"),
+                0,
+                edit_token(&library, &other)
+            )
             .is_err()
     );
     let gone = create("Gone", None, Some(&sub));
@@ -364,6 +543,133 @@ fn deleting_a_folder_hides_its_smart_subtrees_until_undo() {
         .unwrap()
     );
     library.restore_folder(receipt).unwrap();
-    assert_eq!(before, library.smart_folders().unwrap());
+    assert_same_rows(&before, &library.smart_folders().unwrap());
+    let old = before.iter().find(|f| f.id == smart).unwrap();
+    assert_ne!(old.edit_token, edit_token(&library, &smart));
     library.restore_smart_folder(prior).unwrap();
+}
+
+fn edit_token(lib: &Library, id: &str) -> String {
+    lib.smart_folders()
+        .unwrap()
+        .into_iter()
+        .find(|f| f.id == id)
+        .unwrap()
+        .edit_token
+}
+
+#[test]
+fn simultaneous_scope_changes_cannot_form_a_cycle() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::create(&dir.path().join("lib"), "Lib").unwrap();
+    let catalog = TagCatalog::open(&dir.path().join("app"))
+        .unwrap()
+        .inspect()
+        .unwrap();
+    let create = |name: &str| {
+        library
+            .create_smart_folder(
+                SmartFolderEdit {
+                    name: name.into(),
+                    parent: None,
+                    containing_folder_id: None,
+                    scope: SmartFolderScope::Library,
+                    query: SearchInput::default(),
+                },
+                catalog.clone(),
+            )
+            .unwrap()
+    };
+    let a = create("A");
+    let b = create("B");
+    let barrier = std::sync::Barrier::new(2);
+    let change = |id: &str, target: &str| {
+        let token = edit_token(&library, id);
+        barrier.wait();
+        library.set_smart_folder_scope(
+            id,
+            token,
+            SmartFolderScope::SmartFolder { id: target.into() },
+        )
+    };
+    let (x, y) = std::thread::scope(|s| {
+        let x = s.spawn(|| change(&a, &b));
+        let y = change(&b, &a);
+        (x.join().unwrap(), y)
+    });
+    assert!(matches!(
+        (x, y),
+        (Ok(_), Err(Error::SmartFolderScopeCycle)) | (Err(Error::SmartFolderScopeCycle), Ok(_))
+    ));
+    // Even an externally corrupted cycle is local to its dependents.
+    let independent = create("Independent");
+    Connection::open(library.info().root.join("library.sqlite")).unwrap().execute(
+        "UPDATE smart_folder SET scope_smart_id=CASE id WHEN ?1 THEN ?2 ELSE ?1 END WHERE id IN (?1,?2)",[&a,&b]).unwrap();
+    for row in library.smart_folders().unwrap() {
+        assert_eq!(
+            row.scope_base == kinshoko_core::library::SmartFolderBase::Unavailable,
+            row.id != independent
+        );
+    }
+}
+
+fn assert_same_rows(original: &[SmartFolder], restored: &[SmartFolder]) {
+    assert_eq!(original.len(), restored.len());
+    for (before, after) in original.iter().zip(restored) {
+        let mut expected = before.clone();
+        expected.edit_token.clone_from(&after.edit_token);
+        assert_eq!(&expected, after);
+    }
+}
+
+#[test]
+fn placement_and_scope_writes_preserve_raw_query_and_reject_old_tokens() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::create(&dir.path().join("lib"), "Lib").unwrap();
+    let catalog = TagCatalog::open(&dir.path().join("app"))
+        .unwrap()
+        .inspect()
+        .unwrap();
+    let folder = library.create_folder("F", None).unwrap();
+    let id = library
+        .create_smart_folder(
+            SmartFolderEdit {
+                name: "A".into(),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query: SearchInput::default(),
+            },
+            catalog.clone(),
+        )
+        .unwrap();
+    let bytes = format!(" {} ", raw_query(&library, &id));
+    Connection::open(library.info().root.join("library.sqlite"))
+        .unwrap()
+        .execute("UPDATE smart_folder SET query=?1", [&bytes])
+        .unwrap();
+    let saved = library.smart_folders().unwrap().remove(0);
+    let mut edit = unchanged(&saved);
+    edit.containing_folder_id = Some(folder.clone());
+    library
+        .edit_smart_folder(&id, saved.edit_token.clone(), edit.clone(), catalog.clone())
+        .unwrap();
+    assert!(matches!(
+        library.edit_smart_folder(&id, saved.edit_token, edit, catalog),
+        Err(Error::SmartFolderChanged)
+    ));
+    let token = library
+        .move_smart_folder(&id, None, None, 0, edit_token(&library, &id))
+        .unwrap();
+    let next = library
+        .set_smart_folder_scope(&id, token.clone(), SmartFolderScope::Folder { id: folder })
+        .unwrap();
+    assert!(matches!(
+        library.set_smart_folder_scope(&id, token, SmartFolderScope::Library),
+        Err(Error::SmartFolderChanged)
+    ));
+    library
+        .set_smart_folder_scope(&id, next, SmartFolderScope::Library)
+        .unwrap();
+    assert_eq!(raw_query(&library, &id), bytes);
 }

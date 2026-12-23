@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { expect, it } from "vitest";
 import { App } from "./App";
 import { backend, library } from "./App.fixtures";
+import "./test/settingsPanel";
 
 function startWithPendingLibrary() {
   const opening = Promise.withResolvers<typeof library>();

@@ -2,7 +2,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { createRef, useState, type Ref } from "react";
-import { DRAG_IMAGE_SOURCES, DRAG_IMAGES, Wall, type WallHandle } from "./Wall";
+import { DRAG_IMAGE_SOURCES, DRAG_IMAGES, type WallHandle } from "./Wall";
+import { ObservedWall } from "./Wall.results.fixtures";
 import { workspaceCard } from "../test/workspacePage";
 import type { WorkspacePage } from "../bindings/WorkspacePage";
 import { fakeBackend } from "../test/backend";
@@ -29,7 +30,7 @@ afterEach(() => {
 function Harness({ wall, onTotal }: { wall?: Ref<WallHandle>; onTotal?: (count: number | null) => void }) {
   const [selected, setSelected] = useState(new Set<string>());
   return (
-    <Wall
+    <ObservedWall
       ref={wall}
       workspaceScope={{ kind: "all" }}
       scope={{ kind: "all" }}

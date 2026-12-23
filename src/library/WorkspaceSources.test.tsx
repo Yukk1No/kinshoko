@@ -175,7 +175,16 @@ it("和普通单选面板一样：没有操作栏，文件夹标签不能移出"
   await screen.findByText("人物");
   expect(screen.queryByRole("toolbar")).toBeNull();
   expect(screen.queryByText("已选 1 张")).toBeNull();
-  for (const name of ["移到文件夹", "移到回收站", "恢复", "永久删除…", "取消选择", "移出「人物」", "复制到…"]) {
+  for (const name of [
+    "加入文件夹",
+    "移到文件夹",
+    "移到回收站",
+    "恢复",
+    "永久删除…",
+    "取消选择",
+    "移出「人物」",
+    "复制到…",
+  ]) {
     expect(screen.queryByRole("button", { name })).toBeNull();
   }
 });

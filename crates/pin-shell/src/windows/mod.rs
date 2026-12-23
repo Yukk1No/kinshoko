@@ -81,7 +81,7 @@ pub(crate) struct State {
     pins: BTreeMap<PinId, WinPin>,
     partial: BTreeMap<PinId, [Option<window::Ticket>; 2]>,
     /// 钉图从上到下。
-    order: Vec<PinId>,
+    order: crate::order::Order,
     keys: PinKeys,
     tickets: u64,
     refresh: Duration,
@@ -146,7 +146,7 @@ impl WinShell {
             host,
             pins: BTreeMap::new(),
             partial: BTreeMap::new(),
-            order: Vec::new(),
+            order: Default::default(),
             keys: PinKeys::none(),
             tickets: 0,
             refresh: clock::refresh_period(),
@@ -238,16 +238,11 @@ impl State {
         p
     }
 
-    fn put_on_top(&mut self, pin: PinId) {
-        self.order.retain(|&p| p != pin);
-        self.order.insert(0, pin);
-    }
-
     /// 把钩子要查的表换成现在的样子。
     fn publish(&self) {
         let mut snapshot = hit::Snapshot::default();
         snapshot.table.keys = self.keys.clone();
-        for id in &self.order {
+        for id in self.order.front_to_back() {
             let pin = &self.pins[id];
             snapshot.table.visible |= pin.slots.window().is_some();
             snapshot.add(*id, pin);
@@ -369,7 +364,11 @@ impl State {
 }
 
 impl PinShell for WinShell {
-    fn create(&mut self, pin: PinId) -> Result<[wgpu::SurfaceTargetUnsafe; 2], ShellError> {
+    fn create_below(
+        &mut self,
+        pin: PinId,
+        above: &std::collections::BTreeSet<PinId>,
+    ) -> Result<[wgpu::SurfaceTargetUnsafe; 2], ShellError> {
         let mut s = self.state.borrow_mut();
         if s.pins.contains_key(&pin) || s.partial.contains_key(&pin) {
             return Err(ShellError(format!("钉图 {pin:?} 已经建过")));
@@ -398,6 +397,7 @@ impl PinShell for WinShell {
                 retire: None,
             },
         );
+        s.order.insert(pin, above);
         s.commit();
         Ok(targets)
     }
@@ -440,10 +440,17 @@ impl PinShell for WinShell {
         let Some(p) = s.pin(pin) else { return };
         p.slots.show(rect);
         let v = p.slots.visible();
-        s.place(pin, v, rect, HWND_TOPMOST);
+        let after = s
+            .order
+            .predecessor(pin, |id| s.pins[&id].slots.window().is_some())
+            .map(|id| {
+                let p = &s.pins[&id];
+                p.windows[p.slots.back_slot()].hwnd
+            })
+            .unwrap_or(HWND_TOPMOST);
+        s.place(pin, v, rect, after);
         // 渲染层 Present 时把交换链挂上 visual 但不提交：这里提交才显示出来。
         s.commit();
-        s.put_on_top(pin);
         s.publish();
     }
 
@@ -504,15 +511,16 @@ impl PinShell for WinShell {
         }
     }
 
-    fn raise(&mut self, pin: PinId) {
+    fn raise(&mut self, pin: PinId) -> bool {
         let mut s = self.state.borrow_mut();
-        let Some(p) = s.pin(pin) else { return };
+        let Some(p) = s.pin(pin) else { return false };
         let visible = p.windows[p.slots.visible()].hwnd;
         let standby = p.windows[p.slots.standby()].hwnd;
         set_pos(visible, Some(HWND_TOPMOST), None, SWP_NOMOVE | SWP_NOSIZE);
         set_pos(standby, Some(visible), None, SWP_NOMOVE | SWP_NOSIZE);
-        s.put_on_top(pin);
+        let changed = s.order.raise(pin);
         s.publish();
+        changed
     }
 
     fn set_click_through(&mut self, pin: PinId, on: bool) {
@@ -590,7 +598,7 @@ impl PinShell for WinShell {
                 slot.shown = false;
             }
         }
-        s.order.retain(|&id| id != pin);
+        s.order.remove(pin);
         s.publish();
     }
 
@@ -604,7 +612,7 @@ impl PinShell for WinShell {
                 None => return [false; 2],
             },
         };
-        s.order.retain(|&id| id != pin);
+        s.order.remove(pin);
         s.publish();
         drop(s);
         for (i, ticket) in tickets.iter().enumerate() {

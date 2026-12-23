@@ -1,4 +1,13 @@
 import { describe, expect, it } from "vitest";
+import {
+  allDecls,
+  type Exemption,
+  hardFocus,
+  hasFocusFeedback,
+  repoFiles,
+  settle,
+  silentFocus,
+} from "../ui/popupWizard.scan";
 
 // 焦点环只有一种写法（#489）：outline: var(--focus-ring)，偏移只用 var(--focus-offset) / var(--focus-inset)。
 // 令牌在 tokens.css；什么时候用负偏移见 design/ui-system/tokens.md「焦点环」。
@@ -6,54 +15,131 @@ import { describe, expect, it } from "vitest";
 const TOKEN_FILES = new Set(["./tokens.css", "./tokens-materials.css"]);
 const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
 
-interface Decl {
-  selector: string;
-  prop: string;
-  value: string;
-}
+const business = allDecls(
+  repoFiles(Object.fromEntries(Object.entries(sheets).filter(([path]) => !TOKEN_FILES.has(path))), "src/styles"),
+);
+const CLEAN = { fresh: [], stale: [] };
 
-function declarations(css: string): Decl[] {
-  const code = css.replace(/\/\*[\s\S]*?\*\//g, "");
-  const out: Decl[] = [];
-  for (const m of code.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    const selector = m[1].trim();
-    for (const d of m[2].split(";")) {
-      const i = d.indexOf(":");
-      if (i > 0) out.push({ selector, prop: d.slice(0, i).trim(), value: d.slice(i + 1).trim() });
-    }
-  }
-  return out;
-}
+const RINGS: Exemption[] = [
+  {
+    file: "src/ui/dialogs-tasks.css",
+    scope: ".k-group-member:hover, .k-group-member:has(:focus-visible)",
+    prop: "box-shadow",
+    reason: "同组图片露出操作按钮时的细边，和悬停同一条；焦点环画在里面的按钮上",
+  },
+  {
+    file: "src/ui/fields.css",
+    scope: '.k-input[data-invalid]:focus-within, .k-input[aria-invalid="true"]:focus',
+    prop: "box-shadow",
+    reason: "填错的输入框聚焦时仍保留红圈，光标说明在哪里输入",
+  },
+];
 
-const isFocusRule = (selector: string) => /:focus(-visible|-within)?\b|\[data-focus\]/.test(selector);
-const OUTLINE_OK = /^(var\(--focus-ring\)|0|none)$/;
-const OFFSET_OK = /^var\(--focus-(offset|inset)\)$/;
-
-function offenders(css: string): string[] {
-  const bad: string[] = [];
-  for (const { selector, prop, value } of declarations(css)) {
-    if (!isFocusRule(selector)) continue; // 悬停、选中、拖放等用 outline 画的不是焦点
-    if (prop === "outline" && !OUTLINE_OK.test(value)) bad.push(`${selector} { outline: ${value} }`);
-    if (prop === "outline-offset" && !OFFSET_OK.test(value)) bad.push(`${selector} { outline-offset: ${value} }`);
-    if (prop === "box-shadow" && /var\(--accent(-soft)?\)/.test(value))
-      bad.push(`${selector} { box-shadow: ${value} }`);
-  }
-  return bad;
+/** 清掉了描边、又不能从选择器看出反馈画在哪的地方；`feedback` 给出反馈所在的规则，规则没了这里就失败。 */
+interface Quiet extends Exemption {
+  feedback?: string;
 }
+const CONTAINER = "只是容器或程序移入焦点的落点，不在 Tab 顺序里；里面的控件照常画焦点环";
+const QUIET: Quiet[] = [
+  {
+    file: "src/wall/wall.css",
+    scope: '.card[aria-selected="true"]',
+    prop: "outline",
+    reason: "选中的图片改用强调色双圈，和焦点一样看得出在哪张",
+  },
+  { file: "src/viewer/viewer.css", scope: ".viewer:focus-visible", prop: "outline", reason: CONTAINER },
+  {
+    file: "src/ui/media-card.css",
+    scope: ".k-media-card-open:focus-visible",
+    prop: "outline",
+    reason: "焦点环画在整张卡上",
+    feedback: ".k-media-card:has(.k-media-card-open:focus-visible)",
+  },
+  {
+    file: "src/ui/paper-controls.css",
+    scope: ".k-picker-search > input",
+    prop: "outline",
+    reason: "打开浮层就在查找框里，有光标；方向键走到的行有底色或内焦点环",
+  },
+  {
+    file: "src/ui/paper-controls.css",
+    scope: ".k-picker-list",
+    prop: "outline",
+    reason: "名单整体拿焦点，走到的那一行有底色或内焦点环",
+  },
+  {
+    file: "src/ui/row.css",
+    scope: ".k-row[data-drop]",
+    prop: "outline",
+    reason: "拖动图片经过这一行时的落点样式，不是键盘焦点",
+  },
+  { file: "src/ui/toast.css", scope: ".k-toasts", prop: "outline", reason: CONTAINER },
+  {
+    file: "src/ui/token.css",
+    scope: ".k-token.is-inspector .tag-find:focus-visible",
+    prop: "outline",
+    reason: "焦点环画在整个标签上",
+    feedback: ".k-token.is-inspector.is-findable:has(.tag-find:focus-visible)",
+  },
+  { file: "src/ui/ui-dock.css", scope: ".k-dialog:focus-visible", prop: "outline", reason: CONTAINER },
+  { file: "src/ui/ui.css", scope: ".k-positioner", prop: "outline", reason: CONTAINER },
+  { file: "src/ui/ui.css", scope: ".k-popup", prop: "outline", reason: CONTAINER },
+  { file: "src/ui/ui.css", scope: ".k-item", prop: "outline", reason: "菜单行走到时整行换底色（data-highlighted）" },
+  { file: "src/settings/settings.css", scope: ".k-set-page", prop: "outline", reason: CONTAINER },
+  {
+    file: "src/settings/settings.css",
+    scope: ".k-key-recorder",
+    prop: "outline",
+    reason: "录制快捷键时整行换成强调色浅底（.k-set-row.is-recording）",
+  },
+  {
+    file: "src/pixiv/artist-directory.css",
+    scope: ".pw-dir-search",
+    prop: "outline",
+    reason: "焦点环画在外面的查找框上",
+    feedback: ".pw-dir-searchbox:focus-within",
+  },
+  {
+    file: "src/pixiv/pixiv-dock.css",
+    scope: ".pw-dock-search-well > input",
+    prop: "outline",
+    reason: "外面是 .k-input，输入时槽口的线变实",
+    feedback: ".k-input:focus-within",
+  },
+  {
+    file: "src/pixiv/pixiv-dock.css",
+    scope: ".pw-dock-tray-filter > input",
+    prop: "outline",
+    reason: "外面是 .k-input，输入时槽口的线变实",
+    feedback: ".k-input:focus-within",
+  },
+  {
+    file: "src/library/smart-folders.css",
+    scope: ".smart-folder-row[data-quiet-focus]:focus-visible",
+    prop: "outline",
+    reason: "鼠标拖完放下时把焦点还给这一行，不闪出焦点环；按任意键就恢复",
+  },
+  {
+    file: "src/desktop/desk-groups.css",
+    scope: ".desk-layout-head .k-section-label",
+    prop: "outline",
+    reason: CONTAINER,
+  },
+];
 
 describe("焦点环", () => {
-  it("除令牌文件外，焦点样式只写 var(--focus-ring) 与偏移令牌，不用 box-shadow 或光晕", () => {
-    const found = Object.entries(sheets)
-      .filter(([path]) => !TOKEN_FILES.has(path))
-      .flatMap(([path, css]) => offenders(css).map((o) => `${path}: ${o}`));
-    expect(found).toEqual([]);
+  it("除令牌文件外，焦点样式只写 var(--focus-ring) 与偏移令牌，不自己画描边、圈或光晕", () => {
+    expect(settle(hardFocus(business), RINGS), "控件用 outline: var(--focus-ring)，输入槽用 var(--well-focus)").toEqual(
+      CLEAN,
+    );
   });
 
-  it("扫描能认出别的写法", () => {
-    expect(offenders(".a:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }")).toHaveLength(2);
-    expect(offenders(".a:focus-visible { box-shadow: 0 0 0 2px var(--accent); }")).toHaveLength(1);
-    expect(offenders(".a:focus-visible { outline: var(--focus-ring); outline-offset: var(--focus-inset); }")).toEqual(
-      [],
-    );
+  it("清掉描边的地方都有看得见的焦点反馈，或登记了反馈画在哪", () => {
+    expect(settle(silentFocus(business), QUIET), "同一控件、里面一层或父级要画 var(--focus-ring)").toEqual(CLEAN);
+  });
+
+  it("登记的反馈规则都还在", () => {
+    const gone = QUIET.filter((entry) => entry.feedback && !hasFocusFeedback(business, entry.feedback));
+    expect(gone.map((entry) => entry.scope)).toEqual([]);
   });
 });

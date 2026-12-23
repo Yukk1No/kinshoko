@@ -13,7 +13,6 @@ import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { useSaveDestination } from "../library/SaveDestination";
 import { useLibraryOptions } from "../subscriptions/artistOptions";
 import {
-  acceptAddedLocalSubscriptions,
   acceptSavedLocalSubscriptions,
   addLocalSubscriptions,
   invalidateLocalSubscriptions,
@@ -34,6 +33,9 @@ export const RANKING_TOP = 50;
 
 const NO_PREVIEWS: ReadonlyMap<string, SubscriptionPreview> = new Map();
 const NO_OLD: ReadonlyMap<string, OldImages[]> = new Map();
+
+const findArtist = (list: readonly Subscription[] | null, userId: string) =>
+  list?.find((s) => s.target.kind === "pixivArtist" && samePixivArtistId(s.target.userId, userId));
 
 /**
  * 订阅页共用的一份订阅名单（#461 第 6、7 步）。画师页、榜单与收藏夹的开关、画师作品页改的
@@ -76,15 +78,10 @@ export function useSubscriptions(safe = false, received: unknown = null) {
   const targets = list?.map((s) => `${s.id}:${s.libraryId}`).join(",") ?? null;
   const old = useSubscriptionOldImages(targets, received, moves).value ?? NO_OLD;
 
-  /** 对话框自己调过后端添加命令时，把结果交进共享镜像。 */
-  const added = useCallback((subs: Subscription[]) => acceptAddedLocalSubscriptions(subs), []);
+  /** 对话框自己改过一条订阅后，把结果交进共享镜像。 */
   const saved = useCallback((sub: Subscription) => acceptSavedLocalSubscriptions([sub]), []);
 
-  const artist = useCallback(
-    (userId: string) =>
-      list?.find((s) => s.target.kind === "pixivArtist" && samePixivArtistId(s.target.userId, userId)),
-    [list],
-  );
+  const artist = useCallback((userId: string) => findArtist(list, userId), [list]);
   const ranking = useCallback(
     (period: RankingPeriod) =>
       list?.find((s) => s.target.kind === "pixivRanking" && s.target.period === period && !s.target.explicit),
@@ -123,22 +120,19 @@ export function useSubscriptions(safe = false, received: unknown = null) {
     [libraryFor, write, openLibraryCreate, noLibrary],
   );
 
-  /**
-   * 按原来的资料库和收取范围重新订阅（撤销退订、从“已取消订阅的”里找回）：只收之后的新作，不把退订期间的旧作补回来。
-   * 已经用开关或“关注”重新订阅了的跳过。
-   */
+  /** 按原来的资料库和收取范围重新订阅（撤销退订）：只收之后的新作，不把退订期间的旧作补回来。已经重新订阅了的跳过。 */
   const again = useCallback(
-    (subs: Subscription[]) =>
-      write(
-        subs.length === 1 ? subscriptionWriteKey(subs[0].target) : "again",
+    (sub: Subscription) => {
+      const key = subscriptionWriteKey(sub.target);
+      return write(
+        key,
         async () => {
-          const back = subs.filter(
-            (sub) => !latest.current?.some((s) => subscriptionWriteKey(s.target) === subscriptionWriteKey(sub.target)),
-          );
-          if (back.length) await restoreLocalSubscriptions(back);
+          if (!latest.current?.some((s) => subscriptionWriteKey(s.target) === key))
+            await restoreLocalSubscriptions([sub]);
         },
         "browse.subscribeFailed",
-      ),
+      );
+    },
     [write],
   );
 
@@ -155,41 +149,17 @@ export function useSubscriptions(safe = false, received: unknown = null) {
     [write],
   );
 
-  /**
-   * 退订；`undoable` 时做完给一条带“撤销”的轻提示（界面文字规则：能撤销的不先确认）。画师的退订不动 pixiv 上的关注，
-   * 提示里说清楚。
-   */
+  /** 关掉榜单或收藏夹的订阅：做完给一条带“撤销”的轻提示（界面文字规则：能撤销的不先确认）。 */
   const unsubscribe = useCallback(
-    async (sub: Subscription, undoable = false) => {
+    async (sub: Subscription) => {
       const done = await drop(sub);
-      if (done && undoable)
-        undoToast(
-          t(sub.target.kind === "pixivArtist" ? "browse.unsubscribedArtist" : "browse.unsubscribed", {
-            name: sub.name,
-          }),
-          () => void again([sub]),
-        );
+      if (done) undoToast(t("browse.unsubscribed", { name: sub.name }), () => void again(sub));
       return done;
     },
     [drop, again, undoToast, t],
   );
 
-  /** 一次退订几位画师（画师页的批量）：一条提示，撤销把它们一起订回来。 */
-  const unsubscribeMany = useCallback(
-    async (subs: Subscription[]) => {
-      if (subs.length === 1) return unsubscribe(subs[0], true);
-      const done: Subscription[] = [];
-      for (const sub of subs) if (await drop(sub)) done.push(sub);
-      if (done.length) undoToast(t("browse.unsubscribedMany", { count: done.length }), () => void again(done));
-      return done.length === subs.length;
-    },
-    [unsubscribe, drop, again, undoToast, t],
-  );
-
-  /**
-   * 改几条订阅以后收进的资料库（`libraryName` 给提示用，刚新建的库还不在名单里）。做完给带“撤销”的提示，撤销把每条
-   * 改回原来的库。已收的图留在原来的库。
-   */
+  /** 图库的名称；刚新建的库还不在名单里时为空。 */
   const libraryName = useCallback(
     (id: string) => libraries.options.find((o) => o.value === id)?.label,
     [libraries.options],
@@ -304,58 +274,36 @@ export function useSubscriptions(safe = false, received: unknown = null) {
   );
 
   /**
-   * 订阅一位画师：只收之后的新作，漫画不收，R-18 照收（和“订阅画师”对话框的默认一样）。给了 `like`（原来那条订阅）
-   * 就照它的资料库与收取范围。已订阅时什么都不做。不碰 pixiv 上的关注（D3）。`notify` 时订上后给一条带“撤销”的轻提示。
+   * 订阅一位画师（关注成功后轻提示上的“订阅”）：只收之后的新作，漫画不收，R-18 照收（和“订阅画师”对话框的默认一样）。
+   * 已订阅时什么都不做。不碰 pixiv 上的关注（D3）。订上后给一条带“撤销”的轻提示。
    */
   const subscribeArtist = useCallback(
-    async (who: Artist, like?: Subscription, { notify = false }: { notify?: boolean } = {}) => {
-      if (
-        latest.current?.some((s) => s.target.kind === "pixivArtist" && samePixivArtistId(s.target.userId, who.userId))
-      )
-        return true;
-      const make = (libraryId: string): NewSubscription => ({
+    async (who: Artist) => {
+      if (findArtist(latest.current, who.userId)) return true;
+      const done = await subscribe(pixivArtistKey(who.userId), (libraryId) => ({
         target: { kind: "pixivArtist", userId: who.userId },
         name: who.name,
         libraryId,
-        includeExplicit: like?.includeExplicit ?? true,
-        includeManga: like?.includeManga ?? false,
+        includeExplicit: true,
+        includeManga: false,
         backlog: { kind: "newOnly" },
-      });
-      const done = like
-        ? await write(
-            pixivArtistKey(who.userId),
-            async () => void (await addLocalSubscriptions([make(like.libraryId)])),
-            "browse.subscribeFailed",
-          )
-        : await subscribe(pixivArtistKey(who.userId), make);
-      if (done && notify)
-        undoToast(
-          t("browse.subscribedArtist", { name: who.name }),
-          () => void unsubscribeArtistRef.current(who.userId),
-        );
+      }));
+      if (done)
+        undoToast(t("browse.subscribedArtist", { name: who.name }), () => {
+          // 撤销晚些才点，名单可能已经变了：按最新一份找。
+          const sub = findArtist(latest.current, who.userId);
+          if (sub) void drop(sub);
+        });
       return done;
     },
-    [subscribe, write, undoToast, t],
+    [subscribe, drop, undoToast, t],
   );
-
-  /** 退订一位画师；按最新一份名单找（撤销提示晚些才点，名单可能已经变了）。不碰 pixiv 上的关注。 */
-  const unsubscribeArtist = useCallback(
-    async (userId: string) => {
-      const sub = latest.current?.find(
-        (s) => s.target.kind === "pixivArtist" && samePixivArtistId(s.target.userId, userId),
-      );
-      return sub ? drop(sub) : true;
-    },
-    [drop],
-  );
-  const unsubscribeArtistRef = useRef(unsubscribeArtist);
-  unsubscribeArtistRef.current = unsubscribeArtist;
 
   /** 榜单开关（全年龄）：打开时收前 50 名，榜上已有的也收（和对话框一样）。 */
   const setRanking = useCallback(
     async (period: RankingPeriod, on: boolean) => {
       const sub = ranking(period);
-      if (!on) return sub ? unsubscribe(sub, true) : true;
+      if (!on) return sub ? unsubscribe(sub) : true;
       if (sub) return true;
       return subscribe(`ranking:${period}`, (libraryId) => ({
         target: { kind: "pixivRanking", period, top: RANKING_TOP, explicit: false },
@@ -373,7 +321,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
   const setBookmarks = useCallback(
     async (on: boolean) => {
       const sub = bookmarks();
-      if (!on) return sub ? unsubscribe(sub, true) : true;
+      if (!on) return sub ? unsubscribe(sub) : true;
       if (sub) return true;
       return subscribe("bookmarks", (libraryId) => ({
         target: { kind: "pixivBookmarks" },
@@ -404,18 +352,13 @@ export function useSubscriptions(safe = false, received: unknown = null) {
     artist,
     ranking,
     bookmarks,
-    added,
     saved,
-    unsubscribe,
-    unsubscribeMany,
-    again,
     previews,
     old,
     moveOld,
     setLibrary,
     libraryFor,
     subscribeArtist,
-    unsubscribeArtist,
     setRanking,
     setBookmarks,
     pending: isPending,

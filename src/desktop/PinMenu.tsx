@@ -1,17 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FlipHorizontal2, FlipVertical2 } from "lucide-react";
+// lucide 1.x 的 FlipHorizontal2 指中线是横的，画的是上下翻转；这里按图形的名字取。
+import { TrianglesCenterlineDashedHorizontal, TrianglesCenterlineDashedVertical } from "lucide-react";
 import {
   BookmarkPlus,
   Copy,
   Eye,
   ExternalLink,
+  Lock,
   Move,
   PanelRightClose,
   RotateCcw,
   RotateCw,
   Scan,
   SunDim,
-  X,
+  XSmall,
 } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import {
@@ -34,8 +36,8 @@ import { describeCommandError, errorText } from "../ipc/commandError";
 /** 透明度子菜单的几档（百分比），与原生菜单相同。Ctrl+滚轮可以调到中间的值。 */
 export const OPACITY_STEPS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10];
 
-const icon = (Icon: typeof X) => <Icon size={14} strokeWidth={1.75} trigger="parent" />;
-const lucideIcon = (Icon: typeof FlipHorizontal2) => <Icon size={14} />;
+const icon = (Icon: typeof XSmall) => <Icon size={14} strokeWidth={1.75} trigger="parent" />;
+const lucideIcon = (Icon: typeof TrianglesCenterlineDashedVertical) => <Icon size={14} />;
 
 /**
  * 桌面钉图的右键菜单内容（#102 “右键菜单”表的“桌面钉图”一行）：原生菜单的各项逐项保留——翻转、旋转、
@@ -60,7 +62,7 @@ export function PinMenuItems({
         <MenuItem icon={icon(Eye)} onClick={() => act("reveal")}>
           {t("reveal")}
         </MenuItem>
-        <MenuItem icon={icon(X)} onClick={dismiss}>
+        <MenuItem icon={icon(XSmall)} onClick={dismiss}>
           {t("cancel")}
         </MenuItem>
       </>
@@ -68,10 +70,10 @@ export function PinMenuItems({
   const opacity = OPACITY_STEPS.includes(menu.opacity) ? menu.opacity : null;
   return (
     <>
-      <MenuItem icon={lucideIcon(FlipHorizontal2)} kbd="H" onClick={() => act("flipH")}>
+      <MenuItem icon={lucideIcon(TrianglesCenterlineDashedVertical)} kbd="H" onClick={() => act("flipH")}>
         {t("flipH")}
       </MenuItem>
-      <MenuItem icon={lucideIcon(FlipVertical2)} kbd="V" onClick={() => act("flipV")}>
+      <MenuItem icon={lucideIcon(TrianglesCenterlineDashedHorizontal)} kbd="V" onClick={() => act("flipV")}>
         {t("flipV")}
       </MenuItem>
       <MenuItem icon={icon(RotateCw)} kbd="R" onClick={() => act("rotateCw")}>
@@ -93,16 +95,26 @@ export function PinMenuItems({
           ))}
         </Menu.RadioGroup>
       </MenuSubmenu>
-      <MenuCheckboxItem checked={menu.locked} onCheckedChange={() => act("lock")}>
+      <MenuCheckboxItem icon={icon(Lock)} checked={menu.locked} onCheckedChange={() => act("lock")}>
         {t("lock")}
       </MenuCheckboxItem>
       <MenuSeparator />
       {menu.capture && (
-        <MenuItem icon={icon(BookmarkPlus)} disabled={!menu.canCollect} onClick={() => act("collect")}>
-          {menu.canCollect ? t("collect") : t("collectNoLibrary")}
+        <MenuItem
+          icon={icon(BookmarkPlus)}
+          disabled={!menu.canCollect}
+          reason={menu.canCollect ? undefined : describeCommandError({ code: "noLibrary" })}
+          onClick={() => act("collect")}
+        >
+          {t("collect")}
         </MenuItem>
       )}
-      <MenuItem icon={icon(Copy)} disabled={menu.copyBlocked} onClick={() => act("copy")}>
+      <MenuItem
+        icon={icon(Copy)}
+        disabled={menu.copyBlocked}
+        reason={menu.copyBlocked ? describeCommandError({ code: "pinVeiledNoCopy" }) : undefined}
+        onClick={() => act("copy")}
+      >
         {t("copy")}
       </MenuItem>
       {menu.copyBlocked && !menu.veiled && <MenuTip>{describeCommandError({ code: "pinVeiledNoCopy" })}</MenuTip>}
@@ -112,7 +124,12 @@ export function PinMenuItems({
         </MenuItem>
       )}
       <MenuSeparator />
-      <MenuItem icon={icon(ExternalLink)} disabled={menu.copyBlocked} onClick={() => act("openInKinshoko")}>
+      <MenuItem
+        icon={icon(ExternalLink)}
+        disabled={menu.copyBlocked}
+        reason={menu.copyBlocked ? describeCommandError({ code: "pinVeiledNoOpen" }) : undefined}
+        onClick={() => act("openInKinshoko")}
+      >
         {t("openInKinshoko")}
       </MenuItem>
       {menu.copyBlocked && !menu.veiled && <MenuTip>{describeCommandError({ code: "pinVeiledNoOpen" })}</MenuTip>}
@@ -124,7 +141,7 @@ export function PinMenuItems({
         {t("edgeHide")}
       </MenuItem>
       <MenuSeparator />
-      <MenuItem icon={icon(X)} kbd="Esc" onClick={() => act("close")}>
+      <MenuItem icon={icon(XSmall)} kbd="Esc" onClick={() => act("close")}>
         {t("close")}
       </MenuItem>
     </>

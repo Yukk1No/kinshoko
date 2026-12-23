@@ -90,6 +90,7 @@ function installBackend(replies: Record<string, AnyReply>): FakeBackend {
   // 智能文件夹默认一个都没有，Eagle 也没有要转换的；测智能文件夹的用例用 `on` 覆盖。
   on("smart_folders", () => []);
   on("smart_folder_counts", () => []);
+  on("smart_folder_common_tags", () => []);
   on("convert_eagle_smart_folders", () => []);
   // 统一画师目录（M3）默认由本机订阅名单推导；测试要核对后端细节时仍可用 `on` 覆盖这三条。
   type ArtistWrite = { userId: string; subscription: Record<string, unknown> | null };

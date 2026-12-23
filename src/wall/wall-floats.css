@@ -37,13 +37,19 @@
 .k-density-slot {
   --density-gap: 10px;
   --density-pad: 14px;
+  position: relative;
   display: inline-flex;
+  width: 40px;
+  height: 40px;
 }
 .k-density-island {
+  position: absolute;
+  right: 0;
+  bottom: 0;
   display: inline-flex;
   align-items: center;
   height: 40px;
-  padding: 0 var(--density-pad);
+  padding: 0;
   overflow: hidden;
   background: var(--glass-bg);
   backdrop-filter: var(--glass-blur);
@@ -63,23 +69,12 @@
 .k-density-island .k-range {
   width: 140px;
 }
-/* 多选时（#180）右下角收成一个 40 px 圆形按钮，悬停或点按时按钮自身形变为滑条（#452）：
-   占位始终 40 px，周围不动；形状贴右下长出，左边放不下时升到占位上方。打标状态是右上角的小圆点。 */
+/* 平时是一个 40 px 圆形按钮，悬停或点按时按钮自身形变为滑条（#452）：占位始终 40 px，周围不动；
+   形状贴右下长出，左边放不下时升到占位上方。多选时打标状态是右上角的小圆点（#180）。 */
 .k-wall-corner {
   transform-origin: 100% 100%;
 }
-.k-density-slot[data-collapsed] {
-  position: relative;
-  width: 40px;
-  height: 40px;
-}
-.k-density-slot[data-collapsed] .k-density-island {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  padding: 0;
-}
-.k-density-slot[data-collapsed] .k-density-island[data-open] {
+.k-density-island[data-open] {
   padding-left: var(--density-pad);
 }
 /* 按钮的图标留在原处，就是滑条右端的大图标；焦点顺序仍是先按钮后滑条。 */
@@ -169,7 +164,7 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
 }
 /* 打标图标（#144、#372）：与浮岛同材质的小圆钮。外圈进度环随下载字节或这一轮的张数前进，加载时没有进度，
-   整圈强调色慢慢明暗；星星不转，两颗小星交替闪烁。暂停时环停在原处变灰，图标换成暂停。
+   整圈强调色慢慢明暗；大星不动，右上角的小星慢慢明暗（只动不透明度：Kubai 自己的动作写在 transform 属性里，不去碰）。暂停时环停在原处变灰，图标换成暂停。
    减少动态效果时不闪不明暗，进度环本身表示“进行中”。 */
 .k-tagging-activity {
   position: relative;
@@ -234,11 +229,8 @@
   opacity: 0.55;
   animation: k-tagging-breathe 2.4s ease-in-out infinite;
 }
-.k-twinkle-a {
+.k-tagging-now .kubai-icon-sparkles [data-l="small"] {
   animation: k-tagging-twinkle 2.8s ease-in-out infinite;
-}
-.k-twinkle-b {
-  animation: k-tagging-twinkle 2.8s ease-in-out 1.4s infinite;
 }
 @keyframes k-tagging-breathe {
   0%,
@@ -260,11 +252,12 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .k-tagging-track,
-  .k-tagging-arc,
-  .k-twinkle-a,
-  .k-twinkle-b {
+  .k-tagging-arc {
     animation: none !important;
     transition: none;
+  }
+  .k-tagging-now .kubai-icon-sparkles [data-l="small"] {
+    animation: none;
   }
 }
 /* 有图没有完成（#475）：提示图标用警示色，没有环，常驻到画师忽略。 */
@@ -402,26 +395,6 @@
   bottom: 20px;
   z-index: 6;
 }
-/* 查找框、间距、浮层内边距与边框给列表留出余量，滚动只在列表内。 */
-.selection-folder-picker {
-  width: min(344px, calc(100vw - 16px));
-}
-
-.selection-folder-picker .k-listbox.is-embedded {
-  max-height: min(264px, calc(var(--available-height) - 56px));
-  overscroll-behavior: contain;
-}
-
-.selection-folder-picker .k-option:hover {
-  background: var(--hover);
-}
-
-/* 指针经过不会改变回车的目标。把它留在行内，滚到首末行也看得到。 */
-.selection-folder-picker .k-option[data-highlighted] {
-  outline: var(--focus-ring);
-  outline-offset: -2px;
-}
-
 /* 图片墙很窄时（selectionBarCompact）：读数只写“N 张”，让出宽度。 */
 .selbar-float .k-dock.is-compact .k-dock-readout {
   min-width: 0;

@@ -45,6 +45,16 @@ impl Slots {
         1 - self.visible
     }
 
+    /// 正在换窗时，另一张钉图要排在两个槽的下面，不能插在它们中间。
+    #[cfg(any(windows, test))]
+    pub fn back_slot(&self) -> usize {
+        if self.staged {
+            self.standby()
+        } else {
+            self.visible()
+        }
+    }
+
     /// 槽现在摆在哪（还没摆过为 None）。
     pub fn rect(&self, slot: usize) -> Option<ScreenRect> {
         self.rects[slot]
@@ -139,6 +149,22 @@ mod tests {
             width,
             height,
         }
+    }
+
+    #[test]
+    fn a_pin_opened_below_a_swap_stays_below_the_new_visible_slot() {
+        let mut s = Slots::new();
+        s.show(rect(0, 0, 100, 100));
+        assert_eq!(s.back_slot(), 0);
+        s.stage(rect(0, 0, 200, 200));
+        assert_eq!(s.back_slot(), 1);
+        s.request_swap(2).unwrap();
+        assert_eq!(s.back_slot(), 1);
+        s.complete(2).unwrap();
+        assert_eq!(s.back_slot(), s.visible());
+        s.stage(rect(0, 0, 300, 300));
+        s.cancel_swap();
+        assert_eq!(s.back_slot(), s.visible());
     }
 
     #[test]

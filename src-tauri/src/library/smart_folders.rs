@@ -1,9 +1,11 @@
 //! Command adapters for smart-folder configuration.
 
 use super::*;
-use kinshoko_core::library::{DeletedSmartFolder, EagleSmartFolderReport, SmartFolder};
+use kinshoko_core::library::{
+    DeletedSmartFolder, EagleSmartFolderReport, SmartFolder, SmartFolderEdit, SmartFolderScope,
+};
 use kinshoko_core::tag_catalog::CatalogInspection;
-use kinshoko_core::workspace::SmartFolderCount;
+use kinshoko_core::workspace::{CommonTag, SmartFolderCount, WorkspaceScope};
 
 #[tauri::command]
 pub(super) async fn smart_folders<R: Runtime>(
@@ -45,23 +47,40 @@ pub(super) async fn smart_folder_counts<R: Runtime>(
     .await
 }
 
+/// `scope` 里常见的标签，各带点选后能找到的张数与几张图；新建智能文件夹还没有条件时用。
+#[tauri::command]
+pub(super) async fn smart_folder_common_tags<R: Runtime>(
+    app: AppHandle<R>,
+    scope: WorkspaceScope,
+    lang: String,
+    limit: u32,
+    exact: bool,
+    safe_mode: bool,
+) -> Result<Vec<CommonTag>, CommandError> {
+    let search = app.state::<LibraryState>().search().clone();
+    verbs::lens(app, safe_mode, Hold::Stable, move |w, d, c| {
+        w.common_tags(
+            d,
+            c,
+            &scope,
+            &lang,
+            limit.min(24) as usize,
+            exact,
+            safe_mode,
+            search.builtin_approx(),
+        )
+    })
+    .await
+}
+
 #[tauri::command]
 pub(super) async fn create_smart_folder<R: Runtime>(
     app: AppHandle<R>,
     library_id: String,
-    name: String,
-    parent: Option<String>,
-    containing_folder_id: Option<String>,
-    query: SearchInput,
+    edit: SmartFolderEdit,
 ) -> Result<String, CommandError> {
     organize_query(app, library_id, move |library, catalog| {
-        library.create_smart_folder(
-            &name,
-            parent.as_deref(),
-            containing_folder_id.as_deref(),
-            query,
-            catalog,
-        )
+        library.create_smart_folder(edit, catalog)
     })
     .await
 }
@@ -79,15 +98,17 @@ pub(super) async fn rename_smart_folder<R: Runtime>(
     .await
 }
 
+/// 一次保存名称、位置、范围与条件，四样要么都存、要么都不动。
 #[tauri::command]
-pub(super) async fn update_smart_folder_query<R: Runtime>(
+pub(super) async fn edit_smart_folder<R: Runtime>(
     app: AppHandle<R>,
     library_id: String,
     folder_id: String,
-    query: SearchInput,
+    expected_token: String,
+    edit: SmartFolderEdit,
 ) -> Result<(), CommandError> {
     organize_query(app, library_id, move |library, catalog| {
-        library.update_smart_folder_query(&folder_id, query, catalog)
+        library.edit_smart_folder(&folder_id, expected_token, edit, catalog)
     })
     .await
 }
@@ -100,13 +121,15 @@ pub(super) async fn move_smart_folder<R: Runtime>(
     parent: Option<String>,
     containing_folder_id: Option<String>,
     position: u32,
-) -> Result<(), CommandError> {
+    expected_token: String,
+) -> Result<String, CommandError> {
     verbs::organize(app, library_id, move |library| {
         library.move_smart_folder(
             &folder_id,
             parent.as_deref(),
             containing_folder_id.as_deref(),
             position,
+            expected_token,
         )
     })
     .await
@@ -152,6 +175,20 @@ async fn organize_query<R: Runtime, T: Send + 'static>(
                 let snapshot = catalog.synchronize(library)?;
                 Ok(action(library, snapshot)?)
             })
+    })
+    .await
+}
+
+#[tauri::command]
+pub(super) async fn set_smart_folder_scope<R: Runtime>(
+    app: AppHandle<R>,
+    library_id: String,
+    folder_id: String,
+    expected_token: String,
+    scope: SmartFolderScope,
+) -> Result<String, CommandError> {
+    verbs::organize(app, library_id, move |library| {
+        library.set_smart_folder_scope(&folder_id, expected_token, scope)
     })
     .await
 }

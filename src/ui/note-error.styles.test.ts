@@ -23,7 +23,6 @@ const ALLOWED: Record<string, string> = {
   ".insp-file-meta": "文件元数据行",
   ".insp-auto, .insp-count": "跟在名称后面的张数与“自动”",
   ".inspector .selection-version": "版本读数",
-  ".welcome-back": "返回入口的链接",
   ".k-tags .k-tags-sub": "标签区的操作行",
   ".k-tag-kind": "标签类型标记",
   ".k-row .sidebar-count": "侧栏计数",
@@ -32,13 +31,7 @@ const ALLOWED: Record<string, string> = {
   ".group-any": "标签分组的匹配条件标记",
   ".k-empty.is-list": "列表内空状态使用共用组件的 12 / 18 字形",
   ".k-token-count": "标签计数",
-  ".legacy-name-migration .settings-shortcuts small": "迁入列表里的元数据",
-  ".save-destination legend": "保存目标字段名",
-  ".selection-hint": "选择栏的状态读数",
   ".viewer-index": "查看器页码",
-  ".subs-account-sub": "订阅账号行的元数据，订阅页行样式另行收拢",
-  ".subs-check": "订阅页的复选控件",
-  ".subs-rank-foot-note": "榜单页脚，订阅页行样式另行收拢",
   ".k-task-count": "任务计数",
   ".k-task-sub": "任务状态行，任务区域另行收拢",
   ".k-task-stats": "任务统计读数",
@@ -61,6 +54,11 @@ const ALLOWED: Record<string, string> = {
   ".desk-groups-toggle .sidebar-count": "参考组侧栏段标题的计数，同 .k-row .sidebar-count",
   ".desk-group-day-head": "成员区按天分段的日期读数",
   ".desk-shelf-toggle, .desk-shelf-title": "活动卡片里“已关闭 N”的折叠按钮与区头",
+  ".k-seg-count": "分段里的张数读数",
+  ".k-picker-count": "选择浮层行尾的张数读数",
+  ".k-picker-path": "选择浮层查找时名称后面的上级路径",
+  ".k-picker-detail": "选择浮层里名称下面的次要小字（同名图库的位置、未连接）",
+  ".smart-folder-trigger-count": "收图范围胶囊里的张数读数",
 };
 
 function typeRoleRules(css: string): string[] {
@@ -91,6 +89,11 @@ describe("说明与报错文字", () => {
         .map((selector) => `${path}: ${selector}`),
     );
     expect(hits).toEqual([]);
+  });
+
+  it("登记的字形都还在样式表里：规则删掉或收进共用类后，名单里也要删", () => {
+    const found = new Set(Object.values(sheets).flatMap(typeRoleRules));
+    expect(Object.keys(ALLOWED).filter((selector) => !found.has(selector))).toEqual([]);
   });
 
   it("说明 12 / 18 次要墨色，报错 12 危险色并保留继承行高", () => {
@@ -137,7 +140,7 @@ describe("说明与报错文字", () => {
       ".k-error-text:where(.is-boxed)",
       ".k-error-text:where(.is-field)",
     ]);
-    expect(cssRule(sheets["../library/import.css"], ".save-destination p")).toMatchObject({ margin: "0" });
+    expect(cssRule(sheets["./dialogs.css"], ".k-destination p")).toMatchObject({ margin: "0" });
     expect(
       cssRule(sheets["../settings/settings.css"], ".k-set-row-below-body > p,\n.k-set-row-below-body > div > p"),
     ).toMatchObject({
@@ -160,7 +163,7 @@ describe("说明与报错文字", () => {
     expect(cssRule(sheets["./ui.css"], ".k-description:where(.is-spaced)")).toMatchObject({ "margin-top": "8px" });
     expect(cssRule(sheets["../settings/settings.css"], ".k-set-group > .k-description")).toMatchObject({
       margin: "0",
-      padding: "8px 12px 6px",
+      padding: "8px 0 0",
     });
     expect(cssRule(sheets["../settings/settings.css"], ".k-set-row .k-list-text > .k-description")).toMatchObject({
       display: "none",

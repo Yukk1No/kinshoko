@@ -20,6 +20,7 @@ import {
   target,
   tile,
 } from "./App.folder-directory.fixtures";
+import "./test/subscriptionsPage";
 
 beforeEach(() => {
   localStorage.clear();

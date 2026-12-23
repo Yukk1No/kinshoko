@@ -17,6 +17,7 @@ import {
   errorText,
 } from "../ipc";
 import { Archive, CircleCheck, HardDrive, Library } from "kubai-icons-react/line";
+import { PathText } from "../ui/PathText";
 import { SettingsGroup, SettingsRow, StatusPill } from "../ui/SettingsList";
 import { CheckItem, CheckList } from "../ui/Checkbox";
 import { WarnIcon } from "../ui/WarnIcon";
@@ -36,8 +37,6 @@ import {
 } from "../state/settings";
 import { missedLibraries } from "./restorePoints";
 import { stampText, useSnapshotRestore } from "./SnapshotRestore";
-
-export { RestoreResult, stampText } from "./SnapshotRestore";
 
 export function uncoveredText(u: Uncovered): string {
   if (u.kind === "unreadableGroup")
@@ -77,7 +76,8 @@ export function BackupSettings() {
   const [libraries, setLibraries] = useState<LibraryRegistration[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pendingSelection, setPendingSelection] = useState<ScopeSelection | null>(null);
-  const history = useSnapshotRestore((e) => setError(errorText(e)));
+  const fail = useCallback((e: unknown) => setError(errorText(e)), []);
+  const history = useSnapshotRestore(fail);
   const nextSelection = useRef<ScopeSelection | null>(null);
   const selectionSave = useRef<Promise<boolean> | null>(null);
 
@@ -98,8 +98,7 @@ export function BackupSettings() {
   const missed = snapshots.value === null ? [] : missedLibraries(snapshots.value);
   /** 读不到备份位置里的快照时，不知道哪些图库跳过了，不显示“已备份”。 */
   const coverageUnknown = snapshots.error !== null;
-  const reportSnapshots = useCallback((e: unknown) => setError(errorText(e)), []);
-  useMirrorErrorReport(snapshots.error, reportSnapshots);
+  useMirrorErrorReport(snapshots.error, fail);
   /** 上一份已接受的估计，只用于新估计未回时按弱化样式留住布局；乱序交付由镜像处理。 */
   const [previewCache, setPreviewCache] = useState<PreviewResult | null>(null);
   useEffect(() => {
@@ -112,8 +111,8 @@ export function BackupSettings() {
   useEffect(() => {
     if (preview.error === null) return;
     setPreviewCache(null);
-    setError(errorText(preview.error));
-  }, [preview.error]);
+    fail(preview.error);
+  }, [preview.error, fail]);
 
   const cached = previewCache;
   const missingPreview = preview.value !== null && preview.value.preview === null;
@@ -133,10 +132,10 @@ export function BackupSettings() {
         setStatus(await change);
         setError(null);
       } catch (e) {
-        setError(errorText(e));
+        fail(e);
       }
     },
-    [setStatus],
+    [setStatus, fail],
   );
 
   if (status === null) return null;
@@ -154,7 +153,7 @@ export function BackupSettings() {
   if (plan.target === null)
     return (
       <section className="backup-settings" aria-label={t("label")}>
-        <SettingsGroup label={t("group")}>
+        <SettingsGroup label={t("group")} showLabel>
           <SettingsRow
             icon={<HardDrive size={16} strokeWidth={1.75} trigger="none" />}
             title={t("group")}
@@ -162,11 +161,7 @@ export function BackupSettings() {
             hint={t("targetHint")}
             label={t("group")}
           >
-            <button
-              type="button"
-              className="k-btn is-sm"
-              onClick={() => void choose().catch((e) => setError(errorText(e)))}
-            >
+            <button type="button" className="k-btn is-sm" onClick={() => void choose().catch(fail)}>
               <span className="k-label">{t("turnOn")}</span>
             </button>
           </SettingsRow>
@@ -191,7 +186,7 @@ export function BackupSettings() {
           success = true;
           if (JSON.stringify(nextSelection.current) === JSON.stringify(selection)) nextSelection.current = null;
         } catch (e) {
-          setError(errorText(e));
+          fail(e);
           success = false;
         }
       }
@@ -220,19 +215,15 @@ export function BackupSettings() {
 
   return (
     <section className="backup-settings" aria-label={t("label")}>
-      <SettingsGroup label={t("group")}>
+      <SettingsGroup label={t("group")} showLabel>
         <SettingsRow
           icon={<HardDrive size={16} strokeWidth={1.75} trigger="none" />}
           title={t("target")}
-          meta={plan.target ?? t("noTarget")}
+          meta={<PathText path={plan.target} />}
           hint={t("targetHint")}
           label={t("target")}
         >
-          <button
-            type="button"
-            className="k-btn is-sm"
-            onClick={() => void choose().catch((e) => setError(errorText(e)))}
-          >
+          <button type="button" className="k-btn is-sm" onClick={() => void choose().catch(fail)}>
             <span className="k-label">{t("change")}</span>
           </button>
         </SettingsRow>
@@ -288,7 +279,7 @@ export function BackupSettings() {
             type="button"
             className="k-btn is-sm is-primary"
             disabled={running !== null}
-            onClick={() => void start().catch((e) => setError(errorText(e)))}
+            onClick={() => void start().catch(fail)}
           >
             <span className="k-label">{t("start")}</span>
           </button>

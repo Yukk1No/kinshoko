@@ -59,6 +59,7 @@ export function PixivWall({
   onArtist,
   header,
   empty,
+  tail,
 }: {
   sections: WallSection[];
   interaction?: FeedInteraction;
@@ -77,6 +78,8 @@ export function PixivWall({
   header?: ReactNode;
   /** 读完了一件也没有时代替作品列表的空状态（`PixivEmpty`）；墙头仍在它上面。 */
   empty?: ReactNode;
+  /** 墙尾：接在作品后面、跟着墙一起滚的一块（读取状态）。墙的底内边距给 Dock 与浮岛让位，写在墙外面会被它们盖住。 */
+  tail?: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
@@ -257,7 +260,12 @@ export function PixivWall({
         canvasData={{ "data-multi": liveSelected.size > 1 ? "" : undefined }}
         header={header}
         empty={empty}
-        afterCanvas={createPortal(<div className="fx-layer" ref={seal.fxHost} aria-hidden="true" />, document.body)}
+        afterCanvas={
+          <>
+            {tail}
+            {createPortal(<div className="fx-layer" ref={seal.fxHost} aria-hidden="true" />, document.body)}
+          </>
+        }
         role="listbox"
         ariaLabel={t("browse.wall")}
         ariaMultiselectable

@@ -17,6 +17,7 @@ import { FluidList, FluidRow } from "../ui/FluidList";
 import { MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
 import type { WorkspaceDirectory } from "../bindings/WorkspaceDirectory";
 import type { FolderNode } from "../bindings/FolderNode";
+import { describeCommandError } from "../ipc/commandError";
 import { Tip } from "../ui/Tip";
 
 export function folderPath(nodes: FolderNode[], id: string, parent: string[] = []): string[] | null {
@@ -31,7 +32,8 @@ export function folderPath(nodes: FolderNode[], id: string, parent: string[] = [
 
 /**
  * 图库标题的操作（#102 表“侧栏 · 图库标题”，#114）：`⋯` 与右键菜单是同一组菜单项。
- * 新建文件夹 · 重命名 · 在资源管理器中打开 · 导出 · 重新连接（未连接时） · ─ · 从列表移除。
+ * 新建文件夹 · 新建智能文件夹 · 重命名 · 在资源管理器中打开 · 导出 · 移动 · 升级（旧版图库） · 重新连接（未连接时） ·
+ * ─ · 从列表移除。要读图库里的内容才能做的几项，图库不可用时停用，悬停说明原因。
  */
 export function LibraryMenuItems({
   provider,
@@ -58,11 +60,16 @@ export function LibraryMenuItems({
   onRemove: () => void;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "libraryMenu" });
+  const { unavailable } = provider.registration;
+  const needsLibrary = {
+    disabled: !provider.sidebar || Boolean(unavailable),
+    reason: unavailable ? describeCommandError(unavailable) : undefined,
+  };
   return (
     <>
       <MenuItem
         icon={<FolderPlus size={14} trigger="parent" strokeWidth={1.75} />}
-        disabled={!provider.sidebar || Boolean(provider.registration.unavailable)}
+        {...needsLibrary}
         onClick={onNewFolder}
       >
         {t("newFolder")}
@@ -70,7 +77,7 @@ export function LibraryMenuItems({
       {onNewSmartFolder && (
         <MenuItem
           icon={<FolderSearch size={14} trigger="parent" strokeWidth={1.75} />}
-          disabled={!provider.sidebar || Boolean(provider.registration.unavailable)}
+          {...needsLibrary}
           onClick={onNewSmartFolder}
         >
           {t("newSmartFolder")}
@@ -79,7 +86,7 @@ export function LibraryMenuItems({
       <MenuItem
         icon={<Pencil size={14} trigger="parent" strokeWidth={1.75} />}
         kbd="F2"
-        disabled={!provider.sidebar || Boolean(provider.registration.unavailable)}
+        {...needsLibrary}
         onClick={onRename}
       >
         {t("rename")}
@@ -87,11 +94,7 @@ export function LibraryMenuItems({
       <MenuItem icon={<FolderOpen size={14} trigger="parent" strokeWidth={1.75} />} onClick={onReveal}>
         {t("reveal")}
       </MenuItem>
-      <MenuItem
-        icon={<Export size={14} trigger="parent" strokeWidth={1.75} />}
-        disabled={!provider.sidebar || Boolean(provider.registration.unavailable)}
-        onClick={onExport}
-      >
+      <MenuItem icon={<Export size={14} trigger="parent" strokeWidth={1.75} />} {...needsLibrary} onClick={onExport}>
         {t("export")}
       </MenuItem>
       {onMove && (
@@ -104,7 +107,7 @@ export function LibraryMenuItems({
           {t("upgrade")}
         </MenuItem>
       )}
-      {provider.registration.unavailable && onRecheck && (
+      {unavailable && onRecheck && (
         <MenuItem icon={<RotateCw size={14} trigger="parent" strokeWidth={1.75} />} onClick={onRecheck}>
           {t("reconnect")}
         </MenuItem>

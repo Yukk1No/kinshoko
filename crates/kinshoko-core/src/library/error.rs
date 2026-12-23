@@ -19,6 +19,8 @@ pub enum Error {
     FolderCycle,
     UnknownSmartFolder,
     SmartFolderCycle,
+    SmartFolderChanged,
+    SmartFolderScopeCycle,
     SmartFolderUndoStale,
     SmartFolderQuery(serde_json::Error),
     SmartFolderQueryVersion(u32),
@@ -214,6 +216,8 @@ impl fmt::Display for Error {
             Error::FolderCycle => write!(f, "文件夹不能移进它自己或它的子文件夹"),
             Error::UnknownSmartFolder => f.write_str("Unknown smart folder"),
             Error::SmartFolderCycle => f.write_str("A smart folder cannot contain itself"),
+            Error::SmartFolderChanged => f.write_str("Smart folder changed"),
+            Error::SmartFolderScopeCycle => f.write_str("Circular smart folder scope"),
             Error::SmartFolderUndoStale => {
                 f.write_str("The smart folder deletion receipt is stale")
             }

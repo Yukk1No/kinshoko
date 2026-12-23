@@ -27,9 +27,18 @@ struct State {
     device_lost: HashMap<PathBuf, u32>,
     bad: HashMap<PathBuf, String>,
     delay: Duration,
+    /// 打完这么多张后停住，见 [`InMemoryTagger::hold_after`]。
+    hold_after: Option<usize>,
     tagged: Vec<(PathBuf, Device)>,
     started: Vec<(String, Device)>,
     live: usize,
+}
+
+impl State {
+    /// 从 `started` 开始打的这张还没打完。
+    fn busy(&self, started: Instant) -> bool {
+        started.elapsed() < self.delay || self.hold_after.is_some_and(|n| self.tagged.len() >= n)
+    }
 }
 
 /// 内存中的打标器。克隆共享同一份状态，测试保留一份用来布置与检查。
@@ -91,6 +100,17 @@ impl InMemoryTagger {
     /// 每张图推理要花的时间。
     pub fn set_delay(&self, delay: Duration) {
         self.lock().delay = delay;
+    }
+
+    /// 一共打完 `n` 张后停在下一张上，直到 [`Self::release`]（会话被结束时照常立即返回）：
+    /// 测试要在打标途中做事时用它，不靠推理耗时撑出时间窗口。
+    pub fn hold_after(&self, n: usize) {
+        self.lock().hold_after = Some(n);
+    }
+
+    /// 放行 [`Self::hold_after`] 停住的图。
+    pub fn release(&self) {
+        self.lock().hold_after = None;
     }
 
     /// 成功打过的图及所用设备，按先后顺序。
@@ -163,7 +183,7 @@ impl TaggerSession for Session {
         // 模拟推理耗时；会话被结束时立即返回，像子进程被结束一样。每次都重读耗时，测试缩短耗时后
         // 正在打的这张也随之结束。
         let started = Instant::now();
-        while started.elapsed() < self.tagger.lock().delay {
+        while self.tagger.lock().busy(started) {
             if self.ended() {
                 return Err(ended());
             }

@@ -10,13 +10,7 @@ const sources = import.meta.glob<string>(["../**/*.{css,ts,tsx}", "!./low-emphas
 const RETIRED = ["is-ghost", "is-flush"];
 const ALLOWED: Record<string, string> = {};
 const sheets = import.meta.glob<string>("../**/*.css", { query: "?raw", import: "default", eager: true });
-const FOOTER = ".legacy-name-migration > .k-dialog-foot > .k-link";
 const REVERT = ".k-note .k-note-acts .selection-revert-note:disabled";
-const CONTEXTUAL_ALLOWED: Record<string, string> = {
-  [FOOTER]: "迁入页脚保留原按钮的尺寸和对齐",
-  [`${FOOTER}:active:not(:disabled)`]: "迁入页脚保留原按钮的按压位移",
-  [`${FOOTER}:disabled`]: "迁入页脚保留原按钮不可用时的细线",
-};
 
 function selectors(css: string): string[] {
   return [...css.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([^{}]+)\{[^{}]*\}/g)].flatMap(([, selector]) =>
@@ -80,7 +74,7 @@ describe("低强调按钮", () => {
     }
   });
 
-  it("两种共用样式各只有一份，区域调整有理由", () => {
+  it("两种共用样式各只有一份，别处不改写", () => {
     const shared = [".k-btn.is-quiet", ".k-link"];
     for (const base of shared) {
       expect(
@@ -113,7 +107,6 @@ describe("低强调按钮", () => {
               ].includes(selector)
             ),
         )
-        .filter((selector) => !(path === "./dialogs.css" && selector in CONTEXTUAL_ALLOWED))
         .map((selector) => `${path}: ${selector}`),
     );
     expect(hits).toEqual([]);
@@ -147,24 +140,10 @@ describe("低强调按钮", () => {
     }
   });
 
-  it("迁入页脚保留按钮尺寸、按压和不可用细线", () => {
-    const css = sheets["./dialogs.css"];
-    expect(cssRule(css, FOOTER)).toMatchObject({
-      height: "var(--h)",
-      padding: "0 12px 0 0",
-      "border-radius": "var(--r)",
-      display: "inline-flex",
-      "align-items": "center",
-      "justify-content": "center",
-    });
-    expect(cssRule(css, FOOTER).transition.replace(/\s+/g, " ")).toBe(
-      "background var(--t-fast), box-shadow var(--t-fast), transform var(--t-fast) var(--spring)",
-    );
-    expect(cssRule(css, `${FOOTER}:active:not(:disabled)`)).toMatchObject({ transform: "translateY(0.5px)" });
-    expect(cssRule(css, `${FOOTER}:disabled`)).toMatchObject({ "box-shadow": "var(--btn-lift-disabled)" });
-    expect(sources["../library/LegacyNameMigrationPanel.tsx"]).toContain(
-      '<span className="k-label">{t("bulk", { count: bulk.length })}</span>',
-    );
+  it("旧名称页脚的“剩下的都用默认”是无底按钮，不拿链接画成按钮", () => {
+    const wizard = sources["../library/LegacyNameMigrationPanel.tsx"];
+    expect(wizard).not.toContain("k-link");
+    expect(wizard).toContain('<span className="k-label">{t("bulk", { count: bulk.length })}</span>');
   });
 
   it("改回来源备注不可用时保留细线，不改其他无底按钮", () => {
@@ -172,12 +151,6 @@ describe("低强调按钮", () => {
       "--k-lift": "var(--btn-lift-disabled)",
     });
     expect(sources["../library/InspectorNote.tsx"]).toContain('className="k-btn is-sm is-quiet selection-revert-note"');
-  });
-
-  it("迁入页脚的文字链接不带行内链接的左外边距", () => {
-    expect(cssRule(sources["./dialogs.css"], ".legacy-name-migration > .k-dialog-foot > .k-link")).toMatchObject({
-      "margin-left": "0",
-    });
   });
 
   it("旧类名不再出现在 src/ 的用处或样式定义里", () => {

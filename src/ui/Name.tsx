@@ -1,5 +1,6 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { Tip } from "./Tip";
+import { useCut } from "./useCut";
 
 /**
  * 用户自己起的名字（文件名、图库名、参考组名、标签名、文件夹名）：放不下时用省略号截断，被截断时悬停提示给全名。
@@ -19,9 +20,8 @@ export function Name({
   more?: ReactNode;
   side?: "bottom" | "right";
 }) {
-  const [cut, setCut] = useState(false);
+  const [cut, measure] = useCut("width");
   const text = full ?? (typeof children === "string" ? children : "");
-  const measure = (el: HTMLElement) => setCut(el.scrollWidth > el.clientWidth);
   const label = more ? (
     <span className="k-name-tip">
       {cut && <span>{text}</span>}
@@ -34,7 +34,7 @@ export function Name({
   );
   return (
     <Tip label={label} side={side} focus={false}>
-      <span className={`k-name ${className}`.trim()} onPointerEnter={(e) => measure(e.currentTarget)}>
+      <span className={`k-name ${className}`.trim()} onPointerEnter={measure}>
         {children}
       </span>
     </Tip>

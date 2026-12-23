@@ -5,7 +5,7 @@
 
 use std::fmt;
 use std::fs;
-use std::io::{self, Write as _};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -78,22 +78,9 @@ impl UiScale {
         if !UI_SCALE_LEVELS.contains(&percent) {
             return Err(UiScaleError::Unsupported(percent));
         }
-        write_atomically(&self.path, &File { percent }).map_err(UiScaleError::Io)?;
+        crate::atomic_file::replace_json(&self.path, &File { percent })
+            .map_err(UiScaleError::Io)?;
         self.percent = percent;
         Ok(())
     }
-}
-
-/// 先写同目录的临时文件再改名，不会留下写了一半的文件。
-fn write_atomically(path: &Path, file: &File) -> io::Result<()> {
-    if let Some(dir) = path.parent() {
-        fs::create_dir_all(dir)?;
-    }
-    let bytes = serde_json::to_vec_pretty(file).map_err(io::Error::other)?;
-    let tmp = path.with_extension("json.tmp");
-    let mut out = fs::File::create(&tmp)?;
-    out.write_all(&bytes)?;
-    out.sync_all()?;
-    drop(out);
-    fs::rename(&tmp, path)
 }

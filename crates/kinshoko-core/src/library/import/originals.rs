@@ -11,29 +11,13 @@ pub(in crate::library) fn import_package_original(
     destination: Option<SaveDestination>,
 ) -> (ImportOutcome, bool) {
     let (original_name, location) = (snapshot.original_name.clone(), origin.location.clone());
-    ingest(
-        inner,
-        bytes,
-        original_name,
-        location,
-        Origin {
-            eagle: None,
-            package: Some(package::PackageFacts { origin, snapshot }),
-            subscription: None,
-            source: MergeSource::Bytes(bytes.to_vec()),
-        },
-        ImportOptions::default(),
-        ImportContext {
-            destination: destination.unwrap_or_else(|| SaveDestination {
-                library_id: inner.info.id.clone(),
-                folder_id: None,
-            }),
-            task_created_images: Arc::new(Mutex::new(HashSet::new())),
-            decoding: Mutex::new(()),
-            cancel: None,
-            placement: None,
-        },
-    )
+    let origin = Origin {
+        eagle: None,
+        package: Some(package::PackageFacts { origin, snapshot }),
+        subscription: None,
+        source: MergeSource::Bytes(bytes.to_vec()),
+    };
+    ingest_one(inner, bytes, original_name, location, origin, destination)
 }
 
 /// 把订阅收进来的一页作品导入（[`crate::library::Library::import_from_subscription`]）。
@@ -44,28 +28,43 @@ pub(in crate::library) fn import_subscription_original(
     destination: Option<SaveDestination>,
 ) -> (ImportOutcome, bool) {
     let (original_name, location) = (page.original_name.clone(), page.location());
+    let origin = Origin {
+        eagle: None,
+        package: None,
+        subscription: Some(page),
+        source: MergeSource::Bytes(bytes.to_vec()),
+    };
+    ingest_one(inner, bytes, original_name, location, origin, destination)
+}
+
+/// 不经导入任务，单独收一张已在内存里的图；没有指定位置时收进未归类。
+fn ingest_one(
+    inner: &Inner,
+    bytes: &[u8],
+    original_name: String,
+    location: String,
+    origin: Origin,
+    destination: Option<SaveDestination>,
+) -> (ImportOutcome, bool) {
+    let context = ImportContext {
+        destination: destination.unwrap_or_else(|| SaveDestination {
+            library_id: inner.info.id.clone(),
+            folder_id: None,
+        }),
+        task_created_images: Arc::default(),
+        decoding: Mutex::new(()),
+        cancel: None,
+        placement: None,
+    };
+    let options = ImportOptions::default();
     ingest(
         inner,
         bytes,
         original_name,
         location,
-        Origin {
-            eagle: None,
-            package: None,
-            subscription: Some(page),
-            source: MergeSource::Bytes(bytes.to_vec()),
-        },
-        ImportOptions::default(),
-        ImportContext {
-            destination: destination.unwrap_or_else(|| SaveDestination {
-                library_id: inner.info.id.clone(),
-                folder_id: None,
-            }),
-            task_created_images: Arc::new(Mutex::new(HashSet::new())),
-            decoding: Mutex::new(()),
-            cancel: None,
-            placement: None,
-        },
+        origin,
+        options,
+        context,
     )
 }
 

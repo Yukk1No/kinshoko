@@ -60,10 +60,12 @@ const wall: Translation<typeof zh> = {
     selectAll: "Select all",
     removeFromFolder: "Remove from this folder",
     addToGroup: "Add to reference group",
+    addToGroupItem: "Add to reference group…",
+    findGroup: "Find a reference group",
+    groupNotFound: "No matching reference group",
     rating: "Content rating",
     revertRating: "Back to automatic",
     loadingGroups: "Loading reference groups…",
-    noGroups: "No reference groups yet. Create one under Reference groups in the sidebar",
   },
   notice: {
     pinnedFirst_one: "Pinned the first {{count, number}} image",

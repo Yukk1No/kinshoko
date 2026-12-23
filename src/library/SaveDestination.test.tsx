@@ -8,7 +8,7 @@ import { appStartup } from "../App.fixtures";
 import { fakeBackend } from "../test/backend";
 import { ImportMenu } from "./ImportMenu";
 import { SaveDestinationDialog, SaveDestinationProvider } from "./SaveDestination";
-import { chooseOption } from "../test/select";
+import { destinationShown, pickOption, pickerNames } from "../test/picker";
 const a = { id: "A", name: "浏览库", root: "C:/a" },
   b = { id: "B", name: "保存库", root: "D:/b" };
 const libraries = [a, b].map((library) => ({ library, unavailable: null }));
@@ -57,10 +57,10 @@ it("global import shows the prefilled destination, can be changed by hand and do
   const start = await screen.findByRole("button", { name: "开始导入" });
   const menu = screen.getByRole("dialog", { name: "导入图片" });
   expect(submitted).toBeNull();
-  await within(menu).findByText(/放到：浏览库/);
-  await chooseOption(await within(menu).findByRole("combobox", { name: "放到图库" }), /^保存库/);
-  await chooseOption(within(menu).getByRole("combobox", { name: "文件夹" }), "最终目录");
-  expect(within(menu).getByText(/放到：保存库.*最终目录/)).toBeTruthy();
+  await waitFor(() => expect(within(menu).getByRole("combobox", { name: "放到图库" }).textContent).toBe("浏览库"));
+  await pickOption(await within(menu).findByRole("combobox", { name: "放到图库" }), "保存库");
+  await pickOption(within(menu).getByRole("combobox", { name: "文件夹" }), "最终目录");
+  await destinationShown(menu, "保存库", "最终目录");
   await waitFor(() => expect(start).toHaveProperty("disabled", false));
   fireEvent.click(start);
   await waitFor(() =>
@@ -107,10 +107,10 @@ it("a late start reply and cancel keep the submitted owner after selecting anoth
   fireEvent.click(await screen.findByRole("button", { name: "导入" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: /^图片/ }));
   const start = await screen.findByRole("button", { name: "开始导入" });
-  await chooseOption(await screen.findByRole("combobox", { name: "放到图库" }), /^保存库/);
+  await pickOption(await screen.findByRole("combobox", { name: "放到图库" }), "保存库");
   await waitFor(() => expect(start).toHaveProperty("disabled", false));
   fireEvent.click(start);
-  await chooseOption(screen.getByRole("combobox", { name: "放到图库" }), /^浏览库/);
+  await pickOption(screen.getByRole("combobox", { name: "放到图库" }), "浏览库");
   await act(async () => {
     resolveStart("late-task");
     await pendingStart;
@@ -173,8 +173,8 @@ it("retry starts at its original target and an explicit new choice matches the f
   fireEvent.click(await screen.findByRole("button", { name: "重试失败的 1 项" }));
   await screen.findByRole("button", { name: "开始导入" });
   expect(screen.getByRole("combobox", { name: "放到图库" }).textContent).toMatch(/^保存库/);
-  await chooseOption(screen.getByRole("combobox", { name: "放到图库" }), /^浏览库/);
-  expect(screen.getByText("放到：浏览库 / 未归类")).toBeTruthy();
+  await pickOption(screen.getByRole("combobox", { name: "放到图库" }), "浏览库");
+  await destinationShown(screen.getByRole("dialog"), "浏览库", "未归类");
   fireEvent.click(screen.getByRole("button", { name: "开始导入" }));
   await waitFor(() =>
     expect(submitted).toMatchObject({ libraryId: "A", destination: { libraryId: "A", folderId: null } }),
@@ -206,8 +206,8 @@ it("a concrete folder entry prefills its provider and folder without activating 
   fireEvent.click(screen.getByRole("button", { name: "导入" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: /^图片/ }));
   await screen.findByRole("button", { name: "开始导入" });
-  expect(await screen.findByText("放到：保存库 / 具体目录")).toBeTruthy();
-  expect(screen.getByRole("combobox", { name: "放到图库" }).textContent).toMatch(/^保存库/);
+  await destinationShown(screen.getByRole("dialog"), "保存库", "具体目录");
+  expect(screen.getByRole("combobox", { name: "放到图库" }).textContent).toBe("保存库");
   expect(screen.getByRole("combobox", { name: "文件夹" }).textContent).toBe("具体目录");
 });
 
@@ -313,4 +313,51 @@ it("每个入口按自己的初值打开：上一个对话框确认的位置不�
   const library = await screen.findByRole("combobox", { name: "图库" });
   expect(library.textContent).toBe("选择图库…");
   expect(screen.getByRole("button", { name: "保存" })).toHaveProperty("disabled", true);
+});
+
+it("触发器只写图库名；展开后只有重名的图库在名称下写位置，没连接的不能选", async () => {
+  const twins = [
+    { library: { id: "A", name: "参考图", root: "D:/素材/人物/参考图" }, unavailable: null },
+    { library: { id: "B", name: "参考图", root: "E:/备用/旧盘/参考图" }, unavailable: null },
+    { library: { id: "C", name: "速写", root: "D:/素材/速写" }, unavailable: null },
+    { library: { id: "D", name: "移动盘", root: "F:/图" }, unavailable: { code: "io" as const, detail: "盘不在" } },
+  ];
+  fakeBackend.typed({
+    workspace_directories: {
+      status: { revision: "test", libraries: twins },
+      registrationOrder: [],
+      providers: twins.map((registration) => ({
+        registration,
+        sidebar: registration.unavailable ? null : { all: 0, trash: 0, folders: [] },
+        unassigned: 0,
+        descendants: {},
+      })),
+    },
+  });
+  const onChange = vi.fn();
+  const { SaveDestinationPicker } = await import("./SaveDestination");
+  const { container } = render(
+    <SaveDestinationProvider safe>
+      <SaveDestinationPicker value={{ libraryId: "A", folderId: null }} onChange={onChange} />
+    </SaveDestinationProvider>,
+  );
+  const trigger = await screen.findByRole("combobox", { name: "图库" });
+  await waitFor(() => expect(trigger.textContent).toBe("参考图"));
+  // 去处就写在两个字段里，下面不再复述。
+  expect(container.textContent).not.toMatch(/放到|素材|D:/);
+  expect(await pickerNames(trigger)).toEqual(["参考图", "参考图", "速写", "移动盘"]);
+  fireEvent.click(trigger);
+  const rows = await screen.findAllByRole("option");
+  expect(rows.map((row) => row.querySelector(".k-picker-detail")?.textContent ?? null)).toEqual([
+    expect.stringContaining("人物"),
+    expect.stringContaining("旧盘"),
+    null,
+    "未连接",
+  ]);
+  expect(rows[2].title).toBe("D:/素材/速写");
+  expect(rows[3].getAttribute("aria-disabled")).toBe("true");
+  fireEvent.click(rows[3]);
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.click(rows[1]);
+  expect(onChange).toHaveBeenCalledWith({ libraryId: "B", folderId: null });
 });

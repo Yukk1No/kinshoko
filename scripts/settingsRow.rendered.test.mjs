@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -72,7 +73,7 @@ const measurements = await withCdp(async (send) => {
           }
           const brokenWords = [];
           const wordTargets = row.querySelectorAll(
-            ".k-list-meta, .k-btn, .k-seg-item, .k-pill, .k-confirm-actions, .backup-snapshots",
+            ".k-list-meta, .k-btn, .k-seg-item, .k-pill, .backup-replace, .settings-actions, .backup-snapshots",
           );
           for (const el of wordTargets) {
             const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -201,6 +202,43 @@ const VIEWPORTS = [
   { label: "1280x800 @ 150%", tag: "150", width: 853, height: 533, narrow: false },
   { label: "1280x800 @ 100%", tag: "100", width: 1280, height: 800, narrow: false },
 ];
+
+// 样例是手写的 HTML：外层类名与产品对不上时，下面量到的就不是设置页的样子。这一条不用浏览器。
+describe("settings row fixtures", () => {
+  const source = (path) => readFileSync(join(import.meta.dirname, "..", path), "utf8");
+  const fixtures = [
+    ["settingsRow.fixtures.mjs", FIXTURE_HTML + COMBINED_RUNTIME_HTML],
+    ["settingsRow.layout.test.mjs", source("scripts/settingsRow.layout.test.mjs")],
+  ];
+  const classes = (html, name) =>
+    [...html.matchAll(/class="([^"]+)"/g)].map((m) => m[1]).filter((value) => value.split(" ").includes(name));
+
+  it.each(fixtures)("uses the list and select markup SettingsList and Select render: %s", (_name, html) => {
+    const list = /<ul\s+className="([^"]*\bk-set-list\b[^"]*)"/.exec(source("src/ui/SettingsList.tsx"))[1];
+    const value = /<Base\.Value className="([^"]+)"/.exec(source("src/ui/Select.tsx"))[1];
+    expect(new Set(classes(html, "k-set-list"))).toEqual(new Set([list]));
+    expect(classes(html, "k-select")).toHaveLength(classes(html, value).length);
+    expect(classes(html, value).length).toBeGreaterThan(0);
+  });
+
+  it("uses the segment and replace-confirmation markup the settings pages render", () => {
+    const html = FIXTURE_HTML;
+    // 设置行里的分段都是 SegmentedControl，不是页面上的 Segmented。
+    const segmented = source("src/ui/SegmentedControl.tsx");
+    const group = /className=\{`(k-seg [\w-]+)/.exec(segmented)[1];
+    const label = /<span className="([^"]*\bk-seg-label\b[^"]*)"/.exec(segmented)[1];
+    expect(new Set(classes(html, "k-seg"))).toEqual(new Set([group]));
+    expect(classes(html, "k-seg-item").length).toBeGreaterThan(0);
+    expect(classes(html, label.split(" ").at(-1))).toEqual(classes(html, "k-seg-item").map(() => label));
+    // 恢复偏好设置前的确认是风险提醒加一排按钮（ReplacePreview、ApplicationSettingsBackup）。
+    const replace = /<div className="([^"]+)"/.exec(
+      source("src/backup/BackupFileResult.tsx").split("function ReplacePreview")[1],
+    )[1];
+    const note = /<p className="([^"]+)"/.exec(source("src/ui/RiskNote.tsx"))[1];
+    for (const name of [replace, note, "settings-actions"]) expect(classes(html, name)).toEqual([name]);
+    expect(source("src/settings/ApplicationSettingsBackup.tsx")).toContain('className="settings-actions"');
+  });
+});
 
 describe.runIf(browserAvailable())("settings row rendered geometry at 200% scale", () => {
   let measured = null;

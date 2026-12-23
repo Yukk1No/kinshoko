@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Toast } from "@base-ui/react/toast";
-import { CircleAlert, CircleCheck, Info, Undo, X } from "kubai-icons-react/line";
+import { CircleAlert, CircleCheck, Info, Undo, XSmall } from "kubai-icons-react/line";
 import { Tip } from "./Tip";
 
 export type ToastTone = "success" | "info" | "alert" | "error";
@@ -184,7 +184,7 @@ function Stack() {
           onClick={() => close(toast.id)}
           data-kubai-trigger
         >
-          <X size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+          <XSmall size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
         </button>
       </Tip>
     );
@@ -234,7 +234,8 @@ function Stack() {
 
 /**
  * Toast stack (Base UI Toast) replacing the sticky red banners: bottom-right, collapsed behind the newest toast until
- * hovered or focused, auto-dismissing for confirmations, persistent for real errors. Mount once around the window's content.
+ * hovered or focused, auto-dismissing for confirmations, persistent for real errors. While a dialog is open toast.css moves it
+ * to the top centre, clear of the dialog's footer. Mount once around the window's content.
  */
 export function ToastProvider({ children }: { children: ReactNode }) {
   const { t } = useTranslation("shell");

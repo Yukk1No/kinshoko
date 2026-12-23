@@ -1,4 +1,4 @@
-import { useRef, type MutableRefObject, type ReactNode } from "react";
+import type { MutableRefObject, ReactNode } from "react";
 import { resolveCachedCardNode, type RenderedItemCache } from "./core/itemNodeCache";
 import type { Box, Layout, WallItem } from "./core";
 import type { OpenTraySpan } from "./imageSets";
@@ -171,8 +171,4 @@ export function mountedCardNode({
       },
     },
   });
-}
-
-export function useDummyCacheRef() {
-  return useRef<RenderedCards>(new Map());
 }

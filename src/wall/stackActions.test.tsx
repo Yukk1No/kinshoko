@@ -29,7 +29,7 @@ it("整摞移到回收站作用于它的全部页，提示写明张数，撤销�
   expect((calls(EDIT_SOURCES)[1]!.args.targets as Target[]).map((t) => t.contentId)).toEqual(["a0", "a1", "a2", "b"]);
 });
 
-it("整摞移到文件夹与改分级作用于全部页；托盘里的单页只作用于这一页", async () => {
+it("整摞加入文件夹与改分级作用于全部页；托盘里的单页只作用于这一页", async () => {
   backend.on(EDIT_SOURCES, []);
   render(<Harness />);
   act(() => api.edit([stack("pixiv:1", ["a0", "a1"])], [{ kind: "addToFolder", folderId: "f1" }], false));
@@ -72,6 +72,7 @@ function menuActions(): WallMenuActions {
     crop: vi.fn(),
     edit: vi.fn(),
     addToGroup: vi.fn(),
+    newGroup: vi.fn(),
     inspectSources: vi.fn(),
     purge: vi.fn(),
     importFrom: vi.fn(),

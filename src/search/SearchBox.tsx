@@ -1,3 +1,5 @@
+import { noOverlayOpen } from "../keymap/overlay";
+import { usePageKeymap } from "../keymap/usePageKeymap";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import type { Condition } from "../bindings/Condition";
@@ -6,9 +8,9 @@ import type { SearchInput } from "../bindings/SearchInput";
 import type { SimilarTag } from "../bindings/SimilarTag";
 import type { TagLabel } from "../bindings/TagLabel";
 import type { TermInput } from "../bindings/TermInput";
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import { Popover } from "@base-ui/react/popover";
-import { Ban, Search, X } from "kubai-icons-react/line";
+import { Ban, Search, XSmall } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { Combobox, Highlight, type ComboboxOption } from "../ui/Combobox";
 import { ExactToggle } from "./ExactToggle";
@@ -24,6 +26,7 @@ import { lensKey, useCandidates, useRatingCandidates, type Lens } from "./useCan
 import { setTagApprox, editSharedApprox } from "../ipc";
 import { AddSimilar } from "./AddSimilar";
 import { inputLabel, resolvedTerm } from "./termResolution";
+import { escapeKey } from "../keymap/escape";
 
 export { TagMarks, tagName, untranslatedHint } from "./tagLabel";
 
@@ -92,7 +95,18 @@ type Props = {
   extras?: ReactNode;
   /** 条件前面只读的一段：打开智能文件夹时它保存的条件（Item #176），不算进查找条件。 */
   lead?: ReactNode;
+  /** 输入框里的提示文字；不给时写“查找标签或文字”。 */
+  placeholder?: string;
+  /** 输入框的可访问名称；不给时写“查找参考图”。 */
+  label?: string;
+  /** 放在表单里（智能文件夹对话框）：条件换行全部列出，不收进“+n”，也没有放大镜。 */
+  form?: boolean;
+  inputRef?: RefObject<HTMLInputElement | null>;
+  /** 按 Ctrl+F 或 / 走到这个查找框；所在的页藏起时不给。 */
+  hotkey?: boolean;
 };
+
+const SEARCH_KEYS = ["main.search"] as const;
 
 /**
  * 搜索框：条件以标签块显示，各条件同时满足。打字时下拉第一行是“查找‘X’”（按文字匹配），
@@ -114,6 +128,11 @@ export const SearchBox = memo(function SearchBox({
   workspace = false,
   extras,
   lead,
+  hotkey = false,
+  placeholder,
+  label,
+  form = false,
+  inputRef,
 }: Props) {
   const { t } = useTranslation("search");
   const uiLang = useUiLang();
@@ -142,11 +161,13 @@ export const SearchBox = memo(function SearchBox({
     return -1;
   };
   const summaryLead = (i: number, count: number) => t(input.conditions[i].negate ? "noneOf" : "anyOf", { count });
-  const field = useRef<HTMLInputElement>(null);
+  const ownField = useRef<HTMLInputElement>(null);
+  const field = inputRef ?? ownField;
+  usePageKeymap(SEARCH_KEYS, () => field.current?.focus(), { disabled: !hotkey, when: noOverlayOpen });
   const [fit, setFit] = useState(Infinity);
   const measure = useRef(() => {});
   measure.current = () => {
-    if (input.conditions.length === 0) return setFit(Infinity);
+    if (form || input.conditions.length === 0) return setFit(Infinity);
     let shown = chipsThatFit(root.current);
     // 收起按钮要写几项任一时比“+n”宽：按它再量一次，末尾的标签块让出位置。
     if (summaryAt(input.conditions.length - shown) >= 0) shown = chipsThatFit(root.current, SUMMARY_WIDTH);
@@ -298,7 +319,7 @@ export const SearchBox = memo(function SearchBox({
                       <MenuPopup label={t("dismiss.label")}>
                         <MenuLabel>{t("dismiss.prompt", { name: tagName(similar.tag) })}</MenuLabel>
                         <MenuItem
-                          icon={<X size={16} strokeWidth={1.75} trigger="parent" />}
+                          icon={<XSmall size={16} strokeWidth={1.75} trigger="parent" />}
                           onClick={() => dismissOnce({ condition: i, term: place, similar })}
                         >
                           {t("dismiss.once")}
@@ -345,10 +366,10 @@ export const SearchBox = memo(function SearchBox({
           data-kubai-trigger
           onClick={() => {
             remove(i);
-            if (last) field.current?.focus();
+            if (last || form) field.current?.focus();
           }}
         >
-          <X size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+          <XSmall size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
         </button>
       </li>
     );
@@ -377,8 +398,8 @@ export const SearchBox = memo(function SearchBox({
   };
   const more = summarized >= 0 ? summary() : null;
   return (
-    <div className="search" ref={root} data-summary={more ? true : undefined}>
-      <Search className="search-icon" size={16} strokeWidth={1.75} trigger="none" aria-hidden="true" />
+    <div className={form ? "search is-form" : "search"} ref={root} data-summary={more ? true : undefined}>
+      {!form && <Search className="search-icon" size={16} strokeWidth={1.75} trigger="none" aria-hidden="true" />}
       {lead}
       <ul className="search-chips" aria-label={t("conditions")}>
         {hiddenCount > 0 && (
@@ -413,26 +434,23 @@ export const SearchBox = memo(function SearchBox({
             </Popover.Root>
           </li>
         )}
-        {input.conditions.map((c, i) => chip(c, i, i < hiddenCount))}
+        {input.conditions.map((c, i) => chip(c, i, i < hiddenCount, false, form))}
       </ul>
       <div className="search-field">
         <Combobox
           bare
           anchor={root}
           inputRef={field}
-          label={t("label")}
-          placeholder={t("placeholder")}
+          label={label ?? t("label")}
+          placeholder={placeholder ?? t("placeholder")}
           value={text}
           options={rows}
           onValueChange={setText}
           onSelect={pick}
           onBackspaceEmpty={() => input.conditions.length && change(input.conditions.slice(0, -1))}
-          // Esc 先清掉打了一半的字，再按一次收起。
+          // Esc 先清掉打了一半的字；外面的对话框收不到这一次，再按一次才关。
           onKeyDown={(e) => {
-            if (e.key === "Escape" && text) {
-              e.preventDefault();
-              setText("");
-            }
+            if (text && escapeKey(e)) setText("");
           }}
         />
       </div>

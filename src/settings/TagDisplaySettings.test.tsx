@@ -38,7 +38,7 @@ describe("设置：标签外观", () => {
   it("默认：按可信度分档，高档下限 80、低档上限 40，步长 5；没有低档虚线框开关（#482）", async () => {
     backend();
     const { high, low } = await openAppearance();
-    expect(screen.getByRole("button", { name: "按可信度分档" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("radio", { name: "按可信度分档" }).getAttribute("aria-checked")).toBe("true");
     expect(high.value).toBe("80");
     expect(low.value).toBe("40");
     expect(high.step).toBe("5");
@@ -50,7 +50,7 @@ describe("设置：标签外观", () => {
     const store = backend();
     const seen: ShellSettingsView[] = [];
     const { high } = await openAppearance((view) => seen.push(view));
-    fireEvent.click(screen.getByRole("button", { name: "按出处分组" }));
+    fireEvent.click(screen.getByRole("radio", { name: "按出处分组" }));
     await waitFor(() => expect(seen.at(-1)?.tagDisplay.style).toBe("grouped"));
     fireEvent.change(high, { target: { value: "75" } });
     await waitFor(() => expect(seen.at(-1)?.tagDisplay.high).toBe(0.75));
@@ -78,7 +78,7 @@ describe("设置：标签外观", () => {
       await new Promise((resolve) => setTimeout(resolve, 20));
     };
     const { high, low } = await openAppearance();
-    fireEvent.click(screen.getByRole("button", { name: "按出处分组" }));
+    fireEvent.click(screen.getByRole("radio", { name: "按出处分组" }));
     fireEvent.change(low, { target: { value: "35" } });
     await release();
     fireEvent.change(high, { target: { value: "75" } });
@@ -86,7 +86,7 @@ describe("设置：标签外观", () => {
     while (waiting.length > 0) await release();
     expect(saved).toEqual({ style: "grouped", high: 0.75, low: 0.35 });
     expect(low.value).toBe("35");
-    expect(screen.getByRole("button", { name: "按出处分组" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("radio", { name: "按出处分组" }).getAttribute("aria-checked")).toBe("true");
   });
 
   it("保存还没回来时切走再回来，外观接着显示最后改成的那份，再改也在它之上（#321）", async () => {
@@ -111,7 +111,7 @@ describe("设置：标签外观", () => {
     fireEvent.click(screen.getByRole("button", { name: "显示名" }));
     fireEvent.click(screen.getByRole("button", { name: "外观" }));
     expect(((await screen.findByRole("spinbutton", { name: "低档上限" })) as HTMLInputElement).value).toBe("35");
-    fireEvent.click(screen.getByRole("button", { name: "按出处分组" }));
+    fireEvent.click(screen.getByRole("radio", { name: "按出处分组" }));
     await waitFor(() => expect(waiting.length).toBeGreaterThan(0));
     while (waiting.length > 0) {
       waiting.shift()!();
@@ -141,7 +141,7 @@ describe("设置：标签外观", () => {
     fireEvent.change(low, { target: { value: "35" } });
     await waitFor(() => expect(screen.getByText(/无法写入设置文件/)).toBeTruthy());
     await waitFor(() => expect(low.value).toBe("40"));
-    fireEvent.click(screen.getByRole("button", { name: "按出处分组" }));
+    fireEvent.click(screen.getByRole("radio", { name: "按出处分组" }));
     await waitFor(() => expect(saved.style).toBe("grouped"));
     expect(saved).toEqual({ style: "grouped", high: 0.8, low: 0.4 });
   });
@@ -173,13 +173,13 @@ describe("设置：标签外观", () => {
     backend();
     const first = await openAppearance();
     fireEvent.change(first.low, { target: { value: "45" } });
-    fireEvent.click(screen.getByRole("button", { name: "按出处分组" }));
+    fireEvent.click(screen.getByRole("radio", { name: "按出处分组" }));
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "按出处分组" }).getAttribute("aria-pressed")).toBe("true"),
+      expect(screen.getByRole("radio", { name: "按出处分组" }).getAttribute("aria-checked")).toBe("true"),
     );
     cleanup();
     const again = await openAppearance();
     expect(again.low.value).toBe("45");
-    expect(screen.getByRole("button", { name: "按出处分组" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("radio", { name: "按出处分组" }).getAttribute("aria-checked")).toBe("true");
   });
 });

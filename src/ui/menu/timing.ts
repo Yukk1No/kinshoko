@@ -19,8 +19,6 @@ export const MENU_TIMING = {
   fade: 170,
   /** 浮层出现时位移与缩放的过渡（带回弹）。 */
   spring: 360,
-  /** 文件夹图标开合的过渡。 */
-  folderMorph: 460,
   /** 切换浅色与深色时颜色、描边与阴影的交叉淡入。 */
   themeFade: 500,
 } as const;
@@ -28,7 +26,6 @@ export const MENU_TIMING = {
 export const MENU_EASING = {
   /** 轻微回弹是手感的一部分，不要换成无回弹的曲线。 */
   spring: "cubic-bezier(0.2, 1.45, 0.35, 1)",
-  folder: "cubic-bezier(0.22, 1, 0.36, 1)",
 } as const;
 
 /** 挂在浮层上的动效变量，ui.css 的菜单规则只读这些变量，不写死时长。 */
@@ -36,7 +33,5 @@ export const menuMotionVars = {
   "--menu-fade": `${MENU_TIMING.fade}ms`,
   "--menu-spring": `${MENU_TIMING.spring}ms`,
   "--menu-spring-ease": MENU_EASING.spring,
-  "--menu-folder": `${MENU_TIMING.folderMorph}ms`,
-  "--menu-folder-ease": MENU_EASING.folder,
   "--menu-theme-fade": `${MENU_TIMING.themeFade}ms`,
 } as CSSProperties;

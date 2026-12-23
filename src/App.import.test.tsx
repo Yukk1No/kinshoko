@@ -14,6 +14,7 @@ import {
   appStartup,
 } from "./App.fixtures";
 import { fakeBackend, shellSettings } from "./test/backend";
+import "./test/settingsPanel";
 
 /** 导入结束是一条轻提示（#388）；有要处理的项时，它的“查看”打开结果回执卡。 */
 const viewReceipt = async () => fireEvent.click(await screen.findByRole("button", { name: "查看" }));
@@ -154,7 +155,14 @@ describe("主窗口", () => {
     render(<App />);
     await screen.findAllByRole("img");
     const icon = await screen.findByRole("button", { name: /暂停自动标签：正在加载自动标签模型/ });
-    expect(icon.closest(".k-wall-badge")?.nextElementSibling?.getAttribute("aria-label")).toBe("图片大小");
+    const island = icon.closest(".k-wall-badge")?.nextElementSibling;
+    expect(island?.getAttribute("aria-label")).toBe("图片大小");
+    // 滑条往上升，不盖住左边的打标图标。
+    fireEvent.mouseEnter(island!);
+    expect(island?.hasAttribute("data-rising")).toBe(true);
+    // 升起时的悬停区盖过打标图标：它压在上面，照样点得到（wall-floats.css）。
+    expect(icon.closest(".k-wall-badge")?.hasAttribute("data-full")).toBe(true);
+    fireEvent.mouseLeave(island!);
 
     fireEvent.contextMenu(icon, { clientX: 10, clientY: 10 });
     fireEvent.click(await screen.findByRole("menuitem", { name: "自动标签设置" }));

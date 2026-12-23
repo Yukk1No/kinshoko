@@ -24,6 +24,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { FluidList, FluidRow } from "../ui/FluidList";
 import { Menu, MenuPopup } from "../ui/Menu";
 import { Name } from "../ui/Name";
+import { RetryNotice } from "../ui/RetryNotice";
 import { ScrollArea } from "../ui/ScrollArea";
 import { Tip } from "../ui/Tip";
 import { useToast } from "../ui/Toast";
@@ -55,11 +56,13 @@ export function ReferenceGroups() {
     return (
       <section className="reference-groups desk-groups side-bands" aria-label={t("groups.label")}>
         <ScrollArea className="side-scroll-area">
-          <div className="side-scroll desk-groups-failed">
-            <p className="k-error-text">{errorText(error)}</p>
-            <button type="button" className="k-btn is-sm is-quiet" onClick={() => deskMirror.invalidate(DESK_KEY)}>
-              <span className="k-label">{t("deskPanel.retry")}</span>
-            </button>
+          <div className="side-scroll">
+            <RetryNotice
+              variant="inline"
+              reason={errorText(error)}
+              label={t("deskPanel.retry")}
+              onRetry={() => deskMirror.invalidate(DESK_KEY)}
+            />
           </div>
         </ScrollArea>
       </section>
@@ -329,18 +332,19 @@ export function DeskGroupsPanel({ lists }: { lists: DeskLists }) {
       )}
       {all.length > 0 && (
         // 活动卡片固定在列表上面，不随列表滚走；成员多时卡片里自己滚（desk-groups.css）。
-        <div className="desk-active-slot">{card ?? <EmptyState size="list" title={t("deskPanel.deskEmpty")} />}</div>
+        <div className={`desk-active-slot${card ? "" : " is-empty"}`}>
+          {card ?? <EmptyState size="list" title={t("deskPanel.deskEmpty")} />}
+        </div>
       )}
       <ScrollArea className="side-scroll-area">
         <div className="side-scroll">
           {all.length === 0 && (
             <EmptyState
               size="list"
-              className="desk-groups-empty"
               title={
                 <>
-                  <strong>{t("groups.empty")}</strong>
-                  {t("groups.firstPin")}
+                  <div>{t("groups.empty")}</div>
+                  <div>{t("groups.firstPin")}</div>
                 </>
               }
             />
@@ -399,7 +403,7 @@ function Section({
           onClick={onToggle}
         >
           <span className="desk-groups-chevron" aria-hidden="true">
-            <ChevronRight size={14} strokeWidth={1.75} trigger="none" />
+            <ChevronRight size={12} strokeWidth={2} trigger="none" />
           </span>
           <span className="sidebar-label">{title}</span>
           <span className="sidebar-count">{count}</span>

@@ -34,15 +34,11 @@ pub struct ResolvedImportPreview {
 }
 pub struct ImportPreviewContent {
     bytes: Vec<u8>,
-    mime_type: String,
     guard: Option<ImportPreviewChunkGuard>,
 }
 impl ImportPreviewContent {
     pub fn bytes(&self) -> &[u8] {
         &self.bytes
-    }
-    pub fn mime_type(&self) -> &str {
-        &self.mime_type
     }
 }
 struct ImportPreviewChunkGuard {
@@ -55,7 +51,7 @@ impl PreparedImportPreview {
         if !self.authorization.active.load(Ordering::SeqCst) {
             return Err(Error::LensChanged.into());
         }
-        let (bytes, mime_type) = self.library.read_import_duplicate(
+        let bytes = self.library.read_import_duplicate(
             &self.entry.image_id,
             &self.entry.sha256,
             self.target_px,
@@ -66,11 +62,7 @@ impl PreparedImportPreview {
         Ok(ResolvedImportPreview {
             authorization: self.authorization,
             entry: self.entry,
-            content: ImportPreviewContent {
-                bytes,
-                mime_type,
-                guard: None,
-            },
+            content: ImportPreviewContent { bytes, guard: None },
         })
     }
 }

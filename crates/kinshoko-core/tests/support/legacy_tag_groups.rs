@@ -1,8 +1,6 @@
 //! 测试用：把库内遗留标签分组直接写入 SQLite。`Library` 不再公开分组改写动作；
 //! 这些行模拟旧版本资料库留给统一标签目录迁移的数据。
 
-#![allow(dead_code)]
-
 use kinshoko_core::Library;
 use kinshoko_core::library::TagNamespace;
 use rusqlite::{TransactionBehavior, params};

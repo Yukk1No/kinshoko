@@ -44,13 +44,12 @@
   margin-top: 16px;
 }
 
-/* 跨天时才有分段头；字形用共用的 .k-description，这里只管高度。与本组第一张隔 6 px。 */
+/* 跨天时才有分段头；字形用共用的 .k-description，这里只管高度。文字与下面卡片的左边缘对齐，与本组第一张隔 6 px。 */
 .capture-day-head {
   display: flex;
   align-items: center;
   min-height: var(--h-xs);
   margin-bottom: -4px;
-  padding: 0 2px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -115,19 +114,29 @@
 
 /* ---- 卡上的小控件：一律是纸面轻玻璃，只给指针用，不进 Tab 顺序 ---- */
 
-/* 左上：多选圈，与图片墙的 .card-check 一个样子。悬停或多选时出现。 */
-.capture-tile-check {
+/* 多选圈、删除钮、状态胶囊与底条同一种材质：玻璃底托住图标，浮在任何照片上都看得清；细边与投影同岛。 */
+:is(.capture-tile-check, .capture-tile-remove, .capture-tile-status, .capture-tile-bar) {
+  border-radius: var(--r-pill);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--island-lift);
+}
+
+/* 圆形图标钮：多选圈、删除，与底条里的三个。 */
+:is(.capture-tile-check, .capture-tile-remove, .capture-tile-bar-btn) {
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
+  width: var(--h-xs);
+  height: var(--h-xs);
   padding: 0;
   border: 0;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--surface) 90%, transparent);
-  backdrop-filter: var(--glass-blur);
+}
+
+/* 左上：多选圈，与图片墙的 .card-check 一个样子。悬停或多选时出现。 */
+.capture-tile-check {
+  width: 22px;
+  height: 22px;
   color: var(--ink-3);
-  box-shadow: var(--shadow-raise);
   opacity: 0;
   transition:
     opacity var(--t-fast),
@@ -152,17 +161,7 @@
 
 /* 右上：删除，24 px 的圆钮；指到它自己时变红。 */
 .capture-tile-remove {
-  display: grid;
-  place-items: center;
-  width: var(--h-xs);
-  height: var(--h-xs);
-  padding: 0;
-  border: 0;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--surface) 88%, transparent);
-  backdrop-filter: var(--glass-blur);
   color: var(--ink-2);
-  box-shadow: var(--shadow-raise);
   opacity: 0;
   transition:
     opacity var(--t-fast),
@@ -188,13 +187,7 @@
   min-width: 22px;
   height: 22px;
   padding: 0 7px;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--surface) 80%, transparent);
-  backdrop-filter: var(--glass-blur);
   color: var(--ink);
-  box-shadow:
-    var(--shadow-raise),
-    inset 0 0 0 0.5px color-mix(in srgb, var(--ink) 10%, transparent);
   pointer-events: none;
   transition: opacity var(--t-fast);
 }
@@ -213,10 +206,6 @@
   gap: 2px;
   height: var(--h-sm);
   padding: 2px 3px;
-  border-radius: var(--r-pill);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--island-lift);
   opacity: 0;
   pointer-events: none;
   transition: opacity var(--t-fast);
@@ -228,12 +217,6 @@
 }
 
 .capture-tile-bar-btn {
-  display: grid;
-  place-items: center;
-  width: var(--h-xs);
-  height: var(--h-xs);
-  padding: 0;
-  border: 0;
   border-radius: var(--r-pill);
   background: transparent;
   color: var(--ink);
@@ -283,7 +266,7 @@
   background: var(--card);
 }
 
-/* ---- 空态（#151 方案 A2）：远山画卷框出一隅，标题、说明、“框选屏幕”与快捷键一行；读不出来时是原因与重试 ---- */
+/* ---- 空态（#151 方案 A2）：远山画卷框出一隅，标题、说明、“框选屏幕”与快捷键一行 ---- */
 
 /* 占满纸面余下的高度。上下两段空隙按 1:2 分，负外边距抵掉它们与内容之间的 gap，整块落在纸高约 44.7%；
    矮窗时空隙收到 0，不出滚动条。 */
@@ -311,20 +294,6 @@
 .capture-empty::after {
   flex-grow: 2;
   margin-top: -16px;
-}
-
-/* 第一次就读不出来：不居中，原因与重试贴在纸顶左对齐，边距同画廊。 */
-.capture-empty.is-error {
-  flex: none;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 4px 10px 16px;
-  text-align: left;
-}
-
-.capture-empty.is-error::before,
-.capture-empty.is-error::after {
-  content: none;
 }
 
 .capture-empty-art {
@@ -527,10 +496,6 @@
     min-width: 0;
   }
 
-  .capture-empty.is-error {
-    padding: 4px 8px 16px;
-  }
-
   .capture-tile {
     aspect-ratio: clamp(0.85, var(--capture-ratio), 2.4);
     max-height: 196px;
@@ -561,29 +526,4 @@
   .capture-tile-bar-btn {
     corner-shape: round;
   }
-}
-
-/* ---- 收藏对话框里的截图：缩略图、时间与尺寸（对象摘要块 .k-object-summary 里） ---- */
-
-.capture-collect-thumb {
-  width: 64px;
-  height: 48px;
-  flex: none;
-  border-radius: var(--r-xs);
-  object-fit: cover;
-  background: var(--card);
-}
-
-.capture-collect-text {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.capture-collect-name {
-  font-weight: 500;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
 }

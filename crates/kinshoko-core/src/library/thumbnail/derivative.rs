@@ -56,11 +56,6 @@ impl crate::session::ImageAccess {
         let bytes = std::fs::read(&path)?;
         Ok((media_type(&bytes), bytes))
     }
-
-    pub fn thumbnail(&self, target_px: u32) -> Result<PathBuf, Error> {
-        self.grid(target_px)?
-            .materialize(&self.library().inner, &self.image_id)
-    }
 }
 
 pub(super) fn requested_grid_tier(target_px: u32) -> u32 {
@@ -168,7 +163,7 @@ pub(super) fn cached(
         if let Some(image) = packed(inner, &sha, label) {
             return Ok(image);
         }
-        let leading = match Flight::lead(&flight) {
+        let leading = match RENDERING.lead(&flight) {
             Lead::Leading(leading) => leading,
             Lead::Finished(Some(reason)) => return Err(Error::Undecodable(reason)),
             Lead::Finished(None) => continue,
@@ -180,7 +175,7 @@ pub(super) fn cached(
         let rendered = match render::render_sdr(&bytes, max_width, DEFAULT_DOWNSCALE) {
             Ok(rendered) => rendered,
             Err(reason) => {
-                leading.undecodable(reason.clone());
+                leading.finish(reason.clone());
                 return Err(Error::Undecodable(reason));
             }
         };
@@ -202,79 +197,6 @@ pub(super) fn cached(
     }
 }
 
-/// 正在渲染的缓存文件（全进程）。
-static RENDERING_FILES: Mutex<Vec<Arc<Flight>>> = Mutex::new(Vec::new());
-
-/// 一次正在进行的渲染：持有它的线程负责生成 `path`，放开时唤醒等着同一文件的请求。
-struct Flight {
-    path: PathBuf,
-    outcome: Mutex<Outcome>,
-    finished: Condvar,
-}
-
-#[derive(Default)]
-struct Outcome {
-    done: bool,
-    /// 原图解码失败的原因；其余失败（读写文件）让后来的重新试。
-    undecodable: Option<String>,
-}
-
-enum Lead {
-    /// 由这个线程渲染。
-    Leading(Leading),
-    /// 别人刚渲染完：缓存已写好，或给出解码失败的原因。
-    Finished(Option<String>),
-}
-
-/// 由这个线程渲染；放开时（包括失败与 panic）登记撤下并唤醒等待者。
-struct Leading(Arc<Flight>);
-
-impl Leading {
-    fn undecodable(&self, reason: String) {
-        self.0
-            .outcome
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .undecodable = Some(reason);
-    }
-}
-
-impl Flight {
-    /// 没有人在渲染 `path` 时登记由自己渲染；已经有人在渲染时等它结束。
-    fn lead(path: &Path) -> Lead {
-        let mut flights = RENDERING_FILES.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(flight) = flights.iter().find(|f| f.path == path).cloned() {
-            drop(flights);
-            let mut outcome = flight.outcome.lock().unwrap_or_else(|e| e.into_inner());
-            while !outcome.done {
-                outcome = flight
-                    .finished
-                    .wait(outcome)
-                    .unwrap_or_else(|e| e.into_inner());
-            }
-            return Lead::Finished(outcome.undecodable.clone());
-        }
-        let flight = Arc::new(Flight {
-            path: path.to_path_buf(),
-            outcome: Mutex::default(),
-            finished: Condvar::new(),
-        });
-        flights.push(flight.clone());
-        Lead::Leading(Leading(flight))
-    }
-}
-
-impl Drop for Leading {
-    fn drop(&mut self) {
-        RENDERING_FILES
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .retain(|f| !Arc::ptr_eq(f, &self.0));
-        self.0
-            .outcome
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .done = true;
-        self.0.finished.notify_all();
-    }
-}
+/// 正在渲染的缓存文件（全进程）。交出的是原图解码失败的原因；渲染好的从缓存读，其余失败（读写文件）
+/// 让后来的重新试。
+static RENDERING: SingleFlight<String> = SingleFlight::new();

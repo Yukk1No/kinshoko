@@ -1,0 +1,319 @@
+/* 新建、存为与编辑智能文件夹的对话框（docs/design/smart-folders.md 第 5 节）。外壳管竖排、滚动与底栏，这里只排正文里的几组：
+   名称一行；“自动收集工作台”（--paper-1 浅暖沙、无外框）装着收图范围、条件与下面的常用标签或预览；底栏左端是“放在”。 */
+
+.k-dialog.smart-folder-dialog {
+  width: min(600px, calc(100vw - 48px));
+}
+
+/* 名称：比一般输入框高一档；底、线、聚焦与圆角同其他纸面字段（fields.css 的 --field-*） */
+.smart-folder-dialog .smart-folder-name {
+  height: var(--h-lg);
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+/* 工作台：分组面 14 圆角、12 内边距，组里三段之间 12 */
+.smart-folder-bench {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border-radius: var(--r-group);
+  background: var(--paper-1);
+}
+
+/* 收图范围的眉栏：名称、分段（或一枚胶囊）、右边的“其他” */
+.smart-folder-scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: var(--h);
+}
+.smart-folder-scope > .k-section-label {
+  flex: none;
+  margin-right: 4px;
+}
+
+/* 打开选择浮层的几种触发器：胶囊、幽灵按钮、提醒胶囊与底栏的“放在” */
+.smart-folder-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  height: var(--h);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color var(--t-fast),
+    color var(--t-fast);
+}
+.smart-folder-trigger:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+.smart-folder-trigger > svg {
+  flex: none;
+  color: var(--ink-3);
+}
+.smart-folder-trigger > .k-chevron {
+  transition: transform var(--t) var(--ease);
+}
+.smart-folder-trigger[aria-expanded="true"] > .k-chevron {
+  transform: rotate(180deg);
+}
+.smart-folder-trigger.is-pill {
+  background: var(--paper-2);
+  box-shadow: var(--seg-lift);
+}
+.smart-folder-trigger.is-other,
+.smart-folder-trigger.is-quiet {
+  color: var(--ink-2);
+}
+.smart-folder-trigger:is(.is-other, .is-quiet):hover,
+.smart-folder-trigger:is(.is-other, .is-quiet)[aria-expanded="true"] {
+  background: var(--hover);
+  color: var(--ink);
+}
+.smart-folder-trigger.is-other {
+  margin-left: auto;
+}
+.smart-folder-trigger.is-warn {
+  background: var(--warn-soft);
+  color: var(--warn-strong);
+  box-shadow: none;
+}
+.smart-folder-trigger.is-warn > svg {
+  color: currentColor;
+}
+.smart-folder-trigger-count {
+  flex: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+.smart-folder-trigger-act {
+  flex: none;
+  padding-left: 6px;
+  border-left: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  font-weight: 600;
+}
+
+/* 表单里的查找框：外观同纸面字段（--field-*），条件换行全部列出，框随着长高。一行时高 40，与精确查找开关同心。 */
+.search.is-form {
+  gap: 4px;
+  padding: 4px 4px 4px 6px;
+  border: 0;
+  border-radius: var(--field-radius);
+  background: var(--field-face);
+  box-shadow: var(--field-line);
+  transition: box-shadow var(--t) var(--ease);
+}
+
+.search.is-form:focus-within {
+  box-shadow: var(--paper-field-focus);
+}
+
+.search.is-form .search-field {
+  min-width: 120px;
+}
+
+.search.is-form .search-field input {
+  height: 32px;
+  padding: 0 4px;
+  border: 0;
+  outline: 0;
+}
+
+.search.is-form .search-field input::placeholder {
+  color: var(--ink-2);
+  opacity: 1;
+}
+
+/* 常用标签或预览：高度随内容，不留死白 */
+.smart-folder-outcome {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.smart-folder-outcome[data-none] {
+  display: none;
+}
+
+.smart-folder-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+}
+.smart-folder-heading-note {
+  color: var(--ink-2);
+  font-weight: 400;
+}
+
+/* 一行状态：左边现在几张，右边以后怎样；窄了上下排 */
+.smart-folder-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 16px;
+}
+.smart-folder-count {
+  font-weight: 500;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.smart-folder-auto {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.smart-folder-auto > svg {
+  flex: none;
+  color: var(--accent-strong);
+}
+
+/* 通栏预览：一排 6 格方图，8 圆角；还有更多时末格盖“+N” */
+.smart-folder-cards {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+}
+.smart-folder-card {
+  position: relative;
+  display: block;
+}
+.smart-folder-thumb {
+  display: block;
+  aspect-ratio: 1;
+  border-radius: var(--r-s);
+  background: var(--line) center / cover no-repeat;
+  overflow: hidden;
+}
+.smart-folder-thumb > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.smart-folder-more {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: var(--r-s);
+  background: color-mix(in srgb, var(--veil) 52%, transparent);
+  color: var(--on-solid);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 常用标签：三列暖白卡，10 圆角、6 内边距，三张图 4 圆角（10 − 6，同心） */
+.smart-folder-tags {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.smart-folder-tag {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: baseline;
+  gap: 6px 8px;
+  width: 100%;
+  padding: 6px 6px 8px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: var(--paper-2);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  box-shadow: var(--seg-lift);
+  transition: box-shadow var(--t-fast);
+}
+
+.smart-folder-tag:hover {
+  box-shadow:
+    var(--seg-lift),
+    inset 0 0 0 1px var(--line-2);
+}
+
+.smart-folder-tag:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.smart-folder-tag-cards {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.smart-folder-tag-cards .smart-folder-thumb {
+  border-radius: var(--r-xs);
+}
+
+.smart-folder-tag-name {
+  padding-left: 2px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.smart-folder-tag-count {
+  padding-right: 2px;
+  font-variant-numeric: tabular-nums;
+}
+
+.smart-folder-removals {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+}
+.smart-folder-removals:empty {
+  display: none;
+}
+
+.smart-folder-hint {
+  margin: 0;
+  color: var(--ink-2);
+  line-height: 20px;
+}
+
+/* 底栏左端：“放在”加一个安静的触发器，长名称省略 */
+.smart-folder-place {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.smart-folder-place-label {
+  flex: none;
+  margin-right: 2px;
+}
+.smart-folder-place > .smart-folder-trigger {
+  max-width: 240px;
+}
+
+/* 本范围没有、整个图库有：一个普通小按钮，左缘对齐上面那行。 */
+.smart-folder-rescue {
+  align-self: flex-start;
+}

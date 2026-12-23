@@ -50,7 +50,7 @@ export function Select<V extends string>({
         <Base.Trigger className={`k-select ${className}`} aria-label={label} data-value={value} data-kubai-trigger>
           {icon}
           <Base.Value className="k-select-value" />
-          <ChevronDown size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+          <ChevronDown size={13} aria-hidden="true" trigger="parent" strokeWidth={2} />
         </Base.Trigger>
       </Tip>
       <Base.Portal>

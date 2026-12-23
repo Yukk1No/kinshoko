@@ -4,6 +4,7 @@ import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { useState } from "react";
 import { frozenFixture } from "../workspace/frozenSelection.fixtures";
 import { Wall } from "./Wall";
+import { ObservedWall } from "./Wall.results.fixtures";
 import type { WallProps } from "./wallShared";
 import { workspaceCard } from "../test/workspacePage";
 import type { WorkspacePage } from "../bindings/WorkspacePage";
@@ -279,7 +280,7 @@ it("点顶栏也关托盘", async () => {
 it("顶栏报的是张数，不是格数：一摞里的页都算上", async () => {
   const onTotal = vi.fn();
   render(
-    <Wall
+    <ObservedWall
       workspaceScope={{ kind: "all" }}
       scope={{ kind: "all" }}
       reloadKey={0}

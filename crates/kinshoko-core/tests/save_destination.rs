@@ -144,6 +144,10 @@ fn task_receipt_keeps_its_owner_after_current_library_changes() {
     image::RgbImage::from_pixel(18, 22, image::Rgb([20, 40, 60]))
         .save(&png)
         .unwrap();
+    // 发布门关着，任务一定还在跑。
+    let gate = kinshoko_core::PublicationGate::default();
+    a.use_package_publication_gate(gate.clone());
+    let closed = gate.lock();
     let id = device
         .start_import(
             &a.info().id,
@@ -164,6 +168,7 @@ fn task_receipt_keeps_its_owner_after_current_library_changes() {
         device.cancel_import(&b.info().id, &id).is_err(),
         "其他库不能取消此任务"
     );
+    drop(closed);
     loop {
         let receipt = device
             .import_tasks()
@@ -230,6 +235,10 @@ fn create_reopen_and_unregister_only_affect_their_actual_task_owner() {
         .unwrap();
     let a = device.write(&a.info().id).unwrap();
     let events = a.events();
+    // A 的发布门一直关到取消登记之后：不管新建、重开、切换用了多久，A 的导入都还没做完。
+    let gate = kinshoko_core::PublicationGate::default();
+    a.use_package_publication_gate(gate.clone());
+    let closed = gate.lock();
     let a_task = device
         .start_import(
             &a.info().id,
@@ -250,8 +259,7 @@ fn create_reopen_and_unregister_only_affect_their_actual_task_owner() {
         if let LibraryEvent::TaskProgress { progress, .. } = events
             .recv_timeout(std::time::Duration::from_secs(10))
             .unwrap()
-            && progress.done > 0
-            && progress.done < progress.total
+            && progress.total == 400
         {
             break;
         }
@@ -265,6 +273,7 @@ fn create_reopen_and_unregister_only_affect_their_actual_task_owner() {
     );
     device.switch(&b.info().id).unwrap();
     device.unregister(&a.info().id).unwrap();
+    drop(closed);
     let cancelled = device.import_task(&a_task).unwrap();
     assert!(cancelled.report.unwrap().cancelled);
     assert_eq!(device.current().unwrap().info().id, b.info().id);

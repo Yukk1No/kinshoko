@@ -147,7 +147,7 @@ fn with(
             return Ok(());
         };
         let result = f(o);
-        super::publish(
+        let preview_ready = super::publish(
             o.views(Instant::now())
                 .into_iter()
                 .filter_map(|v| {
@@ -156,6 +156,7 @@ fn with(
                         content: v.content,
                         window: v.window,
                         still: v.still,
+                        layout_ready: v.still && o.layout_ready(v.id),
                         click_through: v.click_through,
                         hwnd,
                     };
@@ -166,6 +167,9 @@ fn with(
         for effect in o.take_effects() {
             let owner = o.effect_owner(&effect);
             courier::send(app, Job::Effect(effect, owner));
+        }
+        if preview_ready {
+            courier::send(app, Job::LayoutReady);
         }
         let deadline = if !o.is_empty() {
             o.next_deadline()

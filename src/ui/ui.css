@@ -17,6 +17,12 @@
   min-width: 0;
   overflow-x: clip;
 }
+/* 路径（PathText.tsx）：一层目录整个换行，比整行还宽时才在名字里折。 */
+.k-path > span {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
 /* 用户自己起的名字（Name 组件，src/ui/Name.tsx）是唯一可以用省略号截断的文字；程序自己的文字放不下就换行、改短或让容器变宽（#481）。 */
 .k-name {
   min-width: 0;
@@ -189,13 +195,14 @@
 .k-icon-btn:active:not(:disabled) {
   background: var(--press);
 }
+/* 菜单行尾的快捷键：柔和的纯文字，不画方框（design/ui-system/components.md「菜单」） */
 .k-kbd {
+  flex: none;
   margin-left: auto;
+  padding-left: 16px;
   font: 12px / 18px var(--font);
+  font-variant-numeric: tabular-nums;
   color: var(--ink-2);
-  padding: 0 5px;
-  border-radius: var(--r-xs);
-  box-shadow: inset 0 0 0 1px var(--line-2);
   background: none;
   border: 0;
 }
@@ -252,7 +259,7 @@
 }
 
 /* ---- Popups: menus and popovers (Base UI parts) ---- */
-/* 菜单、小确认、悬停提示常在对话框（.k-dialog 91）里打开，浮层要压在对话框之上。 */
+/* 菜单、小确认、悬停提示常在对话框里打开，也会与常驻的轻提示重叠：浮层压在两者之上（--z-*）。 */
 .k-positioner {
   z-index: var(--z-popup);
   outline: 0;
@@ -264,12 +271,12 @@
 .k-popup {
   min-width: 200px;
   padding: 6px;
-  border: 1px solid var(--line);
-  background: var(--surface);
+  border: 1px solid var(--pop-edge);
+  background: var(--paper-0);
   color: var(--ink);
   font-size: 13px;
   border-radius: var(--r);
-  box-shadow: var(--shadow-pop);
+  box-shadow: var(--shadow-float);
   backdrop-filter: var(--popup-blur);
   outline: 0;
   --k-pop-x: 0px;
@@ -324,7 +331,11 @@
   place-items: center;
   color: var(--ink-3);
 }
-.k-item-ind svg:is(.lucide-check, .kubai-icon-check) {
+/* 勾外面还有一层（Base UI 的 Indicator），行内排会被行高顶高 */
+.k-item-ind > span {
+  display: flex;
+}
+.k-item-ind svg.kubai-icon-check {
   color: var(--accent-strong);
 }
 .k-item-label {
@@ -337,9 +348,6 @@
   color: var(--ink-2);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-}
-.k-item-meta.is-warn {
-  color: var(--warn);
 }
 .k-item.is-danger {
   color: var(--danger);
@@ -659,7 +667,7 @@
   opacity: var(--disabled-opacity);
   cursor: default;
 }
-.k-check-item:has(> .k-check-below) + .k-check-item {
+.k-check-item:where(:has(> .k-check-below)) + .k-check-item {
   margin-top: 4px;
 }
 .k-check-below {
@@ -684,11 +692,54 @@
   border: 0;
 }
 .k-checklist > legend.k-section-label {
-  padding: 0 0 2px;
+  padding: 0 0 6px;
+}
+/* 托盘里的一项：44 px 高，除操作和输入框外整行都能点（label 的 ::after 铺满这一项，控件浮在它上面）；
+   第二行与文字左对齐，紧跟着文字的操作（恢复向导的改名）与它同一行。 */
+.k-tray > .k-check-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin: 0;
+}
+.k-tray > .k-check-item > .k-check-label {
+  width: auto;
+  min-height: 44px;
+  padding: 12px 14px;
+}
+.k-tray > .k-check-item > .k-check-label::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+.k-tray > .k-check-item > .k-check-actions,
+.k-tray > .k-check-item > .k-check-below :is(button, input) {
+  position: relative;
+  z-index: 1;
+}
+.k-tray > .k-check-item > .k-check-actions {
+  padding: 10px 10px 0 0;
+}
+.k-tray > .k-check-item > :is(.k-check-actions, .k-check-below) > .k-icon-btn:not(:hover, :focus-visible) {
+  color: var(--ink-3);
+}
+.k-tray > .k-check-item > .k-check-below {
+  gap: 4px;
+  margin-top: -10px;
+  padding: 0 14px 12px 38px;
+}
+.k-tray > .k-check-item > .k-check-below:has(> .k-icon-btn) {
+  margin-top: -14px;
+  padding-bottom: 6px;
+}
+@media (hover: hover) {
+  .k-tray > .k-check-item:not([data-disabled]):hover {
+    background: var(--tray-hover);
+  }
 }
 
-/* ---- Segmented switch ---- */
-/* slot 12, padding 4, item 8: concentric */
+/* ---- 分段（Segmented.tsx）：槽 12、内边距 4、段 8，同心 ---- */
+/* 主窗口用的凹槽样子，长期保留：详情面板的分级与来源、画师名片、订阅页的搜索条和顶行的岛都直接落在主窗口的纸、画布卡片或玻璃上。
+   落在纸面上（弹窗、设置页、浮层）的用 .k-seg.is-paper（paper-controls.css），不用这一档。 */
 .k-seg {
   position: relative;
   display: flex;
@@ -750,7 +801,6 @@
   border: 0;
   border-radius: var(--r-s);
   padding: 0;
-  margin-left: 10px;
   background: none;
   color: var(--accent-strong);
   font: inherit;

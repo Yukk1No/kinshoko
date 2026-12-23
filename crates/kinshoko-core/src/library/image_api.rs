@@ -38,7 +38,7 @@ impl Library {
         image_id: &str,
         sha256: &str,
         target_px: u32,
-    ) -> Result<(Vec<u8>, String), Error> {
+    ) -> Result<Vec<u8>, Error> {
         use rusqlite::OptionalExtension;
         use sha2::{Digest, Sha256};
         if !self.inner.detached {
@@ -67,15 +67,9 @@ impl Library {
                 crate::fidelity::DEFAULT_DOWNSCALE,
             )
             .map_err(Error::Undecodable)?;
-            return Ok((rendered.bytes, rendered.mime.into()));
+            return Ok(rendered.bytes);
         }
-        let mime = match description.format.as_str() {
-            "png" => "image/png",
-            "jpeg" | "jpg" => "image/jpeg",
-            "gif" => "image/gif",
-            _ => "image/webp",
-        };
-        Ok((bytes, mime.into()))
+        Ok(bytes)
     }
 
     /// 参考图的色彩描述（导入时记录）。浏览视角：被封印的图当作不存在。

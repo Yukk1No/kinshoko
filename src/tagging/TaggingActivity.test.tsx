@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import floats from "../wall/wall-floats.css?raw";
+import { cssRule } from "../ui/cssRule";
 import { tipText } from "../test/tip";
 import { emit } from "@tauri-apps/api/event";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
@@ -91,6 +93,18 @@ describe("缩放滑块左边的打标图标", () => {
     fireEvent.click(button);
     await waitFor(() => expect(actions().some((a) => a.command === "tagging_pause")).toBe(true));
     expect(onOpenSettings).not.toHaveBeenCalled();
+  });
+
+  it("打标时是“自动标签”那枚 Kubai 星，只有小星明暗", async () => {
+    backend(running(128, 0, 88));
+    mount();
+    const button = await screen.findByRole("button", { name: /暂停自动标签/ });
+    const now = button.querySelector(".k-tagging-now")!;
+    expect(now.querySelectorAll("svg")).toHaveLength(1);
+    // 样式按库里的分层认小星；升级图标包后分层改了名，小星会悄悄不再明暗，靠这里发现。
+    const selector = '.k-tagging-now .kubai-icon-sparkles [data-l="small"]';
+    expect(button.querySelectorAll(selector)).toHaveLength(1);
+    expect(cssRule(floats, selector).animation).toContain("k-tagging-twinkle");
   });
 
   it("点击后命令失败时提示原因（#529）", async () => {

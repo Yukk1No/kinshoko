@@ -49,3 +49,24 @@ it("极窄时整个顶行收进一个浮层：内容在滚动区里", () => {
   fireEvent.click(screen.getByRole("button", { name: "画师范围" }));
   expectScrollingBody(screen.getByRole("dialog", { name: "画师范围" }));
 });
+
+it("一行放不放得下按量到的宽度算：字多的语言提前把筛选收起来，不挤按钮", () => {
+  // 主区 1200：岛最多 1176，去掉两边内边距 8 是 1168。
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
+  const wide = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(1168);
+  const { unmount } = render(
+    <div className="pw-page">
+      <DirectoryPill directory={directory} fit="wide" />
+    </div>,
+  );
+  expect(screen.queryByRole("button", { name: "筛选" })).toBeNull();
+  unmount();
+  wide.mockReturnValue(1169);
+  render(
+    <div className="pw-page">
+      <DirectoryPill directory={directory} fit="wide" />
+    </div>,
+  );
+  expect(screen.getByRole("button", { name: "筛选" })).not.toBeNull();
+  expect(screen.getByRole("button", { name: "订阅画师" })).not.toBeNull();
+});

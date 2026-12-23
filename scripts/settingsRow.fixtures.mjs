@@ -8,8 +8,10 @@ const STYLES = appStyles([
   "src/ui/ui.css",
   "src/ui/ui-dock.css",
   "src/ui/fields.css",
-  "src/settings/settings.css",
   "src/ui/scroll-area.css",
+  "src/ui/paper-controls.css",
+  "src/settings/settings.css",
+  "src/backup/backup-file.css",
 ]);
 
 export const FIXTURE_HTML = `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -30,7 +32,7 @@ ${STYLES}
       <div class="k-set-page">
       <div class="k-scroll k-set-main-area">
         <div class="k-set-main" data-k-scroll-viewport>
-          <div class="k-set-group"><ul class="k-list k-set-list">
+          <div class="k-set-group"><ul class="k-list k-tray k-set-list">
             <li class="k-list-row k-set-row is-runtime-display" data-case="diag-runtime" data-meta-beside="1280,1106,1024">
               <div class="k-set-row-main">
                 <span class="k-list-icon">I</span>
@@ -80,16 +82,26 @@ ${STYLES}
                 <span class="k-list-icon">I</span>
                 <div class="k-list-text"><div class="k-list-title">安全模式范围</div></div>
                 <div class="k-list-end">
-                  <div class="k-seg"><button type="button" class="k-seg-item">轻度及以上</button><button type="button" class="k-seg-item">敏感及以上</button><button type="button" class="k-seg-item">仅成人</button></div>
+                  <div class="k-seg is-paper" role="radiogroup" aria-label="安全模式范围">
+                    <span class="k-seg-thumb" aria-hidden="true" hidden></span>
+                    <span role="radio" class="k-seg-item"><span class="k-label k-name k-seg-label">轻度及以上</span></span>
+                    <span role="radio" class="k-seg-item"><span class="k-label k-name k-seg-label">敏感及以上</span></span>
+                    <span role="radio" class="k-seg-item"><span class="k-label k-name k-seg-label">仅成人</span></span>
+                  </div>
                 </div>
               </div>
             </li>
             <li class="k-list-row k-set-row" data-case="safety-scope-en">
               <div class="k-set-row-main">
                 <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">Safe Mode scope</div></div>
+                <div class="k-list-text"><div class="k-list-title">Safe mode scope</div></div>
                 <div class="k-list-end">
-                  <div class="k-seg"><button type="button" class="k-seg-item">Sensitive</button><button type="button" class="k-seg-item">Questionable</button><button type="button" class="k-seg-item">Explicit</button></div>
+                  <div class="k-seg is-paper" role="radiogroup" aria-label="Safe mode scope">
+                    <span class="k-seg-thumb" aria-hidden="true" hidden></span>
+                    <span role="radio" class="k-seg-item"><span class="k-label k-name k-seg-label">Mild+</span></span>
+                    <span role="radio" class="k-seg-item"><span class="k-label k-name k-seg-label">Sensitive+</span></span>
+                    <span role="radio" class="k-seg-item"><span class="k-label k-name k-seg-label">Adult only</span></span>
+                  </div>
                 </div>
               </div>
             </li>
@@ -147,7 +159,7 @@ ${STYLES}
                 <div class="k-list-text"><div class="k-list-title">备份范围</div></div>
                 <div class="k-list-end">
                   <span class="k-list-meta">约 0 B</span>
-                  <button type="button" class="k-select"><span class="k-select-label">全部图库</span></button>
+                  <button type="button" class="k-select"><span class="k-select-value">全部图库</span></button>
                 </div>
               </div>
             </li>
@@ -174,9 +186,13 @@ ${STYLES}
             <li class="k-list-row k-set-row" data-case="update-channel">
               <div class="k-set-row-main">
                 <span class="k-list-icon">I</span>
-                <div class="k-list-text"><div class="k-list-title">更新通道</div></div>
+                <div class="k-list-text"><div class="k-list-title">版本类型</div></div>
                 <div class="k-list-end">
-                  <div class="k-seg"><button type="button" class="k-seg-item">稳定版</button><button type="button" class="k-seg-item">测试版</button></div>
+                  <div class="k-seg is-paper" role="radiogroup" aria-label="版本类型">
+                    <span class="k-seg-thumb" aria-hidden="true" hidden></span>
+                    <span role="radio" class="k-seg-item"><span class="k-label k-name k-seg-label">正式版</span></span>
+                    <span role="radio" class="k-seg-item"><span class="k-label k-name k-seg-label">测试版</span></span>
+                  </div>
                 </div>
               </div>
             </li>
@@ -228,13 +244,19 @@ ${STYLES}
             <button type="button" class="k-btn is-sm"><span class="k-label">Restore…</span></button>
           </div>
         </div>
-        <div class="k-set-row-below">
-          <div class="k-set-row-below-body">
-            <div class="k-confirm">
-              <p>Safe mode after restoring: <strong>Off (adult reference images can be shown)</strong>.</p>
-              <div class="k-confirm-actions">
-                <button type="button" class="k-btn is-sm is-primary"><span class="k-label">Replace preferences</span></button>
-                <button type="button" class="k-btn is-sm"><span class="k-label">Cancel</span></button>
+        <div class="k-set-row-below" data-open>
+          <div class="k-set-row-below-clip">
+            <div class="k-set-row-below-body">
+              <div role="group" aria-label="Replace preferences">
+                <div class="backup-replace">
+                  <p class="k-risk-note"><svg class="k-warn-icon" width="14" height="14" aria-hidden="true"></svg><span>Replaces: name preferences, app vocabulary, tag groups, similarity rules, shortcuts, Safe mode, tag appearance and viewer background.</span></p>
+                  <p>Name preferences and similarity rules not in the backup are deleted. Originals, notes, tags, ratings and folders in your libraries don't change.</p>
+                  <p>Safe mode after restoring: <strong>Off (adult reference images can be shown)</strong>.</p>
+                </div>
+                <div class="settings-actions">
+                  <button type="button" class="k-btn is-sm is-primary"><span class="k-label">Replace preferences</span></button>
+                  <button type="button" class="k-btn is-sm"><span class="k-label">Cancel</span></button>
+                </div>
               </div>
             </div>
           </div>
@@ -266,7 +288,7 @@ ${STYLES}
                 <div class="k-list-text"><div class="k-list-title">硬件加速</div></div>
                 <div class="k-list-end">
                   <span class="k-list-meta">自动：显卡不可用，改用 CPU</span>
-                  <button type="button" class="k-select"><span class="k-select-label">自动</span></button>
+                  <button type="button" class="k-select"><span class="k-select-value">自动</span></button>
                 </div>
               </div>
             </li>
@@ -283,7 +305,7 @@ export const COMBINED_RUNTIME_HTML = `<!doctype html><html><head><meta charset="
 ${STYLES}
 </style></head><body>
   <div class="k-set-group" style="width: 152px; padding: 0;">
-    <ul class="k-list k-set-list" style="width: 100%;">
+    <ul class="k-list k-tray k-set-list" style="width: 100%;">
       <li class="k-list-row k-set-row is-runtime-display">
         <div class="k-set-row-main">
           <span class="k-list-icon">I</span>

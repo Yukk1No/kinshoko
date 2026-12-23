@@ -4,7 +4,7 @@ import type { UpdateChannel } from "./bindings/UpdateChannel";
 import type { UpdateProgress } from "./bindings/UpdateProgress";
 import type { UpdateStatus } from "./bindings/UpdateStatus";
 import { CircleCheck, Download, Flask, Info, RotateCw } from "kubai-icons-react/line";
-import { Segmented } from "./ui/Segmented";
+import { SegmentedControl } from "./ui/SegmentedControl";
 import { NOTICE_ORDER, useToast, type ToastOptions } from "./ui/Toast";
 import { SettingsGroup, SettingsRow, StatusPill } from "./ui/SettingsList";
 import { checkUpdate, installUpdate } from "./ipc";
@@ -156,7 +156,7 @@ export function UpdateSection({
               title={t("channel.title")}
               hint={channel === "beta" ? t("channel.betaHint") : t("channel.stableHint")}
             >
-              <Segmented<UpdateChannel>
+              <SegmentedControl<UpdateChannel>
                 label={t("channel.title")}
                 value={channel}
                 onChange={(next) => void changeChannel(next)}

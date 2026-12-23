@@ -1,27 +1,20 @@
 // 图片墙对外的命令（WallHandle）：预览图片大小、作废在途响应、读下一页、全选，以及先移走卡片（#290）。
 import { useImperativeHandle, useLayoutEffect, useRef } from "react";
-import type { Dispatch, MutableRefObject, Ref, RefObject, SetStateAction } from "react";
+import type { MutableRefObject, Ref, RefObject } from "react";
 import { findWallItem, type MasonryWallHandle } from "./core";
 import { pagesOf, withoutPages } from "./imageSets";
+import { replaceCards, type WallStore } from "./wallResults";
 import { focusedWallItemId, removalSuccessors } from "./wallFocus";
 import type { BrowserCard, BrowsePager, WallHandle, WallRemoval } from "./wallShared";
-
-/** 这些格子里叠着、不占格子的页数（#418）。 */
-const stackedIn = (cards: BrowserCard[]) =>
-  cards.reduce((sum, card) => sum + (card.set ? card.set.pages.length - 1 : 0), 0);
 
 export function useWallHandle({
   ref,
   coreRef,
   pager,
-  inflight,
   loadMoreRef,
   canActOnSelection,
-  shownCards,
+  store,
   pendingRemoval,
-  setCards,
-  setTotal,
-  setStacked,
   order,
   onRemoving,
   onPutBack,
@@ -29,14 +22,10 @@ export function useWallHandle({
   ref: Ref<WallHandle> | undefined;
   coreRef: RefObject<MasonryWallHandle | null>;
   pager: BrowsePager;
-  inflight: MutableRefObject<number | null>;
   loadMoreRef: MutableRefObject<() => void>;
   canActOnSelection: () => boolean;
-  shownCards: MutableRefObject<BrowserCard[]>;
+  store: WallStore;
   pendingRemoval: MutableRefObject<Set<string>>;
-  setCards: Dispatch<SetStateAction<BrowserCard[]>>;
-  setTotal: Dispatch<SetStateAction<number | null>>;
-  setStacked: Dispatch<SetStateAction<number>>;
   /** 墙上格子此刻的先后（展开的一摞里的页也在内），即阅读顺序。 */
   order: () => readonly string[];
   onRemoving: MutableRefObject<((removal: WallRemoval) => void) | undefined>;
@@ -81,7 +70,6 @@ export function useWallHandle({
       },
       invalidate() {
         pager.invalidate();
-        inflight.current = null;
       },
       loadMore() {
         loadMoreRef.current();
@@ -98,7 +86,7 @@ export function useWallHandle({
       },
       remove(ids, intent) {
         const removing = new Set(ids);
-        const original = shownCards.current;
+        const original = store.now().cards;
         const rank = new Map(
           original.flatMap((card, index) => pagesOf([card]).map((page) => [page.id, index] as const)),
         );
@@ -110,23 +98,19 @@ export function useWallHandle({
         handOffFocus(original, kept);
         onRemoving.current?.({ ids: batch, intent });
         pager.invalidate();
-        inflight.current = null;
         coreRef.current?.prepareReflow();
-        setCards(kept);
-        setTotal((count) => (count === null ? count : count + kept.length - original.length));
-        setStacked((count) => count + stackedIn(kept) - stackedIn(original));
+        store.update((page) => replaceCards(page, kept));
         return (failedIds) => {
           for (const id of batch) pendingRemoval.current.delete(id);
           const failing = new Set(failedIds);
-          const shown = new Set(pagesOf(shownCards.current).map((card) => card.id));
+          const shown = new Set(pagesOf(store.now().cards).map((card) => card.id));
           const returning = removed.filter((card) => failing.has(card.id) && !shown.has(card.id));
           removed = removed.filter((card) => !returning.includes(card));
           if (!returning.length) return;
           onPutBack.current?.(returning.map((card) => card.id));
           pager.invalidate();
-          inflight.current = null;
           coreRef.current?.prepareReflow();
-          const now = shownCards.current;
+          const now = store.now().cards;
           const restored = new Set(returning.map((card) => card.id));
           const currentCards = new Map(now.map((card) => [card.set?.key ?? card.id, card]));
           const replacements = new Map<string, BrowserCard>();
@@ -162,27 +146,11 @@ export function useWallHandle({
             next.push(replacements.get(card.id) ?? card);
           }
           next.push(...back.slice(i));
-          setCards(next);
-          setTotal((count) => (count === null ? count : count + next.length - now.length));
-          setStacked((count) => count + stackedIn(next) - stackedIn(now));
+          store.update((page) => replaceCards(page, next));
         };
       },
     };
-  }, [
-    order,
-    onRemoving,
-    onPutBack,
-    coreRef,
-    pager,
-    inflight,
-    loadMoreRef,
-    canActOnSelection,
-    shownCards,
-    pendingRemoval,
-    setCards,
-    setTotal,
-    setStacked,
-  ]);
+  }, [order, onRemoving, onPutBack, coreRef, pager, loadMoreRef, canActOnSelection, store, pendingRemoval]);
 
   /** 查看器关上时焦点回到的格子：它已被移走时交给接替它的那一格（#181），没有就照旧。 */
   return {

@@ -8,7 +8,7 @@ import {
   FolderOpen,
   Images,
   Library,
-  X,
+  XSmall,
 } from "kubai-icons-react/line";
 import type { ImportOptions } from "../bindings/ImportOptions";
 import type { ImportOutcome } from "../bindings/ImportOutcome";
@@ -16,7 +16,9 @@ import type { ImportReport } from "../bindings/ImportReport";
 import type { EagleLibraryCandidate } from "../bindings/EagleLibraryCandidate";
 import { describeCommandError } from "../ipc/commandError";
 import type { FinishedImport, RunningImport } from "./ImportBar";
+import { ChoiceGroup } from "../ui/ChoiceGroup";
 import { DialogShell } from "../ui/DialogShell";
+import { Disclosure } from "../ui/Disclosure";
 import { ObjectSummary } from "../ui/ObjectSummary";
 import { ScrollArea } from "../ui/ScrollArea";
 import { WarnIcon } from "../ui/WarnIcon";
@@ -25,6 +27,7 @@ import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
 import { Tip } from "../ui/Tip";
 import { useLingering } from "../ui/useLingering";
+import { EmptyState } from "../ui/EmptyState";
 
 export type ImportPlan = { paths: string[]; options: ImportOptions; eagle: boolean };
 type Begin = (paths: string[], fromEagle?: boolean, options?: ImportOptions, fixed?: SaveDestination) => Promise<void>;
@@ -153,7 +156,7 @@ function RejectedFiles({ items }: { items: ImportReport["items"] }) {
           <span>
             {t("rejected")} <b>{t("amount", { count: items.length })}</b>
           </span>
-          <ChevronRight size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+          <ChevronRight size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
         </button>
       </div>
       <div id={list} className="k-task-more" hidden={!open}>
@@ -222,7 +225,7 @@ export function ImportResultCard({
           onClick={onDismissReport}
           data-kubai-trigger
         >
-          <X size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+          <XSmall size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
         </button>
       </div>
       {owner && <p className="k-task-sub">{i18n.t("importing:ownerLine", { owner })}</p>}
@@ -333,7 +336,8 @@ export function ImportPlanDialog({
       onOpenChange={(open) => {
         if (!open && !preparing) setPlan(null);
       }}
-      className="k-import-dialog"
+      // Eagle 导入有三步（选库、确认、标签），三步同宽。
+      className={plan?.eagle ? "k-import-dialog is-wide" : "k-import-dialog"}
       footer={
         plan ? (
           <>
@@ -357,6 +361,7 @@ export function ImportPlanDialog({
       {plan && (
         <>
           <ObjectSummary
+            compact
             icon={
               plan.eagle ? (
                 <Library size={18} trigger="none" strokeWidth={1.75} />
@@ -366,8 +371,7 @@ export function ImportPlanDialog({
             }
             title={plan.paths.length === 1 ? baseName(plan.paths[0]) : t("paths", { count: plan.paths.length })}
           >
-            <details className="k-task-more">
-              <summary>{t("from")}</summary>
+            <Disclosure label={t("from")} className="k-task-more">
               <ScrollArea className="k-task-more-area">
                 <ul>
                   {plan.paths.map((path) => (
@@ -377,36 +381,20 @@ export function ImportPlanDialog({
                   ))}
                 </ul>
               </ScrollArea>
-            </details>
+            </Disclosure>
           </ObjectSummary>
           {picker}
           {plan.eagle && (
             <fieldset className="k-fieldset" disabled={preparing || !!running}>
               <legend className="k-section-label">{t("deleted")}</legend>
-              <div className="k-radio-cards is-detailed">
-                {(
-                  [
-                    ["skipDeleted", t("skipDeleted"), t("skipDeletedHint")],
-                    ["allowThisImport", t("allowThisImport"), t("allowThisImportHint")],
-                  ] as const
-                ).map(([value, title, desc]) => (
-                  <label
-                    key={value}
-                    className={`k-radio-card${plan.options.eagleDeletedContent === value ? " is-on" : ""}`}
-                  >
-                    <input
-                      type="radio"
-                      name="eagle-deleted-content"
-                      checked={plan.options.eagleDeletedContent === value}
-                      onChange={() => setPlan({ ...plan, options: { eagleDeletedContent: value } })}
-                    />
-                    <span>
-                      <span className="k-radio-title">{title}</span>
-                      <span className="k-radio-desc">{desc}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
+              <ChoiceGroup
+                value={plan.options.eagleDeletedContent}
+                options={[
+                  { value: "skipDeleted", title: t("skipDeleted"), description: t("skipDeletedHint") },
+                  { value: "allowThisImport", title: t("allowThisImport"), description: t("allowThisImportHint") },
+                ]}
+                onChange={(eagleDeletedContent) => setPlan({ ...plan, options: { eagleDeletedContent } })}
+              />
             </fieldset>
           )}
         </>
@@ -440,7 +428,7 @@ export function EagleLibrariesDialog({
       onOpenChange={(open) => {
         if (!open) setEagleLibraries(null);
       }}
-      className="k-import-dialog"
+      className="k-import-dialog is-wide"
       footer={
         eagleLibraries ? (
           <>
@@ -467,7 +455,7 @@ export function EagleLibrariesDialog({
     >
       {eagleLibraries &&
         (eagleLibraries.length ? (
-          <ul className="k-list eagle-libraries k-text-dividers" aria-label={t("found")}>
+          <ul className="k-list k-tray" aria-label={t("found")}>
             {eagleLibraries.map((candidate) => (
               <li key={candidate.path} className="k-list-row">
                 <span className="k-list-icon" aria-hidden="true">
@@ -501,9 +489,7 @@ export function EagleLibrariesDialog({
             ))}
           </ul>
         ) : (
-          <p className="k-description is-spaced" role="status">
-            {t("none")}
-          </p>
+          <EmptyState size="list" role="status" title={t("none")} />
         ))}
     </DialogShell>
   );

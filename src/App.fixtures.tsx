@@ -22,7 +22,7 @@ import type { LibraryRegistration } from "./bindings/LibraryRegistration";
 import type { WorkspaceDirectories } from "./bindings/WorkspaceDirectories";
 import type { WorkspacePage } from "./bindings/WorkspacePage";
 import type { WorkspaceStatus } from "./bindings/WorkspaceStatus";
-import { chooseValue } from "./test/select";
+import { pickValue } from "./test/picker";
 import { fakeBackend, type Args, type FakeBackend, type Replies } from "./test/backend";
 import { wallPage as toWallPage } from "./test/workspacePage";
 
@@ -416,9 +416,14 @@ export const importAction = (name: "导入文件…" | "导入文件夹…" | "�
 export const chooseDestination = async () => {
   // 收起的导入面板也保留保存位置选择（hidden）；拖放提示显示的就是它。
   const selector = screen.queryByRole("combobox", { name: "放到图库", hidden: true });
-  if (selector && !selector.dataset.value && !selector.hasAttribute("disabled")) await chooseValue(selector, "L1");
+  if (selector && !selector.dataset.value && !selector.hasAttribute("disabled")) await pickValue(selector, "L1");
 };
 /** 侧栏标题行“图库 ＋”的菜单（方案 D，#113）：打开 / 新建 / 管理，没有图库切换。 */
+/** 图片大小的滑条；平时收成圆钮，先移上去展开。 */
+export const densitySlider = () => {
+  fireEvent.mouseEnter(screen.getByRole("group", { name: "图片大小" }));
+  return screen.getByRole<HTMLInputElement>("slider", { name: "图片大小" });
+};
 export const libraryMenu = () => screen.findByRole("button", { name: "打开、新建或管理图库" });
 export async function libraryAction(name: RegExp) {
   fireEvent.click(await libraryMenu());

@@ -3,7 +3,7 @@ import { Gauge, Palette, RotateCcw } from "kubai-icons-react/line";
 import type { TagDisplay } from "../bindings/TagDisplay";
 import type { TagStyle } from "../bindings/TagStyle";
 import { DEFAULT_TAG_DISPLAY, thresholdProblem } from "../tags/tagConfidence";
-import { Segmented } from "../ui/Segmented";
+import { SegmentedControl } from "../ui/SegmentedControl";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
 import { useTranslation } from "react-i18next";
 
@@ -55,7 +55,7 @@ export function TagDisplaySettings({
         title={t("style")}
         hint={t("styleHint")}
       >
-        <Segmented<TagStyle>
+        <SegmentedControl<TagStyle>
           label={t("style")}
           value={display.style}
           onChange={(style) => onChange({ style })}

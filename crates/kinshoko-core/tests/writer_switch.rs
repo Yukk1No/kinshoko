@@ -205,34 +205,34 @@ fn organizing_a_library_whose_import_is_finishing_waits_then_runs_once() {
     assert_eq!(wait.notice.finishing, ["私人收藏"], "轻提示说出在收尾的库");
     assert_eq!(device.lock().unwrap().current().unwrap().info().id, a.id);
 
+    let (waiting, told) = std::sync::mpsc::channel();
     let worker = {
         let device = device.clone();
         let b = b.id.clone();
         std::thread::spawn(move || {
-            let mut waits = 0;
             let library = loop {
                 let access = device.lock().unwrap().organize(&b).unwrap();
                 match access {
                     WriterAccess::Ready { library, .. } => break library,
                     WriterAccess::Waiting(wait) => {
-                        waits += 1;
+                        let _ = waiting.send(());
                         wait.wait(Duration::from_secs(5));
                     }
                 }
             };
             library.create_folder("等待后执行", None).unwrap();
-            (library, waits)
+            library
         })
     };
-    std::thread::sleep(Duration::from_millis(100));
+    told.recv_timeout(Duration::from_secs(10))
+        .expect("收尾结束前一直等待");
     device
         .lock()
         .unwrap()
         .complete_import_publication(&b.id, &task, None)
         .unwrap();
-    let (library, waits) = worker.join().unwrap();
+    let library = worker.join().unwrap();
 
-    assert!(waits >= 1, "收尾结束前一直等待");
     assert_eq!(library.info().id, b.id);
     assert_eq!(
         folder_names(&library),
@@ -487,7 +487,7 @@ fn waiting_for_a_finishing_import_gives_up_after_the_limit() {
     .err()
     .expect("收尾不结束时应放弃");
     assert!(started.elapsed() < Duration::from_secs(5));
-    assert_eq!(hints.len(), 1, "轻提示只给一次");
+    assert!(hints.len() <= 1, "轻提示最多一次：{hints:?}");
     match &error {
         WriterWaitError::TimedOut(notice) => assert_eq!(notice.finishing, ["私人收藏"]),
         WriterWaitError::Request(error) => panic!("不应是请求错误：{error}"),
@@ -495,12 +495,25 @@ fn waiting_for_a_finishing_import_gives_up_after_the_limit() {
     assert!(error.to_string().contains("「私人收藏」"), "{error}");
     assert!(error.to_string().contains("没有执行"), "{error}");
 
+    // 重新请求了几次才等到收尾结束：轻提示只给一次。
+    let (mut asked, mut hints) = (0, 0);
+    wait_for_writer(
+        || {
+            asked += 1;
+            let mut device = device.lock().unwrap();
+            if asked == 4 {
+                device.complete_import_publication(&b.id, &task, None)?;
+            }
+            device.organize(&b.id)
+        },
+        |_| hints += 1,
+        Duration::from_millis(1),
+        Duration::from_secs(3600),
+    )
+    .unwrap_or_else(|error| panic!("{error}"));
+    assert_eq!((asked, hints), (4, 1));
+
     // 收尾结束后同一个请求立即完成，不提示。
-    device
-        .lock()
-        .unwrap()
-        .complete_import_publication(&b.id, &task, None)
-        .unwrap();
     let mut later = 0;
     let library = wait_for_writer(
         || device.lock().unwrap().organize(&b.id),

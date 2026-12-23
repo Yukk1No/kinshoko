@@ -47,6 +47,15 @@ pub struct Pacer {
     queue: Mutex<Queue>,
 }
 
+/// 问一次轮不轮得到的回答。
+#[derive(Debug, PartialEq, Eq)]
+enum Turn {
+    /// 可以发，已记作最近一次请求。
+    Go,
+    /// 还不行：离间隔满还差这么久；为零时是在让着手动请求。
+    Later(Duration),
+}
+
 /// 手动请求离开等待（发出或取消）时减掉排队数。
 struct Waiting<'a>(&'a Mutex<Queue>);
 
@@ -78,32 +87,54 @@ impl Pacer {
     pub fn wait(&self, priority: Priority, cancel: &AtomicBool) -> bool {
         let deadline =
             (priority == Priority::Profile).then(|| Instant::now() + Duration::from_secs(12));
-        let _waiting = (priority == Priority::Foreground).then(|| {
-            self.lock().foreground_waiting += 1;
-            Waiting(&self.queue)
-        });
+        let _waiting = (priority == Priority::Foreground).then(|| self.queue_up());
         loop {
             if cancel.load(Ordering::SeqCst) || deadline.is_some_and(|at| Instant::now() >= at) {
                 return false;
             }
-            let pause = {
-                let mut queue = self.lock();
-                let now = Instant::now();
-                let gap = if priority == Priority::Foreground {
-                    self.foreground_gap
-                } else {
-                    self.gap
-                };
-                let ready = queue.last.map_or(now, |last| last + gap);
-                let yielding = priority != Priority::Foreground && queue.foreground_waiting > 0;
-                if now >= ready && !yielding {
-                    queue.last = Some(now);
-                    return true;
+            match self.turn(priority, Instant::now) {
+                Turn::Go => return true,
+                Turn::Later(left) => {
+                    std::thread::sleep(left.clamp(Duration::from_millis(1), POLL));
                 }
-                ready.saturating_duration_since(now).min(POLL)
-            };
-            std::thread::sleep(pause.max(Duration::from_millis(1)));
+            }
         }
+    }
+
+    /// 手动请求开始排队，放下返回值即离开。
+    fn queue_up(&self) -> Waiting<'_> {
+        self.lock().foreground_waiting += 1;
+        Waiting(&self.queue)
+    }
+
+    /// 看一眼现在轮不轮得到；轮到时记下这次请求。`now` 在拿到队列之后才读：等锁的工夫也算进间隔。
+    fn turn(&self, priority: Priority, now: impl FnOnce() -> Instant) -> Turn {
+        let mut queue = self.lock();
+        let now = now();
+        let gap = if priority == Priority::Foreground {
+            self.foreground_gap
+        } else {
+            self.gap
+        };
+        let ready = queue.last.map_or(now, |last| last + gap);
+        let yielding = priority != Priority::Foreground && queue.foreground_waiting > 0;
+        if now >= ready && !yielding {
+            queue.last = Some(now);
+            return Turn::Go;
+        }
+        Turn::Later(ready.saturating_duration_since(now))
+    }
+
+    /// 有几个手动请求在等。
+    #[cfg(test)]
+    pub(crate) fn foreground_waiting(&self) -> usize {
+        self.lock().foreground_waiting
+    }
+
+    /// 当作离上一个请求已经够久：测试不必真的等满间隔。
+    #[cfg(test)]
+    pub(crate) fn pass_gap(&self) {
+        self.lock().last = None;
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, Queue> {
@@ -192,39 +223,49 @@ impl Pacers {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
 
+    const fn ms(ms: u64) -> Duration {
+        Duration::from_millis(ms)
+    }
+
+    /// 间隔按给定的时刻算，不真的等；只有 [`Pacer::wait`] 自己的循环用真实时间，且只查下限。
     #[test]
     fn requests_are_spaced_by_the_gap() {
-        let pacer = Pacer::new(Duration::from_millis(80));
+        let pacer = Pacer::new(ms(80));
+        let start = Instant::now();
+        let turn = |at| pacer.turn(Priority::Background, || start + at);
+        assert_eq!(turn(ms(0)), Turn::Go, "第一个不用等");
+        assert_eq!(turn(ms(0)), Turn::Later(ms(80)));
+        assert_eq!(turn(ms(79)), Turn::Later(ms(1)));
+        assert_eq!(turn(ms(80)), Turn::Go);
+        assert_eq!(turn(ms(100)), Turn::Later(ms(60)), "从上一个请求起算");
+    }
+
+    #[test]
+    fn waiting_lasts_at_least_the_gap() {
+        let pacer = Pacer::new(ms(20));
         let cancel = AtomicBool::new(false);
         let start = Instant::now();
         assert!(pacer.wait(Priority::Background, &cancel));
-        assert!(start.elapsed() < Duration::from_millis(40));
         assert!(pacer.wait(Priority::Background, &cancel));
-        assert!(start.elapsed() >= Duration::from_millis(80));
+        assert!(start.elapsed() >= ms(20));
     }
 
     #[test]
     fn requests_the_artist_makes_only_wait_the_short_gap() {
-        let pacer =
-            Pacer::new(Duration::from_millis(400)).foreground_gap(Duration::from_millis(80));
-        let cancel = AtomicBool::new(false);
+        let pacer = Pacer::new(ms(400)).foreground_gap(ms(80));
         let start = Instant::now();
-        assert!(pacer.wait(Priority::Background, &cancel));
+        let turn = |priority, at| pacer.turn(priority, || start + at);
+        assert_eq!(turn(Priority::Background, ms(0)), Turn::Go);
         // 画师点的请求只隔短的一段，不论上一个是谁发的。
-        assert!(pacer.wait(Priority::Foreground, &cancel));
-        assert!(pacer.wait(Priority::Foreground, &cancel));
-        let clicked = start.elapsed();
-        assert!(clicked >= Duration::from_millis(160), "{clicked:?}");
-        assert!(clicked < Duration::from_millis(400), "{clicked:?}");
-        // 后台检查仍从上一个请求起隔满长的一段。
-        assert!(pacer.wait(Priority::Background, &cancel));
-        assert!(start.elapsed() >= clicked + Duration::from_millis(400));
-        // 后台读画师资料也一样。
-        let profile = Instant::now();
-        assert!(pacer.wait(Priority::Profile, &cancel));
-        assert!(profile.elapsed() >= Duration::from_millis(350));
+        assert_eq!(turn(Priority::Foreground, ms(79)), Turn::Later(ms(1)));
+        assert_eq!(turn(Priority::Foreground, ms(80)), Turn::Go);
+        assert_eq!(turn(Priority::Foreground, ms(160)), Turn::Go);
+        // 后台检查仍从上一个请求起隔满长的一段，后台读画师资料也一样。
+        for (priority, last) in [(Priority::Background, 160), (Priority::Profile, 560)] {
+            assert_eq!(turn(priority, ms(last + 399)), Turn::Later(ms(1)));
+            assert_eq!(turn(priority, ms(last + 400)), Turn::Go);
+        }
     }
 
     #[test]
@@ -240,27 +281,20 @@ mod tests {
 
     #[test]
     fn foreground_requests_go_before_waiting_background_ones() {
-        let pacer = Arc::new(Pacer::new(Duration::from_millis(150)));
-        let cancel = Arc::new(AtomicBool::new(false));
-        assert!(pacer.wait(Priority::Background, &cancel));
-        let order = Arc::new(Mutex::new(Vec::new()));
-        let spawn = |priority, delay| {
-            let (pacer, cancel, order) = (pacer.clone(), cancel.clone(), order.clone());
-            std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_millis(delay));
-                assert!(pacer.wait(priority, &cancel));
-                order.lock().unwrap().push(priority);
-            })
-        };
+        let pacer = Pacer::new(ms(150));
+        let start = Instant::now();
+        let turn = |priority, at| pacer.turn(priority, || start + at);
+        assert_eq!(turn(Priority::Background, ms(0)), Turn::Go);
         // 后台请求先开始等，手动请求晚一点来，仍然先发。
-        let background = spawn(Priority::Background, 0);
-        let foreground = spawn(Priority::Foreground, 40);
-        background.join().unwrap();
-        foreground.join().unwrap();
-        assert_eq!(
-            *order.lock().unwrap(),
-            [Priority::Foreground, Priority::Background]
-        );
+        assert_eq!(turn(Priority::Background, ms(10)), Turn::Later(ms(140)));
+        let waiting = pacer.queue_up();
+        for background in [Priority::Background, Priority::Profile] {
+            assert_eq!(turn(background, ms(150)), Turn::Later(ms(0)), "让着");
+        }
+        assert_eq!(turn(Priority::Foreground, ms(150)), Turn::Go);
+        drop(waiting);
+        assert_eq!(turn(Priority::Background, ms(299)), Turn::Later(ms(1)));
+        assert_eq!(turn(Priority::Background, ms(300)), Turn::Go);
     }
 
     #[test]

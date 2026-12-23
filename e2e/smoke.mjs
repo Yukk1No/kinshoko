@@ -257,13 +257,13 @@ try {
   await session.pick(source);
   await session.click(await session.find("//button[@aria-label='导入']"));
   await session.click(await session.waitFor("文件夹菜单项", "//*[@role='menuitem' and normalize-space()='文件夹']"));
-  // 保存位置是设计系统的 Select（不是原生 select）：点开“放到图库”，等新建的图库可选后点它；文件夹默认“未归类”。
+  // 保存位置是选择浮层（src/ui/PickerField.tsx）：点开“放到图库”，等新建的图库可选后点它；文件夹默认“未归类”。
   const target = "//*[contains(@class,'k-import-dialog')]//*[@role='combobox' and @aria-label='放到图库']";
   await session.click(await session.waitFor("保存目标选择", target));
   await session.click(
     await session.waitFor(
       "保存目标资料库已加载",
-      `//*[contains(@class,'k-select-popup') and @data-open]//*[@role='option' and @data-value='${created.id}' and not(@data-disabled)]`,
+      `//*[contains(@class,'k-picker')]//*[@role='option' and @data-value='${created.id}' and not(@aria-disabled)]`,
     ),
   );
   await until("保存目标已选好", () =>

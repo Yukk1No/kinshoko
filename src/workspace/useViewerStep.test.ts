@@ -1,5 +1,5 @@
 import { act, renderHook } from "@testing-library/react";
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { workspaceCard } from "../test/workspacePage";
 import type { BrowserCard, WallHandle } from "../wall/Wall";
 import { useViewerStep } from "./useViewerStep";
@@ -82,4 +82,38 @@ it("一摞里只有这次浏览能显示的页：被查找或安全模式藏起�
   act(() => result.current.step(1));
   expect(setViewing).toHaveBeenCalledWith(expect.objectContaining({ id: "a2" }));
   expect(result.current.loaded).toBe(4);
+});
+
+describe("正在看的图被移走，后面的图还没读到", () => {
+  function deleteLast(resultCount: number) {
+    const setViewing = vi.fn();
+    const loadMore = vi.fn();
+    const wall = { current: { loadMore } as unknown as WallHandle };
+    const hook = renderHook(
+      ({ cards, count }) =>
+        useViewerStep({ viewing: page("b"), setViewing, loadedCards: cards, resultCount: count, wall }),
+      { initialProps: { cards: [page("a"), page("b")], count: resultCount } },
+    );
+    let more = false;
+    act(() => {
+      more = hook.result.current.step(1);
+    });
+    expect(more).toBe(true);
+    hook.rerender({ cards: [page("a")], count: resultCount - 1 });
+    return { ...hook, setViewing, loadMore };
+  }
+
+  it("接着等，再读一次下一页，读到后换过去", () => {
+    const { rerender, setViewing, loadMore } = deleteLast(4);
+    expect(setViewing).not.toHaveBeenCalled();
+    expect(loadMore).toHaveBeenCalledTimes(2);
+    rerender({ cards: [page("a"), page("c"), page("d")], count: 3 });
+    expect(setViewing).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "c" }));
+  });
+
+  it("重读后才知道后面没有图：换到上一张", () => {
+    const { rerender, setViewing } = deleteLast(4);
+    rerender({ cards: [page("a")], count: 1 });
+    expect(setViewing).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "a" }));
+  });
 });

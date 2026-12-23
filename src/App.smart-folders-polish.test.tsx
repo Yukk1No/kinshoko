@@ -1,4 +1,4 @@
-// 智能文件夹的手感打磨（Item #176 PR 1/2）：名字框的焦点与图标、行上悬停看条件、拖图划过变淡、存好后的焦点不画环。
+// 智能文件夹的手感打磨（Item #176 PR 1/2）：名字框的图标、行上悬停看条件、拖图划过变淡、存好后的焦点不画环。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
@@ -6,7 +6,9 @@ import { App } from "./App";
 import { lastQuery } from "./App.folder-directory.fixtures";
 import {
   boxConditions,
+  dialogParts,
   openL1,
+  saveAsDialog,
   smartApp,
   smartFolder,
   smartFolders,
@@ -34,60 +36,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-/** 查找框里打一个词，点张数，点菜单里的“存为智能文件夹”。 */
-async function chooseSaveAs(fake: ReturnType<typeof smartApp>) {
-  await type("手");
-  await waitFor(() => expect(boxConditions(fake)).toHaveLength(1));
-  fireEvent.click(await screen.findByRole("button", { name: "存为智能文件夹" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "存为智能文件夹" }));
-}
-
-describe("存为智能文件夹的名字框", () => {
-  it("点完菜单项名字框马上拿到焦点，菜单收起也不抢走：手快打的第一个字进名字框，不进查找框", async () => {
-    const fake = smartApp();
-    render(<App />);
-    await openL1();
-    await chooseSaveAs(fake);
-    // 不等菜单收起：画师点完就打字。
-    const typing = document.activeElement as HTMLElement;
-    expect(typing.getAttribute("aria-label")).toBe("智能文件夹名称");
-    fireEvent.change(typing, { target: { value: "侧脸" } });
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    expect(document.activeElement).toBe(typing);
-    fireEvent.keyDown(typing, { key: "Enter" });
-    await waitFor(() => expect(fake.calls("create_smart_folder").at(-1)?.args).toMatchObject({ name: "侧脸" }));
-    expect((screen.getByRole("combobox", { name: "查找参考图" }) as HTMLInputElement).value).toBe("");
-  });
-
-  it("从图库列表里挑：名字框拿到焦点，菜单收起后也不交回张数", async () => {
-    const fake = smartApp();
-    render(<App />);
-    await screen.findAllByRole("button", { name: "甲库（2 张）" });
-    await type("手");
-    await waitFor(() => expect(boxConditions(fake)).toHaveLength(1));
-    fireEvent.click(await screen.findByRole("button", { name: "存为智能文件夹" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "存为智能文件夹" }));
-    fireEvent.click((await screen.findAllByRole("menuitem", { name: "甲库" }))[1] as HTMLElement);
-    const typing = await waitFor(() => {
-      expect(document.activeElement?.getAttribute("aria-label")).toBe("智能文件夹名称");
-      return document.activeElement as HTMLElement;
-    });
-    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
-    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    expect(document.activeElement).toBe(typing);
-  });
-
-  it("名字框左边留着智能文件夹的图标，和一行同一种排法", async () => {
-    const fake = smartApp();
-    render(<App />);
-    await openL1();
-    await chooseSaveAs(fake);
-    const field = await screen.findByRole("textbox", { name: "智能文件夹名称" });
-    const row = field.closest(".sidebar-name") as HTMLElement;
-    expect(row.querySelector(".k-row-icon .kubai-icon-folder-search")).not.toBeNull();
-  });
-
+describe("侧栏的名字框", () => {
   it("新建文件夹与改名的名字框也带这一行的图标", async () => {
     smartApp();
     render(<App />);
@@ -154,11 +103,11 @@ describe("侧栏的智能文件夹行", () => {
     const fake = smartApp();
     render(<App />);
     await openL1();
-    await chooseSaveAs(fake);
-    const field = await screen.findByRole("textbox", { name: "智能文件夹名称" });
+    const { name, confirm } = dialogParts(await saveAsDialog(fake));
+    await waitFor(() => expect(confirm.disabled).toBe(false));
     fake.setFolders([...smartFolders, smartFolder("SF9", "手部", null, 2, textQuery("手"))]);
-    fireEvent.change(field, { target: { value: "手部" } });
-    fireEvent.keyDown(field, { key: "Enter" });
+    fireEvent.change(name, { target: { value: "手部" } });
+    fireEvent.keyDown(name, { key: "Enter" });
     const row = await smartRow("手部");
     await waitFor(() => expect(document.activeElement).toBe(row));
     await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ kind: "smartFolder", id: "SF9" }));

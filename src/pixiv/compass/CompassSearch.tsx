@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { Search as SearchIcon, X } from "kubai-icons-react/line";
+import { Search as SearchIcon, XSmall } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { escapeKey } from "../../keymap/escape";
 import { keymapRegistry } from "../../keymap/registry";
@@ -227,7 +227,7 @@ export function CompassSearch({
           data-kubai-trigger=""
           onClick={search.onClose}
         >
-          <X size={14} strokeWidth={1.75} trigger="parent" />
+          <XSmall size={14} strokeWidth={1.75} trigger="parent" />
         </button>
       </motion.div>
     </div>

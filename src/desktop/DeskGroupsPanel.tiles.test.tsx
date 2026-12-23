@@ -250,7 +250,7 @@ const pressed = async (name: string) => {
 const focused = () => document.activeElement?.getAttribute("aria-label");
 
 describe("参考组面板：钉出已关闭的一张", () => {
-  it("凹槽展开时：焦点到凹槽里的下一张；最后一张钉出、凹槽消失时到钉着那区的同一张", async () => {
+  it("已关闭那一区展开时：焦点到已关闭的下一张；最后一张钉出、这一区消失时到钉着那区的同一张", async () => {
     members = [member("m1"), member("m2", { pinned: false }), member("m3", { pinned: false })];
     await show(lists({ favorites: [hair] }));
     await pressed("钉住 第 2 张（主库）");
@@ -268,7 +268,7 @@ describe("参考组面板：钉出已关闭的一张", () => {
     expect(focused()).toBe("提到最前 第 3 张（主库）");
   });
 
-  it("没收藏的组全部已关闭：钉出第一张后凹槽折起，焦点到钉出的那张，不掉到页面上", async () => {
+  it("没收藏的组全部已关闭：钉出第一张后已关闭那一区折起，焦点到钉出的那张，不掉到页面上", async () => {
     members = [member("m1", { pinned: false }), member("m2", { pinned: false })];
     await show(lists({ recent: [hair] }));
     await pressed("钉住 第 1 张（主库）");

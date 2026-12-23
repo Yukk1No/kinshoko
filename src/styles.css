@@ -25,6 +25,7 @@
 @import "./ui/row.css" layer(ui);
 @import "./ui/text-select.css" layer(ui);
 @import "./ui/scroll-area.css" layer(ui);
+@import "./ui/paper-controls.css" layer(ui);
 
 /* layout：主窗口框架、顶栏、侧栏与覆盖整窗的启动画面。 */
 @import "./shell/rail.css" layer(layout);
@@ -52,6 +53,7 @@
 @import "./library/import.css" layer(feature);
 @import "./library/legacy-name-migration.css" layer(feature);
 @import "./library/smart-folders.css" layer(feature);
+@import "./library/smart-folder-dialog.css" layer(feature);
 @import "./wall/wall-floats.css" layer(feature);
 @import "./shell/inspector.css" layer(feature);
 @import "./shell/welcome.css" layer(feature);

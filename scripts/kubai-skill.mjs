@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 
 export const REPO = "https://github.com/kubai087/kubai-icons";
 // 与 package.json 里 kubai-icons-react 的版本同一天发布的提交；升级包时一起换。
-export const COMMIT = "987587493594827d16df1ac1e555e3b5c7919d16";
+export const COMMIT = "d7975362dd125296bb48b790b4165149510cf864";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 

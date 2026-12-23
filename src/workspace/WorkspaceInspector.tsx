@@ -46,6 +46,7 @@ export function WorkspaceInspector({
   folderJump,
   tagSearch,
   wallActions,
+  onPickGroup,
   ...props
 }: PanelProps & {
   hidden: boolean;
@@ -54,6 +55,7 @@ export function WorkspaceInspector({
   folderJump: FolderJump;
   tagSearch: TagSearch;
   wallActions: InspectorActions["wall"];
+  onPickGroup: InspectorActions["onPickGroup"];
 }) {
   // 切到订阅时卸载正在看的详情，草稿随仍挂载的图库工作区保留。
   const [drafts] = useState(createInspectorNoteDrafts);
@@ -71,7 +73,7 @@ export function WorkspaceInspector({
     : null;
   useArtistReturnTarget(origin);
   if (hidden) return null;
-  const actions = card ? { card, viewing: viewerId !== undefined, wall: wallActions } : null;
+  const actions = card ? { card, viewing: viewerId !== undefined, wall: wallActions, onPickGroup } : null;
   return (
     <FolderJumpContext value={folderJump}>
       <TagSearchContext value={tagSearch}>

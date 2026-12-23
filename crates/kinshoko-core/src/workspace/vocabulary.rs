@@ -9,6 +9,7 @@ mod count;
 mod dense;
 pub(super) use count::merged_tags;
 use count::{Lens, Source, aggregate_by_sets, local_counts, presence};
+pub(super) use count::{library_shared_counts, shared_ids};
 
 /// 一个资料库里各统一标签对应的本库标签，按映射顺序；每次展开条件树建一次，不再逐个标签扫全部映射。
 struct LocalIds<'a> {

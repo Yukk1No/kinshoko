@@ -4,7 +4,9 @@ import type { PackageProgress } from "../bindings/PackageProgress";
 import type { RegisteredLibrary } from "../bindings/RegisteredLibrary";
 import { cancelLibraryMove, errorText, isErrorCode, moveLibrary, pickFolder } from "../ipc";
 import { formatBytes } from "../i18n/format";
+import { PathText } from "../ui/PathText";
 import { DialogShell } from "../ui/DialogShell";
+import { ObjectSummary } from "../ui/ObjectSummary";
 import { MaintenanceError } from "./MaintenanceError";
 import { libraryFolderPreview, NewLibraryFields } from "./CreateLibrary";
 
@@ -76,10 +78,7 @@ export function MoveLibrary({
             <span className="k-section-label" id={originalId}>
               {t("original")}
             </span>
-            <div className="library-identity">
-              <span className="k-list-title">{library.name}</span>
-              <span className="k-list-desc">{library.root}</span>
-            </div>
+            <ObjectSummary compact title={library.name} facts={<PathText path={library.root} />} />
           </div>
           {target}
         </div>

@@ -1,5 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Folder, Library } from "kubai-icons-react/line";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
 import type { SaveDestination } from "../bindings/SaveDestination";
@@ -18,11 +17,10 @@ import {
   useSaveMemory,
   useWorkspaceDirectories,
 } from "./workspaceDirectoriesMirror";
-import { libraryPathHint } from "./library-path";
 import { DialogShell } from "../ui/DialogShell";
-import { Select } from "../ui/Select";
 import { errorText } from "../ipc/commandError";
-import { Tip } from "../ui/Tip";
+import { SaveFolderField } from "./SaveFolderField";
+import { SaveLibraryField } from "./SaveLibraryField";
 
 type SaveContext = {
   providers: WorkspaceDirectory[];
@@ -56,6 +54,23 @@ const Context = createContext<SaveContext>({
 });
 export const useSaveDestination = () => useContext(Context);
 
+/** 记住一个入口亲手选的：写进后端后同步到共享的记忆。 */
+const remember =
+  <Key extends keyof SaveMemory>(key: Key, write: (value: NonNullable<SaveMemory[Key]>) => Promise<unknown>) =>
+  (value: NonNullable<SaveMemory[Key]>) => {
+    // 忽略失败：写不进时只是下次不记得，不打扰这次保存。
+    void write(value).then(
+      () => acceptSaveMemoryUpdate((memory) => ({ ...memory, [key]: value })),
+      () => {},
+    );
+  };
+const REMEMBER = {
+  rememberImport: remember("importDestination", (value) => rememberImportDestination(value)),
+  rememberPixiv: remember("pixivDestination", (value) => rememberPixivDestination(value)),
+  rememberSubscription: remember("subscriptionDestination", (value) => rememberSubscriptionDestination(value)),
+  rememberNewLibraryParent: remember("newLibraryParent", (parent) => rememberNewLibraryParent(parent)),
+};
+
 export function SaveDestinationProvider({
   safe,
   enabled = true,
@@ -73,46 +88,15 @@ export function SaveDestinationProvider({
   const problem = directories.error ? errorText(directories.error) : null;
   const ready = directories.value !== null && !directories.error;
   const memory = useSaveMemory(enabled).value ?? NOTHING_REMEMBERED;
-  const rememberImport = useCallback((importDestination: SaveDestination) => {
-    // 忽略失败：写不进时只是下次不记得，不打扰这次保存。
-    void rememberImportDestination(importDestination).then(
-      () => acceptSaveMemoryUpdate((value) => ({ ...value, importDestination })),
-      () => {},
-    );
-  }, []);
-  const rememberPixiv = useCallback((pixivDestination: SaveDestination) => {
-    // 忽略失败：写不进时只是下次不记得，不打扰这次保存。
-    void rememberPixivDestination(pixivDestination).then(
-      () => acceptSaveMemoryUpdate((value) => ({ ...value, pixivDestination })),
-      () => {},
-    );
-  }, []);
-  const rememberSubscription = useCallback((subscriptionDestination: SaveDestination) => {
-    // 忽略失败：写不进时只是下次不记得。
-    void rememberSubscriptionDestination(subscriptionDestination).then(
-      () => acceptSaveMemoryUpdate((value) => ({ ...value, subscriptionDestination })),
-      () => {},
-    );
-  }, []);
-  const rememberParent = useCallback((newLibraryParent: string) => {
-    // 忽略失败：写不进时只是下次不记得，不打扰这次保存。
-    void rememberNewLibraryParent(newLibraryParent).then(
-      () => acceptSaveMemoryUpdate((value) => ({ ...value, newLibraryParent })),
-      () => {},
-    );
-  }, []);
   const contextValue = useMemo(
     () => ({
       providers,
       problem,
       ready,
       memory,
-      rememberImport,
-      rememberPixiv,
-      rememberSubscription,
-      rememberNewLibraryParent: rememberParent,
+      ...REMEMBER,
     }),
-    [providers, problem, ready, memory, rememberImport, rememberPixiv, rememberSubscription, rememberParent],
+    [providers, problem, ready, memory],
   );
   return <Context value={contextValue}>{children}</Context>;
 }
@@ -145,7 +129,8 @@ export function destinationAvailable(value: SaveDestination | null, providers: W
 }
 
 /**
- * 保存位置（#98）：并排两个选择——图库与文件夹；写入从不改变浏览范围。
+ * 保存位置（#98）：导入、收藏截图、订阅收进与参考组包共用。并排两个选择——图库与文件夹；写入从不改变浏览范围。
+ * 去处就是这两个字段写的，下面不再复述一遍。
  * 两个选择的读屏名称就是可见标签（`putInLibrary` 时为“放到图库”，否则“图库”，以及“文件夹”）。
  */
 export function SaveDestinationPicker({
@@ -163,59 +148,32 @@ export function SaveDestinationPicker({
   const libraryLabel = t(putInLibrary ? "putInLibrary" : "library");
   const { providers, problem, ready } = useSaveDestination();
   const provider = providers.find((p) => p.registration.library.id === value?.libraryId);
-  const paths = providers.map((p) => p.registration.library.root);
   const folders = folderChoices(provider?.sidebar?.folders ?? []);
   return (
-    <fieldset className="save-destination k-destination" disabled={disabled}>
+    <fieldset className="k-destination" disabled={disabled}>
       <legend className="sr-only">{t("legend")}</legend>
       <div className="k-destination-grid">
         <div className="k-field">
           <span className="k-section-label">{libraryLabel}</span>
-          <Select
+          <SaveLibraryField
             label={libraryLabel}
-            icon={<Library size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
+            libraryId={value?.libraryId ?? null}
+            providers={providers}
             disabled={disabled}
-            value={value?.libraryId ?? ""}
-            onChange={(id) => onChange(id ? { libraryId: id, folderId: null } : null)}
-            options={[
-              { value: "", label: t("chooseLibrary") },
-              ...(value && !provider ? [{ value: value.libraryId, label: t("libraryClosed"), disabled: true }] : []),
-              ...providers.map((p) => ({
-                value: p.registration.library.id,
-                disabled: !!p.registration.unavailable || !p.sidebar,
-                label: t(p.registration.unavailable ? "libraryOptionOffline" : "libraryOption", {
-                  name: p.registration.library.name,
-                  path: libraryPathHint(p.registration.library.root, paths),
-                }),
-              })),
-            ]}
+            onChange={(libraryId) => onChange({ libraryId, folderId: null })}
           />
         </div>
         <div className="k-field">
           <span className="k-section-label">{t("folder")}</span>
-          <Select
-            label={t("folder")}
-            icon={<Folder size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
-            value={value?.folderId ?? ""}
+          <SaveFolderField
+            folderId={value?.folderId ?? null}
+            folders={provider?.sidebar?.folders ?? []}
+            paths={folders}
             disabled={disabled || !provider || !!provider.registration.unavailable}
-            onChange={(id) => value && onChange({ ...value, folderId: id || null })}
-            options={[
-              { value: "", label: t("unassigned") },
-              ...(value?.folderId && !folders.some((f) => f.id === value.folderId)
-                ? [{ value: value.folderId, label: t("folderGone"), disabled: true }]
-                : []),
-              ...folders.map((folder) => ({ value: folder.id, label: folder.path })),
-            ]}
+            onChange={(folderId) => value && onChange({ ...value, folderId })}
           />
         </div>
       </div>
-      {value && (
-        <Tip label={provider?.registration.library.root} align="start">
-          <p className="save-final-position k-description is-spaced">
-            {t("putIn", { place: destinationLabel(value, providers) })}
-          </p>
-        </Tip>
-      )}
       {(!ready || problem) && (
         <p className="k-description is-spaced" role="status">
           {problem ?? t("loading")}
@@ -231,8 +189,8 @@ export function SaveDestinationPicker({
 }
 
 /**
- * 选好保存位置再执行的对话框（收藏截图、复制到、导入参考组包）。`summary`
- * 是标题下要保存的内容（例如截图缩略图与尺寸）。
+ * 选好保存位置再执行的对话框（收藏截图、导入参考组包）。`summary`
+ * 是标题下要保存的东西（`ObjectSummary compact`：缩略图、名称或张数）。
  */
 export function SaveDestinationDialog({
   title,
@@ -308,7 +266,7 @@ export function SaveDestinationDialog({
         </>
       }
     >
-      {summary && <div className="k-object-summary">{summary}</div>}
+      {summary}
       <SaveDestinationPicker value={value} onChange={setValue} disabled={busy} />
       {error && (
         <p className="k-error-text is-boxed" role="alert">
