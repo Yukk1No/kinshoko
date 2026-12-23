@@ -1,12 +1,12 @@
-import { clamp, mix, step, bump, noise, fbm, lab, put, lift, paintsOf, each } from "./pigment";
-import { PAPER, type Scene, seamsOf } from "./scene";
+import { clamp, mix, step, bump, noise, fbm, put, lift, paintsOf, paperOf, each } from "./pigment";
+import { type Scene, seamsOf } from "./scene";
 
 /** 木版水印：一整块木版分色套印，刀刻的边，木纹从头贯到尾，上沿一道晕染；印到末尾墨少了，只剩木纹的筋。 */
 export function woodblock(scene: Scene, out: Uint8ClampedArray) {
   const { width: W, height: H, scale, colors, focus, night } = scene;
   const paints = paintsOf(scene);
   const seams = seamsOf("woodblock", colors, W);
-  const paperL = lab(night ? PAPER.night : PAPER.day)[0];
+  const paperL = paperOf(scene)[0];
   const last = colors.length - 1;
   const mid = H / 2;
   // 刀口：一段一段的直线，转折处有个小角

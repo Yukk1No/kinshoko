@@ -71,10 +71,12 @@
   font-weight: 600;
 }
 /* 一笔色卡（src/library/stroke/）：画布只管画，上面排着真正的按钮。几幅叠着交叉淡入，相加正好是整幅，中途不会变淡。 */
+/* color 不画字：画布按它的计算值调颜料，写的是这一笔底下的纸色（ColorStroke.tsx）。 */
 .insp-stroke {
   position: relative;
   isolation: isolate;
   height: 48px;
+  color: var(--surface);
 }
 .insp-stroke > canvas {
   position: absolute;

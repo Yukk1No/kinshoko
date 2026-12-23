@@ -1,4 +1,4 @@
-import { PAPER, type Scene } from "./scene";
+import type { Scene } from "./scene";
 
 /** 几种画材共用的底子：噪声、OKLab 颜色、颜料浓淡，和逐像素走一遍。 */
 export type Lab = [number, number, number];
@@ -73,6 +73,13 @@ const toByte = (v: number) => GAMMA[Math.round(clamp(v) * 4096)];
 export function lab(hex: string): Lab {
   return labOf([1, 3, 5].map((at) => toLinear(Number.parseInt(hex.slice(at, at + 2), 16) / 255)) as Lab);
 }
+export const paperOf = ({ paper }: Scene) =>
+  labOf(
+    paper
+      .match(/[\d.]+/g)!
+      .slice(0, 3)
+      .map((v) => toLinear(Number(v) / 255)) as Lab,
+  );
 export function labOf([r, g, b]: Lab): Lab {
   const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
   const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
@@ -109,8 +116,9 @@ type Paint = {
   dense: number;
 };
 
-export function paintsOf({ colors, night }: Scene): Paint[] {
-  const P = lab(night ? PAPER.night : PAPER.day);
+export function paintsOf(scene: Scene): Paint[] {
+  const { colors, night } = scene;
+  const P = paperOf(scene);
   return colors.map(({ hex }) => {
     const own = lab(hex);
     const apart = Math.hypot(own[0] - P[0], (own[1] - P[1]) * 1.6, (own[2] - P[2]) * 1.6);

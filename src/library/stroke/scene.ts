@@ -15,14 +15,13 @@ export type Scene = {
   height: number;
   scale: number;
   night: boolean;
+  /** 一笔落在什么颜色的纸上，写成计算样式里的 `rgb(r, g, b)`。 */
+  paper: string;
   /** 正在看的那一种颜色，别的退淡；-1 是没有在看。 */
   focus: number;
 };
 
 export const STROKE_HEIGHT = 48;
-
-/** 一笔落在什么颜色的纸上：详情侧栏的 `--surface`，日间与夜间。 */
-export const PAPER = { day: "#fffdf8", night: "#252336" };
 
 /** 一张图用哪种画材、什么纹路，只由它的 ID 决定：换宽度、换主题、进查看器、下次再看都不变。 */
 export function strokeStyle(imageId: string): { medium: Medium; seed: number } {

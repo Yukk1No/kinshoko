@@ -10,6 +10,7 @@ const scene = (seed: number): Scene => ({
   height: 48,
   scale: 2,
   night: false,
+  paper: "rgb(255, 255, 255)",
   focus: -1,
 });
 const bitmap = () => ({ width: 560, height: 96, close: vi.fn() });

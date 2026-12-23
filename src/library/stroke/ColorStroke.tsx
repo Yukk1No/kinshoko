@@ -34,6 +34,14 @@ function useSettledWidth(box: RefObject<HTMLElement | null>) {
   return width;
 }
 
+/** 此刻的日夜与纸色。纸色是令牌，画布用不了，读它的计算值；两样一起换，才不会多画一幅对不上的。 */
+function useGround(box: RefObject<HTMLElement | null>) {
+  const night = useNight();
+  const [ground, setGround] = useState<Pick<Scene, "night" | "paper">>();
+  useLayoutEffect(() => setGround({ night, paper: getComputedStyle(box.current!).color }), [box, night]);
+  return ground;
+}
+
 type Props = {
   imageId: string;
   /** 排好次序的颜色；还没读到时是空的。 */
@@ -54,16 +62,16 @@ export function ColorStroke({ imageId, colors, loading, active, onActive, onCopy
   const box = useRef<HTMLDivElement>(null);
   const width = useSettledWidth(box);
   const scale = useDevicePixelRatio();
-  const night = useNight();
+  const ground = useGround(box);
   const { medium, seed } = strokeStyle(imageId);
   const scenes = useMemo(
     () =>
-      width === 0 || colors.length === 0
+      !ground || width === 0 || colors.length === 0
         ? []
         : [NONE, ...colors.keys()].map(
-            (focus): Scene => ({ medium, seed, colors, width, height: STROKE_HEIGHT, scale, night, focus }),
+            (focus): Scene => ({ medium, seed, colors, width, height: STROKE_HEIGHT, scale, ...ground, focus }),
           ),
-    [medium, seed, colors, width, scale, night],
+    [medium, seed, colors, width, scale, ground],
   );
   const [drawn, setDrawn] = useState<Record<number, Scene>>({});
   const [failed, setFailed] = useState(false);

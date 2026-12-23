@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import tokens from "../../styles/tokens.css?raw";
 import { lab } from "./pigment";
 import { render, sizeOf } from "./render";
 import { hitsOf, MEDIA, type Medium, type Scene, STROKE_HEIGHT, strokeStyle } from "./scene";
@@ -12,6 +13,13 @@ const VIVID = [
 ];
 const SEEDS = Array.from({ length: 6 }, (_, i) => strokeStyle(`image-${i}`).seed);
 
+/** 日夜的纸色，写法同计算样式；取自令牌。 */
+const ground = (night: boolean) => {
+  const hex = /--surface: light-dark\((#\w{6}), (#\w{6})\)/.exec(tokens)![night ? 2 : 1];
+  const rgb = [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
+  return { night, paper: `rgb(${rgb.join(", ")})`, hex };
+};
+
 const sceneOf = (medium: Medium, patch: Partial<Scene> = {}): Scene => ({
   medium,
   seed: SEEDS[0],
@@ -19,7 +27,7 @@ const sceneOf = (medium: Medium, patch: Partial<Scene> = {}): Scene => ({
   width: 280,
   height: STROKE_HEIGHT,
   scale: 1,
-  night: false,
+  ...ground(false),
   focus: -1,
   ...patch,
 });
@@ -73,8 +81,8 @@ describe.each(MEDIA)("%s", (medium) => {
 
   it("每段的主体颜色就是它的色值，日夜都是；看其中一种时它不变色，别的退淡", () => {
     for (const night of [false, true]) {
-      const idle = draw(sceneOf(medium, { night }));
-      const looking = draw(sceneOf(medium, { night, focus: 1 }));
+      const idle = draw(sceneOf(medium, ground(night)));
+      const looking = draw(sceneOf(medium, { ...ground(night), focus: 1 }));
       const hits = hitsOf(medium, VIVID, 280);
       for (const [i, { hex }] of VIVID.entries()) {
         expect(apart(bodyColor(idle, 280, hits[i], hits[i + 1]), hex), hex).toBeLessThan(0.06);
@@ -105,8 +113,7 @@ describe.each(MEDIA)("%s", (medium) => {
       { hex: "#000000", share: 0.4 },
     ];
     for (const night of [false, true]) {
-      const out = draw(sceneOf(medium, { colors, night }));
-      const paper = night ? "#252336" : "#fffdf8";
+      const out = draw(sceneOf(medium, { colors, ...ground(night) }));
       // 白底上的白、夜里的黑：沿上沿找一圈，总有和纸分得开的颜料。
       const [from, to] = night ? [190, 250] : [30, 150];
       let edge = 0;
@@ -114,7 +121,7 @@ describe.each(MEDIA)("%s", (medium) => {
         const strongest = Math.max(
           ...Array.from({ length: 14 }, (_, y) => {
             const at = (y * 280 + x) * 4;
-            return (out[at + 3] / 255) * apart(hexOf(out.slice(at, at + 3)), paper);
+            return (out[at + 3] / 255) * apart(hexOf(out.slice(at, at + 3)), ground(night).hex);
           }),
         );
         if (strongest > 0.04) edge++;

@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { resize, setMedia, workers } from "../../test/platform";
+import sheet from "../../shell/inspector-specimen.css?raw";
+import { cssRule } from "../../ui/cssRule";
 import type { PaletteColor } from "../imagePalette";
 import { ColorStroke, SETTLE } from "./ColorStroke";
 import { type Scene, strokeStyle } from "./scene";
@@ -76,6 +78,17 @@ describe("一笔色卡", () => {
     finish();
     expect(visible()).toHaveLength(1);
     expect(pending()).toHaveLength(0);
+  });
+
+  it("纸色从令牌读：样式写 --surface，画的时候用算出来的颜色", () => {
+    expect(cssRule(sheet, ".insp-stroke").color).toBe("var(--surface)");
+    render(
+      <>
+        <style>{".insp-stroke { color: rgb(1, 2, 3); }"}</style>
+        <Card imageId="paper" />
+      </>,
+    );
+    expect(pending()).toMatchObject([{ paper: "rgb(1, 2, 3)" }]);
   });
 
   it("换了图，上一张晚到的结果不会画到这一张上", () => {

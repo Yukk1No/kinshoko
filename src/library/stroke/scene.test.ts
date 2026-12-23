@@ -1,6 +1,5 @@
 import { expect, it } from "vitest";
-import tokens from "../../styles/tokens.css?raw";
-import { arrange, hitsOf, MEDIA, PAPER, seamsOf, strokeStyle } from "./scene";
+import { arrange, hitsOf, MEDIA, seamsOf, strokeStyle } from "./scene";
 
 const colors = [
   { hex: "#38486a", share: 0.52 },
@@ -45,8 +44,4 @@ it("刮刀的刀口压着后一坨，点击的分界比画的分界靠右 3 px�
 it("贴近纸色的颜色不落在收笔处", () => {
   const last = [colors[0], colors[1], colors[2], colors[4], colors[3]];
   expect(arrange(last).map(({ hex }) => hex)).toEqual(["#38486a", "#8a6b5a", "#f4efe6", "#c4473a", "#6f9a5b"]);
-});
-
-it("画布里的纸色就是详情侧栏的 --surface", () => {
-  expect(tokens).toContain(`--surface: light-dark(${PAPER.day}, ${PAPER.night});`);
 });
