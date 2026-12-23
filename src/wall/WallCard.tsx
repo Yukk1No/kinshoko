@@ -90,7 +90,7 @@ function picture(card: BrowserCard, thumbnailPx: number, veiled: boolean, sheet 
       {!sheet && !veiled && (
         <div className="card-error" aria-hidden="true">
           {BROKEN_ICON}
-          <span>{i18n.t("wall:card.loadFailed")}</span>
+          <span className="k-description">{i18n.t("wall:card.loadFailed")}</span>
         </div>
       )}
     </>

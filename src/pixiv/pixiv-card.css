@@ -28,9 +28,6 @@
   gap: 6px;
   padding: 12px;
   background: var(--card);
-  color: var(--ink-2);
-  font-size: 12px;
-  line-height: 18px;
   text-align: center;
   pointer-events: none;
 }

@@ -119,7 +119,7 @@ export const PixivWallCard = memo(function PixivWallCard({
             />
             <div className="pw-card-error" aria-hidden="true">
               {BROKEN_ICON}
-              <span>{t("wall:card.loadFailed")}</span>
+              <span className="k-description">{t("wall:card.loadFailed")}</span>
             </div>
           </>
         )}
