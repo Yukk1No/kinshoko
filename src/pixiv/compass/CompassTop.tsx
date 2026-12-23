@@ -8,7 +8,7 @@ import { arcSpring } from "../../ui/motion";
 import { useReducedMotion } from "../../ui/reducedMotion";
 import { Segmented } from "../../ui/Segmented";
 import { WarnIcon } from "../../ui/WarnIcon";
-import { pixivImageSrc } from "../../ipc/pixivBrowse";
+import { ArtistAvatar } from "../ArtistAvatar";
 import { useArtistAvatar } from "../useArtistProfile";
 import { DirectoryPill, type DirectoryTopControls } from "./DirectoryPill";
 import { LibraryPicker, useLibraryHandoff, useLibraryRows } from "./libraries";
@@ -373,7 +373,7 @@ export function ArtistsPill({ artists, fit }: { artists: ArtistControls; fit: To
         </Fold>
       </button>
       <Fold show={!shown} still={still}>
-        <MiniAvatar name={current.name} avatar={avatar} />
+        <ArtistAvatar name={current.name} avatar={avatar} className="pw-mini-avatar" />
         <Fold show={fit !== "narrow"} still={still}>
           <span className="k-name pw-top-name">{current.name}</span>
           <Sep />
@@ -448,21 +448,6 @@ function FoldMotion({ className, children }: { className: string; children: Reac
     >
       <span className="pw-top-fold-row">{children}</span>
     </motion.span>
-  );
-}
-
-/** 岛里的 24 px 画师头像；读不出时写名字的第一个字。名字另外写着（或在名片上），头像只是装饰。 */
-function MiniAvatar({ name, avatar }: { name: string; avatar: string | null }) {
-  const src = avatar ? pixivImageSrc(avatar) : null;
-  const [failed, setFailed] = useState<string | null>(null);
-  return (
-    <span className="pw-mini-avatar" aria-hidden="true">
-      {src && failed !== src ? (
-        <img src={src} alt="" draggable={false} onError={() => setFailed(src)} />
-      ) : (
-        Array.from(name.trim())[0]?.toUpperCase()
-      )}
-    </span>
   );
 }
 

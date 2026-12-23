@@ -400,4 +400,21 @@ describe("单画师页卷首名片", () => {
     });
     expect(screen.queryByText("已关注「小林」")).toBeNull();
   });
+
+  it("画师页翻到一半读不了：原因与重试也接在作品后面、在墙里一起滚，名片还在", async () => {
+    browse();
+    renderHome();
+    await screen.findByRole("option", { name: "作品1，小林" });
+    fake.on("subscription_browse", (args) => {
+      if (args.next) throw { code: "subscriptionSource", reason: { code: "network" } };
+      return { works: [work("70", kobayashi, false)], next: "https://app-api.pixiv.net/v1/user/illusts?offset=30" };
+    });
+    await openKobayashi();
+    const retry = await screen.findByRole("button", { name: "重试" });
+    const wall = retry.closest(".pw-wall") as HTMLElement;
+    expect(wall.contains(hero())).toBe(true);
+    expect(within(wall).getByRole("option", { name: "作品70，小林" })).toBeTruthy();
+    // 在作品列表外面：列表里只有作品。
+    expect(retry.closest('[role="listbox"]')).toBeNull();
+  });
 });

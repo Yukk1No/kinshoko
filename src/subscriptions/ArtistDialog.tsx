@@ -208,13 +208,7 @@ export function ArtistDialog({
           )}
         </ObjectSummary>
       )}
-      <ArtistOptionFields
-        value={chosen}
-        onChange={setChoices}
-        backlogAs="cards"
-        showExplicit={showExplicit}
-        disabled={busy}
-      />
+      <ArtistOptionFields value={chosen} onChange={setChoices} all showExplicit={showExplicit} disabled={busy} />
       {error && (
         <p className="k-error-text is-field" role="alert">
           <CircleAlert size={14} strokeWidth={1.75} trigger="none" aria-hidden="true" />
@@ -289,13 +283,7 @@ export function ArtistSettingsDialog({
         </>
       }
     >
-      <ArtistOptionFields
-        value={choices}
-        onChange={setChoices}
-        backlogAs={null}
-        showExplicit={showExplicit}
-        disabled={busy}
-      />
+      <ArtistOptionFields value={choices} onChange={setChoices} showExplicit={showExplicit} disabled={busy} />
       {error && (
         <p className="k-error-text is-field" role="alert">
           <CircleAlert size={14} strokeWidth={1.75} trigger="none" aria-hidden="true" />

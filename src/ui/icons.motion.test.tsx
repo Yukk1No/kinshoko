@@ -37,7 +37,8 @@ it("播过动作的按钮变成不可用后，悬停时逐段明暗的图标仍�
   await frames(8);
   fireEvent.pointerLeave(button, { pointerType: "mouse" });
   const parts = [...button.querySelectorAll("[data-vc]")];
-  await waitFor(() => expect(parts.at(-1)!.getAttribute("opacity")).toBe("0.25"));
+  // 动作按真实时间播完再停住，空闲的机器上也要 3 秒多；默认的 5 秒在机器忙时不够。
+  await waitFor(() => expect(parts.at(-1)!.getAttribute("opacity")).toBe("0.25"), { timeout: 15_000 });
   // jsdom 模拟不了 :hover：去掉这个条件，就是“正悬停着”。能点时交还给库，不可用时由样式画实。
   const selector = /(\.kubai-line:not\(.*\) \[data-vc\]) \{/.exec(base)![1].replace(":is(:hover, :focus-visible)", "");
   expect(parts.some((part) => part.matches(selector))).toBe(false);

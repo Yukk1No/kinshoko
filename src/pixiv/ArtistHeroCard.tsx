@@ -3,14 +3,14 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ArtistDetail } from "../bindings/ArtistDetail";
 import type { Subscription } from "../bindings/Subscription";
-import { pixivImageSrc } from "../ipc/pixivBrowse";
 import { pixivArtistKey } from "../subscriptions/pixivArtistId";
 import { useWidth } from "../shell/paneFit";
 import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
 import { Segmented } from "../ui/Segmented";
 import { Tip } from "../ui/Tip";
 import type { ArtistHead } from "./ArtistsView";
-import { FollowButton, useFollowState } from "./FollowButton";
+import { ArtistAvatar } from "./ArtistAvatar";
+import { FollowButton } from "./FollowButton";
 import { LibraryPicker, useLibraryHandoff, useLibraryRows } from "./compass/libraries";
 import { LibraryChip, useLibraryChange } from "./LibraryMenu";
 import { useFeedbackContext } from "./useFeedback";
@@ -40,9 +40,9 @@ export function ArtistHeroCard({
   kind: ArtistWorkKind;
   onKind: (kind: ArtistWorkKind) => void;
   /** 名片还露在顶行下面（真），或整张滚到了顶行后面（假）。卸下时回到真。 */
-  onShown?: (shown: boolean) => void;
-  onSettings?: (subscription: Subscription) => void;
-  directoryControl?: ArtistDirectoryControl;
+  onShown: (shown: boolean) => void;
+  onSettings: (subscription: Subscription) => void;
+  directoryControl: ArtistDirectoryControl;
 }) {
   const { t } = useTranslation("subscriptions");
   const [hero, setHero] = useState<HTMLElement | null>(null);
@@ -62,16 +62,8 @@ export function ArtistHeroCard({
   const toggleFollow = () =>
     void (following !== null && feedback?.setFollow(shownArtist, !following, { suggestSubscribe: false }));
   const canSubscribe = Boolean(subs) && !subscription;
-  const subscribing =
-    !subs?.ready ||
-    (directoryControl
-      ? directoryControl.pending(pixivArtistKey(artist.userId))
-      : !!subs?.pending(pixivArtistKey(artist.userId)));
-  const subscribe = () =>
-    void (
-      directoryControl?.subscribeRows([shownArtist], { notify: true }) ??
-      subs?.subscribeArtist(shownArtist, undefined, { notify: true })
-    );
+  const subscribing = !subs?.ready || directoryControl.pending(pixivArtistKey(artist.userId));
+  const subscribe = () => void directoryControl.subscribeRows([shownArtist], { notify: true });
   const userUrl = `https://www.pixiv.net/users/${encodeURIComponent(artist.userId)}`;
   const collapsedFollow = fit !== "wide" && canFollow;
   const collapsedLibrary = fit !== "wide" && Boolean(subscription);
@@ -82,7 +74,9 @@ export function ArtistHeroCard({
   return (
     <section ref={setHero} className="pw-artist-hero" data-fit={fit} aria-label={t("browse.artistHero", { name })}>
       <div className="pw-artist-hero-main">
-        {fit !== "narrow" && fit !== "tiny" && <HeroAvatar name={name} avatar={avatar} />}
+        {fit !== "narrow" && fit !== "tiny" && (
+          <ArtistAvatar name={name} avatar={avatar} className="pw-artist-hero-avatar" />
+        )}
         <div className="pw-artist-hero-meta">
           <h2 className="k-title k-name pw-artist-hero-name">{name}</h2>
           {fit === "wide" && bio && (
@@ -149,8 +143,8 @@ export function ArtistHeroCard({
 }
 
 /** 名片是否还露在顶行下面：以作品墙为根、去掉顶部留白（顶行）看交叉。 */
-function useHeroShown(hero: HTMLElement | null, onShown?: (shown: boolean) => void) {
-  const report = useEffectEvent((shown: boolean) => onShown?.(shown));
+function useHeroShown(hero: HTMLElement | null, onShown: (shown: boolean) => void) {
+  const report = useEffectEvent((shown: boolean) => onShown(shown));
   useEffect(() => {
     if (!hero) return;
     const root = hero.closest<HTMLElement>(".pw-wall");
@@ -174,21 +168,6 @@ function heroFit(width: number): HeroFit {
   if (width === 0 || width > 720) return "wide";
   if (width > 380) return "compact";
   return width > 300 ? "narrow" : "tiny";
-}
-
-/** 44 px 头像；pixiv 头像读不出来时是名字的第一个字。 */
-function HeroAvatar({ name, avatar }: { name: string; avatar: string | null | undefined }) {
-  const src = avatar ? pixivImageSrc(avatar) : null;
-  const [failed, setFailed] = useState<string | null>(null);
-  return (
-    <span className="pw-artist-hero-avatar" aria-hidden="true">
-      {src && failed !== src ? (
-        <img src={src} alt="" draggable={false} onError={() => setFailed(src)} />
-      ) : (
-        Array.from(name.trim())[0]?.toUpperCase()
-      )}
-    </span>
-  );
 }
 
 /** 卷首的“⋯”：窄时收起的订阅、关注与选库，收取范围，以及取消订阅（不动 pixiv 上的关注）。 */
@@ -217,12 +196,11 @@ function HeroMenu({
   onSubscribe: (() => void) | null;
   subscribing: boolean;
   onFollow: () => void;
-  onSettings?: (subscription: Subscription) => void;
-  directoryControl?: ArtistDirectoryControl;
+  onSettings: (subscription: Subscription) => void;
+  directoryControl: ArtistDirectoryControl;
 }) {
   const { t } = useTranslation("subscriptions");
   const subs = useSubscriptionsContext();
-  const { writing } = useFollowState(following ?? false, busy);
   const { name: library, state } = useLibraryRows(subscription?.libraryId ?? null);
   const handoff = useLibraryHandoff();
   const change = useLibraryChange(() => (subscription ? [subscription] : []));
@@ -247,7 +225,7 @@ function HeroMenu({
             <MenuCheckboxItem
               icon={<UserPlus size={14} strokeWidth={1.75} trigger="parent" />}
               checked={following}
-              disabled={writing}
+              disabled={busy}
               onCheckedChange={onFollow}
             >
               {t("browse.follow")}
@@ -272,7 +250,7 @@ function HeroMenu({
               {t("browse.openOnPixiv")}
             </MenuItem>
           )}
-          {subscription && onSettings && (
+          {subscription && (
             <MenuItem
               icon={<Sliders size={14} strokeWidth={1.75} trigger="parent" />}
               onClick={() => onSettings(subscription)}
@@ -285,12 +263,7 @@ function HeroMenu({
             <MenuItem
               icon={<UserMinus size={14} strokeWidth={1.75} trigger="parent" />}
               disabled={!!subs?.pending(subscription.id)}
-              onClick={() =>
-                void (
-                  directoryControl?.unsubscribeArtist(artist.userId, { notify: true }) ??
-                  subs?.unsubscribe(subscription, true)
-                )
-              }
+              onClick={() => void directoryControl.unsubscribeArtist(artist.userId, { notify: true })}
             >
               {t("browse.unsubscribe")}
             </MenuItem>
