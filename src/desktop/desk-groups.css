@@ -392,7 +392,7 @@ button.desk-span:hover > svg {
   padding: 18px 8px 0;
 }
 /* 一组都没有时没有名单行的内边距，文字自己让到 16（空状态自带 2）。 */
-.desk-scroll.is-home:has(> .k-empty) {
+.desk-scroll.is-home.is-none {
   padding-inline: 14px;
 }
 .desk-switcher {

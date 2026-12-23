@@ -114,6 +114,8 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
 
   const all = [...lists.favorites, ...lists.recent, ...lists.older];
   const group = all.find((g) => g.id === lists.onDesk) ?? null;
+  // 桌面空了，换组的浮层随页标题消失；不清掉的话，下一组一开出来它会自己弹开。
+  if (group === null && switching) setSwitching(false);
   const members = useDeskGroupView(group?.id ?? "", group !== null && !group.problem);
   const view = members.value ?? undefined;
   const days = useMemo(() => (view ? memberDays(entriesOf(view)) : []), [view]);
@@ -202,8 +204,11 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
           )
         }
         onDelete={() => {
-          if (row) row.leaving();
-          else focusAfter(firstOf(TITLE, ...HOME));
+          if (onDesk) {
+            // 桌面随它清空，页标题和名单浮层一起消失：等页标题没了，再到空桌面的名单里找落点。
+            setSwitching(false);
+            focusAfter((root) => (root.querySelector(TITLE) ? null : firstOf(...HOME)(root)));
+          } else row?.leaving();
           void removeGroup(g);
         }}
       />
@@ -233,7 +238,7 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
     );
     body = (
       <ScrollArea className="desk-scroll-area">
-        <div className="desk-scroll is-home">
+        <div className={`desk-scroll is-home${all.length > 0 ? "" : " is-none"}`}>
           {all.length > 0 ? (
             <DeskGroupList home lists={lists} onPick={pick} onCoverError={reportError} menuItems={menuItems} />
           ) : (

@@ -112,6 +112,19 @@ describe("参考组的菜单", () => {
     expect(ipc.purge).not.toHaveBeenCalled();
   });
 
+  it("在名单里删除桌面上那组：桌面空了，焦点到空桌面的第一组；之后再开出一组，名单不会自己弹开", async () => {
+    const hands = group("g2", "手部");
+    await show(lists({ recent: [hair, hands] }));
+    await rowMenu(await openSwitcher(), "头发", "删除");
+    expect(ipc.remove).toHaveBeenCalledWith("g1");
+    await changed(lists({ onDesk: null, recent: [hands] }));
+    await settle();
+    expect(focused()).toBe("手部");
+    expect(pane().contains(document.activeElement)).toBe(true);
+    await changed(lists({ onDesk: "g2", recent: [hands] }));
+    expect(screen.queryByRole("dialog", { name: "参考组" })).toBeNull();
+  });
+
   it("导出参考组包", async () => {
     await show();
     await menu("导出参考组包");
