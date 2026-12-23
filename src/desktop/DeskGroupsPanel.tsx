@@ -14,7 +14,7 @@ import {
 } from "../ipc";
 import { errorText } from "../ipc/commandError";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
-import { escapeKey } from "../keymap/escape";
+import { keymapRegistry } from "../keymap/registry";
 import { SaveDestinationDialog, useSaveDestination } from "../library/SaveDestination";
 import { importPrefill } from "../library/savePrefill";
 import { useRegisteredLibraries } from "../library/workspaceDirectoriesMirror";
@@ -376,9 +376,13 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
       className="reference-groups side-bands"
       aria-label={t("groups.label")}
       onKeyDownCapture={(e) => {
-        // 只接这一页自己的 Esc：菜单、提示的浮层挂在别处。在捕获阶段接：键盘走到“返回”时它的悬停提示开着，
-        // 等冒泡的话 Esc 先被提示用掉，要按两次。
-        if (byDay && e.target instanceof Node && e.currentTarget.contains(e.target) && escapeKey(e)) closeDays();
+        // 只接这一页自己的 Esc：菜单、提示的浮层挂在别处。在捕获阶段接，不用 usePageKeymap：键盘走到“返回”时
+        // 它的悬停提示开着，等冒泡到窗口，Esc 已经被提示用掉，要按两次。
+        if (!byDay || !(e.target instanceof Node) || !e.currentTarget.contains(e.target)) return;
+        if (!keymapRegistry.matches("groups.back", e.nativeEvent)) return;
+        e.preventDefault();
+        e.stopPropagation();
+        closeDays();
       }}
     >
       {importing && (
