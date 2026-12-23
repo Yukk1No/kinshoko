@@ -15,6 +15,7 @@ pub(in crate::library) fn import_package_original(
         eagle: None,
         package: Some(package::PackageFacts { origin, snapshot }),
         subscription: None,
+        source_url: None,
         source: MergeSource::Bytes(bytes.to_vec()),
     };
     ingest_one(inner, bytes, original_name, location, origin, destination)
@@ -32,6 +33,7 @@ pub(in crate::library) fn import_subscription_original(
         eagle: None,
         package: None,
         subscription: Some(page),
+        source_url: None,
         source: MergeSource::Bytes(bytes.to_vec()),
     };
     ingest_one(inner, bytes, original_name, location, origin, destination)

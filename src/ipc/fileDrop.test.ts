@@ -298,3 +298,114 @@ it("取消订阅会移除窗口监听与原生路径监听", () => {
   expect(post).not.toHaveBeenCalled();
   expect(unlisten).toHaveBeenCalledTimes(1);
 });
+
+it("accepts text/uri-list and text/html drags while still ignoring internal kinshoko drags", () => {
+  for (const types of [["text/uri-list"], ["text/html"], ["text/uri-list", "text/html"]]) {
+    expect(drag("dragenter", { types, files: [] }).defaultPrevented).toBe(true);
+    expect(drag("dragover", { types, files: [] }).defaultPrevented).toBe(true);
+    drag("dragleave", { types, files: [] });
+  }
+  expect(handler).toHaveBeenCalledWith({ kind: "enter", paths: [] });
+  expect(handler).toHaveBeenLastCalledWith({ kind: "leave" });
+
+  handler.mockClear();
+  for (const types of [
+    ["application/x-kinshoko-images", "text/html"],
+    ["application/x-kinshoko-folder", "text/uri-list"],
+  ]) {
+    for (const type of ["dragenter", "dragover", "dragleave", "drop"]) {
+      expect(drag(type, { types, files: [] }).defaultPrevented).toBe(false);
+    }
+  }
+  expect(handler).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it("forwards x-source-url from text/html parent link on virtual file drops", async () => {
+  post.mockImplementationOnce(() => {
+    throw new TypeError("virtual file");
+  });
+  const file = new File([new Uint8Array([1, 2, 3])], "art.png");
+  Object.defineProperty(file, "arrayBuffer", { value: async () => new Uint8Array([1, 2, 3]).buffer });
+  invoke.mockResolvedValueOnce("C:\\staged\\art.png");
+  const getData = (mime: string) =>
+    mime === "text/html"
+      ? '<a href="https://art.example/post/42?ref=1&amp;page=2"><img src="https://cdn.example/art.png"></a>'
+      : mime === "text/uri-list"
+        ? "https://cdn.example/art.png"
+        : "";
+  drag("drop", { types: ["text/html", "text/uri-list", "Files"], files: [file], getData });
+  await vi.waitFor(() => expect(handler).toHaveBeenCalledWith({ kind: "drop", paths: ["C:\\staged\\art.png"] }));
+  expect(invoke).toHaveBeenCalledWith("plugin:desktop|stage_dropped_image", new Uint8Array([1, 2, 3]), {
+    headers: {
+      "x-file-name": encodeURIComponent("art.png"),
+      "x-source-url": encodeURIComponent("https://art.example/post/42?ref=1&page=2"),
+    },
+  });
+});
+
+it("stages pure text/html + text/uri-list drops via stageDroppedUrl with folder destination", async () => {
+  invoke.mockResolvedValueOnce("C:\\staged\\full.png");
+  const library = document.createElement("section");
+  library.dataset.libraryId = "L1";
+  const folder = document.createElement("button");
+  folder.dataset.folderId = "F1";
+  library.append(folder);
+  document.body.append(library);
+  const getData = (mime: string) =>
+    mime === "text/html"
+      ? '<a href="https://site.example/work/9"><img src="https://img.example/full.png"></a>'
+      : mime === "text/uri-list"
+        ? "# comment line\r\nhttps://site.example/work/9\r\n"
+        : "";
+  fireEvent.drop(folder, {
+    dataTransfer: { types: ["text/html", "text/uri-list"], files: [], getData },
+  });
+  library.remove();
+  await vi.waitFor(() =>
+    expect(handler).toHaveBeenCalledWith({
+      kind: "drop",
+      paths: ["C:\\staged\\full.png"],
+      destination: { libraryId: "L1", folderId: "F1" },
+    }),
+  );
+  expect(invoke).toHaveBeenCalledWith(
+    "plugin:desktop|stage_dropped_url",
+    {
+      url: "https://img.example/full.png",
+      sourceUrl: "https://site.example/work/9",
+    },
+    undefined,
+  );
+});
+
+it("stages pure text/uri-list drops ignoring comments and reports backend errors", async () => {
+  const error = { code: "droppedImageUnsupported" };
+  invoke.mockRejectedValueOnce(error);
+  const getData = (mime: string) =>
+    mime === "text/uri-list" ? "# browser drag\nhttps://example.com/not-an-image\n" : "";
+  drag("drop", { types: ["text/uri-list"], files: [], getData });
+  await vi.waitFor(() => expect(handler).toHaveBeenCalledWith({ kind: "error", error }));
+  expect(invoke).toHaveBeenCalledWith(
+    "plugin:desktop|stage_dropped_url",
+    {
+      url: "https://example.com/not-an-image",
+      sourceUrl: "https://example.com/not-an-image",
+    },
+    undefined,
+  );
+});
+
+it("ignores non-http URLs and plain HTML fragments without calling stageDroppedUrl", () => {
+  for (const data of [
+    { types: ["text/uri-list"], getData: () => "file:///C:/secret.png" },
+    { types: ["text/uri-list"], getData: () => "javascript:alert(1)" },
+    { types: ["text/html"], getData: () => "<p>just text</p>" },
+    { types: ["text/html"], getData: () => '<img src="data:image/png;base64,AAAA">' },
+  ]) {
+    drag("drop", { ...data, files: [] });
+  }
+  expect(invoke).not.toHaveBeenCalled();
+  expect(handler).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "error" }));
+  expect(handler).not.toHaveBeenCalledWith(expect.objectContaining({ kind: "drop" }));
+});

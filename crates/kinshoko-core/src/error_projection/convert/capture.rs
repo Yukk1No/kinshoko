@@ -30,7 +30,14 @@ project_error!(MovePending as E {
 project_error!(DroppedImageError as E {
     unit { Empty => ImportEmptyFile, Unsupported => DroppedImageUnsupported }
     detail { Io => System }
-    map { E::Decode(detail) => Self::ImageDecode { detail } }
+    map {
+        E::Decode(detail) => Self::ImageDecode { detail },
+        E::Refused(status) => Self::DownloadRefused { status },
+        E::InvalidUrl(detail) | E::Fetch(detail) => Self::DownloadFailed { detail },
+        E::TooLarge => Self::DownloadFailed {
+            detail: "Dropped image exceeds size limit".to_owned(),
+        },
+    }
 });
 
 project_error!(ClipboardImageError as E {

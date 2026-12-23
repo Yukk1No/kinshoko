@@ -81,6 +81,11 @@ pub(super) fn prepare_file(
             .to_string_lossy()
             .into_owned(),
     };
+    let source_url = if eagle.is_none() {
+        crate::library::dropped_image::read_source_url_sidecar(path)
+    } else {
+        None
+    };
     prepare(
         inner,
         &bytes,
@@ -90,6 +95,7 @@ pub(super) fn prepare_file(
             eagle,
             package: None,
             subscription: None,
+            source_url,
             source,
         },
         options,
@@ -102,6 +108,7 @@ pub(super) struct Origin {
     pub(super) eagle: Option<eagle::Item>,
     pub(super) package: Option<package::PackageFacts>,
     pub(super) subscription: Option<SubscriptionPage>,
+    pub(super) source_url: Option<String>,
     /// 合并项若要重新暂存，从哪里再取这份字节。
     pub(super) source: MergeSource,
 }
@@ -354,6 +361,7 @@ pub(super) fn prepare(
         eagle: origin.eagle,
         package: origin.package,
         subscription: origin.subscription,
+        source_url: origin.source_url,
         options,
         destination: context.destination.clone(),
         task_created_images: context.task_created_images.clone(),

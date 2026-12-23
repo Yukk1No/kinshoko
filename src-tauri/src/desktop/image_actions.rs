@@ -191,9 +191,38 @@ pub async fn stage_dropped_image(
     let name = percent_encoding::percent_decode_str(name)
         .decode_utf8_lossy()
         .into_owned();
+    let source_url = request
+        .headers()
+        .get("x-source-url")
+        .and_then(|url| url.to_str().ok())
+        .map(|url| {
+            percent_encoding::percent_decode_str(url)
+                .decode_utf8_lossy()
+                .into_owned()
+        })
+        .filter(|url| !url.trim().is_empty());
     blocking::command(move || {
         let dir = library::data_dir(&app).join(CLIPBOARD_IMPORT_DIR);
-        let path = kinshoko_core::library::stage_dropped_image(&dir, &name, &bytes)?;
+        let path = kinshoko_core::library::stage_dropped_image_with_source(
+            &dir,
+            &name,
+            &bytes,
+            source_url.as_deref(),
+        )?;
+        Ok(path.to_string_lossy().into_owned())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn stage_dropped_url(
+    app: AppHandle,
+    url: String,
+    source_url: Option<String>,
+) -> Result<String, CommandError> {
+    blocking::command(move || {
+        let dir = library::data_dir(&app).join(CLIPBOARD_IMPORT_DIR);
+        let path = kinshoko_core::library::stage_dropped_url(&dir, &url, source_url.as_deref())?;
         Ok(path.to_string_lossy().into_owned())
     })
     .await

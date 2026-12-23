@@ -50,6 +50,7 @@ pub(super) struct Record {
     pub(super) eagle: Option<eagle::Item>,
     pub(super) package: Option<package::PackageFacts>,
     pub(super) subscription: Option<SubscriptionPage>,
+    pub(super) source_url: Option<String>,
     pub(super) options: ImportOptions,
     pub(super) destination: SaveDestination,
     pub(super) task_created_images: Arc<Mutex<HashSet<String>>>,

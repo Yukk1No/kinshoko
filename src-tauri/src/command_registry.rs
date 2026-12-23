@@ -248,6 +248,7 @@ macro_rules! command_registry {
             image_actions::clipboard_has_image,
             image_actions::stage_clipboard_import,
             image_actions::stage_dropped_image,
+            image_actions::stage_dropped_url,
             groups::reference_groups,
             groups::reference_group,
             groups::rename_reference_group,

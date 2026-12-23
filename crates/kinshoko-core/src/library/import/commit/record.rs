@@ -154,43 +154,44 @@ pub(super) fn write_record(
     };
     let image_id = outcome.image_id().expect("进库的结果都有参考图");
     let mut source_added = false;
-    let revision = if let Some(item) = &r.eagle {
-        Some(eagle::commit(
-            tx,
-            translations,
-            item,
-            &r.sha,
-            image_id,
-            &r.location,
-            eagle::CommitContext {
+    let revision =
+        if let Some(item) = &r.eagle {
+            Some(eagle::commit(
+                tx,
+                translations,
+                item,
+                &r.sha,
+                image_id,
+                &r.location,
+                eagle::CommitContext {
+                    now,
+                    created_in_this_task: batch_created.contains(image_id)
+                        || r.task_created_images
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .contains(image_id),
+                },
+            )?)
+        } else if let Some(facts) = &r.package {
+            Some(package::commit(tx, translations, facts, image_id, now)?)
+        } else if let Some(page) = &r.subscription {
+            Some(subscription_import::commit(
+                tx,
+                translations,
+                page,
+                image_id,
                 now,
-                created_in_this_task: batch_created.contains(image_id)
-                    || r.task_created_images
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .contains(image_id),
-            },
-        )?)
-    } else if let Some(facts) = &r.package {
-        Some(package::commit(tx, translations, facts, image_id, now)?)
-    } else if let Some(page) = &r.subscription {
-        Some(subscription_import::commit(
-            tx,
-            translations,
-            page,
-            image_id,
-            now,
-        )?)
-    } else {
-        source_added = tx
+            )?)
+        } else {
+            source_added = tx
             .prepare_cached(
-                "INSERT OR IGNORE INTO image_source (image_id, source, location, recorded_at)
-         VALUES (?1, ?2, ?3, ?4)",
+                "INSERT OR IGNORE INTO image_source (image_id, source, location, recorded_at, url)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
             )?
-            .execute(params![image_id, SOURCE_FILE, r.location, now])?
+            .execute(params![image_id, SOURCE_FILE, r.location, now, r.source_url])?
             > 0;
-        None
-    };
+            None
+        };
     let folder = r.destination.folder_id.as_deref();
     let folder_before = match folder {
         Some(folder) if r.placement.is_some() => placement::in_folder(tx, folder, image_id)?,

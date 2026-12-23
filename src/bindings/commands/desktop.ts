@@ -28,6 +28,7 @@ export type DesktopCommands = {
   reveal_reference_image: Command<"desktop", { libraryId: string; imageId: string }, null>;
   stage_clipboard_import: Command<"desktop", NoArgs, string>;
   stage_dropped_image: Command<"desktop", ArrayBuffer | Uint8Array, string>;
+  stage_dropped_url: Command<"desktop", { url: string; sourceUrl?: string | null }, string>;
   take_collection_request: Command<"desktop", NoArgs, string | null>;
   take_open_request: Command<"desktop", NoArgs, OpenInKinshoko | null>;
   undo_delete_captures: Command<"desktop", { token: string }, UndoReceipt>;
@@ -52,6 +53,7 @@ export const desktop = {
   revealReferenceImage: call("reveal_reference_image"),
   stageClipboardImport: call("stage_clipboard_import"),
   stageDroppedImage: call("stage_dropped_image"),
+  stageDroppedUrl: call("stage_dropped_url"),
   takeCollectionRequest: call("take_collection_request"),
   takeOpenRequest: call("take_open_request"),
   undoDeleteCaptures: call("undo_delete_captures"),

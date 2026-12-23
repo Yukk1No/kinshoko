@@ -1,7 +1,13 @@
 (() => {
   if (location.origin !== "__KINSHOKO_APP_ORIGIN__") return;
   const preventFileNavigation = (event) => {
-    if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+    const types = event.dataTransfer?.types;
+    if (!types) return;
+    const list = Array.from(types);
+    if (list.some((type) => type.startsWith("application/x-kinshoko-"))) return;
+    if (list.includes("Files") || list.includes("text/uri-list") || list.includes("text/html")) {
+      event.preventDefault();
+    }
   };
   window.addEventListener("dragover", preventFileNavigation, true);
   window.addEventListener("drop", preventFileNavigation, true);
