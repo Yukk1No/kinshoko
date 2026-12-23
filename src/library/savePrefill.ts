@@ -1,4 +1,5 @@
 import type { SaveDestination } from "../bindings/SaveDestination";
+import type { SmartFolderBase } from "../bindings/SmartFolderBase";
 import type { WorkspaceDirectory } from "../bindings/WorkspaceDirectory";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { parentFolder } from "./library-path";
@@ -21,18 +22,19 @@ function settle(destination: SaveDestination | null, providers: WorkspaceDirecto
   return folderExists ? destination : { libraryId: destination.libraryId, folderId: null };
 }
 
-/** 导入：浏览范围指了位置就用它（资料库的全部按未归类），「全部图片」下用导入上次亲手选的。 */
+/** 智能文件夹只用核心解析出的范围终点。 */
 export function importPrefill(
   scope: WorkspaceScope | undefined,
   remembered: SaveDestination | null,
   providers: WorkspaceDirectory[],
+  base?: SmartFolderBase,
 ): SaveDestination | null {
   const inFolder = scope?.kind === "library" && (scope.scope.kind === "folder" || scope.scope.kind === "folderTree");
   const pointed =
     scope?.kind === "library"
       ? { libraryId: scope.libraryId, folderId: inFolder && "id" in scope.scope ? scope.scope.id : null }
       : scope?.kind === "smartFolder"
-        ? { libraryId: scope.libraryId, folderId: null }
+        ? { libraryId: scope.libraryId, folderId: base?.kind === "folder" ? base.id : null }
         : null;
   const earliest = providers.find(usable);
   return (

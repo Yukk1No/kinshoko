@@ -18,7 +18,7 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 
 use super::{Error, Library, LibraryEvent, SaveDestination, lens, save, thumbnail};
-use crate::library::placement::PlacementRecord;
+use crate::library::placement::{self, PlacementRecord};
 
 /// 资料库根目录下放移动私有文件的目录：不在原图、暂存与孤儿扫描的范围里。
 pub(crate) const MOVES_DIR: &str = "capture-moves";
@@ -220,30 +220,6 @@ fn read_rows(conn: &Connection, sql: &str, key: &str) -> rusqlite::Result<Vec<Ro
             .collect::<rusqlite::Result<Row>>()
     })?;
     rows.collect()
-}
-
-fn placement_in(conn: &Connection, placement_id: &str) -> Result<Option<PlacementRecord>, Error> {
-    Ok(conn
-        .prepare_cached(
-            "SELECT placement_id, request_id, location, image_id, created, folder_id,
-                    folder_added, source_added, members, recorded_at
-             FROM collect_placement WHERE placement_id = ?1",
-        )?
-        .query_row([placement_id], |row| {
-            Ok(PlacementRecord {
-                placement_id: row.get(0)?,
-                request_id: row.get(1)?,
-                location: row.get(2)?,
-                image_id: row.get(3)?,
-                created: row.get(4)?,
-                folder_id: row.get(5)?,
-                folder_added: row.get(6)?,
-                source_added: row.get(7)?,
-                members: row.get(8)?,
-                recorded_at: row.get(9)?,
-            })
-        })
-        .optional()?)
 }
 
 fn move_row(conn: &Connection, operation: &str, role: &str) -> Result<Option<MoveRow>, Error> {

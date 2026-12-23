@@ -1,3 +1,9 @@
+import { EmptyState } from "../ui/EmptyState";
+import { useWorkspaceDirectories } from "../library/workspaceDirectoriesMirror";
+import { mixedTree } from "../library/smartFolderTree";
+import { useBackendMirror } from "../ipc/useBackendMirror";
+import { smartFoldersMirror, SMART_FOLDERS_VISIBLE } from "../state/smartFolders";
+import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { FileImage, FolderOpen } from "kubai-icons-react/line";
@@ -9,12 +15,14 @@ import type { ImportControl } from "../library/ImportMenu";
  * 不让新手先去找右上角的导入按钮。其他范围（文件夹、未归类、回收站、智能文件夹）只有那句话。
  */
 export function WallEmptyAction({
+  repair,
   searching,
   scope,
   smartFolder,
   importControl,
   onClearConditions,
 }: {
+  repair?: () => void;
   searching: boolean;
   scope: BrowseScope;
   /** 在智能文件夹里：浏览范围是图库的全部，但空着不是图库空着。 */
@@ -23,6 +31,13 @@ export function WallEmptyAction({
   onClearConditions: () => void;
 }) {
   const { t } = useTranslation("workspace");
+  const { t: label } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
+  if (repair)
+    return (
+      <button type="button" className="k-btn" onClick={repair}>
+        <span className="k-label">{label("changeScope")}</span>
+      </button>
+    );
   if (searching) {
     return (
       <button type="button" className="k-btn" onClick={onClearConditions}>
@@ -47,5 +62,34 @@ export function WallEmptyAction({
         <span className="k-label">{t("empty.importFolder")}</span>
       </button>
     </>
+  );
+}
+
+export function useContainerEmpty(scope: WorkspaceScope, safe: boolean, enabled: boolean) {
+  const { t } = useTranslation("workspace");
+  const id =
+    scope.kind === "library" && (scope.scope.kind === "folderTree" || scope.scope.kind === "folder")
+      ? scope.scope.id
+      : null;
+  const libraryId = scope.kind === "library" ? scope.libraryId : "";
+  const dirs = useWorkspaceDirectories(safe, enabled && !!id && SMART_FOLDERS_VISIBLE);
+  const provider = dirs.value?.providers.find((p) => p.registration.library.id === libraryId);
+  const empty = !!id && !dirs.error && provider?.descendants[id] === 0;
+  const rows = useBackendMirror(smartFoldersMirror, libraryId, empty);
+  if (
+    !empty ||
+    !provider?.sidebar ||
+    !rows.value ||
+    rows.error ||
+    !mixedTree(provider.sidebar.folders, rows.value).containers.has(id)
+  )
+    return null;
+  return (
+    <EmptyState
+      size="page"
+      icon={<FolderOpen size={24} strokeWidth={1.75} trigger="none" />}
+      title={t("empty.container")}
+      hint={t("empty.expandSmart")}
+    />
   );
 }

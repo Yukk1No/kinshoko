@@ -1,4 +1,4 @@
-// 原样从 capture-timing.mjs 移出。
+// capture-timing.mjs 的汇总。钉住没有计时，主脚本在报告里直接写“未测”，这里只汇总复制。
 
 /** 中位数／最大值汇总，便于修复前后对比。 */
 export function summarize(r) {
@@ -20,7 +20,6 @@ export function summarize(r) {
     const of = (action) => r.runs.filter((x) => x.image === image && x.action === action && x.result.original);
     out.images[image] = {
       copyToClipboard: of("copy").map((x) => x.result.finishEnd),
-      pinToShown: of("pin").map((x) => x.result.harnessPinShown),
     };
   }
   if (r.tray) out.tray = r.tray.map((t) => ({ gapMs: t.gapMs, shown: t.shown }));

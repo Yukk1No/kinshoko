@@ -1,7 +1,8 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { AlertDialog, DialogShell } from "./DialogShell";
+import { Select } from "./Select";
 
 function pressBackdrop() {
   const backdrop = document.querySelector<HTMLElement>(".k-backdrop");
@@ -62,7 +63,7 @@ describe("DialogShell", () => {
     const close = await screen.findByRole("button", { name: "关闭" });
     const icon = close.querySelector("svg");
     expect(close.hasAttribute("data-kubai-trigger")).toBe(true);
-    expect(icon?.classList.contains("kubai-icon-x")).toBe(true);
+    expect(icon?.classList.contains("kubai-icon-x-small")).toBe(true);
     expect(icon?.getAttribute("aria-hidden")).toBe("true");
   });
 
@@ -241,5 +242,92 @@ describe("AlertDialog 骨架", () => {
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(onOpenChange).not.toHaveBeenCalled();
+  });
+
+  it("叠在另一个对话框上时也有自己的遮罩，盖在底下那层之后", async () => {
+    render(
+      <DialogShell open purpose="info" title="设置" onOpenChange={() => {}}>
+        <DialogShell open purpose="form" title="选择图库" onOpenChange={() => {}}>
+          内容
+        </DialogShell>
+      </DialogShell>,
+    );
+    const upper = await screen.findByRole("dialog", { name: "选择图库" });
+    const lower = [...document.querySelectorAll<HTMLElement>(".k-dialog")].find((d) => d !== upper)!;
+    const [, dim] = document.querySelectorAll<HTMLElement>(".k-backdrop");
+    expect(dim).toBeTruthy();
+    expect(dim.parentElement).toBe(upper.parentElement);
+    expect(lower.compareDocumentPosition(dim) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // ui-dock.css 按浮层节点的先后认出“叠在对话框上”，这里守住它依据的结构。
+    expect(dim.matches(".k-dialog ~ [data-base-ui-portal] > .k-backdrop")).toBe(true);
+  });
+});
+
+describe("一层一层退出", () => {
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+  it("对话框里的下拉展开时，Esc 只收下拉，焦点回到触发器；再按才轮到对话框", async () => {
+    const onOpenChange = vi.fn();
+    render(
+      <DialogShell open purpose="form" title="导入" onOpenChange={onOpenChange}>
+        <Select
+          label="排序"
+          value="name"
+          options={[
+            { value: "name", label: "名称" },
+            { value: "added", label: "添加时间" },
+          ]}
+          onChange={() => {}}
+        />
+      </DialogShell>,
+    );
+    const trigger = await screen.findByRole("combobox", { name: "排序" });
+    trigger.focus();
+    fireEvent.keyDown(trigger, { key: "ArrowDown" });
+    const list = await screen.findByRole("listbox");
+    await waitFor(() => expect(list.contains(document.activeElement)).toBe(true));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    expect(onOpenChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(trigger, { key: "Escape" });
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+  });
+
+  it("提醒对话框叠在对话框上时，Esc 只取消提醒，焦点回到打开它的按钮", async () => {
+    const onOuter = vi.fn();
+    function Stacked() {
+      const [asking, setAsking] = useState(false);
+      const cancel = useRef<HTMLButtonElement>(null);
+      return (
+        <DialogShell open purpose="form" title="设置" onOpenChange={onOuter}>
+          <button type="button" onClick={() => setAsking(true)}>
+            恢复
+          </button>
+          <AlertDialog
+            open={asking}
+            onOpenChange={setAsking}
+            title="覆盖现有的设置？"
+            cancelRef={cancel}
+            footer={
+              <button ref={cancel} type="button">
+                取消
+              </button>
+            }
+          />
+        </DialogShell>
+      );
+    }
+    render(<Stacked />);
+    const opener = await screen.findByRole("button", { name: "恢复" });
+    opener.focus();
+    fireEvent.click(opener);
+    const cancel = await screen.findByRole("button", { name: "取消" });
+    await waitFor(() => expect(document.activeElement).toBe(cancel));
+    fireEvent.keyDown(cancel, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(opener));
+    await settle();
+    expect(onOuter).not.toHaveBeenCalled();
   });
 });

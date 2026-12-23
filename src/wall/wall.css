@@ -470,22 +470,19 @@
   visibility: hidden;
 }
 
+/* 上下留白相等：上面 12，下面是图片墙自己的 12 */
 .trash-bar {
   display: flex;
-  height: 40px;
   align-items: center;
   gap: 12px;
-  padding-inline: 16px;
+  padding: 12px 16px 0;
   color: var(--ink-2);
   font-size: 13px;
 }
-.trash-bar select {
-  min-width: 0;
+.trash-bar > .k-select {
+  flex: 0 1 auto;
+  width: auto;
   max-width: 45%;
-  color: var(--ink);
-  background: var(--sheet-main);
-  border: none;
-  font: inherit;
 }
 .trash-bar .k-btn {
   margin-left: auto;
@@ -498,5 +495,5 @@
   max-width: calc(100% - 12px);
   padding: 2px 6px;
   background: var(--surface);
-  border-radius: 6px;
+  border-radius: var(--r-xs);
 }

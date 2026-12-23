@@ -1,9 +1,17 @@
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, createEvent, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { describe, expect, it } from "vitest";
 import type { ImageDetail } from "./bindings/ImageDetail";
 import { card, panel, shows, source, start, status, tile } from "./App.inspector.fixtures";
 import { status as subscriptionStatus } from "./subscriptions/subscriptions.fixtures";
+import "./test/subscriptionsPage";
+
+/** 在第 `at` 毫秒点一下。双击按事件自带的时刻判断，用例写定它，两次点击之间等多久都不影响。 */
+function clickAt(target: HTMLElement, at: number, init: MouseEventInit) {
+  const event = createEvent.click(target, init);
+  Object.defineProperty(event, "timeStamp", { value: at });
+  fireEvent(target, event);
+}
 
 function image(libraryId: string, id: string, manual: string): ImageDetail {
   return {
@@ -111,12 +119,12 @@ describe("图库详情备注卸载后恢复", () => {
     await shows("L1/i1");
     expect(note().value).toBe("草稿");
     const editedNote = note();
-    const openDiscard = () => {
+    const openDiscard = (at: number) => {
       const button = within(panel()!).getByRole("button", { name: "放弃修改" });
       fireEvent.blur(note(), { relatedTarget: button });
-      fireEvent.click(button, { detail: 1, clientX: 320, clientY: 240 });
+      clickAt(button, at, { detail: 1, clientX: 320, clientY: 240 });
     };
-    openDiscard();
+    openDiscard(1000);
     expect(editedNote.value).toBe("草稿");
     const dialog = await screen.findByRole("alertdialog", { name: "放弃修改" });
     const cancel = within(dialog).getByRole("button", { name: "取消" });
@@ -124,17 +132,18 @@ describe("图库详情备注卸载后恢复", () => {
     await waitFor(() => expect(document.activeElement).toBe(cancel));
     expect(fireEvent.keyDown(cancel, { key: "Enter", repeat: true })).toBe(false);
     expect(fireEvent.keyDown(confirm, { key: "Enter", repeat: true })).toBe(false);
-    fireEvent.click(confirm, { detail: 1, clientX: 320, clientY: 240 });
-    fireEvent.click(confirm, { detail: 2, clientX: 321, clientY: 240 });
+    clickAt(confirm, 1200, { detail: 1, clientX: 320, clientY: 240 });
+    clickAt(confirm, 1300, { detail: 2, clientX: 321, clientY: 240 });
     expect(editedNote.value).toBe("草稿");
     fireEvent.click(cancel);
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
     expect(note().value).toBe("草稿");
     expect(targets).toEqual([["L1", ["i1"]]]);
 
-    openDiscard();
+    openDiscard(5000);
     const reopened = await screen.findByRole("alertdialog", { name: "放弃修改" });
-    fireEvent.click(within(reopened).getByRole("button", { name: "放弃修改" }), {
+    // 间隔仍在双击时限内，但点在别处：不算双击，照常放弃。
+    clickAt(within(reopened).getByRole("button", { name: "放弃修改" }), 5200, {
       detail: 1,
       clientX: 360,
       clientY: 280,

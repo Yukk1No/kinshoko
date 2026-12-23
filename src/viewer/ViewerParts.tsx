@@ -6,8 +6,19 @@ import { changeSetting } from "../ipc";
 import { useBackendMirror } from "../ipc/useBackendMirror";
 import { VIEWER_BACKGROUND_KEY, type ViewerBackground, viewerBackgroundMirror } from "../state/settings";
 import { cachedViewerBackground, rememberViewerBackground } from "./background";
-import { FlipHorizontal2 } from "lucide-react";
-import { Copy, Crop as CropIcon, FolderSearch, PanelRight, Palette, Pin, Scan, Trash } from "kubai-icons-react/line";
+// lucide 1.x 的 FlipHorizontal2 指中线是横的，画的是上下翻转；这里按图形的名字取。
+import { TrianglesCenterlineDashedVertical } from "lucide-react";
+import {
+  Contrast,
+  Copy,
+  Crop as CropIcon,
+  FolderSearch,
+  PanelRight,
+  Palette,
+  Pin,
+  Scan,
+  Trash,
+} from "kubai-icons-react/line";
 import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuRadioItem, MenuSeparator, MenuSubmenu } from "../ui/Menu";
 import type { DockItem } from "../ui/Dock";
 import type { CSSProperties } from "react";
@@ -37,6 +48,8 @@ export const OneToOne = ({ size = 19 }: { size?: number }) => (
     <path d="M12 11.2v.1M12 14v.1" />
   </svg>
 );
+/** 菜单里“水平翻转”的图标；截图查看器的菜单也用这一个。 */
+export const FlipIcon = () => <TrianglesCenterlineDashedVertical size={14} strokeWidth={1.75} aria-hidden="true" />;
 
 /** 查看器的背景：本设备设置，读到之前沿用本机缓存。只在画师选背景时写核心设置。 */
 export function useViewerBackground() {
@@ -66,7 +79,7 @@ export function viewerViewItems(flipped = false): DockItem[] {
     {
       id: "flip",
       label: i18n.t("viewer:tools.flipHorizontal"),
-      icon: <FlipHorizontal2 size={19} strokeWidth={1.75} />,
+      icon: <TrianglesCenterlineDashedVertical size={19} strokeWidth={1.75} />,
       shortcut: "H",
       pressed: flipped,
     },
@@ -313,7 +326,6 @@ export function ViewerMenu({
         inspectorOpen={inspectorOpen}
         onToggleInspector={onToggleInspector}
       />
-      <MenuSeparator />
       <MenuItem icon={<FolderSearch size={14} strokeWidth={1.75} trigger="parent" />} onClick={reveal}>
         {t("common:image.reveal")}
       </MenuItem>
@@ -363,11 +375,16 @@ export function ViewerViewMenuItems({
       <MenuItem icon={<OneToOne size={14} />} kbd="1" onClick={() => reset("pixels")}>
         {t("originalPixels")}
       </MenuItem>
-      <MenuCheckboxItem checked={flipped} onCheckedChange={() => onToggleFlip?.()} kbd="H">
+      <MenuCheckboxItem icon={<FlipIcon />} checked={flipped} onCheckedChange={() => onToggleFlip?.()} kbd="H">
         {t("tools.flipHorizontal")}
       </MenuCheckboxItem>
       {onToggleGrayscale && (
-        <MenuCheckboxItem checked={grayscale} onCheckedChange={onToggleGrayscale} kbd="G">
+        <MenuCheckboxItem
+          icon={<Contrast size={14} strokeWidth={1.75} trigger="parent" />}
+          checked={grayscale}
+          onCheckedChange={onToggleGrayscale}
+          kbd="G"
+        >
           {t("tools.grayscale")}
         </MenuCheckboxItem>
       )}
@@ -384,7 +401,12 @@ export function ViewerViewMenuItems({
           ))}
         </Menu.RadioGroup>
       </MenuSubmenu>
-      <MenuCheckboxItem checked={inspectorOpen} onCheckedChange={() => onToggleInspector?.()} kbd="I">
+      <MenuCheckboxItem
+        icon={<PanelRight size={14} strokeWidth={1.75} trigger="parent" />}
+        checked={inspectorOpen}
+        onCheckedChange={() => onToggleInspector?.()}
+        kbd="I"
+      >
         {t("menu.inspector")}
       </MenuCheckboxItem>
     </>

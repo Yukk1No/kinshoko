@@ -5,7 +5,7 @@ import type { Artist } from "../bindings/Artist";
 import { SaveDestinationDialog } from "../library/SaveDestination";
 import { DialogShell } from "../ui/DialogShell";
 import { ObjectSummary } from "../ui/ObjectSummary";
-import { describeIntent } from "./collectIntent";
+import { describeIntent, intentThumbs } from "./collectIntent";
 import { PixivWall, type WallSection } from "./PixivWall";
 import { PixivStatus } from "./Status";
 import type { Collecting } from "./useCollect";
@@ -34,6 +34,7 @@ export function WallView({
   status,
   onNearEnd,
   onArtist,
+  header,
   footer,
   empty,
 }: {
@@ -45,6 +46,8 @@ export function WallView({
   status: WallStatus;
   onNearEnd?: () => void;
   onArtist?: (artist: Artist) => void;
+  /** 墙头：卷首名片这类在作品上方、随墙一起滚的一块。 */
+  header?: ReactNode;
   /** 读取状态下面再放的一行（“仅看未收”读满一轮时的“继续加载”）。 */
   footer?: ReactNode;
   /** 这一处读完了一件也没有时说什么（`PixivEmpty`）。 */
@@ -55,30 +58,35 @@ export function WallView({
   const learn = useFeedbackContext()?.learn;
   useEffect(() => learn?.(allWorks.map((w) => [w.artist.userId, w.followed])), [allWorks, learn]);
   const { loading, failed, retry } = status;
+  // 一件也没读到就失败了：和空状态同一个位置说原因，不留一面空墙加底下一行字。
+  const blank = !loading && !!failed && allWorks.length === 0;
   return (
-    <>
-      <PixivWall
-        interaction={interaction}
-        sections={sections}
-        density={density ?? undefined}
-        safe={safe}
-        collected={collecting.collected}
-        busy={collecting.busy}
-        onCollect={collecting.collect}
-        onCollectMany={collecting.collectMany}
-        batching={collecting.batching}
-        onNearEnd={onNearEnd}
-        onArtist={onArtist}
-        empty={status.empty ? empty : null}
-      />
-      <PixivStatus loading={loading} failed={failed || null} retry={retry} />
-      {footer}
-    </>
+    <PixivWall
+      interaction={interaction}
+      sections={sections}
+      density={density ?? undefined}
+      safe={safe}
+      collected={collecting.collected}
+      busy={collecting.busy}
+      onCollect={collecting.collect}
+      onCollectMany={collecting.collectMany}
+      batching={collecting.batching}
+      onNearEnd={onNearEnd}
+      onArtist={onArtist}
+      header={header}
+      empty={status.empty ? empty : blank ? <PixivStatus page failed={failed} retry={retry} /> : null}
+      tail={
+        <>
+          {!blank && <PixivStatus loading={loading} failed={failed || null} retry={retry} />}
+          {footer}
+        </>
+      }
+    />
   );
 }
 
 /** 订阅页的墙、详情和查看器共用一次确认。只收藏时没有本地去向。 */
-export function CollectPrompts({ collecting }: { collecting: Collecting }) {
+export function CollectPrompts({ collecting, safe }: { collecting: Collecting; safe: boolean }) {
   const { t } = useTranslation("subscriptions");
   const { t: common } = useTranslation("common");
   const { asking, cancel, confirm, remembered } = collecting;
@@ -105,19 +113,14 @@ export function CollectPrompts({ collecting }: { collecting: Collecting }) {
           </>
         }
       >
-        <ObjectSummary title={title} facts={facts} />
+        <ObjectSummary compact title={title} facts={facts} thumbs={intentThumbs(asking, safe)} />
       </DialogShell>
     );
   }
   return (
     <SaveDestinationDialog
       title={t("browse.chooseDestination")}
-      summary={
-        <div className="k-object-summary-text">
-          <div className="k-object-summary-title">{title}</div>
-          <div className="k-list-desc">{facts}</div>
-        </div>
-      }
+      summary={<ObjectSummary compact title={title} facts={facts} thumbs={intentThumbs(asking, safe)} />}
       confirmLabel={label}
       initial={remembered}
       onConfirm={confirm}

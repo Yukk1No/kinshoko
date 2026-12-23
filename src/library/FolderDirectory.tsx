@@ -88,7 +88,7 @@ export function FolderDirectory({
                   data-kubai-trigger
                 >
                   <span>{text}</span>
-                  <ChevronRight size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                  <ChevronRight size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
                 </button>
               ) : (
                 <span className="insp-dir">{text}</span>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { type ComponentType, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   ChevronRight,
@@ -16,6 +16,7 @@ import { useLibraryMaintenance } from "./LibraryMaintenance";
 import { pickFolder, registerLibrary, unregisterLibrary } from "../ipc";
 import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { invalidateRegisteredLibraries, useRegisteredLibraries } from "./workspaceDirectoriesMirror";
+import { PathText } from "../ui/PathText";
 import { DialogShell } from "../ui/DialogShell";
 import { BrandMark } from "../ui/BrandMark";
 import { Menu, MenuItem, MenuPopup } from "../ui/Menu";
@@ -24,6 +25,41 @@ import { WarnIcon } from "../ui/WarnIcon";
 import { Tip } from "../ui/Tip";
 import { offerUndoRemoval } from "./undoRemoval";
 import { chooseBackupFile, chooseSharePackage } from "../backup/kinshokoFile";
+import { EmptyState } from "../ui/EmptyState";
+
+/** 欢迎页的一个入口：托盘里的一整行；首选的那个图标用深底。 */
+function WelcomeChoice({
+  id,
+  icon: Icon,
+  label,
+  main,
+  disabled,
+  onClick,
+}: {
+  id: string;
+  icon: ComponentType<{ size: number; trigger: "parent"; strokeWidth: number }>;
+  label: string;
+  main: boolean;
+  disabled: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      className={`welcome-choice${main ? " is-main" : ""}`}
+      disabled={disabled}
+      aria-labelledby={`welcome-${id}`}
+      onClick={onClick}
+      data-kubai-trigger
+    >
+      <span className="welcome-choice-tile" aria-hidden="true">
+        <Icon size={20} trigger="parent" strokeWidth={1.75} />
+      </span>
+      <b id={`welcome-${id}`}>{label}</b>
+      <ChevronRight size={13} aria-hidden="true" className="welcome-choice-chev" trigger="none" strokeWidth={2} />
+    </button>
+  );
+}
 
 /**
  * 本设备的资料库登记与取消登记（界面称“图库”，design/ui-system/interface-terms.md）。
@@ -104,6 +140,13 @@ export function LibraryPicker({
     </>
   );
 
+  const welcomeChoices = [
+    { id: "create", icon: FolderPlus, label: t("welcome.create"), onClick: onCreate },
+    { id: "open", icon: FolderOpen, label: t("welcome.open"), onClick: () => void register() },
+    { id: "restore", icon: RotateCcw, label: t("welcome.restore"), onClick: () => void run(chooseBackupFile) },
+    { id: "import-share", icon: Library, label: t("welcome.importShare"), onClick: () => void run(chooseSharePackage) },
+  ];
+
   if (layout === "inline")
     return (
       <div className="welcome">
@@ -114,95 +157,18 @@ export function LibraryPicker({
               {t("welcome.title")}
             </h1>
           </div>
-          <div className="welcome-choices">
-            <button
-              type="button"
-              className="welcome-choice is-main"
-              disabled={disabled}
-              aria-labelledby="welcome-create"
-              onClick={onCreate}
-              data-kubai-trigger
-            >
-              <span className="welcome-choice-tile" aria-hidden="true">
-                <FolderPlus size={20} trigger="parent" strokeWidth={1.75} />
-              </span>
-              <span className="welcome-choice-text">
-                <b id="welcome-create">{t("welcome.create")}</b>
-              </span>
-              <ChevronRight
-                size={16}
-                aria-hidden="true"
-                className="welcome-choice-chev"
-                trigger="none"
-                strokeWidth={1.75}
+          <div className="welcome-choices k-tray">
+            {welcomeChoices.map(({ id, icon, label, onClick }, index) => (
+              <WelcomeChoice
+                key={id}
+                id={id}
+                icon={icon}
+                label={label}
+                main={index === 0}
+                disabled={disabled}
+                onClick={onClick}
               />
-            </button>
-            <button
-              type="button"
-              className="welcome-choice"
-              disabled={disabled}
-              aria-labelledby="welcome-open"
-              onClick={() => void register()}
-              data-kubai-trigger
-            >
-              <span className="welcome-choice-tile" aria-hidden="true">
-                <FolderOpen size={20} trigger="parent" strokeWidth={1.75} />
-              </span>
-              <span className="welcome-choice-text">
-                <b id="welcome-open">{t("welcome.open")}</b>
-              </span>
-              <ChevronRight
-                size={16}
-                aria-hidden="true"
-                className="welcome-choice-chev"
-                trigger="none"
-                strokeWidth={1.75}
-              />
-            </button>
-            <button
-              type="button"
-              className="welcome-choice"
-              disabled={disabled}
-              aria-labelledby="welcome-restore"
-              onClick={() => void run(chooseBackupFile)}
-              data-kubai-trigger
-            >
-              <span className="welcome-choice-tile" aria-hidden="true">
-                <RotateCcw size={20} trigger="parent" strokeWidth={1.75} />
-              </span>
-              <span className="welcome-choice-text">
-                <b id="welcome-restore">{t("welcome.restore")}</b>
-              </span>
-              <ChevronRight
-                size={16}
-                aria-hidden="true"
-                className="welcome-choice-chev"
-                trigger="none"
-                strokeWidth={1.75}
-              />
-            </button>
-            <button
-              type="button"
-              className="welcome-choice"
-              disabled={disabled}
-              aria-labelledby="welcome-import-share"
-              onClick={() => void run(chooseSharePackage)}
-              data-kubai-trigger
-            >
-              <span className="welcome-choice-tile" aria-hidden="true">
-                <Library size={20} trigger="parent" strokeWidth={1.75} />
-              </span>
-              <span className="welcome-choice-text">
-                <b id="welcome-import-share">{t("welcome.importShare")}</b>
-              </span>
-              <ChevronRight
-                size={16}
-                aria-hidden="true"
-                className="welcome-choice-chev"
-                trigger="none"
-                strokeWidth={1.75}
-              />
-            </button>
+            ))}
           </div>
           {status}
         </section>
@@ -298,7 +264,7 @@ export function LibraryPicker({
         }
       >
         {entries.length > 0 ? (
-          <ul className="k-list library-list" aria-label={t("manage.listLabel")}>
+          <ul className="k-list k-tray library-list" aria-label={t("manage.listLabel")}>
             {entries.map(({ library, unavailable }) => {
               const format = libraryFormatIssue(unavailable);
               const action = format === "upgrade" ? "upgrade" : !unavailable ? "move" : null;
@@ -310,7 +276,9 @@ export function LibraryPicker({
                   <div className="k-list-text">
                     <div className="k-list-title">{library.name}</div>
                     <Tip label={library.root} align="start">
-                      <div className="k-list-desc">{library.root}</div>
+                      <div className="k-list-desc">
+                        <PathText path={library.root} />
+                      </div>
                     </Tip>
                     {unavailable && !format && (
                       <p className="k-list-desc is-warn" role="status">
@@ -376,7 +344,7 @@ export function LibraryPicker({
             })}
           </ul>
         ) : (
-          <p className="k-dialog-desc">{t("manage.none")}</p>
+          <EmptyState size="list" title={t("manage.none")} />
         )}
       </DialogShell>
     </>

@@ -15,7 +15,7 @@ import {
   type Rect,
   type SelectionPart,
 } from "./pixels";
-import { Copy, Pin, X } from "kubai-icons-react/line";
+import { Copy, Pin, XSmall } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { Dock } from "../ui/Dock";
 import { FollowDock } from "../ui/FollowDock";
@@ -301,7 +301,7 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
               {
                 id: "cancel",
                 label: t("cancel"),
-                icon: <X size={18} strokeWidth={1.75} trigger="parent" />,
+                icon: <XSmall size={18} strokeWidth={1.75} trigger="parent" />,
                 shortcut: "Esc",
                 tone: "danger",
                 disabled: !!busy,

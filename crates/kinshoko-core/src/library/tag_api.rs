@@ -176,10 +176,6 @@ impl Library {
         tags::add_tag_external(&self.inner, tag_id, external)
     }
 
-    pub fn remove_tag_external(&self, tag_id: &str, external: &str) -> Result<(), Error> {
-        tags::remove_tag_external(&self.inner, tag_id, external)
-    }
-
     /// 迁入向导：把还没有外部对应的 Eagle 标签按名称与翻译表精确匹配到 `vocabulary`
     /// 并写入外部对应（规范化后只对上一个、且没被别的标签占用的才写），返回已对上与没对上的
     /// Eagle 标签。安全模式开启时不列出只出现在被封印图上的标签。

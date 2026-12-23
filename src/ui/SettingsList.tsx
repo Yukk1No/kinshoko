@@ -1,4 +1,6 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { ArrowLeft } from "kubai-icons-react/line";
+import { DialogFooter } from "./DialogShell";
 import { WarnIcon } from "./WarnIcon";
 import { Tip } from "./Tip";
 import { ScrollArea } from "./ScrollArea";
@@ -16,6 +18,78 @@ export function SettingsPage({ title, mark, children }: { title: string; mark?: 
       </ScrollArea>
     </>
   );
+}
+
+/**
+ * 设置里的二级页（从备份文件恢复、确认旧名称、Eagle 报告）：占住同一个右栏，外框不变，左上角返回上一页。不在设置上再叠一个大对话框。
+ * 标题、正文、底栏的分工同对话框外壳：正文滚动，底栏留在原处；只读的页没有底栏。挂上时焦点落在返回按钮。
+ * 外层滚动区只在很矮时才滚（最小窗口放大到 150% 以上）：那时标题、正文与底栏一起滚。
+ */
+export function SettingsSubpage({
+  title,
+  description,
+  back,
+  busy = false,
+  onBack,
+  footer,
+  className = "",
+  children,
+}: {
+  title: string;
+  description?: ReactNode;
+  /** 返回按钮上的字，写回到哪里（“返回备份”）。 */
+  back: string;
+  busy?: boolean;
+  onBack: () => void;
+  footer?: ReactNode;
+  className?: string;
+  children: ReactNode;
+}) {
+  const backButton = useRef<HTMLButtonElement>(null);
+  const titleId = useId();
+  useLayoutEffect(() => backButton.current?.focus({ preventScroll: true }), []);
+  return (
+    <ScrollArea className="k-set-subpage-area">
+      <section className={`k-set-subpage ${className}`} aria-labelledby={titleId}>
+        <div className="k-set-page-head is-sub">
+          <button
+            ref={backButton}
+            type="button"
+            className="k-btn is-sm is-quiet k-set-back"
+            disabled={busy}
+            onClick={onBack}
+            data-kubai-trigger
+          >
+            <ArrowLeft size={14} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+            <span className="k-label">{back}</span>
+          </button>
+          <h3 className="k-title" id={titleId}>
+            {title}
+          </h3>
+          {description && <p className="k-description">{description}</p>}
+        </div>
+        <ScrollArea className="k-set-main-area">
+          <div className="k-set-main">{children}</div>
+        </ScrollArea>
+        {footer && (
+          <div className="k-set-subpage-foot">
+            <DialogFooter>{footer}</DialogFooter>
+          </div>
+        )}
+      </section>
+    </ScrollArea>
+  );
+}
+
+/** 行里唯一的控件是开关时，整行都是它的热区；点在控件自己上面不重复切换。键盘直接操作开关。 */
+function toggleRow(e: MouseEvent<HTMLElement>) {
+  const controls = e.currentTarget.querySelectorAll<HTMLElement>(
+    ".k-list-end :is(button, input:not([aria-hidden]), select, textarea, a, [role='switch'])",
+  );
+  const [control] = controls;
+  if (controls.length !== 1 || control.getAttribute("role") !== "switch") return;
+  if (control.contains(e.target as Node) || (e.target as Element).closest("input")) return;
+  control.click();
 }
 
 /**
@@ -87,7 +161,7 @@ export function SettingsRow({
   return (
     <Tip label={description ? undefined : hint} focus={false} align="start">
       <li ref={row} className={`k-list-row k-set-row ${className}`} aria-label={label}>
-        <div className="k-set-row-main">
+        <div className="k-set-row-main" onClick={toggleRow}>
           {icon && (
             <span className="k-list-icon" aria-hidden="true">
               {icon}
@@ -135,13 +209,32 @@ export function SettingsRow({
 }
 
 /**
- * 一组行（#310）：浅槽托盘里放一张卡，组与组靠托盘分开，不写看得见的组名。`label` 是这组的无障碍名称；
- * `note` 是说明这一整组的小字，放在卡片下方、仍在托盘里，和它说明的行算同一组。
+ * 一组行：一块没有描边的浅暖沙托盘（`.k-tray`），直接落在 `--paper-0` 上，里面不再套卡片。`label` 是这组的
+ * 无障碍名称；一页有几组时加 `showLabel`，把它作为微标题写在托盘上方。`note` 是说明这一整组的小字，写在托盘下方。
  */
-export function SettingsGroup({ label, note, children }: { label: string; note?: ReactNode; children: ReactNode }) {
+export function SettingsGroup({
+  label,
+  showLabel = false,
+  note,
+  children,
+}: {
+  label: string;
+  showLabel?: boolean;
+  note?: ReactNode;
+  children: ReactNode;
+}) {
+  const labelId = useId();
   return (
     <div className="k-set-group">
-      <ul className="k-list k-set-list" aria-label={label}>
+      {showLabel && (
+        <p className="k-section-label" id={labelId}>
+          {label}
+        </p>
+      )}
+      <ul
+        className="k-list k-tray k-set-list"
+        {...(showLabel ? { "aria-labelledby": labelId } : { "aria-label": label })}
+      >
         {children}
       </ul>
       {note && <p className="k-description is-spaced">{note}</p>}

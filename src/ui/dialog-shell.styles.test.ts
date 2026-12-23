@@ -94,6 +94,16 @@ describe("对话框外壳的节奏", () => {
     expect(cssRule(uiDock, ".k-dialog-body-area").gap).toBe("inherit");
   });
 
+  it("底栏的按钮由外壳靠右，调用方忘了撑开也不会落在左边", () => {
+    expect(cssRule(uiDock, ".k-dialog-foot")["justify-content"]).toBe("flex-end");
+  });
+
+  it("窗口很窄时底栏的按钮折行，不从左边溢出去；平时仍是一行，长名称在按钮里省略", () => {
+    expect(cssRule(uiDock, ".k-dialog-foot")["flex-wrap"]).toBeUndefined();
+    const narrow = uiDock.match(/@media \(max-width: 480px\) \{\s*\.k-dialog-foot \{([^}]*)\}/)?.[1];
+    expect(narrow?.trim()).toBe("flex-wrap: wrap;");
+  });
+
   it("正文是唯一会滚的一段，标题和底栏不缩也不滚", () => {
     const body = cssRule(uiDock, ".k-dialog-body");
     expect(body.overflow).toBe("auto");
@@ -138,7 +148,7 @@ describe("对话框外壳的静态护栏", () => {
       shellOverrides(
         [
           ".k-dialog.k-wizard { width: min(520px, calc(100vw - 48px)); }",
-          ".legacy-name-migration > .k-dialog-foot > .k-link { padding: 0 12px 0 0; }",
+          ".k-wizard > .k-dialog-foot > .k-btn { padding: 0 12px 0 0; }",
           ".k-wizard .k-steps { gap: 4px; margin: 0; }",
         ].join("\n"),
         popups,

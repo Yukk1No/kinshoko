@@ -182,10 +182,10 @@ export function ArtistIndex({
   });
 
   // 本机订阅名单是订阅事实；第一次就读不到时不能把整份名录当成未订阅摆出来。
-  if (subs?.failed) return <PixivStatus failed={subs.failed} retry={subs.retry} />;
+  if (subs?.failed) return <PixivStatus page failed={subs.failed} retry={subs.retry} />;
   if (!control.rows) {
     if (control.directory.error)
-      return <PixivStatus failed={control.directory.error} retry={control.directory.retry} />;
+      return <PixivStatus page failed={control.directory.error} retry={control.directory.retry} />;
     return <PixivStatus loading />;
   }
   if (rows.length === 0) {

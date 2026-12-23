@@ -1,4 +1,5 @@
 use super::*;
+use kinshoko_core::library::SmartFolderEdit;
 use kinshoko_core::search::SearchInput;
 
 #[test]
@@ -46,16 +47,30 @@ fn reimport_follows_the_source_without_overwriting_local_edits_or_deletions() {
     library.convert_eagle_smart_folders(true).unwrap();
     let originals = snapshot(&library);
     let local = &originals["文件夹-全部"].id;
-    library
-        .rename_smart_folder(local, "Renamed locally")
-        .unwrap();
-    library
-        .move_smart_folder(local, Some(&originals["分组A"].id), None, 0)
-        .unwrap();
     let mut catalog = TagCatalog::open(dir.path()).unwrap();
     let catalog = catalog.synchronize(&library).unwrap();
     library
-        .update_smart_folder_query(local, SearchInput::default(), catalog)
+        .edit_smart_folder(
+            local,
+            originals["文件夹-全部"].edit_token.clone(),
+            SmartFolderEdit {
+                name: "Renamed locally".into(),
+                parent: Some(originals["分组A"].id.clone()),
+                containing_folder_id: None,
+                scope: originals["文件夹-全部"].scope.clone(),
+                query: SearchInput::default(),
+            },
+            catalog,
+        )
+        .unwrap();
+    library
+        .move_smart_folder(
+            local,
+            Some(&originals["分组A"].id),
+            None,
+            0,
+            snapshot(&library)["Renamed locally"].edit_token.clone(),
+        )
         .unwrap();
     let deleted = &originals["网址-开头"].id;
     library.delete_smart_folder(deleted).unwrap();
@@ -138,4 +153,49 @@ fn reimport_follows_the_source_without_overwriting_local_edits_or_deletions() {
         .unwrap();
     assert!(!report.source_deleted);
     assert_eq!(report.smart_folder_id, originals["网址-包含"].id);
+}
+
+#[test]
+fn unchanged_rules_follow_hierarchy_but_local_scope_is_protected_and_cycles_roll_back() {
+    use kinshoko_core::library::{Error, SmartFolderScope as Scope};
+    let dir = tempfile::tempdir().unwrap();
+    let root = sample(dir.path());
+    let path = root.join("metadata.json");
+    let mut metadata: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let a = json!({"id":"a","name":"A","conditions":[]});
+    let b = json!({"id":"b","name":"B","conditions":[]});
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let library = device
+        .create(&dir.path().join("library"), "Fixture")
+        .unwrap();
+    let mut sync = |nodes: Value| {
+        metadata["smartFolders"] = nodes;
+        fs::write(&path, metadata.to_string()).unwrap();
+        import(&library, &root);
+        library.convert_eagle_smart_folders(true)
+    };
+    sync(json!([a, b])).unwrap();
+    sync(json!([{"id":"a","name":"A","children":[b]}])).unwrap();
+    let rows = snapshot(&library);
+    let a_id = rows["A"].id.clone();
+    let b_id = rows["B"].id.clone();
+    assert_eq!(rows["B"].scope, Scope::SmartFolder { id: a_id.clone() });
+    sync(json!([a, b])).unwrap();
+    let rows = snapshot(&library);
+    assert_eq!(rows["B"].scope, Scope::Library);
+    library
+        .set_smart_folder_scope(
+            &b_id,
+            rows["B"].edit_token.clone(),
+            Scope::SmartFolder { id: a_id },
+        )
+        .unwrap();
+    let before = snapshot(&library);
+    assert!(matches!(
+        sync(json!([{"id":"b","name":"B","children":[{"id":"a","name":"Changed"}]}])),
+        Err(Error::SmartFolderScopeCycle)
+    ));
+    assert_eq!(before, snapshot(&library));
+    sync(json!([a, b])).unwrap();
+    assert_eq!(before, snapshot(&library));
 }

@@ -1,4 +1,5 @@
 import type { CaptureEntry } from "../bindings/CaptureEntry";
+import type { DeskLayoutPreview } from "../bindings/DeskLayoutPreview";
 import type { DeskLists } from "../bindings/DeskLists";
 import type { GroupSummary } from "../bindings/GroupSummary";
 import type { PinMenuOpen } from "../bindings/PinMenuOpen";
@@ -8,6 +9,7 @@ import {
   deskReferenceGroups,
   desktopMenu,
   onDesktopMenu,
+  previewDeskLayout,
   referenceGroup,
   referenceGroups,
 } from "../ipc";
@@ -58,6 +60,20 @@ export const referenceGroupsMirror = createBackendMirror<typeof REFERENCE_GROUPS
 export const deskGroupViewMirror = createBackendMirror<string, ReferenceGroupView>({
   read: (groupId) => referenceGroup(groupId),
   topics: ["reference-groups"],
+});
+
+/** 只在展开排布时订阅。位置、成员、可见性任一改变都要重新取得预览凭据。 */
+export const deskLayoutMirror = createBackendMirror<string, DeskLayoutPreview | null>({
+  read: (groupId) => previewDeskLayout(groupId),
+  topics: [
+    "reference-groups",
+    "library-list",
+    "library-images",
+    "library-safe-mode",
+    "workspace",
+    "safe-mode",
+    "settings-restored",
+  ],
 });
 
 export const DESKTOP_MENU_KEY = "desktop-menu";

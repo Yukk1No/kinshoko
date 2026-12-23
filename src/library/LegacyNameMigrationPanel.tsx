@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { Tag } from "kubai-icons-react/line";
@@ -6,14 +6,18 @@ import type { LegacyNameGroup } from "../bindings/LegacyNameGroup";
 import type { LegacyNameMigrationWorkspace } from "../bindings/LegacyNameMigrationWorkspace";
 import type { LegacyNameResolution } from "../bindings/LegacyNameResolution";
 import { describeCommandError, errorText } from "../ipc/commandError";
-import { confirmLegacyNames, onSafeModeSetting, planLegacyNames } from "../ipc";
+import { confirmLegacyNames, planLegacyNames } from "../ipc";
 import { languageName } from "../tags/languages";
+import { ChoiceGroup } from "../ui/ChoiceGroup";
 import { DialogSwap } from "../ui/DialogHeight";
 import { DialogShell } from "../ui/DialogShell";
 import { ObjectSummary } from "../ui/ObjectSummary";
+import { SettingsSubpage } from "../ui/SettingsList";
 import { Tip } from "../ui/Tip";
 
 import { acceptLegacyNamesPlan, invalidateTagCatalog, useLegacyNamesPreview } from "../state/tagCatalog";
+import { EmptyState } from "../ui/EmptyState";
+import { useLensAction } from "./useLensAction";
 
 export { LegacyNameEntry, LegacyNameMigrationNotice } from "./LegacyNameNotice";
 const PREVIEW_PAGE = 20;
@@ -33,72 +37,52 @@ const followsDefaultInBulk = (group: LegacyNameGroup, selected: Record<string, s
   !selected[key(group)] && group.existingPreference === null && !differentOldNames(group);
 
 /**
- * 确认旧名称（原“旧资料库名称迁移”，#98）：一次一个标签，进度条 + 上一个 / 下一个。
- * 每个统一标签和语言只选一条全局规则：用默认名、保留某个旧库的旧名或保留已定的叫法；另一个名字留作别名。
- * 全部选完后先由核心预览最终显示，确认后一次写入；取消或关闭会放弃本次草稿，不写入任何东西。
+ * 确认旧名称的草稿与读写，单独的对话框和设置里的二级页共用；`active` 时读一遍计划，转为否时清空。
+ * 卸下（关掉设置、切到别的分页）等于放弃：还没回来的结果作废，草稿不留。
  */
-export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const { t } = useTranslation("legacyNames");
+function useLegacyNames(active: boolean) {
   const [view, setView] = useState<LegacyNameMigrationWorkspace | null>(null);
   const [selected, setSelected] = useState<Record<string, string>>({});
   const [page, setPage] = useState(0);
   const [previewPage, setPreviewPage] = useState(0);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // 读取可以随时丢下；写入期间不能离开，也不能再写一次。
+  const [confirming, setConfirming] = useState(false);
   const [saved, setSaved] = useState(false);
-  const generation = useRef(0);
-  function reset() {
-    generation.current++;
+  const { busy, error, setError, run: act, discard } = useLensAction(clear);
+  function clear() {
     setView(null);
     setSelected({});
     setPage(0);
-    setError(null);
     setSaved(false);
-    setBusy(false);
   }
-  // biome-ignore lint/correctness/useExhaustiveDependencies(reset): 监听只装一次；reset 每次渲染都是新函数，只调 setState 与 ref
-  useEffect(() => {
-    const stop = onSafeModeSetting(() => reset());
-    return () => {
-      generation.current++;
-      // 忽略失败：收尾时取消监听；之后的事件不再处理。
-      void stop.then((unlisten) => unlisten()).catch(() => {});
-    };
-  }, []);
-  async function run(action: () => Promise<LegacyNameMigrationWorkspace>, confirming = false) {
-    const request = ++generation.current;
-    setBusy(true);
-    setError(null);
+  function run(action: () => Promise<LegacyNameMigrationWorkspace>, confirms = false) {
+    setConfirming(confirms);
     setSaved(false);
-    try {
-      const next = await action();
-      if (request !== generation.current) return;
+    void act(action, (next) => {
       setView(next);
-      setSaved(confirming);
+      setSaved(confirms);
       setSelected({});
       setPage(0);
-      if (confirming) {
+      if (confirms) {
         acceptLegacyNamesPlan(next);
         invalidateTagCatalog();
       }
-    } catch (reason) {
-      if (request === generation.current) setError(errorText(reason));
-    } finally {
-      if (request === generation.current) setBusy(false);
-    }
+    });
   }
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在向导打开或关上时读取或清空；run 与 reset 每次渲染都是新函数
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在打开或关上时读取或清空；这些函数每次渲染都是新的
   useEffect(() => {
-    if (open) void run(planLegacyNames);
-    else reset();
-  }, [open]);
+    if (active) run(planLegacyNames);
+    else {
+      discard();
+      clear();
+    }
+  }, [active]);
 
   const groups = view?.plan.groups ?? [];
   const reviewing = groups.length > 0 && page >= groups.length;
   const group = reviewing ? undefined : groups[page];
   const libraryNames = new Map(view?.libraries.map((entry) => [entry.library.id, entry.library.name]));
   const libraryName = (id: string) => libraryNames.get(id) ?? id;
-  const value = group ? (selected[key(group)] ?? "") : "";
   const chosen = groups.filter((entry) => selected[key(entry)]).length;
   const complete = groups.length > 0 && chosen === groups.length;
   const decisions = complete
@@ -108,9 +92,9 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
         resolution: choice(entry, selected[key(entry)]),
       }))
     : [];
-  const previewResult = useLegacyNamesPreview(view?.plan.revision ?? 0, decisions, open && view !== null && complete);
+  const previewResult = useLegacyNamesPreview(view?.plan.revision ?? 0, decisions, active && view !== null && complete);
   const preview = previewResult.value;
-  const previewBusy = open && view !== null && complete && previewResult.refreshing;
+  const previewBusy = active && view !== null && complete && previewResult.refreshing;
   const validPreview = preview !== null && preview.revision === view?.plan.revision;
   // biome-ignore lint/correctness/useExhaustiveDependencies: 计划或选择变化就是另一份预览，页码回到第一页；回调只重置局部页码
   useEffect(() => {
@@ -118,7 +102,7 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
   }, [view, selected]);
   useEffect(() => {
     if (previewResult.error !== null) setError(errorText(previewResult.error));
-  }, [previewResult.error]);
+  }, [previewResult.error, setError]);
   const bulk = groups.filter((entry) => followsDefaultInBulk(entry, selected));
   const firstUnchosen = (from: Record<string, string>) => groups.findIndex((entry) => !from[key(entry)]);
   function bulkFollow() {
@@ -138,6 +122,96 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
     setPage(left >= 0 ? left : groups.length);
   }
 
+  const confirm = () => {
+    if (view && validPreview) run(() => confirmLegacyNames(view.plan.revision, decisions), true);
+  };
+  return {
+    view,
+    groups,
+    group,
+    libraryName,
+    reviewing,
+    page,
+    setPage,
+    selected,
+    select: (picked: string) => group && setSelected({ ...selected, [key(group)]: picked }),
+    chosen,
+    bulk,
+    bulkFollow,
+    forward,
+    outcomes: validPreview ? preview.outcomes : null,
+    previewBusy,
+    previewPage,
+    setPreviewPage,
+    confirm,
+    busy,
+    writing: busy && confirming,
+    error,
+    saved,
+  };
+}
+type LegacyNames = ReturnType<typeof useLegacyNames>;
+
+/** 底栏：左端是“剩下的都用默认”，右端是上一个、下一个，最后一步换成确认。 */
+function LegacyNameActions({ draft, onDone }: { draft: LegacyNames; onDone: () => void }) {
+  const { t } = useTranslation("legacyNames");
+  const { groups, reviewing, page, setPage, bulk, busy, saved } = draft;
+  return (
+    <>
+      {groups.length > 0 && !reviewing && !saved && (
+        // 名称沿用既定说法；悬停或聚焦时说明只含哪些项，读屏从 aria-description 读到同一句。
+        <Tip label={t("bulkHint")}>
+          <button
+            type="button"
+            className="k-btn is-quiet"
+            aria-description={t("bulkHint")}
+            disabled={busy || bulk.length === 0}
+            onClick={draft.bulkFollow}
+          >
+            <span className="k-label">{t("bulk", { count: bulk.length })}</span>
+          </button>
+        </Tip>
+      )}
+      <span className="k-grow" />
+      {groups.length === 0 || saved ? (
+        <button type="button" className="k-btn is-primary" disabled={busy} onClick={onDone}>
+          <span className="k-label">{t("done")}</span>
+        </button>
+      ) : (
+        <>
+          <button
+            type="button"
+            className="k-btn is-quiet"
+            disabled={busy || page === 0}
+            onClick={() => setPage(page - 1)}
+          >
+            <span className="k-label">{t("previous")}</span>
+          </button>
+          {reviewing ? (
+            <button
+              type="button"
+              className="k-btn is-primary"
+              disabled={busy || !draft.outcomes}
+              onClick={draft.confirm}
+            >
+              <span className="k-label">{t("confirm")}</span>
+            </button>
+          ) : (
+            <button type="button" className="k-btn is-primary" disabled={busy} onClick={draft.forward}>
+              <span className="k-label">{t("next")}</span>
+            </button>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+/** 正文：读取与离线的说明、进度，一次一个标签的选择，全部选完后是最终显示的预览。 */
+function LegacyNameSteps({ draft }: { draft: LegacyNames }) {
+  const { t } = useTranslation("legacyNames");
+  const { view, groups, group, libraryName, reviewing, page, selected, chosen, busy, error, saved } = draft;
+  const { outcomes, previewBusy, previewPage, setPreviewPage } = draft;
   const options = group
     ? [
         // 选项名用 #78 规定的“跟随默认”与“保留为全局偏好”，具体名称紧跟其后。
@@ -146,7 +220,7 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
           title: group.defaultName
             ? t("option.followDefaultNamed", { name: group.defaultName })
             : t("option.followDefault"),
-          desc: group.existingPreference
+          description: group.existingPreference
             ? t("option.withdrawsPreference", { name: group.existingPreference })
             : group.defaultName
               ? t("option.followsUpdates")
@@ -155,14 +229,14 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
         ...group.sources.map((source, index) => ({
           value: `legacy:${index}`,
           title: t("option.keepAsPreference", { name: source.legacyName }),
-          desc: t("option.savedFrom", { library: libraryName(source.libraryId) }),
+          description: t("option.savedFrom", { library: libraryName(source.libraryId) }),
         })),
         ...(group.existingPreference !== null
           ? [
               {
                 value: "preference",
                 title: t("option.keepAsPreference", { name: group.existingPreference }),
-                desc: t("option.keepPrevious"),
+                description: t("option.keepPrevious"),
               },
             ]
           : []),
@@ -174,71 +248,9 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
     const entry = groups.find((candidate) => candidate.catalogId === catalogId);
     return entry?.defaultName ?? entry?.sources[0]?.legacyName ?? t("unnamed");
   };
-  const outcomes = validPreview ? preview!.outcomes : [];
 
   return (
-    <DialogShell
-      open={open}
-      onOpenChange={onOpenChange}
-      purpose="form"
-      showClose
-      closeLabel={t("close")}
-      busy={busy}
-      autoHeight
-      title={t("title")}
-      className="k-wizard legacy-name-migration"
-      footer={
-        <>
-          {groups.length > 0 && !reviewing && !saved && (
-            // 名称沿用既定说法；悬停或聚焦时说明只含哪些项，读屏从 aria-description 读到同一句。
-            <Tip label={t("bulkHint")}>
-              <button
-                type="button"
-                className="k-link"
-                aria-description={t("bulkHint")}
-                disabled={busy || bulk.length === 0}
-                onClick={bulkFollow}
-              >
-                <span className="k-label">{t("bulk", { count: bulk.length })}</span>
-              </button>
-            </Tip>
-          )}
-          <span className="k-grow" />
-          {groups.length === 0 || saved ? (
-            <button type="button" className="k-btn is-primary" disabled={busy} onClick={() => onOpenChange(false)}>
-              <span className="k-label">{t("done")}</span>
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                className="k-btn is-quiet"
-                disabled={busy || page === 0}
-                onClick={() => setPage(page - 1)}
-              >
-                <span className="k-label">{t("previous")}</span>
-              </button>
-              {reviewing ? (
-                <button
-                  type="button"
-                  className="k-btn is-primary"
-                  disabled={busy || !validPreview}
-                  onClick={() => {
-                    if (view && validPreview) void run(() => confirmLegacyNames(view.plan.revision, decisions), true);
-                  }}
-                >
-                  <span className="k-label">{t("confirm")}</span>
-                </button>
-              ) : (
-                <button type="button" className="k-btn is-primary" disabled={busy} onClick={forward}>
-                  <span className="k-label">{t("next")}</span>
-                </button>
-              )}
-            </>
-          )}
-        </>
-      }
-    >
+    <>
       {busy && (
         <p className="k-description is-spaced" role="status">
           {t("busy")}
@@ -260,7 +272,7 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
           </p>
         ))}
       {saved && <p role="status">{t("saved")}</p>}
-      {view && groups.length === 0 && <p className="k-description is-spaced">{t("none")}</p>}
+      {view && groups.length === 0 && <EmptyState size="list" spaced title={t("none")} />}
       {groups.length > 0 && (
         <>
           <div className="k-steps-row">
@@ -301,30 +313,23 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
                     : undefined
                 }
               />
-              <div className="k-radio-cards is-detailed" role="radiogroup" aria-label={t("choiceLabel")}>
-                {options.map((option) => (
-                  <label key={option.value} className={`k-radio-card${value === option.value ? " is-on" : ""}`}>
-                    <input
-                      type="radio"
-                      name={`legacy-${key(group)}`}
-                      value={option.value}
-                      checked={value === option.value}
-                      disabled={busy}
-                      onChange={() => setSelected({ ...selected, [key(group)]: option.value })}
-                    />
-                    <span>
-                      <span className="k-radio-title">{option.title}</span>
-                      <span className="k-radio-desc">{option.desc}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
+              <ChoiceGroup
+                label={t("choiceLabel")}
+                value={selected[key(group)] ?? null}
+                options={options}
+                disabled={busy}
+                onChange={draft.select}
+              />
             </>
           )}
           {reviewing && (
             <>
-              {previewBusy && <p role="status">{t("checking")}</p>}
-              {validPreview && (
+              {previewBusy && (
+                <p className="k-description" role="status">
+                  {t("checking")}
+                </p>
+              )}
+              {outcomes && (
                 <>
                   <table className="k-preview-table" aria-label={t("preview.label")}>
                     <thead>
@@ -381,6 +386,73 @@ export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpen
           )}
         </DialogSwap>
       )}
+    </>
+  );
+}
+
+/**
+ * 确认旧名称（原“旧资料库名称迁移”，#98）：一次一个标签，进度条 + 上一个 / 下一个。
+ * 每个统一标签和语言只选一条全局规则：用默认名、保留某个旧库的旧名或保留已定的叫法；另一个名字留作别名。
+ * 全部选完后先由核心预览最终显示，确认后一次写入；取消或关闭会放弃本次草稿，不写入任何东西。
+ * 从主窗口的通知打开时是这个对话框；从设置打开时是右栏里的 `LegacyNamePage`，不在设置窗上再叠一个。
+ */
+export function LegacyNameWizard({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+  const { t } = useTranslation("legacyNames");
+  const draft = useLegacyNames(open);
+  return (
+    <DialogShell
+      open={open}
+      onOpenChange={onOpenChange}
+      purpose="form"
+      showClose
+      closeLabel={t("close")}
+      busy={draft.busy}
+      autoHeight
+      title={t("title")}
+      className="k-wizard legacy-name-migration"
+      footer={<LegacyNameActions draft={draft} onDone={() => onOpenChange(false)} />}
+    >
+      <LegacyNameSteps draft={draft} />
     </DialogShell>
+  );
+}
+
+/** 设置 › 标签 里的同一份向导：占住右栏，左上角返回标签页；写入期间不能返回、不能切页（`onBusyChange`）。 */
+export function LegacyNamePage({
+  onBack,
+  onBusyChange,
+}: {
+  onBack: () => void;
+  onBusyChange?: (busy: boolean) => void;
+}) {
+  const { t } = useTranslation("legacyNames");
+  const draft = useLegacyNames(true);
+  const { writing, page } = draft;
+  const report = useRef(onBusyChange);
+  report.current = onBusyChange;
+  useEffect(() => {
+    if (!writing) return;
+    report.current?.(true);
+    return () => report.current?.(false);
+  }, [writing]);
+  // 每一步从头看起；对话框里由 DialogSwap 管，这里滚的是右栏。
+  const top = useRef<HTMLDivElement>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies(page): 换步骤时才回到顶部
+  useLayoutEffect(() => {
+    const viewport = top.current?.closest("[data-k-scroll-viewport]");
+    if (viewport) viewport.scrollTop = 0;
+  }, [page]);
+  return (
+    <SettingsSubpage
+      title={t("title")}
+      back={t("backToTags")}
+      busy={writing}
+      onBack={onBack}
+      className="legacy-name-migration"
+      footer={<LegacyNameActions draft={draft} onDone={onBack} />}
+    >
+      <div ref={top} hidden />
+      <LegacyNameSteps draft={draft} />
+    </SettingsSubpage>
   );
 }

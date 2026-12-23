@@ -1,21 +1,15 @@
 import { useEffect, useState } from "react";
+import { Library } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { DialogShell } from "../ui/DialogShell";
 import { ObjectSummary } from "../ui/ObjectSummary";
-import { formatBytes, percentOf } from "../i18n/format";
-import { errorText, isErrorCode, picturesFolder, rememberNewLibraryParent, pickFolder } from "../ipc";
-import {
-  cancelSharePackage,
-  importSharePackage,
-  inspectSharePackage,
-  onSharePackageProgress,
-  suggestShareLibraryName,
-} from "../ipc/sharePackage";
+import { formatBytes } from "../i18n/format";
+import { errorText } from "../ipc/commandError";
+import { importSharePackage, inspectSharePackage, suggestShareLibraryName } from "../ipc/sharePackage";
 import { NewLibraryFields } from "./CreateLibrary";
-import { useSaveDestination } from "./SaveDestination";
-import { createLibraryParentPrefill } from "./savePrefill";
+import { useNewLibraryLocation } from "./useNewLibraryLocation";
+import { useShareTransfer } from "./useShareTransfer";
 import type { SharePackagePreview } from "../bindings/SharePackagePreview";
-import type { ShareProgress } from "../bindings/ShareProgress";
 
 /**
  * 分享包导入确认：按根清单识别后，生成一个独立的新图库。
@@ -31,18 +25,12 @@ export function ShareImportDialog({
   onDone: (message: string) => void;
 }) {
   const { t } = useTranslation("importing", { keyPrefix: "share" });
-  const { providers, memory } = useSaveDestination();
   const [preview, setPreview] = useState<SharePackagePreview | null>(null);
   const [name, setName] = useState("");
-  const [chosen, setChosen] = useState<string | null>(null);
-  const [pictures, setPictures] = useState<string | null>(null);
-  const [picking, setPicking] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [operation, setOperation] = useState<string | null>(null);
-  const [progress, setProgress] = useState<ShareProgress | null>(null);
-  const parent = chosen ?? createLibraryParentPrefill(memory.newLibraryParent, providers, pictures);
-  const busy = operation !== null || picking;
-  const ready = Boolean(preview && parent && name.trim()) && !busy;
+  const { parent, picking, choose, remember } = useNewLibraryLocation(setError);
+  const transfer = useShareTransfer("import", setError);
+  const busy = transfer.busy || picking;
 
   useEffect(() => {
     let live = true;
@@ -56,64 +44,20 @@ export function ShareImportDialog({
         if (live) setError(errorText(e));
       },
     );
-    picturesFolder().then(
-      (dir) => {
-        if (live) setPictures(dir);
-      },
-      () => {},
-    );
     return () => {
       live = false;
     };
   }, [path]);
 
-  useEffect(() => {
-    if (!operation) return;
-    let stop: (() => void) | undefined;
-    void onSharePackageProgress((event) => {
-      if (event.operationId === operation && event.action === "import") setProgress(event.progress);
-    }).then((unlisten) => {
-      stop = unlisten;
-    });
-    return () => stop?.();
-  }, [operation]);
-
-  const choose = async () => {
-    if (busy) return;
-    setPicking(true);
-    try {
-      const picked = await pickFolder();
-      if (picked) setChosen(picked);
-    } catch (e) {
-      setError(errorText(e));
-    } finally {
-      setPicking(false);
-    }
-  };
-
-  const start = async () => {
-    if (!ready || !parent) return;
+  const start = () => {
+    if (!parent) return;
     setError(null);
-    const id = crypto.randomUUID();
-    setOperation(id);
-    setProgress(null);
-    try {
-      const library = await importSharePackage(path, parent, name.trim(), id);
-      if (chosen) void rememberNewLibraryParent(chosen);
+    void transfer.run(async (operationId) => {
+      const library = await importSharePackage(path, parent, name.trim(), operationId);
+      remember();
       onDone(t("done", { name: library.name }));
-    } catch (e) {
-      if (!isErrorCode(e, "fileExportCancelled")) setError(errorText(e));
-    } finally {
-      setOperation(null);
-    }
+    });
   };
-
-  const cancel = () => {
-    if (!operation) return;
-    // 忽略失败：取消只是尽力通知，操作本身可能已经结束了
-    void cancelSharePackage(operation).catch(() => {});
-  };
-  const percent = progress && progress.totalBytes > 0 ? percentOf(progress.doneBytes, progress.totalBytes) : 0;
 
   return (
     <DialogShell
@@ -123,14 +67,14 @@ export function ShareImportDialog({
       autoHeight
       title={t("title")}
       onOpenChange={(open) => {
-        if (!open && !busy) onClose();
+        if (!open) onClose();
       }}
       className="k-import-dialog"
       footer={
         <>
           <span className="k-grow" />
-          {operation ? (
-            <button type="button" className="k-btn" onClick={cancel}>
+          {transfer.busy ? (
+            <button type="button" className="k-btn" onClick={transfer.cancel}>
               <span className="k-label">{t("cancelImport")}</span>
             </button>
           ) : (
@@ -138,13 +82,19 @@ export function ShareImportDialog({
               <span className="k-label">{t("cancel")}</span>
             </button>
           )}
-          <button type="button" className="k-btn is-primary" disabled={!ready} onClick={() => void start()}>
+          <button
+            type="button"
+            className="k-btn is-primary"
+            disabled={busy || !preview || !parent || !name.trim()}
+            onClick={start}
+          >
             <span className="k-label">{t("start")}</span>
           </button>
         </>
       }
     >
       <ObjectSummary
+        icon={<Library size={18} trigger="none" strokeWidth={1.75} />}
         title={preview?.libraryName ?? path}
         facts={
           preview
@@ -167,26 +117,7 @@ export function ShareImportDialog({
         onNameChange={setName}
         onChoose={() => void choose()}
       />
-      {operation && (
-        <div className="k-field" role="group" aria-label={t("progress")}>
-          <progress
-            className="k-task-progress"
-            max={100}
-            value={percent}
-            aria-label={t("progress")}
-            aria-valuenow={percent}
-          />
-          <p className="k-list-desc">
-            {progress
-              ? t("progressBytes", {
-                  percent,
-                  done: formatBytes(progress.doneBytes),
-                  total: formatBytes(progress.totalBytes),
-                })
-              : t("starting")}
-          </p>
-        </div>
-      )}
+      {transfer.view}
       {error && (
         <p className="k-error-text" role="alert">
           {error}

@@ -237,3 +237,74 @@ fn changing_a_source_link_advances_the_list_revision() {
     conn.execute("DELETE FROM image_source", []).unwrap();
     assert_eq!(revision(), before + 2);
 }
+#[test]
+fn scope_upgrade_copies_location_exactly_once() {
+    for version in 28..=30 {
+        let mut db = Connection::open_in_memory().unwrap();
+        Migrations::new(migration_list().into_iter().take(version).collect())
+            .to_latest(&mut db)
+            .unwrap();
+        db.execute_batch("INSERT INTO smart_folder(id,name,ord,query,created_at,parent_id) VALUES ('p','P',0,'{}',1,NULL),('c','C',0,' {} ',2,'p');").unwrap();
+        if version >= 29 {
+            db.execute_batch("UPDATE smart_folder SET folder_id='f',deleted_at=3 WHERE id='p'")
+                .unwrap();
+        }
+        migrations().to_latest(&mut db).unwrap();
+        assert!(
+            db.query_row(
+                "SELECT scope_smart_id='p' AND query=' {} ' FROM smart_folder WHERE id='c'",
+                [],
+                |r| r.get::<_, bool>(0)
+            )
+            .unwrap()
+        );
+        assert_eq!(
+            db.query_row(
+                "SELECT scope_folder_id FROM smart_folder WHERE id='p'",
+                [],
+                |r| r.get::<_, Option<String>>(0)
+            )
+            .unwrap(),
+            (version >= 29).then(|| "f".into())
+        );
+        db.execute_batch("UPDATE smart_folder SET scope_folder_id=NULL; PRAGMA user_version=30")
+            .unwrap();
+        migrations().to_latest(&mut db).unwrap();
+        assert!(
+            db.query_row(
+                "SELECT scope_folder_id IS NULL FROM smart_folder WHERE id='p'",
+                [],
+                |r| r.get::<_, bool>(0)
+            )
+            .unwrap()
+        );
+    }
+}
+
+#[test]
+fn partial_or_invalid_scope_upgrade_rolls_back() {
+    for bad in [
+        "ALTER TABLE smart_folder ADD COLUMN scope_folder_id TEXT",
+        "INSERT INTO smart_folder(id,name,ord,query,created_at,parent_id) VALUES ('c','C',0,'{}',1,'c')",
+    ] {
+        let mut db = Connection::open_in_memory().unwrap();
+        Migrations::new(migration_list().into_iter().take(30).collect())
+            .to_latest(&mut db)
+            .unwrap();
+        db.execute_batch(bad).unwrap();
+        assert!(migrations().to_latest(&mut db).is_err());
+        assert_eq!(
+            db.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+                .unwrap(),
+            30
+        );
+        assert!(
+            !db.prepare(
+                "SELECT 1 FROM pragma_table_info('smart_folder') WHERE name='scope_smart_id'"
+            )
+            .unwrap()
+            .exists([])
+            .unwrap()
+        );
+    }
+}

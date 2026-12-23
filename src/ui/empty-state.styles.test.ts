@@ -13,6 +13,7 @@ const oldNames = (text: string) => [...text.matchAll(retired)].map(([name]) => n
 const sharedSelectors = new Set([
   ".k-empty.is-page",
   ".k-empty.is-list",
+  ".k-empty.is-list:where(.is-spaced)",
   ".k-empty-icon",
   ".k-empty-hint",
   ".k-empty-actions",
@@ -129,6 +130,15 @@ describe("空状态", () => {
     });
     expect(sources["./EmptyState.tsx"]).toContain('className="k-title"');
     expect(sheets["./empty-state.css"]).not.toContain("font-size: 16px");
+  });
+
+  it("居中的短句中文只在标点后换行、各行差不多长；列表里的一句末行不剩一个字", () => {
+    expect(
+      cssRule(sheets["./empty-state.css"], ".k-empty.is-page > :is(.k-title, .k-empty-hint),\n.k-phrases"),
+    ).toEqual({ "word-break": "keep-all", "overflow-wrap": "anywhere", "text-wrap": "balance" });
+    expect(cssRule(sheets["./empty-state.css"], ".k-empty.is-list")["text-wrap"]).toBe("pretty");
+    // 详情面板没选图时的一句不在 EmptyState 里，直接带这个类。
+    expect(sources["../workspace/InspectorEmpty.tsx"]).toContain("insp-empty-text k-phrases");
   });
 
   it("可搜索下拉保留行高和名称左边距，不改空状态字形", () => {

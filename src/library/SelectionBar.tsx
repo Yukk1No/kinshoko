@@ -2,7 +2,7 @@ import { isTrashScope } from "../library/trashScope";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { motion } from "motion/react";
-import { FolderInput, FolderMinus, RotateCcw, Trash, X } from "kubai-icons-react/line";
+import { FolderInput, FolderMinus, RotateCcw, Trash, XSmall } from "kubai-icons-react/line";
 import { type SelectionPin, useSelectionPinItem } from "../wall/selectionPin";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { ImageEdit } from "../bindings/ImageEdit";
@@ -11,7 +11,7 @@ import { useBackendMirror } from "../ipc/useBackendMirror";
 import { workspaceSidebarKey, workspaceSidebarMirror } from "../state/library";
 import { Dock, type DockItem } from "../ui/Dock";
 import { arcSpring } from "../ui/motion";
-import { folderChoices } from "./SaveDestination";
+import { useWorkspaceDirectories } from "./workspaceDirectoriesMirror";
 import { SelectionFolderPicker } from "./SelectionFolderPicker";
 import { useReducedMotion } from "../ui/reducedMotion";
 import { PermanentDeleteConfirm } from "./SelectionPanel";
@@ -110,6 +110,9 @@ export function SelectionBar({
   const trash = isTrashScope(scope);
   const currentPicker = !trash && folders?.length && picker?.key === sidebarKey && picker.isCurrent() ? picker : null;
   if (picker && !currentPicker) setPicker(null);
+  // 名单里的张数与侧栏一致，取整支的；读不到时选择浮层退回直接放着的张数。
+  const directories = useWorkspaceDirectories(safeMode, currentPicker !== null).value;
+  const descendants = directories?.providers.find((p) => p.registration.library.id === folderLibrary)?.descendants;
 
   const closePicker = (restore: boolean) => {
     setPicker(null);
@@ -242,7 +245,7 @@ export function SelectionBar({
             icon: <Trash size={18} strokeWidth={1.75} trigger="parent" />,
           },
         ]),
-    { id: "clear", label: t("selection.clear"), icon: <X size={18} strokeWidth={1.75} trigger="parent" /> },
+    { id: "clear", label: t("selection.clear"), icon: <XSmall size={18} strokeWidth={1.75} trigger="parent" /> },
   ];
   const run = (id: string) => {
     if (id !== "clear" && (!canActOnSelection() || selectionIsCurrent?.() === false)) return;
@@ -286,7 +289,8 @@ export function SelectionBar({
       {currentPicker && folders && (
         <SelectionFolderPicker
           anchor={currentPicker.anchor}
-          folders={folderChoices(folders)}
+          folders={folders}
+          counts={descendants}
           onClose={closePicker}
           onChoose={(folderId) => {
             closePicker(true);

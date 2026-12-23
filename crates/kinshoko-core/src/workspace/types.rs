@@ -1,5 +1,5 @@
 use crate::LibraryRegistration;
-use crate::library::BrowseScope;
+use crate::library::{BrowseScope, TagLabel};
 use crate::search::ConditionTree;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -69,6 +69,16 @@ pub struct WorkspaceQuery {
 pub struct SmartFolderCount {
     pub id: String,
     pub count: u32,
+}
+
+/// A tag common among the images of one place, with what choosing it finds there: the same
+/// query, similar tags included, that the live preview runs afterwards. `cards` are the newest few.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct CommonTag {
+    pub tag: TagLabel,
+    pub count: u32,
+    pub cards: Vec<WorkspaceCard>,
 }
 
 /// Next wall row and inner page, followed by the selected leaves. Gzip frames

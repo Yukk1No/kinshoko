@@ -10,6 +10,8 @@ import { pushStateChanged, trackTopicSubscriptions } from "../test/stateChanged"
 // 参考组侧栏顶上的活动卡片：四种样子、全部钉上、移出已关闭、移出一张与焦点回退（#592）。IPC 用替身；整桌换钉图的效果见 #591 的真机检查。
 const ipc = vi.hoisted(() => ({
   lists: vi.fn(),
+  preview: vi.fn(),
+  place: vi.fn(),
   groups: vi.fn(() => Promise.resolve([])),
   group: vi.fn(),
   switchTo: vi.fn(() => Promise.resolve()),
@@ -37,6 +39,8 @@ const ipc = vi.hoisted(() => ({
 vi.mock("../ipc", () => ({
   saveMemory: () => Promise.resolve({ importDestination: null, newLibraryParent: null }),
   deskReferenceGroups: ipc.lists,
+  previewDeskLayout: ipc.preview,
+  placeDeskLayout: ipc.place,
   referenceGroups: ipc.groups,
   referenceGroup: ipc.group,
   groupSaveCaptures: () => Promise.resolve([]),
@@ -187,7 +191,59 @@ const memberGroup = () => screen.getByRole("group", { name: "头发 的成员" }
 const idle = () => card().querySelector(".desk-card-dot")!.classList.contains("is-idle");
 
 describe("参考组面板：活动卡片", () => {
-  it("全部钉着：卡头实心点、不写张数；只有缩略图，没有已关闭的凹槽和批量按钮", async () => {
+  it("只在打开排布时预览，沿用本次预览，连点不重复摆，重读之后可以还原", async () => {
+    members = [member("m1"), member("m2"), member("m3", { pinned: false })];
+    const column = (x: number) => [0, 100].map((y) => ({ x, y, width: 100, height: 80 }));
+    const original = column(350);
+    const preview = {
+      token: "old",
+      width: 800,
+      height: 600,
+      left: column(18),
+      right: column(682),
+      current: original,
+      restore: null,
+    };
+    ipc.preview.mockResolvedValue(preview);
+    let finish!: () => void;
+    ipc.place
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve({ kind: "applied" });
+          }),
+      )
+      .mockResolvedValue({ kind: "applied" });
+    await show(lists({ recent: [hair] }));
+    expect(ipc.preview).not.toHaveBeenCalled();
+    fireEvent.click(within(card()).getByRole("button", { name: "排布钉图" }));
+    const right = await screen.findByRole("button", { name: "靠右排" });
+    expect(screen.getByText("钉图排在屏幕一侧，可能挡住较宽或靠边的画布。")).toBeTruthy();
+    expect(ipc.preview).toHaveBeenCalledWith("g1");
+    expect(ipc.place).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "还原排布" })).toBeNull();
+    fireEvent.click(right);
+    fireEvent.click(right);
+    expect(ipc.place).toHaveBeenCalledExactlyOnceWith("g1", "old", "right");
+    ipc.preview.mockResolvedValue({ ...preview, token: "new", current: preview.right, restore: original });
+    await act(async () => finish());
+    fireEvent.click(await screen.findByRole("button", { name: "还原排布" }));
+    await flush();
+    expect(ipc.place).toHaveBeenLastCalledWith("g1", "new", "restore");
+  });
+
+  it("先说明会恢复上次的摆放，点全部钉上才恢复已关闭的成员", async () => {
+    members = [member("m1", { pinned: false }), member("m2", { pinned: false })];
+    await show(lists({ recent: [hair] }));
+    expect(within(card()).getByText("按上次的位置、大小和前后顺序钉住。")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "排布钉图" })).toBeNull();
+    expect(ipc.repinAll).not.toHaveBeenCalled();
+    fireEvent.click(within(card()).getByRole("button", { name: "全部钉上" }));
+    await flush();
+    expect(ipc.repinAll).toHaveBeenCalledExactlyOnceWith("g1");
+  });
+
+  it("全部钉着：卡头实心点、不写张数，没有已关闭那一区和全部钉上或移出按钮", async () => {
     members = [member("m1"), member("m2")];
     await show(lists({ recent: [hair] }));
     expect(idle()).toBe(false);
@@ -214,7 +270,7 @@ describe("参考组面板：活动卡片", () => {
     expect(within(memberGroup()).getByRole("button", { name: "移出 第 2 张（主库）" })).toBeTruthy();
   });
 
-  it("有钉着也有已关闭（没收藏）：已关闭的折在凹槽里，不展开也能全部钉上、移出已关闭；展开后点一下钉住", async () => {
+  it("有钉着也有已关闭（没收藏）：已关闭的先折起，不展开也能全部钉上、移出已关闭；展开后点一下钉住", async () => {
     members = [member("m1", { pinned: false }), member("m2")];
     await show(lists({ recent: [hair] }));
     const fold = within(card()).getByRole("button", { name: "已关闭 1 张" });
@@ -229,7 +285,7 @@ describe("参考组面板：活动卡片", () => {
     expect(ipc.repin).toHaveBeenCalledWith("g1", "m1");
   });
 
-  it("收藏的组：已关闭的凹槽默认展开", async () => {
+  it("收藏的组：已关闭那一区默认展开", async () => {
     members = [member("m1", { pinned: false }), member("m2")];
     await show(lists({ favorites: [hair] }));
     expect(within(card()).getByRole("button", { name: "已关闭 1 张" }).getAttribute("aria-expanded")).toBe("true");

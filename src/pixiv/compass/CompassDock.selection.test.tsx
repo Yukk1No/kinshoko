@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { pickOption } from "../../test/picker";
 import { resize } from "../../test/platform";
 import { CompassDock } from "./CompassDock";
 import { dockProps, hostBox, nav, renderDock, setUpDock } from "./compass.fixtures";
@@ -70,13 +71,11 @@ describe("多选接管", () => {
     };
     renderDock({ selection: artists, place: "artists" });
     const dock = screen.getByRole("toolbar", { name: "已选 2 位" });
-    fireEvent.click(within(dock).getByRole("button", { name: "订阅到图库" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "新建图库…" }));
+    await pickOption(within(dock).getByRole("button", { name: "订阅到图库" }), "新建图库…");
     expect(artists.onCreateSubscriptionLibrary).toHaveBeenCalledTimes(1);
     expect(artists.onCreateLibrary).not.toHaveBeenCalled();
 
-    fireEvent.click(within(dock).getByRole("button", { name: "改收进的库" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "新建图库…" }));
+    await pickOption(within(dock).getByRole("button", { name: "改收进的库" }), "新建图库…");
     expect(artists.onCreateLibrary).toHaveBeenCalledTimes(1);
     expect(artists.onCreateSubscriptionLibrary).toHaveBeenCalledTimes(1);
   });
@@ -98,8 +97,7 @@ describe("多选接管", () => {
     const dock = screen.getByRole("toolbar", { name: "已选 2 位" });
     fireEvent.click(within(dock).getByRole("button", { name: "取消订阅" }));
     expect(artists.onUnsubscribe).toHaveBeenCalled();
-    fireEvent.click(within(dock).getByRole("button", { name: "改收进的库" }));
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "照片" }));
+    await pickOption(within(dock).getByRole("button", { name: "改收进的库" }), "照片");
     expect(artists.onPickLibrary).toHaveBeenCalledWith("lib-b");
 
     rerender({ selection: { ...artists, busy: true }, place: "artists" });

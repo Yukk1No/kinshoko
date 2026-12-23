@@ -87,7 +87,25 @@ describe("Viewer Dock overflow", () => {
       return within(await screen.findByRole("menu", { name: "更多操作" }));
     };
     let menu = await open();
-    expect(menu.getByRole("menuitemradio", { name: /^适应窗口/, checked: true })).toBeTruthy();
+    const fit = menu.getByRole("menuitemradio", { name: /^适应窗口/, checked: true });
+    // 图标都在左槽，名称里只有字，勾在名称后面，快捷键在行尾。
+    for (const row of [
+      fit,
+      menu.getByRole("menuitemradio", { name: /^原始像素/ }),
+      menu.getByRole("menuitemcheckbox", { name: /^水平翻转/ }),
+    ]) {
+      expect(row.querySelector(".k-item-ind > svg")).not.toBeNull();
+      expect(row.querySelector(".k-item-label")?.children).toHaveLength(0);
+      expect(row.querySelector(".k-item-meta")).toBeNull();
+    }
+    // 水平翻转是左右对调：中线是竖的，三角在两边。
+    expect(
+      menu
+        .getByRole("menuitemcheckbox", { name: /^水平翻转/ })
+        .querySelector(".lucide-triangles-centerline-dashed-vertical"),
+    ).not.toBeNull();
+    expect(fit.querySelector(".k-item-label ~ .k-item-check")).not.toBeNull();
+    expect(fit.querySelector(":scope > .k-kbd")?.textContent).toBe("0");
     fireEvent.click(menu.getByRole("menuitemradio", { name: /^原始像素/, checked: false }));
 
     menu = await open();

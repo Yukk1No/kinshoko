@@ -6,6 +6,7 @@ import type { WorkPages } from "./bindings/WorkPages";
 import { App } from "./App";
 import { backend, library } from "./App.fixtures";
 import { status } from "./subscriptions/subscriptions.fixtures";
+import "./test/subscriptionsPage";
 import { work as pixivWork, received } from "./pixiv/PixivCollect.fixtures";
 
 const entry = () => screen.queryByRole("button", { name: "订阅" });

@@ -331,19 +331,3 @@ pub(in crate::library) fn add_tag_external(
         }
     })
 }
-
-pub(in crate::library) fn remove_tag_external(
-    inner: &Inner,
-    tag_id: &str,
-    external: &str,
-) -> Result<(), Error> {
-    let (tag_id, external) = (tag_id.to_owned(), external.trim().to_owned());
-    write(inner, Vec::new(), move |tx, _| {
-        require_tag(tx, &tag_id)?;
-        tx.execute(
-            "DELETE FROM tag_external WHERE tag_id = ?1 AND name = ?2",
-            params![tag_id, external],
-        )?;
-        Ok(())
-    })
-}

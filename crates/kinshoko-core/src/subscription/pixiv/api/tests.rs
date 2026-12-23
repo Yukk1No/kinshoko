@@ -36,7 +36,7 @@ fn sources_made_one_after_another_share_their_connection() {
         || 0,
         Arc::new(|_| ()),
     ));
-    let (address, connections) = super::super::test_server::keep_alive(b"\xFF\xD8\xFF");
+    let (address, connections) = super::super::test_server::keep_alive(b"\xFF\xD8\xFF", 1);
     // 界面每点一下都新建一个来源（`ask_pixiv`）；它们要接着用上一次留下的连接，不再重新握手。
     for i in 0..3 {
         let mut source = PixivSource::new(

@@ -91,31 +91,27 @@ export async function folderSearchRoundTrip(t) {
     actions: [{ type: "key", id: "keyboard", actions: [{ type: "keyUp", value: "\uE009" }] }],
   });
   await until("多选整理", () => find("//*[normalize-space()='已选 2 张']"));
-  // #98: 移到文件夹 is a menu on the floating selection bar.
-  await until("移到文件夹按钮可用", () =>
-    exec(
-      "const button=document.querySelector('[role=toolbar][aria-label=已选参考图操作] button[aria-label=移到文件夹]');return !!button&&!button.disabled",
-    ),
-  );
+  // 加入文件夹 opens a list of folders; it only adds, so the library keeps every image.
+  const addTo =
+    "//*[@role='toolbar' and @aria-label='已选参考图操作']//button[@aria-label='加入文件夹' or starts-with(@aria-label,'加入文件夹，')]";
+  await until("加入文件夹按钮可用", () => find(addTo + "[not(@disabled)]"));
+  await wd("POST", base + "/element/" + (await find(addTo)) + "/click", {});
   await wd(
     "POST",
     base +
       "/element/" +
-      (await find("//*[@role='toolbar' and @aria-label='已选参考图操作']//button[@aria-label='移到文件夹']")) +
-      "/click",
-    {},
-  );
-  await wd(
-    "POST",
-    base +
-      "/element/" +
-      (await until("放入菜单项", () =>
-        find("//*[@role='menu']//*[@role='menuitem' and normalize-space()='对照选集']"),
+      (await until("文件夹名单里的那一行", () =>
+        find(
+          "//*[@role='listbox' and @aria-label='加入文件夹']//*[@role='option'][.//*[normalize-space()='对照选集']]",
+        ),
       )) +
       "/click",
     {},
   );
   await until("文件夹归属已保存", () => find("//button[@aria-label='对照选集（2 张）']"));
+  await until("图库里的图没有少", () =>
+    find("//nav[@aria-label='查找范围']//button[@aria-label='增量 T01 对照（43 张）']"),
+  );
   await wd("POST", base + "/element/" + (await find("//button[@aria-label='对照选集（2 张）']")) + "/click", {});
   await until("文件夹范围", () => exec("return document.querySelector('.wall').dataset.total==='2'"));
   const search = await find("//input[@aria-label='查找参考图']");
@@ -137,34 +133,39 @@ export async function folderSearchRoundTrip(t) {
   check(true, "Ctrl 多选、真实文件夹归属和查找清除后范围保持可用");
 }
 
-export async function escClosesActivePin(t) {
-  const { wd, base, exec, find, until, check, key, click, image, ELEMENT } = t;
-  // Pin two real native windows, then send Esc in only one of them.
-  const mainHandle = await wd("GET", base + "/window");
-  const pinCard = await exec(
-    "return [...document.querySelectorAll('.card')].find(c=>{const r=c.getBoundingClientRect();return r.top>=150&&r.bottom<innerHeight-50})",
+/**
+ * 从查看器钉住两张图，按参考组里钉着的成员核对。钉图由 wgpu 画在原生窗口里，WebDriver 看不见也送不进按键，
+ * 所以同时核对它们没有变成网页窗口；Esc 关闭活动钉图要用真实键盘验，不在这里假装测过。
+ */
+export async function nativePins(t) {
+  const { wd, base, exec, invoke, until, check, key, click, image } = t;
+  const webviews = (await wd("GET", base + "/window/handles")).length;
+  await exec(
+    "[...document.querySelectorAll('.card')].find(c=>{const r=c.getBoundingClientRect();return r.top>=150&&r.bottom<innerHeight-50}).focus({preventScroll:true})",
   );
-  await wd("POST", base + "/element/" + (pinCard[ELEMENT] ?? pinCard.ELEMENT) + "/click", {});
+  await key("\uE007");
   await until("钉图前查看器", image);
-  for (let i = 0; i < 2; i++) {
+  const pinned = async () => {
+    const { onDesk } = await invoke("plugin:desktop|desk_reference_groups");
+    if (!onDesk) return 0;
+    const { group } = await invoke("plugin:desktop|reference_group", { groupId: onDesk });
+    return group.members.filter((member) => member.pinned !== false).length;
+  };
+  for (const count of [1, 2]) {
     await click("钉住整图");
-    await new Promise((r) => setTimeout(r, 500));
+    await until(`桌面上钉着 ${count} 张`, async () => (await pinned()) === count);
+    if (count === 1) {
+      const shown = await exec("return document.querySelector('.viewer-stage img').src");
+      await click("下一张");
+      await until("换到下一张", async () => {
+        const next = await image();
+        return next && next.src !== shown;
+      });
+    }
   }
-  const handles = await until("两个原生钉图窗口", async () => {
-    const h = await wd("GET", base + "/window/handles");
-    return h.length >= 3 ? h : null;
-  });
-  const pinHandles = handles.filter((h) => h !== mainHandle);
-  await wd("POST", base + "/window", { handle: pinHandles[0] });
-  await until("钉图解码", () => exec("return !!document.querySelector('.pin canvas')"));
-  await key("\uE00C");
-  await until("活动钉图已关闭", async () => !(await wd("GET", base + "/window/handles")).includes(pinHandles[0]));
-  const remaining = await wd("GET", base + "/window/handles");
   check(
-    remaining.includes(pinHandles[1]) && remaining.includes(mainHandle),
-    "Esc 关闭活动原生钉图，另一钉图和主窗口保持打开",
+    (await wd("GET", base + "/window/handles")).length === webviews,
+    "查看器钉住两张不同的图，参考组记下两张，没有多出网页窗口",
   );
-  await wd("POST", base + "/window", { handle: pinHandles[1] });
-  await key("\uE00C");
-  await wd("POST", base + "/window", { handle: mainHandle });
+  return { pinned: 2, webviews };
 }

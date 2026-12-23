@@ -1,7 +1,7 @@
 // 图片墙上的图集（#418）：叠成一摞的格子，与打开时让出的原位托盘。
 import { useState } from "react";
 import { isLeafSelection } from "../workspace/localLeaves";
-import type { Anchor, LayoutInput } from "./core";
+import type { Anchor } from "./core";
 import { stackInset } from "./stackPaper";
 import { CAP_RATIO, type BrowserCard } from "./wallShared";
 
@@ -88,15 +88,6 @@ export function veiledSheets(card: BrowserCard, safeMode: boolean, revealed: Rea
         .map((p) => p.id)
         .join(" ")
     : "";
-}
-
-/** 排瀑布流用的尺寸：一摞四周留出纸边的内缩。 */
-export function layoutItems(shown: BrowserCard[], uiScale: number): LayoutInput {
-  return shown.map((card) =>
-    card.set
-      ? { w: card.width, h: card.height, inset: (columnWidth: number) => cardInset(card, columnWidth, uiScale) }
-      : { w: card.width, h: card.height },
-  );
 }
 
 /**

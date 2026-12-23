@@ -1,6 +1,7 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
+import { SettingsLoading } from "../settings/SettingsLoading";
 import type { SettingsTab } from "../settings/settingsTabs";
 import { DialogShell } from "../ui/DialogShell";
 import type { ShellSettings } from "./useShellSettings";
@@ -16,8 +17,8 @@ export function MainSettingsDialog({
   initialTab,
   initialTagFocus,
   safe,
+  lensSafe,
   onSafeMode,
-  onOpenNameWizard,
   settings,
   uiScale,
   onUiScale,
@@ -31,45 +32,42 @@ export function MainSettingsDialog({
   initialTab: SettingsTab;
   initialTagFocus?: string;
   safe: boolean;
+  lensSafe: boolean;
   onSafeMode: () => void;
-  onOpenNameWizard: () => void;
   settings: ShellSettings;
   uiScale: number;
   onUiScale: (percent: number) => void;
   subscriptions: { status: SubscriptionStatus; onStatus: (status: SubscriptionStatus) => void } | null;
   onShowUnfinishedTagging: () => void;
 }) {
-  const { t } = useTranslation(["shell", "settings"]);
+  const { t } = useTranslation("shell");
+  const [busy, setBusy] = useState(false);
   return (
     <DialogShell
       open={open}
       onOpenChange={onOpenChange}
       purpose="info"
+      busy={busy}
       title={t("settingsTitle")}
       titleClassName="sr-only"
       closeLabel={t("closeSettings")}
       className="k-settings-dialog"
     >
-      <Suspense
-        fallback={
-          <p className="k-description is-spaced" role="status">
-            {t("settings:loading")}
-          </p>
-        }
-      >
+      <Suspense fallback={<SettingsLoading />}>
         <SettingsPanel
           version={version}
           hasLibrary={hasLibrary}
           initialTab={initialTab}
           initialTagFocus={initialTagFocus}
           safe={safe}
+          lensSafe={lensSafe}
           onSafeMode={onSafeMode}
-          onOpenNameWizard={onOpenNameWizard}
           settings={settings}
           uiScale={uiScale}
           onUiScale={onUiScale}
           subscriptions={subscriptions}
           onShowUnfinishedTagging={onShowUnfinishedTagging}
+          onBusyChange={setBusy}
         />
       </Suspense>
     </DialogShell>

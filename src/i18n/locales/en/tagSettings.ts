@@ -76,6 +76,8 @@ const tagSettings: Translation<typeof zh> = {
     catalogId: "ID: {{id}}",
     correctLabel: "Correct mapping of {{name}} in {{library}}",
     separate: "Make a separate tag",
+    find: "Find a tag",
+    notFound: "No tag with this name",
     save: "Save mapping",
   },
   approx: {

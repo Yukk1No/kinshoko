@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cssRule } from "../ui/cssRule";
 
 // 样式入口显式建立 cascade layers（#740）。新样式表必须在这里归位：先决定它属于令牌/基础、共用件、窗口框架还是功能定制，
 // 再写进用到它的样式入口与本表；层优先级高于选择器特异性，不能只按迁移前的文件次序判断。
@@ -25,6 +26,7 @@ const EXPECTED: Record<string, string> = {
   "./ui/row.css": "ui",
   "./ui/text-select.css": "ui",
   "./ui/scroll-area.css": "ui",
+  "./ui/paper-controls.css": "ui",
   "./shell/rail.css": "layout",
   "./shell/page-swap.css": "layout",
   "./shell/seal-fx.css": "layout",
@@ -48,6 +50,7 @@ const EXPECTED: Record<string, string> = {
   "./library/import.css": "feature",
   "./library/legacy-name-migration.css": "feature",
   "./library/smart-folders.css": "feature",
+  "./library/smart-folder-dialog.css": "feature",
   "./wall/wall-floats.css": "feature",
   "./shell/inspector.css": "feature",
   "./shell/welcome.css": "feature",
@@ -194,5 +197,37 @@ describe("CSS cascade layers", () => {
       "x.ts: ./x.css",
       "x.ts: import(./y.css)",
     ]);
+  });
+});
+
+/** tokens.css 里的 `--z-*`，按写的次序。 */
+const ladder = [...sheets["./tokens.css"].matchAll(/^\s*(--z-[\w-]+):\s*(\d+);/gm)].map(
+  ([, name, value]) => [name, Number(value)] as const,
+);
+const z = (path: string, selector: string) => {
+  const name = /^var\((--z-[\w-]+)\)$/.exec(cssRule(sheets[path], selector)["z-index"] ?? "")?.[1];
+  const hit = ladder.find(([token]) => token === name);
+  if (!hit) throw new Error(`${path} ${selector} 没有用 --z-* 令牌`);
+  return hit[1];
+};
+
+// 跨区域的叠放次序（z-index），数值与用处见 design/ui-system/scales.md「层级」；改了令牌要同时改那张表（只改文档的 PR 不跑这里，所以不逐项比对）。
+describe("跨区域的层级", () => {
+  it("令牌从下往上写，数值一个比一个大", () => {
+    expect(ladder.map(([, value]) => value)).toEqual([...ladder.map(([, value]) => value)].sort((a, b) => a - b));
+    expect(new Set(ladder.map(([, value]) => value)).size).toBe(ladder.length);
+    expect(ladder.length).toBeGreaterThan(0);
+  });
+
+  it("对话框 < 轻提示 < 菜单、下拉与选择浮层：提示在对话框上看得见，又不盖住正在点选的浮层", () => {
+    const toast = z("../ui/toast.css", ".k-toasts");
+    expect(toast).toBeGreaterThan(z("../ui/ui-dock.css", ".k-dialog"));
+    expect(toast).toBeGreaterThan(z("../ui/ui-dock.css", ".k-backdrop"));
+    expect(z("../ui/ui.css", ".k-positioner")).toBeGreaterThan(toast);
+  });
+
+  it("菜单、下拉、选择浮层与可搜索下拉都画在 .k-positioner 里", () => {
+    for (const path of ["Menu", "Select", "PickerPopover", "Combobox"])
+      expect(sources[`../ui/${path}.tsx`], path).toMatch(/className="k-positioner(?: is-field)?"/);
   });
 });

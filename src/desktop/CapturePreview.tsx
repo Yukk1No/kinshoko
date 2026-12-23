@@ -8,7 +8,7 @@ import { MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu
 import { useViewerStage } from "../viewer/useViewerStage";
 import { ViewerLayer } from "../viewer/ViewerLayer";
 import type { LocateTile } from "../viewer/tileAnchor";
-import { OneToOne, runViewerTool, viewerGroundItems, viewerViewItems } from "../viewer/ViewerParts";
+import { FlipIcon, OneToOne, runViewerTool, viewerGroundItems, viewerViewItems } from "../viewer/ViewerParts";
 import { ViewerShell } from "../viewer/ViewerShell";
 import { captureTime } from "./captureGallery";
 
@@ -147,7 +147,7 @@ function CaptureViewer({
           <MenuItem icon={<OneToOne size={14} />} kbd="1" onClick={() => reset("pixels")}>
             {t("viewer:originalPixels")}
           </MenuItem>
-          <MenuCheckboxItem checked={flipped} onCheckedChange={toggleFlip} kbd="H">
+          <MenuCheckboxItem icon={<FlipIcon />} checked={flipped} onCheckedChange={toggleFlip} kbd="H">
             {t("viewer:tools.flipHorizontal")}
           </MenuCheckboxItem>
           <MenuSeparator />

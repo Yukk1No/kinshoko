@@ -152,11 +152,18 @@ mod tests {
             .unwrap();
         let epoch = account.request_epoch().unwrap();
         let pacers = Arc::new(Pacers {
-            api: Pacer::new(Duration::from_millis(300)),
+            // 间隔不会自己过去，由下面的 `pass_gap` 放行。
+            api: Pacer::new(Duration::from_secs(3600)),
             download: Pacer::new(Duration::ZERO),
             thumbnails: Slots::new(1),
         });
-        let requests = PixivRequests::new(account, pacers, store.clone(), || 100, Arc::new(|_| ()));
+        let requests = PixivRequests::new(
+            account,
+            pacers.clone(),
+            store.clone(),
+            || 100,
+            Arc::new(|_| ()),
+        );
         store.set_backoff(SourceId::Pixiv, 99, 3).unwrap();
         let (entered, wait) = channel();
         let (resume, released) = channel();
@@ -185,6 +192,10 @@ mod tests {
                     panic!("the paced request must recheck backoff before sending")
                 })
             });
+            // The second request passed its first check and now waits for its turn.
+            while pacers.api.foreground_waiting() == 0 && !second.is_finished() {
+                std::thread::yield_now();
+            }
             assert_eq!(
                 requests.send(epoch, &AtomicBool::new(false), || Err::<(), _>(
                     SourceError::RateLimited
@@ -193,6 +204,7 @@ mod tests {
             );
             respond.send(()).unwrap();
             assert_eq!(fourth.join().unwrap(), Err(SourceError::RateLimited));
+            pacers.api.pass_gap();
             resume.send(()).unwrap();
             assert_eq!(first.join().unwrap(), Ok(1));
             assert_eq!(

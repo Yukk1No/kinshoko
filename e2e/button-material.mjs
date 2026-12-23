@@ -254,15 +254,17 @@ try {
 
   session = await Session.start();
   await session.rect({ width: 1440, height: 900 });
-  await until("empty wall", () => session.exec("return Boolean(document.querySelector('.wall-empty'));"));
+  await until("empty wall", () =>
+    session.exec("return Boolean(document.querySelector('.wall-host .k-empty.is-page'));"),
+  );
   await settle();
   await closeToasts();
   await settle();
   await step("empty library", () => session.shot("03-empty-library"));
   await step("empty library hover", async () => {
-    await session.hover(".wall-empty .k-btn.is-primary");
+    await session.hover(".wall-host .k-empty.is-page .k-btn.is-primary");
     await settle();
-    await session.shotElement(".wall-empty", "03b-empty-library-primary-hover");
+    await session.shotElement(".wall-host .k-empty.is-page", "03b-empty-library-primary-hover");
     await session.park();
   });
 
@@ -281,7 +283,7 @@ try {
   await step("settings", async () => {
     await session.click("//nav[@class='rail']//button[@aria-label='设置']");
     await until("settings", () =>
-      session.exec("return Boolean(document.querySelector('.k-settings:not(.is-loading)'));"),
+      session.exec("return Boolean(document.querySelector('.k-settings [role=tablist]'));"),
     );
     await settle();
     await session.park();

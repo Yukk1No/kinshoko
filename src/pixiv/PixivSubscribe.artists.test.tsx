@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { pickOption } from "../test/picker";
 import type { Subscription } from "../bindings/Subscription";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import {
@@ -44,6 +45,19 @@ describe("统一画师目录", () => {
     expect(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" })).toBeTruthy();
     expect(within(card).getByRole("button", { name: "更多操作：山田" })).toBeTruthy();
     expect(card.closest(".is-subscribed")).toBeTruthy();
+  });
+
+  it("卡片与列表是一组两段的切换：按下的那段说得出名字，点另一段换样子", async () => {
+    renderHome();
+    const cards = await artistCards();
+    const mode = screen.getByRole("group", { name: "目录样子" });
+    const grid = within(mode).getByRole("button", { name: "卡片" });
+    const list = within(mode).getByRole("button", { name: "列表" });
+    expect([grid, list].map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
+    expect(cards.dataset.mode).toBe("grid");
+    fireEvent.click(list);
+    expect([grid, list].map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
+    expect(screen.getByRole("listbox", { name: "画师" }).dataset.mode).toBe("list");
   });
 
   it("目录晚到时，虚拟窗口仍按挂上的名录元素测量", async () => {
@@ -138,11 +152,78 @@ describe("统一画师目录", () => {
     renderHome();
     const cards = await artistCards();
     const card = cardOf(cards, "山田");
-    fireEvent.click(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" }));
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "pixiv" }));
+    await pickOption(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" }), "pixiv");
     await waitFor(() =>
       expect(within(card).queryByRole("button", { name: "改收进的库，现在收进「pixiv」" })).toBeTruthy(),
     );
+  });
+
+  it("多选时在卡片上改库，点名单里的图库不算点卡片", async () => {
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    const card = cardOf(cards, "山田");
+    await pickOption(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" }), "pixiv");
+    await within(card).findByRole("button", { name: "改收进的库，现在收进「pixiv」" });
+    expect(card.getAttribute("aria-selected")).toBe("false");
+    fireEvent.click(card);
+    expect(card.getAttribute("aria-selected")).toBe("true");
+  });
+
+  it("图库名单里的按键只归名单：回车选中图库，Esc 只收起名单，不动卡片与多选", async () => {
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    const card = cardOf(cards, "山田");
+    const press = (key: string) => fireEvent.keyDown(document.activeElement!, { key });
+    fireEvent.click(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" }));
+    const picker = await screen.findByRole("dialog", { name: "收进哪个图库" });
+    await waitFor(() => expect(picker.contains(document.activeElement)).toBe(true));
+    press(" ");
+    press("ArrowDown");
+    press("Enter");
+    await within(card).findByRole("button", { name: "改收进的库，现在收进「pixiv」" });
+    expect(card.getAttribute("aria-selected")).toBe("false");
+
+    fireEvent.click(card);
+    const dock = await screen.findByRole("toolbar", { name: "已选 1 位" });
+    const change = within(dock).getByRole("button", { name: "改收进的库" });
+    await waitFor(() => expect((change as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(change);
+    const again = await screen.findByRole("dialog", { name: "收进哪个图库" });
+    await waitFor(() => expect(again.contains(document.activeElement)).toBe(true));
+    press("Escape");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "收进哪个图库" })).toBeNull());
+    expect(screen.getByRole("toolbar", { name: "已选 1 位" })).toBeTruthy();
+    expect(document.activeElement).toBe(change);
+  });
+
+  it("名单开着时再点同一个按钮就收起，不会又打开", async () => {
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    const card = cardOf(cards, "山田");
+    fireEvent.click(card);
+    const dock = await screen.findByRole("toolbar", { name: "已选 1 位" });
+    for (const trigger of [
+      within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" }),
+      within(dock).getByRole("button", { name: "改收进的库" }),
+    ]) {
+      fireEvent.click(trigger);
+      const picker = await screen.findByRole("dialog", { name: "收进哪个图库" });
+      await waitFor(() => expect(picker.contains(document.activeElement)).toBe(true));
+      // 真实的一次按下：先按、焦点移到按钮，再抬起成点击。
+      fireEvent.pointerDown(trigger);
+      fireEvent.mouseDown(trigger);
+      act(() => trigger.focus());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
+      fireEvent.pointerUp(trigger);
+      fireEvent.mouseUp(trigger);
+      fireEvent.click(trigger);
+      await waitFor(() => expect(screen.queryByRole("dialog", { name: "收进哪个图库" })).toBeNull());
+      await act(() => new Promise((resolve) => setTimeout(resolve, 50)));
+      expect(screen.queryByRole("dialog", { name: "收进哪个图库" })).toBeNull();
+    }
   });
 
   it("改库后旧图还没移完时，⋯ 里保留“移过来”", async () => {
@@ -202,8 +283,7 @@ describe("统一画师目录", () => {
     expect(screen.queryByRole("toolbar", { name: /已选/ })).toBeNull();
     fireEvent.keyDown(cards, { key: "a", ctrlKey: true });
     const dock = await screen.findByRole("toolbar", { name: "已选 3 位" });
-    fireEvent.click(within(dock).getByRole("button", { name: "订阅到图库" }));
-    fireEvent.click(await screen.findByRole("menuitemradio", { name: "pixiv" }));
+    await pickOption(within(dock).getByRole("button", { name: "订阅到图库" }), "pixiv");
     await waitFor(() => expect(fake.calls("artist_subscriptions_set")).toHaveLength(1));
     const { desired } = fake.calls("artist_subscriptions_set")[0].args as {
       desired: { userId: string; subscription: unknown }[];

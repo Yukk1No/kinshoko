@@ -59,6 +59,7 @@ fn migration_list() -> Vec<M<'static>> {
         M::up_with_hook("", add_smart_folder_location),
         // 已进库的 pixiv 标签：去掉热度标记，重判纯汉字原文的语言，与内置翻译表精确对齐。
         M::up_with_hook("", super::subscription_import::upgrade_existing),
+        M::up_with_hook("", add_smart_folder_scope),
     ]
 }
 
@@ -73,9 +74,33 @@ fn add_smart_folder_location(tx: &rusqlite::Transaction) -> rusqlite_migration::
     Ok(())
 }
 
-// The baseline covers the first 30 migrations. Tables whose columns changed
+fn add_smart_folder_scope(tx: &rusqlite::Transaction) -> rusqlite_migration::HookResult {
+    let columns: i64 = tx.query_row(
+        "SELECT count(*) FROM pragma_table_info('smart_folder')
+          WHERE name IN ('scope_folder_id','scope_smart_id')",
+        [],
+        |r| r.get(0),
+    )?;
+    match columns {
+        2 => return Ok(()),
+        0 => {}
+        _ => {
+            return Err(
+                rusqlite::Error::InvalidColumnName("incomplete smart folder scope".into()).into(),
+            );
+        }
+    }
+    tx.execute_batch(include_str!("migrations/0223_smart_folder_scope.sql"))?;
+    tx.execute(
+        "UPDATE smart_folder SET scope_folder_id=folder_id,scope_smart_id=parent_id",
+        [],
+    )?;
+    Ok(())
+}
+
+// The baseline covers the first 31 migrations. Tables whose columns changed
 // are created in their final shape. The other objects use the original SQL.
-const BASELINE_VERSION: i64 = 30;
+const BASELINE_VERSION: i64 = 31;
 const BASELINE: &str = concat!(
     "CREATE TABLE library (
     id             TEXT PRIMARY KEY,
@@ -214,6 +239,7 @@ CREATE TABLE IF NOT EXISTS placeholder (
     include_str!("migrations/1189_smart_folders.sql"),
     include_str!("migrations/1192_eagle_smart_folders.sql"),
     include_str!("migrations/1184_smart_folder_location.sql"),
+ include_str!("migrations/0223_smart_folder_scope.sql"),
 );
 
 /// 数据库是最新格式（迁移都已执行）。只读打开、不能升级时用它核对。

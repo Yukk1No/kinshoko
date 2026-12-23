@@ -36,6 +36,7 @@ use kinshoko_core::diagnostics::{LogEvent, PinSource};
 
 pub(in crate::desktop) mod alignment;
 mod commands;
+pub(super) mod edge_layout;
 pub use commands::*;
 mod menu_actions;
 pub use menu_actions::*;
@@ -186,8 +187,7 @@ pub(super) fn capture_surfaces(app: &AppHandle) -> Vec<super::capture::Reference
         if !matches!(pin.content, PinContent::Reference { .. }) {
             continue;
         }
-        let appearance = appearance(app, &pin);
-        if appearance.veiled || appearance.unavailable.is_some() {
+        if !appearance(app, &pin).displayable() {
             continue;
         }
         // 看得见的只是窗口里那部分：盖满显示器时让出的那一行是桌面。

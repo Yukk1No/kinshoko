@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { DialogShell } from "./DialogShell";
+import css from "./toast.css?raw";
 import { usePersistentToast, useToast, type PersistentToast, type ToastApi } from "./Toast";
 
 afterEach(() => {
@@ -377,5 +379,74 @@ describe("撤销按钮的焦点", () => {
     const up = fireEvent.keyUp(button, { key });
     if (key === " " && down && up) fireEvent.click(button, { detail: 0 });
     expect(undo).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("对话框开着时让到顶部（toast.css）", () => {
+  /** toast.css 里让位那条规则的选择器，照原文取，免得样式和这里各认各的。 */
+  const yielded = css.match(/^(body:has\(.*\)) \.k-toasts \{/m)?.[1];
+  const stepsAside = () => document.querySelector(`${yielded} .k-toasts`) !== null;
+
+  function Screen({ open, nested = false }: { open: boolean; nested?: boolean }) {
+    return (
+      <>
+        <Grab />
+        <DialogShell open={open} onOpenChange={() => {}} purpose="form" title="从 Eagle 导入">
+          <DialogShell open={nested} onOpenChange={() => {}} purpose="form" title="新建图库">
+            名称
+          </DialogShell>
+        </DialogShell>
+      </>
+    );
+  }
+
+  it("对话框打开就让开，叠着第二层时也一样，关上就回去", async () => {
+    expect(yielded).toBeTruthy();
+    const { rerender } = render(<Screen open={false} />);
+    act(() => {
+      api!.show({ title: "4 个旧名称待确认", timeout: 0 });
+    });
+    await screen.findByText("4 个旧名称待确认");
+    expect(stepsAside()).toBe(false);
+    rerender(<Screen open />);
+    await screen.findByText("从 Eagle 导入");
+    expect(stepsAside()).toBe(true);
+    rerender(<Screen open nested />);
+    await screen.findByText("新建图库");
+    expect(stepsAside()).toBe(true);
+    rerender(<Screen open={false} />);
+    await waitFor(() => expect(stepsAside()).toBe(false));
+  });
+
+  it("正在退场的对话框和它留下的副本不算开着", async () => {
+    render(<Screen open />);
+    act(() => {
+      api!.show({ title: "已保存", timeout: 0 });
+    });
+    await screen.findByText("已保存");
+    expect(stepsAside()).toBe(true);
+    const dialog = document.querySelector<HTMLElement>(".k-dialog")!;
+    dialog.setAttribute("data-ending-style", "");
+    expect(stepsAside()).toBe(false);
+    dialog.removeAttribute("data-ending-style");
+    dialog.classList.add("is-k-ghost");
+    expect(stepsAside()).toBe(false);
+  });
+
+  it("菜单与别的浮层不算对话框", async () => {
+    render(
+      <>
+        <Grab />
+        <div data-base-ui-portal="">
+          <div role="dialog" className="k-popup" />
+        </div>
+      </>,
+      { container: document.body },
+    );
+    act(() => {
+      api!.show({ title: "已保存", timeout: 0 });
+    });
+    await screen.findByText("已保存");
+    expect(stepsAside()).toBe(false);
   });
 });

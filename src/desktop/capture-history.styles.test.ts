@@ -41,6 +41,14 @@ describe("截图侧栏：单列画幅", () => {
     expect(cssRule(css, ".capture-gallery").padding).toBe("4px 16px 16px 10px");
     expect(px(cssRule(css, ".capture-day").gap)).toBe(10);
   });
+
+  it("“今天”与下面卡片同一左边缘：分段头自己不加左右内边距", () => {
+    const head = cssRule(css, ".capture-day-head");
+    expect(Object.keys(head).filter((name) => /^(?:padding|margin-(?:left|inline)|text-indent)/.test(name))).toEqual(
+      [],
+    );
+    expect(head["margin-bottom"]).toBe("-4px");
+  });
 });
 
 describe("截图侧栏：空态（#151 方案 A2，位置甲）", () => {
@@ -62,20 +70,6 @@ describe("截图侧栏：空态（#151 方案 A2，位置甲）", () => {
     // 共用那条规则的第二行也以 .capture-empty::after 开头，从下面单写的那条起找。
     const own = css.slice(css.indexOf(".capture-empty::before {"));
     expect(cssRule(own, ".capture-empty::after")).toEqual({ "flex-grow": "2", "margin-top": "-16px" });
-  });
-
-  it("第一次就读不出来：不居中，原因与重试贴在纸顶左对齐，边距同画廊", () => {
-    expect(cssRule(css, ".capture-empty.is-error")).toEqual({
-      flex: "none",
-      "align-items": "flex-start",
-      gap: "8px",
-      padding: "4px 10px 16px",
-      "text-align": "left",
-    });
-    expect(cssRule(css, ".capture-empty.is-error::before,\n.capture-empty.is-error::after")).toEqual({
-      content: "none",
-    });
-    expect(cssRule(narrow, ".capture-empty.is-error")).toEqual({ padding: "4px 8px 16px" });
   });
 
   it("纸宽 196 px 以下：间距 14 px、边距 12 px，图 148 收到 132 px，按钮占满宽", () => {
@@ -121,6 +115,26 @@ describe("截图侧栏：空态（#151 方案 A2，位置甲）", () => {
 });
 
 describe("截图侧栏：卡上的小控件", () => {
+  it("多选圈、删除钮、状态胶囊与底条只写一份材质：玻璃底、模糊、细边与投影", () => {
+    expect(
+      cssRule(css, ":is(.capture-tile-check, .capture-tile-remove, .capture-tile-status, .capture-tile-bar)"),
+    ).toEqual({
+      "border-radius": "var(--r-pill)",
+      background: "var(--glass-bg)",
+      "backdrop-filter": "var(--glass-blur)",
+      "box-shadow": "var(--island-lift)",
+    });
+    for (const selector of [
+      ".capture-tile-check",
+      ".capture-tile-remove",
+      ".capture-tile-status",
+      ".capture-tile-bar",
+    ]) {
+      const own = cssRule(css, selector);
+      for (const key of ["background", "backdrop-filter", "box-shadow"]) expect(own[key], selector).toBeUndefined();
+    }
+  });
+
   it("多选圈与删除钮平时隐去，悬停或焦点在卡里时出现；多选时圈一直在", () => {
     expect(cssRule(css, ".capture-tile-check").opacity).toBe("0");
     expect(cssRule(css, ".capture-tile-remove").opacity).toBe("0");

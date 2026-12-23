@@ -1,6 +1,7 @@
 import type { TFunction } from "i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
+import { pixivImageSrc } from "../ipc/pixivBrowse";
 import type { CollectedPages, CollectOptions } from "./useCollect";
 import type { Feedback } from "./useFeedback";
 import { type BatchMode, batchSteps, workState } from "./workState";
@@ -67,4 +68,10 @@ export function describeIntent(t: TFunction<"subscriptions">, { steps, batch }: 
     facts = batch ? parts.join(t("browse.partJoin")) : t(local ? "browse.bookmarkAndSaveHint" : "browse.onlyBookmark");
   }
   return { title, facts, label, local };
+}
+
+/** 对象头里叠的缩略图：前几件作品的首页，和墙上是同一张图。安全模式开着时不拿 R-18 的。 */
+export function intentThumbs({ steps }: SaveIntent, safe: boolean): string[] {
+  const shown = steps.filter(({ work }) => !(safe && work.explicit));
+  return shown.flatMap(({ work }) => pixivImageSrc(work.pages[0]?.preview ?? "") ?? []).slice(0, 3);
 }

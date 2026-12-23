@@ -1,7 +1,8 @@
-import { ArrowDownToLine, FolderInput, Heart, Plus, RotateCw, UserMinus, X } from "kubai-icons-react/line";
+import { ArrowDownToLine, FolderInput, Heart, Plus, RotateCw, UserMinus, XSmall } from "kubai-icons-react/line";
+import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dock, type DockItem } from "../../ui/Dock";
-import { LibraryChoiceItems } from "./libraries";
+import { LibraryPicker } from "./libraries";
 import type { CompassSelection } from "./types";
 
 const ICON = { size: 18, strokeWidth: 1.75, trigger: "parent" } as const;
@@ -14,11 +15,17 @@ export function SelectionDock({ selection, compact }: { selection: CompassSelect
   const { t } = useTranslation("subscriptions");
   const busy = !!selection.busy;
   const { count } = selection;
+  /** 开着图库名单的那一格：“订阅到图库”或“改收进的库”。 */
+  const [picking, setPicking] = useState<"subscribe" | "library" | null>(null);
+  const dock = useRef<HTMLElement | null>(null);
+  const cell = (id: string) =>
+    dock.current?.querySelector<HTMLElement>(`[data-dock-id="${id}"] > .k-dock-item`) ?? null;
+  const toggle = (id: "subscribe" | "library") => () => setPicking((now) => (now === id ? null : id));
   const clear: DockItem = {
     id: "clear",
     label: t("browse.stopSelecting"),
     tone: "danger",
-    icon: <X {...ICON} />,
+    icon: <XSmall {...ICON} />,
   };
   let label: string;
   let short: string;
@@ -66,14 +73,8 @@ export function SelectionDock({ selection, compact }: { selection: CompassSelect
                 tone: "primary" as const,
                 icon: <Plus {...ICON} />,
                 disabled: busy,
-                menu: (
-                  <LibraryChoiceItems
-                    current={null}
-                    disabled={busy}
-                    onPick={selection.onSubscribe}
-                    onCreate={selection.onCreateSubscriptionLibrary ?? selection.onCreateLibrary}
-                  />
-                ),
+                popup: "dialog" as const,
+                expanded: picking === "subscribe",
               },
             ]
           : []),
@@ -85,28 +86,57 @@ export function SelectionDock({ selection, compact }: { selection: CompassSelect
                 tone: selection.subscribable > 0 ? undefined : ("primary" as const),
                 icon: <FolderInput {...ICON} />,
                 disabled: busy,
-                menu: (
-                  <LibraryChoiceItems
-                    current={selection.libraryId}
-                    disabled={busy}
-                    onPick={selection.onPickLibrary}
-                    onCreate={selection.onCreateLibrary}
-                  />
-                ),
+                popup: "dialog" as const,
+                expanded: picking === "library",
               },
               { id: "unsubscribe", label: t("browse.unsubscribe"), icon: <UserMinus {...ICON} />, disabled: busy },
             ]
           : []),
       ];
-      actions.unsubscribe = selection.onUnsubscribe;
+      Object.assign(actions, {
+        subscribe: toggle("subscribe"),
+        library: toggle("library"),
+        unsubscribe: selection.onUnsubscribe,
+      });
       break;
   }
+  // 写入开始、或选择变了让那一格没了，名单跟着收起。
+  const offered = !busy && items.some((item) => item !== "sep" && item.id === picking);
+  if (picking && !offered) setPicking(null);
+  const subscribing = picking === "subscribe";
   return (
-    <Dock
-      label={label}
-      items={[...items, "sep", clear]}
-      onSelect={(id) => actions[id]?.()}
-      readout={<b>{compact ? short : label}</b>}
-    />
+    <>
+      <Dock
+        label={label}
+        items={[...items, "sep", clear]}
+        onSelect={(id) => actions[id]?.()}
+        readout={<b>{compact ? short : label}</b>}
+        buttonRef={(button) => {
+          if (button) dock.current = button.closest<HTMLElement>("[role='toolbar']");
+        }}
+      />
+      {selection.kind === "artists" && picking && offered && (
+        <LibraryPicker
+          key={picking}
+          open
+          anchor={cell(picking)}
+          side="top"
+          align="center"
+          // 多选浮条内边距 8 + 浮层常规间距 6。
+          offset={14}
+          current={subscribing ? null : selection.libraryId}
+          onPick={subscribing ? selection.onSubscribe : selection.onPickLibrary}
+          onCreate={
+            subscribing
+              ? (selection.onCreateSubscriptionLibrary ?? selection.onCreateLibrary)
+              : selection.onCreateLibrary
+          }
+          onClose={(restore) => {
+            setPicking(null);
+            if (restore) cell(picking)?.focus({ preventScroll: true });
+          }}
+        />
+      )}
+    </>
   );
 }

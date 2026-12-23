@@ -15,10 +15,6 @@
   align-items: center;
 }
 
-.selection-actions select {
-  font: inherit;
-}
-
 .selection-folders {
   margin: 0;
   font-size: 12px;
@@ -27,14 +23,7 @@
 .selection-note-field {
   display: flex;
   flex-direction: column;
-  gap: 4px;
   font-size: 12px;
-}
-
-.selection-note-field textarea {
-  font: inherit;
-  font-size: 13px;
-  resize: vertical;
 }
 
 /* 永久删除的确认（#67）：提醒对话框里列出受影响的参考组。 */

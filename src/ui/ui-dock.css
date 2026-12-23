@@ -158,7 +158,6 @@
   line-height: 18px;
   background: var(--hover);
   color: inherit;
-  box-shadow: inset 0 -1px 0 var(--line-2);
 }
 .k-dock-tray {
   position: absolute;
@@ -217,13 +216,23 @@
 .k-backdrop {
   position: fixed;
   inset: 0;
-  z-index: var(--z-backdrop);
+  z-index: var(--z-dialog);
   background: var(--overlay);
   transition: opacity var(--t);
 }
 .k-backdrop[data-starting-style],
 .k-backdrop[data-ending-style] {
   opacity: 0;
+}
+/* 叠在对话框上的遮罩：两层弹窗同一种底色，靠压暗和轻微模糊把底下那层推远。遮罩和对话框同一档层级，按挂上的先后叠，
+   所以第二层的遮罩盖得住第一层的对话框。写在对话框组件里的，浮层节点在上一层对话框旁边；另挂在应用外层的，两个浮层节点并排。 */
+:is(
+    .k-dialog:not([data-ending-style]) ~ [data-base-ui-portal],
+    [data-base-ui-portal]:has(> .k-dialog:not([data-ending-style])) ~ [data-base-ui-portal]
+  )
+  > .k-backdrop {
+  background: var(--overlay-stacked);
+  backdrop-filter: var(--overlay-stacked-blur);
 }
 /* 外壳自己竖排（design/ui-system/layout-rules.md）：标题组、正文、底栏之间是组间距；只有正文会滚 */
 .k-dialog {
@@ -240,7 +249,7 @@
   translate: -50% -50%;
   padding: 20px;
   border-radius: var(--r-2xl);
-  background: var(--surface);
+  background: var(--paper-0);
   color: var(--ink);
   box-shadow: var(--shadow-dialog);
   transition:
@@ -276,10 +285,10 @@
 }
 .k-dialog-x {
   position: absolute;
-  top: 14px;
-  right: 14px;
+  top: var(--dialog-x-inset, 14px);
+  right: var(--dialog-x-inset, 14px);
   z-index: 1;
-} /* 32 px button centred on the 24 px title line inside the 20 px inset */
+} /* 32 px button centred on the 24 px title line inside the 20 px inset; 设置窗的纸比外框往里收，自己给 --dialog-x-inset */
 /* 标题和说明是一组；标题右端给右上角的 × 让出位置 */
 .k-dialog-head {
   display: flex;
@@ -324,12 +333,19 @@
   --k-bar-reach: 20px;
   gap: inherit;
 }
-/* 底栏固定在正文下面，不跟着滚 */
+/* 底栏固定在正文下面，不跟着滚；按钮靠右，左端还要放东西时在后面加一个 .k-grow */
 .k-dialog-foot {
   display: flex;
   flex: none;
   align-items: center;
+  justify-content: flex-end;
   gap: var(--dialog-gap-in);
+}
+/* 640 px 的窗口放大到 150% 以上：底栏只剩两百多像素，英文的两个按钮并排放不下就折行，仍靠右，不从左边溢出去 */
+@media (max-width: 480px) {
+  .k-dialog-foot {
+    flex-wrap: wrap;
+  }
 }
 .k-dialog.is-alert {
   width: min(400px, calc(100vw - 48px));
@@ -372,32 +388,46 @@
   column-gap: 8px;
   min-width: 0;
 }
+/* 名单一律写成 `k-list k-tray`：这里只管行的排布，底、圆角与行间细线都由下面的 .k-tray 给。 */
 .k-list {
   list-style: none;
   margin: 0;
   padding: 0;
-  border-radius: var(--r);
-  box-shadow: inset 0 0 0 1px var(--line);
 }
 .k-list-row {
   display: flex;
   align-items: center;
   gap: 12px;
   min-height: 48px;
-  padding: 8px 12px;
-  border-top: 1px solid var(--line);
+  padding: 8px 14px;
 }
-.k-list-row:first-child {
-  border-top: 0;
+/* 设置组、名单、勾选列表与带说明的单选共用的托盘：--paper-1 直接落在 --paper-0 上，没有描边，里面也不再套卡片；
+   行间一道左右各缩进 14 的细线。 */
+.k-tray {
+  overflow: hidden;
+  border-radius: var(--r-group);
+  background: var(--paper-1);
+  box-shadow: none;
+}
+.k-tray > * {
+  position: relative;
+}
+.k-tray > * + *::before {
+  content: "";
+  position: absolute;
+  inset: 0 14px auto;
+  height: 1px;
+  background: var(--paper-rule);
+}
+.k-tray > .k-list-row > .k-list-text > .k-list-title {
+  overflow-wrap: anywhere;
 }
 .k-list-icon {
   width: 28px;
   height: 28px;
   flex: none;
-  border-radius: var(--r-xs);
   display: grid;
   place-items: center;
-  background: var(--surface-2);
   color: var(--ink-2);
 }
 .k-list-text {
@@ -460,6 +490,11 @@
   color: var(--ink-2);
   gap: 4px;
 }
+/* 托盘（--paper-1）与 --surface-2 几乎同色：没有语气的胶囊换成压下去半档的中性底，外加一圈极淡的细线 */
+.k-tray .k-pill:not(.is-ok, .is-warn, .is-accent, .is-mine) {
+  background: var(--seg-track);
+  box-shadow: inset 0 0 0 1px var(--pop-edge);
+}
 /* a pill's text is the `*-strong` colour on its `*-soft` fill */
 .k-pill.is-ok {
   background: var(--ok-soft);
@@ -476,9 +511,6 @@
 .k-pill.is-mine {
   background: var(--manual-soft);
   color: var(--manual-strong);
-}
-.k-item-meta .is-warn {
-  color: var(--warn);
 }
 
 /* ---- A dock that follows a selection (viewer crop, screen capture) ---- */

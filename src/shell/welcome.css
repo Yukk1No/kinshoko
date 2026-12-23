@@ -50,106 +50,86 @@
   margin-bottom: 28px;
   text-align: center;
 }
-.welcome-choices {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
+/* 四个入口在一块无框托盘（.k-tray）里各占一整行，行间一道从文字起点开始的淡线；托盘会裁切，焦点环画在行内。 */
 .welcome-choice {
+  --tile: 40px;
   display: flex;
   align-items: center;
   gap: 14px;
   width: 100%;
-  padding: 12px 16px;
+  min-height: 64px;
+  padding: 12px 14px;
   border: 0;
-  border-radius: var(--r-xl);
-  background: var(--surface);
+  background: transparent;
   color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--line);
   text-align: left;
-  transition:
-    box-shadow var(--t-fast),
-    transform var(--t-fast) var(--spring);
+  transition: background var(--t-fast);
+}
+.welcome-choices > .welcome-choice + .welcome-choice::before {
+  left: calc(14px + var(--tile) + 14px);
 }
 .welcome-choice:hover:not(:disabled) {
-  box-shadow: inset 0 0 0 1px var(--line-2);
+  background: var(--tray-hover);
 }
 .welcome-choice:active:not(:disabled) {
-  transform: scale(0.99);
+  background: var(--press);
 }
 .welcome-choice:focus-visible {
   outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
+  outline-offset: var(--focus-inset);
+  border-radius: var(--r-group);
 }
 .welcome-choice:disabled {
   opacity: var(--disabled-opacity);
   cursor: default;
 }
 .welcome-choice-tile {
-  width: 40px;
-  height: 40px;
+  width: var(--tile);
+  height: var(--tile);
   flex: none;
   display: grid;
   place-items: center;
-  border-radius: var(--r-s);
-  background: var(--surface-2);
+  border-radius: var(--r-ctl);
   color: var(--ink-2);
 }
 .welcome-choice.is-main .welcome-choice-tile {
   background: var(--ink);
   color: var(--bg);
 }
-.welcome-choice-text {
+.welcome-choice > b {
   flex: 1;
   min-width: 0;
-  display: flex;
-  flex-direction: column;
-}
-.welcome-choice-text b {
   font-weight: 600;
+  overflow-wrap: anywhere;
 }
 .welcome-choice-chev {
   flex: none;
   color: var(--ink-3);
 }
-.welcome-back {
+/* 返回按钮的文字与下面的标题左对齐：让出按钮自己的左内边距。 */
+.create-library > .k-btn {
   align-self: flex-start;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 28px;
-  margin: -6px 0 2px -8px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: var(--r-s);
-  background: none;
-  color: var(--ink-2);
-  font-size: 12px;
+  margin-left: -8px;
 }
-.welcome-back:hover:not(:disabled) {
-  background: var(--hover);
-  color: var(--ink);
-}
+/* 首次建库的整页表单：直接落在主区的纸面上，没有外框；字段随 .k-paper 换纸面外观（fields.css）。 */
 .create-library {
   display: flex;
   flex-direction: column;
   gap: 16px;
-  padding: 20px;
-  border-radius: var(--r-2xl);
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line);
 }
+/* 存放位置：与同一表单里的输入框同底、同线、同圆角，右端一个无底小按钮。 */
 .create-library-path {
   display: flex;
   align-items: center;
   gap: 8px;
   min-width: 0;
-  --path-radius: var(--r);
+  --path-radius: var(--field-radius);
   --path-gap: calc((var(--h) - var(--h-sm)) / 2);
   min-height: var(--h);
   padding: var(--path-gap) var(--path-gap) var(--path-gap) 12px;
   border-radius: var(--path-radius);
-  background: var(--sunken);
+  background: var(--field-face);
+  box-shadow: var(--field-line);
   color: var(--ink-2);
 }
 .create-library-path > .k-btn {
@@ -175,22 +155,6 @@
 .k-dialog.create-library-dialog {
   width: min(440px, calc(100vw - 48px));
 }
-/* 订阅榜单「新建图库」卡片里的紧凑两栏（#370）。 */
-.create-library-compact {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.create-library-path.is-compact {
-  --path-radius: var(--r-s);
-  padding-left: 10px;
-  background: var(--surface-2);
-  color: var(--ink-3);
-}
-.create-library-path.is-compact .create-library-path-text {
-  font-size: 12px;
-  color: var(--ink);
-}
 @media (prefers-reduced-motion: reduce) {
   .welcome {
     animation: none;
@@ -200,10 +164,6 @@
 .k-dialog.library-maintenance {
   width: min(480px, calc(100vw - 48px));
   overflow-wrap: anywhere;
-}
-.library-identity {
-  display: grid;
-  gap: 2px;
 }
 .library-maintenance .k-list-desc {
   line-height: 18px;
@@ -264,7 +224,4 @@
   height: auto;
   min-height: var(--h-sm);
   white-space: normal;
-}
-.library-manage .k-list-title {
-  overflow-wrap: anywhere;
 }

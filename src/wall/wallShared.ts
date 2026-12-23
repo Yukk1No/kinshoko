@@ -17,9 +17,6 @@ import {
   SAVE_ANCHOR_MS,
   SCROLLING_MS,
   findWallItem,
-  loadStoredAnchor,
-  saveStoredAnchor,
-  type Anchor,
   type LayoutSnapshot,
   type ScheduledReflowInput,
   type WallSuspension,
@@ -180,11 +177,7 @@ export function createLocalBrowsePager(): BrowsePager {
 export const scopeKey = (scope: BrowseScope) =>
   scope.kind === "folder" || scope.kind === "folderTree" ? `${scope.kind}.${scope.id}` : scope.kind;
 
-export const CARD_BUTTONS = ".card-sources, .card-count, .card-check";
 export const NO_CONDITIONS: ConditionTree = { conditions: [] };
-
-export const loadAnchor = (key: string): Anchor | null => loadStoredAnchor(key);
-export const saveAnchor = (key: string, anchor: Anchor | null) => saveStoredAnchor(key, anchor);
 
 /** 按 `data-id` 查找墙上卡片节点：不拼属性选择器，避免 id 含特殊字符时 `querySelector` 抛错（#716）。 */
 export function findCardElement(root: ParentNode | null | undefined, id: string): HTMLElement | null {

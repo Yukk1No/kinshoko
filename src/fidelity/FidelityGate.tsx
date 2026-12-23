@@ -321,7 +321,11 @@ export function FidelityGate() {
       <main className="gate">
         <h1>{t("title")}</h1>
         <p>{t("intro", { threshold: THRESHOLD })}</p>
-        {error && <p role="alert">{t("error", { error })}</p>}
+        {error && (
+          <p className="k-error-text" role="alert">
+            {t("error", { error })}
+          </p>
+        )}
         {!plan && !error && <p>{t("preparing")}</p>}
         {plan && (
           <p>

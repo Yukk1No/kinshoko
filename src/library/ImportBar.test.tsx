@@ -31,7 +31,7 @@ function backend() {
   });
 }
 
-/** 导入入口在顶栏的分体按钮里（#98），它经 `actionsRef` 调用导入栏；测试同样经它调用。 */
+/** 导入入口是顶栏的导入按钮（#98），它经 `actionsRef` 调用导入栏；测试同样经它调用。 */
 const actions = createRef<ImportActions>() as { current: ImportActions | null };
 const fromEagle = () =>
   act(() => {
@@ -89,6 +89,22 @@ describe("导入栏：Eagle 迁入后的标签外部对应", () => {
     rerender(bar({ report }));
 
     expect(await screen.findByRole("dialog", { name: "标签的外部对应" })).toBeTruthy();
+  });
+
+  it("“来自”平时收起，点开列出要导入的路径；开关是共用的那一个，没有浏览器的三角", async () => {
+    backend();
+    render(bar({ report: null }));
+    await fromEagle();
+    fireEvent.click(await screen.findByRole("button", { name: "选择 主库" }));
+    const plan = await screen.findByRole("dialog", { name: "从 Eagle 导入" });
+    const summary = within(plan).getByText("来自").closest("summary")!;
+    const details = summary.closest("details")!;
+    expect(details.className).toBe("k-more k-task-more");
+    expect(summary.querySelector("svg.kubai-icon-chevron-right")).toBeTruthy();
+    expect(details.open).toBe(false);
+    fireEvent.click(summary);
+    expect(details.open).toBe(true);
+    expect(within(details).getAllByRole("listitem")).toHaveLength(1);
   });
 
   it("开始导入后对话框连同遮罩一起关闭，窗口仍可点按（#98 本机 r12）", async () => {

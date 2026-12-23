@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { App } from "./App";
 import { backend, clean, library, sent } from "./App.fixtures";
 import { status } from "./subscriptions/subscriptions.fixtures";
+import "./test/subscriptionsPage";
 import { workspaceCard, workspacePage } from "./test/workspacePage";
 
 const card = (id: string) => document.querySelector<HTMLElement>(`.card[data-id="${id}"]`)!;

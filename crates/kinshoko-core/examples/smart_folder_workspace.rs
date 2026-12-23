@@ -4,6 +4,8 @@
 
 use kinshoko_core::DeviceLibraries;
 use kinshoko_core::library::ContentRating;
+use kinshoko_core::library::SmartFolderEdit;
+use kinshoko_core::library::SmartFolderScope;
 use kinshoko_core::search::{ConditionInput, SearchInput, TermInput};
 use kinshoko_core::tag_catalog::TagCatalog;
 use kinshoko_core::workspace::{Workspace, WorkspaceQuery, WorkspaceScope};
@@ -103,18 +105,23 @@ fn run(root: &std::path::Path, images: i64) -> Result<(), Box<dyn std::error::Er
                 text: format!("source-{i}.example"),
             },
         ];
-        let mut parent = None;
+        let mut parent: Option<String> = None;
         for (kind, term) in conditions.into_iter().enumerate() {
             let id = library.create_smart_folder(
-                &format!("Fixture {i}/{kind}"),
-                parent.as_deref(),
-                None,
-                SearchInput {
-                    exact: false,
-                    conditions: vec![ConditionInput {
-                        any: vec![term],
-                        negate: false,
-                    }],
+                SmartFolderEdit {
+                    name: format!("Fixture {i}/{kind}"),
+                    parent: parent.clone(),
+                    containing_folder_id: None,
+                    scope: parent.as_deref().map_or(SmartFolderScope::Library, |id| {
+                        SmartFolderScope::SmartFolder { id: id.to_owned() }
+                    }),
+                    query: SearchInput {
+                        exact: false,
+                        conditions: vec![ConditionInput {
+                            any: vec![term],
+                            negate: false,
+                        }],
+                    },
                 },
                 inspection.clone(),
             )?;

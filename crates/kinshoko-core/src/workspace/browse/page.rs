@@ -132,6 +132,13 @@ pub(crate) struct PageProof {
 }
 
 impl PendingPage {
+    /// Leave the sorted rows out of the browse cache, for reads beside the wall whose results
+    /// nobody pages through.
+    pub(super) fn uncached(mut self) -> Self {
+        self.proof.built = None;
+        self
+    }
+
     /// 只为这一页读占位图：按显示用的来源分组，每个资料库一条查询，用 `gate` 长期握着的只读句柄，
     /// 不拿全局锁；调用方已有的不读。句柄不在手里或读不出时这些卡片不带占位图
     /// （界面退回中性底色），不影响这一页。

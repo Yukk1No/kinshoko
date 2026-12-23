@@ -1,5 +1,6 @@
-/* 输入类控件（设计系统 TextField、Combobox、Select）：控件 32、圆角 r（10），聚焦与查找框相同，
-   1.5 px accent 内描边加 4 px accent-soft 外圈。候选列表与选择列表沿用菜单的 .k-popup / .k-item / .k-sep（ui.css）。 */
+/* 输入类控件（设计系统 TextField、Combobox、Select）：控件高 32。底、线、圆角只取 --field-*（tokens.css，两套值都写在那里）：主窗口里是压下去的槽；
+   在纸面上（对话框、浮层、标了 .k-paper 的整页表单）是暖白底加一圈细线，聚焦时线变强调色、外加一圈微光，圆角 10。
+   候选列表与选择列表沿用菜单的 .k-popup / .k-item / .k-sep（ui.css）。 */
 
 /* ---- TextField ---- */
 .k-field {
@@ -32,11 +33,11 @@
   min-width: 0;
   padding: 0 10px;
   border: 0;
-  border-radius: var(--r);
-  background: var(--well-floor);
+  border-radius: var(--field-radius);
+  background: var(--field-face);
   color: var(--ink);
   font: inherit;
-  box-shadow: var(--well-inset);
+  box-shadow: var(--field-line);
   outline: 0;
   transition: box-shadow var(--t) var(--ease);
 }
@@ -55,13 +56,17 @@ input.k-input {
   flex: none;
 }
 .k-input:hover:not(:focus-within):not([data-disabled]):not(:disabled):not([data-invalid]) {
-  box-shadow: var(--well-inset-hover);
+  box-shadow: var(--field-line-hover);
 }
 /* 输入类控件获得焦点时不画焦点环（#606）：里面有光标，本来就看得出在哪里；槽口那一圈线变实。 */
 .k-input:focus-within,
 .k-input[data-focus] {
   outline: 0;
   box-shadow: var(--well-focus);
+}
+:where(.k-dialog, .k-popup, .k-paper) .k-input:focus-within,
+:where(.k-dialog, .k-popup, .k-paper) .k-input[data-focus] {
+  box-shadow: var(--paper-field-focus);
 }
 .k-input[data-invalid],
 .k-input[aria-invalid="true"] {
@@ -80,10 +85,10 @@ input.k-input {
   color: var(--ink-2);
   opacity: 1;
 }
-.k-input:has(> :is(.lucide, .kubai-icon):first-child) {
+.k-input:has(> .kubai-icon:first-child) {
   padding-left: 8px;
 } /* 光学对齐，与按钮相同 */
-.k-input > :is(.lucide, .kubai-icon) {
+.k-input > .kubai-icon {
   flex: none;
   color: var(--ink-3);
 }
@@ -151,10 +156,10 @@ input.k-input {
 .k-combo-toggle:hover:not(:disabled) {
   color: var(--ink-2);
 }
-.k-combo-toggle > :is(.lucide, .kubai-icon) {
+.k-combo-toggle > .kubai-icon {
   transition: transform var(--t-slow) var(--spring);
 }
-.k-combo-toggle[aria-expanded="true"] > :is(.lucide, .kubai-icon) {
+.k-combo-toggle[aria-expanded="true"] > .kubai-icon {
   transform: rotate(180deg);
 }
 /* 列表与输入框同宽，最多约 8 行（8 × 32 + 内边距），超出滚动。 */
@@ -264,19 +269,19 @@ input.k-input {
   height: var(--h);
   padding: 0 8px 0 10px;
   border: 0;
-  border-radius: var(--r);
-  background: var(--well-floor);
+  border-radius: var(--field-radius);
+  background: var(--field-face);
   color: var(--ink);
   font: inherit;
   text-align: left;
-  box-shadow: var(--well-inset);
+  box-shadow: var(--field-line);
   transition: box-shadow var(--t) var(--ease);
 }
-.k-select:has(> :is(.lucide, .kubai-icon):first-child) {
+.k-select:has(> .kubai-icon:first-child) {
   padding-left: 8px;
 }
 .k-select:hover:not(:disabled):not([data-disabled]):not([data-popup-open]):not(:focus-visible) {
-  box-shadow: var(--well-inset-hover);
+  box-shadow: var(--field-line-hover);
 }
 .k-select:focus-visible,
 .k-select[data-popup-open] {
@@ -294,29 +299,15 @@ input.k-input {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.k-select > :is(.lucide, .kubai-icon) {
+.k-select > .kubai-icon {
   flex: none;
   color: var(--ink-3);
 }
-.k-select > :is(.lucide, .kubai-icon):last-child {
+.k-select > .kubai-icon:last-child {
   transition: transform var(--t-slow) var(--spring);
 }
-.k-select[data-popup-open] > :is(.lucide, .kubai-icon):last-child {
+.k-select[data-popup-open] > .kubai-icon:last-child {
   transform: rotate(180deg);
-}
-/* 还没换成 Select 的原生 select（编辑分组），先画同样的框和 chevron。 */
-select.k-select {
-  display: block;
-  padding-right: 28px;
-  appearance: none;
-  background: var(--surface) no-repeat;
-  background-image:
-    linear-gradient(45deg, transparent 50%, var(--ink-3) 50%),
-    linear-gradient(135deg, var(--ink-3) 50%, transparent 50%);
-  background-position:
-    right 14px center,
-    right 10px center;
-  background-size: 4px 4px;
 }
 /* Select 的浮层与触发器同宽、限高；里面的列表在滚动区里滚动（src/ui/ScrollArea.tsx），不再自己限宽限高。 */
 .k-select-popup {

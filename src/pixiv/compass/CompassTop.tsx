@@ -1,17 +1,17 @@
 import { ArrowLeft, Check, ChevronDown } from "kubai-icons-react/line";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
-import { type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { RankingPeriod } from "../../bindings/RankingPeriod";
-import { Menu, MenuCheckboxItem, MenuLabel, MenuPopup, MenuRadioItem, MenuSeparator } from "../../ui/Menu";
+import { Menu, MenuCheckboxItem, MenuItem, MenuLabel, MenuPopup, MenuRadioItem, MenuSeparator } from "../../ui/Menu";
 import { arcSpring } from "../../ui/motion";
 import { useReducedMotion } from "../../ui/reducedMotion";
 import { Segmented } from "../../ui/Segmented";
 import { WarnIcon } from "../../ui/WarnIcon";
-import { pixivImageSrc } from "../../ipc/pixivBrowse";
+import { ArtistAvatar } from "../ArtistAvatar";
 import { useArtistAvatar } from "../useArtistProfile";
 import { DirectoryPill, type DirectoryTopControls } from "./DirectoryPill";
-import { LibraryChoiceItems, useLibraryRows } from "./libraries";
+import { LibraryPicker, useLibraryHandoff, useLibraryRows } from "./libraries";
 import type {
   ArtistControls,
   CompassPlace,
@@ -42,20 +42,23 @@ function useAutoCollect(label: string, auto: AutoCollect) {
 }
 
 /**
- * 自动收图的菜单项：开关，开着时下面列出收进哪个图库（含“新建图库…”）。左上岛的自动收图菜单、主区很窄时收成一颗的
- * 选项菜单与 Dock 上再点当前去处弹出的菜单都用这一组。
+ * 自动收图的菜单项：开关，开着时下面写着收进哪个图库，另有一行“改收进的库”打开图库名单（`LibraryPicker`，由菜单的
+ * 主人挂）。左上岛的自动收图菜单、主区很窄时收成一颗的选项菜单与 Dock 上再点当前去处弹出的菜单都用这一组。
  */
 export function AutoCollectItems({
   label,
   auto,
   actions,
+  onChangeLibrary,
 }: {
   /** 开关的名字，如“自动收日榜”“同步收藏到图库”。 */
   label: string;
   auto: AutoCollect;
   actions: AutoCollectActions;
+  onChangeLibrary: () => void;
 }) {
   const { t } = useTranslation("subscriptions");
+  const { name, state } = useLibraryRows(auto.libraryId);
   return (
     <>
       <MenuCheckboxItem
@@ -69,16 +72,41 @@ export function AutoCollectItems({
       {auto.subscriptionId !== null && (
         <>
           <MenuSeparator />
-          <MenuLabel>{t("browse.savesIntoMenu")}</MenuLabel>
-          <LibraryChoiceItems
-            current={auto.libraryId}
-            disabled={auto.busy}
-            onPick={(libraryId) => auto.subscriptionId && actions.onPickLibrary(auto.subscriptionId, libraryId)}
-            onCreate={() => auto.subscriptionId && actions.onCreateLibrary(auto.subscriptionId)}
-          />
+          {state !== "loading" && (
+            <MenuLabel>
+              {state === "missing"
+                ? t("browse.savesIntoMissing")
+                : t(state === "offline" ? "compass.intoOffline" : "compass.into", { library: name })}
+            </MenuLabel>
+          )}
+          <MenuItem disabled={auto.busy} onClick={onChangeLibrary}>
+            {t("browse.changeLibrary")}
+          </MenuItem>
         </>
       )}
     </>
+  );
+}
+
+/** 自动收图的图库名单：左上岛的两颗按钮与 Dock 共用，挂在打开菜单的那个按钮上。关掉自动收图后不再显示。 */
+export function AutoCollectLibraryPicker({
+  auto,
+  actions,
+  ...picker
+}: {
+  auto: AutoCollect;
+  actions: AutoCollectActions;
+} & Pick<ComponentProps<typeof LibraryPicker>, "open" | "anchor" | "side" | "align" | "offset" | "onClose">) {
+  const id = auto.subscriptionId;
+  if (id === null) return null;
+  return (
+    <LibraryPicker
+      {...picker}
+      current={auto.libraryId}
+      disabled={auto.busy}
+      onPick={(libraryId) => actions.onPickLibrary(id, libraryId)}
+      onCreate={() => actions.onCreateLibrary(id)}
+    />
   );
 }
 
@@ -99,35 +127,47 @@ function AutoCollectControl({
 }) {
   const { t } = useTranslation("subscriptions");
   const { enabled, warn, name, library, state } = useAutoCollect(label, auto);
+  const handoff = useLibraryHandoff();
   const autoText = compact ? t("compass.autoShort") : t("compass.autoCollect");
   return (
-    <Menu.Root modal={false}>
-      <Menu.Trigger
-        className="pw-top-btn"
-        data-state={enabled ? (warn ? "offline" : "on") : "off"}
-        disabled={auto.busy}
-        aria-label={state}
-        data-kubai-trigger=""
-      >
-        {warn ? <WarnIcon /> : <span className="pw-top-auto-dot" aria-hidden="true" />}
-        {!enabled || library === "loading" ? (
-          <span className="pw-top-text">{autoText}</span>
-        ) : warn ? (
-          <span className="pw-top-text">
-            {library === "offline" ? t("compass.libraryOffline") : t("browse.savesIntoMissing")}
-          </span>
-        ) : (
-          <>
-            {!compact && <span className="pw-top-text">{t("browse.savesTo")}</span>}
-            <span className="k-name">{name}</span>
-          </>
-        )}
-        <ChevronDown size={13} strokeWidth={2} trigger="parent" />
-      </Menu.Trigger>
-      <MenuPopup side="bottom" align="start" sideOffset={8} label={label}>
-        <AutoCollectItems label={label} auto={auto} actions={actions} />
-      </MenuPopup>
-    </Menu.Root>
+    <>
+      <Menu.Root modal={false} onOpenChange={handoff.onMenuOpenChange}>
+        <Menu.Trigger
+          ref={handoff.trigger}
+          className="pw-top-btn"
+          data-state={enabled ? (warn ? "offline" : "on") : "off"}
+          disabled={auto.busy}
+          aria-label={state}
+          data-kubai-trigger=""
+        >
+          {warn ? <WarnIcon /> : <span className="pw-top-auto-dot" aria-hidden="true" />}
+          {!enabled || library === "loading" ? (
+            <span className="pw-top-text">{autoText}</span>
+          ) : warn ? (
+            <span className="pw-top-text">
+              {library === "offline" ? t("compass.libraryOffline") : t("browse.savesIntoMissing")}
+            </span>
+          ) : (
+            <>
+              {!compact && <span className="pw-top-text">{t("browse.savesTo")}</span>}
+              <span className="k-name">{name}</span>
+            </>
+          )}
+          <ChevronDown size={11} strokeWidth={2} trigger="parent" />
+        </Menu.Trigger>
+        <MenuPopup side="bottom" align="start" sideOffset={8} label={label} finalFocus={handoff.finalFocus}>
+          <AutoCollectItems label={label} auto={auto} actions={actions} onChangeLibrary={handoff.show} />
+        </MenuPopup>
+      </Menu.Root>
+      <AutoCollectLibraryPicker
+        auto={auto}
+        actions={actions}
+        open={handoff.open}
+        anchor={handoff.trigger.current}
+        offset={8}
+        onClose={handoff.close}
+      />
+    </>
   );
 }
 
@@ -152,23 +192,35 @@ function OptionsButton({
 }) {
   const { t } = useTranslation("subscriptions");
   const { warn, state } = useAutoCollect(autoLabel, auto);
+  const handoff = useLibraryHandoff();
   return (
-    <Menu.Root modal={false}>
-      <Menu.Trigger
-        className="pw-top-btn"
-        aria-label={t("compass.narrowOptions", { value: text, auto: state })}
-        data-kubai-trigger=""
-      >
-        {warn && <WarnIcon />}
-        <span className="pw-top-text">{text}</span>
-        <ChevronDown size={13} strokeWidth={2} trigger="parent" />
-      </Menu.Trigger>
-      <MenuPopup side="bottom" align="start" sideOffset={8} label={label}>
-        {children}
-        <MenuSeparator />
-        <AutoCollectItems label={autoLabel} auto={auto} actions={actions} />
-      </MenuPopup>
-    </Menu.Root>
+    <>
+      <Menu.Root modal={false} onOpenChange={handoff.onMenuOpenChange}>
+        <Menu.Trigger
+          ref={handoff.trigger}
+          className="pw-top-btn"
+          aria-label={t("compass.narrowOptions", { value: text, auto: state })}
+          data-kubai-trigger=""
+        >
+          {warn && <WarnIcon />}
+          <span className="pw-top-text">{text}</span>
+          <ChevronDown size={11} strokeWidth={2} trigger="parent" />
+        </Menu.Trigger>
+        <MenuPopup side="bottom" align="start" sideOffset={8} label={label} finalFocus={handoff.finalFocus}>
+          {children}
+          <MenuSeparator />
+          <AutoCollectItems label={autoLabel} auto={auto} actions={actions} onChangeLibrary={handoff.show} />
+        </MenuPopup>
+      </Menu.Root>
+      <AutoCollectLibraryPicker
+        auto={auto}
+        actions={actions}
+        open={handoff.open}
+        anchor={handoff.trigger.current}
+        offset={8}
+        onClose={handoff.close}
+      />
+    </>
   );
 }
 
@@ -321,7 +373,7 @@ export function ArtistsPill({ artists, fit }: { artists: ArtistControls; fit: To
         </Fold>
       </button>
       <Fold show={!shown} still={still}>
-        <MiniAvatar name={current.name} avatar={avatar} />
+        <ArtistAvatar name={current.name} avatar={avatar} className="pw-mini-avatar" />
         <Fold show={fit !== "narrow"} still={still}>
           <span className="k-name pw-top-name">{current.name}</span>
           <Sep />
@@ -396,21 +448,6 @@ function FoldMotion({ className, children }: { className: string; children: Reac
     >
       <span className="pw-top-fold-row">{children}</span>
     </motion.span>
-  );
-}
-
-/** 岛里的 24 px 画师头像；读不出时写名字的第一个字。名字另外写着（或在名片上），头像只是装饰。 */
-function MiniAvatar({ name, avatar }: { name: string; avatar: string | null }) {
-  const src = avatar ? pixivImageSrc(avatar) : null;
-  const [failed, setFailed] = useState<string | null>(null);
-  return (
-    <span className="pw-mini-avatar" aria-hidden="true">
-      {src && failed !== src ? (
-        <img src={src} alt="" draggable={false} onError={() => setFailed(src)} />
-      ) : (
-        Array.from(name.trim())[0]?.toUpperCase()
-      )}
-    </span>
   );
 }
 

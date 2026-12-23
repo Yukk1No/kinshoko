@@ -16,6 +16,8 @@ type FeedViewProps = {
   safe: boolean;
   collecting: Collecting;
   onArtist?: (artist: Artist) => void;
+  /** 墙头：画师页的卷首名片。空状态与读取失败都在它下面。 */
+  header?: ReactNode;
   /** 我的收藏的“仅看未收”（#955）。拨开关不换墙：读到的页与滚动位置都留着。 */
   onlyUncollected?: boolean;
   /** 读完了一件也没有（或“仅看未收”筛完了）时墙上说什么（`PixivEmpty`）。 */
@@ -32,7 +34,15 @@ export function FeedView(props: FeedViewProps) {
   return <FeedWall key={JSON.stringify([props.feed, owner])} {...props} />;
 }
 
-function FeedWall({ feed, safe, collecting, onArtist, onlyUncollected = false, empty: emptyState }: FeedViewProps) {
+function FeedWall({
+  feed,
+  safe,
+  collecting,
+  onArtist,
+  header,
+  onlyUncollected = false,
+  empty: emptyState,
+}: FeedViewProps) {
   const { t } = useTranslation("subscriptions");
   const owner = useContext(BrowseOwner);
   const state = usePixivFeed(feed, null, !!owner && safe);
@@ -67,6 +77,7 @@ function FeedWall({ feed, safe, collecting, onArtist, onlyUncollected = false, e
       status={{ loading: state.loading || filter.checking, failed: state.error, retry: state.retry, empty }}
       onNearEnd={active && filter.gateOpen ? state.more : undefined}
       onArtist={onArtist}
+      header={header}
       empty={emptyState}
       footer={
         paused && (

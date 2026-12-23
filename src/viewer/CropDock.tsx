@@ -1,6 +1,6 @@
 import type { Region } from "../bindings/Region";
 import { type CssRect } from "./crop";
-import { Pin, RotateCcw, X } from "kubai-icons-react/line";
+import { Pin, RotateCcw, XSmall } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { Dock } from "../ui/Dock";
 import { Tip } from "../ui/Tip";
@@ -47,7 +47,7 @@ export function CropDock({ shownCropRect, crop, viewport, cropTool, pinning }: P
           {
             id: "cancel",
             label: t("crop.cancel"),
-            icon: <X size={18} strokeWidth={1.75} trigger="parent" />,
+            icon: <XSmall size={18} strokeWidth={1.75} trigger="parent" />,
             shortcut: "Esc",
             tone: "danger",
           },

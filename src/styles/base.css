@@ -44,6 +44,16 @@
 :lang(ja) {
   font-family: "Kinshoko Han Punct", var(--font);
 }
+/* Kubai 会逐段明暗的图标（⋯、调色板、键盘这类）停在动作的第 0 帧，除第一段外只有 25% 的透明度，看着像禁用。
+   没在悬停或键盘聚焦时一律画实；悬停时交还给库自己的动作；控件不可用时库不播，照样画实。减弱动效时库不播动作，始终画实。 */
+.kubai-line:not([data-kubai-trigger]:not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible) *) [data-vc] {
+  opacity: 1;
+}
+@media (prefers-reduced-motion: reduce) {
+  .kubai-line [data-vc] {
+    opacity: 1;
+  }
+}
 button,
 input,
 textarea,

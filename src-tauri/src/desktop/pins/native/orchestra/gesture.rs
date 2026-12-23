@@ -133,7 +133,10 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                     held: false,
                     grab,
                 });
-                self.shell.raise(p.pin);
+                if self.shell.raise(p.pin) {
+                    self.effects
+                        .push(Effect::Raised(self.pins[&p.pin].key.clone()));
+                }
                 if group {
                     self.start_group_drag(p.pin, p.at);
                 }

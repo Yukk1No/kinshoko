@@ -116,9 +116,30 @@ describe("新作与推荐两面墙", () => {
     });
     render(<PixivHome safe={false} />);
     const retry = await screen.findByRole("button", { name: "重试" });
-    expect(screen.getByRole("status").textContent).toContain("读取失败");
+    // 一件也没读到：占住墙的位置，不留一面空墙；底下也不再重复一行。
+    const failed = screen.getByRole("alert");
+    expect(failed.textContent).toContain("读取失败");
+    expect(failed.className).toBe("k-retry is-block");
+    expect(failed.parentElement!.className).toContain("pw-wall");
+    expect(document.querySelector(".pw-status")).toBeNull();
     fake.on("subscription_browse", { works: [work("5")], next: null });
     fireEvent.click(retry);
     await screen.findByRole("option", { name: "作品5，画师" });
+  });
+
+  it("翻到一半读不了：原因与重试接在作品后面、在墙里一起滚，墙的底内边距让它停在 Dock 上方", async () => {
+    fake.on("subscription_browse", (args) => {
+      if (args.next) throw { code: "subscriptionSource", reason: { code: "network" } };
+      return { works: [work("5")], next: "https://app-api.pixiv.net/v1/illust/recommended?p=2" };
+    });
+    render(<PixivHome safe={false} />);
+    await screen.findByRole("option", { name: "作品5，画师" });
+    const retry = await screen.findByRole("button", { name: "重试" });
+    const failed = screen.getByRole("alert");
+    expect(failed.className).toBe("k-retry is-inline");
+    expect(failed.contains(retry)).toBe(true);
+    expect(failed.closest(".pw-wall")).toBeTruthy();
+    // 在作品列表外面：列表里只有作品。
+    expect(failed.closest('[role="listbox"]')).toBeNull();
   });
 });

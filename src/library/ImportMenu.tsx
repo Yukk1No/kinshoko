@@ -11,12 +11,14 @@ import { Select } from "../ui/Select";
 import { WarnIcon } from "../ui/WarnIcon";
 import { useTranslation } from "react-i18next";
 import { describeCommandError } from "../ipc/commandError";
+import { useBackendMirror } from "../ipc/useBackendMirror";
+import { smartFoldersMirror } from "../state/smartFolders";
 import { useImportReceipts } from "./useImportReceipts";
 import { importPhase } from "./importReceipts";
 import { useEagleReconversion } from "./useEagleReconversion";
 
 /**
- * 顶栏的导入分体按钮（#98）：左半直接选图片文件，箭头里选文件夹或 Eagle；选好后在对话框里确认图库和文件夹，
+ * 顶栏的导入按钮（#98）：点开菜单选图片、文件夹、Eagle 或图库文件；选好后在对话框里确认图库和文件夹，
  * 进度与结果回执是右下角的卡片。任务回执带着自己的保存目标，跨浏览范围的变化保留。
  */
 /**
@@ -52,8 +54,20 @@ export function ImportMenu({
   // 动作本身指出的位置和失败重试带回的目标只用这一次。
   const [picked, setPicked] = useState<SaveDestination | null | undefined>(undefined);
   const handPicked = useRef(false);
-  const destination =
-    picked !== undefined ? picked : importPrefill(p.scope, context.memory.importDestination, context.providers);
+  // 在智能文件夹里导入：预填查找范围落到的普通文件夹。还没读到时不预填（不能开始），免得先放进未归类；
+  // 读不到时按未归类，原因由侧栏报。画师已经选了位置就不等它。
+  const smart = p.scope?.kind === "smartFolder" ? p.scope : null;
+  const smartFolders = useBackendMirror(smartFoldersMirror, smart?.libraryId ?? "", smart !== null);
+  const locating = smart !== null && smartFolders.value === null && smartFolders.error === null;
+  const prefill = locating
+    ? null
+    : importPrefill(
+        p.scope,
+        context.memory.importDestination,
+        context.providers,
+        smartFolders.error === null ? smartFolders.value?.find((row) => row.id === smart?.id)?.scopeBase : undefined,
+      );
+  const destination = picked !== undefined ? picked : prefill;
   const onBusyChange = useCallback((busy: boolean, eagle: boolean) => {
     setBusy((previous) => (previous.busy === busy && previous.eagle === eagle ? previous : { busy, eagle }));
     if (!busy) {

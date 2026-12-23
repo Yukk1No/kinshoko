@@ -230,14 +230,22 @@ mod tests {
 
     #[test]
     fn an_isolated_change_is_forwarded_at_once() {
-        let out = run(vec![(Duration::ZERO, vocabulary(1))]);
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].1, vocabulary(1));
-        assert!(
-            out[0].0 < WINDOW / 2,
-            "单次修改不应等合并窗口：{:?}",
-            out[0].0
+        // 合并窗口长到等不完：收得到就说明没有等它。
+        let (tx, rx) = channel();
+        let (forwarded, received) = channel();
+        let forwarding = std::thread::spawn(move || {
+            forward_coalesced(rx, Duration::from_secs(3600), |event| {
+                forwarded.send(event).unwrap();
+            });
+        });
+        tx.send(vocabulary(1)).unwrap();
+        assert_eq!(
+            received.recv_timeout(Duration::from_secs(10)),
+            Ok(vocabulary(1))
         );
+        drop(tx);
+        forwarding.join().unwrap();
+        assert!(received.try_recv().is_err(), "只送出一次");
     }
 
     #[test]

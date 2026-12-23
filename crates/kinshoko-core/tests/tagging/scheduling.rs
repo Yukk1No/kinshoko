@@ -1,7 +1,11 @@
 //! 打标调度：按模型来源写入建议与分级、新图随到随打、暂停与崩溃恢复、写入闸门。
 
+use std::sync::atomic::Ordering;
+use std::sync::{Mutex, mpsc};
+
 use super::*;
-use kinshoko_core::PublicationGate;
+use kinshoko_core::tagging::{ForegroundCheck, TaggingLibraries};
+use kinshoko_core::{DeviceLibraryError, PublicationGate};
 
 #[test]
 fn new_images_get_model_suggestions_and_rating_after_the_model_is_downloaded() {
@@ -110,10 +114,10 @@ fn images_imported_later_are_tagged_without_restarting() {
     let f = Fixture::new(1);
     f.fake.set_gpu(Some(GPU_BUDGET));
     let spec = f.server.publish("gpu", Device::DirectMl, b"model");
+    f.prepare(&spec);
     let mut config = f.config(vec![spec]);
     config.poll_interval = Duration::from_secs(60);
     let tagging = f.start(config);
-    tagging.download();
     idle(&tagging);
     assert_eq!(f.fake.tagged().len(), 1);
     assert_eq!(f.fake.live_sessions(), 0, "空闲时不占显存");
@@ -123,6 +127,7 @@ fn images_imported_later_are_tagged_without_restarting() {
         &f.library.original_path(&later[0]).unwrap(),
         vec![raw("long_hair", 0, 0.5)],
     );
+    // 不叫要等 60 秒后的轮询。
     tagging.wake();
     wait_for(&tagging, "新图打标", |_| f.fake.tagged().len() == 2);
     idle(&tagging);
@@ -133,11 +138,70 @@ fn images_imported_later_are_tagged_without_restarting() {
     assert_eq!(names, vec!["long hair"]);
 }
 
+/// 报告自己刚被询问过的资料库来源。
+struct Asked {
+    libraries: Vec<Arc<Library>>,
+    asked: Arc<AtomicBool>,
+}
+
+impl TaggingLibraries for Asked {
+    type Error = DeviceLibraryError;
+
+    fn library_ids(&self) -> Result<Vec<String>, DeviceLibraryError> {
+        self.libraries.library_ids()
+    }
+
+    fn writer(&self, library_id: &str) -> Result<Arc<Library>, DeviceLibraryError> {
+        self.asked.store(true, Ordering::SeqCst);
+        self.libraries.writer(library_id)
+    }
+}
+
+/// 图在后台线程查完资料库、还没睡下时进库，这时叫醒也算数。先后由用例决定：查完之后、睡下之前调度器
+/// 还要问一次前台有没有全屏程序，让它停在那里。轮询间隔是一小时，丢了这次叫醒就等不到打标。
+#[test]
+fn a_wake_after_the_empty_scan_and_before_the_sleep_is_not_lost() {
+    let f = Fixture::new(0);
+    f.fake.set_gpu(Some(GPU_BUDGET));
+    let spec = f.server.publish("gpu", Device::DirectMl, b"model");
+    f.prepare(&spec);
+    let asked = Arc::new(AtomicBool::new(false));
+    let (scanned, at_the_edge) = mpsc::channel();
+    let (go_on, may_sleep) = mpsc::channel::<()>();
+    let edge = Mutex::new(Some((scanned, may_sleep)));
+    let mut config = f.config(vec![spec]);
+    config.poll_interval = Duration::from_secs(3600);
+    let after_scan = asked.clone();
+    config.foreground = Some(ForegroundCheck::new(move || {
+        if after_scan.load(Ordering::SeqCst)
+            && let Some((scanned, may_sleep)) = edge.lock().unwrap().take()
+        {
+            scanned.send(()).unwrap();
+            // 用例提前失败时对方已经不在，照常往下走。
+            let _ = may_sleep.recv();
+        }
+        false
+    }));
+    let libraries = Asked {
+        libraries: vec![f.library.clone()],
+        asked,
+    };
+    let tagging = Tagging::start(Arc::new(libraries), Arc::new(f.fake.clone()), config);
+
+    at_the_edge.recv_timeout(Duration::from_secs(10)).unwrap();
+    f.import(0..1);
+    tagging.wake();
+    go_on.send(()).unwrap();
+    wait_for(&tagging, "新图打标", |s| {
+        matches!(s, TaggingStatus::Idle { tagged: 1, .. })
+    });
+}
+
 #[test]
 fn running_reports_progress_through_the_current_round() {
     let f = Fixture::new(3);
     f.fake.set_gpu(Some(GPU_BUDGET));
-    f.fake.set_delay(Duration::from_millis(200));
+    f.fake.hold_after(1);
     let spec = f.server.publish("gpu", Device::DirectMl, b"model");
     let tagging = f.start(f.config(vec![spec]));
     tagging.download();
@@ -149,11 +213,15 @@ fn running_reports_progress_through_the_current_round() {
         unreachable!()
     };
     assert_eq!(remaining, 2, "含正在打的这张");
+    f.fake.release();
     idle(&tagging);
 
-    // 新的一轮从零算起。
+    // 新的一轮从零算起。两张图分两次进库，暂停着导入，免得调度器在中间醒来只看到一张。
+    tagging.pause();
+    wait_for(&tagging, "暂停", |s| matches!(s, TaggingStatus::Paused));
     f.import(10..12);
-    tagging.wake();
+    f.fake.hold_after(3);
+    tagging.resume();
     let status = wait_for(&tagging, "新一轮开始", |s| {
         matches!(s, TaggingStatus::Running { .. })
     });
@@ -164,27 +232,27 @@ fn running_reports_progress_through_the_current_round() {
         unreachable!()
     };
     assert_eq!((done, remaining), (0, 2));
+    f.fake.release();
 }
 
 #[test]
 fn pausing_ends_the_session_and_resuming_continues() {
     let f = Fixture::new(4);
     f.fake.set_gpu(Some(GPU_BUDGET));
-    f.fake.set_delay(Duration::from_millis(100));
+    f.fake.hold_after(1);
     let spec = f.server.publish("gpu", Device::DirectMl, b"model");
     let tagging = f.start(f.config(vec![spec]));
     tagging.download();
-    wait_for(&tagging, "开始打标", |s| {
-        matches!(s, TaggingStatus::Running { .. })
+    wait_for(&tagging, "打第二张", |s| {
+        matches!(s, TaggingStatus::Running { done: 1, .. })
     });
 
     tagging.pause();
     wait_for(&tagging, "暂停", |s| matches!(s, TaggingStatus::Paused));
     assert_eq!(f.fake.live_sessions(), 0, "暂停后会话结束，显存归还");
-    let done = f.fake.tagged().len();
-    assert!(done < 4);
+    f.fake.release();
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(f.fake.tagged().len(), done, "暂停期间不打标");
+    assert_eq!(f.fake.tagged().len(), 1, "暂停期间不打标");
 
     tagging.resume();
     idle(&tagging);
@@ -195,8 +263,8 @@ fn pausing_ends_the_session_and_resuming_continues() {
 fn pausing_ends_the_session_at_once_without_waiting_for_the_current_image() {
     let f = Fixture::new(1);
     f.fake.set_gpu(Some(GPU_BUDGET));
-    // CPU 档一张约 29 秒：暂停不能等这张打完。
-    f.fake.set_delay(Duration::from_secs(30));
+    // CPU 档一张约 29 秒：暂停不能等这张打完。这里干脆停在第一张上，等它就等不到暂停。
+    f.fake.hold_after(0);
     f.fake
         .set_output(&f.original(0), vec![raw("blue_eyes", 0, 0.9)]);
     let spec = f.server.publish("gpu", Device::DirectMl, b"model");
@@ -205,17 +273,14 @@ fn pausing_ends_the_session_at_once_without_waiting_for_the_current_image() {
     wait_for(&tagging, "开始打标", |s| {
         matches!(s, TaggingStatus::Running { .. })
     });
-    std::thread::sleep(Duration::from_millis(50));
 
-    let asked = Instant::now();
     tagging.pause();
     wait_for(&tagging, "暂停", |s| matches!(s, TaggingStatus::Paused));
-    assert!(asked.elapsed() < Duration::from_secs(2), "立即暂停");
     assert_eq!(f.fake.live_sessions(), 0, "会话已结束，显存已归还");
     assert!(f.fake.tagged().is_empty());
 
     // 被打断的那张不算出错：恢复后照常打完。
-    f.fake.set_delay(Duration::ZERO);
+    f.fake.release();
     tagging.resume();
     idle(&tagging);
     let names: Vec<_> = tags_of(&f.library, &f.ids[0])

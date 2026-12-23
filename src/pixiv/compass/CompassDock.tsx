@@ -10,7 +10,7 @@ import {
 } from "react";
 import { AnimatePresence } from "motion/react";
 import { Popover } from "@base-ui/react/popover";
-import { ArrowLeft, Compass, Heart, Search as SearchIcon, Sparkles, Trophy, Users } from "kubai-icons-react/line";
+import { ArrowLeft, Clock, Compass, Heart, Search as SearchIcon, Trophy, Users } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { escapeKey } from "../../keymap/escape";
 import { noOverlayOpen } from "../../keymap/overlay";
@@ -21,7 +21,7 @@ import { WarnIcon } from "../../ui/WarnIcon";
 import { DensityIsland } from "../../wall/DensityIsland";
 import { ArtistQuickTray } from "./ArtistQuickTray";
 import { CompassSearch } from "./CompassSearch";
-import { AutoCollectItems, BookmarkOptionItems, RankingOptionItems } from "./CompassTop";
+import { AutoCollectItems, AutoCollectLibraryPicker, BookmarkOptionItems, RankingOptionItems } from "./CompassTop";
 import { TaggingActivity } from "../../tagging/TaggingActivity";
 import { useTaggingButtonShown } from "../../tagging/TaggingFeedbackProvider";
 import { usePixivInspectorContext } from "../PixivInspector";
@@ -45,7 +45,7 @@ const SEARCH_OPEN_KEYS = ["subscriptionSearch.open"] as const;
 const ICON = { size: 18, strokeWidth: 1.75, trigger: "parent" } as const;
 /** Dock 上各去处的图标；这一处读完了一件也没有时，空状态用同一个图标。 */
 export const PLACE_ICON = {
-  following: Sparkles,
+  following: Clock,
   recommended: Compass,
   ranking: Trophy,
   bookmarks: Heart,
@@ -154,6 +154,10 @@ export function CompassDock({
   const [trayOpen, setTrayOpen] = useState(false);
   /** 再点当前去处弹出的选项菜单（榜单、我的收藏）。 */
   const [placeMenu, setPlaceMenu] = useState<CompassPlace | null>(null);
+  /** 从选项菜单里点了“改收进的库”：同一格上接着弹出图库名单。 */
+  const [libraryMenu, setLibraryMenu] = useState<CompassPlace | null>(null);
+  /** 菜单正让位给图库名单：这一次收起不把焦点交回那一格。 */
+  const handing = useRef(false);
   const [accountOpen, setAccountOpen] = useState(false);
   /** 按下的正是弹出菜单或账号面板的那一格：这一下点击只是收起，不再打开。记的是那一格的 id。 */
   const closingByPress = useRef<string | null>(null);
@@ -192,6 +196,7 @@ export function CompassDock({
     if (leaveTray) setTrayOpen(false);
   }, [leaveTray]);
   if (placeMenu && (placeMenu !== place || mode !== "cruise")) setPlaceMenu(null);
+  if (libraryMenu && (libraryMenu !== place || mode !== "cruise")) setLibraryMenu(null);
   if (accountOpen && (!account || mode !== "cruise" || viewerOpen)) setAccountOpen(false);
 
   usePageKeymap(SEARCH_OPEN_KEYS, () => search.onOpen(), {
@@ -252,7 +257,7 @@ export function CompassDock({
         id,
         label: t(`browse.${id}`),
         icon: <Icon {...ICON} />,
-        ...(pops ? { popup: "menu" as const, expanded: placeMenu === id } : {}),
+        ...(pops ? { popup: "menu" as const, expanded: placeMenu === id || libraryMenu === id } : {}),
         ...(tray ? { expanded: mode === "artistTray" } : {}),
       };
     }),
@@ -279,7 +284,7 @@ export function CompassDock({
   const onNav = (id: string) => {
     const closing = closingByPress.current === id;
     closingByPress.current = null;
-    if (closing) return;
+    if (closing) return setLibraryMenu(null);
     if (id === "back") {
       // 返回格随画师页一起卸下：先收起托盘，焦点交给 Dock 上的“画师”。
       closeTray(false);
@@ -296,6 +301,11 @@ export function CompassDock({
     else onPlace(id as CompassPlace);
   };
 
+  const changeLibrary = () => {
+    handing.current = true;
+    const id = placeMenu;
+    requestAnimationFrame(() => setLibraryMenu(id));
+  };
   const menuAnchor = placeMenu ? cellButton(placeMenu) : null;
   const accountAnchor = accountOpen ? cellButton("account") : null;
   const style = box.room !== null ? ({ "--pw-dock-room": `${box.room}px` } as CSSProperties) : undefined;
@@ -338,7 +348,7 @@ export function CompassDock({
           className="pw-dock-bar"
           onPointerDownCapture={(e) => {
             const cell = e.target instanceof Element ? e.target.closest<HTMLElement>("[data-dock-id]") : null;
-            const owner = placeMenu ?? (accountOpen ? "account" : null);
+            const owner = placeMenu ?? libraryMenu ?? (accountOpen ? "account" : null);
             closingByPress.current = owner !== null && cell?.dataset.dockId === owner ? owner : null;
           }}
           onKeyDownCapture={(e) => {
@@ -401,11 +411,31 @@ export function CompassDock({
           label={t(`browse.${placeMenu}`)}
           onClose={() => {
             setPlaceMenu(null);
-            refocus(placeMenu);
+            if (!handing.current) refocus(placeMenu);
+            handing.current = false;
           }}
         >
-          {placeMenu === "ranking" ? <RankingMenu ranking={ranking} /> : <BookmarksMenu bookmarks={bookmarks} />}
+          {placeMenu === "ranking" ? (
+            <RankingMenu ranking={ranking} onChangeLibrary={changeLibrary} />
+          ) : (
+            <BookmarksMenu bookmarks={bookmarks} onChangeLibrary={changeLibrary} />
+          )}
         </AnchoredMenu>
+      )}
+      {libraryMenu && (
+        <AutoCollectLibraryPicker
+          auto={(libraryMenu === "ranking" ? ranking : bookmarks).auto}
+          actions={libraryMenu === "ranking" ? ranking : bookmarks}
+          open
+          anchor={cellButton(libraryMenu) ?? null}
+          side="top"
+          align="center"
+          offset={10}
+          onClose={(restore) => {
+            setLibraryMenu(null);
+            if (restore) cellButton(libraryMenu)?.focus();
+          }}
+        />
       )}
       {account && accountAnchor && (
         <Popover.Root
@@ -472,7 +502,7 @@ function AccountGlyph({ account }: { account: CompassAccount }) {
 }
 
 /** 再点“榜单”：日榜、周榜、月榜与自动收图。 */
-function RankingMenu({ ranking }: { ranking: RankingControls }) {
+function RankingMenu({ ranking, onChangeLibrary }: { ranking: RankingControls; onChangeLibrary: () => void }) {
   const { t } = useTranslation("subscriptions");
   return (
     <>
@@ -482,19 +512,25 @@ function RankingMenu({ ranking }: { ranking: RankingControls }) {
         label={t("browse.autoRanking", { ranking: t(`browse.${ranking.period}`) })}
         auto={ranking.auto}
         actions={ranking}
+        onChangeLibrary={onChangeLibrary}
       />
     </>
   );
 }
 
 /** 再点“我的收藏”：公开或非公开、仅看未收与同步收藏。 */
-function BookmarksMenu({ bookmarks }: { bookmarks: BookmarkControls }) {
+function BookmarksMenu({ bookmarks, onChangeLibrary }: { bookmarks: BookmarkControls; onChangeLibrary: () => void }) {
   const { t } = useTranslation("subscriptions");
   return (
     <>
       <BookmarkOptionItems bookmarks={bookmarks} />
       <MenuSeparator />
-      <AutoCollectItems label={t("browse.syncBookmarks")} auto={bookmarks.auto} actions={bookmarks} />
+      <AutoCollectItems
+        label={t("browse.syncBookmarks")}
+        auto={bookmarks.auto}
+        actions={bookmarks}
+        onChangeLibrary={onChangeLibrary}
+      />
     </>
   );
 }

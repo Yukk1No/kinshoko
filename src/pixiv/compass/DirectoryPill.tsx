@@ -8,11 +8,12 @@ import {
   RotateCw,
   Search as SearchIcon,
   Sliders,
-  X,
+  XSmall,
 } from "kubai-icons-react/line";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
+import { useUiLang } from "../../i18n";
 import type { DirectorySync } from "../../bindings/DirectorySync";
 import { isErrorCode } from "../../ipc/commandError";
 import { ScrollArea } from "../../ui/ScrollArea";
@@ -120,31 +121,31 @@ function FilterSelects({ view }: { view: ArtistDirectoryView }) {
   );
 }
 
-function ModeSwitch({ view }: { view: ArtistDirectoryView }) {
+/** 网格 / 列表：岛里沿用岛的分段；收进浮层后落在纸面上，用纸面分段。 */
+function ModeSwitch({ view, paper }: { view: ArtistDirectoryView; paper?: boolean }) {
   const { t } = useTranslation("subscriptions");
   return (
-    <div className="pw-seg pw-dir-mode" role="group" aria-label={t("browse.directoryViewMode")}>
-      <button
-        type="button"
-        className={view.mode === "grid" ? "is-on" : ""}
-        aria-label={t("browse.gridView")}
-        aria-pressed={view.mode === "grid"}
-        onClick={() => view.setMode("grid")}
-        data-kubai-trigger
-      >
-        <LayoutGrid size={15} strokeWidth={1.75} trigger="parent" />
-      </button>
-      <button
-        type="button"
-        className={view.mode === "list" ? "is-on" : ""}
-        aria-label={t("browse.listView")}
-        aria-pressed={view.mode === "list"}
-        onClick={() => view.setMode("list")}
-        data-kubai-trigger
-      >
-        <List size={15} strokeWidth={1.75} trigger="parent" />
-      </button>
-    </div>
+    <Segmented
+      paper={paper}
+      className="pw-dir-mode"
+      label={t("browse.directoryViewMode")}
+      value={view.mode}
+      onChange={view.setMode}
+      options={[
+        {
+          value: "grid",
+          label: null,
+          icon: <LayoutGrid size={15} strokeWidth={1.75} trigger="none" />,
+          ariaLabel: t("browse.gridView"),
+        },
+        {
+          value: "list",
+          label: null,
+          icon: <List size={15} strokeWidth={1.75} trigger="none" />,
+          ariaLabel: t("browse.listView"),
+        },
+      ]}
+    />
   );
 }
 
@@ -185,7 +186,7 @@ function SyncState({ directory, compact = false }: { directory: DirectoryTopCont
         <LoaderCircle size={13} strokeWidth={2} className="k-spinner" trigger="none" />
         {!compact && <span>{text}</span>}
         <button type="button" aria-label={t("browse.cancelSync")} onClick={directory.onCancelSync} data-kubai-trigger>
-          <X size={12} strokeWidth={2} trigger="parent" />
+          <XSmall size={12} strokeWidth={2} trigger="parent" />
         </button>
       </span>
     );
@@ -290,7 +291,7 @@ function FilterPopover({
       {includeSync && <SyncState directory={directory} />}
       {includeActions && (
         <div className="pw-dir-pop-actions">
-          <ModeSwitch view={directory.view} />
+          <ModeSwitch paper view={directory.view} />
           <ChooseAdd directory={directory} />
         </div>
       )}
@@ -311,13 +312,14 @@ function TinyDirectoryPopover({ directory }: { directory: DirectoryTopControls }
         data-kubai-trigger=""
       >
         <span className="pw-top-text">{current.label}</span>
-        <ChevronDown size={13} strokeWidth={2} trigger="parent" />
+        <ChevronDown size={11} strokeWidth={2} trigger="parent" />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner className="k-positioner" side="bottom" align="start" sideOffset={8}>
           <Popover.Popup className="k-popup pw-dir-filter-pop" aria-label={t("browse.directoryRelation")}>
             <PopBody>
               <Segmented<DirectoryRelation>
+                paper
                 label={t("browse.directoryRelation")}
                 value={view.relation}
                 onChange={view.setRelation}
@@ -327,7 +329,7 @@ function TinyDirectoryPopover({ directory }: { directory: DirectoryTopControls }
               <FilterSelects view={view} />
               <SyncState directory={directory} />
               <div className="pw-dir-pop-actions">
-                <ModeSwitch view={view} />
+                <ModeSwitch paper view={view} />
                 <ChooseAdd directory={directory} />
               </div>
             </PopBody>
@@ -338,17 +340,30 @@ function TinyDirectoryPopover({ directory }: { directory: DirectoryTopControls }
   );
 }
 
+/** 筛选至少要这么宽才展开；实际要多宽看字数（英文比中文宽两百多），展开时量到放不下就记住，不再来回变。 */
+const FILTERS_MIN = 940;
+/** 岛左右内边距之和（pixiv.css 的 .pw-top-island）。 */
+const ISLAND_PADDING = 8;
+
 /** 画师名录自己的顶行（M3）：关系分段、搜索、筛选、同步状态、网格/列表与选择/添加。 */
 export function DirectoryPill({ directory, fit }: { directory: DirectoryTopControls; fit: TopFit }) {
   const { t } = useTranslation("subscriptions");
   const { view } = directory;
   const host = useOwnWidth();
+  const lang = useUiLang();
+  const [need, setNeed] = useState({ lang, width: FILTERS_MIN });
   const fallback = fit === "narrow" ? 150 : fit === "compact" ? 450 : 1200;
   const width = host.width || fallback;
   const tiny = width < 160;
   const relationCollapsed = width < 300;
   const compact = width < 480;
-  const filtersCollapsed = width < 940;
+  const filtersCollapsed = width < (need.lang === lang ? need.width : FILTERS_MIN);
+  useLayoutEffect(() => {
+    const row = host.ref.current;
+    if (!row || filtersCollapsed) return;
+    const natural = row.scrollWidth + ISLAND_PADDING;
+    if (natural > width) setNeed({ lang, width: natural });
+  });
   const options = relationOptions(view, t);
   if (tiny) {
     return (

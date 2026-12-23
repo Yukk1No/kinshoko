@@ -67,6 +67,10 @@ pub struct GroupMember {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub locked: bool,
+    /// 桌面上从后到前的层次。没有记录时按成员的添加顺序，参考组包不带它。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub layer: Option<usize>,
     /// 钉着（#588 决定 3）：参考组摆在桌面上时有一张钉图显示它。关掉钉图只标成没钉着，不移出。
     /// 钉着时不写出，旧文件因此不变；旧参考组的成员都算钉着。
     #[serde(default = "yes", skip_serializing_if = "is_yes")]
@@ -133,6 +137,7 @@ impl GroupMember {
             placement: pin.placement,
             opacity: 1.0,
             locked: false,
+            layer: None,
             pinned: true,
             added_at: None,
             closed_at: None,
@@ -156,6 +161,7 @@ impl GroupMember {
             placement: pin.placement,
             opacity: 1.0,
             locked: false,
+            layer: None,
             pinned: true,
             added_at: None,
             closed_at: None,
@@ -170,11 +176,12 @@ impl GroupMember {
         self.locked = pin.locked;
     }
 
-    /// 参考组包不带透明度、锁定、钉着与关闭时间（#588 决定 3）：导入后都算钉着。添加日期留着。
+    /// 参考组包不带透明度、锁定、前后顺序、钉着与关闭时间（#588 决定 3）：导入后都算钉着。添加日期留着。
     pub(super) fn without_desk_state(&self) -> GroupMember {
         GroupMember {
             opacity: 1.0,
             locked: false,
+            layer: None,
             pinned: true,
             closed_at: None,
             ..self.clone()

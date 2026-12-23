@@ -21,6 +21,8 @@
 
 mod collected;
 mod copies;
+pub(super) mod edge_layout;
+mod layers;
 mod lists;
 mod migrate;
 mod moved;
@@ -109,6 +111,7 @@ pub struct Desk {
     left: Vec<Held>,
     /// 桌面钉图；每张的 `member` 指向桌面上参考组的一个钉着的成员。
     pins: Vec<SavedPin>,
+    layout: edge_layout::LayoutMemory,
     /// 常用，按画师设的先后。
     favorites: Vec<String>,
     /// 各参考组最近用过的时间。
@@ -205,6 +208,7 @@ impl Desk {
         pin.member = Some(at);
         held.group.members.push(member);
         self.pins.push(pin.clone());
+        self.layout.invalidate();
         self.dirty = true;
         self.members_changed = true;
         Ok(Pinned { pin, fold_into })
@@ -247,6 +251,7 @@ impl Desk {
     pub fn edit<T>(&mut self, pin_id: &str, edit: impl FnOnce(&mut SavedPin) -> T) -> Option<T> {
         let pin = self.pins.iter_mut().find(|p| p.id == pin_id)?;
         let out = edit(pin);
+        self.layout.invalidate();
         let pin = pin.clone();
         self.sync(&pin);
         self.dirty = true;
@@ -260,6 +265,7 @@ impl Desk {
         self.release_unpins(history);
         let at = self.pins.iter().position(|p| p.id == pin_id)?;
         let pin = self.pins.remove(at);
+        self.layout.invalidate();
         let mut pending = false;
         if let (Some(member), Some(held)) = (&pin.member, self.on_desk.as_mut())
             && let Some(m) = held
@@ -377,6 +383,7 @@ impl Desk {
             used_at.clone(),
         ))?;
         self.used_at = used_at;
+        self.layout.invalidate();
         let closed = std::mem::take(&mut self.pins);
         for capture in closed.iter().filter_map(SavedPin::capture_id) {
             history.unpin(capture);

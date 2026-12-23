@@ -6,9 +6,6 @@
 .backup-open-copy {
   min-width: 0;
 }
-.backup-file-dialog .k-check-actions > .k-icon-btn:only-child:focus-visible {
-  color: var(--ink);
-}
 .backup-file-secondary > legend.k-section-label {
   font-weight: 400;
 }
@@ -20,11 +17,19 @@
 .backup-file-done p {
   margin: 0;
 }
-.backup-file-done,
-.backup-file-retry {
+.backup-file-done {
   display: grid;
   gap: 8px;
   justify-items: start;
+}
+
+/* 替换偏好设置前的影响（`ReplacePreview`）：提醒在上，其余两句是普通正文。 */
+.backup-replace {
+  display: grid;
+  gap: 8px;
+}
+.backup-replace > p {
+  margin: 0;
 }
 
 /* 恢复期间的进度与取消（`RestoreProgress`）：文字与按钮同一行。 */

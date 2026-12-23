@@ -4,7 +4,7 @@
 //! 原库那张图释放前它一直在。日志用同目录临时文件写好、落盘再改名替换。
 
 use std::fs;
-use std::io::{self, Write as _};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -79,10 +79,7 @@ impl Journal {
     }
 
     pub(super) fn save(&self, root: &Path) -> io::Result<()> {
-        let dir = dir_of(root, &self.request_id);
-        fs::create_dir_all(&dir)?;
-        let bytes = serde_json::to_vec_pretty(self).map_err(io::Error::other)?;
-        write_durably(&dir.join(FILE), &bytes)
+        crate::atomic_file::replace_json(&dir_of(root, &self.request_id).join(FILE), self)
     }
 }
 
@@ -145,20 +142,4 @@ pub(super) fn remove(root: &Path, request_id: &str) -> io::Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(e) => Err(e),
     }
-}
-
-/// 写好同目录的临时文件并落盘，再改名替换。
-pub(super) fn write_durably(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let tmp = path.with_file_name(format!(".{name}.tmp"));
-    let written = (|| {
-        let mut f = fs::File::create(&tmp)?;
-        f.write_all(bytes)?;
-        f.sync_all()?;
-        fs::rename(&tmp, path)
-    })();
-    if written.is_err() {
-        let _ = fs::remove_file(&tmp);
-    }
-    written
 }

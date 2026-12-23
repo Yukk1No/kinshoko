@@ -27,6 +27,10 @@ const KEYDOWN_LISTENERS = new Map<string, string>([
   ["src/pixiv/usePixivTray.ts", "捕获阶段任意按键取消测量，是交互状态，不是快捷键"],
   ["src/ipc/fileDrop.ts", "拖动中按 Esc 取消，捕获阶段，只在拖动期间存在"],
   ["src/library/folderDrag.ts", "拖动中按 Esc 取消，捕获阶段，只在拖动期间存在"],
+  [
+    "src/ui/PickerPopover.tsx",
+    "选择浮层开着、焦点在触发器上时按 Esc 只收浮层：触发器由调用方画，监听挂在触发器上，只在开着时存在（#839 D-K1）",
+  ],
   ["src/ui/dialogOrigin.ts", "对话框动画的组件内部键盘协议，捕获阶段"],
   ["src/ui/menu/cascade.ts", "菜单键盘导航的组件内部协议，捕获阶段"],
   ["src/App.fixtures.tsx", "测试夹具"],

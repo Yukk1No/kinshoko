@@ -1,6 +1,6 @@
 import type { CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { X } from "kubai-icons-react/line";
+import { XSmall } from "kubai-icons-react/line";
 import type { GroupMember } from "../bindings/GroupMember";
 import type { MemberStatus } from "../bindings/MemberStatus";
 import type { ReferenceGroupView } from "../bindings/ReferenceGroupView";
@@ -119,7 +119,7 @@ function MemberTile({ entry, groupId, libraryNames, onShow, onRemove }: { entry:
           onClick={() => onRemove(entry)}
         >
           <span className="desk-group-tile-remove-dot" aria-hidden="true">
-            <X size={11} strokeWidth={2} trigger="none" />
+            <XSmall size={11} strokeWidth={2} trigger="none" />
           </span>
         </button>
       </Tip>

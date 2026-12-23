@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { motion } from "motion/react";
-import { LayoutGrid, Search as SearchIcon, X } from "kubai-icons-react/line";
+import { LayoutGrid, Search as SearchIcon, XSmall } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
-import { pixivImageSrc } from "../../ipc/pixivBrowse";
 import { escapeKey } from "../../keymap/escape";
 import { arcSpring } from "../../ui/motion";
 import { useReducedMotion } from "../../ui/reducedMotion";
 import { ScrollArea } from "../../ui/ScrollArea";
 import { WarnIcon } from "../../ui/WarnIcon";
+import { ArtistAvatar } from "../ArtistAvatar";
 import type { CompassArtist, TrayArtist } from "./types";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -29,20 +29,6 @@ export function trayRows(items: readonly TrayArtist[], filter: string, current: 
 /** 一天之内收进过新图，或有收进来还没看过的。 */
 export const isFresh = (artist: TrayArtist, now: number) =>
   !!artist.unseen || (artist.lastNewAt !== null && now - artist.lastNewAt < DAY);
-
-function Avatar({ artist }: { artist: TrayArtist }) {
-  const src = artist.avatar ? pixivImageSrc(artist.avatar) : null;
-  const [failed, setFailed] = useState<string | null>(null);
-  return (
-    <span className="pw-artist-avatar" aria-hidden="true">
-      {src && failed !== src ? (
-        <img src={src} alt="" draggable={false} onError={() => setFailed(src)} />
-      ) : (
-        Array.from(artist.name.trim())[0]?.toUpperCase()
-      )}
-    </span>
-  );
-}
 
 function Activity({ artist, now }: { artist: TrayArtist; now: number }) {
   const { t } = useTranslation("subscriptions");
@@ -147,7 +133,7 @@ export function ArtistQuickTray({
                   input.current?.focus();
                 }}
               >
-                <X size={13} strokeWidth={2} trigger="parent" />
+                <XSmall size={13} strokeWidth={2} trigger="parent" />
               </button>
             )}
           </div>
@@ -166,7 +152,7 @@ export function ArtistQuickTray({
                       aria-current={current?.userId === artist.userId ? "true" : undefined}
                       onClick={() => onPick({ userId: artist.userId, name: artist.name, avatar: artist.avatar })}
                     >
-                      <Avatar artist={artist} />
+                      <ArtistAvatar name={artist.name} avatar={artist.avatar} className="pw-artist-avatar" />
                       <span className="k-name">{artist.name}</span>
                       <Activity artist={artist} now={now} />
                     </button>

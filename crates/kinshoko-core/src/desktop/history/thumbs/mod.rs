@@ -16,11 +16,15 @@ use super::CaptureLease;
 use crate::fidelity::{
     DEFAULT_DOWNSCALE, THUMBNAIL_TIERS, render_sdr, thumbnail_pipeline, thumbnail_tier,
 };
+use crate::single_flight::{Lead, SingleFlight};
 
 /// 截图缩略图使用的管线版本，与资料库缩略图共享档位与管线常量。
 pub const CAPTURE_THUMB_PIPELINE: &str = thumbnail_pipeline(DEFAULT_DOWNSCALE);
 const SDR: &str = "sdr";
 const THUMBS_DIR: &str = "thumbs";
+
+/// 正在派生的缩略图（全进程）。交出派生好的图，或失败的原因。
+static GENERATING: SingleFlight<Result<CaptureThumb, String>> = SingleFlight::new();
 
 /// 一条已解析的截图缩略图请求。`width` 是稳定布局的实际设备像素宽；只有档位时等于档位。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -173,25 +177,14 @@ impl CaptureThumbCache {
         if let Some(hit) = self.read_cached(request)? {
             return Ok(hit);
         }
-        let key = self.key(request);
-        match Flight::lead(key) {
-            Lead::Finished(why, thumb) => {
-                if let Some(why) = why {
-                    return Err(CaptureThumbError::Render(why));
-                }
-                if let Some(thumb) = thumb {
-                    return Ok(thumb);
-                }
-                self.read_cached(request)?
-                    .ok_or_else(|| CaptureThumbError::Render("派生图没有落盘".into()))
-            }
+        match GENERATING.lead(&self.key(request)) {
+            Lead::Finished(Some(made)) => made.map_err(CaptureThumbError::Render),
+            Lead::Finished(None) => self
+                .read_cached(request)?
+                .ok_or_else(|| CaptureThumbError::Render("派生图没有落盘".into())),
             Lead::Leading(leading) => {
                 let generated = self.generate(lease, request);
-                match &generated {
-                    Ok(thumb) => leading.succeeded(thumb.clone()),
-                    Err(e) => leading.failed(e.to_string()),
-                }
-                drop(leading);
+                leading.finish(generated.as_ref().cloned().map_err(ToString::to_string));
                 generated
             }
         }
@@ -510,9 +503,6 @@ fn parse_cache_file(name: &str) -> Option<(u32, u32, &str)> {
     }
     Some((tier, width, extension))
 }
-
-mod flight;
-use flight::{Flight, Lead};
 
 #[cfg(test)]
 mod tests;

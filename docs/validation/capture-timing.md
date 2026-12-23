@@ -13,7 +13,7 @@ node scripts/perf/capture-timing.mjs target/release/kinshoko.exe msedgedriver.ex
 可用 `KINSHOKO_CAPTURE_FIXTURES` 改），导入临时图库，逐张在查看器里打开后：
 
 - **全局框选**：真实按下改绑的全局快捷键（Ctrl+Shift+F9），计 按键 → 抓屏完成（`grabbed`）→ 框选窗口就绪（`window.built`）→ 页面取到冻结屏幕（`frozen_screen`、`png.begin`／`png.end`）→ 显示（`shown`，此刻起可拖动）；
-- **原图选区**：在参考图内框选后复制与钉住，计 确认 → 结果可用（剪贴板写好 `finish.end`／钉图第一帧显示 `pin.ready`）；
+- **原图选区**：在参考图内框选后复制，计 确认 → 结果可用（剪贴板写好 `finish.end`）；
 - **冷与热**：每张图第一次截取为冷，其后为热；第一张的第一次同时是应用冷启动后的首截；
 - **托盘常驻**：最后关掉主窗口，隔 0／1.5／8 秒按快捷键，并记录常驻内存（与 [resident-memory.md](resident-memory.md) 同口径）。
 
@@ -21,10 +21,11 @@ node scripts/perf/capture-timing.mjs target/release/kinshoko.exe msedgedriver.ex
 
 ## 结果
 
-| 日期 | 提交 | 机器 | 条件 | 首截按键→显示 | 重复按键→显示（中位／最大） | 冻结 PNG | 复制原图 确认→可用 | 钉住原图 确认→显示 | 托盘常驻内存 |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 日期 | 提交 | 机器 | 条件 | 首截按键→显示 | 重复按键→显示（中位／最大） | 冻结 PNG | 复制原图 确认→可用 | 托盘常驻内存 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
 
 ## 尚未测
 
 - 修复前后在开发机上的同条件对比（填入上表）；
-- 画师的无独显机器。
+- 画师的无独显机器；
+- 钉住原图从确认到显示：钉图是原生窗口，不写显示完成的标记，脚本量不到，报告里写“未测”。

@@ -21,9 +21,9 @@ import { useStackSetsSetting, viewedPage } from "../wall/imageSets";
 import { FrozenContext } from "./frozenConsumers";
 import { useActionGate, useWallChoice, useCurrentChoice } from "./useWallChoice";
 import { WallFloats } from "../wall/WallFloats";
-import { WallMenu } from "../wall/WallMenu";
+import { useGroupPicker, WallMenu } from "../wall/WallMenu";
 import { WorkspaceActions } from "./WorkspaceActions";
-import { WallEmptyAction } from "./WallEmptyAction";
+import { useContainerEmpty, WallEmptyAction } from "./WallEmptyAction";
 import { useBlockedLibraries } from "../library/LibraryMaintenance";
 import { useWallActions } from "../wall/useWallActions";
 import { wallTiles } from "../viewer/tileAnchor";
@@ -34,6 +34,7 @@ import { useSearchTree } from "./useSearchTree";
 import { useWorkspaceError } from "./useWorkspaceError";
 import { useShowUnfinishedTagging } from "./useShowUnfinishedTagging";
 import { useSmartFolders } from "./useSmartFolders";
+import { SmartFolderDialog } from "../library/SmartFolderDialog";
 import { useViewerStep } from "./useViewerStep";
 import { WorkspaceInspector } from "./WorkspaceInspector";
 import { WorkspaceSidebar } from "./WorkspaceSidebar";
@@ -89,6 +90,7 @@ export function LibraryWorkspace({
   const scope: BrowseScope =
     workspaceScope.kind === "library" ? workspaceScope.scope : { kind: isTrashScope(workspaceScope) ? "trash" : "all" };
   const choice = useWallChoice(safe);
+  const groupPicker = useGroupPicker(safe);
   const { selected, setSelected } = choice;
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
   const { appBody, setAppBody, bodyWidth, host, attach, viewing, viewCrop, openReference, openCrop, preview } =
@@ -248,11 +250,11 @@ export function LibraryWorkspace({
     enterScope,
     status,
     onOpenBrowse,
-    onError,
-    root: appBody,
+    onEdited: () => invalidate({ kind: "contentEdited" }),
   });
 
   // 图片墙的右键菜单与卡片快捷键（#102）。
+  const containerEmpty = useContainerEmpty(workspaceScope, safe, !blocked && !searching && resultCount === 0);
   const wallExit = useWallExit({ host, wall, lensKey: `${wallViewKey}/${section}`, safe, viewerOpen, hidden });
   const {
     actions: wallActions,
@@ -395,6 +397,7 @@ export function LibraryWorkspace({
                     inspectorOpen={inspectorOpen}
                     onToggleInspector={toggleInspector}
                     stackSets={stacking.menu}
+                    onPickGroup={groupPicker.onPickGroup}
                   />
                 )}
                 onCardCommand={(command, cards, point) => {
@@ -410,9 +413,14 @@ export function LibraryWorkspace({
                 onPaste={wallActions.importClipboard}
                 onRemoving={wallExit.onRemoving}
                 onPutBack={wallExit.cancel}
-                emptyOverride={blocked}
+                emptyOverride={blocked ?? containerEmpty}
                 emptyAction={(empty) => (
                   <WallEmptyAction
+                    repair={
+                      smartFolders.topbar?.current?.folder.scopeBase.kind === "unavailable"
+                        ? smartFolders.topbar.current.edit
+                        : undefined
+                    }
                     searching={empty}
                     scope={scope}
                     smartFolder={workspaceScope.kind === "smartFolder"}
@@ -421,6 +429,7 @@ export function LibraryWorkspace({
                   />
                 )}
               />
+              {groupPicker.view}
               <div className="wall-exit-layer" ref={wallExit.layerRef} aria-hidden="true" inert />
               <WallFloats
                 inspectorElement={inspectorFloating ? inspector.inspectorElement : null}
@@ -490,6 +499,16 @@ export function LibraryWorkspace({
           />
         </WorkspaceDesk>
         {wallDialogs}
+        {smartFolders.dialog && (
+          <SmartFolderDialog
+            {...smartFolders.dialog}
+            key={smartFolders.dialog.session}
+            safe={safe}
+            generation={vocabularyKey}
+            showSource={showApproxSource}
+            onError={onError}
+          />
+        )}
       </WorkspaceActions>
     </FrozenContext>
   );

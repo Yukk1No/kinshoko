@@ -110,11 +110,32 @@ describe("左上的岛：去处的选项", () => {
     rerender({ ranking: { ...props.ranking, auto: { subscriptionId: "sub-1", libraryId: "lib-a" } } });
     const on = await screen.findByRole("button", { name: "自动收日榜，收进「参考」" });
     expect(on.dataset.state).toBe("on");
-    await waitFor(() =>
-      expect(screen.getByRole("menuitemradio", { name: "参考" }).getAttribute("aria-checked")).toBe("true"),
-    );
-    fireEvent.click(screen.getByRole("menuitemradio", { name: "照片" }));
+    // 菜单里只写现在收进哪里，图库在另一层名单里选。
+    const change = await screen.findByRole("menuitem", { name: "改收进的库" });
+    expect(screen.getByRole("menu").textContent).toContain("收进「参考」");
+    fireEvent.click(change);
+    expect((await screen.findByRole("option", { name: "参考" })).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(screen.getByRole("option", { name: "照片" }));
     expect(props.ranking.onPickLibrary).toHaveBeenCalledWith("sub-1", "lib-b");
+    expect(document.activeElement).toBe(on);
+  });
+
+  it("图库多了名单里能查，按 Esc 收起后焦点回到按钮", async () => {
+    libraries.list = Array.from({ length: 12 }, (_, i) => library(`lib-${i}`, `图库${i}`, `D:/refs/${i}`));
+    const { props } = renderTop({
+      place: "ranking",
+      ranking: { ...dockProps().ranking, auto: { subscriptionId: "sub-1", libraryId: "lib-0" } },
+    });
+    const trigger = screen.getByRole("button", { name: "自动收日榜，收进「图库0」" });
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "改收进的库" }));
+    const search = await screen.findByRole("combobox", { name: "查找图库" });
+    fireEvent.change(search, { target: { value: "图库11" } });
+    expect(screen.getAllByRole("option").map((row) => row.textContent)).toEqual(["图库11"]);
+    fireEvent.keyDown(search, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("listbox")).toBeNull());
+    expect(document.activeElement).toBe(trigger);
+    expect(props.ranking.onPickLibrary).not.toHaveBeenCalled();
   });
 
   it("新建图库交给页面", async () => {
@@ -123,11 +144,12 @@ describe("左上的岛：去处的选项", () => {
       ranking: { ...dockProps().ranking, auto: { subscriptionId: "sub-1", libraryId: "lib-a" } },
     });
     fireEvent.click(screen.getByRole("button", { name: "自动收日榜，收进「参考」" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "新建图库…" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "改收进的库" }));
+    fireEvent.click(await screen.findByRole("option", { name: "新建图库…" }));
     expect(props.ranking.onCreateLibrary).toHaveBeenCalledWith("sub-1");
   });
 
-  it("收进的图库未连接时带警示，菜单里列出但不能选；同名图库带路径", async () => {
+  it("收进的图库未连接时带警示，名单里列出但不能选；同名图库带路径", async () => {
     libraries.list = [
       library("lib-a", "参考", "D:/work/one/refs/参考"),
       library("lib-c", "参考", "D:/work/two/refs/参考"),
@@ -141,10 +163,14 @@ describe("左上的岛：去处的选项", () => {
     expect(trigger.dataset.state).toBe("offline");
     expect(trigger.querySelector(".k-warn-icon")).not.toBeNull();
     fireEvent.click(trigger);
-    const gone = await screen.findByRole("menuitemradio", { name: "旧盘（未连接）" });
+    const change = await screen.findByRole("menuitem", { name: "改收进的库" });
+    expect(screen.getByRole("menu").textContent).toContain("收进「旧盘」，未连接");
+    fireEvent.click(change);
+    const gone = await screen.findByRole("option", { name: /^旧盘/ });
     expect(gone.getAttribute("aria-disabled")).toBe("true");
-    expect(screen.getByRole("menuitemradio", { name: "参考（…/one/refs/参考）" })).toBeTruthy();
-    expect(screen.getByRole("menuitemradio", { name: "参考（…/two/refs/参考）" })).toBeTruthy();
+    expect(gone.textContent).toContain("未连接");
+    expect(screen.getByRole("option", { name: /…\/one\/refs\/参考/ })).toBeTruthy();
+    expect(screen.getByRole("option", { name: /…\/two\/refs\/参考/ })).toBeTruthy();
   });
 
   it("收进的图库已移除时写“图库已移除”；图库名单还在读时不示警", () => {

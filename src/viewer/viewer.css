@@ -374,17 +374,6 @@
   translate: none;
 }
 
-.viewer-menu-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.viewer-menu-icon {
-  display: flex;
-  align-items: center;
-}
-
 .viewer-message {
   position: absolute;
   top: 50%;

@@ -1,23 +1,17 @@
-import { useEffect, useRef, useState } from "react";
-import { PencilLine, Search, Tag, X } from "kubai-icons-react/line";
+import { useEffect, useState } from "react";
+import { PencilLine, Search, Tag, XSmall } from "kubai-icons-react/line";
 import type { CatalogNameEdit } from "../bindings/CatalogNameEdit";
 import type { CatalogTag } from "../bindings/CatalogTag";
 import type { LibraryTagMapping } from "../bindings/LibraryTagMapping";
 import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
 import { describeCommandError, errorText } from "../ipc/commandError";
-import {
-  editTagName,
-  externalSuggestions,
-  inspectTagCatalog,
-  mapTagExternal,
-  onSafeModeSetting,
-  setSourceNameLang,
-} from "../ipc";
+import { editTagName, externalSuggestions, inspectTagCatalog, mapTagExternal, setSourceNameLang } from "../ipc";
 import { SettingsRow, StatusPill } from "../ui/SettingsList";
 import { currentName } from "../tags/catalogName";
 import { sourceLanguages } from "../tags/languages";
 import { Select } from "../ui/Select";
 import { CheckItem } from "../ui/Checkbox";
+import { Disclosure } from "../ui/Disclosure";
 import { Combobox } from "../ui/Combobox";
 import { useUiLang } from "../i18n";
 import { externalOptions } from "./EagleTagStep";
@@ -28,6 +22,8 @@ import { Tip } from "../ui/Tip";
 import { nameConflict } from "../tags/nameConflict";
 import { NameConflictWarning } from "../tags/NameConflictWarning";
 import { acceptTagCatalog, invalidateTagCatalog, useTagCatalog } from "../state/tagCatalog";
+import { EmptyState } from "../ui/EmptyState";
+import { useLensAction } from "./useLensAction";
 
 const LIMIT = 80;
 /** 行描述里的类别名；一般标签不写。 */
@@ -50,52 +46,28 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
   const [editing, setEditing] = useState<string | null>(focus ?? null);
   const [preferencesOnly, setPreferencesOnly] = useState(false);
   const [unmappedOnly, setUnmappedOnly] = useState(false);
-  const [actionError, setActionError] = useState<string | null>(null);
-  const [writeBusy, setWriteBusy] = useState(false);
   // 安全模式切换后先把旧视角藏起来，等画师亲手重新读取；镜像自己的后台重读不能把它放回来。
   const [withheld, setWithheld] = useState(false);
   const [reloading, setReloading] = useState(false);
-  const generation = useRef(0);
-  const run = async (action: () => Promise<TagCatalogWorkspace>) => {
-    const request = ++generation.current;
-    setWriteBusy(true);
-    setActionError(null);
-    try {
-      const result = await action();
-      if (request === generation.current) acceptTagCatalog(result);
-    } catch (reason) {
-      if (request === generation.current) setActionError(errorText(reason));
-    } finally {
-      if (request === generation.current) setWriteBusy(false);
-    }
-  };
-  useEffect(() => {
-    const unlisten = onSafeModeSetting(() => {
-      generation.current++;
-      setWithheld(true);
-      setReloading(false);
-      setActionError(null);
-      setWriteBusy(false);
-      setEditing(null);
-    });
-    return () => {
-      generation.current++;
-      // 忽略失败：收尾时取消监听；之后的事件不再处理。
-      void unlisten.then((stop) => stop()).catch(() => {});
-    };
-  }, []);
+  const action = useLensAction(() => {
+    setWithheld(true);
+    setReloading(false);
+    setEditing(null);
+  });
+  const { setError } = action;
+  const run = (write: () => Promise<TagCatalogWorkspace>) => void action.run(write, acceptTagCatalog);
   useEffect(() => {
     if (!reloading || catalog.refreshing) return;
     setReloading(false);
     // 只有这次当前视角读成功才解除隐藏；失败时旧快照仍不能露出来。
     if (catalog.error === null) setWithheld(false);
-    else setActionError(errorText(catalog.error));
-  }, [reloading, catalog.refreshing, catalog.error]);
+    else setError(errorText(catalog.error));
+  }, [reloading, catalog.refreshing, catalog.error, setError]);
   const workspace = withheld || reloading ? null : catalog.value;
-  const busy = writeBusy || reloading || (!withheld && catalog.refreshing);
+  const busy = action.busy || reloading || (!withheld && catalog.refreshing);
   const mirrorError =
     !withheld && !reloading && !catalog.refreshing && catalog.error !== null ? errorText(catalog.error) : null;
-  const error = actionError ?? mirrorError;
+  const error = action.error ?? mirrorError;
   const language = lang.trim();
   const needle = filter.trim().toLocaleLowerCase();
   const pending = new Set(
@@ -121,7 +93,7 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
   return (
     <section className="tag-names" aria-label={t("names.label")} aria-busy={busy}>
       <div className="k-set-toolbar">
-        <label className="k-search">
+        <label className="k-input k-search">
           <Search size={14} aria-hidden="true" trigger="none" strokeWidth={1.75} />
           <input
             aria-label={t("names.filter")}
@@ -130,12 +102,6 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
             placeholder={t("names.filterPlaceholder")}
           />
         </label>
-        <CheckItem checked={preferencesOnly} onCheckedChange={setPreferencesOnly}>
-          {t("names.renamedOnly")}
-        </CheckItem>
-        <CheckItem checked={unmappedOnly} onCheckedChange={setUnmappedOnly}>
-          {t("names.unmappedOnly")}
-        </CheckItem>
         <label className="k-lang">
           {t("names.langShort")}
           <input
@@ -146,6 +112,14 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
             placeholder="zh-CN"
           />
         </label>
+        <div className="k-set-filters">
+          <CheckItem checked={preferencesOnly} onCheckedChange={setPreferencesOnly}>
+            {t("names.renamedOnly")}
+          </CheckItem>
+          <CheckItem checked={unmappedOnly} onCheckedChange={setUnmappedOnly}>
+            {t("names.unmappedOnly")}
+          </CheckItem>
+        </div>
       </div>
       {busy && !workspace && (
         <p className="k-description is-spaced" role="status">
@@ -163,7 +137,7 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
           className="k-btn is-sm"
           onClick={() => {
             setReloading(true);
-            setActionError(null);
+            setError(null);
             invalidateTagCatalog();
           }}
         >
@@ -180,11 +154,13 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
               </p>
             ))}
           {shown.length === 0 ? (
-            <p className="k-description is-spaced">
-              {workspace.catalog.tags.length === 0 ? t("noTags") : t("names.noMatch")}
-            </p>
+            <EmptyState
+              size="list"
+              spaced
+              title={workspace.catalog.tags.length === 0 ? t("noTags") : t("names.noMatch")}
+            />
           ) : (
-            <ul className="k-list k-set-list" aria-label={t("names.list")}>
+            <ul className="k-list k-tray k-set-list" aria-label={t("names.list")}>
               {shown.map((tag) => (
                 <NameRow
                   key={`${tag.id}/${language}`}
@@ -200,10 +176,10 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
                   }
                   open={editing === tag.id}
                   onToggle={() => setEditing(editing === tag.id ? null : tag.id)}
-                  onEdit={(edit) => void run(() => editTagName(tag.id, edit))}
-                  onLocal={(action) =>
-                    void run(async () => {
-                      await action();
+                  onEdit={(edit) => run(() => editTagName(tag.id, edit))}
+                  onLocal={(write) =>
+                    run(async () => {
+                      await write();
                       return inspectTagCatalog();
                     })
                   }
@@ -326,7 +302,7 @@ function NameRow({
                     onClick={() => onEdit({ kind: "removeAlias", alias: entry })}
                     data-kubai-trigger
                   >
-                    <X size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
+                    <XSmall size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
                   </button>
                 </span>
               ))}
@@ -354,7 +330,7 @@ function NameRow({
             </div>
             <NameConflictWarning tag={nameConflict(tags, tag, alias, conflictMappings)} lang={lang} />
             {mappings.some((mapping) => mapping.sourceNames?.length) && (
-              <ul className="k-list" aria-label={t("names.sourceNames")}>
+              <ul className="k-list k-tray" aria-label={t("names.sourceNames")}>
                 {mappings.flatMap((mapping) =>
                   (mapping.sourceNames ?? []).map((source) => (
                     <li key={`${mapping.libraryId}/${mapping.localTagId}/${source.name}`} className="k-set-inline">
@@ -395,8 +371,7 @@ function NameRow({
                 }
               />
             )}
-            <details className="k-more">
-              <summary>{t("details")}</summary>
+            <Disclosure label={t("details")}>
               <p className="k-parts">
                 <span>{i18n.t(`tags:namespaceOption.${tag.namespace}`)}</span>
                 <span>{t("names.id", { id: tag.id })}</span>
@@ -407,7 +382,7 @@ function NameRow({
                     tag.external.map((entry) => `${entry.vocabulary}:${entry.name}`).join(t("separator")) || t("none"),
                 })}
               </p>
-            </details>
+            </Disclosure>
           </div>
         )
       }

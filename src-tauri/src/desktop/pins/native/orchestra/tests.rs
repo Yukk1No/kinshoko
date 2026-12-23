@@ -649,6 +649,7 @@ fn a_live_old_ticket_cannot_close_the_same_key_on_a_new_host() {
             Frame::at_home(marker(), Look::default()),
             Instant::now(),
             Arc::downgrade(ticket),
+            &BTreeSet::new(),
         )
         .unwrap();
         assert_eq!(host.id_of("marker"), Some(A));
@@ -678,6 +679,7 @@ fn cancelled_open_never_allocates_a_surface() {
         Frame::at_home(marker(), Look::default()),
         Instant::now(),
         Arc::downgrade(&owner),
+        &BTreeSet::new(),
     )
     .unwrap();
     assert!(o.is_empty());
