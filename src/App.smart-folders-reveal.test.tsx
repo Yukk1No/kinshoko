@@ -61,7 +61,7 @@ function holdTimers(ms: number) {
   };
 }
 
-it("存进没有下级的智能文件夹：新分支长开后再滚一次，新的一行不停在可见区外", async () => {
+it("建进没有下级的智能文件夹：新分支长开后再滚一次，新的一行不停在可见区外", async () => {
   const fake = smartApp();
   const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
   const windowPasses = holdTimers(GROWTH_MS);
