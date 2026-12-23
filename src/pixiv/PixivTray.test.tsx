@@ -12,7 +12,7 @@ import { PixivWall } from "./PixivWall";
 import { card, prepare, received, selectedPages, type StoredPages, work } from "./PixivCollect.fixtures";
 import { findViewer, viewer, viewerImage, viewerTitle } from "./PixivViewer.fixtures";
 
-// 订阅墙上的一摞与托盘（#734）：一格代表一个作品；点张数开托盘，各页按 pixiv 页序；托盘里的选择、键盘、Esc 与
+// 订阅托盘（#734）：一格一作；点张数开托盘，各页按 pixiv 页序；托盘里的选择、键盘、Esc 与
 // 点外部同图片墙的图集托盘；各页的尺寸读好了托盘才打开，托盘外的格子不先按错的比例排再跳。
 
 /** 读预览图尺寸的请求：用例自己决定什么时候读好。 */
@@ -344,7 +344,7 @@ describe("订阅墙上的一摞与托盘", () => {
     expect(within(panel).getByText("已收 2 / 3 页")).toBeTruthy();
     const tags = panel.querySelector(".insp-chips")?.textContent;
     expect(tags).toBe("海岸空");
-    expect(within(panel).queryByRole("button", { name: /收藏/ })).toBeNull();
+    expect(within(panel).getByRole("button", { name: "整件作品，在 pixiv 收藏" })).toBeTruthy();
 
     fireEvent.click(card("作品5，第 3 页"));
     expect(within(panel).getByText("第 3 页，共 3 页")).toBeTruthy();

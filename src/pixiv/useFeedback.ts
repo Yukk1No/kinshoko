@@ -36,7 +36,7 @@ function restore(map: ReadonlyMap<string, boolean>, key: string, before: boolean
  * 关注与订阅各管各的（订阅页补充件 D3）：关注只写 pixiv，订阅只记在本机，谁也不顺带改另一个。给了订阅名单（`subs`）时，
  * 关注成功后对还没订阅的画师给一条轻提示，上面的“订阅”一下就能订上（`suggestSubscribe` 为假时不给）。
  */
-export function useFeedback(subs: Subscriptions | null = null) {
+export function useFeedback(subs: Subscriptions | null = null, expired = false) {
   const { t } = useTranslation("subscriptions");
   const toast = useOptionalToast();
   const [bookmarks, setBookmarks] = useState<ReadonlyMap<string, boolean>>(new Map());
@@ -67,6 +67,28 @@ export function useFeedback(subs: Subscriptions | null = null) {
     });
   }, []);
 
+  // 只跟踪本页写过的作品。写入期间和更早发出的读取都不能覆盖结果，
+  // 之后真正从 pixiv 读到的状态则同步给托盘、墙和查看器。
+  const sequence = useRef(0);
+  const lastChange = useRef(new Map<string, number>());
+  const beginBookmarkRead = useCallback(() => {
+    const read = ++sequence.current;
+    return (works: readonly PixivWork[]) => {
+      const updates = new Map<string, boolean>();
+      for (const work of works) {
+        const last = lastChange.current.get(work.id);
+        if (last === undefined || read <= last || writing.current.has(`w:${work.id}`)) continue;
+        lastChange.current.set(work.id, read);
+        updates.set(work.id, work.bookmarked);
+      }
+      if (updates.size)
+        setBookmarks((before) => {
+          const next = new Map(before);
+          for (const [id, on] of updates) next.set(id, on);
+          return next;
+        });
+    };
+  }, []);
   const bookmarked = useCallback((work: PixivWork) => bookmarks.get(work.id) ?? work.bookmarked, [bookmarks]);
   /** 关注了没有；还不知道时为空。 */
   const followed = useCallback(
@@ -74,18 +96,32 @@ export function useFeedback(subs: Subscriptions | null = null) {
     [follows, known],
   );
 
+  /** 在我的收藏里读到的作品是公开还是非公开收藏的：撤销取消收藏时按原样收回去。 */
+  const visibility = useRef(new Map<string, boolean>());
+  const learnVisibility = useCallback((works: PixivWork[], isPrivate: boolean) => {
+    for (const work of works) visibility.current.set(work.id, isPrivate);
+  }, []);
   /**
    * pixiv 收藏或取消收藏。R-18 作品收成非公开（#461）。写完才回，失败不抛出，只说明；写成时为真。
    * 正在写时再点不算，也为假。
    */
   const setBookmark = useCallback(
     async (work: PixivWork, on: boolean, options: FeedbackWriteOptions = {}): Promise<boolean> => {
+      if (expired) {
+        if (!options.quiet) toast?.error(t("reason.loginExpired"));
+        return false;
+      }
       const key = `w:${work.id}`;
       if (!begin(key)) return false;
       const before = bookmarks.get(work.id);
       setBookmarks((map) => new Map(map).set(work.id, on));
       try {
-        await subscriptionSetBookmark(work.id, on, options.private ?? work.explicit);
+        await subscriptionSetBookmark(
+          work.id,
+          on,
+          options.private ?? (work.explicit || (on && visibility.current.get(work.id) === true)),
+        );
+        lastChange.current.set(work.id, ++sequence.current);
         return true;
       } catch (error) {
         setBookmarks((map) => restore(map, work.id, before));
@@ -97,7 +133,7 @@ export function useFeedback(subs: Subscriptions | null = null) {
         end(key);
       }
     },
-    [t, begin, end, bookmarks, toast],
+    [t, begin, end, bookmarks, toast, expired],
   );
 
   /** 轻提示上的“订阅”晚些才点：用那时的订阅名单。 */
@@ -137,11 +173,6 @@ export function useFeedback(subs: Subscriptions | null = null) {
     [t, begin, end, follows, subs, toast],
   );
 
-  /** 在我的收藏里读到的作品是公开还是非公开收藏的：撤销取消收藏时按原样收回去。 */
-  const visibility = useRef(new Map<string, boolean>());
-  const learnVisibility = useCallback((works: PixivWork[], isPrivate: boolean) => {
-    for (const work of works) visibility.current.set(work.id, isPrivate);
-  }, []);
   const setBookmarkRef = useRef(setBookmark);
   setBookmarkRef.current = setBookmark;
   /**
@@ -164,9 +195,13 @@ export function useFeedback(subs: Subscriptions | null = null) {
   );
 
   const bookmarkPending = useCallback((workId: string) => pending.has(`w:${workId}`), [pending]);
-  const followPending = useCallback((userId: string) => pending.has(`a:${userId}`), [pending]);
+  const followPending = useCallback((userId: string) => expired || pending.has(`a:${userId}`), [expired, pending]);
 
   return {
+    expired,
+    beginBookmarkRead,
+    // 取消后再点心形只恢复 pixiv 收藏。
+    removedBookmark: (id: string) => bookmarks.get(id) === false,
     bookmarked,
     followed,
     learn,

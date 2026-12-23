@@ -417,38 +417,66 @@
 }
 .pw-insp-task {
   display: grid;
-  gap: 8px;
+  gap: 4px;
   min-width: 0;
 }
-.pw-insp-choices,
-.pw-insp-page,
-.pw-insp-receipt {
+/* 订阅详情的一行去向：左边写去向，右边固定放操作或状态。 */
+.pw-insp-row {
   display: flex;
-  align-items: center;
   flex-wrap: wrap;
-  gap: 6px 10px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 8px;
+  min-height: var(--h);
   overflow-wrap: anywhere;
 }
-.pw-insp-page {
-  justify-content: space-between;
-  min-height: 34px;
-}
-.pw-insp-choices .k-btn {
-  flex: 1 1 auto;
-  padding-inline: 10px;
-  white-space: normal;
-  height: auto;
-  min-height: 34px;
-}
-.pw-insp-receipt span {
+.pw-insp-row > span {
   display: inline-flex;
   align-items: center;
+  gap: 8px;
+}
+.pw-insp-row > :is(.pw-insp-toggle, .pw-insp-held) {
+  margin-inline-start: auto;
+}
+/* 收齐的勾占一个图标按钮的位置，收完后右边不跳。 */
+.pw-insp-row > .pw-insp-held {
+  justify-content: center;
+  width: var(--h);
+  height: var(--h);
+}
+.pw-insp-toggle {
+  position: relative;
+}
+/* 收了几页时，加号左边写进度。 */
+.pw-insp-toggle[data-progress] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: auto;
+  padding-inline: 8px;
+}
+.pw-insp-writing {
+  display: inline-flex;
+}
+/* 图标还在时，转圈叠在右上角。 */
+.pw-insp-toggle svg + .pw-insp-writing {
+  position: absolute;
+  inset: 0 0 auto auto;
+}
+.pw-insp-pair {
+  display: inline-flex;
   gap: 4px;
 }
-.pw-insp-receipt span svg {
-  flex: none;
+.pw-insp-both {
+  justify-self: end;
+  margin-block-start: 4px;
 }
-.pw-insp-choices:empty,
+.pw-insp-receipt {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  overflow-wrap: anywhere;
+}
 .pw-insp-receipt:empty {
   display: none;
 }

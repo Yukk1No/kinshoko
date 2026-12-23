@@ -54,7 +54,7 @@ describe("订阅页查看器的 Dock", () => {
 
     await open("作品1，画师");
     // 未收未收藏：唯一的实底是“收藏”，收进图库在菜单里。
-    expect(primaries().map((b) => b.getAttribute("aria-label"))).toEqual(["收藏"]);
+    expect(primaries().map((b) => b.getAttribute("aria-label"))).toEqual(["在 pixiv 收藏并收图"]);
     expect(dockButtons()).toContain("在 pixiv 打开");
     expect(dockButtons()).not.toContain("收进图库");
 
@@ -95,7 +95,7 @@ describe("订阅页查看器的 Dock", () => {
       .join("|");
     for (const word of ["钉住", "复制", "资源管理器", "回收站"]) expect(items).not.toContain(word);
     expect(within(menu).queryByRole("menuitemcheckbox", { name: /^黑白预览/ })).toBeNull();
-    expect(items).toContain("收藏");
+    expect(items).toContain("在 pixiv 收藏并收图");
     expect(items).toContain("收进图库");
     expect(items).toContain("收到别处…");
     expect(items).toContain("在 pixiv 打开");
@@ -106,7 +106,7 @@ describe("订阅页查看器的 Dock", () => {
     quadrants();
     await open("作品1，画师");
     await waitFor(() => expect(db.fake.calls("save_memory").length).toBeGreaterThan(0));
-    fireEvent.click(within(viewerDock()).getByRole("button", { name: "收藏" }));
+    fireEvent.click(within(viewerDock()).getByRole("button", { name: "在 pixiv 收藏并收图" }));
     await confirmSave();
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
     await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1));
@@ -129,7 +129,7 @@ describe("订阅页查看器的 Dock", () => {
     quadrants({ libraryId: "gone", folderId: null });
     db.remembered = null;
     await open("作品1，画师");
-    fireEvent.click(within(viewerDock()).getByRole("button", { name: "收藏" }));
+    fireEvent.click(within(viewerDock()).getByRole("button", { name: "在 pixiv 收藏并收图" }));
     const dialog = await screen.findByRole("dialog", { name: "收进哪里" });
     fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -224,4 +224,16 @@ describe("查看器与右下角的浮岛", () => {
     expect(corner.hasAttribute("data-away")).toBe(false);
     expect(screen.getByRole("button", { name: "pixiv 账号 yuki_sub" })).toBeTruthy();
   });
+});
+
+it("未收的作品取消收藏后再点心形不触发收图", async () => {
+  quadrants();
+  await open("作品3，画师");
+  fireEvent.click(within(viewerDock()).getByRole("button", { name: "取消 pixiv 收藏" }));
+  const restore = await within(viewerDock()).findByRole("button", { name: "在 pixiv 收藏" });
+  await waitFor(() => expect(restore).toHaveProperty("disabled", false));
+  fireEvent.click(restore);
+  await confirmSave("在 pixiv 公开收藏");
+  await waitFor(() => expect(db.fake.calls("subscription_set_bookmark").map((c) => c.args.on)).toEqual([false, true]));
+  expect(db.fake.calls("subscription_collect")).toHaveLength(0);
 });

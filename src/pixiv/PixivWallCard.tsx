@@ -57,14 +57,17 @@ export const PixivWallCard = memo(function PixivWallCard({
   const animation = work.kind === "animation";
   const { allCollected } = state;
   // 墙不收图（单独渲染）时卡片不给收图与收藏按钮；动图不收进图库，心形只写 pixiv 收藏。
-  const action = onCollect && !busy ? heartAction({ animation, allCollected, bookmarked }, !!feedback) : null;
+  const action =
+    onCollect && !busy
+      ? heartAction({ animation, allCollected, bookmarked }, !!feedback, feedback?.removedBookmark(work.id))
+      : null;
   const label =
     action === "favorite" ? t("browse.favoriteAndCollect") : action === "bookmark" ? t("browse.bookmark") : null;
   // 收了几页、知道缺哪几页时是“补收其余 N 页”，只收缺的页；旧版多页记录不知道缺哪几页，按“收进图库”收全部。
   const rest = work.pageCount - state.collectedPages;
   const some = state.partial && rest > 0;
   const arrow = onCollect && !busy && !animation && !allCollected;
-  const pending = feedback?.bookmarkPending(work.id) ?? false;
+  const pending = feedback?.expired || feedback?.bookmarkPending(work.id) || false;
   const inset = stack?.inset ?? 0;
   const control = itemProps?.["data-wall-item"];
   const corner = { left: left + width - 8 - inset, top: top + height - 8 - inset };
@@ -121,7 +124,9 @@ export const PixivWallCard = memo(function PixivWallCard({
           label={t("browse.unbookmarkWork", { title: work.title })}
           at={corner}
           disabled={pending}
-          onClick={() => void feedback.unbookmark(work)}
+          onClick={(e) => {
+            if (e.detail < 2) void feedback.unbookmark(work);
+          }}
         >
           <Heart size={14} strokeWidth={2} trigger="parent" />
         </CornerButton>
@@ -135,6 +140,7 @@ export const PixivWallCard = memo(function PixivWallCard({
           at={corner}
           disabled={pending}
           onClick={(e) => {
+            if (e.detail > 1) return;
             if (action === "favorite") onCollect?.(work, { bookmark: true, from: cardBefore(e.currentTarget) });
             else onCollect?.(work, { bookmark: "only" });
           }}

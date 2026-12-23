@@ -25,7 +25,7 @@ import { usePixivInspectorContext } from "./PixivInspector";
 import { dedupe, type PixivWallItem } from "./pixivWallItems";
 import type { CollectedPages, CollectManyOptions, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
-import { type BatchMode, pageCollected, type WorkReceipt, type WorkState, workState } from "./workState";
+import { type BatchMode, heartAction, pageCollected, type WorkReceipt, type WorkState, workState } from "./workState";
 
 /**
  * 右键菜单的对象：一件或几件作品（右键的作品不在选择里时只是它），托盘里同一件作品的一页或几页（#734），
@@ -287,7 +287,7 @@ function WorksMenu({
   const can = () => !!onCollectMany;
   const locked = () => batching;
   const table: PixivCommand<PixivWork[]>[] = [
-    pixivRow("favorite", t("browse.favorite"), icon(Heart), (target) => onCollectMany?.(target, "favorite"), {
+    pixivRow("favorite", t("browse.bothShort"), icon(Heart), (target) => onCollectMany?.(target, "favorite"), {
       when: can,
       disabled: locked,
     }),
@@ -356,7 +356,7 @@ function SingleWorkMenu({
     work,
     state,
     busy,
-    bookmarking: feedback?.bookmarkPending(work.id) ?? false,
+    bookmarking: feedback?.expired || feedback?.bookmarkPending(work.id) || false,
     following,
     followLocked: !feedback || feedback.followPending(work.artist.userId),
     open: () => onOpen(work),
@@ -370,18 +370,19 @@ function SingleWorkMenu({
     collectOptions: { missing: state.partial },
     collect: (options) => onCollect?.(work, { ...options, from: card() }),
   };
-  const done = (x: WorkMenuTarget) => x.state.allCollected && x.state.bookmarked;
+  const heart = heartAction(state, !!feedback, feedback?.removedBookmark(work.id));
+  const bookmarkOnly = heart === "bookmark";
   const table: PixivCommand<WorkMenuTarget>[] = [
     ...openRows<WorkMenuTarget>(t),
     pixivRow<WorkMenuTarget>(
       "favorite",
-      done(target) ? t("browse.favorited") : t("browse.favorite"),
+      bookmarkOnly ? t("browse.bookmark") : t("browse.favoriteAndCollect"),
       icon(Heart),
-      (x) => x.collect({ bookmark: true }),
+      (x) => x.collect({ bookmark: bookmarkOnly ? "only" : true }),
       {
         group: "collect",
-        when: (x) => x.collectable,
-        disabled: (x) => x.busy || done(x) || x.bookmarking,
+        when: (x) => bookmarkOnly || (heart === "favorite" && x.collectable),
+        disabled: (x) => x.busy || x.bookmarking,
       },
     ),
     ...collectRows(t, target),
@@ -392,7 +393,7 @@ function SingleWorkMenu({
       (x) => void feedback?.unbookmark(x.work),
       {
         group: "collect",
-        when: (x) => x.collectable && !!feedback && x.state.bookmarked,
+        when: (x) => !!feedback && x.state.bookmarked,
         disabled: (x) => x.bookmarking,
       },
     ),

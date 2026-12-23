@@ -70,13 +70,16 @@ describe("已收账本", () => {
     await waitFor(() => expect(within(card("作品3，画师")).getByText("1/2")).toBeTruthy());
     await destinationReady();
     const panel = await inspectWork("作品3，画师");
-    expect(within(panel).getByText("已收 1 / 2 页")).toBeTruthy();
+    const add = within(panel).getByRole("button", { name: "补收其余 1 页" });
+    expect(within(add).getByText("已收 1 / 2 页")).toBeTruthy();
     expect(within(panel).getByText("「草稿库」")).toBeTruthy();
-    fireEvent.click(within(panel).getByRole("button", { name: "补收其余 1 页" }));
+    fireEvent.click(add);
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
     expect(db.fake.calls("subscription_collect")[0].args.selection).toEqual({ kind: "missing" });
     await waitFor(() => expect(within(card("作品3，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     expect(within(panel).getByText("「草稿库」「参考库」")).toBeTruthy();
+    expect(within(panel).getByText("已收").closest("button")).toBeNull();
+    expect(add.isConnected).toBe(false);
   });
 
   it("旧版多页记录：只给作品级已收，不补收其余页、不按页跳转；全收与再收一次照旧", async () => {

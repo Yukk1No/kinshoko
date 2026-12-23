@@ -5,7 +5,18 @@ import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { App } from "./App";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
 import type { WorkspacePage } from "./bindings/WorkspacePage";
-import { backend, card, inFolder, other, row, select, status, target, tile } from "./App.folder-directory.fixtures";
+import {
+  backend,
+  card,
+  inFolder,
+  other,
+  row,
+  scopes,
+  select,
+  status,
+  target,
+  tile,
+} from "./App.folder-directory.fixtures";
 
 beforeEach(() => {
   localStorage.clear();
@@ -85,6 +96,7 @@ describe("跳转没走完（#519）", () => {
     fireEvent.click(expand);
     fireEvent.click(library.querySelector<HTMLElement>('.lib-fold:not([inert]) [data-folder-id="RH"]')!);
     await waitFor(() => expect(asked.length).toBeGreaterThan(earlier));
+    expect(scopes(app).at(-1)).toEqual(inFolder("L2", "RH"));
     await waitFor(() => expect(tile("sha-m0")).toBeTruthy());
     await settle();
     expect(asked.slice(earlier).filter((cursor) => cursor !== null && cursor !== "35")).toEqual([]);
