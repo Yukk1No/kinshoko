@@ -13,7 +13,7 @@ import {
   RotateCw,
   Scan,
   SunDim,
-  X,
+  XSmall,
 } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import {
@@ -36,7 +36,7 @@ import { describeCommandError, errorText } from "../ipc/commandError";
 /** 透明度子菜单的几档（百分比），与原生菜单相同。Ctrl+滚轮可以调到中间的值。 */
 export const OPACITY_STEPS = [100, 90, 80, 70, 60, 50, 40, 30, 20, 10];
 
-const icon = (Icon: typeof X) => <Icon size={14} strokeWidth={1.75} trigger="parent" />;
+const icon = (Icon: typeof XSmall) => <Icon size={14} strokeWidth={1.75} trigger="parent" />;
 const lucideIcon = (Icon: typeof TrianglesCenterlineDashedVertical) => <Icon size={14} />;
 
 /**
@@ -62,7 +62,7 @@ export function PinMenuItems({
         <MenuItem icon={icon(Eye)} onClick={() => act("reveal")}>
           {t("reveal")}
         </MenuItem>
-        <MenuItem icon={icon(X)} onClick={dismiss}>
+        <MenuItem icon={icon(XSmall)} onClick={dismiss}>
           {t("cancel")}
         </MenuItem>
       </>
@@ -141,7 +141,7 @@ export function PinMenuItems({
         {t("edgeHide")}
       </MenuItem>
       <MenuSeparator />
-      <MenuItem icon={icon(X)} kbd="Esc" onClick={() => act("close")}>
+      <MenuItem icon={icon(XSmall)} kbd="Esc" onClick={() => act("close")}>
         {t("close")}
       </MenuItem>
     </>

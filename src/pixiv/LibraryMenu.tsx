@@ -62,7 +62,7 @@ export function LibraryChip({ subscription }: { subscription: Subscription }) {
             <span className="k-name">{name}</span>
           </>
         )}
-        <ChevronDown size={14} strokeWidth={1.75} trigger="parent" />
+        <ChevronDown size={12} strokeWidth={2} trigger="parent" />
       </button>
       <LibraryPicker
         open={open && !busy}

@@ -206,7 +206,7 @@ export function ActiveDeskCard({
                 onClick={() => setShelfOpen((open) => !open)}
               >
                 <span className="desk-groups-chevron" aria-hidden="true">
-                  <ChevronRight size={14} strokeWidth={1.75} trigger="none" />
+                  <ChevronRight size={12} strokeWidth={2} trigger="none" />
                 </span>
                 <span className="k-label">{t("deskPanel.closed")}</span>
                 <span className="desk-shelf-count">{closed.length}</span>

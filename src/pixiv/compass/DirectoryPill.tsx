@@ -8,7 +8,7 @@ import {
   RotateCw,
   Search as SearchIcon,
   Sliders,
-  X,
+  XSmall,
 } from "kubai-icons-react/line";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
@@ -186,7 +186,7 @@ function SyncState({ directory, compact = false }: { directory: DirectoryTopCont
         <LoaderCircle size={13} strokeWidth={2} className="k-spinner" trigger="none" />
         {!compact && <span>{text}</span>}
         <button type="button" aria-label={t("browse.cancelSync")} onClick={directory.onCancelSync} data-kubai-trigger>
-          <X size={12} strokeWidth={2} trigger="parent" />
+          <XSmall size={12} strokeWidth={2} trigger="parent" />
         </button>
       </span>
     );
@@ -312,7 +312,7 @@ function TinyDirectoryPopover({ directory }: { directory: DirectoryTopControls }
         data-kubai-trigger=""
       >
         <span className="pw-top-text">{current.label}</span>
-        <ChevronDown size={13} strokeWidth={2} trigger="parent" />
+        <ChevronDown size={11} strokeWidth={2} trigger="parent" />
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner className="k-positioner" side="bottom" align="start" sideOffset={8}>

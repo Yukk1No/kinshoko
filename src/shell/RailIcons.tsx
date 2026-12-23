@@ -1,6 +1,6 @@
 import { useId, type SVGProps } from "react";
 
-// 图标轨里要按部件做悬停动效的图标：图片与收件盘的外形照 lucide 1.52 的 Images 与 Inbox，取景框照 Scan 加一幅画；
+// 图标轨里要按部件做悬停动效的图标：图片与收件盘的外形照 lucide 1.52 的 Images 与 Inbox，取景框照 Scan 加一幅画，外框和另外两枚一样占 2 到 22；
 // 24 网格、线宽跟着 strokeWidth。
 // lucide 只画露出来的线，被挡住的部分没有；部件一移开就露出缺口，所以这里把被挡的部件画完整，
 // 再用遮罩藏起挡住的那块。遮罩里的形状跟着挡在前面的部件一起动（shell.css 的 `.rail-ic-browse`、`.rail-ic-subscriptions`）。
@@ -102,14 +102,23 @@ export function RailInboxIcon(p: IconProps) {
 export function RailViewfinderIcon(p: IconProps) {
   return (
     <svg {...svgProps(p)}>
-      <path className="view-tl" d="M3 7V5a2 2 0 0 1 2-2h2" />
-      <path className="view-tr" d="M17 3h2a2 2 0 0 1 2 2v2" />
-      <path className="view-br" d="M21 17v2a2 2 0 0 1-2 2h-2" />
-      <path className="view-bl" d="M7 21H5a2 2 0 0 1-2-2v-2" />
+      <path className="view-tl" d="M2 6.5V4a2 2 0 0 1 2-2h2.5" />
+      <path className="view-tr" d="M17.5 2H20a2 2 0 0 1 2 2v2.5" />
+      <path className="view-br" d="M22 17.5V20a2 2 0 0 1-2 2h-2.5" />
+      <path className="view-bl" d="M6.5 22H4a2 2 0 0 1-2-2v-2.5" />
       {/* 平头线帽：没描出来时虚线是零长度的一段，圆头会在起点留下一个点 */}
-      <rect className="view-frame" x="7" y="7" width="10" height="10" rx="1.5" pathLength={1} strokeLinecap="butt" />
-      <path d="m8.5 15.5 3-3 2 2 1.5-1.5 1.5 1.5" />
-      <circle cx="14.5" cy="9.5" r="1.2" fill="currentColor" stroke="none" />
+      <rect
+        className="view-frame"
+        x="6.5"
+        y="6.5"
+        width="11"
+        height="11"
+        rx="1.65"
+        pathLength={1}
+        strokeLinecap="butt"
+      />
+      <path d="m8.15 15.85 3.3-3.3 2.2 2.2 1.65-1.65 1.65 1.65" />
+      <circle cx="14.75" cy="9.25" r="1.32" fill="currentColor" stroke="none" />
     </svg>
   );
 }

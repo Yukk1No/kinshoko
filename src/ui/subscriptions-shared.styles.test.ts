@@ -53,7 +53,7 @@ describe("订阅页共用部件", () => {
 
   it("全局减弱动效规则不截断共用转圈与打标动画", () => {
     const tokens = sheets["../styles/tokens.css"];
-    const excluded = ":not(.k-spinner, .k-tagging-track, .k-tagging-arc, .k-twinkle-a, .k-twinkle-b)";
+    const excluded = ":not(.k-spinner, .k-tagging-track, .k-tagging-arc)";
     for (const suffix of ["", "::before", "::after"]) expect(tokens).toContain(`*:where(${excluded})${suffix}`);
   });
 

@@ -2,7 +2,7 @@ import { isTrashScope } from "../library/trashScope";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { motion } from "motion/react";
-import { FolderInput, FolderMinus, RotateCcw, Trash, X } from "kubai-icons-react/line";
+import { FolderInput, FolderMinus, RotateCcw, Trash, XSmall } from "kubai-icons-react/line";
 import { type SelectionPin, useSelectionPinItem } from "../wall/selectionPin";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { ImageEdit } from "../bindings/ImageEdit";
@@ -245,7 +245,7 @@ export function SelectionBar({
             icon: <Trash size={18} strokeWidth={1.75} trigger="parent" />,
           },
         ]),
-    { id: "clear", label: t("selection.clear"), icon: <X size={18} strokeWidth={1.75} trigger="parent" /> },
+    { id: "clear", label: t("selection.clear"), icon: <XSmall size={18} strokeWidth={1.75} trigger="parent" /> },
   ];
   const run = (id: string) => {
     if (id !== "clear" && (!canActOnSelection() || selectionIsCurrent?.() === false)) return;

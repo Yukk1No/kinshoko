@@ -1,4 +1,4 @@
-import { ArrowDownToLine, FolderInput, Heart, Plus, RotateCw, UserMinus, X } from "kubai-icons-react/line";
+import { ArrowDownToLine, FolderInput, Heart, Plus, RotateCw, UserMinus, XSmall } from "kubai-icons-react/line";
 import { useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Dock, type DockItem } from "../../ui/Dock";
@@ -25,7 +25,7 @@ export function SelectionDock({ selection, compact }: { selection: CompassSelect
     id: "clear",
     label: t("browse.stopSelecting"),
     tone: "danger",
-    icon: <X {...ICON} />,
+    icon: <XSmall {...ICON} />,
   };
   let label: string;
   let short: string;

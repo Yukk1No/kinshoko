@@ -9,6 +9,7 @@ import {
   Play,
   RotateCw,
   Settings,
+  Sparkles,
 } from "kubai-icons-react/line";
 import { i18n } from "../i18n";
 import { MenuItem, MenuSeparator, PointerMenu } from "../ui/Menu";
@@ -30,28 +31,6 @@ const ACT_ICON: Record<TaggingAct, ReactNode> = {
 /** 能暂停的状态：打标、加载、下载、全屏让出与轮次中间的空档。 */
 const pausable = (view: TaggingButtonView) =>
   view.act === "pause" || (view.act === "settings" && view.activity === "busy");
-
-/** 闪光星（lucide Sparkles）：进行中两颗小星交替明暗，大星不动（#372）。 */
-function TwinkleSparkles({ size }: { size: number }) {
-  return (
-    <svg
-      className="k-tagging-sparkles"
-      width={size}
-      height={size}
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth={1.75}
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z" />
-      <path className="k-twinkle-a" d="M20 3v4M22 5h-4" />
-      <path className="k-twinkle-b" d="M4 17v2M5 18H3" />
-    </svg>
-  );
-}
 
 /** 进度环：底圈加一段弧；没有进度时只有底圈，进行中时底圈换成强调色慢慢明暗。 */
 function Ring({
@@ -83,7 +62,7 @@ function Ring({
   );
 }
 
-/** 当前状态的图标。 */
+/** 当前状态的图标。打标与加载时是设置里“自动标签”那枚星，小星明暗由样式给（wall-floats.css）。 */
 function stateIcon(view: TaggingButtonView): ReactNode {
   const trigger = view.morph ? "parent" : "none";
   if (view.activity === "unfinished") return <CircleAlert {...GLYPH} trigger={trigger} />;
@@ -98,7 +77,7 @@ function stateIcon(view: TaggingButtonView): ReactNode {
     case "yieldedToFullScreen":
       return <MonitorPause {...GLYPH} trigger={trigger} />;
     default:
-      return <TwinkleSparkles size={16} />;
+      return <Sparkles {...GLYPH} trigger="none" />;
   }
 }
 

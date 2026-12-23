@@ -1,6 +1,6 @@
 import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
-import { FolderPlus, Pencil, X } from "kubai-icons-react/line";
+import { FolderPlus, Pencil, XSmall } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { ApplicationSettingsPreview } from "../bindings/ApplicationSettingsPreview";
 import type { ApplicationSettingsRestored } from "../bindings/ApplicationSettingsRestored";
@@ -344,7 +344,7 @@ export function BackupFileRestore({
                             }}
                           />
                           <CheckAction
-                            icon={X}
+                            icon={XSmall}
                             label={t("skipGroup")}
                             onClick={() => setGroups((all) => ({ ...all, [g.id]: false }))}
                           />

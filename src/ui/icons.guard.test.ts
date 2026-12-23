@@ -32,9 +32,13 @@ const SPARKLES: Record<string, string> = {
   "src/tags/TagChip.tsx": "标签浮层里打标模型那一行前",
   "src/settings/AutoTaggingSettings.tsx": "设置里自动标签的模型一行",
   "src/settings/settingsTabs.tsx": "设置导栏的“自动标签”",
+  "src/tagging/TaggingActivity.tsx": "右下角打标圆钮：打标、加载和核对时",
 };
 // 过渡：#1295 重做详情面板时会拿掉这一处，先后合入都不该让这条检查失败，所以不查过期；#1295 合入后删掉这一条。
 const SPARKLES_LEAVING = new Set(["src/library/SelectionPanel.tsx"]);
+
+// 0.31 起 `X` 和尖角箭头比以前大约三成（多数图标只大一成），放在控件里抢眼：叉号一律用 `XSmall`，箭头最大 13 px。
+const CHEVRON_MAX = 13;
 
 // 线宽不在 1.75 / 2 两档里的既有图标，各写理由。
 const STROKE_ALLOWLIST: Record<string, string> = {
@@ -84,6 +88,14 @@ export function iconProblems(source: string): string[] {
       if (!/\btrigger=/.test(props)) problems.push(`${name} no trigger`);
     }
   }
+  return problems;
+}
+
+/** 画得太大的叉号与尖角箭头，形如 `X`、`ChevronDown 16`。 */
+export function oversizedMarks(source: string): string[] {
+  const problems: string[] = kubaiNames(source).filter((name) => name === "X");
+  for (const [, name, size] of source.matchAll(/<(Chevron(?:Left|Right|Up|Down))\b[^>]*?\bsize=\{(\d+)\}/g))
+    if (Number(size) > CHEVRON_MAX) problems.push(`${name} ${size}`);
   return problems;
 }
 
@@ -146,6 +158,21 @@ describe("图标护栏", () => {
       { unlisted, stale },
       '能点的控件里传 trigger="parent" 并给控件加 data-kubai-trigger，别处传 trigger="none"（design/ui-system/icons.md）',
     ).toEqual({ unlisted: [], stale: [] });
+  });
+
+  it("叉号用 XSmall，尖角箭头不超过 13 px", () => {
+    const hits = Object.entries(sources).flatMap(([key, source]) =>
+      oversizedMarks(source).map((mark) => `${srcPath(key)}: ${mark}`),
+    );
+    expect(hits, "尺寸见 design/ui-system/icons.md「尺寸与线宽」").toEqual([]);
+    expect(
+      oversizedMarks(
+        'import { X, ChevronDown } from "kubai-icons-react/line";\n<ChevronDown trigger="none" size={16} />',
+      ),
+    ).toEqual(["X", "ChevronDown 16"]);
+    expect(
+      oversizedMarks('import { XSmall, ChevronDown } from "kubai-icons-react/line";\n<ChevronDown size={13} />'),
+    ).toEqual([]);
   });
 
   it("星形只用在智能功能上", () => {

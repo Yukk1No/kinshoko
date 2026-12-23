@@ -153,7 +153,7 @@ function AutoCollectControl({
               <span className="k-name">{name}</span>
             </>
           )}
-          <ChevronDown size={13} strokeWidth={2} trigger="parent" />
+          <ChevronDown size={11} strokeWidth={2} trigger="parent" />
         </Menu.Trigger>
         <MenuPopup side="bottom" align="start" sideOffset={8} label={label} finalFocus={handoff.finalFocus}>
           <AutoCollectItems label={label} auto={auto} actions={actions} onChangeLibrary={handoff.show} />
@@ -204,7 +204,7 @@ function OptionsButton({
         >
           {warn && <WarnIcon />}
           <span className="pw-top-text">{text}</span>
-          <ChevronDown size={13} strokeWidth={2} trigger="parent" />
+          <ChevronDown size={11} strokeWidth={2} trigger="parent" />
         </Menu.Trigger>
         <MenuPopup side="bottom" align="start" sideOffset={8} label={label} finalFocus={handoff.finalFocus}>
           {children}

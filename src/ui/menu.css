@@ -116,8 +116,8 @@
   font-weight: 400;
 }
 [data-k-level] .k-item-sub {
-  width: 16px;
-  height: 16px;
+  width: 13px;
+  height: 13px;
   color: var(--ink-3);
   transition: color var(--menu-theme-fade);
 }
