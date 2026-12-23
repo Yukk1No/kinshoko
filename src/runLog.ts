@@ -3,9 +3,44 @@ import { CommandFailure } from "./ipc/commandError";
 
 /** 每次界面加载最多记这么多条，出错循环时不挤掉别的日志。 */
 const LIMIT = 100;
+const MAX_RENDER_ERROR_LEN = 240;
+
+let renderErrorCount = 0;
 
 function describe(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason);
+}
+
+/** 去掉换行、调用栈路径与网址，压成单行短文后再交给后端脱敏。 */
+function sanitizeRenderMessage(reason: unknown): string {
+  const raw = reason instanceof CommandFailure ? reason.code : describe(reason);
+  const firstLine = raw.split(/\r?\n/, 1)[0] ?? "";
+  const scrubbed = firstLine
+    .replace(/\b(?:https?|file|tauri):\/\/\S+/gi, "[url]")
+    .replace(/\b[A-Za-z]:[\\/][^\s)'"`]+/g, "[path]")
+    .replace(/(?:^|[\s(])\/(?:[^\s/:)'"`]+\/)+[^\s)'"`]*/g, (match) => {
+      const prefix = match.startsWith("/") ? "" : match[0];
+      return `${prefix}[path]`;
+    })
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!scrubbed) return "unknown error";
+  return scrubbed.length > MAX_RENDER_ERROR_LEN ? `${scrubbed.slice(0, MAX_RENDER_ERROR_LEN)}...` : scrubbed;
+}
+
+/**
+ * 错误边界接住的渲染错误：只记区域名与脱敏后的单行说明，共享每次加载的 `LIMIT` 上限。
+ */
+export function logRenderError(surface: string, error: unknown): void {
+  if (++renderErrorCount > LIMIT) return;
+  const message = `render:${surface}: ${sanitizeRenderMessage(error)}`;
+  // 忽略失败：写日志本身失败时没有别处可记。
+  void invoke("log_frontend", { level: "error", message }).catch(() => {});
+}
+
+/** 仅用于测试重置渲染错误计数。 */
+export function resetRenderErrorLogCountForTest(): void {
+  renderErrorCount = 0;
 }
 
 /**

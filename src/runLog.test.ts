@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { logFailure, recordUncaughtErrors } from "./runLog";
+import { logFailure, logRenderError, recordUncaughtErrors, resetRenderErrorLogCountForTest } from "./runLog";
 import { CommandFailure } from "./ipc/commandError";
 import { fakeBackend } from "./test/backend";
 
@@ -8,6 +8,7 @@ let stop: (() => void) | null = null;
 afterEach(() => {
   stop?.();
   stop = null;
+  resetRenderErrorLogCountForTest();
 });
 
 /** 记进运行日志的每一条。 */
@@ -54,4 +55,24 @@ it("界面无从提示的失败记一条警告：命令失败只记错误代码�
     { level: "warn", message: "window control: pinClosed" },
     { level: "warn", message: "listen: event plugin gone" },
   ]);
+});
+
+it("渲染错误记录区域名与脱敏后的单行说明，并遵守 100 条上限", async () => {
+  const calls = backend();
+  logRenderError(
+    "library-viewer",
+    new Error("Cannot read C:\\Users\\artist\\work.png\nat Viewer (/src/viewer.tsx:10)"),
+  );
+  logRenderError("settings-dialog", new CommandFailure({ code: "libraryNotOpen" }));
+  await Promise.resolve();
+
+  expect(calls()).toEqual([
+    { level: "error", message: "render:library-viewer: Cannot read [path]" },
+    { level: "error", message: "render:settings-dialog: libraryNotOpen" },
+  ]);
+
+  for (let i = 0; i < 120; i++) logRenderError("window:main", new Error(`loop ${i}`));
+  await Promise.resolve();
+
+  expect(calls()).toHaveLength(100);
 });

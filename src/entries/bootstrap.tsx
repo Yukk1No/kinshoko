@@ -6,6 +6,7 @@ import { followInterfaceLanguage } from "../i18n";
 import { loadWindowText } from "../i18n/bundles";
 import { recordUncaughtErrors } from "../runLog";
 import { blockBrowserMenu } from "../ui/browserMenu";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
 import { TipProvider } from "../ui/Tip";
 import { WINDOWS, type WindowView } from "./windows";
 
@@ -46,7 +47,9 @@ export function mount(ui: ReactNode): void {
   void textReady.finally(() => {
     createRoot(document.getElementById("root")!).render(
       <StrictMode>
-        <TipProvider>{ui}</TipProvider>
+        <ErrorBoundary surface={`window:${view}`} variant="root">
+          <TipProvider>{ui}</TipProvider>
+        </ErrorBoundary>
       </StrictMode>,
     );
   });
