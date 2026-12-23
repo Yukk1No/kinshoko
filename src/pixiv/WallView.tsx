@@ -34,6 +34,7 @@ export function WallView({
   status,
   onNearEnd,
   onArtist,
+  header,
   footer,
   empty,
 }: {
@@ -45,6 +46,8 @@ export function WallView({
   status: WallStatus;
   onNearEnd?: () => void;
   onArtist?: (artist: Artist) => void;
+  /** 墙头：卷首名片这类在作品上方、随墙一起滚的一块。 */
+  header?: ReactNode;
   /** 读取状态下面再放的一行（“仅看未收”读满一轮时的“继续加载”）。 */
   footer?: ReactNode;
   /** 这一处读完了一件也没有时说什么（`PixivEmpty`）。 */
@@ -70,6 +73,7 @@ export function WallView({
       batching={collecting.batching}
       onNearEnd={onNearEnd}
       onArtist={onArtist}
+      header={header}
       empty={status.empty ? empty : blank ? <PixivStatus page failed={failed} retry={retry} /> : null}
       tail={
         <>

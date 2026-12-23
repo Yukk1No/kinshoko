@@ -9,6 +9,10 @@ import { expectNoChinese } from "../test/noChinese";
 
 // 英文界面下桌面（钉图菜单、截图框选、截图、参考组）没有中文界面文案（#357）。
 // 中文界面的文案由各组件自己的测试核对；参考组名、图库名是画师的数据。
+//
+// 卡片写“时刻”还是“日期加时刻”看它和今天是不是同一天，所以时间都从这个固定时刻算起，不读真实时钟：
+// 写成“现在减 5 分钟”时，每天零点后的 5 分钟里那张截图是昨天的，断言必败。
+const NOON = new Date(2026, 9, 10, 12, 0).getTime();
 const ipc = vi.hoisted(() => ({
   groups: vi.fn(),
   group: vi.fn(),
@@ -87,6 +91,7 @@ import { SaveDestinationProvider } from "../library/SaveDestination";
 import { ago } from "../desktop/relativeTime";
 
 beforeEach(async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOON });
   await act(async () => {
     await i18n.changeLanguage("en");
   });
@@ -94,6 +99,7 @@ beforeEach(async () => {
 afterEach(async () => {
   cleanup();
   vi.clearAllMocks();
+  vi.useRealTimers();
   await act(async () => {
     await i18n.changeLanguage("zh-CN");
   });
@@ -139,7 +145,7 @@ const summary: GroupSummary = {
   memberCount: 2,
   libraryIds: ["lib-a", "lib-x"],
   createdAt: 0,
-  updatedAt: Date.now(),
+  updatedAt: NOON,
   problem: null,
 };
 const placement = { x: 0, y: 0, scale: 1, flipH: false, flipV: false, rotation: 0 };
@@ -228,6 +234,20 @@ describe("英文界面：桌面", () => {
     fireEvent.contextMenu(cards[0]!);
     expect(await screen.findByRole("menu", { name: "Screenshot menu" })).toBeTruthy();
     expectNoChinese(document.body, data);
+  });
+
+  it("零点刚过：几分钟前的截图已是昨天的，卡片带上日期", async () => {
+    vi.setSystemTime(new Date(2026, 9, 10, 0, 2));
+    render(
+      <SaveDestinationProvider safe={false}>
+        <CaptureHistoryPanel />
+      </SaveDestinationProvider>,
+    );
+    await settle();
+    const [latest] = document.querySelectorAll<HTMLElement>(".capture-tile-open");
+    expect(latest!.getAttribute("aria-label")).toMatch(/^Oct 9, \d{1,2}:\d{2}( [AP]M)?, 412 × 380, Pinned$/);
+    expect(screen.getByRole("heading", { name: "Yesterday" })).toBeTruthy();
+    expectNoChinese(document.body, ["主库"]);
   });
 
   it("截图侧栏空着时：标题、说明、“框选屏幕”与快捷键一行", async () => {

@@ -3,7 +3,7 @@ import { type KeymapAction, keymapRegistry } from "./registry";
 
 /**
  * 在窗口层接入一组页面内快捷键。命中注册表时统一 `preventDefault`，再交给调用方；
- * `when` 每次按键时现查，适合“对话框或菜单开着时不响应”这类瞬态条件。
+ * `when` 在按键命中后现查，适合“对话框或菜单开着时不响应”这类瞬态条件。
  */
 export function usePageKeymap<Action extends KeymapAction>(
   actions: readonly Action[],
@@ -15,13 +15,11 @@ export function usePageKeymap<Action extends KeymapAction>(
   useEffect(() => {
     if (disabled) return;
     const onKey = (event: KeyboardEvent) => {
-      if (!allowed()) return;
-      for (const action of actions) {
-        if (!keymapRegistry.matches(action, event)) continue;
-        event.preventDefault();
-        runAction(action, event);
-        return;
-      }
+      // 先认键再问条件：`when` 多半要在整页里找浮层，打字时每个键都找一遍会拖慢输入。
+      const action = actions.find((candidate) => keymapRegistry.matches(candidate, event));
+      if (!action || !allowed()) return;
+      event.preventDefault();
+      runAction(action, event);
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

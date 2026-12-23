@@ -2,7 +2,7 @@
 
 真实应用的原生脚本：用 tauri-driver 与 msedgedriver 驱动 WebView2，需要先构建好 `kinshoko.exe`。CI 只跑“常驻”的两个；其余自己手动跑，不保证现在还能通过，改到相关界面时顺手跑一遍。
 
-2026-12-23 按现行界面改过、但还没有在真实窗口里跑过的：`save-destination.mjs`、`save-destination-followup.mjs`、`spec78-frontend.mjs`、`viewer-zoom-perf.mjs`、`eagle-deletion-choice.mjs` 与 `scripts/perf/capture-timing.mjs`。只做过语法检查、共享驱动的单元测试和对照源码；第一次跑通后把脚本名从这一句里去掉。
+2026-12-23 按现行界面改过、但还没有在真实窗口里跑过的：`save-destination.mjs`、`save-destination-followup.mjs`、`spec78-frontend.mjs`、`viewer-zoom-perf.mjs`、`eagle-deletion-choice.mjs`、`button-material.mjs` 与 `scripts/perf/capture-timing.mjs`。只做过语法检查、共享驱动的单元测试和对照源码；第一次跑通后把脚本名从这一句里去掉。
 
 通用参数：`<kinshoko.exe>` 是构建出的程序，`<msedgedriver.exe>` 要与本机 WebView2 版本一致，`tauri-driver` 要在 PATH 中（`cargo install tauri-driver --locked`）。构建时用独立的 identifier，避免单实例插件把脚本连到正在用的应用上。各脚本的参数以文件头注释为准。
 
