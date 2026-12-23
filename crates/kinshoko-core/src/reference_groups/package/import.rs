@@ -3,6 +3,41 @@
 use super::*;
 use crate::library::ImportFailure;
 
+/// 参考组包清单的上限（与 `PackageReader::MANIFEST_LIMIT` 一致）。
+const MANIFEST_LIMIT: u64 = 16 << 20;
+/// 单份组内截图的上限。
+const CAPTURE_LIMIT: u64 = 256 << 20;
+/// 单份原图的上限。
+const ORIGINAL_LIMIT: u64 = 1 << 30;
+/// 读条目时的初始预分配上限，不直接信任清单或 ZIP 头里的大小。
+const MAX_PREALLOC: usize = 64 << 10;
+
+// 不上界面：读取失败的诊断原文，界面使用错误代码
+fn too_large() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "条目超出上限")
+}
+
+/// 最多读 `limit + 1` 字节，初始预分配受 `MAX_PREALLOC` 限制。
+fn read_up_to(entry: impl Read, limit: u64) -> io::Result<Vec<u8>> {
+    let cap = usize::try_from(limit)
+        .unwrap_or(MAX_PREALLOC)
+        .min(MAX_PREALLOC);
+    let mut bytes = Vec::with_capacity(cap);
+    entry
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// 读一个条目；解压后超过 `limit` 字节时出错。
+fn read_bounded(entry: impl Read, limit: u64) -> io::Result<Vec<u8>> {
+    let bytes = read_up_to(entry, limit)?;
+    if bytes.len() as u64 > limit {
+        return Err(too_large());
+    }
+    Ok(bytes)
+}
+
 /// 读出参考组包的清单（不核对原文件）。
 pub fn read_package(path: &Path) -> Result<PackageManifest, GroupError> {
     let mut zip = open(path)?;
@@ -15,10 +50,8 @@ fn open(path: &Path) -> Result<ZipArchive<fs::File>, GroupError> {
 }
 
 fn read_manifest(zip: &mut ZipArchive<fs::File>) -> Result<PackageManifest, GroupError> {
-    let mut bytes = Vec::new();
-    zip.by_name(MANIFEST)
-        .map_err(|_| GroupError::NotAPackage)?
-        .read_to_end(&mut bytes)?;
+    let entry = zip.by_name(MANIFEST).map_err(|_| GroupError::NotAPackage)?;
+    let bytes = read_bounded(entry, MANIFEST_LIMIT).map_err(archive)?;
     let header: Header = serde_json::from_slice(&bytes).map_err(|_| GroupError::NotAPackage)?;
     if header.format.as_deref() != Some(FORMAT) {
         return Err(GroupError::NotAPackage);
@@ -98,13 +131,15 @@ fn read_capture(
     zip: &mut ZipArchive<fs::File>,
     capture: &PackageCapture,
 ) -> Result<Vec<u8>, GroupError> {
-    let mut entry = zip.by_name(&capture.entry()).map_err(|_| {
+    if capture.size > CAPTURE_LIMIT {
+        return Err(archive(too_large()));
+    }
+    let entry = zip.by_name(&capture.entry()).map_err(|_| {
         damaged(PackageDamage::CaptureMissing {
             file: capture.entry(),
         })
     })?;
-    let mut bytes = Vec::new();
-    entry.read_to_end(&mut bytes).map_err(archive)?;
+    let bytes = read_up_to(entry, capture.size).map_err(archive)?;
     if bytes.len() as u64 != capture.size || sha256_hex(&bytes) != capture.sha256 {
         return Err(damaged(PackageDamage::CaptureMismatch {
             file: capture.entry(),
@@ -118,11 +153,13 @@ fn read_original(
     zip: &mut ZipArchive<fs::File>,
     image: &PackageImage,
 ) -> Result<Vec<u8>, GroupError> {
-    let mut entry = zip
+    if image.size > ORIGINAL_LIMIT {
+        return Err(archive(too_large()));
+    }
+    let entry = zip
         .by_name(&image.file)
         .map_err(|_| image_missing(&image.file))?;
-    let mut bytes = Vec::with_capacity(usize::try_from(image.size).unwrap_or(0));
-    entry.read_to_end(&mut bytes).map_err(archive)?;
+    let bytes = read_up_to(entry, image.size).map_err(archive)?;
     if bytes.len() as u64 != image.size || sha256_hex(&bytes) != image.snapshot.sha256 {
         return Err(image_mismatch(&image.file));
     }
@@ -151,11 +188,15 @@ pub(in super::super) fn import(
     }
     // 先核对全部原图，包有损坏时资料库里什么都不写。
     for image in &manifest.images {
-        let mut entry = zip
+        if image.size > ORIGINAL_LIMIT {
+            return Err(archive(too_large()));
+        }
+        let entry = zip
             .by_name(&image.file)
             .map_err(|_| image_missing(&image.file))?;
         let mut hasher = Sha256::new();
-        let size = io::copy(&mut entry, &mut hasher).map_err(archive)?;
+        let size = io::copy(&mut entry.take(image.size.saturating_add(1)), &mut hasher)
+            .map_err(archive)?;
         let sha = hex(&hasher.finalize());
         if size != image.size || sha != image.snapshot.sha256 {
             return Err(image_mismatch(&image.file));

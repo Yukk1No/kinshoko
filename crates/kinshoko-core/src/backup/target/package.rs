@@ -516,7 +516,7 @@ impl SnapshotSource for BackupPackage {
         let target = scratch.join(&rel);
         fs::create_dir_all(target.parent().expect("数据库快照有上级目录"))?;
         let name = snapshot_entry(&rel.to_string_lossy().replace('\\', "/"))?;
-        self.reader.copy_to(&name, &target, u64::MAX - 1)?;
+        self.reader.copy_to(&name, &target, lib.database_limit()?)?;
         Ok(target)
     }
 

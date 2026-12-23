@@ -396,6 +396,11 @@ fn sha256_file(path: &Path) -> std::io::Result<String> {
     copy_hashing(&mut fs::File::open(path)?, &mut std::io::sink())
 }
 
+// 不上界面：读取失败的诊断原文，界面使用错误代码
+fn too_large() -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, "条目超出上限")
+}
+
 /// 把 `from` 全部写进 `to`，返回内容的 SHA-256。
 fn copy_hashing(from: &mut dyn Read, to: &mut dyn Write) -> std::io::Result<String> {
     let mut h = Sha256::new();
@@ -404,6 +409,32 @@ fn copy_hashing(from: &mut dyn Read, to: &mut dyn Write) -> std::io::Result<Stri
         let n = from.read(&mut buf)?;
         if n == 0 {
             break;
+        }
+        h.update(&buf[..n]);
+        to.write_all(&buf[..n])?;
+    }
+    to.flush()?;
+    Ok(format!("{:x}", h.finalize()))
+}
+
+/// 把 `from` 写进 `to`，最多 `limit` 字节，返回内容的 SHA-256；超过 `limit` 时出错。
+fn copy_hashing_bounded(
+    from: &mut dyn Read,
+    to: &mut dyn Write,
+    limit: u64,
+) -> std::io::Result<String> {
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    let mut total = 0u64;
+    let mut limited = from.take(limit.saturating_add(1));
+    loop {
+        let n = limited.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        total = total.saturating_add(n as u64);
+        if total > limit {
+            return Err(too_large());
         }
         h.update(&buf[..n]);
         to.write_all(&buf[..n])?;

@@ -720,3 +720,80 @@ fn a_package_import_that_stops_partway_keeps_the_count_and_the_cause() {
     assert_eq!(image_count(&other.library), 1, "已写入的图留着");
     assert!(other.groups.list().unwrap().is_empty(), "参考组尚未保存");
 }
+
+#[test]
+fn oversized_deflated_manifest_is_rejected_before_unbounded_decompression() {
+    let dir = tempfile::tempdir().unwrap();
+    let ref_zip = dir.path().join("bomb.kinshoko-group");
+    {
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&ref_zip).unwrap());
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        zip.start_file("manifest.json", options).unwrap();
+        let chunk = vec![b' '; 1 << 20];
+        for _ in 0..32 {
+            std::io::Write::write_all(&mut zip, &chunk).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    assert!(std::fs::metadata(&ref_zip).unwrap().len() < 128 * 1024);
+    let err = kinshoko_core::reference_groups::read_package(&ref_zip).unwrap_err();
+    assert!(
+        matches!(err, GroupError::PackageDamaged(PackageDamage::Archive(_))),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn oversized_original_stream_and_unbounded_declared_size_are_rejected() {
+    let studio = Studio::new();
+    let package = studio.export();
+    let other = OtherComputer::new();
+    other.library.set_safe_mode(false);
+
+    // 1. Original entry whose deflated stream exceeds its manifest-declared size.
+    let expanded = studio.dir.path().join("expanded-original.kinshoko-group");
+    {
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&expanded).unwrap());
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        let mut replaced = false;
+        for (name, bytes) in zip_entries(&package) {
+            zip.start_file(&name, options).unwrap();
+            if name.starts_with("originals/") && !replaced {
+                let extra = vec![0u8; bytes.len() + 64 * 1024];
+                std::io::Write::write_all(&mut zip, &extra).unwrap();
+                replaced = true;
+            } else {
+                std::io::Write::write_all(&mut zip, &bytes).unwrap();
+            }
+        }
+        zip.finish().unwrap();
+    }
+    let err = other
+        .groups
+        .import_package(&expanded, &other.library)
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            GroupError::PackageDamaged(PackageDamage::ImageMismatch { .. })
+        ),
+        "{err:?}"
+    );
+    assert_eq!(image_count(&other.library), 0);
+    assert!(other.groups.list().unwrap().is_empty());
+
+    // 2. Crafted manifest declaring u64::MAX size for an original must fail without OOM pre-allocation.
+    let huge_declared = repackage(&studio, &package, "huge-declared-size", |manifest, _| {
+        manifest["images"][0]["size"] = json!(u64::MAX);
+    });
+    let err = other
+        .groups
+        .import_package(&huge_declared, &other.library)
+        .unwrap_err();
+    assert!(
+        matches!(err, GroupError::PackageDamaged(PackageDamage::Archive(_))),
+        "{err:?}"
+    );
+}

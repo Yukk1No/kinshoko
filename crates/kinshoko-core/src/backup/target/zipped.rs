@@ -12,6 +12,8 @@ use std::sync::{Mutex, MutexGuard};
 
 /// 清单的上限；认备份时只读这么多。
 const MANIFEST_LIMIT: u64 = 64 << 20;
+/// 读条目时的初始预分配上限，不直接信任 ZIP 头里的大小。
+const MAX_PREALLOC: u64 = 64 << 10;
 
 type Archive = zip::ZipArchive<BufReader<fs::File>>;
 
@@ -142,25 +144,33 @@ impl ZippedBackupFolder {
         if entry.size() > limit {
             return Err(too_large());
         }
-        let mut out = Vec::with_capacity(entry.size() as usize);
-        entry.take(limit + 1).read_to_end(&mut out)?;
+        let mut out = Vec::with_capacity(entry.size().min(MAX_PREALLOC) as usize);
+        entry.take(limit.saturating_add(1)).read_to_end(&mut out)?;
         if out.len() as u64 > limit {
             return Err(too_large());
         }
         Ok(out)
     }
 
-    /// 把一个条目流式写到 `target`，只写记录的 `size` 字节；多出来时出错。
+    /// 把一个条目流式写到 `target`，只写记录的 `size` 字节；多出来时出错并清理临时文件。
     fn copy(&self, rel: &str, target: &Path, size: u64) -> std::io::Result<()> {
         let index = self.index(rel)?;
         let mut archive = self.lock();
         let entry = archive.by_index(index).map_err(zip_error)?;
         let mut out = fs::File::create(target)?;
-        let written = std::io::copy(&mut entry.take(size + 1), &mut out)?;
-        if written > size {
-            return Err(too_large());
+        let result =
+            std::io::copy(&mut entry.take(size.saturating_add(1)), &mut out).and_then(|written| {
+                if written > size {
+                    Err(too_large())
+                } else {
+                    Ok(())
+                }
+            });
+        drop(out);
+        if result.is_err() {
+            let _ = fs::remove_file(target);
         }
-        Ok(())
+        result
     }
 }
 
@@ -211,7 +221,7 @@ impl SnapshotSource for ZippedBackupFolder {
         self.copy(
             &format!("{SNAPSHOTS}/{snapshot_id}/{name}"),
             &target,
-            u64::MAX - 1,
+            lib.database_limit()?,
         )?;
         Ok(target)
     }

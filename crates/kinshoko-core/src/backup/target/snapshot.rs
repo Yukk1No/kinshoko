@@ -143,6 +143,7 @@ pub(super) fn manifest_library(
             .strip_prefix(work.join("libraries").join(&snap.library.id))
             .map_err(std::io::Error::other)?
             .to_path_buf(),
+        database_size: Some(fs::metadata(&snap.database)?.len()),
         database_sha256: library::hash_file(&snap.database)?,
         originals: snap.originals.iter().map(|d| d.file.clone()).collect(),
         curation: snap.curation.clone(),

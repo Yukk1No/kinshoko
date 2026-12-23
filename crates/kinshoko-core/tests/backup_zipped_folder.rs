@@ -451,3 +451,91 @@ fn a_backup_folder_restores_the_chosen_date() {
         BTreeSet::from(["眼睛".to_string()])
     );
 }
+
+#[test]
+fn oversized_deflated_database_is_rejected_before_library_mismatch() {
+    use kinshoko_core::backup::RestoreProblem;
+
+    let device = Device::new();
+    let backups = tempfile::tempdir().unwrap();
+    let (layout, _, second) = two_backups(&device, backups.path());
+    let out = tempfile::tempdir().unwrap();
+    let replaced = std::cell::Cell::new(false);
+    let zip = zip_folder(
+        &out.path().join("db-bomb.zip"),
+        Zipping {
+            dir: &layout,
+            prefix: "kinshoko-backup/",
+            method: CompressionMethod::Deflated,
+            large_file: false,
+            edit: &|rel, bytes| {
+                if !replaced.get() && rel.ends_with(".sqlite") && rel.contains(&second) {
+                    replaced.set(true);
+                    return Some(vec![0u8; 32 << 20]);
+                }
+                Some(bytes)
+            },
+        },
+    );
+    assert!(replaced.get());
+    let into = device.dir.path().join("恢复-db-bomb");
+    let source = BackupSource::open(&zip).unwrap();
+    let res = source.restore(RestoreRequest::new(
+        &second,
+        &into,
+        &device.groups,
+        at(2, 1),
+        &fresh_catalog(),
+    ));
+    assert!(res.is_err());
+    assert!(
+        !matches!(res, Err(BackupError::Incomplete(ref w)) if matches!(&**w, RestoreProblem::LibraryMismatch { .. })),
+        "{res:?}"
+    );
+    assert!(
+        matches!(res, Err(BackupError::Io(ref e)) if e.kind() == std::io::ErrorKind::InvalidData),
+        "{res:?}"
+    );
+    assert!(entries(&into).is_empty(), "{:?}", entries(&into));
+}
+
+#[test]
+fn legacy_v1_manifest_without_database_size_still_restores() {
+    let device = Device::new();
+    let backups = tempfile::tempdir().unwrap();
+    let (layout, _, second) = two_backups(&device, backups.path());
+    let out = tempfile::tempdir().unwrap();
+    let zip = zip_folder(
+        &out.path().join("legacy-v1.zip"),
+        Zipping {
+            dir: &layout,
+            prefix: "kinshoko-backup/",
+            method: CompressionMethod::Deflated,
+            large_file: false,
+            edit: &|rel, bytes| {
+                if rel.ends_with("/manifest.json") {
+                    let mut value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                    if let Some(libs) = value["libraries"].as_array_mut() {
+                        for lib in libs {
+                            lib.as_object_mut().unwrap().remove("databaseSize");
+                        }
+                    }
+                    return Some(serde_json::to_vec(&value).unwrap());
+                }
+                Some(bytes)
+            },
+        },
+    );
+    let into = device.dir.path().join("恢复-legacy");
+    let report = BackupSource::open(&zip)
+        .unwrap()
+        .restore(RestoreRequest::new(
+            &second,
+            &into,
+            &device.groups,
+            at(2, 1),
+            &fresh_catalog(),
+        ))
+        .unwrap();
+    assert!(report.check.passed(), "{:?}", report.check);
+}

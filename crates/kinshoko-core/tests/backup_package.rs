@@ -499,3 +499,66 @@ fn a_damaged_original_inside_the_file_is_not_restored() {
     assert!(names(&into).is_empty());
     assert!(groups.list().unwrap().is_empty());
 }
+
+#[test]
+fn oversized_deflated_database_in_backup_package_is_rejected_before_library_mismatch() {
+    use kinshoko_core::backup::RestoreProblem;
+
+    let device = Device::new();
+    device.curate();
+    let out = tempfile::tempdir().unwrap();
+    let file = out.path().join("备份.ksk");
+    export(&device, &file, VolumeLimits::default()).unwrap();
+
+    let bomb = out.path().join("db-bomb.ksk");
+    let mut archive = zip::ZipArchive::new(std::fs::File::open(&file).unwrap()).unwrap();
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(&bomb).unwrap());
+    let deflated = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    let mut replaced = false;
+    for i in 0..archive.len() {
+        let mut entry = archive.by_index(i).unwrap();
+        let name = entry.name().to_string();
+        if !replaced && name.starts_with("snapshot/libraries/") && name.ends_with(".sqlite") {
+            writer.start_file(&name, deflated).unwrap();
+            let chunk = vec![0u8; 1 << 20];
+            for _ in 0..32 {
+                writer.write_all(&chunk).unwrap();
+            }
+            replaced = true;
+        } else {
+            let mut bytes = Vec::new();
+            entry.read_to_end(&mut bytes).unwrap();
+            writer
+                .start_file(name, zip::write::SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(&bytes).unwrap();
+        }
+    }
+    writer.finish().unwrap();
+    assert!(replaced);
+
+    let source = BackupSource::open(&bomb).unwrap();
+    let id = source.snapshots().unwrap()[0].id.clone();
+    let target = tempfile::tempdir().unwrap();
+    let groups = ReferenceGroups::open(&target.path().join("reference-groups")).unwrap();
+    let into: PathBuf = target.path().join("图库");
+    let res = source.restore(RestoreRequest::new(
+        &id,
+        &into,
+        &groups,
+        at(1, 1),
+        &fresh_catalog(),
+    ));
+    assert!(res.is_err());
+    assert!(
+        !matches!(res, Err(BackupError::Incomplete(ref w)) if matches!(&**w, RestoreProblem::LibraryMismatch { .. })),
+        "{res:?}"
+    );
+    assert!(
+        matches!(res, Err(BackupError::Io(ref e)) if e.kind() == std::io::ErrorKind::InvalidData),
+        "{res:?}"
+    );
+    assert!(names(&into).is_empty());
+    assert!(groups.list().unwrap().is_empty());
+}

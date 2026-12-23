@@ -124,12 +124,24 @@ impl BackupTarget {
     }
 }
 
+/// 数据库快照解压上限；旧版 v1 清单未记录 `databaseSize` 时以此兜底。
+pub(super) const DATABASE_LIMIT: u64 = 1 << 30;
+
 impl ManifestLibrary {
     /// 数据库快照在快照目录里的相对位置。
     pub(super) fn database_path(&self) -> PathBuf {
         Path::new("libraries")
             .join(&self.id)
             .join(&self.database_key)
+    }
+
+    /// 解压数据库快照允许的最大字节数。
+    pub(super) fn database_limit(&self) -> std::io::Result<u64> {
+        match self.database_size {
+            Some(size) if size <= DATABASE_LIMIT => Ok(size),
+            Some(_) => Err(too_large()),
+            None => Ok(DATABASE_LIMIT),
+        }
     }
 }
 

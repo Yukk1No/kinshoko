@@ -233,3 +233,84 @@ fn an_installed_model_with_a_mismatched_tag_list_is_not_ready_until_prepared_aga
         assert!(store.ready(&gpu).is_some(), "{case}");
     }
 }
+
+#[test]
+fn oversized_deflated_tag_list_is_rejected_before_csv_parsing() {
+    use kinshoko_core::tagging::ImportError;
+
+    let dir = tempfile::tempdir().unwrap();
+    let model_zip = dir.path().join("bomb-model.zip");
+    {
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&model_zip).unwrap());
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        zip.start_file("model.onnx", options).unwrap();
+        zip.write_all(b"dummy").unwrap();
+        zip.start_file("selected_tags.csv", options).unwrap();
+        let chunk = vec![b'a'; 1 << 20];
+        for _ in 0..24 {
+            zip.write_all(&chunk).unwrap();
+        }
+        zip.finish().unwrap();
+    }
+    assert!(std::fs::metadata(&model_zip).unwrap().len() < 128 * 1024);
+
+    let store = ModelStore::new(dir.path().join("models"), "http://127.0.0.1:0");
+    let err = store
+        .import_package(&model_zip, &kinshoko_core::tagging::catalog())
+        .unwrap_err();
+    assert!(!matches!(err, ImportError::Unsupported { .. }), "{err:?}");
+    assert!(matches!(err, ImportError::Unreadable(_)), "{err:?}");
+}
+
+#[test]
+fn forged_onnx_header_exceeding_spec_size_stops_and_cleans_up() {
+    use kinshoko_core::tagging::ImportError;
+
+    let dir = tempfile::tempdir().unwrap();
+    let server = ModelServer::start();
+    let (gpu, cpu) = specs(&server);
+    let pkg = dir.path().join("forged.zip");
+    {
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&pkg).unwrap());
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        zip.start_file("model_fp16.onnx", options).unwrap();
+        zip.write_all(&vec![0u8; 64 * 1024]).unwrap();
+        zip.start_file("selected_tags.csv", options).unwrap();
+        zip.write_all(TAGS_CSV.as_bytes()).unwrap();
+        zip.finish().unwrap();
+    }
+    // Forge the uncompressed size in both the local file header and central directory header
+    // to match gpu.size (MODEL.len()), while the deflated stream still decompresses to 64 KiB.
+    let mut raw = std::fs::read(&pkg).unwrap();
+    let real_len = (64 * 1024u32).to_le_bytes();
+    let forged_len = (gpu.size as u32).to_le_bytes();
+    // Local file header for first entry starts at offset 0: uncompressed size is at offset 22..26.
+    assert_eq!(&raw[0..4], b"PK\x03\x04");
+    assert_eq!(&raw[22..26], &real_len);
+    raw[22..26].copy_from_slice(&forged_len);
+    // Central directory header for first entry: find first PK\x01\x02, uncompressed size at +24..+28.
+    let cd_pos = raw
+        .windows(4)
+        .position(|w| w == b"PK\x01\x02")
+        .expect("central directory header");
+    assert_eq!(&raw[cd_pos + 24..cd_pos + 28], &real_len);
+    raw[cd_pos + 24..cd_pos + 28].copy_from_slice(&forged_len);
+    std::fs::write(&pkg, &raw).unwrap();
+
+    let models_dir = dir.path().join("models");
+    let store = ModelStore::new(models_dir.clone(), server.base_url());
+    let err = store.import_package(&pkg, &[gpu, cpu]).unwrap_err();
+    assert!(
+        matches!(err, ImportError::UnpackFailed(ref e) if e.kind() == std::io::ErrorKind::InvalidData),
+        "{err:?}"
+    );
+    let leftovers: Vec<_> = std::fs::read_dir(&models_dir)
+        .map(|d| d.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default();
+    assert!(
+        leftovers.is_empty(),
+        "no leftover temp files: {leftovers:?}"
+    );
+}

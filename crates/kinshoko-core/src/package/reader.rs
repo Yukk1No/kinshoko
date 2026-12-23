@@ -9,6 +9,8 @@ use std::sync::{Mutex, MutexGuard};
 
 /// 根清单的上限。
 const MANIFEST_LIMIT: u64 = 16 << 20;
+/// 读条目时的初始预分配上限，不直接信任 ZIP 头里的大小。
+const MAX_PREALLOC: u64 = 64 << 10;
 
 type Archive = zip::ZipArchive<BufReader<File>>;
 
@@ -138,12 +140,18 @@ impl PackageReader {
         Ok(written)
     }
 
-    /// 把条目写成文件 `target`，最多 `limit` 字节。
+    /// 把条目写成文件 `target`，最多 `limit` 字节；失败时清理临时文件。
     pub fn copy_to(&self, name: &str, target: &Path, limit: u64) -> io::Result<u64> {
         let mut out = fs::File::create(target)?;
-        let written = self.copy_into(name, &mut out, limit)?;
-        out.sync_all()?;
-        Ok(written)
+        let result = self.copy_into(name, &mut out, limit).and_then(|written| {
+            out.sync_all()?;
+            Ok(written)
+        });
+        drop(out);
+        if result.is_err() {
+            let _ = fs::remove_file(target);
+        }
+        result
     }
 }
 
@@ -152,8 +160,8 @@ fn read_index(archive: &mut Archive, index: usize, limit: u64) -> io::Result<Vec
     if entry.size() > limit {
         return Err(too_large());
     }
-    let mut out = Vec::with_capacity(entry.size() as usize);
-    entry.take(limit + 1).read_to_end(&mut out)?;
+    let mut out = Vec::with_capacity(entry.size().min(MAX_PREALLOC) as usize);
+    entry.take(limit.saturating_add(1)).read_to_end(&mut out)?;
     if out.len() as u64 > limit {
         return Err(too_large());
     }

@@ -35,16 +35,21 @@ impl ModelStore {
         }
         let (onnx_index, onnx_name, size) = onnx.ok_or(ImportError::NoModel)?;
         let tags_index = tags.ok_or(ImportError::NoTags { file: TAGS_FILE })?;
-        let mut tags_csv = Vec::new();
+        let mut tags_csv = Vec::with_capacity(MAX_PREALLOC);
         zip.by_index(tags_index)
             .map_err(unreadable)?
+            .take(TAGS_LIMIT.saturating_add(1))
             .read_to_end(&mut tags_csv)
             .map_err(unreadable)?;
+        if tags_csv.len() as u64 > TAGS_LIMIT {
+            return Err(unreadable(too_large()));
+        }
         check_tags_csv(&tags_csv)?;
         let candidates: Vec<&ModelSpec> = models.iter().filter(|s| s.size == size).collect();
         if candidates.is_empty() {
             return Err(ImportError::Unsupported { file: onnx_name });
         }
+        let max_size = candidates.iter().map(|s| s.size).max().unwrap_or(0);
 
         // 先解压到模型目录里的临时文件，边写边算哈希；认出是哪个模型后再改名就位。
         fs::create_dir_all(&self.dir).map_err(ImportError::DirFailed)?;
@@ -56,7 +61,8 @@ impl ModelStore {
             .map_err(unreadable)
             .and_then(|mut entry| {
                 let mut out = fs::File::create(&tmp)?;
-                copy_hashing(&mut entry, &mut out).map_err(ImportError::UnpackFailed)
+                copy_hashing_bounded(&mut entry, &mut out, max_size)
+                    .map_err(ImportError::UnpackFailed)
             });
         let spec = match extracted {
             Ok(sha) => candidates.into_iter().find(|s| s.sha256 == sha),
@@ -99,6 +105,10 @@ impl ModelStore {
 }
 
 const TAGS_FILE: &str = "selected_tags.csv";
+/// 词表解压上限。
+const TAGS_LIMIT: u64 = 16 << 20;
+/// 读词表时的初始预分配上限。
+const MAX_PREALLOC: usize = 64 << 10;
 
 /// 读包里的条目失败：zip 的错误或读文件的错误。
 fn unreadable(e: impl std::error::Error + Send + Sync + 'static) -> ImportError {

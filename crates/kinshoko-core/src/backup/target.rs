@@ -142,6 +142,9 @@ struct ManifestLibrary {
     /// Library 返回的快照文件键，Backup 不推断资料库的磁盘布局。
     #[serde(default = "legacy_database_key")]
     database_key: PathBuf,
+    /// 数据库快照的字节数；早期 v1 清单没有该字段。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    database_size: Option<u64>,
     database_sha256: String,
     originals: Vec<OriginalFile>,
     curation: Vec<TableDigest>,
