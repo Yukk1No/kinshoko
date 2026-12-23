@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, isInaccessible, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import type { BackupPreview } from "../bindings/BackupPreview";
@@ -335,6 +335,14 @@ describe("设置：备份", () => {
 });
 
 describe("图库所在的硬盘没插时", () => {
+  // 备份日期跨年后会带上年份：日期固定在最近一次备份的第二天正午。
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 9, 6, 12) });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   const day = 86_400_000;
   // 硬盘没接上时备份写进清单的原因：数据库文件不在（core `Library::inspect`）。
   const unplugged: { reason: CommandError } = { reason: { code: "notALibrary", path: "F:\\旧库" } };

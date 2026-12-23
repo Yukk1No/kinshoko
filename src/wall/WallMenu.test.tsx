@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { MenuPopup } from "../ui/Menu";
@@ -8,7 +8,14 @@ import type { BrowserCard } from "./Wall";
 import { pickerNames, pickValue } from "../test/picker";
 import type { BrowseScope } from "../bindings/BrowseScope";
 
-afterEach(cleanup);
+// 没有名称的参考组写新建时间，跨年后会带上年份：日期固定在参考组新建后两天的正午。
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 20, 12) });
+});
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 const card = (id: string, extra: Partial<BrowserCard> = {}): BrowserCard => ({
   id,
