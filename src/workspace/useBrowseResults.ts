@@ -27,7 +27,6 @@ export function useBrowseResults({
   closeViewer,
   clearSources,
   applySelection,
-  setResultCount,
   setReloadKey,
   setVocabularyKey,
 }: {
@@ -38,7 +37,6 @@ export function useBrowseResults({
   closeViewer: () => void;
   clearSources: () => void;
   applySelection: (ids: Set<string>, reason: "clear" | "prune") => void;
-  setResultCount: Dispatch<SetStateAction<number | null>>;
   setReloadKey: Dispatch<SetStateAction<number>>;
   setVocabularyKey: Dispatch<SetStateAction<number>>;
 }) {
@@ -51,7 +49,6 @@ export function useBrowseResults({
     closeViewer,
     clearSources,
     applySelection,
-    setResultCount,
     setReloadKey,
     setVocabularyKey,
   });
@@ -60,7 +57,6 @@ export function useBrowseResults({
     closeViewer,
     clearSources,
     applySelection,
-    setResultCount,
     setReloadKey,
     setVocabularyKey,
   };
@@ -152,7 +148,6 @@ export function useBrowseResults({
       // 不能把它回滚（旧读取回滚后，同修订通知会被误判成又一次新修订）。
       mirrorValue.current = page.status;
       workspaceStatusMirror.accept(keyRef.current, page.status);
-      io.current.setResultCount(page.total);
     }
     return outcome.acceptedPage;
   };

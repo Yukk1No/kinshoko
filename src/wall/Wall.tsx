@@ -26,11 +26,12 @@ import {
   imageDragMode,
 } from "./wallShared";
 import { wallCardNode, type CardHandlers } from "./WallCard";
-import { cardInset, expandTray, TRAY_PAD, useOpenTray, veiledSheets, stackHolding, storableAnchor } from "./imageSets";
+import { cardInset, TRAY_PAD, veiledSheets, stackHolding, storableAnchor } from "./imageSets";
 import { cardRenderKey, sameBrowserCard, type WallCardItem } from "./mountedCardNode";
 import { useTrayGhosts } from "./useTrayGhosts";
 import { useWallHandle } from "./useWallHandle";
 import { useWallPages } from "./useWallPages";
+import { useWallResults } from "./wallResults";
 import { useReleaseLanding, useSealRelease } from "./useSealRelease";
 import { usePrefetchThumbnails } from "./usePrefetchThumbnails";
 import { thumbnailTier } from "./thumbnailTier";
@@ -58,12 +59,11 @@ export function Wall({
   hidden = false,
   workspaceScope,
   onInspectSources,
-  onCardsChange,
+  results,
   browsePager,
   density = TARGET,
   onDensityPreview,
   onDensityCommit,
-  onTotalChange,
   onError,
   scope,
   conditions = NO_CONDITIONS,
@@ -95,29 +95,15 @@ export function Wall({
   const storeKey = searching ? null : wallAnchorKey(workspaceScope);
   const coreRef = useRef<MasonryWallHandle>(null);
 
-  const [cards, setCards] = useState<BrowserCard[]>([]);
-  const shownCards = useRef(cards);
-  shownCards.current = cards;
-  const { openSet, setOpenSet, shown, tray, trayIds } = useOpenTray(cards, stackSets);
+  const ownResults = useWallResults("");
+  const { cards, cursor, total, error, openSet, shown, tray, trayIds, count, store } = results ?? ownResults;
+  const setOpenSet = useCallback((key: string | null) => store.update(() => ({ openSet: key })), [store]);
   const shownRef = useRef(shown);
   shownRef.current = shown;
-
-  const publishCards = useRef<(next: BrowserCard[]) => void>(() => {});
-  publishCards.current = (next) => {
-    onCardsChange?.(expandTray(next, stackSets ? openSet : null).shown);
-  };
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [total, setTotal] = useState<number | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [stacked, setStacked] = useState(0);
-  useEffect(() => {
-    onTotalChange?.(total === null ? null : total + stacked);
-  }, [onTotalChange, total, stacked]);
 
   const localPager = useRef<BrowsePager | null>(null);
   if (!localPager.current) localPager.current = createLocalBrowsePager();
   const pager = browsePager ?? localPager.current;
-  const inflight = useRef<number | null>(null);
   const view = useRef({ conditions, workspaceScope, safeMode });
   view.current = { conditions, workspaceScope, safeMode };
   const lens = `${JSON.stringify(conditions)}\n${safeMode}\n${JSON.stringify(workspaceScope)}`;
@@ -126,15 +112,9 @@ export function Wall({
     if (prevLens.current === lens) return;
     prevLens.current = lens;
     pager.invalidate();
-    inflight.current = null;
-    setCursor(null);
-  }, [lens, pager]);
-  useLayoutEffect(() => {
-    return () => {
-      pager.invalidate();
-      inflight.current = null;
-    };
-  }, [pager]);
+    store.update(() => ({ cursor: null }));
+  }, [lens, pager, store]);
+  useLayoutEffect(() => () => pager.invalidate(), [pager]);
 
   const pendingRemoval = useRef(new Set<string>());
   const releasePage = useRef(false);
@@ -144,7 +124,7 @@ export function Wall({
   const selectedRef = useRef(selected);
   selectedRef.current = selected;
   const selection = useWallSelectAll({
-    total: total === null ? null : total + stacked,
+    total: count,
     query: { scope: workspaceScope, conditions, cursor, stackSets },
     safeMode,
     pager,
@@ -156,7 +136,7 @@ export function Wall({
     onSelectionChange,
     onSelectAllStart,
     frozenSelection,
-    onError: onError ?? ((error) => setError(errorText(error))),
+    onError: onError ?? ((error) => store.update(() => ({ error: errorText(error) }))),
   });
   const loadMoreRef = useRef<() => void>(() => {});
   const lastOpened = useRef<string | null>(null);
@@ -170,14 +150,10 @@ export function Wall({
     ref,
     coreRef,
     pager,
-    inflight,
     loadMoreRef,
     canActOnSelection: selection.canActOnSelection,
-    shownCards,
+    store,
     pendingRemoval,
-    setCards,
-    setTotal,
-    setStacked,
     order,
     onRemoving: removing,
     onPutBack: puttingBack,
@@ -192,10 +168,6 @@ export function Wall({
   const thumbnailPx = useMemo(() => Math.ceil((density / uiScale) * 1.5 * dpr), [density, uiScale, dpr]);
   const tier = thumbnailTier(thumbnailPx);
 
-  useEffect(() => {
-    onCardsChange?.(shown);
-  }, [shown, onCardsChange]);
-
   // 跳到某张图（#519）：它收在一摞里时打开那一摞并停在这一页上，选中的才看得见。
   const sought = useRef(false);
   useLayoutEffect(() => {
@@ -207,10 +179,10 @@ export function Wall({
     }
     sought.current = true;
     // 查找结果不记滚动位置：要定位的图直接交给墙当锚点，首次读取才会读到它为止。
-    if (storeKey !== null || shownCards.current.length) return;
+    if (storeKey !== null || store.now().cards.length) return;
     coreRef.current?.beginRestore();
     coreRef.current?.setAnchor({ id: reveal, delta: -12 });
-  }, [reveal, storeKey]);
+  }, [reveal, storeKey, store]);
   const arrivedAt = useRef(onRevealed);
   arrivedAt.current = onRevealed;
   useEffect(() => {
@@ -239,16 +211,10 @@ export function Wall({
   const { loadMore } = useWallPages({
     coreRef,
     columnWidth: density / uiScale,
-    setCards,
+    store,
     cursor,
-    setCursor,
-    setTotal,
-    setError,
     pager,
-    inflight,
     view,
-    shownCards,
-    publishCards,
     preservedIds: selectedRef,
     syncSelection: selection.page,
     releasePage,
@@ -258,15 +224,13 @@ export function Wall({
     safeMode,
     pendingRemoval,
     stackSets,
-    setStacked,
   });
 
   const { revealed, arriving, fxHost, fx, releaseDue, book, releaseOnScreen } = useSealRelease({
     safeMode,
     cards,
-    setCards,
+    store,
     coreRef,
-    shownCards,
     sealDrop,
     viewerOpen,
     releasePage,
