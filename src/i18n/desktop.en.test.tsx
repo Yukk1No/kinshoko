@@ -191,8 +191,7 @@ describe("英文界面：桌面", () => {
     cleanup();
     expectNoChinese(pinMenu(pin({ veiled: false })));
     expect(screen.getAllByRole("note").map((note) => note.textContent)).toEqual([
-      "Can't copy this image in Safe mode",
-      "Can't open this image in Safe mode",
+      "Can't copy or open this image in Safe mode",
     ]);
     cleanup();
     expectNoChinese(pinMenu(pin({ confirmReveal: true })));

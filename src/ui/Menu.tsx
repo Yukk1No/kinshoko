@@ -87,6 +87,12 @@ function useRow(kind: "folder" | "plain") {
   };
 }
 
+/** 这棵菜单此刻用指针还是键盘操作。自己画控件的菜单内容（钉图菜单的凹槽）用它。 */
+export function useMenuInput() {
+  const ctrl = useContext(CascadeContext)?.ctrl;
+  return useSyncExternalStore(ctrl?.subscribe ?? NO_SUBSCRIBE, () => ctrl?.getState().input ?? "pointer");
+}
+
 /** 菜单的一层浮层：向 controller 登记自己，并标出当前输入方式（指针时高亮跟 cascade 状态走，键盘时跟焦点走）。 */
 function Level({
   cascade,

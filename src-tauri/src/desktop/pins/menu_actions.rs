@@ -68,7 +68,17 @@ pub(super) fn native_menu(
     });
 }
 
-/// 选了钉图菜单里的一项：先收起菜单窗口（焦点交回钉图），再在别的线程上做这件事。
+/// 做完菜单仍开着的几项：菜单顶部凹槽里的翻转、旋转与透明度，画师看着钉图接着调。
+/// 与页面 `src/desktop/pinMenuQueue.ts` 的 `keepsMenuOpen` 一致。
+fn keeps_menu_open(action: &str) -> bool {
+    matches!(
+        action,
+        ACTION_FLIP_H | ACTION_FLIP_V | ACTION_ROTATE_CW | ACTION_ROTATE_CCW
+    ) || action.starts_with(ACTION_OPACITY)
+}
+
+/// 选了钉图菜单里的一项，在别的线程上做这件事。翻转、旋转与透明度不动菜单窗口（[`keeps_menu_open`]）；
+/// 其余的先收起菜单窗口（焦点交回打开菜单之前的程序）。
 /// 不是此刻打开着的那一次菜单（已经关掉、又开了新的）时不做。返回要在钉图上提示什么，
 /// 菜单页面按界面语言写好后经 [`show_pin_notice`] 交回。
 #[tauri::command]
@@ -78,7 +88,14 @@ pub async fn pin_menu_action(
     action: String,
     generation: u32,
 ) -> Result<Option<PinNotice>, CommandError> {
-    if super::super::menu::close(&app, generation).as_deref() != Some(pin.as_str()) {
+    let menu_pin = if keeps_menu_open(&action) {
+        super::super::menu::current(&app)
+            .filter(|open| open.generation == generation)
+            .map(|open| open.menu.pin)
+    } else {
+        super::super::menu::close(&app, generation)
+    };
+    if menu_pin.as_deref() != Some(pin.as_str()) {
         return Ok(None);
     }
     let trace = if action == ACTION_CLOSE {
@@ -243,6 +260,32 @@ fn copy_reference_pin(app: &AppHandle, pin: &str) -> Result<(), CommandError> {
 mod tests {
     use super::*;
     use kinshoko_core::desktop::{PinVeils, Placement};
+
+    #[test]
+    fn only_turning_and_opacity_keep_the_menu_open() {
+        for action in [
+            ACTION_FLIP_H,
+            ACTION_FLIP_V,
+            ACTION_ROTATE_CW,
+            ACTION_ROTATE_CCW,
+            "opacity:40",
+        ] {
+            assert!(keeps_menu_open(action), "{action}");
+        }
+        for action in [
+            ACTION_LOCK,
+            ACTION_ACTUAL_SIZE,
+            ACTION_COLLECT,
+            ACTION_COPY,
+            ACTION_CLOSE,
+            ACTION_REVEAL,
+            ACTION_OPEN,
+            ACTION_EDGE_HIDE,
+            ACTION_GROUP_MOVE,
+        ] {
+            assert!(!keeps_menu_open(action), "{action}");
+        }
+    }
 
     #[test]
     fn stale_open_dispatch_rejects_a_reference_pin_that_safe_mode_blocks() {
