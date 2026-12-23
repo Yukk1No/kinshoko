@@ -6,6 +6,7 @@
 mod app_shell;
 pub mod application_settings_backup;
 pub mod approx;
+mod atomic_file;
 pub mod backup;
 pub mod capture_move;
 pub mod data_dirs;
@@ -26,6 +27,7 @@ pub mod search;
 pub mod session;
 mod settings;
 mod shortcuts;
+mod single_flight;
 mod sqlite;
 pub mod subscription;
 pub mod tag_catalog;

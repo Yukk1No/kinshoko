@@ -18,7 +18,7 @@ impl Library {
         &self,
         placement_id: &str,
     ) -> Result<Option<PlacementRecord>, Error> {
-        placement_in(&self.inner.readers.get(), placement_id)
+        placement::find(&self.inner.readers.get(), placement_id)
     }
 
     /// 原库：在写事务里再核对一次独占，记下资源预留。之后到移动做完或撤回，这张图不接受整理、
@@ -36,7 +36,7 @@ impl Library {
                 }
                 return serde_json::from_str(&row.detail).map_err(|_| Error::CaptureMoveConflict);
             }
-            let current = placement_in(tx, &placement.placement_id)?;
+            let current = placement::find(tx, &placement.placement_id)?;
             if current.as_ref() != Some(&placement)
                 || placement_moved(tx, &placement.placement_id, &operation)?
                 || !exclusive(tx, &placement, &operation)?
@@ -79,7 +79,7 @@ impl Library {
                     .map(|done: SourceReleased| (done, None))
                     .map_err(|_| Error::CaptureMoveConflict);
             }
-            let placement = placement_in(tx, &row.placement_id)?;
+            let placement = placement::find(tx, &row.placement_id)?;
             let removed = !still_referenced
                 && match &placement {
                     Some(p) => p.image_id == row.image_id && exclusive(tx, p, &operation)?,

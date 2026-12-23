@@ -13,8 +13,8 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use super::edit::{ImageEdit, edit_in};
 use super::subscription_import::PIXIV_TRANSLATION;
-use super::tags::{self, FactSource};
-use super::{Error, Library, LibraryEvent, SubscriptionPage, WorkTag};
+use super::tags::FactSource;
+use super::{Error, Library, SubscriptionPage, WorkTag};
 use crate::reference_groups::ReferenceGroupUsage;
 
 /// 一张订阅收进来的图里的一页作品：哪个来源的哪个作品的第几页。
@@ -43,18 +43,6 @@ pub struct ReceivedMove {
     pub restored: bool,
     /// 本库原来就有的来源层。
     pub had_layers: Vec<String>,
-}
-
-impl MovableImage {
-    /// 这张图在资料库里的来源层，每个作品一层。
-    pub fn layers(&self) -> Vec<FactSource> {
-        let mut seen = HashSet::new();
-        self.pages
-            .iter()
-            .map(|p| FactSource::subscription(&p.source, &p.work_id))
-            .filter(|s| seen.insert(s.clone()))
-            .collect()
-    }
 }
 
 impl Library {
@@ -141,7 +129,7 @@ impl Library {
     ) -> Result<bool, Error> {
         let id = image_id.to_owned();
         let allowed: HashSet<String> = layers.iter().map(|l| l.as_str().to_owned()).collect();
-        let done = self.inner.write(move |tx| {
+        self.inner.commit(move |tx, effects| {
             let untouched: bool = tx.query_row(
                 "SELECT deleted_at IS NULL AND note_manual IS NULL AND rating_manual IS NULL
                         AND NOT EXISTS (SELECT 1 FROM folder_member WHERE image_id = ?1)
@@ -158,11 +146,11 @@ impl Library {
                     .collect::<Result<_, _>>()?
             };
             if !untouched || sources.iter().any(|s| !allowed.contains(s)) {
-                return Ok(None);
+                return Ok(false);
             }
             // 换位置（#149）锁着这张图（例如要复用它）：当作动过，留着。
             match super::capture_move::require_unreserved(tx, std::slice::from_ref(&id)) {
-                Err(Error::CaptureMoveConflict) => return Ok(None),
+                Err(Error::CaptureMoveConflict) => return Ok(false),
                 other => other?,
             }
             tx.execute(
@@ -170,21 +158,11 @@ impl Library {
                  WHERE id = ?2",
                 params![super::now_ms(), id],
             )?;
-            Ok(Some(tags::bump_revision(tx)?))
-        })?;
-        let Some(revision) = done else {
-            return Ok(false);
-        };
-        let library_id = self.inner.info.id.clone();
-        self.inner.hub.publish(LibraryEvent::ImagesChanged {
-            library_id: library_id.clone(),
-            image_ids: vec![image_id.to_owned()],
-        });
-        self.inner.hub.publish(LibraryEvent::VocabularyChanged {
-            library_id,
-            revision,
-        });
-        Ok(true)
+            effects.list_stale();
+            effects.vocabulary();
+            effects.images([id]);
+            Ok(true)
+        })
     }
 
     /// 移进回收站，不经浏览视角。
@@ -230,7 +208,7 @@ impl Library {
     ) -> Result<(), Error> {
         let id = image_id.to_owned();
         let layers: Vec<String> = layers.iter().map(|l| l.as_str().to_owned()).collect();
-        let revision = self.inner.write(move |tx| {
+        self.inner.commit(move |tx, effects| {
             // 换位置（#149）锁着这张图时一点不删：去掉来源后才发现回收不了，会留下没有来源的图。
             super::capture_move::require_unreserved(tx, std::slice::from_ref(&id))?;
             for layer in &layers {
@@ -247,17 +225,11 @@ impl Library {
                     params![id, layer],
                 )?;
             }
-            tags::bump_revision(tx)
+            effects.list_stale();
+            effects.vocabulary();
+            effects.images([id]);
+            Ok(())
         })?;
-        let library_id = self.inner.info.id.clone();
-        self.inner.hub.publish(LibraryEvent::ImagesChanged {
-            library_id: library_id.clone(),
-            image_ids: vec![image_id.to_owned()],
-        });
-        self.inner.hub.publish(LibraryEvent::VocabularyChanged {
-            library_id,
-            revision,
-        });
         let bare = self.inner.readers.get().query_row(
             "SELECT NOT EXISTS (SELECT 1 FROM image_source WHERE image_id = ?1)",
             [image_id],

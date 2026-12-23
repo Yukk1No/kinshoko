@@ -436,11 +436,6 @@ impl PinStore {
         self.pins.iter().find(|p| p.id == id)
     }
 
-    /// 改一个钉图的状态：`edit` 返回后需要 [`save`](Self::save)。不存在时为 `None`。
-    pub fn edit<T>(&mut self, id: &str, edit: impl FnOnce(&mut SavedPin) -> T) -> Option<T> {
-        self.pins.iter_mut().find(|p| p.id == id).map(edit)
-    }
-
     /// 加入或替换一个钉图。
     pub fn put(&mut self, pin: SavedPin) {
         match self.pins.iter_mut().find(|p| p.id == pin.id) {

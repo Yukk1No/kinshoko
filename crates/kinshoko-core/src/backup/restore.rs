@@ -99,11 +99,7 @@ impl<'a> RestoreBatch<'a> {
         self.save()
     }
     fn save(&self) -> Result<(), BackupError> {
-        let bytes = serde_json::to_vec_pretty(&self.journal).map_err(std::io::Error::other)?;
-        let temp = self.path.with_extension("json.incomplete");
-        write_synced(&temp, &bytes)?;
-        fs::rename(temp, &self.path)?;
-        Ok(())
+        Ok(crate::atomic_file::replace_json(&self.path, &self.journal)?)
     }
     pub(super) fn finish(mut self) -> Result<(), BackupError> {
         fs::remove_dir_all(&self.journal.stage)?;

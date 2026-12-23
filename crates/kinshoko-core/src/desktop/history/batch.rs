@@ -79,10 +79,6 @@ impl CollectedBatch {
         });
         self.drafts.push(collection.draft(collected));
     }
-
-    pub fn items(&self) -> &[CollectedItem] {
-        &self.items
-    }
 }
 
 impl CaptureHistory {
@@ -139,10 +135,6 @@ impl CaptureHistory {
 }
 
 impl CaptureBatch {
-    pub fn is_empty(&self) -> bool {
-        self.prepared.is_empty()
-    }
-
     /// 请求去重后的顺序（含不在历史里的项）。
     pub fn order(&self) -> &[String] {
         &self.order

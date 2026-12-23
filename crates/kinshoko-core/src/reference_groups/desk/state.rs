@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::super::captures::write_atomically;
+use crate::atomic_file;
 
 pub(super) const DESK_FILE: &str = "desk.json";
 const FORMAT: &str = "kinshoko.desk";
@@ -84,5 +84,5 @@ pub(super) fn load(path: &Path) -> io::Result<Loaded> {
 
 pub(super) fn save(path: &Path, file: &DeskFile) -> io::Result<()> {
     let bytes = serde_json::to_vec_pretty(file).map_err(io::Error::other)?;
-    write_atomically(path, &bytes)
+    atomic_file::replace_shared(path, &bytes)
 }

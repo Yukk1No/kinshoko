@@ -1,7 +1,5 @@
 //! Shared fixtures for the `portable_tags` integration tests.
 
-#![allow(dead_code)]
-
 use image::{Rgba, RgbaImage};
 use kinshoko_core::Library;
 use kinshoko_core::library::{ImportSource, TagEdit, TagNamespace, TagRef};

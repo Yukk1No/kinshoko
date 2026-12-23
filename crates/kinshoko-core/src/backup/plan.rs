@@ -216,18 +216,7 @@ impl BackupPlan {
         change(&mut next);
         next.format = FORMAT.into();
         next.format_version = FORMAT_VERSION;
-        if let Some(dir) = self.path.parent() {
-            fs::create_dir_all(dir)?;
-        }
-        let tmp = self.path.with_extension("json.tmp");
-        let bytes = serde_json::to_vec_pretty(&next).map_err(io::Error::other)?;
-        {
-            use std::io::Write;
-            let mut f = fs::File::create(&tmp)?;
-            f.write_all(&bytes)?;
-            f.sync_all()?;
-        }
-        fs::rename(&tmp, &self.path)?;
+        crate::atomic_file::replace_json(&self.path, &next)?;
         self.file = next;
         Ok(())
     }

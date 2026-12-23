@@ -4,20 +4,14 @@ use super::*;
 impl Worker {
     pub(super) fn run(mut self) {
         loop {
-            let (stop, paused) = {
-                let c = self.shared.control();
-                (c.stop, c.paused)
-            };
+            let (stop, paused) = self.shared.begin_pass();
             if stop {
                 break;
             }
             if paused {
                 self.end_session();
                 self.shared.set(TaggingStatus::Paused);
-                let c = self.shared.control();
-                if c.paused && !c.stop {
-                    drop(self.shared.wake.wait(c));
-                }
+                self.shared.wait_while_paused();
                 continue;
             }
             if self.yields() {
