@@ -56,6 +56,7 @@ const settings: Translation<typeof zh> = {
     zoomIn: "Enlarge interface",
     zoomOut: "Shrink interface",
     zoomReset: "Reset interface to 100%",
+    search: "Search images",
     viewerGroup: "Viewer",
     viewer: {
       zoom: "Zoom",

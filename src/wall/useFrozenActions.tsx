@@ -8,7 +8,7 @@ import { useToast } from "../ui/Toast";
 import { consumeSelection } from "../workspace/consumeSelection";
 import type { FrozenSelection, FrozenView } from "../workspace/frozenSelection";
 import type { WallMenuActions } from "./WallMenu";
-import { PIN_LIMIT, staggeredPins, type WallActionsOptions } from "./useWallActions";
+import { PIN_LIMIT, staggeredPins, startNewGroup, type WallActionsOptions } from "./useWallActions";
 import { editFrozen } from "./editFrozen";
 import { FrozenDelete } from "./FrozenDelete";
 import { loadedMembers, removeLeaving } from "./removal";
@@ -79,6 +79,10 @@ export function useFrozenActions(o: WallActionsOptions, local: WallMenuActions) 
           );
         if (skipped) o.onNotice(i18n.t("wall:notice.selectionSkipped", { count: skipped }));
       });
+    },
+    newGroup: (cards, point) => {
+      if (!owner || !allowed()) return;
+      startNewGroup(() => actions.pin(cards, point), o.onError);
     },
     purge: () => {
       const view = owner?.snapshot();

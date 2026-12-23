@@ -1,3 +1,5 @@
+import { noOverlayOpen } from "../keymap/overlay";
+import { usePageKeymap } from "../keymap/usePageKeymap";
 import { memo, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import type { Condition } from "../bindings/Condition";
@@ -100,7 +102,11 @@ type Props = {
   /** 放在表单里（智能文件夹对话框）：条件换行全部列出，不收进“+n”，也没有放大镜。 */
   form?: boolean;
   inputRef?: RefObject<HTMLInputElement | null>;
+  /** 按 Ctrl+F 或 / 走到这个查找框；所在的页藏起时不给。 */
+  hotkey?: boolean;
 };
+
+const SEARCH_KEYS = ["main.search"] as const;
 
 /**
  * 搜索框：条件以标签块显示，各条件同时满足。打字时下拉第一行是“查找‘X’”（按文字匹配），
@@ -122,6 +128,7 @@ export const SearchBox = memo(function SearchBox({
   workspace = false,
   extras,
   lead,
+  hotkey = false,
   placeholder,
   label,
   form = false,
@@ -156,6 +163,7 @@ export const SearchBox = memo(function SearchBox({
   const summaryLead = (i: number, count: number) => t(input.conditions[i].negate ? "noneOf" : "anyOf", { count });
   const ownField = useRef<HTMLInputElement>(null);
   const field = inputRef ?? ownField;
+  usePageKeymap(SEARCH_KEYS, () => field.current?.focus(), { disabled: !hotkey, when: noOverlayOpen });
   const [fit, setFit] = useState(Infinity);
   const measure = useRef(() => {});
   measure.current = () => {

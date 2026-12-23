@@ -18,6 +18,7 @@ import {
   Maximize,
   PanelRight,
   Pin,
+  Plus,
   RotateCcw,
   ShieldCheck,
   Trash,
@@ -50,6 +51,8 @@ export type WallMenuActions = {
   edit: (cards: BrowserCard[], edits: ImageEdit[], clear: boolean) => void;
   /** `point`：右键处；加进的正是桌面上的参考组时图钉在这里。 */
   addToGroup: (cards: BrowserCard[], groupId: string, point?: { x: number; y: number }) => void;
+  /** 新参考组：换成空桌面，把这些图钉上去；原来桌面上那一组留着。 */
+  newGroup: (cards: BrowserCard[], point: { x: number; y: number }) => void;
   inspectSources: (card: BrowserCard) => void;
   /** 彻底删除（先确认受影响的参考组）。 */
   purge: (cards: BrowserCard[]) => void;
@@ -130,7 +133,12 @@ export type GroupPick = {
   groups: GroupSummary[];
   point: { x: number; y: number };
   choose: (groupId: string) => void;
+  /** 名单第一行的“新参考组”。 */
+  create: () => void;
 };
+
+/** “新参考组”在选择浮层里的行号；参考组自己的编号是 UUID，不会相同。 */
+const NEW_GROUP = "new";
 
 /**
  * “加入参考组”：几个组时是子菜单；多了菜单会超出窗口又不能滚，改成一项，交给 `onPickGroup` 打开选择浮层。
@@ -147,32 +155,31 @@ function AddToGroup({
   point: { x: number; y: number };
   onPickGroup?: (pick: GroupPick) => void;
 }) {
-  const { t } = useTranslation(["wall", "common"]);
+  const { t } = useTranslation(["wall", "desktop"]);
   const { items, problem } = useList(actions.groups);
   const usable = items?.filter((g) => !g.problem) ?? [];
   const choose = (groupId: string) => actions.addToGroup(cards, groupId, point);
+  const create = () => actions.newGroup(cards, point);
   const label = t("menu.addToGroup");
   if (onPickGroup && usable.length >= PICKER_SEARCH_FROM)
     return (
-      <MenuItem icon={icon(LayoutDashboard)} onClick={() => onPickGroup({ groups: usable, point, choose })}>
+      <MenuItem icon={icon(LayoutDashboard)} onClick={() => onPickGroup({ groups: usable, point, choose, create })}>
         {t("menu.addToGroupItem")}
       </MenuItem>
     );
   return (
     <MenuSubmenu icon={icon(LayoutDashboard)} label={label} popupLabel={label} width={220}>
-      {!items ? (
-        <MenuTip>{t("menu.loadingGroups")}</MenuTip>
-      ) : problem ? (
-        <MenuTip>{problem}</MenuTip>
-      ) : usable.length ? (
-        usable.map((g) => (
-          <MenuItem key={g.id} onClick={() => choose(g.id)}>
-            {groupLabel(g)}
-          </MenuItem>
-        ))
-      ) : (
-        <MenuTip>{t("menu.noGroups")}</MenuTip>
-      )}
+      <MenuItem icon={icon(Plus)} onClick={create}>
+        {t("desktop:deskPanel.newGroup")}
+      </MenuItem>
+      {(!items || problem || usable.length > 0) && <MenuSeparator />}
+      {!items && <MenuTip>{t("menu.loadingGroups")}</MenuTip>}
+      {problem && <MenuTip>{problem}</MenuTip>}
+      {usable.map((g) => (
+        <MenuItem key={g.id} icon={icon(LayoutDashboard)} onClick={() => choose(g.id)}>
+          {groupLabel(g)}
+        </MenuItem>
+      ))}
     </MenuSubmenu>
   );
 }
@@ -181,7 +188,7 @@ function AddToGroup({
  * 右键菜单关掉后在原来的指针处打开的参考组名单。菜单先把焦点还给图片墙，浮层再拿走；关掉浮层时交回同一处。
  */
 function GroupPicker({ pick, onClose }: { pick: GroupPick; onClose: () => void }) {
-  const { t } = useTranslation("wall");
+  const { t } = useTranslation(["wall", "desktop"]);
   const anchor = useRef<HTMLSpanElement>(null);
   const [origin, setOrigin] = useState<{ el: HTMLElement | null } | null>(null);
   useEffect(() => {
@@ -209,16 +216,25 @@ function GroupPicker({ pick, onClose }: { pick: GroupPick; onClose: () => void }
         label={t("menu.addToGroup")}
         searchLabel={t("menu.findGroup")}
         empty={t("menu.groupNotFound")}
-        items={pick.groups.map((g) => ({
-          id: g.id,
-          label: groupLabel(g),
-          count: g.memberCount,
-          icon: <LayoutDashboard size={16} strokeWidth={1.75} trigger="none" />,
-        }))}
+        items={[
+          {
+            id: NEW_GROUP,
+            label: t("desktop:deskPanel.newGroup"),
+            icon: <Plus size={16} strokeWidth={1.75} trigger="none" />,
+            divider: true,
+          },
+          ...pick.groups.map((g) => ({
+            id: g.id,
+            label: groupLabel(g),
+            count: g.memberCount,
+            icon: <LayoutDashboard size={16} strokeWidth={1.75} trigger="none" />,
+          })),
+        ]}
         value={null}
         onChoose={(groupId) => {
           close(true);
-          pick.choose(groupId);
+          if (groupId === NEW_GROUP) pick.create();
+          else pick.choose(groupId);
         }}
         onClose={close}
       />

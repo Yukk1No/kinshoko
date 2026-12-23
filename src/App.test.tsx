@@ -13,6 +13,7 @@ import {
   keepSelectionOnSafeMode,
   calls,
   clean,
+  densitySlider,
   backend,
   sent,
   importAction,
@@ -51,7 +52,7 @@ describe("主窗口", () => {
     expect(screen.queryByRole("status", { name: "查找结果" })).toBeNull();
     const card = screen.getByRole("listbox", { name: "图片墙" }).querySelector<HTMLElement>(".card")!;
     const before = parseFloat(card.style.width);
-    const slider = screen.getByRole("slider", { name: "图片大小" });
+    const slider = densitySlider();
     fireEvent.change(slider, { target: { value: "420" } });
     fireEvent.pointerUp(slider);
     await waitFor(() => expect(parseFloat(card.style.width)).toBeGreaterThan(before));
@@ -70,7 +71,7 @@ describe("主窗口", () => {
     render(<App />);
     await screen.findAllByRole("img");
     const wall = screen.getByRole("listbox", { name: "图片墙" });
-    const slider = screen.getByRole("slider", { name: "图片大小" }) as HTMLInputElement;
+    const slider = densitySlider();
     const card = wall.querySelector<HTMLElement>(".card")!;
     const before = parseFloat(card.style.width);
     const from = calls().length;
@@ -102,6 +103,26 @@ describe("主窗口", () => {
     const island = screen.getByRole("group", { name: "图片大小" });
     expect(topbar.contains(island)).toBe(false);
     expect(island.closest("main")).toBe(screen.getByRole("listbox", { name: "图片墙" }).closest("main"));
+  });
+
+  it("Ctrl+F 和 / 走到查找框；对话框开着时不响应", async () => {
+    backend(library);
+    render(<App />);
+    await screen.findAllByRole("img");
+    const field = screen.getByRole("combobox", { name: "查找参考图" });
+    expect(document.activeElement).not.toBe(field);
+    expect(fireEvent.keyDown(document.body, { key: "f", ctrlKey: true })).toBe(false);
+    expect(document.activeElement).toBe(field);
+    // 正在打字时 / 是普通字符。
+    expect(fireEvent.keyDown(field, { key: "/" })).toBe(true);
+    field.blur();
+    expect(fireEvent.keyDown(document.body, { key: "/" })).toBe(false);
+    expect(document.activeElement).toBe(field);
+    field.blur();
+    fireEvent.click(screen.getByRole("button", { name: "设置" }));
+    await screen.findByRole("dialog", { name: "程序设置" });
+    fireEvent.keyDown(document.body, { key: "f", ctrlKey: true });
+    expect(document.activeElement).not.toBe(field);
   });
 
   it("尚未打开资料库时仍能从图标轨打开截图", async () => {

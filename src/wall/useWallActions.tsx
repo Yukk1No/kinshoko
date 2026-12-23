@@ -7,6 +7,7 @@ import type { WorkspaceSourceTarget } from "../bindings/WorkspaceSourceTarget";
 import {
   clipboardHasImage,
   copyReferenceImage,
+  newReferenceDesk,
   pinReference,
   referenceGroups,
   revealReferenceImage,
@@ -42,6 +43,11 @@ export function staggeredPins(point: Point, count: number, dpr: number, offset =
     width: 2,
     height: 2,
   }));
+}
+
+/** 换成空桌面，成功后钉图：钉下的第一张开出新参考组，原来那一组留着。没换成时不钉，免得钉进原来那一组。 */
+export function startNewGroup(pin: () => void, onError: (message: string) => void) {
+  newReferenceDesk().then(pin, (e) => onError(errorText(e)));
 }
 
 /** 卡片显示的那份来源。 */
@@ -271,6 +277,10 @@ export function useWallActions(o: WallActionsOptions): {
         (failures) => i18n.t("wall:notice.librariesNotAddedToGroup", { failures }),
         (target) => workspaceSourceGroup(target, safe, groupId, rects[i++] ?? null),
       );
+    },
+    newGroup(cards, point) {
+      if (!canActOnSelection()) return;
+      startNewGroup(() => actions.pin(cards, point), options.current.onError);
     },
     purge(cards) {
       if (!canActOnSelection()) return;

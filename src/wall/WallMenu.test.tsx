@@ -37,6 +37,7 @@ function actions(): WallMenuActions {
     crop: vi.fn(),
     edit: vi.fn(),
     addToGroup: vi.fn(),
+    newGroup: vi.fn(),
     inspectSources: vi.fn(),
     purge: vi.fn(),
     importFrom: vi.fn(),
@@ -242,8 +243,23 @@ it("子菜单：内容分级与加入参考组", async () => {
   fireEvent.click(screen.getByRole("menuitem", { name: "加入参考组" }));
   // 没有名称的参考组写新建时间，与侧栏相同。
   expect(await screen.findByRole("menuitem", { name: /^11月18日/ })).toBeTruthy();
+  // 同一层里图标全员齐配：“新参考组”与各组都带。
+  const level = screen.getByRole("menuitem", { name: "新参考组" }).closest<HTMLElement>("[role=menu]")!;
+  const rows = levelRows(level);
+  expect(rows.map((row) => row.getAttribute("role"))).toEqual(["menuitem", "separator", "menuitem", "menuitem"]);
+  expect(rows.filter((row) => row.matches("[role=menuitem]") && !row.querySelector(".k-item-ind svg"))).toEqual([]);
   fireEvent.click(await screen.findByRole("menuitem", { name: "光影" }));
   expect(again.a.addToGroup).toHaveBeenCalledWith([one], "g1", point);
+});
+
+it("加入参考组里可以直接新建一组，一组都没有时也可以", async () => {
+  const cards = [card("1"), card("2")];
+  const { a } = show({ kind: "cards", cards, point });
+  a.groups = vi.fn(async () => []);
+  fireEvent.click(screen.getByRole("menuitem", { name: "加入参考组" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "新参考组" }));
+  expect(a.newGroup).toHaveBeenCalledWith(cards, point);
+  expect(a.addToGroup).not.toHaveBeenCalled();
 });
 
 it("多张来自不同图库时也没有移到文件夹", () => {
@@ -391,14 +407,17 @@ it("参考组多时关掉菜单，改在能查找、能滚的浮层里按 id 选
   const { origin, search } = await openGroupPicker(a);
   expect(screen.queryByRole("menu")).toBeNull();
   expect(document.querySelector(".k-picker .k-scroll [role=listbox]")).toBeTruthy();
-  expect(await pickerNames(search)).toHaveLength(9);
+  const names = await pickerNames(search);
+  expect(names).toHaveLength(10);
+  expect(names[0]).toBe("新参考组");
   expect(document.activeElement).toBe(origin);
   expect(a.addToGroup).not.toHaveBeenCalled();
   cleanup();
 
   const again = await openGroupPicker(a);
   // 每行都是勾槽、图标、名称、张数，名称前不空着一截。
-  const options = screen.getAllByRole("option");
+  const [create, ...options] = screen.getAllByRole("option");
+  expect(create!.querySelector(".k-picker-icon > .kubai-icon-plus")).toBeTruthy();
   expect(options.every((row) => row.querySelector(".k-picker-icon > .kubai-icon-layout-dashboard"))).toBe(true);
   // 写入去处：打开时什么都不高亮，回车不会加进哪一组。
   fireEvent.keyDown(again.search, { key: "Enter" });
@@ -406,6 +425,18 @@ it("参考组多时关掉菜单，改在能查找、能滚的浮层里按 id 选
   await pickValue(again.search, "g8");
   expect(a.addToGroup).toHaveBeenCalledExactlyOnceWith([card("1")], "g8", point);
   expect(document.activeElement).toBe(again.origin);
+});
+
+it("参考组多时浮层第一行也能新建一组，焦点回到图片", async () => {
+  const a = actions();
+  a.groups = manyGroups(9);
+  const { origin, search } = await openGroupPicker(a);
+  fireEvent.change(search, { target: { value: "新参考组" } });
+  fireEvent.keyDown(search, { key: "Enter" });
+  expect(a.newGroup).toHaveBeenCalledExactlyOnceWith([card("1")], point);
+  expect(a.addToGroup).not.toHaveBeenCalled();
+  await waitFor(() => expect(screen.queryByRole("combobox")).toBeNull());
+  expect(document.activeElement).toBe(origin);
 });
 
 it("参考组名单开着时换了安全模式就收起，不加入", async () => {

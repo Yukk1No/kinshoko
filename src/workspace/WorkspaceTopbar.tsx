@@ -152,6 +152,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           onChange={changeSearch}
           extras={searchExtras}
           lead={lead}
+          hotkey={!hidden}
         />
         <div className="topbar-tools" data-tauri-drag-region>
           <ImportMenu

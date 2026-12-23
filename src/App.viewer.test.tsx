@@ -134,6 +134,50 @@ describe("主窗口", () => {
     );
   });
 
+  it("查看器里按 Del：移到回收站并换到下一张；最后一张换到上一张，删完关闭", async () => {
+    const left = new Set(["a", "b", "c"]);
+    let revision = 0;
+    const cards = ["a", "b", "c"].map((id) => ({
+      id,
+      width: 100,
+      height: 100,
+      thumbnail: `L1/${id}/256`,
+      adult: false,
+    }));
+    backend(library, clean, {
+      workspace_browse: () => {
+        const shown = cards.filter((card) => left.has(card.id));
+        return wallPage({ cards: shown, nextCursor: null, total: shown.length }, library, `del-${revision}`);
+      },
+      workspace_edit_sources: (args: Args) => {
+        for (const target of (args as { targets: { imageId: string }[] }).targets) left.delete(target.imageId);
+        revision += 1;
+        return [];
+      },
+    });
+    render(<App />);
+    await screen.findAllByRole("img");
+    doubleClick(document.querySelector<HTMLElement>('[data-id="b"]')!);
+    const viewer = await screen.findByRole("region", { name: "原图查看器" });
+    const shows = (id: string) =>
+      waitFor(() =>
+        expect(viewer.querySelector("img")?.getAttribute("src")).toBe(`http://thumb.localhost/L1/${id}/full`),
+      );
+    fireEvent.keyDown(viewer, { key: "Delete" });
+    await shows("c");
+    expect(await screen.findByText("已移到回收站")).toBeTruthy();
+    await within(viewer).findByText("2 / 2");
+    // 按住不放不会接着删。
+    fireEvent.keyDown(viewer, { key: "Delete", repeat: true });
+    expect(sent("workspace_edit_sources")).toHaveLength(1);
+    fireEvent.keyDown(viewer, { key: "Delete" });
+    await shows("a");
+    await within(viewer).findByText("1 / 1");
+    fireEvent.keyDown(viewer, { key: "Delete" });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "原图查看器" })).toBeNull());
+    expect(sent("workspace_edit_sources")).toHaveLength(3);
+  });
+
   it.each([
     { button: "下一张", nextKey: "ArrowLeft", startAtEnd: false },
     { button: "上一张", nextKey: "ArrowRight", startAtEnd: true },
@@ -283,6 +327,57 @@ describe("主窗口", () => {
       expect(viewer.querySelector("img")?.getAttribute("src")).toBe("http://thumb.localhost/L1/last/full"),
     );
     expect(within(viewer).getByText("501 / 501")).toBeTruthy();
+  });
+
+  it("删掉已读到的最后一张时，先读下一页再换到下一张，不退回上一张", async () => {
+    let left = Array.from({ length: 501 }, (_, i) => ({
+      id: `p${i}`,
+      width: 100,
+      height: 100,
+      thumbnail: `L1/p${i}/256`,
+      adult: false,
+    }));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let deleted = false;
+    localStorage.clear();
+    backend(library, clean, {
+      workspace_browse: (args: Args) => {
+        const more = (args as { query: { cursor?: string | null } }).query.cursor;
+        const answer = () =>
+          wallPage(
+            {
+              cards: more ? left.slice(500) : left.slice(0, 500),
+              nextCursor: more || left.length <= 500 ? null : "c2",
+              total: left.length,
+            },
+            library,
+            `end-${left.length}`,
+          );
+        return more || deleted ? held.then(answer) : answer();
+      },
+      workspace_edit_sources: () => {
+        left = left.filter((card) => card.id !== "p499");
+        deleted = true;
+        return [];
+      },
+    });
+    render(<App />);
+    await screen.findAllByRole("img");
+    const wall = document.querySelector<HTMLElement>(".wall")!;
+    wall.scrollTop = parseFloat(wall.querySelector<HTMLElement>(".wall-canvas")!.style.height) - 800;
+    fireEvent.scroll(wall);
+    await waitFor(() => expect(document.querySelector('[data-id="p499"]')).toBeTruthy());
+    doubleClick(document.querySelector<HTMLElement>('[data-id="p499"]')!);
+    const viewer = await screen.findByRole("region", { name: "原图查看器" });
+    const src = () => viewer.querySelector("img")?.getAttribute("src");
+    fireEvent.keyDown(viewer, { key: "Delete" });
+    await waitFor(() => expect(sent("workspace_edit_sources")).toHaveLength(1));
+    expect(src()).toBe("http://thumb.localhost/L1/p499/full");
+    await act(async () => release());
+    await waitFor(() => expect(src()).toBe("http://thumb.localhost/L1/p500/full"));
   });
 
   it("开启安全模式时关闭查看器，回到图片墙", async () => {

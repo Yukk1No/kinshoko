@@ -115,6 +115,7 @@ describe("KeymapRegistry 声明表", () => {
       "main.zoomOut",
       "main.zoomReset",
       "main.toggleInspector",
+      "main.search",
     ]);
     expect(keymapRegistry.settingsEntries("viewer").map((entry) => entry.action)).toEqual([
       "viewer.zoom",

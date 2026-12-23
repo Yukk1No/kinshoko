@@ -92,7 +92,7 @@ function Wall({ pixiv }: { pixiv: boolean }) {
       <div className="pw-page" style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column" }}>
         <div className="pw-frame">{wall}</div>
         <div className="pw-density" data-tier="knob">
-          <DensityIsland {...island} collapsed />
+          <DensityIsland {...island} />
         </div>
       </div>
     );

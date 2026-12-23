@@ -42,6 +42,25 @@ it("超过 20 张不弹确认：直接钉前 20 张，再用轻提示说明", as
   expect(await screen.findByText("已钉住前 20 张")).toBeTruthy();
 });
 
+it("新参考组：先换成空桌面，再按右键处依次钉住这些图", async () => {
+  render(<Harness />);
+  act(() => api.newGroup([card("1"), card("2")], { x: 100, y: 50 }));
+  await waitFor(() => expect(pins()).toHaveLength(2));
+  expect(calls().map((c) => c.command)).toEqual(["new_reference_desk", "pin_reference", "pin_reference"]);
+  expect(pins().map((c) => c.args.imageId)).toEqual(["i1", "i2"]);
+});
+
+it("新参考组没有建成时说明原因，不把图钉进原来那一组", async () => {
+  backend.on("new_reference_desk", () => {
+    throw { code: "message", message: "磁盘已满" };
+  });
+  const onError = vi.fn();
+  render(<Harness onError={onError} />);
+  act(() => api.newGroup([card("1")], { x: 0, y: 0 }));
+  await waitFor(() => expect(onError).toHaveBeenCalledWith("磁盘已满"));
+  expect(pins()).toHaveLength(0);
+});
+
 it("复制图片按卡片显示的来源复制原图，成功后轻提示（#105）", async () => {
   const onNotice = vi.fn(),
     onError = vi.fn();
