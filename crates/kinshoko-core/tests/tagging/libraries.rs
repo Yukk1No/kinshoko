@@ -127,6 +127,26 @@ fn an_unavailable_library_is_skipped_and_keeps_the_status_from_reporting_all_don
 }
 
 #[test]
+fn an_unavailable_library_does_not_hide_the_progress_of_the_others() {
+    let f = Fixture::new(4);
+    f.fake.hold_after(1);
+    let tagging = start_with(
+        &f,
+        Arc::new(WithUnavailable {
+            libraries: vec![f.library.clone()],
+        }),
+        Duration::from_millis(20),
+    );
+    wait_for(&tagging, "打第二张", |s| {
+        matches!(s, TaggingStatus::Running { tagged: 1, .. })
+    });
+    let wave = tagging.snapshot().feedback.unwrap().wave.unwrap();
+    assert_eq!((wave.tagged, wave.progress), (1, Some(0.25)));
+    f.fake.release();
+    assert!(completion(&tagging).partial, "打不开的库仍算没有全部处理");
+}
+
+#[test]
 fn one_session_at_a_time_and_the_next_batch_comes_from_the_preferred_library() {
     // 一批 16 张：A 有 20 张，打 A 的第一批时（停在第一张上）换成优先 B，B 的图接在这一批后面。
     let f = Fixture::new(20);
