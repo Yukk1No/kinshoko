@@ -50,8 +50,8 @@ fn check_readable(name: &str, size: u64, limit: u64) -> Result<(), BackupError> 
     ))))
 }
 
-fn original_entry(sha: &str) -> String {
-    format!("{STORE}/{}/{sha}", &sha[..2.min(sha.len())])
+pub(super) fn original_entry(sha: &str) -> Option<String> {
+    valid_sha256(sha).then(|| format!("{STORE}/{}/{sha}", &sha[..2]))
 }
 
 /// 导出一个备份包要用的内容。
@@ -201,12 +201,9 @@ pub fn export_backup_package(
         };
         let mut source = fs::File::open(&dep.source)
             .map_err(|e| original_problem(StoreProblem::Unreadable(e)))?;
-        let got = match writer.add_stored(
-            &original_entry(&dep.file.sha256),
-            &mut source,
-            dep.file.size,
-            &mut tick,
-        ) {
+        let entry = original_entry(&dep.file.sha256)
+            .ok_or_else(|| original_problem(StoreProblem::Changed))?;
+        let got = match writer.add_stored(&entry, &mut source, dep.file.size, &mut tick) {
             Ok(got) => got,
             Err(PackageError::Damaged(_)) => return Err(original_problem(StoreProblem::Changed)),
             Err(PackageError::Io(e)) => return Err(original_problem(StoreProblem::Unreadable(e))),
@@ -528,12 +525,13 @@ impl SnapshotSource for BackupPackage {
     }
 
     fn has_original(&self, file: &OriginalFile) -> bool {
-        self.reader.contains(&original_entry(&file.sha256))
+        original_entry(&file.sha256).is_some_and(|entry| self.reader.contains(&entry))
     }
 
     fn fetch_original(&self, file: &OriginalFile, target: &Path) -> std::io::Result<()> {
-        self.reader
-            .copy_to(&original_entry(&file.sha256), target, file.size)
-            .map(|_| ())
+        let entry = original_entry(&file.sha256).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid original sha256")
+        })?;
+        self.reader.copy_to(&entry, target, file.size).map(|_| ())
     }
 }

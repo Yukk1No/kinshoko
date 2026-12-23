@@ -184,8 +184,8 @@ impl BackupTarget {
         Ok(self.dir.join(ROOT))
     }
 
-    fn stored(&self, root: &Path, sha: &str) -> PathBuf {
-        root.join(STORE).join(&sha[..2.min(sha.len())]).join(sha)
+    fn stored(&self, root: &Path, sha: &str) -> Option<PathBuf> {
+        valid_sha256(sha).then(|| root.join(STORE).join(&sha[..2]).join(sha))
     }
 
     /// 执行前的容量估计：范围内的全部内容，以及备份目标里还没有、这次要复制的部分。
@@ -227,8 +227,8 @@ impl BackupTarget {
                     continue;
                 }
                 let have = root.as_ref().is_some_and(|r| {
-                    fs::metadata(self.stored(r, &dep.file.sha256))
-                        .is_ok_and(|m| m.len() == dep.file.size)
+                    self.stored(r, &dep.file.sha256)
+                        .is_some_and(|p| fs::metadata(p).is_ok_and(|m| m.len() == dep.file.size))
                 });
                 if !have {
                     est.new_originals += 1;
@@ -330,7 +330,25 @@ impl BackupTarget {
         // 整次备份都持有各资料库的原文件租约（`snaps` 活到函数结束）。
         for snap in &snaps {
             for dep in &snap.originals {
-                let target = self.stored(&root, &dep.file.sha256);
+                let Some(target) = self.stored(&root, &dep.file.sha256) else {
+                    report.problems.push(BackupProblem::caused_by(
+                        StoreProblem::Changed,
+                        |cause| ErrorKind::BackupOriginalProblem {
+                            name: snap.library.name.clone(),
+                            file: dep.file.key.clone(),
+                            cause,
+                        },
+                        |why| {
+                            format!(
+                                "资料库“{}”的原图 {}：{why}",
+                                snap.library.name, dep.file.key
+                            )
+                        },
+                    ));
+                    done += 1;
+                    progress(BackupProgress { done, total });
+                    continue;
+                };
                 if verified.contains(&dep.file.sha256) || holds(&target, &dep.file) {
                     report.reused += 1;
                     verified.insert(dep.file.sha256.clone());

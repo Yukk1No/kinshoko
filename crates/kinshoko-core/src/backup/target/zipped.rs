@@ -221,17 +221,20 @@ impl SnapshotSource for ZippedBackupFolder {
     }
 
     fn has_original(&self, file: &OriginalFile) -> bool {
-        self.entries.contains_key(&stored_name(&file.sha256))
+        stored_name(&file.sha256).is_some_and(|name| self.entries.contains_key(&name))
     }
 
     fn fetch_original(&self, file: &OriginalFile, target: &Path) -> std::io::Result<()> {
-        self.copy(&stored_name(&file.sha256), target, file.size)
+        let name = stored_name(&file.sha256).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid original sha256")
+        })?;
+        self.copy(&name, target, file.size)
     }
 }
 
 /// 原图区里的条目名，与 [`BackupTarget::stored`] 的布局一致。
-fn stored_name(sha: &str) -> String {
-    format!("{STORE}/{}/{sha}", &sha[..2.min(sha.len())])
+pub(super) fn stored_name(sha: &str) -> Option<String> {
+    valid_sha256(sha).then(|| format!("{STORE}/{}/{sha}", &sha[..2]))
 }
 
 #[cfg(test)]

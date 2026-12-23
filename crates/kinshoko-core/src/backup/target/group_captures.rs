@@ -19,8 +19,8 @@ pub(super) struct ManifestGroup {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct ManifestCapture {
-    file: String,
-    sha256: String,
+    pub(super) file: String,
+    pub(super) sha256: String,
 }
 
 fn dir(groups_dir: &Path, group_id: &str) -> PathBuf {

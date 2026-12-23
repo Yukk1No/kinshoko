@@ -84,10 +84,22 @@ impl SnapshotSource for BackupTarget {
     }
 
     fn snapshot_file(&self, snapshot_id: &str, rel: &str, limit: u64) -> std::io::Result<Vec<u8>> {
+        let rel_path = Path::new(rel);
+        if rel.is_empty()
+            || rel.contains('\\')
+            || !rel_path
+                .components()
+                .all(|c| matches!(c, std::path::Component::Normal(_)))
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidInput,
+                "invalid snapshot relative path",
+            ));
+        }
         let path = self
             .snapshot_dir(snapshot_id)
             .map_err(std::io::Error::other)?
-            .join(rel);
+            .join(rel_path);
         if fs::metadata(&path)?.len() > limit {
             return Err(too_large());
         }
@@ -95,18 +107,26 @@ impl SnapshotSource for BackupTarget {
     }
 
     fn has_original(&self, file: &OriginalFile) -> bool {
-        self.root()
-            .is_ok_and(|root| self.stored(&root, &file.sha256).is_file())
+        self.root().is_ok_and(|root| {
+            self.stored(&root, &file.sha256)
+                .is_some_and(|path| path.is_file())
+        })
     }
 
     fn fetch_original(&self, file: &OriginalFile, target: &Path) -> std::io::Result<()> {
         let root = self.root().map_err(std::io::Error::other)?;
-        fs::copy(self.stored(&root, &file.sha256), target).map(|_| ())
+        let stored = self.stored(&root, &file.sha256).ok_or_else(|| {
+            std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid original sha256")
+        })?;
+        fs::copy(stored, target).map(|_| ())
     }
 }
 
 impl BackupTarget {
     fn snapshot_dir(&self, snapshot_id: &str) -> Result<PathBuf, BackupError> {
+        if !valid_id(snapshot_id) {
+            return Err(BackupError::UnknownSnapshot);
+        }
         Ok(self.root()?.join(SNAPSHOTS).join(snapshot_id))
     }
 

@@ -125,6 +125,9 @@ pub(super) fn parse_manifest(bytes: &[u8]) -> Result<Manifest, RestoreProblem> {
     if m.format_version > FORMAT_VERSION {
         return Err(RestoreProblem::NewerVersion(m.format_version));
     }
+    if !valid_id(&m.id) {
+        return Err(RestoreProblem::DatabaseKey);
+    }
     for lib in &m.libraries {
         if !valid_id(&lib.id)
             || lib.database_key.as_os_str().is_empty()
@@ -132,6 +135,19 @@ pub(super) fn parse_manifest(bytes: &[u8]) -> Result<Manifest, RestoreProblem> {
                 .database_key
                 .components()
                 .all(|p| matches!(p, std::path::Component::Normal(_)))
+            || !valid_sha256(&lib.database_sha256)
+            || !lib.originals.iter().all(|f| valid_sha256(&f.sha256))
+        {
+            return Err(RestoreProblem::DatabaseKey);
+        }
+    }
+    for group in &m.groups {
+        if !valid_id(&group.id)
+            || !valid_sha256(&group.sha256)
+            || !group
+                .captures
+                .iter()
+                .all(|c| valid_capture_file(&c.file) && valid_sha256(&c.sha256))
         {
             return Err(RestoreProblem::DatabaseKey);
         }
@@ -167,6 +183,17 @@ pub(super) fn valid_id(id: &str) -> bool {
         && id
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+}
+
+pub(super) fn valid_capture_file(name: &str) -> bool {
+    name.strip_suffix(".png").is_some_and(valid_id)
+}
+
+pub(super) fn valid_sha256(sha: &str) -> bool {
+    sha.len() == 64
+        && sha
+            .bytes()
+            .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
 }
 
 /// Reserve the planned destination (see [`super::names`]) by creating its namesake in the batch's

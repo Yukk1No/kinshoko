@@ -188,12 +188,13 @@ fn backup_restore_reports_each_manifest_problem() {
         )
     );
 
+    let dummy_sha = "0".repeat(64);
     snapshot(
         dir.path(),
         "key",
         json!([{
             "id": "lib", "name": "资料库", "databaseKey": "../escape.sqlite",
-            "databaseSha256": "0", "originals": [], "curation": []
+            "databaseSha256": dummy_sha, "originals": [], "curation": []
         }]),
         json!([]),
     );
@@ -209,14 +210,15 @@ fn backup_restore_reports_each_manifest_problem() {
 #[test]
 fn backup_restore_checks_libraries_before_groups() {
     let dir = tempfile::tempdir().unwrap();
+    let dummy_sha = "0".repeat(64);
     let both = snapshot(
         dir.path(),
         "both",
         json!([{
-            "id": "lib", "name": "资料库", "databaseSha256": "0",
+            "id": "lib", "name": "资料库", "databaseSha256": dummy_sha,
             "originals": [], "curation": []
         }]),
-        json!([{ "id": "group", "name": "参考组", "sha256": "0" }]),
+        json!([{ "id": "group", "name": "参考组", "sha256": dummy_sha }]),
     );
     let db = both.join("libraries").join("lib");
     fs::create_dir_all(&db).unwrap();
@@ -247,7 +249,7 @@ fn backup_restore_reads_a_legacy_manifest_without_a_database_key() {
             "id": "lib", "name": "资料库", "databaseSha256": library::hash_file(&staged).unwrap(),
             "originals": [], "curation": []
         }]),
-        json!([{ "id": "group", "name": "参考组", "sha256": "0" }]),
+        json!([{ "id": "group", "name": "参考组", "sha256": "0".repeat(64) }]),
     );
     let db = legacy.join("libraries").join("lib");
     fs::create_dir_all(&db).unwrap();
@@ -269,11 +271,12 @@ fn backup_restore_reads_a_legacy_manifest_without_a_database_key() {
 #[test]
 fn backup_restore_reports_group_snapshot_problems() {
     let dir = tempfile::tempdir().unwrap();
+    let dummy_sha = "0".repeat(64);
     let unreadable = snapshot(
         dir.path(),
         "unreadable",
         json!([]),
-        json!([{ "id": "group", "name": "参考组", "sha256": "0" }]),
+        json!([{ "id": "group", "name": "参考组", "sha256": dummy_sha }]),
     );
     let detail = fs::read(unreadable.join("groups").join("group.json"))
         .unwrap_err()
@@ -292,7 +295,7 @@ fn backup_restore_reports_group_snapshot_problems() {
         dir.path(),
         "changed",
         json!([]),
-        json!([{ "id": "group", "name": "参考组", "sha256": "0" }]),
+        json!([{ "id": "group", "name": "参考组", "sha256": dummy_sha }]),
     );
     fs::create_dir_all(changed.join("groups")).unwrap();
     fs::write(changed.join("groups").join("group.json"), b"{}").unwrap();
@@ -314,7 +317,7 @@ fn reference_group_capture_backup_reports_a_capture_that_does_not_match() {
         json!([]),
         json!([{
             "id": "group", "name": "参考组", "sha256": sha256(b"{}"),
-            "captures": [{ "file": "capture.png", "sha256": "0" }]
+            "captures": [{ "file": "capture.png", "sha256": "0".repeat(64) }]
         }]),
     );
     fs::create_dir_all(captures.join("groups")).unwrap();
@@ -411,4 +414,265 @@ fn backup_restore_recovery_reports_each_journal_problem() {
         )
     );
     assert!(stage.exists(), "不属于本批次的暂存位置不删");
+}
+
+fn open_restore_failure(
+    backup_dir: &Path,
+    work_dir: &Path,
+    id: &str,
+) -> (serde_json::Value, String) {
+    let source = BackupSource::open(backup_dir).unwrap();
+    let groups = ReferenceGroups::open(&work_dir.join("restored-groups")).unwrap();
+    let catalog = crate::tag_catalog::TagCatalog::open(&work_dir.join("app"))
+        .unwrap()
+        .inspect()
+        .unwrap();
+    let err = source
+        .restore(RestoreRequest::new(
+            id,
+            &work_dir.join("restored"),
+            &groups,
+            Stamp::new(2000, 480),
+            &catalog,
+        ))
+        .unwrap_err();
+    let text = err.to_string();
+    (serde_json::to_value(ErrorKind::from(err)).unwrap(), text)
+}
+
+#[test]
+fn backup_restore_rejects_manifest_path_traversal_and_invalid_hashes() {
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = workspace.path().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    let canary_group_bytes = b"{\"canary\":\"group\"}";
+    let canary_capture_bytes = b"canary-capture";
+    let canary_original_bytes = b"canary-original";
+    fs::write(outside.join("canary-group.json"), canary_group_bytes).unwrap();
+    fs::write(outside.join("canary-capture.txt"), canary_capture_bytes).unwrap();
+    let canary_original = outside.join("canary-original.bin");
+    fs::write(&canary_original, canary_original_bytes).unwrap();
+
+    let backup = workspace.path().join("nested").join("backup");
+    let dummy_sha = "0".repeat(64);
+    let expected = (
+        incomplete(json!({ "code": "snapshotDatabaseKey" })),
+        format!("{CANNOT_RESTORE}数据库快照文件键无效"),
+    );
+
+    // 1. Traversal in groups[0].id
+    snapshot(
+        &backup,
+        "group-traversal",
+        json!([]),
+        json!([{
+            "id": "../../../../../outside/canary-group",
+            "name": "参考组",
+            "sha256": sha256(canary_group_bytes),
+        }]),
+    );
+    assert_eq!(
+        open_restore_failure(&backup, workspace.path(), "group-traversal"),
+        expected
+    );
+
+    // 2. Traversal in groups[0].captures[0].file
+    let cap_snap = snapshot(
+        &backup,
+        "capture-traversal",
+        json!([]),
+        json!([{
+            "id": "group",
+            "name": "参考组",
+            "sha256": sha256(b"{}"),
+            "captures": [{
+                "file": "../../../../../../outside/canary-capture.txt",
+                "sha256": sha256(canary_capture_bytes),
+            }],
+        }]),
+    );
+    fs::create_dir_all(cap_snap.join("groups")).unwrap();
+    fs::write(cap_snap.join("groups").join("group.json"), b"{}").unwrap();
+    assert_eq!(
+        open_restore_failure(&backup, workspace.path(), "capture-traversal"),
+        expected
+    );
+
+    // 3. Absolute and traversal paths in libraries[0].originals[0].sha256
+    for bad_sha in [
+        canary_original.to_string_lossy().into_owned(),
+        "../../outside/canary-original.bin".to_owned(),
+    ] {
+        snapshot(
+            &backup,
+            "original-traversal",
+            json!([{
+                "id": "lib",
+                "name": "资料库",
+                "databaseSha256": dummy_sha,
+                "originals": [{
+                    "key": "a.png",
+                    "sha256": bad_sha,
+                    "size": canary_original_bytes.len(),
+                }],
+                "curation": [],
+            }]),
+            json!([]),
+        );
+        assert_eq!(
+            open_restore_failure(&backup, workspace.path(), "original-traversal"),
+            expected
+        );
+    }
+
+    // 4. Non-ASCII sha256 must return Err instead of panicking on UTF-8 slicing
+    snapshot(
+        &backup,
+        "non-ascii-sha",
+        json!([{
+            "id": "lib",
+            "name": "资料库",
+            "databaseSha256": dummy_sha,
+            "originals": [{
+                "key": "a.png",
+                "sha256": "€€",
+                "size": 1,
+            }],
+            "curation": [],
+        }]),
+        json!([]),
+    );
+    assert_eq!(
+        open_restore_failure(&backup, workspace.path(), "non-ascii-sha"),
+        expected
+    );
+
+    // 5. Invalid manifest.id, uppercase/short hashes, and non-.png capture files
+    let bad_id = snapshot(&backup, "bad-id", json!([]), json!([]));
+    let bad_id_text = fs::read_to_string(bad_id.join(MANIFEST))
+        .unwrap()
+        .replace("\"id\":\"bad-id\"", "\"id\":\"../escape\"");
+    fs::write(bad_id.join(MANIFEST), bad_id_text).unwrap();
+    assert_eq!(
+        open_restore_failure(&backup, workspace.path(), "bad-id"),
+        expected
+    );
+
+    snapshot(
+        &backup,
+        "upper-db-sha",
+        json!([{
+            "id": "lib",
+            "name": "资料库",
+            "databaseSha256": "A".repeat(64),
+            "originals": [],
+            "curation": [],
+        }]),
+        json!([]),
+    );
+    assert_eq!(
+        open_restore_failure(&backup, workspace.path(), "upper-db-sha"),
+        expected
+    );
+
+    snapshot(
+        &backup,
+        "short-group-sha",
+        json!([]),
+        json!([{
+            "id": "group",
+            "name": "参考组",
+            "sha256": "abcd",
+        }]),
+    );
+    assert_eq!(
+        open_restore_failure(&backup, workspace.path(), "short-group-sha"),
+        expected
+    );
+
+    snapshot(
+        &backup,
+        "bad-capture-sha",
+        json!([]),
+        json!([{
+            "id": "group",
+            "name": "参考组",
+            "sha256": dummy_sha,
+            "captures": [{ "file": "cap.png", "sha256": "G".repeat(64) }],
+        }]),
+    );
+    assert_eq!(
+        open_restore_failure(&backup, workspace.path(), "bad-capture-sha"),
+        expected
+    );
+}
+
+#[test]
+fn backup_target_and_archive_helpers_contain_paths_and_avoid_utf8_panics() {
+    use super::super::source::SnapshotSource;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = workspace.path().join("canary.txt");
+    fs::write(&outside, b"secret").unwrap();
+
+    let backup = workspace.path().join("backup");
+    let snap = snapshot(&backup, "s1", json!([]), json!([]));
+    fs::create_dir_all(snap.join("groups")).unwrap();
+    fs::write(snap.join("groups").join("ok.json"), b"{}").unwrap();
+
+    let target = BackupTarget::new(&backup);
+    assert_eq!(
+        target.snapshot_file("s1", "groups/ok.json", 64).unwrap(),
+        b"{}"
+    );
+    for bad_rel in [
+        "",
+        ".",
+        "./groups/ok.json",
+        "../canary.txt",
+        "groups/../../../../canary.txt",
+        "/etc/passwd",
+        r"groups\..\ok.json",
+    ] {
+        let err = target.snapshot_file("s1", bad_rel, 64).unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput, "{bad_rel}");
+    }
+
+    let root = backup.join(ROOT);
+    let valid_sha = "a".repeat(64);
+    assert_eq!(
+        target.stored(&root, &valid_sha),
+        Some(root.join(STORE).join("aa").join(&valid_sha))
+    );
+    assert_eq!(
+        package::original_entry(&valid_sha).as_deref(),
+        Some(format!("{STORE}/aa/{valid_sha}").as_str())
+    );
+    assert_eq!(
+        zipped::stored_name(&valid_sha).as_deref(),
+        Some(format!("{STORE}/aa/{valid_sha}").as_str())
+    );
+
+    for bad_sha in [
+        "",
+        "€€",
+        "../outside/canary",
+        "/etc/passwd",
+        &"A".repeat(64),
+        &"0".repeat(63),
+    ] {
+        assert_eq!(target.stored(&root, bad_sha), None, "{bad_sha}");
+        assert_eq!(package::original_entry(bad_sha), None, "{bad_sha}");
+        assert_eq!(zipped::stored_name(bad_sha), None, "{bad_sha}");
+        let file = OriginalFile {
+            key: "a.png".into(),
+            sha256: bad_sha.into(),
+            size: 1,
+        };
+        assert!(!target.has_original(&file), "{bad_sha}");
+        let err = target
+            .fetch_original(&file, &workspace.path().join("out"))
+            .unwrap_err();
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput, "{bad_sha}");
+    }
 }
