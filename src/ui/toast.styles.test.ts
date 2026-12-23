@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import css from "./toast.css?raw";
 import dialogsCss from "./dialogsCss";
 import { cssRule } from "./cssRule";
+import { splitTop } from "./popupWizard.scan";
 
 /** 有对话框开着：正在退场的和留下缩回按钮的副本（src/ui/dialogOrigin.ts）不算。真实结构对不对得上见 Toast.test.tsx。 */
 const DIALOG_OPEN = "body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost))";
@@ -144,8 +145,8 @@ describe("令牌在一块里只写一次", () => {
 
   it("输入槽是四层，通知图标的凹槽另有名字", () => {
     const root = cssRule(tokens.replace(/\/\*[\s\S]*?\*\//g, ""), ":root");
-    expect(root["--well-inset"].match(/light-dark\(/g)).toHaveLength(4);
-    expect(root["--notice-icon-inset"].match(/light-dark\(/g)).toHaveLength(2);
+    expect(splitTop(root["--well-inset"], ",")).toHaveLength(4);
+    expect(splitTop(root["--notice-icon-inset"], ",")).toHaveLength(2);
   });
 
   it("扫描认得出重复，也分得清不同的块", () => {

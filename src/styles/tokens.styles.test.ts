@@ -9,6 +9,7 @@ import {
   rawColours,
   repoFiles,
   settle,
+  splitTop,
   tokenOverrides,
 } from "../ui/popupWizard.scan";
 import { codeColours } from "../ui/codeStyle.scan";
@@ -207,10 +208,12 @@ function rgba(value: string): [Rgb, number] {
   if (!fn) throw new Error(`不是纯色：${value}`);
   return [[+fn[1], +fn[2], +fn[3]], +fn[4]];
 }
-/** 前景色落在底色上的对比度；半透明的底先叠在 `under` 上。 */
+/** 前景色落在底色上的对比度；半透明的底先叠在 `under` 上，半透明的前景叠在最终底色上。 */
 function contrast(fg: string, bg: string, under?: string): number {
   const [b, alpha] = rgba(bg);
   const ground = alpha < 1 ? (b.map((c, i) => c * alpha + rgba(under!)[0][i] * (1 - alpha)) as Rgb) : b;
+  const [f, fgAlpha] = rgba(fg);
+  const face = fgAlpha < 1 ? (f.map((c, i) => c * fgAlpha + ground[i] * (1 - fgAlpha)) as Rgb) : f;
   const lum = (rgb: Rgb) =>
     rgb
       .map((c) => {
@@ -218,8 +221,28 @@ function contrast(fg: string, bg: string, under?: string): number {
         return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
       })
       .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
-  const [hi, lo] = [lum(rgba(fg)[0]), lum(ground)].sort((x, y) => y - x);
+  const [hi, lo] = [lum(face), lum(ground)].sort((x, y) => y - x);
   return (hi + 0.05) / (lo + 0.05);
+}
+
+/** 拆出 light-dark(day, night) 中当前主题的值，并展开 var(--token) 引用。 */
+function resolveColor(value: string, theme: "day" | "night", root: Record<string, string>): string {
+  const trimmed = value.trim();
+  const ref = /^var\((--[\w-]+)\)$/.exec(trimmed);
+  if (ref) return resolveColor(root[ref[1]], theme, root);
+  const ld = /^light-dark\((.+)\)$/.exec(trimmed);
+  if (ld) {
+    const [day, night] = splitTop(ld[1], ",");
+    return resolveColor(theme === "day" ? day : night, theme, root);
+  }
+  return trimmed;
+}
+
+/** 从多层 box-shadow 中取出 1px 内描边层的颜色表达式。 */
+function insetRingColor(shadow: string): string {
+  const ring = splitTop(shadow, ",").find((layer) => /^inset\s+0(?:px)?\s+0(?:px)?\s+0(?:px)?\s+1px\s+/.test(layer));
+  if (!ring) throw new Error(`缺少 1px 内描边层：${shadow}`);
+  return ring.replace(/^inset\s+0(?:px)?\s+0(?:px)?\s+0(?:px)?\s+1px\s+/, "");
 }
 
 describe("警告、强调、人工三种颜色分开（#482）", () => {
@@ -293,6 +316,45 @@ describe("中性画布上的卡片（订阅页补充件 §2.3）", () => {
     it(`${name}：浮纸卡比沉静卡亮，两者都比墙亮`, () => {
       expect(contrast(t["--canvas-card"], t["--canvas-card-muted"])).toBeGreaterThan(1.1);
       expect(contrast(t["--canvas-card-muted"], t["--wall"])).toBeGreaterThan(1.03);
+    });
+  }
+});
+
+describe("表单控件与开关的静止边框对比度（WCAG 2.2 SC 1.4.11）", () => {
+  const root = cssRule(sheets["./tokens.css"].replace(/\/\*[\s\S]*?\*\//g, ""), ":root");
+  const grounds = ["--surface", "--bg", "--sunken", "--paper-1", "--paper-2"] as const;
+
+  it("未勾选的 .k-switch 带 1px --control-border 内描边，勾选后清除", () => {
+    expect(cssRule(sheets["../ui/ui.css"], ".k-switch")["box-shadow"]).toBe("inset 0 0 0 1px var(--control-border)");
+    expect(cssRule(sheets["../ui/ui.css"], ".k-switch[data-checked]")["box-shadow"]).toBe("none");
+  });
+
+  for (const theme of ["day", "night"] as const) {
+    const t = themeTokens(theme);
+    const name = theme === "day" ? "日间" : "夜间";
+
+    it(`${name}：--control-border、--well-inset 与 --paper-field 在各底面上都到 3:1`, () => {
+      const controlBorder = resolveColor(root["--control-border"], theme, root);
+      const wellRest = resolveColor(insetRingColor(root["--well-inset"]), theme, root);
+      const paperRest = resolveColor(insetRingColor(root["--paper-field"]), theme, root);
+      for (const ground of grounds) {
+        expect(contrast(controlBorder, t[ground]), `--control-border / ${ground}`).toBeGreaterThanOrEqual(3);
+        expect(contrast(wellRest, t[ground]), `--well-inset / ${ground}`).toBeGreaterThanOrEqual(3);
+        expect(contrast(paperRest, t[ground]), `--paper-field / ${ground}`).toBeGreaterThanOrEqual(3);
+      }
+    });
+
+    it(`${name}：输入槽边框从静止到悬停再到聚焦逐级加深`, () => {
+      const rest = resolveColor(insetRingColor(root["--well-inset"]), theme, root);
+      const hover = resolveColor(insetRingColor(root["--well-inset-hover"]), theme, root);
+      const focus = resolveColor(insetRingColor(root["--well-focus"]), theme, root);
+      for (const ground of grounds) {
+        const restRatio = contrast(rest, t[ground]);
+        const hoverRatio = contrast(hover, t[ground]);
+        const focusRatio = contrast(focus, t[ground]);
+        expect(hoverRatio, `hover > rest on ${ground}`).toBeGreaterThan(restRatio);
+        expect(focusRatio, `focus > hover on ${ground}`).toBeGreaterThan(hoverRatio);
+      }
     });
   }
 });

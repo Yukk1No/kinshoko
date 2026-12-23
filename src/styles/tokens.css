@@ -22,6 +22,7 @@
   --ink-3: light-dark(#76718c, #9890a8); /* icons only */
   --line: light-dark(#e3daca, #353249);
   --line-2: light-dark(#d4c9b5, #45415c);
+  --control-border: light-dark(rgba(43, 39, 71, 0.55), rgba(244, 236, 220, 0.45));
   /* 三层纸感表面（design/ui-system/tokens.md「纸感表面」）：0 是对话框与浮层的纸，1 是无外框的浅暖沙分组面（工作台、分段槽），
      2 是聚焦控件面（输入框、分段的浮起滑块）。夜间一层比一层亮，按同样顺序叠。 */
   --paper-0: var(--surface);
@@ -38,7 +39,7 @@
     0 1px 2px light-dark(rgba(35, 25, 18, 0.08), rgba(0, 0, 0, 0.36)),
     0 0 0 0.5px light-dark(rgba(35, 25, 18, 0.06), rgba(244, 236, 220, 0.08));
   /* 纸感层的输入框（--paper-2 底）：平时一圈精密细线，聚焦时细线换成强调色淡线，外加 3 px 温暖微光；不画黑色双线框。 */
-  --paper-field: inset 0 0 0 1px var(--pop-edge);
+  --paper-field: inset 0 0 0 1px var(--control-border);
   --paper-field-focus:
     inset 0 0 0 1px light-dark(rgba(224, 118, 143, 0.6), rgba(227, 179, 79, 0.6)),
     0 0 0 3px light-dark(rgba(224, 118, 143, 0.16), rgba(227, 179, 79, 0.16));
@@ -98,17 +99,17 @@
   --well-inset:
     inset 0 1px 0 light-dark(rgba(43, 39, 71, 0.08), rgba(0, 0, 0, 0.3)),
     inset 0 2px 3px -1px light-dark(rgba(43, 39, 71, 0.14), rgba(0, 0, 0, 0.5)),
-    inset 0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.3), rgba(0, 0, 0, 0.7)),
+    inset 0 0 0 1px var(--control-border),
     0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(244, 236, 220, 0.07));
   --well-inset-hover:
     inset 0 1px 0 light-dark(rgba(43, 39, 71, 0.1), rgba(0, 0, 0, 0.34)),
     inset 0 2px 3px -1px light-dark(rgba(43, 39, 71, 0.18), rgba(0, 0, 0, 0.55)),
-    inset 0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.48), rgba(244, 236, 220, 0.24)),
+    inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.68), rgba(244, 236, 220, 0.58)),
     0 1px 0 light-dark(rgba(255, 255, 255, 0.9), rgba(244, 236, 220, 0.07));
   --well-focus:
     inset 0 1px 0 light-dark(rgba(43, 39, 71, 0.06), rgba(0, 0, 0, 0.3)),
     inset 0 2px 3px -1px light-dark(rgba(43, 39, 71, 0.1), rgba(0, 0, 0, 0.5)),
-    inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.55), rgba(244, 236, 220, 0.5)),
+    inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.82), rgba(244, 236, 220, 0.75)),
     0 0 0 3px light-dark(rgba(224, 118, 143, 0.16), rgba(227, 179, 79, 0.16));
   /* 字段（.k-input、.k-select、路径槽）的底、线与圆角：主窗口里是槽；纸面上的一套在本文件末尾。
      聚焦的线不设别名：主窗口写 --well-focus，纸面写 --paper-field-focus，焦点守卫按这两个名字认。 */
