@@ -141,19 +141,27 @@ impl PackageReader {
     /// 把条目写成文件 `target`，最多 `limit` 字节。
     pub fn copy_to(&self, name: &str, target: &Path, limit: u64) -> io::Result<u64> {
         let mut out = fs::File::create(target)?;
-        let written = self.copy_into(name, &mut out, limit)?;
-        out.sync_all()?;
-        Ok(written)
+        let result = self
+            .copy_into(name, &mut out, limit)
+            .and_then(|written| out.sync_all().map(|()| written));
+        if result.is_err() {
+            drop(out);
+            let _ = fs::remove_file(target);
+        }
+        result
     }
 }
+
+/// 单次读取预分配的上限，避免伪造的 ZIP 条目头触发过大分配。
+const MAX_PREALLOC: u64 = 1 << 20;
 
 fn read_index(archive: &mut Archive, index: usize, limit: u64) -> io::Result<Vec<u8>> {
     let entry = archive.by_index(index).map_err(zip_error)?;
     if entry.size() > limit {
         return Err(too_large());
     }
-    let mut out = Vec::with_capacity(entry.size() as usize);
-    entry.take(limit + 1).read_to_end(&mut out)?;
+    let mut out = Vec::with_capacity(entry.size().min(MAX_PREALLOC) as usize);
+    entry.take(limit.saturating_add(1)).read_to_end(&mut out)?;
     if out.len() as u64 > limit {
         return Err(too_large());
     }

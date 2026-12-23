@@ -3,6 +3,27 @@
 use super::*;
 use crate::library::ImportFailure;
 
+/// 清单的最大解压字节数（与 `PackageReader::MANIFEST_LIMIT` 一致）。
+const MANIFEST_LIMIT: u64 = 16 << 20;
+/// 单个组内截图的最大解压字节数。
+const CAPTURE_LIMIT: u64 = 1 << 30;
+/// 单张原图的最大解压字节数。
+const ORIGINAL_LIMIT: u64 = 1 << 30;
+/// 预分配缓冲区上限，避免伪造的清单或 ZIP 头触发过大分配。
+const MAX_PREALLOC: u64 = 1 << 20;
+
+fn read_bounded(mut reader: impl Read, hint: u64, limit: u64) -> io::Result<Option<Vec<u8>>> {
+    let mut bytes = Vec::with_capacity(hint.min(limit).min(MAX_PREALLOC) as usize);
+    reader
+        .by_ref()
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit {
+        return Ok(None);
+    }
+    Ok(Some(bytes))
+}
+
 /// 读出参考组包的清单（不核对原文件）。
 pub fn read_package(path: &Path) -> Result<PackageManifest, GroupError> {
     let mut zip = open(path)?;
@@ -15,10 +36,14 @@ fn open(path: &Path) -> Result<ZipArchive<fs::File>, GroupError> {
 }
 
 fn read_manifest(zip: &mut ZipArchive<fs::File>) -> Result<PackageManifest, GroupError> {
-    let mut bytes = Vec::new();
-    zip.by_name(MANIFEST)
-        .map_err(|_| GroupError::NotAPackage)?
-        .read_to_end(&mut bytes)?;
+    let entry = zip.by_name(MANIFEST).map_err(|_| GroupError::NotAPackage)?;
+    let hint = entry.size();
+    if hint > MANIFEST_LIMIT {
+        return Err(archive("manifest exceeds size limit"));
+    }
+    let Some(bytes) = read_bounded(entry, hint, MANIFEST_LIMIT)? else {
+        return Err(archive("manifest exceeds size limit"));
+    };
     let header: Header = serde_json::from_slice(&bytes).map_err(|_| GroupError::NotAPackage)?;
     if header.format.as_deref() != Some(FORMAT) {
         return Err(GroupError::NotAPackage);
@@ -98,13 +123,21 @@ fn read_capture(
     zip: &mut ZipArchive<fs::File>,
     capture: &PackageCapture,
 ) -> Result<Vec<u8>, GroupError> {
-    let mut entry = zip.by_name(&capture.entry()).map_err(|_| {
+    if capture.size > CAPTURE_LIMIT {
+        return Err(damaged(PackageDamage::CaptureMismatch {
+            file: capture.entry(),
+        }));
+    }
+    let entry = zip.by_name(&capture.entry()).map_err(|_| {
         damaged(PackageDamage::CaptureMissing {
             file: capture.entry(),
         })
     })?;
-    let mut bytes = Vec::new();
-    entry.read_to_end(&mut bytes).map_err(archive)?;
+    let Some(bytes) = read_bounded(entry, capture.size, capture.size).map_err(archive)? else {
+        return Err(damaged(PackageDamage::CaptureMismatch {
+            file: capture.entry(),
+        }));
+    };
     if bytes.len() as u64 != capture.size || sha256_hex(&bytes) != capture.sha256 {
         return Err(damaged(PackageDamage::CaptureMismatch {
             file: capture.entry(),
@@ -118,11 +151,15 @@ fn read_original(
     zip: &mut ZipArchive<fs::File>,
     image: &PackageImage,
 ) -> Result<Vec<u8>, GroupError> {
-    let mut entry = zip
+    if image.size > ORIGINAL_LIMIT {
+        return Err(image_mismatch(&image.file));
+    }
+    let entry = zip
         .by_name(&image.file)
         .map_err(|_| image_missing(&image.file))?;
-    let mut bytes = Vec::with_capacity(usize::try_from(image.size).unwrap_or(0));
-    entry.read_to_end(&mut bytes).map_err(archive)?;
+    let Some(bytes) = read_bounded(entry, image.size, image.size).map_err(archive)? else {
+        return Err(image_mismatch(&image.file));
+    };
     if bytes.len() as u64 != image.size || sha256_hex(&bytes) != image.snapshot.sha256 {
         return Err(image_mismatch(&image.file));
     }
@@ -151,11 +188,15 @@ pub(in super::super) fn import(
     }
     // 先核对全部原图，包有损坏时资料库里什么都不写。
     for image in &manifest.images {
-        let mut entry = zip
+        if image.size > ORIGINAL_LIMIT {
+            return Err(image_mismatch(&image.file));
+        }
+        let entry = zip
             .by_name(&image.file)
             .map_err(|_| image_missing(&image.file))?;
         let mut hasher = Sha256::new();
-        let size = io::copy(&mut entry, &mut hasher).map_err(archive)?;
+        let size = io::copy(&mut entry.take(image.size.saturating_add(1)), &mut hasher)
+            .map_err(archive)?;
         let sha = hex(&hasher.finalize());
         if size != image.size || sha != image.snapshot.sha256 {
             return Err(image_mismatch(&image.file));

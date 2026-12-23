@@ -130,11 +130,12 @@ pub(super) fn prepare_snapshot(
     Ok(snaps)
 }
 
-/// 快照里一个资料库的清单项：数据库快照的文件键与哈希、原文件与整理信息摘要。
+/// 快照里一个资料库的清单项：数据库快照的文件键、大小与哈希、原文件与整理信息摘要。
 pub(super) fn manifest_library(
     snap: &library::LibrarySnapshot,
     work: &Path,
 ) -> Result<ManifestLibrary, BackupError> {
+    let database_size = fs::metadata(&snap.database)?.len();
     Ok(ManifestLibrary {
         id: snap.library.id.clone(),
         name: snap.library.name.clone(),
@@ -144,6 +145,7 @@ pub(super) fn manifest_library(
             .map_err(std::io::Error::other)?
             .to_path_buf(),
         database_sha256: library::hash_file(&snap.database)?,
+        database_size: Some(database_size),
         originals: snap.originals.iter().map(|d| d.file.clone()).collect(),
         curation: snap.curation.clone(),
     })

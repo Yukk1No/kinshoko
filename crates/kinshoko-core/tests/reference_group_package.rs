@@ -720,3 +720,116 @@ fn a_package_import_that_stops_partway_keeps_the_count_and_the_cause() {
     assert_eq!(image_count(&other.library), 1, "已写入的图留着");
     assert!(other.groups.list().unwrap().is_empty(), "参考组尚未保存");
 }
+
+#[test]
+fn oversized_deflated_manifest_is_rejected_by_read_package() {
+    use std::io::Write;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bomb.kinshoko-group");
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+    let options = zip::write::SimpleFileOptions::default()
+        .compression_method(zip::CompressionMethod::Deflated);
+    writer.start_file("manifest.json", options).unwrap();
+    let chunk = vec![b' '; 1 << 20];
+    for _ in 0..32 {
+        writer.write_all(&chunk).unwrap();
+    }
+    writer.finish().unwrap();
+
+    // 32 MiB deflated manifest (~33 KiB ZIP) must be rejected by read_package.
+    let err = kinshoko_core::reference_groups::read_package(&path).unwrap_err();
+    assert!(
+        matches!(err, GroupError::PackageDamaged(PackageDamage::Archive(_))),
+        "{err:?}"
+    );
+}
+
+#[test]
+fn oversized_deflated_original_and_capture_are_rejected() {
+    use std::io::Write;
+    let studio = Studio::new();
+    let package = studio.export();
+    let other = OtherComputer::new();
+
+    // 1. Original entry whose deflated stream exceeds declared manifest size.
+    let orig_bomb = studio.dir.path().join("orig-bomb.kinshoko-group");
+    {
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&package).unwrap()).unwrap();
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&orig_bomb).unwrap());
+        let deflated = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        let mut replaced = false;
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).unwrap();
+            let name = entry.name().to_string();
+            writer.start_file(&name, deflated).unwrap();
+            if !replaced && name.starts_with("originals/") {
+                let chunk = vec![0u8; 1 << 20];
+                for _ in 0..4 {
+                    writer.write_all(&chunk).unwrap();
+                }
+                replaced = true;
+            } else {
+                std::io::copy(&mut entry, &mut writer).unwrap();
+            }
+        }
+        writer.finish().unwrap();
+        assert!(replaced);
+    }
+    let err = other
+        .groups
+        .import_package(&orig_bomb, &other.library)
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            GroupError::PackageDamaged(PackageDamage::ImageMismatch { .. })
+        ),
+        "{err:?}"
+    );
+
+    // 2. Capture entry whose deflated stream exceeds declared manifest size.
+    let cap_bomb = studio.dir.path().join("cap-bomb.kinshoko-group");
+    {
+        let mut archive = zip::ZipArchive::new(std::fs::File::open(&package).unwrap()).unwrap();
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&cap_bomb).unwrap());
+        let deflated = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).unwrap();
+            let name = entry.name().to_string();
+            writer.start_file(&name, deflated).unwrap();
+            if name == "manifest.json" {
+                let mut manifest: serde_json::Value = serde_json::from_reader(&mut entry).unwrap();
+                manifest["formatVersion"] = json!(3);
+                manifest["captures"] = json!([{
+                    "file": "c1.png",
+                    "size": 16,
+                    "sha256": sha256(b"0123456789abcdef"),
+                }]);
+                serde_json::to_writer(&mut writer, &manifest).unwrap();
+            } else {
+                std::io::copy(&mut entry, &mut writer).unwrap();
+            }
+        }
+        writer.start_file("captures/c1.png", deflated).unwrap();
+        let chunk = vec![0u8; 1 << 20];
+        for _ in 0..4 {
+            writer.write_all(&chunk).unwrap();
+        }
+        writer.finish().unwrap();
+    }
+    let err = other
+        .groups
+        .import_package(&cap_bomb, &other.library)
+        .unwrap_err();
+    assert!(
+        matches!(
+            err,
+            GroupError::PackageDamaged(PackageDamage::CaptureMismatch { .. })
+        ),
+        "{err:?}"
+    );
+    assert!(other.groups.list().unwrap().is_empty());
+    assert_eq!(image_count(&other.library), 0);
+}

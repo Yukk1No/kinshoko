@@ -281,3 +281,18 @@ fn volume_limits_are_checked_before_writing() {
     ));
     assert!(VolumeLimits::default().check(u64::MAX, u64::MAX).is_ok());
 }
+
+#[test]
+fn copy_to_removes_target_file_on_overflow() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.ksk");
+    let m = serde_json::to_vec(&manifest(&[], Vec::new())).unwrap();
+    let payload = vec![b'x'; 4096];
+    raw_zip(&path, &[(ROOT_MANIFEST, &m), ("data.bin", &payload)]);
+
+    let reader = PackageReader::open(&path).unwrap();
+    let target = dir.path().join("out.bin");
+    let err = reader.copy_to("data.bin", &target, 1024).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert!(!target.exists(), "overflowed target file must be removed");
+}

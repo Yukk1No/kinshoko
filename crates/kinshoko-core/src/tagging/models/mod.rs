@@ -411,3 +411,32 @@ fn copy_hashing(from: &mut dyn Read, to: &mut dyn Write) -> std::io::Result<Stri
     to.flush()?;
     Ok(format!("{:x}", h.finalize()))
 }
+
+/// 把 `from` 最多写 `limit` 字节进 `to`，返回内容的 SHA-256；超出上限时立即中止。
+fn copy_hashing_bounded(
+    from: &mut dyn Read,
+    to: &mut dyn Write,
+    limit: u64,
+) -> std::io::Result<String> {
+    let mut limited = from.take(limit.saturating_add(1));
+    let mut h = Sha256::new();
+    let mut buf = vec![0u8; 1 << 20];
+    let mut written = 0u64;
+    loop {
+        let n = limited.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        written += n as u64;
+        if written > limit {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "model entry exceeds expected size",
+            ));
+        }
+        h.update(&buf[..n]);
+        to.write_all(&buf[..n])?;
+    }
+    to.flush()?;
+    Ok(format!("{:x}", h.finalize()))
+}
