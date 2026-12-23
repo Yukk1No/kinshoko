@@ -285,6 +285,7 @@ fn real_eagle_rules_and_reports_match_the_conversion_table() {
                         cursor: None,
                         known_placeholders: vec![],
                         stack_sets: false,
+                        sort: None,
                     },
                     false,
                 )

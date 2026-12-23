@@ -50,6 +50,7 @@ fn search_page(
         limit: PAGE,
         known_placeholders: Vec::new(),
         stack_sets: true,
+        sort: None,
     };
     let t = Instant::now();
     let mut pending = workspace.browse_rows(ctx.device, catalog, &query, false)?;

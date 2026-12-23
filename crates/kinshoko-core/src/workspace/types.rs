@@ -1,5 +1,6 @@
 use crate::LibraryRegistration;
 use crate::library::{BrowseScope, TagLabel};
+pub use crate::library::{SortDirection, SortField, SortSpec};
 use crate::search::ConditionTree;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -62,6 +63,10 @@ pub struct WorkspaceQuery {
     /// 同一图集叠成一摞（#418）：每个图集只占一格，各页放进卡片的 [`WorkspaceCard::set`]。
     #[serde(default)]
     pub stack_sets: bool,
+    /// 排序方式；省略时普通范围为导入时间降序，回收站为删除时间降序。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sort: Option<SortSpec>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]

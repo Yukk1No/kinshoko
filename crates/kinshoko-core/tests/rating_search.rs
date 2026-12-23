@@ -68,6 +68,7 @@ impl Fixture {
                 cursor: None,
                 limit: 100,
                 thumbnail_px: 256,
+                sort: None,
             })
             .unwrap()
             .cards

@@ -120,6 +120,7 @@ impl Fixture {
                 cursor: None,
                 limit: 100,
                 thumbnail_px: 256,
+                sort: None,
             })
             .unwrap();
         (page.cards.into_iter().map(|c| c.id).collect(), page.total)
@@ -245,6 +246,7 @@ fn searching_never_finds_sealed_images() {
             cursor: None,
             limit: 100,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap();
     let found: Vec<_> = page.cards.iter().map(|c| c.id.clone()).collect();
@@ -336,6 +338,7 @@ fn cards_say_which_images_safe_mode_would_seal() {
             cursor: None,
             limit: 100,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap();
     let adult: BTreeSet<String> = page

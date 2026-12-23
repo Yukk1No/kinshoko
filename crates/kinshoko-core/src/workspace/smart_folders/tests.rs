@@ -29,6 +29,7 @@ fn query(scope: WorkspaceScope) -> WorkspaceQuery {
         cursor: None,
         known_placeholders: vec![],
         stack_sets: false,
+        sort: None,
     }
 }
 

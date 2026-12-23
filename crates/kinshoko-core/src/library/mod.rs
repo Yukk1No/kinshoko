@@ -150,7 +150,7 @@ pub use types::{
     BrowsePage, BrowseQuery, BrowseScope, DisplayFile, DisplayRoute, EagleDeletedContentChoice,
     EagleLocationChoice, EagleRelocation, ImageCard, ImageSourceRecord, ImportFailure, ImportItem,
     ImportOptions, ImportOutcome, ImportProgress, ImportReport, ImportSource, LibraryInfo,
-    RecoveryReport,
+    RecoveryReport, SortDirection, SortField, SortSpec,
 };
 
 use crate::approx::ApproxRelation;

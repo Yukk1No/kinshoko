@@ -61,6 +61,7 @@ fn all(library: &Library) -> Vec<kinshoko_core::library::ImageCard> {
             cursor: None,
             limit: 1000,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap()
         .cards
@@ -256,6 +257,7 @@ fn browsing_pages_through_every_image_once_with_a_keyset_cursor() {
                 cursor: cursor.take(),
                 limit: 10,
                 thumbnail_px: 256,
+                sort: None,
             })
             .unwrap();
         assert_eq!(page.total, 25);

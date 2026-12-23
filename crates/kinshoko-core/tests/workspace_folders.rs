@@ -32,6 +32,7 @@ fn query(library: &Library, scope: BrowseScope) -> WorkspaceQuery {
         limit: 100,
         known_placeholders: Vec::new(),
         stack_sets: false,
+        sort: None,
     }
 }
 #[test]

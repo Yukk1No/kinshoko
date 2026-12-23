@@ -172,6 +172,7 @@ fn share_round_trip_restores_live_images_folders_notes_links_rating_and_tags() {
             cursor: None,
             limit: 10,
             thumbnail_px: 128,
+            sort: None,
         })
         .unwrap();
     assert_eq!(page.total, 1);
@@ -281,6 +282,7 @@ fn a_damaged_package_imports_nothing() {
                 cursor: None,
                 limit: 10,
                 thumbnail_px: 128,
+                sort: None,
             })
             .unwrap()
             .total,

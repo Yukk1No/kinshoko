@@ -219,6 +219,7 @@ fn a_round_trip_keeps_conditions_with_the_receivers_ids() {
             cursor: None,
             limit: 10,
             thumbnail_px: 128,
+            sort: None,
         })
         .unwrap();
     let folder_copy = restored.image(&detail.cards[0].id).unwrap().folders[0]

@@ -71,6 +71,7 @@ fn ordinary_name_settings_do_not_expose_tags_from_globally_vetoed_copies() {
                 limit: 20,
                 known_placeholders: Vec::new(),
                 stack_sets: false,
+                sort: None,
             },
             true,
         )

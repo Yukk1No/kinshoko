@@ -282,6 +282,7 @@ fn imported_eagle_source_links_can_be_found_with_the_integrated_text_search() {
             cursor: None,
             limit: 10,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap();
     assert_eq!(page.total, 1, "迁入的来源链接也属于可查找的参考图文字");

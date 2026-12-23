@@ -118,6 +118,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         limit: std::env::var("WALL_FIRST_LIMIT").map_or(Ok(500), |v| v.parse())?,
         known_placeholders: vec![],
         stack_sets: true,
+        sort: None,
     };
     let mut pending = timed("cold_match_sort_page", || {
         workspace.browse_rows(&device, &mut catalog, &query, false)

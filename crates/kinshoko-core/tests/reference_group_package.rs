@@ -361,6 +361,7 @@ fn package_import_uses_the_bound_destination_for_every_member_original() {
             cursor: None,
             limit: 100,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap();
     assert_eq!(page.total, 3);
@@ -451,6 +452,7 @@ fn imported_content_waits_for_definition_publication_before_saving_a_new_group()
                 cursor: None,
                 limit: 100,
                 thumbnail_px: 100,
+                sort: None,
             })
             .unwrap()
             .total,

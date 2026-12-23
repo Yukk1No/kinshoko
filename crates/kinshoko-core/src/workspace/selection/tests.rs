@@ -212,6 +212,7 @@ impl Fixture {
             limit: 1,
             known_placeholders: vec![],
             stack_sets: true,
+            sort: None,
         }
     }
 

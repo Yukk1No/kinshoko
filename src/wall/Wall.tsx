@@ -46,7 +46,7 @@ import {
   usePasteShortcut,
 } from "./wallInteractions";
 
-export { DRAG_IMAGE_SOURCES, DRAG_IMAGES, scopeKey } from "./wallShared";
+export { DRAG_IMAGE_SOURCES, DRAG_IMAGES, scopeKey, wallAnchorKey } from "./wallShared";
 export type { BrowserCard, CardCommand, WallHandle } from "./wallShared";
 
 ensureDoubleClickLoader();
@@ -84,6 +84,7 @@ export function Wall({
   emptyAction,
   emptyOverride,
   stackSets = false,
+  sort = null,
   ref,
   reveal = null,
   onRevealed,
@@ -92,7 +93,7 @@ export function Wall({
 }: WallProps & { hidden?: boolean }) {
   const viewerOpen = !!viewer;
   const searching = conditions.conditions.length > 0;
-  const storeKey = searching ? null : wallAnchorKey(workspaceScope);
+  const storeKey = searching ? null : wallAnchorKey(workspaceScope, sort);
   const coreRef = useRef<MasonryWallHandle>(null);
 
   const ownResults = useWallResults("");
@@ -104,16 +105,23 @@ export function Wall({
   const localPager = useRef<BrowsePager | null>(null);
   if (!localPager.current) localPager.current = createLocalBrowsePager();
   const pager = browsePager ?? localPager.current;
-  const view = useRef({ conditions, workspaceScope, safeMode });
-  view.current = { conditions, workspaceScope, safeMode };
-  const lens = `${JSON.stringify(conditions)}\n${safeMode}\n${JSON.stringify(workspaceScope)}`;
+  const view = useRef({ conditions, workspaceScope, safeMode, sort });
+  view.current = { conditions, workspaceScope, safeMode, sort };
+  const sortToken = sort ? `${sort.field}:${sort.direction}` : "";
+  const lens = `${JSON.stringify(conditions)}\n${safeMode}\n${JSON.stringify(workspaceScope)}\n${sortToken}`;
   const prevLens = useRef(lens);
+  const prevSort = useRef(sortToken);
   useLayoutEffect(() => {
     if (prevLens.current === lens) return;
     prevLens.current = lens;
+    if (prevSort.current !== sortToken) {
+      prevSort.current = sortToken;
+      const scroller = coreRef.current?.scroller();
+      if (scroller) scroller.scrollTop = 0;
+    }
     pager.invalidate();
     store.update(() => ({ cursor: null }));
-  }, [lens, pager, store]);
+  }, [lens, sortToken, pager, store]);
   useLayoutEffect(() => () => pager.invalidate(), [pager]);
 
   const pendingRemoval = useRef(new Set<string>());
@@ -125,7 +133,7 @@ export function Wall({
   selectedRef.current = selected;
   const selection = useWallSelectAll({
     total: count,
-    query: { scope: workspaceScope, conditions, cursor, stackSets },
+    query: { scope: workspaceScope, conditions, cursor, stackSets, ...(sort ? { sort } : {}) },
     safeMode,
     pager,
     selected,
@@ -224,6 +232,7 @@ export function Wall({
     safeMode,
     pendingRemoval,
     stackSets,
+    sort,
   });
 
   const { revealed, arriving, fxHost, fx, releaseDue, book, releaseOnScreen } = useSealRelease({

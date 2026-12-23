@@ -119,6 +119,7 @@ fn builtin_updates_and_search_operators_preserve_explicit_judgments_and_atomic_e
                 limit: 100,
                 known_placeholders: Vec::new(),
                 stack_sets: false,
+                sort: None,
             },
             true,
         )
@@ -199,6 +200,7 @@ fn personal_rule_settings_share_all_source_adult_veto_and_keep_complete_backup_d
             cursor: None,
             limit: 10,
             thumbnail_px: 128,
+            sort: None,
         })
         .unwrap()
         .cards[0]

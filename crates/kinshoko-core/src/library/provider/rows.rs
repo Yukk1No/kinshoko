@@ -121,15 +121,16 @@ pub(super) fn read_images(
         }
     }
     let mut stmt = conn.prepare(&format!(
-        "SELECT id,sha256,seq,width,height,{},deleted_at,original_name,imported_at,{COLLECTED_AT} FROM image{} ORDER BY seq DESC",
+        "SELECT id,sha256,seq,width,height,{},deleted_at,original_name,imported_at,{COLLECTED_AT},size FROM image{} ORDER BY seq DESC",
         rating::effective_image_rank_sql(),
         only("WHERE", "id")
     ))?;
     let images = stmt
         .query_map(params_from_iter(&args), |r| {
             let id: String = r.get(0)?;
+            let original_name: String = r.get(7)?;
             let set = match sources.remove(&id) {
-                Some(records) => image_set(&records, r.get_ref(7)?.as_str()?),
+                Some(records) => image_set(&records, &original_name),
                 None => None,
             };
             let deleted_at: Option<i64> = r.get(6)?;
@@ -143,6 +144,8 @@ pub(super) fn read_images(
                 collected_at: r.get(9)?,
                 width: r.get(3)?,
                 height: r.get(4)?,
+                original_name,
+                size: r.get(10)?,
                 rating: r
                     .get::<_, Option<i64>>(5)?
                     .and_then(ContentRating::from_rank),

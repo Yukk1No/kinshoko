@@ -117,6 +117,7 @@ fn search(library: &Library, text: &str, negate: bool) -> Vec<String> {
             limit: 100,
             thumbnail_px: 64,
             cursor: None,
+            sort: None,
         })
         .unwrap()
         .cards
@@ -343,6 +344,7 @@ fn folder_compound_and_negated_failed_status_follow_the_device_scope() {
         cursor: None,
         limit: 100,
         thumbnail_px: 64,
+        sort: None,
     };
     library.set_safe_mode(true);
     library

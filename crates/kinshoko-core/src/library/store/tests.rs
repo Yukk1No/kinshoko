@@ -104,7 +104,9 @@ fn location_upgrade_keeps_existing_smart_roots_at_library_level() {
     )
     .unwrap();
     let before = schema_except(&db, "smart_folder");
-    migrations().to_latest(&mut db).unwrap();
+    Migrations::new(migration_list().into_iter().take(29).collect())
+        .to_latest(&mut db)
+        .unwrap();
     assert_eq!(schema_except(&db, "smart_folder"), before);
     assert!(
         db.query_row(

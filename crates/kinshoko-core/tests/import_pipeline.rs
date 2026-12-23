@@ -32,6 +32,7 @@ fn browse(library: &Library) -> Vec<kinshoko_core::library::ImageCard> {
             cursor: None,
             limit: 1000,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap()
         .cards

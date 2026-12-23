@@ -12,7 +12,7 @@ const idsOf = (cards: BrowserCard[]) => pagesOf(cards).map((card) => card.id);
 type Request = { isCurrent: () => boolean; picked?: ReadonlySet<string> };
 
 export function useWallSelectAll(o: {
-  query: Pick<WorkspaceQuery, "scope" | "conditions" | "stackSets" | "cursor">;
+  query: Pick<WorkspaceQuery, "scope" | "conditions" | "stackSets" | "cursor" | "sort">;
   safeMode: boolean;
   pager: BrowsePager;
   selected: ReadonlySet<string>;
@@ -36,6 +36,15 @@ export function useWallSelectAll(o: {
     return memberWindow(cards, live.current.openSet, windowStart.current);
   }, []);
   const pending = useRef<Request | null>(null);
+  const sortToken = o.query.sort ? `${o.query.sort.field}:${o.query.sort.direction}` : "";
+  const prevSort = useRef(sortToken);
+  useLayoutEffect(() => {
+    if (prevSort.current === sortToken) return;
+    prevSort.current = sortToken;
+    pending.current = null;
+    frozen.clear(live.current.safeMode);
+    if (!live.current.frozenSelection) live.current.onSelectionChange(new Set());
+  }, [sortToken, frozen]);
   useLayoutEffect(
     () => () => {
       pending.current = null;

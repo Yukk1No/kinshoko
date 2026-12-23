@@ -32,6 +32,7 @@ pub(crate) fn selection(ctx: &Ctx, session: &WorkspaceSession, expected: u64) ->
         limit: 500,
         known_placeholders: Vec::new(),
         stack_sets: false,
+        sort: None,
     };
     let grant = session.grant();
     let id = format!("{:064x}", 1);

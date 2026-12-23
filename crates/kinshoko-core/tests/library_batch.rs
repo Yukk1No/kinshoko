@@ -61,6 +61,7 @@ fn trash(library: &Library) -> usize {
             cursor: None,
             limit: 100,
             thumbnail_px: 64,
+            sort: None,
         })
         .unwrap()
         .total as usize

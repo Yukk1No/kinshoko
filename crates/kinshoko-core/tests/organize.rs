@@ -40,6 +40,7 @@ pub(super) fn browse(library: &Library, scope: BrowseScope) -> Vec<String> {
             cursor: None,
             limit: 1000,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap()
         .cards
@@ -303,6 +304,7 @@ fn deleted_images_leave_browsing_and_counts_and_come_back_from_the_trash() {
             cursor: None,
             limit: 1,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap();
     assert_eq!(page.total, 2);

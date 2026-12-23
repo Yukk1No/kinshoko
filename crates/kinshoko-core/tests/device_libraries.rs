@@ -12,6 +12,7 @@ fn query() -> BrowseQuery {
         cursor: None,
         limit: 100,
         thumbnail_px: 256,
+        sort: None,
     }
 }
 

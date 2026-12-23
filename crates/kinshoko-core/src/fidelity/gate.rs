@@ -308,6 +308,7 @@ pub fn prepare(dir: &std::path::Path) -> Result<GateRun, crate::library::Error> 
             cursor: None,
             limit: 1000,
             thumbnail_px: 128,
+            sort: None,
         })?
         .cards;
     let mut items = Vec::with_capacity(samples.len());

@@ -108,6 +108,7 @@ fn eagle_import_uses_decoded_display_dimensions_and_keeps_metadata_verbatim() {
                 cursor: None,
                 limit: 10,
                 thumbnail_px: 256,
+                sort: None,
             })
             .unwrap();
         for (i, expected) in [(20, 20), (24, 48)].into_iter().enumerate() {
@@ -244,6 +245,7 @@ fn count(library: &Library, scope: BrowseScope) -> u32 {
             cursor: None,
             limit: 1,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap()
         .total

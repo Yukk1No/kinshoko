@@ -78,13 +78,99 @@ impl Cursor {
     }
 }
 
-/// 查询（范围＋条件树）的指纹：同一查询才接得上同一个游标。
+/// 查询（范围＋条件树＋排序）的指纹：同一查询才接得上同一个游标。
 fn query_fingerprint(query: &BrowseQuery) -> Result<String, Error> {
     use sha2::{Digest, Sha256};
-    let json = serde_json::to_vec(&(&query.scope, &query.conditions))
+    let json = serde_json::to_vec(&(&query.scope, &query.conditions, &query.sort))
         .map_err(|e| Error::Io(std::io::Error::other(e)))?;
     let digest = Sha256::digest(json);
     Ok(digest[..12].iter().map(|b| format!("{b:02x}")).collect())
+}
+
+#[derive(Clone, Copy)]
+enum SqlSort {
+    DeletedDesc,
+    Spec(SortSpec),
+}
+
+impl SqlSort {
+    fn resolve(scope: &BrowseScope, sort: Option<SortSpec>) -> Self {
+        match sort {
+            Some(spec) => Self::Spec(spec),
+            None if *scope == BrowseScope::Trash => Self::DeletedDesc,
+            None => Self::Spec(SortSpec::default()),
+        }
+    }
+
+    fn expr(self) -> &'static str {
+        match self {
+            Self::DeletedDesc => "deleted_at",
+            Self::Spec(SortSpec {
+                field: SortField::ImportedAt,
+                ..
+            }) => "imported_at",
+            Self::Spec(SortSpec {
+                field: SortField::Filename,
+                ..
+            }) => "original_name",
+            Self::Spec(SortSpec {
+                field: SortField::FileSize,
+                ..
+            }) => "size",
+            Self::Spec(SortSpec {
+                field: SortField::Resolution,
+                ..
+            }) => "width * height",
+        }
+    }
+
+    fn ascending(self) -> bool {
+        matches!(
+            self,
+            Self::Spec(SortSpec {
+                direction: SortDirection::Asc,
+                ..
+            })
+        )
+    }
+
+    fn order_sql(self) -> &'static str {
+        match self {
+            Self::DeletedDesc => "deleted_at DESC, seq DESC",
+            Self::Spec(SortSpec {
+                field: SortField::ImportedAt,
+                direction: SortDirection::Desc,
+            }) => "imported_at DESC, seq DESC",
+            Self::Spec(SortSpec {
+                field: SortField::ImportedAt,
+                direction: SortDirection::Asc,
+            }) => "imported_at ASC, seq ASC",
+            Self::Spec(SortSpec {
+                field: SortField::Filename,
+                direction: SortDirection::Desc,
+            }) => "original_name DESC, seq DESC",
+            Self::Spec(SortSpec {
+                field: SortField::Filename,
+                direction: SortDirection::Asc,
+            }) => "original_name ASC, seq ASC",
+            Self::Spec(SortSpec {
+                field: SortField::FileSize,
+                direction: SortDirection::Desc,
+            }) => "size DESC, seq DESC",
+            Self::Spec(SortSpec {
+                field: SortField::FileSize,
+                direction: SortDirection::Asc,
+            }) => "size ASC, seq ASC",
+            Self::Spec(SortSpec {
+                field: SortField::Resolution,
+                direction: SortDirection::Desc,
+            }) => "width * height DESC, seq DESC",
+            Self::Spec(SortSpec {
+                field: SortField::Resolution,
+                direction: SortDirection::Asc,
+            }) => "width * height ASC, seq ASC",
+        }
+    }
 }
 
 pub(in crate::library) fn browse(inner: &Inner, query: &BrowseQuery) -> Result<BrowsePage, Error> {
@@ -95,6 +181,7 @@ pub(in crate::library) fn browse(inner: &Inner, query: &BrowseQuery) -> Result<B
     // 视角只读一次：过滤条件、卡片的 `adult` 与游标记下的视角一致。
     let safe = inner.safe();
     let fingerprint = query_fingerprint(query)?;
+    let sort = SqlSort::resolve(&query.scope, query.sort);
 
     // 范围条件在前，条件树在后；参数按出现顺序编号。浏览视角的过滤（安全模式）加在中间。
     let mut args: Vec<Value> = Vec::new();
@@ -111,7 +198,7 @@ pub(in crate::library) fn browse(inner: &Inner, query: &BrowseQuery) -> Result<B
         tx.query_row("SELECT value FROM vocabulary_revision", [], |r| r.get(0))?
     };
     let after = match cursor {
-        None => i64::MAX,
+        None => None,
         Some(c) => {
             let current = c.library == *library_id
                 && c.safe == safe
@@ -121,7 +208,7 @@ pub(in crate::library) fn browse(inner: &Inner, query: &BrowseQuery) -> Result<B
             if !current {
                 return Err(Error::CursorExpired);
             }
-            c.seq
+            Some(c.seq)
         }
     };
     // 计数与分页用同一个筛选，结果与计数一致。
@@ -130,28 +217,39 @@ pub(in crate::library) fn browse(inner: &Inner, query: &BrowseQuery) -> Result<B
         params_from_iter(&args),
         |r| r.get(0),
     )?;
-    let n = args.len();
-    // The list revision pins the cursor row, including its deletion time.
-    let (seek, order) = if query.scope == BrowseScope::Trash {
-        (
-            format!(
-                "(?{0} = {max} OR (deleted_at,seq) < (SELECT deleted_at,seq FROM image WHERE seq=?{0}))",
-                n + 1,
-                max = i64::MAX
-            ),
-            "deleted_at DESC, seq DESC",
-        )
+    let order = sort.order_sql();
+    let seek = if let Some(after_seq) = after {
+        use rusqlite::OptionalExtension;
+        let expr = sort.expr();
+        let key_value: Option<Value> = tx
+            .query_row(
+                &format!("SELECT {expr} FROM image WHERE seq = ?1"),
+                [after_seq],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let Some(key_value) = key_value else {
+            return Err(Error::CursorExpired);
+        };
+        if matches!(key_value, Value::Null) {
+            return Err(Error::CursorExpired);
+        }
+        let k1 = args.len() + 1;
+        let k2 = args.len() + 2;
+        args.push(key_value);
+        args.push(Value::Integer(after_seq));
+        let op = if sort.ascending() { ">" } else { "<" };
+        format!(" AND ({expr}, seq) {op} (?{k1}, ?{k2})")
     } else {
-        (format!("seq < ?{}", n + 1), "seq DESC")
+        String::new()
     };
-    args.push(Value::Integer(after));
+    let limit_param = args.len() + 1;
     args.push(Value::Integer(i64::from(limit) + 1));
     let mut rows = {
         let mut stmt = tx.prepare_cached(&format!(
-            "SELECT seq, id, width, height, {}, sha256 FROM image WHERE {filter} AND {seek}
-             ORDER BY {order} LIMIT ?{}",
+            "SELECT seq, id, width, height, {}, sha256 FROM image WHERE {filter}{seek}
+             ORDER BY {order} LIMIT ?{limit_param}",
             rating::in_scope_sql("image.id", safe.scope),
-            n + 2
         ))?;
         stmt.query_map(params_from_iter(&args), |row| {
             let id: String = row.get(1)?;

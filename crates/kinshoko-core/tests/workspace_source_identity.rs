@@ -356,6 +356,7 @@ fn global_trash_and_single_library_order_by_deletion_then_sequence() {
         cursor: None,
         limit: 1,
         thumbnail_px: 64,
+        sort: None,
     };
     for id in expected {
         let page = a.browse(&q).unwrap();

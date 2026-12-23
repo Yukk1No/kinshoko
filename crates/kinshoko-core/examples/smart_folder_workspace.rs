@@ -181,6 +181,7 @@ fn run(root: &std::path::Path, images: i64) -> Result<(), Box<dyn std::error::Er
             cursor: None,
             known_placeholders: vec![],
             stack_sets: false,
+            sort: None,
         };
         let start = Instant::now();
         let page = runtime.browse(&device, &mut catalog, &query, true)?;

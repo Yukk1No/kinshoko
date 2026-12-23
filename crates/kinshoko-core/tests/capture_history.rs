@@ -239,6 +239,7 @@ fn collecting_a_capture_imports_it_as_a_reference_image() {
             cursor: None,
             limit: 10,
             thumbnail_px: 64,
+            sort: None,
         })
         .unwrap();
     assert_eq!(page.cards.len(), 1);

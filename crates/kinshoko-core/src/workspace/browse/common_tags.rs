@@ -73,6 +73,7 @@ impl Workspace {
                         limit: PICTURES,
                         known_placeholders: vec![],
                         stack_sets: false,
+                        sort: None,
                     },
                     safe,
                 )?
@@ -110,6 +111,7 @@ impl Workspace {
             limit: 1,
             known_placeholders: vec![],
             stack_sets: false,
+            sort: None,
         };
         let revision = snapshot.status(safe).revision;
         let shown = self

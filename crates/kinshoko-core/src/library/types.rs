@@ -40,6 +40,37 @@ pub enum BrowseScope {
     Trash,
 }
 
+/// 浏览排序字段。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SortField {
+    #[default]
+    ImportedAt,
+    Filename,
+    FileSize,
+    Resolution,
+}
+
+/// 浏览排序方向。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum SortDirection {
+    #[default]
+    Desc,
+    Asc,
+}
+
+/// 浏览排序规则。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SortSpec {
+    pub field: SortField,
+    pub direction: SortDirection,
+}
+
 /// 一次浏览请求：范围＋条件树，keyset 分页。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -57,6 +88,10 @@ pub struct BrowseQuery {
     pub limit: u32,
     /// 缩略图要显示的设备像素宽度；返回的地址按档位取整，不放大原图。
     pub thumbnail_px: u32,
+    /// 排序方式；省略时普通范围为导入时间降序，回收站为删除时间降序。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub sort: Option<SortSpec>,
 }
 
 /// 图片墙上的一张卡片。尺寸取自资料库记录（已按 EXIF 方向转正），界面据此布局。

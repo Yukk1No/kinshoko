@@ -3,12 +3,14 @@ import { memo, useContext, useEffect, useMemo, useRef, useState, type RefObject 
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { PanelLeftOpen, PanelRight } from "kubai-icons-react/line";
+import type { SortSpec } from "../bindings/SortSpec";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { ImportMenu, type ImportControl } from "../library/ImportMenu";
 import { SearchBox } from "../search/SearchBox";
 import { TagGroupPicker } from "../search/TagGroupPicker";
 import { WinCtrls } from "../ui/WinCtrls";
 import { Tip } from "../ui/Tip";
+import { SortMenu } from "./SortMenu";
 import { TagGroupsDialog } from "./TagGroupsDialog";
 import { useSearchTree } from "./useSearchTree";
 import { registerLibraryOpener } from "../backup/kinshokoFile";
@@ -41,6 +43,8 @@ type Props = {
   toggleInspector?: () => void;
   /** 存为智能文件夹与条件条（挡板关着时没有）。 */
   smartFolders?: SmartFolderTopbar;
+  sort?: SortSpec | null;
+  onSortChange?: (next: SortSpec | null) => void;
 };
 
 export const WorkspaceTopbar = memo(function WorkspaceTopbar({
@@ -63,6 +67,8 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
   inspectorOpen,
   toggleInspector,
   smartFolders,
+  sort = null,
+  onSortChange,
 }: Props) {
   const paneOpen = useContext(PaneOpenContext);
   const { t } = useTranslation(["workspace", "viewer"]);
@@ -155,6 +161,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           hotkey={!hidden}
         />
         <div className="topbar-tools" data-tauri-drag-region>
+          {onSortChange && <SortMenu sort={sort} onChange={onSortChange} scope={workspaceScope} />}
           <ImportMenu
             control={importControl}
             scope={workspaceScope}

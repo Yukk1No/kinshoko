@@ -459,6 +459,7 @@ fn searching_for_unfinished_tagging_finds_the_images_that_could_not_be_tagged() 
                 cursor: None,
                 limit: 100,
                 thumbnail_px: 256,
+                sort: None,
             })
             .unwrap()
             .cards

@@ -39,6 +39,7 @@ fn query(scope: BrowseScope, conditions: ConditionTree, cursor: Option<String>) 
         cursor,
         limit: 1,
         thumbnail_px: 256,
+        sort: None,
     }
 }
 
@@ -348,6 +349,7 @@ mod two_lock_browse {
             limit: 1,
             known_placeholders: Vec::new(),
             stack_sets: false,
+            sort: None,
         }
     }
 

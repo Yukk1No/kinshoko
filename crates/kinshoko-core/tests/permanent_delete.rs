@@ -38,6 +38,7 @@ fn browse(library: &Library, scope: BrowseScope) -> Vec<String> {
             cursor: None,
             limit: 1000,
             thumbnail_px: 64,
+            sort: None,
         })
         .unwrap()
         .cards

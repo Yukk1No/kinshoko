@@ -22,6 +22,7 @@ fn query(text: &str) -> WorkspaceQuery {
         limit: 1,
         known_placeholders: vec![],
         stack_sets: false,
+        sort: None,
     }
 }
 

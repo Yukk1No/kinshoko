@@ -101,6 +101,7 @@ fn found(library: &Library, tree: &ConditionTree, page: u32) -> (Vec<String>, BT
                 cursor,
                 limit: page,
                 thumbnail_px: 256,
+                sort: None,
             })
             .unwrap();
         ids.extend(result.cards.into_iter().map(|c| c.id));
@@ -326,6 +327,7 @@ fn the_first_page_of_a_search_arrives_within_100_ms_on_a_large_library() {
             cursor: None,
             limit: 500,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap();
     let elapsed = started.elapsed();
@@ -386,6 +388,7 @@ fn searching_finds_notes_stays_inside_the_scope_and_leaves_the_trash_out() {
             cursor: None,
             limit: 10,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap();
     assert_eq!(in_folder.total, 1);
@@ -398,6 +401,7 @@ fn searching_finds_notes_stays_inside_the_scope_and_leaves_the_trash_out() {
             cursor: None,
             limit: 10,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap();
     assert_eq!(in_trash.total, 1);

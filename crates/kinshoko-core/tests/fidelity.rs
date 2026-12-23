@@ -650,6 +650,7 @@ fn card_width(library: &Library, id: &str) -> u32 {
             cursor: None,
             limit: 1000,
             thumbnail_px: 128,
+            sort: None,
         })
         .unwrap()
         .cards

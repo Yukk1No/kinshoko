@@ -292,6 +292,7 @@ pub fn image_count(library: &Library) -> u32 {
             cursor: None,
             limit: 100,
             thumbnail_px: 100,
+            sort: None,
         })
         .unwrap()
         .total

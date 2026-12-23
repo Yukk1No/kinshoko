@@ -12,6 +12,18 @@ export default {
   results: "查找结果",
   resultCount_other: "{{count, number}} 张",
   copyOneOnly: "一次只能复制一张",
+  sort: {
+    label: "排序方式",
+    field: "排序依据",
+    direction: "排序方向",
+    importedAt: "导入时间",
+    deletedAt: "删除时间",
+    filename: "文件名",
+    fileSize: "文件大小",
+    resolution: "分辨率",
+    desc: "降序",
+    asc: "升序",
+  },
   /** 查找框里的智能文件夹（docs/design/smart-folders.md 第 5 节）。 */
   smartFolders: {
     saveAs: "存为智能文件夹",

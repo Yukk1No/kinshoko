@@ -105,18 +105,22 @@ impl BrowseResult {
                 }
             })
     }
-    /// Walk the shared addition order. The newest match sets the position but the
-    /// first matching provider in registration order supplies the card and set.
+    /// Walk the shared addition order (descending or ascending). The leading match sets the
+    /// position while the first matching provider in registration order supplies the card and set.
     pub(super) fn from_order(
         snapshot: Arc<Snapshot>,
         providers: Vec<ProviderMatch>,
         safe: bool,
         stacked: bool,
+        ascending: bool,
     ) -> Self {
         let order = &snapshot.order;
         let mut shown = vec![usize::MAX; order.originals];
         let mut matched = Vec::with_capacity(order.originals);
-        for (position, entry) in order.entries.iter().enumerate() {
+        let len = order.entries.len();
+        for step in 0..len {
+            let position = if ascending { len - 1 - step } else { step };
+            let entry = &order.entries[position];
             match &providers[entry.source.0] {
                 ProviderMatch::Live => {}
                 ProviderMatch::Compact(ids) if ids.includes_live_seq(entry.seq) => {}

@@ -35,6 +35,7 @@ fn query(limit: u32, cursor: Option<String>) -> WorkspaceQuery {
         limit,
         known_placeholders: Vec::new(),
         stack_sets: false,
+        sort: None,
     }
 }
 

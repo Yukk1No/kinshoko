@@ -172,6 +172,52 @@ fn needs_membership_revision(tree: &ConditionTree) -> bool {
         })
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub(super) enum EffectiveSort {
+    DeletedDesc,
+    Spec(SortSpec),
+}
+
+impl EffectiveSort {
+    pub(super) fn is_default_live(self) -> bool {
+        matches!(
+            self,
+            Self::Spec(SortSpec {
+                field: SortField::ImportedAt,
+                direction: SortDirection::Desc,
+            })
+        )
+    }
+
+    fn is_ascending(self) -> bool {
+        matches!(
+            self,
+            Self::Spec(SortSpec {
+                direction: SortDirection::Asc,
+                ..
+            })
+        )
+    }
+}
+
+pub(super) fn effective_sort(scope: &WorkspaceScope, sort: Option<SortSpec>) -> EffectiveSort {
+    match sort {
+        Some(spec) => EffectiveSort::Spec(spec),
+        None if matches!(
+            scope,
+            WorkspaceScope::Trash
+                | WorkspaceScope::Library {
+                    scope: BrowseScope::Trash,
+                    ..
+                }
+        ) =>
+        {
+            EffectiveSort::DeletedDesc
+        }
+        None => EffectiveSort::Spec(SortSpec::default()),
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 struct AdditionKey<'a> {
     deleted_at: Option<i64>,
@@ -203,6 +249,81 @@ fn addition_key<'a>(
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SortPrimary<'a> {
+    Deleted(Option<i64>, i64),
+    ImportedAt(i64),
+    Filename(&'a str),
+    FileSize(i64),
+    Resolution(u64),
+}
+
+impl Ord for SortPrimary<'_> {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        match (self, other) {
+            (Self::Deleted(a_del, a_imp), Self::Deleted(b_del, b_imp)) => {
+                a_del.cmp(b_del).then_with(|| a_imp.cmp(b_imp))
+            }
+            (Self::ImportedAt(a), Self::ImportedAt(b)) => a.cmp(b),
+            (Self::Filename(a), Self::Filename(b)) => a.cmp(b),
+            (Self::FileSize(a), Self::FileSize(b)) => a.cmp(b),
+            (Self::Resolution(a), Self::Resolution(b)) => a.cmp(b),
+            _ => unreachable!("all rows in a query share one EffectiveSort"),
+        }
+    }
+}
+
+impl PartialOrd for SortPrimary<'_> {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct SortKey<'a> {
+    primary: SortPrimary<'a>,
+    library_id: &'a str,
+    seq: i64,
+}
+
+fn sort_key<'a>(
+    sort: EffectiveSort,
+    scope: &WorkspaceScope,
+    provider: &'a Provider,
+    image: &'a ProviderImage,
+) -> SortKey<'a> {
+    let primary = match sort {
+        EffectiveSort::DeletedDesc => SortPrimary::Deleted(
+            image.deleted_at,
+            match scope {
+                WorkspaceScope::All | WorkspaceScope::Trash => image.imported_at,
+                WorkspaceScope::Library { .. } | WorkspaceScope::SmartFolder { .. } => 0,
+            },
+        ),
+        EffectiveSort::Spec(SortSpec {
+            field: SortField::ImportedAt,
+            ..
+        }) => SortPrimary::ImportedAt(image.imported_at),
+        EffectiveSort::Spec(SortSpec {
+            field: SortField::Filename,
+            ..
+        }) => SortPrimary::Filename(&image.original_name),
+        EffectiveSort::Spec(SortSpec {
+            field: SortField::FileSize,
+            ..
+        }) => SortPrimary::FileSize(image.size),
+        EffectiveSort::Spec(SortSpec {
+            field: SortField::Resolution,
+            ..
+        }) => SortPrimary::Resolution(u64::from(image.width) * u64::from(image.height)),
+    };
+    SortKey {
+        primary,
+        library_id: &provider.registration.library.id,
+        seq: image.seq,
+    }
+}
+
 fn provider_scope(provider: &Provider, scope: &WorkspaceScope) -> Option<BrowseScope> {
     if provider.registration.unavailable.is_some() {
         return None;
@@ -224,7 +345,7 @@ fn provider_scope(provider: &Provider, scope: &WorkspaceScope) -> Option<BrowseS
     }
 }
 
-/// 一组浏览结果：每个来源各自跑完整的查找，再按字节身份合并，按最新加入排序。
+/// 一组浏览结果：每个来源各自跑完整的查找，再按字节身份合并，按指定顺序排序。
 fn collect_rows<'s>(
     snapshot: &'s std::sync::Arc<Snapshot>,
     query: &WorkspaceQuery,
@@ -235,8 +356,15 @@ fn collect_rows<'s>(
     ) -> Result<std::sync::Arc<crate::library::Library>, CatalogError>,
 ) -> Result<BrowseResult, CatalogError> {
     use crate::library::provider::MatchIds;
+    let sort = effective_sort(&query.scope, query.sort);
     let ordinary = query.conditions.conditions.is_empty();
-    if query.scope == WorkspaceScope::All && (ordinary || !filters.0.is_empty()) {
+    if query.scope == WorkspaceScope::All
+        && (ordinary || !filters.0.is_empty())
+        && let EffectiveSort::Spec(SortSpec {
+            field: SortField::ImportedAt,
+            direction,
+        }) = sort
+    {
         let compact: Option<Vec<_>> = snapshot
             .providers
             .iter()
@@ -258,11 +386,13 @@ fn collect_rows<'s>(
                 providers,
                 safe,
                 query.stack_sets,
+                direction == SortDirection::Asc,
             ));
         }
     }
+    let ascending = sort.is_ascending();
     let mut providers = Vec::with_capacity(snapshot.providers.len());
-    // Record the chosen source and latest matching addition together. In particular, a
+    // Record the chosen source and leading matching sort key together. In particular, a
     // shared original can be displayed from one library and sorted by another library.
     let mut matched = FastMap::default();
     let mut copies = Vec::new();
@@ -292,17 +422,21 @@ fn collect_rows<'s>(
         };
         let mut record = |i, image: &'s ProviderImage| {
             let source = (p, i);
-            let added = addition_key(&query.scope, provider, image);
+            let key = sort_key(sort, &query.scope, provider, image);
             if query.scope == WorkspaceScope::Trash {
                 if !safe || !snapshot.adult.contains(&image.sha256) {
-                    copies.push((added, source));
+                    copies.push((key, image.sha256.as_str(), source));
                 }
                 return;
             }
-            let (newest, shown) = matched
+            let (leading, shown) = matched
                 .entry(image.sha256.as_str())
-                .or_insert((added, source));
-            *newest = (*newest).max(added);
+                .or_insert((key, source));
+            *leading = if ascending {
+                (*leading).min(key)
+            } else {
+                (*leading).max(key)
+            };
             *shown = (*shown).min(source);
         };
         if let ProviderMatch::Filtered(ids) = &membership
@@ -324,10 +458,17 @@ fn collect_rows<'s>(
     }
     // A trash row is one independently restorable copy, even with set stacking on.
     if query.scope == WorkspaceScope::Trash {
-        copies.sort_unstable_by(|a, b| b.cmp(a));
+        copies.sort_unstable_by(|(a_key, a_sha, _), (b_key, b_sha, _)| {
+            let ord = if ascending {
+                a_key.cmp(b_key)
+            } else {
+                b_key.cmp(a_key)
+            };
+            ord.then_with(|| a_sha.cmp(b_sha))
+        });
         let rows = copies
             .into_iter()
-            .map(|(_, source)| BrowseRow::Image(source))
+            .map(|(_, _, source)| BrowseRow::Image(source))
             .collect();
         return Ok(BrowseResult::trash(snapshot.clone(), providers, rows));
     }
@@ -335,8 +476,13 @@ fn collect_rows<'s>(
         .into_iter()
         .filter(|(sha, _)| !safe || !snapshot.adult.contains(sha))
         .collect();
-    sorted.sort_unstable_by(|(a, (a_key, _)), (b, (b_key, _))| {
-        b_key.cmp(a_key).then_with(|| a.cmp(b))
+    sorted.sort_unstable_by(|(a_sha, (a_key, _)), (b_sha, (b_key, _))| {
+        let ord = if ascending {
+            a_key.cmp(b_key)
+        } else {
+            b_key.cmp(a_key)
+        };
+        ord.then_with(|| a_sha.cmp(b_sha))
     });
     let rows = if query.stack_sets {
         stack(sorted.into_iter().map(|(_, (_, shown @ (p, i)))| {

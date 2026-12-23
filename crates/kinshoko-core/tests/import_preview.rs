@@ -112,6 +112,7 @@ fn default_receipt_does_not_expose_sealed_duplicate_ids_or_success_totals() {
                 limit: 30,
                 known_placeholders: Vec::new(),
                 stack_sets: false,
+                sort: None,
             },
             true,
         )

@@ -20,6 +20,7 @@ fn query() -> WorkspaceQuery {
         limit: 1,
         known_placeholders: Vec::new(),
         stack_sets: false,
+        sort: None,
     }
 }
 

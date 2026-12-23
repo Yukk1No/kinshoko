@@ -125,6 +125,8 @@ mod library_effects;
 mod library_maintenance;
 #[path = "model_package.rs"]
 mod model_package;
+#[path = "multi_field_sort.rs"]
+mod multi_field_sort;
 #[path = "organize.rs"]
 mod organize;
 #[path = "pin_geometry.rs"]

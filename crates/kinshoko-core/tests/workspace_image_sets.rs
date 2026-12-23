@@ -54,6 +54,7 @@ fn query(stack_sets: bool) -> WorkspaceQuery {
         limit: 100,
         known_placeholders: Vec::new(),
         stack_sets,
+        sort: None,
     }
 }
 

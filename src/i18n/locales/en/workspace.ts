@@ -14,6 +14,18 @@ const workspace: Translation<typeof zh> = {
   resultCount_one: "{{count, number}} image",
   resultCount_other: "{{count, number}} images",
   copyOneOnly: "Copies one image at a time",
+  sort: {
+    label: "Sort",
+    field: "Sort by",
+    direction: "Order",
+    importedAt: "Import date",
+    deletedAt: "Deletion time",
+    filename: "Filename",
+    fileSize: "File size",
+    resolution: "Resolution",
+    desc: "Descending",
+    asc: "Ascending",
+  },
   smartFolders: {
     saveAs: "Save as smart folder",
     saveAsItem: "Save as smart folder…",

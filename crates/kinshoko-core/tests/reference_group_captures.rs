@@ -88,6 +88,7 @@ fn images(library: &Library) -> u32 {
             cursor: None,
             limit: 10,
             thumbnail_px: 64,
+            sort: None,
         })
         .unwrap()
         .total

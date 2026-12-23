@@ -41,6 +41,10 @@ pub(crate) struct ProviderImage {
     pub collected_at: i64,
     pub width: u32,
     pub height: u32,
+    #[serde(default, skip_serializing)]
+    pub original_name: String,
+    #[serde(default, skip_serializing)]
+    pub size: i64,
     /// 有效分级（#223）：是否被封印由工作区按当前的安全模式范围判断，快照不随范围变。
     #[serde(default)]
     pub rating: Option<ContentRating>,

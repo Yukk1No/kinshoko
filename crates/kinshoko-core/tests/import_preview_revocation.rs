@@ -216,6 +216,7 @@ fn mixed_receipt_coarsens_all_successes_keeps_real_failures_and_does_not_change_
                 limit: 30,
                 known_placeholders: Vec::new(),
                 stack_sets: false,
+                sort: None,
             },
             true,
         )

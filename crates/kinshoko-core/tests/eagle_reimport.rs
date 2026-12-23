@@ -61,6 +61,7 @@ fn count(library: &Library, scope: BrowseScope) -> u32 {
             cursor: None,
             limit: 1,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap()
         .total

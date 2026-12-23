@@ -231,6 +231,7 @@ fn found(library: &Library, tag: &str) -> BTreeSet<String> {
             cursor: None,
             limit: 100,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap()
         .cards

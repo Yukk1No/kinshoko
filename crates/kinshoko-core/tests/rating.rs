@@ -43,6 +43,7 @@ fn visible(library: &Library) -> Vec<String> {
             cursor: None,
             limit: 100,
             thumbnail_px: 64,
+            sort: None,
         })
         .unwrap()
         .cards

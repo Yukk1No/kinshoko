@@ -14,7 +14,7 @@ import { SlidingMain } from "../shell/WindowSheets";
 import { useClearForCaptureRequest, useWallHost } from "./useWallHost";
 import { TaggingActivity } from "../tagging/TaggingActivity";
 import { useToast } from "../ui/Toast";
-import { scopeKey, type WallHandle } from "../wall/Wall";
+import { scopeKey, wallAnchorKey, type WallHandle } from "../wall/Wall";
 import { useWallResults } from "../wall/wallResults";
 import { useWallExit } from "../wall/exit";
 import { useStackSetsSetting, viewedPage } from "../wall/imageSets";
@@ -43,6 +43,7 @@ import { wallFloatBar } from "./wallFloatBar";
 import { wallRemover } from "../wall/removal";
 import { LibraryViewer } from "./LibraryViewer";
 import { WorkspaceTopbar } from "./WorkspaceTopbar";
+import { sortKey, useWorkspaceSort } from "./useWorkspaceSort";
 import type { WorkspaceProps } from "./workspaceProps";
 
 /** 同一工作区浏览已登记资料库。可写句柄的切换不改变浏览范围（ADR-0008）。 */
@@ -93,6 +94,15 @@ export function LibraryWorkspace({
   const groupPicker = useGroupPicker(safe);
   const { selected, setSelected } = choice;
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
+  const { sort, setSort } = useWorkspaceSort((next) => {
+    setSelected(new Set());
+    setSources(null);
+    try {
+      localStorage.removeItem(wallAnchorKey(workspaceScope, next));
+    } catch {
+      // 忽略存储访问异常。
+    }
+  });
   const { appBody, setAppBody, bodyWidth, host, attach, viewing, viewCrop, openReference, openCrop, preview } =
     useWallHost(section === "captures", onPaneOpen);
   const locateTile = useMemo(() => wallTiles(() => host), [host]);
@@ -162,8 +172,8 @@ export function LibraryWorkspace({
     invalidate,
   });
 
-  /** 图片墙的视图键：范围、查找条件或叠放方式变了，图片墙重新挂载，结果从空开始。 */
-  const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`;
+  /** 图片墙的视图键：范围、查找条件、叠放方式或排序变了，图片墙重新挂载，结果从空开始。 */
+  const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}/${sortKey(sort)}`;
   const results = useWallResults(wallViewKey);
   const { shown: loadedCards, count: resultCount } = results;
   const { viewingIndex, step, loaded } = useViewerStep({
@@ -181,7 +191,7 @@ export function LibraryWorkspace({
 
   const { actionGate, gateWithRevision } = useActionGate(
     canActOnSelection,
-    [workspaceScope, search, safe, safeModeScope, stacking.on, hidden, section],
+    [workspaceScope, search, safe, safeModeScope, stacking.on, sort, hidden, section],
     [status?.revision, reloadKey],
   );
   const { selectionIsCurrent, clearCurrentSelection } = useCurrentChoice(choice, actionGate);
@@ -341,6 +351,8 @@ export function LibraryWorkspace({
               inspectorOpen={inspectorOpen}
               toggleInspector={previewing ? undefined : toggleInspector}
               smartFolders={smartFolders.topbar}
+              sort={sort}
+              onSortChange={setSort}
             />
             {isTrashScope(scope) && <TrashBarSlot />}
             <div
@@ -363,6 +375,7 @@ export function LibraryWorkspace({
                 onError={onError}
                 key={wallViewKey}
                 stackSets={stacking.on}
+                sort={sort}
                 workspaceScope={workspaceScope}
                 onInspectSources={openSources}
                 results={results}

@@ -90,6 +90,7 @@ fn selection_reads_for_the_inspector() {
                 limit: SAMPLES as u32,
                 known_placeholders: Vec::new(),
                 stack_sets: false,
+                sort: None,
             },
             true,
         )

@@ -126,6 +126,7 @@ fn query(cursor: Option<String>) -> BrowseQuery {
         cursor,
         limit: 1,
         thumbnail_px: 256,
+        sort: None,
     }
 }
 

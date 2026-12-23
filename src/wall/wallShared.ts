@@ -5,6 +5,7 @@ import type { WallMenuTarget } from "./WallMenu";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { ImageCard } from "../bindings/ImageCard";
+import type { SortSpec } from "../bindings/SortSpec";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
@@ -150,6 +151,7 @@ export type WallProps = {
   menu?: (target: WallMenuTarget) => ReactNode;
   onCardCommand?: (command: CardCommand, cards: BrowserCard[], point: { x: number; y: number }) => void;
   stackSets?: boolean;
+  sort?: SortSpec | null;
   onPaste?: () => void;
   emptyOverride?: ReactNode;
   emptyAction?: (searching: boolean) => ReactNode;
@@ -191,4 +193,7 @@ export function findCardElement(root: ParentNode | null | undefined, id: string)
 }
 
 /** 记住滚动位置用的键（不在查找时）。跳到某个范围前先往这里写一张图，墙读到它为止并停在那里（#519）。 */
-export const wallAnchorKey = (scope: WorkspaceScope) => `kinshoko.wall.workspace.${JSON.stringify(scope)}`;
+export const wallAnchorKey = (scope: WorkspaceScope, sort?: SortSpec | null) =>
+  sort
+    ? `kinshoko.wall.workspace.${JSON.stringify(scope)}.${sort.field}.${sort.direction}`
+    : `kinshoko.wall.workspace.${JSON.stringify(scope)}`;

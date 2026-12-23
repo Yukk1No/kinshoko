@@ -46,6 +46,7 @@ mod tests {
                         limit: 1,
                         known_placeholders: vec![],
                         stack_sets: true,
+                        sort: None,
                     },
                     SelectionSeed::All,
                 )

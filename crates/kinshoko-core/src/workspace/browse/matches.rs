@@ -71,9 +71,10 @@ fn query_key(
     scope: &WorkspaceScope,
     conditions: &ConditionTree,
     stack_sets: bool,
+    sort: EffectiveSort,
 ) -> Result<String, CatalogError> {
     Ok(digest(&serde_json::to_vec(&(
-        revision, scope, conditions, stack_sets,
+        revision, scope, conditions, stack_sets, sort,
     ))?))
 }
 
@@ -181,7 +182,14 @@ impl Workspace {
             (Cow::Borrowed(query), None, None)
         };
         let query = query.as_ref();
-        let mut key = query_key(revision, &query.scope, &query.conditions, query.stack_sets)?;
+        let sort = effective_sort(&query.scope, query.sort);
+        let mut key = query_key(
+            revision,
+            &query.scope,
+            &query.conditions,
+            query.stack_sets,
+            sort,
+        )?;
         if let Some(day) = day {
             key = digest(&serde_json::to_vec(&(key, day))?);
         }
@@ -272,6 +280,8 @@ impl Workspace {
         safe: bool,
         filters: &TrackedFilters,
     ) -> Result<Arc<BrowseResult>, CatalogError> {
+        let sort = effective_sort(&query.scope, query.sort);
+        let default_sort = sort.is_default_live();
         let ordinary = query.scope == WorkspaceScope::All && query.conditions.conditions.is_empty();
         let slot = 1 + u8::from(safe) * 2 + u8::from(query.stack_sets);
         let complete = query.scope == WorkspaceScope::All && filters.covers_live_sources(snapshot);
@@ -281,19 +291,21 @@ impl Workspace {
                 &query.scope,
                 &ConditionTree::default(),
                 query.stack_sets,
+                sort,
             )?;
             if let Some(rows) = self.browse_cache.get(&key) {
                 return Ok(rows);
             }
         }
-        if (ordinary || complete)
+        if default_sort
+            && (ordinary || complete)
             && let Some(rows) = BrowseResult::restore(&self.conn, slot, snapshot)
         {
             return Ok(Arc::new(rows));
         }
         self.browse_cache.builds += 1;
         let rows = collect_rows(snapshot, query, safe, filters, |r| self.provider(device, r))?;
-        if ordinary {
+        if default_sort && ordinary {
             rows.store(&self.conn, slot);
         }
         Ok(Arc::new(rows))

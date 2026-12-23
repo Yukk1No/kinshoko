@@ -112,6 +112,7 @@ fn count(library: &kinshoko_core::Library) -> u32 {
             cursor: None,
             limit: 1,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap()
         .total

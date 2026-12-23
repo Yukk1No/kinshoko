@@ -48,6 +48,7 @@ fn editing_an_inactive_registered_provider_keeps_the_current_and_last_opened_lib
         cursor: None,
         limit: 10,
         thumbnail_px: 256,
+        sort: None,
     };
     let aid = a.browse(&query).unwrap().cards[0].id.clone();
     let bid = b.browse(&query).unwrap().cards[0].id.clone();
@@ -127,6 +128,7 @@ fn an_explicit_aggregate_source_edits_only_its_curation_and_rejects_a_changed_by
                 limit: 10,
                 known_placeholders: Vec::new(),
                 stack_sets: false,
+                sort: None,
             },
             true,
         )
@@ -268,6 +270,7 @@ fn unavailable_or_sealed_selected_sources_are_rejected_without_using_a_duplicate
                 limit: 10,
                 known_placeholders: Vec::new(),
                 stack_sets: false,
+                sort: None,
             },
             true,
         )
@@ -385,6 +388,7 @@ pub(crate) fn wall_card(
                 limit: 10,
                 known_placeholders: Vec::new(),
                 stack_sets: false,
+                sort: None,
             },
             true,
         )

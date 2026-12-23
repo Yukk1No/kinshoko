@@ -17,6 +17,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         limit: 35,
         known_placeholders: vec![],
         stack_sets: true,
+        sort: None,
     };
     let mut previous = None;
     for label in ["initial", "restart_1", "restart_2", "restart_3"] {

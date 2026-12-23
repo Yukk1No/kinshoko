@@ -37,6 +37,7 @@ fn cards(library: &Library) -> Vec<ImageCard> {
             cursor: None,
             limit: 1000,
             thumbnail_px: 256,
+            sort: None,
         })
         .unwrap()
         .cards

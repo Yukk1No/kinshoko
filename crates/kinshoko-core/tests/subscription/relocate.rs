@@ -90,6 +90,7 @@ fn visible(library: &Library, scope: BrowseScope) -> usize {
             cursor: None,
             limit: 1000,
             thumbnail_px: 64,
+            sort: None,
         })
         .unwrap()
         .cards
@@ -193,6 +194,7 @@ fn organized_images_stay_and_keep_their_whole_work() {
             cursor: None,
             limit: 1000,
             thumbnail_px: 64,
+            sort: None,
         })
         .unwrap()
         .cards
@@ -298,6 +300,7 @@ fn undoing_a_move_back_leaves_the_first_library_as_it_was() {
             cursor: None,
             limit: 10,
             thumbnail_px: 64,
+            sort: None,
         })
         .unwrap()
         .cards[0]

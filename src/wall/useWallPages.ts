@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import type { MutableRefObject, RefObject } from "react";
 import type { ConditionTree } from "../bindings/ConditionTree";
+import type { SortSpec } from "../bindings/SortSpec";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { workspaceBrowse, isCursorExpired, isLensChanged } from "../ipc";
@@ -33,13 +34,19 @@ export function useWallPages({
   safeMode,
   pendingRemoval,
   stackSets,
+  sort = null,
 }: {
   coreRef: RefObject<MasonryWallHandle | null>;
   columnWidth: number;
   store: WallStore;
   cursor: string | null;
   pager: BrowsePager;
-  view: MutableRefObject<{ conditions: ConditionTree; workspaceScope: WorkspaceScope; safeMode: boolean }>;
+  view: MutableRefObject<{
+    conditions: ConditionTree;
+    workspaceScope: WorkspaceScope;
+    safeMode: boolean;
+    sort: SortSpec | null;
+  }>;
   preservedIds: MutableRefObject<ReadonlySet<string>>;
   syncSelection: (cards: BrowserCard[], append: boolean, all: BrowserCard[], more: string | null) => void;
   releasePage: MutableRefObject<boolean>;
@@ -49,10 +56,12 @@ export function useWallPages({
   safeMode: boolean;
   pendingRemoval: MutableRefObject<Set<string>>;
   stackSets: boolean;
+  sort?: SortSpec | null;
 }) {
   /** 正在读的那次浏览的令牌；浏览作废后令牌过期，不必另外清。 */
   const inflight = useRef<number | null>(null);
-  const workspaceKey = JSON.stringify(workspaceScope);
+  const sortToken = sort ? `${sort.field}:${sort.direction}` : "";
+  const workspaceKey = `${JSON.stringify(workspaceScope)}\n${sortToken}`;
   const currentColumnWidth = useRef(columnWidth);
   const prefetchCursor = useRef<string | null>(null);
   currentColumnWidth.current = columnWidth;
@@ -97,7 +106,7 @@ export function useWallPages({
     async (want: number) => {
       const gen = pager.begin();
       inflight.current = gen;
-      const { conditions, workspaceScope, safeMode } = view.current;
+      const { conditions, workspaceScope, safeMode, sort } = view.current;
       const current = () => pager.current(gen);
       if (!safeMode) safeTiming.mark("rebrowse-start");
       const shown = store.now().cards;
@@ -125,6 +134,7 @@ export function useWallPages({
                   limit: after ? PAGE : Math.min(want, PAGE),
                   knownPlaceholders: knownFrom(next.length),
                   stackSets,
+                  ...(sort ? { sort } : {}),
                 },
                 safeMode,
               );
@@ -189,11 +199,19 @@ export function useWallPages({
     if (reading || !cursor || pendingRemoval.current.size) return;
     const gen = pager.token();
     inflight.current = gen;
-    const { conditions, workspaceScope, safeMode } = view.current;
+    const { conditions, workspaceScope, safeMode, sort } = view.current;
     let expired = false;
     try {
       const page = await workspaceBrowse(
-        { scope: workspaceScope, conditions, cursor, limit: PAGE, knownPlaceholders: [], stackSets },
+        {
+          scope: workspaceScope,
+          conditions,
+          cursor,
+          limit: PAGE,
+          knownPlaceholders: [],
+          stackSets,
+          ...(sort ? { sort } : {}),
+        },
         safeMode,
       );
       if (!pager.current(gen)) return;
@@ -230,8 +248,9 @@ export function useWallPages({
     return () => cancelAnimationFrame(frame);
   }, [cursor, pager, loadMoreRef]);
   // biome-ignore lint/correctness/useExhaustiveDependencies(reloadKey): reloadKey 变了就从头重新浏览
+  // biome-ignore lint/correctness/useExhaustiveDependencies(sortToken): 排序变了就从头重新浏览
   useLayoutEffect(() => {
     void reload(reloadTarget());
-  }, [reload, reloadTarget, reloadKey]);
+  }, [reload, reloadTarget, reloadKey, sortToken]);
   return { loadMore };
 }

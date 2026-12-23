@@ -14,6 +14,7 @@ fn query(known: Vec<String>) -> WorkspaceQuery {
         limit: 10,
         known_placeholders: known,
         stack_sets: false,
+        sort: None,
     }
 }
 

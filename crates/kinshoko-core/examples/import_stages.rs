@@ -49,6 +49,7 @@ fn main() {
                 cursor: cursor.take(),
                 limit: 1000,
                 thumbnail_px: thumb_px,
+                sort: None,
             })
             .expect("浏览");
         ids.extend(page.cards.into_iter().map(|card| card.id));

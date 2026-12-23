@@ -109,7 +109,8 @@ fn modern_package_with_a_missing_identity_is_rejected_before_any_content_is_impo
                 conditions: Default::default(),
                 cursor: None,
                 limit: 10,
-                thumbnail_px: 100
+                thumbnail_px: 100,
+                sort: None,
             })
             .unwrap()
             .total,
@@ -520,7 +521,8 @@ fn modern_package_without_its_explicit_source_local_mapping_is_rejected_before_w
                 conditions: Default::default(),
                 cursor: None,
                 limit: 10,
-                thumbnail_px: 100
+                thumbnail_px: 100,
+                sort: None,
             })
             .unwrap()
             .total,
