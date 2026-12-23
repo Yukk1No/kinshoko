@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { Wall } from "./Wall";
 import { type CardSeed, workspacePage } from "../test/workspacePage";
 import { fakeBackend } from "../test/backend";
+import { resetStartupGate, startupWallPage, useStartupGate } from "../startupGate";
 
 // #110：缩略图到达前先显示随浏览页带回的占位图，缩略图到达后淡入并盖住它。
 const PLACEHOLDER = "data:image/webp;base64,UklGRg==";
@@ -17,6 +18,7 @@ beforeEach(() => {
   fakeBackend.typed({ workspace_browse: () => workspacePage(cards) });
 });
 afterEach(() => {
+  resetStartupGate();
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   localStorage.clear();
@@ -92,4 +94,35 @@ it("卡片卸载时缩略图还没到就撤掉地址，浏览器放弃这次请�
   await Promise.resolve();
   expect(pending.hasAttribute("src")).toBe(false);
   expect(arrived.getAttribute("src")).toContain("L1/b/");
+});
+
+it("缩略图加载失败时标出 data-error、显示占位回退并立刻推进启动结算", async () => {
+  vi.spyOn(performance, "now").mockReturnValue(0);
+  resetStartupGate();
+  const { result: gate } = renderHook(() => useStartupGate());
+  cards = [
+    { id: "a", width: 100, height: 50, placeholder: PLACEHOLDER, adult: false },
+    { id: "b", width: 100, height: 50, placeholder: PLACEHOLDER, adult: false },
+  ];
+  wall();
+  const [first, second] = await screen.findAllByRole("img");
+  act(() => startupWallPage(2));
+  expect(gate.current.released).toBe(false);
+
+  fireEvent.error(first);
+  expect(first.dataset.error).toBe("true");
+  expect(card("a").querySelector(".card-error")?.textContent).toBe("无法显示图片");
+  expect(gate.current.released).toBe(false);
+
+  // 同一张图重复触发 error 不会重复计数。
+  fireEvent.error(first);
+  expect(gate.current.released).toBe(false);
+
+  fireEvent.load(second);
+  expect(gate.current.released).toBe(true);
+
+  // 后续加载成功时清除错误标记。
+  fireEvent.load(first);
+  expect(first.dataset.error).toBeUndefined();
+  expect(first.dataset.loaded).toBe("fade");
 });

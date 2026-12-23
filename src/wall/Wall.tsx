@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import { FolderOpen, Image, Search, Trash } from "kubai-icons-react/line";
 import { EmptyState } from "../ui/EmptyState";
+import { RetryNotice } from "../ui/RetryNotice";
 import { useTranslation } from "react-i18next";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { MenuPopup } from "../ui/Menu";
@@ -208,7 +209,7 @@ export function Wall({
   const getScroller = useCallback(() => coreRef.current?.scroller() ?? null, []);
   useWallCaptureSources({ viewerOpen, getScroller, cards: shown });
 
-  const { loadMore } = useWallPages({
+  const { loadMore, retry } = useWallPages({
     coreRef,
     columnWidth: density / uiScale,
     store,
@@ -518,7 +519,13 @@ export function Wall({
         role="listbox"
         ariaLabel={t("label")}
         ariaMultiselectable
-        header={error ? <p role="alert">{error}</p> : undefined}
+        header={
+          error ? (
+            <div className="wall-error">
+              <RetryNotice variant="inline" reason={error} label={t("retry")} onRetry={retry} />
+            </div>
+          ) : undefined
+        }
         empty={emptyNode}
         canvasAfterItems={<div className="wall-ghosts" aria-hidden="true" />}
         afterCanvas={

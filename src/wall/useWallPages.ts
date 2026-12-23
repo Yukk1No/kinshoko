@@ -52,6 +52,7 @@ export function useWallPages({
 }) {
   /** 正在读的那次浏览的令牌；浏览作废后令牌过期，不必另外清。 */
   const inflight = useRef<number | null>(null);
+  const failedAction = useRef<"reload" | "loadMore" | null>(null);
   const workspaceKey = JSON.stringify(workspaceScope);
   const currentColumnWidth = useRef(columnWidth);
   const prefetchCursor = useRef<string | null>(null);
@@ -61,6 +62,7 @@ export function useWallPages({
   // biome-ignore lint/correctness/useExhaustiveDependencies(safeMode): 安全模式切换时作废在途请求（卡片保留）
   useLayoutEffect(() => {
     pager.invalidate();
+    failedAction.current = null;
     if (clearedFor.current === workspaceKey) return;
     clearedFor.current = workspaceKey;
     coreRef.current?.beginRestore();
@@ -172,11 +174,15 @@ export function useWallPages({
             releasePage.current = true;
           }
           prefetchCursor.current = !shown.length && next.length < PAGE ? after : null;
+          failedAction.current = null;
           store.update(() => ({ cards: next, cursor: after, total: count, stacked, error: null }));
           return;
         }
       } catch (e) {
-        if (current() && !isLensChanged(e)) store.update(() => ({ error: errorText(e) }));
+        if (current() && !isLensChanged(e)) {
+          failedAction.current = "reload";
+          store.update(() => ({ error: errorText(e) }));
+        }
       } finally {
         if (inflight.current === gen) inflight.current = null;
       }
@@ -201,11 +207,15 @@ export function useWallPages({
       const stacked = (page.images ?? page.total) - page.total;
       if (!pager.deliver({ token: gen, status: page.status, cards: next })) return;
       syncSelection(page.cards, true, next, page.nextCursor);
+      failedAction.current = null;
       store.update(() => ({ cards: next, cursor: page.nextCursor, total: page.total, stacked, error: null }));
     } catch (e) {
       if (!pager.current(gen)) return;
       if (isCursorExpired(e)) expired = true;
-      else if (!isLensChanged(e)) store.update(() => ({ error: errorText(e) }));
+      else if (!isLensChanged(e)) {
+        failedAction.current = "loadMore";
+        store.update(() => ({ error: errorText(e) }));
+      }
     } finally {
       if (inflight.current === gen) inflight.current = null;
     }
@@ -233,5 +243,12 @@ export function useWallPages({
   useLayoutEffect(() => {
     void reload(reloadTarget());
   }, [reload, reloadTarget, reloadKey]);
-  return { loadMore };
+  const retry = useCallback(() => {
+    if (failedAction.current === "loadMore" && cursor) {
+      void loadMore();
+      return;
+    }
+    void reload(reloadTarget());
+  }, [cursor, loadMore, reload, reloadTarget]);
+  return { loadMore, retry };
 }

@@ -1,5 +1,5 @@
 import { invoke } from "./ipc/invoke";
-import { startupThumbnailShown } from "./startupGate";
+import { startupThumbnailFailed, startupThumbnailShown } from "./startupGate";
 
 /** 首屏的几个时刻（#313），与后端 `StartupStep` 一一对应。 */
 export type StartupStep = "scriptStarted" | "libraryOpened" | "wallFirstPage" | "firstThumbnail" | "twentyThumbnails";
@@ -23,4 +23,9 @@ export function markThumbnailShown(): void {
   startupThumbnailShown();
   if (thumbnails === 1) markStartup("firstThumbnail");
   if (thumbnails === 20) markStartup("twentyThumbnails");
+}
+
+/** 图片墙一张缩略图加载失败：推进启动加载页结算，避免坏图拖满超时（#338）。 */
+export function markThumbnailFailed(): void {
+  startupThumbnailFailed();
 }

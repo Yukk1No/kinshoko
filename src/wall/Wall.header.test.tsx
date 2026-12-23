@@ -3,12 +3,13 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
-import { type ReactNode, useState } from "react";
+import { createRef, type ReactNode, useState } from "react";
 import type { WorkspacePage } from "../bindings/WorkspacePage";
 import { fakeBackend } from "../test/backend";
 import { resize } from "../test/platform";
 import { workspacePage } from "../test/workspacePage";
-import { Wall } from "./Wall";
+import { Wall, type WallHandle } from "./Wall";
+import { PAGE } from "./wallShared";
 
 let browse: (() => WorkspacePage | Promise<WorkspacePage>) | null;
 let alertHeight = 0;
@@ -98,10 +99,74 @@ it("重读失败的出错条在图片墙外；点它、右键它都不清空选�
 
   // 出错条换行变高：卡片跟着往下。
   alertHeight = 72;
-  act(() => resize(alert.parentElement!));
+  act(() => resize(alert.closest("[data-wall-chrome]")!));
   expect(cardTop("0")).toBe(before + 72);
 
   // 点图片墙的空白处仍照旧清空选择。
   fireEvent.click(wall);
   expect(onSelection).toHaveBeenLastCalledWith([]);
+});
+
+it("首次浏览失败时显示带重试按钮的出错条，点重试后恢复并清除出错条", async () => {
+  let attempt = 0;
+  browse = () => {
+    attempt += 1;
+    if (attempt === 1) return Promise.reject({ code: "readFailed" });
+    return workspacePage([{ id: "recovered", width: 100, height: 100 }]);
+  };
+  render(<Harness reloadKey={0} onSelection={() => {}} />);
+  await settle();
+
+  const alert = screen.getByRole("alert");
+  expect(alert.closest(".wall-error")).not.toBeNull();
+  expect(screen.getByRole("button", { name: "重试" })).toBeTruthy();
+
+  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  await settle();
+
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(document.querySelector('.card[data-id="recovered"]')).not.toBeNull();
+  expect(attempt).toBe(2);
+});
+
+it("翻页失败时点重试只重拉下一页，保留已有卡片并清除出错条", async () => {
+  const firstPage = Array.from({ length: PAGE }, (_, i) => ({ id: `first-${i}`, width: 100, height: 100 }));
+  const cursors: (string | null)[] = [];
+  fakeBackend.typed({
+    workspace_browse: (args) => {
+      const cursor = (args as { query: { cursor: string | null } }).query.cursor;
+      cursors.push(cursor);
+      if (cursor === null) {
+        return workspacePage(firstPage, firstPage.length + 1, "c1");
+      }
+      if (cursors.length === 2) return Promise.reject({ code: "readFailed" });
+      return workspacePage([{ id: "second", width: 100, height: 100 }], firstPage.length + 1, null);
+    },
+  });
+  const wallRef = createRef<WallHandle>();
+  render(
+    <Wall
+      ref={wallRef}
+      workspaceScope={{ kind: "all" }}
+      scope={{ kind: "all" }}
+      reloadKey={0}
+      selected={new Set()}
+      onSelectionChange={() => {}}
+      onOpenImage={() => {}}
+      viewerOpen={false}
+    />,
+  );
+  await settle();
+  expect(document.querySelector('.card[data-id="first-0"]')).not.toBeNull();
+
+  act(() => wallRef.current!.loadMore());
+  await settle();
+  expect(screen.getByRole("alert").closest(".wall-error")).not.toBeNull();
+  expect(document.querySelector('.card[data-id="first-0"]')).not.toBeNull();
+
+  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  await settle();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(document.querySelector('.card[data-id="first-0"]')).not.toBeNull();
+  expect(cursors).toEqual([null, "c1", "c1"]);
 });

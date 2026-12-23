@@ -12,6 +12,38 @@
   object-fit: contain;
 }
 
+.pw-card img[data-error] {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.pw-card-error {
+  display: none;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px;
+  background: var(--card);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.pw-card-error > svg {
+  color: var(--ink-3);
+  flex: none;
+}
+
+.pw-card img[data-error] + .pw-card-error {
+  display: flex;
+}
+
 /*
  * 角上的按钮是卡片的兄弟元素，顺序固定：卡片、张数（一摞）或页角的勾（托盘页）、收图箭头、心形。下面的选择器都按这个
  * 顺序找“这张卡片的”按钮，改顺序时一起改。

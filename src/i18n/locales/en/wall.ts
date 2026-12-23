@@ -3,6 +3,7 @@ import type { Translation } from "../../translation";
 
 const wall: Translation<typeof zh> = {
   label: "Image wall",
+  retry: "Retry",
   empty: {
     searching: "No reference images match.",
     all: "No reference images in the library yet.",
@@ -13,6 +14,7 @@ const wall: Translation<typeof zh> = {
   },
   card: {
     alt: "Reference image",
+    loadFailed: "Couldn't load image",
     sourcesLabel_one: "In {{count, number}} library, show details",
     sourcesLabel_other: "In {{count, number}} libraries, show details",
     sourcesTitle_one: "In {{count, number}} library",

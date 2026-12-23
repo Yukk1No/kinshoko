@@ -2,7 +2,7 @@ import { TrashOrigin } from "../library/TrashWall";
 // 图片墙上的一张卡片：缩略图、占位图与来源按钮。
 import { Fragment } from "react";
 import type { DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode } from "react";
-import { Check, GalleryVerticalEnd, Layers } from "kubai-icons-react/line";
+import { Check, GalleryVerticalEnd, ImageOff, Layers } from "kubai-icons-react/line";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { thumbnailUrl } from "../ipc";
 import { i18n } from "../i18n";
@@ -11,7 +11,7 @@ import { cardInset } from "./imageSets";
 import { stackPaper } from "./stackPaper";
 import { cardThumbnail } from "./thumbnailTier";
 import type { BrowserCard, imageDragMode } from "./wallShared";
-import { markThumbnailShown } from "../startupTiming";
+import { markThumbnailFailed, markThumbnailShown } from "../startupTiming";
 import { Tip } from "../ui/Tip";
 
 /**
@@ -30,13 +30,21 @@ export const markCachedThumbnail = (img: HTMLImageElement | null) => {
   };
 };
 export const markThumbnailLoaded = (e: { currentTarget: HTMLImageElement }) => {
+  delete e.currentTarget.dataset.error;
   if (!e.currentTarget.dataset.loaded) e.currentTarget.dataset.loaded = "fade";
   markThumbnailShown();
+};
+export const markThumbnailError = (e: { currentTarget: HTMLImageElement }) => {
+  if (e.currentTarget.dataset.error) return;
+  delete e.currentTarget.dataset.loaded;
+  e.currentTarget.dataset.error = "true";
+  markThumbnailFailed();
 };
 
 const SOURCES_ICON = <Layers size={11} strokeWidth={2} trigger="parent" aria-hidden="true" />;
 const STACK_ICON = <GalleryVerticalEnd size={12} strokeWidth={2} trigger="parent" aria-hidden="true" />;
 const CHECK_ICON = <Check size={11} strokeWidth={2} trigger="parent" aria-hidden="true" />;
+const BROKEN_ICON = <ImageOff size={20} strokeWidth={1.75} trigger="none" aria-hidden="true" />;
 
 /** 卡片的事件处理；沿用的卡片元素读 ref 里的最新版本。 */
 export type CardHandlers = {
@@ -50,7 +58,13 @@ export type CardHandlers = {
 };
 
 const markSheetLoaded = (e: { currentTarget: HTMLImageElement }) => {
+  delete e.currentTarget.dataset.error;
   e.currentTarget.dataset.loaded ||= "fade";
+};
+
+const markSheetError = (e: { currentTarget: HTMLImageElement }) => {
+  delete e.currentTarget.dataset.loaded;
+  e.currentTarget.dataset.error = "true";
 };
 
 function picture(card: BrowserCard, thumbnailPx: number, veiled: boolean, sheet = false) {
@@ -64,6 +78,7 @@ function picture(card: BrowserCard, thumbnailPx: number, veiled: boolean, sheet 
         draggable={false}
         ref={markCachedThumbnail}
         onLoad={sheet ? markSheetLoaded : markThumbnailLoaded}
+        onError={sheet ? markSheetError : markThumbnailError}
       />
       {card.placeholder && !veiled && (
         <div
@@ -71,6 +86,12 @@ function picture(card: BrowserCard, thumbnailPx: number, veiled: boolean, sheet 
           aria-hidden="true"
           style={{ backgroundImage: `url("${card.placeholder}")` }}
         />
+      )}
+      {!sheet && !veiled && (
+        <div className="card-error" aria-hidden="true">
+          {BROKEN_ICON}
+          <span>{i18n.t("wall:card.loadFailed")}</span>
+        </div>
       )}
     </>
   );

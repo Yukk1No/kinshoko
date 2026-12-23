@@ -1,4 +1,4 @@
-import { ArrowDownToLine, Heart } from "kubai-icons-react/line";
+import { ArrowDownToLine, Heart, ImageOff } from "kubai-icons-react/line";
 import { memo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -9,6 +9,16 @@ import { CollectedBadge, cardBefore, CornerButton } from "./PixivCardCorners";
 import type { CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { heartAction, type WorkReceipt, type WorkState } from "./workState";
+
+const BROKEN_ICON = <ImageOff size={20} strokeWidth={1.75} trigger="none" aria-hidden="true" />;
+
+const markPreviewError = (e: { currentTarget: HTMLImageElement }) => {
+  e.currentTarget.dataset.error = "true";
+};
+
+const clearPreviewError = (e: { currentTarget: HTMLImageElement }) => {
+  delete e.currentTarget.dataset.error;
+};
 
 /**
  * 墙上的一件作品。卡片本身是共用墙的选项（单击选中、Enter 打开）；左下是图库（#730）：收齐了是一个圆形的勾（悬停时
@@ -51,7 +61,7 @@ export const PixivWallCard = memo(function PixivWallCard({
   /** 多页作品叠成一摞（#734）：四周的纸边、露出的纸与张数按钮。 */
   stack?: { inset: number; layers: ReactNode; count: ReactNode };
 }) {
-  const { t } = useTranslation("subscriptions");
+  const { t } = useTranslation(["subscriptions", "wall"]);
   const feedback = useFeedbackContext();
   const src = pixivImageSrc(work.pages[0]?.preview ?? "");
   const animation = work.kind === "animation";
@@ -96,7 +106,23 @@ export const PixivWallCard = memo(function PixivWallCard({
           ),
         }}
       >
-        {src && <img src={src} alt="" loading="lazy" decoding="async" draggable={false} />}
+        {src && (
+          <>
+            <img
+              src={src}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              draggable={false}
+              onLoad={clearPreviewError}
+              onError={markPreviewError}
+            />
+            <div className="pw-card-error" aria-hidden="true">
+              {BROKEN_ICON}
+              <span>{t("wall:card.loadFailed")}</span>
+            </div>
+          </>
+        )}
       </MediaCardFrame>
       {stack?.count}
       {/* 顺序固定：卡片、张数、收图箭头、心形；CSS 按这个顺序找相邻的兄弟。 */}
