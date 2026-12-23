@@ -92,8 +92,8 @@
   --btn-primary-lift-press:
     0 0 0 0.5px light-dark(#1f1c36, rgba(0, 0, 0, 0.6)),
     inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.3), rgba(110, 90, 60, 0.35));
-  --btn-danger-face: linear-gradient(light-dark(#c24646, #d25454), light-dark(#ab3535, #bb4141));
-  --btn-danger-face-hover: linear-gradient(light-dark(#c94d4d, #d85b5b), light-dark(#b23a3a, #c24747));
+  --btn-danger-face: linear-gradient(light-dark(#c24646, #c64646), light-dark(#ab3535, #bb4141));
+  --btn-danger-face-hover: linear-gradient(light-dark(#c94d4d, #c94a4a), light-dark(#b23a3a, #c24747));
   --btn-danger-face-press: light-dark(#a33232, #b33c3c);
   --btn-danger-lift:
     0 0 0 0.5px light-dark(#8a2828, rgba(0, 0, 0, 0.6)),

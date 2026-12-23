@@ -71,6 +71,10 @@
   background: var(--paper-1);
   color: var(--ink-3);
 }
+.k-picker-search:focus-within {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
 .k-picker-search > input {
   flex: 1;
   min-width: 0;

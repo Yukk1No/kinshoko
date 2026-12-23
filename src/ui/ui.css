@@ -321,6 +321,11 @@
 .k-item[data-highlighted] {
   background: var(--hover);
 }
+.k-item:focus-visible,
+.k-item[data-highlighted] {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
 .k-item[data-disabled] {
   opacity: var(--disabled-opacity);
 }

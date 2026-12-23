@@ -671,6 +671,10 @@ section + section:has(> .k-set-group > .k-section-label) {
   overflow: hidden;
   field-sizing: content;
 }
+.k-key-recorder:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
 .k-key-recorder::placeholder {
   color: var(--accent-strong);
   opacity: 1;

@@ -37,14 +37,13 @@
   --seg-lift:
     0 1px 2px light-dark(rgba(35, 25, 18, 0.08), rgba(0, 0, 0, 0.36)),
     0 0 0 0.5px light-dark(rgba(35, 25, 18, 0.06), rgba(244, 236, 220, 0.08));
-  /* 纸感层的输入框（--paper-2 底）：平时一圈精密细线，聚焦时细线换成强调色淡线，外加 3 px 温暖微光；不画黑色双线框。 */
+  /* 纸感层的输入框（--paper-2 底）：平时一圈精密细线，聚焦时细线换成 2 px 强调色实线，外加 3 px 温暖微光；不画黑色双线框。 */
   --paper-field: inset 0 0 0 1px var(--pop-edge);
   --paper-field-focus:
-    inset 0 0 0 1px light-dark(rgba(224, 118, 143, 0.6), rgba(227, 179, 79, 0.6)),
-    0 0 0 3px light-dark(rgba(224, 118, 143, 0.16), rgba(227, 179, 79, 0.16));
+    inset 0 0 0 2px var(--accent), 0 0 0 3px light-dark(rgba(200, 86, 114, 0.16), rgba(227, 179, 79, 0.16));
   /* 树形选择里的竖向引导线 */
   --tree-guide: light-dark(rgba(45, 38, 32, 0.1), rgba(244, 236, 220, 0.1));
-  --accent: light-dark(#e0768f, #e3b34f); /* sakura: selection, focus, indicator; never carries text */
+  --accent: light-dark(#c85672, #e3b34f); /* sakura: selection, focus, indicator; never carries text */
   --accent-strong: light-dark(#a63a55, #e9c26e); /* accent as text */
   --accent-soft: light-dark(rgba(224, 118, 143, 0.14), rgba(227, 179, 79, 0.16));
   /* 焦点环只有一种（#489）：2 px 强调色实线。外移 2 px；只有贴边或会被裁切的地方用 --focus-inset（负偏移，画在元素里面）。 */

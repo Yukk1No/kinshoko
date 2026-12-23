@@ -68,6 +68,13 @@ input.k-input {
 :where(.k-dialog, .k-popup, .k-paper) .k-input[data-focus] {
   box-shadow: var(--paper-field-focus);
 }
+@media (forced-colors: active) {
+  :where(.k-dialog, .k-popup, .k-paper) .k-input:focus-within,
+  :where(.k-dialog, .k-popup, .k-paper) .k-input[data-focus] {
+    outline: 2px solid transparent;
+    outline-offset: var(--focus-inset);
+  }
+}
 .k-input[data-invalid],
 .k-input[aria-invalid="true"] {
   box-shadow: inset 0 0 0 1px var(--danger);

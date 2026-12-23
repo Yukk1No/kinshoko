@@ -41,12 +41,6 @@ interface Quiet extends Exemption {
 }
 const CONTAINER = "只是容器或程序移入焦点的落点，不在 Tab 顺序里；里面的控件照常画焦点环";
 const QUIET: Quiet[] = [
-  {
-    file: "src/wall/wall.css",
-    scope: '.card[aria-selected="true"]',
-    prop: "outline",
-    reason: "选中的图片改用强调色双圈，和焦点一样看得出在哪张",
-  },
   { file: "src/viewer/viewer.css", scope: ".viewer:focus-visible", prop: "outline", reason: CONTAINER },
   {
     file: "src/ui/media-card.css",
@@ -54,12 +48,6 @@ const QUIET: Quiet[] = [
     prop: "outline",
     reason: "焦点环画在整张卡上",
     feedback: ".k-media-card:has(.k-media-card-open:focus-visible)",
-  },
-  {
-    file: "src/ui/paper-controls.css",
-    scope: ".k-picker-search > input",
-    prop: "outline",
-    reason: "打开浮层就在查找框里，有光标；方向键走到的行有底色或内焦点环",
   },
   {
     file: "src/ui/paper-controls.css",
@@ -84,14 +72,7 @@ const QUIET: Quiet[] = [
   { file: "src/ui/ui-dock.css", scope: ".k-dialog:focus-visible", prop: "outline", reason: CONTAINER },
   { file: "src/ui/ui.css", scope: ".k-positioner", prop: "outline", reason: CONTAINER },
   { file: "src/ui/ui.css", scope: ".k-popup", prop: "outline", reason: CONTAINER },
-  { file: "src/ui/ui.css", scope: ".k-item", prop: "outline", reason: "菜单行走到时整行换底色（data-highlighted）" },
   { file: "src/settings/settings.css", scope: ".k-set-page", prop: "outline", reason: CONTAINER },
-  {
-    file: "src/settings/settings.css",
-    scope: ".k-key-recorder",
-    prop: "outline",
-    reason: "录制快捷键时整行换成强调色浅底（.k-set-row.is-recording）",
-  },
   {
     file: "src/pixiv/artist-directory.css",
     scope: ".pw-dir-search",

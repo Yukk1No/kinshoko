@@ -122,6 +122,14 @@
   box-shadow: var(--paper-field-focus);
 }
 
+@media (forced-colors: active) {
+  .smart-folder-name:focus-visible,
+  .search.is-form:focus-within {
+    outline: 2px solid transparent;
+    outline-offset: var(--focus-inset);
+  }
+}
+
 .search.is-form .search-field {
   min-width: 120px;
 }

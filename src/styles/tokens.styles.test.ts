@@ -185,18 +185,32 @@ describe("颜色令牌", () => {
   });
 });
 
-// 日间取 light-dark() 的第一段，夜间取第二段（括号里的 rgba() 也有逗号，只在最外层切开）。
-function themeTokens(theme: "day" | "night"): Record<string, string> {
-  const tokens = [...TOKEN_FILES]
+function rawTokenText(): string {
+  return [...TOKEN_FILES]
     .map((path) => sheets[path])
     .join("\n")
     .replace(/\/\*[\s\S]*?\*\//g, "");
+}
+
+// 日间取 light-dark() 的第一段，夜间取第二段（括号里的 rgba() 也有逗号，只在最外层切开）。
+function themeTokens(theme: "day" | "night"): Record<string, string> {
+  const tokens = rawTokenText();
   const pairs = [...tokens.matchAll(/(--[\w-]+):\s*light-dark\((.+)\);/g)].map((m) => {
     let depth = 0;
     const cut = [...m[2]].findIndex((c) => (depth += c === "(" ? 1 : c === ")" ? -1 : 0) === 0 && c === ",");
     return [m[1], (theme === "day" ? m[2].slice(0, cut) : m[2].slice(cut + 1)).trim()];
   });
   return Object.fromEntries(pairs);
+}
+
+function plainTokens(): Record<string, string> {
+  return Object.fromEntries([...rawTokenText().matchAll(/(--[\w-]+):\s*(#[0-9a-f]{6});/gi)].map((m) => [m[1], m[2]]));
+}
+
+function gradientStops(name: string, theme: "day" | "night"): string[] {
+  const match = new RegExp(`${name}:\\s*linear-gradient\\(([^;]+)\\);`).exec(rawTokenText());
+  if (!match) throw new Error(`找不到渐变令牌：${name}`);
+  return [...match[1].matchAll(/light-dark\(([^,]+),\s*([^)]+)\)/g)].map((m) => (theme === "day" ? m[1] : m[2]).trim());
 }
 
 type Rgb = [number, number, number];
@@ -295,4 +309,27 @@ describe("中性画布上的卡片（订阅页补充件 §2.3）", () => {
       expect(contrast(t["--canvas-card-muted"], t["--wall"])).toBeGreaterThan(1.03);
     });
   }
+});
+
+describe("日间强调色与危险按钮对比度（WCAG 2.2）", () => {
+  const day = themeTokens("day");
+  const fixed = plainTokens();
+
+  it("日间：--accent 在各层表面及前景色上均达到 3:1（SC 1.4.11）", () => {
+    for (const ground of ["--paper-2", "--surface", "--bg", "--wall", "--rail", "--card"]) {
+      expect(contrast(day["--accent"], day[ground]), `--accent / ${ground}`).toBeGreaterThanOrEqual(3);
+    }
+    expect(contrast(day["--accent"], fixed["--on-accent"]), "--accent / --on-accent").toBeGreaterThanOrEqual(3);
+    expect(contrast(day["--accent"], fixed["--on-solid"]), "--accent / --on-solid").toBeGreaterThanOrEqual(3);
+  });
+
+  it("夜间：实心危险按钮渐变两端与 --on-solid 均达到 4.5:1（SC 1.4.3）", () => {
+    for (const token of ["--btn-danger-face", "--btn-danger-face-hover"]) {
+      const stops = gradientStops(token, "night");
+      expect(stops.length, token).toBeGreaterThanOrEqual(2);
+      for (const stop of stops) {
+        expect(contrast(fixed["--on-solid"], stop), `${token} (${stop})`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+  });
 });
