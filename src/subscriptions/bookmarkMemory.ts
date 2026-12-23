@@ -8,6 +8,8 @@ type Memory = {
   remember: (work: PixivWork, bookmarked: boolean) => void;
   /** 开始查之前先取，查到后交给它记下；查的途中写过这件作品时以写的为准，返回这件作品现在的样子。 */
   beginRead: () => (work: PixivWork) => PixivWork;
+  /** 知道的收藏是公开还是非公开（作品 id → 非公开）：撤销取消收藏时按原样收回去。pixiv 查作品时不说，没有就是不知道。 */
+  visibility: { readonly current: Map<string, boolean> };
 };
 
 /**
@@ -48,5 +50,7 @@ export function useBookmarkMemory(account: string): Memory {
       return now;
     };
   }, [keep]);
-  return useMemo(() => ({ recall, remember, beginRead }), [recall, remember, beginRead]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 换了账号就换一份空的。
+  const visibility = useMemo(() => ({ current: new Map<string, boolean>() }), [account]);
+  return useMemo(() => ({ recall, remember, beginRead, visibility }), [recall, remember, beginRead, visibility]);
 }

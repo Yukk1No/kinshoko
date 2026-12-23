@@ -124,8 +124,8 @@
   outline: var(--focus-ring);
   outline-offset: var(--focus-inset);
 }
-/* 面板拖窄时，悬停的读数和尺寸仍排在一行：先收间距，再让出近似比例，然后是占比；边长上万的尺寸更早让，
-   最窄时整个让给色值。 */
+/* 面板拖窄时，悬停的读数和尺寸仍排在一行：先收间距，再让出近似比例，然后是占比；最窄时尺寸也让给色值，
+   边长上万的让得更早。 */
 @container insp-selection (width < 260px) {
   .insp-size,
   .insp-reading {
@@ -144,6 +144,11 @@
 @container insp-selection (width < 205px) {
   .insp-size > .insp-reading > b + span,
   .insp-size[data-long]:has(b) > .insp-dims {
+    display: none;
+  }
+}
+@container insp-selection (width < 190px) {
+  .insp-size:has(b) > .insp-dims {
     display: none;
   }
 }

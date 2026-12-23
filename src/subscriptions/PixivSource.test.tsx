@@ -102,7 +102,24 @@ describe("什么时候联网", () => {
     await screen.findByText("已取消 pixiv 收藏");
     expect(filled()).toBe(false);
     expect(fake.calls("subscription_set_bookmark")[0].args).toMatchObject({ illustId: "42", on: false });
-    expect(screen.getByRole("button", { name: "撤销" })).toBeTruthy();
+    // 查作品时 pixiv 不说原来是公开还是非公开：撤销收成非公开并说明，不把非公开的变成公开。
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    await screen.findByText("已在 pixiv 非公开收藏");
+    expect(filled()).toBe(true);
+    expect(fake.calls("subscription_set_bookmark")[1].args).toMatchObject({ on: true, private: true });
+  });
+
+  it("这次会话里公开收藏的，换张图回来取消再撤销，还是公开", async () => {
+    const { fake, show } = start(work("42"));
+    fireEvent.click(heart());
+    fireEvent.click(await screen.findByRole("button", { name: "在 pixiv 公开收藏" }));
+    await waitFor(() => expect(filled()).toBe(true));
+    show({ imageId: "other" });
+    fireEvent.click(heart());
+    fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(filled()).toBe(true));
+    expect(fake.calls("subscription_set_bookmark").map((call) => call.args.private)).toEqual([false, false, false]);
+    expect(screen.queryByText("已在 pixiv 非公开收藏")).toBeNull();
   });
 
   it("R-18 作品收成非公开；取消确认就什么都不写", async () => {
