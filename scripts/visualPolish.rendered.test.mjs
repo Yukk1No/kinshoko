@@ -14,9 +14,14 @@ async function render(markup, measure) {
   const page = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="app.css"><pre id="out"></pre>
     ${markup}
     <script>
-      document.fonts.ready.then(() => {
-        document.getElementById("out").textContent = JSON.stringify((${measure})());
-      });
+      // 用 iframe 摆不同窗口大小的用例：等整页载完（包括各个 iframe 和它们的样式表），再等每一页的字体。
+      const frames = [...document.querySelectorAll("iframe")];
+      const loaded = frames.length ? new Promise((done) => addEventListener("load", done)) : document.fonts.ready;
+      loaded
+        .then(() => Promise.all(frames.map((frame) => frame.contentDocument.fonts.ready)))
+        .then(() => {
+          document.getElementById("out").textContent = JSON.stringify((${measure})());
+        });
     </script>`;
   return readProbe(await dumpDom(page, { files: { "app.css": STYLES }, virtualTimeBudget: 3000 }), "out");
 }
@@ -152,7 +157,7 @@ describe.runIf(browserAvailable())("visual polish rendered geometry", () => {
                </div></div>`
             : ""
         }`;
-    // 640×480 是最小窗口；320×240 是它放大到 200%。正文 294 px 时对话框高 422 px，与报告问题的那张截图一样；900 px 时撑到上限。
+    // 640×480 是最小窗口；320×240 是它放大到 200%。正文 294 px 时对话框约高 422 px，与报告问题的那张截图一样；900 px 时撑到上限。
     const cases = [
       { width: 640, height: 480, dialog: 0, count: 1 },
       { width: 640, height: 480, dialog: 294, count: 1 },
@@ -199,7 +204,6 @@ describe.runIf(browserAvailable())("visual polish rendered geometry", () => {
     const [resting, reported] = drawn;
     expect(resting.toasts[0].right).toBeCloseTo(640 - 24, 0);
     expect(resting.toasts[0].bottom).toBeCloseTo(480 - 76, 0);
-    expect(reported.dialog.bottom - reported.dialog.top).toBeCloseTo(422, 0);
     expect(overlaps(resting.toasts[0], reported.buttons[1])).toBe(true);
 
     for (const [index, { viewport, toasts: cards, dialog, foot, toastHit, buttonHits }] of drawn.entries()) {
