@@ -8,7 +8,7 @@ import { densityMorphRises, selectionBarCompact, selectionBarPlacement } from ".
 import { noticeAnchor, rowTopOf } from "./noticeAnchor";
 import { useTaggingButtonShown, useTaggingFeedback } from "../tagging/TaggingFeedbackProvider";
 
-/** 折叠后的圆形按钮宽度。 */
+/** 圆形按钮的宽度。 */
 const KNOB = 40;
 /** 圆形按钮形变成滑条后的宽度（宽窗口下的值，窄窗口下实际更窄，只会更早改为向上）。 */
 const SLIDER = 214;
@@ -19,9 +19,9 @@ const BADGE = 48;
 
 /**
  * 浮在图片墙上的两样东西（#180）：底部的多选悬浮栏，和右下角那一组（打标图标在图片大小浮岛左边）。
- * 悬浮栏出现时右下角像灵动岛一样收成一个圆形按钮让位；悬浮栏按 selectionBarPlacement 避开它，
- * 实在放不下时圆形按钮暂时隐藏。三者同时用 Dock 的形变弹簧，减少动画时直接到位。
- * 圆形按钮形变为滑条时（#452）悬浮栏不动，滑条按 densityMorphRises 避开它。
+ * 图片大小平时是一个圆形按钮；悬浮栏出现时打标图标也收成它上面的小圆点让位，悬浮栏按 selectionBarPlacement
+ * 避开它，实在放不下时圆形按钮暂时隐藏。三者同时用 Dock 的形变弹簧，减少动画时直接到位。
+ * 圆形按钮形变为滑条时（#452）悬浮栏与打标圆钮不动：左边有打标圆钮、或离悬浮栏太近（densityMorphRises）时滑条往上升。
  * 放在图片墙所在的定位容器里，宽度量的就是这个容器。
  * 多选时要画师处理的打标状态（需要下载、出错、不可用、有图没有完成，#175）不缩成小圆点：完整的圆钮留在圆形按钮
  * 左边；连同它放不下时单独升到悬浮栏上方，右边与那一组对齐。
@@ -37,7 +37,7 @@ export function WallFloats({
   /** 打标图标；collapsed 时换成圆形按钮上的小圆点。 */
   tagging: (collapsed: boolean) => ReactNode;
   /** 图片大小浮岛；null 时不显示（查看器打开时）。 */
-  density: Omit<ComponentProps<typeof DensityIsland>, "collapsed"> | null;
+  density: Omit<ComponentProps<typeof DensityIsland>, "rise" | "onRising"> | null;
   /** 浮在主区上面的详情面板；通知以它的左边为右边界。 */
   inspectorElement?: HTMLElement | null;
 }) {
@@ -48,7 +48,7 @@ export function WallFloats({
   // 完整与紧凑两种悬浮栏各自量到的宽度。
   const [widths, setWidths] = useState({ full: 0, compact: 0 });
   const [rising, setRising] = useState(false);
-  const { needsAction } = useTaggingButtonShown();
+  const { shown: badgeShown, needsAction } = useTaggingButtonShown();
   useLayoutEffect(() => {
     const own = corner.current;
     const host = own?.parentElement;
@@ -83,7 +83,11 @@ export function WallFloats({
   useNoticeAnchor(corner, { rising, bar: bar !== null, viewer: density === null, raised, lift }, inspectorElement);
 
   const hideCorner = collapsed && wallWidth > 0 && barWidth > 0 && place.hideCorner;
-  const rise = densityMorphRises({ barRight: place.left + barWidth, cornerLeft, grow: SLIDER - KNOB });
+  /** 圆形按钮左边是完整的打标圆钮（不是小圆点、没有单独升起）。 */
+  const fullBadge = badgeShown && !raised && (!collapsed || action);
+  // 悬浮栏收起后它的宽度还记着，所以只在它出现时比。
+  const rise =
+    fullBadge || (collapsed && densityMorphRises({ barRight: place.left + barWidth, cornerLeft, grow: SLIDER - KNOB }));
   const morph = reduced ? { duration: 0 } : arcSpring.morph;
   return (
     <>
@@ -98,14 +102,14 @@ export function WallFloats({
       >
         <motion.div
           className="k-wall-badge"
-          data-full={(action && !raised) || undefined}
+          data-full={fullBadge || undefined}
           initial={false}
           animate={{ y: rising ? -RISE : 0 }}
           transition={morph}
         >
           {!raised && tagging(collapsed && !action)}
         </motion.div>
-        {density && <DensityIsland {...density} collapsed={collapsed} rise={rise} onRising={setRising} />}
+        {density && <DensityIsland {...density} rise={rise} onRising={setRising} />}
       </motion.div>
       {raised && (
         <motion.div className="k-wall-raised" initial={false} animate={{ y: -lift }} transition={morph}>

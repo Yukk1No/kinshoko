@@ -33,6 +33,23 @@ it("pins the first twenty online targets with exactly one request", async () => 
   expect(backend.calls("pin_reference").map((c) => c.args.imageId)).toEqual(cards.slice(1, 21).map((c) => c.id));
 });
 
+it("starts a new group before pinning the frozen selection", async () => {
+  const cards = ["A", "B"].map((id) => workspaceCard({ id, width: 1, height: 1 }));
+  const backend = fakeBackend.typed({ ...frozenFixture(() => cards), new_reference_desk: null, pin_reference: null });
+  const owner = new FrozenSelection();
+  await owner.freeze(
+    query,
+    false,
+    () => ["A", "B"],
+    () => true,
+  );
+  render(<Harness frozen={owner} />);
+  act(() => api.newGroup([], { x: 0, y: 0 }));
+  await waitFor(() => expect(backend.calls("pin_reference")).toHaveLength(2));
+  const order = backend.calls().map((c) => c.command);
+  expect(order.indexOf("new_reference_desk")).toBeLessThan(order.indexOf("pin_reference"));
+});
+
 it("reconfirms only stale libraries and sends their compact delete tokens", async () => {
   const cards = ["A", "B"].map((id) => workspaceCard({ id, width: 1, height: 1 }, id));
   const preview = (libraryId: string, token: string) => ({ libraryId, token, count: 1, groups: [], error: null });

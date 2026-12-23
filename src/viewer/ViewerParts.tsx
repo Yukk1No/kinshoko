@@ -332,7 +332,7 @@ export function ViewerMenu({
       {onTrash && (
         <>
           <MenuSeparator />
-          <MenuItem icon={<Trash size={14} strokeWidth={1.75} trigger="parent" />} danger onClick={onTrash}>
+          <MenuItem icon={<Trash size={14} strokeWidth={1.75} trigger="parent" />} kbd="Del" danger onClick={onTrash}>
             {t("common:image.trash")}
           </MenuItem>
         </>

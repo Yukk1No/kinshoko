@@ -141,13 +141,13 @@ describe("查看器右键菜单（#114）", () => {
       "背景",
       "详情I",
       "在资源管理器中显示",
-      "移到回收站",
+      "移到回收站Del",
     ]);
     expect(within(menu).getAllByRole("separator")).toHaveLength(2);
     const danger = within(menu)
       .getAllByRole("menuitem")
       .filter((item) => item.className.includes("is-danger"));
-    expect(danger.map((item) => item.textContent)).toEqual(["移到回收站"]);
+    expect(danger.map((item) => item.textContent)).toEqual(["移到回收站Del"]);
   });
 
   it("没有回收站动作（例如在回收站里查看）时不显示“移到回收站”", async () => {
@@ -205,7 +205,7 @@ describe("查看器右键菜单（#114）", () => {
   it("移到回收站交给调用方；Shift+F10 打开同一菜单", async () => {
     const onTrash = vi.fn();
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} onTrash={onTrash} />);
-    fireEvent.click(within(await openMenu()).getByRole("menuitem", { name: "移到回收站" }));
+    fireEvent.click(within(await openMenu()).getByRole("menuitem", { name: /^移到回收站/ }));
     expect(onTrash).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
     fireEvent.keyDown(screen.getByRole("region", { name: "原图查看器" }), { key: "F10", shiftKey: true });

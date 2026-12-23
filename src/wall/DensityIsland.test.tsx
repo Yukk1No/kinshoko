@@ -12,6 +12,7 @@ const setup = (value = 240) => {
   const onPreview = vi.fn();
   const onCommit = vi.fn();
   render(<DensityIsland value={value} onPreview={onPreview} onCommit={onCommit} />);
+  fireEvent.mouseEnter(screen.getByRole("group", { name: "图片大小" }));
   return { onPreview, onCommit, slider: screen.getByRole("slider", { name: "图片大小" }) as HTMLInputElement };
 };
 
@@ -66,13 +67,16 @@ it("已走过的一段跟随当前值", () => {
   expect(slider.style.getPropertyValue("--fill")).toBe("100%");
 });
 
-it("Ctrl+滚轮缩放的预览让滑条跟着走，撤掉预览后回到已提交的值；不经滑条重复提交", () => {
+it("Ctrl+滚轮缩放时滑条自己展开跟着走，撤掉预览后收回；不经滑条重复提交", () => {
   const onPreview = vi.fn();
   const onCommit = vi.fn();
   const view = render(<DensityIsland value={240} preview={290} onPreview={onPreview} onCommit={onCommit} />);
   const slider = screen.getByRole("slider", { name: "图片大小" }) as HTMLInputElement;
   expect(slider.value).toBe("290");
+  const button = screen.getByRole("button", { name: "图片大小" });
+  expect(button.getAttribute("aria-expanded")).toBe("true");
   view.rerender(<DensityIsland value={240} preview={null} onPreview={onPreview} onCommit={onCommit} />);
+  expect(button.getAttribute("aria-expanded")).toBe("false");
   expect(slider.value).toBe("240");
   view.rerender(<DensityIsland value={320} preview={null} onPreview={onPreview} onCommit={onCommit} />);
   expect(slider.value).toBe("320");
@@ -80,10 +84,10 @@ it("Ctrl+滚轮缩放的预览让滑条跟着走，撤掉预览后回到已提�
   expect(onCommit).not.toHaveBeenCalled();
 });
 
-describe("多选时收成圆形按钮（#180），按钮自身形变为滑条（#452）", () => {
+describe("平时是圆形按钮，按钮自身形变为滑条（#452）", () => {
   const setupKnob = (props: { rise?: boolean; onRising?: (rising: boolean) => void } = {}) => {
     const onCommit = vi.fn();
-    const view = render(<DensityIsland collapsed value={240} onPreview={() => {}} onCommit={onCommit} {...props} />);
+    const view = render(<DensityIsland value={240} onPreview={() => {}} onCommit={onCommit} {...props} />);
     const slot = screen.getByRole("group", { name: "图片大小" });
     const button = within(slot).getByRole("button", { name: "图片大小" });
     return { onCommit, view, slot, button, shape: slot.querySelector(".k-density-island") as HTMLElement };
@@ -176,17 +180,6 @@ describe("多选时收成圆形按钮（#180），按钮自身形变为滑条（
     expect(slot.hasAttribute("data-rising")).toBe(true);
     fireEvent.mouseLeave(slot);
     expect(slot.hasAttribute("data-rising")).toBe(false);
-  });
-
-  it("悬浮栏消失时回到完整浮岛；再次收起时是圆钮，不残留展开", () => {
-    const { slot, view } = setupKnob();
-    const props = { value: 240, onPreview: () => {}, onCommit: () => {} };
-    fireEvent.mouseEnter(slot);
-    view.rerender(<DensityIsland {...props} />);
-    expect(slot.querySelector('[data-end="large"]')).toBeTruthy();
-    expect(within(slot).queryByRole("button")).toBeNull();
-    view.rerender(<DensityIsland {...props} collapsed />);
-    expect(within(slot).getByRole("button").getAttribute("aria-expanded")).toBe("false");
   });
 
   it("减弱动效下直接到终态：内容交替不等动画，展开、收回当帧就到位", () => {

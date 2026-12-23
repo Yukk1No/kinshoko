@@ -203,7 +203,7 @@ describe("看一位画师时的返回格（订阅页补充件 §5.1）", () => {
     expect(within(nav()).queryByRole("button", { name: "返回画师" })).toBeNull();
   });
 
-  it("多了返回格，Dock 按 376 px 让位：860 px 主区里图片大小收成圆钮", () => {
+  it("多了返回格，Dock 按 376 px 让位：860 px 主区里滑条改往上升", () => {
     hostBox.width = 860;
     const density = { value: 240, onCommit: vi.fn() };
     const { unmount } = renderDock({ place: "artists", density });
@@ -316,16 +316,24 @@ describe("右下角的图片大小让位居中的 Dock", () => {
   const density = () => ({ value: 240, onCommit: vi.fn() });
   const corner = () => document.querySelector<HTMLElement>(".pw-density");
 
-  it("宽主区展开滑条；变窄收成圆钮；再窄藏起，改在账号面板里调", async () => {
+  it("宽主区滑条向左展开；变窄往上升；再窄藏起，改在账号面板里调", async () => {
     hostBox.width = 1200;
     const { root } = renderDock({ density: density(), account: account() });
     expect(corner()?.dataset.tier).toBe("slider");
-    expect(corner()?.querySelector(".k-density-slot")?.hasAttribute("data-collapsed")).toBe(false);
+    const slot = () => corner()?.querySelector<HTMLElement>(".k-density-slot") ?? null;
+    // 平时都是圆钮；宽主区里滑条原地向左展开。
+    expect(within(slot()!).queryByRole("slider")).toBeNull();
+    fireEvent.mouseEnter(slot()!);
+    expect(slot()?.hasAttribute("data-rising")).toBe(false);
+    fireEvent.mouseLeave(slot()!);
 
     hostBox.width = 700;
     act(() => resize(root().parentElement!));
     expect(corner()?.dataset.tier).toBe("knob");
-    expect(corner()?.querySelector(".k-density-slot")?.hasAttribute("data-collapsed")).toBe(true);
+    // 左边是 Dock：滑条往上升。
+    fireEvent.mouseEnter(slot()!);
+    expect(slot()?.hasAttribute("data-rising")).toBe(true);
+    fireEvent.mouseLeave(slot()!);
     fireEvent.click(within(nav()).getByRole("button", { name: "pixiv 账号 Mika" }));
     expect((await screen.findByRole("dialog")).textContent).toContain("面板里没有图片大小");
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
@@ -385,7 +393,13 @@ describe("打标圆钮与图片大小排成一组（#175）", () => {
     expect(group()?.dataset.tier).toBe(tier);
     expect(group()?.firstElementChild?.classList.contains("pw-tagging-slot")).toBe(true);
     expect(group()?.contains(badge())).toBe(true);
-    expect(group()?.querySelector(".k-density-slot") !== null).toBe(density);
+    const slot = group()?.querySelector<HTMLElement>(".k-density-slot") ?? null;
+    expect(slot !== null).toBe(density);
+    // 左边挨着打标圆钮：滑条往上升，不盖住它。
+    if (slot) {
+      fireEvent.mouseEnter(slot);
+      expect(slot.hasAttribute("data-rising")).toBe(true);
+    }
   });
 
   it("连圆钮也放不下时升到 Dock 上方，图片大小在账号面板里", async () => {

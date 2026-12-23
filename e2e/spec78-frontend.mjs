@@ -209,6 +209,10 @@ try {
       browseMetrics.density === "240",
     "图片卡片用小圆角 --r-s，张数与图片大小滑块正确",
   );
+  // 平时收成圆钮：先点开，滑条才能点。
+  const densityKnob = await find("//button[contains(@class,'k-density-knob')]");
+  await wd("POST", base + "/element/" + densityKnob + "/click", {});
+  await new Promise((r) => setTimeout(r, 600));
   const densityInput = await find("//input[@type='range']");
   await wd("POST", base + "/element/" + densityInput + "/click", {});
   await key("\uE010");
