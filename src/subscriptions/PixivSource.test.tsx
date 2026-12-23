@@ -190,6 +190,24 @@ describe("什么时候联网", () => {
     show({ status: status({ login: { state: "loggedIn", account: { ...account, userId: "2" } } }) });
     expect(filled()).toBe(false);
   });
+
+  it("上一个账号晚写成的收藏，不改这个账号正在查的结果", async () => {
+    const { fake, show } = start(work("42"));
+    let wrote = () => {};
+    let found = (_: PixivWork) => {};
+    fake.on("subscription_set_bookmark", () => new Promise<null>((resolve) => (wrote = () => resolve(null))));
+    fireEvent.click(heart());
+    fireEvent.click(await screen.findByRole("button", { name: "在 pixiv 公开收藏" }));
+    show({ status: status({ login: { state: "loggedIn", account: { ...account, userId: "2" } } }) });
+    fake.on("subscription_work", () => new Promise<PixivWork>((resolve) => (found = resolve)));
+    fireEvent.click(heart());
+    await act(async () => wrote());
+    await act(async () => found(work("42")));
+    // 这个账号没收藏：接着确认要不要收藏，取消后心形还是空的。
+    expect(screen.getByRole("button", { name: "在 pixiv 公开收藏" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(filled()).toBe(false);
+  });
 });
 
 describe("在软件里打开", () => {

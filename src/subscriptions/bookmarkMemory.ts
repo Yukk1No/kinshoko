@@ -34,25 +34,26 @@ export function useBookmarkMemory(account: string): Memory {
       setKnown((now) => (now.account === account ? { account, works: new Map(now.works).set(work.id, work) } : now)),
     [account],
   );
-  // 读和写排成一列：比写入更早发出的读取，回来得再晚也不能盖掉写入的结果。
+  // 读和写排成一列：比写入更早发出的读取，回来得再晚也不能盖掉写入的结果。写入按账号分开记，
+  // 上一个账号晚写成的不影响这个账号的读取。
   const sequence = useRef(0);
   const written = useRef(new Map<string, { at: number; bookmarked: boolean }>());
   const remember = useCallback(
     (work: PixivWork, bookmarked: boolean) => {
-      written.current.set(work.id, { at: ++sequence.current, bookmarked });
+      written.current.set(`${account}/${work.id}`, { at: ++sequence.current, bookmarked });
       keep({ ...work, bookmarked });
     },
-    [keep],
+    [account, keep],
   );
   const beginRead = useCallback(() => {
     const at = ++sequence.current;
     return (work: PixivWork) => {
-      const write = written.current.get(work.id);
+      const write = written.current.get(`${account}/${work.id}`);
       const now = write && write.at > at ? { ...work, bookmarked: write.bookmarked } : work;
       keep(now);
       return now;
     };
-  }, [keep]);
+  }, [account, keep]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 换了账号就换一份空的。
   const visibility = useMemo(() => ({ current: new Map<string, boolean>() }), [account]);
   return useMemo(() => ({ recall, remember, beginRead, visibility }), [recall, remember, beginRead, visibility]);
