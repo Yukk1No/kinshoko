@@ -1,11 +1,12 @@
 import { emit } from "@tauri-apps/api/event";
 import { describe, expect, it, vi } from "vitest";
 import { fakeBackend } from "../test/backend";
+import { rejectStateListen } from "../test/rejectStateListen";
 import { createBackendMirror } from "./backendMirror";
 import {
   createStateTopicBus,
   type EventSource,
-  LEGACY_TOPICS,
+  onBackendEvent,
   STATE_CHANGED_EVENT,
   type StateTopic,
 } from "./stateEvents";
@@ -58,35 +59,12 @@ describe("状态主题总线", () => {
     expect(second).toEqual([["workspace", "safe-mode"]]);
   });
 
-  it("还没收到 state-changed 时，从旧事件推出同样的主题", async () => {
-    const events = fakeSource();
-    const bus = createStateTopicBus(events.source);
-    const seen: (readonly StateTopic[])[] = [];
-    bus.subscribe((topics) => seen.push(topics));
-    await flush();
-    events.send("backup-status", { running: false });
-    events.send("library-event", { kind: "vocabularyChanged", libraryId: "L", revision: 3 });
-    expect(seen).toEqual([["backup"], ["vocabulary", "vocabulary:L", "library:L"]]);
-  });
-
-  it("收到 state-changed 之后旧事件不再推主题，同一次变化只失效一次", async () => {
-    const events = fakeSource();
-    const bus = createStateTopicBus(events.source);
-    const seen: (readonly StateTopic[])[] = [];
-    bus.subscribe((topics) => seen.push(topics));
-    await flush();
-    // 后端先发 state-changed，再发同一次变化的旧事件。
-    events.send(STATE_CHANGED_EVENT, { topics: ["workspace"] });
-    events.send("workspace-changed", { revision: "r2", libraries: [] });
-    expect(seen).toEqual([["workspace"]]);
-  });
-
-  it("最后一个订阅者离开时全部退订；重新挂上后旧事件又能推主题", async () => {
+  it("第一个订阅者只挂一条 state-changed，最后一个离开时退订，重新挂上照常接收", async () => {
     const events = fakeSource();
     const bus = createStateTopicBus(events.source);
     const stop = bus.subscribe(() => {});
     await flush();
-    expect(events.attached()).toBe(Object.keys(LEGACY_TOPICS).length + 1);
+    expect(events.attached()).toBe(1);
     events.send(STATE_CHANGED_EVENT, { topics: ["desk"] });
     stop();
     expect(events.attached()).toBe(0);
@@ -94,7 +72,8 @@ describe("状态主题总线", () => {
     const seen: (readonly StateTopic[])[] = [];
     bus.subscribe((topics) => seen.push(topics));
     await flush();
-    events.send("reference-groups");
+    expect(events.attached()).toBe(1);
+    events.send(STATE_CHANGED_EVENT, { topics: ["reference-groups"] });
     expect(seen).toEqual([["reference-groups"]]);
   });
 
@@ -120,55 +99,189 @@ describe("状态主题总线", () => {
     expect(() => throwing.subscribe(() => {})()).not.toThrow();
   });
 
+  it("监听瞬时挂不上：不用重新订阅就自己恢复，补一次漏掉的变化，之后只有一条监听", async () => {
+    vi.useFakeTimers();
+    try {
+      const events = fakeSource();
+      let failures = 2;
+      const bus = createStateTopicBus((name, handler) => {
+        if (failures > 0) {
+          failures--;
+          // 第一次同步抛错，第二次异步失败：两种都要恢复。
+          if (failures === 1) throw new Error("not ready");
+          return Promise.reject(new Error("not ready"));
+        }
+        return events.source(name, handler);
+      });
+      const seen: (readonly StateTopic[])[] = [];
+      const missed = vi.fn();
+      bus.subscribe((topics) => seen.push(topics), missed);
+      bus.subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(0);
+      expect(events.attached()).toBe(0);
+      expect(missed).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect(events.attached()).toBe(1);
+      expect(missed).toHaveBeenCalledTimes(1);
+      events.send(STATE_CHANGED_EVENT, { topics: ["workspace"] });
+      expect(seen).toEqual([["workspace"]]);
+
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(events.attached()).toBe(1);
+      expect(missed).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("一次就挂上时不补读；挂不上期间最后一个订阅者离开，不再重试", async () => {
+    vi.useFakeTimers();
+    try {
+      const missed = vi.fn();
+      createStateTopicBus(fakeSource().source).subscribe(() => {}, missed);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(missed).not.toHaveBeenCalled();
+
+      const source = vi.fn<EventSource>(() => Promise.reject(new Error("not ready")));
+      const stop = createStateTopicBus(source).subscribe(() => {}, missed);
+      await vi.advanceTimersByTimeAsync(0);
+      stop();
+      const tried = source.mock.calls.length;
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(source).toHaveBeenCalledTimes(tried);
+      expect(missed).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("旧一轮的监听迟到挂上、还没来得及退订时，事件只由新一轮交给新订阅者一次", async () => {
+    const events = fakeSource();
+    events.hold();
+    const bus = createStateTopicBus(events.source);
+    const old = vi.fn();
+    const next = vi.fn();
+    bus.subscribe(old)();
+    const stop = bus.subscribe(next);
+    events.release();
+    // 两轮的监听此刻都挂着，旧一轮的退订要等 Promise 回来。
+    expect(events.attached()).toBe(2);
+    events.send(STATE_CHANGED_EVENT, { topics: ["workspace"] });
+    await flush();
+    expect(old).not.toHaveBeenCalled();
+    expect(next.mock.calls).toEqual([[["workspace"]]]);
+    expect(events.attached()).toBe(1);
+    stop();
+    expect(events.attached()).toBe(0);
+  });
+
+  it("恢复时主题抢在 listen 的 Promise 之前到达：每个镜像只补读一次，主题没命中的也不漏", async () => {
+    vi.useFakeTimers();
+    try {
+      const events = fakeSource();
+      let failures = 1;
+      const bus = createStateTopicBus((name, handler) =>
+        failures-- > 0 ? Promise.reject(new Error("not ready")) : events.source(name, handler),
+      );
+      const reads = { hit: 0, other: 0 };
+      const mirror = (name: "hit" | "other", topic: StateTopic) =>
+        createBackendMirror({ read: async () => ++reads[name], topics: [topic], topicBus: bus });
+      mirror("hit", "workspace").subscribe("k", () => {});
+      mirror("other", "reference-groups").subscribe("k", () => {});
+      const plain = vi.fn();
+      bus.subscribe(plain);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads).toEqual({ hit: 1, other: 1 });
+
+      events.hold();
+      await vi.advanceTimersByTimeAsync(1_000);
+      events.release();
+      events.send(STATE_CHANGED_EVENT, { topics: ["workspace"] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads).toEqual({ hit: 2, other: 2 });
+      expect(plain.mock.calls).toEqual([[["workspace"]]]);
+
+      events.send(STATE_CHANGED_EVENT, { topics: ["workspace"] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads).toEqual({ hit: 3, other: 2 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("后端一直拒绝注册：重试有上限，留下的 Tauri 回调不再增加；重新订阅可以再试", async () => {
+    fakeBackend.typed({});
+    const gate = rejectStateListen({ always: true });
+    const { callbacks } = (window as unknown as { __TAURI_INTERNALS__: { callbacks: Map<number, unknown> } })
+      .__TAURI_INTERNALS__;
+    const before = callbacks.size;
+    vi.useFakeTimers();
+    try {
+      const bus = createStateTopicBus((name, handler) => onBackendEvent(name, handler));
+      const stop = bus.subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1_000);
+      // 每次被拒绝，Tauri 的 listen 都留下一个登记过的回调。
+      expect(callbacks.size - before).toBe(gate.attempts());
+      expect(gate.attempts()).toBe(11);
+      expect(vi.getTimerCount()).toBe(0);
+
+      stop();
+      gate.allow();
+      const seen = vi.fn();
+      bus.subscribe(seen);
+      await vi.advanceTimersByTimeAsync(0);
+      await emit(STATE_CHANGED_EVENT, { topics: ["workspace"] });
+      expect(seen).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("看不懂的内容不推主题", async () => {
     const events = fakeSource();
     const bus = createStateTopicBus(events.source);
     const seen: (readonly StateTopic[])[] = [];
     bus.subscribe((topics) => seen.push(topics));
     await flush();
-    events.send("library-event", { kind: "unknownKind", libraryId: "L" });
-    events.send("library-event", null);
     events.send(STATE_CHANGED_EVENT, { topics: [] });
+    events.send(STATE_CHANGED_EVENT, { topics: [123, null] });
     events.send(STATE_CHANGED_EVENT, null);
     expect(seen).toEqual([]);
-  });
-
-  it("每种资料库事件都有自己的种类主题", () => {
-    const kinds = [
-      "listStale",
-      "imagesChanged",
-      "vocabularyChanged",
-      "safeModeChanged",
-      "taskProgress",
-      "taskFinished",
-    ];
-    const topics = kinds.map((kind) => LEGACY_TOPICS["library-event"]({ kind, libraryId: "L" })[0]);
-    expect(topics).toEqual([
-      "library-list",
-      "library-images",
-      "vocabulary",
-      "library-safe-mode",
-      "task-progress",
-      "task-finished",
-    ]);
   });
 });
 
 describe("全应用的主题总线", () => {
-  it("后端先发 state-changed 再发旧事件：主题镜像只重读一次", async () => {
+  // 顺序与载荷照 `window_events.rs` 的 `on_notice`：每次变化先发 state-changed，再发各自的事件。
+  it.each<{ notice: string; topics: StateTopic[]; events: [name: string, payload?: unknown][] }>([
+    { notice: "更新通道", topics: ["update-channel"], events: [["update-channel-changed"]] },
+    {
+      notice: "可写句柄",
+      topics: ["writable-library"],
+      events: [["writable-library", { id: "L2", name: "私人收藏", root: "E:\\私人收藏" }]],
+    },
+    {
+      notice: "词表",
+      topics: ["vocabulary", "vocabulary:L2", "library:L2"],
+      events: [["library-event", { kind: "vocabularyChanged", libraryId: "L2", revision: 3 }]],
+    },
+    {
+      notice: "恢复设置",
+      topics: ["settings-restored", "safe-mode"],
+      events: [["application-settings-restored"], ["safe-mode-setting", false]],
+    },
+  ])("$notice：先 state-changed 再逐项事件，主题镜像只重读一次", async ({ topics, events }) => {
     fakeBackend.typed({});
     let reads = 0;
-    const mirror = createBackendMirror({
-      read: async () => ++reads,
-      topics: ["update-channel"],
-    });
+    const mirror = createBackendMirror({ read: async () => ++reads, topics });
     const stop = mirror.subscribe("k", () => {});
     await vi.waitFor(() => expect(mirror.snapshot("k").value).toBe(1));
-    // 等总线把 state-changed 与旧事件都挂上。
+    // 等总线把 state-changed 挂上。
     await new Promise((resolve) => setTimeout(resolve, 20));
 
-    await emit(STATE_CHANGED_EVENT, { topics: ["update-channel"] });
-    await emit("update-channel-changed");
+    await emit(STATE_CHANGED_EVENT, { topics });
+    for (const [name, payload] of events) await emit(name, payload);
     await vi.waitFor(() => expect(mirror.snapshot("k").value).toBe(2));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(reads).toBe(2);

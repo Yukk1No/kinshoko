@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { emit } from "@tauri-apps/api/event";
 import type { RecoveryReport } from "../bindings/RecoveryReport";
 import { fakeBackend } from "../test/backend";
+import { pushStateChanged } from "../test/stateChanged";
 import { SaveDestinationProvider } from "./SaveDestination";
 import { useImportRecovery } from "./useImportRecovery";
 
@@ -33,7 +33,7 @@ function backend(answers: (RecoveryReport | Promise<RecoveryReport>)[]) {
     act(async () => {
       state.registered = registered;
       state.revision += 1;
-      await emit("workspace-changed", { revision: String(state.revision), libraries: [] });
+      await pushStateChanged(["workspace"]);
     });
   return { setRegistered };
 }

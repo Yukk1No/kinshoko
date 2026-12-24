@@ -10,6 +10,7 @@ import type { Subscription } from "../bindings/Subscription";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { ToastProvider } from "../ui/Toast";
 import { fakeBackend } from "../test/backend";
+import { pushStateChanged } from "../test/stateChanged";
 import { PixivHome } from "./PixivHome";
 
 // 订阅名单共享镜像（#741）在订阅页的交错竞态：检查引发的旧读取不能盖掉先完成的退订。
@@ -276,7 +277,10 @@ describe("订阅页共享镜像的交错竞态", () => {
     expect(within(cards).getByRole("button", { name: "看 山田 的作品" })).toBeTruthy();
 
     const status = { enabled: true, login: { state: "loggedIn", account: { userId: "1", name: "me" } }, newCount: 0 };
-    await act(() => emit("subscription-status", { ...status, checking: true }));
+    await act(async () => {
+      await pushStateChanged(["subscription"]);
+      await emit("subscription-status", { ...status, checking: true });
+    });
     await waitFor(() => expect(fake.calls("subscriptions")).toHaveLength(2));
     fireEvent.click(within(await openMore("山田")).getByRole("menuitem", { name: "取消订阅" }));
     await screen.findByText("不再自动收 山田");

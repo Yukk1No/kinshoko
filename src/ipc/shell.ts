@@ -269,9 +269,9 @@ export function setUpdateChannel(channel: UpdateChannel): Promise<ShellSettingsV
   return commands.updater.setUpdateChannel({ channel });
 }
 
-/** 下载并安装新版本；成功时 Kinshoko 退出、装好后重新启动。 */
-export async function installUpdate(): Promise<void> {
-  await commands.updater.installUpdate();
+/** 下载并安装画师确认的 `version`；此刻查到的已不是它时后端拒绝。成功时 Kinshoko 退出、装好后重新启动。 */
+export async function installUpdate(version: string): Promise<void> {
+  await commands.updater.installUpdate({ version });
 }
 
 export function onUpdateProgress(handler: (progress: UpdateProgress) => void): Promise<UnlistenFn> {

@@ -22,13 +22,12 @@ export function useLibraryEvents({
   keepSelectionOnSafeRef: RefObject<boolean>;
 }) {
   const [vocabulary, setVocabulary] = useState(0);
-  useEffect(
-    () =>
-      stateTopics.subscribe((topics) => {
-        if (topics.includes("vocabulary")) setVocabulary((value) => value + 1);
-      }),
-    [],
-  );
+  useEffect(() => {
+    const changed = () => setVocabulary((value) => value + 1);
+    return stateTopics.subscribe((topics) => {
+      if (topics.includes("vocabulary")) changed();
+    }, changed);
+  }, []);
   // 整理另一个图库时它的导入正在收尾（ADR-0008，#112）：后端等收尾结束再执行，这里只给轻提示。
   useEffect(() => {
     let alive = true;

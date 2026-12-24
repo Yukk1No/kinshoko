@@ -14,8 +14,8 @@ const STATE_CHANGED_EVENT: &str = "state-changed";
 pub(crate) const FILE_DROP_EVENT: &str = "kinshoko-file-drop";
 
 pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
-    // Sent before the per-notice event: once a window has seen `state-changed`, its bridge
-    // stops deriving topics from the per-notice events, so each change invalidates once.
+    // Sent before the per-notice event. Mirrors re-read on these topics only; the per-notice
+    // event goes to the listeners that use its payload, so each change invalidates once.
     let topics = state_topics(notice);
     if !topics.is_empty() {
         let _ = app.emit(STATE_CHANGED_EVENT, StateChanged { topics });
@@ -79,8 +79,7 @@ struct StateChanged {
     topics: Vec<String>,
 }
 
-/// Topics of a state change. Keep in step with `LEGACY_TOPICS` in `src/ipc/stateEvents.ts`,
-/// which derives the same topics from the per-notice events.
+/// Topics of a state change. Keep in step with `StateTopic` in `src/ipc/stateEvents.ts`.
 fn state_topics(notice: &AppNotice) -> Vec<String> {
     match notice {
         AppNotice::Library(event) => library_topics(event),

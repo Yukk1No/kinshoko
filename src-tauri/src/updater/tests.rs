@@ -72,9 +72,12 @@ fn respond(stream: &mut TcpStream, body: &str) {
     stream.write_all(body.as_bytes()).unwrap();
 }
 
+/// 本机入口提供的新版本。
+const OFFERED: &str = "9.9.9";
+
 fn latest(base: &str) -> String {
     serde_json::json!({
-        "version": "9.9.9",
+        "version": OFFERED,
         "platforms": { "test": { "url": format!("{base}/kinshoko-setup.exe"), "signature": "unused" } },
     })
     .to_string()
@@ -139,7 +142,12 @@ fn check(app: &AppHandle<MockRuntime>, endpoint: &Endpoint) {
 }
 
 fn install(app: &AppHandle<MockRuntime>) -> ErrorKind {
-    tauri::async_runtime::block_on(install_pending(app, &app.state::<UpdaterState>()))
+    install_version(app, OFFERED)
+}
+
+fn install_version(app: &AppHandle<MockRuntime>, version: &str) -> ErrorKind {
+    let state = app.state::<UpdaterState>();
+    tauri::async_runtime::block_on(install_pending(app, &state, version))
         .map_err(crate::command_error::CommandError::from)
         .expect_err("下载中途断开，安装不会成功")
         .into()
@@ -149,8 +157,12 @@ fn install(app: &AppHandle<MockRuntime>) -> ErrorKind {
 fn an_install_without_a_pending_update_returns_the_shell_rejection() {
     let app = app();
     let rejection = crate::command_error::CommandError::from(
-        tauri::async_runtime::block_on(install_pending(&app, &app.state::<UpdaterState>()))
-            .unwrap_err(),
+        tauri::async_runtime::block_on(install_pending(
+            &app,
+            &app.state::<UpdaterState>(),
+            OFFERED,
+        ))
+        .unwrap_err(),
     );
 
     assert_eq!(
@@ -164,8 +176,12 @@ fn an_install_without_a_pending_update_returns_the_shell_rejection() {
 fn a_manual_build_rejects_the_install_and_keeps_the_manual_status() {
     let app = app_at_stage("private");
     let rejection = crate::command_error::CommandError::from(
-        tauri::async_runtime::block_on(install_pending(&app, &app.state::<UpdaterState>()))
-            .unwrap_err(),
+        tauri::async_runtime::block_on(install_pending(
+            &app,
+            &app.state::<UpdaterState>(),
+            OFFERED,
+        ))
+        .unwrap_err(),
     );
 
     assert_eq!(
@@ -233,6 +249,18 @@ fn retrying_after_an_interrupted_download_downloads_again() {
         app.state::<UpdaterState>().flow.status(),
         UpdateStatus::Available { .. }
     ));
+}
+
+#[test]
+fn an_install_for_another_version_is_refused_without_downloading() {
+    let endpoint = Endpoint::start(|| {});
+    let app = app();
+    check(&app, &endpoint);
+
+    assert_eq!(install_version(&app, "1.0.0"), ErrorKind::UpdateNotPending);
+    assert_eq!(endpoint.downloads(), 0, "没有下载画师没确认的版本");
+    assert_eq!(install(&app), ErrorKind::UpdateInstallFailed);
+    assert_eq!(endpoint.downloads(), 1);
 }
 
 #[test]

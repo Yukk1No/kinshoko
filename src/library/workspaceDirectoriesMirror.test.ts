@@ -3,6 +3,7 @@ import { act, renderHook } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
 import { fakeBackend } from "../test/backend";
+import { pushStateChanged } from "../test/stateChanged";
 import { useRegisteredLibraries, useWorkspaceDirectories } from "./workspaceDirectoriesMirror";
 
 const directories = (revision: string): WorkspaceDirectories => ({
@@ -23,7 +24,7 @@ describe("工作区目录镜像", () => {
 
     current = directories("r2");
     await act(async () => {
-      await emit("workspace-changed", { revision: "r2", libraries: [] });
+      await pushStateChanged(["workspace"]);
     });
     await vi.waitFor(() => expect(first.result.current.value?.status.revision).toBe("r2"));
     expect(second.result.current.value?.status.revision).toBe("r2");

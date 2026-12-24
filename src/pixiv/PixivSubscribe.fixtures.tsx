@@ -12,6 +12,7 @@ import type { Subscription } from "../bindings/Subscription";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { ToastProvider } from "../ui/Toast";
 import { fakeBackend } from "../test/backend";
+import { pushStateChanged } from "../test/stateChanged";
 import { PixivHome } from "./PixivHome";
 
 // 订阅管理（#461 第 6、7 步）：关注与订阅分开（D3），榜单与收藏夹的就地开关和收进的库，画师页的卡片、批量改库与退订。几处改的是同一份名单。
@@ -251,7 +252,9 @@ beforeEach(() => {
         }
       }
       directoryRevision += 1;
+      void pushStateChanged(["artist-directory"]);
       void emit("artist-directory", { ownerUserId: "1", revision: directoryRevision });
+      void pushStateChanged(["subscription"]);
       void emit("subscription-status", {
         enabled: true,
         login: { state: "loggedIn", account: { userId: "1", name: "me", explicitAllowed: true, avatar: "" } },

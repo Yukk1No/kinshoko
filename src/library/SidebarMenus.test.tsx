@@ -1,9 +1,9 @@
 import { expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { emit } from "@tauri-apps/api/event";
 import { ToastProvider } from "../ui/Toast";
 import { WorkspacePane } from "./WorkspacePane";
 import { fakeBackend } from "../test/backend";
+import { pushStateChanged } from "../test/stateChanged";
 import { tipText } from "../test/tip";
 import {
   actions,
@@ -304,7 +304,7 @@ it.each([
   if (first === "status") view.update({ status: next.status });
   else {
     view.backend.on("workspace_directories", next);
-    await act(() => emit("workspace-changed", next.status));
+    await act(() => pushStateChanged(["workspace"]));
     await waitFor(() => expect(trash.getAttribute("aria-label")).toBe("回收站（1 张）"));
   }
   expect(screen.queryByRole("alertdialog")).toBe(dialog);
