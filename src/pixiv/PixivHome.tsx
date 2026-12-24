@@ -166,8 +166,10 @@ function HomeCanvas({
   const [kind, setKind] = useState<SearchKind>("works");
   /** 按回车后的全站查找；为空时墙是当前去处。结果胶囊留到亲手关掉。 */
   const [results, setResults] = useState<{ word: string; kind: SearchKind } | null>(null);
-  /** 搜索框认出的作品直接开在查看器里。 */
-  const [directWork, setDirectWork] = useState<{ work: PixivWork; page: number } | null>(null);
+  /** 搜索框认出的作品、从图库点“pixiv 作品”来看的作品，直接开在查看器里。 */
+  const [directWork, setDirectWork] = useState<{ work: PixivWork; page: number } | null>(
+    visit?.work ? { work: visit.work, page: 0 } : null,
+  );
   /** 左上的岛里“新建图库”要把建好的库交给哪条自动收图订阅。 */
   const [libraryTarget, setLibraryTarget] = useState<string | null>(null);
   const [compass, setCompass] = useState<HTMLDivElement | null>(null);
@@ -208,10 +210,16 @@ function HomeCanvas({
   const viewArtistFromDirect = useCallback(
     (a: ArtistHead) => {
       setDirectWork(null);
-      viewArtist(a);
+      // 从图库来看作品时，下面就是这位画师的页，留着“返回图库”。
+      if (!returnable || a.userId !== visit?.artist.userId) viewArtist(a);
     },
-    [viewArtist],
+    [viewArtist, returnable, visit?.artist.userId],
   );
+  /** 从图库来看这件作品的，关上就回到原来那张图。 */
+  const closeDirect = () => {
+    if (returnable && visit?.work) visit.back();
+    else setDirectWork(null);
+  };
 
   const submit = (query: SearchQuery) => {
     setReturnable(false);
@@ -480,7 +488,7 @@ function HomeCanvas({
               : current,
           )
         }
-        onClose={() => setDirectWork(null)}
+        onClose={closeDirect}
         onArtist={viewArtistFromDirect}
       />
 

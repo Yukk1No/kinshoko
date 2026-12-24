@@ -29,6 +29,7 @@ const LUCIDE_ALLOWLIST = new Set<string>([
 // 星形只表示智能功能（自动标签、模型给的标签），这几处长期保留；“新”“推荐”用别的图标。
 const SPARKLES: Record<string, string> = {
   "src/library/TagPanel.tsx": "“自动标签”分组标题前",
+  "src/library/RatingSelect.tsx": "详情面板的分级：打标模型给的那一档，“自动”前",
   "src/tags/TagChip.tsx": "标签浮层里打标模型那一行前",
   "src/settings/AutoTaggingSettings.tsx": "设置里自动标签的模型一行",
   "src/settings/settingsTabs.tsx": "设置导栏的“自动标签”",

@@ -3,8 +3,8 @@ import { type ReactNode, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import { SaveDestinationDialog } from "../library/SaveDestination";
-import { DialogShell } from "../ui/DialogShell";
 import { ObjectSummary } from "../ui/ObjectSummary";
+import { BookmarkConfirm } from "./BookmarkConfirm";
 import { describeIntent, intentThumbs } from "./collectIntent";
 import { PixivWall, type WallSection } from "./PixivWall";
 import { PixivStatus } from "./Status";
@@ -88,33 +88,18 @@ export function WallView({
 /** 订阅页的墙、详情和查看器共用一次确认。只收藏时没有本地去向。 */
 export function CollectPrompts({ collecting, safe }: { collecting: Collecting; safe: boolean }) {
   const { t } = useTranslation("subscriptions");
-  const { t: common } = useTranslation("common");
   const { asking, cancel, confirm, remembered } = collecting;
   if (!asking) return null;
   const { title, facts, label, local } = describeIntent(t, asking);
   if (!local) {
     return (
-      <DialogShell
-        open
-        purpose="form"
-        title={t("browse.bookmark")}
-        onOpenChange={(open) => {
-          if (!open) cancel();
-        }}
-        footer={
-          <>
-            <span className="k-grow" />
-            <button type="button" className="k-btn" onClick={cancel}>
-              <span className="k-label">{common("saveDestination.cancel")}</span>
-            </button>
-            <button type="button" className="k-btn is-primary" onClick={() => void confirm(null)}>
-              <span className="k-label">{label}</span>
-            </button>
-          </>
-        }
-      >
-        <ObjectSummary compact title={title} facts={facts} thumbs={intentThumbs(asking, safe)} />
-      </DialogShell>
+      <BookmarkConfirm
+        steps={asking.steps}
+        batch={asking.batch}
+        safe={safe}
+        onConfirm={() => void confirm(null)}
+        onCancel={cancel}
+      />
     );
   }
   return (

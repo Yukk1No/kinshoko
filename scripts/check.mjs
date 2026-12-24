@@ -3,7 +3,7 @@
 // 所以 vitest 用例全过却因未处理错误失败、测试目标不存在、过滤后一条没跑，都会让命令以非零退出。
 //
 //   npm run check                        typecheck + 命令名对照 + biome check + vitest
-//   npm run check -- --rust              再加 cargo fmt --check、core 依赖检查、clippy、nextest（core）
+//   npm run check -- --rust              再加 cargo fmt --check、core 依赖检查、clippy、nextest（core / dpapi / tagger）
 //   npm run check -- --rust-only         只跑 Rust 检查
 //   npm run check -- App.import          只跑 vitest，参数原样透传
 //   npm run check -- --rust-only --test integration tag_catalog::   只跑 nextest，参数原样透传
@@ -66,13 +66,17 @@ const STEP = {
     ...cargo(["clippy", "--quiet", "--workspace", "--all-targets", "--locked", "--", "-D", "warnings"]),
   }),
   nextest: (args) => ({
-    name: "nextest (kinshoko-core)",
+    name: "nextest (kinshoko-core, kinshoko-dpapi, kinshoko-tagger)",
     kind: "nextest",
     ...cargo([
       "nextest",
       "run",
       "-p",
       "kinshoko-core",
+      "-p",
+      "kinshoko-dpapi",
+      "-p",
+      "kinshoko-tagger",
       "--locked",
       "--cargo-quiet",
       "--no-fail-fast",

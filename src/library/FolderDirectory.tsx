@@ -58,7 +58,7 @@ export function FolderDirectory({
   // 点过的行随即消失，下面的行顶到指针下面：连点的第二下不接管焦点，否则回车会跳去另一个文件夹。
   return (
     <>
-      <dt>{t("folders.title")}</dt>
+      <dt>{t("folders.place")}</dt>
       <dd
         className="selection-folders"
         onMouseDown={(e) => {

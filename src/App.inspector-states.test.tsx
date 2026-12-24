@@ -1,5 +1,5 @@
 // 详情面板随选择显示的几种内容：一张、几张、跨图库、没有选中。
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { TagLabel } from "./bindings/TagLabel";
 import { backend, clean, library, sent, wallPage, page, tags } from "./App.fixtures";
@@ -7,19 +7,19 @@ import { App } from "./App";
 import { panel, shows, start, tile } from "./App.inspector.fixtures";
 import { render } from "@testing-library/react";
 import { pickerNames } from "./test/picker";
+import { pixelsOf, stubOffscreenImages } from "./test/offscreenImage";
 import { chooseValue } from "./test/select";
 
 // 带上位置：jsdom 里不写坐标的点击都落在 (0, 0)，紧接着点别处会被当成在这张图上双击。
 const add = (id: string) => fireEvent.click(tile(id), { ctrlKey: true, clientX: 40, clientY: 40 });
 const inside = () => within(panel()!);
 
-it("选中一张：最上面是这张图，钉住和加入参考组都作用于它", async () => {
+it("选中一张：标题行尾是钉住和加入参考组，都作用于它；不再放这张图的大图", async () => {
   await start();
   fireEvent.click(tile("a1"));
   await shows("L1/i1");
-  const image = await inside().findByRole("img", { name: "L1/i1" });
-  expect(image.getAttribute("src")).toContain("L1/i1/");
-  expect(inside().getByRole("button", { name: "看大图" }).contains(image)).toBe(true);
+  expect(inside().getByRole("heading", { name: "L1/i1" })).toBeTruthy();
+  expect(inside().queryByRole("img")).toBeNull();
   expect(inside().getByRole("button", { name: "钉住" })).toBeTruthy();
   fireEvent.click(inside().getByRole("button", { name: "加入参考组" }));
   expect(await screen.findByRole("menu")).toBeTruthy();
@@ -63,21 +63,19 @@ it("加入参考组：满 8 个改开能查找的浮层，选完焦点回到按�
   await waitFor(() => expect(document.activeElement).toBe(button));
 });
 
-it("查看器开着时面板不再放一张同样的图", async () => {
+it("查看器开着时只少一个钉住，其余和图墙上完全一样", async () => {
   await start();
   fireEvent.click(tile("a1"));
   await shows("L1/i1");
-  fireEvent.click(inside().getByRole("button", { name: "看大图" }));
-  await waitFor(() => expect(inside().queryByRole("button", { name: "看大图" })).toBeNull());
-  expect(inside().queryByRole("img", { name: "L1/i1" })).toBeNull();
-});
-
-it("读不到缩略图时不留空位", async () => {
-  await start();
-  fireEvent.click(tile("a1"));
-  await shows("L1/i1");
-  fireEvent.error(await inside().findByRole("img", { name: "L1/i1" }));
-  expect(panel()!.querySelector(".insp-hero")).toBeNull();
+  const outline = () =>
+    [...panel()!.querySelectorAll(".selection *")]
+      .filter((node) => !node.closest(".insp-acts") && !node.closest("svg"))
+      .map((node) => `${node.tagName}.${node.getAttribute("class")}`);
+  const before = outline();
+  fireEvent.keyDown(tile("a1"), { key: "Enter" });
+  await waitFor(() => expect(inside().queryByRole("button", { name: "钉住" })).toBeNull());
+  expect(inside().getByRole("button", { name: "加入参考组" })).toBeTruthy();
+  expect(outline()).toEqual(before);
 });
 
 it("跨图库：写明原因，点一个图库只留它的图", async () => {
@@ -181,23 +179,14 @@ it("没有选中：写正在看哪里，点常用标签就到全部图片里查�
   expect(await inside().findByRole("heading", { name: "查找结果" })).toBeTruthy();
 });
 
-it("点颜色复制色值", async () => {
-  const written: string[] = [];
-  vi.stubGlobal("navigator", {
-    ...navigator,
-    clipboard: { writeText: async (text: string) => void written.push(text) },
-  });
-  const pixels = new Uint8ClampedArray(48 * 48 * 4).fill(255);
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue({
-    drawImage: () => {},
-    getImageData: () => ({ data: pixels }),
-  } as unknown as CanvasRenderingContext2D);
+it("色卡从离屏缩略图取色，不靠面板上的图", async () => {
+  const images = stubOffscreenImages(pixelsOf([[56, 72, 106], 1]));
   await start();
   fireEvent.click(tile("a1"));
-  fireEvent.load(await inside().findByRole("img", { name: "L1/i1" }));
-  await act(async () => fireEvent.click(inside().getByRole("button", { name: "复制 #ffffff" })));
-  expect(written).toEqual(["#ffffff"]);
-  expect(await screen.findByText("已复制 #ffffff")).toBeTruthy();
+  await shows("L1/i1");
+  const mine = images.asked.findIndex(({ src }) => src.includes("L1/i1/"));
+  await images.load(mine);
+  expect(inside().getByRole("button", { name: "复制 #38486A" })).toBeTruthy();
   vi.restoreAllMocks();
 });
 
