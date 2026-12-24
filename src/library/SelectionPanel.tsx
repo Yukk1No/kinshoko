@@ -1,25 +1,19 @@
 import { InspectorDetails } from "../shell/InspectorDetails";
-import { type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useUiLang } from "../i18n";
-import { formatMoment } from "../i18n/format";
 import type { ContentRating } from "../bindings/ContentRating";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import type { ImageEdit } from "../bindings/ImageEdit";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
-import type { TaggingFailure } from "../bindings/TaggingFailure";
 import { editImages } from "../ipc";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
-import { imageDetailKey, imageDetailMirror, imageTagsKey, imageTagsMirror } from "../state/library";
+import { imageDetailKey, imageDetailMirror } from "../state/library";
 import { TagPanel } from "./TagPanel";
-import { FolderDirectory } from "./FolderDirectory";
-import { ImageHero, ImageHeroActions } from "./ImageHero";
-import { RatingSelect } from "./RatingSelect";
+import { ImageFacts } from "./ImageFacts";
+import { ImageActions, ImageLook } from "./ImageLook";
 import { SelectionStrip, SharedFacts } from "./SharedDetails";
 import { useSelectionOverview } from "./useSelectionOverview";
 import { DEFAULT_SAFE_MODE_SCOPE, ratingInSafeScope } from "../shell/safeLens";
-import { Tip } from "../ui/Tip";
-import { WarnIcon } from "../ui/WarnIcon";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
 import { InspectorNote } from "./InspectorNote";
 import {
@@ -45,100 +39,6 @@ type Props = {
 };
 
 type LoadedDetail = { key: string; libraryId: string; detail: ImageDetail; visibility: NoteVisibility };
-
-/** 这张图没有完成自动标签（#475）：一行状态与重试，原因在悬停提示。紧跟在标签面板下面。 */
-function TaggingUnfinished({ failure, edit }: { failure: TaggingFailure; edit: (edits: ImageEdit[]) => void }) {
-  const { t } = useTranslation("inspector");
-  return (
-    <div className="insp-tagging">
-      <Tip label={t(`tagging.${failure}`)}>
-        <span className="k-list-desc is-warn">
-          <WarnIcon size={13} />
-          {t("tagging.unfinished")}
-        </span>
-      </Tip>
-      <button type="button" className="k-btn is-quiet is-sm is-warn" onClick={() => edit([{ kind: "retryTagging" }])}>
-        <span className="k-label">{t("tagging.retry")}</span>
-      </button>
-    </div>
-  );
-}
-
-const isWebLink = (url: string) => /^https?:\/\//i.test(url) && URL.canParse(url);
-
-/** 只选中一张时，标签下面的内容：备注，以及文件夹、分级、尺寸、收进时间、来源和文件名。 */
-function Detail({
-  libraryId,
-  detail,
-  edit,
-  note,
-  safeMode,
-  stale = false,
-}: {
-  libraryId: string;
-  detail: ImageDetail;
-  edit: (edits: ImageEdit[]) => void;
-  note: ReactNode;
-  safeMode: boolean;
-  /** 已选中别的图、它的详情还没到：先留着这张的，但不能操作。 */
-  stale?: boolean;
-}) {
-  const { t } = useTranslation("inspector");
-  const lang = useUiLang();
-  // 没有作者标签的图用文件名当标题（TagPanel 的 `title`），下面不再写一遍。
-  const tags = useBackendMirror(imageTagsMirror, imageTagsKey(libraryId, detail.id, lang)).value;
-  const hasArtist = tags?.image.tags.some((entry) => entry.tag.namespace === "artist") ?? false;
-
-  return (
-    <div className="selection-detail" aria-busy={stale} inert={stale}>
-      {detail.versions.previous && <p className="selection-version">{t("file.newVersion")}</p>}
-      {detail.versions.newer.length > 0 && <p className="selection-version">{t("file.oldVersion")}</p>}
-      {detail.taggingFailure && <TaggingUnfinished failure={detail.taggingFailure} edit={edit} />}
-      {note}
-      <dl className="insp-facts">
-        <FolderDirectory libraryId={libraryId} detail={detail} safeMode={safeMode} />
-        <dt>{t("rating.title")}</dt>
-        <dd>
-          <RatingSelect rating={detail.rating} edit={edit} />
-        </dd>
-        <dt>{t("file.size")}</dt>
-        <dd>
-          {detail.width} × {detail.height}
-        </dd>
-        <dt>{t("file.collected")}</dt>
-        <dd>{formatMoment(detail.collectedAt)}</dd>
-        {detail.sourceLinks?.length > 0 && (
-          <>
-            <dt>{t("links.title")}</dt>
-            <dd>
-              <ul className="insp-links" aria-label={t("links.label")}>
-                {detail.sourceLinks.map((url) => (
-                  <li key={url}>
-                    {isWebLink(url) ? (
-                      <Tip label={url} align="start">
-                        <a href={url} target="_blank" rel="noreferrer">
-                          {new URL(url).host.replace(/^www\./, "")}
-                        </a>
-                      </Tip>
-                    ) : (
-                      <span>{url}</span>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </dd>
-          </>
-        )}
-        {hasArtist && (
-          <>
-            <dt>{t("file.name")}</dt>
-            <dd className="insp-file-original">{detail.originalName}</dd>
-          </>
-        )}
-      </dl>
-    </div>
-  );
-}
 
 export { PermanentDeleteConfirm } from "./PermanentDeleteConfirm";
 
@@ -221,7 +121,7 @@ export function SelectionPanel({
   const [picked, setPicked] = useState({ key: selectionKey, safeMode });
   if (picked.key !== selectionKey || (picked.safeMode && !safeMode)) setPicked({ key: selectionKey, safeMode });
   const sealed = (rating: ContentRating | null) => safeMode && ratingInSafeScope(rating, safeModeScope);
-  const heroSealed = detail !== null && sealed(detail.rating.effective);
+  const lookSealed = detail !== null && sealed(detail.rating.effective);
   const stripSealed = overview.value
     ? overview.value.ratings.some((entry) => sealed(entry.rating))
     : safeMode && !picked.safeMode;
@@ -283,34 +183,29 @@ export function SelectionPanel({
 
   return (
     <InspectorDetails label={t("selection.label")}>
-      {single
-        ? loaded &&
-          !heroSealed && (
-            <div className="insp-hero-slot" aria-busy={stale} inert={stale}>
-              <ImageHero key={loadedTarget} libraryId={loaded.libraryId} detail={loaded.detail} />
-            </div>
-          )
-        : ids.length > 1 && <SelectionStrip libraryId={libraryId} ids={ids} sealed={stripSealed} />}
+      {ids.length > 1 && <SelectionStrip libraryId={libraryId} ids={ids} sealed={stripSealed} />}
       {/* 标签面板保持在原位置（编辑中的输入不因详情重读而重置）。 */}
       {!failed && (
         <TagPanel
           libraryId={libraryId}
           ids={ids}
-          workId={
-            single && !stale && showNote && !mirror.refreshing && detail === mirror.value && detail?.deletedAt === null
-              ? detail.pixivWorkId
-              : undefined
-          }
           safe={safeMode}
           generation={generation}
           onError={onError}
           title={detail?.originalName}
           tallies={overview.value?.tags}
           onEdited={overview.reload}
+          actions={
+            loaded && (
+              <div className="insp-slot" aria-busy={stale} inert={stale}>
+                <ImageActions libraryId={loaded.libraryId} detail={loaded.detail} />
+              </div>
+            )
+          }
         >
-          {detail && (
-            <div className="insp-hero-slot" aria-busy={stale} inert={stale}>
-              <ImageHeroActions libraryId={loaded?.libraryId ?? libraryId} detail={detail} />
+          {loaded && !lookSealed && (
+            <div className="insp-look" aria-busy={stale} inert={stale}>
+              <ImageLook key={loadedTarget} libraryId={loaded.libraryId} detail={loaded.detail} />
             </div>
           )}
         </TagPanel>
@@ -326,12 +221,13 @@ export function SelectionPanel({
         />
       )}
       {loaded && (
-        <Detail
+        <ImageFacts
           key={loadedTarget}
           libraryId={loaded.libraryId}
           detail={loaded.detail}
           stale={stale}
           safeMode={safeMode}
+          ready={!stale && !!showNote && !mirror.refreshing && detail === mirror.value}
           edit={(e) => void edit(e)}
           note={
             showNote &&

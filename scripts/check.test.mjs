@@ -10,7 +10,12 @@ describe("跑哪些步骤", () => {
   });
 
   it("--rust 加上 Rust 检查，--rust-only 只跑 Rust 检查", () => {
-    const rust = ["cargo fmt", "core dependency boundary", "clippy", "nextest (kinshoko-core)"];
+    const rust = [
+      "cargo fmt",
+      "core dependency boundary",
+      "clippy",
+      "nextest (kinshoko-core, kinshoko-dpapi, kinshoko-tagger)",
+    ];
     expect(stepNames(["--rust"])).toEqual(["typecheck", "command names", "biome check", "vitest", ...rust]);
     expect(stepNames(["--rust-only"])).toEqual(rust);
   });
@@ -21,7 +26,7 @@ describe("跑哪些步骤", () => {
       "core dependency boundary",
       "vite build (clippy needs dist/)",
       "clippy",
-      "nextest (kinshoko-core)",
+      "nextest (kinshoko-core, kinshoko-dpapi, kinshoko-tagger)",
     ]);
   });
 
@@ -31,7 +36,17 @@ describe("跑哪些步骤", () => {
     expect(front.args.slice(-3)).toEqual(["App.import", "-t", "重复"]);
 
     const [core, ...rest] = planSteps(parseArgs(["--rust-only", "--test", "integration", "tag_catalog::"]));
-    expect(core.name).toBe("nextest (kinshoko-core)");
+    expect(core.name).toBe("nextest (kinshoko-core, kinshoko-dpapi, kinshoko-tagger)");
+    expect(core.args.slice(0, 8)).toEqual([
+      "nextest",
+      "run",
+      "-p",
+      "kinshoko-core",
+      "-p",
+      "kinshoko-dpapi",
+      "-p",
+      "kinshoko-tagger",
+    ]);
     expect(core.args.slice(-3)).toEqual(["--test", "integration", "tag_catalog::"]);
     expect(rest).toEqual([]);
   });

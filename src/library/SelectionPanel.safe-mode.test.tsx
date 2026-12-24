@@ -39,7 +39,8 @@ function panel(ids: string[], safeMode: boolean) {
   );
 }
 
-const pictures = () => document.querySelectorAll(".insp-hero img, .insp-strip img").length;
+/** 选中一张时是尺寸与色卡，选中几张时是缩略图条。 */
+const pictures = () => document.querySelectorAll(".insp-look, .insp-strip img").length;
 
 /** 第一次读有回答，之后都不回答：看的是回答到之前的那一刻。 */
 function backend(rating: ContentRating, overview: () => SelectionOverview | Promise<never>) {
@@ -51,7 +52,7 @@ function backend(rating: ContentRating, overview: () => SelectionOverview | Prom
   });
 }
 
-it("选中一张成人图时开安全模式：大图当场收起", async () => {
+it("选中一张成人图时开安全模式：色卡当场收起", async () => {
   backend("explicit", never);
   const view = render(panel(["x"], false));
   await waitFor(() => expect(pictures()).toBeGreaterThan(0));
@@ -59,7 +60,7 @@ it("选中一张成人图时开安全模式：大图当场收起", async () => {
   expect(pictures()).toBe(0);
 });
 
-it("选中一张普通图时开安全模式：大图留着", async () => {
+it("选中一张普通图时开安全模式：色卡留着", async () => {
   backend("general", never);
   const view = render(panel(["a"], false));
   await waitFor(() => expect(pictures()).toBeGreaterThan(0));

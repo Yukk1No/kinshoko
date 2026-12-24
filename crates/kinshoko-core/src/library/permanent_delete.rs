@@ -177,7 +177,7 @@ pub(super) fn execute(
         }
         super::capture_move::require_unreserved(tx, &deleted)?;
         for id in &deleted {
-            remove_image(tx, id)?;
+            remove_image(tx, id, true)?;
         }
         tags::bump_revision(tx)
     })?;
@@ -200,7 +200,13 @@ pub(super) fn execute(
 }
 
 /// 删掉一张参考图的记录及其全部整理结果，记下待清除的原文件。
-fn remove_image(tx: &Transaction, id: &str) -> Result<(), Error> {
+/// `record_eagle_deletion` 为真时（永久删除）同时记录已删内容，防止 Eagle 再次导入；
+/// 为假时（如跨库移动释放原图）不记录，同一内容以后照常可以再收进来。
+pub(crate) fn remove_image(
+    tx: &Transaction,
+    id: &str,
+    record_eagle_deletion: bool,
+) -> Result<(), Error> {
     let (rel_path, sha): (String, String) = tx
         .query_row(
             "SELECT rel_path, sha256 FROM image WHERE id = ?1",
@@ -209,12 +215,14 @@ fn remove_image(tx: &Transaction, id: &str) -> Result<(), Error> {
         )
         .optional()?
         .ok_or(Error::UnknownImage)?;
-    // 内容版本的删除决定与参考图、来源绑定的删除一起提交，不能留下已删但可重导的窗口。
-    tx.execute(
-        "INSERT INTO eagle_deleted_content (sha256, deleted_at) VALUES (?1, ?2)
-         ON CONFLICT(sha256) DO UPDATE SET deleted_at = excluded.deleted_at",
-        params![sha, super::now_ms()],
-    )?;
+    if record_eagle_deletion {
+        // 内容版本的删除决定与参考图、来源绑定的删除一起提交，不能留下已删但可重导的窗口。
+        tx.execute(
+            "INSERT INTO eagle_deleted_content (sha256, deleted_at) VALUES (?1, ?2)
+             ON CONFLICT(sha256) DO UPDATE SET deleted_at = excluded.deleted_at",
+            params![sha, super::now_ms()],
+        )?;
+    }
     tx.execute(
         "INSERT OR IGNORE INTO original_removal (rel_path, sha256) VALUES (?1, ?2)",
         params![rel_path, sha],

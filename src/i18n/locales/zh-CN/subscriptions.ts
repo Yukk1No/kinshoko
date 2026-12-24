@@ -355,6 +355,7 @@ export default {
     loadMore: "继续加载",
     onlyUncollected: "仅看未收",
     unbookmarked: "已取消 pixiv 收藏",
+    restoredPrivate: "已在 pixiv 非公开收藏",
     collectRest_other: "补收其余 {{count}} 页",
     collectedIn: "已收进「{{libraries}}」",
     libraryJoin: "」「",
