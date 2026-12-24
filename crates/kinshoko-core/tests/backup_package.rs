@@ -254,6 +254,40 @@ fn cancelling_leaves_no_file_and_keeps_an_existing_one() {
     assert_eq!(std::fs::read(&file).unwrap(), b"old");
 }
 
+/// 恢复读不回的内容在导出时就拒绝，原有的同名文件逐字节不变。
+#[test]
+fn an_export_a_restore_could_not_read_keeps_the_existing_file() {
+    let device = Device::new();
+    device.curate();
+    let out = tempfile::tempdir().unwrap();
+    let file = out.path().join("备份.ksk");
+    export(&device, &file, VolumeLimits::default()).unwrap();
+    let previous = std::fs::read(&file).unwrap();
+
+    let settings = vec![b' '; (64 << 20) + 1];
+    let registry = device.registry();
+    let error = export_backup_package(
+        &PackageExport {
+            scope: &compute_scope(&registry, &[], &ScopeSelection::All),
+            sources: &BackupSources {
+                libraries: &registry,
+                groups: &device.groups,
+            },
+            catalog: None,
+            settings: Some(&settings),
+            at: at(0, 2),
+            volume: VolumeLimits::default(),
+        },
+        &file,
+        &|| false,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(matches!(error, BackupError::TargetWrite(_)), "{error:?}");
+    assert_eq!(names(out.path()), vec!["备份.ksk"]);
+    assert!(std::fs::read(&file).unwrap() == previous);
+}
+
 #[test]
 fn cancelling_after_the_new_package_is_complete_preserves_the_previous_backup() {
     let device = Device::new();
@@ -495,64 +529,6 @@ fn a_damaged_original_inside_the_file_is_not_restored() {
                 &fresh_catalog(),
             ))
             .is_err()
-    );
-    assert!(names(&into).is_empty());
-    assert!(groups.list().unwrap().is_empty());
-}
-
-#[test]
-fn oversized_deflated_database_in_backup_package_is_rejected_before_hash_verification() {
-    let device = Device::new();
-    device.curate();
-    let out = tempfile::tempdir().unwrap();
-    let file = out.path().join("备份.ksk");
-    export(&device, &file, VolumeLimits::default()).unwrap();
-
-    let bomb = out.path().join("db-bomb.ksk");
-    {
-        let mut archive = zip::ZipArchive::new(std::fs::File::open(&file).unwrap()).unwrap();
-        let mut writer = zip::ZipWriter::new(std::fs::File::create(&bomb).unwrap());
-        let deflated = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Deflated);
-        let mut replaced = false;
-        for i in 0..archive.len() {
-            let mut entry = archive.by_index(i).unwrap();
-            let name = entry.name().to_string();
-            writer.start_file(&name, deflated).unwrap();
-            if !replaced && name.starts_with("snapshot/libraries/") {
-                let chunk = vec![0u8; 1 << 20];
-                for _ in 0..32 {
-                    writer.write_all(&chunk).unwrap();
-                }
-                replaced = true;
-            } else {
-                std::io::copy(&mut entry, &mut writer).unwrap();
-            }
-        }
-        writer.finish().unwrap();
-        assert!(replaced);
-    }
-
-    let source = BackupSource::open(&bomb).unwrap();
-    let id = source.snapshots().unwrap()[0].id.clone();
-    let target = tempfile::tempdir().unwrap();
-    let groups = ReferenceGroups::open(&target.path().join("reference-groups")).unwrap();
-    let into: PathBuf = target.path().join("图库");
-    let res = source.restore(RestoreRequest::new(
-        &id,
-        &into,
-        &groups,
-        at(1, 1),
-        &fresh_catalog(),
-    ));
-    assert!(
-        res.is_err()
-            && !matches!(
-                res,
-                Err(BackupError::Incomplete(ref w))
-                    if matches!(&**w, kinshoko_core::backup::RestoreProblem::LibraryMismatch { .. })
-            ),
-        "expected size limit error before LibraryMismatch, got {res:?}"
     );
     assert!(names(&into).is_empty());
     assert!(groups.list().unwrap().is_empty());

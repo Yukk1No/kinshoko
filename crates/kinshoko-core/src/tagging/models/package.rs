@@ -1,10 +1,11 @@
 //! 从文件导入模型包（没有网络时）。
 
 use std::fs;
-use std::io::Read;
+use std::io::{self, Read};
 use std::path::Path;
 
 use super::*;
+use crate::package::{AtMost, buffer};
 
 impl ModelStore {
     /// 从文件导入模型包（没有网络时）：zip 里有一个模型文件（`.onnx`，名字不限、可在子文件夹里）
@@ -35,33 +36,11 @@ impl ModelStore {
         }
         let (onnx_index, onnx_name, size) = onnx.ok_or(ImportError::NoModel)?;
         let tags_index = tags.ok_or(ImportError::NoTags { file: TAGS_FILE })?;
-        let tags_csv = {
-            let entry = zip.by_index(tags_index).map_err(unreadable)?;
-            if entry.size() > TAGS_LIMIT {
-                return Err(unreadable(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "selected_tags.csv exceeds size limit",
-                )));
-            }
-            let mut buf = Vec::with_capacity(entry.size().min(MAX_PREALLOC) as usize);
-            entry
-                .take(TAGS_LIMIT.saturating_add(1))
-                .read_to_end(&mut buf)
-                .map_err(unreadable)?;
-            if buf.len() as u64 > TAGS_LIMIT {
-                return Err(unreadable(std::io::Error::new(
-                    std::io::ErrorKind::InvalidData,
-                    "selected_tags.csv exceeds size limit",
-                )));
-            }
-            buf
-        };
-        check_tags_csv(&tags_csv)?;
         let candidates: Vec<&ModelSpec> = models.iter().filter(|s| s.size == size).collect();
         if candidates.is_empty() {
             return Err(ImportError::Unsupported { file: onnx_name });
         }
-        let max_model_size = candidates.iter().map(|s| s.size).max().unwrap_or(0);
+        let (tags_sha, tags_csv) = read_tags(&mut zip, tags_index, &candidates)?;
 
         // 先解压到模型目录里的临时文件，边写边算哈希；认出是哪个模型后再改名就位。
         fs::create_dir_all(&self.dir).map_err(ImportError::DirFailed)?;
@@ -71,10 +50,15 @@ impl ModelStore {
         let extracted = zip
             .by_index(onnx_index)
             .map_err(unreadable)
-            .and_then(|mut entry| {
+            .and_then(|entry| {
                 let mut out = fs::File::create(&tmp)?;
-                copy_hashing_bounded(&mut entry, &mut out, max_model_size)
-                    .map_err(ImportError::UnpackFailed)
+                copy_hashing(&mut AtMost::new(entry, size), &mut out).map_err(|e| match e.kind() {
+                    // 解压出来比目录记下的多，或与 CRC 不符。
+                    io::ErrorKind::InvalidData => ImportError::Damaged {
+                        file: onnx_name.clone(),
+                    },
+                    _ => ImportError::UnpackFailed(e),
+                })
             });
         let spec = match extracted {
             Ok(sha) => candidates.into_iter().find(|s| s.sha256 == sha),
@@ -87,7 +71,7 @@ impl ModelStore {
             let _ = fs::remove_file(&tmp);
             return Err(ImportError::Damaged { file: onnx_name });
         };
-        if sha256_bytes(&tags_csv) != spec.tags_sha256 {
+        if tags_sha != spec.tags_sha256 {
             let _ = fs::remove_file(&tmp);
             return Err(ImportError::TagsMismatch {
                 file: TAGS_FILE,
@@ -117,10 +101,44 @@ impl ModelStore {
 }
 
 const TAGS_FILE: &str = "selected_tags.csv";
-/// 词表文件的最大解压字节数（PixAI 词表约 0.8 MiB）。
-const TAGS_LIMIT: u64 = 16 << 20;
-/// 预分配缓冲区上限，避免伪造的 ZIP 条目头触发过大分配。
-const MAX_PREALLOC: u64 = 1 << 20;
+/// 认不出的词表只看开头这么多，用来说明是格式不对还是与模型不配套。
+const TAGS_SAMPLE: u64 = 1 << 20;
+
+/// 包里词表的 SHA-256 与内容。先边解压边算哈希，是 `candidates` 之一的固定词表才整份读进内存；
+/// 其他词表装不了，只核对开头的格式，返回的内容不完整。
+fn read_tags(
+    zip: &mut zip::ZipArchive<fs::File>,
+    index: usize,
+    candidates: &[&ModelSpec],
+) -> Result<(String, Vec<u8>), ImportError> {
+    let entry = zip.by_index(index).map_err(unreadable)?;
+    let size = entry.size();
+    let sha = copy_hashing(&mut AtMost::new(entry, size), &mut io::sink()).map_err(|e| match e
+        .kind()
+    {
+        // 解压出来比目录记下的多，或与 CRC 不符。
+        io::ErrorKind::InvalidData => ImportError::TagsInvalid { file: TAGS_FILE },
+        _ => unreadable(e),
+    })?;
+    let known = candidates.iter().any(|s| s.tags_sha256 == sha);
+    let wanted = if known { size } else { TAGS_SAMPLE };
+    let mut bytes = buffer(size);
+    zip.by_index(index)
+        .map_err(unreadable)?
+        .take(wanted)
+        .read_to_end(&mut bytes)
+        .map_err(unreadable)?;
+    if (bytes.len() as u64) < size {
+        // 最后一行可能只读到一半。
+        let whole = bytes
+            .iter()
+            .rposition(|b| *b == b'\n')
+            .map_or(0, |at| at + 1);
+        bytes.truncate(whole);
+    }
+    check_tags_csv(&bytes)?;
+    Ok((sha, bytes))
+}
 
 /// 读包里的条目失败：zip 的错误或读文件的错误。
 fn unreadable(e: impl std::error::Error + Send + Sync + 'static) -> ImportError {

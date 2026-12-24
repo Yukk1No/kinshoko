@@ -40,6 +40,16 @@ const MANIFEST_LIMIT: u64 = 1 << 30;
 /// 每个条目在包里大约多占的字节（本地头、目录项、ZIP64 字段与名字）。
 const ENTRY_OVERHEAD: u64 = 256;
 
+/// 恢复时读快照文件 `rel` 的上限。数据库快照按记下的大小流式写出，没有上限；清单另外核对。
+fn restore_limit(rel: &str) -> Option<u64> {
+    let file = rel.strip_prefix("groups/")?;
+    Some(if file.contains('/') {
+        restoring::GROUP_FILE_LIMIT
+    } else {
+        SMALL_LIMIT
+    })
+}
+
 /// 恢复时按上限 `limit` 读回的条目 `name`：超过时导出失败，不发布读不回的包。
 fn check_readable(name: &str, size: u64, limit: u64) -> Result<(), BackupError> {
     if size <= limit {
@@ -173,14 +183,16 @@ pub fn export_backup_package(
     if let Some(settings) = export.settings {
         check_readable(SETTINGS_ENTRY, settings.len() as u64, SMALL_LIMIT)?;
     }
+    for (rel, size) in &snapshot_files {
+        if let Some(limit) = restore_limit(rel) {
+            check_readable(rel, *size, limit)?;
+        }
+    }
     let mut writer = PackageWriter::create(out)?;
     for (rel, size) in &snapshot_files {
         let name = format!("{SNAPSHOT_DIR}/{rel}");
         let path = work.0.join(rel);
         if rel.ends_with(".json") {
-            if rel.starts_with("groups/") {
-                check_readable(rel, *size, SMALL_LIMIT)?;
-            }
             writer.add_deflated(&name, &fs::read(&path)?)?;
             tick(*size)?;
         } else {
@@ -516,8 +528,13 @@ impl SnapshotSource for BackupPackage {
         let target = scratch.join(&rel);
         fs::create_dir_all(target.parent().expect("数据库快照有上级目录"))?;
         let name = snapshot_entry(&rel.to_string_lossy().replace('\\', "/"))?;
-        let limit = lib.database_limit()?;
-        self.reader.copy_to(&name, &target, limit)?;
+        let stored = self
+            .reader
+            .size(&name)
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+        lib.copy_database(stored, |size| {
+            self.reader.copy_to(&name, &target, size).map(|_| ())
+        })?;
         Ok(target)
     }
 
@@ -536,5 +553,30 @@ impl SnapshotSource for BackupPackage {
         self.reader
             .copy_to(&original_entry(&file.sha256), target, file.size)
             .map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exports_check_the_limits_a_restore_reads_with() {
+        for (rel, limit) in [
+            ("groups/a.json", Some(SMALL_LIMIT)),
+            (
+                "groups/a.captures/截图.png",
+                Some(restoring::GROUP_FILE_LIMIT),
+            ),
+            ("libraries/a/library.sqlite", None),
+            ("manifest.json", None),
+        ] {
+            assert_eq!(restore_limit(rel), limit, "{rel}");
+        }
+        assert!(check_readable("a", SMALL_LIMIT, SMALL_LIMIT).is_ok());
+        assert!(matches!(
+            check_readable("a", SMALL_LIMIT + 1, SMALL_LIMIT),
+            Err(BackupError::TargetWrite(_))
+        ));
     }
 }

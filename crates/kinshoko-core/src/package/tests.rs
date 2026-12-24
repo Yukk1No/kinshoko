@@ -296,3 +296,46 @@ fn copy_to_removes_target_file_on_overflow() {
     assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
     assert!(!target.exists(), "overflowed target file must be removed");
 }
+
+/// 记下读了多少字节的来源。
+struct Counted<R> {
+    inner: R,
+    read: u64,
+}
+
+impl<R: std::io::Read> std::io::Read for Counted<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.read += n as u64;
+        Ok(n)
+    }
+}
+
+#[test]
+fn reading_stops_one_byte_past_the_limit() {
+    use std::io::Read;
+    for (size, limit, ok) in [
+        (0, 0, true),
+        (4095, 4096, true),
+        (4096, 4096, true),
+        (4097, 4096, false),
+        (1, 0, false),
+        (u64::MAX, 100_000, false),
+        (4096, u64::MAX, true),
+    ] {
+        let mut source = Counted {
+            inner: std::io::repeat(7).take(size),
+            read: 0,
+        };
+        let mut out = Vec::new();
+        let result = std::io::copy(&mut AtMost::new(&mut source, limit), &mut out);
+        if ok {
+            assert_eq!(result.unwrap(), size);
+            assert_eq!(out.len() as u64, size);
+        } else {
+            assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidData);
+            assert_eq!(out.len() as u64, limit, "多出来的不写出");
+            assert_eq!(source.read, limit + 1, "{size} 字节的来源不再往下读");
+        }
+    }
+}

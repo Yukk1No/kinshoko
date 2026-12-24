@@ -6,7 +6,7 @@ use super::*;
 use crate::library::{OriginalCheckProblem, TableCheckProblem};
 
 /// 单个参考组文件或组内截图的上限，挡住清单之外的超大条目。
-const GROUP_FILE_LIMIT: u64 = 1 << 30;
+pub(super) const GROUP_FILE_LIMIT: u64 = 1 << 30;
 
 /// 清单列出的原图在来源里都在；缺了就在写入前拒绝，说出缺的是哪张。内容坏了由写出后的哈希核对。
 fn check_originals(source: &dyn SnapshotSource, manifest: &Manifest) -> Result<(), BackupError> {

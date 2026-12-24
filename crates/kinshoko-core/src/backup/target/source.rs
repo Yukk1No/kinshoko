@@ -124,9 +124,6 @@ impl BackupTarget {
     }
 }
 
-/// 单个数据库快照的最大允许解压字节数（同时作为缺少 `databaseSize` 的旧版 v1 清单回退上限）。
-pub(super) const DATABASE_LIMIT: u64 = 1 << 30;
-
 impl ManifestLibrary {
     /// 数据库快照在快照目录里的相对位置。
     pub(super) fn database_path(&self) -> PathBuf {
@@ -135,13 +132,25 @@ impl ManifestLibrary {
             .join(&self.database_key)
     }
 
-    /// 恢复时允许解压的数据库快照字节数上限。
-    pub(super) fn database_limit(&self) -> std::io::Result<u64> {
-        match self.database_size {
-            Some(size) if size > DATABASE_LIMIT => Err(too_large()),
-            Some(size) => Ok(size),
-            None => Ok(DATABASE_LIMIT),
-        }
+    /// 从 ZIP 写出数据库快照，`stored` 是目录记下的字节数，`copy` 最多写出给它的字节数。清单也
+    /// 记了大小时两者要一致，否则不开始写；内容比记下的多、或与 CRC 不符时说出是哪个图库。
+    pub(super) fn copy_database(
+        &self,
+        stored: u64,
+        copy: impl FnOnce(u64) -> std::io::Result<()>,
+    ) -> Result<(), BackupError> {
+        let result = if self.database_size.is_some_and(|size| size != stored) {
+            Err(too_large())
+        } else {
+            copy(stored)
+        };
+        result.map_err(|error| match error.kind() {
+            std::io::ErrorKind::InvalidData => RestoreProblem::LibraryMismatch {
+                name: self.name.clone(),
+            }
+            .into(),
+            _ => error.into(),
+        })
     }
 }
 

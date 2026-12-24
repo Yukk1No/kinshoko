@@ -143,7 +143,7 @@ struct ManifestLibrary {
     #[serde(default = "legacy_database_key")]
     database_key: PathBuf,
     database_sha256: String,
-    /// 数据库快照的字节数；早期 v1 清单没有这个字段，恢复时退回默认上限。
+    /// 数据库快照的字节数；早期的清单没有记，从 ZIP 恢复时以目录记下的为准。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     database_size: Option<u64>,
     originals: Vec<OriginalFile>,

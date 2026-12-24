@@ -131,14 +131,10 @@ impl PackageReader {
         let index = self.index(name)?;
         let mut archive = self.lock();
         let entry = archive.by_index(index).map_err(zip_error)?;
-        let written = io::copy(&mut entry.take(limit.saturating_add(1)), out)?;
-        if written > limit {
-            return Err(too_large());
-        }
-        Ok(written)
+        io::copy(&mut AtMost::new(entry, limit), out)
     }
 
-    /// 把条目写成文件 `target`，最多 `limit` 字节。
+    /// 把条目写成文件 `target`，最多 `limit` 字节；出错时删掉写了一半的文件。
     pub fn copy_to(&self, name: &str, target: &Path, limit: u64) -> io::Result<u64> {
         let mut out = fs::File::create(target)?;
         let result = self
@@ -152,19 +148,52 @@ impl PackageReader {
     }
 }
 
-/// 单次读取预分配的上限，避免伪造的 ZIP 条目头触发过大分配。
+/// 按记下的大小预留内存时最多先留这么多：大小可能是假的，真有这么多内容时照常增长。
 const MAX_PREALLOC: u64 = 1 << 20;
+
+/// 准备读入 `size` 字节的缓冲区。
+pub(crate) fn buffer(size: u64) -> Vec<u8> {
+    Vec::with_capacity(size.min(MAX_PREALLOC) as usize)
+}
+
+/// 最多读出 `limit` 字节。来源还有更多时，下一次读取是 [`io::ErrorKind::InvalidData`]，不再往下
+/// 解压；来源正好或提前结束时照常结束。读 ZIP 条目都经过它：目录里的大小可能与内容不符。
+pub(crate) struct AtMost<R> {
+    inner: R,
+    left: u64,
+}
+
+impl<R: Read> AtMost<R> {
+    pub(crate) fn new(inner: R, limit: u64) -> AtMost<R> {
+        AtMost { inner, left: limit }
+    }
+}
+
+impl<R: Read> Read for AtMost<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        if self.left == 0 {
+            return match self.inner.read(&mut [0])? {
+                0 => Ok(0),
+                _ => Err(too_large()),
+            };
+        }
+        let most = usize::try_from(self.left).map_or(buf.len(), |left| left.min(buf.len()));
+        let n = self.inner.read(&mut buf[..most])?;
+        self.left -= n as u64;
+        Ok(n)
+    }
+}
 
 fn read_index(archive: &mut Archive, index: usize, limit: u64) -> io::Result<Vec<u8>> {
     let entry = archive.by_index(index).map_err(zip_error)?;
     if entry.size() > limit {
         return Err(too_large());
     }
-    let mut out = Vec::with_capacity(entry.size().min(MAX_PREALLOC) as usize);
-    entry.take(limit.saturating_add(1)).read_to_end(&mut out)?;
-    if out.len() as u64 > limit {
-        return Err(too_large());
-    }
+    let mut out = buffer(entry.size());
+    AtMost::new(entry, limit).read_to_end(&mut out)?;
     Ok(out)
 }
 
