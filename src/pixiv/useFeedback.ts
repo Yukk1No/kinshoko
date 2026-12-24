@@ -5,6 +5,7 @@ import type { PixivWork } from "../bindings/PixivWork";
 import { errorText } from "../ipc";
 import { subscriptionSetBookmark, subscriptionSetFollow } from "../ipc/pixivBrowse";
 import { useOptionalToast } from "../ui/Toast";
+import { BookmarkMemory } from "../subscriptions/bookmarkMemory";
 import type { Subscriptions } from "./useSubscriptions";
 
 /** 单件写 pixiv 的选项。批量处理自己汇总失败时用 `quiet`，免得几件失败叠几条轻提示。 */
@@ -39,6 +40,9 @@ function restore(map: ReadonlyMap<string, boolean>, key: string, before: boolean
 export function useFeedback(subs: Subscriptions | null = null, expired = false) {
   const { t } = useTranslation("subscriptions");
   const toast = useOptionalToast();
+  // 改成了的收藏也记进会话记忆，图库的详情面板据此显示心形。
+  const memory = useContext(BookmarkMemory);
+  const remember = memory?.remember;
   const [bookmarks, setBookmarks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [follows, setFollows] = useState<ReadonlyMap<string, boolean>>(new Map());
   /** 读回来的作品里带着的关注状态，画师页顶上的“关注”用它。 */
@@ -96,11 +100,15 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
     [follows, known],
   );
 
-  /** 在我的收藏里读到的作品是公开还是非公开收藏的：撤销取消收藏时按原样收回去。 */
-  const visibility = useRef(new Map<string, boolean>());
-  const learnVisibility = useCallback((works: PixivWork[], isPrivate: boolean) => {
-    for (const work of works) visibility.current.set(work.id, isPrivate);
-  }, []);
+  /** 在我的收藏里读到的、在这里收藏的作品是公开还是非公开：撤销取消收藏时按原样收回去。图库的详情面板共用一份。 */
+  const ownVisibility = useRef(new Map<string, boolean>());
+  const visibility = memory?.visibility ?? ownVisibility;
+  const learnVisibility = useCallback(
+    (works: PixivWork[], isPrivate: boolean) => {
+      for (const work of works) visibility.current.set(work.id, isPrivate);
+    },
+    [visibility],
+  );
   /**
    * pixiv 收藏或取消收藏。R-18 作品收成非公开（#461）。写完才回，失败不抛出，只说明；写成时为真。
    * 正在写时再点不算，也为假。
@@ -115,13 +123,12 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
       if (!begin(key)) return false;
       const before = bookmarks.get(work.id);
       setBookmarks((map) => new Map(map).set(work.id, on));
+      const isPrivate = options.private ?? (work.explicit || (on && visibility.current.get(work.id) === true));
       try {
-        await subscriptionSetBookmark(
-          work.id,
-          on,
-          options.private ?? (work.explicit || (on && visibility.current.get(work.id) === true)),
-        );
+        await subscriptionSetBookmark(work.id, on, isPrivate);
+        if (on) visibility.current.set(work.id, isPrivate);
         lastChange.current.set(work.id, ++sequence.current);
+        remember?.(work, on);
         return true;
       } catch (error) {
         setBookmarks((map) => restore(map, work.id, before));
@@ -133,7 +140,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
         end(key);
       }
     },
-    [t, begin, end, bookmarks, toast, expired],
+    [t, begin, end, bookmarks, toast, expired, remember, visibility],
   );
 
   /** 轻提示上的“订阅”晚些才点：用那时的订阅名单。 */
@@ -177,21 +184,28 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
   setBookmarkRef.current = setBookmark;
   /**
    * 取消 pixiv 收藏（卡片上点实心心形、右键菜单与详情面板）：不先确认，做完给带“撤销”的轻提示；收进图库的图不动。
-   * 撤销时按那时最新的状态重新收藏。
+   * 撤销时按那时最新的状态重新收藏。`unknownAsPrivate`：不知道原来是公开还是非公开时，撤销收成非公开并说明，
+   * 不把原来非公开的收藏变成公开。
    */
   const unbookmark = useCallback(
-    async (work: PixivWork) => {
+    async (work: PixivWork, { unknownAsPrivate = false } = {}) => {
       if (!(await setBookmark(work, false))) return false;
+      const undo = async () => {
+        const was = visibility.current.get(work.id);
+        const guessed = was === undefined && unknownAsPrivate;
+        const done = await setBookmarkRef.current(work, true, { private: guessed ? true : was });
+        if (done && guessed) toast?.show({ title: t("browse.restoredPrivate"), tone: "success" });
+      };
       toast?.show({
         title: t("browse.unbookmarked"),
         action: {
           kind: "undo",
-          onClick: () => void setBookmarkRef.current(work, true, { private: visibility.current.get(work.id) }),
+          onClick: () => void undo(),
         },
       });
       return true;
     },
-    [setBookmark, t, toast],
+    [setBookmark, t, toast, visibility],
   );
 
   const bookmarkPending = useCallback((workId: string) => pending.has(`w:${workId}`), [pending]);

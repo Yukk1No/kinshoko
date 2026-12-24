@@ -420,6 +420,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
         safe={lensSafe}
         generation={safeToggles}
         leaving={swap.subscriptionsLeaving}
+        onOpenSettings={() => openSettings("subscriptions")}
       >
         <LibraryMaintenance ready={splashGone && opened} onChanged={changed}>
           {shell}
