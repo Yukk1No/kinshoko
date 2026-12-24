@@ -66,7 +66,7 @@ async function noticed(options: { check?: () => Promise<UpdateStatus>; early?: b
     installed,
     attempts: gate.attempts,
     changeChannel,
-    failInstall: () => act(async () => failInstall({ code: "updateInstallFailed" })),
+    failInstall: (code = "updateInstallFailed") => act(async () => failInstall({ code })),
     find: (version: string) => {
       status = available(version);
     },
@@ -74,6 +74,16 @@ async function noticed(options: { check?: () => Promise<UpdateStatus>; early?: b
       read = next;
     },
     openSettings,
+    /** 在真实的设置页里点“检查更新”，等检查结束后关掉设置。 */
+    recheck: async () => {
+      openSettings();
+      const checks = fake.calls("check_update").length;
+      const button = await screen.findByRole("button", { name: "检查更新" });
+      fireEvent.click(button);
+      await waitFor(() => expect(fake.calls("check_update")).toHaveLength(checks + 1));
+      await waitFor(() => expect(button.hasAttribute("disabled")).toBe(false));
+      view.rerender(<UpdateNotice />);
+    },
     /** 在真实的设置页里换到测试版，等开始重新检查。 */
     switchInSettings: async () => {
       openSettings();
@@ -169,8 +179,86 @@ describe("监听正常", () => {
   });
 });
 
+const CHECK_FAILED: UpdateStatus = { state: "failed", message: { code: "updateCheckFailed" } };
+
+describe("监听正常，安装途中在设置里重新检查，随后安装失败", () => {
+  it.each([
+    {
+      found: "新版本",
+      result: available(NEW),
+      code: "updateInstallFailed",
+      reason: "下载或安装更新失败，请稍后重试。",
+    },
+    {
+      found: "新版本",
+      result: available(NEW),
+      code: "updateSignatureInvalid",
+      reason: "更新包没有通过验证，没有安装。请重新下载或手动更新。",
+    },
+    {
+      found: "检查失败",
+      result: CHECK_FAILED,
+      code: "updateInstallFailed",
+      reason: "下载或安装更新失败，请稍后重试。",
+    },
+    {
+      found: "检查失败",
+      result: CHECK_FAILED,
+      code: "updateSignatureInvalid",
+      reason: "更新包没有通过验证，没有安装。请重新下载或手动更新。",
+    },
+  ])("$found、$code：失败原因留着，不能重试旧版本，关掉后才通知新版本", async ({ result, code, reason }) => {
+    const app = await noticed({ healthy: true, check: async () => result });
+    press("安装并重启");
+    await toast().findByText(`正在更新到 ${OLD}`);
+    await app.recheck();
+    // 已领走的安装不受重新检查影响，进度留着。
+    expect(toast().getByText(`正在更新到 ${OLD}`)).toBeTruthy();
+
+    await app.failInstall(code);
+    expect(await toast().findByText(reason)).toBeTruthy();
+    await gone(/正在更新到/);
+    expect(toast().getByText("更新失败")).toBeTruthy();
+    expect(toast().queryByRole("button", { name: "重试" })).toBeNull();
+    expect(toast().queryByText(/可以更新/)).toBeNull();
+
+    fireEvent.click(toast().getByRole("button", { name: "知道了", hidden: true }));
+    await gone(reason);
+    if (result.state !== "available") return expect(toast().queryByText(/可以更新/)).toBeNull();
+    expect(await toast().findByText(`Kinshoko ${NEW} 可以更新`)).toBeTruthy();
+    press("安装并重启");
+    await waitFor(() => expect(app.installed).toEqual([OLD, NEW]));
+  });
+
+  it("失败后才查到新版本：原因留着，“重试”撤掉；又查到原来的版本，“重试”回来", async () => {
+    const results = [available(NEW), available(OLD)];
+    const app = await noticed({ healthy: true, check: async () => results.shift()! });
+    press("安装并重启");
+    await toast().findByText(`正在更新到 ${OLD}`);
+    await app.failInstall();
+    await toast().findByRole("button", { name: "重试" });
+    await app.recheck();
+    await waitFor(() => expect(toast().queryByRole("button", { name: "重试" })).toBeNull());
+    expect(toast().getByText("下载或安装更新失败，请稍后重试。")).toBeTruthy();
+    await app.recheck();
+    fireEvent.click(await toast().findByRole("button", { name: "重试" }));
+    await waitFor(() => expect(app.installed).toEqual([OLD, OLD]));
+  });
+});
+
+it("设置页点安装时版本已换：拒绝后显示新版本，不留下过期的错误", async () => {
+  const app = await noticed({ healthy: true });
+  app.openSettings();
+  const settings = await screen.findByText(`可以更新到 ${OLD}`);
+  app.find(NEW);
+  fireEvent.click(within(settings.closest("section")!).getAllByRole("button", { name: "安装并重启" }).at(-1)!);
+  expect(await screen.findByText(`可以更新到 ${NEW}`)).toBeTruthy();
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(app.installed).toEqual([]);
+});
+
 describe("界面没得知目标已换", () => {
-  // 例如恢复程序设置换了通道，两路通知都没收到，后端又查到了别的版本。
+  // 直接把假后端能装的版本换掉，界面收不到任何通知。只模拟“目标已换”这个结果，不模拟它是怎么换的。
   it.each(["安装并重启", "重试"])("点旧版本的“%s”：后端拒绝，不装别的版本，通知改成现在能装的版本", async (action) => {
     const app = await noticed();
     if (action === "重试") {
