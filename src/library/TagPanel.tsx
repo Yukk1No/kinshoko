@@ -1,5 +1,4 @@
 import { InspectorTags } from "../shell/InspectorDetails";
-import { ArtistButton, besideArtist } from "../subscriptions/artistJump";
 import { use, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TagEdit } from "../bindings/TagEdit";
@@ -15,23 +14,23 @@ import { LIMIT, useCandidateState } from "../search/useCandidates";
 import { useUiLang } from "../i18n";
 import { tagOption } from "../search/tagOptions";
 import { Combobox, type ComboboxOption } from "../ui/Combobox";
-import { TagChip } from "../tags/TagChip";
+import { chipBand, TagChip } from "../tags/TagChip";
 import { UntranslatedRename } from "../tags/UntranslatedRename";
 import { useTagDisplay } from "../tags/TagDisplayContext";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
-import { AtSign, Ban, Check, Plus, Sparkles, Undo2 } from "kubai-icons-react/line";
+import { AtSign, Ban, Check, ChevronDown, Plus, Sparkles, Undo2 } from "kubai-icons-react/line";
 import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
 import { PartialTags, SharedTags } from "./SharedTags";
 import { AliasEditor } from "./TagAliasEditor";
 import { decisionOf, groupByStanding, NAMESPACES, ordered, parseTyped } from "./tagPanelInput";
+import { foldLevels, useTagFold } from "./tagFold";
 import { tagFind, TagSearchContext } from "./tagSearch";
 
 export { AliasEditor } from "./TagAliasEditor";
 export { parseTyped } from "./tagPanelInput";
 
 type Props = {
-  workId?: string;
   libraryId: string;
   /** 选中的参考图；只有一张时列出它的标签。 */
   ids: string[];
@@ -47,7 +46,9 @@ type Props = {
   tallies?: SelectionTag[];
   /** 选中几张时写入成功后调用：张数要重新读。 */
   onEdited?: () => void;
-  /** 排在作者、角色、作品之后、一般标签之前的内容（钉住与加入参考组）。 */
+  /** 只选一张时标题行尾的按钮（钉住与加入参考组）。 */
+  actions?: ReactNode;
+  /** 排在作者、角色、作品之后、一般标签之前的内容（尺寸与色卡）。 */
   children?: ReactNode;
 };
 
@@ -64,7 +65,6 @@ const byId = (tag: TagLabel): TagRef => ({ kind: "id", id: tag.id });
  * 人工标签决定优先于来源事实，重新打标或重新迁入不会覆盖。
  */
 export function TagPanel({
-  workId,
   libraryId,
   ids,
   frozen,
@@ -74,6 +74,7 @@ export function TagPanel({
   title,
   tallies,
   onEdited,
+  actions,
   children,
 }: Props) {
   const { t } = useTranslation("tags");
@@ -84,6 +85,9 @@ export function TagPanel({
   const [namespace, setNamespace] = useState<TagNamespace>("general");
   const [text, setText] = useState("");
   const [refresh, setRefresh] = useState(0);
+  // 展开后换图也保持展开：连着核对标签时不用每张点一次。
+  const [unfolded, setUnfolded] = useState(false);
+  const foldBox = useRef<HTMLDivElement>(null);
   const display = useTagDisplay();
   const tagSearch = use(TagSearchContext);
   const identityKey = JSON.stringify([libraryId, frozen?.revision ?? ids, safe, generation]);
@@ -354,17 +358,46 @@ export function TagPanel({
   };
   // 作者、角色、作品排在上面，一般标签留在标签区。
   const all = tags?.tags ?? [];
-  const beside = besideArtist(tags, workId);
-  const action = single && workId && !stale && (tags || failed) && (
-    <ArtistButton libraryId={libraryId} imageId={single} expectedWorkId={workId} />
-  );
   const general = all.filter((entry) => entry.tag.namespace === "general");
   const primary = PRIMARY.map((value) => ({
     namespace: value,
     tags: ordered(all.filter((entry) => entry.tag.namespace === value)),
   })).filter((row) => row.tags.length > 0);
   const grouped = display.style === "grouped";
-  return (
+  const groups = groupByStanding(general);
+  const last = groups.at(-1);
+  // 地方不够时整档收起低可信、中可信的标签；分档按画师在设置里定的界线。
+  const inBand = (band: string) => general.filter((entry) => chipBand(entry.origins, display) === band).length;
+  const [low, mid] = single ? [inBand("low"), inBand("mid")] : [0, 0];
+  const excluded = single ? (tags?.rejected.length ?? 0) : 0;
+  const levels = foldLevels({ low, mid, excluded });
+  const fold = useTagFold(foldBox, levels, tags);
+  const open = unfolded && fold > 0;
+  // 有得收就一直在页面里，全部放出时藏着：量各档高度时才算得进它自己占的地方。只剩已排除的标签时不在列表里。
+  const Slot = general.length > 0 ? "li" : "div";
+  const more = levels.length > 1 && (
+    <Slot key="more" className="insp-more-slot" hidden={fold === 0}>
+      <button
+        type="button"
+        className="insp-more"
+        aria-expanded={open}
+        onClick={() => setUnfolded(!open)}
+        data-kubai-trigger
+      >
+        <span className="k-label">
+          {open
+            ? t("panel.fold.less")
+            : fold === 2
+              ? t("panel.fold.midLow", { count: low + mid })
+              : low > 0
+                ? t("panel.fold.low", { count: low })
+                : t("panel.fold.excluded", { count: excluded })}
+        </span>
+        <ChevronDown size={12} aria-hidden="true" trigger="none" strokeWidth={2} />
+      </button>
+    </Slot>
+  );
+  const heading = (
     <>
       {title && (tags || failed) && !all.some((entry) => entry.tag.namespace === "artist") && (
         <h2 className="insp-file-name">{title}</h2>
@@ -383,13 +416,23 @@ export function TagPanel({
                 >
                   {row.tags.map((entry) => chip(entry, grouped, true))}
                 </ul>
-                {row.namespace === "artist" && beside && action}
               </dd>
             </div>
           ))}
         </dl>
       )}
-      {!beside && action}
+    </>
+  );
+  return (
+    <>
+      {single ? (
+        <header className="insp-name">
+          <div>{heading}</div>
+          {actions}
+        </header>
+      ) : (
+        heading
+      )}
       {children}
       {/* aria-busy：这张图的标签还没读到，或还留着上一张的（src/perf/inspector.ts 靠它判断面板显示完了）。 */}
       <InspectorTags busy={single !== null && (tags === null || stale)} quietTitle={single !== null || !!tallies}>
@@ -402,9 +445,9 @@ export function TagPanel({
           />
         )}
         {tags && (
-          <>
+          <div ref={foldBox} className="insp-fold" data-fold={fold} data-open={open || undefined}>
             {grouped && general.length > 0
-              ? groupByStanding(general).map((group) => (
+              ? groups.map((group) => (
                   <div key={group.kind} className="k-tag-group">
                     <p className="k-tags-sub">
                       {group.kind === "model" && (
@@ -419,6 +462,7 @@ export function TagPanel({
                       inert={stale}
                     >
                       {group.tags.map((entry) => chip(entry, group.kind === "model"))}
+                      {group === last && more}
                     </ul>
                   </div>
                 ))
@@ -427,10 +471,12 @@ export function TagPanel({
                   <ul className="tag-list k-tag-chips" aria-label={t("panel.active")} aria-busy={stale} inert={stale}>
                     {all.length === 0 && <EmptyState as="li" size="list" title={t("panel.empty")} />}
                     {ordered(general).map((entry) => chip(entry, false))}
+                    {general.length > 0 && more}
                   </ul>
                 )}
+            {general.length === 0 && more}
             {tags.rejected.length > 0 && (
-              <>
+              <div className="insp-excluded">
                 <p className="k-tags-sub">{t("panel.excluded")}</p>
                 <ul
                   className="tag-list tag-list-rejected k-tag-chips"
@@ -468,9 +514,9 @@ export function TagPanel({
                     );
                   })}
                 </ul>
-              </>
+              </div>
             )}
-          </>
+          </div>
         )}
         <div className="tag-add k-tag-add">
           <Combobox

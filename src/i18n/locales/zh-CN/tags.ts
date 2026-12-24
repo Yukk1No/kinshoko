@@ -40,6 +40,13 @@ export default {
     empty: "还没有标签",
     /** 画师排除的标签：小标题与列表的读屏名。“改回自动”清除画师的决定（`clearLabel`、`revert`）。 */
     excluded: "已排除",
+    /** 地方不够时收起的标签，末尾一枚胶囊写有几个。 */
+    fold: {
+      low_other: "+ {{count, number}} 个低可信标签",
+      midLow_other: "+ {{count, number}} 个中低可信标签",
+      excluded_other: "+ {{count, number}} 个已排除标签",
+      less: "收起",
+    },
     create: "新建“{{name}}”",
     unifiedAs: "对应到：{{name}}",
     clearLabel: "把“{{name}}”改回自动",
