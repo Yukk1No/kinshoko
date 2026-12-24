@@ -6,6 +6,7 @@ import { Viewer } from "../viewer/Viewer";
 import { ViewerLayer } from "../viewer/ViewerLayer";
 import type { LocateTile } from "../viewer/tileAnchor";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
+import { ViewerRecovery } from "../viewer/ViewerRecovery";
 
 /**
  * 同一工作区浏览所有已登记资料库。没有“窗口打开的资料库”（ADR-0008）：资料库只来自卡片、浏览范围
@@ -62,9 +63,8 @@ export function LibraryViewer({
       {(card) => (
         <ErrorBoundary
           surface="library-viewer"
-          variant="viewer"
           resetKey={`${card.libraryId}:${card.imageId ?? card.id}:${reloadKey}`}
-          onClose={() => setViewing(null)}
+          fallback={({ retry }) => <ViewerRecovery retry={retry} onClose={() => setViewing(null)} />}
         >
           <Viewer
             libraryId={card.libraryId}

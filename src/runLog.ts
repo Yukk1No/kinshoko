@@ -5,7 +5,16 @@ import { CommandFailure } from "./ipc/commandError";
 const LIMIT = 100;
 const MAX_RENDER_ERROR_LEN = 240;
 
-let renderErrorCount = 0;
+let errorCount = 0;
+/** 记过的渲染错误。重试、换页会让同一个错误反复出现，只记第一次。 */
+const renderErrors = new Set<string>();
+
+/** 没接住的错误与渲染错误共用一个上限。 */
+function sendError(message: string): void {
+  if (++errorCount > LIMIT) return;
+  // 忽略失败：写日志本身失败时没有别处可记。
+  void invoke("log_frontend", { level: "error", message }).catch(() => {});
+}
 
 function describe(reason: unknown): string {
   return reason instanceof Error ? reason.message : String(reason);
@@ -28,19 +37,18 @@ function sanitizeRenderMessage(reason: unknown): string {
   return scrubbed.length > MAX_RENDER_ERROR_LEN ? `${scrubbed.slice(0, MAX_RENDER_ERROR_LEN)}...` : scrubbed;
 }
 
-/**
- * 错误边界接住的渲染错误：只记区域名与脱敏后的单行说明，共享每次加载的 `LIMIT` 上限。
- */
+/** 错误边界接住的渲染错误：记区域名与脱敏后的单行说明，同一区域的同一个错误只记一次。 */
 export function logRenderError(surface: string, error: unknown): void {
-  if (++renderErrorCount > LIMIT) return;
   const message = `render:${surface}: ${sanitizeRenderMessage(error)}`;
-  // 忽略失败：写日志本身失败时没有别处可记。
-  void invoke("log_frontend", { level: "error", message }).catch(() => {});
+  if (renderErrors.has(message)) return;
+  renderErrors.add(message);
+  sendError(message);
 }
 
-/** 仅用于测试重置渲染错误计数。 */
-export function resetRenderErrorLogCountForTest(): void {
-  renderErrorCount = 0;
+/** 测试用：回到页面刚加载时。 */
+export function resetErrorLogForTest(): void {
+  errorCount = 0;
+  renderErrors.clear();
 }
 
 /**
@@ -58,14 +66,9 @@ export function logFailure(what: string, reason: unknown): void {
  * 不带调用栈（栈里的位置会被当成路径去掉）。返回撤销函数。
  */
 export function recordUncaughtErrors(target: Window): () => void {
-  let count = 0;
-  const send = (message: string) => {
-    if (++count > LIMIT) return;
-    // 忽略失败：写日志本身失败时没有别处可记。
-    void invoke("log_frontend", { level: "error", message }).catch(() => {});
-  };
-  const onError = (event: ErrorEvent) => send(event.message || describe(event.error));
-  const onRejection = (event: PromiseRejectionEvent) => send(`Unhandled promise rejection: ${describe(event.reason)}`);
+  const onError = (event: ErrorEvent) => sendError(event.message || describe(event.error));
+  const onRejection = (event: PromiseRejectionEvent) =>
+    sendError(`Unhandled promise rejection: ${describe(event.reason)}`);
   target.addEventListener("error", onError);
   target.addEventListener("unhandledrejection", onRejection);
   return () => {

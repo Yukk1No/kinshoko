@@ -49,7 +49,9 @@ import { DEFAULT_TAG_DISPLAY } from "./tags/tagConfidence";
 import { TagDisplayContext } from "./tags/TagDisplayContext";
 import { OpenTagNameSettings } from "./tags/TagNameSettings";
 
-import { LibraryWorkspace } from "./workspace/LibraryWorkspace";
+import { RecoverableWorkspace } from "./workspace/RecoverableWorkspace";
+import { RecoveryPage } from "./shell/RecoveryPage";
+import { RecoveryDialog } from "./ui/Recovery";
 import { markStartup } from "./startupTiming";
 import { releaseStartup, startupLibraryOpened } from "./startupGate";
 import { logFailure } from "./runLog";
@@ -294,48 +296,46 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
               <div className="app-column">
                 <SafeIntentContext value={safeToggles}>
                   {opened && (
-                    <ErrorBoundary
-                      surface="library-workspace"
-                      variant="panel"
+                    <RecoverableWorkspace
                       resetKey={`${opened}:${empty}:${librarySection.current}`}
-                    >
-                      <LibraryWorkspace
-                        key="workspace"
-                        captureRequest={captureRequest}
-                        onCaptureRequestHandled={collectionHandled}
-                        onOpenReference={showCollectedCapture}
-                        referenceRequest={referenceRequest}
-                        cardRequest={cardRequest}
-                        section={empty ? "browse" : librarySection.current}
-                        returnActive={section !== "subscriptions"}
-                        swapUnder={swap.under}
-                        onPaneOpen={setPaneOpen}
-                        onOpenBrowse={openBrowse}
-                        libraryControls={libraryControls}
-                        hidden={empty || (subscriptions.page !== null && swap.phase !== "in")}
-                        safe={lensSafe}
-                        safeModeScope={safeModeScope}
-                        onSafeChanged={acceptSafe}
-                        showApproxSource={showApproxSource}
-                        keepSelectionOnSafe={keepSelectionOnSafe}
-                        inspectorWidth={inspectorWidth}
-                        density={density}
-                        onDensity={changeDensity}
-                        onInspectorWidth={changeInspectorWidth}
-                        inspectorShown={inspectorShown}
-                        onInspectorShown={changeInspectorShown}
-                        onLibraryRemoved={() => changed(null)}
-                        onLibraryRestore={async (root) => changed(await registerLibrary(root))}
-                        unfinishedTaggingRequest={unfinishedRequest}
-                      />
-                    </ErrorBoundary>
+                      captureRequest={captureRequest}
+                      onCaptureRequestHandled={collectionHandled}
+                      onOpenReference={showCollectedCapture}
+                      referenceRequest={referenceRequest}
+                      cardRequest={cardRequest}
+                      section={empty ? "browse" : librarySection.current}
+                      returnActive={section !== "subscriptions"}
+                      swapUnder={swap.under}
+                      onPaneOpen={setPaneOpen}
+                      onOpenBrowse={openBrowse}
+                      libraryControls={libraryControls}
+                      hidden={empty || (subscriptions.page !== null && swap.phase !== "in")}
+                      safe={lensSafe}
+                      safeModeScope={safeModeScope}
+                      onSafeChanged={acceptSafe}
+                      showApproxSource={showApproxSource}
+                      keepSelectionOnSafe={keepSelectionOnSafe}
+                      inspectorWidth={inspectorWidth}
+                      density={density}
+                      onDensity={changeDensity}
+                      onInspectorWidth={changeInspectorWidth}
+                      inspectorShown={inspectorShown}
+                      onInspectorShown={changeInspectorShown}
+                      onLibraryRemoved={() => changed(null)}
+                      onLibraryRestore={async (root) => changed(await registerLibrary(root))}
+                      unfinishedTaggingRequest={unfinishedRequest}
+                    />
                   )}
                 </SafeIntentContext>
                 <OpenCollectedContext value={openCollected}>
                   <ErrorBoundary
                     surface="subscriptions"
-                    variant="panel"
                     resetKey={`${section}:${subscriptions.page !== null}`}
+                    fallback={({ retry }) =>
+                      subscriptions.page && (
+                        <RecoveryPage retry={retry} frame={{ "data-swap": swap.phase === "in" ? "in" : undefined }} />
+                      )
+                    }
                   >
                     <SubscriptionSection
                       subscriptions={subscriptions}
@@ -355,8 +355,8 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                 {empty && !subscriptions.page && (
                   <ErrorBoundary
                     surface="empty-workspace"
-                    variant="panel"
                     resetKey={`${section}:${createPage}:${hasProviders}`}
+                    fallback={({ retry }) => <RecoveryPage retry={retry} />}
                   >
                     <EmptyWorkspace
                       hasProviders={hasProviders}
@@ -376,9 +376,17 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                 {showCreate && hasProviders && (
                   <ErrorBoundary
                     surface="create-library-dialog"
-                    variant="dialog"
                     resetKey={showCreate}
-                    onClose={() => setShowCreate(false)}
+                    fallback={({ retry }) => (
+                      <RecoveryDialog
+                        open
+                        retry={retry}
+                        onClose={() => {
+                          setCreating(false);
+                          setShowCreate(false);
+                        }}
+                      />
+                    )}
                   >
                     <CreateLibraryDialog
                       opens
@@ -390,9 +398,10 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                 )}
                 <ErrorBoundary
                   surface="settings-dialog"
-                  variant="dialog"
                   resetKey={`${showSettings}:${settingsTab}`}
-                  onClose={() => setShowSettings(false)}
+                  fallback={({ retry }) => (
+                    <RecoveryDialog open={showSettings} retry={retry} onClose={() => setShowSettings(false)} />
+                  )}
                 >
                   <MainSettingsDialog
                     open={showSettings}
@@ -416,9 +425,10 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                 </ErrorBoundary>
                 <ErrorBoundary
                   surface="legacy-name-wizard"
-                  variant="dialog"
                   resetKey={nameWizard}
-                  onClose={() => setNameWizard(false)}
+                  fallback={({ retry }) => (
+                    <RecoveryDialog open={nameWizard} retry={retry} onClose={() => setNameWizard(false)} />
+                  )}
                 >
                   <LegacyNameWizard open={nameWizard} onOpenChange={setNameWizard} />
                 </ErrorBoundary>

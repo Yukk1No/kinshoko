@@ -8,7 +8,6 @@
 
 /* ui：浮层与悬停提示（ui.css）、Dock（ui-dock.css）、菜单（menu.css）与菜单行（fields.css）。 */
 @import "../ui/ui.css" layer(ui);
-@import "../ui/error-boundary.css" layer(ui);
 @import "../ui/ui-dock.css" layer(ui);
 @import "../ui/menu.css" layer(ui);
 @import "../ui/fields.css" layer(ui);

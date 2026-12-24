@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { logFailure, logRenderError, recordUncaughtErrors, resetRenderErrorLogCountForTest } from "./runLog";
+import { logFailure, logRenderError, recordUncaughtErrors, resetErrorLogForTest } from "./runLog";
 import { CommandFailure } from "./ipc/commandError";
 import { fakeBackend } from "./test/backend";
 
@@ -8,7 +8,7 @@ let stop: (() => void) | null = null;
 afterEach(() => {
   stop?.();
   stop = null;
-  resetRenderErrorLogCountForTest();
+  resetErrorLogForTest();
 });
 
 /** 记进运行日志的每一条。 */
@@ -72,6 +72,18 @@ it("渲染错误记录区域名与脱敏后的单行说明，并遵守 100 条�
   ]);
 
   for (let i = 0; i < 120; i++) logRenderError("window:main", new Error(`loop ${i}`));
+  await Promise.resolve();
+
+  expect(calls()).toHaveLength(100);
+});
+
+it("渲染错误与没接住的错误合起来最多 100 条", async () => {
+  const calls = backend();
+  stop = recordUncaughtErrors(window);
+  for (let i = 0; i < 60; i++) {
+    logRenderError("window:main", new Error(`loop ${i}`));
+    window.dispatchEvent(new ErrorEvent("error", { message: `第 ${i} 次` }));
+  }
   await Promise.resolve();
 
   expect(calls()).toHaveLength(100);

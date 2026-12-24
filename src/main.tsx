@@ -3,14 +3,17 @@
 import { mount, startWindow, view } from "./entries/bootstrap";
 import { App } from "./App";
 import { RuntimeProvider } from "./RuntimeSupport";
+import { RecoveryWindow } from "./shell/RecoveryPage";
 import { markStartup } from "./startupTiming";
 import { installDialogOrigin } from "./ui/dialogOrigin";
 import "./styles.css";
 
 startWindow();
 
+const recovery = ({ retry }: { retry: () => void }) => <RecoveryWindow retry={retry} />;
+
 if (view === "fidelity-gate") {
-  void import("./fidelity/FidelityGate").then(({ FidelityGate }) => mount(<FidelityGate />));
+  void import("./fidelity/FidelityGate").then(({ FidelityGate }) => mount(<FidelityGate />, recovery));
 } else {
   // 对话框从打开它的按钮处长出来（#448）。
   installDialogOrigin(window);
@@ -24,5 +27,6 @@ if (view === "fidelity-gate") {
     <RuntimeProvider>
       <App />
     </RuntimeProvider>,
+    recovery,
   );
 }

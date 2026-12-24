@@ -1,5 +1,5 @@
 import { errorText } from "../ipc/commandError";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { referenceCard } from "../desktop/openInKinshoko";
 import { useToast } from "../ui/Toast";
@@ -20,6 +20,8 @@ export function useCardRequest(request: WorkspaceProps["cardRequest"], open: (ca
 
 export function useReferenceRequest(
   request: WorkspaceProps["referenceRequest"],
+  /** 已经读完的那次请求，活得比图片页长：图片页出错重来时不再打开一次。 */
+  served: RefObject<WorkspaceProps["referenceRequest"]>,
   safe: boolean,
   open: (card: BrowserCard) => void,
   showLibrary: (libraryId: string) => void,
@@ -28,17 +30,20 @@ export function useReferenceRequest(
   const toast = useToast();
   // biome-ignore lint/correctness/useExhaustiveDependencies: 每个请求只读一次；safe 按请求那一刻，open 每次渲染都是新函数，换界面语言不重读
   useEffect(() => {
-    if (!request) return;
+    if (!request || served.current === request) return;
     let alive = true;
     const { libraryId, imageId, kind } = request;
     referenceCard(libraryId, imageId, safe).then(
       (card) => {
         if (!alive) return;
+        served.current = request;
         if (kind === "capture") showLibrary(libraryId);
         open(card);
       },
       (e) => {
-        if (alive) toast.error(t("openFailed", { error: errorText(e) }));
+        if (!alive) return;
+        served.current = request;
+        toast.error(t("openFailed", { error: errorText(e) }));
       },
     );
     return () => {

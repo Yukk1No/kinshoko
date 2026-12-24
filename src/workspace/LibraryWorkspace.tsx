@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useImportShortcut } from "./useImportShortcut";
 import { useInspectorFocus, WorkspaceDesk, WorkspaceWall } from "./WorkspacePanes";
-import { useWorkspaceScope } from "./useWorkspaceScope";
 import { useFolderJump } from "./useFolderJump";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
@@ -43,6 +42,7 @@ import { wallFloatBar } from "./wallFloatBar";
 import { wallRemover } from "../wall/removal";
 import { LibraryViewer } from "./LibraryViewer";
 import { WorkspaceTopbar } from "./WorkspaceTopbar";
+import type { WorkspaceView } from "./useWorkspaceView";
 import type { WorkspaceProps } from "./workspaceProps";
 
 /** 同一工作区浏览已登记资料库。可写句柄的切换不改变浏览范围（ADR-0008）。 */
@@ -73,13 +73,19 @@ export function LibraryWorkspace({
   onLibraryRemoved,
   onLibraryRestore,
   unfinishedTaggingRequest = 0,
-}: WorkspaceProps) {
+  view,
+  servedReference,
+}: WorkspaceProps & {
+  /** 正在看的范围与查找条件，由 RecoverableWorkspace 拿着。 */
+  view: WorkspaceView;
+  servedReference: Parameters<typeof useReferenceRequest>[1];
+}) {
   const { t } = useTranslation(["workspace", "viewer"]);
   const keepSelectionOnSafeRef = useRef(keepSelectionOnSafe);
   keepSelectionOnSafeRef.current = keepSelectionOnSafe;
   const toast = useToast();
   const [sources, setSources] = useState<WorkspaceCard | null>(null);
-  const { workspaceScope, setWorkspaceScope } = useWorkspaceScope();
+  const { workspaceScope, setWorkspaceScope } = view;
   const [reloadKey, setReloadKey] = useState(0);
   /** 图片墙上 Ctrl+滚轮缩放中的预览值（#111），滑条跟着走。 */
   const [zoomPreview, setZoomPreview] = useState<number | null>(null);
@@ -130,7 +136,7 @@ export function LibraryWorkspace({
   });
   const onError = useWorkspaceError(toast, invalidate);
   const blocked = useBlockedLibraries(workspaceScope, status?.libraries);
-  useReferenceRequest(referenceRequest, safe, openReference, (libraryId) => {
+  useReferenceRequest(referenceRequest, servedReference, safe, openReference, (libraryId) => {
     setWorkspaceScope({ kind: "library", libraryId, scope: { kind: "all" } });
     invalidate({ kind: "scopeChanged" });
     onOpenBrowse();
@@ -154,6 +160,7 @@ export function LibraryWorkspace({
   const vocabulary = useLibraryEvents({ toast, invalidate, safeChanged, keepSelectionOnSafeRef });
 
   const { search, changeSearch, tree, treeSafe, searching, keep } = useSearchTree({
+    state: view.searchState,
     safe,
     status,
     vocabulary,

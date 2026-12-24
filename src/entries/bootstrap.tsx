@@ -6,7 +6,7 @@ import { followInterfaceLanguage } from "../i18n";
 import { loadWindowText } from "../i18n/bundles";
 import { recordUncaughtErrors } from "../runLog";
 import { blockBrowserMenu } from "../ui/browserMenu";
-import { ErrorBoundary } from "../ui/ErrorBoundary";
+import { ErrorBoundary, type Recovery } from "../ui/ErrorBoundary";
 import { TipProvider } from "../ui/Tip";
 import { WINDOWS, type WindowView } from "./windows";
 
@@ -41,13 +41,14 @@ export function startWindow(): void {
 
 /**
  * 文案到齐后把窗口的界面渲染进页面的 `#root`。文案没取到时照样渲染，错误交给运行日志
- * （`recordUncaughtErrors` 接住没处理的 Promise 失败）。
+ * （`recordUncaughtErrors` 接住没处理的 Promise 失败）。`fallback` 是整个界面都没能显示时换上的恢复界面，
+ * 每种窗口的样子不同，由页面入口给出。
  */
-export function mount(ui: ReactNode): void {
+export function mount(ui: ReactNode, fallback: (recovery: Recovery) => ReactNode): void {
   void textReady.finally(() => {
     createRoot(document.getElementById("root")!).render(
       <StrictMode>
-        <ErrorBoundary surface={`window:${view}`} variant="root">
+        <ErrorBoundary surface={`window:${view}`} fallback={fallback}>
           <TipProvider>{ui}</TipProvider>
         </ErrorBoundary>
       </StrictMode>,

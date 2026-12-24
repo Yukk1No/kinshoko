@@ -37,6 +37,8 @@ const BASE_UI_DIALOG_SPECIFIER = /(?:from\s+|import\s*\(\s*)["']@base-ui\/react\
 const BASE_UI_ROOT_DIALOG_IMPORT =
   /\b(?:import|export)\s*\{[^}]*\b(?:Alert)?Dialog\b[^}]*\}\s*from\s*["']@base-ui\/react["']/;
 const MANUAL_CLOSE_CLASS = /\bk-dialog-x\b/;
+// 模态语义（焦点圈定、Esc、遮罩）只由对话框外壳给：别处写了角色也没有这些行为。只查组件（.tsx），选择器里认角色的不算。
+const MANUAL_MODAL = /\baria-modal\b|["'{\s]alertdialog["'}]/;
 const HEADER_SELECTOR = /(?:^|[,\s])\.(?:topbar|pane-head|insp-head|startup-head)\b/;
 const HARD_HEADER_HEIGHT = /(?:min-)?height:\s*(?:56|48)px\b/;
 
@@ -158,6 +160,17 @@ describe("L1 静态护栏", () => {
       )
       .map(([path]) => path);
     expect(offenders).toEqual([]);
+  });
+
+  it("业务模块不能手写模态框的角色", () => {
+    const offenders = Object.entries(sources)
+      .filter(([path, source]) => path.endsWith(".tsx") && path !== "./DialogShell.tsx" && MANUAL_MODAL.test(source))
+      .map(([path]) => path);
+    expect(offenders).toEqual([]);
+    expect(MANUAL_MODAL.test('<div role="alertdialog" />')).toBe(true);
+    expect(MANUAL_MODAL.test('role={isDialog ? "alertdialog" : "alert"}')).toBe(true);
+    expect(MANUAL_MODAL.test("<div aria-modal={open} />")).toBe(true);
+    expect(MANUAL_MODAL.test('<div role="alert" />')).toBe(false);
   });
 
   it("purpose 决定的关闭叉默认值被覆盖时必须有登记理由", () => {
