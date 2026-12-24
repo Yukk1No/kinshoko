@@ -2,6 +2,7 @@ import type { UpdateProgress } from "../bindings/UpdateProgress";
 import type { UpdateStatus } from "../bindings/UpdateStatus";
 import { onUpdateProgress, updateStatus } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
+import { stateTopics } from "../ipc/stateEvents";
 
 // 应用更新的后端镜像（#147 S12-b 从 Update.tsx 集中到这里）。
 
@@ -16,6 +17,16 @@ export const updateStatusMirror = createBackendMirror<typeof UPDATE_STATUS_KEY, 
   read: () => updateStatus(),
   topics: ["update-channel"],
 });
+
+/**
+ * 后端通知换了更新通道。镜像正在重读不等于换了通道：状态监听断开后恢复也会补读一次（#1344）。
+ * 断开期间错过的换通道没有通知，补读会读到 `unchecked`。
+ */
+export function onUpdateChannelChanged(changed: () => void) {
+  return stateTopics.subscribe((topics) => {
+    if (topics.includes("update-channel")) changed();
+  });
+}
 
 export type UpdateProgressValue = { current: UpdateProgress | null };
 

@@ -1,8 +1,15 @@
 import { emit } from "@tauri-apps/api/event";
 import { describe, expect, it, vi } from "vitest";
 import { fakeBackend } from "../test/backend";
+import { rejectStateListen } from "../test/rejectStateListen";
 import { createBackendMirror } from "./backendMirror";
-import { createStateTopicBus, type EventSource, STATE_CHANGED_EVENT, type StateTopic } from "./stateEvents";
+import {
+  createStateTopicBus,
+  type EventSource,
+  onBackendEvent,
+  STATE_CHANGED_EVENT,
+  type StateTopic,
+} from "./stateEvents";
 
 /** 假的后端事件源：记下挂着的处理函数，`send` 按事件名派发；`hold` 让 listen 先不 resolve。 */
 function fakeSource() {
@@ -145,6 +152,88 @@ describe("状态主题总线", () => {
       expect(source).toHaveBeenCalledTimes(tried);
       expect(missed).not.toHaveBeenCalled();
       expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("旧一轮的监听迟到挂上、还没来得及退订时，事件只由新一轮交给新订阅者一次", async () => {
+    const events = fakeSource();
+    events.hold();
+    const bus = createStateTopicBus(events.source);
+    const old = vi.fn();
+    const next = vi.fn();
+    bus.subscribe(old)();
+    const stop = bus.subscribe(next);
+    events.release();
+    // 两轮的监听此刻都挂着，旧一轮的退订要等 Promise 回来。
+    expect(events.attached()).toBe(2);
+    events.send(STATE_CHANGED_EVENT, { topics: ["workspace"] });
+    await flush();
+    expect(old).not.toHaveBeenCalled();
+    expect(next.mock.calls).toEqual([[["workspace"]]]);
+    expect(events.attached()).toBe(1);
+    stop();
+    expect(events.attached()).toBe(0);
+  });
+
+  it("恢复时主题抢在 listen 的 Promise 之前到达：每个镜像只补读一次，主题没命中的也不漏", async () => {
+    vi.useFakeTimers();
+    try {
+      const events = fakeSource();
+      let failures = 1;
+      const bus = createStateTopicBus((name, handler) =>
+        failures-- > 0 ? Promise.reject(new Error("not ready")) : events.source(name, handler),
+      );
+      const reads = { hit: 0, other: 0 };
+      const mirror = (name: "hit" | "other", topic: StateTopic) =>
+        createBackendMirror({ read: async () => ++reads[name], topics: [topic], topicBus: bus });
+      mirror("hit", "workspace").subscribe("k", () => {});
+      mirror("other", "reference-groups").subscribe("k", () => {});
+      const plain = vi.fn();
+      bus.subscribe(plain);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads).toEqual({ hit: 1, other: 1 });
+
+      events.hold();
+      await vi.advanceTimersByTimeAsync(1_000);
+      events.release();
+      events.send(STATE_CHANGED_EVENT, { topics: ["workspace"] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads).toEqual({ hit: 2, other: 2 });
+      expect(plain.mock.calls).toEqual([[["workspace"]]]);
+
+      events.send(STATE_CHANGED_EVENT, { topics: ["workspace"] });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(reads).toEqual({ hit: 3, other: 2 });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("后端一直拒绝注册：重试有上限，留下的 Tauri 回调不再增加；重新订阅可以再试", async () => {
+    fakeBackend.typed({});
+    const gate = rejectStateListen({ always: true });
+    const { callbacks } = (window as unknown as { __TAURI_INTERNALS__: { callbacks: Map<number, unknown> } })
+      .__TAURI_INTERNALS__;
+    const before = callbacks.size;
+    vi.useFakeTimers();
+    try {
+      const bus = createStateTopicBus((name, handler) => onBackendEvent(name, handler));
+      const stop = bus.subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(24 * 60 * 60 * 1_000);
+      // 每次被拒绝，Tauri 的 listen 都留下一个登记过的回调。
+      expect(callbacks.size - before).toBe(gate.attempts());
+      expect(gate.attempts()).toBe(11);
+      expect(vi.getTimerCount()).toBe(0);
+
+      stop();
+      gate.allow();
+      const seen = vi.fn();
+      bus.subscribe(seen);
+      await vi.advanceTimersByTimeAsync(0);
+      await emit(STATE_CHANGED_EVENT, { topics: ["workspace"] });
+      expect(seen).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

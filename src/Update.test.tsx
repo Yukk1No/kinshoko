@@ -4,6 +4,7 @@ import { emit } from "@tauri-apps/api/event";
 import { UpdateNotice, UpdateSection } from "./Update";
 import type { UpdateStatus } from "./bindings/UpdateStatus";
 import { fakeBackend } from "./test/backend";
+import { rejectStateListen } from "./test/rejectStateListen";
 import { pushStateChanged } from "./test/stateChanged";
 
 /** 发出过的命令名，按先后。 */
@@ -60,6 +61,27 @@ describe("主窗口的更新通知", () => {
     expect(await screen.findByText("正在更新到 0.2.0")).toBeTruthy();
   });
 
+  it("真的换了通道：重读还没回来就收起，正在显示的安装进度也收起", async () => {
+    let reads = 0;
+    const fake = fakeBackend.typed({
+      update_status: () =>
+        ++reads === 1
+          ? { state: "available", version: "1.0.0-beta.2", notes: null }
+          : new Promise<UpdateStatus>(() => {}),
+      install_update: () => new Promise<null>(() => {}),
+    });
+    notice();
+    fireEvent.click(await screen.findByRole("button", { name: "安装并重启" }));
+    await screen.findByText("正在更新到 1.0.0-beta.2");
+
+    await act(async () => {
+      await pushStateChanged(["update-channel"]);
+    });
+
+    await waitFor(() => expect(fake.calls("update_status")).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByText(/正在更新到/)).toBeNull());
+  });
+
   it("换了更新通道后收起通知：旧通道查到的更新已经作废", async () => {
     fakeBackend.typed({ update_status: { state: "available", version: "1.0.0-beta.2", notes: null } });
     notice();
@@ -70,6 +92,75 @@ describe("主窗口的更新通知", () => {
     });
 
     await waitFor(() => expect(screen.queryByText(/可以更新/)).toBeNull());
+  });
+
+  describe("状态监听恢复后的补读", () => {
+    const available = { state: "available", version: "0.2.0", notes: null } satisfies UpdateStatus;
+    /** 补读由用例放行；`reread` 等到恢复后的第二次读取真的发出。 */
+    const recovering = (install: () => Promise<null> = () => new Promise<null>(() => {})) => {
+      let reads = 0;
+      let answer!: (status: UpdateStatus) => void;
+      const late = new Promise<UpdateStatus>((resolve) => {
+        answer = resolve;
+      });
+      const fake = fakeBackend.typed({
+        update_status: () => (++reads === 1 ? available : late),
+        install_update: install,
+      });
+      const gate = rejectStateListen();
+      notice();
+      return {
+        fake,
+        reread: async () => {
+          gate.allow();
+          await waitFor(() => expect(fake.calls("update_status")).toHaveLength(2), { timeout: 5_000 });
+        },
+        answer: (status: UpdateStatus) => act(async () => answer(status)),
+      };
+    };
+
+    it("同一版本迟迟才读回来：通知一直在，仍能安装", async () => {
+      const app = recovering();
+      await screen.findByText("Kinshoko 0.2.0 可以更新");
+      await app.reread();
+      expect(screen.getByText("Kinshoko 0.2.0 可以更新")).toBeTruthy();
+      await app.answer({ ...available });
+      expect(screen.getAllByText("Kinshoko 0.2.0 可以更新")).toHaveLength(1);
+      fireEvent.click(screen.getByRole("button", { name: "安装并重启" }));
+      expect(await screen.findByText("正在更新到 0.2.0")).toBeTruthy();
+    });
+
+    it("安装途中恢复：进度照常更新，随后安装失败仍说明原因并能重试", async () => {
+      let fail!: (reason: unknown) => void;
+      const app = recovering(
+        () =>
+          new Promise<null>((_, reject) => {
+            fail = reject;
+          }),
+      );
+      fireEvent.click(await screen.findByRole("button", { name: "安装并重启" }));
+      await screen.findByText("正在更新到 0.2.0");
+      await app.reread();
+      await app.answer({ ...available });
+      await act(async () => {
+        await emit("update-progress", { downloaded: 3 * 1024 * 1024, total: 12 * 1024 * 1024 });
+      });
+      expect(await screen.findByText("正在下载 3 MB / 12 MB")).toBeTruthy();
+
+      await act(async () => fail({ code: "message", message: "签名校验失败" }));
+      expect(await screen.findByText("签名校验失败")).toBeTruthy();
+      fireEvent.click(screen.getByRole("button", { name: "重试" }));
+      await waitFor(() => expect(app.fake.calls("install_update")).toHaveLength(2));
+      expect(await screen.findByText("正在更新到 0.2.0")).toBeTruthy();
+    });
+
+    it("监听断开期间换过通道：补读到“还没检查过”就收起旧通道的通知", async () => {
+      const app = recovering();
+      await screen.findByText("Kinshoko 0.2.0 可以更新");
+      await app.reread();
+      await app.answer({ state: "unchecked" });
+      await waitFor(() => expect(screen.queryByText(/可以更新/)).toBeNull());
+    });
   });
 
   it("关掉通知就收起", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Candidate } from "./bindings/Candidate";
 import type { ConditionTree } from "./bindings/ConditionTree";
 import type { SearchInput } from "./bindings/SearchInput";
@@ -17,7 +17,9 @@ import {
   openLibrary,
 } from "./App.fixtures";
 import type { Args } from "./test/backend";
+import { rejectStateListen } from "./test/rejectStateListen";
 import { chooseOption } from "./test/select";
+import { pushStateChanged } from "./test/stateChanged";
 import "./test/settingsPanel";
 
 describe("查找", () => {
@@ -389,4 +391,45 @@ describe("界面缩放", () => {
     await waitFor(() => expect(sent("set_ui_scale")).toEqual([{ percent: 175 }]));
     await waitFor(() => expect(select.textContent).toBe("175%"));
   });
+});
+
+/** 查找条件没变时，条件树重读后图片墙与目录会再读一次。监听恢复的补读不能比平时的一次 `workspace` 通知更多。 */
+it("有查找条件时状态监听恢复：各命令的读取次数与收到一次 workspace 通知相同", async () => {
+  const WATCHED = ["workspace_resolve", "workspace_browse", "workspace_directories"];
+  const reads = () => WATCHED.map((command) => sent(command).length);
+  const search = async () => {
+    render(<App />);
+    const input = await screen.findByRole("combobox", { name: "查找参考图" });
+    fireEvent.change(input, { target: { value: "某" } });
+    await waitFor(() => expect(sent("workspace_candidates")).toHaveLength(1));
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(sent("workspace_resolve")).toHaveLength(1));
+    await quiet();
+    return reads();
+  };
+  /** 等读取次数稳定下来。 */
+  const quiet = async () => {
+    for (let last = ""; last !== reads().join(); ) {
+      last = reads().join();
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)));
+    }
+  };
+  const added = async (before: number[]) => {
+    await waitFor(() => expect(sent("workspace_resolve")).toHaveLength(2), { timeout: 5_000 });
+    await quiet();
+    return reads().map((count, i) => count - before[i]);
+  };
+
+  backend(library, clean);
+  const beforeNotice = await search();
+  await act(() => pushStateChanged(["workspace"]));
+  const notice = await added(beforeNotice);
+  expect(notice.every((count) => count > 0)).toBe(true);
+  cleanup();
+
+  backend(library, clean);
+  const gate = rejectStateListen();
+  const beforeRecovery = await search();
+  gate.allow();
+  expect(await added(beforeRecovery)).toEqual(notice);
 });

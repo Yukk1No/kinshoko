@@ -10,7 +10,13 @@ import { SettingsGroup, SettingsRow, StatusPill } from "./ui/SettingsList";
 import { checkUpdate, installUpdate } from "./ipc";
 import { CommandFailure, describeCommandError, errorText } from "./ipc/commandError";
 import { useBackendMirror } from "./ipc/useBackendMirror";
-import { UPDATE_PROGRESS_KEY, UPDATE_STATUS_KEY, updateProgressMirror, updateStatusMirror } from "./state/update";
+import {
+  onUpdateChannelChanged,
+  UPDATE_PROGRESS_KEY,
+  UPDATE_STATUS_KEY,
+  updateProgressMirror,
+  updateStatusMirror,
+} from "./state/update";
 import { i18n } from "./i18n";
 import { formatBytes } from "./i18n/format";
 import { logFailure } from "./runLog";
@@ -285,12 +291,16 @@ export function UpdateNotice() {
     checkUpdate().then(acceptUpdateStatus, (e) => logFailure("automatic update check", e));
   }, [status]);
 
-  // 这个镜像只有换通道事件会让它失效：正在重读就表示旧通道查到的版本已作废，先收起通知。
-  useEffect(() => {
-    if (!refreshing) return;
+  // 换了通道，旧通道查到的版本就作废：收到通知立即收起，不等重读。监听断开时错过的换通道，从补读到的
+  // “还没检查过”认出来：后端换通道时先把状态改回它，查到新版本后只有换通道会回到它。
+  const withdraw = useCallback(() => {
     setInstallingVersion(null);
     close();
-  }, [refreshing, close]);
+  }, [close]);
+  useEffect(() => onUpdateChannelChanged(withdraw), [withdraw]);
+  useEffect(() => {
+    if (status?.state === "unchecked") withdraw();
+  }, [status, withdraw]);
 
   // 进度事件经共享镜像到达；每一次都是这一刻的完整进度，直接就地更新通知。
   useEffect(() => {

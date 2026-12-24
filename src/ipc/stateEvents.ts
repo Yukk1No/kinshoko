@@ -55,8 +55,9 @@ export type StateTopicListener = (topics: readonly StateTopic[]) => void;
 
 export type StateTopicBus = {
   /**
-   * 第一个订阅者到来时挂上后端事件，最后一个离开时退订。挂不上时自动重试；其间的变化收不到，
-   * 重试成功后调用一次 `onMissed`，订阅者据此重读。
+   * 第一个订阅者到来时挂上后端事件，最后一个离开时退订。挂不上时自动重试（次数有上限）；其间的变化收不到，
+   * 恢复后调用一次 `onMissed`，订阅者据此重读。恢复后的第一批主题先到时由这次 `onMissed` 代替，不再另外交付；
+   * 没给 `onMissed` 的订阅者照常收到主题。
    */
   subscribe: (listener: StateTopicListener, onMissed?: () => void) => Unlisten;
 };
@@ -74,9 +75,12 @@ function stopQuietly(stop: Unlisten) {
   }
 }
 
-/** 挂不上时隔多久重试：从 250ms 起每次加倍，最长 5 秒。 */
+/**
+ * 挂不上时隔 250ms 重试，每次加倍，最多 10 次（约 4 分钟）。每次被拒绝，Tauri 的 `listen` 都会留下一个
+ * 没法注销的回调，所以不能一直试下去；全部订阅者离开后再有人订阅，会重新开始。
+ */
 const RETRY_MS = 250;
-const RETRY_MAX_MS = 5_000;
+const MAX_RETRIES = 10;
 
 /** 主题总线；`source` 是测试接缝，产品代码用 `stateTopics`。 */
 export function createStateTopicBus(source: EventSource): StateTopicBus & { publishLocal: StateTopicListener } {
@@ -90,14 +94,32 @@ export function createStateTopicBus(source: EventSource): StateTopicBus & { publ
     for (const listener of [...listeners.keys()]) listener(topics);
   };
 
-  function attach(round: number, failures: number) {
+  /** 每次尝试各占一代：只有最新一次挂上的处理函数能交付，旧的还没退订也不算。 */
+  function attach(failures: number) {
+    const round = ++generation;
+    let missed = failures > 0;
+    const catchUp = () => {
+      missed = false;
+      for (const onMissed of [...listeners.values()]) onMissed?.();
+    };
     const failed = () => {
-      if (round !== generation) return;
-      retry = setTimeout(() => attach(round, failures + 1), Math.min(RETRY_MS * 2 ** failures, RETRY_MAX_MS));
+      if (round !== generation || failures >= MAX_RETRIES) return;
+      retry = setTimeout(() => attach(failures + 1), RETRY_MS * 2 ** failures);
     };
     let started: Promise<Unlisten> | Unlisten;
     try {
-      started = source(STATE_CHANGED_EVENT, (payload) => deliver(topicsOf(payload)));
+      started = source(STATE_CHANGED_EVENT, (payload) => {
+        if (round !== generation) return;
+        const topics = topicsOf(payload);
+        if (!missed || topics.length === 0) {
+          deliver(topics);
+          return;
+        }
+        // 监听已经生效，只是 `listen` 的 Promise 还没回来：现在就补读，已经补读的不再收这批主题。
+        const uncovered = [...listeners].filter(([, onMissed]) => !onMissed);
+        catchUp();
+        for (const [listener] of uncovered) listener(topics);
+      });
     } catch {
       failed();
       return;
@@ -108,7 +130,7 @@ export function createStateTopicBus(source: EventSource): StateTopicBus & { publ
         return;
       }
       attached = stop;
-      if (failures > 0) for (const missed of [...listeners.values()]) missed?.();
+      if (missed) catchUp();
     }, failed);
   }
 
@@ -125,7 +147,7 @@ export function createStateTopicBus(source: EventSource): StateTopicBus & { publ
     subscribe(listener, onMissed) {
       const wrapped: StateTopicListener = (topics) => listener(topics);
       listeners.set(wrapped, onMissed);
-      if (listeners.size === 1) attach(++generation, 0);
+      if (listeners.size === 1) attach(0);
       return () => {
         if (!listeners.delete(wrapped)) return;
         if (listeners.size === 0) detach();
