@@ -7,11 +7,12 @@
 
 use super::source::{SnapshotSource, too_large};
 use super::*;
+use crate::package::{Exactly, buffer};
 use std::io::{BufReader, Read};
 use std::sync::{Mutex, MutexGuard};
 
 /// 清单的上限；认备份时只读这么多。
-const MANIFEST_LIMIT: u64 = 64 << 20;
+pub(super) const MANIFEST_LIMIT: u64 = 64 << 20;
 
 type Archive = zip::ZipArchive<BufReader<fs::File>>;
 
@@ -153,28 +154,35 @@ impl ZippedBackupFolder {
         let index = self.index(rel)?;
         let mut archive = self.lock();
         let entry = archive.by_index(index).map_err(zip_error)?;
-        if entry.size() > limit {
+        let size = entry.size();
+        if size > limit {
             return Err(too_large());
         }
-        let mut out = Vec::with_capacity(entry.size() as usize);
-        entry.take(limit + 1).read_to_end(&mut out)?;
-        if out.len() as u64 > limit {
-            return Err(too_large());
-        }
+        let mut out = buffer(size);
+        Exactly::new(entry, size).read_to_end(&mut out)?;
         Ok(out)
     }
 
-    /// 把一个条目流式写到 `target`，只写记录的 `size` 字节；多出来时出错。
+    /// 目录记下的条目字节数。
+    fn size(&self, rel: &str) -> std::io::Result<u64> {
+        let index = self.index(rel)?;
+        let mut archive = self.lock();
+        let entry = archive.by_index_raw(index).map_err(zip_error)?;
+        Ok(entry.size())
+    }
+
+    /// 把一个条目流式写到 `target`，正好写记录的 `size` 字节，多出来或不够时出错；出错时删掉写了一半的文件。
     fn copy(&self, rel: &str, target: &Path, size: u64) -> std::io::Result<()> {
         let index = self.index(rel)?;
         let mut archive = self.lock();
         let entry = archive.by_index(index).map_err(zip_error)?;
         let mut out = fs::File::create(target)?;
-        let written = std::io::copy(&mut entry.take(size + 1), &mut out)?;
-        if written > size {
-            return Err(too_large());
+        let result = std::io::copy(&mut Exactly::new(entry, size), &mut out);
+        if result.is_err() {
+            drop(out);
+            let _ = fs::remove_file(target);
         }
-        Ok(())
+        result.map(|_| ())
     }
 }
 
@@ -233,11 +241,8 @@ impl SnapshotSource for ZippedBackupFolder {
             .map(|c| c.as_os_str().to_string_lossy())
             .collect::<Vec<_>>()
             .join("/");
-        self.copy(
-            &format!("{SNAPSHOTS}/{snapshot_id}/{name}"),
-            &target,
-            u64::MAX - 1,
-        )?;
+        let entry = format!("{SNAPSHOTS}/{snapshot_id}/{name}");
+        lib.copy_database(self.size(&entry)?, |size| self.copy(&entry, &target, size))?;
         Ok(target)
     }
 

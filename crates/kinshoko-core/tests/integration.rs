@@ -47,6 +47,8 @@ mod backup_restore_progress;
 mod backup_scope;
 #[path = "backup_unreadable_manifest.rs"]
 mod backup_unreadable_manifest;
+#[path = "backup_zip_sizes.rs"]
+mod backup_zip_sizes;
 #[path = "backup_zipped_folder.rs"]
 mod backup_zipped_folder;
 #[path = "browse_cursor.rs"]

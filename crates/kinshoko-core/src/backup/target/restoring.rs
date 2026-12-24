@@ -6,7 +6,7 @@ use super::*;
 use crate::library::{OriginalCheckProblem, TableCheckProblem};
 
 /// 单个参考组文件或组内截图的上限，挡住清单之外的超大条目。
-const GROUP_FILE_LIMIT: u64 = 1 << 30;
+pub(super) const GROUP_FILE_LIMIT: u64 = 1 << 30;
 
 /// 要恢复的每一项记录都能用，清单列出的原图在来源里都在；坏了或缺了就在写入前拒绝，说出是哪一项。
 /// 内容坏了由写出后的哈希核对。

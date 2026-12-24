@@ -143,6 +143,9 @@ struct ManifestLibrary {
     #[serde(default = "legacy_database_key")]
     database_key: PathBuf,
     database_sha256: String,
+    /// 数据库快照的字节数；早期的清单没有记，从 ZIP 恢复时以目录记下的为准。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    database_size: Option<u64>,
     originals: Vec<OriginalFile>,
     curation: Vec<TableDigest>,
 }
@@ -386,7 +389,8 @@ impl BackupTarget {
             return Ok(report);
         }
         manifest.skipped = report.skipped.clone();
-        let bytes = serde_json::to_vec_pretty(&manifest).map_err(std::io::Error::other)?;
+        let bytes =
+            snapshot::manifest_bytes(&manifest, zipped::MANIFEST_LIMIT, serde_json::to_vec_pretty)?;
         write_synced(&work.join(MANIFEST), &bytes).map_err(BackupError::TargetWrite)?;
         fs::rename(&work, snapshots.join(&id)).map_err(BackupError::TargetWrite)?;
         report.complete = true;

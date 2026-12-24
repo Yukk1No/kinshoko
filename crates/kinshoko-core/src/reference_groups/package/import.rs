@@ -2,6 +2,29 @@
 
 use super::*;
 use crate::library::ImportFailure;
+use crate::package::{Exactly, buffer};
+use serde::de::DeserializeOwned;
+
+/// 把包内条目 `name` 写进 `out`，按清单记下的 `size`：目录记的大小不同时不开始读，解压出更多时
+/// 停下，解压出的不够也出错，都是 `mismatch`。内容由调用方核对 SHA-256。
+fn copy_entry(
+    zip: &mut ZipArchive<fs::File>,
+    name: &str,
+    size: u64,
+    out: &mut dyn Write,
+    missing: GroupError,
+    mismatch: GroupError,
+) -> Result<(), GroupError> {
+    let entry = zip.by_name(name).map_err(|_| missing)?;
+    if entry.size() != size {
+        return Err(mismatch);
+    }
+    match io::copy(&mut Exactly::new(entry, size), out) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => Err(mismatch),
+        Err(e) => Err(archive(e)),
+    }
+}
 
 /// 读出参考组包的清单（不核对原文件）。
 pub fn read_package(path: &Path) -> Result<PackageManifest, GroupError> {
@@ -14,12 +37,24 @@ fn open(path: &Path) -> Result<ZipArchive<fs::File>, GroupError> {
     ZipArchive::new(file).map_err(|_| GroupError::NotAPackage)
 }
 
+/// 边解压边解析清单，不先整份读进内存，所以清单多大都读得回；正好读完目录记下的大小。
+fn parse_manifest<T: DeserializeOwned>(zip: &mut ZipArchive<fs::File>) -> Result<T, GroupError> {
+    let entry = zip.by_name(MANIFEST).map_err(|_| GroupError::NotAPackage)?;
+    let size = entry.size();
+    serde_json::from_reader(io::BufReader::new(Exactly::new(entry, size))).map_err(|e| {
+        match e.io_error_kind() {
+            Some(io::ErrorKind::InvalidData) => GroupError::NotAPackage,
+            Some(_) => io::Error::from(e).into(),
+            None => archive(e),
+        }
+    })
+}
+
 fn read_manifest(zip: &mut ZipArchive<fs::File>) -> Result<PackageManifest, GroupError> {
-    let mut bytes = Vec::new();
-    zip.by_name(MANIFEST)
-        .map_err(|_| GroupError::NotAPackage)?
-        .read_to_end(&mut bytes)?;
-    let header: Header = serde_json::from_slice(&bytes).map_err(|_| GroupError::NotAPackage)?;
+    let header: Header = parse_manifest(zip).map_err(|e| match e {
+        GroupError::PackageDamaged(_) => GroupError::NotAPackage,
+        other => other,
+    })?;
     if header.format.as_deref() != Some(FORMAT) {
         return Err(GroupError::NotAPackage);
     }
@@ -31,7 +66,7 @@ fn read_manifest(zip: &mut ZipArchive<fs::File>) -> Result<PackageManifest, Grou
     // 第 2 版起标签带身份定义与来源本地标签对应。
     let defined_tags = header.format_version >= Some(FORMAT_VERSION);
     let unnamed_allowed = header.format_version >= Some(UNNAMED_FORMAT_VERSION);
-    let file: ManifestFile = serde_json::from_slice(&bytes).map_err(archive)?;
+    let file: ManifestFile = parse_manifest(zip)?;
     let manifest = file.manifest;
     let mut definitions = BTreeMap::new();
     for image in &manifest.images {
@@ -98,19 +133,32 @@ fn read_capture(
     zip: &mut ZipArchive<fs::File>,
     capture: &PackageCapture,
 ) -> Result<Vec<u8>, GroupError> {
-    let mut entry = zip.by_name(&capture.entry()).map_err(|_| {
-        damaged(PackageDamage::CaptureMissing {
-            file: capture.entry(),
-        })
-    })?;
-    let mut bytes = Vec::new();
-    entry.read_to_end(&mut bytes).map_err(archive)?;
-    if bytes.len() as u64 != capture.size || sha256_hex(&bytes) != capture.sha256 {
-        return Err(damaged(PackageDamage::CaptureMismatch {
-            file: capture.entry(),
-        }));
+    let file = capture.entry();
+    let mismatch = || damaged(PackageDamage::CaptureMismatch { file: file.clone() });
+    let missing = damaged(PackageDamage::CaptureMissing { file: file.clone() });
+    let mut bytes = buffer(capture.size);
+    copy_entry(zip, &file, capture.size, &mut bytes, missing, mismatch())?;
+    if sha256_hex(&bytes) != capture.sha256 {
+        return Err(mismatch());
     }
     Ok(bytes)
+}
+
+/// 把包内一份原文件写进 `out`；与清单记录的大小不符时为损坏。
+fn copy_original(
+    zip: &mut ZipArchive<fs::File>,
+    image: &PackageImage,
+    out: &mut dyn Write,
+) -> Result<(), GroupError> {
+    let file = &image.file;
+    copy_entry(
+        zip,
+        file,
+        image.size,
+        out,
+        image_missing(file),
+        image_mismatch(file),
+    )
 }
 
 /// 包内一份原文件的全部字节；与清单记录的大小或 SHA-256 不符时为损坏。
@@ -118,12 +166,9 @@ fn read_original(
     zip: &mut ZipArchive<fs::File>,
     image: &PackageImage,
 ) -> Result<Vec<u8>, GroupError> {
-    let mut entry = zip
-        .by_name(&image.file)
-        .map_err(|_| image_missing(&image.file))?;
-    let mut bytes = Vec::with_capacity(usize::try_from(image.size).unwrap_or(0));
-    entry.read_to_end(&mut bytes).map_err(archive)?;
-    if bytes.len() as u64 != image.size || sha256_hex(&bytes) != image.snapshot.sha256 {
+    let mut bytes = buffer(image.size);
+    copy_original(zip, image, &mut bytes)?;
+    if sha256_hex(&bytes) != image.snapshot.sha256 {
         return Err(image_mismatch(&image.file));
     }
     Ok(bytes)
@@ -151,13 +196,9 @@ pub(in super::super) fn import(
     }
     // 先核对全部原图，包有损坏时资料库里什么都不写。
     for image in &manifest.images {
-        let mut entry = zip
-            .by_name(&image.file)
-            .map_err(|_| image_missing(&image.file))?;
         let mut hasher = Sha256::new();
-        let size = io::copy(&mut entry, &mut hasher).map_err(archive)?;
-        let sha = hex(&hasher.finalize());
-        if size != image.size || sha != image.snapshot.sha256 {
+        copy_original(&mut zip, image, &mut hasher)?;
+        if hex(&hasher.finalize()) != image.snapshot.sha256 {
             return Err(image_mismatch(&image.file));
         }
     }

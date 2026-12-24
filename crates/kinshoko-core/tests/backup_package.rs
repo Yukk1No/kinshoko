@@ -254,6 +254,40 @@ fn cancelling_leaves_no_file_and_keeps_an_existing_one() {
     assert_eq!(std::fs::read(&file).unwrap(), b"old");
 }
 
+/// 恢复读不回的内容在导出时就拒绝，原有的同名文件逐字节不变。
+#[test]
+fn an_export_a_restore_could_not_read_keeps_the_existing_file() {
+    let device = Device::new();
+    device.curate();
+    let out = tempfile::tempdir().unwrap();
+    let file = out.path().join("备份.ksk");
+    export(&device, &file, VolumeLimits::default()).unwrap();
+    let previous = std::fs::read(&file).unwrap();
+
+    let settings = vec![b' '; (64 << 20) + 1];
+    let registry = device.registry();
+    let error = export_backup_package(
+        &PackageExport {
+            scope: &compute_scope(&registry, &[], &ScopeSelection::All),
+            sources: &BackupSources {
+                libraries: &registry,
+                groups: &device.groups,
+            },
+            catalog: None,
+            settings: Some(&settings),
+            at: at(0, 2),
+            volume: VolumeLimits::default(),
+        },
+        &file,
+        &|| false,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(matches!(error, BackupError::TargetWrite(_)), "{error:?}");
+    assert_eq!(names(out.path()), vec!["备份.ksk"]);
+    assert!(std::fs::read(&file).unwrap() == previous);
+}
+
 #[test]
 fn cancelling_after_the_new_package_is_complete_preserves_the_previous_backup() {
     let device = Device::new();

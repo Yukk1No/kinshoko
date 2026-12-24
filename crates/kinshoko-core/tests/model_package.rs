@@ -5,6 +5,8 @@
 #[path = "model_package/errors.rs"]
 mod errors;
 mod support;
+#[path = "support/zip_archive.rs"]
+mod zip_archive;
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -12,11 +14,13 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use kinshoko_core::Library;
+use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{ImportOutcome, ImportSource};
 use kinshoko_core::tagging::{
     Device, InMemoryTagger, ModelSpec, ModelStore, Tagging, TaggingConfig, TaggingStatus,
 };
 use support::{ModelServer, TAGS_CSV};
+use zip_archive::{forge_size, write_zip};
 
 const MODEL: &[u8] = b"fake onnx model";
 
@@ -232,4 +236,89 @@ fn an_installed_model_with_a_mismatched_tag_list_is_not_ready_until_prepared_aga
         );
         assert!(store.ready(&gpu).is_some(), "{case}");
     }
+}
+
+/// 词表的大小没有上限：认得出就装，认不出就按词表的问题说明，不留下文件。
+#[test]
+fn an_oversized_or_forged_tag_list_is_reported_as_a_tag_list_problem() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = ModelServer::start();
+    let (gpu, cpu) = specs(&server);
+    let models = dir.path().join("models");
+    let store = ModelStore::new(models.clone(), server.base_url());
+    let name = "selected_tags.csv";
+    // 词表多出 24 MiB 的行，格式都对。
+    let mut padded = TAGS_CSV.as_bytes().to_vec();
+    padded.extend(b"7,filler,0,1\n".repeat((24 << 20) / 13));
+    // 只有一行，长 24 MiB。
+    let mut one_line = b"name,category\n".to_vec();
+    one_line.resize(24 << 20, b'a');
+    for (case, tags, forged, code) in [
+        ("多出许多行", &padded, None, "modelPackageTagsMismatch"),
+        ("一行很长", &one_line, None, "modelPackageTagsInvalid"),
+        (
+            "目录谎报大小",
+            &padded,
+            Some(TAGS_CSV.len()),
+            "modelPackageTagsInvalid",
+        ),
+        // 内容与哈希都对，只是目录多记一字节。
+        (
+            "目录多记一字节",
+            &TAGS_CSV.as_bytes().to_vec(),
+            Some(TAGS_CSV.len() + 1),
+            "modelPackageTagsInvalid",
+        ),
+    ] {
+        let pkg = dir.path().join("词表.zip");
+        write_zip(
+            &pkg,
+            &[
+                ("model_fp16.onnx".into(), MODEL.to_vec()),
+                (name.into(), tags.clone()),
+            ],
+        );
+        if let Some(size) = forged {
+            forge_size(&pkg, name, size as u32);
+        }
+        let err = store
+            .import_package(&pkg, &[gpu.clone(), cpu.clone()])
+            .expect_err(case);
+        let wire = serde_json::to_value(ErrorKind::from(err)).unwrap();
+        assert_eq!(wire["code"], code, "{case}：{wire}");
+        assert!(store.ready(&gpu).is_none(), "{case}");
+        assert_eq!(leftovers(&models), Vec::<PathBuf>::new(), "{case}");
+    }
+}
+
+#[test]
+fn a_model_that_unpacks_past_its_recorded_size_is_damaged_and_leaves_nothing() {
+    let dir = tempfile::tempdir().unwrap();
+    let server = ModelServer::start();
+    let (gpu, cpu) = specs(&server);
+    let pkg = dir.path().join("模型.zip");
+    write_zip(
+        &pkg,
+        &[
+            ("model_fp16.onnx".into(), vec![0; 32 << 20]),
+            ("selected_tags.csv".into(), TAGS_CSV.as_bytes().to_vec()),
+        ],
+    );
+    forge_size(&pkg, "model_fp16.onnx", gpu.size as u32);
+
+    let models = dir.path().join("models");
+    let store = ModelStore::new(models.clone(), server.base_url());
+    let err = store.import_package(&pkg, &[gpu.clone(), cpu]).unwrap_err();
+    assert_eq!(
+        serde_json::to_value(ErrorKind::from(err)).unwrap(),
+        serde_json::json!({ "code": "modelPackageDamaged", "file": "model_fp16.onnx" })
+    );
+    assert!(store.ready(&gpu).is_none());
+    assert_eq!(leftovers(&models), Vec::<PathBuf>::new());
+}
+
+fn leftovers(models: &Path) -> Vec<PathBuf> {
+    std::fs::read_dir(models)
+        .map(|d| d.flatten().map(|e| e.path()).collect())
+        .unwrap_or_default()
 }
