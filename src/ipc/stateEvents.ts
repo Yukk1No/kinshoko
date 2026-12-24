@@ -54,8 +54,11 @@ export type EventSource = (name: string, handler: (payload: unknown) => void) =>
 export type StateTopicListener = (topics: readonly StateTopic[]) => void;
 
 export type StateTopicBus = {
-  /** 第一个订阅者到来时挂上后端事件，最后一个离开时全部退订。 */
-  subscribe: (listener: StateTopicListener) => Unlisten;
+  /**
+   * 第一个订阅者到来时挂上后端事件，最后一个离开时退订。挂不上时自动重试；其间的变化收不到，
+   * 重试成功后调用一次 `onMissed`，订阅者据此重读。
+   */
+  subscribe: (listener: StateTopicListener, onMissed?: () => void) => Unlisten;
 };
 
 function topicsOf(payload: unknown): readonly StateTopic[] {
@@ -71,53 +74,58 @@ function stopQuietly(stop: Unlisten) {
   }
 }
 
+/** 挂不上时隔多久重试：从 250ms 起每次加倍，最长 5 秒。 */
+const RETRY_MS = 250;
+const RETRY_MAX_MS = 5_000;
+
 /** 主题总线；`source` 是测试接缝，产品代码用 `stateTopics`。 */
 export function createStateTopicBus(source: EventSource): StateTopicBus & { publishLocal: StateTopicListener } {
-  const listeners = new Set<StateTopicListener>();
+  const listeners = new Map<StateTopicListener, (() => void) | undefined>();
   let generation = 0;
-  let stops: Unlisten[] = [];
+  let attached: Unlisten | null = null;
+  let retry: ReturnType<typeof setTimeout> | undefined;
 
   const deliver = (topics: readonly StateTopic[]) => {
     if (topics.length === 0) return;
-    for (const listener of [...listeners]) listener(topics);
+    for (const listener of [...listeners.keys()]) listener(topics);
   };
 
-  function add(round: number, name: string, handler: (payload: unknown) => void) {
+  function attach(round: number, failures: number) {
+    const failed = () => {
+      if (round !== generation) return;
+      retry = setTimeout(() => attach(round, failures + 1), Math.min(RETRY_MS * 2 ** failures, RETRY_MAX_MS));
+    };
     let started: Promise<Unlisten> | Unlisten;
     try {
-      started = source(name, handler);
+      started = source(STATE_CHANGED_EVENT, (payload) => deliver(topicsOf(payload)));
     } catch {
+      failed();
       return;
     }
-    void Promise.resolve(started).then(
-      (stop) => {
-        if (round === generation) stops.push(stop);
-        else stopQuietly(stop);
-      },
-      () => {},
-    );
-  }
-
-  function attach() {
-    const round = ++generation;
-    add(round, STATE_CHANGED_EVENT, (payload) => {
-      deliver(topicsOf(payload));
-    });
+    void Promise.resolve(started).then((stop) => {
+      if (round !== generation) {
+        stopQuietly(stop);
+        return;
+      }
+      attached = stop;
+      if (failures > 0) for (const missed of [...listeners.values()]) missed?.();
+    }, failed);
   }
 
   function detach() {
     generation++;
-    const stopping = stops;
-    stops = [];
-    for (const stop of stopping) stopQuietly(stop);
+    clearTimeout(retry);
+    const stop = attached;
+    attached = null;
+    if (stop) stopQuietly(stop);
   }
 
   return {
     publishLocal: deliver,
-    subscribe(listener) {
+    subscribe(listener, onMissed) {
       const wrapped: StateTopicListener = (topics) => listener(topics);
-      listeners.add(wrapped);
-      if (listeners.size === 1) attach();
+      listeners.set(wrapped, onMissed);
+      if (listeners.size === 1) attach(++generation, 0);
       return () => {
         if (!listeners.delete(wrapped)) return;
         if (listeners.size === 0) detach();

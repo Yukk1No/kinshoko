@@ -194,7 +194,8 @@ export function createBackendMirror<Key extends string, Value>(
 
   function attachEvents() {
     if (audience !== 1) return;
-    if (options.topics !== undefined) topicStop = (options.topicBus ?? stateTopics).subscribe(onTopics);
+    if (options.topics !== undefined)
+      topicStop = (options.topicBus ?? stateTopics).subscribe(onTopics, () => invalidate());
     if (!options.listen) return;
     const generation = ++eventGeneration;
     let started: Promise<Unlisten> | Unlisten;

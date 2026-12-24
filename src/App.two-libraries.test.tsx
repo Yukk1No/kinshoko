@@ -5,6 +5,7 @@ import { act } from "react";
 import { App } from "./App";
 import { backend, clean, library, push, selectionBar, sent } from "./App.fixtures";
 import type { CaptureEntry } from "./bindings/CaptureEntry";
+import type { LibraryInfo } from "./bindings/LibraryInfo";
 import { pushStateChanged } from "./test/stateChanged";
 import { workspaceCard } from "./test/workspacePage";
 
@@ -97,7 +98,14 @@ describe("A 库导入中，整理 B 库文件夹", () => {
       ]),
     );
 
-    await act(() => pushStateChanged(["writable-library"]));
+    // 与 `window_events.rs` 相同：先发 state-changed，再发带着新句柄的 writable-library。
+    const reads = () => ["workspace_browse", "workspace_directories", "import_tasks"].map((name) => sent(name).length);
+    const before = reads();
+    await act(async () => {
+      await pushStateChanged(["writable-library"]);
+      await emit("writable-library", other satisfies LibraryInfo);
+    });
+    expect(reads()).toEqual(before);
     await push({ kind: "taskProgress", libraryId: "L1", taskId: "T1", progress: { done: 2, total: 5 } });
 
     expect(within(selectionBar()!).getByText("已选 2 张")).toBeTruthy();

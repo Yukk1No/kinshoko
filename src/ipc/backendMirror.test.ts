@@ -304,6 +304,29 @@ describe("createBackendMirror 的 topics", () => {
     stop();
   });
 
+  it("总线恢复后每个仍被订阅的键重读一次，补上没挂上期间的变化", async () => {
+    let missed: (() => void) | undefined;
+    const read = vi.fn((key: string) => Promise.resolve(key));
+    const mirror = createBackendMirror({
+      read,
+      topics: ["workspace"],
+      topicBus: {
+        subscribe: (_listener, onMissed) => {
+          missed = onMissed;
+          return () => {};
+        },
+      },
+    });
+    mirror.subscribe("a", () => {});
+    mirror.subscribe("b", () => {});
+    mirror.subscribe("gone", () => {})();
+    await flush();
+    read.mockClear();
+    missed?.();
+    await flush();
+    expect(read.mock.calls.map(([key]) => key)).toEqual(["a", "b"]);
+  });
+
   it("topics 与 listen 并用：主题让键失效，事件仍可同步接受完整真相", async () => {
     const topics = fakeTopicBus();
     let push: ((value: string) => void) | null = null;
