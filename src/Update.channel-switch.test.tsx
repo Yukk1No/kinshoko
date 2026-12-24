@@ -17,10 +17,10 @@ const press = (name: string) => fireEvent.click(toast().getByRole("button", { na
 const gone = (text: string | RegExp) => waitFor(() => expect(toast().queryByText(text)).toBeNull());
 
 /**
- * 主窗口启动后自动检查，已经通知旧版本；只有 `state-changed` 挂不上，命令都正常。假后端照 `updater/flow.rs`：换通道先作废旧结果
+ * 主窗口启动后自动检查，已经通知旧版本；只有 `state-changed` 挂不上（`healthy` 时也正常），命令都正常。假后端照 `updater/flow.rs`：换通道先作废旧结果
  * 再通知；安装只领取此刻查到的、版本与请求相同的对象。不会真的下载，`installed` 记下领取了哪个版本。
  */
-async function missedNotices(options: { check?: () => Promise<UpdateStatus>; early?: boolean } = {}) {
+async function noticed(options: { check?: () => Promise<UpdateStatus>; early?: boolean; healthy?: boolean } = {}) {
   let status: UpdateStatus = { state: "unchecked" };
   let checks = 0;
   let read: () => UpdateStatus | Promise<UpdateStatus> = () => status;
@@ -51,8 +51,16 @@ async function missedNotices(options: { check?: () => Promise<UpdateStatus>; ear
     },
   });
   const gate = rejectStateListen({ early: options.early });
+  if (options.healthy) gate.allow();
   const view = render(<UpdateNotice />);
   await screen.findByText(`Kinshoko ${OLD} 可以更新`);
+  const openSettings = () =>
+    view.rerender(
+      <>
+        <UpdateNotice />
+        <SettingsPanel initialTab="update" />
+      </>,
+    );
   return {
     fake,
     installed,
@@ -65,14 +73,10 @@ async function missedNotices(options: { check?: () => Promise<UpdateStatus>; ear
     readWith: (next: typeof read) => {
       read = next;
     },
+    openSettings,
     /** 在真实的设置页里换到测试版，等开始重新检查。 */
     switchInSettings: async () => {
-      view.rerender(
-        <>
-          <UpdateNotice />
-          <SettingsPanel initialTab="update" />
-        </>,
-      );
+      openSettings();
       fireEvent.click(await screen.findByRole("radio", { name: "测试版" }));
       await waitFor(() => expect(fake.calls("check_update")).toHaveLength(2));
     },
@@ -88,7 +92,7 @@ async function missedNotices(options: { check?: () => Promise<UpdateStatus>; ear
 
 describe("只有 state-changed 挂不上时换更新通道", () => {
   it("查到新版本后关闭设置：通知换成新版本，装的就是它，恢复后安装进度还在", async () => {
-    const app = await missedNotices();
+    const app = await noticed();
     await app.switchInSettings();
     await screen.findByText(`可以更新到 ${NEW}`);
     app.closeSettings();
@@ -102,14 +106,14 @@ describe("只有 state-changed 挂不上时换更新通道", () => {
   });
 
   it("保存成功就收起旧版本，不等检查回来", async () => {
-    const app = await missedNotices({ check: () => new Promise(() => {}) });
+    const app = await noticed({ check: () => new Promise(() => {}) });
     await app.switchInSettings();
     await gone(/可以更新/);
   });
 
   it("检查途中监听恢复：查到后通知与安装的都是新版本", async () => {
     let found!: (status: UpdateStatus) => void;
-    const app = await missedNotices({ check: () => new Promise((resolve) => (found = resolve)) });
+    const app = await noticed({ check: () => new Promise((resolve) => (found = resolve)) });
     await app.switchInSettings();
     await app.recover();
     await gone(/可以更新/);
@@ -120,7 +124,7 @@ describe("只有 state-changed 挂不上时换更新通道", () => {
   });
 
   it("旧版本安装失败后留着的“重试”也撤掉，不会装成新通道的版本", async () => {
-    const app = await missedNotices();
+    const app = await noticed();
     press("安装并重启");
     await toast().findByText(`正在更新到 ${OLD}`);
     await app.failInstall();
@@ -132,10 +136,43 @@ describe("只有 state-changed 挂不上时换更新通道", () => {
   });
 });
 
+describe("监听正常", () => {
+  it("换通道：立即换成新版本的通知，更新状态只重读一次", async () => {
+    const app = await noticed({ healthy: true });
+    const reads = app.fake.calls("update_status").length;
+    await app.switchInSettings();
+    expect(await toast().findByText(`Kinshoko ${NEW} 可以更新`)).toBeTruthy();
+    expect(toast().queryByText(`Kinshoko ${OLD} 可以更新`)).toBeNull();
+    expect(app.fake.calls("update_status")).toHaveLength(reads + 1);
+  });
+
+  it.each([
+    { closed: false, shown: 1 },
+    { closed: true, shown: 0 },
+  ])("检查失败后又查到同一版本：画师关过通知（$closed）时才不再通知", async ({ closed, shown }) => {
+    const results = [{ state: "failed", message: { code: "updateCheckFailed" } }, available(OLD)] as UpdateStatus[];
+    const app = await noticed({ healthy: true, check: async () => results.shift()! });
+    if (closed) {
+      fireEvent.click(toast().getByRole("button", { name: "关闭提示", hidden: true }));
+      await gone(/可以更新/);
+    }
+    app.openSettings();
+    const check = await screen.findByRole("button", { name: "检查更新" });
+    fireEvent.click(check);
+    // 后端已经没有可安装的版本，旧的安装按钮不留着。
+    await screen.findByRole("alert");
+    await gone(/可以更新/);
+    await waitFor(() => expect(check.hasAttribute("disabled")).toBe(false));
+    fireEvent.click(check);
+    await screen.findByText(`可以更新到 ${OLD}`);
+    expect(toast().queryAllByText(`Kinshoko ${OLD} 可以更新`)).toHaveLength(shown);
+  });
+});
+
 describe("界面没得知目标已换", () => {
   // 例如恢复程序设置换了通道，两路通知都没收到，后端又查到了别的版本。
   it.each(["安装并重启", "重试"])("点旧版本的“%s”：后端拒绝，不装别的版本，通知改成现在能装的版本", async (action) => {
-    const app = await missedNotices();
+    const app = await noticed();
     if (action === "重试") {
       press("安装并重启");
       await toast().findByText(`正在更新到 ${OLD}`);
@@ -156,7 +193,7 @@ describe("界面没得知目标已换", () => {
     ["一直没回来", () => new Promise<UpdateStatus>(() => {})],
     ["失败", () => Promise.reject({ code: "system", detail: "读取失败" })],
   ])("换通道的主题抢在 listen 的 Promise 之前到达，补读%s：仍立即收起旧版本", async (_, read) => {
-    const app = await missedNotices({ early: true });
+    const app = await noticed({ early: true });
     // 重试的那次已经在后端登记，只是 Promise 还没回来。
     await waitFor(() => expect(app.attempts()).toBe(2), { timeout: 5_000 });
     app.readWith(read);

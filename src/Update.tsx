@@ -117,7 +117,10 @@ export function UpdateSection({
   };
 
   const changeChannel = async (next: UpdateChannel) => {
-    if (onChannel && (await onChannel(next))) await check();
+    if (!onChannel || !(await onChannel(next))) return;
+    // 保存成功就说明后端已作废旧通道的结果。不等后端通知：通知没收到时，旧的安装按钮也要立即撤掉。
+    acceptUpdateStatus({ state: "unchecked" });
+    await check();
   };
 
   const pill =
@@ -311,7 +314,10 @@ export function UpdateNotice() {
   // 就收起，新版本由下面另行通知。换通道的通知没收到时也靠这里；监听恢复后读回同一版本，通知留着。
   useEffect(() => {
     if (refreshing || status === null || installingVersion !== null) return;
-    if (status.state !== "available" || status.version !== announced.current) withdraw();
+    if (shown.current === null || (status.state === "available" && status.version === announced.current)) return;
+    withdraw();
+    // 不是画师关掉的：以后又查到这个版本，照常通知。
+    announced.current = null;
   }, [status, refreshing, installingVersion, withdraw]);
 
   // 进度事件经共享镜像到达；每一次都是这一刻的完整进度，直接就地更新通知。

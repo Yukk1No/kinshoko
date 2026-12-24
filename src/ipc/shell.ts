@@ -1,7 +1,7 @@
 import { commands } from "../bindings/commands";
 import type { RuntimeCapabilities } from "../bindings/RuntimeCapabilities";
 import type { RuntimeStatus } from "../bindings/RuntimeStatus";
-import { onBackendEvent, stateTopics, type Unlisten as UnlistenFn } from "./stateEvents";
+import { onBackendEvent, type Unlisten as UnlistenFn } from "./stateEvents";
 import type { BackupPreview } from "../bindings/BackupPreview";
 import type { BackupStatus } from "../bindings/BackupStatus";
 import type { RestoreReport } from "../bindings/RestoreReport";
@@ -264,11 +264,8 @@ export function checkUpdate(): Promise<UpdateStatus> {
 }
 
 /** 换更新通道（#204）：保存选择，作废上一次检查的结果；随后按新通道重新检查。 */
-export async function setUpdateChannel(channel: UpdateChannel): Promise<ShellSettingsView> {
-  const view = await commands.updater.setUpdateChannel({ channel });
-  // 命令成功就说明旧通道的结果已作废，不等后端通知：通知没收到时，旧的安装按钮也要立即撤掉。
-  stateTopics.publishLocal(["update-channel"]);
-  return view;
+export function setUpdateChannel(channel: UpdateChannel): Promise<ShellSettingsView> {
+  return commands.updater.setUpdateChannel({ channel });
 }
 
 /** 下载并安装画师确认的 `version`；此刻查到的已不是它时后端拒绝。成功时 Kinshoko 退出、装好后重新启动。 */
