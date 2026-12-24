@@ -13,8 +13,8 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use kinshoko_core::backup::{
-    BackupError, BackupSource, BackupSources, PackageExport, RestoreReport, RestoreRequest,
-    RestoreSelection, ScopeSelection, compute_scope, export_backup_package,
+    BackupError, BackupPackage, BackupSource, BackupSources, PackageExport, RestoreReport,
+    RestoreRequest, RestoreSelection, ScopeSelection, compute_scope, export_backup_package,
 };
 use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::package::VolumeLimits;
@@ -30,16 +30,17 @@ fn folder_and_zip(layout: &Path, out: &Path) -> [(&'static str, BackupSource); 2
     while let Some(dir) = dirs.pop() {
         for entry in std::fs::read_dir(dir).unwrap() {
             let path = entry.unwrap().path();
+            let rel = path.strip_prefix(layout.parent().unwrap()).unwrap();
+            let rel = rel.to_string_lossy().replace('\\', "/");
             if path.is_dir() {
+                writer
+                    .add_directory(rel, SimpleFileOptions::default())
+                    .unwrap();
                 dirs.push(path);
                 continue;
             }
-            let rel = path.strip_prefix(layout.parent().unwrap()).unwrap();
             writer
-                .start_file(
-                    rel.to_string_lossy().replace('\\', "/"),
-                    SimpleFileOptions::default(),
-                )
+                .start_file(rel, SimpleFileOptions::default())
                 .unwrap();
             writer.write_all(&std::fs::read(&path).unwrap()).unwrap();
         }
@@ -273,11 +274,142 @@ fn a_date_with_a_damaged_record_stays_listed_and_names_the_item() {
     assert_eq!(whole.libraries.len(), 2);
 }
 
+/// 参考组引用的图库在清单里对不上：只有清单写明没备份它时才照原样恢复，否则不恢复成失去连接的组。
+#[test]
+fn a_group_is_not_restored_disconnected_from_a_damaged_library_record() {
+    /// 从图库清单里去掉旧库，返回它的身份。
+    fn drop_record(m: &mut Value) -> Value {
+        let id = item(m, "libraries", "旧库")["id"].clone();
+        let libraries = m["libraries"].as_array_mut().unwrap();
+        libraries.retain(|l| l["id"] != id);
+        id
+    }
+    fn drop_from_scope(m: &mut Value) -> Value {
+        let id = drop_record(m);
+        let libraries = m["scope"]["libraries"].as_array_mut().unwrap();
+        libraries.retain(|l| l["id"] != id);
+        id
+    }
+    fn uncovered(m: &mut Value, group: &str, id: Value) {
+        let group = item(m, "groups", group);
+        let group = json!({ "id": group["id"], "name": group["name"] });
+        m["scope"]["uncovered"] = json!([{
+            "kind": "library", "group": group, "libraryId": id, "libraryName": "旧库",
+        }]);
+    }
+    let library = || {
+        incomplete(ErrorKind::SnapshotLibraryMismatch {
+            name: "旧库".into(),
+        })
+    };
+    let group = || {
+        incomplete(ErrorKind::SnapshotGroupMismatch {
+            name: "眼睛参考".into(),
+        })
+    };
+    let needs = ErrorKind::RestoreGroupNeedsLibrary {
+        group: "眼睛参考".into(),
+        library: "旧库".into(),
+    };
+    // 情况、改法、不选旧库时的结果、整天恢复的结果；`None` 是照常恢复。
+    type Case = (
+        &'static str,
+        fn(&mut Value),
+        Option<ErrorKind>,
+        Option<ErrorKind>,
+    );
+    let cases: [Case; 7] = [
+        (
+            "身份不能用",
+            |m| item(m, "libraries", "旧库")["id"] = json!("../旧库"),
+            Some(needs.clone()),
+            Some(library()),
+        ),
+        (
+            "身份换成了别的",
+            |m| item(m, "libraries", "旧库")["id"] = json!("0123456789abcdef"),
+            Some(needs),
+            Some(library()),
+        ),
+        (
+            "图库的记录不见了",
+            |m| {
+                drop_record(m);
+            },
+            Some(library()),
+            Some(library()),
+        ),
+        (
+            "范围里也没有",
+            |m| {
+                drop_from_scope(m);
+            },
+            Some(group()),
+            Some(group()),
+        ),
+        (
+            "写明的是别的参考组没覆盖",
+            |m| {
+                let id = drop_from_scope(m);
+                uncovered(m, "光照", id);
+            },
+            Some(group()),
+            Some(group()),
+        ),
+        (
+            "写明没覆盖",
+            |m| {
+                let id = drop_from_scope(m);
+                uncovered(m, "眼睛参考", id);
+            },
+            None,
+            None,
+        ),
+        (
+            "写明跳过了",
+            |m| {
+                let id = drop_record(m);
+                m["skipped"] = json!([{
+                    "library": { "id": id, "name": "旧库" }, "reason": "移动盘没插",
+                }]);
+            },
+            None,
+            None,
+        ),
+    ];
+
+    let backups = two_days();
+    let manifest = backups.manifest(&backups.second);
+    let intact = std::fs::read(&manifest).unwrap();
+    let before: Value = serde_json::from_slice(&intact).unwrap();
+    let healthy = healthy(&before);
+    let linked = RestoreSelection {
+        groups: vec![
+            item(&mut before.clone(), "groups", "眼睛参考")["id"]
+                .as_str()
+                .unwrap()
+                .into(),
+        ],
+        ..healthy.clone()
+    };
+    for (what, edit, without, whole) in cases {
+        std::fs::write(&manifest, edit_json(&intact, &edit)).unwrap();
+        let out = tempfile::tempdir().unwrap();
+        for (kind, source) in folder_and_zip(&backups.layout, out.path()) {
+            let what = format!("{what}，{kind}");
+            let restored = |selection| restore(&source, &backups.second, selection);
+            assert_eq!(restored(Some(&linked)).err(), without, "{what}");
+            assert_eq!(restored(None).err(), whole, "{what}");
+            assert_only_healthy(&restored(Some(&healthy)).unwrap(), &what);
+        }
+    }
+}
+
 /// 有一天的清单读不了：列表里另列那一天与原因，不悄悄少一天；选中它时照旧报错，另一天照常恢复。
 #[test]
 fn an_unreadable_date_is_listed_with_its_reason() {
     type Break = fn(&Path);
-    let cases: [(&str, Break, &str); 4] = [
+    let cases: [(&str, Break, &str); 5] = [
         (
             "清单写坏了",
             |snapshot| std::fs::write(snapshot.join("manifest.json"), b"{\"format\":").unwrap(),
@@ -309,6 +441,14 @@ fn an_unreadable_date_is_listed_with_its_reason() {
                 std::fs::write(path, bytes).unwrap();
             },
             "snapshotManifestMismatch",
+        ),
+        (
+            "文件夹是空的",
+            |snapshot| {
+                std::fs::remove_dir_all(snapshot).unwrap();
+                std::fs::create_dir(snapshot).unwrap();
+            },
+            "manifestUnreadable",
         ),
     ];
     let backups = two_days();
@@ -414,6 +554,39 @@ fn a_backup_file_with_a_damaged_record_still_opens() {
         assert_only_healthy(
             &restore(&source, &snapshot.id, Some(&healthy(&before))).unwrap(),
             what,
+        );
+
+        // 坏的是图库的记录：预览照样说出跨库的参考组要它，界面据此提醒；不带上它就不恢复这个组。
+        if what.starts_with("参考组") || what.starts_with("截图") {
+            continue;
+        }
+        let preview = BackupPackage::open(&damaged).unwrap().preview();
+        let eyes = &snapshot
+            .groups
+            .iter()
+            .find(|g| g.name == "眼睛参考")
+            .unwrap();
+        let mut needs = preview
+            .group_libraries
+            .into_iter()
+            .find(|g| g.group == eyes.id)
+            .unwrap()
+            .libraries;
+        let mut listed: Vec<String> = snapshot.libraries.iter().map(|l| l.id.clone()).collect();
+        needs.sort();
+        listed.sort();
+        assert_eq!(needs, listed, "{what}");
+        let linked = RestoreSelection {
+            groups: vec![eyes.id.clone()],
+            ..healthy(&before)
+        };
+        assert_eq!(
+            restore(&source, &snapshot.id, Some(&linked)).unwrap_err(),
+            ErrorKind::RestoreGroupNeedsLibrary {
+                group: "眼睛参考".into(),
+                library: "旧库".into(),
+            },
+            "{what}"
         );
     }
 }

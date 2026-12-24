@@ -147,6 +147,38 @@ impl Manifest {
         }
         self.groups.iter().try_for_each(ManifestGroup::check_record)
     }
+
+    /// 参考组 `group` 引用的图库 `library_id` 在清单里的记录。写备份时，参考组引用的图库要么在
+    /// 范围里，要么写明没覆盖；范围里的要么有记录，要么写明跳过了。写明没备份时为 `None`；此外
+    /// 对不上的是记录坏了：范围里有它时按名称认出身份坏了的那项记录，认不出就说出是哪一项。
+    pub(super) fn group_library(
+        &self,
+        group: &ManifestGroup,
+        library_id: &str,
+    ) -> Result<Option<&ManifestLibrary>, RestoreProblem> {
+        if let Some(lib) = self.libraries.iter().find(|l| l.id == library_id) {
+            return Ok(Some(lib));
+        }
+        let uncovered = self.scope.uncovered.iter().any(|u| {
+            matches!(u, Uncovered::Library { group: g, library_id: id, .. }
+                if g.id == group.id && id == library_id)
+        });
+        if uncovered || self.skipped.iter().any(|s| s.library.id == library_id) {
+            return Ok(None);
+        }
+        let Some(item) = self.scope.libraries.iter().find(|l| l.id == library_id) else {
+            return Err(RestoreProblem::GroupMismatch {
+                name: group.name.clone(),
+            });
+        };
+        self.libraries
+            .iter()
+            .find(|l| l.name == item.name && !self.scope.libraries.iter().any(|s| s.id == l.id))
+            .map(Some)
+            .ok_or_else(|| RestoreProblem::LibraryMismatch {
+                name: item.name.clone(),
+            })
+    }
 }
 
 impl ManifestLibrary {

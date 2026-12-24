@@ -20,6 +20,8 @@ pub struct ZippedBackupFolder {
     archive: Mutex<Archive>,
     /// 外层文件夹下的相对路径（`/` 分隔）→ 条目序号。
     entries: HashMap<String, usize>,
+    /// `snapshots/` 下的文件夹名，包括里面什么都没有的。
+    dates: BTreeSet<String>,
 }
 
 /// `path` 是手动压成 ZIP 的备份文件夹。读不了或不是备份时为 `false`，不报错。
@@ -58,6 +60,13 @@ fn manifest_entry(name: &str) -> Option<(&str, &str)> {
     valid_id(id).then_some((prefix, id))
 }
 
+/// `snapshots/` 下的条目（文件夹自己的，或它里面的）在哪个文件夹。
+fn date_folder(rel: &str) -> Option<&str> {
+    let rest = rel.strip_prefix(SNAPSHOTS)?.strip_prefix('/')?;
+    let (date, _) = rest.split_once('/')?;
+    (!date.is_empty()).then_some(date)
+}
+
 impl ZippedBackupFolder {
     /// 打开并认出 ZIP 里的备份；不是 ZIP 或里面没有 Kinshoko 备份时是
     /// [`RestoreProblem::NotABackup`]。
@@ -81,22 +90,27 @@ impl ZippedBackupFolder {
         let mut zipped = ZippedBackupFolder {
             archive: Mutex::new(archive),
             entries: HashMap::new(),
+            dates: BTreeSet::new(),
         };
         // 一个 ZIP 里有几份备份时用外层最浅的那份。
         for prefix in prefixes {
-            zipped.entries = names
-                .iter()
-                .enumerate()
-                .filter(|(_, n)| !n.ends_with('/'))
-                .filter_map(|(i, n)| {
-                    let rel = if prefix.is_empty() {
-                        Some(n.as_str())
-                    } else {
-                        n.strip_prefix(prefix).and_then(|r| r.strip_prefix('/'))
-                    };
-                    rel.map(|r| (r.to_string(), i))
-                })
-                .collect();
+            zipped.entries.clear();
+            zipped.dates.clear();
+            for (i, name) in names.iter().enumerate() {
+                let rel = if prefix.is_empty() {
+                    Some(name.as_str())
+                } else {
+                    name.strip_prefix(prefix).and_then(|r| r.strip_prefix('/'))
+                };
+                let Some(rel) = rel else { continue };
+                if let Some(date) = date_folder(rel) {
+                    zipped.dates.insert(date.to_string());
+                }
+                // 以 `/` 结尾的是文件夹自己的条目，没有内容。
+                if !rel.ends_with('/') {
+                    zipped.entries.insert(rel.to_string(), i);
+                }
+            }
             if zipped.ids().any(|id| zipped.marked_as_backup(&id)) {
                 return Ok(zipped);
             }
@@ -166,15 +180,9 @@ impl ZippedBackupFolder {
 
 impl SnapshotSource for ZippedBackupFolder {
     fn snapshot_ids(&self) -> Result<Vec<String>, BackupError> {
-        let ids: BTreeSet<&str> = self
-            .entries
-            .keys()
-            .filter_map(|rel| {
-                rel.strip_prefix(SNAPSHOTS)?
-                    .strip_prefix('/')?
-                    .split_once('/')
-            })
-            .map(|(id, _)| id)
+        Ok(self
+            .dates
+            .iter()
             .filter(|id| !id.ends_with(INCOMPLETE))
             .filter(|id| {
                 valid_id(id)
@@ -182,8 +190,8 @@ impl SnapshotSource for ZippedBackupFolder {
                         .entries
                         .contains_key(&format!("{SNAPSHOTS}/{id}/{MANIFEST}"))
             })
-            .collect();
-        Ok(ids.into_iter().map(str::to_owned).collect())
+            .cloned()
+            .collect())
     }
 
     fn manifest(&self, snapshot_id: &str) -> Result<Manifest, BackupError> {
@@ -193,16 +201,14 @@ impl SnapshotSource for ZippedBackupFolder {
         if !valid_id(snapshot_id) {
             return Err(BackupError::UnknownSnapshot);
         }
-        let dir = format!("{SNAPSHOTS}/{snapshot_id}");
-        let has = |dir: &str| self.entries.keys().any(|k| k.starts_with(dir));
-        if !has(&format!("{dir}/")) {
-            return if has(&format!("{dir}{INCOMPLETE}/")) {
+        if !self.dates.contains(snapshot_id) {
+            return if self.dates.contains(&format!("{snapshot_id}{INCOMPLETE}")) {
                 Err(RestoreProblem::Unfinished.into())
             } else {
                 Err(BackupError::UnknownSnapshot)
             };
         }
-        let rel = format!("{dir}/{MANIFEST}");
+        let rel = format!("{SNAPSHOTS}/{snapshot_id}/{MANIFEST}");
         let bytes = self
             .read(&rel, MANIFEST_LIMIT)
             .map_err(RestoreProblem::ManifestUnreadable)?;

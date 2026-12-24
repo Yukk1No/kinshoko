@@ -412,7 +412,7 @@ impl BackupPackage {
             .snapshot
             .groups
             .iter()
-            .map(|g| self.group_details(&g.id))
+            .map(|g| self.group_details(g))
             .collect();
         PackagePreview {
             package_id: self.root.package_id.clone(),
@@ -425,23 +425,25 @@ impl BackupPackage {
         }
     }
 
-    fn group_details(&self, group_id: &str) -> GroupLibraries {
+    fn group_details(&self, record: &ManifestGroup) -> GroupLibraries {
         let group = self
             .snapshot_file(
                 &self.snapshot.id,
-                &format!("groups/{group_id}.json"),
+                &format!("groups/{}.json", record.id),
                 SMALL_LIMIT,
             )
             .ok()
             .and_then(|bytes| crate::reference_groups::parse(&bytes).ok());
         GroupLibraries {
-            group: group_id.to_owned(),
+            group: record.id.clone(),
             created_at: group.as_ref().map(|g| g.created_at),
             libraries: group
                 .map(|g| {
+                    // 图库的记录坏了也列出来，用清单里的身份，让画师看到这个组还要它。
                     g.library_ids()
-                        .into_iter()
-                        .filter(|id| self.snapshot.libraries.iter().any(|l| &l.id == id))
+                        .iter()
+                        .filter_map(|id| self.snapshot.group_library(record, id).ok().flatten())
+                        .map(|l| l.id.clone())
                         .collect()
                 })
                 .unwrap_or_default(),

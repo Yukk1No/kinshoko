@@ -99,8 +99,14 @@ pub(super) fn restore_from(
         let scratch = batch.stage().join(".read");
         let mut databases = Vec::new();
         for lib in &mut manifest.libraries {
-            let db = source.database(snapshot_id, lib, &scratch)?;
             let mismatch = lib.mismatch();
+            let db = match source.database(snapshot_id, lib, &scratch) {
+                // 记录的身份或文件键指不到数据库快照。
+                Err(BackupError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(mismatch.into());
+                }
+                db => db?,
+            };
             if library::hash_file(&db).ok().as_deref() != Some(&lib.database_sha256) {
                 return Err(mismatch.into());
             }
@@ -145,17 +151,20 @@ pub(super) fn restore_from(
             let captures = group_captures::load(g, |rel| {
                 source.snapshot_file(snapshot_id, rel, GROUP_FILE_LIMIT)
             })?;
-            // 只恢复一部分时，组依赖的库在快照里却没选上：不恢复成连着别处的残缺组。
-            if selection.is_some()
-                && let Some(missing) = ReferenceGroups::snapshot_libraries(&bytes)?
-                    .into_iter()
-                    .filter_map(|id| whole.libraries.iter().find(|l| l.id == id))
-                    .find(|l| !manifest.libraries.iter().any(|m| m.id == l.id))
-            {
-                return Err(BackupError::GroupNeedsLibrary {
-                    group: g.name.clone(),
-                    library: missing.name.clone(),
-                });
+            // 组依赖的库在快照里却没选上，或它的记录坏了：不恢复成连着别处的残缺组。
+            for id in ReferenceGroups::snapshot_libraries(&bytes)? {
+                let Some(lib) = whole.group_library(g, &id)? else {
+                    continue;
+                };
+                if !manifest.libraries.iter().any(|m| m.id == lib.id) {
+                    return Err(BackupError::GroupNeedsLibrary {
+                        group: g.name.clone(),
+                        library: lib.name.clone(),
+                    });
+                }
+                if lib.id != id {
+                    return Err(lib.mismatch().into());
+                }
             }
             group_bytes.push((g, bytes));
             group_captures.push(captures);
