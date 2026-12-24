@@ -64,7 +64,7 @@ export function SharedFacts({
     return path ? [{ folderId, count, path: path.join(" / ") }] : [];
   });
   return (
-    <dl className="insp-facts">
+    <dl className="insp-facts is-tray">
       {folders.length > 0 && (
         <>
           <dt>{t("folders.title")}</dt>

@@ -140,7 +140,7 @@ it("同名图库在切换按钮的提示里显示最短独立路径", async () =
 it("只在一个图库的图直接显示详情，没有图库切换", async () => {
   fakeBackend.typed(sourceReads(() => ({ originalName: "only.png" })));
   render(<WorkspaceSources card={{ ...card, sources: card.sources.slice(0, 1) }} onClose={vi.fn()} />);
-  await screen.findByText("only.png");
+  await screen.findByRole("heading", { name: "only.png" });
   expect(screen.queryByRole("group", { name: "所在图库" })).toBeNull();
 });
 
@@ -194,7 +194,7 @@ it("三库同图注销所选图库后，详情回到仍可用的代表图", asyn
   const third = { ...card.sources[0]!, libraryId: "C", imageId: "c", libraryName: "副本" };
   const props = { picked: "B/b", onPick: vi.fn(), onClose: vi.fn() };
   const { rerender } = render(<WorkspaceSources {...props} card={{ ...card, sources: [...card.sources, third] }} />);
-  await screen.findByText("b.png");
+  await screen.findByRole("heading", { name: "b.png" });
   rerender(<WorkspaceSources {...props} card={{ ...card, sources: [card.sources[0]!, third] }} />);
-  await screen.findByText("a.png");
+  await screen.findByRole("heading", { name: "a.png" });
 });

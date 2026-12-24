@@ -58,6 +58,7 @@
 @import "./shell/inspector.css" layer(feature);
 @import "./shell/welcome.css" layer(feature);
 @import "./shell/inspector-tags.css" layer(feature);
+@import "./shell/inspector-specimen.css" layer(feature);
 @import "./wall/wall.css" layer(feature);
 @import "./wall/exit/exit-fx.css" layer(feature);
 @import "./desktop/desk-groups.css" layer(feature);

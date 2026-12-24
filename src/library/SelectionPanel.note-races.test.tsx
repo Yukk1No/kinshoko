@@ -54,7 +54,7 @@ function heldNotes(read: (image: ImageDetail) => ImageDetail | Promise<ImageDeta
   const view = render(panel("A"));
   const select = async (id: string) => {
     view.rerender(panel(id));
-    await screen.findByText(`${id}.png`);
+    await screen.findByRole("heading", { name: `${id}.png` });
   };
   const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "备注" });
   return { pending, errors, store, select, box, setSafe: (safe: boolean) => view.rerender(panel("A", safe)) };
@@ -63,7 +63,7 @@ function heldNotes(read: (image: ImageDetail) => ImageDetail | Promise<ImageDeta
 describe("图库详情备注的保存时序", () => {
   it("A→B→A，B 已显示而 A 的保存还在路上时，A 仍显示自己的草稿", async () => {
     const { pending, select, box } = heldNotes();
-    await screen.findByText("A.png");
+    await screen.findByRole("heading", { name: "A.png" });
     fireEvent.change(box(), { target: { value: "A draft" } });
 
     await select("B");
@@ -80,7 +80,7 @@ describe("图库详情备注的保存时序", () => {
   it("离开 A 后保存失败，切回可用原文重试，切换详情不会自动反复请求", async () => {
     const { pending, errors, select, box, store } = heldNotes();
     const failure = new Error("write failed");
-    await screen.findByText("A.png");
+    await screen.findByRole("heading", { name: "A.png" });
     fireEvent.change(box(), { target: { value: "A draft" } });
     await select("B");
     await pending[0].finish(failure);
@@ -99,7 +99,7 @@ describe("图库详情备注的保存时序", () => {
 
   it("旧保存未完成时改回原文，第二次提交会按顺序把原文写回", async () => {
     const { pending, box, store } = heldNotes();
-    await screen.findByText("A.png");
+    await screen.findByRole("heading", { name: "A.png" });
     fireEvent.change(box(), { target: { value: "temporary" } });
     fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
     fireEvent.change(box(), { target: { value: "A original" } });
@@ -118,7 +118,7 @@ describe("图库详情备注的保存时序", () => {
 
   it("慢保存期间重复点保存只发一次，改回来源要等旧保存完成再写", async () => {
     const { pending, box, store } = heldNotes();
-    await screen.findByText("A.png");
+    await screen.findByRole("heading", { name: "A.png" });
     fireEvent.change(box(), { target: { value: "first" } });
     const save = screen.getByRole("button", { name: "保存备注" });
     fireEvent.click(save);
@@ -135,7 +135,7 @@ describe("图库详情备注的保存时序", () => {
 
   it("还没提交时改回原文，不写入备注", async () => {
     const { pending, box, select } = heldNotes();
-    await screen.findByText("A.png");
+    await screen.findByRole("heading", { name: "A.png" });
     fireEvent.change(box(), { target: { value: "temporary" } });
     fireEvent.change(box(), { target: { value: "A original" } });
     fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
@@ -150,7 +150,7 @@ describe("图库详情备注的保存时序", () => {
     const { pending, box, select, store } = heldNotes((image) =>
       image.id === "A" && ++readsOfA === 2 ? late.promise : image,
     );
-    await screen.findByText("A.png");
+    await screen.findByRole("heading", { name: "A.png" });
     fireEvent.change(box(), { target: { value: "A draft" } });
     await select("B");
     const old = store.get("A")!;
@@ -198,7 +198,7 @@ describe("图库详情备注的保存时序", () => {
     const sealedRead = deferred<ImageDetail>();
     let hide = false;
     const { pending, box, setSafe } = heldNotes((image) => (hide ? sealedRead.promise : image));
-    await screen.findByText("A.png");
+    await screen.findByRole("heading", { name: "A.png" });
     fireEvent.change(box(), { target: { value: "hidden draft" } });
     fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
     hide = true;
@@ -213,7 +213,7 @@ describe("图库详情备注的保存时序", () => {
 
   it("失焦时还在输入法选字，等选字结束再提交完整备注", async () => {
     const { pending, box } = heldNotes();
-    await screen.findByText("A.png");
+    await screen.findByRole("heading", { name: "A.png" });
     fireEvent.compositionStart(box());
     fireEvent.change(box(), { target: { value: "toushi" } });
     expect(fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true, keyCode: 229 })).toBe(true);

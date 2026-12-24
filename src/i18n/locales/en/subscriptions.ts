@@ -395,6 +395,7 @@ const subscriptions: Translation<typeof zh> = {
     loadMore: "Load more",
     onlyUncollected: "Uncollected only",
     unbookmarked: "Removed from pixiv bookmarks",
+    restoredPrivate: "Bookmarked privately on pixiv",
     collectRest_one: "Add the other page",
     collectRest_other: "Add the other {{count}} pages",
     collectedIn: "In “{{libraries}}”",
