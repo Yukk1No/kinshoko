@@ -10,12 +10,12 @@ import type { PlannedName } from "../PlannedName";
 import type { RestoreReport } from "../RestoreReport";
 import type { RestoreSelection } from "../RestoreSelection";
 import type { ScopeSelection } from "../ScopeSelection";
-import type { SnapshotSummary } from "../SnapshotSummary";
+import type { SnapshotList } from "../SnapshotList";
 
 export type BackupCommands = {
   backup_preview: Command<"app", { selection: ScopeSelection }, BackupPreview>;
-  backup_snapshots: Command<"app", NoArgs, Array<SnapshotSummary>>;
-  backup_source_snapshots: Command<"app", { source: string }, Array<SnapshotSummary>>;
+  backup_snapshots: Command<"app", NoArgs, SnapshotList>;
+  backup_source_snapshots: Command<"app", { source: string }, SnapshotList>;
   backup_status: Command<"app", NoArgs, BackupStatus>;
   cancel_backup_file_export: Command<"app", NoArgs, null>;
   cancel_restore: Command<"app", NoArgs, null>;

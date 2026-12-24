@@ -165,11 +165,25 @@ impl ZippedBackupFolder {
 }
 
 impl SnapshotSource for ZippedBackupFolder {
-    fn manifests(&self) -> Result<Vec<Manifest>, BackupError> {
-        Ok(self
-            .ids()
-            .filter_map(|id| self.manifest(&id).ok())
-            .collect())
+    fn snapshot_ids(&self) -> Result<Vec<String>, BackupError> {
+        let ids: BTreeSet<&str> = self
+            .entries
+            .keys()
+            .filter_map(|rel| {
+                rel.strip_prefix(SNAPSHOTS)?
+                    .strip_prefix('/')?
+                    .split_once('/')
+            })
+            .map(|(id, _)| id)
+            .filter(|id| !id.ends_with(INCOMPLETE))
+            .filter(|id| {
+                valid_id(id)
+                    || self
+                        .entries
+                        .contains_key(&format!("{SNAPSHOTS}/{id}/{MANIFEST}"))
+            })
+            .collect();
+        Ok(ids.into_iter().map(str::to_owned).collect())
     }
 
     fn manifest(&self, snapshot_id: &str) -> Result<Manifest, BackupError> {
@@ -179,19 +193,24 @@ impl SnapshotSource for ZippedBackupFolder {
         if !valid_id(snapshot_id) {
             return Err(BackupError::UnknownSnapshot);
         }
-        let rel = format!("{SNAPSHOTS}/{snapshot_id}/{MANIFEST}");
-        if !self.entries.contains_key(&rel) {
-            let unfinished = format!("{SNAPSHOTS}/{snapshot_id}{INCOMPLETE}/");
-            return if self.entries.keys().any(|k| k.starts_with(&unfinished)) {
+        let dir = format!("{SNAPSHOTS}/{snapshot_id}");
+        let has = |dir: &str| self.entries.keys().any(|k| k.starts_with(dir));
+        if !has(&format!("{dir}/")) {
+            return if has(&format!("{dir}{INCOMPLETE}/")) {
                 Err(RestoreProblem::Unfinished.into())
             } else {
                 Err(BackupError::UnknownSnapshot)
             };
         }
+        let rel = format!("{dir}/{MANIFEST}");
         let bytes = self
             .read(&rel, MANIFEST_LIMIT)
             .map_err(RestoreProblem::ManifestUnreadable)?;
-        Ok(parse_manifest(&bytes)?)
+        let manifest = parse_manifest(&bytes)?;
+        if manifest.id != snapshot_id {
+            return Err(RestoreProblem::ManifestIdMismatch.into());
+        }
+        Ok(manifest)
     }
 
     fn database(
@@ -200,7 +219,7 @@ impl SnapshotSource for ZippedBackupFolder {
         lib: &ManifestLibrary,
         scratch: &Path,
     ) -> Result<PathBuf, BackupError> {
-        let rel = lib.database_path();
+        let rel = lib.database_path()?;
         let target = scratch.join(&rel);
         fs::create_dir_all(target.parent().expect("数据库快照有上级目录"))?;
         let name = rel
@@ -221,20 +240,13 @@ impl SnapshotSource for ZippedBackupFolder {
     }
 
     fn has_original(&self, file: &OriginalFile) -> bool {
-        stored_name(&file.sha256).is_some_and(|name| self.entries.contains_key(&name))
+        original_entry(&file.sha256).is_some_and(|name| self.entries.contains_key(&name))
     }
 
     fn fetch_original(&self, file: &OriginalFile, target: &Path) -> std::io::Result<()> {
-        let name = stored_name(&file.sha256).ok_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid original sha256")
-        })?;
+        let name = original_entry(&file.sha256).ok_or(std::io::ErrorKind::InvalidInput)?;
         self.copy(&name, target, file.size)
     }
-}
-
-/// 原图区里的条目名，与 [`BackupTarget::stored`] 的布局一致。
-pub(super) fn stored_name(sha: &str) -> Option<String> {
-    valid_sha256(sha).then(|| format!("{STORE}/{}/{sha}", &sha[..2]))
 }
 
 #[cfg(test)]

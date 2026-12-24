@@ -1,5 +1,6 @@
 import type { BackupPreview } from "../bindings/BackupPreview";
 import type { BackupStatus } from "../bindings/BackupStatus";
+import type { SnapshotList } from "../bindings/SnapshotList";
 import { fakeBackend, type TypedReplies } from "../test/backend";
 import { planNames } from "../backup/BackupFileRestore.fixtures";
 
@@ -48,11 +49,14 @@ export const narrowed: BackupPreview = {
   targetFreeBytes: null,
 };
 
+/** 备份位置里的日期，都读得了。 */
+export const listed = (snapshots: SnapshotList["snapshots"]): SnapshotList => ({ snapshots, unreadable: [] });
+
 /** 备份设置的假后端：两个已登记的图库，其余照 `replies`。 */
 export const backend = (replies: TypedReplies) =>
   fakeBackend.typed({
     registered_libraries: registrations,
     plan_restore_names: planNames(),
-    backup_snapshots: [],
+    backup_snapshots: listed([]),
     ...replies,
   });

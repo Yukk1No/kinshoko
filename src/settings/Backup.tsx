@@ -95,9 +95,11 @@ export function BackupSettings() {
     backupSnapshotsKey(target ?? "", status?.plan.lastSnapshot ?? null),
     target !== null && status?.plan.lastSnapshot != null,
   );
-  const missed = snapshots.value === null ? [] : missedLibraries(snapshots.value);
+  /** 上次备份的那份读不了：它跳过了哪些图库不知道，更早那份跳过的不能算在它头上。 */
+  const lastUnreadable = snapshots.value?.unreadable.some((u) => u.id === status?.plan.lastSnapshot) ?? false;
+  const missed = snapshots.value === null || lastUnreadable ? [] : missedLibraries(snapshots.value.snapshots);
   /** 读不到备份位置里的快照时，不知道哪些图库跳过了，不显示“已备份”。 */
-  const coverageUnknown = snapshots.error !== null;
+  const coverageUnknown = snapshots.error !== null || lastUnreadable;
   useMirrorErrorReport(snapshots.error, fail);
   /** 上一份已接受的估计，只用于新估计未回时按弱化样式留住布局；乱序交付由镜像处理。 */
   const [previewCache, setPreviewCache] = useState<PreviewResult | null>(null);

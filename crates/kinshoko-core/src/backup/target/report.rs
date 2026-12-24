@@ -1,7 +1,7 @@
 //! 备份目标对外的错误、进度与报告。
 
 use super::*;
-use crate::error_projection::StoredReason;
+use crate::error_projection::{Failure, StoredReason};
 
 /// 备份与恢复的错误。交给界面时转成错误代码；`Display` 是日志里的中文说明。
 #[derive(Debug)]
@@ -86,8 +86,6 @@ pub enum RestoreProblem {
     NotABackup,
     /// 清单由更新版本写成，带着它的格式版本。
     NewerVersion(u32),
-    /// 清单里的数据库快照文件键无效。
-    DatabaseKey,
     /// 资料库 `name` 的数据库快照与清单不符。
     LibraryMismatch {
         name: String,
@@ -145,7 +143,6 @@ impl std::fmt::Display for RestoreProblem {
             Self::NewerVersion(version) => {
                 write!(f, "由更新版本的 Kinshoko 写成（格式版本 {version}）")
             }
-            Self::DatabaseKey => f.write_str("数据库快照文件键无效"),
             Self::LibraryMismatch { name } => write!(f, "资料库“{name}”的数据库快照不符"),
             Self::OriginalMissing { name, file } => write!(f, "资料库“{name}”缺少原图 {file}"),
             Self::DefinitionsConflict(e) => {
@@ -311,6 +308,42 @@ pub struct SnapshotSummary {
     pub libraries: Vec<ScopeItem>,
     pub groups: Vec<ScopeItem>,
     pub skipped: Vec<SkippedLibrary>,
+}
+
+/// 一处备份里的全部日期，两份各自新的在前。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SnapshotList {
+    pub snapshots: Vec<SnapshotSummary>,
+    /// 读不了的日期：要让画师看到，不能当成没有。
+    pub unreadable: Vec<UnreadableSnapshot>,
+}
+
+/// 清单读不了、恢复不了的一天。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UnreadableSnapshot {
+    /// 快照目录的名字。
+    pub id: String,
+    /// 从目录名认出的本地日期与时间；目录改过名、认不出时为 `None`。目录名没记时区，偏移写 0。
+    pub created_at: Option<Stamp>,
+    #[ts(as = "ErrorKind")]
+    pub reason: Failure,
+}
+
+impl UnreadableSnapshot {
+    pub(super) fn new(id: String, error: BackupError) -> Self {
+        Self {
+            created_at: snapshot_time(&id),
+            id,
+            reason: match error {
+                BackupError::Incomplete(why) => Failure::project(*why),
+                error => Failure::project(error),
+            },
+        }
+    }
 }
 
 /// 恢复出的资料库。

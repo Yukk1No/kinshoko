@@ -6,8 +6,9 @@ import type { CommandError } from "../bindings/CommandError";
 import type { BackupStatus } from "../bindings/BackupStatus";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
+import type { UnreadableSnapshot } from "../bindings/UnreadableSnapshot";
 import { BackupReminder, BackupSettings } from "./Backup";
-import { at, backend, empty, narrowed, withTarget } from "./Backup.fixtures";
+import { at, backend, empty, listed, narrowed, withTarget } from "./Backup.fixtures";
 import { chooseOption } from "../test/select";
 import { cssRule } from "../ui/cssRule";
 import settingsCss from "./settings.css?raw";
@@ -316,7 +317,7 @@ describe("设置：备份", () => {
     const fake = backend({
       backup_status: withTarget,
       backup_preview: narrowed,
-      backup_snapshots: [snapshot, { ...snapshot, id: "20261001-080000-abcdef", createdAt: earlier }],
+      backup_snapshots: listed([snapshot, { ...snapshot, id: "20261001-080000-abcdef", createdAt: earlier }]),
       restore_backup: report,
     });
     window.__KINSHOKO_TEST_PICKS__ = ["F:\\恢复"];
@@ -364,7 +365,7 @@ describe("图库所在的硬盘没插时", () => {
   const history = [snapshot("s0", 0, [main], [old]), snapshot("s1", 1, [main], [old]), snapshot("s2", 2, [main, old])];
 
   it("上次备份跳过的图库写出它还能恢复到哪天", async () => {
-    backend({ backup_status: withTarget, backup_preview: narrowed, backup_snapshots: history });
+    backend({ backup_status: withTarget, backup_preview: narrowed, backup_snapshots: listed(history) });
     render(<BackupSettings />);
     expect(
       await screen.findByText("「旧库」没备份上（找不到它，硬盘可能没接上），能恢复到 10月3日 08:00"),
@@ -377,14 +378,18 @@ describe("图库所在的硬盘没插时", () => {
     backend({
       backup_status: withTarget,
       backup_preview: narrowed,
-      backup_snapshots: [snapshot("s0", 0, [main], [old])],
+      backup_snapshots: listed([snapshot("s0", 0, [main], [old])]),
     });
     render(<BackupSettings />);
     expect(await screen.findByText("「旧库」没备份上（找不到它，硬盘可能没接上），还没有能恢复的备份")).toBeTruthy();
   });
 
   it("都备份上时不多显示", async () => {
-    const fake = backend({ backup_status: withTarget, backup_preview: narrowed, backup_snapshots: [history[2]] });
+    const fake = backend({
+      backup_status: withTarget,
+      backup_preview: narrowed,
+      backup_snapshots: listed([history[2]]),
+    });
     render(<BackupSettings />);
     await waitFor(() => expect(fake.calls("backup_snapshots").length).toBe(1));
     expect(screen.queryByText(/没备份上/)).toBeNull();
@@ -405,7 +410,7 @@ describe("图库所在的硬盘没插时", () => {
   });
 
   it("历史里列出每个图库能恢复到哪天，每个日期写出跳过的图库", async () => {
-    backend({ backup_status: withTarget, backup_preview: narrowed, backup_snapshots: history });
+    backend({ backup_status: withTarget, backup_preview: narrowed, backup_snapshots: listed(history) });
     render(<BackupSettings />);
     fireEvent.click(await screen.findByRole("button", { name: "历史" }));
     const points = await screen.findByRole("list", { name: "各图库能恢复到" });
@@ -416,6 +421,61 @@ describe("图库所在的硬盘没插时", () => {
     expect(newest?.textContent).toContain("跳过「旧库」");
     const full = within(dates).getByRole("button", { name: "恢复 10月3日 08:00 的备份" }).closest("li");
     expect(full?.textContent).not.toContain("跳过");
+  });
+
+  const broken: UnreadableSnapshot = {
+    id: "20261005-080000-abcdef",
+    createdAt: at,
+    reason: { code: "manifestDamaged", detail: "EOF" },
+  };
+
+  it("只剩一个能恢复的日期时，读不了的日期照样列出来，不直接恢复剩下的那天", async () => {
+    const fake = backend({
+      backup_status: withTarget,
+      backup_preview: narrowed,
+      backup_snapshots: {
+        snapshots: [snapshot("s1", 1, [main])],
+        unreadable: [
+          broken,
+          { id: "20261005-080000-abcdef - 副本", createdAt: null, reason: { code: "snapshotManifestMismatch" } },
+        ],
+      },
+    });
+    window.__KINSHOKO_TEST_PICKS__ = ["F:\\恢复"];
+    render(<BackupSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "历史" }));
+    const dates = await screen.findByRole("list", { name: "备份日期" });
+    expect(within(dates).getByText("10月5日 08:00 的备份无法恢复：清单已损坏：EOF")).toBeTruthy();
+    expect(
+      within(dates).getByText("20261005-080000-abcdef - 副本 的备份无法恢复：备份记录与所选日期不符"),
+    ).toBeTruthy();
+    expect(within(dates).getAllByRole("button")).toHaveLength(1);
+    expect(fake.calls("restore_backup")).toEqual([]);
+    expect(window.__KINSHOKO_TEST_PICKS__).toHaveLength(1);
+  });
+
+  it("全部日期都读不了时说出原因，不说还没有备份", async () => {
+    backend({
+      backup_status: withTarget,
+      backup_preview: narrowed,
+      backup_snapshots: { snapshots: [], unreadable: [broken] },
+    });
+    render(<BackupSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "历史" }));
+    expect(await screen.findByText(/10月5日 08:00 的备份无法恢复/)).toBeTruthy();
+    expect(screen.queryByText("备份位置里还没有完整的备份。")).toBeNull();
+  });
+
+  it("上次备份的那份读不了时不显示已备份，也不把更早那份跳过的图库算进来", async () => {
+    const fake = backend({
+      backup_status: withTarget,
+      backup_preview: narrowed,
+      backup_snapshots: { snapshots: [snapshot("s1", 1, [main], [old])], unreadable: [broken] },
+    });
+    render(<BackupSettings />);
+    await waitFor(() => expect(fake.calls("backup_snapshots").length).toBe(1));
+    await waitFor(() => expect(screen.queryByText("已备份")).toBeNull());
+    expect(screen.queryByText(/没备份上/)).toBeNull();
   });
 });
 

@@ -54,6 +54,7 @@ export default {
     cancel: "取消",
     cancelling: "正在取消…",
     dates: "备份日期",
+    unreadable: "{{at}} 的备份无法恢复：{{reason}}",
     points: "各图库能恢复到",
     pointNever: "还没有",
     skipped: "；跳过{{libraries}}",

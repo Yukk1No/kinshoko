@@ -201,8 +201,8 @@ fn backup_restore_reports_each_manifest_problem() {
     assert_eq!(
         restore_failure(dir.path(), "key"),
         (
-            incomplete(json!({ "code": "snapshotDatabaseKey" })),
-            format!("{CANNOT_RESTORE}数据库快照文件键无效")
+            incomplete(json!({ "code": "snapshotLibraryMismatch", "name": "资料库" })),
+            format!("{CANNOT_RESTORE}资料库“资料库”的数据库快照不符")
         )
     );
 }
@@ -455,9 +455,38 @@ fn backup_restore_rejects_manifest_path_traversal_and_invalid_hashes() {
 
     let backup = workspace.path().join("nested").join("backup");
     let dummy_sha = "0".repeat(64);
-    let expected = (
-        incomplete(json!({ "code": "snapshotDatabaseKey" })),
-        format!("{CANNOT_RESTORE}数据库快照文件键无效"),
+    let named = |code: &str, name: &str, text: &str| {
+        (
+            incomplete(json!({ "code": code, "name": name })),
+            format!("{CANNOT_RESTORE}{text}"),
+        )
+    };
+    let bad_library = named(
+        "snapshotLibraryMismatch",
+        "资料库",
+        "资料库“资料库”的数据库快照不符",
+    );
+    let bad_group = named(
+        "snapshotGroupMismatch",
+        "参考组",
+        "参考组“参考组”的快照不符",
+    );
+    let bad_captures = named(
+        "snapshotCapturesMismatch",
+        "参考组",
+        "参考组“参考组”的截图快照不符",
+    );
+    let bad_original = (
+        incomplete(json!({
+            "code": "checkLibraryProblem",
+            "name": "资料库",
+            "cause": { "code": "checkOriginalMissing", "file": "a.png" }
+        })),
+        format!("{CANNOT_RESTORE}资料库“资料库”缺少原图 a.png"),
+    );
+    let bad_date = (
+        incomplete(json!({ "code": "snapshotManifestMismatch" })),
+        format!("{CANNOT_RESTORE}备份记录与所选日期不符"),
     );
 
     // 1. Traversal in groups[0].id
@@ -473,7 +502,7 @@ fn backup_restore_rejects_manifest_path_traversal_and_invalid_hashes() {
     );
     assert_eq!(
         open_restore_failure(&backup, workspace.path(), "group-traversal"),
-        expected
+        bad_group
     );
 
     // 2. Traversal in groups[0].captures[0].file
@@ -495,7 +524,7 @@ fn backup_restore_rejects_manifest_path_traversal_and_invalid_hashes() {
     fs::write(cap_snap.join("groups").join("group.json"), b"{}").unwrap();
     assert_eq!(
         open_restore_failure(&backup, workspace.path(), "capture-traversal"),
-        expected
+        bad_captures
     );
 
     // 3. Absolute and traversal paths in libraries[0].originals[0].sha256
@@ -521,7 +550,7 @@ fn backup_restore_rejects_manifest_path_traversal_and_invalid_hashes() {
         );
         assert_eq!(
             open_restore_failure(&backup, workspace.path(), "original-traversal"),
-            expected
+            bad_original
         );
     }
 
@@ -544,7 +573,7 @@ fn backup_restore_rejects_manifest_path_traversal_and_invalid_hashes() {
     );
     assert_eq!(
         open_restore_failure(&backup, workspace.path(), "non-ascii-sha"),
-        expected
+        bad_original
     );
 
     // 5. Invalid manifest.id, uppercase/short hashes, and non-.png capture files
@@ -555,7 +584,7 @@ fn backup_restore_rejects_manifest_path_traversal_and_invalid_hashes() {
     fs::write(bad_id.join(MANIFEST), bad_id_text).unwrap();
     assert_eq!(
         open_restore_failure(&backup, workspace.path(), "bad-id"),
-        expected
+        bad_date
     );
 
     snapshot(
@@ -572,7 +601,7 @@ fn backup_restore_rejects_manifest_path_traversal_and_invalid_hashes() {
     );
     assert_eq!(
         open_restore_failure(&backup, workspace.path(), "upper-db-sha"),
-        expected
+        bad_library
     );
 
     snapshot(
@@ -587,7 +616,7 @@ fn backup_restore_rejects_manifest_path_traversal_and_invalid_hashes() {
     );
     assert_eq!(
         open_restore_failure(&backup, workspace.path(), "short-group-sha"),
-        expected
+        bad_group
     );
 
     snapshot(
@@ -603,7 +632,7 @@ fn backup_restore_rejects_manifest_path_traversal_and_invalid_hashes() {
     );
     assert_eq!(
         open_restore_failure(&backup, workspace.path(), "bad-capture-sha"),
-        expected
+        bad_captures
     );
 }
 
@@ -645,11 +674,7 @@ fn backup_target_and_archive_helpers_contain_paths_and_avoid_utf8_panics() {
         Some(root.join(STORE).join("aa").join(&valid_sha))
     );
     assert_eq!(
-        package::original_entry(&valid_sha).as_deref(),
-        Some(format!("{STORE}/aa/{valid_sha}").as_str())
-    );
-    assert_eq!(
-        zipped::stored_name(&valid_sha).as_deref(),
+        original_entry(&valid_sha).as_deref(),
         Some(format!("{STORE}/aa/{valid_sha}").as_str())
     );
 
@@ -662,8 +687,7 @@ fn backup_target_and_archive_helpers_contain_paths_and_avoid_utf8_panics() {
         &"0".repeat(63),
     ] {
         assert_eq!(target.stored(&root, bad_sha), None, "{bad_sha}");
-        assert_eq!(package::original_entry(bad_sha), None, "{bad_sha}");
-        assert_eq!(zipped::stored_name(bad_sha), None, "{bad_sha}");
+        assert_eq!(original_entry(bad_sha), None, "{bad_sha}");
         let file = OriginalFile {
             key: "a.png".into(),
             sha256: bad_sha.into(),
@@ -674,5 +698,22 @@ fn backup_target_and_archive_helpers_contain_paths_and_avoid_utf8_panics() {
             .fetch_original(&file, &workspace.path().join("out"))
             .unwrap_err();
         assert_eq!(err.kind(), std::io::ErrorKind::InvalidInput, "{bad_sha}");
+    }
+}
+
+/// 目录名里的日期照当时的钟点认出来；改过名的认不出。
+#[test]
+fn a_snapshot_folder_name_gives_its_local_time() {
+    let at = Stamp::new(1_791_158_400_000, 480);
+    let read = files::snapshot_time(&files::snapshot_id(at)).unwrap();
+    assert_eq!(read.local_datetime(), at.local_datetime());
+    for name in [
+        "",
+        "旧备份",
+        "20261399-000000-abcdef",
+        "20261005",
+        "€€€-€€-€",
+    ] {
+        assert_eq!(files::snapshot_time(name), None, "{name}");
     }
 }

@@ -8,15 +8,13 @@ use crate::library::{OriginalCheckProblem, TableCheckProblem};
 /// 单个参考组文件或组内截图的上限，挡住清单之外的超大条目。
 const GROUP_FILE_LIMIT: u64 = 1 << 30;
 
-/// 清单列出的原图在来源里都在；缺了就在写入前拒绝，说出缺的是哪张。内容坏了由写出后的哈希核对。
-fn check_originals(source: &dyn SnapshotSource, manifest: &Manifest) -> Result<(), BackupError> {
+/// 要恢复的每一项记录都能用，清单列出的原图在来源里都在；坏了或缺了就在写入前拒绝，说出是哪一项。
+/// 内容坏了由写出后的哈希核对。
+fn check_contents(source: &dyn SnapshotSource, manifest: &Manifest) -> Result<(), BackupError> {
+    manifest.check_records()?;
     for lib in &manifest.libraries {
         if let Some(file) = lib.originals.iter().find(|f| !source.has_original(f)) {
-            return Err(RestoreProblem::OriginalMissing {
-                name: lib.name.clone(),
-                file: file.key.clone(),
-            }
-            .into());
+            return Err(lib.original_missing(file).into());
         }
     }
     Ok(())
@@ -48,8 +46,8 @@ pub(super) fn restore_from(
     if let Some(selection) = selection {
         selection.apply(&mut manifest);
     }
-    // 先核对快照本身，有问题就不动本设备。
-    check_originals(source, &manifest)?;
+    // 先核对要恢复的部分，有问题就不动本设备；没选的部分坏了不挡住这次恢复。
+    check_contents(source, &manifest)?;
     // 名字与预览同一套规则；画师改的名字重名时不悄悄换名，整次不做。
     let requests: Vec<NameRequest> = manifest
         .libraries
@@ -102,11 +100,9 @@ pub(super) fn restore_from(
         let mut databases = Vec::new();
         for lib in &mut manifest.libraries {
             let db = source.database(snapshot_id, lib, &scratch)?;
-            let mismatch = || RestoreProblem::LibraryMismatch {
-                name: lib.name.clone(),
-            };
+            let mismatch = lib.mismatch();
             if library::hash_file(&db).ok().as_deref() != Some(&lib.database_sha256) {
-                return Err(mismatch().into());
+                return Err(mismatch.into());
             }
             databases.push(
                 Library::verified_restore_database(
@@ -115,7 +111,7 @@ pub(super) fn restore_from(
                     &lib.database_sha256,
                     &mut lib.curation,
                 )?
-                .ok_or_else(mismatch)?,
+                .ok_or(mismatch)?,
             );
         }
         let mut definitions = Vec::new();

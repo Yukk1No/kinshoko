@@ -50,10 +50,6 @@ fn check_readable(name: &str, size: u64, limit: u64) -> Result<(), BackupError> 
     ))))
 }
 
-pub(super) fn original_entry(sha: &str) -> Option<String> {
-    valid_sha256(sha).then(|| format!("{STORE}/{}/{sha}", &sha[..2]))
-}
-
 /// 导出一个备份包要用的内容。
 pub struct PackageExport<'a> {
     pub scope: &'a BackupScope,
@@ -490,8 +486,8 @@ fn snapshot_entry(rel: &str) -> std::io::Result<String> {
 }
 
 impl SnapshotSource for BackupPackage {
-    fn manifests(&self) -> Result<Vec<Manifest>, BackupError> {
-        Ok(vec![self.snapshot.clone()])
+    fn snapshot_ids(&self) -> Result<Vec<String>, BackupError> {
+        Ok(vec![self.snapshot.id.clone()])
     }
 
     fn manifest(&self, snapshot_id: &str) -> Result<Manifest, BackupError> {
@@ -509,7 +505,7 @@ impl SnapshotSource for BackupPackage {
         scratch: &Path,
     ) -> Result<PathBuf, BackupError> {
         self.manifest(snapshot_id)?;
-        let rel = lib.database_path();
+        let rel = lib.database_path()?;
         let target = scratch.join(&rel);
         fs::create_dir_all(target.parent().expect("数据库快照有上级目录"))?;
         let name = snapshot_entry(&rel.to_string_lossy().replace('\\', "/"))?;
@@ -529,9 +525,7 @@ impl SnapshotSource for BackupPackage {
     }
 
     fn fetch_original(&self, file: &OriginalFile, target: &Path) -> std::io::Result<()> {
-        let entry = original_entry(&file.sha256).ok_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid original sha256")
-        })?;
+        let entry = original_entry(&file.sha256).ok_or(std::io::ErrorKind::InvalidInput)?;
         self.reader.copy_to(&entry, target, file.size).map(|_| ())
     }
 }

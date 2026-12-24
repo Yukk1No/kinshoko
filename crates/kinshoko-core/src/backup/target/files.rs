@@ -60,40 +60,40 @@ pub(super) fn remove_incomplete(snapshots: &Path) {
     }
 }
 
-/// 读得了清单的完整快照；列不出目录时当成没有快照。
-pub(super) fn complete_manifests(root: &Path) -> Vec<(PathBuf, Manifest)> {
-    complete_snapshots(root)
-        .map(|snapshots| snapshots.readable)
-        .unwrap_or_default()
-}
-
-/// 备份目标里的全部完整快照目录。
-pub(super) struct CompleteSnapshots {
-    pub readable: Vec<(PathBuf, Manifest)>,
-    /// 读不了清单的快照目录：确认不了它们引用哪些原文件。
-    pub unreadable: Vec<PathBuf>,
-}
-
-/// 列出全部完整快照目录；列不全目录时出错，不当成没有快照。
-pub(super) fn complete_snapshots(root: &Path) -> std::io::Result<CompleteSnapshots> {
-    let mut snapshots = CompleteSnapshots {
-        readable: Vec::new(),
-        unreadable: Vec::new(),
-    };
+/// 备份目标里的全部完整快照目录；列不全时出错，不当成没有快照。
+pub(super) fn snapshot_dirs(root: &Path) -> std::io::Result<Vec<PathBuf>> {
+    let mut dirs = Vec::new();
     for entry in fs::read_dir(root.join(SNAPSHOTS))? {
         let entry = entry?;
         if entry.file_name().to_string_lossy().ends_with(INCOMPLETE) {
             continue;
         }
-        // 跟着目录链接走：恢复认链接过去的快照，这里也得读它的清单。
-        match fs::metadata(entry.path()) {
-            Ok(meta) if !meta.is_dir() => continue,
-            Ok(_) => match read_manifest(&entry.path()) {
-                Ok(m) => snapshots.readable.push((entry.path(), m)),
-                Err(_) => snapshots.unreadable.push(entry.path()),
-            },
-            // 看不清是不是快照目录（比如链接指向的盘不在）：确认不了它引用哪些原文件。
-            Err(_) => snapshots.unreadable.push(entry.path()),
+        // 跟着目录链接走：恢复认链接过去的快照。看不清是不是目录（比如链接指向的盘不在）也算上。
+        if fs::metadata(entry.path()).is_ok_and(|meta| !meta.is_dir()) {
+            continue;
+        }
+        dirs.push(entry.path());
+    }
+    Ok(dirs)
+}
+
+/// 备份目标里的全部完整快照目录。
+pub(super) struct CompleteSnapshots {
+    pub readable: Vec<(PathBuf, Manifest)>,
+    /// 清单读不了，或其中有一项的记录坏了的快照目录：确认不了它们引用哪些原文件。
+    pub unreadable: Vec<PathBuf>,
+}
+
+/// 读出全部完整快照的清单；列不全目录时出错，不当成没有快照。
+pub(super) fn complete_snapshots(root: &Path) -> std::io::Result<CompleteSnapshots> {
+    let mut snapshots = CompleteSnapshots {
+        readable: Vec::new(),
+        unreadable: Vec::new(),
+    };
+    for dir in snapshot_dirs(root)? {
+        match read_manifest(&dir).and_then(|m| m.check_records().map(|()| m)) {
+            Ok(m) => snapshots.readable.push((dir, m)),
+            Err(_) => snapshots.unreadable.push(dir),
         }
     }
     Ok(snapshots)
@@ -117,6 +117,8 @@ pub(super) fn has_snapshot_manifest(dir: &Path) -> bool {
         .is_some_and(|header| header.format == FORMAT)
 }
 
+/// 读出清单，核对它整个是不是这个版本能读的备份。各个图库与参考组的记录由
+/// [`Manifest::check_records`] 核对：恢复只核对选中的部分，一项坏了不挡住其余的。
 pub(super) fn parse_manifest(bytes: &[u8]) -> Result<Manifest, RestoreProblem> {
     let m: Manifest = serde_json::from_slice(bytes).map_err(RestoreProblem::ManifestDamaged)?;
     if m.format != FORMAT {
@@ -126,33 +128,54 @@ pub(super) fn parse_manifest(bytes: &[u8]) -> Result<Manifest, RestoreProblem> {
         return Err(RestoreProblem::NewerVersion(m.format_version));
     }
     if !valid_id(&m.id) {
-        return Err(RestoreProblem::DatabaseKey);
-    }
-    for lib in &m.libraries {
-        if !valid_id(&lib.id)
-            || lib.database_key.as_os_str().is_empty()
-            || !lib
-                .database_key
-                .components()
-                .all(|p| matches!(p, std::path::Component::Normal(_)))
-            || !valid_sha256(&lib.database_sha256)
-            || !lib.originals.iter().all(|f| valid_sha256(&f.sha256))
-        {
-            return Err(RestoreProblem::DatabaseKey);
-        }
-    }
-    for group in &m.groups {
-        if !valid_id(&group.id)
-            || !valid_sha256(&group.sha256)
-            || !group
-                .captures
-                .iter()
-                .all(|c| valid_capture_file(&c.file) && valid_sha256(&c.sha256))
-        {
-            return Err(RestoreProblem::DatabaseKey);
-        }
+        return Err(RestoreProblem::ManifestIdMismatch);
     }
     Ok(m)
+}
+
+impl Manifest {
+    /// 清单里每个图库与参考组的记录都能用；有坏的就说出是哪一项。
+    pub(super) fn check_records(&self) -> Result<(), RestoreProblem> {
+        for lib in &self.libraries {
+            lib.database_path()?;
+            if !valid_sha256(&lib.database_sha256) {
+                return Err(lib.mismatch());
+            }
+            if let Some(file) = lib.originals.iter().find(|f| !valid_sha256(&f.sha256)) {
+                return Err(lib.original_missing(file));
+            }
+        }
+        self.groups.iter().try_for_each(ManifestGroup::check_record)
+    }
+}
+
+impl ManifestLibrary {
+    pub(super) fn mismatch(&self) -> RestoreProblem {
+        RestoreProblem::LibraryMismatch {
+            name: self.name.clone(),
+        }
+    }
+
+    pub(super) fn original_missing(&self, file: &OriginalFile) -> RestoreProblem {
+        RestoreProblem::OriginalMissing {
+            name: self.name.clone(),
+            file: file.key.clone(),
+        }
+    }
+
+    /// 数据库快照在快照目录里的相对位置；记录的身份或文件键会跳出快照目录时出错。
+    pub(super) fn database_path(&self) -> Result<PathBuf, RestoreProblem> {
+        let key = &self.database_key;
+        if !valid_id(&self.id)
+            || key.as_os_str().is_empty()
+            || !key
+                .components()
+                .all(|p| matches!(p, std::path::Component::Normal(_)))
+        {
+            return Err(self.mismatch());
+        }
+        Ok(Path::new("libraries").join(&self.id).join(key))
+    }
 }
 
 pub(in crate::backup) fn write_synced(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
@@ -178,6 +201,15 @@ pub(super) fn snapshot_id(at: Stamp) -> String {
     )
 }
 
+/// [`snapshot_id`] 写进目录名的本地日期与时间。
+pub(super) fn snapshot_time(id: &str) -> Option<Stamp> {
+    let (date, rest) = id.split_once('-')?;
+    let (time, _) = rest.split_once('-')?;
+    let local = jiff::civil::DateTime::strptime("%Y%m%d-%H%M%S", format!("{date}-{time}")).ok()?;
+    let at = jiff::tz::Offset::UTC.to_timestamp(local).ok()?;
+    Some(Stamp::new(at.as_millisecond(), 0))
+}
+
 pub(super) fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id
@@ -185,15 +217,16 @@ pub(super) fn valid_id(id: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
 }
 
-pub(super) fn valid_capture_file(name: &str) -> bool {
-    name.strip_suffix(".png").is_some_and(valid_id)
-}
-
 pub(super) fn valid_sha256(sha: &str) -> bool {
     sha.len() == 64
         && sha
             .bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+}
+
+/// 压缩包里原图区的条目名，与 [`BackupTarget::stored`] 的布局一致；`sha` 不是 SHA-256 时没有。
+pub(super) fn original_entry(sha: &str) -> Option<String> {
+    valid_sha256(sha).then(|| format!("{STORE}/{}/{sha}", &sha[..2]))
 }
 
 /// Reserve the planned destination (see [`super::names`]) by creating its namesake in the batch's
