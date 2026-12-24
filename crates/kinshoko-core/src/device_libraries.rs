@@ -50,7 +50,7 @@ pub enum DeviceLibraryError {
     NoAvailableSaveDestination,
 }
 
-// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
+// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志，所以不写资料库位置
 impl fmt::Display for DeviceLibraryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -59,21 +59,18 @@ impl fmt::Display for DeviceLibraryError {
             Self::Move(e) => e.fmt(f),
             Self::UnknownLibrary => write!(f, "本设备没有登记这个资料库"),
             Self::StaleLibrary => write!(f, "资料库已切换或关闭，请在当前资料库重新操作"),
-            Self::IdentityChanged { root } => write!(
-                f,
-                "{} 已是另一个资料库，请选择正确位置重新登记",
-                root.display()
-            ),
+            Self::IdentityChanged { .. } => {
+                write!(f, "登记的位置已是另一个资料库，请选择正确位置重新登记")
+            }
             Self::NoAvailableSaveDestination => {
                 write!(
                     f,
                     "没有可以直接收下截图的图库：没有登记图库，或登记的图库都不可用"
                 )
             }
-            Self::Unavailable { root, reason } => write!(
+            Self::Unavailable { reason, .. } => write!(
                 f,
-                "资料库暂时不可用：{}。请确认移动盘已连接；资料库搬家后请选择新位置重新登记。原因：{reason}",
-                root.display()
+                "资料库暂时不可用。请确认移动盘已连接；资料库搬家后请选择新位置重新登记。原因：{reason}"
             ),
         }
     }

@@ -17,6 +17,7 @@ import {
 } from "react";
 import { i18n } from "./i18n";
 import { ToastProvider, useToast } from "./ui/Toast";
+import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { MainSettingsDialog } from "./shell/MainSettingsDialog";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { ShellSettingsView } from "./bindings/ShellSettingsView";
@@ -48,7 +49,9 @@ import { DEFAULT_TAG_DISPLAY } from "./tags/tagConfidence";
 import { TagDisplayContext } from "./tags/TagDisplayContext";
 import { OpenTagNameSettings } from "./tags/TagNameSettings";
 
-import { LibraryWorkspace } from "./workspace/LibraryWorkspace";
+import { RecoverableWorkspace } from "./workspace/RecoverableWorkspace";
+import { RecoveryPage } from "./shell/RecoveryPage";
+import { RecoveryDialog } from "./ui/Recovery";
 import { markStartup } from "./startupTiming";
 import { releaseStartup, startupLibraryOpened } from "./startupGate";
 import { logFailure } from "./runLog";
@@ -293,8 +296,8 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
               <div className="app-column">
                 <SafeIntentContext value={safeToggles}>
                   {opened && (
-                    <LibraryWorkspace
-                      key="workspace"
+                    <RecoverableWorkspace
+                      resetKey={`${opened}:${empty}:${librarySection.current}`}
                       captureRequest={captureRequest}
                       onCaptureRequestHandled={collectionHandled}
                       onOpenReference={showCollectedCapture}
@@ -325,63 +328,110 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                   )}
                 </SafeIntentContext>
                 <OpenCollectedContext value={openCollected}>
-                  <SubscriptionSection
-                    subscriptions={subscriptions}
-                    swap={swap.phase}
-                    safe={lensSafe}
-                    onOpenSettings={() => openSettings("subscriptions")}
-                    density={{ value: density, onCommit: changeDensity }}
-                    inspector={{
-                      shown: inspectorShown,
-                      onShown: changeInspectorShown,
-                      width: inspectorWidth,
-                      onWidth: changeInspectorWidth,
-                    }}
-                  />
+                  <ErrorBoundary
+                    surface="subscriptions"
+                    resetKey={`${section}:${subscriptions.page !== null}`}
+                    fallback={({ retry }) =>
+                      subscriptions.page && (
+                        <RecoveryPage retry={retry} frame={{ "data-swap": swap.phase === "in" ? "in" : undefined }} />
+                      )
+                    }
+                  >
+                    <SubscriptionSection
+                      subscriptions={subscriptions}
+                      swap={swap.phase}
+                      safe={lensSafe}
+                      onOpenSettings={() => openSettings("subscriptions")}
+                      density={{ value: density, onCommit: changeDensity }}
+                      inspector={{
+                        shown: inspectorShown,
+                        onShown: changeInspectorShown,
+                        width: inspectorWidth,
+                        onWidth: changeInspectorWidth,
+                      }}
+                    />
+                  </ErrorBoundary>
                 </OpenCollectedContext>
                 {empty && !subscriptions.page && (
-                  <EmptyWorkspace
-                    hasProviders={hasProviders}
-                    section={section}
-                    setPaneOpen={setPaneOpen}
-                    captureRequest={captureRequest}
-                    collectionHandled={collectionHandled}
-                    opened={opened}
-                    createPage={createPage}
-                    changed={changed}
-                    setCreating={setCreating}
-                    setShowCreate={setShowCreate}
-                    creating={creating}
-                  />
+                  <ErrorBoundary
+                    surface="empty-workspace"
+                    resetKey={`${section}:${createPage}:${hasProviders}`}
+                    fallback={({ retry }) => <RecoveryPage retry={retry} />}
+                  >
+                    <EmptyWorkspace
+                      hasProviders={hasProviders}
+                      section={section}
+                      setPaneOpen={setPaneOpen}
+                      captureRequest={captureRequest}
+                      collectionHandled={collectionHandled}
+                      opened={opened}
+                      createPage={createPage}
+                      changed={changed}
+                      setCreating={setCreating}
+                      setShowCreate={setShowCreate}
+                      creating={creating}
+                    />
+                  </ErrorBoundary>
                 )}
                 {showCreate && hasProviders && (
-                  <CreateLibraryDialog
-                    opens
-                    onClose={() => setShowCreate(false)}
-                    onCreated={changed}
-                    onBusyChange={setCreating}
-                  />
+                  <ErrorBoundary
+                    surface="create-library-dialog"
+                    resetKey={showCreate}
+                    fallback={({ retry }) => (
+                      <RecoveryDialog
+                        open
+                        retry={retry}
+                        onClose={() => {
+                          setCreating(false);
+                          setShowCreate(false);
+                        }}
+                      />
+                    )}
+                  >
+                    <CreateLibraryDialog
+                      opens
+                      onClose={() => setShowCreate(false)}
+                      onCreated={changed}
+                      onBusyChange={setCreating}
+                    />
+                  </ErrorBoundary>
                 )}
-                <MainSettingsDialog
-                  open={showSettings}
-                  onOpenChange={setShowSettings}
-                  version={info && `${info.productName} ${info.version}`}
-                  hasLibrary={!!hasProviders}
-                  initialTab={settingsTab}
-                  initialTagFocus={settingsTagFocus}
-                  safe={safe}
-                  lensSafe={lensSafe}
-                  onSafeMode={toggleSafe}
-                  settings={shellSettingsStore}
-                  uiScale={uiScalePercent}
-                  onUiScale={(percent) => void chooseUiScale(percent)}
-                  subscriptions={subscriptions.settings}
-                  onShowUnfinishedTagging={() => {
-                    setShowSettings(false);
-                    setUnfinishedRequest((n) => n + 1);
-                  }}
-                />
-                <LegacyNameWizard open={nameWizard} onOpenChange={setNameWizard} />
+                <ErrorBoundary
+                  surface="settings-dialog"
+                  resetKey={`${showSettings}:${settingsTab}`}
+                  fallback={({ retry }) => (
+                    <RecoveryDialog open={showSettings} retry={retry} onClose={() => setShowSettings(false)} />
+                  )}
+                >
+                  <MainSettingsDialog
+                    open={showSettings}
+                    onOpenChange={setShowSettings}
+                    version={info && `${info.productName} ${info.version}`}
+                    hasLibrary={!!hasProviders}
+                    initialTab={settingsTab}
+                    initialTagFocus={settingsTagFocus}
+                    safe={safe}
+                    lensSafe={lensSafe}
+                    onSafeMode={toggleSafe}
+                    settings={shellSettingsStore}
+                    uiScale={uiScalePercent}
+                    onUiScale={(percent) => void chooseUiScale(percent)}
+                    subscriptions={subscriptions.settings}
+                    onShowUnfinishedTagging={() => {
+                      setShowSettings(false);
+                      setUnfinishedRequest((n) => n + 1);
+                    }}
+                  />
+                </ErrorBoundary>
+                <ErrorBoundary
+                  surface="legacy-name-wizard"
+                  resetKey={nameWizard}
+                  fallback={({ retry }) => (
+                    <RecoveryDialog open={nameWizard} retry={retry} onClose={() => setNameWizard(false)} />
+                  )}
+                >
+                  <LegacyNameWizard open={nameWizard} onOpenChange={setNameWizard} />
+                </ErrorBoundary>
                 <PackageHost restoreSettings={shellSettingsStore.restore} />
                 {opened && (
                   <>

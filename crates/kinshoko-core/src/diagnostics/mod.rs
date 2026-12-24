@@ -254,6 +254,8 @@ fn profile_text(text: &ProfileText) -> Option<String> {
 }
 
 /// 系统报来的文字去掉控制字符；从第一个像路径或文件名的词起，到行尾都换成 `<路径>`。
+/// 文件名里可以有空格，前面几个词也可能是名字：在引号里时从引号起换；这个词自己带着盘符、网址或根目录时，
+/// 名字就从它开始；都没有时看不出从哪个字开始，退到文件名里不可能有的字符（[`NOT_IN_NAMES`]）为止。
 // 不上界面：诊断报告与运行日志的脱敏占位
 pub fn scrub(text: &str) -> String {
     let clean: String = text
@@ -262,39 +264,108 @@ pub fn scrub(text: &str) -> String {
         .collect();
     let mut out = String::new();
     for word in clean.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
         if looks_like_path(word) {
-            if !out.is_empty() {
-                out.push(' ');
+            if let Some(quote) = open_quote(&out) {
+                out.truncate(quote);
+            } else if !starts_path(word) {
+                out.truncate(out.rfind(NOT_IN_NAMES).map_or(0, |at| at + 1));
+                if !out.is_empty() {
+                    out.push(' ');
+                }
             }
             out.push_str("<路径>");
             return out;
-        }
-        if !out.is_empty() {
-            out.push(' ');
         }
         out.push_str(word);
     }
     out
 }
 
-/// 带目录分隔符、盘符、URL 协议，或以“.字母开头的扩展名”结尾的词。
+/// Windows 文件名里不能有的字符，都是单字节。路径分隔符不算：它前面可能是文件夹名。
+const NOT_IN_NAMES: [char; 7] = [':', '"', '<', '>', '|', '*', '?'];
+
+/// 五个字母以内的扩展名按样子认；更长或数字开头的，列出画师常用的。
+const OTHER_EXTENSIONS: [&str; 8] = [
+    "3fr",
+    "7z",
+    "afdesign",
+    "afphoto",
+    "afpub",
+    "eaglepack",
+    "library",
+    "procreate",
+];
+
+/// 路径或网址就从这个词里开始，前面的词不是它的一部分。
+fn starts_path(word: &str) -> bool {
+    let bytes = word.as_bytes();
+    let drive = |at: usize| {
+        bytes[at] == b':'
+            && at > 0
+            && bytes[at - 1].is_ascii_alphabetic()
+            && (at == 1
+                || !bytes[at - 2].is_ascii_alphanumeric()
+                    && matches!(bytes.get(at + 1), Some(b'\\' | b'/')))
+    };
+    word.contains("://")
+        || (0..bytes.len()).any(drive)
+        || word
+            .trim_start_matches(|c: char| c.is_ascii_punctuation() && !matches!(c, '\\' | '/'))
+            .starts_with(['\\', '/'])
+}
+
+// 不上界面：认日志原文里的引号
+/// 到结尾还没合上的引号从哪个字节开始。英文单引号只在词首算引号，`can't` 里的不算。
+fn open_quote(text: &str) -> Option<usize> {
+    let mut open: Option<(usize, char)> = None;
+    let mut previous = ' ';
+    for (at, c) in text.char_indices() {
+        match open {
+            Some((_, close)) if c == close => open = None,
+            Some(_) => {}
+            None => {
+                let close = match c {
+                    '"' | '`' => Some(c),
+                    '\'' if !previous.is_alphanumeric() => Some(c),
+                    '“' => Some('”'),
+                    '‘' => Some('’'),
+                    '「' => Some('」'),
+                    '『' => Some('』'),
+                    '《' => Some('》'),
+                    _ => None,
+                };
+                open = close.map(|close| (at, close));
+            }
+        }
+        previous = c;
+    }
+    open.map(|(at, _)| at)
+}
+
+/// 带目录分隔符、盘符、URL 协议，或“.字母开头的扩展名”的词；扩展名后面可以紧跟引号或标点。
 fn looks_like_path(word: &str) -> bool {
-    if word.contains('\\') || word.contains('/') || word.contains("://") {
+    if word.contains(['\\', '/']) {
         return true;
     }
     let bytes = word.as_bytes();
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         return true;
     }
-    match word.rsplit_once('.') {
-        Some((stem, ext)) => {
-            !stem.is_empty()
-                && (1..=5).contains(&ext.len())
-                && ext.starts_with(|c: char| c.is_ascii_alphabetic())
-                && ext.chars().all(|c| c.is_ascii_alphanumeric())
-        }
-        None => false,
-    }
+    word.match_indices('.').any(|(at, _)| {
+        let tail = &bytes[at + 1..];
+        let ext = tail
+            .iter()
+            .take_while(|b| b.is_ascii_alphanumeric())
+            .count();
+        at > 0
+            && ((1..=5).contains(&ext) && tail[0].is_ascii_alphabetic()
+                || OTHER_EXTENSIONS
+                    .iter()
+                    .any(|known| tail[..ext].eq_ignore_ascii_case(known.as_bytes())))
+    })
 }
 
 /// Unix 秒 → `YYYY-MM-DD hh:mm:ss UTC`。

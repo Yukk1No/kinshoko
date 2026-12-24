@@ -100,13 +100,18 @@ export function useViewerFlight<T extends Openable>({
   const [prevId, setPrevId] = useState<string | null>(viewing?.id ?? null);
   const [stage, setStage] = useState<Stage<T>>(null);
   const [prevScope, setPrevScope] = useState(scopeKey);
+  /** 这次打开的查看器没能显示：原图不会读完，飞过来的那张没有东西可换，不再飞。 */
+  const [stopped, setStopped] = useState(false);
   /** 这次关闭是画师按的返回。别的关闭（修订前进、安全模式、图已不在）是撤销这张图，不能再把它留在屏幕上。 */
   const [backing, setBacking] = useState(false);
   const id = viewing?.id ?? null;
   const sealed = (card: T | null) => !!card && isSealed(card);
   if (id !== prevId) {
     setPrevId(id);
-    if (id !== null) setPlaced(createRef<ViewerPlaced>());
+    if (id !== null) {
+      setPlaced(createRef<ViewerPlaced>());
+      setStopped(false);
+    }
     if (id === null) {
       setBacking(false);
       const card = lastCard.current!;
@@ -130,6 +135,7 @@ export function useViewerFlight<T extends Openable>({
   const closing =
     stage &&
     (stage.kind === "fade-out" || ((stage.kind === "fly" || stage.kind === "measure") && stage.direction === "close"));
+  if (stage && stopped && !closing) setStage(null);
   // 飞回途中开启安全模式：立刻收掉。
   if (closing && sealed(stage.card)) setStage(null);
 
@@ -289,6 +295,7 @@ export function useViewerFlight<T extends Openable>({
   );
   /** 画师按返回：在宿主关上查看器之前调用，查看器才飞回卡片。 */
   const back = useCallback(() => setBacking(true), []);
+  const stop = useCallback(() => setStopped(true), []);
   const landed = useCallback(() => {
     setStage((current) =>
       current?.kind !== "fly"
@@ -322,6 +329,7 @@ export function useViewerFlight<T extends Openable>({
     attr,
     onPlaced,
     back,
+    stop,
     /** 飞行期间与安全模式下，查看区不显示原图。 */
     hideImage: sealed(card) || (!!stage && (stage.kind === "measure" || (stage.kind === "fly" && !fading))),
     /** 墙、侧栏与详情面板退到背景，只在图片飞行时。 */

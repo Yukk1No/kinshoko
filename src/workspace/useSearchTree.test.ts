@@ -6,7 +6,7 @@ import type { SearchInput } from "../bindings/SearchInput";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { editSharedApprox } from "../ipc";
 import { fakeBackend } from "../test/backend";
-import { useSearchTree } from "./useSearchTree";
+import { useSearchState, useSearchTree as useTree } from "./useSearchTree";
 
 afterEach(cleanup);
 
@@ -14,6 +14,10 @@ const input: SearchInput = {
   conditions: [{ any: [{ kind: "text", text: "蓝", dismissed: [] }], negate: false }],
   exact: false,
 };
+
+/** 条件与条件树的状态平时由图片页外面拿着。 */
+const useSearchTree = (props: Omit<Parameters<typeof useTree>[0], "state">) =>
+  useTree({ ...props, state: useSearchState(props.safe) });
 
 const hookProps = {
   safe: false,

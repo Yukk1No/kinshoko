@@ -41,7 +41,7 @@ impl ReferenceGroupUsage for ReferenceGroups {
                         name: summary.name.clone(),
                         cause: Box::new(problem.kind.clone()),
                     },
-                    format!("无法核对参考组“{}”：{problem}", summary.name),
+                    format!("无法核对其中一个参考组：{problem}"),
                 ));
             }
             if !summary.library_ids.iter().any(|l| l == library_id) {

@@ -202,14 +202,14 @@ impl fmt::Display for ImageNotImported {
     }
 }
 
-// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
+// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志，所以不写文件位置与标签名称
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Error::TagDefinitions(why) => write!(f, "标签定义未保存：{why}"),
             Error::InvalidName => write!(f, "资料库名称不能为空"),
-            Error::NotEmpty(p) => write!(f, "所选位置不是空文件夹：{}", p.display()),
-            Error::NotALibrary(p) => write!(f, "这里没有 Kinshoko 资料库：{}", p.display()),
+            Error::NotEmpty(_) => write!(f, "所选位置不是空文件夹"),
+            Error::NotALibrary(_) => write!(f, "这里没有 Kinshoko 资料库"),
             Error::UnknownImage => write!(f, "资料库中没有这张参考图"),
             Error::SourceChanged => write!(f, "来源记录已变化，请重新选择资料库来源"),
             Error::UnknownFolder => write!(f, "资料库中没有这个文件夹"),
@@ -235,9 +235,9 @@ impl fmt::Display for Error {
             Error::UnknownTag => write!(f, "资料库中没有这个标签"),
             Error::UnknownTagGroup => write!(f, "资料库中没有这个标签分组"),
             Error::InvalidTagName => write!(f, "标签名称不能为空"),
-            Error::AmbiguousTag(n) => write!(f, "有多个标签叫“{n}”，请从候选中选择"),
-            Error::DuplicateTagName(n) => write!(f, "同一命名空间里已有标签叫“{n}”"),
-            Error::ExternalTaken(n) => write!(f, "外部名称 {n} 已对应到另一个标签"),
+            Error::AmbiguousTag(_) => write!(f, "有多个同名标签，请从候选中选择"),
+            Error::DuplicateTagName(_) => write!(f, "同一命名空间里已有同名标签"),
+            Error::ExternalTaken(_) => write!(f, "外部名称已对应到另一个标签"),
             Error::SameTag => write!(f, "相近标签要选另一个标签"),
             Error::UnknownEagleSource => write!(f, "资料库里没有登记这个 Eagle 来源"),
             Error::EagleLocationTaken => write!(f, "这个位置已经登记为另一个 Eagle 来源"),
@@ -262,9 +262,7 @@ impl fmt::Display for Error {
             Error::Migration(e) => write!(f, "资料库格式无法升级：{e}"),
             Error::Image(e) => write!(f, "图片解码失败：{e}"),
             Error::Undecodable(e) => write!(f, "原图无法解码：{e}"),
-            Error::OriginalMissing(p) => {
-                write!(f, "原文件不在了，可能被移走或删除：{}", p.display())
-            }
+            Error::OriginalMissing(_) => write!(f, "原文件不在了，可能被移走或删除"),
             Error::RestoredOriginalMismatch(key) => write!(f, "恢复的原文件内容不符：{key}"),
             Error::ReadOnlyProvider => write!(f, "此资料库为只读提供方"),
             Error::DestinationRevoked => write!(f, "资料库已取消登记，保存目标不可用"),

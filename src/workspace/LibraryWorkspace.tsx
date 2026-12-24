@@ -4,7 +4,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useImportShortcut } from "./useImportShortcut";
 import { useInspectorFocus, WorkspaceDesk, WorkspaceWall } from "./WorkspacePanes";
-import { useWorkspaceScope } from "./useWorkspaceScope";
 import { useFolderJump } from "./useFolderJump";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
@@ -43,7 +42,8 @@ import { wallFloatBar } from "./wallFloatBar";
 import { wallRemover } from "../wall/removal";
 import { LibraryViewer } from "./LibraryViewer";
 import { WorkspaceTopbar } from "./WorkspaceTopbar";
-import type { WorkspaceProps } from "./workspaceProps";
+import type { WorkspaceView } from "./useWorkspaceView";
+import type { ServedRequests, WorkspaceProps } from "./workspaceProps";
 
 /** 同一工作区浏览已登记资料库。可写句柄的切换不改变浏览范围（ADR-0008）。 */
 export function LibraryWorkspace({
@@ -73,13 +73,19 @@ export function LibraryWorkspace({
   onLibraryRemoved,
   onLibraryRestore,
   unfinishedTaggingRequest = 0,
-}: WorkspaceProps) {
+  view,
+  served,
+}: WorkspaceProps & {
+  /** 正在看的范围与查找条件，由 RecoverableWorkspace 拿着。 */
+  view: WorkspaceView;
+  served: ServedRequests;
+}) {
   const { t } = useTranslation(["workspace", "viewer"]);
   const keepSelectionOnSafeRef = useRef(keepSelectionOnSafe);
   keepSelectionOnSafeRef.current = keepSelectionOnSafe;
   const toast = useToast();
   const [sources, setSources] = useState<WorkspaceCard | null>(null);
-  const { workspaceScope, setWorkspaceScope } = useWorkspaceScope();
+  const { workspaceScope, setWorkspaceScope } = view;
   const [reloadKey, setReloadKey] = useState(0);
   /** 图片墙上 Ctrl+滚轮缩放中的预览值（#111），滑条跟着走。 */
   const [zoomPreview, setZoomPreview] = useState<number | null>(null);
@@ -130,12 +136,11 @@ export function LibraryWorkspace({
   });
   const onError = useWorkspaceError(toast, invalidate);
   const blocked = useBlockedLibraries(workspaceScope, status?.libraries);
-  useReferenceRequest(referenceRequest, safe, openReference, (libraryId) => {
+  useReferenceRequest(referenceRequest, served.reference, safe, openReference, (libraryId) => {
     setWorkspaceScope({ kind: "library", libraryId, scope: { kind: "all" } });
     invalidate({ kind: "scopeChanged" });
     onOpenBrowse();
   });
-  useCardRequest(cardRequest, openReference);
   errorHandler.current = onError;
   const safeChanged = useRef(onSafeChanged);
   safeChanged.current = onSafeChanged;
@@ -151,9 +156,11 @@ export function LibraryWorkspace({
     // 用户偏好：默认切换即清空；保留时由重读后的修剪去掉新视角里看不到的图。
     invalidate({ kind: "lensChanged", keepSelection: keepSelectionOnSafeRef.current });
   }, [safe, invalidate]);
+  useCardRequest(cardRequest, served.card, openReference);
   const vocabulary = useLibraryEvents({ toast, invalidate, safeChanged, keepSelectionOnSafeRef });
 
   const { search, changeSearch, tree, treeSafe, searching, keep } = useSearchTree({
+    state: view.searchState,
     safe,
     status,
     vocabulary,
@@ -188,6 +195,7 @@ export function LibraryWorkspace({
 
   useShowUnfinishedTagging({
     request: unfinishedTaggingRequest,
+    served: served.unfinishedTagging,
     onOpenBrowse,
     changeSearch,
     setWorkspaceScope,

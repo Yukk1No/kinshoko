@@ -1,14 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import type { SubscriptionStatus } from "./bindings/SubscriptionStatus";
 import type { WorkPages } from "./bindings/WorkPages";
 import { App } from "./App";
-import { backend, library } from "./App.fixtures";
+import { backend, densitySlider, library } from "./App.fixtures";
+import * as sheets from "./shell/WindowSheets";
 import { status } from "./subscriptions/subscriptions.fixtures";
 import "./test/subscriptionsPage";
 import { work as pixivWork, received } from "./pixiv/PixivCollect.fixtures";
 
+afterEach(() => vi.restoreAllMocks());
+
+const { SlidingMain } = sheets;
 const entry = () => screen.queryByRole("button", { name: "订阅" });
 const push = (next: SubscriptionStatus) => act(() => emit("subscription-status", next));
 
@@ -172,6 +176,80 @@ describe("订阅页“在图库里查看”（#956）", () => {
       target: { workId: "1", pageCount: 1, page: null },
       safeMode: true,
     });
+  });
+
+  /** 图片页的主区按开关出错；`crash()` 打开开关并让图片页重画一次，停在恢复界面。 */
+  async function crashLibrary(density = "300") {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    let broken = true;
+    vi.spyOn(sheets, "SlidingMain").mockImplementation((props) => {
+      if (broken) throw new Error("main render failed");
+      return SlidingMain(props);
+    });
+    const slider = densitySlider();
+    fireEvent.change(slider, { target: { value: density } });
+    fireEvent.pointerUp(slider);
+    await screen.findByRole("alert", { name: "无法显示这一页" });
+    return () => {
+      broken = false;
+    };
+  }
+
+  const retry = async () =>
+    fireEvent.click(
+      within(await screen.findByRole("alert", { name: "无法显示这一页" })).getByRole("button", { name: "重试" }),
+    );
+
+  it("图片页停在恢复界面时：新的查看请求让它自动重来，并打开这张图", async () => {
+    withCollected(() => ({ kind: "open", card }));
+    render(<App />);
+    await screen.findAllByRole("img");
+    const fix = await crashLibrary();
+    fix();
+    await openCollected();
+    expect(await screen.findByRole("region", { name: "原图查看器" })).toBeTruthy();
+    expect(screen.queryByRole("alert", { name: "无法显示这一页" })).toBeNull();
+  });
+
+  it("查看请求到时图片页仍然出错：请求留着，点重试后打开；打开过的不再开第二次", async () => {
+    withCollected(() => ({ kind: "open", card }));
+    render(<App />);
+    await screen.findAllByRole("img");
+    const fix = await crashLibrary();
+    await openCollected();
+    await waitFor(() => expect(screen.queryByRole("main", { name: "订阅" })).toBeNull());
+    expect(screen.queryByRole("region", { name: "原图查看器" })).toBeNull();
+    fix();
+    await retry();
+    expect(await screen.findByRole("region", { name: "原图查看器" })).toBeTruthy();
+
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "原图查看器" })).toBeNull());
+    const fixAgain = await crashLibrary("320");
+    fixAgain();
+    await retry();
+    await screen.findByRole("listbox", { name: "图片墙" });
+    await act(async () => {});
+    expect(screen.queryByRole("region", { name: "原图查看器" })).toBeNull();
+  });
+
+  it("请求留着的时候切换过安全模式，切回来也一样：重试后不再打开", async () => {
+    const fake = withCollected(() => ({ kind: "open", card }));
+    render(<App />);
+    await screen.findAllByRole("img");
+    const fix = await crashLibrary();
+    await openCollected();
+    await waitFor(() => expect(screen.queryByRole("main", { name: "订阅" })).toBeNull());
+    for (const times of [1, 2]) {
+      fireEvent.keyDown(window, { key: "s", ctrlKey: true, shiftKey: true });
+      await waitFor(() => expect(fake.calls("set_safe_mode")).toHaveLength(times));
+      await act(async () => {});
+    }
+    fix();
+    await retry();
+    await screen.findByRole("listbox", { name: "图片墙" });
+    await act(async () => {});
+    expect(screen.queryByRole("region", { name: "原图查看器" })).toBeNull();
   });
 
   it("打不开时留在订阅页，只给一条不说原因的轻提示", async () => {

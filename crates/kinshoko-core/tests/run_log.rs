@@ -284,6 +284,165 @@ fn error_details_lose_paths_and_file_names_before_they_reach_the_disk() {
 }
 
 #[test]
+fn names_with_spaces_leave_no_fragment_in_the_saved_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = TestClock::at(OCT_21_AFTERNOON);
+    let log = open(dir.path(), &clock);
+    let samples = [
+        (
+            r"无法打开 C:\虚构画师\秘密 角色 草图.png 请重试",
+            "无法打开 <路径>",
+        ),
+        (
+            r#"无法打开 "C:\虚构画师\秘密 角色 草图.png""#,
+            "无法打开 <路径>",
+        ),
+        (r#"open "秘密 角色 草图.png": denied"#, "open <路径>"),
+        ("无法读取“秘密 角色 草图.png”，请重试", "无法读取<路径>"),
+        ("无法读取「秘密 图库\\角色」", "无法读取<路径>"),
+        ("can't open '秘密 角色 草图.png'", "can't open <路径>"),
+        ("无法读取 草图.png，请重试", "<路径>"),
+        (
+            r#""图库" 已打开，"秘密 角色.png" 没有读到"#,
+            r#""图库" 已打开，<路径>"#,
+        ),
+    ];
+    for (message, _) in samples {
+        log.record(LogEvent::Frontend {
+            level: kinshoko_core::diagnostics::Level::Error,
+            detail: Detail::new(message),
+        });
+    }
+
+    let lines = lines(&dir.path().join("run-2026-10-21.jsonl"));
+    for (line, (message, expected)) in lines.iter().zip(samples) {
+        assert_eq!(line["detail"], expected, "{message}");
+    }
+}
+
+/// 没有引号也没有目录时，看不出名字从哪个字开始：退到 Windows 文件名里不可能有的字符为止。
+#[test]
+fn an_unquoted_name_with_spaces_is_removed_from_its_first_word() {
+    let samples = [
+        ("open 秘密 角色 草图.png", "<路径>"),
+        (
+            "decode failed: 秘密 角色 草图.png: denied",
+            "decode failed: <路径>",
+        ),
+        ("无法读取 秘密 图库\\角色 草图.png", "<路径>"),
+        ("秘密 角色 草图.procreate 打不开", "<路径>"),
+        ("拖入 秘密 角色.7z", "<路径>"),
+        ("Eagle: 秘密 素材.library", "Eagle: <路径>"),
+        // 名称前面的错误类型、错误号与别的字段留着，已经合上的引号里的也留着。
+        (
+            "stage: decode, os error 5, retry 2: 秘密 草图.png",
+            "stage: decode, os error 5, retry 2: <路径>",
+        ),
+        (r#"kind "decode" 秘密 草图.png"#, r#"kind "decode" <路径>"#),
+        // 盘符、网址和根目录本身就是开头，前面的说明留着。
+        (r"无法打开 C:\虚构画师\秘密 草图.png", "无法打开 <路径>"),
+        (
+            "request failed https://example.invalid/秘密 草图.png",
+            "request failed <路径>",
+        ),
+    ];
+    for (message, expected) in samples {
+        assert_eq!(
+            serde_json::to_value(Detail::new(message)).unwrap(),
+            serde_json::json!(expected),
+            "{message}"
+        );
+    }
+}
+
+/// 领域错误的 `Display` 只进日志：名称与位置从来源就不写，留下的是原因。
+#[test]
+fn domain_errors_name_their_cause_but_no_file_library_group_or_tag() {
+    use kinshoko_core::DeviceLibraryError;
+    use kinshoko_core::error_projection::{ErrorKind, Failure};
+    use kinshoko_core::library::Error;
+    use kinshoko_core::reference_groups::{GroupError, UnavailableReason};
+    let root = || std::path::PathBuf::from(r"D:\虚构画师\秘密 图库");
+    let samples = [
+        (Error::NotEmpty(root()).to_string(), "所选位置不是空文件夹"),
+        (
+            Error::OriginalMissing(root()).to_string(),
+            "原文件不在了，可能被移走或删除",
+        ),
+        (
+            Error::AmbiguousTag("秘密 标签".into()).to_string(),
+            "有多个同名标签，请从候选中选择",
+        ),
+        (
+            Error::DuplicateTagName("秘密 标签".into()).to_string(),
+            "同一命名空间里已有同名标签",
+        ),
+        (
+            Error::ExternalTaken("秘密 标签".into()).to_string(),
+            "外部名称已对应到另一个标签",
+        ),
+        (
+            DeviceLibraryError::IdentityChanged { root: root() }.to_string(),
+            "登记的位置已是另一个资料库，请选择正确位置重新登记",
+        ),
+        (
+            DeviceLibraryError::Unavailable {
+                root: root(),
+                reason: Error::NotALibrary(root()),
+            }
+            .to_string(),
+            "资料库暂时不可用。请确认移动盘已连接；资料库搬家后请选择新位置重新登记。原因：这里没有 Kinshoko 资料库",
+        ),
+        (
+            UnavailableReason::LibraryMissing {
+                root: r"D:\虚构画师\秘密 图库".into(),
+            }
+            .to_string(),
+            "登记的位置没有这个资料库（移动盘没插，或资料库搬了家）",
+        ),
+        (
+            UnavailableReason::LibraryUnavailable {
+                cause: Box::new(ErrorKind::NotALibrary {
+                    path: r"D:\虚构画师\秘密 图库".into(),
+                }),
+            }
+            .to_string(),
+            "资料库暂时不可用：notALibrary",
+        ),
+        (
+            GroupError::Unreadable {
+                name: "秘密 参考组".into(),
+                cause: Box::new(Failure::system("EOF")),
+            }
+            .to_string(),
+            "参考组文件已损坏：无法核对其中一个参考组：EOF",
+        ),
+    ];
+    for (text, expected) in samples {
+        assert_eq!(text, expected);
+        assert_eq!(
+            serde_json::to_value(Detail::new(&text)).unwrap(),
+            serde_json::json!(expected),
+            "写进日志时没有再丢内容"
+        );
+    }
+}
+
+#[test]
+fn ordinary_text_is_saved_unchanged() {
+    for text in [
+        "TypeError: Cannot read properties of undefined (reading 'id').",
+        "版本 1.4.0-rc.1，耗时 12.5 ms。",
+        r#"图库 "工作参考" 已打开"#,
+    ] {
+        assert_eq!(
+            serde_json::to_value(Detail::new(text)).unwrap(),
+            serde_json::json!(text)
+        );
+    }
+}
+
+#[test]
 fn a_library_appears_only_by_its_number() {
     let dir = tempfile::tempdir().unwrap();
     let clock = TestClock::at(OCT_21_AFTERNOON);

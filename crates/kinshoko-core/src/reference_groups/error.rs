@@ -85,7 +85,7 @@ impl GroupError {
     }
 }
 
-// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志
+// 不上界面：领域错误交给界面时转成错误代码（error_projection），Display 只进日志，所以不写参考组名称
 impl fmt::Display for GroupError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -123,8 +123,8 @@ impl fmt::Display for GroupError {
             ),
             GroupError::Library(why) => write!(f, "{why}"),
             GroupError::Moving => write!(f, "这张参考图正在换位置，不能再加进参考组"),
-            GroupError::Unreadable { name, cause } => {
-                write!(f, "参考组文件已损坏：无法核对参考组“{name}”：{cause}")
+            GroupError::Unreadable { cause, .. } => {
+                write!(f, "参考组文件已损坏：无法核对其中一个参考组：{cause}")
             }
             GroupError::FileMismatch => write!(f, "参考组文件已损坏：文件名与参考组身份不符"),
         }
