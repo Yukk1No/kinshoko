@@ -173,3 +173,43 @@ pub(super) fn manifest_library(
         curation: snap.curation.clone(),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 5 GiB 的数据库，清单记的大小是 `recorded`：返回写出时放行的字节数与结果。
+    fn copy_five_gib(recorded: Option<u64>) -> (Option<u64>, Result<(), BackupError>) {
+        let library: ManifestLibrary = serde_json::from_value(serde_json::json!({
+            "id": "a",
+            "name": "主库",
+            "databaseSha256": "",
+            "databaseSize": recorded,
+            "originals": [],
+            "curation": [],
+        }))
+        .unwrap();
+        let mut allowed = None;
+        let result = library.copy_database(5 << 30, |size| {
+            allowed = Some(size);
+            Ok(())
+        });
+        (allowed, result)
+    }
+
+    #[test]
+    fn a_large_database_is_copied_whole_unless_the_recorded_size_differs() {
+        for recorded in [None, Some(5 << 30)] {
+            let (allowed, result) = copy_five_gib(recorded);
+            assert_eq!(allowed, Some(5 << 30), "{recorded:?}");
+            result.unwrap();
+        }
+        let (allowed, result) = copy_five_gib(Some((5 << 30) - 1));
+        assert_eq!(allowed, None, "大小对不上时不开始写");
+        assert!(matches!(
+            result,
+            Err(BackupError::Incomplete(why))
+                if matches!(&*why, RestoreProblem::LibraryMismatch { name } if name == "主库")
+        ));
+    }
+}
