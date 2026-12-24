@@ -152,8 +152,8 @@ jobs:
       # pin-shell 的 Windows 集成测试建屏幕外、没有内容的窗口，验证样式、异步换窗与收起旧槽。
       # 应用壳（kinshoko）的测试含原生钉图编排对假平台层的序列测试（#284），以及一条要 GPU 适配器
       # （runner 上是 WARP）的离屏比对；nextest 每个用例一个进程，WARP 不会并发建设备。
-      - name: 核心 crate、钉图平台层与应用壳测试
-        run: cargo nextest run -p kinshoko-core -p pin-shell -p kinshoko --locked --no-fail-fast --partition hash:${{ matrix.partition }}/3
+      - name: 工作区测试（除 pin-render）
+        run: cargo nextest run --workspace --exclude pin-render --locked --no-fail-fast --partition hash:${{ matrix.partition }}/3
 
   rust-render:
     needs: classify

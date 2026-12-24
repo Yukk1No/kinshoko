@@ -72,6 +72,8 @@ export function TagChip({ tag, origins, notes = [], actions, meter = false, rena
   // 改名框开着时不出出处浮层，两个浮层不叠在一起。
   const [renaming, setRenaming] = useState(false);
   const name = tagName(tag);
+  // `data-band` 决定样子，只有按深浅区分的样式用；`data-tier` 两种样式都有，详情面板按它整档收起。
+  const band = chipBand(origins, display);
   const standing = tagStanding(origins);
   const manual = standing.kind === "manual";
   // 出自打标模型的那行前面是星，星在 Kinshoko 里代表“智能”（#482）。
@@ -89,7 +91,8 @@ export function TagChip({ tag, origins, notes = [], actions, meter = false, rena
             role="listitem"
             tabIndex={find ? undefined : 0}
             className={`tag-row k-token is-26 is-tag-fill is-inspector${bare ? " is-primary-tag" : ""}${bare && tag.namespace === "artist" ? " is-title" : ""}${manual ? " is-manual" : ""}${find ? " is-findable" : ""}`}
-            data-band={display.style === "bands" ? chipBand(origins, display) : undefined}
+            data-band={display.style === "bands" ? band : undefined}
+            data-tier={band}
             onFocus={() => setOpen(true)}
           />
         }
