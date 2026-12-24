@@ -269,7 +269,15 @@ describe("界面没得知目标已换", () => {
     }
     const before = [...app.installed];
     app.find(NEW);
+    let reread!: () => void;
+    app.readWith(() => new Promise((resolve) => (reread = () => resolve(available(NEW)))));
+    const reads = app.fake.calls("update_status").length;
     press(action);
+    // 读回来之前不先闪一条马上就过期的错误。
+    await waitFor(() => expect(app.fake.calls("update_status")).toHaveLength(reads + 1));
+    await act(async () => {});
+    expect(toast().queryByText("更新失败")).toBeNull();
+    await act(async () => reread());
     expect(await toast().findByText(`Kinshoko ${NEW} 可以更新`)).toBeTruthy();
     expect(app.fake.calls("install_update").at(-1)?.args).toEqual({ version: OLD });
     expect(app.installed).toEqual(before);

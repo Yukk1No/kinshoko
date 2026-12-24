@@ -254,8 +254,8 @@ export function UpdateSection({
 
 /**
  * 主窗口右下角的更新通知。每次运行第一次显示主窗口时检查一次；有新版本时通知，
- * 画师可以安装或关掉（本次运行不再通知）。安装时通知里显示下载进度，失败时可以重试。
- * 换了更新通道后收起。
+ * 画师可以安装或关掉（本次运行不再通知）。安装时通知里显示下载进度；失败时说明原因，留到画师关掉，
+ * 后端仍能装这个版本时可以重试。换了更新通道，或能装的已不是通知里的版本，就收起。
  */
 export function UpdateNotice() {
   const toast = useToast();
@@ -340,6 +340,8 @@ export function UpdateNotice() {
   useEffect(() => {
     const id = shown.current;
     if (failure === null || id === null) return;
+    // 版本不符时正在重读：读到新版本就直接换成它，不先闪一条马上过期的错误；读不回来才说明。
+    if (failure.outdated && refreshing) return;
     present(id, () => ({
       title: i18n.t("update:notice.failed"),
       description: errorText(failure.reason),
@@ -352,7 +354,7 @@ export function UpdateNotice() {
           }
         : undefined,
     }));
-  }, [failure, retryable, present]);
+  }, [failure, retryable, refreshing, present]);
 
   // 进度事件经共享镜像到达；每一次都是这一刻的完整进度，直接就地更新通知。
   useEffect(() => {
