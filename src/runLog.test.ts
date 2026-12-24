@@ -85,6 +85,9 @@ it("错误原文里带路径、网址或文件名时整句不记，只留错误�
     'Failed to load "秘密 角色 草图.png"',
     "无法读取 秘密 角色 草图.png，请重试",
     "open 秘密 图库\\角色.png",
+    "无法读取 秘密 角色 草图.procreate",
+    "无法读取 秘密 角色.7z",
+    "无法打开 秘密 素材.library",
     "open /home/虚构 画师/秘密 角色",
     "fetch http://thumb.localhost/L1/秘密 角色",
   ];

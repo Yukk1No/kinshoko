@@ -43,11 +43,17 @@ impl fmt::Display for UnavailableReason {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             UnavailableReason::LibraryNotRegistered => write!(f, "本设备没有登记这个资料库"),
-            UnavailableReason::LibraryMissing { root } => {
-                write!(f, "{root} 处没有这个资料库（移动盘没插，或资料库搬了家）")
+            UnavailableReason::LibraryMissing { .. } => {
+                write!(f, "登记的位置没有这个资料库（移动盘没插，或资料库搬了家）")
             }
+            // 只写错误代码：参数里有位置与名称。
             UnavailableReason::LibraryUnavailable { cause } => {
-                write!(f, "资料库暂时不可用：{cause:?}")
+                let cause = serde_json::to_value(cause).unwrap_or_default();
+                write!(
+                    f,
+                    "资料库暂时不可用：{}",
+                    cause["code"].as_str().unwrap_or("unknown")
+                )
             }
             UnavailableReason::ImageMissing => write!(f, "参考图已从资料库中删除"),
             UnavailableReason::OriginalMissing => write!(f, "原图文件缺失"),

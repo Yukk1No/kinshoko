@@ -16,8 +16,12 @@ function sendError(message: string): void {
   void invoke("log_frontend", { level: "error", message }).catch(() => {});
 }
 
-/** 像路径、网址或文件名：分隔符、盘符，或“.字母开头的扩展名”。与后端 `scrub` 认的样子相同，宁可多认。 */
-const PATH_LIKE = /[\\/]|(?<![A-Za-z0-9])[A-Za-z]:(?=\S)|\S\.[A-Za-z][A-Za-z0-9]{0,4}(?![A-Za-z0-9])/;
+/**
+ * 像路径、网址或文件名：分隔符、盘符，或扩展名。五个字母以内的扩展名按样子认，更长或数字开头的列出画师常用的。
+ * 与后端 `scrub` 认的样子相同，宁可多认。
+ */
+const PATH_LIKE =
+  /[\\/]|(?<![a-z0-9])[a-z]:(?=\S)|\S\.(?:[a-z][a-z0-9]{0,4}|3fr|7z|afdesign|afphoto|afpub|eaglepack|library|procreate)(?![a-z0-9])/i;
 
 /**
  * 原文里带路径或文件名时整句不记，只留错误类型：名字里可能有空格，从哪个字开始、到哪个字为止都认不准，

@@ -254,8 +254,8 @@ fn profile_text(text: &ProfileText) -> Option<String> {
 }
 
 /// 系统报来的文字去掉控制字符；从第一个像路径或文件名的词起，到行尾都换成 `<路径>`。
-/// 这个词在引号里时，从引号起就换：文件名里可以有空格，前半截也是名字。没有引号的文件名看不出从哪个字开始，
-/// 只换得到带扩展名的那个词，所以界面在交来之前先整句换掉（`src/runLog.ts`）。
+/// 文件名里可以有空格，前面几个词也可能是名字：在引号里时从引号起换；这个词自己带着盘符、网址或根目录时，
+/// 名字就从它开始；都没有时看不出从哪个字开始，退到文件名里不可能有的字符（[`NOT_IN_NAMES`]）为止。
 // 不上界面：诊断报告与运行日志的脱敏占位
 pub fn scrub(text: &str) -> String {
     let clean: String = text
@@ -270,6 +270,11 @@ pub fn scrub(text: &str) -> String {
         if looks_like_path(word) {
             if let Some(quote) = open_quote(&out) {
                 out.truncate(quote);
+            } else if !starts_path(word) {
+                out.truncate(out.rfind(NOT_IN_NAMES).map_or(0, |at| at + 1));
+                if !out.is_empty() {
+                    out.push(' ');
+                }
             }
             out.push_str("<路径>");
             return out;
@@ -277,6 +282,39 @@ pub fn scrub(text: &str) -> String {
         out.push_str(word);
     }
     out
+}
+
+/// Windows 文件名里不能有的字符，都是单字节。路径分隔符不算：它前面可能是文件夹名。
+const NOT_IN_NAMES: [char; 7] = [':', '"', '<', '>', '|', '*', '?'];
+
+/// 五个字母以内的扩展名按样子认；更长或数字开头的，列出画师常用的。
+const OTHER_EXTENSIONS: [&str; 8] = [
+    "3fr",
+    "7z",
+    "afdesign",
+    "afphoto",
+    "afpub",
+    "eaglepack",
+    "library",
+    "procreate",
+];
+
+/// 路径或网址就从这个词里开始，前面的词不是它的一部分。
+fn starts_path(word: &str) -> bool {
+    let bytes = word.as_bytes();
+    let drive = |at: usize| {
+        bytes[at] == b':'
+            && at > 0
+            && bytes[at - 1].is_ascii_alphabetic()
+            && (at == 1
+                || !bytes[at - 2].is_ascii_alphanumeric()
+                    && matches!(bytes.get(at + 1), Some(b'\\' | b'/')))
+    };
+    word.contains("://")
+        || (0..bytes.len()).any(drive)
+        || word
+            .trim_start_matches(|c: char| c.is_ascii_punctuation() && !matches!(c, '\\' | '/'))
+            .starts_with(['\\', '/'])
 }
 
 // 不上界面：认日志原文里的引号
@@ -322,7 +360,11 @@ fn looks_like_path(word: &str) -> bool {
             .iter()
             .take_while(|b| b.is_ascii_alphanumeric())
             .count();
-        at > 0 && (1..=5).contains(&ext) && tail[0].is_ascii_alphabetic()
+        at > 0
+            && ((1..=5).contains(&ext) && tail[0].is_ascii_alphabetic()
+                || OTHER_EXTENSIONS
+                    .iter()
+                    .any(|known| tail[..ext].eq_ignore_ascii_case(known.as_bytes())))
     })
 }
 
