@@ -431,5 +431,7 @@ it("有查找条件时状态监听恢复：各命令的读取次数与收到一�
   const gate = rejectStateListen();
   const beforeRecovery = await search();
   gate.allow();
+  // 机器忙时读取来得晚，先等够次数，再确认没有多出来的。
+  await waitFor(() => expect(reads().map((count, i) => count - beforeRecovery[i])).toEqual(notice), { timeout: 5_000 });
   expect(await added(beforeRecovery)).toEqual(notice);
 });

@@ -291,16 +291,26 @@ export function UpdateNotice() {
     checkUpdate().then(acceptUpdateStatus, (e) => logFailure("automatic update check", e));
   }, [status]);
 
-  // 换了通道，旧通道查到的版本就作废：收到通知立即收起，不等重读。监听断开时错过的换通道，从补读到的
-  // “还没检查过”认出来：后端换通道时先把状态改回它，查到新版本后只有换通道会回到它。
+  // 换了通道，旧通道查到的版本就作废：收到通知立即收起，不等重读。
   const withdraw = useCallback(() => {
     setInstallingVersion(null);
     close();
   }, [close]);
-  useEffect(() => onUpdateChannelChanged(withdraw), [withdraw]);
+  /** 状态监听断开后刚恢复，还没用补读到的结果核对过通知。 */
+  const recovered = useRef(false);
+  useEffect(
+    () =>
+      onUpdateChannelChanged(withdraw, () => {
+        recovered.current = true;
+      }),
+    [withdraw],
+  );
+  // 监听恢复后的补读不等于换了通道：读回来还是通知里的版本就留着；不是，说明断开期间错过了变化。
   useEffect(() => {
-    if (status?.state === "unchecked") withdraw();
-  }, [status, withdraw]);
+    if (!recovered.current || refreshing) return;
+    recovered.current = false;
+    if (status?.state !== "available" || status.version !== announced.current) withdraw();
+  }, [status, refreshing, withdraw]);
 
   // 进度事件经共享镜像到达；每一次都是这一刻的完整进度，直接就地更新通知。
   useEffect(() => {

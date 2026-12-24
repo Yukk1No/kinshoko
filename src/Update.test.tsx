@@ -154,12 +154,19 @@ describe("主窗口的更新通知", () => {
       expect(await screen.findByText("正在更新到 0.2.0")).toBeTruthy();
     });
 
-    it("监听断开期间换过通道：补读到“还没检查过”就收起旧通道的通知", async () => {
+    // 设置页换通道后马上重新检查，补读到的多半是新通道的结果，不一定还是“还没检查过”。
+    it.each<{ answer: UpdateStatus; next: string | null }>([
+      { answer: { state: "unchecked" }, next: null },
+      { answer: { state: "upToDate" }, next: null },
+      { answer: { ...available, version: "0.3.0" }, next: "Kinshoko 0.3.0 可以更新" },
+    ])("监听断开期间换过通道，补读到 $answer.state：收起旧通道的通知", async ({ answer, next }) => {
       const app = recovering();
       await screen.findByText("Kinshoko 0.2.0 可以更新");
       await app.reread();
-      await app.answer({ state: "unchecked" });
-      await waitFor(() => expect(screen.queryByText(/可以更新/)).toBeNull());
+      await app.answer(answer);
+      await waitFor(() => expect(screen.queryByText("Kinshoko 0.2.0 可以更新")).toBeNull());
+      if (next !== null) expect(await screen.findByText(next)).toBeTruthy();
+      else expect(screen.queryByText(/可以更新/)).toBeNull();
     });
   });
 

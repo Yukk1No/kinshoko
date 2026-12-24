@@ -19,13 +19,13 @@ export const updateStatusMirror = createBackendMirror<typeof UPDATE_STATUS_KEY, 
 });
 
 /**
- * 后端通知换了更新通道。镜像正在重读不等于换了通道：状态监听断开后恢复也会补读一次（#1344）。
- * 断开期间错过的换通道没有通知，补读会读到 `unchecked`。
+ * 后端通知换了更新通道时调用 `changed`。镜像正在重读不等于换了通道：状态监听断开后恢复也会补读一次（#1344），
+ * 这时调用 `missed`，断开期间有没有换过通道要看补读到的结果。
  */
-export function onUpdateChannelChanged(changed: () => void) {
+export function onUpdateChannelChanged(changed: () => void, missed: () => void) {
   return stateTopics.subscribe((topics) => {
     if (topics.includes("update-channel")) changed();
-  });
+  }, missed);
 }
 
 export type UpdateProgressValue = { current: UpdateProgress | null };
