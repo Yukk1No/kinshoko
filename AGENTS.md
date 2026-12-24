@@ -26,7 +26,7 @@ Before changing `.github/workflows/`, read `docs/agents/github-actions.md`.
 
 ## Checks
 
-To report whether checks pass, use `npm run check` (`--rust` adds the Rust checks; usage at the top of `scripts/check.mjs`). Its exit code covers every step. A test run piped into `tail` or `grep` reports that tool's exit code instead, so read such output only for detail. `--rust` builds the application shell, so the `src-tauri/build.rs` command checks run, but nextest covers `kinshoko-core` only; the shell's `#[test]` guards run in CI or with `cargo nextest run -p kinshoko --locked`.
+To report whether checks pass, use `npm run check` (`--rust` adds the Rust checks; usage at the top of `scripts/check.mjs`). Its exit code covers every step. A test run piped into `tail` or `grep` reports that tool's exit code instead, so read such output only for detail. `--rust` builds the application shell, so the `src-tauri/build.rs` command checks run, and nextest covers `kinshoko-core`, `kinshoko-dpapi`, and `kinshoko-tagger`; for full workspace parity with CI (including `pin-shell` and the `kinshoko` shell's `#[test]` guards), run `cargo nextest run --workspace --exclude pin-render --locked`.
 
 While working, run the tests for what you changed (`npm run check -- <filter>`), then `npm run check` once before pushing. A check that passed still holds until a file it covers changes. Check as widely as you need for work that is hard to undo or reproduce: library data migration, locking and safe mode, intermittent bugs.
 

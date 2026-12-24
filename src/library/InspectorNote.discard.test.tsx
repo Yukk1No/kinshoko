@@ -92,7 +92,7 @@ describe("放弃备注修改", () => {
     );
     const box = () => screen.getByRole<HTMLTextAreaElement>("textbox", { name: "备注" });
     const view = render(panel("L1", "img"));
-    await screen.findByText("L1/img");
+    await screen.findByRole("heading", { name: "L1/img" });
     fireEvent.change(box(), { target: { value: "Failed draft" } });
     fireEvent.keyDown(box(), { key: "Enter", ctrlKey: true });
     await waitFor(() => expect(errors).toEqual([failure]));
@@ -100,11 +100,11 @@ describe("放弃备注修改", () => {
     const dialog = await screen.findByRole("alertdialog", { name: "放弃修改" });
 
     view.rerender(panel(nextLibrary, nextId));
-    await screen.findByText(`${nextLibrary}/${nextId}`);
+    await screen.findByRole("heading", { name: `${nextLibrary}/${nextId}` });
     expect(dialog.isConnected).toBe(false);
     expect(box().value).toBe("Saved");
     view.rerender(panel("L1", "img"));
-    await screen.findByText("L1/img");
+    await screen.findByRole("heading", { name: "L1/img" });
     expect(box().value).toBe("Failed draft");
     expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(backend.calls("edit")).toHaveLength(1);

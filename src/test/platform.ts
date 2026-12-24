@@ -192,6 +192,34 @@ export function animations(target: Element): FakeAnimation[] {
   return [...(running.get(target) ?? [])];
 }
 
+/** jsdom 没有 Worker。只记下发给它的消息，自己不回答；测试用 reply() 与 fail() 决定何时有结果。 */
+export class FakeWorker extends EventTarget {
+  onmessage: ((event: MessageEvent) => void) | null = null;
+  onerror: ((event: Event) => void) | null = null;
+  readonly sent: unknown[] = [];
+  terminated = false;
+  constructor(readonly url: string | URL) {
+    super();
+    started.push(this);
+  }
+  postMessage(message: unknown) {
+    this.sent.push(message);
+  }
+  terminate() {
+    this.terminated = true;
+  }
+  reply(data: unknown) {
+    this.onmessage?.(new MessageEvent("message", { data }));
+  }
+  fail() {
+    this.onerror?.(new Event("error"));
+  }
+}
+const started: FakeWorker[] = [];
+
+/** 这个测试文件里起过的后台线程，最早的在前。模块自己留着线程，所以用例之间不清空。 */
+export const workers = (): readonly FakeWorker[] => started;
+
 /** 每个用例之后回到初始状态：没有观察者，媒体查询都不命中，没有未结束的动画。 */
 export function resetPlatform(): void {
   observed.clear();
@@ -214,6 +242,7 @@ export class FakeScrollTimeline {
 globalThis.ResizeObserver = FakeResizeObserver;
 (globalThis as { ScrollTimeline?: unknown }).ScrollTimeline ??= FakeScrollTimeline;
 globalThis.IntersectionObserver = FakeIntersectionObserver;
+(globalThis as { Worker?: unknown }).Worker ??= FakeWorker;
 
 window.matchMedia = (query: string) => {
   const list = new FakeMediaQueryList(query);

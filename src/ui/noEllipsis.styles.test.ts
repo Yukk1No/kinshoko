@@ -13,6 +13,8 @@ const ALLOWED = new Set([
   ".viewer-title",
   ".create-library-path-text",
   ".insp-links a",
+  // 详情面板收起来的文件信息：行首是固定文字，后面跟文件名，展开后写全。
+  ".insp-file-brief",
   "input.k-input",
   ".k-input input",
   ".k-select-value",

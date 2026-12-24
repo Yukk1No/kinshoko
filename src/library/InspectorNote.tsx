@@ -120,7 +120,8 @@ export function InspectorNote({
         </ScrollArea>
       </label>
       {(dirty || manual !== null) && (
-        <div className="selection-actions k-note-acts">
+        // 没有未保存的修改时，“改回来源备注”只在编辑时出现（样式按 `data-dirty` 与焦点决定）。
+        <div className="selection-actions k-note-acts" data-dirty={dirty || undefined}>
           {dirty && (
             <button
               type="button"
