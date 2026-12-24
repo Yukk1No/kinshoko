@@ -6,7 +6,7 @@ import type { BackupPreview } from "../bindings/BackupPreview";
 import type { BackupStatus } from "../bindings/BackupStatus";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import type { ScopeSelection } from "../bindings/ScopeSelection";
-import type { SnapshotSummary } from "../bindings/SnapshotSummary";
+import type { SnapshotList } from "../bindings/SnapshotList";
 import type { OpenedPackage } from "../bindings/OpenedPackage";
 import type { PackageExportReport } from "../bindings/PackageExportReport";
 import type { RestoreSelection } from "../bindings/RestoreSelection";
@@ -185,7 +185,8 @@ export async function startBackup(): Promise<void> {
   await commands.backup.startBackup();
 }
 
-export function backupSnapshots(): Promise<SnapshotSummary[]> {
+/** 备份位置里的日期，新的在前；读不了的日期另列。 */
+export function backupSnapshots(): Promise<SnapshotList> {
   return commands.backup.backupSnapshots();
 }
 
@@ -194,8 +195,8 @@ export function restoreBackup(snapshotId: string, into: string): Promise<Restore
   return commands.backup.restoreBackup({ snapshotId, into });
 }
 
-/** 导入时认出的备份（备份文件夹，或手动压成 ZIP 的备份文件夹）里的完整快照，新的在前。 */
-export function backupSourceSnapshots(source: string): Promise<SnapshotSummary[]> {
+/** 导入时认出的备份（备份文件夹，或手动压成 ZIP 的备份文件夹）里的日期，新的在前；读不了的日期另列。 */
+export function backupSourceSnapshots(source: string): Promise<SnapshotList> {
   return commands.backup.backupSourceSnapshots({ source });
 }
 

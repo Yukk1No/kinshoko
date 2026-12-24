@@ -1,8 +1,10 @@
 import { useId, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { RestoreReport } from "../bindings/RestoreReport";
+import type { SnapshotList } from "../bindings/SnapshotList";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import type { Stamp } from "../bindings/Stamp";
+import type { UnreadableSnapshot } from "../bindings/UnreadableSnapshot";
 import { groupLabel } from "../desktop/groupLabel";
 import { pickFolder } from "../ipc";
 import { describeCommandError, isErrorCode } from "../ipc/commandError";
@@ -18,14 +20,30 @@ export function stampText(s: Stamp): string {
   return formatMoment(s.unixMs, { offsetMinutes: s.offsetMinutes });
 }
 
+/** 读不了的一天：哪天、为什么恢复不了。文件夹改过名、认不出日期时写文件夹名。 */
+export function unreadableText({ id, createdAt, reason }: UnreadableSnapshot): string {
+  return i18n.t("backup:restore.unreadable", {
+    at: createdAt === null ? id : stampText(createdAt),
+    reason: describeCommandError(reason),
+  });
+}
+
+/**
+ * 只有一个日期、也没有读不了的日期时，就是它，不必再挑。读不了的日期要让画师看到：
+ * 不能把剩下的那天当成唯一的一天直接恢复。
+ */
+export function onlySnapshot({ snapshots, unreadable }: SnapshotList): SnapshotSummary | null {
+  return snapshots.length === 1 && unreadable.length === 0 ? snapshots[0] : null;
+}
+
 /** 一处备份文件夹（备份位置、选中的旧备份文件夹或压缩包）：列出其中的日期，恢复其中一个。 */
 export type SnapshotSource = {
-  list: () => Promise<SnapshotSummary[]>;
+  list: () => Promise<SnapshotList>;
   restore: (snapshotId: string, into: string) => Promise<RestoreReport>;
 };
 
 /**
- * 从备份文件夹恢复：只有一个日期时直接选位置恢复，有几个时列出日期让画师挑，恢复后显示核对结果。
+ * 从备份文件夹恢复：只有一个日期时直接选位置恢复，有几个时或有日期读不了时列出来让画师挑，恢复后显示核对结果。
  * 返回开始恢复的函数与放在设置行下方的内容。
  */
 export function useSnapshotRestore(onError: (error: unknown) => void): {
@@ -35,7 +53,7 @@ export function useSnapshotRestore(onError: (error: unknown) => void): {
 } {
   const { t } = useTranslation("backup", { keyPrefix: "restore" });
   const [source, setSource] = useState<SnapshotSource | null>(null);
-  const [snapshots, setSnapshots] = useState<SnapshotSummary[] | null>(null);
+  const [listed, setListed] = useState<SnapshotList | null>(null);
   const [busy, setBusy] = useState(false);
   const [report, setReport] = useState<RestoreReport | null>(null);
 
@@ -45,7 +63,7 @@ export function useSnapshotRestore(onError: (error: unknown) => void): {
     setBusy(true);
     try {
       setReport(await from.restore(snapshot.id, into));
-      setSnapshots(null);
+      setListed(null);
     } catch (e) {
       // 画师自己取消的：写下的已撤回，不当失败报。
       if (!isErrorCode(e, "restoreCancelled")) onError(e);
@@ -56,25 +74,28 @@ export function useSnapshotRestore(onError: (error: unknown) => void): {
 
   const open = async (from: SnapshotSource) => {
     setReport(null);
-    setSnapshots(null);
+    setListed(null);
     setSource(from);
-    let list: SnapshotSummary[];
+    let list: SnapshotList;
     try {
       list = await from.list();
     } catch (e) {
       onError(e);
       return;
     }
-    if (list.length === 1) await restore(from, list[0]);
-    else setSnapshots(list);
+    const only = onlySnapshot(list);
+    if (only !== null) await restore(from, only);
+    else setListed(list);
   };
 
-  const shown = snapshots !== null || busy || report !== null;
+  const { snapshots, unreadable } = listed ?? { snapshots: [], unreadable: [] };
+  const dates = snapshots.length + unreadable.length;
+  const shown = listed !== null || busy || report !== null;
   const view = shown && (
     <>
-      {snapshots !== null && snapshots.length === 0 && <EmptyState size="list" spaced title={t("empty")} />}
-      {snapshots !== null && <RestorePoints snapshots={snapshots} />}
-      {snapshots !== null && snapshots.length > 0 && source !== null && (
+      {listed !== null && dates === 0 && <EmptyState size="list" spaced title={t("empty")} />}
+      <RestorePoints snapshots={snapshots} />
+      {dates > 0 && source !== null && (
         <ul className="backup-snapshots" aria-label={t("dates")}>
           {snapshots.map((s) => (
             <li key={s.id}>
@@ -102,6 +123,11 @@ export function useSnapshotRestore(onError: (error: unknown) => void): {
                   </span>
                 )}
               </span>
+            </li>
+          ))}
+          {unreadable.map((u) => (
+            <li key={u.id} className="backup-skipped">
+              {unreadableText(u)}
             </li>
           ))}
         </ul>

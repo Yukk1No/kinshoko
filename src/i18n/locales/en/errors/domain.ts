@@ -56,7 +56,6 @@ export default {
   manifestDamaged: "The manifest is damaged: {{detail}}",
   notABackup: "It isn't a Kinshoko backup",
   backupFromNewerVersion: "It was written by a newer version of Kinshoko (format version {{version}})",
-  snapshotDatabaseKey: "A database snapshot file key isn't valid",
   snapshotLibraryMismatch: "The database snapshot of library “{{name}}” doesn't match",
   snapshotDefinitionsConflict: "Tag definitions conflict with this app, so the content wasn't restored: {{cause}}",
   snapshotGroupUnreadable: "Reference group “{{name}}”: {{detail}}",

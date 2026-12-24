@@ -23,6 +23,8 @@ mod app_settings;
 mod approx_library;
 #[path = "approx_search.rs"]
 mod approx_search;
+#[path = "backup_damaged_records.rs"]
+mod backup_damaged_records;
 #[path = "backup_duplicate_names.rs"]
 mod backup_duplicate_names;
 #[path = "backup_eagle.rs"]

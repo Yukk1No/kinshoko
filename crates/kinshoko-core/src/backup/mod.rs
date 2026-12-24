@@ -28,8 +28,8 @@ pub use target::{
     BackupSource, BackupSources, BackupTarget, CheckPart, GroupLibraries, NameRequest,
     OpenedPackage, PackageExport, PackageExportReport, PackagePreview, PackageProgress,
     PlannedName, RestoreControl, RestoreProblem, RestoreReport, RestoreRequest, RestoreSelection,
-    RestoredCopies, RestoredGroup, RestoredLibrary, RoundTripCheck, SkippedLibrary,
-    SnapshotSummary, ZippedBackupFolder, export_backup_package, is_whole_backup,
-    is_zipped_backup_folder, plan_restore_names, restored_copies, target_of,
+    RestoredCopies, RestoredGroup, RestoredLibrary, RoundTripCheck, SkippedLibrary, SnapshotList,
+    SnapshotSummary, UnreadableSnapshot, ZippedBackupFolder, export_backup_package,
+    is_whole_backup, is_zipped_backup_folder, plan_restore_names, restored_copies, target_of,
 };
 pub(crate) use target::{RoundTripProblem, SourceProblem, StoreProblem, layout_containing};

@@ -66,15 +66,18 @@ function backend() {
       targetAvailable: false,
       targetFreeBytes: null,
     },
-    backup_snapshots: [
-      {
-        id: "s1",
-        createdAt: at,
-        libraries: [{ id: "A", name: "主库" }],
-        groups: [{ id: "g1", name: "眼睛参考" }],
-        skipped: [],
-      },
-    ],
+    backup_snapshots: {
+      snapshots: [
+        {
+          id: "s1",
+          createdAt: at,
+          libraries: [{ id: "A", name: "主库" }],
+          groups: [{ id: "g1", name: "眼睛参考" }],
+          skipped: [],
+        },
+      ],
+      unreadable: [],
+    },
     restore_backup: {
       snapshotId: "s1",
       libraries: [{ oldId: "A", library: { id: "A2", name: "主库（恢复）", root: "F:/r" } }],

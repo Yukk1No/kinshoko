@@ -56,7 +56,7 @@ describe("选中的路径里有图库备份", () => {
       import_contains_eagle: false,
       start_import: "task-1",
       pick_folder: "D:/恢复",
-      backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
+      backup_source_snapshots: { snapshots: [snapshot("s1", 1_796_795_262_698)], unreadable: [] },
       restore_backup_source: restored,
     });
     render(<ToastProvider>{bar()}</ToastProvider>);
@@ -85,7 +85,10 @@ describe("选中的路径里有图库备份", () => {
       open_package: notAFile,
       import_backups: ["D:/下载/备份.zip"],
       pick_folder: "D:/恢复",
-      backup_source_snapshots: [snapshot("new", 1_796_795_262_698), snapshot("old", 1_796_708_862_698)],
+      backup_source_snapshots: {
+        snapshots: [snapshot("new", 1_796_795_262_698), snapshot("old", 1_796_708_862_698)],
+        unreadable: [],
+      },
       restore_backup_source: restored,
     });
     render(bar());
@@ -105,13 +108,44 @@ describe("选中的路径里有图库备份", () => {
     expect(fake.calls("start_import")).toEqual([]);
   });
 
+  it("两个日期里有一个读不了时不直接恢复剩下的那天，写出读不了的是哪天", async () => {
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      open_package: notAFile,
+      import_backups: ["D:/下载/备份.zip"],
+      pick_folder: "D:/恢复",
+      backup_source_snapshots: {
+        snapshots: [snapshot("old", 1_796_708_862_698)],
+        unreadable: [
+          {
+            id: "20261209-134742-279b7d",
+            createdAt: { unixMs: 1_796_795_262_698, offsetMinutes: 480 },
+            reason: { code: "manifestDamaged", detail: "EOF" },
+          },
+        ],
+      },
+      restore_backup_source: restored,
+    });
+    render(bar());
+    act(() => {
+      actions.current!.paths(["D:/下载/备份.zip"]);
+    });
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
+    expect(await within(card).findByText(/12月9日 13:47 的备份无法恢复：清单已损坏：EOF$/)).toBeTruthy();
+    expect(fake.calls("pick_folder")).toEqual([]);
+    fireEvent.click(within(card).getByRole("button", { name: /12月8日/ }));
+    await waitFor(() => expect(fake.calls("restore_backup_source")).toHaveLength(1));
+    expect(fake.calls("restore_backup_source")[0]?.args).toMatchObject({ snapshotId: "old" });
+  });
+
   it("列日期时连点恢复只问一次位置", async () => {
     const fake = fakeBackend.typed({
       plan_restore_names: planNames(),
       open_package: notAFile,
       import_backups: ["D:/下载/备份.zip"],
       pick_folder: null,
-      backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
+      backup_source_snapshots: { snapshots: [snapshot("s1", 1_796_795_262_698)], unreadable: [] },
     });
     render(bar());
     act(() => {
@@ -152,7 +186,7 @@ describe("选中的路径里有图库备份", () => {
       plan_restore_names: planNames(),
       open_package: notAFile,
       import_backups: ["E:/移动盘/kinshoko-backup"],
-      backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
+      backup_source_snapshots: { snapshots: [snapshot("s1", 1_796_795_262_698)], unreadable: [] },
       pick_folder: null,
     });
     render(bar());
@@ -176,7 +210,7 @@ describe("选中的路径里有图库备份", () => {
       import_backups: ["E:/移动盘"],
       pick_folder: "D:/恢复",
       backup_status: empty,
-      backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
+      backup_source_snapshots: { snapshots: [snapshot("s1", 1_796_795_262_698)], unreadable: [] },
       restore_backup_source: () =>
         new Promise((_, reject) => {
           stop = reject;
@@ -217,7 +251,7 @@ describe("选中的路径里有图库备份", () => {
       import_backups: ["E:/移动盘"],
       pick_folder: "D:/恢复",
       backup_status: empty,
-      backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
+      backup_source_snapshots: { snapshots: [snapshot("s1", 1_796_795_262_698)], unreadable: [] },
       restore_backup_source: () => new Promise(() => {}),
     });
     render(bar());
@@ -239,7 +273,7 @@ describe("选中的路径里有图库备份", () => {
       import_backups: ["E:/移动盘"],
       pick_folder: "D:/恢复",
       backup_status: () => Promise.reject({ code: "io", detail: "坏了" }),
-      backup_source_snapshots: [snapshot("s1", 1_796_795_262_698)],
+      backup_source_snapshots: { snapshots: [snapshot("s1", 1_796_795_262_698)], unreadable: [] },
       restore_backup_source: () => new Promise(() => {}),
     });
     render(<ToastProvider>{bar()}</ToastProvider>);

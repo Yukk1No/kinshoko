@@ -23,6 +23,27 @@ pub(super) struct ManifestCapture {
     sha256: String,
 }
 
+impl ManifestGroup {
+    /// 这个参考组与它的组内截图的记录都能用：身份与文件名不会跳出快照目录，哈希是 SHA-256。
+    pub(super) fn check_record(&self) -> Result<(), RestoreProblem> {
+        if !valid_id(&self.id) || !valid_sha256(&self.sha256) {
+            return Err(RestoreProblem::GroupMismatch {
+                name: self.name.clone(),
+            });
+        }
+        if !self
+            .captures
+            .iter()
+            .all(|c| reference_groups::valid_capture_file(&c.file) && valid_sha256(&c.sha256))
+        {
+            return Err(RestoreProblem::CapturesMismatch {
+                name: self.name.clone(),
+            });
+        }
+        Ok(())
+    }
+}
+
 fn dir(groups_dir: &Path, group_id: &str) -> PathBuf {
     groups_dir.join(format!("{group_id}.captures"))
 }

@@ -6,11 +6,11 @@ import { MapPinned } from "kubai-icons-react/line";
 import type { EagleLocationChoice } from "../bindings/EagleLocationChoice";
 import type { EagleRelocation } from "../bindings/EagleRelocation";
 import { i18n } from "../i18n/instance";
-import type { SnapshotSummary } from "../bindings/SnapshotSummary";
+import type { SnapshotList } from "../bindings/SnapshotList";
 import { backupSourceSnapshots, pickFolder, restoreBackupSource } from "../ipc";
 import { errorText, isErrorCode } from "../ipc/commandError";
 import { RestoreProgress } from "../backup/RestoreProgress";
-import { stampText } from "../settings/SnapshotRestore";
+import { onlySnapshot, stampText, unreadableText } from "../settings/SnapshotRestore";
 import { Tip } from "../ui/Tip";
 import { useToast } from "../ui/Toast";
 
@@ -67,7 +67,7 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
   // 列日期、选位置、恢复期间只接受一次点击：连点不会弹出两次位置选择。
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
-  const [dates, setDates] = useState<ReadonlyMap<string, SnapshotSummary[]>>(() => new Map());
+  const [dates, setDates] = useState<ReadonlyMap<string, SnapshotList>>(() => new Map());
   const alive = useRef(true);
   useEffect(() => {
     alive.current = true;
@@ -107,17 +107,19 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
     }
   };
   const choose = async (path: string) => {
-    let snapshots: SnapshotSummary[];
+    let listed: SnapshotList;
     try {
-      snapshots = await backupSourceSnapshots(path);
+      listed = await backupSourceSnapshots(path);
     } catch (error) {
       failed(error);
       return;
     }
     if (!alive.current) return;
-    if (snapshots.length === 0) toast.error(t("failed.restore", { error: i18n.t("backup:restore.empty") }));
-    else if (snapshots.length === 1) await restore(path, snapshots[0].id);
-    else setDates((shown) => new Map(shown).set(path, snapshots));
+    const only = onlySnapshot(listed);
+    if (only !== null) await restore(path, only.id);
+    else if (listed.snapshots.length + listed.unreadable.length === 0)
+      toast.error(t("failed.restore", { error: i18n.t("backup:restore.empty") }));
+    else setDates((shown) => new Map(shown).set(path, listed));
   };
   return paths.map((path) => {
     const choices = dates.get(path);
@@ -128,6 +130,11 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
           <b>{t("backup.title")}</b>
         </div>
         <p className="k-task-sub import-report-path">{path}</p>
+        {choices?.unreadable.map((u) => (
+          <p key={u.id} className="k-task-sub is-danger">
+            {unreadableText(u)}
+          </p>
+        ))}
         <div className="k-task-acts">
           {restoring === path ? (
             <RestoreProgress busyText={t("backup.busy")} onError={failed} />
@@ -143,7 +150,7 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
               </button>
             </Tip>
           ) : (
-            choices.map((snapshot) => {
+            choices.snapshots.map((snapshot) => {
               const at = stampText(snapshot.createdAt);
               return (
                 <Tip key={snapshot.id} label={i18n.t("backup:restore.snapshotLabel", { at })} side="top">

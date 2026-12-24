@@ -245,7 +245,7 @@ project_error!(RestoreProblem as E {
     unit {
         Unfinished => BackupUnfinished, NotABackup => NotABackup,
         ManifestIdMismatch => SnapshotManifestMismatch,
-        DatabaseKey => SnapshotDatabaseKey, RoundTripMismatch => RestoreRoundTripMismatch,
+        RoundTripMismatch => RestoreRoundTripMismatch,
         JournalMismatch => RestoreJournalMismatch, JournalLocation => RestoreJournalLocation,
         StageNotOwned => RestoreStageNotOwned, ResultLocation => RestoreResultLocation,
         LibraryNotOwned => RestoreLibraryMismatch, GroupNotOwned => RestoreGroupMismatch,

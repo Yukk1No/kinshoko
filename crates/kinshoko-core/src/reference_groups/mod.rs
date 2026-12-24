@@ -49,6 +49,7 @@ pub use desk::{
     Collected, Desk, DeskLists, DeskSwap, OLDER_AFTER_MS, Pinned, Pruned, Split, Switched,
 };
 pub use error::{GroupError, MemberUnavailable};
+pub(crate) use member::valid_capture_file;
 pub use member::{GroupCapture, GroupMember, MemberSource};
 pub use moved::SourceSwap;
 pub use package::{

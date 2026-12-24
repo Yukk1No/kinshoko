@@ -89,6 +89,24 @@ fn an_unreadable_manifest_keeps_the_originals_only_its_snapshot_references() {
     );
 }
 
+/// 清单读得了，但有一张原图的哈希记坏了：确认不了它引用的是哪份原文件，也不能删。
+#[test]
+fn a_damaged_original_record_keeps_the_originals_its_snapshot_references() {
+    a_snapshot_survives_a_backup_that_could_not_read_its_manifest(
+        |manifest| {
+            let mut value: serde_json::Value =
+                serde_json::from_slice(&std::fs::read(manifest).unwrap()).unwrap();
+            for library in value["libraries"].as_array_mut().unwrap() {
+                for original in library["originals"].as_array_mut().unwrap() {
+                    original["sha256"] = "坏".into();
+                }
+            }
+            std::fs::write(manifest, value.to_string()).unwrap();
+        },
+        |_| {},
+    );
+}
+
 /// 快照目录旁边的文件（如系统写的 desktop.ini）不是快照，不挡住清理没人引用的原文件。
 #[test]
 fn a_file_beside_the_snapshots_does_not_stop_the_cleanup() {

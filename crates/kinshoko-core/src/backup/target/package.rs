@@ -50,10 +50,6 @@ fn check_readable(name: &str, size: u64, limit: u64) -> Result<(), BackupError> 
     ))))
 }
 
-fn original_entry(sha: &str) -> String {
-    format!("{STORE}/{}/{sha}", &sha[..2.min(sha.len())])
-}
-
 /// 导出一个备份包要用的内容。
 pub struct PackageExport<'a> {
     pub scope: &'a BackupScope,
@@ -201,12 +197,9 @@ pub fn export_backup_package(
         };
         let mut source = fs::File::open(&dep.source)
             .map_err(|e| original_problem(StoreProblem::Unreadable(e)))?;
-        let got = match writer.add_stored(
-            &original_entry(&dep.file.sha256),
-            &mut source,
-            dep.file.size,
-            &mut tick,
-        ) {
+        let entry = original_entry(&dep.file.sha256)
+            .ok_or_else(|| original_problem(StoreProblem::Changed))?;
+        let got = match writer.add_stored(&entry, &mut source, dep.file.size, &mut tick) {
             Ok(got) => got,
             Err(PackageError::Damaged(_)) => return Err(original_problem(StoreProblem::Changed)),
             Err(PackageError::Io(e)) => return Err(original_problem(StoreProblem::Unreadable(e))),
@@ -419,7 +412,7 @@ impl BackupPackage {
             .snapshot
             .groups
             .iter()
-            .map(|g| self.group_details(&g.id))
+            .map(|g| self.group_details(g))
             .collect();
         PackagePreview {
             package_id: self.root.package_id.clone(),
@@ -432,23 +425,25 @@ impl BackupPackage {
         }
     }
 
-    fn group_details(&self, group_id: &str) -> GroupLibraries {
+    fn group_details(&self, record: &ManifestGroup) -> GroupLibraries {
         let group = self
             .snapshot_file(
                 &self.snapshot.id,
-                &format!("groups/{group_id}.json"),
+                &format!("groups/{}.json", record.id),
                 SMALL_LIMIT,
             )
             .ok()
             .and_then(|bytes| crate::reference_groups::parse(&bytes).ok());
         GroupLibraries {
-            group: group_id.to_owned(),
+            group: record.id.clone(),
             created_at: group.as_ref().map(|g| g.created_at),
             libraries: group
                 .map(|g| {
+                    // 图库的记录坏了也列出来，用清单里的身份，让画师看到这个组还要它。
                     g.library_ids()
-                        .into_iter()
-                        .filter(|id| self.snapshot.libraries.iter().any(|l| &l.id == id))
+                        .iter()
+                        .filter_map(|id| self.snapshot.group_library(record, id).ok().flatten())
+                        .map(|l| l.id.clone())
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -493,8 +488,8 @@ fn snapshot_entry(rel: &str) -> std::io::Result<String> {
 }
 
 impl SnapshotSource for BackupPackage {
-    fn manifests(&self) -> Result<Vec<Manifest>, BackupError> {
-        Ok(vec![self.snapshot.clone()])
+    fn snapshot_ids(&self) -> Result<Vec<String>, BackupError> {
+        Ok(vec![self.snapshot.id.clone()])
     }
 
     fn manifest(&self, snapshot_id: &str) -> Result<Manifest, BackupError> {
@@ -512,7 +507,7 @@ impl SnapshotSource for BackupPackage {
         scratch: &Path,
     ) -> Result<PathBuf, BackupError> {
         self.manifest(snapshot_id)?;
-        let rel = lib.database_path();
+        let rel = lib.database_path()?;
         let target = scratch.join(&rel);
         fs::create_dir_all(target.parent().expect("数据库快照有上级目录"))?;
         let name = snapshot_entry(&rel.to_string_lossy().replace('\\', "/"))?;
@@ -528,12 +523,11 @@ impl SnapshotSource for BackupPackage {
     }
 
     fn has_original(&self, file: &OriginalFile) -> bool {
-        self.reader.contains(&original_entry(&file.sha256))
+        original_entry(&file.sha256).is_some_and(|entry| self.reader.contains(&entry))
     }
 
     fn fetch_original(&self, file: &OriginalFile, target: &Path) -> std::io::Result<()> {
-        self.reader
-            .copy_to(&original_entry(&file.sha256), target, file.size)
-            .map(|_| ())
+        let entry = original_entry(&file.sha256).ok_or(std::io::ErrorKind::InvalidInput)?;
+        self.reader.copy_to(&entry, target, file.size).map(|_| ())
     }
 }

@@ -130,7 +130,6 @@ pub enum ErrorKind {
     BackupFolderRequired,
     SnapshotManifestMismatch,
     BackupFromNewerVersion { version: u32, },
-    SnapshotDatabaseKey,
     SnapshotLibraryMismatch { name: String, },
     SnapshotDefinitionsConflict { cause: Box<ErrorKind>, },
     SnapshotGroupUnreadable { name: String, detail: String, },

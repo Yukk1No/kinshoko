@@ -20,7 +20,7 @@ use std::time::Duration;
 
 use kinshoko_core::backup::{
     BackupPlan, BackupPreview, BackupReport, BackupSource, BackupSources, BackupStatus,
-    BackupTarget, RestoreReport, ScopeSelection, SnapshotSummary, Stamp, compute_scope,
+    BackupTarget, RestoreReport, ScopeSelection, SnapshotList, Stamp, compute_scope,
 };
 use kinshoko_core::reference_groups::ReferenceGroups;
 use tauri::{AppHandle, Manager};
@@ -398,14 +398,14 @@ pub async fn start_backup(app: AppHandle) -> Result<(), CommandError> {
     Ok(())
 }
 
-/// 备份目标里的完整快照，新的在前。
+/// 备份目标里的日期，新的在前；读不了的另列。
 #[tauri::command]
-pub async fn backup_snapshots(app: AppHandle) -> Result<Vec<SnapshotSummary>, CommandError> {
+pub async fn backup_snapshots(app: AppHandle) -> Result<SnapshotList, CommandError> {
     command(move || {
         let target =
             with_plan(&app, |p| Ok(p.target().map(PathBuf::from)))?.ok_or_else(no_target)?;
         BackupTarget::new(&target)
-            .snapshots()
+            .snapshot_list()
             .map_err(CommandError::from)
     })
     .await
@@ -438,14 +438,12 @@ pub async fn restore_backup(
 }
 
 /// 导入时认出的备份（备份目标、`kinshoko-backup/` 或其中的位置，或手动压成 ZIP 的备份文件夹）
-/// 里的完整快照，新的在前。
+/// 里的日期，新的在前；读不了的另列。
 #[tauri::command]
-pub async fn backup_source_snapshots(
-    source: PathBuf,
-) -> Result<Vec<SnapshotSummary>, CommandError> {
+pub async fn backup_source_snapshots(source: PathBuf) -> Result<SnapshotList, CommandError> {
     command(move || {
         BackupSource::open(&source)
-            .and_then(|source| source.snapshots())
+            .and_then(|source| source.snapshot_list())
             .map_err(CommandError::from)
     })
     .await

@@ -53,7 +53,6 @@ export default {
   manifestDamaged: "清单已损坏：{{detail}}",
   notABackup: "不是 Kinshoko 备份",
   backupFromNewerVersion: "由更新版本的 Kinshoko 写成（格式版本 {{version}}）",
-  snapshotDatabaseKey: "数据库快照文件键无效",
   snapshotLibraryMismatch: "图库“{{name}}”的数据库快照不符",
   snapshotDefinitionsConflict: "标签信息与当前程序冲突，未恢复内容：{{cause}}",
   snapshotGroupUnreadable: "参考组“{{name}}”：{{detail}}",

@@ -56,6 +56,7 @@ const backup: Translation<typeof zh> = {
     cancel: "Cancel",
     cancelling: "Cancelling…",
     dates: "Backup dates",
+    unreadable: "Can't restore the {{at}} backup: {{reason}}",
     points: "Each library can be restored to",
     pointNever: "No backup yet",
     skipped: "; skipped {{libraries}}",
