@@ -50,10 +50,13 @@ jobs:
           ./scripts/release/check-installer.ps1 $installer.FullName
 
       # Tauri 官方 WebDriver：tauri-driver 转发给与 WebView2 版本一致的 msedgedriver。
+      # pwsh 只看最后一条命令的退出码：安装失败要当场停下，否则会接着用 rust-cache 恢复的旧工具。
       - name: 安装 WebDriver 工具
         run: |
           cargo install tauri-driver --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cargo install --git https://github.com/chippers/msedgedriver-tool --rev 8c4b34f51b45f5cf08013366d703de464ab871d1 --locked
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           msedgedriver-tool
 
       - name: WebDriver 冒烟测试（建库、导入、浏览、重开）
