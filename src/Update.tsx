@@ -35,7 +35,7 @@ function useUpdateProgress(enabled: boolean) {
 
 /**
  * 安装界面上写着的版本。后端此刻能装的已不是它时会拒绝：手里的状态已经作废，先撤掉再重读。
- * 重读失败时也不能留着旧状态，否则通知和设置页还会让画师安装这个版本。
+ * 重读失败或一直不返回时也不能留着旧状态，否则通知和设置页还会让画师安装这个版本。
  */
 async function installShown(version: string) {
   try {
@@ -265,7 +265,7 @@ export function UpdateSection({
  */
 export function UpdateNotice() {
   const toast = useToast();
-  const { value: status, error: statusError, refreshing } = useUpdateStatus();
+  const { value: status, error: statusError } = useUpdateStatus();
   const [installingVersion, setInstallingVersion] = useState<string | null>(null);
   const progress = useUpdateProgress(installingVersion !== null);
   /** 通知正在说明的安装失败；画师关掉、重试或通知收起后为 null。 */
@@ -277,6 +277,8 @@ export function UpdateNotice() {
   /** 本次运行已经通知过的版本；关掉后不再为同一个版本打扰。 */
   const announced = useRef<string | null>(null);
   const automaticCheck = useRef(false);
+  /** 换通道时手里的状态：旧通道查到的，重读回来之前（或读不回来时）不能拿它通知。 */
+  const expired = useRef<UpdateStatus | null>(null);
 
   const present = useCallback(
     (id: string, next: () => Omit<ToastOptions, "onClose">) => {
@@ -322,37 +324,39 @@ export function UpdateNotice() {
     checkUpdate().then(acceptUpdateStatus, (e) => logFailure("automatic update check", e));
   }, [status]);
 
-  // 换了通道，旧通道查到的版本就作废：收到通知立即收起，不等重读。
   const withdraw = useCallback(() => {
     setInstallingVersion(null);
     setFailure(null);
     close();
   }, [close]);
-  useEffect(() => onUpdateChannelChanged(withdraw), [withdraw]);
+  // 换了通道，旧通道查到的版本就作废：收到通知立即收起，不等重读。
+  useEffect(
+    () =>
+      onUpdateChannelChanged(() => {
+        expired.current = updateStatusMirror.snapshot(UPDATE_STATUS_KEY).value;
+        withdraw();
+      }),
+    [withdraw],
+  );
   // 后端只在状态是 `available` 时有可安装的版本，点安装装的就是它。所以没在安装时，最新状态不再是通知里的版本
   // 就收起，新版本由下面另行通知。换通道的通知没收到时也靠这里；监听恢复后读回同一版本，通知留着。
-  // 安装失败的原因要留到画师关掉（#99），关掉后才通知新版本；只有换了通道（回到 `unchecked`）才一起收起。
-  // 后端因版本不符拒绝的，等有了能装的版本就换成它。
+  // 不看是否还在重读：一次一直不返回的读取，不能让作废的内容留着。
+  // 安装失败的原因要留到画师关掉（#99），关掉后才通知新版本。后端因版本不符拒绝的，有了能装的版本就换成它。
   useEffect(() => {
-    if (refreshing || status === null || installingVersion !== null) return;
-    if (shown.current === null) return;
+    if (status === null || installingVersion !== null || shown.current === null) return;
     const stale =
-      failure === null
-        ? !offers(status, announced.current)
-        : status.state === (failure.outdated ? "available" : "unchecked");
+      failure === null ? !offers(status, announced.current) : failure.outdated && status.state === "available";
     if (!stale) return;
     withdraw();
     // 不是画师关掉的：以后又查到这个版本，照常通知。
     announced.current = null;
-  }, [status, refreshing, installingVersion, failure, withdraw]);
+  }, [status, installingVersion, failure, withdraw]);
 
   // 说明安装失败的原因；后端仍能装这个版本时才可以重试。
   const retryable = failure !== null && !failure.outdated && offers(status, failure.version);
   useEffect(() => {
     const id = shown.current;
     if (failure === null || id === null) return;
-    // 版本不符时正在重读：读到能装的版本就直接换成它，不先闪一条马上过期的错误；没有才说明。
-    if (failure.outdated && refreshing) return;
     present(id, () => ({
       title: i18n.t("update:notice.failed"),
       description: errorText(failure.reason),
@@ -365,7 +369,7 @@ export function UpdateNotice() {
           }
         : undefined,
     }));
-  }, [failure, retryable, refreshing, present]);
+  }, [failure, retryable, present]);
 
   // 进度事件经共享镜像到达；每一次都是这一刻的完整进度，直接就地更新通知。
   useEffect(() => {
@@ -375,7 +379,7 @@ export function UpdateNotice() {
 
   useEffect(() => {
     // 失败原因还在说明时不通知；画师关掉它后 `failure` 变回 null，这里再看一次有没有新版本。
-    if (refreshing || failure !== null || status?.state !== "available") return;
+    if (failure !== null || status?.state !== "available" || status === expired.current) return;
     if (shown.current !== null || announced.current === status.version) return;
     announced.current = status.version;
     const { version } = status;
@@ -398,7 +402,7 @@ export function UpdateNotice() {
     });
     shown.current = id;
     content.current = available;
-  }, [status, refreshing, failure, toast, install]);
+  }, [status, failure, toast, install]);
 
   useEffect(() => {
     const relabel = () => {

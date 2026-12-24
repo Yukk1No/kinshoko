@@ -133,6 +133,39 @@ describe("只有 state-changed 挂不上时换更新通道", () => {
     await waitFor(() => expect(app.installed).toEqual([NEW]));
   });
 
+  it("旧版本真的在安装：换通道后进度留着；随后失败，原因留到关掉，再通知新版本", async () => {
+    let found!: (status: UpdateStatus) => void;
+    const app = await noticed({ check: () => new Promise((resolve) => (found = resolve)) });
+    press("安装并重启");
+    await toast().findByText(`正在更新到 ${OLD}`);
+    await app.switchInSettings();
+    expect(toast().getByText(`正在更新到 ${OLD}`)).toBeTruthy();
+    // 新通道还没查完，安装先失败。
+    await app.failInstall();
+    expect(await toast().findByText("下载或安装更新失败，请稍后重试。")).toBeTruthy();
+    expect(toast().queryByRole("button", { name: "重试" })).toBeNull();
+    await act(async () => found(available(NEW)));
+    expect(toast().getByText("下载或安装更新失败，请稍后重试。")).toBeTruthy();
+    expect(toast().queryByRole("button", { name: "重试" })).toBeNull();
+    fireEvent.click(toast().getByRole("button", { name: "知道了", hidden: true }));
+    expect(await toast().findByText(`Kinshoko ${NEW} 可以更新`)).toBeTruthy();
+    expect(app.installed).toEqual([OLD]);
+  });
+
+  it("旧版本的安装被拒绝、状态一直没读回来：换通道后不留进度，查到后通知新版本", async () => {
+    let found!: (status: UpdateStatus) => void;
+    const app = await noticed({ check: () => new Promise((resolve) => (found = resolve)) });
+    app.find(NEW);
+    app.readWith(() => new Promise(() => {}));
+    press("安装并重启");
+    await waitFor(() => expect(app.fake.calls("install_update")).toHaveLength(1));
+    await app.switchInSettings();
+    await gone(/正在更新到/);
+    await act(async () => found(available(NEW)));
+    expect(await toast().findByText(`Kinshoko ${NEW} 可以更新`)).toBeTruthy();
+    expect(app.installed).toEqual([]);
+  });
+
   it("旧版本安装失败后留着的“重试”也撤掉，不会装成新通道的版本", async () => {
     const app = await noticed();
     press("安装并重启");
@@ -140,8 +173,10 @@ describe("只有 state-changed 挂不上时换更新通道", () => {
     await app.failInstall();
     await toast().findByRole("button", { name: "重试" });
     await app.switchInSettings();
-    expect(await toast().findByText(`Kinshoko ${NEW} 可以更新`)).toBeTruthy();
+    await screen.findByText(`可以更新到 ${NEW}`);
     expect(toast().queryByRole("button", { name: "重试" })).toBeNull();
+    fireEvent.click(toast().getByRole("button", { name: "知道了", hidden: true }));
+    expect(await toast().findByText(`Kinshoko ${NEW} 可以更新`)).toBeTruthy();
     expect(app.installed).toEqual([OLD]);
   });
 });
@@ -154,6 +189,23 @@ describe("监听正常", () => {
     expect(await toast().findByText(`Kinshoko ${NEW} 可以更新`)).toBeTruthy();
     expect(toast().queryByText(`Kinshoko ${OLD} 可以更新`)).toBeNull();
     expect(app.fake.calls("update_status")).toHaveLength(reads + 1);
+  });
+
+  it.each([
+    ["一直没回来", () => new Promise<UpdateStatus>(() => {})],
+    ["失败", () => Promise.reject({ code: "system", detail: "读取失败" })],
+  ])("失败原因还在时换了通道，状态重读%s：不通知旧通道查到的版本", async (_, read) => {
+    const app = await noticed({ healthy: true });
+    press("安装并重启");
+    await toast().findByText(`正在更新到 ${OLD}`);
+    await app.recheck();
+    await app.failInstall();
+    await toast().findByText("更新失败");
+    app.readWith(read);
+    await act(() => app.changeChannel());
+    await gone("更新失败");
+    await act(async () => {});
+    expect(toast().queryByText(/可以更新/)).toBeNull();
   });
 
   it.each([
@@ -273,10 +325,10 @@ describe("界面没得知目标已换", () => {
     app.readWith(() => new Promise((resolve) => (reread = () => resolve(available(NEW)))));
     const reads = app.fake.calls("update_status").length;
     press(action);
-    // 读回来之前不先闪一条马上就过期的错误。
+    // 没有在安装，不等读回来就撤掉进度。
     await waitFor(() => expect(app.fake.calls("update_status")).toHaveLength(reads + 1));
-    await act(async () => {});
-    expect(toast().queryByText("更新失败")).toBeNull();
+    await gone(/正在更新到/);
+    expect(toast().getByText("更新失败")).toBeTruthy();
     await act(async () => reread());
     expect(await toast().findByText(`Kinshoko ${NEW} 可以更新`)).toBeTruthy();
     expect(app.fake.calls("install_update").at(-1)?.args).toEqual({ version: OLD });
@@ -287,14 +339,18 @@ describe("界面没得知目标已换", () => {
 
   const NOT_PENDING = "没有可以安装的更新，请先检查更新。";
   const unreadable = () => Promise.reject({ code: "system", detail: "读取失败" });
+  const hanging = () => new Promise<UpdateStatus>(() => {});
 
   it.each([
-    { action: "安装并重启", found: NEW },
-    { action: "安装并重启", found: OLD },
-    { action: "重试", found: NEW },
+    { action: "安装并重启", found: NEW, read: unreadable },
+    { action: "安装并重启", found: OLD, read: unreadable },
+    { action: "重试", found: NEW, read: unreadable },
+    { action: "安装并重启", found: NEW, read: hanging },
+    { action: "安装并重启", found: OLD, read: hanging },
+    { action: "重试", found: NEW, read: hanging },
   ])(
-    "点“$action”被拒绝，状态也读不回来：说明原因、不能重试旧版本，重新检查后通知 $found",
-    async ({ action, found }) => {
+    "点“$action”被拒绝，状态也读不回来（$read.name）：说明原因、不能重试旧版本，重新检查后通知 $found",
+    async ({ action, found, read }) => {
       const app = await noticed({ healthy: true, check: async () => available(found) });
       if (action === "重试") {
         press("安装并重启");
@@ -304,9 +360,10 @@ describe("界面没得知目标已换", () => {
       }
       const before = [...app.installed];
       app.find(NEW);
-      app.readWith(unreadable);
+      app.readWith(read);
       press(action);
       expect(await toast().findByText(NOT_PENDING)).toBeTruthy();
+      expect(toast().queryByText(/正在更新到/)).toBeNull();
       expect(toast().queryByRole("button", { name: "重试" })).toBeNull();
       expect(toast().queryByRole("button", { name: "安装并重启" })).toBeNull();
       expect(app.installed).toEqual(before);
@@ -319,6 +376,19 @@ describe("界面没得知目标已换", () => {
     },
   );
 
+  it("被拒绝后重新检查到新版本，拒绝时的那次读取才回来：不盖掉检查结果", async () => {
+    const app = await noticed({ healthy: true });
+    let late!: (status: UpdateStatus) => void;
+    app.find(NEW);
+    app.readWith(() => new Promise((resolve) => (late = resolve)));
+    press("安装并重启");
+    await toast().findByText(NOT_PENDING);
+    await app.recheck();
+    await toast().findByText(`Kinshoko ${NEW} 可以更新`);
+    await act(async () => late({ state: "upToDate" }));
+    expect(toast().getByText(`Kinshoko ${NEW} 可以更新`)).toBeTruthy();
+  });
+
   it("被拒绝后读到已是最新：原因留到画师关掉，不能重试", async () => {
     const app = await noticed({ healthy: true });
     app.find(NEW);
@@ -328,21 +398,29 @@ describe("界面没得知目标已换", () => {
     expect(toast().queryByRole("button", { name: "重试" })).toBeNull();
   });
 
-  it.each([NEW, OLD])("在设置页被拒绝，状态也读不回来：旧版本的安装按钮都撤掉，重新检查后能装 %s", async (found) => {
-    const app = await noticed({ healthy: true, check: async () => available(found) });
-    app.openSettings();
-    const row = await screen.findByText(`可以更新到 ${OLD}`);
-    app.find(NEW);
-    app.readWith(unreadable);
-    fireEvent.click(within(row.closest("section")!).getAllByRole("button", { name: "安装并重启" }).at(-1)!);
-    expect((await screen.findByRole("alert")).textContent).toBe(NOT_PENDING);
-    await waitFor(() => expect(screen.queryAllByRole("button", { name: "安装并重启" })).toHaveLength(0));
-    expect(app.installed).toEqual([]);
+  it.each([
+    { found: NEW, read: unreadable },
+    { found: OLD, read: unreadable },
+    { found: NEW, read: hanging },
+  ])(
+    "在设置页被拒绝，状态也读不回来（$read.name）：旧版本的安装按钮都撤掉，重新检查后能装 $found",
+    async ({ found, read }) => {
+      const app = await noticed({ healthy: true, check: async () => available(found) });
+      app.openSettings();
+      const row = await screen.findByText(`可以更新到 ${OLD}`);
+      app.find(NEW);
+      app.readWith(read);
+      fireEvent.click(within(row.closest("section")!).getAllByRole("button", { name: "安装并重启" }).at(-1)!);
+      expect((await screen.findByRole("alert")).textContent).toBe(NOT_PENDING);
+      await waitFor(() => expect(screen.queryAllByRole("button", { name: "安装并重启" })).toHaveLength(0));
+      expect(app.installed).toEqual([]);
 
-    fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
-    expect(await screen.findByText(`可以更新到 ${found}`)).toBeTruthy();
-    expect(screen.queryByRole("alert")).toBeNull();
-  });
+      fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
+      expect(await screen.findByText(`可以更新到 ${found}`)).toBeTruthy();
+      expect(screen.queryByRole("alert")).toBeNull();
+      expect(await toast().findByText(`Kinshoko ${found} 可以更新`)).toBeTruthy();
+    },
+  );
 
   it.each([
     ["一直没回来", () => new Promise<UpdateStatus>(() => {})],
