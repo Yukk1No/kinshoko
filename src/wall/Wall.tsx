@@ -532,6 +532,7 @@ export function Wall({
         ariaLabel={t("label")}
         ariaMultiselectable
         header={failure && !unread ? <div className="wall-error">{failure}</div> : undefined}
+        pinHeader
         empty={unread ? failure : emptyNode}
         canvasAfterItems={<div className="wall-ghosts" aria-hidden="true" />}
         afterCanvas={

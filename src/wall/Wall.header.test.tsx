@@ -260,3 +260,93 @@ it("第一次浏览就失败时启动加载页立即放行，不等到超时", a
   clock.mockRestore();
   resetStartupGate();
 });
+
+/** 第一页读得到、翻页按 `next` 回答的长列表；`fresh` 是之后每次从头读的回答。 */
+function longList(next: () => Promise<WorkspacePage>, fresh: () => Promise<WorkspacePage>) {
+  const first = Array.from({ length: PAGE }, (_, i) => ({ id: `first-${i}`, width: 100, height: 100 }));
+  let opened = false;
+  fakeBackend.typed({
+    workspace_browse: (args) => {
+      if ((args as { query: { cursor: string | null } }).query.cursor !== null) return next();
+      if (opened) return fresh();
+      opened = true;
+      return workspacePage(first, PAGE + 1, "c1");
+    },
+  });
+  const wall = createRef<WallHandle>();
+  const ui = (reloadKey: number) => (
+    <Wall
+      ref={wall}
+      workspaceScope={{ kind: "all" }}
+      scope={{ kind: "all" }}
+      reloadKey={reloadKey}
+      selected={new Set()}
+      onSelectionChange={() => {}}
+      onOpenImage={() => {}}
+      viewerOpen={false}
+    />
+  );
+  return { wall, ui };
+}
+
+it("重试翻页时游标已过期：从头读完整面墙之前按钮一直不可点", async () => {
+  const whole = Promise.withResolvers<WorkspacePage>();
+  const fresh = vi.fn(() => whole.promise);
+  let code = "readFailed";
+  const { wall, ui } = longList(() => Promise.reject({ code }), fresh);
+  render(ui(0));
+  await settle();
+  act(() => wall.current!.loadMore());
+  await settle();
+
+  code = "cursorExpired";
+  fireEvent.click(retryButton());
+  await settle();
+  expect(fresh).toHaveBeenCalledTimes(1);
+  expect(retryButton().disabled).toBe(true);
+  fireEvent.click(retryButton());
+  expect(fresh).toHaveBeenCalledTimes(1);
+
+  await act(async () => whole.reject({ code: "readFailed" }));
+  await settle();
+  expect(retryButton().disabled).toBe(false);
+});
+
+it("重试途中后端变化又从头读了一次：等新的那次有结果，按钮才能再点", async () => {
+  const old = Promise.withResolvers<WorkspacePage>();
+  const latest = Promise.withResolvers<WorkspacePage>();
+  let turn = 0;
+  const { wall, ui } = longList(
+    () => (turn++ === 0 ? Promise.reject({ code: "readFailed" }) : old.promise),
+    () => latest.promise,
+  );
+  const view = render(ui(0));
+  await settle();
+  act(() => wall.current!.loadMore());
+  await settle();
+  fireEvent.click(retryButton());
+  view.rerender(ui(1));
+  await act(async () => old.resolve(workspacePage([{ id: "late", width: 100, height: 100 }], PAGE + 1, null)));
+  await settle();
+  expect(document.querySelector('.card[data-id="late"]')).toBeNull();
+  expect(retryButton().disabled).toBe(true);
+
+  await act(async () => latest.resolve(workspacePage([{ id: "latest", width: 100, height: 100 }])));
+  await settle();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(document.querySelector('.card[data-id="latest"]')).not.toBeNull();
+});
+
+it("长列表滚到下面后翻页失败：出错条贴在墙的顶上，重试一直点得到", async () => {
+  const { wall, ui } = longList(
+    () => Promise.reject({ code: "readFailed" }),
+    () => Promise.reject({ code: "readFailed" }),
+  );
+  render(ui(0));
+  await settle();
+  act(() => wall.current!.loadMore());
+  await settle();
+  const chrome = screen.getByRole("alert").closest<HTMLElement>("[data-wall-chrome]")!;
+  expect(chrome.style.position).toBe("sticky");
+  expect(chrome.style.top).toBe("0px");
+});

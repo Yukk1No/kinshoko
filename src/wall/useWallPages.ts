@@ -54,7 +54,7 @@ export function useWallPages({
   const inflight = useRef<number | null>(null);
   /** 上一次失败的是哪一步：翻页失败时重试只重拉那一页，墙上已有的图不动。 */
   const failedAction = useRef<"reload" | "loadMore" | null>(null);
-  /** 画师点了重试、还没有结果。 */
+  /** 画师点了重试、还没有结果。游标过期改为整面重读、或途中又从头读了一次时，等最后那次读取有结果才算。 */
   const [retrying, setRetrying] = useState(false);
   const workspaceKey = JSON.stringify(workspaceScope);
   const currentColumnWidth = useRef(columnWidth);
@@ -189,7 +189,10 @@ export function useWallPages({
           store.update(() => ({ error: errorText(e) }));
         }
       } finally {
-        if (inflight.current === gen) inflight.current = null;
+        if (inflight.current === gen) {
+          inflight.current = null;
+          setRetrying(false);
+        }
       }
     },
     [coreRef, stackSets, pager, view, store, syncSelection, pendingRemoval, releasePage],
@@ -222,9 +225,12 @@ export function useWallPages({
         store.update(() => ({ error: errorText(e) }));
       }
     } finally {
-      if (inflight.current === gen) inflight.current = null;
+      if (inflight.current === gen) {
+        inflight.current = null;
+        if (!expired) setRetrying(false);
+      }
     }
-    if (expired) void reload(reloadTarget());
+    if (expired) await reload(reloadTarget());
   }, [store, syncSelection, reloadTarget, cursor, reload, stackSets, pendingRemoval, pager, view]);
   loadMoreRef.current = () => {
     void loadMore();
@@ -252,7 +258,9 @@ export function useWallPages({
     // 有图正在移走时翻页会让开（见 loadMore），这时整面重读，重试不会点了没反应。
     const nextPage = failedAction.current === "loadMore" && cursor && !pendingRemoval.current.size;
     setRetrying(true);
-    void (nextPage ? loadMore() : reload(reloadTarget())).finally(() => setRetrying(false));
+    void (nextPage ? loadMore() : reload(reloadTarget())).finally(() => {
+      if (inflight.current === null) setRetrying(false);
+    });
   }, [cursor, loadMore, reload, reloadTarget, pendingRemoval]);
   return { loadMore, retry, retrying };
 }
