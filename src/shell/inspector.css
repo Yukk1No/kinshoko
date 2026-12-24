@@ -345,80 +345,6 @@ button.insp-dir:focus-visible {
 .insp-props.k-tags .k-tag-chips {
   gap: 2px 12px;
 }
-/* 最上面的大图：贴着面板两边，按原比例放，底是图片墙的灰。 */
-.insp-hero {
-  margin: -14px -16px 0;
-}
-.insp-hero-slot {
-  display: contents;
-}
-.insp-hero-open {
-  position: relative;
-  display: block;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  background: var(--wall);
-  cursor: zoom-in;
-}
-.insp-hero > img {
-  background: var(--wall);
-}
-.insp-hero img {
-  display: block;
-  width: 100%;
-  max-height: min(360px, 46vh);
-  object-fit: contain;
-}
-.insp-hero img[hidden] {
-  display: none;
-}
-.insp-hero-open:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
-}
-.insp-hero-mark {
-  position: absolute;
-  right: 8px;
-  bottom: 8px;
-  display: grid;
-  place-items: center;
-  width: var(--h);
-  height: var(--h);
-  border-radius: var(--r-s);
-  background: var(--glass-bg);
-  color: var(--ink);
-  opacity: 0;
-  transition: opacity var(--t-fast);
-}
-.insp-hero-open:is(:hover, :focus-visible) .insp-hero-mark {
-  opacity: 1;
-}
-/* 主色条：每段的宽度是这种颜色占的比例，最窄也点得到。 */
-.insp-palette {
-  display: flex;
-  height: 14px;
-}
-.insp-palette button {
-  flex: 1 1 0;
-  min-width: 24px;
-  padding: 0;
-  border: 0;
-  cursor: copy;
-}
-.insp-palette button:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-inset);
-}
-.insp-do {
-  display: grid;
-  grid-template-columns: 1fr 1.25fr;
-  gap: 8px;
-}
-.insp-do > .k-btn {
-  justify-content: center;
-}
-
 /* 低频信息：左边是名称，右边是内容，不画线。 */
 .insp-facts {
   display: grid;
@@ -540,8 +466,8 @@ button.insp-dir:focus-visible {
   gap: 12px;
   padding: 12px;
   border: 0;
-  border-radius: var(--r-l);
-  background: var(--sunken);
+  border-radius: var(--r);
+  background: var(--paper-1);
   color: var(--ink);
   font: inherit;
   text-align: start;
@@ -572,7 +498,7 @@ button.insp-dir:focus-visible {
   width: 40px;
   height: 52px;
   border-radius: var(--r-s);
-  box-shadow: 0 0 0 2px var(--sunken);
+  box-shadow: 0 0 0 2px var(--paper-1);
 }
 .insp-share-images img + img {
   margin-left: -16px;
@@ -705,18 +631,6 @@ button.insp-dir:focus-visible {
 }
 .k-note .k-note-acts .selection-revert-note:disabled {
   --k-lift: var(--btn-lift-disabled);
-}
-
-.insp-prop > dd:has(.artist-jump),
-.artist-jump {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-.insp-prop > dd:has(.artist-jump) > ul {
-  min-width: 0;
-  max-width: 100%;
 }
 
 /* 添加标签：平时只是标签后面一个小按钮大的框，点进去才展开。 */

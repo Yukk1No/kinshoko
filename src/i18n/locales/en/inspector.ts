@@ -6,9 +6,7 @@ const inspector: Translation<typeof zh> = {
     label: "View artist",
     tip: "View this artist in Subscriptions",
     unavailable: "Can’t open this artist’s page",
-    network: "Can’t connect to pixiv",
     retry: "Retry",
-    required: "Sign in to pixiv first",
     login: "Sign in",
     missing: "Can’t locate this image",
   },
@@ -41,10 +39,12 @@ const inspector: Translation<typeof zh> = {
     crashed: "An error occurred while processing this image",
   },
   hero: {
-    open: "View full size",
     palette: "Colors in this image",
     copyColor: "Copy {{color}}",
     copied: "Copied {{color}}",
+    copyAll: "Copy all colors",
+    copiedAll_one: "Copied {{count, number}} color",
+    copiedAll_other: "Copied {{count, number}} colors",
     copyFailed: "Can't copy: {{error}}",
   },
   shared: {
@@ -55,13 +55,16 @@ const inspector: Translation<typeof zh> = {
   rating: {
     label: "Content rating",
     title: "Rating",
-    auto: "Automatic",
+    auto: "Auto",
+    autoTip: "Rated automatically by AI",
     none: "Not rated",
     mixed: "Mixed",
   },
   file: {
     size: "Size",
     collected: "Collected",
+    collectedAt: "Collected {{moment}}",
+    info: "File details",
     name: "File",
     newVersion: "Newer version: this image changed in Eagle; the older version is still kept in the library",
     oldVersion: "Older version: this image later changed in Eagle; the newer version is kept as a separate image",
@@ -69,6 +72,7 @@ const inspector: Translation<typeof zh> = {
   folders: {
     label: "Folders",
     title: "Folders",
+    place: "Folder",
     readFailed: "Couldn't read folder locations: {{error}}",
   },
   note: {
@@ -88,6 +92,15 @@ const inspector: Translation<typeof zh> = {
   links: {
     title: "Source",
     label: "Source links",
+    pixiv: "pixiv.net",
+    work: "pixiv work",
+    workTip: "View this work in Subscriptions",
+    outside: "Open in browser",
+    unavailable: "Can’t open this work",
+    disabled: "Turn on Subscriptions to view it here",
+    settings: "Settings",
+    required: "Sign in to pixiv to view it here",
+    expired: "Your pixiv sign-in has expired",
   },
   sources: {
     label: "Library sources",

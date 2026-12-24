@@ -290,7 +290,7 @@ it("直达首屏不挂新作，切漫画保留返回，切去处后不恢复", a
     visitId: 1,
     ownerUserId: "1",
     artist: { userId: "9", name: "画师" },
-    from: { libraryId: "L", imageId: "i", cardId: "c", expectedWorkId: "7" },
+    from: { via: "artist" as const, libraryId: "L", imageId: "i", cardId: "c", expectedWorkId: "7" },
     back,
   };
   render(

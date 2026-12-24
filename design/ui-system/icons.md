@@ -10,7 +10,7 @@
 - 库里没有的图标用 Kubai Icons 技能照它的线性规则画（见 `docs/agents/kubai-icons.md`），不从别的图标库借，也不手写一个风格不同的。
 - 意思相近的几个各有归属，不混用：`Undo`（拱形回转箭头）只用于轻提示里的“撤销”；`Undo2`（折回的箭头）是详情面板标签的“改回自动”；`RotateCcw`（整圈回转）是回收站与备份的“恢复”、设置里的重置和裁切的“重选”这类回到原样、重来一遍的动作。
 - 同一个意思处处用同一个图标：参考组与“加入参考组”是 `LayoutDashboard`（拼贴板），图标轨、右键菜单、参考组面板都一样；设置里的“旧名称”是 `Replace`（把旧名称换成新的）。
-- 星形（`Sparkles`）只表示智能功能：自动标签、正在打标、模型给的标签，别处不拿它表示“新”或“推荐”；`src/ui/icons.guard.test.ts` 登记了用它的几处。
+- 星形（`Sparkles`）只表示智能功能：自动标签、正在打标、模型给的标签与分级，别处不拿它表示“新”或“推荐”；`src/ui/icons.guard.test.ts` 登记了用它的几处。
 - 订阅页 Dock 的五个去处各用一个图标，互不重复：新作 `Clock`（按时间排的最新作品）、推荐 `Compass`、榜单 `Trophy`、我的收藏 `Heart`、画师 `Users`。这一处读完了一件也没有时，空状态用同一个图标。`History`（带回转箭头的钟）只表示最近查找。
 - 水平、垂直翻转与 `ArchiveRestore`（恢复备份）Kubai 到 0.31.1 都没有，暂用 lucide，按图形取名：水平翻转是 `TrianglesCenterlineDashedVertical`（中线是竖的，左右对翻），垂直翻转是 `TrianglesCenterlineDashedHorizontal`（中线是横的，上下对翻）。lucide 1.x 的 `FlipHorizontal2`、`FlipVertical2` 说的是中线的方向，照字面用会正好画反。
 - 不能换的：图标轨顶部的书签标、封印书，见 [brand-invariants.md](brand-invariants.md)。

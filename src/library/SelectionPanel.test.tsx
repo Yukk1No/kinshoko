@@ -1,6 +1,5 @@
-import { ArtistOrigin, ArtistJump } from "../subscriptions/artistJump";
+import { ArtistJump, ArtistOrigin } from "../subscriptions/artistJump";
 import { status } from "../subscriptions/subscriptions.fixtures";
-import { ToastProvider } from "../ui/Toast";
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ImageDetail } from "../bindings/ImageDetail";
@@ -59,6 +58,8 @@ describe("选中一张图：内容分级（#518）", () => {
     const box = await ratingBox();
     expect(box.textContent).toBe("成人 自动");
     expect(await optionNames(box)).toEqual(["全年龄", "轻度", "敏感", "成人 自动"]);
+    expect(box.querySelector("svg.kubai-icon-sparkles")?.getAttribute("aria-hidden")).toBe("true");
+    expect(await tipText(box)).toBe("AI 自动分级");
     expect(edits).toEqual([]);
   });
 
@@ -70,6 +71,7 @@ describe("选中一张图：内容分级（#518）", () => {
     await shows("general");
     const box = await ratingBox();
     expect(box.textContent).toBe("全年龄");
+    expect(box.querySelector("svg.kubai-icon-sparkles")).toBeNull();
     expect(await optionNames(box)).toEqual(["全年龄", "轻度", "敏感", "成人 自动"]);
   });
 
@@ -206,6 +208,7 @@ describe("选中一张图：内容分级（#518）", () => {
     await chooseValue(await ratingBox(), "explicit");
     await waitFor(() => expect(edits).toEqual([[{ kind: "revertRating" }]]));
     await shows("explicit");
+    expect((await ratingBox()).querySelector("svg.kubai-icon-sparkles")).toBeTruthy();
   });
 
   it("不在任何文件夹里时没有文件夹这一行", async () => {
@@ -322,67 +325,46 @@ describe("选中一张图：文件信息", () => {
   });
 });
 
-it.each(["pixiv:7", "pixiv:8", "eagle", "manual", "many", "failed", "none", "rejected", "deleted", "missing"])(
-  "单图只在唯一匹配的作者旁显示画师页 %s",
-  async (source) => {
-    const tag = {
-      id: "t",
-      name: "很长的名字".repeat(30),
-      namespace: "artist" as const,
-      hasExternal: false,
-      untranslated: false,
-    };
-    const entry = {
-      tag,
-      origins:
-        source === "manual"
-          ? [{ kind: "manual" as const }]
-          : [{ kind: "source" as const, source: source === "many" ? "pixiv:7" : source, score: null }],
-    };
-    const image = {
-      ...detail({}),
-      pixivWorkId: source === "missing" ? undefined : "7",
-      deletedAt: source === "deleted" ? 10 : null,
-    };
-    const fake = fakeBackend.typed({
-      image,
-      catalog_image_tags: () =>
-        source === "failed"
-          ? Promise.reject({ code: "cancelled" })
-          : {
-              image: {
-                imageId: "img",
-                tags: ["none", "rejected"].includes(source)
-                  ? []
-                  : source === "many"
-                    ? [entry, { ...entry, tag: { ...tag, id: "second" } }]
-                    : [entry],
-                rejected: source === "rejected" ? [tag] : [],
-              },
-              identities: [],
-            },
-    });
+describe("来源行有没有 pixiv 控件", () => {
+  const pixiv = "https://www.pixiv.net/artworks/7";
+  it.each<[string, Partial<ImageDetail>, string[]]>([
+    ["pixiv 作品", { pixivWorkId: "7", sourceLinks: [pixiv] }, ["pixiv 作品", "画师页"]],
+    ["回收站里的 pixiv 作品", { pixivWorkId: "7", sourceLinks: [pixiv], deletedAt: 10 }, []],
+    ["别的网站", { sourceLinks: ["https://www.example.com/works/1"] }, []],
+    ["没有来源网址", { sourceLinks: ["老师发的"] }, []],
+  ])("%s", async (_, patch, jumps) => {
+    const image = { ...detail({}), ...patch };
+    const fake = fakeBackend.typed({ catalog_image_tags: NO_TAGS, image });
     render(
-      <ToastProvider>
-        <ArtistJump section="browse" generation={0} navigate={() => {}} safe={false} status={status()}>
-          <ArtistOrigin value={{ cardId: "c", viewKey: "v", current: () => true }}>
-            <SelectionPanel
-              libraryId="L1"
-              selected={new Set(["img"])}
-              onClear={() => {}}
-              reloadKey={0}
-              onError={() => {}}
-            />
-          </ArtistOrigin>
-        </ArtistJump>
-      </ToastProvider>,
+      <ArtistJump
+        section="browse"
+        generation={0}
+        navigate={() => {}}
+        onOpenSettings={() => {}}
+        safe={false}
+        status={status()}
+      >
+        <ArtistOrigin value={{ cardId: "c", viewKey: "v", current: () => true }}>
+          <SelectionPanel
+            libraryId="L1"
+            selected={new Set(["img"])}
+            onClear={() => {}}
+            reloadKey={0}
+            onError={() => {}}
+          />
+        </ArtistOrigin>
+      </ArtistJump>,
     );
-    await screen.findByText("img.png");
-    if (["deleted", "missing"].includes(source)) expect(screen.queryByText("画师页")).toBeNull();
-    else
-      await waitFor(() =>
-        expect(!!screen.getByRole("button", { name: "在订阅页查看这位画师" }).closest("dd")).toBe(source === "pixiv:7"),
-      );
+    await ratingBox();
+    const row = document.querySelector(".insp-source");
+    expect([...(row?.querySelectorAll(".insp-link[data-jump-from]") ?? [])].map((node) => node.textContent)).toEqual(
+      jumps,
+    );
+    expect(screen.queryAllByRole("button", { name: /pixiv 收藏$/ })).toHaveLength(jumps.length ? 1 : 0);
+    const [link] = patch.sourceLinks!;
+    if (link.startsWith("http")) expect(row!.querySelector("a")!.getAttribute("href")).toBe(link);
+    else expect(row).toBeNull();
+    expect(fake.calls("subscription_work")).toHaveLength(0);
     expect(fake.calls("subscription_resolve_image_artist")).toHaveLength(0);
-  },
-);
+  });
+});

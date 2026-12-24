@@ -4,9 +4,7 @@ export default {
     label: "画师页",
     tip: "在订阅页查看这位画师",
     unavailable: "无法查看这位画师",
-    network: "无法连接 pixiv",
     retry: "重试",
-    required: "请先登录 pixiv",
     login: "去登录",
     missing: "无法定位这张图",
   },
@@ -36,12 +34,13 @@ export default {
     unreadable: "无法读取这张图",
     crashed: "处理这张图时出错",
   },
-  /** 面板最上面的大图与它的主色。 */
+  /** 选中的这张图的主色（一笔色卡）。 */
   hero: {
-    open: "看大图",
     palette: "这张图的颜色",
     copyColor: "复制 {{color}}",
     copied: "已复制 {{color}}",
+    copyAll: "复制整组配色",
+    copiedAll_other: "已复制 {{count, number}} 个颜色",
     copyFailed: "无法复制：{{error}}",
   },
   /** 选中几张时。 */
@@ -54,12 +53,15 @@ export default {
     label: "内容分级",
     title: "分级",
     auto: "自动",
+    autoTip: "AI 自动分级",
     none: "未分级",
     mixed: "不一样",
   },
   file: {
     size: "尺寸",
     collected: "收进",
+    collectedAt: "收进于 {{moment}}",
+    info: "文件与详情",
     name: "文件",
     newVersion: "新版本：Eagle 中这张图的内容变了，旧版本仍保留在图库里",
     oldVersion: "旧版本：Eagle 中这张图的内容后来变了，新版本另存为一张图",
@@ -67,6 +69,7 @@ export default {
   folders: {
     label: "所在文件夹",
     title: "文件夹",
+    place: "位置",
     readFailed: "无法读取文件夹位置：{{error}}",
   },
   note: {
@@ -86,6 +89,15 @@ export default {
   links: {
     title: "来源",
     label: "来源链接",
+    pixiv: "pixiv.net",
+    work: "pixiv 作品",
+    workTip: "在订阅页查看这件作品",
+    outside: "在浏览器打开",
+    unavailable: "无法查看这件作品",
+    disabled: "启用订阅后可以在这里看",
+    settings: "去设置",
+    required: "登录 pixiv 后可以在这里看",
+    expired: "pixiv 登录已失效",
   },
   sources: {
     label: "图库来源",

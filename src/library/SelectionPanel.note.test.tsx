@@ -103,7 +103,7 @@ describe("选中一张图：备注防丢与快捷保存（#717）", () => {
     await waitFor(() =>
       expect(calls).toEqual([{ libraryId: "L1", ids: ["imgA"], edits: [{ kind: "setNote", text: "A 的草稿" }] }]),
     );
-    await screen.findByText("B.png");
+    await screen.findByRole("heading", { name: "B.png" });
     expect((screen.getByRole("textbox", { name: "备注" }) as HTMLTextAreaElement).value).toBe("B 原备注");
   });
 
@@ -197,7 +197,7 @@ describe("选中一张图：备注防丢与快捷保存（#717）", () => {
     view.rerender(panel("imgB", 0));
     await waitFor(() => expect(pending).toHaveLength(1));
     view.rerender(panel("imgA", 0));
-    await screen.findByText("A.png");
+    await screen.findByRole("heading", { name: "A.png" });
 
     pending[0].gate.resolve([store.get("imgA")!]);
     await waitFor(() => expect(document.querySelector(".selection-detail")?.getAttribute("aria-busy")).toBe("false"));
@@ -301,7 +301,7 @@ describe("选中一张图：备注防丢与快捷保存（#717）", () => {
     await waitFor(() => expect(errors).toEqual(["L1 已断开"]));
 
     imgBGate.resolve(imgB);
-    await screen.findByText("B.png");
+    await screen.findByRole("heading", { name: "B.png" });
     expect((screen.getByRole("textbox", { name: "备注" }) as HTMLTextAreaElement).value).toBe("B 原备注");
   });
 });
