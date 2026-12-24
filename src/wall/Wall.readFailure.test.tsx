@@ -1,40 +1,30 @@
-// 图片墙的出错条放在共用墙的墙头里（#949）：它在图片墙（listbox）之外，点它、右键它不碰墙上的选择，
-// 卡片按出错条的高度往下排。
+// 图片墙没读到时：第一次就没读到，整块的原因与重试占住整面墙；墙上已有图时，右下角一条常驻通知（Toast），墙本身不动。
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
+import { act, fireEvent, render as renderPlain, renderHook, screen, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
-import { createRef, type ReactNode, useState } from "react";
+import { type ComponentProps, createRef, type ReactElement, type ReactNode, useState } from "react";
 import type { WorkspacePage } from "../bindings/WorkspacePage";
 import { resetStartupGate, useStartupGate } from "../startupGate";
 import { fakeBackend } from "../test/backend";
-import { resize } from "../test/platform";
 import { workspacePage } from "../test/workspacePage";
+import { ToastProvider } from "../ui/Toast";
 import { Wall, type WallHandle } from "./Wall";
 import { PAGE } from "./wallShared";
 
 let browse: (() => WorkspacePage | Promise<WorkspacePage>) | null;
-let alertHeight = 0;
 
-const nativeOffsetHeight = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "offsetHeight")!;
+const render = (ui: ReactElement) => renderPlain(ui, { wrapper: ToastProvider });
 
 beforeEach(() => {
-  alertHeight = 0;
   localStorage.clear();
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
-  Object.defineProperty(HTMLElement.prototype, "offsetHeight", {
-    configurable: true,
-    get(this: HTMLElement) {
-      return this.hasAttribute("data-wall-chrome") ? alertHeight : 0;
-    },
-  });
   mockConvertFileSrc("windows");
   browse = () => workspacePage(Array.from({ length: 6 }, (_, i) => ({ id: String(i), width: 100, height: 100 })));
   fakeBackend.typed({ workspace_browse: () => browse!() });
 });
 afterEach(() => {
   vi.unstubAllGlobals();
-  Object.defineProperty(HTMLElement.prototype, "offsetHeight", nativeOffsetHeight);
 });
 
 const settle = () =>
@@ -70,45 +60,37 @@ function Harness({
 }
 
 const cardTop = (id: string) => parseFloat(document.querySelector<HTMLElement>(`.card[data-id="${id}"]`)!.style.top);
+const toasts = () => [...document.querySelectorAll<HTMLElement>(".k-toast:not([data-ending-style])")];
+const titles = () => toasts().map((toast) => toast.querySelector(".k-toast-title")?.textContent);
+const retryButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "重试", hidden: true });
+const retryButtons = () => screen.queryAllByRole("button", { name: "重试", hidden: true });
+const gone = () => waitFor(() => expect(toasts()).toHaveLength(0));
 
-it("重读失败的出错条在图片墙外；点它、右键它都不清空选择；卡片按它的高度往下排", async () => {
+it("重读失败：墙与选择都不动，原因与重试在右下角的通知里；读成功后通知收起", async () => {
   const onSelection = vi.fn();
-  const menu = vi.fn(() => <span>菜单项</span>);
-  const view = render(<Harness reloadKey={0} onSelection={onSelection} menu={menu} />);
+  const view = render(<Harness reloadKey={0} onSelection={onSelection} />);
   await settle();
   const before = cardTop("0");
 
-  alertHeight = 48;
-  browse = () => Promise.reject(new Error("磁盘读不出"));
-  view.rerender(<Harness reloadKey={1} onSelection={onSelection} menu={menu} />);
+  browse = () => Promise.reject({ code: "database", detail: "disk I/O error" });
+  view.rerender(<Harness reloadKey={1} onSelection={onSelection} />);
   await settle();
 
-  const alert = screen.getByRole("alert");
-  const wall = screen.getByRole("listbox", { name: "图片墙" });
-  expect(wall.classList.contains("wall-canvas")).toBe(true);
-  expect(wall.contains(alert)).toBe(false);
-  expect(alert.closest("[role=listbox]")).toBeNull();
-  // 卡片还在，第一排落在出错条下面。
-  expect(cardTop("0")).toBe(before + 48);
-
-  fireEvent.click(alert);
-  fireEvent.contextMenu(alert);
-  await settle();
+  expect(titles()).toEqual(["无法读取图片：图库数据库出错：disk I/O error"]);
+  expect(toasts()[0].dataset.tone).toBe("error");
+  expect(document.querySelector(".k-retry")).toBeNull();
+  expect(document.querySelector(".wall [role=alert]")).toBeNull();
+  expect(document.querySelectorAll(".card")).toHaveLength(6);
+  expect(cardTop("0")).toBe(before);
   expect(onSelection).not.toHaveBeenCalled();
-  expect(menu).not.toHaveBeenCalled();
   expect(document.querySelector('.card[data-id="1"]')!.getAttribute("aria-selected")).toBe("true");
 
-  // 出错条换行变高：卡片跟着往下。
-  alertHeight = 72;
-  act(() => resize(alert.closest("[data-wall-chrome]")!));
-  expect(cardTop("0")).toBe(before + 72);
-
-  // 点图片墙的空白处仍照旧清空选择。
-  fireEvent.click(wall);
-  expect(onSelection).toHaveBeenLastCalledWith([]);
+  browse = () => workspacePage([{ id: "fresh", width: 100, height: 100 }]);
+  fireEvent.click(retryButton());
+  await settle();
+  await gone();
+  expect(document.querySelector('.card[data-id="fresh"]')).not.toBeNull();
 });
-
-const retryButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "重试" });
 
 it("首次浏览就失败：整块的原因与重试占住整面墙；重读中按钮不可点，再失败还能重试，成功后换成图片", async () => {
   let attempt = 0;
@@ -124,7 +106,8 @@ it("首次浏览就失败：整块的原因与重试占住整面墙；重读中�
   await settle();
 
   expect(screen.getByRole("alert").classList.contains("is-block")).toBe(true);
-  expect(document.querySelector(".wall-error")).toBeNull();
+  // 只有这一处：不再另弹通知。
+  expect(toasts()).toHaveLength(0);
   expect(screen.queryByRole("listbox")).toBeNull();
 
   fireEvent.click(retryButton());
@@ -146,27 +129,19 @@ it("首次浏览就失败：整块的原因与重试占住整面墙；重读中�
   expect(attempt).toBe(3);
 });
 
-it("重读失败时墙上已有的图留着，只在墙头加一条；读到过空结果的墙也一样，空状态不换掉", async () => {
+it("读到过空结果的墙重读失败：空状态留着，也用通知", async () => {
+  browse = () => workspacePage([]);
   const view = render(<Harness reloadKey={0} onSelection={() => {}} />);
   await settle();
   browse = () => Promise.reject({ code: "readFailed" });
   view.rerender(<Harness reloadKey={1} onSelection={() => {}} />);
   await settle();
-  expect(screen.getByRole("alert").classList.contains("is-inline")).toBe(true);
-  expect(document.querySelectorAll(".card")).toHaveLength(6);
-
-  view.unmount();
-  browse = () => workspacePage([]);
-  const blank = render(<Harness reloadKey={0} onSelection={() => {}} />);
-  await settle();
-  browse = () => Promise.reject({ code: "readFailed" });
-  blank.rerender(<Harness reloadKey={1} onSelection={() => {}} />);
-  await settle();
-  expect(screen.getByRole("alert").classList.contains("is-inline")).toBe(true);
+  expect(toasts()).toHaveLength(1);
   expect(document.querySelector(".k-empty")).not.toBeNull();
+  expect(document.querySelector(".k-retry")).toBeNull();
 });
 
-it("翻页失败时点重试只重拉下一页，保留已有卡片并清除出错条", async () => {
+it("翻页失败时点重试只重拉下一页，保留已有卡片并收起通知", async () => {
   const firstPage = Array.from({ length: PAGE }, (_, i) => ({ id: `first-${i}`, width: 100, height: 100 }));
   const cursors: (string | null)[] = [];
   fakeBackend.typed({
@@ -198,12 +173,14 @@ it("翻页失败时点重试只重拉下一页，保留已有卡片并清除出�
 
   act(() => wallRef.current!.loadMore());
   await settle();
-  expect(screen.getByRole("alert").closest(".wall-error")).not.toBeNull();
+  expect(titles()).toHaveLength(1);
+  expect(titles()[0]).toMatch(/^无法读取更多图片：/);
+  expect(document.querySelector(".k-retry")).toBeNull();
   expect(document.querySelector('.card[data-id="first-0"]')).not.toBeNull();
 
-  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  fireEvent.click(retryButton());
   await settle();
-  expect(screen.queryByRole("alert")).toBeNull();
+  await gone();
   expect(document.querySelector('.card[data-id="first-0"]')).not.toBeNull();
   expect(cursors).toEqual([null, "c1", "c1"]);
 });
@@ -241,7 +218,7 @@ it("翻页失败后又移走了图、后端还没做完：重试改为整面重�
   fireEvent.click(retryButton());
   await settle();
   expect(cursors).toEqual([null, "c1", null]);
-  expect(screen.queryByRole("alert")).toBeNull();
+  await gone();
   expect(document.querySelector('.card[data-id="first-0"]')).toBeNull();
   expect(document.querySelector('.card[data-id="first-1"]')).not.toBeNull();
 });
@@ -274,7 +251,7 @@ function longList(next: () => Promise<WorkspacePage>, fresh: () => Promise<Works
     },
   });
   const wall = createRef<WallHandle>();
-  const ui = (reloadKey: number) => (
+  const ui = (reloadKey: number, props: Partial<ComponentProps<typeof Wall>> = {}) => (
     <Wall
       ref={wall}
       workspaceScope={{ kind: "all" }}
@@ -284,12 +261,13 @@ function longList(next: () => Promise<WorkspacePage>, fresh: () => Promise<Works
       onSelectionChange={() => {}}
       onOpenImage={() => {}}
       viewerOpen={false}
+      {...props}
     />
   );
   return { wall, ui };
 }
 
-it("重试翻页时游标已过期：从头读完整面墙之前按钮一直不可点", async () => {
+it("重试翻页时游标已过期：从头读完整面墙之前不给重试，读出结果再失败才重新出现一条", async () => {
   const whole = Promise.withResolvers<WorkspacePage>();
   const fresh = vi.fn(() => whole.promise);
   let code = "readFailed";
@@ -302,17 +280,17 @@ it("重试翻页时游标已过期：从头读完整面墙之前按钮一直不�
   code = "cursorExpired";
   fireEvent.click(retryButton());
   await settle();
-  expect(fresh).toHaveBeenCalledTimes(1);
-  expect(retryButton().disabled).toBe(true);
-  fireEvent.click(retryButton());
+  await gone();
+  expect(retryButtons()).toHaveLength(0);
   expect(fresh).toHaveBeenCalledTimes(1);
 
   await act(async () => whole.reject({ code: "readFailed" }));
   await settle();
-  expect(retryButton().disabled).toBe(false);
+  expect(toasts()).toHaveLength(1);
+  expect(fresh).toHaveBeenCalledTimes(1);
 });
 
-it("重试途中后端变化又从头读了一次：等新的那次有结果，按钮才能再点", async () => {
+it("重试途中后端变化又从头读了一次：等新的那次有结果，迟到的旧结果不算", async () => {
   const old = Promise.withResolvers<WorkspacePage>();
   const latest = Promise.withResolvers<WorkspacePage>();
   let turn = 0;
@@ -326,27 +304,88 @@ it("重试途中后端变化又从头读了一次：等新的那次有结果，�
   await settle();
   fireEvent.click(retryButton());
   view.rerender(ui(1));
-  await act(async () => old.resolve(workspacePage([{ id: "late", width: 100, height: 100 }], PAGE + 1, null)));
+  await act(async () => old.reject({ code: "readFailed" }));
   await settle();
-  expect(document.querySelector('.card[data-id="late"]')).toBeNull();
-  expect(retryButton().disabled).toBe(true);
+  await gone();
 
   await act(async () => latest.resolve(workspacePage([{ id: "latest", width: 100, height: 100 }])));
   await settle();
-  expect(screen.queryByRole("alert")).toBeNull();
+  expect(toasts()).toHaveLength(0);
   expect(document.querySelector('.card[data-id="latest"]')).not.toBeNull();
 });
 
-it("长列表滚到下面后翻页失败：出错条贴在墙的顶上，重试一直点得到", async () => {
+it("没处理又失败几次：始终只有一条；亲手关掉后，下一次失败再出现", async () => {
   const { wall, ui } = longList(
     () => Promise.reject({ code: "readFailed" }),
     () => Promise.reject({ code: "readFailed" }),
   );
   render(ui(0));
   await settle();
-  act(() => wall.current!.loadMore());
+  const more = async () => {
+    act(() => wall.current!.loadMore());
+    await settle();
+  };
+  await more();
+  await more();
+  await more();
+  expect(toasts()).toHaveLength(1);
+
+  fireEvent.click(screen.getByRole("button", { name: "知道了", hidden: true }));
+  await gone();
   await settle();
-  const chrome = screen.getByRole("alert").closest<HTMLElement>("[data-wall-chrome]")!;
-  expect(chrome.style.position).toBe("sticky");
-  expect(chrome.style.top).toBe("0px");
+  expect(toasts()).toHaveLength(0);
+  await more();
+  expect(toasts()).toHaveLength(1);
+});
+
+it("重新浏览、换范围、藏起或离开图片墙：旧通知当场收起，不留下过期的重试", async () => {
+  const pending = new Promise<WorkspacePage>(() => {});
+  const { wall, ui } = longList(
+    () => Promise.reject({ code: "readFailed" }),
+    () => pending,
+  );
+  const failPaging = async () => {
+    act(() => wall.current!.loadMore());
+    await settle();
+    expect(toasts()).toHaveLength(1);
+  };
+  const view = render(ui(0));
+  await settle();
+  await failPaging();
+  // 藏起只是让开，回来还在。
+  view.rerender(ui(0, { hidden: true }));
+  await gone();
+  view.rerender(ui(0));
+  await settle();
+  expect(toasts()).toHaveLength(1);
+  // 新的读取还没回来，旧通知已经收起。
+  view.rerender(ui(0, { workspaceScope: { kind: "library", libraryId: "L2", scope: { kind: "all" } } }));
+  await gone();
+  expect(document.querySelectorAll(".card")).toHaveLength(0);
+  view.unmount();
+
+  const again = longList(
+    () => Promise.reject({ code: "readFailed" }),
+    () => pending,
+  );
+  const second = render(again.ui(0));
+  await settle();
+  act(() => again.wall.current!.loadMore());
+  await settle();
+  expect(toasts()).toHaveLength(1);
+  second.rerender(again.ui(1));
+  await gone();
+
+  const third = longList(
+    () => Promise.reject({ code: "readFailed" }),
+    () => pending,
+  );
+  second.rerender(<div key="left" />);
+  second.rerender(third.ui(0));
+  await settle();
+  act(() => third.wall.current!.loadMore());
+  await settle();
+  expect(toasts()).toHaveLength(1);
+  second.rerender(<div key="left" />);
+  await gone();
 });

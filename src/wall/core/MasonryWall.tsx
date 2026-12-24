@@ -36,8 +36,6 @@ const EMPTY_SET: ReadonlySet<string> = new Set();
 
 /** Header box: contains its children's margins, and paints above the canvas pulled up beneath it. */
 const HEADER_STYLE = { display: "flow-root", position: "relative", zIndex: 1 } as const;
-/** Raised cards and their badges reach z-index 3. */
-const PINNED_HEADER_STYLE = { display: "flow-root", position: "sticky", top: 0, zIndex: 4 } as const;
 
 const layoutItemCache = new WeakMap<WallItem, LayoutInputItem>();
 
@@ -94,7 +92,6 @@ export function MasonryWall<T extends WallItem>({
   ariaMultiselectable,
   empty,
   header,
-  pinHeader = false,
   canvasAfterItems,
   afterCanvas,
   renderScroller,
@@ -493,7 +490,7 @@ export function MasonryWall<T extends WallItem>({
   const content = (
     <>
       {header !== undefined && header !== null && header !== false && (
-        <div ref={headerRef} {...{ [WALL_CHROME_ATTR]: "" }} style={pinHeader ? PINNED_HEADER_STYLE : HEADER_STYLE}>
+        <div ref={headerRef} {...{ [WALL_CHROME_ATTR]: "" }} style={HEADER_STYLE}>
           {header}
         </div>
       )}

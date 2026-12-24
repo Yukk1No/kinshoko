@@ -14,6 +14,8 @@ import { markStartup } from "../startupTiming";
 import { errorText } from "../ipc/commandError";
 import { stackHolding, withoutPages, pagesOf } from "./imageSets";
 
+export type WallReadFailure = { action: "reload" | "loadMore"; reason: string; count: number };
+
 const KNOWN_MARGIN = 100;
 const MAX_RELOAD = PAGE * 4;
 
@@ -52,8 +54,20 @@ export function useWallPages({
 }) {
   /** 正在读的那次浏览的令牌；浏览作废后令牌过期，不必另外清。 */
   const inflight = useRef<number | null>(null);
-  /** 上一次失败的是哪一步：翻页失败时重试只重拉那一页，墙上已有的图不动。 */
-  const failedAction = useRef<"reload" | "loadMore" | null>(null);
+  /**
+   * 上一次读取失败：原因、是哪一步（翻页失败时重试只重拉那一页，墙上已有的图不动）与第几次失败。
+   * 读成功或浏览作废（换范围、安全模式、重新浏览）就清掉，过期的重试不留在界面上。
+   */
+  const [failure, setFailure] = useState<WallReadFailure | null>(null);
+  const failures = useRef(0);
+  const fail = useCallback(
+    (action: WallReadFailure["action"], error: unknown) => {
+      const reason = errorText(error);
+      setFailure({ action, reason, count: ++failures.current });
+      store.update(() => ({ error: reason }));
+    },
+    [store],
+  );
   /** 画师点了重试、还没有结果。游标过期改为整面重读、或途中又从头读了一次时，等最后那次读取有结果才算。 */
   const [retrying, setRetrying] = useState(false);
   const workspaceKey = JSON.stringify(workspaceScope);
@@ -65,7 +79,7 @@ export function useWallPages({
   // biome-ignore lint/correctness/useExhaustiveDependencies(safeMode): 安全模式切换时作废在途请求（卡片保留）
   useLayoutEffect(() => {
     pager.invalidate();
-    failedAction.current = null;
+    setFailure(null);
     if (clearedFor.current === workspaceKey) return;
     clearedFor.current = workspaceKey;
     coreRef.current?.beginRestore();
@@ -177,16 +191,15 @@ export function useWallPages({
             releasePage.current = true;
           }
           prefetchCursor.current = !shown.length && next.length < PAGE ? after : null;
-          failedAction.current = null;
+          setFailure(null);
           store.update(() => ({ cards: next, cursor: after, total: count, stacked, error: null }));
           return;
         }
       } catch (e) {
         if (current() && !isLensChanged(e)) {
-          failedAction.current = "reload";
           // 启动时第一页就没读到：没有缩略图可等，加载页让开，露出原因与重试。
           releaseStartup();
-          store.update(() => ({ error: errorText(e) }));
+          fail("reload", e);
         }
       } finally {
         if (inflight.current === gen) {
@@ -195,7 +208,7 @@ export function useWallPages({
         }
       }
     },
-    [coreRef, stackSets, pager, view, store, syncSelection, pendingRemoval, releasePage],
+    [coreRef, stackSets, pager, view, store, syncSelection, pendingRemoval, releasePage, fail],
   );
 
   const loadMore = useCallback(async () => {
@@ -215,15 +228,12 @@ export function useWallPages({
       const stacked = (page.images ?? page.total) - page.total;
       if (!pager.deliver({ token: gen, status: page.status, cards: next })) return;
       syncSelection(page.cards, true, next, page.nextCursor);
-      failedAction.current = null;
+      setFailure(null);
       store.update(() => ({ cards: next, cursor: page.nextCursor, total: page.total, stacked, error: null }));
     } catch (e) {
       if (!pager.current(gen)) return;
       if (isCursorExpired(e)) expired = true;
-      else if (!isLensChanged(e)) {
-        failedAction.current = "loadMore";
-        store.update(() => ({ error: errorText(e) }));
-      }
+      else if (!isLensChanged(e)) fail("loadMore", e);
     } finally {
       if (inflight.current === gen) {
         inflight.current = null;
@@ -231,7 +241,7 @@ export function useWallPages({
       }
     }
     if (expired) await reload(reloadTarget());
-  }, [store, syncSelection, reloadTarget, cursor, reload, stackSets, pendingRemoval, pager, view]);
+  }, [store, syncSelection, reloadTarget, cursor, reload, stackSets, pendingRemoval, pager, view, fail]);
   loadMoreRef.current = () => {
     void loadMore();
   };
@@ -256,11 +266,11 @@ export function useWallPages({
   }, [reload, reloadTarget, reloadKey]);
   const retry = useCallback(() => {
     // 有图正在移走时翻页会让开（见 loadMore），这时整面重读，重试不会点了没反应。
-    const nextPage = failedAction.current === "loadMore" && cursor && !pendingRemoval.current.size;
+    const nextPage = failure?.action === "loadMore" && cursor && !pendingRemoval.current.size;
     setRetrying(true);
     void (nextPage ? loadMore() : reload(reloadTarget())).finally(() => {
       if (inflight.current === null) setRetrying(false);
     });
-  }, [cursor, loadMore, reload, reloadTarget, pendingRemoval]);
-  return { loadMore, retry, retrying };
+  }, [failure, cursor, loadMore, reload, reloadTarget, pendingRemoval]);
+  return { loadMore, failure, retry, retrying };
 }

@@ -217,8 +217,6 @@ export type MasonryWallProps<T extends WallItem> = {
    * Wall clicks, context menus and keys that start inside it are left to it: they keep the selection and the tray.
    */
   header?: ReactNode;
-  /** Keeps the header at the top of the viewport once scrolled past, above the items: it holds something to act on. */
-  pinHeader?: boolean;
   canvasAfterItems?: ReactNode;
   afterCanvas?: ReactNode;
   /** Must return one element that renders the props on the scrolling element: the scroll area wraps it. */

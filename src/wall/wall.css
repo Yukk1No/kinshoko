@@ -42,15 +42,6 @@
   flex-direction: column;
 }
 
-/* 已有图时的失败：墙头一条。 */
-
-.wall-error {
-  margin: 12px 12px 0;
-  padding: 8px 12px;
-  border-radius: var(--r);
-  background: var(--surface-2);
-}
-
 @keyframes wall-in {
   from {
     opacity: 0;

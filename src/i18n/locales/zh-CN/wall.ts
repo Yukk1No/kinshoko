@@ -2,6 +2,9 @@
 export default {
   label: "图片墙",
   retry: "重试",
+  /** 墙上已有图时没读到：翻页时与整面重新读取时。 */
+  readMoreFailed: "无法读取更多图片：{{error}}",
+  rereadFailed: "无法读取图片：{{error}}",
   /** 没有参考图时的说明；键是浏览范围的 `kind`。 */
   empty: {
     searching: "没有符合条件的参考图。",

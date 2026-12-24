@@ -4,6 +4,8 @@ import type { Translation } from "../../translation";
 const wall: Translation<typeof zh> = {
   label: "Image wall",
   retry: "Retry",
+  readMoreFailed: "Couldn't load more images: {{error}}",
+  rereadFailed: "Couldn't load images: {{error}}",
   empty: {
     searching: "No reference images match.",
     all: "No reference images in the library yet.",
