@@ -1,10 +1,11 @@
 // 图片墙的出错条放在共用墙的墙头里（#949）：它在图片墙（listbox）之外，点它、右键它不碰墙上的选择，
 // 卡片按出错条的高度往下排。
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { createRef, type ReactNode, useState } from "react";
 import type { WorkspacePage } from "../bindings/WorkspacePage";
+import { resetStartupGate, useStartupGate } from "../startupGate";
 import { fakeBackend } from "../test/backend";
 import { resize } from "../test/platform";
 import { workspacePage } from "../test/workspacePage";
@@ -243,4 +244,19 @@ it("翻页失败后又移走了图、后端还没做完：重试改为整面重�
   expect(screen.queryByRole("alert")).toBeNull();
   expect(document.querySelector('.card[data-id="first-0"]')).toBeNull();
   expect(document.querySelector('.card[data-id="first-1"]')).not.toBeNull();
+});
+
+it("第一次浏览就失败时启动加载页立即放行，不等到超时", async () => {
+  // 超时从页面开始加载算起：固定在 0，免得测试进程跑久了，超时自己先放行。
+  const clock = vi.spyOn(performance, "now").mockReturnValue(0);
+  resetStartupGate();
+  const gate = renderHook(() => useStartupGate()).result;
+  browse = () => Promise.reject({ code: "libraryNotOpen" });
+  render(<Harness reloadKey={0} onSelection={() => {}} />);
+  expect(gate.current.released).toBe(false);
+  await settle();
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(gate.current.released).toBe(true);
+  clock.mockRestore();
+  resetStartupGate();
 });

@@ -9,7 +9,7 @@ import { safeTiming } from "../shell/safeTiming";
 import type { MasonryWallHandle } from "./core";
 import { OVERSCAN, PAGE, type BrowserCard, type BrowsePager } from "./wallShared";
 import type { WallStore } from "./wallResults";
-import { startupWallPage } from "../startupGate";
+import { releaseStartup, startupWallPage } from "../startupGate";
 import { markStartup } from "../startupTiming";
 import { errorText } from "../ipc/commandError";
 import { stackHolding, withoutPages, pagesOf } from "./imageSets";
@@ -184,6 +184,8 @@ export function useWallPages({
       } catch (e) {
         if (current() && !isLensChanged(e)) {
           failedAction.current = "reload";
+          // 启动时第一页就没读到：没有缩略图可等，加载页让开，露出原因与重试。
+          releaseStartup();
           store.update(() => ({ error: errorText(e) }));
         }
       } finally {
