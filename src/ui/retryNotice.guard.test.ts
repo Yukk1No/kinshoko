@@ -103,6 +103,8 @@ describe("“原因 + 重试”只用 RetryNotice", () => {
       ...["display", "flex-direction"].map(
         (prop) => `src/pixiv/pixiv.css .pw-wall:has(> :is(.pw-empty-page, .k-retry)) { ${prop} }`,
       ),
+      // 同上：图片墙第一次就没读到，整块在整面墙里居中；没有动组件。
+      ...["display", "flex-direction"].map((prop) => `src/wall/wall.css .wall:has(> .k-retry) { ${prop} }`),
     ]);
   });
 });
