@@ -36,12 +36,15 @@ function useUpdateProgress(enabled: boolean) {
 /**
  * 安装界面上写着的版本。后端此刻能装的已不是它时会拒绝：手里的状态已经作废，先撤掉再重读。
  * 重读失败或一直不返回时也不能留着旧状态，否则通知和设置页还会让画师安装这个版本。
+ * 拒绝的回复可能比之后的检查结果更晚到：手里已换成较新的状态时不动它。
  */
 async function installShown(version: string) {
+  const current = () => updateStatusMirror.snapshot(UPDATE_STATUS_KEY).value;
+  const shown = current();
   try {
     await installUpdate(version);
   } catch (reason) {
-    if (isErrorCode(reason, "updateNotPending")) {
+    if (isErrorCode(reason, "updateNotPending") && current() === shown && offers(shown, version)) {
       acceptUpdateStatus({ state: "unchecked" });
       updateStatusMirror.invalidate(UPDATE_STATUS_KEY);
     }

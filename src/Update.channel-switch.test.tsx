@@ -26,6 +26,7 @@ async function noticed(options: { check?: () => Promise<UpdateStatus>; early?: b
   let read: () => UpdateStatus | Promise<UpdateStatus> = () => status;
   const installed: string[] = [];
   let failInstall!: (reason: unknown) => void;
+  let refusal: Promise<void> | null = null;
   const changeChannel = async () => {
     status = { state: "unchecked" };
     await pushStateChanged(["update-channel"]);
@@ -42,8 +43,10 @@ async function noticed(options: { check?: () => Promise<UpdateStatus>; early?: b
       return status;
     },
     install_update: ({ version }) => {
-      if (status.state !== "available" || status.version !== version)
-        return Promise.reject({ code: "updateNotPending" });
+      if (status.state !== "available" || status.version !== version) {
+        const refuse = () => Promise.reject({ code: "updateNotPending" });
+        return refusal === null ? refuse() : refusal.then(refuse);
+      }
       installed.push(status.version);
       return new Promise<null>((_, reject) => {
         failInstall = reject;
@@ -69,6 +72,12 @@ async function noticed(options: { check?: () => Promise<UpdateStatus>; early?: b
     failInstall: (code = "updateInstallFailed") => act(async () => failInstall({ code })),
     find: (version: string) => {
       status = available(version);
+    },
+    /** 后端照常立即拒绝，但拒绝的回复等到调用返回的函数才到界面。 */
+    holdRefusal: () => {
+      let release!: () => void;
+      refusal = new Promise((resolve) => (release = resolve));
+      return () => act(async () => release());
     },
     readWith: (next: typeof read) => {
       read = next;
@@ -375,6 +384,42 @@ describe("界面没得知目标已换", () => {
       await waitFor(() => expect(app.installed).toEqual([...before, found]));
     },
   );
+
+  describe("重新检查途中点了旧版本的安装，检查结果先回来，拒绝的回复后到", () => {
+    const cases = ["通知", "设置"].flatMap((entry) =>
+      [unreadable, hanging].flatMap((read) => [NEW, OLD].map((found) => ({ entry, read, found }))),
+    );
+    it.each(cases)("从$entry 点，状态重读 $read.name：查到的 $found 仍能安装", async ({ entry, read, found }) => {
+      let checked!: (status: UpdateStatus) => void;
+      const app = await noticed({ healthy: true, check: () => new Promise((resolve) => (checked = resolve)) });
+      app.openSettings();
+      const section = within((await screen.findByText(`可以更新到 ${OLD}`)).closest("section")!);
+      const install = () => fireEvent.click(section.getByRole("button", { name: "安装并重启" }));
+      fireEvent.click(section.getByRole("button", { name: "检查更新" }));
+      await waitFor(() => expect(app.fake.calls("check_update")).toHaveLength(2));
+
+      // 后端能装的已换成新版本，界面还写着旧版本。
+      app.find(NEW);
+      const deliverRefusal = app.holdRefusal();
+      if (entry === "通知") press("安装并重启");
+      else install();
+      await waitFor(() => expect(app.fake.calls("install_update")).toHaveLength(1));
+      expect(app.fake.calls("install_update")[0]?.args).toEqual({ version: OLD });
+      app.readWith(read);
+      await act(async () => checked(available(found)));
+      await screen.findByText(`可以更新到 ${found}`);
+
+      await deliverRefusal();
+      expect(app.installed).toEqual([]);
+      expect(screen.getByText(`可以更新到 ${found}`)).toBeTruthy();
+      expect(section.queryByRole("alert")).toBeNull();
+      expect(await toast().findByText(`Kinshoko ${found} 可以更新`)).toBeTruthy();
+      expect(toast().queryByText(/正在更新到|更新失败/)).toBeNull();
+      if (entry === "通知") press("安装并重启");
+      else install();
+      await waitFor(() => expect(app.installed).toEqual([found]));
+    });
+  });
 
   it("被拒绝后重新检查到新版本，拒绝时的那次读取才回来：不盖掉检查结果", async () => {
     const app = await noticed({ healthy: true });
