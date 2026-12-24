@@ -285,6 +285,65 @@ describe("界面没得知目标已换", () => {
     await waitFor(() => expect(app.installed).toEqual([...before, NEW]));
   });
 
+  const NOT_PENDING = "没有可以安装的更新，请先检查更新。";
+  const unreadable = () => Promise.reject({ code: "system", detail: "读取失败" });
+
+  it.each([
+    { action: "安装并重启", found: NEW },
+    { action: "安装并重启", found: OLD },
+    { action: "重试", found: NEW },
+  ])(
+    "点“$action”被拒绝，状态也读不回来：说明原因、不能重试旧版本，重新检查后通知 $found",
+    async ({ action, found }) => {
+      const app = await noticed({ healthy: true, check: async () => available(found) });
+      if (action === "重试") {
+        press("安装并重启");
+        await toast().findByText(`正在更新到 ${OLD}`);
+        await app.failInstall();
+        await toast().findByRole("button", { name: "重试" });
+      }
+      const before = [...app.installed];
+      app.find(NEW);
+      app.readWith(unreadable);
+      press(action);
+      expect(await toast().findByText(NOT_PENDING)).toBeTruthy();
+      expect(toast().queryByRole("button", { name: "重试" })).toBeNull();
+      expect(toast().queryByRole("button", { name: "安装并重启" })).toBeNull();
+      expect(app.installed).toEqual(before);
+
+      await app.recheck();
+      expect(await toast().findByText(`Kinshoko ${found} 可以更新`)).toBeTruthy();
+      expect(toast().queryByText(NOT_PENDING)).toBeNull();
+      press("安装并重启");
+      await waitFor(() => expect(app.installed).toEqual([...before, found]));
+    },
+  );
+
+  it("被拒绝后读到已是最新：原因留到画师关掉，不能重试", async () => {
+    const app = await noticed({ healthy: true });
+    app.find(NEW);
+    app.readWith(() => ({ state: "upToDate" }));
+    press("安装并重启");
+    expect(await toast().findByText(NOT_PENDING)).toBeTruthy();
+    expect(toast().queryByRole("button", { name: "重试" })).toBeNull();
+  });
+
+  it.each([NEW, OLD])("在设置页被拒绝，状态也读不回来：旧版本的安装按钮都撤掉，重新检查后能装 %s", async (found) => {
+    const app = await noticed({ healthy: true, check: async () => available(found) });
+    app.openSettings();
+    const row = await screen.findByText(`可以更新到 ${OLD}`);
+    app.find(NEW);
+    app.readWith(unreadable);
+    fireEvent.click(within(row.closest("section")!).getAllByRole("button", { name: "安装并重启" }).at(-1)!);
+    expect((await screen.findByRole("alert")).textContent).toBe(NOT_PENDING);
+    await waitFor(() => expect(screen.queryAllByRole("button", { name: "安装并重启" })).toHaveLength(0));
+    expect(app.installed).toEqual([]);
+
+    fireEvent.click(screen.getByRole("button", { name: "检查更新" }));
+    expect(await screen.findByText(`可以更新到 ${found}`)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it.each([
     ["一直没回来", () => new Promise<UpdateStatus>(() => {})],
     ["失败", () => Promise.reject({ code: "system", detail: "读取失败" })],

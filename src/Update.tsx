@@ -33,12 +33,18 @@ function useUpdateProgress(enabled: boolean) {
   return useBackendMirror(updateProgressMirror, UPDATE_PROGRESS_KEY, enabled).value?.current ?? null;
 }
 
-/** 安装界面上写着的版本。后端此刻能装的已不是它时会拒绝，这时重读状态，让界面跟上。 */
+/**
+ * 安装界面上写着的版本。后端此刻能装的已不是它时会拒绝：手里的状态已经作废，先撤掉再重读。
+ * 重读失败时也不能留着旧状态，否则通知和设置页还会让画师安装这个版本。
+ */
 async function installShown(version: string) {
   try {
     await installUpdate(version);
   } catch (reason) {
-    if (isErrorCode(reason, "updateNotPending")) updateStatusMirror.invalidate(UPDATE_STATUS_KEY);
+    if (isErrorCode(reason, "updateNotPending")) {
+      acceptUpdateStatus({ state: "unchecked" });
+      updateStatusMirror.invalidate(UPDATE_STATUS_KEY);
+    }
     throw reason;
   }
 }
@@ -46,7 +52,7 @@ async function installShown(version: string) {
 type InstallFailure = {
   version: string;
   reason: unknown;
-  /** 后端拒绝：能装的已不是这个版本。只说明界面落后了，读到新版本后就过期。 */
+  /** 后端拒绝：能装的已不是这个版本。不能重试；拒绝时状态已撤掉，之后又有能装的版本就过期。 */
   outdated: boolean;
 };
 
@@ -92,7 +98,7 @@ function useInstall(status: UpdateStatus | null) {
       setInstalling(false);
     }
   };
-  const expired = failure?.outdated && status?.state === "available" && !offers(status, failure.version);
+  const expired = failure?.outdated && status?.state === "available";
   return { installing, progress, error: failure === null || expired ? null : errorText(failure.reason), install };
 }
 
@@ -326,21 +332,26 @@ export function UpdateNotice() {
   // 后端只在状态是 `available` 时有可安装的版本，点安装装的就是它。所以没在安装时，最新状态不再是通知里的版本
   // 就收起，新版本由下面另行通知。换通道的通知没收到时也靠这里；监听恢复后读回同一版本，通知留着。
   // 安装失败的原因要留到画师关掉（#99），关掉后才通知新版本；只有换了通道（回到 `unchecked`）才一起收起。
+  // 后端因版本不符拒绝的，等有了能装的版本就换成它。
   useEffect(() => {
     if (refreshing || status === null || installingVersion !== null) return;
-    if (shown.current === null || offers(status, announced.current)) return;
-    if (failure !== null && !failure.outdated && status.state !== "unchecked") return;
+    if (shown.current === null) return;
+    const stale =
+      failure === null
+        ? !offers(status, announced.current)
+        : status.state === (failure.outdated ? "available" : "unchecked");
+    if (!stale) return;
     withdraw();
     // 不是画师关掉的：以后又查到这个版本，照常通知。
     announced.current = null;
   }, [status, refreshing, installingVersion, failure, withdraw]);
 
   // 说明安装失败的原因；后端仍能装这个版本时才可以重试。
-  const retryable = failure !== null && offers(status, failure.version);
+  const retryable = failure !== null && !failure.outdated && offers(status, failure.version);
   useEffect(() => {
     const id = shown.current;
     if (failure === null || id === null) return;
-    // 版本不符时正在重读：读到新版本就直接换成它，不先闪一条马上过期的错误；读不回来才说明。
+    // 版本不符时正在重读：读到能装的版本就直接换成它，不先闪一条马上过期的错误；没有才说明。
     if (failure.outdated && refreshing) return;
     present(id, () => ({
       title: i18n.t("update:notice.failed"),
