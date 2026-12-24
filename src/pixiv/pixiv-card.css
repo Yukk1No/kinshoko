@@ -12,13 +12,9 @@
   object-fit: contain;
 }
 
-.pw-card img[data-error] {
-  visibility: hidden;
-  opacity: 0;
-}
-
+/* 读不出来的预览：盖住浏览器画的破图。 */
 .pw-card-error {
-  display: none;
+  display: flex;
   position: absolute;
   inset: 0;
   z-index: 1;
@@ -35,10 +31,6 @@
 .pw-card-error > svg {
   color: var(--ink-3);
   flex: none;
-}
-
-.pw-card img[data-error] + .pw-card-error {
-  display: flex;
 }
 
 /*

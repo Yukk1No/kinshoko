@@ -1,5 +1,5 @@
 // 图片墙的分页浏览：从头重新浏览（reload）与读下一页（loadMore）。
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MutableRefObject, RefObject } from "react";
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
@@ -52,7 +52,10 @@ export function useWallPages({
 }) {
   /** 正在读的那次浏览的令牌；浏览作废后令牌过期，不必另外清。 */
   const inflight = useRef<number | null>(null);
+  /** 上一次失败的是哪一步：翻页失败时重试只重拉那一页，墙上已有的图不动。 */
   const failedAction = useRef<"reload" | "loadMore" | null>(null);
+  /** 画师点了重试、还没有结果。 */
+  const [retrying, setRetrying] = useState(false);
   const workspaceKey = JSON.stringify(workspaceScope);
   const currentColumnWidth = useRef(columnWidth);
   const prefetchCursor = useRef<string | null>(null);
@@ -244,11 +247,10 @@ export function useWallPages({
     void reload(reloadTarget());
   }, [reload, reloadTarget, reloadKey]);
   const retry = useCallback(() => {
-    if (failedAction.current === "loadMore" && cursor) {
-      void loadMore();
-      return;
-    }
-    void reload(reloadTarget());
-  }, [cursor, loadMore, reload, reloadTarget]);
-  return { loadMore, retry };
+    // 有图正在移走时翻页会让开（见 loadMore），这时整面重读，重试不会点了没反应。
+    const nextPage = failedAction.current === "loadMore" && cursor && !pendingRemoval.current.size;
+    setRetrying(true);
+    void (nextPage ? loadMore() : reload(reloadTarget())).finally(() => setRetrying(false));
+  }, [cursor, loadMore, reload, reloadTarget, pendingRemoval]);
+  return { loadMore, retry, retrying };
 }

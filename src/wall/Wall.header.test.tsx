@@ -107,26 +107,62 @@ it("重读失败的出错条在图片墙外；点它、右键它都不清空选�
   expect(onSelection).toHaveBeenLastCalledWith([]);
 });
 
-it("首次浏览失败时显示带重试按钮的出错条，点重试后恢复并清除出错条", async () => {
+const retryButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "重试" });
+
+it("首次浏览就失败：整块的原因与重试占住整面墙；重读中按钮不可点，再失败还能重试，成功后换成图片", async () => {
   let attempt = 0;
+  let answer!: { resolve: (page: WorkspacePage) => void; reject: (error: unknown) => void };
   browse = () => {
     attempt += 1;
     if (attempt === 1) return Promise.reject({ code: "readFailed" });
-    return workspacePage([{ id: "recovered", width: 100, height: 100 }]);
+    return new Promise<WorkspacePage>((resolve, reject) => {
+      answer = { resolve, reject };
+    });
   };
   render(<Harness reloadKey={0} onSelection={() => {}} />);
   await settle();
 
-  const alert = screen.getByRole("alert");
-  expect(alert.closest(".wall-error")).not.toBeNull();
-  expect(screen.getByRole("button", { name: "重试" })).toBeTruthy();
+  expect(screen.getByRole("alert").classList.contains("is-block")).toBe(true);
+  expect(document.querySelector(".wall-error")).toBeNull();
+  expect(screen.queryByRole("listbox")).toBeNull();
 
-  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  fireEvent.click(retryButton());
   await settle();
+  expect(retryButton().disabled).toBe(true);
+  fireEvent.click(retryButton());
+  expect(attempt).toBe(2);
 
+  await act(async () => answer.reject({ code: "readFailed" }));
+  await settle();
+  expect(retryButton().disabled).toBe(false);
+
+  fireEvent.click(retryButton());
+  await settle();
+  await act(async () => answer.resolve(workspacePage([{ id: "recovered", width: 100, height: 100 }])));
+  await settle();
   expect(screen.queryByRole("alert")).toBeNull();
   expect(document.querySelector('.card[data-id="recovered"]')).not.toBeNull();
-  expect(attempt).toBe(2);
+  expect(attempt).toBe(3);
+});
+
+it("重读失败时墙上已有的图留着，只在墙头加一条；读到过空结果的墙也一样，空状态不换掉", async () => {
+  const view = render(<Harness reloadKey={0} onSelection={() => {}} />);
+  await settle();
+  browse = () => Promise.reject({ code: "readFailed" });
+  view.rerender(<Harness reloadKey={1} onSelection={() => {}} />);
+  await settle();
+  expect(screen.getByRole("alert").classList.contains("is-inline")).toBe(true);
+  expect(document.querySelectorAll(".card")).toHaveLength(6);
+
+  view.unmount();
+  browse = () => workspacePage([]);
+  const blank = render(<Harness reloadKey={0} onSelection={() => {}} />);
+  await settle();
+  browse = () => Promise.reject({ code: "readFailed" });
+  blank.rerender(<Harness reloadKey={1} onSelection={() => {}} />);
+  await settle();
+  expect(screen.getByRole("alert").classList.contains("is-inline")).toBe(true);
+  expect(document.querySelector(".k-empty")).not.toBeNull();
 });
 
 it("翻页失败时点重试只重拉下一页，保留已有卡片并清除出错条", async () => {
@@ -169,4 +205,42 @@ it("翻页失败时点重试只重拉下一页，保留已有卡片并清除出�
   expect(screen.queryByRole("alert")).toBeNull();
   expect(document.querySelector('.card[data-id="first-0"]')).not.toBeNull();
   expect(cursors).toEqual([null, "c1", "c1"]);
+});
+
+it("翻页失败后又移走了图、后端还没做完：重试改为整面重读，不会点了没反应", async () => {
+  const firstPage = Array.from({ length: PAGE }, (_, i) => ({ id: `first-${i}`, width: 100, height: 100 }));
+  const cursors: (string | null)[] = [];
+  fakeBackend.typed({
+    workspace_browse: (args) => {
+      const cursor = (args as { query: { cursor: string | null } }).query.cursor;
+      cursors.push(cursor);
+      return cursor === null
+        ? workspacePage(firstPage, firstPage.length + 1, "c1")
+        : Promise.reject({ code: "readFailed" });
+    },
+  });
+  const wallRef = createRef<WallHandle>();
+  render(
+    <Wall
+      ref={wallRef}
+      workspaceScope={{ kind: "all" }}
+      scope={{ kind: "all" }}
+      reloadKey={0}
+      selected={new Set()}
+      onSelectionChange={() => {}}
+      onOpenImage={() => {}}
+      viewerOpen={false}
+    />,
+  );
+  await settle();
+  act(() => wallRef.current!.loadMore());
+  await settle();
+  act(() => void wallRef.current!.remove(["first-0"], "trash"));
+
+  fireEvent.click(retryButton());
+  await settle();
+  expect(cursors).toEqual([null, "c1", null]);
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(document.querySelector('.card[data-id="first-0"]')).toBeNull();
+  expect(document.querySelector('.card[data-id="first-1"]')).not.toBeNull();
 });

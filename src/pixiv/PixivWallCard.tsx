@@ -1,5 +1,5 @@
 import { ArrowDownToLine, Heart, ImageOff } from "kubai-icons-react/line";
-import { memo, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
@@ -11,14 +11,6 @@ import { useFeedbackContext } from "./useFeedback";
 import { heartAction, type WorkReceipt, type WorkState } from "./workState";
 
 const BROKEN_ICON = <ImageOff size={20} strokeWidth={1.75} trigger="none" aria-hidden="true" />;
-
-const markPreviewError = (e: { currentTarget: HTMLImageElement }) => {
-  e.currentTarget.dataset.error = "true";
-};
-
-const clearPreviewError = (e: { currentTarget: HTMLImageElement }) => {
-  delete e.currentTarget.dataset.error;
-};
 
 /**
  * 墙上的一件作品。卡片本身是共用墙的选项（单击选中、Enter 打开）；左下是图库（#730）：收齐了是一个圆形的勾（悬停时
@@ -62,6 +54,7 @@ export const PixivWallCard = memo(function PixivWallCard({
   stack?: { inset: number; layers: ReactNode; count: ReactNode };
 }) {
   const { t } = useTranslation(["subscriptions", "wall"]);
+  const [failed, setFailed] = useState(false);
   const feedback = useFeedbackContext();
   const src = pixivImageSrc(work.pages[0]?.preview ?? "");
   const animation = work.kind === "animation";
@@ -95,6 +88,7 @@ export const PixivWallCard = memo(function PixivWallCard({
         tabIndex={0}
         aria-selected={on}
         aria-label={t("browse.work", { title: work.title, artist: work.artist.name })}
+        aria-description={failed ? t("wall:card.loadFailed") : undefined}
         style={{ left, top, width, height, ...(stack && { ["--stack-inset" as string]: `${inset}px` }) }}
         corners={{
           bottomStart: <CollectedBadge busy={busy} state={state} receipt={receipt} />,
@@ -114,13 +108,15 @@ export const PixivWallCard = memo(function PixivWallCard({
               loading="lazy"
               decoding="async"
               draggable={false}
-              onLoad={clearPreviewError}
-              onError={markPreviewError}
+              onLoad={() => setFailed(false)}
+              onError={() => setFailed(true)}
             />
-            <div className="pw-card-error" aria-hidden="true">
-              {BROKEN_ICON}
-              <span className="k-description">{t("wall:card.loadFailed")}</span>
-            </div>
+            {failed && (
+              <div className="pw-card-error" aria-hidden="true">
+                {BROKEN_ICON}
+                <span className="k-description">{t("wall:card.loadFailed")}</span>
+              </div>
+            )}
           </>
         )}
       </MediaCardFrame>

@@ -125,11 +125,17 @@ describe("卡片角上的角标与按钮", () => {
     await ready();
     const target = card("作品7，画师");
     const img = target.querySelector<HTMLImageElement>("img")!;
-    expect(img).not.toBeNull();
+    expect(document.querySelector(".pw-card-error")).toBeNull();
 
     fireEvent.error(img);
-    expect(img.dataset.error).toBe("true");
     expect(target.querySelector(".pw-card-error")?.textContent).toBe("无法显示图片");
+    expect(document.querySelectorAll(".pw-card-error")).toHaveLength(1);
+    // 卡片的名称是作品与画师，读不出来写在读屏的补充说明里。
+    expect(target.getAttribute("aria-description")).toBe("无法显示图片");
+    fireEvent.load(img);
+    expect(target.querySelector(".pw-card-error")).toBeNull();
+    expect(target.hasAttribute("aria-description")).toBe(false);
+    fireEvent.error(img);
 
     // 卡片仍可选中、获焦，左下已收角标与兄弟心形按钮不变。
     fireEvent.click(target);

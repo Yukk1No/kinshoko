@@ -1,6 +1,6 @@
 import { TrashOrigin } from "../library/TrashWall";
 // 图片墙上的一张卡片：缩略图、占位图与来源按钮。
-import { Fragment } from "react";
+import { Fragment, useRef, useState } from "react";
 import type { DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode } from "react";
 import { Check, GalleryVerticalEnd, ImageOff, Layers } from "kubai-icons-react/line";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
@@ -30,15 +30,7 @@ export const markCachedThumbnail = (img: HTMLImageElement | null) => {
   };
 };
 export const markThumbnailLoaded = (e: { currentTarget: HTMLImageElement }) => {
-  delete e.currentTarget.dataset.error;
-  if (!e.currentTarget.dataset.loaded) e.currentTarget.dataset.loaded = "fade";
-  markThumbnailShown();
-};
-export const markThumbnailError = (e: { currentTarget: HTMLImageElement }) => {
-  if (e.currentTarget.dataset.error) return;
-  delete e.currentTarget.dataset.loaded;
-  e.currentTarget.dataset.error = "true";
-  markThumbnailFailed();
+  e.currentTarget.dataset.loaded ||= "fade";
 };
 
 const SOURCES_ICON = <Layers size={11} strokeWidth={2} trigger="parent" aria-hidden="true" />;
@@ -57,17 +49,29 @@ export type CardHandlers = {
   check: (card: BrowserCard) => void;
 };
 
-const markSheetLoaded = (e: { currentTarget: HTMLImageElement }) => {
-  delete e.currentTarget.dataset.error;
-  e.currentTarget.dataset.loaded ||= "fade";
-};
-
-const markSheetError = (e: { currentTarget: HTMLImageElement }) => {
-  delete e.currentTarget.dataset.loaded;
-  e.currentTarget.dataset.error = "true";
-};
-
-function picture(card: BrowserCard, thumbnailPx: number, veiled: boolean, sheet = false) {
+/**
+ * 卡片上的图。读不出来是少数，用组件自己的状态换成说明：好的卡片不多挂节点，到达仍只写在节点上、不重渲染。
+ * 图只是透明、不用 visibility 藏：它的 alt 是这张卡片在读屏里的名称。一摞下面几层露得少，读不出来时留着占位图、不写字。
+ */
+function CardPicture({
+  card,
+  thumbnailPx,
+  veiled,
+  sheet = false,
+}: {
+  card: BrowserCard;
+  thumbnailPx: number;
+  veiled: boolean;
+  sheet?: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  /** 启动加载页等的是每张图有了结果：换档位后再到、再失败都不重复计。 */
+  const settled = useRef(false);
+  const settle = (mark: () => void) => {
+    if (sheet || settled.current) return;
+    settled.current = true;
+    mark();
+  };
   return (
     <>
       <img
@@ -77,8 +81,16 @@ function picture(card: BrowserCard, thumbnailPx: number, veiled: boolean, sheet 
         decoding="async"
         draggable={false}
         ref={markCachedThumbnail}
-        onLoad={sheet ? markSheetLoaded : markThumbnailLoaded}
-        onError={sheet ? markSheetError : markThumbnailError}
+        onLoad={(e) => {
+          markThumbnailLoaded(e);
+          setFailed(false);
+          settle(markThumbnailShown);
+        }}
+        onError={(e) => {
+          delete e.currentTarget.dataset.loaded;
+          setFailed(true);
+          settle(markThumbnailFailed);
+        }}
       />
       {card.placeholder && !veiled && (
         <div
@@ -87,8 +99,8 @@ function picture(card: BrowserCard, thumbnailPx: number, veiled: boolean, sheet 
           style={{ backgroundImage: `url("${card.placeholder}")` }}
         />
       )}
-      {!sheet && !veiled && (
-        <div className="card-error" aria-hidden="true">
+      {failed && !sheet && !veiled && (
+        <div className="card-error">
           {BROKEN_ICON}
           <span className="k-description">{i18n.t("wall:card.loadFailed")}</span>
         </div>
@@ -146,7 +158,7 @@ function stackFace(
               ["--hot" as string]: pose(sheet.hot),
             }}
           >
-            {picture(page, thumbnailPx, veiled || hidden.has(page.id), true)}
+            <CardPicture card={page} thumbnailPx={thumbnailPx} veiled={veiled || hidden.has(page.id)} sheet />
           </div>
         );
       })}
@@ -155,7 +167,7 @@ function stackFace(
         data-wall-cover=""
         style={{ left: `${inset}px`, top: `${inset}px`, width: `${face.w}px`, height: `${face.h}px` }}
       >
-        {picture(card, thumbnailPx, veiled)}
+        <CardPicture card={card} thumbnailPx={thumbnailPx} veiled={veiled} />
       </div>
     </>
   );
@@ -228,9 +240,11 @@ export function wallCardNode({
           ...(stack && { ["--stack-inset" as string]: `${corner}px` }),
         }}
       >
-        {stack
-          ? stackFace(card, b, corner, uiScale, thumbnailPx, veiled, veiledPages)
-          : picture(card, thumbnailPx, veiled)}
+        {stack ? (
+          stackFace(card, b, corner, uiScale, thumbnailPx, veiled, veiledPages)
+        ) : (
+          <CardPicture card={card} thumbnailPx={thumbnailPx} veiled={veiled} />
+        )}
         <TrashOrigin id={card.libraryId} />
       </div>
       {trayPage > 0 && (

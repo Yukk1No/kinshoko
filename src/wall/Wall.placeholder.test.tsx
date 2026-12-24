@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { Wall } from "./Wall";
-import { type CardSeed, workspacePage } from "../test/workspacePage";
+import { type CardSeed, workspaceCard, workspacePage } from "../test/workspacePage";
 import { fakeBackend } from "../test/backend";
 import { resetStartupGate, startupWallPage, useStartupGate } from "../startupGate";
 
@@ -96,33 +96,81 @@ it("卡片卸载时缩略图还没到就撤掉地址，浏览器放弃这次请�
   expect(arrived.getAttribute("src")).toContain("L1/b/");
 });
 
-it("缩略图加载失败时标出 data-error、显示占位回退并立刻推进启动结算", async () => {
+/** 首屏要等 `count` 张缩略图的启动加载页。 */
+function startup(count: number) {
   vi.spyOn(performance, "now").mockReturnValue(0);
   resetStartupGate();
-  const { result: gate } = renderHook(() => useStartupGate());
-  cards = [
-    { id: "a", width: 100, height: 50, placeholder: PLACEHOLDER, adult: false },
-    { id: "b", width: 100, height: 50, placeholder: PLACEHOLDER, adult: false },
-  ];
+  const { result } = renderHook(() => useStartupGate());
+  act(() => startupWallPage(count));
+  return result;
+}
+
+it("缩略图读不出来：这张卡片写明无法显示，读屏也读得到；好的卡片不带这一层，同一张只算一次启动进度", async () => {
+  const gate = startup(3);
+  cards = ["a", "b", "c"].map((id) => ({ id, width: 100, height: 50, placeholder: PLACEHOLDER, adult: false }));
   wall();
-  const [first, second] = await screen.findAllByRole("img");
-  act(() => startupWallPage(2));
-  expect(gate.current.released).toBe(false);
+  const [first, second, third] = await screen.findAllByRole("img");
+  expect(document.querySelector(".card-error")).toBeNull();
 
   fireEvent.error(first);
-  expect(first.dataset.error).toBe("true");
-  expect(card("a").querySelector(".card-error")?.textContent).toBe("无法显示图片");
-  expect(gate.current.released).toBe(false);
+  expect(screen.getByRole("option", { name: "参考图 无法显示图片" })).toBe(card("a"));
+  expect(document.querySelectorAll(".card-error")).toHaveLength(1);
 
-  // 同一张图重复触发 error 不会重复计数。
-  fireEvent.error(first);
-  expect(gate.current.released).toBe(false);
-
-  fireEvent.load(second);
-  expect(gate.current.released).toBe(true);
-
-  // 后续加载成功时清除错误标记。
+  // 换档位后又读到了：恢复成图片，启动进度不再加一次。
   fireEvent.load(first);
-  expect(first.dataset.error).toBeUndefined();
+  expect(card("a").querySelector(".card-error")).toBeNull();
   expect(first.dataset.loaded).toBe("fade");
+  fireEvent.load(second);
+  expect(gate.current.released).toBe(false);
+
+  fireEvent.error(third);
+  expect(gate.current.released).toBe(true);
+});
+
+it("已显示过的图换档位失败：不留下破图，也写明无法显示", async () => {
+  cards = [{ id: "a", width: 100, height: 50, placeholder: PLACEHOLDER, adult: false }];
+  wall();
+  const [img] = await screen.findAllByRole("img");
+  fireEvent.load(img);
+  fireEvent.error(img);
+  expect(img.dataset.loaded).toBeUndefined();
+  expect(card("a").querySelector(".card-error")).not.toBeNull();
+});
+
+it("遮蔽中的卡片读不出来时不写字，占位色彩也不露", async () => {
+  cards = [{ id: "a", width: 100, height: 50, placeholder: PLACEHOLDER, adult: true }];
+  wall(true);
+  const [img] = await screen.findAllByRole("img");
+  fireEvent.error(img);
+  expect(card("a").dataset.veiled).toBe("true");
+  expect(card("a").querySelector(".card-error")).toBeNull();
+  expect(placeholderOf("a")).toBeNull();
+});
+
+it("一摞下面几层读不出来：留着占位图、不写字，也不算启动进度；封面读不出来照样写明", async () => {
+  const gate = startup(1);
+  const pages = ["p0", "p1"].map((id) => ({
+    ...workspaceCard({ id, width: 100, height: 120 }),
+    placeholder: PLACEHOLDER,
+  }));
+  fakeBackend.typed({
+    workspace_browse: () => ({
+      ...workspacePage([]),
+      cards: [{ ...pages[0], set: { key: "pixiv:9", pages } }],
+      total: 1,
+      images: 2,
+    }),
+  });
+  wall();
+  await screen.findAllByRole("option");
+  const sheet = card("p0").querySelector<HTMLElement>(".stack-sheet")!;
+  fireEvent.error(sheet.querySelector("img")!);
+  expect(sheet.querySelector(".card-placeholder")).not.toBeNull();
+  expect(document.querySelector(".card-error")).toBeNull();
+  expect(gate.current.released).toBe(false);
+
+  const cover = card("p0").querySelector<HTMLElement>(".stack-cover")!;
+  fireEvent.error(cover.querySelector("img")!);
+  expect(cover.querySelector(".card-error")?.textContent).toBe("无法显示图片");
+  expect(gate.current.released).toBe(true);
 });

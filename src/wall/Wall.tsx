@@ -209,7 +209,7 @@ export function Wall({
   const getScroller = useCallback(() => coreRef.current?.scroller() ?? null, []);
   useWallCaptureSources({ viewerOpen, getScroller, cards: shown });
 
-  const { loadMore, retry } = useWallPages({
+  const { loadMore, retry, retrying } = useWallPages({
     coreRef,
     columnWidth: density / uiScale,
     store,
@@ -415,6 +415,18 @@ export function Wall({
         ))
       : undefined;
 
+  // 一次也没读到：墙里只剩这一件事，用整块；读到过（哪怕是空的）就留着原样，只在墙头加一条。
+  const unread = error !== null && total === null && cards.length === 0;
+  const failure = error !== null && (
+    <RetryNotice
+      variant={unread ? "block" : "inline"}
+      reason={error}
+      label={t("retry")}
+      busy={retrying}
+      onRetry={retry}
+    />
+  );
+
   return (
     <ContextMenu.Root
       open={menuCapture !== null}
@@ -519,14 +531,8 @@ export function Wall({
         role="listbox"
         ariaLabel={t("label")}
         ariaMultiselectable
-        header={
-          error ? (
-            <div className="wall-error">
-              <RetryNotice variant="inline" reason={error} label={t("retry")} onRetry={retry} />
-            </div>
-          ) : undefined
-        }
-        empty={emptyNode}
+        header={failure && !unread ? <div className="wall-error">{failure}</div> : undefined}
+        empty={unread ? failure : emptyNode}
         canvasAfterItems={<div className="wall-ghosts" aria-hidden="true" />}
         afterCanvas={
           hidden ? null : createPortal(<div className="fx-layer" ref={fxHost} aria-hidden="true" />, document.body)
