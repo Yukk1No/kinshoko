@@ -19,7 +19,7 @@ mod reader;
 mod writer;
 
 pub use manifest::{PackageKind, RootManifest, Section};
-pub(crate) use reader::{AtMost, buffer};
+pub(crate) use reader::{Exactly, buffer};
 pub use reader::{PackageReader, looks_like_package};
 pub use writer::{PackageWriter, VolumeLimits, WriteProgress};
 

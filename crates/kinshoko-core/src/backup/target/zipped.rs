@@ -7,12 +7,12 @@
 
 use super::source::{SnapshotSource, too_large};
 use super::*;
-use crate::package::{AtMost, buffer};
+use crate::package::{Exactly, buffer};
 use std::io::{BufReader, Read};
 use std::sync::{Mutex, MutexGuard};
 
 /// 清单的上限；认备份时只读这么多。
-const MANIFEST_LIMIT: u64 = 64 << 20;
+pub(super) const MANIFEST_LIMIT: u64 = 64 << 20;
 
 type Archive = zip::ZipArchive<BufReader<fs::File>>;
 
@@ -140,11 +140,12 @@ impl ZippedBackupFolder {
         let index = self.index(rel)?;
         let mut archive = self.lock();
         let entry = archive.by_index(index).map_err(zip_error)?;
-        if entry.size() > limit {
+        let size = entry.size();
+        if size > limit {
             return Err(too_large());
         }
-        let mut out = buffer(entry.size());
-        AtMost::new(entry, limit).read_to_end(&mut out)?;
+        let mut out = buffer(size);
+        Exactly::new(entry, size).read_to_end(&mut out)?;
         Ok(out)
     }
 
@@ -156,13 +157,13 @@ impl ZippedBackupFolder {
         Ok(entry.size())
     }
 
-    /// 把一个条目流式写到 `target`，只写记录的 `size` 字节，多出来时出错；出错时删掉写了一半的文件。
+    /// 把一个条目流式写到 `target`，正好写记录的 `size` 字节，多出来或不够时出错；出错时删掉写了一半的文件。
     fn copy(&self, rel: &str, target: &Path, size: u64) -> std::io::Result<()> {
         let index = self.index(rel)?;
         let mut archive = self.lock();
         let entry = archive.by_index(index).map_err(zip_error)?;
         let mut out = fs::File::create(target)?;
-        let result = std::io::copy(&mut AtMost::new(entry, size), &mut out);
+        let result = std::io::copy(&mut Exactly::new(entry, size), &mut out);
         if result.is_err() {
             drop(out);
             let _ = fs::remove_file(target);

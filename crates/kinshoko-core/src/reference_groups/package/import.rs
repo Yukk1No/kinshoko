@@ -2,11 +2,11 @@
 
 use super::*;
 use crate::library::ImportFailure;
-use crate::package::{AtMost, buffer};
+use crate::package::{Exactly, buffer};
 use serde::de::DeserializeOwned;
 
 /// 把包内条目 `name` 写进 `out`，按清单记下的 `size`：目录记的大小不同时不开始读，解压出更多时
-/// 停下，都是 `mismatch`。内容由调用方核对 SHA-256。
+/// 停下，解压出的不够也出错，都是 `mismatch`。内容由调用方核对 SHA-256。
 fn copy_entry(
     zip: &mut ZipArchive<fs::File>,
     name: &str,
@@ -19,7 +19,7 @@ fn copy_entry(
     if entry.size() != size {
         return Err(mismatch);
     }
-    match io::copy(&mut AtMost::new(entry, size), out) {
+    match io::copy(&mut Exactly::new(entry, size), out) {
         Ok(_) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::InvalidData => Err(mismatch),
         Err(e) => Err(archive(e)),
@@ -37,11 +37,11 @@ fn open(path: &Path) -> Result<ZipArchive<fs::File>, GroupError> {
     ZipArchive::new(file).map_err(|_| GroupError::NotAPackage)
 }
 
-/// 边解压边解析清单，不先整份读进内存，所以清单多大都读得回；最多读到目录记下的大小。
+/// 边解压边解析清单，不先整份读进内存，所以清单多大都读得回；正好读完目录记下的大小。
 fn parse_manifest<T: DeserializeOwned>(zip: &mut ZipArchive<fs::File>) -> Result<T, GroupError> {
     let entry = zip.by_name(MANIFEST).map_err(|_| GroupError::NotAPackage)?;
     let size = entry.size();
-    serde_json::from_reader(io::BufReader::new(AtMost::new(entry, size))).map_err(|e| {
+    serde_json::from_reader(io::BufReader::new(Exactly::new(entry, size))).map_err(|e| {
         match e.io_error_kind() {
             Some(io::ErrorKind::InvalidData) => GroupError::NotAPackage,
             Some(_) => io::Error::from(e).into(),

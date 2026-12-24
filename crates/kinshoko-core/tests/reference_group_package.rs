@@ -743,10 +743,12 @@ fn a_manifest_of_any_size_reads_and_one_that_unpacks_past_its_size_is_refused() 
         read_package(&package).unwrap()
     );
 
-    // 目录说清单到此为止，里面还有 24 MiB。
-    forge_size(&large, "manifest.json", size as u32);
-    let error = read_package(&large).unwrap_err();
-    assert!(matches!(error, GroupError::NotAPackage), "{error:?}");
+    // 目录说清单到此为止，里面还有 24 MiB；或者说还有一字节，其实没有。
+    for recorded in [size, size + (24 << 20) + 1] {
+        forge_size(&large, "manifest.json", recorded as u32);
+        let error = read_package(&large).unwrap_err();
+        assert!(matches!(error, GroupError::NotAPackage), "{error:?}");
+    }
 }
 
 #[test]
@@ -795,6 +797,45 @@ fn an_original_or_capture_of_another_size_is_named_and_nothing_is_imported() {
                 "目录谎报：{forged}"
             );
         }
+    }
+    // 内容与哈希都对，清单与目录都多记一字节。
+    for (file, code) in [
+        (original.as_str(), "packageImageMismatch"),
+        ("captures/c1.png", "packageCaptureMismatch"),
+    ] {
+        let mut entries = entries.clone();
+        let size = entries
+            .iter()
+            .find(|(name, _)| name == file)
+            .unwrap()
+            .1
+            .len()
+            + 1;
+        let mut manifest = manifest.clone();
+        for image in manifest["images"].as_array_mut().unwrap() {
+            if image["file"] == file {
+                image["size"] = size.into();
+            }
+        }
+        if file.starts_with("captures/") {
+            manifest["captures"][0]["size"] = size.into();
+        }
+        let (_, bytes) = entries
+            .iter_mut()
+            .find(|(name, _)| name == "manifest.json")
+            .unwrap();
+        *bytes = serde_json::to_vec(&manifest).unwrap();
+        let path = studio.dir.path().join("多记一字节.kinshoko-group");
+        write_zip(&path, &entries);
+        forge_size(&path, file, size as u32);
+        let error = other
+            .groups
+            .import_package(&path, &other.library)
+            .unwrap_err();
+        assert_eq!(
+            wire(&error).0,
+            json!({ "code": "packageDamaged", "cause": { "code": code, "file": file } }),
+        );
     }
     assert!(other.groups.list().unwrap().is_empty());
     assert_eq!(image_count(&other.library), 0);

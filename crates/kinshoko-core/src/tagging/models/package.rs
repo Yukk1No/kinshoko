@@ -5,7 +5,7 @@ use std::io::{self, Read};
 use std::path::Path;
 
 use super::*;
-use crate::package::{AtMost, buffer};
+use crate::package::{Exactly, buffer};
 
 impl ModelStore {
     /// 从文件导入模型包（没有网络时）：zip 里有一个模型文件（`.onnx`，名字不限、可在子文件夹里）
@@ -52,8 +52,8 @@ impl ModelStore {
             .map_err(unreadable)
             .and_then(|entry| {
                 let mut out = fs::File::create(&tmp)?;
-                copy_hashing(&mut AtMost::new(entry, size), &mut out).map_err(|e| match e.kind() {
-                    // 解压出来比目录记下的多，或与 CRC 不符。
+                copy_hashing(&mut Exactly::new(entry, size), &mut out).map_err(|e| match e.kind() {
+                    // 解压出来与目录记下的大小或 CRC 不符。
                     io::ErrorKind::InvalidData => ImportError::Damaged {
                         file: onnx_name.clone(),
                     },
@@ -113,10 +113,10 @@ fn read_tags(
 ) -> Result<(String, Vec<u8>), ImportError> {
     let entry = zip.by_index(index).map_err(unreadable)?;
     let size = entry.size();
-    let sha = copy_hashing(&mut AtMost::new(entry, size), &mut io::sink()).map_err(|e| match e
+    let sha = copy_hashing(&mut Exactly::new(entry, size), &mut io::sink()).map_err(|e| match e
         .kind()
     {
-        // 解压出来比目录记下的多，或与 CRC 不符。
+        // 解压出来与目录记下的大小或 CRC 不符。
         io::ErrorKind::InvalidData => ImportError::TagsInvalid { file: TAGS_FILE },
         _ => unreadable(e),
     })?;

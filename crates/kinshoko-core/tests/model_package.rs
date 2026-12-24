@@ -254,9 +254,21 @@ fn an_oversized_or_forged_tag_list_is_reported_as_a_tag_list_problem() {
     let mut one_line = b"name,category\n".to_vec();
     one_line.resize(24 << 20, b'a');
     for (case, tags, forged, code) in [
-        ("多出许多行", &padded, false, "modelPackageTagsMismatch"),
-        ("一行很长", &one_line, false, "modelPackageTagsInvalid"),
-        ("目录谎报大小", &padded, true, "modelPackageTagsInvalid"),
+        ("多出许多行", &padded, None, "modelPackageTagsMismatch"),
+        ("一行很长", &one_line, None, "modelPackageTagsInvalid"),
+        (
+            "目录谎报大小",
+            &padded,
+            Some(TAGS_CSV.len()),
+            "modelPackageTagsInvalid",
+        ),
+        // 内容与哈希都对，只是目录多记一字节。
+        (
+            "目录多记一字节",
+            &TAGS_CSV.as_bytes().to_vec(),
+            Some(TAGS_CSV.len() + 1),
+            "modelPackageTagsInvalid",
+        ),
     ] {
         let pkg = dir.path().join("词表.zip");
         write_zip(
@@ -266,8 +278,8 @@ fn an_oversized_or_forged_tag_list_is_reported_as_a_tag_list_problem() {
                 (name.into(), tags.clone()),
             ],
         );
-        if forged {
-            forge_size(&pkg, name, TAGS_CSV.len() as u32);
+        if let Some(size) = forged {
+            forge_size(&pkg, name, size as u32);
         }
         let err = store
             .import_package(&pkg, &[gpu.clone(), cpu.clone()])

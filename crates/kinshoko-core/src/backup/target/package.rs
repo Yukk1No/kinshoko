@@ -141,7 +141,7 @@ pub fn export_backup_package(
     for snap in &snaps {
         manifest.libraries.push(manifest_library(snap, &work.0)?);
     }
-    let manifest_bytes = serde_json::to_vec(&manifest).map_err(std::io::Error::other)?;
+    let manifest_bytes = snapshot::manifest_bytes(&manifest, MANIFEST_LIMIT, serde_json::to_vec)?;
     check_readable("manifest.json", manifest_bytes.len() as u64, MANIFEST_LIMIT)?;
     write_synced(&work.0.join(MANIFEST), &manifest_bytes).map_err(BackupError::TargetWrite)?;
 

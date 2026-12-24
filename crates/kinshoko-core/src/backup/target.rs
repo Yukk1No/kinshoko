@@ -371,7 +371,8 @@ impl BackupTarget {
             return Ok(report);
         }
         manifest.skipped = report.skipped.clone();
-        let bytes = serde_json::to_vec_pretty(&manifest).map_err(std::io::Error::other)?;
+        let bytes =
+            snapshot::manifest_bytes(&manifest, zipped::MANIFEST_LIMIT, serde_json::to_vec_pretty)?;
         write_synced(&work.join(MANIFEST), &bytes).map_err(BackupError::TargetWrite)?;
         fs::rename(&work, snapshots.join(&id)).map_err(BackupError::TargetWrite)?;
         report.complete = true;
