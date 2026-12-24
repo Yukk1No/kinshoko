@@ -31,10 +31,10 @@ jobs:
       rust: ${{ steps.changes.outputs.rust }}
     steps:
       # 要读到 base 与 head 的共同历史。
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: 看改到了哪些目录
@@ -53,22 +53,22 @@ jobs:
     name: Rust 静态检查
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # 工具链版本以 rust-toolchain.toml 为准，这里只保证组件齐全。
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.100"
           components: rustfmt, clippy
       # PR 只恢复缓存；只有 main 和 maint/** 的 push 写回，避免 PR 归档挤占缓存。
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/maint/')) }}
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: nextest
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -123,21 +123,21 @@ jobs:
       matrix:
         partition: [1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # 工具链版本以 rust-toolchain.toml 为准。
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.100"
       # 三个分片编译的东西一样，只让第一片保存缓存；PR 只恢复，main 和 maint/** 的 push 才写回。
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ matrix.partition == 1 && github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/maint/')) }}
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: nextest
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -161,17 +161,17 @@ jobs:
     name: 钉图渲染层与文档测试
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # 工具链版本以 rust-toolchain.toml 为准。
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
         with:
           toolchain: "1.100"
       # PR 只恢复缓存；只有 main 和 maint/** 的 push 写回，避免 PR 归档挤占缓存。
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/heads/maint/')) }}
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: nextest
 
@@ -196,13 +196,13 @@ jobs:
       # actionlint_1.7.7_checksums.txt 里 linux_amd64 那一行；升级版本时一起改。
       ACTIONLINT_SHA256: 023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # 二进制按版本缓存，命中时不连 GitHub Release；2026-11-08 Release 附件对未认证请求
       # 反复返回 504，这个 job 连续失败 5 次。未命中时带重试下载，并对照固定的 SHA256。
       - name: 恢复 actionlint 缓存
         id: actionlint-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/actionlint
           key: actionlint-${{ env.ACTIONLINT_VERSION }}-linux-amd64
@@ -233,10 +233,10 @@ jobs:
       KINSHOKO_HARDCODED_TEXT_MODE: fail
     steps:
       # PR 检出的是与 base 的合并提交，要它的第一个父提交（base 一侧）来找出这次新增的行。
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 2
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       - name: 检查前端组件与 Rust 代码里的中文
@@ -253,8 +253,8 @@ jobs:
     name: 前端静态检查
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -265,6 +265,9 @@ jobs:
 
       - name: 前端与 Rust 的命令名对照
         run: node scripts/check-command-names.mjs
+
+      - name: 工作流里的 Action 固定到提交 SHA
+        run: node scripts/check-workflow-pins.mjs
 
       # biome.json 里开的三条规则（hooks 依赖、hooks 在顶层、未使用的 import），加上 src、scripts、e2e 的格式（#523）。
       # 格式不对时本地跑 npm run format。
@@ -281,8 +284,8 @@ jobs:
       matrix:
         partition: [1, 2, 3]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -313,8 +316,8 @@ jobs:
     if: ${{ needs.classify.outputs.code == 'false' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -332,7 +335,7 @@ jobs:
     if: ${{ needs.classify.outputs.code == 'true' }}
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       # scripts/probe 探针共用的护栏（输入锁、前台全屏检查、隔离启动，#209）：只测逻辑，不启动应用、不动键鼠。
       # 护栏用 Win32 与 msvcrt，所以放在 Windows runner 上；runner 自带 Python。
