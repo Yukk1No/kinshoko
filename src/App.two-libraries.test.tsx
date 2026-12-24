@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { act } from "react";
@@ -63,11 +63,19 @@ describe("A 库导入中，整理 B 库文件夹", () => {
     warnings: [],
   };
 
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   async function organizeInB() {
     let tasks: unknown[] = [importing];
+    let held: Promise<void> | null = null;
     backend(library, clean, {
       registered_libraries: () => [library, other].map((library) => ({ library, unavailable: null })),
-      import_tasks: () => tasks,
+      import_tasks: async () => {
+        await held;
+        return tasks;
+      },
     });
     render(<App />);
     await screen.findAllByRole("img");
@@ -83,11 +91,29 @@ describe("A 库导入中，整理 B 库文件夹", () => {
       finishTasks: (value: unknown[]) => {
         tasks = value;
       },
+      /**
+       * 把导入进度的轮询（有进行中的任务时每 400ms 一次，见 `useImportReceipts`）接到假时钟上：扣住一次回应，
+       * 换好时钟再放行，之后的轮询只随假时钟走，与机器快慢无关。返回时离下一次轮询还有 200ms。
+       */
+      pollOnFakeClock: async () => {
+        let release!: () => void;
+        held = new Promise((resolve) => {
+          release = resolve;
+        });
+        const polled = sent("import_tasks").length;
+        await waitFor(() => expect(sent("import_tasks").length).toBe(polled + 1), { timeout: 5_000 });
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        held = null;
+        await act(async () => {
+          release();
+          await vi.advanceTimersByTimeAsync(200);
+        });
+      },
     };
   }
 
   it("整理请求带着 B；可写句柄切到 B 后，范围、选择和 A 的进度都不动", async () => {
-    await organizeInB();
+    const { pollOnFakeClock } = await organizeInB();
     await screen.findByText(`放到 ${library.name} / 未归类`);
 
     fireEvent.click(screen.getByRole("button", { name: "加入文件夹" }));
@@ -98,14 +124,40 @@ describe("A 库导入中，整理 B 库文件夹", () => {
       ]),
     );
 
+    await pollOnFakeClock();
+    /** 发生 `event` 后 1.2 秒（三个轮询周期）里，每次读取在第几毫秒发出。 */
+    const readsAfter = async (event: () => Promise<void>) => {
+      const watched = ["workspace_browse", "workspace_directories", "import_tasks"];
+      const seen: string[] = [];
+      let from = watched.map((name) => sent(name).length);
+      const note = (at: number) => {
+        const now = watched.map((name) => sent(name).length);
+        watched.forEach((name, i) => {
+          for (let n = from[i]; n < now[i]; n++) seen.push(`${at} ${name}`);
+        });
+        from = now;
+      };
+      await act(event);
+      note(0);
+      for (let at = 100; at <= 1_200; at += 100) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(100);
+        });
+        note(at);
+      }
+      return seen;
+    };
+    const polling = ["200 import_tasks", "600 import_tasks", "1000 import_tasks"];
+    expect(await readsAfter(async () => {})).toEqual(polling);
     // 与 `window_events.rs` 相同：先发 state-changed，再发带着新句柄的 writable-library。
-    const reads = () => ["workspace_browse", "workspace_directories", "import_tasks"].map((name) => sent(name).length);
-    const before = reads();
-    await act(async () => {
-      await pushStateChanged(["writable-library"]);
-      await emit("writable-library", other satisfies LibraryInfo);
-    });
-    expect(reads()).toEqual(before);
+    // 既不多读，也不打乱轮询的节奏。
+    expect(
+      await readsAfter(async () => {
+        await pushStateChanged(["writable-library"]);
+        await emit("writable-library", other satisfies LibraryInfo);
+      }),
+    ).toEqual(polling);
+    vi.useRealTimers();
     await push({ kind: "taskProgress", libraryId: "L1", taskId: "T1", progress: { done: 2, total: 5 } });
 
     expect(within(selectionBar()!).getByText("已选 2 张")).toBeTruthy();

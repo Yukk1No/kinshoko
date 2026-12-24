@@ -179,18 +179,21 @@ pub fn channel_changed<R: Runtime>(app: &AppHandle<R>) {
     publish(app, AppNotice::UpdateChannelChanged);
 }
 
-/// 下载并安装已检查到的新版本。成功时安装程序接管，本进程退出、装好后重新启动。
+/// 下载并安装已检查到的新版本。`version` 是画师确认的版本，此刻查到的已不是它时拒绝。
+/// 成功时安装程序接管，本进程退出、装好后重新启动。
 #[tauri::command]
 pub async fn install_update(
     app: AppHandle,
     state: State<'_, UpdaterState>,
+    version: String,
 ) -> Result<(), CommandError> {
-    Ok(install_pending(&app, &state).await?)
+    Ok(install_pending(&app, &state, &version).await?)
 }
 
 async fn install_pending<R: Runtime>(
     app: &AppHandle<R>,
     state: &UpdaterState,
+    version: &str,
 ) -> Result<(), UpdateRejection> {
     let policy = update_policy(app);
     if let Err(reason) = policy.require_automatic() {
@@ -199,7 +202,7 @@ async fn install_pending<R: Runtime>(
     }
     let claim = state
         .flow
-        .begin_install()
+        .begin_install(version)
         .map_err(|refused| match refused {
             InstallRefused::Installing => UpdateRejection::Installing,
             InstallRefused::NotPending => UpdateRejection::NotPending,

@@ -8,7 +8,7 @@ import { SegmentedControl } from "./ui/SegmentedControl";
 import { NOTICE_ORDER, useToast, type ToastOptions } from "./ui/Toast";
 import { SettingsGroup, SettingsRow, StatusPill } from "./ui/SettingsList";
 import { checkUpdate, installUpdate } from "./ipc";
-import { CommandFailure, describeCommandError, errorText } from "./ipc/commandError";
+import { CommandFailure, describeCommandError, errorText, isErrorCode } from "./ipc/commandError";
 import { useBackendMirror } from "./ipc/useBackendMirror";
 import {
   onUpdateChannelChanged,
@@ -31,6 +31,16 @@ function useUpdateStatus() {
 
 function useUpdateProgress(enabled: boolean) {
   return useBackendMirror(updateProgressMirror, UPDATE_PROGRESS_KEY, enabled).value?.current ?? null;
+}
+
+/** 安装界面上写着的版本。后端此刻能装的已不是它时会拒绝，这时重读状态，让界面跟上。 */
+async function installShown(version: string) {
+  try {
+    await installUpdate(version);
+  } catch (reason) {
+    if (isErrorCode(reason, "updateNotPending")) updateStatusMirror.invalidate(UPDATE_STATUS_KEY);
+    throw reason;
+  }
 }
 
 /** 下载进度的文字，例如“正在下载 3.2 MB／12 MB”。 */
@@ -56,11 +66,11 @@ function useInstall() {
   const progress = useUpdateProgress(installing);
   const [error, setError] = useState<string | null>(null);
 
-  const install = async () => {
+  const install = async (version: string) => {
     setInstalling(true);
     setError(null);
     try {
-      await installUpdate();
+      await installShown(version);
     } catch (reason) {
       setError(errorText(reason));
       setInstalling(false);
@@ -181,7 +191,7 @@ export function UpdateSection({
               below={status.notes && <p className="k-description is-spaced update-notes">{status.notes}</p>}
             >
               {!installing && (
-                <button type="button" className="k-btn is-sm is-primary" onClick={() => void install()}>
+                <button type="button" className="k-btn is-sm is-primary" onClick={() => void install(status.version)}>
                   <span className="k-label">{t("install.action")}</span>
                 </button>
               )}
@@ -261,7 +271,7 @@ export function UpdateNotice() {
       setInstallingVersion(version);
       present(id, installingNotice(version, null));
       // 成功时 Kinshoko 退出，由安装程序装好后重新启动；只有失败会回到这里。
-      void installUpdate().catch((reason) => {
+      void installShown(version).catch((reason) => {
         setInstallingVersion(null);
         present(id, () => ({
           title: i18n.t("update:notice.failed"),
@@ -296,21 +306,13 @@ export function UpdateNotice() {
     setInstallingVersion(null);
     close();
   }, [close]);
-  /** 状态监听断开后刚恢复，还没用补读到的结果核对过通知。 */
-  const recovered = useRef(false);
-  useEffect(
-    () =>
-      onUpdateChannelChanged(withdraw, () => {
-        recovered.current = true;
-      }),
-    [withdraw],
-  );
-  // 监听恢复后的补读不等于换了通道：读回来还是通知里的版本就留着；不是，说明断开期间错过了变化。
+  useEffect(() => onUpdateChannelChanged(withdraw), [withdraw]);
+  // 后端只在状态是 `available` 时有可安装的版本，点安装装的就是它。所以没在安装时，最新状态不再是通知里的版本
+  // 就收起，新版本由下面另行通知。换通道的通知没收到时也靠这里；监听恢复后读回同一版本，通知留着。
   useEffect(() => {
-    if (!recovered.current || refreshing) return;
-    recovered.current = false;
-    if (status?.state !== "available" || status.version !== announced.current) withdraw();
-  }, [status, refreshing, withdraw]);
+    if (refreshing || status === null || installingVersion !== null) return;
+    if (status.state !== "available" || status.version !== announced.current) withdraw();
+  }, [status, refreshing, installingVersion, withdraw]);
 
   // 进度事件经共享镜像到达；每一次都是这一刻的完整进度，直接就地更新通知。
   useEffect(() => {
