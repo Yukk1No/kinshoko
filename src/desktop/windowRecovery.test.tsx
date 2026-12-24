@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { resetErrorLogForTest } from "../runLog";
 import { fakeBackend } from "../test/backend";
 import { ErrorBoundary } from "../ui/ErrorBoundary";
+import * as ipc from "../ipc";
+import { CaptureOverlay } from "./CaptureOverlay";
 import { CaptureRecovery } from "./CaptureRecovery";
 import { DesktopMenuWindow } from "./DesktopMenuWindow";
 import * as pinMenu from "./PinMenu";
@@ -23,6 +25,7 @@ it("框选界面出错：Esc 取消这次框选，取消之后才重新挂载", 
   const backend = fakeBackend.typed({
     log_frontend: null,
     frozen_screen: { image: "screen/T1", width: 800, height: 600 },
+    capture_ready: null,
     cancel_capture: () => cancelled.promise,
   });
   let broken = true;
@@ -43,6 +46,107 @@ it("框选界面出错：Esc 取消这次框选，取消之后才重新挂载", 
   expect(screen.queryByText("框选")).toBeNull();
   await act(async () => cancelled.resolve(null));
   expect(await screen.findByText("框选")).toBeTruthy();
+});
+
+/** 框选界面一直出错，换上恢复界面。 */
+function crashedCapture() {
+  const mounts = { count: 0 };
+  function Overlay(): never {
+    mounts.count++;
+    throw new Error("overlay crash");
+  }
+  render(
+    <ErrorBoundary surface="window:capture" fallback={({ retry }) => <CaptureRecovery retry={retry} />}>
+      <Overlay />
+    </ErrorBoundary>,
+  );
+  return mounts;
+}
+const retryButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "重试" });
+
+it("取消框选失败：留在恢复界面、不重新挂载，记一条日志，可以再取消一次", async () => {
+  let fail = true;
+  const backend = fakeBackend.typed({
+    log_frontend: null,
+    frozen_screen: { image: "screen/T1", width: 800, height: 600 },
+    capture_ready: null,
+    cancel_capture: () => (fail ? Promise.reject(new Error("ipc down")) : null),
+  });
+  const mounts = crashedCapture();
+  await screen.findByRole("dialog", { name: "无法显示内容" });
+  const before = mounts.count;
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await waitFor(() =>
+    expect(backend.calls("log_frontend").map((c) => c.args.message)).toContain("leaveCapture: ipc down"),
+  );
+  await act(async () => {});
+  expect(mounts.count).toBe(before);
+  expect(screen.getByRole("dialog", { name: "无法显示内容" })).toBeTruthy();
+  expect(retryButton().disabled).toBe(false);
+
+  fail = false;
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await waitFor(() => expect(mounts.count).toBeGreaterThan(before));
+  expect(backend.calls("cancel_capture")).toHaveLength(2);
+});
+
+it("正在取消时重试不可点，再按 Esc 也不重复取消", async () => {
+  const cancelled = Promise.withResolvers<null>();
+  const backend = fakeBackend.typed({
+    log_frontend: null,
+    frozen_screen: { image: "screen/T1", width: 800, height: 600 },
+    capture_ready: null,
+    cancel_capture: () => cancelled.promise,
+  });
+  const mounts = crashedCapture();
+  const dialog = await screen.findByRole("dialog", { name: "无法显示内容" });
+  const before = mounts.count;
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  await waitFor(() => expect(backend.calls("cancel_capture")).toHaveLength(1));
+  expect(retryButton().disabled).toBe(true);
+  fireEvent.click(retryButton());
+  fireEvent.keyDown(dialog, { key: "Escape" });
+  await act(async () => {});
+  expect(backend.calls("cancel_capture")).toHaveLength(1);
+  expect(mounts.count).toBe(before);
+  await act(async () => cancelled.resolve(null));
+});
+
+it("冻结的屏幕还没画出来就出错：窗口还藏着，恢复界面让它显示；没有进行中的框选时不显示窗口", async () => {
+  let active = true;
+  const backend = fakeBackend.typed({
+    log_frontend: null,
+    frozen_screen: () => (active ? { image: "screen/T1", width: 800, height: 600 } : null),
+    capture_ready: null,
+  });
+  crashedCapture();
+  await waitFor(() => expect(backend.calls("capture_ready").map((c) => c.args)).toEqual([{ token: "T1" }]));
+
+  cleanup();
+  active = false;
+  crashedCapture();
+  await waitFor(() => expect(backend.calls("frozen_screen")).toHaveLength(2));
+  await act(async () => {});
+  expect(backend.calls("capture_ready")).toHaveLength(1);
+});
+
+it("框选界面出错后不再自称能接收截图：再按截图键时，原生端据此重建窗口", async () => {
+  fakeBackend.typed({
+    log_frontend: null,
+    frozen_screen: { image: "screen/T1", width: 800, height: 600 },
+    capture_ready: null,
+  });
+  vi.spyOn(ipc, "captureUrl").mockImplementation(() => {
+    throw new Error("selection crash");
+  });
+  render(
+    <ErrorBoundary surface="window:capture" fallback={({ retry }) => <CaptureRecovery retry={retry} />}>
+      <CaptureOverlay />
+    </ErrorBoundary>,
+  );
+  await screen.findByRole("dialog", { name: "无法显示内容" });
+  await act(async () => {});
+  expect(document.documentElement.dataset.captureListening).toBeUndefined();
 });
 
 it("钉图菜单出错：收起这一次，不留东西挡住桌面；下一次右键照常", async () => {

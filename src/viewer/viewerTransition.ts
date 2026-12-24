@@ -13,6 +13,8 @@ export type ViewerTransition = {
   onPlaced: (placed: ViewerPlaced) => void;
   /** 画师按返回：外壳在调宿主的 onBack 之前调用，查看器才飞回格子。 */
   back: () => void;
+  /** 查看器没能显示时调用：打开的飞行当场收掉，不盖住恢复界面的按钮。 */
+  stop: () => void;
 };
 
 export const ViewerTransitionContext = createContext<ViewerTransition | null>(null);

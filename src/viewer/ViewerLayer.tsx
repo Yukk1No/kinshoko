@@ -32,8 +32,11 @@ export function ViewerLayer<T extends Openable>({
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const flight = useViewerFlight({ viewing: opened, isSealed, locate, frame, instant, scopeKey });
-  const { attr, hideImage, onPlaced, back } = flight;
-  const transition = useMemo(() => ({ attr, hideImage, onPlaced, back }), [attr, hideImage, onPlaced, back]);
+  const { attr, hideImage, onPlaced, back, stop } = flight;
+  const transition = useMemo(
+    () => ({ attr, hideImage, onPlaced, back, stop }),
+    [attr, hideImage, onPlaced, back, stop],
+  );
   return (
     <>
       {flight.card && (

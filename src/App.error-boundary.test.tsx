@@ -10,9 +10,11 @@ import {
   expandLibrary,
   library,
   type Overrides,
+  resolved,
   wallBrowses,
 } from "./App.fixtures";
 import type { ConditionTree } from "./bindings/ConditionTree";
+import type { SearchInput } from "./bindings/SearchInput";
 import type { WorkspaceScope } from "./bindings/WorkspaceScope";
 import { mount } from "./entries/bootstrap";
 import * as wizardModule from "./library/LegacyNameMigrationPanel";
@@ -109,6 +111,43 @@ describe("两层错误边界集成", () => {
     }
   });
 
+  it("第一组条件还在解析时出错：条件不丢；重试后墙上先是出错前的结果，解析到了再按条件浏览", async () => {
+    const answers: PromiseWithResolvers<ConditionTree>[] = [];
+    const inputs: SearchInput[] = [];
+    start({
+      workspace_resolve: (args: { input: SearchInput }) => {
+        inputs.push(args.input);
+        answers.push(Promise.withResolvers<ConditionTree>());
+        return answers.at(-1)!.promise;
+      },
+    });
+    const main = breakableMain();
+    render(<App />);
+    await screen.findAllByRole("img");
+    const box = await screen.findByRole("combobox", { name: "查找参考图" });
+    fireEvent.change(box, { target: { value: "蓝发" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await waitFor(() => expect(answers).toHaveLength(1));
+
+    main.crash();
+    const card = await recovery();
+    // 出错期间旧的解析才回来：没有人要它，重试后重新解析。
+    await act(async () => answers[0].resolve(resolved(inputs[0])));
+    const sentBefore = browses().length;
+    main.fix();
+    fireEvent.click(within(card).getByRole("button", { name: "重试" }));
+    await wall();
+    await waitFor(() => expect(answers.length).toBeGreaterThan(1));
+    await act(async () => {});
+    for (const query of browses().slice(sentBefore)) expect(query.conditions.conditions).toEqual([]);
+    await act(async () => {
+      for (const [i, answer] of answers.entries()) answer.resolve(resolved(inputs[i]));
+    });
+    for (const input of inputs) expect(input).toEqual(inputs[0]);
+    await waitFor(() => expect(browses().at(-1)?.conditions.conditions).toHaveLength(1));
+    expect(screen.getByText("“蓝发”")).toBeTruthy();
+  });
+
   it("留着的筛选本身就会出错时，“显示全部图片”清掉筛选再重来", async () => {
     start();
     const main = breakableMain();
@@ -124,7 +163,7 @@ describe("两层错误边界集成", () => {
     expect(browses().at(-1)?.conditions.conditions).toEqual([]);
   });
 
-  it("恢复界面有拖动区与窗口按钮，没有筛选时给“重新载入”", async () => {
+  it("恢复界面有拖动区与窗口按钮，没有筛选时给“重新载入窗口”", async () => {
     start();
     const main = breakableMain();
     render(<App />);
@@ -132,9 +171,9 @@ describe("两层错误边界集成", () => {
     main.crash();
     const card = await recovery();
     const page = card.closest<HTMLElement>(".app-workspace")!;
-    expect(page.querySelector("header[data-tauri-drag-region]")).toBeTruthy();
+    expect(page.querySelector(".k-page-frame header.k-page-topbar[data-tauri-drag-region]")).toBeTruthy();
     for (const name of ["最小化", "最大化", "关闭"]) expect(within(page).getByRole("button", { name })).toBeTruthy();
-    expect(within(card).getByRole("button", { name: "重新载入" })).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "重新载入窗口" })).toBeTruthy();
     expect(within(card).queryByRole("button", { name: "显示全部图片" })).toBeNull();
   });
 
@@ -241,7 +280,7 @@ describe("两层错误边界集成", () => {
     expect(await wall()).toBeTruthy();
     // 同一个错误反复出现只记一次。
     expect(reports().filter((line) => line.startsWith("render:library-viewer:"))).toEqual([
-      "render:library-viewer: viewer crash at [path]",
+      "render:library-viewer: Error [redacted]",
     ]);
   });
 
@@ -303,7 +342,7 @@ describe("两层错误边界集成", () => {
       });
       const card = await screen.findByRole("alert", { name: "无法显示界面" });
       expect(card.textContent).not.toContain("top-level crash");
-      expect(within(card).getByRole("button", { name: "重新载入" })).toBeTruthy();
+      expect(within(card).getByRole("button", { name: "重新载入窗口" })).toBeTruthy();
       expect(host.querySelector("header[data-tauri-drag-region]")).toBeTruthy();
       expect(within(host).getByRole("button", { name: "关闭" })).toBeTruthy();
       expect(fake.calls("log_frontend").map((call) => call.args.message)).toEqual([

@@ -65,7 +65,7 @@ it("同一个错误只报一次：没接住的错误那一路不重复，重试�
   rerender(boundary("boom at C:\\Users\\artist\\file.tsx", 2));
   await Promise.resolve();
   expect(fake.calls("log_frontend").map((call) => call.args)).toEqual([
-    { level: "error", message: "render:window:main: boom at [path]" },
+    { level: "error", message: "render:window:main: Error [redacted]" },
   ]);
   rerender(boundary("another", 3));
   await Promise.resolve();

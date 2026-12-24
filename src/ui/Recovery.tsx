@@ -5,8 +5,14 @@ import { recoveryText } from "./recoveryText";
 
 export type RecoveryAction = { label: string; onClick: () => void };
 
-const button = ({ label, onClick }: RecoveryAction, primary: boolean) => (
-  <button key={label} type="button" className={primary ? "k-btn is-primary" : "k-btn"} onClick={onClick}>
+const button = ({ label, onClick }: RecoveryAction, primary: boolean, disabled = false) => (
+  <button
+    key={label}
+    type="button"
+    className={primary ? "k-btn is-primary" : "k-btn"}
+    disabled={disabled}
+    onClick={onClick}
+  >
     <span className="k-label">{label}</span>
   </button>
 );
@@ -26,7 +32,18 @@ export function RecoveryNotice({ title, actions }: { title: string; actions: Rec
 }
 
 /** 对话框没能显示：换成共用外壳的对话框。Esc、点遮罩与右上角 × 都离开。对话框本来没开着时不显示。 */
-export function RecoveryDialog({ open, onClose, retry }: { open: boolean; onClose: () => void; retry: () => void }) {
+export function RecoveryDialog({
+  open,
+  onClose,
+  retry,
+  busy = false,
+}: {
+  open: boolean;
+  onClose: () => void;
+  retry: () => void;
+  /** 正在离开，还没有结果：这时不能重试。 */
+  busy?: boolean;
+}) {
   return (
     <DialogShell
       open={open}
@@ -36,7 +53,7 @@ export function RecoveryDialog({ open, onClose, retry }: { open: boolean; onClos
       purpose="info"
       title={recoveryText("renderDialog")}
       closeLabel={recoveryText("renderClose")}
-      footer={button({ label: recoveryText("renderRetry"), onClick: retry }, true)}
+      footer={button({ label: recoveryText("renderRetry"), onClick: retry }, true, busy)}
     >
       {null}
     </DialogShell>

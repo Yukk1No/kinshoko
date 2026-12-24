@@ -1,5 +1,6 @@
 import type { ComponentProps } from "react";
 import { type RecoveryAction, RecoveryNotice } from "../ui/Recovery";
+import { PageFrame, PageTopbar } from "../ui/PageFrame";
 import { recoveryText } from "../ui/recoveryText";
 import { WinCtrls } from "../ui/WinCtrls";
 import { SheetDesk } from "./WindowSheets";
@@ -17,10 +18,12 @@ function Page({
   return (
     <SheetDesk frame={frame}>
       <main className="app-main">
-        <header className="topbar is-empty" data-tauri-drag-region>
-          <WinCtrls divider={false} />
-        </header>
-        <RecoveryNotice title={title} actions={actions} />
+        <PageFrame>
+          <PageTopbar className="topbar">
+            <WinCtrls divider={false} />
+          </PageTopbar>
+          <RecoveryNotice title={title} actions={actions} />
+        </PageFrame>
       </main>
     </SheetDesk>
   );

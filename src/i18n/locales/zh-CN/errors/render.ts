@@ -6,6 +6,6 @@ export default {
   renderDialog: "无法显示内容",
   renderRetry: "重试",
   renderClose: "关闭",
-  renderReload: "重新载入",
+  renderReload: "重新载入窗口",
   renderShowAll: "显示全部图片",
 } as const;

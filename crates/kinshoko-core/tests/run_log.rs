@@ -284,6 +284,57 @@ fn error_details_lose_paths_and_file_names_before_they_reach_the_disk() {
 }
 
 #[test]
+fn names_with_spaces_leave_no_fragment_in_the_saved_log() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = TestClock::at(OCT_21_AFTERNOON);
+    let log = open(dir.path(), &clock);
+    let samples = [
+        (
+            r"无法打开 C:\虚构画师\秘密 角色 草图.png 请重试",
+            "无法打开 <路径>",
+        ),
+        (
+            r#"无法打开 "C:\虚构画师\秘密 角色 草图.png""#,
+            "无法打开 <路径>",
+        ),
+        (r#"open "秘密 角色 草图.png": denied"#, "open <路径>"),
+        ("无法读取“秘密 角色 草图.png”，请重试", "无法读取<路径>"),
+        ("无法读取「秘密 图库\\角色」", "无法读取<路径>"),
+        ("can't open '秘密 角色 草图.png'", "can't open <路径>"),
+        ("无法读取 草图.png，请重试", "无法读取 <路径>"),
+        (
+            r#""图库" 已打开，"秘密 角色.png" 没有读到"#,
+            r#""图库" 已打开，<路径>"#,
+        ),
+    ];
+    for (message, _) in samples {
+        log.record(LogEvent::Frontend {
+            level: kinshoko_core::diagnostics::Level::Error,
+            detail: Detail::new(message),
+        });
+    }
+
+    let lines = lines(&dir.path().join("run-2026-10-21.jsonl"));
+    for (line, (message, expected)) in lines.iter().zip(samples) {
+        assert_eq!(line["detail"], expected, "{message}");
+    }
+}
+
+#[test]
+fn ordinary_text_is_saved_unchanged() {
+    for text in [
+        "TypeError: Cannot read properties of undefined (reading 'id').",
+        "版本 1.4.0-rc.1，耗时 12.5 ms。",
+        r#"图库 "工作参考" 已打开"#,
+    ] {
+        assert_eq!(
+            serde_json::to_value(Detail::new(text)).unwrap(),
+            serde_json::json!(text)
+        );
+    }
+}
+
+#[test]
 fn a_library_appears_only_by_its_number() {
     let dir = tempfile::tempdir().unwrap();
     let clock = TestClock::at(OCT_21_AFTERNOON);

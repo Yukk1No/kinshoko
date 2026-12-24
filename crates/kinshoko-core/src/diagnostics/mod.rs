@@ -254,6 +254,8 @@ fn profile_text(text: &ProfileText) -> Option<String> {
 }
 
 /// 系统报来的文字去掉控制字符；从第一个像路径或文件名的词起，到行尾都换成 `<路径>`。
+/// 这个词在引号里时，从引号起就换：文件名里可以有空格，前半截也是名字。没有引号的文件名看不出从哪个字开始，
+/// 只换得到带扩展名的那个词，所以界面在交来之前先整句换掉（`src/runLog.ts`）。
 // 不上界面：诊断报告与运行日志的脱敏占位
 pub fn scrub(text: &str) -> String {
     let clean: String = text
@@ -262,39 +264,66 @@ pub fn scrub(text: &str) -> String {
         .collect();
     let mut out = String::new();
     for word in clean.split_whitespace() {
+        if !out.is_empty() {
+            out.push(' ');
+        }
         if looks_like_path(word) {
-            if !out.is_empty() {
-                out.push(' ');
+            if let Some(quote) = open_quote(&out) {
+                out.truncate(quote);
             }
             out.push_str("<路径>");
             return out;
-        }
-        if !out.is_empty() {
-            out.push(' ');
         }
         out.push_str(word);
     }
     out
 }
 
-/// 带目录分隔符、盘符、URL 协议，或以“.字母开头的扩展名”结尾的词。
+// 不上界面：认日志原文里的引号
+/// 到结尾还没合上的引号从哪个字节开始。英文单引号只在词首算引号，`can't` 里的不算。
+fn open_quote(text: &str) -> Option<usize> {
+    let mut open: Option<(usize, char)> = None;
+    let mut previous = ' ';
+    for (at, c) in text.char_indices() {
+        match open {
+            Some((_, close)) if c == close => open = None,
+            Some(_) => {}
+            None => {
+                let close = match c {
+                    '"' | '`' => Some(c),
+                    '\'' if !previous.is_alphanumeric() => Some(c),
+                    '“' => Some('”'),
+                    '‘' => Some('’'),
+                    '「' => Some('」'),
+                    '『' => Some('』'),
+                    '《' => Some('》'),
+                    _ => None,
+                };
+                open = close.map(|close| (at, close));
+            }
+        }
+        previous = c;
+    }
+    open.map(|(at, _)| at)
+}
+
+/// 带目录分隔符、盘符、URL 协议，或“.字母开头的扩展名”的词；扩展名后面可以紧跟引号或标点。
 fn looks_like_path(word: &str) -> bool {
-    if word.contains('\\') || word.contains('/') || word.contains("://") {
+    if word.contains(['\\', '/']) {
         return true;
     }
     let bytes = word.as_bytes();
     if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
         return true;
     }
-    match word.rsplit_once('.') {
-        Some((stem, ext)) => {
-            !stem.is_empty()
-                && (1..=5).contains(&ext.len())
-                && ext.starts_with(|c: char| c.is_ascii_alphabetic())
-                && ext.chars().all(|c| c.is_ascii_alphanumeric())
-        }
-        None => false,
-    }
+    word.match_indices('.').any(|(at, _)| {
+        let tail = &bytes[at + 1..];
+        let ext = tail
+            .iter()
+            .take_while(|b| b.is_ascii_alphanumeric())
+            .count();
+        at > 0 && (1..=5).contains(&ext) && tail[0].is_ascii_alphabetic()
+    })
 }
 
 /// Unix 秒 → `YYYY-MM-DD hh:mm:ss UTC`。
