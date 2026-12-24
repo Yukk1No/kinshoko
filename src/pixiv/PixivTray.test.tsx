@@ -405,4 +405,23 @@ describe("订阅墙上的一摞与托盘", () => {
     menu = await screen.findByRole("menu", { name: "已选 2 页" });
     expect(labels(menu)).toEqual(["再收一次", "收到别处…", "在 pixiv 打开"]);
   });
+
+  it("托盘里读不出来的那一页写明无法显示，读屏也读得到；别的页不受影响，再读到就恢复", async () => {
+    renderHome();
+    await openTrayOf5();
+    const second = card("作品5，第 2 页");
+    const img = second.querySelector("img")!;
+    fireEvent.error(img);
+    expect(second.querySelector(".pw-card-error")?.textContent).toBe("无法显示图片");
+    expect(second.getAttribute("aria-description")).toBe("无法显示图片");
+    expect(document.querySelectorAll(".pw-card-error")).toHaveLength(1);
+    // 仍能选中，角上的收图箭头还在。
+    fireEvent.click(second);
+    expect(second.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: "只收第 2 页" })).toBeTruthy();
+
+    fireEvent.load(img);
+    expect(second.querySelector(".pw-card-error")).toBeNull();
+    expect(second.hasAttribute("aria-description")).toBe(false);
+  });
 });

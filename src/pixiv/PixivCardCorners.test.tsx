@@ -120,6 +120,30 @@ describe("卡片角上的角标与按钮", () => {
     ]);
   });
 
+  it("预览图加载失败时显示占位回退，保留卡片选中、焦点与角标", async () => {
+    corners();
+    await ready();
+    const target = card("作品7，画师");
+    const img = target.querySelector<HTMLImageElement>("img")!;
+    expect(document.querySelector(".pw-card-error")).toBeNull();
+
+    fireEvent.error(img);
+    expect(target.querySelector(".pw-card-error")?.textContent).toBe("无法显示图片");
+    expect(document.querySelectorAll(".pw-card-error")).toHaveLength(1);
+    // 卡片的名称是作品与画师，读不出来写在读屏的补充说明里。
+    expect(target.getAttribute("aria-description")).toBe("无法显示图片");
+    fireEvent.load(img);
+    expect(target.querySelector(".pw-card-error")).toBeNull();
+    expect(target.hasAttribute("aria-description")).toBe(false);
+    fireEvent.error(img);
+
+    // 卡片仍可选中、获焦，左下已收角标与兄弟心形按钮不变。
+    fireEvent.click(target);
+    expect(target.getAttribute("aria-selected")).toBe("true");
+    expect(within(target).getByRole("img", { name: "已收" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "取消 pixiv 收藏“作品7”" }).parentElement).toBe(target.parentElement);
+  });
+
   it("多选时画布带 data-multi，角上的按钮由样式藏起；选一件时不带", async () => {
     corners();
     await ready();

@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import { FolderOpen, Image, Search, Trash } from "kubai-icons-react/line";
 import { EmptyState } from "../ui/EmptyState";
+import { RetryNotice } from "../ui/RetryNotice";
 import { useTranslation } from "react-i18next";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { MenuPopup } from "../ui/Menu";
@@ -31,6 +32,7 @@ import { cardRenderKey, sameBrowserCard, type WallCardItem } from "./mountedCard
 import { useTrayGhosts } from "./useTrayGhosts";
 import { useWallHandle } from "./useWallHandle";
 import { useWallPages } from "./useWallPages";
+import { WallReadNotice } from "./WallReadNotice";
 import { useWallResults } from "./wallResults";
 import { useReleaseLanding, useSealRelease } from "./useSealRelease";
 import { usePrefetchThumbnails } from "./usePrefetchThumbnails";
@@ -208,7 +210,7 @@ export function Wall({
   const getScroller = useCallback(() => coreRef.current?.scroller() ?? null, []);
   useWallCaptureSources({ viewerOpen, getScroller, cards: shown });
 
-  const { loadMore } = useWallPages({
+  const { loadMore, failure, retry, retrying } = useWallPages({
     coreRef,
     columnWidth: density / uiScale,
     store,
@@ -414,6 +416,9 @@ export function Wall({
         ))
       : undefined;
 
+  // 一次也没读到：墙里只剩这一件事，用整块；读到过（哪怕是空的）就留着原样，在右下角提示。
+  const unread = error !== null && total === null && cards.length === 0;
+
   return (
     <ContextMenu.Root
       open={menuCapture !== null}
@@ -518,8 +523,13 @@ export function Wall({
         role="listbox"
         ariaLabel={t("label")}
         ariaMultiselectable
-        header={error ? <p role="alert">{error}</p> : undefined}
-        empty={emptyNode}
+        empty={
+          unread ? (
+            <RetryNotice variant="block" reason={error} label={t("retry")} busy={retrying} onRetry={retry} />
+          ) : (
+            emptyNode
+          )
+        }
         canvasAfterItems={<div className="wall-ghosts" aria-hidden="true" />}
         afterCanvas={
           hidden ? null : createPortal(<div className="fx-layer" ref={fxHost} aria-hidden="true" />, document.body)
@@ -530,6 +540,7 @@ export function Wall({
           </ContextMenu.Trigger>
         )}
       />
+      {failure && !unread && !retrying && <WallReadNotice failure={failure} hidden={hidden} onRetry={retry} />}
       {menu && activeMenuTarget && (
         <MenuPopup
           label={

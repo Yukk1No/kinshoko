@@ -41,3 +41,24 @@ describe("藏着的卡片不跑遮蔽过渡", () => {
     expect(css.indexOf(".card.is-arriving img")).toBeGreaterThan(css.indexOf('.card img[data-loaded="instant"]'));
   });
 });
+
+// 卡片在读屏里的名称来自图的 alt；用 visibility 或 display 藏图，读不出来的那张就没有名字了。
+describe("读不出来的缩略图", () => {
+  it("只有整摞被遮的页可以藏图，其余规则都不把卡片上的图移出读屏", () => {
+    const hiding = lines.flatMap((line) => {
+      const [selectors, body] = line.split("{");
+      if (!/(?:visibility:\s*hidden|display:\s*none)/.test(body)) return [];
+      return selectors.split(",").filter((selector) => /\.card(?![\w-]).*\bimg\b[^+~]*$/.test(selector));
+    });
+    expect(hiding.map((selector) => selector.trim())).toEqual([
+      '.card.is-stack > .stack-sheet[data-veiled="true"] img',
+    ]);
+  });
+  it("说明盖住占位图与浏览器的破图", () => {
+    for (const selector of [".card-error", ".pw-card-error"]) {
+      const body = lines.find((line) => line.startsWith(`${selector} {`)) ?? "";
+      expect(body, selector).toMatch(/position:\s*absolute/);
+      expect(body, selector).toMatch(/background:\s*var\(--card\)/);
+    }
+  });
+});

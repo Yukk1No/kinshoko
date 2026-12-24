@@ -154,7 +154,7 @@ it("重新浏览一直撞上游标过期：重取几次后报错，不无限重�
     await settle();
   }
   expect(calls).toHaveLength(4);
-  expect(document.querySelector('[role="alert"]')?.textContent).toBe(EXPIRED_TEXT);
+  expect(document.querySelector('[role="alert"]')?.textContent).toContain(EXPIRED_TEXT);
 });
 
 it("查看器里跨页浏览时重新浏览保留正在看的图", async () => {

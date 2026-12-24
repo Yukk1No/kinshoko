@@ -1,11 +1,12 @@
 import { ArrowDownToLine, Heart } from "kubai-icons-react/line";
-import { memo, type ReactNode } from "react";
+import { memo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
 import type { WallCardItemProps } from "../wall/core";
 import { MediaCardFrame } from "../ui/MediaCardFrame";
 import { CollectedBadge, cardBefore, CornerButton } from "./PixivCardCorners";
+import { PixivPreview } from "./PixivPreview";
 import type { CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { heartAction, type WorkReceipt, type WorkState } from "./workState";
@@ -51,7 +52,8 @@ export const PixivWallCard = memo(function PixivWallCard({
   /** 多页作品叠成一摞（#734）：四周的纸边、露出的纸与张数按钮。 */
   stack?: { inset: number; layers: ReactNode; count: ReactNode };
 }) {
-  const { t } = useTranslation("subscriptions");
+  const { t } = useTranslation(["subscriptions", "wall"]);
+  const [failed, setFailed] = useState(false);
   const feedback = useFeedbackContext();
   const src = pixivImageSrc(work.pages[0]?.preview ?? "");
   const animation = work.kind === "animation";
@@ -85,6 +87,7 @@ export const PixivWallCard = memo(function PixivWallCard({
         tabIndex={0}
         aria-selected={on}
         aria-label={t("browse.work", { title: work.title, artist: work.artist.name })}
+        aria-description={failed ? t("wall:card.loadFailed") : undefined}
         style={{ left, top, width, height, ...(stack && { ["--stack-inset" as string]: `${inset}px` }) }}
         corners={{
           bottomStart: <CollectedBadge busy={busy} state={state} receipt={receipt} />,
@@ -96,7 +99,7 @@ export const PixivWallCard = memo(function PixivWallCard({
           ),
         }}
       >
-        {src && <img src={src} alt="" loading="lazy" decoding="async" draggable={false} />}
+        {src && <PixivPreview src={src} lazy failed={failed} onFailed={setFailed} />}
       </MediaCardFrame>
       {stack?.count}
       {/* 顺序固定：卡片、张数、收图箭头、心形；CSS 按这个顺序找相邻的兄弟。 */}

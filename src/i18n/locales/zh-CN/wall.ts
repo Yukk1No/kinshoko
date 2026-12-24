@@ -1,6 +1,10 @@
 /** 图片墙（`src/wall/`）：空状态、卡片、右键菜单、整理与钉住的结果，以及回收站里的永久删除。 */
 export default {
   label: "图片墙",
+  retry: "重试",
+  /** 墙上已有图时没读到：翻页时与整面重新读取时。 */
+  readMoreFailed: "无法读取更多图片：{{error}}",
+  rereadFailed: "无法读取图片：{{error}}",
   /** 没有参考图时的说明；键是浏览范围的 `kind`。 */
   empty: {
     searching: "没有符合条件的参考图。",
@@ -12,6 +16,7 @@ export default {
   },
   card: {
     alt: "参考图",
+    loadFailed: "无法显示图片",
     sourcesLabel_other: "在 {{count, number}} 个图库，查看详情",
     sourcesTitle_other: "在 {{count, number}} 个图库",
     sourcesCount_other: "{{count, number}} 处",

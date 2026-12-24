@@ -35,6 +35,13 @@
   animation: wall-in var(--t-slow) var(--ease) both;
 }
 
+/* 第一次浏览就失败：整块的原因与重试在整面墙里居中。 */
+
+.wall:has(> .k-retry) {
+  display: flex;
+  flex-direction: column;
+}
+
 @keyframes wall-in {
   from {
     opacity: 0;
@@ -143,6 +150,28 @@
 .card img[data-loaded] + .card-placeholder {
   visibility: hidden;
   transition: visibility 0s linear 160ms;
+}
+
+/* 读不出来的缩略图：图透明着（没有 data-loaded），这一层盖住占位图。 */
+
+.card-error {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px;
+  background: var(--card);
+  text-align: center;
+  pointer-events: none;
+}
+
+.card-error > svg {
+  color: var(--ink-3);
+  flex: none;
 }
 
 /* 正在飞的那张的卡片由 viewer.css 藏起（飞行元素代替它）；旁边的来源角标跟着藏。 */

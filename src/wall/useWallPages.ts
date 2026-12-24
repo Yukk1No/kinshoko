@@ -1,5 +1,5 @@
 // 图片墙的分页浏览：从头重新浏览（reload）与读下一页（loadMore）。
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MutableRefObject, RefObject } from "react";
 import type { ConditionTree } from "../bindings/ConditionTree";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
@@ -9,10 +9,12 @@ import { safeTiming } from "../shell/safeTiming";
 import type { MasonryWallHandle } from "./core";
 import { OVERSCAN, PAGE, type BrowserCard, type BrowsePager } from "./wallShared";
 import type { WallStore } from "./wallResults";
-import { startupWallPage } from "../startupGate";
+import { releaseStartup, startupWallPage } from "../startupGate";
 import { markStartup } from "../startupTiming";
 import { errorText } from "../ipc/commandError";
 import { stackHolding, withoutPages, pagesOf } from "./imageSets";
+
+export type WallReadFailure = { action: "reload" | "loadMore"; reason: string; count: number };
 
 const KNOWN_MARGIN = 100;
 const MAX_RELOAD = PAGE * 4;
@@ -52,6 +54,22 @@ export function useWallPages({
 }) {
   /** 正在读的那次浏览的令牌；浏览作废后令牌过期，不必另外清。 */
   const inflight = useRef<number | null>(null);
+  /**
+   * 上一次读取失败：原因、是哪一步（翻页失败时重试只重拉那一页，墙上已有的图不动）与第几次失败。
+   * 读成功或浏览作废（换范围、安全模式、重新浏览）就清掉，过期的重试不留在界面上。
+   */
+  const [failure, setFailure] = useState<WallReadFailure | null>(null);
+  const failures = useRef(0);
+  const fail = useCallback(
+    (action: WallReadFailure["action"], error: unknown) => {
+      const reason = errorText(error);
+      setFailure({ action, reason, count: ++failures.current });
+      store.update(() => ({ error: reason }));
+    },
+    [store],
+  );
+  /** 画师点了重试、还没有结果。游标过期改为整面重读、或途中又从头读了一次时，等最后那次读取有结果才算。 */
+  const [retrying, setRetrying] = useState(false);
   const workspaceKey = JSON.stringify(workspaceScope);
   const currentColumnWidth = useRef(columnWidth);
   const prefetchCursor = useRef<string | null>(null);
@@ -61,6 +79,7 @@ export function useWallPages({
   // biome-ignore lint/correctness/useExhaustiveDependencies(safeMode): 安全模式切换时作废在途请求（卡片保留）
   useLayoutEffect(() => {
     pager.invalidate();
+    setFailure(null);
     if (clearedFor.current === workspaceKey) return;
     clearedFor.current = workspaceKey;
     coreRef.current?.beginRestore();
@@ -172,16 +191,24 @@ export function useWallPages({
             releasePage.current = true;
           }
           prefetchCursor.current = !shown.length && next.length < PAGE ? after : null;
+          setFailure(null);
           store.update(() => ({ cards: next, cursor: after, total: count, stacked, error: null }));
           return;
         }
       } catch (e) {
-        if (current() && !isLensChanged(e)) store.update(() => ({ error: errorText(e) }));
+        if (current() && !isLensChanged(e)) {
+          // 启动时第一页就没读到：没有缩略图可等，加载页让开，露出原因与重试。
+          releaseStartup();
+          fail("reload", e);
+        }
       } finally {
-        if (inflight.current === gen) inflight.current = null;
+        if (inflight.current === gen) {
+          inflight.current = null;
+          setRetrying(false);
+        }
       }
     },
-    [coreRef, stackSets, pager, view, store, syncSelection, pendingRemoval, releasePage],
+    [coreRef, stackSets, pager, view, store, syncSelection, pendingRemoval, releasePage, fail],
   );
 
   const loadMore = useCallback(async () => {
@@ -201,16 +228,20 @@ export function useWallPages({
       const stacked = (page.images ?? page.total) - page.total;
       if (!pager.deliver({ token: gen, status: page.status, cards: next })) return;
       syncSelection(page.cards, true, next, page.nextCursor);
+      setFailure(null);
       store.update(() => ({ cards: next, cursor: page.nextCursor, total: page.total, stacked, error: null }));
     } catch (e) {
       if (!pager.current(gen)) return;
       if (isCursorExpired(e)) expired = true;
-      else if (!isLensChanged(e)) store.update(() => ({ error: errorText(e) }));
+      else if (!isLensChanged(e)) fail("loadMore", e);
     } finally {
-      if (inflight.current === gen) inflight.current = null;
+      if (inflight.current === gen) {
+        inflight.current = null;
+        if (!expired) setRetrying(false);
+      }
     }
-    if (expired) void reload(reloadTarget());
-  }, [store, syncSelection, reloadTarget, cursor, reload, stackSets, pendingRemoval, pager, view]);
+    if (expired) await reload(reloadTarget());
+  }, [store, syncSelection, reloadTarget, cursor, reload, stackSets, pendingRemoval, pager, view, fail]);
   loadMoreRef.current = () => {
     void loadMore();
   };
@@ -233,5 +264,13 @@ export function useWallPages({
   useLayoutEffect(() => {
     void reload(reloadTarget());
   }, [reload, reloadTarget, reloadKey]);
-  return { loadMore };
+  const retry = useCallback(() => {
+    // 有图正在移走时翻页会让开（见 loadMore），这时整面重读，重试不会点了没反应。
+    const nextPage = failure?.action === "loadMore" && cursor && !pendingRemoval.current.size;
+    setRetrying(true);
+    void (nextPage ? loadMore() : reload(reloadTarget())).finally(() => {
+      if (inflight.current === null) setRetrying(false);
+    });
+  }, [failure, cursor, loadMore, reload, reloadTarget, pendingRemoval]);
+  return { loadMore, failure, retry, retrying };
 }
