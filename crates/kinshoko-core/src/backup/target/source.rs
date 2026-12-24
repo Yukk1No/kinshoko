@@ -131,27 +131,6 @@ impl ManifestLibrary {
             .join(&self.id)
             .join(&self.database_key)
     }
-
-    /// 从 ZIP 写出数据库快照，`stored` 是目录记下的字节数，`copy` 最多写出给它的字节数。清单也
-    /// 记了大小时两者要一致，否则不开始写；内容比记下的多、或与 CRC 不符时说出是哪个图库。
-    pub(super) fn copy_database(
-        &self,
-        stored: u64,
-        copy: impl FnOnce(u64) -> std::io::Result<()>,
-    ) -> Result<(), BackupError> {
-        let result = if self.database_size.is_some_and(|size| size != stored) {
-            Err(too_large())
-        } else {
-            copy(stored)
-        };
-        result.map_err(|error| match error.kind() {
-            std::io::ErrorKind::InvalidData => RestoreProblem::LibraryMismatch {
-                name: self.name.clone(),
-            }
-            .into(),
-            _ => error.into(),
-        })
-    }
 }
 
 // 不上界面：读取失败的诊断原文，界面使用错误代码
