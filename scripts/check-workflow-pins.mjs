@@ -1,112 +1,147 @@
 // Every external `uses:` in .github/workflows and in the local actions they reach is pinned to a commit
-// SHA, and every `cargo install --git` to a --rev SHA with --locked. This reads lines, not a YAML tree:
-// a `uses:` written in a form it cannot read is reported instead of skipped.
+// SHA, and every `cargo install --git` in a `run:` to a --rev SHA with --locked.
 //
 // Usage: node scripts/check-workflow-pins.mjs
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isAlias, isMap, isScalar, isSeq, LineCounter, parseDocument } from "yaml";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SHA_RE = /^[0-9a-f]{40}$/;
-
-function stripYamlComment(value) {
-  let inSingle = false;
-  let inDouble = false;
-  for (let i = 0; i < value.length; i++) {
-    const ch = value[i];
-    if (ch === "'" && !inDouble) {
-      inSingle = !inSingle;
-    } else if (ch === '"' && !inSingle && value[i - 1] !== "\\") {
-      inDouble = !inDouble;
-    } else if (ch === "#" && !inSingle && !inDouble && (i === 0 || /\s/.test(value[i - 1]))) {
-      return value.slice(0, i).trim();
-    }
-  }
-  return value.trim();
-}
-
-function unquote(value) {
-  if ((value.startsWith('"') && value.endsWith('"')) || (value.startsWith("'") && value.endsWith("'"))) {
-    return value.slice(1, -1).trim();
-  }
-  return value;
-}
-
-function lineIndent(line) {
-  return line.match(/^\s*/)[0].length;
-}
-
-// `key: |` or `key: >-`; the first group ends at the key's own column, past any `- `.
-const BLOCK_SCALAR_RE = /^(\s*(?:-\s+)*)(["']?)[\w.-]+\2\s*:\s+([|>])(?:[+-]?\d?|\d[+-])\s*(?:#.*)?$/;
-const USES_KEY_RE = /(?:^|[\s{,])(?:(["'])uses\1\s*:|uses\s*:(?=\s|$))/;
-const USES_LINE_RE = /^\s*(?:-\s+)?uses:\s+(\S+)$/;
 
 function isImmutable(uses) {
   if (uses.startsWith("docker://")) return /@sha256:[0-9a-f]{64}$/.test(uses);
   return SHA_RE.test(uses.slice(uses.lastIndexOf("@") + 1));
 }
 
+// Comment | continued line | expression or variable | 'text' | "text" | separator | space | other.
+const SHELL_TOKEN_RE =
+  /(?<=^|[\s;&|(){}])#[^\n]*|[\\`]\r?\n|(\$\{\{[\s\S]*?\}\}|\$\{[^}]*\})|'([^']*)'|"((?:[\\`][\s\S]|[^"\\`])*)"|([\n;&|(){}])|(\s)|([\s\S])/g;
+
+/** Splits a bash or PowerShell script into commands: unquoted words, each with its offset in the script. */
+function shellCommands(script) {
+  const commands = [[]];
+  let word = null;
+  for (const match of script.matchAll(SHELL_TOKEN_RE)) {
+    const [, expression, single, double, separator, , char] = match;
+    const text = expression ?? single ?? double?.replace(/[\\`]([\s\S])/g, "$1") ?? char;
+    if (text === undefined) {
+      word = null;
+      if (separator) commands.push([]);
+    } else if (word) {
+      word.text += text;
+    } else {
+      word = { text, offset: match.index };
+      commands.at(-1).push(word);
+    }
+  }
+  return commands.filter((words) => words.length > 0);
+}
+
+const programName = (text) =>
+  text
+    .replace(/^.*[\\/]/, "")
+    .replace(/\.exe$/i, "")
+    .toLowerCase();
+const PRINTS = new Set(["echo", "printf", "write-host", "write-output"]);
+const SHELLS = new Set(["bash", "sh", "pwsh", "powershell", "cmd", "eval", "iex", "invoke-expression"]);
+
+/** Every `cargo install --git` in a script that is not pinned: where it is, and what it lacks. */
+function unpinnedGitInstalls(script) {
+  return shellCommands(script).flatMap((words) => {
+    const first = programName(words[0].text);
+    if (PRINTS.has(first)) return [];
+    if (SHELLS.has(first)) {
+      // A shell runs its quoted argument as a script of its own.
+      const scripts = words.filter(({ text }) => /\s/.test(text));
+      return scripts.flatMap(({ text, offset }) => unpinnedGitInstalls(text).map((found) => ({ ...found, offset })));
+    }
+
+    const cargo = words.findIndex(({ text }) => programName(text) === "cargo");
+    if (cargo === -1) return [];
+    const args = words.slice(cargo + 1).map(({ text }) => text);
+    if (args.includes("--")) args.length = args.indexOf("--");
+    const option = (name) => {
+      const at = args.findIndex((arg) => arg === name || arg.startsWith(`${name}=`));
+      if (at === -1) return undefined;
+      return args[at] === name ? (args[at + 1] ?? "") : args[at].slice(name.length + 1);
+    };
+    if (!args.includes("install") || option("--git") === undefined) return [];
+
+    const missing = [];
+    if (!SHA_RE.test(option("--rev") ?? "")) missing.push("--rev <40-hex-sha>");
+    if (!args.includes("--locked")) missing.push("--locked");
+    return missing.length > 0 ? [{ offset: words[cargo].offset, missing: missing.join(" and ") }] : [];
+  });
+}
+
 function scan(filePath, content) {
   const violations = [];
   const localUses = [];
-  const lines = content.split(/\r?\n/);
-
-  let block = null;
-  let joinedUntil = -1;
-
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-
-    // A block scalar holds only lines indented past its key, so the step's next key ends it.
-    if (block && line.trim() !== "" && lineIndent(line) <= block.column) block = null;
-
-    if (!block) {
-      const code = stripYamlComment(line);
-      if (USES_KEY_RE.test(code)) {
-        const value = unquote(code.match(USES_LINE_RE)?.[1] ?? "");
-        if (value === "" || /^[|>&*!]/.test(value)) {
-          violations.push(`${filePath}:${i + 1}: write 'uses: <action>@<sha>' on one line so the pin can be checked`);
-        } else if (value.startsWith("./")) {
-          localUses.push({ line: i + 1, path: value });
-        } else if (!isImmutable(value)) {
-          violations.push(
-            `${filePath}:${i + 1}: external uses '${value}' must be pinned to a 40-character commit SHA (docker:// to a sha256 digest)`,
-          );
-        }
-      }
-      const scalar = line.match(BLOCK_SCALAR_RE);
-      if (scalar) block = { column: scalar[1].length, folded: scalar[3] === ">" };
-    }
-
-    // Check `cargo install ... --git ...` commands as the shell sees them: joined across
-    // bash `\` and PowerShell backtick continuations, and across the lines of a `>` scalar.
-    if (i <= joinedUntil || /^\s*#/.test(line) || !/\bcargo\s+install\b/.test(line)) continue;
-
-    let command = line;
-    let next = i + 1;
-    for (; next < lines.length; next++) {
-      const continued = /[\\`]\s*$/.test(command);
-      const folded = block?.folded && lines[next].trim() !== "" && lineIndent(lines[next]) > block.column;
-      if (!continued && !folded) break;
-      command = `${command.replace(/[\\`]\s*$/, "")} ${lines[next].trim()}`;
-    }
-    joinedUntil = next - 1;
-
-    // Split shell command chains so flags from a subsequent command do not satisfy this one.
-    for (const segment of command.split(/&&|\|\||;|\|/)) {
-      if (!/\bcargo\s+install\b/.test(segment)) continue;
-      if (!/(?:^|\s)--git(?:=|\s|$)/.test(segment)) continue;
-
-      const missing = [];
-      if (!/(?:^|\s)--rev(?:=|\s+)[0-9a-f]{40}(?:\s|$)/.test(segment)) missing.push("--rev <40-hex-sha>");
-      if (!/(?:^|\s)--locked(?:\s|$)/.test(segment)) missing.push("--locked");
-      if (missing.length > 0) {
-        violations.push(`${filePath}:${i + 1}: 'cargo install --git' must specify ${missing.join(" and ")}`);
-      }
-    }
+  const lineCounter = new LineCounter();
+  const doc = parseDocument(content, { lineCounter });
+  const lineAt = (offset) => lineCounter.linePos(offset).line;
+  if (doc.errors.length > 0) {
+    const [{ pos, message }] = doc.errors;
+    violations.push(`${filePath}:${lineAt(pos[0])}: cannot be read as YAML: ${message.split("\n")[0]}`);
+    return { violations, localUses };
   }
 
+  const resolve = (node) => (isAlias(node) ? node.resolve(doc) : node);
+  const entries = (map) =>
+    map.items.map((pair) => ({ pair, key: resolve(pair.key)?.value, value: resolve(pair.value) }));
+
+  const checkUses = ({ pair, value }) => {
+    const line = lineAt(pair.key.range[0]);
+    const uses = isScalar(value) ? String(value.value) : "";
+    if (uses.startsWith("./")) localUses.push({ line, path: uses });
+    else if (!isImmutable(uses)) {
+      violations.push(
+        `${filePath}:${line}: external uses '${uses}' must be pinned to a 40-character commit SHA (docker:// to a sha256 digest)`,
+      );
+    }
+  };
+
+  const checkRun = ({ value }) => {
+    if (!isScalar(value) || typeof value.value !== "string") return;
+    for (const { offset, missing } of unpinnedGitInstalls(value.value)) {
+      // Folding and quoting move offsets but keep the words, so the nth "cargo" is the same one in the file.
+      const nth = value.value.slice(0, offset).split("cargo").length - 1;
+      const before = content
+        .slice(...value.range)
+        .split("cargo", nth + 1)
+        .join("cargo");
+      const line = lineAt(value.range[0] + before.length);
+      violations.push(`${filePath}:${line}: 'cargo install --git' must specify ${missing}`);
+    }
+  };
+
+  // Only a step's or a job's own `uses:` and `run:` count, wherever `steps:` sits in a workflow or action.
+  const seen = new Set();
+  const visit = (node) => {
+    if (!node || seen.has(node)) return;
+    seen.add(node);
+    if (isSeq(node)) for (const item of node.items) visit(resolve(item));
+    if (!isMap(node)) return;
+    for (const { key, value } of entries(node)) {
+      const units =
+        key === "steps" && isSeq(value)
+          ? value.items
+          : key === "jobs" && isMap(value)
+            ? value.items.map((p) => p.value)
+            : [];
+      for (const unit of new Set(units.map(resolve))) {
+        if (!isMap(unit)) continue;
+        for (const entry of entries(unit)) {
+          if (entry.key === "uses") checkUses(entry);
+          if (entry.key === "run") checkRun(entry);
+        }
+      }
+      visit(value);
+    }
+  };
+  visit(doc.contents);
   return { violations, localUses };
 }
 
