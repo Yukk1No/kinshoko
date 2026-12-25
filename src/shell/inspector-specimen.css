@@ -336,18 +336,17 @@
   margin-top: 4px;
   padding-left: 15px;
 }
-/* 矮窗：各块之间收一档，先给标签让出位置。 */
-@media (height < 780px) {
-  .inspector .selection:has(.insp-single) {
-    gap: 16px;
-  }
-  .insp-look {
-    margin-top: -12px;
-  }
-  .insp-single .k-note {
-    margin-top: -4px;
-  }
-  .inspector .insp-single .selection-note-field textarea {
-    min-height: 40px;
-  }
+/* 宽松间距放不下时各块之间收一档，先给标签让出位置。由量出的高度定（src/library/tagFold.ts），不看窗口高度：
+   按窗口高度换，内容只多出几像素时就会多出滚动条。 */
+.inspector .selection:has(.insp-fold[data-tight]) {
+  gap: 16px;
+}
+.selection:has(.insp-fold[data-tight]) .insp-look {
+  margin-top: -12px;
+}
+.selection:has(.insp-fold[data-tight]) .insp-single .k-note {
+  margin-top: -4px;
+}
+.inspector .selection:has(.insp-fold[data-tight]) .insp-single .selection-note-field textarea {
+  min-height: 40px;
 }

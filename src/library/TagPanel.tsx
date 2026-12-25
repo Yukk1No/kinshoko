@@ -366,12 +366,12 @@ export function TagPanel({
   const grouped = display.style === "grouped";
   const groups = groupByStanding(general);
   const last = groups.at(-1);
-  // 地方不够时整档收起低可信、中可信的标签；分档按画师在设置里定的界线。
+  // 地方不够时先收紧间距，再整档收起低可信、中可信的标签；分档按画师在设置里定的界线。
   const inBand = (band: string) => general.filter((entry) => chipBand(entry.origins, display) === band).length;
   const [low, mid] = single ? [inBand("low"), inBand("mid")] : [0, 0];
   const excluded = single ? (tags?.rejected.length ?? 0) : 0;
   const levels = foldLevels({ low, mid, excluded });
-  const fold = useTagFold(foldBox, levels, tags);
+  const { tight, fold } = useTagFold(foldBox, single !== null, levels, tags);
   const open = unfolded && fold > 0;
   // 有得收就一直在页面里，全部放出时藏着：量各档高度时才算得进它自己占的地方。只剩已排除的标签时不在列表里。
   const Slot = general.length > 0 ? "li" : "div";
@@ -445,7 +445,13 @@ export function TagPanel({
           />
         )}
         {tags && (
-          <div ref={foldBox} className="insp-fold" data-fold={fold} data-open={open || undefined}>
+          <div
+            ref={foldBox}
+            className="insp-fold"
+            data-tight={tight ? "" : undefined}
+            data-fold={fold}
+            data-open={open || undefined}
+          >
             {grouped && general.length > 0
               ? groups.map((group) => (
                   <div key={group.kind} className="k-tag-group">
