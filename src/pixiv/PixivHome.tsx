@@ -33,6 +33,7 @@ import { SubscriptionCanvasFrame } from "./SubscriptionCanvasFrame";
 import type { CompassPlace, SearchKind, SearchQuery } from "./compass/types";
 import type { ArtistWorkKind } from "./ArtistHeroCard";
 import { PixivNoticeAnchor } from "./PixivNoticeAnchor";
+import { ArtistCardFlight } from "./ArtistCardFlight";
 import { HeldViews } from "./HeldViews";
 import { DirectWorkViewer, directPageId } from "./DirectWorkViewer";
 import { usePixivArtistDirectory } from "./usePixivArtistDirectory";
@@ -42,6 +43,8 @@ const FEEDS: Record<"following" | "recommended", Feed> = {
   following: { kind: "following" },
   recommended: { kind: "recommended" },
 };
+/** 画师名录这一处的 key；一位画师的页在后面接上画师 ID。 */
+const INDEX_KEY = "artists:";
 const HOMES = ["following", "recommended"] as const;
 
 export type Place = CompassPlace;
@@ -147,6 +150,9 @@ function HomeCanvas({
   }
   /** 去过的新作、推荐：第一次去时才挂上，之后一直挂着。 */
   const [visited, setVisited] = useState<ReadonlySet<Home>>(() => new Set(visit ? [] : ["following"]));
+  const [indexVisited, setIndexVisited] = useState(false);
+  /** 这一处是画师卡片与名片互换过来的（ArtistCardFlight）。 */
+  const [carried, setCarried] = useState<string | null>(null);
   /** 画师页 ⋯ 里打开的“收取范围”。 */
   const [settings, setSettings] = useState<Subscription | null>(null);
   const [addingArtist, setAddingArtist] = useState(false);
@@ -346,10 +352,12 @@ function HomeCanvas({
     heroShown,
   };
 
+  const inIndex = !results && place === "artists" && !artist;
+  if (inIndex && !indexVisited) setIndexVisited(true);
   const viewKey = results
     ? `results:${results.kind}:${results.word}`
     : place === "artists"
-      ? `artists:${artist?.userId ?? ""}`
+      ? INDEX_KEY + (artist?.userId ?? "")
       : place;
   const feedProps = { safe, collecting, onArtist: viewArtist };
   const views = [
@@ -358,7 +366,9 @@ function HomeCanvas({
       keep: true,
       node: <FeedView {...feedProps} feed={FEEDS[key]} empty={empty[key]} />,
     })),
-    ...(home ? [] : [{ key: viewKey, node: placeView() }]),
+    // 名录去过也一直挂着：看完一位画师回来，停在原来翻到的地方。
+    ...(indexVisited || inIndex ? [{ key: INDEX_KEY, keep: true, node: artistsView(null) }] : []),
+    ...(home || inIndex ? [] : [{ key: viewKey, node: placeView() }]),
   ];
   function placeView() {
     if (results?.kind === "works")
@@ -376,13 +386,16 @@ function HomeCanvas({
           empty={empty.bookmarks}
         />
       );
+    return artistsView(artist);
+  }
+  function artistsView(shown: ArtistHead | null) {
     return (
       <ArtistsView
         safe={safe}
         collecting={collecting}
         directoryControl={directoryControl}
         directoryView={directoryView}
-        artist={artist}
+        artist={shown}
         artistKind={artistKind}
         onArtistKind={setArtistKind}
         onArtist={setArtist}
@@ -424,7 +437,14 @@ function HomeCanvas({
       }
     >
       {/* 新作与推荐各是一面墙，去过就一直挂着；换到别的去处时只是藏起来，回来时停在原处。 */}
-      <HeldViews views={views} current={viewKey} resetKey={safe} />
+      <HeldViews views={views} current={viewKey} resetKey={safe} carried={carried} />
+      <ArtistCardFlight
+        viewKey={viewKey}
+        indexKey={INDEX_KEY}
+        artistId={!results && place === "artists" ? (artist?.userId ?? null) : null}
+        scopeKey={safe}
+        onCarry={setCarried}
+      />
 
       <CompassDock
         ref={setCompass}

@@ -72,13 +72,21 @@ export function ArtistHeroCard({
   const menu = collapsedFollow || collapsedLibrary || collapsedSubscribe || collapsedOpen || Boolean(subscription);
   const bio = profile?.bio?.trim() ?? "";
   return (
-    <section ref={setHero} className="pw-artist-hero" data-fit={fit} aria-label={t("browse.artistHero", { name })}>
+    <section
+      ref={setHero}
+      className="pw-artist-hero"
+      data-user-id={artist.userId}
+      data-fit={fit}
+      aria-label={t("browse.artistHero", { name })}
+    >
       <div className="pw-artist-hero-main">
         {fit !== "narrow" && fit !== "tiny" && (
           <ArtistAvatar name={name} avatar={avatar} className="pw-artist-hero-avatar" />
         )}
         <div className="pw-artist-hero-meta">
-          <h2 className="k-title k-name pw-artist-hero-name">{name}</h2>
+          <h2 className="k-title k-name pw-artist-hero-name" tabIndex={-1}>
+            {name}
+          </h2>
           {fit === "wide" && bio && (
             <Tip label={bio} side="bottom" align="start">
               <p className="k-description is-body pw-artist-hero-bio" tabIndex={0}>

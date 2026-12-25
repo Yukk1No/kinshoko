@@ -284,14 +284,16 @@
 /* The one global switch for reduced motion, for rules that hardcode a duration: animations jump to their end state in one frame and
    transitions apply at once. `.k-spinner` is the exception: a spinner is the only sign of progress, so it keeps its own slower rotation.
    The tagging pieces are exceptions too: their own reduced-motion rule removes the animation outright, and `!important` rules in
-   the tokens layer would otherwise beat that feature-layer rule. The two pages of a page swap keep a short fade (`--t-calm`, page-swap.css). */
+   the tokens layer would otherwise beat that feature-layer rule. The two pages of a page swap keep a short fade (`--t-calm`, page-swap.css), and so
+   does the artist list when a card becomes the artist page (pixiv.css). */
 @media (prefers-reduced-motion: reduce) {
   *:where(
     :not(
       .k-spinner,
       .k-tagging-track,
       .k-tagging-arc,
-      .app-workspace:is([data-swap], [data-swap-under]) > .app-body > *
+      .app-workspace:is([data-swap], [data-swap-under]) > .app-body > *,
+      .pw-view[data-carried]
     )
   ),
   *:where(:not(.k-spinner, .k-tagging-track, .k-tagging-arc))::before,
