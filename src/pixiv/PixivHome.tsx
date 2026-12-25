@@ -35,6 +35,7 @@ import type { ArtistWorkKind } from "./ArtistHeroCard";
 import { PixivNoticeAnchor } from "./PixivNoticeAnchor";
 import { ArtistCardFlight } from "./ArtistCardFlight";
 import { HeldViews } from "./HeldViews";
+import { SearchFlight, type SearchFlightHandle } from "./SearchFlight";
 import { DirectWorkViewer, directPageId } from "./DirectWorkViewer";
 import { usePixivArtistDirectory } from "./usePixivArtistDirectory";
 
@@ -184,6 +185,7 @@ function HomeCanvas({
     if (directHidden) setDirectWork(null);
   }, [directHidden]);
 
+  const searchFlight = useRef<SearchFlightHandle>(null);
   /** 每次收起搜索或再按一次回车加一：之前发出的“按 ID 找画师 / 作品”回来也不再用。 */
   const lookup = useRef(0);
   const closeEditor = useCallback(() => {
@@ -267,6 +269,7 @@ function HomeCanvas({
     if ("word" in query) {
       // 只记关键词：链接和数字 ID 走上面两支，只打开一件作品或一位画师，不记。
       rememberSearch(query);
+      searchFlight.current?.submit();
       setResults({ word: query.word, kind: query.kind });
       setSearching(false);
     }
@@ -415,12 +418,21 @@ function HomeCanvas({
           <div
             className="pw-top-island pw-result-capsule"
             role="group"
+            tabIndex={-1}
             aria-label={t("browse.searchResult", { word: results.word })}
           >
             <button type="button" className="pw-top-btn pw-result-word" onClick={() => setSearching(true)}>
               <span className="pw-top-text">{t("browse.searchResult", { word: results.word })}</span>
             </button>
-            <button type="button" className="k-icon-btn" aria-label={t("browse.closeSearch")} onClick={clearResults}>
+            <button
+              type="button"
+              className="k-icon-btn"
+              aria-label={t("browse.closeSearch")}
+              onClick={(e) => {
+                searchFlight.current?.close(e.detail === 0);
+                clearResults();
+              }}
+            >
               <XSmall size={16} strokeWidth={1.75} trigger="parent" />
             </button>
           </div>
@@ -469,6 +481,8 @@ function HomeCanvas({
           onClose: closeEditor,
         }}
       />
+
+      <SearchFlight ref={searchFlight} word={results?.word ?? null} />
 
       <DirectWorkViewer
         viewed={directHidden ? null : directWork}
