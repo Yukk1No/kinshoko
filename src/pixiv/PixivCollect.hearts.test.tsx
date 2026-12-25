@@ -102,7 +102,9 @@ describe("详情面板的按钮层级", () => {
     expect(heart.textContent).toBe("");
     expect(heart.querySelector("svg")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "收进图库" }).textContent).toBe("");
-    expect(within(panel).getByRole("button", { name: "在 pixiv 收藏并收图" }).querySelectorAll("svg")).toHaveLength(2);
+    const both = within(panel).getByRole("button", { name: "在 pixiv 收藏并收图" });
+    expect(both.querySelectorAll("svg")).toHaveLength(0);
+    expect(both.textContent).toBe("收藏 + 收图");
     const open = within(panel).getByRole("link", { name: "在 pixiv 打开" });
     expect(open.className).toBe("k-icon-btn");
     expect(open.textContent).toBe("");
