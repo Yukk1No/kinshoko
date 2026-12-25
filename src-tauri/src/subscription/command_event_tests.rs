@@ -106,6 +106,52 @@ fn fixture_with_expiry(expired: bool) -> Fixture {
     }
 }
 
+#[test]
+fn restoring_disabled_subscriptions_closes_the_pending_login_window() {
+    use kinshoko_core::AppSettings;
+    use kinshoko_core::application_settings_backup::ApplicationSettingsBackup;
+    use kinshoko_core::tag_catalog::TagCatalog;
+    use tauri::{RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+    let f = fixture();
+    let mut settings = AppSettings::open(f._dir.path()).unwrap();
+    let mut catalog = TagCatalog::open(f._dir.path()).unwrap();
+    settings.set_subscriptions(false).unwrap();
+    let bytes = ApplicationSettingsBackup::export_bytes(&settings, &catalog).unwrap();
+    let fingerprint = ApplicationSettingsBackup::inspect(&bytes).unwrap().fingerprint;
+    settings.set_subscriptions(true).unwrap();
+
+    let (closed, events) = mpsc::channel();
+    f.app.run(move |app, event| match event {
+        RunEvent::Ready => {
+            let state = require(app).unwrap();
+            *lock(&state.login) = Some(Arc::new(LoginRequest::new()));
+            let window = WebviewWindowBuilder::new(app, LOGIN_WINDOW, WebviewUrl::default())
+                .build()
+                .unwrap();
+            ApplicationSettingsBackup::restore_checked(
+                &mut settings,
+                &mut catalog,
+                &bytes,
+                &fingerprint,
+            )
+            .unwrap();
+            synchronize_enabled(app, settings.subscriptions());
+            assert!(!state.account.enabled());
+            assert!(lock(&state.login).is_none());
+            // MockRuntime processes close before this fallback destroy, which emits no CloseRequested.
+            window.destroy().unwrap();
+        }
+        RunEvent::WindowEvent {
+            label,
+            event: WindowEvent::CloseRequested { .. },
+            ..
+        } => closed.send(label).unwrap(),
+        _ => {}
+    });
+    assert_eq!(events.try_iter().collect::<Vec<_>>(), [LOGIN_WINDOW]);
+}
+
 /// 换号清理没删完留下 `keep:1`，退出登录时又写不下记号：退出不能先生效。
 /// 故障解除后重新退出，记号里的严格清理意图才允许继续。
 #[test]
