@@ -35,6 +35,11 @@
   animation: wall-in var(--t-slow) var(--ease) both;
 }
 
+/* 从订阅页回来（usePageSwap）时整页重新显示，入场动画会再播一遍：墙没换，直接到位。只改时长，换完页不会重播。 */
+.app-workspace[data-swap-under] .wall-canvas {
+  animation-duration: 0s;
+}
+
 /* 第一次浏览就失败：整块的原因与重试在整面墙里居中。 */
 
 .wall:has(> .k-retry) {

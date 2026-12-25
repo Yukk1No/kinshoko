@@ -18,6 +18,7 @@ export function ViewerLayer<T extends Openable>({
   locate,
   isSealed = never,
   instant = false,
+  appear = false,
   scopeKey,
   children,
 }: {
@@ -26,12 +27,14 @@ export function ViewerLayer<T extends Openable>({
   isSealed?: (item: T) => boolean;
   /** 要立刻看到页面（页面藏起、捕获请求……）：不播过渡，还在播的直接到终态。 */
   instant?: boolean;
+  /** 挂上时就开着的这一项也播开合（带着一件作品换到这一页来）；不给时直接显示。 */
+  appear?: boolean;
   /** 一变就收掉还留着的过渡（换了浏览范围、去处，宿主撤销了这次查看）。 */
   scopeKey?: unknown;
   children: (item: T) => ReactNode;
 }) {
   const frame = useRef<HTMLDivElement>(null);
-  const flight = useViewerFlight({ viewing: opened, isSealed, locate, frame, instant, scopeKey });
+  const flight = useViewerFlight({ viewing: opened, isSealed, locate, frame, instant, appear, scopeKey });
   const { attr, hideImage, onPlaced, back, stop } = flight;
   const transition = useMemo(
     () => ({ attr, hideImage, onPlaced, back, stop }),

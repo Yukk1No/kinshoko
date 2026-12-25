@@ -73,6 +73,7 @@ export function useViewerFlight<T extends Openable>({
   locate,
   frame,
   instant,
+  appear = false,
   scopeKey,
 }: {
   viewing: T | null;
@@ -82,6 +83,8 @@ export function useViewerFlight<T extends Openable>({
   /** 飞行元素所在的层（铺满查看器所在的区域）：飞行元素按它的左上角排版。 */
   frame: RefObject<HTMLElement | null>;
   instant: boolean;
+  /** 挂上时就开着的这一项也从格子飞出；不给时直接显示。 */
+  appear?: boolean;
   /** 一变就收掉还留着的过渡：画师换了浏览范围、去处，或宿主撤销了这次查看。 */
   scopeKey: unknown;
 }) {
@@ -97,7 +100,7 @@ export function useViewerFlight<T extends Openable>({
   // 每张图单独接收位置。换图未提交时上一张仍能飞回，尺寸相同的新图也会重新上报。
   const [placed, setPlaced] = useState(createRef<ViewerPlaced>);
   const [session, setSession] = useState(0);
-  const [prevId, setPrevId] = useState<string | null>(viewing?.id ?? null);
+  const [prevId, setPrevId] = useState<string | null>(appear ? null : (viewing?.id ?? null));
   const [stage, setStage] = useState<Stage<T>>(null);
   const [prevScope, setPrevScope] = useState(scopeKey);
   /** 这次打开的查看器没能显示：原图不会读完，飞过来的那张没有东西可换，不再飞。 */

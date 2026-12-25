@@ -237,6 +237,47 @@ it("“pixiv 作品”在订阅页打开这件作品；关掉它就回到原图�
   expect(screen.getByRole("button", { name: "取消 pixiv 收藏" }).getAttribute("aria-pressed")).toBe("true");
 });
 
+it.each([
+  ["一页", 1],
+  ["多页", 3],
+])("“pixiv 作品”从图片墙那一格飞出，关掉飞回那一格；%s的作品", async (_, pageCount) => {
+  const at = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.dataset.wallItem === undefined ? new DOMRect(0, 0, 1000, 800) : new DOMRect(10, 20, 100, 140);
+  });
+  document.documentElement.style.setProperty("--t-slow", "260ms");
+  document.documentElement.style.setProperty("--t-fast", "120ms");
+  document.documentElement.style.setProperty("--t", "200ms");
+  try {
+    const fake = start();
+    fake.on("subscription_work", work("42", { pageCount }));
+    fake.on("subscription_collected", []);
+    await select(target.id);
+    fireEvent.click(await screen.findByRole("button", { name: "在订阅页查看这件作品" }));
+    const viewer = await screen.findByRole("region", { name: "原图查看器" });
+    const flier = () => document.querySelector<HTMLElement>(".viewer-flier");
+    const column = document.querySelector<HTMLElement>(".app-column")!;
+    expect(column.dataset.swapOver).toBe("true");
+    if (pageCount > 1) {
+      expect(viewer.dataset.flight).toBe("fade-in");
+      return;
+    }
+    expect(viewer.dataset.flight).toBe("fly-in");
+    expect(flier()!.style.left).toBe("10px");
+    expect(tile(target.id).closest<HTMLElement>("[data-wall-item]")!.dataset.flying).toBe("");
+    await waitFor(() => expect(viewer.dataset.flight).toBeUndefined());
+    await waitFor(() => expect(column.dataset.swapOver).toBeUndefined());
+    fireEvent.keyDown(viewer, { key: "Escape" });
+    expect(viewer.dataset.flight).toBe("land");
+    expect(flier()).not.toBeNull();
+    expect(column.dataset.swapOver).toBe("true");
+    await waitFor(() => expect(flier()).toBeNull());
+    expect(tile(target.id).closest<HTMLElement>("[data-wall-item]")!.dataset.flying).toBeUndefined();
+  } finally {
+    at.mockRestore();
+    for (const name of ["--t-slow", "--t-fast", "--t"]) document.documentElement.style.removeProperty(name);
+  }
+});
+
 it.each(["account", "section", "search"])("等待时切换 %s 丢弃旧结果", async (change) => {
   const fake = start();
   let finish!: (artist: Artist) => void;

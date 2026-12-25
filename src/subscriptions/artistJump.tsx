@@ -7,6 +7,7 @@ import type { WorkspaceSource } from "../bindings/WorkspaceSource";
 import type { Section } from "../shell/Rail";
 import { imageDetailKey, imageDetailMirror } from "../state/library";
 import { useToast } from "../ui/Toast";
+import type { TileAnchor } from "../viewer/tileAnchor";
 import { BookmarkMemory, useBookmarkMemory } from "./bookmarkMemory";
 
 export type ImageKey = { libraryId: string; imageId: string; expectedWorkId: string };
@@ -19,6 +20,8 @@ type Origin = Pick<From, "cardId" | "viewerId"> & {
   viewKey: string;
   current: () => boolean;
   sources?: WorkspaceSource[];
+  /** 这张图在图片墙上的格子；不在视口里、被查看器盖着时为 null。 */
+  tile?: () => TileAnchor | null;
 };
 type FocusTargets = {
   origin: Origin | null;
@@ -37,7 +40,9 @@ export function useArtistReturnTarget(origin: Origin | null) {
   }, [targets, origin]);
 }
 export const ArtistOrigin = createContext<Origin | null>(null);
-export const ArtistVisit = createContext<(Visit & { back: () => void }) | null>(null);
+/** `tile`：来时那张图此刻在图片墙上的格子，作品的查看器从它飞出、飞回。 */
+type Visiting = Visit & { back: (over?: boolean) => void; tile: () => TileAnchor | null };
+export const ArtistVisit = createContext<Visiting | null>(null);
 export const useArtistVisit = () => useContext(ArtistVisit);
 type EntryValue = {
   /** 设置里打开了订阅。 */
@@ -67,6 +72,7 @@ export function ArtistJump({
   entering = false,
   leaving = false,
   onOpenSettings,
+  onArriveOver,
   children,
 }: {
   section: Section;
@@ -78,6 +84,8 @@ export function ArtistJump({
   /** 正在换到订阅页，图库页还看得见。 */
   entering?: boolean;
   leaving?: boolean;
+  /** 接下来这次换页由作品的图片飞行说明去向，两页不翻（usePageSwap）。 */
+  onArriveOver?: () => void;
   children: ReactNode;
 }) {
   const toast = useToast();
@@ -99,8 +107,9 @@ export function ArtistJump({
     if (visit && (!active || visit.ownerUserId !== accountId)) setVisit(null);
   }, [visit, active, accountId, leaving]);
   const displayed = leaving ? departing.current : active && visit?.ownerUserId === accountId ? visit : null;
-  const back = () => {
+  const back = (over = false) => {
     if (!active || !displayed) return;
+    if (over) onArriveOver?.();
     targets.moved = false;
     setRestore(displayed.from);
     navigate("browse");
@@ -137,6 +146,7 @@ export function ArtistJump({
           login: () => navigate("subscriptions"),
           settings: onOpenSettings,
           open: (artist, from, work) => {
+            if (work) onArriveOver?.();
             setVisit({ visitId: ++serial.current, ownerUserId, artist, work, from });
             navigate("subscriptions");
           },
@@ -147,7 +157,7 @@ export function ArtistJump({
   if (!active) lastEntry.current = entry;
   const shownEntry = entry ?? (active && entering && lastEntry.current ? { ...lastEntry.current, away: true } : null);
   return (
-    <ArtistVisit value={displayed && { ...displayed, back }}>
+    <ArtistVisit value={displayed && { ...displayed, back, tile: () => tileOf(displayed.from, targets.origin) }}>
       <Entry value={shownEntry}>
         <BookmarkMemory value={memory}>
           <Targets value={targets}>{children}</Targets>
@@ -155,6 +165,11 @@ export function ArtistJump({
       </Entry>
     </ArtistVisit>
   );
+}
+
+/** 图片页的选择还停在来时那张图上，才有起落的格子。 */
+function tileOf(from: From, origin: Origin | null) {
+  return origin && origin.cardId === from.cardId ? (origin.tile?.() ?? null) : null;
 }
 
 export function sameSource(from: ImageKey, source: WorkspaceSource) {
