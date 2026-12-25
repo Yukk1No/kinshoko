@@ -27,8 +27,8 @@ export type FinishedImport = {
 export type Props = {
   enabled: boolean;
   previewContextKey?: string;
-  /** 拖入窗口不开始导入（回收站范围）：悬停不提示，松开后只发一条通知。 */
-  dropBlocked?: boolean;
+  /** 回收站内不能发起新导入，已有任务的回执和重试照常（ADR-0016）。 */
+  inTrash?: boolean;
   libraryId: string;
   libraryName: string;
   destination?: SaveDestination | null;

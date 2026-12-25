@@ -78,38 +78,23 @@ export function ImportMenu({
   const active = running !== null;
   const library = context.providers.find((provider) => provider.registration.library.id === destination?.libraryId)
     ?.registration.library;
-  const via = (action: "files" | "folder") => () => {
+  // 菜单、图片墙和快捷键共用导入栏的入口，由它在路径返回和预检期间复核能否发起新导入。
+  const via = (action: "files" | "folder" | "eagle" | "sharePackage") => () => {
     actions.current?.[action]();
   };
-  const eagle = () => {
-    actions.current?.eagle();
-  };
-  const sharePackage = () => {
-    actions.current?.sharePackage();
-  };
-  // 图片墙空白处右键的“导入 ▸”、Ctrl O 与这里的导入按钮走同一入口；按钮不可用（导入进行中）时也不开始。
-  // 回收站里不能发起新的导入（ADR-0016）；任务回执、重试和重新导入不经过这里，照常可用。
   const inTrash = isTrashScope(p.scope);
-  const blocked = busy.busy || active || inTrash;
+  const canStart = p.enabled && !inTrash;
   const clipboard = async () => {
-    if (inTrash) return;
-    if (blocked) throw { code: "message", message: t("busyClipboard") };
+    if (!canStart) return;
+    if (busy.busy || active) throw { code: "message", message: t("busyClipboard") };
     const path = await stageClipboardImport();
     actions.current?.paths([path]);
   };
   useImperativeHandle(control, () => ({
-    files: () => {
-      if (!blocked) via("files")();
-    },
-    folder: () => {
-      if (!blocked) via("folder")();
-    },
-    eagle: () => {
-      if (!blocked) eagle();
-    },
-    sharePackage: () => {
-      if (!blocked) sharePackage();
-    },
+    files: via("files"),
+    folder: via("folder"),
+    eagle: via("eagle"),
+    sharePackage: via("sharePackage"),
     clipboard,
   }));
   const warnings = task?.warnings.map(describeCommandError);
@@ -156,18 +141,18 @@ export function ImportMenu({
       <ImportButton
         busy={busy.busy || active}
         eagleBusy={busy.eagle}
-        canStart={!inTrash}
+        canStart={canStart}
         onFiles={via("files")}
         onFolder={via("folder")}
-        onEagle={eagle}
-        onSharePackage={sharePackage}
+        onEagle={via("eagle")}
+        onSharePackage={via("sharePackage")}
         onShowTasks={tasks.length > 0 || active || finished ? () => actions.current?.showTasks() : undefined}
       />
       <ImportBar
         {...p}
         actionsRef={actions}
         onBusyChange={onBusyChange}
-        dropBlocked={inTrash}
+        inTrash={inTrash}
         previewContextKey={context.providers.map((provider) => provider.registration.library.id).join("/")}
         libraryId={destination?.libraryId ?? ""}
         libraryName={library?.name ?? t("noLibraryChosen")}
