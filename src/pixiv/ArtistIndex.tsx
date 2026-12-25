@@ -65,6 +65,16 @@ function useVirtualDirectory(count: number, mode: "grid" | "list", density: numb
     rowHeight = cardHeight + GRID_GAP;
   }
   const rows = Math.ceil(count / columns);
+  // 换排法（卡片 / 列表）时不动画，只让原来最上面那位画师仍在最上面。
+  const drawn = useRef({ mode, columns, rowHeight });
+  useLayoutEffect(() => {
+    const before = drawn.current;
+    drawn.current = { mode, columns, rowHeight };
+    if (!element || before.mode === mode) return;
+    const top = Math.round(element.scrollTop / before.rowHeight) * before.columns;
+    element.scrollTop = Math.floor(top / columns) * rowHeight;
+    setBox((prev) => ({ ...prev, scrollTop: element.scrollTop }));
+  }, [element, mode, columns, rowHeight]);
   const visibleTop = Math.max(0, box.scrollTop - box.top);
   const first = Math.max(0, Math.floor(visibleTop / rowHeight) - OVERSCAN);
   const last = Math.min(rows - 1, Math.ceil((visibleTop + box.height) / rowHeight) + OVERSCAN);
