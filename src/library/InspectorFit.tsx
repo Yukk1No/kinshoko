@@ -5,8 +5,9 @@ import { type TagFold, useTagFold } from "./tagFold";
 const NO_FOLD: readonly TagFold[] = [0];
 
 /**
- * 选中几张、全选与图集的标签区：间距和单图用同一次测量决定（`useTagFold`），放得下用宽松间距，放不下先收紧，再放不下才滚。
- * `content` 变了就重量一次。
+ * 选中几张、全选与图集的标签区，以及订阅作品的整块内容：间距和单图用同一次测量决定（`useTagFold`），
+ * 放得下用宽松间距，放不下先收紧，再放不下才滚。
+ * `content` 变了就重量一次：会让内容变高变矮的都要算进去。
  */
 export function InspectorFit({ content, children }: { content: unknown; children?: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);

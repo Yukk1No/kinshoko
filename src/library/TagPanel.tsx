@@ -412,7 +412,7 @@ export function TagPanel({
       )}
       {children}
       {/* aria-busy：这张图的标签还没读到，或还留着上一张的（src/perf/inspector.ts 靠它判断面板显示完了）。 */}
-      <InspectorTags busy={single !== null && (tags === null || stale)} quietTitle>
+      <InspectorTags busy={single !== null && (tags === null || stale)}>
         {single === null && (
           <InspectorFit content={tallies}>
             {tallies && (

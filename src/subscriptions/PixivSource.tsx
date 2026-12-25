@@ -1,4 +1,3 @@
-import { ChevronRight, ExternalLink, Heart } from "kubai-icons-react/line";
 import { type ContextType, useContext, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -7,7 +6,6 @@ import { CommandFailure, isErrorCode } from "../ipc/commandError";
 import { subscriptionResolveImageArtist, subscriptionWork } from "../ipc/pixivBrowse";
 import { BookmarkConfirm } from "../pixiv/BookmarkConfirm";
 import { useFeedback } from "../pixiv/useFeedback";
-import { Tip } from "../ui/Tip";
 import {
   ArtistOrigin,
   Entry,
@@ -19,6 +17,7 @@ import {
   Targets,
 } from "./artistJump";
 import { BookmarkMemory } from "./bookmarkMemory";
+import { BookmarkHeart, OutsideLink, SourceLink } from "./SourceParts";
 
 type Asked = JumpKind | "heart";
 /** 点下去之后的说明；`retry` 是能重试的那几种。 */
@@ -26,32 +25,6 @@ type Problem =
   | { kind: "disabled" | "required" | "expired" }
   | { kind: "unavailable"; asked: Asked }
   | { kind: "retry"; asked: Asked; text: string };
-
-/** 在系统浏览器里打开。别的网站写域名，pixiv 的只有图标：前面已经写了“pixiv 作品”。 */
-export function OutsideLink({ url, name }: { url: string; name?: string }) {
-  const { t } = useTranslation("inspector");
-  return (
-    <Tip label={name ? url : t("links.outside")} align={name ? "start" : "end"}>
-      <a
-        className={name ? "insp-link" : "k-icon-btn is-sm"}
-        href={url}
-        target="_blank"
-        rel="noreferrer"
-        aria-label={name ? undefined : t("links.outside")}
-        data-kubai-trigger
-      >
-        {name ? (
-          <>
-            <span>{name}</span>
-            <ExternalLink size={12} aria-hidden="true" trigger="parent" strokeWidth={2} />
-          </>
-        ) : (
-          <ExternalLink size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
-        )}
-      </a>
-    </Tip>
-  );
-}
 
 /**
  * pixiv 图的来源行：在订阅页看这件作品、看这位画师，行尾是 pixiv 收藏与浏览器。选中、悬停、聚焦都不联网，
@@ -179,25 +152,20 @@ function Actions({
   };
   const again = { artist: openArtist, work: openWork, heart };
 
-  const jump = (via: JumpKind, label: string, run: () => void, tip?: string) => (
-    <Tip label={tip}>
-      <button
-        type="button"
-        className="insp-link"
-        ref={(node) => {
-          if (targets) targets.buttons[via] = node;
-        }}
-        data-jump-from={sourceKey(from)}
-        aria-label={tip}
-        aria-busy={busy === via}
-        disabled={busy === via}
-        onClick={run}
-        data-kubai-trigger
-      >
-        {label}
-        <ChevronRight size={11} aria-hidden="true" trigger="parent" strokeWidth={2} />
-      </button>
-    </Tip>
+  const jump = (via: JumpKind, label: string, run: () => void, tip: string) => (
+    <SourceLink
+      ref={(node) => {
+        if (targets) targets.buttons[via] = node;
+      }}
+      tip={tip}
+      data-jump-from={sourceKey(from)}
+      aria-label={tip}
+      aria-busy={busy === via}
+      disabled={busy === via}
+      onClick={run}
+    >
+      {label}
+    </SourceLink>
   );
   const like = t(liked ? "subscriptions:browse.unbookmark" : "subscriptions:browse.bookmark");
   return (
@@ -205,21 +173,7 @@ function Actions({
       {jump("work", t("links.work"), () => void openWork(), t("links.workTip"))}
       {enabled && jump("artist", t("artistJump.label"), () => void openArtist(), t("artistJump.tip"))}
       <span className="insp-source-acts">
-        {enabled && (
-          <Tip label={like}>
-            <button
-              type="button"
-              className={liked ? "k-icon-btn is-sm insp-like pw-heart-filled" : "k-icon-btn is-sm insp-like"}
-              aria-label={like}
-              aria-pressed={liked}
-              aria-busy={busy === "heart" || writing}
-              onClick={heart}
-              data-kubai-trigger
-            >
-              <Heart size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
-            </button>
-          </Tip>
-        )}
+        {enabled && <BookmarkHeart on={liked} label={like} aria-busy={busy === "heart" || writing} onClick={heart} />}
         <OutsideLink url={url} />
       </span>
       {problem && (

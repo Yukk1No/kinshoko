@@ -71,7 +71,7 @@ describe("已收账本", () => {
     await destinationReady();
     const panel = await inspectWork("作品3，画师");
     const add = within(panel).getByRole("button", { name: "补收其余 1 页" });
-    expect(within(add).getByText("已收 1 / 2 页")).toBeTruthy();
+    expect(within(panel).getByText("已收 1 / 2 页")).toBeTruthy();
     expect(within(panel).getByText("「草稿库」")).toBeTruthy();
     fireEvent.click(add);
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));

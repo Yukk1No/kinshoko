@@ -3,14 +3,14 @@
 .inspector .selection {
   container: insp-selection / inline-size;
 }
-/* 有空余时撑到纸底，文件信息落在最下面。 */
+/* 有空余时撑到纸底，文件信息落在最下面。同类对象详情通过 .is-specimen 默认继承整套节奏。 */
 .insp-body > .workspace-sources:has(.insp-single),
 .insp-body .workspace-source-editor:has(.insp-single),
-.inspector .selection:has(.insp-single, .insp-fold) {
+.inspector .selection:is(.is-specimen, :has(.insp-single, .insp-fold)) {
   flex: 1 0 auto;
 }
-/* .insp-fold 是量高度的标签区：图集、选中几张和全选也有它，间距同单图。 */
-.inspector .selection:has(.insp-single, .insp-fold) {
+/* 同类对象详情默认宽松 24 px 间距；空间不足时由 .insp-fold[data-tight] 收紧到 16 px。 */
+.inspector .selection:is(.is-specimen, :has(.insp-single, .insp-fold)) {
   gap: 24px;
 }
 /* 名字：作者是标题，行尾两个 28 px 图标按钮；角色、作品在下一行。 */
@@ -202,7 +202,7 @@
 .insp-more[aria-expanded="true"] svg {
   rotate: 180deg;
 }
-/* 事实托盘：浅暖沙，没有描边和投影；选中几张时的文件夹与分级也放在里面。 */
+/* 事实托盘：浅暖沙，没有描边和投影；图库单图、选中几张与订阅事实信息共用这一套内边距与行高。 */
 .insp-facts.is-tray {
   align-items: baseline;
   gap: 8px 12px;
@@ -227,6 +227,7 @@
   background: none;
   color: var(--ink);
   font: inherit;
+  text-align: start;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
@@ -249,6 +250,8 @@
 /* 24 高的图标按钮放在 20 高的行里，不把这一行撑高。 */
 .insp-source-acts {
   display: flex;
+  align-items: center;
+  flex: none;
   margin: -2px -5px -2px auto;
 }
 .insp-like[aria-pressed="true"] {
@@ -299,6 +302,12 @@
   }
 }
 @container insp-selection (width < 190px) {
+  .insp-size:has(> .insp-dims) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    height: auto;
+    min-height: var(--h-xs);
+  }
   .insp-facts.is-tray {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 2px;

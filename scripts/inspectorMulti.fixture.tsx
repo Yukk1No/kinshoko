@@ -1,4 +1,5 @@
 // 详情面板选中一张、一摞图集、几张和全选时的排版夹具：真实的 WorkspaceInspector，数据是合成的。
+// 订阅页的各种情形在 inspectorPixiv.panels.tsx。
 // 每种情形一块面板；高度由测试在页面里改（scripts/inspectorMulti.rendered.test.mjs）。
 import "../src/test/i18nBundles";
 import { type ComponentProps, useState } from "react";
@@ -8,16 +9,14 @@ import type { ImageDetail } from "../src/bindings/ImageDetail";
 import type { TagLabel } from "../src/bindings/TagLabel";
 import type { TagNamespace } from "../src/bindings/TagNamespace";
 import { i18n } from "../src/i18n/instance";
-import { work } from "../src/pixiv/PixivHome.fixtures";
-import { WorkDetails } from "../src/pixiv/PixivInspectorDetails";
-import type { Collecting } from "../src/pixiv/useCollect";
-import { InspectorFrame } from "../src/shell/InspectorFrame";
+import { Entry } from "../src/subscriptions/artistJump";
 import { fakeBackend } from "../src/test/backend";
 import { TipProvider } from "../src/ui/Tip";
 import { ToastProvider } from "../src/ui/Toast";
 import { FrozenContext } from "../src/workspace/frozenConsumers";
 import type { FrozenSelection } from "../src/workspace/frozenSelection";
 import { WorkspaceInspector } from "../src/workspace/WorkspaceInspector";
+import { PixivPanels } from "./inspectorPixiv.panels";
 
 const WIDTH = Number(new URLSearchParams(location.search).get("width") ?? 320);
 const LIBRARY = "L";
@@ -63,6 +62,23 @@ const general = (count: number) => [
     return label(`g${i}`, "general", GENERAL[i % GENERAL.length] + (round || ""));
   }),
 ];
+const SAME_TAGS = [
+  "オリジナル",
+  "女の子",
+  "創作",
+  "猫耳",
+  "制服",
+  "夕焼け",
+  "背景",
+  "海辺で手を振る長い髪の女の子と灯台",
+];
+const sameTag = (id: string, namespace: TagNamespace, name: string): TagLabel => ({
+  id,
+  namespace,
+  name,
+  untranslated: false,
+  hasExternal: true,
+});
 const COMMON: Record<string, TagLabel[]> = {
   short: [...general(4), ...PRIMARY],
   long: [...general(27), ...PRIMARY],
@@ -70,32 +86,61 @@ const COMMON: Record<string, TagLabel[]> = {
   plain: general(12),
   named: PRIMARY,
   empty: [],
+  // 与订阅页 pixiv-one / pixiv-short 同一合成作品（同画师、同尺寸、同标签），供同作品三列对照。
+  sameone: [sameTag("s-artist", "artist", "画师もち"), sameTag("s-skeb", "general", "skeb")],
+  sameshort: [
+    sameTag("s-artist2", "artist", "画师甲"),
+    ...SAME_TAGS.map((name, i) => sameTag(`st-${i}`, "general", name)),
+  ],
 };
 
 /** 面板的名字是“情形-内容”，例如 set-long。 */
 const PANELS = [
   "single-long",
-  ...Object.keys(COMMON).map((content) => `set-${content}`),
-  ...Object.keys(COMMON).map((content) => `many-${content}`),
+  "single-plain",
+  "single-sameone",
+  "single-sameshort",
+  ...Object.keys(COMMON)
+    .filter((content) => !content.startsWith("same"))
+    .map((content) => `set-${content}`),
+  ...Object.keys(COMMON)
+    .filter((content) => !content.startsWith("same"))
+    .map((content) => `many-${content}`),
   "all-short",
 ];
 const contentOf = (id: string) => COMMON[id.split("-")[1]];
 
 const detailOf = (id: string): ImageDetail => ({
   id,
-  originalName: "12345678_p0_master1200.png",
+  originalName: id.includes("sameone")
+    ? "skeb_p0_master1200.png"
+    : id.includes("sameshort")
+      ? "雨上がりの帰り道_p0.png"
+      : "12345678_p0_master1200.png",
   width: 2480,
   height: 3508,
   folders: [{ id: "F1", name: "插画参考" }],
   note: { manual: null, sources: [] },
   deletedAt: null,
   collectedAt: Date.UTC(2026, 11, 20, 4),
-  sourceLinks: ["https://example.com/a"],
+  sourceLinks: ["https://www.pixiv.net/artworks/42"],
   versions: { previous: null, newer: [] },
   taggingFailure: null,
   rating: { imageId: id, suggested: "general", manual: null, effective: "general" },
-  pixivWorkId: null,
+  // 同一件作品的两块带着 pixiv 来源，来源一行与订阅页逐项对照。
+  pixivWorkId: id.startsWith("single-same") ? "42" : null,
 });
+/** 登录着 pixiv 的图库页：来源一行写“pixiv 作品”“画师页”，行尾是心形与浏览器。 */
+const entry = {
+  enabled: true,
+  ownerUserId: "1",
+  expired: false,
+  safeMode: false,
+  generation: 0,
+  login: () => {},
+  settings: () => {},
+  open: () => {},
+};
 
 const calls = fakeBackend.typed({
   safe_mode: false,
@@ -132,17 +177,18 @@ const calls = fakeBackend.typed({
 });
 (window as unknown as { calls: typeof calls }).calls = calls;
 
-// 缩略图换成一块颜色，不去请求应用自己的协议；图的地址接在 # 后面。
+// 缩略图换成含五种真实绘画主色的 SVG，不请求应用协议；图库单图的一笔色卡也能真实取色加载。
 const SWATCH = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160"><rect width="120" height="160" fill="#a9b8c9"/><circle cx="60" cy="62" r="34" fill="#efe3d3"/></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160">' +
+    '<rect width="120" height="160" fill="#2e4a44"/>' +
+    '<rect y="0" width="52" height="160" fill="#527a68"/>' +
+    '<rect x="52" y="0" width="34" height="160" fill="#c98862"/>' +
+    '<rect x="86" y="0" width="20" height="160" fill="#d9c6a5"/>' +
+    '<rect x="106" y="0" width="14" height="160" fill="#8f4a5c"/>' +
+    "</svg>",
 )}#`;
 const internals = (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: () => string } }).__TAURI_INTERNALS__;
 internals.convertFileSrc = () => SWATCH;
-
-// 色卡要读像素、开后台线程，和这里量的无关：离屏的图不加载，色卡就不出现。
-window.Image = function OffscreenImage() {
-  return document.createElement("i");
-} as unknown as typeof Image;
 
 const noop = () => {};
 const drag = { width: WIDTH, resizing: false, preview: noop };
@@ -151,11 +197,34 @@ function inspectorOf(panel: string): ComponentProps<typeof WorkspaceInspector>["
   const kind = panel.split("-")[0];
   const ids = kind === "many" ? [0, 1, 2, 3, 4, 5, 6].map((i) => `${panel}-${i}`) : [panel];
   const frozen = kind === "all" ? { count: 1240, revision: "r1", soleLibrary: LIBRARY } : undefined;
+  const selectedCards =
+    kind === "single"
+      ? [
+          {
+            id: panel,
+            libraryId: LIBRARY,
+            imageId: panel,
+            width: 2480,
+            height: 3508,
+            adult: false,
+            sources: [
+              {
+                libraryId: LIBRARY,
+                libraryName: "参考库",
+                imageId: panel,
+                unavailable: null,
+                matches: true,
+                deleted: false,
+              },
+            ],
+          },
+        ]
+      : [];
   return {
     frozen,
     selected: new Set(ids),
     selectionLibrary: LIBRARY,
-    selectedCards: [],
+    selectedCards,
     imageSet: kind === "set" ? { libraryId: LIBRARY, setKey: panel } : null,
     eligible: true,
     inspected: null,
@@ -211,16 +280,10 @@ function Switching() {
   );
 }
 
-// 订阅页的一件多页作品：只读标签和图集用同一个组件。
-const PIXIV_WORK = work("42", { pageCount: 5, displayTags: GENERAL.slice(0, 8) });
-const COLLECTING = {
-  collected: new Map(),
-  busy: new Set(),
-  lookup: { unreadable: new Set() },
-  collect: noop,
-} as unknown as Collecting;
-
 const params = new URLSearchParams(location.search);
+const onlyParam = params.get("only");
+const only = onlyParam ? new Set(onlyParam.split(",").filter(Boolean)) : undefined;
+const panelsToRender = only ? PANELS.filter((panel) => only.has(panel)) : PANELS;
 void i18n.changeLanguage(params.get("lang") ?? "zh-CN");
 document.documentElement.dataset.theme = params.get("theme") ?? "light";
 document.documentElement.style.setProperty("--inspector-width", `${WIDTH}px`);
@@ -230,17 +293,15 @@ flushSync(() =>
     <ToastProvider>
       <TipProvider>
         <FrozenContext value={{} as FrozenSelection}>
-          {PANELS.map((panel) => (
-            <div key={panel} data-panel={panel} style={{ display: "flex", height: 1300 }}>
-              <Panel panel={panel} />
-            </div>
-          ))}
-          <Switching />
-          <div data-panel="pixiv-short" style={{ display: "flex", height: 1300 }}>
-            <InspectorFrame className="pw-inspector" open floating={false} drag={drag} onWidth={noop} onCollapse={noop}>
-              <WorkDetails work={PIXIV_WORK} collecting={COLLECTING} />
-            </InspectorFrame>
-          </div>
+          <Entry value={entry}>
+            {panelsToRender.map((panel) => (
+              <div key={panel} data-panel={panel} style={{ display: "flex", height: 1300 }}>
+                <Panel panel={panel} />
+              </div>
+            ))}
+            {!only && <Switching />}
+          </Entry>
+          <PixivPanels drag={drag} only={only} />
         </FrozenContext>
       </TipProvider>
     </ToastProvider>,

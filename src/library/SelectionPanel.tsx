@@ -1,4 +1,5 @@
 import { InspectorDetails } from "../shell/InspectorDetails";
+import { InspectorLook } from "../shell/InspectorSize";
 import { useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ContentRating } from "../bindings/ContentRating";
@@ -204,9 +205,9 @@ export function SelectionPanel({
           }
         >
           {loaded && !lookSealed && (
-            <div className="insp-look" aria-busy={stale} inert={stale}>
+            <InspectorLook busy={stale}>
               <ImageLook key={loadedTarget} libraryId={loaded.libraryId} detail={loaded.detail} />
-            </div>
+            </InspectorLook>
           )}
         </TagPanel>
       )}

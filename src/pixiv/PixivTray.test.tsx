@@ -342,7 +342,7 @@ describe("订阅墙上的一摞与托盘", () => {
     expect(within(panel).getByText("第 2 页，共 3 页")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "只收这一页" })).toBeTruthy();
     expect(within(panel).getByText("已收 2 / 3 页")).toBeTruthy();
-    const tags = panel.querySelector(".insp-chips")?.textContent;
+    const tags = panel.querySelector(".tag-panel ul")?.textContent;
     expect(tags).toBe("海岸空");
     expect(within(panel).getByRole("button", { name: "整件作品，在 pixiv 收藏" })).toBeTruthy();
 
@@ -350,13 +350,13 @@ describe("订阅墙上的一摞与托盘", () => {
     expect(within(panel).getByText("第 3 页，共 3 页")).toBeTruthy();
     expect(within(panel).getByText("本页已收")).toBeTruthy();
     expect(within(panel).queryByRole("button", { name: "只收这一页" })).toBeNull();
-    expect(panel.querySelector(".insp-chips")?.textContent).toBe(tags);
+    expect(panel.querySelector(".tag-panel ul")?.textContent).toBe(tags);
     fireEvent.click(card("作品5，第 2 页"));
     fireEvent.click(card("作品5，第 1 页"));
     expect(within(panel).getByText("第 1 页，共 3 页")).toBeTruthy();
     expect(within(panel).getByText("本页已收")).toBeTruthy();
     expect(within(panel).getByRole("heading", { name: "作品5" })).toBeTruthy();
-    expect(panel.querySelector(".insp-chips")?.textContent).toBe(tags);
+    expect(panel.querySelector(".tag-panel ul")?.textContent).toBe(tags);
 
     fireEvent.click(card("作品5，第 2 页"));
     fireEvent.click(within(panel).getByRole("button", { name: "只收这一页" }));

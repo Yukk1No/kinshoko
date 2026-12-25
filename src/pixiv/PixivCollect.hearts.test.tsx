@@ -88,23 +88,25 @@ describe("卡片上的勾形与心形", () => {
 });
 
 describe("详情面板的按钮层级", () => {
-  it("两种去向各有独立入口，未收未收藏时还能一键完成两项", async () => {
+  it("两种去向各有独立图标入口，侧栏不放收藏并收图组合按钮", async () => {
     quadrants();
     await waitFor(() => expect(checkState("作品2，画师")).toBeTruthy());
     const panel = await inspectWork("作品1，画师");
-    expect(within(panel).getByRole("button", { name: "在 pixiv 收藏并收图" })).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "在 pixiv 收藏并收图" })).toBeNull();
     expect(within(panel).getByRole("button", { name: "在 pixiv 收藏" })).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "收进图库" })).toBeTruthy();
-    expect(within(panel).queryByText("未收")).toBeNull();
+    // 收图记录读到了才写未收。
+    expect(await within(panel).findByText("未收")).toBeTruthy();
     const heart = within(panel).getByRole("button", { name: "在 pixiv 收藏", pressed: false });
     heart.focus();
     expect(document.activeElement).toBe(heart);
     expect(heart.textContent).toBe("");
     expect(heart.querySelector("svg")).toBeTruthy();
-    expect(within(panel).getByRole("button", { name: "收进图库" }).textContent).toBe("");
-    expect(within(panel).getByRole("button", { name: "在 pixiv 收藏并收图" }).querySelectorAll("svg")).toHaveLength(2);
+    const collect = within(panel).getByRole("button", { name: "收进图库" });
+    expect(collect.textContent).toBe("");
+    expect(collect.querySelector("svg")).toBeTruthy();
     const open = within(panel).getByRole("link", { name: "在 pixiv 打开" });
-    expect(open.className).toBe("k-icon-btn");
+    expect(open.classList.contains("k-icon-btn")).toBe(true);
     expect(open.textContent).toBe("");
 
     fireEvent.click(card("作品2，画师"));
@@ -116,9 +118,8 @@ describe("详情面板的按钮层级", () => {
     fireEvent.click(card("作品3，画师"));
     await waitFor(() => expect(within(panel).getByRole("heading", { name: "作品3" })).toBeTruthy());
     expect(within(panel).getByRole("button", { name: "收进图库" })).toBeTruthy();
-    expect(
-      within(panel).getByRole("button", { name: "取消 pixiv 收藏", pressed: true }).querySelector(".pw-heart-filled"),
-    ).toBeTruthy();
+    const filled = within(panel).getByRole("button", { name: "取消 pixiv 收藏", pressed: true });
+    expect(filled.classList.contains("pw-heart-filled")).toBe(true);
 
     fireEvent.click(card("作品4，画师"));
     await waitFor(() => expect(within(panel).getByRole("heading", { name: "作品4" })).toBeTruthy());
@@ -228,7 +229,7 @@ it("联动时收藏失败仍保留已收的图库记录，重试只写 pixiv", a
   renderHome();
   const panel = within(await inspectWork("作品2，画师"));
   await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
-  fireEvent.click(panel.getByRole("button", { name: "在 pixiv 收藏并收图" }));
+  fireEvent.click(screen.getByRole("button", { name: "在 pixiv 收藏并收图“作品2”" }));
   await confirmSave();
   expect(await panel.findByText("已收")).toBeTruthy();
   db.fake.on("subscription_set_bookmark", null);
