@@ -1,43 +1,42 @@
 import type { ReactNode } from "react";
 import { Tags } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
+import { ReadOnlyTag } from "../tags/TagChip";
 import { Disclosure } from "../ui/Disclosure";
 
-type ReadOnlyTags = {
-  items: readonly { key: string; label: ReactNode }[];
-  loading?: boolean;
-  empty?: string;
-};
-
-/** 两面墙的详情正文。操作与可编辑属性由各页提供，只读标签始终使用同一列表。 */
+/** 两面墙的详情正文。操作与可编辑属性由各页提供；`tags` 是 pixiv 给的作品标签，只读。 */
 export function InspectorDetails({
   label,
   children,
-  tags,
+  tags = [],
 }: {
   label?: string;
   children?: ReactNode;
-  tags?: ReadOnlyTags;
+  tags?: readonly string[];
 }) {
   return (
     <div className="selection" aria-label={label}>
       {children}
-      {tags && (tags.loading || tags.items.length > 0 || tags.empty) && (
-        <InspectorTags busy={tags.loading}>
-          {tags.items.length > 0 ? (
-            <ul className="insp-chips">
-              {tags.items.map(({ key, label }) => (
-                <li key={key} className="insp-chip">
-                  {label}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            tags.empty && <p className="insp-file-meta">{tags.empty}</p>
-          )}
+      {tags.length > 0 && (
+        <InspectorTags>
+          <ul className="insp-chips">
+            {tags.map((name) => (
+              <ReadOnlyTag key={name}>{name}</ReadOnlyTag>
+            ))}
+          </ul>
         </InspectorTags>
       )}
     </div>
+  );
+}
+
+/** 最上面的名字一栏：单图是作者或文件名，图集是共同的作者，选中几张时是张数。`actions` 排在行尾。 */
+export function InspectorName({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
+  return (
+    <header className="insp-name">
+      <div>{children}</div>
+      {actions}
+    </header>
   );
 }
 

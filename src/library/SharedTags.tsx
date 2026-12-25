@@ -7,24 +7,26 @@ import { tagName } from "../search/SearchBox";
 import { EmptyState } from "../ui/EmptyState";
 import { Tip } from "../ui/Tip";
 
-/** 选中几张时，每张都有的标签。 */
-export function SharedTags({
-  tallies,
-  title,
+/** 每张都有的一般标签：选中几张与图集共用。`named`：上面已经写了共同的作者、角色或作品，这里没有就不写“没有”。 */
+export function SharedTags<T>({
+  tags,
+  named,
   empty,
   chip,
 }: {
-  tallies: SelectionTag[];
-  title: string;
+  tags: readonly T[];
+  named: boolean;
   empty: string;
-  chip: (entry: SelectionTag) => ReactNode;
+  chip: (tag: T) => ReactNode;
 }) {
+  const { t } = useTranslation("tags");
+  if (tags.length === 0 && named) return null;
   return (
     <>
-      <p className="k-tags-sub">{title}</p>
-      {tallies.length > 0 ? (
-        <ul className="tag-list k-tag-chips" aria-label={title}>
-          {tallies.map(chip)}
+      <p className="k-tags-sub">{t("shared.all")}</p>
+      {tags.length > 0 ? (
+        <ul className="tag-list k-tag-chips" aria-label={t("shared.all")}>
+          {tags.map(chip)}
         </ul>
       ) : (
         <EmptyState size="list" title={empty} />
