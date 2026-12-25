@@ -390,43 +390,79 @@
 .pw-insp-paging:not(:first-child) {
   margin-left: auto;
 }
-/* 收藏与收图分组容器：本身透明无框，浅暖沙托盘由共用的 InspectorTray（.insp-facts.is-tray）绘制，
-   纸面按钮“收藏 + 收图”直接落在托盘下方 12 px 纸面上，不框套框。 */
+/* 动作与信息分组：紧凑动作行直接落在纸面上，按需出现的浅暖沙事实托盘跟在下方 12 px，彼此不混写。 */
 .pw-insp-task {
   display: grid;
   gap: 12px;
 }
-.pw-insp-task.is-batch {
-  gap: 8px;
-}
-.pw-insp-batch {
+.pw-insp-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: 4px 8px;
+  gap: 6px;
 }
-/* 无底按钮的图标和上面按钮的左沿对齐；行尾图标右沿与内容区对齐。 */
-.pw-insp-batch > .k-btn {
+.pw-insp-actions > .k-icon-btn,
+.pw-insp-singles > .k-icon-btn {
+  position: relative;
+}
+.pw-insp-actions > .k-btn.is-quiet:first-child {
   margin-left: -8px;
 }
-.pw-insp-batch > .k-icon-btn {
-  margin-right: -6px;
+.pw-insp-sep {
+  flex: none;
+  width: 1px;
+  height: 16px;
+  margin-inline: 2px;
+  background: var(--line-2);
 }
-/* 浮起面板最窄（160 px，内容区约 120 px）时，纸面组合按钮与批量按钮允许折行，避免中英文裁切或撑破容器。 */
+.pw-insp-singles {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.pw-insp-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--h);
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 500;
+}
+.pw-insp-fact {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.pw-insp-fact-held {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.pw-insp-fact-held > svg {
+  flex: none;
+  color: var(--ink-2);
+}
+/* 中等偏窄或英文折行时收起竖线，免得分隔线孤零零挂在行尾；图标组左沿与上方按钮对齐。 */
+@container insp-selection (width < 236px) {
+  .pw-insp-sep {
+    display: none;
+  }
+  .pw-insp-singles {
+    margin-left: -4px;
+  }
+}
+/* 浮起面板最窄（160 px，内容区约 120 px）时，紧凑按钮允许折行，避免中英文裁切或撑破容器。 */
 @container insp-selection (width < 160px) {
-  .pw-insp-task > .k-btn,
-  .pw-insp-batch > .k-btn {
+  .pw-insp-actions > .k-btn {
     height: auto;
     min-height: var(--h);
+    max-width: 100%;
     padding: 5px 8px;
     white-space: normal;
     text-align: center;
-  }
-  .pw-insp-batch > .k-btn {
-    min-height: var(--h-sm);
-    margin-left: -4px;
-    padding-inline: 6px;
   }
 }
 .pw-insp-writing {
@@ -435,11 +471,12 @@
 /* 图标还在时，转圈叠在右上角。 */
 .k-icon-btn > svg + .pw-insp-writing {
   position: absolute;
-  inset: -1px -1px auto auto;
+  inset: 1px 1px auto auto;
 }
 .pw-insp-pair {
   display: inline-flex;
-  gap: 4px;
+  align-items: center;
+  gap: 3px;
 }
 
 /* ---- 读取状态与提示 ---- */

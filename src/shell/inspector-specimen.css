@@ -67,7 +67,7 @@
 .insp-size > .k-icon-btn {
   margin-right: -5px;
 }
-:is(.insp-size, .insp-source-acts, .insp-row-acts) > .k-icon-btn:not(:hover, :focus-visible, [aria-pressed="true"]) {
+:is(.insp-size, .insp-source-acts) > .k-icon-btn:not(:hover, :focus-visible, [aria-pressed="true"]) {
   color: var(--ink-3);
 }
 /* 悬停的颜色：色值与占比写在尺寸行的空处，不弹浮层。 */
@@ -202,7 +202,7 @@
 .insp-more[aria-expanded="true"] svg {
   rotate: 180deg;
 }
-/* 事实托盘：浅暖沙，没有描边和投影；图库单图、选中几张与订阅去向共用这一套内边距、行高与轻图标。 */
+/* 事实托盘：浅暖沙，没有描边和投影；图库单图、选中几张与订阅事实信息共用这一套内边距与行高。 */
 .insp-facts.is-tray {
   align-items: baseline;
   gap: 8px 12px;
@@ -210,27 +210,11 @@
   border-radius: var(--r);
   background: var(--paper-1);
 }
-/* 带行尾轻动作的托盘行里状态可能为空：顶对齐保证空行图标与左边行名在同一条 20 px 水平中线上，不因无文字基线往下掉。 */
-.insp-facts.is-tray:has(> dd.insp-tray-row) {
-  align-items: start;
-}
 .insp-facts > dd:is(.insp-source, .insp-rating) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
-}
-.insp-facts.is-tray > dd.insp-tray-row {
-  display: flex;
-  align-items: start;
-  gap: 8px;
-}
-.insp-tray-say {
-  flex: 1;
-  display: grid;
-  gap: 2px;
-  min-width: 0;
-  overflow-wrap: anywhere;
 }
 .insp-link {
   display: inline-flex;
@@ -263,24 +247,12 @@
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
-/* 24 高的图标按钮与状态槽放在 20 高的行里，不把这一行撑高；图库来源行与订阅去向行共用。 */
-.insp-source-acts,
-.insp-row-acts {
+/* 24 高的图标按钮放在 20 高的行里，不把这一行撑高。 */
+.insp-source-acts {
   display: flex;
   align-items: center;
   flex: none;
   margin: -2px -5px -2px auto;
-}
-.insp-row-acts > :is(.k-icon-btn, .insp-row-mark) {
-  position: relative;
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: var(--h-xs);
-  height: var(--h-xs);
-}
-.insp-row-mark {
-  color: var(--ink-2);
 }
 .insp-like[aria-pressed="true"] {
   color: var(--accent);
@@ -336,28 +308,12 @@
     height: auto;
     min-height: var(--h-xs);
   }
-  .insp-facts.is-tray:not(:has(> dd.insp-tray-row)) {
+  .insp-facts.is-tray {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 2px;
   }
-  .insp-facts.is-tray:not(:has(> dd.insp-tray-row)) > dd + dt {
+  .insp-facts.is-tray > dd + dt {
     margin-top: 6px;
-  }
-  /* 带行尾轻动作的托盘行：无文字说明时保持单行左右排布（过长行名可折行不挤掉图标）；有文字说明时把行名提到上面。 */
-  .insp-facts.is-tray:has(> dd.insp-tray-row) {
-    grid-template-columns: minmax(0, 1fr) auto;
-    column-gap: 8px;
-  }
-  .insp-facts.is-tray:has(> dd.insp-tray-row) > dt {
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .insp-facts.is-tray > dt:has(+ dd.insp-tray-row > .insp-tray-say:not(:empty)) {
-    grid-column: 1 / -1;
-  }
-  .insp-facts.is-tray > dd.insp-tray-row:has(> .insp-tray-say:not(:empty)) {
-    grid-column: 1 / -1;
-    margin-top: -6px;
   }
 }
 /* 便签：没有未保存的修改时，下面那排按钮只在编辑时出现。 */
