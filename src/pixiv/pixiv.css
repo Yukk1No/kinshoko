@@ -395,21 +395,19 @@
   display: grid;
   gap: 12px;
 }
+/* 按钮左右各留 8 px，整行左移 8 px：折成几行时，每行的图标都与上方标签、下方托盘左沿对齐。 */
 .pw-insp-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
+  margin-left: -8px;
+}
+.pw-insp-actions > .k-btn {
+  padding-inline: 8px;
 }
 .pw-insp-actions > .k-icon-btn {
   position: relative;
-}
-/* 无底图标按钮与安静文字按钮在首项时左沿抵消内边距，图标与上方标签、下方托盘左沿对齐。 */
-.pw-insp-actions > .k-icon-btn:first-child {
-  margin-left: -6px;
-}
-.pw-insp-actions > .pw-insp-quiet:first-child {
-  margin-left: -8px;
 }
 /* 带文字的已收藏安静按钮（如托盘整作）：心形图标用强调色，文字保持高对比度墨色，克制耐看。 */
 .pw-insp-actions > .k-btn.insp-like[aria-pressed="true"] {
@@ -426,6 +424,7 @@
   align-items: center;
   gap: 5px;
   min-height: var(--h);
+  padding-inline: 8px;
   color: var(--ink-2);
   font-size: 13px;
   font-weight: 500;
@@ -442,6 +441,10 @@
   gap: 4px;
   min-width: 0;
 }
+/* 勾居中，库名仍与左边的“图库”同一条基线。 */
+.pw-insp-fact-held > :last-child {
+  align-self: baseline;
+}
 .pw-insp-fact-held > svg {
   flex: none;
   color: var(--ink-2);
@@ -452,9 +455,9 @@
     height: auto;
     min-height: var(--h);
     max-width: 100%;
-    padding: 5px 8px;
+    padding-block: 5px;
     white-space: normal;
-    text-align: center;
+    text-align: start;
   }
 }
 .pw-insp-writing {

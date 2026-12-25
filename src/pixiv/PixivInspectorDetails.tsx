@@ -490,7 +490,7 @@ export function PageDetails({
             <Tip label={single ? t("browse.collectPage") : t("browse.onlyLocal")}>
               <button
                 type="button"
-                className="k-btn is-quiet pw-insp-quiet"
+                className="k-btn is-quiet"
                 data-kubai-trigger
                 aria-busy={collectingPages}
                 disabled={busy}
@@ -590,7 +590,7 @@ export function ManyDetails({ works, collecting }: { works: PixivWork[]; collect
           <Tip label={t("browse.onlyLocal")}>
             <button
               type="button"
-              className="k-btn is-quiet pw-insp-quiet"
+              className="k-btn is-quiet"
               data-kubai-trigger
               disabled={collecting.batching}
               onClick={() => collecting.collectMany(works, "collect")}
