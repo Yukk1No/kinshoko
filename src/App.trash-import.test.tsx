@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
-import { backend, clean, library, push, sent } from "./App.fixtures";
+import { backend, clean, confirmImport, importAction, library, push, sent } from "./App.fixtures";
+import { pickOption } from "./test/picker";
 
 /** 回收站里不能发起新的导入，接着之前导入的操作照常（ADR-0016）。 */
 describe("回收站范围下的导入", () => {
@@ -15,12 +16,16 @@ describe("回收站范围下的导入", () => {
   const disabled = (item: HTMLElement) =>
     item.hasAttribute("data-disabled") || item.getAttribute("aria-disabled") === "true";
 
-  async function inTrash(override?: Parameters<typeof backend>[2]) {
+  async function openWorkspace(override?: Parameters<typeof backend>[2]) {
     backend(library, clean, override);
     render(<App />);
     await screen.findAllByRole("img");
     // 拖放监听异步注册：等它就绪。
     await tick();
+  }
+
+  async function inTrash(override?: Parameters<typeof backend>[2]) {
+    await openWorkspace(override);
     await enterTrash();
   }
 
@@ -30,10 +35,10 @@ describe("回收站范围下的导入", () => {
     await tick();
   }
 
-  it("导入按钮的图片、文件夹、Eagle 都禁用", async () => {
+  it("导入按钮的图片、文件夹、Eagle 和图库文件都禁用", async () => {
     await inTrash();
     fireEvent.click(screen.getByRole("button", { name: "导入" }));
-    for (const name of [/^图片/, /^文件夹/, /从 Eagle 导入/])
+    for (const name of [/^图片/, /^文件夹/, /从 Eagle 导入/, /^图库文件/])
       expect(disabled(await screen.findByRole("menuitem", { name }))).toBe(true);
   });
 
@@ -80,9 +85,7 @@ describe("回收站范围下的导入", () => {
 
   it("Ctrl V 暂存图片时进入回收站，迟到的图片不预检也不打开导入计划", async () => {
     const staged = Promise.withResolvers<string>();
-    backend(library, clean, { stage_clipboard_import: () => staged.promise });
-    render(<App />);
-    await screen.findAllByRole("img");
+    await openWorkspace({ stage_clipboard_import: () => staged.promise });
     fireEvent.keyDown(document, { key: "v", ctrlKey: true });
     await waitFor(() => expect(sent("stage_clipboard_import")).toHaveLength(1));
     await enterTrash();
@@ -92,6 +95,73 @@ describe("回收站范围下的导入", () => {
     expect.soft(sent("import_contains_eagle")).toEqual([]);
     expect(screen.queryByRole("dialog", { name: "导入图片" })).toBeNull();
     expect(sent("start_import")).toEqual([]);
+  });
+
+  it.each([
+    { item: /^图片/, command: "pick_files", result: paths },
+    { item: /^文件夹/, command: "pick_folder", result: "D:\\参考" },
+    { item: /^图库文件/, command: "pick_share_package_path", result: "D:\\参考.ksk" },
+    { item: /从 Eagle 导入/, command: "discover_eagle_libraries", result: [] },
+  ])("$command 返回前进入回收站，不再检查路径或打开对话框", async ({ item, command, result }) => {
+    const picked = Promise.withResolvers<typeof result>();
+    await openWorkspace({ [command]: () => picked.promise });
+    fireEvent.click(screen.getByRole("button", { name: "导入" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+    await waitFor(() => expect(sent(command)).toHaveLength(1));
+    await enterTrash();
+
+    await act(() => picked.resolve(result));
+    expect(sent("import_backups")).toEqual([]);
+    expect(sent("open_package")).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent("start_import")).toEqual([]);
+  });
+
+  it("拖入的图片还在预检时进入回收站，不再打开计划，离开后可以重新导入", async () => {
+    const inspected = Promise.withResolvers<boolean>();
+    await openWorkspace({ import_contains_eagle: () => inspected.promise });
+    await act(() => emit("kinshoko-file-drop", paths));
+    await waitFor(() => expect(sent("import_contains_eagle")).toHaveLength(1));
+    await enterTrash();
+
+    await act(() => inspected.resolve(false));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(sent("start_import")).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "全部图片（2 张）" }));
+    await act(() => emit("kinshoko-file-drop", paths));
+    await confirmImport();
+    await waitFor(() => expect(sent("start_import")).toMatchObject([{ source: { paths } }]));
+  });
+
+  it("选图片返回时已有拖入计划，保留拖入的图片和手选的保存目标", async () => {
+    const picked = Promise.withResolvers<string[]>();
+    await openWorkspace({ pick_files: () => picked.promise, remember_import_destination: null });
+    fireEvent.click(importAction("导入文件…"));
+    await waitFor(() => expect(sent("pick_files")).toHaveLength(1));
+    await act(() => emit("kinshoko-file-drop", paths));
+    const dialog = await screen.findByRole("dialog", { name: "导入图片" });
+    await pickOption(within(dialog).getByRole("combobox", { name: "文件夹" }), "人物");
+
+    await act(() => picked.resolve(["D:\\迟到.png"]));
+    expect(sent("import_backups")).toEqual([{ source: { paths } }]);
+    await confirmImport();
+    const destination = { libraryId: "L1", folderId: "F1" };
+    await waitFor(() => expect(sent("start_import")).toMatchObject([{ source: { paths }, destination }]));
+    expect(sent("remember_import_destination")).toEqual([{ destination }]);
+  });
+
+  it("预检期间收到已有任务的进度，停止新导入并保留原任务", async () => {
+    const backups = Promise.withResolvers<string[]>();
+    await openWorkspace({ import_backups: () => backups.promise, pick_folder: "D:\\参考" });
+    fireEvent.click(importAction("导入文件夹…"));
+    await waitFor(() => expect(sent("import_backups")).toHaveLength(1));
+    await push({ kind: "taskProgress", libraryId: "L1", taskId: "T1", progress: { done: 1, total: 3 } });
+    await act(() => backups.resolve([]));
+
+    expect(sent("import_contains_eagle")).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(await screen.findByRole("progressbar", { name: "导入进度" })).toHaveProperty("value", 1);
+    expect(sent("cancel_import")).toEqual([]);
   });
 
   it("拖入时不显示松开即可导入；松开后不导入，只发一条不是错误的通知", async () => {
@@ -131,6 +201,12 @@ describe("回收站范围下的导入", () => {
     const card = await screen.findByRole("region", { name: "导入结果" });
     fireEvent.click(within(card).getByRole("button", { name: "重试失败的 1 项" }));
 
-    expect(await screen.findByRole("dialog", { name: "导入图片" })).toBeTruthy();
+    await confirmImport();
+    await waitFor(() =>
+      expect(sent("start_import")).toMatchObject([
+        { source: { paths: ["D:\\参考\\坏.png"] }, destination: { libraryId: "L1", folderId: null } },
+      ]),
+    );
+    expect(sent("remember_import_destination")).toEqual([]);
   });
 });
