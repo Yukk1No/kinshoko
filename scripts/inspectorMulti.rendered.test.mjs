@@ -120,8 +120,9 @@ async function probe() {
   };
   const panels = Object.fromEntries(await Promise.all(hosts.map(measureHost)));
 
-  // 同一块面板接连换选择，高度不变，每一步都和刚打开的同一种面板比。这个高度刚好放得下选中几张、标签少的情形。
-  const client = panels["many-short"].need.roomy + 1;
+  // 同一块面板接连换选择，高度不变，每一步都和刚打开的同一种面板比。这个高度刚好让选中几张、标签少的情形
+  // 用宽松间距：除了内容，底下还要留 8 px（tagFold.ts 的 BREATH）。
+  const client = panels["many-short"].need.roomy + 10;
   const switching = document.querySelector("[data-switching]");
   const tags = (host) => host.querySelectorAll(".k-token").length;
   const rounded = async (host) => {
