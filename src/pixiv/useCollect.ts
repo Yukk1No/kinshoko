@@ -52,6 +52,13 @@ export type CollectOptions = {
 /** 多选的批量处理：`choose` 时先选保存目标（“收到别处…”）。 */
 export type CollectManyOptions = { choose?: boolean };
 
+type WriteFailure = { kind: "failed"; reason: string; message?: string };
+type WriteResult = { kind: "done" } | WriteFailure;
+type Interrupted = { kind: "interrupted"; reason: string };
+
+/** null 表示这边本来就不用写。确认后没能开始的收图要单独说明。 */
+type SaveResult = { bookmark: WriteResult | null; collect: WriteResult | Interrupted | null };
+
 function selection(work: PixivWork, options: CollectOptions, again: boolean): CollectSelection {
   if (options.pages) {
     return { kind: "pages", pages: options.pages.flatMap((index) => work.pages[index]?.sourcePage ?? []), again };
@@ -187,68 +194,6 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
     return ledgerSettled(affected);
   }, []);
 
-  const run = useCallback(
-    async (step: SaveStep, destination: SaveDestination | null, options: CollectOptions) => {
-      const { work, bookmark, collect } = step;
-      if (!session || writing.current.has(work.id) || active.current !== session) return;
-      writing.current.add(work.id);
-      setBusy((s) => new Set(s).add(work.id));
-      let bookmarkError: string | null = null;
-      let collectError: string | null = null;
-      try {
-        const fb = feedbackRef.current;
-        if (bookmark && fb && !fb.bookmarked(work)) {
-          const written = await fb.setBookmark(work, true, {
-            private: bookmark === "private",
-            quiet: true,
-            onError: (error) => {
-              bookmarkError = t("browse.bookmarkFailed", { error: errorText(error) });
-            },
-          });
-          if (!written) bookmarkError ??= t("browse.batchWriteBusy");
-        }
-        if (collect && destination && active.current === session) {
-          const again = !!(options.again || options.choose);
-          const report = await subscriptionCollect(work, destination, selection(work, options, again));
-          if (report.skipped) collectError = t("browse.animationSkipped");
-          else if (report.failed) collectError = t("browse.collectPartly", { count: report.failed });
-          if (!report.skipped && report.collected > 0) flyToLibrary(options.from);
-        }
-      } catch (error) {
-        collectError = t("browse.collectFailed", { error: errorText(error) });
-      } finally {
-        writing.current.delete(work.id);
-        // 回执只有数量，不能当账本：让含这件作品的页重读，落定了才放下“正在收”。
-        if (collect) await refresh([work.id]);
-        if (mounted.current) {
-          setBusy((s) => {
-            const next = new Set(s);
-            next.delete(work.id);
-            return next;
-          });
-        }
-      }
-      if (!bookmarkError && !collectError) return;
-      const reasons = [bookmarkError, collectError].filter(Boolean).join(t("browse.partJoin"));
-      if (bookmark && collect && (!bookmarkError || !collectError)) {
-        toastRef.current?.error(t(bookmarkError ? "browse.localSucceeded" : "browse.bookmarkSucceeded"), {
-          description: reasons,
-          action: {
-            label: t(bookmarkError ? "browse.retryBookmark" : "browse.retryCollect"),
-            onClick: () => {
-              if (!mounted.current || active.current !== session) return;
-              const retry = { work, bookmark: bookmarkError ? bookmark : null, collect: !!collectError };
-              // 保留原来的页范围，不强制再收。旧版账本不知道缺哪几页，不能改用 missing。
-              const scope = { pages: options.pages, missing: options.missing };
-              setAsking({ steps: [retry], batch: null, session, options: scope });
-            },
-          },
-        });
-      } else toastRef.current?.error(reasons);
-    },
-    [refresh, session, t],
-  );
-
   const mark = useCallback((id: string, on: boolean) => {
     setBusy((s) => {
       const next = new Set(s);
@@ -257,6 +202,95 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
       return next;
     });
   }, []);
+
+  /** 执行一件已确认的作品。整件没开始才返回 null；已发出的收藏和收图分别记结果。 */
+  const execute = useCallback(
+    async (step: SaveStep, target: SaveDestination | null, options: CollectOptions): Promise<SaveResult | null> => {
+      const { work, collect } = step;
+      if (!session || active.current !== session || writing.current.has(work.id)) return null;
+      const fb = feedbackRef.current;
+      const bookmark = step.bookmark && fb && !fb.bookmarked(work) ? step.bookmark : null;
+      if (!bookmark && !collect) return null;
+      writing.current.add(work.id);
+      if (mounted.current) mark(work.id, true);
+      const result: SaveResult = { bookmark: null, collect: null };
+      try {
+        if (bookmark && fb) {
+          let reason: string | null = null;
+          const written = await fb.setBookmark(work, true, {
+            private: bookmark === "private",
+            quiet: true,
+            onError: (error) => {
+              reason = errorText(error);
+            },
+          });
+          if (written) result.bookmark = { kind: "done" };
+          else if (reason) {
+            result.bookmark = { kind: "failed", reason, message: t("browse.bookmarkFailed", { error: reason }) };
+          } else result.bookmark = { kind: "failed", reason: t("browse.batchWriteBusy") };
+        }
+        if (!collect) return result;
+        if (!target || active.current !== session) {
+          const saved = result.bookmark;
+          const first = saved?.kind === "done" ? t("browse.bookmarkedState") : saved?.message ?? saved?.reason;
+          const reason = [first, t("browse.collectNotStarted")].filter(Boolean).join(t("browse.partJoin"));
+          result.collect = { kind: "interrupted", reason };
+          return result;
+        }
+        const again = !!(options.again || options.choose);
+        try {
+          const report = await subscriptionCollect(work, target, selection(work, options, again));
+          if (report.skipped) result.collect = { kind: "failed", reason: t("browse.animationSkipped") };
+          else if (report.failed) {
+            result.collect = { kind: "failed", reason: t("browse.collectPartly", { count: report.failed }) };
+          } else result.collect = { kind: "done" };
+          if (options.from && !report.skipped && report.collected > 0) flyToLibrary(options.from);
+        } catch (error) {
+          const reason = errorText(error);
+          result.collect = { kind: "failed", reason, message: t("browse.collectFailed", { error: reason }) };
+        }
+        return result;
+      } finally {
+        writing.current.delete(work.id);
+        // 回执只有数量，不能当账本：让含这件作品的页重读，落定了才放下“正在收”。
+        if (collect) await refresh([work.id]);
+        if (mounted.current) mark(work.id, false);
+      }
+    },
+    [mark, refresh, session, t],
+  );
+
+  const run = useCallback(
+    async (step: SaveStep, destination: SaveDestination | null, options: CollectOptions) => {
+      const result = await execute(step, destination, options);
+      if (!result || !session) return;
+      const { bookmark, collect } = result;
+      if (collect?.kind === "interrupted") {
+        toastRef.current?.error(collect.reason);
+        return;
+      }
+      const bookmarkError = bookmark?.kind === "failed" && (bookmark.message ?? bookmark.reason);
+      const collectError = collect?.kind === "failed" && (collect.message ?? collect.reason);
+      if (!bookmarkError && !collectError) return;
+      const reasons = [bookmarkError, collectError].filter(Boolean).join(t("browse.partJoin"));
+      if (bookmark?.kind === "done" || collect?.kind === "done") {
+        toastRef.current?.error(t(bookmarkError ? "browse.localSucceeded" : "browse.bookmarkSucceeded"), {
+          description: reasons,
+          action: {
+            label: t(bookmarkError ? "browse.retryBookmark" : "browse.retryCollect"),
+            onClick: () => {
+              if (!mounted.current || active.current !== session) return;
+              const retry = { ...step, bookmark: bookmarkError ? step.bookmark : null, collect: !!collectError };
+              // 保留原来的页范围，不强制再收。旧版账本不知道缺哪几页，不能改用 missing。
+              const scope = { pages: options.pages, missing: options.missing };
+              setAsking({ steps: [retry], batch: null, session, options: scope });
+            },
+          },
+        });
+      } else toastRef.current?.error(reasons);
+    },
+    [execute, session, t],
+  );
 
   /**
    * 几件作品一件接一件地处理（#733）：不并发冲击 pixiv，没做成的不重试。“收藏”先写 pixiv 收藏、再收图；pixiv 收藏没写成时
@@ -269,67 +303,42 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
       batchingRef.current = true;
       setBatching(true);
       const outcome: BatchOutcome = { mode, done: 0, skipped: 0, failed: [] };
-      const reasons = new Map<string, string>();
+      const problems: (WriteFailure | Interrupted)[] = [];
       try {
         for (const item of plan) {
           const { work } = item;
           const fb = feedbackRef.current;
           const state = workState(work, collectedRef.current.get(work.id), fb?.bookmarked(work) ?? work.bookmarked);
-          const steps = batchSteps(mode, state, again);
-          const bookmark = item.bookmark && steps.bookmark && fb && active.current === session;
-          const collect = item.collect && steps.collect && destination && active.current === session;
-          if ((!bookmark && !collect) || writing.current.has(work.id)) {
+          const needed = batchSteps(mode, state, again);
+          const step = {
+            work,
+            bookmark: needed.bookmark ? item.bookmark : null,
+            collect: item.collect && needed.collect,
+          };
+          const result = await execute(step, destination, { again });
+          if (!result) {
             outcome.skipped += 1;
             continue;
           }
-          writing.current.add(work.id);
-          mark(work.id, true);
-          let ok = true;
-          let reason: string | null = null;
-          try {
-            if (bookmark) {
-              const written = await fb.setBookmark(work, true, {
-                private: item.bookmark === "private",
-                quiet: true,
-                onError: (error) => {
-                  reason = errorText(error);
-                },
-              });
-              if (!written) {
-                ok = false;
-                reason ??= t("browse.batchWriteBusy");
-              }
-            }
-            if (collect && destination && active.current === session) {
-              const report = await subscriptionCollect(work, destination, { kind: "all", again });
-              if (report.failed > 0) {
-                ok = false;
-                reason ??= t("browse.collectPartly", { count: report.failed });
-              }
-            }
-          } catch (error) {
-            ok = false;
-            reason ??= errorText(error);
-          } finally {
-            writing.current.delete(work.id);
-            if (collect) await refresh([work.id]);
-            if (mounted.current) mark(work.id, false);
-          }
-          if (ok) outcome.done += 1;
+          const { bookmark, collect } = result;
+          if (collect?.kind === "interrupted") problems.push(collect);
+          else if (bookmark?.kind === "failed") problems.push(bookmark);
+          else if (collect?.kind === "failed") problems.push(collect);
           else {
-            outcome.failed.push(work);
-            reasons.set(work.id, reason ?? t("browse.batchWriteBusy"));
+            outcome.done += 1;
+            continue;
           }
+          outcome.failed.push(work);
         }
       } finally {
         batchingRef.current = false;
         if (mounted.current) setBatching(false);
       }
-      const summary = batchText(t, outcome, reasons);
+      const summary = batchText(t, outcome, problems);
       if (summary.failed) toastRef.current?.error(summary.title, { description: summary.description });
       else toastRef.current?.show({ title: summary.title, tone: outcome.done ? "success" : "info" });
     },
-    [mark, refresh, session, t],
+    [execute, t],
   );
 
   const remembered = save.memory.pixivDestination;
@@ -406,7 +415,7 @@ type BatchSummary = { title: string; description?: string; failed: boolean };
 function batchText(
   t: TFunction<"subscriptions">,
   outcome: BatchOutcome,
-  reasons: ReadonlyMap<string, string>,
+  problems: readonly (WriteFailure | Interrupted)[],
 ): BatchSummary {
   const favorite = outcome.mode === "favorite";
   const parts: string[] = [];
@@ -415,15 +424,16 @@ function batchText(
   if (outcome.skipped) parts.push(t("browse.batchSkipped", { count: outcome.skipped }));
   if (!outcome.failed.length) return { title: parts.join(t("browse.partJoin")), failed: false };
 
-  const titles = outcome.failed.map((work) => t("browse.quoted", { title: work.title })).join(t("browse.listJoin"));
-  const reason = [...new Set(outcome.failed.map((work) => reasons.get(work.id) ?? t("browse.batchWriteBusy")))].join(
-    t("browse.listJoin"),
-  );
+  const interrupted = problems.some((problem) => problem.kind === "interrupted");
+  // 中断也可能是中途开启了安全模式，不能把这时已隐藏的标题带进全局提示。
+  const titles = outcome.failed
+    .filter((work) => !interrupted || !work.explicit)
+    .map((work) => t("browse.quoted", { title: work.title }))
+    .join(t("browse.listJoin"));
+  const reason = [...new Set(problems.map((problem) => problem.reason))].join(t("browse.listJoin"));
+  const failure = favorite ? "browse.batchFavoriteFailed" : "browse.batchCollectFailed";
   return {
-    title: t(favorite ? "browse.batchFavoriteFailed" : "browse.batchCollectFailed", {
-      count: outcome.failed.length,
-      reason,
-    }),
+    title: t(interrupted ? "browse.batchIncomplete" : failure, { count: outcome.failed.length, reason }),
     description: [titles, ...parts].filter(Boolean).join(t("browse.partJoin")),
     failed: true,
   };
