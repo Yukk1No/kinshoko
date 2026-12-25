@@ -152,17 +152,18 @@ function Changing({ drag }: { drag: InspectorDrag }) {
   );
 }
 
-export function PixivPanels({ drag }: { drag: InspectorDrag }) {
+export function PixivPanels({ drag, only }: { drag: InspectorDrag; only?: Set<string> }) {
+  const panels = only ? PIXIV_PANELS.filter((panel) => only.has(panel)) : PIXIV_PANELS;
   return (
     <>
-      {PIXIV_PANELS.map((panel) => (
+      {panels.map((panel) => (
         <div key={panel} data-panel={panel} style={{ display: "flex", height: 1300 }}>
           <Frame drag={drag}>
             <Details panel={panel} />
           </Frame>
         </div>
       ))}
-      <Changing drag={drag} />
+      {!only && <Changing drag={drag} />}
     </>
   );
 }

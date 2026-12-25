@@ -268,6 +268,9 @@ function Switching() {
 }
 
 const params = new URLSearchParams(location.search);
+const onlyParam = params.get("only");
+const only = onlyParam ? new Set(onlyParam.split(",").filter(Boolean)) : undefined;
+const panelsToRender = only ? PANELS.filter((panel) => only.has(panel)) : PANELS;
 void i18n.changeLanguage(params.get("lang") ?? "zh-CN");
 document.documentElement.dataset.theme = params.get("theme") ?? "light";
 document.documentElement.style.setProperty("--inspector-width", `${WIDTH}px`);
@@ -277,13 +280,13 @@ flushSync(() =>
     <ToastProvider>
       <TipProvider>
         <FrozenContext value={{} as FrozenSelection}>
-          {PANELS.map((panel) => (
+          {panelsToRender.map((panel) => (
             <div key={panel} data-panel={panel} style={{ display: "flex", height: 1300 }}>
               <Panel panel={panel} />
             </div>
           ))}
-          <Switching />
-          <PixivPanels drag={drag} />
+          {!only && <Switching />}
+          <PixivPanels drag={drag} only={only} />
         </FrozenContext>
       </TipProvider>
     </ToastProvider>,

@@ -14,6 +14,15 @@ import { appStyles, browserAvailable, LAUNCH_TIMEOUT } from "./layoutHarness.mjs
 const HARNESS = pathToFileURL(join(import.meta.dirname, "layoutHarness.mjs")).href;
 /** 主量测宽度（平常与可拖最窄）以及极窄/主题/语言实测矩阵（160 / 200 / 280 / 320，浅/深，中/英）。 */
 const WIDTHS = [320, 280];
+const MATRIX_PANELS = [
+  "single-sameshort",
+  "pixiv-one",
+  "pixiv-short",
+  "pixiv-partial",
+  "pixiv-name",
+  "pixiv-page",
+  "pixiv-many",
+];
 const MATRIX = [
   { key: "320-light-zh", width: 320, theme: "light", lang: "zh-CN", full: true },
   { key: "280-light-zh", width: 280, theme: "light", lang: "zh-CN", full: true },
@@ -54,7 +63,7 @@ await withCdp(async (send) => {
     if (!value) throw new Error(\`The details panels never reported their geometry for \${key}\`);
     out[key] = JSON.parse(value);
   }
-}, { timeout: 120_000 });
+}, { timeout: 180_000 });
 process.stdout.write(JSON.stringify(out));
 `;
 
@@ -338,7 +347,7 @@ async function render() {
       <script type="module">
         const report = (result) => { document.getElementById("geometry").textContent = JSON.stringify(result); };
         const run = ${probe};
-        const wait = () => document.querySelectorAll("[data-panel]").length > 5 ? document.fonts.ready.then(run) : new Promise((d) => setTimeout(d, 50)).then(wait);
+        const wait = () => document.querySelectorAll("[data-panel]").length > 0 ? document.fonts.ready.then(run) : new Promise((d) => setTimeout(d, 50)).then(wait);
         wait().then(report, (error) => report({ error: String(error?.stack ?? error) }));
       </script>`;
     writeFileSync(join(dir, "app.css"), appStyles(undefined, { inlineFonts: true }));
@@ -357,14 +366,15 @@ async function render() {
     });
     await new Promise((done) => server.listen(0, "127.0.0.1", done));
     const { port } = server.address();
-    const pages = MATRIX.map(({ key, width, theme, lang, full }) => ({
-      key,
-      url: `http://127.0.0.1:${port}/page.html?width=${width}&theme=${theme}&lang=${lang}&full=${full ? 1 : 0}`,
-    }));
+    const onlyQuery = `&only=${MATRIX_PANELS.join(",")}`;
+    const pages = MATRIX.map(({ key, width, theme, lang, full }) => {
+      const qs = `width=${width}&theme=${theme}&lang=${lang}&full=${full ? 1 : 0}${full ? "" : onlyQuery}`;
+      return { key, url: `http://127.0.0.1:${port}/page.html?${qs}` };
+    });
     const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", CDP_RUNNER], {
       env: { ...process.env, MULTI_PAGES: JSON.stringify(pages) },
       encoding: "utf8",
-      timeout: LAUNCH_TIMEOUT + 100_000,
+      timeout: LAUNCH_TIMEOUT + 160_000,
       maxBuffer: 32 * 1024 * 1024,
     });
     const results = JSON.parse(stdout);
@@ -398,7 +408,7 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
   let results;
   beforeAll(async () => {
     results = await render();
-  }, LAUNCH_TIMEOUT + 110_000);
+  }, LAUNCH_TIMEOUT + 170_000);
 
   it.each(CASES)("fills the panel and never scrolls while the content fits: %s at %i", (name, width) => {
     const { tall, fits } = results[keyOf(width)][name];
@@ -507,16 +517,7 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
     "keeps buttons unclipped, touch targets valid, no horizontal overflow across 160-320px light/dark zh/en: %s",
     (key) => {
       const view = results[key];
-      const checkPanels = [
-        "single-sameshort",
-        "pixiv-one",
-        "pixiv-short",
-        "pixiv-partial",
-        "pixiv-name",
-        "pixiv-page",
-        "pixiv-many",
-      ];
-      for (const name of checkPanels) {
+      for (const name of MATRIX_PANELS) {
         const one = view[name];
         expect(one.wideOverflow, `${key}:${name} wideOverflow`).toBeLessThanOrEqual(1);
         expect(one.tinyButtons, `${key}:${name} tinyButtons`).toEqual([]);
