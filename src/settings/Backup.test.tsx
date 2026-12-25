@@ -385,6 +385,25 @@ describe("图库所在的硬盘没插时", () => {
     expect(fake.calls("restore_backup")).toEqual([]);
   });
 
+  it("换走又换回后，早先读取的唯一日期不再弹出存放位置", async () => {
+    const pending = Promise.withResolvers<ReturnType<typeof listed>>();
+    const initial = { ...empty, plan: { ...empty.plan, target: "E:/旧位置" } };
+    const fake = backend({
+      backup_status: initial,
+      backup_preview: narrowed,
+      backup_snapshots: () => pending.promise,
+      pick_folder: null,
+    });
+    render(<BackupSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "历史" }));
+    await waitFor(() => expect(fake.calls("backup_snapshots")).toHaveLength(1));
+    await act(() => emit("backup-status", { ...empty, plan: { ...empty.plan, target: "G:/新位置" } }));
+    await act(() => emit("backup-status", initial));
+    await act(async () => pending.resolve(listed([history[0]])));
+    expect(fake.calls("pick_folder")).toEqual([]);
+    expect(fake.calls("restore_backup")).toEqual([]);
+  });
+
   it("上次备份跳过的图库写出它还能恢复到哪天", async () => {
     backend({ backup_status: withTarget, backup_preview: narrowed, backup_snapshots: listed(history) });
     render(<BackupSettings />);

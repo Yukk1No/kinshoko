@@ -85,6 +85,33 @@ describe("从备份文件夹恢复", () => {
     await act(async () => into.resolve("F:/恢复"));
     expect(fake.calls("restore_backup_source")).toEqual([]);
   });
+
+  it("第一次选的来源迟到，不再读它，取消存放位置后还可以选原来的日期", async () => {
+    const first = Promise.withResolvers<string>();
+    const fake = backend({
+      backup_status: empty,
+      pick_folder: () => first.promise,
+      backup_source_snapshots: dates,
+      restore_backup_source: () => Promise.reject({ code: "restoreCancelled" }),
+    });
+    const { choose } = openSettings();
+    choose();
+    await waitFor(() => expect(fake.calls("pick_folder")).toHaveLength(1));
+    window.__KINSHOKO_TEST_PICKS__ = ["E:/B", null, "F:/恢复"];
+    choose();
+    const day = await screen.findByRole("button", { name: /恢复 .*10月4日 08:00 的备份/ });
+    await act(async () => first.resolve("E:/A"));
+    expect(fake.calls("backup_source_snapshots").map((c) => c.args)).toEqual([{ source: "E:/B" }]);
+
+    await act(async () => {
+      fireEvent.click(day);
+    });
+    expect(fake.calls("restore_backup_source")).toEqual([]);
+    fireEvent.click(day);
+    await waitFor(() => expect(fake.calls("restore_backup_source")).toHaveLength(1));
+    expect(fake.calls("restore_backup_source")[0].args).toEqual({ source: "E:/B", snapshotId: "B2", into: "F:/恢复" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
 });
 
 describe("备份文件", () => {
