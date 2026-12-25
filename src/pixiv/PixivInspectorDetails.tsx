@@ -341,8 +341,7 @@ function OpenWork({ work }: { work: PixivWork }) {
 }
 
 function workTags(work: PixivWork) {
-  const names = work.displayTags ?? work.tags.map((tag) => tag.name);
-  return { items: names.map((name) => ({ key: name, label: name })) };
+  return work.displayTags ?? work.tags.map((tag) => tag.name);
 }
 
 /**

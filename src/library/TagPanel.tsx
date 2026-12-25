@@ -1,4 +1,4 @@
-import { InspectorTags } from "../shell/InspectorDetails";
+import { InspectorName, InspectorTags } from "../shell/InspectorDetails";
 import { use, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TagEdit } from "../bindings/TagEdit";
@@ -21,6 +21,8 @@ import { useCanActOnSelection } from "../wall/SelectionActionGate";
 import { AtSign, Ban, Check, ChevronDown, Plus, Sparkles, Undo2 } from "kubai-icons-react/line";
 import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
+import { InspectorFit } from "./InspectorFit";
+import { PrimaryTags, splitTags } from "./PrimaryTags";
 import { PartialTags, SharedTags } from "./SharedTags";
 import { AliasEditor } from "./TagAliasEditor";
 import { decisionOf, groupByStanding, NAMESPACES, ordered, parseTyped } from "./tagPanelInput";
@@ -42,6 +44,8 @@ type Props = {
   onError: (error: unknown) => void;
   /** 只选一张时：没有作者标签的图用文件名当标题。 */
   title?: string;
+  /** 选中几张与全选时的标题：有几张。 */
+  lead?: ReactNode;
   /** 选中几张时每个标签有几张：每张都有的和部分图片有的分开列。 */
   tallies?: SelectionTag[];
   /** 选中几张时写入成功后调用：张数要重新读。 */
@@ -52,8 +56,6 @@ type Props = {
   children?: ReactNode;
 };
 
-/** 一级标签（#518）：作者是标题，角色与作品排在下面一行；其余是一般标签，留在“标签”区。 */
-const PRIMARY: TagNamespace[] = ["artist", "character", "work"];
 /** 写了类别前缀时取多少个候选再按类别筛（后端只按名称截断）。 */
 const PREFIXED_POOL = 500;
 
@@ -72,6 +74,7 @@ export function TagPanel({
   generation,
   onError,
   title,
+  lead,
   tallies,
   onEdited,
   actions,
@@ -320,8 +323,8 @@ export function TagPanel({
       />
     );
   };
-  // 每张都有的标签：浮层里的两个动作都作用于选中的每一张。
-  const sharedChip = ({ tag, localIds }: SelectionTag) => {
+  // 每张都有的标签：浮层里的两个动作都作用于选中的每一张。标题写的是张数，作者不当标题。
+  const sharedChip = ({ tag, localIds }: SelectionTag, bare = false) => {
     const refs = localIds.map((id): TagRef => ({ kind: "id", id }));
     const name = tagName(tag);
     return (
@@ -329,6 +332,8 @@ export function TagPanel({
         key={tag.id}
         tag={tag}
         origins={[]}
+        bare={bare}
+        title={false}
         actions={
           <>
             <button
@@ -358,11 +363,8 @@ export function TagPanel({
   };
   // 作者、角色、作品排在上面，一般标签留在标签区。
   const all = tags?.tags ?? [];
-  const general = all.filter((entry) => entry.tag.namespace === "general");
-  const primary = PRIMARY.map((value) => ({
-    namespace: value,
-    tags: ordered(all.filter((entry) => entry.tag.namespace === value)),
-  })).filter((row) => row.tags.length > 0);
+  const { primary, general } = splitTags(ordered(all), (entry) => entry.tag);
+  const shared = splitTags(tallies?.filter((entry) => entry.count === count) ?? [], (entry) => entry.tag);
   const grouped = display.style === "grouped";
   const groups = groupByStanding(general);
   const last = groups.at(-1);
@@ -397,52 +399,32 @@ export function TagPanel({
       </button>
     </Slot>
   );
-  const heading = (
-    <>
-      {title && (tags || failed) && !all.some((entry) => entry.tag.namespace === "artist") && (
-        <h2 className="insp-file-name">{title}</h2>
-      )}
-      {primary.length > 0 && (
-        <dl className="insp-props k-tags">
-          {primary.map((row) => (
-            <div key={row.namespace} className="insp-prop" data-namespace={row.namespace}>
-              <dt>{t(`namespaceOption.${row.namespace}`)}</dt>
-              <dd>
-                <ul
-                  className="tag-list k-tag-chips"
-                  aria-label={t(`namespaceOption.${row.namespace}`)}
-                  aria-busy={stale}
-                  inert={stale}
-                >
-                  {row.tags.map((entry) => chip(entry, grouped, true))}
-                </ul>
-              </dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </>
-  );
   return (
     <>
-      {single ? (
-        <header className="insp-name">
-          <div>{heading}</div>
-          {actions}
-        </header>
-      ) : (
-        heading
+      {(single !== null || lead || shared.primary.length > 0) && (
+        <InspectorName actions={single !== null && actions}>
+          {lead}
+          {title && (tags || failed) && !all.some((entry) => entry.tag.namespace === "artist") && (
+            <h2 className="insp-file-name">{title}</h2>
+          )}
+          <PrimaryTags rows={primary} stale={stale} chip={(entry) => chip(entry, grouped, true)} />
+          <PrimaryTags rows={shared.primary} chip={(entry) => sharedChip(entry, true)} />
+        </InspectorName>
       )}
       {children}
       {/* aria-busy：这张图的标签还没读到，或还留着上一张的（src/perf/inspector.ts 靠它判断面板显示完了）。 */}
-      <InspectorTags busy={single !== null && (tags === null || stale)} quietTitle={single !== null || !!tallies}>
-        {tallies && (
-          <SharedTags
-            tallies={tallies.filter((entry) => entry.count === count)}
-            title={t("shared.all")}
-            empty={t("shared.none")}
-            chip={sharedChip}
-          />
+      <InspectorTags busy={single !== null && (tags === null || stale)} quietTitle>
+        {single === null && (
+          <InspectorFit content={tallies}>
+            {tallies && (
+              <SharedTags
+                tags={shared.general}
+                named={shared.primary.length > 0}
+                empty={t("shared.none")}
+                chip={(entry) => sharedChip(entry)}
+              />
+            )}
+          </InspectorFit>
         )}
         {tags && (
           <div

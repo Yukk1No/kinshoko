@@ -183,7 +183,6 @@ export function SelectionPanel({
 
   return (
     <InspectorDetails label={t("selection.label")}>
-      {ids.length > 1 && <SelectionStrip libraryId={libraryId} ids={ids} sealed={stripSealed} />}
       {/* 标签面板保持在原位置（编辑中的输入不因详情重读而重置）。 */}
       {!failed && (
         <TagPanel
@@ -193,6 +192,7 @@ export function SelectionPanel({
           generation={generation}
           onError={onError}
           title={detail?.originalName}
+          lead={ids.length > 1 && <SelectionStrip libraryId={libraryId} ids={ids} sealed={stripSealed} />}
           tallies={overview.value?.tags}
           onEdited={overview.reload}
           actions={

@@ -40,6 +40,30 @@ export function ConfidenceMeter({ score }: { score: number }) {
   );
 }
 
+/** 详情面板里一个标签的外形，能操作的与只读的共用。`primary` 是作者、角色、作品：不画底；`title` 是当标题的作者。 */
+const tagClass = (primary: boolean, title: boolean) =>
+  `tag-row k-token is-26 is-tag-fill is-inspector${primary ? " is-primary-tag" : ""}${title ? " is-title" : ""}`;
+
+/** 只读的标签（图集的共同标签、订阅作品的标签）：样子同 `TagChip`，没有浮层，不能聚焦。`marks` 跟在名称后面。 */
+export function ReadOnlyTag({
+  primary = false,
+  title = false,
+  marks,
+  children,
+}: {
+  primary?: boolean;
+  title?: boolean;
+  marks?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <li className={`${tagClass(primary, title)} is-read-only`}>
+      <span className="tag-name">{children}</span>
+      {marks}
+    </li>
+  );
+}
+
 type Props = {
   tag: TagLabel;
   origins: TagOrigin[];
@@ -53,6 +77,8 @@ type Props = {
   rename?: { catalogId: string; onSaved: () => void };
   /** 标签上不写类别前缀（#518）：属性表里作者、角色、作品各占一行，行首已经写了类别。浮层的名称仍带前缀。 */
   bare?: boolean;
+  /** 作者当标题写；选中几张时标题是张数，作者和角色、作品同样大小。 */
+  title?: boolean;
   /**
    * 名称是按钮，点它按这个标签查找（Q94）。`label` 是读屏名称。名称成了按钮后，标签本身不再单独占一个 Tab 位置：
    * 焦点落在名称上时浮层照样出来。
@@ -65,7 +91,17 @@ type Props = {
  * 悬停或聚焦时出浮层，写出处、精确可信度和操作按钮。浮层在 portal 里，不占标签的位置，
  * 悬停前后标签尺寸不变（#159）。
  */
-export function TagChip({ tag, origins, notes = [], actions, meter = false, rename, bare = false, find }: Props) {
+export function TagChip({
+  tag,
+  origins,
+  notes = [],
+  actions,
+  meter = false,
+  rename,
+  bare = false,
+  title = bare && tag.namespace === "artist",
+  find,
+}: Props) {
   const { t } = useTranslation("tags");
   const display = useTagDisplay();
   const [open, setOpen] = useState(false);
@@ -90,7 +126,7 @@ export function TagChip({ tag, origins, notes = [], actions, meter = false, rena
           <li
             role="listitem"
             tabIndex={find ? undefined : 0}
-            className={`tag-row k-token is-26 is-tag-fill is-inspector${bare ? " is-primary-tag" : ""}${bare && tag.namespace === "artist" ? " is-title" : ""}${manual ? " is-manual" : ""}${find ? " is-findable" : ""}`}
+            className={`${tagClass(bare, title)}${manual ? " is-manual" : ""}${find ? " is-findable" : ""}`}
             data-band={display.style === "bands" ? band : undefined}
             data-tier={band}
             onFocus={() => setOpen(true)}

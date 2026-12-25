@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { ImageEdit } from "../bindings/ImageEdit";
 import type { SelectionOverview } from "../bindings/SelectionOverview";
@@ -16,12 +17,23 @@ const STRIP_WIDTH = 120;
 export const stripAddress = (libraryId: string, imageId: string) =>
   `${libraryId}/${imageId}/${thumbnailTier(STRIP_WIDTH * window.devicePixelRatio)}`;
 
+/** 选中几张与全选时的标题：写有几张。`note` 是标题下的一句说明。 */
+export function ManyHeading({ count, note, children }: { count: number; note?: string; children?: ReactNode }) {
+  const { t } = useTranslation("inspector");
+  return (
+    <div className="insp-many">
+      {children}
+      <h2 className="insp-headline">{t("shared.title", { count })}</h2>
+      {note && <p className="k-description is-body">{note}</p>}
+    </div>
+  );
+}
+
 /** 选中的几张并排放着，下面写有几张。 */
 export function SelectionStrip({ libraryId, ids, sealed }: { libraryId: string; ids: string[]; sealed: boolean }) {
-  const { t } = useTranslation("inspector");
   const more = ids.length - STRIP;
   return (
-    <header className="insp-many">
+    <ManyHeading count={ids.length}>
       <div className="insp-strip" aria-hidden="true">
         {!sealed &&
           ids.slice(0, STRIP).map((id, i) => (
@@ -30,8 +42,7 @@ export function SelectionStrip({ libraryId, ids, sealed }: { libraryId: string; 
             </span>
           ))}
       </div>
-      <h2 className="insp-headline">{t("shared.title", { count: ids.length })}</h2>
-    </header>
+    </ManyHeading>
   );
 }
 
