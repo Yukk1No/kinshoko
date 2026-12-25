@@ -100,7 +100,7 @@ describe("订阅作品的详情", () => {
     fireEvent.click(within(name).getByRole("button", { name: "画师" }));
     expect(onArtist).toHaveBeenCalledTimes(1);
     fireEvent.click(within(name).getByRole("button", { name: "关注" }));
-    expect(feedback.setFollow).toHaveBeenCalledWith(expect.objectContaining({ userId: "1" }), true);
+    expect(feedback.setFollow).toHaveBeenCalledWith(expect.objectContaining({ userId: "9" }), true);
     fireEvent.click(within(tray).getByRole("button", { name: "在 pixiv 收藏" }));
     expect(collecting.collect).toHaveBeenCalledWith(expect.objectContaining({ id: "7" }), { bookmark: "only" });
     fireEvent.click(within(tray).getByRole("button", { name: "收进图库" }));
@@ -116,17 +116,16 @@ describe("订阅作品的详情", () => {
   });
 
   it("已收藏、已关注时点击对应按钮触发取消收藏与取消关注，双击不重复触发", () => {
-    const { panel, feedback } = show(
-      (c) => <WorkDetails work={work("7", { bookmarked: true })} collecting={c} />,
-      { followed: true },
-    );
+    const { panel, feedback } = show((c) => <WorkDetails work={work("7", { bookmarked: true })} collecting={c} />, {
+      followed: true,
+    });
     const heart = within(panel).getByRole("button", { name: "取消 pixiv 收藏" });
     fireEvent.click(heart, { detail: 2 });
     expect(feedback.unbookmark).not.toHaveBeenCalled();
     fireEvent.click(heart, { detail: 1 });
     expect(feedback.unbookmark).toHaveBeenCalledTimes(1);
     fireEvent.click(within(panel).getByRole("button", { name: "已关注" }));
-    expect(feedback.setFollow).toHaveBeenCalledWith(expect.objectContaining({ userId: "1" }), false);
+    expect(feedback.setFollow).toHaveBeenCalledWith(expect.objectContaining({ userId: "9" }), false);
   });
 
   it("收了几页时，进度和所在图库写在共用托盘的图库一行里，点补收只补缺页", () => {

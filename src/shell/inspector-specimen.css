@@ -210,6 +210,10 @@
   border-radius: var(--r);
   background: var(--paper-1);
 }
+/* 带行尾轻动作的托盘行里状态可能为空：顶对齐保证空行图标与左边行名在同一条 20 px 水平中线上，不因无文字基线往下掉。 */
+.insp-facts.is-tray:has(> dd.insp-tray-row) {
+  align-items: start;
+}
 .insp-facts > dd:is(.insp-source, .insp-rating) {
   display: flex;
   flex-wrap: wrap;
@@ -326,6 +330,12 @@
   }
 }
 @container insp-selection (width < 190px) {
+  .insp-size:has(> .insp-dims) {
+    flex-wrap: wrap;
+    row-gap: 2px;
+    height: auto;
+    min-height: var(--h-xs);
+  }
   .insp-facts.is-tray:not(:has(> dd.insp-tray-row)) {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 2px;

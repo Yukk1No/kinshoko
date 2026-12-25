@@ -22,7 +22,7 @@ export function InspectorAcross({
   const { t } = useTranslation("workspace", { keyPrefix: "inspector.across" });
   return (
     <section className="insp-across" aria-label={t("title", { count })}>
-      <h2 className="insp-headline">{t("title", { count })}</h2>
+      <h2 className="k-title">{t("title", { count })}</h2>
       <p className="k-description is-body">
         {t("reason")}
         {shares.length > 0 && t("choose")}

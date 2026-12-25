@@ -405,7 +405,7 @@ export function TagPanel({
         <InspectorName actions={single !== null && actions}>
           {lead}
           {title && (tags || failed) && !all.some((entry) => entry.tag.namespace === "artist") && (
-            <h2 className="insp-file-name">{title}</h2>
+            <h2 className="k-title insp-file-name">{title}</h2>
           )}
           <PrimaryTags rows={primary} stale={stale} chip={(entry) => chip(entry, grouped, true)} />
           <PrimaryTags rows={shared.primary} chip={(entry) => sharedChip(entry, true)} />

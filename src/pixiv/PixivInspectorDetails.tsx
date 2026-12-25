@@ -23,7 +23,7 @@ import {
   InspectorTray,
   InspectorTrayRow,
 } from "../shell/InspectorDetails";
-import { InspectorSize } from "../shell/InspectorSize";
+import { InspectorLook, InspectorSize } from "../shell/InspectorSize";
 import { ReadOnlyTag } from "../tags/TagChip";
 import { Menu, MenuItem, MenuPopup } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
@@ -353,18 +353,18 @@ function WorkName({
 function WorkSize({ work, page = 0, paging }: { work: PixivWork; page?: number; paging: string | false }) {
   const size = page === 0 ? work : knownPageSizes(work)?.[page];
   const label = paging && <span className="pw-insp-paging">{paging}</span>;
-  const sized = size && size.width > 0 && size.height > 0;
+  const sized = Boolean(size && size.width > 0 && size.height > 0);
   if (!sized && !label) return null;
   return (
-    <div className="insp-look">
-      {sized ? (
-        <InspectorSize width={size.width} height={size.height} estimated={page > 0}>
-          {label}
-        </InspectorSize>
-      ) : (
-        <div className="insp-size">{label}</div>
-      )}
-    </div>
+    <InspectorLook>
+      <InspectorSize
+        width={sized ? size?.width : undefined}
+        height={sized ? size?.height : undefined}
+        estimated={page > 0}
+      >
+        {label}
+      </InspectorSize>
+    </InspectorLook>
   );
 }
 

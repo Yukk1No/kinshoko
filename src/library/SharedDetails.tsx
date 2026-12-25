@@ -24,7 +24,7 @@ export function ManyHeading({ count, note, children }: { count: number; note?: s
   return (
     <div className="insp-many">
       {children}
-      <h2 className="insp-headline">{t("shared.title", { count })}</h2>
+      <h2 className="k-title">{t("shared.title", { count })}</h2>
       {note && <p className="k-description is-body">{note}</p>}
     </div>
   );

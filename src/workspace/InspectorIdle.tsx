@@ -70,7 +70,7 @@ export function InspectorIdle({
     <div className="insp-idle">
       {name && (
         <header>
-          <h2 className="insp-headline">{name}</h2>
+          <h2 className="k-title">{name}</h2>
           {count !== null && <p className="k-description is-body">{t("resultCount", { count })}</p>}
         </header>
       )}

@@ -401,9 +401,10 @@
 }
 .pw-insp-batch {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
 }
 /* 无底按钮的图标和上面按钮的左沿对齐；行尾图标右沿与内容区对齐。 */
 .pw-insp-batch > .k-btn {
@@ -411,6 +412,22 @@
 }
 .pw-insp-batch > .k-icon-btn {
   margin-right: -6px;
+}
+/* 浮起面板最窄（160 px，内容区约 120 px）时，纸面组合按钮与批量按钮允许折行，避免中英文裁切或撑破容器。 */
+@container insp-selection (width < 160px) {
+  .pw-insp-task > .k-btn,
+  .pw-insp-batch > .k-btn {
+    height: auto;
+    min-height: var(--h);
+    padding: 5px 8px;
+    white-space: normal;
+    text-align: center;
+  }
+  .pw-insp-batch > .k-btn {
+    min-height: var(--h-sm);
+    margin-left: -4px;
+    padding-inline: 6px;
+  }
 }
 .pw-insp-writing {
   display: inline-flex;

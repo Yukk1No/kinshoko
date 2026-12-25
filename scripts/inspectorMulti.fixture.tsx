@@ -96,6 +96,7 @@ const COMMON: Record<string, TagLabel[]> = {
 /** 面板的名字是“情形-内容”，例如 set-long。 */
 const PANELS = [
   "single-long",
+  "single-plain",
   "single-sameone",
   "single-sameshort",
   ...Object.keys(COMMON)
@@ -163,17 +164,18 @@ const calls = fakeBackend.typed({
 });
 (window as unknown as { calls: typeof calls }).calls = calls;
 
-// 缩略图换成一块颜色，不去请求应用自己的协议；图的地址接在 # 后面。
+// 缩略图换成含五种真实绘画主色的 SVG，不请求应用协议；图库单图的一笔色卡也能真实取色加载。
 const SWATCH = `data:image/svg+xml,${encodeURIComponent(
-  '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160"><rect width="120" height="160" fill="#a9b8c9"/><circle cx="60" cy="62" r="34" fill="#efe3d3"/></svg>',
+  '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="160">' +
+    '<rect width="120" height="160" fill="#2e4a44"/>' +
+    '<rect y="0" width="52" height="160" fill="#527a68"/>' +
+    '<rect x="52" y="0" width="34" height="160" fill="#c98862"/>' +
+    '<rect x="86" y="0" width="20" height="160" fill="#d9c6a5"/>' +
+    '<rect x="106" y="0" width="14" height="160" fill="#8f4a5c"/>' +
+    "</svg>",
 )}#`;
 const internals = (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: () => string } }).__TAURI_INTERNALS__;
 internals.convertFileSrc = () => SWATCH;
-
-// 色卡要读像素、开后台线程，和这里量的无关：离屏的图不加载，色卡就不出现。
-window.Image = function OffscreenImage() {
-  return document.createElement("i");
-} as unknown as typeof Image;
 
 const noop = () => {};
 const drag = { width: WIDTH, resizing: false, preview: noop };
@@ -182,11 +184,34 @@ function inspectorOf(panel: string): ComponentProps<typeof WorkspaceInspector>["
   const kind = panel.split("-")[0];
   const ids = kind === "many" ? [0, 1, 2, 3, 4, 5, 6].map((i) => `${panel}-${i}`) : [panel];
   const frozen = kind === "all" ? { count: 1240, revision: "r1", soleLibrary: LIBRARY } : undefined;
+  const selectedCards =
+    kind === "single"
+      ? [
+          {
+            id: panel,
+            libraryId: LIBRARY,
+            imageId: panel,
+            width: 2480,
+            height: 3508,
+            adult: false,
+            sources: [
+              {
+                libraryId: LIBRARY,
+                libraryName: "参考库",
+                imageId: panel,
+                unavailable: null,
+                matches: true,
+                deleted: false,
+              },
+            ],
+          },
+        ]
+      : [];
   return {
     frozen,
     selected: new Set(ids),
     selectionLibrary: LIBRARY,
-    selectedCards: [],
+    selectedCards,
     imageSet: kind === "set" ? { libraryId: LIBRARY, setKey: panel } : null,
     eligible: true,
     inspected: null,
