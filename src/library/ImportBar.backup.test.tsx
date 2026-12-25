@@ -285,4 +285,271 @@ describe("选中的路径里有图库备份", () => {
     await waitFor(() => expect(fake.calls("restore_backup_source")).toHaveLength(1));
     expect(await screen.findByText(/无法恢复备份.*坏了/)).toBeTruthy();
   });
+
+  it("读取单日期期间关闭卡片后，晚回结果不再弹出存放位置也不报错", async () => {
+    const pending = Promise.withResolvers<{ snapshots: ReturnType<typeof snapshot>[]; unreadable: [] }>();
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      open_package: notAFile,
+      import_backups: ["E:/移动盘"],
+      pick_folder: "D:/恢复",
+      backup_source_snapshots: () => pending.promise,
+      restore_backup_source: restored,
+    });
+    render(<ToastProvider>{bar()}</ToastProvider>);
+    act(() => {
+      actions.current!.paths(["E:/移动盘"]);
+    });
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
+    await waitFor(() => expect(fake.calls("backup_source_snapshots")).toHaveLength(1));
+
+    fireEvent.click(within(card).getByRole("button", { name: "不恢复" }));
+    expect(screen.queryByRole("alert", { name: "这是图库备份" })).toBeNull();
+
+    await act(async () => {
+      pending.resolve({ snapshots: [snapshot("s1", 1_796_795_262_698)], unreadable: [] });
+    });
+    expect(fake.calls("pick_folder")).toEqual([]);
+    expect(fake.calls("restore_backup_source")).toEqual([]);
+    expect(screen.queryByText(/无法恢复/)).toBeNull();
+  });
+
+  it.each(["读取失败", "空日期"])("读取期间关闭卡片后，晚回%s不再报错", async (kind) => {
+    const pending = Promise.withResolvers<{ snapshots: ReturnType<typeof snapshot>[]; unreadable: [] }>();
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      open_package: notAFile,
+      import_backups: ["E:/移动盘"],
+      pick_folder: "D:/恢复",
+      backup_source_snapshots: () => pending.promise,
+    });
+    render(<ToastProvider>{bar()}</ToastProvider>);
+    act(() => {
+      actions.current!.paths(["E:/移动盘"]);
+    });
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
+    await waitFor(() => expect(fake.calls("backup_source_snapshots")).toHaveLength(1));
+
+    fireEvent.click(within(card).getByRole("button", { name: "不恢复" }));
+    expect(screen.queryByRole("alert", { name: "这是图库备份" })).toBeNull();
+
+    await act(async () => {
+      if (kind === "读取失败") pending.reject({ code: "backupFolderRequired" });
+      else pending.resolve({ snapshots: [], unreadable: [] });
+    });
+    expect(fake.calls("pick_folder")).toEqual([]);
+    expect(screen.queryByText(/无法恢复/)).toBeNull();
+  });
+
+  it("选存放位置期间关闭卡片后，晚回目录不再开始恢复也不报错", async () => {
+    const into = Promise.withResolvers<string | null>();
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      open_package: notAFile,
+      import_backups: ["E:/移动盘"],
+      backup_source_snapshots: { snapshots: [snapshot("s1", 1_796_795_262_698)], unreadable: [] },
+      pick_folder: () => into.promise,
+      restore_backup_source: restored,
+    });
+    render(<ToastProvider>{bar()}</ToastProvider>);
+    act(() => {
+      actions.current!.paths(["E:/移动盘"]);
+    });
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
+    await waitFor(() => expect(fake.calls("pick_folder")).toHaveLength(1));
+
+    fireEvent.click(within(card).getByRole("button", { name: "不恢复" }));
+    expect(screen.queryByRole("alert", { name: "这是图库备份" })).toBeNull();
+
+    await act(async () => {
+      into.resolve("D:/恢复");
+    });
+    expect(fake.calls("restore_backup_source")).toEqual([]);
+    expect(screen.queryByText(/无法恢复/)).toBeNull();
+    expect(screen.queryByText(/已恢复为新图库/)).toBeNull();
+  });
+
+  it("关闭后又拖入同一路径，早先未返回的读取不再弹出存放位置", async () => {
+    const first = Promise.withResolvers<{ snapshots: ReturnType<typeof snapshot>[]; unreadable: [] }>();
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      open_package: notAFile,
+      import_backups: ["E:/移动盘"],
+      pick_folder: "D:/恢复",
+      backup_source_snapshots: () => first.promise,
+      restore_backup_source: restored,
+    });
+    render(<ToastProvider>{bar()}</ToastProvider>);
+    act(() => {
+      actions.current!.paths(["E:/移动盘"]);
+    });
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
+    await waitFor(() => expect(fake.calls("backup_source_snapshots")).toHaveLength(1));
+
+    fireEvent.click(within(card).getByRole("button", { name: "不恢复" }));
+    expect(screen.queryByRole("alert", { name: "这是图库备份" })).toBeNull();
+
+    act(() => {
+      actions.current!.paths(["E:/移动盘"]);
+    });
+    const reopened = await screen.findByRole("alert", { name: "这是图库备份" });
+
+    await act(async () => {
+      first.resolve({ snapshots: [snapshot("s1", 1_796_795_262_698)], unreadable: [] });
+    });
+    expect(fake.calls("pick_folder")).toEqual([]);
+    expect(fake.calls("restore_backup_source")).toEqual([]);
+    expect(within(reopened).getByRole<HTMLButtonElement>("button", { name: "恢复…" }).disabled).toBe(false);
+  });
+
+  it("乱序切换恢复源 A/B 时，旧源 A 晚回单日期被丢弃不可提交，只按 B 恢复所选日期", async () => {
+    const first = Promise.withResolvers<{ snapshots: ReturnType<typeof snapshot>[]; unreadable: [] }>();
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      open_package: notAFile,
+      import_backups: ["E:/备份A", "E:/备份B"],
+      pick_folder: "D:/恢复",
+      backup_source_snapshots: ({ source }) =>
+        source === "E:/备份A"
+          ? first.promise
+          : {
+              snapshots: [snapshot("B1", 1_796_795_262_698), snapshot("B2", 1_796_708_862_698)],
+              unreadable: [],
+            },
+      restore_backup_source: restored,
+    });
+    render(<ToastProvider>{bar()}</ToastProvider>);
+    act(() => {
+      actions.current!.paths(["E:/备份A", "E:/备份B"]);
+    });
+    const cards = await screen.findAllByRole("alert", { name: "这是图库备份" });
+    expect(cards).toHaveLength(2);
+    const [cardA, cardB] = cards;
+
+    fireEvent.click(within(cardA).getByRole("button", { name: "恢复…" }));
+    await waitFor(() => expect(fake.calls("backup_source_snapshots")).toHaveLength(1));
+
+    fireEvent.click(within(cardB).getByRole("button", { name: "恢复…" }));
+    const datesB = await within(cardB).findAllByRole("button", { name: /\d+月\d+日/ });
+    expect(datesB).toHaveLength(2);
+
+    await act(async () => {
+      first.resolve({ snapshots: [snapshot("A1", 1_796_795_262_698)], unreadable: [] });
+    });
+    expect(fake.calls("pick_folder")).toEqual([]);
+    expect(fake.calls("restore_backup_source")).toEqual([]);
+    expect(within(cardA).getByRole("button", { name: "恢复…" })).toBeTruthy();
+
+    fireEvent.click(datesB[1]);
+    await waitFor(() => expect(fake.calls("restore_backup_source")).toHaveLength(1));
+    expect(fake.calls("restore_backup_source")[0]?.args).toEqual({
+      source: "E:/备份B",
+      snapshotId: "B2",
+      into: "D:/恢复",
+    });
+    expect(screen.queryByText(/无法恢复/)).toBeNull();
+  });
+
+  it("关闭无关卡片 B 时，不中断卡片 A 正在进行的读取与恢复", async () => {
+    const pendingA = Promise.withResolvers<{ snapshots: ReturnType<typeof snapshot>[]; unreadable: [] }>();
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      open_package: notAFile,
+      import_backups: ["E:/备份A", "E:/备份B"],
+      pick_folder: "D:/恢复",
+      backup_source_snapshots: () => pendingA.promise,
+      restore_backup_source: restored,
+    });
+    render(<ToastProvider>{bar()}</ToastProvider>);
+    act(() => {
+      actions.current!.paths(["E:/备份A", "E:/备份B"]);
+    });
+    const [cardA, cardB] = await screen.findAllByRole("alert", { name: "这是图库备份" });
+
+    fireEvent.click(within(cardA).getByRole("button", { name: "恢复…" }));
+    await waitFor(() => expect(fake.calls("backup_source_snapshots")).toHaveLength(1));
+
+    fireEvent.click(within(cardB).getByRole("button", { name: "不恢复" }));
+    expect(screen.getAllByRole("alert", { name: "这是图库备份" })).toHaveLength(1);
+
+    await act(async () => {
+      pendingA.resolve({ snapshots: [snapshot("A1", 1_796_795_262_698)], unreadable: [] });
+    });
+    await waitFor(() => expect(fake.calls("restore_backup_source")).toHaveLength(1));
+    expect(fake.calls("restore_backup_source")[0]?.args).toEqual({
+      source: "E:/备份A",
+      snapshotId: "A1",
+      into: "D:/恢复",
+    });
+  });
+
+  it("乱序切换源 A/B 时，旧源 A 晚回多日期或失败不覆盖 B 也不报错", async () => {
+    const first = Promise.withResolvers<{ snapshots: ReturnType<typeof snapshot>[]; unreadable: [] }>();
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      open_package: notAFile,
+      import_backups: ["E:/备份A", "E:/备份B"],
+      pick_folder: "D:/恢复",
+      backup_source_snapshots: ({ source }) =>
+        source === "E:/备份A"
+          ? first.promise
+          : {
+              snapshots: [snapshot("B1", 1_796_795_262_698), snapshot("B2", 1_796_708_862_698)],
+              unreadable: [],
+            },
+      restore_backup_source: restored,
+    });
+    render(<ToastProvider>{bar()}</ToastProvider>);
+    act(() => {
+      actions.current!.paths(["E:/备份A", "E:/备份B"]);
+    });
+    const [cardA, cardB] = await screen.findAllByRole("alert", { name: "这是图库备份" });
+
+    fireEvent.click(within(cardA).getByRole("button", { name: "恢复…" }));
+    await waitFor(() => expect(fake.calls("backup_source_snapshots")).toHaveLength(1));
+
+    fireEvent.click(within(cardB).getByRole("button", { name: "恢复…" }));
+    const datesB = await within(cardB).findAllByRole("button", { name: /\d+月\d+日/ });
+    expect(datesB).toHaveLength(2);
+
+    await act(async () => {
+      first.reject({ code: "backupFolderRequired" });
+    });
+    expect(screen.queryByText(/无法恢复/)).toBeNull();
+    expect(within(cardA).getByRole("button", { name: "恢复…" })).toBeTruthy();
+    expect(within(cardB).getAllByRole("button", { name: /\d+月\d+日/ })).toHaveLength(2);
+  });
+
+  it("展开多日期后关闭卡片再重新拖入同一路径，回到初始恢复按钮不残留旧日期", async () => {
+    fakeBackend.typed({
+      plan_restore_names: planNames(),
+      open_package: notAFile,
+      import_backups: ["D:/下载/备份.zip"],
+      backup_source_snapshots: {
+        snapshots: [snapshot("new", 1_796_795_262_698), snapshot("old", 1_796_708_862_698)],
+        unreadable: [],
+      },
+    });
+    render(<ToastProvider>{bar()}</ToastProvider>);
+    act(() => {
+      actions.current!.paths(["D:/下载/备份.zip"]);
+    });
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
+    expect(await within(card).findAllByRole("button", { name: /\d+月\d+日/ })).toHaveLength(2);
+
+    fireEvent.click(within(card).getByRole("button", { name: "不恢复" }));
+    expect(screen.queryByRole("alert", { name: "这是图库备份" })).toBeNull();
+
+    act(() => {
+      actions.current!.paths(["D:/下载/备份.zip"]);
+    });
+    const reopened = await screen.findByRole("alert", { name: "这是图库备份" });
+    expect(within(reopened).getByRole("button", { name: "恢复…" })).toBeTruthy();
+    expect(within(reopened).queryAllByRole("button", { name: /\d+月\d+日/ })).toEqual([]);
+  });
 });
