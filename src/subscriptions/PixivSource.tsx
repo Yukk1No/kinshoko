@@ -55,7 +55,7 @@ export function OutsideLink({ url, name }: { url: string; name?: string }) {
 
 /**
  * pixiv 图的来源行：在订阅页看这件作品、看这位画师，行尾是 pixiv 收藏与浏览器。选中、悬停、聚焦都不联网，
- * 只有画师点了才查。去不了 pixiv（正在离开图库页、来源已经不对）时只留浏览器。
+ * 只有画师点了才查。去不了 pixiv（不在图库页、来源已经不对）时只留浏览器。
  */
 export function PixivSource({ url, ready, ...image }: ImageKey & { url: string; ready: boolean }) {
   const { t } = useTranslation("inspector");
@@ -74,7 +74,9 @@ export function PixivSource({ url, ready, ...image }: ImageKey & { url: string; 
     entry.safeMode,
     entry.generation,
   ]);
-  return <Actions key={key} url={url} from={from} current={() => ready && origin.current()} entry={entry} />;
+  return (
+    <Actions key={key} url={url} from={from} current={() => ready && !entry.away && origin.current()} entry={entry} />
+  );
 }
 
 function Actions({

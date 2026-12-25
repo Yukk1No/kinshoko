@@ -135,6 +135,16 @@ it.each(["all", "library", "viewer", "copies", "folder", "unassigned", "smart", 
   },
 );
 
+it("到了画师页，焦点落在“返回图库”上，键盘和读屏接着用", async () => {
+  start();
+  await select(target.id);
+  const entry = await button();
+  entry.focus();
+  fireEvent.click(entry);
+  await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("返回图库"));
+  expect(document.activeElement?.closest(".pw-top-island")).toBeTruthy();
+});
+
 it("返回时机器卡住，详情晚几帧才读回来：焦点仍回到原按钮，不改落到图片卡上", async () => {
   setMedia("(prefers-reduced-motion: reduce)", true);
   const fake = start();

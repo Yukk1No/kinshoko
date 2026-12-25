@@ -133,7 +133,7 @@
 
 ## 动效
 
-时长与曲线不另写数值，只用下面这些。系统开启减弱动效时，样式里的时长令牌都归零，脚本里的过渡读 `src/ui/reducedMotion.ts` 直接到终态。
+时长与曲线不另写数值，只用下面这些。系统开启减弱动效时，样式里的时长令牌都归零（只留 `--t-calm`），脚本里的过渡读 `src/ui/reducedMotion.ts` 直接到终态。
 
 **样式表令牌**（`tokens.css`）
 
@@ -156,6 +156,7 @@
 | `--t-indicator` | 360 ms | 左栏选中短条滑动（`src/library/useIndicatorSlide.ts`） |
 | `--t-stagger` | 18 ms | 侧栏目录展开时各行依次落下，每行晚这么多（`src/shell/sidebar.css`） |
 | `--t-toast` | 400 ms | 轻提示叠放与展开时的位移（`src/ui/toast.css`） |
+| `--t-calm` | 150 ms | 减弱动效时留下的短淡入淡出，只有这一项不归零（图片页与订阅页互换，`src/shell/page-swap.css`） |
 | `--t-splash` | 360 ms | 启动画面退场时标志与文字淡出（`src/shell/startup-splash.css`） |
 | `--t-splash-hold` | 250 ms | 启动画面退场前标志多停的一会儿（同上） |
 | `--t-exit-settle` | 520 ms | 图片墙删除离场（Peel）后空位弹簧收拢的时长（`src/wall/exit/`） |
