@@ -319,3 +319,47 @@ describe("去不成的时候", () => {
     only();
   });
 });
+
+describe("正在换到订阅页", () => {
+  const page = (section: "browse" | "captures" | "subscriptions", entering: boolean) => (
+    <ArtistJump
+      section={section}
+      entering={entering}
+      generation={0}
+      navigate={navigate}
+      onOpenSettings={settings}
+      safe={false}
+      status={status()}
+    >
+      <ArtistOrigin value={{ cardId: "c", viewKey: "v", current: () => true }}>
+        <PixivSource libraryId="L1" imageId="img" expectedWorkId="42" url={URL} ready />
+      </ArtistOrigin>
+    </ArtistJump>
+  );
+  const typed = () =>
+    fakeBackend.typed({
+      subscription_work: work("42"),
+      subscription_resolve_image_artist: { userId: "9", name: "画师" },
+      subscription_set_bookmark: null,
+    });
+
+  it("来源行还看得见的那一小段里原样留着，按了也不再查；换完就只剩浏览器链接", async () => {
+    const fake = typed();
+    const { rerender } = render(page("browse", false));
+    rerender(page("subscriptions", true));
+    fireEvent.click(workButton());
+    fireEvent.click(heart());
+    await act(async () => {});
+    expect(asked(fake)).toBe(0);
+    rerender(page("subscriptions", false));
+    expect(screen.queryByRole("button", { name: "在订阅页查看这件作品" })).toBeNull();
+  });
+
+  it("从截图侧栏去订阅页时，来源行不会忽然多出按钮", () => {
+    typed();
+    const { rerender } = render(page("browse", false));
+    rerender(page("captures", false));
+    rerender(page("subscriptions", true));
+    expect(screen.queryByRole("button", { name: "在订阅页查看这件作品" })).toBeNull();
+  });
+});

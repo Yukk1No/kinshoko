@@ -1,22 +1,34 @@
 /* 图片页与订阅页之间的过渡（usePageSwap，上下翻）：图标轨上订阅在下面，订阅页从下面翻上来盖住图片页，
-   图片页往上让；回来时反过来。侧栏不收。订阅页的 Dock 晚一拍升上来，离开时先落下。 */
+   图片页往上让；回来时反过来。侧栏不收，详情面板停在原处。订阅页的 Dock 晚一拍升上来，离开时先落下。 */
 .app-workspace[data-swap] {
   position: absolute;
   inset: 0;
   z-index: 5;
 }
-.app-workspace[data-swap="in"] {
-  animation: page-swap-in var(--t-slow) var(--ease) both;
-}
 .app-workspace[data-swap="out"] {
-  animation: page-swap-out var(--t-slow) var(--ease) both;
   pointer-events: none;
 }
-.app-workspace[data-swap-under="leave"] > .app-body {
+.app-workspace[data-swap="in"] > .app-body > :not(.inspector) {
+  animation: page-swap-in var(--t-slow) var(--ease) both;
+}
+.app-workspace[data-swap="out"] > .app-body > :not(.inspector) {
+  animation: page-swap-out var(--t-slow) var(--ease) both;
+}
+.app-workspace[data-swap-under="leave"] > .app-body > :not(.inspector) {
   animation: page-swap-under-leave var(--t-slow) var(--ease) both;
 }
-.app-workspace[data-swap-under="return"] > .app-body {
+.app-workspace[data-swap-under="return"] > .app-body > :not(.inspector) {
   animation: page-swap-under-return var(--t-slow) var(--ease) both;
+}
+/* 两页的详情面板叠在同一处：底下那张纸不动，上面这张只变透明度，看着是同一张纸换了内容。投影由底下那张画。 */
+.app-workspace[data-swap] > .app-body > .inspector {
+  box-shadow: none;
+}
+.app-workspace[data-swap="in"] > .app-body > .inspector {
+  animation: page-swap-show var(--t-slow) var(--ease) both;
+}
+.app-workspace[data-swap="out"] > .app-body > .inspector {
+  animation: page-swap-hide var(--t-slow) var(--ease) both;
 }
 .app-workspace[data-swap="in"] .pw-dock-bar {
   animation: page-swap-dock-in var(--t-slow) var(--spring) var(--t-fast) both;
@@ -58,5 +70,33 @@
   to {
     transform: translateY(24px);
     opacity: 0;
+  }
+}
+@keyframes page-swap-show {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes page-swap-hide {
+  to {
+    opacity: 0;
+  }
+}
+/* 减弱动效：两页只淡过去，不移动（全局规则在 tokens.css 里放过这几层）。 */
+@media (prefers-reduced-motion: reduce) {
+  .app-workspace[data-swap="in"] > .app-body > :is(*, .inspector) {
+    animation: page-swap-show var(--t-calm) var(--ease) both;
+  }
+  .app-workspace[data-swap="out"] > .app-body > :is(*, .inspector) {
+    animation: page-swap-hide var(--t-calm) var(--ease) both;
+  }
+  .app-workspace[data-swap-under="leave"] > .app-body > :not(.inspector) {
+    animation: page-swap-hide var(--t-calm) var(--ease) both;
+  }
+  .app-workspace[data-swap-under="return"] > .app-body > :not(.inspector) {
+    animation: page-swap-show var(--t-calm) var(--ease) both;
+  }
+  .app-workspace:is([data-swap="in"], [data-swap="out"]) .pw-dock-bar {
+    animation: none;
   }
 }

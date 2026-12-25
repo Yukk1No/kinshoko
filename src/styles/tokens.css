@@ -187,6 +187,7 @@
   /* 有名字的单项时长：只用在登记的那一处（design/ui-system/scales.md「动效」） */
   --t-progress: 600ms; /* 打标进度环的弧长变化 */
   --t-toast: 400ms; /* 轻提示叠放与展开时的位移 */
+  --t-calm: 150ms; /* 减弱动效时留下的短淡入淡出，只有这一项在减弱动效时不归零 */
   --t-splash: 360ms; /* 启动画面退场时标志与文字淡出 */
   --t-splash-hold: 250ms; /* 启动画面退场前标志多停的一会儿 */
   --t-exit-settle: 520ms; /* 图片墙贴纸撕起离场后的空位弹簧收拢 */
@@ -283,9 +284,16 @@
 /* The one global switch for reduced motion, for rules that hardcode a duration: animations jump to their end state in one frame and
    transitions apply at once. `.k-spinner` is the exception: a spinner is the only sign of progress, so it keeps its own slower rotation.
    The tagging pieces are exceptions too: their own reduced-motion rule removes the animation outright, and `!important` rules in
-   the tokens layer would otherwise beat that feature-layer rule. */
+   the tokens layer would otherwise beat that feature-layer rule. The two pages of a page swap keep a short fade (`--t-calm`, page-swap.css). */
 @media (prefers-reduced-motion: reduce) {
-  *:where(:not(.k-spinner, .k-tagging-track, .k-tagging-arc)),
+  *:where(
+    :not(
+      .k-spinner,
+      .k-tagging-track,
+      .k-tagging-arc,
+      .app-workspace:is([data-swap], [data-swap-under]) > .app-body > *
+    )
+  ),
   *:where(:not(.k-spinner, .k-tagging-track, .k-tagging-arc))::before,
   *:where(:not(.k-spinner, .k-tagging-track, .k-tagging-arc))::after {
     animation-duration: 0.01ms !important;

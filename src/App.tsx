@@ -116,12 +116,12 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
     setSection("browse");
     setPaneOpen(true);
   }, [setPaneOpen]);
-  const subscriptions = useSubscriptionSection(section, setSection);
+  /** 启动时后端打开上次的资料库（成功或失败）之后才进工作区。打开了哪个是后端细节（ADR-0008）。 */
+  const [opened, setOpened] = useState(false);
+  const subscriptions = useSubscriptionSection(section, setSection, splashGone && opened);
   const swap = usePageSwap(subscriptions.page !== null);
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
-  /** 启动时后端打开上次的资料库（成功或失败）之后才进工作区。打开了哪个是后端细节（ADR-0008）。 */
-  const [opened, setOpened] = useState(false);
   /** undefined：还没读到登记。 */
   const [hasProviders, setHasProviders] = useState<boolean | undefined>(undefined);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -469,6 +469,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
         status={subscriptions.status}
         safe={lensSafe}
         generation={safeToggles}
+        entering={swap.phase === "in"}
         leaving={swap.subscriptionsLeaving}
         onOpenSettings={() => openSettings("subscriptions")}
       >

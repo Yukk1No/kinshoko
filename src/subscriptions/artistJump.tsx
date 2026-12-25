@@ -39,8 +39,7 @@ export function useArtistReturnTarget(origin: Origin | null) {
 export const ArtistOrigin = createContext<Origin | null>(null);
 export const ArtistVisit = createContext<(Visit & { back: () => void }) | null>(null);
 export const useArtistVisit = () => useContext(ArtistVisit);
-/** 图库页能不能去 pixiv：不在图库页、还没读到订阅状态时为 null。 */
-export const Entry = createContext<{
+type EntryValue = {
   /** 设置里打开了订阅。 */
   enabled: boolean;
   /** 登录着的账号；没登录或登录过期时是空字符串。 */
@@ -52,8 +51,12 @@ export const Entry = createContext<{
   login: () => void;
   /** 去打开订阅：设置 › 订阅。 */
   settings: () => void;
+  /** 正在换到订阅页：来源行还看得见，原样留着，但不再接收操作。 */
+  away?: boolean;
   open: (artist: Artist, from: From, work?: PixivWork) => void;
-} | null>(null);
+};
+/** 图库页能不能去 pixiv：不在图库页、还没读到订阅状态时为 null。 */
+export const Entry = createContext<EntryValue | null>(null);
 
 export function ArtistJump({
   section,
@@ -61,6 +64,7 @@ export function ArtistJump({
   status,
   safe,
   generation,
+  entering = false,
   leaving = false,
   onOpenSettings,
   children,
@@ -71,6 +75,8 @@ export function ArtistJump({
   status: SubscriptionStatus | null;
   safe: boolean;
   generation: number;
+  /** 正在换到订阅页，图库页还看得见。 */
+  entering?: boolean;
   leaving?: boolean;
   children: ReactNode;
 }) {
@@ -120,27 +126,29 @@ export function ArtistJump({
       if (missing) toast.show({ title: t("artistJump.missing") });
     });
   }, [section, leaving, restore, targets, t, toast]);
+  const entry: EntryValue | null =
+    section === "browse" && status
+      ? {
+          enabled: status.enabled,
+          ownerUserId,
+          expired: login?.state === "expired",
+          safeMode: safe,
+          generation,
+          login: () => navigate("subscriptions"),
+          settings: onOpenSettings,
+          open: (artist, from, work) => {
+            setVisit({ visitId: ++serial.current, ownerUserId, artist, work, from });
+            navigate("subscriptions");
+          },
+        }
+      : null;
+  /** 去订阅页之前那一页的样子，换页途中照着留。 */
+  const lastEntry = useRef<EntryValue | null>(null);
+  if (!active) lastEntry.current = entry;
+  const shownEntry = entry ?? (active && entering && lastEntry.current ? { ...lastEntry.current, away: true } : null);
   return (
     <ArtistVisit value={displayed && { ...displayed, back }}>
-      <Entry
-        value={
-          section === "browse" && status
-            ? {
-                enabled: status.enabled,
-                ownerUserId,
-                expired: login?.state === "expired",
-                safeMode: safe,
-                generation,
-                login: () => navigate("subscriptions"),
-                settings: onOpenSettings,
-                open: (artist, from, work) => {
-                  setVisit({ visitId: ++serial.current, ownerUserId, artist, work, from });
-                  navigate("subscriptions");
-                },
-              }
-            : null
-        }
-      >
+      <Entry value={shownEntry}>
         <BookmarkMemory value={memory}>
           <Targets value={targets}>{children}</Targets>
         </BookmarkMemory>
