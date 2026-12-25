@@ -1,7 +1,7 @@
 //! 同库换文件夹：一个写事务，参考图 id、参考组与钉图都不变。
 
 use super::support::*;
-use kinshoko_core::capture_move::MoveOutcome;
+use kinshoko_core::capture_move::{MoveOrigin, MoveOutcome};
 use kinshoko_core::library::ImageEdit;
 
 #[test]
@@ -14,7 +14,9 @@ fn moving_within_a_library_changes_only_this_collections_folder() {
     assert_eq!(w.source_of(&member), library_member(&collected));
 
     let to = w.dest(&w.a, Some(&poses));
-    let done = w.run(&placement, &to, "same-1").unwrap();
+    let request = w.request(&placement, &to, "same-1");
+    let (done, origin) = w.moves.run_with_origin(&w.host, &request).unwrap();
+    assert_eq!(origin, MoveOrigin::Execution);
     assert!(matches!(done, MoveOutcome::Moved { .. }));
     assert_eq!(moved_reference(&done), collected);
     assert_eq!(w.images(&w.a).len(), 1);
@@ -28,10 +30,9 @@ fn moving_within_a_library_changes_only_this_collections_folder() {
     assert_eq!(row.folder_id.as_deref(), Some(poses.as_str()));
 
     // 同一请求重试拿回同一结果；同一请求换了目标是冲突。
-    assert_eq!(
-        moved_reference(&w.run(&placement, &to, "same-1").unwrap()),
-        collected
-    );
+    let (again, origin) = w.moves.run_with_origin(&w.host, &request).unwrap();
+    assert_eq!(origin, MoveOrigin::AppliedRecord);
+    assert_eq!(again, done);
     assert!(is_conflict(&w.run(
         &placement,
         &w.dest(&w.a, Some(&hands)),
@@ -82,13 +83,14 @@ fn the_same_place_is_unchanged_and_keeps_the_credential() {
     let capture = w.capture(4);
     let (placement, collected) = w.collect(&capture, &w.dest(&w.a, Some(&hands)));
     let here = w.dest(&w.a, Some(&hands));
-    let done = w.run(&placement, &here, "here").unwrap();
+    let request = w.request(&placement, &here, "here");
+    let (done, origin) = w.moves.run_with_origin(&w.host, &request).unwrap();
+    assert_eq!(origin, MoveOrigin::Execution);
     assert!(matches!(done, MoveOutcome::Unchanged { .. }));
     assert_eq!(moved_reference(&done), collected);
-    assert!(matches!(
-        w.run(&placement, &here, "here").unwrap(),
-        MoveOutcome::Unchanged { .. }
-    ));
+    let (again, origin) = w.moves.run_with_origin(&w.host, &request).unwrap();
+    assert_eq!(origin, MoveOrigin::AppliedRecord);
+    assert_eq!(again, done);
     assert_eq!(w.folders_of(&w.a, &collected.image_id), [hands]);
 }
 
