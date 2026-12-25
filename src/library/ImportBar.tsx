@@ -108,10 +108,10 @@ export function ImportBar({
       latest.current = null;
     };
   }, [enabled, allowNew]);
-  // 两份路径可能在下次渲染前一起返回。拿到路径时立即占用预检，后续只复核范围和任务。
-  const inspecting = useRef(false);
+  // 两份路径可能在下次渲染前一起返回，拿到路径时立即占用预检。
+  const inspecting = useRef<object | null>(null);
   const canContinue = () => latest.current?.allowNew === true;
-  const canRequest = () => canContinue() && !inspecting.current;
+  const canRequest = () => canContinue() && inspecting.current === null;
   const reportInspectionError = (error: unknown) => toast.error(t("failed.inspect", { error: errorText(error) }));
 
   const start = async (paths: string[], fromEagle = false, options?: ImportOptions, fixed?: SaveDestination) => {
@@ -142,9 +142,12 @@ export function ImportBar({
     options?: ImportOptions,
     fixed?: SaveDestination,
   ) => {
-    const allowed = origin === "new" ? canContinue : () => latest.current?.enabled === true;
-    if (!paths.length || inspecting.current || !allowed()) return;
-    inspecting.current = true;
+    if (!paths.length || !(origin === "new" ? canRequest() : latest.current?.enabled)) return;
+    // 中断提示的“重新导入”可以接手。旧预检返回后不能覆盖计划，也不能替它解除忙态。
+    const request = {};
+    inspecting.current = request;
+    const allowed = () =>
+      inspecting.current === request && (origin === "new" ? canContinue() : latest.current?.enabled === true);
     setPreparing(true);
     try {
       const found = fromEagle ? [] : await importBackups(paths);
@@ -167,8 +170,10 @@ export function ImportBar({
     } catch (error) {
       if (allowed()) reportInspectionError(error);
     } finally {
-      inspecting.current = false;
-      if (latest.current) setPreparing(false);
+      if (inspecting.current === request) {
+        inspecting.current = null;
+        if (latest.current) setPreparing(false);
+      }
     }
   };
   const startPlan = async () => {

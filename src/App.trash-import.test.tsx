@@ -180,6 +180,25 @@ describe("回收站范围下的导入", () => {
     expect(sent("cancel_import")).toEqual([]);
   });
 
+  it("进入回收站后，未返回的拖入预检不吞掉中断任务的重新导入", async () => {
+    const pending = Promise.withResolvers<string[]>();
+    const interrupted = ["D:\\参考\\中断.png"];
+    let calls = 0;
+    await openWorkspace({
+      recovery: { ...clean, interrupted },
+      import_backups: () => (++calls === 1 ? pending.promise : []),
+    });
+    await act(() => emit("kinshoko-file-drop", paths));
+    await waitFor(() => expect(sent("import_backups")).toHaveLength(1));
+    await enterTrash();
+
+    fireEvent.click(await screen.findByRole("button", { name: "重新导入" }));
+    await screen.findByRole("dialog", { name: "导入图片" });
+    await act(async () => pending.resolve([]));
+    await confirmImport();
+    await waitFor(() => expect(sent("start_import")).toMatchObject([{ source: { paths: interrupted } }]));
+  });
+
   it("拖入时不显示松开即可导入；松开后不导入，只发一条不是错误的通知", async () => {
     await inTrash();
     fireEvent.dragEnter(window, { dataTransfer: { types: ["Files"] } });
