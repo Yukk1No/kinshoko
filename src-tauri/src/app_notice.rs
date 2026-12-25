@@ -40,6 +40,8 @@ pub(crate) enum AppNotice {
     ArtistDirectoryChanged(DirectoryChange),
     TaggingStatus(TaggingSnapshot),
     UpdateChannelChanged,
+    /// 在后台注册快捷键后，哪些键没注册上与之前不同（ADR 0027）。
+    ShortcutProblemsChanged,
     UpdateProgress(UpdateProgress),
 }
 

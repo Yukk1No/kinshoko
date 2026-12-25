@@ -199,7 +199,7 @@
   font-weight: 600;
   line-height: 24px;
 }
-.k-token.is-inspector.is-primary-tag:hover {
+.k-token.is-inspector.is-primary-tag:not(.is-read-only):hover {
   color: var(--accent-strong);
 }
 .k-token.is-inspector:focus-visible {

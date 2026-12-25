@@ -200,7 +200,7 @@ pub fn release<R: Runtime>(app: &AppHandle<R>, library_id: &str) {
 /// 系统报告的通知状态（全屏程序、演示模式、忙碌等，#212；报告不了 Windows 设置里的“请勿打扰”开关）；读不到时为 `None`。
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn user_notification_state() -> Option<UserNotificationState> {
+pub(crate) fn user_notification_state() -> Option<UserNotificationState> {
     let mut state = 0;
     // SAFETY：只写入本函数持有的 `state`。
     let hr = unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut state) };

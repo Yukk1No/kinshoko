@@ -31,6 +31,7 @@ export type StateTopic =
   | "workspace"
   | "safe-mode"
   | "settings-restored"
+  | "shortcuts"
   | "reference-groups"
   | "desk"
   | "capture-history"

@@ -113,6 +113,7 @@ pub fn run() {
                 library::begin_foreground_restore(handle);
                 shell::open_main_window(handle);
             }
+            shell::yield_shortcuts_to_games(handle);
             Ok(())
         })
         // 应用内浏览的 pixiv 图片（#461）：`i.pximg.net` 要带 Referer，经后端转发并缓存。

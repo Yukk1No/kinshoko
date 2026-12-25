@@ -6,10 +6,11 @@
 /* 有空余时撑到纸底，文件信息落在最下面。 */
 .insp-body > .workspace-sources:has(.insp-single),
 .insp-body .workspace-source-editor:has(.insp-single),
-.inspector .selection:has(.insp-single) {
+.inspector .selection:has(.insp-single, .insp-fold) {
   flex: 1 0 auto;
 }
-.inspector .selection:has(.insp-single) {
+/* .insp-fold 是量高度的标签区：图集、选中几张和全选也有它，间距同单图。 */
+.inspector .selection:has(.insp-single, .insp-fold) {
   gap: 24px;
 }
 /* 名字：作者是标题，行尾两个 28 px 图标按钮；角色、作品在下一行。 */
@@ -17,6 +18,14 @@
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
+}
+/* 没有按钮时占满整行，不留按钮那一列的间距。 */
+.insp-name > :only-child {
+  grid-column: 1 / -1;
+}
+/* 张数的标题下面是每张都有的作者、角色、作品。 */
+.insp-many + .insp-props {
+  margin-top: 4px;
 }
 .insp-slot {
   display: contents;
@@ -336,18 +345,17 @@
   margin-top: 4px;
   padding-left: 15px;
 }
-/* 矮窗：各块之间收一档，先给标签让出位置。 */
-@media (height < 780px) {
-  .inspector .selection:has(.insp-single) {
-    gap: 16px;
-  }
-  .insp-look {
-    margin-top: -12px;
-  }
-  .insp-single .k-note {
-    margin-top: -4px;
-  }
-  .inspector .insp-single .selection-note-field textarea {
-    min-height: 40px;
-  }
+/* 宽松间距放不下时各块之间收一档，先给标签让出位置。由量出的高度定（src/library/tagFold.ts），不看窗口高度：
+   按窗口高度换，内容只多出几像素时就会多出滚动条。 */
+.inspector .selection:has(.insp-fold[data-tight]) {
+  gap: 16px;
+}
+.selection:has(.insp-fold[data-tight]) .insp-look {
+  margin-top: -12px;
+}
+.selection:has(.insp-fold[data-tight]) .insp-single .k-note {
+  margin-top: -4px;
+}
+.inspector .selection:has(.insp-fold[data-tight]) .insp-single .selection-note-field textarea {
+  min-height: 40px;
 }

@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event";
 import { expect, it } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
@@ -81,6 +82,50 @@ it("整摞只读共同标签，托盘单页恢复自己的标签", async () => {
   expect(await panel.findByText("单页")).toBeTruthy();
   expect(sidebar.querySelector(".insp-size")?.textContent).toMatch(/\d+ × \d+/);
   expect(panel.queryByText("共同")).toBeNull();
+});
+
+it("整摞的共同标签和单图同一套排法：作者是标题，标签只写名称，仍然只读", async () => {
+  const pages = ["cover", "p1"].map((id) => workspaceCard({ id, width: 100, height: 100 }));
+  const label = (namespace: string, name: string) => ({
+    id: name,
+    name,
+    namespace,
+    untranslated: false,
+    hasExternal: true,
+  });
+  const names = [label("artist", "画师甲"), label("character", "角色乙"), label("work", "作品丙")];
+  let common = [label("general", "共同"), ...names];
+  backend(library, clean, {
+    workspace_browse: () => ({
+      cards: [{ ...pages[0], set: { key: "pixiv:42", pages } }],
+      total: 1,
+      images: 2,
+      nextCursor: null,
+      status: { revision: "fixture-0", libraries: [] },
+    }),
+    image_set_tags: () => common,
+  });
+  render(<App />);
+  await waitFor(() => expect(card("cover")).toBeTruthy());
+  fireEvent.click(card("cover"));
+  const sidebar = screen.getByRole("complementary", { name: "详情" });
+  const list = (name: string) => within(sidebar).getByRole("list", { name });
+  await waitFor(() => expect(list("作者").textContent).toBe("画师甲"));
+  expect(list("作者").querySelector(".is-title")).toBeTruthy();
+  expect(list("角色").textContent).toBe("角色乙");
+  expect(list("作品").textContent).toBe("作品丙");
+  expect(list("每张都有").textContent).toBe("共同");
+  // 只读：没有按钮、输入框和可聚焦的标签；也没有单图才有的尺寸、来源、备注与文件信息。
+  expect(
+    sidebar.querySelector(".selection :is(button, input, textarea, [tabindex], img, dl.is-tray, details)"),
+  ).toBeNull();
+
+  // 只有作者、角色、作品是共同的：上面已经写了，不再说没有共同标签。
+  common = names;
+  await emit("state-changed", { topics: ["library-images"] });
+  await waitFor(() => expect(within(sidebar).queryByText("共同")).toBeNull());
+  expect(list("作者").textContent).toBe("画师甲");
+  expect(within(sidebar).queryByText("暂无共同标签")).toBeNull();
 });
 
 it("切换图集时忽略迟到的共同标签，空交集显示空状态", async () => {
