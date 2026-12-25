@@ -2,7 +2,13 @@ import { useEffect, useEffectEvent, useRef, useState } from "react";
 import type { Candidate } from "../bindings/Candidate";
 import type { RatingCandidate } from "../bindings/RatingCandidate";
 import { useUiLang } from "../i18n";
-import { ratingCandidates, searchCandidates, workspaceCandidates, workspaceLibraryCandidates } from "../ipc";
+import {
+  isLensChanged,
+  ratingCandidates,
+  searchCandidates,
+  workspaceCandidates,
+  workspaceLibraryCandidates,
+} from "../ipc";
 
 export const LIMIT = 8;
 const CANDIDATE_DEBOUNCE_MS = 80;
@@ -16,102 +22,71 @@ export type Lens = {
   libraryId: string;
   safe: boolean;
   generation: number;
-  workspace?: boolean /** 给这个资料库的图挑标签：封印按全部来源算（#425）。 */;
+  workspace?: boolean;
+  /** 给这个资料库的图挑标签：封印按全部来源算（#425）。 */
   picking?: boolean;
 };
-type Found = { key: string; list: Candidate[] };
 export const lensKey = (lens: Lens, text: string) =>
   JSON.stringify([lens.libraryId, lens.safe, lens.generation, lens.workspace, lens.picking, text]);
 
-/** 按 `lens` 与 `text` 取得候选；身份变了的旧结果不返回。标签整理面板挑标签时也用它。 */
-export function useCandidates(lens: Lens, text: string, keep: (c: Candidate) => boolean = () => true): Candidate[] {
-  return useCandidateState(lens, text, keep).list;
+export type CandidateState<T = Candidate> =
+  | { status: "pending" | "stale"; list: [] }
+  | { status: "ready"; list: T[] }
+  | { status: "failed"; list: []; error: unknown };
+
+/** 主查找始终可以按文字查找，标签与分级各自只贡献成功读到的选项。 */
+export function useCandidates(lens: Lens, text: string): Candidate[] {
+  return useCandidateState(lens, text).list;
 }
 
-/**
- * 同 `useCandidates`，另外给出这段文字的候选是否已经取到（`ready`），没取到时不说“没有匹配”。
- * `limit`：最多取几个；调用方之后还要去掉一些（例如已经有的标签）时多取几个补上。
- */
-export function useCandidateState(
-  lens: Lens,
-  text: string,
-  keep: (c: Candidate) => boolean = () => true,
-  limit = LIMIT,
-): { list: Candidate[]; ready: boolean } {
-  const [found, setFound] = useState<Found>({ key: "", list: [] });
+/** 挑标签时只有成功读回的空列表才表示没有匹配。调用方要去掉已经有的标签时，多取几个补上。 */
+export function useCandidateState(lens: Lens, text: string, limit = LIMIT): CandidateState {
   const lang = useUiLang();
   const key = lensKey(lens, text) + `#${limit}#${lang}`;
   const { libraryId, safe } = lens;
-  const prevText = useRef(text);
-  const filterKept = useEffectEvent((list: Candidate[]) => list.filter((c) => keep(c)));
-  useEffect(() => {
-    const debounced = prevText.current !== text;
-    let alive = true;
-    if (!text.trim()) {
-      prevText.current = text;
-      return;
-    }
-    const run = () => {
-      prevText.current = text;
-      (lens.picking
-        ? workspaceLibraryCandidates(libraryId, text, lang, limit, safe)
-        : lens.workspace
-          ? workspaceCandidates(text, lang, limit, safe)
-          : searchCandidates(libraryId, text, lang, limit, safe)
-      ).then(
-        (list) => alive && setFound({ key, list: filterKept(list) }),
-        () => alive && setFound({ key, list: [] }),
-      );
-    };
-    if (!debounced) {
-      run();
-      return () => {
-        alive = false;
-      };
-    }
-    const timer = setTimeout(run, CANDIDATE_DEBOUNCE_MS);
-    return () => {
-      alive = false;
-      clearTimeout(timer);
-    };
-  }, [key, libraryId, safe, text, limit, lang, lens.picking, lens.workspace]);
-  const ready = found.key === key && !!text.trim();
-  return { list: ready ? found.list : [], ready };
+  return useCandidateRead(key, text, () =>
+    lens.picking
+      ? workspaceLibraryCandidates(libraryId, text, lang, limit, safe)
+      : lens.workspace
+        ? workspaceCandidates(text, lang, limit, safe)
+        : searchCandidates(libraryId, text, lang, limit, safe),
+  );
 }
 
-type FoundRatings = { key: string; list: RatingCandidate[] };
-
-/** 按 `lens` 与 `text` 取得分级候选（#161）；身份变了的旧结果不返回，安全模式切换的这一刻同样作废。 */
+/** 分级候选与标签共用防抖和失效规则，但不依赖标签的语言和条数。 */
 export function useRatingCandidates(lens: Lens, text: string): RatingCandidate[] {
-  const [found, setFound] = useState<FoundRatings>({ key: "", list: [] });
-  const key = lensKey(lens, text);
-  const { safe } = lens;
+  return useCandidateRead(lensKey(lens, text), text, () => ratingCandidates(text, lens.safe)).list;
+}
+
+function useCandidateRead<T>(key: string, text: string, read: () => Promise<T[]>): CandidateState<T> {
+  const [found, setFound] = useState<(CandidateState<T> & { key: string }) | null>(null);
+  // 清空后重新输入同一个词也要等这一次读取，不能复用上一次的空结果或失败。
+  if (found && found.key !== key) setFound(null);
+  const request = useEffectEvent(read);
   const prevText = useRef(text);
   useEffect(() => {
-    const debounced = prevText.current !== text;
-    let alive = true;
     if (!text.trim()) {
       prevText.current = text;
       return;
     }
+    let alive = true;
     const run = () => {
       prevText.current = text;
-      ratingCandidates(text, safe).then(
-        (list) => alive && setFound({ key, list }),
-        () => alive && setFound({ key, list: [] }),
+      request().then(
+        (list) => alive && setFound({ key, status: "ready", list }),
+        (error) => {
+          if (!alive) return;
+          if (isLensChanged(error)) setFound({ key, status: "stale", list: [] });
+          else setFound({ key, status: "failed", list: [], error });
+        },
       );
     };
-    if (!debounced) {
-      run();
-      return () => {
-        alive = false;
-      };
-    }
-    const timer = setTimeout(run, CANDIDATE_DEBOUNCE_MS);
+    const timer = prevText.current !== text ? setTimeout(run, CANDIDATE_DEBOUNCE_MS) : undefined;
+    if (timer === undefined) run();
     return () => {
       alive = false;
       clearTimeout(timer);
     };
-  }, [key, safe, text]);
-  return found.key === key && text.trim() ? found.list : [];
+  }, [key, text]);
+  return found?.key === key ? found : { status: "pending", list: [] };
 }

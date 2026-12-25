@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import { tipText } from "../test/tip";
 import { CAPTURE_SHORTCUT_KEY, captureShortcutMirror } from "../state/settings";
-import { card, entry, ipc, now, settle, shortcutView, tile } from "./CaptureHistoryPanel.fixtures";
+import { card, deleteReceipt, entry, ipc, now, settle, shortcutView, tile } from "./CaptureHistoryPanel.fixtures";
 
 // 截图侧栏的单列画廊（#149）：渲染、画幅、点卡片钉住与缺图。动作与收藏另见 .actions / .collect。
 vi.mock("../ipc", async () => (await import("./CaptureHistoryPanel.fixtures")).ipcModule);
@@ -266,11 +266,12 @@ describe("截图侧栏：单列画廊", () => {
     expect(ipc.remove).toHaveBeenCalledWith(["s1"]);
   });
 
-  it("删掉的卡片卸载后，焦点落到下一张，不掉回 body", async () => {
+  it.each(["Delete", "Backspace"])("按住 %s 删除后焦点落到下一张，不连删，原来那张仍可撤销", async (key) => {
     await show([entry("s1", 1), entry("s2", 2), entry("s3", 3)]);
+    ipc.remove.mockResolvedValueOnce(deleteReceipt(["s2"], "tok-s2"));
     card("s2").focus();
     await act(async () => {
-      fireEvent.keyDown(card("s2"), { key: "Delete" });
+      fireEvent.keyDown(card("s2"), { key });
     });
     expect(ipc.remove).toHaveBeenCalledWith(["s2"]);
     // 后端删完发出变化，列表重读。
@@ -283,5 +284,15 @@ describe("截图侧栏：单列画廊", () => {
       await new Promise((resolve) => requestAnimationFrame(resolve));
     });
     expect(document.activeElement).toBe(card("s3"));
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key, repeat: true });
+    });
+    expect(ipc.remove).toHaveBeenCalledExactlyOnceWith(["s2"]);
+    expect(ipc.forget).not.toHaveBeenCalled();
+    fireEvent.keyUp(card("s3"), { key });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    });
+    expect(ipc.undo).toHaveBeenCalledExactlyOnceWith("tok-s2");
   });
 });

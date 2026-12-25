@@ -3,7 +3,7 @@
 //!
 //! - 只在订阅开关开着、有订阅、已登录时联网；关掉开关立即取消正在进行的检查。
 //! - 订阅开关在运行时只认账号上的那一个（[`PixivAccount::enabled`]）。设置只负责保存：启动时同步一次，
-//!   之后改开关或恢复设置时先写设置、写成了再经 [`synchronize_enabled`] 同步。
+//!   之后改开关或恢复偏好设置都经 [`commit_settings`]，写成了才同步。
 //! - 检查线程按 `schedule` 睡到下一条订阅到期；退出期间错过的检查，重新打开后补上。
 //! - 订阅记录打不开时不建线程、不联网，命令一律报不可用。
 
@@ -12,19 +12,19 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
-use kinshoko_core::SettingsError;
 use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::{SaveDestination, SubscriptionPage};
 use kinshoko_core::subscription::image_cache::{IMAGE_CACHE_BYTES, ImageCache};
 use kinshoko_core::subscription::pace::{Pacers, Priority};
 use kinshoko_core::subscription::pixiv::directory::ArtistDirectory;
 use kinshoko_core::subscription::pixiv::{
-    LoginRequest, LoginState, PixivAccount, PixivImages, PixivRequests, PixivSource, RequestEpoch,
+    LoginState, PixivAccount, PixivImages, PixivRequests, PixivSource, RequestEpoch,
 };
 use kinshoko_core::subscription::{
     Destination, PreviewImage, SourceError, SourceId, Store, Subscription, SubscriptionStatus,
     check, schedule,
 };
+use kinshoko_core::{AppSettings, SettingsError};
 use tauri::{AppHandle, Manager, Runtime, State};
 
 use crate::app_notice::{AppNotice, publish as publish_notice};
@@ -45,7 +45,7 @@ pub mod roster;
 mod error_tests;
 
 pub use badge::badge;
-use login::{LOGIN_WINDOW, remove_login_profile};
+use login::{PendingLogin, remove_login_profile};
 
 /// 订阅状态变了（检查开始或结束、登录变化、新图数量变化），载荷为 [`SubscriptionStatus`]。
 /// 没有更早到期的订阅时也隔这么久醒一次，防止系统休眠或改时间后睡过头。
@@ -76,7 +76,7 @@ pub struct SubscriptionState {
     /// 关掉订阅开关或退出登录时置位（[`SubscriptionState::stop_network`]），正在进行的检查在下一个请求前停下。
     cancel: Arc<AtomicBool>,
     checking: AtomicBool,
-    login: Mutex<Option<Arc<LoginRequest>>>,
+    login: Mutex<Option<Arc<PendingLogin>>>,
     /// 应用内浏览的图片转发与磁盘缓存（#461）。图片请求的取消标记就是账号上的订阅开关
     /// （[`PixivAccount::off_flag`]）：关掉时排队的图片请求不再发出。
     images: PixivImages,
@@ -104,17 +104,40 @@ fn now_ms() -> i64 {
         .unwrap_or_default()
 }
 
-/// 设置里的订阅开关已经存好：让运行时跟上。关掉时停下联网，作废还在进行的登录。
-/// 设置没写成时不要调用：运行时的开关不能比设置先变。
-pub(crate) fn synchronize_enabled<R: Runtime>(app: &AppHandle<R>, on: bool) {
-    if let Some(state) = app.try_state::<SubscriptionState>() {
-        state.account.set_enabled(on);
+/// 锁内作废请求，锁外只关这次登录的窗口。期间画师可能已经重新打开订阅并登录。
+#[must_use = "close the old login window after releasing the settings locks"]
+pub(crate) struct LoginToClose(Option<Arc<PendingLogin>>);
+
+impl LoginToClose {
+    pub(crate) fn close<R: Runtime>(self, app: &AppHandle<R>) {
+        if let Some(login) = self.0 {
+            login.close(app);
+        }
+    }
+}
+
+/// 手动改开关与恢复偏好都在持有设置锁时提交。写失败时不动运行中的订阅和登录。
+pub(crate) fn commit_settings<R: Runtime, E>(
+    app: &AppHandle<R>,
+    settings: &mut AppSettings,
+    commit: impl FnOnce(&mut AppSettings) -> Result<(), E>,
+) -> Result<LoginToClose, E> {
+    commit(settings)?;
+    let on = settings.subscriptions();
+    let pending = app.try_state::<SubscriptionState>().and_then(|state| {
+        // 与登录完成和退出登录一样，先拿登录锁，再改账号。
+        let pending = {
+            let mut login = lock(&state.login);
+            state.account.set_enabled(on);
+            if on { None } else { login.take() }
+        };
         if !on {
             state.stop_network();
-            lock(&state.login).take();
         }
         state.poke(false);
-    }
+        pending
+    });
+    Ok(LoginToClose(pending))
 }
 
 /// 启动时：打开订阅记录、开始检查线程，并跟着安全模式更新托盘上的数量。
@@ -439,18 +462,15 @@ pub async fn set_subscriptions_enabled(
 ) -> Result<SubscriptionStatus, CommandError> {
     command(move || {
         require(&app)?;
-        {
+        let old_login = {
             let shell = app.state::<ShellState>();
             let mut shell = shell.0.lock().map_err(CommandError::system)?;
-            shell
-                .settings
-                .set_subscriptions(on)
-                .map_err(settings_not_saved)?;
-            synchronize_enabled(&app, on);
-        }
-        if !on && let Some(window) = app.get_webview_window(LOGIN_WINDOW) {
-            let _ = window.close();
-        }
+            commit_settings(&app, &mut shell.settings, |settings| {
+                settings.set_subscriptions(on)
+            })
+            .map_err(settings_not_saved)?
+        };
+        old_login.close(&app);
         publish(&app);
         let state = require(&app)?;
         Ok(status(&app, &state))

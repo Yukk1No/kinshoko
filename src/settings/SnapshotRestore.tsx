@@ -1,4 +1,5 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useIsPresent } from "motion/react";
 import { useTranslation } from "react-i18next";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import type { SnapshotList } from "../bindings/SnapshotList";
@@ -6,7 +7,8 @@ import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import type { Stamp } from "../bindings/Stamp";
 import type { UnreadableSnapshot } from "../bindings/UnreadableSnapshot";
 import { groupLabel } from "../desktop/groupLabel";
-import { pickFolder } from "../ipc";
+import { backupSnapshots, backupSourceSnapshots, pickFolder, restoreBackup, restoreBackupSource } from "../ipc";
+import { BACKUP_STATUS_KEY, backupStatusMirror } from "../state/settings";
 import { describeCommandError, isErrorCode } from "../ipc/commandError";
 import { RestoreProgress } from "../backup/RestoreProgress";
 import { formatMoment } from "../i18n/format";
@@ -36,66 +38,101 @@ export function onlySnapshot({ snapshots, unreadable }: SnapshotList): SnapshotS
   return snapshots.length === 1 && unreadable.length === 0 ? snapshots[0] : null;
 }
 
-/** 一处备份文件夹（备份位置、选中的旧备份文件夹或压缩包）：列出其中的日期，恢复其中一个。 */
-export type SnapshotSource = {
+/** 列日期和按日期恢复始终用同一处来源。 */
+type SnapshotSource = {
   list: () => Promise<SnapshotList>;
   restore: (snapshotId: string, into: string) => Promise<RestoreReport>;
 };
+
+async function chooseFolder(): Promise<SnapshotSource | null> {
+  const path = await pickFolder();
+  if (!path) return null;
+  return {
+    list: () => backupSourceSnapshots(path),
+    restore: (id, into) => restoreBackupSource(path, id, into),
+  };
+}
+
+type RestoreView =
+  | { kind: "dates"; source: SnapshotSource; list: SnapshotList }
+  | { kind: "done"; report: RestoreReport };
 
 /**
  * 从备份文件夹恢复：只有一个日期时直接选位置恢复，有几个时或有日期读不了时列出来让画师挑，恢复后显示核对结果。
  * 返回开始恢复的函数与放在设置行下方的内容。
  */
-export function useSnapshotRestore(onError: (error: unknown) => void): {
-  open: (source: SnapshotSource) => Promise<void>;
+export function useSnapshotRestore(
+  from: "folder" | { target: string | null },
+  onError: (error: unknown) => void,
+): {
+  open: () => Promise<void>;
   busy: boolean;
   view: ReactNode;
 } {
   const { t } = useTranslation("backup", { keyPrefix: "restore" });
-  const [source, setSource] = useState<SnapshotSource | null>(null);
-  const [listed, setListed] = useState<SnapshotList | null>(null);
+  const [result, setResult] = useState<RestoreView | null>(null);
   const [busy, setBusy] = useState(false);
-  const [report, setReport] = useState<RestoreReport | null>(null);
+  const request = useRef(0);
+  const present = useIsPresent();
+  const target = from === "folder" ? undefined : from.target;
 
-  const restore = async (from: SnapshotSource, snapshot: SnapshotSummary) => {
-    const into = await pickFolder();
-    if (!into) return;
-    setBusy(true);
+  // 设置切页时旧页还会留在退场动画里。退出或换位置即作废，换回原路径也不接着用。
+  useLayoutEffect(() => {
+    if (!present || target === null) return;
+    setResult(null);
+    return () => {
+      request.current++;
+    };
+  }, [present, target]);
+
+  // 从点击算起，包含选来源和选存放位置。计划可能已推给镜像，界面还没来得及换页。
+  const begin = () => {
+    const id = ++request.current;
+    return () =>
+      id === request.current &&
+      (from === "folder" || backupStatusMirror.snapshot(BACKUP_STATUS_KEY).value?.plan.target === from.target);
+  };
+
+  const restore = async (source: SnapshotSource, id: string) => {
+    const current = begin();
     try {
-      setReport(await from.restore(snapshot.id, into));
-      setListed(null);
+      const into = await pickFolder();
+      if (!into || !current()) return;
+      // 已交给后端的恢复仍可取消。换位置只丢弃它的回执，结束前不允许再发起恢复。
+      setBusy(true);
+      const report = await source.restore(id, into).finally(() => setBusy(false));
+      if (current()) setResult({ kind: "done", report });
     } catch (e) {
       // 画师自己取消的：写下的已撤回，不当失败报。
-      if (!isErrorCode(e, "restoreCancelled")) onError(e);
-    } finally {
-      setBusy(false);
+      if (current() && !isErrorCode(e, "restoreCancelled")) onError(e);
     }
   };
 
-  const open = async (from: SnapshotSource) => {
-    setReport(null);
-    setListed(null);
-    setSource(from);
-    let list: SnapshotList;
+  const open = async () => {
+    const current = begin();
     try {
-      list = await from.list();
+      const source = from === "folder" ? await chooseFolder() : { list: backupSnapshots, restore: restoreBackup };
+      if (!source || !current()) return;
+      setResult(null);
+      const list = await source.list();
+      if (!current()) return;
+      const only = onlySnapshot(list);
+      if (only !== null) await restore(source, only.id);
+      else setResult({ kind: "dates", source, list });
     } catch (e) {
-      onError(e);
-      return;
+      if (current()) onError(e);
     }
-    const only = onlySnapshot(list);
-    if (only !== null) await restore(from, only);
-    else setListed(list);
   };
 
-  const { snapshots, unreadable } = listed ?? { snapshots: [], unreadable: [] };
+  const listed = result?.kind === "dates" ? result : null;
+  const { snapshots, unreadable } = listed?.list ?? { snapshots: [], unreadable: [] };
   const dates = snapshots.length + unreadable.length;
-  const shown = listed !== null || busy || report !== null;
+  const shown = result !== null || busy;
   const view = shown && (
     <>
       {listed !== null && dates === 0 && <EmptyState size="list" spaced title={t("empty")} />}
       <RestorePoints snapshots={snapshots} />
-      {dates > 0 && source !== null && (
+      {dates > 0 && listed !== null && (
         <ul className="backup-snapshots" aria-label={t("dates")}>
           {snapshots.map((s) => (
             <li key={s.id}>
@@ -104,7 +141,7 @@ export function useSnapshotRestore(onError: (error: unknown) => void): {
                 className="k-btn is-sm"
                 disabled={busy}
                 aria-label={t("snapshotLabel", { at: stampText(s.createdAt) })}
-                onClick={() => void restore(source, s)}
+                onClick={() => void restore(listed.source, s.id)}
               >
                 <span className="k-label">{stampText(s.createdAt)}</span>
               </button>
@@ -137,7 +174,7 @@ export function useSnapshotRestore(onError: (error: unknown) => void): {
           <RestoreProgress busyText={t("busy")} onError={onError} />
         </p>
       )}
-      {report !== null && <RestoreResult report={report} />}
+      {result?.kind === "done" && <RestoreResult report={result.report} />}
     </>
   );
   return { open, busy, view };

@@ -1,7 +1,7 @@
 //! 跨库：A 图是这次新建且仍独占时移到 B，B 恰有一张活图，A 不留这次的图。
 
 use super::support::*;
-use kinshoko_core::capture_move::MoveOutcome;
+use kinshoko_core::capture_move::{MoveOrigin, MoveOutcome};
 use kinshoko_core::desktop::CollectedCapture;
 use kinshoko_core::library::{ImageEdit, ImportSource};
 
@@ -73,7 +73,9 @@ fn a_fresh_capture_moves_to_another_library_with_its_group_members() {
     let poses = w.folder(&w.b, "姿势");
     let bytes = std::fs::read(&w.originals(&w.a)[0]).unwrap();
     let to = w.dest(&w.b, Some(&poses));
-    let done = w.run(&placement, &to, "cross-1").unwrap();
+    let request = w.request(&placement, &to, "cross-1");
+    let (done, origin) = w.moves.run_with_origin(&w.host, &request).unwrap();
+    assert_eq!(origin, MoveOrigin::Execution);
     let MoveOutcome::Moved {
         reference, groups, ..
     } = &done
@@ -94,10 +96,9 @@ fn a_fresh_capture_moves_to_another_library_with_its_group_members() {
         (row.image_id.as_str(), row.created),
         (new.image_id.as_str(), true)
     );
-    assert_eq!(
-        moved_reference(&w.run(&placement, &to, "cross-1").unwrap()),
-        new
-    );
+    let (again, origin) = w.moves.run_with_origin(&w.host, &request).unwrap();
+    assert_eq!(origin, MoveOrigin::AppliedRecord);
+    assert_eq!(moved_reference(&again), new);
     assert_eq!(w.images(&w.b).len(), 1);
     // 凭据用过了：换一个请求不能再移。
     assert!(is_conflict(&w.run(

@@ -102,8 +102,9 @@ export function closeSettingsPackage() {
 }
 
 /** 读取 `path`，是 Kinshoko 文件就打开对应的对话框；不是或读不了时 reject。 */
-export async function openPackageDialog(path: string): Promise<void> {
-  showPackage(await openPackage(path));
+export async function openPackageDialog(path: string, canOpen = () => true): Promise<void> {
+  const opened = await openPackage(path);
+  if (canOpen()) showPackage(opened);
 }
 
 /** 选一个备份文件并打开；没选时什么也不做。`where` 是恢复显示在哪里。 */
@@ -117,9 +118,9 @@ export async function chooseBackupFile(where?: PackageHostKind): Promise<void> {
 }
 
 /** 选一个图库文件（分享包）并打开导入确认；没选时什么也不做。 */
-export async function chooseSharePackage(): Promise<void> {
+export async function chooseSharePackage(canOpen = () => true): Promise<void> {
   const path = await pickSharePackagePath();
-  if (path) await openPackageDialog(path);
+  if (path && canOpen()) await openPackageDialog(path, canOpen);
 }
 
 export function registerLibraryOpener(opener: (libraryId: string) => void): () => void {
@@ -140,12 +141,18 @@ export function openRestoredLibrary(libraryId: string): boolean {
  * 读取 `paths`，每份 Kinshoko 文件排进对话框，返回不是 Kinshoko 文件的路径（旧格式的备份文件夹或压缩包、图片）。
  * 读到 Kinshoko 文件却打不开（例如要更新 Kinshoko）时交给 `onError`，不再当别的东西处理。
  */
-export async function openPackages(paths: string[], onError: (error: unknown) => void): Promise<string[]> {
+export async function openPackages(
+  paths: string[],
+  onError: (error: unknown) => void,
+  canOpen = () => true,
+): Promise<string[]> {
   const rest: string[] = [];
   for (const path of paths) {
+    if (!canOpen()) break;
     try {
-      await openPackageDialog(path);
+      await openPackageDialog(path, canOpen);
     } catch (error) {
+      if (!canOpen()) break;
       if (isErrorCode(error, "notAKinshokoFile")) rest.push(path);
       else onError(error);
     }

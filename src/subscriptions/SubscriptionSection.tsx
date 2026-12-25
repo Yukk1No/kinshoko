@@ -1,4 +1,14 @@
-import { lazy, Suspense, useEffect, useRef, type Dispatch, type SetStateAction } from "react";
+import {
+  lazy,
+  Suspense,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type ComponentType,
+  type Dispatch,
+  type SetStateAction,
+} from "react";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { useTranslation } from "react-i18next";
 import { NOTICE_ORDER, usePersistentToast, useToast } from "../ui/Toast";
@@ -8,17 +18,45 @@ import type { PageSwapPhase } from "../shell/usePageSwap";
 import { SheetDesk } from "../shell/WindowSheets";
 import type { DensityControl } from "../pixiv/density";
 import type { InspectorControl } from "../pixiv/PixivInspector";
+import type { SubscriptionsMain } from "../pixiv/SubscriptionsMain";
 import { useSubscriptionStatus } from "./useSubscriptionStatus";
 
-const SubscriptionsMain = lazy(() =>
-  import("../pixiv/SubscriptionsMain").then((m) => ({ default: m.SubscriptionsMain })),
-);
+type PageProps = ComponentProps<typeof SubscriptionsMain>;
+let loaded: ComponentType<PageProps> | null = null;
+const loadPage = () =>
+  import("../pixiv/SubscriptionsMain").then((m) => {
+    loaded = m.SubscriptionsMain;
+    return { default: loaded };
+  });
+const LazyPage = lazy(loadPage);
+
+/** 已经读好的页面直接画：`lazy` 即使读好了也要先挂起一次，会闪一下“正在读取”。挂上之后不再换，免得重新挂载。 */
+function SubscriptionsPage(props: PageProps) {
+  const { t } = useTranslation("subscriptions");
+  const [Page] = useState(() => loaded ?? LazyPage);
+  return (
+    <Suspense
+      fallback={
+        <p className="k-description is-spaced" role="status">
+          {t("browse.loading")}
+        </p>
+      }
+    >
+      <Page {...props} />
+    </Suspense>
+  );
+}
 
 /**
  * 主窗口的订阅分区（#368）：图标轨第四项，设置里的订阅功能开着时才出现。
  * 订阅功能关掉时入口消失，正开着的订阅页回到图片与文件夹。
  */
-export function useSubscriptionSection(section: Section, setSection: Dispatch<SetStateAction<Section>>) {
+export function useSubscriptionSection(
+  section: Section,
+  setSection: Dispatch<SetStateAction<Section>>,
+  /** 启动已经结束：空闲时把订阅页的代码先读好，第一次打开就不用等。 */
+  started = false,
+) {
   const [status, setStatus] = useSubscriptionStatus();
   const on = status?.enabled === true;
   /** 键盘快捷键（Ctrl+4）读它：监听只装一次。 */
@@ -27,6 +65,12 @@ export function useSubscriptionSection(section: Section, setSection: Dispatch<Se
   useEffect(() => {
     if (!on) setSection((current) => (current === "subscriptions" ? "browse" : current));
   }, [on, setSection]);
+  useEffect(() => {
+    if (!on || !started) return;
+    // 忽略失败：真正打开时会再读，读不到由那时报告。
+    const idle = requestIdleCallback(() => void loadPage().catch(() => {}));
+    return () => cancelIdleCallback(idle);
+  }, [on, started]);
   return {
     status,
     setStatus,
@@ -86,7 +130,6 @@ export function SubscriptionSection({
   /** 详情面板的开合与宽度，与图片页共用一份设置。 */
   inspector?: InspectorControl;
 }) {
-  const { t } = useTranslation("subscriptions");
   const last = useRef<SubscriptionStatus | null>(null);
   if (subscriptions.page) last.current = subscriptions.page;
   const leaving = !subscriptions.page && swap === "out";
@@ -100,23 +143,15 @@ export function SubscriptionSection({
         "aria-hidden": leaving || undefined,
       }}
     >
-      <Suspense
-        fallback={
-          <p className="k-description is-spaced" role="status">
-            {t("browse.loading")}
-          </p>
-        }
-      >
-        <SubscriptionsMain
-          status={page}
-          onStatus={subscriptions.setStatus}
-          safe={safe}
-          onOpenSettings={onOpenSettings}
-          density={density}
-          leaving={leaving}
-          inspector={inspector}
-        />
-      </Suspense>
+      <SubscriptionsPage
+        status={page}
+        onStatus={subscriptions.setStatus}
+        safe={safe}
+        onOpenSettings={onOpenSettings}
+        density={density}
+        leaving={leaving}
+        inspector={inspector}
+      />
     </SheetDesk>
   );
 }

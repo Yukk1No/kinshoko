@@ -12,7 +12,7 @@ import { useImageTags } from "./imageTagsMirror";
 import { TagMarks, tagName } from "../search/SearchBox";
 import { LIMIT, useCandidateState } from "../search/useCandidates";
 import { useUiLang } from "../i18n";
-import { tagOption } from "../search/tagOptions";
+import { candidateHint, tagOption } from "../search/tagOptions";
 import { Combobox, type ComboboxOption } from "../ui/Combobox";
 import { chipBand, TagChip } from "../tags/TagChip";
 import { UntranslatedRename } from "../tags/UntranslatedRename";
@@ -161,14 +161,13 @@ export function TagPanel({
   const keepKind = (c: { tag: TagLabel }) => parsed.namespace === null || c.tag.namespace === parsed.namespace;
   // 已经有的标签之后要去掉：多取这么多个，去掉后仍能列满。写了类别前缀时，候选在截断之后才按类别筛，
   // 排在前面的别的类别会把这个类别挤掉：多取一大截再筛。
-  const { list: candidates, ready } = useCandidateState(
+  const candidates = useCandidateState(
     { libraryId, safe, generation, picking: true },
     query,
-    undefined,
     parsed.namespace ? PREFIXED_POOL : LIMIT + has.size,
   );
-  const found = candidates.filter((c) => !has.has(c.tag.id) && keepKind(c)).slice(0, LIMIT);
-  const exact = candidates.some((c) => c.tag.namespace === kind && (c.tag.name === query || c.via === query));
+  const found = candidates.list.filter((c) => !has.has(c.tag.id) && keepKind(c)).slice(0, LIMIT);
+  const exact = candidates.list.some((c) => c.tag.namespace === kind && (c.tag.name === query || c.via === query));
   // 候选行尾：排除；选了几张时还有改回自动（单张的已有标签在标签自己的浮层里改回）。悬停“排除”时名称划掉，示意结果。
   const rowActions = (tag: TagLabel) => {
     const name = tagName(tag);
@@ -248,7 +247,7 @@ export function TagPanel({
     ...tagOption(c, query),
     actions: rowActions(c.tag),
   }));
-  if (query && ready && !exact)
+  if (query && candidates.status === "ready" && !exact)
     addOptions.push({
       id: "create",
       create: true,
@@ -514,14 +513,14 @@ export function TagPanel({
             value={text}
             leading={<Plus size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
             options={addOptions}
-            empty={query && ready && found.length === 0 ? t("panel.noMatch") : undefined}
+            empty={candidateHint(candidates, t("panel.noMatch"))}
             onValueChange={setText}
             onSelect={(option, event) => decide(decisionOf(event), option.tag ? byId(option.tag) : typed())}
             onKeyDown={(e) => {
-              // 候选还没到时，回车照样按输入的名称添加（Alt+回车排除，Shift+回车改回自动）。
-              if (e.key === "Enter" && !ready) {
+              // 只有还在等候选时可以按名称快速输入。读取失败或视角作废后，保留输入，不修改标签。
+              if (e.key === "Enter" && candidates.status !== "ready") {
                 e.preventDefault();
-                decide(decisionOf(e));
+                if (candidates.status === "pending") decide(decisionOf(e));
               }
               if (e.key === "Escape") setText("");
             }}

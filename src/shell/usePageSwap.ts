@@ -5,22 +5,23 @@ import { useReducedMotion } from "../ui/reducedMotion";
 export type PageSwapPhase = "in" | "out";
 
 /**
- * 与 page-swap.css 的动画同长：两页上下翻用 --t-slow，订阅页 Dock 晚 --t-fast 升上来也在这段里。
- * 时长从令牌读，不另写数值。
+ * 与 page-swap.css 的动画同长：两页上下翻用 --t-slow，订阅页 Dock 晚 --t-fast 升上来也在这段里；
+ * 减弱动效时只淡过去，用 --t-calm。时长从令牌读，不另写数值。
  */
-export function pageSwapMs() {
+export function pageSwapMs(reduced = false) {
   const style = getComputedStyle(document.documentElement);
+  if (reduced) return tokenMs("--t-calm", style);
   return tokenMs("--t-slow", style) + tokenMs("--t-fast", style);
 }
 
 /**
  * 图片页与订阅页之间的过渡（维护者 2026-12-11 选“乙 上下翻”）：图标轨上订阅在下面，所以去订阅页时
  * 订阅页从下面翻上来、盖在图片页上，图片页往上让、淡出；回来时订阅页往下退，图片页从上面落回原位。
- * 侧栏不收，图片墙不重排。`phase` 只在过渡中不为 null：
+ * 侧栏不收，图片墙不重排。两页的详情面板位置、大小都一样，停在原处，只有里面的内容淡过去。`phase` 只在过渡中不为 null：
  * - `in`：订阅页翻上来，图片页还挂着（`under: "leave"`）；
  * - `out`：订阅页往下退，图片页落回（`under: "return"`）。
  * 换页的那次渲染就已经在过渡里：不然图片页会先被藏起一帧，图片墙量到宽 0、整片重排。
- * 减弱动效时没有过渡，直接换。
+ * 减弱动效时阶段照走，只淡过去、不移动。
  */
 export function usePageSwap(subscriptionsShown: boolean) {
   const reduced = useReducedMotion();
@@ -30,14 +31,14 @@ export function usePageSwap(subscriptionsShown: boolean) {
   useLayoutEffect(() => {
     if (previous.current === subscriptionsShown) return;
     previous.current = subscriptionsShown;
-    setPhase(reduced ? null : subscriptionsShown ? "in" : "out");
-  }, [subscriptionsShown, reduced]);
+    setPhase(subscriptionsShown ? "in" : "out");
+  }, [subscriptionsShown]);
   useEffect(() => {
     if (phase === null) return;
-    const timer = setTimeout(() => setPhase(null), pageSwapMs());
+    const timer = setTimeout(() => setPhase(null), pageSwapMs(reduced));
     return () => clearTimeout(timer);
-  }, [phase]);
-  const shown: PageSwapPhase | null = switching ? (reduced ? null : subscriptionsShown ? "in" : "out") : phase;
+  }, [phase, reduced]);
+  const shown: PageSwapPhase | null = switching ? (subscriptionsShown ? "in" : "out") : phase;
   return {
     phase: shown,
     /** 底下的图片页这一刻怎么动：往上让开，或落回原位。 */

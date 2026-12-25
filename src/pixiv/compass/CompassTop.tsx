@@ -1,9 +1,10 @@
 import { ArrowLeft, Check, ChevronDown } from "kubai-icons-react/line";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
-import { type ComponentProps, type ReactNode, useState } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { RankingPeriod } from "../../bindings/RankingPeriod";
 import { Menu, MenuCheckboxItem, MenuItem, MenuLabel, MenuPopup, MenuRadioItem, MenuSeparator } from "../../ui/Menu";
+import { useArtistVisit } from "../../subscriptions/artistJump";
 import { arcSpring } from "../../ui/motion";
 import { useReducedMotion } from "../../ui/reducedMotion";
 import { Segmented } from "../../ui/Segmented";
@@ -356,11 +357,19 @@ export function ArtistsPill({ artists, fit }: { artists: ArtistControls; fit: To
   const still = useReducedMotion();
   const current = artists.current;
   const avatar = useArtistAvatar(current?.userId ?? "", current?.avatar);
+  const back = useRef<HTMLButtonElement>(null);
+  /** 从图库的来源行直接过来：按下的按钮跟着图库页藏起，焦点接到“返回图库”上。带着作品来时大图在上面，焦点归它。 */
+  const visit = useArtistVisit();
+  const arrived = artists.onBackToLibrary !== undefined && !visit?.work;
+  useEffect(() => {
+    if (arrived) back.current?.focus({ preventScroll: true });
+  }, [arrived]);
   if (!current) return null;
   const shown = artists.heroShown !== false;
   return (
     <>
       <button
+        ref={back}
         type="button"
         className="pw-top-btn"
         aria-label={t(artists.onBackToLibrary ? "compass.backToLibrary" : "compass.backToArtists")}

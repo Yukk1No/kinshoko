@@ -22,6 +22,31 @@ it("图片墙右键的“导入 ▸”与导入按钮走同一入口：选图片
   await waitFor(() => expect(calls()).toContain("pick_folder"));
 });
 
+it("两次选择一起返回，只有先进入预检的一份会打开计划", async () => {
+  const first = Promise.withResolvers<string[]>();
+  const second = Promise.withResolvers<string | null>();
+  const fake = fakeBackend.typed({
+    import_tasks: [],
+    pick_files: () => first.promise,
+    pick_folder: () => second.promise,
+    import_backups: [],
+    import_contains_eagle: false,
+  });
+  const control = createRef<ImportControl>();
+  render(<ImportMenu control={control} enabled />);
+  act(() => {
+    control.current!.files();
+    control.current!.folder();
+  });
+  await act(async () => {
+    first.resolve(["D:/图片.png"]);
+    second.resolve("D:/文件夹");
+  });
+  expect(fake.calls("import_backups").map((call) => call.args.source)).toEqual([{ paths: ["D:/图片.png"] }]);
+  const dialog = await screen.findByRole("dialog", { name: "导入图片" });
+  expect(within(dialog).getByText("图片.png")).toBeTruthy();
+});
+
 it("从剪贴板导入（#105）：剪贴板图片暂存成文件后走同一导入流程，先确认保存位置", async () => {
   const libraries = [
     { library: { id: "A", name: "浏览库", root: "C:/a" }, unavailable: null },

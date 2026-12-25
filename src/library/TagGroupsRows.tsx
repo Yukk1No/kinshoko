@@ -7,7 +7,7 @@ import { escapeKey } from "../keymap/escape";
 import { isComposingKey } from "../ui/composing";
 import { Combobox } from "../ui/Combobox";
 import { Select, type SelectOption } from "../ui/Select";
-import { tagOption } from "../search/tagOptions";
+import { candidateHint, searchTagOptions } from "../search/tagOptions";
 import type { TagLabel } from "../bindings/TagLabel";
 import type { TagNamespace } from "../bindings/TagNamespace";
 import { LIMIT, useCandidateState, type Lens } from "../search/useCandidates";
@@ -77,8 +77,8 @@ export function PickTag({
 }) {
   const { t } = useTranslation("tagGroups", { keyPrefix: "pick" });
   const [text, setText] = useState("");
-  const { list, ready } = useCandidateState(lens, text, undefined, LIMIT + members.length);
-  const found = list.filter((c) => !members.includes(c.tag.id)).slice(0, LIMIT);
+  const candidates = useCandidateState(lens, text, LIMIT + members.length);
+  const found = candidates.list.filter((c) => !members.includes(c.tag.id)).slice(0, LIMIT);
   return (
     <li className="k-group-pick">
       <Combobox
@@ -88,8 +88,8 @@ export function PickTag({
         autoFocus
         value={text}
         onValueChange={setText}
-        options={found.map((c) => tagOption(c, text))}
-        empty={ready ? t("none") : undefined}
+        options={searchTagOptions(found, text)}
+        empty={candidateHint(candidates, t("none"))}
         onSelect={(option) => onPick(option.tag)}
         onKeyDown={(e) => escape(e, onCancel)}
       />

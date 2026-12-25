@@ -12,6 +12,7 @@ vi.mock(
 );
 
 import { CaptureHistoryPanel } from "./CaptureHistoryPanel";
+import { retryCaptureHistory } from "./desktopMirrors";
 import { useState } from "react";
 
 function WithPreview({ host }: { host: HTMLElement }) {
@@ -169,6 +170,30 @@ describe("截图侧栏：动作", () => {
     expect(screen.queryByRole("toolbar", { name: "已选截图" })).toBeNull();
   });
 
+  it.each(["Delete", "Backspace"])("多选时 %s 只删选中的一批，松开再按才删下一张", async (key) => {
+    await show([entry("s1", 1), entry("s2", 2), entry("s3", 3)]);
+    card("s1").focus();
+    fireEvent.keyDown(card("s1"), { key: "ArrowDown", shiftKey: true });
+    expect(document.activeElement).toBe(card("s2"));
+    await act(async () => {
+      fireEvent.keyDown(card("s2"), { key });
+    });
+    expect(ipc.remove).toHaveBeenCalledExactlyOnceWith(["s1", "s2"]);
+    ipc.history.mockResolvedValue([entry("s3", 3)]);
+    act(() => retryCaptureHistory());
+    await waitFor(() => expect(document.activeElement).toBe(card("s3")));
+    await act(async () => {
+      fireEvent.keyDown(card("s3"), { key, repeat: true });
+    });
+    expect(ipc.remove).toHaveBeenCalledTimes(1);
+    fireEvent.keyUp(card("s3"), { key });
+    await act(async () => {
+      fireEvent.keyDown(card("s3"), { key });
+    });
+    expect(ipc.remove).toHaveBeenCalledTimes(2);
+    expect(ipc.remove).toHaveBeenLastCalledWith(["s3"]);
+  });
+
   it("收藏对话框里按 Delete、Ctrl A：不删、不改选中", async () => {
     await show([entry("s1", 1), entry("s2", 2)]);
     fireEvent.click(within(tile("s1")).getByRole("checkbox", { name: "选择" }));
@@ -248,6 +273,31 @@ describe("截图侧栏：动作", () => {
     fireEvent.contextMenu(document.querySelector(".capture-gallery")!);
     const menu = await screen.findByRole("menu", { name: "截图菜单" });
     expect(within(menu).queryByRole("menuitem", { name: "清理未收藏" })).toBeNull();
+  });
+
+  it("大图里只用普通 Delete 删除正在看的截图，忽略连发、组合键和输入法按键", async () => {
+    ipc.history.mockResolvedValue([entry("s1", 1), entry("s2", 2)]);
+    render(<WithPreview host={document.body} />);
+    await settle();
+    fireEvent.click(bar("s2", "查看大图"));
+    const viewer = await screen.findByRole("region", { name: "原图查看器" });
+    for (const init of [
+      { repeat: true },
+      { ctrlKey: true },
+      { metaKey: true },
+      { altKey: true },
+      { isComposing: true },
+      { keyCode: 229 },
+    ]) {
+      fireEvent.keyDown(viewer, { key: "Delete", ...init });
+    }
+    fireEvent.keyDown(viewer, { key: "Backspace" });
+    await settle();
+    expect(ipc.remove).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.keyDown(viewer, { key: "Delete" });
+    });
+    expect(ipc.remove).toHaveBeenCalledExactlyOnceWith(["s2"]);
   });
 
   it("大图里：Enter 落在按钮上时按按钮，不钉住；落在画面上才钉住", async () => {
