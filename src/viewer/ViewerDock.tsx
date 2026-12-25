@@ -18,6 +18,7 @@ const dockWidth = (items: DockItem[]) =>
   2 * 8 + items.reduce((width, item) => width + (item === "sep" ? 1 + 2 * 5 : 40), 0) + 2 * (items.length - 1);
 
 const isViewMode = (item: DockItem): item is DockEntry => item !== "sep" && (item.id === "fit" || item.id === "pixels");
+const isDanger = (item: DockItem): item is DockEntry => item !== "sep" && item.tone === "danger";
 
 export function ViewerDock({
   viewport,
@@ -87,8 +88,11 @@ export function ViewerDock({
   }
   const hidden = items.slice(split);
   const modes = hidden.filter(isViewMode);
-  const actions = hidden
-    .filter((item) => !isViewMode(item))
+  const danger = hidden.filter(isDanger);
+  const safe = hidden.filter((item) => !isViewMode(item) && !isDanger(item));
+  // 危险项移到最后单独一组；移走后空出来的分隔线不留。
+  const actions = (danger.length > 0 ? [...safe, "sep" as const, ...danger] : safe)
+    .filter((item, index, all) => item !== "sep" || (index === 0 ? modes.length > 0 : all[index - 1] !== "sep"))
     .map((item, index) => {
       if (item === "sep") return <MenuSeparator key={index} />;
       if (item.tray)
@@ -133,6 +137,7 @@ export function ViewerDock({
           key={item.id}
           icon={item.icon}
           kbd={item.shortcut}
+          danger={item.tone === "danger"}
           disabled={item.disabled}
           onClick={() => {
             detailsFromOverflow.current = item.id === "inspector" ? { detached } : null;
