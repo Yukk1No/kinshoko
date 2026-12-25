@@ -8,7 +8,7 @@ import { build } from "vite";
 import { beforeAll, describe, expect, it } from "vitest";
 import { appStyles, browserAvailable, LAUNCH_TIMEOUT } from "./layoutHarness.mjs";
 
-// 一摞图集、选中几张和全选时，详情面板和单图用同一套标签与高度规则。要真排版、真出帧（ResizeObserver），
+// 一摞图集、选中几张、全选和订阅作品，详情面板和单图用同一套标签与高度规则。要真排版、真出帧（ResizeObserver），
 // 所以把真实的面板打包进浏览器，走 CDP；在单独的 node 进程里跑，原因见 inspectorFit.rendered.test.mjs。
 const HARNESS = pathToFileURL(join(import.meta.dirname, "layoutHarness.mjs")).href;
 /** 平常的宽度，和拖得到的最窄。 */
@@ -36,8 +36,9 @@ async function probe() {
   };
   const hosts = [...document.querySelectorAll("[data-panel]")];
   const extra = { single: ".insp-file-info", many: ".insp-dirs" };
+  // 订阅作品的内容一次画完，没有标签时也没有标签区。
   const loaded = (host, name = host.dataset.panel) =>
-    host.querySelector('.tag-panel[aria-busy="false"]') &&
+    (name.startsWith("pixiv-") || host.querySelector('.tag-panel[aria-busy="false"]')) &&
     host.querySelector(extra[name.split("-")[0]] ?? ".selection");
   for (let i = 0; i < 300 && !hosts.every((host) => loaded(host)); i++) await frames(1);
   const missing = hosts.filter((host) => !loaded(host)).map((host) => host.dataset.panel);
@@ -113,6 +114,7 @@ async function probe() {
         // 名字一栏的右边离内容右边还差多少；有按钮时按钮占着。
         short: edge - (panel.querySelector(".insp-name > :only-child")?.getBoundingClientRect().right ?? edge),
         title: looks(panel.querySelector(".is-title")),
+        heading: look(panel.querySelector("h2, .k-title")),
         primary: looks(panel.querySelector(".is-primary-tag:not(.is-title)")),
         chip: looks([...panel.querySelectorAll(".k-token:not(.is-primary-tag)")].at(-1)),
       },
@@ -149,7 +151,19 @@ async function probe() {
     if (!ready()) throw new Error(`The panel never switched to ${name}`);
     switched.push({ name, now: await rounded(switching), fresh: await rounded(fresh) });
   }
-  return { ...panels, switched };
+
+  // 同一件作品收好、收藏好之后，内容变矮，间距要重新量；这个高度收好了刚好够宽松间距，没收好时要收紧。
+  const changing = document.querySelector("[data-changing]");
+  const room = panels["pixiv-held"].need.roomy + 10;
+  const changed = [];
+  for (const name of ["pixiv-busy", "pixiv-held", "pixiv-busy", "pixiv-held"]) {
+    window.showWork(name);
+    await frames(4);
+    const { gap, scrolled, bar } = await atHeight(changing, room);
+    const fresh = await atHeight(document.querySelector(`[data-panel="${name}"]`), room);
+    changed.push({ name, now: { gap, scrolled, bar }, fresh: { gap: fresh.gap, scrolled: fresh.scrolled, bar: fresh.bar } });
+  }
+  return { ...panels, switched, changed };
 }
 
 async function render() {
@@ -194,10 +208,21 @@ async function render() {
 }
 
 const CONTENTS = ["short", "long", "huge", "plain", "named", "empty"];
-const MULTI = [...CONTENTS.map((name) => `set-${name}`), ...CONTENTS.map((name) => `many-${name}`), "all-short"];
+/** 订阅作品的情形，见 inspectorPixiv.panels.tsx。 */
+const PIXIV = [
+  ...["one", "short", "long", "huge", "none", "name"],
+  ...["liked", "partial", "held", "old", "busy", "expired", "animation", "unread"],
+  ...["page", "pages", "many"],
+].map((name) => `pixiv-${name}`);
+const MULTI = [
+  ...CONTENTS.map((name) => `set-${name}`),
+  ...CONTENTS.map((name) => `many-${name}`),
+  "all-short",
+  ...PIXIV,
+];
 const CASES = WIDTHS.flatMap((width) => MULTI.map((name) => [name, width]));
 
-describe.runIf(browserAvailable())("image set and multi-selection details share the single image layout", () => {
+describe.runIf(browserAvailable())("image set, multi-selection and pixiv details share the single image layout", () => {
   let results;
   beforeAll(async () => {
     results = await render();
@@ -245,7 +270,29 @@ describe.runIf(browserAvailable())("image set and multi-selection details share 
     expect(results[320]["set-long"].title).toEqual(single.title);
     // 选中几张时标题是“N 张一起整理”，作者不再另起一个标题。
     expect(results[320]["many-long"].title).toBeNull();
-    // 订阅页的只读标签是同一个组件。
-    expect(results[320]["pixiv-short"].chip).toEqual(single.chip);
+  });
+
+  it("draws pixiv works like the single image details", () => {
+    const single = results[320]["single-long"];
+    for (const name of ["pixiv-one", "pixiv-long", "pixiv-page"])
+      expect(results[320][name].chip, name).toEqual(single.chip);
+    // 作品名和图库里的作者是同一级标题。
+    for (const name of PIXIV) {
+      const { fontSize, fontWeight, lineHeight, color } = results[320][name].heading;
+      const { name: author } = single.title;
+      expect({ name, fontSize, fontWeight, lineHeight }).toEqual({
+        name,
+        fontSize: author.fontSize,
+        fontWeight: author.fontWeight,
+        lineHeight: author.lineHeight,
+      });
+      expect(color, name).toBe(author.color);
+    }
+  });
+
+  it.each(WIDTHS)("measures again when a pixiv work changes in place at %i", (width) => {
+    const { changed } = results[width];
+    for (const { name, now, fresh } of changed) expect({ name, ...now }).toEqual({ name, ...fresh });
+    expect(changed.map(({ now }) => now.gap)).toEqual([16, 24, 16, 24]);
   });
 });

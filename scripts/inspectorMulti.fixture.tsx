@@ -1,4 +1,5 @@
 // 详情面板选中一张、一摞图集、几张和全选时的排版夹具：真实的 WorkspaceInspector，数据是合成的。
+// 订阅页的各种情形在 inspectorPixiv.panels.tsx。
 // 每种情形一块面板；高度由测试在页面里改（scripts/inspectorMulti.rendered.test.mjs）。
 import "../src/test/i18nBundles";
 import { type ComponentProps, useState } from "react";
@@ -8,16 +9,13 @@ import type { ImageDetail } from "../src/bindings/ImageDetail";
 import type { TagLabel } from "../src/bindings/TagLabel";
 import type { TagNamespace } from "../src/bindings/TagNamespace";
 import { i18n } from "../src/i18n/instance";
-import { work } from "../src/pixiv/PixivHome.fixtures";
-import { WorkDetails } from "../src/pixiv/PixivInspectorDetails";
-import type { Collecting } from "../src/pixiv/useCollect";
-import { InspectorFrame } from "../src/shell/InspectorFrame";
 import { fakeBackend } from "../src/test/backend";
 import { TipProvider } from "../src/ui/Tip";
 import { ToastProvider } from "../src/ui/Toast";
 import { FrozenContext } from "../src/workspace/frozenConsumers";
 import type { FrozenSelection } from "../src/workspace/frozenSelection";
 import { WorkspaceInspector } from "../src/workspace/WorkspaceInspector";
+import { PixivPanels } from "./inspectorPixiv.panels";
 
 const WIDTH = Number(new URLSearchParams(location.search).get("width") ?? 320);
 const LIBRARY = "L";
@@ -211,15 +209,6 @@ function Switching() {
   );
 }
 
-// 订阅页的一件多页作品：只读标签和图集用同一个组件。
-const PIXIV_WORK = work("42", { pageCount: 5, displayTags: GENERAL.slice(0, 8) });
-const COLLECTING = {
-  collected: new Map(),
-  busy: new Set(),
-  lookup: { unreadable: new Set() },
-  collect: noop,
-} as unknown as Collecting;
-
 const params = new URLSearchParams(location.search);
 void i18n.changeLanguage(params.get("lang") ?? "zh-CN");
 document.documentElement.dataset.theme = params.get("theme") ?? "light";
@@ -236,11 +225,7 @@ flushSync(() =>
             </div>
           ))}
           <Switching />
-          <div data-panel="pixiv-short" style={{ display: "flex", height: 1300 }}>
-            <InspectorFrame className="pw-inspector" open floating={false} drag={drag} onWidth={noop} onCollapse={noop}>
-              <WorkDetails work={PIXIV_WORK} collecting={COLLECTING} />
-            </InspectorFrame>
-          </div>
+          <PixivPanels drag={drag} />
         </FrozenContext>
       </TipProvider>
     </ToastProvider>,
