@@ -102,20 +102,9 @@ impl AltState {
         self.retry(post)
     }
 
-    /// 一次 Alt 按下或松开。返回松开前要不要补遮罩键。`game`：前台是游戏，Alt 也归它，钉图当作没有
-    /// 按着 Alt，也不往游戏里补键。
-    fn event(
-        &self,
-        down: bool,
-        game: bool,
-        post: impl FnOnce(bool) -> Result<(), i32>,
-    ) -> (Result<(), i32>, bool) {
-        let posted = self.update(down && !game, post);
-        (posted, !down && self.take_mask() && !game)
-    }
-
-    fn take_mask(&self) -> bool {
-        self.used.swap(false, Ordering::Relaxed)
+    /// 松开前要不要补遮罩键。游戏在前台时不补，这次的记录照样清掉。
+    fn take_mask(&self, game: bool) -> bool {
+        self.used.swap(false, Ordering::Relaxed) && !game
     }
 }
 
@@ -471,7 +460,7 @@ fn install(shared: &Shared, slot: bool) -> Option<Installed> {
                     }
                 }
             });
-            let down = held(VK_MENU.0) && !shared.game_in_front();
+            let down = held(VK_MENU.0);
             let result = shared.alt.reconcile(down, |held| post_alt(shared, held));
             check_alt_post(result);
             Some(Installed(h))
@@ -730,10 +719,9 @@ fn alt(vk: u32, down: bool) -> bool {
     let Some(shared) = SHARED.with_borrow(Clone::clone) else {
         return false;
     };
-    let game = shared.game_in_front();
-    let (result, mask) = shared.alt.event(down, game, |held| post_alt(&shared, held));
+    let result = shared.alt.update(down, |held| post_alt(&shared, held));
     check_alt_post(result);
-    if !mask {
+    if down || !shared.alt.take_mask(shared.game_in_front()) {
         return false;
     }
     let key = |vk: u16, up: bool| INPUT {

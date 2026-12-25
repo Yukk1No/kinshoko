@@ -220,6 +220,8 @@ pub struct Orchestra<S: PinShell, R: RenderPort> {
     epoch: Instant,
     now: Instant,
     menu_keys: MenuKeyGate,
+    /// 前台是不是游戏（ADR 0027）。
+    game: GameInFront,
     /// 最近一次开菜单的时刻：同一次按下引出的几个事件只开一次。
     menu_at: Option<Instant>,
     /// Esc 与 R 各记一次，避免按住不放或连续按键刷屏。
@@ -242,7 +244,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
 
     pub fn with_gates(mut shell: S, render: R, menu_keys: MenuKeyGate, game: GameInFront) -> Self {
         let keys = PinKeys::new(KEYS).with_menu_gate(menu_keys.clone());
-        shell.set_keys(keys.yielding_to(game));
+        shell.set_keys(keys.yielding_to(game.clone()));
         let screens = to_screens(shell.displays());
         let now = Instant::now();
         Orchestra {
@@ -258,6 +260,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             epoch: now,
             now,
             menu_keys,
+            game,
             menu_at: None,
             key_ignored_at: [None; 2],
             group: Group::default(),

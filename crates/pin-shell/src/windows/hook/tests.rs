@@ -14,42 +14,24 @@ fn alt_survives_restart_and_reconciles_a_release_during_backoff() {
     alt.used.store(true, Ordering::Relaxed);
     alt.reconcile(true, &mut post).unwrap();
     alt.update(true, &mut post).unwrap();
-    assert!(alt.take_mask());
+    assert!(alt.take_mask(false));
     alt.update(false, &mut post).unwrap();
     alt.update(true, &mut post).unwrap();
     alt.used.store(true, Ordering::Relaxed);
     alt.reconcile(false, &mut post).unwrap();
-    assert!(!alt.take_mask());
+    assert!(!alt.take_mask(false));
     alt.update(false, &mut post).unwrap();
     assert_eq!(sent, [true, false, true, false]);
 }
 
 #[test]
-fn alt_belongs_to_the_game_in_front() {
+fn no_mask_key_goes_into_a_game() {
     let alt = AltState::default();
-    let mut sent = Vec::new();
-    let mut event = |down, game| {
-        let (posted, mask) = alt.event(down, game, |held| {
-            sent.push(held);
-            Ok(())
-        });
-        posted.unwrap();
-        mask
-    };
-    // 游戏里按 Alt：钉图不出边框；在钉图上按过鼠标，也不往游戏里补键。
-    event(true, true);
     alt.used.store(true, Ordering::Relaxed);
-    assert!(!event(false, true));
-    // 按着 Alt 切进游戏：边框收起，松开原样交给游戏。
-    event(true, false);
+    assert!(!alt.take_mask(true));
+    assert!(!alt.take_mask(false), "不留到离开游戏以后");
     alt.used.store(true, Ordering::Relaxed);
-    event(true, true);
-    assert!(!event(false, true));
-    // 离开游戏后照旧。
-    event(true, false);
-    alt.used.store(true, Ordering::Relaxed);
-    assert!(event(false, false));
-    assert_eq!(sent, [true, false, true, false]);
+    assert!(alt.take_mask(false));
 }
 
 #[test]
@@ -68,8 +50,8 @@ fn failed_alt_posts_are_not_acknowledged_or_replayed_into_a_new_host() {
     assert!(!current_host(alt.generation));
     assert!(current_host(next.generation));
     alt_used();
-    assert!(next.take_mask());
-    assert!(!alt.take_mask());
+    assert!(next.take_mask(false));
+    assert!(!alt.take_mask(false));
     UI_ALT.set(None);
     next.reconcile(false, |_| unreachable!()).unwrap();
     alt.retry(|down| {
