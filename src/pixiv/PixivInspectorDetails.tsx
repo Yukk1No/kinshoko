@@ -115,7 +115,11 @@ export function WorkDetails({
                 <span>{t("browse.collectedSome", { count: state.collectedPages, total: state.pages })}</span>
               )}
               {places && (
-                <span role="group" aria-label={t("browse.places")}>
+                <span
+                  role="group"
+                  aria-label={t("browse.places")}
+                  className={state.partial || state.unverified ? "k-description" : undefined}
+                >
                   {places}
                 </span>
               )}
@@ -507,7 +511,9 @@ export function PageDetails({
                           : t("browse.collectedSome", { count: state.collectedPages, total: state.pages })}
                     </span>
                     {!single && done > 0 && !allCollected && (
-                      <span>{t("browse.selectionHeld", { count: done, total: pages.length })}</span>
+                      <span className="k-description">
+                        {t("browse.selectionHeld", { count: done, total: pages.length })}
+                      </span>
                     )}
                   </>
                 )

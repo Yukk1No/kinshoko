@@ -419,7 +419,7 @@
 .pw-insp-batch > .k-btn {
   margin-left: -8px;
 }
-/* 去向一行的情形：收在哪、收了几页、为什么不能做。多行时第二行退为次要文字，主次分明。 */
+/* 去向一行的情形：收在哪、收了几页、为什么不能做。 */
 .pw-insp-say {
   flex: 1;
   display: grid;
@@ -427,11 +427,6 @@
   min-width: 0;
   padding-block: 4px;
   overflow-wrap: anywhere;
-}
-.pw-insp-say > span + :is(span, [role="group"]) {
-  color: var(--ink-2);
-  font-size: 12px;
-  line-height: 18px;
 }
 /* 浮起的最窄面板（200 px，内容区不足 190 px）下，有文字说明的去向行把去向名提到上面，避免状态和图库名挤成细竖条；
    没有说明的去向行仍和按钮排在一行。 */
