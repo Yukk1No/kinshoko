@@ -1,9 +1,11 @@
 use std::sync::mpsc;
 use std::time::Duration;
 
+use kinshoko_core::application_settings_backup::ApplicationSettingsBackup;
 use kinshoko_core::subscription::image_cache::{IMAGE_CACHE_BYTES, ImageCache};
 use kinshoko_core::subscription::pixiv::{Artist, PixivPage, PixivWork};
 use kinshoko_core::subscription::{Backlog, CollectSelection, NewSubscription, Target, WorkKind};
+use kinshoko_core::tag_catalog::TagCatalog;
 use serde_json::{Value, json};
 use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
 use tauri::{Listener, Manager};
@@ -27,6 +29,15 @@ struct Fixture {
 impl Fixture {
     fn handle(&self) -> AppHandle<MockRuntime> {
         self.app.handle().clone()
+    }
+
+    fn set_enabled(&self, on: bool) {
+        let mut settings = AppSettings::open(self._dir.path()).unwrap();
+        commit_settings(self.app.handle(), &mut settings, |s| {
+            s.set_subscriptions(on)
+        })
+        .unwrap()
+        .close(self.app.handle());
     }
 
     fn revision(&self) -> i64 {
@@ -106,41 +117,28 @@ fn fixture_with_expiry(expired: bool) -> Fixture {
     }
 }
 
-#[test]
-fn restoring_disabled_subscriptions_closes_the_pending_login_window() {
-    use kinshoko_core::AppSettings;
-    use kinshoko_core::application_settings_backup::ApplicationSettingsBackup;
-    use kinshoko_core::tag_catalog::TagCatalog;
-    use tauri::{RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+fn open_login(app: &AppHandle<MockRuntime>) {
+    tauri::async_runtime::block_on(login::subscription_login(app.clone(), "Test".into())).unwrap();
+}
 
-    let f = fixture();
-    let mut settings = AppSettings::open(f._dir.path()).unwrap();
-    let mut catalog = TagCatalog::open(f._dir.path()).unwrap();
-    settings.set_subscriptions(false).unwrap();
-    let bytes = ApplicationSettingsBackup::export_bytes(&settings, &catalog).unwrap();
-    let fingerprint = ApplicationSettingsBackup::inspect(&bytes).unwrap().fingerprint;
-    settings.set_subscriptions(true).unwrap();
+/// MockRuntime only reports CloseRequested while running. Destroy the remaining mock
+/// windows after the action so a missing close fails an assertion instead of hanging.
+fn login_close_events(
+    f: Fixture,
+    action: impl FnOnce(&AppHandle<MockRuntime>) + 'static,
+) -> (String, Vec<String>) {
+    use tauri::{RunEvent, WindowEvent};
 
+    open_login(f.app.handle());
+    let first = f.app.webview_windows().into_keys().next().unwrap();
+    let mut action = Some(action);
     let (closed, events) = mpsc::channel();
     f.app.run(move |app, event| match event {
         RunEvent::Ready => {
-            let state = require(app).unwrap();
-            *lock(&state.login) = Some(Arc::new(LoginRequest::new()));
-            let window = WebviewWindowBuilder::new(app, LOGIN_WINDOW, WebviewUrl::default())
-                .build()
-                .unwrap();
-            ApplicationSettingsBackup::restore_checked(
-                &mut settings,
-                &mut catalog,
-                &bytes,
-                &fingerprint,
-            )
-            .unwrap();
-            synchronize_enabled(app, settings.subscriptions());
-            assert!(!state.account.enabled());
-            assert!(lock(&state.login).is_none());
-            // MockRuntime processes close before this fallback destroy, which emits no CloseRequested.
-            window.destroy().unwrap();
+            action.take().unwrap()(app);
+            for window in app.webview_windows().into_values() {
+                window.destroy().unwrap();
+            }
         }
         RunEvent::WindowEvent {
             label,
@@ -149,7 +147,112 @@ fn restoring_disabled_subscriptions_closes_the_pending_login_window() {
         } => closed.send(label).unwrap(),
         _ => {}
     });
-    assert_eq!(events.try_iter().collect::<Vec<_>>(), [LOGIN_WINDOW]);
+    (first, events.try_iter().collect())
+}
+
+#[test]
+fn restoring_disabled_subscriptions_closes_the_pending_login_window() {
+    let f = fixture();
+    let mut settings = AppSettings::open(f._dir.path()).unwrap();
+    let mut catalog = TagCatalog::open(f._dir.path()).unwrap();
+    settings.set_subscriptions(false).unwrap();
+    let bytes = ApplicationSettingsBackup::export_bytes(&settings, &catalog).unwrap();
+    let fingerprint = ApplicationSettingsBackup::inspect(&bytes)
+        .unwrap()
+        .fingerprint;
+    settings.set_subscriptions(true).unwrap();
+
+    let (first, closed) = login_close_events(f, move |app| {
+        let state = require(app).unwrap();
+        let old_login = commit_settings(app, &mut settings, |settings| {
+            ApplicationSettingsBackup::restore_checked(settings, &mut catalog, &bytes, &fingerprint)
+        })
+        .unwrap();
+        assert!(!state.account.enabled());
+        assert!(state.cancel.load(Ordering::SeqCst));
+        assert!(!status(app, &state).signing_in);
+        assert!(matches!(state.account.state(), LoginState::LoggedIn { .. }));
+        old_login.close(app);
+    });
+    assert_eq!(closed, [first]);
+}
+
+#[test]
+fn failed_restore_and_failed_switch_keep_the_same_login_open() {
+    let f = fixture();
+    let mut settings = AppSettings::open(f._dir.path()).unwrap();
+    let mut catalog = TagCatalog::open(f._dir.path()).unwrap();
+    let mut source = AppSettings::open(&f._dir.path().join("export")).unwrap();
+    source.set_subscriptions(false).unwrap();
+    let bytes = ApplicationSettingsBackup::export_bytes(&source, &catalog).unwrap();
+    let fingerprint = ApplicationSettingsBackup::inspect(&bytes)
+        .unwrap()
+        .fingerprint;
+    // Both writes must fail even though this is the very package the preview approved.
+    std::fs::create_dir(f._dir.path().join("settings.json")).unwrap();
+
+    let (_, closed) = login_close_events(f, move |app| {
+        let state = require(app).unwrap();
+        let first = lock(&state.login).clone().unwrap();
+        assert!(
+            commit_settings(app, &mut settings, |settings| {
+                ApplicationSettingsBackup::restore_checked(
+                    settings,
+                    &mut catalog,
+                    &bytes,
+                    &fingerprint,
+                )
+            })
+            .is_err()
+        );
+        assert!(
+            commit_settings(app, &mut settings, |settings| settings
+                .set_subscriptions(false))
+            .is_err()
+        );
+        assert!(state.account.enabled());
+        assert!(!state.cancel.load(Ordering::SeqCst));
+        assert!(Arc::ptr_eq(lock(&state.login).as_ref().unwrap(), &first));
+    });
+    assert!(closed.is_empty());
+}
+
+#[test]
+fn late_close_and_destroyed_callback_belong_only_to_the_old_login() {
+    let f = fixture();
+    let mut settings = AppSettings::open(f._dir.path()).unwrap();
+    let (first, closed) = login_close_events(f, move |app| {
+        let state = require(app).unwrap();
+        let original = lock(&state.login).clone().unwrap();
+        let old_login =
+            commit_settings(app, &mut settings, |s| s.set_subscriptions(false)).unwrap();
+        commit_settings(app, &mut settings, |s| s.set_subscriptions(true))
+            .unwrap()
+            .close(app);
+        open_login(app);
+        open_login(app);
+        assert_eq!(app.webview_windows().len(), 2);
+        old_login.close(app);
+        assert!(!original.clear_if_current(&state));
+        assert!(status(app, &state).signing_in);
+    });
+    assert_eq!(closed, [first]);
+}
+
+#[test]
+fn cancelling_login_keeps_the_account_and_does_not_stop_checks() {
+    let f = fixture();
+    open_login(f.app.handle());
+    let status =
+        tauri::async_runtime::block_on(login::subscription_cancel_login(f.handle())).unwrap();
+    assert!(!status.signing_in);
+    assert!(matches!(status.login, LoginState::LoggedIn { .. }));
+    assert!(
+        !require(f.app.handle())
+            .unwrap()
+            .cancel
+            .load(Ordering::SeqCst)
+    );
 }
 
 /// 换号清理没删完留下 `keep:1`，退出登录时又写不下记号：退出不能先生效。
@@ -159,6 +262,7 @@ fn logout_does_not_commit_when_the_forget_everyone_marker_cannot_be_written() {
     let fixture = fixture();
     let subscription_dir = fixture._dir.path().join("subscriptions");
     let marker = login::follow_marker(&subscription_dir);
+    open_login(fixture.app.handle());
     let kept = b"keep:1";
     std::fs::write(&marker, kept).unwrap();
 
@@ -167,6 +271,8 @@ fn logout_does_not_commit_when_the_forget_everyone_marker_cannot_be_written() {
     std::fs::create_dir(&marker).unwrap();
     let failed = tauri::async_runtime::block_on(login::logout(&fixture.handle()));
     assert!(failed.is_err());
+    let state = require(fixture.app.handle()).unwrap();
+    assert!(status(fixture.app.handle(), &state).signing_in);
     assert!(
         matches!(fixture.account.state(), LoginState::LoggedIn { .. }),
         "logout must not take effect before the forget-everyone intent is durable"
@@ -176,6 +282,7 @@ fn logout_does_not_commit_when_the_forget_everyone_marker_cannot_be_written() {
     std::fs::write(&marker, kept).unwrap();
     tauri::async_runtime::block_on(login::logout(&fixture.handle())).unwrap();
     assert_eq!(fixture.account.state(), LoginState::LoggedOut);
+    assert!(!status(fixture.app.handle(), &state).signing_in);
     assert!(!marker.exists());
     // 退出登录与关掉开关走同一个 `stop_network`：正在进行的检查被叫停。
     assert!(
@@ -381,7 +488,7 @@ fn the_roster_options_command_publishes_the_artist_directory_revision() {
     assert_directory_event(&events, before);
 }
 
-/// 订阅开关只认账号上的那一个：经 `synchronize_enabled` 关掉后，收图命令报已关、不收图，
+/// 订阅开关只认账号上的那一个：经 `commit_settings` 关掉后，收图命令报已关、不收图，
 /// 状态与图片请求的取消标记都跟着它，正在进行的检查被叫停；再打开就照常收图。
 #[test]
 fn the_subscription_switch_on_the_account_gates_commands_and_status() {
@@ -399,7 +506,7 @@ fn the_subscription_switch_on_the_account_gates_commands_and_status() {
         ))
     };
 
-    synchronize_enabled(&handle, false);
+    fixture.set_enabled(false);
     let state = require(&handle).unwrap();
     assert!(!status(&handle, &state).enabled);
     assert!(state.account.off_flag().load(Ordering::SeqCst));
@@ -409,7 +516,7 @@ fn the_subscription_switch_on_the_account_gates_commands_and_status() {
         json!({ "code": "subscriptionsOff" })
     );
 
-    synchronize_enabled(&handle, true);
+    fixture.set_enabled(true);
     assert!(status(&handle, &state).enabled);
     assert!(!state.account.off_flag().load(Ordering::SeqCst));
     assert_eq!(collect().unwrap().collected, 1);
@@ -432,12 +539,12 @@ fn image_artist_requires_current_login_and_enabled_subscription() {
     assert!(run(&f, "2").is_err());
     assert_eq!(run(&f, "1").unwrap(), None);
     assert_eq!(before, f.revision());
-    synchronize_enabled(&f.handle(), false);
+    f.set_enabled(false);
     assert_eq!(
         serde_json::to_value(run(&f, "1").unwrap_err()).unwrap()["code"],
         "subscriptionsOff"
     );
-    synchronize_enabled(&f.handle(), true);
+    f.set_enabled(true);
     f.account.log_out().unwrap();
     for (fixture, code) in [
         (f, "loginRequired"),
