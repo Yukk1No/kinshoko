@@ -122,6 +122,7 @@ export const KEYMAP_ENTRIES = [
     action: "wall.trash",
     labelKey: "common:image.trash",
     bindings: [key("Delete")],
+    ignoreRepeat: true,
   },
   {
     scope: "wall",
