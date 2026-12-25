@@ -1,10 +1,11 @@
 import { PanelRightClose } from "kubai-icons-react/line";
-import { type CSSProperties, type ReactNode, type Ref, useState } from "react";
+import { type CSSProperties, type ReactNode, type Ref, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ScrollArea } from "../ui/ScrollArea";
 import { Tip } from "../ui/Tip";
 import { WinCtrls } from "../ui/WinCtrls";
 import { InspectorResizer, useInspectorWidth } from "./InspectorResizer";
+import { useSnugEnd } from "./snugEnd";
 
 /** 详情面板拖宽的状态：拖动中只预览，松手后交给调用方保存。 */
 export type InspectorDrag = {
@@ -61,6 +62,8 @@ export function InspectorFrame({
   [attribute: `data-${string}`]: string | undefined;
 }) {
   const { t } = useTranslation("workspace");
+  const body = useRef<HTMLDivElement>(null);
+  useSnugEnd(body);
   return (
     <aside
       ref={ref}
@@ -104,7 +107,9 @@ export function InspectorFrame({
         {open && <WinCtrls />}
       </header>
       <ScrollArea className="insp-scroll">
-        <div className="insp-body">{children}</div>
+        <div ref={body} className="insp-body">
+          {children}
+        </div>
       </ScrollArea>
     </aside>
   );

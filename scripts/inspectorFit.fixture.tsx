@@ -76,6 +76,12 @@ flushSync(() =>
             </InspectorFrame>
           </div>
         ))}
+        {/* 不是单张详情的内容（没选图、多选、订阅页）共用外框：用一块带小数的固定高度代表。 */}
+        <div data-content="plain" style={{ display: "flex", height: 1400 }}>
+          <InspectorFrame open floating={false} drag={drag} width={320} onWidth={noop} onCollapse={noop}>
+            <div style={{ flex: "none", height: 600.5 }} />
+          </InspectorFrame>
+        </div>
       </TipProvider>
     </ToastProvider>,
   ),
