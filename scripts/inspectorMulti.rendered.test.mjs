@@ -18,7 +18,12 @@ const MATRIX_PANELS = [
   "single-sameshort",
   "pixiv-one",
   "pixiv-short",
+  "pixiv-liked",
   "pixiv-partial",
+  "pixiv-collected",
+  "pixiv-held",
+  "pixiv-busy",
+  "pixiv-expired",
   "pixiv-name",
   "pixiv-page",
   "pixiv-many",
@@ -146,19 +151,10 @@ async function probe() {
     const trayEl = panel.querySelector("dl.insp-facts.is-tray");
     const tagsEl = panel.querySelector(".tag-panel");
     const sizeEl = panel.querySelector(".insp-size");
-    const bothBtn = panel.querySelector(".pw-insp-task > .k-btn");
-    const batchRow = panel.querySelector(".pw-insp-batch");
-    const trayButtons = trayEl
-      ? [...trayEl.querySelectorAll("button.k-icon-btn")].map((btn) => {
-          const r = btn.getBoundingClientRect();
-          return {
-            width: Math.round(r.width),
-            height: Math.round(r.height),
-            pressed: btn.getAttribute("aria-pressed"),
-            color: getComputedStyle(btn).color,
-          };
-        })
-      : [];
+    const actionsEl = panel.querySelector(".pw-insp-actions");
+    const primaryActionBtn = panel.querySelector(".pw-insp-actions > .k-btn:not(.is-quiet)");
+    const contentWidth = edge - start;
+    const trayHasButton = trayEl ? trayEl.querySelector("button") !== null : false;
     const trayLook = trayEl
       ? (() => {
           const s = getComputedStyle(trayEl);
@@ -171,20 +167,27 @@ async function probe() {
           };
         })()
       : null;
-    // 托盘每行标签与右侧动作图标的垂直中心偏差（仅当同排时量，防 baseline 错位下沉）。
-    const trayRowAlignDiffs = trayEl
-      ? [...trayEl.querySelectorAll("dt")].flatMap((dt) => {
-          const dd = dt.nextElementSibling;
-          const act = dd?.querySelector(".insp-row-acts > :first-child");
-          if (!act) return [];
-          const dr = dt.getBoundingClientRect();
-          const ar = act.getBoundingClientRect();
-          // 极窄面板有状态文字时 dt 折到上方单独一行，不与下方行同排比较。
-          if (Math.abs(dr.left - dd.getBoundingClientRect().left) < 4) return [];
-          // 20 px 行高第一行中线对齐 24 px 图标中线（即使极窄下 dt 折成两行，图标仍对齐首行）。
-          return [Math.abs(dr.top + 10 - (ar.top + ar.height / 2))];
-        })
+    // 动作行里所有按钮紧凑就近，禁止两端拉开空白沙漠；主按钮自然宽度，禁止撑满整宽。
+    const rowActionBtns = actionsEl
+      ? [...actionsEl.querySelectorAll("button")].filter((btn) => btn.checkVisibility())
       : [];
+    const actionBtnGaps = [];
+    for (let i = 1; i < rowActionBtns.length; i++) {
+      const prev = rowActionBtns[i - 1].getBoundingClientRect();
+      const curr = rowActionBtns[i].getBoundingClientRect();
+      // 同一行才量横向间距（极窄折行时跨行不算横向拉开）。
+      if (Math.abs(prev.top - curr.top) < 12) actionBtnGaps.push(Math.round(curr.left - prev.right));
+    }
+    const primaryBtnFullWidth = primaryActionBtn
+      ? primaryActionBtn.getBoundingClientRect().width >= contentWidth - 8
+      : false;
+    const heartBtn = panel.querySelector(".pw-insp-actions .insp-like");
+    const heartStyle = heartBtn
+      ? {
+          pressed: heartBtn.getAttribute("aria-pressed"),
+          color: getComputedStyle(heartBtn).color,
+        }
+      : null;
     // 正文交互按钮热区与文字裁切检查（覆盖 160 / 200 / 280 / 320 px 浅深中英）。
     const actionButtons = [...panel.querySelectorAll("button.k-btn, button.k-icon-btn, a.k-icon-btn")].filter((btn) =>
       btn.checkVisibility(),
@@ -244,23 +247,27 @@ async function probe() {
           ? panel.querySelector(".pw-insp-paging").getBoundingClientRect().left - start
           : null,
         trayLook,
-        trayHasButton: trayEl ? trayEl.querySelector(".k-btn") !== null : false,
-        trayButtons,
-        trayRowAlignDiffs,
+        trayHasButton,
+        actionBtnCount: rowActionBtns.length,
+        actionBtnGaps,
+        actionBtnSizes: rowActionBtns.map((btn) => {
+          const r = btn.getBoundingClientRect();
+          return { width: Math.round(r.width), height: Math.round(r.height) };
+        }),
+        primaryBtnFullWidth,
+        heartStyle,
         tinyButtons,
         clippedButtons,
         overlappingButtons,
-        tagsBeforeTray:
-          tagsEl && trayEl ? tagsEl.getBoundingClientRect().bottom <= trayEl.getBoundingClientRect().top + 1 : null,
         sizeBeforeTags:
           sizeEl && tagsEl ? sizeEl.getBoundingClientRect().bottom <= tagsEl.getBoundingClientRect().top + 1 : null,
-        bothBelowTrayGap:
-          trayEl && bothBtn
-            ? Math.round(bothBtn.getBoundingClientRect().top - trayEl.getBoundingClientRect().bottom)
+        tagsBeforeActions:
+          tagsEl && actionsEl
+            ? tagsEl.getBoundingClientRect().bottom <= actionsEl.getBoundingClientRect().top + 1
             : null,
-        manyBothAboveBatch:
-          bothBtn && batchRow
-            ? bothBtn.getBoundingClientRect().bottom <= batchRow.getBoundingClientRect().top + 1
+        actionsBeforeTray:
+          actionsEl && trayEl
+            ? actionsEl.getBoundingClientRect().bottom <= trayEl.getBoundingClientRect().top + 1
             : null,
         artistAlign: artistBtn ? getComputedStyle(artistBtn).textAlign : null,
         hasStroke: Boolean(panel.querySelector(".insp-stroke > button")),
@@ -392,7 +399,7 @@ const CONTENTS = ["short", "long", "huge", "plain", "named", "empty"];
 /** 订阅作品的情形，见 inspectorPixiv.panels.tsx。 */
 const PIXIV = [
   ...["one", "short", "long", "huge", "none", "name"],
-  ...["liked", "partial", "held", "old", "busy", "expired", "animation", "unread"],
+  ...["liked", "partial", "collected", "held", "old", "busy", "expired", "animation", "unread"],
   ...["page", "page2", "pages", "many"],
 ].map((name) => `pixiv-${name}`);
 const MULTI = [
@@ -482,35 +489,53 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
     }
   });
 
-  it("shares specimen order, tray look, icon scale and alignment between library and pixiv", () => {
+  it("separates compact actions from factual tray, bans full-width stacked buttons and wide split gaps", () => {
     const single = results["320-light-zh"]["single-long"];
     // 第 2 页没有尺寸时，页数贴左对齐；有尺寸时仍靠右。
     expect(Math.abs(results["320-light-zh"]["pixiv-page2"].pagingOffset)).toBeLessThan(1);
     expect(results["320-light-zh"]["pixiv-page"].pagingOffset).toBeGreaterThan(80);
-    // 整体标本卡风格与主图库一致：尺寸 → 标签 → 浅暖沙托盘 → 纸面组合按钮（不框套框）。
     expect(single.trayLook).toBeTruthy();
-    for (const name of ["pixiv-one", "pixiv-short", "pixiv-partial", "pixiv-held", "pixiv-page"]) {
+
+    // 未收未藏、无异常时：不渲染空事实托盘；三个动作紧凑同排、不撑满整宽、不两端拉开。
+    for (const name of ["pixiv-one", "pixiv-short", "pixiv-none", "pixiv-liked", "pixiv-many"]) {
+      const one = results["320-light-zh"][name];
+      expect(one.trayLook, `${name} should not draw empty tray`).toBeNull();
+      expect(one.actionBtnCount, name).toBeGreaterThanOrEqual(2);
+      expect(one.primaryBtnFullWidth, `${name} primary btn must stay compact`).toBe(false);
+      for (const gap of one.actionBtnGaps) expect(gap, `${name} action gap`).toBeLessThanOrEqual(24);
+      for (const sz of one.actionBtnSizes) {
+        expect(sz.width, name).toBeGreaterThanOrEqual(28);
+        expect(sz.height, name).toBeGreaterThanOrEqual(28);
+      }
+    }
+
+    // 有真实事实时（部分收图、已收齐、旧记录、登录过期、动图、读不到记录、托盘整作已收）：
+    // 浅暖沙托盘与主图库一致且只放事实信息、绝不塞按钮；顺序为尺寸 → 标签 → 紧凑动作 → 事实托盘。
+    for (const name of [
+      "pixiv-partial",
+      "pixiv-collected",
+      "pixiv-held",
+      "pixiv-old",
+      "pixiv-expired",
+      "pixiv-animation",
+      "pixiv-unread",
+      "pixiv-page",
+    ]) {
       const one = results["320-light-zh"][name];
       expect(one.trayLook, name).toEqual(single.trayLook);
-      expect(one.trayHasButton, name).toBe(false);
+      expect(one.trayHasButton, `${name} factual tray must not contain buttons`).toBe(false);
       expect(one.sizeBeforeTags, name).toBe(true);
-      expect(one.tagsBeforeTray, name).toBe(true);
-      for (const btn of one.trayButtons) {
-        expect({ width: btn.width, height: btn.height }, name).toEqual({ width: 24, height: 24 });
-        if (btn.pressed !== "true") expect(btn.color, name).not.toBe(single.title.name.color);
-      }
-      // 托盘行尾图标与左边行名水平中线对齐（防 baseline 错位下沉）。
-      for (const diff of one.trayRowAlignDiffs) expect(diff, name).toBeLessThanOrEqual(4);
+      expect(one.tagsBeforeActions, name).toBe(true);
+      expect(one.actionsBeforeTray, name).toBe(true);
+      expect(one.primaryBtnFullWidth, `${name} primary btn must stay compact`).toBe(false);
+      for (const gap of one.actionBtnGaps) expect(gap, `${name} action gap`).toBeLessThanOrEqual(24);
     }
-    expect(results["320-light-zh"]["pixiv-short"].bothBelowTrayGap).toBeGreaterThanOrEqual(8);
-    expect(results["320-light-zh"]["pixiv-short"].bothBelowTrayGap).toBeLessThanOrEqual(16);
-    const unlikedHeart = results["320-light-zh"]["pixiv-short"].trayButtons[0];
-    const likedHeart = results["320-light-zh"]["pixiv-liked"].trayButtons[0];
+
+    const unlikedHeart = results["320-light-zh"]["pixiv-short"].heartStyle;
+    const likedHeart = results["320-light-zh"]["pixiv-liked"].heartStyle;
     expect(likedHeart.pressed).toBe("true");
     expect(likedHeart.color).not.toBe(unlikedHeart.color);
     expect(results["280-light-zh"]["pixiv-name"].artistAlign).toBe("start");
-    expect(results["320-light-zh"]["pixiv-many"].trayLook).toBeNull();
-    expect(results["320-light-zh"]["pixiv-many"].manyBothAboveBatch).toBe(true);
   });
 
   it.each(MATRIX.map((m) => m.key))(
@@ -523,7 +548,8 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
         expect(one.tinyButtons, `${key}:${name} tinyButtons`).toEqual([]);
         expect(one.clippedButtons, `${key}:${name} clippedButtons`).toEqual([]);
         expect(one.overlappingButtons, `${key}:${name} overlappingButtons`).toEqual([]);
-        for (const diff of one.trayRowAlignDiffs) expect(diff, `${key}:${name} trayAlign`).toBeLessThanOrEqual(4);
+        expect(one.trayHasButton, `${key}:${name} trayHasButton`).toBe(false);
+        for (const gap of one.actionBtnGaps) expect(gap, `${key}:${name} actionGap`).toBeLessThanOrEqual(24);
         expect(one.tall, `${key}:${name} tall`).toMatchObject({ scrolled: 0, bar: false });
         if (one.over !== null) {
           expect(one.over.bar, `${key}:${name} over.bar`).toBe(true);

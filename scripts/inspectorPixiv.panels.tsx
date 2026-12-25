@@ -76,6 +76,7 @@ const CASES: Record<string, Case> = {
   none: { work: item([]) },
   liked: { work: item(many(8), { bookmarked: true }), followed: true },
   partial: { work: paged(many(8), 5), receipt: receipt([0, 2], 5) },
+  collected: { work: item(many(8)), receipt: receipt([0], 1) },
   held: { work: item(many(8), { bookmarked: true }), receipt: receipt([0], 1) },
   old: { work: paged(many(8), 5), receipt: receipt([], 5, { missing: [], unverified: true }) },
   busy: { work: item(many(8)), busy: true, writing: true },
