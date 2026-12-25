@@ -305,3 +305,135 @@ fn a_key_another_program_takes_during_the_pause_is_reported_after_it() {
         Some(HotkeyFailure::Taken)
     );
 }
+
+fn started(
+    hotkeys: &FakeHotkeys,
+) -> (tempfile::TempDir, AppSettings, GlobalShortcuts<FakeHotkeys>) {
+    let dir = tempfile::tempdir().unwrap();
+    let settings = AppSettings::open(dir.path()).unwrap();
+    let shortcuts = GlobalShortcuts::start(hotkeys.clone(), &settings);
+    (dir, settings, shortcuts)
+}
+
+fn no_key_is_held(hotkeys: &FakeHotkeys) -> bool {
+    hotkeys.inner.lock().unwrap().ours.is_empty()
+}
+
+#[test]
+fn a_game_in_front_gets_every_key_and_leaving_it_brings_them_back() {
+    let hotkeys = FakeHotkeys::default();
+    let (_dir, settings, mut shortcuts) = started(&hotkeys);
+
+    shortcuts.set_game_in_front(&settings, true);
+    assert!(no_key_is_held(&hotkeys));
+    // 前台没变时再报一次，什么都不变。
+    shortcuts.set_game_in_front(&settings, true);
+    assert!(no_key_is_held(&hotkeys));
+
+    shortcuts.set_game_in_front(&settings, false);
+    shortcuts.set_game_in_front(&settings, false);
+    assert_eq!(hotkeys.press("F1"), Some(ShortcutAction::Capture));
+    assert_eq!(hotkeys.press("F3"), Some(ShortcutAction::PinClipboard));
+    assert_eq!(hotkeys.press("F4"), Some(ShortcutAction::HideAllPins));
+    assert!(
+        shortcuts
+            .bindings(&settings)
+            .iter()
+            .all(|binding| binding.problem.is_none())
+    );
+}
+
+#[test]
+fn recording_a_key_and_a_game_in_front_each_keep_the_keys_free() {
+    for game_leaves_first in [true, false] {
+        let hotkeys = FakeHotkeys::default();
+        let (_dir, settings, mut shortcuts) = started(&hotkeys);
+        shortcuts.pause(&settings);
+        shortcuts.set_game_in_front(&settings, true);
+
+        if game_leaves_first {
+            shortcuts.set_game_in_front(&settings, false);
+        } else {
+            shortcuts.resume(&settings);
+        }
+        assert!(no_key_is_held(&hotkeys), "{game_leaves_first}");
+
+        shortcuts.resume(&settings);
+        shortcuts.set_game_in_front(&settings, false);
+        assert_eq!(hotkeys.press("F1"), Some(ShortcutAction::Capture));
+    }
+}
+
+#[test]
+fn keys_changed_or_cleared_during_the_game_apply_only_after_it() {
+    let hotkeys = FakeHotkeys::default();
+    let (_dir, mut settings, mut shortcuts) = started(&hotkeys);
+    shortcuts.set_game_in_front(&settings, true);
+
+    shortcuts
+        .rebind(&mut settings, ShortcutAction::Capture, Some("F8"))
+        .unwrap();
+    shortcuts
+        .rebind(&mut settings, ShortcutAction::PinClipboard, None)
+        .unwrap();
+    assert!(no_key_is_held(&hotkeys));
+
+    shortcuts.set_game_in_front(&settings, false);
+    assert_eq!(hotkeys.press("F1"), None);
+    assert_eq!(hotkeys.press("F3"), None);
+    assert_eq!(hotkeys.press("F8"), Some(ShortcutAction::Capture));
+    assert_eq!(hotkeys.press("F4"), Some(ShortcutAction::HideAllPins));
+}
+
+#[test]
+fn a_key_held_by_another_program_is_still_refused_during_the_game() {
+    let hotkeys = FakeHotkeys::with_taken(&["F8"]);
+    let (_dir, mut settings, mut shortcuts) = started(&hotkeys);
+    shortcuts.set_game_in_front(&settings, true);
+
+    let refused = shortcuts.rebind(&mut settings, ShortcutAction::Capture, Some("F8"));
+
+    assert!(refused.is_err());
+    assert!(no_key_is_held(&hotkeys));
+    assert_eq!(settings.shortcut(ShortcutAction::Capture), Some("F1"));
+}
+
+#[test]
+fn settings_restored_during_the_game_apply_only_after_it() {
+    let hotkeys = FakeHotkeys::default();
+    let (_dir, previous, mut shortcuts) = started(&hotkeys);
+    let next_dir = tempfile::tempdir().unwrap();
+    let mut next = AppSettings::open(next_dir.path()).unwrap();
+    GlobalShortcuts::start(FakeHotkeys::default(), &next)
+        .rebind(&mut next, ShortcutAction::Capture, Some("F9"))
+        .unwrap();
+    shortcuts.set_game_in_front(&previous, true);
+
+    shortcuts.reload(&previous, &next);
+    assert!(no_key_is_held(&hotkeys));
+
+    shortcuts.set_game_in_front(&next, false);
+    assert_eq!(hotkeys.press("F1"), None);
+    assert_eq!(hotkeys.press("F9"), Some(ShortcutAction::Capture));
+}
+
+#[test]
+fn a_key_taken_during_the_game_is_reported_and_tried_again_after_the_next_one() {
+    let hotkeys = FakeHotkeys::default();
+    let (_dir, settings, mut shortcuts) = started(&hotkeys);
+    shortcuts.set_game_in_front(&settings, true);
+    hotkeys.inner.lock().unwrap().taken.insert("F1".to_owned());
+
+    shortcuts.set_game_in_front(&settings, false);
+    assert_eq!(
+        shortcuts.bindings(&settings)[0].problem,
+        Some(HotkeyFailure::Taken)
+    );
+    assert_eq!(hotkeys.press("F4"), Some(ShortcutAction::HideAllPins));
+
+    hotkeys.inner.lock().unwrap().taken.clear();
+    shortcuts.set_game_in_front(&settings, true);
+    shortcuts.set_game_in_front(&settings, false);
+    assert_eq!(hotkeys.press("F1"), Some(ShortcutAction::Capture));
+    assert_eq!(shortcuts.bindings(&settings)[0].problem, None);
+}

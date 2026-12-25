@@ -182,6 +182,33 @@ fn holding_alt_over_a_pin_outlines_the_whole_group_until_alt_goes_up() {
 }
 
 #[test]
+fn alt_held_in_a_game_outlines_nothing_from_the_keyboard_or_the_pointer() {
+    let mut r = Rig::two();
+    r.o.game.set(true);
+    r.input(PinInput::Alt { held: true });
+    r.grab((150, 150), PointerEvent::Move, true);
+    assert_eq!(r.outlined(), (false, false));
+
+    // 离开游戏后还按着 Alt，光标一动就照旧，松开就去掉。
+    r.o.game.set(false);
+    r.grab((151, 150), PointerEvent::Move, true);
+    assert_eq!(r.outlined(), (true, true));
+    r.input(PinInput::Alt { held: false });
+    assert_eq!(r.outlined(), (false, false));
+
+    // 按着 Alt 切进游戏，光标一动就去掉。
+    r.input(PinInput::Alt { held: true });
+    assert_eq!(r.outlined(), (true, true));
+    r.o.game.set(true);
+    r.grab((150, 150), PointerEvent::Move, true);
+    assert_eq!(r.outlined(), (false, false));
+
+    // 鼠标操作照常：按着 Alt 拖动，整组一起移动。
+    r.drag((150, 150), (250, 200), true);
+    assert_eq!((r.at(A), r.at(B)), ((200, 150), (1100, 150)));
+}
+
+#[test]
 fn the_menu_arms_one_group_drag_and_escape_cancels_it_without_closing() {
     let mut r = Rig::two();
     r.o.arm_group_move(r.now);

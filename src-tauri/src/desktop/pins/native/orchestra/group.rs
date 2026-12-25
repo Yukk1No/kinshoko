@@ -16,7 +16,7 @@ use super::{Orchestra, SaveField};
 /// 整组操作的状态。
 #[derive(Debug, Default)]
 pub(super) struct Group {
-    /// Alt 按着（键盘钩子报的，指针事件也带着）。
+    /// Alt 按着（键盘钩子报的，指针事件也带着）。游戏在前台时 Alt 归它，算没按着。
     alt: bool,
     /// 光标停在哪张钉图上（鼠标、笔悬停）。
     hover: Option<PinId>,
@@ -58,6 +58,7 @@ impl Group {
 impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     /// Alt 按下或松开（键盘钩子、指针事件）。
     pub(super) fn alt_changed(&mut self, held: bool) {
+        let held = held && !self.game.get();
         if self.group.alt != held {
             self.group.alt = held;
             if !held {

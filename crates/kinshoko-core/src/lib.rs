@@ -54,7 +54,7 @@ pub use settings::{
     TagStyle, ViewerBackground,
 };
 pub use shortcuts::{
-    GlobalShortcuts, HotkeyFailure, HotkeyRegistrar, ShellSettingsView, ShortcutBinding,
-    ShortcutError, ShortcutProblem,
+    FrontWindow, GlobalShortcuts, HotkeyFailure, HotkeyRegistrar, ShellSettingsView,
+    ShortcutBinding, ShortcutError, ShortcutProblem, game_in_front,
 };
 pub use ui_scale::{UI_SCALE_LEVELS, UiScale, UiScaleError};

@@ -222,7 +222,8 @@ fn build(app: &AppHandle) -> Result<Native, String> {
         }),
     );
     let keys = lock(&state(app).menu).keys.clone();
-    let mut o = Orchestra::with_menu_keys(shell, render, keys);
+    let game = state(app).game_in_front.clone();
+    let mut o = Orchestra::with_gates(shell, render, keys, game);
     if let Some(path) = std::env::var_os(TRACE_ENV) {
         let mut file = std::fs::OpenOptions::new()
             .create(true)

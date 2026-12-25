@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use kinshoko_core::desktop::ScreenRect;
@@ -30,6 +30,7 @@ pub enum Key {
 pub struct PinKeys {
     keys: BTreeSet<Key>,
     menu: Option<MenuKeyGate>,
+    game: Option<GameInFront>,
 }
 
 impl PinKeys {
@@ -41,7 +42,7 @@ impl PinKeys {
     pub fn new(keys: impl IntoIterator<Item = Key>) -> PinKeys {
         PinKeys {
             keys: keys.into_iter().collect(),
-            menu: None,
+            ..PinKeys::default()
         }
     }
 
@@ -50,12 +51,23 @@ impl PinKeys {
         self
     }
 
+    /// 游戏在前台时一个键也不拦。
+    pub fn yielding_to(mut self, game: GameInFront) -> Self {
+        self.game = Some(game);
+        self
+    }
+
     pub fn contains(&self, key: Key) -> bool {
-        !self.menu_open() && self.keys.contains(&key)
+        !self.menu_open() && !self.yielded() && self.keys.contains(&key)
     }
 
     pub fn is_empty(&self) -> bool {
-        self.menu_open() || self.keys.is_empty()
+        self.menu_open() || self.yielded() || self.keys.is_empty()
+    }
+
+    /// 游戏在前台，按键都归它。
+    pub(crate) fn yielded(&self) -> bool {
+        self.game.as_ref().is_some_and(GameInFront::get)
     }
 
     pub(crate) fn stamp(&self, at: Instant) -> KeyStamp {
@@ -66,6 +78,29 @@ impl PinKeys {
         self.menu.as_ref().is_some_and(MenuKeyGate::is_open)
     }
 }
+
+/// 前台此刻是不是游戏，由应用壳判断（ADR 0027）。各份共用同一个状态，改了立即对钩子生效，不用
+/// 重新发布表。
+#[derive(Debug, Clone, Default)]
+pub struct GameInFront(Arc<AtomicBool>);
+
+impl GameInFront {
+    pub fn set(&self, in_front: bool) {
+        self.0.store(in_front, Ordering::Release);
+    }
+
+    pub fn get(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+impl PartialEq for GameInFront {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for GameInFront {}
 
 /// 菜单请求与键盘钩子共用的状态。关菜单只释放当前代次，无需投递恢复拦键的消息。
 #[derive(Debug, Default)]
@@ -196,7 +231,7 @@ impl HitTable {
 
     pub fn hit(&self, key: Key, at: Option<(i32, i32)>) -> KeyHit {
         let menu_open = self.keys.menu_open();
-        let enabled = !menu_open && self.keys.keys.contains(&key);
+        let enabled = self.keys.contains(key);
         KeyHit {
             pin: at
                 .filter(|_| enabled || matches!(key, Key::Escape | Key::Letter('R')))
@@ -717,6 +752,78 @@ mod tests {
         drop(pending);
         assert!(fresh.valid(&gate, now));
         assert!(!fresh.valid(&gate, now + Duration::from_millis(200)));
+    }
+
+    const PIN_KEYS: [Key; 6] = [
+        Key::Escape,
+        R,
+        H,
+        Key::Delete,
+        Key::BracketLeft,
+        Key::Digit(5),
+    ];
+
+    /// 光标一直停在钉图上；`game` 是前台此刻是不是游戏。
+    fn hovered(game: &GameInFront) -> impl Fn(&mut KeyGate, Key) -> Verdict {
+        let table = HitTable {
+            keys: PinKeys::new(PIN_KEYS).yielding_to(game.clone()),
+            ..table()
+        };
+        move |gate, key| gate.down(&table, Some(key), (60, 10), Mods::default())
+    }
+
+    fn acts(verdict: Verdict) -> bool {
+        matches!(verdict, Verdict::Swallow(Some(_)))
+    }
+
+    #[test]
+    fn a_game_in_front_gets_the_whole_press_even_with_the_cursor_on_a_pin() {
+        let game = GameInFront::default();
+        let down = hovered(&game);
+        let mut g = KeyGate::default();
+        for key in PIN_KEYS {
+            game.set(true);
+            assert_eq!(down(&mut g, key), Verdict::Pass, "{key:?}");
+            assert_eq!(down(&mut g, key), Verdict::Pass, "{key:?} 按住");
+            assert_eq!(g.up(Some(key)), Verdict::Pass, "{key:?} 松开");
+            // 离开游戏后钉图操作立即恢复。
+            game.set(false);
+            assert!(acts(down(&mut g, key)), "{key:?} 离开游戏后");
+            assert_eq!(g.up(Some(key)), Verdict::Swallow(None));
+        }
+    }
+
+    #[test]
+    fn a_key_held_when_leaving_the_game_stays_with_the_foreground_until_released() {
+        let game = GameInFront::default();
+        let down = hovered(&game);
+        let mut g = KeyGate::default();
+        for key in PIN_KEYS {
+            game.set(true);
+            assert_eq!(down(&mut g, key), Verdict::Pass, "{key:?}");
+            game.set(false);
+            assert_eq!(down(&mut g, key), Verdict::Pass, "{key:?} 仍按着");
+            assert_eq!(g.up(Some(key)), Verdict::Pass);
+            assert!(acts(down(&mut g, key)), "{key:?} 重新按下");
+            g.up(Some(key));
+        }
+    }
+
+    #[test]
+    fn a_key_held_for_a_pin_does_nothing_more_once_a_game_comes_to_the_front() {
+        let game = GameInFront::default();
+        let down = hovered(&game);
+        let mut g = KeyGate::default();
+        for key in PIN_KEYS {
+            game.set(false);
+            assert!(acts(down(&mut g, key)), "{key:?}");
+            game.set(true);
+            // 游戏没收到按下，也就不该收到这次的重复和松开。
+            assert_eq!(down(&mut g, key), Verdict::Swallow(None), "{key:?} 仍按着");
+            assert_eq!(g.up(Some(key)), Verdict::Swallow(None));
+            assert_eq!(down(&mut g, key), Verdict::Pass, "{key:?} 重新按下");
+            assert_eq!(g.up(Some(key)), Verdict::Pass);
+        }
     }
 
     #[test]

@@ -142,6 +142,12 @@ pub enum LogEvent {
         ms: u32,
     },
     PinsHidden,
+    /// 前台是游戏，全局快捷键让给它（ADR 0027）。不写是哪个程序。
+    ShortcutsYielded,
+    /// 离开游戏，全局快捷键注册回来；`unregistered` 是没能注册上的个数。
+    ShortcutsRestored {
+        unregistered: u32,
+    },
     TaggingStarted {
         library: Option<LibraryNo>,
         device: Device,
