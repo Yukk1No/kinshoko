@@ -4,6 +4,7 @@ import type { ImageDetail } from "../bindings/ImageDetail";
 import type { ImageEdit } from "../bindings/ImageEdit";
 import type { TaggingFailure } from "../bindings/TaggingFailure";
 import { formatMoment } from "../i18n/format";
+import { InspectorTray } from "../shell/InspectorDetails";
 import { OutsideLink, PixivSource } from "../subscriptions/PixivSource";
 import { Disclosure } from "../ui/Disclosure";
 import { Tip } from "../ui/Tip";
@@ -93,7 +94,7 @@ export function ImageFacts({
       {detail.versions.previous && <p className="selection-version">{t("file.newVersion")}</p>}
       {detail.versions.newer.length > 0 && <p className="selection-version">{t("file.oldVersion")}</p>}
       {detail.taggingFailure && <TaggingUnfinished failure={detail.taggingFailure} edit={edit} />}
-      <dl className="insp-facts is-tray">
+      <InspectorTray>
         <Source libraryId={libraryId} detail={detail} ready={ready} />
         <FolderDirectory libraryId={libraryId} detail={detail} safeMode={safeMode} />
         <dt>{t("rating.title")}</dt>
@@ -103,7 +104,7 @@ export function ImageFacts({
             <time dateTime={day}>{day}</time>
           </Tip>
         </dd>
-      </dl>
+      </InspectorTray>
       {note}
       <Disclosure
         className="insp-file-info"

@@ -7,7 +7,6 @@ import { TagMarks } from "../search/SearchBox";
 import { InspectorDetails, InspectorName, InspectorTags } from "../shell/InspectorDetails";
 import { imageSetTagsMirror } from "../state/library";
 import { ReadOnlyTag } from "../tags/TagChip";
-import { InspectorFit } from "./InspectorFit";
 import { PrimaryTags, splitTags } from "./PrimaryTags";
 import { SharedTags } from "./SharedTags";
 
@@ -43,7 +42,7 @@ export function ImageSetTags({
   useMirrorErrorReport(error, onError);
   const { primary, general } = splitTags(value ?? [], (tag) => tag);
   return (
-    <InspectorDetails>
+    <InspectorDetails fit={value}>
       {primary.length > 0 && (
         <InspectorName>
           <PrimaryTags rows={primary} chip={(tag) => chip(tag, true)} />
@@ -51,16 +50,14 @@ export function ImageSetTags({
       )}
       {(loading || value) && (
         <InspectorTags busy={loading}>
-          <InspectorFit content={value}>
-            {value && (
-              <SharedTags
-                tags={general}
-                named={primary.length > 0}
-                empty={t("selection.noCommonTags")}
-                chip={(tag) => chip(tag, false)}
-              />
-            )}
-          </InspectorFit>
+          {value && (
+            <SharedTags
+              tags={general}
+              named={primary.length > 0}
+              empty={t("selection.noCommonTags")}
+              chip={(tag) => chip(tag, false)}
+            />
+          )}
         </InspectorTags>
       )}
     </InspectorDetails>

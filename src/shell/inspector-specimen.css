@@ -3,14 +3,14 @@
 .inspector .selection {
   container: insp-selection / inline-size;
 }
-/* 有空余时撑到纸底，文件信息落在最下面。 */
+/* 有空余时撑到纸底，文件信息落在最下面。同类对象详情通过 .is-specimen 默认继承整套节奏。 */
 .insp-body > .workspace-sources:has(.insp-single),
 .insp-body .workspace-source-editor:has(.insp-single),
-.inspector .selection:has(.insp-single, .insp-fold) {
+.inspector .selection:is(.is-specimen, :has(.insp-single, .insp-fold)) {
   flex: 1 0 auto;
 }
-/* .insp-fold 是量高度的标签区：图集、选中几张和全选也有它，间距同单图。 */
-.inspector .selection:has(.insp-single, .insp-fold) {
+/* 同类对象详情默认宽松 24 px 间距；空间不足时由 .insp-fold[data-tight] 收紧到 16 px。 */
+.inspector .selection:is(.is-specimen, :has(.insp-single, .insp-fold)) {
   gap: 24px;
 }
 /* 名字：作者是标题，行尾两个 28 px 图标按钮；角色、作品在下一行。 */
@@ -67,7 +67,7 @@
 .insp-size > .k-icon-btn {
   margin-right: -5px;
 }
-:is(.insp-size, .insp-source-acts) > .k-icon-btn:not(:hover, :focus-visible, [aria-pressed="true"]) {
+:is(.insp-size, .insp-source-acts, .insp-row-acts) > .k-icon-btn:not(:hover, :focus-visible, [aria-pressed="true"]) {
   color: var(--ink-3);
 }
 /* 悬停的颜色：色值与占比写在尺寸行的空处，不弹浮层。 */
@@ -202,7 +202,7 @@
 .insp-more[aria-expanded="true"] svg {
   rotate: 180deg;
 }
-/* 事实托盘：浅暖沙，没有描边和投影；选中几张时的文件夹与分级也放在里面。 */
+/* 事实托盘：浅暖沙，没有描边和投影；图库单图、选中几张与订阅去向共用这一套内边距、行高与轻图标。 */
 .insp-facts.is-tray {
   align-items: baseline;
   gap: 8px 12px;
@@ -215,6 +215,18 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 10px;
+}
+.insp-facts.is-tray > dd.insp-tray-row {
+  display: flex;
+  align-items: start;
+  gap: 8px;
+}
+.insp-tray-say {
+  flex: 1;
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .insp-link {
   display: inline-flex;
@@ -247,10 +259,24 @@
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
-/* 24 高的图标按钮放在 20 高的行里，不把这一行撑高。 */
-.insp-source-acts {
+/* 24 高的图标按钮与状态槽放在 20 高的行里，不把这一行撑高；图库来源行与订阅去向行共用。 */
+.insp-source-acts,
+.insp-row-acts {
   display: flex;
+  align-items: center;
+  flex: none;
   margin: -2px -5px -2px auto;
+}
+.insp-row-acts > :is(.k-icon-btn, .insp-row-mark) {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--h-xs);
+  height: var(--h-xs);
+}
+.insp-row-mark {
+  color: var(--ink-2);
 }
 .insp-like[aria-pressed="true"] {
   color: var(--accent);
@@ -300,12 +326,23 @@
   }
 }
 @container insp-selection (width < 190px) {
-  .insp-facts.is-tray {
+  .insp-facts.is-tray:not(:has(> dd.insp-tray-row)) {
     grid-template-columns: minmax(0, 1fr);
     row-gap: 2px;
   }
-  .insp-facts.is-tray > dd + dt {
+  .insp-facts.is-tray:not(:has(> dd.insp-tray-row)) > dd + dt {
     margin-top: 6px;
+  }
+  /* 带行尾轻动作的托盘行：无文字说明时保持单行左右排布；有文字说明时把行名提到上面，避免状态文字挤成竖条。 */
+  .insp-facts.is-tray:has(> dd.insp-tray-row) {
+    column-gap: 8px;
+  }
+  .insp-facts.is-tray > dt:has(+ dd.insp-tray-row > .insp-tray-say:not(:empty)) {
+    grid-column: 1 / -1;
+  }
+  .insp-facts.is-tray > dd.insp-tray-row:has(> .insp-tray-say:not(:empty)) {
+    grid-column: 1 / -1;
+    margin-top: -6px;
   }
 }
 /* 便签：没有未保存的修改时，下面那排按钮只在编辑时出现。 */

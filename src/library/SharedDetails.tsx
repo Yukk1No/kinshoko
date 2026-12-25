@@ -5,6 +5,7 @@ import type { SelectionOverview } from "../bindings/SelectionOverview";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { thumbnailUrl } from "../ipc/tagsAndSearch";
 import { passing } from "./FolderDirectory";
+import { InspectorTray } from "../shell/InspectorDetails";
 import { workspaceSidebarKey, workspaceSidebarMirror } from "../state/library";
 import { thumbnailTier } from "../wall/thumbnailTier";
 import { SharedRatingSelect } from "./RatingSelect";
@@ -75,7 +76,7 @@ export function SharedFacts({
     return path ? [{ folderId, count, path: path.join(" / ") }] : [];
   });
   return (
-    <dl className="insp-facts is-tray">
+    <InspectorTray>
       {folders.length > 0 && (
         <>
           <dt>{t("folders.title")}</dt>
@@ -100,6 +101,6 @@ export function SharedFacts({
       <dd>
         <SharedRatingSelect ratings={overview.ratings} total={total} edit={edit} />
       </dd>
-    </dl>
+    </InspectorTray>
   );
 }
