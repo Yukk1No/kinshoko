@@ -90,3 +90,24 @@ it("加相近标签时，读到空列表才显示没有匹配", async () => {
   expect(screen.getByText("没有匹配的标签")).toBeTruthy();
   expect(screen.queryByRole("alert")).toBeNull();
 });
+
+it("加相近标签时用原名或可见图库区分同名同数的候选，只提交选中那一项", async () => {
+  const { onPick, startRead } = await setup();
+  const read = await startRead("猫");
+  await act(async () =>
+    read.resolve([
+      { ...candidate("ears-a", "猫耳"), sourceNames: ["ねこみみ"], libraryNames: ["收藏"] },
+      { ...candidate("ears-b", "猫耳"), sourceNames: ["cat ears"], libraryNames: ["速写"] },
+      { ...candidate("tail-a", "猫尾"), sourceNames: ["猫尾"], libraryNames: ["收藏"] },
+      { ...candidate("tail-b", "猫尾"), sourceNames: ["猫尾"], libraryNames: ["速写"] },
+    ]),
+  );
+  expect(screen.getAllByRole("option").map((row) => row.textContent)).toEqual([
+    "猫耳原名 ねこみみ1",
+    "猫耳原名 cat ears1",
+    "猫尾图库 收藏1",
+    "猫尾图库 速写1",
+  ]);
+  fireEvent.click(screen.getByRole("option", { name: /速写/ }));
+  expect(onPick.mock.calls).toEqual([[tag("tail-b", "猫尾")]]);
+});
