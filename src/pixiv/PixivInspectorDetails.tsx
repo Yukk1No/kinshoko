@@ -131,7 +131,7 @@ export function WorkDetails({
                 <CollectButton
                   label={collectLabel}
                   tip={state.partial ? collectLabel : t("browse.onlyLocal")}
-                  busy={busy}
+                  disabled={busy}
                   pending={now.collectingNow}
                   onCollect={(event) => collecting.collect(work, { missing: state.partial, from: panelOf(event) })}
                 />
@@ -233,7 +233,7 @@ export function PageDetails({
               <CollectButton
                 label={label}
                 tip={single ? label : t("browse.onlyLocal")}
-                busy={busy}
+                disabled={busy}
                 pending={now.collectingNow}
                 onCollect={(event) => collecting.collect(work, { pages, from: panelOf(event) })}
               />
@@ -499,13 +499,13 @@ function CollectedMark() {
 function CollectButton({
   label,
   tip,
-  busy,
+  disabled,
   pending,
   onCollect,
 }: {
   label: string;
   tip: string;
-  busy: boolean;
+  disabled: boolean;
   /** 正在收图。 */
   pending: boolean;
   onCollect: (event: Pressed) => void;
@@ -518,7 +518,7 @@ function CollectButton({
         data-kubai-trigger
         aria-label={label}
         aria-busy={pending}
-        disabled={busy}
+        disabled={disabled}
         onClick={(event) => {
           if (event.detail < 2) onCollect(event);
         }}
@@ -631,7 +631,7 @@ export function ManyDetails({ works, collecting }: { works: PixivWork[]; collect
                   className="k-icon-btn is-sm"
                   data-kubai-trigger
                   aria-label={t("browse.collectElsewhere")}
-                  disabled={collecting.batching}
+                  disabled={collecting.batchDisabled}
                   onClick={() => collecting.collectMany(works, "collect", { choose: true })}
                 >
                   <FolderInput size={14} strokeWidth={1.75} trigger="parent" />
@@ -641,7 +641,7 @@ export function ManyDetails({ works, collecting }: { works: PixivWork[]; collect
                 <CollectButton
                   label={t("browse.collect")}
                   tip={t("browse.onlyLocal")}
-                  busy={collecting.batching}
+                  disabled={collecting.batchDisabled}
                   pending={false}
                   onCollect={() => collecting.collectMany(works, "collect")}
                 />
