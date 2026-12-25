@@ -6,6 +6,7 @@ import { subscriptionSearchArtists } from "../ipc/pixivBrowse";
 import { TARGET } from "../wall/wallShared";
 import { FollowButton } from "./PixivWall";
 import type { ArtistHead } from "./ArtistsView";
+import { useViewReady } from "./HeldViews";
 import { PixivStatus } from "./Status";
 import { useFeedbackContext } from "./useFeedback";
 
@@ -72,6 +73,8 @@ export function ArtistResults({
     if (!el || loading || done || failed || !artists.length) return;
     if (el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END) load(next);
   }, [artists, loading, done, failed, next, load]);
+
+  useViewReady(!loading || artists.length > 0);
 
   const learn = feedback?.learn;
   useEffect(() => learn?.(artists.map((a) => [a.userId, a.followed])), [artists, learn]);
