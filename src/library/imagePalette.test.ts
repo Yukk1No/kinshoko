@@ -119,6 +119,26 @@ describe("包住画面的平整底色", () => {
     expect(hexes(colors)).toHaveLength(5);
   });
 
+  it("给点缀色腾位置时，和底色接近的大块颜色也不换掉", () => {
+    const colors = paletteOf(
+      picture(
+        WHITE,
+        [15, 5, 30, 22, [225, 225, 225]],
+        [15, 27, 30, 12, [120, 120, 120]],
+        [15, 39, 30, 11, [70, 76, 84]],
+        [15, 50, 30, 10, [20, 22, 30]],
+        [28, 8, 5, 10, [230, 40, 50]],
+      ),
+      SIDE,
+    );
+    expect(hexes(colors)).toEqual(expect.arrayContaining(["#ffffff", "#e1e1e1", "#e62832"]));
+  });
+
+  it("主体外面有一圈抗锯齿的浅边时，底色仍算平整", () => {
+    const colors = paletteOf(picture(WHITE, [16, 4, 28, 56, [240, 240, 240]], [17, 5, 26, 55, INK]), SIDE);
+    expect(shareOf(colors, "#2a2c3a")).toBeCloseTo(0.5);
+  });
+
   it("画里的颜色全都鲜艳时，底色也还在", () => {
     const stripes: Rgb[] = [
       [220, 30, 40],

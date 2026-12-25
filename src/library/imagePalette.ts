@@ -21,7 +21,7 @@ const ACCENT = 0.4;
 const ACCENT_REACH = 72;
 
 const hex = (rgb: number[]) => `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
-const distance = (a: number[], b: number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+const distance = (a: number[], b: number[]) => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
 /** 鲜艳程度 0 到 1：小面积的点缀色（头发、眼睛）靠它排到大片灰底前面。 */
 const vivid = (rgb: number[]) => (Math.max(...rgb) - Math.min(...rgb)) / 255;
 const sum = (values: number[]) => values.reduce((total, one) => total + one, 0);
@@ -118,12 +118,27 @@ function backdropOf(pixels: Uint8ClampedArray, width: number): Backdrop | null {
 function withAccent(picked: number[][], cells: Cell[], limit: number, ground: number[]): number[][] {
   const isGround = (rgb: number[]) => distance(rgb, ground) < APART;
   if (picked.some((rgb) => !isGround(rgb) && vivid(rgb) >= ACCENT)) return picked;
-  const lively = cells.filter(({ rgb }) => vivid(rgb) >= ACCENT && picked.every((one) => distance(one, rgb) >= APART));
-  const reach = (from: Cell) =>
-    sum(lively.filter(({ rgb }) => distance(rgb, from.rgb) < ACCENT_REACH).map(({ count }) => count));
-  const [accent] = lively
+  const lively = cells
+    .filter(({ rgb }) => vivid(rgb) >= ACCENT)
+    .map((cell) => ({ ...cell, gap: distance(picked[nearest(picked, cell.rgb)], cell.rgb) }))
+    .filter(({ gap }) => gap >= APART);
+  // 相近的只留最多的那种当候选：颜色再杂也不过几百个，不用两两去比。
+  const candidates = new Map<number, Cell>();
+  for (const cell of lively) {
+    const [r, g, b] = cell.rgb;
+    const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
+    if (cell.count > (candidates.get(key)?.count ?? 0)) candidates.set(key, cell);
+  }
+  // 只数最后会算到它名下的：离挑好的某种颜色更近的，换进来也归不了它。
+  const reach = (from: Cell) => {
+    let count = 0;
+    for (const cell of lively) if (distance(cell.rgb, from.rgb) < Math.min(cell.gap, ACCENT_REACH)) count += cell.count;
+    return count;
+  };
+  const enough = sum(cells.map(({ count }) => count)) * LEAST;
+  const [accent] = [...candidates.values()]
     .map((cell) => ({ ...cell, reach: reach(cell) }))
-    .filter((cell) => cell.reach >= sum(cells.map(({ count }) => count)) * LEAST)
+    .filter((cell) => cell.reach >= enough)
     .sort((a, b) => b.reach * vivid(b.rgb) - a.reach * vivid(a.rgb) || b.count - a.count);
   if (!accent) return picked;
   if (picked.length < limit) return [...picked, accent.rgb];
