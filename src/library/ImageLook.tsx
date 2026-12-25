@@ -4,6 +4,7 @@ import { use, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import { errorText } from "../ipc/commandError";
+import { InspectorSize } from "../shell/InspectorSize";
 import { MenuPopup } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { useOptionalToast } from "../ui/Toast";
@@ -59,27 +60,6 @@ export function ImageActions({ libraryId, detail }: { libraryId: string; detail:
   );
 }
 
-const RATIOS = [
-  [1, 1],
-  [5, 4],
-  [4, 3],
-  [3, 2],
-  [16, 9],
-  [2, 1],
-  [3, 1],
-];
-
-/** 最接近的常见比例：2480 × 3508 写 2:3。 */
-export function ratioName(width: number, height: number): string {
-  const ratio = Math.log(Math.max(width, height) / Math.min(width, height));
-  const off = ([long, short]: number[]) => Math.abs(Math.log(long / short) - ratio);
-  const [long, short] = RATIOS.reduce((best, one) => (off(one) < off(best) ? one : best));
-  return width >= height ? `${long}:${short}` : `${short}:${long}`;
-}
-
-/** 画幅小框最长的一边。 */
-const FRAME = 12;
-
 /**
  * 画幅与配色（“标本卡”的一笔色卡）：一行尺寸，下面一笔颜料（`ColorStroke`）。每种颜色是一个按钮，悬停或聚焦时色值与占比
  * 写在尺寸行的空处，点一下复制；行尾复制整组。读不到颜色时只有尺寸。
@@ -91,8 +71,6 @@ export function ImageLook({ libraryId, detail }: { libraryId: string; detail: Im
   const colors = useMemo(() => arrange(palette ?? []), [palette]);
   const [active, setActive] = useState(-1);
   const shown: PaletteColor | undefined = colors[active];
-  const { width, height } = detail;
-  const longest = Math.max(width, height);
   const copy = (text: string, title: string) =>
     void navigator.clipboard.writeText(text).then(
       () => toast?.show({ title, tone: "success" }),
@@ -103,16 +81,7 @@ export function ImageLook({ libraryId, detail }: { libraryId: string; detail: Im
 
   return (
     <>
-      <div className="insp-size" data-long={longest >= 10_000 || undefined}>
-        <span
-          className="insp-frame"
-          aria-hidden="true"
-          style={{ width: (width / longest) * FRAME, height: (height / longest) * FRAME }}
-        />
-        <span className="insp-dims">
-          {width} × {height}
-        </span>
-        <span className="insp-ratio">{ratioName(width, height)}</span>
+      <InspectorSize width={detail.width} height={detail.height}>
         <span className="insp-reading" aria-hidden="true">
           {shown && (
             <>
@@ -134,7 +103,7 @@ export function ImageLook({ libraryId, detail }: { libraryId: string; detail: Im
             </button>
           </Tip>
         )}
-      </div>
+      </InspectorSize>
       {(palette === null || colors.length > 0) && (
         <ColorStroke
           key={detail.id}

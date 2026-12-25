@@ -314,7 +314,6 @@ export default {
     retryCollect: "重试收图",
     retryBookmark: "重试 pixiv 收藏",
     favoriteAndCollect: "在 pixiv 收藏并收图",
-    dimensions: "尺寸",
     pageHeld: "本页已收",
     allHeld: "全部已收",
     workHeld: "已收过这件作品",

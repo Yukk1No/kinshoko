@@ -344,7 +344,6 @@ const subscriptions: Translation<typeof zh> = {
     retryCollect: "Retry adding to library",
     retryBookmark: "Retry pixiv bookmark",
     favoriteAndCollect: "Bookmark on pixiv and add",
-    dimensions: "Dimensions",
     pageHeld: "Page added",
     allHeld: "All pages added",
     workHeld: "Work added",

@@ -4,7 +4,8 @@ import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import { pixelsOf, stubOffscreenImages } from "../test/offscreenImage";
-import { ImageActions, ImageLook, ratioName } from "./ImageLook";
+import { ratioName } from "../shell/InspectorSize";
+import { ImageActions, ImageLook } from "./ImageLook";
 import { type InspectorActions, InspectorActionsContext } from "./inspectorActions";
 
 const detail = (id: string, patch: Partial<ImageDetail> = {}): ImageDetail => ({

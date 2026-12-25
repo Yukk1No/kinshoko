@@ -50,7 +50,7 @@ export function ImageSetTags({
         </InspectorName>
       )}
       {(loading || value) && (
-        <InspectorTags busy={loading} quietTitle>
+        <InspectorTags busy={loading}>
           <InspectorFit content={value}>
             {value && (
               <SharedTags
