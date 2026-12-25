@@ -61,6 +61,23 @@ const general = (count: number) => [
     return label(`g${i}`, "general", GENERAL[i % GENERAL.length] + (round || ""));
   }),
 ];
+const SAME_TAGS = [
+  "オリジナル",
+  "女の子",
+  "創作",
+  "猫耳",
+  "制服",
+  "夕焼け",
+  "背景",
+  "海辺で手を振る長い髪の女の子と灯台",
+];
+const sameTag = (id: string, namespace: TagNamespace, name: string): TagLabel => ({
+  id,
+  namespace,
+  name,
+  untranslated: false,
+  hasExternal: true,
+});
 const COMMON: Record<string, TagLabel[]> = {
   short: [...general(4), ...PRIMARY],
   long: [...general(27), ...PRIMARY],
@@ -68,27 +85,43 @@ const COMMON: Record<string, TagLabel[]> = {
   plain: general(12),
   named: PRIMARY,
   empty: [],
+  // 与订阅页 pixiv-one / pixiv-short 同一合成作品（同画师、同尺寸、同标签），供同作品三列对照。
+  sameone: [sameTag("s-artist", "artist", "画师もち"), sameTag("s-skeb", "general", "skeb")],
+  sameshort: [
+    sameTag("s-artist2", "artist", "画师甲"),
+    ...SAME_TAGS.map((name, i) => sameTag(`st-${i}`, "general", name)),
+  ],
 };
 
 /** 面板的名字是“情形-内容”，例如 set-long。 */
 const PANELS = [
   "single-long",
-  ...Object.keys(COMMON).map((content) => `set-${content}`),
-  ...Object.keys(COMMON).map((content) => `many-${content}`),
+  "single-sameone",
+  "single-sameshort",
+  ...Object.keys(COMMON)
+    .filter((content) => !content.startsWith("same"))
+    .map((content) => `set-${content}`),
+  ...Object.keys(COMMON)
+    .filter((content) => !content.startsWith("same"))
+    .map((content) => `many-${content}`),
   "all-short",
 ];
 const contentOf = (id: string) => COMMON[id.split("-")[1]];
 
 const detailOf = (id: string): ImageDetail => ({
   id,
-  originalName: "12345678_p0_master1200.png",
+  originalName: id.includes("sameone")
+    ? "skeb_p0_master1200.png"
+    : id.includes("sameshort")
+      ? "雨上がりの帰り道_p0.png"
+      : "12345678_p0_master1200.png",
   width: 2480,
   height: 3508,
   folders: [{ id: "F1", name: "插画参考" }],
   note: { manual: null, sources: [] },
   deletedAt: null,
   collectedAt: Date.UTC(2026, 11, 20, 4),
-  sourceLinks: ["https://example.com/a"],
+  sourceLinks: ["https://www.pixiv.net/artworks/42"],
   versions: { previous: null, newer: [] },
   taggingFailure: null,
   rating: { imageId: id, suggested: "general", manual: null, effective: "general" },

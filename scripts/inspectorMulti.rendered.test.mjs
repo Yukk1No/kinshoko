@@ -95,6 +95,35 @@ async function probe() {
     const inside = [...panel.querySelectorAll("*")].filter(
       (node) => !node.closest(".sr-only") && node.checkVisibility(),
     );
+    const trayEl = panel.querySelector("dl.insp-facts.is-tray");
+    const tagsEl = panel.querySelector(".tag-panel");
+    const sizeEl = panel.querySelector(".insp-size");
+    const bothBtn = panel.querySelector(".pw-insp-task > .k-btn");
+    const batchRow = panel.querySelector(".pw-insp-batch");
+    const trayButtons = trayEl
+      ? [...trayEl.querySelectorAll("button.k-icon-btn")].map((btn) => {
+          const r = btn.getBoundingClientRect();
+          return {
+            width: Math.round(r.width),
+            height: Math.round(r.height),
+            pressed: btn.getAttribute("aria-pressed"),
+            color: getComputedStyle(btn).color,
+          };
+        })
+      : [];
+    const trayLook = trayEl
+      ? (() => {
+          const s = getComputedStyle(trayEl);
+          return {
+            backgroundColor: s.backgroundColor,
+            borderRadius: s.borderRadius,
+            padding: s.padding,
+            lineHeight: s.lineHeight,
+            borderTopStyle: s.borderTopStyle,
+          };
+        })()
+      : null;
+    const artistBtn = panel.querySelector(".pw-insp-by > .insp-link");
     return [
       host.dataset.panel,
       {
@@ -121,6 +150,23 @@ async function probe() {
         pagingOffset: panel.querySelector(".pw-insp-paging")
           ? panel.querySelector(".pw-insp-paging").getBoundingClientRect().left - start
           : null,
+        // 标本卡视觉契约：区块顺序、浅暖沙托盘外观与框套框检查、行尾图标尺寸与色阶。
+        trayLook,
+        trayHasButton: trayEl ? trayEl.querySelector(".k-btn") !== null : false,
+        trayButtons,
+        tagsBeforeTray:
+          tagsEl && trayEl ? tagsEl.getBoundingClientRect().bottom <= trayEl.getBoundingClientRect().top + 1 : null,
+        sizeBeforeTags:
+          sizeEl && tagsEl ? sizeEl.getBoundingClientRect().bottom <= tagsEl.getBoundingClientRect().top + 1 : null,
+        bothBelowTrayGap:
+          trayEl && bothBtn
+            ? Math.round(bothBtn.getBoundingClientRect().top - trayEl.getBoundingClientRect().bottom)
+            : null,
+        manyBothAboveBatch:
+          bothBtn && batchRow
+            ? bothBtn.getBoundingClientRect().bottom <= batchRow.getBoundingClientRect().top + 1
+            : null,
+        artistAlign: artistBtn ? getComputedStyle(artistBtn).textAlign : null,
         title: looks(panel.querySelector(".is-title")),
         heading: look(panel.querySelector("h2, .k-title")),
         primary: looks(panel.querySelector(".is-primary-tag:not(.is-title)")),
@@ -303,6 +349,32 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
     // 第 2 页没有尺寸时，页数贴左对齐；有尺寸时仍靠右。
     expect(Math.abs(results[320]["pixiv-page2"].pagingOffset)).toBeLessThan(1);
     expect(results[320]["pixiv-page"].pagingOffset).toBeGreaterThan(80);
+    // 整体标本卡风格与主图库一致：尺寸 → 标签 → 浅暖沙托盘 → 纸面组合按钮（不框套框）。
+    expect(single.trayLook).toBeTruthy();
+    for (const name of ["pixiv-one", "pixiv-short", "pixiv-partial", "pixiv-held", "pixiv-page"]) {
+      const one = results[320][name];
+      expect(one.trayLook, name).toEqual(single.trayLook);
+      expect(one.trayHasButton, name).toBe(false);
+      expect(one.sizeBeforeTags, name).toBe(true);
+      expect(one.tagsBeforeTray, name).toBe(true);
+      for (const btn of one.trayButtons) {
+        expect({ width: btn.width, height: btn.height }, name).toEqual({ width: 24, height: 24 });
+        if (btn.pressed !== "true") expect(btn.color, name).not.toBe(single.title.name.color);
+      }
+    }
+    // 组合按钮紧跟在托盘下方纸面上（12 px 关联距），不在托盘里。
+    expect(results[320]["pixiv-short"].bothBelowTrayGap).toBeGreaterThanOrEqual(8);
+    expect(results[320]["pixiv-short"].bothBelowTrayGap).toBeLessThanOrEqual(16);
+    // 已收藏心形用强调色，与未收藏心形区分。
+    const unlikedHeart = results[320]["pixiv-short"].trayButtons[0];
+    const likedHeart = results[320]["pixiv-liked"].trayButtons[0];
+    expect(likedHeart.pressed).toBe("true");
+    expect(likedHeart.color).not.toBe(unlikedHeart.color);
+    // 长画师名折行左对齐，不居中。
+    expect(results[280]["pixiv-name"].artistAlign).toBe("start");
+    // 选中多件不套事实托盘，主动作“收藏 + 收图”在次要行“收进图库”上方。
+    expect(results[320]["pixiv-many"].trayLook).toBeNull();
+    expect(results[320]["pixiv-many"].manyBothAboveBatch).toBe(true);
   });
 
   it.each(WIDTHS)("measures again when a pixiv work changes in place at %i", (width) => {
