@@ -350,6 +350,8 @@ const subscriptions: Translation<typeof zh> = {
     pageHeld: "Page added",
     pageNotHeld: "Page not added",
     worksHeld: "{{count}} of {{total}} works added",
+    sharedTags: "On every work",
+    noSharedTags: "No tags on every work",
     allHeld: "All pages added",
     workHeld: "Work added",
     selectionHeld: "{{count}} of {{total}} selected pages added",

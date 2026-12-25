@@ -594,7 +594,7 @@ function Writing({ size = 14 }: { size?: number }) {
 
 /** 选了几件：排法同图库选中几张。共同的标签只读；收图只收还没收的，不写 pixiv 收藏。 */
 export function ManyDetails({ works, collecting }: { works: PixivWork[]; collecting: Collecting }) {
-  const { t } = useTranslation(["subscriptions", "tags", "inspector"]);
+  const { t } = useTranslation(["subscriptions", "inspector"]);
   const states = works.map((work) => workState(work, collecting.collected.get(work.id)));
   const held = states.filter((state) => state.allCollected).length;
   const { resolved, unreadable } = collecting.lookup;
@@ -616,7 +616,8 @@ export function ManyDetails({ works, collecting }: { works: PixivWork[]; collect
         <SharedTags
           tags={shared}
           named={false}
-          empty={t("tags:shared.none")}
+          title={t("browse.sharedTags")}
+          empty={t("browse.noSharedTags")}
           chip={(name) => <ReadOnlyTag key={name}>{name}</ReadOnlyTag>}
         />
       </InspectorTags>

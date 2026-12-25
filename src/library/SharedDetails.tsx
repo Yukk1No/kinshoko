@@ -35,15 +35,20 @@ export function ManyHeading({ count, ...rest }: { count: number; note?: string; 
   return <ManyTitle title={t("shared.title", { count })} {...rest} />;
 }
 
-/** 选中的几张、几件或几页并排放着，最多 5 张，多出来的在最后一张上写“+N”。`srcOf` 给出一张的小图地址，没有就只留底色。 */
+/**
+ * 选中的几张、几件或几页并排放着，最多 5 张，多出来的在最后一张上写“+N”。`srcOf` 给出一张的小图地址，没有就只留底色。
+ * `crossOrigin` 只给图库的缩略图；订阅作品的小图只显示、不读像素，读法同墙上的卡片。
+ */
 export function ImageStrip<T>({
   items,
   keyOf,
   srcOf,
+  crossOrigin,
 }: {
   items: readonly T[];
   keyOf: (item: T) => string;
   srcOf: (item: T) => string | null;
+  crossOrigin?: "anonymous";
 }) {
   const more = items.length - STRIP;
   return (
@@ -52,7 +57,7 @@ export function ImageStrip<T>({
         const src = srcOf(item);
         return (
           <span key={keyOf(item)} data-more={i === STRIP - 1 && more > 0 ? `+${more}` : undefined}>
-            {src && <img src={src} alt="" crossOrigin="anonymous" draggable={false} />}
+            {src && <img src={src} alt="" crossOrigin={crossOrigin} draggable={false} />}
           </span>
         );
       })}
@@ -68,6 +73,7 @@ export function SelectionStrip({ libraryId, ids, sealed }: { libraryId: string; 
         items={sealed ? [] : ids}
         keyOf={(id) => id}
         srcOf={(id) => thumbnailUrl(stripAddress(libraryId, id))}
+        crossOrigin="anonymous"
       />
     </ManyHeading>
   );

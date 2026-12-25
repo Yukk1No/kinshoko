@@ -320,6 +320,8 @@ export default {
     pageHeld: "本页已收",
     pageNotHeld: "本页未收",
     worksHeld: "已收 {{count}} / {{total}} 件",
+    sharedTags: "每件都有",
+    noSharedTags: "没有每件都有的标签",
     allHeld: "全部已收",
     workHeld: "已收过这件作品",
     selectionHeld: "所选已收 {{count}} / {{total}} 页",

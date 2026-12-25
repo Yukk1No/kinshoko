@@ -42,7 +42,11 @@ const paged = (tags: string[], count: number, extra: Partial<PixivWork> = {}) =>
   return {
     ...base,
     pageCount: count,
-    pages: Array.from({ length: count }, (_, i) => ({ ...base.pages[0], sourcePage: i })),
+    pages: Array.from({ length: count }, (_, i) => ({
+      ...base.pages[0],
+      sourcePage: i,
+      original: `https://i.pximg.net/img-original/${base.id}_p${i}.png`,
+    })),
   };
 };
 const receipt = (pages: number[], count: number, extra: Partial<WorkReceipt> = {}): WorkReceipt => ({
