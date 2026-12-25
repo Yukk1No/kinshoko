@@ -4,7 +4,7 @@
 //! - 当参与者的宿主（[`Host`]）：资料库在切换锁下短取，桌面只取参考组与钉图状态的锁，截图历史只取
 //!   它自己的锁；三段各自取放，不互相嵌套，也不在持锁时回调别的参与者。
 //! - 收藏完成时发换位置的凭据（[`issue`]，由 [`super::collect_commands`] 调用）。
-//! - 回执按此刻的安全视角投影（[`crate::library::under_one_generation`]），成功后记住这次的位置，
+//! - 回执按此刻的安全视角投影（[`crate::library::under_one_generation`]），只在新完成时记住位置，
 //!   并通知界面：参考组、截图历史、资料库与改了来源的钉图。
 //!
 //! 启动时（钉图恢复之前）先按日志做完或撤回留下的移动（[`recover`]），期间受影响资料库的读取
@@ -15,8 +15,8 @@ use std::sync::{Arc, OnceLock};
 
 use kinshoko_core::Library;
 use kinshoko_core::capture_move::{
-    CaptureMoveReceipt, CaptureMoveRequest, CaptureMoves, MoveHost, MoveOutcome, Recovered,
-    barrier::BarrierHold,
+    CaptureMoveReceipt, CaptureMoveRequest, CaptureMoves, MoveHost, MoveOrigin, MoveOutcome,
+    Recovered, barrier::BarrierHold,
 };
 use kinshoko_core::desktop::{CaptureHistory, CollectedCapture};
 use kinshoko_core::error_projection::{ErrorKind, Failure};
@@ -117,13 +117,18 @@ pub(super) async fn move_collected_capture(
             destination,
             request_id,
         };
-        let outcome = moves.run(&Host { app: &app }, &request)?;
-        Ok(receipt(&app, request.request_id, outcome))
+        let (outcome, origin) = moves.run_with_origin(&Host { app: &app }, &request)?;
+        Ok(receipt(&app, request.request_id, outcome, origin))
     })
     .await
 }
 
-fn receipt(app: &AppHandle, request_id: String, outcome: MoveOutcome) -> CaptureMoveReceipt {
+fn receipt(
+    app: &AppHandle,
+    request_id: String,
+    outcome: MoveOutcome,
+    origin: MoveOrigin,
+) -> CaptureMoveReceipt {
     let (moved, destination, reference) = match outcome {
         MoveOutcome::Pending { reason } => {
             // 已决定、做了一部分（B 可能已发布、参考组可能已改）：界面照样重读，看到的是此刻的事实。
@@ -146,13 +151,16 @@ fn receipt(app: &AppHandle, request_id: String, outcome: MoveOutcome) -> Capture
         } => (false, destination, reference),
     };
     let mut warnings = Vec::new();
-    let memory = match library::remember_capture_destination(app, &destination) {
-        Ok(memory) => Some(memory),
-        Err(error) => {
-            crate::run_log::warn("换了位置，但没记住这次的位置", &error);
-            warnings.push(Failure::new(error.kind().clone(), error.to_string()));
-            None
-        }
+    let memory = match origin {
+        MoveOrigin::AppliedRecord => None,
+        MoveOrigin::Execution => match library::remember_capture_destination(app, &destination) {
+            Ok(memory) => Some(memory),
+            Err(error) => {
+                crate::run_log::warn("换了位置，但没记住这次的位置", &error);
+                warnings.push(Failure::new(error.kind().clone(), error.to_string()));
+                None
+            }
+        },
     };
     let reference = visible(app, &reference);
     if moved {

@@ -25,10 +25,12 @@ fn collect(
     ))
     .unwrap();
     assert!(receipt.warnings.is_empty(), "{receipt:?}");
-    let [CaptureCollectItem::Imported {
-        placement_id: Some(placement),
-        ..
-    }] = receipt.items.as_slice()
+    let [
+        CaptureCollectItem::Imported {
+            placement_id: Some(placement),
+            ..
+        },
+    ] = receipt.items.as_slice()
     else {
         panic!("{receipt:?}");
     };
@@ -57,31 +59,59 @@ fn replaying_a_move_preserves_the_next_direct_collection_destination() {
         folder_id: None,
     };
     let (a, b) = (create("A"), create("B"));
-    let (_, placement) = collect(app, 1, Some(&b));
-    let move_to_a = || {
+    let move_to = |placement: &str, to: &SaveDestination, request: &str| {
         block_on(move_collected_capture(
             app.clone(),
-            placement.clone(),
-            a.clone(),
-            "r1".into(),
+            placement.into(),
+            to.clone(),
+            request.into(),
         ))
         .unwrap()
     };
+
+    let (_, placement) = collect(app, 1, Some(&b));
     let CaptureMoveReceipt::Moved {
         memory: Some(memory),
         ..
-    } = move_to_a()
+    } = move_to(&placement, &a, "r1")
     else {
         panic!("expected a new move");
     };
     assert_eq!(memory.capture_destination.as_ref(), Some(&a));
-    assert_eq!(collect(app, 2, Some(&b)).0, b);
+    let (chosen, second) = collect(app, 2, Some(&b));
+    assert_eq!(chosen, b);
     let CaptureMoveReceipt::Moved {
-        actual_destination, ..
-    } = move_to_a()
+        actual_destination,
+        memory,
+        ..
+    } = move_to(&placement, &a, "r1")
     else {
         panic!("expected the original result");
     };
     assert_eq!(actual_destination, a);
     assert_eq!(collect(app, 3, None).0, b);
+    assert!(memory.is_none());
+
+    // Confirming the original destination is also an explicit choice, exactly once.
+    collect(app, 4, Some(&a));
+    let CaptureMoveReceipt::Unchanged {
+        memory: Some(memory),
+        ..
+    } = move_to(&second, &b, "r2")
+    else {
+        panic!("expected a new confirmation");
+    };
+    assert_eq!(memory.capture_destination.as_ref(), Some(&b));
+    assert_eq!(collect(app, 5, None).0, b);
+    collect(app, 6, Some(&a));
+    let CaptureMoveReceipt::Unchanged {
+        actual_destination,
+        memory: None,
+        ..
+    } = move_to(&second, &b, "r2")
+    else {
+        panic!("expected the original confirmation without a memory update");
+    };
+    assert_eq!(actual_destination, b);
+    assert_eq!(collect(app, 7, None).0, a);
 }
