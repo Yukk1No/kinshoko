@@ -27,7 +27,11 @@ const receipt = (pages: number[], missing: number[]): WorkReceipt => ({
 
 function show(
   view: (collecting: Collecting) => ReactNode,
-  { held, expired = false }: { held?: WorkReceipt; expired?: boolean } = {},
+  {
+    held,
+    expired = false,
+    bookmarkPending = false,
+  }: { held?: WorkReceipt; expired?: boolean; bookmarkPending?: boolean } = {},
 ) {
   const collecting = {
     collected: new Map(held ? [["7", held]] : []),
@@ -40,7 +44,7 @@ function show(
   const feedback = {
     expired,
     bookmarked: (w: PixivWork) => w.bookmarked,
-    bookmarkPending: () => false,
+    bookmarkPending: () => bookmarkPending,
     followed: () => false,
     followPending: () => expired,
   } as unknown as Feedback;
@@ -122,5 +126,12 @@ describe("订阅作品的详情", () => {
     expect(screen.getByRole("heading", { name: "已选 2 件" }).closest(".insp-name")).toBeTruthy();
     expect(buttons(panel.querySelector(".pw-insp-task"))).toEqual(["收进图库", "收到别处…", "收藏 + 收图"]);
     expect(panel.querySelector(".is-primary")).toBeNull();
+  });
+
+  it("选中托盘页正在写 pixiv 收藏时，任务托盘标为忙碌", () => {
+    const panel = show((collecting) => <PageDetails work={paged(3)} pages={[1]} collecting={collecting} />, {
+      bookmarkPending: true,
+    });
+    expect(panel.querySelector(".pw-insp-task")?.getAttribute("aria-busy")).toBe("true");
   });
 });

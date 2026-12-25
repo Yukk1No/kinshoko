@@ -91,6 +91,7 @@ async function probe() {
     const over = tight > 160 ? await at(tight - 40) : null;
     await at(4000);
     const edge = body.getBoundingClientRect().right - pad("Right");
+    const start = body.getBoundingClientRect().left + pad("Left");
     const inside = [...panel.querySelectorAll("*")].filter(
       (node) => !node.closest(".sr-only") && node.checkVisibility(),
     );
@@ -102,9 +103,12 @@ async function probe() {
         fits,
         over,
         beyond: inside
-          // 添加标签的框两边各伸出 8 px，让里面的字与标签对齐。
+          // 添加标签的框两边各伸出 8 px，让里面的字与标签对齐；标题行尾的 .insp-acts 右移 6 px，让 16 px 图标右沿对齐内容区。
           .filter((node) => !node.closest(".k-tag-field, .k-icon-btn, .insp-look"))
-          .filter((node) => node.getBoundingClientRect().right > edge + 0.5)
+          .filter((node) => {
+            const limit = node.classList.contains("insp-acts") ? edge + 6.5 : edge + 0.5;
+            return node.getBoundingClientRect().right > limit;
+          })
           .map((node) => `${node.tagName}.${node.getAttribute("class")}`),
         scrollers: inside
           .filter(
@@ -113,6 +117,10 @@ async function probe() {
           .map((node) => node.className),
         // 名字一栏的右边离内容右边还差多少；有按钮时按钮占着。
         short: edge - (panel.querySelector(".insp-name > :only-child")?.getBoundingClientRect().right ?? edge),
+        // 页数标签离内容左沿的距离；没有尺寸时应当贴左对齐，不能靠右漂着。
+        pagingOffset: panel.querySelector(".pw-insp-paging")
+          ? panel.querySelector(".pw-insp-paging").getBoundingClientRect().left - start
+          : null,
         title: looks(panel.querySelector(".is-title")),
         heading: look(panel.querySelector("h2, .k-title")),
         primary: looks(panel.querySelector(".is-primary-tag:not(.is-title)")),
@@ -161,7 +169,11 @@ async function probe() {
     await frames(4);
     const { gap, scrolled, bar } = await atHeight(changing, room);
     const fresh = await atHeight(document.querySelector(`[data-panel="${name}"]`), room);
-    changed.push({ name, now: { gap, scrolled, bar }, fresh: { gap: fresh.gap, scrolled: fresh.scrolled, bar: fresh.bar } });
+    changed.push({
+      name,
+      now: { gap, scrolled, bar },
+      fresh: { gap: fresh.gap, scrolled: fresh.scrolled, bar: fresh.bar },
+    });
   }
   return { ...panels, switched, changed };
 }
@@ -212,7 +224,7 @@ const CONTENTS = ["short", "long", "huge", "plain", "named", "empty"];
 const PIXIV = [
   ...["one", "short", "long", "huge", "none", "name"],
   ...["liked", "partial", "held", "old", "busy", "expired", "animation", "unread"],
-  ...["page", "pages", "many"],
+  ...["page", "page2", "pages", "many"],
 ].map((name) => `pixiv-${name}`);
 const MULTI = [
   ...CONTENTS.map((name) => `set-${name}`),
@@ -288,6 +300,9 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
       });
       expect(color, name).toBe(author.color);
     }
+    // 第 2 页没有尺寸时，页数贴左对齐；有尺寸时仍靠右。
+    expect(Math.abs(results[320]["pixiv-page2"].pagingOffset)).toBeLessThan(1);
+    expect(results[320]["pixiv-page"].pagingOffset).toBeGreaterThan(80);
   });
 
   it.each(WIDTHS)("measures again when a pixiv work changes in place at %i", (width) => {

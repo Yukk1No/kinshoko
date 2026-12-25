@@ -227,6 +227,7 @@
   background: none;
   color: var(--ink);
   font: inherit;
+  text-align: start;
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;

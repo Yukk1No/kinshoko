@@ -381,7 +381,7 @@
   height: auto;
   min-height: var(--h-xs);
 }
-.pw-insp-paging {
+.pw-insp-paging:not(:first-child) {
   margin-left: auto;
 }
 /* 收藏与收图：一块浅暖沙托盘，pixiv、图库各一行，两样一起做的按钮在最下面。动作的位置固定，不随内容左右跳。 */
@@ -395,32 +395,60 @@
 .pw-insp-task:has(> .k-btn) {
   padding-bottom: 12px;
 }
+.pw-insp-task:has(> .pw-insp-batch) {
+  padding-top: 8px;
+}
 .pw-insp-task > .insp-facts {
   gap: 4px 12px;
 }
 .pw-insp-task > .insp-facts > dt {
   padding-block: 4px;
 }
-.pw-insp-task > .insp-facts > dd,
-.pw-insp-batch {
+.pw-insp-task > .insp-facts > dd {
   display: flex;
   align-items: start;
   gap: 8px;
 }
 .pw-insp-batch {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
+  gap: 8px;
 }
 /* 无底按钮的图标和下面按钮的左沿对齐。 */
 .pw-insp-batch > .k-btn {
   margin-left: -8px;
 }
-/* 去向一行的情形：收在哪、收了几页、为什么不能做。 */
+/* 去向一行的情形：收在哪、收了几页、为什么不能做。多行时第二行退为次要文字，主次分明。 */
 .pw-insp-say {
   flex: 1;
   display: grid;
+  gap: 2px;
   min-width: 0;
   padding-block: 4px;
   overflow-wrap: anywhere;
+}
+.pw-insp-say > span + :is(span, [role="group"]) {
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+/* 浮起的最窄面板（200 px，内容区不足 190 px）下，有文字说明的去向行把去向名提到上面，避免状态和图库名挤成细竖条；
+   没有说明的去向行仍和按钮排在一行。 */
+@container insp-selection (width < 190px) {
+  .pw-insp-task > .insp-facts {
+    column-gap: 8px;
+  }
+  .pw-insp-task > .insp-facts > dt:has(+ dd > .pw-insp-say:not(:empty)) {
+    grid-column: 1 / -1;
+    padding-bottom: 0;
+  }
+  .pw-insp-task > .insp-facts > dd:has(> .pw-insp-say:not(:empty)) {
+    grid-column: 1 / -1;
+  }
+  .pw-insp-task > .insp-facts > dd:has(> .pw-insp-say:not(:empty)) + dt {
+    margin-top: 2px;
+  }
 }
 /* 收齐的勾占一个图标按钮的位置，收完后右边不跳。图标的右沿对齐托盘里的内容。 */
 .pw-insp-task :is(.k-icon-btn, .pw-insp-held) {

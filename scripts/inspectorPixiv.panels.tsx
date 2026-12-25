@@ -83,6 +83,7 @@ const CASES: Record<string, Case> = {
   animation: { work: item(many(8), { kind: "animation" }) },
   unread: { work: item(many(8)), unreadable: true },
   page: { work: paged(many(8), 5), pages: [0], receipt: receipt([2], 5) },
+  page2: { work: paged(many(8), 5), pages: [1], receipt: receipt([2], 5) },
   pages: { work: paged(many(8), 5), pages: [1, 2, 3], receipt: receipt([2], 5) },
   many: { work: item([]), works: 6 },
   name: {

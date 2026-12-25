@@ -61,7 +61,7 @@ export function WorkDetails({
   const canDoBoth = feedback && !feedback.expired && !state.bookmarked && collectable && !state.allCollected;
   return (
     <InspectorDetails>
-      <InspectorFit content={JSON.stringify([work, state, places, unreadable, feedback?.expired])}>
+      <InspectorFit content={JSON.stringify([work, state, places, unreadable, Boolean(feedback), feedback?.expired])}>
         <WorkName work={work} onArtist={onArtist}>
           {(collectable || (openCollected && state.held)) && (
             <MoreActions>
@@ -427,6 +427,7 @@ export function PageDetails({
   const receipt = collecting.collected.get(work.id);
   const state = workState(work, receipt);
   const busy = collecting.busy.has(work.id);
+  const bookmarking = feedback?.bookmarkPending(work.id) ?? false;
   const unreadable = collecting.lookup.unreadable.has(work.id);
   const single = pages.length === 1;
   const page = pages[0];
@@ -437,7 +438,9 @@ export function PageDetails({
   const panel = () => document.querySelector(".pw-inspector");
   return (
     <InspectorDetails>
-      <InspectorFit content={JSON.stringify([work, pages, state, done, unreadable, feedback?.expired])}>
+      <InspectorFit
+        content={JSON.stringify([work, pages, state, done, unreadable, Boolean(feedback), feedback?.expired])}
+      >
         <WorkName
           work={work}
           onArtist={onArtist}
@@ -474,7 +477,7 @@ export function PageDetails({
             paging={t("browse.page", { page: work.pages[page].sourcePage + 1, count: state.pages })}
           />
         )}
-        <div className="pw-insp-task" aria-busy={busy}>
+        <div className="pw-insp-task" aria-busy={busy || bookmarking}>
           <dl className="insp-facts">
             <BookmarkRow work={work} busy={busy} collecting={collecting} whole />
             <Destination
