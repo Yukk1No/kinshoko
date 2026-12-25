@@ -36,10 +36,10 @@ async function probe() {
   };
   const hosts = [...document.querySelectorAll("[data-panel]")];
   const extra = { single: ".insp-file-info", many: ".insp-dirs" };
-  const loaded = (host) =>
+  const loaded = (host, name = host.dataset.panel) =>
     host.querySelector('.tag-panel[aria-busy="false"]') &&
-    host.querySelector(extra[host.dataset.panel.split("-")[0]] ?? ".selection");
-  for (let i = 0; i < 300 && !hosts.every(loaded); i++) await frames(1);
+    host.querySelector(extra[name.split("-")[0]] ?? ".selection");
+  for (let i = 0; i < 300 && !hosts.every((host) => loaded(host)); i++) await frames(1);
   const missing = hosts.filter((host) => !loaded(host)).map((host) => host.dataset.panel);
   if (missing.length > 0) throw new Error(`Panels without content: ${missing}`);
 
@@ -49,26 +49,30 @@ async function probe() {
     return { fontSize, fontWeight, lineHeight, color, backgroundColor, padding, borderRadius };
   };
   const looks = (node) => node && { tag: look(node), name: look(node.querySelector(".tag-name")) };
+  const padding = (body, side) => Number.parseFloat(getComputedStyle(body)[`padding${side}`]);
+  /** 把面板的内容区调到 `client` 高，再看间距和还能不能滚。 */
+  const atHeight = async (host, client) => {
+    const body = host.querySelector(".insp-body");
+    const panel = host.querySelector(".selection");
+    host.style.height = `${client + host.clientHeight - body.clientHeight}px`;
+    await frames(4);
+    body.scrollTop = 1e6;
+    const scrolled = body.scrollTop;
+    const end = body.getBoundingClientRect().bottom - padding(body, "Bottom") - panel.getBoundingClientRect().bottom;
+    body.scrollTop = 0;
+    return {
+      client,
+      scrolled,
+      end,
+      bar: host.querySelector(".insp-scroll").hasAttribute("data-overflow"),
+      gap: Number.parseFloat(getComputedStyle(panel).rowGap),
+    };
+  };
   const measureHost = async (host) => {
     const body = host.querySelector(".insp-body");
     const panel = host.querySelector(".selection");
-    const chrome = host.clientHeight - body.clientHeight;
-    const pad = (side) => Number.parseFloat(getComputedStyle(body)[`padding${side}`]);
-    const at = async (client) => {
-      host.style.height = `${client + chrome}px`;
-      await frames(4);
-      body.scrollTop = 1e6;
-      const scrolled = body.scrollTop;
-      const end = body.getBoundingClientRect().bottom - pad("Bottom") - panel.getBoundingClientRect().bottom;
-      body.scrollTop = 0;
-      return {
-        client,
-        scrolled,
-        end,
-        bar: host.querySelector(".insp-scroll").hasAttribute("data-overflow"),
-        gap: Number.parseFloat(getComputedStyle(panel).rowGap),
-      };
-    };
+    const pad = (side) => padding(body, side);
+    const at = (client) => atHeight(host, client);
     /** 内容自己要多高（含上下内边距），不算撑到纸底的部分。 */
     const natural = () => {
       panel.style.flex = "none";
@@ -114,7 +118,37 @@ async function probe() {
       },
     ];
   };
-  return Object.fromEntries(await Promise.all(hosts.map(measureHost)));
+  const panels = Object.fromEntries(await Promise.all(hosts.map(measureHost)));
+
+  // 同一块面板接连换选择，高度不变，每一步都和刚打开的同一种面板比。这个高度刚好放得下选中几张、标签少的情形。
+  const client = panels["many-short"].need.roomy + 1;
+  const switching = document.querySelector("[data-switching]");
+  const tags = (host) => host.querySelectorAll(".k-token").length;
+  const rounded = async (host) => {
+    const { end, ...rest } = await atHeight(host, client);
+    return { ...rest, end: Math.round(end) + 0 };
+  };
+  const switched = [];
+  for (const name of [
+    "many-huge",
+    "many-short",
+    "set-huge",
+    "set-short",
+    "single-long",
+    "many-short",
+    "many-huge",
+    "single-long",
+    "set-short",
+  ]) {
+    const fresh = document.querySelector(`[data-panel="${name}"]`);
+    window.showPanel(name);
+    const ready = () =>
+      switching.dataset.switching === name && loaded(switching, name) && tags(switching) === tags(fresh);
+    for (let i = 0; i < 120 && !ready(); i++) await frames(1);
+    if (!ready()) throw new Error(`The panel never switched to ${name}`);
+    switched.push({ name, now: await rounded(switching), fresh: await rounded(fresh) });
+  }
+  return { ...panels, switched };
 }
 
 async function render() {
@@ -187,6 +221,17 @@ describe.runIf(browserAvailable())("image set and multi-selection details share 
   it.each(CASES)("stays inside the panel with one scroller: %s at %i", (name, width) => {
     expect(results[width][name]).toMatchObject({ beyond: [], scrollers: [] });
     expect(Math.abs(results[width][name].short), "the name block spans the panel").toBeLessThan(1);
+  });
+
+  it.each(WIDTHS)("measures again when the selection changes in place at %i", (width) => {
+    const { switched } = results[width];
+    for (const { name, now, fresh } of switched) expect({ name, ...now }).toEqual({ name, ...fresh });
+    for (const { name, now } of switched.filter((step) => step.name.endsWith("-short")))
+      expect({ name, ...now }).toMatchObject({ name, gap: 24, scrolled: 0, bar: false });
+    for (const { name, now } of switched.filter((step) => step.name.endsWith("-huge"))) {
+      expect({ name, ...now }).toMatchObject({ name, gap: 16, bar: true });
+      expect(now.scrolled, name).toBeGreaterThan(20);
+    }
   });
 
   it("draws names and tags like the single image details", () => {

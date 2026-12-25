@@ -1,7 +1,7 @@
 // 详情面板选中一张、一摞图集、几张和全选时的排版夹具：真实的 WorkspaceInspector，数据是合成的。
 // 每种情形一块面板；高度由测试在页面里改（scripts/inspectorMulti.rendered.test.mjs）。
 import "../src/test/i18nBundles";
-import type { ComponentProps } from "react";
+import { type ComponentProps, useState } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { ImageDetail } from "../src/bindings/ImageDetail";
@@ -175,6 +175,42 @@ function inspectorOf(panel: string): ComponentProps<typeof WorkspaceInspector>["
   } as unknown as ComponentProps<typeof WorkspaceInspector>["inspector"];
 }
 
+function Panel({ panel }: { panel: string }) {
+  return (
+    <WorkspaceInspector
+      inspector={inspectorOf(panel)}
+      hidden={false}
+      viewKey="v"
+      folderJump={{ open: noop } as never}
+      tagSearch={noop}
+      wallActions={{} as never}
+      onPickGroup={noop}
+      floating={false}
+      status={null}
+      safe={false}
+      reloadKey={0}
+      vocabularyKey={0}
+      clearCurrentSelection={noop}
+      selectionIsCurrent={() => true}
+      onError={(error) => console.error(error)}
+      onInspectorWidth={noop}
+      onRestoreFocus={noop}
+      idle={{} as never}
+    />
+  );
+}
+
+/** 同一块面板接连换选择，和真的点图一样不重新挂载；测试用 `showPanel` 换。 */
+function Switching() {
+  const [panel, setPanel] = useState("many-huge");
+  (window as unknown as { showPanel: typeof setPanel }).showPanel = setPanel;
+  return (
+    <div data-switching={panel} style={{ display: "flex", height: 1300 }}>
+      <Panel panel={panel} />
+    </div>
+  );
+}
+
 // 订阅页的一件多页作品：只读标签和图集用同一个组件。
 const PIXIV_WORK = work("42", { pageCount: 5, displayTags: GENERAL.slice(0, 8) });
 const COLLECTING = {
@@ -196,28 +232,10 @@ flushSync(() =>
         <FrozenContext value={{} as FrozenSelection}>
           {PANELS.map((panel) => (
             <div key={panel} data-panel={panel} style={{ display: "flex", height: 1300 }}>
-              <WorkspaceInspector
-                inspector={inspectorOf(panel)}
-                hidden={false}
-                viewKey="v"
-                folderJump={{ open: noop } as never}
-                tagSearch={noop}
-                wallActions={{} as never}
-                onPickGroup={noop}
-                floating={false}
-                status={null}
-                safe={false}
-                reloadKey={0}
-                vocabularyKey={0}
-                clearCurrentSelection={noop}
-                selectionIsCurrent={() => true}
-                onError={(error) => console.error(error)}
-                onInspectorWidth={noop}
-                onRestoreFocus={noop}
-                idle={{} as never}
-              />
+              <Panel panel={panel} />
             </div>
           ))}
+          <Switching />
           <div data-panel="pixiv-short" style={{ display: "flex", height: 1300 }}>
             <InspectorFrame className="pw-inspector" open floating={false} drag={drag} onWidth={noop} onCollapse={noop}>
               <WorkDetails work={PIXIV_WORK} collecting={COLLECTING} />
