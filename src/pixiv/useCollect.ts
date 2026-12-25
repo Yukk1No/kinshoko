@@ -232,7 +232,7 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
         if (!collect) return result;
         if (!target || active.current !== session) {
           const saved = result.bookmark;
-          const first = saved?.kind === "done" ? t("browse.bookmarkedState") : saved?.message ?? saved?.reason;
+          const first = saved?.kind === "done" ? t("browse.bookmarkedState") : (saved?.message ?? saved?.reason);
           const reason = [first, t("browse.collectNotStarted")].filter(Boolean).join(t("browse.partJoin"));
           result.collect = { kind: "interrupted", reason };
           return result;
