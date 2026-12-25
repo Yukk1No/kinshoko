@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { account, status } from "../subscriptions/subscriptions.fixtures";
+import { ToastProvider } from "../ui/Toast";
 import { card, confirmSave, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
 import { useCollect } from "./useCollect";
 import { useFeedback } from "./useFeedback";
@@ -174,6 +175,41 @@ describe("收图与 pixiv 收藏的决定分开", () => {
     rerender(status());
     expect(result.current.asking).toBeNull();
     noWrites();
+  });
+
+  it.each(["成功", "失败"])("确认两项后登录过期，收藏%s时说明收图未开始", async (outcome) => {
+    setup(destination);
+    const pending = Promise.withResolvers<null>();
+    db.fake.on("subscription_set_bookmark", () => pending.promise);
+    const { result, rerender } = renderHook(
+      (current) => useCollect(useFeedback(null, current.login.state === "expired"), current),
+      {
+        initialProps: status(),
+        wrapper: ({ children }) => (
+          <ToastProvider>
+            <SaveDestinationProvider safe={false}>{children}</SaveDestinationProvider>
+          </ToastProvider>
+        ),
+      },
+    );
+    act(() => result.current.collect(work("2"), { bookmark: true }));
+    expect(result.current.asking?.steps).toMatchObject([{ bookmark: "public", collect: true }]);
+    act(() => {
+      void result.current.confirm(destination);
+    });
+    await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1));
+    expect(result.current.busy.has("2")).toBe(true);
+    rerender(status({ login: { state: "expired", account } }));
+    await act(async () => {
+      if (outcome === "成功") pending.resolve(null);
+      else pending.reject({ code: "subscriptionSource", reason: { code: "network" } });
+    });
+    await waitFor(() => expect(result.current.busy.size).toBe(0));
+    expect(db.fake.calls("subscription_collect")).toHaveLength(0);
+    expect(screen.queryByText(/已收进图库/)).toBeNull();
+    const bookmark = outcome === "成功" ? "已在 pixiv 收藏" : "无法加入 pixiv 收藏：无法连接 pixiv";
+    expect(screen.getByText(`${bookmark}，未开始收图`)).toBeTruthy();
+    expect(screen.queryByText(/重试/)).toBeNull();
   });
 
   it.each(["取消", "确认"])("批量把公开、非公开、只收图分开数，%s时按每件作品的决定执行", async (action) => {

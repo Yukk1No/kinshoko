@@ -3,16 +3,7 @@ import { Archive, RotateCcw } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import type { Uncovered } from "../bindings/Uncovered";
-import {
-  backupSourceSnapshots,
-  cancelBackupFileExport,
-  errorText,
-  exportBackupFile,
-  pickBackupFile,
-  pickFolder,
-  registeredLibraries,
-  restoreBackupSource,
-} from "../ipc";
+import { cancelBackupFileExport, errorText, exportBackupFile, pickBackupFile, registeredLibraries } from "../ipc";
 import { isErrorCode } from "../ipc/commandError";
 import { formatBytes } from "../i18n/format";
 import { chooseBackupFile } from "../backup/kinshokoFile";
@@ -51,7 +42,7 @@ export function BackupFileSettings() {
   /** 上次存的文件里没包含的内容（读不懂的参考组、引用的图库不在本机）。 */
   const [leftOut, setLeftOut] = useState<Uncovered[]>([]);
   const fail = (e: unknown) => setError(errorText(e));
-  const folder = useSnapshotRestore(fail);
+  const folder = useSnapshotRestore("folder", fail);
   const progress = status?.packageExport ?? null;
   const exporting = progress !== null || starting;
 
@@ -87,14 +78,9 @@ export function BackupFileSettings() {
     }
   };
 
-  const openFolder = async () => {
+  const chooseFolder = () => {
     setError(null);
-    const source = await pickFolder();
-    if (!source) return;
-    await folder.open({
-      list: () => backupSourceSnapshots(source),
-      restore: (snapshotId, into) => restoreBackupSource(source, snapshotId, into),
-    });
+    void folder.open();
   };
 
   return (
@@ -150,12 +136,7 @@ export function BackupFileSettings() {
           >
             <span className="k-label">{t("chooseFile")}</span>
           </button>
-          <button
-            type="button"
-            className="k-btn is-sm"
-            disabled={folder.busy}
-            onClick={() => void openFolder().catch(fail)}
-          >
+          <button type="button" className="k-btn is-sm" disabled={folder.busy} onClick={chooseFolder}>
             <span className="k-label">{t("chooseFolder")}</span>
           </button>
         </SettingsRow>
