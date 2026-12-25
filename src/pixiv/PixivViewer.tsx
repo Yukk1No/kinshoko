@@ -33,6 +33,7 @@ export function PixivViewer({
   onBack,
   collected,
   busy,
+  collectDisabled = false,
   onCollect,
   onArtist,
   inspectorOpen = false,
@@ -47,6 +48,8 @@ export function PixivViewer({
   /** 账本里的这件作品（收了哪几页、收进了哪些图库）。 */
   collected: WorkReceipt | undefined;
   busy: boolean;
+  /** 单件与按页收图现在不能点（`useCollect`）。 */
+  collectDisabled?: boolean;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onArtist?: (artist: Artist) => void;
   inspectorOpen?: boolean;
@@ -73,6 +76,7 @@ export function PixivViewer({
     page,
     collected,
     busy,
+    collectDisabled,
     onCollect,
     onArtist,
     from: () => stage.current,

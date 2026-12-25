@@ -139,6 +139,7 @@ export const PixivPageCard = memo(function PixivPageCard({
   on,
   collected,
   busy,
+  collectDisabled = false,
   receipt,
   onCollect,
   itemProps,
@@ -154,6 +155,8 @@ export const PixivPageCard = memo(function PixivPageCard({
   /** 这一页能证实已收（旧版多页记录只知道作品级已收，页上不标）。 */
   collected: boolean;
   busy: boolean;
+  /** 按页收图现在不能点（登录过期或订阅关着）。 */
+  collectDisabled?: boolean;
   receipt?: WorkReceipt;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   itemProps?: WallCardItemProps;
@@ -217,6 +220,7 @@ export const PixivPageCard = memo(function PixivPageCard({
           tip={t("browse.collectPage")}
           label={t("browse.collectPageOf", { page: work.pages[page].sourcePage + 1 })}
           at={{ left: left + width - 8, top: top + height - 8 }}
+          disabled={collectDisabled}
           onClick={(e) => onCollect(work, { pages: [page], from: cardBefore(e.currentTarget) })}
         >
           <ArrowDownToLine size={14} strokeWidth={2} trigger="parent" />

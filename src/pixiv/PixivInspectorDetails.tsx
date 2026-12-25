@@ -53,6 +53,7 @@ function useWork(work: PixivWork, collecting: Collecting) {
   const feedback = useFeedbackContext();
   const receipt = collecting.collected.get(work.id);
   const busy = collecting.busy.has(work.id);
+  const collectDisabled = busy || collecting.collectDisabled;
   const bookmarking = feedback?.bookmarkPending(work.id) ?? false;
   return {
     receipt,
@@ -61,6 +62,7 @@ function useWork(work: PixivWork, collecting: Collecting) {
     /** 收图记录读到了；没读到之前不说收没收。 */
     known: collecting.lookup.resolved.has(work.id),
     busy,
+    collectDisabled,
     bookmarking,
     // 只写 pixiv 收藏时作品也算 `busy`，这时收图不转圈，免得看成顺带收了图。
     collectingNow: busy && !bookmarking,
@@ -80,7 +82,7 @@ export function WorkDetails({
   const { t } = useTranslation("subscriptions");
   const openCollected = useOpenCollectedContext();
   const now = useWork(work, collecting);
-  const { state, receipt, known, unreadable, busy } = now;
+  const { state, receipt, known, unreadable, collectDisabled } = now;
   const collectable = !state.animation;
   const collectLabel = state.partial
     ? t("browse.collectRest", { count: state.pages - state.collectedPages })
@@ -103,7 +105,7 @@ export function WorkDetails({
             {collectable && (state.allCollected || state.unverified) && (
               <MenuItem
                 icon={menuIcon(RotateCw)}
-                disabled={busy}
+                disabled={collectDisabled}
                 onClick={() => collecting.collect(work, { again: true, from: panel() })}
               >
                 {t("browse.collectAgain")}
@@ -112,7 +114,7 @@ export function WorkDetails({
             {collectable && (
               <MenuItem
                 icon={menuIcon(FolderInput)}
-                disabled={busy}
+                disabled={collectDisabled}
                 onClick={() => collecting.collect(work, { choose: true, from: panel() })}
               >
                 {t("browse.collectElsewhere")}
@@ -131,7 +133,7 @@ export function WorkDetails({
                 <CollectButton
                   label={collectLabel}
                   tip={state.partial ? collectLabel : t("browse.onlyLocal")}
-                  disabled={busy}
+                  disabled={collectDisabled}
                   pending={now.collectingNow}
                   onCollect={(event) => collecting.collect(work, { missing: state.partial, from: panelOf(event) })}
                 />
@@ -172,7 +174,7 @@ export function PageDetails({
   const { t } = useTranslation("subscriptions");
   const openCollected = useOpenCollectedContext();
   const now = useWork(work, collecting);
-  const { state, receipt, known, unreadable, busy } = now;
+  const { state, receipt, known, unreadable, collectDisabled } = now;
   const single = pages.length === 1;
   const page = pages[0];
   // 旧版多页记录不知道收的是哪几页：页上不说收没收，也不按页跳到图库。
@@ -209,7 +211,7 @@ export function PageDetails({
           {allCollected && (
             <MenuItem
               icon={menuIcon(RotateCw)}
-              disabled={busy}
+              disabled={collectDisabled}
               onClick={() => collecting.collect(work, { pages, again: true, from: panel() })}
             >
               {t("browse.collectAgain")}
@@ -217,7 +219,7 @@ export function PageDetails({
           )}
           <MenuItem
             icon={menuIcon(FolderInput)}
-            disabled={busy}
+            disabled={collectDisabled}
             onClick={() => collecting.collect(work, { pages, choose: true, from: panel() })}
           >
             {t("browse.collectElsewhere")}
@@ -233,7 +235,7 @@ export function PageDetails({
               <CollectButton
                 label={label}
                 tip={single ? label : t("browse.onlyLocal")}
-                disabled={busy}
+                disabled={collectDisabled}
                 pending={now.collectingNow}
                 onCollect={(event) => collecting.collect(work, { pages, from: panelOf(event) })}
               />
@@ -337,7 +339,7 @@ function Specimen({
             work={work}
             whole={whole}
             bookmarked={state.bookmarked}
-            busy={busy || bookmarking}
+            busy={busy || bookmarking || (!state.bookmarked && collecting.collectDisabled)}
             onBookmark={() => collecting.collect(work, { bookmark: "only" })}
             onArtist={onArtist}
           />

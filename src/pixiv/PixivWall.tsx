@@ -55,6 +55,7 @@ export function PixivWall({
   onCollect,
   onCollectMany,
   batching = false,
+  collectDisabled = false,
   batchDisabled = false,
   onNearEnd,
   onArtist,
@@ -73,6 +74,8 @@ export function PixivWall({
   onCollectMany?: (works: PixivWork[], mode: BatchMode, options?: CollectManyOptions) => void;
   /** 一次批量处理还没做完。 */
   batching?: boolean;
+  /** 单件与按页收图现在不能点（`useCollect`）；浏览和选择照常。 */
+  collectDisabled?: boolean;
   /** 几件一起收现在不能点（`useCollect`）；浏览和选择照常。 */
   batchDisabled?: boolean;
   onNearEnd?: () => void;
@@ -162,7 +165,7 @@ export function PixivWall({
       return {
         kind: "pages",
         count: pages.length,
-        busy: batching || busy.has(work.id),
+        disabled: collectDisabled || batching || busy.has(work.id),
         allCollected,
         onCollect: () => onCollect?.(work, { pages, again: allCollected }),
         onCollectElsewhere: () => onCollect?.(work, { pages, choose: true }),
@@ -182,7 +185,7 @@ export function PixivWall({
       };
     }
     return null;
-  }, [active, selection, collected, batching, batchDisabled, busy, onCollect, onCollectMany]);
+  }, [active, selection, collected, batching, collectDisabled, batchDisabled, busy, onCollect, onCollectMany]);
   useInspectorSlot(selectionContext?.report, owner, compass, null);
 
   // 详情面板显示画师眼下看着的那面墙的选择。在绘制之前报：换了安全模式时面板不会先画一帧已经藏起的作品。
@@ -204,6 +207,7 @@ export function PixivWall({
     busy,
     feedback,
     canCollect: !!onCollect,
+    collectDisabled,
     onCollect: collectViaRef,
     measuring,
     arriving: seal.arriving,
@@ -286,6 +290,7 @@ export function PixivWall({
           onOpen={openWork}
           onCollect={onCollect}
           onCollectMany={onCollectMany}
+          collectDisabled={collectDisabled}
           batchDisabled={batchDisabled}
           onArtist={onArtist}
           onSelectAll={() => wallRef.current?.selectAll()}
@@ -302,6 +307,7 @@ export function PixivWall({
             onBack={viewing.close}
             collected={collected.get(page.work.id)}
             busy={busy.has(page.work.id)}
+            collectDisabled={collectDisabled}
             onCollect={onCollect}
             onArtist={onArtist}
             inspectorOpen={inspector?.open ?? false}

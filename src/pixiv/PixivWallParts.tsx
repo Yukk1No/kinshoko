@@ -73,6 +73,7 @@ type RowOptions<Target> = Pick<CommandSpec<Target>, "group" | "kbd" | "when" | "
 
 /** 一件作品与托盘页共用的菜单状态：打开、收图与在 pixiv 打开的行都从这一份真相画。 */
 type SharedWorkMenuTarget = MenuWorkTarget & {
+  collectDisabled: boolean;
   open: (() => void) | null;
   openCollected: (() => void) | null;
   collectable: boolean;
@@ -112,17 +113,17 @@ const collectRows = <Target extends SharedWorkMenuTarget>(
   pixivRow("collect", target.collectLabel, icon(ArrowDownToLine), (x) => x.collect(x.collectOptions), {
     group: "collect",
     when: (x) => x.collectable && !x.allCollected,
-    disabled: (x) => x.busy,
+    disabled: (x) => x.busy || x.collectDisabled,
   }),
   pixivRow("collectAgain", t("browse.collectAgain"), icon(RotateCw), (x) => x.collect({ again: true }), {
     group: "collect",
     when: (x) => x.collectable && (x.allCollected || x.unverified),
-    disabled: (x) => x.busy,
+    disabled: (x) => x.busy || x.collectDisabled,
   }),
   pixivRow("collectElsewhere", t("browse.collectElsewhere"), icon(FolderInput), (x) => x.collect({ choose: true }), {
     group: "collect",
     when: (x) => x.collectable,
-    disabled: (x) => x.busy,
+    disabled: (x) => x.busy || x.collectDisabled,
   }),
 ];
 
@@ -169,6 +170,7 @@ export function WorkMenu({
   onOpen,
   onCollect,
   onCollectMany,
+  collectDisabled = false,
   batchDisabled = false,
   onArtist,
   onSelectAll,
@@ -180,6 +182,8 @@ export function WorkMenu({
   onOpen: (work: PixivWork, page?: number) => void;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onCollectMany?: (works: PixivWork[], mode: BatchMode, options?: CollectManyOptions) => void;
+  /** 单件与按页收图现在不能点（`useCollect`）。 */
+  collectDisabled?: boolean;
   /** 几件一起收现在不能点（`useCollect`）。 */
   batchDisabled?: boolean;
   onArtist?: (artist: Artist) => void;
@@ -211,6 +215,7 @@ export function WorkMenu({
         point={target.point}
         collected={collected.get(target.work.id)}
         busy={busy.has(target.work.id)}
+        collectDisabled={collectDisabled}
         onOpen={onOpen}
         onCollect={onCollect}
         onClose={onClose}
@@ -239,6 +244,7 @@ export function WorkMenu({
       point={target.point}
       collected={collected.get(works[0].id)}
       busy={busy.has(works[0].id)}
+      collectDisabled={collectDisabled}
       onOpen={onOpen}
       onCollect={onCollect}
       onArtist={onArtist}
@@ -335,6 +341,7 @@ function SingleWorkMenu({
   point,
   collected,
   busy,
+  collectDisabled,
   onOpen,
   onCollect,
   onArtist,
@@ -345,6 +352,7 @@ function SingleWorkMenu({
   point: Point;
   collected: WorkReceipt | undefined;
   busy: boolean;
+  collectDisabled: boolean;
   onOpen: (work: PixivWork) => void;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onArtist?: (artist: Artist) => void;
@@ -362,6 +370,7 @@ function SingleWorkMenu({
     work,
     state,
     busy,
+    collectDisabled,
     bookmarking: feedback?.expired || feedback?.bookmarkPending(work.id) || false,
     following,
     followLocked: !feedback || feedback.followPending(work.artist.userId),
@@ -388,7 +397,7 @@ function SingleWorkMenu({
       {
         group: "collect",
         when: (x) => bookmarkOnly || (heart === "favorite" && x.collectable),
-        disabled: (x) => x.busy || x.bookmarking,
+        disabled: (x) => x.busy || x.bookmarking || x.collectDisabled,
       },
     ),
     ...collectRows(t, target),
@@ -442,6 +451,7 @@ function PageMenu({
   point,
   collected,
   busy,
+  collectDisabled,
   onOpen,
   onCollect,
   onClose,
@@ -452,6 +462,7 @@ function PageMenu({
   point: Point;
   collected: WorkReceipt | undefined;
   busy: boolean;
+  collectDisabled: boolean;
   onOpen: (work: PixivWork, page?: number) => void;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onClose: () => void;
@@ -471,6 +482,7 @@ function PageMenu({
     work,
     pages,
     busy,
+    collectDisabled,
     allCollected,
     open: single ? () => onOpen(work, pages[0]) : null,
     openCollected: openCollected && single && allCollected ? () => openCollected?.(pageTarget(work, pages[0])) : null,

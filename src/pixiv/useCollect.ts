@@ -402,6 +402,8 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
     collect,
     collectMany,
     batching,
+    /** 单件与按页收图现在不能点：登录过期或订阅关着，点了也不会开始（`collect`）。 */
+    collectDisabled: !session,
     /** 几件一起收现在不能点：上一次还没做完，或登录过期、订阅关着，点了也不会开始（`collectMany`）。 */
     batchDisabled: batching || !session,
     asking,

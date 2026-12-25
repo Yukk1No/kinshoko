@@ -32,6 +32,7 @@ type ViewerTarget = {
   multi: boolean;
   thisPage: boolean;
   busy: boolean;
+  collectDisabled: boolean;
   bookmarking: boolean;
   collectable: boolean;
 };
@@ -57,6 +58,7 @@ export function usePixivViewerActions({
   page,
   collected,
   busy,
+  collectDisabled = false,
   onCollect,
   onArtist,
   from,
@@ -65,6 +67,8 @@ export function usePixivViewerActions({
   page: number;
   collected: WorkReceipt | undefined;
   busy: boolean;
+  /** 单件与按页收图现在不能点（登录过期或订阅关着）。 */
+  collectDisabled?: boolean;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onArtist?: (artist: Artist) => void;
   /** 收好的图从哪里飞向图标轨上的图库图标。 */
@@ -96,17 +100,28 @@ export function usePixivViewerActions({
     openCollected && state.held
       ? () => openCollected(multi && thisPage ? pageTarget(work, page) : workTarget(work))
       : null;
-  const target: ViewerTarget = { work, page, state, heart, multi, thisPage, busy, bookmarking, collectable };
+  const target: ViewerTarget = {
+    work,
+    page,
+    state,
+    heart,
+    multi,
+    thisPage,
+    busy,
+    collectDisabled,
+    bookmarking,
+    collectable,
+  };
   const collect = (x: ViewerTarget, options: CollectOptions = {}) => onCollect?.(x.work, { from: from(), ...options });
   const onlyPage = (x: ViewerTarget) => (x.multi ? [x.page] : null);
-  const isBusy = (x: ViewerTarget) => x.busy;
+  const collectLocked = (x: ViewerTarget) => x.busy || x.collectDisabled;
   const table: PixivCommand<ViewerTarget>[] = [
     {
       id: "favorite",
       label: t("browse.favoriteAndCollect"),
       icon: menuIcon(Heart),
       when: (x) => x.heart === "favorite" && !!onCollect,
-      disabled: (x) => x.busy || x.bookmarking,
+      disabled: (x) => x.busy || x.bookmarking || x.collectDisabled,
       run: (x) => collect(x, { bookmark: true }),
     },
     {
@@ -114,7 +129,7 @@ export function usePixivViewerActions({
       label: t("browse.bookmark"),
       icon: menuIcon(Heart),
       when: (x) => x.heart === "bookmark",
-      disabled: (x) => x.bookmarking,
+      disabled: (x) => x.bookmarking || x.collectDisabled,
       run: (x) => collect(x, { bookmark: "only" }),
     },
     {
@@ -129,7 +144,7 @@ export function usePixivViewerActions({
       label: t("browse.collectPage"),
       icon: menuIcon(ArrowDownToLine),
       when: (x) => x.collectable && x.multi && !x.thisPage,
-      disabled: isBusy,
+      disabled: collectLocked,
       run: (x) => collect(x, { pages: [x.page] }),
     },
     {
@@ -137,7 +152,7 @@ export function usePixivViewerActions({
       label: multi ? t("browse.collectWork") : t("browse.collect"),
       icon: menuIcon(ArrowDownToLine),
       when: (x) => x.collectable && !x.state.allCollected,
-      disabled: isBusy,
+      disabled: collectLocked,
       run: (x) => collect(x),
     },
     {
@@ -145,7 +160,7 @@ export function usePixivViewerActions({
       label: t("browse.collectAgain"),
       icon: menuIcon(RotateCw),
       when: (x) => x.collectable && (x.multi ? x.thisPage : x.state.allCollected),
-      disabled: isBusy,
+      disabled: collectLocked,
       run: (x) => collect(x, { pages: onlyPage(x), again: true }),
     },
     {
@@ -153,7 +168,7 @@ export function usePixivViewerActions({
       label: t("browse.collectElsewhere"),
       icon: menuIcon(FolderInput),
       when: (x) => x.collectable,
-      disabled: isBusy,
+      disabled: collectLocked,
       run: (x) => collect(x, { pages: onlyPage(x), choose: true }),
     },
     {
@@ -194,7 +209,7 @@ export function usePixivViewerActions({
       label: t("browse.favoriteAndCollect"),
       tone: "primary",
       icon: dockIcon(Heart),
-      disabled: busy || bookmarking,
+      disabled: busy || bookmarking || collectDisabled,
     });
   else if (heart === "bookmark")
     slots.push({
@@ -202,7 +217,7 @@ export function usePixivViewerActions({
       label: t("browse.bookmark"),
       tone: "primary",
       icon: dockIcon(Heart),
-      disabled: bookmarking,
+      disabled: bookmarking || collectDisabled,
     });
   else if (feedback && state.bookmarked)
     slots.push({
@@ -219,7 +234,8 @@ export function usePixivViewerActions({
         id: "collected",
         label: multi ? t("browse.pageCollected") : t("browse.collectedInLibrary"),
         icon: <span className={`pw-viewer-check${popClass("check")}`}>{dockIcon(Check)}</span>,
-        disabled: busy,
+        // 有“在图库里查看”时登录过期仍要能点开小菜单，只在收图两项上禁用。
+        disabled: busy || (collectDisabled && viewInLibrary === null),
         menu: collectedMenu,
         menuWidth: 200,
       });
@@ -229,7 +245,7 @@ export function usePixivViewerActions({
         label: t("browse.collectPage"),
         tone: primaryTaken ? undefined : "primary",
         icon: dockIcon(ArrowDownToLine),
-        disabled: busy,
+        disabled: busy || collectDisabled,
       });
     else if (!primaryTaken)
       slots.push({
@@ -237,7 +253,7 @@ export function usePixivViewerActions({
         label: t("browse.collect"),
         tone: "primary",
         icon: dockIcon(ArrowDownToLine),
-        disabled: busy,
+        disabled: busy || collectDisabled,
       });
   }
   const openItem: DockItem = { id: "openOnPixiv", label: t("browse.openOnPixiv"), icon: dockIcon(ExternalLink) };
