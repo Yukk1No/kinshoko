@@ -211,25 +211,3 @@ describe("包住画面的平整底色", () => {
     expect(colors.map((c) => c.share)).toEqual([0.5, 0.5]);
   });
 });
-
-it("临时：在 CI 上量最坏情形的耗时，下一次推送删掉", () => {
-  const data = new Uint8ClampedArray(96 * 96 * 4).fill(255);
-  const lively: Rgb[] = [];
-  for (let r = 0; r < 16; r++)
-    for (let g = 0; g < 16; g++)
-      for (let b = 0; b < 16; b++)
-        if (Math.max(r, g, b) - Math.min(r, g, b) >= 7) lively.push([r * 16 + 8, g * 16 + 8, b * 16 + 8]);
-  const grays: Rgb[] = [[40, 40, 40], [100, 100, 100], [160, 160, 160], [210, 210, 210]];
-  let n = 0;
-  for (let y = 1; y < 95; y++)
-    for (let x = 1; x < 95; x++) {
-      data.set(n < lively.length ? lively[n] : grays[n % 4], (y * 96 + x) * 4);
-      n++;
-    }
-  const times = Array.from({ length: 21 }, () => {
-    const start = performance.now();
-    paletteOf(data, 96);
-    return performance.now() - start;
-  }).sort((a, b) => a - b);
-  expect(`${lively.length} 色，中位 ${times[10].toFixed(1)} ms，最慢 ${times[20].toFixed(1)} ms`).toBe("");
-});

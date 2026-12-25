@@ -19,6 +19,8 @@ const NEARLY_SOLID = 0.05;
 const ACCENT = 0.4;
 /** 差到这么多的鲜艳颜色算同一种点缀色的深浅。 */
 const ACCENT_REACH = 72;
+/** 只在像素最多的这么多种里挑点缀色：满图杂色时有几千种，全试要近百毫秒。 */
+const ACCENT_CANDIDATES = 200;
 
 const hex = (rgb: number[]) => `#${rgb.map((v) => Math.round(v).toString(16).padStart(2, "0")).join("")}`;
 const distance = (a: number[], b: number[]) => Math.sqrt((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2);
@@ -75,15 +77,18 @@ function backdropOf(pixels: Uint8ClampedArray, width: number): Backdrop | null {
   const row = (y: number) => Array.from({ length: width }, (_, x) => y * width + x);
   const column = (x: number) => Array.from({ length: height }, (_, y) => y * width + x);
   const sides = [row(0), row(height - 1), column(0), column(width - 1)];
-  const [fullest] = cellsOf(pixels, sides.flat()).sort((a, b) => b.count - a.count);
-  if (!fullest) return null;
-  const [r, g, b] = fullest.rgb;
-  const within = (index: number, reach: number) => {
+  const within = (index: number, rgb: number[], reach: number) => {
     const i = index * 4;
-    const off = (pixels[i] - r) ** 2 + (pixels[i + 1] - g) ** 2 + (pixels[i + 2] - b) ** 2;
+    const off = (pixels[i] - rgb[0]) ** 2 + (pixels[i + 1] - rgb[1]) ** 2 + (pixels[i + 2] - rgb[2]) ** 2;
     return pixels[i + 3] >= 128 && off <= reach ** 2;
   };
-  if (sides.filter((side) => side.filter((i) => within(i, FLAT)).length > side.length / 2).length < 3) return null;
+  const surrounds = (rgb: number[]) =>
+    sides.filter((side) => side.filter((i) => within(i, rgb, FLAT)).length > side.length / 2).length >= 3;
+  // 边上最多的不一定是底色：地面铺满下边时，地面更多。
+  const rgb = cellsOf(pixels, sides.flat())
+    .sort((a, b) => b.count - a.count)
+    .find((cell) => surrounds(cell.rgb))?.rgb;
+  if (!rgb) return null;
 
   const seen = new Uint8Array(size);
   const inside = new Uint8Array(size);
@@ -94,11 +99,11 @@ function backdropOf(pixels: Uint8ClampedArray, width: number): Backdrop | null {
   };
   let count = 0;
   const outline: number[] = [];
-  const waiting = sides.flat().filter((i) => within(i, FLAT));
+  const waiting = sides.flat().filter((i) => within(i, rgb, FLAT));
   for (let index = waiting.pop(); index !== undefined; index = waiting.pop()) {
     if (seen[index]) continue;
     seen[index] = 1;
-    if (!within(index, FLAT)) {
+    if (!within(index, rgb, FLAT)) {
       outline.push(index);
       continue;
     }
@@ -108,8 +113,8 @@ function backdropOf(pixels: Uint8ClampedArray, width: number): Backdrop | null {
   }
   // 边界多半是慢慢变过去的，就是渐变或光晕，切在哪里都不对。只有一圈浅边、再往里就变了的，是抗锯齿。
   const fades = (index: number) =>
-    within(index, FLAT * 2) && around(index).some((next) => !seen[next] && within(next, FLAT * 3));
-  return outline.filter(fades).length > outline.length / 2 ? null : { rgb: fullest.rgb, inside, count };
+    within(index, rgb, FLAT * 2) && around(index).some((next) => !seen[next] && within(next, rgb, FLAT * 3));
+  return outline.filter(fades).length > outline.length / 2 ? null : { rgb, inside, count };
 }
 
 /**
@@ -130,7 +135,9 @@ function withAccent(picked: number[][], cells: Cell[], limit: number, ground: nu
     return count;
   };
   const enough = sum(cells.map(({ count }) => count)) * LEAST;
-  const [accent] = lively
+  const [accent] = [...lively]
+    .sort((a, b) => b.count - a.count)
+    .slice(0, ACCENT_CANDIDATES)
     .map((cell) => ({ ...cell, reach: reach(cell) }))
     .filter((cell) => cell.reach >= enough)
     .sort((a, b) => b.reach * vivid(b.rgb) - a.reach * vivid(a.rgb) || b.count - a.count);
