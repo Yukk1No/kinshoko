@@ -178,7 +178,7 @@ export function WorkDetails({
                   <Tip label={t("browse.unbookmark")}>
                     <button
                       type="button"
-                      className="k-btn is-quiet insp-like"
+                      className="k-btn is-quiet insp-like pw-insp-quiet"
                       data-kubai-trigger
                       aria-pressed="true"
                       aria-busy={bookmarking}

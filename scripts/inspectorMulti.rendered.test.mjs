@@ -311,11 +311,11 @@ async function probe() {
     switched.push({ name, now: await rounded(switching), fresh: await rounded(fresh) });
   }
 
-  // 同一件作品收好、收藏好之后，内容变矮，间距要重新量。
+  // 同一件作品收图/收藏状态变化增减事实托盘后，内容变矮或变高，间距要重新量。
   const changing = document.querySelector("[data-changing]");
-  const room = panels["pixiv-held"].need.roomy + 10;
+  const room = panels["pixiv-liked"].need.roomy + 10;
   const changed = [];
-  for (const name of ["pixiv-busy", "pixiv-held", "pixiv-busy", "pixiv-held"]) {
+  for (const name of ["pixiv-partial", "pixiv-liked", "pixiv-partial", "pixiv-liked"]) {
     window.showWork(name);
     await frames(4);
     const { gap, scrolled, bar } = await atHeight(changing, room);

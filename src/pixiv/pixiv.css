@@ -405,7 +405,7 @@
 .pw-insp-singles > .k-icon-btn {
   position: relative;
 }
-.pw-insp-actions > .k-btn.is-quiet:first-child {
+.pw-insp-actions > .pw-insp-quiet:first-child {
   margin-left: -8px;
 }
 /* 带文字的已收藏安静按钮：心形图标用强调色，文字保持高对比度墨色，克制耐看。 */
