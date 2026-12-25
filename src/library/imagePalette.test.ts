@@ -35,6 +35,12 @@ const GIRL: Block[] = [
   [16, 47, 28, 13, [134, 151, 180]],
   [28, 24, 4, 14, TIE],
 ];
+/** 白发、白衣，身子是一大片深色。 */
+const DARK: Block[] = [
+  [15, 5, 30, 55, INK],
+  [16, 6, 28, 8, [214, 218, 229]],
+  [16, 16, 28, 6, WHITE],
+];
 
 const hexes = (colors: PaletteColor[]) => colors.map(({ hex }) => hex);
 const shareOf = (colors: PaletteColor[], hex: string) => colors.find((color) => color.hex === hex)?.share ?? 0;
@@ -83,6 +89,61 @@ describe("包住画面的平整底色", () => {
     );
     expect(hexes(colors)).toEqual(expect.arrayContaining(["#ffffff", "#2b8fd6"]));
     expect(whole(colors)).toBeCloseTo(1);
+  });
+
+  // 1.5% 的分母是底色以外的像素加上补回的底色，不是全图：白发白衣这张约 1700，深色主体那张 2740，全图是 3600。
+  it.each([
+    ["白发白衣", GIRL.slice(0, -1), 24, 6, false],
+    ["白发白衣", GIRL.slice(0, -1), 24, 7, true],
+    ["白发白衣", GIRL.slice(0, -1), 24, 12, true],
+    ["白发白衣", GIRL.slice(0, -1), 24, 14, true],
+    ["深色主体", DARK, 30, 10, false],
+    ["深色主体", DARK, 30, 11, true],
+    ["深色主体", DARK, 30, 14, true],
+  ] satisfies [string, Block[], number, number, boolean][])("%s上的蓝领带", (_, subject, top, height, listed) => {
+    const colors = paletteOf(picture(WHITE, ...subject, [28, top, 4, height, TIE]), SIDE);
+    expect(hexes(colors).includes("#2b8fd6")).toBe(listed);
+  });
+
+  it("领带分三种深浅、合起来只占全图 1.2% 时也列得出", () => {
+    const colors = paletteOf(
+      picture(
+        WHITE,
+        ...GIRL.slice(0, -1),
+        [27, 24, 7, 2, [53, 165, 218]],
+        [27, 26, 7, 2, [39, 104, 182]],
+        [27, 28, 7, 2, [31, 70, 150]],
+      ),
+      SIDE,
+    );
+    expect(shareOf(colors, "#2768b6")).toBeGreaterThan(0.02);
+    expect(hexes(colors)).toContain("#ffffff");
+  });
+
+  it("零散的杂色和几粒蓝点不算点缀色", () => {
+    const withSpecks = (...bits: Block[]) =>
+      hexes(paletteOf(picture(WHITE, ...GIRL.slice(0, -1), ...bits), SIDE)).sort();
+    const hues: Rgb[] = [
+      [1, 0, 0],
+      [1, 0.5, 0],
+      [1, 1, 0],
+      [0.5, 1, 0],
+      [0, 1, 0],
+      [0, 1, 0.5],
+      [0, 1, 1],
+      [0, 0.5, 1],
+      [0, 0, 1],
+      [0.5, 0, 1],
+      [1, 0, 1],
+      [1, 0, 0.5],
+    ];
+    const at = (i: number): [number, number] => [17 + (i % 6) * 4, 7 + Math.floor(i / 6) * 8];
+    const specks = [255, 190, 130].flatMap((light, k) =>
+      hues.map(([r, g, b], i): Block => [...at(k * 12 + i), 1, 1, [r * light, g * light, b * light]]),
+    );
+    const dots = Array.from({ length: 12 }, (_, i): Block => [...at(i * 3), 1, 1, TIE]);
+    expect(withSpecks(...specks)).toEqual(withSpecks());
+    expect(withSpecks(...dots)).toEqual(withSpecks());
   });
 
   it("给点缀色腾位置时，不换掉画里的大块颜色", () => {
