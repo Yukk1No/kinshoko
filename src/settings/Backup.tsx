@@ -57,6 +57,11 @@ type PreviewResult = {
   target: string | null;
 };
 
+type ErrorNotice = {
+  source: "libraries" | "other";
+  text: string;
+};
+
 /**
  * 设置 › 备份 › 自动备份（ADR 0019）：没选备份位置时只有一行“开启”；开启后是备份位置、范围（全部或按库缩小，
  * 执行前列出带上的参考组、没覆盖的内容与容量）、上次结果、马上备份，以及从备份位置里的日期恢复。
@@ -64,9 +69,10 @@ type PreviewResult = {
 export function BackupSettings() {
   const { t } = useTranslation("backup");
   const [status, setStatus] = useBackupStatus();
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorNotice | null>(null);
   const [pendingSelection, setPendingSelection] = useState<ScopeSelection | null>(null);
-  const fail = useCallback((e: unknown) => setError(errorText(e)), []);
+  const fail = useCallback((e: unknown) => setError({ source: "other", text: errorText(e) }), []);
+  const reportLibrariesError = useCallback((e: unknown) => setError({ source: "libraries", text: errorText(e) }), []);
   const nextSelection = useRef<ScopeSelection | null>(null);
   const selectionSave = useRef<Promise<boolean> | null>(null);
 
@@ -75,18 +81,10 @@ export function BackupSettings() {
   const registrations = useRegisteredLibraries(status === null || target !== null);
   const libraries = registrations.value ?? [];
   const librariesReady = registrations.value !== null && registrations.error === null;
-  const libraryError = useRef<string | null>(null);
-  const reportLibrariesError = useCallback((e: unknown) => {
-    const text = errorText(e);
-    libraryError.current = text;
-    setError(text);
-  }, []);
   useMirrorErrorReport(target !== null ? registrations.error : null, reportLibrariesError);
   useEffect(() => {
-    if ((target !== null && registrations.error !== null) || libraryError.current === null) return;
-    const text = libraryError.current;
-    libraryError.current = null;
-    setError((current) => (current === text ? null : current));
+    if (target !== null && registrations.error !== null) return;
+    setError((current) => (current?.source === "libraries" ? null : current));
   }, [target, registrations.error]);
   const history = useSnapshotRestore({ target }, fail);
   const isRunning = status?.running != null;
@@ -151,7 +149,7 @@ export function BackupSettings() {
   };
   const errorView = error !== null && (
     <p className="k-error-text is-boxed" role="alert">
-      {error}
+      {error.text}
     </p>
   );
   if (plan.target === null)

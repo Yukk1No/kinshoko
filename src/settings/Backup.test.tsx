@@ -448,6 +448,56 @@ describe("设置：备份", () => {
     expect(screen.queryByRole("alert")).toBeNull();
     expect(fake.calls("set_backup_selection")).toEqual([]);
   });
+
+  it("名单恢复时不误清文案相同的后续操作错误，仅清除名单自身错误", async () => {
+    const librariesFailure = new Error("registry failed");
+    const backupFailure = new Error("backup failed");
+    const expectedText = errorText(backupFailure);
+    expect(errorText(librariesFailure)).toBe(expectedText);
+
+    const fake = backend({
+      backup_status: withTarget,
+      backup_preview: narrowed,
+      registered_libraries: () => Promise.reject(librariesFailure),
+      start_backup: () => Promise.reject(backupFailure),
+    });
+    render(<BackupSettings />);
+
+    expect(await screen.findByText(expectedText)).toBeTruthy();
+
+    // 随后启动备份失败且产出相同的 errorText() 文案。
+    fireEvent.click(screen.getByRole("button", { name: "备份" }));
+    await waitFor(() => expect(fake.calls("start_backup")).toHaveLength(1));
+    expect(screen.getByRole("alert").textContent).toBe(expectedText);
+
+    // 名单镜像恢复成功：当前错误属于后续备份操作，不能被误清。
+    fake.on("registered_libraries", [
+      { library: { id: "A", name: "主库", root: "D:\\主库" }, unavailable: null },
+      { library: { id: "B", name: "旧库", root: "D:\\旧库" }, unavailable: null },
+    ]);
+    await act(async () => {
+      invalidateRegisteredLibraries();
+    });
+    await waitFor(() => expect(fake.calls("registered_libraries")).toHaveLength(2));
+    expect(screen.getByRole("alert").textContent).toBe(expectedText);
+
+    // 若随后当前错误确属名单读取，则名单恢复时正常清除。
+    fake.on("registered_libraries", () => Promise.reject(new Error("registry failed again")));
+    await act(async () => {
+      invalidateRegisteredLibraries();
+    });
+    await waitFor(() => expect(fake.calls("registered_libraries")).toHaveLength(3));
+    expect(screen.getByRole("alert").textContent).toBe(expectedText);
+
+    fake.on("registered_libraries", [
+      { library: { id: "A", name: "主库", root: "D:\\主库" }, unavailable: null },
+      { library: { id: "B", name: "旧库", root: "D:\\旧库" }, unavailable: null },
+    ]);
+    await act(async () => {
+      invalidateRegisteredLibraries();
+    });
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  });
 });
 
 describe("图库所在的硬盘没插时", () => {
