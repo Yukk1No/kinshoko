@@ -7,7 +7,7 @@ import { escapeKey } from "../keymap/escape";
 import { isComposingKey } from "../ui/composing";
 import { Combobox } from "../ui/Combobox";
 import { Select, type SelectOption } from "../ui/Select";
-import { tagOption } from "../search/tagOptions";
+import { searchTagOptions } from "../search/tagOptions";
 import type { TagLabel } from "../bindings/TagLabel";
 import type { TagNamespace } from "../bindings/TagNamespace";
 import { LIMIT, useCandidateState, type Lens } from "../search/useCandidates";
@@ -88,7 +88,7 @@ export function PickTag({
         autoFocus
         value={text}
         onValueChange={setText}
-        options={found.map((c) => tagOption(c, text))}
+        options={searchTagOptions(found, text)}
         empty={ready ? t("none") : undefined}
         onSelect={(option) => onPick(option.tag)}
         onKeyDown={(e) => escape(e, onCancel)}
