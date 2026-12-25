@@ -126,7 +126,13 @@ export function WorkDetails({
                 />
               )}
               {canCollect && (
-                <CollectIconButton label={collectLabel} tip={collectTip} busy={busy} onCollect={collectLocal} />
+                <CollectIconButton
+                  label={collectLabel}
+                  tip={collectTip}
+                  busy={busy}
+                  pending={busy && !bookmarking}
+                  onCollect={collectLocal}
+                />
               )}
             </div>
           )}
@@ -249,11 +255,14 @@ function CollectIconButton({
   label,
   tip,
   busy,
+  pending,
   onCollect,
 }: {
   label: string;
   tip: string;
   busy: boolean;
+  /** 正在收图。只写 pixiv 收藏时作品也算 `busy`，这时不转圈，免得看成顺带收了图。 */
+  pending: boolean;
   onCollect: (event: { currentTarget: Element }) => void;
 }) {
   return (
@@ -263,13 +272,13 @@ function CollectIconButton({
         className="k-icon-btn"
         data-kubai-trigger
         aria-label={label}
-        aria-busy={busy}
+        aria-busy={pending}
         disabled={busy}
         onClick={(event) => {
           if (event.detail < 2) onCollect(event);
         }}
       >
-        {busy ? <Writing /> : <ArrowDownToLine size={16} strokeWidth={1.75} trigger="parent" />}
+        {pending ? <Writing /> : <ArrowDownToLine size={16} strokeWidth={1.75} trigger="parent" />}
       </button>
     </Tip>
   );
@@ -414,6 +423,7 @@ export function PageDetails({
   const state = workState(work, receipt, feedback?.bookmarked(work) ?? work.bookmarked);
   const busy = collecting.busy.has(work.id);
   const bookmarking = feedback?.bookmarkPending(work.id) ?? false;
+  const collectingPages = busy && !bookmarking;
   const unreadable = collecting.lookup.unreadable.has(work.id);
   const single = pages.length === 1;
   const page = pages[0];
@@ -482,13 +492,13 @@ export function PageDetails({
                 type="button"
                 className="k-btn is-quiet pw-insp-quiet"
                 data-kubai-trigger
-                aria-busy={busy}
+                aria-busy={collectingPages}
                 disabled={busy}
                 onClick={(e) => {
                   if (e.detail < 2) collecting.collect(work, { pages, from: from(e) });
                 }}
               >
-                {busy ? <Writing /> : <ArrowDownToLine size={14} strokeWidth={1.75} trigger="parent" />}
+                {collectingPages ? <Writing /> : <ArrowDownToLine size={14} strokeWidth={1.75} trigger="parent" />}
                 <span className="k-label">{single ? t("browse.collectPage") : t("browse.collect")}</span>
               </button>
             </Tip>
