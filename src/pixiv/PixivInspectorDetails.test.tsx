@@ -176,7 +176,10 @@ describe("订阅作品的详情：和主图库单图同一套排版", () => {
   });
 
   it("读不到预览图时没有色卡，其余照常", async () => {
-    const { panel } = show((c) => <WorkDetails work={work("7", { id: "7" })} collecting={c} />);
+    // 色卡按地址记住，这里换一个没读过的地址。
+    const [page] = work("7").pages;
+    const unread = { ...page!, preview: "https://i.pximg.net/c/540x540_70/img-master/unread_p0.jpg" };
+    const { panel } = show((c) => <WorkDetails work={work("7", { id: "7", pages: [unread] })} collecting={c} />);
     await images.fail(0);
     expect(panel.querySelector(".insp-stroke")).toBeNull();
     expect(panel.querySelector(".insp-dims")?.textContent).toBe("1000 × 1400");
@@ -345,7 +348,7 @@ describe("订阅作品的详情：和主图库单图同一套排版", () => {
     const { panel } = show((c) => <PageDetails work={paged(3)} pages={[0, 2]} collecting={c} />);
     const name = panel.querySelector<HTMLElement>(".insp-name")!;
     expect(name.querySelectorAll(".insp-many .insp-strip img")).toHaveLength(2);
-    expect(within(name).getByRole("heading", { name: "已选 2 页" }).classList.contains("k-title")).toBe(true);
+    expect(within(name).getByRole("heading", { name: "已选 2 页" }).classList.contains("insp-headline")).toBe(true);
     expect(within(name).getByText("作品7")).toBeTruthy();
     expect(panel.querySelector(".insp-look, .insp-file-info")).toBeNull();
     expect(images.asked).toHaveLength(0);

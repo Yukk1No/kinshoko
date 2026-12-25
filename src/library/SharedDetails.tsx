@@ -23,7 +23,7 @@ export function ManyTitle({ title, note, children }: { title: string; note?: str
   return (
     <div className="insp-many">
       {children}
-      <h2 className="k-title">{title}</h2>
+      <h2 className="insp-headline">{title}</h2>
       {note && <p className="k-description is-body">{note}</p>}
     </div>
   );

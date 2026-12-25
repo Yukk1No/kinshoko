@@ -144,7 +144,12 @@
   display: grid;
   gap: 4px;
 }
-.insp-file-name {
+.insp-file-name,
+.insp-headline {
+  margin: 0;
+  font-weight: 600;
+  font-size: 15px;
+  line-height: 1.4;
   overflow-wrap: anywhere;
 }
 .insp-file-meta {

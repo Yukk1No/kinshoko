@@ -173,9 +173,7 @@ function Actions({
       {jump("work", t("links.work"), () => void openWork(), t("links.workTip"))}
       {enabled && jump("artist", t("artistJump.label"), () => void openArtist(), t("artistJump.tip"))}
       <span className="insp-source-acts">
-        {enabled && (
-          <BookmarkHeart on={liked} label={like} aria-busy={busy === "heart" || writing} onClick={heart} />
-        )}
+        {enabled && <BookmarkHeart on={liked} label={like} aria-busy={busy === "heart" || writing} onClick={heart} />}
         <OutsideLink url={url} />
       </span>
       {problem && (

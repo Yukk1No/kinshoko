@@ -481,7 +481,6 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
 
   it("draws names, headings and tags consistently by role across library and pixiv", () => {
     const single = results["320-light-zh"]["single-long"];
-    const plain = results["320-light-zh"]["single-plain"];
     const many = results["320-light-zh"]["many-short"];
     const all = results["320-light-zh"]["all-short"];
     // 主图库夹具必须真实带卡片动作与加载完成的一笔色卡。
@@ -500,17 +499,18 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
       lineHeight: box.lineHeight,
       color: box.color,
     });
-    // 单对象主标题角色：图库作者 = 图库无作者文件名 = 订阅作品的画师（统一 16/24/600）；作品名同图库的角色、作品一行。
+    // 订阅作品的画师同图库的作者，作品名同图库的角色、作品一行。
     const singleTitle = typeOf(single.title.name);
-    expect(typeOf(plain.heading)).toEqual(singleTitle);
     for (const name of ["pixiv-one", "pixiv-short", "pixiv-name", "pixiv-page"]) {
       expect(typeOf(results["320-light-zh"][name].title.name), name).toEqual(singleTitle);
       expect(typeOf(results["320-light-zh"][name].heading), name).toEqual(typeOf(single.primary.name));
     }
-    // 多选与批量标题角色：图库多选 = 图库全选 = 订阅多选 = 订阅托盘多页（统一 16/24/600）。
+    // 写数目的标题：图库多选 = 图库全选 = 订阅多选 = 订阅托盘多页。
     const batchTitle = typeOf(many.heading);
-    expect(batchTitle).toEqual(singleTitle);
     expect(typeOf(all.heading)).toEqual(batchTitle);
+    // 图库自己的文件名与多选标题不跟着订阅页改：15 px、600，行高 1.4。
+    expect(batchTitle).toMatchObject({ fontSize: "15px", fontWeight: "600", lineHeight: "21px" });
+    expect(typeOf(results["320-light-zh"]["single-plain"].heading)).toEqual(batchTitle);
     for (const name of ["pixiv-many", "pixiv-pages"]) {
       expect(typeOf(results["320-light-zh"][name].heading), name).toEqual(batchTitle);
     }

@@ -26,7 +26,7 @@ export function InspectorDetails({
   );
 }
 
-/** 最上面的名字一栏：单图是作者或文件名，图集是共同的作者，选中几张时是张数，订阅作品是作品名与画师。`actions` 排在行尾。 */
+/** 最上面的名字一栏：单图是作者或文件名，图集是共同的作者，选中几张时是张数，订阅作品是画师与作品名。`actions` 排在行尾。 */
 export function InspectorName({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
   return (
     <header className="insp-name">
@@ -51,8 +51,8 @@ export function InspectorTags({ busy = false, children }: { busy?: boolean; chil
 }
 
 /**
- * 共用的浅暖沙事实托盘：图库单图（来源、位置、分级）、图库多选（文件夹、分级）与订阅作品的纯事实状态共用。
- * 统一 --paper-1 底色、10/12 px 内边距、20 px 行高、无描边无投影；只放客观事实信息，不把操作按钮强塞进表格行。
+ * 浅暖沙事实托盘：图库单图与订阅作品（来源、位置、分级）、图库多选（文件夹、分级）与订阅多选（位置、分级）共用。
+ * 与一行内容直接相关的动作是行尾的 24 px 图标（`.insp-source-acts`），例如来源行尾的 pixiv 收藏与浏览器。
  */
 export function InspectorTray({ children }: { children: ReactNode }) {
   return <dl className="insp-facts is-tray">{children}</dl>;
