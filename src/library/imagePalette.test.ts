@@ -139,6 +139,31 @@ describe("包住画面的平整底色", () => {
     expect(shareOf(colors, "#2a2c3a")).toBeCloseTo(0.5);
   });
 
+  it("几种深浅凑成一种点缀色时，挑够得着它们的那种", () => {
+    const colors = paletteOf(
+      picture(
+        WHITE,
+        [15, 5, 30, 16, [185, 185, 185]],
+        [15, 21, 30, 14, [120, 120, 120]],
+        [15, 35, 30, 13, [70, 76, 84]],
+        [15, 48, 30, 12, [20, 22, 30]],
+        [28, 6, 7, 2, [0, 32, 160]],
+        [28, 9, 4, 4, [16, 48, 176]],
+        [28, 14, 5, 3, [0, 0, 112]],
+      ),
+      SIDE,
+    );
+    expect(hexes(colors)).toContain("#0020a0");
+  });
+
+  it("边上最多的颜色不是底色时，仍找得到底色", () => {
+    const colors = paletteOf(
+      picture(WHITE, [15, 0, 29, 10, INK], [0, 31, 20, 29, INK], [40, 31, 20, 29, INK], [0, 59, 60, 1, INK]),
+      SIDE,
+    );
+    expect(colors.map((c) => c.share)).toEqual([0.5, 0.5]);
+  });
+
   it("画里的颜色全都鲜艳时，底色也还在", () => {
     const stripes: Rgb[] = [
       [220, 30, 40],
@@ -185,4 +210,26 @@ describe("包住画面的平整底色", () => {
     const colors = paletteOf(picture([120, 180, 230], [0, 30, 60, 30, [70, 110, 60]]), SIDE);
     expect(colors.map((c) => c.share)).toEqual([0.5, 0.5]);
   });
+});
+
+it("临时：在 CI 上量最坏情形的耗时，下一次推送删掉", () => {
+  const data = new Uint8ClampedArray(96 * 96 * 4).fill(255);
+  const lively: Rgb[] = [];
+  for (let r = 0; r < 16; r++)
+    for (let g = 0; g < 16; g++)
+      for (let b = 0; b < 16; b++)
+        if (Math.max(r, g, b) - Math.min(r, g, b) >= 7) lively.push([r * 16 + 8, g * 16 + 8, b * 16 + 8]);
+  const grays: Rgb[] = [[40, 40, 40], [100, 100, 100], [160, 160, 160], [210, 210, 210]];
+  let n = 0;
+  for (let y = 1; y < 95; y++)
+    for (let x = 1; x < 95; x++) {
+      data.set(n < lively.length ? lively[n] : grays[n % 4], (y * 96 + x) * 4);
+      n++;
+    }
+  const times = Array.from({ length: 21 }, () => {
+    const start = performance.now();
+    paletteOf(data, 96);
+    return performance.now() - start;
+  }).sort((a, b) => a - b);
+  expect(`${lively.length} 色，中位 ${times[10].toFixed(1)} ms，最慢 ${times[20].toFixed(1)} ms`).toBe("");
 });

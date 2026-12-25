@@ -87,28 +87,29 @@ function backdropOf(pixels: Uint8ClampedArray, width: number): Backdrop | null {
 
   const seen = new Uint8Array(size);
   const inside = new Uint8Array(size);
+  const around = (index: number) => {
+    const x = index % width;
+    const beside = [index - width, index + width, x > 0 ? index - 1 : -1, x < width - 1 ? index + 1 : -1];
+    return beside.filter((next) => next >= 0 && next < size);
+  };
   let count = 0;
-  let outline = 0;
-  let soft = 0;
+  const outline: number[] = [];
   const waiting = sides.flat().filter((i) => within(i, FLAT));
   for (let index = waiting.pop(); index !== undefined; index = waiting.pop()) {
     if (seen[index]) continue;
     seen[index] = 1;
     if (!within(index, FLAT)) {
-      outline++;
-      if (within(index, FLAT * 2)) soft++;
+      outline.push(index);
       continue;
     }
     inside[index] = 1;
     count++;
-    const x = index % width;
-    if (x > 0) waiting.push(index - 1);
-    if (x < width - 1) waiting.push(index + 1);
-    if (index >= width) waiting.push(index - width);
-    if (index < size - width) waiting.push(index + width);
+    waiting.push(...around(index));
   }
-  // 边界多半是慢慢变过去的，就是渐变或光晕，切在哪里都不对。
-  return soft > outline / 2 ? null : { rgb: fullest.rgb, inside, count };
+  // 边界多半是慢慢变过去的，就是渐变或光晕，切在哪里都不对。只有一圈浅边、再往里就变了的，是抗锯齿。
+  const fades = (index: number) =>
+    within(index, FLAT * 2) && around(index).some((next) => !seen[next] && within(next, FLAT * 3));
+  return outline.filter(fades).length > outline.length / 2 ? null : { rgb: fullest.rgb, inside, count };
 }
 
 /**
@@ -122,13 +123,6 @@ function withAccent(picked: number[][], cells: Cell[], limit: number, ground: nu
     .filter(({ rgb }) => vivid(rgb) >= ACCENT)
     .map((cell) => ({ ...cell, gap: distance(picked[nearest(picked, cell.rgb)], cell.rgb) }))
     .filter(({ gap }) => gap >= APART);
-  // 相近的只留最多的那种当候选：颜色再杂也不过几百个，不用两两去比。
-  const candidates = new Map<number, Cell>();
-  for (const cell of lively) {
-    const [r, g, b] = cell.rgb;
-    const key = ((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5);
-    if (cell.count > (candidates.get(key)?.count ?? 0)) candidates.set(key, cell);
-  }
   // 只数最后会算到它名下的：离挑好的某种颜色更近的，换进来也归不了它。
   const reach = (from: Cell) => {
     let count = 0;
@@ -136,22 +130,23 @@ function withAccent(picked: number[][], cells: Cell[], limit: number, ground: nu
     return count;
   };
   const enough = sum(cells.map(({ count }) => count)) * LEAST;
-  const [accent] = [...candidates.values()]
+  const [accent] = lively
     .map((cell) => ({ ...cell, reach: reach(cell) }))
     .filter((cell) => cell.reach >= enough)
     .sort((a, b) => b.reach * vivid(b.rgb) - a.reach * vivid(a.rgb) || b.count - a.count);
   if (!accent) return picked;
   if (picked.length < limit) return [...picked, accent.rgb];
   const counts = divide(picked, cells);
-  const [spare] = picked
-    .map((rgb, i) => {
-      const [closest, next = 1] = picked
-        .filter((other) => other !== rgb)
-        .map((other) => distance(other, rgb))
+  // 底色不参加比较：和它接近的大块颜色不该因此被换掉。
+  const own = picked.map((rgb, i) => ({ rgb, count: counts[i] })).filter(({ rgb }) => !isGround(rgb));
+  const [spare] = own
+    .map(({ rgb, count }) => {
+      const [closest = Number.POSITIVE_INFINITY, next = 1] = own
+        .filter((other) => other.rgb !== rgb)
+        .map((other) => distance(other.rgb, rgb))
         .sort((a, b) => a - b);
-      return { rgb, closest, loss: counts[i] * next };
+      return { rgb, closest, loss: count * next };
     })
-    .filter(({ rgb }) => !isGround(rgb))
     .sort((a, b) => a.closest - b.closest || a.loss - b.loss);
   return spare ? picked.map((rgb) => (rgb === spare.rgb ? accent.rgb : rgb)) : picked;
 }
