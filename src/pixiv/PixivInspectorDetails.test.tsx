@@ -363,7 +363,7 @@ describe("订阅作品的详情：和主图库单图同一套排版", () => {
     expect(screen.getByRole("heading", { name: "已选 2 件" }).closest(".insp-many")).toBeTruthy();
     expect(panel.querySelectorAll(".insp-strip img")).toHaveLength(2);
     // 只显示、不读像素：跨域读不了时小图照样在。
-    for (const image of panel.querySelectorAll(".insp-strip img")) expect(image.hasAttribute("crossorigin")).toBe(false);
+    expect(panel.querySelector(".insp-strip img[crossorigin]")).toBeNull();
     expect(within(panel).getByRole("list", { name: "每件都有" }).textContent).toBe("オリジナル");
     expect(labels(panel)).toEqual(["位置", "分级"]);
     const place = row(panel, "位置")!;
