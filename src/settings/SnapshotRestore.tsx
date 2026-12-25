@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useIsPresent } from "motion/react";
 import { useTranslation } from "react-i18next";
 import type { RestoreReport } from "../bindings/RestoreReport";
@@ -39,23 +39,211 @@ export function onlySnapshot({ snapshots, unreadable }: SnapshotList): SnapshotS
 }
 
 /** 列日期和按日期恢复始终用同一处来源。 */
-type SnapshotSource = {
+export type SnapshotSource<K = string> = {
+  key: K;
   list: () => Promise<SnapshotList>;
   restore: (snapshotId: string, into: string) => Promise<RestoreReport>;
 };
 
-async function chooseFolder(): Promise<SnapshotSource | null> {
-  const path = await pickFolder();
-  if (!path) return null;
+export function folderSnapshotSource(path: string): SnapshotSource<string> {
   return {
+    key: path,
     list: () => backupSourceSnapshots(path),
     restore: (id, into) => restoreBackupSource(path, id, into),
   };
 }
 
-type RestoreView =
-  | { kind: "dates"; source: SnapshotSource; list: SnapshotList }
-  | { kind: "done"; report: RestoreReport };
+async function chooseFolder(): Promise<SnapshotSource<string> | null> {
+  const path = await pickFolder();
+  return path ? folderSnapshotSource(path) : null;
+}
+
+type RestoreView<K> =
+  | { kind: "dates"; source: SnapshotSource<K>; list: SnapshotList }
+  | { kind: "done"; source: SnapshotSource<K>; report: RestoreReport };
+
+type SessionActivity<K> = { kind: "opening"; key: K | null } | { kind: "picking"; key: K };
+
+export type SnapshotRestoreSessionOptions<K> = {
+  onError: (error: unknown) => void;
+  /** 外部上下文仍有效（例如备份位置未变、卡片未关闭）；返回 false 时静默丢弃。 */
+  isValid?: (source: SnapshotSource<K> | null) => boolean;
+  /** 日期列表为空时的处理；不传则保留空列表交由视图呈现。 */
+  onEmpty?: (source: SnapshotSource<K>) => void;
+  /** 恢复完成后的处理；不传则留在 `result`（`kind: "done"`）。 */
+  onRestored?: (report: RestoreReport, source: SnapshotSource<K>) => void;
+};
+
+/**
+ * 恢复源与日期绑定会话：同持有当前来源、日期列表、读写忙态与 `restore(id)`。
+ * 切换来源、关闭会话、外部失效、组件卸载或画师取消时静默失效，不弹窗也不报错。
+ */
+export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSessionOptions<K>) {
+  const optionsRef = useRef(options);
+  useLayoutEffect(() => {
+    optionsRef.current = options;
+  });
+
+  const [result, setResult] = useState<RestoreView<K> | null>(null);
+  const [activity, setActivity] = useState<SessionActivity<K> | null>(null);
+  const [sourceKey, setSourceKey] = useState<K | null>(null);
+  const [restoringKey, setRestoringKey] = useState<K | null>(null);
+
+  const request = useRef(0);
+  const resultRef = useRef<RestoreView<K> | null>(null);
+  const activityRef = useRef<SessionActivity<K> | null>(null);
+  const sourceKeyRef = useRef<K | null>(null);
+  const restoringKeyRef = useRef<K | null>(null);
+
+  const setResultSync = useCallback((next: RestoreView<K> | null) => {
+    resultRef.current = next;
+    setResult(next);
+  }, []);
+
+  const setActivitySync = useCallback((next: SessionActivity<K> | null) => {
+    activityRef.current = next;
+    setActivity(next);
+  }, []);
+
+  const setSourceKeySync = useCallback((next: K | null) => {
+    sourceKeyRef.current = next;
+    setSourceKey(next);
+  }, []);
+
+  const setRestoringKeySync = useCallback((next: K | null) => {
+    restoringKeyRef.current = next;
+    setRestoringKey(next);
+  }, []);
+
+  /** 作废当前会话（传 `key` 时仅当当前绑定的是该来源才作废），不影响已在后端执行的恢复锁。 */
+  const close = useCallback(
+    (key?: K) => {
+      if (key !== undefined && sourceKeyRef.current !== key) return;
+      request.current++;
+      setActivitySync(null);
+      setResultSync(null);
+      setSourceKeySync(null);
+    },
+    [setActivitySync, setResultSync, setSourceKeySync],
+  );
+
+  useLayoutEffect(
+    () => () => {
+      request.current++;
+    },
+    [],
+  );
+
+  // 从点击算起，包含选来源、列日期和选存放位置；外部镜像或列表变化会立刻让旧代次失效。
+  const begin = (initialSource: SnapshotSource<K> | null) => {
+    const id = ++request.current;
+    let bound = initialSource;
+    const bind = (source: SnapshotSource<K>) => {
+      bound = source;
+      if (id === request.current) setSourceKeySync(source.key);
+    };
+    const current = () => id === request.current && (optionsRef.current.isValid?.(bound) ?? true);
+    return { bind, current };
+  };
+
+  const runRestore = async (source: SnapshotSource<K>, snapshotId: string, token?: ReturnType<typeof begin>) => {
+    if (restoringKeyRef.current !== null) return;
+    const active = token ?? begin(source);
+    active.bind(source);
+    setActivitySync({ kind: "picking", key: source.key });
+    try {
+      const into = await pickFolder();
+      if (!active.current()) return;
+      if (!into) {
+        setActivitySync(null);
+        if (resultRef.current === null) setSourceKeySync(null);
+        return;
+      }
+      // 已交给后端的恢复仍可取消。换位置或关闭只丢弃它的回执，结束前不允许再发起恢复。
+      setActivitySync(null);
+      setRestoringKeySync(source.key);
+      const report = await source.restore(snapshotId, into).finally(() => setRestoringKeySync(null));
+      if (!active.current()) return;
+      if (optionsRef.current.onRestored) {
+        setResultSync(null);
+        setSourceKeySync(null);
+        optionsRef.current.onRestored(report, source);
+      } else {
+        setResultSync({ kind: "done", source, report });
+      }
+    } catch (error) {
+      if (!active.current()) return;
+      setActivitySync(null);
+      if (resultRef.current === null) setSourceKeySync(null);
+      // 画师自己取消的：写下的已撤回，不当失败报。
+      if (!isErrorCode(error, "restoreCancelled")) optionsRef.current.onError(error);
+    }
+  };
+
+  const open = async (input: SnapshotSource<K> | (() => Promise<SnapshotSource<K> | null>)) => {
+    if (restoringKeyRef.current !== null) return;
+    // 同一确定来源正在读日期或选位置时忽略连点；换另一个来源或动态选文件夹则作废旧请求。
+    if (typeof input !== "function" && activityRef.current !== null && activityRef.current.key === input.key) return;
+    const initial = typeof input === "function" ? null : input;
+    const active = begin(initial);
+    if (initial !== null) {
+      setSourceKeySync(initial.key);
+      setResultSync(null);
+    }
+    setActivitySync({ kind: "opening", key: initial ? initial.key : null });
+    try {
+      const source = typeof input === "function" ? await input() : input;
+      if (!active.current()) return;
+      if (!source) {
+        setActivitySync(null);
+        setSourceKeySync(resultRef.current ? resultRef.current.source.key : null);
+        return;
+      }
+      active.bind(source);
+      setResultSync(null);
+      setActivitySync({ kind: "opening", key: source.key });
+      const list = await source.list();
+      if (!active.current()) return;
+      const only = onlySnapshot(list);
+      if (only !== null) {
+        await runRestore(source, only.id, active);
+        return;
+      }
+      setActivitySync(null);
+      if (list.snapshots.length + list.unreadable.length === 0 && optionsRef.current.onEmpty) {
+        setSourceKeySync(null);
+        optionsRef.current.onEmpty(source);
+        return;
+      }
+      setResultSync({ kind: "dates", source, list });
+    } catch (error) {
+      if (!active.current()) return;
+      setActivitySync(null);
+      setSourceKeySync(resultRef.current ? resultRef.current.source.key : null);
+      optionsRef.current.onError(error);
+    }
+  };
+
+  const restore = async (snapshotId: string) => {
+    if (restoringKeyRef.current !== null) return;
+    const current = resultRef.current;
+    if (current?.kind !== "dates") return;
+    if (activityRef.current?.kind === "picking" && activityRef.current.key === current.source.key) return;
+    await runRestore(current.source, snapshotId);
+  };
+
+  return {
+    open,
+    restore,
+    close,
+    result,
+    listed: result?.kind === "dates" ? result : null,
+    sourceKey,
+    pendingKey: activity?.key ?? null,
+    restoringKey,
+    busy: restoringKey !== null,
+  };
+}
 
 /**
  * 从备份文件夹恢复：只有一个日期时直接选位置恢复，有几个时或有日期读不了时列出来让画师挑，恢复后显示核对结果。
@@ -70,61 +258,31 @@ export function useSnapshotRestore(
   view: ReactNode;
 } {
   const { t } = useTranslation("backup", { keyPrefix: "restore" });
-  const [result, setResult] = useState<RestoreView | null>(null);
-  const [busy, setBusy] = useState(false);
-  const request = useRef(0);
   const present = useIsPresent();
   const target = from === "folder" ? undefined : from.target;
+  const session = useSnapshotRestoreSession<string>({
+    onError,
+    isValid:
+      from === "folder"
+        ? undefined
+        : () => backupStatusMirror.snapshot(BACKUP_STATUS_KEY).value?.plan.target === from.target,
+  });
 
   // 设置切页时旧页还会留在退场动画里。退出或换位置即作废，换回原路径也不接着用。
   useLayoutEffect(() => {
     if (!present || target === null) return;
-    setResult(null);
+    session.close();
     return () => {
-      request.current++;
+      session.close();
     };
-  }, [present, target]);
+  }, [present, target, session.close]);
 
-  // 从点击算起，包含选来源和选存放位置。计划可能已推给镜像，界面还没来得及换页。
-  const begin = () => {
-    const id = ++request.current;
-    return () =>
-      id === request.current &&
-      (from === "folder" || backupStatusMirror.snapshot(BACKUP_STATUS_KEY).value?.plan.target === from.target);
-  };
+  const open = () =>
+    session.open(
+      from === "folder" ? chooseFolder : { key: from.target ?? "", list: backupSnapshots, restore: restoreBackup },
+    );
 
-  const restore = async (source: SnapshotSource, id: string) => {
-    const current = begin();
-    try {
-      const into = await pickFolder();
-      if (!into || !current()) return;
-      // 已交给后端的恢复仍可取消。换位置只丢弃它的回执，结束前不允许再发起恢复。
-      setBusy(true);
-      const report = await source.restore(id, into).finally(() => setBusy(false));
-      if (current()) setResult({ kind: "done", report });
-    } catch (e) {
-      // 画师自己取消的：写下的已撤回，不当失败报。
-      if (current() && !isErrorCode(e, "restoreCancelled")) onError(e);
-    }
-  };
-
-  const open = async () => {
-    const current = begin();
-    try {
-      const source = from === "folder" ? await chooseFolder() : { list: backupSnapshots, restore: restoreBackup };
-      if (!source || !current()) return;
-      setResult(null);
-      const list = await source.list();
-      if (!current()) return;
-      const only = onlySnapshot(list);
-      if (only !== null) await restore(source, only.id);
-      else setResult({ kind: "dates", source, list });
-    } catch (e) {
-      if (current()) onError(e);
-    }
-  };
-
-  const listed = result?.kind === "dates" ? result : null;
+  const { result, listed, busy } = session;
   const { snapshots, unreadable } = listed?.list ?? { snapshots: [], unreadable: [] };
   const dates = snapshots.length + unreadable.length;
   const shown = result !== null || busy;
@@ -141,7 +299,7 @@ export function useSnapshotRestore(
                 className="k-btn is-sm"
                 disabled={busy}
                 aria-label={t("snapshotLabel", { at: stampText(s.createdAt) })}
-                onClick={() => void restore(listed.source, s.id)}
+                onClick={() => void session.restore(s.id)}
               >
                 <span className="k-label">{stampText(s.createdAt)}</span>
               </button>
