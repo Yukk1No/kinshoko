@@ -14,19 +14,27 @@ import { appStyles, browserAvailable, LAUNCH_TIMEOUT } from "./layoutHarness.mjs
 const HARNESS = pathToFileURL(join(import.meta.dirname, "layoutHarness.mjs")).href;
 const CDP_RUNNER = `
 import { withCdp } from ${JSON.stringify(HARNESS)};
-const result = await withCdp(async (send) => {
-  await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+const results = await withCdp(async (send) => {
   await send("Page.enable");
-  await send("Page.navigate", { url: process.env.FIT_PAGE });
-  for (let i = 0; i < 200; i++) {
-    const { result } = await send("Runtime.evaluate", { returnByValue: true, expression: 'document.getElementById("geometry")?.textContent' });
-    if (result.value) return result.value;
-    await new Promise((done) => setTimeout(done, 100));
+  const out = {};
+  for (const scale of JSON.parse(process.env.FIT_SCALES)) {
+    await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: scale, mobile: false });
+    await send("Page.navigate", { url: process.env.FIT_PAGE + "?scale=" + scale });
+    const read = async (expression) => (await send("Runtime.evaluate", { returnByValue: true, expression })).result.value;
+    const ready = 'location.search === "?scale=' + scale + '" && document.getElementById("geometry")?.textContent';
+    for (let i = 0; i < 120 && !out[scale]; i++) {
+      await new Promise((done) => setTimeout(done, 100));
+      out[scale] = await read(ready);
+    }
+    if (!out[scale])
+      throw new Error("The details panel never reported its geometry: " + (await read(
+        "[location.search, document.readyState, document.fonts.status, document.querySelectorAll('.insp-fold').length].join()",
+      )));
+    out[scale] = JSON.parse(out[scale]);
   }
-  const { result: state } = await send("Runtime.evaluate", { returnByValue: true, expression: "[document.readyState, document.fonts.status, document.querySelectorAll('.insp-fold').length].join()" });
-  throw new Error("The details panel never reported its geometry: " + state.value);
+  return out;
 });
-process.stdout.write(result);
+process.stdout.write(JSON.stringify(results));
 `;
 
 /** 在页面里跑：先量出宽松、收紧两种间距各要多高，再把面板调到这两个高度附近，看还能不能滚。 */
@@ -94,8 +102,52 @@ async function probe() {
     const reclosed = await at(roomy + 40);
     return [host.dataset.content, { need: { roomy, tight }, tall, short, ...sweep, openedFits, reclosed }];
   };
+  const hosts = [...document.querySelectorAll('[data-content]:not([data-content="plain"])')];
+  return Object.fromEntries(await Promise.all(hosts.map(measureHost)));
+}
+
+/** 内容比面板多出零点几到几像素（CSS 像素）。不到 2 px 由底部留白让出来。 */
+const OVER = [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.9, 2.25, 3, 12];
+
+/** 在页面里跑：把面板调到比内容矮 `over` px，滚到底，看滚了多少、有没有滚动条、内容下面还留多少。 */
+async function probeEdges(overs) {
+  const frame = () => new Promise((done) => requestAnimationFrame(done));
+  const settle = async () => {
+    for (let i = 0; i < 5; i++) await frame();
+  };
+  const measureHost = async (host) => {
+    const body = host.querySelector(".insp-body");
+    const plain = host.dataset.content === "plain";
+    for (let i = 0; i < 200 && !plain && !host.querySelector(".insp-fold [data-tier]"); i++) await frame();
+    const tall = (node) => node.getBoundingClientRect().height;
+    const chrome = tall(host) - tall(body);
+    const at = async (height) => {
+      host.style.height = `${height + chrome}px`;
+      await settle();
+      body.scrollTop = 1e6;
+      const scrolled = body.scrollTop;
+      const end = body.getBoundingClientRect().bottom - body.lastElementChild.getBoundingClientRect().bottom;
+      const bar = host.querySelector(".insp-scroll").hasAttribute("data-overflow");
+      body.scrollTop = 0;
+      return { scrolled, bar, end };
+    };
+    // 先压到最矮，单张详情就用收得最多的一档，再量这一档的内容有多高。
+    await at(200);
+    const last = body.lastElementChild;
+    const flex = last.style.flex;
+    last.style.flex = "none";
+    const { paddingTop, paddingBottom } = getComputedStyle(body);
+    const need = tall(last) + Number.parseFloat(paddingTop) + Number.parseFloat(paddingBottom);
+    last.style.flex = flex;
+    const edges = [];
+    for (const over of overs) edges.push({ over, ...(await at(need - over)) });
+    return [host.dataset.content, { edges, back: await at(need + 40) }];
+  };
   return Object.fromEntries(await Promise.all([...document.querySelectorAll("[data-content]")].map(measureHost)));
 }
+
+/** 100%、125%、150% 缩放。 */
+const SCALES = [1, 1.25, 1.5];
 
 async function render() {
   const bundle = await build({
@@ -113,7 +165,13 @@ async function render() {
   const page = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="app.css"><pre id="geometry"></pre>
     <div id="fixture"></div><script>${script}</script>
     <script>
-      document.fonts.ready.then(${probe}).then(
+      const probe = ${probe};
+      const probeEdges = ${probeEdges};
+      const measure = async () => ({
+        edges: await probeEdges(${JSON.stringify(OVER)}),
+        fit: location.search === "?scale=1" ? await probe() : null,
+      });
+      document.fonts.ready.then(measure).then(
         (result) => { document.getElementById("geometry").textContent = JSON.stringify(result); },
         (error) => { document.getElementById("geometry").textContent = JSON.stringify({ error: String(error?.stack ?? error) }); },
       );
@@ -124,13 +182,17 @@ async function render() {
     writeFileSync(join(dir, "app.css"), appStyles(undefined, { inlineFonts: true }));
     writeFileSync(join(dir, "page.html"), page);
     const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", CDP_RUNNER], {
-      env: { ...process.env, FIT_PAGE: pathToFileURL(join(dir, "page.html")).href },
+      env: {
+        ...process.env,
+        FIT_PAGE: pathToFileURL(join(dir, "page.html")).href,
+        FIT_SCALES: JSON.stringify(SCALES),
+      },
       encoding: "utf8",
       timeout: LAUNCH_TIMEOUT + 10_000,
     });
-    const result = JSON.parse(stdout);
-    if (result.error) throw new Error(result.error);
-    return result;
+    const pages = JSON.parse(stdout);
+    for (const { error } of Object.values(pages)) if (error) throw new Error(error);
+    return pages;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -138,8 +200,10 @@ async function render() {
 
 describe.runIf(browserAvailable())("single image details fit their panel", () => {
   let results;
+  let pages;
   beforeAll(async () => {
-    results = await render();
+    pages = await render();
+    results = pages[1].fit;
   }, LAUNCH_TIMEOUT + 30_000);
 
   const still = { scrolled: 0, bar: false, reached: true };
@@ -170,5 +234,18 @@ describe.runIf(browserAvailable())("single image details fit their panel", () =>
   it.each(["high", "mixed", "note"])("does not scroll with the file details open while they fit: %s", (name) => {
     expect(results[name].openedFits).toMatchObject(still);
     expect(results[name].reclosed).toMatchObject(still);
+  });
+
+  const edgeCases = SCALES.flatMap((scale) => ["high", "mixed", "note", "plain"].map((name) => ({ scale, name })));
+  it.each(edgeCases)("never scrolls by a stray pixel without a scroll bar: $name at $scale", ({ scale, name }) => {
+    const { edges, back } = pages[scale].edges[name];
+    expect(edges.map(({ over }) => over)).toEqual(OVER);
+    // 能滚和有滚动条总是一起出现。
+    expect(edges.filter(({ scrolled, bar }) => scrolled > 0 !== bar)).toEqual([]);
+    expect(edges.filter(({ scrolled }) => scrolled > 0).map(({ over }) => over)).toEqual([2.25, 3, 12]);
+    // 最后一行下面始终留着 16 px 以上，没有裁掉；地方够了留白恢复 18 px。
+    expect(edges.filter(({ end }) => end < 15.9 || end > 19.1)).toEqual([]);
+    expect(back).toMatchObject({ scrolled: 0, bar: false });
+    expect(back.end).toBeGreaterThanOrEqual(17.9);
   });
 });
