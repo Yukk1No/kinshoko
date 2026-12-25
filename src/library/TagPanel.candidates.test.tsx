@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { Candidate } from "../bindings/Candidate";
 import type { TagLabel } from "../bindings/TagLabel";
 import { fakeBackend } from "../test/backend";
 import { parseTyped, TagPanel } from "./TagPanel";
@@ -49,7 +50,7 @@ describe("添加标签的输入框", () => {
   const setup = (ids: string[]) => {
     const edits: unknown[] = [];
     const limits: number[] = [];
-    fakeBackend.typed({
+    const backend = fakeBackend.typed({
       catalog_image_tags: { image: { imageId: "a", rejected: [], tags: [] }, identities: [] },
       workspace_library_candidates: (args) => {
         const { text, limit } = args as { text: string; limit: number };
@@ -70,8 +71,24 @@ describe("添加标签的输入框", () => {
       fireEvent.change(input, { target: { value } });
       return screen.findByRole("listbox", { name: "标签名" });
     };
-    return { edits, limits, input, type };
+    return { backend, edits, limits, input, type };
   };
+
+  it.each([{}, { altKey: true }, { shiftKey: true }])("候选读取失败后回车不按名称修改标签 %j", async (keys) => {
+    const { backend, input } = setup(["a", "b"]);
+    const read = Promise.withResolvers<Candidate[]>();
+    backend.on("workspace_library_candidates", () => read.promise);
+    input.focus();
+    fireEvent.change(input, { target: { value: "猫" } });
+    await waitFor(() => expect(backend.calls("workspace_library_candidates")).toHaveLength(1));
+    await act(async () => read.reject({ code: "libraryMoveBusy" }));
+
+    expect.soft(screen.queryByRole("option", { name: /^新建/ })).toBeNull();
+    expect.soft(screen.queryByText("没有匹配的标签")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter", ...keys });
+    expect(backend.calls("edit_tags")).toEqual([]);
+    expect((input as HTMLInputElement).value).toBe("猫");
+  });
 
   it("候选行尾的“排除”否决这个标签，Alt+回车同样排除", async () => {
     const { edits, input, type } = setup(["a"]);
