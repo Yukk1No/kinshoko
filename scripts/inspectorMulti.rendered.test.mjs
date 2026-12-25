@@ -152,8 +152,13 @@ async function probe() {
     const tagsEl = panel.querySelector(".tag-panel");
     const sizeEl = panel.querySelector(".insp-size");
     const actionsEl = panel.querySelector(".pw-insp-actions");
-    const primaryActionBtn = panel.querySelector(".pw-insp-actions > .k-btn:not(.is-quiet)");
-    const contentWidth = edge - start;
+    const comboText = /收藏 \+ 收图|Bookmark \+ add/;
+    const comboSelector =
+      'button[aria-label*="收藏并收图"], button[aria-label*="收藏 + 收图"], button[aria-label*="Bookmark on pixiv and add"]';
+    const hasComboButton = Boolean(
+      panel.querySelector(comboSelector) ||
+        [...panel.querySelectorAll(".pw-insp-actions button")].some((b) => comboText.test(b.textContent ?? "")),
+    );
     const trayHasButton = trayEl ? trayEl.querySelector("button") !== null : false;
     const trayLook = trayEl
       ? (() => {
@@ -167,7 +172,7 @@ async function probe() {
           };
         })()
       : null;
-    // 动作行里所有按钮紧凑就近，禁止两端拉开空白沙漠；主按钮自然宽度，禁止撑满整宽。
+    // 动作行里所有按钮紧凑就近，禁止两端拉开空白沙漠，单件作品只放纯图标按钮。
     const rowActionBtns = actionsEl
       ? [...actionsEl.querySelectorAll("button")].filter((btn) => btn.checkVisibility())
       : [];
@@ -175,13 +180,9 @@ async function probe() {
     for (let i = 1; i < rowActionBtns.length; i++) {
       const prev = rowActionBtns[i - 1].getBoundingClientRect();
       const curr = rowActionBtns[i].getBoundingClientRect();
-      // 同一行才量横向间距（极窄折行时跨行不算横向拉开）。
       if (Math.abs(prev.top - curr.top) < 12) actionBtnGaps.push(Math.round(curr.left - prev.right));
     }
-    const primaryBtnFullWidth = primaryActionBtn
-      ? primaryActionBtn.getBoundingClientRect().width >= contentWidth - 8
-      : false;
-    const primaryBtnIconCount = primaryActionBtn ? primaryActionBtn.querySelectorAll("svg").length : 0;
+    const allIconBtns = rowActionBtns.length > 0 && rowActionBtns.every((btn) => btn.classList.contains("k-icon-btn"));
     const heartBtn = panel.querySelector(".pw-insp-actions .insp-like");
     const heartStyle = heartBtn
       ? {
@@ -255,8 +256,8 @@ async function probe() {
           const r = btn.getBoundingClientRect();
           return { width: Math.round(r.width), height: Math.round(r.height) };
         }),
-        primaryBtnFullWidth,
-        primaryBtnIconCount,
+        hasComboButton,
+        allIconBtns,
         heartStyle,
         tinyButtons,
         clippedButtons,
@@ -491,28 +492,34 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
     }
   });
 
-  it("separates compact actions from factual tray, bans full-width stacked buttons and wide split gaps", () => {
+  it("provides two independent compact actions without combo button and separates factual tray", () => {
     const single = results["320-light-zh"]["single-long"];
     // 第 2 页没有尺寸时，页数贴左对齐；有尺寸时仍靠右。
     expect(Math.abs(results["320-light-zh"]["pixiv-page2"].pagingOffset)).toBeLessThan(1);
     expect(results["320-light-zh"]["pixiv-page"].pagingOffset).toBeGreaterThan(80);
     expect(single.trayLook).toBeTruthy();
 
-    // 未收未藏、无异常时：不渲染空事实托盘；三个动作紧凑同排、不撑满整宽、不两端拉开。
-    for (const name of ["pixiv-one", "pixiv-short", "pixiv-none", "pixiv-liked", "pixiv-many"]) {
+    // 所有订阅详情状态都不出现“收藏 + 收图”组合按钮。
+    for (const name of PIXIV) {
+      expect(results["320-light-zh"][name].hasComboButton, `${name} must not have combo button`).toBe(false);
+    }
+
+    // 未收未藏、已收藏未收、多选等无事实时：不渲染空事实托盘；独立动作紧凑排布、热区达标。
+    for (const name of ["pixiv-one", "pixiv-short", "pixiv-none", "pixiv-liked"]) {
       const one = results["320-light-zh"][name];
       expect(one.trayLook, `${name} should not draw empty tray`).toBeNull();
-      expect(one.actionBtnCount, name).toBeGreaterThanOrEqual(2);
-      expect(one.primaryBtnFullWidth, `${name} primary btn must stay compact`).toBe(false);
-      for (const gap of one.actionBtnGaps) expect(gap, `${name} action gap`).toBeLessThanOrEqual(24);
+      expect(one.actionBtnCount, name).toBe(2);
+      expect(one.allIconBtns, `${name} uses compact icon buttons like library`).toBe(true);
+      for (const gap of one.actionBtnGaps) expect(gap, `${name} action gap`).toBeLessThanOrEqual(16);
       for (const sz of one.actionBtnSizes) {
         expect(sz.width, name).toBeGreaterThanOrEqual(28);
         expect(sz.height, name).toBeGreaterThanOrEqual(28);
       }
     }
+    expect(results["320-light-zh"]["pixiv-many"].trayLook).toBeNull();
+    expect(results["320-light-zh"]["pixiv-many"].actionBtnCount).toBe(2);
 
-    // 有真实事实时（部分收图、已收齐、旧记录、登录过期、动图、读不到记录、托盘整作已收）：
-    // 浅暖沙托盘与主图库一致且只放事实信息、绝不塞按钮；顺序为尺寸 → 标签 → 紧凑动作 → 事实托盘。
+    // 有真实事实时：浅暖沙托盘与主图库一致且只放事实信息、绝不塞按钮；顺序为尺寸 → 标签 → 动作 → 事实托盘。
     for (const name of [
       "pixiv-partial",
       "pixiv-collected",
@@ -529,17 +536,11 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
       expect(one.sizeBeforeTags, name).toBe(true);
       expect(one.tagsBeforeActions, name).toBe(true);
       expect(one.actionsBeforeTray, name).toBe(true);
-      expect(one.primaryBtnFullWidth, `${name} primary btn must stay compact`).toBe(false);
-      for (const gap of one.actionBtnGaps) expect(gap, `${name} action gap`).toBeLessThanOrEqual(24);
+      for (const gap of one.actionBtnGaps) expect(gap, `${name} action gap`).toBeLessThanOrEqual(16);
     }
-
-    // 组合动作按钮（与独立图标同行）只留文字，避免同一行重复心形与收图箭头；仅一个动作时保留图标。
-    for (const name of ["pixiv-one", "pixiv-short", "pixiv-partial", "pixiv-many"]) {
-      expect(results["320-light-zh"][name].primaryBtnIconCount, `${name} combo button should be text-only`).toBe(0);
-    }
-    for (const name of ["pixiv-liked", "pixiv-collected", "pixiv-expired", "pixiv-animation", "pixiv-page"]) {
-      expect(results["320-light-zh"][name].primaryBtnIconCount, `${name} single action keeps its icon`).toBe(1);
-    }
+    expect(results["320-light-zh"]["pixiv-partial"].actionBtnCount).toBe(2);
+    expect(results["320-light-zh"]["pixiv-collected"].actionBtnCount).toBe(1);
+    expect(results["320-light-zh"]["pixiv-held"].actionBtnCount).toBe(1);
 
     const unlikedHeart = results["320-light-zh"]["pixiv-short"].heartStyle;
     const likedHeart = results["320-light-zh"]["pixiv-liked"].heartStyle;
@@ -558,8 +559,11 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
         expect(one.tinyButtons, `${key}:${name} tinyButtons`).toEqual([]);
         expect(one.clippedButtons, `${key}:${name} clippedButtons`).toEqual([]);
         expect(one.overlappingButtons, `${key}:${name} overlappingButtons`).toEqual([]);
-        if (name.startsWith("pixiv-")) expect(one.trayHasButton, `${key}:${name} trayHasButton`).toBe(false);
-        for (const gap of one.actionBtnGaps) expect(gap, `${key}:${name} actionGap`).toBeLessThanOrEqual(24);
+        if (name.startsWith("pixiv-")) {
+          expect(one.trayHasButton, `${key}:${name} trayHasButton`).toBe(false);
+          expect(one.hasComboButton, `${key}:${name} hasComboButton`).toBe(false);
+        }
+        for (const gap of one.actionBtnGaps) expect(gap, `${key}:${name} actionGap`).toBeLessThanOrEqual(16);
         expect(one.tall, `${key}:${name} tall`).toMatchObject({ scrolled: 0, bar: false });
         if (one.over !== null) {
           expect(one.over.bar, `${key}:${name} over.bar`).toBe(true);

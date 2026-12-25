@@ -1,5 +1,5 @@
-// 订阅作品的详情：沿用主图库标本卡整体排法（名字与尺寸 → 标签 → 紧凑动作行 → 按需纯事实托盘），
-// 动作与事实分离，去掉整宽重复按钮与两端对齐表格，保留一键双操作与两个独立动作。
+// 订阅作品的详情：沿用主图库标本卡排法（名字与尺寸 → 标签 → 独立紧凑动作行 → 按需纯事实托盘），
+// 所有订阅详情状态不放“收藏 + 收图”组合按钮，只提供两个独立紧凑动作，互不暗中触发。
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -84,7 +84,7 @@ const buttons = (root: Element | null) =>
     .map((button) => button.getAttribute("aria-label") ?? button.textContent);
 
 describe("订阅作品的详情", () => {
-  it("未收未藏：名字与尺寸在前、标签居中、紧凑动作行在后，无空事实托盘，三个动作各自触发且不串扰", () => {
+  it("未收未藏：不放组合按钮，只给心形与收图两个独立图标按钮，互不暗中触发且键盘可聚焦", () => {
     const onArtist = vi.fn();
     const { panel, collecting, feedback } = show((c) => (
       <WorkDetails work={paged(5)} collecting={c} onArtist={onArtist} />
@@ -93,7 +93,6 @@ describe("订阅作品的详情", () => {
     const size = panel.querySelector<HTMLElement>(".insp-size")!;
     const tags = panel.querySelector<HTMLElement>(".tag-panel")!;
     const actions = panel.querySelector<HTMLElement>(".pw-insp-actions")!;
-    const both = within(actions).getByRole("button", { name: "在 pixiv 收藏并收图" });
     const bookmarkOnly = within(actions).getByRole("button", { name: "在 pixiv 收藏" });
     const collectOnly = within(actions).getByRole("button", { name: "收进图库" });
 
@@ -107,29 +106,30 @@ describe("订阅作品的详情", () => {
     expect(tags.querySelector(":scope > h4")?.className).toBe("sr-only");
     expect(tags.querySelector("ul")?.className).toBe("tag-list k-tag-chips");
 
-    // 顺序与主图库一致，且未收未藏、无异常时不画空事实托盘。
+    // 顺序与主图库一致，且未收未藏、无异常时不画空事实托盘；无任何组合按钮。
     expect(size.compareDocumentPosition(tags) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(tags.compareDocumentPosition(actions) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(panel.querySelector("dl.insp-facts.is-tray")).toBeNull();
-    // 墨紫实底留给 Dock 与查看器，同一屏不出现两个。
     expect(panel.querySelector(".is-primary")).toBeNull();
-    // 动作行里依次是一键双操作与两个独立动作；组合按钮只留文字，不与右侧独立图标重复。
-    expect(buttons(actions)).toEqual(["在 pixiv 收藏并收图", "在 pixiv 收藏", "收进图库"]);
-    expect(both.querySelector("svg")).toBeNull();
+    expect(within(panel).queryByRole("button", { name: /收藏并收图|收藏 \+ 收图/ })).toBeNull();
+    expect(within(panel).queryByText(/收藏 \+ 收图/)).toBeNull();
+
+    // 只提供两个独立图标按钮，键盘可聚焦。
+    expect(buttons(actions)).toEqual(["在 pixiv 收藏", "收进图库"]);
+    expect(bookmarkOnly.classList.contains("k-icon-btn")).toBe(true);
+    expect(collectOnly.classList.contains("k-icon-btn")).toBe(true);
     expect(bookmarkOnly.querySelector("svg")).toBeTruthy();
     expect(collectOnly.querySelector("svg")).toBeTruthy();
-    expect(actions.querySelectorAll("svg")).toHaveLength(2);
+    bookmarkOnly.focus();
+    expect(document.activeElement).toBe(bookmarkOnly);
+    collectOnly.focus();
+    expect(document.activeElement).toBe(collectOnly);
 
-    // 画师跳转、关注、一键双操作、只收藏、只收图均按原契约触发。
+    // 画师跳转、关注、只收藏、只收图各自触发且互不串扰。
     fireEvent.click(within(name).getByRole("button", { name: "画师" }));
     expect(onArtist).toHaveBeenCalledTimes(1);
     fireEvent.click(within(name).getByRole("button", { name: "关注" }));
     expect(feedback.setFollow).toHaveBeenCalledWith(expect.objectContaining({ userId: "9" }), true);
-    fireEvent.click(both);
-    expect(collecting.collect).toHaveBeenLastCalledWith(
-      expect.objectContaining({ id: "7" }),
-      expect.objectContaining({ bookmark: true }),
-    );
     fireEvent.click(bookmarkOnly);
     expect(collecting.collect).toHaveBeenLastCalledWith(expect.objectContaining({ id: "7" }), { bookmark: "only" });
     fireEvent.click(collectOnly);
@@ -137,19 +137,24 @@ describe("订阅作品的详情", () => {
       expect.objectContaining({ id: "7" }),
       expect.objectContaining({ missing: false }),
     );
+    expect(collecting.collect).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ bookmark: true }),
+    );
   });
 
-  it("已收藏、未收图：主动作收进图库紧邻已收藏心形，无空托盘，双击不重复取消", () => {
+  it("已收藏、未收图：实心心形紧邻收图图标，无空托盘，双击不重复取消", () => {
     const { panel, collecting, feedback } = show(
       (c) => <WorkDetails work={work("7", { bookmarked: true })} collecting={c} />,
       { followed: true },
     );
     const actions = panel.querySelector<HTMLElement>(".pw-insp-actions")!;
     expect(panel.querySelector("dl.insp-facts.is-tray")).toBeNull();
-    expect(buttons(actions)).toEqual(["收进图库", "取消 pixiv 收藏"]);
+    expect(buttons(actions)).toEqual(["取消 pixiv 收藏", "收进图库"]);
 
     const heart = within(actions).getByRole("button", { name: "取消 pixiv 收藏" });
     expect(heart.getAttribute("aria-pressed")).toBe("true");
+    expect(heart.querySelector(".pw-heart-filled")).toBeTruthy();
     fireEvent.click(heart, { detail: 2 });
     expect(feedback.unbookmark).not.toHaveBeenCalled();
     fireEvent.click(heart, { detail: 1 });
@@ -164,7 +169,7 @@ describe("订阅作品的详情", () => {
     expect(feedback.setFollow).toHaveBeenCalledWith(expect.objectContaining({ userId: "9" }), false);
   });
 
-  it("部分收图：动作行保留双操作与补收缺页，下方纯事实托盘只列进度和所在图库且不含按钮", () => {
+  it("部分收图：动作行只有独立收藏与补收缺页，下方纯事实托盘只列进度和所在图库且不含按钮", () => {
     const { panel, collecting } = show((c) => <WorkDetails work={paged(3)} collecting={c} />, {
       held: receipt([0], [1, 2]),
     });
@@ -173,6 +178,7 @@ describe("订阅作品的详情", () => {
 
     expect(actions.compareDocumentPosition(tray) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(tray.querySelector("button")).toBeNull();
+    expect(buttons(actions)).toEqual(["在 pixiv 收藏", "补收其余 2 页"]);
     expect(within(tray).getByText("已收 1 / 3 页")).toBeTruthy();
     expect(within(tray).getByLabelText("所在图库").textContent).toBe("「参考库」");
 
@@ -184,11 +190,12 @@ describe("订阅作品的详情", () => {
     );
   });
 
-  it("已收齐（未收藏与已收藏）：事实托盘展示已收与库名且不含按钮；已收齐并已收藏时无重复主按钮", () => {
+  it("已收齐（未收藏与已收藏）：事实托盘展示已收与库名且不含按钮，动作行只留心形图标", () => {
     const unliked = show((c) => <WorkDetails work={work("7")} collecting={c} />, { held: receipt([0], []) });
     const unlikedActions = unliked.panel.querySelector<HTMLElement>(".pw-insp-actions")!;
     const onlyBookmarkBtn = within(unlikedActions).getByRole("button", { name: "在 pixiv 收藏" });
     expect(buttons(unlikedActions)).toEqual(["在 pixiv 收藏"]);
+    expect(onlyBookmarkBtn.classList.contains("k-icon-btn")).toBe(true);
     expect(onlyBookmarkBtn.querySelector("svg")).toBeTruthy();
     const unlikedTray = unliked.panel.querySelector<HTMLElement>("dl.insp-facts.is-tray")!;
     expect(unlikedTray.querySelector("button")).toBeNull();
@@ -201,9 +208,9 @@ describe("订阅作品的详情", () => {
     });
     const actions = bothDone.panel.querySelector<HTMLElement>(".pw-insp-actions")!;
     expect(buttons(actions)).toEqual(["取消 pixiv 收藏"]);
-    const quiet = within(actions).getByRole("button", { name: "取消 pixiv 收藏" });
-    expect(quiet.classList.contains("is-quiet")).toBe(true);
-    expect(quiet.getAttribute("aria-pressed")).toBe("true");
+    const doneHeart = within(actions).getByRole("button", { name: "取消 pixiv 收藏" });
+    expect(doneHeart.classList.contains("k-icon-btn")).toBe(true);
+    expect(doneHeart.getAttribute("aria-pressed")).toBe("true");
     const doneTray = bothDone.panel.querySelector<HTMLElement>("dl.insp-facts.is-tray")!;
     expect(doneTray.querySelector("button")).toBeNull();
     expect(within(doneTray).getByText("「参考库」")).toBeTruthy();
@@ -233,7 +240,7 @@ describe("订阅作品的详情", () => {
     expect(busyView.collecting.collect).toHaveBeenCalledTimes(1);
   });
 
-  it("登录过期、动图与读不到记录：异常事实归托盘，可用动作留在紧凑动作行", () => {
+  it("登录过期、动图与读不到记录：异常事实归托盘，可用独立动作留在动作行", () => {
     const expired = show((c) => <WorkDetails work={work("7")} collecting={c} />, { expired: true });
     const expTray = expired.panel.querySelector<HTMLElement>("dl.insp-facts.is-tray")!;
     expect(within(expTray).getByText("pixiv 登录已失效")).toBeTruthy();
@@ -250,11 +257,7 @@ describe("订阅作品的详情", () => {
     const unread = show((c) => <WorkDetails work={work("7")} collecting={c} />, { unreadable: true });
     const unreadTray = unread.panel.querySelector<HTMLElement>("dl.insp-facts.is-tray")!;
     expect(within(unreadTray).getByText("无法读取收图记录")).toBeTruthy();
-    expect(buttons(unread.panel.querySelector(".pw-insp-actions"))).toEqual([
-      "在 pixiv 收藏并收图",
-      "在 pixiv 收藏",
-      "收进图库",
-    ]);
+    expect(buttons(unread.panel.querySelector(".pw-insp-actions"))).toEqual(["在 pixiv 收藏", "收进图库"]);
   });
 
   it("选中托盘里的一页：动作行区分只收这一页与 pixiv 整作收藏，第 2 页不借第 1 页尺寸", () => {
@@ -280,22 +283,20 @@ describe("订阅作品的详情", () => {
     expect(panel.querySelector(".tag-panel")).toBeNull();
   });
 
-  it("选了几件：不套事实托盘，三个批量动作同处一行紧凑动作带并各自触发", () => {
+  it("选了几件：移除组合按钮，不套事实托盘，仅保留收进图库与收到别处两个独立动作", () => {
     const { panel, collecting } = show((c) => <ManyDetails works={[work("7"), work("8")]} collecting={c} />);
     expect(screen.getByRole("heading", { name: "已选 2 件" }).closest(".insp-name")).toBeTruthy();
     expect(panel.querySelector("dl.is-tray")).toBeNull();
     const actions = panel.querySelector<HTMLElement>(".pw-insp-actions")!;
-    expect(buttons(actions)).toEqual(["在 pixiv 收藏并收图", "收进图库", "收到别处…"]);
-    expect(within(actions).getByRole("button", { name: "在 pixiv 收藏并收图" }).querySelector("svg")).toBeNull();
-    expect(actions.querySelectorAll("svg")).toHaveLength(2);
+    expect(within(panel).queryByRole("button", { name: /收藏并收图|收藏 \+ 收图/ })).toBeNull();
+    expect(buttons(actions)).toEqual(["收进图库", "收到别处…"]);
     expect(panel.querySelector(".is-primary")).toBeNull();
 
-    fireEvent.click(within(actions).getByRole("button", { name: "在 pixiv 收藏并收图" }));
-    expect(collecting.collectMany).toHaveBeenCalledWith(expect.any(Array), "favorite");
     fireEvent.click(within(actions).getByRole("button", { name: "收进图库" }));
     expect(collecting.collectMany).toHaveBeenCalledWith(expect.any(Array), "collect");
     fireEvent.click(within(actions).getByRole("button", { name: "收到别处…" }));
     expect(collecting.collectMany).toHaveBeenCalledWith(expect.any(Array), "collect", { choose: true });
+    expect(collecting.collectMany).not.toHaveBeenCalledWith(expect.anything(), "favorite");
   });
 
   it("选中托盘页正在写 pixiv 收藏时，任务区标为忙碌", () => {

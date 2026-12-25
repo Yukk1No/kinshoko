@@ -88,11 +88,11 @@ describe("卡片上的勾形与心形", () => {
 });
 
 describe("详情面板的按钮层级", () => {
-  it("两种去向各有独立入口，未收未收藏时还能一键完成两项", async () => {
+  it("两种去向各有独立图标入口，侧栏不放收藏并收图组合按钮", async () => {
     quadrants();
     await waitFor(() => expect(checkState("作品2，画师")).toBeTruthy());
     const panel = await inspectWork("作品1，画师");
-    expect(within(panel).getByRole("button", { name: "在 pixiv 收藏并收图" })).toBeTruthy();
+    expect(within(panel).queryByRole("button", { name: "在 pixiv 收藏并收图" })).toBeNull();
     expect(within(panel).getByRole("button", { name: "在 pixiv 收藏" })).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "收进图库" })).toBeTruthy();
     expect(within(panel).queryByText("未收")).toBeNull();
@@ -101,10 +101,9 @@ describe("详情面板的按钮层级", () => {
     expect(document.activeElement).toBe(heart);
     expect(heart.textContent).toBe("");
     expect(heart.querySelector("svg")).toBeTruthy();
-    expect(within(panel).getByRole("button", { name: "收进图库" }).textContent).toBe("");
-    const both = within(panel).getByRole("button", { name: "在 pixiv 收藏并收图" });
-    expect(both.querySelectorAll("svg")).toHaveLength(0);
-    expect(both.textContent).toBe("收藏 + 收图");
+    const collect = within(panel).getByRole("button", { name: "收进图库" });
+    expect(collect.textContent).toBe("");
+    expect(collect.querySelector("svg")).toBeTruthy();
     const open = within(panel).getByRole("link", { name: "在 pixiv 打开" });
     expect(open.className).toBe("k-icon-btn");
     expect(open.textContent).toBe("");
@@ -230,7 +229,7 @@ it("联动时收藏失败仍保留已收的图库记录，重试只写 pixiv", a
   renderHome();
   const panel = within(await inspectWork("作品2，画师"));
   await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
-  fireEvent.click(panel.getByRole("button", { name: "在 pixiv 收藏并收图" }));
+  fireEvent.click(screen.getByRole("button", { name: "在 pixiv 收藏并收图“作品2”" }));
   await confirmSave();
   expect(await panel.findByText("已收")).toBeTruthy();
   db.fake.on("subscription_set_bookmark", null);
