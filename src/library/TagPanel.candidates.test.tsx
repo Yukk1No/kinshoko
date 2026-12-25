@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Candidate } from "../bindings/Candidate";
 import type { TagLabel } from "../bindings/TagLabel";
@@ -64,30 +64,111 @@ describe("添加标签的输入框", () => {
         return null;
       },
     });
-    render(<TagPanel libraryId="L1" ids={ids} safe={false} generation={0} onError={() => {}} />);
-    const input = screen.getByRole("combobox", { name: "标签名" });
+    const onError = vi.fn();
+    const panel = (generation: number) => (
+      <TagPanel libraryId="L1" ids={ids} safe={false} generation={generation} onError={onError} />
+    );
+    const { rerender } = render(panel(0));
+    const input = screen.getByRole<HTMLInputElement>("combobox", { name: "标签名" });
     const type = async (value: string) => {
       input.focus();
       fireEvent.change(input, { target: { value } });
       return screen.findByRole("listbox", { name: "标签名" });
     };
-    return { backend, edits, limits, input, type };
+    const startRead = async (value: string) => {
+      const read = Promise.withResolvers<Candidate[]>();
+      backend.on("workspace_library_candidates", () => read.promise);
+      input.focus();
+      fireEvent.change(input, { target: { value } });
+      await waitFor(() => expect(backend.calls("workspace_library_candidates").at(-1)?.args.text).toBe(value));
+      return read;
+    };
+    return { backend, edits, limits, input, type, startRead, onError, refresh: () => rerender(panel(1)) };
   };
 
   it.each([{}, { altKey: true }, { shiftKey: true }])("候选读取失败后回车不按名称修改标签 %j", async (keys) => {
-    const { backend, input } = setup(["a", "b"]);
-    const read = Promise.withResolvers<Candidate[]>();
-    backend.on("workspace_library_candidates", () => read.promise);
-    input.focus();
-    fireEvent.change(input, { target: { value: "猫" } });
-    await waitFor(() => expect(backend.calls("workspace_library_candidates")).toHaveLength(1));
+    const { backend, input, startRead } = setup(["a", "b"]);
+    const read = await startRead("猫");
     await act(async () => read.reject({ code: "libraryMoveBusy" }));
 
-    expect.soft(screen.queryByRole("option", { name: /^新建/ })).toBeNull();
-    expect.soft(screen.queryByText("没有匹配的标签")).toBeNull();
+    expect((await screen.findByRole("alert")).textContent).toBe("无法读取标签：图库正在使用中，请稍后再试");
+    expect(screen.queryByRole("option", { name: /^新建/ })).toBeNull();
+    expect(screen.queryByText("没有匹配的标签")).toBeNull();
     fireEvent.keyDown(input, { key: "Enter", ...keys });
     expect(backend.calls("edit_tags")).toEqual([]);
-    expect((input as HTMLInputElement).value).toBe("猫");
+    expect(input.value).toBe("猫");
+  });
+
+  it("清空再输入同一个词时不复用上次的失败，恢复后只提交一次", async () => {
+    const { backend, edits, input, startRead } = setup(["a", "b"]);
+    const read = await startRead("猫");
+    await act(async () => read.reject({ code: "libraryMoveBusy" }));
+    await screen.findByRole("alert");
+    fireEvent.keyDown(input, { key: "Enter" });
+    fireEvent.change(input, { target: { value: "" } });
+    backend.on("workspace_library_candidates", [{ tag: tag("local-cat", "猫"), via: null, count: 1 }]);
+    fireEvent.change(input, { target: { value: "猫" } });
+    expect(screen.queryByRole("alert")).toBeNull();
+    await screen.findByRole("option", { name: /猫/ });
+    expect(edits).toEqual([]);
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(edits).toEqual([{ kind: "add", tag: { kind: "id", id: "local-cat" } }]);
+  });
+
+  it("视角过期时静默作废，换代读到候选后只按选中的库内身份提交一次", async () => {
+    const { backend, edits, input, startRead, onError, refresh } = setup(["a"]);
+    const read = await startRead("猫");
+    await act(async () => read.reject({ code: "lensChanged" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(onError).not.toHaveBeenCalled();
+    expect(screen.queryByText("没有匹配的标签")).toBeNull();
+    expect(screen.queryByRole("option")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(edits).toEqual([]);
+    backend.on("workspace_library_candidates", [{ tag: tag("local-cat", "猫"), via: null, count: 1 }]);
+    refresh();
+    await screen.findByRole("option", { name: /猫/ });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(edits).toEqual([{ kind: "add", tag: { kind: "id", id: "local-cat" } }]);
+  });
+
+  it("旧查询的失败不覆盖后到的输入", async () => {
+    const { edits, input, startRead, onError } = setup(["a", "b"]);
+    const old = await startRead("猫");
+    const next = await startRead("猫耳");
+    await act(async () => next.resolve([{ tag: tag("ears", "猫耳"), via: null, count: 1 }]));
+    await act(async () => old.reject({ code: "libraryMoveBusy" }));
+    expect(onError).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alert")).toBeNull();
+    await screen.findByRole("option", { name: /猫耳/ });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(edits).toEqual([{ kind: "add", tag: { kind: "id", id: "ears" } }]);
+  });
+
+  it("成功读到空列表才给出新建项，回车按名称添加一次", async () => {
+    const { edits, input, startRead } = setup(["a"]);
+    const read = await startRead("猫");
+    expect(screen.queryByText("没有匹配的标签")).toBeNull();
+    expect(screen.queryByRole("option")).toBeNull();
+    await act(async () => read.resolve([]));
+    await screen.findByRole("option", { name: /^新建“猫”/ });
+    expect(screen.getByText("没有匹配的标签")).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(edits).toEqual([{ kind: "add", tag: { kind: "named", namespace: "general", name: "猫", lang: "zh-CN" } }]);
+  });
+
+  it.each([
+    { kind: "add", keys: {} },
+    { kind: "reject", keys: { altKey: true } },
+    { kind: "clear", keys: { shiftKey: true } },
+  ])("等候选时仍能回车按名称操作，迟到的候选不重复提交（$kind）", async ({ kind, keys }) => {
+    const { edits, input, startRead } = setup(["a", "b"]);
+    const read = await startRead("猫");
+    fireEvent.keyDown(input, { key: "Enter", ...keys });
+    await act(async () => read.resolve([{ tag: tag("t-cat", "猫"), via: null, count: 3 }]));
+    expect(edits).toEqual([{ kind, tag: { kind: "named", namespace: "general", name: "猫", lang: "zh-CN" } }]);
+    expect(input.value).toBe("");
+    expect(screen.queryByRole("option")).toBeNull();
   });
 
   it("候选行尾的“排除”否决这个标签，Alt+回车同样排除", async () => {

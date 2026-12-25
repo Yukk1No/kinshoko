@@ -26,7 +26,7 @@ const HANDWRITTEN_GUARD_ALLOWLIST: Record<string, string> = {
   // C. 破坏性队列
   "desktop/openInKinshoko.ts": "破坏性 take* 队列，读一次就取走（#794 已排除）",
   // C. 防抖实时联想
-  "search/useCandidates.ts": "防抖实时联想（两处，#794 已排除）",
+  "search/useCandidates.ts": "防抖实时联想（#794 已排除）",
   // C. 会话或令牌
   "library/SealedImportPreview.tsx": "会话或令牌式读取",
   "library/PermanentDeleteBatch.tsx": "会话或令牌式读取（current）",

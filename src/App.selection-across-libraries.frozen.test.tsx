@@ -33,6 +33,32 @@ it("Ctrl+A 后移到回收站，涵盖图片墙还未加载的图片", async () 
   await waitFor(() => expect(frozenTrash()).toEqual(ids));
 });
 
+it("全选后候选读取失败，回车不读取整批目标也不改标签", async () => {
+  const cards = Array.from({ length: 501 }, (_, i) => workspaceCard({ id: `p${i}`, width: 100, height: 100 }));
+  backend(library, clean, {
+    workspace_browse: () => ({
+      cards: cards.slice(0, 500),
+      total: cards.length,
+      nextCursor: "next",
+      status: { revision: "fixture-0", libraries: [] },
+    }),
+    ...frozenFixture(() => cards),
+    workspace_library_candidates: () => Promise.reject({ code: "libraryMoveBusy" }),
+    edit_tags: null,
+  });
+  render(<App />);
+  await screen.findAllByRole("img");
+  fireEvent.keyDown(card("p0"), { key: "a", ctrlKey: true });
+  await screen.findByText("全选时不统计每个标签有几张。");
+  const input = screen.getByRole("combobox", { name: "标签名" });
+  fireEvent.change(input, { target: { value: "猫" } });
+  await screen.findByText(/无法读取标签/);
+  fireEvent.keyDown(input, { key: "Enter" });
+  await act(async () => {});
+  expect(sent("workspace_selection_action_chunk")).toEqual([]);
+  expect(sent("edit_tags")).toEqual([]);
+});
+
 it("浏览结果刷新后保留仍匹配的未加载选择，不选中新加入的图", async () => {
   const ids = Array.from({ length: 502 }, (_, i) => `p${i}`);
   let visible = ids;

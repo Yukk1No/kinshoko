@@ -14,6 +14,22 @@ const tag = (id: string, name: string) => ({
   hasExternal: true,
 });
 
+it("给分组加标签时，读取失败不显示没有匹配，也不改成员", async () => {
+  const fake = fakeBackend.typed({
+    shared_tag_groups: [{ id: "G", name: "猫", namespace: null, tags: [], sources: [] }],
+    workspace_candidates: () => Promise.reject({ code: "libraryMoveBusy" }),
+    edit_shared_tag_group: null,
+  });
+  render(<TagGroupsPane safe generation={0} onError={() => {}} />);
+  fireEvent.click(await screen.findByRole("button", { name: "给“猫”添加标签" }));
+  const input = screen.getByRole("combobox", { name: "挑一个标签" });
+  fireEvent.change(input, { target: { value: "猫" } });
+  expect((await screen.findByRole("alert")).textContent).toContain("无法读取标签");
+  expect(screen.queryByText("没有匹配的标签")).toBeNull();
+  fireEvent.keyDown(input, { key: "Enter" });
+  expect(fake.calls("edit_shared_tag_group")).toEqual([]);
+});
+
 it.each(["设置", "主窗"])("%s给分组加标签时用原名或可见图库区分同名候选，只添加选中那一项", async (entry) => {
   const candidate = (id: string, name: string) => ({ tag: tag(id, name), via: null, count: 3 });
   const fake = fakeBackend.typed({

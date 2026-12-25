@@ -3,6 +3,7 @@ export default {
   label: "查找参考图",
   placeholder: "查找标签或文字",
   findText: "查找“{{text}}”",
+  candidatesFailed: "无法读取标签：{{error}}",
   /** 内容分级候选的另一种叫法。 */
   ratingVia: "别名",
   /** 标签候选匹配到的别名。 */
