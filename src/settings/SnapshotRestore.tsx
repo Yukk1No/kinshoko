@@ -61,7 +61,10 @@ type RestoreView =
  * 从备份文件夹恢复：只有一个日期时直接选位置恢复，有几个时或有日期读不了时列出来让画师挑，恢复后显示核对结果。
  * 返回开始恢复的函数与放在设置行下方的内容。
  */
-export function useSnapshotRestore(from: "folder" | { target: string | null }, onError: (error: unknown) => void): {
+export function useSnapshotRestore(
+  from: "folder" | { target: string | null },
+  onError: (error: unknown) => void,
+): {
   open: () => Promise<void>;
   busy: boolean;
   view: ReactNode;
@@ -95,6 +98,7 @@ export function useSnapshotRestore(from: "folder" | { target: string | null }, o
     try {
       const into = await pickFolder();
       if (!into || !current()) return;
+      // 已交给后端的恢复仍可取消。换位置只丢弃它的回执，结束前不允许再发起恢复。
       setBusy(true);
       const report = await source.restore(id, into).finally(() => setBusy(false));
       if (current()) setResult({ kind: "done", report });
