@@ -29,6 +29,9 @@ use crate::blocking;
 use crate::command_error::CommandError;
 use crate::library;
 
+#[cfg(all(test, windows))]
+mod tests;
+
 /// 本设备的换位置协调者：日志在设备数据根的 `capture-moves/`，凭据只在本次运行里有效。
 static MOVES: OnceLock<CaptureMoves> = OnceLock::new();
 
