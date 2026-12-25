@@ -121,8 +121,12 @@ function backdropOf(pixels: Uint8ClampedArray, width: number): Backdrop | null {
  * 挑出来的都不鲜艳时，把最显眼的点缀色也放进来。没有空位就从最接近的两种里换掉一种：块小、离其余颜色也近的那种。
  * 底色不换，也不算鲜艳。
  */
-function withAccent(picked: number[][], cells: Cell[], limit: number, ground: number[]): number[][] {
+function withAccent(chosen: number[][], cells: Cell[], limit: number, ground: number[]): number[][] {
   const isGround = (rgb: number[]) => distance(rgb, ground) < APART;
+  const enough = sum(cells.map(({ count }) => count)) * LEAST;
+  // 占不够、反正不列的先去掉：几粒鲜艳的杂点不能顶掉真正的点缀色。
+  const shares = divide(chosen, cells);
+  const picked = chosen.filter((rgb, i) => isGround(rgb) || shares[i] >= enough);
   if (picked.some((rgb) => !isGround(rgb) && vivid(rgb) >= ACCENT)) return picked;
   const lively = cells
     .filter(({ rgb }) => vivid(rgb) >= ACCENT)
@@ -134,7 +138,6 @@ function withAccent(picked: number[][], cells: Cell[], limit: number, ground: nu
     for (const cell of lively) if (distance(cell.rgb, from.rgb) < Math.min(cell.gap, ACCENT_REACH)) count += cell.count;
     return count;
   };
-  const enough = sum(cells.map(({ count }) => count)) * LEAST;
   const [accent] = [...lively]
     .sort((a, b) => b.count - a.count)
     .slice(0, ACCENT_CANDIDATES)
