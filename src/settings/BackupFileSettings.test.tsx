@@ -6,7 +6,7 @@ import type { PackageExportReport } from "../bindings/PackageExportReport";
 import { ToastProvider } from "../ui/Toast";
 import { closeAllPackages, packagePath, usePackageRequest } from "../backup/kinshokoFile";
 import { BackupFileSettings } from "./BackupFileSettings";
-import { backend, empty } from "./Backup.fixtures";
+import { at, backend, empty, listed } from "./Backup.fixtures";
 
 afterEach(() => {
   delete window.__KINSHOKO_TEST_PICKS__;
@@ -29,6 +29,63 @@ function Requested() {
   const opened = usePackageRequest("settings");
   return <output aria-label="恢复请求">{opened ? packagePath(opened) : ""}</output>;
 }
+
+describe("从备份文件夹恢复", () => {
+  const snapshot = (id: string, daysAgo: number) => ({
+    id,
+    createdAt: { ...at, unixMs: at.unixMs - daysAgo * 86_400_000 },
+    libraries: [{ id, name: id }],
+    groups: [],
+    skipped: [],
+  });
+  const dates = listed([snapshot("B1", 0), snapshot("B2", 1)]);
+  function openSettings() {
+    const { unmount } = render(
+      <ToastProvider>
+        <BackupFileSettings />
+      </ToastProvider>,
+    );
+    return { unmount, choose: () => fireEvent.click(screen.getByRole("button", { name: "选文件夹" })) };
+  }
+
+  it("先选 A 后选 B，A 的日期最后才回来也只能从 B 恢复所选那天", async () => {
+    const first = Promise.withResolvers<typeof dates>();
+    const fake = backend({
+      backup_status: empty,
+      backup_source_snapshots: ({ source }) => (source === "E:/A" ? first.promise : dates),
+      restore_backup_source: () => Promise.reject({ code: "restoreCancelled" }),
+    });
+    window.__KINSHOKO_TEST_PICKS__ = ["E:/A", "E:/B", "F:/恢复"];
+    const { choose } = openSettings();
+    choose();
+    await waitFor(() => expect(fake.calls("backup_source_snapshots")).toHaveLength(1));
+    choose();
+    await screen.findByText(/图库 B2/);
+    await act(async () => first.resolve(listed([snapshot("A1", 0), snapshot("A2", 1)])));
+
+    fireEvent.click(screen.getByRole("button", { name: /恢复 .*10月4日 08:00 的备份/ }));
+    await waitFor(() => expect(fake.calls("restore_backup_source")).toHaveLength(1));
+    expect(fake.calls("restore_backup_source")[0].args).toEqual({ source: "E:/B", snapshotId: "B2", into: "F:/恢复" });
+    expect(screen.queryByText(/图库 A2/)).toBeNull();
+  });
+
+  it("关掉设置后才选好存放位置，不再开始恢复", async () => {
+    const into = Promise.withResolvers<string>();
+    const fake = backend({
+      backup_status: empty,
+      backup_source_snapshots: listed([snapshot("A1", 0)]),
+      pick_folder: () => into.promise,
+      restore_backup_source: () => Promise.reject({ code: "restoreCancelled" }),
+    });
+    window.__KINSHOKO_TEST_PICKS__ = ["E:/A"];
+    const { choose, unmount } = openSettings();
+    choose();
+    await waitFor(() => expect(fake.calls("pick_folder")).toHaveLength(1));
+    unmount();
+    await act(async () => into.resolve("F:/恢复"));
+    expect(fake.calls("restore_backup_source")).toEqual([]);
+  });
+});
 
 describe("备份文件", () => {
   it("几个图库时先选存哪些，写入时显示进度并可取消", async () => {
