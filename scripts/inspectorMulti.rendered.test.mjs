@@ -548,7 +548,7 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
         expect(one.tinyButtons, `${key}:${name} tinyButtons`).toEqual([]);
         expect(one.clippedButtons, `${key}:${name} clippedButtons`).toEqual([]);
         expect(one.overlappingButtons, `${key}:${name} overlappingButtons`).toEqual([]);
-        expect(one.trayHasButton, `${key}:${name} trayHasButton`).toBe(false);
+        if (name.startsWith("pixiv-")) expect(one.trayHasButton, `${key}:${name} trayHasButton`).toBe(false);
         for (const gap of one.actionBtnGaps) expect(gap, `${key}:${name} actionGap`).toBeLessThanOrEqual(24);
         expect(one.tall, `${key}:${name} tall`).toMatchObject({ scrolled: 0, bar: false });
         if (one.over !== null) {

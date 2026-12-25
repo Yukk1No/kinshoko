@@ -213,10 +213,10 @@ describe("订阅作品的详情", () => {
     }
     // 模拟写入失败恢复：busy/bookmarkPending 复位后按钮恢复可点。
     busyView.collecting.busy = new Set();
-    busyView.rerender(
-      (c) => <WorkDetails work={work("7")} collecting={c} />,
-      { ...busyView.feedback, bookmarkPending: () => false },
-    );
+    busyView.rerender((c) => <WorkDetails work={work("7")} collecting={c} />, {
+      ...busyView.feedback,
+      bookmarkPending: () => false,
+    });
     expect(busyView.panel.querySelector(".pw-insp-task")?.getAttribute("aria-busy")).toBe("false");
     const retryCollect = within(busyView.panel.querySelector<HTMLElement>(".pw-insp-actions")!).getByRole("button", {
       name: "收进图库",

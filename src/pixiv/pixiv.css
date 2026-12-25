@@ -408,6 +408,16 @@
 .pw-insp-actions > .k-btn.is-quiet:first-child {
   margin-left: -8px;
 }
+/* 带文字的已收藏安静按钮：心形图标用强调色，文字保持高对比度墨色，克制耐看。 */
+.pw-insp-actions > .k-btn.insp-like[aria-pressed="true"] {
+  color: var(--ink-2);
+}
+.pw-insp-actions > .k-btn.insp-like[aria-pressed="true"] > svg {
+  color: var(--accent);
+}
+.pw-insp-actions > .k-btn.insp-like[aria-pressed="true"]:hover:not(:disabled) {
+  color: var(--ink);
+}
 .pw-insp-sep {
   flex: none;
   width: 1px;

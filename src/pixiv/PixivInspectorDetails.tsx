@@ -591,34 +591,31 @@ export function PageDetails({
             </button>
           )}
           {canBookmark && (
-            <>
-              <span className="pw-insp-sep" aria-hidden="true" />
-              <Tip label={wholeLabel}>
-                <button
-                  type="button"
-                  className="k-btn is-quiet insp-like"
-                  data-kubai-trigger
-                  aria-pressed={state.bookmarked}
-                  aria-busy={bookmarking}
-                  aria-label={wholeLabel}
-                  disabled={busy || bookmarking}
-                  onClick={(e) => {
-                    if (e.detail > 1) return;
-                    if (state.bookmarked) void feedback?.unbookmark(work);
-                    else collecting.collect(work, { bookmark: "only" });
-                  }}
-                >
-                  <Heart
-                    className={state.bookmarked ? "pw-heart-filled" : undefined}
-                    size={14}
-                    strokeWidth={1.75}
-                    trigger="parent"
-                  />
-                  <span className="k-label">{t("browse.pixivWork")}</span>
-                  {bookmarking && <Writing />}
-                </button>
-              </Tip>
-            </>
+            <Tip label={wholeLabel}>
+              <button
+                type="button"
+                className="k-btn is-quiet insp-like"
+                data-kubai-trigger
+                aria-pressed={state.bookmarked}
+                aria-busy={bookmarking}
+                aria-label={wholeLabel}
+                disabled={busy || bookmarking}
+                onClick={(e) => {
+                  if (e.detail > 1) return;
+                  if (state.bookmarked) void feedback?.unbookmark(work);
+                  else collecting.collect(work, { bookmark: "only" });
+                }}
+              >
+                <Heart
+                  className={state.bookmarked ? "pw-heart-filled" : undefined}
+                  size={14}
+                  strokeWidth={1.75}
+                  trigger="parent"
+                />
+                <span className="k-label">{t("browse.pixivWork")}</span>
+                {bookmarking && <Writing />}
+              </button>
+            </Tip>
           )}
         </div>
         {hasFacts && (
