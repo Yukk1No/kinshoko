@@ -199,6 +199,11 @@ pub(crate) fn manage_library_state_for_test<R: Runtime>(app: &AppHandle<R>, devi
 }
 
 #[cfg(test)]
+pub(crate) fn workspace_wake_count_for_test<R: Runtime>(app: &AppHandle<R>) -> u64 {
+    app.state::<LibraryState>().workspace_wake.snapshot()
+}
+
+#[cfg(test)]
 pub(crate) fn create_library_for_test<R: Runtime>(
     app: &AppHandle<R>,
     root: &Path,

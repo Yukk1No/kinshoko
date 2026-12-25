@@ -54,7 +54,9 @@ pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
             },
         ),
         // Legacy stub: no payload; windows re-read the reconciled list.
-        AppNotice::CaptureHistoryChanged => app.emit("capture-history", ()),
+        AppNotice::CaptureHistoryChanged | AppNotice::CaptureCollectionCommitted => {
+            app.emit("capture-history", ())
+        }
         AppNotice::OpenInKinshokoRequested => app.emit("open-in-kinshoko", ()),
         AppNotice::OpenFilesRequested => app.emit("open-files", ()),
         AppNotice::CaptureCollectionRequested => app.emit("capture-collection-request", ()),
@@ -94,7 +96,9 @@ fn state_topics(notice: &AppNotice) -> Vec<String> {
         AppNotice::ApplicationSettingsRestored(_) => fixed(&["settings-restored", "safe-mode"]),
         AppNotice::ReferenceGroupsChanged => fixed(&["reference-groups"]),
         AppNotice::DeskChanged => fixed(&["desk"]),
-        AppNotice::CaptureHistoryChanged => fixed(&["capture-history"]),
+        AppNotice::CaptureHistoryChanged | AppNotice::CaptureCollectionCommitted => {
+            fixed(&["capture-history"])
+        }
         // Registry and library commits change what a capture's collection points at; the list
         // re-reads once per commit. High-frequency task progress never reaches it.
         AppNotice::RegistryChanged | AppNotice::LibraryWriteCommitted => {
@@ -349,6 +353,32 @@ mod tests {
                 .iter()
                 .all(|(_, value)| !value.to_string().contains("capture-history")),
             "任务进度不让截图历史重读"
+        );
+    }
+
+    #[test]
+    fn combined_collection_commit_emits_one_capture_history_topic_and_legacy_event() {
+        let app = mock_builder()
+            .manage(AppNotices::<MockRuntime>::new(vec![on_notice]))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let (sender, receiver) = mpsc::channel();
+        for name in ["state-changed", "capture-history"] {
+            let sender = sender.clone();
+            app.listen(name, move |event| {
+                let value = serde_json::from_str::<Value>(event.payload()).unwrap();
+                sender.send((name, value)).unwrap();
+            });
+        }
+        publish(app, AppNotice::CaptureCollectionCommitted);
+
+        assert_eq!(
+            receiver.try_iter().collect::<Vec<_>>(),
+            [
+                ("state-changed", json!({"topics": ["capture-history"]})),
+                ("capture-history", Value::Null),
+            ],
         );
     }
 }

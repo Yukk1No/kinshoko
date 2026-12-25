@@ -33,7 +33,7 @@ impl MonitorWake {
         self.condvar.notify_all();
     }
 
-    fn snapshot(&self) -> u64 {
+    pub(super) fn snapshot(&self) -> u64 {
         *lock(&self.seq)
     }
 
@@ -64,6 +64,7 @@ pub(crate) fn wake_on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice)
         ) | AppNotice::WritableLibraryChanged(_)
             | AppNotice::RegistryChanged
             | AppNotice::LibraryWriteCommitted
+            | AppNotice::CaptureCollectionCommitted
             | AppNotice::TagGroupsChanged
             | AppNotice::PersonalApproxChanged
             | AppNotice::CatalogLabelsChanged(_)

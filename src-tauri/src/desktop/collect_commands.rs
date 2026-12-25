@@ -17,7 +17,7 @@ use kinshoko_core::library::{FolderNode, SaveDestination};
 use kinshoko_core::reference_groups::RelinkReport;
 use tauri::AppHandle;
 
-use super::{groups, history_changed, lock, pins, state};
+use super::{groups, lock, pins, state};
 use crate::blocking;
 use crate::command_error::CommandError;
 use crate::library;
@@ -93,13 +93,12 @@ fn collect(
         crate::run_log::warn("截图已收进图库，但截图历史没记下", &failure);
         warnings.push(Failure::project(failure));
     }
-    if !collected.is_empty() {
-        if let Err(error) = library::publish_collected(app, &library) {
-            crate::run_log::warn("截图已收进图库，但标签定义没发布", &error);
-            warnings.push(warning(error));
-            settled = false;
-        }
-        history_changed(app);
+    if !collected.is_empty()
+        && let Err(error) = library::publish_collected(app, &library)
+    {
+        crate::run_log::warn("截图已收进图库，但标签定义没发布", &error);
+        warnings.push(warning(error));
+        settled = false;
     }
     let members = relink(app, &library, &collected, &mut warnings);
 

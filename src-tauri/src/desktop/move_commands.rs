@@ -24,7 +24,7 @@ use kinshoko_core::library::SaveDestination;
 use kinshoko_core::reference_groups::Desk;
 use tauri::AppHandle;
 
-use super::{AppNotice, history_changed, lock, pins, publish, state};
+use super::{AppNotice, lock, pins, publish, state};
 use crate::blocking;
 use crate::command_error::CommandError;
 use crate::library;
@@ -191,10 +191,9 @@ fn visible(app: &AppHandle, reference: &CollectedCapture) -> Option<CollectedCap
     })
 }
 
-/// 两库、参考组与截图历史都可能变了：界面各自重读；改了来源的钉图重画。
+/// 两库、参考组与截图历史都可能变了：合并为一次提交失效通知，界面各自重读；改了来源的钉图重画。
 fn notify(app: &AppHandle, converted: &[String]) {
-    publish(app, AppNotice::LibraryWriteCommitted);
-    history_changed(app);
+    publish(app, AppNotice::CaptureCollectionCommitted);
     super::groups::changed(app);
     pins::converted_to_references(app, converted);
 }
