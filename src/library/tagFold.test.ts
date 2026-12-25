@@ -1,12 +1,30 @@
 import { expect, it } from "vitest";
-import { BREATH, foldLevels, pickFold } from "./tagFold";
+import { BREATH, type Fit, fitSteps, foldLevels, pickFit } from "./tagFold";
 
-const need = (level: number) => [700, 640, 560][level];
+const need = ({ tight, fold }: Fit) => (tight ? [700, 640, 560][fold] : 750);
 
-it("放得下就全部放出；放不下先收低可信，再收中可信；都放不下用收得最多的", () => {
-  const pick = (room: number) => pickFold([0, 1, 2], need, room);
-  expect([700 + BREATH, 699 + BREATH, 640 + BREATH, 639 + BREATH, 560 + BREATH, 400].map(pick)).toEqual([
-    0, 1, 1, 2, 2, 2,
+it("放得下就用宽松间距、全部放出；放不下先收间距，再收低可信、中可信；都放不下用收得最多的", () => {
+  const pick = (room: number) => {
+    const { tight, fold } = pickFit(fitSteps([0, 1, 2]), need, room);
+    return `${tight ? "tight" : "roomy"} ${fold}`;
+  };
+  const rooms = [750, 749, 700, 699, 640, 639, 560].map((room) => room + BREATH);
+  expect([...rooms, 400].map(pick)).toEqual([
+    "roomy 0",
+    "tight 0",
+    "tight 0",
+    "tight 1",
+    "tight 1",
+    "tight 2",
+    "tight 2",
+    "tight 2",
+  ]);
+});
+
+it("没有标签可收时照样能收紧间距", () => {
+  expect(fitSteps([0])).toEqual([
+    { tight: false, fold: 0 },
+    { tight: true, fold: 0 },
   ]);
 });
 
