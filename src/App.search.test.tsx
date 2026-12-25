@@ -27,6 +27,20 @@ describe("查找", () => {
   const lastInput = () => (sent("workspace_resolve").at(-1) as { input: SearchInput }).input;
   const lastQuery = () => (sent("workspace_browse").at(-1) as { query: { conditions: ConditionTree } }).query;
 
+  it("标签候选读取失败后仍能回车按文字查找", async () => {
+    const read = Promise.withResolvers<Candidate[]>();
+    backend(library, clean, { workspace_candidates: () => read.promise });
+    render(<App />);
+    const input = await box();
+    fireEvent.change(input, { target: { value: "猫耳" } });
+    await waitFor(() => expect(sent("workspace_candidates")).toHaveLength(1));
+    await act(async () => read.reject({ code: "libraryMoveBusy" }));
+    expect(screen.getByRole("option", { name: "查找“猫耳”" })).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(sent("workspace_resolve")).toHaveLength(1));
+    expect(lastInput().conditions).toEqual([{ any: [{ kind: "text", text: "猫耳", dismissed: [] }], negate: false }]);
+  });
+
   it("登记另一个图库保留全局条件，旧候选和旧条件树按代次重新解析", async () => {
     const other = { id: "L2", name: "私人收藏", root: "E:\\私人收藏" };
     let finishCandidates!: (value: Candidate[]) => void;
@@ -269,6 +283,22 @@ describe("近似查找", () => {
       expect(sent("set_tag_approx")).toEqual([{ libraryId: "L1", a: "B", b: "Q", relation: "notSimilar" }]),
     );
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+  });
+
+  it("加相近标签的候选读取失败时保留输入，不添加相近判断", async () => {
+    const fake = backend(library);
+    render(<LocalSearchFixture />);
+    await pickBlue();
+    fake.on("search_candidates", () => Promise.reject({ code: "libraryMoveBusy" }));
+    fireEvent.click(screen.getByRole("button", { name: "给“蓝发”加相近标签" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "加相近标签" }));
+    const input = dialog.getByRole<HTMLInputElement>("combobox");
+    fireEvent.change(input, { target: { value: "某" } });
+    expect((await dialog.findByRole("alert")).textContent).toContain("无法读取标签");
+    expect(dialog.queryByText("没有匹配的标签")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe("某");
+    expect(sent("set_tag_approx")).toEqual([]);
   });
 
   it("用“＋”从库内标签里挑一个加为相近标签", async () => {

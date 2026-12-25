@@ -5,6 +5,7 @@ const search: Translation<typeof zh> = {
   label: "Search reference images",
   placeholder: "Search tags or text",
   findText: "Search for “{{text}}”",
+  candidatesFailed: "Could not load tags: {{error}}",
   ratingVia: "alias",
   tagVia: "alias",
   originalName: "Original name {{name}}",
