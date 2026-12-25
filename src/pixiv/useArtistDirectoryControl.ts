@@ -3,6 +3,7 @@ import type { ArtistOptions } from "../bindings/ArtistOptions";
 import type { DesiredArtist } from "../bindings/DesiredArtist";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
+import type { SubscriptionPreview } from "../bindings/SubscriptionPreview";
 import { CommandFailure, isErrorCode } from "../ipc";
 import { invalidateLocalSubscriptions, removeLocalSubscription } from "../subscriptions/subscriptionListMirror";
 import {
@@ -13,6 +14,7 @@ import {
   type ArtistDirectory,
   type ArtistDirectoryStamp,
 } from "../state/artistDirectory";
+import { useSubscriptionPreviews } from "../subscriptions/subscriptionPreviewsMirror";
 import { normalizePixivArtistId, pixivArtistKey, samePixivArtistId } from "../subscriptions/pixivArtistId";
 import type { ApplyLibraryWrites, LibraryWrite } from "./libraryWrites";
 import { usePendingKeyAction } from "./usePendingKeyAction";
@@ -22,6 +24,8 @@ export type DirectoryArtistHead = { userId: string; name: string };
 
 type RestoreArtist = { row: DirectoryArtistHead; subscription: Subscription };
 type SubscribeTarget = DirectoryArtistHead & { like?: Subscription | null };
+
+const NO_PREVIEWS: ReadonlyMap<string, SubscriptionPreview> = new Map();
 
 const artistKey = (userId: string) => normalizePixivArtistId(userId) ?? userId;
 
@@ -45,12 +49,17 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
   const { t, pendingKeys, run: mark, fail, noLibrary, undoToast } = usePendingKeyAction();
   // 登录失效时统一目录命令会被后端拒绝；本机订阅名单仍能读，用它在没有目录快照时撑起名录与速切托盘。
   // 这些行不写回目录镜像：它们不是后端目录事实，本地订阅镜像删掉一条后这里跟着少一行。
+  const expired = !directory.value && isLoginExpiredError(directory.error);
+  // 收图概况只给这些行补数量与末次时间：目录读得到、或名单里没有画师时不读。
+  const expiredIds = expired
+    ? (subs.list ?? []).flatMap((s) => (s.target.kind === "pixivArtist" ? [s.id] : [])).join(",") || null
+    : null;
+  const previews = useSubscriptionPreviews(subs.safe, expiredIds, subs.received, subs.moves).value ?? NO_PREVIEWS;
   const expiredLocalRows = useMemo<DirectoryArtist[] | null>(() => {
-    if (directory.value || !isLoginExpiredError(directory.error)) return null;
-    if (!subs.list) return null;
+    if (!expired || !subs.list) return null;
     return subs.list.flatMap((subscription) => {
       if (subscription.target.kind !== "pixivArtist") return [];
-      const preview = subs.previews.get(subscription.id);
+      const preview = previews.get(subscription.id);
       return [
         {
           userId: subscription.target.userId,
@@ -65,7 +74,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
         },
       ];
     });
-  }, [directory.value, directory.error, subs.list, subs.previews]);
+  }, [expired, subs.list, previews]);
   const localById = useMemo(
     () => new Map((subs.list ?? []).map((subscription) => [subscription.id, subscription])),
     [subs.list],
