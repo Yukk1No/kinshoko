@@ -8,7 +8,11 @@ import type { RestoreReport } from "../bindings/RestoreReport";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import type { UnreadableSnapshot } from "../bindings/UnreadableSnapshot";
 import { BackupReminder, BackupSettings } from "./Backup";
+import { BackupFileSettings } from "./BackupFileSettings";
 import { at, backend, empty, listed, narrowed, withTarget } from "./Backup.fixtures";
+import { errorText } from "../ipc";
+import { invalidateRegisteredLibraries } from "../library/workspaceDirectoriesMirror";
+import { ToastProvider } from "../ui/Toast";
 import { chooseOption } from "../test/select";
 import { cssRule } from "../ui/cssRule";
 import settingsCss from "./settings.css?raw";
@@ -332,6 +336,117 @@ describe("设置：备份", () => {
       snapshotId: snapshot.id,
       into: "F:\\恢复",
     });
+  });
+
+  it("页面保持挂载时推送 workspace-changed，实时更新新增和改名后的图库名单", async () => {
+    const initial: BackupStatus = {
+      ...withTarget,
+      plan: { ...withTarget.plan, selection: { kind: "libraries", ids: ["A"], includeLinked: true } },
+    };
+    const fake = backend({ backup_status: initial, backup_preview: narrowed });
+    render(<BackupSettings />);
+
+    const main = await screen.findByRole("checkbox", { name: "主库" });
+    expect(main.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("checkbox", { name: "旧库" }).getAttribute("aria-checked")).toBe("false");
+    const readsBefore = fake.calls("registered_libraries").length;
+
+    await act(async () => {
+      await emit("workspace-changed", {
+        revision: "r2",
+        libraries: [
+          { library: { id: "A", name: "主力库", root: "D:\\主库" }, unavailable: null },
+          { library: { id: "B", name: "旧库", root: "D:\\旧库" }, unavailable: null },
+          { library: { id: "C", name: "新库", root: "D:\\新库" }, unavailable: null },
+        ],
+      });
+    });
+
+    expect(screen.queryByRole("checkbox", { name: "主库" })).toBeNull();
+    expect(screen.getByRole("checkbox", { name: "主力库" }).getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("checkbox", { name: "旧库" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.getByRole("checkbox", { name: "新库" }).getAttribute("aria-checked")).toBe("false");
+    expect(fake.calls("registered_libraries")).toHaveLength(readsBefore);
+  });
+
+  it("初读图库名单失败时只通过 errorText 报一次错、不覆写现有范围，重读成功后恢复", async () => {
+    const failure: CommandError = { code: "io", detail: "注册表被占用" };
+    const fake = backend({
+      backup_status: withTarget,
+      backup_preview: narrowed,
+      set_backup_selection: (args) => ({ ...withTarget, plan: { ...withTarget.plan, selection: args.selection } }),
+      registered_libraries: () => Promise.reject(failure),
+    });
+    render(
+      <ToastProvider>
+        <BackupReminder />
+        <BackupFileSettings />
+        <BackupSettings />
+      </ToastProvider>,
+    );
+
+    const expected = errorText(failure);
+    expect(await screen.findByText(expected)).toBeTruthy();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(document.querySelectorAll(".k-toast")).toHaveLength(0);
+
+    // 同一份失败在状态刷新重渲染时不重复刷屏，也不覆写现有范围。
+    await act(() => emit("backup-status", withTarget));
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(fake.calls("set_backup_selection")).toEqual([]);
+
+    // 名单失败时点选“所选图库”不能把现有范围覆写为空 ids。
+    await chooseOption(screen.getByRole("combobox", { name: "备份范围" }), "所选图库");
+    expect(screen.getByRole("option", { name: "所选图库" }).getAttribute("aria-disabled")).toBe("true");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await act(async () => {});
+    expect(fake.calls("set_backup_selection")).toEqual([]);
+    expect(screen.getByRole("combobox", { name: "备份范围" }).getAttribute("data-value")).toBe("all");
+
+    // 恢复后端并触发重读：报错消失，名单恢复可选。
+    fake.on("registered_libraries", [
+      { library: { id: "A", name: "主库", root: "D:\\主库" }, unavailable: null },
+      { library: { id: "B", name: "旧库", root: "D:\\旧库" }, unavailable: null },
+    ]);
+    await act(async () => {
+      invalidateRegisteredLibraries();
+    });
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+
+    await chooseOption(screen.getByRole("combobox", { name: "备份范围" }), "所选图库");
+    expect(await screen.findByRole("checkbox", { name: "主库" })).toBeTruthy();
+    expect(screen.getByRole("checkbox", { name: "旧库" })).toBeTruthy();
+  });
+
+  it("已有指定图库范围时初读名单失败不覆写为空 ids，重读成功后保留原勾选", async () => {
+    const failure: CommandError = { code: "io", detail: "读取登记失败" };
+    const initial: BackupStatus = {
+      ...withTarget,
+      plan: { ...withTarget.plan, selection: { kind: "libraries", ids: ["A"], includeLinked: true } },
+    };
+    const fake = backend({
+      backup_status: initial,
+      backup_preview: narrowed,
+      registered_libraries: () => Promise.reject(failure),
+    });
+    render(<BackupSettings />);
+
+    expect(await screen.findByText(errorText(failure))).toBeTruthy();
+    expect(screen.getAllByRole("alert")).toHaveLength(1);
+    expect(fake.calls("set_backup_selection")).toEqual([]);
+
+    fake.on("registered_libraries", [
+      { library: { id: "A", name: "主库", root: "D:\\主库" }, unavailable: null },
+      { library: { id: "B", name: "旧库", root: "D:\\旧库" }, unavailable: null },
+    ]);
+    await act(async () => {
+      invalidateRegisteredLibraries();
+    });
+    const main = await screen.findByRole("checkbox", { name: "主库" });
+    expect(main.getAttribute("aria-checked")).toBe("true");
+    expect(screen.getByRole("checkbox", { name: "旧库" }).getAttribute("aria-checked")).toBe("false");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(fake.calls("set_backup_selection")).toEqual([]);
   });
 });
 
