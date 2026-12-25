@@ -6,16 +6,7 @@ import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import type { ScopeSelection } from "../bindings/ScopeSelection";
 import type { StoredReason } from "../bindings/StoredReason";
 import type { Uncovered } from "../bindings/Uncovered";
-import {
-  backupSnapshots,
-  pickFolder,
-  registeredLibraries,
-  restoreBackup,
-  setBackupSelection,
-  setBackupTarget,
-  startBackup,
-  errorText,
-} from "../ipc";
+import { pickFolder, registeredLibraries, setBackupSelection, setBackupTarget, startBackup, errorText } from "../ipc";
 import { Archive, CircleCheck, HardDrive, Library } from "kubai-icons-react/line";
 import { PathText } from "../ui/PathText";
 import { SettingsGroup, SettingsRow, StatusPill } from "../ui/SettingsList";
@@ -77,7 +68,6 @@ export function BackupSettings() {
   const [error, setError] = useState<string | null>(null);
   const [pendingSelection, setPendingSelection] = useState<ScopeSelection | null>(null);
   const fail = useCallback((e: unknown) => setError(errorText(e)), []);
-  const history = useSnapshotRestore(fail);
   const nextSelection = useRef<ScopeSelection | null>(null);
   const selectionSave = useRef<Promise<boolean> | null>(null);
 
@@ -87,6 +77,7 @@ export function BackupSettings() {
 
   const selection = pendingSelection ?? status?.plan.selection ?? null;
   const target = status?.plan.target ?? null;
+  const history = useSnapshotRestore({ target }, fail);
   const isRunning = status?.running != null;
   const queryKey = previewKey(selection, target);
   const preview = useBackendMirror(backupPreviewMirror, queryKey, selection !== null && !isRunning);
@@ -285,12 +276,7 @@ export function BackupSettings() {
           >
             <span className="k-label">{t("start")}</span>
           </button>
-          <button
-            type="button"
-            className="k-btn is-sm"
-            disabled={history.busy}
-            onClick={() => void history.open({ list: backupSnapshots, restore: (id, into) => restoreBackup(id, into) })}
-          >
+          <button type="button" className="k-btn is-sm" disabled={history.busy} onClick={() => void history.open()}>
             <span className="k-label">{t("history")}</span>
           </button>
         </SettingsRow>
