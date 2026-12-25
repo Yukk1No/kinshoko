@@ -15,8 +15,10 @@ const HARNESS = pathToFileURL(join(import.meta.dirname, "layoutHarness.mjs")).hr
 /** 主量测宽度（平常与可拖最窄）以及极窄/主题/语言实测矩阵（160 / 200 / 280 / 320，浅/深，中/英）。 */
 const WIDTHS = [320, 280];
 const MATRIX_PANELS = [
+  "single-sameone",
   "single-sameshort",
   "pixiv-one",
+  "pixiv-oneheld",
   "pixiv-short",
   "pixiv-liked",
   "pixiv-partial",
@@ -82,7 +84,14 @@ async function probe() {
   const hosts = [...document.querySelectorAll("[data-panel]")];
   const extra = { single: ".insp-file-info", many: ".insp-dirs" };
   const loaded = (host, name = host.dataset.panel) => {
-    if (name.startsWith("pixiv-")) return Boolean(host.querySelector(".selection"));
+    if (name.startsWith("pixiv-")) {
+      // 有色卡的要等颜色读到、画好；没有色卡的（选了几页、几件）内容出来就行。
+      const stroke = host.querySelector(".insp-stroke");
+      return Boolean(
+        host.querySelector(".selection") &&
+          (!stroke || (stroke.querySelector("button") && stroke.matches("[data-flat], :has(> canvas[data-on])"))),
+      );
+    }
     if (!host.querySelector('.tag-panel[aria-busy="false"]')) return false;
     if (!host.querySelector(extra[name.split("-")[0]] ?? ".selection")) return false;
     // 主图库单图必须真实加载完成：头部动作按钮和一笔色卡都已到位。
@@ -152,15 +161,13 @@ async function probe() {
     const trayEl = panel.querySelector("dl.insp-facts.is-tray");
     const tagsEl = panel.querySelector(".tag-panel");
     const sizeEl = panel.querySelector(".insp-size");
-    const actionsEl = panel.querySelector(".pw-insp-actions");
     const comboText = /收藏 \+ 收图|Bookmark \+ add/;
     const comboSelector =
       'button[aria-label*="收藏并收图"], button[aria-label*="收藏 + 收图"], button[aria-label*="Bookmark on pixiv and add"]';
     const hasComboButton = Boolean(
       panel.querySelector(comboSelector) ||
-        [...panel.querySelectorAll(".pw-insp-actions button")].some((b) => comboText.test(b.textContent ?? "")),
+        [...panel.querySelectorAll("button")].some((b) => comboText.test(b.textContent ?? "")),
     );
-    const trayHasButton = trayEl ? trayEl.querySelector("button") !== null : false;
     const trayLook = trayEl
       ? (() => {
           const s = getComputedStyle(trayEl);
@@ -173,34 +180,49 @@ async function probe() {
           };
         })()
       : null;
-    // 动作行里所有按钮紧凑就近，禁止两端拉开空白沙漠，单件作品只放纯图标按钮。
-    const rowActionBtns = actionsEl
-      ? [...actionsEl.querySelectorAll("button")].filter((btn) => btn.checkVisibility())
-      : [];
-    const actionBtnGaps = [];
-    for (let i = 1; i < rowActionBtns.length; i++) {
-      const prev = rowActionBtns[i - 1].getBoundingClientRect();
-      const curr = rowActionBtns[i].getBoundingClientRect();
-      if (Math.abs(prev.top - curr.top) < 12) actionBtnGaps.push(Math.round(curr.left - prev.right));
-    }
-    // 每一行（极窄时会折行）第一个图标离内容区左沿多远：和标签、托盘对齐。
-    const actionRowStarts = [];
-    let previous = null;
-    for (const node of actionsEl?.children ?? []) {
-      const rect = node.getBoundingClientRect();
-      if (previous === null || rect.left <= previous) {
-        actionRowStarts.push(node.querySelector("svg").getBoundingClientRect().left - start);
-      }
-      previous = rect.left;
-    }
-    // 收齐时“图库”与库名在同一条基线上。
-    const heldFact = panel.querySelector(".pw-insp-fact-held");
-    const heldOffset = heldFact
-      ? heldFact.lastElementChild.getBoundingClientRect().top -
-        heldFact.closest("dd").previousElementSibling.getBoundingClientRect().top
-      : null;
-    const allIconBtns = rowActionBtns.length > 0 && rowActionBtns.every((btn) => btn.classList.contains("k-icon-btn"));
-    const heartBtn = panel.querySelector(".pw-insp-actions .insp-like");
+    // 从上到下各块：名字、尺寸、色卡、标签、托盘。相邻两块之间的距离与图库单图逐项比。
+    const box = (node) => node?.getBoundingClientRect();
+    const blocks = {
+      name: panel.querySelector(".insp-name"),
+      size: sizeEl,
+      stroke: panel.querySelector(".insp-stroke"),
+      tags: tagsEl,
+      tray: trayEl,
+    };
+    const present = Object.entries(blocks).filter(([, node]) => node);
+    const spacing = present.slice(1).map(([key, node], i) => {
+      const above = present[i];
+      return [`${above[0]}-${key}`, Math.round((box(node).top - box(above[1]).bottom) * 2) / 2];
+    });
+    // 托盘每一行：名称与内容从哪里开始、多高、行尾的图标或日期离右沿多远。
+    const rows = [...(trayEl?.querySelectorAll(":scope > dt") ?? [])].map((dt) => {
+      const dd = dt.nextElementSibling;
+      const acts = dd.querySelector(".insp-source-acts, time");
+      return {
+        label: dt.textContent,
+        labelAt: Math.round(box(dt).left - start),
+        valueAt: Math.round(box(dd).left - start),
+        height: Math.round(box(dd).height),
+        endGap: acts ? Math.round(box(trayEl).right - box(acts).right) : null,
+        text: look(dd),
+        buttons: [...dd.querySelectorAll("button, a")].map((node) => {
+          const { width, height } = box(node);
+          return { icon: node.classList.contains("k-icon-btn"), width: Math.round(width), height: Math.round(height) };
+        }),
+      };
+    });
+    const infoEl = panel.querySelector(".insp-single > .insp-file-info");
+    const info = infoEl && {
+      height: Math.round(box(infoEl).height),
+      toEnd: Math.round(box(body).bottom - pad("Bottom") - box(infoEl).bottom),
+      look: look(infoEl.querySelector("summary")),
+    };
+    const headActs = [...panel.querySelectorAll(".insp-acts .k-icon-btn")].map((node) => {
+      const { width, height, right } = box(node);
+      return { width, height, fromEdge: Math.round(edge - right) };
+    });
+    const strokeHeight = blocks.stroke ? box(blocks.stroke).height : null;
+    const heartBtn = panel.querySelector(".insp-source .insp-like");
     const heartStyle = heartBtn
       ? {
           pressed: heartBtn.getAttribute("aria-pressed"),
@@ -239,7 +261,7 @@ async function probe() {
         }
       }
     }
-    const artistBtn = panel.querySelector(".pw-insp-by > .insp-link");
+    const artistBtn = panel.querySelector(".is-title .tag-find");
     return [
       host.dataset.panel,
       {
@@ -266,31 +288,16 @@ async function probe() {
           ? panel.querySelector(".pw-insp-paging").getBoundingClientRect().left - start
           : null,
         trayLook,
-        trayHasButton,
-        actionBtnCount: rowActionBtns.length,
-        actionBtnGaps,
-        actionRowStarts,
-        heldOffset,
-        actionBtnSizes: rowActionBtns.map((btn) => {
-          const r = btn.getBoundingClientRect();
-          return { width: Math.round(r.width), height: Math.round(r.height) };
-        }),
+        spacing,
+        rows,
+        info,
+        headActs,
+        strokeHeight,
         hasComboButton,
-        allIconBtns,
         heartStyle,
         tinyButtons,
         clippedButtons,
         overlappingButtons,
-        sizeBeforeTags:
-          sizeEl && tagsEl ? sizeEl.getBoundingClientRect().bottom <= tagsEl.getBoundingClientRect().top + 1 : null,
-        tagsBeforeActions:
-          tagsEl && actionsEl
-            ? tagsEl.getBoundingClientRect().bottom <= actionsEl.getBoundingClientRect().top + 1
-            : null,
-        actionsBeforeTray:
-          actionsEl && trayEl
-            ? actionsEl.getBoundingClientRect().bottom <= trayEl.getBoundingClientRect().top + 1
-            : null,
         artistAlign: artistBtn ? getComputedStyle(artistBtn).textAlign : null,
         hasStroke: Boolean(panel.querySelector(".insp-stroke > button")),
         hasHeaderActs: Boolean(panel.querySelector(".insp-acts button")),
@@ -333,11 +340,11 @@ async function probe() {
     switched.push({ name, now: await rounded(switching), fresh: await rounded(fresh) });
   }
 
-  // 同一件作品收图/收藏状态变化增减事实托盘后，内容变矮或变高，间距要重新量。
+  // 同一件作品登录过期、恢复时托盘多一行、少一行后，内容变矮或变高，间距要重新量。
   const changing = document.querySelector("[data-changing]");
   const room = panels["pixiv-liked"].need.roomy + 10;
   const changed = [];
-  for (const name of ["pixiv-partial", "pixiv-liked", "pixiv-partial", "pixiv-liked"]) {
+  for (const name of ["pixiv-expired", "pixiv-liked", "pixiv-expired", "pixiv-liked"]) {
     window.showWork(name);
     await frames(4);
     const { gap, scrolled, bar } = await atHeight(changing, room);
@@ -421,7 +428,8 @@ const CONTENTS = ["short", "long", "huge", "plain", "named", "empty"];
 /** 订阅作品的情形，见 inspectorPixiv.panels.tsx。 */
 const PIXIV = [
   ...["one", "short", "long", "huge", "none", "name"],
-  ...["liked", "partial", "collected", "held", "old", "busy", "collecting", "expired", "animation", "unread"],
+  ...["oneheld", "explicit", "reading", "liked", "partial", "collected", "held", "old"],
+  ...["busy", "collecting", "expired", "animation", "unread"],
   ...["page", "page2", "pages", "many"],
 ].map((name) => `pixiv-${name}`);
 const MULTI = [
@@ -492,11 +500,12 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
       lineHeight: box.lineHeight,
       color: box.color,
     });
-    // 单对象主标题角色：图库作者 = 图库无作者文件名 = 订阅单件 / 托盘单页作品名（统一 16/24/600）。
+    // 单对象主标题角色：图库作者 = 图库无作者文件名 = 订阅作品的画师（统一 16/24/600）；作品名同图库的角色、作品一行。
     const singleTitle = typeOf(single.title.name);
     expect(typeOf(plain.heading)).toEqual(singleTitle);
     for (const name of ["pixiv-one", "pixiv-short", "pixiv-name", "pixiv-page"]) {
-      expect(typeOf(results["320-light-zh"][name].heading), name).toEqual(singleTitle);
+      expect(typeOf(results["320-light-zh"][name].title.name), name).toEqual(singleTitle);
+      expect(typeOf(results["320-light-zh"][name].heading), name).toEqual(typeOf(single.primary.name));
     }
     // 多选与批量标题角色：图库多选 = 图库全选 = 订阅多选 = 订阅托盘多页（统一 16/24/600）。
     const batchTitle = typeOf(many.heading);
@@ -511,64 +520,61 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
     }
   });
 
-  it("provides two independent compact actions without combo button and separates factual tray", () => {
-    const single = results["320-light-zh"]["single-long"];
-    // 第 2 页没有尺寸时，页数贴左对齐；有尺寸时仍靠右。
-    expect(Math.abs(results["320-light-zh"]["pixiv-page2"].pagingOffset)).toBeLessThan(1);
-    expect(results["320-light-zh"]["pixiv-page"].pagingOffset).toBeGreaterThan(80);
-    expect(single.trayLook).toBeTruthy();
-
-    // 所有订阅详情状态都不出现“收藏 + 收图”组合按钮。
-    for (const name of PIXIV) {
-      expect(results["320-light-zh"][name].hasComboButton, `${name} must not have combo button`).toBe(false);
+  // 同一件作品（同画师、同尺寸、同标签）在图库与订阅页各开一块，逐项比排版：内容可以不同，位置、字号、间距不能不同。
+  it.each([
+    ["pixiv-one", "single-sameone"],
+    ["pixiv-oneheld", "single-sameone"],
+    ["pixiv-short", "single-sameshort"],
+    ["pixiv-held", "single-sameshort"],
+  ])("lays out %s exactly like %s in the library", (pixiv, library) => {
+    for (const key of ["320-light-zh", "280-light-zh", "320-dark-en"]) {
+      const one = results[key][pixiv];
+      const same = results[key][library];
+      if (!one || !same) continue;
+      expect(same.rows, `${key} the library panel is complete`).toHaveLength(3);
+      expect(one.spacing, `${key} block spacing`).toEqual(same.spacing);
+      expect(one.strokeHeight, `${key} colour stroke`).toBe(same.strokeHeight);
+      expect(one.strokeHeight).toBe(48);
+      expect(one.trayLook, `${key} tray`).toEqual(same.trayLook);
+      const place = ({ label, labelAt, valueAt, height, text }) => ({ label, labelAt, valueAt, height, text });
+      expect(one.rows.map(place), `${key} rows`).toEqual(same.rows.map(place));
+      // 来源行尾的心形与浏览器、分级行尾的日期在同一处；位置行尾的收图与它们对齐。
+      expect(one.rows[0].endGap, `${key} source icons`).toBe(same.rows[0].endGap);
+      expect(one.rows[1].endGap, `${key} collect icon`).toBe(same.rows[0].endGap);
+      expect(one.rows[2].endGap, `${key} date`).toBe(same.rows[2].endGap);
+      expect(one.rows[0].buttons.filter((b) => b.icon)).toEqual(same.rows[0].buttons.filter((b) => b.icon));
+      expect(one.info, `${key} file info`).toEqual(same.info);
+      expect(one.headActs, `${key} header actions`).toEqual(same.headActs);
     }
+  });
 
-    // 未收未藏、已收藏未收、多选等无事实时：不渲染空事实托盘；独立动作紧凑排布、热区达标。
-    for (const name of ["pixiv-one", "pixiv-short", "pixiv-none", "pixiv-liked"]) {
-      const one = results["320-light-zh"][name];
-      expect(one.trayLook, `${name} should not draw empty tray`).toBeNull();
-      expect(one.actionBtnCount, name).toBe(2);
-      expect(one.allIconBtns, `${name} uses compact icon buttons like library`).toBe(true);
-      for (const gap of one.actionBtnGaps) expect(gap, `${name} action gap`).toBeLessThanOrEqual(16);
-      for (const sz of one.actionBtnSizes) {
-        expect(sz.width, name).toBeGreaterThanOrEqual(28);
-        expect(sz.height, name).toBeGreaterThanOrEqual(28);
+  it("keeps the colour stroke, facts and separate actions in every pixiv state, never a combined button", () => {
+    const view = results["320-light-zh"];
+    const single = view["single-long"];
+    // 第 2 页没有尺寸时，页数贴左对齐；有尺寸时仍靠右。
+    expect(Math.abs(view["pixiv-page2"].pagingOffset)).toBeLessThan(1);
+    expect(view["pixiv-page"].pagingOffset).toBeGreaterThan(80);
+    for (const name of PIXIV) {
+      const one = view[name];
+      expect(one.hasComboButton, `${name} must not have combo button`).toBe(false);
+      expect(one.trayLook, name).toEqual(single.trayLook);
+      const several = ["pixiv-pages", "pixiv-many"].includes(name);
+      expect(one.hasStroke, `${name} colour stroke`).toBe(!several);
+      expect(one.info !== null, `${name} file info`).toBe(!several);
+      expect(
+        one.rows.map(({ label }) => label),
+        name,
+      ).toEqual(name === "pixiv-many" ? ["位置", "分级"] : ["来源", "位置", "分级"]);
+      // 每一行都有内容，动作都是行尾 24 px 图标，不另起一行。
+      for (const row of one.rows.filter((r) => r.label !== "来源" || name !== "pixiv-expired")) {
+        if (["pixiv-name", "pixiv-pages"].includes(name)) continue;
+        expect(row.height, `${name} ${row.label}`).toBeLessThanOrEqual(24);
       }
     }
-    expect(results["320-light-zh"]["pixiv-many"].trayLook).toBeNull();
-    expect(results["320-light-zh"]["pixiv-many"].actionBtnCount).toBe(2);
-
-    // 有真实事实时：浅暖沙托盘与主图库一致且只放事实信息、绝不塞按钮；顺序为尺寸 → 标签 → 动作 → 事实托盘。
-    for (const name of [
-      "pixiv-partial",
-      "pixiv-collected",
-      "pixiv-held",
-      "pixiv-old",
-      "pixiv-expired",
-      "pixiv-animation",
-      "pixiv-unread",
-      "pixiv-page",
-    ]) {
-      const one = results["320-light-zh"][name];
-      expect(one.trayLook, name).toEqual(single.trayLook);
-      expect(one.trayHasButton, `${name} factual tray must not contain buttons`).toBe(false);
-      expect(one.sizeBeforeTags, name).toBe(true);
-      expect(one.tagsBeforeActions, name).toBe(true);
-      expect(one.actionsBeforeTray, name).toBe(true);
-      for (const gap of one.actionBtnGaps) expect(gap, `${name} action gap`).toBeLessThanOrEqual(16);
-    }
-    expect(results["320-light-zh"]["pixiv-partial"].actionBtnCount).toBe(2);
-    expect(results["320-light-zh"]["pixiv-collected"].actionBtnCount).toBe(1);
-    expect(results["320-light-zh"]["pixiv-held"].actionBtnCount).toBe(1);
-
-    for (const name of ["pixiv-collected", "pixiv-held"]) {
-      expect(Math.abs(results["320-light-zh"][name].heldOffset), `${name} label and place line up`).toBeLessThan(0.75);
-    }
-
-    const unlikedHeart = results["320-light-zh"]["pixiv-short"].heartStyle;
-    const likedHeart = results["320-light-zh"]["pixiv-liked"].heartStyle;
-    expect(likedHeart.pressed).toBe("true");
-    expect(likedHeart.color).not.toBe(unlikedHeart.color);
+    const unliked = view["pixiv-short"].heartStyle;
+    const liked = view["pixiv-liked"].heartStyle;
+    expect(liked.pressed).toBe("true");
+    expect(liked.color).not.toBe(unliked.color);
     expect(results["280-light-zh"]["pixiv-name"].artistAlign).toBe("start");
   });
 
@@ -583,14 +589,8 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
         expect(one.clippedButtons, `${key}:${name} clippedButtons`).toEqual([]);
         expect(one.overlappingButtons, `${key}:${name} overlappingButtons`).toEqual([]);
         if (name.startsWith("pixiv-")) {
-          expect(one.trayHasButton, `${key}:${name} trayHasButton`).toBe(false);
           expect(one.hasComboButton, `${key}:${name} hasComboButton`).toBe(false);
-          expect(one.actionRowStarts.length, `${key}:${name} actionRowStarts`).toBeGreaterThan(0);
-          for (const left of one.actionRowStarts) {
-            expect(Math.abs(left), `${key}:${name} action row aligns with tags`).toBeLessThan(1);
-          }
         }
-        for (const gap of one.actionBtnGaps) expect(gap, `${key}:${name} actionGap`).toBeLessThanOrEqual(16);
         expect(one.tall, `${key}:${name} tall`).toMatchObject({ scrolled: 0, bar: false });
         if (one.over !== null) {
           expect(one.over.bar, `${key}:${name} over.bar`).toBe(true);

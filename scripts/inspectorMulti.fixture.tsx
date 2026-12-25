@@ -9,6 +9,7 @@ import type { ImageDetail } from "../src/bindings/ImageDetail";
 import type { TagLabel } from "../src/bindings/TagLabel";
 import type { TagNamespace } from "../src/bindings/TagNamespace";
 import { i18n } from "../src/i18n/instance";
+import { Entry } from "../src/subscriptions/artistJump";
 import { fakeBackend } from "../src/test/backend";
 import { TipProvider } from "../src/ui/Tip";
 import { ToastProvider } from "../src/ui/Toast";
@@ -126,8 +127,20 @@ const detailOf = (id: string): ImageDetail => ({
   versions: { previous: null, newer: [] },
   taggingFailure: null,
   rating: { imageId: id, suggested: "general", manual: null, effective: "general" },
-  pixivWorkId: null,
+  // 同一件作品的两块带着 pixiv 来源，来源一行与订阅页逐项对照。
+  pixivWorkId: id.startsWith("single-same") ? "42" : null,
 });
+/** 登录着 pixiv 的图库页：来源一行写“pixiv 作品”“画师页”，行尾是心形与浏览器。 */
+const entry = {
+  enabled: true,
+  ownerUserId: "1",
+  expired: false,
+  safeMode: false,
+  generation: 0,
+  login: () => {},
+  settings: () => {},
+  open: () => {},
+};
 
 const calls = fakeBackend.typed({
   safe_mode: false,
@@ -280,12 +293,14 @@ flushSync(() =>
     <ToastProvider>
       <TipProvider>
         <FrozenContext value={{} as FrozenSelection}>
-          {panelsToRender.map((panel) => (
-            <div key={panel} data-panel={panel} style={{ display: "flex", height: 1300 }}>
-              <Panel panel={panel} />
-            </div>
-          ))}
-          {!only && <Switching />}
+          <Entry value={entry}>
+            {panelsToRender.map((panel) => (
+              <div key={panel} data-panel={panel} style={{ display: "flex", height: 1300 }}>
+                <Panel panel={panel} />
+              </div>
+            ))}
+            {!only && <Switching />}
+          </Entry>
           <PixivPanels drag={drag} only={only} />
         </FrozenContext>
       </TipProvider>

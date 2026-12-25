@@ -33,6 +33,7 @@ const item = (tags: string[], extra: Partial<PixivWork> = {}) =>
     artist: { userId: "9", name: "画师甲" },
     width: 2480,
     height: 3508,
+    postedAt: Date.UTC(2026, 11, 18, 3),
     displayTags: tags,
     ...extra,
   });
@@ -63,6 +64,8 @@ type Case = {
   writing?: boolean;
   expired?: boolean;
   unreadable?: boolean;
+  /** 收图记录还没读到。 */
+  reading?: boolean;
   followed?: boolean;
   /** 选了几件。 */
   works?: number;
@@ -74,6 +77,12 @@ const CASES: Record<string, Case> = {
   long: { work: item(many(30)) },
   huge: { work: item(many(120)) },
   none: { work: item([]) },
+  oneheld: {
+    work: item(["skeb"], { title: "skeb", artist: { userId: "9", name: "画师もち" } }),
+    receipt: receipt([0], 1),
+  },
+  explicit: { work: item(many(8), { explicit: true }) },
+  reading: { work: item(many(8)), reading: true },
   liked: { work: item(many(8), { bookmarked: true }), followed: true },
   partial: { work: paged(many(8), 5), receipt: receipt([0, 2], 5) },
   collected: { work: item(many(8)), receipt: receipt([0], 1) },
@@ -105,7 +114,10 @@ function Details({ panel }: { panel: string }) {
     collected: new Map(state.receipt ? [[one.id, state.receipt]] : []),
     busy: new Set(state.busy ? [one.id] : []),
     batching: false,
-    lookup: { unreadable: new Set(state.unreadable ? [one.id] : []) },
+    lookup: {
+      resolved: new Set(state.unreadable || state.reading ? [] : [one.id]),
+      unreadable: new Set(state.unreadable ? [one.id] : []),
+    },
     collect: noop,
     collectMany: noop,
   } as unknown as Collecting;
