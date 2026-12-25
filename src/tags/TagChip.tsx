@@ -44,21 +44,32 @@ export function ConfidenceMeter({ score }: { score: number }) {
 const tagClass = (primary: boolean, title: boolean) =>
   `tag-row k-token is-26 is-tag-fill is-inspector${primary ? " is-primary-tag" : ""}${title ? " is-title" : ""}`;
 
-/** 只读的标签（图集的共同标签、订阅作品的标签）：样子同 `TagChip`，没有浮层，不能聚焦。`marks` 跟在名称后面。 */
+/**
+ * 只读的标签（图集的共同标签、订阅作品的标签）：样子同 `TagChip`，没有浮层，不能聚焦。`marks` 跟在名称后面。
+ * 给了 `onPress` 时名称是按钮，样子同图库里点了去查找的作者（订阅作品的画师，点了去看画师的作品）。
+ */
 export function ReadOnlyTag({
   primary = false,
   title = false,
   marks,
+  onPress,
   children,
 }: {
   primary?: boolean;
   title?: boolean;
   marks?: ReactNode;
+  onPress?: () => void;
   children: ReactNode;
 }) {
   return (
-    <li className={`${tagClass(primary, title)} is-read-only`}>
-      <span className="tag-name">{children}</span>
+    <li className={`${tagClass(primary, title)} ${onPress ? "is-findable" : "is-read-only"}`}>
+      {onPress ? (
+        <button type="button" className="tag-name tag-find" onClick={onPress}>
+          {children}
+        </button>
+      ) : (
+        <span className="tag-name">{children}</span>
+      )}
       {marks}
     </li>
   );

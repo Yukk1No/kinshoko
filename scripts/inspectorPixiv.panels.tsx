@@ -110,12 +110,13 @@ const caseOf = (panel: string) => CASES[panel.slice("pixiv-".length)];
 
 function Details({ panel }: { panel: string }) {
   const { work: one, pages, works, ...state } = caseOf(panel);
+  const several = Array.from({ length: works ?? 0 }, (_, i) => ({ ...one, id: `4${i}` }));
   const collecting = {
     collected: new Map(state.receipt ? [[one.id, state.receipt]] : []),
     busy: new Set(state.busy ? [one.id] : []),
     batching: false,
     lookup: {
-      resolved: new Set(state.unreadable || state.reading ? [] : [one.id]),
+      resolved: new Set(state.unreadable || state.reading ? [] : [one, ...several].map(({ id }) => id)),
       unreadable: new Set(state.unreadable ? [one.id] : []),
     },
     collect: noop,
@@ -134,7 +135,7 @@ function Details({ panel }: { panel: string }) {
     <FeedbackContext value={feedback}>
       <OpenCollectedContext value={noop}>
         {works ? (
-          <ManyDetails works={Array.from({ length: works }, () => one)} collecting={collecting} />
+          <ManyDetails works={several} collecting={collecting} />
         ) : pages ? (
           <PageDetails work={one} pages={pages} collecting={collecting} onArtist={noop} />
         ) : (

@@ -1,13 +1,16 @@
 import { Menu } from "@base-ui/react/menu";
 import { Copy, LayoutDashboard, Pin } from "kubai-icons-react/line";
-import { use, useMemo, useRef, useState } from "react";
+import { type ReactNode, use, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import { errorText } from "../ipc/commandError";
+import { thumbnailUrl } from "../ipc/tagsAndSearch";
+import { INSPECTOR_WIDTH } from "../shell/InspectorResizer";
 import { InspectorSize } from "../shell/InspectorSize";
 import { MenuPopup } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { useOptionalToast } from "../ui/Toast";
+import { thumbnailTier } from "../wall/thumbnailTier";
 import { GroupList, type GroupPick } from "../wall/WallMenu";
 import type { PaletteColor } from "./imagePalette";
 import { InspectorActionsContext } from "./inspectorActions";
@@ -60,14 +63,35 @@ export function ImageActions({ libraryId, detail }: { libraryId: string; detail:
   );
 }
 
-/**
- * 画幅与配色（“标本卡”的一笔色卡）：一行尺寸，下面一笔颜料（`ColorStroke`）。每种颜色是一个按钮，悬停或聚焦时色值与占比
- * 写在尺寸行的空处，点一下复制；行尾复制整组。读不到颜色时只有尺寸。
- */
+/** 图库里一张图的画幅与配色，颜色从它的缩略图里读。 */
 export function ImageLook({ libraryId, detail }: { libraryId: string; detail: ImageDetail }) {
+  const tier = thumbnailTier(INSPECTOR_WIDTH.initial * window.devicePixelRatio);
+  const palette = usePalette(`${libraryId}/${detail.id}/${tier}`, thumbnailUrl);
+  return <PictureLook imageId={detail.id} width={detail.width} height={detail.height} palette={palette} />;
+}
+
+/**
+ * 画幅与配色（“标本卡”的一笔色卡），图库单图与订阅作品共用：一行尺寸，下面一笔颜料（`ColorStroke`）。每种颜色是一个按钮，
+ * 悬停或聚焦时色值与占比写在尺寸行的空处，点一下复制；行尾复制整组。读不到颜色时只有尺寸。
+ * `paging` 是订阅作品有几页或第几页：平时写在尺寸行的空处，看颜色时让给色值。
+ */
+export function PictureLook({
+  imageId,
+  width,
+  height,
+  estimated,
+  palette,
+  paging,
+}: {
+  imageId: string;
+  width?: number;
+  height?: number;
+  estimated?: boolean;
+  palette: PaletteColor[] | null;
+  paging?: ReactNode;
+}) {
   const { t } = useTranslation("inspector");
   const toast = useOptionalToast();
-  const palette = usePalette(libraryId, detail.id);
   const colors = useMemo(() => arrange(palette ?? []), [palette]);
   const [active, setActive] = useState(-1);
   const shown: PaletteColor | undefined = colors[active];
@@ -81,13 +105,15 @@ export function ImageLook({ libraryId, detail }: { libraryId: string; detail: Im
 
   return (
     <>
-      <InspectorSize width={detail.width} height={detail.height}>
-        <span className="insp-reading" aria-hidden="true">
-          {shown && (
+      <InspectorSize width={width} height={height} estimated={estimated}>
+        <span className="insp-reading" aria-hidden={shown || !paging ? "true" : undefined}>
+          {shown ? (
             <>
               <b>{shown.hex.toUpperCase()}</b>
               <span>{Math.round(shown.share * 100)}%</span>
             </>
+          ) : (
+            paging && <span className="pw-insp-paging">{paging}</span>
           )}
         </span>
         {colors.length > 0 && (
@@ -106,8 +132,8 @@ export function ImageLook({ libraryId, detail }: { libraryId: string; detail: Im
       </InspectorSize>
       {(palette === null || colors.length > 0) && (
         <ColorStroke
-          key={detail.id}
-          imageId={detail.id}
+          key={imageId}
+          imageId={imageId}
           colors={colors}
           loading={palette === null}
           active={active}

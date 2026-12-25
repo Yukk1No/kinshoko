@@ -350,120 +350,67 @@
 }
 
 /* ---- 订阅作品的详情（src/pixiv/PixivInspectorDetails.tsx）---- */
-/* 名字、尺寸、标签与间距是详情面板共用的（inspector.css、inspector-specimen.css），这里只有订阅才有的几样。 */
+/* 排版就是主图库单图的（inspector.css、inspector-specimen.css），这里只有订阅才有的几样。 */
+/* 作品名在画师下面，和图库里的角色、作品同一级。 */
 .pw-insp-name {
-  overflow-wrap: anywhere;
-}
-/* 画师与关注，选中几页时还有作品名：和图库里的角色、作品同一级。 */
-.pw-insp-by {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 2px 8px;
   margin: 2px 0 0;
   color: var(--ink-2);
   font-size: 13px;
+  font-weight: 400;
   line-height: 20px;
   overflow-wrap: anywhere;
 }
-.pw-insp-by > .insp-link {
-  color: inherit;
-}
-/* 24 高的关注按钮放在 20 高的行里，不把这一行撑高；未关注时用次要轻色，不抢画师名。 */
-.pw-insp-by > .k-icon-btn {
-  position: relative;
-  margin-block: -2px;
-}
-.pw-insp-by > .k-icon-btn:not(:hover, :focus-visible, [aria-pressed="true"]) {
-  color: var(--ink-3);
-}
-/* 有几页、第几页写在尺寸行的行尾；面板窄时折到下一行。 */
-.insp-size:has(> .pw-insp-paging) {
-  flex-wrap: wrap;
-  row-gap: 0;
-  height: auto;
-  min-height: var(--h-xs);
-}
+/* 有几页、第几页写在尺寸行的空处，看颜色时让给色值。没有尺寸时从左边写起。 */
 .pw-insp-paging {
   color: var(--ink-2);
 }
-.pw-insp-paging:not(:first-child) {
-  margin-left: auto;
+.insp-size > .insp-reading:first-child {
+  margin-inline: 0 auto;
 }
-/* 动作与信息分组：独立紧凑动作行直接落在纸面上，按需出现的浅暖沙事实托盘跟在下方 12 px，彼此不混写。 */
-.pw-insp-task {
-  display: grid;
-  gap: 12px;
+/* 面板窄时先让出近似比例，再让出画幅小框，再放不下就折成两行。 */
+@container insp-selection (width < 260px) {
+  .insp-size:has(.pw-insp-paging) > .insp-ratio {
+    display: none;
+  }
 }
-/* 按钮左右各留 8 px，整行左移 8 px：折成几行时，每行的图标都与上方标签、下方托盘左沿对齐。 */
-.pw-insp-actions {
+@container insp-selection (width < 215px) {
+  .insp-size:has(.pw-insp-paging) > .insp-frame {
+    display: none;
+  }
+  .pw-inspector .insp-size {
+    flex-wrap: wrap;
+    row-gap: 0;
+    height: auto;
+    min-height: var(--h-xs);
+  }
+}
+/* 位置一行：内容可以折行，收图图标留在第一行的行尾。 */
+.insp-facts > .pw-insp-place {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.pw-insp-place > [role="status"] {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-  margin-left: -8px;
-}
-.pw-insp-actions > .k-btn {
-  padding-inline: 8px;
-}
-.pw-insp-actions > .k-icon-btn {
-  position: relative;
-}
-/* 带文字的已收藏安静按钮（如托盘整作）：心形图标用强调色，文字保持高对比度墨色，克制耐看。 */
-.pw-insp-actions > .k-btn.insp-like[aria-pressed="true"] {
-  color: var(--ink-2);
-}
-.pw-insp-actions > .k-btn.insp-like[aria-pressed="true"] > svg {
-  color: var(--accent);
-}
-.pw-insp-actions > .k-btn.insp-like[aria-pressed="true"]:hover:not(:disabled) {
-  color: var(--ink);
-}
-.pw-insp-done {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: var(--h);
-  padding-inline: 8px;
-  color: var(--ink-2);
-  font-size: 13px;
-  font-weight: 500;
-}
-.pw-insp-fact {
-  display: grid;
-  gap: 2px;
+  gap: 0 8px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
-.pw-insp-fact-held {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-}
-/* 勾居中，库名仍与左边的“图库”同一条基线。 */
-.pw-insp-fact-held > :last-child {
-  align-self: baseline;
-}
-.pw-insp-fact-held > svg {
-  flex: none;
+/* 收齐后的勾占着收图图标的位置。 */
+.pw-insp-done {
+  display: grid;
+  place-items: center;
+  width: var(--h-xs);
+  height: var(--h-xs);
   color: var(--ink-2);
-}
-/* 浮起面板最窄（160 px，内容区约 120 px）时，安静文字按钮允许折行，避免中英文裁切或撑破容器。 */
-@container insp-selection (width < 160px) {
-  .pw-insp-actions > .k-btn {
-    height: auto;
-    min-height: var(--h);
-    max-width: 100%;
-    padding-block: 5px;
-    white-space: normal;
-    text-align: start;
-  }
 }
 .pw-insp-writing {
   display: inline-flex;
 }
 /* 图标还在时，转圈叠在右上角。 */
+.k-icon-btn:has(> svg + .pw-insp-writing) {
+  position: relative;
+}
 .k-icon-btn > svg + .pw-insp-writing {
   position: absolute;
   inset: 1px 1px auto auto;

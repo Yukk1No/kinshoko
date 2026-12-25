@@ -18,31 +18,57 @@ const STRIP_WIDTH = 120;
 export const stripAddress = (libraryId: string, imageId: string) =>
   `${libraryId}/${imageId}/${thumbnailTier(STRIP_WIDTH * window.devicePixelRatio)}`;
 
-/** 选中几张与全选时的标题：写有几张。`note` 是标题下的一句说明。 */
-export function ManyHeading({ count, note, children }: { count: number; note?: string; children?: ReactNode }) {
-  const { t } = useTranslation("inspector");
+/** 选中几张、几件时的名字一栏：上面并排放图（`children`），下面是写着数目的标题。`note` 是标题下的一句说明。 */
+export function ManyTitle({ title, note, children }: { title: string; note?: string; children?: ReactNode }) {
   return (
     <div className="insp-many">
       {children}
-      <h2 className="k-title">{t("shared.title", { count })}</h2>
+      <h2 className="k-title">{title}</h2>
       {note && <p className="k-description is-body">{note}</p>}
     </div>
   );
 }
 
-/** 选中的几张并排放着，下面写有几张。 */
+/** 选中几张与全选时的标题：写有几张。 */
+export function ManyHeading({ count, ...rest }: { count: number; note?: string; children?: ReactNode }) {
+  const { t } = useTranslation("inspector");
+  return <ManyTitle title={t("shared.title", { count })} {...rest} />;
+}
+
+/** 选中的几张、几件或几页并排放着，最多 5 张，多出来的在最后一张上写“+N”。`srcOf` 给出一张的小图地址，没有就只留底色。 */
+export function ImageStrip<T>({
+  items,
+  keyOf,
+  srcOf,
+}: {
+  items: readonly T[];
+  keyOf: (item: T) => string;
+  srcOf: (item: T) => string | null;
+}) {
+  const more = items.length - STRIP;
+  return (
+    <div className="insp-strip" aria-hidden="true">
+      {items.slice(0, STRIP).map((item, i) => {
+        const src = srcOf(item);
+        return (
+          <span key={keyOf(item)} data-more={i === STRIP - 1 && more > 0 ? `+${more}` : undefined}>
+            {src && <img src={src} alt="" crossOrigin="anonymous" draggable={false} />}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 选中的几张并排放着，下面写有几张。安全模式挡住时只留位置，不放图。 */
 export function SelectionStrip({ libraryId, ids, sealed }: { libraryId: string; ids: string[]; sealed: boolean }) {
-  const more = ids.length - STRIP;
   return (
     <ManyHeading count={ids.length}>
-      <div className="insp-strip" aria-hidden="true">
-        {!sealed &&
-          ids.slice(0, STRIP).map((id, i) => (
-            <span key={id} data-more={i === STRIP - 1 && more > 0 ? `+${more}` : undefined}>
-              <img src={thumbnailUrl(stripAddress(libraryId, id))} alt="" crossOrigin="anonymous" draggable={false} />
-            </span>
-          ))}
-      </div>
+      <ImageStrip
+        items={sealed ? [] : ids}
+        keyOf={(id) => id}
+        srcOf={(id) => thumbnailUrl(stripAddress(libraryId, id))}
+      />
     </ManyHeading>
   );
 }

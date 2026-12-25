@@ -11,8 +11,9 @@ use super::*;
 const LOGGED_THUMBNAILS_LIMIT: u32 = 80;
 static LOGGED_THUMBNAILS: AtomicU32 = AtomicU32::new(0);
 
-/// 允许跨域读取缩略图像素（WebGL2 离场动效）的本应用前端来源精确白名单，严禁通配 `*`。
-const ALLOWED_THUMBNAIL_ORIGINS: &[&str] = &[
+/// 允许跨域读取图片像素（WebGL2 离场动效、详情面板的色卡）的本应用前端来源精确白名单，严禁通配 `*`。
+/// 缩略图协议 `thumb` 与 pixiv 图片协议 `pximg` 共用。
+const ALLOWED_PIXEL_ORIGINS: &[&str] = &[
     "http://tauri.localhost",
     "https://tauri.localhost",
     "tauri://localhost",
@@ -20,19 +21,19 @@ const ALLOWED_THUMBNAIL_ORIGINS: &[&str] = &[
     "http://localhost:1420",
 ];
 
-fn allowed_thumbnail_origin(origin: Option<&str>) -> Option<&'static str> {
+fn allowed_pixel_origin(origin: Option<&str>) -> Option<&'static str> {
     let origin = origin?;
-    ALLOWED_THUMBNAIL_ORIGINS
+    ALLOWED_PIXEL_ORIGINS
         .iter()
         .copied()
         .find(|&allowed| allowed == origin)
 }
 
-fn with_thumbnail_cors(
+pub(crate) fn with_pixel_cors(
     builder: tauri::http::response::Builder,
     origin: Option<&str>,
 ) -> tauri::http::response::Builder {
-    match allowed_thumbnail_origin(origin) {
+    match allowed_pixel_origin(origin) {
         Some(allowed) => builder
             .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, allowed)
             .header(header::VARY, "Origin"),
@@ -46,7 +47,7 @@ pub fn thumbnail_response<R: Runtime>(
     origin: Option<&str>,
 ) -> Response<Vec<u8>> {
     let not_found = || {
-        with_thumbnail_cors(
+        with_pixel_cors(
             Response::builder()
                 .status(StatusCode::NOT_FOUND)
                 .header(header::CACHE_CONTROL, "no-store"),
@@ -103,7 +104,7 @@ pub fn thumbnail_response<R: Runtime>(
     if logged {
         took("缩略图：一张", started, None);
     }
-    with_thumbnail_cors(
+    with_pixel_cors(
         Response::builder()
             .header(header::CACHE_CONTROL, "no-store")
             .header(header::CONTENT_TYPE, mime),

@@ -5,7 +5,7 @@ use crate::blocking::command;
 use crate::command_error::CommandError;
 use kinshoko_core::library::{ImageEdit, SaveDestination, SubscriptionPage};
 use kinshoko_core::subscription::pixiv::{
-    Artist, ArtistsPage, Feed, IMAGE_HOST, PixivWork, WorksPage,
+    Artist, ArtistsPage, Feed, IMAGE_HOST, Image, PixivWork, WorksPage,
 };
 use kinshoko_core::subscription::{
     CollectSelection, Destination, HandReport, ImageArtistRequest, Received, Resolution,
@@ -303,43 +303,51 @@ impl<R: Runtime> Destination for Picked<R> {
 }
 
 /// `pximg` 协议：路径是 `i.pximg.net` 后面的部分。关掉订阅功能后一律不给，也不联网。
-pub fn image_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
-    let status = |code: StatusCode| {
-        Response::builder()
-            .status(code)
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(Vec::new())
-            .expect("响应合法")
-    };
-    let Some(state) = app.try_state::<SubscriptionState>() else {
-        return status(StatusCode::NOT_FOUND);
-    };
-    if !state.account.enabled() {
-        return status(StatusCode::FORBIDDEN);
+/// `origin` 是请求方：本应用的页面能读像素（详情面板的色卡），别的来源只能显示。
+pub fn image_response(app: &AppHandle, path: &str, origin: Option<&str>) -> Response<Vec<u8>> {
+    image_reply(read_image(app, path), origin)
+}
+
+fn image_reply(read: Result<Image, StatusCode>, origin: Option<&str>) -> Response<Vec<u8>> {
+    let reply = Response::builder()
+        // The URL has no account epoch. Each request must pass the current account gate.
+        .header(header::CACHE_CONTROL, "no-store");
+    let reply = crate::library::with_pixel_cors(reply, origin);
+    match read {
+        Ok(image) => reply
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, image.mime)
+            .body(image.bytes),
+        Err(code) => reply.status(code).body(Vec::new()),
     }
-    let Ok(epoch) = state.account.request_epoch() else {
-        return status(StatusCode::FORBIDDEN);
-    };
+    .expect("响应合法")
+}
+
+fn read_image(app: &AppHandle, path: &str) -> Result<Image, StatusCode> {
+    let state = app
+        .try_state::<SubscriptionState>()
+        .ok_or(StatusCode::NOT_FOUND)?;
+    if !state.account.enabled() {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    let epoch = state
+        .account
+        .request_epoch()
+        .map_err(|_| StatusCode::FORBIDDEN)?;
     match state
         .images
         .get(path, state.account.off_flag(), &state.requests, epoch)
     {
         Ok(_) if !state.account.enabled() || state.requests.validate(epoch).is_err() => {
-            status(StatusCode::FORBIDDEN)
+            Err(StatusCode::FORBIDDEN)
         }
-        Ok(image) => Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, image.mime)
-            // The URL has no account epoch. Each request must pass the current account gate.
-            .header(header::CACHE_CONTROL, "no-store")
-            .body(image.bytes)
-            .expect("响应合法"),
+        Ok(image) => Ok(image),
         Err(e) => {
             if e == SourceError::RateLimited {
                 state.poke(false);
             }
             use kinshoko_core::subscription::SourceError as E;
-            status(match e {
+            Err(match e {
                 E::Unsupported => StatusCode::NOT_FOUND,
                 E::RateLimited => StatusCode::TOO_MANY_REQUESTS,
                 E::Status { status: 404 } => StatusCode::NOT_FOUND,
@@ -347,5 +355,50 @@ pub fn image_response(app: &AppHandle, path: &str) -> Response<Vec<u8>> {
                 _ => StatusCode::BAD_GATEWAY,
             })
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn reply(ok: bool, origin: Option<&str>) -> Response<Vec<u8>> {
+        let image = Image {
+            bytes: vec![1, 2, 3],
+            mime: "image/jpeg",
+        };
+        image_reply(ok.then_some(image).ok_or(StatusCode::FORBIDDEN), origin)
+    }
+
+    #[test]
+    fn only_the_app_itself_may_read_pixels_of_a_forwarded_image() {
+        for ok in [true, false] {
+            for origin in ["http://tauri.localhost", "http://localhost:1420"] {
+                let headers = reply(ok, Some(origin)).headers().clone();
+                assert_eq!(headers[header::ACCESS_CONTROL_ALLOW_ORIGIN], origin);
+                assert_eq!(headers[header::VARY], "Origin");
+                assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+            }
+            for origin in [None, Some("*"), Some("null"), Some("https://www.pixiv.net")] {
+                let reply = reply(ok, origin);
+                assert!(
+                    !reply
+                        .headers()
+                        .contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN),
+                    "{origin:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_forwarded_image_keeps_its_bytes_and_a_refusal_has_none() {
+        let shown = reply(true, None);
+        assert_eq!(shown.status(), StatusCode::OK);
+        assert_eq!(shown.headers()[header::CONTENT_TYPE], "image/jpeg");
+        assert_eq!(shown.body(), &[1, 2, 3]);
+        let refused = reply(false, None);
+        assert_eq!(refused.status(), StatusCode::FORBIDDEN);
+        assert!(refused.body().is_empty());
     }
 }
