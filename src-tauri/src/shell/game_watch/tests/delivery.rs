@@ -1,5 +1,6 @@
-//! 真的把 F1、F3、F4 送进前台窗口，看是游戏收到还是快捷键被触发。会拿走前台并按键，所以默认不跑；
-//! 只在没人用的桌面（CI 虚拟机）上跑：
+//! 真的把 F1、F3、F4 送进前台窗口，看是游戏收到还是快捷键被触发；光标停在一张真的钉图窗口上，再送
+//! R、H、Esc，看是游戏收到还是钉图收到。会拿走前台、移动光标并按键，所以默认不跑；只在没人用的桌面
+//! （CI 虚拟机）上跑：
 //!
 //! `cargo nextest run -p kinshoko --lib --run-ignored only -E 'test(the_game_gets_the_keys)' --no-capture`
 //!
@@ -11,16 +12,19 @@ use std::path::Path;
 use std::process::{Child, ChildStdout, Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use pin_shell::windows::{WinShell, dispatch_pending};
+use pin_shell::{GameInFront, Key, PinId, PinInput, PinKeys, PinShell, ScreenRect};
 use windows_sys::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_F1, VK_F3, VK_F4,
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_KEYUP, SendInput, VK_ESCAPE, VK_F1,
+    VK_F3, VK_F4, VK_H, VK_R,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, GetForegroundWindow, GetMessageW,
     GetSystemMetrics, GetWindowThreadProcessId, HWND_MESSAGE, MSG, PostMessageW, RegisterClassW,
-    SM_CXSCREEN, SM_CYSCREEN, SetForegroundWindow, WM_APP, WM_HOTKEY, WM_KEYDOWN, WNDCLASSW,
-    WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
+    SM_CXSCREEN, SM_CYSCREEN, SetCursorPos, SetForegroundWindow, WM_APP, WM_HOTKEY, WM_KEYDOWN,
+    WM_KEYUP, WNDCLASSW, WS_OVERLAPPEDWINDOW, WS_POPUP, WS_VISIBLE,
 };
 
 use super::*;
@@ -31,6 +35,9 @@ const TAKE_FRONT: u32 = WM_APP + 1;
 
 static HOTKEYS: AtomicU32 = AtomicU32::new(0);
 static KEYS: AtomicU32 = AtomicU32::new(0);
+static RELEASES: AtomicU32 = AtomicU32::new(0);
+/// 钉图收到的按键，含按住时的重复。
+static PIN_KEYS: AtomicU32 = AtomicU32::new(0);
 
 unsafe extern "system" fn window_proc(
     hwnd: HWND,
@@ -44,6 +51,9 @@ unsafe extern "system" fn window_proc(
         }
         WM_KEYDOWN => {
             KEYS.fetch_add(1, Ordering::SeqCst);
+        }
+        WM_KEYUP => {
+            RELEASES.fetch_add(1, Ordering::SeqCst);
         }
         TAKE_FRONT => take_front(hwnd),
         _ => {}
@@ -113,7 +123,8 @@ fn a_window_that_reports_its_keys() {
                 // SAFETY：只投递消息。
                 unsafe { PostMessageW(hwnd as HWND, TAKE_FRONT, 0, 0) };
             } else {
-                println!("\nkeys {}", KEYS.swap(0, Ordering::SeqCst));
+                let [keys, releases] = [&KEYS, &RELEASES].map(|n| n.swap(0, Ordering::SeqCst));
+                println!("\nkeys {keys} {releases}");
             }
         }
         std::process::exit(0);
@@ -154,14 +165,20 @@ impl Program {
         writeln!(self.child.stdin.as_mut().unwrap(), "{what}").unwrap();
     }
 
-    /// 上次问过之后收到的按键次数。
+    /// 上次问过之后收到几次按下。
     fn keys(&mut self) -> u32 {
+        self.presses().0
+    }
+
+    /// 上次问过之后收到几次按下、几次松开。
+    fn presses(&mut self) -> (u32, u32) {
         self.say("keys");
         loop {
             let mut line = String::new();
             assert_ne!(self.output.read_line(&mut line).unwrap(), 0, "窗口没开起来");
             if let Some(count) = line.trim().strip_prefix("keys ") {
-                return count.parse().unwrap();
+                let (keys, releases) = count.split_once(' ').unwrap();
+                return (keys.parse().unwrap(), releases.parse().unwrap());
             }
         }
     }
@@ -203,29 +220,81 @@ fn plain_key(accelerator: &str) -> (u32, i32) {
     (0, i32::from(key))
 }
 
+fn send(key: u16, flags: u32) {
+    let input = INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    // SAFETY：`input` 由本函数持有，大小与 INPUT 一致。
+    let sent = unsafe { SendInput(1, &input, size_of::<INPUT>() as i32) };
+    assert_eq!(sent, 1);
+}
+
+/// 依次按下松开这些键，等它们送到。
+fn press(keys: &[u16]) {
+    for &key in keys {
+        send(key, 0);
+        send(key, KEYEVENTF_KEYUP);
+    }
+    settle();
+}
+
+fn settle() {
+    std::thread::sleep(Duration::from_millis(300));
+}
+
 /// 依次按下松开 F1、F3、F4，返回触发了几次快捷键。
 fn press_all() -> u32 {
     HOTKEYS.store(0, Ordering::SeqCst);
-    for key in [VK_F1, VK_F3, VK_F4] {
-        let input = |flags| INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: key,
-                    wScan: 0,
-                    dwFlags: flags,
-                    time: 0,
-                    dwExtraInfo: 0,
-                },
-            },
-        };
-        let inputs = [input(0), input(KEYEVENTF_KEYUP)];
-        // SAFETY：`inputs` 由本函数持有，大小与 INPUT 一致。
-        let sent = unsafe { SendInput(2, inputs.as_ptr(), size_of::<INPUT>() as i32) };
-        assert_eq!(sent, 2);
-    }
-    std::thread::sleep(Duration::from_millis(300));
+    press(&[VK_F1, VK_F3, VK_F4]);
     HOTKEYS.load(Ordering::SeqCst)
+}
+
+/// 上次问过之后钉图收到几次按键。
+fn pin_keys() -> u32 {
+    PIN_KEYS.swap(0, Ordering::SeqCst)
+}
+
+/// 光标下放一张钉图（没有画面，窗口和键盘钩子是真的），停在那里。
+fn a_pin_under_the_cursor(game: GameInFront) {
+    let (ready, is_ready) = mpsc::channel();
+    std::thread::spawn(move || {
+        let pin = PinId(1);
+        let area = ScreenRect {
+            x: 200,
+            y: 150,
+            width: 200,
+            height: 200,
+        };
+        let mut shell = WinShell::new(|| {}).unwrap();
+        let _targets = shell.create(pin).unwrap();
+        shell.set_keys(
+            PinKeys::new([Key::Letter('R'), Key::Letter('H'), Key::Escape]).yielding_to(game),
+        );
+        shell.set_key_area(pin, 0, Some(area));
+        shell.show(pin, area);
+        ready.send(()).unwrap();
+        loop {
+            dispatch_pending();
+            for input in shell.pump() {
+                if matches!(input, PinInput::Key { .. }) {
+                    PIN_KEYS.fetch_add(1, Ordering::SeqCst);
+                }
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    });
+    is_ready.recv().unwrap();
+    // SAFETY：只传值。
+    assert_ne!(unsafe { SetCursorPos(300, 250) }, 0);
 }
 
 #[test]
@@ -240,6 +309,8 @@ fn the_game_gets_the_keys() {
 
     let (changed, changes) = mpsc::channel();
     let (path, settings_dir) = (games.0.clone(), dir.path().to_owned());
+    let game_in_front = GameInFront::default();
+    a_pin_under_the_cursor(game_in_front.clone());
     std::thread::spawn(move || {
         let settings = AppSettings::open(&settings_dir).unwrap();
         let hotkeys = SystemHotkeys {
@@ -250,6 +321,7 @@ fn the_game_gets_the_keys() {
         let bindings = shortcuts.bindings(&settings);
         assert!(bindings.iter().all(|b| b.problem.is_none()), "{bindings:?}");
         watch(&path, |in_front| {
+            game_in_front.set(in_front);
             shortcuts.set_game_in_front(&settings, in_front);
             let _ = changed.send(in_front);
         });
@@ -297,6 +369,47 @@ fn the_game_gets_the_keys() {
         let seen = (press_all(), ordinary.keys(), game.keys());
         println!("after quick switches: (shortcuts, ordinary, game) = {seen:?}");
         assert_eq!(seen, (0, 0, 3));
+
+        // 光标一直停在钉图上。
+        let on_the_pin = [VK_R, VK_H, VK_ESCAPE];
+        while changes.try_recv().is_ok() {}
+        press(&on_the_pin);
+        let seen = (pin_keys(), game.presses());
+        println!("on a pin, game: (pin, (downs, ups)) = {seen:?}");
+        assert_eq!(seen, (0, (3, 3)));
+
+        // 在游戏里按住 R，切走后还按着：这一次一直不归钉图，重新按才算。
+        send(VK_R, 0);
+        settle();
+        ordinary.come_to_front();
+        assert_eq!(next("switched away with R held"), Ok(false));
+        send(VK_R, 0);
+        send(VK_R, KEYEVENTF_KEYUP);
+        settle();
+        let seen = (pin_keys(), game.presses(), ordinary.presses());
+        println!("R held out of the game: (pin, game, ordinary) = {seen:?}");
+        assert_eq!(seen, (0, (1, 0), (1, 1)));
+        press(&on_the_pin);
+        let seen = (pin_keys(), ordinary.presses());
+        println!("on a pin, ordinary program: (pin, (downs, ups)) = {seen:?}");
+        assert_eq!(seen, (3, (0, 0)));
+
+        // 在钉图上按住 R，切进游戏后还按着：钉图不再动作，游戏也收不到半次按键。
+        send(VK_R, 0);
+        settle();
+        game.come_to_front();
+        assert_eq!(next("switched to the game with R held"), Ok(true));
+        assert_eq!(pin_keys(), 1);
+        send(VK_R, 0);
+        send(VK_R, KEYEVENTF_KEYUP);
+        settle();
+        let seen = (pin_keys(), game.presses());
+        println!("R held into the game: (pin, game) = {seen:?}");
+        assert_eq!(seen, (0, (0, 0)));
+        press(&on_the_pin);
+        let seen = (pin_keys(), game.presses());
+        println!("on a pin, game again: (pin, game) = {seen:?}");
+        assert_eq!(seen, (0, (3, 3)));
 
         drop(game);
         drop(ordinary);

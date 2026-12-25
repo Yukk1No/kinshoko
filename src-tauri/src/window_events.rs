@@ -66,6 +66,7 @@ pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
         AppNotice::UpdateChannelChanged => app.emit("update-channel-changed", ()),
         AppNotice::UpdateProgress(progress) => app.emit("update-progress", progress),
         AppNotice::RegistryChanged
+        | AppNotice::ShortcutProblemsChanged
         | AppNotice::LibraryWriteCommitted
         | AppNotice::TagGroupsChanged
         | AppNotice::PersonalApproxChanged
@@ -105,6 +106,7 @@ fn state_topics(notice: &AppNotice) -> Vec<String> {
         AppNotice::ArtistDirectoryChanged(_) => fixed(&["artist-directory"]),
         AppNotice::TaggingStatus(_) => fixed(&["tagging"]),
         AppNotice::UpdateChannelChanged => fixed(&["update-channel"]),
+        AppNotice::ShortcutProblemsChanged => fixed(&["shortcuts"]),
         AppNotice::UpdateProgress(_) => fixed(&["update-progress"]),
         // Requests to one window and notices no window listens to are not state changes.
         AppNotice::DeskGroupStarted { .. }
@@ -248,6 +250,7 @@ mod tests {
             }),
         );
         publish(app, AppNotice::ReferenceGroupsChanged);
+        publish(app, AppNotice::ShortcutProblemsChanged);
         publish(
             app,
             AppNotice::ApplicationSettingsRestored(SafeMode::new(false, Default::default())),
@@ -288,6 +291,7 @@ mod tests {
                 ),
                 ("state-changed", json!({"topics": ["reference-groups"]})),
                 ("reference-groups", Value::Null),
+                ("state-changed", json!({"topics": ["shortcuts"]})),
                 (
                     "state-changed",
                     json!({"topics": ["settings-restored", "safe-mode"]})

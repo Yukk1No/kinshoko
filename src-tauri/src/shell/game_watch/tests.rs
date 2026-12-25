@@ -107,6 +107,10 @@ fn another_program_can_take(key: i32) -> bool {
 /// 系统只把没人注册的键送给前台程序。让出期间系统的热键表里没有我们的键，离开后又有了。
 #[test]
 fn the_system_holds_none_of_our_keys_while_a_game_is_in_front() {
+    // 热键表全系统共用：别的工作区同时跑这条时轮流来。进程结束时系统放开文件锁。
+    let turn = std::fs::File::create(std::env::temp_dir().join("kinshoko-hotkey-test.lock"));
+    let turn = turn.unwrap();
+    turn.lock().unwrap();
     let dir = tempfile::tempdir().unwrap();
     let settings = AppSettings::open(dir.path()).unwrap();
     let keys = ["F1", "F3", "F4"].map(stand_in);

@@ -15,6 +15,7 @@ use windows_registry::CURRENT_USER;
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
 
 use super::ShellState;
+use crate::app_notice::{AppNotice, publish};
 use crate::desktop::win32::{FrontChanges, front_window};
 
 /// Windows 记下的游戏（Game Bar 与游戏模式用的就是它），每个子项一个。没有公开文档。
@@ -58,19 +59,26 @@ fn watch(games: &str, mut changed: impl FnMut(bool)) {
 }
 
 fn apply(app: &AppHandle, in_front: bool) {
-    let unregistered = {
+    // 钉图的按键不用等主线程，先让出。
+    crate::desktop::set_game_in_front(app, in_front);
+    let (before, after) = {
         let state = app.state::<ShellState>();
         let Ok(mut guard) = state.0.lock() else {
             return;
         };
         let shell = &mut *guard;
+        let before = shell.shortcuts.bindings(&shell.settings);
         shell.shortcuts.set_game_in_front(&shell.settings, in_front);
-        let bindings = shell.shortcuts.bindings(&shell.settings);
-        bindings.iter().filter(|b| b.problem.is_some()).count() as u32
+        (before, shell.shortcuts.bindings(&shell.settings))
     };
+    // 设置页开着时要跟着标出或去掉“未注册”。
+    if before != after {
+        publish(app, AppNotice::ShortcutProblemsChanged);
+    }
     crate::run_log::record(if in_front {
         LogEvent::ShortcutsYielded
     } else {
+        let unregistered = after.iter().filter(|b| b.problem.is_some()).count() as u32;
         LogEvent::ShortcutsRestored { unregistered }
     });
 }

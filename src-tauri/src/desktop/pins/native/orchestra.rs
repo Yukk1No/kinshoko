@@ -25,7 +25,8 @@ use kinshoko_core::desktop::frame::{ContentMotion, Monitor, SourceSize, source_s
 use kinshoko_core::desktop::{SavedPin, ScreenRect};
 use pin_shell::trace::{Step, Trace};
 use pin_shell::{
-    Display, Key, MenuKeyGate, MenuKeyTicket, PinCursor, PinId, PinInput, PinKeys, PinShell,
+    Display, GameInFront, Key, MenuKeyGate, MenuKeyTicket, PinCursor, PinId, PinInput, PinKeys,
+    PinShell,
 };
 
 use crate::desktop::pins::alignment::PinSave;
@@ -231,11 +232,17 @@ pub struct Orchestra<S: PinShell, R: RenderPort> {
 impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     #[cfg(test)]
     pub fn new(shell: S, render: R) -> Self {
-        Self::with_menu_keys(shell, render, MenuKeyGate::default())
+        Self::with_gates(
+            shell,
+            render,
+            MenuKeyGate::default(),
+            GameInFront::default(),
+        )
     }
 
-    pub fn with_menu_keys(mut shell: S, render: R, menu_keys: MenuKeyGate) -> Self {
-        shell.set_keys(PinKeys::new(KEYS).with_menu_gate(menu_keys.clone()));
+    pub fn with_gates(mut shell: S, render: R, menu_keys: MenuKeyGate, game: GameInFront) -> Self {
+        let keys = PinKeys::new(KEYS).with_menu_gate(menu_keys.clone());
+        shell.set_keys(keys.yielding_to(game));
         let screens = to_screens(shell.displays());
         let now = Instant::now();
         Orchestra {

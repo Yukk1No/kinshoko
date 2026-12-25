@@ -259,7 +259,9 @@ fn a_new_pin_is_drawn_once_its_image_arrives_then_shown() {
         scale: 1.0,
         profile: None,
     }]);
-    let mut o: O = Orchestra::new(shell, FakeRender::default());
+    let game = GameInFront::default();
+    let render = FakeRender::default();
+    let mut o: O = Orchestra::with_gates(shell, render, MenuKeyGate::default(), game.clone());
     let pin = marker();
     o.open(Frame::at_home(pin.clone(), Look::default()), Instant::now())
         .unwrap();
@@ -268,7 +270,9 @@ fn a_new_pin_is_drawn_once_its_image_arrives_then_shown() {
         o.render().calls,
         [RCall::Attach(A), RCall::Load(A, SourceSize::Width(500))]
     );
-    let keys = PinKeys::new(KEYS).with_menu_gate(o.menu_keys.clone());
+    let keys = PinKeys::new(KEYS)
+        .with_menu_gate(o.menu_keys.clone())
+        .yielding_to(game);
     assert_eq!(o.shell().take_calls(), [Call::Keys(keys), Call::Create(A)]);
 
     o.render_event(

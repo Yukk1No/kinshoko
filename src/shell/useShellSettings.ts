@@ -110,6 +110,8 @@ export function createShellSettings(onChange?: (view: ShellSettingsView) => void
       if (!result.ok) throw result.reason;
       return submitter.state().view!;
     },
+    // 离开游戏后注册快捷键的结果在后台变，不经过设置页的提交（ADR 0027）。
+    topics: ["shortcuts"],
   });
   const submitter = createSettingsSubmitter<ShellSettingsView>({
     describe: errorText,
