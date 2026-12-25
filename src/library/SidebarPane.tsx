@@ -11,6 +11,7 @@ import { useTranslation } from "react-i18next";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { FolderNode } from "../bindings/FolderNode";
 import type { Sidebar } from "../bindings/Sidebar";
+import { i18n } from "../i18n";
 import { createFolder, deleteFolder, editImages, moveFolder, renameFolder, restoreFolder } from "../ipc";
 import { DRAG_IMAGE_SOURCES, DRAG_IMAGES } from "../wall/Wall";
 import { acceptsFrozen, dropFrozen, useFrozenOwner } from "../workspace/frozenConsumers";
@@ -62,6 +63,13 @@ export function droppedImages(e: DragEvent, libraryId: string): string[] {
   return sources
     ? ((JSON.parse(sources) as Record<string, string[] | undefined>)[libraryId] ?? [])
     : (JSON.parse(e.dataTransfer.getData(DRAG_IMAGES) || "[]") as string[]);
+}
+
+/** 普通多选拖来的图里，在这个图库没有可用来源的张数；一个图库里同一张图只有一份，所以两边直接相减。 */
+function skippedImages(e: DragEvent, images: string[]): number {
+  if (!e.dataTransfer.getData(DRAG_IMAGE_SOURCES)) return 0;
+  const dragged = JSON.parse(e.dataTransfer.getData(DRAG_IMAGES) || "[]") as string[];
+  return Math.max(0, dragged.length - images.length);
 }
 
 /** 图片墙上的图拖过来（文件夹自己的拖动用指针事件，见 folderDrag.ts）。 */
@@ -234,14 +242,25 @@ export function SidebarPane({
     setDropTarget(target);
   };
 
+  const showSkipped = (count: number) =>
+    toast.show({ title: i18n.t("wall:notice.selectionSkipped", { count }), tone: "success" });
+
   const drop = (folderId: string) => (e: DragEvent) => {
     e.preventDefault();
     setDropTarget(null);
     if (!canActOnSelection() || typeof e.dataTransfer?.getData !== "function") return;
     try {
-      if (dropFrozen(e, frozen, libraryId, folderId)) return;
+      if (dropFrozen(e, frozen, libraryId, folderId, showSkipped)) return;
       const images = droppedImages(e, libraryId);
-      if (images.length) void run(editImages(libraryId, images, [{ kind: "addToFolder", folderId }]));
+      const skipped = skippedImages(e, images);
+      const write = images.length
+        ? editImages(libraryId, images, [{ kind: "addToFolder", folderId }])
+        : Promise.resolve();
+      void run(
+        write.then(() => {
+          if (skipped) showSkipped(skipped);
+        }),
+      );
     } catch (error) {
       onError(error);
     }
