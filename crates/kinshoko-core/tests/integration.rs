@@ -107,6 +107,8 @@ mod eagle_tag_mapping;
 mod edge_hide;
 #[path = "folder_undo.rs"]
 mod folder_undo;
+#[path = "game_in_front.rs"]
+mod game_in_front;
 #[path = "global_shortcuts.rs"]
 mod global_shortcuts;
 #[path = "image_commands.rs"]

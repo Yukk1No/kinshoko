@@ -3,13 +3,16 @@
 //! 系统热键表是一个 port（[`HotkeyRegistrar`]）：生产中由 Tauri 的全局快捷键插件实现，
 //! 测试中用内存假实现。这里只决定注册什么、失败了怎么办，不关心按键怎样到达。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::settings::{AppSettings, SettingsError, ShortcutAction};
+
+mod game;
+pub use game::{FrontWindow, game_in_front};
 
 /// 系统的全局热键表。
 ///
@@ -164,13 +167,22 @@ impl fmt::Display for ShortcutError {
 
 impl std::error::Error for ShortcutError {}
 
+/// 暂时不占用任何键的原因。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Hold {
+    /// 设置里正在录新键，按键交给设置界面。
+    Recording,
+    /// 前台是游戏，按键交给游戏。
+    Game,
+}
+
 /// 已注册到系统的全局快捷键。
 pub struct GlobalShortcuts<R: HotkeyRegistrar> {
     registrar: R,
     /// 绑定了但没注册上的动作及原因。
     problems: BTreeMap<ShortcutAction, HotkeyFailure>,
-    /// 设置里正在录新键：所有键都已从系统放掉，按键交给设置界面。
-    paused: bool,
+    /// 有任何一条原因时，所有键都已从系统放掉；全部消失后才按当时的设置注册回来。
+    holds: BTreeSet<Hold>,
 }
 
 impl<R: HotkeyRegistrar> GlobalShortcuts<R> {
@@ -179,7 +191,7 @@ impl<R: HotkeyRegistrar> GlobalShortcuts<R> {
         let mut shortcuts = GlobalShortcuts {
             registrar,
             problems: BTreeMap::new(),
-            paused: false,
+            holds: BTreeSet::new(),
         };
         shortcuts.register_all(settings);
         shortcuts
@@ -187,32 +199,53 @@ impl<R: HotkeyRegistrar> GlobalShortcuts<R> {
 
     /// Adopt a complete restored configuration; unavailable OS keys remain visible as problems.
     pub fn reload(&mut self, previous: &AppSettings, next: &AppSettings) {
-        self.release_all(previous);
-        self.register_all(next);
+        if self.holds.is_empty() {
+            self.release_all(previous);
+        }
+        self.holds.remove(&Hold::Recording);
+        self.problems.clear();
+        if self.holds.is_empty() {
+            self.register_all(next);
+        }
     }
 
     /// 设置里录新键期间暂停全部快捷键：放掉系统热键，按下已绑定的键时交给设置界面录下，
     /// 而不是执行原来的动作。[`resume`](Self::resume)、[`rebind`](Self::rebind) 或
     /// [`reload`](Self::reload) 结束暂停。
     pub fn pause(&mut self, settings: &AppSettings) {
-        if !self.paused {
-            self.release_all(settings);
-            self.paused = true;
-        }
+        self.hold(settings, Hold::Recording);
     }
 
     /// 结束暂停，按设置重新注册；暂停期间被别的程序占去的键标出原因。
     pub fn resume(&mut self, settings: &AppSettings) {
-        if self.paused {
+        self.unhold(settings, Hold::Recording);
+    }
+
+    /// 前台换成了游戏（`true`）或离开了游戏：游戏在前台时放掉全部快捷键，离开后按当时的设置
+    /// 注册回来。和录新键的暂停互不影响，两者都结束才恢复。重复报同一个状态什么都不做。
+    pub fn set_game_in_front(&mut self, settings: &AppSettings, in_front: bool) {
+        if in_front {
+            self.hold(settings, Hold::Game);
+        } else {
+            self.unhold(settings, Hold::Game);
+        }
+    }
+
+    fn hold(&mut self, settings: &AppSettings, why: Hold) {
+        if self.holds.is_empty() {
+            self.release_all(settings);
+        }
+        self.holds.insert(why);
+    }
+
+    fn unhold(&mut self, settings: &AppSettings, why: Hold) {
+        if self.holds.remove(&why) && self.holds.is_empty() {
             self.register_all(settings);
         }
     }
 
-    /// 放掉正在生效的键；暂停中的键已经放掉，没注册上的键不算。
+    /// 放掉正在生效的键（调用前没有暂停）；没注册上的键不算。
     fn release_all(&mut self, settings: &AppSettings) {
-        if self.paused {
-            return;
-        }
         for action in ShortcutAction::ALL {
             if !self.problems.contains_key(&action)
                 && let Some(key) = settings.shortcut(action)
@@ -224,7 +257,6 @@ impl<R: HotkeyRegistrar> GlobalShortcuts<R> {
 
     /// 按设置注册全部键（调用前它们都没在生效），记下注册失败的原因。
     fn register_all(&mut self, settings: &AppSettings) {
-        self.paused = false;
         self.problems.clear();
         for action in ShortcutAction::ALL {
             if let Some(key) = settings.shortcut(action)
@@ -238,6 +270,7 @@ impl<R: HotkeyRegistrar> GlobalShortcuts<R> {
     /// 把 `action` 换成新的快捷键（`None` 为清除），立即生效并写入设置。
     ///
     /// 新键注册不上时什么都不改，旧键继续生效。录下新键即结束录制，暂停的键先恢复。
+    /// 游戏在前台时只试一下新键能不能注册，随即放掉，离开游戏后才生效。
     pub fn rebind(
         &mut self,
         settings: &mut AppSettings,
@@ -255,14 +288,17 @@ impl<R: HotkeyRegistrar> GlobalShortcuts<R> {
             return Err(ShortcutError::UsedBy(other));
         }
 
-        // 正在生效的旧键；没注册上的旧键不算。
-        let live_old = settings
+        // 能用的旧键；没注册上的旧键不算。
+        let usable_old = settings
             .shortcut(action)
             .filter(|_| !self.problems.contains_key(&action))
             .map(str::to_owned);
-        if live_old.is_some() && live_old.as_deref() == accelerator {
+        if usable_old.is_some() && usable_old.as_deref() == accelerator {
             return Ok(());
         }
+        let held = !self.holds.is_empty();
+        // 正在系统里生效的旧键。
+        let live_old = usable_old.filter(|_| !held);
 
         // 先放掉旧键再注册新键；新键注册不上或设置写不进去，就把旧键注册回去。
         let restore_old = |registrar: &mut R| {
@@ -285,6 +321,9 @@ impl<R: HotkeyRegistrar> GlobalShortcuts<R> {
             }
             restore_old(&mut self.registrar);
             return Err(ShortcutError::Settings(e));
+        }
+        if held && let Some(new) = accelerator {
+            self.registrar.unregister(new);
         }
         self.problems.remove(&action);
         Ok(())

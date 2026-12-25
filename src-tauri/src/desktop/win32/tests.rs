@@ -247,3 +247,49 @@ fn a_plain_window_becomes_a_tool_window() {
     drop(window);
     assert!(!make_tool_window(hwnd as isize));
 }
+
+/// 前台是不是游戏要用的窗口信息。窗口不显示、不拿前台。
+#[test]
+fn a_window_is_described_by_its_program_and_whether_it_fills_the_monitor() {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXSCREEN, SM_CYSCREEN};
+    // SAFETY：无指针参数，只读取系统设置。
+    let (width, height) = unsafe {
+        (
+            GetSystemMetrics(SM_CXSCREEN) as u32,
+            GetSystemMetrics(SM_CYSCREEN) as u32,
+        )
+    };
+    let full = Window::new(rect(0, 0, width, height), 0);
+    let described = front::describe(full.0).unwrap();
+    assert!(described.ours);
+    assert!(described.fills_monitor);
+    let own = std::env::current_exe().unwrap();
+    assert_eq!(described.exe.as_deref(), own.to_str());
+
+    let smaller = Window::new(rect(0, 0, width, height - 1), 0);
+    assert!(!front::describe(smaller.0).unwrap().fills_monitor);
+    drop(smaller);
+    assert_eq!(front::describe(ptr::null_mut()), None);
+}
+
+/// 事件一到就醒，不用等到下一次复查。用没有程序会听的事件号，不冒充真的前台切换。
+#[test]
+fn a_foreground_change_ends_the_wait_at_once() {
+    use std::time::{Duration, Instant};
+    use windows_sys::Win32::UI::Accessibility::NotifyWinEvent;
+    const TEST_EVENT: u32 = 0x01FE;
+    let window = Window::new(rect(0, 0, 10, 10), 0);
+    let changes = front::FrontChanges::listen_to(TEST_EVENT).unwrap();
+    let started = Instant::now();
+    changes.wait(Duration::from_millis(200));
+    assert!(
+        started.elapsed() >= Duration::from_millis(150),
+        "没有事件时等满"
+    );
+
+    // SAFETY：窗口由本测试创建，尚未销毁。
+    unsafe { NotifyWinEvent(TEST_EVENT, window.0, 0, 0) };
+    let started = Instant::now();
+    changes.wait(Duration::from_secs(20));
+    assert!(started.elapsed() < Duration::from_secs(5));
+}

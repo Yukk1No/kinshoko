@@ -26,6 +26,8 @@ mod window_state;
 use window_pages::{Seed, WindowPage};
 use window_state::Placement;
 #[cfg(windows)]
+mod game_watch;
+#[cfg(windows)]
 mod windows_autostart;
 
 /// 主窗口的标签，与 `tauri.conf.json` 一致。
@@ -104,6 +106,15 @@ pub fn start(app: &AppHandle) -> Result<(), Box<dyn std::error::Error>> {
         autostart_name: app.package_info().name.clone(),
     })));
     Ok(())
+}
+
+/// 开始在游戏处于前台时让出全局快捷键（ADR 0027）。放在 `setup` 的最后：它一启动就可能持着
+/// [`ShellState`] 的锁等主线程，而 `setup` 里主线程自己还要取这把锁。
+pub fn yield_shortcuts_to_games(app: &AppHandle) {
+    #[cfg(windows)]
+    game_watch::start(app);
+    #[cfg(not(windows))]
+    let _ = app;
 }
 
 /// 先按系统语言定下界面语言（#354）。在准备数据目录之前调用：迁移旧数据时留下的说明与
