@@ -1,5 +1,5 @@
 import { afterEach, beforeEach } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
@@ -9,6 +9,7 @@ import type { FollowState } from "../bindings/FollowState";
 import type { NewSubscription } from "../bindings/NewSubscription";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { Subscription } from "../bindings/Subscription";
+import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { ToastProvider } from "../ui/Toast";
 import { fakeBackend } from "../test/backend";
@@ -286,15 +287,36 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-export function renderHome(safe = false) {
-  return render(
+export function homeElement(safe = false) {
+  return (
     <ToastProvider>
       <SaveDestinationProvider safe={safe}>
         <PixivHome safe={safe} />
       </SaveDestinationProvider>
-    </ToastProvider>,
+    </ToastProvider>
   );
+}
+
+export function renderHome(safe = false) {
+  return render(homeElement(safe));
 }
 
 export const place = (name: string) =>
   within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name: new RegExp(`^${name}$`) });
+
+/** 推送一次订阅状态：后台在不在检查、累计收了几张新图。 */
+export async function pushStatus(checking: boolean, newCount: number) {
+  const status: SubscriptionStatus = {
+    enabled: true,
+    login: { state: "loggedIn", account: { userId: "1", name: "me", explicitAllowed: true, avatar: "" } },
+    signingIn: false,
+    checking,
+    newCount,
+    backoffUntil: null,
+  };
+  fake.on("subscription_status", status);
+  await act(async () => {
+    await pushStateChanged(["subscription"]);
+    await emit("subscription-status", status);
+  });
+}

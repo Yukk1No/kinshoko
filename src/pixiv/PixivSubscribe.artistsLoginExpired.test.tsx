@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { fake, list, place, renderHome, setList, stored } from "./PixivSubscribe.fixtures";
+import { emit } from "@tauri-apps/api/event";
+import type { SubscriptionPreview } from "../bindings/SubscriptionPreview";
+import { chooseOption } from "../test/select";
+import { fake, list, place, pushStatus, renderHome, setList, stored } from "./PixivSubscribe.fixtures";
 
 // 登录失效时的画师退订：统一写入口被拒后，本机回退必须按捕获状态 CAS，部分成功的行也要及时 reconcile。
 
@@ -11,6 +14,132 @@ async function artistCards() {
 
 const cardOf = (cards: HTMLElement, name: string) =>
   within(cards).getByText(name).closest("[data-user-id]") as HTMLElement;
+
+const artist = (userId: string, name: string, id: string) =>
+  stored(
+    {
+      target: { kind: "pixivArtist", userId },
+      name,
+      libraryId: "L",
+      includeExplicit: true,
+      includeManga: false,
+      backlog: { kind: "newOnly" },
+    },
+    id,
+  );
+
+const expiredLogin = { code: "subscriptionSource", reason: { code: "loginExpired" } };
+
+describe("登录失效时的收图概况", () => {
+  it("没有目录快照时读概况，张数与末次时间按它显示，仍能退订", async () => {
+    setList([artist("2", "A 画师", "s-2"), artist("3", "B 画师", "s-3")]);
+    fake.on("artist_directory_read", () => {
+      throw expiredLogin;
+    });
+    fake.on("artist_subscriptions_set", () => {
+      throw expiredLogin;
+    });
+    fake.on("subscription_previews", [
+      { subscriptionId: "s-2", received: 1, lastReceivedAt: Date.now() - 3 * 86_400_000, images: [] },
+      { subscriptionId: "s-3", received: 9, lastReceivedAt: Date.now(), images: [] },
+    ]);
+    renderHome();
+    const cards = await artistCards();
+    await waitFor(() => expect(cardOf(cards, "B 画师").textContent).toContain("今天有新图"));
+    expect(cardOf(cards, "A 画师").textContent).toContain("3 天前有新图");
+    expect(fake.calls("subscription_previews")).toHaveLength(1);
+
+    const names = () =>
+      within(cards)
+        .getAllByText(/^[AB] 画师$/)
+        .map((name) => name.textContent);
+    expect(names()).toEqual(["A 画师", "B 画师"]);
+    await chooseOption(screen.getByRole("combobox", { name: "排序" }), "收得多的在前");
+    await waitFor(() => expect(names()).toEqual(["B 画师", "A 画师"]));
+
+    fireEvent.click(within(cardOf(cards, "B 画师")).getByRole("button", { name: "更多操作：B 画师" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "取消订阅" }));
+    await waitFor(() => expect(fake.calls("subscription_remove")).toHaveLength(1));
+    expect(fake.calls("subscription_remove")[0].args).toMatchObject({ id: "s-3" });
+    await waitFor(() => expect(within(cards).queryByText("B 画师")).toBeNull());
+  });
+
+  it("没有画师订阅时不读概况", async () => {
+    setList([
+      stored(
+        {
+          target: { kind: "pixivBookmarks" },
+          name: "",
+          libraryId: "L",
+          includeExplicit: true,
+          includeManga: false,
+          backlog: { kind: "newOnly" },
+        },
+        "s-9",
+      ),
+    ]);
+    fake.on("artist_directory_read", () => {
+      throw expiredLogin;
+    });
+    renderHome();
+    await waitFor(() => expect(fake.calls("subscription_old_images").length).toBeGreaterThan(0));
+    await waitFor(() => expect(fake.calls("artist_directory_read").length).toBeGreaterThan(0));
+    await act(async () => {});
+    expect(fake.calls("subscription_previews")).toHaveLength(0);
+  });
+
+  it("恢复登录后不再读概况，晚到的回复也不改目录里的卡片", async () => {
+    let recovered = false;
+    let release: ((previews: SubscriptionPreview[]) => void) | null = null;
+    fake.on("artist_directory_read", () => {
+      if (!recovered) throw expiredLogin;
+      return {
+        context: { ownerUserId: "1", safeMode: false },
+        revision: 50,
+        rows: [
+          {
+            userId: "2",
+            name: "山田",
+            avatar: null,
+            follow: "none",
+            followSeenAt: null,
+            subscription: list[0],
+            received: 4,
+            lastReceivedAt: Date.now() - 5 * 86_400_000,
+            previewWorks: [],
+          },
+        ],
+        sync: { complete: true, lastFullSyncAt: Date.now(), lastHeadCheckAt: null, running: null, error: null },
+      };
+    });
+    fake.on(
+      "subscription_previews",
+      () =>
+        new Promise<SubscriptionPreview[]>((resolve) => {
+          release = resolve;
+        }),
+    );
+    renderHome();
+    await artistCards();
+    await waitFor(() => expect(release).not.toBeNull());
+
+    recovered = true;
+    await act(async () => {
+      await emit("artist-directory", { ownerUserId: "1", revision: 50 });
+    });
+    const cards = screen.getByRole("listbox", { name: "画师" });
+    await waitFor(() => expect(cardOf(cards, "山田").textContent).toContain("5 天前有新图"));
+
+    const previewReads = fake.calls("subscription_previews").length;
+    const oldReads = fake.calls("subscription_old_images").length;
+    await pushStatus(false, 3);
+    await waitFor(() => expect(fake.calls("subscription_old_images").length).toBeGreaterThan(oldReads));
+    expect(fake.calls("subscription_previews")).toHaveLength(previewReads);
+
+    await act(async () => release!([{ subscriptionId: "s-2", received: 9, lastReceivedAt: Date.now(), images: [] }]));
+    expect(cardOf(cards, "山田").textContent).toContain("5 天前有新图");
+  });
+});
 
 describe("登录失效时的画师退订", () => {
   it("目录读不到且统一写入发现登录失效时，单画师页退订仍删掉本地订阅", async () => {
