@@ -337,6 +337,8 @@ export const KEYMAP_ENTRIES = [
     action: "captures.delete",
     labelKey: "desktop:history.delete",
     bindings: [key("Delete"), key("Backspace")],
+    // 删后焦点交给邻卡，长按不能再删一批、顶掉刚才的撤销。
+    ignoreRepeat: true,
   },
   {
     scope: "captures",

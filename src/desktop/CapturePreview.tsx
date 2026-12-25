@@ -110,15 +110,16 @@ function CaptureViewer({
         // 焦点在返回、Dock 等按钮上时，Enter 与 Space 留给按钮本身。
         const onControl = e.target instanceof Element && !!e.target.closest("button, a[href], input, [role='button']");
         if ((e.key === " " || e.key === "Enter") && onControl) return false;
-        if (e.key === " " || e.key === "Enter" || e.key === "Delete") {
+        if (e.key === " " || e.key === "Enter") {
           e.preventDefault();
           if (e.key === " ") back();
-          else run(e.key === "Enter" ? "pin" : "delete");
+          else onPin();
           return true;
         }
-        if (action === "viewer.copy") {
+        if (action === "viewer.copy" || action === "viewer.trash") {
           e.preventDefault();
-          onCopy();
+          if (action === "viewer.copy") onCopy();
+          else onDelete();
           return true;
         }
         return false;
