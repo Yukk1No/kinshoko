@@ -78,7 +78,7 @@ export function BackupFileSettings() {
     }
   };
 
-  const openFolder = () => {
+  const chooseFolder = () => {
     setError(null);
     void folder.open();
   };
@@ -136,7 +136,7 @@ export function BackupFileSettings() {
           >
             <span className="k-label">{t("chooseFile")}</span>
           </button>
-          <button type="button" className="k-btn is-sm" disabled={folder.busy} onClick={openFolder}>
+          <button type="button" className="k-btn is-sm" disabled={folder.busy} onClick={chooseFolder}>
             <span className="k-label">{t("chooseFolder")}</span>
           </button>
         </SettingsRow>
