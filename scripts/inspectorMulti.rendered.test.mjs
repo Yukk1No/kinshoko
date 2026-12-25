@@ -183,6 +183,22 @@ async function probe() {
       const curr = rowActionBtns[i].getBoundingClientRect();
       if (Math.abs(prev.top - curr.top) < 12) actionBtnGaps.push(Math.round(curr.left - prev.right));
     }
+    // 每一行（极窄时会折行）第一个图标离内容区左沿多远：和标签、托盘对齐。
+    const actionRowStarts = [];
+    let previous = null;
+    for (const node of actionsEl?.children ?? []) {
+      const rect = node.getBoundingClientRect();
+      if (previous === null || rect.left <= previous) {
+        actionRowStarts.push(node.querySelector("svg").getBoundingClientRect().left - start);
+      }
+      previous = rect.left;
+    }
+    // 收齐时“图库”与库名在同一条基线上。
+    const heldFact = panel.querySelector(".pw-insp-fact-held");
+    const heldOffset = heldFact
+      ? heldFact.lastElementChild.getBoundingClientRect().top -
+        heldFact.closest("dd").previousElementSibling.getBoundingClientRect().top
+      : null;
     const allIconBtns = rowActionBtns.length > 0 && rowActionBtns.every((btn) => btn.classList.contains("k-icon-btn"));
     const heartBtn = panel.querySelector(".pw-insp-actions .insp-like");
     const heartStyle = heartBtn
@@ -253,6 +269,8 @@ async function probe() {
         trayHasButton,
         actionBtnCount: rowActionBtns.length,
         actionBtnGaps,
+        actionRowStarts,
+        heldOffset,
         actionBtnSizes: rowActionBtns.map((btn) => {
           const r = btn.getBoundingClientRect();
           return { width: Math.round(r.width), height: Math.round(r.height) };
@@ -543,6 +561,10 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
     expect(results["320-light-zh"]["pixiv-collected"].actionBtnCount).toBe(1);
     expect(results["320-light-zh"]["pixiv-held"].actionBtnCount).toBe(1);
 
+    for (const name of ["pixiv-collected", "pixiv-held"]) {
+      expect(Math.abs(results["320-light-zh"][name].heldOffset), `${name} label and place line up`).toBeLessThan(0.75);
+    }
+
     const unlikedHeart = results["320-light-zh"]["pixiv-short"].heartStyle;
     const likedHeart = results["320-light-zh"]["pixiv-liked"].heartStyle;
     expect(likedHeart.pressed).toBe("true");
@@ -563,6 +585,10 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
         if (name.startsWith("pixiv-")) {
           expect(one.trayHasButton, `${key}:${name} trayHasButton`).toBe(false);
           expect(one.hasComboButton, `${key}:${name} hasComboButton`).toBe(false);
+          expect(one.actionRowStarts.length, `${key}:${name} actionRowStarts`).toBeGreaterThan(0);
+          for (const left of one.actionRowStarts) {
+            expect(Math.abs(left), `${key}:${name} action row aligns with tags`).toBeLessThan(1);
+          }
         }
         for (const gap of one.actionBtnGaps) expect(gap, `${key}:${name} actionGap`).toBeLessThanOrEqual(16);
         expect(one.tall, `${key}:${name} tall`).toMatchObject({ scrolled: 0, bar: false });
