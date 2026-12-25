@@ -21,6 +21,10 @@ describe("回收站范围下的导入", () => {
     await screen.findAllByRole("img");
     // 拖放监听异步注册：等它就绪。
     await tick();
+    await enterTrash();
+  }
+
+  async function enterTrash() {
     fireEvent.click(await screen.findByRole("button", { name: "回收站（1 张）" }));
     await waitFor(() => expect(sent("workspace_browse").at(-1)).toMatchObject({ query: { scope: { kind: "trash" } } }));
     await tick();
@@ -72,6 +76,22 @@ describe("回收站范围下的导入", () => {
     expect(sent("pick_files")).toEqual([]);
     expect(sent("stage_clipboard_import")).toEqual([]);
     expect(screen.queryByRole("dialog", { name: "导入图片" })).toBeNull();
+  });
+
+  it("Ctrl V 暂存图片时进入回收站，迟到的图片不预检也不打开导入计划", async () => {
+    const staged = Promise.withResolvers<string>();
+    backend(library, clean, { stage_clipboard_import: () => staged.promise });
+    render(<App />);
+    await screen.findAllByRole("img");
+    fireEvent.keyDown(document, { key: "v", ctrlKey: true });
+    await waitFor(() => expect(sent("stage_clipboard_import")).toHaveLength(1));
+    await enterTrash();
+
+    await act(() => staged.resolve("D:\\参考\\剪贴板.png"));
+    expect.soft(sent("import_backups")).toEqual([]);
+    expect.soft(sent("import_contains_eagle")).toEqual([]);
+    expect(screen.queryByRole("dialog", { name: "导入图片" })).toBeNull();
+    expect(sent("start_import")).toEqual([]);
   });
 
   it("拖入时不显示松开即可导入；松开后不导入，只发一条不是错误的通知", async () => {
