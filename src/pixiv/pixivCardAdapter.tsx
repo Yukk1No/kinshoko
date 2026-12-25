@@ -14,6 +14,8 @@ export type PixivCardState = {
   feedback: Feedback | null;
   /** 墙收不收图；不收时卡片不给按钮。 */
   canCollect: boolean;
+  /** 单件与按页收图现在不能点（登录过期或订阅关着）。 */
+  collectDisabled?: boolean;
   onCollect: (work: PixivWork, options?: CollectOptions) => void;
   measuring: string | null;
   arriving: ReadonlySet<string>;
@@ -43,10 +45,11 @@ export function pixivCardAdapter(s: PixivCardState): WallCardAdapter<PixivWallIt
       const isPending = feedback?.bookmarkPending(id) ? 1 : 0;
       const isBookmarked = (feedback?.bookmarked(item.work) ?? item.work.bookmarked) ? 1 : 0;
       const canCollect = s.canCollect ? 1 : 0;
+      const isCollectDisabled = s.collectDisabled ? 1 : 0;
       const canBookmark = feedback && !feedback.expired ? 1 : 0;
       const isMeasuring = measuring === item.id ? 1 : 0;
       const isArriving = arriving.has(id) ? 1 : 0;
-      return `${isCollected}|${isAll}|${isBusy}|${isPending}|${isBookmarked}|${canCollect}|${canBookmark}|${isMeasuring}|${isArriving}|${isUnverified}|${names}`;
+      return `${isCollected}|${isAll}|${isBusy}|${isPending}|${isBookmarked}|${canCollect}|${isCollectDisabled}|${canBookmark}|${isMeasuring}|${isArriving}|${isUnverified}|${names}`;
     },
     renderCard: ({ item, box, selected: on, trayIndex, itemProps, toggleSelect }) => {
       const { work } = item;
@@ -64,6 +67,7 @@ export function pixivCardAdapter(s: PixivCardState): WallCardAdapter<PixivWallIt
             on={on}
             collected={pageCollected(collected.get(work.id), work.pages[item.page].sourcePage)}
             busy={busy.has(work.id)}
+            collectDisabled={s.collectDisabled}
             receipt={collected.get(work.id)}
             onCollect={s.canCollect ? s.onCollect : undefined}
             toggleSelect={toggleSelect}
@@ -85,6 +89,7 @@ export function pixivCardAdapter(s: PixivCardState): WallCardAdapter<PixivWallIt
           state={state}
           receipt={collected.get(work.id)}
           busy={busy.has(work.id)}
+          collectDisabled={s.collectDisabled}
           bookmarked={feedback?.bookmarked(work) ?? work.bookmarked}
           arriving={arriving.has(work.id)}
           onCollect={s.canCollect ? s.onCollect : undefined}

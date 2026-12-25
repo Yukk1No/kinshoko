@@ -27,6 +27,7 @@ export const PixivWallCard = memo(function PixivWallCard({
   state,
   receipt,
   busy,
+  collectDisabled = false,
   bookmarked,
   arriving = false,
   onCollect,
@@ -44,6 +45,8 @@ export const PixivWallCard = memo(function PixivWallCard({
   /** 账本里的这件作品：悬停在勾上时写收进了哪些图库。 */
   receipt?: WorkReceipt;
   busy: boolean;
+  /** 收图现在不能点（登录过期或订阅关着）。 */
+  collectDisabled?: boolean;
   bookmarked: boolean;
   /** 关上安全模式时正从封印书飞回来（#737）：落定之前藏着。 */
   arriving?: boolean;
@@ -114,6 +117,7 @@ export const PixivWallCard = memo(function PixivWallCard({
               : t("browse.collectWorkOf", { title: work.title })
           }
           at={corner}
+          disabled={collectDisabled}
           onClick={(e) => onCollect(work, { missing: some, from: cardBefore(e.currentTarget) })}
         >
           <ArrowDownToLine size={14} strokeWidth={2} trigger="parent" />
@@ -141,7 +145,7 @@ export const PixivWallCard = memo(function PixivWallCard({
           tip={label}
           label={t(action === "favorite" ? "browse.favoriteWork" : "browse.bookmarkWork", { title: work.title })}
           at={corner}
-          disabled={pending}
+          disabled={pending || collectDisabled}
           onClick={(e) => {
             if (e.detail > 1) return;
             if (action === "favorite") onCollect?.(work, { bookmark: true, from: cardBefore(e.currentTarget) });

@@ -99,7 +99,8 @@ export type CompassSelection =
   | {
       kind: "pages";
       count: number;
-      busy?: boolean;
+      /** 收图的几格不能点；退出选择照常。 */
+      disabled?: boolean;
       /** 选中的页都已收：主操作改为再收一次。 */
       allCollected?: boolean;
       onCollect: () => void;

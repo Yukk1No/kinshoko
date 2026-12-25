@@ -53,6 +53,7 @@ export function DirectWorkViewer({
           onBack={onClose}
           collected={collecting.collected.get(page.work.id)}
           busy={collecting.busy.has(page.work.id)}
+          collectDisabled={collecting.collectDisabled}
           onCollect={collecting.collect}
           onArtist={onArtist}
           inspectorOpen={inspector?.open ?? false}

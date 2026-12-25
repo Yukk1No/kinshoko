@@ -62,7 +62,8 @@ function show(
   const collecting = {
     collected: new Map(held ? [["7", held]] : []),
     busy: new Set(busy ? ["7"] : []),
-    batchDisabled: false,
+    collectDisabled: expired,
+    batchDisabled: expired,
     lookup: {
       resolved: new Set(unreadable || reading ? [] : ["7", "8"]),
       unreadable: new Set(unreadable ? ["7"] : []),
@@ -267,12 +268,16 @@ describe("订阅作品的详情：和主图库单图同一套排版", () => {
     expect(buttons(row(unread.panel, "位置"))).toEqual(["收进图库"]);
   });
 
-  it("登录过期写在来源一行，动图写在位置一行，另一个动作照旧", () => {
+  it("登录过期写在来源一行并禁用位置一行的收图，动图写在位置一行而来源心形照旧", () => {
     const expired = show((c) => <WorkDetails work={work("7")} collecting={c} />, { expired: true });
     const source = row(expired.panel, "来源")!;
     expect(within(source).getByText("pixiv 登录已失效")).toBeTruthy();
     expect(buttons(source)).toEqual([]);
-    expect(buttons(row(expired.panel, "位置"))).toEqual(["收进图库"]);
+    const place = row(expired.panel, "位置")!;
+    expect(buttons(place)).toEqual(["收进图库"]);
+    const collectBtn = within(place).getByRole<HTMLButtonElement>("button", { name: "收进图库" });
+    expect(collectBtn.disabled).toBe(true);
+    expect(collectBtn.getAttribute("aria-busy")).toBe("false");
     cleanup();
     const anim = show((c) => <WorkDetails work={work("7", { kind: "animation" })} collecting={c} />);
     expect(within(row(anim.panel, "位置")!).getByText("动图不收进图库")).toBeTruthy();
