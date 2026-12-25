@@ -1,12 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useState } from "react";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { SaveDestinationProvider } from "../library/SaveDestination";
+import { account, status } from "../subscriptions/subscriptions.fixtures";
 import { ToastProvider } from "../ui/Toast";
 import { PixivHome } from "./PixivHome";
 import type { PixivWork } from "../bindings/PixivWork";
 import { inspectWork } from "../test/pixiv";
-import { card, confirmSave, db, prepare, renderHome, setup } from "./PixivCollect.fixtures";
+import { card, confirmSave, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
+import { useCollect } from "./useCollect";
+import { useFeedback } from "./useFeedback";
 
 // 订阅页的双轨状态与多选批量处理（#733）：已收与 pixiv 收藏分开显示；批量按顺序做，说明做成、跳过与没做成的。
 
@@ -99,6 +102,42 @@ describe("应用内浏览的批量收藏与收图", () => {
     await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(2));
     await act(async () => finish());
     expect(await screen.findByText("已收藏 2 件")).toBeTruthy();
+  });
+
+  it("首件收藏期间登录过期，收藏成功也不算全部做完，后续作品跳过", async () => {
+    const destination = { libraryId: "L", folderId: null };
+    setup(destination);
+    const pending = Promise.withResolvers<null>();
+    db.fake.on("subscription_set_bookmark", () => pending.promise);
+    const { result, rerender } = renderHook(
+      (current) => useCollect(useFeedback(null, current.login.state === "expired"), current),
+      {
+        initialProps: status(),
+        wrapper: ({ children }) => (
+          <ToastProvider>
+            <SaveDestinationProvider safe={false}>{children}</SaveDestinationProvider>
+          </ToastProvider>
+        ),
+      },
+    );
+    act(() => result.current.collectMany([work("2"), work("3")], "favorite"));
+    expect(result.current.asking?.steps).toMatchObject([
+      { bookmark: "public", collect: true },
+      { bookmark: "public", collect: true },
+    ]);
+    await act(() => result.current.confirm(destination));
+    await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1));
+    expect(result.current.batching).toBe(true);
+    rerender(status({ login: { state: "expired", account } }));
+    await act(async () => pending.resolve(null));
+    await waitFor(() => expect(result.current.batching).toBe(false));
+    expect(result.current.busy.size).toBe(0);
+    expect(db.fake.calls("subscription_collect")).toHaveLength(0);
+    expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
+    expect(screen.queryByText(/已收藏 1 件/)).toBeNull();
+    expect(screen.getByText(/已在 pixiv 收藏，未开始收图/)).toBeTruthy();
+    expect(screen.getByText(/跳过 1 件/)).toBeTruthy();
+    expect(document.querySelectorAll('.k-toast[data-tone="error"]')).toHaveLength(1);
   });
 
   it("批量处理中途离开订阅页：剩下的照做完，用轻提示说明结果", async () => {
