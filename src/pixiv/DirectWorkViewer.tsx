@@ -1,8 +1,9 @@
 import { useLayoutEffect, useMemo } from "react";
 import type { PixivWork } from "../bindings/PixivWork";
 import { ViewerLayer } from "../viewer/ViewerLayer";
+import { useInspectorSlot, useSlotOwner } from "../wall/kit";
 import type { ArtistHead } from "./ArtistsView";
-import { usePixivInspectorContext } from "./PixivInspector";
+import { type InspectorReport, usePixivInspectorContext } from "./PixivInspector";
 import { PixivViewer } from "./PixivViewer";
 import type { Collecting } from "./useCollect";
 
@@ -34,6 +35,9 @@ export function DirectWorkViewer({
   const { track } = collecting;
   const work = viewed?.work ?? null;
   useLayoutEffect(() => (work ? track([[work]]) : undefined), [track, work]);
+  // 详情面板显示这一整件作品，翻页不变。按 `viewed` 报，不等查看器淡出：关上的当帧面板就回到墙上的选择。
+  const details = useMemo<InspectorReport | null>(() => (work ? { works: [work], onArtist } : null), [work, onArtist]);
+  useInspectorSlot(inspector?.reportDirect, useSlotOwner(), details, null);
   const opened = useMemo<DirectPage | null>(
     () => (viewed ? { id: `direct:${viewed.work.id}:${viewed.page}`, work: viewed.work, page: viewed.page } : null),
     [viewed],
