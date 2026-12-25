@@ -2,11 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BackupPreview } from "../bindings/BackupPreview";
 import { NOTICE_ORDER, useToast } from "../ui/Toast";
 import type { BackupStatus } from "../bindings/BackupStatus";
-import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import type { ScopeSelection } from "../bindings/ScopeSelection";
 import type { StoredReason } from "../bindings/StoredReason";
 import type { Uncovered } from "../bindings/Uncovered";
-import { pickFolder, registeredLibraries, setBackupSelection, setBackupTarget, startBackup, errorText } from "../ipc";
+import { pickFolder, setBackupSelection, setBackupTarget, startBackup, errorText } from "../ipc";
 import { Archive, CircleCheck, HardDrive, Library } from "kubai-icons-react/line";
 import { PathText } from "../ui/PathText";
 import { SettingsGroup, SettingsRow, StatusPill } from "../ui/SettingsList";
@@ -18,6 +17,7 @@ import { i18n } from "../i18n/instance";
 import { formatBytes } from "../i18n/format";
 import { isErrorCode, storedReasonText } from "../ipc/commandError";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { useRegisteredLibraries } from "../library/workspaceDirectoriesMirror";
 import {
   BACKUP_STATUS_KEY,
   backupPreviewKey as previewKey,
@@ -57,6 +57,11 @@ type PreviewResult = {
   target: string | null;
 };
 
+type ErrorNotice = {
+  source: "libraries" | "other";
+  text: string;
+};
+
 /**
  * 设置 › 备份 › 自动备份（ADR 0019）：没选备份位置时只有一行“开启”；开启后是备份位置、范围（全部或按库缩小，
  * 执行前列出带上的参考组、没覆盖的内容与容量）、上次结果、马上备份，以及从备份位置里的日期恢复。
@@ -64,19 +69,23 @@ type PreviewResult = {
 export function BackupSettings() {
   const { t } = useTranslation("backup");
   const [status, setStatus] = useBackupStatus();
-  const [libraries, setLibraries] = useState<LibraryRegistration[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorNotice | null>(null);
   const [pendingSelection, setPendingSelection] = useState<ScopeSelection | null>(null);
-  const fail = useCallback((e: unknown) => setError(errorText(e)), []);
+  const fail = useCallback((e: unknown) => setError({ source: "other", text: errorText(e) }), []);
+  const reportLibrariesError = useCallback((e: unknown) => setError({ source: "libraries", text: errorText(e) }), []);
   const nextSelection = useRef<ScopeSelection | null>(null);
   const selectionSave = useRef<Promise<boolean> | null>(null);
 
-  useEffect(() => {
-    registeredLibraries().then(setLibraries, () => {});
-  }, []);
-
   const selection = pendingSelection ?? status?.plan.selection ?? null;
   const target = status?.plan.target ?? null;
+  const registrations = useRegisteredLibraries(status === null || target !== null);
+  const libraries = registrations.value ?? [];
+  const librariesReady = registrations.value !== null && registrations.error === null;
+  useMirrorErrorReport(target !== null ? registrations.error : null, reportLibrariesError);
+  useEffect(() => {
+    if (target !== null && registrations.error !== null) return;
+    setError((current) => (current?.source === "libraries" ? null : current));
+  }, [target, registrations.error]);
   const history = useSnapshotRestore({ target }, fail);
   const isRunning = status?.running != null;
   const queryKey = previewKey(selection, target);
@@ -140,7 +149,7 @@ export function BackupSettings() {
   };
   const errorView = error !== null && (
     <p className="k-error-text is-boxed" role="alert">
-      {error}
+      {error.text}
     </p>
   );
   if (plan.target === null)
@@ -314,12 +323,17 @@ export function BackupSettings() {
           <Select
             label={t("scope")}
             value={narrowed === null ? "all" : "libraries"}
-            onChange={(value) =>
-              select(value === "all" ? { kind: "all" } : { kind: "libraries", ids: [], includeLinked: true })
-            }
+            onChange={(value) => {
+              if (value === "all") {
+                if (narrowed !== null) select({ kind: "all" });
+                return;
+              }
+              if (narrowed !== null || !librariesReady) return;
+              select({ kind: "libraries", ids: [], includeLinked: true });
+            }}
             options={[
               { value: "all", label: t("all") },
-              { value: "libraries", label: t("selected") },
+              { value: "libraries", label: t("selected"), disabled: narrowed === null && !librariesReady },
             ]}
             fit
           />
