@@ -483,11 +483,6 @@
   position: absolute;
   inset: 1px 1px auto auto;
 }
-.pw-insp-pair {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
 
 /* ---- 读取状态与提示 ---- */
 .pw-status {

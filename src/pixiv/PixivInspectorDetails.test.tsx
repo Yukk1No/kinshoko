@@ -113,8 +113,12 @@ describe("订阅作品的详情", () => {
     expect(panel.querySelector("dl.insp-facts.is-tray")).toBeNull();
     // 墨紫实底留给 Dock 与查看器，同一屏不出现两个。
     expect(panel.querySelector(".is-primary")).toBeNull();
-    // 动作行里依次是一键双操作与两个独立动作。
+    // 动作行里依次是一键双操作与两个独立动作；组合按钮只留文字，不与右侧独立图标重复。
     expect(buttons(actions)).toEqual(["在 pixiv 收藏并收图", "在 pixiv 收藏", "收进图库"]);
+    expect(both.querySelector("svg")).toBeNull();
+    expect(bookmarkOnly.querySelector("svg")).toBeTruthy();
+    expect(collectOnly.querySelector("svg")).toBeTruthy();
+    expect(actions.querySelectorAll("svg")).toHaveLength(2);
 
     // 画师跳转、关注、一键双操作、只收藏、只收图均按原契约触发。
     fireEvent.click(within(name).getByRole("button", { name: "画师" }));
@@ -182,7 +186,10 @@ describe("订阅作品的详情", () => {
 
   it("已收齐（未收藏与已收藏）：事实托盘展示已收与库名且不含按钮；已收齐并已收藏时无重复主按钮", () => {
     const unliked = show((c) => <WorkDetails work={work("7")} collecting={c} />, { held: receipt([0], []) });
-    expect(buttons(unliked.panel.querySelector(".pw-insp-actions"))).toEqual(["在 pixiv 收藏"]);
+    const unlikedActions = unliked.panel.querySelector<HTMLElement>(".pw-insp-actions")!;
+    const onlyBookmarkBtn = within(unlikedActions).getByRole("button", { name: "在 pixiv 收藏" });
+    expect(buttons(unlikedActions)).toEqual(["在 pixiv 收藏"]);
+    expect(onlyBookmarkBtn.querySelector("svg")).toBeTruthy();
     const unlikedTray = unliked.panel.querySelector<HTMLElement>("dl.insp-facts.is-tray")!;
     expect(unlikedTray.querySelector("button")).toBeNull();
     expect(within(unlikedTray).getByText("已收")).toBeTruthy();
@@ -279,6 +286,8 @@ describe("订阅作品的详情", () => {
     expect(panel.querySelector("dl.is-tray")).toBeNull();
     const actions = panel.querySelector<HTMLElement>(".pw-insp-actions")!;
     expect(buttons(actions)).toEqual(["在 pixiv 收藏并收图", "收进图库", "收到别处…"]);
+    expect(within(actions).getByRole("button", { name: "在 pixiv 收藏并收图" }).querySelector("svg")).toBeNull();
+    expect(actions.querySelectorAll("svg")).toHaveLength(2);
     expect(panel.querySelector(".is-primary")).toBeNull();
 
     fireEvent.click(within(actions).getByRole("button", { name: "在 pixiv 收藏并收图" }));

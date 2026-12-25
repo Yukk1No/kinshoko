@@ -294,18 +294,10 @@ function Writing({ size = 14 }: { size?: number }) {
   );
 }
 
-/** “收藏 + 收图”：心形与收图箭头两个图标，和右侧独立图标一一对应。 */
+/** “收藏 + 收图”：文字已说明两个动作，不再复制旁边独立动作的心形与收图图标。 */
 function BothLabel() {
   const { t } = useTranslation("subscriptions");
-  return (
-    <>
-      <span className="pw-insp-pair" aria-hidden="true">
-        <Heart size={14} strokeWidth={1.75} trigger="none" />
-        <ArrowDownToLine size={14} strokeWidth={1.75} trigger="none" />
-      </span>
-      <span className="k-label">{t("browse.bothShort")}</span>
-    </>
-  );
+  return <span className="k-label">{t("browse.bothShort")}</span>;
 }
 
 function HeartIconButton({

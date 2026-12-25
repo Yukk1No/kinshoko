@@ -181,6 +181,7 @@ async function probe() {
     const primaryBtnFullWidth = primaryActionBtn
       ? primaryActionBtn.getBoundingClientRect().width >= contentWidth - 8
       : false;
+    const primaryBtnIconCount = primaryActionBtn ? primaryActionBtn.querySelectorAll("svg").length : 0;
     const heartBtn = panel.querySelector(".pw-insp-actions .insp-like");
     const heartStyle = heartBtn
       ? {
@@ -255,6 +256,7 @@ async function probe() {
           return { width: Math.round(r.width), height: Math.round(r.height) };
         }),
         primaryBtnFullWidth,
+        primaryBtnIconCount,
         heartStyle,
         tinyButtons,
         clippedButtons,
@@ -529,6 +531,14 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
       expect(one.actionsBeforeTray, name).toBe(true);
       expect(one.primaryBtnFullWidth, `${name} primary btn must stay compact`).toBe(false);
       for (const gap of one.actionBtnGaps) expect(gap, `${name} action gap`).toBeLessThanOrEqual(24);
+    }
+
+    // 组合动作按钮（与独立图标同行）只留文字，避免同一行重复心形与收图箭头；仅一个动作时保留图标。
+    for (const name of ["pixiv-one", "pixiv-short", "pixiv-partial", "pixiv-many"]) {
+      expect(results["320-light-zh"][name].primaryBtnIconCount, `${name} combo button should be text-only`).toBe(0);
+    }
+    for (const name of ["pixiv-liked", "pixiv-collected", "pixiv-expired", "pixiv-animation", "pixiv-page"]) {
+      expect(results["320-light-zh"][name].primaryBtnIconCount, `${name} single action keeps its icon`).toBe(1);
     }
 
     const unlikedHeart = results["320-light-zh"]["pixiv-short"].heartStyle;
