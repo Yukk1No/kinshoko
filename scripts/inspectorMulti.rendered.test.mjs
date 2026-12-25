@@ -1,0 +1,205 @@
+import { execFile } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { build } from "vite";
+import { beforeAll, describe, expect, it } from "vitest";
+import { appStyles, browserAvailable, LAUNCH_TIMEOUT } from "./layoutHarness.mjs";
+
+// 一摞图集、选中几张和全选时，详情面板和单图用同一套标签与高度规则。要真排版、真出帧（ResizeObserver），
+// 所以把真实的面板打包进浏览器，走 CDP；在单独的 node 进程里跑，原因见 inspectorFit.rendered.test.mjs。
+const HARNESS = pathToFileURL(join(import.meta.dirname, "layoutHarness.mjs")).href;
+/** 平常的宽度，和拖得到的最窄。 */
+const WIDTHS = [320, 280];
+const CDP_RUNNER = `
+import { withCdp } from ${JSON.stringify(HARNESS)};
+const result = await withCdp(async (send) => {
+  await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+  await send("Page.enable");
+  await send("Page.navigate", { url: process.env.MULTI_PAGE });
+  for (let i = 0; i < 200; i++) {
+    const { result } = await send("Runtime.evaluate", { returnByValue: true, expression: 'document.getElementById("geometry")?.textContent' });
+    if (result.value) return result.value;
+    await new Promise((done) => setTimeout(done, 100));
+  }
+  throw new Error("The details panels never reported their geometry");
+});
+process.stdout.write(result);
+`;
+
+/** 在页面里跑：量出宽松、收紧两种间距各要多高，再把面板调到这两个高度附近，看还能不能滚。 */
+async function probe() {
+  const frames = async (count) => {
+    for (let i = 0; i < count; i++) await new Promise((done) => requestAnimationFrame(done));
+  };
+  const hosts = [...document.querySelectorAll("[data-panel]")];
+  const extra = { single: ".insp-file-info", many: ".insp-dirs" };
+  const loaded = (host) =>
+    host.querySelector('.tag-panel[aria-busy="false"]') &&
+    host.querySelector(extra[host.dataset.panel.split("-")[0]] ?? ".selection");
+  for (let i = 0; i < 300 && !hosts.every(loaded); i++) await frames(1);
+  const missing = hosts.filter((host) => !loaded(host)).map((host) => host.dataset.panel);
+  if (missing.length > 0) throw new Error(`Panels without content: ${missing}`);
+
+  const look = (node) => {
+    if (!node) return null;
+    const { fontSize, fontWeight, lineHeight, color, backgroundColor, padding, borderRadius } = getComputedStyle(node);
+    return { fontSize, fontWeight, lineHeight, color, backgroundColor, padding, borderRadius };
+  };
+  const looks = (node) => node && { tag: look(node), name: look(node.querySelector(".tag-name")) };
+  const measureHost = async (host) => {
+    const body = host.querySelector(".insp-body");
+    const panel = host.querySelector(".selection");
+    const chrome = host.clientHeight - body.clientHeight;
+    const pad = (side) => Number.parseFloat(getComputedStyle(body)[`padding${side}`]);
+    const at = async (client) => {
+      host.style.height = `${client + chrome}px`;
+      await frames(4);
+      body.scrollTop = 1e6;
+      const scrolled = body.scrollTop;
+      const end = body.getBoundingClientRect().bottom - pad("Bottom") - panel.getBoundingClientRect().bottom;
+      body.scrollTop = 0;
+      return {
+        client,
+        scrolled,
+        end,
+        bar: host.querySelector(".insp-scroll").hasAttribute("data-overflow"),
+        gap: Number.parseFloat(getComputedStyle(panel).rowGap),
+      };
+    };
+    /** 内容自己要多高（含上下内边距），不算撑到纸底的部分。 */
+    const natural = () => {
+      panel.style.flex = "none";
+      const height = panel.offsetHeight + pad("Top") + pad("Bottom");
+      panel.style.flex = "";
+      return Math.ceil(height);
+    };
+    const tall = await at(4000);
+    const roomy = natural();
+    await at(40);
+    const tight = natural();
+    const fits = [];
+    for (const height of new Set([roomy + 40, roomy + 1, roomy - 1, tight + 1, roomy + 40]))
+      if (height > tight) fits.push(await at(height));
+    const over = tight > 160 ? await at(tight - 40) : null;
+    await at(4000);
+    const edge = body.getBoundingClientRect().right - pad("Right");
+    const inside = [...panel.querySelectorAll("*")].filter(
+      (node) => !node.closest(".sr-only") && node.checkVisibility(),
+    );
+    return [
+      host.dataset.panel,
+      {
+        need: { roomy, tight },
+        tall,
+        fits,
+        over,
+        beyond: inside
+          // 添加标签的框两边各伸出 8 px，让里面的字与标签对齐。
+          .filter((node) => !node.closest(".k-tag-field, .k-icon-btn, .insp-look"))
+          .filter((node) => node.getBoundingClientRect().right > edge + 0.5)
+          .map((node) => `${node.tagName}.${node.getAttribute("class")}`),
+        scrollers: inside
+          .filter(
+            (node) => /auto|scroll/.test(getComputedStyle(node).overflowY) && node.scrollHeight > node.clientHeight,
+          )
+          .map((node) => node.className),
+        // 名字一栏的右边离内容右边还差多少；有按钮时按钮占着。
+        short: edge - (panel.querySelector(".insp-name > :only-child")?.getBoundingClientRect().right ?? edge),
+        title: looks(panel.querySelector(".is-title")),
+        primary: looks(panel.querySelector(".is-primary-tag:not(.is-title)")),
+        chip: looks([...panel.querySelectorAll(".k-token:not(.is-primary-tag)")].at(-1)),
+      },
+    ];
+  };
+  return Object.fromEntries(await Promise.all(hosts.map(measureHost)));
+}
+
+async function render() {
+  const bundle = await build({
+    root: resolve(import.meta.dirname, ".."),
+    configFile: false,
+    logLevel: "silent",
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
+    oxc: { jsx: { runtime: "automatic", development: false } },
+    build: {
+      write: false,
+      lib: { entry: resolve(import.meta.dirname, "inspectorMulti.fixture.tsx"), name: "fixture", formats: ["iife"] },
+    },
+  });
+  const script = bundle[0].output.find((chunk) => chunk.type === "chunk").code.replaceAll("</script", "<\\/script");
+  const page = `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="app.css"><pre id="geometry"></pre>
+    <div id="fixture"></div><script>${script}</script>
+    <script>
+      const report = (result) => { document.getElementById("geometry").textContent = JSON.stringify(result); };
+      document.fonts.ready.then(${probe}).then(report, (error) => report({ error: String(error?.stack ?? error) }));
+    </script>`;
+  const dir = mkdtempSync(join(tmpdir(), "kinshoko-multi-"));
+  try {
+    writeFileSync(join(dir, "app.css"), appStyles(undefined, { inlineFonts: true }));
+    writeFileSync(join(dir, "page.html"), page);
+    const measured = await Promise.all(
+      WIDTHS.map(async (width) => {
+        const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", CDP_RUNNER], {
+          env: { ...process.env, MULTI_PAGE: `${pathToFileURL(join(dir, "page.html")).href}?width=${width}` },
+          encoding: "utf8",
+          timeout: LAUNCH_TIMEOUT + 10_000,
+        });
+        const result = JSON.parse(stdout);
+        if (result.error) throw new Error(result.error);
+        return [width, result];
+      }),
+    );
+    return Object.fromEntries(measured);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+const CONTENTS = ["short", "long", "huge", "plain", "named", "empty"];
+const MULTI = [...CONTENTS.map((name) => `set-${name}`), ...CONTENTS.map((name) => `many-${name}`), "all-short"];
+const CASES = WIDTHS.flatMap((width) => MULTI.map((name) => [name, width]));
+
+describe.runIf(browserAvailable())("image set and multi-selection details share the single image layout", () => {
+  let results;
+  beforeAll(async () => {
+    results = await render();
+  }, LAUNCH_TIMEOUT + 30_000);
+
+  it.each(CASES)("fills the panel and never scrolls while the content fits: %s at %i", (name, width) => {
+    const { tall, fits } = results[width][name];
+    expect(tall).toMatchObject({ gap: 24, scrolled: 0, bar: false });
+    expect(Math.abs(tall.end), "the content reaches the panel's end").toBeLessThan(1);
+    expect(fits.length).toBeGreaterThan(1);
+    for (const one of fits) expect(one).toMatchObject({ client: one.client, scrolled: 0, bar: false });
+  });
+
+  it.each(CASES)("still scrolls to the last row when the content cannot fit: %s at %i", (name, width) => {
+    const { over } = results[width][name];
+    if (over === null) return;
+    expect(over).toMatchObject({ gap: 16, bar: true });
+    expect(over.scrolled).toBeGreaterThan(20);
+    expect(over.end, "the last row is reachable").toBeGreaterThan(-1);
+  });
+
+  it.each(CASES)("stays inside the panel with one scroller: %s at %i", (name, width) => {
+    expect(results[width][name]).toMatchObject({ beyond: [], scrollers: [] });
+    expect(Math.abs(results[width][name].short), "the name block spans the panel").toBeLessThan(1);
+  });
+
+  it("draws names and tags like the single image details", () => {
+    const single = results[320]["single-long"];
+    expect(single.title && single.primary && single.chip).toBeTruthy();
+    for (const name of ["set-long", "many-long"]) {
+      expect(results[320][name].primary, name).toEqual(single.primary);
+      expect(results[320][name].chip, name).toEqual(single.chip);
+    }
+    expect(results[320]["set-long"].title).toEqual(single.title);
+    // 选中几张时标题是“N 张一起整理”，作者不再另起一个标题。
+    expect(results[320]["many-long"].title).toBeNull();
+    // 订阅页的只读标签是同一个组件。
+    expect(results[320]["pixiv-short"].chip).toEqual(single.chip);
+  });
+});

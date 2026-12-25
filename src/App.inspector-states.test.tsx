@@ -161,6 +161,46 @@ it("选中几张：每张都有的和部分图片有的分开列，点部分的�
   expect(sent("edit").at(-1)).toMatchObject({ ids: ["a", "b"], edits: [{ kind: "setRating", rating: "sensitive" }] });
 });
 
+it("选中几张：每张都有的作者、角色、作品排在上面，照样能排除", async () => {
+  backend(library, clean, {
+    workspace_browse: () => wallPage(page),
+    selection_overview: () => ({
+      tags: [
+        { tag: { ...general("T1", "画师甲"), namespace: "artist" }, count: 2, localIds: ["T1", "T1b"] },
+        { tag: { ...general("T2", "作品丙"), namespace: "work" }, count: 2, localIds: ["T2"] },
+        { tag: general("T3", "逆光"), count: 1, localIds: ["T3"] },
+      ],
+      folders: [],
+      ratings: [{ rating: "general", count: 2 }],
+    }),
+    edit_tags: () => null,
+  });
+  render(<App />);
+  await waitFor(() => expect(tile("a")).toBeTruthy());
+  fireEvent.click(tile("a"));
+  add("b");
+  const artist = await inside().findByRole("list", { name: "作者" });
+  expect(inside().getByRole("heading", { name: "2 张一起整理" })).toBeTruthy();
+  expect(within(artist).getByText("画师甲")).toBeTruthy();
+  expect(within(inside().getByRole("list", { name: "作品" })).getByText("作品丙")).toBeTruthy();
+  // 上面已经有共同的了，不再写没有。
+  expect(inside().queryByRole("list", { name: "每张都有" })).toBeNull();
+  expect(inside().queryByText("没有每张都有的标签")).toBeNull();
+  expect(inside().getByRole("list", { name: "部分图片有" }).textContent).toBe("逆光1/2");
+
+  fireEvent.focus(within(artist).getByText("画师甲").closest("li")!);
+  fireEvent.click(await screen.findByRole("button", { name: "排除“作者：画师甲”" }));
+  await waitFor(() =>
+    expect(sent("edit_tags").at(-1)).toMatchObject({
+      imageIds: ["a", "b"],
+      edits: [
+        { kind: "reject", tag: { kind: "id", id: "T1" } },
+        { kind: "reject", tag: { kind: "id", id: "T1b" } },
+      ],
+    }),
+  );
+});
+
 it("没有选中：写正在看哪里，点常用标签就到全部图片里查找", async () => {
   backend(library, clean, {
     workspace_browse: () => wallPage(page),
