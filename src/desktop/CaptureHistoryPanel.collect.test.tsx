@@ -105,7 +105,7 @@ describe("截图侧栏：收藏", () => {
       fireEvent.click(collectButton("s1"));
     });
     expect(saving.accept).toHaveBeenCalledTimes(1);
-    expect(saving.accept.mock.calls[0][0]()).toBe(memory);
+    expect(saving.accept).toHaveBeenCalledWith(memory);
     expect(await screen.findByText("缩略图稍后补上")).toBeTruthy();
   });
 
