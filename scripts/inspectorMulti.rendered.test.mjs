@@ -32,18 +32,30 @@ const MIME = {
 
 const CDP_RUNNER = `
 import { withCdp } from ${JSON.stringify(HARNESS)};
-const result = await withCdp(async (send) => {
+const items = JSON.parse(process.env.MULTI_PAGES);
+const out = {};
+await withCdp(async (send) => {
   await send("Emulation.setDeviceMetricsOverride", { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
   await send("Page.enable");
-  await send("Page.navigate", { url: process.env.MULTI_PAGE });
-  for (let i = 0; i < 240; i++) {
-    const { result } = await send("Runtime.evaluate", { returnByValue: true, expression: 'document.getElementById("geometry")?.textContent' });
-    if (result.value) return result.value;
-    await new Promise((done) => setTimeout(done, 100));
+  for (const { key, url } of items) {
+    await send("Page.navigate", { url });
+    let value;
+    for (let i = 0; i < 240; i++) {
+      const { result } = await send("Runtime.evaluate", {
+        returnByValue: true,
+        expression: \`location.href === \${JSON.stringify(url)} ? document.getElementById("geometry")?.textContent : ""\`,
+      });
+      if (result.value) {
+        value = result.value;
+        break;
+      }
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    if (!value) throw new Error(\`The details panels never reported their geometry for \${key}\`);
+    out[key] = JSON.parse(value);
   }
-  throw new Error("The details panels never reported their geometry");
-});
-process.stdout.write(result);
+}, { timeout: 120_000 });
+process.stdout.write(JSON.stringify(out));
 `;
 
 /** 在页面里跑：量出宽松、收紧两种间距各要多高，再验证无空滚、长内容可达、视觉契约与 160-320 热区/裁切。 */
@@ -160,7 +172,8 @@ async function probe() {
           const ar = act.getBoundingClientRect();
           // 极窄面板有状态文字时 dt 折到上方单独一行，不与下方行同排比较。
           if (Math.abs(dr.left - dd.getBoundingClientRect().left) < 4) return [];
-          return [Math.abs(dr.top + dr.height / 2 - (ar.top + ar.height / 2))];
+          // 20 px 行高第一行中线对齐 24 px 图标中线（即使极窄下 dt 折成两行，图标仍对齐首行）。
+          return [Math.abs(dr.top + 10 - (ar.top + ar.height / 2))];
         })
       : [];
     // 正文交互按钮热区与文字裁切检查（覆盖 160 / 200 / 280 / 320 px 浅深中英）。
@@ -344,21 +357,21 @@ async function render() {
     });
     await new Promise((done) => server.listen(0, "127.0.0.1", done));
     const { port } = server.address();
-    const measured = await Promise.all(
-      MATRIX.map(async ({ key, width, theme, lang, full }) => {
-        const query = `width=${width}&theme=${theme}&lang=${lang}&full=${full ? 1 : 0}`;
-        const url = `http://127.0.0.1:${port}/page.html?${query}`;
-        const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", CDP_RUNNER], {
-          env: { ...process.env, MULTI_PAGE: url },
-          encoding: "utf8",
-          timeout: LAUNCH_TIMEOUT + 20_000,
-        });
-        const result = JSON.parse(stdout);
-        if (result.error) throw new Error(`${key}: ${result.error}`);
-        return [key, result];
-      }),
-    );
-    return Object.fromEntries(measured);
+    const pages = MATRIX.map(({ key, width, theme, lang, full }) => ({
+      key,
+      url: `http://127.0.0.1:${port}/page.html?width=${width}&theme=${theme}&lang=${lang}&full=${full ? 1 : 0}`,
+    }));
+    const { stdout } = await promisify(execFile)(process.execPath, ["--input-type=module", "-e", CDP_RUNNER], {
+      env: { ...process.env, MULTI_PAGES: JSON.stringify(pages) },
+      encoding: "utf8",
+      timeout: LAUNCH_TIMEOUT + 100_000,
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    const results = JSON.parse(stdout);
+    for (const [key, value] of Object.entries(results)) {
+      if (value.error) throw new Error(`${key}: ${value.error}`);
+    }
+    return results;
   } finally {
     server?.close();
     rmSync(dir, { recursive: true, force: true });
@@ -385,7 +398,7 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
   let results;
   beforeAll(async () => {
     results = await render();
-  }, LAUNCH_TIMEOUT + 60_000);
+  }, LAUNCH_TIMEOUT + 110_000);
 
   it.each(CASES)("fills the panel and never scrolls while the content fits: %s at %i", (name, width) => {
     const { tall, fits } = results[keyOf(width)][name];

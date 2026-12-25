@@ -343,9 +343,14 @@
   .insp-facts.is-tray:not(:has(> dd.insp-tray-row)) > dd + dt {
     margin-top: 6px;
   }
-  /* 带行尾轻动作的托盘行：无文字说明时保持单行左右排布；有文字说明时把行名提到上面，避免状态文字挤成竖条。 */
+  /* 带行尾轻动作的托盘行：无文字说明时保持单行左右排布（过长行名可折行不挤掉图标）；有文字说明时把行名提到上面。 */
   .insp-facts.is-tray:has(> dd.insp-tray-row) {
+    grid-template-columns: minmax(0, 1fr) auto;
     column-gap: 8px;
+  }
+  .insp-facts.is-tray:has(> dd.insp-tray-row) > dt {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
   .insp-facts.is-tray > dt:has(+ dd.insp-tray-row > .insp-tray-say:not(:empty)) {
     grid-column: 1 / -1;
