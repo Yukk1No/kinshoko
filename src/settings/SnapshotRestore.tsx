@@ -90,25 +90,29 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
   const [restoringKey, setRestoringKey] = useState<K | null>(null);
 
   const request = useRef(0);
-  const mounted = useRef(true);
   const resultRef = useRef<RestoreView<K> | null>(null);
   const activityRef = useRef<SessionActivity<K> | null>(null);
   const sourceKeyRef = useRef<K | null>(null);
-  const restoringRef = useRef(false);
+  const restoringKeyRef = useRef<K | null>(null);
 
   const setResultSync = useCallback((next: RestoreView<K> | null) => {
     resultRef.current = next;
-    if (mounted.current) setResult(next);
+    setResult(next);
   }, []);
 
   const setActivitySync = useCallback((next: SessionActivity<K> | null) => {
     activityRef.current = next;
-    if (mounted.current) setActivity(next);
+    setActivity(next);
   }, []);
 
   const setSourceKeySync = useCallback((next: K | null) => {
     sourceKeyRef.current = next;
-    if (mounted.current) setSourceKey(next);
+    setSourceKey(next);
+  }, []);
+
+  const setRestoringKeySync = useCallback((next: K | null) => {
+    restoringKeyRef.current = next;
+    setRestoringKey(next);
   }, []);
 
   /** 作废当前会话（传 `key` 时仅当当前绑定的是该来源才作废），不影响已在后端执行的恢复锁。 */
@@ -123,13 +127,12 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
     [setActivitySync, setResultSync, setSourceKeySync],
   );
 
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
+  useLayoutEffect(
+    () => () => {
       request.current++;
-    };
-  }, []);
+    },
+    [],
+  );
 
   // 从点击算起，包含选来源、列日期和选存放位置；外部镜像或列表变化会立刻让旧代次失效。
   const begin = (initialSource: SnapshotSource<K> | null) => {
@@ -137,14 +140,14 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
     let bound = initialSource;
     const bind = (source: SnapshotSource<K>) => {
       bound = source;
-      if (mounted.current && id === request.current) setSourceKeySync(source.key);
+      if (id === request.current) setSourceKeySync(source.key);
     };
-    const current = () => mounted.current && id === request.current && (optionsRef.current.isValid?.(bound) ?? true);
+    const current = () => id === request.current && (optionsRef.current.isValid?.(bound) ?? true);
     return { bind, current };
   };
 
   const runRestore = async (source: SnapshotSource<K>, snapshotId: string, token?: ReturnType<typeof begin>) => {
-    if (restoringRef.current) return;
+    if (restoringKeyRef.current !== null) return;
     const active = token ?? begin(source);
     active.bind(source);
     setActivitySync({ kind: "picking", key: source.key });
@@ -158,12 +161,8 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
       }
       // 已交给后端的恢复仍可取消。换位置或关闭只丢弃它的回执，结束前不允许再发起恢复。
       setActivitySync(null);
-      restoringRef.current = true;
-      if (mounted.current) setRestoringKey(source.key);
-      const report = await source.restore(snapshotId, into).finally(() => {
-        restoringRef.current = false;
-        if (mounted.current) setRestoringKey(null);
-      });
+      setRestoringKeySync(source.key);
+      const report = await source.restore(snapshotId, into).finally(() => setRestoringKeySync(null));
       if (!active.current()) return;
       if (optionsRef.current.onRestored) {
         setResultSync(null);
@@ -182,7 +181,7 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
   };
 
   const open = async (input: SnapshotSource<K> | (() => Promise<SnapshotSource<K> | null>)) => {
-    if (restoringRef.current) return;
+    if (restoringKeyRef.current !== null) return;
     // 同一确定来源正在读日期或选位置时忽略连点；换另一个来源或动态选文件夹则作废旧请求。
     if (typeof input !== "function" && activityRef.current !== null && activityRef.current.key === input.key) return;
     const initial = typeof input === "function" ? null : input;
@@ -226,7 +225,7 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
   };
 
   const restore = async (snapshotId: string) => {
-    if (restoringRef.current) return;
+    if (restoringKeyRef.current !== null) return;
     const current = resultRef.current;
     if (current?.kind !== "dates") return;
     if (activityRef.current?.kind === "picking" && activityRef.current.key === current.source.key) return;
