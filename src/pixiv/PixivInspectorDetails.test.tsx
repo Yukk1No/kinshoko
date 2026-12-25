@@ -137,10 +137,7 @@ describe("订阅作品的详情", () => {
       expect.objectContaining({ id: "7" }),
       expect.objectContaining({ missing: false }),
     );
-    expect(collecting.collect).not.toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({ bookmark: true }),
-    );
+    expect(collecting.collect).not.toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ bookmark: true }));
   });
 
   it("已收藏、未收图：实心心形紧邻收图图标，无空托盘，双击不重复取消", () => {
