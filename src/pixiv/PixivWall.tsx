@@ -55,6 +55,7 @@ export function PixivWall({
   onCollect,
   onCollectMany,
   batching = false,
+  batchDisabled = false,
   onNearEnd,
   onArtist,
   header,
@@ -72,6 +73,8 @@ export function PixivWall({
   onCollectMany?: (works: PixivWork[], mode: BatchMode, options?: CollectManyOptions) => void;
   /** 一次批量处理还没做完。 */
   batching?: boolean;
+  /** 几件一起收现在不能点（`useCollect`）；浏览和选择照常。 */
+  batchDisabled?: boolean;
   onNearEnd?: () => void;
   onArtist?: (artist: Artist) => void;
   /** 墙头：作品上方、作品列表之外的一块（共用墙的墙头插槽）。 */
@@ -171,7 +174,7 @@ export function PixivWall({
       return {
         kind: "works",
         count: works.length,
-        busy: batching,
+        disabled: batchDisabled,
         onFavorite: () => onCollectMany?.(works, "favorite"),
         onCollect: () => onCollectMany?.(works, "collect"),
         onCollectElsewhere: () => onCollectMany?.(works, "collect", { choose: true }),
@@ -179,7 +182,7 @@ export function PixivWall({
       };
     }
     return null;
-  }, [active, selection, collected, batching, busy, onCollect, onCollectMany]);
+  }, [active, selection, collected, batching, batchDisabled, busy, onCollect, onCollectMany]);
   useInspectorSlot(selectionContext?.report, owner, compass, null);
 
   // 详情面板显示画师眼下看着的那面墙的选择。在绘制之前报：换了安全模式时面板不会先画一帧已经藏起的作品。
@@ -283,7 +286,7 @@ export function PixivWall({
           onOpen={openWork}
           onCollect={onCollect}
           onCollectMany={onCollectMany}
-          batching={batching}
+          batchDisabled={batchDisabled}
           onArtist={onArtist}
           onSelectAll={() => wallRef.current?.selectAll()}
           onClose={menu.close}

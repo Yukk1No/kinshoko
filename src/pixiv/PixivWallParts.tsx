@@ -169,7 +169,7 @@ export function WorkMenu({
   onOpen,
   onCollect,
   onCollectMany,
-  batching = false,
+  batchDisabled = false,
   onArtist,
   onSelectAll,
   onClose,
@@ -180,8 +180,8 @@ export function WorkMenu({
   onOpen: (work: PixivWork, page?: number) => void;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onCollectMany?: (works: PixivWork[], mode: BatchMode, options?: CollectManyOptions) => void;
-  /** 一次批量处理还没做完：批量处理都先不能点。 */
-  batching?: boolean;
+  /** 几件一起收现在不能点（`useCollect`）。 */
+  batchDisabled?: boolean;
   onArtist?: (artist: Artist) => void;
   onSelectAll: () => void;
   onClose: () => void;
@@ -222,7 +222,13 @@ export function WorkMenu({
   const { works } = target;
   if (works.length > 1) {
     return (
-      <WorksMenu works={works} point={target.point} batching={batching} onCollectMany={onCollectMany} onClose={onClose}>
+      <WorksMenu
+        works={works}
+        point={target.point}
+        disabled={batchDisabled}
+        onCollectMany={onCollectMany}
+        onClose={onClose}
+      >
         {details}
       </WorksMenu>
     );
@@ -267,25 +273,25 @@ function BlankMenu({
   );
 }
 
-/** 几件作品：三种批量处理，一次批量处理没做完时都先不能点。 */
+/** 几件作品：三种批量处理，`disabled` 时都不能点。 */
 function WorksMenu({
   works,
   point,
-  batching,
+  disabled,
   onCollectMany,
   onClose,
   children,
 }: {
   works: PixivWork[];
   point: Point;
-  batching: boolean;
+  disabled: boolean;
   onCollectMany?: (works: PixivWork[], mode: BatchMode, options?: CollectManyOptions) => void;
   onClose: () => void;
   children?: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
   const can = () => !!onCollectMany;
-  const locked = () => batching;
+  const locked = () => disabled;
   const table: PixivCommand<PixivWork[]>[] = [
     pixivRow("favorite", t("browse.bothShort"), icon(Heart), (target) => onCollectMany?.(target, "favorite"), {
       when: can,

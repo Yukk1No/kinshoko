@@ -5,6 +5,7 @@ import { SaveDestinationProvider } from "../library/SaveDestination";
 import { account, status } from "../subscriptions/subscriptions.fixtures";
 import { ToastProvider } from "../ui/Toast";
 import { PixivHome } from "./PixivHome";
+import { SubscriptionsMain } from "./SubscriptionsMain";
 import type { PixivWork } from "../bindings/PixivWork";
 import { inspectWork } from "../test/pixiv";
 import { card, confirmSave, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
@@ -184,5 +185,97 @@ describe("应用内浏览的批量收藏与收图", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(0);
     expect(db.fake.calls("subscription_collect")).toHaveLength(0);
+  });
+});
+
+describe("登录过期后的批量收图", () => {
+  const NAMES = ["收藏 + 收图", "收进图库", "收到别处…"];
+  const WRITES = ["remember_pixiv_destination", "subscription_set_bookmark", "subscription_collect"];
+  const writes = () => db.fake.calls().filter(({ command }) => WRITES.includes(command));
+  const collected = () => db.fake.calls("subscription_collect").map((c) => (c.args.work as PixivWork).id);
+  const page = (state: "loggedIn" | "expired") => (
+    <ToastProvider>
+      <SaveDestinationProvider safe={false}>
+        <SubscriptionsMain
+          status={status({ login: { state, account } })}
+          safe={false}
+          onStatus={() => {}}
+          onOpenSettings={() => {}}
+        />
+      </SaveDestinationProvider>
+    </ToastProvider>
+  );
+  const dock = () => screen.getByRole("toolbar", { name: "已选 2 件" });
+  const panel = () => screen.getByRole("complementary", { name: "详情" });
+  const openMenu = async () => {
+    fireEvent.contextMenu(card("作品3，画师"));
+    return screen.findByRole("menu", { name: "已选 2 件" });
+  };
+  const button = (root: HTMLElement, name: string) =>
+    within(root).getByRole<HTMLButtonElement>("button", { name, hidden: true });
+  const item = (menu: HTMLElement, name: string) => within(menu).getByRole("menuitem", { name });
+
+  /** 登录有效时打开详情面板，选中作品 2 和 3；返回改登录状态的函数。 */
+  async function selectTwo() {
+    setup({ libraryId: "L", folderId: null });
+    const view = render(page("loggedIn"));
+    await waitFor(() => expect(within(card("作品1，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
+    await waitFor(() => expect(db.fake.calls("workspace_directories").length).toBeGreaterThan(0));
+    await inspectWork("作品2，画师");
+    fireEvent.click(card("作品3，画师"), { ctrlKey: true });
+    await waitFor(() => expect(button(dock(), "收进图库").disabled).toBe(false));
+    return (state: "loggedIn" | "expired") => view.rerender(page(state));
+  }
+
+  it("Dock、详情与右键菜单里的收图都不能点，不弹确认也不写入；仍能退出选择", async () => {
+    const login = await selectTwo();
+    login("expired");
+
+    for (const name of NAMES) expect.soft(button(dock(), name).disabled, `Dock ${name}`).toBe(true);
+    for (const name of NAMES.slice(1)) expect.soft(button(panel(), name).disabled, `详情 ${name}`).toBe(true);
+    for (const name of NAMES) fireEvent.click(button(dock(), name));
+    for (const name of NAMES.slice(1)) fireEvent.click(button(panel(), name));
+    const menu = await openMenu();
+    for (const name of NAMES) {
+      expect.soft(item(menu, name).getAttribute("aria-disabled"), `菜单 ${name}`).toBe("true");
+      fireEvent.click(item(menu, name));
+    }
+    fireEvent.keyDown(menu, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(writes()).toEqual([]);
+
+    // 过期只停收图：作品还在墙上，选择也还能放下。
+    expect(button(dock(), "退出选择").disabled).toBe(false);
+    fireEvent.click(button(dock(), "退出选择"));
+    await waitFor(() => expect(screen.queryByRole("toolbar", { name: "已选 2 件" })).toBeNull());
+    expect(card("作品2，画师").getAttribute("aria-selected")).toBe("false");
+  });
+
+  it("右键菜单开着时登录过期，菜单里的收图当场不能点", async () => {
+    const login = await selectTwo();
+    const menu = await openMenu();
+    for (const name of NAMES) expect(item(menu, name).getAttribute("aria-disabled")).not.toBe("true");
+    login("expired");
+    for (const name of NAMES) expect(item(menu, name).getAttribute("aria-disabled"), name).toBe("true");
+  });
+
+  it.each([
+    ["Dock", async () => button(dock(), "收进图库")],
+    ["详情", async () => button(panel(), "收进图库")],
+    ["右键菜单", async () => item(await openMenu(), "收进图库")],
+  ] as const)("重新登录后%s里的收图恢复，过期时点过的不补做，点一次只收一次", async (_place, find) => {
+    const login = await selectTwo();
+    login("expired");
+    fireEvent.click(button(dock(), "收进图库"));
+    login("loggedIn");
+    expect(writes()).toEqual([]);
+
+    const action = await find();
+    expect(action.matches(":disabled, [aria-disabled='true']")).toBe(false);
+    fireEvent.click(action);
+    expect(await screen.findByText("已收进图库 2 件")).toBeTruthy();
+    expect(collected()).toEqual(["2", "3"]);
+    expect(writes()).toHaveLength(2);
   });
 });

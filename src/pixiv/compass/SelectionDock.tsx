@@ -13,7 +13,7 @@ const ICON = { size: 18, strokeWidth: 1.75, trigger: "parent" } as const;
  */
 export function SelectionDock({ selection, compact }: { selection: CompassSelection; compact: boolean }) {
   const { t } = useTranslation("subscriptions");
-  const busy = !!selection.busy;
+  const busy = selection.kind !== "works" && !!selection.busy;
   const { count } = selection;
   /** 开着图库名单的那一格：“订阅到图库”或“改收进的库”。 */
   const [picking, setPicking] = useState<"subscribe" | "library" | null>(null);
@@ -32,13 +32,14 @@ export function SelectionDock({ selection, compact }: { selection: CompassSelect
   let items: DockItem[];
   const actions: Record<string, () => void> = { clear: selection.onClear };
   switch (selection.kind) {
-    case "works":
+    case "works": {
+      const disabled = !!selection.disabled;
       label = t("browse.selectedWorks", { count });
       short = t("compass.worksShort", { count });
       items = [
-        { id: "favorite", label: t("browse.bothShort"), tone: "primary", icon: <Heart {...ICON} />, disabled: busy },
-        { id: "collect", label: t("browse.collect"), icon: <ArrowDownToLine {...ICON} />, disabled: busy },
-        { id: "elsewhere", label: t("browse.collectElsewhere"), icon: <FolderInput {...ICON} />, disabled: busy },
+        { id: "favorite", label: t("browse.bothShort"), tone: "primary", icon: <Heart {...ICON} />, disabled },
+        { id: "collect", label: t("browse.collect"), icon: <ArrowDownToLine {...ICON} />, disabled },
+        { id: "elsewhere", label: t("browse.collectElsewhere"), icon: <FolderInput {...ICON} />, disabled },
       ];
       Object.assign(actions, {
         favorite: selection.onFavorite,
@@ -46,6 +47,7 @@ export function SelectionDock({ selection, compact }: { selection: CompassSelect
         elsewhere: selection.onCollectElsewhere,
       });
       break;
+    }
     case "pages":
       label = t("browse.selectedPages", { count });
       short = t("compass.pagesShort", { count });

@@ -62,7 +62,7 @@ function show(
   const collecting = {
     collected: new Map(held ? [["7", held]] : []),
     busy: new Set(busy ? ["7"] : []),
-    batching: false,
+    batchDisabled: false,
     lookup: {
       resolved: new Set(unreadable || reading ? [] : ["7", "8"]),
       unreadable: new Set(unreadable ? ["7"] : []),

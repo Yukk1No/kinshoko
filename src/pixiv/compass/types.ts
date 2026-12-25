@@ -89,7 +89,8 @@ export type CompassSelection =
   | {
       kind: "works";
       count: number;
-      busy?: boolean;
+      /** 收图的几格不能点；退出选择照常。 */
+      disabled?: boolean;
       onFavorite: () => void;
       onCollect: () => void;
       onCollectElsewhere: () => void;
