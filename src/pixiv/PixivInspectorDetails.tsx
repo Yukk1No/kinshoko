@@ -30,12 +30,12 @@ import { pageCollected, workState } from "./workState";
 
 // 订阅页详情面板的内容（#733）：一件作品、托盘里的页、几件作品。
 // 默认继承主图库标本卡的共用骨架与视觉规则（InspectorDetails、InspectorName、InspectorLook、InspectorSize、
-// InspectorTags、InspectorTray）。动作与信息分离：紧凑动作行放一键双操作与独立动作（不撑满整宽、不两端拉开），
-// 下方浅暖沙托盘只在有真实事实或异常状态时出现，且只放事实信息，不把操作按钮强塞进表格行。
+// InspectorTags、InspectorTray）。侧栏不放“收藏 + 收图”组合按钮（组合能力留在卡片角标、查看器、罗盘与右键菜单），
+// 只提供两个独立紧凑动作（心形仅操作 pixiv 收藏、收图箭头仅收进图库），按需展示下方纯事实托盘。
 
 const menuIcon = (Icon: typeof Heart) => <Icon size={16} strokeWidth={1.75} trigger="parent" />;
 
-/** 一件作品：标题与画师、尺寸与页数、原作标签、紧凑动作行、按需纯事实托盘。 */
+/** 一件作品：标题与画师、尺寸与页数、原作标签、独立紧凑动作行、按需纯事实托盘。 */
 export function WorkDetails({
   work,
   collecting,
@@ -60,7 +60,6 @@ export function WorkDetails({
   const collectable = !state.animation;
   const canBookmark = Boolean(feedback && !feedback.expired);
   const canCollect = collectable && !state.allCollected;
-  const canDoBoth = canBookmark && !state.bookmarked && canCollect;
   const rest = state.pages - state.collectedPages;
   const collectLabel = state.partial ? t("browse.collectRest", { count: rest }) : t("browse.collect");
   const collectTip = state.partial ? collectLabel : t("browse.onlyLocal");
@@ -116,102 +115,18 @@ export function WorkDetails({
         <div className="pw-insp-task" aria-busy={busy || bookmarking}>
           {hasActions && (
             <div className="pw-insp-actions">
-              {canDoBoth ? (
-                <>
-                  <Tip label={t("browse.favoriteAndCollect")}>
-                    <button
-                      type="button"
-                      aria-label={t("browse.favoriteAndCollect")}
-                      className="k-btn"
-                      disabled={busy || bookmarking}
-                      onClick={(e) => {
-                        if (e.detail < 2) collecting.collect(work, { bookmark: true, from: from(e) });
-                      }}
-                    >
-                      <BothLabel />
-                    </button>
-                  </Tip>
-                  <span className="pw-insp-sep" aria-hidden="true" />
-                  <span className="pw-insp-singles">
-                    <HeartIconButton
-                      on={false}
-                      label={t("browse.bookmark")}
-                      tip={t("browse.onlyBookmark")}
-                      busy={busy || bookmarking}
-                      pending={bookmarking}
-                      onPress={toggleBookmark}
-                    />
-                    <CollectIconButton label={collectLabel} tip={collectTip} busy={busy} onCollect={collectLocal} />
-                  </span>
-                </>
-              ) : canCollect ? (
-                <>
-                  <Tip label={collectTip}>
-                    <button
-                      type="button"
-                      className="k-btn"
-                      data-kubai-trigger
-                      aria-busy={busy}
-                      disabled={busy}
-                      onClick={(e) => {
-                        if (e.detail < 2) collectLocal(e);
-                      }}
-                    >
-                      {busy ? <Writing /> : <ArrowDownToLine size={14} strokeWidth={1.75} trigger="parent" />}
-                      <span className="k-label">{collectLabel}</span>
-                    </button>
-                  </Tip>
-                  {canBookmark && (
-                    <HeartIconButton
-                      on={state.bookmarked}
-                      label={state.bookmarked ? t("browse.unbookmark") : t("browse.bookmark")}
-                      tip={state.bookmarked ? t("browse.unbookmark") : t("browse.onlyBookmark")}
-                      busy={busy || bookmarking}
-                      pending={bookmarking}
-                      onPress={toggleBookmark}
-                    />
-                  )}
-                </>
-              ) : (
-                canBookmark &&
-                (state.bookmarked ? (
-                  <Tip label={t("browse.unbookmark")}>
-                    <button
-                      type="button"
-                      className="k-btn is-quiet insp-like pw-insp-quiet"
-                      data-kubai-trigger
-                      aria-pressed="true"
-                      aria-busy={bookmarking}
-                      aria-label={t("browse.unbookmark")}
-                      disabled={busy || bookmarking}
-                      onClick={(e) => {
-                        if (e.detail < 2) toggleBookmark();
-                      }}
-                    >
-                      <Heart className="pw-heart-filled" size={14} strokeWidth={1.75} trigger="parent" />
-                      <span className="k-label">{t("browse.favorited")}</span>
-                      {bookmarking && <Writing />}
-                    </button>
-                  </Tip>
-                ) : (
-                  <Tip label={t("browse.bookmark")}>
-                    <button
-                      type="button"
-                      className="k-btn"
-                      data-kubai-trigger
-                      aria-pressed="false"
-                      aria-busy={bookmarking}
-                      disabled={busy || bookmarking}
-                      onClick={(e) => {
-                        if (e.detail < 2) toggleBookmark();
-                      }}
-                    >
-                      <Heart size={14} strokeWidth={1.75} trigger="parent" />
-                      <span className="k-label">{t("browse.bookmark")}</span>
-                      {bookmarking && <Writing />}
-                    </button>
-                  </Tip>
-                ))
+              {canBookmark && (
+                <HeartIconButton
+                  on={state.bookmarked}
+                  label={state.bookmarked ? t("browse.unbookmark") : t("browse.bookmark")}
+                  tip={state.bookmarked ? t("browse.unbookmark") : t("browse.onlyBookmark")}
+                  busy={busy || bookmarking}
+                  pending={bookmarking}
+                  onPress={toggleBookmark}
+                />
+              )}
+              {canCollect && (
+                <CollectIconButton label={collectLabel} tip={collectTip} busy={busy} onCollect={collectLocal} />
               )}
             </div>
           )}
@@ -292,12 +207,6 @@ function Writing({ size = 14 }: { size?: number }) {
       <LoaderCircle className="k-spinner" size={size} strokeWidth={2} trigger="none" />
     </span>
   );
-}
-
-/** “收藏 + 收图”：文字已说明两个动作，不再复制旁边独立动作的心形与收图图标。 */
-function BothLabel() {
-  const { t } = useTranslation("subscriptions");
-  return <span className="k-label">{t("browse.bothShort")}</span>;
 }
 
 function HeartIconButton({
@@ -568,19 +477,21 @@ export function PageDetails({
               {single ? t("browse.pageHeld") : t("browse.collected")}
             </span>
           ) : (
-            <button
-              type="button"
-              className="k-btn"
-              data-kubai-trigger
-              aria-busy={busy}
-              disabled={busy}
-              onClick={(e) => {
-                if (e.detail < 2) collecting.collect(work, { pages, from: from(e) });
-              }}
-            >
-              {busy ? <Writing /> : <ArrowDownToLine size={14} strokeWidth={1.75} trigger="parent" />}
-              <span className="k-label">{single ? t("browse.collectPage") : t("browse.collect")}</span>
-            </button>
+            <Tip label={single ? t("browse.collectPage") : t("browse.onlyLocal")}>
+              <button
+                type="button"
+                className="k-btn is-quiet pw-insp-quiet"
+                data-kubai-trigger
+                aria-busy={busy}
+                disabled={busy}
+                onClick={(e) => {
+                  if (e.detail < 2) collecting.collect(work, { pages, from: from(e) });
+                }}
+              >
+                {busy ? <Writing /> : <ArrowDownToLine size={14} strokeWidth={1.75} trigger="parent" />}
+                <span className="k-label">{single ? t("browse.collectPage") : t("browse.collect")}</span>
+              </button>
+            </Tip>
           )}
           {canBookmark && (
             <Tip label={wholeLabel}>
@@ -656,7 +567,7 @@ export function PageDetails({
   );
 }
 
-/** 选了几件：紧凑动作行放“收藏 + 收图”与两个独立批量动作，不套事实托盘、不撑满整宽。 */
+/** 选了几件：侧栏不放组合按钮（留在罗盘与右键菜单），只提供收进图库与收到别处两个独立紧凑动作。 */
 export function ManyDetails({ works, collecting }: { works: PixivWork[]; collecting: Collecting }) {
   const { t } = useTranslation("subscriptions");
   return (
@@ -666,44 +577,30 @@ export function ManyDetails({ works, collecting }: { works: PixivWork[]; collect
       </InspectorName>
       <div className="pw-insp-task" aria-busy={collecting.batching}>
         <div className="pw-insp-actions">
-          <Tip label={t("browse.favoriteAndCollect")}>
+          <Tip label={t("browse.onlyLocal")}>
             <button
               type="button"
-              className="k-btn"
-              aria-label={t("browse.favoriteAndCollect")}
+              className="k-btn is-quiet pw-insp-quiet"
+              data-kubai-trigger
               disabled={collecting.batching}
-              onClick={() => collecting.collectMany(works, "favorite")}
+              onClick={() => collecting.collectMany(works, "collect")}
             >
-              <BothLabel />
+              <ArrowDownToLine size={14} strokeWidth={1.75} trigger="parent" />
+              <span className="k-label">{t("browse.collect")}</span>
             </button>
           </Tip>
-          <span className="pw-insp-sep" aria-hidden="true" />
-          <span className="pw-insp-singles">
-            <Tip label={t("browse.onlyLocal")}>
-              <button
-                type="button"
-                className="k-icon-btn"
-                data-kubai-trigger
-                aria-label={t("browse.collect")}
-                disabled={collecting.batching}
-                onClick={() => collecting.collectMany(works, "collect")}
-              >
-                <ArrowDownToLine size={16} strokeWidth={1.75} trigger="parent" />
-              </button>
-            </Tip>
-            <Tip label={t("browse.collectElsewhere")}>
-              <button
-                type="button"
-                className="k-icon-btn"
-                data-kubai-trigger
-                aria-label={t("browse.collectElsewhere")}
-                disabled={collecting.batching}
-                onClick={() => collecting.collectMany(works, "collect", { choose: true })}
-              >
-                <FolderInput size={16} strokeWidth={1.75} trigger="parent" />
-              </button>
-            </Tip>
-          </span>
+          <Tip label={t("browse.collectElsewhere")}>
+            <button
+              type="button"
+              className="k-icon-btn"
+              data-kubai-trigger
+              aria-label={t("browse.collectElsewhere")}
+              disabled={collecting.batching}
+              onClick={() => collecting.collectMany(works, "collect", { choose: true })}
+            >
+              <FolderInput size={16} strokeWidth={1.75} trigger="parent" />
+            </button>
+          </Tip>
         </div>
       </div>
     </InspectorDetails>
