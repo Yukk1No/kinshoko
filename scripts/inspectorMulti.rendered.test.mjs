@@ -23,6 +23,7 @@ const MATRIX_PANELS = [
   "pixiv-collected",
   "pixiv-held",
   "pixiv-busy",
+  "pixiv-collecting",
   "pixiv-expired",
   "pixiv-name",
   "pixiv-page",
@@ -402,7 +403,7 @@ const CONTENTS = ["short", "long", "huge", "plain", "named", "empty"];
 /** 订阅作品的情形，见 inspectorPixiv.panels.tsx。 */
 const PIXIV = [
   ...["one", "short", "long", "huge", "none", "name"],
-  ...["liked", "partial", "collected", "held", "old", "busy", "expired", "animation", "unread"],
+  ...["liked", "partial", "collected", "held", "old", "busy", "collecting", "expired", "animation", "unread"],
   ...["page", "page2", "pages", "many"],
 ].map((name) => `pixiv-${name}`);
 const MULTI = [

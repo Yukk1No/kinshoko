@@ -240,6 +240,29 @@ describe("订阅作品的详情", () => {
     expect(busyView.collecting.collect).toHaveBeenCalledTimes(1);
   });
 
+  it("只有正在做的那个动作转圈：收藏时收图不转，收图时心形不转，两个都先不能点", () => {
+    const spinning = (root: Element) =>
+      within(root.querySelector<HTMLElement>(".pw-insp-actions")!)
+        .getAllByRole("button")
+        .map((button) => {
+          expect((button as HTMLButtonElement).disabled).toBe(true);
+          expect(button.getAttribute("aria-busy")).toBe(String(button.querySelector(".k-spinner") !== null));
+          return button.querySelector(".k-spinner") !== null;
+        });
+    // 只写 pixiv 收藏时，这件作品同样记在 busy 里（useCollect 的 run）。
+    const views = {
+      work: (c: Collecting) => <WorkDetails work={paged(3)} collecting={c} />,
+      page: (c: Collecting) => <PageDetails work={paged(3)} pages={[1]} collecting={c} />,
+    };
+    expect(spinning(show(views.work, { busy: true, bookmarkPending: true }).panel)).toEqual([true, false]);
+    cleanup();
+    expect(spinning(show(views.work, { busy: true }).panel)).toEqual([false, true]);
+    cleanup();
+    expect(spinning(show(views.page, { busy: true, bookmarkPending: true }).panel)).toEqual([false, true]);
+    cleanup();
+    expect(spinning(show(views.page, { busy: true }).panel)).toEqual([true, false]);
+  });
+
   it("登录过期、动图与读不到记录：异常事实归托盘，可用独立动作留在动作行", () => {
     const expired = show((c) => <WorkDetails work={work("7")} collecting={c} />, { expired: true });
     const expTray = expired.panel.querySelector<HTMLElement>("dl.insp-facts.is-tray")!;

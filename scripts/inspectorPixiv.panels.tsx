@@ -59,7 +59,7 @@ type Case = {
   pages?: number[];
   receipt?: WorkReceipt;
   busy?: boolean;
-  /** 正在写 pixiv 收藏。 */
+  /** 正在写 pixiv 收藏；只有 `busy` 时是正在收图。 */
   writing?: boolean;
   expired?: boolean;
   unreadable?: boolean;
@@ -80,6 +80,7 @@ const CASES: Record<string, Case> = {
   held: { work: item(many(8), { bookmarked: true }), receipt: receipt([0], 1) },
   old: { work: paged(many(8), 5), receipt: receipt([], 5, { missing: [], unverified: true }) },
   busy: { work: item(many(8)), busy: true, writing: true },
+  collecting: { work: item(many(8)), busy: true },
   expired: { work: item(many(8)), expired: true },
   animation: { work: item(many(8), { kind: "animation" }) },
   unread: { work: item(many(8)), unreadable: true },
