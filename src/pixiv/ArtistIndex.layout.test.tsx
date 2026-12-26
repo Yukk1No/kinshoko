@@ -38,3 +38,21 @@ it("换排法后，原来最上面那位画师仍在最上面；换回来还是�
   fireEvent.click(mode.getByRole("button", { name: "卡片" }));
   expect(cardAt(index.scrollTop).dataset.userId).toBe(first);
 });
+
+it("滚到一行的大半时换排法：还露着的那一行的第一位在最上面，不跳到下一行", async () => {
+  setExtraDirectoryArtists(people);
+  renderHome();
+  fireEvent.click(place("画师"));
+  const index = await screen.findByRole("listbox", { name: "画师" });
+  const mode = within(screen.getByRole("group", { name: "目录样子" }));
+  const cardAt = (top: number) =>
+    [...index.querySelectorAll<HTMLElement>(".pw-dir-card")].find((card) => rowTop(card) === top)!;
+
+  const row = rowTop(index.querySelectorAll<HTMLElement>(".pw-dir-row")[1].firstElementChild as HTMLElement);
+  index.scrollTop = 5.7 * row;
+  fireEvent.scroll(index);
+  const first = cardAt(5 * row).dataset.userId;
+
+  fireEvent.click(mode.getByRole("button", { name: "列表" }));
+  expect(cardAt(index.scrollTop).dataset.userId).toBe(first);
+});

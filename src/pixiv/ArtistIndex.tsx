@@ -71,7 +71,8 @@ function useVirtualDirectory(count: number, mode: "grid" | "list", density: numb
     const before = drawn.current;
     drawn.current = { mode, columns, rowHeight };
     if (!element || before.mode === mode) return;
-    const top = Math.round(element.scrollTop / before.rowHeight) * before.columns;
+    // 还露着一点的那一行也算最上面。浏览器会把 scrollTop 舍到最近的像素，差不到 1 px 时算已经到了下一行。
+    const top = Math.floor((element.scrollTop + 1) / before.rowHeight) * before.columns;
     element.scrollTop = Math.floor(top / columns) * rowHeight;
     setBox((prev) => ({ ...prev, scrollTop: element.scrollTop }));
   }, [element, mode, columns, rowHeight]);
