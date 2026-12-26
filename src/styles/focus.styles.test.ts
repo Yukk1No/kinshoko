@@ -92,6 +92,7 @@ const QUIET: Quiet[] = [
     prop: "outline",
     reason: "录制快捷键时整行换成强调色浅底（.k-set-row.is-recording）",
   },
+  { file: "src/pixiv/pixiv.css", scope: ".pw-artist-hero-name:focus", prop: "outline", reason: CONTAINER },
   {
     file: "src/pixiv/artist-directory.css",
     scope: ".pw-dir-search",

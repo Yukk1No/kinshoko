@@ -330,6 +330,57 @@
   transition: opacity var(--t-fast) var(--ease);
 }
 
+/* 画师卡片与名片互换：减弱动效时不移动，只留短的淡入淡出（tokens.css 为它留了例外）。 */
+@media (prefers-reduced-motion: reduce) {
+  .pw-view[data-carried] {
+    transition: opacity var(--t-calm) linear;
+  }
+}
+
+/* 一张纸从一头变到另一头时飞的那一层（paperFlight.ts）：在两面墙上面，在顶上的岛与 Dock 下面。 */
+.pw-flight {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pw-flight-plate {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+}
+
+.pw-flight-plate > [data-face] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
+  transition: none;
+}
+
+.pw-flight-name {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.5;
+  transform-origin: 0 0;
+}
+
+:is(.pw-dir-card, .pw-artist-hero)[data-flying] {
+  opacity: 0;
+  transition: none;
+}
+
+/* 焦点跟着过来时落在这里：只给读屏和接下来的 Tab 一个起点，不画焦点环。 */
+.pw-artist-hero-name:focus {
+  outline: none;
+}
+
 /* ---- 墙 ---- */
 .pw-frame {
   position: relative;

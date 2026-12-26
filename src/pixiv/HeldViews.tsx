@@ -9,6 +9,7 @@ import {
   useState,
 } from "react";
 import { tokenMs } from "../ui/motion";
+import { reducedNow } from "../ui/reducedMotion";
 import { PageSurface } from "../ui/PageFrame";
 import { WallActiveContext } from "./PixivInspector";
 
@@ -30,7 +31,7 @@ export function useViewReady(ready: boolean) {
 type View = {
   key: string;
   node: ReactNode;
-  /** 离开后仍挂着（新作、推荐），再回来时墙与滚动位置都在。 */
+  /** 离开后仍挂着（新作、推荐、画师名录），再回来时墙与滚动位置都在。 */
   keep?: boolean;
 };
 
@@ -39,7 +40,18 @@ type View = {
  * 留着的那面看得见、点不到（`inert`）。连着点几处时一直留着最先看到的那面，只有最后点的那处换上来。
  * `resetKey` 一变（开关安全模式）当场收掉旧的：它还是按原来的样子画的。
  */
-export function HeldViews({ views, current, resetKey }: { views: View[]; current: string; resetKey: unknown }) {
+export function HeldViews({
+  views,
+  current,
+  resetKey,
+  carried = null,
+}: {
+  views: View[];
+  current: string;
+  resetKey: unknown;
+  /** 换到这一处时有东西从旧的那面接过来（画师卡片变成名片）：旧的当场退场，不等新的有内容。 */
+  carried?: string | null;
+}) {
   const [ready, setReady] = useState<ReadonlySet<string>>(() => new Set());
   const [held, setHeld] = useState<View | null>(null);
   /** 等过了头：不管新的有没有内容，旧的都退场。 */
@@ -74,15 +86,14 @@ export function HeldViews({ views, current, resetKey }: { views: View[]; current
   }, []);
 
   const heldKey = held?.key ?? null;
-  const fading = heldKey !== null && (expired || ready.has(current));
-  // biome-ignore lint/correctness/useExhaustiveDependencies(current): 又点了一处，重新等
+  const fading = heldKey !== null && (expired || carried === current || ready.has(current));
   useEffect(() => {
     if (heldKey === null) return;
     const timer = fading
-      ? setTimeout(() => setHeld(null), tokenMs("--t-fast"))
+      ? setTimeout(() => setHeld(null), tokenMs(carried === current && reducedNow() ? "--t-calm" : "--t-fast"))
       : setTimeout(() => setExpired(true), HOLD_LIMIT_MS);
     return () => clearTimeout(timer);
-  }, [heldKey, fading, current]);
+  }, [heldKey, fading, current, carried]);
 
   const mounted = views.filter((view) => view.keep || view.key === current);
   // 不常挂的那面照离开时的样子画，不跟着新的状态变。
@@ -91,6 +102,7 @@ export function HeldViews({ views, current, resetKey }: { views: View[]; current
     <HeldView
       key={view.key}
       id={view.key}
+      carried={carried === current}
       state={view.key === current ? "shown" : view.key === heldKey ? (fading ? "fading" : "held") : "away"}
       report={report}
     >
@@ -102,11 +114,13 @@ export function HeldViews({ views, current, resetKey }: { views: View[]; current
 function HeldView({
   id,
   state,
+  carried,
   report,
   children,
 }: {
   id: string;
   state: "shown" | "held" | "fading" | "away";
+  carried: boolean;
   report: (key: string, on: boolean) => void;
   children: ReactNode;
 }) {
@@ -117,6 +131,7 @@ function HeldView({
       className="pw-view"
       data-away={state === "away" ? "" : undefined}
       data-held={state === "held" || state === "fading" ? state : undefined}
+      data-carried={state === "fading" && carried ? "" : undefined}
       aria-hidden={!shown || undefined}
       inert={!shown}
     >

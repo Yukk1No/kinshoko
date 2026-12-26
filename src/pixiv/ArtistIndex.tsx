@@ -130,11 +130,12 @@ export function ArtistIndex({
   });
 
   useEffect(() => {
-    if (!view.selecting) {
+    // 名录去过就一直挂着：换到别处时照旧放下选中的画师。
+    if (!active || !view.selecting) {
       setSelection({ model: emptySelectionModel, selected: new Set() });
       reportSelection?.(owner.current, null);
     }
-  }, [view.selecting, reportSelection]);
+  }, [active, view.selecting, reportSelection]);
 
   const selectedRows = useMemo(
     () => rows.filter((row) => selection.selected.has(row.userId)),
