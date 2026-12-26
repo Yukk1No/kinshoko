@@ -47,15 +47,19 @@ export function SearchFlight({ word, ref }: { word: string | null; ref: Ref<Sear
     };
   }, []);
 
-  // 每次渲染都看：同一个词再查一次也算。没有照下东西时什么也不做。
+  // 每次渲染都看：同一个词再查一次也算。
   useLayoutEffect(() => {
     const from = leaving.current;
     leaving.current = null;
+    const changed = shown.current !== word;
     shown.current = word;
     const host = layer.current;
+    // 没照下东西、结果却换了或没了（直接去了别处）：还在飞的那张要去的地方已经不在，当场收掉。
+    if (from || changed) {
+      flight.current?.end();
+      flight.current = null;
+    }
     if (!from || !host) return;
-    flight.current?.end();
-    flight.current = null;
     const page = host.parentElement!;
     const text = word ?? from.word;
     const to: Side =

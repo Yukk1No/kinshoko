@@ -53,3 +53,12 @@ it("直接去别处时不飞", async () => {
   expect(capsule()).toBeNull();
   expect(plates()).toHaveLength(0);
 });
+
+it("还在飞就直接去了别处，飞着的当场收掉", async () => {
+  renderHome();
+  await search("风景");
+  expect(plates()).toHaveLength(1);
+  fireEvent.click(place("榜单"));
+  expect(capsule()).toBeNull();
+  expect(plates()).toHaveLength(0);
+});
