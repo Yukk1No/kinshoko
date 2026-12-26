@@ -246,13 +246,13 @@ pub fn registered<R: Runtime>(
 /// 核对不过或登记表写不进去时登记表不变，也就不发 `RegistryChanged`（#888）。
 pub fn register_restored<R: Runtime>(
     app: &AppHandle<R>,
-    roots: &[PathBuf],
+    restored: &[kinshoko_core::RestoredLocation],
 ) -> Result<(), CommandError> {
     let state = app.state::<LibraryState>();
     state
         .session
         .with_transition_commit(
-            |libraries| libraries.add_registrations(roots).map(drop),
+            |libraries| libraries.add_registrations(restored),
             |()| {
                 state.release_readers();
                 publish(app, AppNotice::RegistryChanged);

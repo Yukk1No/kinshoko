@@ -44,8 +44,8 @@ pub use device::{DeviceRegistry, RegisteredLibrary, SaveMemory};
 pub use device_libraries::{
     CaptureDestinationBasis, DefinitionPublicationError, DeviceLibraries, DeviceLibraryError,
     FixedCaptureDestination, ImportFinishWait, ImportTaskSnapshot, LibraryMove, LibraryMoveError,
-    LibraryRegistration, OrganizeWaiting, PublicationWarning, StagedMove, WriterAccess,
-    WriterWaitError, wait_for_writer,
+    LibraryRegistration, OrganizeWaiting, PublicationWarning, RestoredLocation, StagedMove,
+    WriterAccess, WriterWaitError, wait_for_writer,
 };
 pub use library::Library;
 pub use session::{PublicationGate, VisibilityPermit, WorkspaceSession};

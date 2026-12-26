@@ -368,7 +368,14 @@ fn restoring_registers_none_when_the_second_library_is_unavailable() {
         .build(mock_context(noop_assets()))
         .unwrap();
 
-    let roots = [restored.root.clone(), dir.path().join("missing")];
+    let location = |id: &str, root: PathBuf| kinshoko_core::RestoredLocation {
+        id: id.to_owned(),
+        root,
+    };
+    let roots = [
+        location(&restored.id, restored.root.clone()),
+        location("missing", dir.path().join("missing")),
+    ];
     assert!(register_restored(app.handle(), &roots).is_err());
     assert!(registered(app.handle()).unwrap().is_empty());
     assert!(
@@ -380,6 +387,65 @@ fn restoring_registers_none_when_the_second_library_is_unavailable() {
 
     register_restored(app.handle(), &roots[..1]).unwrap();
     assert_eq!(registered(app.handle()).unwrap().len(), 1);
+}
+
+/// 恢复好但没登记的图库在下次启动时补登记，备份已经不在也可以；补上后待办清空。
+#[test]
+fn a_restored_library_left_unregistered_is_registered_at_the_next_start() {
+    use kinshoko_core::backup::{
+        BackupSource, BackupSources, BackupTarget, RestoreRequest, ScopeSelection, Stamp,
+        compute_scope, pending_restores,
+    };
+
+    let (dir, state) = state();
+    let source = Library::create(&dir.path().join("source"), "主库").unwrap();
+    let registry = [kinshoko_core::RegisteredLibrary {
+        id: source.info().id.clone(),
+        name: source.info().name.clone(),
+        root: source.info().root.clone(),
+    }];
+    let groups = ReferenceGroups::open(&dir.path().join("groups")).unwrap();
+    let backup = dir.path().join("backup");
+    std::fs::create_dir(&backup).unwrap();
+    let target = BackupTarget::new(&backup);
+    let at = Stamp::new(1_791_158_400_000, 480);
+    let saved = target
+        .run(
+            &compute_scope(&registry, &[], &ScopeSelection::All),
+            &BackupSources {
+                libraries: &registry,
+                groups: &groups,
+            },
+            at,
+            &mut |_| {},
+        )
+        .unwrap();
+    let catalog = kinshoko_core::tag_catalog::TagCatalog::open(&dir.path().join("catalog"))
+        .unwrap()
+        .inspect()
+        .unwrap();
+    let report = BackupSource::Folder(target)
+        .restore(RestoreRequest::new(
+            &saved.snapshot_id,
+            &dir.path().join("restored"),
+            &groups,
+            at,
+            &catalog,
+        ))
+        .unwrap();
+    std::fs::remove_dir_all(&backup).unwrap();
+
+    let app = mock_builder()
+        .manage(state)
+        .manage(AppNotices::<MockRuntime>::new(vec![]))
+        .build(mock_context(noop_assets()))
+        .unwrap();
+    crate::backup::register_pending(app.handle(), &groups);
+
+    let registered = registered(app.handle()).unwrap();
+    assert_eq!(registered.len(), 1);
+    assert_eq!(registered[0].id, report.libraries[0].library.id);
+    assert!(pending_restores(&groups).unwrap().is_empty());
 }
 
 #[test]

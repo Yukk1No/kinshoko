@@ -254,7 +254,8 @@ pub(super) fn restore_from(
         if !report.check.passed() {
             return Err(RestoreProblem::RoundTripMismatch.into());
         }
-        Ok(())
+        // 从这里起内容不再撤回，只等调用方登记到本设备。
+        batch.commit()
     })();
     if let Err(error) = outcome {
         let error = if stopped.get() {
@@ -271,7 +272,6 @@ pub(super) fn restore_from(
         }
         return Err(error);
     }
-    batch.finish()?;
     Ok(report)
 }
 

@@ -6,6 +6,13 @@ use super::{DeviceLibraries, DeviceLibraryError, LibraryRegistration};
 use crate::library::LibraryInfo;
 use crate::{Library, RegisteredLibrary};
 
+/// 恢复出的资料库：恢复时定下的身份与位置。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoredLocation {
+    pub id: String,
+    pub root: PathBuf,
+}
+
 impl DeviceLibraries {
     pub fn registrations(&self) -> Vec<LibraryRegistration> {
         Self::inspect_registrations(self.libraries())
@@ -58,18 +65,22 @@ impl DeviceLibraries {
         Ok(registration(info))
     }
 
-    /// 一次登记多个资料库，规则同 [`Self::add_registration`]。先核对全部位置，再一次写进登记表：
-    /// 任何一个失败时一个也不登记，不会留下写了一半的登记表（#888）。
+    /// 一次登记恢复出的多个资料库，规则同 [`Self::add_registration`]。先核对全部位置，再一次写进
+    /// 登记表：任何一个失败时一个也不登记，不会留下写了一半的登记表（#888）。
+    ///
+    /// 可以重复调用：已经登记的跳过，不改它现在的位置（画师可能已自己打开或移动过它）；位置上换成了
+    /// 别的资料库时报错，不登记别的库。
     pub fn add_registrations(
         &mut self,
-        roots: &[impl AsRef<Path>],
-    ) -> Result<Vec<RegisteredLibrary>, DeviceLibraryError> {
-        let infos = roots
+        restored: &[RestoredLocation],
+    ) -> Result<(), DeviceLibraryError> {
+        let infos = restored
             .iter()
-            .map(|root| Self::inspect(root.as_ref(), None))
+            .filter(|entry| !self.libraries().iter().any(|l| l.id == entry.id))
+            .map(|entry| Self::inspect(&entry.root, Some(&entry.id)))
             .collect::<Result<Vec<_>, _>>()?;
         self.device.add_all(&infos)?;
-        Ok(infos.into_iter().map(registration).collect())
+        Ok(())
     }
 
     /// Upgrade exactly the confirmed registration, including an inactive restored

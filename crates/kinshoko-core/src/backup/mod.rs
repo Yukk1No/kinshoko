@@ -12,7 +12,7 @@
 mod plan;
 mod restore;
 mod retention;
-pub use restore::recover_restores;
+pub use restore::{PendingRestore, pending_restores, recover_restores, settle_restores};
 mod scope;
 mod stamp;
 mod target;

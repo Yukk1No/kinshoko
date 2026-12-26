@@ -33,6 +33,7 @@ pub use opened_files::*;
 pub use package::*;
 
 use operation::{BackupOperation, OperationKind, OperationSlot};
+pub(crate) use restoring::register_pending;
 use restoring::{registered_names, restore};
 
 const GROUPS_DIR: &str = "reference-groups";
@@ -140,6 +141,10 @@ pub fn manage(app: &AppHandle) {
     let _ = std::thread::Builder::new()
         .name("kinshoko-backup-idle".into())
         .spawn(move || {
+            // 图库可能在没连上的网络盘上，不在启动路径里等。
+            if let Ok(groups) = groups(&app) {
+                register_pending(&app, &groups);
+            }
             loop {
                 std::thread::sleep(CHECK_EVERY);
                 if idle() {

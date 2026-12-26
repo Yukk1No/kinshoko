@@ -1,11 +1,23 @@
 //! Recoverable publication of one content-restore batch. Never owns pre-existing content.
+//!
+//! 一批恢复分两段，由日志的版本号区分（ADR 0021）：
+//!
+//! - [`PUBLISHING`]：还没核对完。失败或中断时整批撤回。
+//! - [`REGISTERING`]：内容已核对，只差登记到本设备。不再撤回；[`pending_restores`] 列出还没登记的，
+//!   调用方登记后用 [`settle_restores`] 销账。
 use super::target::{BackupError, RestoreProblem, RestoredLibrary, write_synced};
-use crate::Library;
 use crate::reference_groups::{GroupError, ReferenceGroup, ReferenceGroups};
+use crate::{Library, RestoredLocation};
 use serde::{Deserialize, Serialize};
 use std::fs;
+use std::io::ErrorKind::NotFound;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+
+/// 日志版本：正在发布。旧版本程序也认得，照样撤回。
+const PUBLISHING: u32 = 1;
+/// 日志版本：内容已核对，等登记。旧版本程序不认得这个版本，会停下报错，而不是把核对过的内容撤回。
+const REGISTERING: u32 = 2;
 
 static RESTORE_GATE: Mutex<()> = Mutex::new(());
 pub(super) fn lock() -> MutexGuard<'static, ()> {
@@ -54,7 +66,7 @@ impl<'a> RestoreBatch<'a> {
         fs::create_dir_all(&dir)?;
         let batch = Self {
             journal: Journal {
-                version: 1,
+                version: PUBLISHING,
                 id: id.clone(),
                 backup_id: backup_id.into(),
                 stage,
@@ -101,10 +113,17 @@ impl<'a> RestoreBatch<'a> {
     fn save(&self) -> Result<(), BackupError> {
         Ok(crate::atomic_file::replace_json(&self.path, &self.journal)?)
     }
-    pub(super) fn finish(mut self) -> Result<(), BackupError> {
-        fs::remove_dir_all(&self.journal.stage)?;
-        fs::remove_file(&self.path)?;
+    /// 内容已核对：从这里起不再撤回，日志留到 [`settle_restores`] 销账。没写进日志时仍可撤回。
+    pub(super) fn commit(&mut self) -> Result<(), BackupError> {
+        self.journal.version = REGISTERING;
+        if let Err(error) = self.save() {
+            self.journal.version = PUBLISHING;
+            return Err(error);
+        }
         self.finished = true;
+        crate::library::fault::hit(crate::library::fault::RESTORE_AFTER_COMMIT);
+        // 收尾没做完不算恢复失败：日志还在，下次启动或恢复时再清。
+        let _ = settle(&self.path, &mut self.journal, &|_| false);
         Ok(())
     }
     pub(super) fn rollback(&mut self) -> Result<(), BackupError> {
@@ -122,20 +141,133 @@ impl Drop for RestoreBatch<'_> {
     }
 }
 
+/// 一批里内容已恢复、还没登记到本设备的资料库。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingRestore {
+    pub id: String,
+    pub libraries: Vec<RestoredLocation>,
+}
+
+/// 列出还没登记的恢复批次。只读日志，不需要备份来源。
+pub fn pending_restores(groups: &ReferenceGroups) -> Result<Vec<PendingRestore>, BackupError> {
+    let _gate = lock();
+    Ok(journals(groups)?
+        .into_iter()
+        .filter(|(_, journal)| journal.version == REGISTERING && !journal.libraries.is_empty())
+        .map(|(_, journal)| PendingRestore {
+            id: journal.id,
+            libraries: journal
+                .libraries
+                .into_iter()
+                .map(|owned| RestoredLocation {
+                    id: owned.id,
+                    root: owned.root,
+                })
+                .collect(),
+        })
+        .collect())
+}
+
+/// 销账：`registered` 认得的资料库不再等登记，一批全部登记后删掉它的日志。
+pub fn settle_restores(
+    groups: &ReferenceGroups,
+    registered: &dyn Fn(&str) -> bool,
+) -> Result<(), BackupError> {
+    let _gate = lock();
+    let mut outcome = Ok(());
+    for (path, mut journal) in journals(groups)? {
+        if journal.version == REGISTERING {
+            // 一批没销掉不挡住其余的批次。
+            outcome = outcome.and(settle(&path, &mut journal, registered));
+        }
+    }
+    outcome
+}
+
+/// 先记下哪些不用再登记，再清暂存：画师之后取消登记的资料库不会因为暂存没清完又被登记回来。
+fn settle(
+    path: &Path,
+    journal: &mut Journal,
+    registered: &dyn Fn(&str) -> bool,
+) -> Result<(), BackupError> {
+    let before = journal.libraries.len();
+    journal.libraries.retain(|owned| !registered(&owned.id));
+    if journal.libraries.len() != before {
+        crate::atomic_file::replace_json(path, journal)?;
+    }
+    remove_stage(&journal.stage)?;
+    if journal.libraries.is_empty() {
+        fs::remove_file(path)?;
+    }
+    Ok(())
+}
+
+/// 最后才删 `owner`：中途失败时暂存仍认得出属于哪一批。
+fn remove_stage(stage: &Path) -> std::io::Result<()> {
+    let entries = match fs::read_dir(stage) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == NotFound => return Ok(()),
+        Err(e) => return Err(e),
+    };
+    for entry in entries {
+        let entry = entry?;
+        if entry.file_name() == "owner" {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            fs::remove_dir_all(entry.path())?;
+        } else {
+            fs::remove_file(entry.path())?;
+        }
+    }
+    match fs::remove_file(stage.join("owner")) {
+        Err(e) if e.kind() != NotFound => return Err(e),
+        _ => {}
+    }
+    fs::remove_dir(stage)
+}
+
 /// Recover unfinished content publication after process interruption. This rolls back only the
-/// batch's recorded new identities. Call on app startup and before retrying a content restore.
+/// batch's recorded new identities; a verified batch keeps its content and stays pending until
+/// [`settle_restores`]. Call on app startup and before retrying a content restore.
 pub fn recover_restores(groups: &ReferenceGroups) -> Result<u32, BackupError> {
     let _gate = lock();
     recover(groups)
 }
 pub(super) fn recover(groups: &ReferenceGroups) -> Result<u32, BackupError> {
-    let dir = groups.restore_journal_dir();
-    let entries = match fs::read_dir(dir) {
+    let mut recovered = 0;
+    for (path, mut journal) in journals(groups)? {
+        if journal.version == PUBLISHING && stage_without_owner(&journal)? {
+            // 旧版本恢复成功后清暂存只清掉一部分：内容早已核对过，改为等登记，不能当半成品撤回。
+            // 撤回时先删内容再清暂存，那种情况下这里已经没有资料库，只剩收尾。
+            journal.version = REGISTERING;
+            journal.libraries.retain(|owned| owned.root.exists());
+            crate::atomic_file::replace_json(&path, &journal)?;
+        }
+        if journal.version == REGISTERING {
+            // 暂存清不掉（盘没插、文件被占用）不挡住别的恢复。
+            let _ = settle(&path, &mut journal, &|_| false);
+            continue;
+        }
+        rollback(&journal, groups)?;
+        fs::remove_file(path)?;
+        recovered += 1;
+    }
+    Ok(recovered)
+}
+
+fn stage_without_owner(journal: &Journal) -> std::io::Result<bool> {
+    Ok(journal.stage.try_exists()? && !journal.stage.join("owner").try_exists()?)
+}
+
+/// 全部日志，连同各自的路径；身份与暂存位置都已核对，可以按它清理。
+fn journals(groups: &ReferenceGroups) -> Result<Vec<(PathBuf, Journal)>, BackupError> {
+    let entries = match fs::read_dir(groups.restore_journal_dir()) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(0),
+        Err(e) if e.kind() == NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.into()),
     };
-    let mut recovered = 0;
+    let mut found = Vec::new();
     for entry in entries {
         let path = entry?.path();
         if path.extension().and_then(|s| s.to_str()) != Some("json") {
@@ -146,14 +278,14 @@ pub(super) fn recover(groups: &ReferenceGroups) -> Result<u32, BackupError> {
         if path.file_stem().and_then(|s| s.to_str()) != Some(journal.id.as_str()) {
             return Err(RestoreProblem::JournalMismatch.into());
         }
-        rollback(&journal, groups)?;
-        fs::remove_file(path)?;
-        recovered += 1;
+        check_location(&journal)?;
+        found.push((path, journal));
     }
-    Ok(recovered)
+    Ok(found)
 }
-fn rollback(journal: &Journal, groups: &ReferenceGroups) -> Result<(), BackupError> {
-    if journal.version != 1
+
+fn check_location(journal: &Journal) -> Result<(), BackupError> {
+    if !matches!(journal.version, PUBLISHING | REGISTERING)
         || journal.id.len() != 32
         || !journal.id.chars().all(|c| c.is_ascii_hexdigit())
         || !journal.stage.is_absolute()
@@ -162,6 +294,10 @@ fn rollback(journal: &Journal, groups: &ReferenceGroups) -> Result<(), BackupErr
     {
         return Err(RestoreProblem::JournalLocation.into());
     }
+    Ok(())
+}
+
+fn rollback(journal: &Journal, groups: &ReferenceGroups) -> Result<(), BackupError> {
     if journal.stage.exists() && fs::read(journal.stage.join("owner"))? != journal.id.as_bytes() {
         return Err(RestoreProblem::StageNotOwned.into());
     }
@@ -207,8 +343,5 @@ fn rollback(journal: &Journal, groups: &ReferenceGroups) -> Result<(), BackupErr
             fs::remove_dir_all(&restored.root)?;
         }
     }
-    if journal.stage.exists() {
-        fs::remove_dir_all(&journal.stage)?;
-    }
-    Ok(())
+    Ok(remove_stage(&journal.stage)?)
 }
