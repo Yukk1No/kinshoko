@@ -13,6 +13,7 @@ import { ArtistDialog, ArtistSettingsDialog } from "../subscriptions/ArtistDialo
 import { useSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
 import { CreateLibraryDialog } from "../library/CreateLibrary";
 import { PageSurface } from "../ui/PageFrame";
+import { useReducedMotion } from "../ui/reducedMotion";
 import { useToast } from "../ui/Toast";
 import { rememberSearch } from "./compass/searchHistory";
 import { XSmall } from "kubai-icons-react/line";
@@ -38,7 +39,7 @@ import { SubscriptionCanvasFrame } from "./SubscriptionCanvasFrame";
 import type { CompassPlace, SearchKind, SearchQuery } from "./compass/types";
 import type { ArtistWorkKind } from "./ArtistHeroCard";
 import { PixivNoticeAnchor } from "./PixivNoticeAnchor";
-import { DirectWorkViewer } from "./DirectWorkViewer";
+import { DirectWorkViewer, directPageId } from "./DirectWorkViewer";
 import { usePixivArtistDirectory } from "./usePixivArtistDirectory";
 
 /** 新作是关注的人的新作，推荐是 pixiv 的推荐：各是一面墙，往下滚一直读到 pixiv 给的最后一页。 */
@@ -175,6 +176,7 @@ function HomeCanvas({
   const [compass, setCompass] = useState<HTMLDivElement | null>(null);
   const selection = usePixivSelectionContext()?.selection ?? null;
   const inspector = usePixivInspectorContext();
+  const reduced = useReducedMotion();
   const viewerOpen = inspector?.viewerOpen ?? false;
   const directHidden = directWork !== null && safe && directWork.work.explicit;
   useLayoutEffect(() => {
@@ -217,9 +219,15 @@ function HomeCanvas({
   );
   /** 从图库来看这件作品的，关上就回到原来那张图。 */
   const closeDirect = () => {
-    if (returnable && visit?.work) visit.back();
-    else setDirectWork(null);
+    if (!returnable || !visit?.work) return setDirectWork(null);
+    // 图片飞回图片墙，下面的画师页不再露出来。减弱动效时没有飞行，查看器留着随整页淡出。
+    if (!reduced) setDirectWork(null);
+    visit.back(true);
   };
+
+  /** 从图库来看的作品从原来那张图飞出、飞回。多页的作品不知道原图是第几页，仍淡入淡出，免得飞到一半换了画面。 */
+  const locateDirect = (id: string) =>
+    visit?.work?.pageCount === 1 && id === directPageId(visit.work, 0) ? visit.tile() : null;
 
   const submit = (query: SearchQuery) => {
     setReturnable(false);
@@ -335,7 +343,7 @@ function HomeCanvas({
     count: directoryView.counts.subscribed,
     tray,
     onPick: openArtist,
-    onBackToLibrary: returnable ? visit?.back : undefined,
+    onBackToLibrary: returnable && visit ? () => visit.back() : undefined,
     onOpenDirectory: () => {
       setReturnable(false);
       setArtist(null);
@@ -479,6 +487,7 @@ function HomeCanvas({
 
       <DirectWorkViewer
         viewed={directHidden ? null : directWork}
+        locate={locateDirect}
         safe={safe}
         collecting={collecting}
         onStep={(delta) =>

@@ -82,6 +82,18 @@
     opacity: 0;
   }
 }
+/* 带着一件作品换页（usePageSwap 的 over）：图从图片墙那一格飞到查看器里，两页都不翻，订阅页只露出查看器。 */
+@media (prefers-reduced-motion: no-preference) {
+  .app-column[data-swap-over] > .app-workspace > .app-body > :not(.inspector) {
+    animation: none;
+  }
+  .app-column[data-swap-over] > .app-workspace[data-swap] > .app-body > .app-main {
+    visibility: hidden;
+  }
+  .app-column[data-swap-over] > .app-workspace[data-swap] :is(.viewer, .viewer-flight) {
+    visibility: visible;
+  }
+}
 /* 减弱动效：两页只淡过去，不移动（全局规则在 tokens.css 里放过这几层）。 */
 @media (prefers-reduced-motion: reduce) {
   .app-workspace[data-swap="in"] > .app-body > :is(*, .inspector) {

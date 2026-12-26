@@ -186,6 +186,8 @@ export function useWallReflow({
   }, [offset, prepareReflow, scrollerRef]);
 
   const resize = useEffectEvent((el: HTMLElement) => {
+    // 整页藏起（`hidden`）时宽高都是 0，不是真的变窄：留着原来的排法，再显示时格子已在原位。
+    if (room.width && !el.clientWidth && !el.clientHeight) return;
     if (settle && !holdReflow && el.clientHeight === size.height && el.scrollTop === viewportRef.current.scrollTop)
       return;
     flushSync(sync);

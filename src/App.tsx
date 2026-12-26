@@ -293,7 +293,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                   subscriptions={subscriptions.rail}
                 />
               </div>
-              <div className="app-column">
+              <div className="app-column" data-swap-over={swap.over || undefined}>
                 <SafeIntentContext value={safeToggles}>
                   {opened && (
                     <RecoverableWorkspace
@@ -466,6 +466,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
       <ArtistJump
         section={section}
         navigate={setSection}
+        onArriveOver={swap.arriveOver}
         status={subscriptions.status}
         safe={lensSafe}
         generation={safeToggles}

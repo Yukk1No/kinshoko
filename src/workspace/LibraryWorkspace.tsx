@@ -489,6 +489,7 @@ export function LibraryWorkspace({
           <WorkspaceInspector
             viewKey={actionGate.view}
             viewerId={viewing?.id}
+            locate={locateTile}
             hidden={hidden}
             folderJump={folderJump.context}
             tagSearch={folderJump.searchTag}

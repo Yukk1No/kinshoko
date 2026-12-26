@@ -2,6 +2,7 @@ import { InspectorDetails } from "../shell/InspectorDetails";
 import { useTranslation } from "react-i18next";
 import { ArtistOrigin, useArtistReturnTarget } from "../subscriptions/artistJump";
 import { useMemo, useRef, useState } from "react";
+import type { LocateTile } from "../viewer/tileAnchor";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { ImageSetTags } from "../library/ImageSetTags";
@@ -45,8 +46,11 @@ export function WorkspaceInspector({
   tagSearch,
   wallActions,
   onPickGroup,
+  locate,
   ...props
 }: PanelProps & {
+  /** 图片墙上的格子在哪：去看 pixiv 作品时，大图从这一格飞出。 */
+  locate: LocateTile;
   hidden: boolean;
   viewKey: string;
   viewerId?: string;
@@ -67,7 +71,15 @@ export function WorkspaceInspector({
   const card = inspected ?? selectedCards[0];
   if (choice && choice.cardId !== inspected?.id) setChoice(null);
   const origin = card
-    ? { cardId: card.id, viewerId, viewKey, current: props.selectionIsCurrent, sources: card.sources }
+    ? {
+        cardId: card.id,
+        viewerId,
+        viewKey,
+        current: props.selectionIsCurrent,
+        sources: card.sources,
+        // 查看器开着时格子被盖住，不从它起飞。
+        tile: () => (viewerId === undefined ? locate(card.id) : null),
+      }
     : null;
   useArtistReturnTarget(origin);
   if (hidden) return null;
