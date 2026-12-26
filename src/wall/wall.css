@@ -54,6 +54,16 @@
   display: none;
 }
 
+/* 副本不在滚动区里，系统滚动条要自己藏；停在照下时的位置，不再滚。 */
+.wall-held > .wall {
+  overflow: hidden;
+}
+
+/* 盖着时，点看得见的旧图不会点到底下还没露出来的新图；开始淡掉就能点。 */
+.wall-held:not(:empty, [data-fading]) ~ .wall-area {
+  pointer-events: none;
+}
+
 .wall-held[data-fading] {
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
