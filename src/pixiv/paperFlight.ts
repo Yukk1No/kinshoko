@@ -2,7 +2,7 @@ import { animate, type AnimationPlaybackControls } from "motion/react";
 import { arcSpring } from "../ui/motion";
 
 /**
- * 一张纸从一头变到另一头：画师卡片变成名片（ArtistCardFlight）。
+ * 一张纸从一头变到另一头：画师卡片变成名片（ArtistCardFlight）、搜索框变成左上的结果条（SearchFlight）。
  * 纸面、圆角和那一行字是同一份，跟着走；只有一头才有的内容照到纸上淡出、淡入。真的两头这时透明地待在原位，照常能点。
  */
 export type Side = {
