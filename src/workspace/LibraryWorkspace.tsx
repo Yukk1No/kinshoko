@@ -16,6 +16,7 @@ import { useToast } from "../ui/Toast";
 import { scopeKey, type WallHandle } from "../wall/Wall";
 import { useWallResults } from "../wall/wallResults";
 import { useWallExit } from "../wall/exit";
+import { HeldWall } from "../wall/HeldWall";
 import { useStackSetsSetting, viewedPage } from "../wall/imageSets";
 import { FrozenContext } from "./frozenConsumers";
 import { useActionGate, useWallChoice, useCurrentChoice } from "./useWallChoice";
@@ -359,6 +360,11 @@ export function LibraryWorkspace({
                 if (e.target.dataset.wallItem) lastCard.current = e.target.dataset.wallItem;
               }}
             >
+              <HeldWall
+                viewKey={wallViewKey}
+                ready={results.total !== null || results.error !== null}
+                resetKey={`${safe}/${section}/${hidden}`}
+              />
               <WorkspaceWall
                 ref={wall}
                 hidden={hidden || swapUnder === "leave"}

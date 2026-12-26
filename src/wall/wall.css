@@ -40,6 +40,41 @@
   animation-duration: 0s;
 }
 
+/* 换范围或查找条件时，旧墙的副本盖在上面等新图备好（HeldWall），再淡掉。点不到，浮岛与查看器在它上面。 */
+.wall-held {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.wall-held:empty {
+  display: none;
+}
+
+/* 副本不在滚动区里，系统滚动条要自己藏；停在照下时的位置，不再滚。 */
+.wall-held > .wall {
+  overflow: hidden;
+}
+
+/* 盖着时，点看得见的旧图不会点到底下还没露出来的新图；开始淡掉就能点。 */
+.wall-held:not(:empty, [data-fading]) ~ .wall-area {
+  pointer-events: none;
+}
+
+.wall-held[data-fading] {
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+/* 有旧图盖着时，新墙在底下直接到位：再淡入上浮就会从半透明的两层里透出空白。 */
+.wall-held .wall-canvas,
+.wall-held[data-over] ~ .wall-area .wall-canvas {
+  animation-duration: 0s;
+}
+
 /* 第一次浏览就失败：整块的原因与重试在整面墙里居中。 */
 
 .wall:has(> .k-retry) {
