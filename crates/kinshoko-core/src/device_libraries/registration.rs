@@ -13,6 +13,10 @@ pub struct RestoredLocation {
     pub root: PathBuf,
 }
 
+/// 核对过、等着写进登记表的资料库。只从 [`DeviceLibraries::inspect_restored`] 得到。
+#[derive(Debug)]
+pub struct InspectedLibraries(Vec<LibraryInfo>);
+
 impl DeviceLibraries {
     pub fn registrations(&self) -> Vec<LibraryRegistration> {
         Self::inspect_registrations(self.libraries())
@@ -65,20 +69,28 @@ impl DeviceLibraries {
         Ok(registration(info))
     }
 
-    /// 一次登记恢复出的多个资料库，规则同 [`Self::add_registration`]。先核对全部位置，再一次写进
-    /// 登记表：任何一个失败时一个也不登记，不会留下写了一半的登记表（#888）。
+    /// 核对恢复出的资料库都还在原处、身份没变，已在 `registered` 里的跳过。要读磁盘，位置可能在断开的
+    /// 网络盘上：调用方先放开登记表的锁，核对完再交给 [`Self::add_registrations`]。
+    pub fn inspect_restored(
+        registered: &[RegisteredLibrary],
+        restored: &[RestoredLocation],
+    ) -> Result<InspectedLibraries, DeviceLibraryError> {
+        restored
+            .iter()
+            .filter(|entry| !registered.iter().any(|l| l.id == entry.id))
+            .map(|entry| Self::inspect(&entry.root, Some(&entry.id)))
+            .collect::<Result<_, _>>()
+            .map(InspectedLibraries)
+    }
+
+    /// 把核对过的资料库一次写进登记表，写不进去时一个也不登记（#888）。不读资料库，可以在锁里调用。
     ///
-    /// 可以重复调用：已经登记的跳过，不改它现在的位置（画师可能已自己打开或移动过它）；位置上换成了
-    /// 别的资料库时报错，不登记别的库。
+    /// 可以重复调用：已经登记的跳过，不改它现在的位置（核对期间画师可能已自己打开或移动过它）。
     pub fn add_registrations(
         &mut self,
-        restored: &[RestoredLocation],
+        InspectedLibraries(mut infos): InspectedLibraries,
     ) -> Result<(), DeviceLibraryError> {
-        let infos = restored
-            .iter()
-            .filter(|entry| !self.libraries().iter().any(|l| l.id == entry.id))
-            .map(|entry| Self::inspect(&entry.root, Some(&entry.id)))
-            .collect::<Result<Vec<_>, _>>()?;
+        infos.retain(|info| !self.libraries().iter().any(|l| l.id == info.id));
         self.device.add_all(&infos)?;
         Ok(())
     }

@@ -504,12 +504,19 @@ fn a_restore_interrupted_before_registration_is_registered_later_without_the_bac
     let device_dir = temp.path().join("device");
     std::fs::create_dir_all(device_dir.join("device.json.tmp")).unwrap();
     let mut device = kinshoko_core::DeviceLibraries::open(&device_dir).unwrap();
-    assert!(device.add_registrations(&pending[0].libraries).is_err());
+    let register = |device: &mut kinshoko_core::DeviceLibraries| {
+        let inspected = kinshoko_core::DeviceLibraries::inspect_restored(
+            device.libraries(),
+            &pending[0].libraries,
+        )?;
+        device.add_registrations(inspected)
+    };
+    assert!(register(&mut device).is_err());
     settle_restores(&groups, &|_| false).unwrap();
     assert_eq!(pending_restores(&groups).unwrap(), pending);
 
     std::fs::remove_dir(device_dir.join("device.json.tmp")).unwrap();
-    device.add_registrations(&pending[0].libraries).unwrap();
+    register(&mut device).unwrap();
     // 只登记了一部分时，已登记的不再列出。
     let first = &pending[0].libraries[0].id;
     settle_restores(&groups, &|id| id == first).unwrap();
