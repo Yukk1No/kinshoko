@@ -10,7 +10,6 @@ use crate::reference_groups::{GroupError, ReferenceGroup, ReferenceGroups};
 use crate::{Library, RestoredLocation};
 use serde::{Deserialize, Serialize};
 use std::fs;
-use std::io::ErrorKind::NotFound;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -168,7 +167,8 @@ pub fn pending_restores(groups: &ReferenceGroups) -> Result<Vec<PendingRestore>,
         .collect())
 }
 
-/// 销账：`registered` 认得的资料库不再等登记，一批全部登记后删掉它的日志。
+/// 销账：`registered` 认得的资料库不再等登记，暂存清干净、一批全部登记后删掉它的日志。要访问恢复到的
+/// 位置，它可能在断开的网络盘上：不在启动路径里调用。
 pub fn settle_restores(
     groups: &ReferenceGroups,
     registered: &dyn Fn(&str) -> bool,
@@ -206,7 +206,7 @@ fn settle(
 fn remove_stage(stage: &Path) -> std::io::Result<()> {
     let entries = match fs::read_dir(stage) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == NotFound => return Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e),
     };
     for entry in entries {
@@ -221,15 +221,16 @@ fn remove_stage(stage: &Path) -> std::io::Result<()> {
         }
     }
     match fs::remove_file(stage.join("owner")) {
-        Err(e) if e.kind() != NotFound => return Err(e),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
         _ => {}
     }
     fs::remove_dir(stage)
 }
 
 /// Recover unfinished content publication after process interruption. This rolls back only the
-/// batch's recorded new identities; a verified batch keeps its content and stays pending until
-/// [`settle_restores`]. Call on app startup and before retrying a content restore.
+/// batch's recorded new identities; a verified batch is left to [`settle_restores`] without touching
+/// its location, which may be a disconnected network share. Call on app startup and before retrying a
+/// content restore.
 pub fn recover_restores(groups: &ReferenceGroups) -> Result<u32, BackupError> {
     let _gate = lock();
     recover(groups)
@@ -245,8 +246,6 @@ pub(super) fn recover(groups: &ReferenceGroups) -> Result<u32, BackupError> {
             crate::atomic_file::replace_json(&path, &journal)?;
         }
         if journal.version == REGISTERING {
-            // 暂存清不掉（盘没插、文件被占用）不挡住别的恢复。
-            let _ = settle(&path, &mut journal, &|_| false);
             continue;
         }
         rollback(&journal, groups)?;
@@ -264,7 +263,7 @@ fn stage_without_owner(journal: &Journal) -> std::io::Result<bool> {
 fn journals(groups: &ReferenceGroups) -> Result<Vec<(PathBuf, Journal)>, BackupError> {
     let entries = match fs::read_dir(groups.restore_journal_dir()) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e.into()),
     };
     let mut found = Vec::new();

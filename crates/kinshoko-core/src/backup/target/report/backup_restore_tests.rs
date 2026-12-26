@@ -443,11 +443,16 @@ fn a_stage_left_half_removed_neither_blocks_nor_deletes_restored_content() {
     .unwrap();
 
     assert_eq!(crate::backup::recover_restores(&groups).unwrap(), 0);
-    assert!(!stage.exists());
+    assert!(stage.exists(), "启动时不碰恢复到的位置");
     assert_eq!(Library::inspect(&restored).unwrap().id, library_id);
     let pending = crate::backup::pending_restores(&groups).unwrap();
     let libraries: Vec<_> = pending[0].libraries.iter().map(|l| &l.id).collect();
     assert_eq!(libraries, [&library_id]);
+
+    crate::backup::settle_restores(&groups, &|id| id == library_id).unwrap();
+    assert!(!stage.exists());
+    assert!(restored.exists());
+    assert_eq!(fs::read_dir(&journals).unwrap().count(), 0);
 }
 
 fn open_restore_failure(

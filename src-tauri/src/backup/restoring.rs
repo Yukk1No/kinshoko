@@ -97,14 +97,12 @@ pub(super) fn restore(
 pub(crate) fn register_pending<R: tauri::Runtime>(app: &AppHandle<R>, groups: &ReferenceGroups) {
     let result = (|| -> Result<(), CommandError> {
         let pending = pending_restores(groups).map_err(CommandError::from)?;
-        if pending.is_empty() {
-            return Ok(());
-        }
         for batch in pending {
             if let Err(error) = crate::library::register_restored(app, &batch.libraries) {
                 crate::run_log::warn("补登记恢复出的图库", error);
             }
         }
+        // 没有要登记的也要销账：全部登记过、只剩暂存没清完的批次在这里收尾。
         settle(app, groups)
     })();
     if let Err(error) = result {

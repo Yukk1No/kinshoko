@@ -495,7 +495,6 @@ fn a_restore_interrupted_before_registration_is_registered_later_without_the_bac
     let restored = temp.path().join("restored");
     assert_eq!(recover_restores(&groups).unwrap(), 0, "核对过的内容不撤回");
     assert_eq!(groups.list().unwrap().len(), 1);
-    assert_eq!(std::fs::read_dir(&restored).unwrap().count(), 2, "只剩图库");
     let pending = pending_restores(&groups).unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].libraries.len(), 2);
@@ -513,6 +512,7 @@ fn a_restore_interrupted_before_registration_is_registered_later_without_the_bac
     };
     assert!(register(&mut device).is_err());
     settle_restores(&groups, &|_| false).unwrap();
+    assert_eq!(std::fs::read_dir(&restored).unwrap().count(), 2, "只剩图库");
     assert_eq!(pending_restores(&groups).unwrap(), pending);
 
     std::fs::remove_dir(device_dir.join("device.json.tmp")).unwrap();
