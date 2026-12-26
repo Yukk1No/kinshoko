@@ -12,18 +12,12 @@ import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { ArtistDialog, ArtistSettingsDialog } from "../subscriptions/ArtistDialog";
 import { useSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
 import { CreateLibraryDialog } from "../library/CreateLibrary";
-import { PageSurface } from "../ui/PageFrame";
 import { useReducedMotion } from "../ui/reducedMotion";
 import { useToast } from "../ui/Toast";
 import { rememberSearch } from "./compass/searchHistory";
 import { XSmall } from "kubai-icons-react/line";
 import { type ArtistHead, ArtistsView } from "./ArtistsView";
-import {
-  type InspectorControl,
-  PixivInspectorProvider,
-  usePixivInspectorContext,
-  WallActiveContext,
-} from "./PixivInspector";
+import { type InspectorControl, PixivInspectorProvider, usePixivInspectorContext } from "./PixivInspector";
 import { PixivSelectionProvider, usePixivSelectionContext } from "./selectionReporting";
 import { FeedView } from "./FeedView";
 import { useCollect, type Collecting } from "./useCollect";
@@ -39,6 +33,7 @@ import { SubscriptionCanvasFrame } from "./SubscriptionCanvasFrame";
 import type { CompassPlace, SearchKind, SearchQuery } from "./compass/types";
 import type { ArtistWorkKind } from "./ArtistHeroCard";
 import { PixivNoticeAnchor } from "./PixivNoticeAnchor";
+import { HeldViews } from "./HeldViews";
 import { DirectWorkViewer, directPageId } from "./DirectWorkViewer";
 import { usePixivArtistDirectory } from "./usePixivArtistDirectory";
 
@@ -351,10 +346,57 @@ function HomeCanvas({
     heroShown,
   };
 
+  const viewKey = results
+    ? `results:${results.kind}:${results.word}`
+    : place === "artists"
+      ? `artists:${artist?.userId ?? ""}`
+      : place;
+  const feedProps = { safe, collecting, onArtist: viewArtist };
+  const views = [
+    ...HOMES.filter((key) => visited.has(key)).map((key) => ({
+      key,
+      keep: true,
+      node: <FeedView {...feedProps} feed={FEEDS[key]} empty={empty[key]} />,
+    })),
+    ...(home ? [] : [{ key: viewKey, node: placeView() }]),
+  ];
+  function placeView() {
+    if (results?.kind === "works")
+      return <FeedView {...feedProps} feed={{ kind: "search", word: results.word }} empty={empty.results} />;
+    if (results) return <ArtistResults word={results.word} onArtist={viewArtist} empty={empty.results} />;
+    if (place === "ranking")
+      // 只读全年龄榜：R-18 榜不在这里。周期与自动收图在左上的岛里。
+      return <FeedView {...feedProps} feed={{ kind: "ranking", period, explicit: false }} empty={empty.ranking} />;
+    if (place === "bookmarks")
+      return (
+        <FeedView
+          {...feedProps}
+          feed={{ kind: "bookmarks", private: visibility === "private" }}
+          onlyUncollected={onlyUncollected}
+          empty={empty.bookmarks}
+        />
+      );
+    return (
+      <ArtistsView
+        safe={safe}
+        collecting={collecting}
+        directoryControl={directoryControl}
+        directoryView={directoryView}
+        artist={artist}
+        artistKind={artistKind}
+        onArtistKind={setArtistKind}
+        onArtist={setArtist}
+        onSettings={setSettings}
+        onAddArtist={openAddArtist}
+        onHeroShown={setHeroShown}
+      />
+    );
+  }
+
   return (
     <SubscriptionCanvasFrame
       viewerOpen={viewerOpen || directWork !== null}
-      viewKey={results ? `results:${results.kind}:${results.word}` : `${place}:${artist?.userId ?? ""}`}
+      viewKey={viewKey}
       top={(fit) =>
         results ? (
           <div
@@ -382,84 +424,7 @@ function HomeCanvas({
       }
     >
       {/* 新作与推荐各是一面墙，去过就一直挂着；换到别的去处时只是藏起来，回来时停在原处。 */}
-      {HOMES.map(
-        (key) =>
-          visited.has(key) && (
-            <PageSurface
-              key={key}
-              className="pw-view"
-              data-away={home === key ? undefined : ""}
-              aria-hidden={home !== key || undefined}
-              inert={home !== key}
-            >
-              <WallActiveContext value={home === key}>
-                <FeedView
-                  feed={FEEDS[key]}
-                  safe={safe}
-                  collecting={collecting}
-                  onArtist={viewArtist}
-                  empty={empty[key]}
-                />
-              </WallActiveContext>
-            </PageSurface>
-          ),
-      )}
-      {results && (
-        <PageSurface className="pw-view">
-          {results.kind === "works" ? (
-            <FeedView
-              feed={{ kind: "search", word: results.word }}
-              safe={safe}
-              collecting={collecting}
-              onArtist={viewArtist}
-              empty={empty.results}
-            />
-          ) : (
-            <ArtistResults key={results.word} word={results.word} onArtist={viewArtist} empty={empty.results} />
-          )}
-        </PageSurface>
-      )}
-      {!results && place === "ranking" && (
-        <PageSurface className="pw-view">
-          {/* 只读全年龄榜：R-18 榜不在这里。周期与自动收图在左上的岛里。 */}
-          <FeedView
-            feed={{ kind: "ranking", period, explicit: false }}
-            safe={safe}
-            collecting={collecting}
-            onArtist={viewArtist}
-            empty={empty.ranking}
-          />
-        </PageSurface>
-      )}
-      {!results && place === "bookmarks" && (
-        <PageSurface className="pw-view">
-          <FeedView
-            feed={{ kind: "bookmarks", private: visibility === "private" }}
-            safe={safe}
-            collecting={collecting}
-            onArtist={viewArtist}
-            onlyUncollected={onlyUncollected}
-            empty={empty.bookmarks}
-          />
-        </PageSurface>
-      )}
-      {!results && place === "artists" && (
-        <PageSurface className="pw-view">
-          <ArtistsView
-            safe={safe}
-            collecting={collecting}
-            directoryControl={directoryControl}
-            directoryView={directoryView}
-            artist={artist}
-            artistKind={artistKind}
-            onArtistKind={setArtistKind}
-            onArtist={setArtist}
-            onSettings={setSettings}
-            onAddArtist={openAddArtist}
-            onHeroShown={setHeroShown}
-          />
-        </PageSurface>
-      )}
+      <HeldViews views={views} current={viewKey} resetKey={safe} />
 
       <CompassDock
         ref={setCompass}

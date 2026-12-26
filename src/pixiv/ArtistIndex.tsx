@@ -1,9 +1,11 @@
 import { Users } from "kubai-icons-react/line";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
 import { clickSelection, emptySelectionModel, selectAllSelection, type SelectionModel } from "../ui/selectionModel";
+import { useViewReady } from "./HeldViews";
+import { WallActiveContext } from "./PixivInspector";
 import { usePixivDensity } from "./density";
 import { TARGET } from "../wall/wallShared";
 import { noOverlayOpen } from "../keymap/overlay";
@@ -114,6 +116,9 @@ export function ArtistIndex({
   const reportSelection = usePixivSelectionContext()?.report;
   const subs = useSubscriptionsContext();
   const [creatingLibrary, setCreatingLibrary] = useState<null | "subscribe" | "library">(null);
+  /** 换到别处、只是还留着没退场时不接快捷键。 */
+  const active = useContext(WallActiveContext);
+  useViewReady(!!subs?.failed || !!control.rows || !!control.directory.error);
   const now = Date.now();
   const virtual = useVirtualDirectory(rows.length, view.mode, density);
   const focusNext = useRef<string | null>(null);
@@ -121,7 +126,7 @@ export function ArtistIndex({
   const keyboardEntry = useRef(false);
 
   usePageKeymap(SELECT_ALL_KEYS, () => setSelection((current) => selectAllSelection(current.model, ids)), {
-    when: () => view.selecting && noOverlayOpen(),
+    when: () => active && view.selecting && noOverlayOpen(),
   });
 
   useEffect(() => {
@@ -137,7 +142,7 @@ export function ArtistIndex({
   );
 
   useEffect(() => {
-    if (!view.selecting || selection.selected.size === 0) {
+    if (!active || !view.selecting || selection.selected.size === 0) {
       reportSelection?.(owner.current, null);
       return;
     }
@@ -158,7 +163,7 @@ export function ArtistIndex({
       onUnsubscribe: () => void control.unsubscribeMany(subscribedRows),
       onClear: () => view.setSelecting(false),
     });
-  }, [view, selection.selected.size, selectedRows, control, reportSelection, subs]);
+  }, [active, view, selection.selected.size, selectedRows, control, reportSelection, subs]);
 
   useEffect(
     () => () => {

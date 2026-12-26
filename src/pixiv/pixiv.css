@@ -318,6 +318,18 @@
   visibility: hidden;
 }
 
+/* 换到别处时，旧的那面盖在上面等新的有内容（HeldViews），再淡掉。 */
+.pw-view[data-held] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.pw-view[data-held="fading"] {
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+
 /* ---- 墙 ---- */
 .pw-frame {
   position: relative;

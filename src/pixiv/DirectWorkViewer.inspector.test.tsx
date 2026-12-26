@@ -126,6 +126,7 @@ describe("直达作品的详情面板", () => {
       work: direct(),
       from: { via: "work", libraryId: "L", imageId: "i", cardId: "c", expectedWorkId: "99" },
       back,
+      tile: () => null,
     });
     fireEvent.keyDown(viewer(), { key: "i" });
     expect(shown()).toBe("作品99");

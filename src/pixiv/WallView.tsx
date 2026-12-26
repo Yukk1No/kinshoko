@@ -6,6 +6,7 @@ import { SaveDestinationDialog } from "../library/SaveDestination";
 import { ObjectSummary } from "../ui/ObjectSummary";
 import { BookmarkConfirm } from "./BookmarkConfirm";
 import { describeIntent, intentThumbs } from "./collectIntent";
+import { useViewReady } from "./HeldViews";
 import { PixivWall, type WallSection } from "./PixivWall";
 import { PixivStatus } from "./Status";
 import type { Collecting } from "./useCollect";
@@ -59,6 +60,7 @@ export function WallView({
   useEffect(() => learn?.(allWorks.map((w) => [w.artist.userId, w.followed])), [allWorks, learn]);
   const { loading, failed, retry } = status;
   // 一件也没读到就失败了：和空状态同一个位置说原因，不留一面空墙加底下一行字。
+  useViewReady(allWorks.length > 0 || status.empty || (!loading && !!failed));
   const blank = !loading && !!failed && allWorks.length === 0;
   return (
     <PixivWall
