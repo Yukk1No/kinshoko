@@ -56,3 +56,33 @@ it("滚到一行的大半时换排法：还露着的那一行的第一位在最�
   fireEvent.click(mode.getByRole("button", { name: "列表" }));
   expect(cardAt(index.scrollTop).dataset.userId).toBe(first);
 });
+
+it("翻到很下面再换成更矮的列表：按换之前的位置算，不被浏览器压小的滚动量带偏", async () => {
+  setExtraDirectoryArtists(people);
+  renderHome();
+  fireEvent.click(place("画师"));
+  const index = await screen.findByRole("listbox", { name: "画师" });
+  const mode = within(screen.getByRole("group", { name: "目录样子" }));
+  const cardAt = (top: number) =>
+    [...index.querySelectorAll<HTMLElement>(".pw-dir-card")].find((card) => rowTop(card) === top)!;
+
+  const row = rowTop(index.querySelectorAll<HTMLElement>(".pw-dir-row")[1].firstElementChild as HTMLElement);
+  // 浏览器里内容变矮时，读 scrollTop 会先被压到新的范围内。
+  let offset = 0;
+  const limit = () => Number.parseFloat(index.querySelector<HTMLElement>(".pw-dir-virtual")!.style.height);
+  Object.defineProperty(index, "scrollTop", {
+    get: () => {
+      offset = Math.min(offset, limit());
+      return offset;
+    },
+    set: (value: number) => {
+      offset = Math.min(value, limit());
+    },
+  });
+  index.scrollTop = 20 * row;
+  fireEvent.scroll(index);
+  const first = cardAt(20 * row).dataset.userId;
+
+  fireEvent.click(mode.getByRole("button", { name: "列表" }));
+  expect(cardAt(index.scrollTop).dataset.userId).toBe(first);
+});

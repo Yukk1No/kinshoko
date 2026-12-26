@@ -66,16 +66,17 @@ function useVirtualDirectory(count: number, mode: "grid" | "list", density: numb
   }
   const rows = Math.ceil(count / columns);
   // 换排法（卡片 / 列表）时不动画，只让原来最上面那位画师仍在最上面。
-  const drawn = useRef({ mode, columns, rowHeight });
+  // 换之前滚到哪用上次记下的：这时内容已经换好，现读 scrollTop 会先被压进变矮了的范围里。
+  const drawn = useRef({ mode, columns, rowHeight, scrollTop: 0 });
   useLayoutEffect(() => {
     const before = drawn.current;
-    drawn.current = { mode, columns, rowHeight };
+    drawn.current = { mode, columns, rowHeight, scrollTop: box.scrollTop };
     if (!element || before.mode === mode) return;
     // 还露着一点的那一行也算最上面。浏览器会把 scrollTop 舍到最近的像素，差不到 1 px 时算已经到了下一行。
-    const top = Math.floor((element.scrollTop + 1) / before.rowHeight) * before.columns;
+    const top = Math.floor((before.scrollTop + 1) / before.rowHeight) * before.columns;
     element.scrollTop = Math.floor(top / columns) * rowHeight;
     setBox((prev) => ({ ...prev, scrollTop: element.scrollTop }));
-  }, [element, mode, columns, rowHeight]);
+  }, [element, mode, columns, rowHeight, box.scrollTop]);
   const visibleTop = Math.max(0, box.scrollTop - box.top);
   const first = Math.max(0, Math.floor(visibleTop / rowHeight) - OVERSCAN);
   const last = Math.min(rows - 1, Math.ceil((visibleTop + box.height) / rowHeight) + OVERSCAN);
