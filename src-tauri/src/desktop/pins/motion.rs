@@ -15,6 +15,8 @@ pub(super) fn native_frame(
     let version = native::Look::next_version();
     let saved = lock(&state(app).store).get(pin).cloned()?;
     let look = look(app, &saved, version);
+    // An appearance refresh can also become the opening frame.
+    let edge = lock(&state(app).edge);
     let pins = lock(&state(app).pins);
     let r = pins.get(pin)?;
     Some(native::Frame {
@@ -22,6 +24,7 @@ pub(super) fn native_frame(
         content: r.content,
         motion,
         click_through: r.click_through,
+        peeking: edge.peeking(pin) == Some(true),
         geometry,
         look,
     })

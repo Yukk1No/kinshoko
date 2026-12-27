@@ -73,6 +73,21 @@ impl Rig {
 }
 
 #[test]
+fn a_member_tucked_mid_drag_stays_put_and_repeated_frames_do_not_save() {
+    let mut r = Rig::two();
+    r.o.start_group_drag(A, (150, 150));
+    let mut tuck = Frame::at_home(other(), Look::default());
+    tuck.click_through = true;
+    tuck.content.x = 6 - tuck.content.width as i32;
+    r.frame(tuck);
+    r.o.group_dragged((30, 20));
+    assert_eq!(r.at(B), (1000, 100));
+    assert_eq!(r.saved(), ["marker"]);
+    r.o.group_dragged((30, 20));
+    assert!(r.saved().is_empty());
+}
+
+#[test]
 fn alt_drag_moves_every_pin_on_the_desk_and_saves_each() {
     let mut r = Rig::two();
     r.drag((150, 150), (250, 200), true);

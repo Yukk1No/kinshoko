@@ -294,7 +294,7 @@ pub fn show(
 pub(super) fn show_edge(app: &AppHandle, movement: &PinMove, motion: PinMotion) {
     let desktop = state(app);
     let id = &movement.pin;
-    let (version, pin, content) = {
+    let (version, pin, content, peeking) = {
         let store = lock(&desktop.store);
         let version = native::Look::next_version();
         let Some(pin) = store.get(id) else { return };
@@ -313,7 +313,12 @@ pub(super) fn show_edge(app: &AppHandle, movement: &PinMove, motion: PinMotion) 
         };
         record.content = content;
         record.click_through = movement.click_through;
-        (version, pin.clone(), content)
+        (
+            version,
+            pin.clone(),
+            content,
+            edge.peeking(id) == Some(true),
+        )
     };
     // Library reads and dispatch must run outside the desktop locks.
     let look = look(app, &pin, version);
@@ -325,6 +330,7 @@ pub(super) fn show_edge(app: &AppHandle, movement: &PinMove, motion: PinMotion) 
                 content,
                 motion,
                 click_through: movement.click_through,
+                peeking,
                 geometry: true,
                 look,
             },

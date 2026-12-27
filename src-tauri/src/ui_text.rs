@@ -39,6 +39,11 @@ pub enum Text {
     /// 钉图读不到图、又没有别的原因时写在钉图上的话。
     PinUnreadable,
     PinClipboardNoImage,
+    CaptureCopyFailed,
+    CapturePinFailed,
+    CaptureCopySaved,
+    CapturePartialSaved,
+    CapturePinSaved,
     /// 钉图上写的参考图取不到的原因（[`UnavailableReason`]）。
     PinLibraryNotRegistered,
     PinLibraryMissing,
@@ -112,6 +117,27 @@ fn in_lang(lang: &str, key: Text) -> &'static str {
             "参考图无法读取：图库没有打开，或原图已缺失",
             "Can't read the reference image: the library isn't open, or the original is missing",
         ),
+        Text::CaptureCopyFailed => pick(
+            en,
+            "截图未能复制到剪贴板",
+            "Couldn’t copy the screenshot to the clipboard.",
+        ),
+        Text::CapturePinFailed => pick(en, "未能钉住截图", "Couldn’t pin the screenshot."),
+        Text::CaptureCopySaved => pick(
+            en,
+            "未能复制到剪贴板，可在截图历史中找回",
+            "Copy failed. Find the image in Screenshots.",
+        ),
+        Text::CapturePartialSaved => pick(
+            en,
+            "已复制，部分应用可能无法粘贴。可在截图历史中找回",
+            "Copied, but some apps may not paste it. See Screenshots.",
+        ),
+        Text::CapturePinSaved => pick(
+            en,
+            "未能钉住，可在截图历史中找回",
+            "Couldn’t pin the image. Find it in Screenshots.",
+        ),
         Text::PinClipboardNoImage => pick(
             en,
             "剪贴板里没有图片，未能钉住",
@@ -183,6 +209,25 @@ mod tests {
             in_lang(interface_lang::EN, Text::FilterReferencePackage),
             "Reference group package"
         );
+    }
+
+    #[test]
+    fn only_saved_capture_notices_mention_history_in_both_languages() {
+        for (lang, history) in [
+            (interface_lang::ZH_CN, "截图历史"),
+            (interface_lang::EN, "Screenshots"),
+        ] {
+            for key in [
+                Text::CaptureCopySaved,
+                Text::CapturePartialSaved,
+                Text::CapturePinSaved,
+            ] {
+                assert!(in_lang(lang, key).contains(history));
+            }
+            for key in [Text::CaptureCopyFailed, Text::CapturePinFailed] {
+                assert!(!in_lang(lang, key).contains(history));
+            }
+        }
     }
 
     #[test]
