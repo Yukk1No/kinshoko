@@ -82,7 +82,7 @@ describe("卡片角上的角标与按钮", () => {
     expect(screen.queryByRole("button", { name: /^补收“作品5”/ })).toBeNull();
   });
 
-  it("点实心心形直接取消 pixiv 收藏，不先确认，不动图库；轻提示里“撤销”再收藏回来", async () => {
+  it("点实心心形直接取消 pixiv 收藏，不动图库；不知道原可见性时撤销为非公开并说明", async () => {
     corners();
     await ready();
     fireEvent.click(screen.getByRole("button", { name: "取消 pixiv 收藏“作品7”" }));
@@ -95,7 +95,8 @@ describe("卡片角上的角标与按钮", () => {
     expect(screen.getByRole("button", { name: "在 pixiv 收藏“作品7”" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(2));
-    expect(db.fake.calls("subscription_set_bookmark")[1].args).toEqual({ illustId: "7", on: true, private: false });
+    expect(db.fake.calls("subscription_set_bookmark")[1].args).toEqual({ illustId: "7", on: true, private: true });
+    await screen.findByText("已在 pixiv 非公开收藏");
     await screen.findByRole("button", { name: "取消 pixiv 收藏“作品7”" });
   });
 

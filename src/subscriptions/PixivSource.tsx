@@ -143,7 +143,7 @@ function Actions({
   // 不知道收没收：先查，已经收藏的只把心形填实，不当成要取消。知道没收就直接确认，知道收了就取消。
   const heart = () => {
     if (writing || !currentRef.current()) return;
-    if (liked && ownerUserId) return void feedback.unbookmark(known, { unknownAsPrivate: true });
+    if (liked && ownerUserId) return void feedback.unbookmark(known);
     const confirm = (work: PixivWork) => {
       if (!feedback.bookmarked(work)) setConfirming(work);
     };

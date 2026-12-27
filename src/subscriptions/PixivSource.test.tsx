@@ -122,6 +122,31 @@ describe("什么时候联网", () => {
     expect(screen.queryByText("已在 pixiv 非公开收藏")).toBeNull();
   });
 
+  it("换到同一作品的另一张图重新收藏后，旧撤销不再写入", async () => {
+    const { fake, show } = start(work("42", { bookmarked: true }));
+    fireEvent.click(heart());
+    await waitFor(() => expect(filled()).toBe(true));
+    fireEvent.click(heart());
+    const undo = await screen.findByRole("button", { name: "撤销" });
+    show({ imageId: "other" });
+    fireEvent.click(heart());
+    fireEvent.click(await screen.findByRole("button", { name: "在 pixiv 公开收藏" }));
+    await waitFor(() => expect(filled()).toBe(true));
+    fireEvent.click(undo);
+    expect(fake.calls("subscription_set_bookmark").map((call) => call.args.on)).toEqual([false, true]);
+  });
+
+  it("换账号后不执行上一账号的撤销", async () => {
+    const { fake, show } = start(work("42", { bookmarked: true }));
+    fireEvent.click(heart());
+    await waitFor(() => expect(filled()).toBe(true));
+    fireEvent.click(heart());
+    const undo = await screen.findByRole("button", { name: "撤销" });
+    show({ status: status({ login: { state: "loggedIn", account: { ...account, userId: "2" } } }) });
+    fireEvent.click(undo);
+    expect(fake.calls("subscription_set_bookmark")).toHaveLength(1);
+  });
+
   it("R-18 作品收成非公开；取消确认就什么都不写", async () => {
     const { fake } = start(work("42", { explicit: true }));
     fireEvent.click(heart());
