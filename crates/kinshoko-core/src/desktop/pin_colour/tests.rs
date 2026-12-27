@@ -313,19 +313,21 @@ fn bad_display_is_local_to_its_lut_and_does_not_break_the_ui() {
     gray.cicp = None;
     let gray = profiles::encode(&gray).unwrap();
     for bad in [b"broken".as_slice(), gray.as_slice()] {
-        let (ui, warning) = display_lut(None, Some(bad));
-        assert_eq!(ui, PinLut::Identity);
-        assert!(warning.is_some());
-        assert_eq!(display_lut(Some(bad), Some(bad)).0, PinLut::Identity);
+        let ui = display_lut(None, Some(bad));
+        assert_eq!(ui.lut, PinLut::Identity);
+        assert!(ui.fallback.is_some());
+        assert_eq!(display_lut(Some(bad), Some(bad)).lut, PinLut::Identity);
         assert_eq!(
-            display_lut(Some(&p3), Some(bad)).0,
+            display_lut(Some(&p3), Some(bad)).lut,
             lut(Some(&p3), None).unwrap()
         );
     }
-    assert_eq!(display_lut(Some(&p3), Some(&p3)), (PinLut::Identity, None));
-    let (restored, warning) = display_lut(None, Some(&p3));
-    assert!(warning.is_none());
-    assert!(matches!(restored, PinLut::Table { .. }));
+    let same = display_lut(Some(&p3), Some(&p3));
+    assert_eq!(same.lut, PinLut::Identity);
+    assert!(same.fallback.is_none());
+    let restored = display_lut(None, Some(&p3));
+    assert!(restored.fallback.is_none());
+    assert!(matches!(restored.lut, PinLut::Table { .. }));
 }
 
 #[test]

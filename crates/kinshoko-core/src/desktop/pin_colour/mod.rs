@@ -18,6 +18,7 @@ use image::{ImageReader, Rgba32FImage};
 use moxcms::{ColorProfile, DataColorSpace, Layout, RenderingIntent, TransformOptions};
 
 use crate::desktop::Region;
+use crate::error_projection::{ErrorKind, Failure};
 use crate::fidelity::inspect::inspect;
 use crate::fidelity::profiles::{self, srgb_eotf};
 use crate::fidelity::render::{UprightCrop, decode_upright};
@@ -54,7 +55,7 @@ pub fn derivative_crop(bytes: &[u8], crop: Option<Region>) -> Result<PinPixels, 
     // moxcms 的 f32 转换会把结果裁到 0～1：先转到包得住常见广色域的线性 BT.2020，
     // 再用矩阵转到线性 sRGB 原色，不裁。
     let image = decode_upright(bytes, &linear_bt2020(), crop)?;
-    let m = inverse(to_bt2020(&ColorProfile::new_srgb())?);
+    let m = inverse(to_bt2020(&ColorProfile::new_srgb()).map_err(|e| e.to_string())?);
     let (width, height) = image.dimensions();
     let rgba = image
         .into_raw()
@@ -156,6 +157,39 @@ pub const CURVE_SIZE: usize = 4096;
 /// 原色差万分之二）当作 sRGB：源与显示器都是 sRGB 时是恒等，不经表与曲线的浮点误差，sRGB 图在
 /// sRGB 显示器上 100% 时逐像素不变。
 pub fn lut(source: Option<&[u8]>, display: Option<&[u8]>) -> Result<PinLut, String> {
+    build_lut(source, display).map_err(|e| e.to_string())
+}
+
+#[derive(Debug)]
+enum LutError {
+    Profile(moxcms::CmsError),
+    NotRgb(DataColorSpace),
+    Transform(moxcms::CmsError),
+    Convert(moxcms::CmsError),
+    NonFinite,
+}
+
+impl std::fmt::Display for LutError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Profile(e) => write!(f, "invalid ICC profile: {e}"),
+            Self::NotRgb(space) => write!(f, "expected RGB profile, got {space:?}"),
+            Self::Transform(e) => write!(f, "display ICC transform: {e}"),
+            Self::Convert(e) => write!(f, "display ICC conversion: {e}"),
+            Self::NonFinite => f.write_str("non-finite ICC table"),
+        }
+    }
+}
+
+impl From<LutError> for ErrorKind {
+    fn from(error: LutError) -> Self {
+        Self::System {
+            detail: error.to_string(),
+        }
+    }
+}
+
+fn build_lut(source: Option<&[u8]>, display: Option<&[u8]>) -> Result<PinLut, LutError> {
     if source == display {
         return Ok(PinLut::Identity);
     }
@@ -171,23 +205,34 @@ pub fn lut(source: Option<&[u8]>, display: Option<&[u8]>) -> Result<PinLut, Stri
     if let PinLut::Table { clut, curve, .. } = &table
         && !clut.iter().chain(curve).all(|v| v.is_finite())
     {
-        return Err("non-finite ICC table".into());
+        return Err(LutError::NonFinite);
     }
     Ok(table)
 }
 
+pub struct DisplayLut {
+    pub lut: PinLut,
+    pub fallback: Option<Failure>,
+}
+
 /// Keep a bad display profile local to this cache key. The UI also uses this path.
 /// A valid screenshot source still needs conversion when the display falls back to sRGB.
-pub fn display_lut(source: Option<&[u8]>, display: Option<&[u8]>) -> (PinLut, Option<String>) {
-    match lut(source, display) {
-        Ok(table) => (table, None),
+pub fn display_lut(source: Option<&[u8]>, display: Option<&[u8]>) -> DisplayLut {
+    match build_lut(source, display) {
+        Ok(lut) => DisplayLut {
+            lut,
+            fallback: None,
+        },
         Err(reason) => {
             let fallback = if display.is_some() {
-                lut(source, None).or_else(|_| lut(None, display))
+                build_lut(source, None).or_else(|_| build_lut(None, display))
             } else {
                 Ok(PinLut::Identity)
             };
-            (fallback.unwrap_or(PinLut::Identity), Some(reason))
+            DisplayLut {
+                lut: fallback.unwrap_or(PinLut::Identity),
+                fallback: Some(Failure::project(reason)),
+            }
         }
     }
 }
@@ -197,7 +242,7 @@ const SRGB_COLORANT_SLACK: f64 = 1e-3;
 
 /// 矩阵型、原色与 sRGB 相差不到 [`SRGB_COLORANT_SLACK`]、三条曲线把每个 8 位值都展开到 sRGB 曲线
 /// 上同一个 8 位值附近（半级以内）：画出来与 sRGB 分不出。
-fn nearly_srgb(p: &ColorProfile) -> Result<bool, String> {
+fn nearly_srgb(p: &ColorProfile) -> Result<bool, LutError> {
     let srgb = ColorProfile::new_srgb();
     let near = |a: &moxcms::Xyzd, b: &moxcms::Xyzd| {
         [a.x - b.x, a.y - b.y, a.z - b.z]
@@ -222,7 +267,7 @@ fn nearly_srgb(p: &ColorProfile) -> Result<bool, String> {
 }
 
 /// 查找表本身（[`lut`] 已排除恒等的情况）。
-fn table(source: Option<ColorProfile>, display: ColorProfile) -> Result<PinLut, String> {
+fn table(source: Option<ColorProfile>, display: ColorProfile) -> Result<PinLut, LutError> {
     let n = LUT_SIZE;
     let nodes: Vec<[f32; 3]> = (0..n * n * n)
         .map(|i| [i % n, i / n % n, i / (n * n)].map(node))
@@ -288,12 +333,12 @@ fn table(source: Option<ColorProfile>, display: ColorProfile) -> Result<PinLut, 
 }
 
 /// moxcms 逐像素（RGB f32）转换。
-fn convert(from: &ColorProfile, to: &ColorProfile, input: &[f32]) -> Result<Vec<f32>, String> {
+fn convert(from: &ColorProfile, to: &ColorProfile, input: &[f32]) -> Result<Vec<f32>, LutError> {
     let mut out = vec![0f32; input.len()];
     from.create_transform_f32(Layout::Rgb, to, Layout::Rgb, options())
-        .map_err(|e| format!("无法建立显示器颜色转换：{e:?}"))?
+        .map_err(LutError::Transform)?
         .transform(input, &mut out)
-        .map_err(|e| format!("显示器颜色转换失败：{e:?}"))?;
+        .map_err(LutError::Convert)?;
     Ok(out)
 }
 
@@ -301,7 +346,7 @@ fn convert(from: &ColorProfile, to: &ColorProfile, input: &[f32]) -> Result<Vec<
 /// 门槛实验与 `pin-render` 的离屏比对拿它当“正式派生图在这台显示器上应有的样子”。
 pub fn display_reference(bytes: &[u8], display: Option<&[u8]>) -> Result<image::RgbaImage, String> {
     let display = match display {
-        Some(bytes) => parse_rgb(bytes)?,
+        Some(bytes) => parse_rgb(bytes).map_err(|e| e.to_string())?,
         None => ColorProfile::new_srgb(),
     };
     let working = linear_bt2020();
@@ -345,11 +390,10 @@ fn options() -> TransformOptions {
     }
 }
 
-fn parse_rgb(bytes: &[u8]) -> Result<ColorProfile, String> {
-    let profile =
-        ColorProfile::new_from_slice(bytes).map_err(|e| format!("读不了配置文件：{e:?}"))?;
+fn parse_rgb(bytes: &[u8]) -> Result<ColorProfile, LutError> {
+    let profile = ColorProfile::new_from_slice(bytes).map_err(LutError::Profile)?;
     if profile.color_space != DataColorSpace::Rgb {
-        return Err(format!("配置文件不是 RGB：{:?}", profile.color_space));
+        return Err(LutError::NotRgb(profile.color_space));
     }
     Ok(profile)
 }
@@ -363,7 +407,7 @@ type Matrix = [[f64; 3]; 3];
 /// 某个矩阵型配置文件的线性原色 → 线性 BT.2020 的矩阵，从 moxcms 自己的转换量出来（逐列转换单位向量）。
 /// 与配置文件里的着色剂按 ICC 定点数、适应矩阵再算一遍会差约 1e-4，往返时暗通道会差一级；
 /// 用 moxcms 的矩阵，往返就与它一致。原色超出 BT.2020 的配置文件会被裁，这里不支持。
-fn to_bt2020(profile: &ColorProfile) -> Result<Matrix, String> {
+fn to_bt2020(profile: &ColorProfile) -> Result<Matrix, LutError> {
     let units = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0];
     let columns = convert(&profiles::linear_of(profile), &linear_bt2020(), &units)?;
     Ok([0, 1, 2].map(|r| [0, 1, 2].map(|c| f64::from(columns[c * 3 + r]))))

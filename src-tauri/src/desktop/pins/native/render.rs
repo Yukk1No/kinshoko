@@ -485,8 +485,9 @@ impl Worker {
         if self.luts.contains_key(key) {
             return Ok(());
         }
-        let (lut, warning) = pin_colour::display_lut(key.0.as_deref(), key.1.as_deref());
-        if let Some(reason) = warning {
+        let pin_colour::DisplayLut { lut, fallback } =
+            pin_colour::display_lut(key.0.as_deref(), key.1.as_deref());
+        if let Some(reason) = fallback {
             crate::run_log::warn("pin ICC fallback", reason);
         }
         let renderer = self.renderer()?;
