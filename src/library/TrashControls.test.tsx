@@ -75,6 +75,24 @@ const preview = [
   { libraryId: "B", error: null, preview: { imageIds: ["x"], token: "b", groups: [] } },
 ];
 
+it("清空时断连的图库只显示库名和原因，其他图库仍按预览删除", async () => {
+  setup();
+  answers.preview_empty_trash_batch = [preview[0], { libraryId: "B", preview: null, error: { code: "staleLibrary" } }];
+  answers.permanent_delete_batch = [];
+  fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  const failure = await dialog.findByText(/图库已切换或关闭/);
+  expect(failure.textContent).toBe("「风景参考」：图库已切换或关闭，请重新操作");
+  expect(dialog.getAllByRole("checkbox")).toHaveLength(1);
+  fireEvent.click(dialog.getByRole("button", { name: "永久删除 2 张" }));
+  await waitFor(() =>
+    expect(calls.at(-1)).toEqual({
+      command: "permanent_delete_batch",
+      args: { groups: [{ libraryId: "A", imageIds: ["x", "y"], token: "a" }] },
+    }),
+  );
+});
+
 it("updates group impact and sends only checked previews even with matching image IDs", async () => {
   const { cards, removeCards } = setup();
   answers.preview_empty_trash_batch = preview;

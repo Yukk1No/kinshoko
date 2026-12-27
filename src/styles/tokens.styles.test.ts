@@ -233,6 +233,20 @@ function contrast(fg: string, bg: string, under?: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+it("焦点环在纸面和浅沙底上至少有 3:1 的对比度，夜间仍用原来的金色", () => {
+  expect(tokenDecls.find((d) => d.prop === "--focus-ring")?.value).toBe("2px solid var(--focus-ring-color)");
+  expect(tokenDecls.find((d) => d.prop === "--paper-0")?.value).toBe("var(--surface)");
+  for (const theme of ["day", "night"] as const) {
+    const t = themeTokens(theme);
+    const focus = t["--focus-ring-color"];
+    expect(rgba(focus)[1]).toBe(1);
+    if (theme === "night") expect(focus).toBe("#e3b34f");
+    for (const ground of ["--surface", "--paper-1", "--paper-2", "--bg", "--surface-2", "--sunken", "--rail"]) {
+      expect.soft(contrast(focus, t[ground]), `${theme} ${ground}`).toBeGreaterThanOrEqual(3);
+    }
+  }
+});
+
 describe("警告、强调、人工三种颜色分开（#482）", () => {
   for (const theme of ["day", "night"] as const) {
     const t = themeTokens(theme);

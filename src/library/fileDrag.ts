@@ -30,10 +30,23 @@ export const SPRING_OPEN_MS = 600;
 export const DROP_SLOT_RATIO = 4 / 3;
 
 let current: FileDrag | null = null;
+type FolderTarget = { libraryId: string; into: string; hovered: boolean; count?: number };
+let target: FolderTarget | null = null;
 const listeners = new Set<() => void>();
 
 function publish(next: FileDrag | null) {
   current = next;
+  const folder = dropFolder(next);
+  const hovered = folder === next?.pointed;
+  if (!folder) target = null;
+  else if (
+    target?.libraryId !== folder.libraryId ||
+    target.into !== folder.folderId ||
+    target.hovered !== hovered ||
+    target.count !== next?.count
+  ) {
+    target = { libraryId: folder.libraryId, into: folder.folderId, hovered, count: next?.count };
+  }
   for (const listener of [...listeners]) listener();
 }
 function subscribe(listener: () => void) {
@@ -45,6 +58,11 @@ function subscribe(listener: () => void) {
 const now = () => current;
 
 export const useFileDrag = (): FileDrag | null => useSyncExternalStore(subscribe, now);
+
+// 非落点图库共用同一份快照；只有拖动结束才返回 null，让临时展开的目录复原。
+const elsewhere = { into: null, hovered: false, count: undefined };
+export const useFolderTarget = (libraryId: string) =>
+  useSyncExternalStore(subscribe, () => (target?.libraryId === libraryId ? target : current ? elsewhere : null));
 
 /** 当前页面是否接收这批文件。经过拒收行时也保持侧栏展开。 */
 export const acceptsFiles = () => current !== null;
