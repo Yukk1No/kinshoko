@@ -93,7 +93,15 @@
 
 ; 调用注册表里的旧卸载器。只有“为继续安装先卸载”才传 /UPDATE；同版本维护页里的“卸载应用”
 ; 是真正卸载，不传保留标志，成功后安装器直接退出（模板里判断同一个 ACTION）。
+; 预检会改写 $4 和 $R1，必须先完成，再读取卸载目录和命令。
 !macro KINSHOKO_EXEC_INSTALLED_UNINSTALLER ACTION
+  ${If} ${ACTION} = ${KINSHOKO_REINSTALL_UNINSTALL_THEN_INSTALL}
+    ; 卸载取消后维护页仍需用 $R0 判断新旧版本。
+    Push $R0
+    !insertmacro KINSHOKO_ENSURE_WEBVIEW2
+    Pop $R0
+    ClearErrors
+  ${EndIf}
   ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
   ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
   ${If} ${ACTION} = ${KINSHOKO_REINSTALL_UNINSTALL_THEN_INSTALL}

@@ -1,5 +1,5 @@
 ; 用生产安装器同一组宏检查维护页选择怎样调用旧卸载器。
-; check-installer.ps1 用 /DVERSION_COMPARE、/DRADIO_STATE 与 /DPASSIVE_MODE 编译三份：手动升级、同版本卸载、被动同版本重装。
+; check-installer.ps1 编译不同维护动作，通过 /BEFORE、/AFTER、/EXIT 模拟运行时修复结果。
 Unicode true
 RequestExecutionLevel user
 SilentInstall silent
@@ -45,13 +45,18 @@ Function UpdateWebView2
   ${GetOptions} $CMDLINE "/EXIT=" $1
 FunctionEnd
 
+; Keep the gate's labels separate from its expansion in the maintenance section.
+Function CheckWebView2
+  !insertmacro KINSHOKO_ENSURE_WEBVIEW2
+FunctionEnd
+
 Section
   SetShellVarContext current
+  StrCpy $PassiveMode ${PASSIVE_MODE}
+  StrCpy $VersionOption "/BEFORE="
   ${GetOptions} $CMDLINE "/WEBVIEW2" $0
   ${IfNot} ${Errors}
-    StrCpy $PassiveMode ${PASSIVE_MODE}
-    StrCpy $VersionOption "/BEFORE="
-    !insertmacro KINSHOKO_ENSURE_WEBVIEW2
+    Call CheckWebView2
     SetErrorLevel 0
     Quit
   ${EndIf}
@@ -68,11 +73,12 @@ Section
     Quit
   ${EndIf}
 
+  ClearErrors
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" "$EXEDIR"
   WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$EXEDIR\fake-uninstaller.exe$\""
-  StrCpy $PassiveMode ${PASSIVE_MODE}
 
-  !insertmacro KINSHOKO_RESOLVE_REINSTALL_ACTION ${VERSION_COMPARE} ${RADIO_STATE} $PassiveMode $ReinstallAction
+  StrCpy $R0 ${VERSION_COMPARE}
+  !insertmacro KINSHOKO_RESOLVE_REINSTALL_ACTION $R0 ${RADIO_STATE} $PassiveMode $ReinstallAction
   FileOpen $R9 "$EXEDIR\maintenance-action.txt" w
   ${If} ${Errors}
     SetErrorLevel 2
@@ -83,6 +89,10 @@ Section
 
   ${If} $ReinstallAction <> ${KINSHOKO_REINSTALL_CONTINUE}
     !insertmacro KINSHOKO_EXEC_INSTALLED_UNINSTALLER $ReinstallAction
+    ${If} $R0 <> ${VERSION_COMPARE}
+      SetErrorLevel 3
+      Quit
+    ${EndIf}
   ${EndIf}
 
   ; 与生产模板一致：同版本交互式“卸载应用”是真正卸载，成功后安装器退出，不再继续安装。
