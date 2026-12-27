@@ -144,7 +144,7 @@ pub async fn check_update(
                 .version_comparator(|current, release| offers_update(&current, &release.version))
                 .on_before_exit(move || {
                     crate::tagging::with_tagging(&exiting, Tagging::stop_for_install);
-                    crate::desktop::DesktopState::prepare_for_install(&exiting);
+                    crate::desktop::DesktopState::finish_pins(&exiting);
                     crate::shell::observe_main_window(&exiting, true);
                     exiting
                         .state::<crate::backup::BackupState>()
