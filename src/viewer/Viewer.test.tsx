@@ -339,6 +339,25 @@ describe("查看器设备像素", () => {
     expect(image.getAttribute("src")).toBe("http://thumb.localhost/L1/odd/full");
   });
 
+  it("小数 DPR 下微量滚动持续累积，指针锚点不漂移，反向滚动回到起点", () => {
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1.25 });
+    render(<Viewer libraryId="L1" card={{ id: "small", width: 200, height: 100, adult: false }} onClose={() => {}} />);
+    const image = screen.getByAltText("正在查看的参考图");
+    const stage = image.parentElement!;
+    const wheel = (deltaY: number) => fireEvent.wheel(stage, { deltaY, clientX: 540, clientY: 420 });
+    // 指针在图的 (75%, 75%)。50 次微滚合计放大约 10.5%，对齐后锚点误差不超过半个设备像素。
+    for (let i = 0; i < 50; i++) wheel(-1);
+    expect(parseFloat(image.style.width) * 1.25).toBeCloseTo(221);
+    const [left, top] = translation(image);
+    expect(Math.abs((left + parseFloat(image.style.width) * 0.75 - 540) * 1.25)).toBeLessThanOrEqual(0.5);
+    expect(Math.abs((top + parseFloat(image.style.height) * 0.75 - 420) * 1.25)).toBeLessThanOrEqual(0.5);
+    act(() => {
+      for (let i = 0; i < 50; i++) wheel(1);
+    });
+    expect(image.style.width).toBe("160px");
+    expect(translation(image)).toEqual([420, 360]);
+  });
+
   it("适应窗口请求精确物理宽度，原图像素按 DPR 除一次", () => {
     render(
       <Viewer

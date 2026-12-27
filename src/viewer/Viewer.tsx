@@ -163,6 +163,8 @@ export function Viewer({
     else setSelecting(true);
   };
   const cancelCrop = () => {
+    const pointer = select.current;
+    if (pointer && stage.current?.hasPointerCapture(pointer.id)) stage.current.releasePointerCapture(pointer.id);
     setCrop(null);
     setSelecting(false);
     setDragging(false);
@@ -197,7 +199,7 @@ export function Viewer({
   };
   /** 返回（Esc）先取消框选，再回到图片墙。 */
   const backKey = () => {
-    if (!crop && !selecting) return false;
+    if (!crop && !selecting && !select.current) return false;
     cancelCrop();
     return true;
   };
