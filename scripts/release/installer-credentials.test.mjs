@@ -5,6 +5,13 @@ const hooks = readFileSync("src-tauri/installer-hooks.nsh", "utf8");
 const checkInstaller = readFileSync("scripts/release/check-installer.ps1", "utf8");
 const config = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
 
+function nsisCommands(body) {
+  return body
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith(";"));
+}
+
 describe("pixiv credential cleanup in the Windows installer", () => {
   it("routes maintenance choices through shared production uninstall logic", () => {
     expect(config.bundle.windows.nsis.template).toBe("installer-template.nsi");
@@ -65,12 +72,44 @@ describe("pixiv credential cleanup in the Windows installer", () => {
 describe("Windows installer prerequisites", () => {
   const template = readFileSync("src-tauri/installer-template.nsi", "utf8");
 
+  it("restarts only on /R and never replays --autostart or a .ksk path on /UPDATE", () => {
+    const success = template.match(/Function \.onInstSuccess([\s\S]*?)FunctionEnd/)[1];
+    expect(nsisCommands(success)).toEqual([
+      "${If} $PassiveMode = 1",
+      "${OrIf} ${Silent}",
+      '${GetOptions} $CMDLINE "/R" $R0',
+      "${IfNot} ${Errors}",
+      "${If} $UpdateMode = 1",
+      'StrCpy $R0 ""',
+      "${Else}",
+      '${GetOptions} $CMDLINE "/ARGS" $R0',
+      "${EndIf}",
+      'nsis_tauri_utils::RunAsUser "$INSTDIR\\${MAINBINARYNAME}.exe" "$R0"',
+      "${EndIf}",
+      "${EndIf}",
+    ]);
+  });
+
   it("requires the Vite Chromium baseline even during /UPDATE", () => {
     const major = readFileSync("vite.config.ts", "utf8").match(/target: "chrome(\d+)"/)[1];
     expect(config.bundle.windows.minimumWebview2Version).toBe(major + ".0.0.0");
     expect(config.bundle.windows.webviewInstallMode.silent).toBe(true);
     const section = template.match(/Section WebView2([\s\S]*?)SectionEnd/)[1];
     expect(section.trim()).toBe("!insertmacro KINSHOKO_ENSURE_WEBVIEW2");
+  });
+
+  it("checks WebView2 only for replacement before loading the old uninstall command", () => {
+    const uninstall = hooks.match(/!macro KINSHOKO_EXEC_INSTALLED_UNINSTALLER ACTION([\s\S]*?)!macroend/)[1];
+    expect(nsisCommands(uninstall).slice(0, 8)).toEqual([
+      "${If} ${ACTION} = ${KINSHOKO_REINSTALL_UNINSTALL_THEN_INSTALL}",
+      "Push $R0",
+      "!insertmacro KINSHOKO_ENSURE_WEBVIEW2",
+      "Pop $R0",
+      "ClearErrors",
+      "${EndIf}",
+      'ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""',
+      'ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"',
+    ]);
   });
 
   it("rejects missing, outdated and failed WebView2 repairs without unattended prompts", () => {

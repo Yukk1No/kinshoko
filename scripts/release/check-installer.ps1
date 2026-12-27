@@ -136,9 +136,25 @@ function Test-MaintenanceUninstallArguments {
         foreach ($case in $cases) {
             & $makensis /V1 /NOCD /INPUTCHARSET UTF8 "/DKINSHOKO_HOOKS=$hooks" "/DVERSION_COMPARE=$($case.Version)" "/DRADIO_STATE=$($case.Radio)" "/DPASSIVE_MODE=$($case.Passive)" $harnessScript | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "维护页参数 harness 编译失败：$($case.Name)" }
-            Remove-Item 'uninstaller-args.txt', 'maintenance-action.txt', 'maintenance-continued.txt' -ErrorAction SilentlyContinue
-            $code = Invoke-NsisProcess -Path (Join-Path $work 'maintenance-harness.exe') -Arguments @()
+            $harness = Join-Path $work 'maintenance-harness.exe'
+            $markers = 'uninstaller-args.txt', 'maintenance-action.txt', 'maintenance-continued.txt', 'webview-action.txt'
+            $failedRepair = @('/BEFORE=130.0.0.0', '/AFTER=130.0.0.0', '/EXIT=0')
+            if ($case.ExpectUpdate) {
+                Remove-Item $markers -ErrorAction SilentlyContinue
+                $code = Invoke-NsisProcess -Path $harness -Arguments $failedRepair
+                if ($code -ne 2 -or (Get-Content 'webview-action.txt' -Raw) -ne 'update' -or
+                    (Test-Path 'uninstaller-args.txt') -or (Test-Path 'maintenance-continued.txt')) {
+                    throw "WebView2 修复后仍未达标，应在卸载前中止：$($case.Name)"
+                }
+            }
+            Remove-Item $markers -ErrorAction SilentlyContinue
+            # 纯卸载沿用同一失败条件，必须跳过运行时修复。
+            $runtime = if ($case.ExpectUpdate) { @('/BEFORE=130.0.0.0', '/AFTER=131.0.0.0', '/EXIT=0') } else { $failedRepair }
+            $code = Invoke-NsisProcess -Path $harness -Arguments $runtime
             if ($code -ne 0) { throw "维护页参数 harness 退出码 $code：$($case.Name)" }
+            if ((Test-Path 'webview-action.txt') -ne $case.ExpectUpdate) {
+                throw "维护页 WebView2 预检不符：$($case.Name)"
+            }
             $action = (Get-Content 'maintenance-action.txt' -Raw).Trim()
             if ($action -ne $case.Action) { throw "维护页动作不符：$($case.Name) 期望 $($case.Action)，实际 $action" }
             $continued = Test-Path 'maintenance-continued.txt'
@@ -146,6 +162,7 @@ function Test-MaintenanceUninstallArguments {
                 throw "维护页安装继续状态不符：$($case.Name) 期望继续=$($case.ExpectContinue)，实际继续=$continued"
             }
             $arguments = Get-Content 'uninstaller-args.txt' -Raw
+            if (-not $arguments.EndsWith(" _?=$work")) { throw "旧版卸载目录不符：$arguments" }
             $hasUpdate = $arguments -match '(^|\s)/UPDATE(\s|$)'
             if ($hasUpdate -ne $case.ExpectUpdate) {
                 throw "维护页卸载参数不符：$($case.Name) 期望 /UPDATE=$($case.ExpectUpdate)，实际命令行：$arguments"
