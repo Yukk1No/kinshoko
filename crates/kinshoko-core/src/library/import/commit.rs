@@ -97,6 +97,14 @@ fn failed(error: ImportItemError) -> (ImportOutcome, Option<i64>) {
 }
 
 pub(super) fn complete_batch(inner: &Inner, prepared: Vec<Prepared>) -> Vec<(ImportOutcome, bool)> {
+    complete_tracked_batch(inner, prepared, None)
+}
+
+pub(super) fn complete_tracked_batch(
+    inner: &Inner,
+    prepared: Vec<Prepared>,
+    task: Option<&str>,
+) -> Vec<(ImportOutcome, bool)> {
     let mut outcomes = vec![None; prepared.len()];
     let mut rows = Vec::new();
     for (index, item) in prepared.into_iter().enumerate() {
@@ -127,7 +135,7 @@ pub(super) fn complete_batch(inner: &Inner, prepared: Vec<Prepared>) -> Vec<(Imp
         });
     }
     if !rows.is_empty() {
-        timed(|s| &mut s.commit, || commit_batch(inner, &mut rows));
+        timed(|s| &mut s.commit, || commit_batch(inner, &mut rows, task));
     }
     let mut changed_ids = Vec::new();
     let mut placeholders = Vec::new();
@@ -178,7 +186,7 @@ pub(super) fn complete_batch(inner: &Inner, prepared: Vec<Prepared>) -> Vec<(Imp
         .collect()
 }
 
-fn commit_batch(inner: &Inner, rows: &mut Vec<BatchItem>) {
+fn commit_batch(inner: &Inner, rows: &mut Vec<BatchItem>, task: Option<&str>) {
     let gate = publication_gate(inner);
     let guards = (|| {
         let local = rows[0].record.lock_publication(&gate)?;
@@ -200,7 +208,7 @@ fn commit_batch(inner: &Inner, rows: &mut Vec<BatchItem>) {
         }
     };
     if held.is_some()
-        && let Err(error) = publish_batch(inner, rows)
+        && let Err(error) = publish_batch(inner, rows, task)
     {
         fail_remaining(rows, ImportItemError::WriteFailed(error));
     }
@@ -228,7 +236,11 @@ fn fail_remaining(rows: &mut [BatchItem], error: ImportItemError) {
     }
 }
 
-fn publish_batch(inner: &Inner, rows: &mut Vec<BatchItem>) -> Result<(), Error> {
+fn publish_batch(
+    inner: &Inner,
+    rows: &mut Vec<BatchItem>,
+    task: Option<&str>,
+) -> Result<(), Error> {
     save::validate(inner, &rows[0].record.destination)?;
     loop {
         let mut intents = Vec::new();
@@ -282,9 +294,16 @@ fn publish_batch(inner: &Inner, rows: &mut Vec<BatchItem>) -> Result<(), Error> 
         save::validate(inner, &rows[0].record.destination)?;
         let authority = inner.write_revoked.clone();
         let translations = inner.translations();
+        let undo_task = task.map(str::to_owned);
         let owned = std::mem::take(rows);
         let (returned, pass) = inner.writer.run(move |conn| {
-            let pass = write_batch(conn, &owned, &authority, &translations);
+            let pass = write_batch(
+                conn,
+                &owned,
+                &authority,
+                &translations,
+                undo_task.as_deref(),
+            );
             (owned, pass)
         });
         *rows = returned;
@@ -331,12 +350,16 @@ fn write_batch(
     rows: &[BatchItem],
     authority: &AtomicBool,
     translations: &tags::TranslationIndex,
+    task: Option<&str>,
 ) -> Result<WritePass, Error> {
     conn.set_prepared_statement_cache_capacity(WRITER_STATEMENT_CACHE);
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let library_id: String = tx.query_row("SELECT id FROM library", [], |row| row.get(0))?;
     if library_id != rows[0].record.destination.library_id {
         return Err(Error::SourceChanged);
+    }
+    if let Some(id) = task {
+        tx.execute("INSERT INTO temp.import_active VALUES (?1)", [id])?;
     }
     let mut created = HashSet::new();
     let mut results = Vec::new();
@@ -357,7 +380,7 @@ fn write_batch(
         }
         savepoint(&tx, "SAVEPOINT import_item")?;
         let pending = row.pending.as_ref().map(|p| p.id.as_str());
-        let result = match write_record(&tx, &row.record, pending, translations, &created) {
+        let result = match write_record(&tx, &row.record, pending, translations, &created, task) {
             Ok(result) => result,
             Err(Error::MergeTargetGone) => return Ok(WritePass::Restage(index)),
             Err(error) => {
@@ -372,6 +395,9 @@ fn write_batch(
         results.push((index, result));
     }
     save::validate_authority(authority)?;
+    if task.is_some() {
+        tx.execute("DELETE FROM temp.import_active", [])?;
+    }
     tx.commit()?;
     Ok(WritePass::Committed(results))
 }

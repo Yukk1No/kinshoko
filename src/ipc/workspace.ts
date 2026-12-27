@@ -225,6 +225,10 @@ export function previewLegacyNames(
 export function importTasks(): Promise<ImportTaskSnapshot[]> {
   return commands.imports.importTasks();
 }
+export function undoImportBatch(libraryId: string, taskId: string) {
+  return commands.imports.undoImportBatch({ libraryId, taskId });
+}
+
 export async function dismissImport(libraryId: string, taskId: string): Promise<void> {
   await commands.imports.dismissImport({ libraryId, taskId });
 }

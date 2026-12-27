@@ -7,6 +7,7 @@ import type { ImportOptions } from "../ImportOptions";
 import type { ImportPreviewSession } from "../ImportPreviewSession";
 import type { ImportSource } from "../ImportSource";
 import type { ImportTaskSnapshot } from "../ImportTaskSnapshot";
+import type { ImportUndoResult } from "../ImportUndoResult";
 import type { NoArgs } from "./client";
 import type { RecoveryReport } from "../RecoveryReport";
 import type { SaveDestination } from "../SaveDestination";
@@ -26,6 +27,7 @@ export type ImportsCommands = {
   read_import_preview: Command<"library", { sessionId: string; itemId: string; targetPx: number; onChunk: Channel<ArrayBuffer | number[]> }, null>;
   recovery: Command<"library", { libraryId: string }, RecoveryReport>;
   start_import: Command<"library", { libraryId: string; source: ImportSource; options?: ImportOptions | null; destination?: SaveDestination | null }, string>;
+  undo_import_batch: Command<"library", { libraryId: string; taskId: string }, ImportUndoResult>;
 };
 
 const call = bind<ImportsCommands>("library");
@@ -44,4 +46,5 @@ export const imports = {
   readImportPreview: call("read_import_preview"),
   recovery: call("recovery"),
   startImport: call("start_import"),
+  undoImportBatch: call("undo_import_batch"),
 };

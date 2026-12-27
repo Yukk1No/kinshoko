@@ -46,6 +46,8 @@ mod folders;
 mod image_api;
 pub(crate) mod image_set;
 mod import;
+mod import_undo;
+pub use import_undo::ImportUndoResult;
 mod lens;
 #[path = "thumbnail/media_cache_pack.rs"]
 pub(crate) mod media_cache_pack;

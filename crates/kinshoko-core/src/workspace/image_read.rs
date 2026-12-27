@@ -11,6 +11,25 @@ use crate::tag_catalog::CatalogImageTags;
 const SNAPSHOT_ATTEMPTS: u32 = 3;
 
 impl Workspace {
+    /// Check each contribution separately so a stale image cannot block its siblings.
+    pub fn undo_import_batch(
+        &mut self,
+        device: &mut DeviceLibraries,
+        catalog: &mut TagCatalog,
+        safe: bool,
+        library_id: &str,
+        task_id: &str,
+        groups: &dyn ReferenceGroupUsage,
+    ) -> Result<crate::library::ImportUndoResult, CatalogError> {
+        let snapshot = self.snapshot_for_library(device, catalog, library_id)?;
+        let owner = library_id.to_owned();
+        Ok(
+            device.undo_import_batch(library_id, task_id, groups, move |id| {
+                snapshot.visible_source(&owner, id, safe)
+            })?,
+        )
+    }
+
     pub fn image_detail(
         &mut self,
         device: &DeviceLibraries,
