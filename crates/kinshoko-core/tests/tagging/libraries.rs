@@ -3,7 +3,11 @@
 
 use super::*;
 use kinshoko_core::DeviceLibraryError;
-use kinshoko_core::tagging::TaggingLibraries;
+use kinshoko_core::library::{FactSource, FailedTagging};
+use kinshoko_core::tagging::{
+    DeviceInfo, PreparedModel, SessionStopper, TagFailure, Tagger, TaggerSession, TaggingLibraries,
+};
+use std::sync::mpsc;
 
 /// 夹具的库 A 之外再建一个库 B（同一临时目录下）。
 fn second_library(f: &Fixture) -> Arc<Library> {
@@ -267,6 +271,91 @@ impl TaggingLibraries for Registry {
     fn writer(&self, library_id: &str) -> Result<Arc<Library>, DeviceLibraryError> {
         self.0.lock().unwrap().writer(library_id)
     }
+}
+
+// The child has already sent its reply. Stopping it cannot retract that reply.
+#[derive(Clone)]
+struct LateReply(InMemoryTagger, mpsc::Sender<mpsc::Sender<TagFailure>>);
+
+impl Tagger for LateReply {
+    fn probe(&self) -> DeviceInfo {
+        self.0.probe()
+    }
+
+    fn start(
+        &self,
+        _: &PreparedModel,
+        _: Device,
+        on_stopper: &dyn Fn(SessionStopper),
+    ) -> Result<Box<dyn TaggerSession>, TagFailure> {
+        on_stopper(Arc::new(|| {}));
+        Ok(Box::new(self.clone()))
+    }
+}
+
+impl TaggerSession for LateReply {
+    fn tag(&mut self, _: &std::path::Path) -> Result<Vec<RawTag>, TagFailure> {
+        let (send, reply) = mpsc::channel();
+        self.1.send(send).unwrap();
+        Err(reply.recv_timeout(Duration::from_secs(10)).unwrap())
+    }
+}
+
+fn discard_late_failure(failure: TagFailure, pause: bool) {
+    let f = Fixture::new(1);
+    f.fake.set_gpu(Some(GPU_BUDGET));
+    let spec = f.server.publish("gpu", Device::DirectMl, b"model");
+    let source = FactSource::model(&spec.source);
+    let mut config = f.config(vec![spec]);
+    config.max_crashes_per_image = 1;
+    let gate = kinshoko_core::PublicationGate::default();
+    config.publication_gate = Some(gate.clone());
+    let registry = Arc::new(Registry(std::sync::Mutex::new(vec![f.library.clone()])));
+    let (started, requests) = mpsc::channel();
+    let tagging = Tagging::start(
+        registry.clone(),
+        Arc::new(LateReply(f.fake.clone(), started)),
+        config,
+    );
+    tagging.download();
+    let reply = requests.recv_timeout(Duration::from_secs(10)).unwrap();
+    if pause {
+        tagging.pause();
+        reply.send(failure).unwrap();
+        wait_for(&tagging, "paused", |s| matches!(s, TaggingStatus::Paused));
+    } else {
+        // Registry removal precedes release(): no interruption flag yet.
+        let held = gate.lock();
+        registry.0.lock().unwrap().clear();
+        reply.send(failure).unwrap();
+        drop(held);
+        idle(&tagging);
+    }
+    assert_eq!(
+        f.library.count_failed_tagging(&source).unwrap(),
+        FailedTagging::default()
+    );
+    assert_eq!(f.library.count_images_to_tag(&source).unwrap(), 1);
+}
+
+#[test]
+fn late_bad_image_after_pause_is_discarded() {
+    discard_late_failure(TagFailure::BadImage("decode".into()), true);
+}
+
+#[test]
+fn late_bad_image_after_unregister_is_discarded() {
+    discard_late_failure(TagFailure::BadImage("decode".into()), false);
+}
+
+#[test]
+fn late_crash_after_pause_is_discarded() {
+    discard_late_failure(TagFailure::Crashed("crash".into()), true);
+}
+
+#[test]
+fn late_crash_after_unregister_is_discarded() {
+    discard_late_failure(TagFailure::Crashed("crash".into()), false);
 }
 
 #[test]

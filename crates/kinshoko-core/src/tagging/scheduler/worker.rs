@@ -401,39 +401,24 @@ impl Worker {
             remaining: self.remaining,
         });
         let (_, session) = self.session.as_mut().expect("会话已开始");
-        let result = session.tag(&path);
-        let written = match result {
+        match session.tag(&path) {
             Ok(raw) => {
                 let result = interpret(spec, &raw);
-                // Only publication joins the application's final side-effect boundary.
-                // Inference and model loading above must never hold it.
-                let gate = self.config.publication_gate.clone();
-                let publication = gate.as_ref().map(PublicationGate::lock);
-                // 资料库取消登记与写入都在闸门里：取消之后不再写进它。
-                let registered = self
-                    .libraries
-                    .library_ids()
-                    .is_ok_and(|ids| ids.contains(&library.info().id));
-                if self.shared.interrupted() || !registered {
-                    drop(publication);
-                    self.end_session();
-                    return false;
-                }
-                self.crashes.remove(&crash_key);
-                let written = library.commit_tagging_result(source, id, &result);
-                if written.is_ok() {
-                    self.tagged += 1;
-                    self.shared.control().round.committed(self.tagged);
-                }
-                written
+                self.publish(library, |worker| {
+                    worker.crashes.remove(&crash_key);
+                    library.commit_tagging_result(source, id, &result)?;
+                    worker.tagged += 1;
+                    worker.shared.control().round.committed(worker.tagged);
+                    Ok(())
+                })
             }
-            Err(TagFailure::BadImage(reason)) => {
+            Err(TagFailure::BadImage(reason)) => self.publish(library, |_| {
                 library.finish_tagging(source, id, TaggingOutcome::BadImage(reason))
-            }
+            }),
             Err(_) if self.shared.interrupted() => {
                 // 画师暂停（或停止、资料库取消登记）时结束了会话：这张不算出错，恢复后重打。
                 self.end_session();
-                return false;
+                false
             }
             Err(failure) => {
                 // 会话已失效：结束它，稍后重启。
@@ -450,12 +435,38 @@ impl Worker {
                     self.crashes.remove(&crash_key);
                     // 不上界面：只记进资料库的打标记录，界面不读
                     let reason = format!("{CRASHED_REASON}：{failure}");
-                    let _ = library.finish_tagging(source, id, TaggingOutcome::Crashed(reason));
+                    if !self.publish(library, |_| {
+                        library.finish_tagging(source, id, TaggingOutcome::Crashed(reason))
+                    }) {
+                        return false;
+                    }
                 }
                 self.fail(Fault::Session(failure));
-                return false;
+                false
             }
-        };
+        }
+    }
+
+    /// 取消登记与结果写入共用闸门。推理、结束会话和等待重试都在门外。
+    /// 返回 false 时中止这一批，保留写入失败的原因。
+    fn publish(
+        &mut self,
+        library: &Library,
+        write: impl FnOnce(&mut Self) -> Result<(), LibraryError>,
+    ) -> bool {
+        let gate = self.config.publication_gate.clone();
+        let publication = gate.as_ref().map(PublicationGate::lock);
+        let registered = self
+            .libraries
+            .library_ids()
+            .is_ok_and(|ids| ids.contains(&library.info().id));
+        if self.shared.interrupted() || !registered {
+            drop(publication);
+            self.end_session();
+            return false;
+        }
+        let written = write(self);
+        drop(publication);
         match written {
             // 换位置正锁着这张图（#149）：跳过，移动做完后再打。
             Ok(()) | Err(LibraryError::UnknownImage) | Err(LibraryError::CaptureMoveConflict) => {
