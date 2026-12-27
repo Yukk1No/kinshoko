@@ -36,18 +36,72 @@ pub(super) struct OperationSlot {
 
 #[derive(Default)]
 struct SlotState {
+    exiting: bool,
     running: Option<OperationKind>,
     progress: Option<BackupProgress>,
     last_report: Option<BackupReport>,
 }
 
+// Only the first tray click can schedule a worker. Keep the reservation
+// through app.exit(), which posts an asynchronous request to the event loop.
+pub(super) struct ExitRequest {
+    slot: Arc<OperationSlot>,
+    finished: bool,
+}
+
+impl ExitRequest {
+    pub fn finish(mut self, run_if_due: impl FnOnce(&Self)) {
+        // Wait before taking the plan lock: the running backup needs it to
+        // record today's success and release its operation.
+        self.slot.wait_idle();
+        run_if_due(&self);
+        self.finished = true;
+    }
+
+    pub fn begin_backup(&self) -> Result<BackupOperation, Busy> {
+        self.slot.claim(OperationKind::Backup, true)
+    }
+}
+
+impl Drop for ExitRequest {
+    fn drop(&mut self) {
+        // A failed spawn or an unwinding worker must allow another attempt.
+        if !self.finished {
+            lock(&self.slot.state).exiting = false;
+        }
+    }
+}
+
 impl OperationSlot {
+    pub fn request_exit(self: &Arc<Self>) -> Option<ExitRequest> {
+        let mut state = lock(&self.state);
+        if state.exiting {
+            return None;
+        }
+        state.exiting = true;
+        Some(ExitRequest {
+            slot: self.clone(),
+            finished: false,
+        })
+    }
+
     /// 领取许可。返回 `Ok` 时许可已经是调用方的，别的领取得到 `Busy(这张的种类)`。
     /// 备份许可领到时进度为 0/0（与原先 `run` 一开始推送的相同），恢复许可没有进度。
     pub fn try_begin(self: &Arc<Self>, kind: OperationKind) -> Result<BackupOperation, Busy> {
+        self.claim(kind, false)
+    }
+
+    fn claim(
+        self: &Arc<Self>,
+        kind: OperationKind,
+        for_exit: bool,
+    ) -> Result<BackupOperation, Busy> {
         let mut state = lock(&self.state);
         if let Some(running) = state.running {
             return Err(Busy(running));
+        }
+        if state.exiting && !for_exit {
+            return Err(Busy(OperationKind::Backup));
         }
         state.running = Some(kind);
         state.progress = match kind {
@@ -164,6 +218,106 @@ mod tests {
     }
 
     #[test]
+    fn concurrent_exit_requests_reserve_the_slot_once_until_process_exit() {
+        let slot = slot();
+        let active = slot.try_begin(OperationKind::Export).unwrap();
+        let barrier = Arc::new(Barrier::new(8));
+        let requests: Vec<_> = (0..8)
+            .map(|_| {
+                let slot = slot.clone();
+                let barrier = barrier.clone();
+                thread::spawn(move || {
+                    barrier.wait();
+                    slot.request_exit()
+                })
+            })
+            .collect();
+        let winners = requests
+            .into_iter()
+            .filter_map(|h| h.join().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(winners.len(), 1);
+        drop(active);
+        for kind in [
+            OperationKind::Backup,
+            OperationKind::Restore,
+            OperationKind::Export,
+            OperationKind::Install,
+        ] {
+            assert!(slot.try_begin(kind).is_err(), "{kind:?} overtook exit");
+        }
+        assert!(slot.request_exit().is_none());
+    }
+
+    #[test]
+    fn abandoned_exit_requests_do_not_lock_out_a_retry() {
+        let slot = slot();
+        drop(slot.request_exit().unwrap());
+        let exit = slot.request_exit().unwrap();
+        assert!(
+            catch_unwind(AssertUnwindSafe(|| {
+                exit.finish(|_| panic!("interrupted during exit"));
+            }))
+            .is_err()
+        );
+        drop(slot.try_begin(OperationKind::Backup).unwrap());
+        assert!(slot.request_exit().is_some());
+    }
+
+    #[test]
+    fn exit_rechecks_the_plan_after_the_running_operation_finishes() {
+        use super::super::{BackupJob, now};
+        use kinshoko_core::backup::BackupPlan;
+        use std::path::Path;
+
+        for kind in [
+            OperationKind::Export,
+            OperationKind::Restore,
+            OperationKind::Install,
+            OperationKind::Backup,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut plan = BackupPlan::open(dir.path()).unwrap();
+            plan.set_target(Some(Path::new("A"))).unwrap();
+            let plan = Arc::new(Mutex::new(plan));
+            let slot = slot();
+            let active = slot.try_begin(kind).unwrap();
+            let exit = slot.request_exit().unwrap();
+            let (send, recv) = mpsc::channel();
+            let worker = {
+                let plan = plan.clone();
+                let slot = slot.clone();
+                thread::spawn(move || {
+                    exit.finish(|exit| {
+                        let mut plan = lock(&plan);
+                        let job = BackupJob::if_due(&plan, &slot, Some(exit)).unwrap();
+                        send.send(job.is_some()).unwrap();
+                        if let Some(job) = job {
+                            job.finish(&mut plan, now(), Ok(Ok(report("exit"))));
+                        }
+                    });
+                })
+            };
+            assert_eq!(
+                recv.recv_timeout(Duration::from_millis(50)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            );
+            if kind == OperationKind::Backup {
+                lock(&plan).record_success(now(), "already done").unwrap();
+            }
+            drop(active);
+            assert_eq!(
+                recv.recv_timeout(GIVE_UP).unwrap(),
+                kind != OperationKind::Backup
+            );
+            worker.join().unwrap();
+            assert!(!lock(&plan).due(now()));
+            assert!(slot.try_begin(OperationKind::Export).is_err());
+            assert!(slot.request_exit().is_none());
+        }
+    }
+
+    #[test]
     fn install_excludes_every_operation_until_the_claim_is_dropped() {
         use super::super::BackupState;
         use kinshoko_core::error_projection::ErrorKind;
@@ -210,7 +364,7 @@ mod tests {
             let mut plan = BackupPlan::open(dir.path()).unwrap();
             plan.set_target(Some(Path::new("A"))).unwrap();
             let slot = slot();
-            let job = BackupJob::begin(&plan, &slot).unwrap();
+            let job = BackupJob::begin(&plan, &slot, None).unwrap();
             let at = now();
             let (resume, paused) = mpsc::channel();
             let worker = thread::spawn(move || {

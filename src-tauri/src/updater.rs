@@ -9,13 +9,14 @@ use crate::app_notice::{AppNotice, publish};
 use crate::command_error::CommandError;
 use kinshoko_core::tagging::Tagging;
 use std::fmt;
+use std::time::Duration;
 
 use kinshoko_core::{
     SettingsError, ShellSettingsView, UpdateChannel, UpdatePolicy, UpdateProgress, UpdateStatus,
     UpdateUnavailable, offers_update,
 };
 use tauri::{AppHandle, Manager, Runtime, State, Url};
-use tauri_plugin_updater::{Update, UpdaterExt as _};
+use tauri_plugin_updater::{Update, UpdaterBuilder, UpdaterExt as _};
 
 use flow::{CheckResult, InstallRefused, UpdateFlow};
 
@@ -96,6 +97,30 @@ pub async fn update_status(state: State<'_, UpdaterState>) -> Result<UpdateStatu
     Ok(state.flow.status())
 }
 
+struct UpdateTimeouts {
+    connect: Duration,
+    check: Duration,
+    read_idle: Duration,
+}
+
+const TIMEOUTS: UpdateTimeouts = UpdateTimeouts {
+    connect: Duration::from_secs(10),
+    check: Duration::from_secs(30),
+    read_idle: Duration::from_secs(60),
+};
+
+// In 2.13.1 check() creates an Update with timeout: None. Both clients
+// inherit configure_client, so a progressing download has no total deadline.
+fn with_timeouts(builder: UpdaterBuilder, timeouts: UpdateTimeouts) -> UpdaterBuilder {
+    builder
+        .timeout(timeouts.check)
+        .configure_client(move |client| {
+            client
+                .connect_timeout(timeouts.connect)
+                .read_timeout(timeouts.read_idle)
+        })
+}
+
 /// 向 GitHub Releases 检查新版本。
 #[tauri::command]
 pub async fn check_update(
@@ -110,8 +135,7 @@ pub async fn check_update(
     let channel = update_channel(&app)?;
     // 安装程序会直接结束本进程，不能依赖 RunEvent::Exit。
     let exiting = app.clone();
-    let checked = match app
-        .updater_builder()
+    let checked = match with_timeouts(app.updater_builder(), TIMEOUTS)
         .endpoints(vec![
             Url::parse(channel.endpoint()).expect("通道入口是固定的合法地址"),
         ])
@@ -186,8 +210,8 @@ pub fn channel_changed<R: Runtime>(app: &AppHandle<R>) {
 /// 下载并安装已检查到的新版本。`version` 是画师确认的版本，此刻查到的已不是它时拒绝。
 /// 成功时安装程序接管，本进程退出、装好后重新启动。
 #[tauri::command]
-pub async fn install_update(
-    app: AppHandle,
+pub async fn install_update<R: Runtime>(
+    app: AppHandle<R>,
     state: State<'_, UpdaterState>,
     version: String,
 ) -> Result<(), CommandError> {
