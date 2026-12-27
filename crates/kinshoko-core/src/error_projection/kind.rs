@@ -128,6 +128,7 @@ pub enum ErrorKind {
     ManifestDamaged { detail: String, },
     NotABackup,
     BackupFolderRequired,
+    RestoreIntoBackup,
     SnapshotManifestMismatch,
     BackupFromNewerVersion { version: u32, },
     SnapshotLibraryMismatch { name: String, },

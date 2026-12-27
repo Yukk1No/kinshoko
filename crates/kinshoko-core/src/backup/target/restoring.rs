@@ -48,6 +48,7 @@ pub(super) fn restore_from(
     }
     // 先核对要恢复的部分，有问题就不动本设备；没选的部分坏了不挡住这次恢复。
     check_contents(source, &manifest)?;
+    check_restore_destination(into)?;
     // 名字与预览同一套规则；画师改的名字重名时不悄悄换名，整次不做。
     let requests: Vec<NameRequest> = manifest
         .libraries
@@ -236,6 +237,7 @@ pub(super) fn restore_from(
         }
         // Record every new identity before the first publication. Recovery can undo the
         // exact whole batch even if the process dies between individual filesystem commits.
+        check_restore_destination(into)?;
         batch.prepare(&report.libraries, &ready_groups)?;
         for (stage, restored) in staged_libraries.iter().zip(&report.libraries) {
             if restored.library.root.exists() {
