@@ -1,4 +1,4 @@
-import type { RefObject } from "react";
+import { type RefObject, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Name } from "../ui/Name";
 import { formatNumber } from "../i18n/format";
@@ -74,7 +74,10 @@ export function GroupRow({
         .map((source) => t("group.originItem", { library: source.libraryName, group: source.groupName }))
         .join(t("group.originSeparator"))
     : null;
-  const ids = group.tags.map((member) => member.tag.id);
+  const { ids, members } = useMemo(() => {
+    const ids = group.tags.map((member) => member.tag.id);
+    return { ids, members: new Set(ids) };
+  }, [group.tags]);
   return (
     <div key={group.id} role="group" aria-label={fresh ? group.name : undefined} className="k-group">
       {renaming === group.id ? (
@@ -279,7 +282,7 @@ export function GroupRow({
           {picking === group.id ? (
             <PickTag
               lens={lens}
-              members={ids}
+              members={members}
               onCancel={() => {
                 // 收起后焦点回到“加标签”，不丢到页面上。
                 setPicking(null);
