@@ -173,6 +173,7 @@ export function LibraryWorkspace({
   /** 图片墙的视图键：范围、查找条件或叠放方式变了，图片墙重新挂载，结果从空开始。 */
   const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`;
   const results = useWallResults(wallViewKey);
+  const [covered, setCovered] = useState(false);
   const { shown: loadedCards, count: resultCount } = results;
   const { viewingIndex, step, loaded } = useViewerStep({
     viewing,
@@ -361,12 +362,14 @@ export function LibraryWorkspace({
               }}
             >
               <HeldWall
+                onHoldingChange={setCovered}
                 viewKey={wallViewKey}
                 ready={results.total !== null || results.error !== null}
                 resetKey={`${safe}/${section}/${hidden}`}
               />
               <WorkspaceWall
                 ref={wall}
+                covered={covered}
                 hidden={hidden || swapUnder === "leave"}
                 density={density}
                 onDensityPreview={setZoomPreview}

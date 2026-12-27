@@ -64,7 +64,10 @@ function CardPicture({
   veiled: boolean;
   sheet?: boolean;
 }) {
-  const [failed, setFailed] = useState(false);
+  const src = thumbnailUrl(cardThumbnail(card, thumbnailPx));
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  // 衬页和遮蔽的图没有错误文字，转场也要知道它们读完了。换档重试不沿用旧地址的失败。
+  const failed = failedSrc === src;
   /** 启动加载页等的是每张图有了结果：换档位后再到、再失败都不重复计。 */
   const settled = useRef(false);
   const settle = (mark: () => void) => {
@@ -75,7 +78,8 @@ function CardPicture({
   return (
     <>
       <img
-        src={thumbnailUrl(cardThumbnail(card, thumbnailPx))}
+        src={src}
+        data-failed={failed ? "" : undefined}
         alt={i18n.t("wall:card.alt")}
         crossOrigin="anonymous"
         decoding="async"
@@ -83,12 +87,12 @@ function CardPicture({
         ref={markCachedThumbnail}
         onLoad={(e) => {
           markThumbnailLoaded(e);
-          setFailed(false);
+          setFailedSrc(null);
           settle(markThumbnailShown);
         }}
         onError={(e) => {
           delete e.currentTarget.dataset.loaded;
-          setFailed(true);
+          setFailedSrc(src);
           settle(markThumbnailFailed);
         }}
       />

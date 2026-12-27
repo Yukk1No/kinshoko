@@ -2,6 +2,7 @@ import { use, useCallback, useEffect, useRef, useState, type Dispatch, type SetS
 import { useTranslation } from "react-i18next";
 import { isNarrow } from "../shell/paneFit";
 import { useToast } from "../ui/Toast";
+import { overlayOpen } from "../keymap/overlay";
 import type { WorkspaceInspectorState } from "./useWorkspaceInspector";
 import type { WorkspaceProps } from "./workspaceProps";
 import { SafeIntentContext } from "../shell/safeIntent";
@@ -90,10 +91,22 @@ export function useFolderJump({
   const toast = useToast();
   const [target, setTarget] = useState<PendingJump | null>(null);
   const focusFrame = useRef(0);
+  const focusMoved = useRef(false);
   const openedAt = useRef(Number.NEGATIVE_INFINITY);
   const returnActive = useRef(true);
   returnActive.current = !hidden && section === "browse";
   useEffect(() => () => cancelAnimationFrame(focusFrame.current), []);
+  useEffect(() => {
+    if (!target) return;
+    cancelAnimationFrame(focusFrame.current);
+    focusMoved.current = false;
+    // 等结果或缩略图时画师已去了别处，即使随后失焦回到 body，也不再接管。
+    const moved = () => {
+      focusMoved.current = true;
+    };
+    document.addEventListener("focusin", moved);
+    return () => document.removeEventListener("focusin", moved);
+  }, [target]);
   const scope = JSON.stringify(workspaceScope);
   const lens = `${safe}/${safeModeScope}/${use(SafeIntentContext)}`;
   // 定位完成前画师换了范围、查找条件或安全模式：这次跳转作废。
@@ -275,9 +288,10 @@ export function useFolderJump({
       setSelected(leafSelection(new Set([target.cardId])));
       setTarget(null);
       // 点过的那一行已经不在了，焦点交给墙上的这张图（定位与重画之后）。
+      const wall = host?.querySelector("[data-wall-scroller]");
       focusFrame.current = requestAnimationFrame(() => {
         focusFrame.current = requestAnimationFrame(() => {
-          if (target.memory === null && !returnActive.current) return;
+          if (!returnActive.current || !wall?.isConnected || focusMoved.current || overlayOpen()) return;
           const owner = target.memory ? document.body : host;
           if (document.activeElement === owner) focusWallCard(host, { cardId: target.cardId });
         });
