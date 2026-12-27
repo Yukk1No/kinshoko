@@ -147,7 +147,10 @@ export function useWallPages({
           let complete = true;
           try {
             do {
-              const limit = after ? CATCH_UP_PAGE : Math.min(want, PAGE);
+              // 临时定位或受遮挡的首次浏览先按普通页找，避免为近处目标多读。
+              // 已有卡片的刷新、可清理的存储锚点或超出常规重读范围后，按上限追读。
+              const catchUp = shown.length > 0 || cleanupKey !== null || next.length >= MAX_RELOAD;
+              const limit = after ? (catchUp ? CATCH_UP_PAGE : PAGE) : Math.min(want, PAGE);
               const page = await workspaceBrowse(
                 {
                   scope: workspaceScope,

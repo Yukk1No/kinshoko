@@ -124,6 +124,21 @@ it("追到第 5 万张时首屏仍轻量，其后每页 1000 张", async () => {
   expect(new Set(limits.slice(1))).toEqual(new Set([1000]));
 });
 
+it("临时跳转先按普通页定位，超过常规重读范围后再用大页", async () => {
+  const limits: number[] = [];
+  fakeBackend.typed({
+    workspace_browse: ({ query }) => {
+      limits.push((query as WorkspaceQuery).limit);
+      return new Promise<WorkspacePage>((resolve) => replies.push(resolve));
+    },
+  });
+  localStorage.setItem(key, stored);
+  render(<Wall {...props} reveal="missing" />);
+  for (let i = 0; i < 5; i++) await act(async () => replies[i](batch(i)));
+  expect(limits.slice(1, 4)).toEqual([500, 500, 500]);
+  expect(limits.at(-1)).toBe(1000);
+});
+
 it("深层刷新把追读整页和余量里的已有占位图一并告知后端", async () => {
   const queries: WorkspaceQuery[] = [];
   fakeBackend.typed({
