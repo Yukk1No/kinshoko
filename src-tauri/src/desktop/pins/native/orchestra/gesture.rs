@@ -277,7 +277,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 .upgrade()
                 .is_none_or(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
         });
-        if cancelled || live.click_through || !stamp.valid(&self.menu_keys, self.now) {
+        let valid = stamp.valid_for(pin, key, &self.menu_keys, self.now);
+        if cancelled || live.click_through || !valid {
             trace.mark(Step::Suppressed);
             return;
         }

@@ -139,16 +139,20 @@ pub(super) fn request_close(app: &AppHandle, pin: &str, trace: pin_shell::trace:
 
 fn commit_close(app: &AppHandle, pin: &str, trace: pin_shell::trace::Trace, key: Option<KeyClose>) {
     use crate::desktop::pin_state::CloseOutcome;
+    use pin_shell::trace::Step;
 
+    trace.mark(Step::CloseCommit);
     let outcome = crate::library::workspace_session(app).with_visibility(|_| {
+        trace.mark(Step::CloseVisible);
         let mut store = lock(&state(app).store);
         let mut history = lock(&state(app).history);
         let mut pins = lock(&state(app).pins);
         if let Some(key) = key {
             let gate = lock(&state(app).menu).keys.clone();
+            trace.mark(Step::CloseLocked);
             let now = Instant::now();
             if !pins.get(pin).is_some_and(|r| key.valid(r, &gate, now)) {
-                trace.mark(pin_shell::trace::Step::CloseStale);
+                trace.mark(Step::CloseStale);
                 return CloseOutcome::Missing;
             }
         }
@@ -241,6 +245,9 @@ mod tests {
         assert!(key.valid(&record, &gate, now));
         let late = now + std::time::Duration::from_secs(1);
         assert!(!key.valid(&record, &gate, late));
+        record.cancel_open.store(true, Ordering::Release);
+        assert!(!key.valid(&record, &gate, now));
+        record.cancel_open.store(false, Ordering::Release);
         record.click_through = true;
         assert!(!key.valid(&record, &gate, now));
         record.click_through = false;

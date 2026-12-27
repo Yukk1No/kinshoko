@@ -800,7 +800,11 @@ fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool, time: KeyTi
         }
         (gate.repeating(key), gate.captured(key))
     });
-    if time.late.is_some() || (repeat && !captured) {
+    if time.late.is_some() {
+        Trace::late();
+        return GATE.with_borrow_mut(|gate| gate.unavailable(key));
+    }
+    if repeat && !captured {
         return GATE.with_borrow_mut(|gate| gate.unavailable(key));
     }
     let generation = Trace::generation();
@@ -812,6 +816,7 @@ fn decide_key(shared: &Shared, key: Key, down: bool, injected: bool, time: KeyTi
         }
         snapshot.clone()
     }) else {
+        Trace::table_busy(generation);
         return GATE.with_borrow_mut(|gate| gate.unavailable(key));
     };
     let table = &snapshot.table;
