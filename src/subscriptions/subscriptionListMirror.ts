@@ -6,7 +6,7 @@ import { LOCAL_SUBSCRIPTIONS_KEY as KEY, localSubscriptionsMirror } from "../sta
 
 /** 订阅名单镜像。`enabled` 为 false 时不订阅后端事件，也不发读取。 */
 export function useLocalSubscriptions(enabled = true) {
-  return useBackendMirror(localSubscriptionsMirror, KEY, enabled);
+  return useBackendMirror(listMirror, KEY, enabled);
 }
 
 export function invalidateLocalSubscriptions() {
@@ -46,22 +46,41 @@ function sameList(current: Subscription[], next: Subscription[]) {
   );
 }
 
-// 不保存或重放补丁。把同一轮回执需要的整表读取合并到最后一次提交之后。
+// 并发读取可能共享同一份旧结果。等在途读结束再补读，只记需求，不保留补丁。
 let rereadQueued = false;
+
+function flushReread() {
+  if (!rereadQueued || localSubscriptionsMirror.snapshot(KEY).refreshing) return;
+  rereadQueued = false;
+  invalidateLocalSubscriptions();
+}
+
 function queueReread() {
   if (rereadQueued) return;
   rereadQueued = true;
-  queueMicrotask(() => {
-    if (!rereadQueued) return;
-    rereadQueued = false;
-    invalidateLocalSubscriptions();
-  });
+  queueMicrotask(flushReread);
 }
 
+// 借现有订阅观察读取结束，不另挂监听延长镜像寿命。
+const listMirror: typeof localSubscriptionsMirror = {
+  ...localSubscriptionsMirror,
+  subscribe(key, listener) {
+    const stop = localSubscriptionsMirror.subscribe(key, () => {
+      flushReread();
+      listener();
+    });
+    return () => {
+      stop();
+      const { value, refreshing, error } = localSubscriptionsMirror.snapshot(key);
+      if (value === null && !refreshing && error === null) rereadQueued = false;
+    };
+  },
+};
+
 function applyDelta(baseline: Subscription[] | null, update: (current: Subscription[]) => Subscription[]) {
-  const { value, refreshing } = localSubscriptionsMirror.snapshot(KEY);
+  const { value, refreshing, error } = localSubscriptionsMirror.snapshot(KEY);
   if (value === null) {
-    queueReread();
+    if (refreshing || error !== null) queueReread();
     return;
   }
   const next = update(value);

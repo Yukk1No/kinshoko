@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import type { Subscription } from "../bindings/Subscription";
-import * as ipc from "../ipc/subscriptions";
 import { applyLocalLibraryWrites } from "../pixiv/libraryWrites";
 import { pushStateChanged } from "../test/stateChanged";
 import { fakeBackend } from "../test/backend";
@@ -28,21 +27,20 @@ describe("本机订阅名单镜像", () => {
   ])("$action A 立即可见，补读带回 B 的变化，旧读最后返回也不回滚", async ({ before, after, apply }) => {
     const old = Promise.withResolvers<Subscription[]>();
     const retry = Promise.withResolvers<Subscription[]>();
-    fakeBackend.typed({ subscriptions: [b, ...before] });
+    const backend = fakeBackend.typed({ subscriptions: [b, ...before] });
     const view = renderHook(() => useLocalSubscriptions());
     await vi.waitFor(() => expect(view.result.current.value).toEqual([b, ...before]));
-    // fakeBackend 合并并发名单请求，这里要让两次 IPC 独立返回。
-    const reads = vi.spyOn(ipc, "subscriptions").mockReturnValueOnce(old.promise).mockReturnValueOnce(retry.promise);
+    backend.on("subscriptions", () => old.promise);
     await act(() => pushStateChanged(["subscription"]));
-    expect(reads).toHaveBeenCalledTimes(1);
+    expect(backend.calls("subscriptions")).toHaveLength(2);
+    backend.on("subscriptions", () => retry.promise);
     await act(async () => apply());
-    expect(reads).toHaveBeenCalledTimes(2);
     expect(view.result.current.value).toEqual([b, ...after]);
+    await act(async () => old.resolve([fresh, ...before]));
+    expect(view.result.current.value).toEqual([b, ...after]);
+    expect(backend.calls("subscriptions")).toHaveLength(3);
     await act(async () => retry.resolve([fresh, ...after]));
     expect(view.result.current.value).toEqual([fresh, ...after]);
-    await act(async () => old.resolve([fresh, ...before]));
-    expect(view.result.current.value).toEqual([fresh, ...after]);
-    reads.mockRestore();
     view.unmount();
   });
 
@@ -72,16 +70,31 @@ describe("本机订阅名单镜像", () => {
     const view = renderHook(() => useLocalSubscriptions());
     await vi.waitFor(() => expect(view.result.current.value).toEqual([b]));
     backend.on("subscriptions", () => old.promise);
-    act(invalidateLocalSubscriptions);
+    await act(async () => invalidateLocalSubscriptions());
     backend.on("subscriptions", () => [fresh, saved]);
-    await act(async () => {
-      acceptAddedLocalSubscriptions([a]);
-      acceptSavedLocalSubscriptions([saved]);
-    });
+    await act(async () => acceptAddedLocalSubscriptions([a]));
+    await act(async () => acceptSavedLocalSubscriptions([saved]));
     await act(async () => old.resolve([fresh]));
     expect(view.result.current.value).toEqual([fresh, saved]);
     expect(backend.calls("subscriptions")).toHaveLength(3);
     view.unmount();
+  });
+
+  it("卸载时丢弃未发出的补读，重挂只读一次", async () => {
+    const old = Promise.withResolvers<Subscription[]>();
+    const backend = fakeBackend.typed({ subscriptions: [a] });
+    const view = renderHook(() => useLocalSubscriptions());
+    await vi.waitFor(() => expect(view.result.current.value).toEqual([a]));
+    backend.on("subscriptions", () => old.promise);
+    await act(async () => invalidateLocalSubscriptions());
+    await act(async () => acceptRemovedLocalSubscriptions([a.id]));
+    view.unmount();
+    await act(async () => old.resolve([a]));
+    backend.on("subscriptions", () => [fresh]);
+    const next = renderHook(() => useLocalSubscriptions());
+    await vi.waitFor(() => expect(next.result.current.value).toEqual([fresh]));
+    expect(backend.calls("subscriptions")).toHaveLength(3);
+    next.unmount();
   });
 
   it("改库发出后基准已换，晚到回执交给重读裁决", async () => {
