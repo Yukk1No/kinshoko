@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useMemo, useState, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useState, type ReactNode } from "react";
+import type { InspectorSlotSink } from "../wall/kit/inspectorSlot";
 import type { CompassSelection } from "./compass/types";
 
 /**
@@ -7,23 +8,26 @@ import type { CompassSelection } from "./compass/types";
  */
 type SelectionReport = CompassSelection | null;
 
-type SelectionContextValue = {
-  selection: SelectionReport;
-  report: (owner: object, selection: SelectionReport) => void;
-};
-
-const SelectionContext = createContext<SelectionContextValue | null>(null);
+const ReportContext = createContext<InspectorSlotSink<SelectionReport> | null>(null);
+const SelectionContext = createContext<SelectionReport>(null);
 
 export function PixivSelectionProvider({ children }: { children: ReactNode }) {
   const [current, setCurrent] = useState<{ owner: object; selection: CompassSelection } | null>(null);
   const report = useCallback((owner: object, selection: SelectionReport) => {
     setCurrent((prev) => (selection ? { owner, selection } : prev?.owner === owner ? null : prev));
   }, []);
-  const value = useMemo(() => ({ selection: current?.selection ?? null, report }), [current, report]);
-  return <SelectionContext value={value}>{children}</SelectionContext>;
+  return (
+    <ReportContext value={report}>
+      <SelectionContext value={current?.selection ?? null}>{children}</SelectionContext>
+    </ReportContext>
+  );
 }
 
-/** 没有 Provider（组件单测）时为空：墙与名录照常工作，只是不把多选交给罗盘 Dock。 */
-export function usePixivSelectionContext(): SelectionContextValue | null {
+/** 墙和名录只写，不随罗盘的选择变化重绘。单独挂载时无需 Provider。 */
+export function usePixivSelectionReport() {
+  return useContext(ReportContext);
+}
+
+export function usePixivSelection() {
   return useContext(SelectionContext);
 }

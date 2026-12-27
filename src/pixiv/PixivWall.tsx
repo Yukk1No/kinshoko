@@ -18,7 +18,7 @@ import { menuTarget, WorkMenu } from "./PixivWallParts";
 import type { CollectedPages, CollectManyOptions, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { usePixivSeal } from "./usePixivSeal";
-import { usePixivSelectionContext } from "./selectionReporting";
+import { usePixivSelectionReport } from "./selectionReporting";
 import { usePixivTray } from "./usePixivTray";
 import { usePixivViewing, type ViewedPage } from "./usePixivViewing";
 import { type BatchMode, pageCollected } from "./workState";
@@ -153,7 +153,7 @@ export function PixivWall({
   const locate = useMemo(() => wallTiles(() => frame.current), []);
 
   // 罗盘 Dock 的多选（#959）：作品选了两件及以上才接管；托盘里的页即使只选一页，也把按页收图交给它。
-  const selectionContext = usePixivSelectionContext();
+  const reportSelection = usePixivSelectionReport();
   const compass = useMemo<CompassSelection | null>(() => {
     if (!active) return null;
     const clear = () => setSelected(new Set());
@@ -186,7 +186,7 @@ export function PixivWall({
     }
     return null;
   }, [active, selection, collected, batching, collectDisabled, batchDisabled, busy, onCollect, onCollectMany]);
-  useInspectorSlot(selectionContext?.report, owner, compass, null);
+  useInspectorSlot(reportSelection, owner, compass, null);
 
   // 详情面板显示画师眼下看着的那面墙的选择。在绘制之前报：换了安全模式时面板不会先画一帧已经藏起的作品。
   const details = useMemo<InspectorReport | null>(

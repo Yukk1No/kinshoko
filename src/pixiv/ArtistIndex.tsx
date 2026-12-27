@@ -15,7 +15,9 @@ import { CreateLibraryDialog } from "../library/CreateLibrary";
 import { sharedLibrary } from "./LibraryMenu";
 import { useSubscriptionsContext } from "./useSubscriptions";
 import { pixivArtistKey } from "../subscriptions/pixivArtistId";
-import { usePixivSelectionContext } from "./selectionReporting";
+import { useInspectorSlot, useSlotOwner } from "../wall/kit/inspectorSlot";
+import type { CompassSelection } from "./compass/types";
+import { usePixivSelectionReport } from "./selectionReporting";
 import type { ArtistDirectoryControl } from "./useArtistDirectoryControl";
 import type { ArtistDirectoryView } from "./useArtistDirectoryView";
 import { ArtistDirectoryCard } from "./ArtistDirectoryCard";
@@ -31,17 +33,20 @@ const SELECT_ALL_KEYS = ["wall.selectAll"] as const;
 function useVirtualDirectory(ids: readonly string[], mode: "grid" | "list", density: number) {
   const [element, setElement] = useState<HTMLUListElement | null>(null);
   const ref = useCallback((node: HTMLUListElement | null) => setElement(node), []);
-  const [box, setBox] = useState({ width: 0, height: 0, top: 0, scrollTop: 0 });
+  const [box, setBox] = useState({ width: 0, height: 0, top: 0 });
+  const scrollTop = useRef(0);
+  const [range, setRange] = useState({ first: 0, last: OVERSCAN });
+  const currentRange = useRef(range);
   useLayoutEffect(() => {
     if (!element) return;
     const measure = () => {
       const style = getComputedStyle(element);
-      setBox((prev) => ({
-        ...prev,
-        width: element.clientWidth,
-        height: element.clientHeight,
-        top: Number.parseFloat(style.paddingTop) || 0,
-      }));
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      const top = Number.parseFloat(style.paddingTop) || 0;
+      setBox((prev) =>
+        prev.width === width && prev.height === height && prev.top === top ? prev : { width, height, top },
+      );
     };
     measure();
     const observer = new ResizeObserver(measure);
@@ -64,13 +69,26 @@ function useVirtualDirectory(ids: readonly string[], mode: "grid" | "list", dens
   // 同一排可能有好几位。只有实际滚动才改记排头，换排法写回的 scroll 事件不能覆盖原来的 ID。
   const anchor = useRef<{ id: string; index: number } | null>(null);
   const layout = useRef({ columns, rowHeight });
+  // 逐像素记录实际位置，只有窗口上沿或下沿换行才重建卡片。
+  const updateWindow = useCallback(
+    (offset: number) => {
+      scrollTop.current = offset;
+      const visibleTop = Math.max(0, offset - box.top);
+      const first = Math.max(0, Math.floor(visibleTop / rowHeight) - OVERSCAN);
+      const last = Math.min(rows - 1, Math.ceil((visibleTop + box.height) / rowHeight) + OVERSCAN);
+      if (currentRange.current.first === first && currentRange.current.last === last) return;
+      currentRange.current = { first, last };
+      setRange(currentRange.current);
+    },
+    [box, rowHeight, rows],
+  );
   const onScroll = () => {
-    if (!element || element.scrollTop === box.scrollTop) return;
-    const scrollTop = element.scrollTop;
+    if (!element || element.scrollTop === scrollTop.current) return;
+    const offset = element.scrollTop;
     // 还露着一点的那行也算，容许浏览器把位置舍入到最近的像素。
-    const index = Math.floor((scrollTop + 1) / rowHeight) * columns;
+    const index = Math.floor((offset + 1) / rowHeight) * columns;
     anchor.current = ids[index] ? { id: ids[index], index } : null;
-    setBox((prev) => ({ ...prev, scrollTop }));
+    updateWindow(offset);
   };
   useLayoutEffect(() => {
     const before = layout.current;
@@ -78,22 +96,20 @@ function useVirtualDirectory(ids: readonly string[], mode: "grid" | "list", dens
     const saved = anchor.current;
     if (!element || !ids.length) {
       anchor.current = null;
-      setBox((prev) => (prev.scrollTop ? { ...prev, scrollTop: 0 } : prev));
+      updateWindow(0);
       return;
     }
-    if (!saved) return;
-    const found = ids[saved.index] === saved.id ? saved.index : ids.indexOf(saved.id);
-    // 原画师已移除时接着看原位的下一位，末尾则退一位。
-    const index = found >= 0 ? found : Math.min(saved.index, ids.length - 1);
-    anchor.current = { id: ids[index], index };
-    if (found === saved.index && before.columns === columns && before.rowHeight === rowHeight) return;
-    element.scrollTop = Math.floor(index / columns) * rowHeight;
-    const scrollTop = element.scrollTop;
-    setBox((prev) => (prev.scrollTop === scrollTop ? prev : { ...prev, scrollTop }));
-  }, [element, ids, columns, rowHeight]);
-  const visibleTop = Math.max(0, box.scrollTop - box.top);
-  const first = Math.max(0, Math.floor(visibleTop / rowHeight) - OVERSCAN);
-  const last = Math.min(rows - 1, Math.ceil((visibleTop + box.height) / rowHeight) + OVERSCAN);
+    if (saved) {
+      const found = ids[saved.index] === saved.id ? saved.index : ids.indexOf(saved.id);
+      // 原画师已移除时接着看原位的下一位，末尾则退一位。
+      const index = found >= 0 ? found : Math.min(saved.index, ids.length - 1);
+      anchor.current = { id: ids[index], index };
+      if (found !== saved.index || before.columns !== columns || before.rowHeight !== rowHeight) {
+        element.scrollTop = Math.floor(index / columns) * rowHeight;
+      }
+    }
+    updateWindow(element.scrollTop);
+  }, [element, ids, columns, rowHeight, updateWindow]);
   return {
     ref,
     element,
@@ -106,8 +122,7 @@ function useVirtualDirectory(ids: readonly string[], mode: "grid" | "list", dens
     rowHeight,
     cardHeight,
     rows,
-    first,
-    last,
+    ...range,
     totalHeight: rows > 0 ? rows * rowHeight - (mode === "grid" ? GRID_GAP : LIST_GAP) : 0,
     scrollToRow(row: number) {
       if (!element) return;
@@ -142,8 +157,8 @@ export function ArtistIndex({
     model: emptySelectionModel,
     selected: new Set(),
   });
-  const owner = useRef<object>({});
-  const reportSelection = usePixivSelectionContext()?.report;
+  const owner = useSlotOwner();
+  const reportSelection = usePixivSelectionReport();
   const subs = useSubscriptionsContext();
   const [creatingLibrary, setCreatingLibrary] = useState<null | "subscribe" | "library">(null);
   /** 换到别处、只是还留着没退场时不接快捷键。 */
@@ -164,23 +179,19 @@ export function ArtistIndex({
     // 名录去过就一直挂着：换到别处时照旧放下选中的画师。
     if (!active || !view.selecting) {
       setSelection({ model: emptySelectionModel, selected: new Set() });
-      reportSelection?.(owner.current, null);
     }
-  }, [active, view.selecting, reportSelection]);
+  }, [active, view.selecting]);
 
   const selectedRows = useMemo(
     () => rows.filter((row) => selection.selected.has(row.userId)),
     [rows, selection.selected],
   );
 
-  useEffect(() => {
-    if (!active || !view.selecting || selection.selected.size === 0) {
-      reportSelection?.(owner.current, null);
-      return;
-    }
+  const compass = useMemo<CompassSelection | null>(() => {
+    if (!active || !view.selecting || !selectedRows.length || subs?.failed) return null;
     const subscribedRows = selectedRows.filter((row) => row.subscription);
     const subscriptions = subscribedRows.map((row) => row.subscription!);
-    reportSelection?.(owner.current, {
+    return {
       kind: "artists",
       count: selectedRows.length,
       busy: control.busy || !control.ready || !!subs?.pending("library"),
@@ -194,15 +205,9 @@ export function ArtistIndex({
       onCreateLibrary: () => setCreatingLibrary("library"),
       onUnsubscribe: () => void control.unsubscribeMany(subscribedRows),
       onClear: () => view.setSelecting(false),
-    });
-  }, [active, view, selection.selected.size, selectedRows, control, reportSelection, subs]);
-
-  useEffect(
-    () => () => {
-      reportSelection?.(owner.current, null);
-    },
-    [reportSelection],
-  );
+    };
+  }, [active, view.selecting, view.setSelecting, selectedRows, control, subs]);
+  useInspectorSlot(reportSelection, owner, compass, null);
 
   useLayoutEffect(() => {
     if (!active) {

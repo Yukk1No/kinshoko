@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import * as compass from "./compass/CompassDock";
 import { pickOption } from "../test/picker";
 import type { MoveReport } from "../bindings/MoveReport";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
@@ -239,4 +240,29 @@ describe("统一画师目录的批量撤销", () => {
       changes: [{ id: "s-2", libraryId: "L", toLibraryId: "P" }],
     });
   });
+});
+
+it("筛掉全部已选时交还罗盘，恢复部分匹配只订阅看得到的画师", async () => {
+  setExtraDirectoryArtists([followedRow("88", "白塔"), followedRow("99", "青柳")]);
+  const dock = vi.spyOn(compass, "CompassDock");
+  try {
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    fireEvent.keyDown(cards, { key: "a", ctrlKey: true });
+    await screen.findByRole("toolbar", { name: "已选 3 位" });
+    const search = screen.getByRole("searchbox", { name: "按名字筛选画师" });
+    fireEvent.change(search, { target: { value: "无匹配" } });
+    expect(dock.mock.calls.at(-1)?.[0].selection).toBeNull();
+    fireEvent.change(search, { target: { value: "白塔" } });
+    const toolbar = await screen.findByRole("toolbar", { name: "已选 1 位" });
+    await pickOption(within(toolbar).getByRole("button", { name: "订阅到图库" }), "pixiv");
+    await waitFor(() =>
+      expect(fake.calls("artist_subscriptions_set")[0]?.args).toMatchObject({
+        desired: [{ userId: "88" }],
+      }),
+    );
+  } finally {
+    dock.mockRestore();
+  }
 });
