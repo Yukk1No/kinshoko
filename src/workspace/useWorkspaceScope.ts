@@ -1,5 +1,7 @@
 import { useCallback, useState } from "react";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
+import { useBackendMirror } from "../ipc/useBackendMirror";
+import { SAFE_MODE_KEY, safeModeMirror } from "../state/settings";
 import { useWorkspaceDirectories } from "../library/workspaceDirectoriesMirror";
 import { folderPath } from "../library/WorkspacePaneRows";
 
@@ -42,9 +44,13 @@ export function useWorkspaceScope(safe: boolean, searching: boolean) {
   const [saved] = useState(readScope);
   // null 只表示首次核验中。任何新导航都会结束等待，晚到的目录不再接管范围。
   const [scope, setScopeState] = useState<WorkspaceScope | null>(saved ? null : all);
-  const restore = scope === null && saved?.safe === safe && !searching;
+  // 主窗口在设置首读前暂按开启处理，不能用这个临时值判定视角已变。
+  const setting = useBackendMirror(safeModeMirror, SAFE_MODE_KEY, scope === null);
+  const waitingForLens = !searching && setting.value === null && setting.error === null;
+  const restore =
+    scope === null && !searching && setting.error === null && setting.value?.on === safe && saved?.safe === safe;
   const dirs = useWorkspaceDirectories(safe, restore);
-  if (scope === null) {
+  if (scope === null && !waitingForLens) {
     if (!restore || dirs.error !== null) setScopeState(all);
     else if (dirs.value && !dirs.refreshing) {
       const { libraryId, folderId } = saved;

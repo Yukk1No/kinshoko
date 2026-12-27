@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
 import { fakeBackend } from "../test/backend";
+import { useSafeModeSetting } from "../shell/useShellSettings";
 import { wallAnchorKey } from "../wall/wallShared";
 import { useWorkspaceView } from "./useWorkspaceView";
 import { withSubfolders } from "./useWorkspaceScope";
@@ -47,7 +48,7 @@ function selectBeforeExit() {
 
 it("只在核实图库和嵌套文件夹后恢复原锚点范围，临时跳转与回收站不覆盖记忆", async () => {
   const read = Promise.withResolvers<WorkspaceDirectories>();
-  const api = fakeBackend.typed({ workspace_directories: () => read.promise });
+  const api = fakeBackend.typed({ safe_mode: false, workspace_directories: () => read.promise });
   const first = renderHook(() => useWorkspaceView(false));
   act(() => first.result.current.selectWorkspaceScope(folder));
   const key = wallAnchorKey(first.result.current.workspaceScope);
@@ -85,6 +86,7 @@ it.each(["离线", "文件夹已删", "同名异库", "安全模式改变", "读
   if (reason === "文件夹已删") provider.sidebar!.folders = [];
   if (reason === "同名异库") provider.registration = { ...registration, library: { ...registration.library, id: "B" } };
   fakeBackend.typed({
+    safe_mode: reason === "安全模式改变",
     workspace_directories: () => (reason === "读取失败" ? Promise.reject({ code: "lensChanged" }) : dirs),
   });
   selectBeforeExit();
@@ -95,10 +97,22 @@ it.each(["离线", "文件夹已删", "同名异库", "安全模式改变", "读
 
 it("启动目录晚到时不覆盖新选择", async () => {
   const read = Promise.withResolvers<WorkspaceDirectories>();
-  fakeBackend.typed({ workspace_directories: () => read.promise });
+  const api = fakeBackend.typed({ safe_mode: false, workspace_directories: () => read.promise });
   selectBeforeExit();
   const next = renderHook(() => useWorkspaceView(false));
+  await waitFor(() => expect(api.calls("workspace_directories")).toHaveLength(1));
   act(() => next.result.current.selectWorkspaceScope(library));
   await act(async () => read.resolve(directories()));
   expect(next.result.current.workspaceScope).toEqual(library);
+});
+
+it("安全模式首读晚于工作区挂载时，不把临时开启的视角当成最终设置", async () => {
+  const lens = Promise.withResolvers<boolean>();
+  fakeBackend.typed({ safe_mode: () => lens.promise, workspace_directories: directories() });
+  selectBeforeExit();
+  const next = renderHook(() => useWorkspaceView(useSafeModeSetting().value?.on ?? true));
+  expect(next.result.current.restoringScope).toBe(true);
+  expect(next.result.current.workspaceScope).toEqual({ kind: "all" });
+  await act(async () => lens.resolve(false));
+  await waitFor(() => expect(next.result.current.workspaceScope).toEqual(withSubfolders(folder)));
 });
