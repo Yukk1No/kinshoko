@@ -338,6 +338,46 @@ function fakeTopicBus() {
 }
 
 describe("createBackendMirror 的 topics", () => {
+  it.each([0, 1000])("系统时间回拨半小时，主题仍按 %i ms 的单调时钟间隔重读", async (topicThrottleMs) => {
+    vi.useFakeTimers();
+    try {
+      const topics = fakeTopicBus();
+      const read = vi.fn((key: string) => Promise.resolve(key));
+      const mirror = createBackendMirror({ read, topics: ["workspace"], topicBus: topics.bus, topicThrottleMs });
+      const stop = mirror.subscribe("a", () => {});
+      await vi.advanceTimersByTimeAsync(400);
+      vi.setSystemTime(Date.now() - 30 * 60 * 1000);
+      topics.publish("workspace");
+      if (topicThrottleMs) {
+        await vi.advanceTimersByTimeAsync(599);
+        expect(read).toHaveBeenCalledTimes(1);
+        await vi.advanceTimersByTimeAsync(1);
+      }
+      expect(read).toHaveBeenCalledTimes(2);
+      stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("计时读数异常倒退时也最多等待一个节流间隔", async () => {
+    vi.useFakeTimers();
+    const now = vi.spyOn(performance, "now").mockReturnValueOnce(5000).mockReturnValue(0);
+    try {
+      const topics = fakeTopicBus();
+      const read = vi.fn((key: string) => Promise.resolve(key));
+      const mirror = createBackendMirror({ read, topics: ["workspace"], topicBus: topics.bus, topicThrottleMs: 1000 });
+      const stop = mirror.subscribe("a", () => {});
+      topics.publish("workspace");
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(read).toHaveBeenCalledTimes(2);
+      stop();
+    } finally {
+      now.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it("coalesces topic bursts and cancels the pending read when the last subscriber leaves", async () => {
     vi.useFakeTimers();
     try {
@@ -419,6 +459,31 @@ describe("createBackendMirror 的 topics", () => {
     const plain = createBackendMirror({ read: (key: string) => Promise.resolve(key), topicBus: topics.bus });
     const stop = plain.subscribe("a", () => {});
     expect(topics.size()).toBe(0);
+    stop();
+  });
+
+  it("漏掉的主题可能改变可见范围，补读失败不能留旧值", async () => {
+    let missed: (() => void) | undefined;
+    const read = vi.fn((key: string) => Promise.resolve(key));
+    const mirror = createBackendMirror({
+      read,
+      topics: ["safe-mode"],
+      clearOnTopics: ["safe-mode"],
+      topicBus: {
+        subscribe: (_listener, onMissed) => {
+          missed = onMissed;
+          return () => {};
+        },
+      },
+    });
+    const stop = mirror.subscribe("a", () => {});
+    await flush();
+    expect(mirror.snapshot("a").value).toBe("a");
+    read.mockRejectedValueOnce("offline");
+    missed?.();
+    expect(mirror.snapshot("a").value).toBeNull();
+    await flush();
+    expect(mirror.snapshot("a")).toMatchObject({ value: null, error: "offline" });
     stop();
   });
 

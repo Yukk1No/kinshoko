@@ -29,6 +29,7 @@ import { workspaceStatusKey, workspaceStatusMirror } from "./state/library";
 import { useOpenInKinshoko } from "./desktop/openInKinshoko";
 import { useCaptureRequest } from "./shell/useCaptureRequest";
 import { useReferenceNavigation } from "./shell/useReferenceNavigation";
+import { DeskViewGeneration, useDeskViewGeneration } from "./desktop/desktopMirrors";
 import { useDeskGroupStarted } from "./desktop/useDeskGroupStarted";
 import { CreateLibraryDialog } from "./library/CreateLibrary";
 import { LegacyNameMigrationNotice, LegacyNameWizard } from "./library/LegacyNameMigrationPanel";
@@ -166,6 +167,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
   }, []);
   const { uiScalePercent, uiScaleWriting, acceptUiScale, chooseUiScale } = useUiScaleChoice(toast);
   const { safe, lensSafe, acceptSafe, toggleSafe, safeToggles } = useSafeMode();
+  const deskGeneration = useDeskViewGeneration(safe === lensSafe ? lensSafe : null, safeToggles);
   /** 订阅页“在图库里查看”（#956）解析好的参考图：切回图片页，在查看器里直接打开，不再读一次。 */
   const [cardRequest, setCardRequest] = useState<{ card: WorkspaceCard; stamp: number } | null>(null);
   const openCollected = useOpenCollected({
@@ -471,7 +473,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
         onOpenSettings={() => openSettings("subscriptions")}
       >
         <LibraryMaintenance ready={splashGone && opened} onChanged={changed}>
-          {shell}
+          <DeskViewGeneration value={deskGeneration}>{shell}</DeskViewGeneration>
         </LibraryMaintenance>
       </ArtistJump>
     </TaggingFeedbackProvider>

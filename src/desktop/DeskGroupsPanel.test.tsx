@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { DeskLists } from "../bindings/DeskLists";
 import { pushStateChanged } from "../test/stateChanged";
@@ -31,7 +31,11 @@ import {
 } from "./DeskGroupsPanel.fixtures";
 
 // 参考组侧栏：点页标题换组的名单与封面、按天分开（#592、#588、#595），以及读取与订阅（#716）。
-vi.mock("../ipc", async () => (await import("./DeskGroupsPanel.fixtures")).ipcModule);
+vi.mock("../ipc", async () => ({
+  ...(await import("./DeskGroupsPanel.fixtures")).ipcModule,
+  safeMode: (await import("../ipc/tagsAndSearch")).safeMode,
+  onSafeModeSetting: (await import("../ipc/tagsAndSearch")).onSafeModeSetting,
+}));
 setupPanel();
 
 const hands = group("g2", "手部");
@@ -116,6 +120,96 @@ describe("参考组侧栏：换组", () => {
     expect(row(box, "g2").querySelector("img")).toBeNull();
     expect(row(box, "g2").querySelector(".k-seal-lock")).not.toBeNull();
     expect(pane().querySelector('[data-member="m1"] img')).toBeNull();
+  });
+
+  it("快速关闭再开启，开关和旧确认都是开，也要等这一轮确认", async () => {
+    const { useDeskViewGeneration } = await import("./desktopMirrors");
+    const { acceptSafeMode } = await import("../state/settings");
+    const { result, rerender } = renderHook(({ lens, toggles }) => useDeskViewGeneration(lens, toggles), {
+      initialProps: { lens: true as boolean | null, toggles: 0 },
+    });
+    expect(result.current).toBeNull();
+    await flush();
+    expect(result.current).toBe(0);
+    rerender({ lens: null, toggles: 1 });
+    expect(result.current).toBeNull();
+    rerender({ lens: true, toggles: 2 });
+    expect(result.current).toBeNull();
+    act(() => acceptSafeMode(true, true));
+    expect(result.current).toBe(1);
+  });
+
+  it("收紧视角的同一帧清空两处，确认前不读图，同值新代次也不能复用旧结果", async () => {
+    const { ReferenceGroups } = await import("./DeskGroupsPanel");
+    const { DeskViewGeneration } = await import("./desktopMirrors");
+    const { SaveDestinationProvider } = await import("../library/SaveDestination");
+    const panel = (generation: number | null) => (
+      <DeskViewGeneration value={generation}>
+        <SaveDestinationProvider safe>
+          <ReferenceGroups collapse={null} />
+        </SaveDestinationProvider>
+      </DeskViewGeneration>
+    );
+    ipc.lists.mockResolvedValue(lists({ recent: [hair, hands] }));
+    ipc.group.mockImplementation((id) => Promise.resolve(view(id)));
+    const { rerender } = render(panel(0));
+    await flush();
+    const box = await openSwitcher();
+    const count = () =>
+      pane().querySelectorAll("[data-member] img").length + box.querySelectorAll(".desk-cover img").length;
+    expect(count()).toBe(4);
+    expect(ipc.group).toHaveBeenCalledTimes(2);
+    rerender(panel(null));
+    expect(count()).toBe(0);
+    await act(() => pushStateChanged(["reference-groups"]));
+    expect(ipc.group).toHaveBeenCalledTimes(2);
+    const late = Promise.withResolvers<void>();
+    ipc.group.mockImplementation((id) => late.promise.then(() => view(id)));
+    rerender(panel(1));
+    expect(ipc.group).toHaveBeenCalledTimes(4);
+    expect(count()).toBe(0);
+    ipc.group.mockRejectedValue({ code: "groupIo" });
+    rerender(panel(2));
+    await flush();
+    expect(ipc.group).toHaveBeenCalledTimes(6);
+    await act(async () => late.resolve());
+    expect(count()).toBe(0);
+    ipc.group.mockImplementation((id) => Promise.resolve(view(id)));
+    rerender(panel(3));
+    await flush();
+    expect(count()).toBe(4);
+    ipc.group.mockRejectedValue({ code: "groupIo" });
+    rerender(panel(4));
+    expect(count()).toBe(0);
+    await flush();
+    expect(count()).toBe(0);
+  });
+
+  it("安全模式主题到达就撤下成员和封面，重读失败、旧请求晚到都不复现", async () => {
+    desk.others = { g2: [member("a1")] };
+    await show(lists({ recent: [hair, hands] }));
+    const box = await openSwitcher();
+    const pictures = () => [
+      pane().querySelector('[data-member="m1"] img'),
+      row(box, "g1").querySelector("img"),
+      row(box, "g2").querySelector("img"),
+    ];
+    expect(pictures().every(Boolean)).toBe(true);
+    const old = Promise.withResolvers<void>();
+    ipc.group.mockImplementation((id) => old.promise.then(() => view(id)));
+    await act(() => pushStateChanged(["reference-groups"]));
+    const pending = Promise.withResolvers<ReturnType<typeof view>>();
+    ipc.group.mockReturnValue(pending.promise);
+    await act(() => pushStateChanged(["safe-mode"]));
+    expect(pictures()).toEqual([null, null, null]);
+    await act(async () => {
+      pending.reject({ code: "groupIo" });
+      old.resolve();
+    });
+    expect(pictures()).toEqual([null, null, null]);
+    ipc.group.mockImplementation((id) => Promise.resolve(view(id)));
+    await act(() => pushStateChanged(["library-safe-mode"]));
+    expect(pictures().every(Boolean)).toBe(true);
   });
 
   it("封面读不出来：几张一起失败、重读后还是失败都只提示一次；刚删掉的组不提示", async () => {

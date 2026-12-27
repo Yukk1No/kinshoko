@@ -33,7 +33,7 @@ import { DeskGroupPage } from "./DeskGroupPage";
 import { DeskGroupRename } from "./DeskGroupRename";
 import { DeskGroupSwitcher } from "./DeskGroupSwitcher";
 import { firstOf, useFocusAfter } from "./deskFocus";
-import { retryDeskGroupView, useDeskGroupView } from "./desktopMirrors";
+import { useDeskGroupView } from "./desktopMirrors";
 import { captureCount, entriesOf, isClosed, memberDays } from "./groupMembers";
 import { groupLabel, groupName } from "./groupLabel";
 import { HOME, TITLE, useDeskGroupActions } from "./useDeskGroupActions";
@@ -116,7 +116,7 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
   const group = all.find((g) => g.id === lists.onDesk) ?? null;
   // 桌面空了，换组的浮层随页标题消失；不清掉的话，下一组一开出来它会自己弹开。
   if (group === null && switching) setSwitching(false);
-  const members = useDeskGroupView(group?.id ?? "", group !== null && !group.problem);
+  const members = useDeskGroupView(group && !group.problem ? group.id : null);
   const view = members.value ?? undefined;
   const days = useMemo(() => (view ? memberDays(entriesOf(view)) : []), [view]);
   const byDay = group !== null && splitting === group.id && days.length > 1;
@@ -350,7 +350,7 @@ export function DeskGroupsPanel({ lists, collapse }: Host & { lists: DeskLists }
         view={view}
         viewError={members.error}
         libraryNames={libraryNames}
-        onRetry={() => retryDeskGroupView(group.id)}
+        onRetry={members.retry}
         // 点成员也带上参考组：复制出的参考组成员身份相同，只给成员身份会钉回桌面上另一组的那张。
         onShow={(entry) => void showMember(group.id, entry)}
         onRemove={(entry, region) => void removeMember(group.id, entry, region)}

@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event";
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { batchKey, collectedLedger } from "./collectedLedger";
@@ -66,4 +67,35 @@ it("只重读相交页，失败与未收分开，卸载也结束等待", async (
   });
   unmount();
   await waitFor(() => expect(done).toHaveBeenCalledTimes(2));
+});
+
+it("20 页墙合并 100 次自动收图，手动变更只重读相交页，结束时每页补读一次", async () => {
+  const { result } = renderHook(useCollectedPages);
+  const pages = Array.from({ length: 20 }, (_, i) => [work(String(i + 1))]);
+  act(() => {
+    result.current.track(pages);
+  });
+  await waitFor(() => expect(result.current.lookup.resolved.size).toBe(20));
+  const reads = () => db.fake.calls("subscription_collected");
+  const status = (checking: boolean, newCount: number) => emit("subscription-status", { checking, newCount });
+  await act(async () => {
+    await status(true, 0);
+    for (let n = 1; n <= 100; n++) await status(true, n);
+  });
+  expect(reads()).toHaveLength(20);
+  db.stored = [];
+  await act(async () => {
+    void result.current.refresh(["1"]);
+  });
+  expect(reads()).toHaveLength(21);
+  expect(reads().at(-1)?.args.works).toEqual([{ workId: "1", pageCount: 1 }]);
+  expect(result.current.collected.has("1")).toBe(false);
+  db.stored = [{ workId: "2", libraryId: "L", pages: [0] }];
+  await act(() => status(false, 100));
+  expect(reads()).toHaveLength(41);
+  expect(result.current.collected.has("2")).toBe(true);
+  await act(() => status(false, 100));
+  expect(reads()).toHaveLength(41);
+  await act(() => status(false, 101));
+  expect(reads()).toHaveLength(61);
 });

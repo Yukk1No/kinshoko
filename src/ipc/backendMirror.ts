@@ -49,6 +49,8 @@ type BackendMirrorOptions<Key extends string, Value> = {
    * （例如按资料库建键的镜像给“vocabulary:资料库 id”，别的资料库变化时不重读）。
    */
   topics?: readonly StateTopic[] | ((key: Key) => readonly StateTopic[]);
+  /** 这些主题会改变可见范围，命中时立即清空旧值再读，不能等节流或在失败时回退。 */
+  clearOnTopics?: readonly StateTopic[];
   /** 每个查询键的主题重读最小间隔。间隔内的事件合成一次重读。 */
   topicThrottleMs?: number;
   /** 测试用的主题总线接缝；产品代码不传，用全应用唯一的 `stateTopics`。 */
@@ -86,6 +88,7 @@ export function createBackendMirror<Key extends string, Value>(
   options: BackendMirrorOptions<Key, Value>,
 ): BackendMirror<Key, Value> {
   const entries = new Map<Key, Entry<Value>>();
+  const throttleMs = options.topicThrottleMs ?? 0;
   const wait = options.wait ?? defaultWait;
   type Attachment = { stop?: Unlisten; stopTopics?: Unlisten };
   let attachment: Attachment | null = null;
@@ -112,16 +115,16 @@ export function createBackendMirror<Key extends string, Value>(
     }
   }
 
-  function startRead(key: Key, entry: Entry<Value>) {
+  function startRead(key: Key, entry: Entry<Value>, clear = false) {
     if (entries.get(key) !== entry) return;
     clearTimeout(entry.topicTimer);
     entry.topicTimer = undefined;
-    entry.lastRead = Date.now();
+    if (throttleMs > 0) entry.lastRead = performance.now();
     const generation = ++entry.generation;
     entry.reads++;
     publish(key, entry, {
-      ...entry.snapshot,
-      loading: entry.snapshot.value === null,
+      ...(clear ? EMPTY : entry.snapshot),
+      loading: clear || entry.snapshot.value === null,
       refreshing: true,
     });
     void readOnce(key, entry, generation).then((result) => {
@@ -160,8 +163,12 @@ export function createBackendMirror<Key extends string, Value>(
       if (entry) startRead(key, entry);
       return;
     }
+    invalidateAll(false);
+  }
+
+  function invalidateAll(clear: boolean) {
     // 通知中可能退订又重挂，不能把本轮失效交给新建的条目。
-    for (const [name, entry] of [...entries]) startRead(name, entry);
+    for (const [name, entry] of [...entries]) startRead(name, entry, clear);
   }
 
   function acceptValue(key: Key, value: Value) {
@@ -182,8 +189,15 @@ export function createBackendMirror<Key extends string, Value>(
     const hit = (wanted: readonly StateTopic[]) => wanted.some((topic) => changed.includes(topic));
     for (const [key, entry] of [...entries]) {
       if (!hit(typeof topics === "function" ? topics(key) : topics)) continue;
-      const delay = (options.topicThrottleMs ?? 0) - (Date.now() - entry.lastRead);
-      if (delay <= 0) startRead(key, entry);
+      const clear = options.clearOnTopics !== undefined && hit(options.clearOnTopics);
+      if (clear || throttleMs <= 0) {
+        startRead(key, entry, clear);
+        continue;
+      }
+      // 休眠后系统时间可能回拨，节流只用单调时钟，至多再等一个间隔。
+      const elapsed = performance.now() - entry.lastRead;
+      const delay = Math.max(0, Math.min(throttleMs, throttleMs - elapsed));
+      if (delay === 0) startRead(key, entry);
       else entry.topicTimer ??= setTimeout(() => startRead(key, entry), delay);
     }
   }
@@ -196,9 +210,15 @@ export function createBackendMirror<Key extends string, Value>(
       if (isCurrent()) invalidate(key);
     };
     if (options.topics !== undefined) {
-      session.stopTopics = (options.topicBus ?? stateTopics).subscribe((changed) => {
-        if (isCurrent()) onTopics(changed);
-      }, invalidateCurrent);
+      session.stopTopics = (options.topicBus ?? stateTopics).subscribe(
+        (changed) => {
+          if (isCurrent()) onTopics(changed);
+        },
+        () => {
+          // 漏收期间的主题未知，有可见范围限制的镜像按最严情况补读。
+          if (isCurrent()) invalidateAll(Boolean(options.clearOnTopics?.length));
+        },
+      );
     }
     if (!options.listen) return;
     let started: Promise<Unlisten> | Unlisten;
