@@ -1,11 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import type { Channel } from "@tauri-apps/api/core";
 import type { ImportTaskSnapshot } from "../bindings/ImportTaskSnapshot";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { fakeBackend } from "../test/backend";
 import { chooseOption } from "../test/select";
+import { useImportReceipts } from "./useImportReceipts";
 import { ImportMenu } from "./ImportMenu";
 import { SaveDestinationProvider } from "./SaveDestination";
 
@@ -395,35 +396,79 @@ it("回执轮询碰上浏览结果变化时只重读，不在卡片上留下“�
 });
 
 describe("导入任务轮询", () => {
-  const poll = async (tasks: ImportTaskSnapshot[]) => {
+  beforeEach(() => {
     vi.useFakeTimers();
-    try {
-      let calls = 0;
-      fakeBackend.typed({
-        import_tasks: () => {
-          calls++;
-          return tasks;
-        },
-      });
-      render(menu());
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(10_000);
-      });
-      return calls;
-    } finally {
-      vi.useRealTimers();
-    }
-  };
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const tick = (ms: number) =>
+    act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+
+  it.each(["空列表", "错误"])("新任务的快照先到，旧读取迟到的%s不影响回执和下次轮询", async (late) => {
+    const old = Promise.withResolvers<ImportTaskSnapshot[]>();
+    const running = { ...receipt, report: null, progress: { done: 1, total: 4 } };
+    let calls = 0;
+    fakeBackend.typed({ import_tasks: () => (++calls === 1 ? old.promise : [running]) });
+    const { result } = renderHook(useImportReceipts);
+    await tick(0);
+    expect(calls).toBe(1);
+    act(() => result.current.started(receipt.taskId, { ...running, progress: { done: 0, total: 0 } }));
+    await tick(400);
+    expect(result.current.tasks).toEqual([running]);
+    await tick(100);
+    if (late === "空列表") old.resolve([]);
+    else old.reject({ code: "system", detail: "late" });
+    await tick(0);
+    expect.soft(result.current.tasks).toEqual([running]);
+    expect.soft(result.current.busy).toBe(true);
+    expect.soft(result.current.problem).toBeNull();
+    await tick(299);
+    expect(calls).toBe(2);
+    await tick(1);
+    expect(calls).toBe(3);
+  });
+
+  it("反复催读合并到首次催读后 400 ms，收尾期间保持这个间隔", async () => {
+    let calls = 0;
+    fakeBackend.typed({ import_tasks: () => (++calls === 1 ? [] : [{ ...receipt, finishing: true }]) });
+    const { result } = renderHook(useImportReceipts);
+    await tick(0);
+    act(() => result.current.started("first", null));
+    await tick(200);
+    act(() => result.current.started(receipt.taskId, null));
+    await tick(200);
+    expect(calls).toBe(2);
+    expect(result.current.running?.finalizing).toBe(true);
+    await tick(399);
+    expect(calls).toBe(2);
+    await tick(1);
+    expect(calls).toBe(3);
+  });
 
   it("有进行中的任务时每 400 ms 读一次进度", async () => {
     const running = { ...receipt, report: null, progress: { done: 1, total: 3 } };
-    expect(await poll([running])).toBeGreaterThanOrEqual(20);
+    const backend = fakeBackend.typed({ import_tasks: [running] });
+    render(menu());
+    await tick(10_000);
+    expect(backend.calls("import_tasks")).toHaveLength(26);
   });
 
   it.each([
     ["没有任务", [] as ImportTaskSnapshot[]],
     ["只有已结束的回执", [receipt]],
-  ])("%s时逐渐放慢，不再每 400 ms 读一次", async (_, tasks) => {
-    expect(await poll(tasks)).toBeLessThanOrEqual(8);
+  ])("%s时逐渐放慢，最长间隔 3200 ms", async (_, tasks) => {
+    const backend = fakeBackend.typed({ import_tasks: tasks });
+    render(menu());
+    let calls = 1;
+    for (const delay of [800, 1600, 3200, 3200]) {
+      await tick(delay - 1);
+      expect(backend.calls("import_tasks")).toHaveLength(calls);
+      await tick(1);
+      expect(backend.calls("import_tasks")).toHaveLength(++calls);
+    }
   });
 });
