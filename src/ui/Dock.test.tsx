@@ -161,6 +161,7 @@ it.each(["背景", "浅灰"])("焦点在%s时只处理未被占用的 Esc", asyn
   const overlay = render(<div role="menu" />);
   expect(fireEvent.keyDown(target, { key: "Escape" })).toBe(true);
   overlay.unmount();
+  render(<div role="dialog" className="k-toast" />);
   fireEvent.keyDown(target, { key: "Escape", isComposing: true });
   target.addEventListener("keydown", (e) => e.preventDefault(), { once: true });
   fireEvent.keyDown(target, { key: "Escape" });

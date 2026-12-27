@@ -2,12 +2,13 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { NameInput } from "./NameInput";
 
-it("Esc 只放弃这一层，输入法和已处理的 Esc 不取消重命名", () => {
+it("轻提示不挡重命名，Esc 只放弃这一层，输入法和已处理的 Esc 不取消重命名", () => {
   const done = vi.fn();
   const outer = vi.fn();
   render(
     <div role="dialog" onKeyDown={outer}>
       <NameInput label="名称" initial="原名" onDone={done} />
+      <div role="dialog" className="k-toast" />
     </div>,
   );
   const input = screen.getByRole("textbox");

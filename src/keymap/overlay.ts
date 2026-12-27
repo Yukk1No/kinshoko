@@ -14,5 +14,8 @@ export const noOverlayOpen = () => !overlayOpen();
 
 /** 菜单或对话框刚打开、焦点还没移走时，底下的控件要让出 Esc。包含控件的浮层不挡它。 */
 export function coveredByOverlay(control: Element): boolean {
-  return Array.from(control.ownerDocument.querySelectorAll(OVERLAY)).some((overlay) => !overlay.contains(control));
+  // Base UI 的轻提示也用 role="dialog"，它不接管底下控件的按键，错误提示还可能一直留在屏幕上。
+  return Array.from(control.ownerDocument.querySelectorAll(OVERLAY)).some(
+    (overlay) => !overlay.contains(control) && !overlay.closest('.k-toast, [hidden], [inert], [aria-hidden="true"]'),
+  );
 }
