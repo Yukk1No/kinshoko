@@ -132,7 +132,11 @@ async function markup(lang, state, [width, height]) {
   keep("values");
   await tryColor(1, "valuesHover", "valuesCopied");
   fireEvent.click(await find(".insp-values + .k-icon-btn"));
-  await find(".insp-copied:last-child");
+  await waitFor(() => {
+    expect(view.container.querySelector(".insp-copied")).toBeTruthy();
+    // 复制整组时没有色值。
+    expect(view.container.querySelector(".insp-reading > b")).toBeNull();
+  });
   keep("copiedAll");
   view.unmount();
   vi.unstubAllGlobals();

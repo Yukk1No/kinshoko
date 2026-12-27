@@ -83,7 +83,6 @@
 .insp-reading {
   display: inline-flex;
   gap: var(--size-gap);
-  min-width: 0;
   margin-left: auto;
 }
 .insp-copied {
