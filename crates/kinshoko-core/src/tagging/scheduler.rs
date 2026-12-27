@@ -108,12 +108,21 @@ impl Control {
     }
 }
 
+#[derive(Default, PartialEq)]
+enum Install {
+    #[default]
+    None,
+    Pending,
+    Failed,
+}
+
 #[derive(Default)]
 struct Control {
     status: TaggingStatus,
     round: round::Round,
     paused: bool,
     stop: bool,
+    install: Install,
     /// 这一轮开始之后有人叫醒过后台线程。通知只有正在等的线程收得到，所以先记在这里：
     /// 后台线程睡下前看它，赶在睡下之前的叫醒也不会丢。
     woken: bool,
@@ -131,6 +140,7 @@ struct Control {
 
 #[derive(Default)]
 struct Shared {
+    process: Option<Arc<super::ProcessTagger>>,
     control: Mutex<Control>,
     /// 后台线程睡在上面。只经 [`Shared::wake`] 通知。
     woken: Condvar,
@@ -254,7 +264,6 @@ impl Shared {
 pub struct Tagging {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
-    shutdown_process: Option<SessionStopper>,
 }
 
 impl Tagging {
@@ -264,7 +273,7 @@ impl Tagging {
         tagger: Arc<dyn Tagger>,
         config: TaggingConfig,
     ) -> Tagging {
-        Self::launch(libraries, tagger, config, false).0
+        Self::launch(libraries, tagger, config, false, None).0
     }
 
     /// Reserve startup input before the worker can observe an existing backlog.
@@ -273,7 +282,7 @@ impl Tagging {
         tagger: Arc<dyn Tagger>,
         config: TaggingConfig,
     ) -> (Self, TaggingInput) {
-        let (tagging, input) = Self::launch(libraries, tagger, config, true);
+        let (tagging, input) = Self::launch(libraries, tagger, config, true, None);
         (tagging, input.expect("reserved startup input"))
     }
 
@@ -283,10 +292,9 @@ impl Tagging {
         tagger: super::ProcessTagger,
         config: TaggingConfig,
     ) -> (Self, TaggingInput) {
-        let (tagger, shutdown) = tagger.for_scheduler();
-        let (mut tagging, input) = Self::start_with_input(libraries, Arc::new(tagger), config);
-        tagging.shutdown_process = Some(shutdown);
-        (tagging, input)
+        let tagger = tagger.for_scheduler();
+        let (tagging, input) = Self::launch(libraries, tagger.clone(), config, true, Some(tagger));
+        (tagging, input.expect("reserved startup input"))
     }
 
     fn launch<L: TaggingLibraries + 'static>(
@@ -294,8 +302,10 @@ impl Tagging {
         tagger: Arc<dyn Tagger>,
         config: TaggingConfig,
         reserve: bool,
+        process: Option<Arc<super::ProcessTagger>>,
     ) -> (Self, Option<TaggingInput>) {
         let shared = Arc::new(Shared {
+            process,
             control: Mutex::new(Control {
                 preferred: config.preferred,
                 ..Control::default()
@@ -303,12 +313,13 @@ impl Tagging {
             ..Shared::default()
         });
         let input = reserve.then(|| TaggingInput::new(&shared));
-        let worker = Worker {
+        let background = shared.clone();
+        let worker = move || Worker {
             store: ModelStore::new(config.models_dir.clone(), &config.base_url),
-            shared: shared.clone(),
-            libraries,
-            tagger,
-            config,
+            shared: background.clone(),
+            libraries: libraries.clone(),
+            tagger: tagger.clone(),
+            config: config.clone(),
             device_info: None,
             gpu_failures: 0,
             crashes: HashMap::new(),
@@ -322,13 +333,31 @@ impl Tagging {
         };
         let thread = std::thread::Builder::new()
             .name("kinshoko-tagging".into())
-            .spawn(move || worker.run())
+            .spawn(move || {
+                loop {
+                    let worker = worker();
+                    let shared = worker.shared.clone();
+                    worker.run();
+                    // 安装程序启动失败时，等上一轮完全退出再重新探测，避免复用中断时的探测结果。
+                    let mut control = shared
+                        .woken
+                        .wait_while(shared.control(), |c| c.install == Install::Pending)
+                        .unwrap_or_else(|e| e.into_inner());
+                    if control.install != Install::Failed {
+                        break;
+                    }
+                    if let Some(process) = &shared.process {
+                        process.reopen();
+                    }
+                    control.install = Install::None;
+                    control.stop = false;
+                }
+            })
             .expect("无法启动打标调度线程");
         (
             Tagging {
                 shared,
                 thread: Some(thread),
-                shutdown_process: None,
             },
             input,
         )
@@ -449,11 +478,34 @@ impl Tagging {
 
     /// 真正退出时同步回收子进程，不等状态推送线程放下最后一个引用。
     pub fn shutdown(&self) {
-        self.shared.interrupt(|c| c.stop = true);
-        if let Some(shutdown) = &self.shutdown_process {
-            shutdown();
+        self.stop(Install::None);
+    }
+
+    /// Windows 启动安装程序前必须先回收打标进程；系统也可能拒绝启动。
+    pub fn stop_for_install(&self) {
+        self.stop(Install::Pending);
+    }
+
+    fn stop(&self, install: Install) {
+        self.shared.interrupt(|c| {
+            if !c.stop || c.install != Install::None {
+                c.install = install;
+            }
+            c.stop = true;
+        });
+        if let Some(process) = &self.shared.process {
+            process.shutdown();
         }
         self.shared.stop_session();
+    }
+
+    /// 保留原先的暂停状态。下载或验签失败时还没交接，不用重启。
+    pub fn install_failed(&self) {
+        self.shared.wake(|c| {
+            if c.install == Install::Pending {
+                c.install = Install::Failed;
+            }
+        });
     }
 }
 

@@ -226,20 +226,31 @@ impl ProcessTagger {
     }
 
     /// 给单个调度线程独占使用。退出与创建共用一把锁，不能在最后一次回收后又启动子进程。
-    pub(super) fn for_scheduler(mut self) -> (Self, SessionStopper) {
-        let slot = Arc::new(Mutex::new(ProcessSlot::default()));
-        self.scheduler = Some(slot.clone());
-        let shutdown = Arc::new(move || {
-            let child = {
-                let mut slot = slot.lock().unwrap_or_else(|e| e.into_inner());
-                slot.closed = true;
-                slot.child.upgrade()
-            };
-            if let Some(child) = child {
-                kill(&child);
-            }
+    pub(super) fn for_scheduler(mut self) -> Arc<Self> {
+        self.scheduler = Some(Arc::default());
+        Arc::new(self)
+    }
+
+    fn slot(&self) -> Option<MutexGuard<'_, ProcessSlot>> {
+        self.scheduler
+            .as_ref()
+            .map(|s| s.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    pub(super) fn shutdown(&self) {
+        let child = self.slot().and_then(|mut slot| {
+            slot.closed = true;
+            slot.child.upgrade()
         });
-        (self, shutdown)
+        if let Some(child) = child {
+            kill(&child);
+        }
+    }
+
+    pub(super) fn reopen(&self) {
+        if let Some(mut slot) = self.slot() {
+            slot.closed = false;
+        }
     }
 
     fn spawn(&self, hello: &Hello) -> Result<Running, String> {
@@ -261,10 +272,7 @@ impl ProcessTagger {
             // 显卡档的子进程本来就几乎不占 CPU，同样处理。
             cmd.creation_flags(0x0800_0000 | 0x0000_4000);
         }
-        let slot = self
-            .scheduler
-            .as_ref()
-            .map(|s| s.lock().unwrap_or_else(|e| e.into_inner()));
+        let slot = self.slot();
         if slot.as_ref().is_some_and(|s| s.closed) {
             return Err("tagger stopped".into());
         }

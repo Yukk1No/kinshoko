@@ -131,11 +131,11 @@ pub fn setup<R: Runtime>(
     input
 }
 
-pub(crate) fn shutdown<R: Runtime>(app: &AppHandle<R>) {
+pub(crate) fn with_tagging<R: Runtime>(app: &AppHandle<R>, action: impl FnOnce(&Tagging)) {
     if let Some(state) = app.try_state::<TaggingState>()
         && let Some(tagging) = &state.tagging
     {
-        tagging.shutdown();
+        action(tagging);
     }
 }
 

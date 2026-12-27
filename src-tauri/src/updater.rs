@@ -7,6 +7,7 @@
 
 use crate::app_notice::{AppNotice, publish};
 use crate::command_error::CommandError;
+use kinshoko_core::tagging::Tagging;
 use std::fmt;
 
 use kinshoko_core::{
@@ -117,7 +118,10 @@ pub async fn check_update(
         .map(|builder| {
             builder
                 .version_comparator(|current, release| offers_update(&current, &release.version))
-                .on_before_exit(move || crate::on_exit(&exiting))
+                .on_before_exit(move || {
+                    crate::tagging::with_tagging(&exiting, Tagging::stop_for_install);
+                    crate::desktop::on_exit(&exiting);
+                })
                 .build()
         }) {
         Ok(Ok(updater)) => updater.check().await,
@@ -224,6 +228,7 @@ async fn install_pending<R: Runtime>(
         )
         .await;
     // 走到这里说明没有交给安装程序（Windows 上安装成功时进程已退出）。
+    crate::tagging::with_tagging(app, Tagging::install_failed);
     match result {
         Ok(()) => Ok(()),
         Err(e) => {

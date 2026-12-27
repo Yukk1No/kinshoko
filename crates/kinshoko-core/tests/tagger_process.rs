@@ -458,6 +458,39 @@ fn shutdown_reaps_each_hung_stage_and_a_fresh_scheduler_retries_the_image() {
     }
 }
 
+#[test]
+fn failed_install_restarts_an_interrupted_probe_but_keeps_manual_pause() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let library = Arc::new(Library::create(&root.join("lib"), "lib").unwrap());
+    let id = import(&library, root, &["pending"]).remove(0);
+    let marker = root.join("probe.pid");
+    let server = support::ModelServer::start();
+    let spec = server.publish("proc", Device::DirectMl, b"model");
+    let mut config = TaggingConfig::new(root.join("models"), vec![spec]);
+    config.base_url = server.base_url().to_owned();
+    let (tagging, input) = Tagging::start_process_with_input(
+        Arc::new(vec![library.clone()]),
+        tagger().env(SLOW_PROBE_ENV, marker.to_str().unwrap()),
+        config,
+    );
+    drop(input);
+    tagging.download();
+    let pid = loading_child(&marker, || format!("{:?}", tagging.status()));
+    tagging.pause();
+    tagging.stop_for_install();
+    assert!(!alive(pid));
+    tagging.install_failed();
+    within(Duration::from_secs(5), "paused", || {
+        matches!(tagging.status(), TaggingStatus::Paused)
+    });
+    tagging.resume();
+    within(Duration::from_secs(60), "restarted", || {
+        matches!(tagging.status(), TaggingStatus::Idle { .. })
+    });
+    assert_eq!(library.image_tags(&id, "zh-CN").unwrap().tags.len(), 1);
+}
+
 /// 暂停要立刻结束正在加载模型的子进程、归还显存，不等加载完（#76 Core2）；恢复后照常打标。
 #[test]
 fn pausing_while_the_subprocess_loads_the_model_ends_it_at_once() {
