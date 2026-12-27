@@ -429,5 +429,74 @@ fn earlier_pixiv_tags_are_corrected_on_upgrade() {
     }));
 }
 
+#[test]
+fn v29_smart_folder_follows_the_pixiv_merge_through_sharing() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("kinshoko");
+    let old = {
+        let library = library(dir.path());
+        collect(&library, 1, page("1", None, vec![tag("巨乳", None)]));
+        collect(&library, 2, page("2", None, vec![tag("占位巨乳", None)]));
+        vocabulary_tag(&library, "占位巨乳").id
+    };
+    let query = |id: &str| {
+        serde_json::json!({
+            "version": 1, "exact": false,
+            "conditions": [
+                {"negate": false, "any": [{"kind": "tag", "id": id, "dismissed": [id]}]},
+                {"negate": true, "any": [
+                    {"kind": "tag", "id": id, "dismissed": []},
+                    {"kind": "text", "text": "test", "dismissed": [id]}
+                ]}
+            ]
+        })
+    };
+    {
+        let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+        db.execute_batch(
+            "UPDATE tag_source_name SET name='large_breasts', lang='en' WHERE name='占位巨乳';
+             PRAGMA user_version=29;",
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO smart_folder(id,name,ord,query,created_at) VALUES('s','Saved',0,?1,1)",
+            [query(&old).to_string()],
+        )
+        .unwrap();
+    }
+    let library = Library::open(&root).unwrap();
+    let check = |current: &Library| {
+        current.set_safe_mode(false);
+        let tag = vocabulary_tag(current, "large_breasts");
+        assert_eq!(tag.count, 2);
+        let folder = current.smart_folders().unwrap().pop().unwrap();
+        assert!(folder.invalid_references.is_empty());
+        let raw: String = rusqlite::Connection::open(current.info().root.join("library.sqlite"))
+            .unwrap()
+            .query_row("SELECT query FROM smart_folder", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&raw).unwrap(),
+            query(&tag.id)
+        );
+    };
+    check(&library);
+
+    let package = dir.path().join("share.ksk");
+    library
+        .export_share_package(
+            &package,
+            Default::default(),
+            None,
+            &[],
+            Default::default(),
+            &mut |_| Ok(()),
+        )
+        .unwrap();
+    let copy = Library::create(&dir.path().join("copy"), "Copy").unwrap();
+    kinshoko_core::library::import_share_package(&package, &copy, None, &mut |_| Ok(())).unwrap();
+    check(&copy);
+}
+
 #[path = "pixiv_tags/identity.rs"]
 mod identity;
