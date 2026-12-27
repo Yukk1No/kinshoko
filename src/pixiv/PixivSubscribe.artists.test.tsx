@@ -50,7 +50,7 @@ describe("统一画师目录", () => {
   it("卡片与列表是一组两段的切换：按下的那段说得出名字，点另一段换样子", async () => {
     renderHome();
     const cards = await artistCards();
-    const mode = screen.getByRole("group", { name: "目录样子" });
+    const mode = screen.getByRole("group", { name: "显示方式" });
     const grid = within(mode).getByRole("button", { name: "卡片" });
     const list = within(mode).getByRole("button", { name: "列表" });
     expect([grid, list].map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"]);

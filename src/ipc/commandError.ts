@@ -2,6 +2,7 @@
 // 判断错误种类一律按 `code`，不比较文字。
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { i18n } from "../i18n/instance";
+import { fileErrorSummaries } from "../i18n/locales/zh-CN/errors/domain";
 import { formatBytes } from "../i18n/format";
 import type { CommandError } from "../bindings/CommandError";
 import type { UnavailableReason } from "../bindings/UnavailableReason";
@@ -68,16 +69,36 @@ function describeBackupProblems(problems: CommandError[]): string {
   return details.join(t("problemSeparator"));
 }
 
-/** 按界面语言写出的说明。前端不认识的代码显示通用说明，并附原始信息便于反馈。 */
+/** 按界面语言写出的说明。未知代码与底层诊断只显示通用说明。 */
 export function describeCommandError(error: CommandError): string {
   if (isErrorCode(error, "libraryUnavailable") && libraryFormatIssue(error)) {
     return describeCommandError(error.reason);
   }
+  const summaries = fileErrorSummaries[i18n.language === "en" ? "en" : "zh-CN"];
   switch (error.code) {
     case "message":
       return error.message;
     case "system":
-      return error.detail;
+      // 旧记录也用 system 保存中文原因。带英文诊断、路径或结构化数据的原文不显示。
+      return typeof error.detail === "string" &&
+        /^\p{Script=Han}[\p{Script=Han}\p{Terminal_Punctuation}\d ]*$/u.test(error.detail)
+        ? error.detail
+        : t("generic");
+    case "sharePackageImportStopped":
+      return t("sharePackageImportStopped", { file: summaries.image, cause: describeCommandError(error.cause) });
+    case "manifestUnreadable":
+    case "manifestDamaged":
+    case "snapshotGroupUnreadable":
+    case "backupIo":
+    case "restoreJournalDamaged":
+    case "database":
+    case "imageDecode":
+    case "undecodable":
+      return t(error.code, { ...error, detail: t("generic") });
+    case "fileDamaged":
+      return summaries.damaged;
+    case "fileWriteFailed":
+      return summaries.writeFailed;
     case "organizeTimedOut":
       return t("organizeTimedOut", {
         libraries: error.libraries.map((name) => t("libraryName", { name })).join(t("librarySeparator")),
@@ -112,14 +133,10 @@ export function describeCommandError(error: CommandError): string {
     case "fileNoSpace":
       return t("fileNoSpace", { missing: formatBytes(error.missing) });
     case "checkTableMismatch":
-      return t(error.sameContent ? "checkTableRowCount" : "checkTableMismatch", {
-        table: error.table,
-        snapshot: error.snapshot,
-        restored: error.restored,
-      });
+      return error.sameContent ? summaries.countMismatch : summaries.contentMismatch;
     default: {
       const { code, ...params } = error as { code: string } & Params;
-      if (!i18n.exists(`errors:${code}`)) return t("unknown", { code, raw: JSON.stringify(error) });
+      if (code === "unknown" || !i18n.exists(`errors:${code}`)) return t("generic");
       // 由别的错误引起时（`cause`），先写出原因再拼进说明。
       const filled = Object.fromEntries(
         Object.entries(params).map(([name, value]) => [

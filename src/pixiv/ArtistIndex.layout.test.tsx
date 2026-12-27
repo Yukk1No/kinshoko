@@ -22,7 +22,7 @@ it("换排法后，原来最上面那位画师仍在最上面；换回来还是�
   renderHome();
   fireEvent.click(place("画师"));
   const index = await screen.findByRole("listbox", { name: "画师" });
-  const mode = within(screen.getByRole("group", { name: "目录样子" }));
+  const mode = within(screen.getByRole("group", { name: "显示方式" }));
   const cardAt = (top: number) =>
     [...index.querySelectorAll<HTMLElement>(".pw-dir-card")].find((card) => rowTop(card) === top)!;
 
@@ -44,7 +44,7 @@ it("滚到一行的大半时换排法：还露着的那一行的第一位在最�
   renderHome();
   fireEvent.click(place("画师"));
   const index = await screen.findByRole("listbox", { name: "画师" });
-  const mode = within(screen.getByRole("group", { name: "目录样子" }));
+  const mode = within(screen.getByRole("group", { name: "显示方式" }));
   const cardAt = (top: number) =>
     [...index.querySelectorAll<HTMLElement>(".pw-dir-card")].find((card) => rowTop(card) === top)!;
 
@@ -62,7 +62,7 @@ it("翻到很下面再换成更矮的列表：按换之前的位置算，不被�
   renderHome();
   fireEvent.click(place("画师"));
   const index = await screen.findByRole("listbox", { name: "画师" });
-  const mode = within(screen.getByRole("group", { name: "目录样子" }));
+  const mode = within(screen.getByRole("group", { name: "显示方式" }));
   const cardAt = (top: number) =>
     [...index.querySelectorAll<HTMLElement>(".pw-dir-card")].find((card) => rowTop(card) === top)!;
 

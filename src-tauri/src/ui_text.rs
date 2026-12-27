@@ -71,7 +71,7 @@ fn in_lang(lang: &str, key: Text) -> &'static str {
         Text::FilterReferencePackage => pick(en, "参考组包", "Reference group package"),
         Text::FilterModelPackage => pick(en, "模型包", "Model package"),
         Text::FilterImages => pick(en, "图片", "Images"),
-        Text::FilterSettingsBackup => pick(en, "程序设置备份", "Settings backup"),
+        Text::FilterSettingsBackup => pick(en, "偏好设置备份", "Settings backup"),
         Text::FilterSharePackage => pick(en, "Kinshoko 图库文件", "Kinshoko library file"),
         Text::FilterBackupFile => pick(en, "Kinshoko 备份文件", "Kinshoko backup file"),
         Text::FilterZip => pick(en, "zip 压缩包", "ZIP archive"),

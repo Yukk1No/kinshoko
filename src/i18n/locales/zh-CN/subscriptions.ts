@@ -238,7 +238,7 @@ export default {
     retrySync: "重试",
     directorySynced: "关注已同步",
     directoryNotSynced: "读取关注",
-    directoryViewMode: "目录样子",
+    directoryViewMode: "显示方式",
     gridView: "卡片",
     listView: "列表",
     artistCount_other: "{{count}} 位",

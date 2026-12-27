@@ -229,8 +229,8 @@ describe("偏好设置备份", () => {
     // 每行都以句号结尾，安全模式那一行也是。
     const lines = [...screen.getByRole("group", { name: "确认替换偏好设置" }).querySelectorAll("p")];
     expect(lines.map((p) => p.textContent)).toEqual([
-      "会替换：名称偏好、应用级词表、标签分组、相近规则、快捷键、安全模式、标签外观与查看器背景。",
-      "备份里没有的名称偏好和相近规则会删除。图库里的原图、备注、标签、分级与目录不变。",
+      "会替换：名称偏好、各图库共用的标签信息、标签分组、相近规则、快捷键、安全模式、标签外观与查看器背景。",
+      "备份里没有的名称偏好和相近规则会删除。图库里的原图、备注、标签、分级与文件夹不变。",
       "恢复后的安全模式：开启。",
     ]);
     expect(fake.calls("restore_application_settings").length > 0).toBe(false);
