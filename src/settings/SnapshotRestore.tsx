@@ -232,7 +232,15 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
     await runRestore(current.source, snapshotId);
   };
 
+  const updateRegistration = (report: RestoreReport, unregistered: RestoreReport["unregistered"]) => {
+    const current = resultRef.current;
+    if (current?.kind === "done" && current.report === report) {
+      setResultSync({ ...current, report: { ...report, unregistered } });
+    }
+  };
+
   return {
+    updateRegistration,
     open,
     restore,
     close,
@@ -332,10 +340,18 @@ export function useSnapshotRestore(
           <RestoreProgress busyText={t("busy")} onError={onError} />
         </p>
       )}
-      {result?.kind === "done" && <RestoreResult report={result.report} />}
+      {result?.kind === "done" && (
+        <RestoreResult
+          report={result.report}
+          onChange={(left) => session.updateRegistration(result.report, left)}
+          onLater={() => session.close()}
+        />
+      )}
     </>
   );
-  return { open, busy, view };
+  // 结果还等着加入列表时，别让“历史”或“选文件夹”丢掉这批回执，直接再恢复一次。
+  const waiting = result?.kind === "done" && result.report.unregistered !== null;
+  return { open, busy: busy || waiting, view };
 }
 
 /** 有图库没跟上最近一份备份时，按图库列出各自能恢复到哪天。 */
@@ -360,24 +376,36 @@ function RestorePoints({ snapshots }: { snapshots: SnapshotSummary[] }) {
 }
 
 /** 设置行里没有底栏：图库没加入列表时，按钮跟在原因后面。 */
-function RestoreResult({ report }: { report: RestoreReport }) {
+function RestoreResult({
+  report,
+  onChange,
+  onLater,
+}: {
+  report: RestoreReport;
+  onChange: (left: RestoreReport["unregistered"]) => void;
+  onLater: () => void;
+}) {
   const { t } = useTranslation("backup", { keyPrefix: "file" });
-  const [unregistered, setUnregistered] = useState(report.unregistered);
-  const joining = useAddToList(unregistered, setUnregistered);
+  const joining = useAddToList(report.unregistered, onChange);
   return (
     <RestoreOutcome
-      report={{ ...report, unregistered }}
+      report={report}
       reason={joining.reason}
       again={joining.again}
       action={
-        <button
-          type="button"
-          className="k-btn is-sm is-primary"
-          disabled={joining.busy}
-          onClick={() => void joining.run()}
-        >
-          <span className="k-label">{t(joining.busy ? "adding" : "addToList")}</span>
-        </button>
+        <>
+          <button type="button" className="k-btn is-sm" disabled={joining.busy} onClick={onLater}>
+            <span className="k-label">{t("later")}</span>
+          </button>
+          <button
+            type="button"
+            className="k-btn is-sm is-primary"
+            disabled={joining.busy}
+            onClick={() => void joining.run()}
+          >
+            <span className="k-label">{t(joining.busy ? "adding" : "addToList")}</span>
+          </button>
+        </>
       }
     />
   );

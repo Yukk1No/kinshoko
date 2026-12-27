@@ -405,16 +405,22 @@ fn a_restored_library_left_unregistered_is_registered_at_the_next_start() {
         root: source.info().root.clone(),
     }];
     let groups = ReferenceGroups::open(&dir.path().join("groups")).unwrap();
+    let originals = ReferenceGroups::open(&dir.path().join("originals")).unwrap();
+    std::fs::write(
+        dir.path().join("originals/g1.json"),
+        br#"{"format":"kinshoko.reference-group","formatVersion":1,"id":"g1","name":"rain","createdAt":1,"updatedAt":1,"members":[]}"#,
+    )
+    .unwrap();
     let backup = dir.path().join("backup");
     std::fs::create_dir(&backup).unwrap();
     let target = BackupTarget::new(&backup);
     let at = Stamp::new(1_791_158_400_000, 480);
     let saved = target
         .run(
-            &compute_scope(&registry, &[], &ScopeSelection::All),
+            &compute_scope(&registry, &originals.list().unwrap(), &ScopeSelection::All),
             &BackupSources {
                 libraries: &registry,
-                groups: &groups,
+                groups: &originals,
             },
             at,
             &mut |_| {},
@@ -433,6 +439,7 @@ fn a_restored_library_left_unregistered_is_registered_at_the_next_start() {
             &catalog,
         ))
         .unwrap();
+    assert_eq!(batch.groups.len(), 1);
     std::fs::remove_dir_all(&backup).unwrap();
 
     let state_dir = state.device_dir().to_path_buf();
@@ -448,7 +455,29 @@ fn a_restored_library_left_unregistered_is_registered_at_the_next_start() {
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].restore_id, batch.id);
     assert_eq!(failed[0].libraries[0].id, batch.libraries[0].library.id);
-    assert_eq!(pending_restores(&groups).unwrap().len(), 1);
+    assert_eq!(
+        failed[0].libraries[0].reason.kind,
+        ErrorKind::RestoreRegistrationPending
+    );
+    let pending = pending_restores(&groups).unwrap();
+    assert_eq!(pending.len(), 1);
+    let into = dir.path().join("restored");
+    let blocked = crate::backup::check_pending_copy(&pending, &saved.snapshot_id, &into, None);
+    assert_eq!(
+        blocked.unwrap_err().kind(),
+        &ErrorKind::RestoreRegistrationPending
+    );
+    crate::backup::check_pending_copy(&pending, "other", &into, None).unwrap();
+    let expected = std::slice::from_ref(&failed[0].libraries[0].id);
+    assert!(pending[0].matches_retry(&failed[0].restore_id, expected));
+
+    // 模拟重启：只剩设备目录和恢复日志，不再有原备份或内存里的名单。
+    drop(app);
+    let app = mock_builder()
+        .manage(LibraryState::new(state_dir, SafeMode::from(true)))
+        .manage(AppNotices::<MockRuntime>::new(vec![]))
+        .build(mock_context(noop_assets()))
+        .unwrap();
 
     std::fs::remove_dir(&blocker).unwrap();
     let damaged = dir
@@ -457,6 +486,12 @@ fn a_restored_library_left_unregistered_is_registered_at_the_next_start() {
     std::fs::write(&damaged, "{").unwrap();
     let (_, failed) = crate::backup::register_pending(app.handle(), &groups).unwrap();
     assert!(failed.is_empty());
+    let (again, _) = crate::backup::register_pending(app.handle(), &groups).unwrap();
+    assert!(again.is_empty());
+    assert_eq!(std::fs::read_dir(into).unwrap().count(), 1);
+    let restored_groups = groups.list().unwrap();
+    assert_eq!(restored_groups.len(), 1);
+    assert_eq!(restored_groups[0].id, batch.groups[0].id);
     let registered = registered(app.handle()).unwrap();
     assert_eq!(registered.len(), 1);
     assert_eq!(registered[0].id, batch.libraries[0].library.id);
