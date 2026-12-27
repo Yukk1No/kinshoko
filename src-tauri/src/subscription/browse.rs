@@ -171,7 +171,10 @@ pub async fn subscription_set_follow(
     let epoch = ask_pixiv(&app, move |source, epoch| {
         source.set_follow(&user_id, on, private)?;
         let state = handle.state::<SubscriptionState>();
-        if let Err(error) = state.directory.followed(epoch, &user_id, on, private, now_ms()) {
+        if let Err(error) = state
+            .directory
+            .followed(epoch, &user_id, on, private, now_ms())
+        {
             eprintln!("artist directory did not record a pixiv follow: {error}");
         }
         Ok(epoch)
