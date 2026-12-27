@@ -24,6 +24,7 @@ beforeEach(() => {
     save_memory: NO_MEMORY,
     remember_new_library_parent: null,
     inspect_share_package: {
+      packageId: "preview-A",
       libraryName: "参考",
       imageCount: 1,
       totalBytes: 1024,
@@ -84,7 +85,7 @@ it("位置预填图片文件夹；更换后按新位置导入，并记住这次�
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "更换存放位置" }));
 
   const { writing, args } = await importing();
-  expect(args).toMatchObject({ path: "E:\\分享.ksk", parent: "E:\\画集", name: "参考 2" });
+  expect(args).toMatchObject({ path: "E:\\分享.ksk", packageId: "preview-A", parent: "E:\\画集", name: "参考 2" });
   await act(async () => writing.resolve({ id: "N", name: "参考 2", root: "E:\\画集\\参考 2" }));
   expect(onDone).toHaveBeenCalledWith("已导入为新图库：参考 2");
   expect(fake.calls("remember_new_library_parent").map((call) => call.args)).toEqual([{ parent: "E:\\画集" }]);

@@ -2,10 +2,9 @@
 
 use super::*;
 use kinshoko_core::library::{
-    ShareExportOptions, SharePackagePreview, ShareProgress,
-    import_share_package as import_share_package_core, read_share_package,
+    ShareExportOptions, SharePackagePreview, ShareProgress, read_share_package,
 };
-use kinshoko_core::package::{PACKAGE_EXTENSION, PackageError};
+use kinshoko_core::package::{PACKAGE_EXTENSION, PackageError, PackageReader};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -429,6 +428,7 @@ pub(super) fn stage_import(
 pub(super) async fn import_share_package<R: Runtime>(
     app: AppHandle<R>,
     path: PathBuf,
+    package_id: String,
     parent: PathBuf,
     name: String,
     operation_id: String,
@@ -446,12 +446,14 @@ pub(super) async fn import_share_package<R: Runtime>(
     let root = parent.join(&name);
     let worker_cancel = cancel.clone();
     let blocking = blocking::command(move || {
+        let reader = PackageReader::open_confirmed_share(&path, &package_id)?
+            .ok_or_else(|| DeviceLibraryError::IdentityChanged { root: path.clone() })?;
         let catalog = super::content_definitions(&worker)?;
         let location = stage_import(&root, &name, &worker_cancel, |library| {
             let mut progress = coalesce(&worker_cancel, |p| {
                 emit_progress(&worker, &operation_in_blocking, "import", p)
             });
-            import_share_package_core(&path, library, Some(&catalog), &mut progress)?;
+            reader.import_share_into(&path, library, Some(&catalog), &mut progress)?;
             Ok(())
         })?;
         // Inspect the expected identity outside the registry lock. Never reopen
@@ -513,12 +515,8 @@ pub(super) async fn import_share_package<R: Runtime>(
         end_operation(&operation_id);
         return Err(CommandError::caused_by(
             error,
-            |cause| ErrorKind::PackageDefinitionsNotSaved { cause },
-            |error| {
-                format!(
-                    "内容已写入，但资料库标签定义尚未更新：{error}。请重试保存标签定义或重新导入图库文件。"
-                )
-            },
+            |cause| ErrorKind::SavedDefinitionsNotSaved { cause },
+            |error| format!("Library imported but tag definitions were not saved: {error}"),
         ));
     }
     publish(&app, AppNotice::LibraryWriteCommitted);

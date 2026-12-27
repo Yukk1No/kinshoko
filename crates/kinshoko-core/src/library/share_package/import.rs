@@ -14,7 +14,12 @@ pub fn read_share_package(path: &Path) -> Result<SharePackagePreview, SharePacka
     let ReadContent {
         content, skipped, ..
     } = read_content(&reader)?;
+    let package_id = reader.manifest().package_id.clone();
+    if package_id.trim().is_empty() {
+        return Err(damaged("manifest.json: empty packageId"));
+    }
     Ok(SharePackagePreview {
+        package_id: Some(package_id),
         library_name: content.library_name,
         image_count: content.images.len() as u64,
         total_bytes: content.images.iter().map(|image| image.size).sum(),
@@ -107,7 +112,41 @@ pub fn import_share_package(
     catalog: Option<&CatalogInspection>,
     progress: &mut dyn FnMut(ShareProgress) -> Result<(), PackageError>,
 ) -> Result<(), SharePackageError> {
-    let reader = PackageReader::open(path)?;
+    PackageReader::open(path)?.import_share_into(path, library, catalog, progress)
+}
+
+impl PackageReader {
+    /// 在建库前复核预览身份。文件已换时返回 None，匹配时保留这次打开的文件。
+    pub fn open_confirmed_share(
+        path: &Path,
+        package_id: &str,
+    ) -> Result<Option<Self>, SharePackageError> {
+        let reader = Self::open(path)?;
+        if package_id.trim().is_empty() || reader.manifest().package_id != package_id {
+            return Ok(None);
+        }
+        Ok(Some(reader))
+    }
+
+    /// path 只用于记录来源，读取和校验都使用同一份已打开的文件。
+    pub fn import_share_into(
+        self,
+        path: &Path,
+        library: &Library,
+        catalog: Option<&CatalogInspection>,
+        progress: &mut dyn FnMut(ShareProgress) -> Result<(), PackageError>,
+    ) -> Result<(), SharePackageError> {
+        import_from_reader(self, path, library, catalog, progress)
+    }
+}
+
+fn import_from_reader(
+    reader: PackageReader,
+    path: &Path,
+    library: &Library,
+    catalog: Option<&CatalogInspection>,
+    progress: &mut dyn FnMut(ShareProgress) -> Result<(), PackageError>,
+) -> Result<(), SharePackageError> {
     let ReadContent {
         content,
         smart_folders,

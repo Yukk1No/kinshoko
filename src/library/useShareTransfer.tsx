@@ -9,7 +9,11 @@ import { cancelSharePackage, onSharePackageProgress, type SharePackageProgressEv
  * 导出或导入图库文件的那一次写入：编号、只认这一次的进度、取消与失败。`view` 是写入期间的进度条，没在写时为 `null`。
  * `run` 把编号交给要做的事；画师自己取消的不当失败报。
  */
-export function useShareTransfer(action: SharePackageProgressEvent["action"], onError: (message: string) => void) {
+export function useShareTransfer(
+  action: SharePackageProgressEvent["action"],
+  onError: (message: string) => void,
+  onSavedWithWarning?: (message: string) => void,
+) {
   const { t } = useTranslation(["library", "importing"]);
   const text = action === "export" ? "library:shareExport" : "importing:share";
   const [operation, setOperation] = useState<string | null>(null);
@@ -40,7 +44,8 @@ export function useShareTransfer(action: SharePackageProgressEvent["action"], on
     try {
       await write(id);
     } catch (e) {
-      if (!isErrorCode(e, "fileExportCancelled")) onError(errorText(e));
+      if (onSavedWithWarning && isErrorCode(e, "savedDefinitionsNotSaved")) onSavedWithWarning(errorText(e));
+      else if (!isErrorCode(e, "fileExportCancelled")) onError(errorText(e));
     } finally {
       setOperation(null);
     }
