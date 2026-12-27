@@ -4,10 +4,11 @@ import { PanelRight } from "kubai-icons-react/line";
 import { PageFrame } from "../ui/PageFrame";
 import type { TopFit } from "./compass/CompassTop";
 import { WindowIsland } from "../subscriptions/WindowIsland";
+import { ViewReleasedContext } from "./HeldViews";
 import { usePixivInspectorContext } from "./PixivInspector";
 
-/** 各去处里滚动的那一层；藏起来的去处（`data-away`）不算。 */
-const SCROLLERS = ".pw-view:not([data-away]) :is(.pw-wall, .pw-dir-index, .pw-results)";
+/** 只读当前去处，跳过藏起来的、盖在上面等待或正在淡出的旧面。 */
+const SCROLLERS = ".pw-view:not([data-away], [data-held]) :is(.pw-wall, .pw-dir-index, .pw-results)";
 /** 滚过这么多才算内容穿进了顶行。 */
 const SCROLLED = 4;
 /** 角岛离主区右边 8 px；左边的岛与它之间再留 8 px（样式表里的 24 = 左 16 + 8）。 */
@@ -100,7 +101,7 @@ export function SubscriptionCanvasFrame({
           </button>
         </WindowIsland>
       )}
-      {children}
+      <ViewReleasedContext value={readScroll}>{children}</ViewReleasedContext>
     </PageFrame>
   );
 }
