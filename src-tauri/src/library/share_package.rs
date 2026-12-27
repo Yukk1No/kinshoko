@@ -324,7 +324,7 @@ fn cleanup_stage(stage: &Path, id: Option<&str>) -> std::io::Result<()> {
     while next < dirs.len() {
         let dir = dirs[next].clone();
         next += 1;
-        for entry in fs::read_dir(dir)? {
+        for entry in fs::read_dir(&dir)? {
             let entry = entry?;
             let path = entry.path();
             let rel = path.strip_prefix(stage).map_err(io::Error::other)?;

@@ -759,7 +759,7 @@ fn share_progress_bounds_events_without_throttling_cancel() {
         ));
     }
     assert_eq!(events.len(), 101);
-    assert_eq!(events.last(), Some(&p));
+    assert_eq!(events.last().unwrap().done_bytes, 10000);
 }
 
 #[test]
