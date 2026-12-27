@@ -47,8 +47,9 @@ const notFound = (reason: StoredReason) =>
 const acceptBackupStatus = (status: BackupStatus) => backupStatusMirror.accept(BACKUP_STATUS_KEY, status);
 
 /** 备份状态：设置页与退出前的提醒共用同一份镜像。 */
-export function useBackupStatus(): [BackupStatus | null, (s: BackupStatus) => void] {
-  return [useBackendMirror(backupStatusMirror, BACKUP_STATUS_KEY).value, acceptBackupStatus];
+export function useBackupStatus() {
+  const { value, error } = useBackendMirror(backupStatusMirror, BACKUP_STATUS_KEY);
+  return [value, acceptBackupStatus, error] as const;
 }
 
 type PreviewResult = {
@@ -68,7 +69,7 @@ type ErrorNotice = {
  */
 export function BackupSettings() {
   const { t } = useTranslation("backup");
-  const [status, setStatus] = useBackupStatus();
+  const [status, setStatus, readError] = useBackupStatus();
   const [error, setError] = useState<ErrorNotice | null>(null);
   const [pendingSelection, setPendingSelection] = useState<ScopeSelection | null>(null);
   const fail = useCallback((e: unknown) => setError({ source: "other", text: errorText(e) }), []);
@@ -140,9 +141,6 @@ export function BackupSettings() {
     [setStatus, fail],
   );
 
-  if (status === null) return null;
-  const { plan, running } = status;
-
   const choose = async () => {
     const dir = await pickFolder();
     if (dir) await apply(setBackupTarget(dir));
@@ -152,6 +150,23 @@ export function BackupSettings() {
       {error.text}
     </p>
   );
+  if (readError !== null)
+    return (
+      <section className="backup-settings" aria-label={t("label")}>
+        <SettingsGroup label={t("group")} showLabel>
+          <SettingsRow title={t("group")} label={t("group")} warn={<p role="alert">{errorText(readError)}</p>}>
+            {isErrorCode(readError, "backupIo") && (
+              <button type="button" className="k-btn is-sm" onClick={() => void apply(setBackupTarget(null))}>
+                <span className="k-label">{i18n.t("tagGroups:create.submit")}</span>
+              </button>
+            )}
+          </SettingsRow>
+        </SettingsGroup>
+        {errorView}
+      </section>
+    );
+  if (status === null) return null;
+  const { plan, running } = status;
   if (plan.target === null)
     return (
       <section className="backup-settings" aria-label={t("label")}>
@@ -388,9 +403,20 @@ function PreviewView({ preview, pending }: { preview: BackupPreview; pending: bo
  * 之后备份成功或换成新的失败时收起（#388）。
  */
 export function BackupReminder() {
-  const [status] = useBackupStatus();
+  const [status, , readError] = useBackupStatus();
   const toast = useToast();
   const { t } = useTranslation("backup", { keyPrefix: "reminder" });
+  const readNotice = useRef<string | null>(null);
+  useMirrorErrorReport(readError, (error) => {
+    readNotice.current = toast.error(t("title", { reason: errorText(error) }), { queue: NOTICE_ORDER.backup });
+  });
+  useEffect(() => {
+    if (readError === null) return;
+    return () => {
+      if (readNotice.current) toast.close(readNotice.current);
+      readNotice.current = null;
+    };
+  }, [toast, readError]);
   const failure = status?.plan.lastFailure ?? null;
   const shown = useRef<{ at: number; id: string } | null>(null);
   const at = failure?.at.unixMs ?? null,

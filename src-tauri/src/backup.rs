@@ -67,12 +67,27 @@ fn with_plan<T>(
     f: impl FnOnce(&mut BackupPlan) -> Result<T, CommandError>,
 ) -> Result<T, CommandError> {
     let state = app.state::<BackupState>();
-    let mut plan = lock(&state.plan);
-    if plan.is_none() {
-        *plan =
-            Some(BackupPlan::open(&crate::library::data_dir(app)).map_err(CommandError::system)?);
+    let mut cached = lock(&state.plan);
+    if cached.is_none() {
+        *cached = Some(BackupPlan::open(&crate::library::data_dir(app)).map_err(plan_error)?);
     }
-    f(plan.as_mut().expect("计划已读取"))
+    let plan = cached.as_mut().expect("plan loaded");
+    let generation = plan.generation();
+    let result = f(plan);
+    if generation != plan.generation() {
+        state.slot.clear_report();
+    }
+    result
+}
+
+fn plan_error(error: std::io::Error) -> CommandError {
+    let detail = format!("backup.json: {error}");
+    CommandError::new(
+        ErrorKind::BackupIo {
+            detail: detail.clone(),
+        },
+        detail,
+    )
 }
 
 fn groups(app: &AppHandle) -> Result<ReferenceGroups, CommandError> {
@@ -81,9 +96,9 @@ fn groups(app: &AppHandle) -> Result<ReferenceGroups, CommandError> {
 }
 
 fn status(app: &AppHandle) -> Result<BackupStatus, CommandError> {
-    let plan = with_plan(app, |p| Ok(p.view(now())))?;
     let state = app.state::<BackupState>();
-    let (running, last_report) = state.slot.snapshot();
+    let (plan, (running, last_report)) =
+        with_plan(app, |p| Ok((p.view(now()), state.slot.snapshot())))?;
     let package_export = *lock(&state.export);
     let restoring = *lock(&state.restoring);
     Ok(BackupStatus {
@@ -127,14 +142,16 @@ pub fn manage(app: &AppHandle) {
         kinshoko_core::backup::recover_restores(&groups).map_err(CommandError::from)
     }) {
         let _ = with_plan(app, |plan| {
-            plan.record_problem(
+            if let Err(error) = plan.record_problem(
                 now(),
                 StoredReason::Code(ErrorKind::RestorePendingRollback {
                     cause: Box::new(error.into()),
                 }),
                 false,
-            )
-            .map_err(CommandError::system)
+            ) {
+                plan.report_save_failure(now(), plan_error(error).into());
+            }
+            Ok(())
         });
     }
     let app = app.clone();
@@ -164,18 +181,15 @@ fn idle() -> bool {
     false
 }
 
-fn due(app: &AppHandle) -> bool {
-    with_plan(app, |p| Ok(p.due(now()))).unwrap_or(false)
-}
-
-/// 到期且能领到许可就备份一次；已有备份或恢复在做时跳过。
 fn run_if_due(app: &AppHandle) {
-    if !due(app) {
-        return;
-    }
-    let slot = Arc::clone(&app.state::<BackupState>().slot);
-    if let Ok(op) = slot.try_begin(OperationKind::Backup) {
-        run(app, op);
+    let job = with_plan(app, |plan| {
+        if !plan.due(now()) {
+            return Ok(None);
+        }
+        BackupJob::begin(plan, &app.state::<BackupState>().slot).map(Some)
+    });
+    if let Ok(Some(job)) = job {
+        run(app, job);
     }
 }
 
@@ -199,64 +213,43 @@ pub fn quit(app: &AppHandle) {
 /// 界面不会停在“正在备份 n/m”。
 struct Ending<'a> {
     app: &'a AppHandle,
-    op: Option<BackupOperation>,
+    job: Option<BackupJob>,
 }
 
 impl Drop for Ending<'_> {
     fn drop(&mut self) {
-        drop(self.op.take());
+        drop(self.job.take());
         publish(self.app);
     }
 }
 
-/// 按计划备份一次（在调用方的线程上）。许可必须由调用方先领到。
-fn run(app: &AppHandle, op: BackupOperation) {
-    let mut ending = Ending { app, op: Some(op) };
-    debug_assert_eq!(
-        ending.op.as_ref().expect("备份许可在结束前置空").kind(),
-        OperationKind::Backup
-    );
-    publish(app);
-    let started = now();
-    let outcome = (|| {
-        let (target, selection) = with_plan(app, |p| {
-            Ok((p.target().map(PathBuf::from), p.selection().clone()))
-        })?;
-        let Some(target) = target else {
-            return Err(no_target());
-        };
-        let registry = crate::library::registered(app)?;
-        let groups = groups(app)?;
-        let scope = compute_scope(
-            &registry,
-            &groups.list().map_err(CommandError::from)?,
-            &selection,
-        );
-        let catalog = crate::library::content_definitions(app)?;
-        let mut last = std::time::Instant::now();
-        let result = BackupTarget::new(&target).run_with_catalog(
-            &scope,
-            &BackupSources {
-                libraries: &registry,
-                groups: &groups,
-            },
-            &catalog,
-            started,
-            &mut |progress| {
-                ending
-                    .op
-                    .as_ref()
-                    .expect("备份许可在结束前置空")
-                    .report(progress);
-                if last.elapsed() > Duration::from_millis(250) || progress.done == progress.total {
-                    last = std::time::Instant::now();
-                    publish(app);
-                }
-            },
-        );
-        Ok(result)
-    })();
-    let report = with_plan(app, |plan| {
+type Outcome = Result<Result<BackupReport, kinshoko_core::backup::BackupError>, CommandError>;
+
+struct BackupJob {
+    op: BackupOperation,
+    generation: uuid::Uuid,
+    target: PathBuf,
+    selection: ScopeSelection,
+}
+
+impl BackupJob {
+    // Both begin and finish run under the plan lock. The copy itself never does.
+    fn begin(plan: &BackupPlan, slot: &Arc<OperationSlot>) -> Result<Self, CommandError> {
+        let op = slot
+            .try_begin(OperationKind::Backup)
+            .map_err(|busy| backup_running(busy.0))?;
+        Ok(Self {
+            op,
+            generation: plan.generation(),
+            target: plan.target().ok_or_else(no_target)?.to_owned(),
+            selection: plan.selection().clone(),
+        })
+    }
+
+    fn finish(self, plan: &mut BackupPlan, started: Stamp, outcome: Outcome) {
+        if self.generation != plan.generation() {
+            return;
+        }
         let (recorded, report) = match outcome {
             Ok(Ok(report)) if report.complete => (
                 plan.record_success(started, &report.snapshot_id),
@@ -269,14 +262,57 @@ fn run(app: &AppHandle, op: BackupOperation) {
             Ok(Err(e)) => (plan.record_failure(now(), e), None),
             Err(e) => (plan.record_problem(now(), e.into(), false), None),
         };
-        recorded.map(|()| report).map_err(CommandError::system)
-    });
-    let report = report.ok().flatten();
-    ending
-        .op
-        .take()
-        .expect("备份许可在结束前置空")
-        .finish(report);
+        match recorded {
+            Ok(()) => self.op.finish(report),
+            Err(error) => plan.report_save_failure(now(), plan_error(error).into()),
+        }
+    }
+}
+
+fn run(app: &AppHandle, job: BackupJob) {
+    debug_assert_eq!(job.op.kind(), OperationKind::Backup);
+    let mut ending = Ending {
+        app,
+        job: Some(job),
+    };
+    publish(app);
+    let started = now();
+    let outcome = (|| {
+        let job = ending.job.as_ref().expect("active backup");
+        let registry = crate::library::registered(app)?;
+        let groups = groups(app)?;
+        let scope = compute_scope(
+            &registry,
+            &groups.list().map_err(CommandError::from)?,
+            &job.selection,
+        );
+        let catalog = crate::library::content_definitions(app)?;
+        let mut last = std::time::Instant::now();
+        let result = BackupTarget::new(&job.target).run_with_catalog(
+            &scope,
+            &BackupSources {
+                libraries: &registry,
+                groups: &groups,
+            },
+            &catalog,
+            started,
+            &mut |progress| {
+                job.op.report(progress);
+                if last.elapsed() > Duration::from_millis(250) || progress.done == progress.total {
+                    last = std::time::Instant::now();
+                    publish(app);
+                }
+            },
+        );
+        Ok(result)
+    })();
+    let state = app.state::<BackupState>();
+    let mut cached = lock(&state.plan);
+    ending.job.take().expect("active backup").finish(
+        cached.as_mut().expect("plan loaded at begin"),
+        started,
+        outcome,
+    );
 }
 
 /// 手动备份忙时仍报 `BackupRunning`：恢复在进行时也一样（#325 已确认的既有行为）。
@@ -318,10 +354,26 @@ pub async fn set_backup_target(
                 format!("备份目标不在：{}", t.display()),
             ));
         }
-        with_plan(&app, |p| {
-            p.set_target(target.as_deref())
-                .map_err(CommandError::system)
-        })?;
+        // Clearing is the explicit reset action. Picking a folder or editing
+        // the scope must never implicitly replace an unreadable plan.
+        let state = app.state::<BackupState>();
+        {
+            let mut cached = lock(&state.plan);
+            if cached.is_none() {
+                let dir = crate::library::data_dir(&app);
+                match BackupPlan::open(&dir) {
+                    Err(e) if target.is_none() && e.kind() == std::io::ErrorKind::InvalidData => {
+                        *cached = Some(BackupPlan::rebuild(&dir).map_err(plan_error)?);
+                    }
+                    other => *cached = Some(other.map_err(plan_error)?),
+                }
+            }
+            let plan = cached.as_mut().expect("plan loaded");
+            if plan.target() != target.as_deref() {
+                plan.set_target(target.as_deref()).map_err(plan_error)?;
+                state.slot.clear_report();
+            }
+        }
         publish(&app);
         status(&app)
     })
@@ -334,9 +386,7 @@ pub async fn set_backup_selection(
     selection: ScopeSelection,
 ) -> Result<BackupStatus, CommandError> {
     command(move || {
-        with_plan(&app, |p| {
-            p.set_selection(selection).map_err(CommandError::system)
-        })?;
+        with_plan(&app, |p| p.set_selection(selection).map_err(plan_error))?;
         publish(&app);
         status(&app)
     })
@@ -391,16 +441,17 @@ pub async fn backup_preview(
 /// 命令返回成功时许可已经领到，这次备份不会被退出等待漏掉。
 #[tauri::command]
 pub async fn start_backup(app: AppHandle) -> Result<(), CommandError> {
-    let op = app
-        .state::<BackupState>()
-        .slot
-        .try_begin(OperationKind::Backup)
-        .map_err(|busy| backup_running(busy.0))?;
-    let _join = std::thread::Builder::new()
-        .name("kinshoko-backup-manual".into())
-        .spawn(move || run(&app, op))
-        .map_err(CommandError::system)?;
-    Ok(())
+    command(move || {
+        let job = with_plan(&app, |plan| {
+            BackupJob::begin(plan, &app.state::<BackupState>().slot)
+        })?;
+        std::thread::Builder::new()
+            .name("kinshoko-backup-manual".into())
+            .spawn(move || run(&app, job))
+            .map_err(CommandError::system)?;
+        Ok(())
+    })
+    .await
 }
 
 /// 备份目标里的日期，新的在前；读不了的另列。

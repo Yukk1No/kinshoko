@@ -22,6 +22,44 @@ afterEach(() => {
 });
 
 describe("设置：备份", () => {
+  it("reports an unreadable plan at startup and rebuilds only on request", async () => {
+    const problem: CommandError = { code: "backupIo", detail: "backup.json" };
+    const fake = backend({
+      backup_status: () => {
+        throw problem;
+      },
+      set_backup_target: empty,
+      backup_preview: narrowed,
+    });
+    render(
+      <>
+        <BackupReminder />
+        <BackupSettings />
+      </>,
+    );
+    await screen.findByText(errorText(problem), { selector: "p" });
+    await screen.findByText(/backup.json/, { selector: ".k-toast *" });
+    expect(fake.calls("set_backup_target")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    await screen.findByRole("button", { name: "开启" });
+    expect(fake.calls("set_backup_target")[0].args).toEqual({ target: null });
+    await waitFor(() => expect(screen.queryByText(/backup.json/)).toBeNull());
+  });
+
+  it("shows a receipt write failure without claiming success", async () => {
+    const reason: CommandError = { code: "backupIo", detail: "backup.json" };
+    backend({
+      backup_status: {
+        ...withTarget,
+        plan: { ...withTarget.plan, lastFailure: { at, reason, targetUnavailable: false } },
+      },
+      backup_preview: narrowed,
+    });
+    render(<BackupSettings />);
+    expect((await screen.findByRole("alert")).textContent).toContain(errorText(reason));
+    expect(screen.queryByText("已备份")).toBeNull();
+  });
+
   it.each([false, true])(
     "coalesces rapid selections before starting a manual backup (start requested: %s)",
     async (startRequested) => {
