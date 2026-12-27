@@ -32,12 +32,14 @@ const catalogTag = (id: string, zh: string | null, external: string): CatalogTag
 });
 
 /** 后端：一张图一个尚未翻译的标签；保存名称偏好后它按新名字显示。 */
-function backend() {
+function backend(multiple = false) {
   const state = { name: null as string | null, edits: [] as unknown[] };
   fakeBackend.typed({
     catalog_image_tags: () => {
       const tag = state.name ? label("t-ahoge", state.name) : label("t-ahoge", "ahoge", true);
-      return { image: image(tag), identities: [{ localTagId: "t-ahoge", catalogId: "c-ahoge", tag }] };
+      const identities = [{ localTagId: "t-ahoge", catalogId: "c-ahoge", tag }];
+      if (multiple) identities.push({ localTagId: "t-ahoge", catalogId: "c-other", tag: label("c-other", "阿呆毛") });
+      return { image: image(tag), identities };
     },
     inspect_tag_catalog: {
       libraries: [],
@@ -104,14 +106,18 @@ it("取消不保存", async () => {
   expect(state.edits).toEqual([]);
 });
 
-it("弹框里的链接打开设置的显示名，并定位到这个标签", async () => {
-  backend();
+it("同一标签列出全部归一说明，改名仍定位到第一条身份", async () => {
+  backend(true);
   const open = vi.fn();
   render(
     <OpenTagNameSettings value={open}>
       <TagPanel libraryId="L1" ids={["a"]} safe={false} generation={0} onError={() => {}} />
     </OpenTagNameSettings>,
   );
+  fireEvent.focus((await screen.findByText("ahoge")).closest("li")!);
+  const tip = await screen.findByRole("dialog", { name: "“ahoge”的出处" });
+  expect(tip.textContent).toContain("对应到：ahoge");
+  expect(tip.textContent).toContain("对应到：阿呆毛");
   fireEvent.click(await screen.findByRole("button", { name: "重命名“ahoge”" }));
   const dialog = await screen.findByRole("dialog", { name: "重命名“ahoge”" });
   fireEvent.click(within(dialog).getByRole("button", { name: "在设置中管理“ahoge”的名称和别名" }));
