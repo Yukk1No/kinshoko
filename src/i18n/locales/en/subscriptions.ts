@@ -170,6 +170,8 @@ const subscriptions: Translation<typeof zh> = {
     searchResult: "Search “{{word}}”",
     findWorkFailed: "Couldn't open the work: {{error}}",
     workNotFound: "No such work",
+    retryAt: "{{reason}}. Try again after {{time}}.",
+    backToSearch: "Back to search",
     closeSearch: "Close search",
     findArtistFailed: "Couldn't load the artist: {{error}}",
     noMatchingArtists: "No artists match that name",
