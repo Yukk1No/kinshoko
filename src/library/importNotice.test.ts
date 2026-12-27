@@ -1,4 +1,5 @@
 import { expect, it, vi } from "vitest";
+import { i18n } from "../i18n/instance";
 import type { ImportReport } from "../bindings/ImportReport";
 import type { ImportItem } from "../bindings/ImportItem";
 import { importNotice, summarizeImport } from "./ImportBarParts";
@@ -39,17 +40,45 @@ it("取消、或者一张也没进来时不带“打开”", () => {
   expect(importNotice(report([]), null).toast(vi.fn(), vi.fn()).action).toBeUndefined();
 });
 
-it("只有重复项时提示未导入图片，并可查看回执而不是打开目标", () => {
+it("只有重复项时提示已在图库中，并可查看回执而不是打开目标", () => {
   const view = vi.fn();
   const show = vi.fn();
   const toast = importNotice(report([{ path: "a.png", outcome: { kind: "merged", imageId: "a" } }]), null).toast(
     view,
     show,
   );
-  expect(toast).toMatchObject({ title: "未导入图片", tone: "alert", action: { label: "查看" } });
+  expect(toast).toMatchObject({ title: "这些图片已在图库中", tone: "info", action: { label: "查看" } });
   toast.action?.onClick();
   expect(view).toHaveBeenCalledTimes(1);
   expect(show).not.toHaveBeenCalled();
+});
+
+it("Eagle 只更新信息时提示成功，失败、取消和隐去数量仍各自说明", () => {
+  const updated: ImportItem = { path: "a.png", outcome: { kind: "refreshed", imageId: "a" } };
+  const eagle = { ...report([updated]), fromEagle: true };
+  const notice = (overrides: Partial<ImportReport>) => importNotice({ ...eagle, ...overrides }, null).toast(vi.fn());
+  expect(notice({})).toMatchObject({ title: "已更新图片信息", tone: "success", action: { label: "查看" } });
+  expect(notice({ cancelled: true })).toMatchObject({ title: "导入已取消", tone: "info" });
+  expect(notice({ privateSummary: true })).toMatchObject({ title: "导入完成" });
+  expect(notice({ items: [updated, { path: "b", outcome: { kind: "emptyFile" } }] })).toMatchObject({
+    title: "未导入图片",
+    tone: "alert",
+    timeout: 0,
+  });
+});
+
+it("英文也区分重复、更新和重新导入", async () => {
+  const previous = i18n.language;
+  try {
+    await i18n.changeLanguage("en");
+    const title = (kind: "merged" | "refreshed") =>
+      importNotice(report([{ path: "a", outcome: { kind, imageId: "a" } }]), null).toast(vi.fn()).title;
+    expect(title("merged")).toBe("These images are already in the library");
+    expect(title("refreshed")).toBe("Image information updated");
+    expect(i18n.t("importing:result.retry")).toBe("Reimport");
+  } finally {
+    await i18n.changeLanguage(previous);
+  }
 });
 
 it("松手直接放进文件夹、只新增了图时，一句话写明张数与去向，“查看”与“撤销”并排", () => {

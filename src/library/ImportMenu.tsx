@@ -43,6 +43,7 @@ export function ImportMenu({
   ComponentProps<typeof ImportBar>,
   | "libraryId"
   | "libraryName"
+  | "receiptsBusy"
   | "running"
   | "finished"
   | "completions"
@@ -87,7 +88,16 @@ export function ImportMenu({
       handPicked.current = false;
     }
   }, []);
-  const active = running !== null;
+  // 结束事件可能先于启动响应或轮询到达。只排除已收到终态的占位记录，
+  // 不能因为选中了旧回执就忽略其他任务，后端标明正在收尾的也仍然占用。
+  const [ended, setEnded] = useState<ReadonlySet<string>>(() => new Set());
+  const completion = completions.find((entry) => !entry.settled);
+  if (receipts.busy && completion && !ended.has(completion.taskId)) setEnded(new Set(ended).add(completion.taskId));
+  if (!receipts.busy && ended.size) setEnded(new Set());
+  // 没有任何回执时，进度事件可能是预检期间收到的第一条任务消息。
+  const active = receipts.busy
+    ? ended.size === 0 || tasks.some((entry) => entry.finishing || (!entry.report && !ended.has(entry.taskId)))
+    : !task && running !== null;
   const library = context.providers.find((provider) => provider.registration.library.id === destination?.libraryId)
     ?.registration.library;
   const folderAt = (at: SaveDestination): DropFolder | null => {
@@ -169,7 +179,7 @@ export function ImportMenu({
         onFolder={via("folder")}
         onEagle={via("eagle")}
         onSharePackage={via("sharePackage")}
-        onShowTasks={tasks.length > 0 || active || finished ? () => actions.current?.showTasks() : undefined}
+        onShowTasks={tasks.length > 0 || running || finished ? () => actions.current?.showTasks() : undefined}
       />
       <ImportBar
         {...p}
@@ -183,6 +193,7 @@ export function ImportMenu({
         destinationReady={context.ready && destinationAvailable(destination, context.providers)}
         viewedFolder={context.ready ? viewed : null}
         folderAt={folderAt}
+        receiptsBusy={active}
         running={running}
         finished={finished}
         completions={completions}

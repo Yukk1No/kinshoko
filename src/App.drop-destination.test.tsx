@@ -8,7 +8,11 @@ import { dropFiles } from "./test/fileDrop";
 import { status } from "./subscriptions/subscriptions.fixtures";
 import "./test/subscriptionsPage";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  // 后端夹具每次从 T1 开始，不能复用上一个用例已消耗的撤销记录。
+  localStorage.clear();
+});
 
 /** 直接放进“人物”的那次导入。 */
 const intoPeople = (paths: string[]) => ({
@@ -279,6 +283,27 @@ it.each([
   expect(await screen.findByText("已撤销导入")).toBeTruthy();
   expect(sent("undo_import_batch")).toEqual([{ libraryId: "L1", taskId: "T1" }]);
   await waitFor(() => expect(sent("dismiss_import")).toEqual([{ libraryId: "L1", taskId: "T1" }]));
+});
+
+it("拖到别的文件夹后点查看，仍能从结果卡撤销原任务", async () => {
+  let tasks: ImportTaskSnapshot[] = [];
+  backend(library, undefined, {
+    import_tasks: () => tasks,
+    undo_import_batch: { undoneCount: 1, skippedCount: 0, privateSummary: false },
+    dismiss_import: () => null,
+  });
+  render(<App />);
+  await screen.findAllByRole("img");
+  await expandLibrary();
+  await dropFiles(await screen.findByRole("button", { name: "人物（1 张）" }))(["D:/a.png"]);
+  await waitFor(() => expect(sent("start_import")).toEqual([intoPeople(["D:/a.png"])]));
+  tasks = [landed(["a"])];
+  fireEvent.click(await screen.findByRole("button", { name: "查看" }, { timeout: 5000 }));
+  const card = await screen.findByRole("region", { name: "导入结果" });
+  fireEvent.click(within(card).getByRole("button", { name: "撤销" }));
+  await screen.findByText("已撤销导入");
+  expect(sent("undo_import_batch")).toEqual([{ libraryId: "L1", taskId: "T1" }]);
+  expect(sent("dismiss_import")).toEqual([{ libraryId: "L1", taskId: "T1" }]);
 });
 
 it("外部文件直接进入折起的图库时，停在原地也能临时展开", async () => {
