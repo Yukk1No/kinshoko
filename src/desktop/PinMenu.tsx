@@ -164,7 +164,7 @@ export function DesktopMenuView() {
     if (!now || handled.current === now.generation) return;
     handled.current = now.generation;
     setClosedGeneration(now.generation);
-    // IPC 断开时也停止续期，原生端会收回这次菜单。
+    // 忽略失败：页面已停止续期，即使关闭 IPC 断开，原生端也会超时收回菜单。
     queueOf(now).finish(() => void closeDesktopMenu(now.generation).catch(() => {}));
   }, [queueOf]);
   const act = useCallback(
