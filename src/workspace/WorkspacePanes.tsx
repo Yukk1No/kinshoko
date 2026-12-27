@@ -108,7 +108,9 @@ export function WorkspaceDesk({
 
   return (
     <SheetDesk {...desk} style={{ "--sidebar-width": `${sheetWidth}px` } as CSSProperties}>
-      <PaneLayout value={{ ...panes, sidebar, borrowed, open: paneOpen || borrowed, panelSlide }}>{children}</PaneLayout>
+      <PaneLayout value={{ ...panes, sidebar, borrowed, open: paneOpen || borrowed, panelSlide }}>
+        {children}
+      </PaneLayout>
     </SheetDesk>
   );
 }

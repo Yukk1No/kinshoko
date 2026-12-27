@@ -2,6 +2,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ImportUndoResult } from "../bindings/ImportUndoResult";
 import { fakeBackend } from "../test/backend";
+import { ToastProvider } from "../ui/Toast";
 import { useImportUndo } from "./useImportUndo";
 
 const dismiss = vi.fn();
@@ -9,7 +10,7 @@ beforeEach(() => dismiss.mockReset());
 
 const undo = (reply: Parameters<typeof fakeBackend.typed>[0]) => {
   const backend = fakeBackend.typed(reply);
-  const { result } = renderHook(() => useImportUndo(dismiss));
+  const { result } = renderHook(() => useImportUndo(dismiss), { wrapper: ToastProvider });
   act(() => result.current("L1", "T1"));
   return backend;
 };

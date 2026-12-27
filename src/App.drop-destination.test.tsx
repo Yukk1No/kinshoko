@@ -201,6 +201,7 @@ it("看着普通文件夹时墙上让出一格写明去向，指到别的行就�
   expect(people.dataset.drop).toBe("files");
   expect(within(people).getByText("+3")).toBeTruthy();
 
+  fireEvent.dragEnter(hair, three);
   fireEvent.dragOver(hair, three);
   expect(screen.getByRole("img", { name: "松开即可导入 3 张到 发型" }).textContent).toBe("人物发型3 张");
   expect(hair.dataset.drop).toBe("files");

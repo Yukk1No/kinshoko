@@ -64,7 +64,10 @@ it("松手直接放进文件夹、只新增了图时，一句话写明张数与�
 
 it("直接放进文件夹但有重复、失败或封印项时仍列明细，有图进来就能撤销", () => {
   const undo = vi.fn();
-  const failed: ImportItem = { path: "bad.png", outcome: { kind: "readFailed", reason: { code: "system", detail: "x" } } };
+  const failed: ImportItem = {
+    path: "bad.png",
+    outcome: { kind: "readFailed", reason: { code: "system", detail: "x" } },
+  };
   const merged: ImportItem = { path: "m.png", outcome: { kind: "merged", imageId: "m" } };
   for (const extra of [failed, merged]) {
     const toast = importNotice(report([...imported(2), extra]), null, [], "人物").toast(vi.fn(), vi.fn(), undo);
@@ -72,7 +75,10 @@ it("直接放进文件夹但有重复、失败或封印项时仍列明细，有�
     expect(toast.description).toBeTruthy();
   }
   const hidden = { ...report([]), privateSummary: true };
-  expect(importNotice(hidden, null, [], "人物").toast(vi.fn(), vi.fn(), undo)).toMatchObject({ title: "导入完成", undo });
+  expect(importNotice(hidden, null, [], "人物").toast(vi.fn(), vi.fn(), undo)).toMatchObject({
+    title: "导入完成",
+    undo,
+  });
   // 一张都没进来：没有可撤销的。
   expect(importNotice(report([failed]), null, [], "人物").toast(vi.fn(), vi.fn(), undo).undo).toBeUndefined();
 });

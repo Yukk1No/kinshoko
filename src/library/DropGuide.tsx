@@ -40,7 +40,15 @@ export function DropGuide({
   );
 }
 
-function DropSlot({ folder, count, cellWidth }: { folder: DropFolder; count?: number; cellWidth: () => number | null }) {
+function DropSlot({
+  folder,
+  count,
+  cellWidth,
+}: {
+  folder: DropFolder;
+  count?: number;
+  cellWidth: () => number | null;
+}) {
   const { t } = useTranslation("importing");
   const uiScale = useUiScale();
   const [width, setWidth] = useState<number | null>(null);

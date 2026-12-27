@@ -139,9 +139,7 @@ export function FolderRow({
             </span>
           )}
           <Name className="sidebar-label k-label">{node.name}</Name>
-          {files?.count !== undefined && (
-            <span className="sidebar-incoming k-label">+{formatNumber(files.count)}</span>
-          )}
+          {files?.count !== undefined && <span className="sidebar-incoming k-label">+{formatNumber(files.count)}</span>}
           <span className="sidebar-count k-label">{count}</span>
         </ContextMenu.Trigger>
         <MenuPopup label={t("folders.actions", { name: node.name })} width={200}>

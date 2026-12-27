@@ -20,11 +20,7 @@ export function useImportUndo(dismissReceipt: (taskId: string) => void) {
     (libraryId: string, taskId: string) => {
       const report = ({ undoneCount, skippedCount, privateSummary }: ImportUndoResult) => {
         const { t, dismissReceipt } = latest.current;
-        const kept = privateSummary
-          ? t("someKept")
-          : skippedCount > 0
-            ? t("kept", { count: skippedCount })
-            : undefined;
+        const kept = privateSummary ? t("someKept") : skippedCount > 0 ? t("kept", { count: skippedCount }) : undefined;
         toast.show({
           title: undoneCount > 0 ? t("done") : t("nothing"),
           description: kept,
