@@ -15,7 +15,7 @@ import type { CaptureRequest, CaptureRequestHandled } from "../desktop/captureRe
 import { Tip } from "../ui/Tip";
 import { EmptyState } from "../ui/EmptyState";
 import { ScrollArea } from "../ui/ScrollArea";
-import { WinCtrls } from "../ui/WinCtrls";
+import { WindowTopbar } from "./WindowTopbar";
 import { useToast } from "../ui/Toast";
 import { errorText } from "../ipc/commandError";
 import { usePackageDrop } from "../backup/kinshokoFile";
@@ -94,10 +94,7 @@ export function EmptyWorkspace({
         </SideSheet>
       )}
       <main className="app-main app-main-centered">
-        <header className="topbar is-empty" data-tauri-drag-region>
-          <span className="k-grow" />
-          <WinCtrls />
-        </header>
+        <WindowTopbar />
         <div className="wall-host" ref={attach}>
           <ScrollArea className="library-start-area">
             <div className="library-start-content" inert={preview.id !== null}>

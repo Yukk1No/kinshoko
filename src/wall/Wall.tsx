@@ -9,7 +9,7 @@ import { ContextMenu } from "@base-ui/react/context-menu";
 import { MenuPopup } from "../ui/Menu";
 import { useUiScale } from "../shell/uiScale";
 import { useDevicePixelRatio } from "../ui/devicePixelRatio";
-import { MasonryWall, type MasonryWallHandle, type WallCardAdapter } from "./core";
+import { MasonryWall, type MasonryWallHandle } from "./core";
 import { ensureDoubleClickLoader } from "./doubleClick";
 import type { WallMenuTarget } from "./WallMenu";
 import {
@@ -26,9 +26,9 @@ import {
   wallAnchorKey,
   imageDragMode,
 } from "./wallShared";
-import { wallCardNode, type CardHandlers } from "./WallCard";
-import { cardInset, TRAY_PAD, veiledSheets, stackHolding, storableAnchor } from "./imageSets";
-import { cardRenderKey, sameBrowserCard, type WallCardItem } from "./mountedCardNode";
+import type { CardHandlers } from "./WallCard";
+import { cardInset, TRAY_PAD, stackHolding, storableAnchor } from "./imageSets";
+import { createWallCardAdapter, type WallCardItem } from "./wallCardAdapter";
 import { useTrayGhosts } from "./useTrayGhosts";
 import { useWallHandle } from "./useWallHandle";
 import { useWallPages } from "./useWallPages";
@@ -326,10 +326,6 @@ export function Wall({
 
   const cardHandlers = useRef<CardHandlers>(null!);
   cardHandlers.current = {
-    click: () => {},
-    open: openCard,
-    cardKey: () => {},
-    dragStart: () => {},
     inspect:
       onInspectSources &&
       ((card) => {
@@ -342,7 +338,6 @@ export function Wall({
     openTray: (card) => {
       if (card.set) switchTray(card);
     },
-    check: () => {},
   };
 
   // Ctrl+V 导入属于整页，不操作底下的图。遮挡期间查外框是否仍在活动页，跳过真墙自己的 inert。
@@ -365,41 +360,18 @@ export function Wall({
   );
 
   const dragMode = imageDragMode(workspaceScope);
-  const cardAdapter: WallCardAdapter<WallCardItem> = {
-    sameItem: (a, b) => sameBrowserCard(a.card, b.card),
-    renderKey: ({ card }) =>
-      cardRenderKey({
-        uiScale,
-        veiled: card.adult && (safeMode || !revealed.has(card.id)),
-        leaving: card.adult && safeMode,
-        landing: arriving.has(card.id),
-        tier,
-        language,
-        veiledPages: veiledSheets(card, safeMode, revealed),
-        dragMode,
-      }),
-    renderCard: ({ item, box, trayIndex, itemProps, toggleSelect }) => {
-      const card = item.card;
-      const veiled = card.adult && (safeMode || !revealed.has(card.id));
-      return wallCardNode({
-        card,
-        thumbnailPx,
-        b: box,
-        landing: arriving.has(card.id),
-        veiled,
-        leaving: card.adult && safeMode,
-        selected,
-        dragMode,
-        cardHandlers,
-        lastOpened,
-        trayPage: trayIndex,
-        uiScale,
-        veiledPages: veiledSheets(card, safeMode, revealed),
-        itemProps,
-        toggleSelect,
-      });
-    },
-  };
+  const cardAdapter = createWallCardAdapter({
+    uiScale,
+    safeMode,
+    revealed,
+    arriving,
+    tier,
+    language,
+    thumbnailPx,
+    dragMode,
+    cardHandlers,
+    lastOpened,
+  });
 
   // 智能文件夹本身就是一组条件：空着时与查找没有结果说同一句，不说图库是空的。
   const matching = searching || workspaceScope.kind === "smartFolder";

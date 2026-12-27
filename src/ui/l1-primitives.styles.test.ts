@@ -30,10 +30,6 @@ const DIALOG_CLOSE_OVERRIDE_ALLOWLIST: Record<string, string> = {
   '../subscriptions/FirstRunDialog.tsx: purpose="info" showClose=false':
     "首次使用说明的底栏已有离开操作，右上角不再重复 ×",
 };
-// 主墙仍是未迁移的遗留实现；新墙与浏览页统一走 MediaCardFrame。M3 的画师目录卡是“3 图加名字加底栏”的复合卡，
-// 不能直接套整张都是图的 MediaCardFrame；按补充件复核报告登记在这里，选中环仍与浮纸投影分层叠加。
-const LEGACY_CARD_CSS = new Set(["../wall/wall.css", "../pixiv/artist-directory.css"]);
-
 const BASE_UI_DIALOG_SPECIFIER = /(?:from\s+|import\s*\(\s*)["']@base-ui\/react\/(?:alert-)?dialog(?:\/[^"']*)?["']/;
 const BASE_UI_ROOT_DIALOG_IMPORT =
   /\b(?:import|export)\s*\{[^}]*\b(?:Alert)?Dialog\b[^}]*\}\s*from\s*["']@base-ui\/react["']/;
@@ -85,9 +81,10 @@ function copiedCardSelections(css: string): string[] {
   return rules(css)
     .filter(
       ([selector, body]) =>
-        /(?:^|[.\s:])(?:[\w-]*card[\w-]*)\b/i.test(selector) &&
-        /aria-selected|data-selected|data-on/.test(selector) &&
-        /(?:outline|box-shadow)\s*:[^;]*var\(--accent/.test(body),
+        /box-shadow\s*:[^;]*0\s+0\s+0\s+4px\s+var\(--accent\)/.test(body) ||
+        (/(?:^|[.\s:])(?:[\w-]*card[\w-]*)\b/i.test(selector) &&
+          /aria-selected|data-selected|data-on/.test(selector) &&
+          /(?:outline|box-shadow)\s*:[^;]*var\(--accent/.test(body)),
     )
     .map(([selector]) => selector);
 }
@@ -121,21 +118,32 @@ describe("L1 骨架原语样式", () => {
   it("媒体卡片选中描边、焦点环与四角槽位锁在原语里", () => {
     const selected = cssRule(mediaCard, '.k-media-card[data-selected="true"]');
     expect(selected.outline).toBe("0");
-    expect(selected["box-shadow"].replace(/\s+/g, " ")).toBe(
-      "0 0 0 2px var(--k-card-ring-gap, var(--wall)), 0 0 0 4px var(--accent)",
-    );
+    expect(selected["box-shadow"].replace(/\s+/g, " ")).toBe("var(--k-card-ring, var(--selection-ring))");
     const stackSelected = cssRule(mediaCard, '.k-media-card.is-stack[data-selected="true"] .k-media-card-content');
-    expect(stackSelected["box-shadow"].replace(/\s+/g, " ")).toBe(
-      "0 0 0 2px var(--k-card-ring-gap, var(--wall)), 0 0 0 4px var(--accent)",
-    );
+    expect(stackSelected["box-shadow"].replace(/\s+/g, " ")).toBe("var(--k-card-ring, var(--selection-ring))");
     expect(cssRule(mediaCard, ".k-media-card:has(.k-media-card-open:focus-visible)").outline).toBe("var(--focus-ring)");
     expect(cssRule(mediaCard, ".k-media-card:focus-visible").outline).toBe("var(--focus-ring)");
     expect(cssRule(cardMarks, ".k-media-corner").position).toBe("absolute");
     expect(cssRule(cardMarks, ".k-media-corner.is-bottomEnd").right).toBe("8px");
   });
 
+  it("墙、叠纸封面、拖入位置和截图闪烁共用选中环", () => {
+    const materials = sheets["../styles/tokens-materials.css"].replace(/\s+/g, " ");
+    expect(materials).toContain("--selection-ring: 0 0 0 2px var(--wall), 0 0 0 4px var(--accent)");
+    expect(materials).toContain("--selection-ring-sheet: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent)");
+    for (const selector of ['.card[aria-selected="true"]', '.card.is-stack[aria-selected="true"] > .stack-cover']) {
+      expect(cssRule(sheets["../wall/wall.css"], selector)["box-shadow"]).toBe("var(--selection-ring)");
+    }
+    expect(cssRule(sheets["../wall/drop-slot.css"], ".wall-drop-slot")["box-shadow"]).toBe("var(--selection-ring)");
+    expect(cssRule(sheets["../desktop/capture-history.css"], ".capture-tile[data-flash]")["box-shadow"]).toBe(
+      "var(--selection-ring-sheet)",
+    );
+  });
+
   it("纸上的卡片（截图侧栏）选中环缝透出纸色", () => {
-    expect(cssRule(mediaCard, '.k-media-card[data-surface="sheet"]')["--k-card-ring-gap"]).toBe("var(--surface)");
+    expect(cssRule(mediaCard, '.k-media-card[data-surface="sheet"]')["--k-card-ring"]).toBe(
+      "var(--selection-ring-sheet)",
+    );
   });
 
   it("对话框外壳的容器焦点不画环，关闭叉属于外壳", () => {
@@ -204,9 +212,9 @@ describe("L1 静态护栏", () => {
   });
 
   it("卡片选中描边不复制到功能样式", () => {
-    const offenders = Object.entries(sheets)
-      .filter(([path]) => path !== "./media-card.css" && !LEGACY_CARD_CSS.has(path))
-      .flatMap(([path, css]) => copiedCardSelections(css).map((selector) => `${path}: ${selector}`));
+    const offenders = Object.entries(sheets).flatMap(([path, css]) =>
+      copiedCardSelections(css).map((selector) => `${path}: ${selector}`),
+    );
     expect(offenders).toEqual([]);
   });
 
@@ -242,6 +250,9 @@ describe("L1 静态护栏", () => {
       ".topbar",
       ".pane-head",
     ]);
+    expect(
+      copiedCardSelections(".tile[data-flash] { box-shadow: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent); }"),
+    ).toEqual([".tile[data-flash]"]);
     expect(copiedCardSelections(".pw-card[data-on] { outline: 3px solid var(--accent-strong); }")).toEqual([
       ".pw-card[data-on]",
     ]);

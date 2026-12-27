@@ -63,7 +63,9 @@ describe("查找框最前面的文件夹", () => {
 
 describe("顶栏在任何宽度下都只有一行", () => {
   it("没有哪条规则让顶栏换行或改高度", () => {
-    const bar = rules.filter((rule) => /^\.topbar(\.is-[a-z]+|\[[^\]]+\]|:not\([^)]*\))*$/.test(selectorOf(rule)));
+    const bar = rules.filter((rule) =>
+      /^\.(?:k-page-topbar|topbar)(\.is-[a-z]+|\[[^\]]+\]|:not\([^)]*\))*$/.test(selectorOf(rule)),
+    );
     expect(bar.length).toBeGreaterThan(1);
     const names = bar.flatMap(declarationsOf).map(([name, value]) => `${name}: ${value}`);
     expect(names.filter((decl) => /^(flex-wrap|flex-flow|max-height)/.test(decl))).toEqual([]);

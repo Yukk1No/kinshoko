@@ -2,6 +2,9 @@
    与 tokens.css 一起是令牌的唯一来源（design/ui-system/tokens.md「令牌来源」），在 src/styles.css 里紧跟 tokens.css 进 tokens 层。
    这里的值可以引用 tokens.css 的基础色；tokens.css 不引用这里。 */
 :root {
+  --selection-ring: 0 0 0 2px var(--wall), 0 0 0 4px var(--accent);
+  --selection-ring-sheet: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+
   /* 精确查找开启时的金色浅槽、图片大小滑条（#102 方案 C3） */
   --exact-on-bg: light-dark(rgba(227, 179, 79, 0.16), rgba(227, 179, 79, 0.18));
   --exact-on-ink: light-dark(#9a6a10, #e9c26e);

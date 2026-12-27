@@ -41,6 +41,7 @@ async function narrow() {
   fireEvent.click(await smartRow("横图"));
   await screen.findByRole("button", { name: "横图 整个图库" });
   await waitFor(() => expect(findButton()).toBeTruthy());
+  expect(document.querySelector("header.k-page-topbar.topbar[data-tauri-drag-region] > .topbar-tools")).toBeTruthy();
   return fake;
 }
 

@@ -18,6 +18,7 @@ import type { FinishedImport, RunningImport } from "./ImportBar";
 export type ImportReceipts = {
   /** 上下文代次：安全模式或工作区变化时递增；轮询结果带着发出时的代次，不同就丢弃。 */
   readonly context: number;
+  readonly completions: readonly ImportCompletion[];
   /** 轮询到的回执加上还没轮询到的启动记录，去掉已关闭的；上下文失效时原地隐去成功统计。 */
   readonly listed: readonly ImportTaskSnapshot[];
   /** 启动命令返回、轮询还没列出的任务回执（乐观记录）。 */
@@ -51,6 +52,7 @@ export type ReceiptEvent =
 
 export const emptyReceipts: ImportReceipts = {
   context: 0,
+  completions: [],
   listed: [],
   pending: new Map(),
   dismissed: new Set(),
@@ -63,15 +65,46 @@ export const emptyReceipts: ImportReceipts = {
 
 /** 隐去成功的各类统计，只留需要重试或处理的项（安全模式或工作区变化后，新的回执到来之前）。 */
 export function concealSuccesses(report: ImportReport): ImportReport {
-  return {
-    ...report,
-    privateSummary: true,
-    eagleMissing: 0,
-    trashDuplicates: report.trashDuplicates || report.items.some((item) => item.outcome.kind === "trashDuplicate"),
-    items: report.items.filter((item) =>
-      ["readFailed", "unsupported", "emptyFile", "skippedDeleted"].includes(item.outcome.kind),
-    ),
-  };
+  const items: ImportReport["items"] = [];
+  let trashDuplicates = report.trashDuplicates;
+  for (const item of report.items) {
+    switch (item.outcome.kind) {
+      case "trashDuplicate":
+        trashDuplicates = true;
+        break;
+      case "readFailed":
+      case "unsupported":
+      case "emptyFile":
+      case "skippedDeleted":
+        items.push(item);
+        break;
+    }
+  }
+  return { ...report, privateSummary: true, eagleMissing: 0, trashDuplicates, items };
+}
+
+/** IPC 重建的明细按顺序比一次，不把整批路径和图片 ID 序列化成两份大字符串。 */
+function sameReport(a: ImportReport | null, b: ImportReport | null) {
+  if (a === b) return true;
+  if (!a || !b || a.items.length !== b.items.length) return false;
+  const { items, ...metadata } = a;
+  const { items: otherItems, ...otherMetadata } = b;
+  if (JSON.stringify(metadata) !== JSON.stringify(otherMetadata)) return false;
+  return (
+    items === otherItems ||
+    items.every((item, i) => {
+      const other = otherItems[i];
+      if (item === other) return true;
+      const x = item.outcome,
+        y = other.outcome;
+      if (item.path !== other.path || x.kind !== y.kind) return false;
+      if ("imageId" in x && "imageId" in y && x.imageId !== y.imageId) return false;
+      if (x.kind === "newVersion" && y.kind === "newVersion") return x.previousImageId === y.previousImageId;
+      if (x.kind === "readFailed" && y.kind === "readFailed")
+        return JSON.stringify(x.reason) === JSON.stringify(y.reason);
+      return true;
+    })
+  );
 }
 
 /** 进度事件与任务轮询取更靠前的：写入目标不是可写句柄时事件到不了，启动时记下的 0/0 不能盖住轮询。 */
@@ -96,9 +129,9 @@ const withoutItem = <T>(set: ReadonlySet<T>, item: T) => {
 
 /** 卡片上这个任务的报告：轮询有就用轮询的，否则用事件带来的（隐去成功统计）。 */
 const reportOf = (state: ImportReceipts, entry: ImportTaskSnapshot) =>
-  entry.report ?? (state.report?.taskId === entry.taskId ? concealSuccesses(state.report.report) : null);
+  entry.report ?? (state.report?.taskId === entry.taskId ? state.report.report : null);
 
-export function receiveReceipt(state: ImportReceipts, event: ReceiptEvent): ImportReceipts {
+function reduceReceipt(state: ImportReceipts, event: ReceiptEvent): ImportReceipts {
   switch (event.kind) {
     case "started": {
       const { taskId, receipt } = event;
@@ -134,7 +167,7 @@ export function receiveReceipt(state: ImportReceipts, event: ReceiptEvent): Impo
         ended: withItem(state.ended, taskId),
         live: null,
         progress: null,
-        report: { taskId, report, libraryId },
+        report: { taskId, report: concealSuccesses(report), libraryId },
       };
     }
     case "snapshotReceived": {
@@ -143,8 +176,21 @@ export function receiveReceipt(state: ImportReceipts, event: ReceiptEvent): Impo
       const pending = new Map(state.pending);
       for (const task of event.tasks) pending.delete(task.taskId);
       const listed = [...event.tasks, ...pending.values()].filter((t) => !state.dismissed.has(t.taskId));
+      const previous = new Map(state.listed.map((task) => [task.taskId, task]));
+      for (const [index, task] of listed.entries()) {
+        const prior = previous.get(task.taskId);
+        if (!prior || prior === task) continue;
+        // IPC 会重建对象。同一任务的明细也可能随可见性变化，不能只比任务号或张数。
+        const { report, progress, ...fields } = task;
+        const { report: old, progress: oldProgress, ...oldFields } = prior;
+        if (!sameReport(report, old)) continue;
+        if (JSON.stringify(fields) !== JSON.stringify(oldFields)) listed[index] = { ...task, report: old };
+        else
+          listed[index] =
+            progress.done === oldProgress.done && progress.total === oldProgress.total ? prior : { ...prior, progress };
+      }
       const samePending = pending.size === state.pending.size;
-      const sameListed = JSON.stringify(listed) === JSON.stringify(state.listed);
+      const sameListed = listed.length === state.listed.length && listed.every((t, i) => t === state.listed[i]);
       if (samePending && sameListed) return state;
       return { ...state, pending: samePending ? state.pending : pending, listed: sameListed ? state.listed : listed };
     }
@@ -205,6 +251,63 @@ export function importPhase(task: ImportTaskSnapshot, report = task.report) {
   return task.finishing ? "finalizing" : "finished";
 }
 
+const owner = (t: ImportTaskSnapshot) => ({
+  taskId: t.taskId,
+  libraryId: t.destination.libraryId,
+  destination: t.destination,
+  libraryName: t.libraryName,
+  folderName: t.folderName ?? undefined,
+});
+
+export function receiptsBusy(listed: readonly ImportTaskSnapshot[]) {
+  return listed.some((task) => importPhase(task) !== "finished");
+}
+
+export function receiveReceipt(state: ImportReceipts, event: ReceiptEvent): ImportReceipts {
+  const next = reduceReceipt(state, event);
+  if (next.listed === state.listed && next.report === state.report && next.dismissed === state.dismissed) return next;
+  const completions = completedTasks(next);
+  return completions.length === state.completions.length &&
+    completions.every((entry, i) => entry === state.completions[i])
+    ? next
+    : { ...next, completions };
+}
+
+function completedTasks(state: ImportReceipts) {
+  const { listed } = state;
+  const previous = new Map(state.completions.map((entry) => [entry.taskId, entry]));
+  const completions: ImportCompletion[] = listed.flatMap((entry) => {
+    const report = reportOf(state, entry);
+    if (!report || importPhase(entry, report) !== "finished") return [];
+    const prior = previous.get(entry.taskId);
+    if (
+      prior &&
+      prior.report === report &&
+      prior.destination === entry.destination &&
+      prior.libraryName === entry.libraryName &&
+      prior.folderName === (entry.folderName ?? undefined) &&
+      prior.warnings === entry.warnings &&
+      prior.settled === (entry.report !== null)
+    )
+      return [prior];
+    return [{ ...owner(entry), report, warnings: entry.warnings, settled: entry.report !== null }];
+  });
+  const event = state.report;
+  if (event && !state.dismissed.has(event.taskId) && !listed.some((entry) => entry.taskId === event.taskId)) {
+    const prior = previous.get(event.taskId);
+    completions.push(
+      prior?.report === event.report && !prior.destination
+        ? prior
+        : {
+            ...event,
+            warnings: [],
+            settled: false,
+          },
+    );
+  }
+  return completions;
+}
+
 export function projectReceipts(state: ImportReceipts): ReceiptProjection {
   const { listed } = state;
   const selected =
@@ -219,13 +322,6 @@ export function projectReceipts(state: ImportReceipts): ReceiptProjection {
             : selected.progress,
       }
     : undefined;
-  const owner = (t: ImportTaskSnapshot) => ({
-    taskId: t.taskId,
-    libraryId: t.destination.libraryId,
-    destination: t.destination,
-    libraryName: t.libraryName,
-    folderName: t.folderName ?? undefined,
-  });
   // 已关闭的回执不再借事件记下的“进行中”复活（#98 本机 r14）。
   const fallbackRunning = state.progress && !state.dismissed.has(state.progress.taskId) ? state.progress : null;
   const phase = task && importPhase(task);
@@ -238,29 +334,13 @@ export function projectReceipts(state: ImportReceipts): ReceiptProjection {
     ? task.report && phase === "finished"
       ? { ...owner(task), report: task.report }
       : null
-    : state.report
-      ? { ...state.report, report: concealSuccesses(state.report.report) }
-      : null;
-  const completions: ImportCompletion[] = listed.flatMap((entry) => {
-    const report = reportOf(state, entry);
-    if (!report || importPhase(entry, report) !== "finished") return [];
-    return [{ ...owner(entry), report, warnings: entry.warnings, settled: entry.report !== null }];
-  });
-  const event = state.report;
-  if (event && !state.dismissed.has(event.taskId) && !listed.some((entry) => entry.taskId === event.taskId)) {
-    completions.push({
-      ...event,
-      report: concealSuccesses(event.report),
-      warnings: [],
-      settled: false,
-    });
-  }
+    : state.report;
   return {
     tasks: listed,
     task,
     running,
     finished,
-    completions,
-    busy: listed.some((t) => importPhase(t) !== "finished"),
+    completions: state.completions,
+    busy: receiptsBusy(listed),
   };
 }

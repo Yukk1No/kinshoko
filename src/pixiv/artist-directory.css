@@ -99,10 +99,7 @@
 }
 
 .pw-dir-card[data-selected] {
-  box-shadow:
-    var(--pw-dir-lift),
-    0 0 0 2px var(--wall),
-    0 0 0 4px var(--accent);
+  box-shadow: var(--pw-dir-lift), var(--selection-ring);
 }
 
 .pw-dir-card[data-selecting] {

@@ -102,11 +102,6 @@
   outline-offset: -1px;
 }
 
-.card[aria-selected="true"] {
-  outline: 3px solid var(--accent-strong);
-  outline-offset: -3px;
-}
-
 .card img {
   display: block;
   width: 100%;
@@ -230,9 +225,7 @@
 
 .card[aria-selected="true"] {
   outline: 0;
-  box-shadow:
-    0 0 0 2px var(--wall),
-    0 0 0 4px var(--accent);
+  box-shadow: var(--selection-ring);
 }
 
 /* 图片墙上叠成一摞的图集与原位托盘（#418）。排在上面的卡片规则之后。 */
@@ -360,9 +353,7 @@
 }
 
 .card.is-stack[aria-selected="true"] > .stack-cover {
-  box-shadow:
-    0 0 0 2px var(--wall),
-    0 0 0 4px var(--accent);
+  box-shadow: var(--selection-ring);
 }
 
 .card.is-stack:focus-visible {
