@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { CollectSelection } from "../bindings/CollectSelection";
@@ -68,7 +68,18 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
   const memory = useContext(BookmarkMemory);
   const shared = memory?.writeSession;
   const visibility = memory?.visibility;
-  const scope = useMemo(() => ({ session, shared }), [session, shared]);
+  const scope = useMemo(
+    () => ({ session, shared, onInvalidate: shared?.onInvalidate ?? new Set<() => void>() }),
+    [session, shared],
+  );
+  // 有跨页会话时由 ArtistJump 通知，离开订阅页本身不影响重试。
+  useLayoutEffect(() => {
+    if (scope.shared) return;
+    return () => {
+      for (const notify of scope.onInvalidate) notify();
+      scope.onInvalidate.clear();
+    };
+  }, [scope]);
   const active = useRef(scope);
   active.current = scope;
   const current = useCallback(() => active.current === scope && (scope.shared?.current() ?? true), [scope]);
@@ -264,24 +275,28 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
         batchingRef.current = false;
         if (mounted.current) setBatching(false);
       }
-      const { title, description, tone, retryMode } = batchText(t, outcome, current());
-      progress.finish({
-        title,
-        description,
-        tone,
-        action: retryMode
-          ? {
-              label: t("browse.retryFailed"),
-              keepOpen: true,
-              onClick: () => {
-                if (batchingRef.current || !progress.close()) return;
-                void runBatch(failed, destination, retryMode, again, true);
-              },
-            }
-          : undefined,
-      });
+      const valid = current();
+      const { title, description, tone, retryMode } = batchText(t, outcome, valid);
+      progress.finish(
+        {
+          title,
+          description,
+          tone,
+          action: retryMode
+            ? {
+                label: t("browse.retryFailed"),
+                keepOpen: true,
+                onClick: () => {
+                  if (batchingRef.current || !progress.close()) return;
+                  void runBatch(failed, destination, retryMode, again, true);
+                },
+              }
+            : undefined,
+        },
+        valid && failed.length ? scope.onInvalidate : undefined,
+      );
     },
-    [execute, t, current, visibility],
+    [execute, t, current, visibility, scope],
   );
 
   const remembered = save.memory.pixivDestination;
@@ -359,6 +374,15 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
 /** 计时器跟着批次走，离开订阅页也继续。手动关掉进度后不再打扰，最后仍给出汇总。 */
 function batchProgress(toast: ToastApi | null, t: TFunction<"subscriptions">, total: number, outcome: BatchReport) {
   let id: string | null = null;
+  let listeners: Set<() => void> | undefined;
+  function redact() {
+    if (id !== null) toast?.update(id, batchText(t, outcome, false));
+  }
+  function onClose() {
+    window.clearTimeout(timer);
+    listeners?.delete(redact);
+    id = null;
+  }
   let shown = -1;
   let timer = window.setTimeout(tick, 600);
   function tick() {
@@ -371,10 +395,7 @@ function batchProgress(toast: ToastApi | null, t: TFunction<"subscriptions">, to
         id = toast.show({
           title,
           timeout: 0,
-          onClose: () => {
-            window.clearTimeout(timer);
-            id = null;
-          },
+          onClose,
         });
       } else toast.update(id, { title, timeout: 0 });
       shown = processed;
@@ -383,10 +404,12 @@ function batchProgress(toast: ToastApi | null, t: TFunction<"subscriptions">, to
   }
   return {
     stop: () => window.clearTimeout(timer),
-    finish(options: ToastOptions) {
+    finish(options: ToastOptions, onInvalidate?: Set<() => void>) {
       if (!toast) return;
-      if (id === null) id = toast.show(options);
+      if (id === null) id = toast.show({ ...options, onClose });
       else toast.update(id, options);
+      listeners = onInvalidate;
+      listeners?.add(redact);
     },
     close() {
       if (id === null) return false;

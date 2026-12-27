@@ -11,6 +11,7 @@ import { ArtistDialog, ArtistSettingsDialog } from "./ArtistDialog";
 import { chooseOption } from "../test/select";
 import { account, list, NOW, status, subscription } from "./subscriptions.fixtures";
 import { fakeBackend } from "../test/backend";
+import { PixivHome } from "../pixiv/PixivHome";
 
 // 订阅画师（#369）：添加对话框与收取范围。订阅页（#461）在画师页里打开它们，这里直接挂上。
 
@@ -112,6 +113,40 @@ afterEach(async () => {
 });
 
 describe("订阅画师", () => {
+  it.each(["L2", "L1"])("手输 ID 时默认选设置里的图库，按最终选择写入 %s", async (libraryId) => {
+    backend([]);
+    fake.on("subscription_status", () => status());
+    fake.on("subscription_browse", () => ({ works: [], next: null }));
+    fake.on("save_memory", () => ({
+      importDestination: null,
+      newLibraryParent: null,
+      pixivDestination: { libraryId: "L1", folderId: null },
+      subscriptionDestination: { libraryId: "L2", folderId: null },
+      captureDestination: null,
+    }));
+    render(
+      <SaveDestinationProvider safe={false}>
+        <PixivHome safe={false} />
+      </SaveDestinationProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "画师" }));
+    const empty = (await screen.findByText("还没有订阅画师")).closest('[role="status"]')!;
+    fireEvent.click(within(empty as HTMLElement).getByRole("button", { name: "订阅画师" }));
+    const dialog = await screen.findByRole("dialog", { name: "订阅画师" });
+    const library = within(dialog).getByRole("combobox", { name: "图库" });
+    await waitFor(() => expect(library.getAttribute("data-value")).toBe("L2"));
+    if (libraryId === "L1") await chooseOption(library, "主图库");
+    fireEvent.change(within(dialog).getByRole("textbox", { name: "画师主页链接或 ID" }), { target: { value: "777" } });
+    await within(dialog).findByText("Nanashi");
+    expect(library.getAttribute("data-value")).toBe(libraryId);
+    fireEvent.click(within(dialog).getByRole("button", { name: "订阅" }));
+    await waitFor(() =>
+      expect(sent("artist_subscriptions_set")[0]).toMatchObject({
+        desired: [{ userId: "777", subscription: { libraryId } }],
+      }),
+    );
+  });
+
   it("输入主页链接后自动匹配，选最近几张，收进登记最早的可用资料库", async () => {
     backend();
     page(status());

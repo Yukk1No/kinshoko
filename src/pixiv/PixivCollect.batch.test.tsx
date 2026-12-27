@@ -463,16 +463,22 @@ describe("离页后的批量写入", () => {
     ["退出", status({ login: { state: "loggedOut" } }), 0],
     ["登录过期", status({ login: { state: "expired", account } }), 0],
     ["切换安全模式", status(), 1],
-  ] as const)("%s再回来，旧汇总不能重试", async (_, current, generation) => {
+  ] as const)("%s立即隐去旧汇总里的标题与重试，回来也不恢复", async (_, current, generation) => {
     setup(destination);
     db.fake.on("subscription_set_bookmark", () => {
       throw network;
     });
     const view = start();
-    await screen.findByText(/无法收藏 2 件/);
+    const toast = (await screen.findByText(/无法收藏 2 件/)).closest(".k-toast")!;
+    expect(toast.textContent).toContain("作品3");
     const button = retry();
     view.rerender(page(false, current, generation));
+    expect(toast.textContent).not.toContain("作品");
+    expect(screen.queryByText("重试失败项")).toBeNull();
     view.rerender(page(false));
+    expect(screen.getByText(/无法收藏 2 件/).closest(".k-toast")).toBe(toast);
+    expect(toast.textContent).not.toContain("作品3");
+    expect(screen.queryByText("重试失败项")).toBeNull();
     await act(async () => {
       fireEvent.click(button);
     });

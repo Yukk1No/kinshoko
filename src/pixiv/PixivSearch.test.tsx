@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { ArtistsPage } from "../bindings/ArtistsPage";
@@ -9,6 +9,7 @@ import type { WorksPage } from "../bindings/WorksPage";
 import { fakeBackend } from "../test/backend";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { acceptSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
+import { ArtistVisit } from "../subscriptions/artistJump";
 import { PixivHome } from "./PixivHome";
 import { inspectWork } from "../test/pixiv";
 import { queryViewer, viewerTitle } from "./PixivViewer.fixtures";
@@ -570,6 +571,45 @@ describe("搜索的边角", () => {
     fireEvent.keyDown(searchBox(), { key: "Enter" });
     await waitFor(() => expect(fake.calls(command)).toHaveLength(1));
   }
+
+  it.each(["查无作品", "Esc 后迟到", "成功打开"])(
+    "从图库直达画师，作品 ID %s 时按实际导航决定能否返回",
+    async (outcome) => {
+      const back = vi.fn();
+      const late = Promise.withResolvers<PixivWork | null>();
+      fake.on("subscription_work", () => late.promise);
+      render(
+        <ArtistVisit
+          value={{
+            visitId: 1,
+            ownerUserId: "1",
+            artist: { userId: "9", name: "画师" },
+            from: { via: "artist", libraryId: "L", imageId: "i", cardId: "c", expectedWorkId: "7" },
+            back,
+            tile: () => null,
+          }}
+        >
+          <PixivHome safe={false} />
+        </ArtistVisit>,
+      );
+      await screen.findByRole("option", { name: "作品画9，x" });
+      await startLookup("99", "subscription_work");
+      if (outcome === "Esc 后迟到") fireEvent.keyDown(searchBox(), { key: "Escape" });
+      await act(async () => late.resolve(outcome === "查无作品" ? null : work("99")));
+      if (outcome === "成功打开") {
+        await waitFor(() => expect(viewerTitle()).toBe("作品99"));
+        expect(screen.queryAllByRole("button", { name: "返回图库", hidden: true })).toHaveLength(0);
+        return;
+      }
+      if (outcome === "查无作品") {
+        await screen.findByText(/无法打开这个作品/);
+        fireEvent.keyDown(searchBox(), { key: "Escape" });
+      }
+      expect(queryViewer()).toBeNull();
+      fireEvent.click(screen.getAllByRole("button", { name: "返回图库" })[0]!);
+      expect(back).toHaveBeenCalledOnce();
+    },
+  );
 
   it("提交画师链接后继续改字，迟到的画师不打断编辑", async () => {
     const late = Promise.withResolvers<{ userId: string; name: string }>();

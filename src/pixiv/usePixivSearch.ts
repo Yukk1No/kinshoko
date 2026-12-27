@@ -12,14 +12,12 @@ import type { SearchControls, SearchKind, SearchQuery } from "./compass/types";
 export function usePixivSearch({
   safe,
   owner,
-  onSubmit,
   onKeyword,
   onArtist,
   onWork,
 }: {
   safe: boolean;
   owner: string | null;
-  onSubmit: () => void;
   onKeyword: () => void;
   onArtist: (artist: Artist) => void;
   onWork: (work: PixivWork) => void;
@@ -49,7 +47,6 @@ export function usePixivSearch({
 
   async function submit(query: SearchQuery) {
     const ask = ++lookup.current;
-    onSubmit();
     if ("word" in query) {
       // 最近搜索会在同一事件里回填类型、文字并提交，直接用提交的关键词。
       rememberSearch(query);

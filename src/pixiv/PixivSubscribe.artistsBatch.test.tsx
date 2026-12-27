@@ -48,6 +48,25 @@ describe("统一画师目录的批量撤销", () => {
     expect(fake.calls("artist_subscriptions_set")).toHaveLength(2);
   });
 
+  it("别窗已退订其中一位，批量退订只统计并恢复本窗移除的画师", async () => {
+    const other = { ...list[0], id: "s-3", name: "青柳", target: { kind: "pixivArtist" as const, userId: "3" } };
+    setList([...list, other]);
+    renderHome();
+    const cards = await artistCards();
+    fireEvent.click(screen.getByRole("button", { name: "选择" }));
+    fireEvent.keyDown(cards, { key: "a", ctrlKey: true });
+    const dock = await screen.findByRole("toolbar", { name: "已选 2 位" });
+    setList([other]);
+    fireEvent.click(within(dock).getByRole("button", { name: "取消订阅" }));
+    const undo = await screen.findByRole("button", { name: "撤销" });
+    expect(undo.closest(".k-toast")?.textContent).toContain("已取消订阅 1 位画师");
+    fireEvent.click(undo);
+    await waitFor(() => expect(fake.calls("artist_subscriptions_set")).toHaveLength(2));
+    expect(fake.calls("artist_subscriptions_set")[1].args.desired).toMatchObject([
+      { userId: "3", expected: null, subscription: { libraryId: "L" } },
+    ]);
+  });
+
   it("批量退订的撤销按原来范围恢复，也合成一次批量订阅", async () => {
     const make = (userId: string, name: string, id: string, includeManga: boolean) =>
       stored(
