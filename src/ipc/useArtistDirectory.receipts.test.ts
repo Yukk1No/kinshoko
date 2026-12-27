@@ -4,7 +4,11 @@ import { emit } from "@tauri-apps/api/event";
 import type { ArtistSubscriptionsReceipt } from "../bindings/ArtistSubscriptionsReceipt";
 import type { Subscription } from "../bindings/Subscription";
 import { fakeBackend } from "../test/backend";
-import { useLocalSubscriptions } from "../subscriptions/subscriptionListMirror";
+import {
+  acceptLocalSubscriptions,
+  invalidateLocalSubscriptions,
+  useLocalSubscriptions,
+} from "../subscriptions/subscriptionListMirror";
 import { useArtistDirectory } from "../state/artistDirectory";
 import {
   SYNC,
@@ -18,6 +22,21 @@ import {
 } from "./useArtistDirectory.fixture";
 
 describe("统一画师目录写回执", () => {
+  it("目录完整回执与缓存相同时，仍拦住读到中间改库状态的旧名单", async () => {
+    const original = artistSubscription("s-10", "10");
+    const old = deferred<Subscription[]>();
+    const backend = fakeBackend.typed({ subscriptions: [original] });
+    const local = renderHook(() => useLocalSubscriptions());
+    await vi.waitFor(() => expect(local.result.current.value).toEqual([original]));
+    backend.on("subscriptions", () => old.promise);
+    act(invalidateLocalSubscriptions);
+    act(() => acceptLocalSubscriptions([{ ...original }]));
+    await act(async () => old.resolve([{ ...original, libraryId: "intermediate" }]));
+    expect(local.result.current.value).toEqual([original]);
+    expect(backend.calls("subscriptions")).toHaveLength(2);
+    local.unmount();
+  });
+
   it("两笔写入回执倒序到达时，目录与本机订阅镜像仍按更新的一份一致", async () => {
     const reads = heldReads(snapshot("1", 5, []));
     const ten = deferred<ArtistSubscriptionsReceipt>();
