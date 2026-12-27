@@ -385,7 +385,7 @@ fn tag_registration_and_invalid_references_preserve_the_saved_input() {
 }
 
 #[test]
-fn backup_restore_keeps_smart_folder_rows_and_query_bytes() {
+fn backup_restore_keeps_smart_folder_rows_and_query_bytes_after_tag_merge() {
     let temp = tempfile::tempdir().unwrap();
     let (library, catalog, shared_id, folder) = from_other_library(temp.path());
     let conditions = input(vec![
@@ -393,7 +393,7 @@ fn backup_restore_keeps_smart_folder_rows_and_query_bytes() {
             id: shared_id,
             dismissed: vec![],
         },
-        TermInput::Folder { id: folder },
+        TermInput::Folder { id: folder.clone() },
     ]);
     let parent = library
         .create_smart_folder(
@@ -402,7 +402,7 @@ fn backup_restore_keeps_smart_folder_rows_and_query_bytes() {
                 parent: None,
                 containing_folder_id: None,
                 scope: SmartFolderScope::Library,
-                query: conditions,
+                query: conditions.clone(),
             },
             catalog.inspect().unwrap(),
         )
@@ -426,12 +426,47 @@ fn backup_restore_keeps_smart_folder_rows_and_query_bytes() {
                 parent: Some(parent.clone()),
                 containing_folder_id: None,
                 scope: SmartFolderScope::SmartFolder { id: parent.clone() },
-                query: SearchInput::default(),
+                query: conditions.clone(),
             },
             catalog.inspect().unwrap(),
         )
         .unwrap();
-    let _deleted = library.delete_smart_folder(&inactive).unwrap();
+    let deleted = library.delete_smart_folder(&inactive).unwrap();
+    let root = library.info().root.clone();
+    let expected = raw_query(&library, &parent);
+    drop(library);
+
+    let unmapped = r#" {"version":1,"conditions":[{"any":[{"kind":"tag","id":"missing"}]}]} "#;
+    // Simulate a beta that merged the tag but left its old ID in both rows.
+    // The ordinary folder deliberately has the same ID as the missing tag.
+    for version in [30, 31] {
+        let db = Connection::open(root.join("library.sqlite")).unwrap();
+        db.execute(
+            "UPDATE smart_folder SET query=?1 WHERE id=?2",
+            [unmapped, &child],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT OR REPLACE INTO tag_merge(from_tag,to_tag)
+             SELECT ?1,local_tag_id FROM tag_definition_dependency",
+            [&folder],
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE smart_folder SET query=json_set(query,'$.conditions[0].any[0].id',?1)
+             WHERE id IN (?2,?3)",
+            [&folder, &parent, &inactive],
+        )
+        .unwrap();
+        db.pragma_update(None, "user_version", version).unwrap();
+        drop(db);
+        let upgraded = Library::open(&root).unwrap();
+        assert_eq!(raw_query(&upgraded, &parent), expected);
+        assert_eq!(raw_query(&upgraded, &inactive), expected);
+        assert_eq!(raw_query(&upgraded, &child), unmapped);
+        assert_eq!(upgraded.smart_folders().unwrap()[0].query, conditions);
+    }
+    let library = Library::open(&root).unwrap();
     let snapshot = Library::snapshot_at(
         &library.info().root,
         &library.info().id,
@@ -467,6 +502,11 @@ fn backup_restore_keeps_smart_folder_rows_and_query_bytes() {
     for id in [parent, child, inactive] {
         assert_eq!(raw_query(&copy, &id), raw_query(&library, &id));
     }
+    library.restore_smart_folder(deleted).unwrap();
+    let rows = library.smart_folders().unwrap();
+    let restored = rows.iter().find(|row| row.name == "Deleted").unwrap();
+    assert_eq!(restored.query, conditions);
+    assert!(restored.invalid_references.is_empty());
 }
 
 #[test]

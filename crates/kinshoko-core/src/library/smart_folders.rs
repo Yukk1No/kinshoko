@@ -12,7 +12,7 @@ mod share;
 use scope::ScopePlans;
 pub use scope::{SmartFolderBase, SmartFolderScope};
 
-pub(in crate::library) use query::encode;
+pub(in crate::library) use query::{encode, repair_merged_tags};
 pub(in crate::library) use share::{StoredSmartFolder, bound_definition, references, stored};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
