@@ -127,12 +127,11 @@ impl Worker {
     }
 
     /// 画师选了硬件档时只看这一档的模型；自动时按顺序取本机条件满足的第一个。
-    fn choose(&mut self) -> Result<Choice, Vec<TaggingProblem>> {
+    fn choose(&mut self, preferred: Option<Device>) -> Result<Choice, Vec<TaggingProblem>> {
         let info = self
             .device_info
             .get_or_insert_with(|| self.tagger.probe())
             .clone();
-        let preferred = self.shared.control().preferred;
         let mut reasons = Vec::new();
         let candidates = self
             .config
@@ -176,7 +175,8 @@ impl Worker {
 
     fn step(&mut self, cache: &mut CountCache) {
         let scan = self.shared.control().round.scan(std::time::Instant::now());
-        let Choice { spec, fallback } = match self.choose() {
+        let preferred = self.shared.control().preferred;
+        let Choice { spec, fallback } = match self.choose(preferred) {
             Ok(choice) => choice,
             Err(reasons) => {
                 self.end_session();
@@ -194,9 +194,13 @@ impl Worker {
             c.download = false;
         }
         self.chosen = Some(spec.key.clone());
-        let Some(model) = self.model(&spec, fallback) else {
+        let Some(model) = self.model(&spec, fallback, preferred) else {
             return;
         };
+        // A cached model or a successful prepare may race a settings change.
+        if self.shared.control().preferred != preferred {
+            return;
+        }
         let source = FactSource::model(&spec.source);
         let Ok(order) = self.libraries.library_ids() else {
             self.end_session();
@@ -325,13 +329,14 @@ impl Worker {
         &mut self,
         spec: &ModelSpec,
         fallback: Option<Vec<TaggingProblem>>,
+        preferred: Option<Device>,
     ) -> Option<PreparedModel> {
         if let Some(model) = self.store.ready(spec) {
             return Some(model);
         }
         self.end_session();
         let control = self.shared.control();
-        if control.paused || control.stop {
+        if control.paused || control.stop || control.preferred != preferred {
             return None;
         }
         let (confirmed, cancelled) = (control.download, control.cancelled);

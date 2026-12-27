@@ -631,3 +631,31 @@ fn export_size_errors_distinguish_content_and_drive_limits() {
         ErrorKind::FileSizeLimit { limit: 512 }
     );
 }
+
+#[test]
+fn entry_errors_preserve_media_failures_and_reject_corrupt_data() {
+    use io::ErrorKind::*;
+    // A device can also report a native file-not-found error after disconnecting.
+    let missing = io::Error::from_raw_os_error(2);
+    assert!(matches!(entry_error(CONTENT, missing),
+        SharePackageError::Io(error) if error.raw_os_error() == Some(2)));
+    for name in [CONTENT, "originals/a.png"] {
+        for kind in [
+            PermissionDenied,
+            TimedOut,
+            NotConnected,
+            ConnectionReset,
+            Other,
+        ] {
+            assert!(
+                matches!(entry_error(name, io::Error::from(kind)),
+                SharePackageError::Io(error) if error.kind() == kind),
+                "{name}: {kind:?}"
+            );
+        }
+        for kind in [InvalidData, InvalidInput, UnexpectedEof, NotFound] {
+            assert!(matches!(entry_error(name, io::Error::from(kind)),
+                SharePackageError::Damaged(detail) if detail.contains(name)));
+        }
+    }
+}

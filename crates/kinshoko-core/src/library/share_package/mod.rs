@@ -152,6 +152,18 @@ impl From<io::Error> for SharePackageError {
     }
 }
 
+fn entry_error(name: &str, error: io::Error) -> SharePackageError {
+    // PackageReader synthesizes NotFound for a missing entry and InvalidData
+    // for size/CRC errors. Deflate reports malformed streams as InvalidInput.
+    use io::ErrorKind::{InvalidData, InvalidInput, NotFound, UnexpectedEof};
+    match error.kind() {
+        InvalidData | InvalidInput | NotFound | UnexpectedEof if error.raw_os_error().is_none() => {
+            damaged(format!("{name}: {error}"))
+        }
+        _ => SharePackageError::Io(error),
+    }
+}
+
 fn damaged(detail: impl Into<String>) -> SharePackageError {
     SharePackageError::Damaged(detail.into())
 }
@@ -205,7 +217,7 @@ fn read_content(reader: &PackageReader) -> Result<ReadContent, SharePackageError
     let mut skipped = reader.manifest().unknown_optional_sections(&SECTIONS);
     let bytes = reader
         .read(CONTENT, CONTENT_LIMIT)
-        .map_err(|e| damaged(format!("{CONTENT}: {e}")))?;
+        .map_err(|e| entry_error(CONTENT, e))?;
     let content: ShareContent =
         serde_json::from_slice(&bytes).map_err(|e| damaged(format!("{CONTENT}: {e}")))?;
     if content.content_version > CONTENT_VERSION {

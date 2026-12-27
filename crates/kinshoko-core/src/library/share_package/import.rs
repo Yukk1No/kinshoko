@@ -58,7 +58,7 @@ fn verify_originals(
         // copy_into 一次写完整条目；逐字节哈希在此核对，失败时不写任何资料库内容。
         reader
             .copy_into(&image.file, &mut hash, image.size)
-            .map_err(|e| damaged(format!("{}: {e}", image.file)))?;
+            .map_err(|e| entry_error(&image.file, e))?;
         let sha = crate::package::sha256_hex(&hash.hasher.finalize());
         if hash.written != image.size || sha != image.snapshot.sha256 {
             return Err(damaged(format!("{}: 原图校验不符", image.file)));
@@ -189,7 +189,7 @@ fn import_from_reader(
     for image in &content.images {
         let bytes = reader
             .read(&image.file, image.size)
-            .map_err(|e| damaged(format!("{}: {e}", image.file)))?;
+            .map_err(|e| entry_error(&image.file, e))?;
         let origin = PackageOrigin {
             package_id: package_id.clone(),
             source_library_id: content.library_id.clone(),

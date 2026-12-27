@@ -47,11 +47,8 @@ impl Default for EagleDiscoveryOptions {
             scan_roots.push(home.into());
         }
         if cfg!(windows) {
-            scan_roots.extend(
-                (b'A'..=b'Z')
-                    .map(|drive| PathBuf::from(format!("{}:\\", drive as char)))
-                    .filter(|p| p.is_dir()),
-            );
+            scan_roots
+                .extend((b'A'..=b'Z').map(|drive| PathBuf::from(format!("{}:\\", drive as char))));
         }
         Self {
             app_data: std::env::var_os("APPDATA")
@@ -92,19 +89,34 @@ pub fn discover_eagle_libraries(options: &EagleDiscoveryOptions) -> Vec<EagleLib
     let mut found = Vec::new();
     if let Some(address) = options.api_address {
         for path in from_api(address) {
-            add_candidate(&path, EagleDiscoveryMethod::Api, &mut seen, &mut found);
+            add_candidate(
+                &path,
+                EagleDiscoveryMethod::Api,
+                None,
+                &mut seen,
+                &mut found,
+            );
         }
     }
     let settings = options.app_data.join("Eagle/Settings");
     let mut paths = Vec::new();
     read_settings(&settings, 0, &mut paths);
     for path in paths {
-        add_candidate(&path, EagleDiscoveryMethod::Settings, &mut seen, &mut found);
+        add_candidate(
+            &path,
+            EagleDiscoveryMethod::Settings,
+            None,
+            &mut seen,
+            &mut found,
+        );
     }
     if found.is_empty() {
         let deadline = Instant::now() + options.scan_limit;
         let mut visited = HashSet::new();
         for root in &options.scan_roots {
+            if Instant::now() >= deadline {
+                break;
+            }
             scan(root, 0, deadline, &mut visited, &mut seen, &mut found);
         }
     }
@@ -205,10 +217,14 @@ fn display_path(path: PathBuf) -> PathBuf {
 fn add_candidate(
     path: &Path,
     method: EagleDiscoveryMethod,
+    deadline: Option<Instant>,
     seen: &mut HashSet<String>,
     found: &mut Vec<EagleLibraryCandidate>,
 ) {
-    if !path.join("images").is_dir() {
+    if expired(deadline) || !path.join("images").is_dir() {
+        return;
+    }
+    if expired(deadline) {
         return;
     }
     let Ok(raw) = std::fs::read_to_string(path.join("metadata.json")) else {
@@ -217,7 +233,7 @@ fn add_candidate(
     let Ok(meta) = serde_json::from_str::<Value>(raw.trim_start_matches('\u{feff}')) else {
         return;
     };
-    if !meta.is_object() {
+    if !meta.is_object() || expired(deadline) {
         return;
     }
     let Ok(path) = std::fs::canonicalize(path) else {
@@ -231,20 +247,9 @@ fn add_candidate(
     if !seen.insert(key) {
         return;
     }
-    let items = std::fs::read_dir(path.join("images"))
-        .map(|entries| {
-            entries
-                .flatten()
-                .filter(|entry| {
-                    entry.file_type().is_ok_and(|kind| kind.is_dir())
-                        && entry
-                            .path()
-                            .extension()
-                            .is_some_and(|ext| ext.eq_ignore_ascii_case("info"))
-                })
-                .count() as u32
-        })
-        .unwrap_or(0);
+    let Some(items) = count_items(&path, deadline) else {
+        return;
+    };
     found.push(EagleLibraryCandidate {
         name: path
             .file_stem()
@@ -279,31 +284,82 @@ fn scan(
     let Ok(meta) = std::fs::symlink_metadata(path) else {
         return;
     };
-    if !meta.is_dir() || meta.file_type().is_symlink() {
+    if !meta.is_dir() || meta.file_type().is_symlink() || Instant::now() >= deadline {
         return;
     }
     let Ok(key) = std::fs::canonicalize(path) else {
         return;
     };
-    if !visited.insert(key) {
+    if !visited.insert(key) || Instant::now() >= deadline {
         return;
     }
     if path
         .extension()
         .is_some_and(|ext| ext.eq_ignore_ascii_case("library"))
     {
-        add_candidate(path, EagleDiscoveryMethod::Scan, seen, found);
+        add_candidate(
+            path,
+            EagleDiscoveryMethod::Scan,
+            Some(deadline),
+            seen,
+            found,
+        );
         return;
     }
     if depth >= 5 {
         return;
     }
-    if let Ok(entries) = std::fs::read_dir(path) {
-        for entry in entries.flatten() {
-            if Instant::now() >= deadline {
-                break;
+    if let Ok(mut entries) = std::fs::read_dir(path) {
+        while Instant::now() < deadline {
+            match entries.next() {
+                Some(Ok(entry)) => scan(&entry.path(), depth + 1, deadline, visited, seen, found),
+                Some(Err(_)) => continue,
+                None => break,
             }
-            scan(&entry.path(), depth + 1, deadline, visited, seen, found);
         }
+    }
+}
+
+fn expired(deadline: Option<Instant>) -> bool {
+    deadline.is_some_and(|end| Instant::now() >= end)
+}
+
+// Never rank a partially counted library as if the count were complete.
+fn count_items(path: &Path, deadline: Option<Instant>) -> Option<u32> {
+    if expired(deadline) {
+        return None;
+    }
+    let Ok(mut entries) = std::fs::read_dir(path.join("images")) else {
+        return (!expired(deadline)).then_some(0);
+    };
+    let mut items = 0;
+    while !expired(deadline) {
+        let Some(entry) = entries.next() else {
+            return (!expired(deadline)).then_some(items);
+        };
+        let Ok(entry) = entry else { continue };
+        if entry
+            .path()
+            .extension()
+            .is_some_and(|ext| ext.eq_ignore_ascii_case("info"))
+            && !expired(deadline)
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            items += 1;
+        }
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_expired_scan_never_reports_a_partial_image_count() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(root.path().join("images/one.info")).unwrap();
+        assert_eq!(count_items(root.path(), None), Some(1));
+        assert_eq!(count_items(root.path(), Some(Instant::now())), None);
     }
 }

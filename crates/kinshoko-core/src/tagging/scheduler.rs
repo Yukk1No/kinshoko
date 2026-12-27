@@ -146,7 +146,7 @@ struct Shared {
     /// 后台线程睡在上面。只经 [`Shared::wake`] 通知。
     woken: Condvar,
 
-    /// 打断正在进行的下载（暂停、取消下载或停止时），已下载的部分保留。在持有 `control` 时置位，
+    /// 打断正在进行的下载（暂停、换档、取消下载或停止时），已下载的部分保留。在持有 `control` 时置位，
     /// 后台线程也在持有 `control` 并确认可以下载后才清掉，不会漏掉一次打断。
     cancel: AtomicBool,
     /// 当前会话的结束开关；暂停或停止时立即结束会话，不等手上那张图。
@@ -409,6 +409,7 @@ impl Tagging {
         self.shared.wake(|c| {
             if c.preferred != device {
                 c.round.invalidate();
+                self.shared.cancel.store(true, Ordering::Relaxed);
                 c.preferred = device;
                 c.download = false;
             }

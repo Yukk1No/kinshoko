@@ -3,6 +3,8 @@
 
 #[path = "support/backup_device.rs"]
 mod backup_device;
+#[path = "support/group_fixture.rs"]
+mod group_fixture;
 #[path = "support/restore.rs"]
 mod restore_support;
 
@@ -93,6 +95,7 @@ fn restoring_an_old_backup_reports_bytes_of_originals_written() {
         let report = source
             .restore(RestoreRequest {
                 control: RestoreControl {
+                    committing: &|| {},
                     cancelled: &|| false,
                     progress: &|p| seen.borrow_mut().push(p),
                 },
@@ -153,6 +156,7 @@ fn cancelling_while_originals_are_written_leaves_the_device_as_before() {
         let error = source
             .restore(RestoreRequest {
                 control: RestoreControl {
+                    committing: &|| panic!("cancelled restore committed"),
                     cancelled: &|| cancel.get(),
                     progress: &|p| {
                         if p.done_bytes > 0 {
@@ -192,6 +196,7 @@ fn cancelling_before_anything_is_written_restores_nothing() {
         .unwrap()
         .restore(RestoreRequest {
             control: RestoreControl {
+                committing: &|| panic!("cancelled restore committed"),
                 cancelled: &|| true,
                 progress: &|_| {},
             },
@@ -200,4 +205,61 @@ fn cancelling_before_anything_is_written_restores_nothing() {
         .unwrap_err();
     assert!(matches!(error, BackupError::Cancelled), "{error:?}");
     assert!(entries(&into).is_empty(), "{:?}", entries(&into));
+}
+
+#[test]
+fn captures_only_commit_after_the_last_cancel_check_before_publication() {
+    use kinshoko_core::backup::RestoreSelection;
+    use kinshoko_core::desktop::{CaptureHistory, PinContent, Screenshot};
+    let device = Device::new();
+    let mut history = CaptureHistory::open(&device.dir.path().join("captures")).unwrap();
+    let capture = history
+        .add(&Screenshot {
+            image: image::RgbaImage::new(16, 9),
+            icc: None,
+        })
+        .unwrap();
+    let mut pin = device.pin(&device.main, &device.main_images[0], None, 0);
+    pin.content = PinContent::Capture {
+        capture_id: capture.id,
+    };
+    let group =
+        group_fixture::save_group_with_history(&device.groups, &mut history, "capture", &mut [pin])
+            .unwrap();
+    let selection = RestoreSelection {
+        groups: vec![group.id],
+        ..Default::default()
+    };
+    let backups = tempfile::tempdir().unwrap();
+    let (layout, snapshot) = one_backup(&device, backups.path());
+    let out = tempfile::tempdir().unwrap();
+    for (name, path) in sources(&layout, out.path()) {
+        let into = device.dir.path().join(name);
+        std::fs::create_dir_all(&into).unwrap();
+        let before = device.groups.list().unwrap().len();
+        let committed = Cell::new(false);
+        let started = Cell::new(false);
+        let report = BackupSource::open(&path)
+            .unwrap()
+            .restore(RestoreRequest {
+                selection: Some(&selection),
+                control: RestoreControl {
+                    cancelled: &|| committed.get(),
+                    progress: &|p| {
+                        assert_eq!(p.total_bytes, 0);
+                        started.set(true);
+                    },
+                    committing: &|| {
+                        assert!(started.get());
+                        assert!(!committed.replace(true));
+                        assert_eq!(device.groups.list().unwrap().len(), before);
+                    },
+                },
+                ..RestoreRequest::new(&snapshot, &into, &device.groups, at(1, 1), &fresh_catalog())
+            })
+            .unwrap();
+        assert!(committed.get());
+        assert_eq!(report.groups.len(), 1);
+        assert!(report.libraries.is_empty());
+    }
 }
