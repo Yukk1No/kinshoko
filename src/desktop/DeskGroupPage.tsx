@@ -70,6 +70,13 @@ export function DeskGroupPage({
     />
   );
 
+  const missing = (entry: Entry) => entry.status.state.kind === "unavailable";
+  const retry = (
+    <button type="button" className="k-btn is-quiet is-sm desk-shelf-act" onClick={onRetry}>
+      <span className="k-label">{t("deskPanel.retry")}</span>
+    </button>
+  );
+  const pinnedMissing = pinned.some(missing);
   let body: ReactNode = null;
   if (group.problem) {
     body = (
@@ -99,6 +106,7 @@ export function DeskGroupPage({
           <>
             <div className="desk-stick">
               <ShelfHead title={t("deskPanel.onDesk")} count={pinned.length}>
+                {pinnedMissing && retry}
                 {pinned.length >= 2 && pinned.length <= 4 && <DeskLayout key={group.id} groupId={group.id} />}
               </ShelfHead>
             </div>
@@ -111,6 +119,7 @@ export function DeskGroupPage({
           <>
             <div className="desk-stick is-tray">
               <ShelfHead title={t("deskPanel.offDesk")} count={shelved.length}>
+                {!pinnedMissing && shelved.some(missing) && retry}
                 <Tip label={t("deskPanel.repinAll")}>
                   <button
                     type="button"
