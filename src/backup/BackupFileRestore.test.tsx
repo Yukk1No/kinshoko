@@ -25,6 +25,7 @@ const report: RestoreReport = {
     curation: { checked: 3, problems: [] },
     groups: { checked: 0, problems: [] },
   },
+  unregistered: null,
 };
 const restored = { settings: shellSettings(), safeMode: true, problems: [] };
 /** 偏好设置直接从备份文件里的那一段读，不另存文件。 */
@@ -97,12 +98,12 @@ describe("从备份文件恢复", () => {
       groups: [unnamed.id],
       names: {},
     });
-    expect(await screen.findByText(`恢复出的图库：无；参考组：未命名 ${formatMoment(createdAt)}`)).toBeTruthy();
-    expect(screen.getByText("原图 3 张已核对，参考组 1 个已核对一致。")).toBeTruthy();
+    expect(await screen.findByText(`未命名 ${formatMoment(createdAt)}`)).toBeTruthy();
+    expect(screen.getByText("已恢复 1 个参考组")).toBeTruthy();
   });
 
   it.each([
-    { groups: { checked: 0, problems: [] }, status: "status", label: "完整", summary: "原图 3 张已核对一致。" },
+    { groups: { checked: 0, problems: [] }, status: "status", label: "完整", summary: "原图 3 张，已核对一致" },
     {
       groups: {
         checked: 0,
@@ -116,9 +117,9 @@ describe("从备份文件恢复", () => {
       },
       status: "alert",
       label: "有问题",
-      summary: "原图 3 张已核对。",
+      summary: "原图 3 张已核对，1 处有问题",
     },
-  ])("没有参考组时不显示参考组核对数量（$label）", async ({ groups, status, label, summary }) => {
+  ])("没有参考组时不列参考组（$label）", async ({ groups, status, summary }) => {
     fakeBackend.typed({
       plan_restore_names: planNames(),
       restore_backup_file: { ...report, check: { ...report.check, groups } },
@@ -139,7 +140,8 @@ describe("从备份文件恢复", () => {
     await chooseLocation();
     await restoreWhenReady();
     const result = within(await screen.findByLabelText("恢复结果"));
-    expect(result.getByRole(status).textContent).toBe(`${label} ${summary}`);
+    expect(result.getByRole(status).textContent).toBe(`已恢复 1 个图库${summary}`);
+    expect(result.queryByText("参考组")).toBeNull();
     if (status === "alert") expect(result.getByText(/无法读取恢复出的图库/)).toBeTruthy();
   });
 
@@ -173,7 +175,7 @@ describe("从备份文件恢复", () => {
     fireEvent.click(screen.getByRole("button", { name: "重命名：场景参考" }));
     fireEvent.change(screen.getByRole("textbox", { name: "重命名：场景参考" }), { target: { value: "旧电脑的场景" } });
     await restoreWhenReady();
-    expect(await screen.findByText("完整")).toBeTruthy();
+    expect(await screen.findByLabelText("恢复结果")).toBeTruthy();
     expect(fake.calls("restore_backup_file")[0]?.args).toEqual({
       path: "E:/备份.ksk",
       packageId: "p1",
@@ -193,7 +195,7 @@ describe("从备份文件恢复", () => {
     expect(await screen.findByText("将新建「练习（恢复）」")).toBeTruthy();
     await chooseLocation();
     await restoreWhenReady();
-    await screen.findByText("完整");
+    await screen.findByLabelText("恢复结果");
     expect(fake.calls("restore_backup_file")[0]?.args.selection).toEqual({
       libraries: ["A", "B"],
       groups: ["g1"],
@@ -233,7 +235,7 @@ describe("从备份文件恢复", () => {
       }),
     );
     await restoreWhenReady();
-    await screen.findByText("完整");
+    await screen.findByLabelText("恢复结果");
     expect(fake.calls("restore_backup_file")[0]?.args.selection).toMatchObject({ names: {} });
   });
 
@@ -273,8 +275,58 @@ describe("从备份文件恢复", () => {
     await waitFor(() => expect(restore.disabled).toBe(false));
     restore.focus();
     fireEvent.click(restore);
-    await screen.findByText("完整");
+    await screen.findByLabelText("恢复结果");
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "完成" }));
+  });
+
+  it("图库没加入列表时照样算恢复好，“加入列表”只补这一步，不再恢复一次", async () => {
+    const unregistered = {
+      restoreId: "r1",
+      libraries: [
+        {
+          id: "A2",
+          name: "场景参考（恢复）",
+          root: "D:/图库/场景参考（恢复）",
+          reason: { code: "system", detail: "磁盘已满" },
+        },
+      ],
+    } as const;
+    let attempts = 0;
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      restore_backup_file: { ...report, unregistered: { ...unregistered, libraries: [...unregistered.libraries] } },
+      preview_application_settings: settingsPreview,
+      restore_application_settings: restored,
+      retry_restore_registration: () =>
+        ++attempts === 1 ? { restoreId: "r1", libraries: [...unregistered.libraries] } : null,
+    });
+    render(<BackupFileRestore view={view()} onClose={vi.fn()} />);
+    await chooseLocation();
+    await restoreWhenReady();
+    expect(await screen.findByText("未加入列表")).toBeTruthy();
+    expect(screen.getByText(/磁盘已满/)).toBeTruthy();
+    // 偏好设置是另一项，照常替换；“恢复”已不在，不会再点一次。
+    expect(await screen.findByText("已恢复")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "恢复" })).toBeNull();
+
+    const retry = screen.getByRole<HTMLButtonElement>("button", { name: "加入列表" });
+    expect(document.activeElement).toBe(retry);
+    expect(screen.getByRole("button", { name: "稍后" })).toBeTruthy();
+    fireEvent.click(retry);
+    await waitFor(() => expect(attempts).toBe(1));
+    // 原因没变也看得出刚才点上了。
+    expect(await screen.findByText(/^仍未加入：.*磁盘已满/)).toBeTruthy();
+    await waitFor(() => expect(retry.disabled).toBe(false));
+    fireEvent.click(retry);
+    await waitFor(() => expect(screen.queryByRole("button", { name: "加入列表" })).toBeNull());
+    expect(await screen.findByText("已加入图库列表")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "完成" }));
+    expect(screen.getByText("已加入列表")).toBeTruthy();
+    expect(fake.calls("retry_restore_registration").map((c) => c.args)).toEqual([
+      { restoreId: "r1" },
+      { restoreId: "r1" },
+    ]);
+    expect(fake.calls("restore_backup_file")).toHaveLength(1);
   });
 
   it("图库恢复了但偏好设置没恢复时说清楚，“重试设置”只重做设置", async () => {
@@ -293,9 +345,9 @@ describe("从备份文件恢复", () => {
     expect(screen.getByRole("checkbox", { name: "随这份备份恢复" }).getAttribute("aria-checked")).toBe("true");
     await chooseLocation();
     await restoreWhenReady();
-    expect(await screen.findByText("图库已恢复，偏好设置未恢复")).toBeTruthy();
+    expect(await screen.findByText("未恢复")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "重试设置" }));
-    expect(await screen.findByText("偏好设置已恢复。")).toBeTruthy();
+    expect(await screen.findByText("已恢复")).toBeTruthy();
     expect(fake.calls("restore_backup_file")).toHaveLength(1);
     // 重试沿用第一次读到的那一份，不重新读取。
     expect(fake.calls("preview_application_settings").map((c) => c.args)).toEqual([{ source: fromBackupFile }]);
@@ -323,9 +375,8 @@ describe("从备份文件恢复", () => {
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "恢复" }));
-    expect(await screen.findByText("偏好设置已恢复。")).toBeTruthy();
-    const problems = screen.getByRole("list", { name: "没有完全生效的偏好设置" });
-    expect(problems.textContent).toMatch(/图库名称未刷新：.*名称文件被占用/);
+    expect(await screen.findByText("已恢复")).toBeTruthy();
+    expect(screen.getByLabelText("恢复结果").textContent).toMatch(/图库名称未刷新：.*名称文件被占用/);
   });
 
   it("本机改过偏好时默认不勾；勾上后替换前再确认，“保留本机”只恢复图库", async () => {
@@ -357,7 +408,7 @@ describe("从备份文件恢复", () => {
     expect(fake.calls("restore_backup_file")).toHaveLength(0);
     expect(fake.calls("preview_application_settings").map((c) => c.args)).toEqual([{ source: fromBackupFile }]);
     fireEvent.click(within(confirm).getByRole("button", { name: "保留本机" }));
-    await screen.findByText("完整");
+    await screen.findByLabelText("恢复结果");
     expect(fake.calls("restore_backup_file")).toHaveLength(1);
     expect(fake.calls("restore_application_settings")).toHaveLength(0);
   });
@@ -375,7 +426,7 @@ describe("从备份文件恢复", () => {
     await restoreWhenReady();
     const confirm = await screen.findByRole("alertdialog", { name: "将替换快捷键和名称偏好" });
     fireEvent.click(within(confirm).getByRole("button", { name: "替换设置" }));
-    expect(await screen.findByText("偏好设置已恢复。")).toBeTruthy();
+    expect(await screen.findByText("已恢复")).toBeTruthy();
     expect(fake.calls("preview_application_settings")).toHaveLength(1);
     expect(fake.calls("restore_application_settings").map((c) => c.args)).toEqual([
       { source: fromBackupFile, fingerprint: "f1" },

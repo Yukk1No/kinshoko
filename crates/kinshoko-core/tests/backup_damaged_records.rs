@@ -13,8 +13,8 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use kinshoko_core::backup::{
-    BackupError, BackupPackage, BackupSource, BackupSources, PackageExport, RestoreReport,
-    RestoreRequest, RestoreSelection, ScopeSelection, compute_scope, export_backup_package,
+    BackupError, BackupPackage, BackupSource, BackupSources, PackageExport, RestoreRequest,
+    RestoreSelection, RestoredBatch, ScopeSelection, compute_scope, export_backup_package,
 };
 use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::package::VolumeLimits;
@@ -103,7 +103,7 @@ fn restore(
     source: &BackupSource,
     id: &str,
     selection: Option<&RestoreSelection>,
-) -> Result<RestoreReport, ErrorKind> {
+) -> Result<RestoredBatch, ErrorKind> {
     let machine = tempfile::tempdir().unwrap();
     let groups = ReferenceGroups::open(&machine.path().join("reference-groups")).unwrap();
     let into = machine.path().join("恢复");
@@ -227,7 +227,7 @@ fn healthy(manifest: &Value) -> RestoreSelection {
     }
 }
 
-fn assert_only_healthy(report: &RestoreReport, what: &str) {
+fn assert_only_healthy(report: &RestoredBatch, what: &str) {
     assert!(report.check.passed(), "{what}：{:?}", report.check);
     assert_eq!(report.libraries.len(), 1, "{what}");
     assert_eq!(report.groups.len(), 1, "{what}");

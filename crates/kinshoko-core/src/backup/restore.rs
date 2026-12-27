@@ -79,6 +79,9 @@ impl<'a> RestoreBatch<'a> {
         batch.save()?;
         Ok(batch)
     }
+    pub(super) fn id(&self) -> &str {
+        &self.journal.id
+    }
     pub(super) fn stage(&self) -> &Path {
         &self.journal.stage
     }
@@ -182,6 +185,21 @@ pub fn settle_restores(
         }
     }
     outcome
+}
+
+/// 不再登记这一批里的一个资料库（画师把它从列表移除）：只划掉待办，恢复出的文件夹不动。
+pub fn forget_restore(
+    groups: &ReferenceGroups,
+    id: &str,
+    library: &str,
+) -> Result<(), BackupError> {
+    let _gate = lock();
+    for (path, mut journal) in journals(groups)? {
+        if journal.version == REGISTERING && journal.id == id {
+            settle(&path, &mut journal, &|owned| owned == library)?;
+        }
+    }
+    Ok(())
 }
 
 /// 先记下哪些不用再登记，再清暂存：画师之后取消登记的资料库不会因为暂存没清完又被登记回来。

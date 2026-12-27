@@ -4,7 +4,8 @@
 use super::*;
 use kinshoko_core::RestoredLocation;
 use kinshoko_core::backup::{
-    RestoreControl, RestoreRequest, RestoreSelection, pending_restores, settle_restores,
+    PendingRestore, RestoreControl, RestoreRequest, RestoreSelection, UnregisteredLibrary,
+    UnregisteredRestore, forget_restore, pending_restores, settle_restores,
 };
 
 /// 恢复进度清空并推送；正常结束、出错与 panic 展开都走这里。
@@ -26,11 +27,7 @@ pub(super) fn restore(
     into: &std::path::Path,
     selection: Option<&RestoreSelection>,
 ) -> Result<RestoreReport, CommandError> {
-    let op = app
-        .state::<BackupState>()
-        .slot
-        .try_begin(OperationKind::Restore)
-        .map_err(|busy| backup_or_restore_running(busy.0))?;
+    let op = restore_permit(app)?;
     let state = app.state::<BackupState>();
     state
         .cancel_restore
@@ -47,7 +44,7 @@ pub(super) fn restore(
         let catalog = crate::library::content_definitions(app)?;
         let existing = registered_names(app)?;
         let last = std::cell::Cell::new(std::time::Instant::now());
-        let report = source
+        let batch = source
             .restore(RestoreRequest {
                 selection,
                 existing: &existing,
@@ -70,20 +67,21 @@ pub(super) fn restore(
                 ..RestoreRequest::new(&snapshot_id, into, &groups, now(), &catalog)
             })
             .map_err(CommandError::from)?;
-        let restored: Vec<RestoredLocation> = report
-            .libraries
-            .iter()
-            .map(|l| RestoredLocation {
-                id: l.library.id.clone(),
-                root: l.library.root.clone(),
-            })
-            .collect();
-        // 登记失败时内容仍留在盘上，下次启动由 `register_pending` 补登记。
-        crate::library::register_restored(app, &restored)?;
-        if let Err(error) = settle(app, &groups) {
-            crate::run_log::warn("记下恢复出的图库已登记", error);
-        }
-        Ok(report)
+        let pending = PendingRestore {
+            id: batch.id.clone(),
+            libraries: batch
+                .libraries
+                .iter()
+                .map(|l| RestoredLocation {
+                    id: l.library.id.clone(),
+                    root: l.library.root.clone(),
+                })
+                .collect(),
+        };
+        // 没登记上不算恢复失败：内容已在盘上，随报告交代，之后按 `restore_id` 重试。
+        let unregistered = register(app, &groups, pending);
+        remember(app, &batch.id, unregistered.clone());
+        Ok(batch.report(unregistered))
     })();
     // 先清进度再放许可：放了许可后下一次恢复可能已经开始，不能清掉它的进度。
     drop(ending);
@@ -92,30 +90,142 @@ pub(super) fn restore(
     result
 }
 
-/// 补登记上次恢复好、却没登记上的图库（登记表写不进去，或登记前进程就结束了）。只按恢复时记下的
-/// 身份与位置登记，不读备份。补不上的只记日志，留到下次启动。
-pub(crate) fn register_pending<R: tauri::Runtime>(app: &AppHandle<R>, groups: &ReferenceGroups) {
-    let result = (|| -> Result<(), CommandError> {
-        let pending = pending_restores(groups).map_err(CommandError::from)?;
-        for batch in pending {
-            if let Err(error) = crate::library::register_restored(app, &batch.libraries) {
-                crate::run_log::warn("补登记恢复出的图库", error);
-            }
-        }
-        // 没有要登记的也要销账：全部登记过、只剩暂存没清完的批次在这里收尾。
-        settle(app, groups)
-    })();
-    if let Err(error) = result {
-        crate::run_log::warn("补登记恢复出的图库", error);
+/// 登记一批恢复好的图库，登记上的销账；返回没登记上的与原因。不读备份。
+fn register<R: tauri::Runtime>(
+    app: &AppHandle<R>,
+    groups: &ReferenceGroups,
+    batch: PendingRestore,
+) -> Option<UnregisteredRestore> {
+    let failed = crate::library::register_restored(app, &batch.libraries);
+    settle(app, groups);
+    if failed.is_empty() {
+        return None;
+    }
+    Some(UnregisteredRestore {
+        restore_id: batch.id,
+        libraries: failed
+            .into_iter()
+            .map(|(library, reason)| {
+                crate::run_log::warn("登记恢复出的图库", &reason);
+                UnregisteredLibrary {
+                    name: library
+                        .root
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                    id: library.id,
+                    root: library.root,
+                    reason,
+                }
+            })
+            .collect(),
+    })
+}
+
+/// 已登记的销账，暂存没清完的接着清。
+fn settle<R: tauri::Runtime>(app: &AppHandle<R>, groups: &ReferenceGroups) {
+    let settled = crate::library::registered(app).and_then(|registered| {
+        settle_restores(groups, &|id| registered.iter().any(|l| l.id == id))
+            .map_err(CommandError::from)
+    });
+    if let Err(error) = settled {
+        // 待办多留一阵不要紧：已登记的再登记一次什么也不改。
+        crate::run_log::warn("记下恢复出的图库已登记", error);
     }
 }
 
-fn settle<R: tauri::Runtime>(
+/// 补登记以前恢复好、却没登记上的图库（登记表写不进去，或登记前进程就结束了），返回仍没登记上的。
+pub(crate) fn register_pending<R: tauri::Runtime>(
     app: &AppHandle<R>,
     groups: &ReferenceGroups,
+) -> Result<Vec<UnregisteredRestore>, CommandError> {
+    let pending = pending_restores(groups).map_err(CommandError::from)?;
+    if pending.is_empty() {
+        // 全部登记过、只剩暂存没清完的批次在这里收尾。
+        settle(app, groups);
+    }
+    Ok(pending
+        .into_iter()
+        .filter_map(|batch| register(app, groups, batch))
+        .collect())
+}
+
+/// 补一次登记，情况有变就推给界面：启动后，以及打开备份文件时。
+pub(super) fn register_waiting(app: &AppHandle) {
+    let outcome = groups(app).and_then(|groups| register_pending(app, &groups));
+    match outcome {
+        Ok(unregistered) => {
+            let before = std::mem::replace(
+                &mut *lock(&app.state::<BackupState>().unregistered),
+                unregistered.clone(),
+            );
+            if before != unregistered {
+                publish(app);
+            }
+        }
+        Err(error) => crate::run_log::warn("补登记恢复出的图库", error),
+    }
+}
+
+/// 更新一批的登记情况；`None` 是已全部登记或不用再登记。
+fn remember(app: &AppHandle, id: &str, unregistered: Option<UnregisteredRestore>) {
+    let state = app.state::<BackupState>();
+    let mut all = lock(&state.unregistered);
+    all.retain(|restore| restore.restore_id != id);
+    all.extend(unregistered);
+}
+
+/// 重新登记一批恢复好的图库，返回仍没登记上的（`null` 为全部登记好）。只认恢复时记下的身份与位置，
+/// 不读备份，也就不会重新解包。
+#[tauri::command]
+pub async fn retry_restore_registration(
+    app: AppHandle,
+    restore_id: String,
+) -> Result<Option<UnregisteredRestore>, CommandError> {
+    command(move || {
+        let _op = restore_permit(&app)?;
+        let groups = groups(&app)?;
+        let batch = pending_restores(&groups)
+            .map_err(CommandError::from)?
+            .into_iter()
+            .find(|batch| batch.id == restore_id);
+        let unregistered = batch.and_then(|batch| register(&app, &groups, batch));
+        remember(&app, &restore_id, unregistered.clone());
+        publish(&app);
+        Ok(unregistered)
+    })
+    .await
+}
+
+/// 把一个恢复好、还没登记的图库从列表移除，以后也不再补登记；恢复出的文件夹不删。
+#[tauri::command]
+pub async fn forget_restore_registration(
+    app: AppHandle,
+    restore_id: String,
+    library_id: String,
 ) -> Result<(), CommandError> {
-    let registered = crate::library::registered(app)?;
-    settle_restores(groups, &|id| registered.iter().any(|l| l.id == id)).map_err(CommandError::from)
+    command(move || {
+        let _op = restore_permit(&app)?;
+        forget_restore(&groups(&app)?, &restore_id, &library_id).map_err(CommandError::from)?;
+        let state = app.state::<BackupState>();
+        lock(&state.unregistered).retain_mut(|restore| {
+            if restore.restore_id == restore_id {
+                restore.libraries.retain(|library| library.id != library_id);
+            }
+            !restore.libraries.is_empty()
+        });
+        publish(&app);
+        Ok(())
+    })
+    .await
+}
+
+pub(super) fn restore_permit(app: &AppHandle) -> Result<BackupOperation, CommandError> {
+    app.state::<BackupState>()
+        .slot
+        .try_begin(OperationKind::Restore)
+        .map_err(|busy| backup_or_restore_running(busy.0))
 }
 
 /// 本机已登记的图库名：恢复出的图库不与它们重名。

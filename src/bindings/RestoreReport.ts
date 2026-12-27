@@ -2,8 +2,13 @@
 import type { RestoredGroup } from "./RestoredGroup";
 import type { RestoredLibrary } from "./RestoredLibrary";
 import type { RoundTripCheck } from "./RoundTripCheck";
+import type { UnregisteredRestore } from "./UnregisteredRestore";
 
 /**
- * 一次恢复的结果。
+ * 一次恢复的结果。有这份结果时内容都已在盘上；没登记上的资料库另列，不算恢复失败。
  */
-export type RestoreReport = { snapshotId: string, libraries: Array<RestoredLibrary>, groups: Array<RestoredGroup>, check: RoundTripCheck, };
+export type RestoreReport = { snapshotId: string, libraries: Array<RestoredLibrary>, groups: Array<RestoredGroup>, check: RoundTripCheck, 
+/**
+ * 全部登记好时为 `null`。
+ */
+unregistered: UnregisteredRestore | null, };

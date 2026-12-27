@@ -25,7 +25,7 @@ fn check_contents(source: &dyn SnapshotSource, manifest: &Manifest) -> Result<()
 pub(super) fn restore_from(
     source: &dyn SnapshotSource,
     request: RestoreRequest,
-) -> Result<RestoreReport, BackupError> {
+) -> Result<RestoredBatch, BackupError> {
     let RestoreRequest {
         snapshot_id,
         into,
@@ -88,13 +88,15 @@ pub(super) fn restore_from(
     let stopped = std::cell::Cell::new(false);
 
     fs::create_dir_all(into)?;
-    let mut report = RestoreReport {
+    let mut report = RestoredBatch {
+        id: String::new(),
         snapshot_id: manifest.id.clone(),
         libraries: Vec::new(),
         groups: Vec::new(),
         check: RoundTripCheck::default(),
     };
     let mut batch = crate::backup::restore::RestoreBatch::new(into, groups, &manifest.id)?;
+    report.id = batch.id().to_owned();
     let outcome = (|| -> Result<(), BackupError> {
         let scratch = batch.stage().join(".read");
         let mut databases = Vec::new();
@@ -344,7 +346,7 @@ impl std::fmt::Display for RoundTripProblem {
 /// 库），每个成员都能从恢复出的库取到原图。
 fn check(
     manifest: &Manifest,
-    report: &RestoreReport,
+    report: &RestoredBatch,
     group_bytes: &[(&ManifestGroup, Vec<u8>)],
     groups: &ReferenceGroups,
 ) -> RoundTripCheck {

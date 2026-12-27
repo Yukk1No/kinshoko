@@ -20,6 +20,7 @@ import type { ShortcutAction } from "../bindings/ShortcutAction";
 import type { TaggingSnapshot } from "../bindings/TaggingSnapshot";
 import type { UpdateProgress } from "../bindings/UpdateProgress";
 import type { UpdateChannel } from "../bindings/UpdateChannel";
+import type { UnregisteredRestore } from "../bindings/UnregisteredRestore";
 import type { UpdateStatus } from "../bindings/UpdateStatus";
 import { testPick } from "./plugins";
 
@@ -223,6 +224,16 @@ export async function cancelBackupFileExport(): Promise<void> {
 /** 取消正在进行的恢复；恢复命令随后以 `restoreCancelled` 结束，写下的内容已撤回。 */
 export async function cancelRestore(): Promise<void> {
   await commands.backup.cancelRestore();
+}
+
+/** 把恢复好、还没登记的图库重新登记，返回仍没登记上的；不读备份，不会重新解包。 */
+export function retryRestoreRegistration(restoreId: string): Promise<UnregisteredRestore | null> {
+  return commands.backup.retryRestoreRegistration({ restoreId });
+}
+
+/** 把一个恢复好、还没登记的图库从列表移除；恢复出的文件夹不删。 */
+export async function forgetRestoreRegistration(restoreId: string, libraryId: string): Promise<void> {
+  await commands.backup.forgetRestoreRegistration({ restoreId, libraryId });
 }
 
 /** 打开 Kinshoko 文件：按根清单分成备份文件（包里有什么、本机已有的副本、偏好设置默认勾不勾）与图库文件。 */

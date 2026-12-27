@@ -14,6 +14,7 @@ const READS = new Set([
   "workspace_directories",
   "safe_mode",
   "smart_folders",
+  "backup_status",
   "smart_folder_counts",
   "convert_eagle_smart_folders",
 ]);

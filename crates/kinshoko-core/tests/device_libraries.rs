@@ -70,9 +70,18 @@ fn a_restored_library_is_registered_without_switching_to_it() {
 fn register_restored(
     device: &mut DeviceLibraries,
     restored: &[kinshoko_core::RestoredLocation],
-) -> Result<(), kinshoko_core::DeviceLibraryError> {
-    let inspected = DeviceLibraries::inspect_restored(device.libraries(), restored)?;
-    device.add_registrations(inspected)
+) -> Result<
+    (
+        usize,
+        Vec<(
+            kinshoko_core::RestoredLocation,
+            kinshoko_core::DeviceLibraryError,
+        )>,
+    ),
+    kinshoko_core::DeviceLibraryError,
+> {
+    let (inspected, unavailable) = DeviceLibraries::inspect_restored(device.libraries(), restored);
+    Ok((device.add_registrations(inspected)?, unavailable))
 }
 
 fn location(id: &str, root: &std::path::Path) -> kinshoko_core::RestoredLocation {
@@ -82,10 +91,9 @@ fn location(id: &str, root: &std::path::Path) -> kinshoko_core::RestoredLocation
     }
 }
 
-/// 一次登记多个恢复出的资料库（#888）：第 2 个位置不可用时第 1 个也不登记，内存与盘上都没有
-/// 写了一半的登记表。
+/// 一次登记多个恢复出的资料库：第 2 个位置不可用时第 1 个照样登记，第 2 个连同原因交回。
 #[test]
-fn restoring_several_libraries_registers_none_when_one_is_unavailable() {
+fn restoring_several_libraries_registers_the_available_ones() {
     let dir = tempfile::tempdir().unwrap();
     let a = create(&dir.path().join("工作参考"), "工作参考");
     let restored = create(&dir.path().join("工作参考（恢复）"), "工作参考（恢复）");
@@ -94,36 +102,17 @@ fn restoring_several_libraries_registers_none_when_one_is_unavailable() {
     let mut libraries = DeviceLibraries::open(&device_dir).unwrap();
     libraries.register(&a.root).unwrap();
 
-    assert!(
-        register_restored(
-            &mut libraries,
-            &[
-                location(&restored.id, &restored.root),
-                location("missing", &missing)
-            ]
-        )
-        .is_err()
-    );
-    assert_eq!(libraries.libraries().len(), 1);
-    drop(libraries);
-    assert_eq!(
-        DeviceLibraries::open(&device_dir)
-            .unwrap()
-            .libraries()
-            .len(),
-        1
-    );
-
-    let mut libraries = DeviceLibraries::open(&device_dir).unwrap();
-    let other = create(&dir.path().join("私人收藏（恢复）"), "私人收藏（恢复）");
-    register_restored(
+    let (added, unavailable) = register_restored(
         &mut libraries,
         &[
             location(&restored.id, &restored.root),
-            location(&other.id, &other.root),
+            location("missing", &missing),
         ],
     )
     .unwrap();
+    assert_eq!(added, 1);
+    assert_eq!(unavailable.len(), 1, "只有不可用的那个没登记");
+    assert_eq!(unavailable[0].0, location("missing", &missing));
     drop(libraries);
     let reopened = DeviceLibraries::open(&device_dir).unwrap();
     assert_eq!(
@@ -132,7 +121,7 @@ fn restoring_several_libraries_registers_none_when_one_is_unavailable() {
             .iter()
             .map(|l| &l.id)
             .collect::<Vec<_>>(),
-        [&a.id, &restored.id, &other.id]
+        [&a.id, &restored.id]
     );
 }
 
@@ -148,12 +137,18 @@ fn registering_restored_libraries_again_follows_their_identity() {
     let registered = libraries.libraries().to_vec();
 
     let as_restored = location(&restored.id, &restored.root);
-    register_restored(&mut libraries, std::slice::from_ref(&as_restored)).unwrap();
+    let (added, unavailable) =
+        register_restored(&mut libraries, std::slice::from_ref(&as_restored)).unwrap();
+    assert_eq!((added, unavailable.len()), (0, 0));
     assert_eq!(libraries.libraries(), registered);
 
     libraries.unregister(&restored.id).unwrap();
     create(&restored.root, "别的图库");
-    assert!(register_restored(&mut libraries, &[as_restored]).is_err());
+    let (_, unavailable) = register_restored(&mut libraries, &[as_restored]).unwrap();
+    assert!(matches!(
+        unavailable[0].1,
+        kinshoko_core::DeviceLibraryError::IdentityChanged { .. }
+    ));
     assert!(libraries.libraries().is_empty());
 }
 
@@ -163,18 +158,17 @@ fn a_restored_library_registered_during_its_inspection_is_not_added_again() {
     let restored = create(&dir.path().join("主库（恢复）"), "主库（恢复）");
     let mut libraries = DeviceLibraries::open(&dir.path().join("app")).unwrap();
 
-    let inspected = DeviceLibraries::inspect_restored(
+    let (inspected, _) = DeviceLibraries::inspect_restored(
         libraries.libraries(),
         &[location(&restored.id, &restored.root)],
-    )
-    .unwrap();
+    );
     // 核对时不持锁：画师可能正好在这期间搬走并自己打开了它。
     let moved = dir.path().join("搬走的主库");
     std::fs::rename(&restored.root, &moved).unwrap();
     libraries.add_registration(&moved).unwrap();
     let registered = libraries.libraries().to_vec();
 
-    libraries.add_registrations(inspected).unwrap();
+    assert_eq!(libraries.add_registrations(inspected).unwrap(), 0);
     assert_eq!(libraries.libraries(), registered);
 }
 

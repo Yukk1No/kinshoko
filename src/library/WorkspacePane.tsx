@@ -24,6 +24,7 @@ import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { ScrollArea } from "../ui/ScrollArea";
 import { useToast } from "../ui/Toast";
 import { offerUndoRemoval } from "./undoRemoval";
+import { WaitingLibraries } from "./WaitingLibraries";
 import { ShareExportDialog } from "./ShareExportDialog";
 // 来源整理拆到 WorkspaceSources.tsx；从这里导入的调用方照旧可用。
 export { WorkspaceSources } from "./WorkspaceSources";
@@ -280,6 +281,7 @@ export function WorkspacePane({
               />
             );
           })}
+          <WaitingLibraries />
           {children}
         </div>
       </ScrollArea>

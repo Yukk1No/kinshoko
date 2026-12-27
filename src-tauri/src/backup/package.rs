@@ -149,7 +149,22 @@ pub async fn open_package(app: AppHandle, path: PathBuf) -> Result<OpenedPackage
             return Ok(OpenedPackage::Library { path });
         }
         let package = BackupPackage::open(&path).map_err(CommandError::from)?;
-        let registry = crate::library::registered(&app)?;
+        // 恢复好、还没登记上的先再登记一次；仍登记不上的也算已有副本，免得又整份恢复一次。
+        let waiting = !lock(&app.state::<BackupState>().unregistered).is_empty();
+        if waiting && let Ok(_op) = restore_permit(&app) {
+            register_waiting(&app);
+        }
+        let mut registry = crate::library::registered(&app)?;
+        registry.extend(
+            lock(&app.state::<BackupState>().unregistered)
+                .iter()
+                .flat_map(|restore| &restore.libraries)
+                .map(|library| kinshoko_core::RegisteredLibrary {
+                    id: library.id.clone(),
+                    name: library.name.clone(),
+                    root: library.root.clone(),
+                }),
+        );
         let copies = restored_copies(&registry, &groups(&app)?, package.snapshot_id());
         // 没有登记图库不等于新装：取消登记后偏好仍在，只按偏好本身判断。
         let settings_default = !crate::library::has_custom_preferences(&app)?;

@@ -42,6 +42,7 @@ const status: BackupStatus = {
   lastReport: null,
   packageExport: null,
   restoring: null,
+  unregistered: [],
 };
 const data = ["主库（恢复）", "主库", "旧库", "眼睛参考"];
 
@@ -87,6 +88,7 @@ function backend() {
         curation: { checked: 20, problems: [] },
         groups: { checked: 1, problems: [] },
       },
+      unregistered: null,
     },
     preview_application_settings: { fingerprint: "f", safeMode: false },
   });
@@ -110,7 +112,7 @@ describe("英文界面：备份与画面保真检查", () => {
     ).toBeTruthy();
     expectNoChinese(document.body, data);
     fireEvent.click(screen.getByRole("button", { name: "History" }));
-    expect(await screen.findByText("Complete")).toBeTruthy();
+    expect(await screen.findByLabelText("Restore result")).toBeTruthy();
     expectNoChinese(document.body, data);
   });
 

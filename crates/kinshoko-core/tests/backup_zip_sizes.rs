@@ -16,8 +16,8 @@ use std::io::Read;
 use std::path::Path;
 
 use kinshoko_core::backup::{
-    BackupError, BackupSource, BackupSources, PackageExport, RestoreProblem, RestoreReport,
-    RestoreRequest, ScopeSelection, compute_scope, export_backup_package,
+    BackupError, BackupSource, BackupSources, PackageExport, RestoreProblem, RestoreRequest,
+    RestoredBatch, ScopeSelection, compute_scope, export_backup_package,
 };
 use kinshoko_core::library::Error as LibraryError;
 use kinshoko_core::package::VolumeLimits;
@@ -109,7 +109,7 @@ fn first_library(
 }
 
 /// 恢复这个文件；失败时什么都没留下。
-fn restore(file: &Path) -> Result<RestoreReport, BackupError> {
+fn restore(file: &Path) -> Result<RestoredBatch, BackupError> {
     let source = BackupSource::open(file).unwrap();
     let id = source.snapshots().unwrap()[0].id.clone();
     let dir = tempfile::tempdir().unwrap();

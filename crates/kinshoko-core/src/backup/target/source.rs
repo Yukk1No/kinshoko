@@ -269,7 +269,7 @@ impl BackupSource {
     /// 返回 `Ok` 时内容已核对，不会再撤回。恢复出的资料库由调用方登记到本设备，再用
     /// [`crate::backup::settle_restores`] 销账；没销账的留在 [`crate::backup::pending_restores`] 里，
     /// 补登记时不用再读备份。
-    pub fn restore(&self, request: RestoreRequest) -> Result<RestoreReport, BackupError> {
+    pub fn restore(&self, request: RestoreRequest) -> Result<RestoredBatch, BackupError> {
         restoring::restore_from(self.inner(), request)
     }
 }

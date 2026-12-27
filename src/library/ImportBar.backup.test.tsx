@@ -46,7 +46,44 @@ describe("选中的路径里有图库备份", () => {
       curation: { checked: 1, problems: [] },
       groups: { checked: 0, problems: [] },
     },
+    unregistered: null,
   };
+
+  it("恢复好但没加入列表时写明原因，从提示上就能加入，不再恢复一次", async () => {
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      open_package: notAFile,
+      import_backups: ["E:/移动盘"],
+      import_contains_eagle: false,
+      pick_folder: "D:/恢复",
+      backup_source_snapshots: { snapshots: [snapshot("s1", 1_796_795_262_698)], unreadable: [] },
+      restore_backup_source: {
+        ...restored,
+        unregistered: {
+          restoreId: "r1",
+          libraries: [
+            { id: "new", name: "参考", root: "D:/恢复/参考", reason: { code: "system", detail: "磁盘已满" } },
+          ],
+        },
+      },
+      retry_restore_registration: null,
+    });
+    render(<ToastProvider>{bar()}</ToastProvider>);
+    act(() => {
+      actions.current!.paths(["E:/移动盘"]);
+    });
+    const card = await screen.findByRole("alert", { name: "这是图库备份" });
+    fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
+    expect(await screen.findByText("图库已恢复，还没加入列表")).toBeTruthy();
+    expect(screen.getByText(/磁盘已满/)).toBeTruthy();
+    expect(screen.queryByText("这是图库备份")).toBeNull();
+    expect(screen.queryByText(/已恢复为新图库/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "加入列表" }));
+    expect(await screen.findByText("已加入图库列表")).toBeTruthy();
+    expect(fake.calls("retry_restore_registration").map((c) => c.args)).toEqual([{ restoreId: "r1" }]);
+    expect(fake.calls("restore_backup_source")).toHaveLength(1);
+  });
 
   it("备份不当散图导入，别的图照常导入；只有一份时点恢复选好位置后恢复成新图库", async () => {
     const fake = fakeBackend.typed({

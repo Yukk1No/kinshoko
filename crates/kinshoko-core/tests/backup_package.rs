@@ -94,7 +94,7 @@ fn folders(root: &Path) -> Vec<String> {
         .collect()
 }
 
-fn registered(report: &kinshoko_core::backup::RestoreReport) -> Vec<RegisteredLibrary> {
+fn registered(report: &kinshoko_core::backup::RestoredBatch) -> Vec<RegisteredLibrary> {
     report
         .libraries
         .iter()

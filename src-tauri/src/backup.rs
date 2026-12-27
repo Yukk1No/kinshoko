@@ -33,7 +33,7 @@ pub use opened_files::*;
 pub use package::*;
 
 use operation::{BackupOperation, OperationKind, OperationSlot};
-pub(crate) use restoring::register_pending;
+pub use restoring::*;
 use restoring::{registered_names, restore};
 
 const GROUPS_DIR: &str = "reference-groups";
@@ -51,6 +51,8 @@ pub struct BackupState {
     /// 正在恢复时原图写了多少与取消标记。
     restoring: Mutex<Option<kinshoko_core::backup::PackageProgress>>,
     cancel_restore: std::sync::atomic::AtomicBool,
+    /// 恢复好、还没登记上的图库，随状态推给界面；待办本身在恢复日志里。
+    unregistered: Mutex<Vec<kinshoko_core::backup::UnregisteredRestore>>,
 }
 
 /// 现在，带本地时区偏移。
@@ -92,6 +94,7 @@ fn status(app: &AppHandle) -> Result<BackupStatus, CommandError> {
         last_report,
         package_export,
         restoring,
+        unregistered: lock(&state.unregistered).clone(),
     })
 }
 
@@ -142,9 +145,7 @@ pub fn manage(app: &AppHandle) {
         .name("kinshoko-backup-idle".into())
         .spawn(move || {
             // 图库可能在没连上的网络盘上，不在启动路径里等。
-            if let Ok(groups) = groups(&app) {
-                register_pending(&app, &groups);
-            }
+            restoring::register_waiting(&app);
             loop {
                 std::thread::sleep(CHECK_EVERY);
                 if idle() {

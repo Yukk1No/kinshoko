@@ -15,7 +15,7 @@ use backup_content::*;
 use kinshoko_core::Library;
 use kinshoko_core::backup::{
     BackupSource, BackupSources, BackupTarget, RestoreRequest, ScopeSelection, compute_scope,
-    pending_restores, recover_restores, settle_restores,
+    forget_restore, pending_restores, recover_restores, settle_restores,
 };
 use kinshoko_core::library::{ContentRating, ImageEdit};
 use kinshoko_core::library::{LocalizedName, TagAlias, TagEdit, TagNamespace, TagRef};
@@ -504,10 +504,10 @@ fn a_restore_interrupted_before_registration_is_registered_later_without_the_bac
     std::fs::create_dir_all(device_dir.join("device.json.tmp")).unwrap();
     let mut device = kinshoko_core::DeviceLibraries::open(&device_dir).unwrap();
     let register = |device: &mut kinshoko_core::DeviceLibraries| {
-        let inspected = kinshoko_core::DeviceLibraries::inspect_restored(
+        let (inspected, _) = kinshoko_core::DeviceLibraries::inspect_restored(
             device.libraries(),
             &pending[0].libraries,
-        )?;
+        );
         device.add_registrations(inspected)
     };
     assert!(register(&mut device).is_err());
@@ -524,6 +524,9 @@ fn a_restore_interrupted_before_registration_is_registered_later_without_the_bac
         pending_restores(&groups).unwrap()[0].libraries,
         pending[0].libraries[1..]
     );
+    // 从列表移除只划掉这一个，不碰它的文件夹。
+    forget_restore(&groups, &pending[0].id, first).unwrap();
+    assert_eq!(pending_restores(&groups).unwrap()[0].libraries.len(), 1);
     let registered = device.libraries().to_vec();
     settle_restores(&groups, &|id| registered.iter().any(|l| l.id == id)).unwrap();
     assert!(pending_restores(&groups).unwrap().is_empty());
