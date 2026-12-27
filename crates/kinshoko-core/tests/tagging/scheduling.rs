@@ -578,15 +578,19 @@ fn input_and_retry_wake_an_idle_worker_without_waiting_for_the_poll() {
     let path = f.library.original_path(&ids[0]).unwrap();
     f.fake.bad_image(&path, "decode");
     drop(input);
-    wait_for(&t, "decode failure", |s| {
-        matches!(s, TaggingStatus::Idle { failed, .. } if failed.unreadable == 1)
-    });
+    wait_for(
+        &t,
+        "decode failure",
+        |s| matches!(s, TaggingStatus::Idle { failed, .. } if failed.unreadable == 1),
+    );
 
     f.fake.fix_image(&path);
     t.retry_failed();
-    wait_for(&t, "retry", |s| {
-        matches!(s, TaggingStatus::Idle { tagged: 1, failed, .. } if failed.unreadable == 0)
-    });
+    wait_for(
+        &t,
+        "retry",
+        |s| matches!(s, TaggingStatus::Idle { tagged: 1, failed, .. } if failed.unreadable == 0),
+    );
     assert_eq!(completion(&t).count, 1);
     assert_eq!(f.library.tagging_count_runs(), (4, 4));
 }
