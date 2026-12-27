@@ -339,7 +339,37 @@ fn classify(status: u16, message: &str) -> Option<SourceError> {
     }
 }
 
+impl Work {
+    /// A sparse response can have a usable original even when the page count
+    /// disagrees with meta_pages. Never substitute a preview or an adjacent page.
+    pub(in crate::subscription) fn verified_original(&self, page: u32) -> bool {
+        if page >= self.page_count {
+            return false;
+        }
+        let Some(path) = self
+            .pages
+            .get(page as usize)
+            .and_then(|url| url.strip_prefix(images::IMAGE_HOST))
+            .filter(|path| path.starts_with("img-original/") && images::image_url(path).is_some())
+        else {
+            return false;
+        };
+        let Some((stem, extension)) = path
+            .rsplit('/')
+            .next()
+            .and_then(|name| name.rsplit_once('.'))
+        else {
+            return false;
+        };
+        stem == format!("{}_p{page}", self.id)
+            && matches!(extension, "jpg" | "jpeg" | "png" | "gif" | "webp")
+    }
+}
+
 impl Source for PixivSource {
+    fn bookmark_owner(&mut self) -> Result<String, SourceError> {
+        self.self_id()
+    }
     fn id(&self) -> SourceId {
         SourceId::Pixiv
     }

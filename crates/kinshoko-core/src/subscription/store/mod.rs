@@ -3,7 +3,7 @@
 use std::collections::HashSet;
 use std::fmt;
 use std::path::Path;
-use std::sync::{Condvar, Mutex};
+use std::sync::{Condvar, Mutex, OnceLock};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use rusqlite_migration::{M, Migrations};
@@ -18,6 +18,7 @@ pub(in crate::subscription) use collection::ReceiptStats;
 pub(super) use collection::{BY_HAND, Outcome, WorkKey};
 pub use collection::{PreviewImage, ReceivedImage, SubscriptionPreview};
 mod listed;
+pub(super) use listed::BookmarkBaseline;
 mod moved;
 pub(super) mod receipts;
 mod roster;
@@ -55,6 +56,7 @@ fn migrations() -> Migrations<'static> {
             "../migrations/0982_received_work_seen_revision.sql"
         )),
         M::up(include_str!("../migrations/1053_pixiv_first_page.sql")),
+        M::up(include_str!("../migrations/1054_bookmark_owner.sql")),
     ])
 }
 
@@ -110,7 +112,10 @@ impl From<rusqlite_migration::Error> for StoreError {
     }
 }
 
+type WorkDetail = dyn Fn(&str) -> Result<Option<super::Work>, super::SourceError> + Send + Sync;
+
 pub struct Store {
+    pub(super) work_detail: OnceLock<Box<WorkDetail>>,
     conn: Mutex<Connection>,
     receipt_stats: ReceiptCache,
     claims: Mutex<HashSet<(SourceId, String)>>,
@@ -124,11 +129,20 @@ impl Store {
         let mut conn = crate::sqlite::open(dir.join(FILE))?;
         migrations().to_latest(&mut conn)?;
         Ok(Store {
+            work_detail: OnceLock::new(),
             conn: Mutex::new(conn),
             receipt_stats: ReceiptCache::default(),
             claims: Mutex::default(),
             released: Condvar::new(),
         })
+    }
+
+    /// A foreground detail lookup for manual collections with an ambiguous page.
+    pub fn set_work_detail_reader(
+        &self,
+        read: impl Fn(&str) -> Result<Option<super::Work>, super::SourceError> + Send + Sync + 'static,
+    ) {
+        assert!(self.work_detail.set(Box::new(read)).is_ok());
     }
 
     pub(super) fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {

@@ -45,7 +45,7 @@ pub mod roster;
 mod error_tests;
 
 pub use badge::badge;
-use login::{PendingLogin, remove_login_profile};
+use login::PendingLogin;
 
 /// 订阅状态变了（检查开始或结束、登录变化、新图数量变化），载荷为 [`SubscriptionStatus`]。
 /// 没有更早到期的订阅时也隔这么久醒一次，防止系统休眠或改时间后睡过头。
@@ -155,9 +155,7 @@ pub fn manage<R: Runtime>(
         .inner()
         .pixiv_cleanup_subscription_dirs();
     for cleanup_dir in &cleanup_dirs {
-        if cleanup_dir.join("pixiv-webview.remove").exists()
-            && let Err(e) = remove_login_profile(cleanup_dir)
-        {
+        if let Err(e) = login::login_profile(cleanup_dir) {
             crate::run_log::warn(
                 "清理 pixiv 登录窗口数据失败，下次启动重试",
                 format!("{}: {e}", cleanup_dir.display()),
@@ -204,6 +202,21 @@ pub fn manage<R: Runtime>(
         now_ms,
         directory::profiles_committed(app.clone(), directory.clone()),
     ));
+    // Requests already own the store. Keep only a weak reference for the
+    // occasional detail lookup when the selected original cannot be verified.
+    let detail_requests = Arc::downgrade(&requests);
+    let detail_account = account.clone();
+    store.set_work_detail_reader(move |id| {
+        let requests = detail_requests.upgrade().ok_or(SourceError::Cancelled)?;
+        let epoch = detail_account.request_epoch()?;
+        let mut source = PixivSource::new(
+            requests,
+            epoch,
+            Arc::new(AtomicBool::new(false)),
+            Priority::Foreground,
+        );
+        Ok(source.work(id)?.map(|work| work.to_work()))
+    });
     // 上次退出登录或换号时没删完的关注记录：只留现在保存的这个账号的。
     let saved_owner = match account.state() {
         LoginState::LoggedIn { account } | LoginState::Expired { account } => Some(account.user_id),

@@ -157,6 +157,10 @@ fn missing_preview_and_original_urls_keep_the_same_source_numbers() {
     assert!(background.pages[3].ends_with("_p3.png"));
 
     input["page_count"] = json!(5);
+    let sparse = pixiv_work(&input).unwrap().to_work();
+    assert!(sparse.verified_original(3));
+    assert!(!sparse.verified_original(1));
+    assert!(!sparse.verified_original(4));
     assert!(!pixiv_work(&input).unwrap().pages_complete);
     assert!(
         !super::super::parse::work_from_illust(&input)

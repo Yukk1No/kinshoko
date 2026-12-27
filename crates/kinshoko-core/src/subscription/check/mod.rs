@@ -84,6 +84,9 @@ impl SourceError {
 
 /// 一个订阅来源。
 pub trait Source {
+    fn bookmark_owner(&mut self) -> Result<String, SourceError> {
+        Err(SourceError::Unsupported)
+    }
     fn id(&self) -> SourceId;
 
     /// 订阅对象的作品，从新到旧。`enough` 对某个作品回真时（例如它已收过，或已经数够），来源可以
