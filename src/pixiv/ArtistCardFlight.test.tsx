@@ -1,7 +1,13 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { animate } from "motion/react";
 import { inspectWork } from "../test/pixiv";
-import { fake, place, renderHome } from "./PixivSubscribe.fixtures";
+import { fake, homeElement, place, renderHome } from "./PixivSubscribe.fixtures";
+
+vi.mock("motion/react", async (actual) => {
+  const motion = await actual<typeof import("motion/react")>();
+  return { ...motion, animate: vi.fn(motion.animate) };
+});
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -90,6 +96,60 @@ it("飞到一半返回，同一张纸掉头，不另起一张", async () => {
   expect(plate()).toBe(flying);
   expect(document.querySelectorAll(".pw-flight-plate")).toHaveLength(1);
   await waitFor(() => expect(plate()).toBeNull(), { timeout: 3000 });
+});
+
+it("逐帧跟随名片滚动和迟到的名字，稳定样式不重读，补拍前不写布局", async () => {
+  layout();
+  renderHome();
+  const cards = await openIndex();
+  const animations = vi.mocked(animate).mockClear();
+  fireEvent.click(within(cardOf(cards, "山田")).getByText("山田"));
+  const paper = plate()!;
+  const name = paper.querySelector(".pw-flight-name")!;
+  const hero = document.querySelector<HTMLElement>(".pw-artist-hero")!;
+  const heading = hero.querySelector(".pw-artist-hero-name")!;
+  const calls: unknown[][] = animations.mock.calls;
+  const { onUpdate } = calls.find(([from, to]) => from === 0 && to === 1)![2] as {
+    onUpdate: (q: number) => void;
+  };
+  const styles = vi.spyOn(window, "getComputedStyle");
+  const original = name.firstChild;
+  onUpdate(0.5);
+  expect.soft(name.firstChild).toBe(original);
+  expect(paper.style.transform).toBe("translate(158px, 130px)");
+  hero.getBoundingClientRect = () => new DOMRect(16, 20, 900, 68);
+  heading.textContent = "山田 新";
+  onUpdate(0.5);
+  expect(paper.style.transform).toBe("translate(158px, 110px)");
+  expect(name.textContent).toBe("山田 新");
+  expect.soft(styles.mock.calls.length).toBe(0);
+
+  const before = paper.style.width;
+  const widths: string[] = [];
+  Object.defineProperty(hero, "offsetWidth", {
+    configurable: true,
+    get: () => {
+      widths.push(paper.style.width);
+      return 900;
+    },
+  });
+  onUpdate(0.8);
+  expect(paper.style.width).not.toBe(before);
+  expect(widths).toEqual([before]);
+  expect(paper.querySelector(".pw-artist-hero[data-face]")).toBeTruthy();
+});
+
+it("安全模式变化当场移除飞行副本和两端的隐藏标记", async () => {
+  layout();
+  const view = renderHome();
+  const card = cardOf(await openIndex(), "山田");
+  fireEvent.click(within(card).getByText("山田"));
+  const hero = document.querySelector<HTMLElement>(".pw-artist-hero")!;
+  expect(plate()).toBeTruthy();
+  view.rerender(homeElement(true));
+  expect(plate()).toBeNull();
+  expect(card.dataset.flying).toBeUndefined();
+  expect(hero.dataset.flying).toBeUndefined();
 });
 
 it("卡片不在眼前时不飞", async () => {
