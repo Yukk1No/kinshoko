@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { dropFolder, SPRING_OPEN_MS, useFileDrag } from "./fileDrag";
+import { SPRING_OPEN_MS, useFolderTarget } from "./fileDrag";
 
 const NONE: ReadonlySet<string> = new Set();
 
@@ -8,17 +8,16 @@ const NONE: ReadonlySet<string> = new Set();
  * 停在折起的文件夹上 SPRING_OPEN_MS 后它临时展开（`sprung`），这次拖动结束就回到原样，不写进折起的记录。
  */
 export function useSpringFolders(libraryId: string, folded: ReadonlySet<string>) {
-  const drag = useFileDrag();
+  const target = useFolderTarget(libraryId);
   const [sprung, setSprung] = useState(NONE);
-  if (!drag && sprung.size > 0) setSprung(NONE);
-  const target = dropFolder(drag);
-  const into = target?.libraryId === libraryId ? target.folderId : null;
-  const hovered = into !== null && target === drag?.pointed;
-  const waiting = hovered && folded.has(into) && !sprung.has(into) ? into : null;
+  if (!target && sprung.size > 0) setSprung(NONE);
+  const into = target?.into ?? null;
+  const hovered = target?.hovered ?? false;
+  const waiting = into !== null && hovered && folded.has(into) && !sprung.has(into) ? into : null;
   useEffect(() => {
     if (waiting === null) return;
     const timer = setTimeout(() => setSprung((open) => new Set(open).add(waiting)), SPRING_OPEN_MS);
     return () => clearTimeout(timer);
   }, [waiting]);
-  return { into, hovered, sprung, count: drag?.count };
+  return { into, hovered, sprung, count: target?.count };
 }
