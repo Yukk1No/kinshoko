@@ -74,7 +74,7 @@ describe("useWallActions 意图区分与彻底删除乐观移出（#181）", () 
     render(<Harness removeCards={removeCards} onError={onError} />);
     const item = named("1", "L1", "图库一");
     act(() => api.purge([item]));
-    const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+    const confirm = await screen.findByRole("button", { name: "永久删除 1 张" });
     await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
     expect(removeCards).not.toHaveBeenCalled();
 
@@ -100,7 +100,7 @@ describe("useWallActions 意图区分与彻底删除乐观移出（#181）", () 
     const first = named("1", "L1", "图库一");
     const second = named("2", "L2", "图库二");
     act(() => api.purge([first, second]));
-    const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+    const confirm = await screen.findByRole("button", { name: "永久删除 2 张" });
     await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
 
     fireEvent.click(confirm);
@@ -119,8 +119,8 @@ describe("冻结选区恢复意图与 FrozenDelete 乐观移出（#181）", () =
       ...frozenFixture(() => cards),
       workspace_edit_sources: () => [],
       workspace_selection_delete_preview: () => [
-        { libraryId: "A", token: "ta", count: 1, groups: [], error: null },
-        { libraryId: "B", token: "tb", count: 1, groups: [], error: null },
+        { libraryId: "A", token: "ta", sampleIds: ["A"], count: 1, groups: [], error: null },
+        { libraryId: "B", token: "tb", sampleIds: ["B"], count: 1, groups: [], error: null },
       ],
       workspace_selection_delete: () => pendingDelete.promise,
     });
@@ -141,7 +141,7 @@ describe("冻结选区恢复意图与 FrozenDelete 乐观移出（#181）", () =
     removeCards.mockClear();
     putBack.mockClear();
     act(() => api.purge([]));
-    const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+    const confirm = await screen.findByRole("button", { name: "永久删除 2 张" });
     await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
     fireEvent.click(confirm);
     await waitFor(() => expect(removeCards).toHaveBeenCalledWith(cards, "purge"));
@@ -223,7 +223,7 @@ describe("单图库 SelectionBar 乐观移出与意图（#181）", () => {
     removeCards.mockClear();
     putBack.mockClear();
     fireEvent.click(within(bar).getByRole("button", { name: "永久删除…" }));
-    const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+    const confirm = await screen.findByRole("button", { name: "永久删除 2 张" });
     await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
     fireEvent.click(confirm);
     expect(removeCards).toHaveBeenCalledWith(cards, "purge");

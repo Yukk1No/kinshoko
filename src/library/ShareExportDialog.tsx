@@ -73,11 +73,11 @@ export function ShareExportDialog({
         <>
           <span className="k-grow" />
           {busy ? (
-            <button type="button" className="k-btn" onClick={cancel}>
+            <button type="button" className="k-btn is-quiet" onClick={cancel}>
               <span className="k-label">{t("cancelExport")}</span>
             </button>
           ) : (
-            <button type="button" className="k-btn" onClick={onClose}>
+            <button type="button" className="k-btn is-quiet" onClick={onClose}>
               <span className="k-label">{t("cancel")}</span>
             </button>
           )}

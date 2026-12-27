@@ -52,7 +52,14 @@ it("starts a new group before pinning the frozen selection", async () => {
 
 it("reconfirms only stale libraries and sends their compact delete tokens", async () => {
   const cards = ["A", "B"].map((id) => workspaceCard({ id, width: 1, height: 1 }, id));
-  const preview = (libraryId: string, token: string) => ({ libraryId, token, count: 1, groups: [], error: null });
+  const preview = (libraryId: string, token: string) => ({
+    libraryId,
+    token,
+    sampleIds: [libraryId],
+    count: 1,
+    groups: [],
+    error: null,
+  });
   const backend = fakeBackend.typed({
     ...frozenFixture(() => cards),
     workspace_selection_delete_preview: ({ libraries }) =>
@@ -70,11 +77,14 @@ it("reconfirms only stale libraries and sends their compact delete tokens", asyn
   const done = vi.fn();
   render(<Harness frozen={owner} onChanged={done} />);
   act(() => api.purge([]));
-  const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+  const confirm = await screen.findByRole("button", { name: "永久删除 2 张" });
   await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
   fireEvent.click(confirm);
   await waitFor(() => expect(backend.calls("workspace_selection_delete_preview")).toHaveLength(2));
-  await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+  await screen.findByRole("button", { name: "永久删除 1 张" });
+  const images = screen.getByRole("alertdialog").querySelectorAll("img");
+  expect(images).toHaveLength(1);
+  expect(images[0].src).toContain("B/B/");
   fireEvent.click(confirm);
   await waitFor(() => expect(done).toHaveBeenCalledOnce());
   expect(backend.calls("workspace_selection_delete").map((c) => c.args.tokens)).toEqual([

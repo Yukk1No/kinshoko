@@ -174,7 +174,7 @@ function LegacyNameActions({ draft, onDone }: { draft: LegacyNames; onDone: () =
       )}
       <span className="k-grow" />
       {groups.length === 0 || saved ? (
-        <button type="button" className="k-btn is-primary" disabled={busy} onClick={onDone}>
+        <button type="button" className="k-btn is-quiet" disabled={busy} onClick={onDone}>
           <span className="k-label">{t("done")}</span>
         </button>
       ) : (
@@ -197,7 +197,7 @@ function LegacyNameActions({ draft, onDone }: { draft: LegacyNames; onDone: () =
               <span className="k-label">{t("confirm")}</span>
             </button>
           ) : (
-            <button type="button" className="k-btn is-primary" disabled={busy} onClick={draft.forward}>
+            <button type="button" className="k-btn" disabled={busy} onClick={draft.forward}>
               <span className="k-label">{t("next")}</span>
             </button>
           )}

@@ -131,7 +131,7 @@ describe("迁入向导：标签的外部对应", () => {
     expect(await within(dialog).findByText("已自动匹配 2 个标签，2 个未匹配")).toBeTruthy();
     const footer = dialog.querySelector(".k-dialog-foot") as HTMLElement;
     const skipAll = within(footer).getByRole("button", { name: "全部跳过" });
-    expect(skipAll.classList.contains("is-primary")).toBe(true);
+    expect(skipAll.className).toBe("k-btn is-quiet");
     expect(dialog.querySelector(".k-dialog-body")?.contains(skipAll)).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "跳过 水色" }));

@@ -478,7 +478,10 @@ describe("从备份文件恢复", () => {
     render(<BackupFileRestore view={view({ settingsDefault: false })} onClose={vi.fn()} />);
     const settings = screen.getByRole("checkbox", { name: "随这份备份恢复" });
     expect(settings.getAttribute("aria-checked")).toBe("false");
+    const restore = screen.getByRole("button", { name: "恢复" });
+    expect(restore.className).toBe("k-btn is-primary");
     fireEvent.click(settings);
+    expect(restore.className).toBe("k-btn");
     await chooseLocation();
     await restoreWhenReady();
     const confirm = await screen.findByRole("alertdialog", { name: "将替换偏好设置" });
@@ -560,8 +563,8 @@ describe("从备份文件恢复", () => {
 
     render(<BackupFileRestore view={view({ copies })} onClose={vi.fn()} />);
     const another = screen.getByRole("button", { name: "另建一份" });
-    expect(another.closest('[role="dialog"]')?.querySelectorAll(".k-btn.is-primary")).toHaveLength(1);
-    expect(another.classList.contains("is-primary")).toBe(true);
+    expect(another.closest('[role="dialog"]')?.querySelectorAll(".k-btn.is-primary")).toHaveLength(0);
+    expect(another.className).toBe("k-btn");
     another.focus();
     fireEvent.click(another);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "选择存放位置" }));

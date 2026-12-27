@@ -33,6 +33,8 @@ pub(in crate::library) async fn workspace_selection_delete_preview<R: Runtime>(
     with_selection(app, safe_mode, move |session, grant| {
         let batches = session.with_frozen_selection(grant, handle, |v| Ok(v.delete_batches()))?;
         let mut previews = Vec::new();
+        // Only sample successful previews. Keep the whole response bounded to one ImageStrip.
+        let mut remaining = 5;
         for batch in batches {
             if libraries
                 .as_ref()
@@ -47,12 +49,15 @@ pub(in crate::library) async fn workspace_selection_delete_preview<R: Runtime>(
             let mut compact = FrozenDeleteLibrary {
                 library_id: batch.library_id,
                 count: ids.len(),
+                sample_ids: Vec::new(),
                 groups: Vec::new(),
                 token: None,
                 error: None,
             };
             match result {
                 Ok(preview) => {
+                    compact.sample_ids = preview.image_ids.into_iter().take(remaining).collect();
+                    remaining -= compact.sample_ids.len();
                     compact.token = Some(preview.token);
                     compact.groups = preview
                         .groups
