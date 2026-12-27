@@ -11,12 +11,14 @@ import type { SearchControls, SearchKind, SearchQuery } from "./compass/types";
 
 export function usePixivSearch({
   safe,
+  owner,
   onSubmit,
   onKeyword,
   onArtist,
   onWork,
 }: {
   safe: boolean;
+  owner: string | null;
   onSubmit: () => void;
   onKeyword: () => void;
   onArtist: (artist: Artist) => void;
@@ -35,8 +37,8 @@ export function usePixivSearch({
   const invalidate = useCallback(() => {
     lookup.current += 1;
   }, []);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换安全视角和卸载时都要作废上一视角的查询。
-  useLayoutEffect(() => invalidate, [safe, invalidate]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 切换账号、安全视角和卸载时都要作废旧查询。
+  useLayoutEffect(() => invalidate, [safe, owner, invalidate]);
 
   const clear = useCallback(() => {
     invalidate();
@@ -108,5 +110,13 @@ export function usePixivSearch({
     setOpen(true);
   }
 
-  return { editor, result, clear, findArtists };
+  function restore(query: NonNullable<typeof result>) {
+    invalidate();
+    setOpen(false);
+    setText(query.word);
+    setKind(query.kind);
+    setResult(query);
+  }
+
+  return { editor, result, clear, restore, findArtists };
 }

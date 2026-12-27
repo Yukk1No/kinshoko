@@ -169,6 +169,8 @@ export default {
     searchResult: "搜索“{{word}}”",
     findWorkFailed: "无法打开这个作品：{{error}}",
     workNotFound: "没有这个作品",
+    retryAt: "{{reason}}，{{time}} 可重试",
+    backToSearch: "返回搜索",
     closeSearch: "关闭搜索",
     findArtistFailed: "无法读取画师：{{error}}",
     noMatchingArtists: "没有匹配的画师",

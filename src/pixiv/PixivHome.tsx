@@ -1,5 +1,5 @@
 import { useArtistVisit } from "../subscriptions/artistJump";
-import { type ComponentProps, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Feed } from "../bindings/Feed";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -12,20 +12,25 @@ import { CreateLibraryDialog } from "../library/CreateLibrary";
 import { useReducedMotion } from "../ui/reducedMotion";
 import { XSmall } from "kubai-icons-react/line";
 import { type ArtistHead, ArtistsView } from "./ArtistsView";
-import { type InspectorControl, PixivInspectorProvider, usePixivInspectorContext } from "./PixivInspector";
+import {
+  type InspectorControl,
+  PixivInspectorProvider,
+  usePixivInspectorContext,
+  WallActiveContext,
+} from "./PixivInspector";
 import { PixivSelectionProvider, usePixivSelection } from "./selectionReporting";
 import { FeedView } from "./FeedView";
 import { useCollect, type Collecting } from "./useCollect";
 import { FeedbackContext, useFeedback } from "./useFeedback";
 import { SubscriptionsContext, type Subscriptions, useSubscriptions } from "./useSubscriptions";
+import { focusWallCard } from "../wall/wallFocus";
 import { ArtistResults } from "./Search";
 import { CollectPrompts } from "./WallView";
 import { CompassDock } from "./compass/CompassDock";
 import { usePlaceEmpty } from "./placeEmpty";
 import { CompassTop } from "./compass/CompassTop";
-import type { CompassAccount, CompassDensity } from "./compass/types";
+import type { CompassAccount, CompassDensity, CompassPlace, SearchQuery } from "./compass/types";
 import { SubscriptionCanvasFrame } from "./SubscriptionCanvasFrame";
-import type { CompassPlace } from "./compass/types";
 import type { ArtistWorkKind } from "./ArtistHeroCard";
 import { PixivNoticeAnchor } from "./PixivNoticeAnchor";
 import { ArtistCardFlight } from "./ArtistCardFlight";
@@ -113,6 +118,41 @@ function HomeCompassDock(props: Omit<ComponentProps<typeof CompassDock>, "select
   return <CompassDock {...props} selection={selection} />;
 }
 
+// 只有从搜索打开画师时才保留分页。普通换词仍让旧查询随视图失活，丢弃迟到的回复。
+function SearchResults({ keepArtists, children }: { keepArtists: boolean; children: ReactNode }) {
+  const root = useRef<HTMLDivElement>(null);
+  const active = useContext(WallActiveContext);
+  const wasActive = useRef(active);
+  const origin = useRef<{ button: HTMLElement; scroller: HTMLElement; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const returning = active && !wasActive.current;
+    wasActive.current = active;
+    if (!returning) return;
+    if (!origin.current) {
+      focusWallCard(root.current);
+      return;
+    }
+    const { button, scroller, top } = origin.current;
+    origin.current = null;
+    scroller.scrollTop = top;
+    button.focus({ preventScroll: true });
+  }, [active]);
+
+  return (
+    <div
+      ref={root}
+      style={{ display: "contents" }}
+      onClickCapture={(event) => {
+        const button = (event.target as Element).closest<HTMLElement>(".pw-dir-open, .pw-dir-name");
+        const scroller = button?.closest<HTMLElement>(".pw-results");
+        if (button && scroller) origin.current = { button, scroller, top: scroller.scrollTop };
+      }}
+    >
+      <WallActiveContext value={active || keepArtists}>{children}</WallActiveContext>
+    </div>
+  );
+}
+
 function HomeCanvas({
   safe,
   status,
@@ -179,6 +219,17 @@ function HomeCanvas({
     if (directHidden) setDirectWork(null);
   }, [directHidden]);
 
+  const owner = status && status.login.state !== "loggedOut" ? status.login.account.userId : null;
+  const scope = JSON.stringify([owner, safe]);
+  const [source, setSource] = useState<{
+    scope: string;
+    query: Extract<SearchQuery, { word: string }>;
+    place: Place;
+    artist: ArtistHead | null;
+    artistKind: ArtistWorkKind;
+  } | null>(null);
+  if (source && source.scope !== scope) setSource(null);
+
   const searchFlight = useRef<SearchFlightHandle>(null);
   const openArtist = useCallback((a: ArtistHead) => {
     setReturnable(false);
@@ -190,20 +241,32 @@ function HomeCanvas({
     editor,
     result: results,
     clear: clearResults,
+    restore,
     findArtists,
   } = usePixivSearch({
     safe,
+    owner,
     onSubmit: () => setReturnable(false),
-    onKeyword: () => searchFlight.current?.submit(),
-    onArtist: openArtist,
-    onWork: (work) => setDirectWork({ work, page: 0 }),
+    onKeyword: () => {
+      setSource(null);
+      searchFlight.current?.submit();
+    },
+    onArtist: (a) => {
+      setSource(null);
+      openArtist(a);
+    },
+    onWork: (work) => {
+      setSource(null);
+      setDirectWork({ work, page: 0 });
+    },
   });
   const viewArtist = useCallback(
     (a: ArtistHead) => {
+      setSource(results ? { scope, query: results, place, artist, artistKind } : null);
       clearResults();
       openArtist(a);
     },
-    [clearResults, openArtist],
+    [clearResults, openArtist, results, scope, place, artist, artistKind],
   );
   const viewArtistFromDirect = useCallback(
     (a: ArtistHead) => {
@@ -226,6 +289,7 @@ function HomeCanvas({
     visit?.work?.pageCount === 1 && id === directPageId(visit.work, 0) ? visit.tile() : null;
 
   const go = (next: Place) => {
+    setSource(null);
     clearResults();
     setReturnable(false);
     setPlace(next);
@@ -292,9 +356,19 @@ function HomeCanvas({
     onKind: setArtistKind,
     count: directoryView.counts.subscribed,
     tray,
-    onPick: openArtist,
+    onPick: viewArtist,
+    onBackToSearch: source
+      ? () => {
+          setSource(null);
+          setPlace(source.place);
+          setArtist(source.artist);
+          setArtistKind(source.artistKind);
+          restore(source.query);
+        }
+      : undefined,
     onBackToLibrary: returnable && visit ? () => visit.back() : undefined,
     onOpenDirectory: () => {
+      setSource(null);
       setReturnable(false);
       setArtist(null);
     },
@@ -303,12 +377,29 @@ function HomeCanvas({
 
   const inIndex = !results && place === "artists" && !artist;
   if (inIndex && !indexVisited) setIndexVisited(true);
-  const viewKey = results
-    ? `results:${results.kind}:${results.word}`
-    : place === "artists"
-      ? INDEX_KEY + (artist?.userId ?? "")
-      : place;
+  const query = results ?? source?.query;
   const feedProps = { safe, collecting, onArtist: viewArtist };
+  const resultView = query && {
+    key: `results:${query.kind}:${query.word}`,
+    keep: true,
+    node: (
+      <SearchResults keepArtists={!!source && query.kind === "artists"}>
+        {query.kind === "works" ? (
+          <FeedView {...feedProps} feed={{ kind: "search", word: query.word }} empty={empty.results} />
+        ) : (
+          <ArtistResults
+            safe={safe}
+            directoryControl={directoryControl}
+            word={query.word}
+            onArtist={viewArtist}
+            empty={empty.results}
+          />
+        )}
+      </SearchResults>
+    ),
+  };
+  const viewKey =
+    results && resultView ? resultView.key : place === "artists" ? INDEX_KEY + (artist?.userId ?? "") : place;
   const views = [
     ...HOMES.filter((key) => visited.has(key)).map((key) => ({
       key,
@@ -317,21 +408,10 @@ function HomeCanvas({
     })),
     // 名录去过也一直挂着：看完一位画师回来，停在原来翻到的地方。
     ...(indexVisited || inIndex ? [{ key: INDEX_KEY, keep: true, node: artistsView(null) }] : []),
-    ...(home || inIndex ? [] : [{ key: viewKey, node: placeView() }]),
+    ...(resultView ? [resultView] : []),
+    ...(results || home || inIndex ? [] : [{ key: viewKey, node: placeView() }]),
   ];
   function placeView() {
-    if (results?.kind === "works")
-      return <FeedView {...feedProps} feed={{ kind: "search", word: results.word }} empty={empty.results} />;
-    if (results)
-      return (
-        <ArtistResults
-          safe={safe}
-          directoryControl={directoryControl}
-          word={results.word}
-          onArtist={viewArtist}
-          empty={empty.results}
-        />
-      );
     if (place === "ranking")
       // 只读全年龄榜：R-18 榜不在这里。周期与自动收图在左上的岛里。
       return <FeedView {...feedProps} feed={{ kind: "ranking", period, explicit: false }} empty={empty.ranking} />;
@@ -404,7 +484,7 @@ function HomeCanvas({
       }
     >
       {/* 新作与推荐各是一面墙，去过就一直挂着；换到别的去处时只是藏起来，回来时停在原处。 */}
-      <HeldViews views={views} current={viewKey} resetKey={safe} carried={carried} />
+      <HeldViews views={views} current={viewKey} resetKey={scope} carried={carried} />
       <ArtistCardFlight
         viewKey={viewKey}
         indexKey={INDEX_KEY}
