@@ -262,7 +262,6 @@ export function wallCardNode({
                   e.stopPropagation();
                   cardHandlers.current.openTray(card);
                 }}
-                onKeyDown={(e) => e.stopPropagation()}
               >
                 {STACK_ICON}
                 <span className="k-label k-mark-text">{count}</span>
@@ -290,7 +289,6 @@ export function wallCardNode({
                     lastOpened.current = card.id;
                     cardHandlers.current.inspect?.(card as WorkspaceCard);
                   }}
-                  onKeyDown={(e) => e.stopPropagation()}
                 >
                   {SOURCES_ICON}
                   <span className="k-label k-mark-text">

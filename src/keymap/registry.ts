@@ -19,6 +19,7 @@ export const KEYMAP_ENTRIES = [
     labelKey: "settings:keys.safeMode",
     bindings: [key("s", { mod: true, shift: true })],
     editable: "allow",
+    ignoreRepeat: true,
     settings: { group: "main", hintKey: "settings:keys.fixedHint" },
   },
   {
@@ -64,7 +65,7 @@ export const KEYMAP_ENTRIES = [
   {
     scope: "main",
     action: "main.importImages",
-    labelKey: "wall:menu.importFiles",
+    labelKey: "importing:plan.title",
     bindings: [key("o", { mod: true, shift: false })],
     editable: "allow",
   },

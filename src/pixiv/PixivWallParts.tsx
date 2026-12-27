@@ -21,6 +21,7 @@ import { MenuCheckboxItem, MenuItem, MenuSeparator, PointerMenu } from "../ui/Me
 import type { ContextTarget } from "../wall/core";
 import { type CommandSpec, type ResolvedCommand, useWallCommands } from "../wall/kit";
 import { pageTarget, useOpenCollectedContext, workTarget } from "./openCollected";
+import { stackable } from "./PixivStack";
 import { usePixivInspectorContext } from "./PixivInspector";
 import { dedupe, type PixivWallItem } from "./pixivWallItems";
 import type { CollectedPages, CollectManyOptions, CollectOptions } from "./useCollect";
@@ -93,10 +94,13 @@ const pixivRow = <Target,>(
   options: RowOptions<Target> = {},
 ): PixivCommand<Target> => ({ id, label, icon: rowIcon, run, ...options });
 
-const openRows = <Target extends SharedWorkMenuTarget>(t: TFunction<"subscriptions">): PixivCommand<Target>[] => [
+const openRows = <Target extends SharedWorkMenuTarget>(
+  t: TFunction<"subscriptions">,
+  enterOpens: boolean,
+): PixivCommand<Target>[] => [
   pixivRow("open", t("browse.open"), icon(Maximize), (x) => x.open?.(), {
     group: "open",
-    kbd: "Enter",
+    kbd: enterOpens ? "Enter" : undefined,
     when: (x) => x.open !== null,
   }),
   pixivRow("openCollected", t("browse.openCollected"), icon(Images), (x) => x.openCollected?.(), {
@@ -388,7 +392,7 @@ function SingleWorkMenu({
   const heart = heartAction(state, !!feedback, feedback?.removedBookmark(work.id));
   const bookmarkOnly = heart === "bookmark";
   const table: PixivCommand<WorkMenuTarget>[] = [
-    ...openRows<WorkMenuTarget>(t),
+    ...openRows<WorkMenuTarget>(t, !stackable(work)),
     pixivRow<WorkMenuTarget>(
       "favorite",
       bookmarkOnly ? t("browse.bookmark") : t("browse.favoriteAndCollect"),
@@ -493,7 +497,7 @@ function PageMenu({
     collect: (options) => onCollect?.(work, { pages, ...options, from: from() }),
   };
   const table: PixivCommand<PageMenuTarget>[] = [
-    ...openRows<PageMenuTarget>(t),
+    ...openRows<PageMenuTarget>(t, true),
     ...collectRows(t, target),
     openOnPixivRow<PageMenuTarget>(t),
   ];

@@ -207,10 +207,18 @@ export function CompassDock({
   if (libraryMenu && (libraryMenu !== place || mode !== "cruise")) setLibraryMenu(null);
   if (accountOpen && (!account || mode !== "cruise" || viewerOpen)) setAccountOpen(false);
 
-  usePageKeymap(SEARCH_OPEN_KEYS, () => search.onOpen(), {
-    disabled: leaving || mode === "selection",
-    when: () => !viewerOpen && noOverlayOpen(),
-  });
+  const searchInput = useRef<HTMLInputElement>(null);
+  usePageKeymap(
+    SEARCH_OPEN_KEYS,
+    () => {
+      if (mode === "search") searchInput.current?.focus();
+      else search.onOpen();
+    },
+    {
+      disabled: leaving || mode === "selection",
+      when: () => !viewerOpen && noOverlayOpen(),
+    },
+  );
 
   const cellButton = (id: string) => root.current?.querySelector<HTMLElement>(`[data-dock-id="${id}"] > .k-dock-item`);
   const refocus = (id: string) => requestAnimationFrame(() => cellButton(id)?.focus());
@@ -371,7 +379,13 @@ export function CompassDock({
           {mode === "selection" && selection ? (
             <SelectionDock selection={selection} compact={compact} />
           ) : mode === "search" ? (
-            <CompassSearch search={search} compact={compact} room={box.room} />
+            <CompassSearch
+              search={search}
+              compact={compact}
+              room={box.room}
+              inputRef={searchInput}
+              onEscape={() => refocus("search")}
+            />
           ) : (
             <Dock label={t("browse.tabs")} current value={place} items={navItems} onSelect={onNav} />
           )}

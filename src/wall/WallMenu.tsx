@@ -31,6 +31,7 @@ import type { GroupSummary } from "../bindings/GroupSummary";
 import type { ImageEdit } from "../bindings/ImageEdit";
 import type { BrowserCard } from "./Wall";
 import { pagesOf } from "./imageSets";
+import { pinSummary, selectionPinLabel } from "./selectionPin";
 import { groupLabel } from "../desktop/groupLabel";
 import { errorText } from "../ipc/commandError";
 
@@ -436,8 +437,8 @@ export function WallMenu({
     );
   }
   const { cards, point } = target;
+  const pin = pinSummary(cards, target.count);
   /** 移到回收站作用的张数：整摞算上它的全部页。 */
-  const count = target.count ?? cards.length;
   const pages = target.count ?? pagesOf(cards).length;
   if (isTrashScope(scope)) {
     return (
@@ -452,16 +453,16 @@ export function WallMenu({
       </>
     );
   }
-  if (count === 1) {
+  if (pin.count === 1) {
     const [card] = cards;
     const sources = card.sources ?? [];
     return (
       <>
-        <MenuItem icon={icon(Maximize)} kbd="Enter" onClick={() => actions.open(card)}>
+        <MenuItem icon={icon(Maximize)} kbd={card.set ? undefined : "Enter"} onClick={() => actions.open(card)}>
           {t("menu.open")}
         </MenuItem>
         <MenuItem icon={icon(Pin)} kbd="P" onClick={() => actions.pin(cards, point)}>
-          {t("common:image.pinWhole")}
+          {pin.covers ? selectionPinLabel(t, pin) : t("common:image.pinWhole")}
         </MenuItem>
         <MenuItem icon={icon(Crop)} onClick={() => actions.crop(card)}>
           {t("menu.cropPin")}
@@ -491,7 +492,7 @@ export function WallMenu({
   return (
     <>
       <MenuItem icon={icon(Pin)} kbd="P" onClick={() => actions.pin(cards, point)}>
-        {t("menu.pinCount", { count })}
+        {selectionPinLabel(t, pin)}
       </MenuItem>
       <MenuItem icon={icon(Copy)} disabled reason={t("menu.copyOneOnly")}>
         {t("menu.copyMany")}

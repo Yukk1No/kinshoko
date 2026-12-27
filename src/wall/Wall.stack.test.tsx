@@ -114,6 +114,30 @@ it("一摞占一格：封面下露出后面几页，左上角是张数按钮", a
   expect(tray()).toBeNull();
 });
 
+it("张数和来源按钮只拦截自身激活键，整页快捷键继续冒泡", async () => {
+  const result = browse(true);
+  result.cards[0].sources.push(...workspaceCard({ id: "a", width: 100, height: 120 }, "L2").sources);
+  fakeBackend.typed({ workspace_browse: result });
+  const keys: string[] = [];
+  render(
+    <div onKeyDown={(e) => keys.push(e.key)}>
+      <Harness />
+    </div>,
+  );
+  const sources = await screen.findByRole("button", { name: "在 2 个图库，查看详情" });
+  for (const button of [count(), sources]) {
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    fireEvent.keyDown(button, { key: "Enter" });
+    fireEvent.keyDown(button, { key: " " });
+    fireEvent.keyDown(button, { key: "f", ctrlKey: true });
+    fireEvent.keyDown(button, { key: "S", ctrlKey: true, shiftKey: true });
+    fireEvent.keyDown(button, { key: "Enter", ctrlKey: true });
+    expect(keys.splice(0)).toEqual(["f", "S", "Enter"]);
+  }
+  expect(tray()).toBeNull();
+});
+
 it("点张数在原位打开托盘，各页按页序排进去；托盘里的页不带张数，也不带页码", async () => {
   render(<Harness />);
   await screen.findAllByRole("option");

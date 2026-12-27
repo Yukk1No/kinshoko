@@ -171,6 +171,21 @@ it("单张：各项调用对应的动作", () => {
   expect(third.a.edit).toHaveBeenCalledWith([one], [{ kind: "delete" }], true);
 });
 
+it.each([
+  [20, "钉住 20 张P"],
+  [30, "钉住前 20 张P"],
+] as const)("右键选中 %i 张时钉住数量与 Dock 一致，移到回收站仍算全部", (count, label) => {
+  const cards = Array.from({ length: count }, (_, i) => card(String(i)));
+  const { rows } = show({ kind: "cards", cards, point });
+  expect(rows()).toContain(label);
+  expect(rows()).toContain(`移到回收站（${count} 张）Del`);
+});
+
+it("冻结选择按总数提示只钉前 20 张", () => {
+  const { rows } = show({ kind: "cards", cards: [], count: 30, point });
+  expect(rows()).toContain("钉住前 20 张P");
+});
+
 it("多张：钉住 N 张、复制禁用（原因只在悬停时出现，不撑宽菜单），回收站项带张数", () => {
   const cards = [card("1"), card("2"), card("3")];
   const { menu, rows, a } = show({ kind: "cards", cards, point });

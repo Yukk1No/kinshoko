@@ -106,7 +106,6 @@ export const PixivStackCount = memo(function PixivStackCount({
         e.stopPropagation();
         onOpenTray(itemId, work);
       }}
-      onKeyDown={(e) => e.stopPropagation()}
     >
       {measuring ? (
         <LoaderCircle size={12} strokeWidth={2} trigger="none" className="k-spinner" />

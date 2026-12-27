@@ -5,11 +5,62 @@ import type { CatalogApproxEntry } from "../bindings/CatalogApproxEntry";
 import type { LegacyNameMigrationWorkspace } from "../bindings/LegacyNameMigrationWorkspace";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { TagLabel } from "../bindings/TagLabel";
+import { i18n } from "../i18n";
 import { SettingsPanel } from "./SettingsPanel";
 import { createShellSettings } from "../shell/useShellSettings";
 import { backend, defaults, resetSettingsTest, tab } from "./SettingsPanel.fixtures";
 
 afterEach(resetSettingsTest);
+
+it.each([
+  ["f", "KeyF", false, "查找图片"],
+  ["o", "KeyO", false, "导入图片"],
+  ["+", "Equal", true, "放大界面"],
+  ["S", "KeyS", true, "安全模式"],
+])("录制固定快捷键（%s）时提示动作，保留原键并恢复全局快捷键", async (key, code, shiftKey, action) => {
+  const fake = backend();
+  render(<SettingsPanel initialTab="keys" />);
+  const row = within(await screen.findByRole("listitem", { name: "收起钉图" }));
+  fireEvent.click(row.getByRole("button", { name: "更换" }));
+  fireEvent.keyDown(row.getByRole("textbox"), { key, code, ctrlKey: true, shiftKey });
+  expect(await screen.findByRole("alert")).toHaveProperty("textContent", `这个快捷键已用于“${action}”`);
+  expect(row.getByText("F4")).toBeTruthy();
+  expect(fake.calls("rebind_shortcut")).toHaveLength(0);
+  expect(fake.calls("set_shortcuts_paused").map((call) => call.args.paused)).toEqual([true, false]);
+});
+
+it("英文冲突提示使用当前语言的动作名", async () => {
+  backend();
+  await i18n.changeLanguage("en");
+  try {
+    render(<SettingsPanel initialTab="keys" />);
+    const row = within(await screen.findByRole("listitem", { name: "Hide pins" }));
+    fireEvent.click(row.getByRole("button", { name: "Change" }));
+    fireEvent.keyDown(row.getByRole("textbox"), { key: "f", code: "KeyF", ctrlKey: true });
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "This shortcut is already used for “Search images”.",
+    );
+  } finally {
+    await act(async () => {
+      await i18n.changeLanguage("zh-CN");
+    });
+  }
+});
+
+it("Ctrl+Shift+F 与 Ctrl+F 不冲突，按原样提交", async () => {
+  const fake = backend({ rebind_shortcut: defaults });
+  render(<SettingsPanel initialTab="keys" />);
+  const row = within(await screen.findByRole("listitem", { name: "收起钉图" }));
+  fireEvent.click(row.getByRole("button", { name: "更换" }));
+  fireEvent.keyDown(row.getByRole("textbox"), { key: "F", code: "KeyF", ctrlKey: true, shiftKey: true });
+  await waitFor(() =>
+    expect(fake.calls("rebind_shortcut")[0]?.args).toEqual({
+      action: "hideAllPins",
+      accelerator: "Ctrl+Shift+KeyF",
+    }),
+  );
+});
 
 describe("设置：近似查找", () => {
   const label = (id: string, name: string, hasExternal: boolean): TagLabel => ({

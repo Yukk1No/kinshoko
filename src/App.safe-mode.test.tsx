@@ -48,6 +48,10 @@ describe("安全模式", () => {
     fireEvent.keyDown(window, { key: "S", ctrlKey: true, shiftKey: true });
     expect(button.getAttribute("aria-pressed")).toBe("true");
     await waitFor(() => expect(sent("set_safe_mode")).toEqual([{ on: false }, { on: true }]));
+
+    fireEvent.keyDown(window, { key: "S", ctrlKey: true, shiftKey: true, repeat: true });
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(sent("set_safe_mode")).toHaveLength(2);
   });
 
   it("开启的同一刻遮住将被封印的图，资料库确认后它们离开图片墙", async () => {
