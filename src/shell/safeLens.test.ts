@@ -88,3 +88,9 @@ it("切换进行中外部报告开启：立即收紧视角（开启永远可以�
   expect(reduceSafeLens(loose, { kind: "external", on: true })).toMatchObject({ lens: true, pending: 1 });
   expect(reduceSafeLens(off, { kind: "external", on: false })).toEqual(off);
 });
+
+it("已结清的切换不再接受重复确认", () => {
+  const off = run({ kind: "toggle" }, { kind: "settled", on: false });
+  expect(reduceSafeLens(off, { kind: "settled", on: true })).toEqual(off);
+  expect(reduceSafeLens(off, { kind: "failed" })).toEqual(off);
+});

@@ -23,7 +23,7 @@ import type { AppInfo } from "./bindings/AppInfo";
 import type { ShellSettingsView } from "./bindings/ShellSettingsView";
 import type { LibraryInfo } from "./bindings/LibraryInfo";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
-import { appInfo, openLastLibrary, registerLibrary, safeMode, changeSetting, uiScale } from "./ipc";
+import { appInfo, openLastLibrary, registerLibrary, changeSetting, uiScale } from "./ipc";
 import { useBackendMirror } from "./ipc/useBackendMirror";
 import { workspaceStatusKey, workspaceStatusMirror } from "./state/library";
 import { useOpenInKinshoko } from "./desktop/openInKinshoko";
@@ -192,10 +192,6 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
       (value) => alive && setInfo(value),
       (e) => logFailure("appInfo", e),
     );
-    safeMode().then(
-      (on) => alive && acceptSafe(on !== false),
-      () => {},
-    );
     // 读取排在之前提交的写入之后、之后提交的写入之前（settingsSubmitter），所以读回的不会比设置页交来的旧。
     void shellSettingsStore.load().then((result) => {
       const view = shellSettingsStore.state().view;
@@ -224,7 +220,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
     return () => {
       alive = false;
     };
-  }, [acceptSafe, acceptShellSettings, acceptUiScale, shellSettingsStore, uiScaleWriting]);
+  }, [acceptShellSettings, acceptUiScale, shellSettingsStore, uiScaleWriting]);
 
   // 上次的图库打不开：报告一次，留到画师确认（原常驻横幅，#98）。
   useEffect(() => {
