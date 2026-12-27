@@ -14,7 +14,14 @@ import type { MasonryWallHandle, WallTrayConfig } from "../wall/core";
 import { TRAY_PAD } from "../wall/imageSets";
 import { knownPageSizes, measurePageSizes, type PageSize, pageSizeKey } from "./pageSizes";
 import { stackable } from "./PixivStack";
-import { type OpenTray, pageItemId, type WallSection, wallItems, withoutPages } from "./pixivWallItems";
+import {
+  type OpenTray,
+  pageItemId,
+  type PixivWallItem,
+  type WallSection,
+  wallItems,
+  withoutPages,
+} from "./pixivWallItems";
 
 /** 角岛里的详情开关要查看托盘选中的页，窗口按钮也不改变选择。 */
 const TRAY_OUTSIDE = ".pw-dock";
@@ -25,10 +32,12 @@ const TRAY_OUTSIDE = ".pw-dock";
  */
 export function usePixivTray({
   shown,
+  safe,
   wallRef,
   setSelected,
 }: {
   shown: WallSection[];
+  safe: boolean;
   wallRef: RefObject<MasonryWallHandle | null>;
   setSelected: Dispatch<SetStateAction<ReadonlySet<string>>>;
 }) {
@@ -39,13 +48,19 @@ export function usePixivTray({
   const measuring = waiting?.id ?? null;
 
   const { wallSections, trayAt } = useMemo(() => wallItems(shown, tray), [shown, tray]);
-  const itemById = useMemo(
-    () => new Map(wallSections.flatMap((s) => s.items.map((item) => [item.id, item] as const))),
-    [wallSections],
-  );
+  // 封印起飞前只为排版留下封面。托盘、测量和选区共用的索引当帧就排除成人作品。
+  const itemById = useMemo(() => {
+    const index = new Map<string, PixivWallItem>();
+    for (const section of wallSections) {
+      for (const item of section.items) {
+        if (!safe || !item.work.explicit) index.set(item.id, item);
+      }
+    }
+    return index;
+  }, [wallSections, safe]);
 
   // 那一摞已不在结果里（换了安全模式、重读）：在渲染中就关上托盘、放下等着开的托盘，不留一帧打开着的状态。
-  if (tray && trayAt < 0) setTray(null);
+  if (tray && (trayAt < 0 || !itemById.has(tray.id))) setTray(null);
   if (waiting) {
     const work = itemById.get(waiting.id)?.work;
     if (!work || !stackable(work) || pageSizeKey(work) !== waiting.key) setWaiting(null);
@@ -72,7 +87,7 @@ export function usePixivTray({
 
   const openTray = useCallback(
     (hostId: string, work: PixivWork) => {
-      if (live.current.tray?.id === hostId) return;
+      if (!live.current.itemById.has(hostId) || live.current.tray?.id === hostId) return;
       const seq = ++openSeq.current;
       const open = (sizes: PageSize[]) => {
         if (seq !== openSeq.current) return;

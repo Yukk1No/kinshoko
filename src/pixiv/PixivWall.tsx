@@ -111,7 +111,12 @@ export function PixivWall({
   const shown = useMemo(() => withoutExplicit(sections, seal.hideExplicit), [sections, seal.hideExplicit]);
   const viewable = useMemo(() => withoutExplicit(sections, safe), [sections, safe]);
 
-  const { measuring, wallSections, itemById, openTray, trayConfig } = usePixivTray({ shown, wallRef, setSelected });
+  const { measuring, wallSections, itemById, openTray, trayConfig } = usePixivTray({
+    shown,
+    safe,
+    wallRef,
+    setSelected,
+  });
   const owner = useSlotOwner();
   const trayId = useRef<string | null>(null);
   trayId.current = trayConfig?.hostId ?? null;
@@ -120,6 +125,8 @@ export function PixivWall({
   const source = useMemo(() => explicitSelection(selected), [selected]);
   const picked = useWallSelection(source, wallSections, itemById);
   const liveSelected = picked.source.ids;
+  // 第 1 页和封面共用 id。即使起飞前就关掉安全模式，也不恢复旧选区。
+  if (safe && liveSelected !== selected) setSelected(liveSelected);
 
   // 选中的都是托盘里的页时，详情面板按页显示；否则按作品（托盘外的格子或一摞代表整件作品）。
   const selection = useMemo(() => {
@@ -205,6 +212,11 @@ export function PixivWall({
     [],
   );
 
+  // 和释放时一样隐藏原卡与角标，仍能量到它的位置。退场只画模糊的影子。
+  const hiddenCovers = useMemo(() => {
+    if (!safe || seal.hideExplicit) return seal.arriving;
+    return new Set(shown.flatMap((section) => section.works.filter((work) => work.explicit).map((work) => work.id)));
+  }, [safe, seal.hideExplicit, seal.arriving, shown]);
   const cardAdapter = pixivCardAdapter({
     collected,
     busy,
@@ -213,7 +225,7 @@ export function PixivWall({
     collectDisabled,
     onCollect: collectViaRef,
     measuring,
-    arriving: seal.arriving,
+    arriving: hiddenCovers,
     openTray,
   });
 
@@ -251,6 +263,7 @@ export function PixivWall({
           selected: liveSelected,
           onSelectionChange: setSelected,
           onActivate: (item) => {
+            if (safe && item.work.explicit) return;
             // 一摞：开托盘（同图片墙的图集）；托盘里的页与单页作品：看大图。
             if (item.page === null && stackable(item.work)) {
               openTray(item.id, item.work);
@@ -273,7 +286,15 @@ export function PixivWall({
         afterCanvas={
           <>
             {tail}
-            {createPortal(<div className="fx-layer" ref={seal.fxHost} aria-hidden="true" />, document.body)}
+            {createPortal(
+              <div
+                className="fx-layer"
+                ref={seal.fxHost}
+                aria-hidden="true"
+                style={{ filter: safe ? "blur(14px)" : undefined }}
+              />,
+              document.body,
+            )}
           </>
         }
         role="listbox"

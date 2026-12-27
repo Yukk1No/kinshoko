@@ -2,6 +2,8 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SAFE_REFLOW, SEAL } from "../shell/sealfx";
 import type { MasonryWallHandle } from "../wall/core";
+import { loadImageSize } from "./imageSize";
+import { forgetPageSizes } from "./pageSizes";
 import { usePixivSeal } from "./usePixivSeal";
 import { db, prepare, setup, work } from "./PixivCollect.fixtures";
 import { PixivHome } from "./PixivHome";
@@ -10,9 +12,12 @@ import { account, status } from "../subscriptions/subscriptions.fixtures";
 
 // 订阅墙上安全模式开关的封印与释放演出（#737）：R-18 作品仍是直接离开墙，只是配上图片页同一套演出。
 
+vi.mock("./imageSize", () => ({ loadImageSize: vi.fn(async () => ({ width: 800, height: 600 })) }));
+
 let book: HTMLButtonElement;
 beforeEach(() => {
   prepare();
+  forgetPageSizes();
   setup({ libraryId: "L", folderId: null });
   db.fake.on("subscription_browse", (args) =>
     args.feed.kind === "following"
@@ -42,7 +47,73 @@ afterEach(() => {
 const ghosts = () => document.querySelectorAll(".fx-layer .fx-ghost");
 const explicitCard = () => screen.queryByRole("option", { name: "作品2，画师" });
 
+function withStack(explicit: boolean) {
+  const pages = [work("3").pages[0], { ...work("4").pages[0], sourcePage: 1 }];
+  db.fake.on("subscription_browse", {
+    works: [work("2", { explicit: true }), work("3", { explicit, pages })],
+    next: null,
+  });
+}
+
 describe("订阅墙的封印与释放", () => {
+  it.each([1, 2])("封印当帧移除成人托盘、第 %i 页选区与详情，保留模糊封面退场", async (page) => {
+    withStack(true);
+    const view = render(<PixivHome safe={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "2 页" }));
+    fireEvent.click(await screen.findByRole("option", { name: `作品3，第 ${page} 页` }));
+    fireEvent.keyDown(document.body, { key: "i" });
+    const panel = screen.getByRole("complementary", { name: "详情" });
+    expect(within(panel).getByRole("heading", { name: "作品3" })).toBeTruthy();
+    expect(document.querySelector("[data-wall-tray]")).toBeTruthy();
+    vi.useFakeTimers();
+    view.rerender(<PixivHome safe />);
+    expect(document.querySelector("[data-wall-tray]")).toBeNull();
+    expect(document.querySelector(".is-tray-page")).toBeNull();
+    expect(document.querySelector('.pw-card[aria-selected="true"]')).toBeNull();
+    expect(within(panel).queryByRole("heading", { name: "作品3" })).toBeNull();
+    expect(ghosts()).toHaveLength(2);
+    expect(document.querySelectorAll(".pw-card[data-explicit].is-arriving")).toHaveLength(2);
+    expect(ghosts()[0].parentElement?.style.filter).toBe("blur(14px)");
+    view.rerender(<PixivHome safe={false} />);
+    expect(document.querySelector("[data-wall-tray]")).toBeNull();
+    expect(document.querySelector('.pw-card[aria-selected="true"]')).toBeNull();
+  });
+
+  it("安全模式打断成人托盘的测量，起飞前返回的尺寸不能打开托盘", async () => {
+    withStack(true);
+    let finish!: () => void;
+    vi.mocked(loadImageSize).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve({ width: 800, height: 600 });
+        }),
+    );
+    const view = render(<PixivHome safe={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "2 页" }));
+    vi.useFakeTimers();
+    view.rerender(<PixivHome safe />);
+    await act(async () => finish());
+    expect(ghosts()).toHaveLength(2);
+    expect(document.querySelector("[data-wall-tray]")).toBeNull();
+    view.rerender(<PixivHome safe={false} />);
+    expect(document.querySelector("[data-wall-tray]")).toBeNull();
+  });
+
+  it("同屏成人封面退场时，普通图集托盘和选中的页保留", async () => {
+    withStack(false);
+    const view = render(<PixivHome safe={false} />);
+    fireEvent.click(await screen.findByRole("button", { name: "2 页" }));
+    const page = await screen.findByRole("option", { name: "作品3，第 2 页" });
+    fireEvent.click(page);
+    vi.useFakeTimers();
+    view.rerender(<PixivHome safe />);
+    expect(ghosts()).toHaveLength(1);
+    expect(document.querySelector("[data-wall-tray]")).toBeTruthy();
+    expect(page.getAttribute("aria-selected")).toBe("true");
+    await act(async () => vi.advanceTimersByTime(SEAL.flyAt + 20));
+    expect(screen.getByRole("option", { name: "作品3，第 2 页", selected: true })).toBeTruthy();
+  });
+
   it("打开安全模式：R-18 卡片模糊着飞进封印书，起飞时离开墙", async () => {
     const view = render(<PixivHome safe={false} />);
     await screen.findByRole("option", { name: "作品2，画师" });

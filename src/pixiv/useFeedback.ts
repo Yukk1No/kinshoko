@@ -76,29 +76,36 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
     });
   }, []);
 
-  // 只跟踪本页写过的作品。写入期间和更早发出的读取都不能覆盖结果，
-  // 之后真正从 pixiv 读到的状态则同步给托盘、墙和查看器。
+  // 收藏状态与可见性共用序号：写入中、写成前发出的读取、比已接纳的页更早的读取都不能覆盖结果。
   const sequence = useRef(0);
   const lastChange = useRef(new Map<string, number>());
   const beginBookmarkRead = useCallback(() => {
     const read = ++sequence.current;
-    return (works: readonly PixivWork[]) => {
+    return (works: readonly PixivWork[], isPrivate?: boolean) => {
       const updates = new Map<string, boolean>();
       for (const work of works) {
         const last = lastChange.current.get(work.id);
-        if (last === undefined || read <= last || writing.current.has(`w:${work.id}`)) continue;
+        if (read <= (last ?? 0) || writing.current.has(`w:${work.id}`)) continue;
         lastChange.current.set(work.id, read);
-        if (work.bookmarked) undo.delete(work.id);
+        if (work.bookmarked) {
+          undo.delete(work.id);
+          if (isPrivate !== undefined) visibility.current.set(work.id, isPrivate);
+        } else visibility.current.delete(work.id);
         updates.set(work.id, work.bookmarked);
       }
       if (updates.size)
         setBookmarks((before) => {
-          const next = new Map(before);
-          for (const [id, on] of updates) next.set(id, on);
-          return next;
+          // 只同步本页写过的覆盖值，普通的未收藏作品不能算作刚取消过收藏。
+          let next: Map<string, boolean> | undefined;
+          for (const [id, on] of updates) {
+            if (!before.has(id) || before.get(id) === on) continue;
+            next ??= new Map(before);
+            next.set(id, on);
+          }
+          return next ?? before;
         });
     };
-  }, [undo]);
+  }, [undo, visibility]);
   const bookmarked = useCallback((work: PixivWork) => bookmarks.get(work.id) ?? work.bookmarked, [bookmarks]);
   /** 关注了没有；还不知道时为空。 */
   const followed = useCallback(
@@ -106,13 +113,6 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
     [follows, known],
   );
 
-  /** 在我的收藏里读到的、在这里收藏的作品是公开还是非公开：撤销取消收藏时按原样收回去。图库的详情面板共用一份。 */
-  const learnVisibility = useCallback(
-    (works: PixivWork[], isPrivate: boolean) => {
-      for (const work of works) visibility.current.set(work.id, isPrivate);
-    },
-    [visibility],
-  );
   /**
    * pixiv 收藏或取消收藏。R-18 作品收成非公开（#461）。写完才回，失败不抛出，只说明；写成时为真。
    * 正在写时再点不算，也为假。
@@ -280,7 +280,6 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
     bookmarked,
     followed,
     learn,
-    learnVisibility,
     setBookmark,
     unbookmark,
     setFollow,
