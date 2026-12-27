@@ -7,7 +7,7 @@ import {
   UserMinus,
 } from "kubai-icons-react/line";
 import type { TFunction } from "i18next";
-import { useRef, type KeyboardEvent, type MouseEvent } from "react";
+import type { KeyboardEvent, MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
@@ -16,7 +16,6 @@ import { failureText } from "../subscriptions/checkStatus";
 import { useLibraryOptions } from "../subscriptions/artistOptions";
 import { Menu, MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
-import { useOptionalToast } from "../ui/Toast";
 import { WarnIcon } from "../ui/WarnIcon";
 import { LibraryChip } from "./LibraryMenu";
 import { useFeedbackContext } from "./useFeedback";
@@ -82,25 +81,10 @@ function MoreMenu({
   const { t } = useTranslation("subscriptions");
   const libraries = useLibraryOptions();
   const feedback = useFeedbackContext();
-  const toast = useOptionalToast();
-  /** 撤销提示晚些才点：用那时的反馈。 */
-  const latestFeedback = useRef(feedback);
-  latestFeedback.current = feedback;
   const subscription = row.subscription;
   const followed =
     feedback?.followed(row.userId) ?? (row.follow === "public" || row.follow === "private" ? true : null);
   const followWriting = feedback?.followPending(row.userId) ?? false;
-  /** 只在 pixiv 上取消关注，订阅照旧（D3）；做完给带“撤销”的提示。 */
-  const unfollow = async () => {
-    if (!feedback || !(await feedback.setFollow({ userId: row.userId, name: row.name }, false))) return;
-    toast?.show({
-      title: t("browse.unfollowedArtist", { name: row.name }),
-      action: {
-        kind: "undo",
-        onClick: () => void latestFeedback.current?.setFollow({ userId: row.userId, name: row.name }, true),
-      },
-    });
-  };
   if (!subscription) return null;
   const label = t("browse.artistMore", { name: row.name });
   const library = libraries.options.find((o) => o.value === subscription.libraryId)?.label;
@@ -140,7 +124,7 @@ function MoreMenu({
           <MenuItem
             icon={<UserMinus size={14} strokeWidth={1.75} trigger="parent" />}
             disabled={followWriting}
-            onClick={() => void unfollow()}
+            onClick={() => void feedback.unfollow({ userId: row.userId, name: row.name }, row.follow)}
           >
             {t("browse.unfollowArtist")}
           </MenuItem>

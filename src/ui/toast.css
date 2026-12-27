@@ -227,12 +227,12 @@ body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost)
   inset: -8px;
 }
 /* an error's action (重试) is a plain small button: the sakura pill is for undoing a confirmation */
-.k-toast[data-tone="error"] .k-toast-action {
+.k-toast:is([data-tone="error"], [data-tone="alert"]) .k-toast-action {
   background: var(--surface);
   box-shadow: inset 0 0 0 1px var(--line-2);
   color: var(--ink);
 }
-.k-toast[data-tone="error"] .k-toast-action:hover {
+.k-toast:is([data-tone="error"], [data-tone="alert"]) .k-toast-action:hover {
   background: var(--surface-2);
 }
 /* Outside the row so showing the close button cannot rewrap the text (#388). */
@@ -271,7 +271,7 @@ body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost)
 .k-toast:is(:hover, :focus-within) .k-toast-close {
   opacity: 1;
 }
-.k-toast[data-tone="error"] .k-toast-close {
+.k-toast:is([data-tone="error"], [data-tone="alert"]) .k-toast-close {
   opacity: 1;
 }
 .k-toast:not([data-front], [data-expanded]) .k-toast-close {

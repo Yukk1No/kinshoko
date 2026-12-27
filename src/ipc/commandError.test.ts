@@ -35,7 +35,7 @@ it("按界面语言说明 Eagle 原图为什么没导入", async () => {
   expect(describeCommandError(error)).toBe("The original file for this Eagle item is missing");
 });
 
-it("中文文案与 1.0 的后端原文一致，参数填进去", () => {
+it("中文说明保留有用的参数和已翻译的原因", () => {
   expect(describeCommandError({ code: "cursorExpired" })).toBe("浏览结果已变化，请从头重新浏览");
   expect(describeCommandError({ code: "ambiguousTag", name: "猫" })).toBe("有多个标签叫“猫”，请从候选中选择");
   expect(
@@ -62,7 +62,7 @@ it("中文文案与 1.0 的后端原文一致，参数填进去", () => {
     "参考图已从图库中删除",
   );
   expect(describeCommandError({ code: "message", message: "原样显示" })).toBe("原样显示");
-  expect(describeCommandError({ code: "system", detail: "Access is denied." })).toBe("Access is denied.");
+  expect(describeCommandError({ code: "system", detail: "Access is denied." })).toBe(zh.generic);
   expect(describeCommandError({ code: "backupTargetMissing", path: "F:\备份" })).toBe("备份位置不在：F:\备份");
 });
 
@@ -78,10 +78,10 @@ it("备份与往返检查的原因按结构拼出；旧版本写下的原因照�
   ).toBe("参考组“人体”引用了新的图库，请重新估算备份范围后重试；1 张原图未备份：原图内容与记录不符");
   expect(
     describeCommandError({ code: "checkTableMismatch", table: "tag", snapshot: 3, restored: 2, sameContent: true }),
-  ).toBe("表 tag：快照 3 行，恢复后 2 行，内容一致");
+  ).toBe("核对后发现数量不同，但内容一致");
   expect(
     describeCommandError({ code: "checkTableMismatch", table: "tag", snapshot: 3, restored: 2, sameContent: false }),
-  ).toBe("表 tag：快照 3 行，恢复后 2 行，内容不一致");
+  ).toBe("核对后发现内容不一致");
   expect(storedReasonText("备份位置不在：E盘")).toBe("备份位置不在：E盘");
   expect(storedReasonText({ code: "backupLibraryNotRegistered" })).toBe("本设备没有打开这个图库");
   expect(
@@ -115,20 +115,57 @@ it("按原因合计未备份的原图，不显示文件名或系统错误", asyn
   );
 });
 
-it("不认识的错误代码显示通用说明并附原始信息", () => {
-  const unknown = { code: "fromTheFuture", detail: "x" } as unknown as CommandError;
-  expect(describeCommandError(unknown)).toBe(
-    '操作没有完成（错误代码 fromTheFuture）：{"code":"fromTheFuture","detail":"x"}',
+it("未知码与系统原文在直接、包装和嵌套错误中都不显示", () => {
+  const unknown = { code: "fromTheFuture", detail: "secret" } as unknown as CommandError;
+  expect(errorText(unknown)).toBe(zh.generic);
+  expect(errorText(new CommandFailure(unknown))).toBe(zh.generic);
+  expect(errorText({ code: "unknown", raw: "secret" })).toBe(zh.generic);
+  expect(errorText({ code: "system", detail: "unexpected EOF 私人文件.zip" })).toBe(zh.generic);
+  expect(errorText({ code: "sharePackageImportStopped", file: "objects/abc", cause: unknown })).toBe(
+    `有一张图无法导入。${zh.generic}`,
   );
+});
+
+it("被隐藏的原因只记一次日志，嵌套或包装后仍能排查", async () => {
+  const fake = fakeBackend.typed({ log_frontend: null });
+  const cause = { code: "system", detail: "Access is denied." } satisfies CommandError;
+  const failure = new CommandFailure({ code: "autostartFailed", cause });
+  expect(errorText(failure)).not.toContain(cause.detail);
+  expect(errorText(cause)).toBe(zh.generic);
+  expect(errorText({ code: "fromTheFuture", detail: "unknown failure", name: "private" })).toBe(zh.generic);
+  expect(errorText({ code: "fileDamaged", detail: "bad ZIP header" })).not.toContain("ZIP");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(fake.calls("log_frontend").map((call) => call.args.message)).toEqual([
+    "system: Access is denied.",
+    "fromTheFuture: unknown failure",
+    "fileDamaged: bad ZIP header",
+  ]);
+});
+
+it("隐藏文件内部信息，保留可以采取的操作", () => {
+  expect(errorText({ code: "smartFolderQueryVersion", version: 9 })).toBe("请更新 Kinshoko 后再打开这个智能文件夹");
+  expect(errorText({ code: "fileWriteFailed", detail: "bad central directory" })).toBe("无法写入文件，请换个位置重试");
+  expect(errorText({ code: "fileDamaged", detail: "bad ZIP header" })).toBe("文件已损坏，请重新获取文件");
+  expect(errorText({ code: "manifestUnreadable", detail: "EOF" })).toBe("无法读取这份记录");
+  expect(
+    errorText({ code: "sharePackageImportStopped", file: "objects/abc", cause: { code: "fileNeedsUpdate" } }),
+  ).toBe("有一张图无法导入。无法打开：请更新 Kinshoko");
 });
 
 it("英文界面按代码取英文文案", async () => {
   await i18n.changeLanguage("en");
+  expect(
+    errorText({
+      code: "sharePackageImportStopped",
+      file: "objects/abc",
+      cause: { code: "fileDamaged", detail: "EOF" },
+    }),
+  ).toBe("One image couldn't be imported: The file is damaged. Get another copy and try again.");
   expect(describeCommandError({ code: "unknownImage" })).toBe("This reference image isn't in the library");
   expect(describeCommandError({ code: "io", detail: "disk full" })).toBe("Couldn't read or write a file: disk full");
   expect(
     describeCommandError({ code: "autostartFailed", cause: { code: "system", detail: "Access is denied." } }),
-  ).toBe("Couldn't change starting with Windows: Access is denied.");
+  ).toBe("Couldn't change starting with Windows: Something went wrong. Details are in the run log.");
   expect(describeCommandErrors([{ code: "taggingNoGpu" }, { code: "taggingRamShort", need: "5.4 GB" }])).toBe(
     "There's no dedicated graphics card; There isn't enough free memory (needs about 5.4 GB)",
   );

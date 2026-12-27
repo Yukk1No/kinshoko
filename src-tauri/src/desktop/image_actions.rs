@@ -43,12 +43,13 @@ pub async fn reveal_reference_image(
     library_id: String,
     image_id: String,
 ) -> Result<(), CommandError> {
-    // 先核对这张图可见、原文件在，再打开资源管理器。
-    blocking::command(move || {
-        let path =
-            library::visible_source(&app, &library_id, &image_id)?.reveal_original(&image_id)?;
-        select_in_explorer(&path)
-    })
+    library::commit_image(
+        app,
+        library_id,
+        image_id,
+        |source, image_id| Ok(source.reveal_original(image_id)?),
+        |_, path| select_in_explorer(&path),
+    )
     .await
 }
 

@@ -238,3 +238,48 @@ fn compare_loose_sqlite_and_pack_on_the_same_images() {
         &|key| pack.get(key).unwrap(),
     );
 }
+
+#[test]
+fn retiring_a_batch_rewrites_only_survivors_once() {
+    let tmp = tempfile::tempdir().unwrap();
+    let pack = MediaCachePack::new(tmp.path().join("pack"));
+    pack.put_missing(&[
+        ("a-128".into(), b"one"),
+        ("a-full".into(), b"two"),
+        ("b-128".into(), b"three"),
+        ("ab-128".into(), b"neighbor"),
+    ])
+    .unwrap();
+    let index = Connection::open(pack.dir.join("index.sqlite")).unwrap();
+    index
+        .execute_batch(
+            "CREATE TABLE copies(key TEXT);
+             CREATE TRIGGER count_copies AFTER UPDATE OF generation ON entry
+             BEGIN INSERT INTO copies VALUES(NEW.key); END;",
+        )
+        .unwrap();
+    let mut prefixes: Vec<_> = (0..512).map(|i| format!("{i}-")).collect();
+    let whole_segment: Vec<_> = prefixes
+        .iter()
+        .map(|prefix| (format!("{prefix}128"), b"grid".as_slice()))
+        .collect();
+    pack.put_missing(&whole_segment).unwrap();
+    prefixes.extend(["a-".to_owned(), "b-".to_owned()]);
+    pack.remove_prefixes(&prefixes).unwrap();
+    assert_eq!(
+        index
+            .query_row("SELECT count(*) FROM entry", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+    assert_eq!(pack.get("ab-128").unwrap(), b"neighbor");
+    for key in ["a-128", "a-full", "b-128"] {
+        assert_eq!(pack.get(key), None);
+    }
+    assert_eq!(
+        index
+            .query_row("SELECT count(*) FROM copies", [], |r| r.get::<_, i64>(0))
+            .unwrap(),
+        1
+    );
+}

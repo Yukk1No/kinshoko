@@ -83,7 +83,9 @@ describe("直达作品的详情面板", () => {
     await inspectWork("作品1，画师");
     await openLink();
     fireEvent.click(within(panel()).getByRole("button", { name: "关注" }));
-    expect(db.fake.calls("subscription_set_follow").map((c) => c.args)).toEqual([{ userId: "77", on: true }]);
+    expect(db.fake.calls("subscription_set_follow").map((c) => c.args)).toEqual([
+      { userId: "77", on: true, private: false },
+    ]);
 
     fireEvent.click(within(panel()).getByRole("button", { name: "在 pixiv 收藏" }));
     expect(within(await screen.findByRole("dialog", { name: "在 pixiv 收藏" })).getByText(/作品99/)).toBeTruthy();

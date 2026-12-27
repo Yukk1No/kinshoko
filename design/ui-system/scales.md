@@ -10,11 +10,15 @@
 
 | 档 | 用在哪里 |
 | --- | --- |
-| 16 | 页面与对话框标题、侧栏标题 |
+| 16 | 页面与对话框标题、侧栏标题、详情文件名、画师头像首字、滚动条位置气泡 |
 | 13 | 正文、控件文字、菜单行 |
 | 12 | 分组名、说明、角标、快捷键提示 |
 
 菜单行与下拉候选都是 13 px，菜单标题与分组名共用 `.k-section-label`（12 px），没有字号例外。
+
+## 字重
+
+界面只用 400（常规，含 `normal`）、500（中等）、600（半粗）。`@font-face` 中的范围描述可变字体支持的字重。详情文件名和标题用 16 px、600 字重、24 px 行高，与行尾按钮对齐。
 
 ## 圆角
 
@@ -73,6 +77,8 @@
 | `--page-subbar-h` | 48 | 顶栏下面可选的次栏；没有次栏的页面不占这一行 |
 
 这两个值只写在 `PageFrame` 与需要对齐顶栏的窗口框架里，功能样式不再写 56 / 48 px。
+
+单画师页卷首名片最小高度为 68 px，容器宽度不超过 359 px 时为 96 px。按钮换行时名片随内容增高，作品墙从名片下方开始。
 
 ## 对话框间距
 
@@ -246,7 +252,7 @@
 - `src/styles/focus.styles.test.ts`：焦点环以外的焦点写法；去掉焦点环又没有别的焦点提示
 - `src/ui/popup.styles.test.ts`：浮层外形
 - `src/styles/motion.styles.test.ts`：令牌文件以外的 `transition`、`animation` 里写死的时长
-- `src/styles/scales.styles.test.ts`：10 以上的 `z-index` 数字、不可用规则里写死的透明度、写死的 `backdrop-filter`、写成数值的圆角
+- `src/styles/scales.styles.test.ts`：超出三档的字号和字重（含 `font` 简写）、10 以上的 `z-index` 数字、不可用规则里写死的透明度、写死的 `backdrop-filter`、写成数值的圆角
 - `src/ui/headings.styles.test.ts`：`.k-title`、`.k-section-label` 以外另写的标题、分组名字形，以及收掉的旧类名
 - `src/ui/note-error.styles.test.ts`：`.k-description`、`.k-error-text` 以外另写的说明、报错字形，以及收掉的旧类名
 - `src/ui/scrollArea.styles.test.ts`：没登记成滚动区视口的竖向滚动、自己写的滚动条样式
