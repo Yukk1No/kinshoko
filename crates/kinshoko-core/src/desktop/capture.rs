@@ -129,7 +129,7 @@ pub enum CaptureError {
     SourceUnavailable(UnavailableReason),
     SourceChanged,
     Sealed,
-    Pixels(String),
+    Pixels(Box<dyn std::error::Error + Send + Sync>),
     History(HistoryError),
 }
 
@@ -147,7 +147,20 @@ impl std::fmt::Display for CaptureError {
     }
 }
 
-impl std::error::Error for CaptureError {}
+impl From<super::screenshot::ScreenshotConversionError> for CaptureError {
+    fn from(error: super::screenshot::ScreenshotConversionError) -> Self {
+        Self::Pixels(error.into())
+    }
+}
+
+impl std::error::Error for CaptureError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Pixels(e) => Some(e.as_ref()),
+            _ => None,
+        }
+    }
+}
 
 impl CaptureSelection<'_> {
     /// 选区得到参考视图时的唯一来源与原图中的选区。
@@ -254,9 +267,8 @@ impl CaptureSelection<'_> {
             // full 与显示管线一致：静态 SDR 原图，特殊声明／动图／HDR 使用原尺寸 SDR 派生图。
             let display = lens
                 .display(image_id)
-                .map_err(|e| CaptureError::Pixels(e.to_string()))?;
-            let bytes =
-                std::fs::read(display.path).map_err(|e| CaptureError::Pixels(e.to_string()))?;
+                .map_err(|e| CaptureError::Pixels(e.into()))?;
+            let bytes = std::fs::read(display.path).map_err(|e| CaptureError::Pixels(e.into()))?;
             if crop
                 .x
                 .checked_add(crop.width)
@@ -279,7 +291,7 @@ impl CaptureSelection<'_> {
                     height: crop.height,
                 },
             )
-            .map_err(CaptureError::Pixels)?
+            .map_err(|e| CaptureError::Pixels(e.into()))?
             .ok_or(CaptureError::SourceChanged)?;
             let placement = surface.pin.placement;
             // 与参考钉图一致：先翻转，后顺时针旋转；仅方向改变，绝不按屏幕缩放。
@@ -315,7 +327,7 @@ impl CaptureSelection<'_> {
         Ok(CaptureDraft(PreparedOutcome::Screenshot {
             action,
             image: match action {
-                CaptureAction::Copy => shot.into_srgb().map_err(CaptureError::Pixels)?,
+                CaptureAction::Copy => shot.into_srgb()?,
                 CaptureAction::Pin => shot.image,
             },
             history,

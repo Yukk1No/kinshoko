@@ -158,7 +158,10 @@ pub fn source_size(pin: &SavedPin, veiled: bool) -> SourceSize {
     let limit = (u64::from(source_width) * u64::from(TEXTURE_SIDE)
         / u64::from(source_width.max(source_height).max(1))) as u32;
     // Preserve 1:1 whole images on adapters supporting more than the baseline.
-    if !veiled && (scale >= 1.0 || (px > limit && pin.crop.is_some())) {
+    let crop_fits = pin
+        .crop
+        .is_some_and(|c| c.width.max(c.height) <= TEXTURE_SIDE);
+    if !veiled && (scale >= 1.0 || (px > limit && crop_fits)) {
         return SourceSize::Full;
     }
     px = px.min(limit.max(1));
@@ -550,6 +553,14 @@ mod tests {
         pin.crop = None;
         assert_eq!(source_size(&pin, false), SourceSize::Full);
         pin.placement.scale = 0.95;
+        assert_eq!(source_size(&pin, false), SourceSize::Width(81));
+        pin.crop = Some(Region {
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 17000,
+        });
+        pin.placement.scale = 0.45;
         assert_eq!(source_size(&pin, false), SourceSize::Width(81));
     }
 

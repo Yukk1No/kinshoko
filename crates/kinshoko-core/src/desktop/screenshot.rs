@@ -16,6 +16,29 @@ pub struct Screenshot {
     pub icc: Option<Vec<u8>>,
 }
 
+#[derive(Debug)]
+pub enum ScreenshotConversionError {
+    Transform(moxcms::CmsError),
+    Convert(moxcms::CmsError),
+}
+
+impl std::fmt::Display for ScreenshotConversionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Transform(e) => write!(f, "clipboard ICC transform: {e}"),
+            Self::Convert(e) => write!(f, "clipboard sRGB conversion: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for ScreenshotConversionError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Transform(e) | Self::Convert(e) => Some(e),
+        }
+    }
+}
+
 impl Screenshot {
     pub fn read_png(path: &std::path::Path) -> image::ImageResult<Self> {
         use image::ImageDecoder;
@@ -28,7 +51,7 @@ impl Screenshot {
     }
 
     /// Both Windows clipboard formats need straight sRGB, including RGB under alpha.
-    pub fn into_srgb(self) -> Result<RgbaImage, String> {
+    pub fn into_srgb(self) -> Result<RgbaImage, ScreenshotConversionError> {
         use moxcms::{ColorProfile, DataColorSpace, Layout, RenderingIntent, TransformOptions};
 
         // As in fidelity::inspect, ignore unreadable or mismatched profiles.
@@ -52,9 +75,9 @@ impl Screenshot {
                 Layout::Rgba,
                 options,
             )
-            .map_err(|e| format!("clipboard ICC transform: {e:?}"))?
+            .map_err(ScreenshotConversionError::Transform)?
             .transform(self.image.as_raw(), out.as_mut())
-            .map_err(|e| format!("clipboard sRGB conversion: {e:?}"))?;
+            .map_err(ScreenshotConversionError::Convert)?;
         Ok(out)
     }
 

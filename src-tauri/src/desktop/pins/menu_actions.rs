@@ -213,7 +213,7 @@ pub(in crate::desktop) fn copy_capture_image(
     let image = kinshoko_core::desktop::Screenshot::read_png(lease.path())
         .map_err(CommandError::system)?
         .into_srgb()
-        .map_err(CommandError::system)?;
+        .map_err(kinshoko_core::desktop::CaptureError::from)?;
     copy_to_clipboard(app, &image)
 }
 
