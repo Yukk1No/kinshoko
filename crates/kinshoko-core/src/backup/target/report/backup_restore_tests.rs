@@ -832,3 +832,33 @@ fn settlement_never_removes_unverified_stage_contents() {
         assert!(foreign.exists());
     }
 }
+
+/// 解包途中中断时还没有清单：自己写下的半成品清掉，混进别的东西就整个留着。
+#[test]
+fn a_restore_interrupted_while_unpacking_is_cleared_unless_something_else_is_there() {
+    for foreign in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let id = "0123456789abcdef0123456789abcdef";
+        let stage = root.join(format!(".kinshoko-restore-{id}.incomplete"));
+        let groups = ReferenceGroups::open(&root.join("groups")).unwrap();
+        let journals = groups.restore_journal_dir();
+        fs::create_dir_all(&journals).unwrap();
+        fs::create_dir_all(stage.join(".libraries/copy")).unwrap();
+        let unpacked = stage.join(".libraries/copy/half.png");
+        fs::write(&unpacked, "half").unwrap();
+        fs::write(stage.join("owner"), id).unwrap();
+        if foreign {
+            fs::write(stage.join("notes.txt"), "keep").unwrap();
+        }
+        fs::write(
+            journals.join(format!("{id}.json")),
+            journal(id, &stage, json!([])),
+        )
+        .unwrap();
+        assert_eq!(crate::backup::recover_restores(&groups).unwrap(), 1);
+        assert_eq!(stage.exists(), foreign);
+        assert_eq!(unpacked.exists(), foreign);
+        assert_eq!(fs::read_dir(&journals).unwrap().count(), 0);
+    }
+}

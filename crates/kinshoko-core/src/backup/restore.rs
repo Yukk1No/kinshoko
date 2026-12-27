@@ -138,7 +138,7 @@ impl<'a> RestoreBatch<'a> {
         Ok(())
     }
     pub(super) fn rollback(&mut self) -> Result<(), BackupError> {
-        // 发布前主动取消时还没有写清单，进程中断后的恢复绝不补认盘上的陌生内容。
+        // 发布前主动取消时还没有写清单。
         if self.journal.staged.is_empty() {
             self.journal.staged = stage::inventory(&self.journal)?;
         }
@@ -273,6 +273,18 @@ pub(super) fn recover(groups: &ReferenceGroups) -> Result<u32, BackupError> {
         }
         if journal.version == REGISTERING {
             continue;
+        }
+        if journal.staged.is_empty() && journal.libraries.is_empty() && journal.groups.is_empty() {
+            // 解包途中就中断，还没写清单，也还没有发布任何东西。暂存是这一批自己建的（`owner` 已核对），
+            // 里面只有恢复会写的几个目录时整个清掉，不然几十 GB 半成品再也没有记录可查。
+            journal.staged = match stage::inventory(&journal) {
+                Err(BackupError::Incomplete(problem))
+                    if matches!(*problem, RestoreProblem::StageNotOwned) =>
+                {
+                    Default::default()
+                }
+                staged => staged?,
+            };
         }
         rollback(&journal, groups)?;
         fs::remove_file(path)?;
