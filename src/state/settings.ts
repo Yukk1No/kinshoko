@@ -17,6 +17,7 @@ import {
   taggingModels,
 } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
+import { useBackendMirror } from "../ipc/useBackendMirror";
 
 // 设置页的后端镜像（#147 S12-b 从 settings/、shell/、viewer/ 集中到这里）：组件与 hook 只用镜像。
 
@@ -54,6 +55,20 @@ export const backupStatusMirror = createBackendMirror<typeof BACKUP_STATUS_KEY, 
   read: () => backupStatus(),
   listen: (_invalidate, accept) => onBackupStatus((status) => accept(BACKUP_STATUS_KEY, status)),
 });
+
+const acceptBackupStatus = (status: BackupStatus) => backupStatusMirror.accept(BACKUP_STATUS_KEY, status);
+const retryBackupStatus = () => backupStatusMirror.invalidate(BACKUP_STATUS_KEY);
+
+export function useBackupStatus() {
+  const snapshot = useBackendMirror(backupStatusMirror, BACKUP_STATUS_KEY);
+  return {
+    snapshot,
+    status: snapshot.value,
+    error: snapshot.error,
+    accept: acceptBackupStatus,
+    retry: retryBackupStatus,
+  };
+}
 
 export type BackupPreviewAnswer = { preview: BackupPreview | null };
 type BackupPreviewQuery = [ScopeSelection, string | null];

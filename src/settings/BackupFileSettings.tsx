@@ -11,7 +11,8 @@ import { CheckItem, CheckList } from "../ui/Checkbox";
 import { DialogShell } from "../ui/DialogShell";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
 import { useToast } from "../ui/Toast";
-import { uncoveredText, useBackupStatus } from "./Backup";
+import { useBackupStatus } from "../state/settings";
+import { uncoveredText } from "./Backup";
 import { useSnapshotRestore } from "./SnapshotRestore";
 
 /** 今天的日期，用在建议的文件名里，例如 2026-12-09。 */
@@ -27,7 +28,7 @@ function today(): string {
  */
 export function BackupFileSettings() {
   const { t } = useTranslation("backup", { keyPrefix: "file" });
-  const [status] = useBackupStatus();
+  const { status } = useBackupStatus();
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   /**
