@@ -21,6 +21,7 @@ import {
 } from "../ipc";
 import { CheckAction, CheckItem, CheckList } from "../ui/Checkbox";
 import { AlertDialog, DialogShell } from "../ui/DialogShell";
+import { RetryNotice } from "../ui/RetryNotice";
 import { SettingsSubpage } from "../ui/SettingsList";
 import { WarnIcon } from "../ui/WarnIcon";
 import { stampText, useRestoreRegistration } from "../settings/SnapshotRestore";
@@ -105,30 +106,44 @@ export function BackupFileRestore({
     into,
     chosenLibraries.map((l) => ({ id: l.id, name: l.name, chosen: libraries[l.id].name.trim() || null })),
   ]);
-  const [plan, setPlan] = useState<{ request: string; names: Map<string, PlannedName> } | null>(null);
+  const [retry, setRetry] = useState(0);
+  // 即使改回同一个名字，也只认这一轮核对的结果。
+  const request = useMemo(() => ({ key: nameRequest, retry }), [nameRequest, retry]);
+  const [plan, setPlan] = useState<{
+    request: typeof request;
+    names?: Map<string, PlannedName>;
+    error?: string;
+  } | null>(null);
+  const editingName = useEffectEvent(() => Object.values(libraries).some((l) => l.editing));
   const planSeq = useRef(0);
   useEffect(() => {
     if (done) return;
+    const [dir, requests] = JSON.parse(request.key);
+    if (!requests.length) return;
     const seq = ++planSeq.current;
-    const [dir, requests] = JSON.parse(nameRequest);
-    planRestoreNames(dir, requests).then(
-      (names) => {
-        if (seq === planSeq.current) setPlan({ request: nameRequest, names: new Map(names.map((n) => [n.id, n])) });
-      },
-      (e) => {
-        if (seq === planSeq.current) setError(errorText(e));
-      },
-    );
-  }, [nameRequest, done]);
+    const check = async () => {
+      try {
+        const names = await planRestoreNames(dir, requests);
+        if (seq === planSeq.current) setPlan({ request, names: new Map(names.map((n) => [n.id, n])) });
+      } catch (e) {
+        if (seq === planSeq.current) setPlan({ request, error: errorText(e) });
+      }
+    };
+    const timer = editingName() ? window.setTimeout(check, 200) : undefined;
+    if (timer === undefined) void check();
+    return () => {
+      window.clearTimeout(timer);
+      planSeq.current++;
+    };
+  }, [request, done]);
   const reportBusy = useEffectEvent((now: boolean) => onBusyChange?.(now));
   useEffect(() => {
     reportBusy(busy);
     return () => reportBusy(false);
   }, [busy]);
-  const planned = (id: string) => plan?.names.get(id);
-  const namesReady =
-    chosenLibraries.length === 0 ||
-    (plan?.request === nameRequest && chosenLibraries.every((l) => !planned(l.id)?.taken));
+  const currentPlan = plan?.request === request ? plan : null;
+  const planned = (id: string) => currentPlan?.names?.get(id);
+  const namesReady = chosenLibraries.length === 0 || chosenLibraries.every((l) => planned(l.id)?.taken === false);
   const ready = !busy && missing.size === 0 && (content || settings) && (!content || into !== null) && namesReady;
   const setLibrary = (id: string, change: Partial<(typeof libraries)[string]>) =>
     setLibraries((all) => ({ ...all, [id]: { ...all[id], ...change } }));
@@ -384,6 +399,19 @@ export function BackupFileRestore({
                 );
               })}
             </CheckList>
+          )}
+          {chosenLibraries.length > 0 && !currentPlan && (
+            <p className="k-description" role="status">
+              {t("checkingNames")}
+            </p>
+          )}
+          {currentPlan?.error && (
+            <RetryNotice
+              variant="inline"
+              reason={currentPlan.error}
+              label={t("retryNames")}
+              onRetry={() => setRetry((n) => n + 1)}
+            />
           )}
           {snapshot.groups.length > 0 && (
             <CheckList className="backup-file-secondary" label={t("groups")} disabled={busy}>

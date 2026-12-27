@@ -10,10 +10,13 @@ import { chooseBackupFile } from "../backup/kinshokoFile";
 import { CheckItem, CheckList } from "../ui/Checkbox";
 import { DialogShell } from "../ui/DialogShell";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
-import { useToast } from "../ui/Toast";
+import { type ToastApi, useToast } from "../ui/Toast";
 import { useBackupStatus } from "../state/settings";
 import { uncoveredText } from "./Backup";
 import { useSnapshotRestore } from "./SnapshotRestore";
+
+// 进入恢复子页会卸载备份页，通知仍由同一个 ToastProvider 管理。
+const lastSaveNotice = new WeakMap<ToastApi, string>();
 
 /** 今天的日期，用在建议的文件名里，例如 2026-12-09。 */
 function today(): string {
@@ -53,10 +56,15 @@ export function BackupFileSettings() {
     if (!path) return;
     setStarting(true);
     setError(null);
-    setLeftOut([]);
     try {
       const report = await exportBackupFile(path, libraries);
-      toast.show({ title: t("saved", { size: formatBytes(report.bytes) }), tone: "success" });
+      // 离开设置页后也要能看到遗漏，直到画师关闭提示或下一份备份保存完成。
+      const previous = lastSaveNotice.get(toast);
+      if (previous) toast.close(previous);
+      const notice = report.uncovered.length
+        ? toast.show({ title: t("partialSave"), tone: "alert", timeout: 0 })
+        : toast.show({ title: t("saved", { size: formatBytes(report.bytes) }), tone: "success" });
+      lastSaveNotice.set(toast, notice);
       setLeftOut(report.uncovered);
     } catch (e) {
       if (!isErrorCode(e, "fileExportCancelled")) fail(e);

@@ -25,7 +25,7 @@ export function ApplicationSettingsBackup({
   restore: (source: SettingsSource, fingerprint: string) => Promise<ApplicationSettingsRestored>;
 }) {
   const { t } = useTranslation("backup", { keyPrefix: "settings" });
-  const [path, setPath] = useState("");
+  const [restorePath, setRestorePath] = useState("");
   const [preview, setPreview] = useState<ApplicationSettingsPreview | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,11 +43,9 @@ export function ApplicationSettingsBackup({
   };
   const exportFile = () =>
     run(async () => {
-      const file = path.trim() || (await pickApplicationSettings(true));
+      const file = await pickApplicationSettings(true);
       if (!file) return;
       await exportApplicationSettings(file);
-      setPath(file);
-      setPreview(null);
       toast.show({ title: t("exported"), tone: "success" });
     });
   const inspectFile = async (file: string) => {
@@ -58,15 +56,15 @@ export function ApplicationSettingsBackup({
     run(async () => {
       const file = await pickApplicationSettings(false);
       if (!file) return;
-      setPath(file);
+      setRestorePath(file);
       setPreview(null);
       await inspectFile(file);
     });
-  const inspect = () => run(() => inspectFile(path.trim()));
+  const inspect = () => run(() => inspectFile(restorePath.trim()));
   const restore = () =>
     run(async () => {
       if (!preview) return;
-      const result = await replace({ kind: "file", path: path.trim() }, preview.fingerprint);
+      const result = await replace({ kind: "file", path: restorePath.trim() }, preview.fingerprint);
       rememberViewerBackground(result.settings.viewerBackground ?? "mid");
       setPreview(null);
       toast.show({ title: t("restored"), tone: "success" });
@@ -87,16 +85,16 @@ export function ApplicationSettingsBackup({
                   <input
                     className="k-input"
                     aria-label={t("file")}
-                    value={path}
+                    value={restorePath}
                     disabled={busy}
                     placeholder={t("filePlaceholder")}
                     onChange={(e) => {
-                      setPath(e.target.value);
+                      setRestorePath(e.target.value);
                       setPreview(null);
                       setError(null);
                     }}
                   />
-                  {path.trim() && !preview && (
+                  {restorePath.trim() && !preview && (
                     <button type="button" className="k-btn is-sm" disabled={busy} onClick={() => void inspect()}>
                       <span className="k-label">{t("read")}</span>
                     </button>

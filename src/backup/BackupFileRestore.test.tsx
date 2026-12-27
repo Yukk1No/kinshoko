@@ -243,8 +243,58 @@ describe("从备份文件恢复", () => {
     expect(fake.calls("restore_backup_file")[0]?.args.selection).toMatchObject({ names: {} });
   });
 
+  it("改回原名也要重新核对，旧请求迟到的错误不影响当前结果", async () => {
+    const slow = Promise.withResolvers<never>();
+    const fake = fakeBackend.typed({
+      plan_restore_names: (args) => (args.libraries[0]?.chosen === "临时" ? slow.promise : planNames()(args)),
+    });
+    render(<BackupFileRestore view={view()} onClose={vi.fn()} />);
+    await chooseLocation();
+    const restore = screen.getByRole<HTMLButtonElement>("button", { name: "恢复" });
+    await waitFor(() => expect(restore.disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "重命名：场景参考" }));
+    const input = screen.getByRole("textbox", { name: "重命名：场景参考" });
+    fireEvent.change(input, { target: { value: "临时" } });
+    await waitFor(() =>
+      expect(fake.calls("plan_restore_names").at(-1)?.args).toMatchObject({ libraries: [{ chosen: "临时" }, {}] }),
+    );
+    fireEvent.change(input, { target: { value: "" } });
+    expect(restore.disabled).toBe(true);
+    await waitFor(() => expect(restore.disabled).toBe(false));
+    await act(async () => slow.reject({ code: "restoreCancelled" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(restore.disabled).toBe(false);
+  });
+
+  it("核对失败只重试当前名称，成功后清除错误并允许恢复", async () => {
+    let failed = false;
+    const fake = fakeBackend.typed({
+      plan_restore_names: (args) => {
+        if (!failed && args.libraries[0]?.chosen === "新图库") {
+          failed = true;
+          return Promise.reject({ code: "restoreCancelled" });
+        }
+        return planNames()(args);
+      },
+    });
+    render(<BackupFileRestore view={view()} onClose={vi.fn()} />);
+    await chooseLocation();
+    const restore = screen.getByRole<HTMLButtonElement>("button", { name: "恢复" });
+    await waitFor(() => expect(restore.disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "重命名：场景参考" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "重命名：场景参考" }), { target: { value: "新图库" } });
+    const alert = await screen.findByRole("alert");
+    expect(restore.disabled).toBe(true);
+    const request = fake.calls("plan_restore_names").at(-1)?.args;
+    fireEvent.click(within(alert).getByRole("button", { name: "重试核对" }));
+    await waitFor(() => expect(restore.disabled).toBe(false));
+    expect(fake.calls("plan_restore_names").at(-1)?.args).toEqual(request);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(fake.calls("restore_backup_file")).toHaveLength(0);
+  });
+
   it("改的名字与已有图库或这次的其他图库重名时就地提示，改好以前不能恢复", async () => {
-    fakeBackend.typed({ plan_restore_names: planNames(["旧电脑"]) });
+    const fake = fakeBackend.typed({ plan_restore_names: planNames(["旧电脑"]) });
     render(<BackupFileRestore view={view({ preview: { ...view().preview, settings: false } })} onClose={vi.fn()} />);
     await chooseLocation();
     const restore = screen.getByRole<HTMLButtonElement>("button", { name: "恢复" });
@@ -259,9 +309,16 @@ describe("从备份文件恢复", () => {
     expect(input.getAttribute("aria-describedby")).toBe(hint.closest("[role=status]")!.id);
     expect(restore.disabled).toBe(true);
 
+    const before = fake.calls("plan_restore_names").length;
+    fireEvent.change(input, { target: { value: "新" } });
     fireEvent.change(input, { target: { value: "新电脑" } });
-    await waitFor(() => expect(screen.queryByText("已有同名图库")).toBeNull());
+    expect(screen.queryByText("已有同名图库")).toBeNull();
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    expect(input.hasAttribute("aria-describedby")).toBe(false);
+    expect(screen.getByText("正在核对图库名称…")).toBeTruthy();
+    expect(restore.disabled).toBe(true);
     await waitFor(() => expect(restore.disabled).toBe(false));
+    expect(fake.calls("plan_restore_names")).toHaveLength(before + 1);
 
     // 与这次的另一个图库撞名：排在后面的那个提示。
     fireEvent.blur(input);
