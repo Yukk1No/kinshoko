@@ -1,8 +1,7 @@
 use std::io;
 
-use auto_launch::{AutoLaunch, WindowsEnableMode};
 use windows::core::HRESULT;
-use windows_registry::{CURRENT_USER, Key, LOCAL_MACHINE, Type};
+use windows_registry::{CURRENT_USER, Key, Type};
 use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
 
 use super::{AUTOSTART_ARG, apply_autostart_change};
@@ -10,13 +9,13 @@ use crate::command_error::CommandError;
 
 const RUN: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
 const APPROVED: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run";
-const APPROVAL_LEN: usize = 12;
+const ENABLED: [u8; 12] = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
 pub(super) enum Registration {
     Missing,
     Enabled,
     // The approval can survive removal of its Run entry.
-    Disabled(WindowsEnableMode),
+    Disabled,
 }
 
 impl Registration {
@@ -24,66 +23,121 @@ impl Registration {
         matches!(self, Self::Enabled)
     }
 
-    pub(super) fn update(
+    fn update(
         self,
         on: bool,
         explicit: bool,
-        enable: impl FnOnce(WindowsEnableMode) -> Result<(), CommandError>,
+        enable: impl FnOnce() -> Result<(), CommandError>,
         disable: impl FnOnce() -> Result<(), CommandError>,
     ) -> Result<(), CommandError> {
-        let mode = match self {
-            Self::Disabled(_) if !explicit => return Ok(()),
-            Self::Disabled(mode) => mode,
-            _ => WindowsEnableMode::Dynamic,
+        if matches!(self, Self::Disabled) && !explicit {
+            return Ok(());
+        }
+        apply_autostart_change(self.enabled(), on, enable, disable)
+    }
+}
+
+// Keep all operations on one root. Even auto-launch's CurrentUser disable tries HKLM first.
+pub(super) struct Startup<'a> {
+    root: &'a Key,
+    name: &'a str,
+    exe: String,
+}
+
+impl<'a> Startup<'a> {
+    pub(super) fn current_user(name: &'a str) -> io::Result<Self> {
+        let exe = std::env::current_exe()?
+            .into_os_string()
+            .into_string()
+            .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid executable path"))?;
+        Ok(Self {
+            root: CURRENT_USER,
+            name,
+            exe,
+        })
+    }
+
+    pub(super) fn read(&self) -> io::Result<Registration> {
+        let approval = optional(
+            self.root
+                .open(APPROVED)
+                .and_then(|key| key.get_value(self.name)),
+        )?;
+        if approval.is_some_and(|value| {
+            value.ty() == Type::Bytes
+                && value.len() == ENABLED.len()
+                && match value[..4] {
+                    [3 | 7, 0, 0, 0] => true,
+                    // Windows can write 01 with a disable timestamp when there was no approval.
+                    [1, 0, 0, 0] => value[4..].iter().any(|&byte| byte != 0),
+                    _ => false,
+                }
+        }) {
+            return Ok(Registration::Disabled);
+        }
+        let command = optional(
+            self.root
+                .open(RUN)
+                .and_then(|key| key.get_string(self.name)),
+        )?;
+        if command.is_some_and(|command| targets(&command, &self.exe)) {
+            Ok(Registration::Enabled)
+        } else {
+            Ok(Registration::Missing)
+        }
+    }
+
+    pub(super) fn update(&self, on: bool, explicit: bool) -> Result<(), CommandError> {
+        let registration = self.read().map_err(CommandError::system)?;
+        let vetoed = matches!(registration, Registration::Disabled);
+        registration.update(
+            on,
+            explicit,
+            || {
+                let command = format!(r#""{}" {AUTOSTART_ARG}"#, self.exe);
+                self.root
+                    .create(RUN)
+                    .and_then(|key| key.set_string(self.name, command))
+                    .map_err(CommandError::system)?;
+                if vetoed {
+                    self.root
+                        .options()
+                        .write()
+                        .open(APPROVED)
+                        .and_then(|key| key.set_bytes(self.name, Type::Bytes, &ENABLED))
+                        .map_err(CommandError::system)?;
+                }
+                Ok(())
+            },
+            || {
+                optional(
+                    self.root
+                        .options()
+                        .write()
+                        .open(RUN)
+                        .and_then(|key| key.remove_value(self.name)),
+                )
+                .map_err(CommandError::system)?;
+                Ok(())
+            },
+        )
+    }
+}
+
+fn targets(command: &str, exe: &str) -> bool {
+    let command = command.trim_start();
+    let path = if let Some(quoted) = command.strip_prefix('"') {
+        let Some((path, rest)) = quoted.split_once('"') else {
+            return false;
         };
-        apply_autostart_change(self.enabled(), on, || enable(mode), disable)
-    }
-}
-
-pub(super) fn read(name: &str) -> io::Result<Registration> {
-    read_scopes(
-        name,
-        [
-            (CURRENT_USER, WindowsEnableMode::CurrentUser),
-            (LOCAL_MACHINE, WindowsEnableMode::Dynamic),
-        ],
-    )
-}
-
-pub(super) fn enable(name: &str, mode: WindowsEnableMode) -> Result<(), CommandError> {
-    let exe = std::env::current_exe().map_err(CommandError::system)?;
-    let path = format!("\"{}\"", exe.display());
-    AutoLaunch::new(name, &path, mode, &[AUTOSTART_ARG])
-        .enable()
-        .map_err(CommandError::system)
-}
-
-fn read_scopes<'a>(
-    name: &str,
-    scopes: impl IntoIterator<Item = (&'a Key, WindowsEnableMode)>,
-) -> io::Result<Registration> {
-    let mut veto_mode = None;
-    for (root, mode) in scopes {
-        let registered = optional(root.open(RUN).and_then(|key| key.get_string(name)))?.is_some();
-        let disabled = optional(root.open(APPROVED).and_then(|key| key.get_value(name)))?
-            .is_some_and(|value| {
-                value.ty() == Type::Bytes
-                    && value.len() == APPROVAL_LEN
-                    && match value[..4] {
-                        [3 | 7, 0, 0, 0] => true,
-                        // Windows can write 01 with a disable timestamp when there was no approval.
-                        [1, 0, 0, 0] => value[4..].iter().any(|&byte| byte != 0),
-                        _ => false,
-                    }
-            });
-        if registered && !disabled {
-            return Ok(Registration::Enabled);
+        if !rest.is_empty() && !rest.starts_with([' ', '\t']) {
+            return false;
         }
-        if disabled {
-            veto_mode.get_or_insert(mode);
-        }
-    }
-    Ok(veto_mode.map_or(Registration::Missing, Registration::Disabled))
+        path
+    } else {
+        command.split([' ', '\t']).next().unwrap_or_default()
+    };
+    path.eq_ignore_ascii_case(exe)
 }
 
 fn optional<T>(result: windows_registry::Result<T>) -> io::Result<Option<T>> {
@@ -102,10 +156,11 @@ fn optional<T>(result: windows_registry::Result<T>) -> io::Result<Option<T>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use WindowsEnableMode::{CurrentUser, Dynamic};
 
     const NAME: &str = "Kinshoko";
-    const ENABLED: [u8; 12] = [2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+    const EXE: &str = r"D:\New Location\Kinshoko.exe";
+    const COMMAND: &str = r#""D:\New Location\Kinshoko.exe" --autostart"#;
+    const OLD: &str = r#""C:\Test\Kinshoko.exe" --autostart"#;
     const DISABLED: [u8; 12] = [3, 0, 0, 0, 0x23, 0x45, 0x67, 0x89, 0xab, 0xcd, 0xef, 1];
 
     struct TestHive(String);
@@ -136,7 +191,7 @@ mod tests {
             .update(
                 true,
                 true,
-                |_| Err(CommandError::system("registry write failed")),
+                || Err(CommandError::system("registry write failed")),
                 || Ok(()),
             )
             .unwrap_err();
@@ -146,179 +201,88 @@ mod tests {
     }
 
     #[test]
-    fn startup_does_not_enable_windows_disabled_registration() {
+    fn matches_only_the_executable_at_the_start_of_the_command() {
+        assert!(targets(COMMAND, EXE));
+        assert!(targets(r#""d:\NEW Location\kinshoko.exe""#, EXE));
+        assert!(targets(
+            r"C:\Test\Kinshoko.exe --autostart",
+            r"C:\Test\Kinshoko.exe"
+        ));
+        assert!(!targets(OLD, EXE));
+        assert!(!targets(r#""D:\New Location\Kinshoko.exe.bak""#, EXE));
+        assert!(!targets(&format!("other.exe {COMMAND}"), EXE));
+        assert!(!targets(r#""D:\New Location\Kinshoko.exe"#, EXE));
+    }
+
+    #[test]
+    fn all_changes_stay_under_the_current_user_root() {
+        let startup = Startup::current_user(NAME).unwrap();
+        assert_eq!(startup.root.as_raw(), CURRENT_USER.as_raw());
+
         let hive = TestHive::new();
         let root = hive.key();
-        let run = root.create(RUN).unwrap();
-        let approved = root.create(APPROVED).unwrap();
-        let command = r#""C:\Test\Kinshoko.exe" --autostart"#;
-        run.set_string(NAME, command).unwrap();
-        approved.set_bytes(NAME, Type::Bytes, &DISABLED).unwrap();
-
-        let registration = read_scopes(NAME, [(&root, Dynamic)]).unwrap();
-        assert!(!registration.enabled());
-        registration
-            .update(
-                true,
-                false,
-                |_| panic!("launch tried to enable a Windows-disabled entry"),
-                || panic!("launch tried to remove a Windows-disabled entry"),
-            )
-            .unwrap();
-        assert_eq!(&*approved.get_value(NAME).unwrap(), &DISABLED);
-        assert_eq!(run.get_string(NAME).unwrap(), command);
-
-        let moved_command = r#""D:\New Location\Kinshoko.exe" --autostart"#;
-        read_scopes(NAME, [(&root, Dynamic)])
-            .unwrap()
-            .update(
-                true,
-                true,
-                |mode| {
-                    assert_eq!(mode, Dynamic);
-                    run.set_string(NAME, moved_command).unwrap();
-                    approved.set_bytes(NAME, Type::Bytes, &ENABLED).unwrap();
-                    Ok(())
-                },
-                || panic!("explicit toggle should not remove the entry"),
-            )
-            .unwrap();
-        assert_eq!(&*approved.get_value(NAME).unwrap(), &ENABLED);
-        assert_eq!(run.get_string(NAME).unwrap(), moved_command);
-        assert!(read_scopes(NAME, [(&root, Dynamic)]).unwrap().enabled());
-    }
-
-    #[test]
-    fn explicit_enable_accepts_a_per_user_registration_without_clearing_machine_veto() {
-        let user_hive = TestHive::new();
-        let machine_hive = TestHive::new();
-        let user = user_hive.key();
-        let machine = machine_hive.key();
-        let command = r#""C:\Test\Kinshoko.exe" --autostart"#;
-        machine
-            .create(RUN)
-            .unwrap()
-            .set_string(NAME, command)
-            .unwrap();
-        let machine_approved = machine.create(APPROVED).unwrap();
-        machine_approved
-            .set_bytes(NAME, Type::Bytes, &DISABLED)
-            .unwrap();
-
-        let scopes = [(&user, CurrentUser), (&machine, Dynamic)];
-        read_scopes(NAME, scopes)
-            .unwrap()
-            .update(
-                true,
-                true,
-                |mode| {
-                    assert_eq!(mode, Dynamic);
-                    user.create(RUN).unwrap().set_string(NAME, command).unwrap();
-                    Ok(())
-                },
-                || panic!("an explicit enable should not remove the entry"),
-            )
-            .unwrap();
-
-        assert!(read_scopes(NAME, scopes).unwrap().enabled());
-        assert_eq!(&*machine_approved.get_value(NAME).unwrap(), &DISABLED);
-        assert_eq!(user.open(RUN).unwrap().get_string(NAME).unwrap(), command);
-    }
-
-    #[test]
-    fn explicit_enable_keeps_a_per_user_veto_in_the_user_hive() {
-        let user_hive = TestHive::new();
-        let machine_hive = TestHive::new();
-        let user = user_hive.key();
-        let machine = machine_hive.key();
-        let command = r#""C:\Test\Kinshoko.exe" --autostart"#;
-        user.create(RUN).unwrap().set_string(NAME, command).unwrap();
-        let user_approved = user.create(APPROVED).unwrap();
-        user_approved
-            .set_bytes(NAME, Type::Bytes, &DISABLED)
-            .unwrap();
-
-        let scopes = [(&user, CurrentUser), (&machine, Dynamic)];
-        read_scopes(NAME, scopes)
-            .unwrap()
-            .update(
-                true,
-                true,
-                |mode| {
-                    assert_eq!(mode, CurrentUser);
-                    user_approved
-                        .set_bytes(NAME, Type::Bytes, &ENABLED)
-                        .unwrap();
-                    Ok(())
-                },
-                || panic!("an explicit enable should not remove the entry"),
-            )
-            .unwrap();
-
-        assert!(optional(machine.open(RUN)).unwrap().is_none());
-        assert_eq!(&*user_approved.get_value(NAME).unwrap(), &ENABLED);
-        assert!(read_scopes(NAME, scopes).unwrap().enabled());
-    }
-
-    #[test]
-    fn windows_disable_with_no_previous_approval_shows_off() {
-        let user_hive = TestHive::new();
-        let user = user_hive.key();
-        user.create(RUN)
-            .unwrap()
-            .set_string(NAME, r#""C:\Test\Kinshoko.exe" --autostart"#)
-            .unwrap();
-        let approved = user.create(APPROVED).unwrap();
-        let disabled = [1, 0, 0, 0, 0x74, 0xd3, 0xb6, 0xa2, 0x06, 0x7b, 0xdd, 0x01];
-        approved.set_bytes(NAME, Type::Bytes, &disabled).unwrap();
-
-        let registration = read_scopes(NAME, [(&user, CurrentUser)]).unwrap();
+        let startup = Startup {
+            root: &root,
+            ..startup
+        };
+        startup.update(true, false).unwrap();
+        assert!(startup.read().unwrap().enabled());
+        startup.update(false, true).unwrap();
         assert!(
-            !registration.enabled(),
-            "the native Windows disable must show off"
+            optional(root.open(RUN).unwrap().get_string(NAME))
+                .unwrap()
+                .is_none()
         );
-        registration
-            .update(
-                true,
-                false,
-                |_| panic!("passive sync should preserve the veto"),
-                || panic!("passive sync should not remove the entry"),
-            )
-            .unwrap();
-        assert_eq!(&*approved.get_value(NAME).unwrap(), &disabled);
     }
 
     #[test]
-    fn missing_registration_still_bootstraps_unless_windows_left_a_veto() {
+    fn passive_sync_migrates_an_old_path_only_when_on() {
         let hive = TestHive::new();
         let root = hive.key();
-        let enabled = std::cell::Cell::new(false);
-        read_scopes(NAME, [(&root, Dynamic)])
-            .unwrap()
-            .update(
-                true,
-                false,
-                |mode| {
-                    assert_eq!(mode, Dynamic);
-                    enabled.set(true);
-                    Ok(())
-                },
-                || panic!("nothing to remove"),
-            )
-            .unwrap();
-        assert!(enabled.get());
+        let startup = Startup {
+            root: &root,
+            name: NAME,
+            exe: EXE.into(),
+        };
+        let run = root.create(RUN).unwrap();
+        run.set_string(NAME, OLD).unwrap();
+        assert!(!startup.read().unwrap().enabled());
+        startup.update(false, false).unwrap();
+        assert_eq!(run.get_string(NAME).unwrap(), OLD);
+        startup.update(true, false).unwrap();
+        assert_eq!(run.get_string(NAME).unwrap(), COMMAND);
+        assert!(startup.read().unwrap().enabled());
+    }
 
-        let approved = root.create(APPROVED).unwrap();
-        approved.set_bytes(NAME, Type::Bytes, &DISABLED).unwrap();
-        let registration = read_scopes(NAME, [(&root, Dynamic)]).unwrap();
-        assert!(!registration.enabled());
-        registration
-            .update(
-                true,
-                false,
-                |_| panic!("passive sync should preserve the veto"),
-                || panic!("nothing to remove"),
-            )
-            .unwrap();
+    #[test]
+    fn only_explicit_enable_overrides_a_windows_veto_even_after_a_move_or_removal() {
+        for command in [Some(COMMAND), Some(OLD), None] {
+            let hive = TestHive::new();
+            let root = hive.key();
+            let startup = Startup {
+                root: &root,
+                name: NAME,
+                exe: EXE.into(),
+            };
+            let run = root.create(RUN).unwrap();
+            if let Some(command) = command {
+                run.set_string(NAME, command).unwrap();
+            }
+            let approved = root.create(APPROVED).unwrap();
+            for state in [1, 3, 7] {
+                let mut disabled = DISABLED;
+                disabled[0] = state;
+                approved.set_bytes(NAME, Type::Bytes, &disabled).unwrap();
+                assert!(!startup.read().unwrap().enabled());
+                startup.update(true, false).unwrap();
+                startup.update(false, false).unwrap();
+                assert_eq!(&*approved.get_value(NAME).unwrap(), &disabled);
+                assert_eq!(optional(run.get_string(NAME)).unwrap().as_deref(), command);
+            }
+            startup.update(true, true).unwrap();
+            assert_eq!(run.get_string(NAME).unwrap(), COMMAND);
+            assert_eq!(&*approved.get_value(NAME).unwrap(), &ENABLED);
+            assert!(startup.read().unwrap().enabled());
+        }
     }
 }

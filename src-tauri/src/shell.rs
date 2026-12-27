@@ -13,6 +13,7 @@ use kinshoko_core::{
     ShortcutAction, UiScale,
 };
 use tauri::{AppHandle, Manager, WebviewWindowBuilder};
+#[cfg(not(windows))]
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_global_shortcut::{GlobalShortcutExt as _, Shortcut, ShortcutState};
 
@@ -29,6 +30,8 @@ use window_state::Placement;
 mod game_watch;
 #[cfg(windows)]
 mod windows_autostart;
+#[cfg(windows)]
+use windows_autostart::Startup;
 
 /// 主窗口的标签，与 `tauri.conf.json` 一致。
 pub const MAIN_WINDOW: &str = window_pages::MAIN.label;
@@ -59,7 +62,7 @@ impl Shell {
         let view = self.shortcuts.settings_view(&self.settings);
         #[cfg(windows)]
         if !skip_autostart() {
-            match windows_autostart::read(&self.autostart_name) {
+            match Startup::current_user(&self.autostart_name).and_then(|startup| startup.read()) {
                 Ok(registration) => {
                     return ShellSettingsView {
                         autostart: registration.enabled(),
@@ -165,20 +168,15 @@ fn update_autostart<R: tauri::Runtime>(
     if skip_autostart() {
         return Ok(());
     }
-    let launcher = app.autolaunch();
     #[cfg(windows)]
     {
-        let name = &app.package_info().name;
-        let registration = windows_autostart::read(name).map_err(CommandError::system)?;
-        registration.update(
-            on,
-            explicit,
-            |mode| windows_autostart::enable(name, mode),
-            || launcher.disable().map_err(CommandError::system),
-        )
+        Startup::current_user(&app.package_info().name)
+            .map_err(CommandError::system)?
+            .update(on, explicit)
     }
     #[cfg(not(windows))]
     {
+        let launcher = app.autolaunch();
         let _ = explicit;
         let current = launcher.is_enabled().map_err(CommandError::system)?;
         apply_autostart_change(current, on, || launcher.enable(), || launcher.disable())
