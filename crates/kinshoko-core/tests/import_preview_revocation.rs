@@ -456,7 +456,11 @@ fn dismissing_a_batch_blocks_prepared_decoded_and_streaming_items_immediately() 
             }],
         )
         .unwrap();
-    f.task = receipt(&mut f.device, &f.target.info().id, vec![f.same.clone(), other]);
+    f.task = receipt(
+        &mut f.device,
+        &f.target.info().id,
+        vec![f.same.clone(), other],
+    );
     let session = f.open();
     assert_eq!(session.items.len(), 2);
     let decoded = f.resolve(&session);
