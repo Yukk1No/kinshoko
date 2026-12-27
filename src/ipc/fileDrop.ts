@@ -30,6 +30,8 @@ export async function onFileDrop(
   if (owner.signal.aborted) return release;
   receiver?.abort();
   receiver = owner;
+  // 窗口监听随 signal 自动移除。已开始的文件读取、暂存和原生监听注册仍会返回。
+  let active = true;
   // 路径由原生端异步送回，期间可能又拖了一次：按请求 ID 记住每次松手时的文件夹。
   const pending = new Map<string, { destination?: SaveDestination; timer: number }>();
   const take = (request: string) => {
@@ -41,11 +43,12 @@ export async function onFileDrop(
     return batch;
   };
   owner.signal.addEventListener("abort", () => {
+    active = false;
     if (receiver === owner) receiver = undefined;
     for (const request of pending.keys()) take(request);
   });
   const deliver = (paths: string[], destination?: SaveDestination) => {
-    if (owner.signal.aborted) return;
+    if (!active) return;
     if (!paths.length || paths.some((path) => !path.trim())) {
       handler({ kind: "error", error: new Error("File drop returned empty paths") });
     } else handler({ kind: "drop", paths, ...(destination ? { destination } : {}) });
@@ -55,9 +58,9 @@ export async function onFileDrop(
     try {
       const paths: string[] = [];
       for (const file of dropped) {
-        if (owner.signal.aborted) return;
+        if (!active) return;
         const bytes = new Uint8Array(await file.arrayBuffer());
-        if (owner.signal.aborted) return;
+        if (!active) return;
         paths.push(
           await commands.desktop.stageDroppedImage(bytes, {
             headers: { "x-file-name": encodeURIComponent(file.name) },
@@ -66,7 +69,7 @@ export async function onFileDrop(
       }
       deliver(paths, target);
     } catch (error) {
-      if (!owner.signal.aborted) handler({ kind: "error", error });
+      if (active) handler({ kind: "error", error });
     }
   };
   const files = (event: DragEvent) => event.dataTransfer?.types.includes("Files") === true;
@@ -132,10 +135,10 @@ export async function onFileDrop(
       if ("error" in payload) handler({ kind: "error", error: payload.error });
       else deliver(payload.paths, batch.destination);
     });
-    if (owner.signal.aborted) stop();
-    else owner.signal.addEventListener("abort", () => stop());
+    if (active) owner.signal.addEventListener("abort", () => stop());
+    else stop();
   } catch (error) {
-    if (!owner.signal.aborted) handler({ kind: "error", error });
+    if (active) handler({ kind: "error", error });
     release();
   }
   return release;
