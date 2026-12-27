@@ -7,12 +7,15 @@ import { ToastProvider } from "../ui/Toast";
 import { useImportUndo } from "./useImportUndo";
 
 const dismiss = vi.fn();
-beforeEach(() => dismiss.mockReset());
+beforeEach(() => {
+  localStorage.clear();
+  dismiss.mockReset();
+});
 
 const undo = (reply: Parameters<typeof fakeBackend.typed>[0]) => {
   const backend = fakeBackend.typed(reply);
   const { result } = renderHook(() => useImportUndo(dismiss), { wrapper: ToastProvider });
-  act(() => result.current("L1", "T1"));
+  act(() => result.current.undo("L1", "T1"));
   return backend;
 };
 const result = (undoneCount: number, skippedCount = 0, privateSummary = false): ImportUndoResult => ({
@@ -37,6 +40,19 @@ it.each([
   expect(await screen.findByText(title)).toBeTruthy();
   expect(screen.getByText(kept)).toBeTruthy();
   expect(dismiss).not.toHaveBeenCalled();
+});
+
+it("轻提示和结果卡同时撤销同一批只提交一次，零张撤销也已用掉批次", async () => {
+  const reply = Promise.withResolvers<ImportUndoResult>();
+  const backend = fakeBackend.typed({ undo_import_batch: () => reply.promise });
+  const { result: hook } = renderHook(() => useImportUndo(dismiss), { wrapper: ToastProvider });
+  act(() => {
+    hook.current.undo("L1", "T1");
+    hook.current.undo("L1", "T1");
+  });
+  await act(async () => reply.resolve(result(0)));
+  act(() => hook.current.undo("L1", "T1"));
+  expect(backend.calls("undo_import_batch")).toHaveLength(1);
 });
 
 it("撤销失败写明原因，可以重试", async () => {

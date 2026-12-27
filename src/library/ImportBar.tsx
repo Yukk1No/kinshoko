@@ -55,6 +55,7 @@ export function ImportBar({
   filtered = false,
   folderAt,
   running,
+  receiptsBusy = running !== null,
   finished,
   completions,
   onStarted,
@@ -93,7 +94,7 @@ export function ImportBar({
   const [preparing, setPreparing] = useState(false);
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const optionsByTask = useRef(new Map<string, ImportOptions>());
-  const occupied = !!running || plan !== null;
+  const occupied = receiptsBusy || plan !== null;
   const busy = occupied || preparing;
   const allowNew = enabled && !inTrash && !occupied;
   if (hovering && (!allowNew || preparing)) setHovering(null);
@@ -198,7 +199,7 @@ export function ImportBar({
     }
   };
   const startPlan = async () => {
-    if (!plan || running || preparing || !destinationReady) return;
+    if (!plan || receiptsBusy || preparing || !destinationReady) return;
     setPreparing(true);
     await start(plan.paths, plan.eagle, plan.options, destination ?? undefined);
     if (latest.current) setPreparing(false);
@@ -330,7 +331,7 @@ export function ImportBar({
   const percent = percentOf(done, total);
   const sealed = report?.sealedDuplicates && finished;
 
-  const undoImport = useImportUndo(onDismissReport);
+  const { undo, unavailable } = useImportUndo(onDismissReport);
   const { receiptOpen, setReceipt, closeReceipt } = useImportNotices({
     finished,
     completions,
@@ -341,7 +342,7 @@ export function ImportBar({
     directTasks,
     // 图就落在眼前时不用再去看；加了查找条件或停在别的页时不一定看得到。
     inView: (target) => enabled && !filtered && inView(target),
-    undo: undoImport,
+    undo,
     recovery,
     dismissRecovery,
     reimport: (paths, library) => void reimport(paths, library),
@@ -415,6 +416,18 @@ export function ImportBar({
           optionsByTask={optionsByTask}
           libraryId={libraryId}
           onOpenTrash={onOpenTrash}
+          onUndo={
+            finished &&
+            !unavailable.has(finished.taskId) &&
+            !completions?.some((entry) => entry.taskId === finished.taskId && !entry.settled)
+              ? (ownerId) => {
+                  // 从菜单打开时原提示可能还在。收起它，保留卡片直到撤销全部成功。
+                  closeReceipt(finished.taskId);
+                  setReceipt(true);
+                  undo(ownerId, finished.taskId);
+                }
+              : undefined
+          }
           onDismissReport={() => {
             closeReceipt(finished?.taskId);
             onDismissReport();
@@ -452,7 +465,7 @@ export function ImportBar({
         plan={plan}
         setPlan={setPlan}
         preparing={preparing}
-        running={running}
+        receiptsBusy={receiptsBusy}
         destinationReady={destinationReady}
         startPlan={startPlan}
         picker={picker}

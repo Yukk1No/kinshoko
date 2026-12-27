@@ -1,13 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import type { Channel } from "@tauri-apps/api/core";
+import type { ImportUndoResult } from "../bindings/ImportUndoResult";
 import type { ImportTaskSnapshot } from "../bindings/ImportTaskSnapshot";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { fakeBackend } from "../test/backend";
 import { chooseOption } from "../test/select";
 import { useImportReceipts } from "./useImportReceipts";
-import { ImportMenu } from "./ImportMenu";
+import { createRef } from "react";
+import { ImportMenu, type ImportControl } from "./ImportMenu";
+import { dropFiles } from "../test/fileDrop";
 import { SaveDestinationProvider } from "./SaveDestination";
 
 beforeEach(() => localStorage.clear());
@@ -89,7 +92,35 @@ describe("导入结束走轻提示（#388）", () => {
     const region = await openReceipt();
     fireEvent.click(screen.getByRole("button", { name: "未导入 1 张" }));
     expect(region.textContent).toContain("missing.png");
+    // 未归类没有可撤销的文件夹批次。
+    expect(within(region).queryByRole("button", { name: "撤销" })).toBeNull();
     expect(screen.queryByText("导入完成", { selector: ".k-toast-title" })).toBeNull();
+  });
+
+  it("从查看进入结果卡，撤销用原图库和任务，部分保留后不能再次撤销", async () => {
+    const reply = Promise.withResolvers<ImportUndoResult>();
+    const task = { ...receipt, destination: { libraryId: "L2", folderId: "F" }, folderName: "人物" };
+    const backend = fakeBackend.typed({ import_tasks: [task], undo_import_batch: () => reply.promise });
+    const first = render(menu());
+    const card = within(await openReceipt());
+    const undo = () => card.queryByRole("button", { name: "撤销" });
+    fireEvent.click(card.getByRole("button", { name: "撤销" }));
+    expect(undo()?.matches(":enabled")).toBeFalsy();
+    await act(async () => reply.resolve({ undoneCount: 1, skippedCount: 1, privateSummary: false }));
+    await screen.findByText("1 张导入后有改动，没有撤销");
+    expect(undo()?.matches(":enabled")).toBeFalsy();
+    expect(card.getByText("导入完成")).toBeTruthy();
+    expect(backend.calls("undo_import_batch").map((call) => call.args)).toEqual([
+      { libraryId: "L2", taskId: "actual-task" },
+    ]);
+    expect(backend.calls("dismiss_import")).toHaveLength(0);
+
+    first.unmount();
+    render(menu());
+    fireEvent.click(await screen.findByRole("button", { name: "导入" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "导入任务" }));
+    const reopened = await screen.findByRole("region", { name: "导入结果" });
+    expect(within(reopened).queryByRole("button", { name: "撤销" })).toBeNull();
   });
 
   it("没有要处理的项时不带“查看”", async () => {
@@ -193,6 +224,53 @@ describe("导入结束走轻提示（#388）", () => {
     const region = await openReceipt();
     fireEvent.click(screen.getByRole("button", { name: "未导入 1 张" }));
     expect(region.textContent).toContain("missing.png");
+  });
+
+  it.each([false, true])("查看旧回执时，后台任务结束前各入口仍忙（收尾 %s）", async (finishing) => {
+    const background = { ...receipt, taskId: "background", report: finishing ? receipt.report : null, finishing };
+    let tasks = [receipt, background];
+    const backend = fakeBackend.typed({
+      import_tasks: () => tasks,
+      pick_files: [],
+      pick_folder: null,
+      discover_eagle_libraries: [],
+      stage_clipboard_import: "clipboard.png",
+      import_backups: [],
+      import_contains_eagle: false,
+    });
+    const control = createRef<ImportControl>();
+    render(<ImportMenu enabled control={control} />);
+    const card = within(await openReceipt());
+    expect(screen.queryByRole("region", { name: "导入进度" })).toBeNull();
+    expect(card.getByRole("button", { name: "重试失败的 1 项" })).toHaveProperty("disabled", true);
+    await act(async () => {
+      control.current!.files();
+      control.current!.folder();
+      control.current!.eagle();
+    });
+    await expect(control.current!.clipboard()).rejects.toMatchObject({ code: "message" });
+    await dropFiles()(["a.png"]);
+    expect(await screen.findByText("正在导入，结束后再拖进来")).toBeTruthy();
+    for (const command of [
+      "pick_files",
+      "pick_folder",
+      "discover_eagle_libraries",
+      "stage_clipboard_import",
+      "import_backups",
+    ] as const)
+      expect(backend.calls(command)).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "正在导入" }));
+    const items = await screen.findAllByRole("menuitem");
+    expect(
+      items.filter((item) => item.getAttribute("aria-disabled") !== "true").map((item) => item.textContent),
+    ).toEqual(["导入任务"]);
+    fireEvent.click(screen.getByRole("menuitem", { name: "导入任务" }));
+    tasks = [receipt];
+    await waitFor(() =>
+      expect(card.getByRole("button", { name: "重试失败的 1 项" })).toHaveProperty("disabled", false),
+    );
+    await act(async () => control.current!.files());
+    expect(backend.calls("pick_files")).toHaveLength(1);
   });
 
   describe("进度取事件和轮询里更靠前的", () => {

@@ -78,6 +78,8 @@ export default {
     done: "导入完成",
     /** 松手直接放进文件夹，只新增了图时的提示。 */
     landed_other: "已导入 {{count, number}} 张到 {{folder}}",
+    alreadyInLibrary: "这些图片已在图库中",
+    updated: "已更新图片信息",
     noneImported: "未导入图片",
     close: "关闭导入结果",
     private: "内容处理结果已保留",
@@ -100,7 +102,7 @@ export default {
     inTrash: "有图在回收站里，保持删除。",
     openTrash: "去回收站",
     retryLabel_other: "重试失败的 {{count, number}} 项",
-    retry: "重试失败",
+    retry: "重新导入",
     unsupported: "不支持的格式",
     readFailed: "读取失败：{{error}}",
   },

@@ -15,7 +15,7 @@ import type { ImportOutcome } from "../bindings/ImportOutcome";
 import type { ImportReport } from "../bindings/ImportReport";
 import type { EagleLibraryCandidate } from "../bindings/EagleLibraryCandidate";
 import { describeCommandError } from "../ipc/commandError";
-import type { FinishedImport, RunningImport } from "./ImportBar";
+import type { FinishedImport } from "./ImportBar";
 import { ChoiceGroup } from "../ui/ChoiceGroup";
 import { DialogShell } from "../ui/DialogShell";
 import { Disclosure } from "../ui/Disclosure";
@@ -105,8 +105,12 @@ export function summarizeImport(report: ImportReport): Summary {
 
 function importResultTitle(report: ImportReport, counts: Summary) {
   if (report.cancelled) return "cancelled";
-  if (!report.privateSummary && counts.imported + counts.newVersions === 0) return "noneImported";
-  return "done";
+  if (report.privateSummary || counts.imported + counts.newVersions > 0) return "done";
+  if (counts.rejected.length || counts.skippedDeleted.length || counts.trashDuplicate || report.trashDuplicates)
+    return "noneImported";
+  if (counts.refreshed > 0) return "updated";
+  if (counts.merged > 0) return "alreadyInLibrary";
+  return "noneImported";
 }
 
 /**
@@ -140,7 +144,8 @@ export function importNotice(
   const result = importResultTitle(report, counts);
   // 任务警告（如标签定义没存进图库）与封印项重复也要能回到回执里处理。
   const review =
-    (result === "noneImported" && counts.merged + counts.refreshed > 0) ||
+    result === "updated" ||
+    result === "alreadyInLibrary" ||
     counts.rejected.length > 0 ||
     counts.skippedDeleted.length > 0 ||
     counts.trashDuplicate ||
@@ -160,12 +165,18 @@ export function importNotice(
         ? {
             title: t("landed", { count: counts.imported, folder }),
             tone: "success",
-            action: show && { label: t("view"), onClick: show },
+            action: show && {
+              label: t("view"),
+              onClick: () => {
+                view();
+                show();
+              },
+            },
             undo,
           }
         : {
             title,
-            tone: result === "noneImported" ? "alert" : result === "done" ? "success" : "info",
+            tone: result === "noneImported" ? "alert" : result === "done" || result === "updated" ? "success" : "info",
             timeout: stays ? 0 : undefined,
             description: (
               <>
@@ -253,6 +264,7 @@ export function ImportResultCard({
   optionsByTask,
   libraryId,
   onOpenTrash,
+  onUndo,
   onDismissReport,
 }: {
   report: ImportReport;
@@ -265,11 +277,16 @@ export function ImportResultCard({
   optionsByTask: { current: Map<string, ImportOptions> };
   libraryId: string;
   onOpenTrash?: (libraryId: string) => void;
+  onUndo?: (libraryId: string) => void;
   onDismissReport: () => void;
 }) {
   const { t } = useTranslation("importing", { keyPrefix: "result" });
   const counts = summarizeImport(report);
   const result = importResultTitle(report, counts);
+  // 只有普通文件放进指定文件夹才会登记撤销批次。封印项沿用轻提示的粗略判断。
+  const target = finished?.destination;
+  const canUndo =
+    onUndo && target?.folderId && !report.fromEagle && (report.privateSummary || counts.imported + counts.merged > 0);
   const Icon = result === "cancelled" ? CircleSlash : result === "noneImported" ? CircleAlert : CircleCheck;
   return (
     <section className="k-task" aria-label={t("label")}>
@@ -345,24 +362,31 @@ export function ImportResultCard({
           )}
         </p>
       )}
-      {counts.failed.length > 0 && (
+      {(canUndo || counts.failed.length > 0) && (
         <div className="k-task-acts">
-          <button
-            type="button"
-            className="k-btn is-sm"
-            aria-label={t("retryLabel", { count: counts.failed.length })}
-            disabled={busy}
-            onClick={() =>
-              void begin(
-                counts.failed,
-                false,
-                finished ? optionsByTask.current.get(finished.taskId) : undefined,
-                finished?.destination,
-              )
-            }
-          >
-            <span className="k-label">{t("retry")}</span>
-          </button>
+          {canUndo && (
+            <button type="button" className="k-btn is-sm is-quiet" onClick={() => onUndo(target.libraryId)}>
+              <span className="k-label">{i18n.t("shell:toast.undo")}</span>
+            </button>
+          )}
+          {counts.failed.length > 0 && (
+            <button
+              type="button"
+              className="k-btn is-sm"
+              aria-label={t("retryLabel", { count: counts.failed.length })}
+              disabled={busy}
+              onClick={() =>
+                void begin(
+                  counts.failed,
+                  false,
+                  finished ? optionsByTask.current.get(finished.taskId) : undefined,
+                  finished?.destination,
+                )
+              }
+            >
+              <span className="k-label">{t("retry")}</span>
+            </button>
+          )}
         </div>
       )}
     </section>
@@ -374,7 +398,7 @@ export function ImportPlanDialog({
   plan: current,
   setPlan,
   preparing,
-  running,
+  receiptsBusy,
   destinationReady,
   startPlan,
   picker,
@@ -382,7 +406,7 @@ export function ImportPlanDialog({
   plan: ImportPlan | null;
   setPlan: Dispatch<SetStateAction<ImportPlan | null>>;
   preparing: boolean;
-  running: RunningImport | null;
+  receiptsBusy: boolean;
   destinationReady: boolean;
   startPlan: () => Promise<void>;
   picker?: ReactNode;
@@ -412,7 +436,7 @@ export function ImportPlanDialog({
             <button
               type="button"
               className="k-btn is-primary"
-              disabled={preparing || !!running || !destinationReady}
+              disabled={preparing || receiptsBusy || !destinationReady}
               onClick={() => void startPlan()}
             >
               <span className="k-label">{t("start")}</span>
@@ -449,7 +473,7 @@ export function ImportPlanDialog({
           </ObjectSummary>
           {picker}
           {plan.eagle && (
-            <fieldset className="k-fieldset" disabled={preparing || !!running}>
+            <fieldset className="k-fieldset" disabled={preparing || receiptsBusy}>
               <legend className="k-section-label">{t("deleted")}</legend>
               <ChoiceGroup
                 value={plan.options.eagleDeletedContent}

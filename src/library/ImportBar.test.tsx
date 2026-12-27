@@ -322,7 +322,7 @@ describe("导入对话框与右下角卡片（#98）", () => {
     expect(within(card).getByText("文件为空").closest("li")?.textContent).toBe("empty.jpg文件为空");
     fireEvent.click(rejected);
     expect(within(card).queryByText("读取失败：被占用")).toBeNull();
-    expect(within(card).getByRole("button", { name: "重试失败的 1 项" }).textContent).toBe("重试失败");
+    expect(within(card).getByRole("button", { name: "重试失败的 1 项" }).textContent).toBe("重新导入");
   });
 
   it.each(["C:\\参考\\selected.png", "C:\\参考\\selected-folder"])(
@@ -343,6 +343,35 @@ describe("导入对话框与右下角卡片（#98）", () => {
       expect(card.getByText(path).closest("li")?.textContent).toBe(`${path}读取失败：找不到了，可能已被移走或删除`);
     },
   );
+
+  it.each([
+    ["merged", "这些图片已在图库中"],
+    ["refreshed", "已更新图片信息"],
+  ] as const)("Eagle 只有 %s 时结果卡与提示一致，没有警告或撤销", async (kind, title) => {
+    backend();
+    const finished = {
+      taskId: "eagle",
+      destination: { libraryId: "L1", folderId: "F1" },
+      report: { ...report, fromEagle: true, items: [{ path: "a.png", outcome: { kind, imageId: "a" } }] },
+    };
+    render(
+      <ImportBar
+        enabled
+        libraryId="L1"
+        libraryName="参考"
+        running={null}
+        finished={finished}
+        onStarted={() => {}}
+        onDismissReport={() => {}}
+      />,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "完成" }));
+    expect(screen.getByText(title)).toBeTruthy();
+    const card = await openReceipt();
+    expect(within(card).getByText(title)).toBeTruthy();
+    expect(card.querySelector(".k-task-icon.is-error")).toBeNull();
+    expect(within(card).queryByRole("button", { name: "撤销" })).toBeNull();
+  });
 
   it("一张也没导入时提示未导入图片，仍可查看和重试失败项", async () => {
     backend();

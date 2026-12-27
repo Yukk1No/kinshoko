@@ -40,6 +40,8 @@ export type Props = {
   filtered?: boolean;
   /** 一行文件夹所在的图库与路径，拖动提示用。 */
   folderAt?: (destination: SaveDestination) => DropFolder | null;
+  /** 包括未选中的后台任务和正在收尾的任务。 */
+  receiptsBusy?: boolean;
   running: RunningImport | null;
   finished: FinishedImport | null;
   completions?: readonly ImportCompletion[];
