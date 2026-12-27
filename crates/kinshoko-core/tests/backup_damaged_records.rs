@@ -613,3 +613,67 @@ fn rewrite_snapshot(package: &Path, to: &Path, edit: &dyn Fn(&mut Value)) -> Val
     writer.finish().unwrap();
     before.expect("包里有快照清单")
 }
+
+#[test]
+fn damaged_restore_journals_do_not_block_other_batches_or_new_restores() {
+    use kinshoko_core::backup::{pending_restores, recover_restores, settle_restores};
+    use std::fs;
+
+    let fixture = two_days();
+    let source = BackupSource::open(&fixture.layout).unwrap();
+    let machine = tempfile::tempdir().unwrap();
+    let root = machine.path();
+    let groups = ReferenceGroups::open(&root.join("groups")).unwrap();
+    let dir = root.join("groups/restore-transactions");
+    let restore = |folder: &str| {
+        source
+            .restore(RestoreRequest::new(
+                &fixture.first,
+                &root.join(folder),
+                &groups,
+                at(2, 1),
+                &fresh_catalog(),
+            ))
+            .unwrap()
+    };
+    let first = restore("first");
+    let original = fs::read(dir.join(format!("{}.json", first.id))).unwrap();
+    let journal = |id: &str, version: u32| {
+        edit_json(&original, &|j| {
+            j["id"] = json!(id);
+            j["stage"] = json!(
+                root.join("first")
+                    .join(format!(".kinshoko-restore-{id}.incomplete"))
+            );
+            j["version"] = json!(version);
+        })
+    };
+    let future = "a".repeat(32);
+    let unknown = "b".repeat(32);
+    let damaged = [
+        (dir.join("truncated.json"), b"{".to_vec()),
+        (dir.join("renamed.json"), original.clone()),
+        (dir.join(format!("{future}.json")), journal(&future, 99)),
+        (dir.join(format!("{unknown}.json")), journal(&unknown, 1)),
+    ];
+    for (path, bytes) in &damaged {
+        fs::write(path, bytes).unwrap();
+    }
+    assert!(recover_restores(&groups).is_err());
+    let pending = pending_restores(&groups).unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].id, first.id);
+    let second = restore("second");
+    assert_eq!(pending_restores(&groups).unwrap().len(), 2);
+    settle_restores(&groups, &|id| {
+        first.libraries.iter().any(|l| l.library.id == id)
+    })
+    .unwrap();
+    let remaining = pending_restores(&groups).unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0].id, second.id);
+    for (path, bytes) in damaged {
+        assert_eq!(fs::read(path).unwrap(), bytes);
+    }
+    assert!(first.libraries.iter().all(|l| l.library.root.exists()));
+}

@@ -375,8 +375,10 @@ fn restoring_registers_the_available_library_and_reports_the_other() {
         },
     ];
 
+    let groups = ReferenceGroups::open(&device_dir.join("reference-groups")).unwrap();
+    let batch = write_pending(&device_dir, &locations);
     for _ in 0..2 {
-        let failed = register_restored(app.handle(), &locations);
+        let failed = register_restored(app.handle(), &groups, &batch);
         assert_eq!(failed.len(), 1);
         assert_eq!(failed[0].0, locations[1]);
         assert_eq!(registered(app.handle()).unwrap().len(), 1);
@@ -776,4 +778,95 @@ fn share_cleanup_refuses_foreign_files_in_the_private_stage() {
     assert!(result.is_err());
     assert!(!root.exists());
     assert_eq!(std::fs::read(other).unwrap(), b"keep");
+}
+
+fn write_pending(
+    device: &Path,
+    locations: &[kinshoko_core::RestoredLocation],
+) -> kinshoko_core::backup::PendingRestore {
+    let ledger = device.join("reference-groups/restore-transactions");
+    std::fs::create_dir_all(&ledger).unwrap();
+    let id = "a".repeat(32);
+    let parent = locations[0].root.parent().unwrap();
+    let entries: Vec<_> = locations
+        .iter()
+        .map(|l| json!({"id": l.id, "old_id": "source", "root": l.root}))
+        .collect();
+    std::fs::write(
+        ledger.join(format!("{id}.json")),
+        json!({
+            "version": 2, "id": id, "backupId": "backup",
+            "stage": parent.join(format!(".kinshoko-restore-{id}.incomplete")),
+            "libraries": entries,
+            "groups": []
+        })
+        .to_string(),
+    )
+    .unwrap();
+    kinshoko_core::backup::PendingRestore {
+        id,
+        libraries: locations.to_vec(),
+    }
+}
+
+#[test]
+fn unregister_cancels_even_a_restored_library_already_inspected_for_registration() {
+    use kinshoko_core::backup::pending_restores;
+    use std::fs;
+    use tauri::async_runtime::block_on;
+
+    let (dir, state) = state();
+    let device = state.device_dir().to_path_buf();
+    let groups = ReferenceGroups::open(&device.join("reference-groups")).unwrap();
+    let restored = Library::create(&dir.path().join("copy"), "copy").unwrap();
+    let info = restored.info().clone();
+    drop(restored);
+    let batch = write_pending(
+        &device,
+        &[kinshoko_core::RestoredLocation {
+            id: info.id.clone(),
+            root: info.root.clone(),
+        }],
+    );
+    let path = device
+        .join("reference-groups/restore-transactions")
+        .join(format!("{}.json", batch.id));
+    let build = |state| {
+        mock_builder()
+            .manage(state)
+            .manage(AppNotices::<MockRuntime>::new(vec![]))
+            .build(mock_context(noop_assets()))
+            .unwrap()
+    };
+    let app = build(state);
+    let handle = app.handle();
+    let mut stale = pending_restores(&groups).unwrap().remove(0);
+    let (inspected, failures) = DeviceLibraries::inspect_restored(&[], &stale.libraries);
+    assert!(failures.is_empty());
+
+    // 网络盘核对已经完成，提交前画师自行登记。日志拒写时先保留登记，允许重试。
+    block_on(register_library(handle.clone(), info.root.clone())).unwrap();
+    let blocker = path.with_extension("json.tmp");
+    fs::create_dir(&blocker).unwrap();
+    crate::backup::register_pending(handle, &groups).unwrap();
+    assert!(block_on(unregister_library(handle.clone(), info.id.clone())).is_err());
+    assert_eq!(registered(handle).unwrap()[0].id, info.id);
+    assert_eq!(pending_restores(&groups).unwrap(), [stale.clone()]);
+    fs::remove_dir(blocker).unwrap();
+    block_on(unregister_library(handle.clone(), info.id.clone())).unwrap();
+    assert!(pending_restores(&groups).unwrap().is_empty());
+    assert!(
+        commit_restored(handle, &groups, &mut stale, inspected)
+            .unwrap()
+            .is_none()
+    );
+    assert!(registered(handle).unwrap().is_empty());
+    drop(app);
+
+    let restarted = build(LibraryState::new(device, SafeMode::from(true)));
+    let handle = restarted.handle();
+    crate::backup::register_pending(handle, &groups).unwrap();
+    assert!(registered(handle).unwrap().is_empty());
+    block_on(register_library(handle.clone(), info.root)).unwrap();
+    assert_eq!(registered(handle).unwrap()[0].id, info.id);
 }

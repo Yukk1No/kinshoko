@@ -40,7 +40,9 @@ pub(super) fn restore_from(
         },
     } = request;
     let _gate = crate::backup::restore::lock();
-    crate::backup::restore::recover(groups)?;
+    crate::backup::restore::recover(groups, |path, error| {
+        crate::backup::restore::report(path, &error)
+    })?;
     let whole = source.manifest(snapshot_id)?;
     let mut manifest = whole.clone();
     if let Some(selection) = selection {

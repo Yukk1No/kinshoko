@@ -193,23 +193,27 @@ pub(super) async fn unregister_library<R: Runtime>(
     app: AppHandle<R>,
     library_id: String,
 ) -> Result<(), crate::command_error::CommandError> {
-    verbs::transition_commit(
-        app,
-        move |libraries| {
-            let closed = libraries
-                .current()
-                .is_some_and(|library| library.info().id == library_id);
-            libraries.unregister(&library_id)?;
-            Ok((library_id, closed))
-        },
-        |app, (library_id, closed)| {
-            release_library_handles(app, closed);
-            // 打标正在打这个库时中止那一批并等它放下句柄（#414）；发布闸门已放开。
-            crate::tagging::release(app, &library_id);
-            publish(app, AppNotice::RegistryChanged);
-            Ok(())
-        },
-    )
+    blocking::command(move || {
+        crate::backup::cancel_restored_registration(&app, &library_id)?;
+        app.state::<LibraryState>()
+            .session
+            .with_transition_commit(
+                move |libraries| {
+                    let closed = libraries
+                        .current()
+                        .is_some_and(|library| library.info().id == library_id);
+                    libraries.unregister(&library_id)?;
+                    Ok((library_id, closed))
+                },
+                |(library_id, closed)| {
+                    release_library_handles(&app, closed);
+                    crate::tagging::release(&app, &library_id);
+                    publish(&app, AppNotice::RegistryChanged);
+                    Ok::<_, CommandError>(())
+                },
+            )
+            .map_err(CommandError::from)
+    })
     .await
 }
 
