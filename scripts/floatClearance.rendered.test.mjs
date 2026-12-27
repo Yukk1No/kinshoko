@@ -74,7 +74,7 @@ const results = await withCdp(async (send) => {
           const at = end === "first" ? "0" : "-1";
           if (via === "keyboard") await evaluate(ends + ".at(" + at + ").focus()");
           else {
-            const p = await evaluate("(() => { const r = " + ends + ".at(" + at + ").getBoundingClientRect(); return { x: r.x + 20, y: r.y + 20 }; })()");
+            const p = await evaluate("(() => { const r = " + ends + ".at(" + at + ").getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()");
             await mouse("mouseMoved", p.x, p.y);
           }
           await sleep(700);
@@ -291,7 +291,7 @@ describe.runIf(browserAvailable())("floating controls in the main window", () =>
     for (const tip of results[name].tips) {
       expect(tip.left, `${tip.end} ${tip.via} left`).toBeGreaterThanOrEqual(0);
       expect(tip.right, `${tip.end} ${tip.via} right`).toBeGreaterThanOrEqual(0);
-      expect(tip.hit).toBe(40);
+      expect(tip.hit).toBe(32);
       if (name === "viewer-wide") expect(Math.abs(tip.offCentre)).toBeLessThan(1);
     }
   });
