@@ -46,6 +46,24 @@ describe("设置：备份", () => {
     await waitFor(() => expect(screen.queryByText(/backup.json/)).toBeNull());
   });
 
+  it("keeps unrelated status errors local to settings", async () => {
+    const problem: CommandError = { code: "system", detail: "offline" };
+    backend({
+      backup_status: () => {
+        throw problem;
+      },
+    });
+    render(
+      <>
+        <BackupReminder />
+        <BackupSettings />
+      </>,
+    );
+    await screen.findByText(errorText(problem), { selector: "p" });
+    expect(screen.queryByRole("button", { name: "新建" })).toBeNull();
+    expect(document.querySelector(".k-toast")).toBeNull();
+  });
+
   it("shows a receipt write failure without claiming success", async () => {
     const reason: CommandError = { code: "backupIo", detail: "backup.json" };
     backend({

@@ -407,7 +407,7 @@ export function BackupReminder() {
   const toast = useToast();
   const { t } = useTranslation("backup", { keyPrefix: "reminder" });
   const readNotice = useRef<string | null>(null);
-  useMirrorErrorReport(readError, (error) => {
+  useMirrorErrorReport(isErrorCode(readError, "backupIo") ? readError : null, (error) => {
     readNotice.current = toast.error(t("title", { reason: errorText(error) }), { queue: NOTICE_ORDER.backup });
   });
   useEffect(() => {
