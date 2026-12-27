@@ -166,7 +166,7 @@ describe("导入结束走轻提示（#388）", () => {
     serve([
       {
         ...receipt,
-        warnings: [{ code: "savedDefinitionsNotSaved", cause: { code: "system", detail: "磁盘已满" } }],
+        warnings: [{ code: "savedDefinitionsNotSaved", cause: { code: "message", message: "磁盘已满" } }],
         report: { ...receipt.report!, items: [{ path: "a.png", outcome: { kind: "imported", imageId: "a" } }] },
       },
     ]);

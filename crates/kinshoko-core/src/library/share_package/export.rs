@@ -205,7 +205,7 @@ impl Library {
         content.exported_at = now_ms();
         let bytes = serde_json::to_vec(&content).map_err(|e| damaged(e.to_string()))?;
         if bytes.len() as u64 > CONTENT_LIMIT {
-            return Err(damaged("内容清单超过单个分享包的上限"));
+            return Err(SharePackageError::ContentTooLarge);
         }
         // ZIP 本地头与中央目录另占少量字节；清单按未压缩大小计入（压缩只会更小），
         // 再按条目数留出上限的保守估计做预检。

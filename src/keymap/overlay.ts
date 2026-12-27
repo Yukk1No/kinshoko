@@ -11,3 +11,8 @@ export function overlayOpen(root: ParentNode = document): boolean {
 
 /** 给 `usePageKeymap` 的 `when`：没有浮层开着时才响应。按键时现查。 */
 export const noOverlayOpen = () => !overlayOpen();
+
+/** 菜单或对话框刚打开、焦点还没移走时，底下的控件要让出 Esc。包含控件的浮层不挡它。 */
+export function coveredByOverlay(control: Element): boolean {
+  return Array.from(control.ownerDocument.querySelectorAll(OVERLAY)).some((overlay) => !overlay.contains(control));
+}

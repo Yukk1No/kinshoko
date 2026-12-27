@@ -62,7 +62,7 @@ describe("选中的路径里有图库备份", () => {
         unregistered: {
           restoreId: "r1",
           libraries: [
-            { id: "new", name: "参考", root: "D:/恢复/参考", reason: { code: "system", detail: "磁盘已满" } },
+            { id: "new", name: "参考", root: "D:/恢复/参考", reason: { code: "message", message: "磁盘已满" } },
           ],
         },
       },
@@ -323,7 +323,7 @@ describe("选中的路径里有图库备份", () => {
     const card = await screen.findByRole("alert", { name: "这是图库备份" });
     fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
     await waitFor(() => expect(fake.calls("restore_backup_source")).toHaveLength(1));
-    expect(await screen.findByText(/无法恢复备份.*坏了/)).toBeTruthy();
+    expect(await screen.findByText(/无法恢复备份.*读写文件失败/)).toBeTruthy();
   });
 
   it("读取单日期期间关闭卡片后，晚回结果不再弹出存放位置也不报错", async () => {

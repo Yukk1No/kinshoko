@@ -79,7 +79,7 @@ pub struct DeletedEagleLink {
 pub(super) fn valid_name(name: &str) -> Result<String, Error> {
     let name = name.trim();
     if name.is_empty() {
-        return Err(Error::InvalidName);
+        return Err(Error::InvalidFolderName);
     }
     Ok(name.to_owned())
 }

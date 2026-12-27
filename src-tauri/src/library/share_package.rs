@@ -220,16 +220,6 @@ fn sanitize_file_name(name: &str) -> String {
     out
 }
 
-/// 新图库名字直接当文件夹名：单文件名，不带路径成分与 Windows 不能用的字符。
-fn valid_library_file_name(name: &str) -> bool {
-    !name.is_empty()
-        && name != "."
-        && name != ".."
-        && !name
-            .chars()
-            .any(|c| c.is_control() || WINDOWS_FORBIDDEN.contains(&c))
-}
-
 fn cancelled() -> CommandError {
     kinshoko_core::library::SharePackageError::Package(PackageError::Cancelled).into()
 }
@@ -434,12 +424,7 @@ pub(super) async fn import_share_package<R: Runtime>(
     operation_id: String,
 ) -> Result<kinshoko_core::RegisteredLibrary, CommandError> {
     let name = name.trim().to_owned();
-    if !valid_library_file_name(&name) {
-        return Err(CommandError::new(
-            ErrorKind::InvalidLibraryName,
-            format!("图库名字不能带路径或 Windows 文件名不能用的字符：{name}"),
-        ));
-    }
+    Library::validate_directory_name(&name)?;
     let cancel = begin_operation(&operation_id);
     let worker = app.clone();
     let operation_in_blocking = operation_id.clone();

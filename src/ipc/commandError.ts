@@ -2,7 +2,6 @@
 // 判断错误种类一律按 `code`，不比较文字。
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { i18n } from "../i18n/instance";
-import { fileErrorSummaries } from "../i18n/locales/zh-CN/errors/domain";
 import { formatBytes } from "../i18n/format";
 import type { CommandError } from "../bindings/CommandError";
 import type { UnavailableReason } from "../bindings/UnavailableReason";
@@ -33,7 +32,8 @@ function unavailableReasonText(reason: UnavailableReason): string {
 }
 /** 系统没能注册快捷键的原因。 */
 export function hotkeyFailureText(failure: HotkeyFailure): string {
-  return failure.kind === "refused" ? t("hotkey.refused", { detail: failure.detail }) : t(`hotkey.${failure.kind}`);
+  if (failure.kind === "refused") logDiagnostic(failure, failure.detail);
+  return t(`hotkey.${failure.kind}`);
 }
 
 const record = (value: unknown): value is Record<string, unknown> =>
@@ -164,6 +164,7 @@ const checks: Record<string, Record<string, Guard<unknown>>> = {
   backupOriginalUnreadable: detail,
   fileDamaged: detail,
   fileNoSpace: { missing: numeric },
+  fileSizeLimit: { limit: numeric },
   fileWriteFailed: detail,
   restoreGroupNeedsLibrary: { group: text, library: text },
   restoreLibraryNameTaken: { name: text },
@@ -308,6 +309,7 @@ function originalFailureReason(cause: CommandError): string {
     case "backupTargetWriteFailed":
       return cause.code;
     case "backupOriginalUnreadable":
+      logDiagnostic(cause);
       return "backupOriginalUnreadableSummary";
     case "backupOriginalChanged":
       return "backupOriginalChangedSummary";
@@ -340,11 +342,12 @@ function logFrontend(message: string): void {
 
 // 同一条失败可能重复渲染。只把代码与诊断交给后端脱敏，不传整份数据。
 const logged = new WeakSet<object>();
-function logDiagnostic(error: { code: string }): void {
+function logDiagnostic(error: { code: string } | HotkeyFailure, diagnostic?: string): void {
   if (logged.has(error)) return;
   logged.add(error);
-  const detail = "detail" in error && typeof error.detail === "string" ? error.detail : null;
-  logFrontend(detail ? `${error.code}: ${detail}` : error.code);
+  const code = "code" in error ? error.code : error.kind;
+  const detail = diagnostic ?? ("detail" in error && typeof error.detail === "string" ? error.detail : null);
+  logFrontend(detail ? `${code}: ${detail}` : code);
 }
 
 /** 按界面语言写出的说明。未知代码与底层诊断只显示通用说明。 */
@@ -357,38 +360,14 @@ function formatCommandError(error: CommandError): string {
   if (error.code === "libraryUnavailable" && libraryFormatIssue(error)) {
     return formatCommandError(error.reason);
   }
-  const summaries = fileErrorSummaries[i18n.language === "en" ? "en" : "zh-CN"];
+  if ("detail" in error) logDiagnostic(error);
   switch (error.code) {
     case "message":
       return error.message;
     case "system":
-      // 旧记录也用 system 保存中文原因。带英文诊断、路径或结构化数据的原文不显示。
-      if (
-        typeof error.detail === "string" &&
-        /^\p{Script=Han}[\p{Script=Han}\p{Terminal_Punctuation}\d ]*$/u.test(error.detail)
-      ) {
-        return error.detail;
-      }
-      logDiagnostic(error);
       return t("generic");
     case "sharePackageImportStopped":
-      return t("sharePackageImportStopped", { file: summaries.image, cause: formatCommandError(error.cause) });
-    case "manifestUnreadable":
-    case "manifestDamaged":
-    case "snapshotGroupUnreadable":
-    case "backupIo":
-    case "restoreJournalDamaged":
-    case "database":
-    case "imageDecode":
-    case "undecodable":
-      logDiagnostic(error);
-      return t(error.code, { detail: t("generic"), ...("name" in error ? { name: error.name } : {}) });
-    case "fileDamaged":
-      logDiagnostic(error);
-      return summaries.damaged;
-    case "fileWriteFailed":
-      logDiagnostic(error);
-      return summaries.writeFailed;
+      return t("sharePackageImportStopped", { cause: formatCommandError(error.cause) });
     case "organizeTimedOut":
       return t("organizeTimedOut", {
         libraries: error.libraries.map((name) => t("libraryName", { name })).join(t("librarySeparator")),
@@ -423,7 +402,13 @@ function formatCommandError(error: CommandError): string {
     case "fileNoSpace":
       return t("fileNoSpace", { missing: formatBytes(error.missing) });
     case "checkTableMismatch":
-      return error.sameContent ? summaries.countMismatch : summaries.contentMismatch;
+      logDiagnostic(
+        error,
+        `${error.table} snapshot=${error.snapshot} restored=${error.restored} sameContent=${error.sameContent}`,
+      );
+      return t(error.sameContent ? "checkTableRowCount" : "checkTableMismatch");
+    case "fileSizeLimit":
+      return t("fileSizeLimit", { limit: formatBytes(error.limit) });
     default: {
       const { code, ...params } = error as { code: string } & Params;
       if (code === "unknown" || !/^\w+$/.test(code) || !i18n.exists(`errors:${code}`)) {
@@ -432,10 +417,12 @@ function formatCommandError(error: CommandError): string {
       }
       // 由别的错误引起时（`cause`），先写出原因再拼进说明。
       const filled = Object.fromEntries(
-        Object.keys(Object.hasOwn(checks, code) ? checks[code] : {}).map((name) => {
-          const value = params[name];
-          return [name, typeof value === "object" ? formatCommandError(value) : value];
-        }),
+        Object.keys(Object.hasOwn(checks, code) ? checks[code] : {})
+          .filter((name) => name !== "detail")
+          .map((name) => {
+            const value = params[name];
+            return [name, typeof value === "object" ? formatCommandError(value) : value];
+          }),
       );
       return t(code, filled);
     }

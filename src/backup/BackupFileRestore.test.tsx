@@ -102,7 +102,8 @@ describe("从备份文件恢复", () => {
       names: {},
     });
     expect(await screen.findByText(`未命名 ${formatMoment(createdAt)}`)).toBeTruthy();
-    expect(screen.getByText("已恢复 1 个参考组")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "恢复参考组" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("已恢复 1 个参考组已核对一致");
   });
 
   it.each([
@@ -290,7 +291,7 @@ describe("从备份文件恢复", () => {
           id: "A2",
           name: "场景参考（恢复）",
           root: "D:/图库/场景参考（恢复）",
-          reason: { code: "system", detail: "磁盘已满" },
+          reason: { code: "message", message: "磁盘已满" },
         },
       ],
     } as const;
@@ -382,6 +383,7 @@ describe("从备份文件恢复", () => {
     expect(await screen.findByText("未恢复")).toBeTruthy();
     expect(screen.queryByRole("list", { name: "图库" })).toBeNull();
     expect(screen.queryByText(/已恢复.*个图库/)).toBeNull();
+    expect(screen.getByText("已恢复 1 个参考组")).toBeTruthy();
     const group = `未命名 ${formatMoment(createdAt)}`;
     expect(screen.getByText(group)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "重试设置" }));
@@ -425,7 +427,7 @@ describe("从备份文件恢复", () => {
       id: "A2",
       name: "场景参考（恢复）",
       root: "D:/图库/场景参考（恢复）",
-      reason: { code: "system" as const, detail: "磁盘已满" },
+      reason: { code: "message" as const, message: "磁盘已满" },
     };
     const fake = fakeBackend.typed({
       plan_restore_names: planNames(),
@@ -466,7 +468,7 @@ describe("从备份文件恢复", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "恢复" }));
     expect(await screen.findByText("已恢复")).toBeTruthy();
-    expect(screen.getByLabelText("恢复结果").textContent).toMatch(/图库名称未刷新：.*名称文件被占用/);
+    expect(screen.getByLabelText("恢复结果").textContent).toMatch(/图库名称未刷新：读写文件失败/);
   });
 
   it("本机改过偏好时默认不勾；勾上后替换前再确认，“保留本机”只恢复图库", async () => {
@@ -641,7 +643,7 @@ describe("离开设置里的恢复页", () => {
 it.each(["加入列表", "重试设置"])("两项都失败，先完成%s，另一项持续失败后仍能单独完成", async (first) => {
   const pending = {
     restoreId: "r1",
-    libraries: [{ ...report.libraries[0].library, reason: { code: "system" as const, detail: "磁盘已满" } }],
+    libraries: [{ ...report.libraries[0].library, reason: { code: "message" as const, message: "磁盘已满" } }],
   };
   let allowSettings = false;
   let allowJoin = false;

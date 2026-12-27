@@ -233,7 +233,7 @@ it("色卡从离屏缩略图取色，不靠面板上的图", async () => {
 it("没有选中：常用标签或最近收进读不到时说出来，不当成没有", async () => {
   backend(library, clean, {
     workspace_browse: () => wallPage(page),
-    workspace_top_tags: () => Promise.reject({ code: "system", detail: "磁盘读不了" }),
+    workspace_top_tags: () => Promise.reject({ code: "message", message: "磁盘读不了" }),
   });
   render(<App />);
   await waitFor(() => expect(tile("a")).toBeTruthy());

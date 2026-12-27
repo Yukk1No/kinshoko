@@ -262,7 +262,7 @@ describe("主窗口", () => {
     await screen.findAllByRole("img");
     fireEvent.click(screen.getByRole("button", { name: "设置" }));
     const dialog = await screen.findByRole("dialog", { name: "程序设置" });
-    expect((await within(dialog).findByRole("alert")).textContent).toContain("设置文件被占用");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("读写文件失败");
     expect(within(dialog).getByRole("button", { name: "重试" })).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "关闭设置" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "程序设置" })).toBeNull());

@@ -59,10 +59,19 @@ export function RestoreOutcome({
           <p className="k-title">{title}</p>
           {check && (
             <p className="k-list-desc">
-              {t(problems.length === 0 ? "checked" : "checkedWithProblems", {
-                originals: check.originals.checked,
-                count: problems.length,
-              })}
+              {t(
+                libraries.length === 0 && groups.length > 0
+                  ? problems.length
+                    ? "groupsWithProblems"
+                    : "groupsChecked"
+                  : problems.length
+                    ? "checkedWithProblems"
+                    : "checked",
+                {
+                  originals: check.originals.checked,
+                  count: problems.length,
+                },
+              )}
             </p>
           )}
         </div>

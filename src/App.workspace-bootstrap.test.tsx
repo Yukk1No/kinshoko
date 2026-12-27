@@ -20,7 +20,7 @@ it("保存为关闭安全模式且活动库断连时，仍显示可用提供方�
     { library: { id: "A", name: "可用甲库", root: "A" }, unavailable: null },
     {
       library: { id: "B", name: "断连乙库", root: "B" },
-      unavailable: { code: "system" as const, detail: "移动盘未连接" },
+      unavailable: { code: "message" as const, message: "移动盘未连接" },
     },
   ];
   fakeBackend.typed({

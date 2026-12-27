@@ -19,7 +19,9 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use kinshoko_core::error_projection::ErrorKind;
-use kinshoko_core::library::{ContentRating, ImageEdit, ImportOutcome, ImportSource, TagNamespace};
+use kinshoko_core::library::{
+    ContentRating, ImageEdit, ImportOutcome, ImportSource, TagNamespace, TagOrigin,
+};
 use kinshoko_core::portable_tags::InvalidTagDefinition;
 use kinshoko_core::reference_groups::{
     GroupError, MemberState, PackageDamage, ReferenceGroup, References, read_package, resolve,
@@ -200,6 +202,9 @@ fn importing_writes_the_snapshot_as_a_package_source_layer_and_reimport_does_not
         Some(ContentRating::Explicit)
     );
     let tags = other.library.image_tags(eye, "zh-CN").unwrap();
+    assert!(tags.tags.iter().flat_map(|t| &t.origins).any(|origin| {
+        matches!(origin, TagOrigin::Source { source, .. } if source.starts_with("groupPackage:"))
+    }));
     assert!(
         tags.tags
             .iter()

@@ -47,7 +47,9 @@ it("中文说明保留有用的参数和已翻译的原因", () => {
       root: "E:\\私人收藏",
       reason: { code: "system", detail: "拒绝访问" },
     }),
-  ).toBe("图库暂时无法连接：E:\\私人收藏。请确认移动盘已接上；图库换了位置的话，请重新打开新位置。原因：拒绝访问");
+  ).toBe(
+    "图库暂时无法连接：E:\\私人收藏。请确认移动盘已接上；图库换了位置的话，请重新打开新位置。原因：出了点问题，详情在运行日志里",
+  );
   expect(describeCommandError({ code: "organizeTimedOut", libraries: ["甲库", "乙库"] })).toBe(
     "「甲库」、「乙库」的导入迟迟没有完成，这次整理没有执行，请稍后再试",
   );
@@ -165,7 +167,7 @@ it("英文界面按代码取英文文案", async () => {
     }),
   ).toBe("One image couldn't be imported: The file is damaged. Get another copy and try again.");
   expect(describeCommandError({ code: "unknownImage" })).toBe("This reference image isn't in the library");
-  expect(describeCommandError({ code: "io", detail: "disk full" })).toBe("Couldn't read or write a file: disk full");
+  expect(describeCommandError({ code: "io", detail: "disk full" })).toBe("Couldn't read or write a file");
   expect(
     describeCommandError({ code: "autostartFailed", cause: { code: "system", detail: "Access is denied." } }),
   ).toBe("Couldn't change starting with Windows: Something went wrong. Details are in the run log.");
@@ -300,4 +302,52 @@ it("按码取出裸值和包装中的参数，库格式判断复用同一校验"
     libraryFormatIssue(commandFailure({ code: "libraryUnavailable", root: "L", reason: { code: "outdatedLibrary" } })),
   ).toBe("upgrade");
   expect(libraryFormatIssue(commandFailure({ code: "newerLibrary" }))).toBe("update");
+});
+
+it("区分空名称、无法用作文件夹的图库名称和目标盘的单文件上限", async () => {
+  expect(errorText({ code: "invalidLibraryName" })).toBe("图库名称不能为空");
+  expect(errorText({ code: "invalidFolderName" })).toBe("文件夹名称不能为空");
+  expect(errorText({ code: "invalidLibraryFileName" })).toContain("文件夹名");
+  expect(errorText({ code: "fileSizeLimit", limit: 2097152 })).toContain("2 MB");
+  expect(errorText({ code: "fileTooLargeForDrive" })).not.toContain("4 GB");
+  await i18n.changeLanguage("en");
+  expect(errorText({ code: "fileSizeLimit", limit: 2097152 })).toContain("2 MB");
+  expect(errorText({ code: "invalidLibraryFileName" })).toContain("folder name");
+});
+
+it.each(["zh-CN", "en"])("诊断信息不出现在 %s 的错误说明里", async (lang) => {
+  await i18n.changeLanguage(lang);
+  const detail = "SQLITE_BUSY private.zip";
+  for (const code of [
+    "io",
+    "registry",
+    "settingsBackupInvalid",
+    "manifestDamaged",
+    "groupIo",
+    "backupOriginalUnreadable",
+    "sharePackageDamaged",
+    "catalogData",
+    "downloadFailed",
+  ]) {
+    expect(errorText({ code: "autostartFailed", cause: { code, detail } })).not.toContain(detail);
+  }
+  expect(errorText({ code: "shortcutUnavailable", reason: { kind: "refused", detail } })).not.toContain(detail);
+});
+
+it("核对差异只把表名与行数写入诊断日志", async () => {
+  const fake = fakeBackend.typed({ log_frontend: null });
+  const issue = { code: "checkTableMismatch", table: "tag_fact", snapshot: 123, restored: 122, sameContent: true };
+  expect(errorText(issue)).toBe("核对后发现数量不同，但内容一致");
+  expect(errorText({ ...issue, sameContent: false })).toBe("核对后发现内容不一致");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(fake.calls("log_frontend").map((call) => call.args.message)).toEqual([
+    expect.stringMatching(/tag_fact.*123.*122.*true/),
+    expect.stringMatching(/tag_fact.*123.*122.*false/),
+  ]);
+});
+
+it("分享导出超过内容上限时不说文件损坏或磁盘空间不足", async () => {
+  expect(errorText({ code: "shareContentTooLarge" })).toBe("图库信息过多，无法导出为一个图库文件");
+  await i18n.changeLanguage("en");
+  expect(errorText({ code: "shareContentTooLarge" })).toContain("too much information");
 });

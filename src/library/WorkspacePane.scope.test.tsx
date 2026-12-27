@@ -97,7 +97,7 @@ it("读取时目录修订改变会自动重读，不留下要求用户操作的�
 it("未连接的图库名称变淡带警示点，同一行末尾就地重新连接，原因在悬停提示里（设计系统 v2）", async () => {
   const recheck = vi.fn();
   const missing = forest("offline");
-  missing.providers[0].registration.unavailable = { code: "system", detail: "图库暂时无法连接：移动盘没插" };
+  missing.providers[0].registration.unavailable = { code: "message", message: "图库暂时无法连接：移动盘没插" };
   missing.providers[0].sidebar = null;
   await loaded(render(<WorkspacePane {...props} scope={inA({ kind: "all" })} onRecheck={recheck} />), missing);
   const a = section("A");
@@ -195,7 +195,7 @@ it("导入期间列表过期只重读目录：资料库行与展开的文件夹�
 it("登记的图库或其可用性变了，旧目录在新结果到达前就隐藏（#121 只放宽内容变化）", async () => {
   const view = await loaded(render(<WorkspacePane {...props} scope={inA({ kind: "all" })} />));
   const offline = registrations.map((r) =>
-    r.library.id === "B" ? { ...r, unavailable: { code: "system" as const, detail: "移动盘没插" } } : r,
+    r.library.id === "B" ? { ...r, unavailable: { code: "message" as const, message: "移动盘没插" } } : r,
   );
   view.rerender(
     <WorkspacePane {...props} scope={inA({ kind: "all" })} status={{ revision: "r2", libraries: offline }} />,
