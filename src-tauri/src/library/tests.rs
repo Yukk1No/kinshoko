@@ -4,7 +4,7 @@
 //! 不启动 Tauri；资料库是临时目录里的真库。
 
 use kinshoko_core::library::{FactSource, ImportOutcome, SourceTag, TagNamespace, TagRef};
-use kinshoko_core::reference_groups::ReferenceGroups;
+use kinshoko_core::reference_groups::{ReferenceGroups, ReferenceSource};
 use kinshoko_core::search::Search;
 use serde_json::{Value, json};
 use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
@@ -352,12 +352,9 @@ fn creating_an_unopened_library_waits_for_the_transition() {
         .unwrap();
 }
 
-/// 恢复出的资料库全部登记或一个也不登记（#888）：第 2 个位置不可用时登记表不变，盘上也没有。
+/// 恢复出的资料库里有一个位置不可用：另一个照样登记，不可用的连同原因交回；再登记一次不重复。
 #[test]
-fn restoring_registers_none_when_the_second_library_is_unavailable() {
-    use crate::app_notice::AppNotices;
-    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
-
+fn restoring_registers_the_available_library_and_reports_the_other() {
     let (dir, state) = state();
     let device_dir = state.device_dir().to_path_buf();
     let restored = Library::create(&dir.path().join("restored"), "restored").unwrap();
@@ -367,26 +364,27 @@ fn restoring_registers_none_when_the_second_library_is_unavailable() {
         .manage(AppNotices::<MockRuntime>::new(vec![]))
         .build(mock_context(noop_assets()))
         .unwrap();
-
-    let location = |id: &str, root: PathBuf| kinshoko_core::RestoredLocation {
-        id: id.to_owned(),
-        root,
-    };
-    let roots = [
-        location(&restored.id, restored.root.clone()),
-        location("missing", dir.path().join("missing")),
+    let locations = [
+        kinshoko_core::RestoredLocation {
+            id: restored.id.clone(),
+            root: restored.root.clone(),
+        },
+        kinshoko_core::RestoredLocation {
+            id: "missing".to_owned(),
+            root: dir.path().join("missing"),
+        },
     ];
-    assert!(register_restored(app.handle(), &roots).is_err());
-    assert!(registered(app.handle()).unwrap().is_empty());
-    assert!(
-        DeviceRegistry::open(&device_dir)
-            .unwrap()
-            .libraries()
-            .is_empty()
-    );
 
-    register_restored(app.handle(), &roots[..1]).unwrap();
-    assert_eq!(registered(app.handle()).unwrap().len(), 1);
+    for _ in 0..2 {
+        let failed = register_restored(app.handle(), &locations);
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].0, locations[1]);
+        assert_eq!(registered(app.handle()).unwrap().len(), 1);
+    }
+    assert_eq!(
+        DeviceRegistry::open(&device_dir).unwrap().libraries()[0].id,
+        restored.id
+    );
 }
 
 /// 恢复好但没登记的图库在下次启动时补登记，备份已经不在也可以；补上后待办清空。
@@ -424,7 +422,7 @@ fn a_restored_library_left_unregistered_is_registered_at_the_next_start() {
         .unwrap()
         .inspect()
         .unwrap();
-    let report = BackupSource::Folder(target)
+    let batch = BackupSource::Folder(target)
         .restore(RestoreRequest::new(
             &saved.snapshot_id,
             &dir.path().join("restored"),
@@ -435,16 +433,27 @@ fn a_restored_library_left_unregistered_is_registered_at_the_next_start() {
         .unwrap();
     std::fs::remove_dir_all(&backup).unwrap();
 
+    let state_dir = state.device_dir().to_path_buf();
     let app = mock_builder()
         .manage(state)
         .manage(AppNotices::<MockRuntime>::new(vec![]))
         .build(mock_context(noop_assets()))
         .unwrap();
-    crate::backup::register_pending(app.handle(), &groups);
+    // 登记表写不进去：报告里列出没登记的，待办留着。
+    let blocker = state_dir.join("device.json.tmp");
+    std::fs::create_dir_all(&blocker).unwrap();
+    let (_, failed) = crate::backup::register_pending(app.handle(), &groups).unwrap();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].restore_id, batch.id);
+    assert_eq!(failed[0].libraries[0].id, batch.libraries[0].library.id);
+    assert_eq!(pending_restores(&groups).unwrap().len(), 1);
 
+    std::fs::remove_dir(&blocker).unwrap();
+    let (_, failed) = crate::backup::register_pending(app.handle(), &groups).unwrap();
+    assert!(failed.is_empty());
     let registered = registered(app.handle()).unwrap();
     assert_eq!(registered.len(), 1);
-    assert_eq!(registered[0].id, report.libraries[0].library.id);
+    assert_eq!(registered[0].id, batch.libraries[0].library.id);
     assert!(pending_restores(&groups).unwrap().is_empty());
 }
 
@@ -580,4 +589,102 @@ fn a_view_lens_is_joined_with_the_saved_safe_mode() {
     for view in [false, true] {
         assert!(effective_safe_mode(bare.handle(), view).on);
     }
+}
+
+#[test]
+fn prepared_image_actions_recheck_generation_rating_and_registration() {
+    use kinshoko_core::library::ContentRating;
+    for change in ["generation", "rating", "unregister"] {
+        let f = command_fixture(true, &[10]);
+        let writer = f.writer();
+        f.app.state::<LibraryState>().configure_library(&writer);
+        let app = f.handle();
+        let id = f.library_id.clone();
+        let other = f._dir.path().join("B");
+        let (prepared, receipt) = std::sync::mpsc::channel();
+        let result = run(commit_image(
+            f.handle(),
+            f.library_id.clone(),
+            f.image_id.clone(),
+            move |library, image| {
+                let path = library.reveal_original(image)?;
+                let session = workspace_session(&app);
+                match change {
+                    "generation" => session
+                        .visibility()
+                        .try_commit_safe_mode(|_| {}, |_| Ok::<_, ()>(()))
+                        .unwrap(),
+                    "rating" => {
+                        writer.set_safe_mode(false);
+                        writer
+                            .edit(
+                                &[image.to_owned()],
+                                &[ImageEdit::SetRating {
+                                    rating: ContentRating::Explicit,
+                                }],
+                            )
+                            .unwrap();
+                    }
+                    _ => {
+                        session
+                            .with_libraries(|device| device.create(&other, "B"))
+                            .unwrap();
+                        assert!(with_references(&app, |refs| refs.image(&id, image)).is_ok());
+                        session
+                            .with_libraries(|device| device.unregister(&id))
+                            .unwrap();
+                        assert!(with_references(&app, |refs| refs.image(&id, image)).is_err());
+                    }
+                }
+                prepared.send(()).unwrap();
+                Ok(path)
+            },
+            |_, path| Ok(path),
+        ));
+        receipt.try_recv().unwrap();
+        let expected = if change == "generation" {
+            ErrorKind::LensChanged
+        } else {
+            ErrorKind::UnknownImage
+        };
+        assert_eq!(result.unwrap_err().kind(), &expected, "{change}");
+    }
+}
+
+#[test]
+fn switching_writers_keeps_copy_and_crop_bound_to_the_registered_source() {
+    use kinshoko_core::desktop::{Placement, Region, SavedPin};
+    let f = command_fixture(false, &[10]);
+    let app = f.handle();
+    let id = f.library_id.clone();
+    let other = f._dir.path().join("B");
+    let crop = Region {
+        x: 1,
+        y: 0,
+        width: 2,
+        height: 3,
+    };
+    let pin = run(commit_image(
+        f.handle(),
+        f.library_id.clone(),
+        f.image_id.clone(),
+        move |library, image| {
+            let pixels = library.clipboard_pixels(image)?;
+            let source = with_references(&app, |refs| refs.image(&id, image)).unwrap();
+            let pin = SavedPin::reference("pin", &id, &source, Some(crop), Placement::default())?;
+            workspace_session(&app)
+                .with_libraries(|device| device.create(&other, "B"))
+                .unwrap();
+            Ok((pixels, pin))
+        },
+        |_, (pixels, pin)| {
+            assert_eq!(pixels.get_pixel(0, 0)[0], 10);
+            Ok(pin)
+        },
+    ))
+    .unwrap();
+    assert_eq!(pin.crop, Some(crop));
+    assert!(
+        matches!(pin.content, kinshoko_core::desktop::PinContent::Reference { library_id, image_id, .. } if library_id == f.library_id && image_id == f.image_id)
+    );
 }

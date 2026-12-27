@@ -25,7 +25,9 @@ import { SettingsSubpage } from "../ui/SettingsList";
 import { WarnIcon } from "../ui/WarnIcon";
 import { stampText } from "../settings/SnapshotRestore";
 import { rememberViewerBackground } from "../viewer/background";
-import { DoneView, ReplacePreview, type Done, type SettingsOutcome } from "./BackupFileResult";
+import { ReplacePreview, type Done } from "./BackupFileResult";
+import { RestoreOutcome, type SettingsOutcome } from "./RestoreOutcome";
+import { useAddToList } from "./addToList";
 import { OpenRestoredCopy } from "./OpenRestoredCopy";
 import { RestoreProgress } from "./RestoreProgress";
 import { isErrorCode } from "../ipc/commandError";
@@ -62,7 +64,8 @@ export function BackupFileRestore({
     flushSync(props.onClose);
     document.querySelector<HTMLElement>('[data-subpage-entry="backupFile"]')?.focus();
   };
-  const [askCopies, setAskCopies] = useState(copies.libraries.length + copies.groups.length > 0);
+  const existing = [...copies.libraries, ...copies.waiting.flatMap((r) => r.libraries), ...copies.groups];
+  const [askCopies, setAskCopies] = useState(existing.length > 0);
   // `name` 是画师改的名字，空字符串表示用默认名。
   const [libraries, setLibraries] = useState(() =>
     Object.fromEntries(snapshot.libraries.map((l) => [l.id, { on: true, name: "", editing: false }])),
@@ -205,12 +208,41 @@ export function BackupFileRestore({
     }
   };
 
+  const waiting = done?.report?.unregistered ?? null;
+  const joining = useAddToList(waiting, (unregistered) =>
+    setDone((d) => d && { ...d, report: d.report && { ...d.report, unregistered } }),
+  );
+  const settingsFailed = done?.settings?.ok === false;
+  const next = waiting
+    ? { label: t(joining.busy ? "adding" : "addToList"), run: () => void joining.run() }
+    : settingsFailed
+      ? { label: t("retrySettings"), run: () => void retrySettings() }
+      : null;
   const footer = done ? (
     <>
       <span className="k-grow" />
-      {/* “恢复”按钮恢复时被禁用、完成后被换掉，焦点交给下一步；key 让它新挂载而不是复用“取消”的节点。 */}
-      <button key="done" type="button" className="k-btn is-primary" disabled={busy} onClick={onClose} autoFocus>
-        <span className="k-label">{t("done")}</span>
+      {/* 还差一步时，那一步是主按钮；图库没加入列表的可以留到以后，侧栏里一直有它。
+          “恢复”按钮恢复时被禁用、完成后被换掉，焦点交给下一步；key 让每一步的按钮新挂载，焦点跟着走。 */}
+      {next && (
+        <button key="close" type="button" className="k-btn" disabled={busy || joining.busy} onClick={onClose}>
+          <span className="k-label">{t(waiting ? "later" : "done")}</span>
+        </button>
+      )}
+      {/* 两步都没做完时各有各的按钮：图库一直加不进列表，也不挡住重试设置（ADR 0021）。 */}
+      {waiting && settingsFailed && (
+        <button type="button" className="k-btn" disabled={busy || joining.busy} onClick={() => void retrySettings()}>
+          <span className="k-label">{t("retrySettings")}</span>
+        </button>
+      )}
+      <button
+        key={waiting ? (settingsFailed ? "add" : "add-only") : next ? "settings" : "done"}
+        type="button"
+        className="k-btn is-primary"
+        disabled={busy || joining.busy}
+        onClick={next?.run ?? onClose}
+        autoFocus
+      >
+        <span className="k-label">{next?.label ?? t("done")}</span>
       </button>
     </>
   ) : askCopies ? (
@@ -219,7 +251,7 @@ export function BackupFileRestore({
       <button type="button" className="k-btn" onClick={onClose}>
         <span className="k-label">{t("cancel")}</span>
       </button>
-      <OpenRestoredCopy libraries={copies.libraries} onClose={onClose} onError={setError} />
+      <OpenRestoredCopy copies={copies} onClose={onClose} onError={setError} />
       <button
         type="button"
         className="k-btn is-primary"
@@ -249,11 +281,9 @@ export function BackupFileRestore({
   const body = (
     <>
       {done ? (
-        <DoneView done={done} busy={busy} onRetrySettings={() => void retrySettings()} />
+        <RestoreOutcome report={done.report} settings={done.settings} reason={joining.reason} again={joining.again} />
       ) : askCopies ? (
-        <p className="backup-file-copies">
-          {t("copies", { names: [...copies.libraries, ...copies.groups].map((c) => c.name).join(t("separator")) })}
-        </p>
+        <p className="backup-file-copies">{t("copies", { names: existing.map((c) => c.name).join(t("separator")) })}</p>
       ) : (
         <>
           {content && (

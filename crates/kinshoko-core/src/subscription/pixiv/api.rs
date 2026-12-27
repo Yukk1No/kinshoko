@@ -140,8 +140,13 @@ impl PixivSource {
     }
 
     /// 应用内浏览（#461 第 5 步）：在 pixiv 上关注或取消关注一位画师。只由画师亲手点出（#409）。
-    pub fn set_follow(&mut self, user_id: &str, on: bool) -> Result<(), SourceError> {
-        let write = browse::follow_write(user_id, on)?;
+    pub fn set_follow(
+        &mut self,
+        user_id: &str,
+        on: bool,
+        private: bool,
+    ) -> Result<(), SourceError> {
+        let write = browse::follow_write(user_id, on, private)?;
         self.post(write.path, &write.form).map(|_| ())
     }
 

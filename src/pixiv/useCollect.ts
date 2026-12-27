@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { CollectSelection } from "../bindings/CollectSelection";
@@ -10,6 +10,7 @@ import type { MirrorSnapshot } from "../ipc/backendMirror";
 import { subscriptionCollect } from "../ipc/pixivBrowse";
 import { useBackendMirrors, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { destinationAvailable, useSaveDestination } from "../library/SaveDestination";
+import { BookmarkMemory } from "../subscriptions/bookmarkMemory";
 import { useOptionalToast } from "../ui/Toast";
 import {
   batchHas,
@@ -102,8 +103,11 @@ function project(keys: readonly string[], snapshots: readonly MirrorSnapshot<Led
  */
 export function useCollect(feedback: Feedback | null = null, status: SubscriptionStatus | null = null, safe = false) {
   const session = collectSession(status, safe);
-  const active = useRef(session);
-  active.current = session;
+  const shared = useContext(BookmarkMemory)?.writeSession;
+  const scope = useMemo(() => ({ session, shared }), [session, shared]);
+  const active = useRef(scope);
+  active.current = scope;
+  const current = useCallback(() => active.current === scope && (scope.shared?.current() ?? true), [scope]);
   const { t } = useTranslation("subscriptions");
   const save = useSaveDestination();
   /** 各面墙交进来的页（键 → 交了几次）：同一页在两面墙上只读一份。 */
@@ -113,13 +117,13 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
   const ledger = useMemo(() => project(keys, snapshots), [keys, snapshots]);
   const { collected, lookup } = ledger;
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-  const [intent, setAsking] = useState<SaveIntent | null>(null);
-  const asking = intent?.session === session ? intent : null;
+  const [intent, setAsking] = useState<(SaveIntent & { scope: typeof scope }) | null>(null);
+  const asking = intent?.scope === scope ? intent : null;
   const pending = useRef(asking);
   pending.current = asking;
   useEffect(() => {
-    setAsking((pending) => (pending?.session === session ? pending : null));
-  }, [session]);
+    setAsking((pending) => (pending?.scope === scope ? pending : null));
+  }, [scope]);
   /** 一次批量处理正在做：做完之前不再开始第二次，免得两条队列同时写 pixiv。 */
   const [batching, setBatching] = useState(false);
   const batchingRef = useRef(false);
@@ -207,7 +211,7 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
   const execute = useCallback(
     async (step: SaveStep, target: SaveDestination | null, options: CollectOptions): Promise<SaveResult | null> => {
       const { work, collect } = step;
-      if (!session || active.current !== session || writing.current.has(work.id)) return null;
+      if (!session || !current() || writing.current.has(work.id)) return null;
       const fb = feedbackRef.current;
       const bookmark = step.bookmark && fb && !fb.bookmarked(work) ? step.bookmark : null;
       if (!bookmark && !collect) return null;
@@ -230,7 +234,7 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
           } else result.bookmark = { kind: "failed", reason: t("browse.batchWriteBusy") };
         }
         if (!collect) return result;
-        if (!target || active.current !== session) {
+        if (!target || !current()) {
           const saved = result.bookmark;
           const first = saved?.kind === "done" ? t("browse.bookmarkedState") : (saved?.message ?? saved?.reason);
           const reason = [first, t("browse.collectNotStarted")].filter(Boolean).join(t("browse.partJoin"));
@@ -239,7 +243,7 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
         }
         const again = !!(options.again || options.choose);
         try {
-          const report = await subscriptionCollect(work, target, selection(work, options, again));
+          const report = await subscriptionCollect(work, target, selection(work, options, again), shared?.ownerUserId);
           if (report.skipped) result.collect = { kind: "failed", reason: t("browse.animationSkipped") };
           else if (report.failed) {
             result.collect = { kind: "failed", reason: t("browse.collectPartly", { count: report.failed }) };
@@ -257,7 +261,7 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
         if (mounted.current) mark(work.id, false);
       }
     },
-    [mark, refresh, session, t],
+    [mark, refresh, session, t, current, shared],
   );
 
   const run = useCallback(
@@ -279,17 +283,17 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
           action: {
             label: t(bookmarkError ? "browse.retryBookmark" : "browse.retryCollect"),
             onClick: () => {
-              if (!mounted.current || active.current !== session) return;
+              if (!mounted.current || !current()) return;
               const retry = { ...step, bookmark: bookmarkError ? step.bookmark : null, collect: !!collectError };
               // 保留原来的页范围，不强制再收。旧版账本不知道缺哪几页，不能改用 missing。
-              const scope = { pages: options.pages, missing: options.missing };
-              setAsking({ steps: [retry], batch: null, session, options: scope });
+              const retryOptions = { pages: options.pages, missing: options.missing };
+              setAsking({ steps: [retry], batch: null, session, scope, options: retryOptions });
             },
           },
         });
       } else toastRef.current?.error(reasons);
     },
-    [execute, session, t],
+    [execute, session, t, current, scope],
   );
 
   /**
@@ -334,11 +338,11 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
         batchingRef.current = false;
         if (mounted.current) setBatching(false);
       }
-      const summary = batchText(t, outcome, problems);
+      const summary = batchText(t, outcome, problems, current());
       if (summary.failed) toastRef.current?.error(summary.title, { description: summary.description });
       else toastRef.current?.show({ title: summary.title, tone: outcome.done ? "success" : "info" });
     },
-    [execute, t],
+    [execute, t, current],
   );
 
   const remembered = save.memory.pixivDestination;
@@ -351,9 +355,9 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
       const step = steps[0];
       if (!step.collect && !step.bookmark) return;
       if (!step.bookmark && !options.choose && usable && remembered) void run(step, remembered, options);
-      else setAsking({ steps, options, batch: null, session });
+      else setAsking({ steps, options, batch: null, session, scope });
     },
-    [run, remembered, session, usable],
+    [run, remembered, session, usable, scope],
   );
 
   const collectMany = useCallback(
@@ -362,19 +366,19 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
       const steps = saveSteps(works, mode, options, collectedRef.current, feedbackRef.current);
       const local = steps.some((s) => s.collect);
       if (steps.some((s) => s.bookmark) || (local && (options.choose || !usable))) {
-        setAsking({ steps, options, batch: mode, session });
+        setAsking({ steps, options, batch: mode, session, scope });
       } else void runBatch(steps, remembered, mode);
     },
-    [runBatch, remembered, session, usable],
+    [runBatch, remembered, session, usable, scope],
   );
 
   /** 取消和确认都立即作废这次请求，不能等到下一次渲染才挡住迟到的回调。 */
   const dismiss = useCallback(() => {
-    if (!mounted.current || !asking || asking !== pending.current || asking.session !== active.current) return false;
+    if (!mounted.current || !asking || asking !== pending.current || !current()) return false;
     pending.current = null;
     setAsking(null);
     return true;
-  }, [asking]);
+  }, [asking, current]);
 
   /** 位置记忆只决定本地去向。每次在 pixiv 新增收藏都要确认，确认前不做任何写入。 */
   const confirm = useCallback(
@@ -420,6 +424,7 @@ function batchText(
   t: TFunction<"subscriptions">,
   outcome: BatchOutcome,
   problems: readonly (WriteFailure | Interrupted)[],
+  current: boolean,
 ): BatchSummary {
   const favorite = outcome.mode === "favorite";
   const parts: string[] = [];
@@ -429,9 +434,9 @@ function batchText(
   if (!outcome.failed.length) return { title: parts.join(t("browse.partJoin")), failed: false };
 
   const interrupted = problems.some((problem) => problem.kind === "interrupted");
-  // 中断也可能是中途开启了安全模式，不能把这时已隐藏的标题带进全局提示。
+  // 最后一件发出后也可能切换安全模式。跨代只报数量和原因，不列作品标题。
   const titles = outcome.failed
-    .filter((work) => !interrupted || !work.explicit)
+    .filter((work) => current && (!interrupted || !work.explicit))
     .map((work) => t("browse.quoted", { title: work.title }))
     .join(t("browse.listJoin"));
   const reason = [...new Set(problems.map((problem) => problem.reason))].join(t("browse.listJoin"));

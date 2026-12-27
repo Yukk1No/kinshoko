@@ -39,6 +39,7 @@ const importing: Translation<typeof zh> = {
     restore: "Restore…",
     busy: "Restoring and checking…",
     dismiss: "Don't restore",
+    waiting: "Library restored, not in the list yet",
     restored: "Restored as a new library: {{libraries}}. Open it from the library menu",
   },
   relocation: {

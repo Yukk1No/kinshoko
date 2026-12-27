@@ -399,7 +399,89 @@ impl RoundTripCheck {
     }
 }
 
-/// 一次恢复的结果。
+/// 内容已恢复、还没登记到本设备的一个资料库，与没登记上的原因。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UnregisteredLibrary {
+    pub id: String,
+    /// 恢复出的文件夹名。
+    pub name: String,
+    #[ts(type = "string")]
+    pub root: std::path::PathBuf,
+    #[ts(as = "ErrorKind")]
+    pub reason: Failure,
+}
+
+/// 一次恢复里还没登记的资料库。重试核对批次和图库身份，不用再读备份（ADR 0021）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UnregisteredRestore {
+    pub restore_id: String,
+    pub libraries: Vec<UnregisteredLibrary>,
+}
+
+/// 把一轮补登记的结果并进 `current`。补登记可能在断开的网络盘上等很久，期间别的恢复会往 `current` 里
+/// 添新的批次：只换掉这一轮试过的（`tried`），别的批次不动。`left` 里日志（`pending`）已经不等登记的不要。
+pub fn merge_unregistered(
+    current: &mut Vec<UnregisteredRestore>,
+    tried: &[super::super::PendingRestore],
+    mut left: Vec<UnregisteredRestore>,
+    pending: &[super::super::PendingRestore],
+) {
+    let attempted =
+        |restore: &UnregisteredRestore| tried.iter().any(|batch| batch.id == restore.restore_id);
+    current.retain(|restore| !attempted(restore));
+    left.retain(attempted);
+    left.retain_mut(|restore| {
+        let waiting = pending.iter().find(|batch| batch.id == restore.restore_id);
+        restore.libraries.retain(|library| {
+            waiting.is_some_and(|batch| batch.libraries.iter().any(|l| l.id == library.id))
+        });
+        !restore.libraries.is_empty()
+    });
+    current.extend(left);
+}
+
+/// 从等登记的名单里去掉已经登记的（画师也可能从“打开图库”自己登记），返回名单变没变。
+pub fn drop_registered(
+    current: &mut Vec<UnregisteredRestore>,
+    registered: &dyn Fn(&str) -> bool,
+) -> bool {
+    let count = |all: &[UnregisteredRestore]| all.iter().map(|r| r.libraries.len()).sum::<usize>();
+    let before = count(current);
+    current.retain_mut(|restore| {
+        restore.libraries.retain(|library| !registered(&library.id));
+        !restore.libraries.is_empty()
+    });
+    count(current) != before
+}
+
+/// 内容已恢复并核对的一批，还没登记到本设备。不能直接交给界面：调用方登记后用 [`Self::report`]
+/// 交代哪些没登记上，才得到 [`RestoreReport`]。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoredBatch {
+    pub id: String,
+    pub snapshot_id: String,
+    pub libraries: Vec<RestoredLibrary>,
+    pub groups: Vec<RestoredGroup>,
+    pub check: RoundTripCheck,
+}
+
+impl RestoredBatch {
+    pub fn report(self, unregistered: Option<UnregisteredRestore>) -> RestoreReport {
+        RestoreReport {
+            snapshot_id: self.snapshot_id,
+            libraries: self.libraries,
+            groups: self.groups,
+            check: self.check,
+            unregistered,
+        }
+    }
+}
+
+/// 一次恢复的结果。有这份结果时内容都已在盘上；没登记上的资料库另列，不算恢复失败。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -408,6 +490,8 @@ pub struct RestoreReport {
     pub libraries: Vec<RestoredLibrary>,
     pub groups: Vec<RestoredGroup>,
     pub check: RoundTripCheck,
+    /// 全部登记好时为 `null`。
+    pub unregistered: Option<UnregisteredRestore>,
 }
 
 /// 选中的资料库读不到：本设备没登记，或资料库本身打不开。

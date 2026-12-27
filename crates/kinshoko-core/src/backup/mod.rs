@@ -12,7 +12,9 @@
 mod plan;
 mod restore;
 mod retention;
-pub use restore::{PendingRestore, pending_restores, recover_restores, settle_restores};
+pub use restore::{
+    PendingRestore, forget_restore, pending_restores, recover_restores, settle_restores,
+};
 mod scope;
 mod stamp;
 mod target;
@@ -28,8 +30,9 @@ pub use target::{
     BackupSource, BackupSources, BackupTarget, CheckPart, GroupLibraries, NameRequest,
     OpenedPackage, PackageExport, PackageExportReport, PackagePreview, PackageProgress,
     PlannedName, RestoreControl, RestoreProblem, RestoreReport, RestoreRequest, RestoreSelection,
-    RestoredCopies, RestoredGroup, RestoredLibrary, RoundTripCheck, SkippedLibrary, SnapshotList,
-    SnapshotSummary, UnreadableSnapshot, ZippedBackupFolder, export_backup_package,
-    is_whole_backup, is_zipped_backup_folder, plan_restore_names, restored_copies, target_of,
+    RestoredBatch, RestoredCopies, RestoredGroup, RestoredLibrary, RoundTripCheck, SkippedLibrary,
+    SnapshotList, SnapshotSummary, UnreadableSnapshot, UnregisteredLibrary, UnregisteredRestore,
+    ZippedBackupFolder, drop_registered, export_backup_package, is_whole_backup,
+    is_zipped_backup_folder, merge_unregistered, plan_restore_names, restored_copies, target_of,
 };
 pub(crate) use target::{RoundTripProblem, SourceProblem, StoreProblem, layout_containing};

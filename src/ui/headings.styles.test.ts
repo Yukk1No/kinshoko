@@ -22,9 +22,13 @@ const RETIRED = [
   "k-tag-alias-title",
   "subs-group-head",
 ];
-// 字号与字重跟标题或分组名一样、但不是标题或分组名的规则，写明理由。
+// 字号与字重跟标题或分组名一样、需要单独设置的规则，写明理由。
 const ALLOWED: Record<string, string> = {
   ".k-pill": "胶囊自带底色和圆角，是控件不是分组名",
+  ".pw-artist-hero-avatar": "卷首名片缺少头像时，用画师首字填充头像位",
+  ".subs-artist-initial": "订阅搜索结果用画师首字代替头像",
+  ".k-scrollbar-bubble": "拖动滚动条时显示当前位置，文字在气泡内单行居中",
+  ".insp-file-name, .insp-headline": "详情无作者时的文件名和多选标题与作者名同档，长名称可在任意位置换行",
   ".insp-sec h4, .insp-h": "检查器分区标题沿用 h4 的 24 px 行高，并进来会改检查器的行距，单独处理",
 };
 

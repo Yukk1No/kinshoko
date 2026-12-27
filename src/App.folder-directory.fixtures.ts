@@ -1,4 +1,5 @@
 // 详情面板文件夹目录（#519）的 App 测试共用的数据与操作步骤。
+import { empty } from "./settings/Backup.fixtures";
 import { expect } from "vitest";
 import { fireEvent, waitFor } from "@testing-library/react";
 import type { FolderNode } from "./bindings/FolderNode";
@@ -49,6 +50,7 @@ export function backend({
     safe_mode: false,
     registered_libraries: libraries,
     workspace_status: status,
+    backup_status: empty,
     workspace_directories: {
       status,
       registrationOrder: [],

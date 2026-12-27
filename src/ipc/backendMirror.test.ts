@@ -105,6 +105,124 @@ describe("createBackendMirror", () => {
     expect(mirror.snapshot("lens").value).toBe("new");
   });
 
+  it("同键重挂后旧事件和旧读取都不能交付，乱序返回的退订函数各自释放", async () => {
+    const firstRead = Promise.withResolvers<string>();
+    const read = vi.fn(async () => "new").mockReturnValueOnce(firstRead.promise);
+    const first = Promise.withResolvers<() => void>();
+    const second = Promise.withResolvers<() => void>();
+    const stopA = vi.fn();
+    const stopB = vi.fn();
+    const events: {
+      push: (value: string) => void;
+      invalidate: (key?: string) => void;
+      keys: () => readonly string[];
+    }[] = [];
+    const mirror = createBackendMirror<string, string>({
+      read,
+      listen(invalidate, accept, keys) {
+        events.push({ push: (value) => accept("lens", value), invalidate, keys });
+        return events.length === 1 ? first.promise : second.promise;
+      },
+    });
+    mirror.subscribe("lens", () => {})();
+    const unsubscribe = mirror.subscribe("lens", () => {});
+    second.resolve(stopB);
+    await flush();
+    expect(mirror.snapshot("lens").value).toBe("new");
+
+    events[0].push("old");
+    events[0].invalidate("lens");
+    events[0].invalidate();
+    expect(events[0].keys()).toEqual([]);
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(mirror.snapshot("lens").value).toBe("new");
+
+    firstRead.resolve("old");
+    first.resolve(stopA);
+    await flush();
+    expect(mirror.snapshot("lens").value).toBe("new");
+    expect(stopA).toHaveBeenCalledTimes(1);
+    expect(stopB).not.toHaveBeenCalled();
+    events[1].push("current");
+    expect(mirror.snapshot("lens").value).toBe("current");
+    unsubscribe();
+    expect(stopB).toHaveBeenCalledTimes(1);
+  });
+
+  it("全部失效的通知中重挂同键，新订阅只做首读", () => {
+    const read = vi.fn(async () => "value");
+    let invalidateAll!: () => void;
+    const mirror = createBackendMirror<string, string>({
+      read,
+      listen(invalidate) {
+        invalidateAll = invalidate;
+        return () => {};
+      },
+    });
+    let unsubscribe: (() => void) | undefined;
+    unsubscribe = mirror.subscribe("lens", () => {
+      if (!unsubscribe) return;
+      unsubscribe();
+      unsubscribe = mirror.subscribe("lens", () => {});
+    });
+    invalidateAll();
+    expect(read).toHaveBeenCalledTimes(3);
+    unsubscribe();
+  });
+
+  it("同步释放主题订阅时重入，旧监听立即失效且不释放新监听", () => {
+    let unsubscribe!: () => void;
+    let pushOld: (() => void) | undefined;
+    const stopA = vi.fn();
+    const stopB = vi.fn();
+    const release = vi.fn().mockImplementationOnce(() => {
+      unsubscribe = mirror.subscribe("lens", () => {});
+      pushOld!();
+    });
+    const mirror = createBackendMirror<string, string>({
+      read: async () => "value",
+      topics: ["workspace"],
+      topicBus: { subscribe: () => release },
+      listen(_invalidate, accept) {
+        if (pushOld) return stopB;
+        pushOld = () => accept("lens", "old");
+        return stopA;
+      },
+    });
+    mirror.subscribe("lens", () => {})();
+    expect(stopA).toHaveBeenCalledTimes(1);
+    expect(stopB).not.toHaveBeenCalled();
+    expect(mirror.snapshot("lens").value).toBeNull();
+    unsubscribe();
+    expect(stopB).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(2);
+  });
+
+  it("同键同一回调的两份订阅各自通知、各自退订，最后一份离开才释放", () => {
+    const read = vi.fn(async () => "value");
+    const stop = vi.fn();
+    const listen = vi.fn(() => stop);
+    const listener = vi.fn();
+    const mirror = createBackendMirror({ read, listen });
+    const a = mirror.subscribe("lens", listener);
+    const b = mirror.subscribe("lens", listener);
+    expect(read).toHaveBeenCalledTimes(1);
+    listener.mockClear();
+    mirror.accept("lens", "both");
+    expect(listener).toHaveBeenCalledTimes(2);
+    a();
+    a();
+    expect(stop).not.toHaveBeenCalled();
+    mirror.accept("lens", "one");
+    expect(listener).toHaveBeenCalledTimes(3);
+    b();
+    b();
+    expect(stop).toHaveBeenCalledTimes(1);
+    mirror.subscribe("lens", listener)();
+    expect(listen).toHaveBeenCalledTimes(2);
+    expect(stop).toHaveBeenCalledTimes(2);
+  });
+
   it("异步 listen 还没 resolve 时最后一个订阅者退订，resolve 后立刻退订不泄漏", async () => {
     let resolveListen!: (stop: () => void) => void;
     const stop = vi.fn();

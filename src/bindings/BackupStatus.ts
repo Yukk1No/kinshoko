@@ -3,6 +3,7 @@ import type { BackupPlanView } from "./BackupPlanView";
 import type { BackupProgress } from "./BackupProgress";
 import type { BackupReport } from "./BackupReport";
 import type { PackageProgress } from "./PackageProgress";
+import type { UnregisteredRestore } from "./UnregisteredRestore";
 
 /**
  * 应用壳推给界面的备份状态。
@@ -23,4 +24,8 @@ packageExport: PackageProgress | null,
 /**
  * 正在恢复时原图写了多少。
  */
-restoring: PackageProgress | null, };
+restoring: PackageProgress | null, 
+/**
+ * 内容已恢复、还没登记到本设备的资料库。
+ */
+unregistered: Array<UnregisteredRestore>, };

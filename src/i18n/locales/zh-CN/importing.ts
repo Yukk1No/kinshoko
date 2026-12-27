@@ -37,6 +37,7 @@ export default {
     restore: "恢复…",
     busy: "正在恢复并核对…",
     dismiss: "不恢复",
+    waiting: "图库已恢复，还没加入列表",
     restored: "已恢复为新图库：{{libraries}}，可从图库菜单打开",
   },
   relocation: {

@@ -7,6 +7,7 @@ import type { OldImages } from "../bindings/OldImages";
 import type { RankingPeriod } from "../bindings/RankingPeriod";
 import type { Subscription } from "../bindings/Subscription";
 import { errorText } from "../ipc";
+import { isErrorCode } from "../ipc/commandError";
 import { subscriptionMoveOld, subscriptionUndoMove } from "../ipc/subscriptions";
 import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { useSaveDestination } from "../library/SaveDestination";
@@ -46,7 +47,7 @@ const findArtist = (list: readonly Subscription[] | null, userId: string) =>
  * `moves` 也原样交出去：画师目录在登录失效时按它们读收图概况（`useArtistDirectoryControl`），这里不读。
  */
 export function useSubscriptions(safe = false, received: unknown = null) {
-  const { t, toast, pendingKeys: pending, write, noLibrary, undoToast } = usePendingKeyAction();
+  const { t, toast, pendingKeys: pending, run, fail, write, noLibrary, undoToast } = usePendingKeyAction();
   const { memory } = useSaveDestination();
   const libraries = useLibraryOptions();
   const { value: list, error } = useLocalSubscriptions();
@@ -108,11 +109,17 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       const library = libraryFor(kind);
       if (!library) {
         noLibrary(openLibraryCreate);
-        return false;
+        return null;
       }
-      return write(key, async () => void (await addLocalSubscriptions([make(library)])), "browse.subscribeFailed");
+      try {
+        const added = await run(key, () => addLocalSubscriptions([make(library)]));
+        return added?.[0] ?? null;
+      } catch (error) {
+        fail(error, "browse.subscribeFailed");
+        return null;
+      }
     },
-    [libraryFor, write, openLibraryCreate, noLibrary],
+    [libraryFor, run, fail, openLibraryCreate, noLibrary],
   );
 
   /** 按原来的资料库和收取范围重新订阅（撤销退订）：只收之后的新作，不把退订期间的旧作补回来。已经重新订阅了的跳过。 */
@@ -137,7 +144,12 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       write(
         sub.id,
         async () => {
-          await removeLocalSubscription(sub);
+          try {
+            await removeLocalSubscription(sub);
+          } catch (error) {
+            if (isErrorCode(error, "subscriptionUnknown")) invalidateLocalSubscriptions();
+            throw error;
+          }
         },
         "browse.unsubscribeFailed",
       ),
@@ -275,7 +287,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
   const subscribeArtist = useCallback(
     async (who: Artist) => {
       if (findArtist(latest.current, who.userId)) return true;
-      const done = await subscribe(pixivArtistKey(who.userId), (libraryId) => ({
+      const added = await subscribe(pixivArtistKey(who.userId), (libraryId) => ({
         target: { kind: "pixivArtist", userId: who.userId },
         name: who.name,
         libraryId,
@@ -283,13 +295,9 @@ export function useSubscriptions(safe = false, received: unknown = null) {
         includeManga: false,
         backlog: { kind: "newOnly" },
       }));
-      if (done)
-        undoToast(t("browse.subscribedArtist", { name: who.name }), () => {
-          // 撤销晚些才点，名单可能已经变了：按最新一份找。
-          const sub = findArtist(latest.current, who.userId);
-          if (sub) void drop(sub);
-        });
-      return done;
+      // 撤销只针对这次新增的记录，原图库和收取范围由后端一起校验。
+      if (added) undoToast(t("browse.subscribedArtist", { name: who.name }), () => void drop(added));
+      return added !== null;
     },
     [subscribe, drop, undoToast, t],
   );
@@ -300,7 +308,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       const sub = ranking(period);
       if (!on) return sub ? unsubscribe(sub) : true;
       if (sub) return true;
-      return subscribe(`ranking:${period}`, (libraryId) => ({
+      const added = await subscribe(`ranking:${period}`, (libraryId) => ({
         target: { kind: "pixivRanking", period, top: RANKING_TOP, explicit: false },
         name: rankingName(t, period, false, RANKING_TOP),
         libraryId,
@@ -308,6 +316,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
         includeManga: false,
         backlog: { kind: "all" },
       }));
+      return added !== null;
     },
     [ranking, unsubscribe, subscribe, t],
   );
@@ -318,7 +327,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       const sub = bookmarks();
       if (!on) return sub ? unsubscribe(sub) : true;
       if (sub) return true;
-      return subscribe("bookmarks", (libraryId) => ({
+      const added = await subscribe("bookmarks", (libraryId) => ({
         target: { kind: "pixivBookmarks" },
         name: "",
         libraryId,
@@ -327,6 +336,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
         backlog: { kind: "newOnly" },
         privateBacklog: { kind: "newOnly" },
       }));
+      return added !== null;
     },
     [bookmarks, unsubscribe, subscribe],
   );

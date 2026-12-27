@@ -100,7 +100,7 @@ export function TrashControls({
             {offline > 0 && <span className="k-label">{t("offline", { count: offline })}</span>}
             <button
               type="button"
-              className="k-btn is-quiet"
+              className="k-btn is-quiet is-danger"
               disabled={!targets.length}
               onClick={() => setEmptying(targets)}
             >

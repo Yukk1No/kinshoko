@@ -60,6 +60,7 @@ fn migration_list() -> Vec<M<'static>> {
         // 已进库的 pixiv 标签：去掉热度标记，重判纯汉字原文的语言，与内置翻译表精确对齐。
         M::up_with_hook("", super::subscription_import::upgrade_existing),
         M::up_with_hook("", add_smart_folder_scope),
+        M::up_with_hook("", super::smart_folders::repair_merged_tags),
     ]
 }
 
@@ -98,9 +99,9 @@ fn add_smart_folder_scope(tx: &rusqlite::Transaction) -> rusqlite_migration::Hoo
     Ok(())
 }
 
-// The baseline covers the first 31 migrations. Tables whose columns changed
+// The baseline covers the first 32 migrations. Tables whose columns changed
 // are created in their final shape. The other objects use the original SQL.
-const BASELINE_VERSION: i64 = 31;
+const BASELINE_VERSION: i64 = 32;
 const BASELINE: &str = concat!(
     "CREATE TABLE library (
     id             TEXT PRIMARY KEY,

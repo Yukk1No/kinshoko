@@ -34,7 +34,7 @@ it("没有图库时也显示拖放桥返回的错误", async () => {
   await screen.findByRole("button", { name: "新建图库" });
   const request = sendDrop().mock.calls[0][1];
   await act(() => emit("kinshoko-file-drop", { request, error: { code: "imageDecode", detail: "bad image" } }));
-  expect(await screen.findByText(/图片解码失败：bad image/)).toBeTruthy();
+  expect(await screen.findByText(/无法打开这张图片/)).toBeTruthy();
   expect(sent("open_package")).toEqual([]);
 });
 

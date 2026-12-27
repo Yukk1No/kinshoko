@@ -89,6 +89,8 @@ pub struct BackupStatus {
     pub package_export: Option<super::PackageProgress>,
     /// 正在恢复时原图写了多少。
     pub restoring: Option<super::PackageProgress>,
+    /// 内容已恢复、还没登记到本设备的资料库。
+    pub unregistered: Vec<super::UnregisteredRestore>,
 }
 
 /// 执行前给画师看的范围与容量。

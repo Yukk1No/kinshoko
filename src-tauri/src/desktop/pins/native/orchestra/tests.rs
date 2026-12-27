@@ -38,6 +38,13 @@ struct FakeRender {
     open: Vec<RCall>,
 }
 
+impl crate::desktop::pins::native::render::LoadReceipts for FakeRender {
+    fn forget_source(&mut self, _: PinId) {}
+    fn accept_load(&mut self, _: PinId) -> bool {
+        true
+    }
+}
+
 impl RenderPort for FakeRender {
     fn attach(&mut self, pin: PinId, _: [wgpu::SurfaceTargetUnsafe; 2]) {
         self.calls.push(RCall::Attach(pin));
