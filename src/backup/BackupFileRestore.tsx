@@ -21,6 +21,7 @@ import {
 } from "../ipc";
 import { CheckAction, CheckItem, CheckList } from "../ui/Checkbox";
 import { AlertDialog, DialogShell } from "../ui/DialogShell";
+import { nameEditKey } from "../ui/NameInput";
 import { RetryNotice } from "../ui/RetryNotice";
 import { SettingsSubpage } from "../ui/SettingsList";
 import { WarnIcon } from "../ui/WarnIcon";
@@ -70,7 +71,9 @@ export function BackupFileRestore({
   const [askCopies, setAskCopies] = useState(existing.length > 0);
   // `name` 是画师改的名字，空字符串表示用默认名。
   const [libraries, setLibraries] = useState(() =>
-    Object.fromEntries(snapshot.libraries.map((l) => [l.id, { on: true, name: "", editing: false }])),
+    Object.fromEntries(
+      snapshot.libraries.map((l) => [l.id, { on: true, name: "", beforeEdit: null as string | null }]),
+    ),
   );
   const [groups, setGroups] = useState(() => Object.fromEntries(snapshot.groups.map((g) => [g.id, true])));
   const [settings, setSettings] = useState(preview.settings && view.settingsDefault);
@@ -114,7 +117,7 @@ export function BackupFileRestore({
     names?: Map<string, PlannedName>;
     error?: string;
   } | null>(null);
-  const editingName = useEffectEvent(() => Object.values(libraries).some((l) => l.editing));
+  const editingName = useEffectEvent(() => Object.values(libraries).some((l) => l.beforeEdit !== null));
   const planSeq = useRef(0);
   useEffect(() => {
     if (done) return;
@@ -354,7 +357,7 @@ export function BackupFileRestore({
                     below={
                       state.on && (
                         <>
-                          {state.editing ? (
+                          {state.beforeEdit !== null ? (
                             <input
                               className="k-input"
                               aria-label={t("rename", { name: l.name })}
@@ -363,7 +366,15 @@ export function BackupFileRestore({
                               value={state.name}
                               autoFocus
                               onChange={(e) => setLibrary(l.id, { name: e.currentTarget.value })}
-                              onBlur={() => setLibrary(l.id, { editing: false })}
+                              onBlur={() => setLibrary(l.id, { beforeEdit: null })}
+                              onKeyDown={(e) => {
+                                const action = nameEditKey(e);
+                                if (!action) return;
+                                const row = e.currentTarget.parentElement;
+                                const name = action === "cancel" ? state.beforeEdit! : state.name;
+                                flushSync(() => setLibrary(l.id, { beforeEdit: null, name }));
+                                row?.querySelector("button")?.focus();
+                              }}
                             />
                           ) : (
                             <>
@@ -375,7 +386,10 @@ export function BackupFileRestore({
                                 tip={t("renameShort")}
                                 label={t("rename", { name: l.name })}
                                 onClick={() =>
-                                  setLibrary(l.id, { editing: true, name: state.name || (planned(l.id)?.name ?? "") })
+                                  setLibrary(l.id, {
+                                    beforeEdit: state.name,
+                                    name: state.name || (planned(l.id)?.name ?? ""),
+                                  })
                                 }
                               />
                             </>

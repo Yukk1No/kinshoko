@@ -110,13 +110,14 @@ export function useWallHandle({
           const failing = new Set(failedIds);
           const shown = new Set(pagesOf(store.now().cards).map((card) => card.id));
           const returning = removed.filter((card) => failing.has(card.id) && !shown.has(card.id));
-          removed = removed.filter((card) => !returning.includes(card));
           if (!returning.length) return;
-          onPutBack.current?.(returning.map((card) => card.id));
+          const returningIds = returning.map((card) => card.id);
+          const restored = new Set(returningIds);
+          removed = removed.filter((card) => !restored.has(card.id));
+          onPutBack.current?.(returningIds);
           pager.invalidate();
           coreRef.current?.prepareReflow();
           const now = store.now().cards;
-          const restored = new Set(returning.map((card) => card.id));
           const currentCards = new Map(now.map((card) => [card.set?.key ?? card.id, card]));
           const replacements = new Map<string, BrowserCard>();
           const back: BrowserCard[] = [];

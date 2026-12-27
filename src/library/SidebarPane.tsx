@@ -245,6 +245,17 @@ export function SidebarPane({
   latest.current = moveTo;
   const host = useRef<FolderDragHost>({ move: (id, to) => latest.current(id, to) }).current;
   const { nav, host: smartHost, moveKey } = useSmartRows(smart, forest, folded, toggleFold);
+  const focusAfterRename = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (renaming !== null) return;
+    const id = focusAfterRename.current;
+    focusAfterRename.current = null;
+    if (id && document.activeElement === document.body) {
+      [...(nav.current?.querySelectorAll<HTMLButtonElement>("button[data-folder-id]") ?? [])]
+        .find((button) => button.dataset.folderId === id)
+        ?.focus({ preventScroll: true });
+    }
+  }, [renaming, nav]);
   useLayoutEffect(() => {
     if (!newRow || !parents.has(newRow.id)) return;
     const closed = [...ancestors(parents, newRow.id)].filter((id) => folded.has(id));
@@ -367,6 +378,12 @@ export function SidebarPane({
                 label={node.smart ? t("smartFolders.name") : t("folders.name")}
                 initial={node.name}
                 onDone={(name) => {
+                  // 键盘结束时输入框仍有焦点。失焦提交则让焦点跟随用户。
+                  if (
+                    document.activeElement instanceof HTMLInputElement &&
+                    nav.current?.contains(document.activeElement)
+                  )
+                    focusAfterRename.current = node.id;
                   setRenaming(null);
                   if (node.smart) smart.rename(node, name);
                   else if (name && name !== node.name) void run(renameFolder(libraryId, node.id, name));

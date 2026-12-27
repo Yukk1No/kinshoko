@@ -18,6 +18,8 @@ import { withoutPages, pagesOf } from "./imageSets";
 export type WallReadFailure = { action: "reload" | "loadMore"; reason: string; count: number };
 
 const KNOWN_MARGIN = 100;
+// workspace/browse/page.rs 的单页上限。仅重新浏览时的串行追读用大页。
+const CATCH_UP_PAGE = 1000;
 const MAX_RELOAD = PAGE * 4;
 
 export function useWallPages({
@@ -128,9 +130,9 @@ export function useWallPages({
       const shown = store.now().cards;
       const held = new Map<string, string>();
       for (const card of shown) if (card.placeholder) held.set(card.id, card.placeholder);
-      const knownFrom = (start: number) =>
+      const knownFrom = (start: number, limit: number) =>
         shown
-          .slice(start, start + PAGE + KNOWN_MARGIN)
+          .slice(start, start + limit + KNOWN_MARGIN)
           .filter((card) => card.placeholder)
           .map((card) => card.id);
       try {
@@ -145,13 +147,17 @@ export function useWallPages({
           let complete = true;
           try {
             do {
+              // 临时定位或受遮挡的首次浏览先按普通页找，避免为近处目标多读。
+              // 已有卡片的刷新、可清理的存储锚点或超出常规重读范围后，按上限追读。
+              const catchUp = shown.length > 0 || cleanupKey !== null || next.length >= MAX_RELOAD;
+              const limit = after ? (catchUp ? CATCH_UP_PAGE : PAGE) : Math.min(want, PAGE);
               const page = await workspaceBrowse(
                 {
                   scope: workspaceScope,
                   conditions,
                   cursor: after,
-                  limit: after ? PAGE : Math.min(want, PAGE),
-                  knownPlaceholders: knownFrom(next.length),
+                  limit,
+                  knownPlaceholders: knownFrom(next.length, limit),
                   stackSets,
                 },
                 safeMode,

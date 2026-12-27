@@ -240,7 +240,10 @@ export function useWallActions(o: WallActionsOptions): {
           const succeeded = entries
             .filter(({ target }) => !failedLibraries.has(target.libraryId))
             .map(({ card }) => card);
-          putBack?.(moved.filter((card) => !succeeded.includes(card)));
+          if (putBack) {
+            const succeededSet = new Set(succeeded);
+            putBack(moved.filter((card) => !succeededSet.has(card)));
+          }
           if (failed.length) {
             onError(i18n.t("wall:notice.librariesNotOrganized", { failures: libraryFailures(failed, libraryName) }));
           }
