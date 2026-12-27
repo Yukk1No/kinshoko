@@ -148,6 +148,10 @@ fn groups(app: &AppHandle) -> Result<ReferenceGroups, CommandError> {
 }
 
 impl BackupState {
+    pub(crate) fn before_install_exit(&self) {
+        self.slot.before_install_exit();
+    }
+
     /// 只带走操作许可，下载时不持有操作位的锁。
     pub(crate) fn begin_install(&self) -> Result<impl Drop + use<>, CommandError> {
         self.slot

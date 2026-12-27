@@ -37,6 +37,7 @@ pub(super) struct OperationSlot {
 #[derive(Default)]
 struct SlotState {
     exiting: bool,
+    install_waiting_for_backup: bool,
     running: Option<OperationKind>,
     progress: Option<BackupProgress>,
     last_report: Option<BackupReport>,
@@ -56,6 +57,27 @@ impl ExitRequest {
         self.slot.wait_idle();
         run_if_due(&self);
         self.finished = true;
+        if self.complete_reservation() {
+            // A successful installer exits the process itself. Only a failed
+            // launch releases Install and lets the tray call app.exit().
+            self.slot.wait_idle();
+        }
+    }
+
+    fn complete_reservation(&self) -> bool {
+        let mut state = lock(&self.slot.state);
+        // Cancel and return the slot under one lock so a concurrent installer
+        // cannot start waiting for a worker that has already gone away.
+        if !self.finished {
+            state.exiting = false;
+        }
+        if !state.install_waiting_for_backup {
+            return false;
+        }
+        state.running = Some(OperationKind::Install);
+        state.install_waiting_for_backup = false;
+        self.slot.idle.notify_all();
+        true
     }
 
     pub fn begin_backup(&self) -> Result<BackupOperation, Busy> {
@@ -67,12 +89,30 @@ impl Drop for ExitRequest {
     fn drop(&mut self) {
         // A failed spawn or an unwinding worker must allow another attempt.
         if !self.finished {
-            lock(&self.slot.state).exiting = false;
+            self.complete_reservation();
         }
     }
 }
 
 impl OperationSlot {
+    // The tray reservation excludes all other callers while the installer
+    // lends its slot to the exit worker. Never wait with the plan locked.
+    pub fn before_install_exit(&self) {
+        let mut state = lock(&self.state);
+        debug_assert_eq!(state.running, Some(OperationKind::Install));
+        if !state.exiting {
+            return;
+        }
+        state.install_waiting_for_backup = true;
+        state.running = None;
+        self.idle.notify_all();
+        drop(
+            self.idle
+                .wait_while(state, |s| s.install_waiting_for_backup)
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+    }
+
     pub fn request_exit(self: &Arc<Self>) -> Option<ExitRequest> {
         let mut state = lock(&self.state);
         if state.exiting {
@@ -315,6 +355,52 @@ mod tests {
             assert!(slot.try_begin(OperationKind::Export).is_err());
             assert!(slot.request_exit().is_none());
         }
+    }
+
+    #[test]
+    fn install_handoff_waits_for_reserved_backup_but_keeps_tray_exit_parked() {
+        let slot = slot();
+        let install = slot.try_begin(OperationKind::Install).unwrap();
+        let exit = slot.request_exit().unwrap();
+        let worker = thread::spawn(move || {
+            exit.finish(|request| {
+                request.begin_backup().unwrap().finish(Some(report("exit")));
+            });
+        });
+        let (send, recv) = mpsc::channel();
+        let handoff = slot.clone();
+        thread::spawn(move || {
+            handoff.before_install_exit();
+            send.send(()).unwrap();
+        });
+        recv.recv_timeout(GIVE_UP).unwrap();
+        assert_eq!(slot.snapshot().1.unwrap().snapshot_id, "exit");
+        assert!(!worker.is_finished());
+        assert!(slot.try_begin(OperationKind::Restore).is_err());
+        // ShellExecute failed. Only now may the tray worker call app.exit().
+        drop(install);
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn interrupted_exit_restores_install_exclusivity_and_allows_retry() {
+        let slot = slot();
+        let install = slot.try_begin(OperationKind::Install).unwrap();
+        let exit = slot.request_exit().unwrap();
+        let worker = thread::spawn(move || {
+            exit.finish(|request| {
+                let _backup = request.begin_backup().unwrap();
+                panic!("interrupted");
+            });
+        });
+        slot.before_install_exit();
+        assert!(worker.join().is_err());
+        assert!(matches!(
+            slot.try_begin(OperationKind::Backup),
+            Err(Busy(OperationKind::Install))
+        ));
+        drop(install);
+        assert!(slot.request_exit().is_some());
     }
 
     #[test]
