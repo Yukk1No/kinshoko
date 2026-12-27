@@ -8,6 +8,7 @@ import type { RestoreReport } from "../bindings/RestoreReport";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import type { UnreadableSnapshot } from "../bindings/UnreadableSnapshot";
 import { BackupReminder, BackupSettings } from "./Backup";
+import { RestoreProgress } from "../backup/RestoreProgress";
 import { BackupFileSettings } from "./BackupFileSettings";
 import { at, backend, empty, listed, narrowed, withTarget } from "./Backup.fixtures";
 import { errorText } from "../ipc";
@@ -25,18 +26,24 @@ describe("设置：备份", () => {
   it("reports an unreadable plan at startup and rebuilds only on request", async () => {
     const problem: CommandError = { code: "backupIo", detail: "backup.json" };
     const fake = backend({
-      backup_status: () => {
-        throw problem;
+      backup_status: {
+        ...empty,
+        plan: { ...empty.plan, lastFailure: { at, reason: problem, targetUnavailable: false } },
+        restoring: { doneBytes: 4096, totalBytes: 8192 },
       },
+      cancel_restore: null,
       set_backup_target: empty,
       backup_preview: narrowed,
     });
     render(
       <>
+        <RestoreProgress busyText="busy" onError={vi.fn()} />
         <BackupReminder />
         <BackupSettings />
       </>,
     );
+    fireEvent.click(await screen.findByRole("button", { name: "取消" }));
+    await waitFor(() => expect(fake.calls("cancel_restore")).toHaveLength(1));
     await screen.findByText(errorText(problem), { selector: "p" });
     await screen.findByText(/backup.json/, { selector: ".k-toast *" });
     expect(fake.calls("set_backup_target")).toHaveLength(0);

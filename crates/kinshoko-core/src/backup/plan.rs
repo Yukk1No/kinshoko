@@ -157,6 +157,10 @@ impl BackupPlan {
         Ok(plan)
     }
 
+    pub fn is_current(&self) -> bool {
+        read_plan(&self.path).is_ok_and(|bytes| bytes == self.original)
+    }
+
     pub fn generation(&self) -> Uuid {
         self.generation
     }

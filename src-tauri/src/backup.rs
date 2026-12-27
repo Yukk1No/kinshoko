@@ -19,8 +19,9 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use kinshoko_core::backup::{
-    BackupPlan, BackupPreview, BackupReport, BackupSource, BackupSources, BackupStatus,
-    BackupTarget, RestoreReport, ScopeSelection, SnapshotList, Stamp, compute_scope,
+    BackupFailure, BackupPlan, BackupPlanView, BackupPreview, BackupReport, BackupSource,
+    BackupSources, BackupStatus, BackupTarget, RestoreReport, ScopeSelection, SnapshotList, Stamp,
+    compute_scope,
 };
 use kinshoko_core::reference_groups::ReferenceGroups;
 use tauri::{AppHandle, Manager};
@@ -43,7 +44,7 @@ const CHECK_EVERY: Duration = Duration::from_secs(60);
 
 #[derive(Default)]
 pub struct BackupState {
-    plan: Mutex<Option<BackupPlan>>,
+    plan: Mutex<PlanCache>,
     slot: Arc<OperationSlot>,
     /// 正在导出备份文件时的进度与取消标记。
     export: Mutex<Option<kinshoko_core::backup::PackageProgress>>,
@@ -62,16 +63,61 @@ fn now() -> Stamp {
     )
 }
 
+#[derive(Default)]
+struct PlanCache {
+    loaded: Option<BackupPlan>,
+    unavailable_since: Option<Stamp>,
+}
+
+impl PlanCache {
+    fn load(&mut self, dir: &Path, slot: &OperationSlot) -> std::io::Result<&mut BackupPlan> {
+        if self.loaded.as_ref().is_some_and(|p| !p.is_current()) {
+            self.loaded = None;
+            slot.clear_report();
+        }
+        if self.loaded.is_none() {
+            self.loaded = Some(BackupPlan::open(dir)?);
+            self.unavailable_since = None;
+        }
+        Ok(self.loaded.as_mut().expect("plan loaded"))
+    }
+
+    fn set_target(
+        &mut self,
+        dir: &Path,
+        slot: &OperationSlot,
+        target: Option<&Path>,
+    ) -> std::io::Result<()> {
+        let recovering = self.unavailable_since.is_some() && target.is_none();
+        match self.load(dir, slot) {
+            // The file was repaired after the warning. Keep the repaired plan.
+            Ok(_) if recovering => Ok(()),
+            Ok(plan) => {
+                if plan.target() != target {
+                    plan.set_target(target)?;
+                    slot.clear_report();
+                }
+                Ok(())
+            }
+            Err(e) if target.is_none() && e.kind() == std::io::ErrorKind::InvalidData => {
+                self.loaded = Some(BackupPlan::rebuild(dir)?);
+                self.unavailable_since = None;
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
+    }
+}
+
 fn with_plan<T>(
     app: &AppHandle,
     f: impl FnOnce(&mut BackupPlan) -> Result<T, CommandError>,
 ) -> Result<T, CommandError> {
     let state = app.state::<BackupState>();
     let mut cached = lock(&state.plan);
-    if cached.is_none() {
-        *cached = Some(BackupPlan::open(&crate::library::data_dir(app)).map_err(plan_error)?);
-    }
-    let plan = cached.as_mut().expect("plan loaded");
+    let plan = cached
+        .load(&crate::library::data_dir(app), &state.slot)
+        .map_err(plan_error)?;
     let generation = plan.generation();
     let result = f(plan);
     if generation != plan.generation() {
@@ -95,37 +141,58 @@ fn groups(app: &AppHandle) -> Result<ReferenceGroups, CommandError> {
         .map_err(CommandError::from)
 }
 
-fn status(app: &AppHandle) -> Result<BackupStatus, CommandError> {
-    let state = app.state::<BackupState>();
-    let (plan, (running, last_report)) =
-        with_plan(app, |p| Ok((p.view(now()), state.slot.snapshot())))?;
-    let package_export = *lock(&state.export);
-    let restoring = *lock(&state.restoring);
-    Ok(BackupStatus {
-        plan,
-        running,
-        last_report,
-        package_export,
-        restoring,
-    })
+impl BackupState {
+    fn status(&self, dir: &Path) -> BackupStatus {
+        let mut cache = lock(&self.plan);
+        // A failed plan read is a view only. No writable plan is installed,
+        // and independent export and restore progress stays observable.
+        let plan = match cache.load(dir, &self.slot) {
+            Ok(plan) => plan.view(now()),
+            Err(error) => BackupPlanView {
+                target: None,
+                selection: ScopeSelection::All,
+                due: false,
+                last_success: None,
+                last_snapshot: None,
+                last_failure: Some(BackupFailure {
+                    at: *cache.unavailable_since.get_or_insert_with(now),
+                    reason: plan_error(error).into(),
+                    target_unavailable: false,
+                }),
+            },
+        };
+        let (running, last_report) = self.slot.snapshot();
+        drop(cache);
+        BackupStatus {
+            plan,
+            running,
+            last_report,
+            package_export: *lock(&self.export),
+            restoring: *lock(&self.restoring),
+        }
+    }
+}
+
+fn status(app: &AppHandle) -> BackupStatus {
+    app.state::<BackupState>()
+        .status(&crate::library::data_dir(app))
 }
 
 /// 推送备份状态，并按状态与界面语言更新托盘提示。
 fn publish(app: &AppHandle) {
-    if let Ok(status) = status(app) {
-        let tooltip = if status.running.is_some() {
-            text(Text::TrayBackingUp).to_owned()
-        } else if status.plan.last_failure.is_some() {
-            // 原因是错误代码，按界面语言的文案在备份页里显示；托盘只提醒一句。
-            text(Text::TrayBackupFailed).to_owned()
-        } else {
-            "Kinshoko".to_owned()
-        };
-        if let Some(tray) = app.tray_by_id("main") {
-            let _ = tray.set_tooltip(Some(tooltip));
-        }
-        publish_notice(app, AppNotice::BackupStatus(Box::new(status)));
+    let status = status(app);
+    let tooltip = if status.running.is_some() {
+        text(Text::TrayBackingUp).to_owned()
+    } else if status.plan.last_failure.is_some() {
+        // 原因是错误代码，按界面语言的文案在备份页里显示；托盘只提醒一句。
+        text(Text::TrayBackupFailed).to_owned()
+    } else {
+        "Kinshoko".to_owned()
+    };
+    if let Some(tray) = app.tray_by_id("main") {
+        let _ = tray.set_tooltip(Some(tooltip));
     }
+    publish_notice(app, AppNotice::BackupStatus(Box::new(status)));
 }
 
 pub(crate) fn on_notice(app: &AppHandle, notice: &AppNotice) {
@@ -188,8 +255,10 @@ fn run_if_due(app: &AppHandle) {
         }
         BackupJob::begin(plan, &app.state::<BackupState>().slot).map(Some)
     });
-    if let Ok(Some(job)) = job {
-        run(app, job);
+    match job {
+        Ok(Some(job)) => run(app, job),
+        Err(e) if matches!(e.kind(), ErrorKind::BackupIo { .. }) => publish(app),
+        _ => {}
     }
 }
 
@@ -308,11 +377,13 @@ fn run(app: &AppHandle, job: BackupJob) {
     })();
     let state = app.state::<BackupState>();
     let mut cached = lock(&state.plan);
-    ending.job.take().expect("active backup").finish(
-        cached.as_mut().expect("plan loaded at begin"),
-        started,
-        outcome,
-    );
+    if let Some(plan) = cached.loaded.as_mut() {
+        ending
+            .job
+            .take()
+            .expect("active backup")
+            .finish(plan, started, outcome);
+    }
 }
 
 /// 手动备份忙时仍报 `BackupRunning`：恢复在进行时也一样（#325 已确认的既有行为）。
@@ -334,7 +405,7 @@ fn no_target() -> CommandError {
 
 #[tauri::command]
 pub async fn backup_status(app: AppHandle) -> Result<BackupStatus, CommandError> {
-    command(move || status(&app)).await
+    command(move || Ok(status(&app))).await
 }
 
 /// 选择（`None` 为清除）备份目标目录。
@@ -354,28 +425,15 @@ pub async fn set_backup_target(
                 format!("备份目标不在：{}", t.display()),
             ));
         }
-        // Clearing is the explicit reset action. Picking a folder or editing
-        // the scope must never implicitly replace an unreadable plan.
         let state = app.state::<BackupState>();
-        {
-            let mut cached = lock(&state.plan);
-            if cached.is_none() {
-                let dir = crate::library::data_dir(&app);
-                match BackupPlan::open(&dir) {
-                    Err(e) if target.is_none() && e.kind() == std::io::ErrorKind::InvalidData => {
-                        *cached = Some(BackupPlan::rebuild(&dir).map_err(plan_error)?);
-                    }
-                    other => *cached = Some(other.map_err(plan_error)?),
-                }
-            }
-            let plan = cached.as_mut().expect("plan loaded");
-            if plan.target() != target.as_deref() {
-                plan.set_target(target.as_deref()).map_err(plan_error)?;
-                state.slot.clear_report();
-            }
-        }
+        let result = lock(&state.plan).set_target(
+            &crate::library::data_dir(&app),
+            &state.slot,
+            target.as_deref(),
+        );
         publish(&app);
-        status(&app)
+        result.map_err(plan_error)?;
+        Ok(status(&app))
     })
     .await
 }
@@ -386,9 +444,10 @@ pub async fn set_backup_selection(
     selection: ScopeSelection,
 ) -> Result<BackupStatus, CommandError> {
     command(move || {
-        with_plan(&app, |p| p.set_selection(selection).map_err(plan_error))?;
+        let result = with_plan(&app, |p| p.set_selection(selection).map_err(plan_error));
         publish(&app);
-        status(&app)
+        result?;
+        Ok(status(&app))
     })
     .await
 }
@@ -542,4 +601,47 @@ fn incomplete(report: &BackupReport) -> StoredReason {
     StoredReason::Code(ErrorKind::BackupProblems {
         problems: report.problems.iter().map(|p| p.kind.clone()).collect(),
     })
+}
+
+#[cfg(test)]
+mod plan_status_tests {
+    use super::*;
+    use kinshoko_core::backup::PackageProgress;
+
+    #[test]
+    fn damaged_plan_keeps_progress_and_can_be_rebuilt_without_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let state = BackupState::default();
+        lock(&state.plan)
+            .set_target(dir, &state.slot, Some(dir))
+            .unwrap();
+        assert!(state.status(dir).plan.due);
+        let progress = Some(PackageProgress {
+            done_bytes: 4,
+            total_bytes: 8,
+        });
+        *lock(&state.restoring) = progress;
+        *lock(&state.export) = progress;
+        let path = dir.join("backup.json");
+        std::fs::write(&path, b"{").unwrap();
+        let status = state.status(dir);
+        assert_eq!(status.restoring, progress);
+        assert_eq!(status.package_export, progress);
+        assert!(status.plan.last_failure.is_some());
+        assert_eq!(state.status(dir).plan, status.plan);
+        assert!(
+            lock(&state.plan)
+                .set_target(dir, &state.slot, Some(dir))
+                .is_err()
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), b"{");
+        lock(&state.plan)
+            .set_target(dir, &state.slot, None)
+            .unwrap();
+        let rebuilt = state.status(dir);
+        assert!(rebuilt.plan.last_failure.is_none());
+        assert!(rebuilt.plan.target.is_none());
+        assert_eq!(rebuilt.restoring, progress);
+    }
 }

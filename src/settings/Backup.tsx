@@ -77,6 +77,10 @@ export function BackupSettings() {
   const nextSelection = useRef<ScopeSelection | null>(null);
   const selectionSave = useRef<Promise<boolean> | null>(null);
 
+  const unavailable =
+    status?.plan.target === null && isErrorCode(status.plan.lastFailure?.reason, "backupIo")
+      ? status.plan.lastFailure?.reason
+      : null;
   const selection = pendingSelection ?? status?.plan.selection ?? null;
   const target = status?.plan.target ?? null;
   const registrations = useRegisteredLibraries(status === null || target !== null);
@@ -90,7 +94,7 @@ export function BackupSettings() {
   const history = useSnapshotRestore({ target }, fail);
   const isRunning = status?.running != null;
   const queryKey = previewKey(selection, target);
-  const preview = useBackendMirror(backupPreviewMirror, queryKey, selection !== null && !isRunning);
+  const preview = useBackendMirror(backupPreviewMirror, queryKey, selection !== null && !isRunning && !unavailable);
   const snapshots = useBackendMirror(
     backupSnapshotsMirror,
     backupSnapshotsKey(target ?? "", status?.plan.lastSnapshot ?? null),
@@ -150,12 +154,16 @@ export function BackupSettings() {
       {error.text}
     </p>
   );
-  if (readError !== null)
+  if (readError !== null || unavailable)
     return (
       <section className="backup-settings" aria-label={t("label")}>
         <SettingsGroup label={t("group")} showLabel>
-          <SettingsRow title={t("group")} label={t("group")} warn={<p role="alert">{errorText(readError)}</p>}>
-            {isErrorCode(readError, "backupIo") && (
+          <SettingsRow
+            title={t("group")}
+            label={t("group")}
+            warn={<p role="alert">{errorText(unavailable ?? readError)}</p>}
+          >
+            {unavailable && (
               <button type="button" className="k-btn is-sm" onClick={() => void apply(setBackupTarget(null))}>
                 <span className="k-label">{i18n.t("tagGroups:create.submit")}</span>
               </button>
@@ -403,20 +411,10 @@ function PreviewView({ preview, pending }: { preview: BackupPreview; pending: bo
  * 之后备份成功或换成新的失败时收起（#388）。
  */
 export function BackupReminder() {
-  const [status, , readError] = useBackupStatus();
+  const [status] = useBackupStatus();
   const toast = useToast();
   const { t } = useTranslation("backup", { keyPrefix: "reminder" });
-  const readNotice = useRef<string | null>(null);
-  useMirrorErrorReport(isErrorCode(readError, "backupIo") ? readError : null, (error) => {
-    readNotice.current = toast.error(t("title", { reason: errorText(error) }), { queue: NOTICE_ORDER.backup });
-  });
-  useEffect(() => {
-    if (readError === null) return;
-    return () => {
-      if (readNotice.current) toast.close(readNotice.current);
-      readNotice.current = null;
-    };
-  }, [toast, readError]);
+  const canRetry = status?.plan.target != null;
   const failure = status?.plan.lastFailure ?? null;
   const shown = useRef<{ at: number; id: string } | null>(null);
   const at = failure?.at.unixMs ?? null,
@@ -427,8 +425,14 @@ export function BackupReminder() {
     shown.current =
       at === null
         ? null
-        : { at, id: toast.error(t("title", { reason }), { description: t("retry"), queue: NOTICE_ORDER.backup }) };
-  }, [toast, at, reason, t]);
+        : {
+            at,
+            id: toast.error(t("title", { reason }), {
+              description: canRetry ? t("retry") : undefined,
+              queue: NOTICE_ORDER.backup,
+            }),
+          };
+  }, [toast, at, reason, t, canRetry]);
   useEffect(
     () => () => {
       if (shown.current) toast.close(shown.current.id);
