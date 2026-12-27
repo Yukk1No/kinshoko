@@ -29,6 +29,7 @@ Section
     !insertmacro KINSHOKO_CLEAN_DATA "$EXEDIR\local\dev.kinshoko"
     !insertmacro KINSHOKO_CLEAN_DATA "$EXEDIR\only-settings"
     !insertmacro KINSHOKO_CLEAN_DATA "$EXEDIR\linked-root"
+    SetErrorLevel 0
     Quit
   ${EndIf}
 
