@@ -150,7 +150,7 @@ describe("L1 骨架原语样式", () => {
 
   it("墙、叠纸封面、拖入位置和截图闪烁共用选中环", () => {
     const materials = sheets["../styles/tokens-materials.css"].replace(/\s+/g, " ");
-    expect(materials).toContain(":root, .wall { --selection-step: min(2px, var(--wall-card-gap, 8px) / 4);");
+    expect(materials).toContain(":where(:root, .wall) { --selection-step: min(2px, var(--wall-card-gap, 8px) / 4);");
     expect(materials).toContain(
       "--selection-ring: 0 0 0 var(--selection-step) var(--wall), 0 0 0 calc(2 * var(--selection-step)) var(--accent)",
     );

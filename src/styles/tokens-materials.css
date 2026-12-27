@@ -2,8 +2,7 @@
    与 tokens.css 一起是令牌的唯一来源（design/ui-system/tokens.md「令牌来源」），在 src/styles.css 里紧跟 tokens.css 进 tokens 层。
    这里的值可以引用 tokens.css 的基础色；tokens.css 不引用这里。 */
 /* Resolve the ring on the wall too, where two neighbours share the scaled gap (two bands each). */
-:root,
-.wall {
+:where(:root, .wall) {
   --selection-step: min(2px, var(--wall-card-gap, 8px) / 4);
   --selection-ring: 0 0 0 var(--selection-step) var(--wall), 0 0 0 calc(2 * var(--selection-step)) var(--accent);
 }
