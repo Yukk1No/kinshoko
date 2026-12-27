@@ -4,6 +4,8 @@
 // 用法：node scripts/release/beta-channel.mjs <标签> <owner/repo> <是否预发布 true|false> <发布的 latest.json> [通道现有的 latest.json]
 // 要更新时退出码 0 并在标准输出写 `update=true`；不更新时写 `update=false`；清单不对时把原因写到标准错误，退出码 1。
 // 原因同时写到标准错误，工作流把它记进日志。
+// 发布前由 release.yml 调用：node scripts/release/beta-channel.mjs --upload-draft <标签> <附件...>
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -51,12 +53,39 @@ function validate(tag, manifest, repo) {
   }
 }
 
-/**
- * 正式版通道读 GitHub 的 latest（不含预发布），所以版本号带“-”的必须标为预发布、正式版不能标为预发布。
- * 预发布标记来自 release.yml 建草稿时的 `--prerelease`（#202）；发布时标错只能在这里发现并报错。
- */
+// GitHub 的 latest 不含预发布，建草稿、补传和发布后都按同一规则判断。
+const isPrereleaseVersion = (version) => version.includes("-");
+
+/** 先建空草稿，再和重跑一样读回实际标记，确认通道正确后才上传附件。 */
+export function uploadDraft(tag, files, gh = (args) => spawnSync("gh", args, { encoding: "utf8" })) {
+  const version = tag.slice(1);
+  const pre = isPrereleaseVersion(version);
+  const view = ["release", "view", tag, "--json", "isDraft,isPrerelease"];
+  let release = gh(view);
+  if (release.status !== 0) {
+    const args = ["release", "create", tag, "--draft"];
+    if (pre) args.push("--prerelease");
+    args.push("--title", `Kinshoko ${version}`, "--generate-notes");
+    const created = gh(args);
+    if (created.status !== 0) throw new Error(`建立草稿 ${tag} 失败：${created.stderr || created.error}`);
+    release = gh(view);
+    if (release.status !== 0) throw new Error(`读取草稿 ${tag} 失败：${release.stderr || release.error}`);
+  }
+
+  const { isDraft, isPrerelease } = JSON.parse(release.stdout);
+  if (isDraft !== true) throw new Error(`Release ${tag} 已经发布或无法确认草稿状态，不覆盖它的附件。`);
+  if (isPrerelease !== pre) {
+    throw new Error(
+      `草稿 ${tag} 的预发布标记与版本号不符（isPrerelease=${isPrerelease}）。请${pre ? "勾选" : "取消勾选"}“Set as a pre-release”或重建草稿后重跑，未上传附件。`,
+    );
+  }
+  const upload = gh(["release", "upload", tag, ...files, "--clobber"]);
+  if (upload.status !== 0) throw new Error(`上传 ${tag} 附件失败：${upload.stderr || upload.error}`);
+}
+
+// 维护者发布时仍可能改动预发布标记，发布后再检查一次。
 function checkClassification(version, prerelease) {
-  const pre = version.includes("-");
+  const pre = isPrereleaseVersion(version);
   if (pre && !prerelease) {
     throw new Error(
       `${version} 没有标为预发布：它可能已成为 GitHub 的 latest，正式版通道的画师会收到它。立即在 Release 页面勾上“Set as a pre-release”。`,
@@ -88,6 +117,15 @@ export function planBetaChannel({ tag, published, prerelease, current, repo }) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  if (process.argv[2] === "--upload-draft") {
+    try {
+      uploadDraft(process.argv[3], process.argv.slice(4));
+      process.exit(0);
+    } catch (e) {
+      console.error(e.message);
+      process.exit(1);
+    }
+  }
   const [tag, repo, prerelease, publishedPath, currentPath] = process.argv.slice(2);
   if ((!publishedPath || !["true", "false"].includes(prerelease)) && tag !== CHANNEL_TAG) {
     console.error(
