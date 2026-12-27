@@ -28,8 +28,19 @@ function TermText({ term, input, safe }: { term: Term; input: TermInput; safe: b
 /**
  * 智能文件夹保存的条件（侧栏行上名字的悬停提示，docs/design/smart-folders.md 第 5 节）：每个条件一行，
  * 一个条件里的几项用“、”分开，排除的前面写“不要”。只在提示打开时读；读不出时照输入写，不另报（进墙时会报）。
+ * `shown`：只看得见前几个条件，其余仍排着供量宽度（查找框前的纸签）。
  */
-export function SmartFolderQuery({ query, libraryId, safe }: { query: SearchInput; libraryId: string; safe: boolean }) {
+export function SmartFolderQuery({
+  query,
+  libraryId,
+  safe,
+  shown: visible = Infinity,
+}: {
+  query: SearchInput;
+  libraryId: string;
+  safe: boolean;
+  shown?: number;
+}) {
   const { t } = useTranslation("search");
   const lang = useUiLang();
   const tree = useBackendMirror(searchTreeMirror, searchTreeKey(query, lang, safe, [], libraryId)).value;
@@ -40,7 +51,7 @@ export function SmartFolderQuery({ query, libraryId, safe }: { query: SearchInpu
         const terms = condition.any.map((input) => ({ input, term: resolved && resolvedTerm(resolved, input) }));
         const shown = resolved ? terms.filter((x) => x.term) : terms;
         return (
-          <span key={i}>
+          <span key={i} data-collapsed={i >= visible || undefined}>
             {condition.negate && <span className="smart-folder-query-not">{t("not")}</span>}
             {shown.length === 0
               ? t("missingTag")

@@ -1,20 +1,84 @@
 import { describe, expect, it } from "vitest";
+import { LEAD_GAP, LEAD_SPLIT } from "../search/fitLead";
 import { appCss } from "../test/appCss";
 import { flatRules } from "../test/flatCss";
 
-// 查找框里的条件条与张数图标（Item #176 PR 2/2）：jsdom 不做布局，这里锁住几条声明。
+// 查找框最前面的纸签、收成钮的查找框与张数图标（design/ui-system/main-window-material.md“顶栏”）：jsdom 不做布局，这里锁住几条声明。
 const rules = flatRules(appCss);
+const selectorOf = (rule: string) => rule.slice(0, rule.indexOf("{")).trim();
+const declarationsOf = (rule: string) =>
+  rule
+    .slice(rule.indexOf("{") + 1, -1)
+    .split(";")
+    .filter((decl) => decl.includes(":"))
+    .map((decl) => {
+      const [name, ...rest] = decl.split(":");
+      return [name!.trim(), rest.join(":").trim()] as const;
+    });
 const declarations = (selector: string) =>
-  new Map(
-    rules
-      .filter((rule) => rule.slice(0, rule.indexOf("{")).trim() === selector)
-      .flatMap((rule) => rule.slice(rule.indexOf("{") + 1, -1).split(";"))
-      .filter((decl) => decl.includes(":"))
-      .map((decl) => {
-        const [name, ...rest] = decl.split(":");
-        return [name!.trim(), rest.join(":").trim()] as const;
-      }),
-  );
+  new Map(rules.filter((rule) => selectorOf(rule) === selector).flatMap(declarationsOf));
+
+describe("查找框最前面的文件夹", () => {
+  it("智能文件夹是浮起的纸签，普通文件夹平放", () => {
+    const smart = declarations(".search-lead");
+    expect(smart.get("background")).toBe("var(--btn-face)");
+    expect(smart.get("box-shadow")).toBe("var(--btn-lift)");
+    const place = declarations(".search-lead.is-place");
+    expect(place.get("background")).toBe("none");
+    expect(place.get("box-shadow")).toBe("none");
+    expect(place.get("cursor")).toBe("default");
+  });
+
+  it("左边内缩与右边一样 4 px，最宽 760；放大镜跟在后面，卡片开着多出焦点占位元素时也不挪", () => {
+    const search = declarations(".topbar > .search:has(> .search-lead)");
+    expect(search.get("max-width")).toBe("760px");
+    expect(search.get("padding-left")).toBe("4px");
+    expect(declarations(".topbar > .search > .search-lead ~ .search-icon").get("position")).toBe("static");
+    expect(rules.filter((rule) => selectorOf(rule).includes(".search-lead +"))).toEqual([]);
+  });
+
+  it("几段之间的空与 fitLead.ts 算的一致，收起的几段只留着量宽度", () => {
+    const saved = declarations(".search-lead-saved");
+    expect(saved.get("gap")).toBe(`${LEAD_GAP}px`);
+    expect(declarations(".search-lead .smart-folder-query").get("gap")).toBe(`${LEAD_GAP}px`);
+    expect(saved.get("border-left")).toBe("1px solid var(--line-2)");
+    const px = (prop: string) => parseInt(saved.get(prop)!, 10);
+    expect(px("margin-left") + 1 + px("padding-left")).toBe(LEAD_SPLIT);
+    const collapsed = declarations(".search-lead [data-collapsed]");
+    expect(collapsed.get("position")).toBe("absolute");
+    expect(collapsed.get("visibility")).toBe("hidden");
+  });
+
+  it("范围不可用用警告底色和文字色，未连接是灰的，两样都不浮起", () => {
+    const invalid = declarations('.search-lead[data-state-tone="invalid"]');
+    expect(invalid.get("background")).toBe("var(--warn-soft)");
+    expect(invalid.get("box-shadow")).toMatch(/^inset /);
+    const parts = ":is(.search-lead-icon, .search-lead-scope, .search-lead-chevron-box)";
+    expect(declarations(`.search-lead[data-state-tone="invalid"] ${parts}`).get("color")).toBe("var(--warn-strong)");
+    const offline = declarations('.search-lead[data-state-tone="offline"]');
+    expect(offline.get("background")).toBe("var(--surface-2)");
+    expect(offline.get("box-shadow")).toMatch(/^inset /);
+  });
+});
+
+describe("顶栏在任何宽度下都只有一行", () => {
+  it("没有哪条规则让顶栏换行或改高度", () => {
+    const bar = rules.filter((rule) => /^\.topbar(\.is-[a-z]+|\[[^\]]+\]|:not\([^)]*\))*$/.test(selectorOf(rule)));
+    expect(bar.length).toBeGreaterThan(1);
+    const names = bar.flatMap(declarationsOf).map(([name, value]) => `${name}: ${value}`);
+    expect(names.filter((decl) => /^(flex-wrap|flex-flow|max-height)/.test(decl))).toEqual([]);
+    const heights = names.filter((decl) => /^(min-)?height:/.test(decl));
+    expect(heights).toEqual(["height: var(--page-topbar-h)", "min-height: var(--page-topbar-h)"]);
+  });
+
+  it("查找框收起时藏起，展开后盖住前面那一段与导入，窗口按钮留着", () => {
+    expect(declarations(".topbar[data-folded]:not([data-finding]) > .search").get("display")).toBe("none");
+    expect(declarations(".topbar[data-finding] > .search").get("max-width")).toBe("none");
+    const covered = rules.find((rule) => selectorOf(rule).startsWith(".topbar[data-finding] > :not(.search"));
+    expect(covered).toContain(".topbar-tools > :not(.k-win-ctrls)");
+    expect(covered).toContain("display: none");
+  });
+});
 
 describe("查找框里的智能文件夹", () => {
   it("收图范围的眉栏给名称留足一行和间距", () => {
@@ -22,31 +86,6 @@ describe("查找框里的智能文件夹", () => {
     expect(declarations(".smart-folder-scope").get("gap")).toBe("8px");
   });
 
-  it("条件条最多占查找框四成，放不下的条件块在末尾省略，条件块是浅色、不能删的", () => {
-    expect(declarations(".search-lead").get("max-width")).toBe("40%");
-    expect(declarations(".search-lead").get("min-width")).toBe("0");
-    const query = declarations(".search-lead > .smart-folder-query");
-    expect(query.get("text-overflow")).toBe("ellipsis");
-    expect(query.get("white-space")).toBe("nowrap");
-    expect(declarations(".search-lead > .smart-folder-query > span").get("background")).toBe("var(--surface-2)");
-  });
-
-  it("范围不可用时条件条用警告底色和文字色", () => {
-    const invalid = declarations(".search-lead[data-invalid]");
-    expect(invalid.get("background")).toBe("var(--warn-soft)");
-    expect(invalid.get("color")).toBe("var(--warn-strong)");
-  });
-
-  it("优先收起条件，保留范围", () => {
-    expect(declarations(".search-lead > .smart-folder-scope").get("flex")).toBe("none");
-    expect(declarations(".search-lead > .smart-folder-scope").get("max-width")).toBe("calc(100% - 26px)");
-  });
-  it("首个条件也能整块省略，窄窗不露出半个引号", () => {
-    const leading = declarations(".search-lead > .smart-folder-query::before");
-    expect(leading.get("content")).toBe('""');
-    expect(leading.get("display")).toBe("inline-block");
-    expect(leading.get("width")).toBe("0");
-  });
   it("张数前给 12 px 的图标留出位置，图标在菜单按钮里", () => {
     expect(declarations(".search-extras .result-count-wrap").get("padding-left")).toBe("14px");
     expect(declarations(".search-extras .result-count-menu > svg").get("position")).toBe("absolute");

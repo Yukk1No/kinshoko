@@ -38,8 +38,45 @@ function restWidth(li: HTMLElement): number {
   return li.offsetWidth - open.reduce((sum, b) => sum + b.offsetWidth + TOOL_GAP, 0) + OPEN_PAD_SHRINK;
 }
 
+/** 最前面写着文件夹时，放大镜排在它后面，连同两边的外边距占这么宽（search-lead.css）。 */
+const LEAD_ICON = 22;
+/** 这次的条件最多先占查找框这么多，其余让给最前面的纸签。 */
+const CHIPS_SHARE = 0.4;
+/** 但纸签至少先留这么宽，写得下名字；条件收进“+n”。 */
+const LEAD_MIN = 120;
+/** 最前面写着文件夹、又已经有条件时，提示文字不写，没在打字的输入框先让到这么宽。 */
+const INPUT_IDLE = 48;
+
+/** 输入框留多宽：正在打字，或最前面没有那一段、还没有条件时，照旧 80 px。 */
+const inputRoom = (lead: boolean, chips: number, typing: boolean) =>
+  lead && chips > 0 && !typing ? INPUT_IDLE : INPUT_MIN;
+
+/** 最前面那一段（文件夹的名字、智能文件夹的纸签）最多占多宽；还没排版时不限。 */
+export function leadRoom(search: HTMLElement | null, typing = false): number {
+  if (!search || search.clientWidth === 0) return Infinity;
+  const px = (v: string) => parseFloat(v) || 0;
+  const style = getComputedStyle(search);
+  const gap = px(style.columnGap);
+  const width = (selector: string) => search.querySelector<HTMLElement>(selector)?.offsetWidth ?? 0;
+  const extras = width(":scope > .search-extras");
+  const list = search.querySelector<HTMLElement>(":scope > .search-chips");
+  const chips = [...(list?.querySelectorAll<HTMLElement>(":scope > .k-token.is-condition") ?? [])].map(restWidth);
+  const free =
+    search.clientWidth -
+    // 左内边距随最前面有没有这一段而变，按有的时候算（右边与它同宽）。
+    px(style.paddingRight) * 2 -
+    width(":scope > .k-exact") -
+    (extras ? extras + gap : 0) -
+    LEAD_ICON -
+    inputRoom(true, chips.length, typing) -
+    gap * 4;
+  if (!list || chips.length === 0) return free;
+  const wanted = chips.reduce((sum, w) => sum + w, 0) + px(getComputedStyle(list).columnGap) * (chips.length - 1);
+  return Math.max(free - Math.min(wanted, search.clientWidth * CHIPS_SHARE), Math.min(free - MORE_WIDTH, LEAD_MIN));
+}
+
 /** 查找框里末尾放得下几个条件标签；还没排版（宽度为 0）时全部显示。 */
-export function chipsThatFit(search: HTMLElement | null, more = MORE_WIDTH): number {
+export function chipsThatFit(search: HTMLElement | null, more = MORE_WIDTH, typing = false): number {
   if (!search || search.clientWidth === 0) return Infinity;
   const px = (v: string) => parseFloat(v) || 0;
   const style = getComputedStyle(search);
@@ -47,12 +84,12 @@ export function chipsThatFit(search: HTMLElement | null, more = MORE_WIDTH): num
   const exact = search.querySelector<HTMLElement>(":scope > .k-exact")?.offsetWidth ?? 0;
   // 精确查找前面的张数与标签分组（#607）也占查找框的宽度。
   const extras = search.querySelector<HTMLElement>(":scope > .search-extras");
-  // 条件前面只读的条件条（打开智能文件夹时）同样占宽度。
   const lead = search.querySelector<HTMLElement>(":scope > .search-lead");
-  const tail = (extras ? extras.offsetWidth + gap : 0) + (lead ? lead.offsetWidth + gap : 0);
-  const room = search.clientWidth - px(style.paddingLeft) - px(style.paddingRight) - exact - tail - INPUT_MIN - gap * 2;
+  const tail = (extras ? extras.offsetWidth + gap : 0) + (lead ? lead.offsetWidth + gap + LEAD_ICON + gap : 0);
   const list = search.querySelector<HTMLElement>(":scope > .search-chips");
   if (!list) return Infinity;
   const widths = [...list.querySelectorAll<HTMLElement>(":scope > .k-token.is-condition")].map(restWidth);
+  const input = inputRoom(!!lead, widths.length, typing);
+  const room = search.clientWidth - px(style.paddingLeft) - px(style.paddingRight) - exact - tail - input - gap * 2;
   return fitChips(widths, room, { gap: px(getComputedStyle(list).columnGap), more });
 }

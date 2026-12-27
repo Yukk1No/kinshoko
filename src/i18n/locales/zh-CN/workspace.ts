@@ -10,6 +10,8 @@ export default {
   expandPane: "展开侧栏",
   collapsePane: "收起侧栏",
   results: "查找结果",
+  /** 主区很窄时查找框收成的一颗钮，读屏念条件个数。 */
+  findWith_other: "查找参考图，已有 {{count, number}} 个条件",
   resultCount_other: "{{count, number}} 张",
   copyOneOnly: "一次只能复制一张",
   /** 查找框里的智能文件夹（docs/design/smart-folders.md 第 5 节）。 */
@@ -17,7 +19,8 @@ export default {
     saveAs: "存为智能文件夹",
     /** 菜单项：先打开对话框。 */
     saveAsItem: "存为智能文件夹…",
-    editing: "编辑{{name}}的条件",
+    /** 查找框前的纸签写不下条件时。 */
+    savedCount_other: "{{count, number}} 个条件",
   },
   empty: {
     container: "这里还没有图片",

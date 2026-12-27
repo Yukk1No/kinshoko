@@ -1,0 +1,295 @@
+/* 查找框最前面：现在在哪个文件夹里（design/ui-system/main-window-material.md“顶栏”）。智能文件夹是浮起的纸签，存着的都写在上面；
+   普通文件夹平放。放大镜排在它后面，从放大镜起才是这次的查找。写到哪一段由 fitLead.ts 算。 */
+.search-lead {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: var(--h);
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: var(--btn-face);
+  box-shadow: var(--btn-lift);
+  color: var(--ink);
+  font: inherit;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  transition: box-shadow var(--t) var(--ease);
+}
+
+.search-lead:hover {
+  background: var(--btn-face-hover);
+  box-shadow: var(--btn-lift-hover);
+}
+
+.search-lead:active,
+.search-lead[data-popup-open] {
+  background: var(--btn-face-press);
+  box-shadow: var(--btn-lift-press);
+}
+
+.search-lead-icon,
+.search-lead-chevron-box {
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+
+.search-lead-icon {
+  color: var(--accent-strong);
+}
+
+.search-lead-icon > .k-warn-icon {
+  margin: 0;
+}
+
+.search-lead-chevron-box {
+  color: var(--ink-3);
+}
+
+.search-lead-text {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.search-lead-name {
+  display: flex;
+  min-width: 0;
+  font-weight: 500;
+}
+
+/* 名字与后面几段之间一条细线，两边各空 8 px；几段之间空 10 px（fitLead.ts 的 LEAD_SPLIT、LEAD_GAP）。 */
+.search-lead-saved {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  margin-left: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--line-2);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 14px;
+}
+
+.search-lead-saved[data-empty],
+.search-lead-saved[data-alone] {
+  margin: 0;
+  padding: 0;
+  border-left: 0;
+}
+
+.search-lead .smart-folder-query {
+  display: flex;
+  gap: 10px;
+}
+
+.search-lead .smart-folder-query:not(:has(> :not([data-collapsed]))) {
+  display: contents;
+}
+
+/* 收起的几段只留着量宽度，不占位置。 */
+.search-lead [data-collapsed] {
+  position: absolute;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* 只剩图标：和旁边的图标按钮一样方。 */
+.search-lead[data-bare] {
+  justify-content: center;
+  width: var(--h);
+  padding: 0;
+}
+
+.search-lead[data-bare] > :is(.search-lead-text, .search-lead-chevron-box) {
+  position: absolute;
+  visibility: hidden;
+}
+
+/* 范围不可用是提醒，未连接只是现状：一暖一灰，都不浮起。 */
+.search-lead[data-state-tone="invalid"] {
+  background: var(--warn-soft);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 32%, transparent);
+}
+
+.search-lead[data-state-tone="invalid"]:is(:hover, [data-popup-open]) {
+  background: color-mix(in srgb, var(--warn-soft), var(--warn) 12%);
+}
+
+.search-lead[data-state-tone="invalid"] :is(.search-lead-icon, .search-lead-scope, .search-lead-chevron-box) {
+  color: var(--warn-strong);
+}
+
+.search-lead[data-state-tone="invalid"] .search-lead-saved {
+  border-left-color: color-mix(in srgb, var(--warn) 32%, transparent);
+}
+
+.search-lead[data-state-tone="offline"] {
+  background: var(--surface-2);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+.search-lead[data-state-tone="offline"]:is(:hover, [data-popup-open]) {
+  background: var(--hover);
+}
+
+.search-lead[data-state-tone="offline"] .search-lead-icon {
+  color: var(--ink-2);
+}
+
+.search-lead[data-state-tone] .search-lead-scope {
+  font-weight: 500;
+}
+
+/* 普通文件夹：同一处、同一种写法，平放在槽里，和后面的查找隔一条细线。 */
+.search-lead.is-place {
+  padding-right: 12px;
+  background: none;
+  box-shadow: none;
+  font-weight: 500;
+  cursor: default;
+}
+
+.search-lead.is-place::after {
+  content: "";
+  position: absolute;
+  top: 9px;
+  right: 0;
+  width: 1px;
+  height: 14px;
+  background: var(--line-2);
+}
+
+/* 最前面有这一段时：左边内缩与右边一样 4 px（槽 12 − 4 = 纸签 8），放大镜接着往后排；多出来的内容给它 120 px。 */
+.topbar > .search:has(> .search-lead) {
+  max-width: 760px;
+  padding-left: 4px;
+}
+
+/* 用 ~ 不用 +：卡片开着时，纸签与放大镜之间会多出浮层的焦点占位元素。 */
+.topbar > .search > .search-lead ~ .search-icon {
+  position: static;
+  flex: none;
+  margin: 0 2px 0 4px;
+  translate: none;
+}
+
+/* 查找框收成一颗钮时，这一段留在外面，和它一样高。 */
+.topbar[data-folded] > .search-lead {
+  height: var(--h-lg);
+  padding: 0 10px;
+  border-radius: var(--r);
+}
+
+.topbar[data-folded] > .search-lead[data-bare] {
+  width: var(--h-lg);
+  padding: 0;
+}
+
+.topbar[data-folded] > .search-lead.is-place {
+  padding: 0 4px 0 2px;
+}
+
+.topbar[data-folded] > .search-lead.is-place::after {
+  content: none;
+}
+
+/* 清除这次的查找：比尾部另外几颗小一档，紧挨着张数。 */
+.search-extras > .search-clear {
+  width: 24px;
+  height: 24px;
+  margin-right: -4px;
+  border-radius: var(--r-xs);
+  color: var(--ink-3);
+}
+
+/* 点开纸签的卡片。 */
+.search-lead-card {
+  display: flex;
+  flex-direction: column;
+  width: 280px;
+}
+
+.search-lead-card-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 12px;
+  font-weight: 600;
+}
+
+.search-lead-card-head > svg {
+  flex: none;
+  color: var(--accent-strong);
+}
+
+.search-lead-card-count {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.search-lead-card-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  border-radius: var(--r-s);
+  background: var(--paper-1);
+}
+
+.search-lead-card dl {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 12px;
+}
+
+.search-lead-card dl > div {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 8px;
+}
+
+.search-lead-card dt {
+  line-height: 20px;
+}
+
+.search-lead-card dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin: 0;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+/* 安静按钮没有底，字要和上一行左对齐，把它的左内边距抵掉。 */
+.search-lead-card dd > .k-btn {
+  margin-left: -10px;
+}
+
+.search-lead-card-warn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--warn-strong);
+}
+
+.search-lead-card-warn > .k-warn-icon {
+  margin: 0;
+}
+
+.search-lead-card-foot {
+  display: flex;
+  flex: none;
+  justify-content: flex-end;
+  padding: 8px 4px 4px;
+}

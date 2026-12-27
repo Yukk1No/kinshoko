@@ -11,13 +11,16 @@ const workspace: Translation<typeof zh> = {
   expandPane: "Expand sidebar",
   collapsePane: "Collapse sidebar",
   results: "Search results",
+  findWith_one: "Search reference images, {{count, number}} condition",
+  findWith_other: "Search reference images, {{count, number}} conditions",
   resultCount_one: "{{count, number}} image",
   resultCount_other: "{{count, number}} images",
   copyOneOnly: "Copies one image at a time",
   smartFolders: {
     saveAs: "Save as smart folder",
     saveAsItem: "Save as smart folder…",
-    editing: "Editing conditions of {{name}}",
+    savedCount_one: "{{count, number}} condition",
+    savedCount_other: "{{count, number}} conditions",
   },
   empty: {
     container: "No images here yet",
