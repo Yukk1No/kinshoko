@@ -330,6 +330,10 @@ pub(super) fn create_db(path: &Path, name: &str) -> Result<Connection, Error> {
 }
 
 fn install_projections(tx: &rusqlite::Transaction<'_>) -> Result<(), Error> {
+    // The primary key starts with folder_id. Permanent deletion looks up each image instead.
+    tx.execute_batch(
+        "CREATE INDEX IF NOT EXISTS folder_decision_by_image ON folder_decision(image_id)",
+    )?;
     if !tracks_eagle_paths(tx)? {
         tx.execute_batch(include_str!("migrations/1036_eagle_path_revision.sql"))?;
     }

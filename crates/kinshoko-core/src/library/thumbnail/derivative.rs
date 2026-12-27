@@ -1,6 +1,38 @@
 //! 网格、查看器与原尺寸派生图的读取、渲染与并发合并。
 
 use super::*;
+use crate::fidelity::budget::BudgetPermit;
+use std::io::Read;
+
+struct VerifiedSource {
+    bytes: Vec<u8>,
+    _input: BudgetPermit,
+}
+
+fn read_source(path: &Path, sha: &str) -> Result<VerifiedSource, Error> {
+    let mut file = std::fs::File::open(path)?;
+    let size = file.metadata()?.len();
+    let input = INPUT_BUDGET
+        .acquire(size, None)
+        .expect("uncancellable read");
+    // An external editor can grow the file while we queue. Never read beyond the reservation.
+    let mut bytes = Vec::new();
+    let capacity = usize::try_from(size).map_err(std::io::Error::other)?;
+    bytes
+        .try_reserve_exact(capacity)
+        .map_err(std::io::Error::other)?;
+    file.by_ref().take(size).read_to_end(&mut bytes)?;
+    if bytes.len() != capacity
+        || file.read(&mut [0])? != 0
+        || format!("{:x}", Sha256::digest(&bytes)) != sha
+    {
+        return Err(Error::SourceChanged);
+    }
+    Ok(VerifiedSource {
+        bytes,
+        _input: input,
+    })
+}
 
 impl crate::session::ImageAccess {
     fn grid(&self, target_px: u32) -> Result<Derivative, Error> {
@@ -53,7 +85,7 @@ impl crate::session::ImageAccess {
             let image = cached(inner, &self.image_id, "full", u32::MAX, Some(&sha))?;
             return Ok(image.into_bytes());
         }
-        let bytes = std::fs::read(&path)?;
+        let bytes = read_source(&path, &sha)?.bytes;
         Ok((media_type(&bytes), bytes))
     }
 }
@@ -171,8 +203,11 @@ pub(super) fn cached(
         if let Some(image) = packed(inner, &sha, label) {
             return Ok(image);
         }
-        let bytes = std::fs::read(&original)?;
-        let rendered = match render::render_sdr(&bytes, max_width, DEFAULT_DOWNSCALE) {
+        let rendered = {
+            let source = read_source(&original, &sha)?;
+            render::render_sdr(&source.bytes, max_width, DEFAULT_DOWNSCALE)
+        };
+        let rendered = match rendered {
             Ok(rendered) => rendered,
             Err(reason) => {
                 leading.finish(reason.clone());
@@ -187,8 +222,7 @@ pub(super) fn cached(
         let stored = pack(&inner.root).put(&key, &rendered.bytes, 0, None, &Default::default());
         drop(_publication);
         if let Err(error) = stored {
-            // Only the pack is expendable. Never serve a replacement under the old identity.
-            if format!("{:x}", Sha256::digest(&bytes)) != sha || !original.is_file() {
+            if !original.is_file() {
                 return Err(Error::SourceChanged);
             }
             warn_cache_write(&error);

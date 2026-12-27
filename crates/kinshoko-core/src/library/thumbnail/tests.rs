@@ -62,39 +62,133 @@ fn placeholders_keep_the_long_side_near_32_pixels() {
     assert_eq!(placeholder_width(1, 10_000), 1);
 }
 
-#[test]
-fn unwritable_pack_serves_grid_and_fit_but_still_requires_source_and_clearance() {
-    use crate::library::{ContentRating, ImageEdit, ImportSource, SafeMode};
-    use crate::session::WorkspaceLensError;
+fn imported_png(
+    dir: &Path,
+    block_pack: bool,
+) -> (
+    crate::WorkspaceSession,
+    std::sync::Arc<crate::Library>,
+    crate::session::ImageAccess,
+) {
+    use crate::library::{ImportSource, SafeMode};
     use std::fs;
 
-    let dir = tempfile::tempdir().unwrap();
-    let app = dir.path().join("app");
+    let app = dir.join("app");
     let search = crate::search::CatalogSearch::new(
         app.clone(),
         Default::default(),
         crate::approx::BuiltinApproxTable::bundled(),
     );
     let session = crate::WorkspaceSession::new(app, SafeMode::from(true), search);
-    let root = dir.path().join("library");
+    let root = dir.join("library");
     let library = session
         .with_libraries(|device| device.create(&root, "test"))
         .unwrap();
     session.configure_library(&library);
-    // Block even the import-time grid write, independently of filesystem privileges.
-    let sdr = root
-        .join(CACHE_DIR)
-        .join(THUMBS_DIR)
-        .join(PIPELINE)
-        .join(SDR);
-    fs::create_dir_all(&sdr).unwrap();
-    fs::write(sdr.join("pack"), b"blocked").unwrap();
-    let path = dir.path().join("source.png");
+    if block_pack {
+        // Block even the import-time grid write, independently of filesystem privileges.
+        let sdr = root
+            .join(CACHE_DIR)
+            .join(THUMBS_DIR)
+            .join(PIPELINE)
+            .join(SDR);
+        fs::create_dir_all(&sdr).unwrap();
+        fs::write(sdr.join("pack"), b"blocked").unwrap();
+    }
+    let path = dir.join("source.png");
     image::RgbImage::new(256, 128).save(&path).unwrap();
     let report = library.import(ImportSource { paths: vec![path] }).wait();
     let image = report.items[0].outcome.image_id().unwrap();
     let id = library.info().id;
     let access = session.authorize_image(&id, image).unwrap();
+    (session, library, access)
+}
+
+#[test]
+fn overwritten_source_cannot_publish_cold_derivatives() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, library, access) = imported_png(dir.path(), false);
+    pack(&library.inner.root)
+        .remove_prefix(&access.sha256)
+        .unwrap();
+    let path = library.original_path(&access.image_id).unwrap();
+    let original = std::fs::read(&path).unwrap();
+    image::RgbImage::from_pixel(256, 128, image::Rgb([255, 0, 0]))
+        .save(&path)
+        .unwrap();
+
+    let grid = access.thumbnail_bytes(128);
+    let fit = access.display_bytes(Some(97));
+    assert!(matches!(grid, Err(Error::SourceChanged)));
+    assert!(matches!(fit, Err(Error::SourceChanged)));
+
+    // Restoring the original must not find the replacement under its key.
+    std::fs::write(path, &original).unwrap();
+    for (bytes, width) in [
+        (access.thumbnail_bytes(128).unwrap().1, tier(128)),
+        (access.display_bytes(Some(97)).unwrap().1, 97),
+    ] {
+        assert_eq!(
+            bytes,
+            render::render_sdr(&original, width, DEFAULT_DOWNSCALE)
+                .unwrap()
+                .bytes
+        );
+    }
+}
+
+#[test]
+fn cold_render_waits_for_input_budget_before_reading_the_original() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, library, access) = imported_png(dir.path(), false);
+    let path = library.original_path(&access.image_id).unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    let held = INPUT_BUDGET.acquire(u64::MAX, None).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        tx.send(access.display_bytes(Some(97))).unwrap();
+    });
+    let early = rx.recv_timeout(Duration::from_millis(200));
+    // A read made before admission would still render the old bytes.
+    bytes[32] ^= 1;
+    std::fs::write(path, bytes).unwrap();
+    drop(held);
+    assert!(matches!(early, Err(mpsc::RecvTimeoutError::Timeout)));
+    assert!(matches!(
+        rx.recv_timeout(Duration::from_secs(5)).unwrap(),
+        Err(Error::SourceChanged)
+    ));
+    worker.join().unwrap();
+}
+
+#[test]
+fn original_display_rejects_a_same_length_overwrite() {
+    let dir = tempfile::tempdir().unwrap();
+    let (_session, library, access) = imported_png(dir.path(), false);
+    let path = library.original_path(&access.image_id).unwrap();
+    let mut bytes = std::fs::read(&path).unwrap();
+    assert_eq!(access.display_bytes(None).unwrap().1, bytes);
+    bytes[32] ^= 1;
+    std::fs::write(path, bytes).unwrap();
+    assert!(matches!(
+        access.display_bytes(None),
+        Err(Error::SourceChanged)
+    ));
+}
+
+#[test]
+fn unwritable_pack_serves_grid_and_fit_but_still_requires_source_and_clearance() {
+    use crate::library::{ContentRating, ImageEdit};
+    use crate::session::WorkspaceLensError;
+    use std::fs;
+
+    let dir = tempfile::tempdir().unwrap();
+    let (session, library, access) = imported_png(dir.path(), true);
+    let image = access.image_id.as_str();
+    let id = library.info().id;
     for ((mime, bytes), width) in [
         (access.thumbnail_bytes(128).unwrap(), tier(128)),
         (access.display_bytes(Some(97)).unwrap(), 97),
