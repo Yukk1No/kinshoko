@@ -4,6 +4,7 @@ use super::*;
 use kinshoko_core::desktop::PinNotice;
 
 use crate::blocking;
+use crate::desktop::clipboard::CopyRequest;
 
 pub(super) const ACTION_FLIP_H: &str = "flipH";
 pub(super) const ACTION_FLIP_V: &str = "flipV";
@@ -98,6 +99,24 @@ pub async fn pin_menu_action(
     if menu_pin.as_deref() != Some(pin.as_str()) {
         return Ok(None);
     }
+    if action == ACTION_COPY {
+        // A pin copy supersedes pending reference copies before any worker can run.
+        let request = CopyRequest::begin();
+        return blocking::command(move || {
+            let capture_id = lock(&state(&app).pins)
+                .get(&pin)
+                .and_then(|r| r.capture_id.clone());
+            let copied = match capture_id {
+                Some(capture_id) => copy_capture_image(&app, &capture_id),
+                None => copy_reference_pin(&app, &pin, request),
+            };
+            Ok(Some(match copied {
+                Ok(()) => PinNotice::Copied,
+                Err(e) => e.into(),
+            }))
+        })
+        .await;
+    }
     let trace = if action == ACTION_CLOSE {
         pin_shell::trace::Trace::menu_close()
     } else {
@@ -175,19 +194,6 @@ pub(super) fn menu_action(app: &AppHandle, pin: &str, action: &str) -> Option<Pi
             request_collection(app, &capture_id);
             Some(PinNotice::ChooseSaveLocation)
         }
-        ACTION_COPY => {
-            let capture_id = lock(&state(app).pins)
-                .get(pin)
-                .and_then(|r| r.capture_id.clone());
-            let copied = match capture_id {
-                Some(capture_id) => copy_capture_image(app, &capture_id),
-                None => copy_reference_pin(app, pin),
-            };
-            Some(match copied {
-                Ok(()) => PinNotice::Copied,
-                Err(e) => e.into(),
-            })
-        }
         _ => None,
     }
 }
@@ -219,7 +225,11 @@ pub(in crate::desktop) fn copy_capture_image(
 
 /// 复制资料库钉图（#289）：钉图显示的那一块原图像素（局部钉图只取局部，不带翻转旋转）。经浏览视角：
 /// 被封印、原文件不在时报错，剪贴板保持原样。会读文件。
-fn copy_reference_pin(app: &AppHandle, pin: &str) -> Result<(), CommandError> {
+fn copy_reference_pin(
+    app: &AppHandle,
+    pin: &str,
+    request: CopyRequest<'_>,
+) -> Result<(), CommandError> {
     let saved = lock(&state(app).store)
         .get(pin)
         .cloned()
@@ -227,7 +237,8 @@ fn copy_reference_pin(app: &AppHandle, pin: &str) -> Result<(), CommandError> {
     let PinContent::Reference {
         library_id,
         image_id,
-        ..
+        source_width,
+        source_height,
     } = &saved.content
     else {
         return Err(pin_closed());
@@ -244,16 +255,15 @@ fn copy_reference_pin(app: &AppHandle, pin: &str) -> Result<(), CommandError> {
         library_id,
         image_id,
         |source| {
-            let pixels = source.clipboard_pixels(image_id)?;
             let pixels = match saved.crop {
-                Some(c) => {
-                    image::imageops::crop_imm(&pixels, c.x, c.y, c.width, c.height).to_image()
+                Some(crop) => {
+                    source.clipboard_pixels_crop(image_id, (*source_width, *source_height), crop)?
                 }
-                None => pixels,
+                None => source.clipboard_pixels(image_id)?,
             };
             super::super::clipboard::PreparedImage::prepare(&pixels)
         },
-        |_, prepared| prepared.commit(app),
+        |_, prepared| prepared.commit_for(app, request),
     )
 }
 
