@@ -2,6 +2,7 @@ import { emit } from "@tauri-apps/api/event";
 import { resize } from "../test/platform";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
+import * as cards from "./ArtistDirectoryCard";
 import * as popovers from "../ui/PickerPopover";
 import { PixivDensityContext } from "./density";
 import { homeElement, place, renderHome, setExtraDirectoryArtists } from "./PixivSubscribe.fixtures";
@@ -212,5 +213,25 @@ it.each(["目录", "名片", "批量"])("%s 换库只在打开时才准备选项
     expect(document.activeElement).toBe(trigger);
   } finally {
     picker.mockRestore();
+  }
+});
+
+it("同一窗口内逐像素滚动不重画卡片，视口下沿跨行就补上下一行", async () => {
+  const { index, height, at } = await listAt16();
+  Object.defineProperty(index, "clientHeight", { value: 4 * height - 20 });
+  act(() => resize(index));
+  const card = vi.spyOn(cards, "ArtistDirectoryCard");
+  try {
+    for (const delta of [1, 10, 20]) {
+      index.scrollTop = 16 * height + delta;
+      fireEvent.scroll(index);
+    }
+    expect(card).not.toHaveBeenCalled();
+    expect(at(23)).toBeUndefined();
+    index.scrollTop++;
+    fireEvent.scroll(index);
+    expect(at(23)).toBeTruthy();
+  } finally {
+    card.mockRestore();
   }
 });

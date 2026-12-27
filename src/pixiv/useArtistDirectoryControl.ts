@@ -15,7 +15,8 @@ import {
   type ArtistDirectoryStamp,
 } from "../state/artistDirectory";
 import { useSubscriptionPreviews } from "../subscriptions/subscriptionPreviewsMirror";
-import { normalizePixivArtistId, pixivArtistKey, samePixivArtistId } from "../subscriptions/pixivArtistId";
+import { normalizePixivArtistId, pixivArtistKey } from "../subscriptions/pixivArtistId";
+import { insertedArtists } from "./artistWriteReceipt";
 import type { ApplyLibraryWrites, LibraryWrite } from "./libraryWrites";
 import { usePendingKeyAction } from "./usePendingKeyAction";
 import type { Subscriptions } from "./useSubscriptions";
@@ -31,12 +32,6 @@ const artistKey = (userId: string) => normalizePixivArtistId(userId) ?? userId;
 
 export function isLoginExpiredError(error: unknown): boolean {
   return commandErrorOf(error, "subscriptionSource")?.reason.code === "loginExpired";
-}
-
-/** 这次事务确实新建了这位画师的订阅；`existing` 是别窗先到的同意图写入，不能进本窗撤销闭包。 */
-function insertedByThisWrite(receipt: { writes: { userId: string; outcome: string }[] }, userId: string): boolean {
-  const wanted = artistKey(userId);
-  return receipt.writes.some((write) => write.outcome === "inserted" && artistKey(write.userId) === wanted);
 }
 
 /**
@@ -241,13 +236,7 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       const done = await mark(bulk ? ["bulk", ...keys] : keys, async () => {
         try {
           const receipt = await directory.setSubscriptions(desired);
-          created = waiting.flatMap((row) => {
-            if (!insertedByThisWrite(receipt, row.userId)) return [];
-            const subscription = receipt.snapshot.rows.find((candidate) =>
-              samePixivArtistId(candidate.userId, row.userId),
-            )?.subscription;
-            return subscription ? [{ row, subscription }] : [];
-          });
+          created = insertedArtists(receipt, waiting);
           return true;
         } catch (error) {
           fail(error, "browse.subscribeFailed");

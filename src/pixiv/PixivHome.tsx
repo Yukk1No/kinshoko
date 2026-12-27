@@ -1,5 +1,5 @@
 import { useArtistVisit } from "../subscriptions/artistJump";
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { type ComponentProps, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Feed } from "../bindings/Feed";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -13,7 +13,7 @@ import { useReducedMotion } from "../ui/reducedMotion";
 import { XSmall } from "kubai-icons-react/line";
 import { type ArtistHead, ArtistsView } from "./ArtistsView";
 import { type InspectorControl, PixivInspectorProvider, usePixivInspectorContext } from "./PixivInspector";
-import { PixivSelectionProvider, usePixivSelectionContext } from "./selectionReporting";
+import { PixivSelectionProvider, usePixivSelection } from "./selectionReporting";
 import { FeedView } from "./FeedView";
 import { useCollect, type Collecting } from "./useCollect";
 import { FeedbackContext, useFeedback } from "./useFeedback";
@@ -108,6 +108,11 @@ function PixivHomeView({ safe, status, subs, inspector, frame, leaving, account,
   );
 }
 
+function HomeCompassDock(props: Omit<ComponentProps<typeof CompassDock>, "selection">) {
+  const selection = usePixivSelection();
+  return <CompassDock {...props} selection={selection} />;
+}
+
 function HomeCanvas({
   safe,
   status,
@@ -166,7 +171,6 @@ function HomeCanvas({
   /** 左上的岛里“新建图库”要把建好的库交给哪条自动收图订阅。 */
   const [libraryTarget, setLibraryTarget] = useState<string | null>(null);
   const [compass, setCompass] = useState<HTMLDivElement | null>(null);
-  const selection = usePixivSelectionContext()?.selection ?? null;
   const inspector = usePixivInspectorContext();
   const reduced = useReducedMotion();
   const viewerOpen = inspector?.viewerOpen ?? false;
@@ -409,13 +413,12 @@ function HomeCanvas({
         onCarry={setCarried}
       />
 
-      <CompassDock
+      <HomeCompassDock
         ref={setCompass}
         leaving={leaving}
         place={place}
         onPlace={go}
         results={results !== null}
-        selection={selection}
         viewerOpen={viewerOpen || directWork !== null}
         ranking={rankingControls}
         bookmarks={bookmarkControls}
