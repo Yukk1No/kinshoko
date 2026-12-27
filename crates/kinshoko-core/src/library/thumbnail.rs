@@ -28,6 +28,10 @@ const SDR: &str = "sdr";
 
 const THUMBS_DIR: &str = "thumbs";
 
+// Compressed originals stay resident while waiting for the separate pixel decode budget.
+static INPUT_BUDGET: crate::fidelity::budget::MemoryBudget =
+    crate::fidelity::budget::MemoryBudget::new(256 * 1024 * 1024);
+
 pub(super) fn tier(px: u32) -> u32 {
     thumbnail_tier(px)
 }

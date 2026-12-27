@@ -2,6 +2,37 @@
 
 use super::*;
 
+#[test]
+fn deleting_folder_decisions_uses_an_image_index_on_new_and_reopened_libraries() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("lib");
+    let library = Library::create(&root, "test").unwrap();
+    let connect = || rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    let check_plan = |stage: &str| {
+        // EXPLAIN can use a stale schema if another connection just recreated the index.
+        let plan: String = connect()
+            .query_row(
+                "EXPLAIN QUERY PLAN DELETE FROM folder_decision WHERE image_id = ?1",
+                ["image"],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(
+            plan.contains("SEARCH folder_decision") && plan.contains("image_id=?"),
+            "{stage}: {plan}"
+        );
+    };
+    check_plan("fresh");
+    drop(library);
+    connect()
+        .execute_batch("DROP INDEX folder_decision_by_image")
+        .unwrap();
+    drop(Library::open(&root).unwrap());
+    check_plan("upgraded");
+    drop(Library::open(&root).unwrap());
+    check_plan("reopened");
+}
+
 /// Eagle 来源的图：绑定、区域评论随图删除；删掉被取代的旧版本后新版本不再指向它，重导也不会把
 /// 旧内容带回来。
 #[test]
