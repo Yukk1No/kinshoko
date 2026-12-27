@@ -6,6 +6,7 @@ import { createBackendMirror } from "./backendMirror";
 import {
   createStateTopicBus,
   type EventSource,
+  listenGroup,
   onBackendEvent,
   STATE_CHANGED_EVENT,
   type StateTopic,
@@ -44,6 +45,64 @@ function fakeSource() {
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+describe("listenGroup", () => {
+  it.each([true, false])("部分失败只补读一次，成功的监听先返回：%s", async (early) => {
+    const backend = fakeBackend.typed({});
+    const success = Promise.withResolvers<() => void>();
+    const failure = Promise.withResolvers<() => void>();
+    const received = vi.fn();
+    const missed = vi.fn();
+    let send!: () => void;
+    const stop = vi.fn(() => send());
+    const release = listenGroup((add) => {
+      add<void>((handler) => {
+        send = handler;
+        return success.promise;
+      }, received);
+      add(() => failure.promise, received);
+      add(() => failure.promise, received);
+    }, missed);
+    send();
+    if (early) success.resolve(stop);
+    failure.reject(new Error("listen failed"));
+    await flush();
+    expect(stop).toHaveBeenCalledTimes(early ? 1 : 0);
+    expect(missed).toHaveBeenCalledTimes(1);
+    expect(backend.calls("log_frontend")).toHaveLength(1);
+    send();
+    if (!early) success.resolve(stop);
+    await flush();
+    release();
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(received).toHaveBeenCalledTimes(1);
+  });
+
+  it("释放立即屏蔽回调，迟到的失败不补读，迟到的成功只退订一次", async () => {
+    const late = Promise.withResolvers<() => void>();
+    const failed = Promise.withResolvers<() => void>();
+    const missed = vi.fn();
+    const stop = vi.fn();
+    const received = vi.fn();
+    let send!: () => void;
+    const release = listenGroup((add) => {
+      add<void>((handler) => {
+        send = handler;
+        return late.promise;
+      }, received);
+      add(() => failed.promise, received);
+    }, missed);
+    release();
+    send();
+    failed.reject(new Error("late failure"));
+    late.resolve(stop);
+    await flush();
+    release();
+    expect(received).not.toHaveBeenCalled();
+    expect(missed).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe("状态主题总线", () => {
   it("state-changed 的主题原样交给每个订阅者", async () => {

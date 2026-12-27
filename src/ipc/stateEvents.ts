@@ -6,6 +6,7 @@
  *   镜像在选项里用 `topics` 声明关心的主题，命中即失效重读，不再各自挂事件。
  */
 import { listen } from "@tauri-apps/api/event";
+import { logFailure } from "../runLog";
 
 export type Unlisten = () => void;
 
@@ -74,6 +75,50 @@ function stopQuietly(stop: Unlisten) {
   } catch {
     // 忽略失败：测试撤掉 Tauri 模拟后退订会抛错，这时监听本来就不在了。
   }
+}
+
+type AddListener = <Payload>(
+  listen: (handler: (payload: Payload) => void) => Promise<Unlisten> | Unlisten,
+  handler: (payload: Payload) => void,
+) => void;
+
+/**
+ * 同步登记一组监听，立即返回释放函数。任一挂接失败时整组失效，按调用方的策略补读一次。
+ * 后端可能在返回退订之前就开始派发，甚至退订本身也能触发回调，所以先关闭交付，再逐个退订。
+ */
+export function listenGroup(setup: (add: AddListener) => void, onMissed: () => void): Unlisten {
+  let stops: Unlisten[] | null = [];
+
+  function release() {
+    const attached = stops;
+    stops = null;
+    if (attached) for (const stop of attached) stopQuietly(stop);
+  }
+
+  function failed(error: unknown) {
+    if (!stops) return;
+    release();
+    logFailure("listenGroup", error);
+    onMissed();
+  }
+
+  function register(stop: Unlisten) {
+    if (stops) stops.push(stop);
+    else stopQuietly(stop);
+  }
+
+  try {
+    setup((source, handler) => {
+      const started = source((payload) => {
+        if (stops) handler(payload);
+      });
+      if (typeof started === "function") register(started);
+      else void started.then(register, failed);
+    });
+  } catch (error) {
+    failed(error);
+  }
+  return release;
 }
 
 /**
