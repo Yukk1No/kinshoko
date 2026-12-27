@@ -48,6 +48,17 @@ export function saveStoredAnchor(key: string, anchor: Anchor | null) {
   }
 }
 
+/** A newer scroll or jump may have replaced the location while pages were loading. */
+export function discardStoredAnchor(key: string, expected: Anchor) {
+  const stored = loadStoredAnchor(key);
+  if (stored?.id !== expected.id || stored.delta !== expected.delta) return;
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Storage can be unavailable even after a successful read.
+  }
+}
+
 /** The scroll room a caller leaves past the canvas, such as for controls floating over the wall's bottom edge. */
 export function scrollRoom(el: HTMLElement): number {
   return parseFloat(getComputedStyle(el).paddingBottom) || 0;

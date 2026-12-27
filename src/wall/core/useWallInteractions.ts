@@ -263,7 +263,8 @@ export function useWallInteractions<T extends WallItem>({
 
   const pruneTray = useCallback(() => {
     const sel = liveRef.current.selection;
-    if (!sel || sel.preserveTraySelection) return;
+    if (!sel) return;
+    if (sel.onTrayCloseSelection) return sel.onTrayCloseSelection();
     const next = withoutTray(sel.selected, true);
     if (next.size !== sel.selected.size) sel.onSelectionChange(next);
   }, [withoutTray]);
@@ -343,14 +344,14 @@ export function useWallInteractions<T extends WallItem>({
   };
   openByIdRef.current = activateById;
 
-  /** Selecting an item outside the open tray closes the tray first and keeps that item in place on screen. */
+  /** Resolve the selection against the open tray, keeping the outside item in place on screen. */
   const selectOutsideTray = (id: string, e: Pick<MouseEvent, "shiftKey" | "ctrlKey" | "metaKey">) => {
     const { selection: sel, tray: curTray, trayIds: curTrayIds } = liveRef.current;
     if (!sel || !curTray || !curTrayIds.size || curTrayIds.has(id)) return false;
     prepareTrayClose(id);
-    curTray.onClose();
     interactionRef.current.lastPress = null;
-    selectById(id, e, sel.preserveTraySelection ? undefined : (next) => sel.onSelectionChange(withoutTray(next, true)));
+    selectById(id, e, sel.onTrayCloseSelection ?? ((next) => sel.onSelectionChange(withoutTray(next, true))));
+    curTray.onClose();
     return true;
   };
 
@@ -447,7 +448,7 @@ export function useWallInteractions<T extends WallItem>({
       if (curTrayIds.size && !target?.closest("[data-wall-item], [data-wall-control], [data-wall-tray]")) {
         leaveTray();
       }
-      if (e.ctrlKey || e.metaKey || e.shiftKey || !sel.selected.size) return;
+      if (e.ctrlKey || e.metaKey || e.shiftKey || !(sel.selectedCount ?? sel.selected.size)) return;
       if (target?.closest("[data-wall-item], [data-wall-control]")) return;
       const el = e.currentTarget;
       if (e.clientX - el.getBoundingClientRect().left >= el.clientWidth) return;

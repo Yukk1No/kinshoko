@@ -20,6 +20,7 @@ export function useWallSelectAll(o: {
   shown: BrowserCard[];
   total: number | null;
   openSet: string | null;
+  trayIds: ReadonlySet<string>;
   viewerOpen: boolean;
   onSelectionChange: WallProps["onSelectionChange"];
   onSelectAllStart: WallProps["onSelectAllStart"];
@@ -232,7 +233,19 @@ export function useWallSelectAll(o: {
     frozen,
     canActOnSelection: useCallback(() => !(pending.current?.isCurrent() || frozen.busy()), [frozen]),
     pendingSelectAll: () => (pending.current?.isCurrent() ? pending.current : null),
-    preserveTraySelection: !!frozen.snapshot() || isLeafSelection(o.selected),
+    onTrayCloseSelection: (next?: Set<string>) => {
+      if (!o.trayIds.size || frozen.snapshot() || isLeafSelection(o.selected)) {
+        if (next) select(next);
+        return;
+      }
+      const host = o.trayIds.values().next().value;
+      const ids = next ?? o.selected;
+      const kept = new Set([...ids].filter((id) => !o.trayIds.has(id) || id === host));
+      if (host && kept.has(host)) {
+        // The first page shares its ID with the closed stack. Resolve other selected stacks before marking leaves.
+        select(leafSelection(new Set(idsOf(o.shown.filter((card) => kept.has(card.id))))));
+      } else if (next || kept.size !== ids.size) select(kept);
+    },
     actionCards: (cards: BrowserCard[]) =>
       isLeafSelection(o.selected) && o.selected.has(cards[0]?.id) ? selectedCards() : cards,
   };

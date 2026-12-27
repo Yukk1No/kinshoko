@@ -12,7 +12,8 @@ import type { WallStore } from "./wallResults";
 import { releaseStartup, startupWallPage } from "../startupGate";
 import { markStartup } from "../startupTiming";
 import { errorText } from "../ipc/commandError";
-import { stackHolding, withoutPages, pagesOf } from "./imageSets";
+import { discardStoredAnchor } from "./core/useWallViewport";
+import { withoutPages, pagesOf } from "./imageSets";
 
 export type WallReadFailure = { action: "reload" | "loadMore"; reason: string; count: number };
 
@@ -41,7 +42,12 @@ export function useWallPages({
   store: WallStore;
   cursor: string | null;
   pager: BrowsePager;
-  view: MutableRefObject<{ conditions: ConditionTree; workspaceScope: WorkspaceScope; safeMode: boolean }>;
+  view: MutableRefObject<{
+    conditions: ConditionTree;
+    workspaceScope: WorkspaceScope;
+    safeMode: boolean;
+    cleanupKey: string | null;
+  }>;
   preservedIds: MutableRefObject<ReadonlySet<string>>;
   syncSelection: (cards: BrowserCard[], append: boolean, all: BrowserCard[], more: string | null) => void;
   releasePage: MutableRefObject<boolean>;
@@ -116,7 +122,7 @@ export function useWallPages({
     async (want: number) => {
       const gen = pager.begin();
       inflight.current = gen;
-      const { conditions, workspaceScope, safeMode } = view.current;
+      const { conditions, workspaceScope, safeMode, cleanupKey } = view.current;
       const current = () => pager.current(gen);
       if (!safeMode) safeTiming.mark("rebrowse-start");
       const shown = store.now().cards;
@@ -134,6 +140,9 @@ export function useWallPages({
           let count = 0;
           let stacked = 0;
           let acceptedStatus: WorkspaceStatus | null = null;
+          const anchor = coreRef.current?.restoring() ? coreRef.current.getAnchor() : null;
+          let holder: string | undefined;
+          let complete = true;
           try {
             do {
               const page = await workspaceBrowse(
@@ -150,19 +159,20 @@ export function useWallPages({
               if (!current()) return;
               markStartup("wallFirstPage");
               startupWallPage(page.cards.length);
+              if (acceptedStatus && (acceptedStatus.revision !== page.status.revision || count !== page.total))
+                complete = false;
+              if (page.status.libraries.some((entry) => entry.unavailable)) complete = false;
               acceptedStatus = page.status;
               for (const card of page.cards) {
+                if (anchor && !holder && (card.id === anchor.id || card.set?.pages.some((p) => p.id === anchor.id)))
+                  holder = card.id;
                 const kept = card.placeholder ? undefined : held.get(card.id);
                 next.push(kept ? { ...card, placeholder: kept } : card);
               }
               after = page.nextCursor;
               count = page.total;
               stacked = (page.images ?? page.total) - page.total;
-              const isRestoring = coreRef.current?.restoring() ?? false;
-              const target = isRestoring ? coreRef.current?.getAnchor()?.id : undefined;
-              const stack = target ? stackHolding(next, target) : null;
-              if (stack && stack !== target) coreRef.current?.setAnchor({ id: stack, delta: 0 });
-              if (next.length >= want && !(target && !stack && !next.some((c) => c.id === target))) break;
+              if (next.length >= want && (!anchor || holder || coreRef.current?.getAnchor() !== anchor)) break;
             } while (after);
           } catch (e) {
             // 有意立即重试、不等待（#839 D-M3）：游标过期是从头重读，不是等后端的事办完，不套镜像的 150ms 间隔。
@@ -185,6 +195,22 @@ export function useWallPages({
           if (!acceptedStatus) return;
           // 选择修剪看后端实际还在的卡片（含刚先移走、后端尚未结算的）：期间别的图库推修订或部分失败放回时，不提前剪掉仍在途的选中项。
           if (!pager.deliver({ token: gen, status: acceptedStatus, cards: fetched })) return;
+          const core = coreRef.current;
+          if (anchor && core?.restoring() && core.getAnchor() === anchor) {
+            if (holder && holder !== anchor.id) core.setAnchor({ id: holder, delta: 0 });
+            if (
+              !holder &&
+              !after &&
+              complete &&
+              !pending.size &&
+              next.length === count &&
+              cleanupKey &&
+              view.current.cleanupKey === cleanupKey
+            ) {
+              discardStoredAnchor(cleanupKey, anchor);
+              core.setAnchor(null);
+            }
+          }
           syncSelection(next, false, next, after);
           if (!safeMode) {
             safeTiming.mark("cards-returned");
