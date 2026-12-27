@@ -15,6 +15,8 @@ import {
   lists,
   member,
   memberGroup,
+  MISSING,
+  SEALED,
   mount,
   NOV_18,
   pane,
@@ -257,4 +259,58 @@ describe("参考组页：底边", () => {
     await settle();
     expect(document.activeElement?.className).toContain("desk-title");
   });
+});
+
+it("缺图时只重读当前组，保留两块和成员位置，恢复后封印不触发重试", async () => {
+  desk.members = [member("m1"), closed("m2"), closed("m3")];
+  desk.states = { m1: MISSING, m2: MISSING, m3: SEALED };
+  await show();
+  const tiles = () => [...memberGroup().querySelectorAll<HTMLElement>(".desk-plate")];
+  const before = tiles();
+  const layout = before.map((tile) => tile.style.cssText);
+  ipc.group.mockClear();
+  ipc.lists.mockClear();
+  desk.states = { m3: SEALED };
+  await pressed("重试");
+  expect(ipc.group).toHaveBeenCalledExactlyOnceWith("g1");
+  expect(ipc.lists).not.toHaveBeenCalled();
+  expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
+  expect(tiles().map((tile) => tile.style.cssText)).toEqual(layout);
+  expect(tiles().every((tile, i) => tile === before[i])).toBe(true);
+  expect(memberGroup().querySelectorAll("img")).toHaveLength(2);
+  await settle();
+  expect(focused()).toBe("提到最前 第 1 张（主库）");
+});
+
+it("只有托盘缺图时也能重试，读取失败保留原图格和重试入口", async () => {
+  desk.members = [member("m1"), closed("m2")];
+  desk.states = { m2: MISSING };
+  await show();
+  const tile = screen.getByRole("button", { name: "钉住 第 2 张（主库）" });
+  ipc.group.mockRejectedValueOnce({ code: "io", message: "读不出" });
+  await pressed("重试");
+  expect(tile.isConnected).toBe(true);
+  expect(tile.getAttribute("aria-description")).toBe("参考图已从图库中删除");
+  desk.states = {};
+  await pressed("重试");
+  expect(tile.getAttribute("aria-description")).toBeNull();
+  await settle();
+  expect(document.activeElement === tile).toBe(true);
+  expect(repinAll()).toBeTruthy();
+});
+
+it("等重试时已移到别处，恢复后不抢回焦点", async () => {
+  desk.members = [member("m1"), closed("m2")];
+  desk.states = { m2: MISSING };
+  await show();
+  const read = Promise.withResolvers<ReturnType<typeof view>>();
+  ipc.group.mockReturnValueOnce(read.promise);
+  await pressed("重试");
+  const other = screen.getByRole("button", { name: "提到最前 第 1 张（主库）" });
+  act(() => other.focus());
+  desk.states = {};
+  await act(async () => read.resolve(view("g1")));
+  await settle();
+  expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
+  expect(document.activeElement === other).toBe(true);
 });

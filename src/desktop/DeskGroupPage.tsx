@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useCallback, useRef, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Pin } from "kubai-icons-react/line";
 import type { GroupSummary } from "../bindings/GroupSummary";
@@ -10,6 +10,7 @@ import { RetryNotice } from "../ui/RetryNotice";
 import { ScrollArea } from "../ui/ScrollArea";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
+import { useFocusAfter } from "./deskFocus";
 import { DeskLayout } from "./DeskLayout";
 import { entriesOf, isClosed, type Entry, type TileRegion } from "./groupMembers";
 import { groupLabel } from "./groupLabel";
@@ -53,6 +54,8 @@ export function DeskGroupPage({
   onRepinAll: () => void;
 }) {
   const { t } = useTranslation("desktop");
+  const page = useRef<HTMLDivElement>(null);
+  const focusAfter = useFocusAfter(page);
   const entries = view ? entriesOf(view) : [];
   const pinned = entries.filter((e) => !isClosed(e));
   const closed = entries.filter(isClosed);
@@ -70,6 +73,33 @@ export function DeskGroupPage({
     />
   );
 
+  const missing = (entry: Entry) => entry.status.state.kind === "unavailable";
+  const pinnedMissing = pinned.find(missing);
+  const retryId = (pinnedMissing ?? shelved.find(missing))?.member.id;
+  // 等按钮真的卸载再安排焦点，移动盘重连慢也不会耗尽 useFocusAfter 的等待时间。
+  const retryRef = useCallback(
+    (button: HTMLButtonElement | null) => {
+      if (!button) return;
+      return () => {
+        if (document.activeElement !== button) return;
+        focusAfter((root) => {
+          if (button.isConnected) return null;
+          const tiles = [...root.querySelectorAll<HTMLElement>(".desk-plate-body")];
+          return (
+            tiles.find((tile) => tile.closest<HTMLElement>("[data-member]")?.dataset.member === retryId) ??
+            tiles[0] ??
+            root
+          );
+        });
+      };
+    },
+    [focusAfter, retryId],
+  );
+  const retry = (
+    <button ref={retryRef} type="button" className="k-btn is-quiet is-sm desk-shelf-act" onClick={onRetry}>
+      <span className="k-label">{t("deskPanel.retry")}</span>
+    </button>
+  );
   let body: ReactNode = null;
   if (group.problem) {
     body = (
@@ -89,6 +119,8 @@ export function DeskGroupPage({
   return (
     <ScrollArea className="desk-scroll-area">
       <div
+        ref={page}
+        tabIndex={-1}
         className="desk-scroll"
         role="group"
         aria-label={t("groups.membersLabel", { name: groupLabel(group) })}
@@ -99,6 +131,7 @@ export function DeskGroupPage({
           <>
             <div className="desk-stick">
               <ShelfHead title={t("deskPanel.onDesk")} count={pinned.length}>
+                {pinnedMissing && retry}
                 {pinned.length >= 2 && pinned.length <= 4 && <DeskLayout key={group.id} groupId={group.id} />}
               </ShelfHead>
             </div>
@@ -111,6 +144,7 @@ export function DeskGroupPage({
           <>
             <div className="desk-stick is-tray">
               <ShelfHead title={t("deskPanel.offDesk")} count={shelved.length}>
+                {!pinnedMissing && retryId !== undefined && retry}
                 <Tip label={t("deskPanel.repinAll")}>
                   <button
                     type="button"

@@ -1,5 +1,5 @@
 import { PaneOpenContext } from "../shell/paneFit";
-import { memo, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { createRef, memo, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { PanelLeftOpen, PanelRight, Search as SearchIcon, XSmall } from "kubai-icons-react/line";
@@ -138,6 +138,14 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
   );
   // 查找框最前面那一段：只在看的文件夹、它的条件或安全模式视角换了时重画（查找框按它量宽度）。
   const current = smartFolders?.current ?? null;
+  // 仅同一图库的同一张纸签在顶栏内换位时沿用焦点与条件卡。
+  const leadMemory = useMemo(
+    () => ({
+      key: JSON.stringify([current?.libraryId, current?.folder.id]),
+      ref: createRef<{ focused: boolean; open: boolean }>(),
+    }),
+    [current?.libraryId, current?.folder.id],
+  );
   const latest = useRef(current);
   latest.current = current;
   // biome-ignore lint/correctness/useExhaustiveDependencies: current 每次都是新对象，纸签自行订阅同库目录与范围名称
@@ -151,8 +159,10 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
       edit: () => latest.current?.edit(),
       widen: () => latest.current?.widen(),
     };
-    return (slot: SearchLeadSlot) => <SmartFolderLead key={folder.id} current={stable} {...slot} />;
-  }, [current?.folder, current?.libraryId, current?.safe, workspaceScope, safe]);
+    return (slot: SearchLeadSlot) => (
+      <SmartFolderLead key={leadMemory.key} memory={leadMemory.ref} current={stable} {...slot} />
+    );
+  }, [current?.folder, current?.libraryId, current?.safe, workspaceScope, safe, leadMemory]);
   const room = leadRoom(typed);
   const tools = (
     <>

@@ -337,3 +337,33 @@ fn the_tagger_vocabulary_is_read_from_the_name_column_of_selected_tags_csv() {
     let vocabulary = ExternalVocabulary::new(names, &TagTranslations::default());
     assert_eq!(vocabulary.by_name("Hatsune Miku"), ["hatsune_miku"]);
 }
+
+#[test]
+fn mixed_matches_across_batches_keep_order_and_identity() {
+    let dir = tempfile::tempdir().unwrap();
+    let names: Vec<_> = (0..513).map(|i| format!("tag{i:03}")).collect();
+    let tags: Vec<_> = names.iter().rev().map(String::as_str).collect();
+    let (library, _) = import(dir.path(), &[&tags]);
+    let vocabulary = ExternalVocabulary::new(
+        names.iter().step_by(2).cloned(),
+        &TagTranslations::default(),
+    );
+    let first = library.map_eagle_tags(&vocabulary, ZH).unwrap();
+    assert_eq!(first.matched.len(), 257);
+    assert_eq!(
+        unmatched(&first),
+        names.iter().skip(1).step_by(2).cloned().collect::<Vec<_>>()
+    );
+    for (row, name) in first.matched.iter().zip(names.iter().step_by(2)) {
+        assert_eq!(&row.tag.name, name);
+        assert_eq!(row.external, std::slice::from_ref(name));
+        assert_eq!(row.basis, MatchBasis::Name);
+        assert_eq!(row.count, 1);
+    }
+    let again = library.map_eagle_tags(&vocabulary, ZH).unwrap();
+    assert_eq!(again.matched.len(), first.matched.len());
+    for (row, previous) in again.matched.iter().zip(&first.matched) {
+        assert_eq!(row.basis, MatchBasis::Earlier);
+        assert_eq!(row.tag.id, previous.tag.id);
+    }
+}

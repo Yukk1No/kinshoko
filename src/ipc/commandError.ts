@@ -20,7 +20,7 @@ const t = (key: string, params?: Params): string =>
   (i18n.t as (key: string, options?: object) => string)(`errors:${key}`, params);
 
 /** 参考图此刻取不到的原因。 */
-function unavailableReasonText(reason: UnavailableReason): string {
+export function unavailableReasonText(reason: UnavailableReason): string {
   switch (reason.kind) {
     case "libraryUnavailable":
       return t("unavailable.libraryUnavailable", { cause: formatCommandError(reason.cause) });

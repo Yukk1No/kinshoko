@@ -1,6 +1,6 @@
 import { Popover } from "@base-ui/react/popover";
 import { ChevronDown, Folder, FolderSearch, Unplug } from "kubai-icons-react/line";
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { memo, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { useUiLang } from "../i18n";
@@ -176,9 +176,10 @@ function SmartFolderCard({
 /** 智能文件夹的纸签。`room` 是它最多能占的宽度。 */
 export const SmartFolderLead = memo(function SmartFolderLead({
   current,
+  memory,
   room,
   onFit,
-}: { current: Current } & SearchLeadSlot) {
+}: { current: Current; memory?: RefObject<{ focused: boolean; open: boolean } | null> } & SearchLeadSlot) {
   const { folder, libraryId, safe } = current;
   const { t } = useTranslation("workspace");
   const { t: library } = useTranslation("library");
@@ -199,6 +200,19 @@ export const SmartFolderLead = memo(function SmartFolderLead({
   const total = folder.query.conditions.length;
   const content = JSON.stringify([folder.name, scope, folder.query, lang]);
   const { lead, fit } = useLeadFit(room, !!state, onFit, content, open);
+  useLayoutEffect(() => {
+    const trigger = lead.current;
+    if (!memory || !trigger) return;
+    if (memory.current?.open) setOpen(true);
+    else if (memory.current?.focused) trigger.focus({ preventScroll: true });
+    // 旧位置卸载前记下状态，新位置在绘制前接回。条件卡的焦点由 Popover 管理。
+    return () => {
+      memory.current = {
+        focused: document.activeElement === trigger,
+        open: trigger.getAttribute("aria-expanded") === "true",
+      };
+    };
+  }, [lead, memory]);
   const rest = total - Math.min(fit.terms, total);
   const saved = fit.scope || fit.terms > 0 || fit.count;
   return (
