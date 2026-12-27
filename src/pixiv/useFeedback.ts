@@ -44,6 +44,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
   // 改成了的收藏也记进会话记忆，图库的详情面板据此显示心形。
   const memory = useContext(BookmarkMemory);
   const remember = memory?.remember;
+  const session = memory?.writeSession;
   const local = useBookmarkSession();
   const visibility = memory?.visibility ?? local.visibility;
   const undo = memory?.undo ?? local.undo;
@@ -122,6 +123,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
         if (!options.quiet) toast?.error(t("reason.loginExpired"));
         return false;
       }
+      if (session && !session.current()) return false;
       const key = `w:${work.id}`;
       if (!begin(key)) return false;
       // 在发出写入前就让旧撤销失效，包含从另一张图或另一个入口发起的写入。
@@ -131,11 +133,11 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
       setBookmarks((map) => new Map(map).set(work.id, on));
       const isPrivate = options.private ?? (work.explicit || (on && visibility.current.get(work.id) === true));
       try {
-        await subscriptionSetBookmark(work.id, on, isPrivate);
+        await subscriptionSetBookmark(work.id, on, isPrivate, session?.ownerUserId);
         if (on) visibility.current.set(work.id, isPrivate);
         else visibility.current.delete(work.id);
         lastChange.current.set(work.id, ++sequence.current);
-        remember?.(work, on);
+        if (!session || session.current()) remember?.(work, on);
         return true;
       } catch (error) {
         setBookmarks((map) => restore(map, work.id, before));
@@ -147,7 +149,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
         end(key);
       }
     },
-    [t, begin, end, bookmarks, toast, expired, remember, visibility, undo],
+    [t, begin, end, bookmarks, toast, expired, remember, visibility, undo, session],
   );
 
   /** 轻提示上的“订阅”晚些才点：用那时的订阅名单。 */
@@ -165,6 +167,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
         if (!options.quiet) toast?.error(t("reason.loginExpired"));
         return false;
       }
+      if (session && !session.current()) return false;
       const key = `a:${artist.userId}`;
       if (!begin(key)) return false;
       // 任一入口再次写这位画师时，旧提示都不能再改关注。
@@ -174,7 +177,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
       setFollows((map) => new Map(map).set(artist.userId, on));
       try {
         try {
-          await subscriptionSetFollow(artist.userId, on, options.private ?? false);
+          await subscriptionSetFollow(artist.userId, on, options.private ?? false, session?.ownerUserId);
         } catch (error) {
           setFollows((map) => restore(map, artist.userId, before));
           options.onError?.(error);
@@ -182,13 +185,16 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
             toast?.error(t(on ? "browse.followFailed" : "browse.unfollowFailed", { error: errorText(error) }));
           return false;
         }
+        if (session && !session.current()) return true;
         const suggest = options.suggestSubscribe ?? true;
         if (on && suggest && !options.quiet && subs?.ready && !subs.artist(artist.userId))
           toast?.show({
             title: t("browse.followedArtist", { name: artist.name }),
             action: {
               label: t("browse.subscribe"),
-              onClick: () => void latestSubs.current?.subscribeArtist(artist),
+              onClick: () => {
+                if (!session || session.current()) void latestSubs.current?.subscribeArtist(artist);
+              },
             },
           });
         return true;
@@ -196,7 +202,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
         end(key);
       }
     },
-    [t, begin, end, follows, subs, toast, expired],
+    [t, begin, end, follows, subs, toast, expired, session],
   );
 
   const setFollowRef = useRef(setFollow);
@@ -207,7 +213,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
       const tokens = followUndo.current;
       const release = () => tokens.get(artist.userId) === token && tokens.delete(artist.userId);
       const removed = await setFollow(artist, false, { undo: token });
-      if (!removed || !toast || tokens.get(artist.userId) !== token) {
+      if (!removed || !toast || (session && !session.current()) || tokens.get(artist.userId) !== token) {
         release();
         return;
       }
@@ -218,12 +224,13 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
           kind: "undo",
           onClick: () => {
             // 只知道已关注时，不能推断原来是公开关注。
-            if (release()) void setFollowRef.current(artist, true, { private: previous !== "public" });
+            if (release() && (!session || session.current()))
+              void setFollowRef.current(artist, true, { private: previous !== "public" });
           },
         },
       });
     },
-    [setFollow, toast, t],
+    [setFollow, toast, t, session],
   );
 
   const setBookmarkRef = useRef(setBookmark);
@@ -240,12 +247,12 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
         return undo.delete(work.id);
       };
       const removed = await setBookmark(work, false, { undo: token });
-      if (!removed || !toast || undo.get(work.id) !== token) {
+      if (!removed || !toast || (session && !session.current()) || undo.get(work.id) !== token) {
         release();
         return removed;
       }
       const restoreBookmark = async () => {
-        if (!release()) return;
+        if (!release() || (session && !session.current())) return;
         const done = await setBookmarkRef.current(work, true, { private: wasPrivate ?? true });
         if (done && wasPrivate === undefined) toast.show({ title: t("browse.restoredPrivate"), tone: "success" });
       };
@@ -259,7 +266,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
       });
       return true;
     },
-    [setBookmark, t, toast, visibility, undo],
+    [setBookmark, t, toast, visibility, undo, session],
   );
 
   const bookmarkPending = useCallback((workId: string) => pending.has(`w:${workId}`), [pending]);

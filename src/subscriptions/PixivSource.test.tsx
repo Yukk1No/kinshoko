@@ -84,7 +84,7 @@ describe("什么时候联网", () => {
     fireEvent.click(await screen.findByRole("button", { name: "在 pixiv 公开收藏" }));
     await waitFor(() => expect(filled()).toBe(true));
     expect(fake.calls("subscription_set_bookmark").map((call) => call.args)).toEqual([
-      { illustId: "42", on: true, private: false },
+      { illustId: "42", on: true, private: false, ownerUserId: account.userId },
     ]);
     show({ imageId: "other" });
     show({});
@@ -135,6 +135,21 @@ describe("什么时候联网", () => {
     fireEvent.click(undo);
     expect(fake.calls("subscription_set_bookmark").map((call) => call.args.on)).toEqual([false, true]);
   });
+
+  it.each([{ safe: true }, { status: status({ login: { state: "expired", account } }) }])(
+    "安全模式或登录状态往返后旧撤销失效 %o",
+    async (change) => {
+      const { fake, show } = start(work("42", { bookmarked: true }));
+      fireEvent.click(heart());
+      await waitFor(() => expect(filled()).toBe(true));
+      fireEvent.click(heart());
+      const undo = await screen.findByRole("button", { name: "撤销" });
+      show(change);
+      show({});
+      fireEvent.click(undo);
+      expect(fake.calls("subscription_set_bookmark")).toHaveLength(1);
+    },
+  );
 
   it("换账号后不执行上一账号的撤销", async () => {
     const { fake, show } = start(work("42", { bookmarked: true }));
