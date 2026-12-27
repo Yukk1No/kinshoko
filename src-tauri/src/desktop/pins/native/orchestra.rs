@@ -154,6 +154,7 @@ struct Live {
     fresh: bool,
     /// 上一次绘制按哪个显示器配置文件转的颜色。
     profile: Option<Arc<[u8]>>,
+    display_scale: f64,
     pending: Option<Pending>,
     /// 路上有事时来的更新：是否手势中。
     dirty: Option<bool>,
@@ -388,6 +389,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 window: None,
                 fresh: false,
                 profile: None,
+                display_scale: 1.0,
                 pending: None,
                 dirty: None,
                 gesture_until: None,

@@ -365,6 +365,25 @@ mod tests {
         close(p.placement.scale, f64::from(MIN_SIDE) / 200.0);
     }
 
+    #[test]
+    fn mixed_parity_rotations_are_reversible_on_either_side_of_the_origin() {
+        for (x, y) in [(100, 100), (-100, -100), (0, -1)] {
+            for (w, h) in [(101, 100), (100, 101), (101, 200)] {
+                let mut p = pin(w, h, at(x, y, 1.0));
+                let start = p.rect();
+                for direction in [1, -1] {
+                    p.rotate(direction);
+                    p.rotate(-direction);
+                    assert_eq!(p.rect(), start);
+                    for _ in 0..4 {
+                        p.rotate(direction);
+                    }
+                    assert_eq!(p.rect(), start);
+                }
+            }
+        }
+    }
+
     // 原型场景：绕中心旋转（SavedPin::rotate 沿用）。
     #[test]
     fn rotation_turns_around_the_centre() {

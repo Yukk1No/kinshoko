@@ -13,14 +13,21 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::core::{BOOL, PCWSTR};
 
 use crate::ScreenRect;
-use crate::displays::{Display, Layout, scale_from_dpi};
+use crate::displays::{Display, Layout, ProfileStamp, scale_from_dpi};
 
-/// 现在的显示器布局（配置文件只取路径）。
+/// 现在的显示器布局（配置文件取路径和修改标识）。
 pub(super) fn layouts() -> Vec<Layout> {
     monitors()
         .into_iter()
         .map(|m| {
-            let profile = profile_path(&m.id).map(|p| p.to_string_lossy().into_owned());
+            let profile = profile_path(&m.id).map(|path| {
+                let metadata = path.metadata().ok();
+                ProfileStamp {
+                    path,
+                    modified: metadata.as_ref().and_then(|m| m.modified().ok()),
+                    len: metadata.map(|m| m.len()),
+                }
+            });
             Layout {
                 id: m.id,
                 rect: m.rect,

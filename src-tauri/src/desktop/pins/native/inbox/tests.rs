@@ -169,3 +169,14 @@ fn permanently_rejected_detach_quiets_down_and_new_input_recovers_the_fifo() {
         [Event::Render(RenderEvent::Detached { .. }), Event::Input(_)]
     ));
 }
+
+#[test]
+fn exit_takes_the_whole_fifo_even_when_the_wake_was_rejected() {
+    let (inbox, posts, _rx) = rig(true);
+    for _ in 0..=BATCH {
+        input(&inbox);
+    }
+    assert_eq!(inbox.take_for_exit().len(), BATCH + 1);
+    assert!(inbox.take_for_exit().is_empty());
+    assert_eq!(posts.load(Ordering::Relaxed), 1);
+}

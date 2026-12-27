@@ -110,3 +110,50 @@ fn settling_while_a_draw_is_in_flight_still_fits_the_window_back() {
     assert_eq!(r.o.shell().window(A), Some(fit));
     assert_eq!(r.o.next_deadline(), None);
 }
+
+#[test]
+fn static_pin_redraws_on_dpi_and_profile_changes() {
+    let mut r = Rig::shown();
+    let mut display = Display {
+        id: "A".into(),
+        rect: SCREEN,
+        scale: 1.5,
+        profile: None,
+    };
+    r.o.shell().set_displays(vec![display.clone()]);
+    r.run();
+    assert_eq!(r.draws().pop().unwrap().display_scale, 1.5);
+    for byte in [1, 2] {
+        display.profile = Some(vec![byte]);
+        r.o.shell().set_displays(vec![display.clone()]);
+        r.run();
+        assert_eq!(
+            r.draws().pop().unwrap().display.as_deref(),
+            Some(&[byte][..])
+        );
+    }
+    r.o.shell().set_displays(vec![display]);
+    r.run();
+    assert!(r.draws().is_empty());
+}
+
+#[test]
+fn pure_translation_across_dpi_boundaries_redraws_even_with_identical_profiles() {
+    let mut r = Rig::shown_on(vec![
+        Display {
+            id: "A".into(),
+            rect: SCREEN,
+            scale: 1.0,
+            profile: None,
+        },
+        Display {
+            id: "B".into(),
+            rect: ScreenRect { x: 2560, ..SCREEN },
+            scale: 1.5,
+            profile: None,
+        },
+    ]);
+    r.pointer((150, 150), PointerEvent::Down(PointerButton::Primary));
+    r.pointer((3150, 150), PointerEvent::Move);
+    assert_eq!(r.draws().pop().unwrap().display_scale, 1.5);
+}

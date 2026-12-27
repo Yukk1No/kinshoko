@@ -31,13 +31,21 @@ pub fn scale_from_dpi(dpi: u32) -> f64 {
     f64::from(dpi) / 96.0
 }
 
-/// 比较用的显示器布局：配置文件按路径认，不必每次读文件。
+/// Compare file identity and metadata without reading every profile on every timer tick.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ProfileStamp {
+    pub path: std::path::PathBuf,
+    pub modified: Option<std::time::SystemTime>,
+    pub len: Option<u64>,
+}
+
+/// 比较用的显示器布局。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Layout {
     pub id: String,
     pub rect: ScreenRect,
     pub scale: f64,
-    pub profile: Option<String>,
+    pub profile: Option<ProfileStamp>,
 }
 
 /// 记住上一次的布局，报告变化。
@@ -70,8 +78,22 @@ mod tests {
                 height: 1440,
             },
             scale,
-            profile: profile.map(Into::into),
+            profile: profile.map(|path| ProfileStamp {
+                path: path.into(),
+                modified: None,
+                len: None,
+            }),
         }
+    }
+
+    #[test]
+    fn rewritten_profile_at_the_same_path_is_a_change() {
+        let mut watch = DisplayWatch::default();
+        let mut display = layout("A", 0, 1.0, Some("screen.icm"));
+        assert!(!watch.update(vec![display.clone()]));
+        display.profile.as_mut().unwrap().modified = Some(std::time::UNIX_EPOCH);
+        assert!(watch.update(vec![display.clone()]));
+        assert!(!watch.update(vec![display]));
     }
 
     #[test]

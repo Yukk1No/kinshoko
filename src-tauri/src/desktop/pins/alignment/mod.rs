@@ -385,6 +385,7 @@ fn perform(app: &AppHandle, action: AlignmentAction) {
             }
             super::stop_waiting(app, &pin);
         }
+        // Must finish inline: the exit barrier acknowledges preceding courier jobs.
         AlignmentAction::Writeback(save) => writeback(app, save),
     }
 }
