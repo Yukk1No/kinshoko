@@ -273,6 +273,21 @@ describe("订阅页查看器的 Dock", () => {
 });
 
 describe("订阅页查看器的图像来源", () => {
+  it("键盘重试作品后可以立即翻页和返回", async () => {
+    quadrants();
+    const root = await open("作品1，画师");
+    fireEvent.error(viewerImage() as HTMLImageElement);
+    const retry = within(root).getByRole("button", { name: "重试" });
+    retry.focus();
+    if (fireEvent.keyDown(document.activeElement!, { key: "Enter" })) fireEvent.click(retry);
+    expect(within(root).queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(root);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(viewerTitle()).toBe("作品2");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(queryViewer()?.hasAttribute("inert") ?? true).toBe(true);
+  });
+
   it("原图读完之前由预览图顶着；读不出时预览图留着，说明安静，方向键照常翻页", async () => {
     quadrants();
     await open("作品1，画师");

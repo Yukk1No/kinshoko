@@ -18,6 +18,7 @@ type Queued = { path: string; opened: OpenedPackage } | { path: string; report: 
 let waiting: Queued[] = [];
 let pending: Queued | null = null;
 let directReads = 0;
+let externalRestores = 0;
 const listeners = new Set<() => void>();
 /** 工作区在时，“打开”已有副本经它切到那个图库。 */
 let libraryOpener: ((libraryId: string) => void) | null = null;
@@ -55,9 +56,18 @@ export function closePackage() {
   emit();
 }
 
+/** 历史快照与旧备份恢复没有占用文件对话框，等后端释放恢复锁后再读取双击的文件。 */
+export function beginExternalRestore() {
+  externalRestores++;
+  return () => {
+    externalRestores--;
+    void advance();
+  };
+}
+
 /** 已读过的备份也要更新副本与偏好设置；首次读取失败只报一次，继续下一份。 */
 async function advance() {
-  if (current || pending || directReads) return;
+  if (current || pending || directReads || externalRestores) return;
   const next = waiting.shift();
   if (!next) return;
   pending = next;

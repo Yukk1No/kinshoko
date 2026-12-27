@@ -112,6 +112,28 @@ describe("从查看器钉到桌面（#65）", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it("框选工具持有焦点时连续 Esc 依次取消框选、退出只看画、返回墙", () => {
+    const close = vi.fn();
+    render(<Viewer libraryId="L1" card={card} onClose={close} />);
+    const root = screen.getByRole("region", { name: "原图查看器" });
+    fireEvent.keyDown(root, { key: "f" });
+    const stage = screen.getByAltText("正在查看的参考图").parentElement!;
+    fireEvent.pointerDown(stage, { pointerId: 1, clientX: 110, clientY: 110, button: 0, shiftKey: true });
+    fireEvent.pointerMove(stage, { pointerId: 1, clientX: 310, clientY: 210 });
+    fireEvent.pointerUp(stage, { pointerId: 1 });
+    within(cropReadout("200 × 100")).getByRole("button", { name: "重选" }).focus();
+    const escape = () => fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    escape();
+    expect(screen.queryByLabelText("选区")).toBeNull();
+    expect(document.activeElement).toBe(root);
+    expect(root.hasAttribute("data-focus")).toBe(true);
+    escape();
+    expect(root.hasAttribute("data-focus")).toBe(false);
+    expect(close).not.toHaveBeenCalled();
+    escape();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it("点工具后拖动，Enter 钉住所框的局部。重新框到图外时不能再钉上一次的局部", async () => {
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
     const stage = screen.getByAltText("正在查看的参考图").parentElement!;
