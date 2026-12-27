@@ -33,7 +33,7 @@ export function SealedImportPreview({
   const { t } = useTranslation("importing", { keyPrefix: "sealedPreview" });
   const closePreview = useEffectEvent(onClose);
   const [grid, setGrid] = useState<Grid | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [hasPreview, setHasPreview] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const stop = useRef<() => void>(null);
   useLayoutEffect(() => {
@@ -71,7 +71,7 @@ export function SealedImportPreview({
     document.addEventListener("visibilitychange", hidden);
     const safe = onSafeModeSetting(end);
     const workspace = onWorkspaceChanged(end);
-    setLoading(true);
+    setHasPreview(false);
     setGrid(null);
     setProblem(null);
     const fail = (error: unknown) => {
@@ -102,7 +102,7 @@ export function SealedImportPreview({
             urls.set(image, url);
             image.src = url;
             image.style.visibility = "visible";
-            setLoading(false);
+            setHasPreview(true);
           }
           reading = false;
         };
@@ -156,7 +156,7 @@ export function SealedImportPreview({
           {t("stopped", { problem })}
         </p>
       ) : (
-        loading && (
+        (!grid?.items.length || !hasPreview) && (
           <p className="k-description is-spaced" role="status">
             {t("loading")}
           </p>
