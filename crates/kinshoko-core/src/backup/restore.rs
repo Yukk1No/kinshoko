@@ -268,19 +268,21 @@ pub fn settle_restores(
     registered: &dyn Fn(&str) -> bool,
 ) -> Result<(), BackupError> {
     let _gate = lock();
-    let mut outcome = Ok(());
+    let mut incomplete = None;
     visit(
         groups,
         |path, error| report(path, &error),
         |path, mut journal| {
-            if journal.version == REGISTERING {
-                // 一批没销掉不挡住其余的批次。
-                outcome = outcome.and(settle(path, &mut journal, registered));
+            if journal.version == REGISTERING
+                && let Err(error) = settle(path, &mut journal, registered)
+            {
+                report(path, &error);
+                incomplete.get_or_insert(error);
             }
             Ok(())
         },
     )?;
-    outcome
+    incomplete.map_or(Ok(()), Err)
 }
 
 /// 不再登记这一批里的一个资料库（画师把它从列表移除）：只划掉待办，恢复出的文件夹不动。
@@ -334,51 +336,74 @@ fn settle(
 /// content restore.
 pub fn recover_restores(groups: &ReferenceGroups) -> Result<u32, BackupError> {
     let _gate = lock();
-    let mut incomplete = None;
-    let count = recover(groups, |path, error| {
-        report(path, &error);
-        incomplete.get_or_insert(error);
-    })?;
+    let (count, incomplete) = recover(groups)?;
     incomplete.map_or(Ok(count), Err)
 }
 
-pub(super) fn recover(
-    groups: &ReferenceGroups,
-    damaged: impl FnMut(&Path, BackupError),
-) -> Result<u32, BackupError> {
+pub(super) fn recover(groups: &ReferenceGroups) -> Result<(u32, Option<BackupError>), BackupError> {
     let mut recovered = 0;
-    visit(groups, damaged, |path, mut journal| {
-        if journal.version == REGISTERING {
-            return Ok(());
-        }
-        if !stage::owned(&journal)? {
-            // rc.1 没有暂存清单，成功后可能只剩日志。有清单却缺 owner 时不能推定发布成功。
-            if !journal.staged.is_empty() {
-                return Err(RestoreProblem::StageNotOwned.into());
+    let mut incomplete = None;
+    let mut repairs = Vec::new();
+    visit(
+        groups,
+        |path, error| {
+            report(path, &error);
+            repairs.push(
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            incomplete.get_or_insert(error);
+        },
+        |path, mut journal| {
+            if journal.version == REGISTERING {
+                return Ok(());
             }
-            journal.version = REGISTERING;
-            let mut present = Vec::new();
-            for owned in journal.libraries {
-                if owned.root.try_exists()? {
-                    present.push(owned);
+            if !stage::owned(&journal)? {
+                // rc.1 没有暂存清单，成功后可能只剩日志。有清单却缺 owner 时不能推定发布成功。
+                if !journal.staged.is_empty() {
+                    return Err(RestoreProblem::StageNotOwned.into());
                 }
+                journal.version = REGISTERING;
+                let mut present = Vec::new();
+                for owned in journal.libraries {
+                    if owned.root.try_exists()? {
+                        present.push(owned);
+                    }
+                }
+                journal.libraries = present;
+                crate::atomic_file::replace_json(path, &journal)?;
+                return Ok(());
             }
-            journal.libraries = present;
-            crate::atomic_file::replace_json(path, &journal)?;
-            return Ok(());
+            rollback(&journal, groups)?;
+            fs::remove_file(path)?;
+            recovered += 1;
+            Ok(())
+        },
+    )?;
+    // 导出的运行日志会脱敏路径。只在本机日志旁列出本轮待维修的文件名，
+    // 不含图库路径。清单写不进去也不能挡住独立批次。
+    let index = groups.restore_journal_dir().join("repair.txt");
+    let saved = if repairs.is_empty() {
+        match fs::remove_file(&index) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result,
         }
-        rollback(&journal, groups)?;
-        fs::remove_file(path)?;
-        recovered += 1;
-        Ok(())
-    })?;
-    Ok(recovered)
+    } else {
+        repairs.sort();
+        crate::atomic_file::replace_json(&index, &repairs)
+    };
+    if let Err(error) = saved {
+        crate::diagnostics::warn("restore repair index", error);
+    }
+    Ok((recovered, incomplete))
 }
 
-pub(super) fn report(path: &Path, error: &BackupError) {
-    eprintln!(
-        "Restore journal retained for repair at {}: {error}",
-        path.display()
+fn report(path: &Path, error: &BackupError) {
+    crate::diagnostics::warn(
+        "restore journal retained for repair",
+        format_args!("{}: {error}", path.display()),
     );
 }
 

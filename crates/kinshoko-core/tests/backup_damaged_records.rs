@@ -660,6 +660,10 @@ fn damaged_restore_journals_do_not_block_other_batches_or_new_restores() {
         fs::write(path, bytes).unwrap();
     }
     assert!(recover_restores(&groups).is_err());
+    let repairs = fs::read_to_string(dir.join("repair.txt")).unwrap();
+    for (path, _) in &damaged {
+        assert!(repairs.contains(path.file_name().unwrap().to_str().unwrap()));
+    }
     let pending = pending_restores(&groups).unwrap();
     assert_eq!(pending.len(), 1);
     assert_eq!(pending[0].id, first.id);
