@@ -325,13 +325,10 @@ fn ensure_original(target: &Path, sha: &str, staged: &Path, fallback: &Path) -> 
     if let Some(parent) = target.parent() {
         fs::create_dir_all(parent)?;
     }
-    // 不支持硬链接的卷也要拒绝覆盖后来出现的原图。
-    if fs::hard_link(staged, target).is_err() {
-        let mut input = fs::File::open(staged)?;
-        let mut output = fs::File::create_new(target)?;
-        std::io::copy(&mut input, &mut output)?;
-        output.sync_all()?;
-    }
+    // 同卷发布完整文件。即使不支持硬链接，也不直接写正式路径或覆盖并发出现的文件。
+    let mut staged = tempfile::TempPath::try_from_path(staged)?;
+    staged.disable_cleanup(true);
+    staged.persist_noclobber(target).map_err(|e| e.error)?;
     if !verified(target, sha)? {
         return conflict();
     }
