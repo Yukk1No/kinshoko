@@ -21,9 +21,10 @@ export function PackageHost({ restoreSettings }: { restoreSettings: RestoreSetti
         key={opened.path}
         path={opened.path}
         onClose={closePackage}
-        onDone={(message) => {
+        onDone={(message, warning) => {
           closePackage();
-          toast.show({ title: message, tone: "success" });
+          if (warning) toast.error(message, { description: warning });
+          else toast.show({ title: message, tone: "success" });
           invalidateRegisteredLibraries();
         }}
       />

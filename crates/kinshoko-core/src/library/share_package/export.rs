@@ -177,6 +177,7 @@ impl Library {
         let tx = conn.transaction()?;
         let rows = live_rows(&tx)?;
         Ok(SharePackagePreview {
+            package_id: None,
             library_name: self.info().name.clone(),
             image_count: rows.len() as u64,
             total_bytes: rows.iter().map(|row| row.size).sum(),

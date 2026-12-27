@@ -50,6 +50,9 @@ impl Default for ShareExportOptions {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct SharePackagePreview {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub package_id: Option<String>,
     pub library_name: String,
     #[ts(type = "number")]
     pub image_count: u64,

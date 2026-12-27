@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { fakeBackend } from "../test/backend";
+import { registeredLibrariesMirror } from "../state/library";
 import { ToastProvider } from "../ui/Toast";
 import { planNames, view } from "./BackupFileRestore.fixtures";
 import { closeAllPackages, openPackages, packagePath, usePackageRequest } from "./kinshokoFile";
@@ -35,10 +36,12 @@ describe("打开 Kinshoko 文件", () => {
     expect(await screen.findByRole("dialog", { name: "恢复图库" })).toBeTruthy();
   });
 
-  it("分享包导入为新图库后显示成功提示", async () => {
-    fakeBackend.typed({
+  it.each([false, true])("分享包只建立一次图库并刷新列表，标签发布失败时保留提示（失败=%s）", async (partial) => {
+    const invalidate = vi.spyOn(registeredLibrariesMirror, "invalidate");
+    const fake = fakeBackend.typed({
       open_package: ({ path }) => ({ kind: "library", path }),
       inspect_share_package: {
+        packageId: "preview-A",
         libraryName: "参考",
         imageCount: 1,
         totalBytes: 1024,
@@ -47,7 +50,10 @@ describe("打开 Kinshoko 文件", () => {
       },
       suggest_share_library_name: "参考 2",
       pictures_folder: "D:/图库",
-      import_share_package: { id: "new", name: "参考 2", root: "D:/图库/参考 2" },
+      import_share_package: () =>
+        partial
+          ? Promise.reject({ code: "savedDefinitionsNotSaved", cause: { code: "fileWriteFailed", detail: "D:" } })
+          : { id: "new", name: "参考 2", root: "D:/图库/参考 2" },
     });
     render(
       <ToastProvider>
@@ -63,7 +69,16 @@ describe("打开 Kinshoko 文件", () => {
     expect(screen.getByRole("button", { name: "更换存放位置" }).textContent).toBe("更换…");
     fireEvent.click(start);
     const title = await screen.findByText("已导入为新图库：参考 2");
-    expect(title.closest(".k-toast")?.getAttribute("data-tone")).toBe("success");
+    expect(title.closest(".k-toast")?.getAttribute("data-tone")).toBe(partial ? "error" : "success");
+    if (partial) {
+      expect(screen.getByText(/重新存进图库/)).toBeTruthy();
+      expect(screen.queryByText(/参考组包/)).toBeNull();
+      expect(screen.getByRole("button", { name: "知道了", hidden: true })).toBeTruthy();
+    }
+    expect(screen.queryByRole("dialog", { name: "导入图库文件" })).toBeNull();
+    expect(invalidate).toHaveBeenCalled();
+    expect(fake.calls("import_share_package")).toHaveLength(1);
+    invalidate.mockRestore();
   });
 
   it("几份备份文件依次打开，后来的不打断开着的那份；旧格式的备份留给调用方", async () => {

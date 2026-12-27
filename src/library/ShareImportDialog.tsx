@@ -19,7 +19,7 @@ import { shareImportPreviewMirror, shareLibraryNameMirror } from "../state/share
 type ShareImportProps = {
   path: string;
   onClose: () => void;
-  onDone: (message: string) => void;
+  onDone: (message: string, warning?: string) => void;
 };
 
 export function ShareImportDialog(props: ShareImportProps) {
@@ -37,14 +37,18 @@ function ShareImportForm({ path, onClose, onDone }: ShareImportProps) {
   const [transferError, setError] = useState<string | null>(null);
   const error = transferError ?? readError;
   const { parent, picking, choose, remember } = useNewLibraryLocation(setError);
-  const transfer = useShareTransfer("import", setError);
+  const transfer = useShareTransfer("import", setError, (warning) => {
+    remember();
+    onDone(t("done", { name: name.trim() }), warning);
+  });
   const busy = transfer.busy || picking;
 
   const start = () => {
-    if (!parent) return;
+    const packageId = preview?.packageId;
+    if (!parent || !packageId) return;
     setError(null);
     void transfer.run(async (operationId) => {
-      const library = await importSharePackage(path, parent, name.trim(), operationId);
+      const library = await importSharePackage(path, packageId, parent, name.trim(), operationId);
       remember();
       onDone(t("done", { name: library.name }));
     });
@@ -76,7 +80,7 @@ function ShareImportForm({ path, onClose, onDone }: ShareImportProps) {
           <button
             type="button"
             className="k-btn is-primary"
-            disabled={busy || !preview || !parent || !name.trim()}
+            disabled={busy || !preview?.packageId || !parent || !name.trim()}
             onClick={start}
           >
             <span className="k-label">{t("start")}</span>

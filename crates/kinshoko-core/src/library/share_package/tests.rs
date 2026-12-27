@@ -33,6 +33,70 @@ fn fixture() -> (tempfile::TempDir, Library, String) {
     (dir, library, image)
 }
 
+#[test]
+fn swapped_same_size_share_packages_never_create_or_register_a_library() {
+    let (dir, library, image) = fixture();
+    let path = dir.path().join("share.ksk");
+    let export = |note: &str| {
+        library
+            .edit(
+                std::slice::from_ref(&image),
+                &[Edit::SetNote { text: note.into() }],
+            )
+            .unwrap();
+        library
+            .export_share_package(
+                &path,
+                ShareExportOptions::default(),
+                None,
+                &[],
+                VolumeLimits::default(),
+                &mut tick,
+            )
+            .unwrap();
+        // Store entries uncompressed so UUIDs and hashes cannot affect the archive length.
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for index in 0..zip.len() {
+            let mut entry = zip.by_index(index).unwrap();
+            writer.start_file(entry.name(), options).unwrap();
+            std::io::copy(&mut entry, &mut writer).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    };
+    let a = export("A");
+    let b = export("B");
+    assert_eq!(a.len(), b.len());
+    let mut device = crate::DeviceLibraries::open(&dir.path().join("app")).unwrap();
+    let target = tempfile::tempdir().unwrap();
+    for (original, replacement) in [(&a, &b), (&b, &a)] {
+        std::fs::write(&path, original).unwrap();
+        let preview = read_share_package(&path).unwrap();
+        let id = preview.package_id.as_deref().unwrap();
+        assert!(
+            PackageReader::open_confirmed_share(&path, id)
+                .unwrap()
+                .is_some()
+        );
+        std::fs::write(&path, replacement).unwrap();
+        let other = read_share_package(&path).unwrap();
+        assert_eq!(preview.library_name, other.library_name);
+        assert_eq!(preview.image_count, other.image_count);
+        assert_ne!(preview.package_id, other.package_id);
+        let confirmed = PackageReader::open_confirmed_share(&path, id).unwrap();
+        if let Some(reader) = confirmed {
+            let copy = device.create(&target.path().join("copy"), "copy").unwrap();
+            reader
+                .import_share_into(&path, &copy, None, &mut tick)
+                .unwrap();
+        }
+        assert!(device.libraries().is_empty());
+        assert_eq!(std::fs::read_dir(target.path()).unwrap().count(), 0);
+    }
+}
+
 fn cancel_when_archive_is_readable(dir: &Path) -> Result<(), PackageError> {
     // Wait for a readable root manifest and ZIP directory, regardless of package size.
     if std::fs::read_dir(dir).unwrap().any(|entry| {

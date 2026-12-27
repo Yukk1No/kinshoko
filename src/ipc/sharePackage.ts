@@ -42,11 +42,12 @@ export function suggestShareLibraryName(base: string): Promise<string> {
 
 export function importSharePackage(
   path: string,
+  packageId: string,
   parent: string,
   name: string,
   operationId: string,
 ): Promise<RegisteredLibrary> {
-  return commands.sharePackage.importSharePackage({ path, parent, name, operationId });
+  return commands.sharePackage.importSharePackage({ path, packageId, parent, name, operationId });
 }
 
 export function cancelSharePackage(operationId: string): Promise<null> {
