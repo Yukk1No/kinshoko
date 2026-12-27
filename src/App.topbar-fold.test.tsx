@@ -104,3 +104,53 @@ it("收起与放回各有一条线，停在中间时不来回跳", () => {
   expect(searchFolds(true, 339)).toBe(true);
   expect(searchFolds(true, 340)).toBe(false);
 });
+
+function resizeBar(width: number) {
+  barWidth = width;
+  act(() => resize(bar()));
+}
+
+const smartLead = () => screen.getByRole("button", { name: "横图 整个图库" });
+
+it("纸签在查找框内外换位时双向保留焦点，不展开查找", async () => {
+  await narrow();
+  act(() => smartLead().focus());
+  for (const width of [900, 250, 900]) {
+    resizeBar(width);
+    expect(finding()).toBe(false);
+    expect(document.activeElement === smartLead()).toBe(true);
+  }
+});
+
+it("查找框内的纸签有焦点时收窄，不把焦点交给输入框", async () => {
+  await narrow();
+  resizeBar(900);
+  act(() => smartLead().focus());
+  resizeBar(250);
+  expect(finding()).toBe(false);
+  expect(document.activeElement === smartLead()).toBe(true);
+});
+
+it("纸签的条件卡在宽窄切换时保持打开，关上后焦点回到当前纸签", async () => {
+  await narrow();
+  fireEvent.click(smartLead());
+  const card = () => screen.findByRole("dialog", { name: "横图" });
+  await card();
+  for (const width of [900, 250]) {
+    resizeBar(width);
+    expect(finding()).toBe(false);
+    expect((await card()).isConnected).toBe(true);
+  }
+  fireEvent.keyDown(await card(), { key: "Escape" });
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "横图" })).toBeNull());
+  await waitFor(() => expect(document.activeElement === smartLead()).toBe(true));
+});
+
+it("输入框有焦点时收窄仍展开查找", async () => {
+  await narrow();
+  resizeBar(900);
+  act(() => field().focus());
+  resizeBar(250);
+  expect(finding()).toBe(true);
+  expect(document.activeElement).toBe(field());
+});

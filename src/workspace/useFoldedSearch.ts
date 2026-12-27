@@ -42,11 +42,13 @@ export function useFoldedSearch(bar: RefObject<HTMLElement | null>, field: RefOb
         taken.current = width(tools) - outset + gap + (pane ? pane + gap : 0);
       }
       const room = el.clientWidth - px(style.paddingLeft) - px(style.paddingRight) - taken.current;
+      // 纸签在宽顶栏里也是 .search 的子元素，换位时由纸签自己恢复焦点。
+      const active = document.activeElement;
+      const inSearch = !!el.querySelector(".search")?.contains(active) && !active?.closest(".search-lead");
       setFold((last) => {
         const next = searchFolds(last.folded, room);
         // 正在查找时窗口变窄：查找框直接是展开的，焦点不丢。
-        const open =
-          next && (last.folded ? last.finding : !!el.querySelector(".search")?.contains(document.activeElement));
+        const open = next && (last.folded ? last.finding : inSearch);
         return next === last.folded && open === last.finding && room === last.room
           ? last
           : { folded: next, finding: open, room };
