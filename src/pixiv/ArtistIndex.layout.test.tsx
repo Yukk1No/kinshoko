@@ -96,7 +96,7 @@ async function listAt16() {
   const { rerender } = render(home(240));
   fireEvent.click(place("画师"));
   const index = await screen.findByRole("listbox", { name: "画师" });
-  const mode = within(screen.getByRole("group", { name: "目录样子" }));
+  const mode = within(screen.getByRole("group", { name: "显示方式" }));
   fireEvent.click(mode.getByRole("button", { name: "列表" }));
   const height = rowTop(index.querySelectorAll<HTMLElement>(".pw-dir-card")[1]);
   index.scrollTop = 16 * height;
