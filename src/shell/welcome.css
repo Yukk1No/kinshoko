@@ -225,3 +225,10 @@
   min-height: var(--h-sm);
   white-space: normal;
 }
+/* 恢复好、还没加入列表的图库（`WaitingLibraries`）：自成一块，与下面的入口隔开。 */
+.welcome-waiting {
+  margin-bottom: 24px;
+}
+.welcome-waiting > .k-section-label {
+  margin: 0 0 6px;
+}

@@ -69,30 +69,40 @@ impl DeviceLibraries {
         Ok(registration(info))
     }
 
-    /// 核对恢复出的资料库都还在原处、身份没变，已在 `registered` 里的跳过。要读磁盘，位置可能在断开的
-    /// 网络盘上：调用方先放开登记表的锁，核对完再交给 [`Self::add_registrations`]。
+    /// 核对恢复出的资料库都还在原处、身份没变，用不了的连同原因交回；已在 `registered` 里的跳过。要读
+    /// 磁盘，位置可能在断开的网络盘上：调用方先放开登记表的锁，核对完再交给 [`Self::add_registrations`]。
     pub fn inspect_restored(
         registered: &[RegisteredLibrary],
         restored: &[RestoredLocation],
-    ) -> Result<InspectedLibraries, DeviceLibraryError> {
-        restored
-            .iter()
-            .filter(|entry| !registered.iter().any(|l| l.id == entry.id))
-            .map(|entry| Self::inspect(&entry.root, Some(&entry.id)))
-            .collect::<Result<_, _>>()
-            .map(InspectedLibraries)
+    ) -> (
+        InspectedLibraries,
+        Vec<(RestoredLocation, DeviceLibraryError)>,
+    ) {
+        let mut usable = Vec::new();
+        let mut unavailable = Vec::new();
+        for entry in restored {
+            if registered.iter().any(|l| l.id == entry.id) {
+                continue;
+            }
+            match Self::inspect(&entry.root, Some(&entry.id)) {
+                Ok(info) => usable.push(info),
+                Err(error) => unavailable.push((entry.clone(), error)),
+            }
+        }
+        (InspectedLibraries(usable), unavailable)
     }
 
-    /// 把核对过的资料库一次写进登记表，写不进去时一个也不登记（#888）。不读资料库，可以在锁里调用。
+    /// 把核对过的资料库一次写进登记表，返回新写进的个数；写不进去时一个也不登记（#888）。不读资料库，
+    /// 可以在锁里调用。
     ///
     /// 可以重复调用：已经登记的跳过，不改它现在的位置（核对期间画师可能已自己打开或移动过它）。
     pub fn add_registrations(
         &mut self,
         InspectedLibraries(mut infos): InspectedLibraries,
-    ) -> Result<(), DeviceLibraryError> {
+    ) -> Result<usize, DeviceLibraryError> {
         infos.retain(|info| !self.libraries().iter().any(|l| l.id == info.id));
         self.device.add_all(&infos)?;
-        Ok(())
+        Ok(infos.len())
     }
 
     /// Upgrade exactly the confirmed registration, including an inactive restored

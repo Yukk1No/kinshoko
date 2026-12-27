@@ -450,7 +450,7 @@ fn a_stage_left_half_removed_neither_blocks_nor_deletes_restored_content() {
     assert_eq!(libraries, [&library_id]);
 
     crate::backup::settle_restores(&groups, &|id| id == library_id).unwrap();
-    assert!(!stage.exists());
+    assert!(stage.join(".read").exists());
     assert!(restored.exists());
     assert_eq!(fs::read_dir(&journals).unwrap().count(), 0);
 }
@@ -754,5 +754,81 @@ fn a_snapshot_folder_name_gives_its_local_time() {
         "€€€-€€-€",
     ] {
         assert_eq!(files::snapshot_time(name), None, "{name}");
+    }
+}
+
+#[test]
+fn missing_rc_stage_preserves_published_results() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let id = "0123456789abcdef0123456789abcdef";
+    let stage = root.join(format!(".kinshoko-restore-{id}.incomplete"));
+    let restored = root.join("copy");
+    fs::create_dir(&restored).unwrap();
+    let groups = ReferenceGroups::open(&root.join("groups")).unwrap();
+    let journals = groups.restore_journal_dir();
+    fs::create_dir_all(&journals).unwrap();
+    fs::write(
+        journals.join(format!("{id}.json")),
+        journal(
+            id,
+            &stage,
+            json!([
+                { "id": "lib", "old_id": "old", "root": restored }
+            ]),
+        ),
+    )
+    .unwrap();
+    #[cfg(unix)]
+    {
+        // 自引用链接让 try_exists 返回错误，不能像 exists 那样把它当成目录已经不在。
+        fs::remove_dir(&restored).unwrap();
+        std::os::unix::fs::symlink(&restored, &restored).unwrap();
+        assert!(crate::backup::recover_restores(&groups).is_err());
+        assert!(crate::backup::pending_restores(&groups).unwrap().is_empty());
+        fs::remove_file(&restored).unwrap();
+        fs::create_dir(&restored).unwrap();
+    }
+    assert_eq!(crate::backup::recover_restores(&groups).unwrap(), 0);
+    assert!(restored.exists());
+    assert_eq!(
+        crate::backup::pending_restores(&groups).unwrap()[0].libraries[0].id,
+        "lib"
+    );
+}
+
+#[test]
+fn settlement_never_removes_unverified_stage_contents() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let id = "0123456789abcdef0123456789abcdef";
+    let stage = root.join(format!(".kinshoko-restore-{id}.incomplete"));
+    let groups = ReferenceGroups::open(&root.join("groups")).unwrap();
+    let journals = groups.restore_journal_dir();
+    fs::create_dir_all(&journals).unwrap();
+    let path = journals.join(format!("{id}.json"));
+    let mut record: serde_json::Value =
+        serde_json::from_str(&journal(id, &stage, json!([]))).unwrap();
+    record["version"] = json!(2);
+    record["staged"] = json!([".read"]);
+    fs::create_dir_all(stage.join(".read")).unwrap();
+    let foreign = stage.join(".read/foreign");
+    fs::write(&foreign, "keep").unwrap();
+    for marker in ["wrong", id] {
+        fs::write(stage.join("owner"), marker).unwrap();
+        fs::write(&path, record.to_string()).unwrap();
+        let _ = crate::backup::settle_restores(&groups, &|_| true);
+        assert_eq!(fs::read_to_string(&foreign).unwrap(), "keep");
+        assert_eq!(fs::read_to_string(stage.join("owner")).unwrap(), marker);
+    }
+    #[cfg(unix)]
+    {
+        let target = root.join("target");
+        fs::rename(&stage, &target).unwrap();
+        std::os::unix::fs::symlink(&target, &stage).unwrap();
+        fs::write(path, record.to_string()).unwrap();
+        let _ = crate::backup::settle_restores(&groups, &|_| true);
+        assert!(target.join("owner").exists());
+        assert!(foreign.exists());
     }
 }

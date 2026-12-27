@@ -19,6 +19,7 @@ export const empty: BackupStatus = {
   lastReport: null,
   packageExport: null,
   restoring: null,
+  unregistered: [],
 };
 
 export const withTarget: BackupStatus = {

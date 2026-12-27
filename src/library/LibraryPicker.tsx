@@ -24,6 +24,7 @@ import { useToast } from "../ui/Toast";
 import { WarnIcon } from "../ui/WarnIcon";
 import { Tip } from "../ui/Tip";
 import { offerUndoRemoval } from "./undoRemoval";
+import { WaitingLibraries } from "./WaitingLibraries";
 import { chooseBackupFile, chooseSharePackage } from "../backup/kinshokoFile";
 import { EmptyState } from "../ui/EmptyState";
 
@@ -157,6 +158,7 @@ export function LibraryPicker({
               {t("welcome.title")}
             </h1>
           </div>
+          <WaitingLibraries layout="welcome" onError={(error) => fail(errorText(error))} />
           <div className="welcome-choices k-tray">
             {welcomeChoices.map(({ id, icon, label, onClick }, index) => (
               <WelcomeChoice

@@ -1,4 +1,5 @@
 // 详情面板跟着选择与查看器走：选择或正在看的图一变，面板不能无声消失，也不能留着别的图的内容。
+import { empty } from "./settings/Backup.fixtures";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
@@ -67,6 +68,7 @@ export function backend(override: Override = {}, shown = true) {
     safe_mode: false,
     registered_libraries: libraries,
     workspace_status: status,
+    backup_status: empty,
     workspace_directories: {
       status,
       registrationOrder: [],

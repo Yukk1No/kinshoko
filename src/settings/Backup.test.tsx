@@ -317,6 +317,7 @@ describe("设置：备份", () => {
         curation: { checked: 20, problems: [] },
         groups: { checked: 1, problems: [] },
       },
+      unregistered: null,
     };
     const fake = backend({
       backup_status: withTarget,
@@ -329,8 +330,8 @@ describe("设置：备份", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "历史" }));
     fireEvent.click(await screen.findByRole("button", { name: /^恢复 .*10月5日 08:00 的备份$/ }));
-    expect(await screen.findByText("完整")).toBeTruthy();
-    expect(screen.getByText(/原图 12 张已核对/)).toBeTruthy();
+    expect(await screen.findByText("已恢复 1 个图库")).toBeTruthy();
+    expect(screen.getByText("原图 12 张，已核对一致")).toBeTruthy();
     expect(screen.getByText(/主库（恢复）/)).toBeTruthy();
     expect(fake.calls("restore_backup")[0]?.args).toEqual({
       snapshotId: snapshot.id,

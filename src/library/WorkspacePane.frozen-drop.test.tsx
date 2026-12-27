@@ -1,3 +1,4 @@
+import { empty } from "../settings/Backup.fixtures";
 import { expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { FrozenContext } from "../workspace/frozenConsumers";
@@ -21,6 +22,7 @@ const notices = () => screen.queryAllByText(/已跳过/).map((node) => node.text
 /** 跨图库全选 `cards`，拖到 A 库的“动作”文件夹上放下。 */
 async function dropAll(cards: ReturnType<typeof cardsIn>, edit: TypedReplies["workspace_edit_sources"] = []) {
   const backend = fakeBackend.typed({
+    backup_status: empty,
     workspace_directories: directories,
     ...frozenFixture(() => cards),
     workspace_edit_sources: edit,
@@ -102,7 +104,7 @@ it.each([
   { sources: { B: ["b-1", "b-2", "b-3"] }, edits: 0, notice: ["已跳过 3 张不可用的图片"] },
   { sources: { A: ["a-1", "a-2", "a-3"] }, edits: 1, notice: [] },
 ])("普通多选 3 张拖进 A 库的文件夹：$sources 提示 $notice", async ({ sources, edits, notice }) => {
-  const fake = fakeBackend.typed({ workspace_directories: directories, edit: [] });
+  const fake = fakeBackend.typed({ backup_status: empty, workspace_directories: directories, edit: [] });
   await loaded(render(<WorkspacePane {...props} scope={inA({ kind: "all" })} />));
   const data: Record<string, string> = {
     [DRAG_IMAGES]: JSON.stringify(["card-1", "card-2", "card-3"]),
@@ -117,7 +119,11 @@ it.each([
 });
 
 it("普通多选写入失败时只报告错误", async () => {
-  fakeBackend.typed({ workspace_directories: directories, edit: () => Promise.reject(new Error("drop failed")) });
+  fakeBackend.typed({
+    backup_status: empty,
+    workspace_directories: directories,
+    edit: () => Promise.reject(new Error("drop failed")),
+  });
   await loaded(render(<WorkspacePane {...props} scope={inA({ kind: "all" })} />));
   const data: Record<string, string> = {
     [DRAG_IMAGES]: JSON.stringify(["card-1", "card-2"]),
