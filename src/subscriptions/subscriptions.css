@@ -54,7 +54,7 @@
 }
 /* 查到的画师：头像位写名字的首字。 */
 .subs-artist-initial {
-  font-size: 15px;
+  font-size: 16px;
   font-weight: 600;
 }
 /* 选“最近的作品”时收几张：单独一行，字段名在左，数字框与单位靠右。 */
