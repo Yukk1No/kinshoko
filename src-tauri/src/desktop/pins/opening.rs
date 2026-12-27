@@ -66,9 +66,29 @@ pub(super) fn pin_reference_here(
     crop: Option<Region>,
     shown: ScreenRect,
 ) -> Result<(), CommandError> {
-    crate::library::visible_source(app, library_id, image_id)?
-        .image(image_id)
-        .map_err(CommandError::from)?;
+    kinshoko_core::VisibilityPermit::commit_image(
+        crate::library::workspace_session(app),
+        library_id,
+        image_id,
+        |source| {
+            source.image(image_id)?;
+            prepare_reference(app, window, library_id, image_id, crop, shown)
+        },
+        |_, pin| add(app, pin),
+    )?;
+    // Window placement and native dispatch can wait on the UI thread.
+    super::alignment::submit(app, super::alignment::AlignIntent::Pin);
+    Ok(())
+}
+
+fn prepare_reference(
+    app: &AppHandle,
+    window: &tauri::Window,
+    library_id: &str,
+    image_id: &str,
+    crop: Option<Region>,
+    shown: ScreenRect,
+) -> Result<SavedPin, CommandError> {
     let image = crate::library::with_references(app, |refs| refs.image(library_id, image_id))
         .map_err(CaptureError::SourceUnavailable)?;
     let origin = window.inner_position().map_err(CommandError::system)?;
@@ -105,8 +125,7 @@ pub(super) fn pin_reference_here(
     let (x, y) = place_new_pin(at, monitor, &others, (OFFSET * dpi).round() as i32);
     pin.placement.x = x;
     pin.placement.y = y;
-    add_and_open(app, pin)?;
-    Ok(())
+    Ok(pin)
 }
 
 /// 放进钉图状态并提交打开意图。窗口动作由 [`super::alignment`] 按最新参考组快照决定；
@@ -249,9 +268,10 @@ pub fn open_pin(app: &AppHandle, pin: &SavedPin) {
         });
         return;
     };
+    let version = native::begin_open(&pin.id);
     native::open(
         app,
-        native::Frame::at_home(pin.clone(), look(app, pin)),
+        native::Frame::at_home(pin.clone(), look(app, pin, version)),
         cancel_open,
         above,
     );

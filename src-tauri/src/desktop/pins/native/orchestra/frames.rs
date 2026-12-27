@@ -12,7 +12,7 @@ use kinshoko_core::desktop::frame::{RectF, SLIDE_MS, ZOOM_MS, source_size};
 use kinshoko_core::desktop::{PinMotion, SavedPin, ScreenRect};
 use pin_shell::PinShell;
 
-use super::super::port::RenderPort;
+use super::super::render::LoadReceipts;
 use super::{Orchestra, Reveal, SETTLE_MS};
 
 /// 应用壳推来的一帧。
@@ -32,6 +32,7 @@ pub struct Frame {
 /// 钉图的外观（遮蔽、不能显示的原因、增强边缘、深色主题）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Look {
+    pub version: u64,
     /// 原位遮蔽（安全模式）：只取 64 px 派生图，模糊并盖墨色。
     pub veiled: bool,
     /// 暂时不能显示的原因（#66）。
@@ -40,6 +41,15 @@ pub struct Look {
     pub edge_contrast: bool,
     /// 深色主题（跟随系统，与页面的 `prefers-color-scheme` 相同）。
     pub dark: bool,
+}
+
+impl Look {
+    // Reserve before any state or library read, never at delivery time.
+    pub fn next_version() -> u64 {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    }
 }
 
 impl Frame {
@@ -56,14 +66,17 @@ impl Frame {
     }
 }
 
-impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
+impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
     /// 应用壳改了钉图（或它的外观）：照着帧显示。钉图不在时什么都不做。
     pub fn frame(&mut self, mut f: Frame, now: Instant) {
-        self.now = now;
-        let at = self.ms(now);
         let Some(id) = self.id_of(&f.pin.id) else {
             return;
         };
+        if f.look.version < self.pins[&id].look.version {
+            return;
+        }
+        self.now = now;
+        let at = self.ms(now);
         self.group.forget_wheel();
         let Some(live) = self.live(id) else { return };
         if !f.geometry {
@@ -104,7 +117,13 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         }
         // 换了图（收藏后改引用）、遮蔽开关时马上换源图；缩放的源图等手势收尾再换。
         let size = source_size(&live.pin, live.look.veiled);
-        if source_changed || (veil_changed && size != live.requested) {
+        let unavailable = live.look.unavailable.is_some();
+        if unavailable {
+            live.loaded = true;
+            live.loading = false;
+            live.placeholder = true;
+            live.reveal = Reveal::Idle;
+        } else if source_changed || (veil_changed && size != live.requested) {
             live.requested = size;
             live.loading = true;
             self.render.load(id, &live.pin, size);
@@ -112,6 +131,9 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             live.reveal = Reveal::Fading(at);
         }
         let gesture = live.gesture_until.is_some();
+        if unavailable {
+            self.render.forget_source(id);
+        }
         self.update(id, gesture);
     }
 }
@@ -130,7 +152,7 @@ pub struct View {
     pub click_through: bool,
 }
 
-impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
+impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
     #[cfg(windows)]
     pub fn layout_owner(
         &self,

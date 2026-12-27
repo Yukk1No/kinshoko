@@ -189,6 +189,26 @@ fn current_owner(app: &AppHandle, key: &str, owner: &Weak<AtomicBool>) -> bool {
         .is_some_and(|r| owner.ptr_eq(&Arc::downgrade(&r.cancel_open)))
 }
 
+// A refresh may finish before the first host even exists. Keep the newest
+// snapshot until the UI thread takes the opening frame, then post normally.
+#[cfg(windows)]
+static OPENING: Mutex<BTreeMap<String, Option<Frame>>> = Mutex::new(BTreeMap::new());
+
+pub(super) fn begin_open(_id: &str) -> u64 {
+    #[cfg(windows)]
+    super::lock(&OPENING).insert(_id.to_owned(), None);
+    Look::next_version()
+}
+
+#[cfg(windows)]
+fn opening_frame(frame: Frame) -> Frame {
+    super::lock(&OPENING)
+        .remove(&frame.pin.id)
+        .flatten()
+        .filter(|new| new.look.version > frame.look.version)
+        .unwrap_or(frame)
+}
+
 /// 打开一张钉图（任意线程）。打不开时写运行日志、收掉本次运行的钉图记录，状态留到下次启动。
 #[cfg(windows)]
 pub(super) fn open(
@@ -202,8 +222,16 @@ pub(super) fn open(
     let pending = owner.clone();
     host::post(
         app,
-        move |o| o.open_owned(frame, std::time::Instant::now(), pending, &above),
+        move |o| {
+            o.open_owned(
+                opening_frame(frame),
+                std::time::Instant::now(),
+                pending,
+                &above,
+            )
+        },
         move |e| {
+            super::lock(&OPENING).remove(&key);
             crate::run_log::error("无法打开原生钉图", e);
             std::thread::spawn(move || {
                 if !current_owner(&handle, &key, &owner) {
@@ -260,6 +288,15 @@ pub(super) fn close(
 /// 应用壳改了钉图或它的外观（菜单动作、贴边隐藏、遮蔽、设置）：照着帧显示（任意线程）。
 #[cfg(windows)]
 pub(super) fn frame(app: &AppHandle, frame: Frame) {
+    if let Some(pending) = super::lock(&OPENING).get_mut(&frame.pin.id) {
+        if pending
+            .as_ref()
+            .is_none_or(|old| old.look.version < frame.look.version)
+        {
+            *pending = Some(frame);
+        }
+        return;
+    }
     host::post_existing(app, move |o| o.frame(frame, std::time::Instant::now()));
 }
 

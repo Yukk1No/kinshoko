@@ -413,3 +413,68 @@ fn edge_layout_failure_recovery_does_not_move_a_pin_the_artist_just_edited() {
         original[1].rect()
     );
 }
+
+#[test]
+fn late_clear_frame_cannot_unveil_a_newer_frame_or_a_reopened_pin() {
+    use std::sync::Barrier;
+    for reopen in [false, true] {
+        let mut r = Rig::shown();
+        let ready = Barrier::new(2);
+        let release = Barrier::new(2);
+        std::thread::scope(|scope| {
+            let old = scope.spawn(|| {
+                let mut frame = Frame::at_home(marker(), Look::default());
+                frame.look.version = Look::next_version();
+                ready.wait();
+                release.wait();
+                frame
+            });
+            ready.wait();
+            if reopen {
+                r.o.close("marker", Trace::default());
+                r.run();
+            }
+            let mut new = Frame::at_home(marker(), Look::default());
+            new.look.version = Look::next_version();
+            new.look.veiled = true;
+            if reopen {
+                r.o.open(new, r.now).unwrap();
+            } else {
+                r.o.frame(new, r.now);
+            }
+            release.wait();
+            r.frame(old.join().unwrap());
+            let live = &r.o.pins[&r.o.id_of("marker").unwrap()];
+            assert!(live.look.veiled);
+            assert_eq!(live.reveal, Reveal::Idle);
+            assert_eq!(live.requested, SourceSize::Width(VEILED_SOURCE_PX));
+        });
+    }
+}
+
+#[test]
+fn unregister_replaces_pixels_and_rejects_late_reads_until_a_fresh_load() {
+    let mut r = Rig::shown();
+    let mut missing = r.home_frame(PinMotion::Jump);
+    missing.look.unavailable = Some("offline".into());
+    let size = r.o.pins[&A].requested;
+    r.frame(missing);
+    assert!(r.draws().last().unwrap().placeholder);
+    r.o.render_event(RenderEvent::Loaded { pin: A, size }, r.now);
+    r.o.render_event(
+        RenderEvent::LoadFailed {
+            pin: A,
+            reason: "late".into(),
+        },
+        r.now,
+    );
+    assert!(r.o.pins[&A].placeholder);
+    assert!(r.draws().is_empty());
+    assert!(r.o.take_effects().is_empty());
+    let restored = r.home_frame(PinMotion::Jump);
+    r.o.frame(restored, r.now);
+    assert!(r.o.pins[&A].placeholder && r.o.pins[&A].loading);
+    assert!(r.o.render().calls.contains(&RCall::Load(A, size)));
+    r.run();
+    assert!(!r.draws().last().unwrap().placeholder);
+}
