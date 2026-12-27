@@ -126,6 +126,22 @@ it("未知码与系统原文在直接、包装和嵌套错误中都不显示", (
   );
 });
 
+it("被隐藏的原因只记一次日志，嵌套或包装后仍能排查", async () => {
+  const fake = fakeBackend.typed({ log_frontend: null });
+  const cause = { code: "system", detail: "Access is denied." } satisfies CommandError;
+  const failure = new CommandFailure({ code: "autostartFailed", cause });
+  expect(errorText(failure)).not.toContain(cause.detail);
+  expect(errorText(cause)).toBe(zh.generic);
+  expect(errorText({ code: "fromTheFuture", detail: "unknown failure", name: "private" })).toBe(zh.generic);
+  expect(errorText({ code: "fileDamaged", detail: "bad ZIP header" })).not.toContain("ZIP");
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(fake.calls("log_frontend").map((call) => call.args.message)).toEqual([
+    "system: Access is denied.",
+    "fromTheFuture: unknown failure",
+    "fileDamaged: bad ZIP header",
+  ]);
+});
+
 it("隐藏文件内部信息，保留可以采取的操作", () => {
   expect(errorText({ code: "smartFolderQueryVersion", version: 9 })).toBe("请更新 Kinshoko 后再打开这个智能文件夹");
   expect(errorText({ code: "fileWriteFailed", detail: "bad central directory" })).toBe("无法写入文件，请换个位置重试");

@@ -69,6 +69,20 @@ function describeBackupProblems(problems: CommandError[]): string {
   return details.join(t("problemSeparator"));
 }
 
+function logFrontend(message: string): void {
+  // 忽略失败：直接调用日志命令，避免写日志失败时又包装成同一种错误。
+  void tauriInvoke("log_frontend", { level: "error", message }).catch(() => {});
+}
+
+// 同一条失败可能重复渲染。只把代码与诊断交给后端脱敏，不传整份数据。
+const logged = new WeakSet<CommandError>();
+function logDiagnostic(error: CommandError): void {
+  if (logged.has(error)) return;
+  logged.add(error);
+  const detail = "detail" in error && typeof error.detail === "string" ? error.detail : null;
+  logFrontend(detail ? `${error.code}: ${detail}` : error.code);
+}
+
 /** 按界面语言写出的说明。未知代码与底层诊断只显示通用说明。 */
 export function describeCommandError(error: CommandError): string {
   if (isErrorCode(error, "libraryUnavailable") && libraryFormatIssue(error)) {
@@ -80,10 +94,14 @@ export function describeCommandError(error: CommandError): string {
       return error.message;
     case "system":
       // 旧记录也用 system 保存中文原因。带英文诊断、路径或结构化数据的原文不显示。
-      return typeof error.detail === "string" &&
+      if (
+        typeof error.detail === "string" &&
         /^\p{Script=Han}[\p{Script=Han}\p{Terminal_Punctuation}\d ]*$/u.test(error.detail)
-        ? error.detail
-        : t("generic");
+      ) {
+        return error.detail;
+      }
+      logDiagnostic(error);
+      return t("generic");
     case "sharePackageImportStopped":
       return t("sharePackageImportStopped", { file: summaries.image, cause: describeCommandError(error.cause) });
     case "manifestUnreadable":
@@ -94,10 +112,13 @@ export function describeCommandError(error: CommandError): string {
     case "database":
     case "imageDecode":
     case "undecodable":
+      logDiagnostic(error);
       return t(error.code, { ...error, detail: t("generic") });
     case "fileDamaged":
+      logDiagnostic(error);
       return summaries.damaged;
     case "fileWriteFailed":
+      logDiagnostic(error);
       return summaries.writeFailed;
     case "organizeTimedOut":
       return t("organizeTimedOut", {
@@ -136,7 +157,10 @@ export function describeCommandError(error: CommandError): string {
       return error.sameContent ? summaries.countMismatch : summaries.contentMismatch;
     default: {
       const { code, ...params } = error as { code: string } & Params;
-      if (code === "unknown" || !i18n.exists(`errors:${code}`)) return t("generic");
+      if (code === "unknown" || !i18n.exists(`errors:${code}`)) {
+        logDiagnostic(error);
+        return t("generic");
+      }
       // 由别的错误引起时（`cause`），先写出原因再拼进说明。
       const filled = Object.fromEntries(
         Object.entries(params).map(([name, value]) => [
@@ -222,7 +246,6 @@ function rawText(error: unknown): string {
 export function errorText(error: unknown): string {
   if (error instanceof CommandFailure) return error.message;
   if (isCommandError(error)) return describeCommandError(error);
-  // 忽略失败：写日志本身失败时没有别处可记。
-  void tauriInvoke("log_frontend", { level: "error", message: `Unexpected error: ${rawText(error)}` }).catch(() => {});
+  logFrontend(`Unexpected error: ${rawText(error)}`);
   return t("generic");
 }
