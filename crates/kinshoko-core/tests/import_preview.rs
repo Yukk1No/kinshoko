@@ -518,3 +518,62 @@ fn streamed_content_is_revoked_by_new_consent_library_mode_and_source_changes() 
 
 #[path = "import_preview_revocation.rs"]
 mod revocation;
+
+#[test]
+fn repeated_polls_preserve_visible_rows_and_reproject_cross_library_trash() {
+    let mut f = Fixture::new();
+    let paths: Vec<_> = (0..32)
+        .map(|i| png(f.dir.path(), &format!("batch-{i}.png"), i))
+        .collect();
+    let task = receipt(&mut f.device, &f.target.info().id, paths.clone());
+    let raw = f.device.import_task(&task).unwrap();
+    let poll = |f: &mut Fixture, safe| {
+        f.workspace
+            .import_receipts(&mut f.device, &mut f.catalog, safe)
+            .unwrap()
+            .into_iter()
+            .find(|r| r.task_id == task)
+            .unwrap()
+    };
+    let expected = serde_json::to_value(&raw).unwrap();
+    for _ in 0..2 {
+        assert_eq!(serde_json::to_value(poll(&mut f, true)).unwrap(), expected);
+    }
+
+    let adult = f.adult.as_ref().unwrap();
+    let id = import_one(adult, &paths[0]);
+    adult
+        .edit(
+            &[id],
+            &[
+                ImageEdit::SetRating {
+                    rating: ContentRating::Explicit,
+                },
+                ImageEdit::Delete,
+            ],
+        )
+        .unwrap();
+    let report = poll(&mut f, true).report.unwrap();
+    assert!(report.private_summary && report.sealed_duplicates && report.items.is_empty());
+    assert!(!report.trash_duplicates);
+    assert_eq!(serde_json::to_value(poll(&mut f, false)).unwrap(), expected);
+}
+
+#[test]
+fn receipt_and_preview_scan_budget_excludes_full_inventory_and_batch_reads() {
+    // Structural budget independent of filesystem speed and CI load. Count full scans,
+    // including the receipt clone hidden behind import_task, on the per-image path.
+    let source: String = include_str!("../src/workspace/import_preview.rs")
+        .split_whitespace()
+        .collect();
+    assert_eq!(source.matches(".images.iter()").count(), 0);
+    let reads = source.split_once("fnvalidate_import_preview(").unwrap().1;
+    for scan in [
+        ".import_task(",
+        ".entries.values()",
+        ".entries.iter()",
+        ".provider_snapshot(",
+    ] {
+        assert_eq!(reads.matches(scan).count(), 0, "per-image scan: {scan}");
+    }
+}

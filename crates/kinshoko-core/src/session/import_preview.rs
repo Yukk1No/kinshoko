@@ -65,7 +65,7 @@ impl WorkspaceSession {
         target_px: u32,
         mut send: impl FnMut(&[u8]) -> Result<(), CatalogError>,
     ) -> Result<(), WorkspaceLensError> {
-        grant.lens().confirm(&self.safe_mode)?;
+        grant.confirm(self)?;
         let content = VisibilityPermit::commit_with(
             self,
             grant,
@@ -73,6 +73,7 @@ impl WorkspaceSession {
                 let request = self.with_workspace_resources(|w, d, c| {
                     w.prepare_import_preview(d, c, session_id, item_id, true, target_px)
                 })?;
+                grant.confirm(self)?;
                 request.resolve().map_err(WorkspaceLensError::from)
             },
             |_, resolved| {
