@@ -28,34 +28,35 @@ export function useArtistDirectoryView(rows: readonly DirectoryArtist[] | null) 
     return { all, subscribed, unsubscribed: all - subscribed };
   }, [rows]);
 
-  const filtered = useMemo(() => {
-    if (!rows) return [];
-    const word = search.trim().toLowerCase();
-    const quietMonths = Number(quiet);
-    const cutoff = quietMonths > 0 ? Date.now() - quietMonths * 30 * 86_400_000 : null;
-    const list = rows.filter((row) => {
-      if (relation === "subscribed" && !row.subscription) return false;
-      if (relation === "unsubscribed" && row.subscription) return false;
-      if (word && !`${row.name} ${row.userId}`.toLowerCase().includes(word)) return false;
-      if (!row.subscription && (library || cutoff !== null)) return false;
-      if (library && row.subscription?.libraryId !== library) return false;
-      const lastNewAt = row.lastReceivedAt ?? row.subscription?.createdAt ?? 0;
-      if (cutoff !== null && lastNewAt >= cutoff) return false;
-      return true;
-    });
-    list.sort((a, b) => {
+  const index = useMemo(() => {
+    const entries = (rows ?? []).map((row) => ({ row, text: `${row.name} ${row.userId}`.toLowerCase() }));
+    return entries.sort(({ row: a }, { row: b }) => {
       if (sort === "recent") return (b.lastReceivedAt ?? 0) - (a.lastReceivedAt ?? 0) || byName(a, b, collator);
       if (sort === "most") return b.received - a.received || byName(a, b, collator);
       return byName(a, b, collator);
     });
-    return list;
-  }, [rows, relation, search, library, quiet, sort, collator]);
+  }, [rows, sort, collator]);
 
-  const unsubscribedMatches = useMemo(() => {
-    if (!rows || relation === "unsubscribed" || !search.trim()) return 0;
+  const { filtered, unsubscribedMatches } = useMemo(() => {
     const word = search.trim().toLowerCase();
-    return rows.filter((row) => !row.subscription && `${row.name} ${row.userId}`.toLowerCase().includes(word)).length;
-  }, [rows, relation, search]);
+    const quietMonths = Number(quiet);
+    const cutoff = quietMonths > 0 ? Date.now() - quietMonths * 30 * 86_400_000 : null;
+    const filtered: DirectoryArtist[] = [];
+    let unsubscribedMatches = 0;
+    for (const { row, text } of index) {
+      if (word && !text.includes(word)) continue;
+      // “看未订阅的匹配”会清掉图库和静默筛选，先按搜索词计数。
+      if (word && !row.subscription && relation !== "unsubscribed") unsubscribedMatches++;
+      if (relation === "subscribed" && !row.subscription) continue;
+      if (relation === "unsubscribed" && row.subscription) continue;
+      if (!row.subscription && (library || cutoff !== null)) continue;
+      if (library && row.subscription?.libraryId !== library) continue;
+      const lastNewAt = row.lastReceivedAt ?? row.subscription?.createdAt ?? 0;
+      if (cutoff !== null && lastNewAt >= cutoff) continue;
+      filtered.push(row);
+    }
+    return { filtered, unsubscribedMatches };
+  }, [index, relation, search, library, quiet]);
 
   return useMemo(
     () => ({

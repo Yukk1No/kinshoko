@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { codeLayers } from "../ui/codeStyle.scan";
 import {
   allDecls,
+  type CssDecl,
   type Exemption,
   hardRadii,
   inlineStyles,
@@ -108,6 +109,27 @@ function offenders(scan: (css: string) => string[]): string[] {
     .flatMap(([path, css]) => scan(css).map((hit) => `${path}: ${hit}`));
 }
 
+const sizes = new Set(["12px", "13px", "16px"]);
+const weights = new Set(["normal", "400", "500", "600"]);
+
+function outsideTypeScale({ file, scope, prop, value, at }: CssDecl): boolean {
+  if (at.includes("@font-face") || value === "inherit") return false;
+  if (prop === "font-size") return !sizes.has(value);
+  if (prop === "font-weight") {
+    // 并行 PR 负责 pixiv.css，临时只放行小头像现有的 700。
+    if (file === "src/pixiv/pixiv.css" && scope === ".pw-mini-avatar" && value === "700") return false;
+    return !weights.has(value);
+  }
+  if (prop !== "font") return false;
+  const parts = value.split(/[ /]+/);
+  const size = parts.findIndex((part) => part.endsWith("px"));
+  return (
+    size < 0 ||
+    !sizes.has(parts[size]) ||
+    parts.slice(0, size).some((part) => !["italic", "oblique", "small-caps"].includes(part) && !weights.has(part))
+  );
+}
+
 describe("档位令牌", () => {
   it("10 以上的层级只用 --z-* 令牌", () => {
     expect(offenders(bigZIndexes)).toEqual([]);
@@ -149,8 +171,35 @@ describe("档位令牌", () => {
     });
   });
 
-  it("菜单收回正文 13 与分组名 12 档，样式表不再有 11 / 14 字号", () => {
-    expect(offenders((css) => stripComments(css).match(/font-size:\s*(?:11|14)px\b/g) ?? [])).toEqual([]);
+  it("卷首名片的两档高度都只设下限，给换行的按钮留出空间", () => {
+    const heights = allDecls({ "pixiv-artist.css": sheets["../pixiv/pixiv-artist.css"] })
+      .filter((d) => d.scope === ".pw-artist-hero" && (d.prop === "height" || d.prop === "min-height"))
+      .map(({ at, prop, value }) => [at, prop, value]);
+    expect(heights).toEqual([
+      ["", "min-height", "68px"],
+      ["@container (max-width: 359px)", "min-height", "96px"],
+    ]);
+  });
+
+  it("全站字号只用 12 / 13 / 16 px，字重只用 400 / 500 / 600", () => {
+    const hits = allDecls(repoFiles(sheets, "src/styles")).filter(outsideTypeScale);
+    expect(hits.map(show)).toEqual([]);
+  });
+
+  it("简写也检查字重和字号，不把行高或可变字体的范围当成排版档位", () => {
+    const declarations = allDecls({
+      "test.css": `
+        @font-face { font-weight: 250 900; }
+        .a { font: 500 12px / 18px sans-serif; font-weight: normal; font-size: inherit; }
+        .b { font: 650 13px sans-serif; font: 15px / 16px serif; font-size: 12.5px; font-weight: bold; }
+      `,
+    });
+    expect(declarations.filter(outsideTypeScale).map((d) => d.value)).toEqual([
+      "650 13px sans-serif",
+      "15px / 16px serif",
+      "12.5px",
+      "bold",
+    ]);
   });
 
   it("扫描认得出各类写死的写法，跳过注释与例外", () => {

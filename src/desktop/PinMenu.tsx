@@ -164,7 +164,7 @@ export function DesktopMenuView() {
     if (!now || handled.current === now.generation) return;
     handled.current = now.generation;
     setClosedGeneration(now.generation);
-    // 忽略失败：命令本身不会失败，只在菜单窗口已经关掉时被拒；界面已经收起菜单。
+    // 忽略失败：页面已停止续期，即使关闭 IPC 断开，原生端也会超时收回菜单。
     queueOf(now).finish(() => void closeDesktopMenu(now.generation).catch(() => {}));
   }, [queueOf]);
   const act = useCallback(
@@ -195,10 +195,30 @@ export function DesktopMenuView() {
   // 菜单画好后才显示窗口并拿焦点，免得先闪一下空窗口。
   useEffect(() => {
     if (!open) return;
-    // 忽略失败：命令本身不会失败，只在菜单窗口已经关掉时被拒。
-    const frame = requestAnimationFrame(() => void desktopMenuShown(open.generation).catch(() => {}));
-    return () => cancelAnimationFrame(frame);
-  }, [open]);
+    const { generation } = open;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    // 只在上一条回执成功后续期。页面卡住、IPC 断开或关闭时都停止续期。
+    const active = () =>
+      !controller.signal.aborted && current.current?.generation === generation && handled.current !== generation;
+    const acknowledge = () => {
+      if (!active()) return;
+      void desktopMenuShown(generation).then(
+        () => {
+          if (active()) timer = window.setTimeout(acknowledge, 2000);
+        },
+        () => {
+          if (active()) dismiss();
+        },
+      );
+    };
+    const frame = requestAnimationFrame(acknowledge);
+    return () => {
+      controller.abort();
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [open, dismiss]);
 
   return (
     <>

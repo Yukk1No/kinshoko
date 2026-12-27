@@ -38,7 +38,13 @@ export const smartFolderCountsMirror = createBackendMirror<string, SmartFolderCo
 /** 一个图库的智能文件夹（名称、上级、顺序与保存的条件）。只有展开着的图库订阅。 */
 export const smartFoldersMirror = createBackendMirror<string, SmartFolder[]>({
   read: (libraryId) => smartFolders(libraryId),
-  topics: (libraryId) => ["workspace", `library:${libraryId}`],
+  // 任务进度也带图库主题；列表只跟随目录、图片与条件引用的数据变化。
+  topics: (libraryId) => [
+    "workspace",
+    `library-list:${libraryId}`,
+    `library-images:${libraryId}`,
+    `vocabulary:${libraryId}`,
+  ],
   stale: isCursorExpired,
 });
 

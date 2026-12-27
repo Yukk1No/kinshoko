@@ -48,8 +48,19 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
     expect(rule(".k-toast:is(:hover, :focus-within) .k-toast-close")).toEqual({ opacity: "1" });
   });
 
-  it("出错时常显关闭按钮，叠在后面的提示收起时例外", () => {
-    const error = '.k-toast[data-tone="error"] .k-toast-close';
+  const failure = '.k-toast:is([data-tone="error"], [data-tone="alert"])';
+
+  it("error 和 alert 的操作都用白底细边，悬停时换底色", () => {
+    expect(rule(`${failure} .k-toast-action`)).toMatchObject({
+      background: "var(--surface)",
+      "box-shadow": "inset 0 0 0 1px var(--line-2)",
+      color: "var(--ink)",
+    });
+    expect(rule(`${failure} .k-toast-action:hover`).background).toBe("var(--surface-2)");
+  });
+
+  it("error 和 alert 常显关闭按钮，叠在后面的提示收起时例外", () => {
+    const error = `${failure} .k-toast-close`;
     const behind = ".k-toast:not([data-front], [data-expanded]) .k-toast-close";
     expect(rule(error).opacity).toBe("1");
     expect(rule(behind)).toMatchObject({ opacity: "0", "pointer-events": "none" });

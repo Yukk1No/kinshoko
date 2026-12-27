@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { SaveDestinationProvider } from "../library/SaveDestination";
+import { ArtistJump } from "../subscriptions/artistJump";
 import { account, status } from "../subscriptions/subscriptions.fixtures";
 import { ToastProvider } from "../ui/Toast";
 import { PixivHome } from "./PixivHome";
@@ -277,5 +278,88 @@ describe("登录过期后的批量收图", () => {
     expect(await screen.findByText("已收进图库 2 件")).toBeTruthy();
     expect(collected()).toEqual(["2", "3"]);
     expect(writes()).toHaveLength(2);
+  });
+});
+
+describe("离页后的批量写入", () => {
+  const destination = { libraryId: "L", folderId: null };
+  function Batch({ favorite }: { favorite: boolean }) {
+    const collecting = useCollect(useFeedback(), status());
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          if (collecting.asking) void collecting.confirm(destination);
+          else
+            collecting.collectMany([work("2"), work("3", { explicit: true })], favorite ? "favorite" : "collect", {
+              choose: true,
+            });
+        }}
+      >
+        {collecting.asking ? "确认" : "开始"}
+      </button>
+    );
+  }
+
+  function page(visible: boolean, current = status(), generation = 0, favorite = true) {
+    return (
+      <ToastProvider>
+        <ArtistJump
+          section={visible ? "subscriptions" : "browse"}
+          generation={generation}
+          navigate={() => {}}
+          onOpenSettings={() => {}}
+          safe={generation === 1}
+          status={current}
+        >
+          <SaveDestinationProvider safe={generation === 1}>
+            {visible && <Batch favorite={favorite} />}
+          </SaveDestinationProvider>
+        </ArtistJump>
+      </ToastProvider>
+    );
+  }
+
+  function start(favorite = true) {
+    const view = render(page(true, status(), 0, favorite));
+    fireEvent.click(screen.getByText("开始"));
+    fireEvent.click(screen.getByText("确认"));
+    view.rerender(page(false));
+    return view;
+  }
+
+  it.each([
+    ["换号", status({ login: { state: "loggedIn", account: { ...account, userId: "2" } } }), 0],
+    ["退出再登录", status({ login: { state: "loggedOut" } }), 0],
+    ["过期再登录", status({ login: { state: "expired", account } }), 0],
+    ["安全模式往返", status(), 2],
+    ["同账号离页", status(), 0],
+  ] as const)("%s：首件收藏回执到达后只继续仍有效的批次", async (name, current, generation) => {
+    setup(destination);
+    const pending = Promise.withResolvers<null>();
+    db.fake.on("subscription_set_bookmark", () => pending.promise);
+    const view = start();
+    view.rerender(page(false, current, generation));
+    view.rerender(page(false, status(), generation));
+    await act(async () => pending.resolve(null));
+    const valid = name === "同账号离页";
+    expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(valid ? 2 : 1);
+    expect(db.fake.calls("subscription_collect")).toHaveLength(valid ? 2 : 0);
+    expect(db.fake.calls("subscription_set_bookmark")[0].args.ownerUserId).toBe(account.userId);
+  });
+
+  it.each([0, 1, 2])("末件收图延迟失败：安全模式切换 %i 次后仍统计数量，跨代不列标题", async (generation) => {
+    setup(destination);
+    const pending = Promise.withResolvers<never>();
+    db.fake.on("subscription_collect", ({ work }) =>
+      work.id === "3" ? pending.promise : { collected: 1, already: 0, failed: 0, skipped: false },
+    );
+    const view = start(false);
+    await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(2));
+    view.rerender(page(false, status(), generation));
+    await act(async () => pending.reject({ code: "subscriptionSource", reason: { code: "network" } }));
+    expect(screen.getByText(/无法收进图库 1 件/)).toBeTruthy();
+    expect(screen.getByText(/已收进图库 1 件/)).toBeTruthy();
+    expect(document.body.textContent?.includes("作品3")).toBe(generation === 0);
   });
 });

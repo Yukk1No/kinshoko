@@ -166,7 +166,7 @@ describe("缩放滑块左边的打标图标", () => {
   it.each<[string, TaggingStatus, string]>([
     ["下载", downloading(450_000_000), "正在下载自动标签模型 45%"],
     ["加载模型", { state: "starting" }, "正在加载自动标签模型"],
-    ["校验模型", { state: "preparing", model: "PixAI" }, "正在校验自动标签模型"],
+    ["校验模型", { state: "preparing", model: "PixAI" }, "正在核对自动标签模型"],
   ])("%s时显示并写出进度，点击暂停", async (_, status, text) => {
     backend(status);
     mount();

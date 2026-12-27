@@ -855,9 +855,13 @@ Section Uninstall
     DeleteRegValue HKCU "Software\Microsoft\Windows\CurrentVersion\Run" "${PRODUCTNAME}"
   ${EndIf}
 
+  !insertmacro NSIS_HOOK_POSTUNINSTALL
+
   ; Delete app data if the checkbox is selected
   ; and if not updating
   ${If} $DeleteAppDataCheckboxState = 1
+  ${AndIf} $PassiveMode <> 1
+  ${AndIfNot} ${Silent}
   ${AndIf} $UpdateMode <> 1
     ; Clear the install location $INSTDIR from registry
     DeleteRegKey SHCTX "${MANUPRODUCTKEY}"
@@ -869,13 +873,9 @@ Section Uninstall
     DeleteRegKey /ifempty HKCU "${MANUKEY}"
 
     SetShellVarContext current
-    RmDir /r "$APPDATA\${BUNDLEID}"
-    RmDir /r "$LOCALAPPDATA\${BUNDLEID}"
+    !insertmacro KINSHOKO_CLEAN_DATA "$APPDATA\dev.kinshoko"
+    !insertmacro KINSHOKO_CLEAN_DATA "$LOCALAPPDATA\dev.kinshoko"
   ${EndIf}
-
-  !ifmacrodef NSIS_HOOK_POSTUNINSTALL
-    !insertmacro NSIS_HOOK_POSTUNINSTALL
-  !endif
 
   ; Auto close if passive mode or updating
   ${If} $PassiveMode = 1

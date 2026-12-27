@@ -359,7 +359,7 @@ describe("单画师页卷首名片", () => {
     fireEvent.click(within(hero()).getByRole("button", { name: "关注" }));
     const followed = await within(hero()).findByRole("button", { name: "已关注" });
     await waitFor(() => expect(followed).toHaveProperty("disabled", false));
-    expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "77", on: true });
+    expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "77", on: true, private: false });
     expect(screen.queryByText("已关注「小林」")).toBeNull();
     expect(within(hero()).getByRole("button", { name: "订阅" })).toBeTruthy();
   });

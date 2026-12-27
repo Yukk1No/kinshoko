@@ -405,6 +405,27 @@ fn subscription_status_events(app: &AppHandle<MockRuntime>) -> mpsc::Receiver<Va
     events
 }
 
+#[test]
+fn pixiv_writes_reject_missing_or_wrong_owner() {
+    let f = fixture();
+    let before = f.revision();
+    for owner in [None, Some("2".to_owned())] {
+        let bookmark =
+            browse::subscription_set_bookmark(f.handle(), "7".into(), true, false, owner.clone());
+        let follow = browse::subscription_set_follow(f.handle(), "10".into(), true, false, owner);
+        for result in [
+            tauri::async_runtime::block_on(bookmark),
+            tauri::async_runtime::block_on(follow),
+        ] {
+            assert_eq!(
+                serde_json::to_value(result.unwrap_err()).unwrap()["reason"]["code"],
+                "cancelled"
+            );
+        }
+    }
+    assert_eq!(before, f.revision());
+}
+
 /// 手动收图补页的命令返回前，目录读者收到 `artist-directory`；漏掉 `publish` 里的目录推送时这条失败。
 #[test]
 fn the_collect_command_publishes_the_artist_directory_revision() {
@@ -420,6 +441,7 @@ fn the_collect_command_publishes_the_artist_directory_revision() {
             library_id: fixture.library_id.clone(),
             folder_id: None,
         },
+        Some("1".into()),
     ))
     .unwrap();
     assert_eq!(report.collected, 1);
@@ -440,6 +462,7 @@ fn a_logged_out_collect_returns_login_required_after_publishing_subscription_sta
             library_id: fixture.library_id.clone(),
             folder_id: None,
         },
+        Some("1".into()),
     ))
     .unwrap_err();
     assert_eq!(
@@ -503,6 +526,7 @@ fn the_subscription_switch_on_the_account_gates_commands_and_status() {
                 library_id: fixture.library_id.clone(),
                 folder_id: None,
             },
+            Some("1".into()),
         ))
     };
 

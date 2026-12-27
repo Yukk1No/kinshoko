@@ -125,6 +125,19 @@ impl FakeShell {
         self.pin(pin).slots.window()
     }
 
+    /// Model HWND hit testing independently of the shortcut area.
+    pub fn pointer_target(&self, x: i32, y: i32) -> Option<PinId> {
+        let point = ScreenRect {
+            x,
+            y,
+            width: 1,
+            height: 1,
+        };
+        self.order().iter().copied().find(|&id| {
+            !self.click_through(id) && self.window(id).is_some_and(|w| w.contains(&point))
+        })
+    }
+
     /// 某个槽摆在哪。
     pub fn slot_rect(&self, pin: PinId, slot: usize) -> Option<ScreenRect> {
         self.pin(pin).slots.rect(slot)
@@ -286,8 +299,16 @@ impl PinShell for FakeShell {
         self.partial == Some(pin)
     }
 
+    fn offscreen(&self, pin: PinId) -> bool {
+        self.pin(pin).slots.offscreen()
+    }
+
+    fn hide_preserving_order(&mut self, pin: PinId) {
+        self.pin_mut(pin).slots.hide();
+    }
+
     fn withdraw(&mut self, pin: PinId) {
-        self.pin_mut(pin).slots = Slots::new();
+        self.hide_preserving_order(pin);
         self.order.remove(pin);
     }
 
@@ -346,6 +367,33 @@ mod tests {
             } => h.id,
             _ => panic!("不是假目标"),
         }
+    }
+
+    #[test]
+    fn hiding_both_slots_passes_clicks_down_and_preserves_the_composed_slot() {
+        let mut s = FakeShell::default();
+        let area = rect(0, 0, 100, 100);
+        for id in [A, B] {
+            s.create(id).unwrap();
+            s.show(id, area);
+        }
+        s.stage(B, area);
+        s.swap(B);
+        s.finish_swaps();
+        s.set_key_area(B, 1, Some(area));
+        s.stage(B, area);
+        s.swap(B);
+        assert_eq!(s.pointer_target(10, 10), Some(B));
+        s.hide_preserving_order(B);
+        s.finish_swaps();
+        assert_eq!(s.pointer_target(10, 10), Some(A));
+        assert_eq!(s.order(), [B, A]);
+        assert_eq!(s.visible_slot(B), 1);
+        s.show(B, area);
+        assert_eq!(s.key_area(B), None);
+        assert_eq!(s.pointer_target(10, 10), Some(B));
+        s.set_click_through(B, true);
+        assert_eq!(s.pointer_target(10, 10), Some(A));
     }
 
     #[test]
