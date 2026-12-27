@@ -30,6 +30,119 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+describe("同账号重新登录", () => {
+  const expired = { code: "subscriptionSource", reason: { code: "loginExpired" } };
+  const reads = () => db.fake.calls("subscription_browse").filter(({ args }) => !args.cacheOnly);
+
+  it("只续读失败的下一页，保留原卡片、滚动与选择，不补做写入", async () => {
+    const cursor = "https://app-api.pixiv.net/v2/illust/follow?offset=30";
+    let recovered = false;
+    db.fake.on("subscription_browse", (args) => {
+      if (args.cacheOnly) return page();
+      if (!args.next) return { ...page("3", "4"), next: cursor };
+      if (!recovered) throw expired;
+      return page("5");
+    });
+    const view = render(main(false));
+    await screen.findByRole("button", { name: "重试" });
+    view.rerender(main(false, "1", "expired"));
+    const card = option("3")!;
+    const wall = card.closest<HTMLElement>(".pw-wall")!;
+    fireEvent.click(card);
+    wall.scrollTop = 15;
+    fireEvent.scroll(wall);
+    fireEvent.click(screen.getByRole("button", { name: "收进图库“作品3”", hidden: true }));
+    expect(reads()).toHaveLength(2);
+    recovered = true;
+    view.rerender(main(false));
+    await screen.findByRole("option", { name: "作品5，画师" });
+    view.rerender(main(false));
+    expect(reads().map(({ args }) => args.next)).toEqual([null, cursor, cursor]);
+    expect(option("3")).toBe(card);
+    expect(card.getAttribute("aria-selected")).toBe("true");
+    expect(wall.scrollTop).toBe(15);
+    for (const command of [
+      "subscription_collect",
+      "subscription_set_bookmark",
+      "subscription_set_follow",
+      "remember_pixiv_destination",
+    ] as const) {
+      expect(db.fake.calls(command)).toHaveLength(0);
+    }
+  });
+
+  it("两面墙都过期时只重读活动墙一次，再失败仍能手动重试", async () => {
+    db.fake.on("subscription_browse", (args) => {
+      if (args.cacheOnly) return page();
+      throw expired;
+    });
+    const view = render(main(false, "1", "expired"));
+    const go = (name: string) =>
+      fireEvent.click(within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name }));
+    await screen.findByRole("button", { name: "重试" });
+    go("推荐");
+    await screen.findByRole("button", { name: "重试" });
+    view.rerender(main(false));
+    await waitFor(() => expect(reads()).toHaveLength(3));
+    await screen.findByRole("button", { name: "重试" });
+    view.rerender(main(false));
+    go("新作");
+    const retry = await screen.findByRole("button", { name: "重试" });
+    expect(reads().map(({ args }) => args.feed)).toEqual([
+      { kind: "following" },
+      { kind: "recommended" },
+      { kind: "recommended" },
+    ]);
+    db.fake.on("subscription_browse", page("7"));
+    fireEvent.click(retry);
+    await screen.findByRole("option", { name: "作品7，画师" });
+  });
+
+  it("换账号只读新账号的首页，不续用过期账号的游标", async () => {
+    db.fake.on("subscription_browse", (args) => {
+      if (args.cacheOnly) return page();
+      if (args.ownerUserId === "9") return page("9");
+      if (args.next) throw expired;
+      return { ...page("3"), next: "old" };
+    });
+    const view = render(main(false, "1", "expired"));
+    await screen.findByRole("button", { name: "重试" });
+    view.rerender(main(false, "9"));
+    await screen.findByRole("option", { name: "作品9，画师" });
+    expect(option("3")).toBeNull();
+    expect(reads().map(({ args }) => [args.ownerUserId, args.next])).toEqual([
+      ["1", null],
+      ["1", "old"],
+      ["9", null],
+    ]);
+  });
+
+  it("普通网络错误不随登录恢复自动重试", async () => {
+    db.fake.on("subscription_browse", (args) => {
+      if (args.cacheOnly) return page();
+      throw { code: "subscriptionSource", reason: { code: "network" } };
+    });
+    const view = render(main(false, "1", "expired"));
+    const retry = await screen.findByRole("button", { name: "重试" });
+    view.rerender(main(false));
+    expect(screen.getByRole("button", { name: "重试" })).toBe(retry);
+    expect(reads()).toHaveLength(1);
+  });
+
+  it("旧请求在登录恢复后才报过期，也只重试该请求一次", async () => {
+    const pending = Promise.withResolvers<WorksPage>();
+    db.fake.on("subscription_browse", (args) => (args.cacheOnly ? page("3") : pending.promise));
+    const view = render(main(false, "1", "expired"));
+    await waitFor(() => expect(reads()).toHaveLength(1));
+    view.rerender(main(false));
+    expect(reads()).toHaveLength(1);
+    db.fake.on("subscription_browse", page("4"));
+    await act(async () => pending.reject(expired));
+    await screen.findByRole("option", { name: "作品4，画师" });
+    expect(reads()).toHaveLength(2);
+  });
+});
+
 describe("first page snapshots", () => {
   it("reports a failed disk read once and still shows the network result", async () => {
     db.fake.on("subscription_browse", (args) => {
