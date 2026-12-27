@@ -88,7 +88,11 @@ export function BackupSettings() {
   const history = useSnapshotRestore({ target }, fail);
   const isRunning = status?.running != null;
   const queryKey = previewKey(selection, target);
-  const preview = useBackendMirror(backupPreviewMirror, queryKey, selection !== null && !isRunning && !unavailable);
+  const preview = useBackendMirror(
+    backupPreviewMirror,
+    queryKey,
+    target !== null && selection !== null && !isRunning && !unavailable,
+  );
   const snapshots = useBackendMirror(
     backupSnapshotsMirror,
     backupSnapshotsKey(target ?? "", status?.plan.lastSnapshot ?? null),

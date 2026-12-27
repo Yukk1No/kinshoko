@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { EagleTagMapping } from "../bindings/EagleTagMapping";
 import type { TagLabel } from "../bindings/TagLabel";
 import { fakeBackend } from "../test/backend";
@@ -91,6 +91,71 @@ describe("迁入向导：标签的外部对应", () => {
     fireEvent.click(screen.getByRole("button", { name: "补上 水色 的外部对应" }));
 
     expect(await screen.findByText("无法给 水色 补上外部对应：图库中没有这个标签")).toBeTruthy();
+  });
+
+  it("连续输入只在最后一次输入 80 ms 后联想，跳过时取消等候中的请求", async () => {
+    const fake = backend();
+    render(<EagleTagStep libraryId="L1" onClose={() => {}} />);
+    const input = await screen.findByRole("combobox", { name: "水色 的外部对应" });
+    vi.useFakeTimers();
+    try {
+      fireEvent.change(input, { target: { value: "a" } });
+      await act(() => vi.advanceTimersByTimeAsync(40));
+      fireEvent.change(input, { target: { value: "aqua" } });
+      await act(() => vi.advanceTimersByTimeAsync(79));
+      expect(fake.calls("external_suggestions")).toHaveLength(0);
+      await act(() => vi.advanceTimersByTimeAsync(1));
+      expect(fake.calls("external_suggestions")).toEqual([
+        { command: "external_suggestions", args: { text: "aqua", limit: 8 } },
+      ]);
+      fireEvent.change(input, { target: { value: "blue" } });
+      fireEvent.click(screen.getByRole("button", { name: "跳过 水色" }));
+      await act(() => vi.advanceTimersByTimeAsync(80));
+      expect(fake.calls("external_suggestions")).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("迟到的联想不能替换新候选或改变回车补上的对应", async () => {
+    const fake = backend();
+    const old = Promise.withResolvers<string[]>();
+    fake.on("external_suggestions", ({ text }) => (text === "blue" ? old.promise : ["aqua_eyes"]));
+    render(<EagleTagStep libraryId="L1" onClose={() => {}} />);
+    const input = await screen.findByRole("combobox", { name: "水色 的外部对应" });
+    input.focus();
+    fireEvent.change(input, { target: { value: "blue" } });
+    await waitFor(() => expect(fake.calls("external_suggestions")).toHaveLength(1));
+    fireEvent.change(input, { target: { value: "aqua" } });
+    await screen.findByRole("option", { name: "aqua_eyes" });
+    await act(async () => old.resolve(["blue_eyes"]));
+    fireEvent.keyDown(input, { key: "ArrowDown" });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await screen.findByText(/水色 → aqua_eyes/);
+    expect(fake.calls("map_tag_external")).toEqual([
+      { command: "map_tag_external", args: { libraryId: "L1", tagId: "t-aqua", external: "aqua_eyes" } },
+    ]);
+  });
+
+  it("清空时立即恢复迁入候选，忽略迟到的联想", async () => {
+    const old = Promise.withResolvers<string[]>();
+    const fake = fakeBackend.typed({
+      eagle_tag_mapping: {
+        ...mapping,
+        unmatched: [{ ...mapping.unmatched[0], candidates: ["aqua", "aqua_eyes"] }],
+      },
+      external_suggestions: () => old.promise,
+    });
+    render(<EagleTagStep libraryId="L1" onClose={() => {}} />);
+    const input = await screen.findByRole("combobox", { name: "水色 的外部对应" });
+    input.focus();
+    fireEvent.change(input, { target: { value: "blue" } });
+    await waitFor(() => expect(fake.calls("external_suggestions")).toHaveLength(1));
+    fireEvent.change(input, { target: { value: "" } });
+    await screen.findByRole("option", { name: "aqua_eyes" });
+    await act(async () => old.resolve(["blue_eyes"]));
+    expect(screen.queryByRole("option", { name: "blue_eyes" })).toBeNull();
+    expect(screen.getByRole("option", { name: "aqua_eyes" })).toBeTruthy();
   });
 
   it("用 ↓ 高亮一个候选再回车，只补上这一个，不再另按输入补一次", async () => {
