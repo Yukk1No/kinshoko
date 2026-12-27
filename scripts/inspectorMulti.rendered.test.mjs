@@ -224,7 +224,9 @@ async function probe() {
     const strokeHeight = blocks.stroke ? box(blocks.stroke).height : null;
     // 尺寸行只有一行：多一个看明度的按钮，页数再长也不折行、不把行尾的图标挤出去。
     const pagingEl = panel.querySelector(".pw-insp-paging");
-    const sizeItems = [...(sizeEl?.children ?? [])].filter((node) => !node.matches(".sr-only") && node.checkVisibility());
+    const sizeItems = [...(sizeEl?.children ?? [])].filter(
+      (node) => !node.matches(".sr-only") && node.checkVisibility(),
+    );
     const sizeRow = sizeEl && {
       height: box(sizeEl).height,
       beyond: Math.max(...sizeItems.map((node) => box(node).right)) - box(sizeEl).right,
