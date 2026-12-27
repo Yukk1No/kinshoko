@@ -479,11 +479,11 @@ impl SelectionView<'_> {
                                 (provider.registration.library.id == library_id
                                     && provider.registration.unavailable.is_none()
                                     && !provider.images[i].deleted)
-                                .then(|| WorkspaceSourceTarget {
-                                    library_id: library_id.to_owned(),
-                                    image_id: provider.images[i].id.clone(),
-                                    content_id: leaf.id.to_string(),
-                                })
+                                    .then(|| WorkspaceSourceTarget {
+                                        library_id: library_id.to_owned(),
+                                        image_id: provider.images[i].id.clone(),
+                                        content_id: leaf.id.to_string(),
+                                    })
                             })
                         });
                     skipped += usize::from(target.is_none());
