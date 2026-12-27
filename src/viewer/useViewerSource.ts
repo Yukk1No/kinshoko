@@ -43,14 +43,16 @@ export function useViewerSource({
 }): ViewerSource {
   const cardKey = `${libraryId}/${card.id}`;
   const desiredPx = Math.min(physicalWidth, card.width);
-  const [stored, setStored] = useState(() => initialSource(cardKey, card.width));
+  const [stored, setStored] = useState(() => initialSource(cardKey, desiredPx));
   // 换图时在渲染期间按新图重置（React 文档“prop 变化时调整状态”），换图那一帧画不出上一张图。
   // 重置宽度取 desiredPx：缩放中换图仍是 zoom，新图要立刻按自己的尺寸请求，而不是去读原图。
   const state = stored.key === cardKey ? stored : initialSource(cardKey, desiredPx);
   if (state !== stored) setStored(state);
   const step = (event: SourceEvent) => setStored((s) => stepSource(s, event));
   const { loaded, failed: failedSrc, retry, requestedPx } = state;
-  const sourcePx = mode === "zoom" ? requestedPx : desiredPx;
+  // 舞台首次测量前，fit 宽度占位为 1，图片元素还没挂载，不能等它读完才请求实测宽度。
+  const immediate = mode === "pixels" || (mode === "fit" && requestedPx === 1 && loaded === null && failedSrc === null);
+  const sourcePx = immediate ? desiredPx : requestedPx;
   const exactSource = sourcePx === desiredPx;
   // 1:1 与放大走 Library::display（原图或原尺寸 sdr 派生图）；缩小走精确尺寸派生图。从不直接读原文件。
   const originalUrl = displayUrl(libraryId, card.id);
@@ -59,19 +61,19 @@ export function useViewerSource({
   const src = address + (retry ? `?retry=${retry}` : "");
   // WebView2 不取消被换掉的请求，每张派生图都要整图解码；同一时刻只等一张，否则快速缩放时积压，迟迟出不了图。
   const sourcePending = loaded !== src && failedSrc !== src;
-  // 连续缩放时只在停手 120 ms 后换来源（#128），原图也一样：大图第一次上屏要整张解码上传，放在手势中间会卡一帧。
+  // 拖动窗口或连续缩放时只在停手 120 ms 后换来源（#128），原图也一样：大图第一次上屏要整张解码上传，放在手势中间会卡一帧。
   // 每一格缩放都重新计时（100% 以上 desiredPx 不变，要看 physicalWidth）。期间已读完的位图按当前尺寸临时缩放显示，
   // 画面跟手；精确来源读完才换上，静止时看到的仍只来自 ADR-0005 的两条路。
   // biome-ignore lint/correctness/useExhaustiveDependencies: physicalWidth 与 cardKey 是重新计时的信号；step 每次渲染都是新函数
   useEffect(() => {
-    if (mode !== "zoom") {
+    if (immediate) {
       step({ kind: "requested", key: cardKey, px: desiredPx });
       return;
     }
     if (requestedPx === desiredPx || sourcePending) return;
     const timer = window.setTimeout(() => step({ kind: "requested", key: cardKey, px: desiredPx }), 120);
     return () => window.clearTimeout(timer);
-  }, [desiredPx, physicalWidth, mode, requestedPx, sourcePending, cardKey]);
+  }, [desiredPx, physicalWidth, immediate, requestedPx, sourcePending, cardKey]);
   const ready = loaded === src;
   const failed = exactSource && failedSrc === src;
   /**
