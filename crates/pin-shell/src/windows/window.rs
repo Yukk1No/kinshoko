@@ -9,6 +9,7 @@
 //! 时钟线程、钩子线程投来的消息。
 
 use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -26,11 +27,69 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{Interface, PCWSTR, w};
 
-use crate::PointerButton;
 use crate::types::{PinCursor, PinId};
+use crate::{PointerButton, PointerKind};
 
 pub(super) const SLOT_CLASS: PCWSTR = w!("KinshokoPinSlot");
 pub(super) const HOST_CLASS: PCWSTR = w!("KinshokoPinHost");
+
+#[derive(Clone, Copy)]
+pub(super) struct Contact {
+    slot: usize,
+    id: u32,
+    pub kind: PointerKind,
+    pub button: PointerButton,
+}
+
+/// One gesture per pin. Implicit capture stays with the slot that got the down.
+pub(super) struct Ink {
+    slot: usize,
+    active: Rc<Cell<Option<Contact>>>,
+}
+
+impl Ink {
+    pub fn pair() -> [Self; 2] {
+        let active = Rc::new(Cell::new(None));
+        std::array::from_fn(|slot| Self {
+            slot,
+            active: active.clone(),
+        })
+    }
+
+    pub fn active(&self) -> bool {
+        self.active.get().is_some()
+    }
+
+    pub fn pressed(&self) -> bool {
+        self.active.get().is_some_and(|c| c.slot == self.slot)
+    }
+
+    pub fn tracks(&self, id: u32) -> bool {
+        self.active
+            .get()
+            .is_some_and(|c| c.slot == self.slot && c.id == id)
+    }
+
+    pub fn begin(&self, id: u32, kind: PointerKind, button: PointerButton) -> bool {
+        if self.active() {
+            return false;
+        }
+        self.active.set(Some(Contact {
+            slot: self.slot,
+            id,
+            kind,
+            button,
+        }));
+        true
+    }
+
+    pub fn finish(&self, id: u32) -> Option<Contact> {
+        if !self.tracks(id) {
+            return None;
+        }
+        self.active.take()
+    }
+}
 
 /// 每个槽窗口自己的数据，指针放在 `GWLP_USERDATA`，窗口销毁时释放。销毁回执外只用 `Cell`：窗口过程可能在
 /// 平台层的方法里被同步调用（`SetWindowPos`、`SetCapture` 发出的消息），不能借用平台层的状态。
@@ -38,20 +97,19 @@ pub(super) struct SlotData {
     pub destroyed: Arc<AtomicBool>,
     pub pin: PinId,
     pub cursor: Cell<HCURSOR>,
-    /// 有指针按在这个槽上（鼠标捕获、笔或触摸接触中）：换下后要等松开才收起。
-    pub pressed: Cell<bool>,
+    /// 鼠标按在这个槽上：换下后要等松开才收起。
+    pub mouse_pressed: Cell<bool>,
     /// 按下时是哪个键，松开时照报。
     pub button: Cell<PointerButton>,
     /// 已请求 `WM_MOUSELEAVE`。
     pub tracking: Cell<bool>,
-    /// 按在这个槽上的笔或触摸接触点（指针编号）；别的接触点在它松开前不算。
-    pub contact: Cell<Option<u32>>,
+    pub ink: Ink,
 }
 
 impl SlotData {
-    /// 换窗时把按着的指针交给另一个槽（同一张钉图）。
+    /// 换窗时把鼠标捕获交给另一个槽（同一张钉图）。
     pub fn hand_over(&self, to: &SlotData) {
-        to.pressed.set(self.pressed.replace(false));
+        to.mouse_pressed.set(self.mouse_pressed.replace(false));
         to.button.set(self.button.get());
     }
 }
@@ -146,6 +204,7 @@ pub(super) fn create_slot(
     dcomp: &IDCompositionDesktopDevice,
     pin: PinId,
     opacity: f32,
+    ink: Ink,
     allocated: &mut Option<Ticket>,
 ) -> windows::core::Result<Slot> {
     let destroyed = Arc::new(AtomicBool::new(false));
@@ -153,10 +212,10 @@ pub(super) fn create_slot(
         destroyed: destroyed.clone(),
         pin,
         cursor: Cell::new(cursor(PinCursor::Arrow)),
-        pressed: Cell::new(false),
+        mouse_pressed: Cell::new(false),
         button: Cell::new(PointerButton::Primary),
         tracking: Cell::new(false),
-        contact: Cell::new(None),
+        ink,
     });
     // SAFETY：窗口类已注册。建好之后再把 `data` 的所有权交给窗口（GWLP_USERDATA，WM_NCDESTROY
     // 收回）；在那之前窗口过程看到的是空指针，按普通窗口处理。
@@ -245,4 +304,51 @@ pub(super) fn cursor(c: PinCursor) -> HCURSOR {
     };
     // SAFETY：系统光标，不用释放。
     unsafe { LoadCursorW(None, id) }.unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Ink;
+    use crate::PointerButton::{Primary, Secondary};
+    use crate::PointerKind::{Pen, Touch};
+
+    #[test]
+    fn second_finger_on_new_slot_cannot_move_or_release_first() {
+        let [old, new] = Ink::pair();
+        assert!(old.begin(1, Touch, Primary));
+        assert!(!new.begin(2, Touch, Primary));
+        assert!(!new.tracks(2));
+        assert!(new.finish(2).is_none());
+        assert!(old.pressed());
+        assert!(!new.pressed());
+        assert!(old.tracks(1));
+        assert_eq!(old.finish(1).unwrap().button, Primary);
+        assert!(!new.tracks(2));
+        assert!(new.finish(2).is_none());
+    }
+
+    #[test]
+    fn palm_cannot_replace_pen_or_its_barrel_button() {
+        let [old, new] = Ink::pair();
+        assert!(old.begin(7, Pen, Secondary));
+        for slot in [&old, &new] {
+            assert!(!slot.begin(8, Touch, Primary));
+            assert!(slot.finish(8).is_none());
+        }
+        assert_eq!(old.finish(7).unwrap().button, Secondary);
+    }
+
+    #[test]
+    fn capture_loss_releases_only_the_owner_once_and_allows_id_reuse() {
+        let [old, new] = Ink::pair();
+        assert!(old.begin(3, Pen, Primary));
+        assert!(new.finish(3).is_none());
+        assert!(old.finish(4).is_none());
+        assert_eq!(old.finish(3).unwrap().kind, Pen);
+        assert!(!old.pressed());
+        assert!(old.finish(3).is_none());
+        assert!(new.begin(3, Touch, Primary));
+        assert!(old.finish(3).is_none());
+        assert_eq!(new.finish(3).unwrap().kind, Touch);
+    }
 }
