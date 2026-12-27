@@ -6,7 +6,10 @@ import { fakeBackend } from "../test/backend";
 import { intersect } from "../test/platform";
 import { SealedImportPreview } from "./SealedImportPreview";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 function preview(pauseAt?: number) {
   const reads: string[] = [];
@@ -43,6 +46,7 @@ function preview(pauseAt?: number) {
 }
 
 it("即使整批都报可见也限制活跃 URL，滚出即释放，滚回按需重取", async () => {
+  const observe = vi.spyOn(IntersectionObserver.prototype, "observe");
   const { reads, urls, peak, unmount } = preview();
   await waitFor(() => expect(urls.size).toBeGreaterThan(0));
 
@@ -63,6 +67,8 @@ it("即使整批都报可见也限制活跃 URL，滚出即释放，滚回按需
   expect(reads.at(-1)).toBe("0");
   expect(peak()).toBeLessThanOrEqual(24);
   unmount();
+  // 原生观察器只接受元素，测试替身不会拒绝 ref 解绑时传入的 null。
+  expect(observe.mock.calls.every(([target]) => target instanceof Element)).toBe(true);
   expect(urls.size).toBe(0);
 });
 

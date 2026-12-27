@@ -14,7 +14,7 @@ const MAX_URLS = 24;
 
 type Grid = {
   items: string[];
-  observe: (image: HTMLImageElement) => void;
+  observe: (image: HTMLImageElement | null) => void;
 };
 
 /**
@@ -118,7 +118,12 @@ export function SealedImportPreview({
           }
           void fill().catch(fail);
         });
-        setGrid({ items: session.items, observe: (image) => observer?.observe(image) });
+        setGrid({
+          items: session.items,
+          observe: (image) => {
+            if (image && alive) observer?.observe(image);
+          },
+        });
       })
       .catch(fail);
     return () => {
