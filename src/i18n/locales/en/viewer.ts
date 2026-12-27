@@ -25,7 +25,9 @@ const viewer: Translation<typeof zh> = {
   },
   tools: {
     label: "Viewer tools",
-    more: "More actions",
+    more: "More tools",
+    focus: "Focus mode",
+    exitFocus: "Exit focus mode",
     fit: "Fit to window",
     flipHorizontal: "Flip horizontally",
     grayscale: "Grayscale preview",

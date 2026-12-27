@@ -158,7 +158,7 @@ describe("从查看器钉到桌面（#65）", () => {
     expect(cropReadout("90 × 50")).toBeTruthy();
   });
 
-  it("keeps the selection dock above the viewer dock", () => {
+  it("positions the selection dock beside the crop", () => {
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
     const stage = screen.getByAltText("正在查看的参考图").parentElement!;
 
@@ -276,7 +276,8 @@ describe("查看器标题行与 dock（#98）", () => {
     const header = screen.getByRole("banner");
     expect(await within(header).findByText("晨光练习_04.png")).toBeTruthy();
     expect(within(header).getByText("12 / 86")).toBeTruthy();
-    for (const name of ["最小化", "最大化", "关闭"]) expect(within(header).queryByRole("button", { name })).toBeNull();
+    for (const name of ["最小化", "最大化", "关闭"])
+      expect(within(header).queryByRole("button", { name })).not.toBeNull();
     fireEvent.click(within(header).getByRole("button", { name: "上一张" }));
     fireEvent.click(within(header).getByRole("button", { name: "下一张" }));
     expect(step.mock.calls).toEqual([[-1], [1]]);
@@ -308,6 +309,7 @@ describe("查看器标题行与 dock（#98）", () => {
       "适应窗口，0",
       "原始像素，1",
       "水平翻转，H",
+      "黑白预览，G",
       "框选局部",
       "钉住整图，P",
       "背景",

@@ -74,6 +74,7 @@ describe("设置：常驻与快捷键", () => {
     expect(within(within(group).getByRole("listitem", { name: "框选局部" })).getByText("拖动")).toBeTruthy();
     expect(within(group).getByRole("listitem", { name: "返回图片墙" }).textContent).toContain("Esc");
     expect(within(group).getByRole("listitem", { name: "显示或隐藏详情" }).textContent).toContain("I");
+    expect(within(group).getByRole("listitem", { name: "只看画" }).textContent).toContain("F");
   });
 
   it("按下新的组合键即更换快捷键", async () => {

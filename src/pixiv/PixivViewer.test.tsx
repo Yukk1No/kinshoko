@@ -94,7 +94,12 @@ describe("订阅页查看器的 Dock", () => {
       .map((item) => item.textContent ?? "")
       .join("|");
     for (const word of ["钉住", "复制", "资源管理器", "回收站"]) expect(items).not.toContain(word);
-    expect(within(menu).queryByRole("menuitemcheckbox", { name: /^黑白预览/ })).toBeNull();
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /^黑白预览/ }));
+    expect(viewer().hasAttribute("data-monochrome")).toBe(true);
+    fireEvent.keyDown(viewer(), { key: "f" });
+    expect(viewer().hasAttribute("data-focus")).toBe(true);
+    fireEvent.keyDown(viewer(), { key: "Escape" });
+    expect(viewer().hasAttribute("data-focus")).toBe(false);
     expect(items).toContain("在 pixiv 收藏并收图");
     expect(items).toContain("收进图库");
     expect(items).toContain("收到别处…");

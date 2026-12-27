@@ -42,15 +42,15 @@ describe("Viewer Dock overflow", () => {
     });
 
   it("opens the overflow from the keyboard, runs an action, and returns focus on Escape", async () => {
-    narrowStage();
+    narrowStage(400);
     const close = vi.fn();
     render(<Viewer libraryId="L1" card={card} onClose={close} />);
-    const trigger = screen.getByRole("button", { name: "更多操作" });
+    const trigger = screen.getByRole("button", { name: "更多工具" });
     screen.getByRole("button", { name: /^适应窗口/ }).focus();
     fireEvent.keyDown(document.activeElement!, { key: "End" });
     expect(document.activeElement).toBe(trigger);
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    const menu = await screen.findByRole("menu", { name: "更多操作" });
+    const menu = await screen.findByRole("menu", { name: "更多工具" });
     const crop = within(menu).getByRole("menuitemcheckbox", { name: /^框选局部/ });
     const pin = within(menu).getByRole("menuitem", { name: /^钉住整图/ });
     await waitFor(() => expect(document.activeElement).toBe(crop));
@@ -68,12 +68,12 @@ describe("Viewer Dock overflow", () => {
     expect(close).not.toHaveBeenCalled();
   });
 
-  it("画面低到工具条会挡住中心时，只留更多入口，钉图仍可用", async () => {
-    narrowStage(256);
+  it("窄窗工具收到顶行更多里，钉图仍可用", async () => {
+    narrowStage(196);
     vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(76);
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
     expect(screen.queryByRole("button", { name: /^适应窗口/ })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
+    fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: /^钉住整图/ }));
     await waitFor(() => expect(pins()).toHaveLength(1));
   });
@@ -81,10 +81,10 @@ describe("Viewer Dock overflow", () => {
   it("announces the active view mode and checked tools in the overflow", async () => {
     narrowStage(92);
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
-    const trigger = screen.getByRole("button", { name: "更多操作" });
+    const trigger = screen.getByRole("button", { name: "更多工具" });
     const open = async () => {
       fireEvent.click(trigger);
-      return within(await screen.findByRole("menu", { name: "更多操作" }));
+      return within(await screen.findByRole("menu", { name: "更多工具" }));
     };
     let menu = await open();
     const fit = menu.getByRole("menuitemradio", { name: /^适应窗口/, checked: true });
@@ -114,11 +114,10 @@ describe("Viewer Dock overflow", () => {
     fireEvent.click(menu.getByRole("menuitemcheckbox", { name: /^水平翻转/, checked: false }));
 
     menu = await open();
-    expect(menu.getByRole("menuitemcheckbox", { name: /^水平翻转/, checked: true })).toBeTruthy();
+    expect(screen.getByRole("button", { name: /^水平翻转/, pressed: true })).toBeTruthy();
     fireEvent.click(menu.getByRole("menuitemcheckbox", { name: /^框选局部/, checked: false }));
 
-    menu = await open();
-    expect(menu.getByRole("menuitemcheckbox", { name: /^框选局部/, checked: true })).toBeTruthy();
+    expect(trigger.closest("header")?.hasAttribute("inert")).toBe(true);
   });
 
   it("keeps Escape working when hiding Details replaces the overflow trigger", async () => {
@@ -133,7 +132,7 @@ describe("Viewer Dock overflow", () => {
           card={card}
           inspectorOpen={inspectorOpen}
           onToggleInspector={() => {
-            width = 372;
+            width = 1000;
             setInspectorOpen(false);
             fireEvent.resize(window);
           }}
@@ -142,7 +141,7 @@ describe("Viewer Dock overflow", () => {
       );
     }
     render(<Fixture />);
-    const trigger = screen.getByRole("button", { name: "更多操作" });
+    const trigger = screen.getByRole("button", { name: "更多工具" });
     trigger.focus();
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
     const hide = await screen.findByRole("menuitem", { name: /^隐藏详情/ });
@@ -155,7 +154,7 @@ describe("Viewer Dock overflow", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
-  it.each([92, 372])("preserves focus when the Details shortcut widens the detached Dock to %i px", async (wide) => {
+  it.each([92, 1000])("preserves focus when the Details shortcut widens the toolbar to %i px", async (wide) => {
     let width = 8;
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
     const close = vi.fn();
@@ -176,12 +175,12 @@ describe("Viewer Dock overflow", () => {
       );
     }
     render(<Fixture />);
-    const trigger = screen.getByRole("button", { name: "更多操作" });
-    expect(trigger.closest("[data-detached]")).not.toBeNull();
+    const trigger = screen.getByRole("button", { name: "更多工具" });
+    expect(trigger.closest(".viewer-bar")).not.toBeNull();
     trigger.focus();
     fireEvent.keyDown(trigger, { key: "i", code: "KeyI" });
-    const replacement = await screen.findByRole("button", { name: wide === 92 ? "更多操作" : /^显示详情/ });
-    expect(trigger.isConnected).toBe(false);
+    const replacement = await screen.findByRole("button", { name: wide === 92 ? "更多工具" : /^显示详情/ });
+    expect(trigger.isConnected).toBe(wide === 92);
     expect(document.activeElement).toBe(replacement);
     fireEvent.keyDown(replacement, { key: "Escape", code: "Escape" });
     expect(close).toHaveBeenCalledOnce();
@@ -199,7 +198,7 @@ describe("Viewer Dock overflow", () => {
           card={card}
           inspectorOpen={inspectorOpen}
           onToggleInspector={() => {
-            width = inspectorOpen ? 372 : 92;
+            width = inspectorOpen ? 1000 : 92;
             setInspectorOpen(!inspectorOpen);
             fireEvent.resize(window);
           }}
@@ -208,19 +207,19 @@ describe("Viewer Dock overflow", () => {
       );
     }
     render(<Fixture />);
-    screen.getByRole("button", { name: "更多操作" }).focus();
+    screen.getByRole("button", { name: "更多工具" }).focus();
     fireEvent.keyDown(document.activeElement!, { key: "i", code: "KeyI" });
     const details = await screen.findByRole("button", { name: /^显示详情/ });
     expect(document.activeElement).toBe(details);
     fireEvent.keyDown(document.activeElement!, { key: "i", code: "KeyI" });
-    const overflow = await screen.findByRole("button", { name: "更多操作" });
+    const overflow = await screen.findByRole("button", { name: "更多工具" });
     expect(details.isConnected).toBe(false);
     expect(document.activeElement).toBe(overflow);
     fireEvent.keyDown(document.activeElement!, { key: "Escape", code: "Escape" });
     expect(close).toHaveBeenCalledOnce();
   });
 
-  it("removes the detached Dock when the workspace is hidden and restores it when shown", () => {
+  it("removes the toolbar when the workspace is hidden and restores it when shown", () => {
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(function (this: HTMLElement) {
       return this.closest("[hidden]") ? 0 : 8;
     });
@@ -233,21 +232,35 @@ describe("Viewer Dock overflow", () => {
       </div>
     );
     const { rerender } = render(fixture(false));
-    expect(screen.getByRole("button", { name: "更多操作" }).closest("[data-detached]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "更多工具" }).closest(".viewer-bar")).not.toBeNull();
     rerender(fixture(true));
     fireEvent.resize(window);
-    expect(screen.queryByRole("button", { name: "更多操作" })).toBeNull();
-    expect(document.querySelector(".viewer-dock[data-detached]")).toBeNull();
+    expect(screen.queryByRole("button", { name: "更多工具" })).toBeNull();
+    expect(document.body.querySelector(":scope > .viewer-tools")).toBeNull();
     rerender(fixture(false));
     fireEvent.resize(window);
-    expect(screen.getByRole("button", { name: "更多操作" }).closest("[data-detached]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "更多工具" }).closest(".viewer-bar")).not.toBeNull();
+  });
+
+  it("640px 窗口展开侧栏后，翻转和黑白同时开启也留在顶行", async () => {
+    narrowStage(320);
+    render(<Viewer libraryId="L1" card={card} position={{ index: 1, total: 3 }} onClose={() => {}} />);
+    const root = screen.getByRole("region", { name: "原图查看器" });
+    for (const key of ["h", "g"]) fireEvent.keyDown(root, { key });
+    const bar = within(root.querySelector("header")!);
+    for (const name of [/^水平翻转/, /^黑白预览/])
+      expect(bar.getByRole("button", { name, pressed: true })).toBeTruthy();
+    fireEvent.click(bar.getByRole("button", { name: "更多工具" }));
+    const menu = await screen.findByRole("menu", { name: "更多工具" });
+    expect(within(menu).queryByRole("menuitemcheckbox", { name: /^(水平翻转|黑白预览)/ })).toBeNull();
+    expect(within(menu).getByRole("menuitem", { name: /^下一张/ })).toBeTruthy();
   });
 
   it("offers all four Background swatches in the narrow Dock's overflow", async () => {
-    narrowStage();
+    narrowStage(400);
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
-    const menu = await screen.findByRole("menu", { name: "更多操作" });
+    fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
+    const menu = await screen.findByRole("menu", { name: "更多工具" });
     fireEvent.click(within(menu).getByRole("menuitem", { name: "背景" }));
     const checker = await screen.findByRole("menuitemradio", { name: "棋盘格" });
     expect(screen.getAllByRole("menuitemradio")).toHaveLength(4);

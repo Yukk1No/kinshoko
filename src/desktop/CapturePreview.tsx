@@ -103,6 +103,7 @@ function CaptureViewer({
     <ViewerShell
       stage={viewerStage}
       className="capture-viewer"
+      inspectorOpen={false}
       name={captureTime(entry.createdAt)}
       onBack={onBack}
       onKey={(action, e, back) => {

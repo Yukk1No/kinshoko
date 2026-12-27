@@ -61,6 +61,7 @@ export default {
     viewerGroup: "查看器",
     /** 查看器里的固定操作（#179）。 */
     viewer: {
+      focus: "只看画",
       zoom: "缩放",
       pan: "平移",
       crop: "框选局部",

@@ -6,7 +6,6 @@ import { Dock } from "../ui/Dock";
 import { Tip } from "../ui/Tip";
 import { FollowDock } from "../ui/FollowDock";
 import { OriginalStar } from "../ui/OriginalStar";
-import { DOCK_RESERVE } from "./ViewerParts";
 
 // 框选后跟随选区的 dock，原样从 Viewer.tsx 移出。
 
@@ -21,7 +20,7 @@ type Props = {
 export function CropDock({ shownCropRect, crop, viewport, cropTool, pinning }: Props) {
   const { t } = useTranslation(["viewer", "common"]);
   return (
-    <FollowDock anchor={shownCropRect} bounds={viewport} reserveBottom={DOCK_RESERVE}>
+    <FollowDock anchor={shownCropRect} bounds={viewport} reserveBottom={0}>
       <Dock
         label={t("crop.label")}
         onSelect={cropTool}

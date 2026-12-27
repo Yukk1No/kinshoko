@@ -65,7 +65,7 @@ const results = await withCdp(async (send) => {
     await sleep(500);
     if (c.viewer) {
       const tips = [];
-      const ends = '[...document.querySelectorAll(".viewer-dock .k-dock-item")]';
+      const ends = '[...document.querySelectorAll(".viewer-tools .k-dock-item")]';
       for (const end of ["first", "last"]) {
         for (const via of ["pointer", "keyboard"]) {
           await mouse("mouseMoved", 1, 1);

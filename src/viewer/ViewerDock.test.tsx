@@ -9,7 +9,7 @@ import { ViewerDock } from "./ViewerDock";
 import { viewerDockItems, viewerGroundItems, viewerViewItems } from "./ViewerParts";
 
 const remove: DockItem = { id: "delete", label: "删除", icon: <svg />, tone: "danger", shortcut: "Delete" };
-/** 截图大图的一排工具：删除后面还有背景。放全要 334 px。 */
+/** 截图大图的一排工具：删除后面还有背景。放全要 262 px。 */
 const captureItems: DockItem[] = [
   ...viewerViewItems(),
   "sep",
@@ -20,11 +20,11 @@ const captureItems: DockItem[] = [
   viewerGroundItems("mid", false)[0],
 ];
 
-function show(items: DockItem[], width: number, height = 800) {
+function show(items: DockItem[], width: number) {
   const onSelect = vi.fn();
   render(
     <ViewerDock
-      viewport={{ left: 0, top: 0, width, height, dpr: 1 }}
+      width={width}
       items={items}
       value="fit"
       label="查看工具"
@@ -36,8 +36,8 @@ function show(items: DockItem[], width: number, height = 800) {
 }
 
 const openMenu = async () => {
-  fireEvent.click(screen.getByRole("button", { name: "更多操作" }));
-  return screen.findByRole("menu", { name: "更多操作" });
+  fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
+  return screen.findByRole("menu", { name: "更多工具" });
 };
 /** 菜单从上到下的每一行，分隔线写成 `—`。 */
 const rows = (menu: HTMLElement) =>
@@ -50,11 +50,8 @@ afterEach(() => {
 });
 
 describe("查看器“更多”菜单里的危险动作", () => {
-  it.each([
-    { stage: "窄到只剩“更多”", width: 92, height: 800 },
-    { stage: "矮到只剩“更多”", width: 1000, height: 76 },
-  ])("$stage：删除是红字，单独一组放在最后", async ({ width, height }) => {
-    const onSelect = show(captureItems, width, height);
+  it("只剩更多工具时删除是红字，单独一组放在最后", async () => {
+    const onSelect = show(captureItems, 32);
     const menu = await openMenu();
     expect(rows(menu)).toEqual(["适应窗口", "原始像素", "水平翻转", "—", "钉到桌面", "复制", "—", "背景", "—", "删除"]);
     const row = within(menu).getByRole("menuitem", { name: /^删除/ });
@@ -66,26 +63,26 @@ describe("查看器“更多”菜单里的危险动作", () => {
   });
 
   it("只收起删除与背景时，菜单不以分隔线开头", async () => {
-    show(captureItems, 300);
+    show(captureItems, 228);
     const menu = await openMenu();
     expect(rows(menu)).toEqual(["背景", "—", "删除"]);
     expect(within(menu).getByRole("menuitem", { name: /^删除/ }).classList).toContain("is-danger");
   });
 
   it("危险动作自成一组时，移走后不留下相邻的分隔线", async () => {
-    show([...viewerViewItems(), "sep", remove, "sep", viewerGroundItems("mid", false)[0]], 92);
+    show([...viewerViewItems(), "sep", remove, "sep", viewerGroundItems("mid", false)[0]], 32);
     expect(rows(await openMenu())).toEqual(["适应窗口", "原始像素", "水平翻转", "—", "背景", "—", "删除"]);
   });
 
   it("删除还放得下时留在工具条原位", async () => {
-    show(captureItems, 325);
+    show(captureItems, 253);
     expect(screen.getByRole("button", { name: /^删除/ }).classList).toContain("is-danger");
     expect(rows(await openMenu())).toEqual(["背景"]);
   });
 
   it("宽窗里不出现“更多”，工具顺序不变", () => {
-    show(captureItems, 334);
-    expect(screen.queryByRole("button", { name: "更多操作" })).toBeNull();
+    show(captureItems, 262);
+    expect(screen.queryByRole("button", { name: "更多工具" })).toBeNull();
     expect([...document.querySelectorAll("[data-dock-id]")].map((el) => el.getAttribute("data-dock-id"))).toEqual([
       "fit",
       "pixels",
@@ -98,12 +95,13 @@ describe("查看器“更多”菜单里的危险动作", () => {
   });
 
   it("没有危险动作的图片页菜单，顺序与分隔照旧", async () => {
-    show(viewerDockItems("mid", false), 92);
+    show(viewerDockItems("mid", false), 32);
     const menu = await openMenu();
     expect(rows(menu)).toEqual([
       "适应窗口",
       "原始像素",
       "水平翻转",
+      "黑白预览",
       "—",
       "框选局部",
       "钉住整图",

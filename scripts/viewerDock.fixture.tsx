@@ -11,7 +11,10 @@ import { TipProvider } from "../src/ui/Tip";
 
 function Fixture({ position }: { position: { index: number; total: number } | undefined }) {
   const stage = useRef<HTMLDivElement>(null);
-  const geometry = useViewerGeometry(stage, { width: 800, height: 800 });
+  const geometry = useViewerGeometry(stage, {
+    width: Number(fixture.dataset.w) * 1000,
+    height: Number(fixture.dataset.h) * 1000,
+  });
   // 只看 Dock 的排版：舞台不接手势，背景固定，不读设置。
   const viewerStage: ViewerStage = {
     ref: stage,
@@ -25,6 +28,7 @@ function Fixture({ position }: { position: { index: number; total: number } | un
     <TipProvider>
       <ViewerShell
         stage={viewerStage}
+        inspectorOpen={true}
         name={position ? "竖图.png" : "Reference"}
         position={position}
         onBack={() => {}}
@@ -40,90 +44,13 @@ function Fixture({ position }: { position: { index: number; total: number } | un
 const box = (element: Element) => element.getBoundingClientRect().toJSON();
 const fixture = document.getElementById("fixture")!;
 
-function measureArrows() {
-  const stage = box(fixture.querySelector(".viewer") ?? fixture);
-  return [...fixture.querySelectorAll<HTMLButtonElement>(".viewer-bar button")].slice(1, 3).map((button) => {
-    const { left, right, top, bottom } = box(button);
-    return {
-      inside: left >= stage.left && right <= stage.right && top >= stage.top && bottom <= stage.bottom,
-      clickable: !button.disabled && button.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2)),
-    };
-  });
-}
-
-function measureCounter() {
-  const counter = document.querySelector(".viewer-index")!;
-  const nodes = document.createTreeWalker(counter, NodeFilter.SHOW_TEXT);
-  const numbers = [];
-  while (nodes.nextNode()) {
-    const node = nodes.currentNode;
-    for (const match of (node.textContent ?? "").matchAll(/\d[\d,]*/g)) {
-      const range = document.createRange();
-      range.setStart(node, match.index);
-      range.setEnd(node, match.index + match[0].length);
-      const fragments = [...range.getClientRects()];
-      const bar = box(counter.closest(".viewer-bar")!);
-      numbers.push({
-        value: match[0],
-        lines: new Set(fragments.map(({ top }) => top)).size,
-        inside: fragments.every(
-          ({ left, right, top, bottom }) =>
-            left >= bar.left && right <= bar.right && top >= bar.top && bottom <= bar.bottom,
-        ),
-      });
-    }
-  }
-  return numbers;
-}
-
-function measureBarLayout() {
-  const bar = fixture.querySelector<HTMLElement>(".viewer-bar")!;
-  const back = bar.querySelector(".viewer-back")!;
-  const title = bar.querySelector<HTMLElement>(".viewer-title")!;
-  const counter = bar.querySelector<HTMLElement>(".viewer-index")!;
-  const arrows = bar.querySelector(".viewer-navigation")!;
-  const styles = getComputedStyle(bar);
-  const margins = getComputedStyle(counter);
-  const rowCapacity =
-    bar.clientWidth -
-    parseFloat(styles.paddingLeft) -
-    parseFloat(styles.paddingRight) -
-    box(back).width -
-    parseFloat(styles.columnGap) -
-    parseFloat(margins.marginLeft) -
-    parseFloat(margins.marginRight);
-  const range = document.createRange();
-  range.selectNodeContents(counter);
-  const lines = new Set([...range.getClientRects()].map(({ top }) => top)).size;
-  const whiteSpace = counter.style.whiteSpace;
-  counter.style.whiteSpace = "nowrap";
-  const counterWidth = range.getBoundingClientRect().width;
-  counter.style.whiteSpace = whiteSpace;
-  const titleStyles = getComputedStyle(title);
-  return {
-    lines,
-    counterWidth,
-    rowCapacity,
-    oneRowCapacity: rowCapacity - box(arrows).width - parseFloat(styles.columnGap),
-    title: {
-      visible: titleStyles.display !== "none" && titleStyles.visibility === "visible",
-      width: box(title).width,
-      fullWidth: title.scrollWidth,
-      minimum: Math.min(title.scrollWidth, 3 * parseFloat(titleStyles.fontSize)),
-    },
-    back: box(back),
-    counter: box(counter),
-    arrows: box(arrows),
-  };
-}
-
 const navigation = fixture.dataset.counter;
 const position =
   navigation === "long" ? { index: 23455, total: 100000 } : navigation ? { index: 1, total: 3 } : undefined;
 flushSync(() => createRoot(fixture).render(<Fixture position={position} />));
 
 const stage = document.querySelector(".viewer-stage")!;
-const toolbar = document.querySelector(".viewer-dock .k-dock")!;
+const toolbar = document.querySelector(".viewer-tools .k-dock")!;
 const controls = [...toolbar.querySelectorAll(".k-dock-item")].map((button) => {
   const rect = box(button);
   const x = rect.left + rect.width / 2;
@@ -146,9 +73,10 @@ const result = {
   dock: box(toolbar),
   image: box(document.getElementById("reference")!),
   controls,
-  arrows: navigation ? measureArrows() : null,
-  counter: navigation ? measureCounter() : null,
-  bar: navigation ? measureBarLayout() : null,
+  bar: box(fixture.querySelector(".viewer-bar")!),
+  buttons: [...fixture.querySelectorAll(".viewer-bar button")].map(box),
+  counter: fixture.querySelector(".viewer-index")?.textContent,
+  navigation: fixture.querySelector(".viewer-navigation")?.getBoundingClientRect().toJSON(),
 };
 const send = (extra: object) => parent.postMessage({ ...result, ...extra }, "*");
 const trigger = toolbar.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]');

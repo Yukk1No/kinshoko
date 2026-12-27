@@ -5,18 +5,7 @@
   height: var(--page-topbar-h);
   min-height: var(--page-topbar-h);
   padding-right: 12px;
-  border-top: 1px solid transparent;
-}
-
-/* 窗口按钮留在第一行，空间不足时先收起缩放组，再收起序号。 */
-.pw-viewer .viewer-bar[data-zoom-collapsed] > .viewer-zoom,
-.pw-viewer .viewer-bar[data-index-collapsed] > .viewer-index {
-  display: none;
-}
-
-.pw-viewer .viewer-bar[data-index-collapsed] > .viewer-back {
-  width: var(--h);
-  padding: 0;
+  border-block: 1px solid transparent;
 }
 
 /* Dock 上的心形与勾形：外面这层只为挂状态，不占位。 */

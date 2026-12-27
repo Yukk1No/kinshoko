@@ -128,6 +128,7 @@ describe("KeymapRegistry 声明表", () => {
       "viewer.pin",
       "viewer.details",
       "viewer.back",
+      "viewer.focus",
     ]);
   });
 
@@ -255,4 +256,23 @@ describe("KeymapRegistry 声明表", () => {
     expect(() => new KeymapRegistry([entry, entry])).toThrow("Duplicate keymap action");
     expect(() => new KeymapRegistry([{ ...entry, bindings: [] }])).toThrow("no binding");
   });
+});
+
+it("只看画只响应单按 F", () => {
+  const action = (options: KeyboardEventInit = {}) =>
+    keymapRegistry.match(new KeyboardEvent("keydown", { key: "f", ...options }), "viewer")?.action;
+  expect(action()).toBe("viewer.focus");
+  for (const options of [
+    { repeat: true },
+    { shiftKey: true },
+    { ctrlKey: true },
+    { metaKey: true },
+    { altKey: true },
+    { isComposing: true },
+    { keyCode: 229 },
+  ])
+    expect(action(options)).not.toBe("viewer.focus");
+  expect(keymapRegistry.match(keyEvent(document.createElement("input"), { key: "f" }), "viewer")?.action).not.toBe(
+    "viewer.focus",
+  );
 });

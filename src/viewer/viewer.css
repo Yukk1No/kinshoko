@@ -1,6 +1,3 @@
-/* 原图查看器：图片观察层保持中性底色，工具在底部居中的 dock（#98）。只盖住图片墙所在的区域（#179），
-   左栏、顶栏与旁边的详情侧栏照常可用；盖住图片墙右下角的打标图标、图片大小与多选操作条。 */
-
 .viewer {
   position: absolute;
   inset: 0;
@@ -27,10 +24,9 @@
   grid-area: 1 / 1;
 }
 
-/* 开合过渡（#449）：图片飞行时查看器的底色淡入盖住墙，顶栏与 Dock 到位后才进入；返回时它们先退出，底色随后淡出。 */
+/* 开合过渡（#449）：图片飞行时查看器的底色淡入盖住墙，顶栏 到位后才进入；返回时它们先退出，底色随后淡出。 */
 
-.viewer-bar,
-.viewer-dock {
+.viewer-bar {
   transition: opacity var(--t) var(--ease);
 }
 
@@ -39,7 +35,7 @@
   animation: viewer-enter var(--t-slow) var(--ease) both;
 }
 
-.viewer[data-flight="fly-in"] :is(.viewer-bar, .viewer-dock) {
+.viewer[data-flight="fly-in"] .viewer-bar {
   opacity: 0;
   pointer-events: none;
 }
@@ -50,7 +46,7 @@
   transition: opacity var(--t-slow) var(--ease) var(--t-fast);
 }
 
-.viewer[data-flight="land"] :is(.viewer-bar, .viewer-dock) {
+.viewer[data-flight="land"] .viewer-bar {
   opacity: 0;
   transition-duration: var(--t-fast);
 }
@@ -63,7 +59,7 @@
 
 /* 浮起的详情面板盖在图片墙右边：图片页的查看器让出被盖住的那一段，上一张 / 下一张不被面板挡住（#1118）。 */
 
-.app-body:has(> .inspector[data-float][data-collapsed="false"]) .wall-host .viewer {
+.app-body:has(> .inspector[data-float][data-collapsed="false"]) .wall-host .viewer:not([data-focus]) {
   right: calc(var(--inspector-width) - 2 * var(--sheet-gap));
 }
 
@@ -131,154 +127,204 @@
   opacity: 0.6;
 }
 
-.viewer-bar {
-  height: 44px;
-  min-height: 44px;
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 12px 0 14px;
-  background: var(--bg);
-  border-bottom: 1px solid var(--line);
+/* Keep the wall mounted at its old size so returning to a tile doesn't reflow it. */
+.app-main:has(.wall-host .viewer-bar) > .topbar {
+  visibility: hidden;
+}
+.app-main:has(.wall-host .viewer-bar) .trash-bar {
+  display: none;
+}
+.app-main > .wall-host .viewer:has(.viewer-bar) {
+  top: calc(-1 * var(--page-topbar-h));
 }
 
+/* Focus is local to this viewer. Never write the user's saved pane widths or open states. */
+.app-body:has(.viewer[data-focus]) > :is(.side-sheet, .inspector),
+.app-shell:has(.app-workspace:not([hidden]) .viewer[data-focus]) .rail {
+  visibility: hidden;
+}
+:is(.main-shadow, .pw-main):has(.viewer[data-focus]) {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-sidebar-float);
+  margin: 0;
+  border-radius: 0;
+}
+.main-clip:has(.viewer[data-focus]) {
+  --sidebar-offset: 0px;
+}
+.app-main:has(.viewer[data-focus]),
+.main-clip:has(.viewer[data-focus]) .wall-host {
+  transition: none;
+  border-radius: 0;
+}
+.app-main:has(.viewer[data-focus])::before {
+  display: none;
+}
+.viewer[data-focus] .viewer-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  transition:
+    translate var(--t) var(--ease),
+    opacity var(--t) var(--ease);
+}
+.viewer[data-focus] .viewer-bar[inert] {
+  translate: 0 -100%;
+}
+.viewer-bar[inert] {
+  opacity: 0;
+  pointer-events: none;
+}
+.viewer-bar {
+  height: var(--page-topbar-h);
+  min-height: var(--page-topbar-h);
+  flex: none;
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 8px;
+  isolation: isolate;
+}
+.viewer-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: inset 0 -1px var(--line);
+  pointer-events: none;
+}
+.viewer[data-darkroom] .viewer-bar,
+.k-popup[data-darkroom] {
+  color-scheme: dark;
+  --surface: color-mix(in srgb, var(--ground-dark) 94%, white);
+  --glass-bg: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--ink);
+}
+.k-popup[data-darkroom] {
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+}
 .viewer-bar .viewer-back {
   height: var(--h);
-  padding: 0 10px 0 8px;
-  gap: 6px;
+  flex: none;
+  padding: 0;
+  width: var(--h);
   background: transparent;
   box-shadow: none;
   color: var(--ink-2);
 }
-
+.viewer-bar .viewer-back:has(.k-label) {
+  width: 84px;
+  gap: 6px;
+}
 .viewer-bar .viewer-back:hover:not(:disabled) {
   background: var(--hover);
   color: var(--ink);
 }
-
 .viewer-title {
-  margin-left: 6px;
+  flex: 1;
   min-width: 0;
-  max-width: 40vw;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-weight: 600;
   font-size: 13px;
 }
-
 .viewer-index {
-  margin: 0 4px 0 6px;
+  flex: none;
+  width: 112px;
+  text-align: right;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--ink-2);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
-
-.app-main.main .viewer-bar:has(> .viewer-index) {
-  height: auto;
-}
-
-.app-main.main .viewer-bar:has(> .viewer-index) > :is(.viewer-back, .viewer-index, .viewer-zoom) {
-  flex: none;
-}
-
-.viewer-bar[data-title-collapsed] > .viewer-title,
-.viewer-bar[data-nav-wrap] > :is(.viewer-title, .k-grow) {
-  display: none;
-}
-
-.viewer-navigation {
-  display: flex;
-  flex: none;
-  gap: inherit;
-}
-
-.viewer-bar .k-icon-btn:disabled {
-  opacity: var(--disabled-opacity);
-}
-
+.viewer-navigation,
 .viewer-zoom {
   display: flex;
   align-items: center;
+  flex: none;
   gap: 2px;
-  color: var(--ink-2);
 }
-
+.viewer-bar .k-icon-btn {
+  flex: none;
+  width: var(--h);
+  height: var(--h);
+}
+.viewer-bar .k-icon-btn:disabled {
+  opacity: var(--disabled-opacity);
+}
 .viewer-zoom output {
-  min-width: 5ch;
+  width: 52px;
   text-align: center;
+  color: var(--ink-2);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
-
-/* 窄的查看器（最小窗口开着详情面板、200% 界面缩放，#735）：顶栏先收起“返回”二字与缩放比例，再收起缩放按钮
-   （滚轮与 + / − 键照常）；序号与上一张 / 下一张一直在，不挤出顶栏。 */
-.viewer-bar {
-  container: viewer-bar / inline-size;
+.viewer-tools {
+  display: flex;
+  flex: none;
 }
-
-@container viewer-bar (max-width: 420px) {
-  .viewer-back > .k-label,
-  .viewer-zoom output {
-    display: none;
-  }
+.viewer-tools .k-dock {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
 }
-
-@container viewer-bar (max-width: 300px) {
-  .viewer-zoom {
-    display: none;
-  }
+.viewer-tools .k-dock-item {
+  height: var(--h);
+  width: var(--h);
+  border-radius: var(--r-s);
 }
-
-.viewer-bar[data-nav-wrap] {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  padding-block: 4px;
+.viewer-tools :is([data-dock-id="fit"], [data-dock-id="pixels"]) [aria-pressed="true"] {
+  color: var(--ink);
 }
-
-.viewer-bar[data-nav-wrap] > :is(.viewer-navigation, .viewer-zoom) {
-  grid-column: 1 / -1;
-  justify-self: center;
+.viewer-tools :is([data-dock-id="fit"], [data-dock-id="pixels"]) .k-dock-sel {
+  background: var(--hover);
 }
-
-.viewer-bar[data-nav-wrap] > .viewer-index {
-  text-align: center;
-  white-space: normal;
+.viewer-tools .k-dock-sel {
+  border-radius: var(--r-s);
 }
-
-/* 按查看器自己的宽度收紧：详情面板浮在图片墙上时，查看器比主区窄。 */
-.app-main.main .viewer {
-  container: library-viewer / inline-size;
+.viewer-tools :is(.k-dock-tray, .k-dock-tip) {
+  top: calc(100% + 10px);
+  bottom: auto;
 }
-
-@container library-viewer (max-width: 300px) {
-  .app-main.main .viewer-bar:has(> .viewer-index) {
-    gap: 4px;
-    padding-inline: 6px;
-  }
-
-  .app-main.main .viewer-bar:has(> .viewer-index) > .k-grow {
-    display: none;
-  }
-
-  .app-main.main .viewer-bar .viewer-back {
-    width: var(--h);
-    padding: 0;
-  }
-
-  .app-main.main .viewer-index {
-    margin: 0;
-  }
+.viewer-tools .k-dock-tray {
+  left: auto;
+  right: 0;
+  translate: none;
+  transform-origin: top right;
 }
-
-/* 订阅页查看器顶栏还要放窗口按钮（#959）：264 px 宽时先收起缩放组和序号，避免溢出；图片页不受影响。 */
-@container viewer-bar (max-width: 264px) {
-  .pw-viewer .viewer-zoom,
-  .pw-viewer .viewer-index {
-    display: none;
-  }
+.viewer-bar::before,
+.viewer-bar > :not(.viewer-tools),
+.viewer-tools .k-dock > * {
+  transition: opacity var(--t-slow) var(--ease);
+}
+.viewer[data-idle] .viewer-bar::before,
+.viewer[data-idle] .viewer-bar > :not(.viewer-tools),
+.viewer[data-idle] .viewer-tools .k-dock > * {
+  opacity: 0;
+}
+.viewer[data-idle] .viewer-tools :is([data-dock-id="flip"], [data-dock-id="grayscale"]):has([aria-pressed="true"]) {
+  opacity: 0.8;
+}
+.viewer:has(.viewer-stage[data-background="dark"]) {
+  background: var(--ground-dark);
+}
+.viewer:has(.viewer-stage[data-background="mid"]) {
+  background: var(--ground-mid);
+}
+.viewer:has(.viewer-stage[data-background="light"]) {
+  background: var(--ground-light);
+}
+.viewer[data-monochrome] .viewer-stage img {
+  filter: grayscale(1);
 }
 
 .viewer-stage {
@@ -337,43 +383,6 @@
   background: repeating-conic-gradient(var(--checker-a) 0% 25%, var(--checker-b) 0% 50%) 0 0 / 8px 8px;
 }
 
-.viewer-dock {
-  position: absolute;
-  inset-inline: 0;
-  inline-size: max-content;
-  margin-inline: auto;
-  bottom: 16px;
-  z-index: 4;
-  cursor: default;
-}
-
-.viewer-dock[data-short] {
-  inset-inline: auto 8px;
-  bottom: 8px;
-}
-
-.viewer-dock[data-detached] {
-  position: fixed;
-  inset-inline-end: auto;
-  z-index: var(--z-pane-float);
-}
-
-.viewer-dock[data-detached][inert] {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.viewer-dock .k-dock-cell:has(> .k-dock-tray) {
-  position: static;
-}
-
-.viewer-dock .k-dock-tray {
-  bottom: calc(100% + 2px);
-  left: auto;
-  right: 8px;
-  translate: none;
-}
-
 .viewer-message {
   position: absolute;
   top: 50%;
@@ -413,4 +422,18 @@
 .viewer-stage img[data-grayscale],
 .viewer-flier[data-grayscale] img {
   filter: grayscale(1);
+}
+
+/* With floating Details and 200% scaling the three remaining buttons share 96 px. */
+.viewer {
+  container: viewer / inline-size;
+}
+@container viewer (max-width: 131px) {
+  .viewer-bar {
+    padding-inline: 0;
+    gap: 0;
+  }
+  .viewer-tools .k-dock {
+    gap: 0;
+  }
 }
