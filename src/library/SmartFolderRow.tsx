@@ -153,6 +153,7 @@ export function SmartFolderRow({
           <MenuItem
             icon={<FolderUp size={14} trigger="parent" strokeWidth={1.75} />}
             disabled={depth === 0}
+            reason={depth === 0 ? t("folders.alreadyTop") : undefined}
             onClick={() => tree.moveToTop(node.id)}
           >
             {t("folders.moveToTop")}

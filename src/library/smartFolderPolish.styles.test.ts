@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { appCss } from "../test/appCss";
-import { flatRules } from "../test/flatCss";
+import { flatCss, flatRules } from "../test/flatCss";
 
 // 侧栏的手感打磨（Item #176 PR 1/2）：jsdom 不做布局，这里锁住几条声明。
 const rules = flatRules(appCss);
@@ -21,6 +21,24 @@ const declarations = (selector: string) =>
         return [name!.trim(), rest.join(":").trim()] as const;
       }),
   );
+
+describe("智能文件夹工作台", () => {
+  it("按工作台的可用宽度排版", () => {
+    expect(declarations(".smart-folder-bench").get("container-type")).toBe("inline-size");
+  });
+
+  it.each([
+    [440, 2, 4],
+    [280, 1, 3],
+  ])("宽度不超过 %i px 时常用标签和预览一起降列", (width, tags, cards) => {
+    const queries = flatCss(appCss).match(/@container [^{]+\{(?:[^{}]|\{[^{}]*\})*\}/g);
+    const query = queries?.find(
+      (block) => block.startsWith(`@container (max-width: ${width}px)`) && block.includes(".smart-folder-tags"),
+    );
+    expect(query).toContain(`.smart-folder-tags { grid-template-columns: repeat(${tags}, minmax(0, 1fr));`);
+    expect(query).toContain(`.smart-folder-cards { grid-template-columns: repeat(${cards}, minmax(0, 1fr));`);
+  });
+});
 
 describe("侧栏的名字框", () => {
   it("和一行同样的高度、内边距与图标间距，框占满名字到张数那一段", () => {

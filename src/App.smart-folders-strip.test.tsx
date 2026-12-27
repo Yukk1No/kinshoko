@@ -51,6 +51,7 @@ describe("打开智能文件夹时的条件条", () => {
     await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "smartFolder", libraryId: "L1", id: "SF1" }));
     const lead = await waitFor(() => strip() as HTMLElement);
     expect(lead.getAttribute("aria-label")).toBe("编辑横图的条件 整个图库");
+    expect(lead.hasAttribute("data-invalid")).toBe(false);
     expect(lead.querySelector(".kubai-icon-folder-search")).toBeTruthy();
     await waitFor(() =>
       expect([...lead.querySelectorAll(".smart-folder-query > *")].map((c) => c.textContent)).toEqual([
@@ -67,6 +68,19 @@ describe("打开智能文件夹时的条件条", () => {
     fireEvent.keyDown(screen.getByRole("combobox", { name: "查找参考图" }), { key: "Backspace" });
     await waitFor(() => expect(boxConditions(fake)).toEqual([]));
     expect(strip()).toBe(lead);
+  });
+
+  it("范围不可用时用警告图标替换放大镜，仍能点开编辑", async () => {
+    smartApp({ folders: [{ ...wide, scope: { kind: "folder", id: "gone" }, scopeBase: { kind: "unavailable" } }] });
+    render(<App />);
+    await openL1();
+    fireEvent.click(await smartRow("横图"));
+    const lead = await screen.findByRole("button", { name: "编辑横图的条件 范围不可用" });
+    expect(lead.getAttribute("data-invalid")).toBe("");
+    expect(lead.querySelector(".k-warn-icon")?.getAttribute("width")).toBe("14");
+    expect(lead.querySelector(".kubai-icon-folder-search")).toBeNull();
+    fireEvent.click(lead);
+    await editDialog();
   });
 
   it("悬停看完整条件，每个条件一行", async () => {

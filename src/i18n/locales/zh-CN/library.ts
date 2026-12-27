@@ -156,6 +156,7 @@ export default {
     actions: "{{name}} 的操作",
     newSubfolder: "新建子文件夹",
     rename: "重命名",
+    alreadyTop: "已在最外层",
     moveToTop: "移到顶层",
     /** 拖动或 Alt + 方向键挪完以后读给读屏用户（#636）。 */
     movedInto: "{{name}}移到了{{parent}}里的第 {{place}} 个",

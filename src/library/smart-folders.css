@@ -143,7 +143,20 @@ li[data-branch] > .k-fluid-row .smart-folder-row .kubai-icon-folder-search {
   color: var(--ink);
 }
 
-.search-lead > svg {
+.search-lead[data-invalid] {
+  background: var(--warn-soft);
+  color: var(--warn-strong);
+}
+
+.search-lead[data-invalid]:hover {
+  background: color-mix(in srgb, var(--warn-soft), var(--warn) 12%);
+}
+
+.search-lead > .k-warn-icon {
+  margin: 0;
+}
+
+.search-lead > .kubai-icon-folder-search {
   flex: none;
   color: var(--ink-3);
 }

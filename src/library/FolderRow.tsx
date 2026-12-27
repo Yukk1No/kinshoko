@@ -146,6 +146,7 @@ export function FolderRow({
           <MenuItem
             icon={<FolderUp size={14} trigger="parent" strokeWidth={1.75} />}
             disabled={depth === 0}
+            reason={depth === 0 ? t("folders.alreadyTop") : undefined}
             onClick={onMoveToTop}
           >
             {t("folders.moveToTop")}
