@@ -42,12 +42,10 @@ impl io::Write for HashWriter {
 fn verify_originals(
     reader: &PackageReader,
     content: &ShareContent,
-    progress: &mut dyn FnMut(ShareProgress) -> Result<(), PackageError>,
+    mut progress: impl FnMut(u64) -> Result<(), PackageError>,
 ) -> Result<(), SharePackageError> {
-    let total_bytes = content.images.iter().map(|image| image.size).sum();
-    let total_files = content.images.len() as u64;
     let mut done_bytes = 0u64;
-    for (index, image) in content.images.iter().enumerate() {
+    for image in &content.images {
         let mut hash = HashWriter {
             hasher: Sha256::new(),
             written: 0,
@@ -61,12 +59,7 @@ fn verify_originals(
             return Err(damaged(format!("{}: 原图校验不符", image.file)));
         }
         done_bytes = done_bytes.saturating_add(image.size);
-        progress(ShareProgress {
-            done_bytes,
-            total_bytes,
-            done_files: index as u64 + 1,
-            total_files,
-        })?;
+        progress(done_bytes)?;
     }
     Ok(())
 }
@@ -75,6 +68,7 @@ fn verify_originals(
 fn create_folders(
     library: &Library,
     content: &ShareContent,
+    mut check: impl FnMut() -> Result<(), PackageError>,
 ) -> Result<HashMap<String, String>, SharePackageError> {
     let mut by_parent: BTreeMap<Option<String>, Vec<&ShareFolder>> = BTreeMap::new();
     for folder in &content.folders {
@@ -93,6 +87,7 @@ fn create_folders(
             continue;
         };
         for folder in children {
+            check()?;
             let id = library.create_folder(&folder.name, new_parent.as_deref())?;
             mapped.insert(folder.id.clone(), id.clone());
             queue.push((Some(folder.id.clone()), Some(id)));
@@ -132,30 +127,27 @@ pub fn import_share_package(
             .collect::<Vec<_>>();
         catalog.validate_content_dependencies(&definitions)?;
     }
-    progress(ShareProgress {
+    let mut state = ShareProgress {
         done_bytes: 0,
         total_bytes: content.images.iter().map(|image| image.size).sum(),
         done_files: 0,
         total_files: content.images.len() as u64,
+    };
+    progress(state)?;
+    // Keep the displayed total equal to the package size. Count files as written.
+    verify_originals(&reader, &content, |verified| {
+        state.done_bytes = verified / 2;
+        progress(state)
     })?;
-    verify_originals(&reader, &content, progress)?;
-    let folders = create_folders(library, &content)?;
+    let folders = create_folders(library, &content, || progress(state))?;
     let package_id = reader.manifest().package_id.clone();
     let location = std::path::absolute(path)
         .unwrap_or_else(|_| path.to_path_buf())
         .to_string_lossy()
         .into_owned();
-    let total_bytes = content.images.iter().map(|image| image.size).sum();
-    let total_files = content.images.len() as u64;
+    let mut written = 0;
     let mut by_folder: HashMap<String, Vec<String>> = HashMap::new();
     for image in &content.images {
-        // 核对阶段结束后进度不再前进，但写库可能更慢：每写一张仍调一次回调，让取消能及时生效。
-        progress(ShareProgress {
-            done_bytes: total_bytes,
-            total_bytes,
-            done_files: total_files,
-            total_files,
-        })?;
         let bytes = reader
             .read(&image.file, image.size)
             .map_err(|e| damaged(format!("{}: {e}", image.file)))?;
@@ -175,6 +167,11 @@ pub fn import_share_package(
                 file: image.file.clone(),
                 cause,
             })?;
+        written += image.size;
+        state.done_files += 1;
+        // Reserve the final percent until memberships and smart folders are committed.
+        state.done_bytes = state.total_bytes / 2 + written * 49 / 100;
+        progress(state)?;
         for folder in &image.folders {
             if let Some(new_folder) = folders.get(folder) {
                 by_folder
@@ -185,6 +182,7 @@ pub fn import_share_package(
         }
     }
     for (folder, ids) in by_folder {
+        progress(state)?;
         edit::edit_in(
             &library.inner,
             &ids,
@@ -194,7 +192,10 @@ pub fn import_share_package(
     }
     // 图片的标签已经按定义建好：智能文件夹按同一套定义找到同一个本库标签。
     if let Some(section) = smart_folders {
+        progress(state)?;
         section.import(library, folders)?;
     }
+    state.done_bytes = state.total_bytes;
+    progress(state)?;
     Ok(())
 }

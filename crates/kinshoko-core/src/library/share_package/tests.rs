@@ -332,3 +332,195 @@ fn package_holds_only_content_and_originals_and_no_local_paths() {
 }
 
 mod smart_folders;
+
+fn eagle_library(urls: &[&str]) -> (tempfile::TempDir, Library) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("sources.library");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(
+        root.join("metadata.json"),
+        r#"{"folders":[],"applicationVersion":"4.0.0"}"#,
+    )
+    .unwrap();
+    for (i, url) in urls.iter().enumerate() {
+        let id = format!("ITEM{i:09}");
+        let folder = root.join(format!("images/{id}.info"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("test.png");
+        png(&path, [i as u8, 1, 2]);
+        let metadata = serde_json::json!({
+            "id":id, "name":"test","ext":"png","size":path.metadata().unwrap().len(),
+            "width":5,"height":4,"tags":["blue","green"],"annotation":"note","url":url
+        });
+        std::fs::write(folder.join("metadata.json"), metadata.to_string()).unwrap();
+    }
+    let library = Library::create(&dir.path().join("lib"), "test").unwrap();
+    let report = library.import(ImportSource { paths: vec![root] }).wait();
+    assert!(
+        report.from_eagle && report.items.len() == urls.len(),
+        "{report:?}"
+    );
+    assert_eq!(library.sidebar().unwrap().all as usize, urls.len());
+    (dir, library)
+}
+
+fn export_to(library: &Library, out: &Path) {
+    library
+        .export_share_package(
+            out,
+            ShareExportOptions::default(),
+            None,
+            &[],
+            VolumeLimits::default(),
+            &mut tick,
+        )
+        .unwrap();
+}
+
+#[test]
+fn eagle_local_links_are_filtered_only_at_share_boundary() {
+    let urls = [
+        "file:///C:/Users/private",
+        " FiLe:/private",
+        r"C:\private",
+        "d:/private",
+        r"\\server\private",
+        "//server/private",
+        "/home/private",
+        "https://example.org/a",
+    ];
+    let (dir, library) = eagle_library(&urls);
+    let out = dir.path().join("links.ksk");
+    export_to(&library, &out);
+    let reader = PackageReader::open(&out).unwrap();
+    let content = read_content(&reader).unwrap().content;
+    assert_eq!(
+        content
+            .images
+            .iter()
+            .flat_map(|img| &img.snapshot.source_links)
+            .collect::<Vec<_>>(),
+        ["https://example.org/a"]
+    );
+    let conn = library.inner.readers.get();
+    for image in content.images {
+        let original = crate::library::package::snapshot(&conn, &image.id).unwrap();
+        assert_eq!(original.source_links.len(), 1);
+        assert_eq!(original.tags.len(), 2);
+        assert_eq!(original.tags, image.snapshot.tags);
+        assert_eq!(original.note, image.snapshot.note);
+    }
+}
+
+#[test]
+fn import_progress_advances_through_writes_and_allows_late_cancel() {
+    let (dir, library, _) = fixture();
+    let out = dir.path().join("test.ksk");
+    export_to(&library, &out);
+    let target = Library::create(&dir.path().join("new"), "new").unwrap();
+    let mut events = Vec::new();
+    let result = import_share_package(&out, &target, None, &mut |p| {
+        let written = target.sidebar().unwrap().all;
+        events.push((p, written));
+        if written == 1 && p.done_bytes == p.total_bytes {
+            return Err(PackageError::Cancelled);
+        }
+        Ok(())
+    });
+    assert!(
+        matches!(
+            result,
+            Err(SharePackageError::Package(PackageError::Cancelled))
+        ),
+        "{events:?}"
+    );
+    assert!(
+        events
+            .windows(2)
+            .all(|w| w[0].0.done_bytes <= w[1].0.done_bytes
+                && w[0].0.done_files <= w[1].0.done_files)
+    );
+    assert!(
+        events
+            .iter()
+            .any(|(p, n)| *n == 0 && p.done_bytes > 0 && p.done_bytes < p.total_bytes)
+    );
+    assert!(
+        events
+            .iter()
+            .all(|(p, n)| *n == 1 || p.done_bytes < p.total_bytes)
+    );
+}
+
+#[test]
+fn batch_queries_scale_with_batches_and_reuse_tags() {
+    use crate::library::package::{IMAGE_SQL, SnapshotBatch, TAG_SQL};
+    use rusqlite::StatementStatus;
+    let (_dir, library) = eagle_library(&["https://a.test"; 12]);
+    let mut conn = library.inner.readers.get();
+    let tx = conn.transaction().unwrap();
+    let ids = tx
+        .prepare("SELECT id FROM image ORDER BY seq")
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let mut batch = SnapshotBatch::default();
+    for chunk in ids.chunks(4) {
+        let images = batch
+            .load(
+                &tx,
+                &library.info().id,
+                chunk.iter().map(String::as_str),
+                &mut |_| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(images.len(), 4);
+        for image in images {
+            assert_eq!(image.tags.len(), 2);
+            assert_eq!(image.source_links, ["https://a.test"]);
+            assert_eq!(image.note.as_deref(), Some("note"));
+        }
+    }
+    assert_eq!(
+        tx.prepare_cached(IMAGE_SQL)
+            .unwrap()
+            .get_status(StatementStatus::Run),
+        3
+    );
+    assert_eq!(
+        tx.prepare_cached(TAG_SQL)
+            .unwrap()
+            .get_status(StatementStatus::Run),
+        1
+    );
+}
+
+#[test]
+fn metadata_can_cancel_before_writing_originals() {
+    let (dir, library) = eagle_library(&["https://a.test"]);
+    let out = dir.path().join("cancel.ksk");
+    let mut checks = 0;
+    let result = library.export_share_package(
+        &out,
+        ShareExportOptions::default(),
+        None,
+        &[],
+        VolumeLimits::default(),
+        &mut |p| {
+            assert_eq!(p.done_bytes, 0);
+            checks += 1;
+            if checks == 2 {
+                Err(PackageError::Cancelled)
+            } else {
+                Ok(())
+            }
+        },
+    );
+    assert!(matches!(
+        result,
+        Err(SharePackageError::Package(PackageError::Cancelled))
+    ));
+    assert!(!out.exists());
+}

@@ -49,18 +49,21 @@ fn end_operation(operation_id: &str) {
     lock(&CANCELLATIONS).remove(operation_id);
 }
 
-fn progress_callback<R: Runtime>(
-    app: &AppHandle<R>,
-    operation_id: String,
-    action: &'static str,
-    cancel: Arc<AtomicBool>,
-) -> impl FnMut(ShareProgress) -> Result<(), PackageError> {
-    let app = app.clone();
+pub(super) fn coalesce<'a>(
+    cancel: &'a AtomicBool,
+    mut emit: impl FnMut(ShareProgress) + 'a,
+) -> impl FnMut(ShareProgress) -> Result<(), PackageError> + 'a {
+    let mut previous = None;
     move |progress| {
         if cancel.load(Ordering::Relaxed) {
             return Err(PackageError::Cancelled);
         }
-        emit_progress(&app, &operation_id, action, progress);
+        let percent =
+            (u128::from(progress.done_bytes) * 100).checked_div(u128::from(progress.total_bytes));
+        if percent.is_some() && previous != percent {
+            previous = percent;
+            emit(progress);
+        }
         Ok(())
     }
 }
@@ -125,7 +128,9 @@ pub(super) async fn export_share_package<R: Runtime>(
         };
     let result = verbs::browse(app.clone(), library_id, move |library| {
         let volume = crate::package::volume_limits(&path);
-        let mut progress = progress_callback(&worker, operation_id, "export", cancel);
+        let mut progress = coalesce(&cancel, |p| {
+            emit_progress(&worker, &operation_id, "export", p)
+        });
         let (catalog, groups) = &catalog;
         library
             .export_share_package(&path, options, Some(catalog), groups, volume, &mut progress)
@@ -226,13 +231,200 @@ fn valid_library_file_name(name: &str) -> bool {
             .any(|c| c.is_control() || WINDOWS_FORBIDDEN.contains(&c))
 }
 
-fn remove_created_library(root: &Path) {
-    if root.exists() {
-        let _ = std::fs::remove_dir_all(root);
+fn cancelled() -> CommandError {
+    kinshoko_core::library::SharePackageError::Package(PackageError::Cancelled).into()
+}
+
+#[cfg(windows)]
+fn publish_directory(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    fn wide(path: &Path) -> std::io::Result<Vec<u16>> {
+        let mut units: Vec<_> = path.as_os_str().encode_wide().collect();
+        if units.contains(&0) {
+            return Err(std::io::ErrorKind::InvalidInput.into());
+        }
+        units.push(0);
+        Ok(units)
+    }
+    let from = wide(from)?;
+    let to = wide(to)?;
+    // SAFETY: both buffers are NUL-terminated and live until the synchronous move returns.
+    // No REPLACE_EXISTING or COPY_ALLOWED: a collision or volume change must fail.
+    #[allow(unsafe_code)]
+    let moved = unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) };
+    if moved == 0 {
+        Err(std::io::Error::last_os_error())
+    } else {
+        Ok(())
     }
 }
 
-/// 把分享包导入成一个新图库并登记，不切换当前图库。包损坏或取消时不留下这个新文件夹。
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[allow(unsafe_code)]
+fn publish_directory(from: &Path, to: &Path) -> std::io::Result<()> {
+    use std::ffi::{CString, c_char};
+    use std::os::unix::ffi::OsStrExt;
+    let from = CString::new(from.as_os_str().as_bytes())?;
+    let to = CString::new(to.as_os_str().as_bytes())?;
+    unsafe extern "C" {
+        #[cfg(target_os = "linux")]
+        fn renameat2(
+            old_dir: i32,
+            old: *const c_char,
+            new_dir: i32,
+            new: *const c_char,
+            flags: u32,
+        ) -> i32;
+        #[cfg(target_os = "macos")]
+        fn renamex_np(old: *const c_char, new: *const c_char, flags: u32) -> i32;
+    }
+    // SAFETY: CString keeps both paths valid during the call. Use AT_FDCWD and
+    // RENAME_NOREPLACE on Linux, RENAME_EXCL on macOS. Never fall back to rename.
+    #[cfg(target_os = "linux")]
+    let result = unsafe { renameat2(-100, from.as_ptr(), -100, to.as_ptr(), 1) };
+    #[cfg(target_os = "macos")]
+    let result = unsafe { renamex_np(from.as_ptr(), to.as_ptr(), 4) };
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::last_os_error())
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+fn publish_directory(_: &Path, _: &Path) -> std::io::Result<()> {
+    Err(std::io::ErrorKind::Unsupported.into())
+}
+
+fn io_error(error: std::io::Error) -> CommandError {
+    kinshoko_core::library::Error::from(error).into()
+}
+
+// Never follow a replacement directory or delete a foreign entry. A failed create
+// has no confirmed identity, so only an empty directory can be reclaimed.
+fn cleanup_stage(stage: &Path, id: Option<&str>) -> std::io::Result<()> {
+    use std::{fs, io};
+    let Some(id) = id else {
+        return fs::remove_dir(stage);
+    };
+    if !stage.symlink_metadata()?.is_dir() {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let deps =
+        Library::dependencies_at(stage, id).map_err(|error| io::Error::other(error.to_string()))?;
+    let originals = deps
+        .originals
+        .into_iter()
+        .map(|dep| PathBuf::from(dep.file.key))
+        .collect::<std::collections::HashSet<_>>();
+    let mut dirs = vec![stage.to_owned()];
+    let mut files = Vec::new();
+    let mut next = 0;
+    while next < dirs.len() {
+        let dir = dirs[next].clone();
+        next += 1;
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let rel = path.strip_prefix(stage).map_err(io::Error::other)?;
+            let kind = entry.file_type()?;
+            if kind.is_dir()
+                && matches!(
+                    rel.components().next().and_then(|c| c.as_os_str().to_str()),
+                    Some("originals" | ".staging" | "cache")
+                )
+            {
+                dirs.push(path);
+                continue;
+            }
+            let name = entry.file_name();
+            let name = name.to_str().unwrap_or_default();
+            let database = dir == stage
+                && matches!(
+                    name,
+                    "library.sqlite"
+                        | "library.sqlite-wal"
+                        | "library.sqlite-shm"
+                        | ".import.lock"
+                        | ".staging.lock"
+                );
+            let cache = rel.starts_with("cache/thumbs")
+                && dir.ends_with("pack")
+                && (matches!(
+                    name,
+                    "writer.lock" | "index.sqlite" | "index.sqlite-wal" | "index.sqlite-shm"
+                ) || name
+                    .strip_suffix(".pack")
+                    .is_some_and(|stem| uuid::Uuid::parse_str(stem).is_ok()));
+            if !kind.is_file() || !(database || cache || originals.contains(rel)) {
+                return Err(io::ErrorKind::DirectoryNotEmpty.into());
+            }
+            files.push(path);
+        }
+    }
+    for file in files {
+        fs::remove_file(file)?;
+    }
+    for dir in dirs.into_iter().rev() {
+        fs::remove_dir(dir)?;
+    }
+    Ok(())
+}
+
+pub(super) fn stage_import(
+    root: &Path,
+    name: &str,
+    cancel: &AtomicBool,
+    write: impl FnOnce(&Library) -> Result<(), CommandError>,
+) -> Result<kinshoko_core::RestoredLocation, CommandError> {
+    let occupied = || CommandError::from(kinshoko_core::library::Error::NotEmpty(root.to_owned()));
+    if root.try_exists().map_err(io_error)? {
+        return Err(occupied());
+    }
+    let stage = root.with_file_name(format!(".kinshoko-import-{}", uuid::Uuid::new_v4()));
+    let builder = &mut std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(builder, 0o700);
+    builder.create(&stage).map_err(io_error)?;
+    let mut id = None;
+    let result = (|| {
+        let library = Library::create(&stage, name)?;
+        let expected = library.info().id.clone();
+        id = Some(expected.clone());
+        write(&library)?;
+        drop(library);
+        if Library::inspect(&stage)?.id != expected {
+            return Err(DeviceLibraryError::IdentityChanged {
+                root: stage.clone(),
+            }
+            .into());
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err(cancelled());
+        }
+        publish_directory(&stage, root).map_err(|error| {
+            if error.kind() == std::io::ErrorKind::AlreadyExists || root.exists() {
+                occupied()
+            } else {
+                io_error(error)
+            }
+        })?;
+        Ok(kinshoko_core::RestoredLocation {
+            id: expected,
+            root: root.to_owned(),
+        })
+    })();
+    if result.is_err()
+        && let Err(error) = cleanup_stage(&stage, id.as_deref())
+    {
+        // 不上界面：只记录未能安全回收的暂存目录，保留原始失败原因
+        eprintln!("分享包暂存目录清理失败 {}: {error}", stage.display());
+    }
+    result
+}
+
+/// 把分享包导入成一个新图库并登记，不切换当前图库。发布后即使登记失败也保留新图库。
 #[tauri::command]
 pub(super) async fn import_share_package<R: Runtime>(
     app: AppHandle<R>,
@@ -252,47 +444,28 @@ pub(super) async fn import_share_package<R: Runtime>(
     let worker = app.clone();
     let operation_in_blocking = operation_id.clone();
     let root = parent.join(&name);
+    let worker_cancel = cancel.clone();
     let blocking = blocking::command(move || {
-        // 标签目录的读取在占位之前做：它失败时不该留下占好的空文件夹。
         let catalog = super::content_definitions(&worker)?;
-        // 目标盘可能是慢速网络盘：占用检查也要进 blocking 线程。
-        // create_dir 原子占位：文件夹已存在就是别人（或上一次）的，不能清；
-        // 占位成功之后，失败清理只清自己占下的目录。
-        match std::fs::create_dir(&root) {
-            Ok(()) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                return Err(CommandError::from(DeviceLibraryError::Library(
-                    kinshoko_core::library::Error::NotEmpty(root),
-                )));
-            }
-            Err(error) => {
-                return Err(CommandError::from(DeviceLibraryError::Library(
-                    kinshoko_core::library::Error::from(error),
-                )));
-            }
+        let location = stage_import(&root, &name, &worker_cancel, |library| {
+            let mut progress = coalesce(&worker_cancel, |p| {
+                emit_progress(&worker, &operation_in_blocking, "import", p)
+            });
+            import_share_package_core(&path, library, Some(&catalog), &mut progress)?;
+            Ok(())
+        })?;
+        // Inspect the expected identity outside the registry lock. Never reopen
+        // the path as an arbitrary library during registration.
+        let (inspected, mut unavailable) =
+            DeviceLibraries::inspect_restored(&[], std::slice::from_ref(&location));
+        if let Some((_, error)) = unavailable.pop() {
+            return Err(error.into());
         }
-        // 建库失败也会留下半个文件夹：一并清掉，不然修好问题后重试会被占用检查挡住。
-        let library = match Library::create(&root, &name) {
-            Ok(library) => library,
-            Err(error) => {
-                remove_created_library(&root);
-                return Err(CommandError::from(DeviceLibraryError::Library(error)));
-            }
-        };
-        let mut progress = progress_callback(&worker, operation_in_blocking, "import", cancel);
-        if let Err(error) =
-            import_share_package_core(&path, &library, Some(&catalog), &mut progress)
-        {
-            drop(library);
-            remove_created_library(&root);
-            return Err(CommandError::from(error));
-        }
-        drop(library);
-        Ok::<PathBuf, CommandError>(root)
+        Ok((location, inspected))
     })
     .await;
-    let root = match blocking {
-        Ok(root) => root,
+    let (location, inspected) = match blocking {
+        Ok(value) => value,
         Err(error) => {
             end_operation(&operation_id);
             return Err(error);
@@ -300,11 +473,23 @@ pub(super) async fn import_share_package<R: Runtime>(
     };
     let registered = match verbs::transition_commit(
         app.clone(),
-        {
-            let root = root.clone();
-            move |libraries| libraries.add_registration(&root)
+        move |libraries| {
+            if cancel.load(Ordering::Relaxed) {
+                return Ok(None);
+            }
+            if libraries.add_registrations(inspected)? != 1 {
+                return Err(DeviceLibraryError::StaleLibrary);
+            }
+            libraries
+                .libraries()
+                .iter()
+                .find(|entry| entry.id == location.id)
+                .cloned()
+                .map(Some)
+                .ok_or(DeviceLibraryError::StaleLibrary)
         },
         |app, registered| {
+            let registered = registered.ok_or_else(cancelled)?;
             app.state::<LibraryState>().release_readers();
             publish(app, AppNotice::RegistryChanged);
             Ok(registered)
@@ -314,13 +499,6 @@ pub(super) async fn import_share_package<R: Runtime>(
     {
         Ok(registered) => registered,
         Err(error) => {
-            // 登记失败时内容只是包里的副本：删掉半个结果，操作状态也要收尾。
-            let cleanup = root.clone();
-            let _ = blocking::command(move || {
-                remove_created_library(&cleanup);
-                Ok(())
-            })
-            .await;
             end_operation(&operation_id);
             return Err(error);
         }

@@ -73,6 +73,11 @@ impl CatalogInspection {
         &self,
         definitions: &[PortableTagDefinition],
     ) -> Result<(), CatalogError> {
+        let existing_tags = self
+            .tags
+            .iter()
+            .map(|tag| (&tag.id, tag))
+            .collect::<std::collections::HashMap<_, _>>();
         let mut identities = std::collections::BTreeMap::new();
         for definition in definitions {
             definition
@@ -83,7 +88,7 @@ impl CatalogInspection {
             {
                 return Err(CatalogError::ConflictingDefinitions);
             }
-            if let Some(existing) = self.tags.iter().find(|tag| tag.id == definition.id)
+            if let Some(existing) = existing_tags.get(&definition.id)
                 && existing.namespace != definition.namespace
             {
                 return Err(CatalogError::NamespaceMismatch);
@@ -141,16 +146,31 @@ impl CatalogInspection {
         library_id: &str,
         snapshot: &mut crate::library::ImageSnapshot,
     ) -> Result<(), CatalogError> {
-        for tag in &mut snapshot.tags {
-            let mapping = self.mappings.iter().find(|mapping| {
-                mapping.library_id == library_id
-                    && Some(&mapping.local_tag_id) == tag.local_tag_id.as_ref()
-            });
-            if let Some(mapping) = mapping {
-                let shared = self
-                    .tags
-                    .iter()
-                    .find(|tag| tag.id == mapping.catalog_id)
+        snapshot
+            .tags
+            .iter_mut()
+            .try_for_each(self.content_resolver(library_id))
+    }
+
+    pub(crate) fn content_resolver(
+        &self,
+        library_id: &str,
+    ) -> impl FnMut(&mut crate::library::SnapshotTag) -> Result<(), CatalogError> + '_ {
+        let mappings = self
+            .mappings
+            .iter()
+            .filter(|m| m.library_id == library_id)
+            .map(|m| (m.local_tag_id.as_str(), m))
+            .collect::<std::collections::HashMap<_, _>>();
+        let tags = self
+            .tags
+            .iter()
+            .map(|t| (t.id.as_str(), t))
+            .collect::<std::collections::HashMap<_, _>>();
+        move |tag| {
+            if let Some(mapping) = tag.local_tag_id.as_deref().and_then(|id| mappings.get(id)) {
+                let shared = tags
+                    .get(mapping.catalog_id.as_str())
                     .ok_or(CatalogError::UnknownTag)?;
                 let definition = content_definition(shared);
                 tag.namespace = definition.namespace;
@@ -168,7 +188,7 @@ impl CatalogInspection {
                     .collect();
                 tag.definition = Some(definition);
             }
+            Ok(())
         }
-        Ok(())
     }
 }
