@@ -1,13 +1,15 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { i18n } from "../i18n";
-import { onSafeModeSetting, safeMode, setSafeMode } from "../ipc";
+import { setSafeMode } from "../ipc";
 import { errorText } from "../ipc/commandError";
 import { usePageKeymap } from "../keymap/usePageKeymap";
+import { acceptSafeMode, beginSafeModeWrite, SAFE_MODE_KEY, safeModeMirror } from "../state/settings";
+import { useSafeModeSetting } from "./useShellSettings";
 import { useToast } from "../ui/Toast";
 import { INITIAL_SAFE_LENS, needsRecheck, reduceSafeLens, type SafeLensAction } from "./safeLens";
 import { safeTiming } from "./safeTiming";
 
-const SAFE_MODE_KEY = ["main.safeMode"] as const;
+const SAFE_MODE_SHORTCUT = ["main.safeMode"] as const;
 
 /** 主窗口的安全模式状态与切换（#60、#183），原样从 App.tsx 移出。 */
 export function useSafeMode() {
@@ -25,16 +27,15 @@ export function useSafeMode() {
   const { shown: safe, lens: lensSafe } = safeState;
   /** 画师点过几次开关（见 safeIntent）。 */
   const [safeToggles, setSafeToggles] = useState(0);
-  const acceptSafe = useCallback((on: boolean) => applySafe({ kind: "external", on }), [applySafe]);
-  /** 以后端保存的设置为准；读不到时按开启处理。 */
-  const recheckSafe = useCallback(() => {
-    safeMode().then(
-      (on) => acceptSafe(on !== false),
-      () => acceptSafe(true),
-    );
-  }, [acceptSafe]);
+  const { value, error } = useSafeModeSetting();
+  // 镜像在重读失败时保留旧值；主窗口不能据此放开。只在新交付时同步，忽略刷新标志变化。
+  useLayoutEffect(() => {
+    applySafe({ kind: "external", on: error !== null || value?.on !== false });
+  }, [value, error, applySafe]);
+
   const toggleSafe = useCallback(() => {
     // 不等后端：这一帧就开始遮蔽（或打开封印书）。
+    const before = beginSafeModeWrite();
     applySafe({ kind: "toggle" });
     setSafeToggles((n) => n + 1);
     const next = safeStateRef.current.shown;
@@ -42,26 +43,23 @@ export function useSafeMode() {
     setSafeMode(next).then(
       (on) => {
         safeTiming.mark("backend-confirmed");
-        applySafe({ kind: "settled", on });
-        // 快速连点时返回可能乱序：与最后一次点击不一致就读一次设置校准。
-        if (needsRecheck(safeStateRef.current, on)) recheckSafe();
+        const current = safeModeMirror.snapshot(SAFE_MODE_KEY).value;
+        // 写入期间若已收到相反的推送，不能用迟到的确认放开视角。
+        const conflict = current !== before && current?.on !== on;
+        applySafe(conflict ? { kind: "failed" } : { kind: "settled", on });
+        if (safeStateRef.current.pending !== 0) return;
+        if (conflict || needsRecheck(safeStateRef.current, on)) safeModeMirror.invalidate();
+        else acceptSafeMode(on, current === before);
       },
       (e) => {
         applySafe({ kind: "failed" });
         toast.error(i18n.t("shell:safeMode.toggleFailed", { error: errorText(e) }));
-        recheckSafe();
+        if (safeStateRef.current.pending === 0) safeModeMirror.invalidate();
       },
     );
-  }, [toast, applySafe, recheckSafe]);
+  }, [toast, applySafe]);
 
-  useEffect(() => {
-    const stop = onSafeModeSetting(acceptSafe);
-    return () => {
-      void stop.then((stop) => stop());
-    };
-  }, [acceptSafe]);
+  usePageKeymap(SAFE_MODE_SHORTCUT, toggleSafe);
 
-  usePageKeymap(SAFE_MODE_KEY, toggleSafe);
-
-  return { safe, lensSafe, acceptSafe, toggleSafe, safeToggles };
+  return { safe, lensSafe, acceptSafe: acceptSafeMode, toggleSafe, safeToggles };
 }

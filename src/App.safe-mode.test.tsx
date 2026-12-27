@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import {
   library,
@@ -17,6 +18,23 @@ import { book, cardOf, changed } from "./App.safe-mode.fixtures";
 import type { Args } from "./test/backend";
 
 describe("安全模式", () => {
+  it("启动读到的旧关闭晚于开启推送，不放开图片墙", async () => {
+    const startup = Promise.withResolvers<boolean>();
+    backend(library, clean, { safe_mode: () => startup.promise });
+    render(<App />);
+    const button = await book();
+    await screen.findAllByRole("img");
+    expect(sent("safe_mode")).toHaveLength(1);
+    const before = wallBrowses().length;
+    await act(async () => {
+      await emit("safe-mode-setting", true);
+    });
+    await act(async () => startup.resolve(false));
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(wallBrowses()).toHaveLength(before);
+    expect(cardOf("x")).toBeNull();
+  });
+
   it("新装默认开启；点封印书或按 Ctrl+Shift+S 切换", async () => {
     backend(library);
     render(<App />);

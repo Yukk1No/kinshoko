@@ -39,14 +39,16 @@ export function reduceSafeLens(state: SafeLens, action: SafeLensAction): SafeLen
       return { shown: next, lens: next || state.lens, pending: state.pending + 1 };
     }
     case "settled": {
-      const pending = Math.max(0, state.pending - 1);
+      if (state.pending === 0) return state;
+      const pending = state.pending - 1;
       // 返回的顺序不一定是后端提交的顺序：只采纳与最后一次点击一致的结果。
       // 不一致时保持现状（视角不放开），调用方重新读取设置后以 `external` 校准。
       if (pending === 0 && action.on === state.shown) return { shown: action.on, lens: action.on, pending };
       return { ...state, lens: state.lens || action.on, pending };
     }
     case "failed": {
-      const pending = Math.max(0, state.pending - 1);
+      if (state.pending === 0) return state;
+      const pending = state.pending - 1;
       // 开关回到视角的状态（关闭失败时仍是开），之后以重新读取的设置为准。
       return pending === 0 ? { shown: state.lens, lens: state.lens, pending } : { ...state, pending };
     }
