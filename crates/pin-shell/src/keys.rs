@@ -779,7 +779,10 @@ mod tests {
             assert_eq!(stamp.valid(&gate, now), ms < 200);
             let rotate = stamp.posted(Captured { key: R, ..esc });
             assert_eq!(rotate.valid(&gate, now), ms < 200);
-            let repeat = stamp.posted(Captured { repeat: true, ..esc });
+            let repeat = stamp.posted(Captured {
+                repeat: true,
+                ..esc
+            });
             assert_eq!(repeat.valid(&gate, now), ms < 200);
             assert!(posted.valid_for(esc.pin, esc.key, &gate, now));
             assert!(!posted.valid_for(PinId(2), esc.key, &gate, now));
