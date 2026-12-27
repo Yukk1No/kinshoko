@@ -688,3 +688,92 @@ fn switching_writers_keeps_copy_and_crop_bound_to_the_registered_source() {
         matches!(pin.content, kinshoko_core::desktop::PinContent::Reference { library_id, image_id, .. } if library_id == f.library_id && image_id == f.image_id)
     );
 }
+
+#[test]
+fn share_publish_never_replaces_a_concurrent_destination() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("new");
+    for nonempty in [false, true] {
+        let result = share_package::stage_import(
+            &root,
+            "new",
+            &std::sync::atomic::AtomicBool::new(false),
+            |_| {
+                std::fs::create_dir(&root).unwrap();
+                if nonempty {
+                    std::fs::write(root.join("other"), b"keep").unwrap();
+                }
+                Ok(())
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+        if nonempty {
+            assert_eq!(std::fs::read(root.join("other")).unwrap(), b"keep");
+        } else {
+            std::fs::remove_dir(&root).unwrap();
+        }
+    }
+}
+
+#[test]
+fn share_cancel_before_publication_leaves_nothing_to_register() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("new");
+    let cancel = AtomicBool::new(false);
+    let result = share_package::stage_import(&root, "new", &cancel, |library| {
+        let source = tempfile::tempdir().unwrap();
+        import_image(library, source.path(), 23);
+        cancel.store(true, Ordering::Relaxed);
+        Ok(())
+    });
+    assert!(result.is_err());
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn share_progress_bounds_events_without_throttling_cancel() {
+    use kinshoko_core::library::ShareProgress;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let cancel = AtomicBool::new(false);
+    let mut events = Vec::new();
+    {
+        let mut report = share_package::coalesce(&cancel, |p| events.push(p));
+        let mut p = ShareProgress {
+            total_bytes: 10000,
+            total_files: 10000,
+            done_bytes: 0,
+            done_files: 0,
+        };
+        for i in 0..=10000 {
+            p.done_bytes = i;
+            p.done_files = i;
+            report(p).unwrap();
+            report(p).unwrap();
+        }
+        cancel.store(true, Ordering::Relaxed);
+        assert!(matches!(
+            report(p),
+            Err(kinshoko_core::package::PackageError::Cancelled)
+        ));
+    }
+    assert_eq!(events.len(), 101);
+    assert_eq!(events.last(), Some(&p));
+}
+
+#[test]
+fn share_cleanup_refuses_foreign_files_in_the_private_stage() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("new");
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut other = PathBuf::new();
+    let result = share_package::stage_import(&root, "new", &cancel, |library| {
+        other = library.info().root.join("other");
+        std::fs::write(&other, b"keep").unwrap();
+        Err(CommandError::system("stop"))
+    });
+    assert!(result.is_err());
+    assert!(!root.exists());
+    assert_eq!(std::fs::read(other).unwrap(), b"keep");
+}

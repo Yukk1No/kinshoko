@@ -7,13 +7,13 @@
 //!   相同的原图只合并来源。快照按 `package:<包 id>:<来源库 id>:<来源图 id>` 来源分层写入：只替换这一层，不碰人工标签决定、
 //!   本库备注与人工分级；同一个包重复导入不重复建图。包本身记在 `package_import`。
 
-use rusqlite::{Connection, OptionalExtension, Transaction, params};
+use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::Error;
 use super::lens::ReferenceLens;
-use super::rating::{self, ContentRating};
+use super::rating::ContentRating;
 use super::tags::{self, FactSource, LocalizedName, TagNamespace};
 
 /// 参考组包里一张参考图在导出时的整理信息快照。
@@ -78,147 +78,162 @@ impl ReferenceLens {
     }
 }
 
-pub(super) fn snapshot(conn: &Connection, image_id: &str) -> Result<ImageSnapshot, Error> {
-    let (sha256, original_name, width, height, collected_at, manual_note): (
-        String,
-        String,
-        u32,
-        u32,
-        i64,
-        Option<String>,
-    ) = conn
-        .query_row(
-            "SELECT sha256, original_name, width, height, coalesce(collected_at, imported_at),
-                    note_manual
-             FROM image WHERE id = ?1",
-            [image_id],
-            |r| {
-                Ok((
-                    r.get(0)?,
-                    r.get(1)?,
-                    r.get(2)?,
-                    r.get(3)?,
-                    r.get(4)?,
-                    r.get(5)?,
-                ))
-            },
-        )
-        .optional()?
-        .ok_or(Error::UnknownImage)?;
-    let note = match manual_note {
-        // 画师清空了备注：当时看到的就是没有备注。
-        Some(text) => Some(text).filter(|t| !t.is_empty()),
-        None => {
-            let mut stmt = conn.prepare_cached(
-                "SELECT note FROM image_source WHERE image_id = ?1 AND note IS NOT NULL
-                   AND note <> '' ORDER BY recorded_at, source, location",
-            )?;
-            let notes: Vec<String> = stmt
-                .query_map([image_id], |r| r.get(0))?
-                .collect::<Result<_, _>>()?;
-            Some(notes.join("\n\n")).filter(|t| !t.is_empty())
-        }
-    };
-    let mut stmt = conn.prepare_cached(
-        "SELECT DISTINCT url FROM image_source WHERE image_id = ?1 AND url IS NOT NULL
-           AND url <> '' ORDER BY url",
-    )?;
-    let source_links = stmt
-        .query_map([image_id], |r| r.get(0))?
-        .collect::<Result<_, _>>()?;
-    let mut stmt = conn.prepare_cached(
-        "SELECT DISTINCT t.id, t.namespace FROM effective_tag e JOIN tag t ON t.id = e.tag_id
-         WHERE e.image_id = ?1 ORDER BY t.id",
-    )?;
-    let ids: Vec<(String, String)> = stmt
-        .query_map([image_id], |r| Ok((r.get(0)?, r.get(1)?)))?
-        .collect::<Result<_, _>>()?;
-    let mut names =
-        conn.prepare_cached("SELECT lang, name FROM tag_name WHERE tag_id = ?1 ORDER BY lang")?;
-    let mut external =
-        conn.prepare_cached("SELECT name FROM tag_external WHERE tag_id = ?1 ORDER BY name")?;
-    let library_id: String = conn.query_row("SELECT id FROM library", [], |r| r.get(0))?;
-    let mut tags = Vec::new();
-    for (id, namespace) in ids {
-        let definition = conn
-            .query_row(
-                "SELECT definition FROM tag_definition_dependency WHERE local_tag_id=?1",
-                [&id],
-                |row| row.get::<_, String>(0),
-            )
-            .optional()?
-            .map(|json| {
-                serde_json::from_str::<crate::portable_tags::PortableTagDefinition>(&json)
-                    .map_err(Error::tag_definitions)
-            })
-            .transpose()?;
-        let mut snapshot_tag = SnapshotTag {
-            definition,
-            local_tag_id: Some(id.clone()),
-            namespace: TagNamespace::parse(&namespace)?,
-            names: names
-                .query_map([&id], |r| {
-                    Ok(LocalizedName {
-                        lang: r.get(0)?,
-                        name: r.get(1)?,
-                    })
-                })?
-                .collect::<Result<_, _>>()?,
-            external: external
-                .query_map([&id], |r| r.get(0))?
-                .collect::<Result<_, _>>()?,
-        };
-        if snapshot_tag.definition.is_none() {
-            let mut aliases =
-                conn.prepare("SELECT name,lang FROM tag_alias WHERE tag_id=?1 ORDER BY name")?;
-            snapshot_tag.definition = Some(crate::portable_tags::PortableTagDefinition {
+// The aggregates use indexed lookups and preserve the single-image ordering.
+// Only tag IDs cross the image query. Definitions are fetched once per export.
+pub(super) const IMAGE_SQL: &str = "
+ SELECT i.sha256,i.original_name,i.width,i.height,coalesce(i.collected_at,i.imported_at),
+        nullif(coalesce(i.note_manual, (
+          SELECT group_concat(note, char(10)||char(10) ORDER BY recorded_at,source,location)
+          FROM image_source WHERE image_id=i.id AND note<>'')), ''),
+        (SELECT json_group_array(DISTINCT url ORDER BY url) FROM image_source
+         WHERE image_id=i.id AND url<>''),
+        i.effective_rank,
+        (SELECT json_group_array(tag_id ORDER BY tag_id) FROM effective_tag_mat WHERE image_id=i.id)
+ FROM json_each(?1) ids JOIN image i ON i.id=ids.value ORDER BY ids.key";
+
+pub(super) const TAG_SQL: &str = "
+ SELECT t.id,t.namespace,d.definition,
+        (SELECT json_group_array(json_object('lang',lang,'name',name) ORDER BY lang)
+         FROM tag_name WHERE tag_id=t.id),
+        (SELECT json_group_array(name ORDER BY name) FROM tag_external WHERE tag_id=t.id),
+        (SELECT json_group_array(json_object('name',name,'lang',lang) ORDER BY name)
+         FROM tag_alias WHERE tag_id=t.id),
+        (SELECT json_group_array(json_object('lang',lang,'name',name) ORDER BY rowid)
+         FROM tag_source_name WHERE tag_id=t.id)
+ FROM json_each(?1) ids JOIN tag t ON t.id=ids.value
+ LEFT JOIN tag_definition_dependency d ON d.local_tag_id=t.id";
+
+fn json_column<T: serde::de::DeserializeOwned>(
+    row: &rusqlite::Row<'_>,
+    col: usize,
+) -> Result<T, Error> {
+    serde_json::from_str(&row.get::<_, String>(col)?).map_err(Error::tag_definitions)
+}
+
+fn read_tag(row: &rusqlite::Row<'_>, library_id: &str) -> Result<SnapshotTag, Error> {
+    let id: String = row.get(0)?;
+    let namespace = TagNamespace::parse(&row.get::<_, String>(1)?)?;
+    let definition: crate::portable_tags::PortableTagDefinition =
+        if let Some(raw) = row.get::<_, Option<String>>(2)? {
+            serde_json::from_str(&raw).map_err(Error::tag_definitions)?
+        } else {
+            let external: Vec<String> = json_column(row, 4)?;
+            crate::portable_tags::PortableTagDefinition {
                 id: format!("legacy-{library_id}-{id}"),
-                namespace: snapshot_tag.namespace,
-                default_names: snapshot_tag.names.clone(),
-                aliases: aliases
-                    .query_map([&id], |r| {
-                        Ok(super::TagAlias {
-                            name: r.get(0)?,
-                            lang: r.get(1)?,
-                        })
-                    })?
-                    .collect::<Result<_, _>>()?,
-                external: snapshot_tag
-                    .external
-                    .iter()
+                namespace,
+                default_names: json_column(row, 3)?,
+                aliases: json_column(row, 5)?,
+                external: external
+                    .into_iter()
                     .map(|name| crate::tag_catalog::ExternalTagIdentity {
                         vocabulary: "danbooru".into(),
-                        name: name.clone(),
+                        name,
                     })
                     .collect(),
-            });
-        }
-        if let Some(definition) = &snapshot_tag.definition {
-            snapshot_tag.names = definition.default_names.clone();
-            snapshot_tag.external = definition
-                .external
-                .iter()
-                .filter(|e| e.vocabulary == "danbooru")
-                .map(|e| e.name.clone())
-                .collect();
-        }
-        // 只有来源名称的标签（例如 Eagle 原有标签，#217）带上来源名称，目标库才叫得出它。
-        if snapshot_tag.names.is_empty() {
-            snapshot_tag.names = super::source_names::load(conn, &id)?;
-        }
-        tags.push(snapshot_tag);
-    }
-    Ok(ImageSnapshot {
-        sha256,
-        original_name,
-        width,
-        height,
-        collected_at,
-        tags,
-        note,
-        source_links,
-        rating: rating::rating_of(conn, image_id)?.effective,
+            }
+        };
+    Ok(SnapshotTag {
+        namespace,
+        names: if definition.default_names.is_empty() {
+            json_column(row, 6)?
+        } else {
+            definition.default_names.clone()
+        },
+        external: definition
+            .external
+            .iter()
+            .filter(|e| e.vocabulary == "danbooru")
+            .map(|e| e.name.clone())
+            .collect(),
+        definition: Some(definition),
+        local_tag_id: Some(id),
     })
+}
+
+#[derive(Default)]
+pub(super) struct SnapshotBatch {
+    tags: std::collections::HashMap<String, SnapshotTag>,
+}
+
+impl SnapshotBatch {
+    pub(super) fn load<'a>(
+        &mut self,
+        conn: &Connection,
+        library_id: &str,
+        ids: impl Iterator<Item = &'a str>,
+        resolve: &mut impl FnMut(&mut SnapshotTag) -> Result<(), Error>,
+    ) -> Result<Vec<ImageSnapshot>, Error> {
+        let ids = ids.collect::<Vec<_>>();
+        let mut stmt = conn.prepare_cached(IMAGE_SQL)?;
+        let mut rows =
+            stmt.query([serde_json::to_string(&ids).map_err(Error::tag_definitions)?])?;
+        let mut images = Vec::with_capacity(ids.len());
+        let mut missing = std::collections::BTreeSet::new();
+        while let Some(row) = rows.next()? {
+            let tags: Vec<String> = json_column(row, 8)?;
+            missing.extend(
+                tags.iter()
+                    .filter(|id| !self.tags.contains_key(*id))
+                    .cloned(),
+            );
+            images.push((
+                ImageSnapshot {
+                    sha256: row.get(0)?,
+                    original_name: row.get(1)?,
+                    width: row.get(2)?,
+                    height: row.get(3)?,
+                    collected_at: row.get(4)?,
+                    note: row.get(5)?,
+                    source_links: json_column(row, 6)?,
+                    rating: row
+                        .get::<_, Option<i64>>(7)?
+                        .and_then(ContentRating::from_rank),
+                    tags: Vec::new(),
+                },
+                tags,
+            ));
+        }
+        if images.len() != ids.len() {
+            return Err(Error::UnknownImage);
+        }
+        if !missing.is_empty() {
+            let mut stmt = conn.prepare_cached(TAG_SQL)?;
+            let mut rows =
+                stmt.query([serde_json::to_string(&missing).map_err(Error::tag_definitions)?])?;
+            while let Some(row) = rows.next()? {
+                let mut tag = read_tag(row, library_id)?;
+                resolve(&mut tag)?;
+                self.tags.insert(row.get(0)?, tag);
+            }
+        }
+        images
+            .into_iter()
+            .map(|(mut image, ids)| {
+                image.tags = ids
+                    .into_iter()
+                    .map(|id| {
+                        self.tags.get(&id).cloned().ok_or_else(|| {
+                            Error::tag_definitions(crate::tag_catalog::CatalogError::UnknownTag)
+                        })
+                    })
+                    .collect::<Result<_, _>>()?;
+                Ok(image)
+            })
+            .collect()
+    }
+}
+
+pub(super) fn snapshot(conn: &Connection, image_id: &str) -> Result<ImageSnapshot, Error> {
+    let library_id: String = conn.query_row("SELECT id FROM library", [], |r| r.get(0))?;
+    SnapshotBatch::default()
+        .load(
+            conn,
+            &library_id,
+            std::iter::once(image_id),
+            &mut |_| Ok(()),
+        )?
+        .pop()
+        .ok_or(Error::UnknownImage)
 }
 
 /// 包里一张图的来源层：随原图的提交事务写入。
