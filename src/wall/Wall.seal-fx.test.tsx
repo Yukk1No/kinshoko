@@ -325,9 +325,6 @@ describe("释放", () => {
     expect(badge!.el.dataset.wallBadge).toBe("bottom-start");
     // 卡片同大小只平移：标记从卡片旧位置的左下角滑回。
     const [, dx, dy] = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(String(glide.keyframes[0].transform))!;
-    expect(badge!.keyframes).toEqual([
-      { transform: `translate(${dx}px, ${dy}px)` },
-      { transform: "none" },
-    ]);
+    expect(badge!.keyframes).toEqual([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }]);
   });
 });

@@ -22,8 +22,7 @@ const icon = (size) => `<svg width="${size}" height="${size}"></svg>`;
 
 // 与 CaptureTile 渲染出的结构一致：MediaCardFrame（surface="sheet"）加右上、左下、右下三个角上的标记。左下放钉住与已收两枚，是最宽的情形。
 function tile({ id, ratio, selected }) {
-  const act = (extra = "") =>
-    `<button type="button" class="k-mark-act${extra}" tabindex="-1">${icon(14)}</button>`;
+  const act = (extra = "") => `<button type="button" class="k-mark-act${extra}" tabindex="-1">${icon(14)}</button>`;
   return `<div id="${id}" class="k-media-card capture-tile" data-surface="sheet"${selected ? ' data-selected="true"' : ""}
       data-id="${id}"${ratio < 0.85 ? ' data-crop="tall"' : ""} style="--capture-ratio: ${ratio}">
     <div class="k-media-card-content">
