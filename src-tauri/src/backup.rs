@@ -33,7 +33,7 @@ mod restoring;
 pub use opened_files::*;
 pub use package::*;
 
-use operation::{BackupOperation, OperationKind, OperationSlot};
+use operation::{BackupOperation, ExitRequest, OperationKind, OperationSlot};
 pub use restoring::*;
 use restoring::{registered_names, restore};
 
@@ -254,7 +254,7 @@ pub fn manage(app: &AppHandle) {
             loop {
                 std::thread::sleep(CHECK_EVERY);
                 if idle() {
-                    run_if_due(&app);
+                    run_if_due(&app, None);
                 }
             }
         });
@@ -270,12 +270,9 @@ fn idle() -> bool {
     false
 }
 
-fn run_if_due(app: &AppHandle) {
+fn run_if_due(app: &AppHandle, exit: Option<&ExitRequest>) {
     let job = with_plan(app, |plan| {
-        if !plan.due(now()) {
-            return Ok(None);
-        }
-        BackupJob::begin(plan, &app.state::<BackupState>().slot).map(Some)
+        BackupJob::if_due(plan, &app.state::<BackupState>().slot, exit)
     });
     match job {
         Ok(Some(job)) => run(app, job),
@@ -287,17 +284,24 @@ fn run_if_due(app: &AppHandle) {
 /// 主窗口关闭（画师眼里的“退出”）：今天还没备份就在后台备份，进程留在托盘。
 pub fn on_main_window_closed(app: &AppHandle) {
     let app = app.clone();
-    std::thread::spawn(move || run_if_due(&app));
+    std::thread::spawn(move || run_if_due(&app, None));
 }
 
 /// 托盘“退出”：今天还没备份就先备份（或等正在进行的备份结束），再结束进程。
 pub fn quit(app: &AppHandle) {
+    let Some(exit) = app.state::<BackupState>().slot.request_exit() else {
+        return;
+    };
     let app = app.clone();
-    std::thread::spawn(move || {
-        run_if_due(&app);
-        app.state::<BackupState>().slot.wait_idle();
-        app.exit(0);
-    });
+    if let Err(error) = std::thread::Builder::new()
+        .name("kinshoko-backup-exit".into())
+        .spawn(move || {
+            exit.finish(|exit| run_if_due(&app, Some(exit)));
+            app.exit(0);
+        })
+    {
+        crate::run_log::warn("backup exit", error);
+    }
 }
 
 /// 结束一次备份：先归还许可，再推一次 `backup-status`。正常结束与 panic 展开都走这里，
@@ -324,11 +328,28 @@ struct BackupJob {
 }
 
 impl BackupJob {
+    fn if_due(
+        plan: &BackupPlan,
+        slot: &Arc<OperationSlot>,
+        exit: Option<&ExitRequest>,
+    ) -> Result<Option<Self>, CommandError> {
+        if !plan.due(now()) {
+            return Ok(None);
+        }
+        Self::begin(plan, slot, exit).map(Some)
+    }
+
     // Both begin and finish run under the plan lock. The copy itself never does.
-    fn begin(plan: &BackupPlan, slot: &Arc<OperationSlot>) -> Result<Self, CommandError> {
-        let op = slot
-            .try_begin(OperationKind::Backup)
-            .map_err(|busy| backup_running(busy.0))?;
+    fn begin(
+        plan: &BackupPlan,
+        slot: &Arc<OperationSlot>,
+        exit: Option<&ExitRequest>,
+    ) -> Result<Self, CommandError> {
+        let op = match exit {
+            Some(request) => request.begin_backup(),
+            None => slot.try_begin(OperationKind::Backup),
+        }
+        .map_err(|busy| backup_running(busy.0))?;
         Ok(Self {
             op,
             generation: plan.generation(),
@@ -530,7 +551,7 @@ pub async fn backup_preview(
 pub async fn start_backup(app: AppHandle) -> Result<(), CommandError> {
     command(move || {
         let job = with_plan(&app, |plan| {
-            BackupJob::begin(plan, &app.state::<BackupState>().slot)
+            BackupJob::begin(plan, &app.state::<BackupState>().slot, None)
         })?;
         std::thread::Builder::new()
             .name("kinshoko-backup-manual".into())

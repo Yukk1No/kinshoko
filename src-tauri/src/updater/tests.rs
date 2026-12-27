@@ -4,6 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use kinshoko_core::error_projection::ErrorKind;
 use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
@@ -32,10 +33,10 @@ impl Endpoint {
                     "/latest.json" => respond(&mut stream, &latest(&base)),
                     _ => {
                         count.fetch_add(1, Ordering::SeqCst);
-                        on_download();
                         let _ = stream.write_all(
                             b"HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\n\r\npartial",
                         );
+                        on_download();
                     }
                 });
             }
@@ -114,16 +115,26 @@ fn app_at_stage(stage: &str) -> AppHandle<MockRuntime> {
 
 /// 像 [`check_update`] 查到新版本那样，留下可安装的更新。
 fn check(app: &AppHandle<MockRuntime>, endpoint: &Endpoint) {
+    check_with_idle(app, endpoint, TIMEOUTS.read_idle);
+}
+
+fn check_with_idle(app: &AppHandle<MockRuntime>, endpoint: &Endpoint, idle: Duration) {
     let url = Url::parse(&format!("{}/latest.json", endpoint.url)).unwrap();
     let update = tauri::async_runtime::block_on(async {
-        app.updater_builder()
-            .endpoints(vec![url])
-            .unwrap()
-            .target("test")
-            .build()
-            .unwrap()
-            .check()
-            .await
+        with_timeouts(
+            app.updater_builder().no_proxy(),
+            UpdateTimeouts {
+                read_idle: idle,
+                ..TIMEOUTS
+            },
+        )
+        .endpoints(vec![url])
+        .unwrap()
+        .target("test")
+        .build()
+        .unwrap()
+        .check()
+        .await
     })
     .unwrap()
     .expect("本机入口提供新版本");
@@ -296,4 +307,104 @@ fn a_second_install_during_the_download_is_refused() {
     assert_eq!(endpoint.downloads(), 1, "下载途中的第二次安装没有再下载");
     assert_eq!(install(&app), ErrorKind::UpdateInstallFailed);
     assert_eq!(endpoint.downloads(), 2, "失败后可以重试");
+}
+
+fn assert_check_timeout(scheme: &'static str, timeouts: UpdateTimeouts) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = Url::parse(&format!(
+        "{scheme}://{}/latest.json",
+        listener.local_addr().unwrap()
+    ))
+    .unwrap();
+    let (release, wait) = std::sync::mpsc::channel();
+    let (ready, stalled) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        // For HTTPS, stall the TLS handshake itself. For HTTP, stall mid-body.
+        if scheme == "http" {
+            assert_eq!(request_path(&stream), "/latest.json");
+            stream
+                .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n{")
+                .unwrap();
+        }
+        ready.send(()).unwrap();
+        let _ = wait.recv_timeout(Duration::from_secs(5));
+    });
+    let app = app();
+    let result = tauri::async_runtime::block_on(async {
+        with_timeouts(app.updater_builder().no_proxy(), timeouts)
+            .endpoints(vec![url])
+            .unwrap()
+            .target("test")
+            .build()
+            .unwrap()
+            .check()
+            .await
+    });
+    stalled.recv_timeout(Duration::from_secs(5)).unwrap();
+    release
+        .send(())
+        .expect("peer closed before the client timed out");
+    assert!(matches!(result, Err(tauri_plugin_updater::Error::Reqwest(e)) if e.is_timeout()));
+}
+
+#[test]
+fn stalled_tls_handshake_uses_the_connect_budget() {
+    assert_check_timeout(
+        "https",
+        UpdateTimeouts {
+            connect: Duration::from_millis(500),
+            ..TIMEOUTS
+        },
+    );
+}
+
+#[test]
+fn stalled_manifest_times_out() {
+    assert_check_timeout(
+        "http",
+        UpdateTimeouts {
+            check: Duration::from_millis(500),
+            ..TIMEOUTS
+        },
+    );
+}
+
+#[test]
+fn stalled_download_releases_both_install_claims_before_the_peer_closes() {
+    let app = app();
+    app.manage(crate::backup::BackupState::default());
+    let backup = app.state::<crate::backup::BackupState>();
+    let (release, wait) = std::sync::mpsc::channel();
+    let wait = Mutex::new(Some(wait));
+    let during = app.clone();
+    let endpoint = Endpoint::start(move || {
+        let wait = wait.lock().unwrap().take().unwrap();
+        assert!(
+            during
+                .state::<crate::backup::BackupState>()
+                .begin_install()
+                .is_err()
+        );
+        let _ = wait.recv_timeout(Duration::from_secs(5));
+    });
+    check_with_idle(&app, &endpoint, Duration::from_millis(500));
+    let error = tauri::async_runtime::block_on(install_update(
+        app.clone(),
+        app.state::<UpdaterState>(),
+        OFFERED.into(),
+    ))
+    .unwrap_err();
+    release
+        .send(())
+        .expect("client must time out before the server closes");
+    assert_eq!(error.kind(), &ErrorKind::UpdateInstallFailed);
+    assert_eq!(endpoint.downloads(), 1);
+    drop(backup.begin_install().unwrap());
+    drop(
+        app.state::<UpdaterState>()
+            .flow
+            .begin_install(OFFERED)
+            .unwrap(),
+    );
 }
