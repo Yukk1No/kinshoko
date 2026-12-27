@@ -24,16 +24,24 @@ type Props = {
 function fitViewerBar(bar: HTMLElement, title: HTMLElement, hasTitle: boolean, hasPosition: boolean) {
   if (!bar.clientWidth) return;
   bar.removeAttribute("data-nav-wrap");
+  bar.removeAttribute("data-zoom-collapsed");
+  bar.removeAttribute("data-index-collapsed");
   bar.removeAttribute("data-title-collapsed");
   const titleWidth = title.clientWidth;
   const minimumTitleWidth = 3 * parseFloat(getComputedStyle(title).fontSize);
   if (hasTitle && title.scrollWidth > titleWidth && titleWidth < minimumTitleWidth) {
     bar.setAttribute("data-title-collapsed", "");
   }
-  if (!hasPosition) return;
-  const last = [...bar.children].findLast((child) => getComputedStyle(child).display !== "none");
   const contentEnd = bar.getBoundingClientRect().right - parseFloat(getComputedStyle(bar).paddingRight);
-  if (last && last.getBoundingClientRect().right > contentEnd + 0.5) {
+  const overflows = () => {
+    const last = [...bar.children].findLast((child) => getComputedStyle(child).display !== "none");
+    return last && last.getBoundingClientRect().right > contentEnd + 0.5;
+  };
+  if (bar.closest(".pw-viewer")) {
+    // 订阅页的窗口按钮不能跟导航一起换行。
+    if (overflows()) bar.setAttribute("data-zoom-collapsed", "");
+    if (overflows()) bar.setAttribute("data-index-collapsed", "");
+  } else if (hasPosition && overflows()) {
     bar.setAttribute("data-nav-wrap", "");
   }
 }
@@ -46,12 +54,13 @@ export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scal
   const next = useRef<HTMLButtonElement>(null);
   const previousDisabled = !!position && position.index <= 0;
   const nextDisabled = !!position && position.index >= position.total - 1;
+  const hasBarEnd = !!barEnd;
   const counter = position ? `${formatNumber(position.index + 1)} / ${formatNumber(position.total)}` : null;
 
   useLayoutEffect(() => {
     const bar = barRef.current;
     const title = titleRef.current;
-    if (!bar?.closest(".app-main.main") || !title) return;
+    if (!bar?.closest(".app-main.main, .pw-viewer") || !title) return;
     const fit = () => fitViewerBar(bar, title, !!name, counter !== null);
     fit();
     let frame = 0;
@@ -60,12 +69,13 @@ export function ViewerBar({ name, position, onBack, onStep, viewer, zoomAt, scal
       frame = requestAnimationFrame(fit);
     });
     observer.observe(bar);
+    if (hasBarEnd && bar.lastElementChild) observer.observe(bar.lastElementChild);
     for (const child of bar.querySelectorAll(".viewer-back, .viewer-index, .viewer-zoom")) observer.observe(child);
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
     };
-  }, [counter, name]);
+  }, [counter, name, hasBarEnd]);
 
   useLayoutEffect(() => {
     const root = viewer.current;

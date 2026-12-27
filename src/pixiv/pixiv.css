@@ -253,7 +253,7 @@
   background: var(--accent-soft);
   color: var(--accent-strong);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
 }
 .pw-mini-avatar > img {
@@ -534,21 +534,24 @@
   padding: 12px;
   border: 0;
   border-radius: var(--r);
-  background: var(--surface);
-  box-shadow: var(--shadow-raise);
+  background: var(--canvas-card);
+  box-shadow: var(--canvas-card-lift);
   color: var(--ink);
   font: inherit;
   text-align: start;
   cursor: pointer;
-  transition: background-color var(--t-fast) var(--ease);
+  transition:
+    background-color var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease);
 }
 
 .pw-artist:hover {
-  background: var(--hover);
+  background: var(--canvas-card-hover);
+  box-shadow: var(--canvas-card-lift-hover);
 }
 
 .pw-artist:active {
-  background: var(--press);
+  background: var(--paper-1);
 }
 
 .pw-artist:focus-visible {

@@ -111,7 +111,23 @@
   opacity: 0;
   transition:
     opacity var(--t-fast) var(--ease),
-    scale var(--t-fast) var(--spring);
+    scale var(--t-fast) var(--spring),
+    translate var(--pw-corner-motion, var(--t) var(--ease));
+}
+
+/* 只移动这摞的按钮，保留 transform 定位和按钮自己的缩放。 */
+.pw-card.is-stack:hover + .card-count + .pw-corner,
+.pw-card.is-stack:hover + .card-count + .pw-corner + .pw-corner {
+  --pw-corner-motion: var(--t-slow) var(--spring) var(--t-fast);
+  translate: 0 -3px;
+
+  [data-scrolling] & {
+    translate: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    translate: none;
+  }
 }
 
 /* 收图箭头在心形左边，隔 4 px。托盘里的页没有心形，箭头就在右下角。 */
@@ -128,6 +144,12 @@
 .pw-canvas > .pw-corner:has(+ .pw-corner:hover),
 .pw-canvas > .pw-arrow:hover + .pw-heart {
   opacity: 1;
+}
+
+@media (hover: none) {
+  .pw-canvas:not([data-multi]) > .pw-corner {
+    opacity: 1;
+  }
 }
 
 /* 多选时角上的按钮藏起来，几件一起处理走罗盘 Dock、详情面板与右键菜单；已收藏的心形只留作状态。 */
