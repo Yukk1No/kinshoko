@@ -297,6 +297,7 @@ const subscriptions: Translation<typeof zh> = {
     page: "Page {{page}} of {{count}}",
     pageCard: "{{title}}, page {{page}}",
     pageCheck: "Page {{page}}",
+    selectWork: "Select “{{title}}”",
     measuringPages: "Loading pages",
     selectedPages_one: "{{count}} page selected",
     selectedPages_other: "{{count}} pages selected",

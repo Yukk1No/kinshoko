@@ -40,10 +40,7 @@ const SPARKLES: Record<string, string> = {
 const CHEVRON_MAX = 13;
 
 // 线宽不在 1.75 / 2 两档里的既有图标，各写理由。
-const STROKE_ALLOWLIST: Record<string, string> = {
-  "src/pixiv/PixivCardCorners.tsx: Check 2.5":
-    "已收角标里 12 px 的勾，比 2 粗一档以便在缩略图上看清（既有设计，改动需负责人看图）",
-};
+const STROKE_ALLOWLIST: Record<string, string> = {};
 
 // 同目录的文件键以 `./` 开头，其余以 `../` 开头；统一成仓库里的路径。
 const srcPath = (key: string) =>

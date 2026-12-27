@@ -169,7 +169,11 @@ describe("snapshot 与离场层边界回归（PR #1222）", () => {
     innerLink.textContent = "2 处";
     const innerSpan = document.createElement("span");
     innerSpan.tabIndex = 0;
-    badge.append(innerLink, innerSpan);
+    // 封面小到放不下时收起的图标，影子里也不能冒出来。
+    const hiddenIcon = document.createElement("i");
+    hiddenIcon.className = "hidden-icon";
+    hiddenIcon.style.display = "none";
+    badge.append(innerLink, innerSpan, hiddenIcon);
     scroller.appendChild(badge);
 
     const fx = createExitFx(layer, host);
@@ -191,6 +195,8 @@ describe("snapshot 与离场层边界回归（PR #1222）", () => {
 
     const clonedLink = clonedBadge?.querySelector<HTMLAnchorElement>("a");
     const clonedSpan = clonedBadge?.querySelector<HTMLSpanElement>("span");
+    expect(clonedBadge?.querySelector<HTMLElement>(".hidden-icon")?.style.display).toBe("none");
+    expect(clonedLink?.style.display).toBe("");
     expect(clonedLink?.tabIndex).toBe(-1);
     expect(clonedSpan?.tabIndex).toBe(-1);
 

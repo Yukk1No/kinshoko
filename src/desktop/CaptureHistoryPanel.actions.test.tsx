@@ -139,11 +139,13 @@ describe("截图侧栏：动作", () => {
     expect(screen.queryByRole("button", { name: "撤销" })).toBeNull();
   });
 
-  it("多选：点左上的圈进入多选，此后点卡片只切换选中、不钉住；纸底 Dock 写已选张数", async () => {
+  it("多选：点右上的勾进入多选，此后点卡片只切换选中、不钉住；纸底 Dock 写已选张数", async () => {
     await show([entry("s1", 1), entry("s2", 2), entry("s3", 3)]);
     fireEvent.click(within(tile("s1")).getByRole("checkbox", { name: "选择" }));
     expect(tile("s1").dataset.selected).toBe("true");
     expect(document.querySelector(".capture-gallery")!.hasAttribute("data-multi")).toBe(true);
+    // 焦点交还卡片：Space、Enter 归面板的快捷键，不会再点一次勾。
+    expect(document.activeElement).toBe(card("s1"));
     fireEvent.click(card("s2"), { detail: 1 });
     expect(tile("s2").dataset.selected).toBe("true");
     expect(ipc.pin).not.toHaveBeenCalled();

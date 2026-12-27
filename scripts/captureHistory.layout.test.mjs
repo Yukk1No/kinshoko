@@ -1,4 +1,4 @@
-// 截图侧栏的单列轻画廊（#149）：卡宽随纸宽、最扁的卡上角钮与底条隔开、两张选中卡的选中环之间留纸、不横向溢出。
+// 截图侧栏的单列轻画廊（#149）：卡宽随纸宽、最扁的卡上勾与动作条隔开、两张选中卡的选中环之间留纸、不横向溢出。
 // 用 Chromium 的 --dump-dom 量真实排版（找浏览器、启动与读回见 layoutHarness.mjs，不开调试端口）。
 // 界面缩放是 WebView 整体缩放，CSS 像素下的排版不变，所以只量侧栏的两种宽度：最窄 200 与平时 256（各减 8 px 桌面）。
 import { describe, expect, it } from "vitest";
@@ -18,19 +18,18 @@ const CARDS = [
 ];
 
 const THUMB = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64'/%3E";
-const icon = '<svg width="14" height="14"></svg>';
+const icon = (size) => `<svg width="${size}" height="${size}"></svg>`;
 
-// 与 CaptureTile 渲染出的结构一致：MediaCardFrame（surface="sheet"）加四个角上的控件。
+// 与 CaptureTile 渲染出的结构一致：MediaCardFrame（surface="sheet"）加右上、左下、右下三个角上的标记。左下放钉住与已收两枚，是最宽的情形。
 function tile({ id, ratio, selected }) {
-  const barButton = `<button type="button" class="capture-tile-bar-btn" tabindex="-1">${icon}</button>`;
+  const act = (extra = "") => `<button type="button" class="k-mark-act${extra}" tabindex="-1">${icon(14)}</button>`;
   return `<div id="${id}" class="k-media-card capture-tile" data-surface="sheet"${selected ? ' data-selected="true"' : ""}
       data-id="${id}"${ratio < 0.85 ? ' data-crop="tall"' : ""} style="--capture-ratio: ${ratio}">
     <div class="k-media-card-content">
       <button type="button" class="k-media-card-open capture-tile-open"><img class="capture-tile-img" alt="" src="${THUMB}"></button>
-      <div class="k-media-corner is-topStart"><button type="button" class="capture-tile-check" role="checkbox" tabindex="-1">${icon}</button></div>
-      <div class="k-media-corner is-topEnd"><button type="button" class="capture-tile-remove" tabindex="-1">${icon}</button></div>
-      <div class="k-media-corner is-bottomStart"><span class="capture-tile-status">${icon}</span></div>
-      <div class="k-media-corner is-bottomCenter"><div class="capture-tile-bar">${barButton}${barButton}${barButton}</div></div>
+      <div class="k-media-corner is-topEnd"><button type="button" class="k-mark is-check card-check" role="checkbox" aria-checked="${selected}" tabindex="-1">${icon(12)}</button></div>
+      <div class="k-media-corner is-bottomStart"><div class="k-mark capture-tile-status">${icon(12)}${icon(12)}</div></div>
+      <div class="k-media-corner is-bottomEnd"><div class="k-mark-bar">${act(" is-danger")}<span class="k-mark-sep"></span>${act()}${act()}${act()}</div></div>
     </div>
   </div>`;
 }
@@ -43,6 +42,7 @@ const STYLES = appStyles([
   "src/ui/ui.css",
   "src/ui/ui-dock.css",
   "src/ui/media-card.css",
+  "src/ui/card-marks.css",
   "src/desktop/capture-history.css",
 ]);
 
@@ -101,10 +101,9 @@ function measure(slotWidth) {
       result.cards[card.id] = {
         card: box(card),
         ring: ring(card.querySelector(".k-media-card-content")) || ring(card),
-        check: q(".capture-tile-check"),
-        remove: q(".capture-tile-remove"),
+        check: q(".card-check"),
         status: q(".capture-tile-status"),
-        bar: q(".capture-tile-bar"),
+        bar: q(".k-mark-bar"),
       };
     }`,
   );
@@ -202,7 +201,7 @@ describe.runIf(browserAvailable())("capture history single-column gallery in Chr
         expect(c, `${label} ${id} measured`).toBeTruthy();
         expect(near(c.card.width, cardWidth), `${label} ${id} width ${c.card.width} = ${cardWidth}`).toBe(true);
         expect(c.card.left, `${label} ${id} left gutter`).toBeCloseTo(gutter(width), 0);
-        for (const part of ["check", "remove", "status", "bar"])
+        for (const part of ["check", "status", "bar"])
           expect(inside(c[part], c.card), `${label} ${id} ${part} inside card`).toBe(true);
       }
       // 最瘦的卡封顶：窄栏 196 px，平时 232 px。
@@ -210,16 +209,16 @@ describe.runIf(browserAvailable())("capture history single-column gallery in Chr
     });
 
     it(
-      `keeps 8px between the corners and the bar on the flattest card at the ${label} sidebar (${width}px)`,
+      `keeps the check, the status and the bar apart on the flattest card at the ${label} sidebar (${width}px)`,
       LAUNCH,
       async () => {
         const { cards } = await measure(width);
         const flat = cards.wide;
         expect(flat.card.height, `${label} flattest card held by min-height`).toBeGreaterThanOrEqual(76);
-        for (const corner of ["check", "remove"])
-          expect(flat.bar.top - flat[corner].bottom, `${label} ${corner} to bar`).toBeGreaterThanOrEqual(8);
-        // 只有一枚图标的状态胶囊与底条横向不相交；两枚都在时窄栏会挨上底条，靠悬停时胶囊让开（capture-history.css）。
-        expect(flat.status.right, `${label} status left of bar`).toBeLessThanOrEqual(flat.bar.left);
+        expect(flat.bar.top - flat.check.bottom, `${label} check to bar`).toBeGreaterThanOrEqual(8);
+        // 最窄的卡上，钉住与已收两枚都在时也不碰到四个按钮的动作条。
+        for (const { id } of CARDS)
+          expect(cards[id].bar.left - cards[id].status.right, `${label} ${id} status to bar`).toBeGreaterThanOrEqual(4);
       },
     );
 

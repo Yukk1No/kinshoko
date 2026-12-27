@@ -1,0 +1,346 @@
+/* 图片四角的标记（CardMarks.tsx）：四个页面同一种纸面、同一套分工。左上数量，左下归属，右上选择，右下动作。
+   静止时平贴在图上；指到哪张，那张上能点的才浮起来。墙上同时有上百枚，底色只用半透明实色，不做背景模糊。 */
+
+/* 共用墙上的标记层，盖在封面上。每张卡片后面紧跟一个，见 corner-marks.md。 */
+.k-marks {
+  position: absolute;
+  z-index: 3;
+  container: k-cover / size;
+  pointer-events: none;
+  transition: translate var(--t) var(--ease);
+}
+
+/* 槽位离封面边缘 8 px；封面矮到放不下一枚标记加两道边距时，居中收紧。 */
+.k-media-corner {
+  --k-corner-y: clamp(0px, (100cqh - 22px) / 2, 8px);
+
+  position: absolute;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.k-media-corner.is-topStart {
+  top: var(--k-corner-y);
+  left: 8px;
+}
+
+.k-media-corner.is-topEnd {
+  top: var(--k-corner-y);
+  right: 8px;
+}
+
+.k-media-corner.is-bottomStart {
+  bottom: var(--k-corner-y);
+  left: 8px;
+}
+
+.k-media-corner.is-bottomEnd {
+  right: 8px;
+  bottom: var(--k-corner-y);
+}
+
+/* ---- 状态：指到（或键盘走到）的那张 ----
+   标记读这里的变量：--k-mark-bg / --k-mark-edge 让能点的浮起；--k-check、--k-acts 让勾与动作出现；
+   --k-tight / --k-tight-icon 是动作出来以后左下角让位的写法。平时都不设，各处取自己的后备值。 */
+
+[data-wall-item]:is(:hover, :focus-visible) + .k-marks,
+.k-marks:hover,
+.k-media-card:is(:hover, :focus-within, :has(+ .k-marks:hover)) {
+  --k-mark-bg: var(--mark-up);
+  --k-mark-edge: var(--mark-lift);
+  --k-check: 1;
+  --k-check-hit: auto;
+}
+
+/* 选了几张时动作收起，一起处理走 Dock、详情面板与右键菜单。 */
+[data-wall-item]:is(:hover, :focus-visible) + .k-marks:not([data-multi] *),
+.k-marks:hover:not([data-multi] *),
+.k-media-card:is(:hover, :focus-within, :has(+ .k-marks:hover)):not([data-multi] *) {
+  --k-acts: 1;
+  --k-acts-hit: auto;
+  --k-acts-rest: 0;
+  --k-tight: none;
+  --k-tight-icon: block;
+}
+
+/* 选了几张时每张都给勾，能接着点。 */
+[data-multi] :is(.k-marks, .k-media-card) {
+  --k-check: 1;
+  --k-check-hit: auto;
+}
+
+/* 没有悬停的设备：勾与动作一直在。 */
+@media (hover: none) {
+  :is(.k-marks, .k-media-card) {
+    --k-check: 1;
+    --k-check-hit: auto;
+  }
+
+  :is(.k-marks, .k-media-card):not([data-multi] *) {
+    --k-acts: 1;
+    --k-acts-hit: auto;
+    --k-acts-rest: 0;
+    --k-tight: none;
+    --k-tight-icon: block;
+  }
+}
+
+/* ---- 标记：22 px 的纸面胶囊，只有图标时是圆 ---- */
+
+.k-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: max-content;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: var(--mark-flat);
+  box-shadow: var(--mark-edge);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.k-mark > svg {
+  display: block;
+  flex: none;
+}
+
+/* 两枚图标并排（截图的钉住与已收）。 */
+.k-mark > svg + svg {
+  margin-left: 4px;
+}
+
+.k-mark-text {
+  padding: 0 3px;
+}
+
+/* 能点的：指到这张卡片时浮起，指到它自己时再实一点。 */
+button.k-mark {
+  background: var(--k-mark-bg, var(--mark-flat));
+  box-shadow: var(--k-mark-edge, var(--mark-edge));
+  pointer-events: auto;
+  transition:
+    background var(--t-fast) var(--ease),
+    box-shadow var(--t-fast) var(--ease),
+    opacity var(--t-fast) var(--ease),
+    scale var(--t-fast) var(--ease);
+}
+
+button.k-mark:hover {
+  background: var(--surface);
+}
+
+button.k-mark:active {
+  scale: 0.94;
+}
+
+/* 右上：勾。没出现时也不接指针，免得看不见的按钮挡住图。 */
+button.k-mark.is-check {
+  color: var(--ink-3);
+  opacity: var(--k-check, 0);
+  pointer-events: var(--k-check-hit, none);
+}
+
+button.k-mark.is-check:hover {
+  color: var(--ink);
+}
+
+button.k-mark.is-check[aria-checked="true"] {
+  background: var(--accent);
+  color: var(--on-accent);
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* ---- 右下：动作条 ----
+   28 px 高，离封面边 5 px，最靠角的一枚和静止时 22 px 的标记同心：指到时底板从那一枚往左展开，图标不动。 */
+
+.k-mark-bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: var(--h-sm);
+  margin: -3px;
+  padding: 2px;
+  border-radius: var(--r-pill);
+  pointer-events: var(--k-acts-hit, none);
+}
+
+.k-mark-bar::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--mark-up);
+  box-shadow: var(--mark-lift);
+  opacity: var(--k-acts, 0);
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+.k-mark-act {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--h-xs);
+  height: var(--h-xs);
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ink);
+  opacity: var(--k-acts, 0);
+  pointer-events: var(--k-acts-hit, none);
+  transition:
+    background var(--t-fast) var(--ease),
+    color var(--t-fast) var(--ease),
+    opacity var(--t-fast) var(--ease),
+    scale var(--t-fast) var(--spring);
+}
+
+.k-mark-act:hover:not(:disabled, [aria-disabled="true"]) {
+  background: var(--hover);
+}
+
+.k-mark-act:active:not(:disabled, [aria-disabled="true"]) {
+  scale: 0.94;
+}
+
+/* 用不了的按钮淡图标，不动出现与隐去用的透明度。截图用 aria-disabled，留着提示写原因。 */
+.k-mark-act:is(:disabled, [aria-disabled="true"]) {
+  cursor: default;
+}
+
+.k-mark-act:is(:disabled, [aria-disabled="true"]) > svg {
+  opacity: var(--disabled-opacity);
+}
+
+/* 已经做了的（已在 pixiv 收藏）：静止时也在，是一枚平贴的圆；动作条出来时圆底让给底板。 */
+.k-mark-act.is-on {
+  opacity: 1;
+}
+
+.k-mark-act.is-on::before {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: inherit;
+  background: var(--mark-flat);
+  box-shadow: var(--mark-edge);
+  opacity: var(--k-acts-rest, 1);
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+.k-mark-act > svg {
+  position: relative;
+}
+
+/* 删除：放在离角最远的一头，隔一道细线，指到时变红。 */
+.k-mark-act.is-danger {
+  color: var(--ink-2);
+}
+
+.k-mark-act.is-danger:hover:not(:disabled) {
+  background: var(--danger-solid);
+  color: var(--on-solid);
+}
+
+.k-mark-sep {
+  position: relative;
+  width: 1px;
+  height: 14px;
+  margin: 0 3px;
+  background: var(--line-2);
+  opacity: var(--k-acts, 0);
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+/* ---- 放不下时依次让位（宽高都量封面） ----
+   先收左下的页数，只留图标；扁图再收左下和勾。数量与动作留到最后。
+   页数按字数分三档：1/3、12/48、120/200。 */
+
+@container k-cover (max-width: 151px) {
+  .k-mark.is-pages[data-chars="long"] > .k-mark-text {
+    display: var(--k-tight, inline);
+  }
+}
+
+@container k-cover (max-width: 143px) {
+  .k-mark.is-pages[data-chars="mid"] > .k-mark-text {
+    display: var(--k-tight, inline);
+  }
+}
+
+@container k-cover (max-width: 123px) {
+  .k-mark.is-pages > .k-mark-text {
+    display: var(--k-tight, inline);
+  }
+
+  /* 没指着时页数和收藏的心形并排：长页数省掉图标，指到时换回图标。 */
+  .k-mark.is-pages[data-chars="long"] > svg {
+    display: var(--k-tight-icon, none);
+  }
+}
+
+@container k-cover (max-width: 111px) {
+  .k-mark.is-pages[data-chars="mid"] > svg {
+    display: var(--k-tight-icon, none);
+  }
+}
+
+@container k-cover (max-height: 63px) {
+  /* 左边两枚叠不下：留数量，藏归属。 */
+  .is-stack .is-bottomStart,
+  .k-marks:has(.is-topStart) .is-bottomStart {
+    display: none;
+  }
+
+  /* 右边两枚叠不下：有动作时藏勾；选了几张时反过来。 */
+  .k-marks:not([data-multi] *):has(.k-mark-bar) .is-topEnd,
+  [data-multi] .k-marks:has(.is-topEnd) .is-bottomEnd {
+    display: none;
+  }
+}
+
+@container k-cover (max-height: 63px) and (max-width: 125px) {
+  .k-marks:has(.k-mark-bar) .is-topStart .k-mark > svg {
+    display: var(--k-tight, block);
+  }
+}
+
+/* ---- 跟着卡片走 ---- */
+
+/* 一摞拿起时封面上移 3 px，标记同步。 */
+.is-stack:hover + .k-marks {
+  translate: 0 -3px;
+  transition: translate var(--t-slow) var(--spring) var(--t-fast);
+}
+
+[data-scrolling] .is-stack:hover + .k-marks {
+  translate: none;
+}
+
+/* 卡片从封印书飞回、落定之前藏着，标记一起藏。 */
+.is-arriving + .k-marks {
+  visibility: hidden;
+}
+
+/* 查看器正替这一格飞：格子透明着，标记也透明。 */
+[data-wall-item][data-flying] + .k-marks {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-stack:hover + .k-marks {
+    translate: none;
+  }
+}

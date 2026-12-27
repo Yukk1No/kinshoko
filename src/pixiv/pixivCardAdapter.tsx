@@ -30,7 +30,7 @@ export function pixivCardAdapter(s: PixivCardState): WallCardAdapter<PixivWallIt
     renderKey: (item) => {
       const id = item.work.id;
       const receipt = collected.get(id);
-      // 收了几页（✓ k/N 跟着变）、这一页收没收、是不是只知道作品级已收、收进了哪些库（悬停在勾上时写）。
+      // 收了几页（k/N 跟着变）、这一页收没收、是不是只知道作品级已收、收进了哪些库（悬停在图库标记上时写）。
       const state = workState(item.work, receipt);
       const isCollected =
         item.page === null
@@ -93,6 +93,7 @@ export function pixivCardAdapter(s: PixivCardState): WallCardAdapter<PixivWallIt
           bookmarked={feedback?.bookmarked(work) ?? work.bookmarked}
           arriving={arriving.has(work.id)}
           onCollect={s.canCollect ? s.onCollect : undefined}
+          toggleSelect={toggleSelect}
           stack={
             stackable(work)
               ? {
@@ -101,9 +102,6 @@ export function pixivCardAdapter(s: PixivCardState): WallCardAdapter<PixivWallIt
                     <PixivStackCount
                       itemId={item.id}
                       work={work}
-                      left={box.x}
-                      top={box.y}
-                      inset={inset}
                       measuring={measuring === item.id}
                       onOpenTray={s.openTray}
                     />

@@ -28,9 +28,12 @@ function makeCardWithBadges(id: string, left: number, top: number) {
   const bottomBadge = document.createElement("button");
   bottomBadge.className = "card-sources";
   bottomBadge.dataset.wallControl = id;
-  bottomBadge.dataset.wallBadge = "bottom-end";
+  bottomBadge.dataset.wallBadge = "bottom-start";
 
-  document.body.append(card, topBadge, bottomBadge);
+  // 与界面同样的结构：角标在卡片后面那一层里，不直接是卡片的兄弟。
+  const marks = document.createElement("div");
+  marks.append(topBadge, bottomBadge);
+  document.body.append(card, marks);
   return { card, topBadge, bottomBadge };
 }
 

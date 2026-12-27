@@ -271,6 +271,7 @@ export default {
     page: "第 {{page}} 页，共 {{count}} 页",
     pageCard: "{{title}}，第 {{page}} 页",
     pageCheck: "第 {{page}} 页",
+    selectWork: "选择“{{title}}”",
     measuringPages: "正在读取各页",
     selectedPages_other: "已选 {{count}} 页",
     openOnPixiv: "在 pixiv 打开",

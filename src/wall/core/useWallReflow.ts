@@ -8,7 +8,7 @@ import { reducedNow } from "../../ui/reducedMotion";
 import { doubleClickSettings } from "./doubleClick";
 import { captureAnchor, resolveAnchor, zoomScrollTop, type Anchor, type Layout } from "./layout";
 import { scrollRoom } from "./useWallViewport";
-import { tokenEasing, tokenMs } from "./motion";
+import { tokenEasing, tokenMs, wallBadges } from "./motion";
 import type { ScheduledReflowInput, WallSlide } from "./types";
 import type { ViewportState } from "./useWallViewport";
 
@@ -324,7 +324,7 @@ export function useWallReflow({
           if (old) targets.push({ id, node, old, next });
         });
 
-        // Phase 2 (DOM writes only): start item and sibling badge animations without reading scrollTop/layout again.
+        // Phase 2 (DOM writes only): start item and corner mark animations without reading scrollTop/layout again.
         for (const { id, node, old, next } of targets) {
           if (!next.width || !next.height) continue;
           if (
@@ -349,28 +349,17 @@ export function useWallReflow({
           reflow.motions.set(id, motion);
           motion.onfinish = () => reflow.motions.delete(id);
 
-          for (
-            let sibling = node.nextElementSibling;
-            sibling instanceof HTMLElement && sibling.dataset.wallItem === undefined;
-            sibling = sibling.nextElementSibling
-          ) {
-            const corner = sibling.dataset.wallBadge;
-            if (corner !== "top-start" && corner !== "bottom-end") continue;
-            const keyframes =
-              corner === "bottom-end"
-                ? [
-                    {
-                      transform: `translate(${old.right - next.right}px, ${old.bottom - next.bottom}px) translate(-100%, -100%)`,
-                    },
-                    { transform: "translate(-100%, -100%)" },
-                  ]
-                : [
-                    { transform: `translate(${old.left - next.left}px, ${old.top - next.top}px)` },
-                    { transform: "none" },
-                  ];
-            const badgeMotion = sibling.animate(keyframes, own);
+          // Each mark keeps its size and stays on its own corner while the item stretches between the two boxes.
+          for (const badge of wallBadges(node)) {
+            const [edgeY, edgeX] = (badge.dataset.wallBadge ?? "").split("-");
+            const dx = edgeX === "end" ? old.right - next.right : old.left - next.left;
+            const dy = edgeY === "bottom" ? old.bottom - next.bottom : old.top - next.top;
+            const badgeMotion = badge.animate(
+              [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
+              own,
+            );
             if (slide?.startTime != null) badgeMotion.startTime = slide.startTime;
-            const key = `${id}\n${sibling.className}`;
+            const key = `${id}\n${badge.dataset.wallBadge}`;
             reflow.motions.set(key, badgeMotion);
             badgeMotion.onfinish = () => reflow.motions.delete(key);
           }

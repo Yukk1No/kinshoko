@@ -29,7 +29,7 @@ function containRect(
   return { x: (dstW - w) / 2, y: (dstH - h) / 2, w, h };
 }
 
-/** 采集一张卡片对应的可见兄弟角标（`.card-count` / `.card-sources` / `.card-check`）。 */
+/** 采集一张卡片角上看得见的标记（`.card-count` / `.card-sources` / `.card-check`）。 */
 function captureCardBadges(scroller: HTMLElement, id: string, hostRect: DOMRect): BadgeSnapshot[] {
   const badges: BadgeSnapshot[] = [];
   for (const node of scroller.querySelectorAll<HTMLElement>("[data-wall-control]")) {
@@ -40,6 +40,10 @@ function captureCardBadges(scroller: HTMLElement, id: string, hostRect: DOMRect)
     if (rect.width <= 0 || rect.height <= 0) continue;
     const clone = node.cloneNode(true) as HTMLElement;
     clone.classList.add("wall-exit-badge");
+    // 封面小时收起的图标或文字靠尺寸容器藏着，离场层里没有这个容器：照现在的样子去掉。
+    [...node.children].forEach((child, i) => {
+      if (getComputedStyle(child).display === "none") (clone.children[i] as HTMLElement).style.display = "none";
+    });
     clone.setAttribute("aria-hidden", "true");
     // 克隆角标仍为原生 button 等可聚焦节点，必须显式移出键盘 Tab 顺序。
     clone.tabIndex = -1;
@@ -51,7 +55,6 @@ function captureCardBadges(scroller: HTMLElement, id: string, hostRect: DOMRect)
     clone.style.width = `${rect.width}px`;
     clone.style.height = `${rect.height}px`;
     clone.style.margin = "0";
-    // 已按视觉矩形定位，去掉原定位用的 translate(-100%, -100%) 偏移。
     clone.style.transform = "none";
     badges.push({
       clone,

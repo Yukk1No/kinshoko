@@ -301,7 +301,7 @@ describe("释放", () => {
     expect(node("a").classList.contains("is-arriving")).toBe(false);
   });
 
-  it("让位的卡片右下角的图库标记跟着卡片一起滑，不先跳到新位置（#176）", async () => {
+  it("让位的卡片左下角的图库标记跟着卡片一起滑，不先跳到新位置（#176）", async () => {
     const sourced = (id: string, adult = false) => ({
       ...card(id, adult),
       libraryId: "L1",
@@ -319,14 +319,12 @@ describe("释放", () => {
     view.rerender(<Wall {...base} reloadKey={1} safeMode={false} />);
     await answer(both);
     const glide = glides.find((x) => x.el === node("g"))!;
-    const badge = glides.find((x) => x.el.matches('.card-sources[data-card="g"]'));
+    const badge = glides.find((x) => x.el.querySelector('.card-sources[data-card="g"]'));
     expect(badge).toBeDefined();
     expect(badge!.timing).toEqual(glide.timing);
-    // 卡片同大小只平移：标记从卡片旧位置的右下角滑回，保留自身的 translate(-100%, -100%)。
+    expect(badge!.el.dataset.wallBadge).toBe("bottom-start");
+    // 卡片同大小只平移：标记从卡片旧位置的左下角滑回。
     const [, dx, dy] = /translate\((-?[\d.]+)px, (-?[\d.]+)px\)/.exec(String(glide.keyframes[0].transform))!;
-    expect(badge!.keyframes).toEqual([
-      { transform: `translate(${dx}px, ${dy}px) translate(-100%, -100%)` },
-      { transform: "translate(-100%, -100%)" },
-    ]);
+    expect(badge!.keyframes).toEqual([{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }]);
   });
 });

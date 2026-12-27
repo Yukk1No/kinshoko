@@ -204,7 +204,7 @@ describe("截图侧栏：单列画廊", () => {
     expect(text).toMatch(/分钟前/);
   });
 
-  it("四角与底条的按钮只给指针用：每张卡片只占一个 Tab 位", async () => {
+  it("四角的按钮只给指针用：每张卡片只占一个 Tab 位", async () => {
     await show([entry("s1", 3)]);
     const buttons = [...tile("s1").querySelectorAll("button")];
     expect(buttons.filter((b) => b.tabIndex !== -1)).toEqual([card("s1")]);
@@ -212,9 +212,9 @@ describe("截图侧栏：单列画廊", () => {
       `${clock(3)}，1600 × 900`,
       "选择",
       `删除 ${clock(3)}`,
+      "查看大图",
       "复制",
       "收藏",
-      "查看大图",
     ]);
   });
 
