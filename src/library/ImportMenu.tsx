@@ -1,6 +1,7 @@
 import { isTrashScope } from "../library/trashScope";
 import { useCallback, useImperativeHandle, useRef, useState, type ComponentProps, type Ref } from "react";
 import { ImportBar, type ImportActions } from "./ImportBar";
+import { usePersistentToast } from "../ui/Toast";
 import { ImportButton } from "../ui/ImportButton";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { stageClipboardImport } from "../ipc";
@@ -44,9 +45,10 @@ export function ImportMenu({
   control?: Ref<ImportControl>;
 }) {
   const receipts = useImportReceipts();
-  const { tasks, task, running, finished, completions, problem } = receipts;
+  const { tasks, task, running, finished, completions, readProblem, problem } = receipts;
   useEagleReconversion(completions);
   const { t } = useTranslation("importing");
+  usePersistentToast(readProblem ? { title: t("tasks"), description: readProblem, tone: "error" } : null);
   const context = useSaveDestination();
   const actions = useRef<ImportActions>(null);
   const [busy, setBusy] = useState({ busy: false, eagle: false });

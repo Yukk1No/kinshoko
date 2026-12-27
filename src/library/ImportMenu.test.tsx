@@ -408,6 +408,68 @@ describe("导入任务轮询", () => {
       await vi.advanceTimersByTimeAsync(ms);
     });
 
+  it("没有任务卡时读取失败只提示一次，空列表恢复后撤下，再失败能重新提示", async () => {
+    let failed = true;
+    fakeBackend.typed({
+      import_tasks: () => {
+        if (failed) throw { code: "message", message: "回执读不到" };
+        return [];
+      },
+    });
+    render(menu());
+    await tick(0);
+    const notice = screen.getByText("回执读不到");
+    expect(notice.closest(".k-toast")).toBeTruthy();
+    await tick(800);
+    expect(screen.getByText("回执读不到")).toBe(notice);
+    failed = false;
+    await tick(400);
+    await tick(200);
+    expect(screen.queryByText("回执读不到")).toBeNull();
+    failed = true;
+    await tick(600);
+    expect(screen.getByText("回执读不到")).toBeTruthy();
+  });
+
+  it("关闭失败只留在原任务，轮询成功不会清掉它", async () => {
+    const other = { ...receipt, taskId: "other" };
+    const closing = Promise.withResolvers<null>();
+    fakeBackend.typed({ import_tasks: [receipt, other], dismiss_import: () => closing.promise });
+    const { result } = renderHook(useImportReceipts);
+    await tick(0);
+    act(() => result.current.select(receipt.taskId));
+    act(() => result.current.dismiss());
+    act(() => result.current.select(other.taskId));
+    closing.reject({ code: "message", message: "关闭失败" });
+    await tick(0);
+    expect(result.current.problem).toBeNull();
+    await tick(800);
+    act(() => result.current.select(receipt.taskId));
+    expect(result.current.problem).toBe("关闭失败");
+    act(() => result.current.select(other.taskId));
+    expect(result.current.problem).toBeNull();
+  });
+
+  it("慢读的成功不能撤下新读取的错误，切换工作区后撤下", async () => {
+    const old = Promise.withResolvers<ImportTaskSnapshot[]>();
+    let calls = 0;
+    fakeBackend.typed({
+      import_tasks: () => {
+        if (++calls === 1) return old.promise;
+        throw { code: "message", message: "新读取失败" };
+      },
+    });
+    const { result } = renderHook(useImportReceipts);
+    await tick(0);
+    act(() => result.current.started("new", null));
+    await tick(400);
+    old.resolve([]);
+    await tick(0);
+    expect(result.current.readProblem).toBe("新读取失败");
+    await act(() => emit("workspace-changed", { revision: "r2", libraries: [] }));
+    expect(result.current.readProblem).toBeNull();
+  });
+
   it.each(["空列表", "错误"])("新任务的快照先到，旧读取迟到的%s不影响回执和下次轮询", async (late) => {
     const old = Promise.withResolvers<ImportTaskSnapshot[]>();
     const running = { ...receipt, report: null, progress: { done: 1, total: 4 } };
@@ -425,7 +487,7 @@ describe("导入任务轮询", () => {
     await tick(0);
     expect.soft(result.current.tasks).toEqual([running]);
     expect.soft(result.current.busy).toBe(true);
-    expect.soft(result.current.problem).toBeNull();
+    expect.soft(result.current.readProblem).toBeNull();
     await tick(299);
     expect(calls).toBe(2);
     await tick(1);
