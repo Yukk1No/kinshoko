@@ -9,13 +9,17 @@ use crate::error_projection::ErrorKind;
 use crate::tagging::Device;
 
 /// 一条记录的级别。
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
     Error,
     Warn,
-    #[default]
     Info,
+}
+
+// 从磁盘读回时，实际级别由外层 Line.level 保留，事件内部的级别不参与序列化。
+fn placeholder_level() -> Level {
+    Level::Info
 }
 
 /// 只有固定前端事件或经 ErrorKind 验证的代码可以替代占位符。
@@ -256,7 +260,7 @@ pub enum LogEvent {
     },
     /// 应用壳里的错误或警告；`site` 是代码里写死的出错位置。
     Problem {
-        #[serde(skip)]
+        #[serde(skip, default = "placeholder_level")]
         level: Level,
         #[serde(skip)]
         site: &'static str,
@@ -264,7 +268,7 @@ pub enum LogEvent {
     },
     /// 界面里没有接住的错误。
     Frontend {
-        #[serde(skip)]
+        #[serde(skip, default = "placeholder_level")]
         level: Level,
         detail: Detail,
     },
