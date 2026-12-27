@@ -89,7 +89,7 @@
   height: 28px;
   padding: 0 6px;
   border: 0;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-s);
   background: transparent;
   color: var(--ink-2);
   font: inherit;
@@ -101,10 +101,21 @@
     color var(--t-fast);
 }
 
-.k-groups-section:hover .group-any,
+.k-groups-section:hover .group-any:not(:disabled),
 .group-any:focus-visible,
-.group-any[aria-pressed="true"] {
+.group-any[aria-pressed="true"]:not(:disabled) {
   opacity: 1;
+}
+
+.group-any:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+
+@media (hover: none) {
+  .group-any:not(:disabled) {
+    opacity: 1;
+  }
 }
 
 .group-any:hover:not(:disabled) {
@@ -119,7 +130,7 @@
 
 /* 已按“任一成员”查找：同分组里选中的标签（樱色 / 金色浅底），再点取消。 */
 
-.group-any[aria-pressed="true"] {
+.group-any[aria-pressed="true"]:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent-strong);
 }

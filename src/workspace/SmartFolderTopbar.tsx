@@ -10,6 +10,7 @@ import { FolderSearch, Library } from "kubai-icons-react/line";
 import { Menu, MenuItem, MenuPopup, MenuSubmenu } from "../ui/Menu";
 import { PICKER_SEARCH_FROM, PickerPopover, type PickerItem } from "../ui/PickerPopover";
 import { Tip } from "../ui/Tip";
+import { WarnIcon } from "../ui/WarnIcon";
 import type { SmartFolder } from "../bindings/SmartFolder";
 import { SmartFolderQuery } from "../library/SmartFolderQuery";
 import type { SmartFolderTopbar } from "./useSmartFolders";
@@ -176,11 +177,12 @@ export function SmartFolderLead({
       <button
         type="button"
         className="search-lead"
+        data-invalid={invalid ? "" : undefined}
         aria-label={[t("smartFolders.editing", { name: folder.name }), hint].join(" ")}
         onClick={onEdit}
         data-kubai-trigger
       >
-        <FolderSearch size={14} trigger="parent" strokeWidth={1.75} />
+        {invalid ? <WarnIcon size={14} /> : icon}
         <span className={named ? "smart-folder-scope k-name" : "smart-folder-scope"}>{name}</span>
         <SmartFolderQuery query={folder.query} libraryId={libraryId} safe={safe} />
       </button>

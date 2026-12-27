@@ -166,6 +166,7 @@ const library: Translation<typeof zh> = {
     actions: "Actions for {{name}}",
     newSubfolder: "New subfolder",
     rename: "Rename",
+    alreadyTop: "Already at top level",
     moveToTop: "Move to top level",
     movedInto: "Moved {{name}} into {{parent}}, position {{place}}",
     movedTop: "Moved {{name}} to the top level, position {{place}}",

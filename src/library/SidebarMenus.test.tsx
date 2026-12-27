@@ -181,6 +181,7 @@ it("文件夹：菜单项与表一致，顶层文件夹不能“移到顶层”�
   // “移到顶层”并进第一组，删除单独垫底；不留被两条线夹住的孤岛。
   expect(within(menu).getAllByRole("separator")).toHaveLength(1);
   expect(enabled(menu, "移到顶层")).toBe(false);
+  expect(within(menu).getByRole("menuitem", { name: "移到顶层" }).title).toBe("已在最外层");
   const danger = within(menu)
     .getAllByRole("menuitem")
     .filter((item) => item.className.includes("is-danger"));

@@ -31,6 +31,12 @@ describe("查找框里的智能文件夹", () => {
     expect(declarations(".search-lead > .smart-folder-query > span").get("background")).toBe("var(--surface-2)");
   });
 
+  it("范围不可用时条件条用警告底色和文字色", () => {
+    const invalid = declarations(".search-lead[data-invalid]");
+    expect(invalid.get("background")).toBe("var(--warn-soft)");
+    expect(invalid.get("color")).toBe("var(--warn-strong)");
+  });
+
   it("优先收起条件，保留范围", () => {
     expect(declarations(".search-lead > .smart-folder-scope").get("flex")).toBe("none");
     expect(declarations(".search-lead > .smart-folder-scope").get("max-width")).toBe("calc(100% - 26px)");

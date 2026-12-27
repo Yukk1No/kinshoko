@@ -212,7 +212,9 @@ describe("侧栏的智能文件夹", () => {
       }),
     );
     // 顶层第一个不能再移到顶层。
-    expect((await menuItem(await smartRow("横图"), "移到顶层")).getAttribute("aria-disabled")).toBe("true");
+    const move = await menuItem(await smartRow("横图"), "移到顶层");
+    expect(move.getAttribute("aria-disabled")).toBe("true");
+    expect(move.title).toBe("已在最外层");
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     fireEvent.keyDown(await smartRow("坏引用"), { key: "ArrowUp", altKey: true });
     await waitFor(() =>
