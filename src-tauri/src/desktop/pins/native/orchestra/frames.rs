@@ -112,10 +112,9 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
             live.reveal = Reveal::Idle;
         }
         if f.geometry {
-            // Keep the home monitor clip until the return slide actually finishes.
-            live.tucked = f.click_through
-                || f.content != f.pin.rect()
-                || (live.tucked && f.motion == PinMotion::Slide);
+            // Only edge moves slide. A desk switch tucks with a click-through
+            // jump, while ordinary jumps may freely cross displays.
+            live.tucked = f.click_through || f.motion == PinMotion::Slide;
         }
         live.target = f.content;
         live.pin = f.pin;
