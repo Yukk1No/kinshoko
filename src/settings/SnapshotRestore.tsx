@@ -11,6 +11,8 @@ import { BACKUP_STATUS_KEY, backupStatusMirror } from "../state/settings";
 import { describeCommandError, isErrorCode } from "../ipc/commandError";
 import { RestoreOutcome } from "../backup/RestoreOutcome";
 import { RestoreProgress } from "../backup/RestoreProgress";
+import { useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { useRegisteredLibraries } from "../library/workspaceDirectoriesMirror";
 import { useAddToList } from "../backup/addToList";
 import { formatMoment } from "../i18n/format";
 import { i18n } from "../i18n/instance";
@@ -345,6 +347,7 @@ export function useSnapshotRestore(
           report={result.report}
           onChange={(left) => session.updateRegistration(result.report, left)}
           onLater={() => session.close()}
+          onError={onError}
         />
       )}
     </>
@@ -375,18 +378,40 @@ function RestorePoints({ snapshots }: { snapshots: SnapshotSummary[] }) {
   );
 }
 
+/** 另一窗口打开备份或从侧栏补登记也会改变这批回执。只认登记表里的身份，
+ * 不能把从待办移除当作加入成功。自己的重试先等回执，避免同一批结算两次。 */
+export function useRestoreRegistration(
+  waiting: RestoreReport["unregistered"],
+  onChange: (left: RestoreReport["unregistered"]) => void,
+  onError: (error: unknown) => void,
+) {
+  const joining = useAddToList(waiting, onChange);
+  const { value, error } = useRegisteredLibraries(waiting !== null);
+  useMirrorErrorReport(error, onError);
+  useLayoutEffect(() => {
+    if (!waiting || !value || joining.busy) return;
+    const libraries = waiting.libraries.filter((l) => !value.some(({ library }) => library.id === l.id));
+    if (libraries.length !== waiting.libraries.length) {
+      onChange(libraries.length ? { ...waiting, libraries } : null);
+    }
+  }, [waiting, value, joining.busy, onChange]);
+  return joining;
+}
+
 /** 设置行里没有底栏：图库没加入列表时，按钮跟在原因后面。 */
 function RestoreResult({
   report,
   onChange,
   onLater,
+  onError,
 }: {
   report: RestoreReport;
   onChange: (left: RestoreReport["unregistered"]) => void;
   onLater: () => void;
+  onError: (error: unknown) => void;
 }) {
   const { t } = useTranslation("backup", { keyPrefix: "file" });
-  const joining = useAddToList(report.unregistered, onChange);
+  const joining = useRestoreRegistration(report.unregistered, onChange, onError);
   return (
     <RestoreOutcome
       report={report}

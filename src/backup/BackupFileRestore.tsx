@@ -23,11 +23,10 @@ import { CheckAction, CheckItem, CheckList } from "../ui/Checkbox";
 import { AlertDialog, DialogShell } from "../ui/DialogShell";
 import { SettingsSubpage } from "../ui/SettingsList";
 import { WarnIcon } from "../ui/WarnIcon";
-import { stampText } from "../settings/SnapshotRestore";
+import { stampText, useRestoreRegistration } from "../settings/SnapshotRestore";
 import { rememberViewerBackground } from "../viewer/background";
 import { ReplacePreview, type Done } from "./BackupFileResult";
 import { RestoreOutcome, type SettingsOutcome } from "./RestoreOutcome";
-import { useAddToList } from "./addToList";
 import { OpenRestoredCopy } from "./OpenRestoredCopy";
 import { RestoreProgress } from "./RestoreProgress";
 import { isErrorCode } from "../ipc/commandError";
@@ -211,19 +210,23 @@ export function BackupFileRestore({
   };
 
   const waiting = pendingCopy ?? done?.report?.unregistered ?? null;
-  const joining = useAddToList(waiting, (unregistered) => {
-    if (pendingCopy) {
-      // 重开备份时也按批次补登记。只把这次加入的移到可打开的副本里。
-      const added = pendingCopy.libraries.filter((l) => !unregistered?.libraries.some((left) => left.id === l.id));
-      setCopies({
-        ...copies,
-        libraries: [...added, ...copies.libraries],
-        waiting: [...(unregistered ? [unregistered] : []), ...copies.waiting.slice(1)],
-      });
-    } else {
-      setDone((d) => d && { ...d, report: d.report && { ...d.report, unregistered } });
-    }
-  });
+  const joining = useRestoreRegistration(
+    waiting,
+    (unregistered) => {
+      if (pendingCopy) {
+        // 重开备份时也按批次补登记。只把这次加入的移到可打开的副本里。
+        const added = pendingCopy.libraries.filter((l) => !unregistered?.libraries.some((left) => left.id === l.id));
+        setCopies({
+          ...copies,
+          libraries: [...added, ...copies.libraries],
+          waiting: [...(unregistered ? [unregistered] : []), ...copies.waiting.slice(1)],
+        });
+      } else {
+        setDone((d) => d && { ...d, report: d.report && { ...d.report, unregistered } });
+      }
+    },
+    (e) => setError(errorText(e)),
+  );
   const settingsFailed = done?.settings?.ok === false;
   const next = waiting
     ? { label: t(joining.busy ? "adding" : "addToList"), run: () => void joining.run() }
