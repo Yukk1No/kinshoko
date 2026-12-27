@@ -152,7 +152,7 @@ pub fn run() {
         }
         RunEvent::Exit => {
             pin_shell::trace::control("discard", false);
-            desktop::on_exit(app);
+            on_exit(app);
         }
         RunEvent::WindowEvent {
             label,
@@ -202,4 +202,10 @@ pub fn run() {
         }
         _ => {}
     });
+}
+
+/// 托盘退出与更新交接共用。关主窗口留托盘时不调用。
+fn on_exit(app: &tauri::AppHandle) {
+    tagging::shutdown(app);
+    desktop::on_exit(app);
 }

@@ -19,6 +19,7 @@ pub(super) enum OperationKind {
     Restore,
     /// 导出备份文件：进度另记在 `BackupState`，按字节。
     Export,
+    Install,
 }
 
 /// 已经有一次备份或恢复在做；附上它的种类，命令据此选错误代码。
@@ -51,7 +52,7 @@ impl OperationSlot {
         state.running = Some(kind);
         state.progress = match kind {
             OperationKind::Backup => Some(BackupProgress { done: 0, total: 0 }),
-            OperationKind::Restore | OperationKind::Export => None,
+            OperationKind::Restore | OperationKind::Export | OperationKind::Install => None,
         };
         Ok(BackupOperation {
             slot: Arc::clone(self),
@@ -160,6 +161,42 @@ mod tests {
 
     fn progress(done: u32, total: u32) -> BackupProgress {
         BackupProgress { done, total }
+    }
+
+    #[test]
+    fn install_excludes_every_operation_until_the_claim_is_dropped() {
+        use super::super::BackupState;
+        use kinshoko_core::error_projection::ErrorKind;
+
+        let state = BackupState::default();
+        for kind in [
+            OperationKind::Backup,
+            OperationKind::Restore,
+            OperationKind::Export,
+        ] {
+            let op = state.slot.try_begin(kind).unwrap();
+            let Err(busy) = state.begin_install() else {
+                panic!("install started during {kind:?}");
+            };
+            assert_eq!(busy.kind(), &ErrorKind::BackupOrRestoreRunning);
+            drop(op);
+            let install = state.begin_install().unwrap();
+            assert_eq!(state.slot.snapshot().0, None);
+            let Err(busy) = state.slot.try_begin(kind) else {
+                panic!("{kind:?} started during install");
+            };
+            assert_eq!(busy.0, OperationKind::Install);
+            assert_eq!(
+                super::super::backup_running(busy.0).kind(),
+                &ErrorKind::UpdateInstalling
+            );
+            assert_eq!(
+                super::super::backup_or_restore_running(busy.0).kind(),
+                &ErrorKind::UpdateInstalling
+            );
+            drop(install);
+            drop(state.slot.try_begin(kind).unwrap());
+        }
     }
 
     #[test]

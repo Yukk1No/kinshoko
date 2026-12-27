@@ -254,6 +254,7 @@ impl Shared {
 pub struct Tagging {
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
+    shutdown_process: Option<SessionStopper>,
 }
 
 impl Tagging {
@@ -274,6 +275,18 @@ impl Tagging {
     ) -> (Self, TaggingInput) {
         let (tagging, input) = Self::launch(libraries, tagger, config, true);
         (tagging, input.expect("reserved startup input"))
+    }
+
+    /// 应用退出需要在探测阶段也能回收子进程，此时还没有会话开关。
+    pub fn start_process_with_input<L: TaggingLibraries + 'static>(
+        libraries: Arc<L>,
+        tagger: super::ProcessTagger,
+        config: TaggingConfig,
+    ) -> (Self, TaggingInput) {
+        let (tagger, shutdown) = tagger.for_scheduler();
+        let (mut tagging, input) = Self::start_with_input(libraries, Arc::new(tagger), config);
+        tagging.shutdown_process = Some(shutdown);
+        (tagging, input)
     }
 
     fn launch<L: TaggingLibraries + 'static>(
@@ -315,6 +328,7 @@ impl Tagging {
             Tagging {
                 shared,
                 thread: Some(thread),
+                shutdown_process: None,
             },
             input,
         )
@@ -432,12 +446,20 @@ impl Tagging {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
+
+    /// 真正退出时同步回收子进程，不等状态推送线程放下最后一个引用。
+    pub fn shutdown(&self) {
+        self.shared.interrupt(|c| c.stop = true);
+        if let Some(shutdown) = &self.shutdown_process {
+            shutdown();
+        }
+        self.shared.stop_session();
+    }
 }
 
 impl Drop for Tagging {
     fn drop(&mut self) {
-        self.shared.interrupt(|c| c.stop = true);
-        self.shared.stop_session();
+        self.shutdown();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }

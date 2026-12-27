@@ -107,7 +107,7 @@ pub async fn check_update(
     }
     let ticket = state.flow.begin_check();
     let channel = update_channel(&app)?;
-    // 交给安装程序前收好钉图状态：安装程序会结束本进程与打标子进程。
+    // 安装程序会直接结束本进程，不能依赖 RunEvent::Exit。
     let exiting = app.clone();
     let checked = match app
         .updater_builder()
@@ -117,7 +117,7 @@ pub async fn check_update(
         .map(|builder| {
             builder
                 .version_comparator(|current, release| offers_update(&current, &release.version))
-                .on_before_exit(move || crate::desktop::on_exit(&exiting))
+                .on_before_exit(move || crate::on_exit(&exiting))
                 .build()
         }) {
         Ok(Ok(updater)) => updater.check().await,
@@ -187,6 +187,7 @@ pub async fn install_update(
     state: State<'_, UpdaterState>,
     version: String,
 ) -> Result<(), CommandError> {
+    let _operation = app.state::<crate::backup::BackupState>().begin_install()?;
     Ok(install_pending(&app, &state, &version).await?)
 }
 

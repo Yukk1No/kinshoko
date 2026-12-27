@@ -131,6 +131,14 @@ pub fn setup<R: Runtime>(
     input
 }
 
+pub(crate) fn shutdown<R: Runtime>(app: &AppHandle<R>) {
+    if let Some(state) = app.try_state::<TaggingState>()
+        && let Some(tagging) = &state.tagging
+    {
+        tagging.shutdown();
+    }
+}
+
 fn changed(last: &mut Option<TaggingSnapshot>, snapshot: TaggingSnapshot) -> Option<AppNotice> {
     if last.as_ref() == Some(&snapshot) {
         return None;
@@ -174,9 +182,9 @@ fn start<R: Runtime>(
         app: app.clone(),
         configured: Mutex::default(),
     };
-    Some(Tagging::start_with_input(
+    Some(Tagging::start_process_with_input(
         Arc::new(libraries),
-        Arc::new(tagger),
+        tagger,
         config,
     ))
 }
