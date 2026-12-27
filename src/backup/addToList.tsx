@@ -21,13 +21,16 @@ export const waitingLines = (libraries: Libraries, reason: string) => (
   </>
 );
 
-/** 把恢复好的图库加入列表，不重新恢复；加入的用轻提示说一声。返回仍没加入的，全部加入时为 `null`。 */
-async function add(restore: UnregisteredRestore, toast: ToastApi): Promise<UnregisteredRestore | null> {
-  const left = await retryRestoreRegistration(restore.restoreId);
+/** 后端核对过这一批里的每个身份，才可以按差集报告成功。 */
+async function add(restore: UnregisteredRestore, toast: ToastApi) {
+  const left = await retryRestoreRegistration(
+    restore.restoreId,
+    restore.libraries.map((l) => l.id),
+  );
   const added = restore.libraries.filter((l) => !left?.libraries.some((other) => other.id === l.id));
   if (added.length > 0)
     toast.show({ title: i18n.t("backup:waiting.added"), description: names(added), tone: "success" });
-  return left;
+  return { left, added };
 }
 
 /** 每次恢复上一条“仍未加入”的提示：再试时先收起，成功后不留着旧的失败。 */
@@ -44,10 +47,12 @@ export async function addToList(restore: UnregisteredRestore, toast: ToastApi) {
       toast.error(i18n.t("backup:waiting.stillNot"), { description: waitingLines(libraries, reason) }),
     );
   try {
-    const left = await add(restore, toast);
+    const { left, added } = await add(restore, toast);
     if (left) failed(left.libraries, waitingReason(left.libraries));
+    return added[0];
   } catch (error) {
     failed(restore.libraries, errorText(error));
+    return undefined;
   }
 }
 
@@ -63,7 +68,7 @@ export function useAddToList(
     if (restore === null) return;
     setBusy(true);
     try {
-      const left = await add(restore, toast);
+      const { left } = await add(restore, toast);
       setAgain(left && waitingReason(left.libraries));
       onChange(left);
     } catch (error) {

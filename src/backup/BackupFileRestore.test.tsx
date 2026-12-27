@@ -1,15 +1,16 @@
 // 从备份文件恢复的对话框（ADR 0019、0021）：按图库、参考组与偏好设置勾选，恢复成独立副本。
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { emit } from "@tauri-apps/api/event";
+
 import type { RestoreReport } from "../bindings/RestoreReport";
 import { formatMoment } from "../i18n/format";
 import { fakeBackend, shellSettings } from "../test/backend";
 import { BackupFileRestore } from "./BackupFileRestore";
 import { planNames, view } from "./BackupFileRestore.fixtures";
 import { closeAllPackages, registerLibraryOpener } from "./kinshokoFile";
-import { empty } from "../settings/Backup.fixtures";
+
 import { SettingsPanel } from "../settings/SettingsPanel";
+import { empty } from "../settings/Backup.fixtures";
 import { backend as settingsBackend, resetSettingsTest, tab } from "../settings/SettingsPanel.fixtures";
 
 afterEach(() => {
@@ -324,8 +325,8 @@ describe("从备份文件恢复", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "完成" }));
     expect(screen.getByText("已加入列表")).toBeTruthy();
     expect(fake.calls("retry_restore_registration").map((c) => c.args)).toEqual([
-      { restoreId: "r1" },
-      { restoreId: "r1" },
+      { restoreId: "r1", libraryIds: ["A2"] },
+      { restoreId: "r1", libraryIds: ["A2"] },
     ]);
     expect(fake.calls("restore_backup_file")).toHaveLength(1);
   });
@@ -468,6 +469,7 @@ describe("从备份文件恢复", () => {
         { id: "A2", name: "场景参考" },
         { id: "B2", name: "练习" },
       ],
+      waiting: [],
       groups: [],
     };
     render(<BackupFileRestore view={view({ copies })} onClose={vi.fn()} />);
@@ -486,7 +488,7 @@ describe("从备份文件恢复", () => {
     const opened: string[] = [];
     const stop = registerLibraryOpener((id: string) => opened.push(id));
     const onClose = vi.fn();
-    const copies = { libraries: [{ id: "A2", name: "场景参考（恢复）" }], groups: [] };
+    const copies = { libraries: [{ id: "A2", name: "场景参考（恢复）" }], groups: [], waiting: [] };
     const first = render(<BackupFileRestore view={view({ copies })} onClose={onClose} />);
     expect(screen.getByText("这份备份已经恢复过：场景参考（恢复）")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "打开图库" }));
@@ -506,20 +508,20 @@ describe("从备份文件恢复", () => {
 });
 
 it("已有的副本还没加入列表时先给“加入列表”，加入后才能打开", async () => {
-  const copies = { libraries: [{ id: "A2", name: "场景参考（恢复）" }], groups: [] };
   const reason = { code: "system" as const, detail: "磁盘已满" };
   const waiting = { id: "A2", name: "场景参考（恢复）", root: "D:/图库/场景参考（恢复）", reason };
+  const copies = { libraries: [], groups: [], waiting: [{ restoreId: "r1", libraries: [waiting] }] };
   const fake = fakeBackend.typed({
     plan_restore_names: planNames(),
-    backup_status: { ...empty, unregistered: [{ restoreId: "r1", libraries: [waiting] }] },
     retry_restore_registration: null,
   });
   render(<BackupFileRestore view={view({ copies })} onClose={vi.fn()} />);
-  fireEvent.click(await screen.findByRole("button", { name: "加入列表" }));
-  await waitFor(() => expect(fake.calls("retry_restore_registration")[0]?.args).toEqual({ restoreId: "r1" }));
   expect(screen.queryByRole("button", { name: "打开图库" })).toBeNull();
-  await act(() => emit("backup-status", empty));
-  expect(screen.getByRole("button", { name: "打开图库" })).toBeTruthy();
+  fireEvent.click(await screen.findByRole("button", { name: "加入列表" }));
+  await waitFor(() =>
+    expect(fake.calls("retry_restore_registration")[0]?.args).toEqual({ restoreId: "r1", libraryIds: ["A2"] }),
+  );
+  expect(await screen.findByRole("button", { name: "打开图库" })).toBeTruthy();
 });
 
 // 恢复页的返回不经过 SettingsPanel 的二级页状态：回焦由这一页自己做，按 `data-subpage-entry` 找进来的按钮。
@@ -550,4 +552,46 @@ describe("离开设置里的恢复页", () => {
     await tab("备份");
     expect(await screen.findByRole("button", { name: "选文件" })).not.toBe(document.activeElement);
   });
+});
+
+it.each(["加入列表", "重试设置"])("两项都失败，先完成%s，另一项持续失败后仍能单独完成", async (first) => {
+  const pending = {
+    restoreId: "r1",
+    libraries: [{ ...report.libraries[0].library, reason: { code: "system" as const, detail: "磁盘已满" } }],
+  };
+  let allowSettings = false;
+  let allowJoin = false;
+  const fake = fakeBackend.typed({
+    plan_restore_names: planNames(),
+    restore_backup_file: { ...report, unregistered: pending },
+    preview_application_settings: settingsPreview,
+    restore_application_settings: () =>
+      allowSettings ? restored : Promise.reject({ code: "io", detail: "设置文件被占用" }),
+    retry_restore_registration: () => (allowJoin ? null : pending),
+  });
+  render(<BackupFileRestore view={view()} onClose={vi.fn()} />);
+  await chooseLocation();
+  await restoreWhenReady();
+  const second = first === "加入列表" ? "重试设置" : "加入列表";
+  const click = async (name: string) => {
+    const button = await screen.findByRole<HTMLButtonElement>("button", { name });
+    await waitFor(() => expect(button.disabled).toBe(false));
+    await act(async () => {
+      fireEvent.click(button);
+    });
+  };
+  await click(second);
+  allowSettings = first === "重试设置";
+  allowJoin = !allowSettings;
+  await click(first);
+  await waitFor(() => expect(screen.queryByRole("button", { name: first })).toBeNull());
+  await click(second);
+  allowJoin = true;
+  allowSettings = true;
+  await click(second);
+  expect(await screen.findByRole("button", { name: "完成" })).toBeTruthy();
+  expect(fake.calls("restore_backup_file")).toHaveLength(1);
+  expect(fake.calls("preview_application_settings")).toHaveLength(1);
+  expect(fake.calls("retry_restore_registration")).toHaveLength(first === "加入列表" ? 1 : 3);
+  expect(fake.calls("restore_application_settings")).toHaveLength(first === "重试设置" ? 2 : 4);
 });

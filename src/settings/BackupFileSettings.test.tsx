@@ -276,7 +276,7 @@ describe("备份文件", () => {
             settings: true,
             skippedSections: [],
           },
-          copies: { libraries: [], groups: [] },
+          copies: { libraries: [], groups: [], waiting: [] },
           settingsDefault: true,
         },
       }),

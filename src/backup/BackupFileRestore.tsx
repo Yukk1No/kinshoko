@@ -64,7 +64,8 @@ export function BackupFileRestore({
     flushSync(props.onClose);
     document.querySelector<HTMLElement>('[data-subpage-entry="backupFile"]')?.focus();
   };
-  const [askCopies, setAskCopies] = useState(copies.libraries.length + copies.groups.length > 0);
+  const existing = [...copies.libraries, ...copies.waiting.flatMap((r) => r.libraries), ...copies.groups];
+  const [askCopies, setAskCopies] = useState(existing.length > 0);
   // `name` 是画师改的名字，空字符串表示用默认名。
   const [libraries, setLibraries] = useState(() =>
     Object.fromEntries(snapshot.libraries.map((l) => [l.id, { on: true, name: "", editing: false }])),
@@ -250,7 +251,7 @@ export function BackupFileRestore({
       <button type="button" className="k-btn" onClick={onClose}>
         <span className="k-label">{t("cancel")}</span>
       </button>
-      <OpenRestoredCopy libraries={copies.libraries} onClose={onClose} onError={setError} />
+      <OpenRestoredCopy copies={copies} onClose={onClose} onError={setError} />
       <button
         type="button"
         className="k-btn is-primary"
@@ -282,9 +283,7 @@ export function BackupFileRestore({
       {done ? (
         <RestoreOutcome report={done.report} settings={done.settings} reason={joining.reason} again={joining.again} />
       ) : askCopies ? (
-        <p className="backup-file-copies">
-          {t("copies", { names: [...copies.libraries, ...copies.groups].map((c) => c.name).join(t("separator")) })}
-        </p>
+        <p className="backup-file-copies">{t("copies", { names: existing.map((c) => c.name).join(t("separator")) })}</p>
       ) : (
         <>
           {content && (

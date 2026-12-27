@@ -2,6 +2,6 @@
 import type { UnregisteredLibrary } from "./UnregisteredLibrary";
 
 /**
- * 一次恢复里还没登记的资料库。重试只要 `restore_id`，不用再读备份（ADR 0021）。
+ * 一次恢复里还没登记的资料库。重试核对批次和图库身份，不用再读备份（ADR 0021）。
  */
 export type UnregisteredRestore = { restoreId: string, libraries: Array<UnregisteredLibrary>, };

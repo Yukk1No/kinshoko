@@ -410,7 +410,7 @@ pub struct UnregisteredLibrary {
     pub reason: Failure,
 }
 
-/// 一次恢复里还没登记的资料库。重试只要 `restore_id`，不用再读备份（ADR 0021）。
+/// 一次恢复里还没登记的资料库。重试核对批次和图库身份，不用再读备份（ADR 0021）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -427,10 +427,10 @@ pub fn merge_unregistered(
     mut left: Vec<UnregisteredRestore>,
     pending: &[super::super::PendingRestore],
 ) {
-    current.retain(|restore| {
-        !tried.iter().any(|batch| batch.id == restore.restore_id)
-            && !left.iter().any(|new| new.restore_id == restore.restore_id)
-    });
+    let attempted =
+        |restore: &UnregisteredRestore| tried.iter().any(|batch| batch.id == restore.restore_id);
+    current.retain(|restore| !attempted(restore));
+    left.retain(attempted);
     left.retain_mut(|restore| {
         let waiting = pending.iter().find(|batch| batch.id == restore.restore_id);
         restore.libraries.retain(|library| {

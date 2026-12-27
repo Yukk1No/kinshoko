@@ -60,8 +60,8 @@ describe("恢复好、还没加入列表的图库", () => {
     expect(await screen.findByText("已加入图库列表")).toBeTruthy();
     await waitFor(() => expect(screen.queryByText("仍未加入列表")).toBeNull());
     expect(fake.calls("retry_restore_registration").map((c) => c.args)).toEqual([
-      { restoreId: "r1" },
-      { restoreId: "r1" },
+      { restoreId: "r1", libraryIds: ["a", "b"] },
+      { restoreId: "r1", libraryIds: ["a", "b"] },
     ]);
     await act(() => emit("backup-status", status([])));
     expect(screen.queryByRole("button", { name: /^加入列表/ })).toBeNull();

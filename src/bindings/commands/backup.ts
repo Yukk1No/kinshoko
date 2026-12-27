@@ -28,7 +28,7 @@ export type BackupCommands = {
   restore_backup: Command<"app", { snapshotId: string; into: string }, RestoreReport>;
   restore_backup_file: Command<"app", { path: string; packageId: string; selection: RestoreSelection; into: string }, RestoreReport>;
   restore_backup_source: Command<"app", { source: string; snapshotId: string; into: string }, RestoreReport>;
-  retry_restore_registration: Command<"app", { restoreId: string }, UnregisteredRestore | null>;
+  retry_restore_registration: Command<"app", { restoreId: string; libraryIds: Array<string> }, UnregisteredRestore | null>;
   set_backup_selection: Command<"app", { selection: ScopeSelection }, BackupStatus>;
   set_backup_target: Command<"app", { target?: string | null }, BackupStatus>;
   start_backup: Command<"app", NoArgs, null>;

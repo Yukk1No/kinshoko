@@ -45,6 +45,8 @@ const CHECK_EVERY: Duration = Duration::from_secs(60);
 pub struct BackupState {
     plan: Mutex<Option<BackupPlan>>,
     slot: Arc<OperationSlot>,
+    /// 启动补登记、重试、移除串行。新恢复和进度推送不等这个锁。
+    registration: Mutex<()>,
     /// 正在导出备份文件时的进度与取消标记。
     export: Mutex<Option<kinshoko_core::backup::PackageProgress>>,
     cancel_export: std::sync::atomic::AtomicBool,
@@ -149,7 +151,10 @@ pub fn manage(app: &AppHandle) {
         .name("kinshoko-backup-idle".into())
         .spawn(move || {
             // 图库可能在没连上的网络盘上，不在启动路径里等。
-            restoring::register_waiting(&app);
+            if let Err(error) = restoring::register_waiting(&app) {
+                // 不上界面：后台补登记失败记入运行日志。
+                crate::run_log::warn("补登记恢复出的图库", error);
+            }
             loop {
                 std::thread::sleep(CHECK_EVERY);
                 if idle() {

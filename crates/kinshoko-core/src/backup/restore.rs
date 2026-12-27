@@ -5,6 +5,7 @@
 //! - [`PUBLISHING`]：还没核对完。失败或中断时整批撤回。
 //! - [`REGISTERING`]：内容已核对，只差登记到本设备。不再撤回；[`pending_restores`] 列出还没登记的，
 //!   调用方登记后用 [`settle_restores`] 销账。
+mod stage;
 use super::target::{BackupError, RestoreProblem, RestoredLibrary, write_synced};
 use crate::reference_groups::{GroupError, ReferenceGroup, ReferenceGroups};
 use crate::{Library, RestoredLocation};
@@ -30,6 +31,8 @@ struct Journal {
     id: String,
     backup_id: String,
     stage: PathBuf,
+    #[serde(default)]
+    staged: std::collections::BTreeSet<PathBuf>,
     libraries: Vec<OwnedLibrary>,
     groups: Vec<OwnedGroup>,
 }
@@ -69,6 +72,7 @@ impl<'a> RestoreBatch<'a> {
                 id: id.clone(),
                 backup_id: backup_id.into(),
                 stage,
+                staged: Default::default(),
                 libraries: Vec::new(),
                 groups: Vec::new(),
             },
@@ -90,6 +94,7 @@ impl<'a> RestoreBatch<'a> {
         libraries: &[RestoredLibrary],
         groups: &[ReferenceGroup],
     ) -> Result<(), BackupError> {
+        self.journal.staged = stage::inventory(&self.journal)?;
         self.journal.libraries = libraries
             .iter()
             .map(|restored| OwnedLibrary {
@@ -117,6 +122,10 @@ impl<'a> RestoreBatch<'a> {
     }
     /// 内容已核对：从这里起不再撤回，日志留到 [`settle_restores`] 销账。没写进日志时仍可撤回。
     pub(super) fn commit(&mut self) -> Result<(), BackupError> {
+        // 图库目录已经移出暂存。既不重复保存大量原图路径，也不认领日后放回同名位置的内容。
+        self.journal
+            .staged
+            .retain(|path| !path.starts_with(".libraries") || path == Path::new(".libraries"));
         self.journal.version = REGISTERING;
         if let Err(error) = self.save() {
             self.journal.version = PUBLISHING;
@@ -129,6 +138,10 @@ impl<'a> RestoreBatch<'a> {
         Ok(())
     }
     pub(super) fn rollback(&mut self) -> Result<(), BackupError> {
+        // 发布前主动取消时还没有写清单，进程中断后的恢复绝不补认盘上的陌生内容。
+        if self.journal.staged.is_empty() {
+            self.journal.staged = stage::inventory(&self.journal)?;
+        }
         rollback(&self.journal, self.groups)?;
         fs::remove_file(&self.path)?;
         self.finished = true;
@@ -148,6 +161,17 @@ impl Drop for RestoreBatch<'_> {
 pub struct PendingRestore {
     pub id: String,
     pub libraries: Vec<RestoredLocation>,
+}
+
+impl PendingRestore {
+    /// 提示可能比日志旧。缺任一图库时不能拿剩下的差集当成加入成功。
+    pub fn matches_retry(&self, id: &str, expected: &[String]) -> bool {
+        self.id == id
+            && !expected.is_empty()
+            && expected
+                .iter()
+                .all(|id| self.libraries.iter().any(|l| &l.id == id))
+    }
 }
 
 /// 列出还没登记的恢复批次。只读日志，不需要备份来源。
@@ -216,36 +240,11 @@ fn settle(
     if journal.libraries.len() != before {
         crate::atomic_file::replace_json(path, journal)?;
     }
-    remove_stage(&journal.stage)?;
+    stage::remove(journal)?;
     if journal.libraries.is_empty() {
         fs::remove_file(path)?;
     }
     Ok(())
-}
-
-/// 最后才删 `owner`：中途失败时暂存仍认得出属于哪一批。
-fn remove_stage(stage: &Path) -> std::io::Result<()> {
-    let entries = match fs::read_dir(stage) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    for entry in entries {
-        let entry = entry?;
-        if entry.file_name() == "owner" {
-            continue;
-        }
-        if entry.file_type()?.is_dir() {
-            fs::remove_dir_all(entry.path())?;
-        } else {
-            fs::remove_file(entry.path())?;
-        }
-    }
-    match fs::remove_file(stage.join("owner")) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-        _ => {}
-    }
-    fs::remove_dir(stage)
 }
 
 /// Recover unfinished content publication after process interruption. This rolls back only the
@@ -259,11 +258,17 @@ pub fn recover_restores(groups: &ReferenceGroups) -> Result<u32, BackupError> {
 pub(super) fn recover(groups: &ReferenceGroups) -> Result<u32, BackupError> {
     let mut recovered = 0;
     for (path, mut journal) in journals(groups)? {
-        if journal.version == PUBLISHING && stage_without_owner(&journal)? {
-            // 旧版本恢复成功后清暂存只清掉一部分：内容早已核对过，改为等登记，不能当半成品撤回。
+        if journal.version == PUBLISHING && !stage::owned(&journal)? {
+            // rc.1 在删日志前可能已清掉整个暂存或其中的 owner。不能当半成品撤回。
             // 撤回时先删内容再清暂存，那种情况下这里已经没有资料库，只剩收尾。
             journal.version = REGISTERING;
-            journal.libraries.retain(|owned| owned.root.exists());
+            let mut present = Vec::new();
+            for owned in journal.libraries {
+                if owned.root.try_exists()? {
+                    present.push(owned);
+                }
+            }
+            journal.libraries = present;
             crate::atomic_file::replace_json(&path, &journal)?;
         }
         if journal.version == REGISTERING {
@@ -276,11 +281,7 @@ pub(super) fn recover(groups: &ReferenceGroups) -> Result<u32, BackupError> {
     Ok(recovered)
 }
 
-fn stage_without_owner(journal: &Journal) -> std::io::Result<bool> {
-    Ok(journal.stage.try_exists()? && !journal.stage.join("owner").try_exists()?)
-}
-
-/// 全部日志，连同各自的路径；身份与暂存位置都已核对，可以按它清理。
+/// 全部日志，连同各自的路径。这里只核对路径形状，清理时再查实际归属。
 fn journals(groups: &ReferenceGroups) -> Result<Vec<(PathBuf, Journal)>, BackupError> {
     let entries = match fs::read_dir(groups.restore_journal_dir()) {
         Ok(entries) => entries,
@@ -314,29 +315,44 @@ fn check_location(journal: &Journal) -> Result<(), BackupError> {
     {
         return Err(RestoreProblem::JournalLocation.into());
     }
+    if journal
+        .libraries
+        .iter()
+        .any(|l| l.root.parent() != journal.stage.parent() || l.root == journal.stage)
+    {
+        return Err(RestoreProblem::ResultLocation.into());
+    }
     Ok(())
 }
 
 fn rollback(journal: &Journal, groups: &ReferenceGroups) -> Result<(), BackupError> {
-    if journal.stage.exists() && fs::read(journal.stage.join("owner"))? != journal.id.as_bytes() {
+    check_location(journal)?;
+    if !stage::owned(journal)? {
         return Err(RestoreProblem::StageNotOwned.into());
     }
     // Validate all identities before deleting anything, including after a user moved/replaced a path.
-    for restored in &journal.libraries {
-        let info = restored;
-        if info.root.parent() != journal.stage.parent() || info.root == journal.stage {
-            return Err(RestoreProblem::ResultLocation.into());
+    let verified = |info: &OwnedLibrary| -> Result<bool, BackupError> {
+        if !info.root.try_exists()? {
+            return Ok(false);
         }
-        if !info.root.exists() {
-            continue;
+        if !stage::plain(&fs::symlink_metadata(&info.root)?) {
+            return Err(RestoreProblem::LibraryNotOwned.into());
         }
         let library = Library::open_read_only(&info.root, &info.id)?;
         if !library
             .restore_provenance()?
             .iter()
-            .any(|p| p.old_library_id == restored.old_id && p.backup_id == journal.backup_id)
+            .any(|p| p.old_library_id == info.old_id && p.backup_id == journal.backup_id)
         {
             return Err(RestoreProblem::LibraryNotOwned.into());
+        }
+        Ok(true)
+    };
+    // 第一次没看到的目录，之后即使出现也不删。
+    let mut published = Vec::new();
+    for restored in &journal.libraries {
+        if verified(restored)? {
+            published.push(restored);
         }
     }
     for owned in &journal.groups {
@@ -358,10 +374,10 @@ fn rollback(journal: &Journal, groups: &ReferenceGroups) -> Result<(), BackupErr
             Err(e) => return Err(e.into()),
         }
     }
-    for restored in &journal.libraries {
-        if restored.root.exists() {
+    for restored in published {
+        if verified(restored)? {
             fs::remove_dir_all(&restored.root)?;
         }
     }
-    Ok(remove_stage(&journal.stage)?)
+    stage::remove(journal)
 }

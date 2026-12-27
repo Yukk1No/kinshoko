@@ -289,15 +289,29 @@ fn selected_snapshot_name<'a>(path: &'a Path, target: &Path) -> Option<&'a OsStr
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct RestoredCopies {
-    /// 恢复出的图库（现在的身份与名称）。
+    /// 已登记、可以打开的图库。
     pub libraries: Vec<ScopeItem>,
+    /// 读得出但尚未登记的副本，加入列表后才能打开。
+    pub waiting: Vec<UnregisteredRestore>,
     /// 恢复出的参考组（现在的身份与名称）。
     pub groups: Vec<ScopeItem>,
 }
 
 impl RestoredCopies {
     pub fn is_empty(&self) -> bool {
-        self.libraries.is_empty() && self.groups.is_empty()
+        self.libraries.is_empty() && self.groups.is_empty() && self.waiting.is_empty()
+    }
+
+    pub fn include_waiting(&mut self, mut waiting: Vec<UnregisteredRestore>, snapshot_id: &str) {
+        waiting.retain_mut(|batch| {
+            batch.libraries.retain(|l| {
+                !self.libraries.iter().any(|copy| copy.id == l.id)
+                    && Library::restore_provenance_at(&l.root, &l.id)
+                        .is_ok_and(|p| p.iter().any(|p| p.backup_id == snapshot_id))
+            });
+            !batch.libraries.is_empty()
+        });
+        self.waiting = waiting;
     }
 }
 
@@ -334,5 +348,9 @@ pub fn restored_copies(
             name: g.name.clone(),
         })
         .collect();
-    RestoredCopies { libraries, groups }
+    RestoredCopies {
+        libraries,
+        groups,
+        waiting: Vec::new(),
+    }
 }

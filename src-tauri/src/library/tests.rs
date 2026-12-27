@@ -442,14 +442,14 @@ fn a_restored_library_left_unregistered_is_registered_at_the_next_start() {
     // 登记表写不进去：报告里列出没登记的，待办留着。
     let blocker = state_dir.join("device.json.tmp");
     std::fs::create_dir_all(&blocker).unwrap();
-    let failed = crate::backup::register_pending(app.handle(), &groups).unwrap();
+    let (_, failed) = crate::backup::register_pending(app.handle(), &groups).unwrap();
     assert_eq!(failed.len(), 1);
     assert_eq!(failed[0].restore_id, batch.id);
     assert_eq!(failed[0].libraries[0].id, batch.libraries[0].library.id);
     assert_eq!(pending_restores(&groups).unwrap().len(), 1);
 
     std::fs::remove_dir(&blocker).unwrap();
-    let failed = crate::backup::register_pending(app.handle(), &groups).unwrap();
+    let (_, failed) = crate::backup::register_pending(app.handle(), &groups).unwrap();
     assert!(failed.is_empty());
     let registered = registered(app.handle()).unwrap();
     assert_eq!(registered.len(), 1);

@@ -515,11 +515,29 @@ fn a_restore_interrupted_before_registration_is_registered_later_without_the_bac
     assert_eq!(std::fs::read_dir(&restored).unwrap().count(), 2, "只剩图库");
     assert_eq!(pending_restores(&groups).unwrap(), pending);
 
+    // 模拟 rc.1 已清掉暂存，删 v1 日志前退出。此时图库和参考组都已有可核对的来源。
+    let path = temp
+        .path()
+        .join("target-groups/restore-transactions")
+        .join(format!("{}.json", pending[0].id));
+    let mut legacy: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    legacy["version"] = serde_json::json!(1);
+    legacy.as_object_mut().unwrap().remove("staged");
+    std::fs::write(&path, legacy.to_string()).unwrap();
+    assert_eq!(recover_restores(&groups).unwrap(), 0);
+    assert_eq!(pending_restores(&groups).unwrap(), pending);
+    assert_eq!(groups.list().unwrap().len(), 1);
+
     std::fs::remove_dir(device_dir.join("device.json.tmp")).unwrap();
     register(&mut device).unwrap();
     // 只登记了一部分时，已登记的不再列出。
     let first = &pending[0].libraries[0].id;
     settle_restores(&groups, &|id| id == first).unwrap();
+    let remaining = pending_restores(&groups).unwrap().remove(0);
+    assert!(!remaining.matches_retry(&remaining.id, std::slice::from_ref(first)));
+    assert!(!remaining.matches_retry("gone", &[remaining.libraries[0].id.clone()]));
+    assert!(remaining.matches_retry(&remaining.id, &[remaining.libraries[0].id.clone()]));
     assert_eq!(
         pending_restores(&groups).unwrap()[0].libraries,
         pending[0].libraries[1..]
@@ -528,8 +546,9 @@ fn a_restore_interrupted_before_registration_is_registered_later_without_the_bac
     let stage = restored.join(format!(".kinshoko-restore-{}.incomplete", pending[0].id));
     std::fs::write(&stage, b"locked").unwrap();
     assert!(settle_restores(&groups, &|_| false).is_err(), "暂存清不掉");
-    forget_restore(&groups, &pending[0].id, first).unwrap();
-    assert_eq!(pending_restores(&groups).unwrap()[0].libraries.len(), 1);
+    forget_restore(&groups, &remaining.id, &remaining.libraries[0].id).unwrap();
+    assert!(pending_restores(&groups).unwrap().is_empty());
+    assert!(remaining.libraries[0].root.exists());
     std::fs::remove_file(&stage).unwrap();
     let registered = device.libraries().to_vec();
     settle_restores(&groups, &|id| registered.iter().any(|l| l.id == id)).unwrap();

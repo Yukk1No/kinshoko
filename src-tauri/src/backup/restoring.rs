@@ -140,42 +140,39 @@ fn settle<R: tauri::Runtime>(app: &AppHandle<R>, groups: &ReferenceGroups) {
 pub(crate) fn register_pending<R: tauri::Runtime>(
     app: &AppHandle<R>,
     groups: &ReferenceGroups,
-) -> Result<Vec<UnregisteredRestore>, CommandError> {
+) -> Result<(Vec<PendingRestore>, Vec<UnregisteredRestore>), CommandError> {
     let pending = pending_restores(groups).map_err(CommandError::from)?;
     if pending.is_empty() {
         // 全部登记过、只剩暂存没清完的批次在这里收尾。
         settle(app, groups);
     }
-    Ok(pending
-        .into_iter()
+    let left = pending
+        .iter()
+        .cloned()
         .filter_map(|batch| register(app, groups, batch))
-        .collect())
+        .collect();
+    Ok((pending, left))
 }
 
 /// 补一次登记，情况有变就推给界面：启动后，以及打开备份文件时。
-pub(super) fn register_waiting(app: &AppHandle) {
-    let outcome = (|| {
-        let groups = groups(app)?;
-        let pending = || pending_restores(&groups).map_err(CommandError::from);
-        let tried = pending()?;
-        let left = register_pending(app, &groups)?;
-        // 启动时不占恢复的许可（可能等网络盘很久），所以并进去，不整份替换。
-        // 先读日志再锁名单：恢复全程占着日志的锁，进度回调又要读名单，反过来会互相等死。
-        let pending = pending()?;
-        let state = app.state::<BackupState>();
-        let mut current = lock(&state.unregistered);
-        let before = current.clone();
-        merge_unregistered(&mut current, &tried, left, &pending);
-        let changed = *current != before;
-        drop(current);
-        drop_waiting_registered(app);
-        Ok::<_, CommandError>(changed)
-    })();
-    match outcome {
-        Ok(true) => publish(app),
-        Ok(false) => {}
-        Err(error) => crate::run_log::warn("补登记恢复出的图库", error),
+pub(super) fn register_waiting(app: &AppHandle) -> Result<(), CommandError> {
+    let state = app.state::<BackupState>();
+    let _registration = lock(&state.registration);
+    let groups = groups(app)?;
+    let (tried, left) = register_pending(app, &groups)?;
+    // 启动时不占恢复的许可（可能等网络盘很久），所以并进去，不整份替换。
+    // 先读日志再锁名单：恢复全程占着日志的锁，进度回调又要读名单，反过来会互相等死。
+    let pending = pending_restores(&groups).map_err(CommandError::from)?;
+    let mut current = lock(&state.unregistered);
+    let before = current.clone();
+    merge_unregistered(&mut current, &tried, left, &pending);
+    let changed = *current != before;
+    drop(current);
+    drop_waiting_registered(app);
+    if changed {
+        publish(app);
     }
+    Ok(())
 }
 
 /// 画师从“打开图库”自己登记了的，不再列为等登记，也销账：以后从列表移除时不会又被补登记回来。
@@ -218,15 +215,19 @@ fn remember(app: &AppHandle, id: &str, unregistered: Option<UnregisteredRestore>
 pub async fn retry_restore_registration(
     app: AppHandle,
     restore_id: String,
+    library_ids: Vec<String>,
 ) -> Result<Option<UnregisteredRestore>, CommandError> {
     command(move || {
         let _op = restore_permit(&app)?;
+        let state = app.state::<BackupState>();
+        let _registration = lock(&state.registration);
         let groups = groups(&app)?;
         let batch = pending_restores(&groups)
             .map_err(CommandError::from)?
             .into_iter()
-            .find(|batch| batch.id == restore_id);
-        let unregistered = batch.and_then(|batch| register(&app, &groups, batch));
+            .find(|batch| batch.matches_retry(&restore_id, &library_ids))
+            .ok_or_else(|| CommandError::from(kinshoko_core::DeviceLibraryError::UnknownLibrary))?;
+        let unregistered = register(&app, &groups, batch);
         remember(&app, &restore_id, unregistered.clone());
         publish(&app);
         Ok(unregistered)
@@ -243,8 +244,9 @@ pub async fn forget_restore_registration(
 ) -> Result<(), CommandError> {
     command(move || {
         let _op = restore_permit(&app)?;
-        forget_restore(&groups(&app)?, &restore_id, &library_id).map_err(CommandError::from)?;
         let state = app.state::<BackupState>();
+        let _registration = lock(&state.registration);
+        forget_restore(&groups(&app)?, &restore_id, &library_id).map_err(CommandError::from)?;
         lock(&state.unregistered).retain_mut(|restore| {
             if restore.restore_id == restore_id {
                 restore.libraries.retain(|library| library.id != library_id);

@@ -208,6 +208,21 @@ fn a_backup_file_restores_on_another_machine_without_the_original() {
     let copies = restored_copies(&registered(&report), &groups, &snapshot_id);
     assert_eq!(copies.libraries.len(), 2);
     assert_eq!(copies.groups.len(), 2);
+    let waiting = kinshoko_core::backup::UnregisteredRestore {
+        restore_id: "batch".into(),
+        libraries: vec![kinshoko_core::backup::UnregisteredLibrary {
+            id: main.library.id.clone(),
+            name: main.library.name.clone(),
+            root: main.library.root.clone(),
+            reason: kinshoko_core::error_projection::Failure::system("read-only"),
+        }],
+    };
+    let mut preview = restored_copies(&[], &groups, &snapshot_id);
+    preview.include_waiting(vec![waiting.clone()], &snapshot_id);
+    assert!(preview.libraries.is_empty());
+    assert_eq!(preview.waiting, std::slice::from_ref(&waiting));
+    preview.include_waiting(vec![waiting], "other");
+    assert!(preview.waiting.is_empty());
     assert!(restored_copies(&registered(&report), &groups, "别的恢复点").is_empty());
 }
 

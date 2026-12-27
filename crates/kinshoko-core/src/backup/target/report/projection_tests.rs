@@ -221,4 +221,25 @@ fn merging_a_registration_round_keeps_what_changed_meanwhile() {
     assert!(drop_registered(&mut current, &|id| id == "a"));
     assert_eq!(current, [restore("new", &["d"])]);
     assert!(!drop_registered(&mut current, &|id| id == "a"));
+
+    // 启动读到空表后停住，前台刚写完 B。即便旧轮次带回过期结果也不能覆盖 B。
+    let start = std::sync::Barrier::new(2);
+    let live = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let tried = Vec::new();
+            start.wait();
+            start.wait();
+            merge_unregistered(
+                &mut live.lock().unwrap(),
+                &tried,
+                vec![restore("B", &["stale"])],
+                &[],
+            );
+        });
+        start.wait();
+        live.lock().unwrap().push(restore("B", &["b"]));
+        start.wait();
+    });
+    assert_eq!(live.into_inner().unwrap(), [restore("B", &["b"])]);
 }

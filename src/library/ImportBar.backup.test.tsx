@@ -49,7 +49,7 @@ describe("选中的路径里有图库备份", () => {
     unregistered: null,
   };
 
-  it("恢复好但没加入列表时写明原因，从提示上就能加入，不再恢复一次", async () => {
+  it.each([false, true])("恢复提示只重试登记，移除过的图库不报成功（已移除 %s）", async (removed) => {
     const fake = fakeBackend.typed({
       plan_restore_names: planNames(),
       open_package: notAFile,
@@ -66,7 +66,7 @@ describe("选中的路径里有图库备份", () => {
           ],
         },
       },
-      retry_restore_registration: null,
+      retry_restore_registration: () => (removed ? Promise.reject({ code: "unknownLibrary" }) : null),
     });
     render(<ToastProvider>{bar()}</ToastProvider>);
     act(() => {
@@ -80,8 +80,11 @@ describe("选中的路径里有图库备份", () => {
     expect(screen.queryByText(/已恢复为新图库/)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "加入列表" }));
-    expect(await screen.findByText("已加入图库列表")).toBeTruthy();
-    expect(fake.calls("retry_restore_registration").map((c) => c.args)).toEqual([{ restoreId: "r1" }]);
+    expect(await screen.findByText(removed ? "仍未加入列表" : "已加入图库列表")).toBeTruthy();
+    if (removed) expect(screen.queryByText("已加入图库列表")).toBeNull();
+    expect(fake.calls("retry_restore_registration").map((c) => c.args)).toEqual([
+      { restoreId: "r1", libraryIds: ["new"] },
+    ]);
     expect(fake.calls("restore_backup_source")).toHaveLength(1);
   });
 

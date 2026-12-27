@@ -227,8 +227,8 @@ export async function cancelRestore(): Promise<void> {
 }
 
 /** 把恢复好、还没登记的图库重新登记，返回仍没登记上的；不读备份，不会重新解包。 */
-export function retryRestoreRegistration(restoreId: string): Promise<UnregisteredRestore | null> {
-  return commands.backup.retryRestoreRegistration({ restoreId });
+export function retryRestoreRegistration(restoreId: string, libraryIds: string[]): Promise<UnregisteredRestore | null> {
+  return commands.backup.retryRestoreRegistration({ restoreId, libraryIds });
 }
 
 /** 把一个恢复好、还没登记的图库从列表移除；恢复出的文件夹不删。 */
