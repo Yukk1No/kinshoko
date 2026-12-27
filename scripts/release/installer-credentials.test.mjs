@@ -61,3 +61,41 @@ describe("pixiv credential cleanup in the Windows installer", () => {
     expect(checkInstaller).toContain("maintenance-harness.nsi");
   });
 });
+
+describe("Windows installer prerequisites", () => {
+  const template = readFileSync("src-tauri/installer-template.nsi", "utf8");
+
+  it("requires the Vite Chromium baseline even during /UPDATE", () => {
+    const major = readFileSync("vite.config.ts", "utf8").match(/target: "chrome(\d+)"/)[1];
+    expect(config.bundle.windows.minimumWebview2Version).toBe(major + ".0.0.0");
+    expect(config.bundle.windows.webviewInstallMode.silent).toBe(true);
+    const section = template.match(/Section WebView2([\s\S]*?)SectionEnd/)[1];
+    expect(section.trim()).toBe("!insertmacro KINSHOKO_ENSURE_WEBVIEW2");
+  });
+
+  it("rejects missing, outdated and failed WebView2 repairs without unattended prompts", () => {
+    const gate = hooks.match(/!macro KINSHOKO_ENSURE_WEBVIEW2([\s\S]*?)!macroend/)?.[1];
+    expect(gate).toMatch(
+      /Call ReadWebView2Version[\s\S]*?Call InstallWebView2[\s\S]*?Call UpdateWebView2[\s\S]*?Call ReadWebView2Version/,
+    );
+    expect(gate).toMatch(/\$PassiveMode <> 1\s+\$\{AndIfNot\} \$\{Silent\}\s+MessageBox/);
+    expect(gate).toMatch(/SetErrorLevel 2\s+Quit/);
+    expect(gate).not.toContain("IGNORE");
+    const update = template.match(/Function UpdateWebView2([\s\S]*?)FunctionEnd/)[1];
+    expect(update).toMatch(/\$R1 == ""\s+StrCpy \$1 1\s+Return/);
+    expect(update).toMatch(/ExecWait .*\/silent/);
+    expect(checkInstaller).toContain("Test-WebView2 -Work");
+  });
+
+  it("leaves DirectML intact on process-check abort and reports failed deletion", () => {
+    const uninstall = template.match(/Section Uninstall([\s\S]*?)SectionEnd/)[1];
+    const check = uninstall.indexOf("!insertmacro CheckIfAppIsRunning");
+    expect(check).toBeGreaterThanOrEqual(0);
+    expect(uninstall.indexOf("!insertmacro NSIS_HOOK_PREUNINSTALL")).toBeGreaterThan(check);
+    expect(uninstall.slice(0, check)).not.toContain("DirectML.dll");
+    const cleanup = hooks.match(/!macro NSIS_HOOK_PREUNINSTALL([\s\S]*?)!macroend/)[1];
+    expect(cleanup).toMatch(
+      /Delete .*DirectML\.dll[\s\S]*?IfErrors[\s\S]*?DetailPrint .*DirectML\.dll[\s\S]*?SetErrorLevel 2\s+Quit/,
+    );
+  });
+});
