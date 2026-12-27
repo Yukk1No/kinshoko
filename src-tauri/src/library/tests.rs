@@ -451,11 +451,16 @@ fn a_restored_library_left_unregistered_is_registered_at_the_next_start() {
     assert_eq!(pending_restores(&groups).unwrap().len(), 1);
 
     std::fs::remove_dir(&blocker).unwrap();
+    let damaged = dir
+        .path()
+        .join("groups/restore-transactions/truncated.json");
+    std::fs::write(&damaged, "{").unwrap();
     let (_, failed) = crate::backup::register_pending(app.handle(), &groups).unwrap();
     assert!(failed.is_empty());
     let registered = registered(app.handle()).unwrap();
     assert_eq!(registered.len(), 1);
     assert_eq!(registered[0].id, batch.libraries[0].library.id);
+    assert_eq!(std::fs::read_to_string(damaged).unwrap(), "{");
     assert!(pending_restores(&groups).unwrap().is_empty());
 }
 
@@ -845,7 +850,12 @@ fn unregister_cancels_even_a_restored_library_already_inspected_for_registration
     assert!(failures.is_empty());
 
     // 网络盘核对已经完成，提交前画师自行登记。日志拒写时先保留登记，允许重试。
-    block_on(register_library(handle.clone(), info.root.clone())).unwrap();
+    let manual_register = |app: &AppHandle<MockRuntime>| {
+        workspace_session(app)
+            .with_libraries(|libraries| libraries.register(&info.root))
+            .unwrap();
+    };
+    manual_register(handle);
     let blocker = path.with_extension("json.tmp");
     fs::create_dir(&blocker).unwrap();
     crate::backup::register_pending(handle, &groups).unwrap();
@@ -867,6 +877,6 @@ fn unregister_cancels_even_a_restored_library_already_inspected_for_registration
     let handle = restarted.handle();
     crate::backup::register_pending(handle, &groups).unwrap();
     assert!(registered(handle).unwrap().is_empty());
-    block_on(register_library(handle.clone(), info.root)).unwrap();
+    manual_register(handle);
     assert_eq!(registered(handle).unwrap()[0].id, info.id);
 }
