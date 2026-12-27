@@ -182,14 +182,13 @@ pub fn run() {
         } => {
             if label == shell::MAIN_WINDOW {
                 shell::observe_main_window(app, false);
-            }
-            if label == shell::MAIN_WINDOW && matches!(event, tauri::WindowEvent::Resized(_)) {
-                if app
-                    .get_webview_window(shell::MAIN_WINDOW)
-                    .is_some_and(|window| {
-                        window.is_visible().unwrap_or(false)
-                            && !window.is_minimized().unwrap_or(false)
-                    })
+                if matches!(event, tauri::WindowEvent::Resized(_))
+                    && app
+                        .get_webview_window(shell::MAIN_WINDOW)
+                        .is_some_and(|window| {
+                            window.is_visible().unwrap_or(false)
+                                && !window.is_minimized().unwrap_or(false)
+                        })
                 {
                     publish(app, AppNotice::MainWindowActivated);
                 }
