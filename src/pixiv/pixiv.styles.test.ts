@@ -4,18 +4,26 @@ import { cssRule } from "../ui/cssRule";
 import pixiv from "./pixiv.css?raw";
 import css from "./pixiv-account.css?raw";
 
-it("搜索画师卡悬停和按下都保留实心纸面", () => {
-  const sheet = flatCss(pixiv);
-  const artist = cssRule(sheet, ".pw-artist");
-  const hover = cssRule(sheet, ".pw-artist:hover");
-  expect(artist.background).toBe("var(--canvas-card)");
-  expect(artist["box-shadow"]).toBe("var(--canvas-card-lift)");
-  expect(artist.transition).toContain("box-shadow var(--t-fast)");
-  expect(hover.background).toBe("var(--canvas-card-hover)");
-  expect(hover["box-shadow"]).toBe("var(--canvas-card-lift-hover)");
-  expect(Object.values(hover)).not.toContain("var(--hover)");
-  expect(cssRule(sheet, ".pw-artist:active").background).toBe("var(--paper-1)");
-  expect(cssRule(sheet, ".pw-mini-avatar")["font-weight"]).toBe("600");
+import directory from "./artist-directory.css?raw";
+import artist from "./pixiv-artist.css?raw";
+
+it("仅目录未订阅预览变淡，搜索和已订阅用原色，订阅和收进靠左", () => {
+  const sheet = flatCss(directory);
+  expect(cssRule(sheet, ".pw-dir-card[data-muted] .pw-dir-thumbs")).toMatchObject({
+    filter: "saturate(0.35)",
+    opacity: "0.62",
+  });
+  expect(sheet).not.toContain(".is-quiet .pw-dir-thumbs");
+  expect(sheet).not.toMatch(/\.pw-dir-subscribe\s*\{[^}]*margin-left: auto/);
+  expect(cssRule(sheet, ".pw-dir-foot")["justify-content"]).toBe("space-between");
+  expect(cssRule(flatCss(pixiv), ".pw-mini-avatar")["font-weight"]).toBe("600");
+});
+
+it("名牌头像按卡片、列表、卷首分档，卷首有细边线", () => {
+  const sheet = flatCss(artist);
+  expect(cssRule(sheet, ".pw-avatar").width).toBe("36px");
+  expect(cssRule(sheet, '.pw-identity[data-size="list"] .pw-avatar').width).toBe("30px");
+  expect(cssRule(sheet, ".pw-artist-hero-avatar")).toMatchObject({ width: "54px", border: "1px solid var(--line)" });
 });
 
 describe("账号面板里的下拉", () => {

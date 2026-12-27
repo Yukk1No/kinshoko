@@ -9,7 +9,7 @@ import { Menu, MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator } from "../u
 import { Segmented } from "../ui/Segmented";
 import { Tip } from "../ui/Tip";
 import type { ArtistHead } from "./ArtistsView";
-import { ArtistAvatar } from "./ArtistAvatar";
+import { ArtistIdentity, artistActivity } from "./ArtistIdentity";
 import { FollowButton } from "./FollowButton";
 import { LibraryPicker, useLibraryHandoff, useCurrentLibrary } from "./compass/libraries";
 import { LibraryChip, useLibraryChange } from "./LibraryMenu";
@@ -79,23 +79,26 @@ export function ArtistHeroCard({
       data-fit={fit}
       aria-label={t("browse.artistHero", { name })}
     >
-      <div className="pw-artist-hero-main">
-        {fit !== "narrow" && fit !== "tiny" && (
-          <ArtistAvatar name={name} avatar={avatar} className="pw-artist-hero-avatar" />
-        )}
-        <div className="pw-artist-hero-meta">
+      <ArtistIdentity
+        artist={{ ...shownArtist, avatar }}
+        size="hero"
+        hideAvatar={fit === "narrow" || fit === "tiny"}
+        activity={artistActivity(directoryControl, artist.userId)}
+        now={Date.now()}
+        title={
           <h2 className="k-title k-name pw-artist-hero-name" tabIndex={-1}>
             {name}
           </h2>
-          {fit === "wide" && bio && (
-            <Tip label={bio} side="bottom" align="start">
-              <p className="k-description is-body pw-artist-hero-bio" tabIndex={0}>
-                {bio}
-              </p>
-            </Tip>
-          )}
-        </div>
-      </div>
+        }
+      >
+        {fit === "wide" && bio && (
+          <Tip label={bio} side="bottom" align="start">
+            <p className="k-description is-body pw-artist-hero-bio" tabIndex={0}>
+              {bio}
+            </p>
+          </Tip>
+        )}
+      </ArtistIdentity>
       <div className="pw-artist-hero-actions">
         <Segmented<ArtistWorkKind>
           label={t("browse.artistKind")}

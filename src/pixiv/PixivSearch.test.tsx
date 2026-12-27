@@ -109,8 +109,20 @@ beforeEach(() => {
     subscription_search_artists: (args) =>
       ({
         artists: [
-          { userId: "31", name: `${args.word}一号`, avatar: null, followed: false, works: [] },
-          { userId: "32", name: `${args.word}二号`, avatar: null, followed: true, works: [] },
+          {
+            userId: "31",
+            name: `${args.word}一号`,
+            avatar: null,
+            followed: false,
+            works: [{ ...work("90"), explicit: true }, work("91"), work("92"), work("93"), work("94")],
+          },
+          {
+            userId: "32",
+            name: `${args.word}二号`,
+            avatar: "https://i.pximg.net/avatar.jpg",
+            followed: true,
+            works: [],
+          },
         ],
         next: null,
       }) satisfies ArtistsPage,
@@ -168,18 +180,33 @@ describe("订阅页的搜索", () => {
   });
 
   it("找画师：列出 pixiv 上的画师，可以关注；点一位看作品", async () => {
-    renderHome();
+    renderHome(true);
     openSearch();
     fireEvent.click(within(screen.getByRole("group", { name: "找什么" })).getByRole("button", { name: "画师" }));
     fireEvent.change(searchBox(), { target: { value: "林" } });
     fireEvent.keyDown(searchBox(), { key: "Enter" });
     const list = await screen.findByRole("list", { name: "画师" });
     const rows = within(list).getAllByRole("listitem");
+    const card = rows[0].querySelector(".pw-dir-card")!;
+    expect(card.hasAttribute("data-muted")).toBe(false);
+    expect(card.querySelector(".pw-identity[data-size=card] .pw-avatar")?.textContent).toBe("林");
+    expect(Array.from(card.querySelectorAll("img"), (img) => img.src.split("/").at(-1))).toEqual([
+      "91_p0.jpg",
+      "92_p0.jpg",
+      "93_p0.jpg",
+    ]);
+    const avatar = rows[1].querySelector(".pw-avatar")!;
+    const image = avatar.querySelector("img")!;
+    expect(image.src).toContain("avatar.jpg");
+    fireEvent.error(image);
+    expect(avatar.textContent).toBe("林");
+    expect(rows[1].querySelector(".pw-dir-thumbs.is-empty")).toBeTruthy();
+    expect(list.textContent).not.toMatch(/pixiv ID|31|32/);
     expect(within(rows[1]).getByRole("button", { name: "已关注" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(within(rows[0]).getByRole("button", { name: "关注" }));
     expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "31", on: true, private: false });
     expect(within(rows[0]).getByRole("button", { name: "已关注" })).toBeTruthy();
-    fireEvent.click(within(rows[0]).getByRole("button", { name: /林一号/ }));
+    fireEvent.click(within(rows[0]).getByRole("button", { name: "林一号" }));
     expect(screen.getByRole("heading", { name: "林一号" })).toBeTruthy();
     expect(place("画师").getAttribute("aria-current")).toBe("page");
     await screen.findByRole("option", { name: "作品画31，x" });
@@ -389,7 +416,7 @@ describe("搜索的边角", () => {
     fireEvent.click(within(screen.getByRole("group", { name: "找什么" })).getByRole("button", { name: "画师" }));
     fireEvent.change(searchBox(), { target: { value: "x" } });
     fireEvent.keyDown(searchBox(), { key: "Enter" });
-    await screen.findByRole("button", { name: /二页/ });
+    await screen.findByRole("button", { name: "二页" });
     expect(fake.calls("subscription_search_artists")).toHaveLength(2);
   });
 });

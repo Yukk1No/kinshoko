@@ -4,7 +4,10 @@ import { useTranslation } from "react-i18next";
 import type { PixivArtist } from "../bindings/PixivArtist";
 import { subscriptionSearchArtists } from "../ipc/pixivBrowse";
 import { TARGET } from "../wall/wallShared";
-import { FollowButton } from "./PixivWall";
+import { FollowButton } from "./FollowButton";
+import { ArtistCard } from "./ArtistCard";
+import { artistActivity } from "./ArtistIdentity";
+import type { ArtistDirectoryControl } from "./useArtistDirectoryControl";
 import type { ArtistHead } from "./ArtistsView";
 import { useViewReady } from "./HeldViews";
 import { PixivStatus } from "./Status";
@@ -15,10 +18,14 @@ const NEAR_END = 600;
 
 /** 按名字找到的画师（pixiv 的画师搜索），往下滚读下一页。点一位看作品；一位也没有时放 `empty`（`PixivEmpty`）。 */
 export function ArtistResults({
+  safe,
+  directoryControl,
   word,
   onArtist,
   empty,
 }: {
+  safe: boolean;
+  directoryControl: ArtistDirectoryControl;
   word: string;
   onArtist: (artist: ArtistHead) => void;
   empty: ReactNode;
@@ -76,6 +83,7 @@ export function ArtistResults({
 
   useViewReady(!loading || artists.length > 0);
 
+  const now = Date.now();
   const learn = feedback?.learn;
   useEffect(() => learn?.(artists.map((a) => [a.userId, a.followed])), [artists, learn]);
 
@@ -97,23 +105,30 @@ export function ArtistResults({
           >
             {artists.map((a) => {
               const following = feedback?.followed(a.userId) ?? a.followed;
+              const previews = a.works.flatMap((work) => {
+                const page = work.pages[0];
+                if (!page || (safe && work.explicit)) return [];
+                return [{ workId: work.id, page: page.sourcePage, url: page.preview }];
+              });
               return (
-                <li key={a.userId} className="pw-artist-row">
-                  <button
-                    type="button"
-                    className="pw-artist"
-                    onClick={() => onArtist({ userId: a.userId, name: a.name, avatar: a.avatar })}
+                <li key={a.userId}>
+                  <ArtistCard
+                    artist={a}
+                    activity={artistActivity(directoryControl, a.userId)}
+                    now={now}
+                    mode="grid"
+                    previews={previews}
+                    onOpen={() => onArtist({ userId: a.userId, name: a.name, avatar: a.avatar })}
                   >
-                    <span className="pw-artist-name">{a.name}</span>
-                    <span className="k-description">{t("browse.artistId", { id: a.userId })}</span>
-                  </button>
-                  {feedback && (
-                    <FollowButton
-                      followed={following}
-                      busy={feedback.followPending(a.userId)}
-                      onToggle={() => void feedback.setFollow({ userId: a.userId, name: a.name }, !following)}
-                    />
-                  )}
+                    {feedback && (
+                      <FollowButton
+                        quiet
+                        followed={following}
+                        busy={feedback.followPending(a.userId)}
+                        onToggle={() => void feedback.setFollow({ userId: a.userId, name: a.name }, !following)}
+                      />
+                    )}
+                  </ArtistCard>
                 </li>
               );
             })}
