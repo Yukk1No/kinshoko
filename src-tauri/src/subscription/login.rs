@@ -1,8 +1,8 @@
 //! pixiv 登录窗口（#368）：打开、画师自己关掉或取消、换到会话后关掉，以及退出登录。
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 
 use crate::blocking::command;
 use crate::command_error::CommandError;
@@ -53,45 +53,63 @@ fn login_profile(dir: &Path) -> PathBuf {
     dir.join("pixiv-webview")
 }
 
+pub(super) fn prepare_login_profile(dir: &Path) -> std::io::Result<()> {
+    let marker = profile_marker(dir);
+    match std::fs::symlink_metadata(&marker) {
+        Ok(_) => remove_login_profile(dir)?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    Ok(())
+}
+
+fn profile_marker(dir: &Path) -> PathBuf {
+    dir.join("pixiv-webview.remove")
+}
+
+// The app has one Pixiv WebView profile. Never hold the pending-login lock
+// across window creation or destruction: window callbacks also take it.
+static PROFILE_ACCESS: Mutex<()> = Mutex::new(());
+
 /// 关注记录没删完的记号：退出登录或换号时删别的账号的关注（含非公开关注）没删成，
 /// 下次启动、登录或退出登录时再删。
 pub(super) fn follow_marker(dir: &Path) -> PathBuf {
     dir.join("pixiv-follow.forget")
 }
 
-/// 删登录窗口的数据目录；还被占用（窗口刚关）时留个记号，下次启动再删。
-/// 返回删除是否成功；调用方不能因为别处的清理失败而跳过这一步。
-pub(super) fn remove_login_profile(dir: &Path) -> std::io::Result<()> {
-    let profile = login_profile(dir);
-    let marker = dir.join("pixiv-webview.remove");
-    let removed = match std::fs::remove_dir_all(&profile) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+// Write the retry intent before invalidating the session, so even an
+// interrupted logout cannot leave an unmarked profile behind.
+fn mark_profile_for_removal(dir: &Path) -> std::io::Result<()> {
+    match std::fs::File::create_new(profile_marker(dir)) {
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
         Err(e) => Err(e),
-    };
-    match removed {
-        Ok(()) => match std::fs::remove_file(&marker) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e),
-        },
-        Err(e) => {
-            if let Err(marker_error) = std::fs::write(&marker, b"") {
-                return Err(std::io::Error::other(format!(
-                    "{e}; cleanup retry marker could not be written: {marker_error}"
-                )));
-            }
-            Err(e)
-        }
     }
 }
+
+fn remove_login_profile(dir: &Path) -> std::io::Result<()> {
+    let profile = login_profile(dir);
+    match std::fs::symlink_metadata(&profile) {
+        Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&profile)?,
+        Ok(_) => return Err(std::io::ErrorKind::NotADirectory.into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    std::fs::remove_file(profile_marker(dir))
+}
+
 /// 打开 pixiv 登录窗口。`title` 是界面按语言给的窗口标题。
 #[tauri::command]
 pub async fn subscription_login<R: Runtime>(
     app: AppHandle<R>,
     title: String,
 ) -> Result<(), CommandError> {
+    command(move || open_login(app, title)).await
+}
+
+fn open_login<R: Runtime>(app: AppHandle<R>, title: String) -> Result<(), CommandError> {
     let state = require(&app)?;
+    let _access = lock(&PROFILE_ACCESS);
     let (pending, url) = {
         let mut login = state.login.lock().map_err(CommandError::system)?;
         if !state.account.enabled() {
@@ -105,6 +123,9 @@ pub async fn subscription_login<R: Runtime>(
             }
             return Ok(());
         }
+        prepare_login_profile(&state.dir).map_err(|error| {
+            CommandError::system(format!("pixiv login profile cleanup failed: {error}"))
+        })?;
         let request = LoginRequest::new();
         let url = request.url().parse().map_err(CommandError::system)?;
         let pending = Arc::new(PendingLogin {
@@ -154,11 +175,8 @@ pub async fn subscription_login<R: Runtime>(
         let _ = window.destroy();
         return Ok(());
     }
-    command(move || {
-        publish(&app);
-        Ok(())
-    })
-    .await
+    publish(&app);
+    Ok(())
 }
 
 /// 订阅页的“取消”：关掉登录窗口，这次登录作废。
@@ -257,10 +275,12 @@ pub(super) async fn logout<R: Runtime>(
     let app = app.clone();
     command(move || {
         let state = require(&app)?;
+        let _access = lock(&PROFILE_ACCESS);
         let marker = follow_marker(&state.dir);
         // 先把“全删”合并进记号并落盘，再让退出生效。记号写不下时退出作废：
         // 不能留下上一回换号的 `keep:<账号>`，让重登同号时误保上一代非公开关注。
         state.directory.prepare_forgetting(None, &marker)?;
+        mark_profile_for_removal(&state.dir).map_err(CommandError::system)?;
         let (pending, cache_prepare, account_cleanup) = {
             // 作废还在换会话的登录，免得它晚到的结果把登录写回来。
             let mut login = lock(&state.login);
@@ -294,4 +314,49 @@ pub(super) async fn logout<R: Runtime>(
 #[tauri::command]
 pub async fn subscription_logout(app: AppHandle) -> Result<SubscriptionStatus, CommandError> {
     logout(&app).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preparing_a_login_retries_cookie_cleanup_before_reusing_the_profile() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("pixiv-webview");
+        let marker = dir.path().join("pixiv-webview.remove");
+        std::fs::create_dir(&profile).unwrap();
+        std::fs::write(profile.join("Cookies"), "old").unwrap();
+        std::fs::write(&marker, "").unwrap();
+        prepare_login_profile(dir.path()).unwrap();
+        assert!(!profile.exists());
+        assert!(!marker.exists());
+    }
+
+    #[test]
+    fn cleanup_failure_blocks_login_until_the_old_profile_can_be_removed() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("pixiv-webview");
+        std::fs::write(&profile, "not a directory").unwrap();
+        mark_profile_for_removal(dir.path()).unwrap();
+        assert!(remove_login_profile(dir.path()).is_err());
+        assert!(prepare_login_profile(dir.path()).is_err());
+        assert!(profile_marker(dir.path()).exists());
+        std::fs::remove_file(&profile).unwrap();
+        prepare_login_profile(dir.path()).unwrap();
+        assert!(!profile_marker(dir.path()).exists());
+    }
+
+    #[test]
+    fn unmarked_profile_is_preserved_and_a_stuck_marker_blocks_login() {
+        let dir = tempfile::tempdir().unwrap();
+        let profile = dir.path().join("pixiv-webview");
+        std::fs::create_dir(&profile).unwrap();
+        std::fs::write(profile.join("Cookies"), "current").unwrap();
+        prepare_login_profile(dir.path()).unwrap();
+        assert!(profile.join("Cookies").exists());
+        std::fs::create_dir(profile_marker(dir.path())).unwrap();
+        assert!(prepare_login_profile(dir.path()).is_err());
+        assert!(!profile.exists());
+    }
 }

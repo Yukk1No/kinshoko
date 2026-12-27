@@ -40,6 +40,16 @@ pub enum CollectSelection {
     Pages { pages: Vec<u32>, again: bool },
 }
 
+impl CollectSelection {
+    /// A single page can be verified independently of a truncated page list.
+    pub(super) fn single_page(&self) -> Option<u32> {
+        match self {
+            Self::Pages { pages, .. } if pages.len() == 1 => Some(pages[0]),
+            _ => None,
+        }
+    }
+}
+
 /// 把 `work` 的 `pages`（为空时全部页）收进 `library_id`。`again` 为真时已收的页也重新下载导入
 /// （资料库里有字节相同的图时只合并来源，不会多出一份）。`download` 取一页原图。
 ///
@@ -59,6 +69,27 @@ pub fn collect_by_hand(
     if work.id.is_empty() || !(1..=MAX_PAGES).contains(&work.page_count) {
         return Err(SourceError::Unsupported);
     }
+    let detail;
+    let work = if let Some(page) = selection.single_page()
+        && work.kind != WorkKind::Animation
+        && !work.verified_original(page)
+    {
+        if cancel.load(Ordering::SeqCst) {
+            return Err(SourceError::Cancelled);
+        }
+        let read = store.work_detail.get().ok_or(SourceError::Unreadable)?;
+        detail = read(&work.id)?
+            .filter(|fresh| {
+                fresh.id == work.id
+                    && fresh.kind == work.kind
+                    && (1..=MAX_PAGES).contains(&fresh.page_count)
+                    && fresh.verified_original(page)
+            })
+            .ok_or(SourceError::Unreadable)?;
+        &detail
+    } else {
+        work
+    };
     let _claim = store.claim(source, &work.id);
     let key = WorkKey {
         library_id,
@@ -77,7 +108,7 @@ pub fn collect_by_hand(
         report.skipped = true;
         return Ok(report);
     }
-    if !work.pages_complete {
+    if !work.pages_complete && selection.single_page().is_none() {
         return Err(SourceError::Unreadable);
     }
     let (wanted, again): (BTreeSet<_>, _) = match selection {
@@ -240,6 +271,69 @@ mod tests {
             &|| 5,
             &AtomicBool::new(false),
         )
+    }
+
+    #[test]
+    fn one_verified_original_is_collectable_without_the_other_pages() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let shelf = Shelf::default();
+        let mut w = work("7", WorkKind::Manga, 4);
+        w.pages_complete = false;
+        w.pages.truncate(3);
+        w.pages[1].clear();
+        assert_eq!(
+            run(&store, &shelf, &w, None, false),
+            Err(SourceError::Unreadable)
+        );
+        assert_eq!(
+            run(&store, &shelf, &w, Some(&[2]), false)
+                .unwrap()
+                .collected,
+            1
+        );
+        assert_eq!(collected(&store, "7", 4), [2]);
+        w.pages[1] = w.pages[2].clone();
+        assert_eq!(
+            run(&store, &shelf, &w, Some(&[1]), false),
+            Err(SourceError::Unreadable)
+        );
+    }
+
+    #[test]
+    fn only_an_unverified_selected_page_reads_details_and_rechecks_the_mapping() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let shelf = Shelf::default();
+        let mut w = work("7", WorkKind::Manga, 4);
+        w.pages_complete = false;
+        w.pages[1].clear();
+        w.pages[2] = w.pages[0].clone();
+        store.set_work_detail_reader(|id| {
+            assert_eq!(id, "7");
+            let mut detail = work(id, WorkKind::Manga, 4);
+            detail.pages_complete = false;
+            detail.pages[2] = detail.pages[0].clone();
+            detail.pages[3].clear();
+            Ok(Some(detail))
+        });
+        assert_eq!(
+            run(&store, &shelf, &w, Some(&[3]), false)
+                .unwrap()
+                .collected,
+            1
+        );
+        assert_eq!(
+            run(&store, &shelf, &w, Some(&[1]), false)
+                .unwrap()
+                .collected,
+            1
+        );
+        assert_eq!(
+            run(&store, &shelf, &w, Some(&[2]), false),
+            Err(SourceError::Unreadable)
+        );
+        assert_eq!(collected(&store, "7", 4), [1, 3]);
     }
 
     #[test]
