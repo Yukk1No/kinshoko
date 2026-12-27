@@ -453,7 +453,7 @@ describe("查看器设备像素", () => {
     expect(screen.getByLabelText("缩放比例").textContent).toBe("100%");
   });
 
-  it("读取失败有重试入口，拖动可以观察原图边缘；不是模态，没有关闭窗口的按钮", () => {
+  it("读取失败有重试入口，拖动可以观察原图边缘；不是模态，顶行承接窗口按钮", () => {
     const close = vi.fn();
     render(
       <Viewer
@@ -482,7 +482,7 @@ describe("查看器设备像素", () => {
     // 只盖住图片墙所在的区域（#179）：不是模态对话框，窗口按钮仍在顶栏或详情侧栏上。
     const viewer = screen.getByRole("region", { name: "原图查看器" });
     expect(viewer.getAttribute("aria-modal")).toBeNull();
-    expect(screen.queryByRole("button", { name: "关闭" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "关闭" })).not.toBeNull();
     const first = screen.getByRole("button", { name: "返回图片墙" });
     first.focus();
     fireEvent.keyDown(first, { key: "Escape" });

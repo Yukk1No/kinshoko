@@ -59,6 +59,7 @@ const settings: Translation<typeof zh> = {
     search: "Search images",
     viewerGroup: "Viewer",
     viewer: {
+      focus: "Focus mode",
       zoom: "Zoom",
       pan: "Pan",
       crop: "Select a crop",

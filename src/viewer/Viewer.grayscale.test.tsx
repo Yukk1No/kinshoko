@@ -160,3 +160,61 @@ describe("查看器黑白预览", () => {
     expect(keymapRegistry.match(new KeyboardEvent("keydown", { key: "g" }), "viewer")?.action).toBe("viewer.grayscale");
   });
 });
+
+it("顶行与舞台分开，观察按钮、停手和只看画共用状态", () => {
+  vi.useFakeTimers();
+  try {
+    const close = vi.fn();
+    render(<Viewer libraryId="L1" card={card} onClose={close} />);
+    const bar = view().querySelector("header")!;
+    const stage = picture().parentElement!;
+    const toggle = within(bar).getByRole("button", { name: /^黑白预览/ });
+    fireEvent.click(toggle);
+    expect(gray()).toContain(true);
+    fireEvent.pointerMove(stage, { clientY: 250 });
+    act(() => vi.advanceTimersByTime(2000));
+    expect(view().hasAttribute("data-idle")).toBe(true);
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    fireEvent.keyDown(view(), { key: "f" });
+    expect(view().hasAttribute("data-focus")).toBe(true);
+    expect(bar.hasAttribute("inert")).toBe(true);
+    fireEvent.pointerMove(stage, { clientY: 3 });
+    expect(bar.hasAttribute("inert")).toBe(false);
+    fireEvent.keyDown(view(), { key: "F1" });
+    expect(bar.hasAttribute("inert")).toBe(true);
+    for (const focus of [true, false]) {
+      fireEvent.keyDown(view(), { key: "Escape" });
+      expect(view().hasAttribute("data-focus")).toBe(focus);
+      expect(close).not.toHaveBeenCalled();
+    }
+    fireEvent.keyDown(view(), { key: "Escape" });
+    expect(close).toHaveBeenCalledOnce();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("焦点在顶行时不淡出，按钮进出只看画不改变当前观察状态", () => {
+  vi.useFakeTimers();
+  try {
+    render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
+    const stage = picture().parentElement!;
+    const button = screen.getByRole("button", { name: "只看画" });
+    press();
+    act(() => button.focus());
+    fireEvent.pointerMove(stage, { clientY: 220 });
+    act(() => vi.advanceTimersByTime(2500));
+    expect(view().hasAttribute("data-idle")).toBe(false);
+    fireEvent.pointerDown(stage, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(stage, { pointerId: 1 });
+    expect(document.activeElement).toBe(view());
+    fireEvent.click(button);
+    expect(view().hasAttribute("data-focus")).toBe(true);
+    fireEvent.pointerMove(stage, { clientY: 2 });
+    fireEvent.click(screen.getByRole("button", { name: "退出只看画" }));
+    expect(view().hasAttribute("data-focus")).toBe(false);
+    expect(gray()).toContain(true);
+  } finally {
+    vi.useRealTimers();
+  }
+});

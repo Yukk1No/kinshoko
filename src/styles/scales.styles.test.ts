@@ -210,3 +210,25 @@ describe("档位令牌", () => {
     ]);
   });
 });
+
+it("查看器只占一行，工具与窗口按钮同高，只有观察标记在停手时保留", () => {
+  const css = sheets["../viewer/viewer.css"];
+  const declarations = allDecls({ "viewer.css": css });
+  const height = (scope: string) => declarations.find((d) => d.scope === scope && d.prop === "height")?.value;
+  expect(height(".viewer-bar")).toBe("var(--page-topbar-h)");
+  for (const selector of [".viewer-bar .viewer-back", ".viewer-tools .k-dock-item", ".viewer-bar .k-icon-btn"])
+    expect(height(selector)).toBe("var(--h)");
+  expect(css).not.toMatch(/\.viewer-dock|data-nav-wrap/);
+  expect(css).toContain(".viewer[data-darkroom] .viewer-bar");
+  expect(css).toContain(".k-popup[data-darkroom]");
+  expect(css).toContain('.viewer[data-idle] .viewer-tools :is([data-dock-id="flip"], [data-dock-id="grayscale"])');
+});
+
+it("只看画覆盖图片、订阅和没有图库的截图主区", () => {
+  const rules = allDecls({ "viewer.css": sheets["../viewer/viewer.css"] });
+  const fullscreen = rules.filter(
+    (d) => d.prop === "position" && d.value === "fixed" && d.scope.includes("[data-focus]"),
+  );
+  for (const host of [".main-shadow", ".pw-main", ".app-main-centered"])
+    expect(fullscreen.some((d) => d.scope.includes(host))).toBe(true);
+});

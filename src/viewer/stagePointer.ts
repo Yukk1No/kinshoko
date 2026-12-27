@@ -46,9 +46,9 @@ export function stagePointerHandlers({
       if (e.button !== 0 || drag.current || select.current || !isStageGesture(e)) return;
       e.preventDefault();
       e.currentTarget.setPointerCapture(e.pointerId);
+      // 平移和框选都把按键交还给查看器，不能再次触发刚点过的工具按钮。
+      e.currentTarget.closest<HTMLElement>(".viewer")?.focus({ preventScroll: true });
       if (selectable && (e.shiftKey || selecting)) {
-        // 拖动后 Enter 交给查看器，不能再次触发刚点过的工具按钮。
-        e.currentTarget.closest<HTMLElement>(".viewer")?.focus({ preventScroll: true });
         setCrop(null);
         select.current = { id: e.pointerId, start: stagePoint(e) };
         setDragging(true);

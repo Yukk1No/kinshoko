@@ -126,6 +126,7 @@ function Level({
     <BaseMenu.Popup
       {...props}
       ref={ref}
+      data-darkroom={useContext(DarkroomMenu) || undefined}
       data-k-level={depth}
       data-k-input={input}
       className={`k-popup ${className}`}
@@ -600,3 +601,6 @@ function MenuDebugOverlay({ ctrl }: { ctrl: CascadeController }) {
 
 /** Base UI 的 Menu，只把 Root 换成带离开即关的 MenuRoot；其余部件原样。 */
 export const Menu: Omit<typeof BaseMenu, "Root"> & { Root: typeof MenuRoot } = { ...BaseMenu, Root: MenuRoot };
+
+// Portals retain the viewer’s local colour scheme, including nested submenus.
+export const DarkroomMenu = createContext(false);

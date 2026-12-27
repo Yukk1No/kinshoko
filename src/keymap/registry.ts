@@ -231,6 +231,14 @@ export const KEYMAP_ENTRIES = [
   },
   {
     scope: "viewer",
+    action: "viewer.focus",
+    labelKey: "settings:keys.viewer.focus",
+    bindings: [key("f", { shift: false })],
+    ignoreRepeat: true,
+    settings: { group: "viewer" },
+  },
+  {
+    scope: "viewer",
     action: "viewer.grayscale",
     labelKey: "viewer:tools.grayscale",
     bindings: [key("g")],

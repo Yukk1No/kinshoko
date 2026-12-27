@@ -39,7 +39,7 @@ type Props = {
 
 /**
  * 图片页的查看器：共用查看器外壳（`ViewerShell`）的资料库 Adapter（#735）。它盖在图片墙所在的区域（#179），
- * 原位置与已加载的卡片保留；左侧栏、顶栏与旁边的详情侧栏照常可用。图片的信息与标签都在详情侧栏里，查看器不另放
+ * 原位置与已加载的卡片保留；左侧栏与旁边的详情侧栏照常可用。图片的信息与标签都在详情侧栏里，查看器不另放
  * 信息浮层；缩放比例在工具栏上。图走 ADR-0005 的两条显示管线（`useViewerSource`）。
  *
  * 钉到桌面（#65）：“钉住整图”，或 Shift+拖动（或先按“框选局部”）框出一块，按 Enter 或“钉住局部”。
@@ -209,10 +209,11 @@ export function Viewer({
     source.exactShown && !hideImage && !flipped && !grayscale && !selecting && !dragging && !crop
       ? visibleRegion(viewport, shown, natural)
       : null;
-  const viewerTools = viewerDockItems(background, inspectorOpen, flipped, visible);
+  const viewerTools = viewerDockItems(background, inspectorOpen, flipped, visible, grayscale);
   const tool = (id: string, member?: string) => {
     if (runViewerTool(id, member, { reset, toggleFlip, setBackground, onToggleInspector })) return;
-    if (id === "crop") toggleSelecting();
+    if (id === "grayscale") toggleGrayscale();
+    else if (id === "crop") toggleSelecting();
     else if (id === "pin") pin(null);
     else if (id === "pinVisible" && visible) pin(visible);
   };
@@ -228,6 +229,8 @@ export function Viewer({
   return (
     <ViewerShell
       stage={viewerStage}
+      cropping={selecting || dragging || !!crop}
+      inspectorOpen={inspectorOpen}
       loaded={{ src: source.ready ? source.src : null, settled: source.ready || source.failed }}
       grayscale={grayscale}
       name={name}

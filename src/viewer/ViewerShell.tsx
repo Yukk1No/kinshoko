@@ -1,17 +1,18 @@
-import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef } from "react";
+import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useTranslation } from "react-i18next";
 import { type KeymapAction, keymapRegistry } from "../keymap/registry";
 import type { DockItem } from "../ui/Dock";
 import { isMenuKey, openMenuAt } from "../ui/menuKey";
+import { DarkroomMenu } from "../ui/Menu";
 import { ViewerBar } from "./ViewerBar";
 import { ViewerDock } from "./ViewerDock";
 import { useViewerTransition } from "./viewerTransition";
 import type { ViewerStage } from "./useViewerStage";
 
 /**
- * 查看器的外壳（#735）：图片页与订阅页共用同一套顶栏（返回、标题、序号、上一张 / 下一张、缩放）、舞台、底部 Dock、
- * 右键菜单与按键。图从哪里读（图像来源）、Dock 与菜单里有哪些动作由各自的 Adapter 给出：图片页是资料库参考图
+ * 查看器的外壳（#735）：图片页与订阅页共用同一套顶栏（返回、标题、序号、上一张 / 下一张、缩放）、舞台、顶行工具、
+ * 右键菜单与按键。图从哪里读（图像来源）、工具与菜单里有哪些动作由各自的 Adapter 给出：图片页是资料库参考图
  * （钉住、复制、回收站……），订阅页是 pixiv 作品（收藏、在 pixiv 打开）。
  *
  * 开合（飞出、飞回、淡入淡出）由外面的 `ViewerLayer` 经 `useViewerTransition` 给出，Adapter 不传。
@@ -33,8 +34,8 @@ export function ViewerShell({
   className,
   dock,
   menu,
-  barEnd,
-  dragRegion,
+  inspectorOpen,
+  cropping = false,
   children,
 }: {
   /** 舞台（`useViewerStage`）：图怎么摆、手势、背景。 */
@@ -58,10 +59,8 @@ export function ViewerShell({
   dock: { label: string; items: DockItem[]; value: string | null; onSelect: (id: string, member?: string) => void };
   /** 右键菜单（`MenuPopup`）。 */
   menu: ReactNode;
-  /** 顶栏右端追加的控件（订阅页放窗口按钮）；图片页不传，行为不变。 */
-  barEnd?: ReactNode;
-  /** 真值时顶栏空白处拖动窗口（订阅页）；图片页不传。 */
-  dragRegion?: boolean;
+  inspectorOpen?: boolean;
+  cropping?: boolean;
   /** 舞台上的位图与叠在上面的东西（框选框……）。 */
   children: ReactNode;
 }) {
@@ -79,6 +78,34 @@ export function ViewerShell({
     const active = document.activeElement;
     if (leaving && active instanceof HTMLElement && root.current?.contains(active)) active.blur();
   }, [leaving]);
+  const [focus, setFocus] = useState(false);
+  const [reveal, setReveal] = useState(false);
+  const [idle, setIdle] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  const overCanvas = useRef(false);
+  const wake = () => {
+    window.clearTimeout(timer.current);
+    setIdle(false);
+    if (overCanvas.current)
+      timer.current = window.setTimeout(() => {
+        if (
+          !root.current?.querySelector(":focus, [aria-expanded=true], [data-popup-open]") &&
+          !document.querySelector('[role="menu"]')
+        )
+          setIdle(true);
+      }, 2000);
+  };
+  useLayoutEffect(() => () => window.clearTimeout(timer.current), []);
+  const toggleFocus = () => {
+    root.current?.focus({ preventScroll: true });
+    setReveal(false);
+    setFocus((on) => !on);
+    wake();
+  };
+  const hidden = cropping || (focus && !reveal);
+  useLayoutEffect(() => {
+    if (hidden && root.current?.querySelector(".viewer-bar :focus")) root.current.focus({ preventScroll: true });
+  }, [hidden]);
   const back = () => {
     transition?.back();
     onBack();
@@ -126,13 +153,17 @@ export function ViewerShell({
     if (action === "viewer.back") {
       e.preventDefault();
       e.stopPropagation();
-      if (!onBackKey?.()) back();
+      if (!onBackKey?.()) {
+        if (focus) toggleFocus();
+        else back();
+      }
       return;
     }
     if (onKey?.(action, e, back)) return;
     // dock 的快捷键与点按 dock 走同一处理；方向键在 dock 内只移动焦点。
     const inDock = e.target instanceof Element && !!e.target.closest(".k-dock");
     const shortcut: Partial<Record<KeymapAction, () => void>> = {
+      "viewer.focus": toggleFocus,
       "viewer.fit": () => reset("fit"),
       "viewer.actual": () => reset("pixels"),
       "viewer.flip": toggleFlip,
@@ -154,46 +185,89 @@ export function ViewerShell({
     }
   };
   return (
-    <section
-      ref={root}
-      className={className ? `viewer ${className}` : "viewer"}
-      role="region"
-      aria-label={t("label")}
-      tabIndex={-1}
-      onKeyDown={keyDown}
-      data-flight={flight}
-      inert={flight === "land" || flight === "fade-out"}
-    >
-      <ViewerBar
-        name={name}
-        position={position}
-        onBack={back}
-        onStep={onStep}
-        viewer={root}
-        zoomAt={zoomAt}
-        scale={geometry.scale}
-        barEnd={barEnd}
-        dragRegion={dragRegion}
-      />
-      <ContextMenu.Root>
-        <ContextMenu.Trigger
-          render={<div className="viewer-stage" ref={stage} data-background={background} {...stageProps} />}
-        >
-          {children}
-          <ViewerDock
-            viewport={geometry.viewport}
-            flight={flight}
-            {...dock}
-            restoreDetailsFocus={() => {
-              const viewer = root.current;
-              (
-                viewer?.querySelector<HTMLButtonElement>('[data-dock-id="inspector"] button:not(:disabled)') ?? viewer
-              )?.focus({ preventScroll: true });
-            }}
-          />
-        </ContextMenu.Trigger>
-        {menu}
-      </ContextMenu.Root>
-    </section>
+    <DarkroomMenu value={background === "dark"}>
+      <section
+        ref={root}
+        className={className ? `viewer ${className}` : "viewer"}
+        role="region"
+        aria-label={t("label")}
+        tabIndex={-1}
+        data-darkroom={background === "dark" || undefined}
+        data-monochrome={grayscale || undefined}
+        data-focus={focus || undefined}
+        data-idle={(!focus && !cropping && idle) || undefined}
+        onPointerEnter={(e) => {
+          overCanvas.current = !!(e.target as Element).closest(".viewer-stage");
+          wake();
+        }}
+        onPointerMove={(e) => {
+          const target = e.target as Element;
+          if (!e.currentTarget.contains(target)) return;
+          overCanvas.current = !!target.closest(".viewer-stage");
+          wake();
+          if (focus) {
+            if (e.clientY <= 12) setReveal(true);
+            else if (
+              e.clientY > 56 &&
+              overCanvas.current &&
+              !root.current?.querySelector("[aria-expanded=true], [data-popup-open]")
+            )
+              setReveal(false);
+          }
+        }}
+        onPointerLeave={() => {
+          overCanvas.current = false;
+          wake();
+        }}
+        onWheelCapture={wake}
+        onBlur={wake}
+        onFocus={wake}
+        onKeyDownCapture={wake}
+        onKeyDown={keyDown}
+        data-flight={flight}
+        inert={flight === "land" || flight === "fade-out"}
+      >
+        <ViewerBar
+          name={name}
+          position={position}
+          onBack={back}
+          onStep={onStep}
+          viewer={root}
+          zoomAt={zoomAt}
+          scale={geometry.scale}
+          hidden={hidden}
+          focus={focus}
+          onFocusToggle={toggleFocus}
+          observing={grayscale || geometry.flipped}
+          windowControls={inspectorOpen !== undefined && (!inspectorOpen || focus)}
+          width={viewport.width}
+          tools={(available, extra) => (
+            <ViewerDock
+              width={available}
+              extra={extra}
+              {...dock}
+              onSelect={(id, member) => {
+                if (member || id === "crop") root.current?.focus({ preventScroll: true });
+                dock.onSelect(id, member);
+              }}
+              restoreDetailsFocus={() => {
+                const viewer = root.current;
+                (
+                  viewer?.querySelector<HTMLButtonElement>('[data-dock-id="inspector"] button:not(:disabled)') ?? viewer
+                )?.focus({ preventScroll: true });
+              }}
+            />
+          )}
+        />
+        <ContextMenu.Root>
+          <ContextMenu.Trigger
+            render={<div className="viewer-stage" ref={stage} data-background={background} {...stageProps} />}
+          >
+            {children}
+          </ContextMenu.Trigger>
+          {menu}
+        </ContextMenu.Root>
+      </section>
+    </DarkroomMenu>
   );
 }

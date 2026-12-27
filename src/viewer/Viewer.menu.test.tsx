@@ -93,7 +93,7 @@ describe("查看器右键菜单（#114）", () => {
       key(mode);
       expect(visible()).toBeTruthy();
     }
-    fireEvent.click(screen.getByRole("button", { name: "框选局部" }));
+    key("F1");
     expect(visible()).toBeNull();
     key("Escape");
     await act(async () => {
