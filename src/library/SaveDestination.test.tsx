@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import type { SaveDestination } from "../bindings/SaveDestination";
+import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
 import type { ImportReport } from "../bindings/ImportReport";
 import type { ImportTaskSnapshot } from "../bindings/ImportTaskSnapshot";
 import { App } from "../App";
 import { appStartup } from "../App.fixtures";
 import { fakeBackend } from "../test/backend";
+import { PICKER_SEARCH_FROM } from "../ui/PickerPopover";
 import { ImportMenu } from "./ImportMenu";
 import { SaveDestinationDialog, SaveDestinationProvider } from "./SaveDestination";
 import { destinationShown, pickOption, pickerNames } from "../test/picker";
@@ -275,6 +278,79 @@ it("保存位置读取一直遇到“浏览结果已变化”时最多重试 3 �
   await waitFor(() => expect(screen.getByRole("status").textContent).toContain("浏览结果已变化"), { timeout: 3000 });
   await new Promise((resolve) => setTimeout(resolve, 600));
   expect(calls).toBe(4);
+});
+
+function openDestination(read: () => Promise<WorkspaceDirectories>, initial: SaveDestination | null = null) {
+  fakeBackend.typed({ workspace_directories: read });
+  const onClose = vi.fn();
+  render(
+    <SaveDestinationProvider safe>
+      <SaveDestinationDialog title="保存位置" initial={initial} onConfirm={vi.fn()} onClose={onClose} />
+    </SaveDestinationProvider>,
+  );
+  return onClose;
+}
+
+it("读取结束后才引导零图库用户取消并去建库，不能误报搜索无匹配", async () => {
+  const pending = Promise.withResolvers<WorkspaceDirectories>();
+  const close = openDestination(() => pending.promise);
+  expect(await screen.findByText("正在读取图库…")).toBeTruthy();
+  expect(screen.queryByText(/还没有图库|所有图库均未连接/)).toBeNull();
+  await act(async () =>
+    pending.resolve({ status: { revision: "empty", libraries: [] }, registrationOrder: [], providers: [] }),
+  );
+  expect(await screen.findByText("还没有图库。请先取消，去「图片与文件夹」新建或打开图库。")).toBeTruthy();
+  expect(screen.queryByText("正在读取图库…")).toBeNull();
+  expect(screen.getByRole("combobox", { name: "图库" })).toHaveProperty("disabled", true);
+  expect(screen.getByRole("button", { name: "保存" })).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByRole("button", { name: "取消" }));
+  expect(close).toHaveBeenCalledOnce();
+});
+
+it("已有图库全部未连接时只提示重新连接，仍可查看未连接的图库", async () => {
+  const registration = { library: a, unavailable: { code: "io" as const, detail: "offline" } };
+  openDestination(
+    async () => ({
+      status: { revision: "offline", libraries: [registration] },
+      registrationOrder: [a.id],
+      providers: [{ registration, sidebar: null, unassigned: 0, descendants: {} }],
+    }),
+    { libraryId: a.id, folderId: null },
+  );
+  expect(await screen.findByText("所有图库均未连接。请先重新连接图库。")).toBeTruthy();
+  expect(screen.queryByText(/这个位置暂时无法使用|还没有图库/)).toBeNull();
+  expect(screen.getByRole("button", { name: "保存" })).toHaveProperty("disabled", true);
+  fireEvent.click(screen.getByRole("combobox", { name: "图库" }));
+  expect((await screen.findByRole("option")).getAttribute("aria-disabled")).toBe("true");
+});
+
+it("读取失败时保留出错原因", async () => {
+  openDestination(() => Promise.reject({ code: "message", message: "目录读取失败" }));
+  expect(await screen.findByText("目录读取失败")).toBeTruthy();
+  expect(screen.queryByText(/正在读取图库|还没有图库|所有图库均未连接/)).toBeNull();
+});
+
+it("有可用图库时搜索无匹配只显示查找结果", async () => {
+  const entries = Array.from({ length: PICKER_SEARCH_FROM }, (_, i) => ({
+    library: { id: String(i), name: "图库" + i, root: "D:/" + i },
+    unavailable: null,
+  }));
+  openDestination(async () => ({
+    status: { revision: "ready", libraries: entries },
+    registrationOrder: [],
+    providers: entries.map((registration) => ({
+      registration,
+      sidebar: { all: 0, trash: 0, folders: [] },
+      unassigned: 0,
+      descendants: {},
+    })),
+  }));
+  const trigger = await screen.findByRole("combobox", { name: "图库" });
+  await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
+  fireEvent.click(trigger);
+  fireEvent.change(await screen.findByRole("combobox", { name: "查找图库" }), { target: { value: "missing" } });
+  expect(await screen.findByText("没有这个图库")).toBeTruthy();
+  expect(screen.queryByText(/还没有图库|所有图库均未连接/)).toBeNull();
 });
 
 it("每个入口按自己的初值打开：上一个对话框确认的位置不会带进下一个（#149）", async () => {

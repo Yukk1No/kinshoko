@@ -31,6 +31,29 @@ it("每个错误代码都有中文文案（按结构拼的几种除外）", () =
   expect(Object.values(texts).length).toBeGreaterThan(0);
 });
 
+it.each([
+  ["definitionsNotSaved", "对应和名称选择已保留", "mappings and name choices"],
+  ["mappingDefinitionsNotSaved", "标签对应已保存在程序里", "tag mapping is saved"],
+  ["tagEditDefinitionsNotSaved", "标签整理已保存", "tag changes are saved"],
+  ["sourceTagDefinitionsNotSaved", "这个来源的标签整理已保存", "source's tag changes are saved"],
+  ["packageDefinitionsNotSaved", "内容已写入", "content was written"],
+  ["processedDefinitionsNotSaved", "内容处理结果已保留", "processed content is kept"],
+  ["savedDefinitionsNotSaved", "内容已保存", "content is saved"],
+  ["importPublicationNotStarted", "导入已开始", "import has started"],
+] as const)("%s 保留结果与原因，按两种语言的实际按钮顺序指引写回", async (code, zhResult, enResult) => {
+  const error = { code, cause: { code: "message", message: "disk full" } } satisfies CommandError;
+  const chinese = errorText(error);
+  expect(chinese).toContain(zhResult);
+  expect(chinese).toContain("disk full");
+  expect(chinese).toContain("设置 › 标签 › 对应，点「检查标签对应」，再点「存进图库」。");
+  await i18n.changeLanguage("en");
+  const english = errorText(error);
+  expect(english).toContain(enResult);
+  expect(english).toContain("disk full");
+  expect(english).toContain("Go to Settings › Tags › Mapping. Click Check tag mapping, then Save to library.");
+  expect(english).not.toContain("unified tag catalog");
+});
+
 it("按界面语言说明 Eagle 原图为什么没导入", async () => {
   const error = { code: "eagleOriginalMissing" } satisfies CommandError;
   expect(describeCommandError(error)).toBe("找不到 Eagle 原图");

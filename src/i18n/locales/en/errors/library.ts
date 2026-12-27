@@ -8,6 +8,7 @@ export default {
   invalidLibraryFileName: "This library name can't be used as a folder name. Choose another name",
   invalidLibraryName: "The library name can't be empty",
   tagDefinitionsNotSaved: "Tag definitions weren't saved: {{cause}}",
+  createLibraryNotEmpty: "A folder with this name already contains files. Choose a different library name or location.",
   notEmpty: "The selected location isn't an empty folder: {{path}}",
   notALibrary: "There's no Kinshoko library here: {{path}}",
   unknownImage: "This reference image isn't in the library",

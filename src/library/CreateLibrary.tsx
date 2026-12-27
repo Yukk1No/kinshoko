@@ -2,7 +2,7 @@ import { type ReactNode, useId, useLayoutEffect, useRef, useState } from "react"
 import { DialogShell } from "../ui/DialogShell";
 import { ChevronLeft } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
-import { createLibrary, createLibraryUnopened, errorText } from "../ipc";
+import { createLibrary, createLibraryUnopened, errorText, isErrorCode } from "../ipc";
 import { FolderField } from "./FolderField";
 import { useNewLibraryLocation } from "./useNewLibraryLocation";
 
@@ -82,7 +82,7 @@ function useNewLibraryForm({
   onCreated: (library: CreatedLibrary) => void;
   onBusyChange?: (busy: boolean) => void;
 }) {
-  const { t } = useTranslation("library", { keyPrefix: "create" });
+  const { t, i18n } = useTranslation("library", { keyPrefix: "create" });
   const [name, setName] = useState(() => t("defaultName"));
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -100,7 +100,7 @@ function useNewLibraryForm({
       remember();
       onCreated(created);
     } catch (e) {
-      setError(errorText(e));
+      setError(isErrorCode(e, "notEmpty") ? i18n.t("errors:createLibraryNotEmpty") : errorText(e));
     } finally {
       setCreating(false);
       onBusyChange?.(false);

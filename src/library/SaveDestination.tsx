@@ -149,6 +149,11 @@ export function SaveDestinationPicker({
   const { providers, problem, ready } = useSaveDestination();
   const provider = providers.find((p) => p.registration.library.id === value?.libraryId);
   const folders = folderChoices(provider?.sidebar?.folders ?? []);
+  const hasLibrary = providers.length > 0;
+  let status = problem;
+  if (!ready) status ??= t("loading");
+  else if (!hasLibrary) status = t("noLibraries");
+  else if (providers.every((p) => p.registration.unavailable || !p.sidebar)) status = t("allOffline");
   return (
     <fieldset className="k-destination" disabled={disabled}>
       <legend className="sr-only">{t("legend")}</legend>
@@ -159,7 +164,7 @@ export function SaveDestinationPicker({
             label={libraryLabel}
             libraryId={value?.libraryId ?? null}
             providers={providers}
-            disabled={disabled}
+            disabled={disabled || !ready || !hasLibrary}
             onChange={(libraryId) => onChange({ libraryId, folderId: null })}
           />
         </div>
@@ -169,21 +174,20 @@ export function SaveDestinationPicker({
             folderId={value?.folderId ?? null}
             folders={provider?.sidebar?.folders ?? []}
             paths={folders}
-            disabled={disabled || !provider || !!provider.registration.unavailable}
+            disabled={disabled || !ready || !provider?.sidebar || !!provider.registration.unavailable}
             onChange={(folderId) => value && onChange({ ...value, folderId })}
           />
         </div>
       </div>
-      {(!ready || problem) && (
+      {status ? (
         <p className="k-description is-spaced" role="status">
-          {problem ?? t("loading")}
+          {status}
         </p>
-      )}
-      {value && ready && !destinationAvailable(value, providers) && (
+      ) : value && !destinationAvailable(value, providers) ? (
         <p className="k-error-text is-boxed" role="alert">
           {t("unavailable")}
         </p>
-      )}
+      ) : null}
     </fieldset>
   );
 }

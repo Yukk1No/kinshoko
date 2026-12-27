@@ -1,3 +1,5 @@
+const saveTagMapping = "请前往设置 › 标签 › 对应，点「检查标签对应」，再点「存进图库」。";
+
 /** 应用壳（Tauri 命令层）的错误。 */
 export default {
   noLibrary: "还没有图库",
@@ -31,20 +33,14 @@ export default {
   tagNamesSafeModeChanged: "安全模式已变化，请重新读取标签名称",
   nameMigrationSafeModeChanged: "安全模式已变化，请重新打开“确认旧名称”",
 
-  definitionsNotSaved: "标签信息未存进图库：{{cause}}。程序里的对应和名称选择已保留；图库可写后，请重试保存标签信息。",
-  mappingDefinitionsNotSaved:
-    "标签对应已保存在程序里，但图库里的标签信息还没更新：{{cause}}。请在设置 › 标签 › 对应里重新存进图库。",
-  tagEditDefinitionsNotSaved:
-    "标签整理已保存，但图库里的标签信息还没更新：{{cause}}。请在设置 › 标签 › 对应里重新存进图库。",
-  sourceTagDefinitionsNotSaved:
-    "这个来源的标签整理已保存，但图库里的标签信息还没更新：{{cause}}。请在设置 › 标签 › 对应里重新存进图库。",
-  packageDefinitionsNotSaved:
-    "内容已写入，但图库里的标签信息还没更新：{{cause}}。请在设置 › 标签 › 对应里重新存进图库，或重新导入参考组包。",
-  processedDefinitionsNotSaved:
-    "内容处理结果已保留，图库里的标签信息还没更新：{{cause}}。可在设置 › 标签 › 对应里重新存进图库。",
-  savedDefinitionsNotSaved: "内容已保存，图库里的标签信息还没更新：{{cause}}。可在设置 › 标签 › 对应里重新存进图库。",
-  importPublicationNotStarted:
-    "导入已开始，但无法开始更新图库里的标签信息：{{cause}}。导入完成后，可在设置 › 标签 › 对应里重新存进图库。",
+  definitionsNotSaved: `标签信息未存进图库：{{cause}}。程序里的对应和名称选择已保留。图库可写后，${saveTagMapping}`,
+  mappingDefinitionsNotSaved: `标签对应已保存在程序里，但图库里的标签信息还没更新：{{cause}}。${saveTagMapping}`,
+  tagEditDefinitionsNotSaved: `标签整理已保存，但图库里的标签信息还没更新：{{cause}}。${saveTagMapping}`,
+  sourceTagDefinitionsNotSaved: `这个来源的标签整理已保存，但图库里的标签信息还没更新：{{cause}}。${saveTagMapping}`,
+  packageDefinitionsNotSaved: `内容已写入，但图库里的标签信息还没更新：{{cause}}。${saveTagMapping}也可以重新导入参考组包。`,
+  processedDefinitionsNotSaved: `内容处理结果已保留，图库里的标签信息还没更新：{{cause}}。${saveTagMapping}`,
+  savedDefinitionsNotSaved: `内容已保存，图库里的标签信息还没更新：{{cause}}。要把标签信息重新存进图库，${saveTagMapping}`,
+  importPublicationNotStarted: `导入已开始，但无法开始更新图库里的标签信息：{{cause}}。导入完成后，${saveTagMapping}`,
 
   safeModeScopeIncomplete: "安全模式范围未完全生效：{{cause}}",
   libraryNamesNotRefreshed: "图库名称未刷新：{{cause}}",

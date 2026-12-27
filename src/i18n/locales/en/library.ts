@@ -23,6 +23,8 @@ const library: Translation<typeof zh> = {
     submit: "Create library",
   },
   picker: {
+    notALibrary:
+      "There's no Kinshoko library here. To organize existing images, create a library first, then import the folder.",
     busy: "Working on the library…",
     title: "Libraries",
     addLabel: "Open, create or manage libraries",
