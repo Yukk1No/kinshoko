@@ -174,7 +174,7 @@ export function BackupSettings() {
           >
             {unavailable && (
               <button type="button" className="k-btn is-sm" onClick={() => void apply(setBackupTarget(null))}>
-                <span className="k-label">{i18n.t("tagGroups:create.submit")}</span>
+                <span className="k-label">{t("rebuildPlan")}</span>
               </button>
             )}
           </SettingsRow>

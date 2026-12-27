@@ -48,10 +48,25 @@ describe("设置：备份", () => {
     const message = errorText(problem);
     await screen.findByText(message, { selector: ".k-toast *", exact: false });
     expect(fake.calls("set_backup_target")).toHaveLength(0);
-    fireEvent.click(screen.getByRole("button", { name: "新建" }));
+    fireEvent.click(screen.getByRole("button", { name: "重建计划" }));
     await screen.findByRole("button", { name: "开启" });
     expect(fake.calls("set_backup_target")[0].args).toEqual({ target: null });
     await waitFor(() => expect(screen.queryByText(message, { exact: false })).toBeNull());
+  });
+
+  it("旧页请求重建时计划已修好，显示回执里的备份位置", async () => {
+    const reason: CommandError = { code: "backupIo", detail: "backup.json" };
+    const fake = backend({
+      backup_status: { ...empty, plan: { ...empty.plan, lastFailure: { at, reason, targetUnavailable: false } } },
+      set_backup_target: withTarget,
+      backup_preview: narrowed,
+    });
+    render(<BackupSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "重建计划" }));
+    const location = await screen.findByRole("listitem", { name: "备份位置" });
+    expect(location.textContent).toContain(withTarget.plan.target);
+    expect(screen.queryByRole("button", { name: "开启" })).toBeNull();
+    expect(fake.calls("set_backup_target")).toHaveLength(1);
   });
 
   it("keeps unrelated status errors local to settings", async () => {

@@ -13,6 +13,7 @@ const backup: Translation<typeof zh> = {
   group: "Automatic backup",
   off: "Off",
   turnOn: "Turn on",
+  rebuildPlan: "Rebuild plan",
   history: "History",
   target: "Backup location",
   targetHint: "Best on another drive",

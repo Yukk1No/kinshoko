@@ -12,6 +12,7 @@ export default {
   group: "自动备份",
   off: "未开启",
   turnOn: "开启",
+  rebuildPlan: "重建计划",
   history: "历史",
   target: "备份位置",
   targetHint: "最好放在另一块硬盘",

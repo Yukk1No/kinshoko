@@ -86,24 +86,26 @@ impl PlanCache {
         Ok(self.loaded.as_mut().expect("plan loaded"))
     }
 
-    fn set_target(
+    fn set_target_or_rebuild(
         &mut self,
         dir: &Path,
         slot: &OperationSlot,
         target: Option<&Path>,
     ) -> std::io::Result<()> {
-        let recovering = self.unavailable_since.is_some() && target.is_none();
-        match self.load(dir, slot) {
-            // The file was repaired after the warning. Keep the repaired plan.
-            Ok(_) if recovering => Ok(()),
-            Ok(plan) => {
-                if plan.target() != target {
-                    plan.set_target(target)?;
-                    slot.clear_report();
-                }
-                Ok(())
+        if let Some(target) = target {
+            let plan = self.load(dir, slot)?;
+            if plan.target() != Some(target) {
+                plan.set_target(Some(target))?;
+                slot.clear_report();
             }
-            Err(e) if target.is_none() && e.kind() == std::io::ErrorKind::InvalidData => {
+            return Ok(());
+        }
+
+        // A stale page can still request repair after a status read has
+        // cleared unavailable_since. Recheck under the plan lock.
+        match self.load(dir, slot) {
+            Ok(_) => Ok(()),
+            Err(e) if e.kind() == std::io::ErrorKind::InvalidData => {
                 self.loaded = Some(BackupPlan::rebuild(dir)?);
                 self.unavailable_since = None;
                 Ok(())
@@ -434,7 +436,7 @@ pub async fn backup_status(app: AppHandle) -> Result<BackupStatus, CommandError>
     command(move || Ok(status(&app))).await
 }
 
-/// 选择（`None` 为清除）备份目标目录。
+/// 选择备份目标目录。`None` 只请求重建损坏的计划，不能清除已有目标。
 #[tauri::command]
 pub async fn set_backup_target(
     app: AppHandle,
@@ -452,7 +454,7 @@ pub async fn set_backup_target(
             ));
         }
         let state = app.state::<BackupState>();
-        let result = lock(&state.plan).set_target(
+        let result = lock(&state.plan).set_target_or_rebuild(
             &crate::library::data_dir(&app),
             &state.slot,
             target.as_deref(),
@@ -635,12 +637,36 @@ mod plan_status_tests {
     use kinshoko_core::backup::PackageProgress;
 
     #[test]
+    fn stale_rebuild_after_status_refresh_preserves_the_repaired_plan() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let state = BackupState::default();
+        let path = dir.join("backup.json");
+        let mut plan = BackupPlan::open(dir).unwrap();
+        plan.set_target(Some(dir)).unwrap();
+        let original = std::fs::read(&path).unwrap();
+        std::fs::write(&path, b"{").unwrap();
+        assert!(state.status(dir).plan.last_failure.is_some());
+
+        // Another status read sees the repair before the stale page submits.
+        std::fs::write(&path, &original).unwrap();
+        let repaired = state.status(dir).plan;
+        assert!(repaired.target.is_some());
+        lock(&state.plan)
+            .set_target_or_rebuild(dir, &state.slot, None)
+            .unwrap();
+        assert_eq!(state.status(dir).plan, repaired);
+        assert_eq!(std::fs::read(&path).unwrap(), original);
+        assert_eq!(std::fs::read_dir(dir).unwrap().count(), 1);
+    }
+
+    #[test]
     fn damaged_plan_keeps_progress_and_can_be_rebuilt_without_restart() {
         let dir = tempfile::tempdir().unwrap();
         let dir = dir.path();
         let state = BackupState::default();
         lock(&state.plan)
-            .set_target(dir, &state.slot, Some(dir))
+            .set_target_or_rebuild(dir, &state.slot, Some(dir))
             .unwrap();
         assert!(state.status(dir).plan.due);
         let progress = Some(PackageProgress {
@@ -658,16 +684,22 @@ mod plan_status_tests {
         assert_eq!(state.status(dir).plan, status.plan);
         assert!(
             lock(&state.plan)
-                .set_target(dir, &state.slot, Some(dir))
+                .set_target_or_rebuild(dir, &state.slot, Some(dir))
                 .is_err()
         );
         assert_eq!(std::fs::read(&path).unwrap(), b"{");
         lock(&state.plan)
-            .set_target(dir, &state.slot, None)
+            .set_target_or_rebuild(dir, &state.slot, None)
             .unwrap();
         let rebuilt = state.status(dir);
         assert!(rebuilt.plan.last_failure.is_none());
         assert!(rebuilt.plan.target.is_none());
         assert_eq!(rebuilt.restoring, progress);
+        let archive = std::fs::read_dir(dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .find(|path| path.extension().is_some_and(|ext| ext == "bak"))
+            .unwrap();
+        assert_eq!(std::fs::read(archive).unwrap(), b"{");
     }
 }
