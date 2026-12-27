@@ -93,7 +93,18 @@ const SHADOWS: Exemption[] = [
     prop: "box-shadow",
     reason: STACK,
   },
-  { file: "src/wall/wall.css", scope: ".card.is-stack:hover > .stack-cover", prop: "box-shadow", reason: STACK },
+  {
+    file: "src/wall/wall.css",
+    scope: ".card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-cover",
+    prop: "box-shadow",
+    reason: STACK,
+  },
+  {
+    file: "src/ui/card-marks.css",
+    scope: ".k-media-card.is-stack:where(:has(+ .k-marks:hover)) > .k-media-card-content",
+    prop: "box-shadow",
+    reason: STACK,
+  },
   { file: "src/wall/wall.css", scope: ".tray-ghost", prop: "box-shadow", reason: STACK },
   {
     file: "src/wall/wall.css",

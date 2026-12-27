@@ -319,13 +319,47 @@ button.k-mark.is-check[aria-checked="true"] {
 
 /* ---- 跟着卡片走 ---- */
 
+/* 订阅墙的角标在 MediaCardFrame 外，指到角标时延续 media-card.css 的拿起状态。
+   :where 保持优先级低于选中环。 */
+.k-media-card.is-stack:where(:has(+ .k-marks:hover)) {
+  z-index: 2;
+}
+
+.k-media-card.is-stack:where(:has(+ .k-marks:hover)) > .k-media-card-content {
+  box-shadow:
+    0 0 0 0.5px var(--sheet-edge),
+    0 3px 6px var(--sheet-drop),
+    0 16px 30px -6px color-mix(in srgb, var(--contact) 40%, transparent),
+    inset 0 1px 0 var(--sheet-light);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .k-media-card.is-stack:where(:has(+ .k-marks:hover)):not(:where([data-scrolling] *)) > .k-media-card-content {
+    transform: translateY(-3px);
+    transition:
+      transform var(--t-slow) var(--spring) var(--t-fast),
+      box-shadow var(--t) var(--ease) var(--t-fast);
+  }
+
+  .k-media-card.is-stack:where(:has(+ .k-marks:hover)):not(:where([data-scrolling] *)) > .k-media-sheet {
+    transform: var(--hot);
+    transition: transform var(--t-slow) var(--spring) var(--t-fast);
+  }
+
+  .k-media-card.is-stack:where(:has(+ .k-marks:hover)):not(:where([data-scrolling] *)) > .k-media-contact {
+    transform: translateY(5px) scaleX(1.06);
+    opacity: calc(var(--weight) * 0.6);
+    transition-delay: var(--t-fast);
+  }
+}
+
 /* 一摞拿起时封面上移 3 px，标记同步。 */
-.is-stack:hover + .k-marks {
+.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) + .k-marks {
   translate: 0 -3px;
   transition: translate var(--t-slow) var(--spring) var(--t-fast);
 }
 
-[data-scrolling] .is-stack:hover + .k-marks {
+[data-scrolling] .is-stack:is(:hover, :where(:has(+ .k-marks:hover))) + .k-marks {
   translate: none;
 }
 
@@ -340,7 +374,7 @@ button.k-mark.is-check[aria-checked="true"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .is-stack:hover + .k-marks {
+  .is-stack:is(:hover, :where(:has(+ .k-marks:hover))) + .k-marks {
     translate: none;
   }
 }

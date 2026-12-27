@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { flatCss, flatRules } from "../test/flatCss";
 import css from "./card-marks.css?raw";
+import mediaCard from "./media-card.css?raw";
 import { cssRule } from "./cssRule";
 
 // 图片四角的标记（design/ui-system/corner-marks.md）。这里锁住写定的数值与开关；
@@ -97,10 +98,22 @@ describe("四角", () => {
 
 describe("跟着卡片走", () => {
   it("一摞拿起时标记和封面一起上移；滚动中与减弱动效时不动", () => {
-    const lift = ".is-stack:hover + .k-marks";
+    const lift = ".is-stack:is(:hover, :where(:has(+ .k-marks:hover))) + .k-marks";
     expect(cssRule(css, lift).translate).toBe("0 -3px");
     expect(cssRule(css, `[data-scrolling] ${lift}`).translate).toBe("none");
     expect(flatCss(css)).toContain(`@media (prefers-reduced-motion: reduce) { ${lift} { translate: none; } }`);
+  });
+
+  it("订阅墙指到角标时封面、纸边与接触阴影保持拿起，滚动与减弱动效时不位移", () => {
+    const stack = ".k-media-card.is-stack:where(:has(+ .k-marks:hover))";
+    const motion = code.split("@media (prefers-reduced-motion: no-preference) {")[1];
+    for (const layer of [".k-media-card-content", ".k-media-sheet", ".k-media-contact"]) {
+      const cover = layer === ".k-media-card-content";
+      const hover = cssRule(flatCss(mediaCard), `.k-media-card.is-stack:hover ${cover ? "" : "> "}${layer}`);
+      const marks = cssRule(motion.trim(), `${stack}:not(:where([data-scrolling] *)) > ${layer}`);
+      const shadow = cover ? cssRule(code, `${stack} > ${layer}`) : {};
+      expect({ ...marks, ...shadow }).toEqual(hover);
+    }
   });
 
   it("卡片藏着或正由查看器替它飞时，标记不单独露出来", () => {

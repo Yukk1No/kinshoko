@@ -242,6 +242,10 @@
 
 .card.is-stack:hover {
   outline: 0;
+}
+
+/* 角标是卡片的相邻元素。:where 让悬停不盖过后面的选中环。 */
+.card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) {
   z-index: 2;
 }
 
@@ -325,12 +329,12 @@
     opacity var(--t) var(--ease);
 }
 
-.card.is-stack:hover > .stack-sheet {
+.card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-sheet {
   transform: var(--hot);
   transition: transform var(--t-slow) var(--spring) var(--t-fast);
 }
 
-.card.is-stack:hover > .stack-cover {
+.card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-cover {
   transform: translateY(-3px);
   transition:
     transform var(--t-slow) var(--spring) var(--t-fast),
@@ -341,13 +345,13 @@
     0 16px 30px -6px color-mix(in srgb, var(--contact) 40%, transparent);
 }
 
-.card.is-stack:hover > .stack-contact {
+.card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-contact {
   transform: translateY(5px) scaleX(1.06);
   opacity: calc(var(--weight) * 0.6);
   transition-delay: var(--t-fast);
 }
 
-.card.is-stack:hover > .trash-origin-slot {
+.card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .trash-origin-slot {
   transform: translateY(-3px);
   transition: transform var(--t-slow) var(--spring) var(--t-fast);
 }
@@ -367,18 +371,18 @@
 
 /* 滚动中：保持静止的样子。 */
 
-.wall[data-scrolling] .card.is-stack:hover > .stack-sheet {
+.wall[data-scrolling] .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-sheet {
   transform: var(--rest);
   transition: transform var(--t) var(--ease);
 }
 
-.wall[data-scrolling] .card.is-stack:hover > .stack-cover,
-.wall[data-scrolling] .card.is-stack:hover > .trash-origin-slot,
-.wall[data-scrolling] .card.is-stack:hover > .stack-contact {
+.wall[data-scrolling] .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-cover,
+.wall[data-scrolling] .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .trash-origin-slot,
+.wall[data-scrolling] .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-contact {
   transform: none;
 }
 
-.wall[data-scrolling] .card.is-stack:hover > .stack-contact {
+.wall[data-scrolling] .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-contact {
   opacity: var(--weight);
 }
 
@@ -396,12 +400,12 @@
 /* 减弱动效：只加深阴影，不拿起。 */
 
 @media (prefers-reduced-motion: reduce) {
-  .card.is-stack:hover > .stack-sheet {
+  .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-sheet {
     transform: var(--rest);
   }
-  .card.is-stack:hover > .stack-cover,
-  .card.is-stack:hover > .trash-origin-slot,
-  .card.is-stack:hover > .stack-contact {
+  .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-cover,
+  .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .trash-origin-slot,
+  .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-contact {
     transform: none;
   }
 }

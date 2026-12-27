@@ -1,16 +1,26 @@
 import { describe, expect, it } from "vitest";
 import { cssRule } from "../ui/cssRule";
 import { appCss as css } from "../test/appCss";
-import { flatRules } from "../test/flatCss";
+import { flatCss, flatRules } from "../test/flatCss";
 
 // 卡片从书里飞回、还没落地时自己藏着，它后面的标记层也不能先露出来（#154）。
 // 遮着的、交给封印影子的卡片根本不渲染标记层，见 Wall.marks.test.tsx。
 const lines = flatRules(css);
 
-describe("藏着的卡片连同四角的标记一起藏", () => {
-  it("飞回中的卡片：标记等落地后再出现", () => {
-    expect(lines).toContain(".is-arriving + .k-marks { visibility: hidden; }");
-  });
+it("指到叠纸或紧邻的角标时，整摞同步拿起，滚动或减弱动效时保持原位", () => {
+  const stack = ".card.is-stack:is(:hover, :where(:has(+ .k-marks:hover)))";
+  const layers = [".stack-cover", ".trash-origin-slot", ".stack-contact"];
+  expect(cssRule(css, `${stack} > .stack-cover`).transform).toBe("translateY(-3px)");
+  expect(cssRule(css, `${stack} > .trash-origin-slot`).transform).toBe("translateY(-3px)");
+  expect(cssRule(css, `${stack} > .stack-contact`).transform).toBe("translateY(5px) scaleX(1.06)");
+  expect(cssRule(css, `${stack} > .stack-sheet`).transform).toBe("var(--hot)");
+  const still = (root: string) => layers.map((layer) => `${root} > ${layer}`).join(", ");
+  const scrolling = `.wall[data-scrolling] ${stack}`;
+  expect(cssRule(css, `${scrolling} > .stack-sheet`).transform).toBe("var(--rest)");
+  expect(cssRule(flatCss(css), still(scrolling)).transform).toBe("none");
+  expect(flatCss(css)).toContain(
+    `@media (prefers-reduced-motion: reduce) { ${stack} > .stack-sheet { transform: var(--rest); } ${still(stack)} { transform: none; }`,
+  );
 });
 
 // 藏着的卡片看不见遮蔽的过渡：模糊滤镜的过渡不能交给合成器，留着它会让主线程在封印／释放的每一帧都重绘（#176）。
