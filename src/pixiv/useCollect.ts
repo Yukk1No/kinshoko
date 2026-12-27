@@ -6,34 +6,18 @@ import type { PixivWork } from "../bindings/PixivWork";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { errorText } from "../ipc";
-import type { MirrorSnapshot } from "../ipc/backendMirror";
 import { subscriptionCollect } from "../ipc/pixivBrowse";
-import { useBackendMirrors, useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { destinationAvailable, useSaveDestination } from "../library/SaveDestination";
 import { BookmarkMemory } from "../subscriptions/bookmarkMemory";
 import { useOptionalToast } from "../ui/Toast";
-import {
-  batchHas,
-  batchKey,
-  batchWorks,
-  collectedLedger,
-  type Ledger,
-  ledgerSettled,
-  reading,
-} from "./collectedLedger";
+import { useCollectedPages } from "./useCollectedPages";
 import { collectSession, type SaveIntent, type SaveStep, saveSteps } from "./collectIntent";
 import { flyToLibrary } from "./flyToLibrary";
 import type { Feedback } from "./useFeedback";
-import { type BatchMode, type BatchOutcome, batchSteps, type WorkReceipt, workReceipt, workState } from "./workState";
+import { type BatchMode, type BatchOutcome, batchSteps, workState } from "./workState";
 
-/** 作品 id → 账本里的这件作品（只有收进过图库的作品才在里面）。 */
-export type CollectedPages = ReadonlyMap<string, WorkReceipt>;
-
-/**
- * 已收标记读到哪了（#955）。没在 `resolved` 也没在 `unreadable` 里的作品还没读完（含正在重读），不知道收没收；
- * `resolved` 里的作品读过了，`collected` 里没有它就是一页也没收；`unreadable` 里的读失败了，界面按“未收”显示，不卡住。
- */
-export type CollectLookup = { resolved: ReadonlySet<string>; unreadable: ReadonlySet<string> };
+export type { CollectedPages, CollectLookup } from "./useCollectedPages";
 
 /**
  * 收图的方式。`pages` 为空时收全部页；`missing` 时只补收还没收的页（账本知道缺哪几页时）；`choose` 时先选保存目标；
@@ -68,33 +52,6 @@ function selection(work: PixivWork, options: CollectOptions, again: boolean): Co
   return { kind: "all", again };
 }
 
-/** 各页的读取合成一份：显示用已接受的结果（重读中的旧结果照用），筛选只认读好了的。 */
-function project(keys: readonly string[], snapshots: readonly MirrorSnapshot<Ledger>[]) {
-  const collected = new Map<string, WorkReceipt>();
-  const resolved = new Set<string>();
-  const failed = new Set<string>();
-  let error: unknown = null;
-  keys.forEach((key, i) => {
-    const snapshot = snapshots[i];
-    if (!snapshot) return;
-    if (snapshot.value) {
-      for (const [id, row] of snapshot.value) {
-        const receipt = workReceipt(row);
-        if (receipt) collected.set(id, receipt);
-      }
-    }
-    // 还没读成过、最近一次失败了：重试的这段时间也算同一次失败，读成了才算过去。
-    if (snapshot.value === null && snapshot.error !== null) error ??= snapshot.error;
-    const state = reading(snapshot);
-    if (state.kind === "pending") return;
-    const into = state.kind === "ready" ? resolved : failed;
-    for (const work of batchWorks(key)) into.add(work.workId);
-  });
-  const unreadable = new Set([...failed].filter((id) => !resolved.has(id)));
-  const lookup: CollectLookup = { resolved, unreadable };
-  return { collected: collected as CollectedPages, lookup, error };
-}
-
 /**
  * 应用内浏览的收图（#461 第 3 步）：墙上作品的“已收”标记，以及把作品收进资料库。已收标记是后端账本
  * （`collectedLedger`）的镜像：各面墙把读回来的每一页作品交进来（`track`），这里合成一份给墙、详情面板、菜单与
@@ -110,12 +67,7 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
   const current = useCallback(() => active.current === scope && (scope.shared?.current() ?? true), [scope]);
   const { t } = useTranslation("subscriptions");
   const save = useSaveDestination();
-  /** 各面墙交进来的页（键 → 交了几次）：同一页在两面墙上只读一份。 */
-  const held = useRef(new Map<string, number>());
-  const [keys, setKeys] = useState<readonly string[]>([]);
-  const snapshots = useBackendMirrors(collectedLedger, keys);
-  const ledger = useMemo(() => project(keys, snapshots), [keys, snapshots]);
-  const { collected, lookup } = ledger;
+  const { track, collected, lookup, refresh, error } = useCollectedPages();
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [intent, setAsking] = useState<(SaveIntent & { scope: typeof scope }) | null>(null);
   const asking = intent?.scope === scope ? intent : null;
@@ -147,56 +99,13 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
 
   // 读不到已收标记时说一次：一直读不成（重试又失败）也只说这一次，全都读成了才复位。墙照常显示，读不到的按“未收”。
   const failure = useRef<unknown>(null);
-  if (ledger.error === null) failure.current = null;
-  else failure.current ??= ledger.error;
+  if (error === null) failure.current = null;
+  else failure.current ??= error;
   const reportRead = useCallback(
     (error: unknown) => toastRef.current?.error(t("browse.collectedReadFailed", { error: errorText(error) })),
     [t],
   );
   useMirrorErrorReport(failure.current, reportRead);
-
-  /**
-   * 一面墙把读回来的作品按页交进来，返回交还的函数（放在 effect 里：墙换页、卸载时交还）。
-   * 每一页是账本的一个键：往下滚读到新的一页只多读这一页，已读的页不重读。
-   */
-  const track = useCallback((batches: readonly (readonly PixivWork[])[]) => {
-    const mine = [...new Set(batches.filter((works) => works.length).map(batchKey))];
-    let added = false;
-    for (const key of mine) {
-      const count = held.current.get(key) ?? 0;
-      held.current.set(key, count + 1);
-      if (!count) added = true;
-    }
-    if (added) {
-      setKeys([...held.current.keys()]);
-      // 墙读到新的一页时，之前没读成的页再试一次（不另设定时重试）。
-      for (const key of held.current.keys()) {
-        const snapshot = collectedLedger.snapshot(key);
-        if (!mine.includes(key) && snapshot.value === null && snapshot.error !== null && !snapshot.refreshing)
-          collectedLedger.invalidate(key);
-      }
-    }
-    return () => {
-      let removed = false;
-      for (const key of mine) {
-        const count = held.current.get(key) ?? 0;
-        if (count <= 1) {
-          held.current.delete(key);
-          removed = true;
-        } else held.current.set(key, count - 1);
-      }
-      if (removed && mounted.current) setKeys([...held.current.keys()]);
-    };
-  }, []);
-
-  /** 写完这几件作品：含它们的页重读；返回的 Promise 在重读落定时完成。卸载后不再读。 */
-  const refresh = useCallback((ids: string[]) => {
-    if (!mounted.current) return Promise.resolve();
-    const set = new Set(ids);
-    const affected = [...held.current.keys()].filter((key) => batchHas(key, set));
-    for (const key of affected) collectedLedger.invalidate(key);
-    return ledgerSettled(affected);
-  }, []);
 
   const mark = useCallback((id: string, on: boolean) => {
     setBusy((s) => {

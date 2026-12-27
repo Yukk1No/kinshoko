@@ -4,7 +4,7 @@ import type { DesiredArtist } from "../bindings/DesiredArtist";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
 import type { SubscriptionPreview } from "../bindings/SubscriptionPreview";
-import { CommandFailure, isErrorCode } from "../ipc";
+import { commandErrorOf } from "../ipc";
 import { invalidateLocalSubscriptions, removeLocalSubscription } from "../subscriptions/subscriptionListMirror";
 import {
   acceptArtistDirectory,
@@ -30,9 +30,7 @@ const NO_PREVIEWS: ReadonlyMap<string, SubscriptionPreview> = new Map();
 const artistKey = (userId: string) => normalizePixivArtistId(userId) ?? userId;
 
 export function isLoginExpiredError(error: unknown): boolean {
-  if (!isErrorCode(error, "subscriptionSource")) return false;
-  const source = error instanceof CommandFailure ? error.error : error;
-  return (source as { reason?: { code?: unknown } }).reason?.code === "loginExpired";
+  return commandErrorOf(error, "subscriptionSource")?.reason.code === "loginExpired";
 }
 
 /** 这次事务确实新建了这位画师的订阅；`existing` 是别窗先到的同意图写入，不能进本窗撤销闭包。 */

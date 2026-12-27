@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import type { SubscriptionPreview } from "../bindings/SubscriptionPreview";
+import { commandFailure } from "../ipc";
+import { isLoginExpiredError } from "./useArtistDirectoryControl";
 import { chooseOption } from "../test/select";
 import { fake, list, place, pushStatus, renderHome, setList, stored } from "./PixivSubscribe.fixtures";
 
@@ -29,6 +31,17 @@ const artist = (userId: string, name: string, id: string) =>
   );
 
 const expiredLogin = { code: "subscriptionSource", reason: { code: "loginExpired" } };
+
+it("只有明确的登录失效原因才允许回退本机操作", () => {
+  for (const error of [expiredLogin, commandFailure(expiredLogin)]) {
+    expect(isLoginExpiredError(error)).toBe(true);
+  }
+  for (const reason of [undefined, null, "loginExpired", { kind: "loginExpired" }, { code: "network" }]) {
+    const error = { code: "subscriptionSource", reason };
+    expect(isLoginExpiredError(error)).toBe(false);
+    expect(isLoginExpiredError(commandFailure(error))).toBe(false);
+  }
+});
 
 describe("登录失效时的收图概况", () => {
   it("没有目录快照时读概况，张数与末次时间按它显示，仍能退订", async () => {
