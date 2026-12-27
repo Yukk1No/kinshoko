@@ -31,7 +31,6 @@ const HANDWRITTEN_GUARD_ALLOWLIST: Record<string, string> = {
   // C. 一次交互读一次
   "library/EagleTagStep.tsx": "一次交互只读一次",
   "wall/WallMenu.tsx": "一次交互只读一次（三处菜单读取）",
-  "workspace/useReferenceRequest.ts": "一次交互只读一次",
   "library/useImportRecovery.ts": "一次交互只读一次",
   // C. 非后端状态
   "ui/WinCtrls.tsx": "非后端状态：窗口是否最大化",
