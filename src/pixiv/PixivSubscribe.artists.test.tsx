@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { ToastProvider } from "../ui/Toast";
+import { useFeedback } from "./useFeedback";
 import { pickOption } from "../test/picker";
 import type { Subscription } from "../bindings/Subscription";
-import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor, within } from "@testing-library/react";
 import {
   fake,
   list,
@@ -117,19 +119,46 @@ describe("统一画师目录", () => {
     expect(within(cardOf(cards, "山田")).getByText("订阅 5 个月，还没有新图")).toBeTruthy();
   });
 
-  it("⋯ 里在 pixiv 上取消关注不动订阅，轻提示里能撤销", async () => {
-    setDirectoryFollow("2", "public");
+  it.each(["public", "private"] as const)("取消 %s 关注不动订阅，撤销恢复原可见性", async (follow) => {
+    setDirectoryFollow("2", follow);
     renderHome();
     const cards = await artistCards();
     const card = cardOf(cards, "山田");
     fireEvent.click(within(card).getByRole("button", { name: "更多操作：山田" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "在 pixiv 上取消关注" }));
     await waitFor(() => expect(fake.calls("subscription_set_follow")).toHaveLength(1));
-    expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "2", on: false });
+    expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "2", on: false, private: false });
     expect(fake.calls("artist_subscriptions_set")).toHaveLength(0);
     fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
     await waitFor(() => expect(fake.calls("subscription_set_follow")).toHaveLength(2));
-    expect(fake.calls("subscription_set_follow")[1].args).toEqual({ userId: "2", on: true });
+    expect(fake.calls("subscription_set_follow")[1].args).toEqual({
+      userId: "2",
+      on: true,
+      private: follow === "private",
+    });
+  });
+
+  it("只知道已关注时，撤销按非公开恢复", async () => {
+    const { result } = renderHook(() => useFeedback(), { wrapper: ToastProvider });
+    await act(async () => {
+      await result.current.unfollow({ userId: "2", name: "山田" }, "unknown");
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+    expect(fake.calls("subscription_set_follow")[1].args).toEqual({ userId: "2", on: true, private: true });
+  });
+
+  it("手动重新关注后，旧撤销不能覆盖新的关注", async () => {
+    const { result } = renderHook(() => useFeedback(), { wrapper: ToastProvider });
+    const artist = { userId: "2", name: "山田" };
+    await act(async () => {
+      await result.current.unfollow(artist, "private");
+    });
+    const undo = await screen.findByRole("button", { name: "撤销" });
+    await act(async () => {
+      await result.current.setFollow(artist, true);
+    });
+    fireEvent.click(undo);
+    expect(fake.calls("subscription_set_follow")).toHaveLength(2);
   });
 
   it("⋯ 里取消订阅也走统一写入口，不动 pixiv 上的关注", async () => {

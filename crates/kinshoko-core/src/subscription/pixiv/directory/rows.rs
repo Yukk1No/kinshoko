@@ -23,10 +23,15 @@ struct Member {
     previews: Vec<DirectoryPreview>,
 }
 
+// pixiv_follow_write.followed 原来只写 0（取消）和 1（公开），保留旧记录的含义。
+pub(super) const UNFOLLOWED: i64 = 0;
+pub(super) const PUBLIC: i64 = 1;
+pub(super) const PRIVATE: i64 = 2;
+
 /// 在 Kinshoko 里写的关注。
 struct Write {
     artist_id: String,
-    followed: bool,
+    visibility: FollowState,
     written_at: i64,
 }
 
@@ -158,7 +163,11 @@ fn writes(conn: &Connection, owner: &str) -> Result<Vec<Write>, rusqlite::Error>
     let rows = stmt.query_map([owner], |r| {
         Ok(Write {
             artist_id: r.get(0)?,
-            followed: r.get(1)?,
+            visibility: match r.get::<_, i64>(1)? {
+                UNFOLLOWED => FollowState::None,
+                PUBLIC => FollowState::Public,
+                _ => FollowState::Private,
+            },
             written_at: r.get(2)?,
         })
     })?;
@@ -211,13 +220,13 @@ fn combine(
     // (画师 ID, 关系, 看到关系的时间)，按显示的先后。
     let mut order: Vec<(String, FollowState, Option<i64>)> = Vec::new();
     let mut placed = HashSet::new();
-    for write in writes.iter().filter(|w| w.followed) {
-        let state = match by_id.get(write.artist_id.as_str()) {
-            Some(member) => member.visibility,
-            None => FollowState::Public,
-        };
+    for write in writes.iter().filter(|w| w.visibility != FollowState::None) {
         placed.insert(write.artist_id.clone());
-        order.push((write.artist_id.clone(), state, Some(write.written_at)));
+        order.push((
+            write.artist_id.clone(),
+            write.visibility,
+            Some(write.written_at),
+        ));
     }
     for member in &members {
         if placed.contains(&member.artist_id) || written.contains_key(member.artist_id.as_str()) {

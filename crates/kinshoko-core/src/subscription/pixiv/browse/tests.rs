@@ -42,9 +42,20 @@ fn bookmark_and_follow_writes() {
             form: vec![("illust_id", "5".to_owned())],
         }
     );
-    assert_eq!(follow_write("9", true).unwrap().path, "/v1/user/follow/add");
+    for (private, visibility) in [(false, "public"), (true, "private")] {
+        assert_eq!(
+            follow_write("9", true, private).unwrap(),
+            Write {
+                path: "/v1/user/follow/add",
+                form: vec![
+                    ("user_id", "9".to_owned()),
+                    ("restrict", visibility.to_owned())
+                ],
+            }
+        );
+    }
     assert_eq!(
-        follow_write("9", false).unwrap(),
+        follow_write("9", false, true).unwrap(),
         Write {
             path: "/v1/user/follow/delete",
             form: vec![("user_id", "9".to_owned())],
@@ -55,7 +66,7 @@ fn bookmark_and_follow_writes() {
         bookmark_write("5&x=1", true, false),
         Err(SourceError::Unsupported)
     );
-    assert_eq!(follow_write("", true), Err(SourceError::Unsupported));
+    assert_eq!(follow_write("", true, false), Err(SourceError::Unsupported));
 }
 
 #[test]

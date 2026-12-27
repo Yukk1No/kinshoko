@@ -1,6 +1,7 @@
-import { createContext, useCallback, useContext, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
+import type { FollowState } from "../bindings/FollowState";
 import type { PixivWork } from "../bindings/PixivWork";
 import { errorText } from "../ipc";
 import { subscriptionSetBookmark, subscriptionSetFollow } from "../ipc/pixivBrowse";
@@ -13,7 +14,7 @@ export type FeedbackWriteOptions = {
   quiet?: boolean;
   /** 静默写入仍把失败原因交给调用方汇总。 */
   onError?: (error: unknown) => void;
-  /** 收藏成公开还是非公开；不给时 R-18 作品收成非公开，其余公开。 */
+  /** 收藏或关注是否非公开；默认仅 R-18 收藏非公开。 */
   private?: boolean;
   /**
    * 关注成功后对还没订阅的画师给带“订阅”的轻提示；默认给。画师页名片旁边就有“订阅”，传假不给。
@@ -153,15 +154,27 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
   const latestSubs = useRef(subs);
   latestSubs.current = subs;
 
+  const followUndo = useRef(new Map<string, symbol>());
+  useEffect(() => {
+    const tokens = followUndo.current;
+    return () => tokens.clear();
+  }, []);
   const setFollow = useCallback(
-    async (artist: Artist, on: boolean, options: FeedbackWriteOptions = {}) => {
+    async (artist: Artist, on: boolean, options: FeedbackWriteOptions & { undo?: symbol } = {}) => {
+      if (expired) {
+        if (!options.quiet) toast?.error(t("reason.loginExpired"));
+        return false;
+      }
       const key = `a:${artist.userId}`;
       if (!begin(key)) return false;
+      // 任一入口再次写这位画师时，旧提示都不能再改关注。
+      if (options.undo) followUndo.current.set(artist.userId, options.undo);
+      else followUndo.current.delete(artist.userId);
       const before = follows.get(artist.userId);
       setFollows((map) => new Map(map).set(artist.userId, on));
       try {
         try {
-          await subscriptionSetFollow(artist.userId, on);
+          await subscriptionSetFollow(artist.userId, on, options.private ?? false);
         } catch (error) {
           setFollows((map) => restore(map, artist.userId, before));
           options.onError?.(error);
@@ -183,7 +196,34 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
         end(key);
       }
     },
-    [t, begin, end, follows, subs, toast],
+    [t, begin, end, follows, subs, toast, expired],
+  );
+
+  const setFollowRef = useRef(setFollow);
+  setFollowRef.current = setFollow;
+  const unfollow = useCallback(
+    async (artist: Artist, previous: FollowState) => {
+      const token = Symbol();
+      const tokens = followUndo.current;
+      const release = () => tokens.get(artist.userId) === token && tokens.delete(artist.userId);
+      const removed = await setFollow(artist, false, { undo: token });
+      if (!removed || !toast || tokens.get(artist.userId) !== token) {
+        release();
+        return;
+      }
+      toast.show({
+        title: t("browse.unfollowedArtist", { name: artist.name }),
+        onClose: release,
+        action: {
+          kind: "undo",
+          onClick: () => {
+            // 只知道已关注时，不能推断原来是公开关注。
+            if (release()) void setFollowRef.current(artist, true, { private: previous !== "public" });
+          },
+        },
+      });
+    },
+    [setFollow, toast, t],
   );
 
   const setBookmarkRef = useRef(setBookmark);
@@ -237,6 +277,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
     setBookmark,
     unbookmark,
     setFollow,
+    unfollow,
     bookmarkPending,
     followPending,
   };

@@ -75,8 +75,8 @@ export function subscriptionSetBookmark(illustId: string, on: boolean, isPrivate
 }
 
 /** 在 pixiv 上关注或取消关注一位画师（#461 第 5 步）。只写 pixiv，不增删订阅。 */
-export function subscriptionSetFollow(userId: string, on: boolean): Promise<void> {
-  return commands.subscription.subscriptionSetFollow({ userId, on }).then(() => undefined);
+export function subscriptionSetFollow(userId: string, on: boolean, isPrivate: boolean): Promise<void> {
+  return commands.subscription.subscriptionSetFollow({ userId, on, private: isPrivate }).then(() => undefined);
 }
 
 const IMAGE_HOST = "https://i.pximg.net/";
