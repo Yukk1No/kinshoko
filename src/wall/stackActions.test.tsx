@@ -104,10 +104,24 @@ function menuRows(cards: BrowserCard[]) {
     .map((row) => row.textContent);
 }
 
+it("收起的图集右键打开不标 Enter，单页仍标 Enter", () => {
+  const cover = stack("pixiv:1", ["a0", "a1"]);
+  expect(menuRows([cover])[0]).toBe("打开");
+  cleanup();
+  expect(menuRows([cover.set!.pages[0]])[0]).toBe("打开Enter");
+});
+
+it("多选超过上限且包含图集，同时写明上限与只钉封面", () => {
+  const cards = [stack("pixiv:1", ["a0", "a1"]), ...Array.from({ length: 29 }, (_, i) => card(String(i)))];
+  expect(menuRows(cards)).toContain("钉住前 20 张（图集只钉封面）P");
+});
+
 it("右键整摞：移到回收站写明这一摞的张数；多选时算上每一摞的全部页，钉住只算封面", () => {
-  expect(menuRows([stack("pixiv:1", ["a0", "a1", "a2"])])).toContain("移到回收站（3 张）Del");
+  const single = menuRows([stack("pixiv:1", ["a0", "a1", "a2"])]);
+  expect(single).toContain("移到回收站（3 张）Del");
+  expect(single).toContain("钉住整图（图集只钉封面）P");
   cleanup();
   const rows = menuRows([stack("pixiv:1", ["a0", "a1", "a2"]), card("b")]);
-  expect(rows).toContain("钉住 2 张P");
+  expect(rows).toContain("钉住 2 张（图集只钉封面）P");
   expect(rows).toContain("移到回收站（4 张）Del");
 });

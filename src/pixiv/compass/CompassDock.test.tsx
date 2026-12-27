@@ -53,6 +53,29 @@ describe("巡航：五个去处与搜索", () => {
     expect(props.search.onOpen).toHaveBeenCalledTimes(1);
   });
 
+  it("搜索已展开时 Ctrl+F 重新聚焦原输入框，保留搜索词", () => {
+    const { props, rerender } = renderDock();
+    rerender({ search: { ...props.search, open: true, text: "海岸" } });
+    const input = screen.getByRole<HTMLInputElement>("searchbox");
+    expect(document.activeElement).toBe(input);
+    input.blur();
+    expect(document.activeElement).not.toBe(input);
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+    expect(document.activeElement).toBe(input);
+    expect(input.value).toBe("海岸");
+    expect(props.search.onOpen).not.toHaveBeenCalled();
+  });
+
+  it("Esc 收起搜索后焦点回到搜索按钮", async () => {
+    const { props, rerender } = renderDock();
+    rerender({ search: { ...props.search, open: true } });
+    fireEvent.keyDown(screen.getByRole("searchbox"), { key: "Escape" });
+    expect(props.search.onClose).toHaveBeenCalledTimes(1);
+    rerender({ search: props.search });
+    const button = within(nav()).getByRole("button", { name: "搜索，Ctrl+F" });
+    await waitFor(() => expect(document.activeElement).toBe(button));
+  });
+
   it("不加 Alt+数字切去处", () => {
     const { props } = renderDock();
     fireEvent.keyDown(window, { key: "3", altKey: true });

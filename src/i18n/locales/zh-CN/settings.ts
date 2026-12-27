@@ -51,6 +51,7 @@ export default {
     clear: "清除",
     set: "设置",
     change: "更换",
+    fixedConflict: "这个快捷键已用于“{{action}}”",
     fixedHint: "固定按键，在主窗口里用",
     safeMode: "安全模式",
     details: "显示或隐藏详情",

@@ -497,9 +497,15 @@ export function useWallInteractions<T extends WallItem>({
       }
       const at =
         e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item], [data-wall-control]") : null;
+      const unmodified = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+      // Buttons own their native activation keys. Let page shortcuts bubble from a focused badge.
+      if (unmodified && at?.hasAttribute("data-wall-control") && (e.key === "Enter" || e.key === " ")) {
+        e.stopPropagation();
+        return;
+      }
       const atId = at?.dataset.wallItem ?? at?.dataset.wallControl ?? "";
       const inTray = curTrayIds.size > 0 && curTrayIds.has(atId);
-      if (e.key === "Escape" && curTray && curTrayIds.size && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      if (unmodified && e.key === "Escape" && curTray && curTrayIds.size) {
         e.preventDefault();
         if (!dropTraySelection()) {
           prepareTrayClose();

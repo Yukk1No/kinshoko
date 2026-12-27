@@ -50,6 +50,7 @@ const settings: Translation<typeof zh> = {
     clear: "Clear",
     set: "Set",
     change: "Change",
+    fixedConflict: "This shortcut is already used for “{{action}}”.",
     fixedHint: "Fixed key, works in the main window",
     safeMode: "Safe mode",
     details: "Show or hide details",
