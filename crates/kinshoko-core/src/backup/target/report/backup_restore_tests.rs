@@ -416,6 +416,45 @@ fn backup_restore_recovery_reports_each_journal_problem() {
     assert!(stage.exists(), "不属于本批次的暂存位置不删");
 }
 
+/// 旧版本恢复成功后只清掉了一部分暂存（`owner` 已删）：以前每次恢复都在这里报错。
+/// 内容已核对过，不能撤回，改为等登记。
+#[test]
+fn a_stage_left_half_removed_neither_blocks_nor_deletes_restored_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = std::path::absolute(dir.path()).unwrap();
+    let id = "0123456789abcdef0123456789abcdef";
+    let stage = root.join(format!(".kinshoko-restore-{id}.incomplete"));
+    fs::create_dir_all(stage.join(".read")).unwrap();
+    let restored = root.join("主库（恢复）");
+    let library = Library::create(&restored, "主库（恢复）").unwrap();
+    let library_id = library.info().id.clone();
+    drop(library);
+    let groups = ReferenceGroups::open(&root.join("groups")).unwrap();
+    let journals = groups.restore_journal_dir();
+    fs::create_dir_all(&journals).unwrap();
+    let owned = json!([
+        { "id": library_id, "old_id": "old", "root": restored },
+        { "id": "gone", "old_id": "gone", "root": root.join("已删掉的") }
+    ]);
+    fs::write(
+        journals.join(format!("{id}.json")),
+        journal(id, &stage, owned),
+    )
+    .unwrap();
+
+    assert_eq!(crate::backup::recover_restores(&groups).unwrap(), 0);
+    assert!(stage.exists(), "启动时不碰恢复到的位置");
+    assert_eq!(Library::inspect(&restored).unwrap().id, library_id);
+    let pending = crate::backup::pending_restores(&groups).unwrap();
+    let libraries: Vec<_> = pending[0].libraries.iter().map(|l| &l.id).collect();
+    assert_eq!(libraries, [&library_id]);
+
+    crate::backup::settle_restores(&groups, &|id| id == library_id).unwrap();
+    assert!(!stage.exists());
+    assert!(restored.exists());
+    assert_eq!(fs::read_dir(&journals).unwrap().count(), 0);
+}
+
 fn open_restore_failure(
     backup_dir: &Path,
     work_dir: &Path,

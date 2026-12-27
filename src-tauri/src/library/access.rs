@@ -244,15 +244,17 @@ pub fn registered<R: Runtime>(
 
 /// 把恢复出的资料库登记到本设备，不切换过去（#69）。全部登记或一个也不登记：有一个位置
 /// 核对不过或登记表写不进去时登记表不变，也就不发 `RegistryChanged`（#888）。
+/// 核对位置时不持锁：恢复到的网络盘断开时，别的图库照常能用。
 pub fn register_restored<R: Runtime>(
     app: &AppHandle<R>,
-    roots: &[PathBuf],
+    restored: &[kinshoko_core::RestoredLocation],
 ) -> Result<(), CommandError> {
+    let inspected = DeviceLibraries::inspect_restored(&registered(app)?, restored)?;
     let state = app.state::<LibraryState>();
     state
         .session
         .with_transition_commit(
-            |libraries| libraries.add_registrations(roots).map(drop),
+            |libraries| libraries.add_registrations(inspected),
             |()| {
                 state.release_readers();
                 publish(app, AppNotice::RegistryChanged);

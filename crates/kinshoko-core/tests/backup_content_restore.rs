@@ -15,6 +15,7 @@ use backup_content::*;
 use kinshoko_core::Library;
 use kinshoko_core::backup::{
     BackupSource, BackupSources, BackupTarget, RestoreRequest, ScopeSelection, compute_scope,
+    pending_restores, recover_restores, settle_restores,
 };
 use kinshoko_core::library::{ContentRating, ImageEdit};
 use kinshoko_core::library::{LocalizedName, TagAlias, TagEdit, TagNamespace, TagRef};
@@ -446,6 +447,89 @@ fn interrupted_and_failed_publication_rolls_back_only_its_batch_then_can_retry()
             );
         }
     }
+}
+
+/// 内容核对完、登记之前进程结束：不撤回，补登记时不用再读备份（ADR 0021）。
+#[test]
+fn a_restore_interrupted_before_registration_is_registered_later_without_the_backup() {
+    let temp = tempfile::tempdir().unwrap();
+    let (a, image_a, _) = tagged(temp.path(), "A", 70);
+    let (b, _, _) = tagged(temp.path(), "B", 71);
+    let source_groups = ReferenceGroups::open(&temp.path().join("source-groups")).unwrap();
+    source_groups
+        .save_group("A-参考", &mut [pin(&a, &image_a, "A-pin")])
+        .unwrap();
+    let registry = [registration(&a), registration(&b)];
+    let scope = compute_scope(
+        &registry,
+        &source_groups.list().unwrap(),
+        &ScopeSelection::All,
+    );
+    let mut app = TagCatalog::open(&temp.path().join("existing-app")).unwrap();
+    app.synchronize(&a).unwrap();
+    app.synchronize(&b).unwrap();
+    let backup = temp.path().join("backup");
+    std::fs::create_dir_all(&backup).unwrap();
+    BackupTarget::new(&backup)
+        .run_with_catalog(
+            &scope,
+            &BackupSources {
+                libraries: &registry,
+                groups: &source_groups,
+            },
+            &app.inspect().unwrap(),
+            at(1),
+            &mut |_| {},
+        )
+        .unwrap();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["content_restore_fault_child", "--exact", "--ignored"])
+        .env("KINSHOKO_T12_FAULT_ROOT", temp.path())
+        .env("KINSHOKO_FAULT", "content_restore_committed@1")
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(99));
+    std::fs::remove_dir_all(&backup).unwrap();
+
+    let groups = ReferenceGroups::open(&temp.path().join("target-groups")).unwrap();
+    let restored = temp.path().join("restored");
+    assert_eq!(recover_restores(&groups).unwrap(), 0, "核对过的内容不撤回");
+    assert_eq!(groups.list().unwrap().len(), 1);
+    let pending = pending_restores(&groups).unwrap();
+    assert_eq!(pending.len(), 1);
+    assert_eq!(pending[0].libraries.len(), 2);
+
+    // 登记表写不进去：仍留着待办，也不会多出一份图库。
+    let device_dir = temp.path().join("device");
+    std::fs::create_dir_all(device_dir.join("device.json.tmp")).unwrap();
+    let mut device = kinshoko_core::DeviceLibraries::open(&device_dir).unwrap();
+    let register = |device: &mut kinshoko_core::DeviceLibraries| {
+        let inspected = kinshoko_core::DeviceLibraries::inspect_restored(
+            device.libraries(),
+            &pending[0].libraries,
+        )?;
+        device.add_registrations(inspected)
+    };
+    assert!(register(&mut device).is_err());
+    settle_restores(&groups, &|_| false).unwrap();
+    assert_eq!(std::fs::read_dir(&restored).unwrap().count(), 2, "只剩图库");
+    assert_eq!(pending_restores(&groups).unwrap(), pending);
+
+    std::fs::remove_dir(device_dir.join("device.json.tmp")).unwrap();
+    register(&mut device).unwrap();
+    // 只登记了一部分时，已登记的不再列出。
+    let first = &pending[0].libraries[0].id;
+    settle_restores(&groups, &|id| id == first).unwrap();
+    assert_eq!(
+        pending_restores(&groups).unwrap()[0].libraries,
+        pending[0].libraries[1..]
+    );
+    let registered = device.libraries().to_vec();
+    settle_restores(&groups, &|id| registered.iter().any(|l| l.id == id)).unwrap();
+    assert!(pending_restores(&groups).unwrap().is_empty());
+    assert_eq!(recover_restores(&groups).unwrap(), 0);
+    assert_eq!(registered.len(), 2);
+    assert_eq!(std::fs::read_dir(&restored).unwrap().count(), 2);
 }
 
 #[test]

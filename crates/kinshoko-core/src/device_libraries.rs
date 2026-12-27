@@ -25,6 +25,7 @@ mod writer_wait;
 pub use capture_destination::{CaptureDestinationBasis, FixedCaptureDestination};
 use imports::OwnedImport;
 pub use imports::{DefinitionPublicationError, PublicationWarning};
+pub use registration::{InspectedLibraries, RestoredLocation};
 pub use relocation::{LibraryMove, LibraryMoveError, StagedMove};
 use writer_wait::FinishSignal;
 pub use writer_wait::{
