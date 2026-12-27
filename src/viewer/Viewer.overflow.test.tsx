@@ -83,6 +83,7 @@ describe("Viewer Dock overflow", () => {
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
     const trigger = screen.getByRole("button", { name: "更多工具" });
     const open = async () => {
+      await waitFor(() => expect(screen.queryByRole("menu", { name: "更多工具" })).toBeNull());
       fireEvent.click(trigger);
       return within(await screen.findByRole("menu", { name: "更多工具" }));
     };
@@ -117,7 +118,7 @@ describe("Viewer Dock overflow", () => {
     expect(screen.getByRole("button", { name: /^水平翻转/, pressed: true })).toBeTruthy();
     fireEvent.click(menu.getByRole("menuitemcheckbox", { name: /^框选局部/, checked: false }));
 
-    expect(trigger.closest("header")?.hasAttribute("inert")).toBe(true);
+    await waitFor(() => expect(trigger.closest("header")?.hasAttribute("inert")).toBe(true));
   });
 
   it("keeps Escape working when hiding Details replaces the overflow trigger", async () => {
@@ -254,6 +255,24 @@ describe("Viewer Dock overflow", () => {
     const menu = await screen.findByRole("menu", { name: "更多工具" });
     expect(within(menu).queryByRole("menuitemcheckbox", { name: /^(水平翻转|黑白预览)/ })).toBeNull();
     expect(within(menu).getByRole("menuitem", { name: /^下一张/ })).toBeTruthy();
+  });
+
+  it.each(["上一张", "下一张", "放大", "返回图片墙", "只看画"])("缩窄窗口收起%s后，查看器仍接住翻页和 Esc", (name) => {
+    let width = 1000;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    const close = vi.fn(),
+      step = vi.fn();
+    render(<Viewer libraryId="L1" card={card} onClose={close} onStep={step} position={{ index: 1, total: 3 }} />);
+    const button = screen.getByRole("button", { name });
+    button.focus();
+    width = 256;
+    fireEvent.resize(window);
+    expect(button.isConnected).toBe(false);
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "原图查看器" }));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(step).toHaveBeenCalledWith(1);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(close).toHaveBeenCalledOnce();
   });
 
   it("offers all four Background swatches in the narrow Dock's overflow", async () => {

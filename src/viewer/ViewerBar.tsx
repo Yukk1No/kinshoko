@@ -1,7 +1,7 @@
 import { MenuItem } from "../ui/Menu";
 import { WinCtrls } from "../ui/WinCtrls";
 import { Maximize, Minimize, ArrowLeft, ChevronLeft, ChevronRight, Minus, Plus } from "kubai-icons-react/line";
-import { type ReactNode, type RefObject, useLayoutEffect, useRef } from "react";
+import { type ReactNode, type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { Tip } from "../ui/Tip";
@@ -41,6 +41,16 @@ export function ViewerBar({
   width,
 }: Props) {
   const { t } = useTranslation(["viewer", "common"]);
+  // Transfer focus before a responsive slot is removed. After removal the browser only reports body.
+  const slotRef = useCallback(
+    (slot: HTMLElement | null) => {
+      if (!slot) return;
+      return () => {
+        if (slot.contains(slot.ownerDocument.activeElement)) viewer.current?.focus({ preventScroll: true });
+      };
+    },
+    [viewer],
+  );
   const previous = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const previousDisabled = !!position && position.index <= 0;
@@ -81,6 +91,7 @@ export function ViewerBar({
       {showBack && (
         <button
           type="button"
+          ref={slotRef}
           className="k-btn is-quiet viewer-back"
           aria-label={t("backLabel")}
           onClick={onBack}
@@ -98,7 +109,7 @@ export function ViewerBar({
       {navigation && (
         <>
           {showIndex && <span className="viewer-index">{counter}</span>}
-          <div className="viewer-navigation">
+          <div ref={slotRef} className="viewer-navigation">
             <Tip label={t("previous")} keys="←">
               <button
                 type="button"
@@ -129,7 +140,7 @@ export function ViewerBar({
         </>
       )}
       {zoom && (
-        <div className="viewer-zoom" data-viewer-zoom>
+        <div ref={slotRef} className="viewer-zoom" data-viewer-zoom>
           <Tip label={t("zoomOut")} keys="-">
             <button
               type="button"
@@ -180,6 +191,7 @@ export function ViewerBar({
         <Tip label={focusLabel} keys="F">
           <button
             type="button"
+            ref={slotRef}
             className="k-icon-btn viewer-focus"
             aria-label={focusLabel}
             onClick={onFocusToggle}

@@ -223,3 +223,12 @@ it("查看器只占一行，工具与窗口按钮同高，只有观察标记在�
   expect(css).toContain(".k-popup[data-darkroom]");
   expect(css).toContain('.viewer[data-idle] .viewer-tools :is([data-dock-id="flip"], [data-dock-id="grayscale"])');
 });
+
+it("只看画覆盖图片、订阅和没有图库的截图主区", () => {
+  const rules = allDecls({ "viewer.css": sheets["../viewer/viewer.css"] });
+  const fullscreen = rules.filter(
+    (d) => d.prop === "position" && d.value === "fixed" && d.scope.includes("[data-focus]"),
+  );
+  for (const host of [".main-shadow", ".pw-main", ".app-main-centered"])
+    expect(fullscreen.some((d) => d.scope.includes(host))).toBe(true);
+});

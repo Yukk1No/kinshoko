@@ -155,6 +155,7 @@
   --pin-ring: rgba(255, 255, 255, 0.6);
   /* viewer grounds: neutral greys and checks; the mid ground stays at 50 % gray for judging values */
   --ground-dark: #202020;
+  --viewer-dark-glass: color-mix(in srgb, var(--ground-dark) 92%, transparent);
   --ground-mid: #808080;
   --ground-light: #d9d9d9;
   --checker-a: #d9d9d9;

@@ -143,7 +143,7 @@
 .app-shell:has(.app-workspace:not([hidden]) .viewer[data-focus]) .rail {
   visibility: hidden;
 }
-:is(.main-shadow, .pw-main):has(.viewer[data-focus]) {
+:is(.main-shadow, .pw-main, .app-main-centered):has(.viewer[data-focus]) {
   position: fixed;
   inset: 0;
   z-index: var(--z-sidebar-float);
@@ -194,18 +194,18 @@
   z-index: -1;
   background: var(--glass-bg);
   backdrop-filter: var(--glass-blur);
-  box-shadow: inset 0 -1px var(--line);
+  border-bottom: 1px solid var(--line);
   pointer-events: none;
 }
 .viewer[data-darkroom] .viewer-bar,
 .k-popup[data-darkroom] {
   color-scheme: dark;
-  --surface: color-mix(in srgb, var(--ground-dark) 94%, white);
-  --glass-bg: color-mix(in srgb, var(--surface) 92%, transparent);
   color: var(--ink);
 }
+.viewer[data-darkroom] .viewer-bar::before,
+.viewer[data-darkroom] .k-dock-tray,
 .k-popup[data-darkroom] {
-  background: var(--glass-bg);
+  background: var(--viewer-dark-glass);
   backdrop-filter: var(--glass-blur);
 }
 .viewer-bar .viewer-back {
@@ -236,10 +236,8 @@
 }
 .viewer-index {
   flex: none;
-  width: 112px;
+  min-width: 112px;
   text-align: right;
-  overflow: hidden;
-  text-overflow: ellipsis;
   color: var(--ink-2);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
@@ -260,10 +258,12 @@
 .viewer-bar .k-icon-btn:disabled {
   opacity: var(--disabled-opacity);
 }
+.viewer-zoom {
+  color: var(--ink-2);
+}
 .viewer-zoom output {
   width: 52px;
   text-align: center;
-  color: var(--ink-2);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
 }
