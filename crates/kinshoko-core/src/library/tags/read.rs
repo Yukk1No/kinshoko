@@ -9,45 +9,78 @@ pub(in crate::library) struct TagRow {
     pub(in crate::library) external: Vec<String>,
 }
 
-/// 读取若干标签的命名空间、名称与外部对应。
+pub(in crate::library) const TAG_BATCH: usize = 256;
+
+// 用同一组参数读四张表，避免多值名称与外部对应相乘。每个标签内的顺序决定显示名。
+const TAG_ROWS: &str =
+    "SELECT id, namespace FROM tag WHERE id IN (SELECT value FROM json_each(?1))";
+const TAG_NAMES: &str = "SELECT tag_id, lang, name FROM tag_name
+    WHERE tag_id IN (SELECT value FROM json_each(?1)) ORDER BY tag_id, lang";
+const TAG_EXTERNAL: &str = "SELECT tag_id, name FROM tag_external
+    WHERE tag_id IN (SELECT value FROM json_each(?1)) ORDER BY tag_id, name";
+const TAG_SOURCES: &str = "SELECT tag_id, lang, name FROM tag_source_name
+    WHERE tag_id IN (SELECT value FROM json_each(?1)) ORDER BY tag_id, rowid";
+
+/// 读取若干标签的命名空间、名称与外部对应。归并目标也可能在原标签中，先按身份去重。
 pub(in crate::library) fn load_tags(
     conn: &rusqlite::Connection,
     ids: impl IntoIterator<Item = String>,
 ) -> Result<HashMap<String, TagRow>, Error> {
-    let mut out = HashMap::new();
-    let mut tag = conn.prepare_cached("SELECT namespace FROM tag WHERE id = ?1")?;
-    let mut names =
-        conn.prepare_cached("SELECT lang, name FROM tag_name WHERE tag_id = ?1 ORDER BY lang")?;
-    let mut external =
-        conn.prepare_cached("SELECT name FROM tag_external WHERE tag_id = ?1 ORDER BY name")?;
-    for id in ids {
-        if out.contains_key(&id) {
-            continue;
+    let mut ids: Vec<_> = ids.into_iter().collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let mut out = HashMap::with_capacity(ids.len());
+    for chunk in ids.chunks(TAG_BATCH) {
+        let wanted = serde_json::to_string(chunk).map_err(std::io::Error::other)?;
+        let mut tags = conn.prepare_cached(TAG_ROWS)?;
+        let mut rows = tags.query([&wanted])?;
+        let before = out.len();
+        while let Some(row) = rows.next()? {
+            out.insert(
+                row.get::<_, String>(0)?,
+                TagRow {
+                    namespace: TagNamespace::parse(&row.get::<_, String>(1)?)?,
+                    names: Vec::new(),
+                    source_names: Vec::new(),
+                    external: Vec::new(),
+                },
+            );
         }
-        let namespace = tag.query_row([&id], |r| TagNamespace::parse(&r.get::<_, String>(0)?))?;
-        let names = names
-            .query_map([&id], |r| {
-                Ok(LocalizedName {
-                    lang: r.get(0)?,
-                    name: r.get(1)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        let external = external
-            .query_map([&id], |r| r.get(0))?
-            .collect::<Result<Vec<String>, _>>()?;
-        let source_names = crate::library::source_names::load(conn, &id)?;
-        out.insert(
-            id,
-            TagRow {
-                namespace,
-                names,
-                source_names,
-                external,
-            },
-        );
+        if out.len() - before != chunk.len() {
+            return Err(rusqlite::Error::QueryReturnedNoRows.into());
+        }
+        for (sql, source) in [(TAG_NAMES, false), (TAG_SOURCES, true)] {
+            let mut stmt = conn.prepare_cached(sql)?;
+            let mut rows = stmt.query([&wanted])?;
+            while let Some(row) = rows.next()? {
+                let tag = tag_for_row(&mut out, row)?;
+                let names = if source {
+                    &mut tag.source_names
+                } else {
+                    &mut tag.names
+                };
+                names.push(LocalizedName {
+                    lang: row.get(1)?,
+                    name: row.get(2)?,
+                });
+            }
+        }
+        let mut external = conn.prepare_cached(TAG_EXTERNAL)?;
+        let mut rows = external.query([&wanted])?;
+        while let Some(row) = rows.next()? {
+            tag_for_row(&mut out, row)?.external.push(row.get(1)?);
+        }
     }
     Ok(out)
+}
+
+fn tag_for_row<'a>(
+    tags: &'a mut HashMap<String, TagRow>,
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<&'a mut TagRow> {
+    let id: String = row.get(0)?;
+    tags.get_mut(&id)
+        .ok_or(rusqlite::Error::QueryReturnedNoRows)
 }
 
 /// 主语言子标签，例如 `zh-CN` → `zh`。
@@ -497,4 +530,68 @@ mod vocabulary_cache_tests {
             updated.safe_mode
         );
     }
+}
+
+#[test]
+fn tag_reads_run_four_statements_per_256_distinct_ids() {
+    use rusqlite::StatementStatus;
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    db.execute_batch(
+        "CREATE TABLE tag(id TEXT PRIMARY KEY, namespace TEXT);
+         CREATE TABLE tag_name(tag_id TEXT, lang TEXT, name TEXT);
+         CREATE TABLE tag_external(tag_id TEXT, name TEXT);
+         CREATE TABLE tag_source_name(tag_id TEXT, lang TEXT, name TEXT);
+         WITH RECURSIVE ids(n) AS (VALUES(0) UNION ALL SELECT n+1 FROM ids WHERE n<9999)
+         INSERT INTO tag SELECT n, 'general' FROM ids;",
+    )
+    .unwrap();
+    for n in [0usize, 1, 255, 256, 257, 10000] {
+        let ids = (0..n).chain(0..n).map(|i| i.to_string());
+        assert_eq!(load_tags(&db, ids).unwrap().len(), n);
+        for sql in [TAG_ROWS, TAG_NAMES, TAG_EXTERNAL, TAG_SOURCES] {
+            let runs = db
+                .prepare_cached(sql)
+                .unwrap()
+                .reset_status(StatementStatus::Run);
+            assert_eq!(runs as usize, n.div_ceil(256), "{n} ids: {sql}");
+        }
+    }
+}
+
+#[test]
+fn tag_reads_keep_independent_name_orders_and_reject_unknown_ids() {
+    let temp = tempfile::tempdir().unwrap();
+    let lib = crate::Library::create(&temp.path().join("lib"), "test").unwrap();
+    let db = rusqlite::Connection::open(lib.info().root.join("library.sqlite")).unwrap();
+    db.execute_batch(
+        "INSERT INTO tag VALUES('t','work',0),('u','general',0);
+         INSERT INTO tag_name VALUES('t','zh','Z'),('t','en','E');
+         INSERT INTO tag_external VALUES('z','t'),('a','t');
+         INSERT INTO tag_source_name VALUES('t','second','en','eagle'),('t','first','en','eagle');",
+    )
+    .unwrap();
+    let rows = load_tags(&db, ["t".into(), "u".into(), "t".into()]).unwrap();
+    let tag = &rows["t"];
+    assert_eq!(tag.namespace, TagNamespace::Work);
+    assert_eq!(tag.external, ["a", "z"]);
+    assert_eq!(
+        tag.names
+            .iter()
+            .map(|n| n.lang.as_str())
+            .collect::<Vec<_>>(),
+        ["en", "zh"]
+    );
+    assert_eq!(
+        tag.source_names,
+        crate::library::source_names::load(&db, "t").unwrap()
+    );
+    assert!(
+        rows["u"].names.is_empty()
+            && rows["u"].external.is_empty()
+            && rows["u"].source_names.is_empty()
+    );
+    assert!(matches!(
+        load_tags(&db, ["t".into(), "missing".into()]),
+        Err(Error::Db(rusqlite::Error::QueryReturnedNoRows))
+    ));
 }
