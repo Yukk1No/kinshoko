@@ -184,7 +184,15 @@ pub(super) fn cached(
             return Err(Error::SourceChanged);
         }
         let key = format!("{sha}-{label}");
-        pack(&inner.root).put(&key, &rendered.bytes, 0, None, &Default::default())?;
+        let stored = pack(&inner.root).put(&key, &rendered.bytes, 0, None, &Default::default());
+        drop(_publication);
+        if let Err(error) = stored {
+            // Only the pack is expendable. Never serve a replacement under the old identity.
+            if format!("{:x}", Sha256::digest(&bytes)) != sha || !original.is_file() {
+                return Err(Error::SourceChanged);
+            }
+            warn_cache_write(&error);
+        }
         return Ok(Derivative {
             key,
             container: if rendered.mime == "image/png" {
@@ -200,3 +208,17 @@ pub(super) fn cached(
 /// 正在渲染的缓存文件（全进程）。交出的是原图解码失败的原因；渲染好的从缓存读，其余失败（读写文件）
 /// 让后来的重新试。
 static RENDERING: SingleFlight<String> = SingleFlight::new();
+
+fn warn_cache_write(error: &std::io::Error) {
+    use std::time::{Duration, Instant};
+
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if last.is_some_and(|at| at.elapsed() < Duration::from_secs(60)) {
+        return;
+    }
+    *last = Some(Instant::now());
+    drop(last);
+    // 不上界面：运行日志只记录缓存写入失败的类别，不包含原图或缓存路径。
+    crate::diagnostics::warn("缩略图缓存写入失败，使用已渲染的图片", error.kind());
+}
