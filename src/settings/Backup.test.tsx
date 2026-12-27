@@ -651,7 +651,7 @@ describe("图库所在的硬盘没插时", () => {
     render(<BackupSettings />);
     fireEvent.click(await screen.findByRole("button", { name: "历史" }));
     const dates = await screen.findByRole("list", { name: "备份日期" });
-    expect(within(dates).getByText("10月5日 08:00 的备份无法恢复：清单已损坏：EOF")).toBeTruthy();
+    expect(within(dates).getByText("10月5日 08:00 的备份无法恢复：这份记录已损坏")).toBeTruthy();
     expect(
       within(dates).getByText("20261005-080000-abcdef - 副本 的备份无法恢复：备份记录与所选日期不符"),
     ).toBeTruthy();

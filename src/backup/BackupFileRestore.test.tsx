@@ -331,6 +331,37 @@ describe("从备份文件恢复", () => {
     expect(fake.calls("restore_backup_file")).toHaveLength(1);
   });
 
+  it("只恢复参考组时，偏好设置失败不说图库已恢复，重试只恢复设置", async () => {
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      restore_backup_file: {
+        ...report,
+        libraries: [],
+        groups: [{ oldId: unnamed.id, id: "g2", name: "", createdAt }],
+        check: { ...report.check, groups: { checked: 1, problems: [] } },
+      },
+      preview_application_settings: settingsPreview,
+      restore_application_settings: vi
+        .fn()
+        .mockRejectedValueOnce({ code: "settingsBackupChanged" })
+        .mockResolvedValue(restored),
+    });
+    const groupOnly = view({ preview: { ...unnamedView.preview, settings: true } });
+    render(<BackupFileRestore view={groupOnly} onClose={vi.fn()} />);
+    await chooseLocation();
+    await restoreWhenReady();
+    expect(await screen.findByText("未恢复")).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "图库" })).toBeNull();
+    expect(screen.queryByText(/已恢复.*个图库/)).toBeNull();
+    const group = `未命名 ${formatMoment(createdAt)}`;
+    expect(screen.getByText(group)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "重试设置" }));
+    await waitFor(() => expect(screen.queryByText("未恢复")).toBeNull());
+    expect(screen.getByText(group)).toBeTruthy();
+    expect(fake.calls("restore_backup_file")).toHaveLength(1);
+    expect(fake.calls("restore_application_settings")).toHaveLength(2);
+  });
+
   it("图库恢复了但偏好设置没恢复时说清楚，“重试设置”只重做设置", async () => {
     let attempts = 0;
     const fake = fakeBackend.typed({
@@ -420,7 +451,7 @@ describe("从备份文件恢复", () => {
     fireEvent.click(settings);
     await chooseLocation();
     await restoreWhenReady();
-    const confirm = await screen.findByRole("alertdialog", { name: "将替换快捷键和名称偏好" });
+    const confirm = await screen.findByRole("alertdialog", { name: "将替换偏好设置" });
     // 先停在“保留本机”上；风险色只给会替换什么那一句。
     await waitFor(() => expect(document.activeElement).toBe(within(confirm).getByRole("button", { name: "保留本机" })));
     expect([...confirm.querySelectorAll(".k-risk-note")].map((note) => note.textContent)).toEqual([
@@ -453,7 +484,7 @@ describe("从备份文件恢复", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "随这份备份恢复" }));
     await chooseLocation();
     await restoreWhenReady();
-    const confirm = await screen.findByRole("alertdialog", { name: "将替换快捷键和名称偏好" });
+    const confirm = await screen.findByRole("alertdialog", { name: "将替换偏好设置" });
     fireEvent.click(within(confirm).getByRole("button", { name: "替换设置" }));
     expect(await screen.findByText("已恢复")).toBeTruthy();
     expect(fake.calls("preview_application_settings")).toHaveLength(1);

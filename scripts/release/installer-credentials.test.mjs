@@ -24,42 +24,35 @@ describe("pixiv credential cleanup in the Windows installer", () => {
     expect(existsSync("scripts/release/fake-uninstaller.nsi")).toBe(true);
   });
 
-  it("targets the current root, migration staging, and both supported legacy roots", () => {
+  it("never recursively removes application data, including login profiles", () => {
+    const template = readFileSync("src-tauri/installer-template.nsi", "utf8");
+    for (const script of [hooks, template]) {
+      expect(script.match(/^\s*RMDir\s+\/r\b/gim)).toBeNull();
+    }
+    expect(hooks).toContain(String.raw`!insertmacro KINSHOKO_CLEAN_DATA "$INSTDIR\data"`);
+    for (const folder of ["$APPDATA", "$LOCALAPPDATA"]) {
+      expect(template).toContain(`!insertmacro KINSHOKO_CLEAN_DATA "${folder}\\${config.identifier}"`);
+    }
+  });
+
+  it("limits optional cleanup to interactive confirmation and keeps credential retries separate", () => {
+    const post = hooks.slice(hooks.indexOf("!macro NSIS_HOOK_POSTUNINSTALL"));
     for (const root of [
       String.raw`$INSTDIR\data`,
       String.raw`$INSTDIR\data.migrating`,
       String.raw`$APPDATA\dev.kinshoko`,
       String.raw`$LOCALAPPDATA\dev.kinshoko`,
     ]) {
-      for (const artifact of ["pixiv-account.json", "pixiv-account.json.tmp", "pixiv-webview"]) {
-        expect(hooks).toContain(`${root}\\subscriptions\\${artifact}`);
-      }
+      expect(post).toContain(`!insertmacro KINSHOKO_CREDENTIALS "${root}"`);
     }
-  });
-
-  it("keeps the webview cleanup marker when the profile cannot be removed", () => {
-    expect(hooks).toMatch(/ClearErrors[\s\S]*RMDir \/r/);
-    expect(hooks).toMatch(/pixiv-webview\.remove/);
-    expect(hooks).toMatch(
-      /\$\{If\} \$\{Errors\}[\s\S]*FileOpen \$R9 "\$\{MARKER\}" w[\s\S]*\$\{Else\}[\s\S]*Delete "\$\{MARKER\}"/,
+    expect(post).toMatch(
+      /\$UpdateMode <> 1[\s\S]*?\$PassiveMode <> 1[\s\S]*?AndIfNot\} \$\{Silent\}[\s\S]*?IDNO IDYES[\s\S]*?KINSHOKO_CLEAN_DATA/,
     );
-  });
-
-  it("rechecks credential cleanup after optional whole-data deletion", () => {
-    const wholeDataDeletion = hooks.indexOf(String.raw`RMDir /r "$INSTDIR\data"`);
-    const currentRootCredentialCleanup = hooks.indexOf(
-      String.raw`KINSHOKO_DELETE_PIXIV_ACCOUNT $INSTDIR\data\subscriptions\pixiv-account.json`,
-    );
-    expect(wholeDataDeletion).toBeGreaterThanOrEqual(0);
-    expect(currentRootCredentialCleanup).toBeGreaterThan(wholeDataDeletion);
-  });
-
-  it("leaves a pending-removal marker when the account file cannot be deleted", () => {
-    expect(hooks).toContain("pixiv-account.json.remove");
+    expect(hooks).toContain("KINSHOKO_RETRY pixiv-account.json.remove");
+    expect(hooks).toContain("KINSHOKO_RETRY pixiv-webview.remove");
     expect(checkInstaller).toContain("ExpectLockedAccount");
-    expect(hooks).toMatch(
-      /!macro KINSHOKO_DELETE_PIXIV_ACCOUNT PATH MARKER[\s\S]*Delete "\$\{PATH\}"[\s\S]*\$\{If\} \$\{Errors\}[\s\S]*FileOpen \$R8 "\$\{MARKER\}" w[\s\S]*\$\{Else\}[\s\S]*Delete "\$\{MARKER\}"/,
-    );
+    expect(checkInstaller).toContain("ExpectLockedProfile");
+    expect(checkInstaller).toContain("Test-DataCleanup -Work");
   });
 
   it("uses Windows Shell folders for legacy-root preflight and test data", () => {

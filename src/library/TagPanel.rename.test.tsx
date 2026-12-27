@@ -65,7 +65,7 @@ it("点“文/A”打开重命名框，保存当前界面语言的名称偏好�
   expect(await tipText(button)).toBe("尚未翻译");
   fireEvent.click(button);
   const dialog = await screen.findByRole("dialog", { name: "重命名“ahoge”" });
-  expect(dialog.textContent).toContain("词表更新不会替换这个名字，可以在设置里恢复默认");
+  expect(dialog.textContent).toContain("更新内置译名时会保留这个名字，可以在设置里恢复默认");
   expect(dialog.textContent).not.toContain("简体中文");
   const input = within(dialog).getByRole("textbox", { name: "显示名" });
   expect(input.getAttribute("placeholder")).toBeNull();

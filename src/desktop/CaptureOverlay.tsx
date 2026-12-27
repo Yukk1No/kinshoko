@@ -96,8 +96,8 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
   const [busy, setBusy] = useState<CaptureAction | null>(null);
   /** 当前选区的读数（见下）；会话变了就丢掉。 */
   const [readout, setReadout] = useState<{ rect: Rect; original: OriginalPixels | null } | null>(null);
-  /** 按下时的指针位置、按在选区的哪里、当时的选区；松开后为 null。 */
-  const start = useRef<{ at: Point; part: SelectionPart; rect: Rect | null } | null>(null);
+  /** 只跟随按下的那支笔或那个触点。中断时还原按下前的选区。 */
+  const start = useRef<{ pointerId: number; at: Point; part: SelectionPart; rect: Rect | null } | null>(null);
   /** 指针在选区的哪里，决定光标；拖动中保持按下时的部分。 */
   const [hover, setHover] = useState<SelectionPart>("outside");
   const dpr = window.devicePixelRatio;
@@ -177,7 +177,7 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
   };
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    if (busy || (e.target as HTMLElement).closest(".capture-tools")) return;
+    if (busy || start.current || (e.target as HTMLElement).closest(".capture-tools")) return;
     if (e.button === 2) {
       if (!rect) return finish("cancel");
       setRect(null);
@@ -188,19 +188,29 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
     e.currentTarget.setPointerCapture(e.pointerId);
     const point = at(e);
     const part = partAt(point);
-    start.current = { at: point, part, rect };
+    start.current = { pointerId: e.pointerId, at: point, part, rect };
     setHover(part);
     setDragging(true);
   };
   const onPointerMove = (e: PointerEvent) => {
-    if (start.current) follow(at(e));
-    else if (!busy && !(e.target as HTMLElement).closest(".capture-tools")) setHover(partAt(at(e)));
+    if (start.current) {
+      if (start.current.pointerId === e.pointerId) follow(at(e));
+      return;
+    }
+    if (!busy && !(e.target as HTMLElement).closest(".capture-tools")) setHover(partAt(at(e)));
   };
   const onPointerUp = (e: PointerEvent) => {
-    if (!start.current) return;
+    if (start.current?.pointerId !== e.pointerId) return;
     follow(at(e));
     start.current = null;
     setDragging(false);
+  };
+  const cancelDrag = (e: PointerEvent) => {
+    if (start.current?.pointerId !== e.pointerId) return;
+    setRect(start.current.rect);
+    start.current = null;
+    setDragging(false);
+    setHover("outside");
   };
 
   const css = (px: number) => `${px / dpr}px`;
@@ -211,7 +221,8 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
+      onPointerCancel={cancelDrag}
+      onLostPointerCapture={cancelDrag}
       onDoubleClick={(e) => {
         if (!(e.target as HTMLElement).closest(".capture-tools")) finish("pin");
       }}

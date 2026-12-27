@@ -59,6 +59,7 @@ ensureDoubleClickLoader();
  */
 export function Wall({
   hidden = false,
+  covered = false,
   workspaceScope,
   onInspectSources,
   results,
@@ -91,7 +92,7 @@ export function Wall({
   onRevealed,
   onRemoving,
   onPutBack,
-}: WallProps & { hidden?: boolean }) {
+}: WallProps & { hidden?: boolean; covered?: boolean }) {
   const viewerOpen = !!viewer;
   const searching = conditions.conditions.length > 0;
   const storeKey = searching ? null : wallAnchorKey(workspaceScope);
@@ -203,9 +204,11 @@ export function Wall({
       setOpenSet(holder.set.key);
       return;
     }
+    // 读页、找锚点和展开图集照常做，等真墙能接焦点才通知跳转完成。
+    if (covered) return;
     sought.current = false;
     arrivedAt.current?.(true);
-  }, [reveal, cards, total, error, trayIds, setOpenSet]);
+  }, [reveal, cards, total, error, trayIds, setOpenSet, covered]);
 
   const getScroller = useCallback(() => coreRef.current?.scroller() ?? null, []);
   useWallCaptureSources({ viewerOpen, getScroller, cards: shown });
@@ -341,7 +344,12 @@ export function Wall({
     check: () => {},
   };
 
-  usePasteShortcut({ onPaste, viewerOpen, getScroller });
+  // Ctrl+V 导入属于整页，不操作底下的图。遮挡期间查外框是否仍在活动页，跳过真墙自己的 inert。
+  usePasteShortcut({
+    onPaste,
+    viewerOpen,
+    getScroller: covered ? () => getScroller()?.closest<HTMLDivElement>(".wall-area") ?? null : getScroller,
+  });
 
   const wallItems = useMemo<WallCardItem[]>(
     () =>
@@ -448,7 +456,7 @@ export function Wall({
         onNearEnd={cursor ? () => void loadMore() : undefined}
         anchorStorageKey={storeKey}
         mapStoredAnchor={(anchor) => storableAnchor(anchor, shownRef.current, tray, trayIds)}
-        suspended={viewer}
+        suspended={viewer || (covered && "external")}
         onViewportChange={onViewportChange}
         tray={
           tray
@@ -535,7 +543,15 @@ export function Wall({
           hidden ? null : createPortal(<div className="fx-layer" ref={fxHost} aria-hidden="true" />, document.body)
         }
         renderScroller={(scrollerProps, children) => (
-          <ContextMenu.Trigger render={<div {...scrollerProps} data-total={total ?? undefined} />}>
+          <ContextMenu.Trigger
+            render={
+              <div
+                {...scrollerProps}
+                data-total={total ?? undefined}
+                onKeyDownCapture={covered ? (e) => e.stopPropagation() : undefined}
+              />
+            }
+          >
             {children}
           </ContextMenu.Trigger>
         )}

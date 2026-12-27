@@ -1,6 +1,6 @@
 // 打开 Kinshoko 文件的对话框只有一个，挂在应用最外层：设置页、欢迎页、拖入窗口与导入都从这里打开。
 // 打开前先读根清单（不看扩展名）：备份文件进恢复对话框，图库文件（分享包）进导入确认；读不了就把原因交给调用方显示。
-import { useEffect, useEffectEvent, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useSyncExternalStore } from "react";
 import type { OpenedPackage } from "../bindings/OpenedPackage";
 import { onFileDrop, onOpenFilesRequested, openPackage, pickBackupFile, takeOpenedFiles } from "../ipc";
 import { pickSharePackagePath } from "../ipc/sharePackage";
@@ -162,17 +162,16 @@ export async function openPackages(
 
 /** 没有图库时拖进窗口的 Kinshoko 文件直接打开；别的文件不理会。 */
 export function usePackageDrop(enabled: boolean, onError: (error: unknown) => void) {
-  const handle = useEffectEvent((paths: string[]) => {
-    if (enabled) void openPackages(paths, onError);
-  });
-  useEffect(() => {
-    const unlisten = onFileDrop((drop) => {
-      if (drop.kind === "drop") handle(drop.paths);
-    });
-    return () => {
-      void unlisten.then((stop) => stop());
-    };
-  }, []);
+  const report = useEffectEvent(onError);
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const owner = new AbortController();
+    void onFileDrop((drop) => {
+      if (drop.kind === "drop") void openPackages(drop.paths, report, () => !owner.signal.aborted);
+      if (drop.kind === "error") report(drop.error);
+    }, owner);
+    return () => owner.abort();
+  }, [enabled]);
 }
 
 /**

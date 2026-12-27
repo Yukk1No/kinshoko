@@ -342,7 +342,8 @@ it.each(["error", "stale"])(
     await act(async () =>
       write.reject(outcome === "stale" ? { code: "deletePreviewStale" } : { code: "system", detail: "write failed" }),
     );
-    if (outcome === "error") expect(onMessage).toHaveBeenCalledWith(expect.stringContaining("write failed"));
+    if (outcome === "error")
+      expect(onMessage).toHaveBeenCalledWith(expect.stringContaining("出了点问题，详情在运行日志里"));
     else expect(dialog.textContent).toContain("刚有变化");
     await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
     expect(calls.map(({ command }) => command)).toEqual([

@@ -1,4 +1,4 @@
-import { createContext, useCallback, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PixivWork } from "../bindings/PixivWork";
 
 type Memory = {
@@ -10,7 +10,20 @@ type Memory = {
   beginRead: () => (work: PixivWork) => PixivWork;
   /** 知道的收藏是公开还是非公开（作品 id → 非公开）：撤销取消收藏时按原样收回去。pixiv 查作品时不说，没有就是不知道。 */
   visibility: { readonly current: Map<string, boolean> };
+  /** 同一作品在图库与订阅页共用一次撤销机会。 */
+  undo?: Map<string, symbol>;
 };
+
+export function useBookmarkSession(account = "") {
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 换了账号就换一份空的。
+  const session = useMemo(
+    () => ({ visibility: { current: new Map<string, boolean>() }, undo: new Map<string, symbol>() }),
+    [account],
+  );
+  // 轻提示比发起取消的来源行活得久。换账号或离开整个会话时，旧提示不能再写。
+  useLayoutEffect(() => () => session.undo.clear(), [session]);
+  return session;
+}
 
 /**
  * pixiv 收藏的会话记忆：图库的详情面板不主动联网查收藏状态，画师点过心形，或在订阅页改过收藏，之后才知道。
@@ -22,6 +35,7 @@ type Memory = {
 export const BookmarkMemory = createContext<Memory | null>(null);
 
 export function useBookmarkMemory(account: string): Memory {
+  const { visibility, undo } = useBookmarkSession(account);
   const [known, setKnown] = useState<{ account: string; works: ReadonlyMap<string, PixivWork> }>({
     account,
     works: new Map(),
@@ -50,11 +64,13 @@ export function useBookmarkMemory(account: string): Memory {
     return (work: PixivWork) => {
       const write = written.current.get(`${account}/${work.id}`);
       const now = write && write.at > at ? { ...work, bookmarked: write.bookmarked } : work;
+      if (write?.bookmarked === false && now.bookmarked) undo.delete(work.id);
       keep(now);
       return now;
     };
-  }, [account, keep]);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 换了账号就换一份空的。
-  const visibility = useMemo(() => ({ current: new Map<string, boolean>() }), [account]);
-  return useMemo(() => ({ recall, remember, beginRead, visibility }), [recall, remember, beginRead, visibility]);
+  }, [account, keep, undo]);
+  return useMemo(
+    () => ({ recall, remember, beginRead, visibility, undo }),
+    [recall, remember, beginRead, visibility, undo],
+  );
 }

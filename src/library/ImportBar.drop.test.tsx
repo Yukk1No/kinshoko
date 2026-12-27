@@ -30,6 +30,6 @@ it("shows the localized reason when a virtual image cannot be staged", async () 
   act(() =>
     onDrop.mock.calls[0][0]({ kind: "error", error: new CommandFailure({ code: "imageDecode", detail: "bad image" }) }),
   );
-  expect(await screen.findByText("无法读取拖入的图片：图片解码失败：bad image")).toBeTruthy();
+  expect(await screen.findByText("无法读取拖入的图片：无法打开这张图片")).toBeTruthy();
   expect(screen.queryByRole("dialog")).toBeNull();
 });

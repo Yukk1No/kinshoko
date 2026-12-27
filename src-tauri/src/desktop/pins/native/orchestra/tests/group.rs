@@ -353,3 +353,37 @@ fn seven_rejected_wakes_preserve_detach_and_fresh_turn_but_not_old_escape() {
             .any(|e| matches!(e, Effect::CloseRequested(..)))
     );
 }
+
+#[test]
+fn group_drag_hides_the_follower_until_its_current_veil_is_drawn() {
+    let mut r = Rig::two();
+    // B stays onscreen as A crosses the left edge.
+    r.o.start_group_drag(B, (1050, 150));
+    r.o.group_dragged((-700, 0));
+    r.run();
+    assert_eq!(r.at(A), (-600, 100));
+    assert!(r.o.shell().window(B).is_some());
+    assert_eq!(r.o.shell().window(A), None);
+    assert_eq!(r.o.shell().key_area(A), None);
+    assert_eq!(r.o.shell().pointer_target(150, 150), None);
+    assert_eq!(r.o.shell().order(), [B, A]);
+    assert!(r.o.views(r.now).iter().all(|v| v.id != A));
+
+    let mut veil = r.home_frame(PinMotion::Jump);
+    veil.geometry = false;
+    veil.look.veiled = true;
+    r.frame(veil);
+    assert_eq!(r.o.shell().window(A), None);
+    r.draws();
+    r.o.group_dragged((0, 0));
+    assert_eq!(r.o.shell().window(A), None);
+    let draw = r.draws().into_iter().find(|job| job.pin == A).unwrap();
+    assert_eq!(draw.veil, 1.0);
+    assert!(draw.caption.lock);
+    r.run();
+    assert_eq!(r.o.shell().pointer_target(150, 150), Some(A));
+    assert!(r.o.shell().key_area(A).is_some());
+    assert_eq!(r.o.shell().order(), [B, A]);
+    let effects = r.o.take_effects();
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Shown(_))));
+}

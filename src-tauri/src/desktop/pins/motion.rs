@@ -12,8 +12,9 @@ pub(super) fn native_frame(
     motion: PinMotion,
     geometry: bool,
 ) -> Option<native::Frame> {
+    let version = native::Look::next_version();
     let saved = lock(&state(app).store).get(pin).cloned()?;
-    let look = look(app, &saved);
+    let look = look(app, &saved, version);
     let pins = lock(&state(app).pins);
     let r = pins.get(pin)?;
     Some(native::Frame {
@@ -27,9 +28,10 @@ pub(super) fn native_frame(
 }
 
 /// 钉图的外观（遮蔽、不能显示的原因、增强边缘）。会查资料库，不要持有锁调用。
-pub(super) fn look(app: &AppHandle, pin: &SavedPin) -> native::Look {
+pub(super) fn look(app: &AppHandle, pin: &SavedPin, version: u64) -> native::Look {
     let appearance = appearance(app, pin);
     native::Look {
+        version,
         veiled: appearance.veiled,
         unavailable: appearance.unavailable,
         edge_contrast: edge_contrast(app),

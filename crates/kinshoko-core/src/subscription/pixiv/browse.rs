@@ -358,13 +358,16 @@ pub(super) fn bookmark_write(
     })
 }
 
-/// 在 pixiv 上关注或取消关注一位画师（公开关注）。
-pub(super) fn follow_write(user_id: &str, on: bool) -> Result<Write, SourceError> {
+/// 在 pixiv 上关注或取消关注一位画师。
+pub(super) fn follow_write(user_id: &str, on: bool, private: bool) -> Result<Write, SourceError> {
     let user_id = id(user_id)?.to_owned();
     Ok(if on {
         Write {
             path: "/v1/user/follow/add",
-            form: vec![("user_id", user_id), ("restrict", "public".to_owned())],
+            form: vec![
+                ("user_id", user_id),
+                ("restrict", restrict(private).to_owned()),
+            ],
         }
     } else {
         Write {

@@ -17,6 +17,8 @@ import { WallActiveContext } from "./PixivInspector";
 export const HOLD_LIMIT_MS = 1000;
 
 const ViewReadyContext = createContext<(ready: boolean) => void>(() => {});
+/** 旧面退场时，外框再读一次当前面的滚动位置。 */
+export const ViewReleasedContext = createContext<(() => void) | null>(null);
 
 /** 一处有东西可看了（有内容、空状态或读取失败的原因）就报 `true`，前一处才退场。 */
 export function useViewReady(ready: boolean) {
@@ -87,6 +89,15 @@ export function HeldViews({
 
   const heldKey = held?.key ?? null;
   const fading = heldKey !== null && (expired || carried === current || ready.has(current));
+  // ArtistCardFlight 在布局时交接焦点、报告 carried。等同一轮布局结束再锁住仍被盖住的去处，首帧前就生效。
+  const [laidOut, setLaidOut] = useState(current);
+  useLayoutEffect(() => setLaidOut(current), [current]);
+  const covered = heldKey !== null && !fading && laidOut === current;
+  const onRelease = useContext(ViewReleasedContext);
+  useLayoutEffect(() => {
+    if (heldKey === null) onRelease?.();
+  }, [heldKey, onRelease]);
+
   useEffect(() => {
     if (heldKey === null) return;
     const timer = fading
@@ -102,6 +113,7 @@ export function HeldViews({
     <HeldView
       key={view.key}
       id={view.key}
+      covered={covered && view.key === current}
       carried={carried === current}
       state={view.key === current ? "shown" : view.key === heldKey ? (fading ? "fading" : "held") : "away"}
       report={report}
@@ -114,12 +126,14 @@ export function HeldViews({
 function HeldView({
   id,
   state,
+  covered,
   carried,
   report,
   children,
 }: {
   id: string;
   state: "shown" | "held" | "fading" | "away";
+  covered: boolean;
   carried: boolean;
   report: (key: string, on: boolean) => void;
   children: ReactNode;
@@ -133,7 +147,7 @@ function HeldView({
       data-held={state === "held" || state === "fading" ? state : undefined}
       data-carried={state === "fading" && carried ? "" : undefined}
       aria-hidden={!shown || undefined}
-      inert={!shown}
+      inert={!shown || covered}
     >
       <WallActiveContext value={shown}>
         <ViewReadyContext value={ready}>{children}</ViewReadyContext>

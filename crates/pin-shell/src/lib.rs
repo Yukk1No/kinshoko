@@ -60,6 +60,12 @@ pub trait PinShell {
     /// 把看得见的槽放到 `rect` 并提交（第一次显示，或 `retarget` 之后）。渲染层先往它画好一帧。
     fn show(&mut self, pin: PinId, rect: ScreenRect);
 
+    /// Hide both slots until a new frame is ready, keeping their stacking position.
+    fn hide_preserving_order(&mut self, pin: PinId);
+
+    /// Previously shown, now offscreen. Re-entry is not a new pin.
+    fn offscreen(&self, pin: PinId) -> bool;
+
     /// 平移看得见的槽；`rect` 的尺寸必须与它现在的相同。
     fn translate(&mut self, pin: PinId, rect: ScreenRect);
 

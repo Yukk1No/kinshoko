@@ -1,3 +1,21 @@
+/** 文件与核对结果的简短说明，不包含文件内部结构或系统原文。 */
+export const fileErrorSummaries = {
+  "zh-CN": {
+    image: "有一张图",
+    damaged: "文件已损坏，请重新获取文件",
+    writeFailed: "无法写入文件，请换个位置重试",
+    countMismatch: "核对后发现数量不同，但内容一致",
+    contentMismatch: "核对后发现内容不一致",
+  },
+  en: {
+    image: "One image",
+    damaged: "The file is damaged. Get another copy and try again.",
+    writeFailed: "Couldn't write the file. Try another location.",
+    countMismatch: "The counts differ, but the contents match.",
+    contentMismatch: "The contents don't match.",
+  },
+};
+
 /** 标签目录、参考组、备份、设置与截图的错误。 */
 export default {
   registry: "无法保存本设备的图库列表：{{detail}}",
@@ -41,26 +59,26 @@ export default {
   packageDamaged: "参考组包已损坏：{{cause}}",
   sharePackageDamaged: "图库文件已损坏，没有导入",
   sharePackageOriginalChanged: "导出期间原图内容变了：{{path}}。请重新导出",
-  sharePackageImportStopped: "{{file}} 没能进库：{{cause}}",
+  sharePackageImportStopped: "有一张图无法导入。{{cause}}",
 
   backupTargetUnavailable: "备份位置不在：{{path}}。请接上移动盘或重新选择备份位置，下次会再试",
   unknownSnapshot: "备份位置里没有这份备份",
   snapshotIncomplete: "这份备份不完整或已损坏，不能恢复：{{cause}}",
-  backupIo: "读写备份失败：{{detail}}",
+  backupIo: "无法读写备份",
 
   backupUnfinished: "备份没有完成",
-  manifestUnreadable: "无法读取清单：{{detail}}",
-  manifestDamaged: "清单已损坏：{{detail}}",
+  manifestUnreadable: "无法读取这份记录",
+  manifestDamaged: "这份记录已损坏",
   notABackup: "不是 Kinshoko 备份",
   backupFromNewerVersion: "由更新版本的 Kinshoko 写成（格式版本 {{version}}）",
-  snapshotLibraryMismatch: "图库“{{name}}”的数据库快照不符",
+  snapshotLibraryMismatch: "图库“{{name}}”的内容与保存时不一致",
   snapshotDefinitionsConflict: "标签信息与当前程序冲突，未恢复内容：{{cause}}",
-  snapshotGroupUnreadable: "参考组“{{name}}”：{{detail}}",
-  snapshotGroupMismatch: "参考组“{{name}}”的快照不符",
-  snapshotCapturesMismatch: "参考组“{{name}}”的截图快照不符",
-  restoreRoundTripMismatch: "恢复后核对不一致，这一批已撤回，可重试",
-  restoreRollbackIncomplete: "{{cause}}；本批次回退未完成：{{rollback}}。重启或重试恢复时会再次回退",
-  restoreJournalDamaged: "内容恢复记录损坏：{{detail}}",
+  snapshotGroupUnreadable: "无法读取参考组“{{name}}”",
+  snapshotGroupMismatch: "参考组“{{name}}”的内容与保存时不一致",
+  snapshotCapturesMismatch: "参考组“{{name}}”的截图与保存时不一致",
+  restoreRoundTripMismatch: "恢复的内容与保存时不一致，已撤销这次恢复，请重试",
+  restoreRollbackIncomplete: "{{cause}}。未能完全撤销这次恢复：{{rollback}}。重启或重新恢复时会再次尝试撤销",
+  restoreJournalDamaged: "恢复记录已损坏",
   restoreJournalMismatch: "内容恢复记录不符",
   restoreJournalLocation: "内容恢复记录的位置无效",
   restoreStageNotOwned: "内容恢复暂存位置不属于本批次",

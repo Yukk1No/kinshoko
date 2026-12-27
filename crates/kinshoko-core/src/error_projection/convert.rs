@@ -189,7 +189,10 @@ impl From<SharePackageError> for ErrorKind {
 }
 
 project_error!(BackupError as E {
-    unit { UnknownSnapshot => UnknownSnapshot, BackupFolderRequired => BackupFolderRequired }
+    unit {
+        UnknownSnapshot => UnknownSnapshot, BackupFolderRequired => BackupFolderRequired,
+        RestoreIntoBackup => RestoreIntoBackup
+    }
     detail { Io => BackupIo }
     boxed_cause { Incomplete => SnapshotIncomplete }
     path { TargetUnavailable => BackupTargetUnavailable }

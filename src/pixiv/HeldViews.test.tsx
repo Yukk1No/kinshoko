@@ -61,8 +61,10 @@ describe("订阅页换去处", () => {
     expect(old!.dataset.held).toBe("held");
     expect(old!.hasAttribute("inert")).toBe(true);
     expect(old!.getAttribute("aria-hidden")).toBe("true");
+    expect(surface("收藏 正在读取")!.hasAttribute("inert")).toBe(true);
     page.load("收藏");
     expect(old!.dataset.held).toBe("fading");
+    expect(surface("收藏")!.hasAttribute("inert")).toBe(false);
     pass(119);
     expect(surface("榜单")).toBe(old);
     pass(1);
@@ -87,8 +89,11 @@ describe("订阅页换去处", () => {
   it("新的迟迟没有内容，旧的也退场，露出“正在读取”", () => {
     const page = start("榜单");
     page.go("收藏");
-    pass(HOLD_LIMIT_MS);
+    pass(HOLD_LIMIT_MS - 1);
+    expect(surface("收藏 正在读取")!.hasAttribute("inert")).toBe(true);
+    pass(1);
     expect(surface("榜单")!.dataset.held).toBe("fading");
+    expect(surface("收藏 正在读取")!.hasAttribute("inert")).toBe(false);
     pass(120);
     expect(surface("榜单")).toBeUndefined();
     expect(surface("收藏 正在读取")).toBeTruthy();
@@ -110,5 +115,6 @@ describe("订阅页换去处", () => {
     page.go("收藏");
     page.toggleSafe();
     expect(surface("榜单")).toBeUndefined();
+    expect(surface("收藏 正在读取")!.hasAttribute("inert")).toBe(false);
   });
 });

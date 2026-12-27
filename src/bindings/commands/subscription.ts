@@ -53,7 +53,7 @@ export type SubscriptionCommands = {
   subscription_resolve_image_artist: Command<"app", { libraryId: string; imageId: string; expectedWorkId: string; ownerUserId: string; safeMode: boolean }, Artist | null>;
   subscription_search_artists: Command<"app", { word: string; next?: string | null }, ArtistsPage>;
   subscription_set_bookmark: Command<"app", { illustId: string; on: boolean; private: boolean }, null>;
-  subscription_set_follow: Command<"app", { userId: string; on: boolean }, null>;
+  subscription_set_follow: Command<"app", { userId: string; on: boolean; private: boolean }, null>;
   subscription_set_libraries: Command<"app", { changes: Array<SubscriptionLibraryWrite> }, Array<Subscription>>;
   subscription_set_library: Command<"app", { ids: Array<string>; libraryId: string }, Array<Subscription>>;
   subscription_set_options: Command<"app", { id: string; includeExplicit: boolean; includeManga: boolean; top?: number | null }, Subscription>;

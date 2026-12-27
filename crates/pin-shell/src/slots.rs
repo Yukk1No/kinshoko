@@ -85,6 +85,16 @@ impl Slots {
         self.pending
     }
 
+    pub fn hide(&mut self) {
+        self.cancel_swap();
+        self.shown = false;
+        self.key_areas = [None, None];
+    }
+
+    pub fn offscreen(&self) -> bool {
+        !self.shown && self.rects[self.visible].is_some()
+    }
+
     pub fn show(&mut self, rect: ScreenRect) {
         self.rects[self.visible] = Some(rect);
         self.shown = true;

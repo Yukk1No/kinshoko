@@ -27,6 +27,69 @@ function Install-Kinshoko {
     if ($code -ne 0) { throw "安装程序退出码 $code" }
 }
 
+# 在临时目录模拟交互确认后的三个根，不触碰本机的真实设置。
+function Test-DataCleanup {
+    param([string]$Work)
+    $remove = @(
+        'settings.json', 'device.json', 'backup.json', 'application-settings-restore.json',
+        'tag-catalog.sqlite', 'tag-catalog.sqlite-wal', 'workspace.sqlite-shm',
+        'subscriptions\subscriptions.db', 'MOVED.txt', 'logs\usage.1.jsonl',
+        'logs\run-2026-12-01.jsonl', 'logs\run-2026-12-01-0001.jsonl',
+        'models\pixai-v1.0-fp16-chunked\model.onnx',
+        'models\pixai-v1.0-fp32-chunked\model.chunked8.verified',
+        'reference-groups\restore-transactions\0123456789abcdef0123456789abcdef.json'
+    )
+    $keep = @(
+        '练习\library.sqlite', '练习\originals\aa\画.png', '未登记\多层\练习\originals\bb\画.png',
+        'settings.json.bak', 'tag-catalog.sqlite.png', 'logs\run-画稿.jsonl', 'logs\run-aaaa-11-22.jsonl',
+        'models\pixai-v1.0-fp16-chunked\练习\originals\cc\画.png', 'models\自选\model.onnx',
+        'webview\EBWebView\Default\练习\originals\dd\画.png', 'subscriptions\keep.txt',
+        'reference-groups\restore-transactions\keep.json', 'main-window.json\originals\ee\画.png'
+    )
+    $roots = @('data', 'roaming\dev.kinshoko', 'local\dev.kinshoko')
+    foreach ($root in $roots) {
+        foreach ($name in ($remove + $keep)) {
+            $path = Join-Path $Work $root $name
+            New-Item -ItemType Directory -Force -Path (Split-Path $path) | Out-Null
+            [IO.File]::WriteAllText($path, $script:checkToken)
+        }
+    }
+    $outside = Join-Path $Work 'outside'
+    New-Item -ItemType Directory -Path $outside | Out-Null
+    [IO.File]::WriteAllText("$outside\Cookies", $script:checkToken)
+    [IO.File]::WriteAllText("$outside\settings.json", $script:checkToken)
+    New-Item -ItemType Junction -Path "$Work\linked-root" -Target $outside | Out-Null
+    New-Item -ItemType Directory -Path "$Work\only-settings" | Out-Null
+    [IO.File]::WriteAllText("$Work\only-settings\settings.json", 'settings')
+    $junction = Join-Path $Work 'data\webview\EBWebView\Default\Network'
+    New-Item -ItemType Junction -Path $junction -Target $outside | Out-Null
+    $profile = Join-Path $Work 'data\subscriptions\pixiv-webview\EBWebView\Default'
+    New-Item -ItemType Directory -Path "$profile\图库\originals" -Force | Out-Null
+    [IO.File]::WriteAllText("$profile\图库\originals\画.png", $script:checkToken)
+    [IO.File]::WriteAllText("$profile\Cookies", 'cookie')
+    $code = Invoke-NsisProcess -Path (Join-Path $Work 'maintenance-harness.exe') -Arguments @('/CLEAN')
+    if ($code -ne 0) { throw "数据清理 harness 退出码 $code" }
+    foreach ($root in $roots) {
+        foreach ($name in $remove) {
+            if (Test-Path -LiteralPath (Join-Path $Work $root $name)) { throw "未清理程序数据 $root\$name" }
+        }
+        foreach ($name in $keep) {
+            if ([IO.File]::ReadAllText((Join-Path $Work $root $name)) -cne $script:checkToken) {
+                throw "清理误改了 $root\$name"
+            }
+        }
+    }
+    if (Test-Path "$Work\only-settings") { throw '程序数据清理后没有移除空目录' }
+    if ((Get-Item -LiteralPath "$Work\linked-root").LinkType -ne 'Junction' -or
+        [IO.File]::ReadAllText("$outside\settings.json") -cne $script:checkToken -or
+        (Get-Item -LiteralPath $junction).LinkType -ne 'Junction' -or
+        [IO.File]::ReadAllText("$outside\Cookies") -cne $script:checkToken -or
+        [IO.File]::ReadAllText("$profile\图库\originals\画.png") -cne $script:checkToken -or
+        (Test-Path "$profile\Cookies") -or (Test-Path "$Work\data\subscriptions\pixiv-webview.remove")) {
+        throw '清理越过目录联接、伤及图库或没有定点清除登录凭据'
+    }
+}
+
 # 不打开维护页 GUI，但编译并执行与生产模板同一组宏：手动升级选择必须传 /UPDATE，
 # 同版本“卸载应用”必须是不带 /UPDATE 的真正卸载。假卸载器只记录命令行。
 function Test-MaintenanceUninstallArguments {
@@ -65,6 +128,7 @@ function Test-MaintenanceUninstallArguments {
                 throw "维护页卸载参数不符：$($case.Name) 期望 /UPDATE=$($case.ExpectUpdate)，实际命令行：$arguments"
             }
         }
+        Test-DataCleanup -Work $work
     }
     finally {
         Pop-Location
@@ -83,11 +147,17 @@ function Write-FakePixivCredentials {
     Set-Content -Path (Join-Path $subscriptions 'pixiv-account.json') -Value 'fake protected account'
     Set-Content -Path (Join-Path $subscriptions 'pixiv-account.json.tmp') -Value 'fake plaintext temporary copy'
     Set-Content -Path (Join-Path $profile 'Cookies') -Value 'fake login cookie'
+    $originals = Join-Path $Root '练习\嵌套\originals\ab'
+    New-Item -ItemType Directory -Force -Path $originals | Out-Null
+    [IO.File]::WriteAllText("$originals\画.png", $script:checkToken)
     Set-Content -Path (Join-Path $subscriptions 'keep.txt') -Value 'not a credential'
 }
 
 function Assert-PixivCredentialsPresent {
     param([Parameter(Mandatory = $true)][string]$Root)
+    if ([IO.File]::ReadAllText("$Root\练习\嵌套\originals\ab\画.png") -cne $script:checkToken) {
+        throw "图库原图被改动 $Root"
+    }
     $subscriptions = Join-Path $Root 'subscriptions'
     foreach ($relative in @('pixiv-account.json', 'pixiv-account.json.tmp', 'pixiv-webview\Default\Cookies')) {
         if (-not (Test-Path (Join-Path $subscriptions $relative))) {
@@ -102,6 +172,9 @@ function Assert-PixivCredentialsRemoved {
         [switch]$ExpectLockedProfile,
         [switch]$ExpectLockedAccount
     )
+    if ([IO.File]::ReadAllText("$Root\练习\嵌套\originals\ab\画.png") -cne $script:checkToken) {
+        throw "图库原图被改动 $Root"
+    }
     $subscriptions = Join-Path $Root 'subscriptions'
     $account = Join-Path $subscriptions 'pixiv-account.json'
     if ($ExpectLockedAccount) {

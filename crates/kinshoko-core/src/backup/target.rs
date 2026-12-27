@@ -289,11 +289,11 @@ impl BackupTarget {
         let snapshots = root.join(SNAPSHOTS);
         fs::create_dir_all(&snapshots).map_err(BackupError::TargetWrite)?;
         fs::create_dir_all(root.join(STORE)).map_err(BackupError::TargetWrite)?;
-        remove_incomplete(&snapshots);
+        remove_incomplete(&root);
 
         let id = snapshot_id(at);
         let work = snapshots.join(format!("{id}{INCOMPLETE}"));
-        fs::create_dir_all(&work).map_err(BackupError::TargetWrite)?;
+        fs::create_dir(&work).map_err(BackupError::TargetWrite)?;
         let mut report = BackupReport {
             snapshot_id: id.clone(),
             complete: false,
@@ -394,7 +394,7 @@ impl BackupTarget {
         write_synced(&work.join(MANIFEST), &bytes).map_err(BackupError::TargetWrite)?;
         fs::rename(&work, snapshots.join(&id)).map_err(BackupError::TargetWrite)?;
         report.complete = true;
-        report.removed_snapshots = self.prune(&root)?;
+        report.removed_snapshots = self.prune(&root, &manifest)?;
         Ok(report)
     }
 }
