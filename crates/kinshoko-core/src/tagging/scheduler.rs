@@ -123,6 +123,7 @@ struct Control {
     paused: bool,
     stop: bool,
     install: Install,
+    interrupted_run: Option<RunProgress>,
     /// 这一轮开始之后有人叫醒过后台线程。通知只有正在等的线程收得到，所以先记在这里：
     /// 后台线程睡下前看它，赶在睡下之前的叫醒也不会丢。
     woken: bool,
@@ -314,28 +315,29 @@ impl Tagging {
         });
         let input = reserve.then(|| TaggingInput::new(&shared));
         let background = shared.clone();
-        let worker = move || Worker {
+        let worker = move |progress: RunProgress| Worker {
             store: ModelStore::new(config.models_dir.clone(), &config.base_url),
             shared: background.clone(),
             libraries: libraries.clone(),
             tagger: tagger.clone(),
             config: config.clone(),
             device_info: None,
-            gpu_failures: 0,
-            crashes: HashMap::new(),
-            crash_retried: HashSet::new(),
-            retry_asked: HashSet::new(),
+            gpu_failures: progress.gpu_failures,
+            crashes: progress.crashes,
+            crash_retried: progress.crash_retried,
+            retry_asked: progress.retry_asked,
             session: None,
-            tagged: 0,
-            done: 0,
+            tagged: progress.tagged,
+            done: progress.done,
             remaining: 0,
-            chosen: None,
+            chosen: progress.chosen,
         };
         let thread = std::thread::Builder::new()
             .name("kinshoko-tagging".into())
             .spawn(move || {
+                let mut progress = RunProgress::default();
                 loop {
-                    let worker = worker();
+                    let worker = worker(progress);
                     let shared = worker.shared.clone();
                     worker.run();
                     // 安装程序启动失败时，等上一轮完全退出再重新探测，避免复用中断时的探测结果。
@@ -349,6 +351,7 @@ impl Tagging {
                     if let Some(process) = &shared.process {
                         process.reopen();
                     }
+                    progress = control.interrupted_run.take().expect("interrupted worker");
                     control.install = Install::None;
                     control.stop = false;
                 }
@@ -558,6 +561,35 @@ struct Worker {
     remaining: u32,
     /// 上一次选中的模型 key；自动档换到另一个模型时，之前的下载确认不再算数。
     chosen: Option<String>,
+}
+
+/// 安装交接只中断设备和会话。本次运行的计数、重试记录与 Control 中的轮次一起保留。
+#[derive(Default)]
+struct RunProgress {
+    tagged: u32,
+    done: u32,
+    gpu_failures: u32,
+    crashes: HashMap<(String, String), u32>,
+    crash_retried: HashSet<(String, String)>,
+    retry_asked: HashSet<(String, String)>,
+    chosen: Option<String>,
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        let mut control = self.shared.control();
+        if control.install != Install::None {
+            control.interrupted_run = Some(RunProgress {
+                tagged: self.tagged,
+                done: self.done,
+                gpu_failures: self.gpu_failures,
+                crashes: std::mem::take(&mut self.crashes),
+                crash_retried: std::mem::take(&mut self.crash_retried),
+                retry_asked: std::mem::take(&mut self.retry_asked),
+                chosen: self.chosen.take(),
+            });
+        }
+    }
 }
 
 /// 这一步从各库取到的：要打的一批（资料库与参考图）、各库未打标张数合计、数不出来的库个数、

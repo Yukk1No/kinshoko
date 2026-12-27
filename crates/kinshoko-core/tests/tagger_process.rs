@@ -474,7 +474,6 @@ fn failed_install_restarts_an_interrupted_probe_but_keeps_manual_pause() {
         tagger().env(SLOW_PROBE_ENV, marker.to_str().unwrap()),
         config,
     );
-    drop(input);
     tagging.download();
     let pid = loading_child(&marker, || format!("{:?}", tagging.status()));
     tagging.pause();
@@ -489,6 +488,29 @@ fn failed_install_restarts_an_interrupted_probe_but_keeps_manual_pause() {
         matches!(tagging.status(), TaggingStatus::Idle { .. })
     });
     assert_eq!(library.image_tags(&id, "zh-CN").unwrap().tags.len(), 1);
+
+    // 同一轮已经提交了一张；再次交接失败不能清零这一轮或本次运行的计数。
+    let wave = || tagging.snapshot().feedback.unwrap().wave.unwrap();
+    let first = wave();
+    assert_eq!(first.tagged, 1);
+    tagging.pause();
+    within(Duration::from_secs(5), "paused", || {
+        matches!(tagging.status(), TaggingStatus::Paused)
+    });
+    let path = root.join("second.png");
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([22, 5, 9, 255]))
+        .save(&path)
+        .unwrap();
+    library.import(ImportSource { paths: vec![path] }).wait();
+    tagging.stop_for_install();
+    tagging.install_failed();
+    tagging.resume();
+    within(Duration::from_secs(60), "continued", || {
+        matches!(tagging.status(), TaggingStatus::Idle { tagged: 2, .. })
+    });
+    assert_eq!(wave().id, first.id);
+    assert_eq!(wave().tagged, 2);
+    drop(input);
 }
 
 /// 暂停要立刻结束正在加载模型的子进程、归还显存，不等加载完（#76 Core2）；恢复后照常打标。
