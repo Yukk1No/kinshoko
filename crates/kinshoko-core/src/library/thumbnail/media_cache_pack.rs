@@ -359,14 +359,33 @@ impl MediaCachePack {
         Ok(())
     }
     pub(crate) fn remove_prefix(&self, prefix: &str) -> io::Result<()> {
-        if !self.dir.exists() {
+        self.remove_prefixes(&[prefix])
+    }
+
+    pub(super) fn remove_prefixes(&self, prefixes: &[impl AsRef<str>]) -> io::Result<()> {
+        if prefixes.is_empty() {
+            return Ok(());
+        }
+        if !self.dir.try_exists()? {
             verified_bytes::invalidate(&self.dir);
             return Ok(());
         }
         self.write(false, |db| {
-            // All keys are ASCII. This prefix range uses the entry primary key.
-            db.execute("INSERT OR IGNORE INTO compact SELECT generation FROM entry WHERE key>=?1 AND key < ?1 || char(127)",[prefix]).map_err(sql)?;
-            db.execute("DELETE FROM entry WHERE key>=?1 AND key < ?1 || char(127)",[prefix]).map_err(sql)?;
+            // ASCII key ranges use the primary key. The compact primary key coalesces
+            // all hits on the same generation before post-commit maintenance.
+            let mut schedule = db
+                .prepare(
+                    "INSERT OR IGNORE INTO compact SELECT generation FROM entry
+                 WHERE key>=?1 AND key < ?1 || char(127)",
+                )
+                .map_err(sql)?;
+            let mut delete = db
+                .prepare("DELETE FROM entry WHERE key>=?1 AND key < ?1 || char(127)")
+                .map_err(sql)?;
+            for prefix in prefixes {
+                schedule.execute([prefix.as_ref()]).map_err(sql)?;
+                delete.execute([prefix.as_ref()]).map_err(sql)?;
+            }
             Ok(())
         })
     }

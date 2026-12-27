@@ -209,6 +209,14 @@ fn a_crash_after_commit_finishes_removing_the_originals_on_reopen() {
     library.thumbnail(&ids[0], 128).unwrap();
     let files = originals(&library, &ids);
     let root = library.info().root.clone();
+    let outstanding = || {
+        rusqlite::Connection::open(root.join("library.sqlite"))
+            .unwrap()
+            .query_row("SELECT count(*) FROM original_removal", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap()
+    };
     drop(library);
 
     let status = std::process::Command::new(std::env::current_exe().unwrap())
@@ -220,7 +228,9 @@ fn a_crash_after_commit_finishes_removing_the_originals_on_reopen() {
     assert_eq!(status.code(), Some(99), "子进程应在注入点崩溃");
     assert!(files[0].exists(), "崩溃时原文件还没清除");
 
+    assert_eq!(outstanding(), 2);
     let library = Library::open(&root).unwrap();
+    assert_eq!(outstanding(), 0);
     assert!(browse(&library, BrowseScope::Trash).is_empty());
     assert!(!files[0].exists() && !files[1].exists());
     assert!(files[2].exists());
