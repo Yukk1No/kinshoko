@@ -93,6 +93,11 @@ impl Library {
         edit::edit(&self.inner, ids, edits)
     }
 
+    /// Same transaction and notifications as [`Self::edit`], without reading details back.
+    pub fn edit_batch(&self, ids: &[String], edits: &[ImageEdit]) -> Result<(), Error> {
+        edit::edit_in(&self.inner, ids, edits, false)
+    }
+
     /// 永久删除的预览：`ids` 必须都在回收站里（浏览视角）。经参考组用途 port 查出用到它们的
     /// 参考组，给出令牌。参考组读不懂时无法核对，报错而不是当作没用到。
     pub fn preview_permanent_delete(
@@ -141,6 +146,13 @@ impl Library {
     /// 侧栏：全部、回收站与文件夹树，计数只算可见的图。
     pub fn sidebar(&self) -> Result<Sidebar, Error> {
         crate::capture_move::barrier::read(&self.inner.info.id, || sidebar::get(&self.inner))
+    }
+
+    /// Workspace counts come from the cross-library safety snapshot.
+    pub(crate) fn folder_structure(&self) -> Result<Vec<FolderNode>, Error> {
+        crate::capture_move::barrier::read(&self.inner.info.id, || {
+            folders::structure(&self.inner.readers.get())
+        })
     }
 
     /// 新建文件夹，放在 `parent` 下（`None` 为顶层）的最后，返回文件夹 id。

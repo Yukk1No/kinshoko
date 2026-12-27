@@ -116,12 +116,24 @@ pub struct ReferenceLens {
     pub(super) inner: Arc<Inner>,
 }
 
+#[cfg(test)]
+thread_local! {
+    static DETACHED_OPENS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl ReferenceLens {
+    #[cfg(test)]
+    pub(crate) fn detached_opens() -> usize {
+        DETACHED_OPENS.get()
+    }
+
     /// 只读打开一个未激活的资料库的参考视角（参考组跨库引用，#66）：不对账、不升级、不写数据库，
     /// 与之后作为活动资料库打开的同一个库可以并存（WAL 下只读与写入并发）。`expected_id` 不符时为
     /// [`Error::NotALibrary`]；旧版本写成、还没升级的库为 [`Error::OutdatedLibrary`]。
     /// 安全模式开启（被封印的图标记需要遮蔽），用 [`Self::set_detached_safe_mode`] 跟随设置。
     pub(crate) fn open_detached(root: &Path, expected_id: &str) -> Result<ReferenceLens, Error> {
+        #[cfg(test)]
+        DETACHED_OPENS.set(DETACHED_OPENS.get() + 1);
         let info = super::Library::inspect(root)?;
         if info.id != expected_id {
             return Err(Error::NotALibrary(root.to_path_buf()));

@@ -422,6 +422,17 @@ pub(super) fn tree(conn: &Connection, lens: &str) -> Result<Vec<FolderNode>, Err
             counts.insert(id, n);
         }
     }
+    tree_with_counts(conn, &counts)
+}
+
+pub(super) fn structure(conn: &Connection) -> Result<Vec<FolderNode>, Error> {
+    tree_with_counts(conn, &Default::default())
+}
+
+fn tree_with_counts(
+    conn: &Connection,
+    counts: &std::collections::HashMap<String, u32>,
+) -> Result<Vec<FolderNode>, Error> {
     let mut stmt =
         conn.prepare_cached("SELECT id, name, parent_id FROM folder ORDER BY ord, created_at, id")?;
     let rows: Vec<FolderRow> = stmt
@@ -448,7 +459,7 @@ pub(super) fn tree(conn: &Connection, lens: &str) -> Result<Vec<FolderNode>, Err
             })
             .collect()
     }
-    Ok(build(None, &by_parent, &counts))
+    Ok(build(None, &by_parent, counts))
 }
 
 #[cfg(test)]

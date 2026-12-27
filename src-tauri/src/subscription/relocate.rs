@@ -11,7 +11,7 @@ use crate::command_error::CommandError;
 use kinshoko_core::library::{self, Library, SaveDestination};
 use kinshoko_core::reference_groups::{GroupError, GroupUsage, ReferenceGroupUsage};
 use kinshoko_core::subscription::relocate::{self, MoveReport, OldImages};
-use kinshoko_core::subscription::{MovedWork, Store};
+use kinshoko_core::subscription::{MovedWork, OldPage};
 use tauri::AppHandle;
 
 use super::{publish, require};
@@ -59,17 +59,16 @@ impl ReferenceGroupUsage for UsedInGroups {
     }
 }
 
-fn used_in_groups(
+fn used_in_groups<'a>(
     app: &AppHandle,
-    store: &Store,
-    ids: &[String],
+    pages: impl IntoIterator<Item = &'a OldPage>,
 ) -> Result<UsedInGroups, CommandError> {
     let mut by_library: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for page in store.old_pages(ids)? {
+    for page in pages {
         by_library
-            .entry(page.library_id)
+            .entry(page.library_id.clone())
             .or_default()
-            .push(page.image_id);
+            .push(page.image_id.clone());
     }
     crate::desktop::with_groups(app, |groups| {
         let mut used = HashSet::new();
@@ -93,13 +92,13 @@ pub async fn subscription_old_images(
 ) -> Result<Vec<OldImages>, CommandError> {
     let store = require(&app)?.store.clone();
     command(move || {
-        let used = used_in_groups(&app, &store, &ids)?;
-        Ok(relocate::old_images(
-            &store,
+        let groups = store.old_pages_each(&ids)?;
+        let used = used_in_groups(&app, groups.iter().flatten())?;
+        Ok(relocate::old_images_for_pages(
             &Opened(app.clone()),
             &used,
-            &ids,
-        )?)
+            groups,
+        ))
     })
     .await
 }
@@ -113,7 +112,7 @@ pub async fn subscription_move_old(
     let store = require(&app)?.store.clone();
     let worker = app.clone();
     command(move || {
-        let used = used_in_groups(&worker, &store, &ids)?;
+        let used = used_in_groups(&worker, &store.old_pages(&ids)?)?;
         let report = relocate::move_old(&store, &Opened(worker.clone()), &used, &ids)?;
         publish(&worker);
         Ok(report)
