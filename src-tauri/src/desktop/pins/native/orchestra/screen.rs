@@ -43,6 +43,8 @@ pub(super) enum Pending {
 pub(super) enum Then {
     /// 第一次显示。
     Show,
+    /// Re-enter without another appearance animation or opening receipt.
+    Resume,
     /// 画的是备用槽：换上。
     Swap,
     /// 画的是看得见的槽：完了。
@@ -152,7 +154,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             }
         }
         // 还没显示：第一帧按提示框最浓画好（设备丢失后重新显示的除外）。
-        let mut appear = if live.window.is_none() && live.restoring.is_none() {
+        let returning = live.window.is_none() && self.shell.offscreen(pin);
+        let mut appear = if live.window.is_none() && live.restoring.is_none() && !returning {
             1.0
         } else {
             live.appear(at)
@@ -172,12 +175,16 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let visible = self.shell.visible_slot(pin);
         let (slot, window, then) = match live.window {
             None => match window_for(content, &monitors) {
+                Some(w) if returning => (visible, w, Then::Resume),
                 Some(w) => (visible, w, Then::Show),
                 None => return,
             },
             Some(window) => match plan(window, live.drawn, content, &monitors, gesture) {
                 Step::Hidden => {
-                    self.shell.set_key_area(pin, visible, None);
+                    self.shell.hide_preserving_order(pin);
+                    live.window = None;
+                    live.drawn_lock = None;
+                    live.fresh = false;
                     return;
                 }
                 Step::Redraw if live.fresh && live.drawn == content => {
@@ -289,17 +296,30 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         if live.closing {
             return;
         }
+        // Never expose a superseded first frame (especially after a veil change).
+        if matches!(then, Then::Show | Then::Resume)
+            && live.dirty.is_some()
+            && (!live.fresh || live.motion.at(self_ms).snap() != content)
+        {
+            self.replay(pin);
+            return;
+        }
         let visible = self.shell.visible_slot(pin);
         let slot = match then {
             Then::Swap => 1 - visible,
-            Then::Show | Then::Keep => visible,
+            Then::Show | Then::Resume | Then::Keep => visible,
         };
         self.shell.set_key_area(pin, slot, Some(pin_area(content)));
         match then {
-            Then::Show => {
+            Then::Show | Then::Resume => {
                 live.window = Some(window);
                 live.drawn = content;
                 live.drawn_lock = lock;
+                if then == Then::Resume {
+                    self.shell.show(pin, window);
+                    self.replay(pin);
+                    return;
+                }
                 // 出现提示框从显示出来的这一刻起渐隐（第一帧按 1 画好了）。
                 if let Some(lost) = live.restoring.take() {
                     let ms = now.saturating_duration_since(lost).as_millis();
