@@ -56,7 +56,7 @@ export function RestoreOutcome({
           )}
         </span>
         <div>
-          <p className="restore-outcome-title">{title}</p>
+          <p className="k-title">{title}</p>
           {check && (
             <p className="k-list-desc">
               {t(problems.length === 0 ? "checked" : "checkedWithProblems", {
