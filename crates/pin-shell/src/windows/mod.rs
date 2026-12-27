@@ -324,7 +324,8 @@ impl State {
             let Some((slot, at)) = p.retire else { continue };
             let s = &mut p.windows[slot];
             // SAFETY：本线程的槽窗口。
-            let pressed = unsafe { window::slot_data(s.hwnd) }.is_some_and(|d| d.pressed.get());
+            let pressed = unsafe { window::slot_data(s.hwnd) }
+                .is_some_and(|d| d.mouse_pressed.get() || d.ink.pressed());
             if now < at + wait {
                 later = Some(at + wait);
             } else if !pressed {
@@ -374,8 +375,9 @@ impl PinShell for WinShell {
             return Err(ShellError(format!("钉图 {pin:?} 已经建过")));
         }
         let mut allocated = [None, None];
-        let pair = window::create_slot(&s.dcomp, pin, 1.0, &mut allocated[0]).and_then(|a| {
-            window::create_slot(&s.dcomp, pin, 0.0, &mut allocated[1]).map(|b| (a, b))
+        let [ink_a, ink_b] = window::Ink::pair();
+        let pair = window::create_slot(&s.dcomp, pin, 1.0, ink_a, &mut allocated[0]).and_then(|a| {
+            window::create_slot(&s.dcomp, pin, 0.0, ink_b, &mut allocated[1]).map(|b| (a, b))
         });
         let (a, b) = match pair {
             Ok(pair) => pair,

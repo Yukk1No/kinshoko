@@ -246,7 +246,7 @@ fn slot_message(hwnd: HWND, data: &SlotData, msg: u32, wp: WPARAM, lp: LPARAM) -
             take_keys(hwnd);
             // SAFETY：本线程的窗口。
             unsafe { SetCapture(hwnd) };
-            data.pressed.set(true);
+            data.mouse_pressed.set(true);
             data.button.set(button);
             let at = client_to_screen(origin(hwnd), lparam_point(lp.0));
             pointer(data, PointerKind::Mouse, at, PointerEvent::Down(button));
@@ -260,8 +260,8 @@ fn slot_message(hwnd: HWND, data: &SlotData, msg: u32, wp: WPARAM, lp: LPARAM) -
             };
             let at = client_to_screen(origin(hwnd), lparam_point(lp.0));
             if !buttons_held(wp.0) {
-                data.pressed.set(false);
-                // SAFETY：释放本线程的捕获；随后的 WM_CAPTURECHANGED 因 `pressed` 已清掉不报取消。
+                data.mouse_pressed.set(false);
+                // SAFETY：释放本线程的捕获；随后的 WM_CAPTURECHANGED 因 `mouse_pressed` 已清掉不报取消。
                 let _ = unsafe { ReleaseCapture() };
                 post_host(WM_RETIRE, 0);
             }
@@ -286,7 +286,7 @@ fn slot_message(hwnd: HWND, data: &SlotData, msg: u32, wp: WPARAM, lp: LPARAM) -
         }
         WM_MOUSELEAVE => {
             data.tracking.set(false);
-            if !data.pressed.get() && !over_same_pin(data) {
+            if !data.mouse_pressed.get() && !data.ink.active() && !over_same_pin(data) {
                 pointer(data, PointerKind::Mouse, (0, 0), PointerEvent::Leave);
             }
             handled
@@ -295,7 +295,7 @@ fn slot_message(hwnd: HWND, data: &SlotData, msg: u32, wp: WPARAM, lp: LPARAM) -
             // SAFETY：`lParam` 是拿到捕获的窗口；只读它是不是同一张钉图的槽。
             let sibling =
                 unsafe { any_slot_data(HWND(lp.0 as *mut _)) }.is_some_and(|d| d.pin == data.pin);
-            if data.pressed.replace(false) && !sibling {
+            if data.mouse_pressed.replace(false) && !sibling {
                 pointer(data, PointerKind::Mouse, (0, 0), PointerEvent::Cancel);
                 post_host(WM_RETIRE, 0);
             }
@@ -337,6 +337,18 @@ fn take_keys(hwnd: HWND) {
 
 /// 笔和触摸的指针消息；鼠标（没开 `EnableMouseInPointer` 时不会来）交给系统。
 fn pen_or_touch(hwnd: HWND, data: &SlotData, msg: u32, id: u32) -> Option<LRESULT> {
+    let handled = Some(LRESULT(0));
+    // Capture loss can arrive after Windows has discarded the pointer information.
+    if msg == WM_POINTERCAPTURECHANGED {
+        if let Some(contact) = data.ink.finish(id) {
+            post_host(WM_RETIRE, 0);
+            pointer(data, contact.kind, (0, 0), PointerEvent::Cancel);
+        }
+        return handled;
+    }
+    if (data.ink.active() || msg == WM_POINTERUP) && !data.ink.tracks(id) {
+        return handled;
+    }
     let mut ty = Default::default();
     // SAFETY：出参由本函数持有。
     unsafe { GetPointerType(id, &mut ty) }.ok()?;
@@ -351,48 +363,38 @@ fn pen_or_touch(hwnd: HWND, data: &SlotData, msg: u32, id: u32) -> Option<LRESUL
     // SAFETY：出参由本函数持有。`ptPixelLocation` 是屏幕物理像素（进程 Per-Monitor V2）。
     unsafe { GetPointerInfo(id, &mut info) }.ok()?;
     let at = (info.ptPixelLocation.x, info.ptPixelLocation.y);
-    // 只跟第一个按下的接触点：第二根手指（或笔落下时的手指）不拖动、不松开这张钉图。
-    if data.contact.get().is_some_and(|c| c != id) {
-        return Some(LRESULT(0));
-    }
     let event = match msg {
         WM_POINTERDOWN => {
-            take_keys(hwnd);
-            data.contact.set(Some(id));
             let button = if kind == PointerKind::Pen && barrel(id) {
                 PointerButton::Secondary
             } else {
                 PointerButton::Primary
             };
-            data.pressed.set(true);
-            data.button.set(button);
+            if !data.ink.begin(id, kind, button) {
+                return handled;
+            }
+            take_keys(hwnd);
             PointerEvent::Down(button)
         }
-        WM_POINTERUPDATE => PointerEvent::Move,
+        WM_POINTERUPDATE if data.ink.tracks(id) || kind == PointerKind::Pen => PointerEvent::Move,
         WM_POINTERUP => {
-            data.pressed.set(false);
-            data.contact.set(None);
+            let Some(contact) = data.ink.finish(id) else {
+                return handled;
+            };
             post_host(WM_RETIRE, 0);
-            PointerEvent::Up(data.button.get())
+            PointerEvent::Up(contact.button)
         }
         WM_POINTERLEAVE => {
-            if data.pressed.get() || over_same_pin(data) {
-                return Some(LRESULT(0));
+            if data.ink.active() || data.mouse_pressed.get() || over_same_pin(data) {
+                return handled;
             }
             PointerEvent::Leave
         }
-        _ => {
-            data.contact.set(None);
-            if !data.pressed.replace(false) {
-                return Some(LRESULT(0));
-            }
-            post_host(WM_RETIRE, 0);
-            PointerEvent::Cancel
-        }
+        _ => return handled,
     };
     pointer(data, kind, at, event);
     // 处理过就不让系统再合成一份鼠标消息。
-    Some(LRESULT(0))
+    handled
 }
 
 /// 笔的侧键按着。
