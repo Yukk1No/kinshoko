@@ -281,7 +281,7 @@ export function WorkspacePane({
               />
             );
           })}
-          <WaitingLibraries />
+          <WaitingLibraries onError={onError} />
           {children}
         </div>
       </ScrollArea>

@@ -158,7 +158,7 @@ export function LibraryPicker({
               {t("welcome.title")}
             </h1>
           </div>
-          <WaitingLibraries layout="welcome" />
+          <WaitingLibraries layout="welcome" onError={(error) => fail(errorText(error))} />
           <div className="welcome-choices k-tray">
             {welcomeChoices.map(({ id, icon, label, onClick }, index) => (
               <WelcomeChoice

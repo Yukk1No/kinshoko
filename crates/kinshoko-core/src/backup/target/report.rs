@@ -419,6 +419,28 @@ pub struct UnregisteredRestore {
     pub libraries: Vec<UnregisteredLibrary>,
 }
 
+/// 把一轮补登记的结果并进 `current`。补登记可能在断开的网络盘上等很久，期间别的恢复、重试或移除会改动
+/// `current`：只换掉这一轮试过的批次（`tried`），再划掉日志里（`pending`）已经不等登记的。
+pub fn merge_unregistered(
+    current: &mut Vec<UnregisteredRestore>,
+    tried: &[super::super::PendingRestore],
+    left: Vec<UnregisteredRestore>,
+    pending: &[super::super::PendingRestore],
+) {
+    current.retain(|restore| {
+        !tried.iter().any(|batch| batch.id == restore.restore_id)
+            && !left.iter().any(|new| new.restore_id == restore.restore_id)
+    });
+    current.extend(left);
+    current.retain_mut(|restore| {
+        let waiting = pending.iter().find(|batch| batch.id == restore.restore_id);
+        restore.libraries.retain(|library| {
+            waiting.is_some_and(|batch| batch.libraries.iter().any(|l| l.id == library.id))
+        });
+        !restore.libraries.is_empty()
+    });
+}
+
 /// 内容已恢复并核对的一批，还没登记到本设备。不能直接交给界面：调用方登记后用 [`Self::report`]
 /// 交代哪些没登记上，才得到 [`RestoreReport`]。
 #[derive(Debug, Clone, PartialEq, Eq)]

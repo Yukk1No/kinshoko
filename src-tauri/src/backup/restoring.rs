@@ -5,7 +5,7 @@ use super::*;
 use kinshoko_core::RestoredLocation;
 use kinshoko_core::backup::{
     PendingRestore, RestoreControl, RestoreRequest, RestoreSelection, UnregisteredLibrary,
-    UnregisteredRestore, forget_restore, pending_restores, settle_restores,
+    UnregisteredRestore, forget_restore, merge_unregistered, pending_restores, settle_restores,
 };
 
 /// 恢复进度清空并推送；正常结束、出错与 panic 展开都走这里。
@@ -153,17 +153,21 @@ pub(crate) fn register_pending<R: tauri::Runtime>(
 
 /// 补一次登记，情况有变就推给界面：启动后，以及打开备份文件时。
 pub(super) fn register_waiting(app: &AppHandle) {
-    let outcome = groups(app).and_then(|groups| register_pending(app, &groups));
+    let outcome = (|| {
+        let groups = groups(app)?;
+        let pending = || pending_restores(&groups).map_err(CommandError::from);
+        let tried = pending()?;
+        let left = register_pending(app, &groups)?;
+        // 启动时不占恢复的许可（可能等网络盘很久），所以并进去，不整份替换。
+        let state = app.state::<BackupState>();
+        let mut current = lock(&state.unregistered);
+        let before = current.clone();
+        merge_unregistered(&mut current, &tried, left, &pending()?);
+        Ok::<_, CommandError>(*current != before)
+    })();
     match outcome {
-        Ok(unregistered) => {
-            let before = std::mem::replace(
-                &mut *lock(&app.state::<BackupState>().unregistered),
-                unregistered.clone(),
-            );
-            if before != unregistered {
-                publish(app);
-            }
-        }
+        Ok(true) => publish(app),
+        Ok(false) => {}
         Err(error) => crate::run_log::warn("补登记恢复出的图库", error),
     }
 }

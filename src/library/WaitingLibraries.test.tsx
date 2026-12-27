@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { BackupStatus } from "../bindings/BackupStatus";
 import type { UnregisteredLibrary } from "../bindings/UnregisteredLibrary";
 import { fakeBackend } from "../test/backend";
@@ -33,11 +33,11 @@ const status = (unregistered: BackupStatus["unregistered"]): BackupStatus => ({
   restoring: null,
   unregistered,
 });
-const show = (layout?: "welcome") =>
+const show = (layout?: "welcome", onError: (error: unknown) => void = () => {}) =>
   render(
     <TipProvider>
       <ToastProvider>
-        <WaitingLibraries layout={layout} />
+        <WaitingLibraries layout={layout} onError={onError} />
       </ToastProvider>
     </TipProvider>,
   );
@@ -76,10 +76,20 @@ describe("恢复好、还没加入列表的图库", () => {
     expect(fake.calls("forget_restore_registration").map((c) => c.args)).toEqual([{ restoreId: "r1", libraryId: "b" }]);
   });
 
-  it("还没有别的图库时在欢迎页写出位置与原因", async () => {
-    fakeBackend.typed({ backup_status: status([batch]) });
+  it("读不到备份状态时报一次，不当作没有", async () => {
+    fakeBackend.typed({ backup_status: () => Promise.reject({ code: "system", detail: "backup.json 读不了" }) });
+    const onError = vi.fn();
+    show(undefined, onError);
+    await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
+  });
+
+  it("还没有别的图库时在欢迎页写出位置与原因，也能从列表移除", async () => {
+    const fake = fakeBackend.typed({ backup_status: status([batch]), forget_restore_registration: null });
     show("welcome");
     expect((await screen.findByRole("list", { name: "已恢复，还没加入列表" })).textContent).toMatch(/场景.*磁盘已满/);
     expect(screen.getAllByRole("button", { name: "加入列表" })).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "从列表移除：场景" }));
+    expect(await screen.findByText("D:/恢复/场景", { selector: ".k-toast *" })).toBeTruthy();
+    expect(fake.calls("forget_restore_registration").map((c) => c.args)).toEqual([{ restoreId: "r1", libraryId: "a" }]);
   });
 });

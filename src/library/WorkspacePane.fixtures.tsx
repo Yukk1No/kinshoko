@@ -1,3 +1,4 @@
+import { empty } from "../settings/Backup.fixtures";
 import { afterEach, beforeEach, vi } from "vitest";
 import { act, render, within } from "@testing-library/react";
 import { fakeBackend } from "../test/backend";
@@ -62,7 +63,7 @@ beforeEach(() => {
   pending = [];
   props.onScope.mockClear();
   props.onError.mockClear();
-  fakeBackend.typed({ workspace_directories: directories });
+  fakeBackend.typed({ backup_status: empty, workspace_directories: directories });
 });
 afterEach(() => {
   vi.useRealTimers();

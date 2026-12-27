@@ -64,6 +64,7 @@ export default {
   waiting: {
     join: "加入",
     joinLabel: "加入列表：{{name}}",
+    removeLabel: "从列表移除：{{name}}",
     label: "已恢复，还没加入列表",
     name: "{{name}}（还没加入列表）",
     /** 停在这一行上时：先说图还在，再说为什么。 */

@@ -33,6 +33,6 @@ pub use target::{
     RestoredBatch, RestoredCopies, RestoredGroup, RestoredLibrary, RoundTripCheck, SkippedLibrary,
     SnapshotList, SnapshotSummary, UnreadableSnapshot, UnregisteredLibrary, UnregisteredRestore,
     ZippedBackupFolder, export_backup_package, is_whole_backup, is_zipped_backup_folder,
-    plan_restore_names, restored_copies, target_of,
+    merge_unregistered, plan_restore_names, restored_copies, target_of,
 };
 pub(crate) use target::{RoundTripProblem, SourceProblem, StoreProblem, layout_containing};

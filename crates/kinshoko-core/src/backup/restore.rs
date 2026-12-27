@@ -196,7 +196,10 @@ pub fn forget_restore(
     let _gate = lock();
     for (path, mut journal) in journals(groups)? {
         if journal.version == REGISTERING && journal.id == id {
-            settle(&path, &mut journal, &|owned| owned == library)?;
+            journal.libraries.retain(|owned| owned.id != library);
+            crate::atomic_file::replace_json(&path, &journal)?;
+            // 已经划掉了。暂存清不干净不算没移除，下次启动或恢复时再清。
+            let _ = settle(&path, &mut journal, &|_| false);
         }
     }
     Ok(())

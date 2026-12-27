@@ -168,3 +168,52 @@ fn backup_restore_round_trip_problems_keep_their_codes_and_text() {
         );
     }
 }
+
+/// 补登记等着网络盘时，新恢复的一批、已重试成功的和已移除的都以期间的变化为准。
+#[test]
+fn merging_a_registration_round_keeps_what_changed_meanwhile() {
+    let restore = |id: &str, libraries: &[&str]| UnregisteredRestore {
+        restore_id: id.into(),
+        libraries: libraries
+            .iter()
+            .map(|library| UnregisteredLibrary {
+                id: (*library).into(),
+                name: (*library).into(),
+                root: (*library).into(),
+                reason: Failure::system("磁盘已满"),
+            })
+            .collect(),
+    };
+    let pending = |id: &str, libraries: &[&str]| crate::backup::PendingRestore {
+        id: id.into(),
+        libraries: libraries
+            .iter()
+            .map(|library| crate::RestoredLocation {
+                id: (*library).into(),
+                root: (*library).into(),
+            })
+            .collect(),
+    };
+    let tried = [pending("old", &["a", "b"]), pending("retried", &["c"])];
+    let mut current = vec![restore("old", &["a", "b"]), restore("new", &["d"])];
+    merge_unregistered(
+        &mut current,
+        &tried,
+        vec![restore("old", &["a", "b"]), restore("retried", &["c"])],
+        // 期间 b 已从列表移除，retried 已重试成功，new 是刚恢复的。
+        &[pending("old", &["a"]), pending("new", &["d"])],
+    );
+    let left: Vec<_> = current
+        .iter()
+        .map(|r| {
+            (
+                r.restore_id.as_str(),
+                r.libraries
+                    .iter()
+                    .map(|l| l.id.as_str())
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert_eq!(left, [("new", vec!["d"]), ("old", vec!["a"])]);
+}

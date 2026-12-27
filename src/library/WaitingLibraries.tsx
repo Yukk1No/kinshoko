@@ -7,7 +7,7 @@ import type { UnregisteredRestore } from "../bindings/UnregisteredRestore";
 import { addToList } from "../backup/addToList";
 import { errorText, forgetRestoreRegistration } from "../ipc";
 import { describeCommandError } from "../ipc/commandError";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { BACKUP_STATUS_KEY, backupStatusMirror } from "../state/settings";
 import { Menu, MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
 import { Name } from "../ui/Name";
@@ -20,11 +20,19 @@ import { WarnIcon } from "../ui/WarnIcon";
  * 从备份恢复好、还没加入列表的图库（ADR 0021）：就列在图库该在的地方，加入后原地变成普通的一行。
  * `sidebar`：侧栏图库列表的末尾，样子与未连接的图库相同；`welcome`：还没有别的图库时，欢迎页的入口上方。
  */
-export function WaitingLibraries({ layout = "sidebar" }: { layout?: "sidebar" | "welcome" }) {
-  const { t } = useTranslation("backup");
+export function WaitingLibraries({
+  layout = "sidebar",
+  onError,
+}: {
+  layout?: "sidebar" | "welcome";
+  /** 读不到备份状态时报一次：不然没加入的图库会悄悄不见。 */
+  onError: (error: unknown) => void;
+}) {
+  const { t } = useTranslation(["backup", "library"]);
   const toast = useToast();
   const titleId = useId();
-  const status = useBackendMirror(backupStatusMirror, BACKUP_STATUS_KEY).value;
+  const { value: status, error } = useBackendMirror(backupStatusMirror, BACKUP_STATUS_KEY);
+  useMirrorErrorReport(error, onError);
   const [busy, setBusy] = useState(false);
   const rows = (status?.unregistered ?? []).flatMap((restore) =>
     restore.libraries.map((library) => ({ restore, library })),
@@ -72,6 +80,18 @@ export function WaitingLibraries({ layout = "sidebar" }: { layout?: "sidebar" | 
                 <button type="button" className="k-btn is-sm" disabled={busy} onClick={() => void join(restore)}>
                   <span className="k-label">{t("file.addToList")}</span>
                 </button>
+                <Tip label={t("library:libraryMenu.remove")}>
+                  <button
+                    type="button"
+                    className="k-icon-btn"
+                    aria-label={t("waiting.removeLabel", { name: library.name })}
+                    disabled={busy}
+                    data-kubai-trigger
+                    onClick={() => void forget(restore, library)}
+                  >
+                    <ListX size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+                  </button>
+                </Tip>
               </div>
             </li>
           ))}

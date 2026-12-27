@@ -65,6 +65,7 @@ const backup: Translation<typeof zh> = {
   waiting: {
     join: "Add",
     joinLabel: "Add to list: {{name}}",
+    removeLabel: "Remove from list: {{name}}",
     label: "Restored, not in the list yet",
     name: "{{name}} (not in the list yet)",
     kept: "Library restored. Its files are in {{root}}",

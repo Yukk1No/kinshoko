@@ -1,4 +1,5 @@
 // #98: the real App and Wall must agree which public workspace snapshot authorized a card.
+import { empty } from "./settings/Backup.fixtures";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
@@ -51,6 +52,7 @@ function workspace(initialReply?: Promise<WorkspaceStatus>, statusReply?: () => 
     current_library: libraries[0].library,
     registered_libraries: libraries,
     workspace_status: () => statusReply?.() ?? initialReply ?? status(state.initialRevision),
+    backup_status: empty,
     workspace_directories: () => ({
       status: status(state.wallRevision),
       registrationOrder: [],

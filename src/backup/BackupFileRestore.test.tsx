@@ -1,6 +1,7 @@
 // 从备份文件恢复的对话框（ADR 0019、0021）：按图库、参考组与偏好设置勾选，恢复成独立副本。
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import { formatMoment } from "../i18n/format";
 import { fakeBackend, shellSettings } from "../test/backend";
@@ -475,6 +476,23 @@ describe("从备份文件恢复", () => {
     fireEvent.click(another);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "选择存放位置" }));
   });
+});
+
+it("已有的副本还没加入列表时先给“加入列表”，加入后才能打开", async () => {
+  const copies = { libraries: [{ id: "A2", name: "场景参考（恢复）" }], groups: [] };
+  const reason = { code: "system" as const, detail: "磁盘已满" };
+  const waiting = { id: "A2", name: "场景参考（恢复）", root: "D:/图库/场景参考（恢复）", reason };
+  const fake = fakeBackend.typed({
+    plan_restore_names: planNames(),
+    backup_status: { ...empty, unregistered: [{ restoreId: "r1", libraries: [waiting] }] },
+    retry_restore_registration: null,
+  });
+  render(<BackupFileRestore view={view({ copies })} onClose={vi.fn()} />);
+  fireEvent.click(await screen.findByRole("button", { name: "加入列表" }));
+  await waitFor(() => expect(fake.calls("retry_restore_registration")[0]?.args).toEqual({ restoreId: "r1" }));
+  expect(screen.queryByRole("button", { name: "打开图库" })).toBeNull();
+  await act(() => emit("backup-status", empty));
+  expect(screen.getByRole("button", { name: "打开图库" })).toBeTruthy();
 });
 
 // 恢复页的返回不经过 SettingsPanel 的二级页状态：回焦由这一页自己做，按 `data-subpage-entry` 找进来的按钮。
