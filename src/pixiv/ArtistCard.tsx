@@ -1,5 +1,5 @@
 import { Image as ImageIcon } from "kubai-icons-react/line";
-import type { HTMLAttributes, MouseEventHandler, ReactNode } from "react";
+import { type HTMLAttributes, type MouseEventHandler, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DirectoryPreview } from "../bindings/DirectoryPreview";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
@@ -9,8 +9,25 @@ import type { ArtistHead } from "./ArtistsView";
 type Preview = Pick<DirectoryPreview, "workId" | "page" | "url">;
 
 function Thumbs({ previews }: { previews: Preview[] }) {
-  const slots = Array.from({ length: 3 }, (_, index) => previews[index] ?? null);
-  const empty = previews.length === 0;
+  const [broken, setBroken] = useState<ReadonlySet<string>>(() => new Set());
+  const slots: ReactNode[] = [];
+  for (const work of previews) {
+    if (broken.has(work.url)) continue;
+    const src = pixivImageSrc(work.url);
+    if (!src) continue;
+    slots.push(
+      <img
+        key={`${work.workId}:${work.page}:${work.url}`}
+        src={src}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        onError={() => setBroken((urls) => new Set(urls).add(work.url))}
+      />,
+    );
+    if (slots.length === 3) break;
+  }
+  const empty = slots.length === 0;
   return (
     <span className={empty ? "pw-dir-thumbs is-empty" : "pw-dir-thumbs"} aria-hidden="true">
       {empty ? (
@@ -18,18 +35,9 @@ function Thumbs({ previews }: { previews: Preview[] }) {
           <ImageIcon size={16} strokeWidth={1.75} trigger="none" />
         </span>
       ) : (
-        slots.map((work, index) =>
-          work ? (
-            <img
-              key={`${work.workId}:${work.page}`}
-              src={pixivImageSrc(work.url) ?? undefined}
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-          ) : (
-            <span key={`empty-${index}`} className="pw-dir-thumb-empty" />
-          ),
+        Array.from(
+          { length: 3 },
+          (_, index) => slots[index] ?? <span key={`empty-${index}`} className="pw-dir-thumb-empty" />,
         )
       )}
     </span>
