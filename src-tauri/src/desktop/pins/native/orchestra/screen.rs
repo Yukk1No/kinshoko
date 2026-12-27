@@ -176,7 +176,12 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let mut veil = live.veil(at);
         live.frame_due = live.animating(at).then(|| now + ANIM_FRAME);
         let home = live.pin.rect();
-        if live.tucked && !live.click_through && live.target == home && live.motion.done(at) {
+        if live.tucked
+            && !live.click_through
+            && !live.peeking
+            && live.target == home
+            && live.motion.done(at)
+        {
             live.tucked = false;
         }
         // A sliding pin stays on its home display even when its centre crosses the seam.

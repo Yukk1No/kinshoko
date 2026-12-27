@@ -47,6 +47,41 @@ fn edge_hide_slides_over_slide_ms_and_lets_clicks_through() {
 }
 
 #[test]
+fn dragging_after_a_peek_exactly_at_home_releases_once_before_saving() {
+    let mut r = Rig::shown();
+    let mut edge = r.home_frame(PinMotion::Jump);
+    edge.pin.placement.x = 0;
+    edge.content = edge.pin.rect();
+    r.frame(edge);
+    r.tuck();
+    r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
+    let mut peek = r.home_frame(PinMotion::Slide);
+    peek.peeking = true;
+    r.frame(peek);
+    r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
+    let mut refresh = r.home_frame(PinMotion::Jump);
+    refresh.geometry = false;
+    r.frame(refresh);
+    r.o.take_effects();
+    r.pointer((50, 150), PointerEvent::Down(PointerButton::Primary));
+    r.pointer((150, 160), PointerEvent::Move);
+    r.pointer((200, 170), PointerEvent::Move);
+    r.pointer((200, 170), PointerEvent::Up(PointerButton::Primary));
+    let effects = r.o.take_effects();
+    assert_eq!(effects[0], Effect::Released("marker".into()));
+    assert_eq!(
+        effects
+            .iter()
+            .filter(|e| matches!(e, Effect::Released(_)))
+            .count(),
+        1
+    );
+    assert!(matches!(effects[1], Effect::Saved(_)));
+    assert_eq!(r.o.pins[&A].pin.placement.x, 150);
+    assert!(!r.o.pins[&A].tucked);
+}
+
+#[test]
 fn dragging_a_peeking_pin_releases_it_from_where_it_is() {
     let mut r = Rig::shown();
     let tucked = r.tuck();
@@ -55,6 +90,7 @@ fn dragging_a_peeking_pin_releases_it_from_where_it_is() {
     let peek = ScreenRect { x: 0, ..tucked };
     let f = Frame {
         content: peek,
+        peeking: true,
         ..r.home_frame(PinMotion::Slide)
     };
     r.frame(f);
@@ -295,6 +331,7 @@ fn grabbing_a_pin_mid_slide_drags_it_from_where_it_is_seen() {
     r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
     let f = Frame {
         content: ScreenRect { x: 0, ..tucked },
+        peeking: true,
         ..r.home_frame(PinMotion::Slide)
     };
     r.frame(f);
@@ -577,6 +614,7 @@ fn edge_slides_and_peeks_stay_on_the_home_monitor_at_all_four_seams() {
             r.frame(Frame {
                 content,
                 click_through,
+                peeking: content == peek,
                 ..r.home_frame(PinMotion::Slide)
             });
             r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
@@ -715,6 +753,7 @@ fn a_small_pen_move_does_not_release_a_peeking_pin() {
     let mut r = Rig::shown();
     let mut peek = r.home_frame(PinMotion::Slide);
     peek.content.x = 0;
+    peek.peeking = true;
     r.frame(peek);
     r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
     let mut pen = |event, x| {

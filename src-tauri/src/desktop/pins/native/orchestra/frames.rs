@@ -24,6 +24,8 @@ pub struct Frame {
     pub motion: PinMotion,
     /// 收起且没滑出：点击穿过它落到下面的程序。
     pub click_through: bool,
+    /// 悬停滑出时仍归贴边隐藏管理，滑出位置可能正好是原位。
+    pub peeking: bool,
     /// 应用壳改了几何（菜单的翻转旋转、原始大小，贴边隐藏）；为假时只刷新外观。
     pub geometry: bool,
     pub look: Look,
@@ -60,6 +62,7 @@ impl Frame {
             pin,
             motion: PinMotion::Jump,
             click_through: false,
+            peeking: false,
             geometry: true,
             look,
         }
@@ -115,7 +118,8 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         if f.geometry {
             // Only edge moves slide. A desk switch tucks with a click-through
             // jump, while ordinary jumps may freely cross displays.
-            live.tucked = f.click_through || f.motion == PinMotion::Slide;
+            live.peeking = f.peeking;
+            live.tucked = f.click_through || f.peeking || f.motion == PinMotion::Slide;
         }
         live.target = f.content;
         live.pin = f.pin;

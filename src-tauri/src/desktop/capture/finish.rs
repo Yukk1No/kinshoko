@@ -19,6 +19,7 @@ use super::session::{Pending, transition};
 use crate::blocking;
 use crate::command_error::CommandError;
 use crate::desktop::{clipboard::PreparedImage, history_changed, lock, pins, state};
+use crate::ui_text::Text;
 
 /// Recheck the frozen source after decoding, while the final visibility permit is held.
 /// The frozen geometry remains authoritative; later scrolling does not change its crop.
@@ -72,6 +73,18 @@ fn validate_source(
     Ok(())
 }
 
+fn failure_notice(action: CaptureAction, error: &ErrorKind, saved: bool) -> Text {
+    match (action, saved, error) {
+        (CaptureAction::Copy, true, ErrorKind::ClipboardPartlyWritten { .. }) => {
+            Text::CapturePartialSaved
+        }
+        (CaptureAction::Copy, true, _) => Text::CaptureCopySaved,
+        (CaptureAction::Pin, true, _) => Text::CapturePinSaved,
+        (CaptureAction::Copy, false, _) => Text::CaptureCopyFailed,
+        (CaptureAction::Pin, false, _) => Text::CapturePinFailed,
+    }
+}
+
 /// 框选完成。`region` 是相对显示器的物理像素。
 #[tauri::command]
 pub async fn finish_capture(
@@ -93,7 +106,9 @@ pub async fn finish_capture(
         // 出错甚至 panic 也要结束会话、隐藏窗口，否则之后的 F1 都被当成还在截。
         let close = CloseOnDrop(&app, &token);
         let started = std::time::Instant::now();
-        let result = finish_blocking(&app, pending, region, action);
+        let origin = pending.origin;
+        let mut saved = false;
+        let result = finish_blocking(&app, pending, region, action, &mut saved);
         if let Ok(Some(pin)) = &result {
             pins::wait_shown(&app, pin, Duration::from_secs(5));
             // 框选窗口关掉时系统把激活交还给原来的窗口；它若是置顶窗口就会盖住新钉图。
@@ -101,6 +116,9 @@ pub async fn finish_capture(
             drop(close);
             std::thread::sleep(Duration::from_millis(150));
             pins::raise(&app, pin);
+        } else if let Err(error) = &result {
+            drop(close);
+            pins::notice_at_cursor(&app, failure_notice(action, error.kind(), saved), origin);
         }
         match &result {
             Ok(_) => crate::run_log::record(LogEvent::CaptureFinished {
@@ -119,6 +137,7 @@ fn finish_blocking(
     pending: Pending,
     region: Region,
     action: CaptureAction,
+    saved: &mut bool,
 ) -> Result<Option<String>, CommandError> {
     let references: Vec<_> = pending
         .references
@@ -171,6 +190,7 @@ fn finish_blocking(
             validate_source(app, &pending, at)?;
             let outcome = draft
                 .commit_with_history(|prepared| lock(&state(app).history).add_prepared(prepared))?;
+            *saved = true;
             history_changed(app);
             Ok(match outcome {
                 CaptureOutcome::PinReference(pin) => {
@@ -228,6 +248,34 @@ mod tests {
 
     use super::super::check_grant;
     use super::*;
+
+    #[test]
+    fn failure_notices_only_offer_recovery_after_history_was_written() {
+        use CaptureAction::{Copy, Pin};
+        let write = ErrorKind::ClipboardWriteFailed {
+            detail: String::new(),
+        };
+        let partial = ErrorKind::ClipboardPartlyWritten {
+            detail: String::new(),
+        };
+        assert_eq!(failure_notice(Copy, &write, true), Text::CaptureCopySaved);
+        assert_eq!(
+            failure_notice(Copy, &partial, true),
+            Text::CapturePartialSaved
+        );
+        assert_eq!(
+            failure_notice(Pin, &ErrorKind::PinClosed, true),
+            Text::CapturePinSaved
+        );
+        assert_eq!(
+            failure_notice(Copy, &ErrorKind::ClipboardNoWindow, false),
+            Text::CaptureCopyFailed
+        );
+        assert_eq!(
+            failure_notice(Pin, &ErrorKind::CaptureSafeModeChanged, false),
+            Text::CapturePinFailed
+        );
+    }
 
     fn session(dir: &tempfile::TempDir) -> WorkspaceSession {
         let app = dir.path().join("app");

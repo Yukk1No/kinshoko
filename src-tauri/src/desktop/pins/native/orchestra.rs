@@ -137,8 +137,9 @@ struct Live {
     geometry_version: u64,
     /// 内容静止时在哪：一般是钉图的原位，贴边收起、滑出时是那里。
     target: ScreenRect,
-    /// 收起（贴边隐藏）着：`target` 不是原位。
+    /// 贴边收起、悬停滑出或正在滑回原位。
     tucked: bool,
+    peeking: bool,
     click_through: bool,
     /// 内容此刻在哪（缩放、贴边的动画）。
     motion: ContentMotion,
@@ -377,7 +378,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             id,
             Live {
                 key: frame.pin.id.clone(),
-                tucked: frame.content != frame.pin.rect(),
+                tucked: frame.click_through || frame.peeking || frame.content != frame.pin.rect(),
+                peeking: frame.peeking,
                 target: frame.content,
                 motion: ContentMotion::new(frame.content.into(), at),
                 drawn: frame.content,
