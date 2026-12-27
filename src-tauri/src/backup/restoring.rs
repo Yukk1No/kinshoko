@@ -5,7 +5,8 @@ use super::*;
 use kinshoko_core::RestoredLocation;
 use kinshoko_core::backup::{
     PendingRestore, RestoreControl, RestoreRequest, RestoreSelection, UnregisteredLibrary,
-    UnregisteredRestore, forget_restore, merge_unregistered, pending_restores, settle_restores,
+    UnregisteredRestore, drop_registered, forget_restore, merge_unregistered, pending_restores,
+    settle_restores,
 };
 
 /// 恢复进度清空并推送；正常结束、出错与 panic 展开都走这里。
@@ -165,12 +166,39 @@ pub(super) fn register_waiting(app: &AppHandle) {
         let mut current = lock(&state.unregistered);
         let before = current.clone();
         merge_unregistered(&mut current, &tried, left, &pending);
-        Ok::<_, CommandError>(*current != before)
+        let changed = *current != before;
+        drop(current);
+        drop_waiting_registered(app);
+        Ok::<_, CommandError>(changed)
     })();
     match outcome {
         Ok(true) => publish(app),
         Ok(false) => {}
         Err(error) => crate::run_log::warn("补登记恢复出的图库", error),
+    }
+}
+
+/// 画师从“打开图库”自己登记了的，不再列为等登记，也销账：以后从列表移除时不会又被补登记回来。
+/// 要取切换锁、读写日志，不在通知的发布线程上调用。
+pub(super) fn drop_waiting_registered(app: &AppHandle) {
+    let state = app.state::<BackupState>();
+    if lock(&state.unregistered).is_empty() {
+        return;
+    }
+    let outcome = (|| {
+        // 先读登记表再锁名单：两把锁不同时拿着。
+        let registered = crate::library::registered(app)?;
+        let changed = drop_registered(&mut lock(&state.unregistered), &|id| {
+            registered.iter().any(|l| l.id == id)
+        });
+        if changed {
+            publish(app);
+            settle(app, &groups(app)?);
+        }
+        Ok::<_, CommandError>(())
+    })();
+    if let Err(error) = outcome {
+        crate::run_log::warn("核对等登记的图库", error);
     }
 }
 
@@ -180,6 +208,8 @@ fn remember(app: &AppHandle, id: &str, unregistered: Option<UnregisteredRestore>
     let mut all = lock(&state.unregistered);
     all.retain(|restore| restore.restore_id != id);
     all.extend(unregistered);
+    drop(all);
+    drop_waiting_registered(app);
 }
 
 /// 重新登记一批恢复好的图库，返回仍没登记上的（`null` 为全部登记好）。只认恢复时记下的身份与位置，

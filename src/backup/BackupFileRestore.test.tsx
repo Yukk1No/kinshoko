@@ -358,6 +358,33 @@ describe("从备份文件恢复", () => {
     ]);
   });
 
+  it("图库没加入列表、偏好设置也没恢复时，两步各自重试", async () => {
+    let attempts = 0;
+    const library = {
+      id: "A2",
+      name: "场景参考（恢复）",
+      root: "D:/图库/场景参考（恢复）",
+      reason: { code: "system" as const, detail: "磁盘已满" },
+    };
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      restore_backup_file: { ...report, unregistered: { restoreId: "r1", libraries: [library] } },
+      preview_application_settings: settingsPreview,
+      restore_application_settings: () =>
+        ++attempts === 1 ? Promise.reject({ code: "io", detail: "设置文件被占用" }) : restored,
+    });
+    render(<BackupFileRestore view={view()} onClose={vi.fn()} />);
+    await chooseLocation();
+    await restoreWhenReady();
+    fireEvent.click(await screen.findByRole("button", { name: "重试设置" }));
+    expect(await screen.findByText("已恢复")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "重试设置" })).toBeNull();
+    // 图库那一步还在等，焦点交给它。
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "加入列表" }));
+    expect(screen.getByText("未加入列表")).toBeTruthy();
+    expect(fake.calls("retry_restore_registration")).toHaveLength(0);
+  });
+
   it("偏好设置已替换但有没生效的部分时列出来", async () => {
     fakeBackend.typed({
       plan_restore_names: planNames(),

@@ -120,6 +120,10 @@ pub(crate) fn on_notice(app: &AppHandle, notice: &AppNotice) {
     if matches!(notice, AppNotice::InterfaceLanguageChanged(_)) {
         publish(app);
     }
+    if matches!(notice, AppNotice::RegistryChanged) && app.try_state::<BackupState>().is_some() {
+        let app = app.clone();
+        std::thread::spawn(move || restoring::drop_waiting_registered(&app));
+    }
 }
 
 /// 应用启动时调用：管理状态，开始每分钟检查一次“空闲且到期”。

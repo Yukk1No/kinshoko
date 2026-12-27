@@ -211,9 +211,10 @@ export function BackupFileRestore({
   const joining = useAddToList(waiting, (unregistered) =>
     setDone((d) => d && { ...d, report: d.report && { ...d.report, unregistered } }),
   );
+  const settingsFailed = done?.settings?.ok === false;
   const next = waiting
     ? { label: t(joining.busy ? "adding" : "addToList"), run: () => void joining.run() }
-    : done?.settings?.ok === false
+    : settingsFailed
       ? { label: t("retrySettings"), run: () => void retrySettings() }
       : null;
   const footer = done ? (
@@ -226,8 +227,14 @@ export function BackupFileRestore({
           <span className="k-label">{t(waiting ? "later" : "done")}</span>
         </button>
       )}
+      {/* 两步都没做完时各有各的按钮：图库一直加不进列表，也不挡住重试设置（ADR 0021）。 */}
+      {waiting && settingsFailed && (
+        <button type="button" className="k-btn" disabled={busy || joining.busy} onClick={() => void retrySettings()}>
+          <span className="k-label">{t("retrySettings")}</span>
+        </button>
+      )}
       <button
-        key={waiting ? "add" : next ? "settings" : "done"}
+        key={waiting ? (settingsFailed ? "add" : "add-only") : next ? "settings" : "done"}
         type="button"
         className="k-btn is-primary"
         disabled={busy || joining.busy}

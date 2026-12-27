@@ -216,4 +216,9 @@ fn merging_a_registration_round_keeps_what_changed_meanwhile() {
         })
         .collect();
     assert_eq!(left, [("new", vec!["d"]), ("old", vec!["a"])]);
+
+    // 之后画师从“打开图库”自己登记了 a：只去掉它，别的不动。
+    assert!(drop_registered(&mut current, &|id| id == "a"));
+    assert_eq!(current, [restore("new", &["d"])]);
+    assert!(!drop_registered(&mut current, &|id| id == "a"));
 }

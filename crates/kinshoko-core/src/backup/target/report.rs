@@ -441,6 +441,20 @@ pub fn merge_unregistered(
     current.extend(left);
 }
 
+/// 从等登记的名单里去掉已经登记的（画师也可能从“打开图库”自己登记），返回名单变没变。
+pub fn drop_registered(
+    current: &mut Vec<UnregisteredRestore>,
+    registered: &dyn Fn(&str) -> bool,
+) -> bool {
+    let count = |all: &[UnregisteredRestore]| all.iter().map(|r| r.libraries.len()).sum::<usize>();
+    let before = count(current);
+    current.retain_mut(|restore| {
+        restore.libraries.retain(|library| !registered(&library.id));
+        !restore.libraries.is_empty()
+    });
+    count(current) != before
+}
+
 /// 内容已恢复并核对的一批，还没登记到本设备。不能直接交给界面：调用方登记后用 [`Self::report`]
 /// 交代哪些没登记上，才得到 [`RestoreReport`]。
 #[derive(Debug, Clone, PartialEq, Eq)]
