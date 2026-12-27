@@ -146,3 +146,23 @@ describe("查看器“更多”菜单里的危险动作", () => {
     await waitFor(() => expect(onDelete).toHaveBeenCalledExactlyOnceWith(entry));
   });
 });
+
+it("900px 窗口点亮水平翻转时，翻转与黑白预览保留原位，更多仍在末尾", () => {
+  const dock = (flipped: boolean) => (
+    <ViewerDock
+      width={320}
+      items={viewerDockItems("mid", false, flipped, { x: 0, y: 0, width: 400, height: 300 })}
+      value="fit"
+      label="查看工具"
+      onSelect={() => {}}
+      restoreDetailsFocus={() => {}}
+    />
+  );
+  const { container, rerender } = render(dock(false));
+  const order = () => [...container.querySelectorAll<HTMLElement>("[data-dock-id]")].map((el) => el.dataset.dockId);
+  const before = order();
+  expect(before.slice(0, 4)).toEqual(["fit", "pixels", "flip", "grayscale"]);
+  expect(before.at(-1)).toBe("overflow");
+  rerender(dock(true));
+  expect(order()).toEqual(before);
+});

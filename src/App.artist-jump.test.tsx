@@ -252,6 +252,10 @@ it.each([
     fake.on("subscription_work", work("42", { pageCount }));
     fake.on("subscription_collected", []);
     await select(target.id);
+    Object.defineProperties(tile(target.id).querySelector("img")!, {
+      naturalWidth: { value: 100 },
+      naturalHeight: { value: 140 },
+    });
     fireEvent.click(await screen.findByRole("button", { name: "在订阅页查看这件作品" }));
     const viewer = await screen.findByRole("region", { name: "原图查看器" });
     const flier = () => document.querySelector<HTMLElement>(".viewer-flier");

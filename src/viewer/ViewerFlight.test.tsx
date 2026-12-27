@@ -117,6 +117,8 @@ const loadOriginal = async () => {
 };
 
 beforeEach(() => {
+  vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(100);
+  vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(80);
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
@@ -237,6 +239,32 @@ describe("返回", () => {
     press("close");
     expect(flier()?.style.left).toBe("15px");
     expect(flier()?.style.width).toBe("90px");
+    expect(tile.dataset.flying).toBe("");
+  });
+
+  it.each(["transform", "translate", "width", "unloaded"])("落点不稳时原地淡出：%s", (reason) => {
+    document.documentElement.style.setProperty("--t", "200ms");
+    render(<Harness initial={cards.a} />);
+    const tile = document.querySelector<HTMLElement>('[data-wall-item="a"]')!;
+    const thumb = tile.querySelector("img")!;
+    if (reason === "unloaded") {
+      Object.defineProperties(thumb, { naturalWidth: { value: 0 }, naturalHeight: { value: 0 } });
+    } else {
+      tile.animate([{ [reason]: reason === "transform" ? "translateY(40px)" : "40px" }, {}], 260);
+    }
+    press("close");
+    expect(viewer()!.dataset.flight).toBe("fade-out");
+    expect(flier()).toBeNull();
+    expect(tile.dataset.flying).toBeUndefined();
+  });
+
+  it("托盘移动结束后即使透明度还在变也能飞回", () => {
+    render(<Harness initial={cards.a} />);
+    const tile = document.querySelector<HTMLElement>('[data-wall-item="a"]')!;
+    tile.animate([{ transform: "translateY(40px)" }, { transform: "none" }], 260).finish();
+    tile.animate([{ opacity: 0 }, { opacity: 1 }], 260);
+    press("close");
+    expect(flier()?.style.left).toBe("10px");
     expect(tile.dataset.flying).toBe("");
   });
 
@@ -554,6 +582,8 @@ describe("安全模式", () => {
 
   it("飞向遮蔽的卡片时，即使查看器已读完原图，也只拿缩略图", async () => {
     render(<Harness initial={cards.veil} />);
+    const thumb = document.querySelector<HTMLImageElement>('[data-wall-item="veil"] img')!;
+    Object.defineProperties(thumb, { naturalWidth: { value: 0 }, naturalHeight: { value: 0 } });
     await loadOriginal();
     expect(original().style.visibility).toBe("visible");
     press("close");
@@ -615,6 +645,7 @@ describe("安全模式", () => {
     const weirdId = 'a"b\\c[1]';
     card.dataset.id = weirdId;
     card.dataset.wallItem = weirdId;
+    card.append(document.createElement("img"));
     wall.appendChild(card);
     host.appendChild(wall);
     expect(findCardElement(host, weirdId)).toBe(card);

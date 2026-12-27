@@ -63,16 +63,15 @@ export function ViewerDock({
   let visible: DockItem[] = fits ? items : [...pinned, overflow];
   let hidden: DockItem[] = [];
   if (!fits) {
-    const rest = items.filter((item) => !active(item));
     let split = 0;
-    for (let i = 0; i < rest.length; i++) {
-      if (rest[i] === "sep") continue;
-      const row = [...rest.slice(0, i + 1), ...pinned, overflow];
+    for (let i = 0; i < items.length; i++) {
+      if (items[i] === "sep" || active(items[i])) continue;
+      const row = [...items.filter((item, index) => index <= i || active(item)), overflow];
       if (dockWidth(row) > width) break;
       visible = row;
       split = i + 1;
     }
-    hidden = rest.slice(split);
+    hidden = items.slice(split).filter((item) => !active(item));
   }
   const modes = hidden.filter(isViewMode);
   const danger = hidden.filter(isDanger);

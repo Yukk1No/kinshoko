@@ -43,6 +43,8 @@ const press = (key: string) => fireEvent.keyDown(view(), { key });
 const flierGray = () => flier()!.hasAttribute("data-grayscale");
 
 beforeEach(() => {
+  vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(100);
+  vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(80);
   Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 1000 });
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {

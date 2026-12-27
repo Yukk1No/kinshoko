@@ -276,3 +276,31 @@ it("只看画只响应单按 F", () => {
     "viewer.focus",
   );
 });
+
+describe("查看器和截图按住按键", () => {
+  it.each([
+    ["viewer.back", "Escape"],
+    ["viewer.cropMode", "F1"],
+    ["viewer.details", "i"],
+    ["viewer.flip", "h"],
+    ["viewer.pin", "p"],
+    ["viewer.pinCrop", "Enter"],
+    ["captures.open", "Enter"],
+    ["captures.preview", " "],
+    ["captures.stopSelecting", "Escape"],
+  ] as const)("%s 只响应首次按下", (action, key) => {
+    expect(keymapRegistry.matches(action, keyEvent(null, { key }))).toBe(true);
+    expect(keymapRegistry.matches(action, keyEvent(null, { key, repeat: true }))).toBe(false);
+  });
+
+  it.each([
+    ["viewer.previous", "ArrowLeft"],
+    ["viewer.next", "ArrowRight"],
+    ["viewer.zoomIn", "+"],
+    ["viewer.zoomOut", "-"],
+    ["captures.previous", "ArrowUp"],
+    ["captures.next", "ArrowDown"],
+  ] as const)("%s 仍能连续操作", (action, key) => {
+    expect(keymapRegistry.matches(action, keyEvent(null, { key, repeat: true }))).toBe(true);
+  });
+});

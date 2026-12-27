@@ -65,6 +65,8 @@ const flier = () => document.querySelector(".viewer-flier");
 const hiddenTile = () => document.querySelector("[data-flying]");
 
 beforeEach(() => {
+  vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(100);
+  vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(80);
   broken.now = false;
   vi.spyOn(console, "error").mockImplementation(() => {});
   Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 800 });
