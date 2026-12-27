@@ -92,6 +92,23 @@ function copiedCardSelections(css: string): string[] {
 }
 
 describe("L1 骨架原语样式", () => {
+  it("订阅查看器与页面顶栏等高，返回按钮使用标准高度", () => {
+    expect(cssRule(sheets["../pixiv/pixiv-viewer.css"], ".pw-viewer .viewer-bar")).toMatchObject({
+      height: "var(--page-topbar-h)",
+      "min-height": "var(--page-topbar-h)",
+      "padding-right": "12px",
+    });
+    expect(cssRule(sheets["../viewer/viewer.css"], ".viewer-bar .viewer-back").height).toBe("var(--h)");
+  });
+
+  it("叠纸卡片本身获得键盘焦点时，焦点环跟着封面", () => {
+    expect(cssRule(mediaCard, ".k-media-card.is-stack:focus-visible").outline).toBe("0");
+    expect(cssRule(mediaCard, ".k-media-card.is-stack:focus-visible .k-media-card-content")).toMatchObject({
+      outline: "var(--focus-ring)",
+      "outline-offset": "var(--focus-offset)",
+    });
+  });
+
   it("页面骨架高度只从两个页面令牌取", () => {
     expect(tokens).toContain("--page-topbar-h: 56px");
     expect(tokens).toContain("--page-subbar-h: 48px");
