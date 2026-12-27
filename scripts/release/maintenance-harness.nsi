@@ -13,6 +13,7 @@ OutFile "maintenance-harness.exe"
 
 !define MANUPRODUCTKEY "Software\KinshokoInstallerArgsTest"
 !define UNINSTKEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\KinshokoInstallerArgsTest"
+!define KINSHOKO_PREFIX ""
 !include "${KINSHOKO_HOOKS}"
 
 Var PassiveMode
@@ -20,6 +21,17 @@ Var ReinstallAction
 
 Section
   SetShellVarContext current
+  ${GetParameters} $0
+  ${If} $0 == "/CLEAN"
+    !insertmacro KINSHOKO_CREDENTIALS "$EXEDIR\data"
+    !insertmacro KINSHOKO_CLEAN_DATA "$EXEDIR\data"
+    !insertmacro KINSHOKO_CLEAN_DATA "$EXEDIR\roaming\dev.kinshoko"
+    !insertmacro KINSHOKO_CLEAN_DATA "$EXEDIR\local\dev.kinshoko"
+    !insertmacro KINSHOKO_CLEAN_DATA "$EXEDIR\only-settings"
+    !insertmacro KINSHOKO_CLEAN_DATA "$EXEDIR\linked-root"
+    Quit
+  ${EndIf}
+
   WriteRegStr SHCTX "${MANUPRODUCTKEY}" "" "$EXEDIR"
   WriteRegStr SHCTX "${UNINSTKEY}" "UninstallString" "$\"$EXEDIR\fake-uninstaller.exe$\""
   StrCpy $PassiveMode ${PASSIVE_MODE}
