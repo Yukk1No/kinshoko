@@ -137,7 +137,7 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
         if (on) visibility.current.set(work.id, isPrivate);
         else visibility.current.delete(work.id);
         lastChange.current.set(work.id, ++sequence.current);
-        if (!session || session.current()) remember?.(work, on);
+        remember?.(work, on);
         return true;
       } catch (error) {
         setBookmarks((map) => restore(map, work.id, before));

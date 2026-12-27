@@ -231,6 +231,22 @@ describe("什么时候联网", () => {
     expect(filled()).toBe(false);
   });
 
+  it("取消收藏期间切换安全模式，同账号仍记住成功回执，不再提供旧撤销", async () => {
+    const { fake, show } = start(work("42", { bookmarked: true }));
+    const pending = Promise.withResolvers<null>();
+    fake.on("subscription_set_bookmark", () => pending.promise);
+    fireEvent.click(heart());
+    await waitFor(() => expect(filled()).toBe(true));
+    fireEvent.click(heart());
+    show({ safe: true });
+    await act(async () => pending.resolve(null));
+    expect(filled()).toBe(false);
+    expect(screen.queryByRole("button", { name: "撤销" })).toBeNull();
+    fireEvent.click(heart());
+    expect(await screen.findByRole("button", { name: "在 pixiv 公开收藏" })).toBeTruthy();
+    expect(fake.calls("subscription_set_bookmark")).toHaveLength(1);
+  });
+
   it("上一个账号晚写成的收藏，不改这个账号正在查的结果", async () => {
     const { fake, show } = start(work("42"));
     let wrote = () => {};
