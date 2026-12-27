@@ -149,3 +149,29 @@ fn a_registry_change_after_publishing_falls_back_to_the_locked_path() {
         None
     );
 }
+
+#[test]
+fn reopening_a_reader_checks_the_registered_identity_even_at_the_same_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let root = dir.path().join("a");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let library = device.create(&root, "A").unwrap();
+    let id = import_one(&library, &png(dir.path(), 4));
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let gate = Arc::new(ImageGate::default());
+    let mut workspace = Workspace::open_with_gate(&app, gate.clone()).unwrap();
+    refresh(&mut workspace, &device, &mut catalog);
+    assert_eq!(allowed(&gate, &library, &id, true), Some(true));
+
+    gate.clear();
+    let db = rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    db.execute("UPDATE library SET id = 'other'", []).unwrap();
+    refresh(&mut workspace, &device, &mut catalog);
+    assert_eq!(allowed(&gate, &library, &id, true), None);
+
+    db.execute("UPDATE library SET id = ?1", [&library.info().id])
+        .unwrap();
+    refresh(&mut workspace, &device, &mut catalog);
+    assert_eq!(allowed(&gate, &library, &id, true), Some(true));
+}

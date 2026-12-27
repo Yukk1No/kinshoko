@@ -92,6 +92,30 @@ struct BatchItem {
     result: Option<(ImportOutcome, Option<i64>)>,
 }
 
+impl BatchItem {
+    fn restage(&mut self, inner: &Inner) {
+        let source = self.source.take().expect("merge source");
+        match source
+            .bytes(&self.record.sha)
+            .and_then(|(bytes, _permit)| stage(inner, &bytes, &self.record))
+        {
+            Ok(pending) => self.pending = Some(pending),
+            Err(error) => self.result = Some(failed(error)),
+        }
+    }
+}
+
+/// 在发布锁内、写事务外复核。只把确实不存在的原图交回重新暂存，不能覆盖冲突文件。
+fn merge_original_present(inner: &Inner, record: &Record) -> Result<bool, ImportItemError> {
+    let target = inner.root.join(&record.rel_path);
+    match target.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+        Ok(meta) if meta.is_file() && crate::library::hash_file(&target)? == record.sha => Ok(true),
+        Ok(_) => Err(ImportItemError::OriginalContentMismatch),
+    }
+}
+
 fn failed(error: ImportItemError) -> (ImportOutcome, Option<i64>) {
     (ImportOutcome::read_failed(error), None)
 }
@@ -292,6 +316,23 @@ fn publish_batch(
             }
         }
         save::validate(inner, &rows[0].record.destination)?;
+        let mut restaged = false;
+        for row in rows
+            .iter_mut()
+            .filter(|r| r.result.is_none() && r.source.is_some())
+        {
+            match merge_original_present(inner, &row.record) {
+                Ok(true) => {}
+                Ok(false) => {
+                    row.restage(inner);
+                    restaged = true;
+                }
+                Err(error) => row.result = Some(failed(error)),
+            }
+        }
+        if restaged {
+            continue;
+        }
         let authority = inner.write_revoked.clone();
         let translations = inner.translations();
         let undo_task = task.map(str::to_owned);
@@ -325,15 +366,7 @@ fn publish_batch(
             WritePass::Restage(index) => {
                 // The merge target disappeared between preparation and the write transaction.
                 // That transaction rolled back. Recheck the source hash before publishing.
-                let row = &mut rows[index];
-                let source = row.source.take().expect("merge source");
-                match source
-                    .bytes(&row.record.sha)
-                    .and_then(|(bytes, _permit)| stage(inner, &bytes, &row.record))
-                {
-                    Ok(pending) => row.pending = Some(pending),
-                    Err(error) => row.result = Some(failed(error)),
-                }
+                rows[index].restage(inner);
             }
         }
     }
@@ -376,6 +409,15 @@ fn write_batch(
             .is_some_and(|c| c.load(Ordering::SeqCst))
         {
             results.push((index, failed(ImportItemError::Cancelled)));
+            continue;
+        }
+        // 同一 SHA 的记录必须指向刚核验或发布的原文件。
+        let stored: Option<String> = tx
+            .prepare_cached("SELECT rel_path FROM image WHERE sha256 = ?1")?
+            .query_row([&row.record.sha], |r| r.get(0))
+            .optional()?;
+        if stored.is_some_and(|rel| rel != row.record.rel_path) {
+            results.push((index, failed(ImportItemError::OriginalContentMismatch)));
             continue;
         }
         savepoint(&tx, "SAVEPOINT import_item")?;

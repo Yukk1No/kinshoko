@@ -49,8 +49,8 @@ impl CaptureMoves {
             journal.source_library.as_str(),
             journal.destination.library_id.as_str(),
         ]);
-        let image =
-            target.publish_moving_target(&journal.request_id, &journal.original(&self.root))?;
+        let fallback = journal.original(&self.root);
+        let image = target.publish_moving_target(&journal.request_id, &fallback)?;
         let new = CollectedCapture {
             library_id: journal.destination.library_id.clone(),
             image_id: image,
@@ -74,6 +74,12 @@ impl CaptureMoves {
         let still = !refs.is_empty()
             || held
             || host.with_history(|h| h.collected_elsewhere(&old, &journal.capture_id));
+        target.verify_moving_target(
+            &journal.request_id,
+            &new.image_id,
+            &journal.source.sha256,
+            &fallback,
+        )?;
         source.release_moving_source(&journal.request_id, still)?;
         drop(mark);
         target.finish_moving_target(&journal.request_id)?;
