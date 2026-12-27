@@ -95,6 +95,21 @@ describe("截图侧栏：单列画廊", () => {
     expect(tip).toBe("框选屏幕CtrlShiftA");
   });
 
+  it("F1 被占用时不提示快捷键，仍可点按钮框选屏幕", async () => {
+    vi.useRealTimers();
+    const view = shortcutView("F1");
+    view.shortcuts[0].problem = { kind: "taken" };
+    ipc.settings.mockResolvedValueOnce(view);
+    await show([]);
+    expect(document.querySelector(".capture-empty-shortcut")).toBeNull();
+    const start = screen.getByRole("button", { name: "框选屏幕" });
+    expect(await tipText(start)).toBe("框选屏幕");
+    await act(async () => {
+      fireEvent.click(start);
+    });
+    expect(ipc.start).toHaveBeenCalledTimes(1);
+  });
+
   it("快捷键被清掉了：不写“按 … 随时开始”，悬停提示也不带键", async () => {
     vi.useRealTimers();
     ipc.settings.mockResolvedValueOnce(shortcutView(null));

@@ -124,13 +124,14 @@ export const viewerBackgroundMirror = createBackendMirror<typeof VIEWER_BACKGROU
 
 export const CAPTURE_SHORTCUT_KEY = "capture-shortcut";
 
-/** 截图快捷键；`accelerator` 为 null 表示画师清掉了它。 */
+/** 截图快捷键；`accelerator` 为 null 表示未设置或注册失败。 */
 export type CaptureShortcut = { accelerator: string | null };
 
 /** 从应用壳设置里取截图快捷键。 */
-export const captureShortcutOf = (view: Pick<ShellSettingsView, "shortcuts">): CaptureShortcut => ({
-  accelerator: view.shortcuts.find((binding) => binding.action === "capture")?.accelerator ?? null,
-});
+export const captureShortcutOf = (view: Pick<ShellSettingsView, "shortcuts">): CaptureShortcut => {
+  const binding = view.shortcuts.find((item) => item.action === "capture");
+  return { accelerator: binding?.problem ? null : (binding?.accelerator ?? null) };
+};
 
 /** 截图快捷键镜像（#151）：截图侧栏空态写出当前的键。设置里改键、恢复备份后由应用壳设置交回新值。 */
 export const captureShortcutMirror = createBackendMirror<typeof CAPTURE_SHORTCUT_KEY, CaptureShortcut>({

@@ -22,6 +22,7 @@ export default {
     submit: "新建图库",
   },
   picker: {
+    notALibrary: "这里没有 Kinshoko 图库。要整理已有图片，请先新建图库，再导入文件夹。",
     busy: "正在处理图库…",
     title: "图库",
     addLabel: "打开、新建或管理图库",

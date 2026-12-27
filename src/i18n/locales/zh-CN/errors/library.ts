@@ -10,6 +10,7 @@ export default {
   invalidLibraryName: "图库名称不能为空",
   droppedImageUnsupported: "只支持 PNG、JPEG、GIF 和 WebP 图片",
   tagDefinitionsNotSaved: "标签信息未保存：{{cause}}",
+  createLibraryNotEmpty: "已有同名文件夹，里面有文件。请换个图库名称或存放位置。",
   notEmpty: "所选位置不是空文件夹：{{path}}",
   notALibrary: "这里没有 Kinshoko 图库：{{path}}",
   unknownImage: "图库中没有这张参考图",

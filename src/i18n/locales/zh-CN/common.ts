@@ -43,6 +43,8 @@ export default {
     folder: "文件夹",
     findFolder: "查找文件夹",
     folderNotFound: "没有这个文件夹",
+    noLibraries: "还没有图库。请先取消，去「图片与文件夹」新建或打开图库。",
+    allOffline: "所有图库均未连接。请先重新连接图库。",
     loading: "正在读取图库…",
     unavailable: "这个位置暂时无法使用。请接上原图库，或换一个位置。",
     save: "保存",
