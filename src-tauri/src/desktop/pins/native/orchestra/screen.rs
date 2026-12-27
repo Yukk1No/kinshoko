@@ -10,7 +10,7 @@ use std::time::Duration;
 use kinshoko_core::desktop::frame::{
     APPEAR_MS, RectF, Step, appear_ring, plan, veil_left, window_for,
 };
-use kinshoko_core::desktop::{ScreenRect, pin_area};
+use kinshoko_core::desktop::{DeskPin, ScreenRect, pin_area};
 use pin_shell::{PinId, PinShell};
 
 use super::super::caption::Caption;
@@ -144,7 +144,12 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         }
         // The sliding centre can already be on the neighbour. Use the saved
         // centre for the window, the animation envelope and the display profile.
-        let screen = screen_at(&self.screens, if live.tucked { home } else { content });
+        let screen = if live.tucked {
+            DeskPin::monitor_for(home, self.screens.iter().map(|s| s.rect))
+                .and_then(|owner| self.screens.iter().find(|s| s.rect == owner))
+        } else {
+            screen_at(&self.screens, content)
+        };
         let monitors: Vec<_> = if live.tucked {
             screen.into_iter().map(|s| s.rect).collect()
         } else {

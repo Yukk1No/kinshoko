@@ -21,6 +21,45 @@ pub struct DeskPin {
     pub monitor: ScreenRect,
 }
 
+impl DeskPin {
+    /// Tucking and rendering must agree even if the two APIs enumerate
+    /// staggered displays in different orders. Prefer the centre, then
+    /// the top-left corner, then the largest visible part.
+    pub fn monitor_for(
+        home: ScreenRect,
+        monitors: impl IntoIterator<Item = ScreenRect>,
+    ) -> Option<ScreenRect> {
+        let origin = ScreenRect {
+            width: 1,
+            height: 1,
+            ..home
+        };
+        let centre = ScreenRect {
+            x: home.x.saturating_add((home.width / 2) as i32),
+            y: home.y.saturating_add((home.height / 2) as i32),
+            ..origin
+        };
+        monitors
+            .into_iter()
+            .filter_map(|m| {
+                let visible = m.intersect(&home)?;
+                let area = u64::from(visible.width) * u64::from(visible.height);
+                let rank = (
+                    m.contains(&centre),
+                    m.contains(&origin),
+                    area,
+                    m.x,
+                    m.y,
+                    m.width,
+                    m.height,
+                );
+                Some((rank, m))
+            })
+            .max_by_key(|(rank, _)| *rank)
+            .map(|(_, m)| m)
+    }
+}
+
 /// 把一个钉图窗口移到 (x, y)（外框左上角，物理像素）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PinMove {

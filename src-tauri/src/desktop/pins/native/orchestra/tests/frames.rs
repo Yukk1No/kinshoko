@@ -597,3 +597,49 @@ fn edge_slides_and_peeks_stay_on_the_home_monitor_at_all_four_seams() {
         assert!(!r.o.pins[&A].tucked);
     }
 }
+
+#[test]
+fn a_staggered_neighbour_listed_first_cannot_steal_the_sliver() {
+    let owner = ScreenRect {
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 900,
+    };
+    let other = ScreenRect {
+        x: 200,
+        y: 500,
+        width: 1000,
+        height: 1000,
+    };
+    let mut r = Rig::shown_on(vec![
+        Display {
+            id: "other".into(),
+            rect: other,
+            scale: 1.5,
+            profile: None,
+        },
+        Display {
+            id: "owner".into(),
+            rect: owner,
+            scale: 1.0,
+            profile: None,
+        },
+    ]);
+    let home = r.o.pins[&A].pin.rect();
+    let hidden = ScreenRect { x: 194, ..home };
+    r.frame(Frame {
+        content: hidden,
+        click_through: true,
+        ..r.home_frame(PinMotion::Slide)
+    });
+    r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
+    let window = r.o.pins[&A].window.unwrap();
+    assert!(owner.contains(&window));
+    assert_eq!(window.intersect(&hidden).unwrap().width, 6);
+    r.frame(r.home_frame(PinMotion::Slide));
+    r.animate(u64::from(SLIDE_MS) / 2);
+    assert!(owner.contains(&r.o.pins[&A].window.unwrap()));
+    r.animate(u64::from(SLIDE_MS) / 2 + SETTLE_MS);
+    assert_eq!(r.o.pins[&A].window, window_for(home, &[owner, other]));
+}

@@ -212,3 +212,23 @@ fn hover_only_supersedes_the_affected_pin_and_release_invalidates_pending_moves(
     assert!(!edge.is_current(&restored[0]));
     assert!(edge.is_current(&restored[1]));
 }
+
+#[test]
+fn staggered_screens_use_the_home_corner_when_the_centre_is_in_a_gap() {
+    let a = ScreenRect {
+        x: 0,
+        y: 0,
+        width: 1000,
+        height: 500,
+    };
+    let b = ScreenRect {
+        x: 1000,
+        y: 500,
+        width: 1000,
+        height: 1000,
+    };
+    let home = desk("a", 900, 0, 400, 600).home;
+    for screens in [[b, a], [a, b]] {
+        assert_eq!(DeskPin::monitor_for(home, screens), Some(a));
+    }
+}
