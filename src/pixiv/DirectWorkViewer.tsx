@@ -52,7 +52,7 @@ export function DirectWorkViewer({
         <PixivViewer
           work={page.work}
           page={page.page}
-          position={{ index: page.page, total: page.work.pageCount }}
+          position={{ index: page.page, total: page.work.pages.length }}
           onStep={onStep}
           onBack={onClose}
           collected={collecting.collected.get(page.work.id)}

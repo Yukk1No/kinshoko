@@ -6,7 +6,7 @@ import { ArtistVisit } from "../subscriptions/artistJump";
 import { inspectWork, panelAction } from "../test/pixiv";
 import { confirmSave, db, prepare, setup, work } from "./PixivCollect.fixtures";
 import { PixivHome } from "./PixivHome";
-import { queryViewer, viewer, viewerTitle } from "./PixivViewer.fixtures";
+import { queryViewer, viewer, viewerDock, viewerIndex, viewerTitle } from "./PixivViewer.fixtures";
 
 // 直达作品（粘贴链接、从图库跳来）不在墙上，也不改墙上的选择；看着它的时候，详情面板的内容与动作都是它的。
 
@@ -55,6 +55,31 @@ const selected = () =>
     .map((option) => option.getAttribute("aria-label"));
 
 describe("直达作品的详情面板", () => {
+  it("标称四页只拿到首尾时按两页导航，标题与收图仍用原作页码", async () => {
+    const last = { ...page2, sourcePage: 3, original: "https://i.pximg.net/img-original/99_p3.png" };
+    db.fake.on("subscription_work", () =>
+      direct({ kind: "manga", pageCount: 4, pagesComplete: false, pages: [work("99").pages[0], last] }),
+    );
+    renderHome();
+    await openLink();
+    expect(viewerIndex()).toBe("1 / 2");
+    fireEvent.keyDown(viewer(), { key: "ArrowRight" });
+    fireEvent.keyDown(viewer(), { key: "ArrowRight", repeat: true });
+    expect(viewerIndex()).toBe("2 / 2");
+    expect(viewerTitle()).toBe("作品99，第 4 页");
+    const collect = within(viewerDock()).getByRole("button", { name: "只收这一页" });
+    await waitFor(() => expect(collect).toHaveProperty("disabled", false));
+    fireEvent.click(collect);
+    await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
+    expect(db.fake.calls("subscription_collect")[0].args.selection).toEqual({
+      kind: "pages",
+      pages: [3],
+      again: false,
+    });
+    fireEvent.keyDown(viewer(), { key: "ArrowLeft" });
+    expect(viewerTitle()).toBe("作品99，第 1 页");
+  });
+
   it("墙上选着一件时：标题与画师都是直达的作品，翻页不变，墙上的选择不动；关上当帧换回原来那件", async () => {
     document.documentElement.style.setProperty("--t", "2000ms");
     renderHome();
