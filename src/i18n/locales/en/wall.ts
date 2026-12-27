@@ -4,6 +4,11 @@ import type { Translation } from "../../translation";
 const wall: Translation<typeof zh> = {
   label: "Image wall",
   retry: "Retry",
+  offline: {
+    title: "No libraries connected",
+    hint: "Connect the drive or check the library location, then refresh.",
+    refresh: "Refresh",
+  },
   readMoreFailed: "Couldn't load more images: {{error}}",
   rereadFailed: "Couldn't load images: {{error}}",
   empty: {

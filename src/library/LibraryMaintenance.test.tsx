@@ -4,7 +4,7 @@ import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { describeCommandError } from "../ipc/commandError";
 import { fakeBackend } from "../test/backend";
 import { LibraryPicker } from "./LibraryPicker";
-import { LibraryMaintenance } from "./LibraryMaintenance";
+import { LibraryMaintenance, useBlockedLibraries } from "./LibraryMaintenance";
 
 const activeWizard = () => screen.queryByRole("dialog", { name: /^(移动图库|升级图库|管理图库)$/ });
 
@@ -33,6 +33,32 @@ const missing: LibraryRegistration = {
   unavailable: { code: "libraryUnavailable", root: disk.root, reason: { code: "notALibrary", path: disk.root } },
 };
 const online: LibraryRegistration = { library: ready, unavailable: null };
+
+it("全离线时引导接回硬盘并刷新，在线、未登记和版本问题沿用各自空态", () => {
+  const recheck = vi.fn();
+  function Wall({ entries }: { entries: LibraryRegistration[] }) {
+    return useBlockedLibraries({ kind: "all" }, entries, recheck) ?? <button type="button">导入图片</button>;
+  }
+  const wall = (...entries: LibraryRegistration[]) => (
+    <LibraryMaintenance ready={false} onChanged={vi.fn()}>
+      <Wall entries={entries} />
+    </LibraryMaintenance>
+  );
+  const { rerender } = render(wall(missing));
+  expect(screen.getByRole("heading", { name: "图库未连接" })).toBeTruthy();
+  expect(screen.getByText(/接上硬盘/)).toBeTruthy();
+  expect(screen.queryByText("导入图片")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "刷新" }));
+  expect(recheck).toHaveBeenCalledTimes(1);
+  rerender(wall(missing, online));
+  expect(screen.getByText("导入图片")).toBeTruthy();
+  rerender(wall());
+  expect(screen.getByText("导入图片")).toBeTruthy();
+  rerender(wall(missing, outdated()));
+  expect(screen.getByText("1 个图库需要升级")).toBeTruthy();
+  rerender(wall(missing, { library: old, unavailable: { code: "newerLibrary" } }));
+  expect(screen.getByText("请更新软件")).toBeTruthy();
+});
 
 it("旧图库的原因不用路径和移动盘建议包起来，真正缺失的图库仍然有位置提示", () => {
   expect(describeCommandError(outdated().unavailable!)).toBe("升级图库后即可查看图片");

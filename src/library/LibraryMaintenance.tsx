@@ -1,6 +1,6 @@
 import { createContext, use, useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { FolderUp } from "kubai-icons-react/line";
+import { FolderUp, Unplug } from "kubai-icons-react/line";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { EmptyState } from "../ui/EmptyState";
@@ -120,9 +120,25 @@ function needsUpgrade(entries: LibraryRegistration[]) {
 
 /** When no provider in the current scope can be read, zero visible images is not proof
  * of an empty library. Offer the relevant operation directly on the wall. */
-export function useBlockedLibraries(scope: WorkspaceScope, libraries: LibraryRegistration[] = []) {
+export function useBlockedLibraries(scope: WorkspaceScope, libraries: LibraryRegistration[] = [], recheck: () => void) {
   const { t } = useTranslation("library", { keyPrefix: "maintenance" });
+  const { t: wall } = useTranslation("wall", { keyPrefix: "offline" });
   const actions = useLibraryMaintenance();
+  if (libraries.length && libraries.every((entry) => entry.unavailable && !libraryFormatIssue(entry.unavailable))) {
+    return (
+      <EmptyState
+        size="page"
+        icon={<Unplug size={24} strokeWidth={1.75} trigger="none" />}
+        title={wall("title")}
+        hint={wall("hint")}
+        actions={
+          <button type="button" className="k-btn is-primary" onClick={recheck}>
+            <span className="k-label">{wall("refresh")}</span>
+          </button>
+        }
+      />
+    );
+  }
   const entries = "libraryId" in scope ? libraries.filter((entry) => entry.library.id === scope.libraryId) : libraries;
   if (!actions || entries.some((entry) => !entry.unavailable)) return null;
   const pending = needsUpgrade(entries);

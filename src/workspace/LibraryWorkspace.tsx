@@ -7,6 +7,7 @@ import { useImportShortcut } from "./useImportShortcut";
 import { useInspectorFocus, WorkspaceDesk, WorkspaceWall } from "./WorkspacePanes";
 import { useFolderJump } from "./useFolderJump";
 import type { BrowseScope } from "../bindings/BrowseScope";
+import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { DropGuide } from "../library/DropGuide";
 import { type ImportControl } from "../library/ImportMenu";
@@ -137,7 +138,7 @@ export function LibraryWorkspace({
     setVocabularyKey,
   });
   const onError = useWorkspaceError(toast, invalidate);
-  const blocked = useBlockedLibraries(workspaceScope, status?.libraries);
+  const blocked = useBlockedLibraries(workspaceScope, status?.libraries, recheck);
   useReferenceRequest(referenceRequest, served.reference, safe, openReference, (libraryId) => {
     setWorkspaceScope({ kind: "library", libraryId, scope: { kind: "all" } });
     invalidate({ kind: "scopeChanged" });
@@ -254,10 +255,10 @@ export function LibraryWorkspace({
     status,
   });
 
-  const enterScope: typeof setWorkspaceScope = (next) => {
+  const enterScope = (next: WorkspaceScope, select = setWorkspaceScope) => {
     folderJump.cancel();
     // 查看中在左栏换范围：离开查看器，进入新的范围（#179）。
-    setWorkspaceScope(next);
+    select(next);
     invalidate({ kind: "scopeChanged" });
     if (isNarrow(bodyWidth, inspectorOpen ? inspector.panelWidth : 0)) onPaneOpen(false);
   };
@@ -347,7 +348,7 @@ export function LibraryWorkspace({
             onLibraryRemoved={onLibraryRemoved}
             onLibraryRestore={onLibraryRestore}
             capture={{ request: captureRequest, onRequestHandled: onCaptureRequestHandled, onOpenReference, preview }}
-            onScope={enterScope}
+            onScope={(next) => enterScope(next, view.selectWorkspaceScope)}
             smartFolders={smartFolders.actions}
           />
           <SlidingMain>
@@ -387,80 +388,82 @@ export function LibraryWorkspace({
                 ready={results.total !== null || results.error !== null}
                 resetKey={`${safe}/${section}/${hidden}`}
               />
-              <WorkspaceWall
-                ref={wall}
-                covered={covered || pendingSearch}
-                hidden={hidden || swapUnder === "leave"}
-                density={density}
-                onDensityPreview={setZoomPreview}
-                onDensityCommit={(value) => {
-                  setZoomPreview(null);
-                  setDensity(value);
-                }}
-                onError={onError}
-                key={wallViewKey}
-                stackSets={stacking.on}
-                workspaceScope={workspaceScope}
-                onInspectSources={openSources}
-                results={results}
-                browsePager={pager}
-                scope={scope}
-                conditions={tree}
-                reloadKey={reloadKey}
-                safeMode={safe}
-                holdReflow={drag.resizing}
-                selected={selected}
-                frozenSelection={choice.owner}
-                onSelectAllStart={() => {
-                  setSources(null);
-                  choice.begin();
-                }}
-                reveal={folderJump.reveal}
-                onRevealed={folderJump.revealed}
-                onSelectionChange={(next) => {
-                  folderJump.cancel();
-                  // 来源按钮打开的整理只对那一张：画师改了选择，面板跟着选择走。
-                  setSelected(next);
-                  setSources(null);
-                }}
-                onOpenImage={openReference}
-                viewerOpen={previewing ? "external" : viewerOpen}
-                menu={(target) => (
-                  <WallMenu
-                    target={target}
-                    scope={scope}
-                    density={density}
-                    actions={target.kind === "cards" && target.count !== undefined ? frozenActions : wallActions}
-                    inspectorOpen={inspectorOpen}
-                    onToggleInspector={toggleInspector}
-                    stackSets={stacking.menu}
-                    onPickGroup={groupPicker.onPickGroup}
-                  />
-                )}
-                onCardCommand={(command, cards, point) => {
-                  const frozen = choice.projection?.members.has(cards[0]?.id);
-                  const actions = frozen ? frozenActions : wallActions;
-                  if (command === "pin") actions.pin(cards, point);
-                  else if (command === "crop") wallActions.crop(cards[0]);
-                  else if (command === "copy") {
-                    if ((frozen ? choice.projection?.summary.count : cards.length) === 1) actions.copy(cards[0]);
-                    else toast.show({ title: t("copyOneOnly") });
-                  } else actions.edit(cards, [{ kind: "delete" }], true);
-                }}
-                onPaste={wallActions.importClipboard}
-                onRemoving={wallExit.onRemoving}
-                onPutBack={wallExit.cancel}
-                emptyOverride={blocked ?? containerEmpty ?? (lostScope || undefined)}
-                emptyAction={(empty) => (
-                  <WallEmptyAction
-                    searching={empty}
-                    scope={scope}
-                    smartFolder={workspaceScope.kind === "smartFolder"}
-                    importControl={importControl}
-                    onClearConditions={() => changeSearch((prev) => ({ ...prev, conditions: [] }))}
-                  />
-                )}
-              />
+              {!view.restoringScope && (
+                <WorkspaceWall
+                  ref={wall}
+                  covered={covered || pendingSearch}
+                  hidden={hidden || swapUnder === "leave"}
+                  density={density}
+                  onDensityPreview={setZoomPreview}
+                  onDensityCommit={(value) => {
+                    setZoomPreview(null);
+                    setDensity(value);
+                  }}
+                  onError={onError}
+                  key={wallViewKey}
+                  stackSets={stacking.on}
+                  workspaceScope={workspaceScope}
+                  onInspectSources={openSources}
+                  results={results}
+                  browsePager={pager}
+                  scope={scope}
+                  conditions={tree}
+                  reloadKey={reloadKey}
+                  safeMode={safe}
+                  holdReflow={drag.resizing}
+                  selected={selected}
+                  frozenSelection={choice.owner}
+                  onSelectAllStart={() => {
+                    setSources(null);
+                    choice.begin();
+                  }}
+                  reveal={folderJump.reveal}
+                  onRevealed={folderJump.revealed}
+                  onSelectionChange={(next) => {
+                    folderJump.cancel();
+                    // 来源按钮打开的整理只对那一张：画师改了选择，面板跟着选择走。
+                    setSelected(next);
+                    setSources(null);
+                  }}
+                  onOpenImage={openReference}
+                  viewerOpen={previewing ? "external" : viewerOpen}
+                  menu={(target) => (
+                    <WallMenu
+                      target={target}
+                      scope={scope}
+                      density={density}
+                      actions={target.kind === "cards" && target.count !== undefined ? frozenActions : wallActions}
+                      inspectorOpen={inspectorOpen}
+                      onToggleInspector={toggleInspector}
+                      stackSets={stacking.menu}
+                      onPickGroup={groupPicker.onPickGroup}
+                    />
+                  )}
+                  onCardCommand={(command, cards, point) => {
+                    const frozen = choice.projection?.members.has(cards[0]?.id);
+                    const actions = frozen ? frozenActions : wallActions;
+                    if (command === "pin") actions.pin(cards, point);
+                    else if (command === "crop") wallActions.crop(cards[0]);
+                    else if (command === "copy") {
+                      if ((frozen ? choice.projection?.summary.count : cards.length) === 1) actions.copy(cards[0]);
+                      else toast.show({ title: t("copyOneOnly") });
+                    } else actions.edit(cards, [{ kind: "delete" }], true);
+                  }}
+                  onPaste={wallActions.importClipboard}
+                  onRemoving={wallExit.onRemoving}
+                  onPutBack={wallExit.cancel}
+                  emptyOverride={blocked ?? containerEmpty ?? (lostScope || undefined)}
+                  emptyAction={(empty) => (
+                    <WallEmptyAction
+                      searching={empty}
+                      scope={scope}
+                      smartFolder={workspaceScope.kind === "smartFolder"}
+                      importControl={importControl}
+                      onClearConditions={() => changeSearch((prev) => ({ ...prev, conditions: [] }))}
+                    />
+                  )}
+                />
+              )}
               {groupPicker.view}
               <div className="wall-exit-layer" ref={wallExit.layerRef} aria-hidden="true" inert />
               <WallFloats
