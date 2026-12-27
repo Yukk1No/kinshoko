@@ -171,6 +171,30 @@ describe("订阅墙上的一摞与托盘", () => {
     expect(tray()).toBeNull();
   });
 
+  it("一页失败时重开只补测这一页，已量好的页保持原来的比例", async () => {
+    render(<PixivWall safe={false} sections={[{ key: "artist", works }]} />);
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "3 页" }));
+    open();
+    await act(async () => {
+      loads.shift()!.done({ width: 800, height: 400 });
+      loads.shift()!.done(null);
+    });
+    const ratio = () => {
+      const { width, height } = card("作品5，第 2 页").style;
+      return Number.parseFloat(width) / Number.parseFloat(height);
+    };
+    expect(ratio()).toBeCloseTo(2);
+    fireEvent.keyDown(card("作品5，第 1 页"), { key: "Escape" });
+    open();
+    expect(loads.map((load) => load.src)).toEqual([expect.stringContaining("5_p2.jpg")]);
+    await act(async () => finishLoads());
+    expect(ratio()).toBeCloseTo(2);
+    fireEvent.keyDown(card("作品5，第 1 页"), { key: "Escape" });
+    open();
+    expect(loads).toHaveLength(0);
+    expect(tray()).not.toBeNull();
+  });
+
   it("新作里开过三页的作品，在推荐里变成两页仍能展开", async () => {
     fake.on("subscription_browse", ({ feed }) => {
       const count = (feed as { kind: string }).kind === "following" ? 3 : 2;
@@ -185,8 +209,7 @@ describe("订阅墙上的一摞与托盘", () => {
     const places = screen.getByRole("toolbar", { name: "订阅去处" });
     fireEvent.click(within(places).getByRole("button", { name: "推荐" }));
     fireEvent.click(await screen.findByRole("button", { name: "2 页" }));
-    expect.soft(loads).toHaveLength(1);
-    finishLoads();
+    expect(loads).toHaveLength(0);
     await screen.findByRole("option", { name: "作品100005，第 2 页" });
     expect(screen.queryByRole("option", { name: "作品100005，第 3 页" })).toBeNull();
   });

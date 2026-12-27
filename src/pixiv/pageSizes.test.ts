@@ -17,6 +17,73 @@ beforeEach(() => {
   read.mockReset();
 });
 
+it("60 页漫画只补测两张坏图，重开缩短等待，迟到的尺寸不改变已排好的托盘", async () => {
+  vi.useFakeTimers();
+  try {
+    const pages = Array.from({ length: 60 }, (_, sourcePage) => ({
+      ...cover,
+      sourcePage,
+      preview: `${cover.preview}?p=${sourcePage}`,
+    }));
+    const item = work("5", { pageCount: pages.length, pages });
+    read.mockRejectedValueOnce(new Error("unavailable")).mockResolvedValueOnce(null).mockResolvedValue(size);
+    const first = await measurePageSizes(item);
+    expect(read).toHaveBeenCalledTimes(59);
+    expect(first[1]).toEqual(first[0]);
+    expect(first[59]).toEqual(size);
+    expect(knownPageSizes(item)).toBeNull();
+
+    const late = Promise.withResolvers<PageSize>();
+    read.mockClear().mockResolvedValueOnce(size).mockReturnValueOnce(late.promise);
+    const retry = measurePageSizes(item);
+    expect(read).toHaveBeenCalledTimes(2);
+    const start = Date.now();
+    await vi.runAllTimersAsync();
+    const second = await retry;
+    expect(Date.now() - start).toBeLessThanOrEqual(1000);
+    expect(second[1]).toEqual(size);
+    expect(second[2]).toEqual(second[0]);
+    expect(second[59]).toEqual(size);
+    late.resolve({ width: 20, height: 30 });
+    await late.promise;
+    expect(second[2]).toEqual(second[0]);
+    expect(knownPageSizes(item)).toBeNull();
+
+    await measurePageSizes(item);
+    expect(read).toHaveBeenCalledTimes(3);
+    expect(knownPageSizes(item)?.[2]).toEqual(size);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("同作换序仍按预览地址复用，换图只测新地址，不跨作品借用", async () => {
+  const a = stack("?a").pages[1];
+  const b = stack("?b").pages[1];
+  const c = stack("?c").pages[1];
+  const item = work("5", { pageCount: 3, pages: [cover, a, b] });
+  const tall = { width: 300, height: 900 };
+  read.mockResolvedValueOnce(tall).mockResolvedValue(size);
+  await measurePageSizes(item);
+  const changed = { ...item, pages: [cover, c, a] };
+  expect((await measurePageSizes(changed)).slice(1)).toEqual([size, tall]);
+  expect(read).toHaveBeenCalledTimes(3);
+  await measurePageSizes({ ...changed, id: "6" });
+  expect(read).toHaveBeenCalledTimes(5);
+});
+
+it("缓存淘汰较早的作品，完整与部分成功的记录都受限", async () => {
+  const item = stack("?a");
+  read.mockResolvedValue(size);
+  await measurePageSizes(item);
+  const partial = { ...item, pageCount: 3, pages: [...item.pages, stack("?b").pages[1]] };
+  for (let i = 0; i < 128; i++) {
+    read.mockResolvedValueOnce(size).mockResolvedValueOnce(null);
+    await measurePageSizes({ ...partial, id: `other-${i}` });
+  }
+  expect(knownPageSizes(item)).toBeNull();
+});
+
 it("同一份预览只量一次，换了预览就单独量，先前的结果晚到不覆盖新尺寸", async () => {
   const slow = Promise.withResolvers<PageSize>();
   read.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(size);
@@ -71,8 +138,10 @@ it("超时的比例只用这一次，迟到的预览不能替换重试读到的�
     const late = Promise.withResolvers<PageSize>();
     read.mockReturnValueOnce(late.promise).mockResolvedValueOnce(size);
     const item = stack("?a");
+    const start = Date.now();
     const first = measurePageSizes(item);
     await vi.runAllTimersAsync();
+    expect(Date.now() - start).toBe(4000);
     const fallback = await first;
     expect(fallback[1]).toEqual(fallback[0]);
     expect(knownPageSizes(item)).toBeNull();

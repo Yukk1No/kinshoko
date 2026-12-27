@@ -438,7 +438,7 @@ function HomeCanvas({
         onStep={(delta) =>
           setDirectWork((current) =>
             current
-              ? { ...current, page: Math.min(current.work.pageCount - 1, Math.max(0, current.page + delta)) }
+              ? { ...current, page: Math.min(current.work.pages.length - 1, Math.max(0, current.page + delta)) }
               : current,
           )
         }
