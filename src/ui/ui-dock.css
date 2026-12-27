@@ -359,6 +359,20 @@
 .k-dialog.is-alert {
   width: min(400px, calc(100vw - 48px));
 }
+/* 警告跟预览一起滚，标题到警告仍是组内距。正文不足时滚动，不能把缩略图压扁。 */
+.k-dialog-head.has-description {
+  margin-bottom: calc(var(--dialog-gap-in) - var(--dialog-gap));
+}
+.k-dialog.is-alert .k-dialog-body > * {
+  flex-shrink: 0;
+  overflow-wrap: anywhere;
+}
+@media (max-height: 340px) {
+  .k-dialog.is-alert {
+    max-height: calc(100vh - 24px);
+    padding-block: 12px;
+  }
+}
 /* 对话框里会变高的一段（DialogHeight，#453）。外扩 4 px 再用内边距补回，滚动与过渡时的裁切不碰到焦点环。 */
 .k-dialog-height {
   flex: 0 1 auto;

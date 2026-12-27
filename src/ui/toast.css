@@ -7,14 +7,18 @@
    规则见 src/wall/noticeAnchor.ts 与 interaction-flows.md）；不在图片墙时回到窗口右下角。
    容器不接指针，只有卡片接：空出来的地方不挡下面的界面。
    --k-toast-dir 是一摞往哪边叠、往哪边展开：-1 往上（停在下面时），1 往下（让到顶上时）。 */
+/* 详情浮起后先借用墙左边的空位，仍放不下才向右挪。保留窗口两边各 18 px，通知和任务卡一起移动。 */
+:is(.k-toasts, .k-task-cards) {
+  right: min(var(--k-notice-right, 18px), max(18px, 100vw - 18px - var(--notice-min-w)));
+  max-width: min(100vw - 36px, max(var(--notice-min-w), var(--k-notice-max, 100vw)));
+}
 .k-toasts {
+  container: toast-stack / inline-size;
   --k-toast-dir: -1;
   position: fixed;
-  right: var(--k-notice-right, 18px);
   bottom: var(--k-notice-bottom, 18px);
   z-index: var(--z-toast);
   width: var(--notice-max-w);
-  max-width: min(calc(100vw - 36px), var(--k-notice-max, 100vw));
   pointer-events: none;
   outline: 0;
   transition:
@@ -225,6 +229,24 @@ body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost)
   content: "";
   position: absolute;
   inset: -8px;
+}
+/* 到了最小宽度，给正文留下约七个字；文字操作与撤销并存时，放不下的操作另起一行。 */
+@container toast-stack (max-width: 220px) {
+  .k-toast-content {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+  .k-toast-text {
+    flex: 1 1 100px;
+  }
+  .k-toast-action:not(.is-icon) {
+    max-width: 100%;
+    height: auto;
+    min-height: var(--h-sm);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
 }
 /* an error's action (重试) is a plain small button: the sakura pill is for undoing a confirmation */
 .k-toast:is([data-tone="error"], [data-tone="alert"]) .k-toast-action {

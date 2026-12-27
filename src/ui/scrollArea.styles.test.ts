@@ -143,6 +143,19 @@ describe("滚动条只由滚动区画", () => {
     for (const path of Object.keys(STILL_TEXTAREAS))
       expect(files[path], `${path} 已不再有 textarea`).toContain("<textarea");
   });
+  it("标签分组只按浮层实际可用高度分配列表，不再从窗口高度里预扣一段", () => {
+    const popup = cssRule(sheets["./ui.css"], ".k-popup:where(:not([data-k-level]))");
+    expect(popup["max-height"]).toContain("var(--available-height");
+    const scroll = sheets["./scroll-area.css"];
+    expect(cssRule(scroll, ".k-popup:has(> .k-scroll)")).toMatchObject({ display: "flex", "flex-direction": "column" });
+    expect(cssRule(scroll, ".k-popup:has(> .k-scroll) > :not(.k-scroll)")["flex-shrink"]).toBe("0");
+    const groups = code(sheets["../search/tag-groups.css"]);
+    expect(cssRule(groups, ".k-groups-pop")["max-height"]).toBeUndefined();
+    const list = cssRule(groups, ".k-groups-list");
+    expect(list["overflow-y"]).toBe("auto");
+    expect(list["max-height"]).toBeUndefined();
+  });
+
   it("浮层不滚：滚动区隔着一层装在浮层里时，那一层可以缩，放不下时只缩滚动区", () => {
     // .k-popup:has(> .k-scroll) 只管直接装着滚动区的浮层；加相近标签的候选列表在组合框里，隔了一层。
     expect(cssRule(code(sheets["./ui.css"]), ".k-popup:where(:not([data-k-level]))").overflow).toBe("hidden");

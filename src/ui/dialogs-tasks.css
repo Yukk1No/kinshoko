@@ -3,11 +3,9 @@
 /* They share the corner with the toasts (toast.css) and sit above the collapsed toast stack, whose height Toast.tsx publishes. */
 .k-task-cards {
   position: fixed;
-  right: var(--k-notice-right, 18px);
   bottom: calc(var(--k-notice-bottom, 18px) + var(--k-toast-stack, 0px));
   z-index: var(--z-task);
   width: var(--notice-max-w);
-  max-width: min(calc(100vw - 36px), var(--k-notice-max, 100vw));
   max-height: calc(100vh - 82px - var(--k-notice-bottom, 18px) - var(--k-toast-stack, 0px));
   pointer-events: none;
   /* 外框是滚动区（src/ui/ScrollArea.tsx，lane="menu"）：卡片多到放不下时右边让出 16 px 的道，滑块落在道里，不压卡片的按钮。 */

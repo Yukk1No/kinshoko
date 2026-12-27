@@ -45,7 +45,7 @@
   /* 分组名、标签、“任一成员”三列，各分组共用列宽，名字最多占四分之一。 */
   grid-template-columns: fit-content(25%) 1fr auto;
   gap: 10px 12px;
-  max-height: min(520px, calc(100vh - 220px));
+  /* .k-popup 按 --available-height 限高，编辑入口固定，剩下的高度全给滚动列表。 */
   overflow-y: auto;
   padding: 8px 8px 12px;
 }
