@@ -376,9 +376,10 @@ impl PinShell for WinShell {
         }
         let mut allocated = [None, None];
         let [ink_a, ink_b] = window::Ink::pair();
-        let pair = window::create_slot(&s.dcomp, pin, 1.0, ink_a, &mut allocated[0]).and_then(|a| {
-            window::create_slot(&s.dcomp, pin, 0.0, ink_b, &mut allocated[1]).map(|b| (a, b))
-        });
+        let pair =
+            window::create_slot(&s.dcomp, pin, 1.0, ink_a, &mut allocated[0]).and_then(|a| {
+                window::create_slot(&s.dcomp, pin, 0.0, ink_b, &mut allocated[1]).map(|b| (a, b))
+            });
         let (a, b) = match pair {
             Ok(pair) => pair,
             Err(e) => {
