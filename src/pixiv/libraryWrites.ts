@@ -4,6 +4,7 @@ import {
   acceptSavedLocalSubscriptions,
   expectedLocalSubscription,
   invalidateLocalSubscriptions,
+  localSubscriptionBaseline,
 } from "../subscriptions/subscriptionListMirror";
 
 /** 一条改库写入：`subscription` 是写入前读到并用于 CAS 的状态，`to` 是它要去的资料库。 */
@@ -22,8 +23,9 @@ export function libraryWriteOf(write: LibraryWrite) {
 
 /** 本机订阅记录的同一事务 CAS 改库；冲突时先让共享名单重读，再把失败交回调用方。 */
 export async function applyLocalLibraryWrites(writes: LibraryWrite[]): Promise<void> {
+  const baseline = localSubscriptionBaseline();
   try {
-    acceptSavedLocalSubscriptions(await subscriptionSetLibraries(writes.map(libraryWriteOf)));
+    acceptSavedLocalSubscriptions(await subscriptionSetLibraries(writes.map(libraryWriteOf)), baseline);
   } catch (error) {
     // CAS 冲突说明手里的名单已经过时；重读后再由画师决定要不要重试。
     invalidateLocalSubscriptions();
