@@ -117,17 +117,32 @@ pub(in crate::library) fn image_tags(
     inner.require_visible(&conn, image_id)?;
 
     let mut origins: BTreeMap<String, Vec<TagOrigin>> = BTreeMap::new();
+    // 分享包在 package_import.group_id 记来源图库，参考组包记组。只改显示用的出处，
+    // 不改事实的身份；旧库缺导入记录时保留原出处。按包主键查，避免扫描全部导入记录。
     let mut facts = conn.prepare_cached(
-        "SELECT tag_id, source, score FROM tag_fact WHERE image_id = ?1 ORDER BY source",
+        "SELECT f.tag_id, f.source, f.score, p.group_id
+         FROM tag_fact f LEFT JOIN package_import p
+           ON f.source GLOB 'package:*:*:*'
+          AND p.package_id = substr(f.source, 9, instr(substr(f.source, 9), ':') - 1)
+         WHERE f.image_id = ?1 ORDER BY f.source",
     )?;
     for row in facts.query_map([image_id], |r| {
         Ok((
             r.get::<_, String>(0)?,
             r.get::<_, String>(1)?,
             r.get::<_, Option<f64>>(2)?,
+            r.get::<_, Option<String>>(3)?,
         ))
     })? {
-        let (tag_id, source, score) = row?;
+        let (tag_id, mut source, score, group) = row?;
+        if let Some(group) = group {
+            let kind = if source.split(':').nth(2) == Some(group.as_str()) {
+                "libraryFile"
+            } else {
+                "groupPackage"
+            };
+            source.replace_range(.."package".len(), kind);
+        }
         origins.entry(tag_id).or_default().push(TagOrigin::Source {
             source,
             score: score.map(|s| s as f32),

@@ -128,7 +128,7 @@ describe("参考组侧栏：换组", () => {
     const dismiss = () => screen.queryAllByRole("button", { name: "知道了", hidden: true });
     const box = await openSwitcher();
     expect(dismiss()).toHaveLength(1);
-    expect(screen.getAllByText("无法读写参考组：磁盘忙 g2").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("无法读写参考组").length).toBeGreaterThan(0);
     expect(row(box, "g2").querySelector(".desk-cover.is-blank")).not.toBeNull();
     await act(async () => {
       await pushStateChanged(["reference-groups"]);

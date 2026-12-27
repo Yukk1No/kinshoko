@@ -151,12 +151,7 @@ describe("设置 › 自动标签 › 自动打标", () => {
       /自动标签不可用：没有独立显卡；可用内存不够（需要约 5.4 GB）/,
       null,
     ],
-    [
-      "出错",
-      { state: "failed", reason: { code: "downloadFailed", detail: "超时" } },
-      /下载失败：超时.*稍后会自动重试/,
-      null,
-    ],
+    ["出错", { state: "failed", reason: { code: "downloadFailed", detail: "超时" } }, /下载失败.*稍后会自动重试/, null],
   ])("%s时显示对应的状态与操作", async (_, status, text, action) => {
     backend({ status });
     render(<AutoTaggingSettings hasLibrary />);

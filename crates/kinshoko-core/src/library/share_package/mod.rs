@@ -98,6 +98,7 @@ pub enum SharePackageError {
     Catalog(CatalogError),
     /// 内容清单或包内数据不符合分享包格式。
     Damaged(String),
+    ContentTooLarge,
     /// 导出期间原图内容变了。
     OriginalChanged {
         path: PathBuf,
@@ -117,6 +118,7 @@ impl fmt::Display for SharePackageError {
             Self::Package(e) => e.fmt(f),
             Self::Library(e) => e.fmt(f),
             Self::Catalog(e) => e.fmt(f),
+            Self::ContentTooLarge => write!(f, "内容清单超过单个分享包的上限"),
             Self::Damaged(detail) => write!(f, "分享包已损坏：{detail}"),
             Self::OriginalChanged { path } => {
                 write!(f, "导出期间原图内容变了：{}", path.display())

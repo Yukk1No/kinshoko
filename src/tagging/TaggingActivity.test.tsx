@@ -237,7 +237,7 @@ describe("缩放滑块左边的打标图标", () => {
 
   // 停住、等画师处理的状态留一个静止图标：关掉通知后仍能从这里去设置。
   it.each<[string, TaggingStatus, RegExp]>([
-    ["没有可用设备", { state: "noDevice", reasons: [{ code: "system", detail: "没有独立显卡" }] }, /自动标签不可用/],
+    ["没有可用设备", { state: "noDevice", reasons: [{ code: "taggingNoGpu" }] }, /自动标签不可用/],
     ["出错", { state: "failed", reason: { code: "system", detail: "超时" } }, /自动标签出错/],
   ])("%s时留一个静止图标，点开去设置", async (_, status, name) => {
     const onOpenSettings = vi.fn();
@@ -333,7 +333,7 @@ describe("完成类通知", () => {
   });
 
   it.each<[string, TaggingStatus]>([
-    ["出错", { state: "failed", reason: { code: "system", detail: "下载失败：超时" } }],
+    ["出错", { state: "failed", reason: { code: "message", message: "下载失败：超时" } }],
     ["中断回到需要下载", needsDownload(500_000_000)],
   ])("下载%s不算下载完成", async (_, next) => {
     backend(downloading(100));
@@ -357,42 +357,42 @@ describe("完成类通知", () => {
 describe("出错与不可用的通知去重", () => {
   it("出错时写出原因、不自动消失；后端反复重试时同一个原因只弹一次", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    backend({ state: "failed", reason: { code: "system", detail: "下载失败：超时" } });
+    backend({ state: "failed", reason: { code: "message", message: "下载失败：超时" } });
     mount();
     expect((await screen.findByRole("alert")).textContent).toContain("自动标签出错：下载失败：超时");
-    await push({ state: "failed", reason: { code: "system", detail: "下载失败：超时" } });
-    await push({ state: "failed", reason: { code: "system", detail: "下载失败：超时" } });
+    await push({ state: "failed", reason: { code: "message", message: "下载失败：超时" } });
+    await push({ state: "failed", reason: { code: "message", message: "下载失败：超时" } });
     await act(async () => {
       vi.advanceTimersByTime(60_000);
     });
     expect(shown(/下载失败：超时/)).toBe(1);
 
-    await push({ state: "failed", reason: { code: "system", detail: "磁盘已满" } });
+    await push({ state: "failed", reason: { code: "message", message: "磁盘已满" } });
     await waitFor(() => expect(shown(/磁盘已满/)).toBe(1));
   });
 
   it("重试经过加载、打标或下载再失败时，同一个原因也只弹一次；打完一轮后再出错重新报", async () => {
-    backend({ state: "failed", reason: { code: "system", detail: "打标子进程崩溃" } });
+    backend({ state: "failed", reason: { code: "message", message: "打标子进程崩溃" } });
     mount();
     await waitFor(() => expect(shown(/打标子进程崩溃/)).toBe(1));
     await push({ state: "starting" });
     await push(running(0));
-    await push({ state: "failed", reason: { code: "system", detail: "打标子进程崩溃" } });
+    await push({ state: "failed", reason: { code: "message", message: "打标子进程崩溃" } });
     await push(downloading(10));
-    await push({ state: "failed", reason: { code: "system", detail: "打标子进程崩溃" } });
+    await push({ state: "failed", reason: { code: "message", message: "打标子进程崩溃" } });
     expect(shown(/打标子进程崩溃/)).toBe(1);
 
     await push(idle(0));
-    await push({ state: "failed", reason: { code: "system", detail: "打标子进程崩溃" } });
+    await push({ state: "failed", reason: { code: "message", message: "打标子进程崩溃" } });
     await waitFor(() => expect(shown(/打标子进程崩溃/)).toBe(2));
   });
 
   it("不可用时写出原因、不自动消失；本次启动内同一个原因只弹一次", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    backend({ state: "noDevice", reasons: [{ code: "system", detail: "内存不足" }] });
+    backend({ state: "noDevice", reasons: [{ code: "message", message: "内存不足" }] });
     mount();
     await waitFor(() => expect(toasts()).toEqual(["自动标签不可用：内存不足"]));
-    await push({ state: "noDevice", reasons: [{ code: "system", detail: "内存不足" }] });
+    await push({ state: "noDevice", reasons: [{ code: "message", message: "内存不足" }] });
     await act(async () => {
       vi.advanceTimersByTime(60_000);
     });
@@ -401,8 +401,8 @@ describe("出错与不可用的通知去重", () => {
     fireEvent.click(screen.getByRole("button", { name: "关闭提示" }));
     await waitFor(() => expect(shown(/内存不足/)).toBe(0));
     await push({ state: "starting" });
-    await push({ state: "noDevice", reasons: [{ code: "system", detail: "内存不足" }] });
-    await push({ state: "noDevice", reasons: [{ code: "system", detail: "没有独立显卡" }] });
+    await push({ state: "noDevice", reasons: [{ code: "message", message: "内存不足" }] });
+    await push({ state: "noDevice", reasons: [{ code: "taggingNoGpu" }] });
     await waitFor(() => expect(toasts()).toEqual(["自动标签不可用：没有独立显卡"]));
   });
 });

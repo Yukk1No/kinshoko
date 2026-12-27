@@ -90,6 +90,8 @@ const tags: Translation<typeof zh> = {
       low: "low",
     },
     eagle: "Source: imported from Eagle",
+    libraryFile: "Source: Imported from a library file",
+    groupPackage: "Source: Imported from a reference group package",
     package: "Source: Imported from a Kinshoko file",
     restore: "Source: backup",
     imported: "Source: import",

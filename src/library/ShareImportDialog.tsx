@@ -42,6 +42,9 @@ function ShareImportForm({ path, onClose, onDone }: ShareImportProps) {
     onDone(t("done", { name: name.trim() }), warning);
   });
   const busy = transfer.busy || picking;
+  const skipped = preview?.skippedSections ?? [];
+  const smartFolders = skipped.includes("smartFolders");
+  const other = skipped.some((section) => section !== "smartFolders");
 
   const start = () => {
     const packageId = preview?.packageId;
@@ -98,11 +101,7 @@ function ShareImportForm({ path, onClose, onDone }: ShareImportProps) {
               ? t("unreadable")
               : t("loading")
         }
-        warning={
-          preview && preview.skippedSections.length > 0
-            ? t("skipped", { sections: preview.skippedSections.join(", ") })
-            : undefined
-        }
+        warning={smartFolders ? t(other ? "skippedMixed" : "skippedSmartFolders") : other ? t("skipped") : undefined}
       />
       <NewLibraryFields
         labels={{ name: t("newName") }}

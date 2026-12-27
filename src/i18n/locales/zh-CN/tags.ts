@@ -93,6 +93,8 @@ export default {
       low: "低",
     },
     eagle: "来源：从 Eagle 导入",
+    libraryFile: "来源：从图库文件导入",
+    groupPackage: "来源：从参考组包导入",
     package: "来源：从 Kinshoko 文件导入",
     restore: "来源：备份",
     imported: "来源：导入",

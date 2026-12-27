@@ -1,3 +1,4 @@
+import { escapeKey } from "../keymap/escape";
 import { useState, type KeyboardEvent } from "react";
 import { isComposingKey } from "./composing";
 
@@ -5,9 +6,8 @@ import { isComposingKey } from "./composing";
 export function NameInput(props: { label: string; initial: string; onDone: (name: string | null) => void }) {
   const [value, setValue] = useState(props.initial);
   const key = (e: KeyboardEvent<HTMLInputElement>) => {
-    if (isComposingKey(e)) return;
-    if (e.key === "Enter") props.onDone(value.trim() || null);
-    if (e.key === "Escape") props.onDone(null);
+    if (escapeKey(e, e.currentTarget)) props.onDone(null);
+    if (e.key === "Enter" && !isComposingKey(e)) props.onDone(value.trim() || null);
   };
   return (
     <input

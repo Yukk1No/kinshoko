@@ -48,7 +48,7 @@ it("连着做两次只认后一次；先一次的失败不盖掉它，也不提�
 
 it("失败时写明原因，下一次开始时清掉；卸下后的结果不再接受", async () => {
   const { hook, accept, begin } = await start();
-  await act(async () => begin().reject({ code: "system", detail: "被占用" }));
+  await act(async () => begin().reject({ code: "message", message: "被占用" }));
   expect(hook.result.current.error).toContain("被占用");
   const last = begin();
   expect(hook.result.current.error).toBeNull();

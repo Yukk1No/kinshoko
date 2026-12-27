@@ -196,3 +196,21 @@ it("换同名包时清掉草稿，忽略前一个包的建议；重开同一路�
   await screen.findByDisplayValue("参考 4");
   expect((await importing()).args).toMatchObject({ path: "B.ksk", name: "参考 4" });
 });
+
+it.each([
+  { sections: ["smartFolders"], warning: "智能文件夹不会导入" },
+  { sections: ["futureInternal"], warning: "部分内容不会导入" },
+  { sections: ["smartFolders", "futureInternal"], warning: "智能文件夹等部分内容不会导入" },
+])("跳过 $sections 时不展示内部段名", async ({ sections, warning }) => {
+  fake.on("inspect_share_package", () => ({
+    packageId: "p",
+    libraryName: "参考",
+    imageCount: 1,
+    totalBytes: 100,
+    skippedSections: sections,
+    smartFolderNeeds: [],
+  }));
+  await open();
+  expect(screen.getByText(warning)).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/smartFolders|futureInternal/);
+});

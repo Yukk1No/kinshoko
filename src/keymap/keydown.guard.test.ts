@@ -148,3 +148,10 @@ describe("对话框或菜单开着时，图片墙的快捷键不响应", () => {
     expect(files).toHaveBeenCalledTimes(1);
   });
 });
+
+it("行内重命名和 Dock 的 Esc 由 escapeKey 协调", () => {
+  for (const path of ["../ui/NameInput.tsx", "../ui/Dock.tsx"]) {
+    expect(sources[path], path).not.toMatch(/["']Escape["']/);
+    expect(sources[path], path).toMatch(/\bescapeKey\(/);
+  }
+});

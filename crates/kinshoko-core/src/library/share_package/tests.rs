@@ -1,7 +1,7 @@
 //! 分享包往返与排除项的行为测试。
 
 use super::*;
-use crate::library::{ContentRating, ImageEdit as Edit, ImportSource, Library};
+use crate::library::{ContentRating, ImageEdit as Edit, ImportSource, Library, TagOrigin};
 use crate::package::VolumeLimits;
 use std::path::Path;
 
@@ -442,6 +442,29 @@ fn export_to(library: &Library, out: &Path) {
 }
 
 #[test]
+fn share_tags_identify_the_library_file() {
+    let (dir, library) = eagle_library(&["https://example.org/a"]);
+    let out = dir.path().join("tags.ksk");
+    export_to(&library, &out);
+    let target = Library::create(&dir.path().join("new"), "new").unwrap();
+    import_share_package(&out, &target, None, &mut tick).unwrap();
+    target.set_safe_mode(false);
+    let page = target
+        .browse(&crate::library::BrowseQuery {
+            scope: Default::default(),
+            conditions: Default::default(),
+            cursor: None,
+            limit: 10,
+            thumbnail_px: 128,
+        })
+        .unwrap();
+    let tags = target.image_tags(&page.cards[0].id, "en").unwrap();
+    assert!(tags.tags.iter().flat_map(|t| &t.origins).any(|origin| {
+        matches!(origin, TagOrigin::Source { source, .. } if source.starts_with("libraryFile:"))
+    }));
+}
+
+#[test]
 fn eagle_local_links_are_filtered_only_at_share_boundary() {
     let urls = [
         "file:///C:/Users/private",
@@ -587,4 +610,24 @@ fn metadata_can_cancel_before_writing_originals() {
         Err(SharePackageError::Package(PackageError::Cancelled))
     ));
     assert!(!out.exists());
+}
+
+#[test]
+fn export_size_errors_distinguish_content_and_drive_limits() {
+    use crate::error_projection::ErrorKind;
+
+    assert_eq!(
+        ErrorKind::from(SharePackageError::ContentTooLarge),
+        ErrorKind::ShareContentTooLarge
+    );
+    let volume = VolumeLimits {
+        max_file_size: Some(512),
+        free_bytes: None,
+    };
+    volume.check(512, 0).unwrap();
+    let error = volume.check(513, 0).unwrap_err();
+    assert_eq!(
+        ErrorKind::from(error),
+        ErrorKind::FileSizeLimit { limit: 512 }
+    );
 }

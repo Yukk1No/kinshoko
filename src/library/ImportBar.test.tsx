@@ -291,7 +291,7 @@ describe("导入对话框与右下角卡片（#98）", () => {
           { path: "a.png", outcome: { kind: "imported", imageId: "a" } },
           { path: "b.png", outcome: { kind: "merged", imageId: "b" } },
           { path: "c.txt", outcome: { kind: "unsupported" } },
-          { path: "d.png", outcome: { kind: "readFailed", reason: { code: "system", detail: "被占用" } } },
+          { path: "d.png", outcome: { kind: "readFailed", reason: { code: "message", message: "被占用" } } },
           { path: "empty.jpg", outcome: { kind: "emptyFile" } },
         ],
       },
@@ -350,7 +350,7 @@ describe("导入对话框与右下角卡片（#98）", () => {
       bar({
         report: {
           ...report,
-          items: [{ path: "bad.png", outcome: { kind: "readFailed", reason: { code: "system", detail: "被占用" } } }],
+          items: [{ path: "bad.png", outcome: { kind: "readFailed", reason: { code: "message", message: "被占用" } } }],
         },
       }),
     );

@@ -150,3 +150,23 @@ describe("去处 Dock（#958）", () => {
     expect(b.hasAttribute("aria-current")).toBe(false);
   });
 });
+
+it.each(["背景", "浅灰"])("焦点在%s时只处理未被占用的 Esc", async (name) => {
+  trayDock();
+  const button = screen.getByRole("button", { name: "背景" });
+  expect(fireEvent.keyDown(button, { key: "Escape" })).toBe(true);
+  fireEvent.click(button);
+  const target = screen.getByRole("button", { name });
+  act(() => target.focus());
+  const overlay = render(<div role="menu" />);
+  expect(fireEvent.keyDown(target, { key: "Escape" })).toBe(true);
+  overlay.unmount();
+  render(<div role="dialog" className="k-toast" />);
+  fireEvent.keyDown(target, { key: "Escape", isComposing: true });
+  target.addEventListener("keydown", (e) => e.preventDefault(), { once: true });
+  fireEvent.keyDown(target, { key: "Escape" });
+  expect(document.activeElement).toBe(target);
+  expect(fireEvent.keyDown(target, { key: "Escape" })).toBe(false);
+  expect(document.activeElement).toBe(button);
+  await waitFor(() => expect(tray()).toBeNull());
+});

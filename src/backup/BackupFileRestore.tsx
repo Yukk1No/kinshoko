@@ -472,10 +472,11 @@ export function BackupFileRestore({
       </AlertDialog>
     </>
   );
+  const title = done?.report?.groups.length && !done.report.libraries.length ? t("groupsTitle") : t("title");
   if (inSettings)
     return (
       <SettingsSubpage
-        title={t("title")}
+        title={title}
         description={description}
         back={t("backToBackup")}
         busy={busy}
@@ -491,7 +492,7 @@ export function BackupFileRestore({
       open
       purpose="form"
       busy={busy}
-      title={t("title")}
+      title={title}
       description={description}
       onOpenChange={(open) => {
         if (!open) onClose();

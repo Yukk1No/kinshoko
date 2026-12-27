@@ -19,6 +19,7 @@ pub(super) async fn create_library<R: Runtime>(
     parent: PathBuf,
     name: String,
 ) -> Result<LibraryInfo, crate::command_error::CommandError> {
+    Library::validate_directory_name(&name)?;
     verbs::transition_commit(
         app,
         move |libraries| libraries.create(&parent.join(name.trim()), &name),
@@ -35,6 +36,7 @@ pub(super) async fn create_library_unopened<R: Runtime>(
     parent: PathBuf,
     name: String,
 ) -> Result<kinshoko_core::RegisteredLibrary, crate::command_error::CommandError> {
+    Library::validate_directory_name(&name)?;
     verbs::transition_commit(
         app,
         move |libraries| {

@@ -106,7 +106,7 @@ fn a_folder_cannot_be_moved_into_itself_or_its_subfolders() {
     ));
     assert!(matches!(
         library.create_folder("  ", None),
-        Err(Error::InvalidName)
+        Err(Error::InvalidFolderName)
     ));
     assert_eq!(
         tree(&library.sidebar().unwrap().folders),
@@ -555,4 +555,19 @@ fn a_folder_receiving_an_import_cannot_be_deleted_until_the_import_ends() {
     );
     library.delete_folder(&parent).unwrap();
     assert!(library.sidebar().unwrap().folders.is_empty());
+}
+
+#[test]
+fn library_folder_names_are_checked_before_joining_the_parent() {
+    assert!(matches!(
+        Library::validate_directory_name("  "),
+        Err(Error::InvalidName)
+    ));
+    for name in ["..", "../other", "a:b", "NUL.txt", "name."] {
+        assert!(matches!(
+            Library::validate_directory_name(name),
+            Err(Error::InvalidLibraryFileName)
+        ));
+    }
+    Library::validate_directory_name("Study 2").unwrap();
 }

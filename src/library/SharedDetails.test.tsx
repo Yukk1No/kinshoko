@@ -18,5 +18,9 @@ it("选中几张：读不到文件夹时报告一次，不当成没有放进文�
     />,
   );
   await waitFor(() => expect(onError).toHaveBeenCalledTimes(1));
-  expect(onError.mock.calls[0][0]).toMatchObject({ message: "磁盘读不了" });
+  expect(onError.mock.calls[0][0]).toMatchObject({
+    code: "system",
+    error: failure,
+    message: "出了点问题，详情在运行日志里",
+  });
 });
