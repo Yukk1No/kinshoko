@@ -24,7 +24,7 @@ export type Flight = {
   go: (to: 0 | 1, landed: () => void) => void;
   end: () => void;
   /** 飞着的这张此刻的样子：中途换了去处，下一程从这里起。 */
-  shot: () => Shot;
+  shot: () => Shot | null;
 };
 
 /** 点的那个按钮跟着旧的一面走了，焦点交给它变成的东西；画师已经把焦点放在别处时不抢。 */
@@ -215,7 +215,8 @@ export function startFlight(host: HTMLElement, a: Side, b: Side, text: () => str
   return {
     end,
     shot() {
-      const at = measure({ find: () => plate, label: ".pw-flight-name" }, frame())!;
+      const at = measure({ find: () => plate, label: ".pw-flight-name" }, frame());
+      if (!at) return null;
       return { end: { ...at, font: mix(small!.font || large!.font, large!.font || small!.font, q) }, face: null };
     },
     go(to, landed) {
