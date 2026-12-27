@@ -127,6 +127,34 @@ it("已展开的图库不受拖动悬停影响，放下后保持展开", async (
   expect(expanded("A")).toBe(true);
 });
 
+it.each(["人物参考（3 张）", "动作（1 张）"])("F2 改名 %s 后键盘回到原行，移焦到别处则保留", async (name) => {
+  const fake = fakeBackend.typed({
+    backup_status: empty,
+    workspace_directories: directories,
+    rename_library: null,
+    rename_folder: null,
+  });
+  await loaded(render(<WorkspacePane {...props} scope={inA({ kind: "all" })} />));
+  fireEvent.click(arrow("B"));
+  const row = () => within(section("A")).getByRole("button", { name });
+  for (const key of ["Enter", "Escape", "blur"]) {
+    row().focus();
+    fireEvent.keyDown(row(), { key: "F2" });
+    const input = within(section("A")).getByRole("textbox");
+    expect(document.activeElement).toBe(input);
+    if (key !== "blur") fireEvent.change(input, { target: { value: key === "Enter" ? "新名字" : "临时名" } });
+    if (key === "blur") act(() => arrow("B").focus());
+    else fireEvent.keyDown(input, { key });
+    await settle();
+    expect(document.activeElement === (key === "blur" ? arrow("B") : row())).toBe(true);
+  }
+  expect(fake.calls().filter((call) => call.command.startsWith("rename_"))).toEqual([
+    name === "人物参考（3 张）"
+      ? { command: "rename_library", args: { libraryId: "A", name: "新名字" } }
+      : { command: "rename_folder", args: { libraryId: "A", folderId: "A-child", name: "新名字" } },
+  ]);
+});
+
 it("每个已连接图库的目录都可以直接整理，请求带上该图库的身份（ADR-0008，#112）", async () => {
   const fake = fakeBackend.typed({
     backup_status: empty,

@@ -149,6 +149,42 @@ describe("从备份文件恢复", () => {
     if (status === "alert") expect(result.getByText(/无法读取恢复出的图库/)).toBeTruthy();
   });
 
+  it("Esc 取消第一次改名后仍使用后端默认名，不提交自动生成的名称", async () => {
+    const fake = fakeBackend.typed({ plan_restore_names: planNames(), restore_backup_file: report });
+    render(<BackupFileRestore view={view({ preview: { ...view().preview, settings: false } })} onClose={vi.fn()} />);
+    await chooseLocation();
+    const name = "重命名：场景参考";
+    await screen.findByText("将新建「场景参考（恢复）」");
+    fireEvent.click(screen.getByRole("button", { name }));
+    const input = screen.getByRole("textbox", { name });
+    fireEvent.change(input, { target: { value: "临时名" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    await restoreWhenReady();
+    await screen.findByLabelText("恢复结果");
+    expect(fake.calls("restore_backup_file")[0]?.args.selection).toMatchObject({ names: {} });
+  });
+
+  it("改名 Enter 确认，Esc 还原上次确认的名字，两次都回到铅笔按钮", async () => {
+    fakeBackend.typed({ plan_restore_names: planNames() });
+    const onClose = vi.fn();
+    render(<BackupFileRestore view={view()} onClose={onClose} />);
+    await chooseLocation();
+    const name = "重命名：场景参考";
+    const pencil = () => screen.getByRole("button", { name });
+    for (const key of ["Enter", "Escape"]) {
+      fireEvent.click(pencil());
+      const input = screen.getByRole("textbox", { name });
+      fireEvent.change(input, { target: { value: key === "Enter" ? "新场景" : "临时名" } });
+      expect(fireEvent.keyDown(input, { key, isComposing: true })).toBe(true);
+      expect(input.isConnected).toBe(true);
+      fireEvent.keyDown(input, { key });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(input.isConnected).toBe(false);
+      expect(document.activeElement === pencil()).toBe(true);
+      expect(await screen.findByText("将新建「新场景」")).toBeTruthy();
+    }
+  });
+
   it("参考组缺它引用的图库时不能恢复，跳过此组后只恢复勾选的图库并带上改的名字", async () => {
     const fake = fakeBackend.typed({
       plan_restore_names: planNames(),

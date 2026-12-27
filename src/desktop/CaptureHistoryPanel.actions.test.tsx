@@ -96,6 +96,81 @@ describe("截图侧栏：动作", () => {
     expect(tile("b").querySelector("img")).toBeNull();
   });
 
+  it.each([1, 0])("撤销时截图历史已满，显示实际恢复的 %i 张", async (count) => {
+    await show([entry("s1", 1), entry("s2", 2)]);
+    card("s1").focus();
+    fireEvent.keyDown(card("s1"), { key: "a", ctrlKey: true });
+    await act(async () => {
+      fireEvent.keyDown(card("s1"), { key: "Delete" });
+    });
+    const ids = ["s1", "s2"];
+    ipc.undo.mockResolvedValueOnce({ restoredIds: ids.slice(0, count), clippedIds: ids.slice(count) });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    });
+    expect(screen.getByText(`已恢复 ${count} 张`)).toBeTruthy();
+    expect(screen.getByText("只保留最近 10 张截图和仍钉着的截图")).toBeTruthy();
+  });
+
+  it("撤销写入失败后重试仍在原来 8 秒到期，悬停不延长", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(now);
+    ipc.remove.mockResolvedValueOnce({ ...deleteReceipt(["s1"]), expiresAtMs: now + 8000 });
+    await show([entry("s1", 1)]);
+    await act(async () => {
+      fireEvent.click(within(tile("s1")).getByRole("button", { name: /^删除 / }));
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(6000));
+    ipc.undo.mockRejectedValueOnce({ code: "message", message: "写不进" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    });
+    fireEvent.mouseEnter(screen.getByText("写不进").closest(".k-toast")!);
+    await act(async () => vi.advanceTimersByTimeAsync(1999));
+    expect(screen.getByRole("button", { name: "撤销" })).toBeTruthy();
+    expect(ipc.forget).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(ipc.forget).toHaveBeenCalledExactlyOnceWith("tok-1");
+    expect(screen.queryByRole("button", { name: "撤销" })).toBeNull();
+  });
+
+  it("撤销失败返回时已经到期，只报原因", async () => {
+    await show([entry("s1", 1)]);
+    const pending = Promise.withResolvers<never>();
+    ipc.undo.mockReturnValueOnce(pending.promise);
+    await act(async () => {
+      fireEvent.click(within(tile("s1")).getByRole("button", { name: /^删除 / }));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    vi.setSystemTime(now + 8000);
+    await act(async () => pending.reject({ code: "message", message: "写不进" }));
+    expect(screen.getByText("写不进").closest(".k-toast")!.querySelector(".k-toast-action")).toBeNull();
+    expect(screen.queryByRole("button", { name: "撤销" })).toBeNull();
+  });
+
+  it("上一批撤销迟到的失败不会给新的一批多加重试按钮", async () => {
+    await show([entry("s1", 1), entry("s2", 2)]);
+    const pending = Promise.withResolvers<never>();
+    ipc.undo.mockReturnValueOnce(pending.promise);
+    for (const id of ["s1", "s2"]) {
+      ipc.remove.mockResolvedValueOnce(deleteReceipt([id], id));
+      await act(async () => {
+        fireEvent.click(within(tile(id)).getByRole("button", { name: /^删除 / }));
+      });
+      if (id === "s1") {
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+        });
+      }
+    }
+    await act(async () => pending.reject({ code: "message", message: "写不进" }));
+    expect(document.querySelectorAll('.k-toast button[aria-label="撤销"]')).toHaveLength(1);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    });
+    expect(ipc.undo.mock.calls).toEqual([["s1"], ["s2"]]);
+  });
+
   it("到了后端的撤销时限：提示自己关掉，不再给“撤销”（悬停暂停计时也一样）", async () => {
     // 计时也走假时钟：时限前一毫秒还在，到点就关，和机器快慢无关。
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });

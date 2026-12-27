@@ -15,7 +15,7 @@ import {
   type FolderMove,
 } from "./folderMove";
 import { moveAndSettle, SETTLE, SETTLE_MS, spring, type Place } from "./folderDragMotion";
-import { readRows, type Row } from "./folderDragRows";
+import { readRows } from "./folderDragRows";
 
 const FOLLOW_MS = 42; // 手里那一张跟手的迟滞（指数趋近的时间常数）
 const LEAN = 6; // 线两边最近的一行让开 6 px，往外每行是前一行的 0.7 倍、晚 24 ms 出发
@@ -74,8 +74,9 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
   const rest = [...all.slice(0, start), ...all.slice(end)];
   const closed = held.reduce((sum, row) => sum + row.height, 0);
   // 原位合上：后面的行上移这么多。减少动态效果时不合上。
-  const shift = (row: Row) => (calm || all.indexOf(row) < start ? 0 : -closed);
-  const aimRows: DragRow[] = rest.map((row) => ({ ...row, top: row.top + shift(row) }));
+  const shifts = rest.map((_, index) => (calm || index < start ? 0 : -closed));
+  const offsets = shifts.slice();
+  const aimRows: DragRow[] = rest.map((row, index) => ({ ...row, top: row.top + shifts[index] }));
   // 智能文件夹只和同层的智能文件夹排顺序（#1184）。
   const homeSiblings = all.filter((row) => row.parent === me.parent && row.smart === me.smart);
   const home = { parent: me.parent, position: homeSiblings.indexOf(me) };
@@ -125,12 +126,22 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
   if (!calm) for (const el of movers) el.style.transition = `transform ${SETTLE_MS}ms ${SETTLE}`;
   // 子文件夹那一块的折痕画在 <ul> 上，不跟着行走：拖着时它的上下沿跟着这一块里第一行与最后一行挪，
   // 整块都在手里时隐去。
+  // 先记下直属行的范围，再由内向外合并，不为每条折痕遍历整棵树。
   const creases = [...nav.querySelectorAll<HTMLElement>(".sidebar-tree .sidebar-tree")]
     .filter((ul) => !ul.closest("[inert]"))
-    .map((ul) => ({ ul, rows: rest.filter((row) => ul.contains(row.el)) }));
-  for (const { ul, rows } of creases) {
+    .map((ul) => ({ ul, first: rest.length, last: -1 }));
+  const ranges = new Map(creases.map((crease) => [crease.ul, crease]));
+  const include = (ul: HTMLElement | null, first: number, last: number) => {
+    const range = ul && ranges.get(ul);
+    if (!range) return;
+    range.first = Math.min(range.first, first);
+    range.last = Math.max(range.last, last);
+  };
+  rest.forEach((row, index) => include(row.el.closest(".sidebar-tree"), index, index));
+  for (const { ul, first, last } of creases.reverse()) {
     ul.style.setProperty("--crease-ease", `${SETTLE_MS}ms ${SETTLE}`);
-    if (rows.length === 0) ul.dataset.creaseHeld = "";
+    if (last < 0) ul.dataset.creaseHeld = "";
+    else include(ul.parentElement!.closest(".sidebar-tree"), first, last);
   }
 
   let target: DropAim | "top" | null = null;
@@ -163,10 +174,14 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
     line.toggleAttribute("data-on", true);
   };
 
+  const position = (el: HTMLElement, steps: number, transform: string) => {
+    const delay = `${steps * STAGGER_MS}ms`;
+    if (el.style.transitionDelay !== delay) el.style.transitionDelay = delay;
+    if (el.style.transform !== transform) el.style.transform = transform;
+  };
   /** 各行摆到位：原位合上，线两边的让开。 */
   const arrange = () => {
     const gap = target !== null && target !== "top" && target.kind === "gap" ? target.gap : null;
-    const offsets = new Map<Row, number>();
     rest.forEach((row, index) => {
       let lean = 0;
       let steps = 0;
@@ -174,9 +189,9 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
         steps = index < gap ? gap - 1 - index : index - gap;
         lean = (index < gap ? -1 : 1) * LEAN * FALLOFF ** steps;
       }
-      row.el.style.transitionDelay = `${steps * STAGGER_MS}ms`;
-      row.el.style.transform = calm ? "" : `translateY(${shift(row) + lean}px)`;
-      offsets.set(row, calm ? 0 : shift(row) + lean);
+      const offset = shifts[index] + lean;
+      offsets[index] = offset;
+      position(row.el, steps, calm ? "" : `translateY(${offset}px)`);
       row.button.toggleAttribute(
         "data-folder-drop",
         target !== null && target !== "top" && target.kind === "into" && target.row === index,
@@ -184,15 +199,14 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
     });
     lead.forEach((el, index) => {
       const steps = (gap ?? 0) + lead.length - 1 - index;
-      el.style.transitionDelay = `${steps * STAGGER_MS}ms`;
-      el.style.transform = gap !== null && !calm ? `translateY(${-LEAN * FALLOFF ** steps}px)` : "";
+      position(el, steps, gap !== null && !calm ? `translateY(${-LEAN * FALLOFF ** steps}px)` : "");
     });
     head?.toggleAttribute("data-folder-drop", target === "top");
-    for (const { ul, rows } of creases) {
-      if (rows.length === 0) continue;
-      ul.style.setProperty("--crease-top", `${offsets.get(rows[0]) ?? 0}px`);
-      ul.style.setProperty("--crease-bottom", `${offsets.get(rows[rows.length - 1]) ?? 0}px`);
-      ul.style.setProperty("--crease-delay", rows[0].el.style.transitionDelay);
+    for (const { ul, first, last } of creases) {
+      if (last < 0) continue;
+      ul.style.setProperty("--crease-top", `${offsets[first]}px`);
+      ul.style.setProperty("--crease-bottom", `${offsets[last]}px`);
+      ul.style.setProperty("--crease-delay", rest[first].el.style.transitionDelay);
     }
     drawLine();
   };
@@ -248,9 +262,10 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
     )
       next = null;
     const same = next === "top" || target === "top" ? next === target : sameAim(next, target);
-    if (same) return;
+    if (same) return false;
     target = next;
     arrange();
+    return true;
   };
 
   /** 拖到滚动区上下边缘时滚动。 */
@@ -286,8 +301,7 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
   requestAnimationFrame(() => {
     face.dataset.held = "";
   });
-  retarget();
-  arrange();
+  if (!retarget()) arrange();
 
   const clear = () => {
     for (const { ul } of creases) {

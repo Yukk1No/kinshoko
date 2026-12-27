@@ -67,6 +67,20 @@ describe("选中一张图：备注防丢与快捷保存（#717）", () => {
     expect(calls).toEqual([]);
   });
 
+  it("连续 Tab 经过保存和放弃，离开整个备注区才保存一次", async () => {
+    const calls = noteBackend({ img: detail({}) });
+    renderPanel();
+    const box = await screen.findByRole("textbox", { name: "备注" });
+    box.focus();
+    fireEvent.change(box, { target: { value: "透视" } });
+    screen.getByRole("button", { name: "保存备注" }).focus();
+    const discard = screen.getByRole("button", { name: "放弃修改" });
+    discard.focus();
+    expect(calls).toEqual([]);
+    await act(async () => discard.blur());
+    expect(calls).toEqual([{ libraryId: "L1", ids: ["img"], edits: [{ kind: "setNote", text: "透视" }] }]);
+  });
+
   it("失焦时自动保存备注；点击改回来源备注触发失焦不抢先提交草稿", async () => {
     const withManual = { ...detail({}), note: { manual: "已有备注", sources: [{ text: "来源", source: "eagle" }] } };
     const calls = noteBackend({ img: withManual });
