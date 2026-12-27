@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { place, renderHome } from "./PixivSubscribe.fixtures";
+import { inspectWork } from "../test/pixiv";
+import { fake, place, renderHome } from "./PixivSubscribe.fixtures";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -22,6 +23,24 @@ function layout() {
   });
 }
 
+it("从作品点画师名，旧墙盖住名片时照常读取、Dock 能用，读取失败就能用名片和重试", async () => {
+  renderHome();
+  const panel = await inspectWork("作品1，小林");
+  const read = Promise.withResolvers<never>();
+  fake.on("subscription_browse", () => read.promise);
+  fireEvent.click(within(panel).getByText("小林"));
+  await waitFor(() =>
+    expect(fake.calls("subscription_browse").at(-1)?.args).toMatchObject({ feed: { kind: "artist", userId: "77" } }),
+  );
+  const hero = document.querySelector<HTMLElement>(".pw-artist-hero")!;
+  expect(document.querySelector('[data-held="held"]')).toBeTruthy();
+  expect(within(hero).getByRole("button", { name: "漫画" }).closest("[inert]")).toBeTruthy();
+  expect(place("新作").closest("[inert]")).toBeNull();
+  await act(async () => read.reject({ code: "subscriptionSource", reason: { code: "network" } }));
+  expect(screen.getByRole("button", { name: "重试" }).closest("[inert]")).toBeNull();
+  expect(within(hero).getByRole("button", { name: "漫画" }).closest("[inert]")).toBeNull();
+});
+
 it("看完一位画师回来，名录停在原来翻到的地方，焦点回到那张卡片", async () => {
   renderHome();
   const cards = await openIndex();
@@ -39,12 +58,22 @@ it("看完一位画师回来，名录停在原来翻到的地方，焦点回到�
 
 it("卡片与名片都在眼前时，一张纸从卡片飞到名片，落地后换回真的那张", async () => {
   layout();
+  // jsdom 允许聚焦 inert 内的元素，按浏览器的规则拒绝这次聚焦。
+  const focus = HTMLElement.prototype.focus;
+  vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement, options) {
+    if (!this.closest("[inert]")) focus.call(this, options);
+  });
   renderHome();
   const cards = await openIndex();
+  const read = Promise.withResolvers<{ works: []; next: null }>();
+  fake.on("subscription_browse", () => read.promise);
   const card = cardOf(cards, "山田");
   fireEvent.click(within(card).getByText("山田"));
   expect(plate()?.style.width).toBe("300px");
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "山田" }));
+  expect(screen.getByRole("button", { name: "漫画" }).closest("[inert]")).toBeNull();
   expect(card.dataset.flying).toBe("");
+  await act(async () => read.resolve({ works: [], next: null }));
   await waitFor(() => expect(plate()).toBeNull(), { timeout: 3000 });
   expect(card.dataset.flying).toBeUndefined();
   expect(document.querySelector<HTMLElement>(".pw-artist-hero")!.dataset.flying).toBeUndefined();

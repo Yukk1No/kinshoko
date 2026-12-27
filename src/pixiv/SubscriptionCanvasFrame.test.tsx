@@ -1,13 +1,38 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { HeldViews, useViewReady } from "./HeldViews";
 import { fitFor, SubscriptionCanvasFrame } from "./SubscriptionCanvasFrame";
 
 const inspector = { open: false, toggle: vi.fn() };
-vi.mock("./PixivInspector", () => ({ usePixivInspectorContext: () => inspector }));
+vi.mock("./PixivInspector", async (original) => ({
+  ...(await original<typeof import("./PixivInspector")>()),
+  usePixivInspectorContext: () => inspector,
+}));
 
 afterEach(() => {
   inspector.open = false;
+  vi.useRealTimers();
 });
+
+function Wall({ name, ready }: { name: string; ready: boolean }) {
+  useViewReady(ready);
+  return <div className="pw-wall" data-testid={name} />;
+}
+
+function places(current: string, ready = true) {
+  return (
+    <SubscriptionCanvasFrame viewerOpen={false} viewKey={current} top={() => null}>
+      <HeldViews
+        current={current}
+        resetKey={false}
+        views={[
+          { key: "A", keep: true, node: <Wall name="A" ready /> },
+          { key: "B", keep: true, node: <Wall name="B" ready={ready} /> },
+        ]}
+      />
+    </SubscriptionCanvasFrame>
+  );
+}
 
 function frame({ viewerOpen = false, viewKey = "following" } = {}) {
   return (
@@ -30,6 +55,42 @@ function frame({ viewerOpen = false, viewKey = "following" } = {}) {
 const page = () => document.querySelector<HTMLElement>(".pw-page")!;
 
 describe("订阅页画布外框", () => {
+  it("从滚过的 A 切到顶端的 B，等待、淡出和退场后都没有雾带，回 A 时恢复", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(places("A", false));
+    const a = screen.getByTestId("A");
+    a.scrollTop = 50;
+    fireEvent.scroll(a);
+    expect(page().hasAttribute("data-scrolled")).toBe(true);
+    rerender(places("B", false));
+    expect(a.closest('[data-held="held"]')).toBeTruthy();
+    expect(page().hasAttribute("data-scrolled")).toBe(false);
+    rerender(places("B"));
+    expect(a.closest('[data-held="fading"]')).toBeTruthy();
+    fireEvent.scroll(a);
+    expect(page().hasAttribute("data-scrolled")).toBe(false);
+    act(() => vi.runOnlyPendingTimers());
+    expect(page().hasAttribute("data-scrolled")).toBe(false);
+    rerender(places("A"));
+    expect(page().hasAttribute("data-scrolled")).toBe(true);
+  });
+
+  it("B 原来滚过，切回时立刻显示雾带；淡出中 B 回到顶部，退场后不用再滚一次", () => {
+    vi.useFakeTimers();
+    const { rerender } = render(places("B"));
+    const b = screen.getByTestId("B");
+    b.scrollTop = 25;
+    fireEvent.scroll(b);
+    rerender(places("A"));
+    act(() => vi.runOnlyPendingTimers());
+    expect(page().hasAttribute("data-scrolled")).toBe(false);
+    rerender(places("B"));
+    expect(page().hasAttribute("data-scrolled")).toBe(true);
+    b.scrollTop = 0;
+    act(() => vi.runOnlyPendingTimers());
+    expect(page().hasAttribute("data-scrolled")).toBe(false);
+  });
+
   it("停在顶上时没有 data-scrolled；内容滚进顶行（超过 4 px）才有，滚回去又没有", () => {
     render(frame());
     const wall = screen.getByTestId("wall");
