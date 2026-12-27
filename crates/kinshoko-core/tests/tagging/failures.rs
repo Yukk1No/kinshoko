@@ -23,9 +23,18 @@ fn failures(status: &TaggingStatus) -> Option<FailedTagging> {
 
 #[test]
 fn crash_at_the_limit_reports_a_rejected_failure_write() {
+    rejected_failure_write(|f| f.fake.crash_on(&f.original(0), 1));
+}
+
+#[test]
+fn bad_image_reports_a_rejected_failure_write() {
+    rejected_failure_write(|f| f.fake.bad_image(&f.original(0), "decode"));
+}
+
+fn rejected_failure_write(inject: impl FnOnce(&Fixture)) {
     let f = Fixture::new(1);
     f.fake.set_gpu(Some(GPU_BUDGET));
-    f.fake.crash_on(&f.original(0), 1);
+    inject(&f);
     let spec = f.server.publish("gpu", Device::DirectMl, b"model");
     let source = FactSource::model(&spec.source);
     f.prepare(&spec);
@@ -34,8 +43,8 @@ fn crash_at_the_limit_reports_a_rejected_failure_write() {
     config.retry_delay = Duration::from_secs(60);
     let db = rusqlite::Connection::open(f.dir.path().join("lib/library.sqlite")).unwrap();
     db.execute_batch(
-        "CREATE TRIGGER reject_crash BEFORE INSERT ON tagging_state
-         WHEN NEW.failure = 'crashed' BEGIN SELECT RAISE(ABORT, 'rollback'); END;",
+        "CREATE TRIGGER reject_failure BEFORE INSERT ON tagging_state
+         WHEN NEW.status = 'failed' BEGIN SELECT RAISE(ABORT, 'rollback'); END;",
     )
     .unwrap();
     let tagging = f.start(config);
@@ -48,6 +57,10 @@ fn crash_at_the_limit_reports_a_rejected_failure_write() {
         "{status:?}"
     );
     assert_eq!(f.library.count_images_to_tag(&source).unwrap(), 1);
+    let counts = f.library.count_failed_tagging(&source).unwrap();
+    assert_eq!(counts, failed(0, 0));
+    assert_eq!(f.fake.live_sessions(), 0);
+    f.fake.fix_image(&f.original(0));
     tagging.wake();
     assert!(matches!(
         idle(&tagging),
