@@ -27,11 +27,18 @@ export function useSafeMode() {
   const { shown: safe, lens: lensSafe } = safeState;
   /** 画师点过几次开关（见 safeIntent）。 */
   const [safeToggles, setSafeToggles] = useState(0);
-  const { value, error } = useSafeModeSetting();
-  // 镜像在重读失败时保留旧值；主窗口不能据此放开。只在新交付时同步，忽略刷新标志变化。
+  const setting = useSafeModeSetting();
+  const { value, error } = setting;
+  // 在这次渲染里就切换视角，避免子组件先按旧视角订阅一次。刷新标志变化不算新交付。
+  const [seen, setSeen] = useState<typeof setting | null>(null);
+  if (value !== seen?.value || error !== seen?.error) {
+    setSeen(setting);
+    // 镜像在重读失败时保留旧值，不能据此放开。
+    setSafeState(reduceSafeLens(safeState, { kind: "external", on: error !== null || value?.on !== false }));
+  }
   useLayoutEffect(() => {
-    applySafe({ kind: "external", on: error !== null || value?.on !== false });
-  }, [value, error, applySafe]);
+    safeStateRef.current = safeState;
+  }, [safeState]);
 
   const toggleSafe = useCallback(() => {
     // 不等后端：这一帧就开始遮蔽（或打开封印书）。
