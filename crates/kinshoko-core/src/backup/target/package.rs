@@ -121,16 +121,19 @@ pub fn export_backup_package(
     let mut problems = Vec::new();
     let mut skipped = Vec::new();
     // 快照持有各库的原文件租约，写完原图才放。
-    let snaps = prepare_snapshot(
-        &work.0,
-        export.scope,
-        export.sources,
-        export.catalog,
-        &mut manifest,
-        &mut problems,
-        &mut skipped,
-        true,
-    )?;
+    let snaps = Library::with_snapshot_cancel(cancel, || {
+        prepare_snapshot(
+            &work.0,
+            export.scope,
+            export.sources,
+            export.catalog,
+            &mut manifest,
+            &mut problems,
+            &mut skipped,
+            true,
+        )
+    })?
+    .ok_or(PackageError::Cancelled)??;
     if !problems.is_empty() {
         return Err(BackupError::Problems(problems));
     }
