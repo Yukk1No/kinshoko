@@ -2,20 +2,23 @@ import { PaneOpenContext } from "../shell/paneFit";
 import { memo, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
-import { PanelLeftOpen, PanelRight } from "kubai-icons-react/line";
+import { PanelLeftOpen, PanelRight, Search as SearchIcon, XSmall } from "kubai-icons-react/line";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { ImportMenu, type ImportControl } from "../library/ImportMenu";
-import { SearchBox } from "../search/SearchBox";
+import { SearchBox, type SearchLeadSlot } from "../search/SearchBox";
 import { TagGroupPicker } from "../search/TagGroupPicker";
 import { WinCtrls } from "../ui/WinCtrls";
 import { Tip } from "../ui/Tip";
 import { TagGroupsDialog } from "./TagGroupsDialog";
 import { useSearchTree } from "./useSearchTree";
 import { registerLibraryOpener } from "../backup/kinshokoFile";
-import { ResultCountMenu, SmartFolderLead } from "./SmartFolderTopbar";
+import { FolderLead, SmartFolderLead } from "./SearchLead";
+import { ResultCountMenu } from "./SmartFolderTopbar";
+import { useFoldedSearch } from "./useFoldedSearch";
 import type { SmartFolderTopbar } from "./useSmartFolders";
 
-// 工作区顶栏与分组编辑对话框（#607）：顶栏只有一行，查找框、导入、详情栏开关、窗口控件。
+// 工作区顶栏与分组编辑对话框（#607）：顶栏只有一行，查找框、导入、详情栏开关、窗口控件。查找框最前面写着现在在哪个文件夹里；
+// 主区很窄时查找框收成一颗钮，那一段留在它左边。
 // 张数只在有查找条件时出现，与标签分组一起放在查找框尾部（design/ui-system/main-window-material.md“顶栏”）。
 
 type Search = ReturnType<typeof useSearchTree>;
@@ -40,9 +43,12 @@ type Props = {
   onOpenBrowse: () => void;
   inspectorOpen: boolean;
   toggleInspector?: () => void;
-  /** 存为智能文件夹与条件条（挡板关着时没有）。 */
+  /** 存为智能文件夹与纸签（挡板关着时没有）。 */
   smartFolders?: SmartFolderTopbar;
 };
+
+/** 查找框收成钮时，前面那一段的宽度与条件无关，定下来不用再告诉谁。 */
+const settled = () => {};
 
 export const WorkspaceTopbar = memo(function WorkspaceTopbar({
   onPaneOpen,
@@ -67,7 +73,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
   smartFolders,
 }: Props) {
   const paneOpen = useContext(PaneOpenContext);
-  const { t } = useTranslation(["workspace", "viewer"]);
+  const { t } = useTranslation(["workspace", "viewer", "search"]);
   const [editingGroups, setEditingGroups] = useState(false);
   // 从备份文件恢复时“打开”已有副本：回到图片页，看那个图库的全部图。
   useEffect(
@@ -79,9 +85,30 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
       }),
     [onOpenBrowse, setWorkspaceScope, changeSearch],
   );
+  const bar = useRef<HTMLElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const { folded, finding, button, leadRoom, find, onKeyDown } = useFoldedSearch(bar, field);
+  const typed = search.conditions.length;
   const searchExtras = useMemo(
     () => (
       <>
+        {search.conditions.length > 0 && (
+          <Tip label={t("empty.clearConditions")}>
+            <button
+              type="button"
+              className="k-icon-btn search-clear"
+              aria-label={t("empty.clearConditions")}
+              // 只清这次的查找，文件夹存着的条件不动；按钮随之消失，焦点交回输入框。
+              onClick={() => {
+                changeSearch((prev) => ({ ...prev, conditions: [] }));
+                field.current?.focus();
+              }}
+              data-kubai-trigger
+            >
+              <XSmall size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+            </button>
+          </Tip>
+        )}
         {search.conditions.length > 0 && (
           <ResultCountMenu save={smartFolders?.save ?? null}>
             <span
@@ -109,26 +136,34 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
     ),
     [search, resultCount, safe, vocabularyKey, changeSearch, onError, t, smartFolders?.save],
   );
-  // 打开智能文件夹时查找框前的条件条：只在看的那个、它的条件或安全模式视角换了时重画（查找框按它量宽度）。
+  // 查找框最前面那一段：只在看的文件夹、它的条件或安全模式视角换了时重画（查找框按它量宽度）。
   const current = smartFolders?.current ?? null;
-  const editCurrent = useRef(current?.edit);
-  editCurrent.current = current?.edit;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: current 每次都是新对象，条件条自行订阅同库目录与范围名称
-  const lead = useMemo(
-    () =>
-      current && (
-        <SmartFolderLead
-          folder={current.folder}
-          libraryId={current.libraryId}
-          safe={current.safe}
-          onEdit={() => editCurrent.current?.()}
-        />
-      ),
-    [current?.folder, current?.libraryId, current?.safe, current?.folder.scopeBase],
-  );
+  const latest = useRef(current);
+  latest.current = current;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: current 每次都是新对象，纸签自行订阅同库目录与范围名称
+  const lead = useMemo(() => {
+    if (!current) return (slot: SearchLeadSlot) => <FolderLead scope={workspaceScope} safe={safe} {...slot} />;
+    const { folder, libraryId } = current;
+    const stable = {
+      folder,
+      libraryId,
+      safe: current.safe,
+      edit: () => latest.current?.edit(),
+      useWhole: () => latest.current?.useWhole(),
+    };
+    return (slot: SearchLeadSlot) => <SmartFolderLead key={folder.id} current={stable} {...slot} />;
+  }, [current?.folder, current?.libraryId, current?.safe, workspaceScope, safe]);
+  const room = leadRoom(typed);
   return (
     <>
-      <header className="topbar" data-tauri-drag-region>
+      <header
+        ref={bar}
+        className="topbar"
+        data-tauri-drag-region
+        data-folded={folded || undefined}
+        data-finding={finding || undefined}
+        onKeyDown={onKeyDown}
+      >
         {!paneOpen && (
           <Tip label={t("expandPane")} keys="Ctrl+B">
             <button
@@ -139,6 +174,23 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
               data-kubai-trigger
             >
               <PanelLeftOpen size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+            </button>
+          </Tip>
+        )}
+        {folded && lead({ room, onFit: settled })}
+        {folded && (
+          <Tip label={t("search:label")} keys="Ctrl+F">
+            <button
+              ref={button}
+              type="button"
+              className="search-find"
+              aria-label={typed ? t("findWith", { count: typed }) : t("search:label")}
+              aria-expanded={finding}
+              onClick={find}
+              data-kubai-trigger
+            >
+              <SearchIcon size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+              {typed > 0 && <span className="search-find-count tabular">{formatNumber(typed)}</span>}
             </button>
           </Tip>
         )}
@@ -153,8 +205,12 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           onError={onError}
           onChange={changeSearch}
           extras={searchExtras}
-          lead={lead}
+          lead={folded ? undefined : lead}
+          // 已经有条件时不再写提示，条件后面留白。
+          placeholder={typed ? "" : undefined}
+          inputRef={field}
           hotkey={searchHotkey}
+          onHotkey={find}
         />
         <div className="topbar-tools" data-tauri-drag-region>
           <ImportMenu

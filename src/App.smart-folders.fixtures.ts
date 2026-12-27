@@ -142,6 +142,7 @@ export function smartApp({
   fake.on("create_smart_folder", () => "SF9");
   fake.on("rename_smart_folder", () => null);
   fake.on("edit_smart_folder", () => null);
+  fake.on("set_smart_folder_scope", () => "changed");
   fake.on("smart_folder_common_tags", () => commonTags);
   fake.on("workspace_browse", (args) => {
     const query = args.query as WorkspaceQuery;

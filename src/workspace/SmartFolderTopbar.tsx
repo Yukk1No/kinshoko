@@ -1,18 +1,10 @@
 import { libraryPathHint } from "../library/library-path";
-import { useRegisteredLibraries, useWorkspaceDirectories } from "../library/workspaceDirectoriesMirror";
-import { useBackendMirror } from "../ipc/useBackendMirror";
-import { smartFoldersMirror } from "../state/smartFolders";
-import { mixFolders } from "../library/smartFolderTree";
-import { scopeTargets, scopeKey } from "../library/smartFolderScope";
+import { useRegisteredLibraries } from "../library/workspaceDirectoriesMirror";
 import { useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { FolderSearch, Library } from "kubai-icons-react/line";
 import { Menu, MenuItem, MenuPopup, MenuSubmenu } from "../ui/Menu";
 import { PICKER_SEARCH_FROM, PickerPopover, type PickerItem } from "../ui/PickerPopover";
-import { Tip } from "../ui/Tip";
-import { WarnIcon } from "../ui/WarnIcon";
-import type { SmartFolder } from "../bindings/SmartFolder";
-import { SmartFolderQuery } from "../library/SmartFolderQuery";
 import type { SmartFolderTopbar } from "./useSmartFolders";
 
 type SmartFolders = SmartFolderTopbar;
@@ -130,62 +122,5 @@ export function ResultCountMenu({ save, children }: { save: SmartFolders["save"]
       )}
       {children}
     </span>
-  );
-}
-
-/**
- * 打开智能文件夹时查找框最前面的只读条件条（Item #176 P0-2，Q114：条件不放进查找框）：放大镜图标加浅色条件块，
- * 不能删、不算进查找条件；放不下时省略，悬停看全部条件，点它开始编辑条件。
- */
-export function SmartFolderLead({
-  folder,
-  libraryId,
-  safe,
-  onEdit,
-}: {
-  folder: SmartFolder;
-  libraryId: string;
-  safe: boolean;
-  onEdit: () => void;
-}) {
-  const { t } = useTranslation("workspace");
-  const { t: label } = useTranslation("library", { keyPrefix: "smartFolders.dialog" });
-  const dirs = useWorkspaceDirectories(safe).value;
-  const rows = useBackendMirror(smartFoldersMirror, libraryId).value;
-  const ordinary = dirs?.providers.find((p) => p.registration.library.id === libraryId)?.sidebar?.folders;
-  const target = scopeTargets(mixFolders(ordinary ?? [], rows ?? []).forest).get(scopeKey(folder.scope));
-  const invalid = folder.scopeBase.kind === "unavailable";
-  const name = invalid
-    ? label("unavailable")
-    : folder.scope.kind === "library"
-      ? label("whole")
-      : label("only", { name: target?.name ?? "…" });
-  const named = !invalid && folder.scope.kind !== "library";
-  const hint = named
-    ? [target?.path, label(folder.scope.kind === "folder" ? "children" : "smartHint")].join(" ")
-    : name;
-  return (
-    <Tip
-      label={
-        <>
-          {hint}
-          <SmartFolderQuery query={folder.query} libraryId={libraryId} safe={safe} />
-        </>
-      }
-      side="bottom"
-    >
-      <button
-        type="button"
-        className="search-lead"
-        data-invalid={invalid ? "" : undefined}
-        aria-label={[t("smartFolders.editing", { name: folder.name }), hint].join(" ")}
-        onClick={onEdit}
-        data-kubai-trigger
-      >
-        {invalid ? <WarnIcon size={14} /> : icon}
-        <span className={named ? "smart-folder-scope k-name" : "smart-folder-scope"}>{name}</span>
-        <SmartFolderQuery query={folder.query} libraryId={libraryId} safe={safe} />
-      </button>
-    </Tip>
   );
 }

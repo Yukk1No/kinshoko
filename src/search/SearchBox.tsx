@@ -1,6 +1,6 @@
 import { noOverlayOpen } from "../keymap/overlay";
 import { usePageKeymap } from "../keymap/usePageKeymap";
-import { memo, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent, MouseEvent } from "react";
 import type { Condition } from "../bindings/Condition";
 import type { ConditionTree } from "../bindings/ConditionTree";
@@ -15,7 +15,7 @@ import { useTranslation } from "react-i18next";
 import { Combobox, Highlight, type ComboboxOption } from "../ui/Combobox";
 import { ExactToggle } from "./ExactToggle";
 import { searchTagOptions } from "./tagOptions";
-import { chipsThatFit, SUMMARY_WIDTH } from "./fitChips";
+import { chipsThatFit, leadRoom, SUMMARY_WIDTH } from "./fitChips";
 import { RatingName, ratingName, tagName } from "./tagLabel";
 import { TermView } from "./TermView";
 import { isScopeTerm, ScopeTermName } from "./ScopeTermName";
@@ -31,6 +31,9 @@ import { escapeKey } from "../keymap/escape";
 export { TagMarks, tagName, untranslatedHint } from "./tagLabel";
 
 type Place = { condition: number; term: number };
+
+/** 查找框最前面那一段（现在在哪个文件夹里）：最多占 `room` 宽，自己决定写多少；宽度定了调 `onFit`，查找框再排条件。 */
+export type SearchLeadSlot = { room: number; onFit: () => void };
 
 /** 几项任一的条件从这个项数起，收起时写项数与含义（#516）；更短的列表照旧是“+n”。 */
 const SUMMARY_TERMS = 3;
@@ -93,8 +96,8 @@ type Props = {
   onError: (error: unknown) => void;
   /** 精确查找开关前面的东西（#607）：顶栏放张数与标签分组。 */
   extras?: ReactNode;
-  /** 条件前面只读的一段：打开智能文件夹时它保存的条件（Item #176），不算进查找条件。 */
-  lead?: ReactNode;
+  /** 放大镜前面的一段：现在在哪个文件夹里、智能文件夹存着的条件（Item #176），不算进查找条件。 */
+  lead?: (slot: SearchLeadSlot) => ReactNode;
   /** 输入框里的提示文字；不给时写“查找标签或文字”。 */
   placeholder?: string;
   /** 输入框的可访问名称；不给时写“查找参考图”。 */
@@ -104,6 +107,8 @@ type Props = {
   inputRef?: RefObject<HTMLInputElement | null>;
   /** 按 Ctrl+F 或 / 走到这个查找框；所在的页藏起时不给。 */
   hotkey?: boolean;
+  /** 按了这两个键之后做什么；不给时焦点放进输入框。 */
+  onHotkey?: () => void;
 };
 
 const SEARCH_KEYS = ["main.search"] as const;
@@ -129,6 +134,7 @@ export const SearchBox = memo(function SearchBox({
   extras,
   lead,
   hotkey = false,
+  onHotkey,
   placeholder,
   label,
   form = false,
@@ -163,26 +169,35 @@ export const SearchBox = memo(function SearchBox({
   const summaryLead = (i: number, count: number) => t(input.conditions[i].negate ? "noneOf" : "anyOf", { count });
   const ownField = useRef<HTMLInputElement>(null);
   const field = inputRef ?? ownField;
-  usePageKeymap(SEARCH_KEYS, () => field.current?.focus(), { disabled: !hotkey, when: noOverlayOpen });
+  usePageKeymap(SEARCH_KEYS, () => (onHotkey ? onHotkey() : field.current?.focus()), {
+    disabled: !hotkey,
+    when: noOverlayOpen,
+  });
   const [fit, setFit] = useState(Infinity);
+  const [room, setRoom] = useState(Infinity);
+  /** 最前面写着文件夹时，开始打字的这一刻起先保证输入框，收回那一段。 */
+  const typing = !!lead && text !== "";
   const measure = useRef(() => {});
   measure.current = () => {
+    if (lead) setRoom(leadRoom(root.current, typing));
     if (form || input.conditions.length === 0) return setFit(Infinity);
-    let shown = chipsThatFit(root.current);
+    let shown = chipsThatFit(root.current, undefined, typing);
     // 收起按钮要写几项任一时比“+n”宽：按它再量一次，末尾的标签块让出位置。
-    if (summaryAt(input.conditions.length - shown) >= 0) shown = chipsThatFit(root.current, SUMMARY_WIDTH);
+    if (summaryAt(input.conditions.length - shown) >= 0) shown = chipsThatFit(root.current, SUMMARY_WIDTH, typing);
     setFit(shown);
   };
   // biome-ignore lint/correctness/useExhaustiveDependencies: 只在条件、条件树、来源标记、两头的附加区或界面语言变化时量一次宽度
   useLayoutEffect(() => {
     measure.current();
-  }, [input.conditions, tree, showSource, extras, lead, uiLang]);
+  }, [input.conditions, tree, showSource, extras, lead, uiLang, typing]);
   useLayoutEffect(() => {
     if (!root.current) return;
     const observer = new ResizeObserver(() => measure.current());
     observer.observe(root.current);
     return () => observer.disconnect();
   }, []);
+
+  const onFit = useCallback(() => measure.current(), []);
 
   // 第一行“查找‘X’”按文字匹配，下面是匹配的内容分级，再是候选标签。
   const query = text.trim();
@@ -399,8 +414,8 @@ export const SearchBox = memo(function SearchBox({
   const more = summarized >= 0 ? summary() : null;
   return (
     <div className={form ? "search is-form" : "search"} ref={root} data-summary={more ? true : undefined}>
+      {lead?.({ room, onFit })}
       {!form && <Search className="search-icon" size={16} strokeWidth={1.75} trigger="none" aria-hidden="true" />}
-      {lead}
       <ul className="search-chips" aria-label={t("conditions")}>
         {hiddenCount > 0 && (
           <li className="search-more">
