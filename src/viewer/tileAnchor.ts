@@ -24,12 +24,22 @@ const THUMB = ":scope > img, :scope > .stack-cover > img, :scope > .k-media-card
 
 export function tileAnchor(el: HTMLElement, rect: DOMRect | FlightRect): TileAnchor {
   const img = el.querySelector<HTMLImageElement>(THUMB);
+  // Both walls inset the cover inside a stack. The artwork itself is centred with object-fit: contain.
+  const cover = el.classList.contains("is-stack") ? img?.parentElement : null;
+  const box = cover?.getBoundingClientRect() ?? rect;
+  const veiled = el.dataset.veiled === "true";
+  const fit =
+    !veiled && img?.naturalWidth && img.naturalHeight
+      ? Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight)
+      : null;
+  const width = fit && img ? img.naturalWidth * fit : box.width;
+  const height = fit && img ? img.naturalHeight * fit : box.height;
   return {
     el,
-    rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+    rect: { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height },
     thumbUrl: img?.currentSrc || img?.getAttribute("src") || "",
-    veiled: el.dataset.veiled === "true",
-    radius: getComputedStyle(el).borderRadius || "0px",
+    veiled,
+    radius: getComputedStyle(cover ?? el).borderRadius || "0px",
   };
 }
 
@@ -41,6 +51,8 @@ export function wallTiles(root: () => ParentNode | null | undefined): LocateTile
   return (id) => {
     const found = visibleWallItem(root(), id);
     if (!found || found.el.dataset.leaving === "true" || found.el.classList.contains("is-arriving")) return null;
-    return tileAnchor(found.el, found.rect);
+    const anchor = tileAnchor(found.el, found.rect);
+    const { x, y, width, height } = anchor.rect;
+    return width > 0 && height > 0 && [x, y, width, height].every(Number.isFinite) ? anchor : null;
   };
 }

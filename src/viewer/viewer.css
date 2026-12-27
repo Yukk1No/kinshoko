@@ -24,7 +24,7 @@
   grid-area: 1 / 1;
 }
 
-/* 开合过渡（#449）：图片飞行时查看器的底色淡入盖住墙，顶栏 到位后才进入；返回时它们先退出，底色随后淡出。 */
+/* 开合过渡（#449）：图片飞行时查看器的底色淡入盖住墙，顶栏 到位后才进入；返回时顶行与底色先后淡完，画幅最后落地。 */
 
 .viewer-bar {
   transition: opacity var(--t) var(--ease);
@@ -43,18 +43,22 @@
 .viewer[data-flight="land"] {
   opacity: 0;
   pointer-events: none;
-  transition: opacity var(--t-slow) var(--ease) var(--t-fast);
+  transition: opacity var(--t) var(--ease);
 }
 
-.viewer[data-flight="land"] .viewer-bar {
+.viewer[data-flight="land"] .viewer-bar,
+.viewer[data-flight="fade-out"] .viewer-bar {
   opacity: 0;
   transition-duration: var(--t-fast);
 }
 
 .viewer[data-flight="fade-out"] {
   opacity: 0;
+  scale: 0.98;
   pointer-events: none;
-  transition: opacity var(--t) var(--ease);
+  transition:
+    opacity var(--t) var(--ease),
+    scale var(--t) var(--ease);
 }
 
 /* 浮起的详情面板盖在图片墙右边：图片页的查看器让出被盖住的那一段，上一张 / 下一张不被面板挡住（#1118）。 */
@@ -97,6 +101,42 @@
   height: 100%;
 }
 
+/* Keep the original orientation through the large part of the flight. Dissolve to the
+   wall orientation at thumbnail size instead of animating a mirror through zero width. */
+.viewer-flier[data-oriented] {
+  overflow: visible;
+  background: transparent;
+}
+.viewer-flier[data-oriented] img {
+  border-radius: inherit;
+}
+.viewer-flier[data-oriented] img:first-child {
+  animation: viewer-orientation-out var(--t-slow) var(--ease) both;
+}
+.viewer-flier[data-oriented] img:last-child {
+  position: absolute;
+  inset: 0;
+  animation: viewer-orientation-in var(--t-slow) var(--ease) both;
+}
+@keyframes viewer-orientation-out {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes viewer-orientation-in {
+  0%,
+  60% {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 .viewer-flier[data-fading] {
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
@@ -128,7 +168,7 @@
 }
 
 /* Keep the wall mounted at its old size so returning to a tile doesn't reflow it. */
-.app-main:has(.wall-host .viewer-bar) > .topbar {
+.app-main:has(.wall-host .viewer:not([inert]) .viewer-bar) > .topbar {
   visibility: hidden;
 }
 .app-main:has(.wall-host .viewer-bar) .trash-bar {
@@ -422,6 +462,22 @@
 .viewer-stage img[data-grayscale],
 .viewer-flier[data-grayscale] img {
   filter: grayscale(1);
+}
+
+.viewer-flier[data-returning][data-grayscale][data-veiled="false"]:not([data-oriented]) img {
+  animation: viewer-restore-color var(--t-slow) var(--ease) both;
+}
+.viewer-flier[data-oriented][data-grayscale][data-veiled="false"] img:last-child {
+  filter: none;
+}
+@keyframes viewer-restore-color {
+  0%,
+  50% {
+    filter: grayscale(1);
+  }
+  to {
+    filter: grayscale(0);
+  }
 }
 
 /* With floating Details and 200% scaling the three remaining buttons share 96 px. */
