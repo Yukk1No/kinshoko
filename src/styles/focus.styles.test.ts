@@ -41,12 +41,6 @@ interface Quiet extends Exemption {
 }
 const CONTAINER = "只是容器或程序移入焦点的落点，不在 Tab 顺序里；里面的控件照常画焦点环";
 const QUIET: Quiet[] = [
-  {
-    file: "src/wall/wall.css",
-    scope: '.card[aria-selected="true"]',
-    prop: "outline",
-    reason: "选中的图片改用强调色双圈，和焦点一样看得出在哪张",
-  },
   { file: "src/viewer/viewer.css", scope: ".viewer:focus-visible", prop: "outline", reason: CONTAINER },
   {
     file: "src/ui/media-card.css",

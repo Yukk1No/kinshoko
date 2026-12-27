@@ -532,6 +532,7 @@ export function Wall({
             render={
               <div
                 {...scrollerProps}
+                style={{ ...scrollerProps.style, ["--wall-card-gap" as string]: `${GAP / uiScale}px` }}
                 data-total={total ?? undefined}
                 onKeyDownCapture={covered ? (e) => e.stopPropagation() : undefined}
               />

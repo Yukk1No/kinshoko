@@ -117,7 +117,7 @@ describe("L1 骨架原语样式", () => {
 
   it("媒体卡片选中描边、焦点环与四角槽位锁在原语里", () => {
     const selected = cssRule(mediaCard, '.k-media-card[data-selected="true"]');
-    expect(selected.outline).toBe("0");
+    expect(selected.outline).toBeUndefined();
     expect(selected["box-shadow"].replace(/\s+/g, " ")).toBe("var(--k-card-ring, var(--selection-ring))");
     const stackSelected = cssRule(mediaCard, '.k-media-card.is-stack[data-selected="true"] .k-media-card-content');
     expect(stackSelected["box-shadow"].replace(/\s+/g, " ")).toBe("var(--k-card-ring, var(--selection-ring))");
@@ -127,9 +127,33 @@ describe("L1 骨架原语样式", () => {
     expect(cssRule(cardMarks, ".k-media-corner.is-bottomEnd").right).toBe("8px");
   });
 
+  it("选中时键盘焦点画在双圈里面，叠纸画在封面上", () => {
+    const wall = sheets["../wall/wall.css"];
+    expect(cssRule(wall, '.card[aria-selected="true"]').outline).toBeUndefined();
+    expect(cssRule(wall, '.card[aria-selected="true"]:focus-visible')).toMatchObject({
+      outline: "var(--focus-ring)",
+      "outline-offset": "var(--focus-inset)",
+    });
+    expect(cssRule(wall, '.card.is-stack[aria-selected="true"]:focus-visible > .stack-cover')["outline-offset"]).toBe(
+      "var(--focus-inset)",
+    );
+    for (const focus of [":focus-visible", ":has(.k-media-card-open:focus-visible)"]) {
+      for (const stack of [false, true]) {
+        const selector = `.k-media-card${stack ? ".is-stack" : ""}[data-selected="true"]${focus}`;
+        const target = stack ? `${selector} .k-media-card-content` : selector;
+        expect(rules(mediaCard).find(([list]) => list.split(/,\s*/).includes(target))?.[1]).toContain(
+          "outline-offset: var(--focus-inset)",
+        );
+      }
+    }
+  });
+
   it("墙、叠纸封面、拖入位置和截图闪烁共用选中环", () => {
     const materials = sheets["../styles/tokens-materials.css"].replace(/\s+/g, " ");
-    expect(materials).toContain("--selection-ring: 0 0 0 2px var(--wall), 0 0 0 4px var(--accent)");
+    expect(materials).toContain(":where(:root, .wall) { --selection-step: min(2px, var(--wall-card-gap, 8px) / 4);");
+    expect(materials).toContain(
+      "--selection-ring: 0 0 0 var(--selection-step) var(--wall), 0 0 0 calc(2 * var(--selection-step)) var(--accent)",
+    );
     expect(materials).toContain("--selection-ring-sheet: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent)");
     for (const selector of ['.card[aria-selected="true"]', '.card.is-stack[aria-selected="true"] > .stack-cover']) {
       expect(cssRule(sheets["../wall/wall.css"], selector)["box-shadow"]).toBe("var(--selection-ring)");
