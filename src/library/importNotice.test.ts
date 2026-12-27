@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import type { ImportReport } from "../bindings/ImportReport";
 import type { ImportItem } from "../bindings/ImportItem";
-import { importNotice } from "./ImportBarParts";
+import { importNotice, summarizeImport } from "./ImportBarParts";
 
 const report = (items: ImportItem[], cancelled = false): ImportReport => ({
   sealedDuplicates: false,
@@ -81,4 +81,21 @@ it("直接放进文件夹但有重复、失败或封印项时仍列明细，有�
   });
   // 一张都没进来：没有可撤销的。
   expect(importNotice(report([failed]), null, [], "人物").toast(vi.fn(), vi.fn(), undo).undo).toBeUndefined();
+});
+
+it("不可变报告只分类一次，提示与回执复用数据，仍可变的明细不缓存", () => {
+  const r = report(imported(2));
+  expect(summarizeImport(r).imported).toBe(2);
+  r.items.push({ path: "empty", outcome: { kind: "emptyFile" } });
+  const mutable = summarizeImport(r);
+  expect(mutable.rejected).toEqual([r.items[2]]);
+  for (const item of r.items) {
+    Object.freeze(item.outcome);
+    Object.freeze(item);
+  }
+  Object.freeze(r.items);
+  Object.freeze(r);
+  const summary = summarizeImport(r);
+  importNotice(r, null);
+  expect(summarizeImport(r)).toBe(summary);
 });

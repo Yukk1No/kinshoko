@@ -132,7 +132,7 @@ describe("统一画师目录的多选描边", () => {
       cssRule(directoryCss, ".pw-dir-card.is-subscribed:hover,\n.pw-dir-card.is-subscribed:focus-within")["box-shadow"],
     ).toBeUndefined();
     expect(cssRule(directoryCss, ".pw-dir-card[data-selected]")["box-shadow"].replace(/\s+/g, " ")).toBe(
-      "var(--pw-dir-lift), 0 0 0 2px var(--wall), 0 0 0 4px var(--accent)",
+      "var(--pw-dir-lift), var(--selection-ring)",
     );
   });
 });

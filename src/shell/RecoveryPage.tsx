@@ -1,8 +1,8 @@
 import type { ComponentProps } from "react";
 import { type RecoveryAction, RecoveryNotice } from "../ui/Recovery";
-import { PageFrame, PageTopbar } from "../ui/PageFrame";
+import { PageFrame } from "../ui/PageFrame";
 import { recoveryText } from "../ui/recoveryText";
-import { WinCtrls } from "../ui/WinCtrls";
+import { WindowTopbar } from "./WindowTopbar";
 import { SheetDesk } from "./WindowSheets";
 
 const reload = (): RecoveryAction => ({
@@ -19,9 +19,7 @@ function Page({
     <SheetDesk frame={frame}>
       <main className="app-main">
         <PageFrame>
-          <PageTopbar className="topbar">
-            <WinCtrls divider={false} />
-          </PageTopbar>
+          <WindowTopbar divider={false} />
           <RecoveryNotice title={title} actions={actions} />
         </PageFrame>
       </main>

@@ -102,29 +102,36 @@ export function useImportNotices({
   const shownNotices = useRef(new Map<string, { id: string; key: string } | null>());
   // biome-ignore lint/correctness/useExhaustiveDependencies: 回执列表或独立提示内容变动才更新提示；receipt 只在任务第一次出现时读
   useEffect(() => {
-    const candidates = completions
-      ? completions.map((entry) => ({
-          entry,
-          notice: importNotice(
-            entry.report,
-            entry.libraryName
-              ? t("owner", { library: entry.libraryName, folder: entry.folderName ?? t("unassigned") })
-              : null,
-            entry.warnings.map(describeCommandError),
-            // 回执里是从顶层写起的路径，提示里只说这一个文件夹。
-            directTasks.has(entry.taskId) ? entry.folderName?.split(" / ").at(-1) : undefined,
-          ),
-          // 结束事件的报告隐去了成功的张数：直接放进去的等轮询到完整的再说，免得先弹一句再改口。
-          waiting: directTasks.has(entry.taskId) && !entry.settled,
-        }))
-      : finished && standaloneNotice
-        ? [{ entry: finished, notice: standaloneNotice, waiting: false }]
-        : [];
     const seen = noticedTasks();
-    for (const { entry, notice, waiting } of candidates) {
+    for (const entry of completions ?? (finished ? [finished] : [])) {
       const { taskId } = entry;
       const existing = shownNotices.current.get(taskId);
-      if (existing === null || (existing === undefined && waiting)) continue;
+      if (existing === null) continue;
+      if (existing === undefined) {
+        // 直接放进去的任务等轮询到完整报告再提示，避免先报隐去张数的临时结果。
+        if ("settled" in entry && directTasks.has(taskId) && !entry.settled) continue;
+        if (seen.has(taskId)) {
+          shownNotices.current.set(taskId, null);
+          continue;
+        }
+        rememberNotice(taskId);
+        if (receipt && taskId === finished?.taskId) {
+          shownNotices.current.set(taskId, null);
+          continue;
+        }
+      }
+      const notice =
+        "warnings" in entry
+          ? importNotice(
+              entry.report,
+              entry.libraryName
+                ? t("owner", { library: entry.libraryName, folder: entry.folderName ?? t("unassigned") })
+                : null,
+              entry.warnings.map(describeCommandError),
+              directTasks.has(taskId) ? entry.folderName?.split(" / ").at(-1) : undefined,
+            )
+          : standaloneNotice;
+      if (!notice) continue;
       const target = entry.destination ?? (entry.libraryId ? { libraryId: entry.libraryId, folderId: null } : null);
       const direct = target !== null && directTasks.has(taskId);
       const options = (id: () => string) =>
@@ -150,15 +157,6 @@ export function useImportNotices({
           );
           shownNotices.current.set(taskId, { id: existing.id, key: notice.key });
         }
-        continue;
-      }
-      if (seen.has(taskId)) {
-        shownNotices.current.set(taskId, null);
-        continue;
-      }
-      rememberNotice(taskId);
-      if (receipt && taskId === finished?.taskId) {
-        shownNotices.current.set(taskId, null);
         continue;
       }
       const id: string = toast.show({

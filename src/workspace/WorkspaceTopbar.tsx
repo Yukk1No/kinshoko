@@ -7,7 +7,7 @@ import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { ImportMenu, type ImportControl } from "../library/ImportMenu";
 import { SearchBox, type SearchLeadSlot } from "../search/SearchBox";
 import { TagGroupPicker } from "../search/TagGroupPicker";
-import { WinCtrls } from "../ui/WinCtrls";
+import { WindowTopbar } from "../shell/WindowTopbar";
 import { Tip } from "../ui/Tip";
 import { TagGroupsDialog } from "./TagGroupsDialog";
 import { useSearchTree } from "./useSearchTree";
@@ -154,12 +154,51 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
     return (slot: SearchLeadSlot) => <SmartFolderLead key={folder.id} current={stable} {...slot} />;
   }, [current?.folder, current?.libraryId, current?.safe, workspaceScope, safe]);
   const room = leadRoom(typed);
+  const tools = (
+    <>
+      <ImportMenu
+        control={importControl}
+        scope={workspaceScope}
+        enabled={!hidden}
+        filtered={search.conditions.length > 0}
+        onOpenTrash={(owner) => {
+          onOpenBrowse();
+          setWorkspaceScope({ kind: "library", libraryId: owner, scope: { kind: "trash" } });
+          // 来源面板保持现状（与换左栏范围不同）。
+          changeSearch({ conditions: [], exact: false });
+        }}
+        onShowDestination={(destination) => {
+          onOpenBrowse();
+          setWorkspaceScope({
+            kind: "library",
+            libraryId: destination.libraryId,
+            // 没选文件夹时打开整个图库：Eagle 导入与合并的重复项会保留原有文件夹，“未归类”可能一张也看不到。
+            scope: destination.folderId === null ? { kind: "all" } : { kind: "folderTree", id: destination.folderId },
+          });
+          changeSearch((prev) => ({ ...prev, conditions: [] }));
+        }}
+      />
+      {!inspectorOpen && toggleInspector && (
+        <Tip label={t("viewer:tools.showInspector")}>
+          <button
+            type="button"
+            className="k-icon-btn"
+            aria-label={t("viewer:tools.showInspector")}
+            onClick={toggleInspector}
+            data-kubai-trigger
+          >
+            <PanelRight size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+          </button>
+        </Tip>
+      )}
+    </>
+  );
   return (
     <>
-      <header
+      <WindowTopbar
         ref={bar}
-        className="topbar"
-        data-tauri-drag-region
+        controls={!inspectorOpen}
+        tools={tools}
         data-folded={folded || undefined}
         data-finding={finding || undefined}
         onKeyDown={onKeyDown}
@@ -212,50 +251,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           hotkey={searchHotkey}
           onHotkey={find}
         />
-        <div className="topbar-tools" data-tauri-drag-region>
-          <ImportMenu
-            control={importControl}
-            scope={workspaceScope}
-            enabled={!hidden}
-            filtered={search.conditions.length > 0}
-            onOpenTrash={(owner) => {
-              onOpenBrowse();
-              setWorkspaceScope({ kind: "library", libraryId: owner, scope: { kind: "trash" } });
-              // 来源面板保持现状（与换左栏范围不同）。
-              changeSearch({ conditions: [], exact: false });
-            }}
-            onShowDestination={(destination) => {
-              onOpenBrowse();
-              setWorkspaceScope({
-                kind: "library",
-                libraryId: destination.libraryId,
-                // 没选文件夹时打开整个图库：Eagle 导入与合并的重复项会保留原有文件夹，“未归类”可能一张也看不到。
-                scope:
-                  destination.folderId === null ? { kind: "all" } : { kind: "folderTree", id: destination.folderId },
-              });
-              changeSearch((prev) => ({ ...prev, conditions: [] }));
-            }}
-          />
-          {!inspectorOpen && (
-            <>
-              {toggleInspector && (
-                <Tip label={t("viewer:tools.showInspector")}>
-                  <button
-                    type="button"
-                    className="k-icon-btn"
-                    aria-label={t("viewer:tools.showInspector")}
-                    onClick={toggleInspector}
-                    data-kubai-trigger
-                  >
-                    <PanelRight size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
-                  </button>
-                </Tip>
-              )}
-              <WinCtrls />
-            </>
-          )}
-        </div>
-      </header>
+      </WindowTopbar>
       <TagGroupsDialog
         open={editingGroups}
         onOpenChange={setEditingGroups}

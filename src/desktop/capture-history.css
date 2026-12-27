@@ -67,9 +67,7 @@
 
 /* 钉图菜单“在 Kinshoko 中打开”找出的那张：闪一圈强调色，随后退回。 */
 .capture-tile[data-flash] {
-  box-shadow:
-    0 0 0 2px var(--surface),
-    0 0 0 4px var(--accent);
+  box-shadow: var(--selection-ring-sheet);
 }
 
 .capture-tile .k-media-card-open {

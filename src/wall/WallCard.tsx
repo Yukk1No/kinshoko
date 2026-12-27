@@ -1,7 +1,7 @@
 import { TrashOrigin } from "../library/TrashWall";
 // 图片墙上的一张卡片：缩略图、占位图与四角的标记。
 import { Fragment, useRef, useState } from "react";
-import type { DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode } from "react";
+import type { MutableRefObject, ReactNode } from "react";
 import { GalleryVerticalEnd, ImageOff, Library } from "kubai-icons-react/line";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { thumbnailUrl } from "../ipc";
@@ -40,13 +40,8 @@ const BROKEN_ICON = <ImageOff size={20} strokeWidth={1.75} trigger="none" aria-h
 
 /** 卡片的事件处理；沿用的卡片元素读 ref 里的最新版本。 */
 export type CardHandlers = {
-  click: (card: BrowserCard, e: MouseEvent) => void;
-  open: (card: BrowserCard) => void;
-  cardKey: (card: BrowserCard, e: KeyboardEvent<HTMLElement>) => void;
-  dragStart: (id: string, e: DragEvent) => void;
   inspect?: (card: WorkspaceCard) => void;
   openTray: (card: BrowserCard) => void;
-  check: (card: BrowserCard) => void;
 };
 
 /**
@@ -200,34 +195,28 @@ export function wallCardNode({
   landing: boolean;
   veiled: boolean;
   leaving: boolean;
-  selected: ReadonlySet<string>;
+  selected: boolean;
   dragMode: ReturnType<typeof imageDragMode>;
   cardHandlers: MutableRefObject<CardHandlers>;
   lastOpened: MutableRefObject<string | null>;
   trayPage?: number;
   uiScale?: number;
   veiledPages?: string;
-  itemProps?: WallCardItemProps;
-  toggleSelect?: () => void;
+  itemProps: WallCardItemProps;
+  toggleSelect: () => void;
 }): ReactNode {
   const sources = card.libraryId && card.imageId ? (card.sources ?? []) : [];
   const stack = card.set && trayPage === 0 ? card.set : null;
   const count = stack ? stack.pages.length : 0;
   const corner = stack ? cardInset(card, b.w, uiScale) : 0;
-  const coreItemProps: WallCardItemProps = itemProps ?? {
-    "data-wall-item": card.id,
-    onClick: (e) => cardHandlers.current.click(card, e),
-    onKeyDown: (e) => cardHandlers.current.cardKey(card, e),
-    onDragStart: (e) => cardHandlers.current.dragStart(card.id, e),
-  };
   return (
     <Fragment key={card.id}>
       <div
         className={`card${stack ? " is-stack" : ""}${trayPage ? " is-tray-page" : ""}${landing ? " is-arriving" : ""}`}
         data-id={card.id}
         data-keep-focus-on-undo=""
-        {...coreItemProps}
-        aria-selected={selected.has(card.id)}
+        {...itemProps}
+        aria-selected={selected}
         role="option"
         tabIndex={0}
         data-veiled={veiled}
@@ -282,9 +271,9 @@ export function wallCardNode({
             topEnd: (
               <CardCheck
                 id={card.id}
-                checked={selected.has(card.id)}
+                checked={selected}
                 label={trayPage > 0 ? i18n.t("wall:card.pageLabel", { page: trayPage }) : i18n.t("wall:card.select")}
-                onToggle={toggleSelect ?? (() => cardHandlers.current.check(card))}
+                onToggle={toggleSelect}
               />
             ),
             bottomStart: sources.length >= 2 && (

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { ImportReport } from "../bindings/ImportReport";
 import type { ImportTaskSnapshot } from "../bindings/ImportTaskSnapshot";
 import {
@@ -232,4 +232,37 @@ describe("选择", () => {
     const state = run(polled(0, snapshot("A")), started("B"));
     expect(shown(state).task?.taskId).toBe("B");
   });
+});
+
+it("进度事件和轮询只更新进行中的任务，完成项与列表保持引用，明细变化则更新", () => {
+  const a = snapshot("A", { report: report() });
+  const state = run(polled(0, a, snapshot("B")));
+  const previous = shown(state).completions;
+  const event = then(state, progressed("B", 1, 3));
+  expect(shown(event).completions).toBe(previous);
+  const poll = then(event, polled(0, structuredClone(a), snapshot("B", { progress: { done: 2, total: 3 } })));
+  expect(shown(poll).running?.progress.done).toBe(2);
+  expect(shown(poll).completions).toBe(previous);
+  const changed = structuredClone(a);
+  changed.report!.items[1].path = "other.png";
+  const next = then(poll, polled(0, changed, snapshot("B")));
+  expect(shown(next).completions[0].report.items[1].path).toBe("other.png");
+});
+
+it("进度事件、选择任务和携带原明细的轮询都不再读取完成项", () => {
+  const r = report();
+  const read = vi.fn(() => ({ kind: "imported" as const, imageId: "one" }));
+  Object.defineProperty(r.items[0], "outcome", { get: read, enumerable: true });
+  const a = snapshot("A", { report: r });
+  const state = run(polled(0, a, snapshot("B")));
+  const previous = shown(state).completions;
+  read.mockClear();
+  const next = then(
+    state,
+    progressed("B", 1, 3),
+    { kind: "selected", taskId: "A" },
+    polled(0, { ...a, report: { ...r } }, snapshot("B", { progress: { done: 2, total: 3 } })),
+  );
+  expect(shown(next).completions).toBe(previous);
+  expect(read).not.toHaveBeenCalled();
 });

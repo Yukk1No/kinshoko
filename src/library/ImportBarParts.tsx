@@ -45,20 +45,65 @@ function reason(outcome: ImportOutcome): string | null {
   }
 }
 
-function importCounts(report: ImportReport) {
-  return {
-    imported: report.items.filter((i) => i.outcome.kind === "imported").length,
-    merged: report.items.filter((i) => i.outcome.kind === "merged").length,
-    refreshed: report.items.filter((i) => i.outcome.kind === "refreshed").length,
-    newVersions: report.items.filter((i) => i.outcome.kind === "newVersion").length,
-    skippedDeleted: report.items.filter((i) => i.outcome.kind === "skippedDeleted").map((i) => i.path),
-    trashDuplicate: report.items.some((i) => i.outcome.kind === "trashDuplicate"),
-    rejected: report.items.filter((i) => reason(i.outcome) !== null),
-    failed: report.items.filter((i) => i.outcome.kind === "readFailed").map((i) => i.path),
+type Summary = {
+  imported: number;
+  merged: number;
+  refreshed: number;
+  newVersions: number;
+  skippedDeleted: string[];
+  trashDuplicate: boolean;
+  rejected: ImportReport["items"];
+  failed: string[];
+};
+
+const summaries = new WeakMap<ImportReport, Summary>();
+
+/** 只复用不可变快照的分类数据。失败原因在展开明细时才按当前界面语言翻译。 */
+export function summarizeImport(report: ImportReport): Summary {
+  const cached = summaries.get(report);
+  if (cached) return cached;
+  const counts: Summary = {
+    imported: 0,
+    merged: 0,
+    refreshed: 0,
+    newVersions: 0,
+    skippedDeleted: [],
+    trashDuplicate: false,
+    rejected: [],
+    failed: [],
   };
+  let immutable = Object.isFrozen(report) && Object.isFrozen(report.items);
+  for (const item of report.items) {
+    immutable &&= Object.isFrozen(item) && Object.isFrozen(item.outcome);
+    const { kind } = item.outcome;
+    switch (kind) {
+      case "imported":
+      case "merged":
+      case "refreshed":
+        counts[kind]++;
+        break;
+      case "newVersion":
+        counts.newVersions++;
+        break;
+      case "skippedDeleted":
+        counts.skippedDeleted.push(item.path);
+        break;
+      case "trashDuplicate":
+        counts.trashDuplicate = true;
+        break;
+      case "readFailed":
+      case "emptyFile":
+      case "unsupported":
+        counts.rejected.push(item);
+        if (kind === "readFailed") counts.failed.push(item.path);
+        break;
+    }
+  }
+  if (immutable) summaries.set(report, counts);
+  return counts;
 }
 
-function importResultTitle(report: ImportReport, counts: ReturnType<typeof importCounts>) {
+function importResultTitle(report: ImportReport, counts: Summary) {
   if (report.cancelled) return "cancelled";
   if (!report.privateSummary && counts.imported + counts.newVersions === 0) return "noneImported";
   return "done";
@@ -81,7 +126,7 @@ export function importNotice(
   toast: (view: () => void, show?: () => void, undo?: () => void) => Omit<ToastOptions, "onClose">;
 } {
   const t = i18n.getFixedT(null, "importing", "result");
-  const counts = importCounts(report);
+  const counts = summarizeImport(report);
   const stats: [string, number, boolean?][] = report.privateSummary
     ? []
     : [
@@ -223,7 +268,7 @@ export function ImportResultCard({
   onDismissReport: () => void;
 }) {
   const { t } = useTranslation("importing", { keyPrefix: "result" });
-  const counts = importCounts(report);
+  const counts = summarizeImport(report);
   const result = importResultTitle(report, counts);
   const Icon = result === "cancelled" ? CircleSlash : result === "noneImported" ? CircleAlert : CircleCheck;
   return (

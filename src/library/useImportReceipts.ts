@@ -14,6 +14,7 @@ import {
   emptyReceipts,
   projectReceipts,
   receiveReceipt,
+  receiptsBusy,
   type ImportReceipts,
   type ReceiptEvent,
 } from "./importReceipts";
@@ -30,6 +31,18 @@ function createReceiptStore() {
     dispatch(event: ReceiptEvent) {
       const next = receiveReceipt(state, event);
       if (next === state) return;
+      // 只在接收新的完成报告时固定分类所读的字段，不重复遍历进度未涉及的明细。
+      if (next.completions !== state.completions) {
+        for (const { report } of next.completions) {
+          if (Object.isFrozen(report)) continue;
+          for (const item of report.items) {
+            Object.freeze(item.outcome);
+            Object.freeze(item);
+          }
+          Object.freeze(report.items);
+          Object.freeze(report);
+        }
+      }
       state = next;
       for (const listener of [...listeners]) listener();
     },
@@ -80,7 +93,7 @@ function createReceiptPoller(store: ReturnType<typeof createReceiptStore>, repor
       previousNotices = null;
     }
     store.dispatch({ kind: "snapshotReceived", context, tasks });
-    schedule(projectReceipts(store.get()).busy ? POLL_MIN : Math.min(delay * 2, POLL_MAX));
+    schedule(receiptsBusy(store.get().listed) ? POLL_MIN : Math.min(delay * 2, POLL_MAX));
   }
 
   return {

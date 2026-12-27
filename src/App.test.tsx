@@ -129,6 +129,7 @@ describe("主窗口", () => {
     backend(null);
     render(<App />);
     await screen.findByRole("button", { name: "新建图库" });
+    expect(document.querySelector("header.k-page-topbar.topbar[data-tauri-drag-region] > .topbar-tools")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "截图" }));
     expect(await screen.findByRole("region", { name: "截图" })).toBeTruthy();
   });
