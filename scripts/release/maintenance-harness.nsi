@@ -6,6 +6,7 @@ SilentInstall silent
 OutFile "maintenance-harness.exe"
 
 !include LogicLib.nsh
+!include WordFunc.nsh
 
 !ifndef PASSIVE_MODE
   !define PASSIVE_MODE 0
@@ -19,8 +20,42 @@ OutFile "maintenance-harness.exe"
 Var PassiveMode
 Var ReinstallAction
 
+; 只替换注册表和外部进程，不改 CI 主机的 WebView2。
+!define MINIMUMWEBVIEW2VERSION "131.0.0.0"
+LangString webview2InstallSuccess 1033 "OK"
+LangString webview2InstallError 1033 "Failed"
+Var VersionOption
+
+Function ReadWebView2Version
+  ${GetOptions} $CMDLINE $VersionOption $4
+  StrCpy $VersionOption "/AFTER="
+FunctionEnd
+
+Function InstallWebView2
+  FileOpen $9 "$EXEDIR\webview-action.txt" w
+  FileWrite $9 "install"
+  FileClose $9
+  ${GetOptions} $CMDLINE "/EXIT=" $1
+FunctionEnd
+
+Function UpdateWebView2
+  FileOpen $9 "$EXEDIR\webview-action.txt" w
+  FileWrite $9 "update"
+  FileClose $9
+  ${GetOptions} $CMDLINE "/EXIT=" $1
+FunctionEnd
+
 Section
   SetShellVarContext current
+  ${GetOptions} $CMDLINE "/WEBVIEW2" $0
+  ${IfNot} ${Errors}
+    StrCpy $PassiveMode ${PASSIVE_MODE}
+    StrCpy $VersionOption "/BEFORE="
+    !insertmacro KINSHOKO_ENSURE_WEBVIEW2
+    SetErrorLevel 0
+    Quit
+  ${EndIf}
+
   ${GetParameters} $0
   ${If} $0 == "/CLEAN"
     !insertmacro KINSHOKO_CREDENTIALS "$EXEDIR\data"

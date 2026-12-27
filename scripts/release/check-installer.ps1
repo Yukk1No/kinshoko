@@ -90,6 +90,29 @@ function Test-DataCleanup {
     }
 }
 
+function Test-WebView2 {
+    param([string]$Work)
+    $action = Join-Path $Work 'webview-action.txt'
+    $cases = @(
+        @{ Before = ''; After = '131.0.0.0'; Exit = 0; Action = 'install'; Code = 0 },
+        @{ Before = '0.0.0.0'; After = ''; Exit = 1; Action = 'install'; Code = 2 },
+        @{ Before = '130.9.9.9'; After = '132.0.0.0'; Exit = 0; Action = 'update'; Code = 0 },
+        @{ Before = '130.0.0.0'; After = '130.0.0.0'; Exit = 0; Action = 'update'; Code = 2 },
+        @{ Before = '130.0.0.0'; After = '131.0.0.0'; Exit = 7; Action = 'update'; Code = 2 },
+        @{ Before = '131.0.0.0'; After = ''; Exit = 1; Action = ''; Code = 0 },
+        @{ Before = '132.0.0.0'; After = ''; Exit = 1; Action = ''; Code = 0 }
+    )
+    foreach ($case in $cases) {
+        Remove-Item $action -ErrorAction SilentlyContinue
+        $arguments = @('/WEBVIEW2', "/BEFORE=$($case.Before)", "/AFTER=$($case.After)", "/EXIT=$($case.Exit)")
+        $code = Invoke-NsisProcess -Path (Join-Path $Work 'maintenance-harness.exe') -Arguments $arguments
+        $actual = if (Test-Path $action) { Get-Content $action -Raw } else { '' }
+        if ($code -ne $case.Code -or $actual -ne $case.Action) {
+            throw "WebView2 检查失败：$arguments，动作=$actual，退出码=$code"
+        }
+    }
+}
+
 # 不打开维护页 GUI，但编译并执行与生产模板同一组宏：手动升级选择必须传 /UPDATE，
 # 同版本“卸载应用”必须是不带 /UPDATE 的真正卸载。假卸载器只记录命令行。
 function Test-MaintenanceUninstallArguments {
@@ -128,6 +151,7 @@ function Test-MaintenanceUninstallArguments {
                 throw "维护页卸载参数不符：$($case.Name) 期望 /UPDATE=$($case.ExpectUpdate)，实际命令行：$arguments"
             }
         }
+        Test-WebView2 -Work $work
         Test-DataCleanup -Work $work
     }
     finally {
@@ -244,6 +268,7 @@ try {
     Write-FakePixivCredentials -Root (Join-Path $dir 'data')
     $code = Invoke-NsisProcess -Path $uninstaller -Arguments @('/S', '/UPDATE', "_?=$dir")
     if ($code -ne 0) { throw "更新卸载退出码 $code" }
+    if (Test-Path (Join-Path $dir 'DirectML.dll')) { throw '更新卸载遗留 DirectML.dll' }
     Assert-PixivCredentialsPresent -Root (Join-Path $dir 'data')
 
     # 自动更新不再调用旧卸载器，而是覆盖安装；凭据也必须还在。
