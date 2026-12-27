@@ -267,10 +267,14 @@ fn render_linear(
 
 /// 解码一张图，按来源色彩声明（与派生图同一套规则）转到线性光 `working`，转正方向；不缩放。
 /// 钉图上传用（`desktop::pin_colour`）。先等整图解码预算。
-pub(crate) fn decode_upright(bytes: &[u8], working: &ColorProfile) -> Result<Rgba32FImage, String> {
+pub(crate) fn decode_upright(
+    bytes: &[u8],
+    working: &ColorProfile,
+    crop: Option<UprightCrop>,
+) -> Result<Rgba32FImage, String> {
     let inspection = inspect(bytes)?.ok_or("不支持的格式")?;
     let _permit = budget::reserve_decode(&inspection, None).expect("不可取消的等待总会占到");
-    let (w, h, linear) = decode_linear(bytes, &inspection, working)?;
+    let (w, h, linear) = decode_linear_crop(bytes, &inspection, working, crop)?;
     let mut upright =
         DynamicImage::ImageRgba32F(Rgba32FImage::from_raw(w, h, linear).ok_or("像素缓冲尺寸不符")?);
     upright.apply_orientation(inspection.orientation);

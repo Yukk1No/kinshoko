@@ -65,7 +65,7 @@ enum PreparedOutcome {
     },
     Screenshot {
         action: CaptureAction,
-        shot: Screenshot,
+        image: RgbaImage,
         history: PreparedCapture,
     },
 }
@@ -76,12 +76,12 @@ impl CaptureDraft {
         match &self.0 {
             PreparedOutcome::Reference {
                 pin: None, image, ..
-            } => Some(image),
-            PreparedOutcome::Screenshot {
+            }
+            | PreparedOutcome::Screenshot {
                 action: CaptureAction::Copy,
-                shot,
+                image,
                 ..
-            } => Some(&shot.image),
+            } => Some(image),
             _ => None,
         }
     }
@@ -110,13 +110,13 @@ impl CaptureDraft {
             }
             PreparedOutcome::Screenshot {
                 action,
-                shot,
+                image,
                 history: prepared,
             } => {
                 let entry = persist(prepared).map_err(CaptureError::History)?;
                 match action {
                     CaptureAction::Pin => CaptureOutcome::PinCapture(entry),
-                    CaptureAction::Copy => CaptureOutcome::CopyCapture(shot.image),
+                    CaptureAction::Copy => CaptureOutcome::CopyCapture(image),
                 }
             }
         })
@@ -314,8 +314,73 @@ impl CaptureSelection<'_> {
         let history = CaptureHistory::prepare(&shot).map_err(CaptureError::History)?;
         Ok(CaptureDraft(PreparedOutcome::Screenshot {
             action,
-            shot,
+            image: match action {
+                CaptureAction::Copy => shot.into_srgb().map_err(CaptureError::Pixels)?,
+                CaptureAction::Pin => shot.image,
+            },
             history,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reference_groups::{DetachedLenses, References};
+
+    #[test]
+    fn desktop_copy_and_history_agree_in_srgb_without_rewriting_the_capture() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut history = CaptureHistory::open(dir.path()).unwrap();
+        let screen = Screenshot {
+            image: RgbaImage::from_pixel(2, 1, image::Rgba([160, 80, 40, 123])),
+            icc: Some(crate::fidelity::profiles::display_p3_icc()),
+        };
+        let selection = CaptureSelection {
+            screen: &screen,
+            origin: (0, 0),
+            region: Region {
+                x: 0,
+                y: 0,
+                width: 2,
+                height: 1,
+            },
+            references: &[],
+        };
+        let references = References {
+            current: None,
+            registry: &[],
+            detached: &DetachedLenses::default(),
+            safe_mode: true,
+        };
+        let draft = selection
+            .prepare(
+                CaptureAction::Copy,
+                "copy",
+                &references,
+                &PinVeils::new(true),
+            )
+            .unwrap();
+        let expected = draft.clipboard_image().unwrap().clone();
+        let mut png = Vec::new();
+        screen.write_png(&mut png, false).unwrap();
+        let srgb = crate::fidelity::render::clipboard_rgba(&png).unwrap();
+        assert_ne!(expected, screen.image);
+        assert!(
+            expected
+                .as_raw()
+                .iter()
+                .zip(srgb.as_raw())
+                .all(|(a, b)| a.abs_diff(*b) <= 1)
+        );
+        assert_eq!(expected.get_pixel(0, 0)[3], 123);
+        let CaptureOutcome::CopyCapture(copied) = draft.commit(&mut history).unwrap() else {
+            panic!()
+        };
+        assert_eq!(copied, expected);
+        let path = history.file(&history.entries()[0].id).unwrap();
+        let archived = Screenshot::read_png(&path).unwrap();
+        assert_eq!(archived, screen);
+        assert_eq!(archived.into_srgb().unwrap(), expected);
     }
 }

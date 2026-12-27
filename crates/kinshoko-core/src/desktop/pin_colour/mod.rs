@@ -17,9 +17,10 @@
 use image::{ImageReader, Rgba32FImage};
 use moxcms::{ColorProfile, DataColorSpace, Layout, RenderingIntent, TransformOptions};
 
+use crate::desktop::Region;
 use crate::fidelity::inspect::inspect;
 use crate::fidelity::profiles::{self, srgb_eotf};
-use crate::fidelity::render::decode_upright;
+use crate::fidelity::render::{UprightCrop, decode_upright};
 
 /// 查找表每一维的结点数。
 pub const LUT_SIZE: usize = 65;
@@ -40,9 +41,19 @@ pub struct PinPixels {
 /// 资料库钉图：派生图（或 1:1 显示的原图）按它的色彩声明转到线性工作空间，转正方向。
 /// 规则与派生图管线相同（ICC、cICP、gAMA、CMYK、HDR 色调映射、动图首帧）。
 pub fn derivative(bytes: &[u8]) -> Result<PinPixels, String> {
+    derivative_crop(bytes, None)
+}
+
+pub fn derivative_crop(bytes: &[u8], crop: Option<Region>) -> Result<PinPixels, String> {
+    let crop = crop.map(|c| UprightCrop {
+        x: c.x,
+        y: c.y,
+        width: c.width,
+        height: c.height,
+    });
     // moxcms 的 f32 转换会把结果裁到 0～1：先转到包得住常见广色域的线性 BT.2020，
     // 再用矩阵转到线性 sRGB 原色，不裁。
-    let image = decode_upright(bytes, &linear_bt2020())?;
+    let image = decode_upright(bytes, &linear_bt2020(), crop)?;
     let m = inverse(to_bt2020(&ColorProfile::new_srgb())?);
     let (width, height) = image.dimensions();
     let rgba = image
@@ -68,6 +79,10 @@ pub fn derivative(bytes: &[u8]) -> Result<PinPixels, String> {
 /// 截图钉图：截图文件（PNG，内嵌截图时显示器的配置文件）的像素原样按 sRGB 曲线展开，
 /// 配置文件记在 [`PinPixels::source`]。没有配置文件时按 sRGB。
 pub fn screenshot(bytes: &[u8]) -> Result<PinPixels, String> {
+    screenshot_crop(bytes, None)
+}
+
+pub fn screenshot_crop(bytes: &[u8], crop: Option<Region>) -> Result<PinPixels, String> {
     let source = inspect(bytes)?.ok_or("不支持的格式")?.icc;
     let image = ImageReader::new(std::io::Cursor::new(bytes))
         .with_guessed_format()
@@ -75,6 +90,18 @@ pub fn screenshot(bytes: &[u8]) -> Result<PinPixels, String> {
         .decode()
         .map_err(|e| e.to_string())?
         .into_rgba8();
+    let image = if let Some(c) = crop {
+        if c.width == 0
+            || c.height == 0
+            || c.x.checked_add(c.width).is_none_or(|x| x > image.width())
+            || c.y.checked_add(c.height).is_none_or(|y| y > image.height())
+        {
+            return Err("capture crop outside image".into());
+        }
+        image::imageops::crop_imm(&image, c.x, c.y, c.width, c.height).to_image()
+    } else {
+        image
+    };
     let curve: Vec<f32> = (0..=255u8)
         .map(|v| srgb_eotf(f32::from(v) / 255.0))
         .collect();
@@ -140,7 +167,29 @@ pub fn lut(source: Option<&[u8]>, display: Option<&[u8]>) -> Result<PinLut, Stri
     if nearly_srgb(&display)? && source.as_ref().map_or(Ok(true), nearly_srgb)? {
         return Ok(PinLut::Identity);
     }
-    table(source, display)
+    let table = table(source, display)?;
+    if let PinLut::Table { clut, curve, .. } = &table
+        && !clut.iter().chain(curve).all(|v| v.is_finite())
+    {
+        return Err("non-finite ICC table".into());
+    }
+    Ok(table)
+}
+
+/// Keep a bad display profile local to this cache key. The UI also uses this path.
+/// A valid screenshot source still needs conversion when the display falls back to sRGB.
+pub fn display_lut(source: Option<&[u8]>, display: Option<&[u8]>) -> (PinLut, Option<String>) {
+    match lut(source, display) {
+        Ok(table) => (table, None),
+        Err(reason) => {
+            let fallback = if display.is_some() {
+                lut(source, None).or_else(|_| lut(None, display))
+            } else {
+                Ok(PinLut::Identity)
+            };
+            (fallback.unwrap_or(PinLut::Identity), Some(reason))
+        }
+    }
 }
 
 /// 原色允许的偏差（D50 下的 XYZ）。Windows 自带的 sRGB 配置文件差 2.2e-4。
@@ -256,7 +305,7 @@ pub fn display_reference(bytes: &[u8], display: Option<&[u8]>) -> Result<image::
         None => ColorProfile::new_srgb(),
     };
     let working = linear_bt2020();
-    let image: Rgba32FImage = decode_upright(bytes, &working)?;
+    let image: Rgba32FImage = decode_upright(bytes, &working, None)?;
     let (w, h) = image.dimensions();
     let mut out = vec![0f32; image.as_raw().len()];
     working

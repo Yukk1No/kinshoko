@@ -232,6 +232,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn both_formats_carry_srgb_pixels_from_a_calibrated_display() {
+        let shot = kinshoko_core::desktop::Screenshot {
+            image: RgbaImage::from_pixel(2, 1, image::Rgba([160, 80, 40, 123])),
+            icc: Some(kinshoko_core::fidelity::pin_gate::calibrated_display_icc()),
+        };
+        let original = shot.image.clone();
+        let image = shot.into_srgb().unwrap();
+        assert_ne!(image, original);
+        let prepared = PreparedImage::prepare(&image).unwrap();
+        assert_eq!(
+            image::load_from_memory(&prepared.png).unwrap().into_rgba8(),
+            image
+        );
+        let [r, g, b, a] = image.get_pixel(0, 0).0;
+        assert_eq!(&prepared.dibv5[124..], &[b, g, r, a, b, g, r, a]);
+        assert_eq!(a, 123);
+    }
+
+    #[test]
     fn prepared_formats_keep_transparent_rgb_alpha_and_bottom_up_orientation() {
         let image = RgbaImage::from_fn(3, 2, |x, y| {
             image::Rgba([

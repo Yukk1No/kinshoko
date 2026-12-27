@@ -112,10 +112,37 @@ pub enum SourceSize {
     Width(u32),
 }
 
+// pin-render does not expose the adapter limit. Use WebGPU's default 2D
+// extent for planning; a full-resolution local crop needs no whole texture.
+const TEXTURE_SIDE: u32 = 8192;
+
+impl SourceSize {
+    /// Only full files use original pixel coordinates. A fit derivative still
+    /// needs the fractional source rectangle at draw time.
+    pub fn upload_crop(self, pin: &SavedPin) -> Option<Region> {
+        if self != Self::Full {
+            return None;
+        }
+        match pin.content {
+            PinContent::Reference {
+                source_width,
+                source_height,
+                ..
+            } if source_width.max(source_height) <= TEXTURE_SIDE => None,
+            _ => pin.crop,
+        }
+    }
+}
+
 /// 钉图要画的源图：缩小时以派生图为源，遮蔽时最多 [`VEILED_SOURCE_PX`] 宽；截图钉图总是截图本身。
 /// 与前端 `pinSourceSize` 相同。
 pub fn source_size(pin: &SavedPin, veiled: bool) -> SourceSize {
-    let PinContent::Reference { source_width, .. } = pin.content else {
+    let PinContent::Reference {
+        source_width,
+        source_height,
+        ..
+    } = pin.content
+    else {
         return SourceSize::Full;
     };
     let scale = pin.placement.scale;
@@ -127,6 +154,14 @@ pub fn source_size(pin: &SavedPin, veiled: bool) -> SourceSize {
     if veiled {
         px = px.min(VEILED_SOURCE_PX);
     }
+    // fit-N is width based. Bound the implied height as well, rounding down.
+    let limit = (u64::from(source_width) * u64::from(TEXTURE_SIDE)
+        / u64::from(source_width.max(source_height).max(1))) as u32;
+    // Preserve 1:1 whole images on adapters supporting more than the baseline.
+    if !veiled && (scale >= 1.0 || (px > limit && pin.crop.is_some())) {
+        return SourceSize::Full;
+    }
+    px = px.min(limit.max(1));
     if px >= source_width {
         SourceSize::Full
     } else {
@@ -488,6 +523,34 @@ mod tests {
         );
         let capture = pin(800, 600, at(0, 0, 0.5));
         assert_eq!(source_size(&capture, false), SourceSize::Full);
+    }
+
+    #[test]
+    fn long_reference_uses_both_axes_and_keeps_a_local_crop_at_full_resolution() {
+        let mut pin = reference(
+            1.0,
+            Some(Region {
+                x: 120,
+                y: 19920,
+                width: 80,
+                height: 80,
+            }),
+        );
+        pin.content = PinContent::Reference {
+            library_id: "L".into(),
+            image_id: "I".into(),
+            source_width: 200,
+            source_height: 20000,
+        };
+        assert_eq!(source_size(&pin, false), SourceSize::Full);
+        assert_eq!(SourceSize::Full.upload_crop(&pin), pin.crop);
+        pin.placement.scale = 0.25;
+        assert_eq!(source_size(&pin, false), SourceSize::Width(50));
+        assert_eq!(SourceSize::Width(50).upload_crop(&pin), None);
+        pin.crop = None;
+        assert_eq!(source_size(&pin, false), SourceSize::Full);
+        pin.placement.scale = 0.95;
+        assert_eq!(source_size(&pin, false), SourceSize::Width(81));
     }
 
     #[test]

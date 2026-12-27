@@ -305,3 +305,46 @@ fn the_lut_matches_moxcms_within_one_delta_e_on_every_gate_patch() {
         assert!(de < 1.0, "{name}：最差 ΔE2000 {de:.3}（{at}）");
     }
 }
+
+#[test]
+fn bad_display_is_local_to_its_lut_and_does_not_break_the_ui() {
+    let p3 = profiles::display_p3_icc();
+    let mut gray = ColorProfile::new_gray_with_gamma(2.2);
+    gray.cicp = None;
+    let gray = profiles::encode(&gray).unwrap();
+    for bad in [b"broken".as_slice(), gray.as_slice()] {
+        let (ui, warning) = display_lut(None, Some(bad));
+        assert_eq!(ui, PinLut::Identity);
+        assert!(warning.is_some());
+        assert_eq!(display_lut(Some(bad), Some(bad)).0, PinLut::Identity);
+        assert_eq!(
+            display_lut(Some(&p3), Some(bad)).0,
+            lut(Some(&p3), None).unwrap()
+        );
+    }
+    assert_eq!(display_lut(Some(&p3), Some(&p3)), (PinLut::Identity, None));
+    let (restored, warning) = display_lut(None, Some(&p3));
+    assert!(warning.is_none());
+    assert!(matches!(restored, PinLut::Table { .. }));
+}
+
+#[test]
+fn long_png_upload_keeps_only_the_bottom_right_pixels() {
+    let image = RgbaImage::from_fn(200, 20000, |x, y| image::Rgba([x as u8, y as u8, 80, 255]));
+    let crop = crate::desktop::Region {
+        x: 120,
+        y: 19920,
+        width: 80,
+        height: 80,
+    };
+    let expected = image::imageops::crop_imm(&image, 120, 19920, 80, 80).to_image();
+    let bytes = png(&image, None);
+    assert_eq!(
+        derivative_crop(&bytes, Some(crop)).unwrap(),
+        derivative(&png(&expected, None)).unwrap()
+    );
+    assert_eq!(
+        screenshot_crop(&bytes, Some(crop)).unwrap(),
+        screenshot(&png(&expected, None)).unwrap()
+    );
+}
