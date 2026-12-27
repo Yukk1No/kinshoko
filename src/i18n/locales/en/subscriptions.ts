@@ -381,6 +381,8 @@ const subscriptions: Translation<typeof zh> = {
     bookmarkedState: "Bookmarked on pixiv",
     collectedSome: "{{count}} of {{total}} pages in library",
     notCollected: "Not added",
+    retryFailed: "Retry failed items",
+    batchProgress: "Processed {{processed}}/{{total}}, {{failed}} failed",
     batchFavorited_one: "Bookmarked {{count}} work",
     batchFavorited_other: "Bookmarked {{count}} works",
     batchCollected_one: "Added {{count}} work to the library",
