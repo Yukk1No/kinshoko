@@ -211,7 +211,7 @@ export function ViewerShell({
         tabIndex={-1}
         data-darkroom={background === "dark" || undefined}
         data-monochrome={grayscale || undefined}
-        data-focus={(focus && !leaving) || undefined}
+        data-focus={(focus && flight !== "land") || undefined}
         data-idle={(!focus && !cropping && idle) || undefined}
         onPointerEnter={(e) => {
           overCanvas.current = !!(e.target as Element).closest(".viewer-stage");

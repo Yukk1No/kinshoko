@@ -304,6 +304,22 @@ describe("返回", () => {
     expect(flier()!.querySelector("img")!.style.transform).toBe("rotate(90deg) scaleY(-1)");
   });
 
+  it("只看画没有落点时，原画幅保持全窗直到淡完", async () => {
+    document.documentElement.style.setProperty("--t", "200ms");
+    render(<Harness initial={makeCard("gone")} />);
+    await loadOriginal();
+    fireEvent.keyDown(viewer()!, { key: "f" });
+    const before = original().style.transform;
+    press("close");
+    expect(viewer()!.dataset.flight).toBe("fade-out");
+    expect(viewer()!.dataset.focus).toBe("true");
+    expect(original().style.transform).toBe(before);
+    expect(original().style.visibility).toBe("visible");
+    expect(viewer()!.querySelector(".viewer-bar")!.hasAttribute("inert")).toBe(true);
+    expect(flier()).toBeNull();
+    await waitFor(() => expect(viewer()).toBeNull());
+  });
+
   it("只看画直接返回时先恢复墙的尺寸，不再露出查看器顶行", () => {
     render(<Harness initial={cards.a} />);
     fireEvent.keyDown(viewer()!, { key: "f" });
