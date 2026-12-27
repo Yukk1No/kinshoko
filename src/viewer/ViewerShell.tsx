@@ -58,9 +58,14 @@ export function ViewerShell({
   onKey?: (action: KeymapAction | undefined, e: KeyboardEvent<HTMLElement>, back: () => void) => boolean;
   onBackKey?: () => boolean;
   className?: string;
-  dock: { label: string; items: DockItem[]; value: string | null; onSelect: (id: string, member?: string) => void };
+  dock: {
+    label: string;
+    items: DockItem[] | ((detailsVisible: boolean) => DockItem[]);
+    value: string | null;
+    onSelect: (id: string, member?: string) => void;
+  };
   /** 右键菜单（`MenuPopup`）。 */
-  menu: ReactNode;
+  menu: ReactNode | ((details: { inspectorOpen: boolean; onToggleInspector: () => void }) => ReactNode);
   inspectorOpen?: boolean;
   cropping?: boolean;
   /** 舞台上的位图与叠在上面的东西（框选框……）。 */
@@ -104,6 +109,13 @@ export function ViewerShell({
     setFocus((on) => !on);
     wake();
   };
+  // F hides even a pinned inspector. Revealing it again must not toggle the saved preference off.
+  const detailsVisible = !!inspectorOpen && !focus;
+  const toggleDetails = () => {
+    if (!onToggleInspector) return;
+    if (focus) toggleFocus();
+    if (!focus || !inspectorOpen) onToggleInspector();
+  };
   const hidden = cropping || (focus && (!reveal || leaving));
   useLayoutEffect(() => {
     if (hidden && root.current?.querySelector(".viewer-bar :focus")) root.current.focus({ preventScroll: true });
@@ -122,6 +134,8 @@ export function ViewerShell({
         settled,
         manual,
         grayscale,
+        background,
+        orientation: geometry.flipped ? "scaleX(-1)" : undefined,
       });
   }, [
     leaving,
@@ -137,6 +151,8 @@ export function ViewerShell({
     settled,
     manual,
     grayscale,
+    background,
+    geometry.flipped,
     onPlaced,
   ]);
   const back = () => {
@@ -153,6 +169,8 @@ export function ViewerShell({
             src: visible?.getAttribute("src") ?? src,
             settled,
             grayscale,
+            background,
+            focus,
             orientation: bitmap?.style.transform.replace(/^translate\([^)]+\)\s*/, ""),
           }
         : null,
@@ -188,7 +206,7 @@ export function ViewerShell({
       "viewer.flip": toggleFlip,
       "viewer.zoomIn": () => zoomAt(1.25),
       "viewer.zoomOut": () => zoomAt(0.8),
-      "viewer.details": () => onToggleInspector?.(),
+      "viewer.details": toggleDetails,
     };
     const run = action ? shortcut[action] : undefined;
     if (run) {
@@ -266,7 +284,9 @@ export function ViewerShell({
               width={available}
               extra={extra}
               {...dock}
+              items={typeof dock.items === "function" ? dock.items(detailsVisible) : dock.items}
               onSelect={(id, member) => {
+                if (id === "inspector") return toggleDetails();
                 if (member || id === "crop") root.current?.focus({ preventScroll: true });
                 dock.onSelect(id, member);
               }}
@@ -285,7 +305,9 @@ export function ViewerShell({
           >
             {children}
           </ContextMenu.Trigger>
-          {menu}
+          {typeof menu === "function"
+            ? menu({ inspectorOpen: detailsVisible, onToggleInspector: toggleDetails })
+            : menu}
         </ContextMenu.Root>
       </section>
     </DarkroomMenu>

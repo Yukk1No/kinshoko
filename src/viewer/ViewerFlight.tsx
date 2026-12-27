@@ -3,6 +3,7 @@ import { createRef, useCallback, useEffect, useLayoutEffect, useRef, useState, t
 import { motion } from "motion/react";
 import { arcSpring, tokenMs } from "../ui/motion";
 import { useReducedMotion } from "../ui/reducedMotion";
+import type { ViewerBackground } from "../bindings/ViewerBackground";
 import type { FlightRect, LocateTile } from "./tileAnchor";
 
 export type { FlightRect } from "./tileAnchor";
@@ -16,6 +17,8 @@ export type ViewerPlaced = {
   settled: boolean;
   /** 画师已经缩放或平移过：图的位置由画师说了算，飞行元素不再追着它飞。 */
   manual?: boolean;
+  focus?: boolean;
+  background?: ViewerBackground;
   orientation?: string;
   /** 这次查看开着黑白预览：飞行元素代替原图时也要黑白。 */
   grayscale?: boolean;
@@ -35,6 +38,8 @@ type Fly<T> = {
   src: string;
   veiled: boolean;
   grayscale: boolean;
+  background?: ViewerBackground;
+  windowed?: boolean;
   orientation?: string;
   /** 没有查看区位置时，缩略图留在格子里，按卡片的方式等比显示。 */
   from: FlightRect | null;
@@ -48,7 +53,14 @@ type Fly<T> = {
   lost?: boolean;
 };
 type Stage<T> =
-  | { kind: "measure"; direction: "open" | "close"; card: T; resume: Fly<T> | null; retried?: boolean }
+  | {
+      kind: "measure";
+      direction: "open" | "close";
+      card: T;
+      resume: Fly<T> | null;
+      retried?: boolean;
+      windowed?: boolean;
+    }
   | Fly<T>
   | { kind: "fade-in"; card: T }
   | { kind: "fade-out"; card: T }
@@ -106,7 +118,7 @@ export function useViewerFlight<T extends Openable>({
   /** 这次打开的查看器没能显示：原图不会读完，飞过来的那张没有东西可换，不再飞。 */
   const [stopped, setStopped] = useState(false);
   /** 这次关闭是画师按的返回。别的关闭（修订前进、安全模式、图已不在）是撤销这张图，不能再把它留在屏幕上。 */
-  const [backing, setBacking] = useState(false);
+  const [backing, setBacking] = useState<"window" | "wall" | null>(null);
   const id = viewing?.id ?? null;
   const sealed = (card: T | null) => !!card && isSealed(card);
   if (id !== prevId) {
@@ -116,10 +128,14 @@ export function useViewerFlight<T extends Openable>({
       setStopped(false);
     }
     if (id === null) {
-      setBacking(false);
+      setBacking(null);
       const card = lastCard.current!;
-      const resume = stage?.kind === "fly" && stage.direction === "open" ? stage : null;
-      setStage(animated && backing && !sealed(card) ? { kind: "measure", direction: "close", card, resume } : null);
+      const resume = backing !== "window" && stage?.kind === "fly" && stage.direction === "open" ? stage : null;
+      setStage(
+        animated && backing && !sealed(card)
+          ? { kind: "measure", direction: "close", card, resume, windowed: backing === "window" }
+          : null,
+      );
     } else if (prevId === null) {
       setSession((value) => value + 1);
       setStage(animated ? { kind: "measure", direction: "open", card: viewing!, resume: null } : null);
@@ -162,6 +178,8 @@ export function useViewerFlight<T extends Openable>({
         src: target.thumbUrl,
         veiled: target.veiled,
         grayscale: !!placed.current?.grayscale,
+        background: placed.current?.background,
+        orientation: placed.current?.orientation,
         from: target.rect,
         to: placed.current?.rect ?? null,
         inPlace: false,
@@ -184,6 +202,8 @@ export function useViewerFlight<T extends Openable>({
     if (stage.resume && !target.veiled && !placed.current?.orientation) {
       setStage({
         ...stage.resume,
+        background: placed.current?.background,
+        orientation: undefined,
         direction: "close",
         cardEl: target.el,
         to: target.rect,
@@ -204,6 +224,8 @@ export function useViewerFlight<T extends Openable>({
       src: (!veiled && placed.current?.src) || target.thumbUrl,
       veiled,
       grayscale: !!placed.current?.grayscale,
+      windowed: stage.windowed,
+      background: placed.current?.background,
       orientation: veiled ? undefined : placed.current?.orientation,
       from: placed.current?.rect ?? null,
       to: target.rect,
@@ -307,7 +329,7 @@ export function useViewerFlight<T extends Openable>({
         if (current?.kind !== "fly" || current.direction !== "open") return current;
         // 打开途中画师缩放或平移：当场结束飞行，换上查看器里的图。追着新落点飞会盖出查看区，还拖着弹簧的尾巴。
         if (next.manual) return null;
-        const { to, settled } = current;
+        const { to, settled, orientation, background } = current;
         const grayscale = !!next.grayscale;
         const same =
           to &&
@@ -315,9 +337,20 @@ export function useViewerFlight<T extends Openable>({
           to.y === next.rect.y &&
           to.width === next.rect.width &&
           to.height === next.rect.height;
-        return same && settled === next.settled && current.grayscale === grayscale
+        return same &&
+          settled === next.settled &&
+          current.grayscale === grayscale &&
+          orientation === next.orientation &&
+          background === next.background
           ? current
-          : { ...current, to: next.rect, settled: next.settled, grayscale };
+          : {
+              ...current,
+              to: next.rect,
+              settled: next.settled,
+              grayscale,
+              orientation: next.orientation,
+              background: next.background,
+            };
       });
     },
     [placed],
@@ -325,10 +358,12 @@ export function useViewerFlight<T extends Openable>({
   /** 画师按返回：在宿主关上查看器之前调用，查看器才飞回卡片。 */
   const back = useCallback(
     (bitmap: ViewerPlaced | null) => {
-      placed.current = bitmap;
-      setBacking(true);
+      // A portal remounts the flier. If we turn around mid-flight, start at its actual onscreen rect.
+      const moving = bitmap?.focus && frame.current?.querySelector(".viewer-flier")?.getBoundingClientRect();
+      placed.current = moving && bitmap ? { ...bitmap, rect: moving } : bitmap;
+      setBacking(bitmap?.focus ? "window" : "wall");
     },
-    [placed],
+    [placed, frame],
   );
   const stop = useCallback(() => setStopped(true), []);
   const landed = useCallback(() => {
@@ -369,6 +404,7 @@ export function useViewerFlight<T extends Openable>({
     hideImage: sealed(card) || (!!stage && (stage.kind === "measure" || (stage.kind === "fly" && !fading))),
     /** 墙、侧栏与详情面板退到背景，只在图片飞行时。 */
     dim: flyingIn && !closing,
+    windowed: (stage?.kind === "measure" || stage?.kind === "fly") && stage.windowed,
     flier: flying?.to ? (
       <ViewerFlier
         key={`flier:${session}`}
@@ -410,7 +446,8 @@ function ViewerFlier<T>({
       className="viewer-flier"
       data-veiled={veiled}
       data-returning={!opening || undefined}
-      data-oriented={!!orientation || undefined}
+      data-background={flight.background}
+      data-oriented={(!opening && !!orientation) || undefined}
       data-grayscale={flight.grayscale || undefined}
       data-fading={fading || undefined}
       style={{
@@ -430,7 +467,7 @@ function ViewerFlier<T>({
       {src && (
         <img src={src} alt="" draggable={false} style={from ? { transform: orientation } : { objectFit: "contain" }} />
       )}
-      {src && orientation && <img src={src} alt="" draggable={false} />}
+      {src && !opening && orientation && <img src={src} alt="" draggable={false} />}
     </motion.div>
   );
 }

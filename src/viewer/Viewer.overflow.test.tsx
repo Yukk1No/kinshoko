@@ -41,6 +41,35 @@ describe("Viewer Dock overflow", () => {
       return this.classList.contains("viewer-stage") ? width : 1000;
     });
 
+  it("加减按钮收起后顶行仍显示倍率，大图不足百分之一时不舍入到零", () => {
+    narrowStage(520);
+    render(<Viewer libraryId="L1" card={{ ...card, width: 200000 }} onClose={() => {}} />);
+    expect(screen.queryByLabelText("放大")).toBeNull();
+    expect(screen.getByLabelText("缩放比例").textContent).toBe("<1%");
+    fireEvent.keyDown(screen.getByRole("region", { name: "原图查看器" }), { key: "1" });
+    expect(screen.getByLabelText("缩放比例").textContent).toBe("100%");
+  });
+
+  it("缩窄时加减按钮先让位，仍能读倍率并继续按键", () => {
+    let width = 1000;
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
+    render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
+    screen.getByLabelText("放大").focus();
+    width = 520;
+    fireEvent.resize(window);
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "原图查看器" }));
+    fireEvent.keyDown(document.activeElement!, { key: "=" });
+    expect(screen.getByLabelText("缩放比例").textContent).toBe("81%");
+  });
+
+  it("最窄时从更多工具读取当前缩放比例", async () => {
+    narrowStage(96);
+    render(<Viewer libraryId="L1" inspectorOpen card={card} position={{ index: 1, total: 3 }} onClose={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
+    const menu = await screen.findByRole("menu", { name: "更多工具" });
+    expect(within(menu).getByLabelText("缩放比例").textContent).toBe("12%");
+  });
+
   it("opens the overflow from the keyboard, runs an action, and returns focus on Escape", async () => {
     narrowStage(400);
     const close = vi.fn();

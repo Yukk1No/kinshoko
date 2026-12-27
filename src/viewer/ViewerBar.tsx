@@ -1,4 +1,4 @@
-import { MenuItem } from "../ui/Menu";
+import { MenuItem, MenuLabel } from "../ui/Menu";
 import { WinCtrls } from "../ui/WinCtrls";
 import {
   Maximize,
@@ -90,8 +90,12 @@ export function ViewerBar({
   const navigation = position && (room >= 278 || (!windowControls && !observing && room >= 96));
   const showFocus = room >= 200;
   const showBack = room >= 164;
-  const showIndex = position && room >= 414;
-  const zoom = room >= 560;
+  // Leave 100px for both active transformations and More beside the percentage.
+  const showIndex = position && room >= 448;
+  const zoomButtons = room >= 560;
+  const zoom = room >= 340;
+  const percentage = scale < 0.01 ? "<1%" : `${Math.round(scale * 100)}%`;
+  const readout = <output aria-label={t("zoomLevel")}>{percentage}</output>;
   const showLabel = room >= 740;
   const available =
     room -
@@ -100,7 +104,7 @@ export function ViewerBar({
     (showBack ? 36 : 0) -
     (navigation ? 70 : 0) -
     (showIndex ? 116 : 0) -
-    (zoom ? 124 : 0) -
+    (zoomButtons ? 124 : zoom ? 56 : 0) -
     (showLabel ? 52 : 0);
 
   const counter = position ? `${formatNumber(position.index + 1)} / ${formatNumber(position.total)}` : null;
@@ -184,35 +188,46 @@ export function ViewerBar({
         </div>
       )}
       {zoom && (
-        <div ref={slotRef} className="viewer-zoom" data-viewer-zoom>
-          <Tip label={t("zoomOut")} keys="-">
-            <button
-              type="button"
-              className="k-icon-btn"
-              aria-label={t("zoomOut")}
-              onClick={() => zoomAt(0.8)}
-              data-kubai-trigger
-            >
-              <Minus size={15} trigger="parent" strokeWidth={1.75} />
-            </button>
-          </Tip>
-          <output aria-label={t("zoomLevel")}>{Math.round(scale * 100)}%</output>
-          <Tip label={t("zoomIn")} keys="+">
-            <button
-              type="button"
-              className="k-icon-btn"
-              aria-label={t("zoomIn")}
-              onClick={() => zoomAt(1.25)}
-              data-kubai-trigger
-            >
-              <Plus size={15} trigger="parent" strokeWidth={1.75} />
-            </button>
-          </Tip>
+        <div className="viewer-zoom" data-viewer-zoom>
+          {zoomButtons && (
+            <Tip label={t("zoomOut")} keys="-">
+              <button
+                type="button"
+                className="k-icon-btn"
+                ref={slotRef}
+                aria-label={t("zoomOut")}
+                onClick={() => zoomAt(0.8)}
+                data-kubai-trigger
+              >
+                <Minus size={15} trigger="parent" strokeWidth={1.75} />
+              </button>
+            </Tip>
+          )}
+          {readout}
+          {zoomButtons && (
+            <Tip label={t("zoomIn")} keys="+">
+              <button
+                type="button"
+                className="k-icon-btn"
+                ref={slotRef}
+                aria-label={t("zoomIn")}
+                onClick={() => zoomAt(1.25)}
+                data-kubai-trigger
+              >
+                <Plus size={15} trigger="parent" strokeWidth={1.75} />
+              </button>
+            </Tip>
+          )}
         </div>
       )}
       {tools(
         available,
         <>
+          {!zoom && (
+            <MenuLabel>
+              {t("zoomLevel")} {readout}
+            </MenuLabel>
+          )}
           {!showBack && <MenuItem onClick={onBack}>{t("backLabel")}</MenuItem>}
           {position && !navigation && (
             <>

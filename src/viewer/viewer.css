@@ -83,6 +83,11 @@
   pointer-events: none;
 }
 
+.viewer-flight[data-window] {
+  position: fixed;
+  z-index: var(--z-fx);
+}
+
 /* 正在飞的那一格：飞行元素代替它。用透明度而不是 visibility，墙要把焦点接回它。 */
 
 [data-wall-item][data-flying] {
@@ -92,7 +97,49 @@
 .viewer-flier {
   position: absolute;
   overflow: hidden;
+  isolation: isolate;
+  background: var(--ground-mid);
+}
+.viewer-flier[data-background="dark"] {
+  background: var(--ground-dark);
+}
+.viewer-flier[data-background="light"] {
+  background: var(--ground-light);
+}
+/* Leave the stage's checker at its actual pitch and origin, outside the scaled bitmap. */
+.viewer-flier[data-background="checker"] {
+  background: transparent;
+}
+
+/* Only the card backing fades. The safety veil owns ::after, above both images. */
+.viewer-flier::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   background: var(--card);
+  animation: viewer-card-out var(--t-slow) var(--ease) both;
+}
+.viewer-flier[data-returning]::before {
+  animation: viewer-card-in var(--t-slow) var(--ease) both;
+}
+@keyframes viewer-card-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes viewer-card-in {
+  0%,
+  60% {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .viewer-flier img {
@@ -105,7 +152,6 @@
    wall orientation at thumbnail size instead of animating a mirror through zero width. */
 .viewer-flier[data-oriented] {
   overflow: visible;
-  background: transparent;
 }
 .viewer-flier[data-oriented] img {
   border-radius: inherit;
@@ -513,5 +559,17 @@
   .viewer-navigation,
   .viewer-tools .k-dock {
     gap: 0;
+  }
+}
+
+/* Three 40px buttons, gaps, padding and both 8px margins need 156px. */
+@container viewer (max-width: 155px) {
+  .viewer-crop-tools .k-dock {
+    padding: 4px;
+    gap: 0;
+  }
+  .viewer-crop-tools .k-dock-item {
+    width: min(var(--h), calc((100cqw - 24px) / 3));
+    height: var(--h);
   }
 }
