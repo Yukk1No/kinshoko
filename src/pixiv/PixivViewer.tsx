@@ -1,5 +1,10 @@
-import { useLayoutEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { formatDateTime } from "../i18n/format";
+import { commandErrorOf, errorText } from "../ipc/commandError";
+import { useSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
+import type { ViewerBoundary } from "../viewer/ViewerBar";
+import type { WallStatus } from "./WallView";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { DockItem } from "../ui/Dock";
@@ -26,6 +31,7 @@ export function PixivViewer({
   work,
   page,
   position,
+  status,
   onStep,
   onBack,
   collected,
@@ -40,6 +46,7 @@ export function PixivViewer({
   /** 看的是第几页（从 0 起）。 */
   page: number;
   position?: { index: number; total: number };
+  status?: WallStatus;
   onStep?: (delta: -1 | 1) => void;
   onBack: () => void;
   /** 账本里的这件作品（收了哪几页、收进了哪些图库）。 */
@@ -53,6 +60,7 @@ export function PixivViewer({
   onToggleInspector?: () => void;
 }) {
   const { t } = useTranslation(["viewer", "subscriptions"]);
+  const boundary = useViewerBoundary(status);
   const reportViewer = usePixivInspectorContext()?.reportViewer;
   const owner = useMemo(() => ({}), []);
   useLayoutEffect(() => {
@@ -110,6 +118,7 @@ export function PixivViewer({
       className="pw-viewer"
       name={name}
       position={position}
+      boundary={boundary}
       onBack={onBack}
       onStep={onStep}
       onToggleInspector={onToggleInspector}
@@ -155,4 +164,39 @@ export function PixivViewer({
       />
     </ViewerShell>
   );
+}
+
+/** 只在最后一张使用墙的分页状态。限流与墙尾一样，时间到了只解锁，不自动重试。 */
+function useViewerBoundary(status?: WallStatus): ViewerBoundary | undefined {
+  const { t } = useTranslation("subscriptions");
+  const [subscription] = useSubscriptionStatus();
+  const limited = commandErrorOf(status?.failed, "subscriptionSource")?.reason.code === "rateLimited";
+  const until = limited ? subscription?.backoffUntil : null;
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (until == null || until <= now) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, until - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [until, now]);
+
+  if (!status) return;
+  if (status.failed != null) {
+    const reason = t("browse.failed", { error: errorText(status.failed) });
+    const retryAt = until != null && until > Date.now() ? Math.ceil(until / 1000) * 1000 : null;
+    const clock = { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" } as const;
+    const time = retryAt && formatDateTime(retryAt, { month: "short", day: "numeric", ...clock });
+    return {
+      kind: "retry",
+      label: retryAt
+        ? t("browse.viewerRetryAt", { time: formatDateTime(retryAt, clock) })
+        : t("browse.viewerNextFailed"),
+      detail: time ? t("browse.retryAt", { reason, time }) : reason,
+      action: t("browse.viewerRetry"),
+      run: retryAt ? undefined : status.retry,
+    };
+  }
+  if (status.resume) return { kind: "more", label: t("browse.loadMore"), run: status.resume };
+  if (status.done && !status.loading) return { kind: "end", label: t("browse.viewerEnd") };
+  // 临近末尾自动预读，包括展示本地缓存、等待第一页返回的阶段。
+  return { kind: "loading", label: t("browse.viewerNextLoading") };
 }

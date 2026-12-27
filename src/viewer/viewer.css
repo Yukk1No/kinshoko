@@ -265,6 +265,14 @@
   background: var(--hover);
   color: var(--ink);
 }
+.viewer-caption {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 4px;
+  container: viewer-caption / inline-size;
+}
 .viewer-title {
   flex: 1;
   min-width: 0;
@@ -282,6 +290,19 @@
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+}
+.viewer-boundary {
+  flex: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+/* 末尾状态借用序号的宽度，翻页、缩放和工具都不挪位。 */
+@container viewer-caption (max-width: 280px) {
+  .viewer-index:has(+ .viewer-boundary) {
+    min-width: 0;
+    width: 0;
+    overflow: hidden;
+  }
 }
 .viewer-navigation,
 .viewer-zoom {
