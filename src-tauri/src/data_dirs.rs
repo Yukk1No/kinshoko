@@ -1,4 +1,4 @@
-//! 数据根目录（#145，ADR-0009）：在建 Tauri 应用之前解析一次，交给各插件与窗口。
+//! 数据根目录（#145，ADR-0009）：单实例裁决之后准备一次，交给各插件与窗口。
 //!
 //! 规则与迁移在 `kinshoko_core::data_dirs`；这里只找 exe 所在目录与旧版本的两个目录、
 //! 检查能不能写、在首次启动时迁移。其他模块一律从 [`app_data`] 取路径，不再自己调用
@@ -7,9 +7,10 @@
 
 use crate::ui_text::{self, Text};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use kinshoko_core::data_dirs::{
-    DataDirs, LegacyDirs, Migration, migrate_legacy, migration_staging_dir,
+    DataDirs, LegacyDirs, Migration, lock_startup, migrate_legacy, migration_staging_dir,
 };
 use tauri::{AppHandle, Manager, Runtime, WebviewWindowBuilder};
 
@@ -27,8 +28,6 @@ pub struct AppData {
     install_data_root: PathBuf,
     /// 受支持的两个旧数据根；只用于迁移与消费卸载留下的凭据清理标记。
     legacy_dirs: Option<LegacyDirs>,
-    /// 进程在世期间一直持有：第二次启动（随后交给单实例插件退出）不会同时迁移。
-    _instance: Option<std::fs::File>,
 }
 
 impl AppData {
@@ -40,7 +39,6 @@ impl AppData {
             migration_problem: None,
             install_data_root: root.to_path_buf(),
             legacy_dirs: None,
-            _instance: None,
         }
     }
 
@@ -70,9 +68,9 @@ impl AppData {
     }
 }
 
-/// 解析数据根目录、确认可写，需要时把旧数据迁过来。数据根目录不可写时返回给画师看的说明，
-/// 不换到别处；迁移失败时本次运行用旧位置、下次启动重试（ADR-0009）。说明按界面语言写。
-pub fn prepare() -> Result<AppData, String> {
+/// Serialize the single-instance handshake too: on Windows its mutex exists
+/// briefly before the window that accepts forwarded arguments does.
+pub fn startup() -> Result<(DataDirs, Option<std::fs::File>), String> {
     let exe = std::env::current_exe()
         .map_err(|e| ui_text::fill(Text::ExeNotFound, &[("error", &e.to_string())]))?;
     let exe_dir = exe.parent().unwrap_or(Path::new("."));
@@ -80,26 +78,40 @@ pub fn prepare() -> Result<AppData, String> {
     // 开发构建（target\debug）不迁移：免得把本机正式安装的数据搬进开发目录。
     let migrate = override_dir.is_none() && !cfg!(debug_assertions);
     let dirs = DataDirs::resolve(exe_dir, override_dir);
+    let guard = if migrate {
+        Some(wait_for_startup(dirs.root(), Duration::from_secs(300))?)
+    } else {
+        None
+    };
+    Ok((dirs, guard))
+}
+
+fn wait_for_startup(root: &Path, timeout: Duration) -> Result<std::fs::File, String> {
+    lock_startup(root, timeout).map_err(|error| match error {
+        std::fs::TryLockError::WouldBlock => {
+            std::io::Error::from(std::io::ErrorKind::TimedOut).to_string()
+        }
+        std::fs::TryLockError::Error(error) => unwritable(root, &error),
+    })
+}
+
+/// Only the primary reaches this plugin. A failed migration can still select
+/// the legacy directories for this run (ADR-0009).
+pub fn prepare(dirs: DataDirs, migrate: bool) -> Result<AppData, String> {
     let install_data_root = dirs.root().to_path_buf();
     std::fs::create_dir_all(dirs.root())
         .and_then(|()| probe_writable(dirs.root()))
         .map_err(|e| unwritable(dirs.root(), &e))?;
-    // 数据根目录旁边的锁文件：已有实例在跑时它可能正用着旧位置，这次启动不迁移。
-    let instance = std::fs::File::create(lock_path(dirs.root()))
-        .ok()
-        .filter(|lock| lock.try_lock().is_ok());
     let legacy_dirs = legacy_dirs();
     let mut data = AppData {
         dirs,
         migration_problem: None,
         install_data_root,
         legacy_dirs: legacy_dirs.clone(),
-        _instance: None,
     };
-    if !migrate || instance.is_none() {
+    if !migrate {
         return Ok(data);
     }
-    data._instance = instance;
     let Some(legacy) = legacy_dirs else {
         return Ok(data);
     };
@@ -135,14 +147,6 @@ pub fn app_data<R: Runtime>(app: &AppHandle<R>) -> &DataDirs {
 /// 首次启动迁移失败的原因（诊断信息用）。
 pub fn migration_problem<R: Runtime>(app: &AppHandle<R>) -> Option<String> {
     app.state::<AppData>().migration_problem.clone()
-}
-
-/// 实例锁：`data` 旁边的 `data.lock`（不放进 `data` 里，空的数据根目录才会迁移）。
-/// 卸载钩子会删掉它。
-fn lock_path(root: &Path) -> PathBuf {
-    let mut name = root.file_name().unwrap_or_default().to_owned();
-    name.push(".lock");
-    root.with_file_name(name)
 }
 
 /// 本进程每个窗口都要套上：同一个 WebView2 环境要求用户数据目录与启动参数一致，
@@ -190,7 +194,7 @@ fn probe_writable(root: &Path) -> std::io::Result<()> {
 }
 
 /// 旧版本的两个数据目录：Tauri 的 `app_data_dir`／`app_config_dir`（Roaming）与
-/// `app_local_data_dir`（Local）。这时 Tauri 应用还没建，按同样的规则从环境变量取。
+/// `app_local_data_dir`（Local）。按同样的规则从环境变量取。
 fn legacy_dirs() -> Option<LegacyDirs> {
     if !cfg!(windows) {
         return None;
@@ -201,4 +205,63 @@ fn legacy_dirs() -> Option<LegacyDirs> {
         roaming: PathBuf::from(roaming).join(LEGACY_DIR_NAME),
         local: PathBuf::from(local).join(LEGACY_DIR_NAME),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AppNotices, backup, forward_launch};
+    use std::sync::Barrier;
+    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+
+    #[test]
+    fn second_launch_waits_then_queues_files_before_waking_the_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        let guard = wait_for_startup(&root, Duration::ZERO).unwrap();
+        let busy = Barrier::new(2);
+        let args = std::thread::scope(|scope| {
+            let second = scope.spawn(|| {
+                let result = wait_for_startup(&root, Duration::ZERO);
+                busy.wait();
+                assert_eq!(
+                    result.unwrap_err(),
+                    std::io::Error::from(std::io::ErrorKind::TimedOut).to_string()
+                );
+                let _guard = wait_for_startup(&root, Duration::from_secs(5)).unwrap();
+                ["kinshoko.exe", "--flag", "a.ksk", "ignored.png", "b.KSK"].map(String::from)
+            });
+            busy.wait();
+            assert!(!root.exists());
+            drop(guard);
+            second.join().unwrap()
+        });
+
+        let app = mock_builder()
+            .manage(backup::OpenedFiles::default())
+            .manage(AppNotices::<MockRuntime>::new(vec![]))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let mut wakes = 0;
+        forward_launch(app.handle(), &args, |app| {
+            wakes += 1;
+            assert_eq!(backup::take_opened_files(app.state()), ["a.ksk", "b.KSK"]);
+        });
+        forward_launch(app.handle(), &args[..1], |app| {
+            wakes += 1;
+            assert!(backup::take_opened_files(app.state()).is_empty());
+        });
+        assert_eq!(wakes, 2);
+        assert!(!root.exists());
+    }
+
+    #[test]
+    fn lock_open_failure_reports_the_path_without_probing_the_root() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("data");
+        std::fs::create_dir(dir.path().join("data.lock")).unwrap();
+        let message = wait_for_startup(&root, Duration::ZERO).unwrap_err();
+        assert!(message.contains(&root.display().to_string()));
+        assert!(!root.exists());
+    }
 }
