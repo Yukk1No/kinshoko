@@ -6,7 +6,6 @@ import { WallActiveContext } from "./PixivInspector";
 import type { WallSection } from "./PixivWall";
 import { usePixivFeed } from "./usePixivFeed";
 import type { Collecting } from "./useCollect";
-import { useFeedbackContext } from "./useFeedback";
 import { useUncollectedFilter } from "./useUncollectedFilter";
 import { WallView } from "./WallView";
 import { BrowseOwner } from "./firstPage";
@@ -51,12 +50,6 @@ function FeedWall({
   // 读回来的作品按页交给已收账本，筛掉的也交：不问就永远不知道它收没收。墙换掉或卸载时交还。
   const { track } = collecting;
   useEffect(() => track(state.batches), [state.batches, track]);
-  // 我的收藏里记下每件是公开还是非公开收藏的：取消收藏后“撤销”按原样收回去。
-  const learnVisibility = useFeedbackContext()?.learnVisibility;
-  const bookmarkedAs = feed.kind === "bookmarks" ? feed.private : null;
-  useEffect(() => {
-    if (bookmarkedAs !== null) learnVisibility?.(state.works, bookmarkedAs);
-  }, [state.works, bookmarkedAs, learnVisibility]);
   const filter = useUncollectedFilter({
     on: onlyUncollected,
     active,

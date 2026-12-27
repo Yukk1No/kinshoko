@@ -55,6 +55,7 @@ export function usePixivFeed(
   const feedback = useFeedbackContext();
   const beginBookmarkRead = feedback?.beginBookmarkRead;
   const expired = feedback?.expired;
+  const bookmarkedAs = feed?.kind === "bookmarks" ? feed.private : undefined;
   const scoped = !!ownerUserId && !!feed;
   /** 这条流：作品流加账号。安全模式不算在内，开关它不重读、不清墙（R-18 作品由墙按安全模式藏起或放回）。 */
   const stream = key === null ? null : JSON.stringify([key, ownerUserId]);
@@ -107,7 +108,8 @@ export function usePixivFeed(
     request.then(
       (page) => {
         if (gen !== generation.current) return;
-        applyBookmarks?.(page.works);
+        // 只有本次网络页能说明收藏的可见性，不能再拿本地快照或已累积的旧页更新。
+        applyBookmarks?.(page.works, bookmarkedAs);
         busy.current = false;
         const first = pages.current === 0;
         const cached = cachedNow.current;
@@ -154,7 +156,7 @@ export function usePixivFeed(
         setState((s) => ({ ...s, loading: false, error }));
       },
     );
-  }, [stream, limit, ownerUserId, beginBookmarkRead]);
+  }, [stream, limit, ownerUserId, beginBookmarkRead, bookmarkedAs]);
 
   useLayoutEffect(() => {
     generation.current += 1;
