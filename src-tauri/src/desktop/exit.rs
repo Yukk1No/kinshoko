@@ -6,9 +6,20 @@ use tauri::{AppHandle, Manager};
 /// 界面线程退出前保存钉图，在线程局部变量与后台线程仍可用时释放原生窗口。
 pub fn on_exit(app: &AppHandle) {
     super::capture::shutdown(app);
-    #[cfg(windows)]
-    super::pins::shutdown(app);
+    super::DesktopState::finish_pins(app);
+}
 
+impl super::DesktopState {
+    // The updater runs off the UI thread. Keep the existing courier barrier
+    // before the store flush, but leave capture usable if ShellExecute fails.
+    pub(crate) fn finish_pins(app: &AppHandle) {
+        #[cfg(windows)]
+        super::pins::shutdown(app);
+        flush_pins(app);
+    }
+}
+
+fn flush_pins(app: &AppHandle) {
     if app.try_state::<super::DesktopState>().is_none() {
         return;
     }
