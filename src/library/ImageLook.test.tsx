@@ -235,6 +235,23 @@ describe("原位的“已复制”", () => {
     expect(reading()).toBe("已复制#8A6B5A");
   });
 
+  it.each(["同图换色", "换图"])("%s后先复制成功，先前的失败不再弹提示或清掉新读数", async (change) => {
+    const first = Promise.withResolvers<void>();
+    vi.spyOn(navigator.clipboard, "writeText").mockReturnValueOnce(first.promise);
+    const { images, view } = await look(`late-${change}`);
+    fireEvent.click(screen.getByRole("button", { name: "看明度" }));
+    fireEvent.click(color(0));
+    if (change === "换图") {
+      view.rerender(<ImageLook libraryId="L1" detail={detail("next-color")} />);
+      await images.load(1);
+    }
+    fireEvent.click(color(1));
+    await waitFor(() => expect(reading()).toBe("已复制#8A6B5A"));
+    await act(async () => first.reject(new Error("剪贴板被占用")));
+    expect(toasts()).toEqual([]);
+    expect(reading()).toBe("已复制#8A6B5A");
+  });
+
   it("写不进剪贴板时仍在右下角提示原因，原位不写“已复制”", async () => {
     vi.stubGlobal("navigator", {
       ...navigator,

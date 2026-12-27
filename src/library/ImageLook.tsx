@@ -94,14 +94,15 @@ function useCopied() {
     },
     [],
   );
-  /** 开始一次复制；返回写完以后怎么办，已经不是最后一次时什么也不做。 */
+  /** 写完时返回这次复制是否仍有效，读数和失败提示共用一次判定。 */
   const begin = () => {
     const turn = ++last.current;
     return (now: { text: string; hex?: string } | null) => {
-      if (turn !== last.current) return;
+      if (turn !== last.current) return false;
       window.clearTimeout(timer.current);
       setCopied(now);
       if (now) timer.current = window.setTimeout(() => setCopied(null), COPIED_FOR);
+      return true;
     };
   };
   return [copied, begin] as const;
@@ -143,8 +144,7 @@ export function PictureLook({
     void navigator.clipboard.writeText(written).then(
       () => finish({ text, hex: color }),
       (e) => {
-        finish(null);
-        toast?.error(t("hero.copyFailed", { error: errorText(e) }));
+        if (finish(null)) toast?.error(t("hero.copyFailed", { error: errorText(e) }));
       },
     );
   };
