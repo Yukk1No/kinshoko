@@ -55,7 +55,7 @@ export function discardStoredAnchor(key: string, expected: Anchor) {
   try {
     localStorage.removeItem(key);
   } catch {
-    // Storage can be unavailable even after a successful read.
+    // 忽略失败：本地存储可能只读，清理旧位置失败不应阻塞图片墙显示。
   }
 }
 
