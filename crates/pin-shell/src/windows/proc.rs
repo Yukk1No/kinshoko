@@ -36,7 +36,8 @@ use super::window::{SlotData, any_slot_data, pin_under_cursor, slot_data};
 use crate::types::{PinInput, Pointer, PointerEvent};
 use crate::{Key, PointerButton, PointerKind};
 
-/// 时钟线程：合成器已收下 `wParam` 及以前的换窗请求。
+/// 时钟线程：合成器已收下 `wParam` 对应的换窗请求。
+pub(super) const WM_COMPOSITION_FAILED: u32 = WM_APP + 0x17;
 pub(super) const WM_COMPOSED: u32 = WM_APP + 0x10;
 /// 到时收起换下的槽（时钟线程，或槽上的指针松开时）。
 pub(super) const WM_RETIRE: u32 = WM_APP + 0x11;
@@ -439,7 +440,7 @@ pub(super) unsafe extern "system" fn host_proc(
             }
             return LRESULT(0);
         }
-        WM_COMPOSED | WM_RETIRE | WM_DISPLAYS => {
+        WM_COMPOSED | WM_COMPOSITION_FAILED | WM_RETIRE | WM_DISPLAYS => {
             with_state(msg, wp.0);
             return LRESULT(0);
         }
@@ -463,12 +464,15 @@ fn with_state(msg: u32, wp: usize) {
         return;
     };
     let events = match msg {
-        WM_COMPOSED => s.composed(wp as u64),
+        WM_COMPOSED | WM_COMPOSITION_FAILED => s.composed(wp as u64, msg == WM_COMPOSED),
         WM_RETIRE => {
             s.retire_due();
             Vec::new()
         }
-        _ => s.check_displays(),
+        _ => {
+            s.retire_due();
+            s.check_displays()
+        }
     };
     drop(s);
     push(events);

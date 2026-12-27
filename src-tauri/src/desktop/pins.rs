@@ -50,8 +50,6 @@ pub use opening::*;
 
 /// 新钉图相对原位置错开的距离，逻辑像素（按显示器缩放换算成物理像素）。
 const OFFSET: f64 = 16.0;
-/// F1 登记原生钉图时用的“窗口”名：原生钉图没有 WebView 窗口，遮挡按窗口句柄查。
-const NATIVE_SURFACE: &str = "native-pin";
 fn pin_closed() -> CommandError {
     CommandError::new(ErrorKind::PinClosed, "钉图已关闭")
 }
@@ -192,20 +190,22 @@ pub(super) fn capture_surfaces(app: &AppHandle) -> Vec<super::capture::Reference
         }
         // 看得见的只是窗口里那部分：盖满显示器时让出的那一行是桌面。
         if let Some(seen) = native::seen(&pin.id)
-            && seen.still
+            && let Some((generation, presented)) = seen.presented
+            && presented.content == pin.content
+            && presented.crop == pin.crop
             && !seen.click_through
             && let Some(visible) = seen.content.intersect(&seen.window)
         {
-            surfaces.push(super::capture::ReferenceSurface {
-                window: NATIVE_SURFACE.into(),
-                hwnd: Some(seen.hwnd),
-                selection: CaptureSurface {
-                    pin: pin.clone(),
+            surfaces.push(super::capture::ReferenceSurface::native(
+                seen.hwnd,
+                generation,
+                CaptureSurface {
+                    pin: presented,
                     shown: seen.content,
                     visible,
                     covered: Vec::new(),
                 },
-            });
+            ));
         }
     }
     surfaces

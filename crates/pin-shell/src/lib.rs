@@ -34,6 +34,15 @@ pub use types::{
     Reinstall, ShellError,
 };
 
+/// Orientation submitted with a draw. A standby stamp is private until Commit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Presented {
+    pub generation: u64,
+    pub flip_h: bool,
+    pub flip_v: bool,
+    pub rotation: u8,
+}
+
 /// 平台层。所有方法都在界面线程上调（Windows 上是 Tauri 的主线程，窗口由它的消息循环分发）。
 ///
 /// 实现保证：同一时刻只有一个槽看得见；看得见的槽只平移；`stage` 之后渲染层往备用槽的 Present
@@ -58,7 +67,7 @@ pub trait PinShell {
     fn retarget(&mut self, pin: PinId) -> Result<[wgpu::SurfaceTargetUnsafe; 2], ShellError>;
 
     /// 把看得见的槽放到 `rect` 并提交（第一次显示，或 `retarget` 之后）。渲染层先往它画好一帧。
-    fn show(&mut self, pin: PinId, rect: ScreenRect);
+    fn show(&mut self, pin: PinId, rect: ScreenRect) -> bool;
 
     /// Hide both slots until a new frame is ready, keeping their stacking position.
     fn hide_preserving_order(&mut self, pin: PinId);
@@ -75,10 +84,19 @@ pub trait PinShell {
 
     /// 立即返回；合成器收下备用槽之后一次提交换上，[`PinShell::pump`] 报 [`PinInput::Swapped`]。
     /// 报出之前 [`PinShell::visible_slot`] 仍是原来的槽。
-    fn swap(&mut self, pin: PinId);
+    fn swap(&mut self, pin: PinId) -> u64;
+
+    /// Swapped is a wake-up only. A lost or delayed event cannot change the receipt.
+    fn swap_committed(&self, pin: PinId, ticket: u64) -> bool;
+
+    /// Withdraw an uncommitted standby without disturbing a captured pointer.
+    fn cancel_swap(&mut self, pin: PinId);
 
     /// 看得见的槽号（0 或 1）；备用槽是另一个。
     fn visible_slot(&self, pin: PinId) -> usize;
+
+    fn record_frame(&mut self, pin: PinId, slot: usize, frame: Presented);
+    fn presented(&self, pin: PinId) -> Option<Presented>;
 
     /// Physical bounds of the painted pin including shadow, never the gesture envelope.
     /// A standby slot becomes eligible only on composition. None removes the target.

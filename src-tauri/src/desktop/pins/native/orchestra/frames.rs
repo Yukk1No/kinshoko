@@ -251,6 +251,28 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         }
     }
 
+    /// Use the draw receipt's orientation, including while desk writeback is blocked.
+    /// Never pair old pixels with a newer source, an unfinished draw or a failed swap.
+    pub fn presented_pin(&self, id: pin_shell::PinId) -> Option<(u64, SavedPin)> {
+        let live = self.pins.get(&id)?;
+        if !live.fresh
+            || live.pending.is_some()
+            || live.dirty.is_some()
+            || live.loading
+            || live.placeholder
+            || live.look.veiled
+            || live.reveal != Reveal::Idle
+        {
+            return None;
+        }
+        let frame = self.shell.presented(id)?;
+        let mut pin = live.pin.clone();
+        pin.placement.flip_h = frame.flip_h;
+        pin.placement.flip_v = frame.flip_v;
+        pin.placement.rotation = frame.rotation;
+        Some((frame.generation, pin))
+    }
+
     /// 各钉图此刻的样子（还没显示、正在关的不算）。
     pub fn views(&self, now: Instant) -> Vec<View> {
         let at = self.ms(now);
@@ -264,6 +286,9 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
                 content: l.motion.at(at).snap(),
                 window,
                 still: !l.placeholder
+                    && l.fresh
+                    && l.dirty.is_none()
+                    && l.drawn == l.motion.at(at).snap()
                     && l.motion.done(at)
                     && l.gesture.is_none()
                     && l.gesture_until.is_none()
