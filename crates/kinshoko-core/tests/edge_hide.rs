@@ -232,3 +232,29 @@ fn staggered_screens_use_the_home_corner_when_the_centre_is_in_a_gap() {
         assert_eq!(DeskPin::monitor_for(home, screens), Some(a));
     }
 }
+
+#[test]
+fn oversized_peeks_only_keep_slack_around_the_visible_part() {
+    let slack = PEEK_SLACK as i32;
+    for (pin, sliver, inside, outside) in [
+        (
+            desk("wide", -400, 400, 2500, 100),
+            (1, 450),
+            (1920 + slack - 1, 450),
+            (1920 + slack, 450),
+        ),
+        (
+            desk("tall", 400, -400, 100, 1600),
+            (450, 1),
+            (450, 1080 + slack - 1),
+            (450, 1080 + slack),
+        ),
+    ] {
+        let mut edge = EdgeHide::default();
+        let mut hidden = edge.toggle(&[pin]).moves.remove(0);
+        assert!(!edge.hover(sliver)[0].click_through);
+        assert!(edge.hover(inside).is_empty());
+        hidden.generation = 3;
+        assert_eq!(edge.hover(outside), [hidden]);
+    }
+}

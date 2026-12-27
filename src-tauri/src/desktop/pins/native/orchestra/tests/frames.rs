@@ -643,3 +643,29 @@ fn a_staggered_neighbour_listed_first_cannot_steal_the_sliver() {
     r.animate(u64::from(SLIDE_MS) / 2 + SETTLE_MS);
     assert_eq!(r.o.pins[&A].window, window_for(home, &[owner, other]));
 }
+
+#[test]
+fn a_small_pen_move_does_not_release_a_peeking_pin() {
+    let mut r = Rig::shown();
+    let mut peek = r.home_frame(PinMotion::Slide);
+    peek.content.x = 0;
+    r.frame(peek);
+    r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
+    let mut pen = |event, x| {
+        r.input(PinInput::Pointer(Pointer {
+            pin: A,
+            at: (x, 150),
+            kind: PointerKind::Pen,
+            event,
+            alt: false,
+        }));
+    };
+    pen(PointerEvent::Down(PointerButton::Primary), 20);
+    pen(PointerEvent::Move, 22);
+    assert!(r.o.pins[&A].tucked);
+    assert!(
+        !r.o.take_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::Released(_) | Effect::Saved(_)))
+    );
+}

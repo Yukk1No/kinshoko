@@ -186,12 +186,14 @@ impl EdgeHide {
     pub fn hover(&mut self, cursor: (i32, i32)) -> Vec<PinMove> {
         let mut moves = Vec::new();
         for (id, t) in &mut self.tucked {
-            let want_peek = if t.peeking {
-                contains(rect_at(t.peek, t.size), cursor, PEEK_SLACK as i32)
+            let (position, slack) = if t.peeking {
+                (t.peek, PEEK_SLACK as i32)
             } else {
-                let sliver = rect_at(t.hidden, t.size).intersect(&t.monitor);
-                sliver.is_some_and(|s| contains(s, cursor, 0))
+                (t.hidden, 0)
             };
+            let want_peek = rect_at(position, t.size)
+                .intersect(&t.monitor)
+                .is_some_and(|visible| contains(visible, cursor, slack));
             if want_peek != t.peeking {
                 t.peeking = want_peek;
                 let (x, y) = if want_peek { t.peek } else { t.hidden };
