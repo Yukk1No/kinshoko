@@ -264,11 +264,24 @@ describe("设置：备份", () => {
     expect(off.textContent).toMatch(/未开启/);
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "备份" })).toBeNull();
+    expect(fake.calls("backup_preview")).toHaveLength(0);
     fireEvent.click(within(off).getByRole("button", { name: "开启" }));
     await waitFor(() => expect(screen.getByRole("listitem", { name: "备份位置" }).textContent).toContain("E:\\备份"));
+    await waitFor(() => expect(fake.calls("backup_preview")).toHaveLength(1));
     expect(fake.calls("set_backup_target")[0]?.args).toEqual({ target: "E:\\备份" });
     expect(screen.getByText(/10月5日 08:00$/)).toBeTruthy();
     expect(screen.getByText("已备份")).toBeTruthy();
+  });
+
+  it("已设置的备份位置离线时仍估算容量，关闭后不再扫描", async () => {
+    const fake = backend({ backup_status: withTarget, backup_preview: { ...narrowed, targetAvailable: false } });
+    render(<BackupSettings />);
+    await screen.findByText(/备份位置现在不在，按全部需要复制估计/);
+    expect(fake.calls("backup_preview")).toHaveLength(1);
+
+    await act(() => emit("backup-status", empty));
+    await screen.findByRole("button", { name: "开启" });
+    expect(fake.calls("backup_preview")).toHaveLength(1);
   });
 
   it("按库缩小范围时列出带上的参考组、没覆盖的内容与容量", async () => {
