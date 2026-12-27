@@ -136,11 +136,13 @@
     0 0 0 4px var(--accent);
 }
 
-.k-media-card.is-stack:has(.k-media-card-open:focus-visible) {
+.k-media-card.is-stack:has(.k-media-card-open:focus-visible),
+.k-media-card.is-stack:focus-visible {
   outline: 0;
 }
 
-.k-media-card.is-stack:has(.k-media-card-open:focus-visible) .k-media-card-content {
+.k-media-card.is-stack:has(.k-media-card-open:focus-visible) .k-media-card-content,
+.k-media-card.is-stack:focus-visible .k-media-card-content {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }

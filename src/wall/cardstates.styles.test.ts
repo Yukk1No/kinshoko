@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cssRule } from "../ui/cssRule";
 import { appCss as css } from "../test/appCss";
 import { flatRules } from "../test/flatCss";
 
@@ -61,4 +62,15 @@ describe("读不出来的缩略图", () => {
       expect(body, selector).toMatch(/background:\s*var\(--card\)/);
     }
   });
+});
+
+it("回收站的图库名在缩略图上、封印遮罩下，浅色图上也有边界", () => {
+  expect(cssRule(css, ".trash-origin")).toMatchObject({
+    "z-index": "1",
+    "box-shadow": "var(--shadow-raise)",
+  });
+});
+
+it("封印遮罩半透明，图库名在封印时直接隐藏", () => {
+  expect(cssRule(css, '.card[data-veiled="true"] .trash-origin').visibility).toBe("hidden");
 });

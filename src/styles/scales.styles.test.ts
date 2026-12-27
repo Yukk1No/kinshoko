@@ -112,14 +112,10 @@ function offenders(scan: (css: string) => string[]): string[] {
 const sizes = new Set(["12px", "13px", "16px"]);
 const weights = new Set(["normal", "400", "500", "600"]);
 
-function outsideTypeScale({ file, scope, prop, value, at }: CssDecl): boolean {
+function outsideTypeScale({ prop, value, at }: CssDecl): boolean {
   if (at.includes("@font-face") || value === "inherit") return false;
   if (prop === "font-size") return !sizes.has(value);
-  if (prop === "font-weight") {
-    // 并行 PR 负责 pixiv.css，临时只放行小头像现有的 700。
-    if (file === "src/pixiv/pixiv.css" && scope === ".pw-mini-avatar" && value === "700") return false;
-    return !weights.has(value);
-  }
+  if (prop === "font-weight") return !weights.has(value);
   if (prop !== "font") return false;
   const parts = value.split(/[ /]+/);
   const size = parts.findIndex((part) => part.endsWith("px"));
