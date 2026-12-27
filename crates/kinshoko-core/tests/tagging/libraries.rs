@@ -472,3 +472,58 @@ fn empty_checks_are_silent_and_the_same_content_counts_once_per_library() {
     assert_eq!(completion(&t).count, 2);
     assert_eq!(f.fake.tagged().len(), 2);
 }
+
+#[test]
+fn batches_and_idle_checks_reuse_counts_until_another_connection_commits() {
+    let f = Fixture::new(35);
+    let b = second_library(&f);
+    let t = start_with(
+        &f,
+        Arc::new(vec![f.library.clone(), b.clone()]),
+        Duration::from_millis(20),
+    );
+    // Completion requires another verification pass after the quiet period.
+    assert_eq!(completion(&t).count, 35);
+    assert_eq!(f.library.tagging_count_runs(), (1, 1));
+    assert_eq!(b.tagging_count_runs(), (1, 1));
+
+    let db = rusqlite::Connection::open(f.dir.path().join("lib/library.sqlite")).unwrap();
+    assert_eq!(
+        db.execute("DELETE FROM tagging_state WHERE image_id = ?1", [&f.ids[0]])
+            .unwrap(),
+        1
+    );
+    // No wake or input notification from this writer.
+    wait_for(&t, "external commit", |s| {
+        matches!(s, TaggingStatus::Idle { tagged: 36, .. })
+    });
+    assert_eq!(f.library.tagging_count_runs(), (2, 2));
+    assert_eq!(b.tagging_count_runs(), (1, 1));
+}
+
+#[test]
+fn a_moved_library_with_the_same_id_does_not_inherit_idle_counts() {
+    let f = Fixture::new(0);
+    let b = second_library(&f);
+    let old = b.info();
+    let weak = Arc::downgrade(&b);
+    let registry = Arc::new(Registry(std::sync::Mutex::new(vec![b])));
+    let t = start_with(&f, registry.clone(), Duration::from_secs(60));
+    idle(&t);
+    registry.0.lock().unwrap().clear();
+    t.release(&old.id);
+    assert!(weak.upgrade().is_none());
+
+    let root = f.dir.path().join("moved");
+    std::fs::rename(old.root, &root).unwrap();
+    let moved = Arc::new(Library::open(&root).unwrap());
+    assert_eq!(moved.info().id, old.id);
+    import_into(&f.dir, &moved, 1..2);
+    registry.0.lock().unwrap().push(moved.clone());
+    t.wake();
+    wait_for(&t, "moved", |s| {
+        matches!(s, TaggingStatus::Idle { tagged: 1, .. })
+    });
+    assert_eq!(tagged_in(&f, &moved), 1);
+    assert_eq!(moved.tagging_count_runs(), (1, 1));
+}

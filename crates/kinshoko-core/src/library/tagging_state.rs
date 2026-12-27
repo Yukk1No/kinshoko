@@ -81,18 +81,108 @@ pub(super) fn images_to_tag(
     Ok(ids)
 }
 
-pub(super) fn count_images_to_tag(inner: &Inner, source: &FactSource) -> Result<u32, Error> {
-    let conn = inner.readers.get();
-    let count = conn.query_row(
-        "SELECT COUNT(*) FROM image i
+const PENDING: &str = "SELECT COUNT(*) FROM image i
          WHERE i.deleted_at IS NULL AND NOT EXISTS (
             SELECT 1 FROM tagging_state s WHERE s.image_id = i.id AND s.source = ?1)
            AND NOT EXISTS (
-            SELECT 1 FROM capture_move m WHERE m.image_id = i.id AND m.phase <> 'applied')",
-        [source.as_str()],
-        |r| r.get(0),
+            SELECT 1 FROM capture_move m WHERE m.image_id = i.id AND m.phase <> 'applied')";
+const FAILED: &str = "SELECT coalesce(SUM(s.failure = 'bad_image'), 0),
+                coalesce(SUM(s.failure = 'crashed'), 0)
+         FROM tagging_state s JOIN image i ON i.id = s.image_id
+         WHERE s.source = ?1 AND s.status = 'failed' AND i.deleted_at IS NULL";
+
+fn pending_count(conn: &Connection, source: &FactSource) -> Result<u32, Error> {
+    Ok(conn
+        .prepare_cached(PENDING)?
+        .query_row([source.as_str()], |r| r.get(0))?)
+}
+
+fn failure_counts(conn: &Connection, source: &FactSource) -> Result<FailedTagging, Error> {
+    let mut stmt = conn.prepare_cached(FAILED)?;
+    Ok(stmt.query_row([source.as_str()], |r| {
+        Ok(FailedTagging {
+            unreadable: r.get(0)?,
+            crashed: r.get(1)?,
+        })
+    })?)
+}
+
+pub(super) fn count_images_to_tag(inner: &Inner, source: &FactSource) -> Result<u32, Error> {
+    pending_count(&inner.readers.get(), source)
+}
+
+pub(super) fn count_failed_tagging(
+    inner: &Inner,
+    source: &FactSource,
+) -> Result<FailedTagging, Error> {
+    failure_counts(&inner.readers.get(), source)
+}
+
+// data_version observes other connections only. On the library's single writer,
+// track changes to the two predicates transactionally, without changing the file
+// format. A normal tagging commit changes exactly one tagging_state row, even
+// when it also writes many tags, ratings and search projections.
+fn track_tagging_changes(conn: &mut Connection) -> rusqlite::Result<()> {
+    if conn
+        .prepare_cached("SELECT 1 FROM sqlite_temp_schema WHERE name='tagging_revision'")?
+        .exists([])?
+    {
+        return Ok(());
+    }
+    let tx = conn.transaction()?;
+    tx.execute_batch(
+        "CREATE TEMP TABLE tagging_revision(value INTEGER NOT NULL);
+         INSERT INTO tagging_revision VALUES(0);",
     )?;
-    Ok(count)
+    for table in ["image", "capture_move", "tagging_state"] {
+        for op in ["INSERT", "DELETE", "UPDATE"] {
+            let columns = match (table, op) {
+                ("image", "UPDATE") => " OF id, deleted_at",
+                ("capture_move", "UPDATE") => " OF image_id, phase",
+                _ => "",
+            };
+            tx.execute_batch(&format!(
+                "CREATE TEMP TRIGGER tagging_{table}_{op} AFTER {op}{columns} ON main.{table}
+                 BEGIN UPDATE tagging_revision SET value = value + 1; END;"
+            ))?;
+        }
+    }
+    tx.commit()
+}
+
+impl super::Library {
+    pub(crate) fn tagging_version(&self) -> Result<(i64, i64), Error> {
+        self.inner.writer.run(|conn| {
+            track_tagging_changes(conn)?;
+            let external = conn
+                .prepare_cached("PRAGMA main.data_version")?
+                .query_row([], |r| r.get(0))?;
+            let local = conn
+                .prepare_cached("SELECT value FROM temp.tagging_revision")?
+                .query_row([], |r| r.get(0))?;
+            Ok((external, local))
+        })
+    }
+
+    pub(crate) fn tagging_counts(
+        &self,
+        source: &FactSource,
+    ) -> Result<(u32, FailedTagging), Error> {
+        let mut conn = self.inner.readers.first();
+        let tx = conn.transaction()?;
+        Ok((pending_count(&tx, source)?, failure_counts(&tx, source)?))
+    }
+
+    #[doc(hidden)]
+    pub fn tagging_count_runs(&self) -> (i32, i32) {
+        let conn = self.inner.readers.first();
+        let runs = |sql: &str| {
+            conn.prepare_cached(sql)
+                .unwrap()
+                .get_status(rusqlite::StatementStatus::Run)
+        };
+        (runs(PENDING), runs(FAILED))
+    }
 }
 
 /// 反复崩溃时记下的原因以它开头；#475 之前的失败记录靠它分类。
@@ -119,26 +209,6 @@ pub(super) fn add_tagging_failure(tx: &rusqlite::Transaction) -> rusqlite_migrat
         [CRASHED_REASON],
     )?;
     Ok(())
-}
-
-pub(super) fn count_failed_tagging(
-    inner: &Inner,
-    source: &FactSource,
-) -> Result<FailedTagging, Error> {
-    let conn = inner.readers.get();
-    let counts = conn.query_row(
-        "SELECT coalesce(SUM(s.failure = 'bad_image'), 0), coalesce(SUM(s.failure = 'crashed'), 0)
-         FROM tagging_state s JOIN image i ON i.id = s.image_id
-         WHERE s.source = ?1 AND s.status = 'failed' AND i.deleted_at IS NULL",
-        [source.as_str()],
-        |r| {
-            Ok(FailedTagging {
-                unreadable: r.get(0)?,
-                crashed: r.get(1)?,
-            })
-        },
-    )?;
-    Ok(counts)
 }
 
 /// 这张图有没有打不上标、属于哪类；有几个模型来源都打不上时取最近记下的。
