@@ -213,6 +213,19 @@ describe("调整已有选区（与常见截图工具相同）", () => {
     ]);
   });
 
+  it("200% 缩放下拖动 20 × 80 选区中心，移动选区并保留尺寸", async () => {
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 });
+    const { root } = await open();
+    select(root, [100, 80], [110, 120]);
+    fireEvent.pointerMove(root, { pointerId: 1, clientX: 105, clientY: 100 });
+    expect(root.style.cursor).toBe("move");
+    select(root, [105, 100], [125, 110]);
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(sent("finish_capture")).toEqual([
+      { region: { x: 240, y: 180, width: 20, height: 80 }, action: "pin", token: "tok" },
+    ]);
+  });
+
   it("移动时整个选区夹在显示器里", async () => {
     const { root } = await open();
     select(root, [100, 80], [200, 160]);

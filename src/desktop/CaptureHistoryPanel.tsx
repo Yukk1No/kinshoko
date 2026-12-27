@@ -18,6 +18,7 @@ import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { keymapRegistry } from "../keymap/registry";
 import { useSaveDestination } from "../library/SaveDestination";
 import { useWidth } from "../shell/paneFit";
+import { useDevicePixelRatio } from "../ui/devicePixelRatio";
 import { isMenuKey, openMenuAt } from "../ui/menuKey";
 import {
   clearSelection,
@@ -35,7 +36,7 @@ import { captureDays, dayAt } from "./captureGallery";
 import { CaptureDock, CaptureMenu, type CaptureMenuActions, type CaptureMenuTarget } from "./CaptureMenus";
 import { CapturePreview } from "./CapturePreview";
 import type { CaptureRequest, CaptureRequestHandled, OpenReference } from "./captureRequest";
-import { CaptureTile, type CaptureTileHandlers } from "./CaptureTile";
+import { CaptureTile, type CaptureTileHandlers, type ThumbnailIssue } from "./CaptureTile";
 import { type FocusPick, useFocusAfter } from "./deskFocus";
 import { retryCaptureHistory, useCaptureHistory } from "./desktopMirrors";
 import { tileOpen, useCaptureActions } from "./useCaptureActions";
@@ -46,6 +47,19 @@ const COMPACT_BELOW = 196;
 /** 卡片左边 10 px、右边 16 px（让出滑块的命中区）；还没量到宽度时按 248 px 纸宽算。 */
 const GALLERY_PADDING = 26;
 const FALLBACK_CARD = 222;
+
+/** 卡片与 Dock 跟着侧栏实时排版，只有缩略图请求等设备像素宽稳定下来。 */
+function useThumbnailWidth(width: number) {
+  const dpr = useDevicePixelRatio();
+  const target = Math.ceil((width > GALLERY_PADDING ? width - GALLERY_PADDING : FALLBACK_CARD) * dpr);
+  const [px, setPx] = useState(target);
+  useEffect(() => {
+    if (target === px) return;
+    const timer = window.setTimeout(() => setPx(target), 120);
+    return () => window.clearTimeout(timer);
+  }, [target, px]);
+  return px;
+}
 
 const NO_SELECTION: SelectionResult = { model: emptySelectionModel, selected: new Set() };
 
@@ -66,7 +80,7 @@ export function CaptureHistoryPanel({
   onOpenReference?: OpenReference;
   preview?: { host: HTMLElement | null; id: string | null; onChange: (id: string | null) => void };
 }) {
-  const { t } = useTranslation("desktop", { keyPrefix: "history" });
+  const { t, i18n } = useTranslation("desktop", { keyPrefix: "history" });
   const toast = useToast();
   const { value: entries, error } = useCaptureHistory();
   const reportError = useCallback((e: unknown) => toast.error(errorText(e)), [toast]);
@@ -78,8 +92,7 @@ export function CaptureHistoryPanel({
   rootRef.current = root;
   const width = useWidth(root);
   const compact = width > 0 && width <= COMPACT_BELOW;
-  const dpr = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
-  const thumbPx = Math.ceil((width > GALLERY_PADDING ? width - GALLERY_PADDING : FALLBACK_CARD) * dpr);
+  const thumbPx = useThumbnailWidth(width);
 
   const restoreFocus = useFocusAfter(rootRef);
   // 返回、删除和撤销共用落点。收起侧栏后，卡片和空态都不能接收焦点。
@@ -93,6 +106,9 @@ export function CaptureHistoryPanel({
   const collecting = useCaptureCollect(entries);
 
   const ids = useMemo(() => entries?.map((entry) => entry.id) ?? [], [entries]);
+  const today = new Date().setHours(0, 0, 0, 0);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: captureDays 通过 i18n 生成当前语言的日期标签
+  const days = useMemo(() => captureDays(entries ?? [], today), [entries, today, i18n.language]);
   const [selection, setSelection] = useState(NO_SELECTION);
   // 已删掉的不算选中。
   const selected = useMemo(() => new Set(ids.filter((id) => selection.selected.has(id))), [ids, selection.selected]);
@@ -102,7 +118,28 @@ export function CaptureHistoryPanel({
   const keepOnly = (failed: readonly string[]) =>
     setSelection((s) => ({ model: s.model, selected: new Set(failed.filter((id) => s.selected.has(id))) }));
 
-  const [missing, setMissing] = useState<ReadonlySet<string>>(new Set());
+  const [missing, setMissing] = useState<ReadonlyMap<string, ThumbnailIssue>>(new Map());
+  const removedIds = useRef(new Set<string>());
+  // 列表刷新时清掉已删除的记录，包含批量清理和别处删除。快速撤销可能跳过中间的空档，
+  // 所以也记下本次删掉的 ID，等列表回来再重载，避免向已经删除的截图请求缩略图。
+  useLayoutEffect(() => {
+    const removed = removedIds.current;
+    removedIds.current = new Set();
+    setMissing((current) => {
+      if (!current.size) return current;
+      const present = new Set(ids);
+      const next = new Map(current);
+      for (const id of current.keys()) if (!present.has(id) || removed.has(id)) next.delete(id);
+      return next.size === current.size ? current : next;
+    });
+  }, [ids]);
+  const updateThumbnail = (id: string, issue: ThumbnailIssue | undefined) =>
+    setMissing((current) => {
+      const next = new Map(current);
+      if (issue) next.set(id, issue);
+      else next.delete(id);
+      return next;
+    });
   const { id: previewId, onChange: changePreview } = preview ?? {};
   /** Space 打开 / 收起大图之后那一下按钮的键盘点击不算钉住（焦点回到卡片时 Space 松开会点到它）。 */
   const swallowKeyClick = useRef(false);
@@ -125,7 +162,9 @@ export function CaptureHistoryPanel({
   };
   const removeMany = (list: readonly string[]) =>
     void actions.remove(list).then((ok) => {
-      if (ok && list.some((id) => selected.has(id))) clear();
+      if (!ok) return;
+      for (const id of list) removedIds.current.add(id);
+      if (list.some((id) => selected.has(id))) clear();
     });
   const collectDirect = (list: string[]) => void collecting.collect(list, multi ? keepOnly : undefined);
   const collectTo = (list: string[]) => collecting.collectTo(list, (failed) => multi && keepOnly(failed));
@@ -167,8 +206,13 @@ export function CaptureHistoryPanel({
         : collectDirect([shown.id]),
     onPreview: (id) => togglePreview(id),
     onDelete: (id) => removeMany([id]),
-    onMissing: (id) => setMissing((current) => new Set(current).add(id)),
+    onThumbnail: updateThumbnail,
   };
+  // 卡片只在事件触发时读取最新选择与动作，避免每次拖宽、切换选择都让整列 memo 失效。
+  const handlersRef = useRef(handlers);
+  useLayoutEffect(() => {
+    handlersRef.current = handlers;
+  });
 
   // 别的窗口送来的请求：collect 打开收藏对话框；reveal 等列表读到后找出那一张，滚到看得见、聚焦并闪一下。
   // 每个序号只处理一次；列表第一次就读不出来时交给面板里的错误，不报“找不到”。
@@ -279,9 +323,10 @@ export function CaptureHistoryPanel({
       };
     if (multi && selected.has(shown.id))
       return { kind: "selection", ids: [...selected], collectBlocked: blockedFor(null) };
-    return { kind: "card", entry: shown, missing: missing.has(shown.id), collectBlocked: blockedFor(shown) };
+    return { kind: "card", entry: shown, issue: missing.get(shown.id), collectBlocked: blockedFor(shown) };
   })();
   const menuActions: CaptureMenuActions = {
+    retry: (id) => updateThumbnail(id, "retrying"),
     pin: (id) => actions.pin(id, "recallOrPin"),
     pinAgain: (id) => actions.pin(id, "duplicate"),
     preview: (id) => togglePreview(id),
@@ -344,7 +389,7 @@ export function CaptureHistoryPanel({
             <CaptureEmpty onStart={() => void startCapture().catch(reportError)} onError={reportError} />
           ) : (
             <div className="capture-gallery" data-multi={multi || undefined}>
-              {captureDays(entries).map((day) => (
+              {days.map((day) => (
                 <section key={day.key} className="capture-day" aria-label={day.label ?? undefined}>
                   {day.label && <h3 className="capture-day-head k-description">{day.label}</h3>}
                   {day.entries.map((shown) => (
@@ -354,11 +399,11 @@ export function CaptureHistoryPanel({
                       selected={selected.has(shown.id)}
                       multi={multi}
                       thumbPx={thumbPx}
-                      missing={missing.has(shown.id)}
+                      issue={missing.get(shown.id)}
                       flash={flash === shown.id}
                       collectBlocked={blockedFor(shown)}
                       libraryName={libraryName}
-                      handlers={handlers}
+                      handlers={handlersRef}
                     />
                   ))}
                 </section>

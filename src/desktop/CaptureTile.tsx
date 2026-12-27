@@ -1,4 +1,4 @@
-import { memo, type CSSProperties, type MouseEvent } from "react";
+import { memo, useRef, type CSSProperties, type MouseEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { ArrowDownToLine, Copy, Library, Maximize, Pin, Trash } from "kubai-icons-react/line";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
@@ -10,6 +10,8 @@ import { WarnIcon } from "../ui/WarnIcon";
 import { ago } from "./relativeTime";
 import { captureRatio, captureTime, TALL_BELOW } from "./captureGallery";
 
+export type ThumbnailIssue = "failed" | "retrying";
+
 export type CaptureTileHandlers = {
   /** 点卡片主体：平时钉住或提到最前，多选时切换选中（由面板判断）。 */
   onOpen: (id: string, e: MouseEvent) => void;
@@ -18,7 +20,7 @@ export type CaptureTileHandlers = {
   onCollect: (entry: CaptureEntry) => void;
   onPreview: (id: string) => void;
   onDelete: (id: string) => void;
-  onMissing: (id: string) => void;
+  onThumbnail: (id: string, issue: ThumbnailIssue | undefined) => void;
 };
 
 /**
@@ -31,7 +33,7 @@ export const CaptureTile = memo(function CaptureTile({
   selected,
   multi,
   thumbPx,
-  missing,
+  issue,
   flash = false,
   collectBlocked,
   libraryName,
@@ -42,17 +44,19 @@ export const CaptureTile = memo(function CaptureTile({
   multi: boolean;
   /** 缩略图要的设备像素宽（卡宽 × DPR）。 */
   thumbPx: number;
-  /** 图读不出来：斜纹加警示图标，只留删除。 */
-  missing: boolean;
+  /** 重试读成功前仍禁用依赖图片的动作。 */
+  issue?: ThumbnailIssue;
   /** 刚被钉图菜单“在 Kinshoko 中打开”找出来：闪一下。 */
   flash?: boolean;
   /** 收藏用不了时的原因（没有图库、所在图库暂时用不了）；能收藏时为 null。 */
   collectBlocked: string | null;
   libraryName: (libraryId: string) => string | null;
-  handlers: CaptureTileHandlers;
+  handlers: RefObject<CaptureTileHandlers>;
 }) {
   const { t } = useTranslation("desktop", { keyPrefix: "history" });
   const { id, width, height, pinned } = entry;
+  const openRef = useRef<HTMLButtonElement>(null);
+  const missing = issue !== undefined;
   const collected = entry.collectionState === "collected" && entry.collected.length > 0;
   const time = captureTime(entry.createdAt);
   const ratio = captureRatio(entry);
@@ -94,13 +98,26 @@ export const CaptureTile = memo(function CaptureTile({
       data-flash={flash || undefined}
       style={{ "--capture-ratio": ratio.toFixed(4) } as CSSProperties}
       corners={{
+        topStart: issue === "failed" && (
+          <button
+            type="button"
+            className="k-mark"
+            tabIndex={-1}
+            onClick={() => {
+              openRef.current?.focus({ preventScroll: true });
+              handlers.current.onThumbnail(id, "retrying");
+            }}
+          >
+            <span className="k-mark-text">{t("retry")}</span>
+          </button>
+        ),
         topEnd: (
           <Tip label={selected ? t("deselect") : t("select")} side="top" focus={false}>
             <CardCheck
               id={undefined}
               checked={selected}
               label={selected ? t("deselect") : t("select")}
-              onToggle={() => handlers.onToggle(id)}
+              onToggle={() => handlers.current.onToggle(id)}
             />
           </Tip>
         ),
@@ -119,7 +136,7 @@ export const CaptureTile = memo(function CaptureTile({
                 aria-label={t("deleteItemLabel", { time })}
                 tabIndex={-1}
                 data-kubai-trigger
-                onClick={() => handlers.onDelete(id)}
+                onClick={() => handlers.current.onDelete(id)}
               >
                 <Trash size={14} strokeWidth={2} trigger="parent" aria-hidden="true" />
               </button>
@@ -133,7 +150,7 @@ export const CaptureTile = memo(function CaptureTile({
                 aria-disabled={missing || undefined}
                 tabIndex={-1}
                 data-kubai-trigger
-                onClick={() => !missing && handlers.onPreview(id)}
+                onClick={() => !missing && handlers.current.onPreview(id)}
               >
                 <Maximize size={14} strokeWidth={2} trigger="parent" aria-hidden="true" />
               </button>
@@ -146,7 +163,7 @@ export const CaptureTile = memo(function CaptureTile({
                 aria-disabled={missing || undefined}
                 tabIndex={-1}
                 data-kubai-trigger
-                onClick={() => !missing && handlers.onCopy(id)}
+                onClick={() => !missing && handlers.current.onCopy(id)}
               >
                 <Copy size={14} strokeWidth={2} trigger="parent" aria-hidden="true" />
               </button>
@@ -163,7 +180,7 @@ export const CaptureTile = memo(function CaptureTile({
                 aria-disabled={blocked || undefined}
                 tabIndex={-1}
                 data-kubai-trigger
-                onClick={() => !blocked && handlers.onCollect(entry)}
+                onClick={() => !blocked && handlers.current.onCollect(entry)}
               >
                 <ArrowDownToLine size={14} strokeWidth={2} trigger="parent" aria-hidden="true" />
               </button>
@@ -176,11 +193,12 @@ export const CaptureTile = memo(function CaptureTile({
         <button
           type="button"
           className="k-media-card-open capture-tile-open"
+          ref={openRef}
           aria-label={label}
           aria-pressed={multi ? selected : undefined}
-          onClick={(e) => handlers.onOpen(id, e)}
+          onClick={(e) => handlers.current.onOpen(id, e)}
         >
-          {missing ? (
+          {issue === "failed" ? (
             <span className="capture-tile-missing">
               <WarnIcon size={16} />
             </span>
@@ -191,7 +209,8 @@ export const CaptureTile = memo(function CaptureTile({
               alt=""
               loading="lazy"
               draggable={false}
-              onError={() => handlers.onMissing(id)}
+              onError={() => handlers.current.onThumbnail(id, "failed")}
+              onLoad={missing ? () => handlers.current.onThumbnail(id, undefined) : undefined}
             />
           )}
         </button>

@@ -74,6 +74,28 @@ describe("截图侧栏：动作", () => {
     expect(ipc.forget).not.toHaveBeenCalled();
   });
 
+  it.each([true, false])("删除缺图再撤销：只重新加载恢复的那张（撤销前列表已刷新 %s）", async (refreshed) => {
+    const entries = [entry("a", 1), entry("b", 2)];
+    await show(entries);
+    for (const id of ["a", "b"]) fireEvent.error(tile(id).querySelector("img")!);
+    await act(async () => {
+      fireEvent.keyDown(card("a"), { key: "Delete" });
+    });
+    if (refreshed) {
+      ipc.history.mockResolvedValue(entries.slice(1));
+      await act(async () => retryCaptureHistory());
+      expect(tile("a")).toBeNull();
+    }
+    ipc.undo.mockResolvedValueOnce({ restoredIds: ["a"], clippedIds: [] });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    });
+    ipc.history.mockResolvedValue([...entries]);
+    await act(async () => retryCaptureHistory());
+    expect(tile("a").querySelector("img")).not.toBeNull();
+    expect(tile("b").querySelector("img")).toBeNull();
+  });
+
   it("到了后端的撤销时限：提示自己关掉，不再给“撤销”（悬停暂停计时也一样）", async () => {
     // 计时也走假时钟：时限前一毫秒还在，到点就关，和机器快慢无关。
     vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
