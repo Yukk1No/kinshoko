@@ -164,3 +164,51 @@ it("钉图菜单出错：收起这一次，不留东西挡住桌面；下一次�
   await act(() => emit("desktop-menu", open(2)));
   expect(await screen.findByText("菜单")).toBeTruthy();
 });
+
+const menuRequest = (generation: number) => ({
+  generation,
+  surface: { x: 30, y: 40, window: { x: 0, y: 0, width: 800, height: 600 } },
+  menu: {
+    pin: "p",
+    capture: true,
+    opacity: 100,
+    locked: false,
+    actualSize: true,
+    veiled: false,
+    copyBlocked: false,
+    canCollect: false,
+    confirmReveal: false,
+  },
+});
+
+it("钉图菜单显示回执断线时收起本次菜单，关闭断线后下一代仍可用", async () => {
+  const backend = fakeBackend.typed({
+    desktop_menu: menuRequest(11),
+    desktop_menu_shown: ({ generation }) => (generation === 11 ? Promise.reject(new Error("ipc down")) : null),
+    close_desktop_menu: () => Promise.reject(new Error("ipc down")),
+  });
+  render(<DesktopMenuWindow />);
+  await waitFor(() => expect(backend.calls("close_desktop_menu").map((c) => c.args)).toEqual([{ generation: 11 }]));
+  expect(screen.queryByRole("menu")).toBeNull();
+  await act(() => emit("desktop-menu", menuRequest(12)));
+  expect(await screen.findByRole("menu")).toBeTruthy();
+  await waitFor(() => expect(backend.calls("desktop_menu_shown").at(-1)?.args).toEqual({ generation: 12 }));
+});
+
+it("旧菜单的显示失败迟到时不能关掉新菜单", async () => {
+  const late = Promise.withResolvers<null>();
+  const backend = fakeBackend.typed({
+    desktop_menu: menuRequest(21),
+    desktop_menu_shown: ({ generation }) => (generation === 21 ? late.promise : null),
+    close_desktop_menu: null,
+  });
+  render(<DesktopMenuWindow />);
+  await waitFor(() => expect(backend.calls("desktop_menu_shown")).toHaveLength(1));
+  await act(() => emit("desktop-menu", menuRequest(22)));
+  await waitFor(() => expect(backend.calls("desktop_menu_shown")).toHaveLength(2));
+  await act(async () => late.reject(new Error("late")));
+  expect(screen.getByRole("menu")).toBeTruthy();
+  expect(backend.calls("close_desktop_menu")).toHaveLength(0);
+  fireEvent.blur(window);
+  expect(backend.calls("close_desktop_menu").map((c) => c.args)).toEqual([{ generation: 22 }]);
+});

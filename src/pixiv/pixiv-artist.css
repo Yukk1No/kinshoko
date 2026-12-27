@@ -1,9 +1,9 @@
 /* 单画师页卷首名片（#957，订阅页补充件 §2.4）：嵌在作品墙的墙头插槽里，随瀑布流滚出视口。墙的顶部已经留出
-   顶行（--pw-top），名片从那里起，不再另加外距；画布上的浮纸卡，静止不浮起。宽档一行高 68（12 + 44 + 12）。 */
+   顶行（--pw-top），名片从那里起，不再另加外距；画布上的浮纸卡，静止不浮起。宽档至少 68（12 + 44 + 12），按钮折行时随内容增高。 */
 
 .pw-artist-hero {
   box-sizing: border-box;
-  height: 68px;
+  min-height: 68px;
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -19,7 +19,7 @@
 @container (max-width: 359px) {
   .pw-artist-hero {
     margin: 0 8px 8px;
-    height: 96px;
+    min-height: 96px;
     display: grid;
     grid-template-rows: minmax(0, 1fr) auto;
     align-items: stretch;
@@ -45,7 +45,7 @@
   background: var(--accent-soft);
   color: var(--accent-strong);
   font-size: 16px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
 }
 

@@ -375,7 +375,10 @@ describe("导入对话框与右下角卡片（#98）", () => {
       <>
         <style>{importCss + dialogsTasksCss}</style>
         {bar({
-          report: { ...report, items: [{ path, outcome: { kind: "readFailed", reason: { code: "system", detail } } }] },
+          report: {
+            ...report,
+            items: [{ path, outcome: { kind: "readFailed", reason: { code: "message", message: detail } } }],
+          },
         })}
       </>,
     );

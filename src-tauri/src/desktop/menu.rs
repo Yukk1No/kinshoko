@@ -11,6 +11,9 @@
 //!
 //! 线程规则同 [`super`]：持有锁时不调用窗口 API。
 
+use std::sync::mpsc::{self, RecvTimeoutError, SyncSender};
+use std::time::Duration;
+
 use kinshoko_core::desktop::ScreenRect;
 use kinshoko_core::desktop::{PinMenu, PinMenuOpen, menu_surface};
 use kinshoko_core::diagnostics::{LogEvent, WindowKind};
@@ -28,9 +31,13 @@ use crate::window_events::{self, WindowRequest};
 
 pub const MENU_WINDOW: &str = window_pages::DESKTOP_MENU.label;
 
+// The page acknowledges every two seconds. Allow several missed frames on cold start.
+const PAGE_TIMEOUT: Duration = Duration::from_secs(8);
+
 /// 菜单窗口的状态：最近一次菜单的编号，以及此刻打开着的那一次。
 #[derive(Default)]
 pub struct MenuState {
+    instance: u64,
     generation: u32,
     open: Option<OpenMenu>,
     previous_foreground: Option<isize>,
@@ -40,11 +47,32 @@ pub struct MenuState {
 
 struct OpenMenu {
     request: PinMenuOpen,
+    shown: bool,
+    heartbeat: SyncSender<()>,
     // Dropping this ticket restores keys even if the dispatcher rejects the close.
     keys: MenuKeyTicket,
 }
 
 impl MenuState {
+    fn destroyed(&mut self, instance: u64) {
+        if self.instance == instance {
+            self.open = None;
+            self.previous_foreground = None;
+        }
+    }
+
+    fn acknowledge(&mut self, generation: u32) -> bool {
+        let Some(open) = self.open.as_mut() else {
+            return false;
+        };
+        if open.request.generation != generation {
+            return false;
+        }
+        // A queued heartbeat already covers this interval. Never refocus on renewal.
+        let _ = open.heartbeat.try_send(());
+        !std::mem::replace(&mut open.shown, true)
+    }
+
     fn take(&mut self, generation: u32) -> Option<(OpenMenu, Option<isize>)> {
         if self.open.as_ref()?.request.generation != generation {
             return None;
@@ -65,24 +93,30 @@ pub fn popup(app: &AppHandle, menu: PinMenu, keys: MenuKeyTicket) -> Result<(), 
     )
     .ok_or_else(|| CommandError::new(ErrorKind::NoMonitor, "找不到显示器"))?;
     // Windows 上 WebView2 需要从后台线程建窗口。窗口复用后的摆放、显示和隐藏都在界面线程排序。
-    let window = match app.get_webview_window(MENU_WINDOW) {
-        Some(window) => window,
-        None => build(app).or_else(|error| app.get_webview_window(MENU_WINDOW).ok_or(error))?,
-    };
+    if app.get_webview_window(MENU_WINDOW).is_none() {
+        build(app).or_else(|error| app.get_webview_window(MENU_WINDOW).ok_or(error))?;
+    }
     let handle = app.clone();
     app.run_on_main_thread(move || {
+        let Some(window) = handle.get_webview_window(MENU_WINDOW) else {
+            return;
+        };
+        let (heartbeat, receipts) = mpsc::sync_channel(1);
         #[cfg(windows)]
         let previous_foreground = super::win32::foreground_window().map(|(hwnd, _)| hwnd);
         #[cfg(not(windows))]
         let previous_foreground = None;
         let open = {
             let mut menus = lock(&state(&handle).menu);
+            let Some(generation) = menus.generation.checked_add(1) else {
+                return;
+            };
             if !keys.activate() {
                 return;
             }
-            menus.generation = menus.generation.wrapping_add(1);
+            menus.generation = generation;
             let open = PinMenuOpen {
-                generation: menus.generation,
+                generation,
                 surface,
                 menu,
             };
@@ -93,10 +127,22 @@ pub fn popup(app: &AppHandle, menu: PinMenu, keys: MenuKeyTicket) -> Result<(), 
             );
             menus.open = Some(OpenMenu {
                 request: open.clone(),
+                shown: false,
+                heartbeat,
                 keys,
             });
             open
         };
+        let app = handle.clone();
+        let generation = open.generation;
+        if let Err(error) = std::thread::Builder::new().spawn(move || {
+            watch_page(&app, generation, receipts);
+        }) {
+            close_on_main(&handle, generation);
+            // 不上界面：菜单监视线程启动失败的诊断。
+            crate::run_log::warn("无法监视钉图菜单", error);
+            return;
+        }
         // Set the new generation first because moving the window may cause a resize callback.
         if let Err(error) = place(&window, surface.window) {
             close_on_main(&handle, open.generation);
@@ -109,6 +155,31 @@ pub fn popup(app: &AppHandle, menu: PinMenu, keys: MenuKeyTicket) -> Result<(), 
         }
     })
     .map_err(CommandError::system)
+}
+
+// Dropping OpenMenu disconnects the receiver immediately, even when the window is reused.
+fn watch_page(app: &AppHandle, generation: u32, receipts: mpsc::Receiver<()>) {
+    loop {
+        match receipts.recv_timeout(PAGE_TIMEOUT) {
+            Ok(()) => continue,
+            Err(RecvTimeoutError::Disconnected) => return,
+            Err(RecvTimeoutError::Timeout) => break,
+        }
+    }
+    // Release keys even if the UI dispatcher itself is stalled.
+    let Some((open, previous)) = lock(&state(app).menu).take(generation) else {
+        return;
+    };
+    drop(open);
+    let handle = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || {
+        if lock(&state(&handle).menu).generation == generation {
+            hide_on_main(&handle, previous);
+        }
+    }) {
+        // 不上界面：超时收起失败的诊断。
+        crate::run_log::warn("钉图菜单超时后无法收起", error);
+    }
 }
 
 fn foreground_for_popup(
@@ -146,10 +217,17 @@ fn build(app: &AppHandle) -> Result<tauri::WebviewWindow, CommandError> {
         super::win32::make_tool_window(hwnd.0 as isize);
     }
     let handle = app.clone();
-    window.on_window_event(move |event| {
-        if let WindowEvent::Resized(size) = event {
+    let instance = {
+        let mut menus = lock(&state(app).menu);
+        menus.instance += 1;
+        menus.instance
+    };
+    window.on_window_event(move |event| match event {
+        WindowEvent::Destroyed => lock(&state(&handle).menu).destroyed(instance),
+        WindowEvent::Resized(size) if lock(&state(&handle).menu).instance == instance => {
             keep_on_monitor(&handle, *size);
         }
+        _ => {}
     });
     Ok(window)
 }
@@ -182,11 +260,7 @@ pub fn current(app: &AppHandle) -> Option<PinMenuOpen> {
 pub fn shown(app: &AppHandle, generation: u32) {
     let handle = app.clone();
     if let Err(error) = app.run_on_main_thread(move || {
-        let current = lock(&state(&handle).menu)
-            .open
-            .as_ref()
-            .is_some_and(|open| open.request.generation == generation);
-        if !current {
+        if !lock(&state(&handle).menu).acknowledge(generation) {
             return;
         }
         if let Some(window) = handle.get_webview_window(MENU_WINDOW) {
@@ -234,6 +308,12 @@ fn release_after_dispatch_error(app: &AppHandle, generation: u32, error: impl st
 
 fn close_on_main(app: &AppHandle, generation: u32) -> Option<String> {
     let (open, previous_foreground) = lock(&state(app).menu).take(generation)?;
+    hide_on_main(app, previous_foreground);
+    drop(open.keys);
+    Some(open.request.menu.pin)
+}
+
+fn hide_on_main(app: &AppHandle, previous_foreground: Option<isize>) {
     let mut focused = false;
     if let Some(window) = app.get_webview_window(MENU_WINDOW) {
         focused = window.is_focused().unwrap_or(false);
@@ -244,9 +324,7 @@ fn close_on_main(app: &AppHandle, generation: u32) -> Option<String> {
             Err(error) => crate::run_log::warn("无法隐藏钉图菜单", error),
         }
     }
-    drop(open.keys);
     super::edge::restore_menu_focus(focused, previous_foreground);
-    Some(open.request.menu.pin)
 }
 
 /// 关掉此刻打开着的菜单（换一桌钉图之前，#591）。没有打开的菜单时什么都不做。
@@ -280,14 +358,20 @@ fn place(window: &tauri::WebviewWindow, rect: ScreenRect) -> Result<(), CommandE
 mod tests {
     use super::*;
 
-    #[test]
-    fn dispatch_failure_releases_only_the_matching_generation() {
+    fn opened() -> (MenuState, MenuKeyGate, mpsc::Receiver<()>) {
         let gate = pin_shell::MenuKeyGate::default();
-        let mut state = MenuState::default();
+        let mut state = MenuState {
+            instance: 3,
+            generation: 2,
+            ..MenuState::default()
+        };
         let keys = gate.open();
         assert!(keys.activate());
+        let (heartbeat, receipts) = mpsc::sync_channel(1);
         state.open = Some(OpenMenu {
             keys,
+            shown: false,
+            heartbeat,
             request: PinMenuOpen {
                 generation: 2,
                 surface: menu_surface(
@@ -313,6 +397,28 @@ mod tests {
                 },
             },
         });
+        (state, gate, receipts)
+    }
+
+    #[test]
+    fn only_the_current_window_can_release_a_shown_menu() {
+        let (mut state, gate, receipts) = opened();
+        assert!(!state.acknowledge(1));
+        assert!(receipts.try_recv().is_err());
+        assert!(state.acknowledge(2));
+        receipts.try_recv().unwrap();
+        assert!(!state.acknowledge(2));
+        receipts.try_recv().unwrap();
+        state.destroyed(2);
+        assert!(gate.is_open());
+        state.destroyed(3);
+        assert!(!gate.is_open());
+        assert!(!state.acknowledge(2));
+    }
+
+    #[test]
+    fn timeout_and_dispatch_failure_release_only_the_matching_generation() {
+        let (mut state, gate, _receipts) = opened();
         assert!(state.take(1).is_none());
         assert!(gate.is_open());
         assert!(state.take(2).is_some());

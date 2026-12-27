@@ -190,7 +190,7 @@ describe("编辑条件", () => {
         .getByRole("button", { name: /原文件夹已删除/ })
         .getAttribute("aria-haspopup"),
     ).toBe("listbox");
-    within(dialog).getByText("原来的来源文件夹已被删除，请先重新选择收图范围");
+    within(dialog).getByText("原文件夹已删除，请重新选择收图范围");
     expect(dialog.querySelector(".smart-folder-outcome")).toBeNull();
     fireEvent.click(within(dialog).getByRole("button", { name: "改用整个图库" }));
     await within(dialog).findByText("原 2 张 → 现 2 张");
@@ -215,7 +215,7 @@ describe("编辑条件", () => {
     await waitFor(() => expect(place.textContent).toBe("横图"));
     expect(dialogChips()).toEqual(["“竖”"]);
     await within(dialog).findByText("当前符合 2 张");
-    within(dialog).getByText("之后「横图」内的新图会自动收进来");
+    within(dialog).getByText("之后「横图」内符合条件的新图会自动收进来");
     expect(wallQuery(fake).scope).toEqual({ kind: "library", libraryId: "L1", scope: { kind: "all" } });
     expect(chips()).toEqual([]);
   });

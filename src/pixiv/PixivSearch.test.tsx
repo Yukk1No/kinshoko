@@ -177,7 +177,7 @@ describe("订阅页的搜索", () => {
     const rows = within(list).getAllByRole("listitem");
     expect(within(rows[1]).getByRole("button", { name: "已关注" }).getAttribute("aria-pressed")).toBe("true");
     fireEvent.click(within(rows[0]).getByRole("button", { name: "关注" }));
-    expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "31", on: true });
+    expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "31", on: true, private: false });
     expect(within(rows[0]).getByRole("button", { name: "已关注" })).toBeTruthy();
     fireEvent.click(within(rows[0]).getByRole("button", { name: /林一号/ }));
     expect(screen.getByRole("heading", { name: "林一号" })).toBeTruthy();
@@ -344,7 +344,7 @@ describe("在 pixiv 上关注", () => {
     const band = await inspectWork("作品following，小林");
     fireEvent.click(within(band).getByRole("button", { name: "关注" }));
     await waitFor(() => expect(fake.calls("subscription_set_follow")).toHaveLength(1));
-    expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "77", on: true });
+    expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "77", on: true, private: false });
     expect(within(band).getByRole("button", { name: "已关注" })).toBeTruthy();
 
     fireEvent.click(place("画师"));

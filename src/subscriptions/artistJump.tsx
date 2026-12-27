@@ -97,7 +97,7 @@ export function ArtistJump({
   const login = status?.login;
   const accountId = status?.enabled && login && login.state !== "loggedOut" ? login.account.userId : "";
   const ownerUserId = login?.state === "loggedIn" ? accountId : "";
-  const memory = useBookmarkMemory(accountId);
+  const memory = useBookmarkMemory(accountId, ownerUserId, safe, generation);
   const active = section === "subscriptions";
   // Keep the departing page intact during its slide, but never replay a visit on re-entry.
   const departing = useRef<Visit | null>(null);
