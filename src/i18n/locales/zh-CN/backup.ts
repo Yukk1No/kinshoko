@@ -112,6 +112,7 @@ export default {
     fileName: "Kinshoko 备份 {{date}}",
     writing: "正在写入 {{done}} / {{total}}",
     preparing: "正在准备…",
+    partialSave: "备份已保存，部分内容没存进去",
     saved: "备份文件已保存（{{size}}）",
     leftOut: "没存进文件的内容",
     chooseLibraries: "要备份的图库",
@@ -135,6 +136,8 @@ export default {
     settings: "偏好设置",
     settingsItem: "随这份备份恢复",
     /** 恢复出的图库默认名，与写进图库的名称一致。 */
+    checkingNames: "正在核对图库名称…",
+    retryNames: "重试核对",
     nameTaken: "已有同名图库",
     willCreate: "将新建「{{name}}」",
     renameShort: "重命名",

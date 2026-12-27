@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Archive, RotateCcw } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
@@ -30,6 +30,7 @@ export function BackupFileSettings() {
   const { t } = useTranslation("backup", { keyPrefix: "file" });
   const { status } = useBackupStatus();
   const toast = useToast();
+  const lastNotice = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   /**
    * 有几个图库或有打不开的图库时先选：打不开的列出原因、不能勾，免得以为都存进去了。
@@ -53,10 +54,13 @@ export function BackupFileSettings() {
     if (!path) return;
     setStarting(true);
     setError(null);
-    setLeftOut([]);
     try {
       const report = await exportBackupFile(path, libraries);
-      toast.show({ title: t("saved", { size: formatBytes(report.bytes) }), tone: "success" });
+      // 离开设置页后也要能看到遗漏，直到画师关闭提示或下一份备份保存完成。
+      if (lastNotice.current) toast.close(lastNotice.current);
+      lastNotice.current = report.uncovered.length
+        ? toast.show({ title: t("partialSave"), tone: "alert", timeout: 0 })
+        : toast.show({ title: t("saved", { size: formatBytes(report.bytes) }), tone: "success" });
       setLeftOut(report.uncovered);
     } catch (e) {
       if (!isErrorCode(e, "fileExportCancelled")) fail(e);

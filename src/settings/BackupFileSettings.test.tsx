@@ -244,6 +244,31 @@ describe("备份文件", () => {
     expect(within(none).getByRole<HTMLButtonElement>("button", { name: "下一步" }).disabled).toBe(true);
   });
 
+  it("离开备份页后保存才完成，仍能看到遗漏警告", async () => {
+    const pending = Promise.withResolvers<PackageExportReport>();
+    const fake = backend({
+      registered_libraries: [],
+      backup_status: empty,
+      pick_backup_file: "E:/全部.ksk",
+      export_backup_file: () => pending.promise,
+    });
+    const { rerender } = render(
+      <ToastProvider>
+        <BackupFileSettings />
+      </ToastProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "存为文件" }));
+    await waitFor(() => expect(fake.calls("export_backup_file")).toHaveLength(1));
+    rerender(<ToastProvider>{null}</ToastProvider>);
+    await act(async () =>
+      pending.resolve({
+        ...exported,
+        uncovered: [{ kind: "library", group: { id: "g1", name: "人体" }, libraryId: "B", libraryName: null }],
+      }),
+    );
+    expect(screen.getByText("备份已保存，部分内容没存进去").getAttribute("data-type")).toBe("alert");
+  });
+
   it("没存进文件的参考组在保存后列出来", async () => {
     backend({
       registered_libraries: [{ library: { id: "A", name: "主库", root: "D:\主库" }, unavailable: null }],
@@ -261,6 +286,8 @@ describe("备份文件", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "存为文件" }));
     const list = await screen.findByRole("list", { name: "没存进文件的内容" });
+    expect(screen.queryByText(/备份文件已保存/)).toBeNull();
+    expect(screen.getByText("备份已保存，部分内容没存进去").getAttribute("data-type")).toBe("alert");
     expect(list.textContent).toContain("参考组「人体」引用的图库没在本机打开");
   });
 

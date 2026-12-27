@@ -210,6 +210,30 @@ it("refreshes personal approximate labels when shared display names change", asy
 });
 
 describe("偏好设置备份", () => {
+  it("取消恢复预览后每次导出都另选文件，取消另存为不写入", async () => {
+    const source = "C:/old.kinshoko-settings";
+    const target = "D:/new.kinshoko-settings";
+    const destinations = [null, target];
+    const fake = backend({
+      pick_application_settings: ({ save }) => (save ? (destinations.shift() ?? null) : source),
+      preview_application_settings: { fingerprint: "old", safeMode: true },
+      export_application_settings: null,
+    });
+    render(<SettingsPanel initialTab="backup" />);
+    fireEvent.click(await screen.findByRole("button", { name: "恢复…" }));
+    const preview = await screen.findByRole("group", { name: "确认替换偏好设置" });
+    fireEvent.click(within(preview).getByRole("button", { name: "取消" }));
+    const save = screen.getByRole<HTMLButtonElement>("button", { name: "导出" });
+    fireEvent.click(save);
+    await waitFor(() => expect(save.disabled).toBe(false));
+    expect(fake.calls("export_application_settings")).toHaveLength(0);
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(fake.calls("export_application_settings").map((c) => c.args)).toEqual([{ path: target }]),
+    );
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "偏好设置备份文件" }).value).toBe(source);
+  });
+
   it("只在读取兼容备份并确认替换范围后恢复", async () => {
     const fake = backend({
       preview_application_settings: { fingerprint: "fixed-backup", safeMode: true },
