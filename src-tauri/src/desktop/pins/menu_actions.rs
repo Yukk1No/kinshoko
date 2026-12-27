@@ -100,14 +100,14 @@ pub async fn pin_menu_action(
         return Ok(None);
     }
     if action == ACTION_COPY {
-        // A pin copy supersedes pending reference copies before any worker can run.
+        // A pin copy supersedes pending image copies before any worker can run.
         let request = CopyRequest::begin();
         return blocking::command(move || {
             let capture_id = lock(&state(&app).pins)
                 .get(&pin)
                 .and_then(|r| r.capture_id.clone());
             let copied = match capture_id {
-                Some(capture_id) => copy_capture_image(&app, &capture_id),
+                Some(capture_id) => copy_capture_image(&app, &capture_id, request),
                 None => copy_reference_pin(&app, &pin, request),
             };
             Ok(Some(match copied {
@@ -212,6 +212,7 @@ fn open_pin_request(saved: &SavedPin, copy_blocked: bool) -> Result<OpenInKinsho
 pub(in crate::desktop) fn copy_capture_image(
     app: &AppHandle,
     capture_id: &str,
+    request: CopyRequest<'_>,
 ) -> Result<(), CommandError> {
     let lease = lock(&state(app).history)
         .lease(capture_id)
@@ -220,7 +221,7 @@ pub(in crate::desktop) fn copy_capture_image(
         .map_err(CommandError::system)?
         .into_srgb()
         .map_err(kinshoko_core::desktop::CaptureError::from)?;
-    copy_to_clipboard(app, &image)
+    copy_to_clipboard(app, &image, request)
 }
 
 /// 复制资料库钉图（#289）：钉图显示的那一块原图像素（局部钉图只取局部，不带翻转旋转）。经浏览视角：
