@@ -90,19 +90,11 @@
   border-radius: var(--r-l);
   background: var(--accent-soft);
   color: var(--accent-strong);
-  box-shadow: var(--notice-icon-inset);
 }
 .wall-drop-cover > .k-name {
   max-width: 100%;
 }
-.wall-drop-above {
-  color: var(--ink-2);
-  font-size: 12px;
-  line-height: 18px;
-}
 .wall-drop-name {
-  font-size: 16px;
-  font-weight: 600;
   line-height: 22px;
 }
 .wall-drop-count {

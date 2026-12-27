@@ -80,8 +80,8 @@ function DropSlot({
             <span className="wall-drop-icon">
               <FolderOpen size={24} strokeWidth={1.75} trigger="none" aria-hidden="true" />
             </span>
-            <Name className="wall-drop-above">{above}</Name>
-            <Name className="wall-drop-name">{target}</Name>
+            <Name className="k-description">{above}</Name>
+            <Name className="k-title wall-drop-name">{target}</Name>
             {count !== undefined && <span className="wall-drop-count">{t("drop.count", { count })}</span>}
           </div>
         </div>
