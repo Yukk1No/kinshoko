@@ -244,13 +244,18 @@ describe("备份文件", () => {
     expect(within(none).getByRole<HTMLButtonElement>("button", { name: "下一步" }).disabled).toBe(true);
   });
 
-  it("离开备份页后保存才完成，仍能看到遗漏警告", async () => {
+  it("离开备份页后仍能看到遗漏警告，返回后完整保存会清除旧警告", async () => {
     const pending = Promise.withResolvers<PackageExportReport>();
+    let first = true;
     const fake = backend({
       registered_libraries: [],
       backup_status: empty,
       pick_backup_file: "E:/全部.ksk",
-      export_backup_file: () => pending.promise,
+      export_backup_file: () => {
+        if (!first) return exported;
+        first = false;
+        return pending.promise;
+      },
     });
     const { rerender } = render(
       <ToastProvider>
@@ -267,6 +272,14 @@ describe("备份文件", () => {
       }),
     );
     expect(screen.getByText("备份已保存，部分内容没存进去").getAttribute("data-type")).toBe("alert");
+    rerender(
+      <ToastProvider>
+        <BackupFileSettings />
+      </ToastProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "存为文件" }));
+    await screen.findByText("备份文件已保存（3 MB）");
+    await waitFor(() => expect(screen.queryByText("备份已保存，部分内容没存进去")).toBeNull());
   });
 
   it("没存进文件的参考组在保存后列出来", async () => {

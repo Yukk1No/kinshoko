@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Archive, RotateCcw } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
@@ -10,10 +10,13 @@ import { chooseBackupFile } from "../backup/kinshokoFile";
 import { CheckItem, CheckList } from "../ui/Checkbox";
 import { DialogShell } from "../ui/DialogShell";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
-import { useToast } from "../ui/Toast";
+import { type ToastApi, useToast } from "../ui/Toast";
 import { useBackupStatus } from "../state/settings";
 import { uncoveredText } from "./Backup";
 import { useSnapshotRestore } from "./SnapshotRestore";
+
+// 进入恢复子页会卸载备份页，通知仍由同一个 ToastProvider 管理。
+const lastSaveNotice = new WeakMap<ToastApi, string>();
 
 /** 今天的日期，用在建议的文件名里，例如 2026-12-09。 */
 function today(): string {
@@ -30,7 +33,6 @@ export function BackupFileSettings() {
   const { t } = useTranslation("backup", { keyPrefix: "file" });
   const { status } = useBackupStatus();
   const toast = useToast();
-  const lastNotice = useRef<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   /**
    * 有几个图库或有打不开的图库时先选：打不开的列出原因、不能勾，免得以为都存进去了。
@@ -57,10 +59,12 @@ export function BackupFileSettings() {
     try {
       const report = await exportBackupFile(path, libraries);
       // 离开设置页后也要能看到遗漏，直到画师关闭提示或下一份备份保存完成。
-      if (lastNotice.current) toast.close(lastNotice.current);
-      lastNotice.current = report.uncovered.length
+      const previous = lastSaveNotice.get(toast);
+      if (previous) toast.close(previous);
+      const notice = report.uncovered.length
         ? toast.show({ title: t("partialSave"), tone: "alert", timeout: 0 })
         : toast.show({ title: t("saved", { size: formatBytes(report.bytes) }), tone: "success" });
+      lastSaveNotice.set(toast, notice);
       setLeftOut(report.uncovered);
     } catch (e) {
       if (!isErrorCode(e, "fileExportCancelled")) fail(e);
