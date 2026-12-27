@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event";
 import { beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import type { ImportUndoResult } from "../bindings/ImportUndoResult";
@@ -48,4 +49,20 @@ it("撤销失败写明原因，可以重试", async () => {
   fireEvent.click(screen.getByRole("button", { name: "重试", hidden: true }));
   expect(await screen.findByText("已撤销导入")).toBeTruthy();
   await waitFor(() => expect(backend.calls("undo_import_batch")).toHaveLength(2));
+});
+
+it("开启安全模式时收起旧视角的撤销数量", async () => {
+  undo({ undo_import_batch: result(2, 1) });
+  const count = await screen.findByText("1 张导入后有改动，没有撤销");
+  await act(() => emit("safe-mode-setting", true));
+  await waitFor(() => expect(count.isConnected).toBe(false), { timeout: 1000 });
+});
+
+it("切换工作区后不显示旧视角迟到的撤销结果", async () => {
+  const reply = Promise.withResolvers<ImportUndoResult>();
+  const backend = undo({ undo_import_batch: () => reply.promise });
+  await waitFor(() => expect(backend.calls("undo_import_batch")).toHaveLength(1));
+  await act(() => emit("workspace-changed", { revision: "after", libraries: [] }));
+  await act(async () => reply.resolve(result(2, 1)));
+  expect(screen.queryByText("1 张导入后有改动，没有撤销")).toBeNull();
 });

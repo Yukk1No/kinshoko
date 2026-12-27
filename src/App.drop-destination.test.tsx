@@ -280,3 +280,16 @@ it.each([
   expect(sent("undo_import_batch")).toEqual([{ libraryId: "L1", taskId: "T1" }]);
   await waitFor(() => expect(sent("dismiss_import")).toEqual([{ libraryId: "L1", taskId: "T1" }]));
 });
+
+it("外部文件直接进入折起的图库时，停在原地也能临时展开", async () => {
+  backend(library);
+  render(<App />);
+  await screen.findAllByRole("img");
+  const header = await screen.findByRole("button", { name: "展开工作参考" });
+  fireEvent.dragEnter(header, three);
+  fireEvent.dragOver(header, three);
+  fireEvent.dragOver(header, three);
+  expect(await screen.findByRole("button", { name: "人物（1 张）" }, { timeout: 2500 })).toBeTruthy();
+  fireEvent.dragLeave(header, three);
+  expect(await screen.findByRole("button", { name: "展开工作参考" })).toBeTruthy();
+});

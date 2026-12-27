@@ -205,19 +205,25 @@ export function WorkspacePane({
           : t("scope.loadingLibraries");
   const total = forest && connected.length ? connected.reduce((sum, p) => sum + (p.sidebar?.all ?? 0), 0) : undefined;
 
+  const enterLibrary = (id: string, closed: boolean) => {
+    depth.current.set(id, (depth.current.get(id) ?? 0) + 1);
+    if (!closed || spring.current?.id === id) return;
+    stopSpring();
+    spring.current = {
+      id,
+      timer: setTimeout(() => {
+        spring.current = null;
+        setSprung(id);
+      }, SPRING_OPEN_MS),
+    };
+  };
   const springHandlers = (id: string, closed: boolean) => ({
     onDragEnter: (e: DragEvent) => {
-      if (!acceptsDrag(e) && !(acceptsFiles() && e.dataTransfer.types.includes("Files"))) return;
-      depth.current.set(id, (depth.current.get(id) ?? 0) + 1);
-      if (!closed || spring.current?.id === id) return;
-      stopSpring();
-      spring.current = {
-        id,
-        timer: setTimeout(() => {
-          spring.current = null;
-          setSprung(id);
-        }, SPRING_OPEN_MS),
-      };
+      if (acceptsDrag(e) || (acceptsFiles() && e.dataTransfer.types.includes("Files"))) enterLibrary(id, closed);
+    },
+    onDragOver: (e: DragEvent) => {
+      // 直接从窗口外进入图库时，第一次 dragenter 早于导入栏确认接收。只补记这一次。
+      if (!depth.current.has(id) && acceptsFiles() && e.dataTransfer.types.includes("Files")) enterLibrary(id, closed);
     },
     onDragLeave: () => {
       const left = (depth.current.get(id) ?? 1) - 1;

@@ -31,7 +31,10 @@ type Props = {
   creatingIn: string | null;
   setCreatingIn: (id: string | null) => void;
   descendants: boolean;
-  springHandlers: (id: string, closed: boolean) => { onDragEnter: (e: DragEvent) => void; onDragLeave: () => void };
+  springHandlers: (
+    id: string,
+    closed: boolean,
+  ) => { onDragEnter: (e: DragEvent) => void; onDragOver: (e: DragEvent) => void; onDragLeave: () => void };
   reveal: (libraryId: string) => void;
   exportLibrary: (libraryId: string, name: string) => void;
   remove: (registration: LibraryRegistration) => void;
