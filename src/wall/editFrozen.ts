@@ -42,6 +42,9 @@ export async function editFrozen(
   let changed = 0;
   let undoCount = 0;
   let skipped = 0;
+  const reportSkipped = (count: number) => {
+    if (count) o.onNotice(i18n.t("wall:notice.selectionSkipped", { count }));
+  };
   const libraryName = (id: string) => o.libraryName?.(id) ?? id;
   try {
     if (trash) undo = (await workspaceSelectionFreeze(fromStart(view), safe, { kind: "ids", ids: [] })).handle;
@@ -106,7 +109,7 @@ export async function editFrozen(
           ),
         }),
       );
-    if (skipped) o.onNotice(i18n.t("wall:notice.selectionSkipped", { count: skipped }));
+    reportSkipped(skipped);
     if (direct && !changed && !failures.size && !skipped)
       toast.show({ title: i18n.t("inspector:selection.notDirectlyInFolder") });
     if (changed && !failures.size && !skipped && clear && current()) o.onClearSelection();
@@ -144,6 +147,7 @@ export async function editFrozen(
                     );
                 },
               )
+                .then(reportSkipped)
                 .catch((e) => o.onError(errorText(e)))
                 .finally(() => {
                   release();

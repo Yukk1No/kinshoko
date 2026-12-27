@@ -95,10 +95,13 @@ export type WallCardAdapter<T extends WallItem> = {
 
 export type WallSelectionConfig<T extends WallItem> = {
   selected: ReadonlySet<string>;
+  /** Total across all items when selected only contains the current window. */
+  selectedCount?: number;
   onSelectionChange: (next: Set<string>) => void;
   /** Return true to handle a contiguous span before the local selection is expanded. */
   onSpan?: (first: number, last: number, edit: "replace" | "include" | "exclude" | "toggle") => boolean;
-  preserveTraySelection?: boolean;
+  /** Resolve the selection while tray items are still distinct. An outside click supplies its new selection. */
+  onTrayCloseSelection?: (next?: Set<string>) => void;
   onSelectAll?: () => boolean;
   canActOnSelection?: () => boolean;
   onActivate: (item: T) => void;
