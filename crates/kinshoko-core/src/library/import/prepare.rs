@@ -372,7 +372,7 @@ pub(super) fn prepare(
         }
     }
 
-    // 同库已有字节相同的原图：不再暂存与发布，直接合并来源。
+    // 同库已有相同散列的记录：先保留取源方式，提交前核对原文件，缺失时重新暂存。
     if already_stored(inner, &record.sha)
         && !(record.eagle.is_some()
             && record.options.eagle_deleted_content == EagleDeletedContentChoice::AllowThisImport)

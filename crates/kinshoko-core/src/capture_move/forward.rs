@@ -28,11 +28,12 @@ impl CaptureMoves {
             library_id: journal.source_library.clone(),
             image_id: journal.source.image_id.clone(),
         };
-        // 两库都已做完、只差删日志（上次删日志没成）：目标库那张已放开，画师可能已动过它，
-        // 不再按发布核对，只把日志删掉。
+        let fallback = journal.original(&self.root);
+        // 两库都已做完、只差删日志：不再改连或释放，仍在用的目标图要先核实原图。
         if let Some(row) = target.capture_move_row(&journal.request_id, "target")?
             && row.finished
         {
+            target.publish_moving_target(&journal.request_id, &fallback)?;
             journal::remove(&self.root, &journal.request_id)?;
             return Ok(MoveOutcome::Moved {
                 destination: journal.destination.clone(),
@@ -49,8 +50,7 @@ impl CaptureMoves {
             journal.source_library.as_str(),
             journal.destination.library_id.as_str(),
         ]);
-        let image =
-            target.publish_moving_target(&journal.request_id, &journal.original(&self.root))?;
+        let image = target.publish_moving_target(&journal.request_id, &fallback)?;
         let new = CollectedCapture {
             library_id: journal.destination.library_id.clone(),
             image_id: image,
@@ -74,6 +74,12 @@ impl CaptureMoves {
         let still = !refs.is_empty()
             || held
             || host.with_history(|h| h.collected_elsewhere(&old, &journal.capture_id));
+        target.verify_moving_target(
+            &journal.request_id,
+            &new.image_id,
+            &journal.source.sha256,
+            &fallback,
+        )?;
         source.release_moving_source(&journal.request_id, still)?;
         drop(mark);
         target.finish_moving_target(&journal.request_id)?;
