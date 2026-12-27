@@ -11,7 +11,7 @@ import { Tip } from "../ui/Tip";
 import type { ArtistHead } from "./ArtistsView";
 import { ArtistAvatar } from "./ArtistAvatar";
 import { FollowButton } from "./FollowButton";
-import { LibraryPicker, useLibraryHandoff, useLibraryRows } from "./compass/libraries";
+import { LibraryPicker, useLibraryHandoff, useCurrentLibrary } from "./compass/libraries";
 import { LibraryChip, useLibraryChange } from "./LibraryMenu";
 import { useFeedbackContext } from "./useFeedback";
 import { useSubscriptionsContext } from "./useSubscriptions";
@@ -209,7 +209,7 @@ function HeroMenu({
 }) {
   const { t } = useTranslation("subscriptions");
   const subs = useSubscriptionsContext();
-  const { name: library, state } = useLibraryRows(subscription?.libraryId ?? null);
+  const { name: library, state } = useCurrentLibrary(subscription?.libraryId ?? null);
   const handoff = useLibraryHandoff();
   const change = useLibraryChange(() => (subscription ? [subscription] : []));
   const label = t("browse.artistMore", { name: artist.name });
