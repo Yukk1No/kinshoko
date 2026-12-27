@@ -95,12 +95,12 @@ export const collectedLedger = createBackendMirror<string, Ledger>({
   },
   topics: ["workspace"],
   listen: (invalidate) => {
-    let last: { checking: boolean; newCount: number } | null = null;
-    // 自动订阅收完一轮：新收进的作品可能就在墙上。要比较前后两份状态，所以自己挂订阅状态事件。
+    // 墙可能在检查中途才挂载，第一条推送就是结束。沿用已知状态，不另发查询。
+    let last = subscriptionStatusMirror.snapshot(SUBSCRIPTION_STATUS_KEY).value;
     return onSubscriptionStatus((status) => {
-      const next = { checking: status.checking, newCount: status.newCount };
-      const changed = last !== null && ((last.checking && !next.checking) || last.newCount !== next.newCount);
-      last = next;
+      // 一轮内的进度合并到结束时重读一次，即使最后一次计数没变。手动收图仍直接刷新相交页。
+      const changed = !status.checking && last !== null && (last.checking || last.newCount !== status.newCount);
+      last = status;
       if (changed) invalidate();
     });
   },
