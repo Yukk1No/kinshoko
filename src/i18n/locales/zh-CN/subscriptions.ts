@@ -348,6 +348,8 @@ export default {
     bookmarkedState: "已在 pixiv 收藏",
     collectedSome: "已收 {{count}} / {{total}} 页",
     notCollected: "未收",
+    retryFailed: "重试失败项",
+    batchProgress: "已处理 {{processed}}/{{total}} 件，失败 {{failed}} 件",
     batchFavorited_other: "已收藏 {{count}} 件",
     batchCollected_other: "已收进图库 {{count}} 件",
     batchSkipped_other: "跳过 {{count}} 件",
