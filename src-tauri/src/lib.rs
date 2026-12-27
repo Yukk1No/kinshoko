@@ -35,18 +35,28 @@ mod window_events;
 use app_notice::{AppNotice, AppNotices, publish};
 use tauri::{Manager as _, RunEvent};
 
+fn startup_or_exit<T>(result: Result<T, String>) -> T {
+    result.unwrap_or_else(|message| {
+        eprintln!("{message}");
+        #[cfg(windows)]
+        desktop::win32::show_error(ui_text::text(ui_text::Text::StartupFailed), &message);
+        std::process::exit(1);
+    })
+}
+
+fn forward_launch<R: tauri::Runtime>(
+    app: &tauri::AppHandle<R>,
+    args: &[String],
+    open: impl FnOnce(&tauri::AppHandle<R>),
+) {
+    backup::receive_opened_files(app, args);
+    open(app);
+}
+
 pub fn run() {
     shell::start_interface_language();
-    // 数据根目录在建应用之前定下来：各插件的 setup 与第一个窗口都要用（#145）。
-    let data = match data_dirs::prepare() {
-        Ok(data) => data,
-        Err(message) => {
-            eprintln!("{message}");
-            #[cfg(windows)]
-            desktop::win32::show_error(ui_text::text(ui_text::Text::StartupFailed), &message);
-            std::process::exit(1);
-        }
-    };
+    let (dirs, startup_guard) = startup_or_exit(data_dirs::startup());
+    let migrate = startup_guard.is_some();
     let builder = tauri::Builder::default();
     // Always removes tao's unused keyboard/mouse Raw Input registrations. Keeping them
     // breaks pin Esc/R while the main window is in the foreground (#658).
@@ -59,13 +69,18 @@ pub fn run() {
         .plugin(tauri_plugin_single_instance::init(
             |app, args, _cwd| match fidelity_gate::options(&args) {
                 Some(options) => fidelity_gate::start(app, options),
-                None => {
-                    backup::receive_opened_files(app, &args);
-                    shell::open_main_window(app);
-                }
+                None => forward_launch(app, &args, shell::open_main_window),
             },
         ))
-        .manage(data)
+        // Resolve the primary's data before any plugin reads settings.
+        .plugin(
+            tauri::plugin::Builder::<_>::new("data-dirs")
+                .setup(move |app, _api| {
+                    app.manage(startup_or_exit(data_dirs::prepare(dirs, migrate)));
+                    Ok(())
+                })
+                .build(),
+        )
         .manage(backup::OpenedFiles::default())
         .manage(fidelity_gate::GateState::default())
         .manage(AppNotices::new(vec![
@@ -89,7 +104,7 @@ pub fn run() {
                 .arg(shell::AUTOSTART_ARG)
                 .build(),
         )
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle();
             shell::start(handle)?;
             let input = library::start_background(handle);
@@ -114,6 +129,8 @@ pub fn run() {
                 shell::open_main_window(handle);
             }
             shell::yield_shortcuts_to_games(handle);
+            // Further launches can now forward even if we fell back to legacy.
+            drop(startup_guard);
             Ok(())
         })
         // 应用内浏览的 pixiv 图片（#461）：`i.pximg.net` 要带 Referer，经后端转发并缓存。
