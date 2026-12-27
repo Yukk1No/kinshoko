@@ -3,7 +3,6 @@ import { flatCss } from "../test/flatCss";
 import { cssRule } from "../ui/cssRule";
 import pixiv from "./pixiv.css?raw";
 import css from "./pixiv-account.css?raw";
-import card from "./pixiv-card.css?raw";
 
 it("搜索画师卡悬停和按下都保留实心纸面", () => {
   const sheet = flatCss(pixiv);
