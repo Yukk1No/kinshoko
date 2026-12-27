@@ -43,7 +43,7 @@ function createReceiptStore() {
 }
 
 /** 每个挂载实例只有一个轮询器。启动任务可以越过慢读，只有当前上下文最后发出的读取能交付。 */
-function createReceiptPoller(store: ReturnType<typeof createReceiptStore>, report: (problem: string) => void) {
+function createReceiptPoller(store: ReturnType<typeof createReceiptStore>, report: (problem: string | null) => void) {
   let alive = true;
   let sequence = 0;
   let delay = POLL_MIN;
@@ -74,6 +74,7 @@ function createReceiptPoller(store: ReturnType<typeof createReceiptStore>, repor
       return;
     }
     if (!current()) return;
+    report(null);
     if (previousNotices) {
       forgetMissingNotices(previousNotices, new Set(tasks.map((task) => task.taskId)));
       previousNotices = null;
@@ -89,6 +90,7 @@ function createReceiptPoller(store: ReturnType<typeof createReceiptStore>, repor
     },
     invalidate() {
       if (!alive) return;
+      report(null);
       store.dispatch({ kind: "contextInvalidated" });
       schedule(POLL_MIN);
     },
@@ -108,13 +110,20 @@ export function useImportReceipts() {
   const [store] = useState(createReceiptStore);
   const state = useSyncExternalStore(store.subscribe, store.get);
   const view = useMemo(() => projectReceipts(state), [state]);
-  const [problem, setProblem] = useState<string | null>(null);
+  const [readProblem, setReadProblem] = useState<string | null>(null);
+  const [dismissProblems, setDismissProblems] = useState(() => new Map<string, string>());
+  const problem = view.task ? (dismissProblems.get(view.task.taskId) ?? null) : null;
   const poller = useRef<ReturnType<typeof createReceiptPoller> | null>(null);
   useEffect(() => {
-    const poll = createReceiptPoller(store, setProblem);
+    const poll = createReceiptPoller(store, setReadProblem);
     poller.current = poll;
-    const safe = onSafeModeSetting(poll.invalidate),
-      workspace = onWorkspaceChanged(poll.invalidate);
+    const invalidate = () => {
+      if (poller.current !== poll) return;
+      poll.invalidate();
+      setDismissProblems(new Map());
+    };
+    const safe = onSafeModeSetting(invalidate),
+      workspace = onWorkspaceChanged(invalidate);
     const events = onLibraryEvent((event) => {
       if (poller.current !== poll) return;
       if (event.kind === "taskProgress") store.dispatch({ ...event, kind: "progressed" });
@@ -145,11 +154,20 @@ export function useImportReceipts() {
     const closing = task?.report ? task : null;
     store.dispatch({ kind: "dismissRequested", taskId: closing?.taskId ?? null });
     if (!closing) return;
+    const context = store.get().context;
+    setDismissProblems((previous) => {
+      if (!previous.has(closing.taskId)) return previous;
+      const next = new Map(previous);
+      next.delete(closing.taskId);
+      return next;
+    });
     void dismissImport(closing.destination.libraryId, closing.taskId).catch((error) => {
       store.dispatch({ kind: "dismissFailed", taskId: closing.taskId });
-      setProblem(errorText(error));
+      if (context !== store.get().context) return;
+      const message = errorText(error);
+      setDismissProblems((previous) => new Map(previous).set(closing.taskId, message));
     });
   }, [store]);
 
-  return { ...view, problem, started, select, dismiss };
+  return { ...view, readProblem, problem, started, select, dismiss };
 }
