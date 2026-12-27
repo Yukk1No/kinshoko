@@ -269,12 +269,12 @@ fn render_linear(
 /// 钉图上传用（`desktop::pin_colour`）。先等整图解码预算。
 pub(crate) fn decode_upright(
     bytes: &[u8],
+    inspection: &Inspection,
     working: &ColorProfile,
     crop: Option<UprightCrop>,
 ) -> Result<Rgba32FImage, String> {
-    let inspection = inspect(bytes)?.ok_or("不支持的格式")?;
-    let _permit = budget::reserve_decode(&inspection, None).expect("不可取消的等待总会占到");
-    let (w, h, linear) = decode_linear_crop(bytes, &inspection, working, crop)?;
+    let _permit = budget::reserve_decode(inspection, None).expect("不可取消的等待总会占到");
+    let (w, h, linear) = decode_linear_crop(bytes, inspection, working, crop)?;
     let mut upright =
         DynamicImage::ImageRgba32F(Rgba32FImage::from_raw(w, h, linear).ok_or("像素缓冲尺寸不符")?);
     upright.apply_orientation(inspection.orientation);

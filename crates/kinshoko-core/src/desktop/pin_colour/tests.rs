@@ -350,3 +350,24 @@ fn long_png_upload_keeps_only_the_bottom_right_pixels() {
         screenshot(&png(&expected, None)).unwrap()
     );
 }
+
+#[test]
+fn both_crop_paths_reject_empty_outside_and_overflowing_regions() {
+    let bytes = png(&RgbaImage::new(2, 2), None);
+    for (x, width) in [(0, 0), (1, 2), (u32::MAX, 1)] {
+        let crop = Some(Region {
+            x,
+            y: 0,
+            width,
+            height: 1,
+        });
+        assert!(matches!(
+            derivative_crop(&bytes, crop),
+            Err(PinPixelsError::InvalidCrop)
+        ));
+        assert!(matches!(
+            screenshot_crop(&bytes, crop),
+            Err(PinPixelsError::InvalidCrop)
+        ));
+    }
+}

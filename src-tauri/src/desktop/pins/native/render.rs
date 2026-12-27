@@ -200,6 +200,7 @@ fn decode(
         PinContent::Capture { .. } => pin_colour::screenshot_crop(bytes, crop),
         PinContent::Reference { .. } => pin_colour::derivative_crop(bytes, crop),
     }
+    .map_err(|e| e.to_string())
 }
 
 #[derive(Default)]
