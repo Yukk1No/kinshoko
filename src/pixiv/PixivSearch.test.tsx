@@ -303,6 +303,62 @@ describe("搜索的边角", () => {
     expect(fake.calls("subscription_browse").some((c) => (c.args.feed as Feed).kind === "search")).toBe(false);
   });
 
+  async function startLookup(value: string, command: "subscription_find_artist" | "subscription_work") {
+    openSearch();
+    fireEvent.change(searchBox(), { target: { value } });
+    fireEvent.keyDown(searchBox(), { key: "Enter" });
+    await waitFor(() => expect(fake.calls(command)).toHaveLength(1));
+  }
+
+  it("提交画师链接后继续改字，迟到的画师不打断编辑", async () => {
+    const late = Promise.withResolvers<{ userId: string; name: string }>();
+    fake.on("subscription_find_artist", () => late.promise);
+    renderHome();
+    await startLookup("https://www.pixiv.net/users/12345", "subscription_find_artist");
+    fireEvent.change(searchBox(), { target: { value: "新词" } });
+    await act(async () => late.resolve({ userId: "12345", name: "迟到的" }));
+    expect(screen.queryByRole("heading", { name: "迟到的" })).toBeNull();
+    expect(searchBox()).toHaveProperty("value", "新词");
+  });
+
+  it("提交作品 ID 后切到画师，旧查询失败不提示，同一数字能按画师提交", async () => {
+    const late = Promise.withResolvers<never>();
+    fake.on("subscription_work", () => late.promise);
+    renderHome();
+    await startLookup("12345", "subscription_work");
+    fireEvent.click(within(screen.getByRole("group", { name: "找什么" })).getByRole("button", { name: "画师" }));
+    await act(async () => late.reject({ code: "subscriptionSource", reason: { code: "network" } }));
+    expect(document.querySelector('.k-toast[data-tone="error"]')).toBeNull();
+    fireEvent.keyDown(searchBox(), { key: "Enter" });
+    await screen.findByRole("heading", { name: "按 ID 找到的" });
+    expect(fake.calls("subscription_find_artist")[0].args).toEqual({ input: "12345" });
+  });
+
+  it("切到安全模式后，旧视角的作品不打开也不收起编辑条", async () => {
+    const late = Promise.withResolvers<PixivWork>();
+    fake.on("subscription_work", () => late.promise);
+    const { rerender } = renderHome();
+    await startLookup("99", "subscription_work");
+    rerender(
+      <SaveDestinationProvider safe>
+        <PixivHome safe />
+      </SaveDestinationProvider>,
+    );
+    await act(async () => late.resolve(work("99")));
+    expect(queryViewer()).toBeNull();
+    expect(searchBox()).toHaveProperty("value", "99");
+  });
+
+  it("搜索页卸载后，迟到的查找失败不弹提示", async () => {
+    const late = Promise.withResolvers<never>();
+    fake.on("subscription_find_artist", () => late.promise);
+    const { rerender } = renderHome();
+    await startLookup("https://www.pixiv.net/users/12345", "subscription_find_artist");
+    rerender(<div />);
+    await act(async () => late.reject({ code: "subscriptionSource", reason: { code: "network" } }));
+    expect(document.querySelector('.k-toast[data-tone="error"]')).toBeNull();
+  });
+
   it("按 ID 找画师还没回来时收起了搜索，回来也不再打开这位画师", async () => {
     let answer: (artist: { userId: string; name: string }) => void = () => {};
     fake.on("subscription_find_artist", () => new Promise<{ userId: string; name: string }>((done) => (answer = done)));
