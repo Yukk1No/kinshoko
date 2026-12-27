@@ -145,27 +145,11 @@ export function SidebarPane({
   const [folded, toggleFold, closing] = useFolded(libraryId);
   /** 挪完读给读屏用户听的一句。 */
   const [moved, setMoved] = useState("");
-  /**
-   * 还停在这个图库的全部（删掉正在看的之后回到的地方）：撤销时据此决定回不回刚才看的那个。
-   * 图库收起后这一块拿掉了，之后范围怎么变这里都看不到：拿掉了就当作已经离开。
-   */
-  const here = useRef(false);
-  here.current = scopeSelected && scope.kind === "all";
-  const mounted = useRef(false);
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  const stillAtAll = () => mounted.current && here.current;
   const smart = useSmartFolderTree({
     ordinary: directory.folders,
     descendants: descendantCounts,
     libraryId,
-    current: currentSmart,
-    onLeave: () => onScope({ kind: "all" }),
-    stillLeft: stillAtAll,
+    onRemoved: (ids) => leaveRemoved([], ids),
     onError,
     announce: setMoved,
     unfold: (id) => {
@@ -173,6 +157,39 @@ export function SidebarPane({
     },
   });
   const { forest, parents } = smart;
+
+  // 只读已经显示出来的范围。收起图库卸载目录后，旧回执不能再导航。
+  const atAll = scopeSelected && scope.kind === "all";
+  const view = { libraryId, scopeSelected, scope, currentSmart, atAll, onScope, back: smart.back };
+  const latestView = useRef<typeof view | null>(null);
+  const returnToken = useRef<symbol | null>(null);
+  useLayoutEffect(() => {
+    latestView.current = view;
+    if (!atAll) returnToken.current = null;
+    return () => {
+      latestView.current = null;
+    };
+  });
+
+  // 删除确实带走了当前范围才留下撤销入口；中途另选再回到全部也不复位。
+  function leaveRemoved(folders: string[], smartIds: string[]): (() => void) | undefined {
+    const now = latestView.current;
+    if (now?.libraryId !== libraryId) return;
+    const { scope, currentSmart } = now;
+    const viewedFolder =
+      now.scopeSelected && (scope.kind === "folder" || scope.kind === "folderTree") && folders.includes(scope.id);
+    const viewedSmart = currentSmart !== null && smartIds.includes(currentSmart);
+    if (!viewedFolder && !viewedSmart) return;
+    const token = Symbol();
+    returnToken.current = token;
+    now.onScope({ kind: "all" });
+    return () => {
+      const here = latestView.current;
+      if (returnToken.current !== token || here?.libraryId !== libraryId || !here.atAll) return;
+      if (viewedSmart) here.back(currentSmart);
+      else here.onScope(scope);
+    };
+  }
 
   const run = (p: Promise<unknown>) => p.catch((e) => onError(e));
 
@@ -201,14 +218,8 @@ export function SidebarPane({
     const removed = branchIds(node);
     deleteFolder(libraryId, node.id).then(
       (deleted) => {
-        const viewed =
-          scopeSelected && (scope.kind === "folder" || scope.kind === "folderTree") && removed.includes(scope.id)
-            ? scope
-            : null;
-        const viewedSmart = currentSmart !== null && removed.includes(currentSmart) ? currentSmart : null;
-        // 里面的智能文件夹一起删了。
-        smart.removedWith(removed.filter(smart.has));
-        if (viewed) onScope({ kind: "all" });
+        const returnToFolder = leaveRemoved(removed, removed.filter(smart.has));
+        smart.removedWith();
         toast.show({
           title: t("deleteFolder.done"),
           description: node.name,
@@ -219,9 +230,7 @@ export function SidebarPane({
               restoreFolder(libraryId, deleted).then(
                 () => {
                   smart.restored();
-                  if (!stillAtAll()) return;
-                  if (viewed) onScope(viewed);
-                  else if (viewedSmart) smart.back(viewedSmart);
+                  returnToFolder?.();
                 },
                 (e) => onError(e),
               );
