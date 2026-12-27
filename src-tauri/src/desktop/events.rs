@@ -25,7 +25,8 @@ fn pin_refresh(veils: &Mutex<PinVeils>, notice: &AppNotice) -> Option<PinRefresh
             *lock(veils) = restored;
             Some(PinRefresh::All)
         }
-        AppNotice::Library(
+        AppNotice::RegistryChanged
+        | AppNotice::Library(
             LibraryEvent::SafeModeChanged { .. }
             | LibraryEvent::ListStale { .. }
             | LibraryEvent::ImagesChanged { .. },
@@ -372,5 +373,16 @@ mod tests {
         );
         assert!(response.body().starts_with(b"\x89PNG\r\n\x1a\n"));
         no_store(&response);
+    }
+
+    #[test]
+    fn registry_changes_recheck_references_even_without_an_active_library_event() {
+        assert_eq!(
+            pin_refresh(
+                &Mutex::new(PinVeils::new(false)),
+                &AppNotice::RegistryChanged
+            ),
+            Some(PinRefresh::References)
+        );
     }
 }
