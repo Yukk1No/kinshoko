@@ -57,6 +57,12 @@ pub(super) fn restore(
                             .cancel_restore
                             .load(std::sync::atomic::Ordering::SeqCst)
                     },
+                    committing: &|| {
+                        // Zero bytes also means "still preparing". End cancellable
+                        // progress explicitly, without waiting for the next tick.
+                        *lock(&state.restoring) = None;
+                        publish(app);
+                    },
                     progress: &|progress| {
                         *lock(&state.restoring) = Some(progress);
                         // 原图写完的那次一定推送：界面据此收起「取消」。

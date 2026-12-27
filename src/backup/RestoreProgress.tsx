@@ -8,7 +8,7 @@ import { BACKUP_STATUS_KEY, backupStatusMirror } from "../state/settings";
 
 /**
  * 原图写了多少，以及「取消」。总量算出来之前、原图写完之后（只剩核对与发布）显示 `busyText`；
- * 原图写完后不再给取消，那之后的发布一次做完。
+ * 后端在发布前清空进度，零字节的参考组也随即收起取消。
  */
 export function RestoreProgress({ busyText, onError }: { busyText: string; onError: (error: unknown) => void }) {
   const { t } = useTranslation("backup", { keyPrefix: "restore" });
@@ -28,7 +28,7 @@ export function RestoreProgress({ busyText, onError }: { busyText: string; onErr
   return (
     <span className="restore-progress">
       <span role="status">
-        {cancelling
+        {cancelling && progress !== null
           ? t("cancelling")
           : writing
             ? t("progress", { done: formatBytes(progress.doneBytes), total: formatBytes(progress.totalBytes) })
