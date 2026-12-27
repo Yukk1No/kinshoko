@@ -65,14 +65,19 @@ export default {
   drop: {
     choose: "松开即可导入，再选放在哪里",
     into: "松开即可导入到 {{target}}",
+    intoCount_other: "松开即可导入 {{count, number}} 张到 {{target}}",
     inTrash: "回收站内无法导入",
     busy: "正在导入，结束后再拖进来",
+    /** 拖着的件数，写在图片墙让出的那一格里；读不到时不写。 */
+    count_other: "{{count, number}} 张",
   },
   /** 导入结束的提示与结果卡片。 */
   result: {
     label: "导入结果",
     cancelled: "导入已取消",
     done: "导入完成",
+    /** 松手直接放进文件夹，只新增了图时的提示。 */
+    landed_other: "已导入 {{count, number}} 张到 {{folder}}",
     noneImported: "未导入图片",
     close: "关闭导入结果",
     private: "内容处理结果已保留",
@@ -98,6 +103,15 @@ export default {
     retry: "重试失败",
     unsupported: "不支持的格式",
     readFailed: "读取失败：{{error}}",
+  },
+  /** 从结束的提示撤销一次导入。 */
+  undo: {
+    done: "已撤销导入",
+    nothing: "没有撤销图片",
+    kept_other: "{{count, number}} 张导入后有改动，没有撤销",
+    someKept: "部分图片没有撤销",
+    failed: "无法撤销导入：{{error}}",
+    retry: "重试",
   },
   /** 导入前的确认对话框。 */
   plan: {

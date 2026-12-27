@@ -7,6 +7,7 @@ import { useInspectorFocus, WorkspaceDesk, WorkspaceWall } from "./WorkspacePane
 import { useFolderJump } from "./useFolderJump";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
+import { DropGuide } from "../library/DropGuide";
 import { type ImportControl } from "../library/ImportMenu";
 import { inspectorFloats, isNarrow } from "../shell/paneFit";
 import { SlidingMain } from "../shell/WindowSheets";
@@ -315,6 +316,7 @@ export function LibraryWorkspace({
           bodyWidth={bodyWidth}
           inspectorTemporarilyHidden={previewing && inspectorShown}
           onPaneOpen={onPaneOpen}
+          foldersHere={section === "browse"}
         >
           <WorkspaceSidebar
             section={section}
@@ -476,6 +478,7 @@ export function LibraryWorkspace({
                   onUndo: wallExit.cancelAll,
                 })}
               />
+              <DropGuide covered={viewerOpen} cellWidth={() => wall.current?.cellWidth() ?? null} />
               <LibraryViewer
                 viewing={viewing}
                 setViewing={openReference}

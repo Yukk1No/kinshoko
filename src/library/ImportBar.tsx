@@ -5,8 +5,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { formatNumber, percentOf } from "../i18n/format";
 import { useToast } from "../ui/Toast";
-import { useFileDropFolder } from "./SidebarPane";
-import { Name } from "../ui/Name";
+import { FileDragTracker } from "./fileDrag";
 import { ScrollArea } from "../ui/ScrollArea";
 import { Download } from "kubai-icons-react/line";
 import { SealLock } from "../ui/SealLock";
@@ -25,6 +24,7 @@ import {
   pickFiles,
   pickFolder,
   startImport,
+  type DropPrefill,
   type FileDrop,
 } from "../ipc";
 import { EagleLibrariesDialog, ImportPlanDialog, ImportResultCard, type ImportPlan } from "./ImportBarParts";
@@ -33,11 +33,13 @@ import type { Props } from "./importBarTypes";
 export type { FinishedImport, ImportActions, RunningImport } from "./importBarTypes";
 import { chooseSharePackage, openPackages } from "../backup/kinshokoFile";
 import { useImportNotices } from "./useImportNotices";
+import { useImportUndo } from "./useImportUndo";
 import { useImportRecovery } from "./useImportRecovery";
 import { errorText } from "../ipc/commandError";
 
 /**
- * 导入（#98）：选择文件或文件夹，或把它们拖进主窗口；先在对话框里选图库和文件夹（Eagle 另问删过的图），
+ * 导入（#98）：选择文件或文件夹，或把它们拖进主窗口；先在对话框里选图库和文件夹（Eagle 另问删过的图）。
+ * 拖着图片松手时指明了普通文件夹（正在看的或侧栏里指着的），就直接放进去，不再问。
  * 进度是右下角的卡片，可取消或后台进行。结束、出错、上次中断与封印项重复走轻提示（#388）；结束的提示带“查看”，
  * 打开结果回执卡：列出没有进来的文件并可只重试读取失败的项。
  */
@@ -49,6 +51,9 @@ export function ImportBar({
   libraryName,
   destination,
   destinationReady = true,
+  viewedFolder = null,
+  filtered = false,
+  folderAt,
   running,
   finished,
   completions,
@@ -79,7 +84,8 @@ export function ImportBar({
     setPreviewFor(previewScope);
     setPreview(null);
   }
-  const [hovering, setHovering] = useState(false);
+  /** 正拖着能接收的文件；件数可能读不到。 */
+  const [hovering, setHovering] = useState<{ count?: number } | null>(null);
   const { recovery, dismiss: dismissRecovery } = useImportRecovery();
   const [eagleLibraries, setEagleLibraries] = useState<EagleLibraryCandidate[] | null>(null);
   const [lookingForEagle, setLookingForEagle] = useState(false);
@@ -90,12 +96,14 @@ export function ImportBar({
   const occupied = !!running || plan !== null;
   const busy = occupied || preparing;
   const allowNew = enabled && !inTrash && !occupied;
-  if (hovering && (!allowNew || preparing)) setHovering(false);
+  if (hovering && (!allowNew || preparing)) setHovering(null);
   /**
    * 从 Eagle 迁入的任务 id；它结束后进入“标签的外部对应”一步。结束事件可能先于启动命令的
    * 响应到达，所以按 task id 把来源与终态对上，哪个先到都只打开一次（#77 UI-E）。
    */
   const [eagleTasks, setEagleTasks] = useState<ReadonlySet<string>>(() => new Set());
+  /** 松手后没有再问就开始的任务 id：它们结束时的提示能撤销。 */
+  const [directTasks, setDirectTasks] = useState<ReadonlySet<string>>(() => new Set());
   const stepShown = useRef(new Set<string>());
   const [tagStep, setTagStep] = useState(false);
   // 已确认过的搬家提议，不再重复询问。
@@ -116,7 +124,13 @@ export function ImportBar({
   const canRequest = () => canContinue() && inspecting.current === null;
   const reportInspectionError = (error: unknown) => toast.error(t("failed.inspect", { error: errorText(error) }));
 
-  const start = async (paths: string[], fromEagle = false, options?: ImportOptions, fixed?: SaveDestination) => {
+  const start = async (
+    paths: string[],
+    fromEagle = false,
+    options?: ImportOptions,
+    fixed?: SaveDestination,
+    direct = false,
+  ) => {
     if (!latest.current?.enabled || !paths.length) return;
     try {
       setTagStep(false);
@@ -129,6 +143,7 @@ export function ImportBar({
       if (!latest.current) return;
       if (options) optionsByTask.current.set(taskId, options);
       if (fromEagle) setEagleTasks((tasks) => new Set(tasks).add(taskId));
+      if (direct) setDirectTasks((tasks) => new Set(tasks).add(taskId));
       onStarted(taskId, fixed ?? destination ?? { libraryId, folderId: null });
       setPlan(null);
       setEagleLibraries(null);
@@ -137,12 +152,14 @@ export function ImportBar({
     }
   };
   // 手选、拖入、恢复中断与失败重试都经过同一只读预检；取消选择不会启动任务或写入来源。
+  // direct：松手时已指明文件夹。来源里有 Eagle 库或备份时仍要画师决定，照常打开对话框。
   const begin = async (
     origin: "new" | "retry",
     paths: string[],
     fromEagle = false,
     options?: ImportOptions,
     fixed?: SaveDestination,
+    direct = false,
   ) => {
     if (!paths.length || !(origin === "new" ? canRequest() : latest.current?.enabled)) return;
     // 中断提示的“重新导入”可以接手。旧预检返回后不能覆盖计划，也不能替它解除忙态。
@@ -163,7 +180,9 @@ export function ImportBar({
       if (!images.length) return;
       const isEagle = fromEagle || (await importContainsEagle(images));
       if (!allowed()) return;
-      if (isEagle || destination !== undefined) {
+      if (direct && !isEagle && !found.length) {
+        await start(images, false, { eagleDeletedContent: "skipDeleted" }, fixed, true);
+      } else if (isEagle || destination !== undefined) {
         if (fixed) onRetryDestination?.(fixed);
         setPlan({ paths: images, options: options ?? { eagleDeletedContent: "skipDeleted" }, eagle: isEagle });
       } else {
@@ -243,26 +262,30 @@ export function ImportBar({
   };
 
   // 回收站只接收拖放提示。进出回收站或切页要作废旧回信，切换普通文件夹则保留。
-  const dropPrefill = useEffectEvent(() => (destinationReady ? (destination ?? undefined) : undefined));
+  const inView = (target: SaveDestination) =>
+    viewedFolder?.libraryId === target.libraryId && viewedFolder.folderId === target.folderId;
+  const dropPrefill = useEffectEvent((): DropPrefill | undefined =>
+    destinationReady && destination ? { destination, direct: inView(destination) } : undefined,
+  );
   const handleDrop = useEffectEvent((drop: FileDrop) => {
     if (!latest.current?.enabled) return;
     switch (drop.kind) {
       case "error":
-        setHovering(false);
+        setHovering(null);
         toast.error(t("failed.drop", { error: errorText(drop.error) }));
         break;
       case "enter":
-        setHovering(canRequest());
+        setHovering(canRequest() ? { count: drop.count } : null);
         break;
       case "drop":
-        setHovering(false);
+        setHovering(null);
         if (inTrash) toast.show({ title: t("drop.inTrash") });
         // 正在导入时拖进来的不排队：说一声，免得松手后什么都没发生。
         else if (!canRequest()) toast.show({ title: t("drop.busy") });
-        else void begin("new", drop.paths, false, undefined, drop.destination);
+        else void begin("new", drop.paths, false, undefined, drop.destination, drop.direct);
         break;
       case "leave":
-        setHovering(false);
+        setHovering(null);
         break;
     }
   });
@@ -307,6 +330,7 @@ export function ImportBar({
   const percent = percentOf(done, total);
   const sealed = report?.sealedDuplicates && finished;
 
+  const undoImport = useImportUndo(onDismissReport);
   const { receiptOpen, setReceipt, closeReceipt } = useImportNotices({
     finished,
     completions,
@@ -314,6 +338,10 @@ export function ImportBar({
     warnings,
     onSelectTask,
     onShowDestination,
+    directTasks,
+    // 图就落在眼前时不用再去看；加了查找条件或停在别的页时不一定看得到。
+    inView: (target) => enabled && !filtered && inView(target),
+    undo: undoImport,
     recovery,
     dismissRecovery,
     reimport: (paths, library) => void reimport(paths, library),
@@ -436,8 +464,14 @@ export function ImportBar({
         begin={(paths, eagle) => begin("new", paths, eagle)}
         importFolder={importFolder}
       />
-      {hovering &&
-        createPortal(<DropHint library={destinationReady && destination ? libraryName : null} />, document.body)}
+      {hovering && (
+        <FileDragTracker
+          count={hovering.count}
+          viewed={viewedFolder}
+          library={destinationReady && destination ? libraryName : null}
+          folderAt={folderAt}
+        />
+      )}
       {finished && preview?.taskId === finished.taskId && preview.contextKey === contextKey && enabled && (
         <SealedImportPreview
           key={finished.taskId}
@@ -447,19 +481,6 @@ export function ImportBar({
         />
       )}
       <EagleTagStep open={tagStep} libraryId={finished?.libraryId ?? libraryId} onClose={() => setTagStep(false)} />
-    </div>
-  );
-}
-
-function DropHint({ library }: { library: string | null }) {
-  const { t } = useTranslation("importing");
-  const target = useFileDropFolder() ?? library;
-  return (
-    <div className="k-drop-hint" aria-live="polite">
-      <span className="k-drop-hint-card" role="img" aria-label={target ? t("drop.into", { target }) : t("drop.choose")}>
-        <Download size={16} strokeWidth={1.75} aria-hidden="true" trigger="none" />
-        {target && <Name>{target}</Name>}
-      </span>
     </div>
   );
 }

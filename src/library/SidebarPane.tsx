@@ -21,6 +21,7 @@ import { Inbox } from "kubai-icons-react/line";
 import { FluidList, FluidRow } from "../ui/FluidList";
 import { useToast } from "../ui/Toast";
 import { useFolded } from "./useFolded";
+import { useSpringFolders } from "./useSpringFolders";
 import { armFolderDrag, type FolderDragHost } from "./folderDrag";
 import { moveAndSettle, placesNow } from "./folderDragMotion";
 import { keyMove, LAST, locate, placeAfter, type FolderMove, type MixedNode } from "./folderMove";
@@ -73,42 +74,6 @@ function skippedImages(e: DragEvent, images: string[]): number {
   return Math.max(0, dragged.length - images.length);
 }
 
-/** 只在导入提示显示期间标出落点。与 fileDrop 的松手判定一致，智能文件夹不接收文件。 */
-export function useFileDropFolder() {
-  const [name, setName] = useState<string | null>(null);
-  useLayoutEffect(() => {
-    let row: HTMLElement | null = null;
-    const over = (event: globalThis.DragEvent) => {
-      if (!event.dataTransfer?.types.includes("Files")) return;
-      const folder =
-        event.target instanceof Element
-          ? event.target.closest<HTMLElement>("[data-folder-id]:not([data-smart])")
-          : null;
-      const next = folder?.closest("[data-library-id]") ? folder : null;
-      if (next === row) return;
-      row?.removeAttribute("data-drop");
-      row = next;
-      if (row) row.dataset.drop = "files";
-      setName(row?.querySelector(".sidebar-label")?.textContent ?? null);
-    };
-    const leave = (event: globalThis.DragEvent) => {
-      if (!row || !(event.target instanceof Node && row.contains(event.target))) return;
-      if (event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return;
-      row.removeAttribute("data-drop");
-      row = null;
-      setName(null);
-    };
-    window.addEventListener("dragover", over, true);
-    window.addEventListener("dragleave", leave, true);
-    return () => {
-      window.removeEventListener("dragover", over, true);
-      window.removeEventListener("dragleave", leave, true);
-      row?.removeAttribute("data-drop");
-    };
-  }, []);
-  return name;
-}
-
 /** 图片墙上的图拖过来（文件夹自己的拖动用指针事件，见 folderDrag.ts）。 */
 export const acceptsDrag = (e: DragEvent) => e.dataTransfer.types.includes(DRAG_IMAGES) || acceptsFrozen(e);
 
@@ -143,6 +108,7 @@ export function SidebarPane({
   const [creatingUnder, setCreatingUnder] = useState<string | null>(null);
   const toast = useToast();
   const [folded, toggleFold, closing] = useFolded(libraryId);
+  const incoming = useSpringFolders(libraryId, folded);
   /** 挪完读给读屏用户听的一句。 */
   const [moved, setMoved] = useState("");
   const smart = useSmartFolderTree({
@@ -341,7 +307,8 @@ export function SidebarPane({
         const parent = node.children.length > 0;
         const childDraft = newParent === node.id ? newInput : null;
         // 要在这一支里新建文件夹时，沿路折起的先展开，名字输入框才看得见。
-        const fold = parent && folded.has(node.id) && !reveal.has(node.id);
+        // 拖着文件时停在折起的文件夹上，也先展开它。
+        const fold = parent && folded.has(node.id) && !reveal.has(node.id) && !incoming.sprung.has(node.id);
         return (
           <li
             key={node.id}
@@ -393,6 +360,7 @@ export function SidebarPane({
                 current={current({ kind: "folder", id: node.id })}
                 count={smart.hideZero(node.id) ? null : count(node)}
                 drop={dropTarget === node.id}
+                files={incoming.into === node.id ? { count: incoming.count, opening: fold && incoming.hovered } : null}
                 onOpen={() => onScope({ kind: "folder", id: node.id })}
                 onRename={() => setRenaming(node.id)}
                 onFold={() => toggleFold(node.id)}

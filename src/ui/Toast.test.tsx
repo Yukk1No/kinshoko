@@ -75,6 +75,34 @@ it("确认类提示带操作，过一会儿自动消失", async () => {
   await waitFor(() => expect(screen.queryByText("已复制")).toBeNull());
 });
 
+it("文字操作旁边可以并排一个“撤销”图标，各做各的，点了都关掉提示", async () => {
+  const [view, undo] = [vi.fn(), vi.fn()];
+  render(<Grab />);
+  const show = (title: string) =>
+    act(() => {
+      api!.show({ title, tone: "success", action: { label: "查看", onClick: view }, undo });
+    });
+  show("第一次");
+  fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+  expect([view.mock.calls.length, undo.mock.calls.length]).toEqual([0, 1]);
+  await waitFor(() => expect(screen.queryByText("第一次")).toBeNull());
+  show("第二次");
+  fireEvent.click(await screen.findByRole("button", { name: "查看" }));
+  expect([view.mock.calls.length, undo.mock.calls.length]).toEqual([1, 1]);
+  await waitFor(() => expect(screen.queryByText("第二次")).toBeNull());
+});
+
+it("只给 undo、没有别的操作时，就是平常的撤销提示", async () => {
+  const undo = vi.fn();
+  render(<Grab />);
+  act(() => {
+    api!.show({ title: "已导入", undo });
+  });
+  expect(screen.getAllByRole("button", { name: "撤销" })).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+  expect(undo).toHaveBeenCalledTimes(1);
+});
+
 it("“撤销”只显示图标：按钮名称与悬停提示都是共用的“撤销”，点了撤销并关掉提示", async () => {
   const undo = vi.fn();
   render(

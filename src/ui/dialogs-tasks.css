@@ -219,7 +219,8 @@
   margin: 0 2px;
 }
 
-/* Drop hint: the whole window is the drop target. */
+/* Drop hint: the whole window is the drop target. While an ordinary folder is on the wall, the wall itself says where the
+   images go (src/wall/drop-slot.css). */
 .k-drop-hint {
   position: fixed;
   inset: 12px;
@@ -245,9 +246,6 @@
 }
 .k-drop-hint-card svg {
   flex: none;
-}
-.sidebar-item[data-drop="files"] {
-  box-shadow: var(--drop-edge);
 }
 
 @media (prefers-reduced-motion: reduce) {

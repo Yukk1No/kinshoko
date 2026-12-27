@@ -236,6 +236,7 @@ it.each([false, true])(
               kind: "drop",
               paths: ["staged.png"],
               destination: { libraryId: "L", folderId: "F" },
+              direct: true,
             },
       ),
     );
@@ -312,6 +313,7 @@ it("snapshots the sidebar folder at drop, not at the later native path reply", (
     kind: "drop",
     paths: ["D:\\image.png"],
     destination: { libraryId: "other-library", folderId: "target-folder" },
+    direct: true,
   });
   drag("drop");
   reply({ paths: ["D:\\next.png"] });
@@ -357,7 +359,7 @@ const sidebarFolder = (id: string) => {
   return folder;
 };
 const drops = () => handler.mock.calls.map(([drop]) => drop).filter((drop) => drop.kind === "drop");
-const into = (folderId: string) => ({ destination: { libraryId: "L", folderId } });
+const into = (folderId: string) => ({ destination: { libraryId: "L", folderId }, direct: true });
 
 it.each([
   { order: "先后", replies: [0, 1] },
@@ -397,6 +399,43 @@ it("等磁盘路径时又拖进浏览器图片，前一次的文件夹不丢", a
   expect(drops()).toEqual([
     { kind: "drop", paths: ["D:\\a.png"], ...into("A") },
     { kind: "drop", paths: ["staged.png"], ...into("B") },
+  ]);
+});
+
+it("拖进来时报出件数，只数文件；浏览器没给出拖放项时不猜", () => {
+  drag("dragenter", { ...transfer, items: [{ kind: "file" }, { kind: "string" }, { kind: "file" }] });
+  expect(handler).toHaveBeenLastCalledWith({ kind: "enter", paths: [], count: 2 });
+  drag("dragleave");
+  drag("dragenter", { ...transfer, items: [] });
+  expect(handler).toHaveBeenLastCalledWith({ kind: "enter", paths: [] });
+});
+
+/** 拖放项：文件，或（`folder`）一个文件夹。 */
+const item = (folder: boolean) => ({ kind: "file", webkitGetAsEntry: () => ({ isDirectory: folder }) });
+
+it("拖着文件夹时记住位置，但不算直接放进去", () => {
+  fireEvent.drop(sidebarFolder("A"), { dataTransfer: { ...transfer, items: [item(false), item(true)] } });
+  reply({ paths: ["D:\\参考"] });
+  fireEvent.drop(sidebarFolder("B"), { dataTransfer: { ...transfer, items: [item(false)] } });
+  reply({ paths: ["D:\\b.png"] });
+  expect(drops()).toEqual([
+    { kind: "drop", paths: ["D:\\参考"], destination: { libraryId: "L", folderId: "A" } },
+    { kind: "drop", paths: ["D:\\b.png"], ...into("B") },
+  ]);
+});
+
+it("没有指着文件夹行时，用松手那一刻正在看的位置与是否直接放", async () => {
+  stop?.();
+  let viewed = { destination: { libraryId: "L", folderId: "A" as string | null }, direct: true };
+  stop = await onFileDrop(handler, undefined, () => viewed);
+  drag("drop");
+  viewed = { destination: { libraryId: "L", folderId: null }, direct: false };
+  listen.mock.calls.at(-1)![1]({ payload: { request: requestOf(), paths: ["D:\\a.png"] } });
+  drag("drop");
+  listen.mock.calls.at(-1)![1]({ payload: { request: requestOf(), paths: ["D:\\b.png"] } });
+  expect(drops()).toEqual([
+    { kind: "drop", paths: ["D:\\a.png"], ...into("A") },
+    { kind: "drop", paths: ["D:\\b.png"], destination: { libraryId: "L", folderId: null } },
   ]);
 });
 

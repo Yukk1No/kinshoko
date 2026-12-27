@@ -3,6 +3,7 @@ import type { Ref, ReactNode } from "react";
 import type { ImportProgress } from "../bindings/ImportProgress";
 import type { ImportReport } from "../bindings/ImportReport";
 import type { SaveDestination } from "../bindings/SaveDestination";
+import type { DropFolder } from "./fileDrag";
 import type { ImportCompletion } from "./importReceipts";
 
 export type RunningImport = {
@@ -33,12 +34,19 @@ export type Props = {
   libraryName: string;
   destination?: SaveDestination | null;
   destinationReady?: boolean;
+  /** 正在看的普通文件夹；看的不是普通文件夹时为空。拖到图片墙上松手就直接放进它。 */
+  viewedFolder?: DropFolder | null;
+  /** 正在看的文件夹还加了查找条件：放进去的图不一定看得到。 */
+  filtered?: boolean;
+  /** 一行文件夹所在的图库与路径，拖动提示用。 */
+  folderAt?: (destination: SaveDestination) => DropFolder | null;
   running: RunningImport | null;
   finished: FinishedImport | null;
   completions?: readonly ImportCompletion[];
   onStarted: (taskId: string, destination?: SaveDestination) => void;
   onRetryDestination?: (destination: SaveDestination) => void;
-  onDismissReport: () => void;
+  /** 不带任务 id 时关掉选中的回执。 */
+  onDismissReport: (taskId?: string) => void;
   /** 到现有、受安全模式筛选的回收站，由画师决定恢复。 */
   onOpenTrash?: (libraryId: string) => void;
   /** 到导入的位置看结果（结束提示的“打开”）。 */

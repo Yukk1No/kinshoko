@@ -8,6 +8,8 @@ import { stageClipboardImport } from "../ipc";
 import { destinationAvailable, folderChoices, SaveDestinationPicker, useSaveDestination } from "./SaveDestination";
 import { importPrefill } from "./savePrefill";
 import type { SaveDestination } from "../bindings/SaveDestination";
+import type { DropFolder } from "./fileDrag";
+import { folderPath } from "./WorkspacePaneRows";
 import { Select } from "../ui/Select";
 import { WarnIcon } from "../ui/WarnIcon";
 import { useTranslation } from "react-i18next";
@@ -39,7 +41,15 @@ export function ImportMenu({
   ...p
 }: Omit<
   ComponentProps<typeof ImportBar>,
-  "libraryId" | "libraryName" | "running" | "finished" | "completions" | "onStarted" | "onDismissReport"
+  | "libraryId"
+  | "libraryName"
+  | "running"
+  | "finished"
+  | "completions"
+  | "onStarted"
+  | "onDismissReport"
+  | "viewedFolder"
+  | "folderAt"
 > & {
   scope?: WorkspaceScope;
   control?: Ref<ImportControl>;
@@ -80,6 +90,17 @@ export function ImportMenu({
   const active = running !== null;
   const library = context.providers.find((provider) => provider.registration.library.id === destination?.libraryId)
     ?.registration.library;
+  const folderAt = (at: SaveDestination): DropFolder | null => {
+    const provider = context.providers.find((provider) => provider.registration.library.id === at.libraryId);
+    const path = at.folderId === null ? null : folderPath(provider?.sidebar?.folders ?? [], at.folderId);
+    if (!provider || !path || at.folderId === null) return null;
+    return { libraryId: at.libraryId, folderId: at.folderId, library: provider.registration.library.name, path };
+  };
+  // 正在看的普通文件夹。智能文件夹只是查找条件，不算明确的位置，照常再问。
+  const viewed =
+    p.scope?.kind === "library" && (p.scope.scope.kind === "folder" || p.scope.scope.kind === "folderTree")
+      ? folderAt({ libraryId: p.scope.libraryId, folderId: p.scope.scope.id })
+      : null;
   // 菜单、图片墙和快捷键共用导入栏的入口，由它在路径返回和预检期间复核能否发起新导入。
   const via = (action: "files" | "folder" | "eagle" | "sharePackage") => () => {
     actions.current?.[action]();
@@ -160,6 +181,8 @@ export function ImportMenu({
         libraryName={library?.name ?? t("noLibraryChosen")}
         destination={destination}
         destinationReady={context.ready && destinationAvailable(destination, context.providers)}
+        viewedFolder={context.ready ? viewed : null}
+        folderAt={folderAt}
         running={running}
         finished={finished}
         completions={completions}
