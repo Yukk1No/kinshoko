@@ -536,7 +536,7 @@
 .pw-artists {
   display: grid;
   /* 一格和墙上的一列一样宽（`--pw-column`，由墙的密度给）。 */
-  grid-template-columns: repeat(auto-fill, minmax(var(--pw-column), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--pw-column)), 1fr));
   align-content: start;
   gap: 8px;
   margin: 0;
@@ -544,48 +544,7 @@
   list-style: none;
 }
 
-.pw-artist {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  width: 100%;
-  min-height: 64px;
-  padding: 12px;
-  border: 0;
-  border-radius: var(--r);
-  background: var(--canvas-card);
-  box-shadow: var(--canvas-card-lift);
-  color: var(--ink);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-  transition:
-    background-color var(--t-fast) var(--ease),
-    box-shadow var(--t-fast) var(--ease);
-}
-
-.pw-artist:hover {
-  background: var(--canvas-card-hover);
-  box-shadow: var(--canvas-card-lift-hover);
-}
-
-.pw-artist:active {
-  background: var(--paper-1);
-}
-
-.pw-artist:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-
-.pw-artist-name {
-  max-width: 100%;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-/* 搜索到的画师：一格名字，旁边关注。结果套在滚动区里（src/ui/ScrollArea.tsx），外框占住剩下的高度。 */
+/* 搜索画师与目录共用卡片，外框占住剩下的高度。 */
 .pw-results-area {
   flex: 1;
 }
@@ -603,12 +562,6 @@
 .pw-results .pw-artists {
   flex: none;
   overflow: visible;
-}
-
-.pw-artist-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 /* ---- 收好的图飞向图标轨上的图库图标（#448，src/pixiv/flyToLibrary.ts）。放在 `.fx-layer` 里。 ---- */

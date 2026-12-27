@@ -318,7 +318,16 @@ function HomeCanvas({
   function placeView() {
     if (results?.kind === "works")
       return <FeedView {...feedProps} feed={{ kind: "search", word: results.word }} empty={empty.results} />;
-    if (results) return <ArtistResults word={results.word} onArtist={viewArtist} empty={empty.results} />;
+    if (results)
+      return (
+        <ArtistResults
+          safe={safe}
+          directoryControl={directoryControl}
+          word={results.word}
+          onArtist={viewArtist}
+          empty={empty.results}
+        />
+      );
     if (place === "ranking")
       // 只读全年龄榜：R-18 榜不在这里。周期与自动收图在左上的岛里。
       return <FeedView {...feedProps} feed={{ kind: "ranking", period, explicit: false }} empty={empty.ranking} />;

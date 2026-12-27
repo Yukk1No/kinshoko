@@ -144,7 +144,7 @@ export default {
     artistKind: "作品类型",
     illust: "插画",
     manga: "漫画",
-    artistId: "pixiv ID {{id}}",
+    subscribed: "已订阅",
     noArtists: "还没有订阅画师",
     viewArtist: "查看这位画师",
     favoriteWork: "在 pixiv 收藏并收图“{{title}}”",

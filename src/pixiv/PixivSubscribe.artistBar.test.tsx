@@ -99,7 +99,8 @@ describe("单画师页卷首名片", () => {
     await openYamada();
 
     expect(screen.getByRole("option", { name: "作品20，山田" })).toBeTruthy();
-    expect(hero()).toBeTruthy();
+    expect(hero().querySelector(".pw-identity[data-size=hero] .pw-avatar")?.textContent).toBe("山");
+    expect(hero().querySelector(".pw-dir-meta")?.textContent).toBeTruthy();
     expect(hero().textContent).toContain("山田");
     expect(hero().textContent).not.toContain("山田 太郎");
 

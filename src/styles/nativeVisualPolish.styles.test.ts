@@ -125,10 +125,10 @@ describe("放得下就不折、不挤", () => {
     expect(rule(directory, ".pw-dir-top > .k-select").width).toBe("auto");
   });
 
-  it("画师列表的图库按钮不按百分比限宽，宽时两列定宽让各行对齐", () => {
+  it("画师列表的图库按钮不按百分比限宽，宽时操作列定宽让各行对齐", () => {
     expect(rule(directory, '.pw-dir-card[data-mode="list"] .pw-dir-foot .pw-library-chip')["max-width"]).toMatch(/px$/);
     expect(flatCss(directory)).toMatch(
-      /@container \(width >= 640px\)\s*\{\s*\.pw-dir-card\[data-mode="list"\]\s*\{\s*grid-template-columns: auto minmax\(0, 1fr\) \d+px \d+px/,
+      /@container \(width >= 640px\)\s*\{\s*\.pw-dir-card\[data-mode="list"\]\s*\{\s*grid-template-columns: auto minmax\(0, 1fr\) \d+px/,
     );
   });
 

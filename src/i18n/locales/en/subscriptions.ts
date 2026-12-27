@@ -145,7 +145,7 @@ const subscriptions: Translation<typeof zh> = {
     artistKind: "Work type",
     illust: "Illustrations",
     manga: "Manga",
-    artistId: "pixiv ID {{id}}",
+    subscribed: "Subscribed",
     noArtists: "No artist subscriptions yet",
     viewArtist: "View this artist",
     favoriteWork: "Bookmark “{{title}}” on pixiv and add to library",

@@ -39,11 +39,11 @@ const cardOf = (cards: HTMLElement, name: string) =>
   within(cards).getByText(name).closest("[data-user-id]") as HTMLElement;
 
 describe("统一画师目录", () => {
-  it("已订阅画师是带图库与 ⋯ 的卡片，未关注用中性胶囊标出", async () => {
+  it("已订阅画师是带图库与 ⋯ 的卡片，未关注用普通文字标出", async () => {
     renderHome();
     const cards = await artistCards();
     const card = cardOf(cards, "山田");
-    expect(within(card).getByText("未关注")).toBeTruthy();
+    expect(within(card).getByText("未关注").closest(".k-pill")).toBeNull();
     expect(within(card).getByRole("button", { name: "改收进的库，现在收进「参考库」" })).toBeTruthy();
     expect(within(card).getByRole("button", { name: "更多操作：山田" })).toBeTruthy();
     expect(card.closest(".is-subscribed")).toBeTruthy();
@@ -57,7 +57,13 @@ describe("统一画师目录", () => {
     const list = within(mode).getByRole("button", { name: "列表" });
     expect([grid, list].map((b) => b.getAttribute("aria-pressed"))).toEqual(["true", "false"]);
     expect(cards.dataset.mode).toBe("grid");
+    const avatar = (size: string) =>
+      cardOf(cards, "山田").querySelector<HTMLElement>(`.pw-identity[data-size=${size}] .pw-avatar`)!;
+    expect(avatar("card").textContent).toBe("山");
+    const tone = avatar("card").dataset.tone;
+    expect(tone).toBeTruthy();
     fireEvent.click(list);
+    expect(avatar("list").dataset.tone).toBe(tone);
     expect([grid, list].map((b) => b.getAttribute("aria-pressed"))).toEqual(["false", "true"]);
     expect(screen.getByRole("listbox", { name: "画师" }).dataset.mode).toBe("list");
   });
@@ -90,7 +96,7 @@ describe("统一画师目录", () => {
     renderHome();
     const cards = await artistCards();
     const card = cardOf(cards, "白塔");
-    expect(card.closest(".is-quiet")).toBeTruthy();
+    expect(card.closest(".is-quiet[data-muted]")).toBeTruthy();
     fireEvent.click(within(card).getByRole("button", { name: "订阅" }));
     await waitFor(() => expect(fake.calls("artist_subscriptions_set")).toHaveLength(1));
     const { desired } = fake.calls("artist_subscriptions_set")[0].args as {

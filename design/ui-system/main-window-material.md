@@ -44,8 +44,8 @@
 
 订阅页主区没有顶栏，墙直接铺在主区那张纸里；墙上浮着的卡片不是桌面上的纸，不用 `--sheet-lift`、`--sheet-lift-dialog` 与 `--sheet-top`（`src/shell/windowSheets.styles.test.ts` 只许 `frame.css` 写这几个令牌）。
 
-- **单画师页的卷首名片**（`ArtistHeroCard`，`.pw-artist-hero`）：从顶行下沿 `--pw-top` 起，没有另加的上外边距；宽档高 68 px（内边距 12 + 44 px 头像），左右离主区 16 px，下面离墙 12 px，主区窄于 360 px 时左右与下面都收到 8。底色 `--canvas-card`，圆角 `--r`，投影 `--hero-lift`（与已订阅画师卡同一档 `--canvas-card-lift`），静止不浮起。
-- 名片上放头像、名字、插画 / 漫画、订阅、关注、在 pixiv 打开与“⋯”；返回画师名录在左上的岛与 Dock 的返回格里，名片上不放。
+- **单画师页的卷首名片**（`ArtistHeroCard`，`.pw-artist-hero`）：从顶行下沿 `--pw-top` 起，没有另加的上外边距；宽档至少高 80 px，头像 54 px，左右离主区 16 px，下面离墙 12 px，主区窄于 360 px 时左右与下面都收到 8。底色 `--canvas-card`，圆角 `--r`，投影 `--hero-lift`（与已订阅画师卡同一档 `--canvas-card-lift`），静止不浮起。
+- 名片上放[画师名牌](components.md#画师名牌)、插画 / 漫画、订阅、关注、在 pixiv 打开与“⋯”；返回画师名录在左上的岛与 Dock 的返回格里，名片上不放。
 - 名片滚到顶行后面以后，左上的岛接过头像、名字与插画 / 漫画（见 [window-frame-and-sidebar.md](window-frame-and-sidebar.md)）。
 
 ## 槽：输入类控件

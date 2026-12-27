@@ -172,8 +172,8 @@ describe("档位令牌", () => {
       .filter((d) => d.scope === ".pw-artist-hero" && (d.prop === "height" || d.prop === "min-height"))
       .map(({ at, prop, value }) => [at, prop, value]);
     expect(heights).toEqual([
-      ["", "min-height", "68px"],
-      ["@container (max-width: 359px)", "min-height", "96px"],
+      ["", "min-height", "80px"],
+      ["@container (max-width: 359px)", "min-height", "108px"],
     ]);
   });
 
