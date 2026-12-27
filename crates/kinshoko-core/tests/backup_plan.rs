@@ -100,3 +100,68 @@ fn a_failure_written_by_an_older_version_still_reads_back_as_text() {
     );
     assert!(failure.target_unavailable);
 }
+
+#[test]
+fn missing_is_empty_but_invalid_plans_require_explicit_rebuild() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("backup.json");
+    assert!(BackupPlan::open(dir.path()).unwrap().target().is_none());
+    assert!(!path.exists());
+    for bytes in [
+        r#"{"format":"kinshoko.backup-plan","#,
+        r#"{"format":"kinshoko.backup-plan","formatVersion":999}"#,
+        r#"{"format":"other","formatVersion":1}"#,
+        r#"{}"#,
+    ] {
+        std::fs::write(&path, bytes).unwrap();
+        assert!(
+            matches!(BackupPlan::open(dir.path()), Err(e) if e.kind() == std::io::ErrorKind::InvalidData)
+        );
+        assert_eq!(std::fs::read(&path).unwrap(), bytes.as_bytes());
+        let rebuilt = BackupPlan::rebuild(dir.path()).unwrap();
+        assert!(rebuilt.target().is_none());
+        assert!(std::fs::read_dir(dir.path()).unwrap().any(|entry| {
+            let saved = entry.unwrap().path();
+            saved != path && std::fs::read(saved).unwrap() == bytes.as_bytes()
+        }));
+        assert!(BackupPlan::open(dir.path()).unwrap().target().is_none());
+        assert!(BackupPlan::rebuild(dir.path()).is_err());
+    }
+}
+
+#[test]
+fn a_cached_plan_cannot_overwrite_newly_damaged_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut plan = BackupPlan::open(dir.path()).unwrap();
+    plan.set_target(Some(dir.path())).unwrap();
+    let path = dir.path().join("backup.json");
+    std::fs::write(&path, b"{").unwrap();
+    assert!(plan.record_success(at(0), "lost").is_err());
+    assert!(plan.due(at(0)));
+    assert_eq!(std::fs::read(path).unwrap(), b"{");
+}
+
+#[test]
+fn only_committed_configuration_changes_invalidate_receipts_and_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut plan = BackupPlan::open(dir.path()).unwrap();
+    plan.set_target(Some(dir.path())).unwrap();
+    let generation = plan.generation();
+    plan.record_success(at(0), "old").unwrap();
+    plan.set_selection(ScopeSelection::All).unwrap();
+    assert_eq!(plan.generation(), generation);
+    assert!(!plan.due(at(0)));
+    let blocked = dir.path().join("backup.json.tmp");
+    std::fs::create_dir(&blocked).unwrap();
+    assert!(plan.set_target(None).is_err());
+    assert_eq!(plan.generation(), generation);
+    std::fs::remove_dir(blocked).unwrap();
+    plan.set_selection(ScopeSelection::Libraries {
+        ids: vec![],
+        include_linked: false,
+    })
+    .unwrap();
+    assert_ne!(plan.generation(), generation);
+    assert!(plan.due(at(0)));
+    assert!(plan.view(at(0)).last_snapshot.is_none());
+}

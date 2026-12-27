@@ -65,6 +65,11 @@ impl OperationSlot {
         (state.progress, state.last_report.clone())
     }
 
+    /// Called under the plan lock when the target or scope changes.
+    pub fn clear_report(&self) {
+        lock(&self.state).last_report = None;
+    }
+
     /// 托盘“退出”用：阻塞到没有许可在外。返回时此刻空闲；之后能否再被领取由调用方决定。
     pub fn wait_idle(&self) {
         let state = lock(&self.state);
@@ -155,6 +160,62 @@ mod tests {
 
     fn progress(done: u32, total: u32) -> BackupProgress {
         BackupProgress { done, total }
+    }
+
+    #[test]
+    fn paused_receipt_cannot_follow_a_target_or_scope_change() {
+        use super::super::{BackupJob, no_target, now};
+        use kinshoko_core::backup::{BackupPlan, ScopeSelection};
+        use std::path::Path;
+
+        for change in ["B", "ABA", "scope", "failure", "write-error"] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut plan = BackupPlan::open(dir.path()).unwrap();
+            plan.set_target(Some(Path::new("A"))).unwrap();
+            let slot = slot();
+            let job = BackupJob::begin(&plan, &slot).unwrap();
+            let at = now();
+            let (resume, paused) = mpsc::channel();
+            let worker = thread::spawn(move || {
+                paused.recv_timeout(GIVE_UP).unwrap();
+                let outcome = if change == "failure" {
+                    Err(no_target())
+                } else {
+                    Ok(Ok(report("A")))
+                };
+                (job, outcome)
+            });
+            match change {
+                "scope" => {
+                    plan.set_selection(ScopeSelection::Libraries {
+                        ids: vec![],
+                        include_linked: true,
+                    })
+                    .unwrap();
+                    plan.set_selection(ScopeSelection::All).unwrap();
+                }
+                "write-error" => std::fs::create_dir(dir.path().join("backup.json.tmp")).unwrap(),
+                _ => {
+                    plan.set_target(Some(Path::new("B"))).unwrap();
+                    if change == "ABA" {
+                        plan.set_target(Some(Path::new("A"))).unwrap();
+                    }
+                }
+            }
+            resume.send(()).unwrap();
+            let (job, outcome) = worker.join().unwrap();
+            job.finish(&mut plan, at, outcome);
+            assert_eq!(slot.snapshot(), (None, None));
+            let view = plan.view(at);
+            assert!(view.last_success.is_none());
+            if change == "write-error" {
+                assert!(view.last_failure.is_some());
+            } else {
+                assert!(view.last_failure.is_none());
+                assert!(view.due);
+            }
+            assert!(BackupPlan::open(dir.path()).unwrap().due(at));
+        }
     }
 
     #[test]
