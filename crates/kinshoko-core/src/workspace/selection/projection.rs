@@ -477,7 +477,8 @@ impl SelectionView<'_> {
                             sources.iter().find_map(|&(p, i)| {
                                 let provider = &snapshot.providers[p];
                                 (provider.registration.library.id == library_id
-                                    && provider.registration.unavailable.is_none())
+                                    && provider.registration.unavailable.is_none()
+                                    && !provider.images[i].deleted)
                                 .then(|| WorkspaceSourceTarget {
                                     library_id: library_id.to_owned(),
                                     image_id: provider.images[i].id.clone(),

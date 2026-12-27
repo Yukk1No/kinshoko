@@ -233,6 +233,30 @@ it("在“全部图片”里也能拖出卡片：带上每张图在各已连接�
   expect(JSON.parse(data.get(DRAG_IMAGE_SOURCES)!)).toEqual({ A: ["a"] });
 });
 
+it.each([false, true])("跨库拖入跳过回收站副本，保留不匹配当前文件夹的存活副本（整摞 %s）", async (stack) => {
+  render(<Wall {...base} reloadKey={0} stackSets workspaceScope={{ kind: "all" }} />);
+  await settle();
+  const live = { ...card.sources[1], unavailable: null };
+  const cover = { ...card, sources: [card.sources[0], { ...live, deleted: true }] };
+  const second = {
+    ...card,
+    id: "second",
+    imageId: "a2",
+    sources: [
+      { ...card.sources[0], imageId: "a2" },
+      { ...live, imageId: "b2" },
+    ],
+  };
+  const row = stack ? { ...cover, set: { key: "pixiv:9", pages: [cover, second] } } : cover;
+  await act(async () => calls[0].resolve(page([row])));
+  const data = new Map<string, string>();
+  fireEvent.dragStart(await screen.findByRole("option"), {
+    dataTransfer: { setData: (type: string, value: string) => data.set(type, value), effectAllowed: "" },
+  });
+  expect(JSON.parse(data.get(DRAG_IMAGES)!)).toHaveLength(stack ? 2 : 1);
+  expect(JSON.parse(data.get(DRAG_IMAGE_SOURCES)!)).toEqual(stack ? { A: ["a", "a2"], B: ["b2"] } : { A: ["a"] });
+});
+
 it.each([
   { kind: "all", draggable: true },
   { kind: "trash", draggable: false },

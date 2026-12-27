@@ -16,20 +16,15 @@ export function buildLibraryDragPayload(
   e: DragEvent,
 ) {
   const draggedPages = pagesOf(dragged);
-  const sourceIds =
-    workspaceScope && "libraryId" in workspaceScope
-      ? draggedPages.flatMap(
-          (c) =>
-            c.sources
-              ?.filter((s) => s.libraryId === workspaceScope.libraryId && !s.unavailable)
-              .map((s) => s.imageId) ?? [],
-        )
-      : dragged.flatMap((card) => (card.set ? card.set.pages.map((page) => page.id) : [card.id]));
-  e.dataTransfer.setData(DRAG_IMAGES, JSON.stringify(sourceIds));
   const bySource: Record<string, string[]> = {};
   for (const source of draggedPages.flatMap((c) => c.sources ?? [])) {
-    if (!source.unavailable) (bySource[source.libraryId] ??= []).push(source.imageId);
+    if (!source.unavailable && !source.deleted) (bySource[source.libraryId] ??= []).push(source.imageId);
   }
+  const sourceIds =
+    workspaceScope && "libraryId" in workspaceScope
+      ? (bySource[workspaceScope.libraryId] ?? [])
+      : draggedPages.map((page) => page.id);
+  e.dataTransfer.setData(DRAG_IMAGES, JSON.stringify(sourceIds));
   e.dataTransfer.setData(DRAG_IMAGE_SOURCES, JSON.stringify(bySource));
   e.dataTransfer.effectAllowed = "copyMove";
 }
