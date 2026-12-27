@@ -60,6 +60,20 @@
   /* 左栏的行（#635 甲 指示条）：悬停与选中都是平的 --hover 底，按下深一档。 */
   --row-press: light-dark(rgba(43, 39, 71, 0.11), rgba(244, 236, 220, 0.11));
   /* 子文件夹的折痕（#608）：每深一层，子文件夹那一块的左边一道纸边（一线暗、一线亮），往右 36 px 渐渐淡掉。 */
+  /* 明度尺：从黑到白十格，每格差 10（CIE L*）。是量明度的刻度，日夜相同 */
+  --value-scale: linear-gradient(
+    to right,
+    lab(5 0 0) 10%,
+    lab(15 0 0) 10% 20%,
+    lab(25 0 0) 20% 30%,
+    lab(35 0 0) 30% 40%,
+    lab(45 0 0) 40% 50%,
+    lab(55 0 0) 50% 60%,
+    lab(65 0 0) 60% 70%,
+    lab(75 0 0) 70% 80%,
+    lab(85 0 0) 80% 90%,
+    lab(95 0 0) 90%
+  );
   --crease: linear-gradient(to right, light-dark(rgba(43, 39, 71, 0.045), rgba(0, 0, 0, 0.22)), transparent 36px);
   --crease-edge:
     inset 1px 0 0 light-dark(rgba(43, 39, 71, 0.1), rgba(0, 0, 0, 0.5)),

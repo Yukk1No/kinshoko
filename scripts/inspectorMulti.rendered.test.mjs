@@ -222,6 +222,14 @@ async function probe() {
       return { width, height, fromEdge: Math.round(edge - right) };
     });
     const strokeHeight = blocks.stroke ? box(blocks.stroke).height : null;
+    // 尺寸行只有一行：多一个看明度的按钮，页数再长也不折行、不把行尾的图标挤出去。
+    const pagingEl = panel.querySelector(".pw-insp-paging");
+    const sizeItems = [...(sizeEl?.children ?? [])].filter((node) => !node.matches(".sr-only") && node.checkVisibility());
+    const sizeRow = sizeEl && {
+      height: box(sizeEl).height,
+      beyond: Math.max(...sizeItems.map((node) => box(node).right)) - box(sizeEl).right,
+      pagingCut: Boolean(pagingEl) && pagingEl.scrollWidth > pagingEl.clientWidth + 1,
+    };
     const heartBtn = panel.querySelector(".insp-source .insp-like");
     const heartStyle = heartBtn
       ? {
@@ -293,6 +301,7 @@ async function probe() {
         info,
         headActs,
         strokeHeight,
+        sizeRow,
         hasComboButton,
         heartStyle,
         tinyButtons,
@@ -588,6 +597,12 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
         expect(one.tinyButtons, `${key}:${name} tinyButtons`).toEqual([]);
         expect(one.clippedButtons, `${key}:${name} clippedButtons`).toEqual([]);
         expect(one.overlappingButtons, `${key}:${name} overlappingButtons`).toEqual([]);
+        if (one.sizeRow) {
+          expect(one.sizeRow.height, `${key}:${name} size row height`).toBe(24);
+          expect(one.sizeRow.beyond, `${key}:${name} size row end`).toBeLessThanOrEqual(5.5);
+          // 拖得到的最窄宽度起，页数写得全。
+          if (/^(280|320)/.test(key)) expect(one.sizeRow.pagingCut, `${key}:${name} paging`).toBe(false);
+        }
         if (name.startsWith("pixiv-")) {
           expect(one.hasComboButton, `${key}:${name} hasComboButton`).toBe(false);
         }

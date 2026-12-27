@@ -1,4 +1,5 @@
-import { clamp, mix, step, bump, noise, fbm, toLinear, labOf, put, lift, paintsOf, each, type Lab } from "./pigment";
+import { clamp, mix, step, bump, noise, fbm, labOf, put, lift, paintsOf, each, type Lab } from "./pigment";
+import { toLinear } from "./lightness";
 import { type Scene, seamsOf } from "./scene";
 
 /** 酒精马克笔：斜头，每种颜色上下各扫一道：平、透、边缘利落；两道相接处和两色相叠处深一层，起笔处洇一点。 */

@@ -1,6 +1,6 @@
 import { Menu } from "@base-ui/react/menu";
-import { Copy, LayoutDashboard, Pin } from "kubai-icons-react/line";
-import { type ReactNode, use, useMemo, useRef, useState } from "react";
+import { Check, Contrast, Copy, LayoutDashboard, Pin } from "kubai-icons-react/line";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import { errorText } from "../ipc/commandError";
@@ -15,6 +15,7 @@ import { GroupList, type GroupPick } from "../wall/WallMenu";
 import type { PaletteColor } from "./imagePalette";
 import { InspectorActionsContext } from "./inspectorActions";
 import { ColorStroke } from "./stroke/ColorStroke";
+import { lightness } from "./stroke/lightness";
 import { arrange } from "./stroke/scene";
 import { usePalette } from "./usePalette";
 
@@ -67,13 +68,50 @@ export function ImageActions({ libraryId, detail }: { libraryId: string; detail:
 export function ImageLook({ libraryId, detail }: { libraryId: string; detail: ImageDetail }) {
   const tier = thumbnailTier(INSPECTOR_WIDTH.initial * window.devicePixelRatio);
   const palette = usePalette(`${libraryId}/${detail.id}/${tier}`, thumbnailUrl);
-  return <PictureLook imageId={detail.id} width={detail.width} height={detail.height} palette={palette} />;
+  return (
+    <PictureLook key={detail.id} imageId={detail.id} width={detail.width} height={detail.height} palette={palette} />
+  );
+}
+
+/** 从这么长起，页数是“第 1 页，共 12 页”这一种，窄面板里要的地方多；“12 页”不到。 */
+const LONG_PAGING = 10;
+
+/** “已复制”留在尺寸行里多久。 */
+export const COPIED_FOR = 1200;
+
+/**
+ * 刚复制了什么。写在尺寸行里，过一会儿自己收回；`text` 是读屏读的整句。
+ * 剪贴板写得有快有慢，只认最后点的那一次。
+ */
+function useCopied() {
+  const [copied, setCopied] = useState<{ text: string; hex?: string } | null>(null);
+  const timer = useRef(0);
+  const last = useRef(0);
+  useEffect(
+    () => () => {
+      last.current = -1;
+      window.clearTimeout(timer.current);
+    },
+    [],
+  );
+  /** 开始一次复制；返回写完以后怎么办，已经不是最后一次时什么也不做。 */
+  const begin = () => {
+    const turn = ++last.current;
+    return (now: { text: string; hex?: string } | null) => {
+      if (turn !== last.current) return;
+      window.clearTimeout(timer.current);
+      setCopied(now);
+      if (now) timer.current = window.setTimeout(() => setCopied(null), COPIED_FOR);
+    };
+  };
+  return [copied, begin] as const;
 }
 
 /**
  * 画幅与配色（“标本卡”的一笔色卡），图库单图与订阅作品共用：一行尺寸，下面一笔颜料（`ColorStroke`）。每种颜色是一个按钮，
- * 悬停或聚焦时色值与占比写在尺寸行的空处，点一下复制；行尾复制整组。读不到颜色时只有尺寸。
+ * 悬停或聚焦时色值与占比写在尺寸行的空处，点一下复制，“已复制”写在色值旁边；行尾是看明度和复制整组。读不到颜色时只有尺寸。
  * `paging` 是订阅作品有几页或第几页：平时写在尺寸行的空处，看颜色时让给色值。
+ * 调用处按图片给 `key`：换一张图就回到平常的颜色，也不留上一张的“已复制”。
  */
 export function PictureLook({
   imageId,
@@ -88,34 +126,75 @@ export function PictureLook({
   height?: number;
   estimated?: boolean;
   palette: PaletteColor[] | null;
-  paging?: ReactNode;
+  paging?: string | false;
 }) {
   const { t } = useTranslation("inspector");
   const toast = useOptionalToast();
   const colors = useMemo(() => arrange(palette ?? []), [palette]);
   const [active, setActive] = useState(-1);
-  const shown: PaletteColor | undefined = colors[active];
-  const copy = (text: string, title: string) =>
-    void navigator.clipboard.writeText(text).then(
-      () => toast?.show({ title, tone: "success" }),
-      (e) => toast?.error(t("hero.copyFailed", { error: errorText(e) })),
+  const [values, setValues] = useState(false);
+  const [copied, beginCopy] = useCopied();
+  const looking: PaletteColor | undefined = colors[active];
+  const hex = looking?.hex.toUpperCase() ?? copied?.hex;
+  // 复制完又去看别的颜色，就写那一种的读数。
+  const done = copied !== null && (!looking || copied.hex === hex);
+  const copy = (written: string, text: string, color?: string) => {
+    const finish = beginCopy();
+    void navigator.clipboard.writeText(written).then(
+      () => finish({ text, hex: color }),
+      (e) => {
+        finish(null);
+        toast?.error(t("hero.copyFailed", { error: errorText(e) }));
+      },
     );
+  };
   const copyAll = () =>
     copy((palette ?? []).map(({ hex }) => hex.toUpperCase()).join(" "), t("hero.copiedAll", { count: colors.length }));
+  const reading = Boolean(looking || copied);
 
   return (
     <>
       <InspectorSize width={width} height={height} estimated={estimated}>
-        <span className="insp-reading" aria-hidden={shown || !paging ? "true" : undefined}>
-          {shown ? (
-            <>
-              <b>{shown.hex.toUpperCase()}</b>
-              <span>{Math.round(shown.share * 100)}%</span>
-            </>
+        <span
+          className="insp-reading"
+          data-reading={reading || undefined}
+          aria-hidden={reading || !paging ? "true" : undefined}
+        >
+          {done ? (
+            <span className="insp-copied">
+              <Check size={12} aria-hidden="true" trigger="none" strokeWidth={2} />
+              <span>{t("hero.copiedShort")}</span>
+            </span>
           ) : (
-            paging && <span className="pw-insp-paging">{paging}</span>
+            looking && (
+              <span className="insp-amount">
+                {values
+                  ? t("hero.value", { value: Math.round(lightness(looking.hex)) })
+                  : `${Math.round(looking.share * 100)}%`}
+              </span>
+            )
+          )}
+          {hex && <b>{hex}</b>}
+          {!reading && paging && (
+            <span className="pw-insp-paging" data-long={paging.length >= LONG_PAGING || undefined}>
+              {paging}
+            </span>
           )}
         </span>
+        {colors.length > 0 && (
+          <Tip label={t("hero.values")}>
+            <button
+              type="button"
+              className="k-icon-btn is-sm insp-values"
+              aria-label={t("hero.values")}
+              aria-pressed={values}
+              onClick={() => setValues((on) => !on)}
+              data-kubai-trigger
+            >
+              <Contrast size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
+            </button>
+          </Tip>
+        )}
         {colors.length > 0 && (
           <Tip label={t("hero.copyAll")}>
             <button
@@ -129,16 +208,19 @@ export function PictureLook({
             </button>
           </Tip>
         )}
+        <span className="sr-only" role="status">
+          {copied?.text}
+        </span>
       </InspectorSize>
       {(palette === null || colors.length > 0) && (
         <ColorStroke
-          key={imageId}
           imageId={imageId}
           colors={colors}
           loading={palette === null}
           active={active}
+          values={values}
           onActive={setActive}
-          onCopy={(color) => copy(color, t("hero.copied", { color }))}
+          onCopy={(color) => copy(color, t("hero.copied", { color }), color)}
         />
       )}
     </>
