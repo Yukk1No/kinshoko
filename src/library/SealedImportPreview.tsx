@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogShell } from "../ui/DialogShell";
 import {
@@ -9,6 +9,13 @@ import {
   readImportPreview,
 } from "../ipc";
 import { errorText } from "../ipc/commandError";
+
+const MAX_URLS = 24;
+
+type Grid = {
+  items: string[];
+  observe: (image: HTMLImageElement | null) => void;
+};
 
 /**
  * 本次封印重复项的预览（#78 故事 42、43）：只展开这一次导入的重复项，全局安全模式保持开启；
@@ -25,18 +32,37 @@ export function SealedImportPreview({
 }) {
   const { t } = useTranslation("importing", { keyPrefix: "sealedPreview" });
   const closePreview = useEffectEvent(onClose);
-  const [images, setImages] = useState<{ id: string; url: string }[]>([]);
+  const [grid, setGrid] = useState<Grid | null>(null);
+  const [hasPreview, setHasPreview] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  useEffect(() => {
+  const stop = useRef<() => void>(null);
+  useLayoutEffect(() => {
     let alive = true,
       sessionId: string | null = null;
-    const urls = new Set<string>();
-    const end = () => {
+    const visible = new Set<HTMLImageElement>();
+    const urls = new Map<HTMLImageElement, string>();
+    const release = (image: HTMLImageElement) => {
+      const url = urls.get(image);
+      if (!url) return;
+      image.style.visibility = "hidden";
+      image.removeAttribute("src");
+      URL.revokeObjectURL(url);
+      urls.delete(image);
+    };
+    let observer: IntersectionObserver | undefined;
+    const dispose = () => {
+      if (!alive) return;
       alive = false;
-      for (const url of urls) URL.revokeObjectURL(url);
-      urls.clear();
+      observer?.disconnect();
+      visible.clear();
+      for (const image of urls.keys()) release(image);
       // 忽略失败：收尾时关掉预览；界面已经不再读它。
       void closeImportPreview(sessionId).catch(() => {});
+    };
+    stop.current = dispose;
+    const end = () => {
+      dispose();
+      setGrid(null);
       closePreview();
     };
     const hidden = () => {
@@ -45,6 +71,15 @@ export function SealedImportPreview({
     document.addEventListener("visibilitychange", hidden);
     const safe = onSafeModeSetting(end);
     const workspace = onWorkspaceChanged(end);
+    setHasPreview(false);
+    setGrid(null);
+    setProblem(null);
+    const fail = (error: unknown) => {
+      if (!alive) return;
+      dispose();
+      setGrid(null);
+      setProblem(errorText(error));
+    };
     void openImportPreview(libraryId, taskId)
       .then(async (session) => {
         sessionId = session.id;
@@ -52,30 +87,47 @@ export function SealedImportPreview({
           await closeImportPreview(session.id);
           return;
         }
-        for (const id of session.items) {
-          const bytes = await readImportPreview(session.id, id);
+        // 只保留一个在途读取，每次返回后按最新可见区选下一张，不排队读取已经滚走的图片。
+        let reading = false;
+        const fill = async () => {
+          if (reading) return;
+          reading = true;
+          for (const image of visible) {
+            if (!alive || urls.size >= MAX_URLS) break;
+            if (urls.has(image)) continue;
+            const id = session.items[Number(image.dataset.index)];
+            const bytes = await readImportPreview(session.id, id);
+            if (!alive || !visible.has(image)) continue;
+            const url = URL.createObjectURL(new Blob([bytes]));
+            urls.set(image, url);
+            image.src = url;
+            image.style.visibility = "visible";
+            setHasPreview(true);
+          }
+          reading = false;
+        };
+        observer = new IntersectionObserver((entries) => {
           if (!alive) return;
-          const url = URL.createObjectURL(new Blob([bytes]));
-          urls.add(url);
-          setImages((previous) => [...previous, { id, url }]);
-        }
+          for (const entry of entries) {
+            const image = entry.target as HTMLImageElement;
+            if (entry.isIntersecting) visible.add(image);
+            else {
+              visible.delete(image);
+              release(image);
+            }
+          }
+          void fill().catch(fail);
+        });
+        setGrid({
+          items: session.items,
+          observe: (image) => {
+            if (image && alive) observer?.observe(image);
+          },
+        });
       })
-      .catch((error) => {
-        if (alive) {
-          setProblem(errorText(error));
-          for (const url of urls) URL.revokeObjectURL(url);
-          urls.clear();
-          setImages([]);
-          // 忽略失败：出错时顺手关掉预览；原因已经显示，界面不再读它。
-          void closeImportPreview(sessionId).catch(() => {});
-        }
-      });
+      .catch(fail);
     return () => {
-      alive = false;
-      for (const url of urls) URL.revokeObjectURL(url);
-      urls.clear();
-      // 忽略失败：收尾时关掉预览；界面已经不再读它。
-      void closeImportPreview(sessionId).catch(() => {});
+      dispose();
       void safe.then((stop) => stop());
       void workspace.then((stop) => stop());
       document.removeEventListener("visibilitychange", hidden);
@@ -91,7 +143,11 @@ export function SealedImportPreview({
       closeLabel={t("close")}
       title={t("title")}
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) {
+          stop.current?.();
+          setGrid(null);
+          onClose();
+        }
       }}
       className="sealed-import-preview"
     >
@@ -100,15 +156,25 @@ export function SealedImportPreview({
           {t("stopped", { problem })}
         </p>
       ) : (
-        images.length === 0 && (
+        (!grid?.items.length || !hasPreview) && (
           <p className="k-description is-spaced" role="status">
             {t("loading")}
           </p>
         )
       )}
       <div className="sealed-import-preview-images">
-        {images.map((image) => (
-          <img key={image.id} src={image.url} alt={t("alt")} />
+        {grid?.items.map((id, index) => (
+          <img
+            key={id}
+            ref={grid.observe}
+            data-index={index}
+            alt={t("alt")}
+            style={{ visibility: "hidden", aspectRatio: "auto 1" }}
+            onLoad={({ currentTarget: image }) => {
+              // 释放 URL 后保留已知比例，避免滚动位置随图片卸载而跳动。
+              image.style.aspectRatio = `auto ${image.naturalWidth} / ${image.naturalHeight}`;
+            }}
+          />
         ))}
       </div>
     </DialogShell>
