@@ -599,6 +599,67 @@ fn edge_slides_and_peeks_stay_on_the_home_monitor_at_all_four_seams() {
 }
 
 #[test]
+fn staggered_drag_redraws_only_when_the_profile_or_dpi_changes() {
+    for (profile, scale) in [(2, 1.0), (1, 1.5), (2, 1.5), (1, 1.0)] {
+        let mut r = Rig::shown_on(vec![
+            Display {
+                id: "right".into(),
+                rect: ScreenRect {
+                    x: 400,
+                    y: 500,
+                    ..SCREEN
+                },
+                scale,
+                profile: Some(vec![profile]),
+            },
+            Display {
+                id: "left".into(),
+                rect: ScreenRect {
+                    width: 400,
+                    ..SCREEN
+                },
+                scale: 1.0,
+                profile: Some(vec![1]),
+            },
+        ]);
+        let mut frame = r.home_frame(PinMotion::Jump);
+        frame.look.veiled = true;
+        frame.look.edge_contrast = true;
+        r.frame(frame);
+        let home = r.o.pins[&A].drawn;
+        let lock = r.o.pins[&A].drawn_lock.unwrap();
+        r.draws();
+
+        r.pointer((150, 150), PointerEvent::Down(PointerButton::Primary));
+        // Centre (450, 475) is in the gap. The top left still belongs to the left screen.
+        r.pointer((250, 150), PointerEvent::Move);
+        assert!(r.draws().is_empty());
+
+        // Centre (450, 500) just reached the right screen. No tick or release.
+        r.pointer((250, 175), PointerEvent::Move);
+        let draws = r.draws();
+        assert_eq!(draws.len(), usize::from(profile != 1 || scale != 1.0));
+        if let Some(job) = draws.first() {
+            assert_eq!(job.display.as_deref(), Some(&[profile][..]));
+            assert_eq!(job.display_scale, scale);
+            assert!(job.ring && job.caption.lock);
+        }
+        assert_eq!(
+            r.o.pins[&A].drawn,
+            ScreenRect {
+                x: 200,
+                y: 125,
+                ..home
+            }
+        );
+        let new_lock = r.o.pins[&A].drawn_lock.unwrap();
+        assert_eq!(new_lock.width > lock.width, scale > 1.0);
+        r.pointer((260, 175), PointerEvent::Move);
+        assert!(r.draws().is_empty());
+    }
+}
+
+#[test]
 fn a_staggered_neighbour_listed_first_cannot_steal_the_sliver() {
     let owner = ScreenRect {
         x: 0,
@@ -617,15 +678,16 @@ fn a_staggered_neighbour_listed_first_cannot_steal_the_sliver() {
             id: "other".into(),
             rect: other,
             scale: 1.5,
-            profile: None,
+            profile: Some(vec![2]),
         },
         Display {
             id: "owner".into(),
             rect: owner,
             scale: 1.0,
-            profile: None,
+            profile: Some(vec![1]),
         },
     ]);
+    assert_eq!(r.o.pins[&A].profile.as_deref(), Some(&[1][..]));
     let home = r.o.pins[&A].pin.rect();
     let hidden = ScreenRect { x: 194, ..home };
     r.frame(Frame {
@@ -642,6 +704,10 @@ fn a_staggered_neighbour_listed_first_cannot_steal_the_sliver() {
     assert!(owner.contains(&r.o.pins[&A].window.unwrap()));
     r.animate(u64::from(SLIDE_MS) / 2 + SETTLE_MS);
     assert_eq!(r.o.pins[&A].window, window_for(home, &[owner, other]));
+    for job in r.draws() {
+        assert_eq!(job.display.as_deref(), Some(&[1][..]));
+        assert_eq!(job.display_scale, 1.0);
+    }
 }
 
 #[test]

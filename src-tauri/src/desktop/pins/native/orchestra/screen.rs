@@ -179,14 +179,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         if live.tucked && !live.click_through && live.target == home && live.motion.done(at) {
             live.tucked = false;
         }
-        // The sliding centre can already be on the neighbour. Use the saved
-        // centre for the window, the animation envelope and the display profile.
-        let screen = if live.tucked {
-            DeskPin::monitor_for(home, self.screens.iter().map(|s| s.rect))
-                .and_then(|owner| self.screens.iter().find(|s| s.rect == owner))
-        } else {
-            screen_at(&self.screens, content)
-        };
+        // A sliding pin stays on its home display even when its centre crosses the seam.
+        let screen = screen_at(&self.screens, if live.tucked { home } else { content });
         let monitors: Vec<_> = if live.tucked {
             screen.into_iter().map(|s| s.rect).collect()
         } else {
@@ -481,22 +475,9 @@ fn submit(pin: PinId, live: &Live, content: ScreenRect, window: ScreenRect) -> S
     }
 }
 
-/// 钉图中心所在的显示器；中心不在任何显示器上时取第一台碰到的。
 fn screen_at(screens: &[Screen], content: ScreenRect) -> Option<&Screen> {
-    let centre = ScreenRect {
-        x: content.x.saturating_add((content.width / 2) as i32),
-        y: content.y.saturating_add((content.height / 2) as i32),
-        width: 1,
-        height: 1,
-    };
-    screens
-        .iter()
-        .find(|s| s.rect.contains(&centre))
-        .or_else(|| {
-            screens
-                .iter()
-                .find(|s| s.rect.intersect(&content).is_some())
-        })
+    let owner = DeskPin::monitor_for(content, screens.iter().map(|s| s.rect))?;
+    screens.iter().find(|s| s.rect == owner)
 }
 
 /// 测试用：内容此刻的位置。
@@ -575,6 +556,44 @@ mod tests {
         o.tick(now);
         o.drawn(ID, Ok(None));
         (o, pin, now)
+    }
+
+    #[test]
+    fn staggered_screens_use_visible_area_when_centre_and_origin_are_in_gaps() {
+        let content = ScreenRect {
+            x: 100,
+            y: 100,
+            width: 500,
+            height: 750,
+        };
+        let mut screens = [
+            Screen {
+                rect: ScreenRect {
+                    x: 0,
+                    y: 200,
+                    width: 200,
+                    height: 900,
+                },
+                scale: 1.0,
+                profile: Some(vec![1].into()),
+            },
+            Screen {
+                rect: ScreenRect {
+                    x: 200,
+                    y: 500,
+                    width: 1000,
+                    height: 1000,
+                },
+                scale: 1.5,
+                profile: Some(vec![2].into()),
+            },
+        ];
+        for _ in 0..2 {
+            let screen = screen_at(&screens, content).unwrap();
+            assert_eq!(screen.profile.as_deref(), Some(&[2][..]));
+            assert_eq!(screen.scale, 1.5);
+            screens.reverse();
+        }
     }
 
     #[test]
