@@ -45,12 +45,13 @@ describe("设置：备份", () => {
     fireEvent.click(await screen.findByRole("button", { name: "取消" }));
     await waitFor(() => expect(fake.calls("cancel_restore")).toHaveLength(1));
     await screen.findByText(errorText(problem), { selector: "p" });
-    await screen.findByText(/backup.json/, { selector: ".k-toast *" });
+    const message = errorText(problem);
+    await screen.findByText(message, { selector: ".k-toast *", exact: false });
     expect(fake.calls("set_backup_target")).toHaveLength(0);
     fireEvent.click(screen.getByRole("button", { name: "新建" }));
     await screen.findByRole("button", { name: "开启" });
     expect(fake.calls("set_backup_target")[0].args).toEqual({ target: null });
-    await waitFor(() => expect(screen.queryByText(/backup.json/)).toBeNull());
+    await waitFor(() => expect(screen.queryByText(message, { exact: false })).toBeNull());
   });
 
   it("keeps unrelated status errors local to settings", async () => {
