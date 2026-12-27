@@ -13,7 +13,7 @@ import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
 import { failureText } from "../subscriptions/checkStatus";
-import { useLibraryOptions } from "../subscriptions/artistOptions";
+import { useCurrentLibrary } from "./compass/libraries";
 import { Menu, MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
@@ -79,7 +79,7 @@ function MoreMenu({
   onUnsubscribe: () => void;
 }) {
   const { t } = useTranslation("subscriptions");
-  const libraries = useLibraryOptions();
+  const { name, state } = useCurrentLibrary(row.subscription?.libraryId ?? null);
   const feedback = useFeedbackContext();
   const subscription = row.subscription;
   const followed =
@@ -87,7 +87,7 @@ function MoreMenu({
   const followWriting = feedback?.followPending(row.userId) ?? false;
   if (!subscription) return null;
   const label = t("browse.artistMore", { name: row.name });
-  const library = libraries.options.find((o) => o.value === subscription.libraryId)?.label;
+  const library = state === "ok" ? name : "";
   return (
     <Menu.Root>
       <Menu.Trigger className="k-icon-btn is-sm pw-dir-more" data-kubai-trigger aria-label={label}>
@@ -98,7 +98,7 @@ function MoreMenu({
           <MenuItem
             icon={<FolderInput size={14} strokeWidth={1.75} trigger="parent" />}
             disabled={busy || moveBusy || !library}
-            aria-label={t("browse.moveHereOf", { name: row.name, count: oldCount, library: library ?? "" })}
+            aria-label={t("browse.moveHereOf", { name: row.name, count: oldCount, library })}
             onClick={onMoveOld}
           >
             {t("browse.moveHere")}

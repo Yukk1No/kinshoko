@@ -12,7 +12,7 @@ import { WarnIcon } from "../../ui/WarnIcon";
 import { ArtistAvatar } from "../ArtistAvatar";
 import { useArtistAvatar } from "../useArtistProfile";
 import { DirectoryPill, type DirectoryTopControls } from "./DirectoryPill";
-import { LibraryPicker, useLibraryHandoff, useLibraryRows } from "./libraries";
+import { LibraryPicker, useLibraryHandoff, useCurrentLibrary } from "./libraries";
 import type {
   ArtistControls,
   CompassPlace,
@@ -28,7 +28,7 @@ import type {
 function useAutoCollect(label: string, auto: AutoCollect) {
   const { t } = useTranslation("subscriptions");
   const enabled = auto.subscriptionId !== null;
-  const { name, state: library } = useLibraryRows(enabled ? auto.libraryId : null);
+  const { name, state: library } = useCurrentLibrary(enabled ? auto.libraryId : null);
   const warn = enabled && (library === "offline" || library === "missing");
   const state = !enabled
     ? t("compass.autoOff", { name: label })
@@ -59,7 +59,7 @@ export function AutoCollectItems({
   onChangeLibrary: () => void;
 }) {
   const { t } = useTranslation("subscriptions");
-  const { name, state } = useLibraryRows(auto.libraryId);
+  const { name, state } = useCurrentLibrary(auto.libraryId);
   return (
     <>
       <MenuCheckboxItem

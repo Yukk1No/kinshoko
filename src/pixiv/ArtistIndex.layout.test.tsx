@@ -1,7 +1,8 @@
 import { emit } from "@tauri-apps/api/event";
 import { resize } from "../test/platform";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
+import * as popovers from "../ui/PickerPopover";
 import { PixivDensityContext } from "./density";
 import { homeElement, place, renderHome, setExtraDirectoryArtists } from "./PixivSubscribe.fixtures";
 
@@ -176,4 +177,40 @@ it("看画师期间原条目被移除，返回时焦点落在近邻", async () =
   await screen.findByRole("listbox", { name: "画师" });
   expect(rowTop(at(16))).toBe(index.scrollTop);
   expect(document.activeElement).toBe(at(16));
+});
+
+it.each(["目录", "名片", "批量"])("%s 换库只在打开时才准备选项", async (entry) => {
+  const picker = vi.spyOn(popovers, "PickerPopover");
+  try {
+    renderHome();
+    fireEvent.click(place("画师"));
+    const cards = await screen.findByRole("listbox", { name: "画师" });
+    let trigger: HTMLElement;
+    if (entry === "批量") {
+      fireEvent.click(screen.getByRole("button", { name: "选择" }));
+      fireEvent.keyDown(cards, { key: "a", ctrlKey: true });
+      const dock = await screen.findByRole("toolbar", { name: "已选 1 位" });
+      trigger = within(dock).getByRole("button", { name: "改收进的库" });
+    } else {
+      if (entry === "名片") {
+        fireEvent.click(within(cards).getByRole("button", { name: "看 山田 的作品" }));
+        await screen.findByRole("heading", { name: "山田" });
+      }
+      const scope = entry === "名片" ? document.querySelector<HTMLElement>(".pw-artist-hero")! : cards;
+      trigger = await within(scope).findByRole("button", { name: "改收进的库，现在收进「参考库」" });
+    }
+    const lists = () => picker.mock.calls.filter(([props]) => props.label === "收进哪个图库" && props.items.length);
+    expect(lists()).toHaveLength(0);
+    fireEvent.click(trigger);
+    const menu = await screen.findByRole("listbox", { name: "收进哪个图库" });
+    expect(
+      lists()
+        .at(-1)?.[0]
+        .items.map((item) => item.label),
+    ).toEqual(["参考库", "pixiv", "新建图库…"]);
+    fireEvent.keyDown(menu, { key: "Escape" });
+    expect(document.activeElement).toBe(trigger);
+  } finally {
+    picker.mockRestore();
+  }
 });
