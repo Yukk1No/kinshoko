@@ -1,4 +1,4 @@
-import { type CSSProperties, useEffect, useState } from "react";
+import { type CSSProperties, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
@@ -25,20 +25,27 @@ export function usePixivViewerSource(work: PixivWork, page: number) {
   const current = work.pages[page];
   const original = pixivImageSrc(current?.original ?? current?.large ?? "");
   const preview = pixivImageSrc(current?.preview ?? "");
-  const [ready, setReady] = useState<string | null>(null);
+  // A decoded URL can be requested again immediately, but a new img still needs its own decode.
+  const [decoded, setDecoded] = useState<string | null>(null);
+  const [ready, setReady] = useState(false);
+  const originalRef = useCallback((image: HTMLImageElement | null) => {
+    if (!image) setReady(false);
+  }, []);
   const [failed, setFailed] = useState<string | null>(null);
   const [retry, setRetry] = useState(0);
   /** 原图在这一页停够了才去读（打开查看器时的那一页立刻读）。 */
   const [requested, setRequested] = useState<string | null>(original);
+  const exact = original ? originalSizes.get(original) : undefined;
+  const mount = requested === original || decoded === original || !!exact;
   const [, setMeasured] = useState(0);
   useEffect(() => {
-    if (!original || requested === original) return;
+    if (!original || mount) return;
     const timer = window.setTimeout(() => setRequested(original), ORIGINAL_DWELL_MS);
     return () => window.clearTimeout(timer);
-  }, [original, requested]);
+  }, [original, mount]);
   // 其余各页的比例：已量过托盘的用托盘的；否则读一下预览图（墙上多半已经读过，在缓存里）。
   const known = knownPageSizes(work)?.[page];
-  const needRatio = page > 0 && !!preview && !known && !(original && originalSizes.has(original));
+  const needRatio = page > 0 && !!preview && !known && !exact;
   useEffect(() => {
     if (!needRatio || !preview || previewRatios.has(preview)) return;
     let alive = true;
@@ -54,7 +61,6 @@ export function usePixivViewerSource(work: PixivWork, page: number) {
   }, [needRatio, preview, work.width, work.height]);
 
   const first = { width: Math.max(1, work.width), height: Math.max(1, work.height) };
-  const exact = original ? originalSizes.get(original) : undefined;
   const ratio = known ? known.height / known.width : preview ? previewRatios.get(preview) : undefined;
   const sized = !needRatio || ratio !== undefined;
   const natural: PageSize =
@@ -63,7 +69,6 @@ export function usePixivViewerSource(work: PixivWork, page: number) {
       ? first
       : { width: first.width, height: Math.max(1, Math.round(first.width * ratio)) });
 
-  const isReady = !!original && ready === original;
   const isFailed = !!original && failed === original;
   /** 原图读完、解码完才换上：换图那一帧不空白。 */
   const swapIn = (image: HTMLImageElement, loaded: string) => {
@@ -71,16 +76,20 @@ export function usePixivViewerSource(work: PixivWork, page: number) {
       if (!image.isConnected) return;
       if (image.naturalWidth > 0 && image.naturalHeight > 0)
         originalSizes.set(loaded, { width: image.naturalWidth, height: image.naturalHeight });
-      setReady(loaded);
+      setDecoded(loaded);
+      setReady(true);
     };
-    image.decode().then(done, done);
+    image.decode().then(done, () => {
+      if (image.isConnected) setFailed(loaded);
+    });
   };
   return {
-    original: requested === original ? original : null,
+    original: mount ? original : null,
+    originalRef,
     preview,
     natural,
     sized,
-    ready: isReady,
+    ready: ready && decoded === original && !isFailed,
     failed: isFailed,
     retry,
     swapIn,
@@ -119,6 +128,7 @@ export function PixivViewerImages({
       {shown && sized && original && !failed && (
         <img
           key={`${original}#${source.retry}`}
+          ref={source.originalRef}
           className="viewer-image"
           src={original}
           alt={t("browse.viewerImage")}

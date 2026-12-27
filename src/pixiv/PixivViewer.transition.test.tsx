@@ -32,6 +32,8 @@ const pages = (id: string, count: number) =>
 let works: PixivWork[];
 
 beforeEach(() => {
+  vi.spyOn(HTMLImageElement.prototype, "naturalWidth", "get").mockReturnValue(100);
+  vi.spyOn(HTMLImageElement.prototype, "naturalHeight", "get").mockReturnValue(140);
   prepare();
   forgetPageSizes();
   loads.splice(0);

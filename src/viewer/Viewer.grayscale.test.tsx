@@ -184,6 +184,7 @@ it("顶行与舞台分开，观察按钮、停手和只看画共用状态", () =
     expect(bar.hasAttribute("inert")).toBe(true);
     for (const focus of [true, false]) {
       fireEvent.keyDown(view(), { key: "Escape" });
+      fireEvent.keyDown(view(), { key: "Escape", repeat: true });
       expect(view().hasAttribute("data-focus")).toBe(focus);
       expect(close).not.toHaveBeenCalled();
     }

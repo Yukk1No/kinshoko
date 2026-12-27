@@ -338,8 +338,18 @@ describe("截图侧栏：动作", () => {
       return found!;
     });
     const button = viewer.querySelector<HTMLButtonElement>("button")!;
-    fireEvent.keyDown(button, { key: "Enter" });
-    fireEvent.keyDown(button, { key: " " });
+    for (const key of ["Enter", " "]) {
+      expect(fireEvent.keyDown(button, { key })).toBe(true);
+      for (const init of [
+        { repeat: true },
+        { isComposing: true },
+        { keyCode: 229 },
+        { ctrlKey: true },
+        { altKey: true },
+      ]) {
+        expect(fireEvent.keyDown(viewer.querySelector(".viewer-stage")!, { key, ...init })).toBe(true);
+      }
+    }
     expect(ipc.pin).not.toHaveBeenCalled();
     expect(host.querySelector(".capture-viewer")).not.toBeNull();
     fireEvent.keyDown(viewer.querySelector(".viewer-stage")!, { key: "Enter" });
