@@ -65,7 +65,7 @@ const importing: Translation<typeof zh> = {
   },
   drop: {
     choose: "Drop to import, then choose where it goes",
-    into: "Drop to import into {{library}}",
+    into: "Drop to import into {{target}}",
     inTrash: "Can't import in the Trash",
     busy: "An import is in progress. Drop again when it's done.",
   },

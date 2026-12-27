@@ -1,5 +1,6 @@
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -70,6 +71,42 @@ function skippedImages(e: DragEvent, images: string[]): number {
   if (!e.dataTransfer.getData(DRAG_IMAGE_SOURCES)) return 0;
   const dragged = JSON.parse(e.dataTransfer.getData(DRAG_IMAGES) || "[]") as string[];
   return Math.max(0, dragged.length - images.length);
+}
+
+/** 只在导入提示显示期间标出落点。与 fileDrop 的松手判定一致，智能文件夹不接收文件。 */
+export function useFileDropFolder() {
+  const [name, setName] = useState<string | null>(null);
+  useLayoutEffect(() => {
+    let row: HTMLElement | null = null;
+    const over = (event: globalThis.DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      const folder =
+        event.target instanceof Element
+          ? event.target.closest<HTMLElement>("[data-folder-id]:not([data-smart])")
+          : null;
+      const next = folder?.closest("[data-library-id]") ? folder : null;
+      if (next === row) return;
+      row?.removeAttribute("data-drop");
+      row = next;
+      if (row) row.dataset.drop = "files";
+      setName(row?.querySelector(".sidebar-label")?.textContent ?? null);
+    };
+    const leave = (event: globalThis.DragEvent) => {
+      if (!row || !(event.target instanceof Node && row.contains(event.target))) return;
+      if (event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return;
+      row.removeAttribute("data-drop");
+      row = null;
+      setName(null);
+    };
+    window.addEventListener("dragover", over, true);
+    window.addEventListener("dragleave", leave, true);
+    return () => {
+      window.removeEventListener("dragover", over, true);
+      window.removeEventListener("dragleave", leave, true);
+      row?.removeAttribute("data-drop");
+    };
+  }, []);
+  return name;
 }
 
 /** 图片墙上的图拖过来（文件夹自己的拖动用指针事件，见 folderDrag.ts）。 */
@@ -248,6 +285,7 @@ export function SidebarPane({
   const drop = (folderId: string) => (e: DragEvent) => {
     e.preventDefault();
     setDropTarget(null);
+    if (e.dataTransfer?.types.includes("Files")) return;
     if (!canActOnSelection() || typeof e.dataTransfer?.getData !== "function") return;
     try {
       if (dropFrozen(e, frozen, libraryId, folderId, showSkipped)) return;

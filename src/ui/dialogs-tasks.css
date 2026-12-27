@@ -228,18 +228,26 @@
   place-items: center;
   border-radius: var(--r-xl);
   pointer-events: none;
-  border: 2px dashed var(--accent);
-  background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
-  color: var(--accent-strong);
+  box-shadow: var(--drop-edge);
+  color: var(--ink);
 }
-.k-drop-hint-icon {
-  display: grid;
-  place-items: center;
-  width: 72px;
-  height: 72px;
-  border-radius: var(--r-xl);
-  background: var(--surface);
+.k-drop-hint-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(100%, var(--notice-max-w));
+  padding: 12px;
+  border-radius: var(--r);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
   box-shadow: var(--shadow-pop);
+  font-size: 13px;
+}
+.k-drop-hint-card svg {
+  flex: none;
+}
+.sidebar-item[data-drop="files"] {
+  box-shadow: var(--drop-edge);
 }
 
 @media (prefers-reduced-motion: reduce) {
