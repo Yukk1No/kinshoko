@@ -15,9 +15,10 @@ export function invalidateLocalSubscriptions() {
 
 /** 一次写入在同一事务里带回的完整本机订阅名单：只有写入回执本身被目录层接受时才用它覆盖镜像。 */
 export function acceptFull(subscriptions: Subscription[]) {
-  const current = localSubscriptionBaseline();
-  if (current && sameList(current, subscriptions)) return;
+  const { value, refreshing, error } = localSubscriptionsMirror.snapshot(KEY);
   rereadQueued = false;
+  // 完整回执即使与缓存同值，也要挡住读到中间状态的旧请求。
+  if (!refreshing && error === null && value && sameList(value, subscriptions)) return;
   localSubscriptionsMirror.accept(KEY, subscriptions);
 }
 
