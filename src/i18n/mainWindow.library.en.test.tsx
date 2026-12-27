@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { i18n } from ".";
+import { PermanentDeleteConfirm } from "../library/PermanentDeleteConfirm";
 import { LibraryPicker } from "../library/LibraryPicker";
 import { CreateLibrary } from "../library/CreateLibrary";
 import { WorkspacePane } from "../library/WorkspacePane";
@@ -130,4 +131,15 @@ describe("英文界面：标签分组", () => {
     expect(screen.getByRole("button", { name: "Edit groups" })).toBeTruthy();
     expectNoChinese(document.body, data);
   });
+});
+
+it.each([1, 12])("uses the preview count for deletion and missing images (%i)", async (count) => {
+  const imageIds = Array.from({ length: count }, (_, i) => String(i));
+  fakeBackend.typed({
+    preview_permanent_delete: { imageIds, groups: [{ groupId: "g", name: "Hands", imageIds }], token: "ok" },
+  });
+  render(<PermanentDeleteConfirm libraryId="A" ids={imageIds} onCancel={vi.fn()} onDone={vi.fn()} onError={vi.fn()} />);
+  const images = count === 1 ? "1 image" : "12 images";
+  expect(await screen.findByRole("button", { name: `Permanently delete ${images}` })).toBeTruthy();
+  expect(screen.getByText(`${images} missing`)).toBeTruthy();
 });

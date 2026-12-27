@@ -253,13 +253,14 @@ describe("整理", () => {
     // 没有受影响的参考组：直接确认。
     expect(await screen.findByText(/永久删除这 1 张图/)).toBeTruthy();
     expect(screen.queryByLabelText("受影响的参考组")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "确认永久删除" }));
+    fireEvent.click(screen.getByRole("button", { name: "永久删除 1 张" }));
 
     // 预览之后有参考组用上了这张图：被拒绝，重新列出后再确认。
     const list = await screen.findByLabelText("受影响的参考组");
-    expect(within(list).getByText("手的参考（1 张）")).toBeTruthy();
+    expect(within(list).getByText("手的参考")).toBeTruthy();
+    expect(within(list).getByText("缺 1 张")).toBeTruthy();
     expect(screen.getByText(/刚有变化/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "确认永久删除" }));
+    fireEvent.click(screen.getByRole("button", { name: "永久删除 1 张" }));
     await waitFor(() =>
       expect(sent("permanent_delete")).toMatchObject([
         { libraryId: "L1", ids: ["a"], token: "T1" },
@@ -293,7 +294,7 @@ describe("整理", () => {
     expect(dialog.closest("[inert], [aria-hidden='true']")).toBeNull();
     expect(dialog.closest("aside")).toBeNull();
     expect(within(dialog).getByText(/永久删除这 1 张图/)).toBeTruthy();
-    const confirm = within(dialog).getByRole("button", { name: "确认永久删除" });
+    const confirm = within(dialog).getByRole("button", { name: "永久删除 1 张" });
     expect(confirm.className).toContain("k-btn");
     expect(confirm.className).toContain("is-danger");
     fireEvent.click(confirm);

@@ -133,7 +133,7 @@ export function ArtistDialog({
       footer={
         <>
           <span className="k-grow" />
-          <button type="button" className="k-btn" disabled={busy} onClick={onClose}>
+          <button type="button" className="k-btn is-quiet" disabled={busy} onClick={onClose}>
             <span className="k-label">{t("cancel")}</span>
           </button>
           <button
@@ -274,7 +274,7 @@ export function ArtistSettingsDialog({
       footer={
         <>
           <span className="k-grow" />
-          <button type="button" className="k-btn" disabled={busy} onClick={onClose}>
+          <button type="button" className="k-btn is-quiet" disabled={busy} onClick={onClose}>
             <span className="k-label">{t("cancel")}</span>
           </button>
           <button type="button" className="k-btn is-primary" disabled={busy} onClick={save}>

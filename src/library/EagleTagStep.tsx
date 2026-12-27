@@ -179,7 +179,7 @@ export function EagleTagStep({ open = true, libraryId, onClose }: Props) {
         <>
           {remaining.length > 0 && <span className="k-description">{t("skipKeeps")}</span>}
           <span className="k-grow" />
-          <button type="button" className="k-btn is-primary" onClick={onClose}>
+          <button type="button" className="k-btn is-quiet" onClick={onClose}>
             <span className="k-label">{remaining.length ? t("skipAll") : t("done")}</span>
           </button>
         </>

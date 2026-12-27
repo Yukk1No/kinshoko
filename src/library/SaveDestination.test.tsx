@@ -56,6 +56,8 @@ it("global import shows the prefilled destination, can be changed by hand and do
   fireEvent.click(await screen.findByRole("menuitem", { name: /^图片/ }));
   const start = await screen.findByRole("button", { name: "开始导入" });
   const menu = screen.getByRole("dialog", { name: "导入图片" });
+  expect(within(menu).getByRole("button", { name: "取消" }).className).toBe("k-btn is-quiet");
+  expect(start.className).toBe("k-btn is-primary");
   expect(submitted).toBeNull();
   await waitFor(() => expect(within(menu).getByRole("combobox", { name: "放到图库" }).textContent).toBe("浏览库"));
   await pickOption(await within(menu).findByRole("combobox", { name: "放到图库" }), "保存库");

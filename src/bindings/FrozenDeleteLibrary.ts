@@ -2,4 +2,4 @@
 import type { CommandError } from "./CommandError";
 import type { DeleteImpact } from "./DeleteImpact";
 
-export type FrozenDeleteLibrary = { libraryId: string, count: number, groups: Array<DeleteImpact>, token: string | null, error: CommandError | null, };
+export type FrozenDeleteLibrary = { libraryId: string, count: number, sampleIds: Array<string>, groups: Array<DeleteImpact>, token: string | null, error: CommandError | null, };

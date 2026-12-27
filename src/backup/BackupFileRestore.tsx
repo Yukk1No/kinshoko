@@ -171,8 +171,9 @@ export function BackupFileRestore({
     }
   };
 
+  const needsConfirmation = settings && !view.settingsDefault;
   const restore = async () => {
-    if (!settings || view.settingsDefault) return run(settings);
+    if (!needsConfirmation) return run(settings);
     // 本机改过偏好：先读出包里的偏好，列出替换后的结果再确认。
     setBusy(true);
     setError(null);
@@ -239,7 +240,7 @@ export function BackupFileRestore({
       {/* 还差一步时，那一步是主按钮；图库没加入列表的可以留到以后，侧栏里一直有它。
           “恢复”按钮恢复时被禁用、完成后被换掉，焦点交给下一步；key 让每一步的按钮新挂载，焦点跟着走。 */}
       {next && (
-        <button key="close" type="button" className="k-btn" disabled={busy || joining.busy} onClick={onClose}>
+        <button key="close" type="button" className="k-btn is-quiet" disabled={busy || joining.busy} onClick={onClose}>
           <span className="k-label">{t(waiting ? "later" : "done")}</span>
         </button>
       )}
@@ -252,7 +253,7 @@ export function BackupFileRestore({
       <button
         key={waiting ? (settingsFailed ? "add" : "add-only") : next ? "settings" : "done"}
         type="button"
-        className="k-btn is-primary"
+        className={next ? "k-btn is-primary" : "k-btn is-quiet"}
         disabled={busy || joining.busy}
         onClick={next?.run ?? onClose}
         autoFocus
@@ -263,7 +264,7 @@ export function BackupFileRestore({
   ) : askCopies ? (
     <>
       <span className="k-grow" />
-      <button type="button" className="k-btn" onClick={onClose}>
+      <button type="button" className="k-btn is-quiet" onClick={onClose}>
         <span className="k-label">{t("cancel")}</span>
       </button>
       {copies.libraries.length > 0 && <OpenRestoredCopy copies={copies} onClose={onClose} onError={setError} />}
@@ -274,7 +275,7 @@ export function BackupFileRestore({
       ) : (
         <button
           type="button"
-          className="k-btn is-primary"
+          className="k-btn"
           onClick={(e) => {
             // 这个按钮会被换掉，下一步先选存放位置；只恢复偏好设置时直接勾选。
             const dialog = e.currentTarget.closest<HTMLElement>(".k-dialog");
@@ -289,10 +290,15 @@ export function BackupFileRestore({
   ) : (
     <>
       <span className="k-grow" />
-      <button type="button" className="k-btn" disabled={busy} onClick={onClose}>
+      <button type="button" className="k-btn is-quiet" disabled={busy} onClick={onClose}>
         <span className="k-label">{t("cancel")}</span>
       </button>
-      <button type="button" className="k-btn is-primary" disabled={!ready} onClick={() => void restore()}>
+      <button
+        type="button"
+        className={needsConfirmation ? "k-btn" : "k-btn is-primary"}
+        disabled={!ready}
+        onClick={() => void restore()}
+      >
         <span className="k-label">{t("restore")}</span>
       </button>
     </>

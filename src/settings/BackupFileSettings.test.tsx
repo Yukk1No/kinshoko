@@ -134,7 +134,10 @@ describe("备份文件", () => {
     fireEvent.click(await screen.findByRole("button", { name: "存为文件" }));
     const chooser = await screen.findByRole("dialog", { name: "要备份的图库" });
     fireEvent.click(within(chooser).getByRole("checkbox", { name: "旧库" }));
-    fireEvent.click(within(chooser).getByRole("button", { name: "下一步" }));
+    expect(within(chooser).getByRole("button", { name: "取消" }).className).toBe("k-btn is-quiet");
+    const next = within(chooser).getByRole("button", { name: "下一步" });
+    expect(next.className).toBe("k-btn");
+    fireEvent.click(next);
     await waitFor(() => expect(fake.calls("export_backup_file")).toHaveLength(1));
     expect(fake.calls("export_backup_file")[0]?.args).toEqual({ path: "E:/Kinshoko 备份.ksk", libraries: ["A"] });
     expect(fake.calls("pick_backup_file")[0]?.args.fileName).toMatch(/^Kinshoko 备份 \d{4}-\d{2}-\d{2}$/);

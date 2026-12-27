@@ -78,7 +78,7 @@ export function UpgradeLibraries({
       footer={
         <>
           <span className="k-grow" />
-          <button type="button" className="k-btn" disabled={busy} onClick={onClose}>
+          <button type="button" className="k-btn is-quiet" disabled={busy} onClick={onClose}>
             <span className="k-label">{t("later")}</span>
           </button>
           <button

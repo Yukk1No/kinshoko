@@ -1,4 +1,4 @@
-/* 多选后的侧栏面板（SelectionPanel）与永久删除的分组列表（PermanentDeleteBatch）。 */
+/* 多选后的侧栏面板（SelectionPanel）。 */
 
 .selection {
   padding: 8px 12px;
@@ -21,10 +21,11 @@
   font-size: 12px;
 }
 
-/* 永久删除的确认（#67）：提醒对话框里列出受影响的参考组。 */
-
 .permanent-delete-groups {
-  margin: 0 0 4px;
-  padding-left: 1.4em;
-  color: var(--ink-2);
+  display: grid;
+  gap: var(--dialog-gap-in);
+}
+
+.permanent-delete .insp-strip > span:only-child {
+  max-width: 120px;
 }

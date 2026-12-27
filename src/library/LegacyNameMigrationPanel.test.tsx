@@ -66,7 +66,7 @@ it("一步的布局：进度与已选同一行，警告在标签块里，离开�
   expect(within(footer).queryByRole("button", { name: "取消" })).toBeNull();
   expect(within(wizard).getByRole("button", { name: "关闭" })).toBeTruthy();
   expect(within(footer).getByRole("button", { name: "上一个" }).classList.contains("is-quiet")).toBe(true);
-  expect(within(footer).getByRole("button", { name: "下一个" }).classList.contains("is-primary")).toBe(true);
+  expect(within(footer).getByRole("button", { name: "下一个" }).className).toBe("k-btn");
 });
 
 it("shows one old name at a time with both old names and the existing preference, cancels without writing and previews the final display before confirming", async () => {
@@ -108,6 +108,7 @@ it("shows one old name at a time with both old names and the existing preference
   expect(within(table).getByText("分缝发型（简体中文）")).toBeTruthy();
   expect(within(table).queryByText(/shared/)).toBeNull();
   await waitFor(() => expect(confirmButton().disabled).toBe(false));
+  expect(confirmButton().className).toBe("k-btn is-primary");
   fireEvent.click(confirmButton());
   await within(wizard).findByText("旧名称已确认。");
   expect(writes).toEqual([

@@ -242,9 +242,9 @@ it("回收站：清空回收站先列出将永久删除的张数，确认后按�
   fireEvent.click(within(menu).getByRole("menuitem"));
   const dialog = await screen.findByRole("alertdialog", { name: "清空回收站" });
   await waitFor(() => expect(dialog.textContent).toContain("永久删除「人物参考」回收站里的 2 张图？"));
-  expect(within(dialog).getByRole("list", { name: "受影响的参考组" }).textContent).toContain("光影（1 张）");
+  expect(within(dialog).getByRole("list", { name: "受影响的参考组" }).textContent).toContain("光影缺 1 张");
   expect(calls).toEqual([{ command: "preview_empty_trash", args: { libraryId: "A" } }]);
-  fireEvent.click(within(dialog).getByRole("button", { name: "清空回收站" }));
+  fireEvent.click(within(dialog).getByRole("button", { name: "永久删除 2 张" }));
   await waitFor(() =>
     expect(calls.at(-1)).toEqual({
       command: "permanent_delete",
@@ -309,7 +309,7 @@ it.each([
     await waitFor(() => expect(trash.getAttribute("aria-label")).toBe("回收站（1 张）"));
   }
   expect(screen.queryByRole("alertdialog")).toBe(dialog);
-  const confirm = within(dialog).getByRole("button", { name: "清空回收站" });
+  const confirm = within(dialog).getByRole("button", { name: "永久删除" });
   expect(confirm).toHaveProperty("disabled", true);
   expect(dialog.textContent).not.toContain("fixture-group");
   await act(async () => refreshed.resolve({ imageIds: ["x"], groups: [], token: "current" }));
@@ -332,7 +332,7 @@ it.each(["error", "stale"])(
     const menu = await openOn(screen.getByRole("button", { name: "回收站（2 张）" }), "回收站的操作");
     fireEvent.click(within(menu).getByRole("menuitem"));
     const dialog = await screen.findByRole("alertdialog");
-    const confirm = within(dialog).getByRole("button", { name: "清空回收站" });
+    const confirm = within(dialog).getByRole("button", { name: "永久删除 1 张" });
     await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
     fireEvent.click(confirm);
     answers.preview_empty_trash = { ...preview, token: "after" };

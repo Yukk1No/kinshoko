@@ -1,3 +1,4 @@
+import { DeleteActions, DeletePreview } from "../library/DeletePreview";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { FrozenDeleteLibrary } from "../bindings/FrozenDeleteLibrary";
@@ -68,17 +69,8 @@ function Preview(props: Props) {
       ++request.current;
     };
   }, [handle, safe, key, only, busy]);
-  const groups = new Map<string, { name: string; count: number }>();
-  let total = 0;
-  for (const lib of previews ?? []) {
-    if (!lib.token) continue;
-    total += lib.count;
-    for (const group of lib.groups) {
-      const found = groups.get(group.groupId);
-      if (found) found.count += group.count;
-      else groups.set(group.groupId, { name: group.name, count: group.count });
-    }
-  }
+  const ready = previews?.filter((lib) => lib.token) ?? [];
+  const total = ready.reduce((sum, lib) => sum + lib.count, 0);
   const confirm = () => {
     if (!props.current()) {
       cancel();
@@ -128,15 +120,13 @@ function Preview(props: Props) {
         if (!open && !busy) cancel();
       }}
       footer={
-        <>
-          <span className="k-grow" />
-          <button ref={cancelRef} type="button" className="k-btn" disabled={busy} onClick={cancel}>
-            <span className="k-label">{t("purge.cancel")}</span>
-          </button>
-          <button type="button" className="k-btn is-danger" disabled={busy || !total} onClick={confirm}>
-            <span className="k-label">{t("purge.confirm")}</span>
-          </button>
-        </>
+        <DeleteActions
+          cancelRef={cancelRef}
+          count={previews ? total : undefined}
+          busy={busy}
+          cancel={cancel}
+          confirm={confirm}
+        />
       }
     >
       {!previews && (
@@ -144,6 +134,10 @@ function Preview(props: Props) {
           {t("purge.checking")}
         </p>
       )}
+      <DeletePreview
+        libraries={ready.map(({ libraryId, sampleIds, groups }) => ({ libraryId, imageIds: sampleIds, groups }))}
+        total={total}
+      />
       {only && (
         <p role="status" className="k-description is-spaced">
           {t("purge.changed")}
@@ -160,16 +154,6 @@ function Preview(props: Props) {
               })}
             </p>
           ),
-      )}
-      {groups.size > 0 && (
-        <>
-          <p className="k-dialog-desc">{t("purge.groupsIntro")}</p>
-          <ul className="permanent-delete-groups" aria-label={t("purge.groupsLabel")}>
-            {[...groups].map(([id, g]) => (
-              <li key={id}>{t("purge.groupCount", g)}</li>
-            ))}
-          </ul>
-        </>
       )}
     </AlertDialog>
   );

@@ -186,15 +186,10 @@ function LibraryChooser({
       footer={
         <>
           <span className="k-grow" />
-          <button type="button" className="k-btn" onClick={onCancel}>
+          <button type="button" className="k-btn is-quiet" onClick={onCancel}>
             <span className="k-label">{t("cancel")}</span>
           </button>
-          <button
-            type="button"
-            className="k-btn is-primary"
-            disabled={chosen.size === 0}
-            onClick={() => onChoose([...chosen])}
-          >
+          <button type="button" className="k-btn" disabled={chosen.size === 0} onClick={() => onChoose([...chosen])}>
             <span className="k-label">{t("next")}</span>
           </button>
         </>

@@ -342,7 +342,7 @@ export function ImportPlanDialog({
         plan ? (
           <>
             <span className="k-grow" />
-            <button type="button" className="k-btn" disabled={preparing} onClick={() => setPlan(null)}>
+            <button type="button" className="k-btn is-quiet" disabled={preparing} onClick={() => setPlan(null)}>
               <span className="k-label">{t("cancel")}</span>
             </button>
             <button
@@ -446,7 +446,7 @@ export function EagleLibrariesDialog({
               <span className="k-label">{t("manual")}</span>
             </button>
             <span className="k-grow" />
-            <button type="button" className="k-btn" onClick={() => setEagleLibraries(null)}>
+            <button type="button" className="k-btn is-quiet" onClick={() => setEagleLibraries(null)}>
               <span className="k-label">{t("cancel")}</span>
             </button>
           </>

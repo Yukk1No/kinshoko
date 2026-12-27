@@ -88,10 +88,10 @@ export default {
       "永久删除「{{library}}」回收站里的 {{count, number}} 张图？原图与整理结果都会删除，无法恢复。",
     nothing: "这些图这次都无法删除。",
     libraryUnavailable_other: "「{{library}}」的 {{count, number}} 张这次无法删除：{{reason}}",
-    groupsIntro: "这些参考组用到了它们，删除后在这些参考组里显示为缺失：",
+    groupsIntro: "这些参考组会缺图",
     groupsLabel: "受影响的参考组",
-    groupCount_other: "{{name}}（{{count, number}} 张）",
+    groupCount_other: "缺 {{count, number}} 张",
     cancel: "取消",
-    confirm: "确认永久删除",
+    confirm_other: "永久删除 {{count, number}} 张",
   },
 };

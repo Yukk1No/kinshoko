@@ -259,7 +259,7 @@ export function LibraryPicker({
               <span className="k-label">{t("picker.create")}</span>
             </button>
             <span className="k-grow" />
-            <button type="button" className="k-btn is-primary" onClick={() => setManaging(false)}>
+            <button type="button" className="k-btn is-quiet" onClick={() => setManaging(false)}>
               <span className="k-label">{t("manage.done")}</span>
             </button>
           </>

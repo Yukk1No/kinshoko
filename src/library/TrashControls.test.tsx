@@ -22,7 +22,7 @@ function setup() {
         offline={single ? 1 : 0}
         loaded
         scope={scope}
-        generation={String(safeMode)}
+        generation="fixed"
         revision="r"
         onScope={onScope}
         safeMode={safeMode}
@@ -80,12 +80,17 @@ it("updates group impact and sends only checked previews even with matching imag
   const a = await dialog.findByRole("checkbox", { name: "人物参考（2 张）" });
   const b = dialog.getByRole("checkbox", { name: "风景参考（1 张）" });
   expect(dialog.getByText(/里的 3 张图/)).toBeTruthy();
-  expect(dialog.getByText(/光影/)).toBeTruthy();
+  expect(dialog.getByText("这些参考组会缺图")).toBeTruthy();
+  expect(dialog.getByText("缺 1 张")).toBeTruthy();
+  expect(dialog.getByRole("button", { name: "永久删除 3 张" }).className).toBe("k-btn is-danger");
+  const thumbnails = () => Array.from(screen.getByRole("alertdialog").querySelectorAll("img"), (img) => img.src);
+  expect(thumbnails()).toEqual(["A/x", "A/y", "B/x"].map((id) => expect.stringContaining(id)));
   fireEvent.click(a);
+  expect(thumbnails()).toEqual([expect.stringContaining("B/x")]);
   expect(dialog.queryByText(/光影/)).toBeNull();
   expect(dialog.getByText(/里的 1 张图/)).toBeTruthy();
   fireEvent.click(b);
-  const confirm = dialog.getByRole("button", { name: "清空回收站" });
+  const confirm = dialog.getByRole("button", { name: "永久删除 0 张" });
   expect(confirm).toHaveProperty("disabled", true);
   fireEvent.click(b);
   expect(removeCards).not.toHaveBeenCalled();
@@ -101,10 +106,13 @@ it("updates group impact and sends only checked previews even with matching imag
 
 it("retires batch previews on a safe mode change", async () => {
   const { update } = setup();
+  update({ kind: "trash" }, false, false);
   answers.preview_empty_trash_batch = preview;
   fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
   await screen.findByText(/光影/);
-  update({ kind: "trash" }, false, false);
+  expect(screen.getByRole("alertdialog").querySelectorAll("img")).toHaveLength(3);
+  update({ kind: "trash" }, false, true);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(screen.queryByText(/光影/)).toBeNull();
   expect(calls.map((c) => c.command)).toEqual(["preview_empty_trash_batch"]);
 });
@@ -115,6 +123,7 @@ it("uses single library confirmation for the filter", async () => {
   answers.preview_empty_trash = preview[0].preview;
   fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
   await screen.findByText(/光影/);
+  expect(screen.getByRole("alertdialog").querySelectorAll("img")).toHaveLength(2);
   expect(screen.queryByRole("checkbox")).toBeNull();
   expect(calls[0]).toEqual({ command: "preview_empty_trash", args: { libraryId: "A" } });
 });
@@ -132,7 +141,8 @@ it("puts focus on cancel and holds the confirmation open while the deletion is r
   const cancel = within(dialog).getByRole("button", { name: "取消" });
   await waitFor(() => expect(document.activeElement).toBe(cancel));
   await within(dialog).findByText(/光影/);
-  const confirm = within(dialog).getByRole<HTMLButtonElement>("button", { name: "清空回收站" });
+  expect(cancel.className).toBe("k-btn");
+  const confirm = within(dialog).getByRole<HTMLButtonElement>("button", { name: "永久删除 2 张" });
   fireEvent.click(confirm);
   fireEvent.click(confirm);
   fireEvent.keyDown(dialog, { key: "Escape" });

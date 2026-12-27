@@ -204,7 +204,7 @@ export function CreateLibraryDialog({
       footer={
         <>
           <span className="k-grow" />
-          <button type="button" className="k-btn" disabled={form.busy} onClick={onClose}>
+          <button type="button" className="k-btn is-quiet" disabled={form.busy} onClick={onClose}>
             <span className="k-label">{t("cancel")}</span>
           </button>
           <button type="button" className="k-btn is-primary" disabled={!form.ready} onClick={() => void form.create()}>

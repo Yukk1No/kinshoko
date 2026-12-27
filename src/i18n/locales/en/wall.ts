@@ -107,12 +107,13 @@ const wall: Translation<typeof zh> = {
     nothing: "None of these images can be deleted right now.",
     libraryUnavailable_one: "{{count, number}} image in “{{library}}” can't be deleted right now: {{reason}}",
     libraryUnavailable_other: "{{count, number}} images in “{{library}}” can't be deleted right now: {{reason}}",
-    groupsIntro: "These reference groups use them. After deleting, they show as missing in these groups:",
+    groupsIntro: "These reference groups will be missing images",
     groupsLabel: "Affected reference groups",
-    groupCount_one: "{{name}} ({{count, number}} image)",
-    groupCount_other: "{{name}} ({{count, number}} images)",
+    groupCount_one: "{{count, number}} image missing",
+    groupCount_other: "{{count, number}} images missing",
     cancel: "Cancel",
-    confirm: "Delete permanently",
+    confirm_one: "Permanently delete {{count, number}} image",
+    confirm_other: "Permanently delete {{count, number}} images",
   },
 };
 
