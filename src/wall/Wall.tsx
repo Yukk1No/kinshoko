@@ -344,7 +344,12 @@ export function Wall({
     check: () => {},
   };
 
-  usePasteShortcut({ onPaste, viewerOpen, getScroller });
+  // Ctrl+V 导入属于整页，不操作底下的图。遮挡期间查外框是否仍在活动页，跳过真墙自己的 inert。
+  usePasteShortcut({
+    onPaste,
+    viewerOpen,
+    getScroller: covered ? () => getScroller()?.closest<HTMLDivElement>(".wall-area") ?? null : getScroller,
+  });
 
   const wallItems = useMemo<WallCardItem[]>(
     () =>
