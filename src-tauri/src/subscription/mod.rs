@@ -155,7 +155,7 @@ pub fn manage<R: Runtime>(
         .inner()
         .pixiv_cleanup_subscription_dirs();
     for cleanup_dir in &cleanup_dirs {
-        if let Err(e) = login::login_profile(cleanup_dir) {
+        if let Err(e) = login::prepare_login_profile(cleanup_dir) {
             crate::run_log::warn(
                 "清理 pixiv 登录窗口数据失败，下次启动重试",
                 format!("{}: {e}", cleanup_dir.display()),

@@ -49,14 +49,18 @@ fn destroy_login<R: Runtime>(app: &AppHandle<R>, login: Option<Arc<PendingLogin>
 }
 
 /// 登录窗口的 WebView2 数据目录：与主窗口分开，退出登录时连同 cookie 一起删掉。
-pub(super) fn login_profile(dir: &Path) -> std::io::Result<PathBuf> {
+fn login_profile(dir: &Path) -> PathBuf {
+    dir.join("pixiv-webview")
+}
+
+pub(super) fn prepare_login_profile(dir: &Path) -> std::io::Result<()> {
     let marker = profile_marker(dir);
     match std::fs::symlink_metadata(&marker) {
         Ok(_) => remove_login_profile(dir)?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e),
     }
-    Ok(dir.join("pixiv-webview"))
+    Ok(())
 }
 
 fn profile_marker(dir: &Path) -> PathBuf {
@@ -84,7 +88,7 @@ fn mark_profile_for_removal(dir: &Path) -> std::io::Result<()> {
 }
 
 fn remove_login_profile(dir: &Path) -> std::io::Result<()> {
-    let profile = dir.join("pixiv-webview");
+    let profile = login_profile(dir);
     match std::fs::symlink_metadata(&profile) {
         Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(&profile)?,
         Ok(_) => return Err(std::io::ErrorKind::NotADirectory.into()),
@@ -106,7 +110,7 @@ pub async fn subscription_login<R: Runtime>(
 fn open_login<R: Runtime>(app: AppHandle<R>, title: String) -> Result<(), CommandError> {
     let state = require(&app)?;
     let _access = lock(&PROFILE_ACCESS);
-    let (pending, url, profile) = {
+    let (pending, url) = {
         let mut login = state.login.lock().map_err(CommandError::system)?;
         if !state.account.enabled() {
             return Err(switched_off());
@@ -119,7 +123,7 @@ fn open_login<R: Runtime>(app: AppHandle<R>, title: String) -> Result<(), Comman
             }
             return Ok(());
         }
-        let profile = login_profile(&state.dir).map_err(|error| {
+        prepare_login_profile(&state.dir).map_err(|error| {
             CommandError::system(format!("pixiv login profile cleanup failed: {error}"))
         })?;
         let request = LoginRequest::new();
@@ -130,14 +134,14 @@ fn open_login<R: Runtime>(app: AppHandle<R>, title: String) -> Result<(), Comman
             captured: AtomicBool::new(false),
         });
         *login = Some(pending.clone());
-        (pending, url, profile)
+        (pending, url)
     };
     let handle = app.clone();
     let navigation = pending.clone();
     let window = WebviewWindowBuilder::new(&app, &pending.label, WebviewUrl::External(url))
         .title(title)
         .inner_size(480.0, 760.0)
-        .data_directory(profile)
+        .data_directory(login_profile(&state.dir))
         .on_navigation(move |url| {
             let Some(code) = callback_code(url.as_str()) else {
                 return true;
@@ -324,7 +328,7 @@ mod tests {
         std::fs::create_dir(&profile).unwrap();
         std::fs::write(profile.join("Cookies"), "old").unwrap();
         std::fs::write(&marker, "").unwrap();
-        assert_eq!(login_profile(dir.path()).unwrap(), profile);
+        prepare_login_profile(dir.path()).unwrap();
         assert!(!profile.exists());
         assert!(!marker.exists());
     }
@@ -336,10 +340,10 @@ mod tests {
         std::fs::write(&profile, "not a directory").unwrap();
         mark_profile_for_removal(dir.path()).unwrap();
         assert!(remove_login_profile(dir.path()).is_err());
-        assert!(login_profile(dir.path()).is_err());
+        assert!(prepare_login_profile(dir.path()).is_err());
         assert!(profile_marker(dir.path()).exists());
         std::fs::remove_file(&profile).unwrap();
-        assert_eq!(login_profile(dir.path()).unwrap(), profile);
+        prepare_login_profile(dir.path()).unwrap();
         assert!(!profile_marker(dir.path()).exists());
     }
 
@@ -349,10 +353,10 @@ mod tests {
         let profile = dir.path().join("pixiv-webview");
         std::fs::create_dir(&profile).unwrap();
         std::fs::write(profile.join("Cookies"), "current").unwrap();
-        assert_eq!(login_profile(dir.path()).unwrap(), profile);
+        prepare_login_profile(dir.path()).unwrap();
         assert!(profile.join("Cookies").exists());
         std::fs::create_dir(profile_marker(dir.path())).unwrap();
-        assert!(login_profile(dir.path()).is_err());
+        assert!(prepare_login_profile(dir.path()).is_err());
         assert!(!profile.exists());
     }
 }
