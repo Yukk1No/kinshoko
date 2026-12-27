@@ -6,7 +6,9 @@ import { App } from "./App";
 import { lastQuery } from "./App.folder-directory.fixtures";
 import {
   boxConditions,
+  deferred,
   dialogParts,
+  menuItem,
   openL1,
   saveAsDialog,
   smartApp,
@@ -153,4 +155,28 @@ describe("删除正在看的智能文件夹后撤销", () => {
     await new Promise((done) => setTimeout(done, 50));
     expect(lastQuery(fake).scope).toMatchObject({ kind: "smartFolder", id: "SF2" });
   });
+});
+
+it("删除普通文件夹期间进入其智能后代，退回本库全部后撤销回到该后代", async () => {
+  const nested = smartFolder("SF3", "蓝发", null, 0, textQuery("蓝"), "P");
+  const fake = smartApp({ folders: [...smartFolders, nested] });
+  const late = deferred<void>();
+  fake.on("delete_folder", async () => {
+    await late.promise;
+    return { folders: [], members: [], decisions: [], eagle: [], smartRoots: [["SF3", 0]] };
+  });
+  render(<App />);
+  await openL1();
+  const people = within(await smartNav()).getByRole("button", { name: "人物（1 张）" });
+  fireEvent.click(await menuItem(people, "删除文件夹"));
+  await waitFor(() => expect(fake.calls("delete_folder")).toHaveLength(1));
+  fireEvent.click(await smartRow("蓝发"));
+  const target = { kind: "smartFolder", libraryId: "L1", id: "SF3" };
+  await waitFor(() => expect(lastQuery(fake).scope).toEqual(target));
+  late.resolve();
+  await waitFor(() =>
+    expect(lastQuery(fake).scope).toEqual({ kind: "library", libraryId: "L1", scope: { kind: "all" } }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+  await waitFor(() => expect(lastQuery(fake).scope).toEqual(target));
 });
