@@ -152,6 +152,7 @@ pub fn run() {
         }
         RunEvent::Exit => {
             pin_shell::trace::control("discard", false);
+            tagging::with_tagging(app, kinshoko_core::tagging::Tagging::shutdown);
             desktop::on_exit(app);
         }
         RunEvent::WindowEvent {

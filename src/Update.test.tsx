@@ -10,6 +10,19 @@ import { pushStateChanged } from "./test/stateChanged";
 /** 发出过的命令名，按先后。 */
 const sent = (fake: ReturnType<typeof fakeBackend.typed>) => fake.calls().map((call) => call.command);
 
+it.each(["通知", "设置"])("%s里安装遇到备份或恢复，保留版本并允许重试", async (entry) => {
+  const fake = fakeBackend.typed({
+    update_status: { state: "available", version: "0.2.0", notes: null },
+    install_update: () => Promise.reject({ code: "backupOrRestoreRunning" }),
+  });
+  render(entry === "通知" ? <UpdateNotice /> : <UpdateSection />);
+  fireEvent.click(await screen.findByRole("button", { name: "安装并重启" }));
+  expect(await screen.findByText("正在备份或恢复，请等这次完成")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: entry === "通知" ? "重试" : "安装并重启" }));
+  await waitFor(() => expect(fake.calls("install_update")).toHaveLength(2));
+  expect(fake.calls("update_status")).toHaveLength(1);
+});
+
 describe("主窗口的更新通知", () => {
   const notice = () =>
     render(

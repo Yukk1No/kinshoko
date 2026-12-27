@@ -146,6 +146,13 @@ fn groups(app: &AppHandle) -> Result<ReferenceGroups, CommandError> {
 }
 
 impl BackupState {
+    /// 只带走操作许可，下载时不持有操作位的锁。
+    pub(crate) fn begin_install(&self) -> Result<impl Drop + use<>, CommandError> {
+        self.slot
+            .try_begin(OperationKind::Install)
+            .map_err(|busy| backup_or_restore_running(busy.0))
+    }
+
     fn status(&self, dir: &Path) -> BackupStatus {
         let mut cache = lock(&self.plan);
         // A failed plan read is a view only. No writable plan is installed,
@@ -400,12 +407,18 @@ fn run(app: &AppHandle, job: BackupJob) {
 }
 
 /// 手动备份忙时仍报 `BackupRunning`：恢复在进行时也一样（#325 已确认的既有行为）。
-fn backup_running(_running: OperationKind) -> CommandError {
+fn backup_running(running: OperationKind) -> CommandError {
+    if running == OperationKind::Install {
+        return crate::updater::UpdateRejection::Installing.into();
+    }
     CommandError::new(ErrorKind::BackupRunning, "正在备份，请等这次完成")
 }
 
 /// 恢复忙时不区分正在做的是备份还是恢复，沿用既有错误代码。
-fn backup_or_restore_running(_running: OperationKind) -> CommandError {
+fn backup_or_restore_running(running: OperationKind) -> CommandError {
+    if running == OperationKind::Install {
+        return crate::updater::UpdateRejection::Installing.into();
+    }
     CommandError::new(
         ErrorKind::BackupOrRestoreRunning,
         "正在备份或恢复，请等这次完成",

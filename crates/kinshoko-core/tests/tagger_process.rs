@@ -28,12 +28,27 @@ const CRASH_ON_ENV: &str = "KINSHOKO_TEST_TAGGER_CRASH_ON";
 /// 这个文件还不存在时，加载模型先把子进程 PID 写进去，然后卡住；之后的加载照常。
 const SLOW_LOAD_ENV: &str = "KINSHOKO_TEST_TAGGER_SLOW_LOAD";
 
+const SLOW_PROBE_ENV: &str = "KINSHOKO_TEST_TAGGER_SLOW_PROBE";
+const SLOW_TAG_ENV: &str = "KINSHOKO_TEST_TAGGER_SLOW_TAG";
+
+fn hang_once(stage: &str) {
+    if let Some(marker) = std::env::var_os(stage).map(PathBuf::from)
+        && !marker.exists()
+    {
+        let tmp = marker.with_extension("tmp");
+        std::fs::write(&tmp, std::process::id().to_string()).unwrap();
+        std::fs::rename(&tmp, &marker).unwrap();
+        std::thread::sleep(Duration::from_secs(3600));
+    }
+}
+
 struct FakeBackend;
 
 struct FakeEngine;
 
 impl Backend for FakeBackend {
     fn probe(&mut self) -> DeviceInfo {
+        hang_once(SLOW_PROBE_ENV);
         DeviceInfo {
             gpu: Some(GpuInfo {
                 name: "子进程里的显卡".into(),
@@ -52,20 +67,14 @@ impl Backend for FakeBackend {
         if !onnx.is_file() {
             return Err(EngineError::Fatal("没有模型文件".into()));
         }
-        if let Some(marker) = std::env::var_os(SLOW_LOAD_ENV).map(PathBuf::from)
-            && !marker.exists()
-        {
-            let tmp = marker.with_extension("tmp");
-            std::fs::write(&tmp, std::process::id().to_string()).unwrap();
-            std::fs::rename(&tmp, &marker).unwrap();
-            std::thread::sleep(Duration::from_secs(3600));
-        }
+        hang_once(SLOW_LOAD_ENV);
         Ok(Box::new(FakeEngine))
     }
 }
 
 impl Engine for FakeEngine {
     fn tag(&mut self, image: &Path) -> Result<Vec<RawTag>, EngineError> {
+        hang_once(SLOW_TAG_ENV);
         let name = image.file_stem().unwrap().to_string_lossy().into_owned();
         let crash_on = std::env::var_os(CRASH_ON_ENV).map(PathBuf::from);
         if name.contains("crash") || crash_on.as_deref() == Some(image) {
@@ -406,6 +415,102 @@ fn tagging_with_slow_load_and(
     let tagging = Tagging::start(Arc::new(vec![library.clone()]), Arc::new(tagger), config);
     tagging.download();
     (library, id, tagging, marker)
+}
+
+#[test]
+fn shutdown_reaps_each_hung_stage_and_a_fresh_scheduler_retries_the_image() {
+    for stage in [SLOW_PROBE_ENV, SLOW_LOAD_ENV, SLOW_TAG_ENV] {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let library = Arc::new(Library::create(&root.join("lib"), "lib").unwrap());
+        let id = import(&library, root, &["pending"]).remove(0);
+        let marker = root.join("hung.pid");
+        let server = support::ModelServer::start();
+        let spec = server.publish("proc", Device::DirectMl, b"model");
+        let mut config = TaggingConfig::new(root.join("models"), vec![spec]);
+        config.base_url = server.base_url().to_owned();
+        let start = || {
+            let (tagging, input) = Tagging::start_process_with_input(
+                Arc::new(vec![library.clone()]),
+                tagger().env(stage, marker.to_str().unwrap()),
+                config.clone(),
+            );
+            drop(input);
+            tagging.download();
+            Arc::new(tagging)
+        };
+        let tagging = start();
+        let observer = tagging.clone();
+        let pid = loading_child(&marker, || format!("{stage}: {:?}", tagging.status()));
+        let before = Instant::now();
+        tagging.shutdown();
+        observer.shutdown();
+        assert!(before.elapsed() < Duration::from_secs(5), "{stage}");
+        assert!(!alive(pid), "{stage}: {pid}");
+        drop(observer);
+        drop(tagging);
+
+        let restarted = start();
+        within(Duration::from_secs(60), stage, || {
+            matches!(restarted.status(), TaggingStatus::Idle { .. })
+        });
+        assert_eq!(library.image_tags(&id, "zh-CN").unwrap().tags.len(), 1);
+    }
+}
+
+#[test]
+fn failed_install_restarts_an_interrupted_probe_but_keeps_manual_pause() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let library = Arc::new(Library::create(&root.join("lib"), "lib").unwrap());
+    let id = import(&library, root, &["pending"]).remove(0);
+    let marker = root.join("probe.pid");
+    let server = support::ModelServer::start();
+    let spec = server.publish("proc", Device::DirectMl, b"model");
+    let mut config = TaggingConfig::new(root.join("models"), vec![spec]);
+    config.base_url = server.base_url().to_owned();
+    let (tagging, input) = Tagging::start_process_with_input(
+        Arc::new(vec![library.clone()]),
+        tagger().env(SLOW_PROBE_ENV, marker.to_str().unwrap()),
+        config,
+    );
+    tagging.download();
+    let pid = loading_child(&marker, || format!("{:?}", tagging.status()));
+    tagging.pause();
+    tagging.stop_for_install();
+    assert!(!alive(pid));
+    tagging.install_failed();
+    within(Duration::from_secs(5), "paused", || {
+        matches!(tagging.status(), TaggingStatus::Paused)
+    });
+    tagging.resume();
+    within(Duration::from_secs(60), "restarted", || {
+        matches!(tagging.status(), TaggingStatus::Idle { .. })
+    });
+    assert_eq!(library.image_tags(&id, "zh-CN").unwrap().tags.len(), 1);
+
+    // 同一轮已经提交了一张；再次交接失败不能清零这一轮或本次运行的计数。
+    let wave = || tagging.snapshot().feedback.unwrap().wave.unwrap();
+    let first = wave();
+    assert_eq!(first.tagged, 1);
+    tagging.pause();
+    within(Duration::from_secs(5), "paused", || {
+        matches!(tagging.status(), TaggingStatus::Paused)
+    });
+    let path = root.join("second.png");
+    image::RgbaImage::from_pixel(4, 4, image::Rgba([22, 5, 9, 255]))
+        .save(&path)
+        .unwrap();
+    library.import(ImportSource { paths: vec![path] }).wait();
+    tagging.stop_for_install();
+    tagging.install_failed();
+    tagging.resume();
+    within(Duration::from_secs(60), "continued", || {
+        matches!(tagging.status(), TaggingStatus::Idle { tagged: 2, .. })
+    });
+    assert_eq!(wave().id, first.id);
+    assert_eq!(wave().tagged, 2);
+    drop(input);
 }
 
 /// 暂停要立刻结束正在加载模型的子进程、归还显存，不等加载完（#76 Core2）；恢复后照常打标。

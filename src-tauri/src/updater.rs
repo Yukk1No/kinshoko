@@ -7,6 +7,7 @@
 
 use crate::app_notice::{AppNotice, publish};
 use crate::command_error::CommandError;
+use kinshoko_core::tagging::Tagging;
 use std::fmt;
 
 use kinshoko_core::{
@@ -107,7 +108,7 @@ pub async fn check_update(
     }
     let ticket = state.flow.begin_check();
     let channel = update_channel(&app)?;
-    // 交给安装程序前收好钉图状态：安装程序会结束本进程与打标子进程。
+    // 安装程序会直接结束本进程，不能依赖 RunEvent::Exit。
     let exiting = app.clone();
     let checked = match app
         .updater_builder()
@@ -117,7 +118,10 @@ pub async fn check_update(
         .map(|builder| {
             builder
                 .version_comparator(|current, release| offers_update(&current, &release.version))
-                .on_before_exit(move || crate::desktop::on_exit(&exiting))
+                .on_before_exit(move || {
+                    crate::tagging::with_tagging(&exiting, Tagging::stop_for_install);
+                    crate::desktop::on_exit(&exiting);
+                })
                 .build()
         }) {
         Ok(Ok(updater)) => updater.check().await,
@@ -187,6 +191,7 @@ pub async fn install_update(
     state: State<'_, UpdaterState>,
     version: String,
 ) -> Result<(), CommandError> {
+    let _operation = app.state::<crate::backup::BackupState>().begin_install()?;
     Ok(install_pending(&app, &state, &version).await?)
 }
 
@@ -223,6 +228,7 @@ async fn install_pending<R: Runtime>(
         )
         .await;
     // 走到这里说明没有交给安装程序（Windows 上安装成功时进程已退出）。
+    crate::tagging::with_tagging(app, Tagging::install_failed);
     match result {
         Ok(()) => Ok(()),
         Err(e) => {
