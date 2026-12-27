@@ -530,3 +530,70 @@ fn appearance_refresh_does_not_consume_pending_geometry_or_restore_old_pixels() 
     r.frame(turn);
     assert!(!r.o.pins[&A].click_through);
 }
+
+#[test]
+fn edge_slides_and_peeks_stay_on_the_home_monitor_at_all_four_seams() {
+    let owner = ScreenRect {
+        x: -300,
+        y: -100,
+        width: 1600,
+        height: 1200,
+    };
+    for (dx, dy, x, y, peek_x, peek_y) in [
+        (-1600, 0, -794, 100, -300, 100),
+        (1600, 0, 1294, 100, 800, 100),
+        (0, -1200, 100, -844, 100, -100),
+        (0, 1200, 100, 1094, 100, 350),
+    ] {
+        let neighbour = ScreenRect {
+            x: owner.x + dx,
+            y: owner.y + dy,
+            ..owner
+        };
+        let mut r = Rig::shown_on(vec![
+            Display {
+                id: "owner".into(),
+                rect: owner,
+                scale: 1.0,
+                profile: None,
+            },
+            Display {
+                id: "other".into(),
+                rect: neighbour,
+                scale: 1.5,
+                profile: None,
+            },
+        ]);
+        let home = r.o.pins[&A].pin.rect();
+        let hidden = ScreenRect { x, y, ..home };
+        let peek = ScreenRect {
+            x: peek_x,
+            y: peek_y,
+            ..home
+        };
+        for (content, click_through) in
+            [(hidden, true), (peek, false), (hidden, true), (home, false)]
+        {
+            r.frame(Frame {
+                content,
+                click_through,
+                ..r.home_frame(PinMotion::Slide)
+            });
+            r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
+            assert_eq!(r.o.pins[&A].drawn, content);
+            let window = r.o.pins[&A].window.unwrap();
+            assert_eq!(Some(window), window_for(content, &[owner]));
+            if click_through {
+                let visible = window.intersect(&content).unwrap();
+                assert_eq!(visible.width.min(visible.height), 6);
+            }
+            for call in r.o.render().calls.drain(..) {
+                if let RCall::Draw(job) = call {
+                    assert!(owner.contains(&job.window), "{:?}", job.window);
+                    assert_eq!(job.display_scale, 1.0);
+                }
+            }
+        }
+        assert!(!r.o.pins[&A].tucked);
+    }
+}

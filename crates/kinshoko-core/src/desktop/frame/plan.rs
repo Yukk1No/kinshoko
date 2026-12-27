@@ -76,7 +76,8 @@ pub fn plan(
     {
         return Step::Move(need);
     }
-    if gesture && window.contains(&need) {
+    // A pre-slide window may still span two displays after the clip narrows.
+    if gesture && window.contains(&need) && !matches!(monitors, [only] if !only.contains(&window)) {
         return Step::Redraw;
     }
     Step::Swap(if gesture {
@@ -474,5 +475,24 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn edge_slide_cannot_reuse_a_window_that_spills_into_a_neighbour() {
+        let monitor = ScreenRect {
+            x: -1920,
+            y: -1080,
+            width: 1920,
+            height: 1080,
+        };
+        let content = ScreenRect {
+            x: -6,
+            y: -600,
+            width: 400,
+            height: 300,
+        };
+        let previous = pin_area(content);
+        assert!(matches!(plan(previous, content, content, &[monitor], true),
+        Step::Swap(window) if monitor.contains(&window)));
     }
 }

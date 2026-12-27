@@ -124,7 +124,6 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     /// 按钉图现在的状态走一次 [`plan`]。路上有事时先记下。
     pub(super) fn update(&mut self, pin: PinId, gesture: bool) {
         let (now, at) = (self.now, self.ms(self.now));
-        let monitors: Vec<ScreenRect> = self.screens.iter().map(|s| s.rect).collect();
         let Some(live) = self.pins.get_mut(&pin).filter(|l| !l.closing) else {
             return;
         };
@@ -139,7 +138,18 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let content = live.motion.at(at).snap();
         let mut veil = live.veil(at);
         live.frame_due = live.animating(at).then(|| now + ANIM_FRAME);
-        let screen = screen_at(&self.screens, content);
+        let home = live.pin.rect();
+        if live.tucked && !live.click_through && live.target == home && live.motion.done(at) {
+            live.tucked = false;
+        }
+        // The sliding centre can already be on the neighbour. Use the saved
+        // centre for the window, the animation envelope and the display profile.
+        let screen = screen_at(&self.screens, if live.tucked { home } else { content });
+        let monitors: Vec<_> = if live.tucked {
+            screen.into_iter().map(|s| s.rect).collect()
+        } else {
+            self.screens.iter().map(|s| s.rect).collect()
+        };
         let profile = screen.and_then(|s| s.profile.clone());
         let display_scale = screen.map_or(1.0, |s| s.scale);
         if profile != live.profile {

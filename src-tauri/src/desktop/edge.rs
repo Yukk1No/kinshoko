@@ -8,10 +8,10 @@
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::Duration;
 
-use kinshoko_core::desktop::{DeskPin, PinMotion, PinMove, SavedPin, ScreenRect};
+use kinshoko_core::desktop::{DeskPin, PinMotion, PinMove, SavedPin};
 use tauri::{AppHandle, Manager};
 
-use super::pins::{monitor_at, open_pins, show};
+use super::pins::{monitor_at, open_pins, show_edge};
 use super::{lock, state};
 
 mod focus;
@@ -142,20 +142,7 @@ fn apply(app: &AppHandle, moves: &[PinMove]) {
 
 fn apply_with(app: &AppHandle, moves: &[PinMove], motion: PinMotion) {
     for m in moves {
-        let Some((width, height)) = lock(&state(app).store)
-            .get(&m.pin)
-            .map(SavedPin::window_size)
-        else {
-            continue;
-        };
-        let content = ScreenRect {
-            x: m.x,
-            y: m.y,
-            width,
-            height,
-        };
-        let click_through = lock(&state(app).edge).peeking(&m.pin) == Some(false);
-        show(app, &m.pin, content, motion, click_through);
+        show_edge(app, m, motion);
     }
 }
 

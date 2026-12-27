@@ -111,7 +111,12 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         } else if f.look.veiled {
             live.reveal = Reveal::Idle;
         }
-        live.tucked = f.content != f.pin.rect();
+        if f.geometry {
+            // Keep the home monitor clip until the return slide actually finishes.
+            live.tucked = f.click_through
+                || f.content != f.pin.rect()
+                || (live.tucked && f.motion == PinMotion::Slide);
+        }
         live.target = f.content;
         live.pin = f.pin;
         live.look = f.look;
