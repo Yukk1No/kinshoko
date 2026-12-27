@@ -3,6 +3,7 @@
 
 use image::{Rgba, RgbaImage};
 use kinshoko_core::Library;
+use kinshoko_core::desktop::Region;
 use kinshoko_core::library::{
     ContentRating, Error, ImageEdit, forget_staged_clipboard_images, stage_clipboard_image,
 };
@@ -53,6 +54,79 @@ fn copying_gives_the_original_pixels_at_full_size() {
     let copied = library.clipboard_pixels(&id).unwrap();
     assert_eq!(copied.dimensions(), (40, 24));
     assert_eq!(copied, original, "原图像素，不是缩略图或屏幕像素");
+}
+
+#[test]
+fn pin_crop_keeps_upright_pixels_and_alpha_for_every_exif_orientation() {
+    use image::ImageEncoder;
+
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::create(&dir.path().join("library"), "pins").unwrap();
+    let mut source = sample(13, 9);
+    source.get_pixel_mut(6, 4).0[3] = 0;
+    for orientation in 1u8..=8 {
+        let path = dir.path().join(format!("pin-{orientation}.png"));
+        let mut encoder =
+            image::codecs::png::PngEncoder::new(std::fs::File::create(&path).unwrap());
+        let mut exif = b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0".to_vec();
+        exif.extend([orientation, 0, 0, 0, 0, 0, 0, 0]);
+        encoder.set_exif_metadata(exif).unwrap();
+        encoder
+            .write_image(source.as_raw(), 13, 9, image::ExtendedColorType::Rgba8)
+            .unwrap();
+        let id = import_one(&library, &path);
+        let upright = library.clipboard_pixels(&id).unwrap();
+        let size = if orientation < 5 { (13, 9) } else { (9, 13) };
+        assert_eq!(upright.dimensions(), size);
+        let crop = Region {
+            x: 2,
+            y: 1,
+            width: 6,
+            height: 7,
+        };
+        let copied = library.clipboard_pixels_crop(&id, size, crop).unwrap();
+        assert_eq!(
+            copied,
+            image::imageops::crop_imm(&upright, 2, 1, 6, 7).to_image(),
+            "EXIF {orientation}"
+        );
+        assert_eq!(
+            copied.get_pixel(size.0 / 2 - 2, size.1 / 2 - 1),
+            source.get_pixel(6, 4)
+        );
+    }
+}
+
+#[test]
+fn pin_crop_rejects_changed_dimensions_invalid_bounds_and_sealed_images() {
+    let (_dir, library, id) = library_with(&sample(8, 6), "pin.png");
+    let crop = Region {
+        x: 4,
+        y: 3,
+        width: 4,
+        height: 3,
+    };
+    let copy = |size, region| library.clipboard_pixels_crop(&id, size, region);
+    assert_eq!(copy((8, 6), crop).unwrap().dimensions(), (4, 3));
+    assert!(matches!(copy((9, 6), crop), Err(Error::SourceChanged)));
+    for invalid in [
+        Region { width: 0, ..crop },
+        Region { height: 0, ..crop },
+        Region { x: 5, ..crop },
+        Region { y: 4, ..crop },
+        Region {
+            width: u32::MAX,
+            ..crop
+        },
+        Region {
+            y: u32::MAX,
+            ..crop
+        },
+    ] {
+        assert!(copy((8, 6), invalid).is_err());
+    }
+    seal(&library, &id);
+    assert!(matches!(copy((8, 6), crop), Err(Error::UnknownImage)));
 }
 
 #[test]
