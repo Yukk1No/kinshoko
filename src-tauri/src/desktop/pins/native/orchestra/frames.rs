@@ -94,6 +94,7 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         self.group.forget_wheel();
         let Some(live) = self.live(id) else { return };
         if f.geometry {
+            live.anchor = None;
             live.geometry_version = version;
         } else {
             f.pin.placement = live.pin.placement;

@@ -26,15 +26,14 @@ pub fn corner_zoom_scale(start: ZoomStart, dx: f64, dy: f64) -> f64 {
     start.scale * factor.max(0.0)
 }
 
-/// Ctrl+滚轮调透明度：每格 10%，向上更不透明，限制在 [`MIN_OPACITY`]～1。与前端 `wheelOpacity` 相同。
+/// Apply complete wheel notches (100 delta units each). The caller keeps the
+/// fractional remainder for each pin.
 pub fn wheel_opacity(opacity: f64, delta_y: f64) -> f64 {
-    // 与 JS 的 Math.sign 相同：没有竖直滚动（只横向滚动）时不变。
-    let sign = if delta_y == 0.0 {
-        0.0
-    } else {
-        delta_y.signum()
-    };
-    let next = ((opacity - sign * 0.1) * 10.0).round() / 10.0;
+    let steps = (delta_y / 100.0).trunc();
+    if steps == 0.0 || !steps.is_finite() {
+        return opacity;
+    }
+    let next = ((opacity - steps * 0.1) * 10.0).round() / 10.0;
     next.clamp(MIN_OPACITY, 1.0)
 }
 
@@ -496,6 +495,13 @@ mod tests {
         close(wheel_zoom_scale(1.0, -100.0), 1.12);
         close(wheel_zoom_scale(1.12, 100.0), 1.0);
         close(wheel_zoom_scale(1.0, -50.0), 1.12f64.sqrt());
+    }
+
+    #[test]
+    fn wheel_opacity_counts_whole_notches_only() {
+        assert_eq!(wheel_opacity(0.55, 25.0), 0.55);
+        close(wheel_opacity(0.8, 250.0), 0.6);
+        close(wheel_opacity(0.4, -300.0), 0.7);
     }
 
     #[test]

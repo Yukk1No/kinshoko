@@ -26,7 +26,7 @@ use kinshoko_core::desktop::{SavedPin, ScreenRect};
 use pin_shell::trace::{Step, Trace};
 use pin_shell::{
     Display, GameInFront, Key, MenuKeyGate, MenuKeyTicket, PinCursor, PinId, PinInput, PinKeys,
-    PinShell,
+    PinShell, PointerButton, PointerKind,
 };
 
 use crate::desktop::pins::alignment::PinSave;
@@ -165,6 +165,10 @@ struct Live {
     anchor: Option<((i32, i32), kinshoko_core::desktop::frame::ZoomAnchor)>,
     /// 按着的指针。
     gesture: Option<Gesture>,
+    /// Only a repeated down from this same press can be a duplicate.
+    menu_press: Option<(PointerKind, PointerButton, Instant)>,
+    /// Signed fraction of a Ctrl+wheel notch, local to this open pin.
+    opacity_remainder: f64,
     cursor: PinCursor,
     /// 最近一次要的源图，与它到了没有。
     requested: SourceSize,
@@ -224,8 +228,6 @@ pub struct Orchestra<S: PinShell, R: RenderPort> {
     menu_keys: MenuKeyGate,
     /// 前台是不是游戏（ADR 0027）。
     game: GameInFront,
-    /// 最近一次开菜单的时刻：同一次按下引出的几个事件只开一次。
-    menu_at: Option<Instant>,
     /// Esc 与 R 各记一次，避免按住不放或连续按键刷屏。
     key_ignored_at: [Option<Instant>; 2],
     /// 整组操作的状态（#198）。
@@ -263,7 +265,6 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             now,
             menu_keys,
             game,
-            menu_at: None,
             key_ignored_at: [None; 2],
             group: Group::default(),
             notices: BTreeMap::new(),
@@ -396,6 +397,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 frame_due: None,
                 anchor: None,
                 gesture: None,
+                menu_press: None,
+                opacity_remainder: 0.0,
                 cursor: PinCursor::Arrow,
                 requested: size,
                 loading: !placeholder,

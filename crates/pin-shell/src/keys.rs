@@ -432,9 +432,10 @@ impl KeyGate {
         let repeat = self.repeating(key);
         let slot = &mut self.held[key.slot()];
         let now = Instant::now();
+        let shifted_flip = mods.shift && matches!(key, Key::Letter('H' | 'V'));
         let press = slot.get_or_insert(Press {
             key,
-            owner: pin.filter(|_| !(mods.ctrl || mods.alt || mods.win)),
+            owner: pin.filter(|_| !(mods.ctrl || mods.alt || mods.win || shifted_flip)),
             last: now,
         });
         press.last = now;
@@ -578,6 +579,34 @@ mod tests {
             shift: true,
             ..Mods::default()
         }
+    }
+
+    #[test]
+    fn shifted_flips_stay_with_the_foreground_for_the_whole_press() {
+        let mut g = KeyGate::default();
+        let mut t = table();
+        let v = Key::Letter('V');
+        t.keys = PinKeys::new([H, v, R]);
+        let at = (10, 10);
+        for key in [H, v] {
+            assert_eq!(g.down(&t, Some(key), at, shift()), Verdict::Pass);
+            assert_eq!(g.down(&t, Some(key), at, Mods::default()), Verdict::Pass);
+            assert_eq!(g.up(Some(key)), Verdict::Pass);
+
+            assert!(matches!(
+                g.down(&t, Some(key), at, Mods::default()),
+                Verdict::Swallow(Some(_))
+            ));
+            assert!(matches!(
+                g.down(&t, Some(key), at, shift()),
+                Verdict::Swallow(_)
+            ));
+            assert_eq!(g.up(Some(key)), Verdict::Swallow(None));
+        }
+        assert!(matches!(
+            g.down(&t, Some(R), at, shift()),
+            Verdict::Swallow(Some(Captured { shift: true, .. }))
+        ));
     }
 
     #[test]
