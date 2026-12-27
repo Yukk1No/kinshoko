@@ -40,8 +40,9 @@ export function subscriptionCollect(
   work: PixivWork,
   destination: SaveDestination,
   selection: CollectSelection,
+  ownerUserId: string | undefined,
 ): Promise<HandReport> {
-  return commands.subscription.subscriptionCollect({ work, destination, selection });
+  return commands.subscription.subscriptionCollect({ work, destination, selection, ownerUserId });
 }
 
 export async function subscriptionCollected(works: WorkPages[]): Promise<Received[]> {
@@ -70,13 +71,23 @@ export function subscriptionArtistProfile(userId: string): Promise<ArtistDetail>
 }
 
 /** pixiv 收藏或取消收藏一个作品（#461 第 5 步）。`private` 只在收藏时有用。取消收藏不动资料库里的图。 */
-export function subscriptionSetBookmark(illustId: string, on: boolean, isPrivate: boolean): Promise<void> {
-  return commands.subscription.subscriptionSetBookmark({ illustId, on, private: isPrivate }).then(() => undefined);
+export async function subscriptionSetBookmark(
+  illustId: string,
+  on: boolean,
+  isPrivate: boolean,
+  ownerUserId: string | undefined,
+): Promise<void> {
+  await commands.subscription.subscriptionSetBookmark({ illustId, on, private: isPrivate, ownerUserId });
 }
 
 /** 在 pixiv 上关注或取消关注一位画师（#461 第 5 步）。只写 pixiv，不增删订阅。 */
-export function subscriptionSetFollow(userId: string, on: boolean, isPrivate: boolean): Promise<void> {
-  return commands.subscription.subscriptionSetFollow({ userId, on, private: isPrivate }).then(() => undefined);
+export async function subscriptionSetFollow(
+  userId: string,
+  on: boolean,
+  isPrivate: boolean,
+  ownerUserId: string | undefined,
+): Promise<void> {
+  await commands.subscription.subscriptionSetFollow({ userId, on, private: isPrivate, ownerUserId });
 }
 
 const IMAGE_HOST = "https://i.pximg.net/";
