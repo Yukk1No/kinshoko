@@ -26,6 +26,9 @@
   place-items: center;
   background: transparent;
   color: var(--ink-2);
+  transition:
+    background-color var(--t-fast),
+    color var(--t-fast);
 }
 .k-dock-item:hover:not(:disabled) {
   color: var(--ink);
@@ -38,12 +41,18 @@
   background: transparent;
 }
 .k-dock-item.is-primary {
-  background: var(--ink);
+  /* 渐变消失时直接露出按下色，避免从透明淡入。 */
+  background: var(--btn-primary-face) var(--btn-primary-face-press);
+  box-shadow: var(--btn-primary-lift);
   color: var(--bg);
 }
 .k-dock-item.is-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--ink) 88%, var(--bg));
+  background: var(--btn-primary-face-hover) var(--btn-primary-face-press);
   color: var(--bg);
+}
+.k-dock-item.is-primary:active:not(:disabled) {
+  background: var(--btn-primary-face-press);
+  box-shadow: var(--btn-primary-lift-press);
 }
 .k-dock-item.is-danger:hover:not(:disabled) {
   color: var(--danger);
@@ -506,7 +515,7 @@
 }
 .k-pill.is-accent {
   background: var(--accent-soft);
-  color: var(--ink);
+  color: var(--accent-strong);
 }
 .k-pill.is-mine {
   background: var(--manual-soft);

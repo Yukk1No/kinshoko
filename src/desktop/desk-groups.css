@@ -337,6 +337,8 @@ button.desk-span:hover > svg {
   border: 0;
   border-radius: var(--r-pill);
   background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
+  box-shadow: var(--island-lift);
   color: var(--ink);
   opacity: 0;
   transition:
@@ -397,7 +399,7 @@ button.desk-span:hover > svg {
 /* ---- 名单：换组的浮层与空桌面 ---- */
 
 .desk-scroll.is-home {
-  padding: 18px 8px 0;
+  padding: 18px 16px 0 8px;
 }
 /* 一组都没有时没有名单行的内边距，文字自己让到 16（空状态自带 2）。 */
 .desk-scroll.is-home.is-none {

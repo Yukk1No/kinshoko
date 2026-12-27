@@ -144,7 +144,7 @@
 }
 
 .viewer-bar .viewer-back {
-  height: 30px;
+  height: var(--h);
   padding: 0 10px 0 8px;
   gap: 6px;
   background: transparent;
