@@ -1,55 +1,75 @@
-//! 运行日志能写的内容（#219）。
-//!
-//! 只有三种值进得来：数量与耗时、代码里写死的文字（`&'static str`），以及 [`Detail`]——它唯一的
-//! 构造函数先经 [`scrub`] 去掉路径与文件名。资料库只写 [`LibraryNo`] 编号，标签只写数量。
-//! 所以文件名、路径、标签文字与图片从类型上就写不进日志：
-//!
-//! ```compile_fail
-//! use kinshoko_core::diagnostics::{Detail, Level, LogEvent};
-//! let path = std::path::PathBuf::from(r"C:\Users\画师\参考.png");
-//! // 运行时拼出来的字符串不是 `&'static str`，也不是 `Detail`。
-//! let _ = LogEvent::Problem { level: Level::Error, site: &path.display().to_string(), detail: Detail::new("") };
-//! ```
-//!
-//! ```compile_fail
-//! use kinshoko_core::diagnostics::Detail;
-//! // 没有不经脱敏的构造方式。
-//! let _ = Detail(r"C:\Users\画师\参考.png".to_owned());
-//! ```
+//! 运行日志只序列化固定事件、经过核对的代码和数值。
+//! 旧版调用方传入的错误、文件名与系统文字都不能进入记录。
 
 use std::fmt::Display;
 
 use serde::{Deserialize, Serialize};
 
-use super::scrub;
+use crate::error_projection::ErrorKind;
 use crate::tagging::Device;
 
 /// 一条记录的级别。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Level {
     Error,
     Warn,
+    #[default]
     Info,
 }
 
-/// 一段说明错误的文字，已去掉路径与文件名。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-#[serde(transparent)]
+/// 只有固定前端事件或经 ErrorKind 验证的代码可以替代占位符。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(from = "String")]
 pub struct Detail(String);
 
-/// 一条说明最多留这么多字，防止一条错误占满日志。
-const DETAIL_CHARS: usize = 1000;
-
 impl Detail {
-    /// 经 [`scrub`]：像路径或带扩展名的文件名的部分连同其后的文字换成 `<路径>`。
-    pub fn new(text: impl Display) -> Detail {
-        Detail(
-            scrub(&text.to_string())
-                .chars()
-                .take(DETAIL_CHARS)
-                .collect(),
-        )
+    /// 兼容打标进程、计时等旧入口，丢弃整个原文，连 Display 都不调用。
+    pub fn new(_: impl Display) -> Self {
+        Self("redacted".into())
+    }
+
+    pub fn frontend(message: &str) -> Self {
+        match message {
+            "redacted" | "uncaught" | "rejection" | "render" | "failure" | "unexpected" => {
+                Self(message.into())
+            }
+            _ => {
+                // 兼容旧 IPC 的「出错位置: 错误码」和「错误码: 详情」。
+                let first = message.split_once(": ").map_or(message, |(s, _)| s);
+                let last = message.rsplit_once(": ").map(|(_, s)| s);
+                if let Some(code) = [Some(first), last]
+                    .into_iter()
+                    .flatten()
+                    .find(|s| is_error_code(s))
+                {
+                    return Self(code.into());
+                }
+                let fallback = if first.starts_with("render:") {
+                    "render"
+                } else if last.is_some() {
+                    "failure"
+                } else {
+                    "redacted"
+                };
+                Self(fallback.into())
+            }
+        }
+    }
+}
+
+/// 只接受无需参数或仅需要 detail 的错误码，绝不解析调用方提供的参数。
+fn is_error_code(code: &str) -> bool {
+    if code.len() > 100 || !code.bytes().all(|b| b.is_ascii_alphanumeric()) {
+        return false;
+    }
+    let value = serde_json::json!({"code": code, "detail": ""});
+    serde_json::from_value::<ErrorKind>(value).is_ok()
+}
+
+impl From<String> for Detail {
+    fn from(old: String) -> Self {
+        Self::frontend(&old)
     }
 }
 
@@ -71,8 +91,19 @@ impl Serialize for LibraryNo {
     }
 }
 
+// 不上界面：旧日志只保留资料库序号
+impl<'de> Deserialize<'de> for LibraryNo {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        text.strip_prefix("资料库 #")
+            .and_then(|n| n.parse().ok())
+            .map(Self)
+            .ok_or_else(|| serde::de::Error::custom("invalid library number"))
+    }
+}
+
 /// 记下创建与隐藏的窗口。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum WindowKind {
     Main,
@@ -82,7 +113,7 @@ pub enum WindowKind {
 }
 
 /// 钉图从哪里来。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PinSource {
     Clipboard,
@@ -93,7 +124,7 @@ pub enum PinSource {
 }
 
 /// 打标暂停的原因。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PauseReason {
     /// 画师点了暂停。
@@ -103,7 +134,7 @@ pub enum PauseReason {
 }
 
 /// 运行日志里的一件事。只能带数量、耗时、编号与 [`Detail`]。
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "event",
     rename_all = "camelCase",
@@ -111,7 +142,26 @@ pub enum PauseReason {
 )]
 pub enum LogEvent {
     AppStarted {
+        #[serde(skip)]
         version: &'static str,
+    },
+    Panic {
+        line: u32,
+    },
+    PinForeground {
+        elevated: bool,
+        verified: bool,
+    },
+    PinKey {
+        over_pin: bool,
+        enabled: bool,
+        injected: bool,
+        passed: bool,
+        error: Option<i32>,
+    },
+    PinHook {
+        ms: Option<u32>,
+        error: Option<i32>,
     },
     MainWindowOpened,
     WindowCreated {
@@ -180,6 +230,7 @@ pub enum LogEvent {
     },
     /// 打开资料库、首屏等一步用了多久（#313）；`step` 是代码里写死的步骤名，`count` 是处理了多少项。
     Took {
+        #[serde(skip)]
         step: &'static str,
         ms: u32,
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -187,14 +238,18 @@ pub enum LogEvent {
     },
     /// 等一把锁等了 100 毫秒以上（#337）；`source`、`line` 是取锁处的源文件名与行号（不叫 `at`：那是每行日志的时间）。
     LockWaited {
+        #[serde(skip)]
         lock: &'static str,
+        #[serde(skip)]
         source: &'static str,
         line: u32,
         ms: u32,
     },
     /// 拿着一把锁 100 毫秒以上才放开（#337）。
     LockHeld {
+        #[serde(skip)]
         lock: &'static str,
+        #[serde(skip)]
         source: &'static str,
         line: u32,
         ms: u32,
@@ -203,6 +258,7 @@ pub enum LogEvent {
     Problem {
         #[serde(skip)]
         level: Level,
+        #[serde(skip)]
         site: &'static str,
         detail: Detail,
     },
@@ -218,10 +274,35 @@ impl LogEvent {
     pub fn level(&self) -> Level {
         match self {
             LogEvent::Problem { level, .. } | LogEvent::Frontend { level, .. } => *level,
-            LogEvent::TaggingFailed { .. }
+            LogEvent::Panic { .. } => Level::Error,
+            LogEvent::PinForeground { .. }
+            | LogEvent::PinKey { .. }
+            | LogEvent::PinHook { .. }
+            | LogEvent::TaggingFailed { .. }
             | LogEvent::TaggingUnavailable { .. }
             | LogEvent::TaggerOutput { .. } => Level::Warn,
             _ => Level::Info,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn frontend_accepts_only_known_codes_or_fixed_events() {
+        for (message, expected) in [
+            ("render:小林: 委托 私稿.kinshoko-settings", "render"),
+            ("window control: pinClosed", "pinClosed"),
+            ("system: 画师小林-项目A", "system"),
+            ("fakeUserCode", "redacted"),
+            ("用户名 小林 标签 委托", "redacted"),
+        ] {
+            assert_eq!(
+                serde_json::to_value(Detail::frontend(message)).unwrap(),
+                expected
+            );
         }
     }
 }
