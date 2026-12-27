@@ -26,6 +26,18 @@ use SmartFolderBase as Base;
 use SmartFolderScope as Scope;
 
 impl Scope {
+    pub(super) fn from_columns(
+        folder: Option<String>,
+        smart: Option<String>,
+    ) -> rusqlite::Result<Self> {
+        match (folder, smart) {
+            (None, None) => Ok(Self::Library),
+            (Some(id), None) => Ok(Self::Folder { id }),
+            (None, Some(id)) => Ok(Self::SmartFolder { id }),
+            _ => Err(rusqlite::Error::InvalidQuery),
+        }
+    }
+
     pub(in crate::library) fn columns(&self) -> (Option<&str>, Option<&str>) {
         match self {
             Self::Library => (None, None),
@@ -34,6 +46,26 @@ impl Scope {
         }
     }
 }
+
+// Check placement upwards only for nodes reached through scope edges. UNION
+// bounds both walks even if a database contains placement or scope cycles.
+pub(super) const ACTIVE_CHAIN: &str = "WITH RECURSIVE visible AS NOT MATERIALIZED (
+    SELECT s.id,s.scope_smart_id FROM smart_folder s
+    WHERE s.deleted_at IS NULL AND EXISTS (
+        WITH RECURSIVE placement(id,parent_id,folder_id) AS (
+            SELECT s.id,s.parent_id,s.folder_id
+            UNION
+            SELECT p.id,p.parent_id,p.folder_id FROM placement c
+            JOIN smart_folder p ON p.id=c.parent_id WHERE p.deleted_at IS NULL
+        )
+        SELECT 1 FROM placement WHERE parent_id IS NULL
+          AND (folder_id IS NULL OR EXISTS (SELECT 1 FROM folder WHERE id=placement.folder_id))
+    )
+), active(id,scope_smart_id) AS (
+    SELECT id,scope_smart_id FROM visible WHERE id=?1
+    UNION
+    SELECT v.id,v.scope_smart_id FROM active a JOIN visible v ON v.id=a.scope_smart_id
+)";
 
 pub(crate) struct ScopePlans {
     edges: HashMap<String, Scope>,
@@ -54,18 +86,14 @@ impl ScopePlans {
         let edges = db
             .prepare(&sql)?
             .query_map([], |r| {
-                let scope = match (
-                    r.get::<_, Option<String>>(1)?,
-                    r.get::<_, Option<String>>(2)?,
-                ) {
-                    (None, None) => Scope::Library,
-                    (Some(id), None) => Scope::Folder { id },
-                    (None, Some(id)) => Scope::SmartFolder { id },
-                    _ => return Err(rusqlite::Error::InvalidQuery),
-                };
+                let scope = Scope::from_columns(r.get(1)?, r.get(2)?)?;
                 Ok((r.get(0)?, scope))
             })?
             .collect::<Result<_, _>>()?;
+        Ok(Self::new(edges, folders))
+    }
+
+    pub(super) fn new(edges: HashMap<String, Scope>, folders: HashSet<String>) -> Self {
         let mut plans = Self {
             edges,
             bases: HashMap::new(),
@@ -94,7 +122,11 @@ impl ScopePlans {
                 plans.bases.insert(id.clone(), base.clone());
             }
         }
-        Ok(plans)
+        plans
+    }
+
+    pub(super) fn folders(&self) -> &HashSet<String> {
+        &self.folders
     }
 
     pub(super) fn scope(&self, id: &str) -> &Scope {

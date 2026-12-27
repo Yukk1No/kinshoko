@@ -713,3 +713,169 @@ fn placement_and_scope_writes_preserve_raw_query_and_reject_old_tokens() {
         .unwrap();
     assert_eq!(raw_query(&library, &id), bytes);
 }
+
+#[test]
+fn list_resolves_repeated_references_in_one_tag_query() {
+    let dir = tempfile::tempdir().unwrap();
+    let (library, catalog, shared, folder) = from_other_library(dir.path());
+    let mut terms = vec![
+        TermInput::Tag {
+            id: shared.clone(),
+            dismissed: vec![shared],
+        };
+        5
+    ];
+    terms.push(TermInput::Folder { id: folder });
+    library
+        .create_smart_folder(
+            SmartFolderEdit {
+                name: "Template".into(),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query: input(terms),
+            },
+            catalog.inspect().unwrap(),
+        )
+        .unwrap();
+    let db = Connection::open(library.info().root.join("library.sqlite")).unwrap();
+    // SQLite evaluates the uncorrelated scalar subquery once per statement.
+    // Each lookup therefore returns its own marker, even for the same tag.
+    db.execute_batch(
+        "WITH RECURSIVE copies(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM copies WHERE n<199)
+         INSERT INTO smart_folder(id,name,ord,query,created_at)
+         SELECT 'copy-'||n,name,n,query,created_at FROM smart_folder CROSS JOIN copies;
+         INSERT INTO tag(id,namespace,created_at) SELECT id,'general',0 FROM smart_folder;
+         UPDATE smart_folder SET query=json_set(query,'$.conditions[0].any[0].id',id);
+         ALTER TABLE tag_definition_dependency RENAME TO bindings;
+         CREATE VIEW tag_definition_dependency AS
+         SELECT id AS local_tag_id,(SELECT hex(randomblob(16))) AS catalog_id FROM tag;",
+    )
+    .unwrap();
+    let rows = library.smart_folders().unwrap();
+    assert_eq!(rows.len(), 200);
+    let mut statements = std::collections::HashSet::new();
+    for row in &rows {
+        assert!(row.invalid_references.is_empty());
+        let terms = &row.query.conditions[0].any;
+        for term in &terms[..5] {
+            let TermInput::Tag { id, dismissed } = term else {
+                panic!()
+            };
+            statements.insert(id);
+            statements.insert(&dismissed[0]);
+        }
+    }
+    assert_eq!(statements.len(), 1);
+    db.execute_batch(
+        "UPDATE smart_folder SET query=json_set(query,
+        '$.conditions[0].any[2].dismissed[0]','lost',
+        '$.conditions[0].any[5].id','lost')",
+    )
+    .unwrap();
+    for row in library.smart_folders().unwrap() {
+        let missing = row.invalid_references;
+        assert_eq!(missing.len(), 2);
+        assert_eq!(
+            (missing[0].term, missing[0].kind),
+            (2, SmartFolderReferenceKind::DismissedTag)
+        );
+        assert_eq!(
+            (missing[1].term, missing[1].kind),
+            (5, SmartFolderReferenceKind::Folder)
+        );
+        assert!(missing.iter().all(|r| r.condition == 0 && r.id == "lost"));
+    }
+}
+
+#[test]
+fn browse_reads_only_the_scope_chain_and_fails_closed_on_nested_cycles() {
+    use kinshoko_core::DeviceLibraries;
+    use kinshoko_core::library::ImportSource;
+    use kinshoko_core::workspace::{Workspace, WorkspaceQuery, WorkspaceScope};
+
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let library = device
+        .create(&dir.path().join("library"), "Library")
+        .unwrap();
+    let image = dir.path().join("one.png");
+    image::RgbaImage::new(2, 2).save(&image).unwrap();
+    library.import(ImportSource { paths: vec![image] }).wait();
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let inspection = catalog.inspect().unwrap();
+    let create = |name: &str, parent: Option<String>, scope| {
+        library
+            .create_smart_folder(
+                SmartFolderEdit {
+                    name: name.into(),
+                    parent,
+                    containing_folder_id: None,
+                    scope,
+                    query: SearchInput::default(),
+                },
+                inspection.clone(),
+            )
+            .unwrap()
+    };
+    let scope = |id: &str| SmartFolderScope::SmartFolder { id: id.into() };
+    let placement = create("Placement", None, SmartFolderScope::Library);
+    let base = create("Base", None, SmartFolderScope::Library);
+    let middle = create("Middle", Some(placement.clone()), scope(&base));
+    let leaf = create("Leaf", None, scope(&middle));
+    let db = Connection::open(library.info().root.join("library.sqlite")).unwrap();
+    db.execute(
+        "UPDATE smart_folder SET query=json_set(query,'$.version',99) WHERE id=?1",
+        [&placement],
+    )
+    .unwrap();
+    assert!(matches!(
+        library.smart_folders(),
+        Err(Error::SmartFolderQueryVersion(99))
+    ));
+    let mut workspace = Workspace::open(&app).unwrap();
+    let mut browse = |id: &str| {
+        workspace.browse(
+            &device,
+            &mut catalog,
+            &WorkspaceQuery {
+                scope: WorkspaceScope::SmartFolder {
+                    library_id: library.info().id,
+                    id: id.into(),
+                },
+                conditions: Default::default(),
+                cursor: None,
+                limit: 10,
+                known_placeholders: vec![],
+                stack_sets: false,
+            },
+            false,
+        )
+    };
+    assert_eq!(browse(&leaf).unwrap().total, 1);
+    assert!(browse(&placement).is_err());
+    db.execute(
+        "UPDATE smart_folder SET scope_smart_id=?1 WHERE id=?2",
+        [&middle, &base],
+    )
+    .unwrap();
+    assert_eq!(browse(&leaf).unwrap().total, 0);
+    db.execute(
+        "UPDATE smart_folder SET scope_smart_id=NULL WHERE id=?1",
+        [&base],
+    )
+    .unwrap();
+    let receipt = library.delete_smart_folder(&placement).unwrap();
+    assert!(browse(&middle).is_err());
+    assert_eq!(browse(&leaf).unwrap().total, 0);
+    library.restore_smart_folder(receipt).unwrap();
+    assert_eq!(browse(&leaf).unwrap().total, 1);
+    db.execute(
+        "UPDATE smart_folder SET parent_id=?1 WHERE id=?2",
+        [&middle, &placement],
+    )
+    .unwrap();
+    assert!(browse(&middle).is_err());
+    assert_eq!(browse(&leaf).unwrap().total, 0);
+}
