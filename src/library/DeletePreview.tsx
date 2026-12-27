@@ -17,12 +17,17 @@ export function DeletePreview({ libraries, total }: { libraries: LibraryPreview[
   const sample: { libraryId: string; imageId: string }[] = [];
   const groups = new Map<string, DeleteImpact>();
   for (const { libraryId, imageIds, groups: impacts } of libraries) {
-    for (const imageId of imageIds.slice(0, STRIP - sample.length)) sample.push({ libraryId, imageId });
+    if (sample.length < STRIP && imageIds.length) sample.push({ libraryId, imageId: imageIds[0] });
     for (const group of impacts) {
       const { groupId, name } = group;
       const count = "count" in group ? group.count : group.imageIds.length;
       groups.set(groupId, { groupId, name, count: (groups.get(groupId)?.count ?? 0) + count });
     }
+  }
+  // 各库先占一格，再按原顺序补齐。只取展示需要的几张，不改删除清单。
+  for (const { libraryId, imageIds } of libraries) {
+    if (sample.length === STRIP) break;
+    for (const imageId of imageIds.slice(1, 1 + STRIP - sample.length)) sample.push({ libraryId, imageId });
   }
   return (
     <>
