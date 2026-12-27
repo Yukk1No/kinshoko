@@ -19,6 +19,7 @@ pub(super) fn decode_linear_crop(
     working: &ColorProfile,
     crop: Option<UprightCrop>,
 ) -> Result<(u32, u32, Vec<f32>), String> {
+    budget::check(budget::estimate(inspection), budget::limit()).map_err(|e| e.to_string())?;
     let d = &inspection.description;
     let special = if d.colour_model == ColourModel::Cmyk {
         Some(cmyk_linear(bytes, inspection, working)?)
@@ -162,9 +163,11 @@ pub(super) fn decode_first_frame(
     bytes: &[u8],
     inspection: &Inspection,
 ) -> Result<DynamicImage, String> {
+    let mut limits = image::Limits::default();
+    limits.max_alloc = Some(budget::limit());
     if inspection.format == ImageFormat::Png && inspection.apng_hidden_default {
-        let decoder =
-            image::codecs::png::PngDecoder::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
+        let decoder = image::codecs::png::PngDecoder::with_limits(Cursor::new(bytes), limits)
+            .map_err(|e| e.to_string())?;
         let frame = decoder
             .apng()
             .map_err(|e| e.to_string())?
@@ -176,7 +179,7 @@ pub(super) fn decode_first_frame(
     }
     let mut reader = ImageReader::new(Cursor::new(bytes));
     reader.set_format(inspection.format);
-    reader.no_limits();
+    reader.limits(limits);
     reader.decode().map_err(|e| e.to_string())
 }
 
@@ -249,8 +252,8 @@ pub(super) fn cmyk_linear(
     probe.decode_headers().map_err(|e| e.to_string())?;
     let input = probe.input_colorspace().ok_or("JPEG 头缺少颜色空间")?;
     let decoder_options = DecoderOptions::default()
-        .set_max_width(usize::MAX)
-        .set_max_height(usize::MAX)
+        .set_max_width(inspection.width.max(inspection.height) as usize)
+        .set_max_height(inspection.width.max(inspection.height) as usize)
         .jpeg_set_out_colorspace(input);
     let mut decoder =
         zune_jpeg::JpegDecoder::new_with_options(ZCursor::new(bytes), decoder_options);
