@@ -20,9 +20,6 @@ const GUARD =
 const HANDWRITTEN_GUARD_ALLOWLIST: Record<string, string> = {
   // C. 导入任务回执轮询
   "library/useImportReceipts.ts": "导入任务回执轮询（#317），是轮询不是镜像",
-  // C. 只监听事件
-  "workspace/useLibraryEvents.ts": "只监听事件、不读取（两处）",
-  "desktop/useDeskGroupStarted.ts": "只监听事件、不读取（live）",
   // C. 防抖实时联想
   "search/useCandidates.ts": "防抖实时联想（#794 已排除）",
   // C. 会话或令牌
