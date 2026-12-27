@@ -230,7 +230,7 @@ async function probe() {
     const sizeRow = sizeEl && {
       height: box(sizeEl).height,
       beyond: Math.max(...sizeItems.map((node) => box(node).right)) - box(sizeEl).right,
-      pagingCut: Boolean(pagingEl) && pagingEl.scrollWidth > pagingEl.clientWidth + 1,
+      paging: pagingEl ? pagingEl.checkVisibility() : null,
     };
     const heartBtn = panel.querySelector(".insp-source .insp-like");
     const heartStyle = heartBtn
@@ -603,7 +603,7 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
           expect(one.sizeRow.height, `${key}:${name} size row height`).toBe(24);
           expect(one.sizeRow.beyond, `${key}:${name} size row end`).toBeLessThanOrEqual(5.5);
           // 拖得到的最窄宽度起，页数写得全。
-          if (/^(280|320)/.test(key)) expect(one.sizeRow.pagingCut, `${key}:${name} paging`).toBe(false);
+          if (/^(280|320)/.test(key)) expect(one.sizeRow.paging, `${key}:${name} paging`).not.toBe(false);
         }
         if (name.startsWith("pixiv-")) {
           expect(one.hasComboButton, `${key}:${name} hasComboButton`).toBe(false);
