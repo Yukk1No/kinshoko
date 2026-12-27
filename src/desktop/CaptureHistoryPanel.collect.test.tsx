@@ -224,6 +224,39 @@ describe("截图侧栏：收藏", () => {
     expect(screen.getByRole("dialog", { name: "收藏截图" })).toBeTruthy();
   });
 
+  it.each(["操作条", "右键收藏", "收藏到…"])("%s：等待回执时又选了两张，只有本批成功的退出选择", async (via) => {
+    const pending = Promise.withResolvers<ReturnType<typeof collectReceipt>>();
+    ipc.collect.mockReturnValueOnce(pending.promise);
+    await show([entry("a", 1), entry("b", 2), entry("c", 3), entry("d", 4)]);
+    fireEvent.click(card("a"), { ctrlKey: true });
+    fireEvent.click(card("b"));
+    if (via === "操作条") {
+      fireEvent.click(within(screen.getByRole("toolbar", { name: "已选截图" })).getByRole("button", { name: /^收藏/ }));
+    } else {
+      fireEvent.contextMenu(card("a"));
+      const menu = await screen.findByRole("menu", { name: "截图菜单" });
+      const name = via === "右键收藏" ? "收藏（2 张）" : "收藏到…";
+      fireEvent.click(within(menu).getByRole("menuitem", { name }));
+      if (via === "收藏到…") fireEvent.click(await screen.findByRole("button", { name: "确认" }));
+    }
+    const destination = via === "收藏到…" ? { libraryId: "A", folderId: "f1" } : null;
+    expect(ipc.collect).toHaveBeenCalledWith(["a", "b"], destination, expect.any(String));
+    fireEvent.click(card("c"));
+    fireEvent.click(card("d"));
+    await act(async () => {
+      pending.resolve(
+        collectReceipt(["a"], {
+          items: [
+            ...collectReceipt(["a"]).items,
+            { status: "failed", captureId: "b", error: { code: "message", message: "写不进" } },
+          ],
+        }),
+      );
+    });
+    expect(tile("a").dataset.selected).toBeUndefined();
+    for (const id of ["b", "c", "d"]) expect(tile(id).dataset.selected).toBe("true");
+  });
+
   it("成批收藏部分失败：成功的退出选择，失败的保持选中", async () => {
     ipc.collect.mockResolvedValueOnce(
       collectReceipt(["s1"], {
@@ -251,10 +284,11 @@ describe("截图侧栏：收藏", () => {
         items: [
           ...collectReceipt(["s1"]).items,
           { status: "failed", captureId: "s2", error: { code: "message", message: "坏了" } },
+          { status: "skipped", captureId: "s3" },
         ],
       }),
     );
-    await show([entry("s1", 1), entry("s2", 2)]);
+    await show([entry("s1", 1), entry("s2", 2), entry("s3", 3)]);
     card("s1").focus();
     fireEvent.keyDown(card("s1"), { key: "a", ctrlKey: true });
     await act(async () => {
@@ -262,11 +296,14 @@ describe("截图侧栏：收藏", () => {
     });
     expect(await screen.findByText("写不进")).toBeTruthy();
     expect(tile("s1").dataset.selected).toBe("true");
+    fireEvent.click(card("s3"));
     await act(async () => {
       toastAction("重试").click();
     });
     await waitFor(() => expect(tile("s1").dataset.selected).toBeUndefined());
     expect(tile("s2").dataset.selected).toBe("true");
+    // 跳过的截图在重试前已取消选中，不再选回来。
+    expect(tile("s3").dataset.selected).toBeUndefined();
   });
 });
 

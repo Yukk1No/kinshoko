@@ -114,9 +114,19 @@ export function CaptureHistoryPanel({
   const selected = useMemo(() => new Set(ids.filter((id) => selection.selected.has(id))), [ids, selection.selected]);
   const multi = selected.size > 0;
   const clear = () => setSelection((s) => clearSelection(s.model));
-  /** 收藏完只留没收成的几张选中；这期间已取消选中的不再选回来。 */
-  const keepOnly = (failed: readonly string[]) =>
-    setSelection((s) => ({ model: s.model, selected: new Set(failed.filter((id) => s.selected.has(id))) }));
+  /** 回执只移除发起时这批里收成的截图，保留等待期间的勾选和取消。 */
+  const afterCollect = (list: readonly string[]) => {
+    if (!multi) return;
+    const batch = new Set(list);
+    return (failed: string[]) => {
+      const failures = new Set(failed);
+      setSelection((s) => {
+        const next = new Set(s.selected);
+        for (const id of batch) if (!failures.has(id)) next.delete(id);
+        return { model: s.model, selected: next };
+      });
+    };
+  };
 
   const [missing, setMissing] = useState<ReadonlyMap<string, ThumbnailIssue>>(new Map());
   const removedIds = useRef(new Set<string>());
@@ -166,8 +176,8 @@ export function CaptureHistoryPanel({
       for (const id of list) removedIds.current.add(id);
       if (list.some((id) => selected.has(id))) clear();
     });
-  const collectDirect = (list: string[]) => void collecting.collect(list, multi ? keepOnly : undefined);
-  const collectTo = (list: string[]) => collecting.collectTo(list, (failed) => multi && keepOnly(failed));
+  const collectDirect = (list: string[]) => void collecting.collect(list, afterCollect(list));
+  const collectTo = (list: string[]) => collecting.collectTo(list, afterCollect(list));
 
   const activate = (id: string, modifiers: { ctrlKey?: boolean; metaKey?: boolean; shiftKey?: boolean } = {}) => {
     const additive = modifiers.ctrlKey || modifiers.metaKey || modifiers.shiftKey;
