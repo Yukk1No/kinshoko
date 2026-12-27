@@ -98,5 +98,7 @@ export function useSearchTree({
       };
     },
   };
-  return { search, changeSearch, tree: shown, treeSafe, searching, keep };
+  const retry = useCallback(() => searchTreeMirror.invalidate(key), [key]);
+  const retrySearch = searching && mirror.error !== null && !mirror.refreshing ? retry : null;
+  return { search, changeSearch, tree: shown, treeSafe, searching, keep, retrySearch };
 }

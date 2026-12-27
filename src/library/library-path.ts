@@ -1,3 +1,17 @@
+import type { RegisteredLibrary } from "../bindings/RegisteredLibrary";
+
+/** 同名时用同一组路径区分图库，张数和筛选范围变化都不改变名称。 */
+export function libraryDisplayNames(libraries: readonly RegisteredLibrary[]) {
+  const names = new Map<string, string>();
+  for (const [name, group] of Map.groupBy(libraries, (library) => library.name)) {
+    const roots = group.map((library) => library.root);
+    for (const { id, root } of group) {
+      names.set(id, group.length > 1 ? name + " " + libraryPathHint(root, roots) : name);
+    }
+  }
+  return names;
+}
+
 /** Keep the shortest distinct path suffix visible; full paths remain available in the tooltip. */
 export function libraryPathHint(root: string, roots: readonly string[]): string {
   const parts = (path: string) => path.replaceAll("\\", "/").split("/").filter(Boolean);

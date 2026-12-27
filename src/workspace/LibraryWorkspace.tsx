@@ -1,3 +1,4 @@
+import { libraryDisplayNames } from "../library/library-path";
 import { TrashBarSlot } from "../library/TrashWall";
 import { isTrashScope } from "../library/trashScope";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -94,7 +95,6 @@ export function LibraryWorkspace({
   const wall = useRef<WallHandle>(null);
   const lastCard = useRef<string | null>(null);
   const removeCards = wallRemover(wall);
-  const canActOnSelection = useCallback(() => wall.current?.canActOnSelection() ?? true, []);
   const scope: BrowseScope =
     workspaceScope.kind === "library" ? workspaceScope.scope : { kind: isTrashScope(workspaceScope) ? "trash" : "all" };
   const choice = useWallChoice(safe);
@@ -161,7 +161,7 @@ export function LibraryWorkspace({
   useCardRequest(cardRequest, served.card, openReference);
   const vocabulary = useLibraryEvents({ toast, invalidate, safeChanged, keepSelectionOnSafeRef });
 
-  const { search, changeSearch, tree, treeSafe, searching, keep } = useSearchTree({
+  const { search, changeSearch, tree, treeSafe, searching, keep, retrySearch } = useSearchTree({
     state: view.searchState,
     safe,
     status,
@@ -171,11 +171,19 @@ export function LibraryWorkspace({
     invalidate,
   });
 
+  // 新条件解析好以前沿用上一面墙，只保留画面，不交付旧选择和张数。
+  const pendingSearch = searching && !keep.current;
+  const canActOnSelection = useCallback(
+    () => !pendingSearch && (wall.current?.canActOnSelection() ?? true),
+    [pendingSearch],
+  );
+
   /** 图片墙的视图键：范围、查找条件或叠放方式变了，图片墙重新挂载，结果从空开始。 */
   const wallViewKey = `${JSON.stringify(workspaceScope)}/${scopeKey(scope)}/${JSON.stringify(tree)}/${stacking.on}`;
   const results = useWallResults(wallViewKey);
   const [covered, setCovered] = useState(false);
-  const { shown: loadedCards, count: resultCount } = results;
+  const { shown: loadedCards } = results;
+  const resultCount = pendingSearch ? null : results.count;
   const { viewingIndex, step, loaded } = useViewerStep({
     viewing,
     setViewing: openReference,
@@ -269,6 +277,11 @@ export function LibraryWorkspace({
 
   // 图片墙的右键菜单与卡片快捷键（#102）。
   const containerEmpty = useContainerEmpty(workspaceScope, safe, !blocked && !searching && resultCount === 0);
+  const libraryNames = useMemo(
+    () =>
+      libraryDisplayNames(status?.libraries.filter((entry) => !entry.unavailable).map((entry) => entry.library) ?? []),
+    [status?.libraries],
+  );
   const wallExit = useWallExit({ host, wall, lensKey: `${wallViewKey}/${section}`, safe, viewerOpen, hidden });
   const {
     actions: wallActions,
@@ -277,7 +290,7 @@ export function LibraryWorkspace({
   } = useWallActions({
     frozen: choice.owner,
     loadedCards,
-    libraryName: (id) => status?.libraries.find((r) => r.library.id === id)?.library.name ?? id,
+    libraryName: (id) => libraryNames.get(id) ?? status?.libraries.find((r) => r.library.id === id)?.library.name ?? id,
     safe,
     canActOnSelection,
     selectionIsCurrent,
@@ -297,7 +310,9 @@ export function LibraryWorkspace({
     onNotice: (message) => {
       toast.show({ title: message, tone: "success" });
     },
-    selectAll: () => wall.current?.selectAll(),
+    selectAll: () => {
+      if (!pendingSearch) wall.current?.selectAll();
+    },
     setDensity,
   });
 
@@ -341,9 +356,8 @@ export function LibraryWorkspace({
               safe={safe}
               vocabularyKey={vocabularyKey}
               search={search}
-              searching={searching}
-              treeSafe={treeSafe}
-              tree={tree}
+              tree={keep.current && treeSafe === safe ? tree : null}
+              retrySearch={retrySearch}
               changeSearch={changeSearch}
               showApproxSource={showApproxSource}
               onError={onError}
@@ -375,7 +389,7 @@ export function LibraryWorkspace({
               />
               <WorkspaceWall
                 ref={wall}
-                covered={covered}
+                covered={covered || pendingSearch}
                 hidden={hidden || swapUnder === "leave"}
                 density={density}
                 onDensityPreview={setZoomPreview}
@@ -465,7 +479,7 @@ export function LibraryWorkspace({
                 bar={wallFloatBar({
                   inspector,
                   pinTarget: { loadedCards, selected, lastCard, wall, inGroups: section === "groups" },
-                  hidden,
+                  hidden: hidden || pendingSearch,
                   viewerOpen,
                   scope,
                   selectionIsCurrent,

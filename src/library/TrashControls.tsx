@@ -7,6 +7,7 @@ import type { WorkspaceDirectory } from "../bindings/WorkspaceDirectory";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { MenuItem } from "../ui/Menu";
 import { Select } from "../ui/Select";
+import { libraryDisplayNames } from "./library-path";
 import { TrashRow } from "./WorkspacePaneRows";
 import { TrashWallContext } from "./TrashWall";
 import { PermanentDeleteConfirm } from "./PermanentDeleteConfirm";
@@ -40,7 +41,12 @@ export function TrashControls({
   const { host, remove } = useContext(TrashWallContext);
   const [emptying, setEmptying] = useState<Library[] | null>(null);
   const close = () => setEmptying(null);
-  const libraries = connected.map((p) => ({ ...p.registration.library, count: p.sidebar!.trash }));
+  const names = libraryDisplayNames(connected.map((p) => p.registration.library));
+  const libraries = connected.map(({ registration: { library }, sidebar }) => ({
+    id: library.id,
+    name: names.get(library.id)!,
+    count: sidebar!.trash,
+  }));
   const total = libraries.reduce((n, l) => n + l.count, 0);
   const nonempty = libraries.filter((l) => l.count > 0);
   const current = isTrashScope(scope);

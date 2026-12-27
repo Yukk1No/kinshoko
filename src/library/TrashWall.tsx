@@ -3,6 +3,7 @@ import { Library } from "kubai-icons-react/line";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import type { BrowserCard } from "../wall/wallShared";
 import { removeLeaving, type RemoveCards, type RemoveFromWall } from "../wall/removal";
+import { libraryDisplayNames } from "./library-path";
 import { Name } from "../ui/Name";
 
 export const TrashWallContext = createContext<{
@@ -27,7 +28,7 @@ export function TrashWall({
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const names = useMemo(() => {
     const libraries = status?.libraries.filter((r) => !r.unavailable) ?? [];
-    return libraries.length > 1 ? new Map(libraries.map(({ library }) => [library.id, library.name])) : null;
+    return libraries.length > 1 ? libraryDisplayNames(libraries.map(({ library }) => library)) : null;
   }, [status?.libraries]);
   const remove: RemoveFromWall = (gone) =>
     removeLeaving(

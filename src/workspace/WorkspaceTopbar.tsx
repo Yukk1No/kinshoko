@@ -28,9 +28,8 @@ type Props = {
   safe: boolean;
   vocabularyKey: number;
   search: Search["search"];
-  searching: Search["searching"];
-  treeSafe: Search["treeSafe"];
-  tree: Search["tree"];
+  tree: Search["tree"] | null;
+  retrySearch: Search["retrySearch"];
   changeSearch: Search["changeSearch"];
   showApproxSource: boolean;
   onError: (error: unknown) => void;
@@ -55,8 +54,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
   safe,
   vocabularyKey,
   search,
-  searching,
-  treeSafe,
+  retrySearch,
   tree,
   changeSearch,
   showApproxSource,
@@ -73,7 +71,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
   smartFolders,
 }: Props) {
   const paneOpen = useContext(PaneOpenContext);
-  const { t } = useTranslation(["workspace", "viewer", "search"]);
+  const { t } = useTranslation(["workspace", "viewer", "search", "wall"]);
   const [editingGroups, setEditingGroups] = useState(false);
   // 从备份文件恢复时“打开”已有副本：回到图片页，看那个图库的全部图。
   useEffect(
@@ -109,18 +107,24 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
             </button>
           </Tip>
         )}
-        {search.conditions.length > 0 && (
-          <ResultCountMenu save={smartFolders?.save ?? null}>
-            <span
-              className="result-count tabular k-label"
-              role="status"
-              aria-label={t("results")}
-              // 查找框很窄时只画数字（search-bar.css），带单位的全文仍给读屏。
-              data-short={resultCount === null ? "…" : formatNumber(resultCount)}
-            >
-              <span>{resultCount === null ? "…" : t("resultCount", { count: resultCount })}</span>
-            </span>
-          </ResultCountMenu>
+        {retrySearch ? (
+          <button type="button" className="k-btn is-quiet" onClick={retrySearch}>
+            {t("wall:retry")}
+          </button>
+        ) : (
+          search.conditions.length > 0 && (
+            <ResultCountMenu save={smartFolders?.save ?? null}>
+              <span
+                className="result-count tabular k-label"
+                role="status"
+                aria-label={t("results")}
+                // 查找框很窄时只画数字（search-bar.css），带单位的全文仍给读屏。
+                data-short={resultCount === null ? "…" : formatNumber(resultCount)}
+              >
+                <span>{resultCount === null ? "…" : t("resultCount", { count: resultCount })}</span>
+              </span>
+            </ResultCountMenu>
+          )
         )}
         <TagGroupPicker
           workspace
@@ -134,7 +138,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
         />
       </>
     ),
-    [search, resultCount, safe, vocabularyKey, changeSearch, onError, t, smartFolders?.save],
+    [search, resultCount, retrySearch, safe, vocabularyKey, changeSearch, onError, t, smartFolders?.save],
   );
   // 查找框最前面那一段：只在看的文件夹、它的条件或安全模式视角换了时重画（查找框按它量宽度）。
   const current = smartFolders?.current ?? null;
@@ -249,7 +253,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           safe={safe}
           generation={vocabularyKey}
           input={search}
-          tree={searching && treeSafe === safe ? tree : null}
+          tree={tree}
           showSource={showApproxSource}
           onError={onError}
           onChange={changeSearch}

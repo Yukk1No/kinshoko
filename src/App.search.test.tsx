@@ -27,6 +27,57 @@ describe("查找", () => {
   const lastInput = () => (sent("workspace_resolve").at(-1) as { input: SearchInput }).input;
   const lastQuery = () => (sent("workspace_browse").at(-1) as { query: { conditions: ConditionTree } }).query;
 
+  it("条件解析期间保留旧墙但暂停操作和计数，失败后可重试", async () => {
+    const read = Promise.withResolvers<ConditionTree>();
+    let attempts = 0;
+    backend(library, clean, {
+      workspace_resolve: (args: Args) => (++attempts === 1 ? read.promise : resolved(args.input as SearchInput)),
+    });
+    render(<App />);
+    const input = await box();
+    const card = (await screen.findAllByRole("img"))[0];
+    fireEvent.change(input, { target: { value: "某某" } });
+    fireEvent.click(await screen.findByRole("option", { name: /作者：某某/ }));
+    await waitFor(() => expect(attempts).toBe(1));
+    const count = () => screen.getByRole("status", { name: "查找结果" }).textContent;
+    expect(count()).toBe("…");
+    expect(card.isConnected).toBe(true);
+    expect(card.closest("[inert]")).toBeTruthy();
+    expect(screen.getByRole("list", { name: "查找条件" }).textContent).not.toContain("已删除的标签");
+    fireEvent.keyDown(card, { key: "a", ctrlKey: true });
+    expect(sent("workspace_selection_freeze")).toHaveLength(0);
+    await act(async () => read.reject({ code: "libraryMoveBusy" }));
+    expect(card.closest("[inert]")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "重试" }));
+    await waitFor(() => expect(count()).toBe("2 张"));
+    expect(attempts).toBe(2);
+    expect(lastQuery().conditions).toEqual(resolved(lastInput()));
+    expect(screen.getAllByRole("img")[0].closest("[inert]")).toBeNull();
+  });
+
+  it("去掉第一项时，不拿旧的第一项判断后面的标签是否已删除", async () => {
+    const read = Promise.withResolvers<ConditionTree>();
+    let pause = false;
+    backend(library, clean, {
+      workspace_resolve: (args: Args) => (pause ? read.promise : resolved(args.input as SearchInput)),
+    });
+    render(<App />);
+    const input = await box();
+    fireEvent.change(input, { target: { value: "前一项" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(lastQuery().conditions.conditions).toHaveLength(1));
+    fireEvent.change(input, { target: { value: "某某" } });
+    fireEvent.click(await screen.findByRole("option", { name: /作者：某某/ }));
+    await waitFor(() => expect(lastQuery().conditions.conditions).toHaveLength(2));
+    pause = true;
+    fireEvent.click(screen.getAllByRole("button", { name: "去掉这个条件" })[0]);
+    await waitFor(() => expect(lastInput().conditions).toHaveLength(1));
+    const chips = screen.getByRole("list", { name: "查找条件" });
+    expect(chips.textContent).not.toContain("已删除的标签");
+    await act(async () => read.resolve(resolved(lastInput())));
+    expect(chips.textContent).toContain("作者：某某");
+  });
+
   it("标签候选读取失败后仍能回车按文字查找", async () => {
     const read = Promise.withResolvers<Candidate[]>();
     backend(library, clean, { workspace_candidates: () => read.promise });

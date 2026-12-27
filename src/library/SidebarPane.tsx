@@ -168,11 +168,21 @@ export function SidebarPane({
       for (const parent of ancestors(parents, id)) reveal.add(parent);
     }
   }
+  // 创建回执和目录刷新可能先后到达。只跟随最后一次创建，按编号找行，不按名字猜。
+  const creation = useRef(0);
+  const [newRow, setNewRow] = useState<{ id: string; focus: boolean } | null>(null);
   const created = (name: string | null) => {
     const parent = newParent ?? null;
     setCreatingUnder(null);
     onCreatingDone();
-    if (name) void run(createFolder(libraryId, name, parent));
+    if (!name) return;
+    const request = ++creation.current;
+    setNewRow(null);
+    const focus = document.activeElement instanceof HTMLInputElement && nav.current?.contains(document.activeElement);
+    void createFolder(libraryId, name, parent).then((id) => {
+      if (latestView.current?.libraryId === libraryId && request === creation.current)
+        setNewRow({ id, focus: !!focus });
+    }, onError);
   };
   const newInput = <SidebarNameInput smart={false} label={t("folders.newName")} initial="" onDone={created} />;
 
@@ -235,6 +245,37 @@ export function SidebarPane({
   latest.current = moveTo;
   const host = useRef<FolderDragHost>({ move: (id, to) => latest.current(id, to) }).current;
   const { nav, host: smartHost, moveKey } = useSmartRows(smart, forest, folded, toggleFold);
+  useLayoutEffect(() => {
+    if (!newRow || !parents.has(newRow.id)) return;
+    const closed = [...ancestors(parents, newRow.id)].filter((id) => folded.has(id));
+    if (closed.length) {
+      closed.forEach(toggleFold);
+      return;
+    }
+    const row = [...(nav.current?.querySelectorAll<HTMLElement>("button[data-folder-id]") ?? [])].find(
+      (button) => button.dataset.folderId === newRow.id,
+    );
+    if (!row) return;
+    if (newRow.focus && document.activeElement === document.body) row.focus({ preventScroll: true });
+    row.scrollIntoView({ block: "nearest" });
+    // 祖先从零高度展开时第一次滚动可能还够不到新行，等每一层长完再对齐。
+    const request = creation.current;
+    nav.current?.addEventListener(
+      "transitionend",
+      (event) => {
+        if (
+          event.propertyName === "height" &&
+          event.target instanceof Element &&
+          event.target.contains(row) &&
+          request === creation.current &&
+          !row.closest("[inert]")
+        )
+          row.scrollIntoView({ block: "nearest" });
+      },
+      { signal: AbortSignal.timeout(1000) },
+    );
+    setNewRow(null);
+  }, [newRow, parents, folded, toggleFold, nav]);
   const disarm = useRef<() => void>(() => {});
   useEffect(() => () => disarm.current(), []);
 
