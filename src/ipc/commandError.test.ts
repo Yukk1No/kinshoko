@@ -6,6 +6,9 @@ import zh from "../i18n/locales/zh-CN/errors";
 import { appInfo, isCursorExpired, isUnknownImage, workspaceStatus } from "../ipc";
 import {
   CommandFailure,
+  commandErrorOf,
+  commandFailure,
+  libraryFormatIssue,
   describeCommandError,
   describeCommandErrors,
   errorCode,
@@ -252,4 +255,49 @@ it("插件失败与前端异常只显示通用说明，原文写进运行日志"
   ]);
   await i18n.changeLanguage("en");
   expect(errorText(new Error("x"))).toBe("Something went wrong. Details are in the run log.");
+});
+
+it("畸形错误只记日志，裸值和包装都显示通用说明", async () => {
+  const fake = fakeBackend.typed({ log_frontend: null });
+  const malformed = [
+    { code: "organizeTimedOut" },
+    { code: "organizeTimedOut", libraries: ["secret", null] },
+    { code: "groupMembersUnavailable", members: [null] },
+    { code: "groupMembersUnavailable", members: [{ member: "secret", reason: { kind: "libraryUnavailable" } }] },
+    { code: "captureSourceUnavailable", reason: { kind: "libraryMissing", root: 1 } },
+    { code: "subscriptionSource", reason: null },
+    { code: "subscriptionSource", reason: { code: "status", status: "secret" } },
+    { code: "subscriptionSource", reason: { code: "secret" } },
+    { code: "shortcutUnavailable", reason: { kind: "refused" } },
+    { code: "backupProblems", problems: [{ code: "backupOriginalProblem", name: "secret", file: "a" }] },
+    { code: "settingsRollbackIncomplete", cause: { code: "unknownImage" }, rollback: null, journalKept: false },
+    { code: "libraryUnavailable", root: "secret", reason: { code: "organizeTimedOut" } },
+    { code: "sharePackageImportStopped", file: "secret", cause: "secret" },
+    { code: "message", message: { detail: "secret" } },
+    { code: "fileNoSpace", missing: "secret" },
+    { code: "ambiguousTag", name: { detail: "secret" } },
+  ];
+  for (const error of malformed) {
+    expect(errorText(error)).toBe(zh.generic);
+    expect(errorText(commandFailure(error))).toBe(zh.generic);
+    expect(errorCode(error)).toBeUndefined();
+    expect(errorText(new CommandFailure(error as unknown as CommandError))).toBe(zh.generic);
+  }
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(fake.calls("log_frontend")).toHaveLength(malformed.length);
+});
+
+it("按码取出裸值和包装中的参数，库格式判断复用同一校验", () => {
+  const failure = { code: "subscriptionSource", reason: { code: "status", status: 503 } } satisfies CommandError;
+  for (const error of [failure, commandFailure(failure)]) {
+    const source = commandErrorOf(error, "subscriptionSource");
+    expect(source?.reason).toEqual(failure.reason);
+    expect(commandErrorOf(error, "libraryUnavailable")).toBeUndefined();
+  }
+  expect(commandErrorOf({ code: "subscriptionSource" }, "subscriptionSource")).toBeUndefined();
+  expect(libraryFormatIssue({ code: "libraryUnavailable", reason: { code: "outdatedLibrary" } })).toBeNull();
+  expect(
+    libraryFormatIssue(commandFailure({ code: "libraryUnavailable", root: "L", reason: { code: "outdatedLibrary" } })),
+  ).toBe("upgrade");
+  expect(libraryFormatIssue(commandFailure({ code: "newerLibrary" }))).toBe("update");
 });

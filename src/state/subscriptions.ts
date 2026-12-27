@@ -79,18 +79,6 @@ export const firstPages = createBackendMirror<string, WorksPage>({
 
 export type Ledger = ReadonlyMap<string, Received>;
 
-const parsed = new Map<string, WorkPages[]>();
-
-/** 账本键里的作品（同一个键只解析一次）。 */
-export function batchWorks(key: string): readonly WorkPages[] {
-  let works = parsed.get(key);
-  if (!works) {
-    works = (JSON.parse(key) as [string, number][]).map(([workId, pageCount]) => ({ workId, pageCount }));
-    parsed.set(key, works);
-  }
-  return works;
-}
-
 /**
  * 订阅页的“已收”账本（#956）：后端 `subscription_collected` 的镜像，按订阅墙读回来的每一页作品各持有一个键。
  * 账本只由订阅的收图记录与登记表决定：图库里的图怎么变（整理、打标、回收站）都不改它，不听图库事件。
@@ -99,7 +87,10 @@ export function batchWorks(key: string): readonly WorkPages[] {
  */
 export const collectedLedger = createBackendMirror<string, Ledger>({
   read: async (key) => {
-    const rows = await subscriptionCollected([...batchWorks(key)]);
+    const works = (JSON.parse(key) as [string, number][]).map(
+      ([workId, pageCount]): WorkPages => ({ workId, pageCount }),
+    );
+    const rows = await subscriptionCollected(works);
     return new Map(rows.map((row) => [row.workId, row]));
   },
   topics: ["workspace"],
