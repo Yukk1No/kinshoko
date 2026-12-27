@@ -358,3 +358,41 @@ fn conflicting_target_keeps_the_source_and_journal_until_recovery() {
         assert_moved(&w, &capture, &members, &old, None);
     }
 }
+
+#[test]
+fn recovery_checks_a_live_target_before_discarding_the_last_journal_copy() {
+    use kinshoko_core::capture_move::{Recovered, faults};
+
+    let w = World::new();
+    let (capture, members, placement, old) = collected_in_two_groups(&w, 83);
+    let bytes = std::fs::read(&w.originals(&w.a)[0]).unwrap();
+    let (root, _dir) = w.close();
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--ignored",
+            "--exact",
+            "crash::child_moves_until_the_fault_point",
+        ])
+        .env("KINSHOKO_FAULT", format!("{}@1", faults::BEFORE_NOTIFY))
+        .env("KINSHOKO_TEST_MOVE_ROOT", &root)
+        .env("KINSHOKO_TEST_MOVE_PLACEMENT", placement)
+        .status()
+        .unwrap();
+    assert_eq!(status.code(), Some(99));
+    let w = World::open(&root);
+    assert!(w.originals(&w.a).is_empty());
+    let target = w.originals(&w.b).pop().unwrap();
+    std::fs::write(&target, b"conflict").unwrap();
+    assert!(matches!(
+        w.moves.recover(&w.host).as_slice(),
+        [Recovered::Pending { .. }]
+    ));
+    assert_eq!(std::fs::read(&target).unwrap(), b"conflict");
+    std::fs::remove_file(&target).unwrap();
+    assert!(matches!(
+        w.moves.recover(&w.host).as_slice(),
+        [Recovered::Completed { .. }]
+    ));
+    assert_eq!(std::fs::read(target).unwrap(), bytes);
+    assert_moved(&w, &capture, &members, &old, None);
+}

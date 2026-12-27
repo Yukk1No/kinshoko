@@ -96,6 +96,16 @@ impl Library {
             let row = move_row(tx, &operation, "target")?.ok_or(Error::CaptureMoveConflict)?;
             let sha = row_sha(tx, &operation)?;
             if row.applied {
+                // 已放开的记录可能已由画师删除，清理日志不能把它复活。
+                if row.finished
+                    && !tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM image WHERE id = ?1 AND deleted_at IS NULL)",
+                        [&row.image_id],
+                        |r| r.get::<_, bool>(0),
+                    )?
+                {
+                    return Ok(row.image_id);
+                }
                 let path = live_original(tx, &root, &row.image_id, &sha)?;
                 let staged = staging.join(staged_name(&sha, &path.to_string_lossy()));
                 ensure_original(&path, &sha, &staged, &fallback)?;
