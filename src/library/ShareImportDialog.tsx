@@ -1,53 +1,44 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Library } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { DialogShell } from "../ui/DialogShell";
 import { ObjectSummary } from "../ui/ObjectSummary";
 import { formatBytes } from "../i18n/format";
 import { errorText } from "../ipc/commandError";
-import { importSharePackage, inspectSharePackage, suggestShareLibraryName } from "../ipc/sharePackage";
+import { importSharePackage } from "../ipc/sharePackage";
 import { NewLibraryFields } from "./CreateLibrary";
 import { useNewLibraryLocation } from "./useNewLibraryLocation";
 import { useShareTransfer } from "./useShareTransfer";
-import type { SharePackagePreview } from "../bindings/SharePackagePreview";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { shareImportPreviewMirror, shareLibraryNameMirror } from "../state/sharePackage";
 
 /**
  * 分享包导入确认：按根清单识别后，生成一个独立的新图库。
  * 默认位置与「新建图库」相同；名称冲突已由后端编号，仍可在这里改。
  */
-export function ShareImportDialog({
-  path,
-  onClose,
-  onDone,
-}: {
+type ShareImportProps = {
   path: string;
   onClose: () => void;
   onDone: (message: string) => void;
-}) {
+};
+
+export function ShareImportDialog(props: ShareImportProps) {
+  return <ShareImportForm key={props.path} {...props} />;
+}
+
+function ShareImportForm({ path, onClose, onDone }: ShareImportProps) {
   const { t } = useTranslation("importing", { keyPrefix: "share" });
-  const [preview, setPreview] = useState<SharePackagePreview | null>(null);
-  const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const { value: preview, error: previewError } = useBackendMirror(shareImportPreviewMirror, path);
+  const suggestion = useBackendMirror(shareLibraryNameMirror, preview?.libraryName ?? "", preview !== null);
+  const [draft, setDraft] = useState<string>();
+  const name = draft ?? suggestion.value ?? "";
+  const [readError, setReadError] = useState<string | null>(null);
+  useMirrorErrorReport(previewError ?? suggestion.error, (e) => setReadError(errorText(e)));
+  const [transferError, setError] = useState<string | null>(null);
+  const error = transferError ?? readError;
   const { parent, picking, choose, remember } = useNewLibraryLocation(setError);
   const transfer = useShareTransfer("import", setError);
   const busy = transfer.busy || picking;
-
-  useEffect(() => {
-    let live = true;
-    inspectSharePackage(path).then(
-      async (value) => {
-        if (!live) return;
-        setPreview(value);
-        setName(await suggestShareLibraryName(value.libraryName));
-      },
-      (e) => {
-        if (live) setError(errorText(e));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [path]);
 
   const start = () => {
     if (!parent) return;
@@ -99,7 +90,7 @@ export function ShareImportDialog({
         facts={
           preview
             ? t("summary", { count: preview.imageCount, size: formatBytes(preview.totalBytes) })
-            : error
+            : previewError
               ? t("unreadable")
               : t("loading")
         }
@@ -114,7 +105,7 @@ export function ShareImportDialog({
         value={{ name, parent }}
         picking={picking}
         disabled={busy || !preview}
-        onNameChange={setName}
+        onNameChange={setDraft}
         onChoose={() => void choose()}
       />
       {transfer.view}

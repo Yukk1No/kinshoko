@@ -1,6 +1,7 @@
 // 图库文件的导入确认：位置预填与更换、写入进度、取消与失败，与导出、新建图库共用同一套写法。
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { errorText } from "../ipc/commandError";
 import * as sharePackage from "../ipc/sharePackage";
 import { fakeBackend } from "../test/backend";
 import { SaveDestinationProvider } from "./SaveDestination";
@@ -41,13 +42,17 @@ function Remembered() {
   return <output aria-label="记住的位置">{useSaveMemory().value?.newLibraryParent ?? ""}</output>;
 }
 
-async function open(onDone = vi.fn()) {
-  const shown = render(
+function dialog(path: string, onDone = vi.fn()) {
+  return (
     <SaveDestinationProvider safe>
-      <ShareImportDialog path="E:\分享.ksk" onClose={() => {}} onDone={onDone} />
+      <ShareImportDialog path={path} onClose={() => {}} onDone={onDone} />
       <Remembered />
-    </SaveDestinationProvider>,
+    </SaveDestinationProvider>
   );
+}
+
+async function open(onDone = vi.fn()) {
+  const shown = render(dialog("E:\\分享.ksk", onDone));
   await waitFor(() => expect(start().disabled).toBe(false));
   return { ...shown, onDone };
 }
@@ -133,4 +138,60 @@ it("进度监听还没注册完就关掉，注册完后照样退订", async () =
   const stop = vi.fn();
   await act(async () => registration.resolve(stop));
   expect(stop).toHaveBeenCalledTimes(1);
+});
+
+const nameField = () => screen.getByRole<HTMLInputElement>("textbox");
+const edit = (value: string) => fireEvent.change(nameField(), { target: { value } });
+
+async function pendingSuggestion() {
+  const suggestion = Promise.withResolvers<string>();
+  fake.on("suggest_share_library_name", () => suggestion.promise);
+  const shown = render(dialog("A.ksk"));
+  await waitFor(() => expect(nameField().disabled).toBe(false));
+  expect(fake.calls("suggest_share_library_name").at(-1)?.args).toEqual({ base: "参考" });
+  return { ...shown, suggestion };
+}
+
+it("建议名晚到，导入仍用手填的名称", async () => {
+  const { suggestion } = await pendingSuggestion();
+  edit(" 手填 ");
+  await act(async () => suggestion.resolve("参考 2"));
+  expect(nameField().value).toBe(" 手填 ");
+  expect((await importing()).args).toMatchObject({ path: "A.ksk", parent: "D:\\图片", name: "手填" });
+});
+
+it("手填后清空，建议名晚到也不再填入", async () => {
+  const { suggestion } = await pendingSuggestion();
+  edit("手填");
+  edit("");
+  await act(async () => suggestion.resolve("参考 2"));
+  expect(nameField().value).toBe("");
+  expect(start().disabled).toBe(true);
+});
+
+it("读取建议名失败时提示原因，保留手填名称并可提交", async () => {
+  const { suggestion } = await pendingSuggestion();
+  edit("手填");
+  const failure = { code: "fileWriteFailed", detail: "E:" };
+  await act(async () => suggestion.reject(failure));
+  expect(screen.getByRole("alert").textContent).toBe(errorText(failure));
+  expect(nameField().value).toBe("手填");
+  expect((await importing()).args).toMatchObject({ path: "A.ksk", name: "手填" });
+});
+
+it("换同名包时清掉草稿，忽略前一个包的建议；重开同一路径重新读取", async () => {
+  const { suggestion, rerender, unmount } = await pendingSuggestion();
+  edit("旧草稿");
+  fake.on("suggest_share_library_name", "参考 3");
+  rerender(dialog("B.ksk"));
+  expect(start().disabled).toBe(true);
+  await screen.findByDisplayValue("参考 3");
+  await act(async () => suggestion.resolve("参考 2"));
+  expect(nameField().value).toBe("参考 3");
+  edit("新草稿");
+  unmount();
+  fake.on("suggest_share_library_name", "参考 4");
+  render(dialog("B.ksk"));
+  await screen.findByDisplayValue("参考 4");
+  expect((await importing()).args).toMatchObject({ path: "B.ksk", name: "参考 4" });
 });

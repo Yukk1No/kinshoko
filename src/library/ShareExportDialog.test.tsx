@@ -84,11 +84,19 @@ it.each(["失败前", "重试后"])("进度监听在%s注册完，导出重试�
   }
 
   const bar = () => (screen.getByRole("progressbar") as HTMLProgressElement).value;
+  fireEvent.click(screen.getByRole("checkbox", { name: "备注" }));
   const first = await start();
   if (when === "失败前") await act(async () => registration.resolve(stopFirst));
   await act(async () => first.writing.reject({ code: "fileWriteFailed", detail: "E:" }));
   expect(screen.getByRole("alert")).toBeTruthy();
   const second = await start();
+  for (const { args } of fake.calls("export_share_package")) {
+    expect(args).toMatchObject({
+      libraryId: "A",
+      path: "E:/参考.ksk",
+      options: { includeNotes: false, includeSourceLinks: true },
+    });
+  }
   expect(second.operationId).not.toBe(first.operationId);
   expect(bar()).toBe(0);
   const progress = { doneBytes: 512, totalBytes: 1024, doneFiles: 1, totalFiles: 3 };
@@ -125,4 +133,21 @@ it("开关关着时不显示智能文件夹的说明", async () => {
   fireEvent.click(screen.getByRole("checkbox", { name: "来源链接" }));
   expect(screen.queryByText(/个智能文件夹/)).toBeNull();
   expect(screen.queryByText("里面留下的会移到上一层")).toBeNull();
+});
+
+it("换图库后旧预览不能放行导出，预览失败也不能提交", async () => {
+  const dialog = (libraryId: string) => (
+    <ShareExportDialog libraryId={libraryId} libraryName="人物参考" onClose={() => {}} onDone={() => {}} />
+  );
+  const { rerender } = render(dialog("A"));
+  const choose = () => screen.getByRole<HTMLButtonElement>("button", { name: "选择位置…" });
+  await act(async () => {});
+  expect(choose().disabled).toBe(false);
+  const pending = Promise.withResolvers<never>();
+  fake.on("share_export_preview", () => pending.promise);
+  rerender(dialog("B"));
+  expect(choose().disabled).toBe(true);
+  await act(async () => pending.reject({ code: "fileWriteFailed", detail: "E:" }));
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(choose().disabled).toBe(true);
 });
