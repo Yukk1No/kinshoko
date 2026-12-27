@@ -5,6 +5,7 @@ import { cssRule } from "../ui/cssRule";
 import { tipText } from "../test/tip";
 import { emit } from "@tauri-apps/api/event";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
+import { AutoTaggingSettings } from "../settings/AutoTaggingSettings";
 import { TaggingActivity } from "./TaggingActivity";
 import { TaggingFeedbackProvider } from "./TaggingFeedbackProvider";
 import { fakeBackend } from "../test/backend";
@@ -82,6 +83,44 @@ afterEach(() => {
 });
 
 describe("缩放滑块左边的打标图标", () => {
+  it("设置和圆钮在收图、核对、暂停与比例回退时都只报本轮完成数，核准后才显示剩余", async () => {
+    backend(running(55, 3, 186));
+    fake.on("tagging_models", { model: "PixAI", selected: null, options: [] });
+    render(
+      <TaggingFeedbackProvider onOpenSettings={() => {}}>
+        <TaggingActivity collapsed={false} />
+        <AutoTaggingSettings hasLibrary />
+      </TaggingFeedbackProvider>,
+    );
+    await screen.findByRole("button", { name: "暂停自动标签：还剩 186 张" });
+    const row = () => screen.getByRole("listitem", { name: "状态" }).textContent;
+    const update = (revision: number, inputOpen: boolean, progress: number | null, paused = false) =>
+      act(() =>
+        emit("tagging-status", {
+          ...(paused ? { state: "paused" } : running(55, 3, revision < 4 ? 186 : 900)),
+          feedback: { revision, wave: { id: "w", inputOpen, tagged: 3, progress }, last: null },
+        }),
+      );
+    const checkDone = () => {
+      expect(row()).toContain("已完成 3 张");
+      expect(row()).not.toContain("还剩");
+      expect(icon()?.getAttribute("aria-label")).toBe("暂停自动标签：正在自动加标签，已完成 3 张");
+    };
+    await update(1, true, 0.5);
+    checkDone();
+    await update(2, false, null);
+    checkDone();
+    await update(3, false, null, true);
+    expect(row()).toContain("已暂停，已完成 3 张");
+    expect(icon()?.getAttribute("aria-label")).toBe("继续自动标签：已暂停，已完成 3 张");
+    await update(4, false, 0);
+    expect(row()).toContain("已完成 3 张，还剩 900 张");
+    expect(icon()?.getAttribute("aria-label")).toBe("暂停自动标签：还剩 900 张");
+    await update(5, false, 0.4);
+    await update(6, false, 0.3);
+    checkDone();
+  });
+
   it("打标时显示还剩几张，点击暂停（#475），不打开设置", async () => {
     backend(running(128, 0, 88));
     const { onOpenSettings } = mount();

@@ -2,6 +2,10 @@ import type zh from "../zh-CN/common";
 import type { Translation } from "../../translation";
 
 const common: Translation<typeof zh> = {
+  shareTransfer: {
+    cancelling: "Cancelling…",
+    cancelFailed: "Could not cancel: {{error}}",
+  },
   image: {
     pinWhole: "Pin whole image",
     pinPart: "Pin a region",

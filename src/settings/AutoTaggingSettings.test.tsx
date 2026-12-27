@@ -146,6 +146,16 @@ describe("设置 › 自动标签 › 自动打标", () => {
       "暂停",
     ],
     [
+      "收图结束但总量还在核对",
+      {
+        ...running,
+        remaining: 186,
+        feedback: { revision: 6, wave: { id: "w", inputOpen: false, tagged: 3, progress: null }, last: null },
+      },
+      /^正在自动加标签，已完成 3 张（CPU）$/,
+      "暂停",
+    ],
+    [
       "没有可用设备",
       { state: "noDevice", reasons: [{ code: "taggingNoGpu" }, { code: "taggingRamShort", need: "5.4 GB" }] },
       /自动标签不可用：没有独立显卡；可用内存不够（需要约 5.4 GB）/,
@@ -471,4 +481,49 @@ describe("设置 › 自动标签 › 模型", () => {
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText("模型包校验失败：model.onnx 已损坏")).toBeTruthy();
   });
+});
+
+it("首次读不到模型仍显示硬件设置，可以重试，重读中不能重复提交", async () => {
+  const fake = backend({
+    replies: {
+      tagging_models: () => {
+        throw { code: "message", message: "读取失败" };
+      },
+    },
+  });
+  render(<AutoTaggingSettings hasLibrary />);
+  await act(async () => {});
+  expect(screen.getByRole("listitem", { name: "硬件加速" })).toBeTruthy();
+  const notice = await screen.findByRole("alert");
+  expect(notice.textContent).toContain("无法读取模型设置：读取失败");
+  const retry = within(notice).getByRole<HTMLButtonElement>("button", { name: "重试" });
+  const read = Promise.withResolvers<typeof choice>();
+  fake.on("tagging_models", () => read.promise);
+  const before = fake.calls("tagging_models").length;
+  fireEvent.click(retry);
+  expect(retry.disabled).toBe(true);
+  fireEvent.click(retry);
+  expect(fake.calls("tagging_models")).toHaveLength(before + 1);
+  await act(async () => read.resolve(choice));
+  expect((await hardware()).textContent).toBe("自动");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+it("刷新失败时仍能看到旧的硬件选择，重试后显示新值", async () => {
+  const fake = backend({ models: { ...choice, selected: "cpu" } });
+  render(<AutoTaggingSettings hasLibrary />);
+  await hardware();
+  await act(async () => {});
+  fake.on("tagging_models", () => {
+    throw { code: "message", message: "刷新失败" };
+  });
+  await act(() => emit("tagging-status", running));
+  expect((await hardware()).textContent).toMatch(/^CPU/);
+  expect(screen.getByText(choice.model)).toBeTruthy();
+  const notice = screen.getByRole("alert");
+  expect(notice.textContent).toContain("刷新失败");
+  fake.on("tagging_models", choice);
+  fireEvent.click(within(notice).getByRole("button", { name: "重试" }));
+  await waitFor(async () => expect((await hardware()).textContent).toBe("自动"));
+  expect(screen.queryByRole("alert")).toBeNull();
 });

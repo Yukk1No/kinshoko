@@ -6,6 +6,7 @@ import type { ModelChoice } from "../bindings/ModelChoice";
 import type { TaggingSnapshot } from "../bindings/TaggingSnapshot";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
+import { RetryNotice } from "../ui/RetryNotice";
 import { WarnIcon } from "../ui/WarnIcon";
 import {
   importModelPackage,
@@ -17,8 +18,11 @@ import {
   taggingRetryFailed,
   taggingSetDevice,
 } from "../ipc";
+import { useTaggingFeedback } from "../tagging/TaggingFeedbackProvider";
+import { taggingTotalPending } from "../tagging/useTaggingProgress";
 import { forgetTaggingDevice, useTaggingMemory, useTaggingStatus } from "../tagging/useTaggingStatus";
-import { useBackendMirror } from "../ipc/useBackendMirror";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { TAGGING_STATUS_KEY, taggingStatusMirror } from "../state/tagging";
 import { TAGGING_MODELS_KEY, taggingModelsMirror } from "../state/settings";
 import { describeCommandError, describeCommandErrors, errorText } from "../ipc/commandError";
 import { Select } from "../ui/Select";
@@ -85,82 +89,112 @@ export function AutoTaggingSettings({
     seenPhase.current = phase;
     taggingModelsMirror.invalidate(TAGGING_MODELS_KEY);
   }, [phase, models.refreshing]);
-  const [busy, setBusy] = useState(false);
   const toast = useToast();
-  const [error, setError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  useMirrorErrorReport(models.error, (reason) => setReadError(errorText(reason)));
+  const [busy, setBusy] = useState<"device" | "picking" | "importing" | null>(null);
+  const [deviceError, setDeviceError] = useState<string | null>(null);
+  const [packageError, setPackageError] = useState<string | null>(null);
 
-  async function run(change: () => Promise<ModelChoice | null>, done: string | null) {
+  // 两种写入都会返回整份模型设置，不能并发覆盖。各行只清除自己的错误。
+  async function run(target: "device" | "package", change: () => Promise<ModelChoice | null>) {
+    if (busy) return;
+    setBusy(target === "device" ? "device" : "picking");
+    const setError = target === "device" ? setDeviceError : setPackageError;
     setError(null);
     try {
       const next = await change();
-      if (next) {
-        taggingModelsMirror.accept(TAGGING_MODELS_KEY, next);
-        if (done) toast.show({ title: done, tone: "success" });
-      }
+      if (!next) return;
+      taggingModelsMirror.accept(TAGGING_MODELS_KEY, next);
+      if (target === "package") toast.show({ title: t("packageImported"), tone: "success" });
+      // 只清除换档前的设备。新会话的状态可能比保存回执先到。
+      else if (taggingStatusMirror.snapshot(TAGGING_STATUS_KEY).value?.memory.device === memory.device)
+        forgetTaggingDevice();
     } catch (reason) {
       setError(errorText(reason));
+    } finally {
+      setBusy(null);
     }
   }
 
   async function importPackage() {
     const path = await pickModelPackage();
-    if (!path) return;
-    setBusy(true);
-    await run(() => importModelPackage(path), t("packageImported"));
-    setBusy(false);
+    if (!path) return null;
+    setBusy("importing");
+    return importModelPackage(path);
   }
 
+  const failure = (message: string | null) =>
+    message && (
+      <p className="k-error-text is-boxed" role="alert">
+        {message}
+      </p>
+    );
   const selected = choice?.options.find((o) => o.device === choice.selected);
   return (
     <>
       <SettingsGroup label={t("group")}>
         <TaggingStatusRow hasLibrary={hasLibrary} status={status} onShowUnfinished={onShowUnfinished} />
       </SettingsGroup>
-      {choice && (
+      {(choice || models.error !== null) && (
         <SettingsGroup label={t("modelGroup")}>
           <SettingsRow
             label={t("model")}
             icon={<Tags size={16} strokeWidth={1.75} trigger="none" />}
             title={t("model")}
             hint={t("modelHint")}
+            below={
+              models.error !== null &&
+              readError && (
+                <RetryNotice
+                  variant="inline"
+                  reason={t("modelReadFailed", { error: readError })}
+                  label={t("retry")}
+                  busy={models.refreshing || busy !== null}
+                  onRetry={() => taggingModelsMirror.invalidate(TAGGING_MODELS_KEY)}
+                />
+              )
+            }
           >
-            <span className="k-set-muted">{choice.model}</span>
+            {choice && <span className="k-set-muted">{choice.model}</span>}
           </SettingsRow>
           <SettingsRow
             label={t("hardware")}
             icon={<Cpu size={16} strokeWidth={1.75} trigger="none" />}
             title={t("hardware")}
-            meta={selected ? describe(selected) : automatic(status, memory.device)}
+            meta={choice ? (selected ? describe(selected) : automatic(status, memory.device)) : undefined}
+            below={failure(deviceError)}
           >
-            <Select
-              label={t("hardware")}
-              value={choice.selected ?? "auto"}
-              onChange={(value) => {
-                forgetTaggingDevice();
-                void run(() => taggingSetDevice(value === "auto" ? null : (value as Device)), null);
-              }}
-              options={[
-                { value: "auto", label: t("auto") },
-                ...choice.options.map((o) => ({ value: o.device, label: describe(o) })),
-              ]}
-              fit
-            />
+            {choice && (
+              <Select
+                disabled={busy !== null}
+                label={t("hardware")}
+                value={choice.selected ?? "auto"}
+                onChange={(value) => {
+                  void run("device", () => taggingSetDevice(value === "auto" ? null : (value as Device)));
+                }}
+                options={[
+                  { value: "auto", label: t("auto") },
+                  ...choice.options.map((o) => ({ value: o.device, label: describe(o) })),
+                ]}
+                fit
+              />
+            )}
           </SettingsRow>
           <SettingsRow
             label={t("package")}
             icon={<Package size={16} strokeWidth={1.75} trigger="none" />}
             title={t("package")}
             hint={t("packageHint")}
-            meta={busy ? t("importing") : undefined}
-            below={
-              error !== null && (
-                <p className="k-error-text is-boxed" role="alert">
-                  {error}
-                </p>
-              )
-            }
+            meta={busy === "importing" ? t("importing") : undefined}
+            below={failure(packageError)}
           >
-            <button type="button" className="k-btn is-sm" disabled={busy} onClick={() => void importPackage()}>
+            <button
+              type="button"
+              className="k-btn is-sm"
+              disabled={busy !== null}
+              onClick={() => void run("package", importPackage)}
+            >
               <span className="k-label">{t("importPackage")}</span>
             </button>
           </SettingsRow>
@@ -182,6 +216,7 @@ function TaggingStatusRow({
 }) {
   const toast = useToast();
   const { remaining } = useTaggingMemory();
+  const ring = useTaggingFeedback()?.view?.ring;
   const row = (desc: ReactNode, action?: ReactNode, below?: ReactNode) => (
     <SettingsRow
       label={t("status")}
@@ -197,6 +232,7 @@ function TaggingStatusRow({
   // 打标属于本设备，打开的图库读不到时其他图库也照常打：状态与操作照常显示，只有空闲时写还没有图库。
   if (!status) return row(hasLibrary ? t("loading") : t("noLibrary"));
   const wave = status.feedback?.wave ?? null;
+  const pending = wave && taggingTotalPending(wave, ring);
   if (!hasLibrary && status.state === "idle" && !wave) return row(t("noLibrary"));
   const act = (f: () => Promise<void>) => () =>
     void f().catch((e) => toast.error(i18n.t("tagging:notice.actionFailed", { error: errorText(e) })));
@@ -222,7 +258,7 @@ function TaggingStatusRow({
     // 有这一轮时（#175）与圆钮一样写这一轮已完成几张；还在收图、总量未知时不写剩余。
     case "running":
       return row(
-        wave?.inputOpen
+        pending
           ? t("working", { count: wave.tagged, device: deviceName(status.device) })
           : t("running", {
               count: wave?.tagged ?? status.tagged,
@@ -233,7 +269,11 @@ function TaggingStatusRow({
       );
     case "paused":
       return row(
-        remaining === null ? t("paused") : t("pausedRemaining", { count: remaining }),
+        pending
+          ? t("pausedTagged", { count: wave.tagged })
+          : remaining === null
+            ? t("paused")
+            : t("pausedRemaining", { count: remaining }),
         button(t("resume"), taggingResume),
       );
     // 有全屏程序（游戏）或演示模式时自动让出显卡（#212），不是卡住或出错。系统的通知状态报告不了
