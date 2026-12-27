@@ -23,7 +23,7 @@ export function DropGuide({
 }) {
   const { t } = useTranslation("importing");
   const drag = useFileDrag();
-  if (!drag) return null;
+  if (!drag || drag.refused) return null;
   const folder = dropFolder(drag);
   if (drag.viewed && folder && !covered) {
     return <DropSlot folder={folder} count={drag.count} cellWidth={cellWidth} />;

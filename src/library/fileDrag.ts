@@ -11,6 +11,8 @@ import { fileDropRow } from "../ipc";
 export type DropFolder = { libraryId: string; folderId: string; library: string; path: readonly string[] };
 
 export type FileDrag = {
+  /** 指着智能文件夹时暂停落点，保留这次拖动中临时展开的侧栏和文件夹。 */
+  refused: boolean;
   /** 拖着几件；读不到时没有。 */
   count?: number;
   /** 正在看的普通文件夹：图片墙给它让出第一格。 */
@@ -44,44 +46,57 @@ const now = () => current;
 
 export const useFileDrag = (): FileDrag | null => useSyncExternalStore(subscribe, now);
 
-/** 拖进来的文件此刻能不能放下。 */
+/** 当前页面是否接收这批文件。经过拒收行时也保持侧栏展开。 */
 export const acceptsFiles = () => current !== null;
 export const useAcceptsFiles = () => useSyncExternalStore(subscribe, acceptsFiles);
 
-const viewsFolder = () => !!current?.viewed;
+const viewsFolder = () => !!current?.viewed && !current.refused;
 /** 图片墙正显示的就是松手会放进的普通文件夹。只在这一点变了时重画，指针换行不算。 */
 export const useDropsIntoWall = () => useSyncExternalStore(subscribe, viewsFolder);
 
 /** 松手会放进的普通文件夹；没有明确文件夹时为空，松手后再选。 */
-export const dropFolder = (drag: FileDrag | null) => drag?.pointed ?? drag?.viewed ?? null;
+export const dropFolder = (drag: FileDrag | null) => (drag?.refused ? null : (drag?.pointed ?? drag?.viewed ?? null));
 
-const same = (a: SaveDestination | null, b: SaveDestination | null) =>
-  a?.libraryId === b?.libraryId && a?.folderId === b?.folderId;
-
-/** 指针正指着哪一行普通文件夹，判定与松手时一致。 */
-function usePointedRow(): SaveDestination | null {
-  const [pointed, setPointed] = useState<SaveDestination | null>(null);
+/** 指针所在的行，判定与松手时一致。 */
+function usePointedRow() {
+  const [pointed, setPointed] = useState(() => fileDropRow());
   useLayoutEffect(() => {
-    let row: HTMLElement | null = null;
     const over = (event: DragEvent) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
       const next = fileDropRow(event.target);
-      row = next?.row ?? null;
-      setPointed((before) => (same(before, next?.destination ?? null) ? before : (next?.destination ?? null)));
+      setPointed((before) =>
+        before?.row === next?.row &&
+        before?.destination?.libraryId === next?.destination?.libraryId &&
+        before?.destination?.folderId === next?.destination?.folderId
+          ? before
+          : next,
+      );
     };
     const leave = (event: DragEvent) => {
-      if (!row || !(event.target instanceof Node && row.contains(event.target))) return;
-      if (event.relatedTarget instanceof Node && row.contains(event.relatedTarget)) return;
-      row = null;
-      setPointed(null);
+      const { target, relatedTarget } = event;
+      setPointed((before) => {
+        if (!before || !(target instanceof Node && before.row.contains(target))) return before;
+        if (relatedTarget instanceof Node && before.row.contains(relatedTarget)) return before;
+        return null;
+      });
     };
+    window.addEventListener("dragenter", over, true);
     window.addEventListener("dragover", over, true);
     window.addEventListener("dragleave", leave, true);
     return () => {
+      window.removeEventListener("dragenter", over, true);
       window.removeEventListener("dragover", over, true);
       window.removeEventListener("dragleave", leave, true);
     };
   }, []);
+  const refusedRow = pointed?.destination === null ? pointed.row : null;
+  useLayoutEffect(() => {
+    if (!refusedRow) return;
+    refusedRow.dataset.refuse = "";
+    return () => {
+      delete refusedRow.dataset.refuse;
+    };
+  }, [refusedRow]);
   return pointed;
 }
 
@@ -98,9 +113,10 @@ export function FileDragTracker({
   folderAt?: (destination: SaveDestination) => DropFolder | null;
 }) {
   const row = usePointedRow();
-  const pointed = row ? (folderAt?.(row) ?? null) : null;
+  const pointed = row?.destination ? (folderAt?.(row.destination) ?? null) : null;
+  const refused = row?.destination === null;
   // 目录重读会给出内容相同的新对象，按内容比较，免得图片墙和侧栏跟着重画。
-  const drag = JSON.stringify({ count, viewed, pointed, library } satisfies FileDrag);
+  const drag = JSON.stringify({ count, viewed, pointed, library, refused } satisfies FileDrag);
   useLayoutEffect(() => publish(JSON.parse(drag) as FileDrag), [drag]);
   useLayoutEffect(() => () => publish(null), []);
   return null;
