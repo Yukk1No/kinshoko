@@ -121,11 +121,12 @@ impl PartialEq for MenuKeyGate {
 
 impl Eq for MenuKeyGate {}
 
-/// A shortcut keeps its original deadline through both queues and the courier.
+/// Only a successfully posted, non-repeating Escape belongs to a fixed target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyStamp {
     expires: Instant,
     revision: u64,
+    posted_escape: Option<PinId>,
 }
 
 impl KeyStamp {
@@ -136,11 +137,32 @@ impl KeyStamp {
         } else {
             at + Duration::from_millis(u64::from(LATE_MS))
         };
-        Self { expires, revision }
+        Self {
+            expires,
+            revision,
+            posted_escape: None,
+        }
+    }
+
+    pub(crate) fn posted(mut self, captured: Captured) -> Self {
+        if captured.key == Key::Escape && !captured.repeat {
+            self.posted_escape = Some(captured.pin);
+        }
+        self
+    }
+
+    pub(crate) fn can_post(self, now: Instant) -> bool {
+        self.posted_escape.is_none() && now < self.expires
     }
 
     pub(crate) fn expired(self, now: Instant) -> bool {
-        now >= self.expires
+        self.posted_escape.is_none() && now >= self.expires
+    }
+
+    pub fn valid_for(self, pin: PinId, key: Key, gate: &MenuKeyGate, now: Instant) -> bool {
+        self.posted_escape
+            .is_none_or(|target| key == Key::Escape && pin == target)
+            && self.valid(gate, now)
     }
 
     pub fn valid(self, gate: &MenuKeyGate, now: Instant) -> bool {
@@ -739,6 +761,40 @@ mod tests {
     }
 
     #[test]
+    fn only_posted_escape_outlives_the_deadline_and_only_for_its_target() {
+        let gate = MenuKeyGate::default();
+        let at = Instant::now();
+        let stamp = gate.stamp(at);
+        let esc = Captured {
+            pin: PinId(1),
+            key: Key::Escape,
+            shift: false,
+            repeat: false,
+        };
+        let posted = stamp.posted(esc);
+        for ms in [199, 200, 201] {
+            let now = at + Duration::from_millis(ms);
+            assert_eq!(stamp.can_post(now), ms < 200);
+            assert!(!posted.can_post(now));
+            assert_eq!(stamp.valid(&gate, now), ms < 200);
+            let rotate = stamp.posted(Captured { key: R, ..esc });
+            assert_eq!(rotate.valid(&gate, now), ms < 200);
+            let repeat = stamp.posted(Captured { repeat: true, ..esc });
+            assert_eq!(repeat.valid(&gate, now), ms < 200);
+            assert!(posted.valid_for(esc.pin, esc.key, &gate, now));
+            assert!(!posted.valid_for(PinId(2), esc.key, &gate, now));
+            assert!(!posted.valid_for(esc.pin, R, &gate, now));
+        }
+        let menu = gate.open();
+        assert!(!posted.valid(&gate, at));
+        drop(menu);
+        assert!(!posted.valid(&gate, at));
+        let posted = gate.stamp(at).posted(esc);
+        gate.invalidate();
+        assert!(!posted.valid(&gate, at));
+    }
+
+    #[test]
     fn desk_change_revokes_pending_popup_and_old_keys_even_after_repin() {
         let gate = MenuKeyGate::default();
         let now = Instant::now();
@@ -903,7 +959,11 @@ mod tests {
         let esc = Some(Key::Escape);
         for refresh in [false, true] {
             let mut g = KeyGate::default();
-            g.down(&t, esc, (10, 10), Mods::default());
+            let Verdict::Swallow(Some(first)) = g.down(&t, esc, (10, 10), Mods::default()) else {
+                panic!("expected initial capture");
+            };
+            let gate = MenuKeyGate::default();
+            let posted = gate.stamp(Instant::now()).posted(first);
             let later = g.last_capture().unwrap() + PRESS_TIMEOUT + Duration::from_secs(1);
             if refresh {
                 g.forget_released(later, |_| false);
@@ -912,6 +972,8 @@ mod tests {
             g.expire(Key::Escape, later);
             let other = g.down(&t, esc, (60, 10), Mods::default());
             assert_eq!(other, Verdict::Pass);
+            assert!(posted.valid_for(PinId(2), Key::Escape, &gate, later));
+            assert!(!posted.valid_for(PinId(1), Key::Escape, &gate, later));
             assert_eq!(g.last_capture(), None);
             assert_eq!(g.up(esc), Verdict::Pass);
             assert!(matches!(

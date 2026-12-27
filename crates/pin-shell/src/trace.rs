@@ -37,6 +37,8 @@ pub enum Step {
         repeat: bool,
     },
     Posted,
+    PostBusy,
+    Expired,
     PostFailed(i32),
     Passed,
     Suppressed,
@@ -56,6 +58,9 @@ pub enum Step {
     Missing,
     GroupCancelled,
     CloseRequested,
+    CloseCommit,
+    CloseVisible,
+    CloseLocked,
     TurnApplied,
     PlacementWriteback {
         accepted: bool,
@@ -95,6 +100,9 @@ struct Session {
     start: Instant,
     rows: Vec<(u64, Trace, Step)>,
     full: u64,
+    table_busy: u64,
+    expired: u64,
+    post_busy: u64,
     pending: Option<(Trace, Instant)>,
 }
 
@@ -108,6 +116,11 @@ impl Session {
     }
 
     fn push(&mut self, trace: Trace, step: Step) {
+        match step {
+            Step::Expired => self.expired += 1,
+            Step::PostBusy => self.post_busy += 1,
+            _ => {}
+        }
         if self.rows.len() == LIMIT {
             self.full += 1;
             return;
@@ -138,6 +151,15 @@ fn sample(generation: u32, f: impl FnOnce(&mut Session)) {
 }
 
 impl Trace {
+    // Before a confirmed hit, collect totals only. No key, token or timestamp.
+    pub(crate) fn table_busy(generation: u32) {
+        sample(generation, |s| s.table_busy += 1);
+    }
+
+    pub(crate) fn late() {
+        sample(Self::generation(), |s| s.expired += 1);
+    }
+
     pub(crate) fn generation() -> u32 {
         ACTIVE.load(SeqCst)
     }
@@ -220,6 +242,9 @@ pub fn control(action: &str, enabled: bool) -> i32 {
             start: Instant::now(),
             rows: Vec::with_capacity(LIMIT),
             full: 0,
+            table_busy: 0,
+            expired: 0,
+            post_busy: 0,
             pending: None,
         });
         BUSY.store(u64::from(generation) << 32, SeqCst);
@@ -279,12 +304,34 @@ pub fn attachment(generation: Option<u32>) -> Option<String> {
     }
     use std::fmt::Write;
     let mut text = format!(
-        "\nPin shortcuts session={id} busy={} full={}\nus token observation\n",
+        "\nPin shortcuts session={id} busy={} full={} table_busy={} post_busy={} expired={}\nus token observation\n",
         BUSY.load(SeqCst) as u32,
-        s.full
+        s.full,
+        s.table_busy,
+        s.post_busy,
+        s.expired
     );
+    // Calculate on export. Key-up and asynchronous probes can interleave
+    // with delivery and must not reset its stage clock.
+    let mut last = [None; LIMIT + 1];
     for (us, trace, step) in &s.rows {
-        let _ = writeln!(text, "{us} {} {step:?}", trace.0);
+        let _ = write!(text, "{us} {} {step:?}", trace.0);
+        let slot = (trace.0 & ((1 << ID_BITS) - 1)) as usize;
+        if matches!(
+            step,
+            Step::Posting { .. }
+                | Step::Received
+                | Step::Drained
+                | Step::CloseRequested
+                | Step::CloseCommit
+                | Step::CloseVisible
+                | Step::CloseLocked
+                | Step::Desk { .. }
+        ) && let Some(previous) = last[slot].replace(*us)
+        {
+            let _ = write!(text, " stage_us={}", us.saturating_sub(previous));
+        }
+        text.push('\n');
     }
     Some(text)
 }
@@ -334,6 +381,12 @@ mod tests {
         assert!(attachment(Some(next)).is_none());
         let id = control("start", true) as u32;
         let menu = Trace::menu_close();
+        Trace::table_busy(id);
+        Trace::late();
+        menu.mark(Step::PostBusy);
+        menu.mark(Step::Expired);
+        menu.mark(Step::CloseCommit);
+        menu.mark(Step::CloseVisible);
         menu.mark(Step::ClosePostRejected);
         menu.mark(Step::CloseBusy);
         menu.mark(Step::CloseNoHost);
@@ -345,6 +398,8 @@ mod tests {
         menu.mark(Step::SlotB(Err(5)));
         control("stop", true);
         let report = attachment(Some(id)).unwrap();
+        assert!(report.contains("table_busy=1 post_busy=1 expired=2"));
+        assert!(report.contains("CloseVisible stage_us="));
         for event in [
             "MenuClose",
             "ClosePostRejected",
