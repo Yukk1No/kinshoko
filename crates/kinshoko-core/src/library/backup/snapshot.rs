@@ -161,7 +161,7 @@ fn copy_pages(source: &Connection, database: &Path, limit: Duration) -> Result<(
     let mut copy = Connection::open(database)?;
     // A single SQLite busy handler must not consume the whole cancellation window.
     // The upgrade connection is reused for migration, so restore its previous timeout.
-    let timeout: u64 = source.pragma_query_value(None, "busy_timeout", |row| row.get(0))?;
+    let timeout: u32 = source.pragma_query_value(None, "busy_timeout", |row| row.get(0))?;
     copy.busy_timeout(Duration::ZERO)?;
     source.busy_timeout(Duration::ZERO)?;
     let result = (|| -> Result<(), Error> {
@@ -170,7 +170,7 @@ fn copy_pages(source: &Connection, database: &Path, limit: Duration) -> Result<(
         fault::storage("backup_database_copy")?;
         retry_backup(limit, || backup.step(-1))
     })();
-    source.busy_timeout(Duration::from_millis(timeout))?;
+    source.busy_timeout(Duration::from_millis(timeout.into()))?;
     result?;
     // 快照是一个自足的文件，不带 -wal。
     copy.pragma_update(None, "journal_mode", "DELETE")?;
