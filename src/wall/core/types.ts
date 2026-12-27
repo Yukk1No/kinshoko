@@ -168,6 +168,12 @@ export type MasonryWallProps<T extends WallItem> = {
   gap?: number;
   pad?: number;
   capRatio?: number | null;
+  /**
+   * Leave the top-left cell empty at this height-to-width ratio (see `LayoutOptions.lead`), for something the caller draws there.
+   * Single-section walls only. The items make room with the usual reflow motion. A wall already scrolled down keeps its
+   * layout, so the pictures in view do not move.
+   */
+  lead?: number | null;
   overscan?: number;
   /** Fetch a distant landing's visible cards first, then fill its normal scroll buffer. */
   prioritizeScrollLanding?: boolean;

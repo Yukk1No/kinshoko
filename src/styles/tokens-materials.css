@@ -71,6 +71,18 @@
     0 14px 28px -8px light-dark(rgba(43, 39, 71, 0.3), rgba(0, 0, 0, 0.6)),
     inset 0 1px 0 light-dark(#ffffff, rgba(244, 236, 220, 0.14));
   --drop-edge: inset 0 0 0 1.5px light-dark(rgba(43, 39, 71, 0.5), rgba(244, 236, 220, 0.45));
+  /* 从窗口外拖着文件时图片墙让出的那一格（src/wall/drop-slot.css）：其余图的压暗、凹槽、垫着的三张白纸与写字的一张。 */
+  --drop-dim: light-dark(rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0.42));
+  --drop-well: inset 0 1px 4px light-dark(rgba(43, 39, 71, 0.18), rgba(0, 0, 0, 0.5));
+  --drop-sheet-1: light-dark(#f4efe6, #262439);
+  --drop-sheet-2: light-dark(#f8f4ec, #2a273e);
+  --drop-sheet-3: light-dark(#fbf8f1, #2e2b43);
+  --drop-sheet-lift: 0 0 0 0.5px var(--sheet-edge), 0 1px 3px var(--sheet-drop), inset 0 1px 0 var(--sheet-light);
+  --drop-cover-top: light-dark(#fffefb, #37344d);
+  --drop-cover-bottom: light-dark(#fbf7ee, #302d44);
+  --drop-cover-lift:
+    0 0 0 0.5px var(--sheet-edge), 0 1px 2px var(--sheet-drop), 0 6px 14px -6px var(--sheet-edge),
+    inset 0 1px 0 var(--sheet-light);
   /* 图库托盘（#608，Lou 选甲）：库里的目录放进一块很浅的凹槽，图库标题行留在纸上。 */
   --lib-tray: light-dark(rgba(43, 39, 71, 0.028), rgba(0, 0, 0, 0.16));
   --lib-tray-edge:

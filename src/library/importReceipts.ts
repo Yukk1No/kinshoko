@@ -182,7 +182,11 @@ export function receiveReceipt(state: ImportReceipts, event: ReceiptEvent): Impo
   }
 }
 
-export type ImportCompletion = FinishedImport & Pick<ImportTaskSnapshot, "warnings">;
+export type ImportCompletion = FinishedImport &
+  Pick<ImportTaskSnapshot, "warnings"> & {
+    /** 报告来自轮询，是完整的；只有结束事件时隐去了成功的统计。 */
+    settled: boolean;
+  };
 
 export type ReceiptProjection = {
   /** 任务切换里列出的回执。 */
@@ -240,7 +244,7 @@ export function projectReceipts(state: ImportReceipts): ReceiptProjection {
   const completions: ImportCompletion[] = listed.flatMap((entry) => {
     const report = reportOf(state, entry);
     if (!report || importPhase(entry, report) !== "finished") return [];
-    return [{ ...owner(entry), report, warnings: entry.warnings }];
+    return [{ ...owner(entry), report, warnings: entry.warnings, settled: entry.report !== null }];
   });
   const event = state.report;
   if (event && !state.dismissed.has(event.taskId) && !listed.some((entry) => entry.taskId === event.taskId)) {
@@ -248,6 +252,7 @@ export function projectReceipts(state: ImportReceipts): ReceiptProjection {
       ...event,
       report: concealSuccesses(event.report),
       warnings: [],
+      settled: false,
     });
   }
   return {

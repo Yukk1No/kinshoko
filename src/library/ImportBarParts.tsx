@@ -67,12 +67,19 @@ function importResultTitle(report: ImportReport, counts: ReturnType<typeof impor
 /**
  * 导入结束的轻提示（#388）：去向与数字；有要处理的（未导入、删过的图、回收站里的）时带“查看”，打开结果回执卡，
  * 且不自动消失。key 概括内容，用来在数字被收起时原地更新。
+ *
+ * `folder` 是松手直接放进的文件夹：只新增了图、没有别的要说时，一句话写明张数与去向，并带“撤销”；
+ * 有重复、失败或封印项时仍列出明细，“撤销”照样在。
  */
 export function importNotice(
   report: ImportReport,
   owner: string | null,
   warnings: readonly string[] = [],
-): { key: string; toast: (view: () => void, show?: () => void) => Omit<ToastOptions, "onClose"> } {
+  folder?: string,
+): {
+  key: string;
+  toast: (view: () => void, show?: () => void, undo?: () => void) => Omit<ToastOptions, "onClose">;
+} {
   const t = i18n.getFixedT(null, "importing", "result");
   const counts = importCounts(report);
   const stats: [string, number, boolean?][] = report.privateSummary
@@ -95,45 +102,57 @@ export function importNotice(
     report.trashDuplicates ||
     report.sealedDuplicates ||
     warnings.length > 0;
+  const landed = counts.imported + counts.merged + counts.refreshed + counts.newVersions > 0;
+  // 只有新增：没有取消、要处理的、隐去的，也没有第二个数字。
+  const clean = folder !== undefined && !report.cancelled && !report.privateSummary && !review && shown.length === 1;
   const stays = counts.rejected.length > 0 || warnings.length > 0;
   const title = t(result);
   return {
-    key: JSON.stringify([title, owner, report.privateSummary, shown, counts.rejected.length, review, warnings]),
+    key: JSON.stringify([title, owner, report.privateSummary, shown, counts.rejected.length, review, warnings, folder]),
     // 没有要处理的、又进来了图：带“打开”，直接去导入的位置看结果。
-    toast: (view, show) => ({
-      title,
-      tone: result === "noneImported" ? "alert" : result === "done" ? "success" : "info",
-      timeout: stays ? 0 : undefined,
-      description: (
-        <>
-          {owner && <span className="k-toast-line">{i18n.t("importing:ownerLine", { owner })}</span>}
-          <span className="k-toast-stats">
-            {report.privateSummary && <span>{t("private")}</span>}
-            {shown.map(([label, n]) => (
-              <span key={label}>
-                {label} <b>{t("amount", { count: n })}</b>
-              </span>
-            ))}
-            {counts.rejected.length > 0 && (
-              <span className="is-danger">
-                {t("rejected")} <b>{t("amount", { count: counts.rejected.length })}</b>
-              </span>
-            )}
-          </span>
-          {warnings.map((warning, index) => (
-            <span key={index} className="k-toast-line is-warn">
-              <WarnIcon />
-              {warning}
-            </span>
-          ))}
-        </>
-      ),
-      action: review
-        ? { label: t("view"), onClick: view }
-        : show && !report.cancelled && counts.imported + counts.merged + counts.refreshed + counts.newVersions > 0
-          ? { label: t("show"), onClick: show }
-          : undefined,
-    }),
+    toast: (view, show, undo) =>
+      clean && counts.imported > 0
+        ? {
+            title: t("landed", { count: counts.imported, folder }),
+            tone: "success",
+            action: show && { label: t("view"), onClick: show },
+            undo,
+          }
+        : {
+            title,
+            tone: result === "noneImported" ? "alert" : result === "done" ? "success" : "info",
+            timeout: stays ? 0 : undefined,
+            description: (
+              <>
+                {owner && <span className="k-toast-line">{i18n.t("importing:ownerLine", { owner })}</span>}
+                <span className="k-toast-stats">
+                  {report.privateSummary && <span>{t("private")}</span>}
+                  {shown.map(([label, n]) => (
+                    <span key={label}>
+                      {label} <b>{t("amount", { count: n })}</b>
+                    </span>
+                  ))}
+                  {counts.rejected.length > 0 && (
+                    <span className="is-danger">
+                      {t("rejected")} <b>{t("amount", { count: counts.rejected.length })}</b>
+                    </span>
+                  )}
+                </span>
+                {warnings.map((warning, index) => (
+                  <span key={index} className="k-toast-line is-warn">
+                    <WarnIcon />
+                    {warning}
+                  </span>
+                ))}
+              </>
+            ),
+            action: review
+              ? { label: t("view"), onClick: view }
+              : show && !report.cancelled && landed
+                ? { label: t("show"), onClick: show }
+                : undefined,
+            undo: landed || report.privateSummary ? undo : undefined,
+          },
   };
 }
 

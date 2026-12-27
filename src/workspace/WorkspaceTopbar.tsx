@@ -161,6 +161,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
             control={importControl}
             scope={workspaceScope}
             enabled={!hidden}
+            filtered={search.conditions.length > 0}
             onOpenTrash={(owner) => {
               onOpenBrowse();
               setWorkspaceScope({ kind: "library", libraryId: owner, scope: { kind: "trash" } });

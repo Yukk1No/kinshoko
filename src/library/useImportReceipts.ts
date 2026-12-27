@@ -148,26 +148,30 @@ export function useImportReceipts() {
     [store],
   );
   const select = useCallback((taskId: string) => store.dispatch({ kind: "selected", taskId }), [store]);
-  /** 关闭卡片上的回执；后端拒绝时撤销关闭，回执由下一次轮询恢复。 */
-  const dismiss = useCallback(() => {
-    const task = projectReceipts(store.get()).task;
-    const closing = task?.report ? task : null;
-    store.dispatch({ kind: "dismissRequested", taskId: closing?.taskId ?? null });
-    if (!closing) return;
-    const context = store.get().context;
-    setDismissProblems((previous) => {
-      if (!previous.has(closing.taskId)) return previous;
-      const next = new Map(previous);
-      next.delete(closing.taskId);
-      return next;
-    });
-    void dismissImport(closing.destination.libraryId, closing.taskId).catch((error) => {
-      store.dispatch({ kind: "dismissFailed", taskId: closing.taskId });
-      if (context !== store.get().context) return;
-      const message = errorText(error);
-      setDismissProblems((previous) => new Map(previous).set(closing.taskId, message));
-    });
-  }, [store]);
+  /** 关闭回执，不指明时是卡片上的那一份；后端拒绝时撤销关闭，回执由下一次轮询恢复。 */
+  const dismiss = useCallback(
+    (taskId?: string) => {
+      const shown = projectReceipts(store.get());
+      const task = taskId === undefined ? shown.task : shown.tasks.find((entry) => entry.taskId === taskId);
+      const closing = task?.report ? task : null;
+      store.dispatch({ kind: "dismissRequested", taskId: closing?.taskId ?? null });
+      if (!closing) return;
+      const context = store.get().context;
+      setDismissProblems((previous) => {
+        if (!previous.has(closing.taskId)) return previous;
+        const next = new Map(previous);
+        next.delete(closing.taskId);
+        return next;
+      });
+      void dismissImport(closing.destination.libraryId, closing.taskId).catch((error) => {
+        store.dispatch({ kind: "dismissFailed", taskId: closing.taskId });
+        if (context !== store.get().context) return;
+        const message = errorText(error);
+        setDismissProblems((previous) => new Map(previous).set(closing.taskId, message));
+      });
+    },
+    [store],
+  );
 
   return { ...view, readProblem, problem, started, select, dismiss };
 }

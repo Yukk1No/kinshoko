@@ -1,0 +1,138 @@
+/* 从窗口外拖着文件、正看着普通文件夹时的图片墙（src/library/DropGuide.tsx）：其余图只压暗，第一格放一叠白纸，写明放到哪里。
+   第一格的位置由排版让出来（core/layout.ts 的 lead）。盖在浮件（6）之上，不接指针，松手仍落在图片墙上。 */
+.wall-drop {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  overflow: clip;
+  pointer-events: none;
+  background: var(--drop-dim);
+  animation: wall-drop-in var(--t) var(--ease);
+}
+@keyframes wall-drop-in {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 拖动时借出的侧栏（WorkspaceDesk）：图片墙保持原来的宽度，只整块平移，右边多出的部分由主区裁掉。
+   压暗与虚位跟着图片一起移。 */
+.main-clip[data-borrowed] .wall-area {
+  margin-right: calc(-1 * var(--sidebar-offset));
+}
+.main-clip[data-borrowed] .wall-drop {
+  left: calc(-1 * var(--sidebar-offset));
+  translate: var(--sidebar-offset);
+  transition: translate var(--t-slow) var(--ease);
+}
+@starting-style {
+  .main-clip[data-borrowed] .wall-drop {
+    translate: 0;
+  }
+}
+
+.wall-drop-slot {
+  position: absolute;
+  container-type: inline-size;
+  border-radius: var(--r-s);
+  background: var(--wall);
+  color: var(--ink);
+  box-shadow:
+    0 0 0 2px var(--wall),
+    0 0 0 4px var(--accent);
+}
+.wall-drop-slot::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: var(--drop-well);
+}
+
+.wall-drop-sheet {
+  position: absolute;
+  inset: 22px 24px;
+  border-radius: var(--r-s);
+  background: var(--drop-sheet-1);
+  box-shadow: var(--drop-sheet-lift);
+  rotate: -7deg;
+}
+.wall-drop-sheet:nth-of-type(2) {
+  background: var(--drop-sheet-2);
+  rotate: 5.5deg;
+}
+.wall-drop-sheet:nth-of-type(3) {
+  background: var(--drop-sheet-3);
+  rotate: -2.4deg;
+}
+
+.wall-drop-cover {
+  position: absolute;
+  inset: 20px 24px 24px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  overflow: hidden;
+  border-radius: var(--r-s);
+  background: linear-gradient(var(--drop-cover-top), var(--drop-cover-bottom));
+  box-shadow: var(--drop-cover-lift);
+  text-align: center;
+}
+.wall-drop-icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin-bottom: 14px;
+  border-radius: var(--r-l);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  box-shadow: var(--notice-icon-inset);
+}
+.wall-drop-cover > .k-name {
+  max-width: 100%;
+}
+.wall-drop-above {
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+.wall-drop-name {
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.wall-drop-count {
+  flex: none;
+  margin-top: 10px;
+  padding: 0 10px;
+  border-radius: var(--r-pill);
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 图片调得很小时，一格不到 200 px。 */
+@container (max-width: 199px) {
+  .wall-drop-sheet {
+    inset: 14px 16px;
+  }
+  .wall-drop-cover {
+    inset: 14px 16px 16px;
+    padding: 8px;
+  }
+  .wall-drop-icon {
+    width: 40px;
+    height: 40px;
+    margin-bottom: 8px;
+  }
+  .wall-drop-count {
+    margin-top: 6px;
+  }
+}

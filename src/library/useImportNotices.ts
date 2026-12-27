@@ -21,6 +21,9 @@ export function useImportNotices({
   warnings = [],
   onSelectTask,
   onShowDestination,
+  directTasks,
+  inView,
+  undo,
   recovery,
   dismissRecovery,
   reimport,
@@ -35,6 +38,11 @@ export function useImportNotices({
   onSelectTask?: (taskId: string) => void;
   /** 去导入的位置（图库与文件夹）看结果。 */
   onShowDestination?: (destination: SaveDestination) => void;
+  /** 松手就直接放进文件夹的任务：没有经过确认，结束的提示带“撤销”。 */
+  directTasks: ReadonlySet<string>;
+  /** 这个位置正显示在眼前，结束的提示不用再带“查看”。 */
+  inView: (destination: SaveDestination) => boolean;
+  undo: (libraryId: string, taskId: string) => void;
   recovery: LibraryRecovery | null;
   dismissRecovery: (recovery: LibraryRecovery) => void;
   /** 把上次中断时撤回的文件重新导入回它们所在的资料库。 */
@@ -47,8 +55,8 @@ export function useImportNotices({
   /** 结果回执是否打开；打开时随导入菜单所选的任务切换。 */
   const [receipt, setReceipt] = useState(false);
   const report = finished?.report ?? null;
-  const latest = useRef({ reimport, onSelectTask, showSealed, onShowDestination });
-  latest.current = { reimport, onSelectTask, showSealed, onShowDestination };
+  const latest = useRef({ reimport, onSelectTask, showSealed, onShowDestination, inView, undo });
+  latest.current = { reimport, onSelectTask, showSealed, onShowDestination, inView, undo };
 
   // 上次导入中断或原文件夹里有不认识的文件：每个图库提示一次，可直接把撤回的文件重新导入回那个图库。
   // biome-ignore lint/correctness/useExhaustiveDependencies(t): 换界面语言不收起重弹这条提示
@@ -103,17 +111,22 @@ export function useImportNotices({
               ? t("owner", { library: entry.libraryName, folder: entry.folderName ?? t("unassigned") })
               : null,
             entry.warnings.map(describeCommandError),
+            // 回执里是从顶层写起的路径，提示里只说这一个文件夹。
+            directTasks.has(entry.taskId) ? entry.folderName?.split(" / ").at(-1) : undefined,
           ),
+          // 结束事件的报告隐去了成功的张数：直接放进去的等轮询到完整的再说，免得先弹一句再改口。
+          waiting: directTasks.has(entry.taskId) && !entry.settled,
         }))
       : finished && standaloneNotice
-        ? [{ entry: finished, notice: standaloneNotice }]
+        ? [{ entry: finished, notice: standaloneNotice, waiting: false }]
         : [];
     const seen = noticedTasks();
-    for (const { entry, notice } of candidates) {
+    for (const { entry, notice, waiting } of candidates) {
       const { taskId } = entry;
       const existing = shownNotices.current.get(taskId);
-      if (existing === null) continue;
+      if (existing === null || (existing === undefined && waiting)) continue;
       const target = entry.destination ?? (entry.libraryId ? { libraryId: entry.libraryId, folderId: null } : null);
+      const direct = target !== null && directTasks.has(taskId);
       const options = (id: () => string) =>
         notice.toast(
           () => {
@@ -121,12 +134,13 @@ export function useImportNotices({
             latest.current.onSelectTask?.(taskId);
             setReceipt(true);
           },
-          target && onShowDestination
+          target && onShowDestination && !(direct && latest.current.inView(target))
             ? () => {
                 toast.close(id());
                 latest.current.onShowDestination?.(target);
               }
             : undefined,
+          direct ? () => latest.current.undo(target.libraryId, taskId) : undefined,
         );
       if (existing !== undefined) {
         if (existing.key !== notice.key) {
@@ -153,7 +167,7 @@ export function useImportNotices({
       });
       shownNotices.current.set(taskId, { id, key: notice.key });
     }
-  }, [toast, completions, finished?.taskId, standaloneNotice?.key]);
+  }, [toast, completions, directTasks, finished?.taskId, standaloneNotice?.key]);
   // 安全模式或工作区变化时，别的任务留着的提示无法跟着收起数字，直接收起；所选任务的提示由上面原地更新。
   const selectedTask = finished?.taskId ?? null;
   const conceal = useEffectEvent(() => {

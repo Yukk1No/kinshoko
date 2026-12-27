@@ -6,7 +6,8 @@ import { fakeBackend } from "../test/backend";
 import { ImportBar } from "./ImportBar";
 
 const { onDrop } = vi.hoisted(() => ({ onDrop: vi.fn() }));
-vi.mock("../ipc/fileDrop", () => ({
+vi.mock("../ipc/fileDrop", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../ipc/fileDrop")>()),
   onFileDrop: async (handler: (drop: FileDrop) => void) => {
     onDrop(handler);
     return () => {};

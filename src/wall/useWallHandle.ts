@@ -5,7 +5,7 @@ import { findWallItem, type MasonryWallHandle } from "./core";
 import { pagesOf, withoutPages } from "./imageSets";
 import { replaceCards, type WallStore } from "./wallResults";
 import { focusedWallItemId, removalSuccessors } from "./wallFocus";
-import type { BrowserCard, BrowsePager, WallHandle, WallRemoval } from "./wallShared";
+import { TARGET, type BrowserCard, type BrowsePager, type WallHandle, type WallRemoval } from "./wallShared";
 
 export function useWallHandle({
   ref,
@@ -80,6 +80,11 @@ export function useWallHandle({
       canActOnSelection,
       scroller() {
         return coreRef.current?.scroller() ?? null;
+      },
+      cellWidth() {
+        const layout = coreRef.current?.layout();
+        if (!layout) return null;
+        return layout.columns > 1 ? layout.columnWidth : Math.min(layout.columnWidth, TARGET);
       },
       scheduleReflow(timing) {
         coreRef.current?.scheduleReflow(timing);

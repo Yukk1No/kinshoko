@@ -31,7 +31,7 @@ export * from "./ipc/groups";
 export * from "./ipc/smartFolders";
 export * from "./ipc/workspace";
 export * from "./ipc/commandError";
-export { onFileDrop, type FileDrop } from "./ipc/fileDrop";
+export { fileDropRow, onFileDrop, type DropPrefill, type FileDrop } from "./ipc/fileDrop";
 
 export function appInfo(): Promise<AppInfo> {
   return commands.app.appInfo();

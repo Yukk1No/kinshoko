@@ -62,6 +62,7 @@
 @import "./shell/inspector-specimen.css" layer(feature);
 @import "./wall/wall.css" layer(feature);
 @import "./wall/exit/exit-fx.css" layer(feature);
+@import "./wall/drop-slot.css" layer(feature);
 @import "./desktop/desk-groups.css" layer(feature);
 @import "./settings/settings.css" layer(feature);
 @import "./backup/backup-file.css" layer(feature);

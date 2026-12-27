@@ -27,6 +27,28 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 从窗口外拖着文件、松手就进这个文件夹时，张数前面写会多出几张。 */
+.sidebar-incoming {
+  flex: none;
+  color: var(--accent-strong);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* 停在折起的文件夹上：底色从左填到右，填满就展开（时长由 FolderRow 按 SPRING_OPEN_MS 写入）。 */
+.sidebar-item[data-opening] {
+  background-image: linear-gradient(var(--accent-soft), var(--accent-soft));
+  background-repeat: no-repeat;
+  animation: sidebar-opening var(--spring-open) linear;
+}
+@keyframes sidebar-opening {
+  from {
+    background-size: 0 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+
 .sidebar-tree {
   list-style: none;
   margin: 0;
