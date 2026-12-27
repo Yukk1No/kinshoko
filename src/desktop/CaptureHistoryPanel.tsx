@@ -155,7 +155,11 @@ export function CaptureHistoryPanel({
       swallowKeyClick.current = false;
       activate(id, e);
     },
-    onToggle: (id) => setSelection((s) => clickSelection(s.model, ids, selected, id, { ctrlKey: true })),
+    onToggle: (id) => {
+      setSelection((s) => clickSelection(s.model, ids, selected, id, { ctrlKey: true }));
+      // 勾不占 Tab 位：点完把焦点交还卡片（同图片墙），Space、Enter 仍是看大图与打开，不是再点一次勾。
+      if (root) tileOpen(id)(root)?.focus({ preventScroll: true });
+    },
     onCopy: actions.copy,
     onCollect: (shown) =>
       shown.collectionState === "collected" && shown.collected.length > 0
