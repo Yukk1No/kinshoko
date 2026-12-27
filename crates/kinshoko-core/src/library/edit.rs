@@ -178,7 +178,8 @@ fn record_folder_decision(
     member: bool,
 ) -> Result<(), Error> {
     let mut stmt = conn.prepare_cached(
-        "INSERT INTO folder_decision (folder_id, image_id, member) VALUES (?1, ?2, ?3)
+        "INSERT INTO folder_decision (folder_id, image_id, member)
+         SELECT ?1, id, ?3 FROM image WHERE id = ?2 AND (?3 = 0 OR deleted_at IS NULL)
          ON CONFLICT (folder_id, image_id) DO UPDATE SET member = excluded.member",
     )?;
     for id in ids {
@@ -199,7 +200,7 @@ fn apply(
             folders::ensure_folder(conn, folder_id)?;
             let mut stmt = conn.prepare_cached(
                 "INSERT OR IGNORE INTO folder_member (folder_id, image_id, added_at)
-                 VALUES (?1, ?2, ?3)",
+                 SELECT ?1, id, ?3 FROM image WHERE id = ?2 AND deleted_at IS NULL",
             )?;
             let now = now_ms();
             for id in ids {
@@ -342,4 +343,41 @@ pub(super) fn detail(conn: &Connection, lens: &str, id: &str) -> Result<ImageDet
         versions: ImageVersions { previous, newer },
         tagging_failure: tagging_state::failure_of(conn, id)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn add_to_folder_rechecks_trash_before_writing_membership_and_decision() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE folder (id TEXT PRIMARY KEY);
+             CREATE TABLE image (id TEXT PRIMARY KEY, deleted_at INTEGER, eagle_initial_trash INTEGER);
+             CREATE TABLE folder_member (folder_id TEXT, image_id TEXT, added_at INTEGER);
+             INSERT INTO folder VALUES ('f');
+             INSERT INTO image (id) VALUES ('a'), ('b');",
+        )
+        .unwrap();
+        db.execute_batch(include_str!("migrations/0077_folder_decision.sql"))
+            .unwrap();
+        let ids = ["a".to_owned(), "b".to_owned()];
+        let edit = |ids: &[String], edit| {
+            apply(&db, ids, &edit, SafeModeScope::default()).unwrap();
+        };
+        edit(&ids[..1], ImageEdit::Delete);
+        edit(
+            &ids,
+            ImageEdit::AddToFolder {
+                folder_id: "f".into(),
+            },
+        );
+        edit(&ids[..1], ImageEdit::Restore);
+        for table in ["folder_member", "folder_decision"] {
+            let sql = format!("SELECT group_concat(image_id) FROM {table}");
+            let written: String = db.query_row(&sql, [], |r| r.get(0)).unwrap();
+            assert_eq!(written, "b");
+        }
+    }
 }

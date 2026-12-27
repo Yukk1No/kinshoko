@@ -146,7 +146,9 @@ impl BrowseResult {
             };
             if let Some((p, i)) = choice {
                 let provider = &self.snapshot.providers[p];
-                if provider.registration.unavailable.is_none() {
+                if provider.registration.unavailable.is_none()
+                    && (destination.is_none() || !provider.images[i].deleted)
+                {
                     targets.push(WorkspaceSourceTarget {
                         library_id: provider.registration.library.id.clone(),
                         image_id: provider.images[i].id.clone(),

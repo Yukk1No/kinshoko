@@ -373,6 +373,37 @@ fn handles_are_session_local_and_recent_reads_survive_eviction() {
 }
 
 #[test]
+fn folder_drop_skips_trashed_copies_before_and_after_materialization() {
+    let f = Fixture::new();
+    let a = f.library("a");
+    let b = f.library("b");
+    f.import(&a, 1);
+    f.import(&a, 2);
+    let trashed = f.import(&b, 1);
+    let live = f.import(&b, 2);
+    b.edit(&[trashed], &[ImageEdit::Delete]).unwrap();
+
+    let grant = f.session.grant();
+    let handle = f.freeze();
+    let check = || {
+        let chunk = f
+            .session
+            .resolve_action_in(grant, handle, None, 10, Some(&b.info().id), |c| c)
+            .unwrap();
+        assert_eq!((chunk.targets.len(), chunk.skipped), (1, 1));
+        assert_eq!(chunk.targets[0].image_id, live);
+    };
+    check();
+    f.session
+        .with_frozen_selection(grant, handle, |v| {
+            v.apply_delta(&[], &[]);
+            Ok(())
+        })
+        .unwrap();
+    check();
+}
+
+#[test]
 fn offline_display_source_counts_as_skipped_and_never_retargets_a_copy() {
     let f = Fixture::new();
     let a = f.library("a");
