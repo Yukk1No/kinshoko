@@ -1,8 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, renderHook, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { useFeedback } from "./useFeedback";
 import { inspectWork } from "../test/pixiv";
+import { ToastProvider, useToast } from "../ui/Toast";
 import { card, confirmSave, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
+import { findViewer, viewerDock } from "./PixivViewer.fixtures";
 
 // 勾形与心形（#736）：勾形只说收进了图库，心形只说 pixiv 收藏或收藏动作。四种组合下卡片与详情面板的状态、
 // 按钮名称和点下去写的东西都分开。
@@ -241,6 +243,87 @@ it("联动时收藏失败仍保留已收的图库记录，重试只写 pixiv", a
 });
 
 describe("取消收藏", () => {
+  it.each(["墙上右键", "详情面板", "查看器", "查看器右键"])("%s：原可见性未知时撤销为非公开并说明", async (entry) => {
+    quadrants();
+    const target = await screen.findByRole("option", { name: "作品4，画师" });
+    const name = "取消 pixiv 收藏";
+    if (entry === "详情面板") {
+      fireEvent.click(within(await inspectWork("作品4，画师")).getByRole("button", { name }));
+    } else if (entry === "墙上右键") {
+      fireEvent.contextMenu(target);
+      fireEvent.click(await screen.findByRole("menuitem", { name }));
+    } else {
+      fireEvent.keyDown(target, { key: "Enter" });
+      const viewer = await findViewer();
+      if (entry === "查看器右键") {
+        fireEvent.contextMenu(viewer.querySelector(".viewer-stage")!);
+        fireEvent.click(await screen.findByRole("menuitem", { name }));
+      } else fireEvent.click(within(viewerDock()).getByRole("button", { name }));
+    }
+    fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(2));
+    expect(db.fake.calls("subscription_set_bookmark").map((call) => call.args)).toEqual([
+      { illustId: "4", on: false, private: false },
+      { illustId: "4", on: true, private: true },
+    ]);
+    await screen.findByText("已在 pixiv 非公开收藏");
+    expect(db.fake.calls("subscription_collect")).toHaveLength(0);
+  });
+
+  it.each([false, true])("按取消前的可见性撤销（非公开 %s），晚到的分栏与重复点击都不改结果", async (isPrivate) => {
+    setup(null);
+    const item = work("4", { bookmarked: true });
+    const { result } = renderHook(() => ({ feedback: useFeedback(), toast: useToast() }), { wrapper: ToastProvider });
+    const shown = vi.spyOn(result.current.toast, "show");
+    await act(async () => {
+      result.current.feedback.learnVisibility([item], isPrivate);
+      const removing = result.current.feedback.unbookmark(item);
+      result.current.feedback.learnVisibility([item], !isPrivate);
+      await removing;
+    });
+    const undo = shown.mock.calls[0][0].action!.onClick;
+    await act(async () => undo());
+    await act(async () => undo());
+    expect(db.fake.calls("subscription_set_bookmark").map((call) => call.args)).toEqual([
+      { illustId: "4", on: false, private: false },
+      { illustId: "4", on: true, private: isPrivate },
+    ]);
+    expect(screen.queryByText("已在 pixiv 非公开收藏")).toBeNull();
+  });
+
+  it("从卡片取消后又在详情里手动收藏，旧撤销不能覆盖新选择", async () => {
+    quadrants();
+    const panel = within(await inspectWork("作品4，画师"));
+    fireEvent.click(heartState("作品4，画师")!);
+    const undo = await screen.findByRole("button", { name: "撤销" });
+    fireEvent.click(panel.getByRole("button", { name: "在 pixiv 收藏" }));
+    await confirmSave("在 pixiv 公开收藏");
+    await waitFor(() =>
+      expect(panel.getByRole("button", { name: "取消 pixiv 收藏" })).toHaveProperty("disabled", false),
+    );
+    fireEvent.click(undo);
+    expect(db.fake.calls("subscription_set_bookmark").map((call) => call.args.on)).toEqual([false, true]);
+  });
+
+  it("刷新发现重新收藏后，旧撤销失效；再次取消时不沿用上次的公开设置", async () => {
+    setup(null);
+    const item = work("4", { bookmarked: true });
+    const { result } = renderHook(() => useFeedback(), { wrapper: ToastProvider });
+    await act(async () => {
+      result.current.learnVisibility([item], false);
+      await result.current.unbookmark(item);
+    });
+    act(() => result.current.beginBookmarkRead()([item]));
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1);
+    await act(async () => {
+      await result.current.unbookmark(item);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(3));
+    expect(db.fake.calls("subscription_set_bookmark")[2].args).toEqual({ illustId: "4", on: true, private: true });
+  });
+
   it("取消 pixiv 收藏不动图库里的图；写失败时改回来并说明", async () => {
     setup({ libraryId: "L", folderId: null });
     db.fake.on("subscription_browse", (args) =>
