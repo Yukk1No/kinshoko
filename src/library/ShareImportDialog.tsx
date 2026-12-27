@@ -71,11 +71,7 @@ function ShareImportForm({ path, onClose, onDone }: ShareImportProps) {
       footer={
         <>
           <span className="k-grow" />
-          {transfer.busy ? (
-            <button type="button" className="k-btn is-quiet" onClick={transfer.cancel}>
-              <span className="k-label">{t("cancelImport")}</span>
-            </button>
-          ) : (
+          {transfer.cancelButton ?? (
             <button type="button" className="k-btn is-quiet" onClick={onClose}>
               <span className="k-label">{t("cancel")}</span>
             </button>

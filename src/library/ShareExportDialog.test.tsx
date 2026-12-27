@@ -2,6 +2,7 @@
 // 这行说明挂在智能文件夹的开关上：开关关着时不显示。
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { errorText } from "../ipc/commandError";
 import * as sharePackage from "../ipc/sharePackage";
 import { fakeBackend } from "../test/backend";
 import { ShareExportDialog } from "./ShareExportDialog";
@@ -150,4 +151,36 @@ it("换图库后旧预览不能放行导出，预览失败也不能提交", asyn
   await act(async () => pending.reject({ code: "fileWriteFailed", detail: "E:" }));
   expect(screen.getByRole("alert")).toBeTruthy();
   expect(choose().disabled).toBe(true);
+});
+
+it("取消导出失败时显示原因并允许重试，写入结束前不能重新导出", async () => {
+  const listen = vi.spyOn(sharePackage, "onSharePackageProgress").mockResolvedValue(() => {});
+  onTestFinished(() => listen.mockRestore());
+  const writing = Promise.withResolvers<null>();
+  const cancel = Promise.withResolvers<null>();
+  fake.on("pick_share_export_path", "E:/参考.ksk");
+  fake.on("export_share_package", () => writing.promise);
+  fake.on("cancel_share_package", () => cancel.promise);
+  await open();
+  const choose = screen.getByRole<HTMLButtonElement>("button", { name: "选择位置…" });
+  fireEvent.click(choose);
+  fireEvent.click(await screen.findByRole("button", { name: "取消导出" }));
+  const pending = () => screen.getByRole<HTMLButtonElement>("button", { name: "正在取消…" });
+  expect(pending().disabled).toBe(true);
+  fireEvent.click(pending());
+  expect(fake.calls("cancel_share_package")).toHaveLength(1);
+  const failure = { code: "fileWriteFailed", detail: "E:" };
+  await act(async () => cancel.reject(failure));
+  expect(screen.getByRole("alert").textContent).toBe(`无法取消：${errorText(failure)}`);
+  expect(choose.disabled).toBe(true);
+  expect(screen.getByRole("progressbar")).toBeTruthy();
+  fake.on("cancel_share_package", null);
+  fireEvent.click(screen.getByRole("button", { name: "取消导出" }));
+  await act(async () => {});
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(pending().disabled).toBe(true);
+  expect(fake.calls("cancel_share_package")).toHaveLength(2);
+  await act(async () => writing.reject({ code: "fileExportCancelled" }));
+  expect(choose.disabled).toBe(false);
+  expect(screen.queryByRole("alert")).toBeNull();
 });

@@ -14,9 +14,14 @@ export function useShareTransfer(
   onError: (message: string) => void,
   onSavedWithWarning?: (message: string) => void,
 ) {
-  const { t } = useTranslation(["library", "importing"]);
+  const { t } = useTranslation(["library", "importing", "common"]);
   const text = action === "export" ? "library:shareExport" : "importing:share";
-  const [operation, setOperation] = useState<string | null>(null);
+  const [transfer, setTransfer] = useState<{
+    id: string;
+    cancelling: boolean;
+    cancelError: string | null;
+  } | null>(null);
+  const operation = transfer?.id;
   const [progress, setProgress] = useState<ShareProgress | null>(null);
   const listening = useRef<((event: SharePackageProgressEvent) => void) | null>(null);
 
@@ -39,7 +44,7 @@ export function useShareTransfer(
 
   const run = async (write: (operationId: string) => Promise<void>) => {
     const id = crypto.randomUUID();
-    setOperation(id);
+    setTransfer({ id, cancelling: false, cancelError: null });
     setProgress(null);
     try {
       await write(id);
@@ -47,17 +52,32 @@ export function useShareTransfer(
       if (onSavedWithWarning && isErrorCode(e, "savedDefinitionsNotSaved")) onSavedWithWarning(errorText(e));
       else if (!isErrorCode(e, "fileExportCancelled")) onError(errorText(e));
     } finally {
-      setOperation(null);
+      setTransfer(null);
     }
   };
   const cancel = () => {
-    if (!operation) return;
-    // 忽略失败：取消只是尽力通知，操作本身可能已经结束了
-    void cancelSharePackage(operation).catch(() => {});
+    if (!transfer || transfer.cancelling) return;
+    setTransfer({ ...transfer, cancelling: true, cancelError: null });
+    // 取消请求送达后仍等写入结束。迟到的失败只属于原来的任务。
+    void cancelSharePackage(transfer.id).catch((reason) => {
+      const cancelError = errorText(reason);
+      setTransfer((current) =>
+        current?.id === transfer.id ? { ...current, cancelling: false, cancelError } : current,
+      );
+    });
   };
+  const cancelButton = transfer && (
+    <button type="button" className="k-btn is-quiet" disabled={transfer.cancelling} onClick={cancel}>
+      <span className="k-label">
+        {transfer.cancelling
+          ? t("common:shareTransfer.cancelling")
+          : t(action === "export" ? "library:shareExport.cancelExport" : "importing:share.cancelImport")}
+      </span>
+    </button>
+  );
 
   const percent = progress && progress.totalBytes > 0 ? percentOf(progress.doneBytes, progress.totalBytes) : 0;
-  const view = operation && (
+  const view = transfer && (
     <div className="k-field" role="group" aria-label={t(`${text}.progress`)}>
       <progress
         className="k-task-progress"
@@ -75,7 +95,12 @@ export function useShareTransfer(
             })
           : t(`${text}.starting`)}
       </p>
+      {transfer.cancelError && (
+        <p className="k-error-text" role="alert">
+          {t("common:shareTransfer.cancelFailed", { error: transfer.cancelError })}
+        </p>
+      )}
     </div>
   );
-  return { busy: operation !== null, run, cancel, view };
+  return { busy: transfer !== null, run, cancelButton, view };
 }

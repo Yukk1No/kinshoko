@@ -1,5 +1,9 @@
 /** 主窗口几处共用的文案：参考图的操作与结果、内容分级、按图库报告的失败。 */
 export default {
+  shareTransfer: {
+    cancelling: "正在取消…",
+    cancelFailed: "无法取消：{{error}}",
+  },
   image: {
     pinWhole: "钉住整图",
     pinPart: "钉住局部",

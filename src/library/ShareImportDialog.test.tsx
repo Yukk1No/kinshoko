@@ -113,6 +113,12 @@ it("写入时只认这一次导入的进度，可以取消；取消不当失败�
   expect(bar.value).toBe(50);
 
   fireEvent.click(screen.getByRole("button", { name: "取消导入" }));
+  await act(async () => {});
+  const cancelling = screen.getByRole<HTMLButtonElement>("button", { name: "正在取消…" });
+  expect(cancelling.disabled).toBe(true);
+  fireEvent.click(cancelling);
+  expect(start().disabled).toBe(true);
+  expect(bar.isConnected).toBe(true);
   expect(fake.calls("cancel_share_package").map((call) => call.args)).toEqual([{ operationId: args.operationId }]);
   await act(async () => writing.reject({ code: "fileExportCancelled" }));
   expect(screen.queryByRole("progressbar")).toBeNull();
@@ -213,4 +219,18 @@ it.each([
   await open();
   expect(screen.getByText(warning)).toBeTruthy();
   expect(document.body.textContent).not.toMatch(/smartFolders|futureInternal/);
+});
+
+it("上次取消请求的失败晚于下一次导入，不干扰新任务", async () => {
+  const cancel = Promise.withResolvers<null>();
+  fake.on("cancel_share_package", () => cancel.promise);
+  await open();
+  const first = await importing();
+  fireEvent.click(screen.getByRole("button", { name: "取消导入" }));
+  await act(async () => first.writing.reject({ code: "fileExportCancelled" }));
+  const second = await importing();
+  await act(async () => cancel.reject({ code: "fileWriteFailed", detail: "E:" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "取消导入" }).disabled).toBe(false);
+  await act(async () => second.writing.reject({ code: "fileExportCancelled" }));
 });

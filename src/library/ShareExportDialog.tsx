@@ -36,7 +36,7 @@ export function ShareExportDialog({
   const [includeSourceLinks, setIncludeSourceLinks] = useState(true);
   const [transferError, setError] = useState<string | null>(null);
   const error = transferError ?? (previewError ? readError : null);
-  const { busy, run, cancel, view } = useShareTransfer("export", setError);
+  const { busy, run, cancelButton, view } = useShareTransfer("export", setError);
 
   const start = async () => {
     setError(null);
@@ -72,11 +72,7 @@ export function ShareExportDialog({
       footer={
         <>
           <span className="k-grow" />
-          {busy ? (
-            <button type="button" className="k-btn is-quiet" onClick={cancel}>
-              <span className="k-label">{t("cancelExport")}</span>
-            </button>
-          ) : (
+          {cancelButton ?? (
             <button type="button" className="k-btn is-quiet" onClick={onClose}>
               <span className="k-label">{t("cancel")}</span>
             </button>
