@@ -41,7 +41,7 @@ for (let i = 0; i < CARDS; i++) {
   canvas.insertAdjacentHTML("beforeend",
     `<div class="card" data-id="c${i}" role="option" style="left:${x}px;top:${y}px;width:242px;height:302px">` +
     `<img src="${PNG}" alt="参考图" data-loaded="instant"><div class="card-placeholder" style="background-image:url('${PNG}')"></div></div>` +
-    `<button type="button" class="card-sources is-single" style="left:${x + 234}px;top:${y + 294}px"><svg width="12" height="12"><path d="M0 0h12v12z"/></svg></button>`);
+    `<div class="k-marks" style="left:${x}px;top:${y}px;width:242px;height:302px"><div class="k-media-corner is-bottomStart"><button type="button" class="k-mark card-sources"><svg width="12" height="12"><path d="M0 0h12v12z"/></svg></button></div></div>`);
 }
 canvas.style.height = `${8 + Math.ceil(CARDS / cols) * 310}px`;
 // 盖在图片墙上的浮层（选择条、轻提示）：covered 要有内容才能核对结果相同。

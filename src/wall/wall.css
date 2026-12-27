@@ -131,10 +131,9 @@
   transition: opacity 420ms var(--ease);
 }
 
-/* 封印中交给影子的卡片：不显示、不可操作，只占位（#154）。 */
+/* 封印中交给影子的卡片：不显示、不可操作，只占位（#154）。遮着与正在封印的卡片不渲染角上的标记（WallCard.tsx）。 */
 
-.card[data-leaving="true"],
-.card[data-leaving="true"] + .card-sources {
+.card[data-leaving="true"] {
   visibility: hidden;
 }
 
@@ -214,14 +213,9 @@
   flex: none;
 }
 
-/* 正在飞的那张的卡片由 viewer.css 藏起（飞行元素代替它）；旁边的来源角标跟着藏。 */
+/* 从封印书飞回、落定之前藏着；角上的标记跟着藏（card-marks.css）。 */
 
-.card[data-flying] + .card-sources {
-  opacity: 0;
-}
-
-.card.is-arriving,
-.card.is-arriving + .card-sources {
+.card.is-arriving {
   visibility: hidden;
 }
 
@@ -241,7 +235,7 @@
     0 0 0 4px var(--accent);
 }
 
-/* 图片墙上叠成一摞的图集与原位托盘（#418）。排在上面的卡片规则与 wall-floats.css 的来源按钮之后。 */
+/* 图片墙上叠成一摞的图集与原位托盘（#418）。排在上面的卡片规则之后。 */
 
 /* ---- 一摞与原位托盘（#418 第 5 版原型，纸张摆法见 stackPaper.ts）----
    一摞仍是一个格子：封面摆正、四周留出纸边，下面几层是后面几页的缩略图。质感只来自纸本身：
@@ -360,21 +354,9 @@
   transition-delay: var(--t-fast);
 }
 
-/* 来源按钮在封面右下角：拿起的一摞（z-index 2）不能盖住它。 */
-
-.card.is-stack:hover + .card-count + .card-sources {
-  z-index: 3;
-}
-
-.card.is-stack:hover + .card-count,
-.pw-card.is-stack:hover + .card-count {
+.card.is-stack:hover > .trash-origin-slot {
   transform: translateY(-3px);
   transition: transform var(--t-slow) var(--spring) var(--t-fast);
-}
-
-.wall-canvas > .card-count,
-.pw-canvas > .card-count {
-  transition: transform var(--t) var(--ease);
 }
 
 .card.is-stack[aria-selected="true"] > .stack-cover {
@@ -400,9 +382,8 @@
 }
 
 .wall[data-scrolling] .card.is-stack:hover > .stack-cover,
-.wall[data-scrolling] .card.is-stack:hover > .stack-contact,
-.wall[data-scrolling] .card.is-stack:hover + .card-count,
-.pw-wall[data-scrolling] .pw-card.is-stack:hover + .card-count {
+.wall[data-scrolling] .card.is-stack:hover > .trash-origin-slot,
+.wall[data-scrolling] .card.is-stack:hover > .stack-contact {
   transform: none;
 }
 
@@ -428,72 +409,10 @@
     transform: var(--rest);
   }
   .card.is-stack:hover > .stack-cover,
-  .card.is-stack:hover + .card-count,
-  .pw-card.is-stack:hover + .card-count,
+  .card.is-stack:hover > .trash-origin-slot,
   .card.is-stack:hover > .stack-contact {
     transform: none;
   }
-}
-
-/* 张数：封面左上角，样子同右下角的来源按钮。托盘里页角的勾在右上角，悬停或选中时出现。
-   订阅墙（.pw-canvas）上的一摞与托盘用同一套张数与页角的勾（#734）。 */
-
-:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-count,
-:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-check {
-  position: absolute;
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 22px;
-  border: 0;
-  box-sizing: border-box;
-  white-space: nowrap;
-  line-height: 1;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  box-shadow: var(--shadow-raise);
-}
-
-:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-count {
-  width: max-content;
-  padding: 0 7px 0 6px;
-}
-
-:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-count > svg,
-:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-check > svg {
-  flex: none;
-}
-
-:is(.wall-canvas, .pw-canvas) > .card-count:hover,
-:is(.wall-canvas, .pw-canvas) > .card-check:hover {
-  background: var(--surface);
-}
-
-:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-check {
-  width: 22px;
-  padding: 0;
-  color: var(--ink-3);
-  opacity: 0;
-  transition: opacity var(--t-fast) var(--ease);
-}
-
-.card.is-tray-page:hover + .card-check,
-.pw-card.is-tray-page:hover + .card-check,
-:is(.wall-canvas, .pw-canvas) > .card-check:hover,
-:is(.wall-canvas, .pw-canvas) > .card-check:focus-visible,
-:is(.wall-canvas, .pw-canvas) > .card-check[aria-checked="true"] {
-  opacity: 1;
-}
-
-:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-check[aria-checked="true"] {
-  color: var(--on-accent);
-  background: var(--accent);
 }
 
 /* 托盘：墙上压下去的一块浅槽（第 5 版原型），缩在墙的边距里、圆角，仍是中性灰（只压暗，不染色），
@@ -557,17 +476,25 @@
   margin-left: auto;
   flex: none;
 }
-.trash-origin {
+/* 左下角的图库名贴着封面，在缩略图之上、封印遮罩（z-index 2）之下。层自己不接指针，名字接：截断时提示全名。 */
+.trash-origin-slot {
   position: absolute;
+  inset: var(--stack-inset, 0);
   z-index: 1;
-  bottom: 6px;
-  left: 6px;
-  max-width: calc(100% - 12px);
-  padding: 2px 6px;
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  color: var(--ink);
-  box-shadow: var(--shadow-raise);
-  border-radius: var(--r-xs);
+  container: k-cover / size;
+  pointer-events: none;
+  transition: transform var(--t) var(--ease);
+}
+.trash-origin {
+  max-width: calc(100cqw - 16px);
+  font-weight: 500;
+  pointer-events: auto;
+}
+/* 扁图上和右上的勾同一行，让出勾的宽度。 */
+@container k-cover (max-height: 63px) {
+  .trash-origin {
+    max-width: calc(100cqw - 46px);
+  }
 }
 .card[data-veiled="true"] .trash-origin {
   visibility: hidden;

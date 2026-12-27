@@ -19,15 +19,6 @@ it("搜索画师卡悬停和按下都保留实心纸面", () => {
   expect(cssRule(sheet, ".pw-mini-avatar")["font-weight"]).toBe("600");
 });
 
-it("叠纸的两个角标跟着封面上移，保留按钮自身定位", () => {
-  const first = ".pw-card.is-stack:hover + .card-count + .pw-corner";
-  const lift = cssRule(card, `${first},\n${first} + .pw-corner`);
-  expect(lift.translate).toBe("0 -3px");
-  expect(lift.transform).toBeUndefined();
-  expect(cssRule(card, ".pw-canvas > .pw-corner").transition).toContain("translate");
-  expect(cssRule(card, ".pw-canvas:not([data-multi]) > .pw-corner").opacity).toBe("1");
-});
-
 describe("账号面板里的下拉", () => {
   const compact = flatCss(css);
 

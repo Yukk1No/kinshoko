@@ -343,23 +343,24 @@ export function useWallInteractions<T extends WallItem>({
   };
   openByIdRef.current = activateById;
 
+  /** Selecting an item outside the open tray closes the tray first and keeps that item in place on screen. */
+  const selectOutsideTray = (id: string, e: Pick<MouseEvent, "shiftKey" | "ctrlKey" | "metaKey">) => {
+    const { selection: sel, tray: curTray, trayIds: curTrayIds } = liveRef.current;
+    if (!sel || !curTray || !curTrayIds.size || curTrayIds.has(id)) return false;
+    prepareTrayClose(id);
+    curTray.onClose();
+    interactionRef.current.lastPress = null;
+    selectById(id, e, sel.preserveTraySelection ? undefined : (next) => sel.onSelectionChange(withoutTray(next, true)));
+    return true;
+  };
+
   const handlersRef = useRef<ItemInteractionHandlers>(null!);
   handlersRef.current = {
     click(id, e) {
-      const { selection: sel, tray: curTray, trayIds: curTrayIds } = liveRef.current;
+      const { selection: sel } = liveRef.current;
       if (!sel) return;
       const state = interactionRef.current;
-      if (curTray && curTrayIds.size && !curTrayIds.has(id)) {
-        prepareTrayClose(id);
-        curTray.onClose();
-        state.lastPress = null;
-        selectById(
-          id,
-          e,
-          sel.preserveTraySelection ? undefined : (next) => sel.onSelectionChange(withoutTray(next, true)),
-        );
-        return;
-      }
+      if (selectOutsideTray(id, e)) return;
       const opens = !(e.ctrlKey || e.metaKey || e.shiftKey) && sel.selected.size === 1 && sel.selected.has(id);
       const at = state.lastPress ?? { at: performance.now(), x: e.clientX, y: e.clientY };
       state.lastPress = null;
@@ -423,7 +424,10 @@ export function useWallInteractions<T extends WallItem>({
       sel.onDragItems(draggedItems, e);
     },
     toggle(id) {
-      selectById(id, { ctrlKey: true, shiftKey: false, metaKey: false });
+      const keys = { ctrlKey: true, shiftKey: false, metaKey: false };
+      if (!selectOutsideTray(id, keys)) selectById(id, keys);
+      // The check takes no Tab stop: hand focus to its item so arrows, Space and Delete work from there.
+      findWallItem(scrollerRef.current, id)?.focus({ preventScroll: true });
     },
   };
 

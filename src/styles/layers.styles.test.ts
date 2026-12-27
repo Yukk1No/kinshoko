@@ -16,6 +16,7 @@ const EXPECTED: Record<string, string> = {
   "./ui/ui.css": "ui",
   "./ui/page-frame.css": "ui",
   "./ui/media-card.css": "ui",
+  "./ui/card-marks.css": "ui",
   "./ui/empty-state.css": "ui",
   "./ui/recovery.css": "ui",
   "./ui/token.css": "ui",

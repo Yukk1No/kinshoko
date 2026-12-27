@@ -36,3 +36,20 @@ export function visibleWallItem(
   const inView = rect.right > view.left && rect.left < view.right && rect.bottom > view.top && rect.top < view.bottom;
   return rect.width > 0 && rect.height > 0 && inView ? { el, rect } : null;
 }
+
+/**
+ * Corner marks that travel with an item: every `[data-wall-badge]` in the siblings after it, up to the next item.
+ * They sit outside the item (an option holds no focusable children), so whatever moves the item moves them too.
+ */
+export function wallBadges(item: HTMLElement): HTMLElement[] {
+  const badges: HTMLElement[] = [];
+  for (
+    let sibling = item.nextElementSibling;
+    sibling instanceof HTMLElement && sibling.dataset.wallItem === undefined;
+    sibling = sibling.nextElementSibling
+  ) {
+    if (sibling.dataset.wallBadge !== undefined) badges.push(sibling);
+    badges.push(...sibling.querySelectorAll<HTMLElement>("[data-wall-badge]"));
+  }
+  return badges;
+}

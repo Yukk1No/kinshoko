@@ -343,31 +343,22 @@ describe("exitFx PR #1222 评审回归验证", () => {
   });
 
   it("离场层 .wall-exit-track 内克隆的来源、张数、勾选角标完整保留原有胶囊样式与选中配色", () => {
-    const matchesExitSources = (s: string) => s === ".wall-exit-track > .card-sources";
-    const matchesExitSourcesSvg = (s: string) => s === ".wall-exit-track > .card-sources > svg";
-    const matchesExitCount = (s: string) =>
-      s === ".wall-exit-track > .card-count" || (s.includes(".wall-exit-track") && s.endsWith("> .card-count"));
-    const matchesExitCheck = (s: string) =>
-      s === ".wall-exit-track > .card-check" || (s.includes(".wall-exit-track") && s.endsWith("> .card-check"));
-    const matchesExitCheckActive = (s: string) =>
-      s === '.wall-exit-track > .card-check[aria-checked="true"]' ||
-      (s.includes(".wall-exit-track") && s.endsWith('> .card-check[aria-checked="true"]'));
+    // 离场层在 .k-marks 外面：标记的样式不能挂在标记层或卡片的选择器下面，单写 .k-mark 才跟得过来。
+    const mark = (s: string) => s === ".k-mark";
+    const markIcon = (s: string) => s === ".k-mark > svg";
+    const checked = (s: string) => s === 'button.k-mark.is-check[aria-checked="true"]';
     const matchesExitBadge = (s: string) => s === ".wall-exit-track > .wall-exit-badge" || s === ".wall-exit-badge";
 
-    expect(cssDeclares(matchesExitSources, "display", "inline-flex")).toBe(true);
-    expect(cssDeclares(matchesExitSources, "white-space", "nowrap")).toBe(true);
-    expect(cssDeclares(matchesExitSources, "width", "max-content")).toBe(true);
-    expect(cssDeclares(matchesExitSources, "border-radius", "var(--r-pill)")).toBe(true);
-    expect(cssDeclares(matchesExitSources, "font-size", "12px")).toBe(true);
-    expect(cssDeclares(matchesExitSourcesSvg, "flex", "none")).toBe(true);
-
-    expect(cssDeclares(matchesExitCount, "display", "inline-flex")).toBe(true);
-    expect(cssDeclares(matchesExitCount, "border-radius", "var(--r-pill)")).toBe(true);
-    expect(cssDeclares(matchesExitCount, "font-size", "12px")).toBe(true);
-
-    expect(cssDeclares(matchesExitCheck, "width", "22px")).toBe(true);
-    expect(cssDeclares(matchesExitCheckActive, "color", "var(--on-accent)")).toBe(true);
-    expect(cssDeclares(matchesExitCheckActive, "background", "var(--accent)")).toBe(true);
+    expect(cssDeclares(mark, "display", "inline-flex")).toBe(true);
+    expect(cssDeclares(mark, "white-space", "nowrap")).toBe(true);
+    expect(cssDeclares(mark, "width", "max-content")).toBe(true);
+    expect(cssDeclares(mark, "min-width", "22px")).toBe(true);
+    expect(cssDeclares(mark, "border-radius", "var(--r-pill)")).toBe(true);
+    expect(cssDeclares(mark, "font-size", "12px")).toBe(true);
+    expect(cssDeclares(mark, "background", "var(--mark-flat)")).toBe(true);
+    expect(cssDeclares(markIcon, "flex", "none")).toBe(true);
+    expect(cssDeclares(checked, "color", "var(--on-accent)")).toBe(true);
+    expect(cssDeclares(checked, "background", "var(--accent)")).toBe(true);
 
     expect(cssDeclares(matchesExitBadge, "opacity", "1")).toBe(true);
     expect(cssDeclares(matchesExitBadge, "transform", "none")).toBe(true);

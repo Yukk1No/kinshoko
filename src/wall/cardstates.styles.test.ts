@@ -3,22 +3,13 @@ import { cssRule } from "../ui/cssRule";
 import { appCss as css } from "../test/appCss";
 import { flatRules } from "../test/flatCss";
 
-// 卡片自身藏着的时候（交给封印影子、或从书里飞回还没落地），它旁边的来源按钮也不能先露出来（#154）。
+// 卡片从书里飞回、还没落地时自己藏着，它后面的标记层也不能先露出来（#154）。
+// 遮着的、交给封印影子的卡片根本不渲染标记层，见 Wall.marks.test.tsx。
 const lines = flatRules(css);
 
-describe("藏着的卡片连同来源按钮一起藏", () => {
-  it("飞回中的卡片：来源按钮等落地后再出现", () => {
-    expect(
-      lines.some((line) => line.includes(".card.is-arriving + .card-sources") && line.includes("visibility: hidden")),
-    ).toBe(true);
-  });
-
-  it("交给封印影子的卡片：来源按钮同样不显示", () => {
-    expect(
-      lines.some(
-        (line) => line.includes('.card[data-leaving="true"] + .card-sources') && line.includes("visibility: hidden"),
-      ),
-    ).toBe(true);
+describe("藏着的卡片连同四角的标记一起藏", () => {
+  it("飞回中的卡片：标记等落地后再出现", () => {
+    expect(lines).toContain(".is-arriving + .k-marks { visibility: hidden; }");
   });
 });
 
@@ -64,11 +55,8 @@ describe("读不出来的缩略图", () => {
   });
 });
 
-it("回收站的图库名在缩略图上、封印遮罩下，浅色图上也有边界", () => {
-  expect(cssRule(css, ".trash-origin")).toMatchObject({
-    "z-index": "1",
-    "box-shadow": "var(--shadow-raise)",
-  });
+it("回收站的图库名在缩略图上、封印遮罩下", () => {
+  expect(cssRule(css, ".trash-origin-slot")["z-index"]).toBe("1");
 });
 
 it("封印遮罩半透明，图库名在封印时直接隐藏", () => {

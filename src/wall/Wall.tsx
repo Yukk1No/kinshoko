@@ -528,6 +528,8 @@ export function Wall({
         className="wall"
         scrollAreaClassName="wall-area"
         canvasClassName="wall-canvas"
+        // 选了几张时每张都给勾（只改画布上的一个属性，不重画卡片），与订阅墙同一条线。
+        canvasData={{ "data-multi": selected.size > 1 ? "" : undefined }}
         role="listbox"
         ariaLabel={t("label")}
         ariaMultiselectable

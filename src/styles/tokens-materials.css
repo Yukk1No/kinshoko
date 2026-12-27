@@ -129,6 +129,18 @@
     0 1px 2px light-dark(rgba(43, 39, 71, 0.06), rgba(0, 0, 0, 0.45)),
     0 4px 12px -2px light-dark(rgba(43, 39, 71, 0.09), rgba(0, 0, 0, 0.42)),
     inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.78), rgba(244, 236, 220, 0.1));
+  /* 图片四角的标记（card-marks.css）：88% 实纸，不做背景模糊，最难读的底上字色仍过 8:1；静止平贴只有一圈细边，指到时
+     能点的浮起。 */
+  --mark-flat: color-mix(in srgb, var(--surface) 88%, transparent);
+  --mark-up: color-mix(in srgb, var(--surface) 98%, transparent);
+  --mark-edge:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.26), rgba(244, 236, 220, 0.22)),
+    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.95), rgba(244, 236, 220, 0.12));
+  --mark-lift:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.34), rgba(244, 236, 220, 0.26)),
+    0 1px 2px light-dark(rgba(43, 39, 71, 0.24), rgba(0, 0, 0, 0.5)),
+    0 5px 12px -2px light-dark(rgba(43, 39, 71, 0.34), rgba(0, 0, 0, 0.6)),
+    inset 0 1px 0 light-dark(#ffffff, rgba(244, 236, 220, 0.16));
   --seg-thumb-in-glass: light-dark(#ffffff, rgba(244, 236, 220, 0.11));
   --seg-thumb-in-glass-shadow:
     0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.12), rgba(244, 236, 220, 0.14)),
@@ -173,9 +185,9 @@
   .k-tagging-dot,
   .k-tagging-activity,
   .k-range,
-  .wall-canvas > .card-sources,
-  .wall-canvas > .card-count,
-  .wall-canvas > .card-check,
+  .k-mark,
+  .k-mark-bar,
+  .k-mark-act,
   .wall-exit-track > .wall-exit-badge,
   .startup-bar,
   .startup-bar *,

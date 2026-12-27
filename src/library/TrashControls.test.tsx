@@ -46,6 +46,10 @@ it("filters only connected libraries, labels each copy and disables emptying an 
   const { onScope, update, value } = setup();
   expect(screen.getByText("人物参考")).toBeTruthy();
   expect(screen.getByText("风景参考")).toBeTruthy();
+  // 图库名是左下角的归属标记，留在卡片里面，不能点。
+  const origin = screen.getByText("人物参考").closest(".k-mark")!;
+  expect(origin.tagName).toBe("SPAN");
+  expect(origin.parentElement?.className).toBe("k-media-corner is-bottomStart");
   const select = screen.getByRole("combobox", { name: "回收站" });
   expect(select.textContent).toBe("全部");
   expect(await optionNames(select)).toEqual(["全部", "人物参考（2 张）", "风景参考（1 张）"]);

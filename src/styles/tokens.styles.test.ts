@@ -280,6 +280,26 @@ describe("托盘里没有语气的胶囊（“默认”）与别名标签", () =
   }
 });
 
+describe("图片四角的标记", () => {
+  const materials = sheets["./tokens-materials.css"];
+  // 底是 88% 的 --surface：露出的 12% 按最坏的图（纯黑、纯白）算。
+  const onImage = (theme: "day" | "night", ink: string, image: string) => {
+    const t = themeTokens(theme);
+    const paper = rgba(t["--surface"])[0].join(", ");
+    return contrast(t[ink], `rgba(${paper}, 0.88)`, image);
+  };
+  it("底色是 88% 的纸面，不带模糊", () => {
+    expect(materials).toContain("--mark-flat: color-mix(in srgb, var(--surface) 88%, transparent);");
+  });
+  for (const theme of ["day", "night"] as const)
+    it(`${theme === "day" ? "日间" : "夜间"}：不管底下是什么图，字都到 7:1，没选中的勾到 3:1`, () => {
+      for (const image of ["#000000", "#ffffff"]) {
+        expect(onImage(theme, "--ink", image), image).toBeGreaterThanOrEqual(7);
+        expect(onImage(theme, "--ink-3", image), image).toBeGreaterThanOrEqual(3);
+      }
+    });
+});
+
 describe("中性画布上的卡片（订阅页补充件 §2.3）", () => {
   for (const theme of ["day", "night"] as const) {
     const t = themeTokens(theme);
