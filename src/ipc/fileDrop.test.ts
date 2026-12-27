@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { fireEvent } from "@testing-library/react";
 import { onFileDrop } from "../ipc";
 import bridge from "../../src-tauri/src/file_drop.js?raw";
@@ -50,6 +50,94 @@ afterEach(() => {
   stop?.();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+function openOverlay(role: string) {
+  const overlay = document.createElement("div");
+  overlay.setAttribute("role", role);
+  document.body.append(overlay);
+  onTestFinished(() => overlay.remove());
+  return overlay;
+}
+
+it.each(["menu", "dialog", "alertdialog"])("%s 打开时不提示也不发送拖放，关闭后立即恢复", (role) => {
+  const overlay = openOverlay(role);
+  expect(drag("dragenter").defaultPrevented).toBe(true);
+  expect(drag("dragover").defaultPrevented).toBe(true);
+  expect(drag("drop").defaultPrevented).toBe(true);
+  expect(handler).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+
+  overlay.remove();
+  drag("dragenter");
+  expect(handler).toHaveBeenLastCalledWith({ kind: "enter", paths: [] });
+  drag("drop");
+  reply({ paths: ["next.png"] });
+  expect(drops()).toEqual([{ kind: "drop", paths: ["next.png"] }]);
+});
+
+it.each(["menu", "dialog", "alertdialog"])("松手后才打开 %s，消费原生回信但不导入", (role) => {
+  drag("drop");
+  const old = requestOf();
+  const overlay = openOverlay(role);
+  reply({ paths: ["old.png"] }, old);
+  expect(handler).not.toHaveBeenCalled();
+
+  overlay.remove();
+  reply({ paths: ["old.png"] }, old);
+  drag("drop");
+  reply({ paths: ["next.png"] });
+  expect(drops()).toEqual([{ kind: "drop", paths: ["next.png"] }]);
+});
+
+it("悬停中打开模态框，清掉嵌套拖入提示，松手不再发送", () => {
+  drag("dragenter");
+  drag("dragenter");
+  const modal = openOverlay("dialog");
+  modal.setAttribute("aria-modal", "true");
+  drag("dragover");
+  expect(handler).toHaveBeenLastCalledWith({ kind: "leave" });
+  drag("drop");
+  expect(post).not.toHaveBeenCalled();
+  modal.remove();
+  drag("dragenter");
+  expect(handler).toHaveBeenLastCalledWith({ kind: "enter", paths: [] });
+});
+
+it("弹窗挡住原生错误和超时回信，清掉正在显示的拖入提示", () => {
+  vi.useFakeTimers();
+  drag("drop");
+  drag("drop");
+  drag("dragenter");
+  openOverlay("alertdialog");
+  reply({ error: { code: "imageDecode" } });
+  expect(handler).toHaveBeenLastCalledWith({ kind: "leave" });
+  vi.advanceTimersByTime(10_000);
+  expect(handler).toHaveBeenCalledTimes(2);
+});
+
+it("虚拟文件暂存期间打开弹窗，暂存完成也不导入", async () => {
+  post.mockImplementationOnce(() => {
+    throw new TypeError("virtual file");
+  });
+  const file = new File([], "image.png");
+  Object.defineProperty(file, "arrayBuffer", { value: async () => new ArrayBuffer(0) });
+  const staged = Promise.withResolvers<string>();
+  invoke.mockReturnValueOnce(staged.promise);
+  drag("drop", { types: ["Files"], files: [file] });
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledOnce());
+  openOverlay("alertdialog");
+  staged.resolve("staged.png");
+  await vi.waitFor(() => expect(invoke).toHaveResolved());
+  expect(handler).not.toHaveBeenCalled();
+});
+
+it("轻提示和已隐藏的浮层不阻挡外拖", () => {
+  openOverlay("dialog").className = "k-toast";
+  openOverlay("menu").hidden = true;
+  drag("drop");
+  reply({ paths: ["next.png"] });
+  expect(drops()).toEqual([{ kind: "drop", paths: ["next.png"] }]);
 });
 
 it("一批超时只报错一次，不暂存或重发，迟到回信不影响下一批", () => {

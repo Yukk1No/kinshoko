@@ -3,6 +3,7 @@ import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import type { CommandError } from "../bindings/CommandError";
 import type { SaveDestination } from "../bindings/SaveDestination";
+import { coveredByOverlay } from "../keymap/overlay";
 
 export type FileDrop =
   /** `count` 是拖着的件数；松手前浏览器只给件数，读不到名称和画面，也可能连件数都没有。 */
@@ -51,6 +52,7 @@ export async function onFileDrop(
   handler: (drop: FileDrop) => void,
   owner = new AbortController(),
   prefill?: () => DropPrefill | undefined,
+  onBlockedReply?: () => void,
 ): Promise<UnlistenFn> {
   const release = () => owner.abort();
   if (owner.signal.aborted) return release;
@@ -76,8 +78,26 @@ export async function onFileDrop(
     }
     for (const request of pending.keys()) take(request);
   });
+  let depth = 0;
+  const clear = () => {
+    if (depth === 0) return;
+    depth = 0;
+    enteredTarget = null;
+    handler({ kind: "leave" });
+  };
+  // 外拖作用于整个页面。浮层可能在悬停或等路径期间打开，轻提示不挡拖放。
+  const canReceive = (onBlocked?: () => void) => {
+    if (!active) return false;
+    if (!coveredByOverlay(document.body)) return true;
+    clear();
+    onBlocked?.();
+    return false;
+  };
+  const fail = (error: unknown) => {
+    if (canReceive()) handler({ kind: "error", error });
+  };
   const deliver = (paths: string[], target?: DropPrefill) => {
-    if (!active) return;
+    if (!canReceive(onBlockedReply)) return;
     if (!paths.length || paths.some((path) => !path.trim())) {
       handler({ kind: "error", error: new Error("File drop returned empty paths") });
       return;
@@ -89,14 +109,13 @@ export async function onFileDrop(
       ...(target?.direct && { direct: true }),
     });
   };
-  let depth = 0;
   const stage = async (dropped: File[], target: DropPrefill | undefined) => {
     try {
       const paths: string[] = [];
       for (const file of dropped) {
-        if (!active) return;
+        if (!canReceive()) return;
         const bytes = new Uint8Array(await file.arrayBuffer());
-        if (!active) return;
+        if (!canReceive()) return;
         paths.push(
           await commands.desktop.stageDroppedImage(bytes, {
             headers: { "x-file-name": encodeURIComponent(file.name) },
@@ -105,26 +124,23 @@ export async function onFileDrop(
       }
       deliver(paths, target);
     } catch (error) {
-      if (active) handler({ kind: "error", error });
+      fail(error);
     }
   };
   const files = (event: DragEvent) => event.dataTransfer?.types.includes("Files") === true;
-  const clear = () => {
-    if (depth === 0) return;
-    depth = 0;
-    enteredTarget = null;
-    handler({ kind: "leave" });
-  };
   const enter = (event: DragEvent) => {
     if (!files(event)) return;
     event.preventDefault();
+    if (!canReceive()) return;
     enteredTarget = event.target;
     if (depth++ > 0) return;
     const count = fileItems(event.dataTransfer).length;
     handler({ kind: "enter", paths: [], ...(count > 0 && { count }) });
   };
   const over = (event: DragEvent) => {
-    if (files(event)) event.preventDefault();
+    if (!files(event)) return;
+    event.preventDefault();
+    if (depth) canReceive();
   };
   const leave = (event: DragEvent) => {
     if (!files(event) || !depth) return;
@@ -135,6 +151,7 @@ export async function onFileDrop(
     clear();
     if (!files(event)) return;
     event.preventDefault();
+    if (!canReceive()) return;
     const dropped = event.dataTransfer!.files;
     if (dropped.length) {
       const destination = fileDropRow(event.target)?.destination;
@@ -144,7 +161,7 @@ export async function onFileDrop(
       const request = crypto.randomUUID();
       // 只有同步拒收才暂存虚拟文件。已经发出的请求超时后不能再提交一遍。
       const timer = window.setTimeout(() => {
-        if (take(request)) handler({ kind: "error", error: new Error("File drop path request timed out") });
+        if (take(request)) fail(new Error("File drop path request timed out"));
       }, PATH_TIMEOUT_MS);
       pending.set(request, { target, timer });
       try {
@@ -169,7 +186,7 @@ export async function onFileDrop(
     const stop = await getCurrentWebview().listen<FileDropReply>("kinshoko-file-drop", ({ payload }) => {
       const batch = take(payload.request);
       if (!batch) return;
-      if ("error" in payload) handler({ kind: "error", error: payload.error });
+      if ("error" in payload) fail(payload.error);
       else deliver(payload.paths, batch.target);
     });
     if (active) owner.signal.addEventListener("abort", () => stop());
