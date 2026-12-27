@@ -16,7 +16,7 @@ import {
 } from "../state/artistDirectory";
 import { useSubscriptionPreviews } from "../subscriptions/subscriptionPreviewsMirror";
 import { normalizePixivArtistId, pixivArtistKey } from "../subscriptions/pixivArtistId";
-import { insertedArtists } from "./artistWriteReceipt";
+import { insertedArtists, removedArtists } from "./artistWriteReceipt";
 import type { ApplyLibraryWrites, LibraryWrite } from "./libraryWrites";
 import { usePendingKeyAction } from "./usePendingKeyAction";
 import type { Subscriptions } from "./useSubscriptions";
@@ -157,24 +157,24 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
 
   /** 退订一批已经精确捕获的订阅：撤销晚些才点也用写入返回的那一条，不按画师重新读最新记录。 */
   const unsubscribeCaptured = useCallback(
-    async (captured: readonly RestoreArtist[]): Promise<boolean> => {
-      if (!captured.length) return true;
+    async (captured: readonly RestoreArtist[]): Promise<readonly RestoreArtist[] | null> => {
+      if (!captured.length) return [];
       const keys = captured.map(({ row }) => pixivArtistKey(row.userId));
-      const done = await mark(captured.length > 1 ? ["bulk", ...keys] : keys, async () => {
+      return mark(captured.length > 1 ? ["bulk", ...keys] : keys, async () => {
         const sent = artistDirectoryStamp();
         try {
-          await directory.setSubscriptions(
+          const receipt = await directory.setSubscriptions(
             captured.map(({ row, subscription }) => ({
               userId: row.userId,
               expected: subscription,
               subscription: null,
             })),
           );
-          return true;
+          return removedArtists(receipt, captured);
         } catch (error) {
           if (!isLoginExpiredError(error)) {
             fail(error, "browse.unsubscribeFailed");
-            return false;
+            return null;
           }
           const removed: string[] = [];
           try {
@@ -183,17 +183,16 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
               removed.push(row.userId);
             }
             acceptLocalUnsubscribe(removed, sent);
-            return true;
+            return captured;
           } catch (fallbackError) {
             // CAS 拒收说明别窗改过或删过：先重读本机名单 reconcile，已经安全删掉的仍从手里的目录快照拿掉。
             invalidateLocalSubscriptions();
             if (removed.length) acceptLocalUnsubscribe(removed, sent);
             fail(fallbackError, "browse.unsubscribeFailed");
-            return false;
+            return null;
           }
         }
       });
-      return done === true;
     },
     [acceptLocalUnsubscribe, directory, fail, mark],
   );
@@ -275,14 +274,14 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
       const subscription = row?.subscription ?? subs.artist(userId) ?? null;
       if (!subscription) return true;
       const name = row?.name ?? subscription.name;
-      const done = await unsubscribeCaptured([{ row: { userId, name }, subscription }]);
-      if (done && notify) {
+      const removed = await unsubscribeCaptured([{ row: { userId, name }, subscription }]);
+      if (removed?.length && notify) {
         undoToast(
           t("browse.unsubscribedArtist", { name }),
           () => void subscribeRowsRef.current([{ userId, name }], { like: subscription }),
         );
       }
-      return done;
+      return removed !== null;
     },
     [byId, subs, t, undoToast, unsubscribeCaptured],
   );
@@ -306,11 +305,11 @@ export function useArtistDirectoryControl(directory: ArtistDirectory, subs: Subs
     async (targets: readonly DirectoryArtist[], { notify = true }: { notify?: boolean } = {}): Promise<boolean> => {
       const restore = targets.flatMap((row) => (row.subscription ? [{ row, subscription: row.subscription }] : []));
       if (!restore.length) return true;
-      const done = await unsubscribeCaptured(restore);
-      if (done && notify) {
-        undoToast(t("browse.unsubscribedMany", { count: restore.length }), () => void resubscribeMany(restore));
+      const removed = await unsubscribeCaptured(restore);
+      if (removed?.length && notify) {
+        undoToast(t("browse.unsubscribedMany", { count: removed.length }), () => void resubscribeMany(removed));
       }
-      return done;
+      return removed !== null;
     },
     [resubscribeMany, t, undoToast, unsubscribeCaptured],
   );

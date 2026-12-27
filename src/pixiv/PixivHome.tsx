@@ -246,8 +246,8 @@ function HomeCanvas({
   } = usePixivSearch({
     safe,
     owner,
-    onSubmit: () => setReturnable(false),
     onKeyword: () => {
+      setReturnable(false);
       setSource(null);
       searchFlight.current?.submit();
     },
@@ -258,6 +258,7 @@ function HomeCanvas({
     onWork: (work) => {
       setSource(null);
       setDirectWork({ work, page: 0 });
+      setReturnable(false);
     },
   });
   const viewArtist = useCallback(
@@ -545,6 +546,7 @@ function HomeCanvas({
         <ArtistDialog
           status={status}
           list={subs.list}
+          defaultLibraryId={subs.libraryFor("pixivArtist")}
           onClose={() => setAddingArtist(false)}
           onSubscribeArtist={subscribeThroughDirectory}
         />
