@@ -34,9 +34,10 @@ fn all_movable(pages: &[OldPage]) -> HashMap<ImageAt, MovableImage> {
 
 fn counts(groups: Vec<Vec<OldPage>>) -> Vec<OldImages> {
     let mut out = Vec::new();
+    let mut indices = HashMap::new();
     for pages in groups {
         let images = all_movable(&pages);
-        count_old(&settle(pages, images), &mut out);
+        count_old(&settle(pages, images), &mut out, &mut indices);
     }
     out
 }

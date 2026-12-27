@@ -118,19 +118,34 @@ pub(super) fn edit(
     ids: &[String],
     edits: &[ImageEdit],
 ) -> Result<Vec<ImageDetail>, Error> {
-    edit_in(inner, ids, edits, false)
+    edit_with(inner, ids, edits, false, |tx, lens, ids| {
+        ids.iter().map(|id| detail(tx, lens, id)).collect()
+    })
 }
 
-/// 同 [`edit`]；`unscoped` 时不经浏览视角，安全模式下被封印的图也能改（订阅移图用，#461）。
+/// 同 [`edit`]，但不回读详情；`unscoped` 时不经浏览视角，安全模式下被封印的图也能改（订阅移图用，#461）。
 pub(super) fn edit_in(
     inner: &Inner,
     ids: &[String],
     edits: &[ImageEdit],
     unscoped: bool,
-) -> Result<Vec<ImageDetail>, Error> {
-    let mut ids = ids.to_vec();
+) -> Result<(), Error> {
+    edit_with(inner, ids, edits, unscoped, |_, _, _| Ok(()))
+}
+
+fn edit_with<T: Send + 'static>(
+    inner: &Inner,
+    ids: &[String],
+    edits: &[ImageEdit],
+    unscoped: bool,
+    finish: impl FnOnce(&Connection, &str, &[String]) -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
     let mut seen = std::collections::HashSet::new();
-    ids.retain(|id| seen.insert(id.clone()));
+    let ids: Vec<_> = ids
+        .iter()
+        .filter(|id| seen.insert(id.as_str()))
+        .cloned()
+        .collect();
     let edits = edits.to_vec();
     // 删除与恢复改变标签计数：词表修订号随之前进。人工分级跨过安全模式范围时，安全模式下
     // 可见的词表也变了，同样前进（见下方 `resealed`）。
@@ -164,9 +179,7 @@ pub(super) fn edit_in(
         if resealed {
             effects.resealed();
         }
-        ids.iter()
-            .map(|id| detail(tx, &lens, id))
-            .collect::<Result<Vec<_>, _>>()
+        finish(tx, &lens, &ids)
     })
 }
 
@@ -348,6 +361,57 @@ pub(super) fn detail(conn: &Connection, lens: &str, id: &str) -> Result<ImageDet
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn batch_edit_skips_detail_but_commits_the_same_effects() {
+        use crate::library::{Library, LibraryEvent};
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::create(&dir.path().join("lib"), "test").unwrap();
+        // Shadow the detail-only source table on the writer connection.
+        library.inner.commit(|tx, _| {
+            tx.execute_batch("INSERT INTO image
+                (id, sha256, size, format, rel_path, width, height, orientation, original_name, imported_at)
+                VALUES ('a', 'hash', 1, 'png', 'a.png', 1, 1, 1, 'a.png', 0);
+                CREATE TEMP TABLE image_source (image_id TEXT)")?;
+            Ok(())
+        }).unwrap();
+        let events = library.events();
+        let revision = library.vocabulary_revision().unwrap();
+        let ids = ["a".to_owned(), "a".to_owned()];
+        assert!(library.edit(&ids, &[ImageEdit::Delete]).is_err());
+        assert_eq!(library.sidebar().unwrap().trash, 0);
+        assert!(events.try_recv().is_err());
+        assert!(
+            library
+                .edit_batch(
+                    &ids,
+                    &[
+                        ImageEdit::Delete,
+                        ImageEdit::AddToFolder {
+                            folder_id: "missing".into()
+                        },
+                    ]
+                )
+                .is_err()
+        );
+        assert_eq!(library.sidebar().unwrap().trash, 0);
+        assert_eq!(library.vocabulary_revision().unwrap(), revision);
+        assert!(events.try_recv().is_err());
+        library.edit_batch(&ids, &[ImageEdit::Delete]).unwrap();
+        assert_eq!(library.sidebar().unwrap().trash, 1);
+        assert_eq!(library.vocabulary_revision().unwrap(), revision + 1);
+        assert!(matches!(
+            events.try_recv(),
+            Ok(LibraryEvent::ListStale { .. })
+        ));
+        assert!(
+            matches!(events.try_recv(), Ok(LibraryEvent::ImagesChanged { image_ids, .. }) if image_ids == ["a"])
+        );
+        assert!(
+            matches!(events.try_recv(), Ok(LibraryEvent::VocabularyChanged { revision: r, .. }) if r == revision + 1)
+        );
+        assert!(events.try_recv().is_err());
+    }
 
     #[test]
     fn add_to_folder_rechecks_trash_before_writing_membership_and_decision() {

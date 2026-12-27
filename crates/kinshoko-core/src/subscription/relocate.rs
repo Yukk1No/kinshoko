@@ -85,21 +85,36 @@ pub fn old_images<E>(
     usage: &dyn ReferenceGroupUsage,
     ids: &[String],
 ) -> Result<Vec<OldImages>, RelocateError<E>> {
-    let mut out: Vec<OldImages> = Vec::new();
-    for plan in plans(libraries, usage, store.old_pages_each(ids)?) {
-        count_old(&plan, &mut out);
-    }
-    Ok(out)
+    Ok(old_images_for_pages(
+        libraries,
+        usage,
+        store.old_pages_each(ids)?,
+    ))
 }
 
-fn count_old(plan: &Plan, out: &mut Vec<OldImages>) {
+/// Reuse the same per-subscription pages that were checked against reference groups.
+pub fn old_images_for_pages<E>(
+    libraries: &dyn Libraries<Error = E>,
+    usage: &dyn ReferenceGroupUsage,
+    groups: Vec<Vec<OldPage>>,
+) -> Vec<OldImages> {
+    let mut out = Vec::new();
+    let mut indices = HashMap::new();
+    for plan in plans(libraries, usage, groups) {
+        count_old(&plan, &mut out, &mut indices);
+    }
+    out
+}
+
+fn count_old<T>(
+    plan: &Plan<T>,
+    out: &mut Vec<OldImages>,
+    indices: &mut HashMap<(String, String), usize>,
+) {
     for p in &plan.pages {
-        let i = match out
-            .iter()
-            .position(|o| o.subscription_id == p.subscription_id && o.library_id == p.library_id)
-        {
-            Some(i) => i,
-            None => {
+        let i = *indices
+            .entry((p.subscription_id.clone(), p.library_id.clone()))
+            .or_insert_with(|| {
                 out.push(OldImages {
                     subscription_id: p.subscription_id.clone(),
                     library_id: p.library_id.clone(),
@@ -107,8 +122,7 @@ fn count_old(plan: &Plan, out: &mut Vec<OldImages>) {
                     kept: 0,
                 });
                 out.len() - 1
-            }
-        };
+            });
         if plan.movable.contains(&key(p)) {
             out[i].movable += 1;
         } else {

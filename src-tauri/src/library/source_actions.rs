@@ -32,7 +32,7 @@ pub(super) async fn workspace_edit_sources<R: Runtime>(
                         &batch.targets,
                         safe_mode,
                         &writer,
-                        |library, ids| library.edit(ids, &edits).map(|_| ()),
+                        |library, ids| library.edit_batch(ids, &edits),
                     )
                 })
                 .map_err(CommandError::from)
@@ -117,11 +117,8 @@ fn join_group_chunk<R: Runtime>(
                 let mut failures = Vec::<LibraryBatchFailure<_>>::new();
                 let mut pins = Vec::new();
                 let mut centres = Vec::new();
-                for (i, target) in targets.iter().enumerate() {
-                    if failures.iter().any(|f| f.library_id == target.library_id) {
-                        continue;
-                    }
-                    match w.source_reference(d, c, target, safe) {
+                for (i, result) in w.source_references(d, c, &targets, safe) {
+                    match result {
                         Ok(pin) => {
                             pins.push(pin);
                             centres.push(origin.zip(shown.get(i)).map(|((x, y), r)| {
@@ -131,9 +128,9 @@ fn join_group_chunk<R: Runtime>(
                                 )
                             }));
                         }
-                        Err(e) => failures.push(LibraryBatchFailure {
-                            library_id: target.library_id.clone(),
-                            error: kinshoko_core::error_projection::Failure::project(e),
+                        Err(error) => failures.push(LibraryBatchFailure {
+                            library_id: targets[i].library_id.clone(),
+                            error,
                         }),
                     }
                 }
