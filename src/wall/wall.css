@@ -559,10 +559,16 @@
 }
 .trash-origin {
   position: absolute;
+  z-index: 1;
   bottom: 6px;
   left: 6px;
   max-width: calc(100% - 12px);
   padding: 2px 6px;
-  background: var(--surface);
+  background: color-mix(in srgb, var(--surface) 92%, transparent);
+  color: var(--ink);
+  box-shadow: var(--shadow-raise);
   border-radius: var(--r-xs);
+}
+.card[data-veiled="true"] .trash-origin {
+  visibility: hidden;
 }
