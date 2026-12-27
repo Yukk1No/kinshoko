@@ -1,9 +1,10 @@
 // 查找框最前面的纸签（design/ui-system/main-window-material.md“顶栏”）：放不下时先收条件、再收范围，名字留到最后；
 // 图库未连接时写在纸签上。整个应用里的点开、编辑与改范围在 src/App.smart-folders-strip.test.tsx。
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { SmartFolder } from "../bindings/SmartFolder";
 import { fakeBackend } from "../test/backend";
+import { resize } from "../test/platform";
 import { SmartFolderLead } from "./SearchLead";
 
 const text = (value: string) => ({
@@ -106,6 +107,15 @@ it("卡片开着时纸签写着的不变，关上再按新的宽度收", async (
   expect(written()).toEqual(["横图", "整个图库", "“横”", "“天空”"]);
   fireEvent.keyDown(card, { key: "Escape" });
   await waitFor(() => expect(written()).toEqual(["横图"]));
+});
+
+it("写着的几段没变、字变宽了，也让查找框重新排条件", () => {
+  render(at({ folder, libraryId: "L1" })(900));
+  const before = written();
+  onFit.mockClear();
+  act(() => resize(lead()));
+  expect(onFit).toHaveBeenCalled();
+  expect(written()).toEqual(before);
 });
 
 it("图库未连接时写在纸签上，条件不写；卡片里的编辑停用", async () => {

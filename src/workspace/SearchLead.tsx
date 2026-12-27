@@ -69,6 +69,14 @@ function useLeadFit(room: number, state: boolean, onFit: () => void, content: st
   // 纸签的宽度定了，查找框再按剩下的地方排这次的条件。
   // biome-ignore lint/correctness/useExhaustiveDependencies(fit): 写到哪一段变了，宽度才变
   useLayoutEffect(onFit, [fit, onFit]);
+  // 写着的几段没变，字也会变宽（条件的名称后到、范围改名）：照实际宽度再排一次。
+  useLayoutEffect(() => {
+    const el = lead.current;
+    if (!el) return;
+    const observer = new ResizeObserver(onFit);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [onFit]);
   return { lead, fit };
 }
 
