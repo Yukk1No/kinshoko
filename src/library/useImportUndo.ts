@@ -23,7 +23,7 @@ function rememberConsumed(taskId: string) {
     const consumed = new Set([...consumedTasks()].filter((id) => retained.has(id)));
     localStorage.setItem(consumedKey, JSON.stringify([...consumed.add(taskId)]));
   } catch {
-    // 存不下时，当前窗口仍会阻止重复提交。
+    // 忽略失败：存不下时，当前窗口仍会阻止重复提交。
   }
 }
 
