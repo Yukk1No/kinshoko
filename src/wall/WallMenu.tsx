@@ -456,13 +456,14 @@ export function WallMenu({
   if (pin.count === 1) {
     const [card] = cards;
     const sources = card.sources ?? [];
+    const pinWhole = t("common:image.pinWhole");
     return (
       <>
         <MenuItem icon={icon(Maximize)} kbd={card.set ? undefined : "Enter"} onClick={() => actions.open(card)}>
           {t("menu.open")}
         </MenuItem>
         <MenuItem icon={icon(Pin)} kbd="P" onClick={() => actions.pin(cards, point)}>
-          {pin.covers ? selectionPinLabel(t, pin) : t("common:image.pinWhole")}
+          {pin.covers ? t("menu.pinCovers", { action: pinWhole }) : pinWhole}
         </MenuItem>
         <MenuItem icon={icon(Crop)} onClick={() => actions.crop(card)}>
           {t("menu.cropPin")}

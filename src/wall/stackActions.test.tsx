@@ -119,7 +119,7 @@ it("多选超过上限且包含图集，同时写明上限与只钉封面", () =
 it("右键整摞：移到回收站写明这一摞的张数；多选时算上每一摞的全部页，钉住只算封面", () => {
   const single = menuRows([stack("pixiv:1", ["a0", "a1", "a2"])]);
   expect(single).toContain("移到回收站（3 张）Del");
-  expect(single).toContain("钉住 1 张（图集只钉封面）P");
+  expect(single).toContain("钉住整图（图集只钉封面）P");
   cleanup();
   const rows = menuRows([stack("pixiv:1", ["a0", "a1", "a2"]), card("b")]);
   expect(rows).toContain("钉住 2 张（图集只钉封面）P");
