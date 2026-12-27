@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import { isLensChanged, workspaceStatus } from "../ipc";
 import type { BrowsePageDelivery, BrowsePager } from "../wall/wallShared";
@@ -11,7 +11,12 @@ import {
   type BrowseInvalidationEvent,
   type BrowseResultsTransition,
 } from "./browseResults";
-import { onWorkspaceStatusNotice, workspaceStatusKey, workspaceStatusMirror } from "../state/library";
+import {
+  onWorkspaceStatusNotice,
+  workspaceStatusKey,
+  workspaceStatusMirror,
+  type WorkspaceStatusKey,
+} from "../state/library";
 
 export type Invalidate = (event: BrowseInvalidationEvent) => void;
 
@@ -60,10 +65,25 @@ export function useBrowseResults({
     setReloadKey,
     setVocabularyKey,
   };
-  const keyRef = useRef(workspaceStatusKey(safe));
-  keyRef.current = workspaceStatusKey(safe);
+  const key = workspaceStatusKey(safe);
+  const activeKey = useRef<WorkspaceStatusKey | null>(null);
+  useLayoutEffect(() => {
+    activeKey.current = key;
+    return () => {
+      activeKey.current = null;
+    };
+  }, [key]);
   /** 已交给失效 transition 的镜像对象。读取进度变化的重复发布不是新快照，不能消掉在路上的“重新连接”。 */
   const mirrorValue = useRef<WorkspaceStatus | null>(null);
+
+  const publish = useCallback(
+    (next: WorkspaceStatus) => {
+      // accept 同步通知订阅者。先记下对象，避免同一份快照再次推进观察序号。
+      mirrorValue.current = next;
+      workspaceStatusMirror.accept(key, next);
+    },
+    [key],
+  );
 
   const view = useCallback(() => ({ selected: model.current.selected, viewerOpen: model.current.viewerOpen }), []);
 
@@ -83,9 +103,15 @@ export function useBrowseResults({
 
   const observe = useCallback(
     (next: WorkspaceStatus, origin: "mirror" | "notification" | "recheck", startedAt?: number) => {
-      apply(applyBrowseEvent(model.current, { kind: "statusObserved", status: next, origin, startedAt }, view()));
+      const outcome = applyBrowseEvent(
+        model.current,
+        { kind: "statusObserved", status: next, origin, startedAt },
+        view(),
+      );
+      apply(outcome);
+      if (origin === "recheck" && outcome.decision.acceptStatus) publish(next);
     },
-    [apply, view],
+    [apply, publish, view],
   );
 
   const invalidate = useCallback<Invalidate>(
@@ -99,8 +125,6 @@ export function useBrowseResults({
   // 安全模式视角变化时，修订身份也变化：旧视角接受的修订不作数，新视角的第一份镜像只是采用。
   // 镜像接受事件快照时同步通知这里的 listener，因此后端通知到达的同一刻就进入失效 transition。
   useEffect(() => {
-    const key = workspaceStatusKey(safe);
-    keyRef.current = key;
     apply(applyBrowseEvent(model.current, { kind: "statusRead" }, view()));
     mirrorValue.current = null;
     let lastError: unknown = null;
@@ -126,18 +150,21 @@ export function useBrowseResults({
       stopNotice();
       stopMirror();
     };
-  }, [safe, apply, observe, view]);
+  }, [key, apply, observe, view]);
 
   /** “重新连接”：重新检查各图库是否可用；同修订也按画师要求重读一次。 */
   const recheck = useCallback(() => {
     const startedAt = model.current.invalidation.observations;
+    const current = () => activeKey.current === key && model.current.invalidation.observations === startedAt;
     void workspaceStatus(safe).then(
-      (next) => observe(next, "recheck", startedAt),
+      (next) => {
+        if (current()) observe(next, "recheck", startedAt);
+      },
       (error) => {
-        if (!isLensChanged(error)) io.current.onError(error);
+        if (current() && !isLensChanged(error)) io.current.onError(error);
       },
     );
-  }, [safe, observe]);
+  }, [safe, key, observe]);
 
   const deliverRef = useRef<(page: BrowsePageDelivery) => boolean>(() => false);
   deliverRef.current = (page) => {
@@ -146,8 +173,7 @@ export function useBrowseResults({
     if (outcome.acceptedPage) {
       // 这页带回的状态本身就是一份完整后端快照：写进状态镜像，出发更早、回来更晚的旧状态读取
       // 不能把它回滚（旧读取回滚后，同修订通知会被误判成又一次新修订）。
-      mirrorValue.current = page.status;
-      workspaceStatusMirror.accept(keyRef.current, page.status);
+      publish(page.status);
     }
     return outcome.acceptedPage;
   };
