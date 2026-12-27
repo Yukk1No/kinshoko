@@ -1,10 +1,16 @@
-import { type MutableRefObject, useLayoutEffect, useRef } from "react";
+import { type MutableRefObject, useEffectEvent, useLayoutEffect, useRef } from "react";
 import type { Region } from "../bindings/Region";
 import type { Point } from "./crop";
 import { stagePointerHandlers } from "./stagePointer";
 import { useViewerGeometry } from "./useViewerGeometry";
 import { useViewerBackground } from "./ViewerParts";
 import { useViewerTransition } from "./viewerTransition";
+
+/** 每个方向至少看得见 16 个 CSS 像素。小图或窄舞台只要求露出较短边的四分之一。 */
+function barelyVisible(start: number, size: number, extent: number) {
+  const visible = Math.min(start + size, extent) - Math.max(start, 0);
+  return visible < Math.min(16, size / 4, extent / 4);
+}
 
 /** 框选局部（只有能钉图的查看器有）：框选的状态归 Adapter，舞台只负责把 Shift+拖动交给它。 */
 export type StageCrop = {
@@ -52,6 +58,17 @@ export function useViewerStage({
     select.current = null;
     if (resetZoomOnChange) resetRef.current("fit");
   }, [itemKey, setFlipped, resetZoomOnChange, select]);
+  const { viewport, dpr } = geometry;
+  const keepVisible = useEffectEvent(() => {
+    if (!viewport.width || !viewport.height) return;
+    const { left, top, width, height } = geometry;
+    if (barelyVisible(left, width, viewport.width) || barelyVisible(top, height, viewport.height)) {
+      drag.current = null;
+      geometry.setOffset({ x: 0, y: 0 });
+    }
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只在换图或舞台尺寸改变后检查，平移和缩放时不拉回。
+  useLayoutEffect(() => keepVisible(), [itemKey, viewport.width, viewport.height, dpr]);
   const stageProps = stagePointerHandlers({
     drag,
     select,

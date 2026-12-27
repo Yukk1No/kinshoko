@@ -87,6 +87,24 @@ describe("查看器翻转、双击与快捷键", () => {
     expect(img().getAttribute("data-flipped")).toBe("true");
   });
 
+  it.each(["Escape", "pointercancel"])("Shift 按下还没拖动时用 %s 取消框选，下一次 Esc 才退出", (cancel) => {
+    const close = vi.fn();
+    render(<Viewer libraryId="L1" card={exactCard} onClose={close} />);
+    const stage = screen.getByAltText("正在查看的参考图").parentElement!;
+    fireEvent.pointerDown(stage, { pointerId: 1, button: 0, clientX: 200, clientY: 200, shiftKey: true });
+    if (cancel === "Escape") {
+      fireEvent.keyDown(stage, { key: "Escape", shiftKey: true });
+      expect(close).not.toHaveBeenCalled();
+      expect(stage.hasPointerCapture(1)).toBe(false);
+    } else {
+      fireEvent.pointerCancel(stage, { pointerId: 1 });
+    }
+    fireEvent.pointerMove(stage, { pointerId: 1, clientX: 400, clientY: 400 });
+    expect(stage.querySelector(".viewer-crop")).toBeNull();
+    fireEvent.keyDown(stage, { key: "Escape" });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it("= 与 - 键缩放，工具栏缩放按钮悬停提示带快捷键", async () => {
     render(<Viewer libraryId="L1" card={exactCard} onClose={() => {}} />);
     const viewer = screen.getByRole("region", { name: "原图查看器" });
