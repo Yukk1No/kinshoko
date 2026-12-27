@@ -38,7 +38,7 @@ export function SearchFlight({
     const page = () => layer.current?.parentElement;
     const leave = (side: Side, text: string, focus: boolean) => {
       if (!layer.current) return;
-      const shot = flight.current?.shot() ?? shoot(side, layer.current);
+      const shot = reducedNow() ? null : (flight.current?.shot() ?? shoot(side, layer.current));
       leaving.current = { shot, word: text, focus };
     };
     return {
@@ -84,7 +84,7 @@ export function SearchFlight({
     }
     if (!from.shot) return;
     const start: Side = { ...FIELD, shot: from.shot };
-    flight.current = startFlight(host, start, to, () => text, 0);
+    flight.current = startFlight(host, start, to, text, 0);
     flight.current?.go(1, () => {
       flight.current = null;
     });

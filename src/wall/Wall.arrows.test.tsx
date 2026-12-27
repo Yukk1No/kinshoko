@@ -46,7 +46,7 @@ function Harness({ onSelection, density }: { onSelection?: (ids: string[]) => vo
 const card = (id: string) => document.querySelector<HTMLElement>(`.card[data-id="${id}"]`)!;
 const focused = () => (document.activeElement as HTMLElement | null)?.dataset.id;
 /** 在焦点所在的卡片上按一个键；返回浏览器的默认动作（滚动）是否照常。 */
-const key = (k: string, mods: { shiftKey?: boolean } = {}) =>
+const key = (k: string, mods: { shiftKey?: boolean; repeat?: boolean } = {}) =>
   fireEvent.keyDown(document.activeElement!, { key: k, ...mods });
 
 it("方向键按看到的位置移到相邻的图，焦点与选择一起走，不滚动整面墙", async () => {
@@ -84,7 +84,7 @@ it("Shift + 方向键从起点选中一段", async () => {
   fireEvent.click(card("0"));
   card("0").focus();
   key("ArrowRight", { shiftKey: true });
-  key("ArrowRight", { shiftKey: true });
+  expect(key("ArrowRight", { shiftKey: true, repeat: true })).toBe(false);
   expect(focused()).toBe("2");
   expect(onSelection).toHaveBeenLastCalledWith(["0", "1", "2"]);
 });

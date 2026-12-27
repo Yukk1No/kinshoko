@@ -45,9 +45,9 @@ function FeedWall({
 }: FeedViewProps) {
   const { t } = useTranslation("subscriptions");
   const owner = useContext(BrowseOwner);
-  const state = usePixivFeed(feed, null, !!owner && safe);
-  // 藏起来保活的墙（新作、推荐里眼下没看的那面）不自己读下一页。
+  // 藏起来保活的墙不自己翻页，也不在重新登录时续读。
   const active = useContext(WallActiveContext);
+  const state = usePixivFeed(feed, null, !!owner && safe, active);
   // 读回来的作品按页交给已收账本，筛掉的也交：不问就永远不知道它收没收。墙换掉或卸载时交还。
   const { track } = collecting;
   useEffect(() => track(state.batches), [state.batches, track]);

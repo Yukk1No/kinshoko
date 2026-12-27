@@ -381,7 +381,7 @@ export function useWallInteractions<T extends WallItem>({
       }
       if (e.key === " ") {
         e.preventDefault();
-        selectById(id, e);
+        if (!e.repeat) selectById(id, e);
         return;
       }
       if (isMenuKey(e)) {

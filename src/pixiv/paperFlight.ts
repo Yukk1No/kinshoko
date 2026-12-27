@@ -51,37 +51,14 @@ function wordRange(label: HTMLElement, word: string): Range | null {
   return null;
 }
 
-/** 一头的位置与纸面。量不到（已卸下、收起、滚出眼前）时为空。 */
-export function measure(side: Side, host: DOMRect): End | null {
-  const el = side.find();
-  if (!el?.isConnected) return null;
-  const at = (rect: DOMRect): Box => ({
-    x: rect.left - host.left,
-    y: rect.top - host.top,
-    width: rect.width,
-    height: rect.height,
-  });
-  const box = at(el.getBoundingClientRect());
-  if (box.width === 0 || box.y + box.height <= 0 || box.y >= host.height) return null;
+function appearance(el: HTMLElement, label: HTMLElement | null) {
   const paper = getComputedStyle(el);
-  const label = side.label ? el.querySelector<HTMLElement>(side.label) : null;
-  if (side.label && !label) return null;
-  let name: Box = { x: box.x + box.width / 2, y: box.y, width: 0, height: box.height };
-  let font = Number.NaN;
-  if (label) {
-    const text = getComputedStyle(label);
-    const inset = Number.parseFloat(text.paddingLeft) || 0;
-    const line = at(label.getBoundingClientRect());
-    name = { ...line, x: line.x + inset, width: line.width - inset * 2 };
-    font = Number.parseFloat(text.fontSize) || 1;
-    const part = side.word ? wordRange(label, side.word)?.getBoundingClientRect?.() : null;
-    if (part)
-      name = { ...name, x: part.left - host.left, width: Math.min(part.width, line.x + line.width - at(part).x) };
-  }
+  const text = label && getComputedStyle(label);
   return {
-    box,
-    name,
-    font,
+    el,
+    label,
+    inset: text ? Number.parseFloat(text.paddingLeft) || 0 : 0,
+    font: text ? Number.parseFloat(text.fontSize) || 1 : Number.NaN,
     radius: Number.parseFloat(paper.borderTopLeftRadius) || 0,
     background: paper.backgroundColor,
     shadow: paper.boxShadow,
@@ -89,18 +66,67 @@ export function measure(side: Side, host: DOMRect): End | null {
   };
 }
 
+type Sample = { el: HTMLElement | null; label: HTMLElement | null; end: End };
+
+/** 一程只缓存纸面与文字范围。换节点时重取，滚动、换行和资料晚到引起的几何变化每帧跟随。 */
+function reader(side: Side) {
+  let style: ReturnType<typeof appearance> | undefined;
+  let range: Range | null = null;
+  let content: string | null = null;
+  return (host: DOMRect): Sample | null => {
+    if (side.shot) return { el: null, label: null, end: side.shot.end };
+    const el = side.find();
+    if (!el?.isConnected) return null;
+    const at = (rect: DOMRect): Box => ({
+      x: rect.left - host.left,
+      y: rect.top - host.top,
+      width: rect.width,
+      height: rect.height,
+    });
+    const box = at(el.getBoundingClientRect());
+    if (box.width === 0 || box.y + box.height <= 0 || box.y >= host.height) return null;
+    const label = side.label ? el.querySelector<HTMLElement>(side.label) : null;
+    if (side.label && !label) return null;
+    if (style?.el !== el || style.label !== label) {
+      style = appearance(el, label);
+      content = null;
+    }
+    const { inset, font, radius, background, shadow, blur } = style;
+    let name: Box = { x: box.x + box.width / 2, y: box.y, width: 0, height: box.height };
+    if (label) {
+      const line = at(label.getBoundingClientRect());
+      name = { ...line, x: line.x + inset, width: line.width - inset * 2 };
+      if (side.word && (content !== label.textContent || range?.collapsed)) {
+        content = label.textContent;
+        range = wordRange(label, side.word);
+      }
+      const part = range?.getBoundingClientRect?.();
+      if (part) {
+        const x = part.left - host.left;
+        name = { ...name, x, width: Math.min(part.width, line.x + line.width - x) };
+      }
+    }
+    return { el, label, end: { box, name, font, radius, background, shadow, blur } };
+  };
+}
+
+export function measure(side: Side, host: DOMRect): End | null {
+  return reader(side)(host)?.end ?? null;
+}
+
 /** 照下只有这一头才有的内容，字留空。 */
-function portray(side: Side): HTMLElement | null {
-  const el = side.find();
+function portray(side: Side, el: HTMLElement | null): HTMLElement | null {
   if (!el || side.open) return null;
+  const width = el.offsetWidth;
+  const height = el.offsetHeight;
   const copy = el.cloneNode(true) as HTMLElement;
   for (const node of [copy, ...copy.querySelectorAll<HTMLElement>("*")])
     for (const attr of ["id", "data-user-id", "data-flying", "role", "tabindex", "aria-label"])
       node.removeAttribute(attr);
   // 纸面由飞着的这张自己画，照来的只留内容。
   Object.assign(copy.style, {
-    width: `${el.offsetWidth}px`,
-    height: `${el.offsetHeight}px`,
+    width: `${width}px`,
+    height: `${height}px`,
     maxWidth: "none",
     background: "none",
     backdropFilter: "none",
@@ -120,16 +146,17 @@ function portray(side: Side): HTMLElement | null {
 }
 
 export function shoot(side: Side, host: HTMLElement): Shot | null {
-  const end = measure(side, host.getBoundingClientRect());
-  return end && { end, face: portray(side) };
+  const sample = reader(side)(host.getBoundingClientRect());
+  return sample && { end: sample.end, face: portray(side, sample.el) };
 }
 
 /** `q` 从 0（`a`）走到 1（`b`）。中途掉头从当前的 `q` 走回去。 */
-export function startFlight(host: HTMLElement, a: Side, b: Side, text: () => string, start: 0 | 1): Flight | null {
+export function startFlight(host: HTMLElement, a: Side, b: Side, text: string | null, start: 0 | 1): Flight | null {
   const frame = () => host.getBoundingClientRect();
-  let small = a.shot?.end ?? measure(a, frame());
-  let large = b.shot?.end ?? measure(b, frame());
-  if (!small || !large) return null;
+  const readA = reader(a);
+  const readB = reader(b);
+  let small: End | undefined;
+  let large: End | undefined;
 
   const plate = document.createElement("div");
   plate.className = "pw-flight-plate";
@@ -137,30 +164,33 @@ export function startFlight(host: HTMLElement, a: Side, b: Side, text: () => str
   label.className = "pw-flight-name k-name";
   const faces = new Map<Side, HTMLElement>();
   /** 到用得着时才照，照的是那时的样子。 */
-  const face = (side: Side, wanted: boolean) => {
-    if (!faces.has(side) && wanted) {
-      const copy = side.shot ? side.shot.face : portray(side);
-      if (copy) {
-        plate.prepend(copy);
-        faces.set(side, copy);
-      }
-    }
-    return faces.get(side);
+  const face = (side: Side, sample: Sample | null, wanted: boolean) => {
+    if (!wanted || faces.has(side)) return faces.get(side);
+    return side.shot ? side.shot.face : portray(side, sample?.el ?? null);
   };
   const marked = new Set<HTMLElement>();
-  const hide = (side: Side) => {
-    const el = side.find();
+  const hide = (side: Side, el: HTMLElement | null | undefined) => {
     if (!el || side.open || el.dataset.flying !== undefined) return;
     el.dataset.flying = "";
     marked.add(el);
   };
 
+  let shadow: string | undefined;
+  let blur: string | undefined;
+  let fontSize: number | undefined;
   const draw = (q: number) => {
     const rect = frame();
-    // 两头都现量：资料晚到会改排版，名录也可能还在滚。已经卸下的那头用最后量到的。
-    if (!a.shot) small = measure(a, rect) ?? small!;
-    if (!b.shot) large = measure(b, rect) ?? large!;
-    const [from, to] = [small!, large!];
+    const first = readA(rect);
+    const second = readB(rect);
+    // 已经卸下的那头用最后量到的位置。补拍要读 offsetWidth / offsetHeight，也放在写入之前。
+    small = first?.end ?? small;
+    large = second?.end ?? large;
+    if (!small || !large) return false;
+    const from = small;
+    const to = large;
+    const faceA = face(a, first, q < 0.4);
+    const faceB = face(b, second, q > 0.6);
+    const title = text ?? second?.label?.textContent ?? first?.label?.textContent;
     const box = (key: keyof Box) => mix(from.box[key], to.box[key], q);
     const [x, y] = [box("x"), box("y")];
     const share = ramp(q, 0, 1) * 100;
@@ -173,36 +203,51 @@ export function startFlight(host: HTMLElement, a: Side, b: Side, text: () => str
       height: `${box("height")}px`,
       borderRadius: `${mix(from.radius, to.radius, q)}px`,
       background: `color-mix(in srgb, ${paperB.background} ${share}%, ${paperA.background})`,
-      boxShadow: q < 0.5 ? paperA.shadow : paperB.shadow,
-      backdropFilter: paperA.blur,
       opacity: String(landing),
     });
+    const nextShadow = q < 0.5 ? paperA.shadow : paperB.shadow;
+    if (shadow !== nextShadow) {
+      shadow = nextShadow;
+      plate.style.boxShadow = shadow;
+    }
+    if (blur !== paperA.blur) {
+      blur = paperA.blur;
+      plate.style.backdropFilter = blur;
+    }
     // 字是同一行：按大的那头排，缩放到此刻的大小，不换成另一份。
     const [fontA, fontB] = [from.font || to.font, to.font || from.font];
     const font = Math.max(fontA, fontB);
     const scale = mix(fontA, fontB, q) / font;
     const left = mix(from.name.x, to.name.x, q);
     const middle = mix(from.name.y + from.name.height / 2, to.name.y + to.name.height / 2, q);
-    label.textContent = text() || label.textContent;
-    label.style.fontSize = `${font}px`;
+    if (title && title !== label.textContent) label.textContent = title;
+    if (fontSize !== font) {
+      fontSize = font;
+      label.style.fontSize = `${font}px`;
+    }
     // 去往没有字的那一头时照原来的宽，走着淡掉。
     const width = mix(a.label ? from.name.width : to.name.width, b.label ? to.name.width : from.name.width, q);
     label.style.width = `${Math.ceil(width / scale)}px`;
     label.style.transform = `translate(${left - x}px, ${middle - y}px) scale(${scale}) translateY(-50%)`;
     // 别的内容跟着字走，不会被还在路上的字压住。
-    const place = (side: Side, end: End, copy: HTMLElement | undefined, opacity: number) => {
-      hide(side);
+    const place = (side: Side, end: End, copy: HTMLElement | null | undefined, opacity: number) => {
       if (!copy) return;
+      if (!faces.has(side)) {
+        plate.prepend(copy);
+        faces.set(side, copy);
+      }
       copy.style.opacity = String(opacity);
       const nameTop = end.name.y + end.name.height / 2 - end.box.y;
       copy.style.transform = `translate(${left - x - (end.name.x - end.box.x)}px, ${middle - y - nameTop}px)`;
     };
-    place(a, from, face(a, q < 0.4), 1 - ramp(q, 0, 0.35));
-    place(b, to, face(b, q > 0.6), ramp(q, 0.65, 1));
+    hide(a, first?.el);
+    hide(b, second?.el);
+    place(a, from, faceA, 1 - ramp(q, 0, 0.35));
+    place(b, to, faceB, ramp(q, 0.65, 1));
+    return true;
   };
 
   plate.append(label);
-  host.append(plate);
   let q: number = start;
   let playing: AnimationPlaybackControls | null = null;
   const end = () => {
@@ -211,7 +256,8 @@ export function startFlight(host: HTMLElement, a: Side, b: Side, text: () => str
     plate.remove();
     for (const el of marked) delete el.dataset.flying;
   };
-  draw(q);
+  if (!draw(q)) return null;
+  host.append(plate);
   return {
     end,
     shot() {

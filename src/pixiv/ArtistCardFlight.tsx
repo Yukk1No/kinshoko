@@ -78,9 +78,9 @@ function cardFlight(host: HTMLElement, id: string, start: 0 | 1): Flight | null 
   const hero: Side = { find: () => heroOf(page, id), label: HERO_NAME };
   // 减弱动效：不移动，旧的一面短短淡掉（pixiv.css）。
   if (reducedNow()) {
-    const seen = [card, hero].every((side) => measure(side, host.getBoundingClientRect()));
+    const rect = host.getBoundingClientRect();
+    const seen = [card, hero].every((side) => measure(side, rect));
     return seen ? { go: (_, landed) => landed(), end: () => {}, shot: () => ({ end: null!, face: null }) } : null;
   }
-  const name = () => (hero.find() ?? card.find())?.querySelector(".k-name")?.textContent ?? "";
-  return startFlight(host, card, hero, name, start);
+  return startFlight(host, card, hero, null, start);
 }
