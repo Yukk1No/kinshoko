@@ -18,7 +18,10 @@ use super::CloseOnDrop;
 use super::session::{Pending, transition};
 use crate::blocking;
 use crate::command_error::CommandError;
-use crate::desktop::{clipboard::PreparedImage, history_changed, lock, pins, state};
+use crate::desktop::{
+    clipboard::{CopyRequest, PreparedImage},
+    history_changed, lock, pins, state,
+};
 use crate::ui_text::Text;
 
 /// Recheck the frozen source after decoding, while the final visibility permit is held.
@@ -102,13 +105,14 @@ pub async fn finish_capture(
     };
     // 框选窗口留到结果可用（剪贴板写好／钉图已显示）才隐藏，期间页面显示进度（#127）：
     // 读大原图可能要一秒左右，先关掉窗口会让人以为按键没生效。
+    let request = matches!(action, CaptureAction::Copy).then(CopyRequest::begin);
     blocking::command(move || {
         // 出错甚至 panic 也要结束会话、隐藏窗口，否则之后的 F1 都被当成还在截。
         let close = CloseOnDrop(&app, &token);
         let started = std::time::Instant::now();
         let origin = pending.origin;
         let mut saved = false;
-        let result = finish_blocking(&app, pending, region, action, &mut saved);
+        let result = finish_blocking(&app, pending, region, action, request, &mut saved);
         if let Ok(Some(pin)) = &result {
             pins::wait_shown(&app, pin, Duration::from_secs(5));
             // 框选窗口关掉时系统把激活交还给原来的窗口；它若是置顶窗口就会盖住新钉图。
@@ -137,6 +141,7 @@ fn finish_blocking(
     pending: Pending,
     region: Region,
     action: CaptureAction,
+    request: Option<CopyRequest<'_>>,
     saved: &mut bool,
 ) -> Result<Option<String>, CommandError> {
     let references: Vec<_> = pending
@@ -199,7 +204,7 @@ fn finish_blocking(
                 CaptureOutcome::CopyReference(_) | CaptureOutcome::CopyCapture(_) => {
                     clipboard
                         .expect("copy draft prepared clipboard formats")
-                        .commit(app)?;
+                        .commit_for(app, request.expect("copy confirmed before dispatch"))?;
                     None
                 }
                 CaptureOutcome::PinCapture(entry) => Some(pins::open(

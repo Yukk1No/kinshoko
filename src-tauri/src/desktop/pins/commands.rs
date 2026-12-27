@@ -66,8 +66,12 @@ pub fn pin_clipboard_in_background(app: &AppHandle) {
     });
 }
 
-pub fn copy_to_clipboard(app: &AppHandle, image: &RgbaImage) -> Result<(), CommandError> {
-    super::super::clipboard::PreparedImage::prepare(image)?.commit(app)
+pub(super) fn copy_to_clipboard(
+    app: &AppHandle,
+    image: &RgbaImage,
+    request: super::super::clipboard::CopyRequest<'_>,
+) -> Result<(), CommandError> {
+    super::super::clipboard::PreparedImage::prepare(image)?.commit_for(app, request)
 }
 
 #[tauri::command]

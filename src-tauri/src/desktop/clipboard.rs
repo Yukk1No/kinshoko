@@ -23,13 +23,10 @@ fn clipboard_sequence() -> Option<u32> {
     }
 }
 
-pub(super) enum CopyRequest<'a> {
-    Unconditional,
-    Reference {
-        latest: &'a Mutex<u64>,
-        generation: u64,
-        sequence: Option<u32>,
-    },
+pub(super) struct CopyRequest<'a> {
+    latest: &'a Mutex<u64>,
+    generation: u64,
+    sequence: Option<u32>,
 }
 
 impl<'a> CopyRequest<'a> {
@@ -41,7 +38,7 @@ impl<'a> CopyRequest<'a> {
     fn start(latest: &'a Mutex<u64>, read_sequence: impl FnOnce() -> Option<u32>) -> Self {
         let mut generation = lock(latest);
         *generation += 1;
-        Self::Reference {
+        Self {
             latest,
             generation: *generation,
             sequence: read_sequence(),
@@ -53,14 +50,11 @@ impl<'a> CopyRequest<'a> {
         read_sequence: impl FnOnce() -> Option<u32>,
         write: impl FnOnce() -> Result<(), CommandError>,
     ) -> Result<(), CommandError> {
-        let Self::Reference {
+        let Self {
             latest,
             generation,
             sequence,
-        } = self
-        else {
-            return write();
-        };
+        } = self;
         // Serialize registration with the final write only. A newer request must
         // not snapshot an intermediate sequence between PNG and DIBV5.
         let current = lock(latest);
@@ -143,10 +137,6 @@ impl PreparedImage {
     /// Caller has revalidated its authority and holds the final visibility permit.
     /// Encoding and pixel conversion have finished. Opening failure preserves the old contents.
     /// After the first OS set starts, Windows has no transaction to roll back both formats.
-    pub(super) fn commit(self, app: &AppHandle) -> Result<(), CommandError> {
-        self.commit_for(app, CopyRequest::Unconditional)
-    }
-
     pub(super) fn commit_for(
         self,
         app: &AppHandle,
@@ -365,6 +355,55 @@ mod tests {
 #[cfg(test)]
 mod request_tests {
     use super::*;
+
+    #[test]
+    fn history_copy_registers_before_loading_the_capture() {
+        let source = include_str!("mod.rs")
+            .split_once("async fn copy_capture(")
+            .unwrap()
+            .1;
+        let (before, worker) = source.split_once("blocking::command").unwrap();
+        assert!(before.contains("CopyRequest::begin()"));
+        assert!(worker.contains("copy_capture_image(&app, &id, request)"));
+        assert!(include_str!("pins/commands.rs").contains("commit_for(app, request)"));
+    }
+
+    #[test]
+    fn capture_pin_forwards_the_menu_request_through_conversion() {
+        let menu = include_str!("pins/menu_actions.rs");
+        assert!(menu.contains("copy_capture_image(&app, &capture_id, request)"));
+        assert!(menu.contains("copy_to_clipboard(app, &image, request)"));
+    }
+
+    #[test]
+    fn confirmed_selection_registers_only_copy_before_dispatch() {
+        let finish = include_str!("capture/finish.rs");
+        let (before, worker) = finish.split_once("blocking::command").unwrap();
+        assert!(before.contains("matches!(action, CaptureAction::Copy).then(CopyRequest::begin)"));
+        assert!(worker.contains(".commit_for("));
+    }
+
+    #[test]
+    fn pending_history_pin_and_selection_cannot_replace_new_clipboard_contents() {
+        let latest = Mutex::new(0);
+        let history = CopyRequest::start(&latest, || Some(42));
+        let pin = CopyRequest::start(&latest, || Some(42));
+        let selection = CopyRequest::start(&latest, || Some(42));
+        // Even before the selection writes, neither earlier worker may commit.
+        for pending in [pin, history] {
+            assert!(
+                pending
+                    .write_if_current(|| Some(42), || panic!("stale capture"))
+                    .is_err()
+            );
+        }
+        // Another application copies text while the selection is being encoded.
+        assert!(
+            selection
+                .write_if_current(|| Some(43), || panic!("text overwritten"))
+                .is_err()
+        );
+    }
 
     #[test]
     fn late_copy_cannot_overwrite_a_newer_request_even_with_the_same_sequence() {
