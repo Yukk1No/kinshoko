@@ -18,6 +18,7 @@ type Props = {
   /** 显示尺寸与原图像素之比。 */
   scale: number;
   windowControls: boolean;
+  observing: boolean;
   hidden: boolean;
   focus: boolean;
   onFocusToggle: () => void;
@@ -34,6 +35,7 @@ export function ViewerBar({
   zoomAt,
   scale,
   windowControls,
+  observing,
   hidden,
   focus,
   onFocusToggle,
@@ -59,7 +61,9 @@ export function ViewerBar({
   const focusLabel = t(focus ? "tools.exitFocus" : "tools.focus");
   // Budget fixed slots before distributing the remainder. Neither filename nor zoom digits change the layout.
   const room = (width || 1024) - (windowControls ? 118 : 0);
-  const navigation = position && room >= 278;
+  // Beside floating Details even the 96px minimum fits both arrows and More.
+  // Active transformations take priority over arrows when they must share those slots.
+  const navigation = position && (room >= 278 || (!windowControls && !observing && room >= 96));
   const showFocus = room >= 200;
   const showBack = room >= 164;
   const showIndex = position && room >= 414;
@@ -106,38 +110,40 @@ export function ViewerBar({
           {name}
         </span>
       </Tip>
+      {position && (
+        <span data-viewer-index="" className={showIndex ? "viewer-index" : "sr-only"}>
+          {counter}
+        </span>
+      )}
       {navigation && (
-        <>
-          {showIndex && <span className="viewer-index">{counter}</span>}
-          <div ref={slotRef} className="viewer-navigation">
-            <Tip label={t("previous")} keys="←">
-              <button
-                type="button"
-                className="k-icon-btn"
-                aria-label={t("previous")}
-                ref={previous}
-                disabled={previousDisabled}
-                onClick={() => onStep?.(-1)}
-                data-kubai-trigger
-              >
-                <ChevronLeft size={13} trigger="parent" strokeWidth={2} />
-              </button>
-            </Tip>
-            <Tip label={t("next")} keys="→">
-              <button
-                type="button"
-                className="k-icon-btn"
-                aria-label={t("next")}
-                ref={next}
-                disabled={nextDisabled}
-                onClick={() => onStep?.(1)}
-                data-kubai-trigger
-              >
-                <ChevronRight size={13} trigger="parent" strokeWidth={2} />
-              </button>
-            </Tip>
-          </div>
-        </>
+        <div ref={slotRef} className="viewer-navigation">
+          <Tip label={t("previous")} keys="←">
+            <button
+              type="button"
+              className="k-icon-btn"
+              aria-label={t("previous")}
+              ref={previous}
+              disabled={previousDisabled}
+              onClick={() => onStep?.(-1)}
+              data-kubai-trigger
+            >
+              <ChevronLeft size={13} trigger="parent" strokeWidth={2} />
+            </button>
+          </Tip>
+          <Tip label={t("next")} keys="→">
+            <button
+              type="button"
+              className="k-icon-btn"
+              aria-label={t("next")}
+              ref={next}
+              disabled={nextDisabled}
+              onClick={() => onStep?.(1)}
+              data-kubai-trigger
+            >
+              <ChevronRight size={13} trigger="parent" strokeWidth={2} />
+            </button>
+          </Tip>
+        </div>
       )}
       {zoom && (
         <div ref={slotRef} className="viewer-zoom" data-viewer-zoom>

@@ -151,9 +151,8 @@ describe.runIf(browserAvailable())("viewer top row", () => {
       expect(button.width).toBe(32);
       expect(button.reachable).toBe(true);
     }
-    if (entry.navigation && bar.width >= 278) expect(navigation.width).toBeGreaterThan(0);
-    if (entry.navigation && bar.width >= 414)
-      expect(counter).toBe(entry.navigation === "long" ? "23,456 / 100,000" : "2 / 3");
+    if (entry.navigation && bar.width >= 96) expect(navigation.width).toBeGreaterThan(0);
+    if (entry.navigation) expect(counter).toBe(entry.navigation === "long" ? "23,456 / 100,000" : "2 / 3");
     if (wide.includes(entry)) {
       expect(buttons).toEqual(results[0].buttons);
       expect(controls.map((c) => c.id)).toEqual([

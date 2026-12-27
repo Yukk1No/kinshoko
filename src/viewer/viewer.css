@@ -433,6 +433,7 @@
     padding-inline: 0;
     gap: 0;
   }
+  .viewer-navigation,
   .viewer-tools .k-dock {
     gap: 0;
   }

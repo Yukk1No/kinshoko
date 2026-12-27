@@ -57,7 +57,8 @@ export function ViewerDock({
 
   // Reserve active image transformations before filling the remaining slots in tool order.
   const active = (item: DockItem) =>
-    item !== "sep" && (item.id === "pinVisible" || ((item.id === "flip" || item.id === "grayscale") && item.pressed));
+    item !== "sep" &&
+    ((item.id === "pinVisible" && width >= 66) || ((item.id === "flip" || item.id === "grayscale") && item.pressed));
   const pinned = items.filter(active);
   let visible: DockItem[] = fits ? items : [...pinned, overflow];
   let hidden: DockItem[] = [];

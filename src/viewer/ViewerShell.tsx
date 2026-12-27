@@ -238,6 +238,7 @@ export function ViewerShell({
           hidden={hidden}
           focus={focus}
           onFocusToggle={toggleFocus}
+          observing={grayscale || geometry.flipped}
           windowControls={inspectorOpen !== undefined && (!inspectorOpen || focus)}
           width={viewport.width}
           tools={(available, extra) => (

@@ -75,7 +75,7 @@ const result = {
   controls,
   bar: box(fixture.querySelector(".viewer-bar")!),
   buttons: [...fixture.querySelectorAll(".viewer-bar button")].map(box),
-  counter: fixture.querySelector(".viewer-index")?.textContent,
+  counter: fixture.querySelector("[data-viewer-index]")?.textContent,
   navigation: fixture.querySelector(".viewer-navigation")?.getBoundingClientRect().toJSON(),
 };
 const send = (extra: object) => parent.postMessage({ ...result, ...extra }, "*");

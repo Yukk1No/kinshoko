@@ -275,6 +275,26 @@ describe("Viewer Dock overflow", () => {
     expect(close).toHaveBeenCalledOnce();
   });
 
+  it("200% 浮动详情旁 96px 宽仍能直接翻页并读到序号", () => {
+    narrowStage(96);
+    const step = vi.fn();
+    render(
+      <Viewer
+        libraryId="L1"
+        inspectorOpen
+        card={card}
+        position={{ index: 1, total: 3 }}
+        onStep={step}
+        onClose={() => {}}
+      />,
+    );
+    expect(screen.getByText("2 / 3")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "上一张" }));
+    fireEvent.click(screen.getByRole("button", { name: "下一张" }));
+    expect(step.mock.calls).toEqual([[-1], [1]]);
+    expect(screen.getByRole("button", { name: "更多工具" })).toBeTruthy();
+  });
+
   it("offers all four Background swatches in the narrow Dock's overflow", async () => {
     narrowStage(400);
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
