@@ -2,6 +2,11 @@
 export default {
   label: "图片墙",
   retry: "重试",
+  offline: {
+    title: "图库未连接",
+    hint: "请接上硬盘或检查图库位置，再刷新。",
+    refresh: "刷新",
+  },
   /** 墙上已有图时没读到：翻页时与整面重新读取时。 */
   readMoreFailed: "无法读取更多图片：{{error}}",
   rereadFailed: "无法读取图片：{{error}}",

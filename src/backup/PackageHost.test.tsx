@@ -6,7 +6,15 @@ import { fakeBackend } from "../test/backend";
 import { registeredLibrariesMirror } from "../state/library";
 import { ToastProvider } from "../ui/Toast";
 import { planNames, view } from "./BackupFileRestore.fixtures";
-import { closeAllPackages, openPackages, packagePath, usePackageRequest } from "./kinshokoFile";
+import {
+  closeAllPackages,
+  closeSettingsPackage,
+  openPackageDialog,
+  openPackages,
+  packagePath,
+  showPackage,
+  usePackageRequest,
+} from "./kinshokoFile";
 import { PackageHost } from "./PackageHost";
 
 afterEach(() => {
@@ -183,5 +191,71 @@ describe("双击 .ksk 文件打开（#1143）", () => {
     });
     host();
     expect(await screen.findByText("这不是 Kinshoko 文件")).toBeTruthy();
+  });
+
+  it("恢复对话框关闭后才读取后来的文件，重复路径去重，坏文件只报一次并继续", async () => {
+    let queued = ["A.ksk"];
+    const api = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      take_opened_files: () => queued.splice(0),
+      open_package: ({ path }) => {
+        if (path === "bad.ksk") throw { code: "notAKinshokoFile" };
+        return { kind: "backup", view: view({ path }) };
+      },
+    });
+    const reads = () => api.calls("open_package").map((c) => c.args.path);
+    host();
+    await screen.findByRole("dialog", { name: "恢复图库" });
+    queued = ["A.ksk", "bad.ksk", "B.ksk", "B.ksk"];
+    await act(() => emit("open-files"));
+    expect(reads()).toEqual(["A.ksk"]);
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    expect(await screen.findByText("这不是 Kinshoko 文件")).toBeTruthy();
+    await screen.findByRole("dialog", { name: "恢复图库" });
+    expect(reads()).toEqual(["A.ksk", "bad.ksk", "B.ksk"]);
+  });
+
+  it("设置恢复页和下一份的在途读取都挡住后面的双击，全部关闭使迟到结果作废", async () => {
+    const read = Promise.withResolvers<void>();
+    let queued = ["B.ksk"];
+    const api = fakeBackend.typed({
+      take_opened_files: () => queued.splice(0),
+      open_package: async ({ path }) => {
+        await read.promise;
+        return { kind: "backup", view: view({ path }) };
+      },
+    });
+    showPackage({ kind: "backup", view: view({ path: "A.ksk" }) }, "settings");
+    host();
+    await act(async () => {});
+    expect(api.calls("open_package")).toHaveLength(0);
+    act(() => closeSettingsPackage());
+    await waitFor(() => expect(api.calls("open_package")).toHaveLength(1));
+    queued = ["C.ksk"];
+    await act(() => emit("open-files"));
+    expect(api.calls("open_package")).toHaveLength(1);
+    act(() => closeAllPackages());
+    await act(async () => read.resolve());
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(api.calls("open_package")).toHaveLength(1);
+  });
+
+  it("手选文件还在读时双击的文件也等候，手选失败后继续", async () => {
+    const first = Promise.withResolvers<never>();
+    const api = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      take_opened_files: () => ["B.ksk"],
+      open_package: ({ path }) => (path === "A.ksk" ? first.promise : { kind: "backup", view: view({ path }) }),
+    });
+    const opening = openPackageDialog("A.ksk").catch(() => {});
+    host();
+    await act(async () => {});
+    expect(api.calls("open_package")).toHaveLength(1);
+    await act(async () => {
+      first.reject({ code: "fileNeedsUpdate" });
+      await opening;
+    });
+    await screen.findByRole("dialog", { name: "恢复图库" });
+    expect(api.calls("open_package").map((c) => c.args.path)).toEqual(["A.ksk", "B.ksk"]);
   });
 });

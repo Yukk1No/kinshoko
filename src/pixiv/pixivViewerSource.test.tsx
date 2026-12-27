@@ -1,8 +1,12 @@
-import { act, fireEvent, render } from "@testing-library/react";
+import { act, fireEvent, render, renderHook } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { afterEach, expect, it, vi } from "vitest";
 import { work } from "./PixivCollect.fixtures";
+import { loadImageSize } from "./imageSize";
 import { ORIGINAL_DWELL_MS, PixivViewerImages, usePixivViewerSource } from "./pixivViewerSource";
+
+vi.mock("./imageSize", () => ({ loadImageSize: vi.fn() }));
+const measure = vi.mocked(loadImageSize);
 
 function Page({ id }: { id: string }) {
   const source = usePixivViewerSource(work(id), 0);
@@ -10,7 +14,60 @@ function Page({ id }: { id: string }) {
 }
 
 afterEach(() => {
+  measure.mockReset();
   vi.useRealTimers();
+});
+
+function stack(id: string) {
+  return work(id, { pages: [work("cover").pages[0], { ...work(id).pages[0], sourcePage: 1 }] });
+}
+
+it("预览测量失败只在本次借封面比例，折返后重新测量", async () => {
+  mockConvertFileSrc("windows");
+  measure.mockResolvedValueOnce(null).mockResolvedValue({ width: 400, height: 200 });
+  const { result, rerender } = renderHook((page) => usePixivViewerSource(stack("retry"), page), { initialProps: 1 });
+  await act(async () => {});
+  expect(result.current.sized).toBe(true);
+  expect(result.current.natural.height).toBe(1400);
+  rerender(0);
+  await act(async () => rerender(1));
+  expect(measure).toHaveBeenCalledTimes(2);
+  expect(result.current.natural.height).toBe(500);
+});
+
+it("预览比例最多保留最近访问的 256 项，命中会更新顺序", async () => {
+  mockConvertFileSrc("windows");
+  measure.mockResolvedValue({ width: 400, height: 200 });
+  const { rerender } = renderHook((id) => usePixivViewerSource(stack("ratio-" + id), 1), { initialProps: 0 });
+  await act(async () => {});
+  for (let i = 1; i < 256; i++) await act(async () => rerender(i));
+  rerender(0);
+  await act(async () => rerender(256));
+  rerender(0);
+  expect(measure).toHaveBeenCalledTimes(257);
+  await act(async () => rerender(1));
+  expect(measure).toHaveBeenCalledTimes(258);
+});
+
+it("原图尺寸最多保留最近访问的 256 项，折返命中立即挂载，淘汰后仍要停留", async () => {
+  mockConvertFileSrc("windows");
+  vi.useFakeTimers();
+  const { container, rerender } = render(<Page id="start" />);
+  const original = () => container.querySelector<HTMLImageElement>(".viewer-image");
+  for (let i = 0; i <= 256; i++) {
+    if (i === 256) rerender(<Page id="original-0" />);
+    rerender(<Page id={`original-${i}`} />);
+    act(() => vi.advanceTimersByTime(ORIGINAL_DWELL_MS));
+    const image = original()!;
+    Object.defineProperties(image, { naturalWidth: { value: 800 }, naturalHeight: { value: 600 } });
+    await act(async () => {
+      fireEvent.load(image);
+    });
+  }
+  rerender(<Page id="original-0" />);
+  expect(original()?.src).toContain("original-0_p0");
+  rerender(<Page id="original-1" />);
+  expect(original()).toBeNull();
 });
 
 it("折返已解码页立即挂回原图，新节点解码前由本页预览顶住", async () => {
