@@ -242,11 +242,13 @@ function BatchPreview({
           )}
           {unavailable.map((p) => (
             <p key={p.libraryId} className="k-description is-spaced" role="status">
-              {t("libraryUnavailable", {
-                library: libraryName(p.libraryId),
-                count: count(p.libraryId),
-                reason: p.error ? describeCommandError(p.error) : "",
-              })}
+              {emptyTrash
+                ? libraryFailures([p], libraryName)
+                : t("libraryUnavailable", {
+                    library: libraryName(p.libraryId),
+                    count: count(p.libraryId),
+                    reason: p.error ? describeCommandError(p.error) : "",
+                  })}
             </p>
           ))}
         </>
