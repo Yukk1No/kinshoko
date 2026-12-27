@@ -97,7 +97,7 @@
   border-radius: var(--r-s);
 }
 
-.card:hover {
+.card:where(:not([aria-selected="true"])):hover {
   outline: 1px solid var(--line-2);
   outline-offset: -1px;
 }
@@ -224,8 +224,12 @@
 }
 
 .card[aria-selected="true"] {
-  outline: 0;
   box-shadow: var(--selection-ring);
+}
+
+.card[aria-selected="true"]:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
 }
 
 /* 图片墙上叠成一摞的图集与原位托盘（#418）。排在上面的卡片规则之后。 */
@@ -367,6 +371,10 @@
 .card.is-stack:focus-visible > .stack-cover {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
+}
+
+.card.is-stack[aria-selected="true"]:focus-visible > .stack-cover {
+  outline-offset: var(--focus-inset);
 }
 
 /* 滚动中：保持静止的样子。 */

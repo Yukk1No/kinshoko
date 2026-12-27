@@ -233,6 +233,20 @@ function contrast(fg: string, bg: string, under?: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+it("画师筛选占位字在日夜两种纸面凹槽上都达到 4.5:1，放大镜沿用图标色", () => {
+  const directory = sheets["../pixiv/artist-directory.css"];
+  const box = cssRule(directory, ".pw-dir-searchbox");
+  expect(box.color).toBe("var(--ink-3)");
+  expect(box.background).toBe("color-mix(in srgb, var(--ink) 7%, transparent)");
+  const placeholder = cssRule(directory, ".pw-dir-search::placeholder");
+  expect(placeholder).toMatchObject({ color: "var(--ink-2)", opacity: "1" });
+  for (const theme of ["day", "night"] as const) {
+    const t = themeTokens(theme);
+    const [ink] = rgba(t["--ink"]);
+    expect(contrast(t["--ink-2"], `rgba(${ink}, 0.07)`, t["--surface"]), theme).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
 it("焦点环在纸面和浅沙底上至少有 3:1 的对比度，夜间仍用原来的金色", () => {
   expect(tokenDecls.find((d) => d.prop === "--focus-ring")?.value).toBe("2px solid var(--focus-ring-color)");
   expect(tokenDecls.find((d) => d.prop === "--paper-0")?.value).toBe("var(--surface)");

@@ -281,14 +281,14 @@ export function Dock({
           {tip && open !== tip.id && trayShown !== tip.id && !tip.expanded && (
             <motion.div
               ref={tipRef}
-              layoutId="k-dock-tip"
+              layoutId={reduced ? undefined : "k-dock-tip"}
               className="k-dock-tip"
               aria-hidden="true"
               style={{ left: tipX, x: "-50%" }}
-              initial={{ opacity: 0, y: reduced ? 0 : 4 }}
+              initial={reduced ? false : { opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              transition={reduced ? { duration: 0.1 } : arcSpring.snappy}
+              transition={reduced ? instant : arcSpring.snappy}
             >
               {tip.label}
               {tip.shortcut && <Keys accelerator={tip.shortcut} />}
