@@ -550,7 +550,10 @@ mod tests {
         pin.placement.scale = 0.25;
         assert_eq!(source_size(&pin, false), SourceSize::Width(50));
         assert_eq!(SourceSize::Width(50).upload_crop(&pin), None);
+        pin.placement.scale = 0.95;
+        assert_eq!(source_size(&pin, false), SourceSize::Full);
         pin.crop = None;
+        pin.placement.scale = 1.0;
         assert_eq!(source_size(&pin, false), SourceSize::Full);
         pin.placement.scale = 0.95;
         assert_eq!(source_size(&pin, false), SourceSize::Width(81));
