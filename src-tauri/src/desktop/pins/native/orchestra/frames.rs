@@ -111,7 +111,11 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         } else if f.look.veiled {
             live.reveal = Reveal::Idle;
         }
-        live.tucked = f.content != f.pin.rect();
+        if f.geometry {
+            // Only edge moves slide. A desk switch tucks with a click-through
+            // jump, while ordinary jumps may freely cross displays.
+            live.tucked = f.click_through || f.motion == PinMotion::Slide;
+        }
         live.target = f.content;
         live.pin = f.pin;
         live.look = f.look;

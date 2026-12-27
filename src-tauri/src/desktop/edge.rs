@@ -11,7 +11,7 @@ use std::time::Duration;
 use kinshoko_core::desktop::{DeskPin, PinMotion, PinMove, SavedPin, ScreenRect};
 use tauri::{AppHandle, Manager};
 
-use super::pins::{monitor_at, open_pins, show};
+use super::pins::{monitors, open_pins, show_edge};
 use super::{lock, state};
 
 mod focus;
@@ -76,7 +76,7 @@ pub fn toggle_in_background(app: &AppHandle) {
 
 fn toggle(app: &AppHandle) {
     crate::run_log::record(kinshoko_core::diagnostics::LogEvent::PinsHidden);
-    let pins: Vec<DeskPin> = open_pins(app).iter().map(desk_pin).collect();
+    let pins = desk_pins(&open_pins(app), &monitors());
     let toggle = lock(&state(app).edge).toggle(&pins);
     apply(app, &toggle.moves);
     if toggle.hidden {
@@ -90,7 +90,7 @@ pub(super) fn reveal(app: &AppHandle) {
     if !lock(&state(app).edge).any_hidden() {
         return;
     }
-    let pins: Vec<DeskPin> = open_pins(app).iter().map(desk_pin).collect();
+    let pins = desk_pins(&open_pins(app), &monitors());
     let moves = lock(&state(app).edge).reveal(&pins);
     apply(app, &moves);
 }
@@ -99,12 +99,13 @@ pub(super) fn reveal(app: &AppHandle) {
 /// 换桌要先改这份状态，所以换桌后的迟到召回在这里落空，不会把新桌的收起状态清掉。
 /// 返回 `false` 表示目标已经不在当前桌面。窗口移动仍在锁外做。
 pub(super) fn reveal_for_pin(app: &AppHandle, pin: &str) -> bool {
+    let screens = monitors();
     let moves = {
         let store = lock(&state(app).store);
         if !store.pins().iter().any(|p| p.id == pin) {
             return false;
         }
-        let pins: Vec<DeskPin> = store.pins().iter().map(desk_pin).collect();
+        let pins = desk_pins(store.pins(), &screens);
         lock(&state(app).edge).reveal(&pins)
     };
     apply(app, &moves);
@@ -113,25 +114,22 @@ pub(super) fn reveal_for_pin(app: &AppHandle, pin: &str) -> bool {
 
 /// 换了一桌钉图（#591）：之前是收起的，新钉图也直接收起（不带滑动）。
 pub(super) fn tuck_all(app: &AppHandle) {
-    let pins: Vec<DeskPin> = open_pins(app).iter().map(desk_pin).collect();
+    let pins = desk_pins(&open_pins(app), &monitors());
     let moves = lock(&state(app).edge).tuck_rest(&pins);
     apply_with(app, &moves, PinMotion::Jump);
 }
 
-fn desk_pin(pin: &SavedPin) -> DeskPin {
-    let home = pin.rect();
-    let centre = (
-        home.x + (home.width / 2) as i32,
-        home.y + (home.height / 2) as i32,
-    );
-    let monitor = monitor_at(centre.0, centre.1)
-        .or_else(|| monitor_at(home.x, home.y))
-        .map_or(home, |(m, _)| m);
-    DeskPin {
-        id: pin.id.clone(),
-        home,
-        monitor,
-    }
+fn desk_pins(pins: &[SavedPin], screens: &[ScreenRect]) -> Vec<DeskPin> {
+    pins.iter()
+        .map(|pin| {
+            let home = pin.rect();
+            DeskPin {
+                id: pin.id.clone(),
+                home,
+                monitor: DeskPin::monitor_for(home, screens.iter().copied()).unwrap_or(home),
+            }
+        })
+        .collect()
 }
 
 /// 让钉图滑到新位置（#64）：内容在窗口里动画，原生窗口不动（窗口就是显示器，#193）。
@@ -142,20 +140,7 @@ fn apply(app: &AppHandle, moves: &[PinMove]) {
 
 fn apply_with(app: &AppHandle, moves: &[PinMove], motion: PinMotion) {
     for m in moves {
-        let Some((width, height)) = lock(&state(app).store)
-            .get(&m.pin)
-            .map(SavedPin::window_size)
-        else {
-            continue;
-        };
-        let content = ScreenRect {
-            x: m.x,
-            y: m.y,
-            width,
-            height,
-        };
-        let click_through = lock(&state(app).edge).peeking(&m.pin) == Some(false);
-        show(app, &m.pin, content, motion, click_through);
+        show_edge(app, m, motion);
     }
 }
 

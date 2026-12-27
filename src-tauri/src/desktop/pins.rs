@@ -24,8 +24,8 @@ use std::time::Instant;
 use image::RgbaImage;
 use kinshoko_core::desktop::{
     CaptureEntry, CaptureSurface, OpenInKinshoko, PinCaptureMode, PinContent, PinMenu, PinMotion,
-    Placement, Region, SavedPin, ScreenRect, Screenshot, Turn, initial_scale, place_new_pin,
-    pull_onto_screen,
+    PinMove, Placement, Region, SavedPin, ScreenRect, Screenshot, Turn, initial_scale,
+    place_new_pin, pull_onto_screen,
 };
 use kinshoko_core::reference_groups::{Desk, ReferenceSource};
 use tauri::{AppHandle, Manager};
@@ -286,6 +286,49 @@ pub fn show(
     }
     if let Some(frame) = native_frame(app, pin, motion, true) {
         native::frame(app, frame);
+    }
+}
+
+/// Commit geometry and input together. Reserve the native version before
+/// releasing the edge lock so even reordered main-thread posts stay ordered.
+pub(super) fn show_edge(app: &AppHandle, movement: &PinMove, motion: PinMotion) {
+    let desktop = state(app);
+    let id = &movement.pin;
+    let (version, pin, content) = {
+        let store = lock(&desktop.store);
+        let version = native::Look::next_version();
+        let Some(pin) = store.get(id) else { return };
+        let edge = lock(&desktop.edge);
+        if !edge.is_current(movement) {
+            return;
+        }
+        let mut records = lock(&desktop.pins);
+        let Some(record) = records.get_mut(id).filter(|r| !r.closing) else {
+            return;
+        };
+        let content = ScreenRect {
+            x: movement.x,
+            y: movement.y,
+            ..pin.rect()
+        };
+        record.content = content;
+        record.click_through = movement.click_through;
+        (version, pin.clone(), content)
+    };
+    // Library reads and dispatch must run outside the desktop locks.
+    let look = look(app, &pin, version);
+    if lock(&desktop.edge).is_current(movement) {
+        native::frame(
+            app,
+            native::Frame {
+                pin,
+                content,
+                motion,
+                click_through: movement.click_through,
+                geometry: true,
+                look,
+            },
+        );
     }
 }
 
