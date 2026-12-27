@@ -460,6 +460,7 @@ function HomeCanvas({
 
       <CompassDock
         ref={setCompass}
+        leaving={leaving}
         place={place}
         onPlace={go}
         results={results !== null}
@@ -482,7 +483,7 @@ function HomeCanvas({
         }}
       />
 
-      <SearchFlight ref={searchFlight} word={results?.word ?? null} />
+      <SearchFlight ref={searchFlight} word={results?.word ?? null} viewKey={viewKey} searching={searching} />
 
       <DirectWorkViewer
         viewed={directHidden ? null : directWork}

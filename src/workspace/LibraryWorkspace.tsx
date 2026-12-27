@@ -347,6 +347,7 @@ export function LibraryWorkspace({
               workspaceScope={workspaceScope}
               setWorkspaceScope={setWorkspaceScope}
               hidden={hidden}
+              searchHotkey={!hidden && swapUnder !== "leave"}
               onOpenBrowse={onOpenBrowse}
               inspectorOpen={inspectorOpen}
               toggleInspector={previewing ? undefined : toggleInspector}

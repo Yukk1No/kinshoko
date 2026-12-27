@@ -36,6 +36,7 @@ type Props = {
   workspaceScope: WorkspaceScope;
   setWorkspaceScope: (scope: WorkspaceScope) => void;
   hidden: boolean;
+  searchHotkey: boolean;
   onOpenBrowse: () => void;
   inspectorOpen: boolean;
   toggleInspector?: () => void;
@@ -59,6 +60,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
   workspaceScope,
   setWorkspaceScope,
   hidden,
+  searchHotkey,
   onOpenBrowse,
   inspectorOpen,
   toggleInspector,
@@ -152,7 +154,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
           onChange={changeSearch}
           extras={searchExtras}
           lead={lead}
-          hotkey={!hidden}
+          hotkey={searchHotkey}
         />
         <div className="topbar-tools" data-tauri-drag-region>
           <ImportMenu

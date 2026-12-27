@@ -114,6 +114,7 @@ export function CompassDock({
   account = null,
   density = null,
   viewerOpen = false,
+  leaving = false,
   host,
   ref,
   now,
@@ -133,6 +134,7 @@ export function CompassDock({
   density?: CompassDensity | null;
   /** 有墙开着查看器：订阅搜索快捷键交给查看器，图片大小浮岛让开。 */
   viewerOpen?: boolean;
+  leaving?: boolean;
   /** 量宽高的主区；不传时量父元素。 */
   host?: HTMLElement | null;
   ref?: Ref<HTMLDivElement>;
@@ -200,7 +202,7 @@ export function CompassDock({
   if (accountOpen && (!account || mode !== "cruise" || viewerOpen)) setAccountOpen(false);
 
   usePageKeymap(SEARCH_OPEN_KEYS, () => search.onOpen(), {
-    disabled: mode === "selection",
+    disabled: leaving || mode === "selection",
     when: () => !viewerOpen && noOverlayOpen(),
   });
 

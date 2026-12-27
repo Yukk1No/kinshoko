@@ -29,6 +29,7 @@ function withSubscriptions(initial: SubscriptionStatus | "unavailable") {
     },
     subscription_status: () => (initial === "unavailable" ? Promise.reject("unavailable") : initial),
     subscriptions: [],
+    subscription_browse: { works: [], next: null },
   });
 }
 
@@ -112,6 +113,50 @@ describe("图片页与订阅页之间的过渡（上下翻）", () => {
     document
       .querySelector<HTMLElement>(".app-workspace:not([data-swap]) .sidebar-slot")
       ?.closest<HTMLElement>(".app-workspace");
+
+  afterEach(() => {
+    document.documentElement.style.removeProperty("--t-slow");
+  });
+
+  it.each([{ key: "f", ctrlKey: true }, { key: "/" }])("切页首帧和快速折返时，$key 只交给进入页", async (key) => {
+    withSubscriptions(status());
+    render(<App />);
+    await waitFor(() => expect(entry()).toBeTruthy());
+    document.documentElement.style.setProperty("--t-slow", "5s");
+    fireEvent.click(entry()!);
+    await screen.findByRole("main", { name: "订阅" });
+    expect(library()!.dataset.swapUnder).toBe("leave");
+    expect(fireEvent.keyDown(window, { ...key, isComposing: true })).toBe(true);
+    const dialog = document.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    document.body.append(dialog);
+    try {
+      expect(fireEvent.keyDown(window, key)).toBe(true);
+    } finally {
+      dialog.remove();
+    }
+    fireEvent.keyDown(window, key);
+    expect(document.activeElement?.matches(".pw-dock-search input")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "图片与文件夹" }));
+    expect(library()!.dataset.swapUnder).toBe("return");
+    fireEvent.keyDown(window, key);
+    expect(document.activeElement?.matches(".search-field input")).toBe(true);
+  });
+
+  it("订阅页已经停稳再返回，退场的 Dock 不抢查找", async () => {
+    withSubscriptions(status());
+    render(<App />);
+    await waitFor(() => expect(entry()).toBeTruthy());
+    fireEvent.click(entry()!);
+    await screen.findByRole("main", { name: "订阅" });
+    await waitFor(() => expect(library()!.hidden).toBe(true));
+    fireEvent.click(screen.getByRole("button", { name: "图片与文件夹" }));
+    expect(library()!.dataset.swapUnder).toBe("return");
+    fireEvent.keyDown(window, { key: "f", ctrlKey: true });
+    expect(document.activeElement?.matches(".search-field input")).toBe(true);
+    expect(document.querySelector(".pw-dock-search input")).toBeNull();
+  });
 
   it("去订阅页时图片页不藏、侧栏不收，停在原来那一页往上让；回去时从上面落回", async () => {
     withSubscriptions(status());
