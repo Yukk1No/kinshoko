@@ -34,7 +34,7 @@ pub use opened_files::*;
 pub use package::*;
 
 use operation::{BackupOperation, OperationKind, OperationSlot};
-pub(crate) use restoring::register_pending;
+pub use restoring::*;
 use restoring::{registered_names, restore};
 
 const GROUPS_DIR: &str = "reference-groups";
@@ -46,12 +46,16 @@ const CHECK_EVERY: Duration = Duration::from_secs(60);
 pub struct BackupState {
     plan: Mutex<PlanCache>,
     slot: Arc<OperationSlot>,
+    /// 启动补登记、重试、移除串行。新恢复和进度推送不等这个锁。
+    registration: Mutex<()>,
     /// 正在导出备份文件时的进度与取消标记。
     export: Mutex<Option<kinshoko_core::backup::PackageProgress>>,
     cancel_export: std::sync::atomic::AtomicBool,
     /// 正在恢复时原图写了多少与取消标记。
     restoring: Mutex<Option<kinshoko_core::backup::PackageProgress>>,
     cancel_restore: std::sync::atomic::AtomicBool,
+    /// 恢复好、还没登记上的图库，随状态推给界面；待办本身在恢复日志里。
+    unregistered: Mutex<Vec<kinshoko_core::backup::UnregisteredRestore>>,
 }
 
 /// 现在，带本地时区偏移。
@@ -163,12 +167,16 @@ impl BackupState {
         };
         let (running, last_report) = self.slot.snapshot();
         drop(cache);
+        let package_export = *lock(&self.export);
+        let restoring = *lock(&self.restoring);
+        let unregistered = lock(&self.unregistered).clone();
         BackupStatus {
             plan,
             running,
             last_report,
-            package_export: *lock(&self.export),
-            restoring: *lock(&self.restoring),
+            package_export,
+            restoring,
+            unregistered,
         }
     }
 }
@@ -199,6 +207,10 @@ pub(crate) fn on_notice(app: &AppHandle, notice: &AppNotice) {
     if matches!(notice, AppNotice::InterfaceLanguageChanged(_)) {
         publish(app);
     }
+    if matches!(notice, AppNotice::RegistryChanged) && app.try_state::<BackupState>().is_some() {
+        let app = app.clone();
+        std::thread::spawn(move || restoring::drop_waiting_registered(&app));
+    }
 }
 
 /// 应用启动时调用：管理状态，开始每分钟检查一次“空闲且到期”。
@@ -226,8 +238,9 @@ pub fn manage(app: &AppHandle) {
         .name("kinshoko-backup-idle".into())
         .spawn(move || {
             // 图库可能在没连上的网络盘上，不在启动路径里等。
-            if let Ok(groups) = groups(&app) {
-                register_pending(&app, &groups);
+            if let Err(error) = restoring::register_waiting(&app) {
+                // 不上界面：后台补登记失败记入运行日志。
+                crate::run_log::warn("补登记恢复出的图库", error);
             }
             loop {
                 std::thread::sleep(CHECK_EVERY);

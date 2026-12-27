@@ -13,14 +13,51 @@
 .backup-file-taken {
   flex-basis: 100%;
 }
-.backup-file-copies,
-.backup-file-done p {
+.backup-file-copies {
   margin: 0;
 }
-.backup-file-done {
+
+/* 恢复结果（`RestoreOutcome`）：一句话的结果、图库一块、其余一块，块与块之间只用留白分开。 */
+.restore-outcome {
   display: grid;
-  gap: 8px;
-  justify-items: start;
+  gap: 12px;
+}
+.restore-outcome-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.restore-outcome-head p {
+  margin: 0;
+}
+.restore-outcome-title {
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.restore-outcome-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--ok-soft);
+  color: var(--ok-strong);
+}
+.restore-outcome-mark.is-warn {
+  background: var(--warn-soft);
+  color: var(--warn-strong);
+}
+.restore-outcome-done {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+/* 原因是这一组图库共同的，占一整行，底色与上面的行分开。 */
+.restore-outcome-reason {
+  justify-content: space-between;
+  background: var(--warn-soft);
 }
 
 /* 替换偏好设置前的影响（`ReplacePreview`）：提醒在上，其余两句是普通正文。 */

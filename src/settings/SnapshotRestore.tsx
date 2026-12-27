@@ -6,14 +6,14 @@ import type { SnapshotList } from "../bindings/SnapshotList";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import type { Stamp } from "../bindings/Stamp";
 import type { UnreadableSnapshot } from "../bindings/UnreadableSnapshot";
-import { groupLabel } from "../desktop/groupLabel";
 import { backupSnapshots, backupSourceSnapshots, pickFolder, restoreBackup, restoreBackupSource } from "../ipc";
 import { BACKUP_STATUS_KEY, backupStatusMirror } from "../state/settings";
 import { describeCommandError, isErrorCode } from "../ipc/commandError";
+import { RestoreOutcome } from "../backup/RestoreOutcome";
 import { RestoreProgress } from "../backup/RestoreProgress";
+import { useAddToList } from "../backup/addToList";
 import { formatMoment } from "../i18n/format";
 import { i18n } from "../i18n/instance";
-import { StatusPill } from "../ui/SettingsList";
 import { restorePoints } from "./restorePoints";
 import { EmptyState } from "../ui/EmptyState";
 
@@ -359,38 +359,26 @@ function RestorePoints({ snapshots }: { snapshots: SnapshotSummary[] }) {
   );
 }
 
-export function RestoreResult({ report }: { report: RestoreReport }) {
-  const { t } = useTranslation("backup");
-  const { check } = report;
-  const names = (list: string[]) => list.join(t("separator")) || t("none");
-  const problems = [...check.originals.problems, ...check.curation.problems, ...check.groups.problems];
-  const hasGroups = report.groups.length > 0 || check.groups.checked > 0;
+/** 设置行里没有底栏：图库没加入列表时，按钮跟在原因后面。 */
+function RestoreResult({ report }: { report: RestoreReport }) {
+  const { t } = useTranslation("backup", { keyPrefix: "file" });
+  const [unregistered, setUnregistered] = useState(report.unregistered);
+  const joining = useAddToList(unregistered, setUnregistered);
   return (
-    <div className="backup-result" aria-label={t("restore.result")}>
-      <p role={problems.length === 0 ? "status" : "alert"}>
-        <StatusPill tone={problems.length === 0 ? "ok" : "warn"}>
-          {problems.length === 0 ? t("restore.complete") : t("restore.problems")}
-        </StatusPill>{" "}
-        {hasGroups
-          ? t("restore.check", { originals: check.originals.checked, groups: check.groups.checked }) +
-            (problems.length === 0 ? t("restore.consistent") : t("restore.checked"))
-          : t(problems.length === 0 ? "restore.checkOriginalsConsistent" : "restore.checkOriginals", {
-              originals: check.originals.checked,
-            })}
-      </p>
-      {problems.length > 0 && (
-        <ul>
-          {problems.map((p, i) => (
-            <li key={i}>{describeCommandError(p)}</li>
-          ))}
-        </ul>
-      )}
-      <p>
-        {t("restore.restored", {
-          libraries: names(report.libraries.map((l) => l.library.name)),
-          groups: names(report.groups.map(groupLabel)),
-        })}
-      </p>
-    </div>
+    <RestoreOutcome
+      report={{ ...report, unregistered }}
+      reason={joining.reason}
+      again={joining.again}
+      action={
+        <button
+          type="button"
+          className="k-btn is-sm is-primary"
+          disabled={joining.busy}
+          onClick={() => void joining.run()}
+        >
+          <span className="k-label">{t(joining.busy ? "adding" : "addToList")}</span>
+        </button>
+      }
+    />
   );
 }

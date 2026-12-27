@@ -1,3 +1,4 @@
+import { empty } from "./settings/Backup.fixtures";
 import { useEffect, useState } from "react";
 import { SearchBox } from "./search/SearchBox";
 import { useUiLang } from "./i18n";
@@ -233,6 +234,7 @@ export function backend(
       return null;
     },
     workspace_status: () => status(),
+    backup_status: () => empty,
     workspace_directories: () =>
       Promise.resolve(answer("registered_libraries")).then(async (value) => {
         const libraries = (value ?? []) as LibraryRegistration[];

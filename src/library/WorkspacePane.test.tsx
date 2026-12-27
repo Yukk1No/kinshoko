@@ -1,3 +1,4 @@
+import { empty } from "../settings/Backup.fixtures";
 import { FrozenContext } from "../workspace/frozenConsumers";
 import { frozenFixture } from "../workspace/frozenSelection.fixtures";
 import { FrozenSelection } from "../workspace/frozenSelection";
@@ -14,6 +15,7 @@ const READS = new Set([
   "workspace_directories",
   "safe_mode",
   "smart_folders",
+  "backup_status",
   "smart_folder_counts",
   "convert_eagle_smart_folders",
 ]);
@@ -51,7 +53,7 @@ it("选中某库内的范围时只展开该库，选“全部图片”时全部�
 });
 
 it("拖动图片悬停在折起的图库上约 0.6 秒自动展开，离开或放下后恢复折起", async () => {
-  const fake = fakeBackend.typed({ workspace_directories: directories, edit: [] });
+  const fake = fakeBackend.typed({ backup_status: empty, workspace_directories: directories, edit: [] });
   const calls = () => fake.calls().filter((call) => !READS.has(call.command));
   await loaded();
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
@@ -125,6 +127,7 @@ it("已展开的图库不受拖动悬停影响，放下后保持展开", async (
 
 it("每个已连接图库的目录都可以直接整理，请求带上该图库的身份（ADR-0008，#112）", async () => {
   const fake = fakeBackend.typed({
+    backup_status: empty,
     workspace_directories: directories,
     create_folder: "new-folder",
     rename_folder: null,
@@ -160,7 +163,7 @@ it("每个已连接图库的目录都可以直接整理，请求带上该图库�
 });
 
 it("新建文件夹放在所选库当前打开的文件夹里", async () => {
-  const fake = fakeBackend.typed({ workspace_directories: directories, create_folder: "new" });
+  const fake = fakeBackend.typed({ backup_status: empty, workspace_directories: directories, create_folder: "new" });
   const calls = () => fake.calls().filter((call) => !READS.has(call.command));
   await loaded(render(<WorkspacePane {...props} scope={inA({ kind: "folderTree", id: "A-root" })} />));
   for (const id of ["A", "B"]) {
@@ -199,7 +202,7 @@ it("每库为独立根展示完整目录，选文件夹总是连同子文件夹�
 });
 
 it("把图拖进任一图库的文件夹，放入的是这张图在那个图库里的来源（#112）", async () => {
-  const fake = fakeBackend.typed({ workspace_directories: directories, edit: [] });
+  const fake = fakeBackend.typed({ backup_status: empty, workspace_directories: directories, edit: [] });
   const calls = () => fake.calls().filter((call) => !READS.has(call.command));
   await loaded(render(<WorkspacePane {...props} scope={inA({ kind: "all" })} />));
   const data: Record<string, string> = {
@@ -220,6 +223,7 @@ it("resolves an opaque drag in the destination library and ignores a retired dra
   const source = workspaceCard({ id: "shared", width: 20, height: 20 }, "B");
   source.sources.push({ ...source.sources[0], libraryId: "A", imageId: "copy-in-a" });
   const backend = fakeBackend.typed({
+    backup_status: empty,
     workspace_directories: directories,
     workspace_edit_sources: [],
     ...frozenFixture(() => [source]),
@@ -265,7 +269,7 @@ it("resolves an opaque drag in the destination library and ignores a retired dra
 });
 
 it.each([{ ids: ["a-1"] }, { ids: ["a-1", "a-2"] }])("把选中的图片 $ids 拖进嵌套文件夹", async ({ ids }) => {
-  const fake = fakeBackend.typed({ workspace_directories: directories, edit: [] });
+  const fake = fakeBackend.typed({ backup_status: empty, workspace_directories: directories, edit: [] });
   await loaded(render(<WorkspacePane {...props} scope={inA({ kind: "all" })} />));
   const data: Record<string, string> = {
     [DRAG_IMAGES]: JSON.stringify(ids),
@@ -284,7 +288,7 @@ it.each([{ ids: ["a-1"] }, { ids: ["a-1", "a-2"] }])("把选中的图片 $ids �
 });
 
 it.each([{}, { B: ["b-1"] }])("空拖放或只有其他图库的来源时不整理", async (sources) => {
-  const fake = fakeBackend.typed({ workspace_directories: directories, edit: [] });
+  const fake = fakeBackend.typed({ backup_status: empty, workspace_directories: directories, edit: [] });
   await loaded(render(<WorkspacePane {...props} scope={inA({ kind: "all" })} />));
   const data: Record<string, string> = {
     [DRAG_IMAGES]: JSON.stringify(["b-1"]),
@@ -301,6 +305,7 @@ it.each([{}, { B: ["b-1"] }])("空拖放或只有其他图库的来源时不整�
 
 it("拖入文件夹的整理失败交给 onError", async () => {
   fakeBackend.typed({
+    backup_status: empty,
     workspace_directories: directories,
     edit: () => Promise.reject(new Error("drop failed")),
   });
@@ -316,7 +321,7 @@ it("拖入文件夹的整理失败交给 onError", async () => {
 });
 
 it("无效的图片拖放数据交给 onError", async () => {
-  const fake = fakeBackend.typed({ workspace_directories: directories, edit: [] });
+  const fake = fakeBackend.typed({ backup_status: empty, workspace_directories: directories, edit: [] });
   await loaded(render(<WorkspacePane {...props} scope={inA({ kind: "all" })} />));
   const dataTransfer = {
     types: [DRAG_IMAGES, DRAG_IMAGE_SOURCES],
@@ -328,7 +333,7 @@ it("无效的图片拖放数据交给 onError", async () => {
 });
 
 it("Alt 加别的修饰键再按方向键：按键被吃掉，文件夹不动也不折起（#839 K-3）", async () => {
-  const fake = fakeBackend.typed({ workspace_directories: directories, move_folder: null });
+  const fake = fakeBackend.typed({ backup_status: empty, workspace_directories: directories, move_folder: null });
   await loaded(render(<WorkspacePane {...props} scope={inA({ kind: "folderTree", id: "A-root" })} />));
   const parent = within(section("A")).getByRole("button", { name: /^人物（/ });
   expect(fireEvent.keyDown(parent, { key: "ArrowLeft", altKey: true, ctrlKey: true })).toBe(false);

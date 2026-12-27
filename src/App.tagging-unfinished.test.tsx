@@ -1,5 +1,6 @@
 // 查看没有完成自动标签的图（#475）：从右下角图标的右键菜单或设置 › 自动标签的“查看”回到图片墙，
 // 范围是全部图库，查找框里只有可以去掉的条件块“自动标签未完成”。
+import { empty } from "./settings/Backup.fixtures";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
@@ -52,6 +53,7 @@ function backend(registered: typeof libraries = libraries, tagging: () => Taggin
     safe_mode: false,
     registered_libraries: registered,
     workspace_status: status,
+    backup_status: empty,
     workspace_directories: {
       status,
       registrationOrder: [],

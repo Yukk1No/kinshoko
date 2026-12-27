@@ -1,4 +1,5 @@
 // #98: a workspace read whose revision moved underneath it is a re-read signal, not a standing problem.
+import { empty } from "./settings/Backup.fixtures";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
@@ -39,6 +40,7 @@ function workspace() {
     current_library: () => libraries[0].library,
     registered_libraries: () => libraries,
     workspace_status: status,
+    backup_status: () => empty,
     workspace_directories: () => ({
       status: status(),
       registrationOrder: [],
@@ -86,6 +88,7 @@ function workspace() {
     current_library: failable("current_library", replies.current_library),
     registered_libraries: failable("registered_libraries", replies.registered_libraries),
     workspace_status: failable("workspace_status", replies.workspace_status),
+    backup_status: failable("backup_status", replies.backup_status),
     workspace_directories: failable("workspace_directories", replies.workspace_directories),
     workspace_tag_groups: failable("workspace_tag_groups", replies.workspace_tag_groups),
     import_tasks: failable("import_tasks", replies.import_tasks),

@@ -5,9 +5,11 @@ import { ArchiveRestore } from "lucide-react";
 import { MapPinned } from "kubai-icons-react/line";
 import type { EagleLocationChoice } from "../bindings/EagleLocationChoice";
 import type { EagleRelocation } from "../bindings/EagleRelocation";
+import type { RestoreReport } from "../bindings/RestoreReport";
 import { i18n } from "../i18n/instance";
 import { errorText } from "../ipc/commandError";
 import { RestoreProgress } from "../backup/RestoreProgress";
+import { addToList, waitingLines, waitingReason } from "../backup/addToList";
 import {
   folderSnapshotSource,
   stampText,
@@ -68,15 +70,27 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
   const toast = useToast();
   const pathsRef = useRef(paths);
   const failed = (error: unknown) => toast.error(t("failed.restore", { error: errorText(error) }));
+  const finish = (path: string, report: RestoreReport) => {
+    onDone(path);
+    const { unregistered } = report;
+    // 没加入列表的留在侧栏里（`WaitingLibraries`），提示收走了也还在。
+    if (unregistered !== null) {
+      toast.show({
+        title: t("backup.waiting"),
+        description: waitingLines(unregistered.libraries, waitingReason(unregistered.libraries)),
+        tone: "alert",
+        action: { label: i18n.t("backup:file.addToList"), onClick: () => void addToList(unregistered, toast) },
+      });
+      return;
+    }
+    const libraries = report.libraries.map((l) => l.library.name).join(i18n.t("backup:separator"));
+    toast.show({ title: t("backup.restored", { libraries }), tone: "success" });
+  };
   const session = useSnapshotRestoreSession<string>({
     onError: failed,
     isValid: (source) => source === null || pathsRef.current.includes(source.key),
     onEmpty: () => toast.error(t("failed.restore", { error: i18n.t("backup:restore.empty") })),
-    onRestored: (restored, source) => {
-      onDone(source.key);
-      const libraries = restored.libraries.map((l) => l.library.name).join(i18n.t("backup:separator"));
-      toast.show({ title: t("backup.restored", { libraries }), tone: "success" });
-    },
+    onRestored: (restored, source) => finish(source.key, restored),
   });
 
   useLayoutEffect(() => {
