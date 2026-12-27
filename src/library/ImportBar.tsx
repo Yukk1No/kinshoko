@@ -240,7 +240,8 @@ export function ImportBar({
     }
   };
 
-  // 拖放的回调只注册一次，处理时读这次渲染的状态。
+  // 回收站只接收拖放提示。进出回收站或切页要作废旧回信，切换普通文件夹则保留。
+  const dropPrefill = useEffectEvent(() => (destinationReady ? (destination ?? undefined) : undefined));
   const handleDrop = useEffectEvent((drop: FileDrop) => {
     if (!latest.current?.enabled) return;
     switch (drop.kind) {
@@ -263,12 +264,12 @@ export function ImportBar({
         break;
     }
   });
-  useEffect(() => {
-    const unlisten = onFileDrop(handleDrop);
-    return () => {
-      void unlisten.then((stop) => stop());
-    };
-  }, []);
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const owner = new AbortController();
+    void onFileDrop(handleDrop, owner, inTrash ? undefined : dropPrefill);
+    return () => owner.abort();
+  }, [enabled, inTrash]);
 
   const { done = 0, total = 0 } = running?.progress ?? {};
   const relocations = (report?.eagleRelocations ?? []).filter((r) => !confirmed.includes(r.to));
