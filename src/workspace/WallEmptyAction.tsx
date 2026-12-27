@@ -60,7 +60,7 @@ export function WallEmptyAction({
 
 /** 智能文件夹的收图范围用不了，所以一张也没有：写明原因，重选范围或一步改用整个图库。 */
 export function LostScopeEmpty({
-  current: { folder, libraryId, safe, edit, useWhole },
+  current: { folder, libraryId, safe, edit, widen },
 }: {
   current: NonNullable<SmartFolderTopbar["current"]>;
 }) {
@@ -76,7 +76,7 @@ export function LostScopeEmpty({
           <button type="button" className="k-btn is-primary" onClick={edit}>
             <span className="k-label">{t("changeScope")}</span>
           </button>
-          <button type="button" className="k-btn" onClick={useWhole}>
+          <button type="button" className="k-btn" onClick={widen}>
             <span className="k-label">{t("useWhole")}</span>
           </button>
         </>

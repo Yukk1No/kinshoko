@@ -149,7 +149,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
       libraryId,
       safe: current.safe,
       edit: () => latest.current?.edit(),
-      useWhole: () => latest.current?.useWhole(),
+      widen: () => latest.current?.widen(),
     };
     return (slot: SearchLeadSlot) => <SmartFolderLead key={folder.id} current={stable} {...slot} />;
   }, [current?.folder, current?.libraryId, current?.safe, workspaceScope, safe]);

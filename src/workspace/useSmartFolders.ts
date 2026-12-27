@@ -34,13 +34,13 @@ export type SmartFolderActions = {
 
 /** 顶栏用的两样：“存为智能文件夹”的去处，打开智能文件夹时查找框前的纸签。 */
 export type SmartFolderTopbar = {
-  /** 正在看的智能文件夹：纸签写它的名字、范围与条件；`useWhole` 把收图范围改成整个图库，名称、位置与条件不变。 */
+  /** 正在看的智能文件夹：纸签写它的名字、范围与条件；`widen` 把收图范围改成整个图库，名称、位置与条件不变。 */
   current: {
     folder: SmartFolder;
     libraryId: string;
     safe: boolean;
     edit: () => void;
-    useWhole: () => void;
+    widen: () => void;
   } | null;
   save: { here: SmartFolderTarget | null; targets: SmartFolderTarget[]; saveAs: (libraryId: string) => void } | null;
 };
@@ -156,7 +156,7 @@ export function useSmartFolders({
 
   // 收图范围的文件夹删掉以后，一步改成整个图库。连点两下只写一次：第二次的凭据已经旧了。
   const rescoping = useRef(false);
-  const useWhole = (folder: SmartFolder, libraryId: string) => {
+  const widen = (folder: SmartFolder, libraryId: string) => {
     if (rescoping.current) return;
     rescoping.current = true;
     setSmartFolderScope(libraryId, folder.id, folder.editToken, { kind: "library" })
@@ -213,7 +213,7 @@ export function useSmartFolders({
             libraryId: viewing.libraryId,
             safe,
             edit: () => edit(viewed, viewing.libraryId),
-            useWhole: () => useWhole(viewed, viewing.libraryId),
+            widen: () => widen(viewed, viewing.libraryId),
           }
         : null,
     /** 查找框有条件时“存为智能文件夹”去哪里；`here` 为空时要从 `targets` 里挑。 */

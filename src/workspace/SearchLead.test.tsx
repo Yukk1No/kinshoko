@@ -66,7 +66,7 @@ afterEach(() => {
 
 const onFit = vi.fn();
 const at = (current: { folder: SmartFolder; libraryId: string }) => {
-  const stable = { ...current, safe: false, edit: vi.fn(), useWhole: vi.fn() };
+  const stable = { ...current, safe: false, edit: vi.fn(), widen: vi.fn() };
   return (room: number) => <SmartFolderLead current={stable} room={room} onFit={onFit} />;
 };
 const lead = () => document.querySelector<HTMLElement>(".search-lead")!;

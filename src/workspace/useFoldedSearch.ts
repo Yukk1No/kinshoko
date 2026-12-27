@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type RefObject, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { escapeKey } from "../keymap/escape";
 import { noOverlayOpen } from "../keymap/overlay";
 
@@ -25,6 +25,7 @@ export function useFoldedSearch(bar: RefObject<HTMLElement | null>, field: RefOb
   const toButton = useRef(false);
   const { folded, finding } = fold;
 
+  // biome-ignore lint/correctness/useExhaustiveDependencies(folded): 收起或放回后两边占着的宽度变了，重新量
   useLayoutEffect(() => {
     const el = bar.current;
     const tools = el?.querySelector<HTMLElement>(":scope > .topbar-tools");
@@ -64,7 +65,7 @@ export function useFoldedSearch(bar: RefObject<HTMLElement | null>, field: RefOb
     toButton.current = false;
   }, [finding, field]);
 
-  const close = () => setFold((last) => (last.finding ? { ...last, finding: false } : last));
+  const close = useCallback(() => setFold((last) => (last.finding ? { ...last, finding: false } : last)), []);
   useEffect(() => {
     if (!finding) return;
     const leave = (event: Event) => {
@@ -79,7 +80,7 @@ export function useFoldedSearch(bar: RefObject<HTMLElement | null>, field: RefOb
       document.removeEventListener("pointerdown", leave, true);
       document.removeEventListener("focusin", leave);
     };
-  }, [finding]);
+  }, [finding, close]);
 
   return {
     folded,

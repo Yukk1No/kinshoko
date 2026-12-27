@@ -258,8 +258,6 @@
 }
 
 .search-lead-card dt {
-  color: var(--ink-2);
-  font-size: 12px;
   line-height: 20px;
 }
 
@@ -271,11 +269,6 @@
   margin: 0;
   line-height: 20px;
   overflow-wrap: anywhere;
-}
-
-.search-lead-card dd > small {
-  color: var(--ink-2);
-  font-size: 12px;
 }
 
 /* 安静按钮没有底，字要和上一行左对齐，把它的左内边距抵掉。 */

@@ -74,7 +74,7 @@ function useLeadFit(room: number, state: boolean, onFit: () => void, content: st
 
 /** 点开纸签的卡片：几张、从哪里收图、全部条件，以及编辑条件。 */
 function SmartFolderCard({
-  current: { folder, libraryId, safe, edit, useWhole },
+  current: { folder, libraryId, safe, edit, widen },
   close,
 }: {
   current: Current;
@@ -107,7 +107,7 @@ function SmartFolderCard({
         <dl>
           {(invalid || whole || target) && (
             <div>
-              <dt>{label("scope")}</dt>
+              <dt className="k-description">{label("scope")}</dt>
               {invalid ? (
                 <dd>
                   <span className="search-lead-card-warn">
@@ -120,7 +120,7 @@ function SmartFolderCard({
                     disabled={offline}
                     onClick={() => {
                       close();
-                      useWhole();
+                      widen();
                     }}
                   >
                     <span className="k-label">{label("useWhole")}</span>
@@ -129,14 +129,18 @@ function SmartFolderCard({
               ) : (
                 <dd>
                   {whole ? label("whole") : target?.path}
-                  {!whole && <small>{label(folder.scope.kind === "folder" ? "children" : "smartHint")}</small>}
+                  {!whole && (
+                    <span className="k-description">
+                      {label(folder.scope.kind === "folder" ? "children" : "smartHint")}
+                    </span>
+                  )}
                 </dd>
               )}
             </div>
           )}
           {folder.query.conditions.length > 0 && (
             <div>
-              <dt>{label("conditions")}</dt>
+              <dt className="k-description">{label("conditions")}</dt>
               <dd>
                 <SmartFolderQuery query={folder.query} libraryId={libraryId} safe={safe} />
               </dd>
@@ -264,7 +268,7 @@ export const FolderLead = memo(function FolderLead({
   )?.sidebar?.folders;
   const name = inside && folders ? folderPath(folders, inside.id)?.at(-1) : undefined;
   const shown = name && room >= PLACE_MIN ? name : undefined;
-  // biome-ignore lint/correctness/useExhaustiveDependencies(shown): 名字换了、收起了，查找框剩下的地方就变了
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 名字换了、收起了，查找框剩下的地方就变了
   useLayoutEffect(onFit, [shown, room, onFit]);
   if (!shown) return null;
   return (
