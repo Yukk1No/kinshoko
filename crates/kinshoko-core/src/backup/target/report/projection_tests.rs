@@ -200,8 +200,8 @@ fn merging_a_registration_round_keeps_what_changed_meanwhile() {
         &mut current,
         &tried,
         vec![restore("old", &["a", "b"]), restore("retried", &["c"])],
-        // 期间 b 已从列表移除，retried 已重试成功，new 是刚恢复的。
-        &[pending("old", &["a"]), pending("new", &["d"])],
+        // 期间 b 已从列表移除，retried 已重试成功，new 是读过日志以后才恢复好的。
+        &[pending("old", &["a"])],
     );
     let left: Vec<_> = current
         .iter()

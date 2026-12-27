@@ -159,10 +159,12 @@ pub(super) fn register_waiting(app: &AppHandle) {
         let tried = pending()?;
         let left = register_pending(app, &groups)?;
         // 启动时不占恢复的许可（可能等网络盘很久），所以并进去，不整份替换。
+        // 先读日志再锁名单：恢复全程占着日志的锁，进度回调又要读名单，反过来会互相等死。
+        let pending = pending()?;
         let state = app.state::<BackupState>();
         let mut current = lock(&state.unregistered);
         let before = current.clone();
-        merge_unregistered(&mut current, &tried, left, &pending()?);
+        merge_unregistered(&mut current, &tried, left, &pending);
         Ok::<_, CommandError>(*current != before)
     })();
     match outcome {
