@@ -135,6 +135,16 @@ describe("回收站范围下的导入", () => {
     await waitFor(() => expect(sent("start_import")).toMatchObject([{ source: { paths } }]));
   });
 
+  it("回收站内松手后切回图片页，不接收那一批路径", async () => {
+    await inTrash();
+    const reply = dropFiles();
+    fireEvent.click(screen.getByRole("button", { name: "全部图片（2 张）" }));
+    await waitFor(() => expect(sent("workspace_browse").at(-1)).toMatchObject({ query: { scope: { kind: "all" } } }));
+    await reply(paths);
+    expect(sent("import_backups")).toEqual([]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
   it("拖入的图库文件还在读取时进入回收站，不打开确认也不继续读下一份", async () => {
     const files = ["D:\\参考.ksk", "D:\\素材.ksk"];
     const opened = Promise.withResolvers<{ kind: "library"; path: string }>();

@@ -48,7 +48,90 @@ beforeEach(async () => {
 });
 afterEach(() => {
   stop?.();
+  vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+it("一批超时只报错一次，不暂存或重发，迟到回信不影响下一批", () => {
+  vi.useFakeTimers();
+  drag("drop");
+  const old = requestOf();
+  vi.advanceTimersByTime(9_999);
+  expect(handler).not.toHaveBeenCalled();
+  drag("drop");
+  vi.advanceTimersByTime(1);
+  expect(handler).toHaveBeenCalledWith({ kind: "error", error: expect.any(Error) });
+  expect(handler.mock.calls[0][0].error.message).toMatch(/timed out/);
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(invoke).not.toHaveBeenCalled();
+  reply({ paths: ["late.png"] }, old);
+  reply({ error: { code: "system", detail: "late" } }, old);
+  reply({ paths: ["next.png"] });
+  reply({ paths: ["duplicate.png"] });
+  expect(handler).toHaveBeenCalledTimes(2);
+  expect(handler).toHaveBeenLastCalledWith({ kind: "drop", paths: ["next.png"] });
+  expect(vi.getTimerCount()).toBe(0);
+  drag("drop");
+  reply({ paths: ["new.png"] });
+  expect(handler).toHaveBeenLastCalledWith({ kind: "drop", paths: ["new.png"] });
+});
+
+it("卸载时撤掉所有计时器，已经排队的回信也不再交付", () => {
+  vi.useFakeTimers();
+  drag("drop");
+  drag("drop");
+  expect(vi.getTimerCount()).toBe(2);
+  stop?.();
+  expect(vi.getTimerCount()).toBe(0);
+  reply({ paths: ["old.png"] });
+  expect(handler).not.toHaveBeenCalled();
+});
+
+it.each([[], [""], ["a.png", " "]].map((paths) => ({ paths })))("空路径报错一次，不导入半批 $paths", ({ paths }) => {
+  vi.useFakeTimers();
+  drag("drop");
+  reply({ paths });
+  reply({ paths: ["duplicate.png"] });
+  expect(handler.mock.calls).toEqual([[{ kind: "error", error: expect.any(Error) }]]);
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("交接时只有新入口能暂存虚拟文件，旧入口的迟到回信作废", async () => {
+  drag("drop");
+  const old = requestOf();
+  const current = vi.fn();
+  const previous = stop;
+  stop = await onFileDrop(current);
+  reply({ paths: ["old.png"] }, old);
+  expect.soft(handler).not.toHaveBeenCalled();
+  const file = new File([], "virtual.png");
+  Object.defineProperty(file, "arrayBuffer", { value: async () => new ArrayBuffer(0) });
+  post.mockImplementationOnce(() => {
+    throw new TypeError("virtual file");
+  });
+  invoke.mockResolvedValueOnce("staged.png");
+  drag("drop", { types: ["Files"], files: [file] });
+  previous?.();
+  await vi.waitFor(() => expect(current).toHaveBeenCalledWith({ kind: "drop", paths: ["staged.png"] }));
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(invoke).toHaveBeenCalledTimes(1);
+});
+
+it("原生监听注册得慢，完成时也不能重新接管已经交给新页面的拖放", async () => {
+  const delayed = Promise.withResolvers<() => void>();
+  const detach = vi.fn();
+  listen.mockReturnValueOnce(delayed.promise);
+  const stale = onFileDrop(handler);
+  const current = vi.fn();
+  stop = await onFileDrop(current);
+  delayed.resolve(detach);
+  await stale;
+  expect(detach).toHaveBeenCalledTimes(1);
+  drag("drop");
+  expect(post).toHaveBeenCalledTimes(1);
+  listen.mock.calls.at(-1)![1]({ payload: { request: requestOf(), paths: ["new.png"] } });
+  expect(current).toHaveBeenCalledWith({ kind: "drop", paths: ["new.png"] });
+  expect(handler).not.toHaveBeenCalled();
 });
 
 it("只接受 Files：内部图片、文件夹与普通文本拖动不阻止也不显示导入提示", () => {
