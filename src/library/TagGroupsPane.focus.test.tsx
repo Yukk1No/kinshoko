@@ -2,6 +2,7 @@ import { beforeEach, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { CatalogGroupView } from "../bindings/CatalogGroupView";
 import type { CatalogGroupEdit } from "../bindings/CatalogGroupEdit";
+import { tipText } from "../test/tip";
 import { fakeBackend } from "../test/backend";
 import { TagGroupsPane } from "./TagGroupsPane";
 import { ToastProvider } from "../ui/Toast";
@@ -95,4 +96,21 @@ it("用键盘删除分组后，焦点落在相邻分组上，不跳到“新建�
   await waitFor(() => expect(screen.queryByRole("group", { name: "服装" })).toBeNull());
   // 姿势没有成员，名称按钮不可用，焦点退到它的其他操作；总之在相邻分组里。
   expect(screen.getByRole("group", { name: "姿势" }).contains(document.activeElement)).toBe(true);
+});
+
+it("名称单击查找，只有铅笔进入重命名", async () => {
+  const browsed: string[][] = [];
+  render(
+    <ToastProvider>
+      <TagGroupsPane safe={false} generation={0} onBrowse={(ids) => browsed.push(ids)} onError={() => {}} />
+    </ToastProvider>,
+  );
+  const name = await screen.findByRole("button", { name: "发色（2 个标签）" });
+  expect(await tipText(name)).toBe("按这个分组查找");
+  fireEvent.click(name);
+  expect(browsed).toEqual([["t1", "t2"]]);
+  fireEvent.doubleClick(name);
+  expect(screen.queryByRole("textbox", { name: "标签分组名称" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "重命名标签分组“发色”" }));
+  expect(screen.getByRole("textbox", { name: "标签分组名称" })).toBeTruthy();
 });

@@ -1,5 +1,5 @@
 import { InspectorName, InspectorTags } from "../shell/InspectorDetails";
-import { use, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { use, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TagEdit } from "../bindings/TagEdit";
 import type { TagLabel } from "../bindings/TagLabel";
@@ -97,10 +97,16 @@ export function TagPanel({
   const tagSearch = use(TagSearchContext);
   const identityKey = JSON.stringify([libraryId, frozen?.revision ?? ids, safe, generation]);
   const currentKey = useRef(identityKey);
-  currentKey.current = identityKey;
-  useEffect(() => {
+  // 换图再回来、输入后又清空，也不能让旧回执覆盖这次编辑。
+  const draftVersion = useRef(0);
+  const changeText = (value: string) => {
+    draftVersion.current++;
+    setText(value);
+  };
+  useLayoutEffect(() => {
     currentKey.current = identityKey;
     return () => {
+      draftVersion.current++;
       currentKey.current = "";
     };
   }, [identityKey]);
@@ -134,17 +140,24 @@ export function TagPanel({
     setAliasFor(null);
   }
 
-  const edit = (edits: TagEdit[]) =>
-    (frozen ? frozen.edit(edits) : editTags(libraryId, ids, edits)).then(
+  const edit = (edits: TagEdit[]) => {
+    const submitted = ++draftVersion.current;
+    return (frozen ? frozen.edit(edits) : editTags(libraryId, ids, edits)).then(
       () => {
         if (currentKey.current !== identityKey) return;
         setRefresh((n) => n + 1);
         onEdited?.();
       },
       (e) => {
-        if (currentKey.current === identityKey) onError(e);
+        // 真实写入失败始终上报，只有草稿恢复受当前选区和后续输入限制。
+        onError(e);
+        if (currentKey.current === identityKey && draftVersion.current === submitted) {
+          setText(text);
+          setNamespace(namespace);
+        }
       },
     );
+  };
 
   // 写了类别前缀的按前缀，否则按新建项上选的类别。
   const parsed = parseTyped(text, (value) => t(`namespace.${value}`));
@@ -230,6 +243,7 @@ export function TagPanel({
             aria-checked={value === kind}
             className="k-tag-kind"
             onClick={() => {
+              draftVersion.current++;
               if (parsed.namespace) setText(query);
               setNamespace(value);
             }}
@@ -518,7 +532,7 @@ export function TagPanel({
             leading={<Plus size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
             options={addOptions}
             empty={candidateHint(candidates, t("panel.noMatch"))}
-            onValueChange={setText}
+            onValueChange={changeText}
             onSelect={(option, event) => decide(decisionOf(event), option.tag ? byId(option.tag) : typed())}
             onKeyDown={(e) => {
               // 只有还在等候选时可以按名称快速输入。读取失败或视角作废后，保留输入，不修改标签。
@@ -526,7 +540,7 @@ export function TagPanel({
                 e.preventDefault();
                 if (candidates.status === "pending") decide(decisionOf(e));
               }
-              if (e.key === "Escape") setText("");
+              if (e.key === "Escape") changeText("");
             }}
           />
         </div>

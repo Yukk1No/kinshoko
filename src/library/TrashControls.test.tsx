@@ -8,10 +8,17 @@ import { TrashWall, TrashBarSlot, TrashOrigin } from "./TrashWall";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { card } from "../wall/useWallActions.fixtures";
 
-function setup() {
+function setup(duplicate = false) {
   const removeCards = vi.fn(() => vi.fn());
   const cards = ["A", "B"].map((id) => ({ ...card(id, id), imageId: "x" }));
   const value = forest();
+  if (duplicate) {
+    value.status.libraries = value.providers.map(({ registration }) => {
+      registration.library.name = "参考";
+      registration.library.root = "/store/" + registration.library.id + "/art/ref";
+      return registration;
+    });
+  }
   value.providers[1].sidebar!.trash = 1;
   const onScope = vi.fn();
   const show = (scope: WorkspaceScope = { kind: "trash" }, single = false, safeMode = true) => (
@@ -197,4 +204,28 @@ it("puts focus on cancel and holds the confirmation open while the deletion is r
   expect(calls.filter((c) => c.command === "permanent_delete")).toHaveLength(1);
   finish();
   await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+});
+
+it("同名图库的角标、筛选和批量清空确认都保留可区分的路径", async () => {
+  setup(true);
+  answers.preview_empty_trash_batch = preview;
+  expect(screen.getByText("参考 …/A/art/ref")).toBeTruthy();
+  expect(screen.getByText("参考 …/B/art/ref")).toBeTruthy();
+  expect(await optionNames(screen.getByRole("combobox"))).toEqual([
+    "全部",
+    "参考 …/A/art/ref（2 张）",
+    "参考 …/B/art/ref（1 张）",
+  ]);
+  fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
+  const dialog = within(await screen.findByRole("alertdialog"));
+  await dialog.findByRole("checkbox", { name: "参考 …/B/art/ref（1 张）" });
+});
+
+it("同名图库单独清空仍按原编号预览，确认中标明路径", async () => {
+  setup(true).update(inA({ kind: "trash" }));
+  answers.preview_empty_trash = preview[0].preview;
+  fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
+  await screen.findByText(/光影/);
+  expect(screen.getByRole("alertdialog").textContent).toContain("参考 …/A/art/ref");
+  expect(calls[0].args).toEqual({ libraryId: "A" });
 });

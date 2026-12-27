@@ -197,7 +197,7 @@ export function Combobox<T extends ComboboxOption>({
         setOpen(false);
         return;
       case "Backspace":
-        if (!value && onBackspaceEmpty) onBackspaceEmpty();
+        if (!value && !event.repeat) onBackspaceEmpty?.();
         return;
     }
   };

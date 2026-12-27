@@ -102,10 +102,12 @@ export function GroupRow({
               <Tags size={16} trigger="none" strokeWidth={1.75} />
             </span>
             <Tip
-              label={
-                (origin ? t("group.origin", { origin }) + "\n" : "") +
-                (onBrowse && group.tags.length ? t("group.browseTitle") : t("group.renameTitle"))
-              }
+              label={[
+                origin && t("group.origin", { origin }),
+                onBrowse && group.tags.length > 0 && t("group.browseTitle"),
+              ]
+                .filter(Boolean)
+                .join("\n")}
               align="start"
             >
               <button
@@ -115,7 +117,6 @@ export function GroupRow({
                 aria-label={t("group.nameCount", { name: group.name, count: group.tags.length })}
                 disabled={busy || !onBrowse || !group.tags.length}
                 onClick={() => onBrowse?.(ids)}
-                onDoubleClick={() => setRenaming(group.id)}
                 data-kubai-trigger
               >
                 <Name className="k-group-label k-label">{group.name}</Name>
