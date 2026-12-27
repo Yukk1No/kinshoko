@@ -42,6 +42,8 @@ pub(super) fn restore(
     let result = (|| {
         let (source, snapshot_id) = source(app)?;
         let groups = groups(app)?;
+        let pending = pending_restores(&groups).map_err(CommandError::from)?;
+        check_pending_copy(&pending, &snapshot_id, into, selection)?;
         let catalog = crate::library::content_definitions(app)?;
         let existing = registered_names(app)?;
         let last = std::cell::Cell::new(std::time::Instant::now());
@@ -91,6 +93,35 @@ pub(super) fn restore(
     result
 }
 
+/// 旧页面可能没看到后来提交的批次。只核对同一位置、同一恢复点里这次选中的图库，
+/// 不凭文件夹名判断，也不在恢复日志锁内读图库。补登记另走 retry_restore_registration。
+pub(crate) fn check_pending_copy(
+    pending: &[PendingRestore],
+    snapshot_id: &str,
+    into: &Path,
+    selection: Option<&RestoreSelection>,
+) -> Result<(), CommandError> {
+    for library in pending.iter().flat_map(|batch| &batch.libraries) {
+        if library.root.parent() != Some(into) {
+            continue;
+        }
+        let Ok(history) = kinshoko_core::Library::restore_provenance_at(&library.root, &library.id)
+        else {
+            continue;
+        };
+        if history.last().is_some_and(|from| {
+            from.backup_id == snapshot_id
+                && selection.is_none_or(|s| s.libraries.contains(&from.old_library_id))
+        }) {
+            return Err(CommandError::new(
+                ErrorKind::RestoreRegistrationPending,
+                "restored copy is awaiting registration",
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// 登记一批恢复好的图库，登记上的销账；返回没登记上的与原因。不读备份。
 fn register<R: tauri::Runtime>(
     app: &AppHandle<R>,
@@ -106,8 +137,12 @@ fn register<R: tauri::Runtime>(
         restore_id: batch.id.clone(),
         libraries: failed
             .into_iter()
-            .map(|(library, reason)| {
+            .map(|(library, mut reason)| {
                 crate::run_log::warn("登记恢复出的图库", &reason);
+                // 只在内容已经提交的回执里改写登记表错误，日志保留原始原因。
+                if matches!(reason.kind, ErrorKind::Registry { .. }) {
+                    reason.kind = ErrorKind::RestoreRegistrationPending;
+                }
                 UnregisteredLibrary {
                     name: library
                         .root

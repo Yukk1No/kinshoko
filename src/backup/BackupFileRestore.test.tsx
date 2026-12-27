@@ -1,4 +1,5 @@
 // 从备份文件恢复的对话框（ADR 0019、0021）：按图库、参考组与偏好设置勾选，恢复成独立副本。
+import { emit } from "@tauri-apps/api/event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
@@ -299,6 +300,7 @@ describe("从备份文件恢复", () => {
       restore_backup_file: { ...report, unregistered: { ...unregistered, libraries: [...unregistered.libraries] } },
       preview_application_settings: settingsPreview,
       restore_application_settings: restored,
+      registered_libraries: [],
       retry_restore_registration: () =>
         ++attempts === 1 ? { restoreId: "r1", libraries: [...unregistered.libraries] } : null,
     });
@@ -329,6 +331,33 @@ describe("从备份文件恢复", () => {
       { restoreId: "r1", libraryIds: ["A2"] },
     ]);
     expect(fake.calls("restore_backup_file")).toHaveLength(1);
+  });
+
+  it("副本已恢复后移走备份文件，加入列表只用原批次，偏好仍未恢复", async () => {
+    const pending = {
+      restoreId: "r1",
+      libraries: [{ ...report.libraries[0].library, reason: { code: "restoreRegistrationPending" as const } }],
+    };
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      restore_backup_file: { ...report, unregistered: pending },
+      preview_application_settings: () => Promise.reject({ code: "io", detail: "文件已移走" }),
+      registered_libraries: [],
+      retry_restore_registration: null,
+    });
+    render(<BackupFileRestore view={view()} onClose={vi.fn()} />);
+    await chooseLocation();
+    await restoreWhenReady();
+    expect(await screen.findByText(/副本已恢复到本地，尚未加入图库列表/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "恢复" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "加入列表" }));
+    expect(await screen.findByText("已加入列表")).toBeTruthy();
+    expect(screen.getByText("未恢复")).toBeTruthy();
+    expect(screen.queryByText("已恢复")).toBeNull();
+    expect(fake.calls("retry_restore_registration")[0].args).toEqual({ restoreId: "r1", libraryIds: ["A2"] });
+    expect(fake.calls("restore_backup_file")).toHaveLength(1);
+    expect(fake.calls("preview_application_settings")).toHaveLength(1);
+    expect(fake.calls("restore_application_settings")).toHaveLength(0);
   });
 
   it("只恢复参考组时，偏好设置失败不说图库已恢复，重试只恢复设置", async () => {
@@ -400,6 +429,7 @@ describe("从备份文件恢复", () => {
     };
     const fake = fakeBackend.typed({
       plan_restore_names: planNames(),
+      registered_libraries: [],
       restore_backup_file: { ...report, unregistered: { restoreId: "r1", libraries: [library] } },
       preview_application_settings: settingsPreview,
       restore_application_settings: () =>
@@ -538,21 +568,41 @@ describe("从备份文件恢复", () => {
   });
 });
 
+it("另一窗口已补登记时，重开的备份直接显示打开图库，不再重试旧批次", async () => {
+  const library = report.libraries[0].library;
+  const waiting = { ...library, reason: { code: "restoreRegistrationPending" as const } };
+  const copies = { libraries: [], groups: [], waiting: [{ restoreId: "r1", libraries: [waiting] }] };
+  const fake = fakeBackend.typed({ plan_restore_names: planNames(), registered_libraries: [] });
+  render(<BackupFileRestore view={view({ copies })} onClose={vi.fn()} />);
+  expect(await screen.findByRole("button", { name: "加入列表" })).toBeTruthy();
+  const registration = { library, unavailable: null };
+  await act(() => emit("workspace-changed", { revision: "r2", libraries: [registration] }));
+  expect(await screen.findByRole("button", { name: "打开图库" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "另建一份" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "加入列表" })).toBeNull();
+  expect(fake.calls("retry_restore_registration")).toHaveLength(0);
+  expect(fake.calls("restore_backup_file")).toHaveLength(0);
+});
+
 it("已有的副本还没加入列表时先给“加入列表”，加入后才能打开", async () => {
-  const reason = { code: "system" as const, detail: "磁盘已满" };
+  const reason = { code: "restoreRegistrationPending" as const };
   const waiting = { id: "A2", name: "场景参考（恢复）", root: "D:/图库/场景参考（恢复）", reason };
   const copies = { libraries: [], groups: [], waiting: [{ restoreId: "r1", libraries: [waiting] }] };
   const fake = fakeBackend.typed({
     plan_restore_names: planNames(),
+    registered_libraries: [],
     retry_restore_registration: null,
   });
   render(<BackupFileRestore view={view({ copies })} onClose={vi.fn()} />);
   expect(screen.queryByRole("button", { name: "打开图库" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "另建一份" })).toBeNull();
   fireEvent.click(await screen.findByRole("button", { name: "加入列表" }));
   await waitFor(() =>
     expect(fake.calls("retry_restore_registration")[0]?.args).toEqual({ restoreId: "r1", libraryIds: ["A2"] }),
   );
   expect(await screen.findByRole("button", { name: "打开图库" })).toBeTruthy();
+  expect(screen.queryByText(/尚未加入图库列表/)).toBeNull();
+  expect(fake.calls("restore_backup_file")).toHaveLength(0);
 });
 
 // 恢复页的返回不经过 SettingsPanel 的二级页状态：回焦由这一页自己做，按 `data-subpage-entry` 找进来的按钮。
@@ -598,6 +648,7 @@ it.each(["加入列表", "重试设置"])("两项都失败，先完成%s，另�
     preview_application_settings: settingsPreview,
     restore_application_settings: () =>
       allowSettings ? restored : Promise.reject({ code: "io", detail: "设置文件被占用" }),
+    registered_libraries: [],
     retry_restore_registration: () => (allowJoin ? null : pending),
   });
   render(<BackupFileRestore view={view()} onClose={vi.fn()} />);

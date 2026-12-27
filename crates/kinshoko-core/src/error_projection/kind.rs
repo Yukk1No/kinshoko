@@ -179,6 +179,7 @@ pub enum ErrorKind {
     RestoreGroupNeedsLibrary { group: String, library: String, },
     RestoreLibraryNameTaken { name: String, },
     RestoreCancelled,
+    RestoreRegistrationPending,
     // 恢复后往返检查发现的问题（`RoundTripCheck`）。
     CheckLibraryProblem { name: String, cause: Box<ErrorKind>, },
     CheckLibraryUnreadable { name: String, cause: Box<ErrorKind>, },

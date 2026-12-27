@@ -29,6 +29,7 @@ export default {
   fileWriteFailed: "无法写入文件：{{detail}}",
   restoreGroupNeedsLibrary: "参考组“{{group}}”还需要图库“{{library}}”",
   restoreLibraryNameTaken: "已有同名图库“{{name}}”",
+  restoreRegistrationPending: "副本已恢复到本地，尚未加入图库列表。请重试加入列表，或重新打开应用",
   restoreCancelled: "已取消",
   checkLibraryProblem: "{{name}}：{{cause}}",
   checkLibraryUnreadable: "无法读取恢复出的图库“{{name}}”：{{cause}}",

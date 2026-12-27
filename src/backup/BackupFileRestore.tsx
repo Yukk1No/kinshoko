@@ -23,11 +23,10 @@ import { CheckAction, CheckItem, CheckList } from "../ui/Checkbox";
 import { AlertDialog, DialogShell } from "../ui/DialogShell";
 import { SettingsSubpage } from "../ui/SettingsList";
 import { WarnIcon } from "../ui/WarnIcon";
-import { stampText } from "../settings/SnapshotRestore";
+import { stampText, useRestoreRegistration } from "../settings/SnapshotRestore";
 import { rememberViewerBackground } from "../viewer/background";
 import { ReplacePreview, type Done } from "./BackupFileResult";
 import { RestoreOutcome, type SettingsOutcome } from "./RestoreOutcome";
-import { useAddToList } from "./addToList";
 import { OpenRestoredCopy } from "./OpenRestoredCopy";
 import { RestoreProgress } from "./RestoreProgress";
 import { isErrorCode } from "../ipc/commandError";
@@ -56,7 +55,8 @@ export function BackupFileRestore({
 }) {
   const { t } = useTranslation("backup", { keyPrefix: "file" });
   const ids = useId();
-  const { preview, copies } = view;
+  const { preview } = view;
+  const [copies, setCopies] = useState(view.copies);
   const { snapshot } = preview;
   // 设置里的这一页是自己关的（返回、取消、完成）：焦点回到进来的“选文件”按钮。切到别的分页不经过这里，焦点跟着分页走。
   const onClose = () => {
@@ -65,6 +65,7 @@ export function BackupFileRestore({
     document.querySelector<HTMLElement>('[data-subpage-entry="backupFile"]')?.focus();
   };
   const existing = [...copies.libraries, ...copies.waiting.flatMap((r) => r.libraries), ...copies.groups];
+  const pendingCopy = copies.waiting[0];
   const [askCopies, setAskCopies] = useState(existing.length > 0);
   // `name` 是画师改的名字，空字符串表示用默认名。
   const [libraries, setLibraries] = useState(() =>
@@ -208,9 +209,23 @@ export function BackupFileRestore({
     }
   };
 
-  const waiting = done?.report?.unregistered ?? null;
-  const joining = useAddToList(waiting, (unregistered) =>
-    setDone((d) => d && { ...d, report: d.report && { ...d.report, unregistered } }),
+  const waiting = pendingCopy ?? done?.report?.unregistered ?? null;
+  const joining = useRestoreRegistration(
+    waiting,
+    (unregistered) => {
+      if (pendingCopy) {
+        // 重开备份时也按批次补登记。只把这次加入的移到可打开的副本里。
+        const added = pendingCopy.libraries.filter((l) => !unregistered?.libraries.some((left) => left.id === l.id));
+        setCopies({
+          ...copies,
+          libraries: [...added, ...copies.libraries],
+          waiting: [...(unregistered ? [unregistered] : []), ...copies.waiting.slice(1)],
+        });
+      } else {
+        setDone((d) => d && { ...d, report: d.report && { ...d.report, unregistered } });
+      }
+    },
+    (e) => setError(errorText(e)),
   );
   const settingsFailed = done?.settings?.ok === false;
   const next = waiting
@@ -251,19 +266,25 @@ export function BackupFileRestore({
       <button type="button" className="k-btn" onClick={onClose}>
         <span className="k-label">{t("cancel")}</span>
       </button>
-      <OpenRestoredCopy copies={copies} onClose={onClose} onError={setError} />
-      <button
-        type="button"
-        className="k-btn is-primary"
-        onClick={(e) => {
-          // 这个按钮会被换掉，下一步先选存放位置；只恢复偏好设置时直接勾选。
-          const dialog = e.currentTarget.closest<HTMLElement>(".k-dialog");
-          flushSync(() => setAskCopies(false));
-          (chooser.current ?? dialog?.querySelector<HTMLElement>('[role="checkbox"]'))?.focus();
-        }}
-      >
-        <span className="k-label">{t("newCopy")}</span>
-      </button>
+      {copies.libraries.length > 0 && <OpenRestoredCopy copies={copies} onClose={onClose} onError={setError} />}
+      {pendingCopy ? (
+        <button type="button" className="k-btn is-primary" disabled={joining.busy} onClick={() => void joining.run()}>
+          <span className="k-label">{t(joining.busy ? "adding" : "addToList")}</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="k-btn is-primary"
+          onClick={(e) => {
+            // 这个按钮会被换掉，下一步先选存放位置；只恢复偏好设置时直接勾选。
+            const dialog = e.currentTarget.closest<HTMLElement>(".k-dialog");
+            flushSync(() => setAskCopies(false));
+            (chooser.current ?? dialog?.querySelector<HTMLElement>('[role="checkbox"]'))?.focus();
+          }}
+        >
+          <span className="k-label">{t("newCopy")}</span>
+        </button>
+      )}
     </>
   ) : (
     <>
@@ -283,7 +304,12 @@ export function BackupFileRestore({
       {done ? (
         <RestoreOutcome report={done.report} settings={done.settings} reason={joining.reason} again={joining.again} />
       ) : askCopies ? (
-        <p className="backup-file-copies">{t("copies", { names: existing.map((c) => c.name).join(t("separator")) })}</p>
+        <>
+          <p className="backup-file-copies">
+            {t("copies", { names: existing.map((c) => c.name).join(t("separator")) })}
+          </p>
+          {joining.reason && <p className="k-list-desc is-warn">{joining.reason}</p>}
+        </>
       ) : (
         <>
           {content && (

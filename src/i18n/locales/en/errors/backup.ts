@@ -26,6 +26,8 @@ export default {
   fileWriteFailed: "Couldn't write the file: {{detail}}",
   restoreGroupNeedsLibrary: "Reference group “{{group}}” also needs library “{{library}}”",
   restoreLibraryNameTaken: "A library named “{{name}}” already exists",
+  restoreRegistrationPending:
+    "The copy was restored locally but hasn’t been added to your library list. Try adding it again or reopen the app.",
   restoreCancelled: "Cancelled",
   backupTargetWriteFailed: "Couldn't write to the backup drive",
   backupOriginalsNotBackedUp_one: "{{count, number}} original not backed up: {{reason}}",
