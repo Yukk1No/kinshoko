@@ -155,7 +155,11 @@ describe("标签分组面板（#607）", () => {
     const edit = vi.fn();
     render(bar({ onEdit: edit }));
     await open();
-    fireEvent.click(screen.getByRole("button", { name: "编辑分组" }));
+    const list = popup()?.querySelector(":scope > .k-scroll > .k-groups-list[data-k-scroll-viewport]");
+    expect(list?.contains(screen.getByRole("button", { name: /绿瞳/ }))).toBe(true);
+    const editButton = screen.getByRole("button", { name: "编辑分组" });
+    expect(editButton.parentElement).toBe(popup());
+    fireEvent.click(editButton);
     expect(edit).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(popup()).toBeNull());
   });
