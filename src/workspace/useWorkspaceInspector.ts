@@ -74,16 +74,14 @@ export function useWorkspaceInspector({
   }, [viewing, viewed, frozen, singlePage, index, selected]);
   // 列表重读期间沿用同一组选择上次读到的卡片及其分组，等修剪选择后再定。
   const lastSelection = useRef<{ selected: ReadonlySet<string>; projection: typeof projection } | null>(null);
-  if (!viewing && !frozen && projection.cards.length) lastSelection.current = { selected, projection };
+  if (!viewing && projection.cards.length) lastSelection.current = { selected, projection };
+  // 跳到文件夹会把同一张图改为逐页选择，重读期间仍按 ID 暂留详情。
   const { cards: selectedCards, picked } =
-    !frozen &&
-    !viewing &&
-    !projection.cards.length &&
-    lastSelection.current &&
-    isLeafSelection(lastSelection.current.selected) === isLeafSelection(selected) &&
-    sameInspectorContent(lastSelection.current.selected, selected)
-      ? lastSelection.current.projection
-      : projection;
+    frozen || viewing || projection.cards.length
+      ? projection
+      : lastSelection.current && sameInspectorContent(lastSelection.current.selected, selected)
+        ? lastSelection.current.projection
+        : projection;
   const stack =
     !viewing && !frozen && !sources && selected.size === 1 && !isLeafSelection(selected)
       ? index.locate(selected.values().next().value!)?.card

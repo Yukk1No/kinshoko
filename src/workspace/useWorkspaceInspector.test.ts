@@ -3,6 +3,7 @@ import { cleanup, renderHook } from "@testing-library/react";
 import type { SelectionSummary } from "../bindings/SelectionSummary";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { BrowserCard } from "../wall/Wall";
+import { leafSelection } from "./localLeaves";
 import { useWorkspaceInspector } from "./useWorkspaceInspector";
 
 afterEach(cleanup);
@@ -16,7 +17,7 @@ const card = (id: string, libraryId: string) =>
   }) as unknown as BrowserCard;
 
 function inspector(initial: {
-  selected: string[];
+  selected: string[] | Set<string>;
   cards: BrowserCard[];
   scope?: WorkspaceScope;
   frozen?: SelectionSummary;
@@ -25,7 +26,7 @@ function inspector(initial: {
   return renderHook(
     ({ selected, cards, scope, frozen, viewing }) =>
       useWorkspaceInspector({
-        selected: new Set(selected),
+        selected: Array.isArray(selected) ? new Set(selected) : selected,
         setSelected: () => {},
         loadedCards: cards,
         workspaceScope: scope ?? { kind: "all" },
@@ -238,4 +239,10 @@ it("查看器跟随跨库副本，整理时跳过不可用的来源", () => {
   expect(result.current.panelIds).toEqual([]);
   rerender({ selected: ["a"], cards: [wall], viewing: { ...copy, sources: [] } });
   expect(result.current.inspected).toBeNull();
+});
+
+it("跳到文件夹时同一张图改为逐页选择，墙重读期间仍暂留详情", () => {
+  const { result, rerender } = inspector({ selected: ["a"], cards: [card("a", "L2")] });
+  rerender({ selected: leafSelection(new Set(["a"])), cards: [] });
+  expect(result.current.panelIds).toEqual(["a"]);
 });
