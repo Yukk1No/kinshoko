@@ -187,7 +187,7 @@ fn run_log_text(dir: &Path) -> String {
 }
 
 #[test]
-fn the_subprocess_vram_budget_and_its_stderr_reach_the_run_log_without_paths() {
+fn the_run_log_keeps_vram_budget_and_stderr_events_without_gpu_or_stderr_text() {
     let dir = tempfile::tempdir().unwrap();
     let logs = tempfile::tempdir().unwrap();
     let log = kinshoko_core::diagnostics::RunLog::open(logs.path(), true, Arc::new(WallClock));
@@ -204,12 +204,18 @@ fn the_subprocess_vram_budget_and_its_stderr_reach_the_run_log_without_paths() {
     });
     let text = run_log_text(logs.path());
     assert!(
-        text.contains(r#""event":"vramBudget","gpu":"子进程里的显卡","budgetMb":3814"#),
+        text.contains(r#""event":"vramBudget","gpu":"redacted","budgetMb":3814"#),
         "{text}"
     );
-    assert!(text.contains(r#""detail":"ORT <路径>""#), "{text}");
     assert!(
-        !text.contains("画师") && !text.contains("model.onnx"),
+        text.contains(r#""event":"taggerOutput","detail":"redacted""#),
+        "{text}"
+    );
+    assert!(
+        !text.contains("子进程里的显卡")
+            && !text.contains("ORT")
+            && !text.contains("画师")
+            && !text.contains("model.onnx"),
         "{text}"
     );
 }

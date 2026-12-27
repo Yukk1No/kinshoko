@@ -1,9 +1,6 @@
 //! 诊断（#70）：“强制 sRGB”开关的 WebView2 启动参数，以及给画师导出、贴到问题反馈里的诊断日志。
 //!
-//! 诊断日志只写硬件型号、系统与 WebView2 版本、显示器的色彩状态与 Kinshoko 的诊断开关，
-//! **不含文件名、路径与图片**（沿用 Eagle 检查报告的脱敏规则）：系统报来的文字一律经
-//! [`scrub`]，像路径或带扩展名的文件名的部分换成 `<路径>`；显示器配置文件只写它自带的名称、
-//! 版本与类型，不写文件位置。
+//! 系统与配置文件的名称、迁移错误等自由文字不进入报告。版本号只允许固定格式。
 
 mod log_event;
 mod run_log;
@@ -11,8 +8,6 @@ mod runtime;
 mod timing;
 
 use std::fmt::Write as _;
-
-use moxcms::{ColorProfile, ProfileText};
 
 use crate::fidelity::IccKind;
 use crate::fidelity::inspect::summarise;
@@ -129,19 +124,12 @@ pub fn report_with_runtime(
     out.push('\n');
 
     let _ = writeln!(out, "[系统]");
-    let _ = writeln!(out, "系统：{}", scrub(&system.windows));
-    let _ = writeln!(out, "处理器：{}", scrub(&system.cpu));
     let _ = writeln!(
         out,
         "内存：{:.1} GB",
         system.memory_bytes as f64 / (1u64 << 30) as f64
     );
-    if system.gpus.is_empty() {
-        let _ = writeln!(out, "显卡：未查询到");
-    }
-    for gpu in &system.gpus {
-        let _ = writeln!(out, "显卡：{}", scrub(gpu));
-    }
+    let _ = writeln!(out, "显卡数量：{}", system.gpus.len());
     let _ = writeln!(
         out,
         "WebView2：{}",
@@ -171,9 +159,8 @@ pub fn report_with_runtime(
     for (i, d) in system.displays.iter().enumerate() {
         let _ = writeln!(
             out,
-            "{}. {}{}：{}×{}，缩放 {:.0}%，{}{}",
+            "{}. 显示器{}：{}×{}，缩放 {:.0}%，{}{}",
             i + 1,
-            scrub(&d.name),
             if d.primary { "（主显示器）" } else { "" },
             d.width,
             d.height,
@@ -204,18 +191,17 @@ pub fn report_with_runtime(
         None => {
             let _ = writeln!(out, "数据位置：数据根目录");
         }
-        Some(problem) => {
+        Some(_) => {
             let _ = writeln!(
                 out,
-                "数据位置：旧位置（迁移到数据根目录失败：{}；数据未改动，下次启动重试）",
-                scrub(problem)
+                "数据位置：旧位置（迁移到数据根目录失败；数据未改动，下次启动重试）"
             );
         }
     }
     out
 }
 
-/// 显示器配置文件只写它自带的名称、ICC 版本与类型，以及字节的 SHA-256 前 12 位（便于比对）。
+/// 显示器配置文件只写 ICC 版本与类型。
 // 不上界面：只写进诊断报告
 fn describe_profile(icc: Option<&[u8]>) -> String {
     let Some(icc) = icc else {
@@ -225,147 +211,28 @@ fn describe_profile(icc: Option<&[u8]>) -> String {
     if summary.kind == IccKind::Invalid {
         return format!("无法解析（{} 字节）", icc.len());
     }
-    let name = ColorProfile::new_from_slice(icc)
-        .ok()
-        .and_then(|p| p.description.as_ref().and_then(profile_text))
-        .map(|s| scrub(&s))
-        .unwrap_or_else(|| "（无名称）".to_owned());
     let kind = match summary.kind {
         IccKind::Matrix => "矩阵＋曲线",
         IccKind::Lut => "查找表型",
         IccKind::Gray => "灰度",
         IccKind::Invalid => "无法解析",
     };
-    format!(
-        "{name}，ICC {}，{kind}，SHA-256 {}",
-        summary.version,
-        &summary.sha256[..12]
-    )
+    format!("ICC {}，{kind}", summary.version)
 }
 
-fn profile_text(text: &ProfileText) -> Option<String> {
-    let s = match text {
-        ProfileText::PlainString(s) => s.clone(),
-        ProfileText::Localizable(list) => list.first()?.value.clone(),
-        ProfileText::Description(d) => d.ascii_string.clone(),
-    };
-    let s = s.trim_matches(|c: char| c == '\0' || c.is_whitespace());
-    (!s.is_empty()).then(|| s.to_owned())
-}
-
-/// 系统报来的文字去掉控制字符；从第一个像路径或文件名的词起，到行尾都换成 `<路径>`。
-/// 文件名里可以有空格，前面几个词也可能是名字：在引号里时从引号起换；这个词自己带着盘符、网址或根目录时，
-/// 名字就从它开始；都没有时看不出从哪个字开始，退到文件名里不可能有的字符（[`NOT_IN_NAMES`]）为止。
-// 不上界面：诊断报告与运行日志的脱敏占位
+/// 只接收应用或 WebView2 的数字版本号及固定的预发布阶段。
 pub fn scrub(text: &str) -> String {
-    let clean: String = text
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let mut out = String::new();
-    for word in clean.split_whitespace() {
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        if looks_like_path(word) {
-            if let Some(quote) = open_quote(&out) {
-                out.truncate(quote);
-            } else if !starts_path(word) {
-                out.truncate(out.rfind(NOT_IN_NAMES).map_or(0, |at| at + 1));
-                if !out.is_empty() {
-                    out.push(' ');
-                }
-            }
-            out.push_str("<路径>");
-            return out;
-        }
-        out.push_str(word);
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let (base, suffix) = text.split_once('-').unwrap_or((text, ""));
+    let valid_suffix = base == text
+        || suffix
+            .split_once('.')
+            .is_some_and(|(stage, n)| matches!(stage, "alpha" | "beta" | "rc") && number(n));
+    if (3..=4).contains(&base.split('.').count()) && base.split('.').all(number) && valid_suffix {
+        text.to_owned()
+    } else {
+        "unknown".to_owned()
     }
-    out
-}
-
-/// Windows 文件名里不能有的字符，都是单字节。路径分隔符不算：它前面可能是文件夹名。
-const NOT_IN_NAMES: [char; 7] = [':', '"', '<', '>', '|', '*', '?'];
-
-/// 五个字母以内的扩展名按样子认；更长或数字开头的，列出画师常用的。
-const OTHER_EXTENSIONS: [&str; 8] = [
-    "3fr",
-    "7z",
-    "afdesign",
-    "afphoto",
-    "afpub",
-    "eaglepack",
-    "library",
-    "procreate",
-];
-
-/// 路径或网址就从这个词里开始，前面的词不是它的一部分。
-fn starts_path(word: &str) -> bool {
-    let bytes = word.as_bytes();
-    let drive = |at: usize| {
-        bytes[at] == b':'
-            && at > 0
-            && bytes[at - 1].is_ascii_alphabetic()
-            && (at == 1
-                || !bytes[at - 2].is_ascii_alphanumeric()
-                    && matches!(bytes.get(at + 1), Some(b'\\' | b'/')))
-    };
-    word.contains("://")
-        || (0..bytes.len()).any(drive)
-        || word
-            .trim_start_matches(|c: char| c.is_ascii_punctuation() && !matches!(c, '\\' | '/'))
-            .starts_with(['\\', '/'])
-}
-
-// 不上界面：认日志原文里的引号
-/// 到结尾还没合上的引号从哪个字节开始。英文单引号只在词首算引号，`can't` 里的不算。
-fn open_quote(text: &str) -> Option<usize> {
-    let mut open: Option<(usize, char)> = None;
-    let mut previous = ' ';
-    for (at, c) in text.char_indices() {
-        match open {
-            Some((_, close)) if c == close => open = None,
-            Some(_) => {}
-            None => {
-                let close = match c {
-                    '"' | '`' => Some(c),
-                    '\'' if !previous.is_alphanumeric() => Some(c),
-                    '“' => Some('”'),
-                    '‘' => Some('’'),
-                    '「' => Some('」'),
-                    '『' => Some('』'),
-                    '《' => Some('》'),
-                    _ => None,
-                };
-                open = close.map(|close| (at, close));
-            }
-        }
-        previous = c;
-    }
-    open.map(|(at, _)| at)
-}
-
-/// 带目录分隔符、盘符、URL 协议，或“.字母开头的扩展名”的词；扩展名后面可以紧跟引号或标点。
-fn looks_like_path(word: &str) -> bool {
-    if word.contains(['\\', '/']) {
-        return true;
-    }
-    let bytes = word.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        return true;
-    }
-    word.match_indices('.').any(|(at, _)| {
-        let tail = &bytes[at + 1..];
-        let ext = tail
-            .iter()
-            .take_while(|b| b.is_ascii_alphanumeric())
-            .count();
-        at > 0
-            && ((1..=5).contains(&ext) && tail[0].is_ascii_alphabetic()
-                || OTHER_EXTENSIONS
-                    .iter()
-                    .any(|known| tail[..ext].eq_ignore_ascii_case(known.as_bytes())))
-    })
 }
 
 /// Unix 秒 → `YYYY-MM-DD hh:mm:ss UTC`。

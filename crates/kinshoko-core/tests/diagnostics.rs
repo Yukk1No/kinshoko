@@ -77,7 +77,7 @@ fn a_missing_image_decoder_has_a_specific_reason_without_claiming_a_colour_resul
 }
 
 #[test]
-fn the_report_lists_hardware_webview2_and_each_displays_colour_state() {
+fn the_report_lists_counts_webview2_and_each_displays_colour_state() {
     let text = report(
         &app(),
         &system(vec![
@@ -90,16 +90,12 @@ fn the_report_lists_hardware_webview2_and_each_displays_colour_state() {
     for expected in [
         "Kinshoko 0.1.0",
         "2026-10-07 00:00:00 UTC",
-        "Windows 11 Pro 25H2（26200.9550）",
-        "i5-10400F",
         "17.0 GB",
-        "AMD Radeon RX 6500 XT",
+        "显卡数量：1",
         "WebView2：154.0.4258.53",
-        "DELL U2723QE",
         "2560×1440",
         "125%",
         "SDR",
-        "LG HDR 4K",
         "HDR",
         "无配置文件",
         "强制 sRGB：已开启，重启后生效",
@@ -117,7 +113,7 @@ fn the_report_lists_hardware_webview2_and_each_displays_colour_state() {
 const WINDOWS_SRGB: &str = r"C:\Windows\System32\spool\drivers\color\sRGB Color Space Profile.icm";
 
 #[test]
-fn a_display_profile_is_described_by_its_name_version_and_kind_never_by_its_file() {
+fn a_display_profile_is_described_by_version_and_kind_without_its_name() {
     let Ok(icc) = std::fs::read(WINDOWS_SRGB) else {
         return; // 不是 Windows：没有系统配置文件可读。
     };
@@ -126,7 +122,7 @@ fn a_display_profile_is_described_by_its_name_version_and_kind_never_by_its_file
         &system(vec![display("屏幕", DisplayColourMode::Sdr, Some(icc))]),
         GENERATED_AT,
     );
-    assert!(text.contains("sRGB IEC61966-2.1"), "{text}");
+    assert!(!text.contains("sRGB IEC61966-2.1"), "{text}");
     assert!(text.contains("ICC 2.1"), "{text}");
     assert!(text.contains("矩阵"), "{text}");
     assert!(!text.contains("Color Space Profile.icm"), "{text}");
@@ -177,7 +173,7 @@ fn paths_and_image_file_names_reported_by_the_system_never_reach_the_report() {
     ] {
         assert!(!text.contains(leaked), "报告泄露了“{leaked}”：\n{text}");
     }
-    assert!(text.contains("<路径>"), "{text}");
+    assert!(!text.contains("Intel"), "{text}");
     assert!(text.contains("自动色彩管理"), "{text}");
 }
 
@@ -190,7 +186,7 @@ fn a_failed_data_migration_is_reported_without_paths() {
     let text = report(&facts, &system(Vec::new()), GENERATED_AT);
 
     assert!(text.contains("数据位置：旧位置"), "{text}");
-    assert!(text.contains("拒绝访问"), "{text}");
+    assert!(!text.contains("拒绝访问"), "{text}");
     assert!(text.contains("下次启动重试"), "{text}");
     assert!(!text.contains("画师"), "{text}");
 }
@@ -199,4 +195,21 @@ fn a_failed_data_migration_is_reported_without_paths() {
 fn normally_the_report_says_data_lives_in_the_data_root() {
     let text = report(&app(), &system(Vec::new()), GENERATED_AT);
     assert!(text.contains("数据位置：数据根目录"), "{text}");
+}
+
+#[test]
+fn no_system_or_migration_text_is_copied_to_the_report() {
+    let private = "画师小林-项目A 用户名 小林 标签 委托 私稿.kinshoko-settings";
+    let mut facts = app();
+    facts.version = private.into();
+    facts.data_migration_problem = Some(private.into());
+    let mut sys = system(vec![display(private, DisplayColourMode::Sdr, None)]);
+    sys.windows = private.into();
+    sys.cpu = private.into();
+    sys.gpus = vec![private.into()];
+    sys.webview2 = Some(private.into());
+    let text = report(&facts, &sys, GENERATED_AT);
+    for secret in ["画师", "小林", "项目A", "委托", "私稿"] {
+        assert!(!text.contains(secret), "{text}");
+    }
 }

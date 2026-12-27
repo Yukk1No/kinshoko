@@ -39,24 +39,8 @@ pub fn start(app: &AppHandle, settings: &AppSettings) {
     kinshoko_core::diagnostics::set_timing_sink(record);
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let message = info
-            .payload()
-            .downcast_ref::<&str>()
-            .map(|s| (*s).to_owned())
-            .or_else(|| info.payload().downcast_ref::<String>().cloned())
-            .unwrap_or_default();
-        // 只留源文件名（不带扩展名，免得被当成文件名脱敏掉）与行号。
-        let place = info.location().map(|l| {
-            let file = std::path::Path::new(l.file())
-                .file_stem()
-                .map(|s| s.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            format!("（{file} 第 {} 行）", l.line())
-        });
-        record(LogEvent::Problem {
-            level: Level::Error,
-            site: "程序出错（panic）",
-            detail: Detail::new(format!("{message}{}", place.unwrap_or_default())),
+        record(LogEvent::Panic {
+            line: info.location().map_or(0, |location| location.line()),
         });
         previous(info);
     }));
@@ -77,19 +61,17 @@ pub fn record(event: LogEvent) {
     }
 }
 
-/// 记一个错误。开发构建同时在控制台输出。
+/// 记一个错误。只保留事件与级别。
 pub fn error(site: &'static str, detail: impl Display) {
     problem(Level::Error, site, detail);
 }
 
-/// 记一个警告。开发构建同时在控制台输出。
+/// 记一个警告。只保留事件与级别。
 pub fn warn(site: &'static str, detail: impl Display) {
     problem(Level::Warn, site, detail);
 }
 
 fn problem(level: Level, site: &'static str, detail: impl Display) {
-    let detail = detail.to_string();
-    eprintln!("{site}：{detail}");
     record(LogEvent::Problem {
         level,
         site,
@@ -153,7 +135,7 @@ fn clear_log(log: Option<&RunLog>) -> Result<(), CommandError> {
 pub fn log_frontend(level: Level, message: String) {
     record(LogEvent::Frontend {
         level,
-        detail: Detail::new(message),
+        detail: Detail::frontend(&message),
     });
 }
 
