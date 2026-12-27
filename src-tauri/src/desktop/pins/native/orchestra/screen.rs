@@ -194,7 +194,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         };
         let profile = screen.and_then(|s| s.profile.clone());
         let display_scale = screen.map_or(1.0, |s| s.scale);
-        if profile != live.profile {
+        if profile != live.profile || display_scale != live.display_scale {
             live.fresh = false;
         }
         // 遮蔽在淡出、提示框在渐隐：每一帧都要重画。
@@ -276,6 +276,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         }
         live.fresh = true;
         live.profile.clone_from(&profile);
+        live.display_scale = display_scale;
         let placement = live.pin.placement;
         live.pending = Some(Pending::Draw {
             frame: pin_shell::Presented {

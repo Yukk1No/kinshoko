@@ -127,6 +127,16 @@ impl Inbox {
         }
     }
 
+    // No more message turns at exit. Take one snapshot, including a rejected wake.
+    pub fn take_for_exit(&self) -> Vec<Event> {
+        let mut q = lock(&self.queue);
+        let deadline = q.deadline;
+        q.events
+            .drain(..)
+            .filter(|event| !matches!(event, Event::Tick(at) if Some(*at) != deadline))
+            .collect()
+    }
+
     pub fn take(self: &Arc<Self>) -> Vec<Event> {
         let mut q = lock(&self.queue);
         if !matches!(q.wake, Wake::Posted) {

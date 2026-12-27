@@ -14,6 +14,9 @@ use std::collections::HashMap;
 
 use kinshoko_core::desktop::ScreenRect;
 
+// Bound the combined overlay independently of the zoomed source dimensions.
+const MAX_SIDE: u32 = 2048;
+
 /// 一次绘制要画的说明。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct Caption {
@@ -119,12 +122,13 @@ impl Painter {
             return None;
         }
         let (w, h) = (content.0 as i32, content.1 as i32);
+        let wrap = content.0.saturating_sub(px(16.0, scale)).clamp(1, MAX_SIDE);
+        let max = content.0.saturating_sub(px(12.0, scale)).clamp(1, MAX_SIDE);
         let key = (scale * 1000.0).round() as u32;
         let mut parts: Vec<(&Part, i32, i32)> = Vec::new();
         // 文字的缓存可能要改：先把要的都做好，再借出来摆放。
         if let Some(reason) = &caption.reason {
             // `.pin-missing`：四周留 8 px，居中换行。
-            let wrap = (content.0 as i64 - i64::from(px(16.0, scale))).max(1) as u32;
             let k = (reason.clone(), wrap, key);
             if !self.reasons.contains_key(&k) {
                 let part = self.typesetter().reason(reason, wrap, scale);
@@ -133,17 +137,16 @@ impl Painter {
         }
         if let Some(notice) = &caption.notice {
             // `.pin-notice`：最宽为内容宽度减 12 px，单行，放不下时省略。
-            let max = (content.0 as i64 - i64::from(px(12.0, scale))).max(1) as u32;
             let k = (notice.clone(), max, key);
             if !self.notices.contains_key(&k) {
                 let part = self.typesetter().notice(notice, max, scale);
                 self.notices.insert(k.clone(), part);
             }
         }
-        let reason = caption.reason.as_ref().map(|reason| {
-            let wrap = (content.0 as i64 - i64::from(px(16.0, scale))).max(1) as u32;
-            &self.reasons[&(reason.clone(), wrap, key)]
-        });
+        let reason = caption
+            .reason
+            .as_ref()
+            .map(|reason| &self.reasons[&(reason.clone(), wrap, key)]);
         let mut lock_bounds = None;
         if caption.lock {
             let side = px(28.0, scale).min(content.0.min(content.1).max(1));
@@ -153,9 +156,9 @@ impl Painter {
                 .or_insert_with(|| shape::lock(side, dark));
             let gap = px(8.0, scale);
             let mut y = (h - side as i32) / 2;
-            if let Some(reason) =
-                reason.filter(|p| p.width <= content.0 && side + gap + p.height <= content.1)
-            {
+            if let Some(reason) = reason.filter(|p| {
+                p.width <= content.0 && side + gap + p.height <= content.1.min(MAX_SIDE)
+            }) {
                 y = (h - (side + gap + reason.height) as i32) / 2;
                 parts.push((
                     reason,
@@ -179,14 +182,22 @@ impl Painter {
             ));
         }
         if let Some(notice) = &caption.notice {
-            let max = (content.0 as i64 - i64::from(px(12.0, scale))).max(1) as u32;
             let part = &self.notices[&(notice.clone(), max, key)];
             let bottom = px(6.0, scale) as i32;
-            parts.push((
-                part,
-                (w - part.width as i32) / 2,
-                h - bottom - part.height as i32,
-            ));
+            let mut y = h - bottom - part.height as i32;
+            // An extreme zoom can leave tens of thousands of transparent rows between
+            // the seal and the notice. Keep the seal (and its hit box) fixed.
+            if let Some(top) = parts.iter().map(|(_, _, y)| *y).min()
+                && h - bottom - top > MAX_SIDE as i32
+            {
+                let end = parts
+                    .iter()
+                    .map(|(p, _, y)| y + p.height as i32)
+                    .max()
+                    .unwrap_or(top);
+                y = (end + bottom).min(top + MAX_SIDE as i32 - part.height as i32);
+            }
+            parts.push((part, (w - part.width as i32) / 2, y));
         }
         Some(compose(&parts, lock_bounds))
     }
@@ -210,7 +221,10 @@ fn compose(parts: &[(&Part, i32, i32)], lock: Option<ScreenRect>) -> Painted {
         .map(|(p, _, y)| y + p.height as i32)
         .max()
         .unwrap_or(0);
-    let mut canvas = Part::new((right - left).max(1) as u32, (bottom - top).max(1) as u32);
+    let mut canvas = Part::new(
+        (right - left).clamp(1, MAX_SIDE as i32) as u32,
+        (bottom - top).clamp(1, MAX_SIDE as i32) as u32,
+    );
     for (part, x, y) in parts {
         canvas.paste(part, x - left, y - top);
     }

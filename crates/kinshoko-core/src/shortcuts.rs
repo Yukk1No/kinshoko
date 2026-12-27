@@ -269,7 +269,7 @@ impl<R: HotkeyRegistrar> GlobalShortcuts<R> {
 
     /// 把 `action` 换成新的快捷键（`None` 为清除），立即生效并写入设置。
     ///
-    /// 新键注册不上时什么都不改，旧键继续生效。录下新键即结束录制，暂停的键先恢复。
+    /// 新键注册不上时保留旧设置，恢复旧键失败则记下原因。录下新键即结束录制，暂停的键先恢复。
     /// 游戏在前台时只试一下新键能不能注册，随即放掉，离开游戏后才生效。
     pub fn rebind(
         &mut self,
@@ -301,9 +301,11 @@ impl<R: HotkeyRegistrar> GlobalShortcuts<R> {
         let live_old = usable_old.filter(|_| !held);
 
         // 先放掉旧键再注册新键；新键注册不上或设置写不进去，就把旧键注册回去。
-        let restore_old = |registrar: &mut R| {
-            if let Some(old) = &live_old {
-                let _ = registrar.register(action, old);
+        let restore_old = |shortcuts: &mut Self| {
+            if let Some(old) = &live_old
+                && let Err(why) = shortcuts.registrar.register(action, old)
+            {
+                shortcuts.problems.insert(action, why);
             }
         };
         if let Some(old) = &live_old {
@@ -312,14 +314,14 @@ impl<R: HotkeyRegistrar> GlobalShortcuts<R> {
         if let Some(new) = accelerator
             && let Err(why) = self.registrar.register(action, new)
         {
-            restore_old(&mut self.registrar);
+            restore_old(self);
             return Err(ShortcutError::Unavailable(why));
         }
         if let Err(e) = settings.set_shortcut(action, accelerator) {
             if let Some(new) = accelerator {
                 self.registrar.unregister(new);
             }
-            restore_old(&mut self.registrar);
+            restore_old(self);
             return Err(ShortcutError::Settings(e));
         }
         if held && let Some(new) = accelerator {

@@ -362,10 +362,11 @@ impl SavedPin {
 
     fn keep_centre(&mut self, before: ScreenRect) {
         let (w, h) = self.window_size();
-        let cx = i64::from(before.x) * 2 + i64::from(before.width);
-        let cy = i64::from(before.y) * 2 + i64::from(before.height);
-        self.placement.x = ((cx - i64::from(w)) / 2) as i32;
-        self.placement.y = ((cy - i64::from(h)) / 2) as i32;
+        // Round the displacement, independent of the sign of the screen coordinate.
+        // Swapping the dimensions back then gives exactly the opposite displacement.
+        let shift = |old: u32, new: u32| ((i64::from(old) - i64::from(new)) / 2) as i32;
+        self.placement.x = before.x.saturating_add(shift(before.width, w));
+        self.placement.y = before.y.saturating_add(shift(before.height, h));
     }
 
     /// 钉住的截图；资料库钉图为 `None`。

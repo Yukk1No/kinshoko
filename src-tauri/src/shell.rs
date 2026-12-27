@@ -48,6 +48,32 @@ pub struct Shell {
 
 pub struct ShellState(pub Mutex<Shell>);
 
+impl ShellState {
+    pub fn rebind(
+        &self,
+        app: &AppHandle,
+        action: ShortcutAction,
+        accelerator: Option<&str>,
+    ) -> Result<ShellSettingsView, CommandError> {
+        let mut guard = self.0.lock().map_err(CommandError::system)?;
+        let shell = &mut *guard;
+        let before = shell.shortcuts.bindings(&shell.settings);
+        if let Err(error) = shell
+            .shortcuts
+            .rebind(&mut shell.settings, action, accelerator)
+        {
+            // A rejected command returns no view. Recording or rollback may have lost a key.
+            let changed = before != shell.shortcuts.bindings(&shell.settings);
+            drop(guard);
+            if changed {
+                publish(app, AppNotice::ShortcutProblemsChanged);
+            }
+            return Err(error.into());
+        }
+        Ok(shell.view())
+    }
+}
+
 /// 设置里选的界面语言（#358）。与 [`ShellState`] 分开一把锁，命令不在持锁时通知窗口。
 pub struct InterfaceLanguageState(pub Mutex<InterfaceLanguageSetting>);
 

@@ -5,7 +5,7 @@
 //! - 有收起的钉图时轮询光标：WebView 在 6 像素细边上的 mouseenter 不可靠；
 //! - 钉图状态有改动时落盘（拖动时不必每一步都写）。
 
-use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::time::Duration;
 
 use kinshoko_core::desktop::{DeskPin, PinMotion, PinMove, SavedPin, ScreenRect};
@@ -41,31 +41,56 @@ fn tick(app: &AppHandle) {
         let moves = lock(&state(app).edge).hover(cursor);
         apply(app, &moves);
     }
-    flush(app);
+    flush(app, false);
 }
 
 /// 钉图状态有改动时写回文件。退出前也调用一次。
-pub fn flush(app: &AppHandle) {
+pub(super) fn flush(app: &AppHandle, exiting: bool) {
     let Some(desktop) = app.try_state::<super::DesktopState>() else {
         return;
     };
     // 先参考组、后钉图状态：桌面上的参考组落盘时写参考组文件。
-    if !desktop.dirty.swap(false, Ordering::Relaxed) {
+    // Only the timer may skip the locks. Exit must join an in-flight save and
+    // consult Desk even if an edit has not published the wake flag yet.
+    if !exiting && !desktop.dirty.load(Ordering::Relaxed) {
         return;
     }
     let saved = {
         let _groups = lock(&desktop.groups);
-        lock(&desktop.store).save()
+        let mut store = lock(&desktop.store);
+        save_locked(&desktop.dirty, || store.save())
     };
     match saved {
         // 空桌钉上第一张、成员有增减：参考组面板与托盘跟着变（#592、#593）。放开锁后通知。
-        Ok(true) => super::groups::changed(app),
-        Ok(false) => {}
+        Ok(true) if !exiting => super::groups::changed(app),
+        Ok(_) => {}
         Err(e) => {
             crate::run_log::error("保存钉图状态失败", e);
-            desktop.dirty.store(true, Ordering::Relaxed);
         }
     }
+}
+
+// Keep the store locked through acknowledgement so no later edit can be cleared.
+fn save_locked(
+    dirty: &AtomicBool,
+    save: impl FnOnce() -> Result<bool, String>,
+) -> Result<bool, String> {
+    let result = save();
+    dirty.store(result.is_err(), Ordering::Relaxed);
+    result
+}
+
+#[test]
+fn dirty_stays_set_until_a_write_succeeds() {
+    let dirty = AtomicBool::new(true);
+    let failed = save_locked(&dirty, || {
+        assert!(dirty.load(Ordering::Relaxed));
+        Err("busy".into())
+    });
+    assert!(failed.is_err());
+    assert!(dirty.load(Ordering::Relaxed));
+    save_locked(&dirty, || Ok(false)).unwrap();
+    assert!(!dirty.load(Ordering::Relaxed));
 }
 
 /// 按一次贴边隐藏键：在别的线程上做，快捷键回调不阻塞。
