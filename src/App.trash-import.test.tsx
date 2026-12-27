@@ -52,7 +52,7 @@ describe("回收站范围下的导入", () => {
     fireEvent.keyDown(screen.getByRole("menuitem", { name: /^图片/ }), { key: "Escape" });
     fireEvent.dragEnter(window, { dataTransfer: { types: ["Files"] } });
     expect(await screen.findByRole("img", { name: /松开即可导入到/ })).toBeTruthy();
-    expect(document.querySelector(".k-drop-hint")!.textContent).toBe("");
+    expect(document.querySelector(".k-drop-hint")!.textContent).toBe(library.name);
   });
 
   it("离开回收站后 Ctrl V 恢复", async () => {

@@ -9,10 +9,10 @@ import "./test/subscriptionsPage";
 
 afterEach(() => vi.unstubAllGlobals());
 
-function sendDrop() {
+function sendDrop(target: Element | Window = window, getData = vi.fn()) {
   const bridge = vi.fn<(files: FileList, request: string) => void>();
   vi.stubGlobal("__KINSHOKO_FILE_DROP__", bridge);
-  fireEvent.drop(window, { dataTransfer: { types: ["Files"], files: [new File(["image"], "image.png")] } });
+  fireEvent.drop(target, { dataTransfer: { types: ["Files"], getData, files: [new File(["image"], "image.png")] } });
   return bridge;
 }
 
@@ -75,6 +75,34 @@ it("两批拖到墙上，切换文件夹后逆序回信，各自预填松手时�
   expect(within(earlier).getByRole("combobox", { name: "文件夹" }).textContent).toContain("人物");
 });
 
+it("拖过侧栏时只标出指针下的文件夹，离开行、离窗或取消就清除", async () => {
+  backend(library);
+  render(<App />);
+  await screen.findAllByRole("img");
+  await expandLibrary();
+  const folder = await screen.findByRole("button", { name: /人物.*1/ });
+  const files = { dataTransfer: { types: ["Files"] } };
+  fireEvent.dragEnter(window, files);
+  fireEvent.dragEnter(folder, files);
+  fireEvent.dragOver(folder, files);
+  expect(folder.hasAttribute("data-drop")).toBe(true);
+  expect(screen.getByRole("img", { name: "松开即可导入到 人物" }).textContent).toBe("人物");
+  fireEvent.dragLeave(folder, files);
+  expect(folder.hasAttribute("data-drop")).toBe(false);
+  expect(screen.getByRole("img", { name: "松开即可导入到 工作参考" }).textContent).toBe("工作参考");
+
+  fireEvent.dragOver(folder, files);
+  fireEvent.dragLeave(window, files);
+  expect(folder.hasAttribute("data-drop")).toBe(false);
+  expect(document.querySelector(".k-drop-hint")).toBeNull();
+  fireEvent.dragEnter(folder, files);
+  fireEvent.dragOver(folder, files);
+  expect(folder.hasAttribute("data-drop")).toBe(true);
+  fireEvent.keyDown(window, { key: "Escape" });
+  expect(folder.hasAttribute("data-drop")).toBe(false);
+  expect(document.querySelector(".k-drop-hint")).toBeNull();
+});
+
 it("external files dropped on a sidebar folder use that folder without navigating or remembering it", async () => {
   backend(library);
   render(<App />);
@@ -82,7 +110,16 @@ it("external files dropped on a sidebar folder use that folder without navigatin
   await expandLibrary();
   const folder = await screen.findByRole("button", { name: /人物.*1/ });
   fireEvent.dragEnter(folder, { dataTransfer: { types: ["Files"] } });
-  await dropFiles(folder.querySelector(".sidebar-count")!)(["D:\\image.png"]);
+  const count = folder.querySelector(".sidebar-count")!;
+  fireEvent.dragOver(count, { dataTransfer: { types: ["Files"] } });
+  expect(folder.hasAttribute("data-drop")).toBe(true);
+  const getData = vi.fn();
+  const bridge = sendDrop(count, getData);
+  expect(getData).not.toHaveBeenCalled();
+  expect(folder.hasAttribute("data-drop")).toBe(false);
+  expect(bridge).toHaveBeenCalledTimes(1);
+  expect(sent("edit")).toEqual([]);
+  await act(() => emit("kinshoko-file-drop", { request: bridge.mock.calls[0][1], paths: ["D:\\image.png"] }));
   const dialog = await screen.findByRole("dialog", { name: "导入图片" });
   expect(within(dialog).getByRole("combobox", { name: "文件夹" }).textContent).toContain("人物");
   const start = within(dialog).getByRole("button", { name: "开始导入" });

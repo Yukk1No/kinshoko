@@ -5,6 +5,8 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { formatNumber, percentOf } from "../i18n/format";
 import { useToast } from "../ui/Toast";
+import { useFileDropFolder } from "./SidebarPane";
+import { Name } from "../ui/Name";
 import { ScrollArea } from "../ui/ScrollArea";
 import { Download } from "kubai-icons-react/line";
 import { SealLock } from "../ui/SealLock";
@@ -434,17 +436,8 @@ export function ImportBar({
         begin={(paths, eagle) => begin("new", paths, eagle)}
         importFolder={importFolder}
       />
-      {hovering && (
-        <div className="k-drop-hint" aria-live="polite">
-          <span
-            className="k-drop-hint-icon"
-            role="img"
-            aria-label={destination === null ? t("drop.choose") : t("drop.into", { library: libraryName })}
-          >
-            <Download size={32} strokeWidth={1.75} aria-hidden="true" trigger="none" />
-          </span>
-        </div>
-      )}
+      {hovering &&
+        createPortal(<DropHint library={destinationReady && destination ? libraryName : null} />, document.body)}
       {finished && preview?.taskId === finished.taskId && preview.contextKey === contextKey && enabled && (
         <SealedImportPreview
           key={finished.taskId}
@@ -454,6 +447,19 @@ export function ImportBar({
         />
       )}
       <EagleTagStep open={tagStep} libraryId={finished?.libraryId ?? libraryId} onClose={() => setTagStep(false)} />
+    </div>
+  );
+}
+
+function DropHint({ library }: { library: string | null }) {
+  const { t } = useTranslation("importing");
+  const target = useFileDropFolder() ?? library;
+  return (
+    <div className="k-drop-hint" aria-live="polite">
+      <span className="k-drop-hint-card" role="img" aria-label={target ? t("drop.into", { target }) : t("drop.choose")}>
+        <Download size={16} strokeWidth={1.75} aria-hidden="true" trigger="none" />
+        {target && <Name>{target}</Name>}
+      </span>
     </div>
   );
 }

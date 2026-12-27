@@ -64,7 +64,7 @@ export default {
   },
   drop: {
     choose: "松开即可导入，再选放在哪里",
-    into: "松开即可导入到 {{library}}",
+    into: "松开即可导入到 {{target}}",
     inTrash: "回收站内无法导入",
     busy: "正在导入，结束后再拖进来",
   },
