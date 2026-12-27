@@ -24,6 +24,13 @@ import type { DockItem } from "../ui/Dock";
 import type { CSSProperties } from "react";
 import type { ViewerSource } from "./useViewerSource";
 
+/** 临时控件即将移除时，只接回它自己持有的焦点。 */
+export function returnFocusToViewer(control: Element | null | undefined) {
+  if (control?.contains(document.activeElement)) {
+    control.closest<HTMLElement>(".viewer")?.focus({ preventScroll: true });
+  }
+}
+
 export type Background = ViewerBackground;
 export const grounds: Background[] = ["dark", "mid", "light", "checker"];
 export const swatch = (ground: Background) => (
@@ -255,7 +262,14 @@ export function ViewerImages({
       {failed ? (
         <div className="viewer-message" role="alert">
           <p>{t("loadFailed")}</p>
-          <button type="button" className="k-btn is-sm" onClick={source.retry}>
+          <button
+            type="button"
+            className="k-btn is-sm"
+            onClick={(event) => {
+              returnFocusToViewer(event.currentTarget);
+              source.retry();
+            }}
+          >
             <span className="k-label">{t("retry")}</span>
           </button>
         </div>

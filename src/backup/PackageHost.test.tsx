@@ -1,9 +1,11 @@
 // 打开 Kinshoko 文件：按根清单分到备份恢复或图库文件导入，几份文件依次打开（ADR 0019）。
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
+import type { RestoreReport } from "../bindings/RestoreReport";
 import { fakeBackend } from "../test/backend";
 import { registeredLibrariesMirror } from "../state/library";
+import { useSnapshotRestoreSession } from "../settings/SnapshotRestore";
 import { ToastProvider } from "../ui/Toast";
 import { planNames, view } from "./BackupFileRestore.fixtures";
 import {
@@ -191,6 +193,48 @@ describe("双击 .ksk 文件打开（#1143）", () => {
     });
     host();
     expect(await screen.findByText("这不是 Kinshoko 文件")).toBeTruthy();
+  });
+
+  it.each(["success", "restoreCancelled", "io"])("独立快照恢复期间双击先去重排队，%s 后按序打开", async (code) => {
+    const queued: string[] = [];
+    const api = fakeBackend.typed({
+      pick_folder: "D:/新位置",
+      plan_restore_names: planNames(),
+      take_opened_files: () => queued.splice(0),
+      open_package: ({ path }) => ({ kind: "backup", view: view({ path }) }),
+    });
+    const slow = Promise.withResolvers<RestoreReport>();
+    const onError = vi.fn();
+    const { result } = renderHook(() => useSnapshotRestoreSession({ onError }));
+    host();
+    await act(async () => {
+      void result.current.open({
+        key: "history",
+        list: async () => ({ snapshots: [view().preview.snapshot], unreadable: [] }),
+        restore: () => slow.promise,
+      });
+    });
+    expect(result.current.busy).toBe(true);
+    queued.push("A.ksk", "A.ksk", "B.ksk");
+    await act(() => emit("open-files"));
+    const reads = () => api.calls("open_package").map((c) => c.args.path);
+    expect(reads()).toEqual([]);
+    await act(async () => {
+      if (code !== "success") return slow.reject({ code });
+      const part = { checked: 0, problems: [] };
+      slow.resolve({
+        snapshotId: "s1",
+        libraries: [],
+        groups: [],
+        check: { originals: part, curation: part, groups: part },
+        unregistered: null,
+      });
+    });
+    expect(onError).toHaveBeenCalledTimes(code === "io" ? 1 : 0);
+    await screen.findByRole("dialog", { name: "恢复图库" });
+    expect(reads()).toEqual(["A.ksk"]);
+    fireEvent.click(screen.getByRole("button", { name: "取消" }));
+    await waitFor(() => expect(reads()).toEqual(["A.ksk", "B.ksk"]));
   });
 
   it("恢复对话框关闭后才读取后来的文件，重复路径去重，坏文件只报一次并继续", async () => {

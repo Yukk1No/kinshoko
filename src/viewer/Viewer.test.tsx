@@ -453,6 +453,23 @@ describe("查看器设备像素", () => {
     expect(screen.getByLabelText("缩放比例").textContent).toBe("100%");
   });
 
+  it("键盘重试原图后可以立即翻页和返回", () => {
+    const close = vi.fn();
+    const step = vi.fn();
+    const card = { id: "a", width: 800, height: 600, thumbnail: "", adult: false };
+    render(<Viewer libraryId="L1" card={card} onClose={close} onStep={step} position={{ index: 0, total: 2 }} />);
+    fireEvent.error(screen.getByAltText("正在查看的参考图"));
+    const retry = screen.getByRole("button", { name: "重试读取" });
+    retry.focus();
+    if (fireEvent.keyDown(document.activeElement!, { key: "Enter" })) fireEvent.click(retry);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "原图查看器" }));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(step).toHaveBeenCalledWith(1);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
   it("读取失败有重试入口，拖动可以观察原图边缘；不是模态，顶行承接窗口按钮", () => {
     const close = vi.fn();
     render(
@@ -465,7 +482,10 @@ describe("查看器设备像素", () => {
     let image = screen.getByAltText("正在查看的参考图");
     fireEvent.error(image);
     expect(screen.getByRole("alert").textContent).toContain("无法读取这张参考图");
+    const zoom = screen.getByRole("button", { name: /^原始像素/ });
+    zoom.focus();
     fireEvent.click(screen.getByRole("button", { name: "重试读取" }));
+    expect(document.activeElement).toBe(zoom);
     image = screen.getByAltText("正在查看的参考图");
     fireEvent.load(image);
     expect(screen.queryByRole("alert")).toBeNull();

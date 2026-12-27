@@ -9,6 +9,7 @@ import type { UnreadableSnapshot } from "../bindings/UnreadableSnapshot";
 import { backupSnapshots, backupSourceSnapshots, pickFolder, restoreBackup, restoreBackupSource } from "../ipc";
 import { BACKUP_STATUS_KEY, backupStatusMirror } from "../state/settings";
 import { describeCommandError, isErrorCode } from "../ipc/commandError";
+import { beginExternalRestore } from "../backup/kinshokoFile";
 import { RestoreOutcome } from "../backup/RestoreOutcome";
 import { RestoreProgress } from "../backup/RestoreProgress";
 import { useMirrorErrorReport } from "../ipc/useBackendMirror";
@@ -164,7 +165,14 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
       // 已交给后端的恢复仍可取消。换位置或关闭只丢弃它的回执，结束前不允许再发起恢复。
       setActivitySync(null);
       setRestoringKeySync(source.key);
-      const report = await source.restore(snapshotId, into).finally(() => setRestoringKeySync(null));
+      const release = beginExternalRestore();
+      let report: RestoreReport;
+      try {
+        report = await source.restore(snapshotId, into);
+      } finally {
+        setRestoringKeySync(null);
+        release();
+      }
       if (!active.current()) return;
       if (optionsRef.current.onRestored) {
         setResultSync(null);

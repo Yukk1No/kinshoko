@@ -7,7 +7,7 @@ import { cropOnScreen, toScreenRect, type CssRect, type Point, visibleRegion } f
 import { useTranslation } from "react-i18next";
 import { useToast } from "../ui/Toast";
 import type { KeymapAction } from "../keymap/registry";
-import { runViewerTool, viewerDockItems, ViewerImages, ViewerMenu } from "./ViewerParts";
+import { returnFocusToViewer, runViewerTool, viewerDockItems, ViewerImages, ViewerMenu } from "./ViewerParts";
 import { CropDock } from "./CropDock";
 import { useViewerStage } from "./useViewerStage";
 import { useViewerSource } from "./useViewerSource";
@@ -200,6 +200,7 @@ export function Viewer({
   /** 返回（Esc）先取消框选，再回到图片墙。 */
   const backKey = () => {
     if (!crop && !selecting && !select.current) return false;
+    returnFocusToViewer(stage.current?.querySelector(".viewer-crop-tools"));
     cancelCrop();
     return true;
   };
@@ -219,7 +220,7 @@ export function Viewer({
     else if (id === "pinVisible" && visible) pin(visible);
   };
   const cropTool = (id: string) => {
-    stage.current?.closest<HTMLElement>(".viewer")?.focus({ preventScroll: true });
+    returnFocusToViewer(stage.current?.querySelector(".viewer-crop-tools"));
     if (id === "pin" && crop) pin(crop);
     else if (id === "redo") {
       setCrop(null);

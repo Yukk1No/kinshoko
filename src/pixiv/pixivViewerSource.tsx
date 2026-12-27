@@ -2,6 +2,7 @@ import { type CSSProperties, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
+import { returnFocusToViewer } from "../viewer/ViewerParts";
 import { loadImageSize } from "./imageSize";
 import { knownPageSizes, type PageSize } from "./pageSizes";
 
@@ -180,7 +181,14 @@ export function PixivViewerImages({
       {failed ? (
         <div className="viewer-message" role="alert">
           <p>{t("browse.viewerFailed")}</p>
-          <button type="button" className="k-btn is-sm" onClick={source.onRetry}>
+          <button
+            type="button"
+            className="k-btn is-sm"
+            onClick={(event) => {
+              returnFocusToViewer(event.currentTarget);
+              source.onRetry();
+            }}
+          >
             <span className="k-label">{t("browse.retry")}</span>
           </button>
         </div>
