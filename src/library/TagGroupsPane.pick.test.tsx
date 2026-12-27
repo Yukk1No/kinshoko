@@ -158,6 +158,13 @@ it.each(["设置", "主窗"])("%s给分组加标签时用原名或可见图库�
 it("添加标签时不列已有成员，仍列满其余匹配的标签；Esc 收起后焦点回到“添加标签”", async () => {
   const members = ["猫耳", "猫尾"].map((name, i) => tag(`has-${i}`, name));
   const others = Array.from({ length: 9 }, (_, i) => tag(`t-${i}`, `猫${i}`));
+  let tailReads = 0;
+  Object.defineProperty(others[8], "id", {
+    get() {
+      tailReads++;
+      return "t-8";
+    },
+  });
   const limits: number[] = [];
   fakeBackend.typed({
     shared_tag_groups: [
@@ -166,7 +173,7 @@ it("添加标签时不列已有成员，仍列满其余匹配的标签；Esc 收
     workspace_candidates: (args) => {
       const { limit } = args as { limit: number };
       limits.push(limit);
-      return [...members, ...others].slice(0, limit).map((t, i) => ({ tag: t, via: null, count: 20 - i }));
+      return [members[0], ...others].slice(0, limit).map((t, i) => ({ tag: t, via: null, count: 20 - i }));
     },
   });
   render(
@@ -189,6 +196,7 @@ it("添加标签时不列已有成员，仍列满其余匹配的标签；Esc 收
   expect(names.filter((n) => /猫耳|猫尾/.test(n ?? ""))).toEqual([]);
   expect(names.filter((n) => /^猫\d/.test(n ?? ""))).toHaveLength(8);
   expect(limits.at(-1)).toBe(10);
+  expect(tailReads).toBe(0);
 
   const escape = new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true });
   input.dispatchEvent(escape);

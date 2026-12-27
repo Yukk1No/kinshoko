@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { cleanup, renderHook } from "@testing-library/react";
+import type { SelectionSummary } from "../bindings/SelectionSummary";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { BrowserCard } from "../wall/Wall";
 import { useWorkspaceInspector } from "./useWorkspaceInspector";
@@ -14,9 +15,15 @@ const card = (id: string, libraryId: string) =>
     sources: [{ libraryId, libraryName: libraryId, imageId: id, matches: true, unavailable: null, deleted: false }],
   }) as unknown as BrowserCard;
 
-function inspector(initial: { selected: string[]; cards: BrowserCard[]; scope?: WorkspaceScope }) {
+function inspector(initial: {
+  selected: string[];
+  cards: BrowserCard[];
+  scope?: WorkspaceScope;
+  frozen?: SelectionSummary;
+  viewing?: BrowserCard;
+}) {
   return renderHook(
-    ({ selected, cards, scope }) =>
+    ({ selected, cards, scope, frozen, viewing }) =>
       useWorkspaceInspector({
         selected: new Set(selected),
         setSelected: () => {},
@@ -25,7 +32,8 @@ function inspector(initial: { selected: string[]; cards: BrowserCard[]; scope?: 
         sources: null,
         setSources: () => {},
         hidden: false,
-        viewing: null,
+        frozen,
+        viewing: viewing ?? null,
         inspectorShown: true,
         onInspectorShown: () => {},
       }),
@@ -186,4 +194,48 @@ it("导入后查看中的图片离开已加载页，详情仍整理这张图", (
   expect(result.current.panelIds).toEqual(["a0"]);
   rerender({ loadedCards: [card("new", "L1")] });
   expect(result.current.panelIds).toEqual(["a0"]);
+});
+
+it("同一批卡片切选时不再读取未选中的墙卡", () => {
+  const read = vi.fn(() => "other");
+  const cards = [Object.defineProperty(card("other", "L1"), "id", { get: read }), card("a", "L1"), card("b", "L2")];
+  const { result, rerender } = inspector({ selected: ["a"], cards });
+  expect(result.current.panelIds).toEqual(["a"]);
+  read.mockClear();
+  rerender({ selected: ["b"], cards });
+  expect(result.current.panelIds).toEqual(["b"]);
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("冻结全选只按摘要报跨库张数，不读取墙卡", () => {
+  const read = vi.fn(() => "a");
+  const cards = [Object.defineProperty(card("a", "L1"), "id", { get: read })];
+  const { result } = inspector({
+    selected: ["a", "b"],
+    cards,
+    frozen: {
+      handle: "handle",
+      revision: "revision",
+      count: 100000,
+      libraries: [],
+      soleLibrary: null,
+      hiddenBySafeMode: 0,
+      stackedPages: 0,
+      multiSourceCount: 0,
+    },
+  });
+  expect(result.current.across).toEqual({ count: 100000, shares: [], several: 0 });
+  expect(result.current.selectedCards).toEqual([]);
+  expect(read).not.toHaveBeenCalled();
+});
+
+it("查看器跟随跨库副本，整理时跳过不可用的来源", () => {
+  const wall = card("a", "L1");
+  const copy = card("a", "L2");
+  wall.sources![0].unavailable = { code: "libraryMoveBusy" };
+  const { result, rerender } = inspector({ selected: ["a"], cards: [wall], viewing: copy });
+  expect(result.current.inspected).toBe(copy);
+  expect(result.current.panelIds).toEqual([]);
+  rerender({ selected: ["a"], cards: [wall], viewing: { ...copy, sources: [] } });
+  expect(result.current.inspected).toBeNull();
 });
