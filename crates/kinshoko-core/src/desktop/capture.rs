@@ -65,7 +65,7 @@ enum PreparedOutcome {
     },
     Screenshot {
         action: CaptureAction,
-        shot: Screenshot,
+        image: RgbaImage,
         history: PreparedCapture,
     },
 }
@@ -76,12 +76,12 @@ impl CaptureDraft {
         match &self.0 {
             PreparedOutcome::Reference {
                 pin: None, image, ..
-            } => Some(image),
-            PreparedOutcome::Screenshot {
+            }
+            | PreparedOutcome::Screenshot {
                 action: CaptureAction::Copy,
-                shot,
+                image,
                 ..
-            } => Some(&shot.image),
+            } => Some(image),
             _ => None,
         }
     }
@@ -110,13 +110,13 @@ impl CaptureDraft {
             }
             PreparedOutcome::Screenshot {
                 action,
-                shot,
+                image,
                 history: prepared,
             } => {
                 let entry = persist(prepared).map_err(CaptureError::History)?;
                 match action {
                     CaptureAction::Pin => CaptureOutcome::PinCapture(entry),
-                    CaptureAction::Copy => CaptureOutcome::CopyCapture(shot.image),
+                    CaptureAction::Copy => CaptureOutcome::CopyCapture(image),
                 }
             }
         })
@@ -129,7 +129,7 @@ pub enum CaptureError {
     SourceUnavailable(UnavailableReason),
     SourceChanged,
     Sealed,
-    Pixels(String),
+    Pixels(Box<dyn std::error::Error + Send + Sync>),
     History(HistoryError),
 }
 
@@ -147,7 +147,20 @@ impl std::fmt::Display for CaptureError {
     }
 }
 
-impl std::error::Error for CaptureError {}
+impl From<super::screenshot::ScreenshotConversionError> for CaptureError {
+    fn from(error: super::screenshot::ScreenshotConversionError) -> Self {
+        Self::Pixels(error.into())
+    }
+}
+
+impl std::error::Error for CaptureError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Pixels(e) => Some(e.as_ref()),
+            _ => None,
+        }
+    }
+}
 
 impl CaptureSelection<'_> {
     /// 选区得到参考视图时的唯一来源与原图中的选区。
@@ -254,9 +267,8 @@ impl CaptureSelection<'_> {
             // full 与显示管线一致：静态 SDR 原图，特殊声明／动图／HDR 使用原尺寸 SDR 派生图。
             let display = lens
                 .display(image_id)
-                .map_err(|e| CaptureError::Pixels(e.to_string()))?;
-            let bytes =
-                std::fs::read(display.path).map_err(|e| CaptureError::Pixels(e.to_string()))?;
+                .map_err(|e| CaptureError::Pixels(e.into()))?;
+            let bytes = std::fs::read(display.path).map_err(|e| CaptureError::Pixels(e.into()))?;
             if crop
                 .x
                 .checked_add(crop.width)
@@ -279,7 +291,7 @@ impl CaptureSelection<'_> {
                     height: crop.height,
                 },
             )
-            .map_err(CaptureError::Pixels)?
+            .map_err(|e| CaptureError::Pixels(e.into()))?
             .ok_or(CaptureError::SourceChanged)?;
             let placement = surface.pin.placement;
             // 与参考钉图一致：先翻转，后顺时针旋转；仅方向改变，绝不按屏幕缩放。
@@ -314,8 +326,73 @@ impl CaptureSelection<'_> {
         let history = CaptureHistory::prepare(&shot).map_err(CaptureError::History)?;
         Ok(CaptureDraft(PreparedOutcome::Screenshot {
             action,
-            shot,
+            image: match action {
+                CaptureAction::Copy => shot.into_srgb()?,
+                CaptureAction::Pin => shot.image,
+            },
             history,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::reference_groups::{DetachedLenses, References};
+
+    #[test]
+    fn desktop_copy_and_history_agree_in_srgb_without_rewriting_the_capture() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut history = CaptureHistory::open(dir.path()).unwrap();
+        let screen = Screenshot {
+            image: RgbaImage::from_pixel(2, 1, image::Rgba([160, 80, 40, 123])),
+            icc: Some(crate::fidelity::profiles::display_p3_icc()),
+        };
+        let selection = CaptureSelection {
+            screen: &screen,
+            origin: (0, 0),
+            region: Region {
+                x: 0,
+                y: 0,
+                width: 2,
+                height: 1,
+            },
+            references: &[],
+        };
+        let references = References {
+            current: None,
+            registry: &[],
+            detached: &DetachedLenses::default(),
+            safe_mode: true,
+        };
+        let draft = selection
+            .prepare(
+                CaptureAction::Copy,
+                "copy",
+                &references,
+                &PinVeils::new(true),
+            )
+            .unwrap();
+        let expected = draft.clipboard_image().unwrap().clone();
+        let mut png = Vec::new();
+        screen.write_png(&mut png, false).unwrap();
+        let srgb = crate::fidelity::render::clipboard_rgba(&png).unwrap();
+        assert_ne!(expected, screen.image);
+        assert!(
+            expected
+                .as_raw()
+                .iter()
+                .zip(srgb.as_raw())
+                .all(|(a, b)| a.abs_diff(*b) <= 1)
+        );
+        assert_eq!(expected.get_pixel(0, 0)[3], 123);
+        let CaptureOutcome::CopyCapture(copied) = draft.commit(&mut history).unwrap() else {
+            panic!()
+        };
+        assert_eq!(copied, expected);
+        let path = history.file(&history.entries()[0].id).unwrap();
+        let archived = Screenshot::read_png(&path).unwrap();
+        assert_eq!(archived, screen);
+        assert_eq!(archived.into_srgb().unwrap(), expected);
     }
 }

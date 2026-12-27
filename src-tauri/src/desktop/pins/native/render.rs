@@ -17,7 +17,7 @@ use pin_render::{Image, Lut, LutData, Overlay, Pixels, Renderer, Surface};
 use pin_shell::PinId;
 
 use super::caption::{Caption, Painter};
-use super::draw::draw_of;
+use super::draw::draw_texture;
 use super::port::{DrawJob, RenderEvent, RenderPort};
 use super::surface::{self, Target};
 
@@ -42,6 +42,7 @@ enum Msg {
         seq: u64,
         size: SourceSize,
         pixels: PinPixels,
+        cropped: bool,
     },
     /// 第 `seq` 次读图失败。经渲染线程转交，只报给还认得这张钉图的那一个编排：上一个编排留下的
     /// 读图线程拿着旧渲染线程的发送端，钉图编号又会从头用起。
@@ -150,24 +151,26 @@ impl RenderPort for RenderThread {
         self.wanted.insert(pin, seq);
         let _ = self.tx.send(Msg::Want(pin, seq));
         let (tx, read, state) = (self.tx.clone(), self.read.clone(), state.clone());
+        let crop = size.upload_crop(&state);
         let spawned =
             std::thread::Builder::new()
                 .name("pin-read".into())
-                .spawn(
-                    move || match read(&state, size).and_then(|bytes| decode(&state, &bytes)) {
+                .spawn(move || {
+                    match read(&state, size).and_then(|bytes| decode(&state, &bytes, crop)) {
                         Ok(pixels) => {
                             let _ = tx.send(Msg::Upload {
                                 pin,
                                 seq,
                                 size,
                                 pixels,
+                                cropped: crop.is_some(),
                             });
                         }
                         Err(reason) => {
                             let _ = tx.send(Msg::ReadFailed { pin, seq, reason });
                         }
-                    },
-                );
+                    }
+                });
         if let Err(e) = spawned {
             let _ = self.tx.send(Msg::ReadFailed {
                 pin,
@@ -188,11 +191,16 @@ impl RenderPort for RenderThread {
 }
 
 /// 截图按截图时显示器的配置文件展开；资料库的图按派生图管线的色彩规则转到线性工作空间。
-fn decode(state: &SavedPin, bytes: &[u8]) -> Result<PinPixels, String> {
+fn decode(
+    state: &SavedPin,
+    bytes: &[u8],
+    crop: Option<kinshoko_core::desktop::Region>,
+) -> Result<PinPixels, String> {
     match state.content {
-        PinContent::Capture { .. } => pin_colour::screenshot(bytes),
-        PinContent::Reference { .. } => pin_colour::derivative(bytes),
+        PinContent::Capture { .. } => pin_colour::screenshot_crop(bytes, crop),
+        PinContent::Reference { .. } => pin_colour::derivative_crop(bytes, crop),
     }
+    .map_err(|e| e.to_string())
 }
 
 #[derive(Default)]
@@ -200,6 +208,8 @@ struct Slot {
     pending_targets: Option<[Target; 2]>,
     surfaces: Option<[Surface; 2]>,
     image: Option<Image>,
+    // Belongs to the uploaded image, even while a new zoom level is loading.
+    cropped: bool,
     /// 源图的配置文件（查找表的源空间）。
     source: Option<Vec<u8>>,
     want: u64,
@@ -297,7 +307,8 @@ impl Worker {
                     seq,
                     size,
                     pixels,
-                } => match self.upload(pin, seq, pixels) {
+                    cropped,
+                } => match self.upload(pin, seq, pixels, cropped) {
                     Ok(true) => self.report_load(notify, pin, Some(seq), Ok(size)),
                     Ok(false) => {}
                     Err(reason) => {
@@ -387,7 +398,13 @@ impl Worker {
     }
 
     /// 是最近一次要的图时上传，返回真。
-    fn upload(&mut self, pin: PinId, seq: u64, pixels: PinPixels) -> Result<bool, String> {
+    fn upload(
+        &mut self,
+        pin: PinId,
+        seq: u64,
+        pixels: PinPixels,
+        cropped: bool,
+    ) -> Result<bool, String> {
         if self.pins.get(&pin).is_none_or(|p| p.want != seq) {
             return Ok(false);
         }
@@ -401,6 +418,7 @@ impl Worker {
             .map_err(|e| e.to_string())?;
         let slot = self.pins.get_mut(&pin).expect("上面查过");
         slot.image = Some(image);
+        slot.cropped = cropped;
         slot.source = pixels.source;
         Ok(true)
     }
@@ -449,9 +467,10 @@ impl Worker {
             .ok_or("没有窗口画面")?
             .get_mut(job.slot)
             .ok_or("没有这个槽")?;
-        let mut draw = draw_of(
+        let mut draw = draw_texture(
             job,
             (image.width(), image.height()),
+            slot.cropped,
             overlay.map(|o| (&o.image, o.at)),
         );
         if source.is_some() {
@@ -467,7 +486,11 @@ impl Worker {
         if self.luts.contains_key(key) {
             return Ok(());
         }
-        let lut = pin_colour::lut(key.0.as_deref(), key.1.as_deref())?;
+        let pin_colour::DisplayLut { lut, fallback } =
+            pin_colour::display_lut(key.0.as_deref(), key.1.as_deref());
+        if let Some(reason) = fallback {
+            crate::run_log::warn("pin ICC fallback", reason);
+        }
         let renderer = self.renderer()?;
         let lut = match &lut {
             PinLut::Identity => renderer.lut(LutData::Identity),

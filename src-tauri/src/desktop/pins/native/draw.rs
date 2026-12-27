@@ -19,13 +19,23 @@ const ACCENT_DARK: [f32; 3] = [227.0 / 255.0, 179.0 / 255.0, 79.0 / 255.0];
 
 /// `image` 是已上传的源图尺寸（整图或缩小的派生图；占位时是 1×1 的灰）。`overlay` 是画好的说明层与它
 /// 相对内容左上角的位置。
+#[cfg(test)]
 pub fn draw_of<'a>(
     job: &DrawJob,
     image: (u32, u32),
     overlay: Option<(&'a pin_render::Overlay, (i32, i32))>,
 ) -> pin_render::Draw<'a> {
+    draw_texture(job, image, false, overlay)
+}
+
+pub fn draw_texture<'a>(
+    job: &DrawJob,
+    image: (u32, u32),
+    cropped: bool,
+    overlay: Option<(&'a pin_render::Overlay, (i32, i32))>,
+) -> pin_render::Draw<'a> {
     let d = drawing(&job.state);
-    let src = if job.placeholder {
+    let src = if job.placeholder || cropped {
         kinshoko_core::desktop::frame::RectF {
             x: 0.0,
             y: 0.0,
@@ -228,6 +238,27 @@ mod tests {
         assert_eq!(d.content, pin_render::Rect::new(0.0, 0.0, 0.0, 0.0));
         assert_eq!(d.edge, 0.0);
         assert_eq!(d.opacity, 0.5);
+    }
+
+    #[test]
+    fn pre_cropped_edges_use_local_coordinates_in_every_turn() {
+        for rotation in 0..4 {
+            for (x, y) in [(0, 0), (320, 0), (0, 140), (320, 140)] {
+                let mut j = job(
+                    Some(Region {
+                        x,
+                        y,
+                        width: 80,
+                        height: 60,
+                    }),
+                    1.0,
+                );
+                j.state.placement.rotation = rotation;
+                let d = draw_texture(&j, (80, 60), true, None);
+                assert_eq!(d.crop, pin_render::Rect::new(0.0, 0.0, 80.0, 60.0));
+                assert_eq!(d.turn.quarter, rotation);
+            }
+        }
     }
 
     #[test]

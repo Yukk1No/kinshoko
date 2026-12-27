@@ -210,9 +210,10 @@ pub(in crate::desktop) fn copy_capture_image(
     let lease = lock(&state(app).history)
         .lease(capture_id)
         .ok_or_else(pin_capture_gone)?;
-    let image = image::open(lease.path())
+    let image = kinshoko_core::desktop::Screenshot::read_png(lease.path())
         .map_err(CommandError::system)?
-        .to_rgba8();
+        .into_srgb()
+        .map_err(kinshoko_core::desktop::CaptureError::from)?;
     copy_to_clipboard(app, &image)
 }
 
