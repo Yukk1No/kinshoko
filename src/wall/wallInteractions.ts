@@ -3,9 +3,9 @@ import { isTrashScope } from "../library/trashScope";
 import type { DragEvent, KeyboardEvent } from "react";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
+import { noOverlayOpen } from "../keymap/overlay";
 import { keymapRegistry } from "../keymap/registry";
 import { usePageKeymap } from "../keymap/usePageKeymap";
-import { modalOpen } from "../ui/modal";
 import { pagesOf } from "./imageSets";
 import { DRAG_IMAGE_SOURCES, DRAG_IMAGES, type BrowserCard, type CardCommand } from "./wallShared";
 
@@ -82,7 +82,7 @@ export function handleLibraryWallKey(
 
 const PASTE_KEYS = ["wall.paste"] as const;
 
-/** Ctrl+V：从剪贴板导入（#105）。主窗口里焦点不在输入框、没有模态与查看器时都响应。 */
+/** Ctrl+V：从剪贴板导入（#105）。主窗口里焦点不在输入框、没有浮层与查看器时都响应。 */
 export function usePasteShortcut({
   onPaste,
   viewerOpen,
@@ -96,7 +96,7 @@ export function usePasteShortcut({
     disabled: !onPaste,
     when: () => {
       const el = getScroller();
-      return !!el && !viewerOpen && !modalOpen() && !el.closest("[hidden], [inert]");
+      return !!el && !viewerOpen && noOverlayOpen() && !el.closest("[hidden], [inert]");
     },
   });
 }

@@ -268,6 +268,10 @@ export function ImportBar({
   const dropPrefill = useEffectEvent((): DropPrefill | undefined =>
     destinationReady && destination ? { destination, direct: inView(destination) } : undefined,
   );
+  // 连拖两批，第一批已打开导入计划时，第二批的回信只提示忙，不接收路径。
+  const onBlockedReply = useEffectEvent(() => {
+    if (plan && !inTrash) toast.show({ title: t("drop.busy") });
+  });
   const handleDrop = useEffectEvent((drop: FileDrop) => {
     if (!latest.current?.enabled) return;
     switch (drop.kind) {
@@ -293,7 +297,7 @@ export function ImportBar({
   useLayoutEffect(() => {
     if (!enabled) return;
     const owner = new AbortController();
-    void onFileDrop(handleDrop, owner, inTrash ? undefined : dropPrefill);
+    void onFileDrop(handleDrop, owner, inTrash ? undefined : dropPrefill, onBlockedReply);
     return () => owner.abort();
   }, [enabled, inTrash]);
 
