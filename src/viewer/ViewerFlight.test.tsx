@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
@@ -53,6 +53,11 @@ function Harness({
 }) {
   const [viewing, setViewing] = useState<BrowserCard | null>(initial);
   const host = useRef<HTMLDivElement>(null);
+  // Like the virtual wall, mount the distant selection in the layout pass after focus returns.
+  const [mounted, setMounted] = useState(false);
+  useLayoutEffect(() => {
+    if (!viewing && initial?.id === "distant") setMounted(true);
+  }, [viewing, initial]);
   const item = (id: string, rect: string, extra: Record<string, string | boolean> = {}) => (
     <div className="card" data-id={id} data-wall-item={id} data-rect={rect} {...extra}>
       <img src={`thumb://${id}`} />
@@ -63,6 +68,11 @@ function Harness({
       <div className="wall" data-testid="wall" data-wall-scroller="">
         {item("a", "10,20,100,80")}
         {item("b", "200,300,100,80")}
+        {mounted && (
+          <div tabIndex={-1} data-wall-item="distant" data-rect="380,240,120,96">
+            <img src="thumb://distant" />
+          </div>
+        )}
         {item("far", "10,5000,100,80")}
         {item("r18", "10,120,100,80", { "data-leaving": safe })}
         {item("veil", "10,220,100,80", { "data-veiled": "true" })}
@@ -214,6 +224,116 @@ describe("返回", () => {
     await loadOriginal();
     await waitFor(() => expect(flier()).toBeNull(), LANDED);
   };
+
+  it.each(["stack-cover", "k-media-card-content"])("飞回 %s 封面，不落到外层纸边", (face) => {
+    render(<Harness initial={cards.a} />);
+    const tile = document.querySelector<HTMLElement>('[data-wall-item="a"]')!;
+    tile.classList.add("is-stack");
+    const cover = document.createElement("div");
+    cover.className = face;
+    cover.dataset.rect = "15,24,90,72";
+    cover.append(tile.querySelector("img")!);
+    tile.append(cover);
+    press("close");
+    expect(flier()?.style.left).toBe("15px");
+    expect(flier()?.style.width).toBe("90px");
+    expect(tile.dataset.flying).toBe("");
+  });
+
+  it("长画幅按格内等比显示的实际位置落地", () => {
+    render(<Harness initial={cards.a} />);
+    const thumb = document.querySelector<HTMLImageElement>('[data-wall-item="a"] img')!;
+    Object.defineProperties(thumb, { naturalWidth: { value: 100 }, naturalHeight: { value: 400 } });
+    press("close");
+    expect(flier()?.style.left).toBe("50px");
+    expect(flier()?.style.width).toBe("20px");
+    expect(flier()?.style.height).toBe("80px");
+  });
+
+  it("飞回途中目标变为遮蔽，立即移除原图", async () => {
+    render(<Harness initial={cards.a} />);
+    await loadOriginal();
+    press("close");
+    const tile = document.querySelector<HTMLElement>('[data-wall-item="a"]')!;
+    await act(async () => {
+      tile.dataset.veiled = "true";
+    });
+    expect(flier()).toBeNull();
+    expect(tile.dataset.flying).toBeUndefined();
+  });
+
+  it("虚拟墙在返回时才挂上当前图，绘制前补量并接回焦点", () => {
+    render(<Harness initial={makeCard("distant")} />);
+    press("close");
+    expect(flier()?.style.left).toBe("380px");
+    expect(flier()?.style.top).toBe("240px");
+    expect(document.activeElement?.getAttribute("data-wall-item")).toBe("distant");
+  });
+
+  it("舞台平移但尺寸不变时，按返回那一刻的窗口坐标起飞", async () => {
+    render(<Harness initial={cards.a} />);
+    await loadOriginal();
+    viewer()!.querySelector<HTMLElement>(".viewer-stage")!.dataset.rect = "80,60,1000,800";
+    press("close");
+    expect(flier()!.style.transform).toContain("translateX(70px) translateY(40px)");
+  });
+
+  it("放大平移后从舞台上的翻转与黑白画面起飞，幕布立即退场", async () => {
+    render(<Harness initial={cards.a} />);
+    await loadOriginal();
+    fireEvent.click(screen.getByLabelText("放大"));
+    const stage = document.querySelector(".viewer-stage")!;
+    fireEvent.pointerDown(stage, { button: 0, pointerId: 1, clientX: 500, clientY: 400 });
+    fireEvent.pointerMove(stage, { pointerId: 1, clientX: 540, clientY: 420 });
+    fireEvent.pointerUp(stage, { pointerId: 1 });
+    fireEvent.keyDown(viewer()!, { key: "h" });
+    fireEvent.keyDown(viewer()!, { key: "g" });
+    expect(original().style.transform).toBe("translate(-85px, -80px) scaleX(-1)");
+    press("close");
+    expect(flier()!.style.transform).toContain("translateX(-95px) translateY(-100px) scaleX(12.5) scaleY(12.5)");
+    expect(flier()!.querySelector("img")!.style.transform).toBe("scaleX(-1)");
+    expect(flier()!.dataset.grayscale).toBe("true");
+    expect(document.querySelector(".viewer-flight[data-dim]")).toBeNull();
+  });
+
+  it("接住舞台位图绕中心的旋转和纵向翻转，不重复套用平移", async () => {
+    render(<Harness initial={cards.a} />);
+    await loadOriginal();
+    original().style.transform += " rotate(90deg) scaleY(-1)";
+    press("close");
+    expect(flier()!.querySelector("img")!.style.transform).toBe("rotate(90deg) scaleY(-1)");
+  });
+
+  it("只看画直接返回时先恢复墙的尺寸，不再露出查看器顶行", () => {
+    render(<Harness initial={cards.a} />);
+    fireEvent.keyDown(viewer()!, { key: "f" });
+    expect(viewer()!.hasAttribute("data-focus")).toBe(true);
+    press("close");
+    expect(viewer()!.dataset.flight).toBe("land");
+    expect(viewer()!.hasAttribute("data-focus")).toBe(false);
+    expect(viewer()!.querySelector(".viewer-bar")!.hasAttribute("inert")).toBe(true);
+  });
+
+  it("飞回途中窗口变化使目标离开视口，立即交还卡片并淡出", () => {
+    render(<Harness initial={cards.a} />);
+    press("close");
+    const tile = document.querySelector<HTMLElement>('[data-wall-item="a"]')!;
+    tile.dataset.rect = "100,1200,100,80";
+    fireEvent.resize(window);
+    expect(tile.dataset.flying).toBeUndefined();
+    expect(flier()?.dataset.fading).toBe("true");
+  });
+
+  it("飞回途中重开另一张，旧图与卡片标记一起收掉", () => {
+    render(<Harness initial={cards.a} />);
+    press("close");
+    const old = flier()!;
+    press("open-b");
+    expect(old.isConnected).toBe(false);
+    expect(document.querySelectorAll(".viewer-flier")).toHaveLength(1);
+    expect(document.querySelectorAll("[data-flying]")).toHaveLength(1);
+    expect(document.querySelector<HTMLElement>("[data-flying]")?.dataset.wallItem).toBe("b");
+  });
 
   it("缩回正在看的那张的卡片，顶栏与 Dock 先退出，落地后查看器才卸下", async () => {
     render(<Harness />);

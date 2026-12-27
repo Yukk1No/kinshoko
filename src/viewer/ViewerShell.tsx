@@ -102,14 +102,10 @@ export function ViewerShell({
     setFocus((on) => !on);
     wake();
   };
-  const hidden = cropping || (focus && !reveal);
+  const hidden = cropping || (focus && (!reveal || leaving));
   useLayoutEffect(() => {
     if (hidden && root.current?.querySelector(".viewer-bar :focus")) root.current.focus({ preventScroll: true });
   }, [hidden]);
-  const back = () => {
-    transition?.back();
-    onBack();
-  };
   // 告诉查看器层图此刻在哪、位图读到了哪一步，飞行元素据此起落。
   const onPlaced = transition?.onPlaced;
   const { viewport, left, top, width, height, manual } = geometry;
@@ -117,7 +113,7 @@ export function ViewerShell({
   const settled = loaded?.settled ?? false;
   const known = !!loaded;
   useLayoutEffect(() => {
-    if (known && viewport.width > 0)
+    if (!leaving && known && viewport.width > 0)
       onPlaced?.({
         rect: { x: viewport.left + left, y: viewport.top + top, width, height },
         src,
@@ -126,6 +122,7 @@ export function ViewerShell({
         grayscale,
       });
   }, [
+    leaving,
     known,
     viewport.width,
     viewport.left,
@@ -140,6 +137,26 @@ export function ViewerShell({
     grayscale,
     onPlaced,
   ]);
+  const back = () => {
+    // Capture the displayed bitmap before restoring the wall layout (especially in focus mode).
+    // Geometry already includes the leading translate; keep the remaining centre transforms on the bitmap.
+    const images = stage.current?.querySelectorAll<HTMLImageElement>(".viewer-image, .viewer-stand-in");
+    const visible = images && Array.from(images).find((image) => image.style.visibility !== "hidden");
+    const bitmap = visible ?? images?.[0];
+    const origin = stage.current?.getBoundingClientRect() ?? viewport;
+    transition?.back(
+      known && viewport.width > 0
+        ? {
+            rect: { x: origin.left + left, y: origin.top + top, width, height },
+            src: visible?.getAttribute("src") ?? src,
+            settled,
+            grayscale,
+            orientation: bitmap?.style.transform.replace(/^translate\([^)]+\)\s*/, ""),
+          }
+        : null,
+    );
+    onBack();
+  };
   const keyDown = (e: KeyboardEvent<HTMLElement>) => {
     // 右键菜单渲染在 portal 里，按键仍沿 React 树冒泡到这里：菜单里的按键归菜单处理。
     if (e.target instanceof Element && e.target.closest("[role='menu']")) return;
@@ -194,7 +211,7 @@ export function ViewerShell({
         tabIndex={-1}
         data-darkroom={background === "dark" || undefined}
         data-monochrome={grayscale || undefined}
-        data-focus={focus || undefined}
+        data-focus={(focus && !leaving) || undefined}
         data-idle={(!focus && !cropping && idle) || undefined}
         onPointerEnter={(e) => {
           overCanvas.current = !!(e.target as Element).closest(".viewer-stage");

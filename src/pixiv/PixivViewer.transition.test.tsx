@@ -141,6 +141,27 @@ describe("订阅墙的开合", () => {
     expect(new Set(bitmaps())).toEqual(new Set(["hidden"]));
   });
 
+  it("翻到下一件并翻转放大，退回新格子后可以立即回车重开", async () => {
+    renderHome();
+    await enter("作品1，画师");
+    fireEvent.keyDown(viewer(), { key: "ArrowRight" });
+    const second = tileOf("作品2，画师");
+    rects.set(second.dataset.wallItem!, new DOMRect(340, 260, 100, 140));
+    fireEvent.keyDown(viewer(), { key: "h" });
+    fireEvent.click(screen.getByLabelText("放大"));
+    fireEvent.keyDown(viewer(), { key: "Escape" });
+    const old = flier()!;
+    expect(old.style.left).toBe("340px");
+    expect(old.style.top).toBe("260px");
+    expect(old.querySelector("img")!.style.transform).toBe("scaleX(-1)");
+    expect(second.dataset.flying).toBe("");
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(second, { key: "Enter" });
+    expect(old.isConnected).toBe(false);
+    expect(viewer().dataset.flight).toBe("fly-in");
+    expect(document.querySelectorAll(".viewer-flier")).toHaveLength(1);
+  });
+
   it("关上途中滚动订阅墙：落点跟着格子走", async () => {
     renderHome();
     await enter("作品1，画师");
