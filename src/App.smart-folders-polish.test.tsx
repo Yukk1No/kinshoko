@@ -101,6 +101,57 @@ describe("侧栏的智能文件夹行", () => {
     expect(folder.hasAttribute("data-refuse")).toBe(false);
   });
 
+  it("外部文件经过智能文件夹时撤掉虚位和高亮，移回墙面或普通夹立即恢复", async () => {
+    smartApp();
+    render(<App />);
+    await openL1();
+    const nav = within(await smartNav());
+    const people = nav.getByRole("button", { name: "人物（1 张）" });
+    const other = nav.getByRole("button", { name: "参考（1 张）" });
+    const smart = await smartRow("横图");
+    const name = smart.querySelector(".k-name")!;
+    const files = { dataTransfer: { types: ["Files"], dropEffect: "copy" } };
+    fireEvent.click(people);
+    await waitFor(() => expect(people.getAttribute("aria-current")).toBe("page"));
+    fireEvent.dragEnter(window, files);
+    expect(people.dataset.drop).toBe("files");
+    expect(document.querySelector(".wall-drop")).toBeTruthy();
+    fireEvent.dragEnter(name, files);
+    expect(smart.dataset.refuse).toBe("");
+    expect(document.querySelector(".wall-drop, .k-drop-hint")).toBeNull();
+    expect(people.dataset.drop).toBeUndefined();
+    fireEvent.dragOver(name, files);
+    expect(files.dataTransfer.dropEffect).toBe("none");
+    expect(smart.dataset.refuse).toBe("");
+    fireEvent.dragOver(window, files);
+    expect(smart.dataset.refuse).toBeUndefined();
+    expect(people.dataset.drop).toBe("files");
+    expect(document.querySelector(".wall-drop")).toBeTruthy();
+    fireEvent.dragOver(name, files);
+    expect(people.dataset.drop).toBeUndefined();
+    fireEvent.dragOver(other, files);
+    expect(other.dataset.drop).toBe("files");
+    expect(document.querySelector(".wall-drop")?.textContent).toContain("参考");
+    fireEvent.dragOver(name, files);
+    expect(other.dataset.drop).toBeUndefined();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(smart.dataset.refuse).toBeUndefined();
+    expect(document.querySelector(".wall-drop, .k-drop-hint")).toBeNull();
+  });
+
+  it("文件从智能文件夹直接进入窗口时也不显示导入提示卡", async () => {
+    smartApp();
+    render(<App />);
+    await openL1();
+    const smart = await smartRow("横图");
+    const files = { dataTransfer: { types: ["Files"] } };
+    fireEvent.dragEnter(smart, files);
+    expect(document.querySelector(".k-drop-hint")).toBeNull();
+    fireEvent.dragOver(window, files);
+    expect(document.querySelector(".k-drop-hint")).toBeTruthy();
+    fireEvent.dragEnd(window);
+  });
+
   it("存好后焦点落在新行上但不画焦点环；按键之后照常画", async () => {
     const fake = smartApp();
     render(<App />);

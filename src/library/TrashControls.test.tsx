@@ -88,7 +88,7 @@ it("updates group impact and sends only checked previews even with matching imag
   expect(dialog.getByText("缺 1 张")).toBeTruthy();
   expect(dialog.getByRole("button", { name: "永久删除 3 张" }).className).toBe("k-btn is-danger");
   const thumbnails = () => Array.from(screen.getByRole("alertdialog").querySelectorAll("img"), (img) => img.src);
-  expect(thumbnails()).toEqual(["A/x", "A/y", "B/x"].map((id) => expect.stringContaining(id)));
+  expect(thumbnails()).toEqual(["A/x", "B/x", "A/y"].map((id) => expect.stringContaining(id)));
   fireEvent.click(a);
   expect(thumbnails()).toEqual([expect.stringContaining("B/x")]);
   expect(dialog.queryByText(/光影/)).toBeNull();
@@ -106,6 +106,31 @@ it("updates group impact and sends only checked previews even with matching imag
       args: { groups: [{ libraryId: "B", imageIds: ["x"], token: "b" }] },
     }),
   );
+});
+
+it("清空多库时先各预览一张，再按顺序补到五张，删除仍提交全部核对过的图片", async () => {
+  setup();
+  const groups = [
+    { libraryId: "A", imageIds: ["x", "y", "z", "u", "v", "w"], token: "a" },
+    { libraryId: "B", imageIds: ["x", "y"], token: "b" },
+  ];
+  answers.preview_empty_trash_batch = groups.map(({ libraryId, ...batch }) => ({
+    libraryId,
+    error: null,
+    preview: { ...batch, groups: [] },
+  }));
+  answers.permanent_delete_batch = [];
+  fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
+  const dialog = await screen.findByRole("alertdialog");
+  const b = await within(dialog).findByRole("checkbox", { name: "风景参考（2 张）" });
+  const thumbnails = () => Array.from(dialog.querySelectorAll("img"), (img) => img.src);
+  expect(thumbnails()).toEqual(["A/x", "B/x", "A/y", "A/z", "A/u"].map((id) => expect.stringContaining(id)));
+  expect(dialog.querySelector("[data-more]")?.getAttribute("data-more")).toBe("+3");
+  fireEvent.click(b);
+  expect(thumbnails()).toEqual(["A/x", "A/y", "A/z", "A/u", "A/v"].map((id) => expect.stringContaining(id)));
+  fireEvent.click(b);
+  fireEvent.click(within(dialog).getByRole("button", { name: "永久删除 8 张" }));
+  await waitFor(() => expect(calls.at(-1)).toEqual({ command: "permanent_delete_batch", args: { groups } }));
 });
 
 it("retires batch previews on a safe mode change", async () => {

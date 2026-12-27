@@ -320,18 +320,26 @@ it("snapshots the sidebar folder at drop, not at the later native path reply", (
   expect(handler).toHaveBeenLastCalledWith({ kind: "drop", paths: ["D:\\next.png"] });
 });
 
-it("files dropped on a smart folder row get no folder destination (#1184)", () => {
-  const library = document.createElement("section");
-  library.dataset.libraryId = "L";
-  const smart = document.createElement("button");
-  smart.dataset.folderId = "SF";
+it("智能文件夹及其子元素拒收文件，不回退到正在看的文件夹，也不请求路径或暂存", async () => {
+  const prefill = vi.fn(() => into("A"));
+  stop = await onFileDrop(handler, undefined, prefill);
+  const smart = sidebarFolder("SF");
   smart.dataset.smart = "";
-  library.append(smart);
-  document.body.append(library);
-  fireEvent.drop(smart, { dataTransfer: transfer });
-  library.remove();
-  reply({ paths: ["D:\\image.png"] });
-  expect(handler).toHaveBeenLastCalledWith({ kind: "drop", paths: ["D:\\image.png"] });
+  const name = document.createElement("span");
+  smart.append(name);
+  for (const target of [smart, name]) {
+    fireEvent.dragEnter(target, { dataTransfer: transfer });
+    expect(fireEvent.drop(target, { dataTransfer: transfer })).toBe(false);
+    expect(handler).toHaveBeenLastCalledWith({ kind: "leave" });
+  }
+  smart.parentElement!.remove();
+  expect(prefill).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalled();
+  expect(drops()).toEqual([]);
+  drag("drop");
+  expect(prefill).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledTimes(1);
 });
 
 it("empty drops on a folder do not leak its destination to a later drop", () => {

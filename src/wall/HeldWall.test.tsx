@@ -17,7 +17,7 @@ afterEach(() => {
   document.documentElement.style.removeProperty("--t-fast");
 });
 
-type State = { view: string; ready: boolean; empty?: boolean; loaded?: boolean; safe?: boolean };
+type State = { view: string; ready: boolean; empty?: boolean; stack?: boolean; loaded?: boolean; safe?: boolean };
 
 function start(first: State) {
   let state = first;
@@ -30,7 +30,14 @@ function start(first: State) {
         {state.ready && !state.empty && (
           <div className="card" data-id={state.view} data-wall-item={state.view}>
             {state.view}
-            <img alt="" data-loaded={(state.loaded ?? true) ? "" : undefined} />
+            {state.stack && (
+              <div className="stack-sheet" aria-hidden="true">
+                <img alt="" />
+              </div>
+            )}
+            <div className={state.stack ? "stack-cover" : undefined}>
+              <img alt="" data-loaded={(state.loaded ?? true) ? "" : undefined} />
+            </div>
           </div>
         )}
       </div>
@@ -80,6 +87,38 @@ it("结果到了、缩略图还没到时再等一会儿，不一直等", () => {
   pass(3 * FRAME);
   expect(page.layer.dataset.fading).toBe("");
   expect(page.holding).toHaveBeenLastCalledWith(false);
+});
+
+it("叠纸只等封面，封面就绪后下一帧放行，不等衬页", () => {
+  const page = start({ view: "人物", ready: true });
+  page.set({ view: "场景", stack: true, loaded: false });
+  pass(FRAME);
+  expect(page.layer.dataset.fading).toBeUndefined();
+  expect(page.holding).toHaveBeenLastCalledWith(true);
+  page.set({ loaded: true });
+  pass(FRAME);
+  expect(page.layer.dataset.fading).toBe("");
+  expect(page.holding).toHaveBeenLastCalledWith(false);
+});
+
+it("切换首帧刚开始淡入的主图先绘制一帧，衬页一直未到也放行", () => {
+  const page = start({ view: "人物", ready: true });
+  page.set({ view: "场景", stack: true });
+  page.wall().querySelector(".stack-cover img")!.setAttribute("data-loaded", "fade");
+  pass(FRAME);
+  expect(page.layer.dataset.fading).toBeUndefined();
+  pass(FRAME);
+  expect(page.layer.dataset.fading).toBe("");
+  expect(page.holding).toHaveBeenLastCalledWith(false);
+});
+
+it("缓存封面不多等一帧，即使衬页刚开始淡入", () => {
+  const page = start({ view: "人物", ready: true });
+  page.set({ view: "场景", stack: true });
+  page.wall().querySelector(".stack-cover img")!.setAttribute("data-loaded", "instant");
+  page.wall().querySelector(".stack-sheet img")!.setAttribute("data-loaded", "fade");
+  pass(FRAME);
+  expect(page.layer.dataset.fading).toBe("");
 });
 
 it("新结果迟迟不到时不再留旧图", () => {

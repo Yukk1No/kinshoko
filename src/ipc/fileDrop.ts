@@ -26,9 +26,16 @@ type FileDropReply = { request: string } & ({ paths: string[] } | { error: Comma
 let receiver: AbortController | undefined;
 const PATH_TIMEOUT_MS = 10_000;
 
-/** 指针下能接收文件的普通文件夹行；智能文件夹不接收文件。提示与松手共用这一处判定。 */
-export function fileDropRow(target: EventTarget | null): { row: HTMLElement; destination: SaveDestination } | null {
-  const row = target instanceof Element ? target.closest<HTMLElement>("[data-folder-id]:not([data-smart])") : null;
+// 首次 dragenter 时导入栏还没挂上拖动提示，给它留住指针所在的行。
+let enteredTarget: EventTarget | null = null;
+
+/** 没指着行时才回退到当前视图；指着智能文件夹（有行但没有目标）则拒收。 */
+export function fileDropRow(target: EventTarget | null = enteredTarget): {
+  row: HTMLElement;
+  destination: SaveDestination | null;
+} | null {
+  const row = target instanceof Element ? target.closest<HTMLElement>("[data-folder-id]") : null;
+  if (row?.hasAttribute("data-smart")) return { row, destination: null };
   const libraryId = row?.closest<HTMLElement>("[data-library-id]")?.dataset.libraryId;
   const folderId = row?.dataset.folderId;
   return row && libraryId && folderId ? { row, destination: { libraryId, folderId } } : null;
@@ -63,7 +70,10 @@ export async function onFileDrop(
   };
   owner.signal.addEventListener("abort", () => {
     active = false;
-    if (receiver === owner) receiver = undefined;
+    if (receiver === owner) {
+      receiver = undefined;
+      enteredTarget = null;
+    }
     for (const request of pending.keys()) take(request);
   });
   const deliver = (paths: string[], target?: DropPrefill) => {
@@ -102,11 +112,13 @@ export async function onFileDrop(
   const clear = () => {
     if (depth === 0) return;
     depth = 0;
+    enteredTarget = null;
     handler({ kind: "leave" });
   };
   const enter = (event: DragEvent) => {
     if (!files(event)) return;
     event.preventDefault();
+    enteredTarget = event.target;
     if (depth++ > 0) return;
     const count = fileItems(event.dataTransfer).length;
     handler({ kind: "enter", paths: [], ...(count > 0 && { count }) });
@@ -115,7 +127,9 @@ export async function onFileDrop(
     if (files(event)) event.preventDefault();
   };
   const leave = (event: DragEvent) => {
-    if (files(event) && depth > 0 && --depth === 0) handler({ kind: "leave" });
+    if (!files(event) || !depth) return;
+    if (depth === 1) clear();
+    else depth--;
   };
   const drop = (event: DragEvent) => {
     clear();
@@ -123,8 +137,9 @@ export async function onFileDrop(
     event.preventDefault();
     const dropped = event.dataTransfer!.files;
     if (dropped.length) {
-      const row = fileDropRow(event.target);
-      const pointed = row ? { destination: row.destination, direct: true } : prefill?.();
+      const destination = fileDropRow(event.target)?.destination;
+      if (destination === null) return;
+      const pointed = destination ? { destination, direct: true } : prefill?.();
       const target = pointed && { ...pointed, direct: pointed.direct && !holdsFolder(event.dataTransfer) };
       const request = crypto.randomUUID();
       // 只有同步拒收才暂存虚拟文件。已经发出的请求超时后不能再提交一遍。

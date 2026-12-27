@@ -86,7 +86,8 @@ class Snapshot extends Component<Props & { reduced: boolean }> {
         delete this.layer.current!.dataset.over;
       }
     }
-    if (this.props.ready && this.heldView !== null && !this.frame) this.awaitImages(performance.now() + IMAGE_LIMIT_MS);
+    if (this.props.ready && this.heldView !== null && !this.frame)
+      this.awaitImages(performance.now() + IMAGE_LIMIT_MS, copy !== null);
   }
 
   componentWillUnmount() {
@@ -120,19 +121,22 @@ class Snapshot extends Component<Props & { reduced: boolean }> {
     this.timer = window.setTimeout(this.drop, tokenMs("--t-fast"));
   };
 
-  private awaitImages(until: number) {
+  private awaitImages(until: number, firstFrame = false) {
     this.frame = requestAnimationFrame(() => {
-      if (performance.now() >= until || !this.pending()) this.fade();
+      if (performance.now() >= until || !this.pending(firstFrame)) this.fade();
       else this.awaitImages(until);
     });
   }
 
-  /** 眼前还有没到的缩略图。读不出来的不等。 */
-  private pending() {
+  /** 只等眼前的主图和叠纸封面，不等装饰衬页或失败的缩略图。 */
+  private pending(firstFrame: boolean) {
     const wall = this.wall();
     if (!wall) return false;
     const view = wall.getBoundingClientRect();
-    return [...wall.querySelectorAll<HTMLElement>(".card img:not([data-loaded], [data-failed])")].some((img) => {
+    // 新旧墙同帧挂上时，给从透明开始淡入的主图一帧起绘。缓存图直接显示。
+    const loaded = firstFrame ? '[data-loaded]:not([data-loaded="fade"])' : "[data-loaded]";
+    const pending = wall.querySelectorAll(`.card img:not(${loaded}, [data-failed], .stack-sheet img)`);
+    return [...pending].some((img) => {
       const box = img.getBoundingClientRect();
       return box.bottom > view.top && box.top < view.bottom;
     });
