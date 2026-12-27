@@ -75,12 +75,12 @@ describe("滚动条只由滚动区画", () => {
     expect(css).toMatch(/\.k-popup:has\(> \.k-scroll\) \{[^}]*overflow: hidden;/);
   });
 
-  it("分组长列表的位置气泡：深色胶囊、15 px 半粗、9 × 14 内边距，竖着居中在滑块中点，松开后淡出", () => {
+  it("分组长列表的位置气泡：深色胶囊、16 px 半粗、9 × 14 内边距，竖着居中在滑块中点，松开后淡出", () => {
     const css = code(sheets["./scroll-area.css"]);
     expect(cssRule(css, ".k-scrollbar-bubble")).toMatchObject({
       background: "var(--ink)",
       color: "var(--surface)",
-      "font-size": "15px",
+      "font-size": "16px",
       "font-weight": "600",
       padding: "9px 14px",
       translate: "0 -50%",

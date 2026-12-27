@@ -508,8 +508,8 @@ describe.runIf(browserAvailable())("image set, multi-selection and pixiv details
     // 写数目的标题：图库多选 = 图库全选 = 订阅多选 = 订阅托盘多页。
     const batchTitle = typeOf(many.heading);
     expect(typeOf(all.heading)).toEqual(batchTitle);
-    // 图库自己的文件名与多选标题不跟着订阅页改：15 px、600，行高 1.4。
-    expect(batchTitle).toMatchObject({ fontSize: "15px", fontWeight: "600", lineHeight: "21px" });
+    // 无作者时的文件名和多选标题与作者名同档，行高与行尾按钮对齐。
+    expect(batchTitle).toMatchObject({ fontSize: "16px", fontWeight: "600", lineHeight: "24px" });
     expect(typeOf(results["320-light-zh"]["single-plain"].heading)).toEqual(batchTitle);
     for (const name of ["pixiv-many", "pixiv-pages"]) {
       expect(typeOf(results["320-light-zh"][name].heading), name).toEqual(batchTitle);

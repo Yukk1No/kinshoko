@@ -14,7 +14,7 @@ use kinshoko_core::subscription::{
 use tauri::http::{Response, StatusCode, header};
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::roster::{ask_pixiv, request_epoch, source_failed};
+use super::roster::{ask_pixiv, request_epoch, source_failed, write_pixiv};
 use super::{SubscriptionState, now_ms, publish, require};
 
 /// 作品流的一页。`next` 为空时读第一页，否则原样交回上一页给的 `next`。
@@ -146,13 +146,14 @@ pub async fn subscription_search_artists(
 
 /// pixiv 收藏或取消收藏一个作品（#461 第 5 步）。`private` 只在收藏时有用。取消收藏不动资料库里的图。
 #[tauri::command]
-pub async fn subscription_set_bookmark(
-    app: AppHandle,
+pub async fn subscription_set_bookmark<R: Runtime>(
+    app: AppHandle<R>,
     illust_id: String,
     on: bool,
     private: bool,
+    owner_user_id: Option<String>,
 ) -> Result<(), CommandError> {
-    ask_pixiv(&app, move |source, _| {
+    write_pixiv(&app, owner_user_id, move |source, _| {
         source.set_bookmark(&illust_id, on, private)
     })
     .await
@@ -161,14 +162,15 @@ pub async fn subscription_set_bookmark(
 /// 在 pixiv 上关注或取消关注一位画师（#461 第 5 步）。只写 pixiv，不增删订阅。写成功后记进画师目录，
 /// 比它早开始的关注名单读取不能盖掉它；记不进时不算失败（pixiv 上已经写好了）。
 #[tauri::command]
-pub async fn subscription_set_follow(
-    app: AppHandle,
+pub async fn subscription_set_follow<R: Runtime>(
+    app: AppHandle<R>,
     user_id: String,
     on: bool,
     private: bool,
+    owner_user_id: Option<String>,
 ) -> Result<(), CommandError> {
     let handle = app.clone();
-    let epoch = ask_pixiv(&app, move |source, epoch| {
+    let epoch = write_pixiv(&app, owner_user_id, move |source, epoch| {
         source.set_follow(&user_id, on, private)?;
         let state = handle.state::<SubscriptionState>();
         if let Err(error) = state
@@ -196,9 +198,10 @@ pub async fn subscription_collect<R: Runtime>(
     work: PixivWork,
     selection: CollectSelection,
     destination: SaveDestination,
+    owner_user_id: Option<String>,
 ) -> Result<HandReport, CommandError> {
     let handle = app.clone();
-    let collected = ask_pixiv(&app, move |source, epoch| {
+    let collected = write_pixiv(&app, owner_user_id, move |source, epoch| {
         let state = handle.state::<SubscriptionState>();
         let work = work.to_work();
         let picked = Picked(handle.clone(), destination);

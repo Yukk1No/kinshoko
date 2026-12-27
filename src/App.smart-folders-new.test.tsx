@@ -159,11 +159,11 @@ describe("打开新建智能文件夹的对话框", () => {
     const { write, confirm } = dialogParts(dialog);
     write("红");
     write("蓝");
-    await within(dialog).findByText("暂时还没有符合的图，之后新加入的符合图片会自动收进来");
+    await within(dialog).findByText("暂时没有符合条件的图，以后符合的新图会自动收进来");
     failing = true;
     write("绿");
     await screen.findByText(/读不出预览/);
-    await within(dialog).findByText("暂时还没有符合的图，之后新加入的符合图片会自动收进来");
+    await within(dialog).findByText("暂时没有符合条件的图，以后符合的新图会自动收进来");
     expect(screen.getAllByText(/读不出预览/)).toHaveLength(1);
     expect(confirm.disabled).toBe(false);
   });
@@ -303,7 +303,7 @@ describe("新建", () => {
     const { write, confirm, chips: dialogChips } = dialogParts(dialog);
     write("红发");
     write("夜景");
-    await within(dialog).findByText("暂时还没有符合的图，之后新加入的符合图片会自动收进来");
+    await within(dialog).findByText("暂时没有符合条件的图，以后符合的新图会自动收进来");
     const without = await within(dialog).findByRole("button", { name: "去掉“夜景”，有 1 张" });
     expect(within(dialog).queryByRole("button", { name: /去掉“红发”/ })).toBeNull();
     expect(confirm.disabled).toBe(false);
@@ -311,7 +311,7 @@ describe("新建", () => {
     await within(dialog).findByText("当前符合 1 张");
     expect(dialogChips()).toEqual(["“红发”"]);
     write("夜景");
-    await within(dialog).findByText("暂时还没有符合的图，之后新加入的符合图片会自动收进来");
+    await within(dialog).findByText("暂时没有符合条件的图，以后符合的新图会自动收进来");
     fireEvent.click(confirm);
     await waitFor(() => expect(fake.calls("create_smart_folder")).toHaveLength(1));
   });

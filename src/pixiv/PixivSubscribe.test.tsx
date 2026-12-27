@@ -32,7 +32,10 @@ describe("关注与订阅分开（订阅页补充件 D3）", () => {
     await screen.findByText("已订阅「小林」");
     fireEvent.click(screen.getByRole("button", { name: "撤销" }));
     await waitFor(() => expect(fake.calls("subscription_remove")).toHaveLength(1));
-    expect(fake.calls("subscription_remove")[0].args).toMatchObject({ id: "new-1" });
+    expect(fake.calls("subscription_remove")[0].args).toEqual({
+      id: "new-1",
+      expected: { id: "new-1", libraryId: "L", includeExplicit: true, includeManga: false },
+    });
   });
 
   it("墙上右键关注没订阅的画师，照常给带“订阅”的轻提示", async () => {

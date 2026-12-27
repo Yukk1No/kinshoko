@@ -66,7 +66,7 @@ describe("first page snapshots", () => {
     const cached = await screen.findByRole("option", { name: "作品7，画师" });
     const hero = document.querySelector(".pw-artist-hero")!;
     expect(hero.textContent).toContain("画师");
-    expect(cssRule(flatCss(artistStyles), ".pw-artist-hero").height).toBe("68px");
+    expect(cssRule(flatCss(artistStyles), ".pw-artist-hero")["min-height"]).toBe("68px");
     const top = cached.style.top;
     fireEvent.pointerOver(cached);
     await act(async () =>

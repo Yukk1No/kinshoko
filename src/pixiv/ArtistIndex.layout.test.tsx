@@ -1,6 +1,9 @@
-import { fireEvent, screen, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
+import { resize } from "../test/platform";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it } from "vitest";
-import { place, renderHome, setExtraDirectoryArtists } from "./PixivSubscribe.fixtures";
+import { PixivDensityContext } from "./density";
+import { homeElement, place, renderHome, setExtraDirectoryArtists } from "./PixivSubscribe.fixtures";
 
 const people = Array.from({ length: 80 }, (_, i) => ({
   userId: String(1000 + i),
@@ -22,7 +25,7 @@ it("换排法后，原来最上面那位画师仍在最上面；换回来还是�
   renderHome();
   fireEvent.click(place("画师"));
   const index = await screen.findByRole("listbox", { name: "画师" });
-  const mode = within(screen.getByRole("group", { name: "目录样子" }));
+  const mode = within(screen.getByRole("group", { name: "显示方式" }));
   const cardAt = (top: number) =>
     [...index.querySelectorAll<HTMLElement>(".pw-dir-card")].find((card) => rowTop(card) === top)!;
 
@@ -44,7 +47,7 @@ it("滚到一行的大半时换排法：还露着的那一行的第一位在最�
   renderHome();
   fireEvent.click(place("画师"));
   const index = await screen.findByRole("listbox", { name: "画师" });
-  const mode = within(screen.getByRole("group", { name: "目录样子" }));
+  const mode = within(screen.getByRole("group", { name: "显示方式" }));
   const cardAt = (top: number) =>
     [...index.querySelectorAll<HTMLElement>(".pw-dir-card")].find((card) => rowTop(card) === top)!;
 
@@ -62,7 +65,7 @@ it("翻到很下面再换成更矮的列表：按换之前的位置算，不被�
   renderHome();
   fireEvent.click(place("画师"));
   const index = await screen.findByRole("listbox", { name: "画师" });
-  const mode = within(screen.getByRole("group", { name: "目录样子" }));
+  const mode = within(screen.getByRole("group", { name: "显示方式" }));
   const cardAt = (top: number) =>
     [...index.querySelectorAll<HTMLElement>(".pw-dir-card")].find((card) => rowTop(card) === top)!;
 
@@ -85,4 +88,92 @@ it("翻到很下面再换成更矮的列表：按换之前的位置算，不被�
 
   fireEvent.click(mode.getByRole("button", { name: "列表" }));
   expect(cardAt(index.scrollTop).dataset.userId).toBe(first);
+});
+
+async function listAt16() {
+  setExtraDirectoryArtists(people);
+  const home = (density: number) => <PixivDensityContext value={density}>{homeElement()}</PixivDensityContext>;
+  const { rerender } = render(home(240));
+  fireEvent.click(place("画师"));
+  const index = await screen.findByRole("listbox", { name: "画师" });
+  const mode = within(screen.getByRole("group", { name: "目录样子" }));
+  fireEvent.click(mode.getByRole("button", { name: "列表" }));
+  const height = rowTop(index.querySelectorAll<HTMLElement>(".pw-dir-card")[1]);
+  index.scrollTop = 16 * height;
+  fireEvent.scroll(index);
+  const at = (row: number) =>
+    [...index.querySelectorAll<HTMLElement>(".pw-dir-card")].find((card) => rowTop(card) === row * height)!;
+  return { index, mode, at, height, density: (value: number) => rerender(home(value)) };
+}
+
+it("列表第 16 号切到三列再切回来，程序触发的滚动不把锚点改成 15", async () => {
+  const { index, mode, height } = await listAt16();
+  fireEvent.click(mode.getByRole("button", { name: "卡片" }));
+  expect(index.style.getPropertyValue("--pw-dir-columns")).toBe("3");
+  fireEvent.scroll(index);
+  fireEvent.click(mode.getByRole("button", { name: "列表" }));
+  expect(index.scrollTop).toBe(16 * height);
+});
+
+it("前面少了一位仍跟着原 ID，原 ID 也删掉时落到下一位", async () => {
+  const { index, at, height } = await listAt16();
+  const id = at(16).dataset.userId;
+  const next = at(17).dataset.userId;
+  setExtraDirectoryArtists(people.slice(1));
+  await act(() => emit("artist-directory", { ownerUserId: "1", revision: 2 }));
+  await waitFor(() => expect(at(15).dataset.userId).toBe(id));
+  expect(index.scrollTop).toBe(15 * height);
+  setExtraDirectoryArtists(people.slice(1).filter((person) => person.userId !== id));
+  await act(() => emit("artist-directory", { ownerUserId: "1", revision: 3 }));
+  await waitFor(() => expect(at(15).dataset.userId).toBe(next));
+  expect(index.scrollTop).toBe(15 * height);
+});
+
+it.each([false, true])("画师页缩到单列后返回，原卡片在视口内，尊重已移走的焦点（%s）", async (moveFocus) => {
+  const { index, mode, at } = await listAt16();
+  const id = at(22).dataset.userId;
+  fireEvent.click(mode.getByRole("button", { name: "卡片" }));
+  const card = () => index.querySelector<HTMLElement>(`[data-user-id="${id}"]`)!;
+  card().focus();
+  fireEvent.keyDown(card(), { key: "Enter" });
+  await screen.findByRole("heading", { name: people.find((person) => person.userId === id)!.name });
+  Object.defineProperty(index, "clientWidth", { value: 360 });
+  act(() => resize(index));
+  const other = place("新作");
+  if (moveFocus) other.focus();
+  fireEvent.click(document.querySelector<HTMLElement>(".pw-top-island .pw-top-btn")!);
+  await screen.findByRole("listbox", { name: "画师" });
+  expect(card()).toBeTruthy();
+  expect(rowTop(card()) - index.scrollTop).toBeGreaterThanOrEqual(0);
+  expect(rowTop(card()) - index.scrollTop).toBeLessThan(index.clientHeight);
+  expect(document.activeElement).toBe(moveFocus ? other : card());
+});
+
+it("改密度后仍看原画师，主动滚动才换锚点", async () => {
+  const { index, mode, at, height, density } = await listAt16();
+  const id = at(16).dataset.userId;
+  fireEvent.click(mode.getByRole("button", { name: "卡片" }));
+  density(180);
+  expect(index.style.getPropertyValue("--pw-dir-columns")).toBe("5");
+  const card = index.querySelector<HTMLElement>(`[data-user-id="${id}"]`)!;
+  expect(rowTop(card)).toBe(index.scrollTop);
+  index.scrollTop = 6 * (rowTop(card) / 3);
+  fireEvent.scroll(index);
+  fireEvent.click(mode.getByRole("button", { name: "列表" }));
+  expect(index.scrollTop).toBe(30 * height);
+});
+
+it("看画师期间原条目被移除，返回时焦点落在近邻", async () => {
+  const { index, at } = await listAt16();
+  const id = at(16).dataset.userId;
+  const next = at(17).dataset.userId;
+  fireEvent.click(at(16).querySelector(".pw-dir-open")!);
+  await screen.findByRole("heading", { name: people.find((person) => person.userId === id)!.name });
+  setExtraDirectoryArtists(people.filter((person) => person.userId !== id));
+  await act(() => emit("artist-directory", { ownerUserId: "1", revision: 2 }));
+  await waitFor(() => expect(at(16).dataset.userId).toBe(next));
+  fireEvent.click(document.querySelector<HTMLElement>(".pw-top-island .pw-top-btn")!);
+  await screen.findByRole("listbox", { name: "画师" });
+  expect(rowTop(at(16))).toBe(index.scrollTop);
+  expect(document.activeElement).toBe(at(16));
 });

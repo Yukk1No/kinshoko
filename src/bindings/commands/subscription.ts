@@ -39,7 +39,7 @@ export type SubscriptionCommands = {
   subscription_browse: Command<"app", { feed: Feed; next?: string | null; ownerUserId?: string | null; safeMode?: boolean | null; cacheOnly?: boolean | null }, WorksPage>;
   subscription_cancel_login: Command<"app", NoArgs, SubscriptionStatus>;
   subscription_check_now: Command<"app", NoArgs, null>;
-  subscription_collect: Command<"app", { work: PixivWork; selection: CollectSelection; destination: SaveDestination }, HandReport>;
+  subscription_collect: Command<"app", { work: PixivWork; selection: CollectSelection; destination: SaveDestination; ownerUserId?: string | null }, HandReport>;
   subscription_collected: Command<"app", { works: Array<WorkPages> }, Array<Received>>;
   subscription_find_artist: Command<"app", { input: string }, Artist>;
   subscription_login: Command<"app", { title: string }, null>;
@@ -52,8 +52,8 @@ export type SubscriptionCommands = {
   subscription_resolve_collected_reference: Command<"app", { target: ResolveTarget; safeMode: boolean }, Resolution>;
   subscription_resolve_image_artist: Command<"app", { libraryId: string; imageId: string; expectedWorkId: string; ownerUserId: string; safeMode: boolean }, Artist | null>;
   subscription_search_artists: Command<"app", { word: string; next?: string | null }, ArtistsPage>;
-  subscription_set_bookmark: Command<"app", { illustId: string; on: boolean; private: boolean }, null>;
-  subscription_set_follow: Command<"app", { userId: string; on: boolean; private: boolean }, null>;
+  subscription_set_bookmark: Command<"app", { illustId: string; on: boolean; private: boolean; ownerUserId?: string | null }, null>;
+  subscription_set_follow: Command<"app", { userId: string; on: boolean; private: boolean; ownerUserId?: string | null }, null>;
   subscription_set_libraries: Command<"app", { changes: Array<SubscriptionLibraryWrite> }, Array<Subscription>>;
   subscription_set_library: Command<"app", { ids: Array<string>; libraryId: string }, Array<Subscription>>;
   subscription_set_options: Command<"app", { id: string; includeExplicit: boolean; includeManga: boolean; top?: number | null }, Subscription>;

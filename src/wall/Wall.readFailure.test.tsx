@@ -76,7 +76,7 @@ it("重读失败：墙与选择都不动，原因与重试在右下角的通知�
   view.rerender(<Harness reloadKey={1} onSelection={onSelection} />);
   await settle();
 
-  expect(titles()).toEqual(["无法读取图片：图库数据库出错：disk I/O error"]);
+  expect(titles()).toEqual(["无法读取图片：无法读取图库信息"]);
   expect(toasts()[0].dataset.tone).toBe("error");
   expect(document.querySelector(".k-retry")).toBeNull();
   expect(document.querySelector(".wall [role=alert]")).toBeNull();
