@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
+import { useCallback, useEffectEvent, useRef, useState } from "react";
 import type { CaptureRequest } from "../desktop/captureRequest";
 import { onCollectionRequest, takeCollectionRequest } from "../ipc";
-import { logFailure } from "../runLog";
+import { usePendingRequest } from "../ipc/usePendingRequest";
 
 /**
  * 主窗口收到的截图请求（#149）：钉图菜单“在 Kinshoko 中打开”找出那一张（`reveal`），钉图上的收藏打开收藏对话框
@@ -18,27 +18,7 @@ export function useCaptureRequest(show: () => void) {
   }, []);
   const handled = useCallback((done: number) => setRequest((current) => (current?.seq === done ? null : current)), []);
 
-  useEffect(() => {
-    let alive = true,
-      sequence = 0;
-    const accept = () => {
-      const request = ++sequence;
-      void takeCollectionRequest().then(
-        (id) => {
-          if (alive && request === sequence && id) requestCapture("collect", id);
-        },
-        (e) => logFailure("takeCollectionRequest", e),
-      );
-    };
-    const stop = onCollectionRequest(accept).then((fn) => {
-      if (alive) accept();
-      return fn;
-    });
-    return () => {
-      alive = false;
-      void stop.then((fn) => fn());
-    };
-  }, [requestCapture]);
+  usePendingRequest(onCollectionRequest, takeCollectionRequest, (id) => requestCapture("collect", id));
 
   return { request, handled, requestCapture };
 }

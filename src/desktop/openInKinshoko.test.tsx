@@ -5,7 +5,7 @@ import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 
 // 钉图菜单“在 Kinshoko 中打开”（#106）在主窗口这一侧的接线。IPC 用替身。
 const ipc = vi.hoisted(() => ({
-  pending: [] as (OpenInKinshoko | null)[],
+  pending: [] as (OpenInKinshoko | Promise<OpenInKinshoko> | null)[],
   event: null as (() => void) | null,
   workspaceCard: vi.fn(),
 }));
@@ -85,4 +85,19 @@ it("连着收到两次事件时，先取的那次拿到的最新请求不会被�
   await settle();
   expect(onOpen).toHaveBeenCalledTimes(1);
   expect(onOpen).toHaveBeenCalledWith({ kind: "capture", captureId: "C2" });
+});
+
+it("卸载时还有一次补取，迟到的回包不打开，也不取走下一条", async () => {
+  const first = Promise.withResolvers<OpenInKinshoko>();
+  const next = { kind: "capture", captureId: "Y" } as const;
+  ipc.pending = [first.promise, next];
+  const onOpen = vi.fn();
+  const { unmount } = render(<Probe onOpen={onOpen} />);
+  await settle();
+  ipc.event!();
+  unmount();
+  first.resolve({ kind: "capture", captureId: "X" });
+  await settle();
+  expect(onOpen).not.toHaveBeenCalled();
+  expect(ipc.pending).toEqual([next]);
 });
