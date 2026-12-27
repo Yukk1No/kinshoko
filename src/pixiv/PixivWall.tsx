@@ -22,6 +22,7 @@ import { usePixivSelectionReport } from "./selectionReporting";
 import { usePixivTray } from "./usePixivTray";
 import { usePixivViewing, type ViewedPage } from "./usePixivViewing";
 import { type BatchMode, pageCollected } from "./workState";
+import type { WallStatus } from "./WallView";
 import type { FeedInteraction } from "./usePixivFeed";
 
 export { FollowButton } from "./FollowButton";
@@ -57,6 +58,7 @@ export function PixivWall({
   batching = false,
   collectDisabled = false,
   batchDisabled = false,
+  status,
   onNearEnd,
   onArtist,
   header,
@@ -78,6 +80,7 @@ export function PixivWall({
   collectDisabled?: boolean;
   /** 几件一起收现在不能点（`useCollect`）；浏览和选择照常。 */
   batchDisabled?: boolean;
+  status?: WallStatus;
   onNearEnd?: () => void;
   onArtist?: (artist: Artist) => void;
   /** 墙头：作品上方、作品列表之外的一块（共用墙的墙头插槽）。 */
@@ -303,6 +306,7 @@ export function PixivWall({
             work={page.work}
             page={page.page}
             position={viewing.position}
+            status={viewing.atEnd ? status : undefined}
             onStep={viewing.step}
             onBack={viewing.close}
             collected={collected.get(page.work.id)}

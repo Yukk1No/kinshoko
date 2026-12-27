@@ -5,7 +5,7 @@ import { type KeymapAction, keymapRegistry } from "../keymap/registry";
 import type { DockItem } from "../ui/Dock";
 import { isMenuKey, openMenuAt } from "../ui/menuKey";
 import { DarkroomMenu } from "../ui/Menu";
-import { ViewerBar } from "./ViewerBar";
+import { ViewerBar, type ViewerBoundary } from "./ViewerBar";
 import { ViewerDock } from "./ViewerDock";
 import { useViewerTransition } from "./viewerTransition";
 import type { ViewerStage } from "./useViewerStage";
@@ -26,6 +26,7 @@ export function ViewerShell({
   grayscale = false,
   name,
   position,
+  boundary,
   onBack,
   onStep,
   onToggleInspector,
@@ -49,6 +50,7 @@ export function ViewerShell({
   grayscale?: boolean;
   name: string | null;
   position?: { index: number; total: number };
+  boundary?: ViewerBoundary;
   onBack: () => void;
   onStep?: (delta: -1 | 1) => void;
   onToggleInspector?: () => void;
@@ -247,6 +249,7 @@ export function ViewerShell({
         <ViewerBar
           name={name}
           position={position}
+          boundary={boundary}
           onBack={back}
           onStep={onStep}
           viewer={root}

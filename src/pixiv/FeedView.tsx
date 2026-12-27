@@ -74,7 +74,14 @@ function FeedWall({
       sections={sections}
       safe={safe}
       collecting={collecting}
-      status={{ loading: state.loading || filter.checking, failed: state.error, retry: state.retry, empty }}
+      status={{
+        loading: state.loading || filter.checking,
+        failed: state.error,
+        retry: state.retry,
+        done: state.done,
+        resume: paused ? filter.resume : undefined,
+        empty,
+      }}
       onNearEnd={active && filter.gateOpen ? state.more : undefined}
       onArtist={onArtist}
       header={header}

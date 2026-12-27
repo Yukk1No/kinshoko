@@ -16,6 +16,9 @@ import type { FeedInteraction } from "./usePixivFeed";
 /** 墙下方的读取状态。 */
 export type WallStatus = {
   loading: boolean;
+  done: boolean;
+  /** “仅看未收”读满一轮，等画师手动继续。 */
+  resume?: () => void;
   /** 读页失败的原因。 */
   failed: unknown;
   retry: () => void;
@@ -75,6 +78,7 @@ export function WallView({
       batching={collecting.batching}
       collectDisabled={collecting.collectDisabled}
       batchDisabled={collecting.batchDisabled}
+      status={status}
       onNearEnd={onNearEnd}
       onArtist={onArtist}
       header={header}

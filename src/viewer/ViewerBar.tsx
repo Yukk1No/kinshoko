@@ -1,16 +1,32 @@
 import { MenuItem } from "../ui/Menu";
 import { WinCtrls } from "../ui/WinCtrls";
-import { Maximize, Minimize, ArrowLeft, ChevronLeft, ChevronRight, Minus, Plus } from "kubai-icons-react/line";
+import {
+  Maximize,
+  Minimize,
+  ArrowLeft,
+  ChevronLeft,
+  ChevronRight,
+  ChevronLast,
+  LoaderCircle,
+  RotateCw,
+  Minus,
+  Plus,
+} from "kubai-icons-react/line";
 import { type ReactNode, type RefObject, useCallback, useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { formatNumber } from "../i18n/format";
 import { Tip } from "../ui/Tip";
 
-// 查看器顶栏（返回、标题、序号、缩放），原样从 Viewer.tsx 移出。
+/** 已读到的最后一张。重试和手动续读只由按钮触发，长按方向键不会执行。 */
+export type ViewerBoundary =
+  | { kind: "loading" | "end"; label: string }
+  | { kind: "more"; label: string; run: () => void }
+  | { kind: "retry"; label: string; detail: string; action: string; run?: () => void };
 
 type Props = {
   name: string | null;
   position?: { index: number; total: number };
+  boundary?: ViewerBoundary;
   onBack: () => void;
   onStep?: (delta: -1 | 1) => void;
   viewer: RefObject<HTMLElement | null>;
@@ -29,6 +45,7 @@ type Props = {
 export function ViewerBar({
   name,
   position,
+  boundary,
   onBack,
   onStep,
   viewer,
@@ -56,7 +73,14 @@ export function ViewerBar({
   const previous = useRef<HTMLButtonElement>(null);
   const next = useRef<HTMLButtonElement>(null);
   const previousDisabled = !!position && position.index <= 0;
-  const nextDisabled = !!position && position.index >= position.total - 1;
+  const atEnd = !!position && position.index >= position.total - 1;
+  const end = atEnd ? boundary : undefined;
+  const advance = end?.kind === "retry" || end?.kind === "more" ? end.run : undefined;
+  const nextDisabled = atEnd && !advance;
+  const nextLabel = end?.kind === "retry" ? end.action : end?.kind === "more" ? end.label : t("next");
+  const hint = end?.kind === "retry" ? end.detail : end?.label;
+  const NextIcon = end?.kind === "retry" ? RotateCw : end?.kind === "end" ? ChevronLast : ChevronRight;
+  const nextClick = advance ?? (() => onStep?.(1));
   const FocusIcon = focus ? Minimize : Maximize;
   const focusLabel = t(focus ? "tools.exitFocus" : "tools.focus");
   // Budget fixed slots before distributing the remainder. Neither filename nor zoom digits change the layout.
@@ -105,16 +129,25 @@ export function ViewerBar({
           {showLabel && <span className="k-label">{t("back")}</span>}
         </button>
       )}
-      <Tip label={name}>
-        <span className="viewer-title" data-tauri-drag-region="">
-          {name}
-        </span>
-      </Tip>
-      {position && (
-        <span data-viewer-index="" className={showIndex ? "viewer-index" : "sr-only"}>
-          {counter}
-        </span>
-      )}
+      <div className="viewer-caption" data-tauri-drag-region="">
+        <Tip label={name}>
+          <span className="viewer-title" data-tauri-drag-region="">
+            {name}
+          </span>
+        </Tip>
+        {position && (
+          <span data-viewer-index="" className={showIndex ? "viewer-index" : "sr-only"}>
+            {counter}
+          </span>
+        )}
+        {end && (
+          <Tip label={hint}>
+            <span className={showIndex ? "viewer-boundary k-description" : "sr-only"} role="status">
+              {end.label}
+            </span>
+          </Tip>
+        )}
+      </div>
       {navigation && (
         <div ref={slotRef} className="viewer-navigation">
           <Tip label={t("previous")} keys="←">
@@ -130,17 +163,22 @@ export function ViewerBar({
               <ChevronLeft size={13} trigger="parent" strokeWidth={2} />
             </button>
           </Tip>
-          <Tip label={t("next")} keys="→">
+          <Tip label={end?.kind === "retry" && advance ? end.action : (hint ?? nextLabel)} keys={end ? undefined : "→"}>
             <button
               type="button"
               className="k-icon-btn"
-              aria-label={t("next")}
+              aria-label={nextLabel}
+              aria-description={hint}
               ref={next}
               disabled={nextDisabled}
-              onClick={() => onStep?.(1)}
+              onClick={nextClick}
               data-kubai-trigger
             >
-              <ChevronRight size={13} trigger="parent" strokeWidth={2} />
+              {end?.kind === "loading" ? (
+                <LoaderCircle className="k-spinner" size={14} trigger="none" strokeWidth={1.75} />
+              ) : (
+                <NextIcon size={end?.kind === "retry" ? 16 : 13} trigger="parent" strokeWidth={2} />
+              )}
             </button>
           </Tip>
         </div>
@@ -181,8 +219,8 @@ export function ViewerBar({
               <MenuItem disabled={previousDisabled} onClick={() => onStep?.(-1)} kbd="←">
                 {t("previous")}
               </MenuItem>
-              <MenuItem disabled={nextDisabled} onClick={() => onStep?.(1)} kbd="→">
-                {t("next")}
+              <MenuItem disabled={nextDisabled} onClick={nextClick} kbd={end ? undefined : "→"}>
+                {end && !advance ? end.label : nextLabel}
               </MenuItem>
             </>
           )}
