@@ -40,6 +40,10 @@ function work(id: string, artist = { userId: "77", name: "小林" }, followed = 
   };
 }
 
+function preview(id: string) {
+  return work(id, { userId: "31", name: "林一号" });
+}
+
 function artistSubscription(userId: string, name: string): Subscription {
   return {
     id: `s${userId}`,
@@ -114,7 +118,15 @@ beforeEach(() => {
             name: `${args.word}一号`,
             avatar: null,
             followed: false,
-            works: [{ ...work("90"), explicit: true }, work("91"), work("92"), work("93"), work("94")],
+            works: [
+              work("89"),
+              { ...preview("90"), explicit: true },
+              preview("91"),
+              preview("91"),
+              preview("92"),
+              preview("93"),
+              preview("94"),
+            ],
           },
           {
             userId: "32",
@@ -139,6 +151,106 @@ const place = (name: string) => within(places() as HTMLElement).getByRole("butto
 const searchButton = () => within(places() as HTMLElement).getByRole("button", { name: /^搜索/ });
 const searchBox = () => screen.getByRole("searchbox", { name: "搜索" });
 const openSearch = () => fireEvent.click(searchButton());
+
+function searchArtists(word = "林") {
+  openSearch();
+  fireEvent.click(within(screen.getByRole("group", { name: "找什么" })).getByRole("button", { name: "画师" }));
+  fireEvent.change(searchBox(), { target: { value: word } });
+  fireEvent.keyDown(searchBox(), { key: "Enter" });
+}
+
+function artist(userId: string) {
+  return { userId, name: `画师${userId}`, avatar: null, followed: false, works: [] };
+}
+
+const cursors = () => fake.calls("subscription_search_artists").map((call) => call.args.next);
+
+describe("画师搜索分页", () => {
+  it("首屏空页继续读，同页和跨页都只留第一次出现的画师，循环游标停下", async () => {
+    fake.on("subscription_search_artists", ({ next }) => {
+      if (cursors().length > 3) return { artists: [], next: null };
+      if (next === null) return { artists: [], next: "a" };
+      if (next === "a") return { artists: [artist("31"), artist("31")], next: "b" };
+      return { artists: [artist("31"), artist("32")], next: "a" };
+    });
+    renderHome();
+    searchArtists();
+    await screen.findByRole("button", { name: "画师32" });
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    expect(cursors()).toEqual([null, "a", "b"]);
+  });
+
+  it("同一轮连续滚动只读一次，只有重复画师的页也续读，失败时原地重试", async () => {
+    const first = Promise.withResolvers<ArtistsPage>();
+    const second = Promise.withResolvers<ArtistsPage>();
+    fake.on("subscription_search_artists", ({ next }) => {
+      if (next === null) return first.promise;
+      if (next === "a") return second.promise;
+      throw { code: "subscriptionSource", reason: { code: "network" } };
+    });
+    renderHome();
+    searchArtists();
+    const scroller = document.querySelector(".pw-results")!;
+    Object.defineProperty(scroller, "scrollHeight", { value: 3000 });
+    await act(async () => first.resolve({ artists: [artist("31")], next: "a" }));
+    act(() => {
+      scroller.scrollTop = 2200;
+      fireEvent.scroll(scroller);
+      fireEvent.scroll(scroller);
+    });
+    expect(cursors()).toEqual([null, "a"]);
+    scroller.scrollTop = 0;
+    await act(async () => second.resolve({ artists: [artist("31")], next: "b" }));
+    const retry = await screen.findByRole("button", { name: "重试" });
+    expect(screen.getByRole("button", { name: "画师31" })).toBeTruthy();
+    fake.on("subscription_search_artists", { artists: [artist("32")], next: null });
+    fireEvent.click(retry);
+    await screen.findByRole("button", { name: "画师32" });
+    expect(cursors()).toEqual([null, "a", "b", "b"]);
+  });
+
+  it("空页游标原地重复时结束，显示已经读完的空状态", async () => {
+    fake.on("subscription_search_artists", { artists: [], next: "same" });
+    renderHome();
+    searchArtists();
+    await screen.findByText("没有找到“林”的画师");
+    expect(cursors()).toEqual([null, "same"]);
+  });
+
+  it("连续空页有上限，保留下一页给手动继续加载", async () => {
+    fake.on("subscription_search_artists", ({ next }) =>
+      next === "4" ? { artists: [artist("32")], next: null } : { artists: [], next: String(Number(next) + 1) },
+    );
+    renderHome();
+    searchArtists();
+    const resume = await screen.findByRole("button", { name: "继续加载" });
+    expect(cursors()).toEqual([null, "1", "2", "3"]);
+    expect(screen.queryByText(/没有找到/)).toBeNull();
+    fireEvent.click(resume);
+    await screen.findByRole("button", { name: "画师32" });
+    expect(cursors()).toEqual([null, "1", "2", "3", "4"]);
+  });
+
+  it("旧查询在切换时迟到，不再续读也不干扰新查询", async () => {
+    const late = Promise.withResolvers<ArtistsPage>();
+    const current = Promise.withResolvers<ArtistsPage>();
+    fake.on("subscription_search_artists", ({ word, next }) => {
+      if (next === "stale") return { artists: [], next: null };
+      if (word === "新") return current.promise;
+      return next === null ? { artists: [artist("31")], next: "a" } : late.promise;
+    });
+    renderHome();
+    searchArtists("旧");
+    await waitFor(() => expect(cursors()).toEqual([null, "a"]));
+    fireEvent.click(screen.getByRole("button", { name: "搜索“旧”" }));
+    fireEvent.change(searchBox(), { target: { value: "新" } });
+    fireEvent.keyDown(searchBox(), { key: "Enter" });
+    await act(async () => late.resolve({ artists: [], next: "stale" }));
+    await act(async () => current.resolve({ artists: [artist("32")], next: null }));
+    await screen.findByRole("button", { name: "画师32" });
+    expect(cursors()).toEqual([null, "a", null]);
+  });
+});
 
 describe("订阅页的搜索", () => {
   it("点图标展开搜索，五个去处让开；回车后墙换成结果；Esc 只收起编辑条，结果留在胶囊里", async () => {
@@ -179,12 +291,30 @@ describe("订阅页的搜索", () => {
     expect(screen.queryByRole("searchbox")).toBeNull();
   });
 
+  it("代表作读不出时用同一回包里的候选补齐，耗尽后恢复原占位", async () => {
+    renderHome(true);
+    searchArtists();
+    const list = await screen.findByRole("list", { name: "画师" });
+    const thumbs = list.querySelector(".pw-dir-thumbs")!;
+    const images = () => Array.from(thumbs.querySelectorAll("img"));
+    expect(images().map((img) => img.src.split("/").at(-1))).toEqual(["91_p0.jpg", "92_p0.jpg", "93_p0.jpg"]);
+    const [first, second, third] = images();
+    fireEvent.error(second);
+    expect(images().map((img) => img.src.split("/").at(-1))).toEqual(["91_p0.jpg", "93_p0.jpg", "94_p0.jpg"]);
+    expect(images()[1]).toBe(third);
+    fireEvent.error(first);
+    expect(thumbs.querySelectorAll(".pw-dir-thumb-empty")).toHaveLength(1);
+    for (const image of images()) fireEvent.error(image);
+    expect(images()).toHaveLength(0);
+    expect(thumbs.matches(".is-empty")).toBe(true);
+    expect(thumbs.querySelector(".pw-dir-thumb-empty svg")).toBeTruthy();
+    expect(fake.calls("subscription_search_artists")).toHaveLength(1);
+    expect(fake.calls("subscription_work")).toHaveLength(0);
+  });
+
   it("找画师：列出 pixiv 上的画师，可以关注；点一位看作品", async () => {
     renderHome(true);
-    openSearch();
-    fireEvent.click(within(screen.getByRole("group", { name: "找什么" })).getByRole("button", { name: "画师" }));
-    fireEvent.change(searchBox(), { target: { value: "林" } });
-    fireEvent.keyDown(searchBox(), { key: "Enter" });
+    searchArtists();
     const list = await screen.findByRole("list", { name: "画师" });
     const rows = within(list).getAllByRole("listitem");
     const card = rows[0].querySelector(".pw-dir-card")!;

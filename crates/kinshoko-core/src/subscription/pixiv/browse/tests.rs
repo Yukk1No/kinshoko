@@ -334,3 +334,55 @@ fn display_aliases_keep_the_first_original_and_all_collectable_facts() {
     );
     assert_eq!(work.to_work().tags.len(), 9);
 }
+
+#[test]
+fn artist_previews_keep_only_distinct_visible_rated_works_by_that_artist() {
+    let mut foreign = single(1);
+    foreign["user"]["id"] = json!(8);
+    let mut hidden = single(2);
+    hidden["visible"] = json!(false);
+    let mut muted = single(3);
+    muted["is_muted"] = json!(true);
+    let mut unrated = single(4);
+    unrated.as_object_mut().unwrap().remove("x_restrict");
+    let mut unknown = single(5);
+    unknown["x_restrict"] = json!(3);
+    let mut invalid = single(6);
+    invalid["image_urls"]["medium"] = json!("https://i.pximg.net/../6.jpg");
+    let mut duplicate = single(7);
+    duplicate["id"] = json!("007");
+    let mut adult = single(8);
+    adult["x_restrict"] = json!(1);
+    let mut gore = single(9);
+    gore["x_restrict"] = json!(2);
+
+    let mut asked = Vec::new();
+    let mut get = |path: &str| {
+        asked.push(path.to_owned());
+        Ok(json!({ "user_previews": [
+            { "user": { "id": "9" }, "illusts": [
+                foreign, hidden, muted, unrated, unknown, invalid, single(0),
+                single(7), duplicate, adult, gore, single(10), single(11), single(12)
+            ] },
+            { "user": { "id": 8 }, "illusts": [single(7)] }
+        ] }))
+    };
+    let page = artists_page(&mut get, "search").unwrap();
+    assert_eq!(asked, ["search"]);
+    assert_eq!(
+        page.artists[0]
+            .works
+            .iter()
+            .map(|work| (work.id.as_str(), work.explicit))
+            .collect::<Vec<_>>(),
+        [
+            ("7", false),
+            ("8", true),
+            ("9", true),
+            ("10", false),
+            ("11", false),
+            ("12", false),
+        ]
+    );
+    assert!(page.artists[1].works.is_empty());
+}
