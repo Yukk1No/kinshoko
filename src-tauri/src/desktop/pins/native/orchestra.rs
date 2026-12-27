@@ -134,6 +134,7 @@ struct Live {
     key: String,
     pin: SavedPin,
     look: Look,
+    geometry_version: u64,
     /// 内容静止时在哪：一般是钉图的原位，贴边收起、滑出时是那里。
     target: ScreenRect,
     /// 收起（贴边隐藏）着：`target` 不是原位。
@@ -380,6 +381,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 drawn: frame.content,
                 drawn_lock: None,
                 pin: frame.pin,
+                geometry_version: frame.look.version,
                 look: frame.look,
                 click_through: frame.click_through,
                 reveal: Reveal::Idle,

@@ -478,3 +478,55 @@ fn unregister_replaces_pixels_and_rejects_late_reads_until_a_fresh_load() {
     r.run();
     assert!(!r.draws().last().unwrap().placeholder);
 }
+
+#[test]
+fn a_refresh_before_host_creation_supersedes_the_opening_snapshot() {
+    use crate::desktop::pins::native::{begin_open, queue_if_opening, take_opening};
+
+    let mut pin = marker();
+    pin.id = "opening".into();
+    let old = begin_open(&pin.id);
+    let mut stale = Frame::at_home(pin.clone(), Look::default());
+    stale.look.version = Look::next_version();
+    let current = begin_open(&pin.id);
+    let mut refresh = stale.clone();
+    refresh.look.version = Look::next_version();
+    refresh.look.veiled = true;
+    assert!(queue_if_opening(refresh.clone()).is_none());
+    assert!(queue_if_opening(stale).is_none());
+    assert!(take_opening(&pin.id, old).is_none());
+    assert_eq!(
+        take_opening(&pin.id, current).unwrap().latest,
+        Some(refresh)
+    );
+}
+
+#[test]
+fn appearance_refresh_does_not_consume_pending_geometry_or_restore_old_pixels() {
+    let mut r = Rig::shown();
+    let mut turn = r.home_frame(PinMotion::Jump);
+    turn.look.version = Look::next_version();
+    turn.pin.placement.rotation = 1;
+    turn.content = turn.pin.rect();
+    turn.content.x = -400;
+    turn.click_through = true;
+    let mut refresh = r.home_frame(PinMotion::Jump);
+    refresh.geometry = false;
+    refresh.look.version = Look::next_version();
+    refresh.look.veiled = true;
+    refresh.pin.opacity = 0.5;
+    r.frame(refresh);
+    r.frame(turn.clone());
+    let live = &r.o.pins[&A];
+    assert_eq!(live.target, turn.content);
+    assert_eq!(live.pin.placement.rotation, 1);
+    assert!(live.click_through && live.look.veiled);
+    assert_eq!(live.pin.opacity, 0.5);
+    assert_eq!(live.reveal, Reveal::Idle);
+    let mut home = r.home_frame(PinMotion::Jump);
+    home.look.version = Look::next_version();
+    home.look.veiled = true;
+    r.frame(home);
+    r.frame(turn);
+    assert!(!r.o.pins[&A].click_through);
+}

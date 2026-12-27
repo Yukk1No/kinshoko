@@ -72,14 +72,30 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         let Some(id) = self.id_of(&f.pin.id) else {
             return;
         };
-        if f.look.version < self.pins[&id].look.version {
-            return;
+        let live = &self.pins[&id];
+        let version = f.look.version;
+        if version < live.look.version {
+            // An appearance-only refresh cannot acknowledge a pending move.
+            // Only take geometry newer than the last move in this same open.
+            if !f.geometry
+                || version <= live.geometry_version
+                || f.pin.content != live.pin.content
+                || f.pin.crop != live.pin.crop
+            {
+                return;
+            }
+            let placement = f.pin.placement;
+            f.pin = live.pin.clone();
+            f.pin.placement = placement;
+            f.look = live.look.clone();
         }
         self.now = now;
         let at = self.ms(now);
         self.group.forget_wheel();
         let Some(live) = self.live(id) else { return };
-        if !f.geometry {
+        if f.geometry {
+            live.geometry_version = version;
+        } else {
             f.pin.placement = live.pin.placement;
             f.content = live.target;
             f.click_through = live.click_through;

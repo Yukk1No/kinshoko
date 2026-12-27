@@ -191,22 +191,53 @@ fn current_owner(app: &AppHandle, key: &str, owner: &Weak<AtomicBool>) -> bool {
 
 // A refresh may finish before the first host even exists. Keep the newest
 // snapshot until the UI thread takes the opening frame, then post normally.
-#[cfg(windows)]
-static OPENING: Mutex<BTreeMap<String, Option<Frame>>> = Mutex::new(BTreeMap::new());
-
-pub(super) fn begin_open(_id: &str) -> u64 {
-    #[cfg(windows)]
-    super::lock(&OPENING).insert(_id.to_owned(), None);
-    Look::next_version()
+#[cfg(any(windows, test))]
+struct Opening {
+    version: u64,
+    latest: Option<Frame>,
 }
 
-#[cfg(windows)]
-fn opening_frame(frame: Frame) -> Frame {
-    super::lock(&OPENING)
-        .remove(&frame.pin.id)
-        .flatten()
-        .filter(|new| new.look.version > frame.look.version)
-        .unwrap_or(frame)
+#[cfg(any(windows, test))]
+static OPENING: Mutex<BTreeMap<String, Opening>> = Mutex::new(BTreeMap::new());
+
+pub(super) fn begin_open(_id: &str) -> u64 {
+    #[cfg(any(windows, test))]
+    let mut openings = super::lock(&OPENING);
+    let version = Look::next_version();
+    #[cfg(any(windows, test))]
+    openings.insert(
+        _id.to_owned(),
+        Opening {
+            version,
+            latest: None,
+        },
+    );
+    version
+}
+
+#[cfg(any(windows, test))]
+fn take_opening(id: &str, version: u64) -> Option<Opening> {
+    let mut openings = super::lock(&OPENING);
+    if openings.get(id)?.version != version {
+        return None;
+    }
+    openings.remove(id)
+}
+
+#[cfg(any(windows, test))]
+fn queue_if_opening(frame: Frame) -> Option<Frame> {
+    let mut openings = super::lock(&OPENING);
+    let Some(opening) = openings.get_mut(&frame.pin.id) else {
+        return Some(frame);
+    };
+    let latest = opening
+        .latest
+        .as_ref()
+        .map_or(opening.version, |f| f.look.version);
+    if frame.look.version > latest {
+        opening.latest = Some(frame);
+    }
+    None
 }
 
 /// 打开一张钉图（任意线程）。打不开时写运行日志、收掉本次运行的钉图记录，状态留到下次启动。
@@ -220,18 +251,22 @@ pub(super) fn open(
     let (handle, key) = (app.clone(), frame.pin.id.clone());
     let owner = Arc::downgrade(&cancelled);
     let pending = owner.clone();
+    let version = frame.look.version;
     host::post(
         app,
         move |o| {
+            let Some(opening) = take_opening(&frame.pin.id, version) else {
+                return Ok(());
+            };
             o.open_owned(
-                opening_frame(frame),
+                opening.latest.unwrap_or(frame),
                 std::time::Instant::now(),
                 pending,
                 &above,
             )
         },
         move |e| {
-            super::lock(&OPENING).remove(&key);
+            let _ = take_opening(&key, version);
             crate::run_log::error("无法打开原生钉图", e);
             std::thread::spawn(move || {
                 if !current_owner(&handle, &key, &owner) {
@@ -288,16 +323,9 @@ pub(super) fn close(
 /// 应用壳改了钉图或它的外观（菜单动作、贴边隐藏、遮蔽、设置）：照着帧显示（任意线程）。
 #[cfg(windows)]
 pub(super) fn frame(app: &AppHandle, frame: Frame) {
-    if let Some(pending) = super::lock(&OPENING).get_mut(&frame.pin.id) {
-        if pending
-            .as_ref()
-            .is_none_or(|old| old.look.version < frame.look.version)
-        {
-            *pending = Some(frame);
-        }
-        return;
+    if let Some(frame) = queue_if_opening(frame) {
+        host::post_existing(app, move |o| o.frame(frame, std::time::Instant::now()));
     }
-    host::post_existing(app, move |o| o.frame(frame, std::time::Instant::now()));
 }
 
 /// 菜单“整组移动”（#198）：下一次按下拖动时整组移动（任意线程）。

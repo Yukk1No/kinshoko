@@ -592,6 +592,7 @@ fn prepared_image_actions_recheck_generation_rating_and_registration() {
         let app = f.handle();
         let id = f.library_id.clone();
         let other = f._dir.path().join("B");
+        let (prepared, receipt) = std::sync::mpsc::channel();
         let result = run(commit_image(
             f.handle(),
             f.library_id.clone(),
@@ -626,11 +627,18 @@ fn prepared_image_actions_recheck_generation_rating_and_registration() {
                         assert!(with_references(&app, |refs| refs.image(&id, image)).is_err());
                     }
                 }
+                prepared.send(()).unwrap();
                 Ok(path)
             },
-            |_, _| -> Result<(), CommandError> { panic!("stale action applied") },
+            |_, path| Ok(path),
         ));
-        assert!(result.is_err(), "{change}");
+        receipt.try_recv().unwrap();
+        let expected = if change == "generation" {
+            ErrorKind::LensChanged
+        } else {
+            ErrorKind::UnknownImage
+        };
+        assert_eq!(result.unwrap_err().kind(), &expected, "{change}");
     }
 }
 

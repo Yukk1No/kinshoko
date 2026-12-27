@@ -374,15 +374,15 @@ mod tests {
         assert!(response.body().starts_with(b"\x89PNG\r\n\x1a\n"));
         no_store(&response);
     }
-}
 
-#[test]
-fn registry_changes_recheck_references_even_without_an_active_library_event() {
-    assert_eq!(
-        pin_refresh(
-            &Mutex::new(PinVeils::new(false)),
-            &AppNotice::RegistryChanged
-        ),
-        Some(PinRefresh::References)
-    );
+    #[test]
+    fn registry_changes_recheck_references_even_without_an_active_library_event() {
+        assert_eq!(
+            pin_refresh(
+                &Mutex::new(PinVeils::new(false)),
+                &AppNotice::RegistryChanged
+            ),
+            Some(PinRefresh::References)
+        );
+    }
 }
