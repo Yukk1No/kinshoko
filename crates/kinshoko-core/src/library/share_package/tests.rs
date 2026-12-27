@@ -626,5 +626,8 @@ fn export_size_errors_distinguish_content_and_drive_limits() {
     };
     volume.check(512, 0).unwrap();
     let error = volume.check(513, 0).unwrap_err();
-    assert_eq!(ErrorKind::from(error), ErrorKind::FileSizeLimit { limit: 512 });
+    assert_eq!(
+        ErrorKind::from(error),
+        ErrorKind::FileSizeLimit { limit: 512 }
+    );
 }
