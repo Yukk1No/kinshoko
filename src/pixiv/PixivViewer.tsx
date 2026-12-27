@@ -91,17 +91,16 @@ export function PixivViewer({
   // biome-ignore lint/correctness/useExhaustiveDependencies(work.id): 换作品时恢复彩色
   // biome-ignore lint/correctness/useExhaustiveDependencies(page): 换页时恢复彩色
   useLayoutEffect(() => setGrayscale(false), [work.id, page]);
-  const ground = viewerGroundItems(background, inspectorOpen);
-  const items: DockItem[] = [
+  const items = (detailsVisible: boolean): DockItem[] => [
     ...viewerViewItems(flipped, grayscale),
     "sep",
     ...actions.slots,
     "sep",
     actions.openItem,
-    ...ground,
+    ...viewerGroundItems(background, detailsVisible),
   ];
   const tool = (id: string, member?: string) => {
-    if (runViewerTool(id, member, { reset, toggleFlip, setBackground, onToggleInspector })) return;
+    if (runViewerTool(id, member, { reset, toggleFlip, setBackground })) return;
     if (id === "grayscale") toggleGrayscale();
     else actions.onDock(id);
   };
@@ -136,7 +135,7 @@ export function PixivViewer({
         value: geometry.mode === "zoom" ? null : geometry.mode,
         onSelect: tool,
       }}
-      menu={
+      menu={(details) => (
         <MenuPopup label={t("menu.label")} width={220}>
           {actions.menu}
           <MenuSeparator />
@@ -148,11 +147,10 @@ export function PixivViewer({
             onToggleFlip={toggleFlip}
             background={background}
             setBackground={setBackground}
-            inspectorOpen={inspectorOpen}
-            onToggleInspector={onToggleInspector}
+            {...details}
           />
         </MenuPopup>
-      }
+      )}
     >
       <PixivViewerImages
         source={source}

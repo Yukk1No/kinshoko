@@ -74,6 +74,32 @@ describe("查看器右键菜单（#114）", () => {
     });
   }
 
+  it.each(["I", "顶栏", "右键"])("只看画中通过 %s 显示详情，退出全窗并打开面板", async (entry) => {
+    const toggle = vi.fn();
+    render(<Viewer libraryId="L1" card={card} onClose={() => {}} onToggleInspector={toggle} />);
+    const root = screen.getByRole("region", { name: "原图查看器" });
+    fireEvent.keyDown(root, { key: "f" });
+    if (entry === "I") fireEvent.keyDown(root, { key: "i" });
+    else if (entry === "顶栏") {
+      fireEvent.pointerMove(stageOf(), { clientY: 1 });
+      fireEvent.click(screen.getByRole("button", { name: /^显示详情/ }));
+    } else fireEvent.click(within(await openMenu()).getByRole("menuitemcheckbox", { name: /^详情/ }));
+    expect(toggle).toHaveBeenCalledOnce();
+    expect(root.hasAttribute("data-focus")).toBe(false);
+  });
+
+  it("只看画暂时遮住已开的详情时，I 恢复面板且不反写偏好", () => {
+    const toggle = vi.fn();
+    render(<Viewer libraryId="L1" card={card} onClose={() => {}} inspectorOpen onToggleInspector={toggle} />);
+    const root = screen.getByRole("region", { name: "原图查看器" });
+    fireEvent.keyDown(root, { key: "f" });
+    fireEvent.pointerMove(stageOf(), { clientY: 1 });
+    expect(screen.getByRole("button", { name: /^显示详情/ })).toBeTruthy();
+    fireEvent.keyDown(root, { key: "i" });
+    expect(root.hasAttribute("data-focus")).toBe(false);
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
   it("精确来源只露出局部时可直接钉住，P 仍钉住整图，框选、黑白和翻转不混用", async () => {
     Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => 400 });
     Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 320 });

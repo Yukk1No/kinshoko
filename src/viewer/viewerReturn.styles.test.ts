@@ -17,3 +17,15 @@ it("没有落点时只在原处微缩淡出", () => {
   expect(fade.transition).toContain("scale var(--t) var(--ease)");
   expect(fade["pointer-events"]).toBe("none");
 });
+
+it("全窗回程层固定在视口，卡片底材在舞台端淡去，遮蔽仍独占后景之上的遮罩", () => {
+  expect(cssRule(css, ".viewer-flight[data-window]").position).toBe("fixed");
+  expect(cssRule(css, ".viewer-flier").background).not.toBe("var(--card)");
+  expect(cssRule(css, '.viewer-flier[data-background="dark"]').background).toBe("var(--ground-dark)");
+  expect(cssRule(css, '.viewer-flier[data-background="light"]').background).toBe("var(--ground-light)");
+  expect(cssRule(css, '.viewer-flier[data-background="checker"]').background).toBe("transparent");
+  expect(cssRule(css, ".viewer-flier::before").animation).toContain("viewer-card-out");
+  expect(cssRule(css, ".viewer-flier::before").background).toBe("var(--card)");
+  expect(cssRule(css, ".viewer-flier[data-returning]::before").animation).toContain("viewer-card-in");
+  expect(css).not.toContain(".viewer-flier::after");
+});

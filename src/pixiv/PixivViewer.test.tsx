@@ -190,6 +190,23 @@ describe("订阅页查看器的 Dock", () => {
     expect(dockButtons()).toEqual(expect.arrayContaining(["取消 pixiv 收藏", "已收进图库", "在 pixiv 打开"]));
   });
 
+  it("只看画右键打开详情，面板收起后直接翻页和返回", async () => {
+    quadrants();
+    const root = await open("作品1，画师");
+    fireEvent.keyDown(root, { key: "f" });
+    fireEvent.contextMenu(root.querySelector(".viewer-stage")!);
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: /^详情/ }));
+    expect(root.hasAttribute("data-focus")).toBe(false);
+    const collapse = await screen.findByRole("button", { name: "收起详情" });
+    collapse.focus();
+    fireEvent.click(collapse);
+    expect(document.activeElement).toBe(root);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(viewerTitle()).toBe("作品2");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(queryViewer()?.hasAttribute("inert") ?? true).toBe(true);
+  });
+
   it("没有资料库参考图的动作：钉住、复制、在资源管理器中显示、回收站都不在 Dock 与右键菜单里", async () => {
     quadrants();
     await open("作品1，画师");

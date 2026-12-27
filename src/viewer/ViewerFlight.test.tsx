@@ -135,6 +135,33 @@ afterEach(() => {
 });
 
 describe("打开", () => {
+  it("慢解码时 H 立即镜像同一张飞行图，回程只做一次方向过渡", () => {
+    render(<Harness />);
+    press("open-a");
+    const bitmap = flier()!.querySelector("img")!;
+    for (const flipped of [true, false, true]) {
+      fireEvent.keyDown(viewer()!, { key: "h" });
+      expect(flier()!.querySelector("img")).toBe(bitmap);
+      expect(bitmap.style.transform).toBe(flipped ? "scaleX(-1)" : "");
+      expect(flier()!.hasAttribute("data-oriented")).toBe(false);
+    }
+    press("close");
+    expect(Array.from(flier()!.querySelectorAll("img"), (img) => img.style.transform)).toEqual(["scaleX(-1)", ""]);
+  });
+
+  it.each(["dark", "light", "mid", "checker"])("透明图进出沿用舞台当前底材 %s", (background) => {
+    localStorage.setItem("kinshoko.viewer.background", background);
+    try {
+      render(<Harness />);
+      press("open-a");
+      expect(flier()!.dataset.background).toBe(background);
+      press("close");
+      expect(flier()!.dataset.background).toBe(background);
+    } finally {
+      localStorage.removeItem("kinshoko.viewer.background");
+    }
+  });
+
   it("缩略图从卡片飞到查看区，到位并读完原图后才换下；顶栏与 Dock 等到位后进入", async () => {
     render(<Harness />);
     press("open-a");
@@ -346,6 +373,47 @@ describe("返回", () => {
     expect(viewer()!.querySelector(".viewer-bar")!.hasAttribute("inert")).toBe(true);
     expect(flier()).toBeNull();
     await waitFor(() => expect(viewer()).toBeNull());
+  });
+
+  it("只看画入场中途折返，从眼前的缩略图起飞，切换安全模式立即撤销", () => {
+    const { rerender } = render(<Harness />);
+    press("open-r18");
+    fireEvent.keyDown(viewer()!, { key: "f" });
+    flier()!.dataset.rect = "75,85,500,400";
+    press("close");
+    expect(flier()!.closest(".wall-host")).toBeNull();
+    expect(flier()!.style.transform).toContain("translateX(65px) translateY(-35px) scaleX(5) scaleY(5)");
+    rerender(<Harness safe />);
+    expect(document.querySelector(".viewer-flight[data-window]")).toBeNull();
+    expect(document.querySelector("[data-flying]")).toBeNull();
+  });
+
+  it("只看画飞向遮蔽格，窗口层仍只拿缩略图", async () => {
+    render(<Harness initial={cards.veil} />);
+    await loadOriginal();
+    fireEvent.keyDown(viewer()!, { key: "f" });
+    fireEvent.keyDown(viewer()!, { key: "h" });
+    press("close");
+    expect(flier()!.closest(".wall-host")).toBeNull();
+    expect(flier()!.dataset.veiled).toBe("true");
+    expect(Array.from(flier()!.querySelectorAll("img"), (img) => img.getAttribute("src"))).toEqual(["thumb://veil"]);
+  });
+
+  it("全窗放大后返回，飞行层脱离墙区裁切，按视口落点定位并随撤销立即卸载", async () => {
+    const { rerender } = render(<Harness initial={cards.a} />);
+    await loadOriginal();
+    document.querySelector<HTMLElement>(".viewer-flight")!.dataset.rect = "220,68,780,732";
+    fireEvent.keyDown(viewer()!, { key: "f" });
+    fireEvent.keyDown(viewer()!, { key: "=" });
+    press("close");
+    expect(flier()!.closest(".wall-host")).toBeNull();
+    expect(flier()!.parentElement!.parentElement).toBe(document.body);
+    expect(flier()!.style.left).toBe("10px");
+    expect(flier()!.style.top).toBe("20px");
+    expect(flier()!.style.transform).toContain("translateX(-135px) translateY(-120px)");
+    rerender(<Harness initial={cards.a} instant />);
+    expect(flier()).toBeNull();
+    expect(document.querySelector("[data-flying]")).toBeNull();
   });
 
   it("只看画直接返回时先恢复墙的尺寸，不再露出查看器顶行", () => {

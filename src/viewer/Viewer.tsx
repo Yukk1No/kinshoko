@@ -209,9 +209,10 @@ export function Viewer({
     source.exactShown && !hideImage && !flipped && !grayscale && !selecting && !dragging && !crop
       ? visibleRegion(viewport, shown, natural)
       : null;
-  const viewerTools = viewerDockItems(background, inspectorOpen, flipped, visible, grayscale);
+  const viewerTools = (detailsVisible: boolean) =>
+    viewerDockItems(background, detailsVisible, flipped, visible, grayscale);
   const tool = (id: string, member?: string) => {
-    if (runViewerTool(id, member, { reset, toggleFlip, setBackground, onToggleInspector })) return;
+    if (runViewerTool(id, member, { reset, toggleFlip, setBackground })) return;
     if (id === "grayscale") toggleGrayscale();
     else if (id === "crop") toggleSelecting();
     else if (id === "pin") pin(null);
@@ -241,7 +242,7 @@ export function Viewer({
       onKey={libraryKey}
       onBackKey={backKey}
       dock={{ label: t("tools.label"), items: viewerTools, value: toolValue, onSelect: tool }}
-      menu={
+      menu={(details) => (
         // 查看器右键菜单（#102 表“查看器”行，#114）：每项另有 dock 按钮或快捷键。
         <ViewerMenu
           pin={pin}
@@ -256,11 +257,10 @@ export function Viewer({
           onToggleGrayscale={toggleGrayscale}
           background={background}
           setBackground={setBackground}
-          inspectorOpen={inspectorOpen}
-          onToggleInspector={onToggleInspector}
+          {...details}
           onTrash={onTrash}
         />
-      }
+      )}
     >
       <span className="sr-only" role="status">
         {pinStatus && pinStatus !== "pending" && t(pinStatus)}

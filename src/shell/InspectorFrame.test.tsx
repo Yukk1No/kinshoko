@@ -22,11 +22,13 @@ function Harness({
   floating = false,
   ownWidth,
   panelRef,
+  onRestoreFocus,
 }: {
   initial?: boolean;
   floating?: boolean;
   ownWidth?: boolean;
   panelRef?: RefObject<HTMLElement | null>;
+  onRestoreFocus?: () => void;
 }) {
   const [open, setOpen] = useState(initial);
   const [width, setWidth] = useState<number | undefined>(undefined);
@@ -35,6 +37,7 @@ function Harness({
     <>
       <InspectorFrame
         ref={panelRef}
+        onRestoreFocus={onRestoreFocus}
         open={open}
         floating={floating}
         drag={drag}
@@ -149,4 +152,37 @@ it("窄窗口里浮起时带上标记，不浮时不带", () => {
   unmount();
   render(<Harness floating />);
   expect(panel().hasAttribute("data-float")).toBe(true);
+});
+
+it.each([true, false])("收起详情先回焦同页正在看的图，浮动=%s", (floating) => {
+  render(
+    <>
+      <section className="app-body" hidden>
+        <div className="viewer" tabIndex={-1} />
+      </section>
+      <div className="app-body">
+        <div className="viewer" inert tabIndex={-1} />
+        <div className="viewer" data-testid="active" tabIndex={-1} />
+        <Harness floating={floating} />
+      </div>
+    </>,
+  );
+  const collapse = screen.getByRole("button", { name: "收起详情" });
+  collapse.focus();
+  fireEvent.click(collapse);
+  expect(document.activeElement).toBe(screen.getByTestId("active"));
+});
+
+it.each([true, false])("普通图片墙仍只在浮动详情收起时回焦，浮动=%s", (floating) => {
+  const restore = vi.fn();
+  render(
+    <div>
+      <div className="viewer" inert tabIndex={-1} />
+      <Harness floating={floating} onRestoreFocus={restore} />
+    </div>,
+  );
+  const collapse = screen.getByRole("button", { name: "收起详情" });
+  collapse.focus();
+  fireEvent.click(collapse);
+  expect(restore).toHaveBeenCalledTimes(floating ? 1 : 0);
 });
