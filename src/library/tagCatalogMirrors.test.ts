@@ -5,6 +5,7 @@ import type { LegacyNameDecision } from "../bindings/LegacyNameDecision";
 import type { LegacyNameMigrationWorkspace } from "../bindings/LegacyNameMigrationWorkspace";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
+import * as tags from "../ipc/tagsAndSearch";
 import { fakeBackend } from "../test/backend";
 import { acceptTagCatalog, useLegacyNamesPlan, useLegacyNamesPreview, useTagCatalog } from "../state/tagCatalog";
 
@@ -40,6 +41,33 @@ const pause = (ms: number) =>
   });
 
 describe("统一标签目录镜像", () => {
+  it("部分挂接失败与在途词表变化只补读一次，重挂后旧回调不再触发检查", async () => {
+    const firstRead = Promise.withResolvers<TagCatalogWorkspace>();
+    const failure = Promise.withResolvers<() => void>();
+    const backend = fakeBackend.typed({ inspect_tag_catalog: () => firstRead.promise });
+    const stop = vi.fn();
+    const events = vi.spyOn(tags, "onLibraryEvent").mockResolvedValueOnce(stop);
+    const settings = vi.spyOn(tags, "onSafeModeSetting").mockReturnValueOnce(failure.promise);
+    const first = renderHook(() => useTagCatalog());
+    const vocabulary = events.mock.calls[0][0];
+    const oldSetting = settings.mock.calls[0][0];
+    events.mockRestore();
+    settings.mockRestore();
+    await act(async () => {
+      vocabulary({ kind: "vocabularyChanged", libraryId: "a", revision: 2 });
+      failure.reject(new Error("listen failed"));
+    });
+    expect(backend.calls("inspect_tag_catalog")).toHaveLength(1);
+    await act(async () => firstRead.resolve(catalog(1)));
+    expect(backend.calls("inspect_tag_catalog")).toHaveLength(2);
+    first.unmount();
+    const second = renderHook(() => useTagCatalog());
+    await act(async () => oldSetting(false));
+    expect(backend.calls("inspect_tag_catalog")).toHaveLength(3);
+    second.unmount();
+    expect(stop).toHaveBeenCalledTimes(1);
+  });
+
   it("订阅者共用读取，只在词表事件后失效重读", async () => {
     let revision = 1;
     const backend = fakeBackend.typed({ inspect_tag_catalog: () => catalog(revision) });
@@ -125,6 +153,21 @@ describe("统一标签目录镜像", () => {
 });
 
 describe("名称来源待处理计划镜像", () => {
+  it("部分挂接失败按旧名称计划的延迟补读，卸载时取消等待", async () => {
+    const backend = fakeBackend.typed({ plan_legacy_names: () => legacyPlan(1) });
+    const settings = vi.spyOn(tags, "onSafeModeSetting").mockRejectedValue(new Error("listen failed"));
+    const first = renderHook(() => useLegacyNamesPlan());
+    await vi.waitFor(() => expect(first.result.current.value).not.toBeNull());
+    first.unmount();
+    const second = renderHook(() => useLegacyNamesPlan());
+    settings.mockRestore();
+    await pause(50);
+    expect(backend.calls("plan_legacy_names")).toHaveLength(2);
+    await pause(250);
+    expect(backend.calls("plan_legacy_names")).toHaveLength(3);
+    second.unmount();
+  });
+
   it("订阅者共用读取，词表事件按 200ms 合并", async () => {
     const backend = fakeBackend.typed({ plan_legacy_names: () => legacyPlan(1, 1) });
     const first = renderHook(() => useLegacyNamesPlan(true));

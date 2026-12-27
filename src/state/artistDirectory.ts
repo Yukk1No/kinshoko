@@ -13,6 +13,7 @@ import {
 import { createBackendMirror, type MirrorSnapshot } from "../ipc/backendMirror";
 import { isErrorCode } from "../ipc/commandError";
 import { acceptLocalSubscriptions, invalidateLocalSubscriptions } from "../subscriptions/subscriptionListMirror";
+import { listenGroup } from "../ipc/stateEvents";
 import { onSafeModeSetting } from "../ipc/tagsAndSearch";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 
@@ -58,10 +59,14 @@ const artistDirectoryMirror = createBackendMirror<ArtistDirectoryKey, ArtistDire
     return snapshot;
   },
   stale: (error) => error instanceof OtherAccount,
-  listen: async (invalidate, _accept, activeKeys) => {
-    const attached = ++lifecycle;
-    const stops = await Promise.all([
-      onArtistDirectory((change) => {
+  listen: (invalidate, _accept, activeKeys) => {
+    lifecycle++;
+    const settingChanged = () => {
+      settingGeneration++;
+      invalidate();
+    };
+    const release = listenGroup((add) => {
+      add(onArtistDirectory, (change) => {
         const before = notified.get(change.ownerUserId) ?? -1;
         if (change.revision > before) notified.set(change.ownerUserId, change.revision);
         for (const key of activeKeys()) {
@@ -72,16 +77,12 @@ const artistDirectoryMirror = createBackendMirror<ArtistDirectoryKey, ArtistDire
           if (change.revision <= before && refreshing) continue;
           invalidate(key);
         }
-      }),
-      onSafeModeSetting(() => {
-        settingGeneration++;
-        invalidate();
-      }),
-    ]);
+      });
+      add(onSafeModeSetting, settingChanged);
+    }, settingChanged);
     return () => {
-      for (const stop of stops) stop();
-      // 晚到的退订（已经又挂上了一段）不清下一段记下的版本号。
-      if (attached === lifecycle) notified.clear();
+      notified.clear();
+      release();
     };
   },
 });

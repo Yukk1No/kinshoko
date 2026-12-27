@@ -12,14 +12,10 @@ import {
   previewLegacyNames,
 } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
+import { listenGroup } from "../ipc/stateEvents";
 import { useBackendMirror } from "../ipc/useBackendMirror";
 
 const TAG_CATALOG_KEY = "tag-catalog";
-
-const stopAll = (listeners: Promise<() => void>[]) =>
-  Promise.all(listeners).then((stops) => () => {
-    for (const stop of stops) stop();
-  });
 
 let catalogReads = 0;
 let catalogReread = false;
@@ -52,12 +48,12 @@ const tagCatalogMirror = createBackendMirror<typeof TAG_CATALOG_KEY, TagCatalogW
   },
   stale: (error) => isErrorCode(error, "tagMappingSafeModeChanged"),
   listen: () =>
-    stopAll([
-      onLibraryEvent((event) => {
+    listenGroup((add) => {
+      add(onLibraryEvent, (event) => {
         if (event.kind === "vocabularyChanged") requestTagCatalogRead();
-      }),
-      onSafeModeSetting(() => requestTagCatalogRead()),
-    ]),
+      });
+      add(onSafeModeSetting, requestTagCatalogRead);
+    }, requestTagCatalogRead),
 });
 
 export function useTagCatalog(enabled = true) {
@@ -137,25 +133,27 @@ export const legacyNamesMirror = createBackendMirror<typeof LEGACY_NAMES_KEY, Le
     currentLegacyReread = reread;
     // 待确认的旧名称合计所有资料库：登记或可用状态变了才重读；只是修订前进（每次写入都有）不读。
     let registrations: string | null = null;
-    return stopAll([
-      onLibraryEvent((event) => {
-        if (event.kind === "vocabularyChanged" || event.kind === "taskFinished") scheduleLegacyReread(reread);
-      }),
-      onSafeModeSetting(() => scheduleLegacyReread(reread)),
-      onWorkspaceChanged((status) => {
+    const schedule = () => scheduleLegacyReread(reread);
+    const release = listenGroup((add) => {
+      add(onLibraryEvent, (event) => {
+        if (event.kind === "vocabularyChanged" || event.kind === "taskFinished") schedule();
+      });
+      add(onSafeModeSetting, schedule);
+      add(onWorkspaceChanged, (status) => {
         const next = status.libraries
           .map((entry) => `${entry.library.id}:${entry.unavailable ? 0 : 1}`)
           .sort()
           .join("|");
         if (next === registrations) return;
         registrations = next;
-        scheduleLegacyReread(reread);
-      }),
-    ]).then((stop) => () => {
+        schedule();
+      });
+    }, schedule);
+    return () => {
       clearReread(reread);
       if (currentLegacyReread === reread) currentLegacyReread = null;
-      stop();
-    });
+      release();
+    };
   },
 });
 
