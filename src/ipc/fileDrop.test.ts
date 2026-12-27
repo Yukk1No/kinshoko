@@ -23,6 +23,10 @@ const initialize = (origin = location.origin) =>
       .replace('"__KINSHOKO_APP_ORIGIN__"', JSON.stringify(origin))
       .replace('"__KINSHOKO_INVOKE_KEY__"', '"test-key"'),
   );
+/** 第 `nth` 次发给原生端的请求 ID（从 0 数，负数从末尾数）。 */
+const requestOf = (nth = -1): string => JSON.parse(post.mock.calls.at(nth)![0]).payload.request;
+const reply = (outcome: { paths: string[] } | { error: unknown }, request = requestOf()) =>
+  listen.mock.calls[0][1]({ payload: { request, ...outcome } });
 const files = [new File(["image"], "image.png"), new File([], "folder")];
 const transfer = { types: ["Files"], files };
 const drag = (type: string, dataTransfer: object = transfer) => {
@@ -79,14 +83,14 @@ it("放下时清理嵌套状态并原样发送对象标记与 FileList，收到�
     cmd: "file_drop_ack",
     callback: 42,
     error: 42,
-    payload: { kind: "kinshoko-file-drop", version: 1 },
+    payload: { kind: "kinshoko-file-drop", version: 2, request: expect.stringMatching(/^[0-9a-f-]{36}$/) },
     __TAURI_INVOKE_KEY__: "test-key",
   });
   expect(typeof post.mock.calls[0][0]).toBe("string");
   expect(transformCallback).toHaveBeenCalledWith(expect.any(Function), true);
   expect(post.mock.calls[0][1]).toBe(files);
   expect(listen).toHaveBeenCalledWith("kinshoko-file-drop", expect.any(Function));
-  listen.mock.calls[0][1]({ payload: ["D:\\image.png", "D:\\folder"] });
+  reply({ paths: ["D:\\image.png", "D:\\folder"] });
   expect(handler).toHaveBeenLastCalledWith({ kind: "drop", paths: ["D:\\image.png", "D:\\folder"] });
   drag("dragenter");
   expect(handler).toHaveBeenLastCalledWith({ kind: "enter", paths: [] });
@@ -153,7 +157,7 @@ it.each([false, true])(
       ),
     );
     drag("drop");
-    listen.mock.calls[0][1]({ payload: ["D:\\next.png"] });
+    reply({ paths: ["D:\\next.png"] });
     expect(handler).toHaveBeenLastCalledWith({ kind: "drop", paths: ["D:\\next.png"] });
   },
 );
@@ -220,14 +224,14 @@ it("snapshots the sidebar folder at drop, not at the later native path reply", (
   library.remove();
   drag("dragenter");
   drag("dragleave");
-  listen.mock.calls[0][1]({ payload: ["D:\\image.png"] });
+  reply({ paths: ["D:\\image.png"] });
   expect(handler).toHaveBeenLastCalledWith({
     kind: "drop",
     paths: ["D:\\image.png"],
     destination: { libraryId: "other-library", folderId: "target-folder" },
   });
   drag("drop");
-  listen.mock.calls[0][1]({ payload: ["D:\\next.png"] });
+  reply({ paths: ["D:\\next.png"] });
   expect(handler).toHaveBeenLastCalledWith({ kind: "drop", paths: ["D:\\next.png"] });
 });
 
@@ -241,7 +245,7 @@ it("files dropped on a smart folder row get no folder destination (#1184)", () =
   document.body.append(library);
   fireEvent.drop(smart, { dataTransfer: transfer });
   library.remove();
-  listen.mock.calls[0][1]({ payload: ["D:\\image.png"] });
+  reply({ paths: ["D:\\image.png"] });
   expect(handler).toHaveBeenLastCalledWith({ kind: "drop", paths: ["D:\\image.png"] });
 });
 
@@ -256,8 +260,70 @@ it("empty drops on a folder do not leak its destination to a later drop", () => 
   library.remove();
   expect(post).not.toHaveBeenCalled();
   drag("drop");
-  listen.mock.calls[0][1]({ payload: ["D:\\next.png"] });
+  reply({ paths: ["D:\\next.png"] });
   expect(handler).toHaveBeenLastCalledWith({ kind: "drop", paths: ["D:\\next.png"] });
+});
+
+const sidebarFolder = (id: string) => {
+  const library = document.createElement("section");
+  library.dataset.libraryId = "L";
+  const folder = document.createElement("button");
+  folder.dataset.folderId = id;
+  library.append(folder);
+  document.body.append(library);
+  return folder;
+};
+const drops = () => handler.mock.calls.map(([drop]) => drop).filter((drop) => drop.kind === "drop");
+const into = (folderId: string) => ({ destination: { libraryId: "L", folderId } });
+
+it.each([
+  { order: "先后", replies: [0, 1] },
+  { order: "颠倒", replies: [1, 0] },
+])("连续两次拖放各用各的文件夹，回信顺序$order都一样", ({ replies }) => {
+  fireEvent.drop(sidebarFolder("A"), { dataTransfer: transfer });
+  fireEvent.drop(sidebarFolder("B"), { dataTransfer: transfer });
+  const results = [
+    { kind: "drop", paths: ["D:\\a.png"], ...into("A") },
+    { kind: "drop", paths: ["D:\\b.png"], ...into("B") },
+  ];
+  for (const nth of replies) reply({ paths: results[nth].paths }, requestOf(nth));
+  expect(drops()).toEqual(replies.map((nth) => results[nth]));
+});
+
+it("第一次读路径失败时说明原因，第二次仍用自己的文件夹", () => {
+  fireEvent.drop(sidebarFolder("A"), { dataTransfer: transfer });
+  fireEvent.drop(sidebarFolder("B"), { dataTransfer: transfer });
+  const error = { code: "system", detail: "path" };
+  reply({ error }, requestOf(0));
+  expect(handler).toHaveBeenLastCalledWith({ kind: "error", error });
+  reply({ paths: ["D:\\b.png"] }, requestOf(1));
+  expect(drops()).toEqual([{ kind: "drop", paths: ["D:\\b.png"], ...into("B") }]);
+});
+
+it("等磁盘路径时又拖进浏览器图片，前一次的文件夹不丢", async () => {
+  fireEvent.drop(sidebarFolder("A"), { dataTransfer: transfer });
+  post.mockImplementationOnce(() => {
+    throw new TypeError("virtual file");
+  });
+  const file = new File([], "image.png");
+  Object.defineProperty(file, "arrayBuffer", { value: async () => new ArrayBuffer(0) });
+  invoke.mockResolvedValueOnce("staged.png");
+  fireEvent.drop(sidebarFolder("B"), { dataTransfer: { types: ["Files"], files: [file] } });
+  reply({ paths: ["D:\\a.png"] }, requestOf(0));
+  await vi.waitFor(() => expect(drops()).toHaveLength(2));
+  expect(drops()).toEqual([
+    { kind: "drop", paths: ["D:\\a.png"], ...into("A") },
+    { kind: "drop", paths: ["staged.png"], ...into("B") },
+  ]);
+});
+
+it("不认识的请求 ID 和重复的回信都不导入", () => {
+  drag("drop");
+  reply({ paths: ["D:\\other.png"] }, "unknown");
+  expect(drops()).toEqual([]);
+  reply({ paths: ["D:\\image.png"] });
+  reply({ paths: ["D:\\image.png"] });
+  expect(drops()).toEqual([{ kind: "drop", paths: ["D:\\image.png"] }]);
 });
 
 it("桥接不向外部来源暴露发送入口，也不把调用密钥写进函数体", () => {
@@ -272,7 +338,7 @@ it("桥接发送失败时释放确认回调", () => {
   post.mockImplementationOnce(() => {
     throw new Error("bridge failed");
   });
-  expect(() => Reflect.get(window, "__KINSHOKO_FILE_DROP__")(files)).toThrow("bridge failed");
+  expect(() => Reflect.get(window, "__KINSHOKO_FILE_DROP__")(files, "request")).toThrow("bridge failed");
   expect(unregisterCallback).toHaveBeenCalledWith(42);
 });
 

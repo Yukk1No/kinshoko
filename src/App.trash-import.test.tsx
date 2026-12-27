@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import { backend, clean, confirmImport, importAction, library, push, sent } from "./App.fixtures";
 import type { ImportReport } from "./bindings/ImportReport";
+import { dropFiles } from "./test/fileDrop";
 import { pickOption } from "./test/picker";
 
 /** 回收站里不能发起新的导入，接着之前导入的操作照常（ADR-0016）。 */
@@ -121,7 +121,7 @@ describe("回收站范围下的导入", () => {
   it("拖入的图片还在预检时进入回收站，不再打开计划，离开后可以重新导入", async () => {
     const inspected = Promise.withResolvers<boolean>();
     await openWorkspace({ import_contains_eagle: () => inspected.promise });
-    await act(() => emit("kinshoko-file-drop", paths));
+    await dropFiles()(paths);
     await waitFor(() => expect(sent("import_contains_eagle")).toHaveLength(1));
     await enterTrash();
 
@@ -130,7 +130,7 @@ describe("回收站范围下的导入", () => {
     expect(sent("start_import")).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "全部图片（2 张）" }));
     await waitFor(() => expect(sent("workspace_browse").at(-1)).toMatchObject({ query: { scope: { kind: "all" } } }));
-    await act(() => emit("kinshoko-file-drop", paths));
+    await dropFiles()(paths);
     await confirmImport();
     await waitFor(() => expect(sent("start_import")).toMatchObject([{ source: { paths } }]));
   });
@@ -139,7 +139,7 @@ describe("回收站范围下的导入", () => {
     const files = ["D:\\参考.ksk", "D:\\素材.ksk"];
     const opened = Promise.withResolvers<{ kind: "library"; path: string }>();
     await openWorkspace({ import_backups: files, open_package: () => opened.promise });
-    await act(() => emit("kinshoko-file-drop", files));
+    await dropFiles()(files);
     await waitFor(() => expect(sent("open_package")).toHaveLength(1));
     await enterTrash();
 
@@ -154,7 +154,7 @@ describe("回收站范围下的导入", () => {
     await openWorkspace({ pick_files: () => picked.promise, remember_import_destination: null });
     fireEvent.click(importAction("导入文件…"));
     await waitFor(() => expect(sent("pick_files")).toHaveLength(1));
-    await act(() => emit("kinshoko-file-drop", paths));
+    await dropFiles()(paths);
     const dialog = await screen.findByRole("dialog", { name: "导入图片" });
     await pickOption(within(dialog).getByRole("combobox", { name: "文件夹" }), "人物");
 
@@ -188,7 +188,7 @@ describe("回收站范围下的导入", () => {
       recovery: { ...clean, interrupted },
       import_backups: () => (++calls === 1 ? pending.promise : []),
     });
-    await act(() => emit("kinshoko-file-drop", paths));
+    await dropFiles()(paths);
     await waitFor(() => expect(sent("import_backups")).toHaveLength(1));
     await enterTrash();
 
@@ -204,7 +204,7 @@ describe("回收站范围下的导入", () => {
     fireEvent.dragEnter(window, { dataTransfer: { types: ["Files"] } });
     expect(screen.queryByRole("img", { name: /松开即可导入/ })).toBeNull();
 
-    await act(() => emit("kinshoko-file-drop", paths));
+    await dropFiles()(paths);
 
     const notice = await screen.findByText("回收站内无法导入");
     expect(notice.getAttribute("data-type")).not.toBe("error");

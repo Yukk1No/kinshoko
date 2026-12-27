@@ -1,6 +1,7 @@
 import { commands } from "../bindings/commands";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import type { UnlistenFn } from "@tauri-apps/api/event";
+import type { CommandError } from "../bindings/CommandError";
 import type { SaveDestination } from "../bindings/SaveDestination";
 
 export type FileDrop =
@@ -10,16 +11,22 @@ export type FileDrop =
   | { kind: "error"; error: unknown };
 
 type FileBridge = {
-  __KINSHOKO_FILE_DROP__: (files: FileList) => void;
+  __KINSHOKO_FILE_DROP__: (files: FileList, request: string) => void;
 };
+
+/** 原生端对一次拖放的回信，`request` 是发出时的 ID。 */
+type FileDropReply = { request: string } & ({ paths: string[] } | { error: CommandError });
 
 /** 文件或文件夹拖进主窗口：进入、松开（带路径）、离开。 */
 export async function onFileDrop(handler: (drop: FileDrop) => void): Promise<UnlistenFn> {
-  let destination: SaveDestination | undefined;
-  const stop = await getCurrentWebview().listen<string[]>("kinshoko-file-drop", ({ payload }) => {
-    const target = destination;
-    destination = undefined;
-    handler({ kind: "drop", paths: payload, ...(target ? { destination: target } : {}) });
+  // 路径由原生端异步送回，期间可能又拖了一次：按请求 ID 记住每次松手时的文件夹。
+  const pending = new Map<string, SaveDestination | undefined>();
+  const stop = await getCurrentWebview().listen<FileDropReply>("kinshoko-file-drop", ({ payload }) => {
+    if (!pending.has(payload.request)) return;
+    const target = pending.get(payload.request);
+    pending.delete(payload.request);
+    if ("error" in payload) handler({ kind: "error", error: payload.error });
+    else handler({ kind: "drop", paths: payload.paths, ...(target ? { destination: target } : {}) });
   });
   let depth = 0;
   let active = true;
@@ -67,16 +74,17 @@ export async function onFileDrop(handler: (drop: FileDrop) => void): Promise<Unl
           ? event.target.closest<HTMLElement>("[data-folder-id]:not([data-smart])")
           : null;
       const library = folder?.closest<HTMLElement>("[data-library-id]");
-      destination =
+      const destination =
         folder?.dataset.folderId && library?.dataset.libraryId
           ? { libraryId: library.dataset.libraryId, folderId: folder.dataset.folderId }
           : undefined;
+      const request = crypto.randomUUID();
+      pending.set(request, destination);
       try {
-        (window as unknown as FileBridge).__KINSHOKO_FILE_DROP__(dropped);
+        (window as unknown as FileBridge).__KINSHOKO_FILE_DROP__(dropped, request);
       } catch {
-        const target = destination;
-        destination = undefined;
-        void stage(Array.from(dropped), target);
+        pending.delete(request);
+        void stage(Array.from(dropped), destination);
       }
     }
   };

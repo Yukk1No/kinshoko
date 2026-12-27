@@ -6,6 +6,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime};
 
 use crate::app_notice::{AppNotice, VocabularyRevision};
+#[cfg(windows)]
+use crate::command_error::CommandError;
 
 const LIBRARY_EVENT: &str = "library-event";
 /// One event for every state change a window mirror re-reads on (#147 S12-b).
@@ -164,7 +166,7 @@ pub(crate) enum WindowRequest<'a> {
     },
     DesktopMenu(&'a PinMenuOpen),
     #[cfg(windows)]
-    FileDrop(Vec<String>),
+    FileDrop(FileDropReply),
 }
 
 pub(crate) fn send<R: Runtime>(
@@ -184,10 +186,26 @@ pub(crate) fn send<R: Runtime>(
             app.emit_to(crate::desktop::MENU_WINDOW, "desktop-menu", menu)
         }
         #[cfg(windows)]
-        WindowRequest::FileDrop(paths) => {
-            app.emit_to(crate::shell::MAIN_WINDOW, FILE_DROP_EVENT, paths)
+        WindowRequest::FileDrop(reply) => {
+            app.emit_to(crate::shell::MAIN_WINDOW, FILE_DROP_EVENT, reply)
         }
     }
+}
+
+/// The reply to one drop. `request` is the page's own id for it, so replies that overlap
+/// or go missing never pair a drop with another drop's folder.
+#[cfg(windows)]
+#[derive(Clone, Serialize)]
+#[serde(untagged)]
+pub(crate) enum FileDropReply {
+    Paths {
+        request: String,
+        paths: Vec<String>,
+    },
+    Failed {
+        request: String,
+        error: CommandError,
+    },
 }
 
 #[derive(Clone, Serialize)]

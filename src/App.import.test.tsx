@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import {
   library,
@@ -14,6 +13,7 @@ import {
   appStartup,
 } from "./App.fixtures";
 import { fakeBackend, shellSettings } from "./test/backend";
+import { dropFiles } from "./test/fileDrop";
 import "./test/settingsPanel";
 
 /** 导入结束是一条轻提示（#388）；有要处理的项时，它的“查看”打开结果回执卡。 */
@@ -94,7 +94,7 @@ describe("主窗口", () => {
     await chooseDestination();
     fireEvent.dragEnter(window, { dataTransfer: { types: ["Files"] } });
     expect(screen.getByRole("img", { name: "松开即可导入到 工作参考" })).toBeTruthy();
-    await act(() => emit("kinshoko-file-drop", ["D:\\图\\a.png", "D:\\一批参考"]));
+    await dropFiles()(["D:\\图\\a.png", "D:\\一批参考"]);
     await confirmImport();
 
     await waitFor(() =>
@@ -365,7 +365,7 @@ describe("Eagle 迁入完成后的标签外部对应（#77 UI-E）", () => {
       fireEvent.click(importAction("导入文件夹…"));
       await confirmImport();
     } else {
-      await act(() => emit("kinshoko-file-drop", paths));
+      await dropFiles()(paths);
       await confirmImport();
     }
     await waitFor(() => expect(sent("start_import")).toHaveLength(1));
