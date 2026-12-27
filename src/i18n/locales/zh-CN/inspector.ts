@@ -38,6 +38,10 @@ export default {
   hero: {
     palette: "这张图的颜色",
     copyColor: "复制 {{color}}",
+    values: "看明度",
+    value: "明度 {{value}}",
+    /** 尺寸行里的短句；复制了什么由读屏那一句说全。 */
+    copiedShort: "已复制",
     copied: "已复制 {{color}}",
     copyAll: "复制整组配色",
     copiedAll_other: "已复制 {{count, number}} 个颜色",

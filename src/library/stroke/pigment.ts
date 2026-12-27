@@ -1,3 +1,4 @@
+import { toLinear } from "./lightness";
 import type { Scene } from "./scene";
 
 /** 几种画材共用的底子：噪声、OKLab 颜色、颜料浓淡，和逐像素走一遍。 */
@@ -63,7 +64,6 @@ export const fbm = (x: number, y: number, n: number) => {
   return sum;
 };
 
-export const toLinear = (v: number) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
 const GAMMA = new Uint8ClampedArray(4097);
 for (let i = 0; i <= 4096; i++) {
   const v = i / 4096;
@@ -127,13 +127,15 @@ export function paintsOf(scene: Scene): Paint[] {
     // 很深、很灰的颜色冲淡后只剩一点点色相，补足一点才不像脏水。
     const keep = clamp(chroma * 0.62, Math.min(chroma * 1.6, 0.024), 0.085);
     const turn = chroma > 1e-4 ? keep / chroma : 0;
+    // 纯灰是 0：冲淡后仍是灰，不借纸色，也不添色相；带一点色相的才有下面两样
+    const hued = step(5e-4, 0.006, chroma);
     // 越没有色相的颜色，透出的纸色越多
-    const tint = night ? mix(0.5, mix(1.3, 0.5, step(0.012, 0.035, chroma)), step(0.35, 0.7, own[0])) : 0;
-    const ash = night ? 0 : step(0.012, 0, chroma) * step(0.7, 0.35, own[0]);
+    const tint = night ? hued * mix(0.5, mix(1.3, 0.5, step(0.012, 0.035, chroma)), step(0.35, 0.7, own[0])) : 0;
+    const ash = night ? 0 : hued * step(0.012, 0, chroma) * step(0.7, 0.35, own[0]);
     return {
       own,
       // 夜间冲淡时透出纸的蓝紫，米白退成雾紫而不是脏灰
-      // 日间纯黑、纯灰没有色相可留，退成一点墨紫
+      // 日间很灰的深色几乎没有色相可留，退成一点墨紫
       thin: [L, own[1] * turn + P[1] * tint + ash * 0.006, own[2] * turn + P[2] * tint - ash * 0.02],
       near: 1 - step(0.05, 0.22, apart),
       dense: night ? mix(1, -1, step(0.42, 0.62, own[0])) : -1,

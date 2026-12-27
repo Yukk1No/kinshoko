@@ -41,6 +41,10 @@ const inspector: Translation<typeof zh> = {
   hero: {
     palette: "Colors in this image",
     copyColor: "Copy {{color}}",
+    values: "View values",
+    value: "Value {{value}}",
+    /** 尺寸行里的短句；复制了什么由读屏那一句说全。 */
+    copiedShort: "Copied",
     copied: "Copied {{color}}",
     copyAll: "Copy all colors",
     copiedAll_one: "Copied {{count, number}} color",

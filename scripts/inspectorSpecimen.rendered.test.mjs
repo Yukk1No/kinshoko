@@ -61,7 +61,10 @@ function backend(width, height) {
   });
 }
 
-/** 一种语言、一种情形取一份标记；色卡正悬停在占比最大的颜色上。 */
+/** 看色卡的几种样子：没在看、悬停、刚复制，看明度时的同样三种，和刚复制整组。 */
+const LOOKS = ["idle", "hover", "copied", "values", "valuesHover", "valuesCopied", "copiedAll"];
+
+/** 一种语言、一种情形，色卡的每种样子各取一份标记；`hover` 正悬停在占比最大的颜色上。 */
 async function markup(lang, state, [width, height]) {
   const login = state !== "problem";
   await i18n.changeLanguage(lang);
@@ -102,13 +105,39 @@ async function markup(lang, state, [width, height]) {
   await find(".insp-size");
   await find('[data-tier="low"]');
   await images.load(0);
-  fireEvent.pointerEnter(await find(".insp-stroke > button"));
-  await find(".insp-reading > b");
   if (!login) {
     fireEvent.click(await find(".insp-source [data-jump-from]"));
     await find(".insp-source-problem");
   }
-  const html = view.container.innerHTML;
+  await find(".insp-stroke > button");
+  const html = {};
+  const keep = (look) => {
+    html[look] = view.container.innerHTML;
+  };
+  /** 悬停一种颜色，点一下，再移开，记下前两步的样子。 */
+  const tryColor = async (index, hover, copied) => {
+    const button = view.container.querySelectorAll(".insp-stroke > button")[index];
+    fireEvent.pointerEnter(button);
+    await find(".insp-reading > .insp-amount + b");
+    keep(hover);
+    fireEvent.click(button);
+    await find(".insp-copied");
+    keep(copied);
+    fireEvent.pointerLeave(button);
+  };
+  keep("idle");
+  await tryColor(0, "hover", "copied");
+  fireEvent.click(await find(".insp-values"));
+  await waitFor(() => expect(view.container.querySelector(".insp-reading").textContent).toBe(""));
+  keep("values");
+  await tryColor(1, "valuesHover", "valuesCopied");
+  fireEvent.click(await find(".insp-values + .k-icon-btn"));
+  await waitFor(() => {
+    expect(view.container.querySelector(".insp-copied")).toBeTruthy();
+    // 复制整组时没有色值。
+    expect(view.container.querySelector(".insp-reading > b")).toBeNull();
+  });
+  keep("copiedAll");
   view.unmount();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -137,12 +166,36 @@ function measure() {
       beyond,
       scrollsSideways: body.scrollWidth > body.clientWidth,
       dateLines: lines(panel.querySelector(".insp-rating time")),
-      sizeLines: [...panel.querySelectorAll(".insp-size > span:not(.insp-frame), .insp-reading > *")]
+      sizeLines: [...panel.querySelectorAll(".insp-size > span:not(.insp-frame, .sr-only), .insp-reading > *")]
         .filter((node) => node.checkVisibility())
         .every((node) => lines(node) === 1),
       hexShown: panel.querySelector(".insp-reading > b").checkVisibility(),
       ratingRow: row(".insp-rating"),
       sourceRow: row(".insp-source"),
+    };
+  });
+}
+
+/** 尺寸行与它下面：标签有没有挪动、一行里的几样有没有叠住或伸出去、读数在不在。 */
+function measureLooks() {
+  return [...document.querySelectorAll(".inspector")].map((panel) => {
+    const size = panel.querySelector(".insp-size");
+    const row = size.getBoundingClientRect();
+    const boxes = [...size.querySelectorAll(":scope > :not(.insp-reading, .sr-only), .insp-reading > *")]
+      .filter((node) => node.checkVisibility())
+      .map((node) => node.getBoundingClientRect())
+      .sort((a, b) => a.left - b.left);
+    const seen = (selector) => Boolean(panel.querySelector(selector)?.checkVisibility());
+    return {
+      panel: `${panel.lang} ${panel.dataset.state} ${panel.dataset.width}`,
+      tagsAt: Math.round(panel.querySelector(".tag-panel").getBoundingClientRect().top - row.top),
+      rowHeight: row.height,
+      apart: boxes.every((box, i) => i === 0 || box.left >= boxes[i - 1].right - 0.6),
+      // 行尾的图标按钮底比图标宽，伸出 5 px，图标本身和文字对齐。
+      inside: boxes.at(-1).right <= row.right + 5.5,
+      hex: seen(".insp-reading > b"),
+      copied: seen(".insp-copied svg"),
+      ruler: getComputedStyle(panel.querySelector(".insp-ruler")).opacity,
     };
   });
 }
@@ -196,6 +249,7 @@ describe.runIf(browserAvailable())("single image details rendered geometry", () 
 
   beforeAll(async () => {
     mockConvertFileSrc("windows");
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async () => {} } });
     for (const lang of ["zh-CN", "en"])
       for (const [state, size] of STATES) sheets.push({ lang, state, html: await markup(lang, state, size) });
     await i18n.changeLanguage("zh-CN");
@@ -206,7 +260,7 @@ describe.runIf(browserAvailable())("single image details rendered geometry", () 
     timeout: 60000,
   }, async () => {
     const panels = sheets.flatMap(({ html, lang, state }) =>
-      WIDTHS.map((width) => inspector(html, width, lang, state)),
+      WIDTHS.map((width) => inspector(html.hover, width, lang, state)),
     );
     const measured = await run(panels.join(""), measure);
     expect(measured).toHaveLength(WIDTHS.length * STATES.length * 2);
@@ -225,8 +279,30 @@ describe.runIf(browserAvailable())("single image details rendered geometry", () 
       });
   });
 
+  it("keeps the size row on one line and the tags in place while colours are read, copied or shown as values", {
+    timeout: 60000,
+  }, async () => {
+    const shown = sheets.filter(({ state }) => state !== "problem");
+    const panels = LOOKS.flatMap((look) =>
+      shown.flatMap(({ html, lang, state }) =>
+        [200, ...WIDTHS].map((width) => inspector(html[look], width, lang, `${state}-${look}`)),
+      ),
+    );
+    const measured = await run(panels.join(""), measureLooks);
+    expect(measured).toHaveLength(LOOKS.length * shown.length * (WIDTHS.length + 1));
+    const [{ tagsAt }] = measured;
+    const wrong = measured.filter(({ panel, ...one }) => {
+      const look = panel.split(" ")[1].split("-")[1];
+      const steady = one.tagsAt === tagsAt && one.rowHeight === 24 && one.apart && one.inside;
+      const hex = !["idle", "values", "copiedAll"].includes(look);
+      const ruler = /^values|All$/.test(look) ? "1" : "0";
+      return !steady || one.hex !== hex || one.copied !== /opied/.test(look) || one.ruler !== ruler;
+    });
+    expect(wrong).toEqual([]);
+  });
+
   it("hides whole confidence tiers per fold level, and note actions until editing", { timeout: 60000 }, async () => {
-    expect(await run(inspector(sheets[0].html, 320, "zh-CN", "ready"), measureFold)).toEqual({
+    expect(await run(inspector(sheets[0].html.hover, 320, "zh-CN", "ready"), measureFold)).toEqual({
       all: "蓝发,逆光,室内,窗户,单人,椅子,眼镜",
       low: "蓝发,逆光,室内,窗户",
       mid: "蓝发,逆光",

@@ -439,21 +439,41 @@
 .insp-size > .insp-reading:first-child {
   margin-inline: 0 auto;
 }
-/* 面板窄时先让出近似比例，再让出画幅小框，再放不下就折成两行。 */
+/* 面板窄时先让出近似比例，再让出画幅小框，最后是尺寸（“文件与详情”里还有）。只有一行，不折，看颜色时下面才不会跳。
+   “第 1 页，共 12 页”比“12 页”长得多，让得更早，最窄时自己也收起，不写省略号。 */
+@container insp-selection (width < 305px) {
+  .insp-size:has(.pw-insp-paging[data-long]) > .insp-ratio {
+    display: none;
+  }
+}
+@container insp-selection (width < 275px) {
+  .insp-size:has(.pw-insp-paging[data-long]) > .insp-frame {
+    display: none;
+  }
+}
 @container insp-selection (width < 260px) {
+  .insp-size:has(.pw-insp-paging[data-long]) > .insp-dims {
+    display: none;
+  }
+}
+@container insp-selection (width < 250px) {
   .insp-size:has(.pw-insp-paging) > .insp-ratio {
     display: none;
   }
 }
-@container insp-selection (width < 215px) {
+@container insp-selection (width < 222px) {
   .insp-size:has(.pw-insp-paging) > .insp-frame {
     display: none;
   }
-  .pw-inspector .insp-size {
-    flex-wrap: wrap;
-    row-gap: 0;
-    height: auto;
-    min-height: var(--h-xs);
+}
+@container insp-selection (width < 205px) {
+  .insp-size:has(.pw-insp-paging) > .insp-dims {
+    display: none;
+  }
+}
+@container insp-selection (width < 160px) {
+  .pw-insp-paging[data-long] {
+    display: none;
   }
 }
 /* 位置一行：内容可以折行，收图图标留在第一行的行尾。 */
