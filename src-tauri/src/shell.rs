@@ -25,7 +25,7 @@ use crate::desktop;
 pub mod window_pages;
 mod window_state;
 use window_pages::{Seed, WindowPage};
-use window_state::Placement;
+use window_state::{Placement, WorkArea};
 #[cfg(windows)]
 mod game_watch;
 #[cfg(windows)]
@@ -232,6 +232,16 @@ pub fn apply_ui_scale(app: &AppHandle, factor: f64) {
     }
 }
 
+fn work_area(monitor: &tauri::Monitor) -> Option<WorkArea<'_>> {
+    let work = monitor.work_area();
+    Some(WorkArea {
+        monitor: monitor.name()?,
+        origin: [work.position.x, work.position.y],
+        size: [work.size.width, work.size.height],
+        scale: monitor.scale_factor(),
+    })
+}
+
 pub fn observe_main_window(app: &AppHandle, save: bool) {
     let Some(window) = app.get_webview_window(MAIN_WINDOW) else {
         return;
@@ -243,7 +253,16 @@ pub fn observe_main_window(app: &AppHandle, save: bool) {
                 let size = window
                     .inner_size()?
                     .to_logical::<f64>(window.scale_factor()?);
-                Ok((maximized, [size.width, size.height]))
+                let position = if maximized {
+                    None
+                } else {
+                    window
+                        .current_monitor()
+                        .ok()
+                        .flatten()
+                        .zip(window.outer_position().ok())
+                };
+                Ok((maximized, [size.width, size.height], position))
             })
             .ok(),
         _ => None,
@@ -251,12 +270,19 @@ pub fn observe_main_window(app: &AppHandle, save: bool) {
     let state = app.state::<MainWindowState>();
     let placement = {
         let mut placement = crate::sync::lock(&state.0);
-        if let Some((maximized, size)) = observation {
+        if let Some((maximized, size, position)) = observation {
             placement.observe(maximized, size);
+            if let Some((monitor, point)) = position
+                && let Some(work) = work_area(&monitor)
+            {
+                placement.record_position(&work, [point.x, point.y]);
+            }
         }
-        *placement
+        save.then(|| placement.clone())
     };
-    if save && let Err(error) = placement.save(crate::data_dirs::app_data(app).settings()) {
+    if let Some(placement) = placement
+        && let Err(error) = placement.save(crate::data_dirs::app_data(app).settings())
+    {
         crate::run_log::warn("save main window placement", error);
     }
 }
@@ -315,18 +341,53 @@ pub fn open_main_window(app: &AppHandle) {
     let seed = window_seed(app, &window_pages::MAIN);
     #[cfg(windows)]
     let seed = format!("{seed}{}", crate::file_drop::initialization_script(app));
-    let placement = *crate::sync::lock(&app.state::<MainWindowState>().0);
+    let mut placement = crate::sync::lock(&app.state::<MainWindowState>().0).clone();
+    if let Some([width, height]) = &mut placement.normal_size {
+        *width = width.max(config.min_width.unwrap_or_default());
+        *height = height.max(config.min_height.unwrap_or_default());
+    }
+    let position = app.available_monitors().ok().and_then(|monitors| {
+        monitors
+            .iter()
+            .filter_map(work_area)
+            .find_map(|work| placement.restore(&work))
+    });
     match WebviewWindowBuilder::from_config(app, config).and_then(|mut b| {
         if let Some([width, height]) = placement.normal_size {
             b = b.inner_size(width, height);
+            if position.is_none() {
+                b = b.prevent_overflow().center();
+            }
         }
         b.visible(false)
-            .maximized(placement.maximized)
+            .maximized(placement.maximized && position.is_none())
             .initialization_script(seed)
             .shared_webview(app)
             .build()
     }) {
         Ok(window) => {
+            // Builder positions are logical. Move in physical desktop pixels while
+            // hidden, then maximize on the chosen display.
+            if let Some([x, y]) = position {
+                let point = tauri::PhysicalPosition::new(x, y);
+                if let Err(error) = window.set_position(point) {
+                    crate::run_log::warn("restore main window position", error);
+                } else if let Some([width, height]) = placement.normal_size {
+                    // Windows can suggest different bounds on a DPI transition.
+                    let size = tauri::LogicalSize::new(width, height);
+                    if let Err(error) = window
+                        .set_size(size)
+                        .and_then(|()| window.set_position(point))
+                    {
+                        crate::run_log::warn("restore main window bounds", error);
+                    }
+                }
+                if placement.maximized
+                    && let Err(error) = window.maximize()
+                {
+                    crate::run_log::warn("maximize main window", error);
+                }
+            }
             #[cfg(windows)]
             if let Err(error) = crate::file_drop::install(&window) {
                 crate::run_log::error("file drop bridge", error);

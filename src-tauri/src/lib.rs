@@ -180,8 +180,10 @@ pub fn run() {
                 | tauri::WindowEvent::ScaleFactorChanged { .. }),
             ..
         } => {
-            if label == shell::MAIN_WINDOW && matches!(event, tauri::WindowEvent::Resized(_)) {
+            if label == shell::MAIN_WINDOW {
                 shell::observe_main_window(app, false);
+            }
+            if label == shell::MAIN_WINDOW && matches!(event, tauri::WindowEvent::Resized(_)) {
                 if app
                     .get_webview_window(shell::MAIN_WINDOW)
                     .is_some_and(|window| {
