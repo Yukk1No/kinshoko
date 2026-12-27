@@ -73,6 +73,7 @@ export function usePixivViewerSource(work: PixivWork, page: number) {
     if (!needRatio || ratio !== undefined) return;
     let alive = true;
     void loadImageSize(preview)
+      // 忽略失败：本次按封面比例排，折返时补测。
       .catch(() => null)
       .then((size) => {
         if (size && size.width > 0 && size.height > 0) previewRatios.set(preview, size.height / size.width);

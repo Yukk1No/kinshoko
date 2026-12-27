@@ -16,7 +16,7 @@ const key = "kinshoko.workspace.scope";
 const all: WorkspaceScope = { kind: "all" };
 type Remembered = { libraryId: string; folderId: string | null; safe: boolean };
 
-function readScope(): Remembered | null {
+export function readScope(): Remembered | null {
   try {
     const saved = JSON.parse(localStorage.getItem(key) ?? "null");
     if (typeof saved?.libraryId !== "string" || !saved.libraryId || typeof saved.safe !== "boolean") return null;
@@ -36,12 +36,11 @@ function rememberScope(next: WorkspaceScope, safe: boolean) {
     const folderId = scope.kind === "all" ? null : scope.id;
     localStorage.setItem(key, JSON.stringify({ libraryId, folderId, safe } satisfies Remembered));
   } catch {
-    // 存储不可用时仍能正常切换范围。
+    // 忽略失败：存储不可用时仍能正常切换范围。
   }
 }
 
-export function useWorkspaceScope(safe: boolean, searching: boolean) {
-  const [saved] = useState(readScope);
+export function useWorkspaceScope(safe: boolean, searching: boolean, saved: Remembered | null) {
   // null 只表示首次核验中。任何新导航都会结束等待，晚到的目录不再接管范围。
   const [scope, setScopeState] = useState<WorkspaceScope | null>(saved ? null : all);
   // 主窗口在设置首读前暂按开启处理，不能用这个临时值判定视角已变。

@@ -6,7 +6,8 @@ import { fakeBackend } from "../test/backend";
 import { useSafeModeSetting } from "../shell/useShellSettings";
 import { wallAnchorKey } from "../wall/wallShared";
 import { useWorkspaceView } from "./useWorkspaceView";
-import { withSubfolders } from "./useWorkspaceScope";
+import { readScope, withSubfolders } from "./useWorkspaceScope";
+import { useState } from "react";
 
 it("只看文件夹本身的范围换成整支，其他范围不变", () => {
   expect(withSubfolders({ kind: "library", libraryId: "L", scope: { kind: "folder", id: "F" } })).toEqual({
@@ -40,6 +41,11 @@ function directories(): WorkspaceDirectories {
 
 afterEach(() => localStorage.clear());
 
+function useRestartedView(safe: boolean) {
+  const [startup] = useState(readScope);
+  return useWorkspaceView(safe, startup);
+}
+
 function selectBeforeExit() {
   const first = renderHook(() => useWorkspaceView(false));
   act(() => first.result.current.selectWorkspaceScope(folder));
@@ -55,7 +61,7 @@ it("只在核实图库和嵌套文件夹后恢复原锚点范围，临时跳转�
   act(() => first.result.current.selectWorkspaceScope({ ...library, scope: { kind: "trash" } }));
   act(() => first.result.current.setWorkspaceScope({ kind: "all" }));
   first.unmount();
-  const next = renderHook(() => useWorkspaceView(false));
+  const next = renderHook(() => useRestartedView(false));
   expect(next.result.current.restoringScope).toBe(true);
   expect(next.result.current.workspaceScope).toEqual({ kind: "all" });
   await act(async () => read.resolve(directories()));
@@ -70,11 +76,11 @@ it("主动选择整个图库也能接续，主动回到全部图片会清除记�
   const first = renderHook(() => useWorkspaceView(true));
   act(() => first.result.current.selectWorkspaceScope(library));
   first.unmount();
-  const next = renderHook(() => useWorkspaceView(true));
+  const next = renderHook(() => useRestartedView(true));
   await waitFor(() => expect(next.result.current.workspaceScope).toEqual(library));
   act(() => next.result.current.selectWorkspaceScope({ kind: "all" }));
   next.unmount();
-  const last = renderHook(() => useWorkspaceView(true));
+  const last = renderHook(() => useRestartedView(true));
   expect(last.result.current.restoringScope).toBe(false);
   expect(last.result.current.workspaceScope).toEqual({ kind: "all" });
 });
@@ -90,7 +96,7 @@ it.each(["离线", "文件夹已删", "同名异库", "安全模式改变", "读
     workspace_directories: () => (reason === "读取失败" ? Promise.reject({ code: "lensChanged" }) : dirs),
   });
   selectBeforeExit();
-  const next = renderHook(() => useWorkspaceView(reason === "安全模式改变"));
+  const next = renderHook(() => useRestartedView(reason === "安全模式改变"));
   await waitFor(() => expect(next.result.current.restoringScope).toBe(false));
   expect(next.result.current.workspaceScope).toEqual({ kind: "all" });
 });
@@ -99,7 +105,7 @@ it("启动目录晚到时不覆盖新选择", async () => {
   const read = Promise.withResolvers<WorkspaceDirectories>();
   const api = fakeBackend.typed({ safe_mode: false, workspace_directories: () => read.promise });
   selectBeforeExit();
-  const next = renderHook(() => useWorkspaceView(false));
+  const next = renderHook(() => useRestartedView(false));
   await waitFor(() => expect(api.calls("workspace_directories")).toHaveLength(1));
   act(() => next.result.current.selectWorkspaceScope(library));
   await act(async () => read.resolve(directories()));
@@ -110,7 +116,7 @@ it("安全模式首读晚于工作区挂载时，不把临时开启的视角当�
   const lens = Promise.withResolvers<boolean>();
   fakeBackend.typed({ safe_mode: () => lens.promise, workspace_directories: directories() });
   selectBeforeExit();
-  const next = renderHook(() => useWorkspaceView(useSafeModeSetting().value?.on ?? true));
+  const next = renderHook(() => useRestartedView(useSafeModeSetting().value?.on ?? true));
   expect(next.result.current.restoringScope).toBe(true);
   expect(next.result.current.workspaceScope).toEqual({ kind: "all" });
   await act(async () => lens.resolve(false));
