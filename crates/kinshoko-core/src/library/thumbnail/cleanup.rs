@@ -19,52 +19,124 @@ fn queue(root: &Path) -> PathBuf {
         .join("retire")
 }
 
-fn finish(root: &Path, sha: &str) -> io::Result<()> {
-    let marker = queue(root).join(sha);
-    if !original_exists(root, sha)? {
-        pack(root).remove_prefix(&format!("{sha}-"))?;
-        let dir = placeholder_dir(root, sha);
-        if dir.try_exists()? {
-            for entry in fs::read_dir(dir)? {
-                let entry = entry?;
-                let path = entry.path();
-                let known_label = path
-                    .file_stem()
-                    .and_then(|n| n.to_str())
-                    .and_then(|n| n.strip_prefix(sha))
-                    .and_then(|s| s.strip_prefix('-'))
-                    .is_some_and(|v| matches!(v, "p32" | "full") || v.parse::<u32>().is_ok());
-                if known_label
-                    && matches!(
-                        path.extension().and_then(|n| n.to_str()),
-                        Some("png" | "webp")
-                    )
-                {
-                    fs::remove_file(path)?;
-                }
+fn remove_loose(root: &Path, sha: &str) -> io::Result<()> {
+    let dir = placeholder_dir(root, sha);
+    if dir.try_exists()? {
+        for entry in fs::read_dir(dir)? {
+            let entry = entry?;
+            let path = entry.path();
+            let known_label = path
+                .file_stem()
+                .and_then(|n| n.to_str())
+                .and_then(|n| n.strip_prefix(sha))
+                .and_then(|s| s.strip_prefix('-'))
+                .is_some_and(|v| matches!(v, "p32" | "full") || v.parse::<u32>().is_ok());
+            if known_label
+                && matches!(
+                    path.extension().and_then(|n| n.to_str()),
+                    Some("png" | "webp")
+                )
+            {
+                fs::remove_file(path)?;
             }
         }
     }
-    fs::remove_file(marker)
+    Ok(())
 }
 
-pub(super) fn remove(root: &Path, sha: &str) -> io::Result<()> {
+// Called with PUBLISH held. Failed probes and failed deletions keep their own markers.
+fn finish<'a>(root: &Path, shas: impl IntoIterator<Item = &'a str>) {
+    let dir = queue(root);
+    let mut absent = Vec::new();
+    for sha in shas {
+        match original_exists(root, sha) {
+            Ok(false) => absent.push(sha),
+            Ok(true) => {
+                let _ = fs::remove_file(dir.join(sha));
+            }
+            Err(_) => {}
+        }
+    }
+    let prefixes: Vec<_> = absent.iter().map(|sha| format!("{sha}-")).collect();
+    if pack(root).remove_prefixes(&prefixes).is_err() {
+        return;
+    }
+    for sha in absent {
+        if remove_loose(root, sha).is_ok() {
+            let _ = fs::remove_file(dir.join(sha));
+        }
+    }
+}
+
+pub(super) fn remove<'a>(root: &Path, shas: impl IntoIterator<Item = &'a str>) {
     let _publication = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
     let dir = queue(root);
-    fs::create_dir_all(&dir)?;
-    fs::File::create(dir.join(sha))?.sync_all()?;
-    finish(root, sha)
+    if fs::create_dir_all(&dir).is_err() {
+        return;
+    }
+    let registered = shas.into_iter().filter(|sha| {
+        valid_sha(sha)
+            && fs::File::create(dir.join(sha))
+                .and_then(|file| file.sync_all())
+                .is_ok()
+    });
+    finish(root, registered);
 }
 
 pub(super) fn retry(root: &Path) {
+    let _publication = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
     let Ok(entries) = fs::read_dir(queue(root)) else {
         return;
     };
-    for entry in entries.flatten() {
-        let name = entry.file_name();
-        if let Some(sha) = name.to_str().filter(|s| valid_sha(s)) {
-            let _publication = PUBLISH.lock().unwrap_or_else(|e| e.into_inner());
-            let _ = finish(root, sha);
+    let shas: Vec<_> = entries
+        .flatten()
+        .filter_map(|entry| entry.file_name().into_string().ok())
+        .filter(|sha| valid_sha(sha))
+        .collect();
+    finish(root, shas.iter().map(String::as_str));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn failed_writer_lock_keeps_markers_and_retry_spares_reimported_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path();
+        let deleted = "aa".repeat(32);
+        let restored = "ab".repeat(32);
+        let keys = [format!("{deleted}-128"), format!("{restored}-128")];
+        let cache = pack(root);
+        cache
+            .put_missing(&[(keys[0].clone(), b"old"), (keys[1].clone(), b"restored")])
+            .unwrap();
+        let loose = placeholder_dir(root, &restored).join(format!("{}.png", keys[1]));
+        fs::create_dir_all(loose.parent().unwrap()).unwrap();
+        fs::write(&loose, b"restored").unwrap();
+
+        // A directory at the lock path makes opening the writer fail on all platforms.
+        let lock = queue(root)
+            .parent()
+            .unwrap()
+            .join(SDR)
+            .join("pack/writer.lock");
+        fs::remove_file(&lock).unwrap();
+        fs::create_dir(&lock).unwrap();
+        remove(root, [deleted.as_str(), restored.as_str()]);
+        for sha in [&deleted, &restored] {
+            assert!(queue(root).join(sha).is_file());
         }
+        fs::remove_dir(lock).unwrap();
+        let originals = root
+            .join(crate::library::ORIGINALS_DIR)
+            .join(&restored[..2]);
+        fs::create_dir_all(&originals).unwrap();
+        fs::write(originals.join(format!("{restored}.png")), b"original").unwrap();
+        retry(root);
+        assert_eq!(cache.get(&keys[0]), None);
+        assert_eq!(cache.get(&keys[1]).unwrap(), b"restored");
+        assert!(loose.is_file());
+        assert_eq!(fs::read_dir(queue(root)).unwrap().count(), 0);
     }
 }

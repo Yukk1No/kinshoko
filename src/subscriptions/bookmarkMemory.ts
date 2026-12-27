@@ -2,6 +2,7 @@ import { createContext, useCallback, useLayoutEffect, useMemo, useRef, useState 
 import type { PixivWork } from "../bindings/PixivWork";
 
 type Memory = {
+  writeSession: { ownerUserId: string; current: () => boolean };
   /** 这次打开程序以来查过或改过的作品，`bookmarked` 是最后知道的样子；没查过时为 null。 */
   recall: (workId: string) => PixivWork | null;
   /** 写成了：`bookmarked` 是现在的样子。 */
@@ -34,8 +35,21 @@ export function useBookmarkSession(account = "") {
  */
 export const BookmarkMemory = createContext<Memory | null>(null);
 
-export function useBookmarkMemory(account: string): Memory {
-  const { visibility, undo } = useBookmarkSession(account);
+export function useBookmarkMemory(account: string, ownerUserId: string, safe: boolean, generation: number): Memory {
+  // 订阅页卸载后仍由 ArtistJump 判定。即使账号和安全模式又变回原样，旧的写入也不能恢复。
+  const accountSession = useBookmarkSession(account);
+  const active = useRef<{ accountSession: typeof accountSession } | null>(null);
+  const writeSession = useMemo(() => {
+    const token = { accountSession };
+    return { ownerUserId, safe, generation, token, current: () => !!ownerUserId && active.current === token };
+  }, [accountSession, ownerUserId, safe, generation]);
+  useLayoutEffect(() => {
+    active.current = writeSession.token;
+    return () => {
+      active.current = null;
+    };
+  }, [writeSession]);
+  const { visibility, undo } = accountSession;
   const [known, setKnown] = useState<{ account: string; works: ReadonlyMap<string, PixivWork> }>({
     account,
     works: new Map(),
@@ -54,10 +68,12 @@ export function useBookmarkMemory(account: string): Memory {
   const written = useRef(new Map<string, { at: number; bookmarked: boolean }>());
   const remember = useCallback(
     (work: PixivWork, bookmarked: boolean) => {
+      // 安全模式变化只阻止后续写入；已成功的回执仍属于原账号。退出后再登同一账号也已换了会话。
+      if (active.current?.accountSession !== accountSession) return;
       written.current.set(`${account}/${work.id}`, { at: ++sequence.current, bookmarked });
       keep({ ...work, bookmarked });
     },
-    [account, keep],
+    [account, accountSession, keep],
   );
   const beginRead = useCallback(() => {
     const at = ++sequence.current;
@@ -70,7 +86,7 @@ export function useBookmarkMemory(account: string): Memory {
     };
   }, [account, keep, undo]);
   return useMemo(
-    () => ({ recall, remember, beginRead, visibility, undo }),
-    [recall, remember, beginRead, visibility, undo],
+    () => ({ recall, remember, beginRead, visibility, undo, writeSession }),
+    [recall, remember, beginRead, visibility, undo, writeSession],
   );
 }

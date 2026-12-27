@@ -579,12 +579,21 @@ impl PinShell for WinShell {
         self.state.borrow().partial.contains_key(&pin)
     }
 
+    fn offscreen(&self, pin: PinId) -> bool {
+        self.state.borrow().pins[&pin].slots.offscreen()
+    }
+
     fn withdraw(&mut self, pin: PinId) {
+        self.state.borrow_mut().order.remove(pin);
+        self.hide_preserving_order(pin);
+    }
+
+    fn hide_preserving_order(&mut self, pin: PinId) {
         let mut s = self.state.borrow_mut();
         let Some(p) = s.pins.get_mut(&pin) else {
             return;
         };
-        p.slots = Slots::new();
+        p.slots.hide();
         p.retire = None;
         p.swap_at = None;
         for slot in &mut p.windows {
@@ -598,7 +607,6 @@ impl PinShell for WinShell {
                 slot.shown = false;
             }
         }
-        s.order.remove(pin);
         s.publish();
     }
 

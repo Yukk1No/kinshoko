@@ -134,6 +134,7 @@ struct Live {
     key: String,
     pin: SavedPin,
     look: Look,
+    geometry_version: u64,
     /// 内容静止时在哪：一般是钉图的原位，贴边收起、滑出时是那里。
     target: ScreenRect,
     /// 收起（贴边隐藏）着：`target` 不是原位。
@@ -380,6 +381,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 drawn: frame.content,
                 drawn_lock: None,
                 pin: frame.pin,
+                geometry_version: frame.look.version,
                 look: frame.look,
                 click_through: frame.click_through,
                 reveal: Reveal::Idle,
@@ -548,7 +550,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 live.frame_due = None;
                 live.anchor = None;
                 let size = source_size(&live.pin, live.look.veiled);
-                if size != live.requested {
+                if live.look.unavailable.is_none() && size != live.requested {
                     live.requested = size;
                     live.loading = true;
                     self.render.load(id, &live.pin, size);
@@ -597,7 +599,15 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         }
     }
 
-    pub fn render_event(&mut self, event: RenderEvent, now: Instant) {
+    pub fn render_event(&mut self, event: RenderEvent, now: Instant)
+    where
+        R: super::render::LoadReceipts,
+    {
+        if let RenderEvent::Loaded { pin, .. } | RenderEvent::LoadFailed { pin, .. } = &event
+            && !self.render.accept_load(*pin)
+        {
+            return;
+        }
         self.now = now;
         if self.notice_event(&event, now) {
             return;
@@ -607,7 +617,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             RenderEvent::Loaded { pin, size } => {
                 let at = self.ms(now);
                 let Some(live) = self.live(pin) else { return };
-                if size != live.requested {
+                if live.look.unavailable.is_some() || size != live.requested {
                     return;
                 }
                 live.loaded = true;
@@ -621,7 +631,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 self.update(pin, gesture);
             }
             RenderEvent::LoadFailed { pin, reason } => {
-                if let Some(live) = self.live(pin) {
+                if let Some(live) = self.live(pin).filter(|l| l.look.unavailable.is_none()) {
                     // 画占位与原因（以前钉图层也是这样）；已有图时留着原来的图。
                     live.loading = false;
                     let first = !std::mem::replace(&mut live.loaded, true);

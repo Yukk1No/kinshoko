@@ -42,6 +42,63 @@ function createReceiptStore() {
   };
 }
 
+/** 每个挂载实例只有一个轮询器。启动任务可以越过慢读，只有当前上下文最后发出的读取能交付。 */
+function createReceiptPoller(store: ReturnType<typeof createReceiptStore>, report: (problem: string) => void) {
+  let alive = true;
+  let sequence = 0;
+  let delay = POLL_MIN;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let previousNotices: ReadonlySet<string> | null = noticedTasks();
+
+  function schedule(next: number) {
+    // 已排好的催读不被后续催读或在途读取的完成推迟。
+    if (timer !== undefined && delay <= next) return;
+    clearTimeout(timer);
+    delay = next;
+    timer = setTimeout(refresh, delay);
+  }
+
+  async function refresh() {
+    timer = undefined;
+    const context = store.get().context;
+    const read = ++sequence;
+    const current = () => alive && context === store.get().context && read === sequence;
+    let tasks: ImportTaskSnapshot[];
+    try {
+      tasks = await importTasks();
+    } catch (error) {
+      if (!current()) return;
+      // 读取期间修订变了只是过时，下一次轮询重读，不显示成问题（#98 本机 r16）。
+      if (!isCursorExpired(error)) report(errorText(error));
+      schedule(delay);
+      return;
+    }
+    if (!current()) return;
+    if (previousNotices) {
+      forgetMissingNotices(previousNotices, new Set(tasks.map((task) => task.taskId)));
+      previousNotices = null;
+    }
+    store.dispatch({ kind: "snapshotReceived", context, tasks });
+    schedule(projectReceipts(store.get()).busy ? POLL_MIN : Math.min(delay * 2, POLL_MAX));
+  }
+
+  return {
+    refresh,
+    poke() {
+      if (alive) schedule(POLL_MIN);
+    },
+    invalidate() {
+      if (!alive) return;
+      store.dispatch({ kind: "contextInvalidated" });
+      schedule(POLL_MIN);
+    },
+    dispose() {
+      alive = false;
+      clearTimeout(timer);
+    },
+  };
+}
+
 /**
  * 导入任务回执（#317）：事实与投影都在 `importReceipts` 里，这里只是 adapter——
  * 任务轮询、资料库的进度与结束事件、安全模式与工作区变化，以及启动、选择和关闭的入口。
@@ -52,59 +109,21 @@ export function useImportReceipts() {
   const state = useSyncExternalStore(store.subscribe, store.get);
   const view = useMemo(() => projectReceipts(state), [state]);
   const [problem, setProblem] = useState<string | null>(null);
-  // 任务回执的轮询：有进行中的任务时每 400 ms 读一次进度；空闲时每次加倍、最长 3.2 s。
-  // 安全模式或工作区变化后立即隐去成功统计、作废在途读取，并回到 400 ms。内容没变时模型不出新状态，卡片不重新渲染。
-  const poke = useRef<() => void>(() => {});
+  const poller = useRef<ReturnType<typeof createReceiptPoller> | null>(null);
   useEffect(() => {
-    let alive = true,
-      timer: ReturnType<typeof setTimeout> | undefined,
-      delay = POLL_MIN;
-    let previousNotices: ReadonlySet<string> | null = noticedTasks();
-    const schedule = () => {
-      clearTimeout(timer);
-      if (alive) timer = setTimeout(refresh, delay);
-    };
-    const invalidate = () => {
-      store.dispatch({ kind: "contextInvalidated" });
-      delay = POLL_MIN;
-      schedule();
-    };
-    const safe = onSafeModeSetting(invalidate),
-      workspace = onWorkspaceChanged(invalidate);
+    const poll = createReceiptPoller(store, setProblem);
+    poller.current = poll;
+    const safe = onSafeModeSetting(poll.invalidate),
+      workspace = onWorkspaceChanged(poll.invalidate);
     const events = onLibraryEvent((event) => {
-      if (!alive) return;
+      if (poller.current !== poll) return;
       if (event.kind === "taskProgress") store.dispatch({ ...event, kind: "progressed" });
       else if (event.kind === "taskFinished") store.dispatch({ ...event, kind: "finished" });
     });
-    function refresh() {
-      const context = store.get().context;
-      void importTasks()
-        .then(
-          (tasks) => {
-            if (!alive || context !== store.get().context) return;
-            if (previousNotices) {
-              forgetMissingNotices(previousNotices, new Set(tasks.map((task) => task.taskId)));
-              previousNotices = null;
-            }
-            store.dispatch({ kind: "snapshotReceived", context, tasks });
-            delay = projectReceipts(store.get()).busy ? POLL_MIN : Math.min(delay * 2, POLL_MAX);
-          },
-          (error) => {
-            // 读取期间修订变了只是过时，下一次轮询重读，不显示成问题（#98 本机 r16）。
-            if (alive && context === store.get().context && !isCursorExpired(error)) setProblem(errorText(error));
-          },
-        )
-        .finally(schedule);
-    }
-    poke.current = () => {
-      delay = POLL_MIN;
-      schedule();
-    };
-    refresh();
+    void poll.refresh();
     return () => {
-      alive = false;
-      clearTimeout(timer);
-      poke.current = () => {};
+      poller.current = null;
+      poll.dispose();
       void safe.then((stop) => stop());
       void workspace.then((stop) => stop());
       void events.then((stop) => stop());
@@ -115,7 +134,7 @@ export function useImportReceipts() {
   const started = useCallback(
     (taskId: string, receipt: ImportTaskSnapshot | null) => {
       store.dispatch({ kind: "started", taskId, receipt });
-      poke.current();
+      poller.current?.poke();
     },
     [store],
   );

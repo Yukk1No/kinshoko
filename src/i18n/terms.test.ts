@@ -53,6 +53,19 @@ describe("界面用语对照表", () => {
           .filter((other) => other.zh !== term.zh && other.zh.includes(term.zh))
           .reduce((s, other) => s.replaceAll(other.zh, ""), text);
         if (!rest.includes(term.zh)) continue;
+        // 英文分别用共用词表和查找条件指代中文里写明的范围。其余术语仍逐项核对。
+        if (
+          key === "backup.settings.replaces" &&
+          term.zh === "图库" &&
+          translations.some((t) => t.includes("app vocabulary"))
+        )
+          continue;
+        if (
+          key === "errors.smartFolderQueryVersion" &&
+          term.zh === "文件夹" &&
+          translations.some((t) => t.includes("search conditions"))
+        )
+          continue;
         if (!translations.some((t) => term.en.some((form) => t.includes(form))))
           misses.push(`${key}：“${text}” → “${translations.join(" | ")}” 没有 ${term.en.join(" / ")}`);
       }

@@ -132,7 +132,7 @@ describe("选中的路径里有图库备份", () => {
     });
     const card = await screen.findByRole("alert", { name: "这是图库备份" });
     fireEvent.click(within(card).getByRole("button", { name: "恢复…" }));
-    expect(await within(card).findByText(/12月9日 13:47 的备份无法恢复：清单已损坏：EOF$/)).toBeTruthy();
+    expect(await within(card).findByText(/12月9日 13:47 的备份无法恢复：这份记录已损坏$/)).toBeTruthy();
     expect(fake.calls("pick_folder")).toEqual([]);
     fireEvent.click(within(card).getByRole("button", { name: /12月8日/ }));
     await waitFor(() => expect(fake.calls("restore_backup_source")).toHaveLength(1));

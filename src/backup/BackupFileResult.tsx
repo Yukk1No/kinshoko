@@ -51,7 +51,7 @@ export function DoneView({ done, busy, onRetrySettings }: { done: Done; busy: bo
           lead={
             <>
               <WarnIcon />
-              {done.report ? t("librariesOnly") : t("settingsFailed")}
+              {done.report?.libraries.length ? t("librariesOnly") : t("settingsFailed")}
             </>
           }
           reason={failed.error}

@@ -4,7 +4,7 @@
 //! 不启动 Tauri；资料库是临时目录里的真库。
 
 use kinshoko_core::library::{FactSource, ImportOutcome, SourceTag, TagNamespace, TagRef};
-use kinshoko_core::reference_groups::ReferenceGroups;
+use kinshoko_core::reference_groups::{ReferenceGroups, ReferenceSource};
 use kinshoko_core::search::Search;
 use serde_json::{Value, json};
 use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
@@ -580,4 +580,102 @@ fn a_view_lens_is_joined_with_the_saved_safe_mode() {
     for view in [false, true] {
         assert!(effective_safe_mode(bare.handle(), view).on);
     }
+}
+
+#[test]
+fn prepared_image_actions_recheck_generation_rating_and_registration() {
+    use kinshoko_core::library::ContentRating;
+    for change in ["generation", "rating", "unregister"] {
+        let f = command_fixture(true, &[10]);
+        let writer = f.writer();
+        f.app.state::<LibraryState>().configure_library(&writer);
+        let app = f.handle();
+        let id = f.library_id.clone();
+        let other = f._dir.path().join("B");
+        let (prepared, receipt) = std::sync::mpsc::channel();
+        let result = run(commit_image(
+            f.handle(),
+            f.library_id.clone(),
+            f.image_id.clone(),
+            move |library, image| {
+                let path = library.reveal_original(image)?;
+                let session = workspace_session(&app);
+                match change {
+                    "generation" => session
+                        .visibility()
+                        .try_commit_safe_mode(|_| {}, |_| Ok::<_, ()>(()))
+                        .unwrap(),
+                    "rating" => {
+                        writer.set_safe_mode(false);
+                        writer
+                            .edit(
+                                &[image.to_owned()],
+                                &[ImageEdit::SetRating {
+                                    rating: ContentRating::Explicit,
+                                }],
+                            )
+                            .unwrap();
+                    }
+                    _ => {
+                        session
+                            .with_libraries(|device| device.create(&other, "B"))
+                            .unwrap();
+                        assert!(with_references(&app, |refs| refs.image(&id, image)).is_ok());
+                        session
+                            .with_libraries(|device| device.unregister(&id))
+                            .unwrap();
+                        assert!(with_references(&app, |refs| refs.image(&id, image)).is_err());
+                    }
+                }
+                prepared.send(()).unwrap();
+                Ok(path)
+            },
+            |_, path| Ok(path),
+        ));
+        receipt.try_recv().unwrap();
+        let expected = if change == "generation" {
+            ErrorKind::LensChanged
+        } else {
+            ErrorKind::UnknownImage
+        };
+        assert_eq!(result.unwrap_err().kind(), &expected, "{change}");
+    }
+}
+
+#[test]
+fn switching_writers_keeps_copy_and_crop_bound_to_the_registered_source() {
+    use kinshoko_core::desktop::{Placement, Region, SavedPin};
+    let f = command_fixture(false, &[10]);
+    let app = f.handle();
+    let id = f.library_id.clone();
+    let other = f._dir.path().join("B");
+    let crop = Region {
+        x: 1,
+        y: 0,
+        width: 2,
+        height: 3,
+    };
+    let pin = run(commit_image(
+        f.handle(),
+        f.library_id.clone(),
+        f.image_id.clone(),
+        move |library, image| {
+            let pixels = library.clipboard_pixels(image)?;
+            let source = with_references(&app, |refs| refs.image(&id, image)).unwrap();
+            let pin = SavedPin::reference("pin", &id, &source, Some(crop), Placement::default())?;
+            workspace_session(&app)
+                .with_libraries(|device| device.create(&other, "B"))
+                .unwrap();
+            Ok((pixels, pin))
+        },
+        |_, (pixels, pin)| {
+            assert_eq!(pixels.get_pixel(0, 0)[0], 10);
+            Ok(pin)
+        },
+    ))
+    .unwrap();
+    assert_eq!(pin.crop, Some(crop));
+    assert!(
+        matches!(pin.content, kinshoko_core::desktop::PinContent::Reference { library_id, image_id, .. } if library_id == f.library_id && image_id == f.image_id)
+    );
 }

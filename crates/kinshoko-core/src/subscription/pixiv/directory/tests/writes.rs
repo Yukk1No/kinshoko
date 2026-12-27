@@ -345,9 +345,11 @@ fn a_follow_written_in_kinshoko_outlives_reads_that_started_before_it() {
         let worker =
             scope.spawn(move || directory.synchronize(run, &mut stale, || T0 + MINUTE, || ()));
         entered.recv().unwrap();
-        h.directory.followed(h.epoch(), "20", true, T0 + 2).unwrap();
         h.directory
-            .followed(h.epoch(), "10", false, T0 + 3)
+            .followed(h.epoch(), "20", true, false, T0 + 2)
+            .unwrap();
+        h.directory
+            .followed(h.epoch(), "10", false, false, T0 + 3)
             .unwrap();
         release.send(()).unwrap();
         worker.join().unwrap();
@@ -369,6 +371,24 @@ fn a_follow_written_in_kinshoko_outlives_reads_that_started_before_it() {
         [("11", FollowState::Public), ("20", FollowState::Private)]
     );
     assert_eq!(h.count("SELECT COUNT(*) FROM pixiv_follow_write"), 0);
+}
+
+#[test]
+fn follow_writes_override_cached_visibility_even_without_a_member() {
+    let h = harness();
+    let mut baseline = Script::default()
+        .on(&first("public"), Ok(page(&[10], None)))
+        .on(&first("private"), Ok(page(&[], None)));
+    assert!(h.sync(DirectoryIntent::Full, T0, &mut baseline));
+    for id in ["10", "20"] {
+        h.directory
+            .followed(h.epoch(), id, true, true, T0 + 1)
+            .unwrap();
+    }
+    assert_eq!(
+        follows(&h.read()),
+        [("20", FollowState::Private), ("10", FollowState::Private)]
+    );
 }
 
 #[test]
@@ -406,7 +426,7 @@ fn unfollowed_subscriptions_stay_and_previews_follow_safe_mode() {
     // 订阅了再在 pixiv 上取关：还在目录里、照样收图。
     set(&h, vec![want("10", None, Some("lib"))]).unwrap();
     h.directory
-        .followed(h.epoch(), "10", false, T0 + 1)
+        .followed(h.epoch(), "10", false, false, T0 + 1)
         .unwrap();
     let kept = h.read();
     assert_eq!(follows(&kept), [("10", FollowState::None)]);
