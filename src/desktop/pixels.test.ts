@@ -54,7 +54,19 @@ describe("selectionPart", () => {
     expect(selectionPart(rect, { x: 50, y: 150 }, 6)).toBe("outside");
   });
 
-  it("选区很窄、两条边都够得着时取更近的那条", () => {
+  it("高 DPI 小选区按宽高分别留出移动区，外侧和长边方向仍能伸到原来的距离", () => {
+    const narrow = { x: 100, y: 100, width: 20, height: 80 };
+    expect(selectionPart(narrow, { x: 110, y: 140 }, 12)).toBe("inside");
+    expect(selectionPart(narrow, { x: 107, y: 112 }, 12)).toBe("n");
+    expect(selectionPart(narrow, { x: 88, y: 140 }, 12)).toBe("w");
+    expect(selectionPart(narrow, { x: 132, y: 192 }, 12)).toBe("se");
+    expect(selectionPart(narrow, { x: 133, y: 140 }, 12)).toBe("outside");
+    const short = { ...narrow, width: 80, height: 20 };
+    expect(selectionPart(short, { x: 140, y: 112 }, 12)).toBe("inside");
+    expect(selectionPart(short, { x: 112, y: 118 }, 12)).toBe("sw");
+  });
+
+  it("选区很窄时仍能从两侧调整大小", () => {
     const thin = { x: 100, y: 100, width: 6, height: 100 };
     expect(selectionPart(thin, { x: 101, y: 150 }, 6)).toBe("w");
     expect(selectionPart(thin, { x: 105, y: 150 }, 6)).toBe("e");
