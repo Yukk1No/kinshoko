@@ -85,7 +85,7 @@
   --k-face-hover: var(--btn-primary-face-hover);
   --k-face-press: var(--btn-primary-face-press);
   --k-lift: var(--btn-primary-lift);
-  --k-lift-hover: var(--btn-primary-lift);
+  --k-lift-hover: var(--btn-primary-lift-hover);
   --k-lift-press: var(--btn-primary-lift-press);
   color: var(--bg);
 }
@@ -94,7 +94,7 @@
   --k-face-hover: var(--btn-danger-face-hover);
   --k-face-press: var(--btn-danger-face-press);
   --k-lift: var(--btn-danger-lift);
-  --k-lift-hover: var(--btn-danger-lift);
+  --k-lift-hover: var(--btn-danger-lift-hover);
   --k-lift-press: var(--btn-danger-lift-press);
   color: var(--on-solid);
 }

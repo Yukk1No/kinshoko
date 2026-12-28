@@ -124,6 +124,28 @@ describe("对话框外壳的节奏", () => {
   });
 });
 
+describe("正文滚动时的边缘", () => {
+  it("内容超出时上下边缘淡出，滚到头时那一侧收起；不接指针，也不盖住焦点环", () => {
+    // `:is()` 里不能放伪元素，写进去整条规则会被丢掉：两侧共用的声明要写成并列的选择器。
+    const both = uiDock.match(
+      /\.k-dialog-body-area\[data-overflow\]::before,\s*\.k-dialog-body-area\[data-overflow\]::after \{([^}]*)\}/,
+    )?.[1];
+    expect(both).toContain("animation-timeline: --k-dialog-scroll;");
+    expect(both).toContain("pointer-events: none;");
+    expect(uiDock).toContain("animation-name: k-dialog-edge-out;");
+    expect(uiDock).not.toMatch(/:is\([^)]*::(?:before|after)/);
+    expect(cssRule(uiDock, ".k-dialog-body-area[data-overflow]")["timeline-scope"]).toBe("--k-dialog-scroll");
+    expect(cssRule(uiDock, ".k-dialog-body-area > .k-dialog-body")["scroll-timeline"]).toBe("--k-dialog-scroll");
+    expect(cssRule(uiDock, ".k-dialog-body")["scroll-padding-block"]).toBe("16px");
+  });
+
+  it("窄窗的危险确认：折行后两个按钮左右都对齐，不参差", () => {
+    const narrow = uiDock.match(/@media \(max-width: 480px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(narrow).toMatch(/\.k-dialog\.is-alert > \.k-dialog-foot > \.k-btn \{\s*flex: 1 1 auto;/);
+    expect(narrow).toMatch(/\.k-dialog\.is-alert > \.k-dialog-foot > \.k-grow \{\s*display: none;/);
+  });
+});
+
 describe("对话框外壳的静态护栏", () => {
   it("各对话框不重写外壳的竖排、间距、滚动，也不改外壳各部分", () => {
     const popups = popupClasses();

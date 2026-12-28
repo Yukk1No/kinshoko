@@ -42,7 +42,7 @@ export function DeletePreview({ libraries, total }: { libraries: LibraryPreview[
       )}
       {groups.size > 0 && (
         <div className="permanent-delete-groups">
-          <p className="k-dialog-desc">{t("groupsIntro")}</p>
+          <p className="k-section-label">{t("groupsIntro")}</p>
           <ul className="k-list k-tray" aria-label={t("groupsLabel")}>
             {[...groups.values()].map(({ groupId, name, count }) => (
               <li className="k-list-row" key={groupId}>

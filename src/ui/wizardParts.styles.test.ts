@@ -12,6 +12,7 @@ import picker from "../library/LibraryPicker.tsx?raw";
 import eagleReport from "../library/EagleSmartFolderReport.tsx?raw";
 import choiceGroup from "./ChoiceGroup.tsx?raw";
 import dialogs from "./dialogs.css?raw";
+import dock from "./ui-dock.css?raw";
 import ui from "./uiCss";
 import { cssRule } from "./cssRule";
 
@@ -153,4 +154,15 @@ it("dialog action surfaces distinguish leaving, advancing, committing and destro
   expect(cssRule(ui, ".k-btn")["--k-face"]).toBe("var(--btn-face)");
   expect(cssRule(ui, ".k-btn.is-primary")["--k-face"]).toBe("var(--btn-primary-face)");
   expect(cssRule(ui, ".k-btn.is-danger")["--k-face"]).toBe("var(--btn-danger-face)");
+  for (const kind of ["primary", "danger"])
+    expect(cssRule(ui, `.k-btn.is-${kind}`)["--k-lift-hover"]).toBe(`var(--btn-${kind}-lift-hover)`);
+});
+
+it("对话框里的纸面按钮用亮一档的面，夜间也从纸底上分得出来；无底、墨色、红色各用自己的面", () => {
+  // `:where` 不加特异性：只盖过 `.k-btn` 的默认面，不盖过 .is-quiet、.is-primary、.is-danger。
+  expect(cssRule(dock, ":where(.k-dialog) .k-btn")).toEqual({
+    "--k-face": "var(--btn-paper-face)",
+    "--k-face-hover": "var(--btn-paper-face-hover)",
+    "--k-face-press": "var(--btn-paper-face-press)",
+  });
 });
