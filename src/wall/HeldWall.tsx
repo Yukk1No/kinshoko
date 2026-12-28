@@ -8,9 +8,10 @@ export const IMAGE_LIMIT_MS = 200;
 type Props = { viewKey: string; ready: boolean; resetKey: unknown; onHoldingChange: (holding: boolean) => void };
 
 // Inline layout is already in scroll coordinates. Only measure cards without boxes.
-function visibleCards(wall: HTMLElement) {
+function visibleCards(wall: HTMLElement, waiting = false) {
   const view = wall.getBoundingClientRect();
-  if (!view.height) return [];
+  // A snapshot can use the old layout, but a hidden new wall must not delay input.
+  if (waiting && !view.height) return [];
   const top = wall.scrollTop;
   const width = wall.clientWidth || view.width;
   const height = wall.clientHeight || view.height;
@@ -129,7 +130,9 @@ class Snapshot extends Component<Props & { reduced: boolean }> {
     let frame = requestAnimationFrame(() => {
       const wall = this.wall();
       if (!wall) return this.fade();
-      const images = visibleCards(wall).map((c) => c.querySelector<HTMLImageElement>("img:not(.stack-sheet img)"));
+      const images = visibleCards(wall, true).map((c) =>
+        c.querySelector<HTMLImageElement>("img:not(.stack-sheet img)"),
+      );
       const pending = () => images.some((img) => img?.isConnected && !img.matches("[data-loaded],[data-failed]"));
       if (!pending()) {
         if (first && images.some((img) => img?.dataset.loaded === "fade")) frame = requestAnimationFrame(this.fade);

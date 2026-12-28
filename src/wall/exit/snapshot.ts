@@ -32,7 +32,7 @@ export function renderCardSnapshotCanvas(p: Paint) {
       if (veiled || !ready) ctx.filter = `blur(${(veiled ? 14 : 12) * dpr}px)`;
       ctx.drawImage(source, (width - w) / 2, (height - h) / 2, w, h);
     } catch {
-      // Keep the opaque base and the safety veil on decode failure.
+      // 忽略失败：缩略图受限或解码失败时保留不透明底色，仍按需叠加安全遮罩。
     }
     ctx.filter = "none";
   }
