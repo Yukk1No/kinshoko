@@ -1,3 +1,4 @@
+import type { Box } from "./layout";
 // Shared CSS token motion helpers and safe DOM lookup by item id.
 
 /** Read a CSS duration token in milliseconds (0 when reduced motion zeroes tokens). */
@@ -32,9 +33,18 @@ export function visibleWallItem(
   const scroller = el?.closest<HTMLElement>("[data-wall-scroller]");
   if (!el || !scroller) return null;
   const rect = el.getBoundingClientRect();
-  const view = scroller.getBoundingClientRect();
-  const inView = rect.right > view.left && rect.left < view.right && rect.bottom > view.top && rect.top < view.bottom;
-  return rect.width > 0 && rect.height > 0 && inView ? { el, rect } : null;
+  return intersects(rect, scroller.getBoundingClientRect()) ? { el, rect } : null;
+}
+
+export function intersects(rect: DOMRect, view: DOMRect) {
+  return (
+    rect.width > 0 &&
+    rect.height > 0 &&
+    rect.right > view.left &&
+    rect.left < view.right &&
+    rect.bottom > view.top &&
+    rect.top < view.bottom
+  );
 }
 
 /**
@@ -52,4 +62,40 @@ export function wallBadges(item: HTMLElement): HTMLElement[] {
     badges.push(...sibling.querySelectorAll<HTMLElement>("[data-wall-badge]"));
   }
   return badges;
+}
+
+/** All layout boxes share the scroller's origin, including sections below a header. */
+export function boxRect(box: Box, origin: { left: number; top: number }) {
+  return new DOMRect(origin.left + box.x, origin.top + box.y, box.w, box.h);
+}
+
+export function flipItem(
+  node: HTMLElement,
+  old: DOMRect,
+  next: DOMRect,
+  timing: KeyframeAnimationOptions,
+  motions: Map<string, Animation>,
+  start?: Animation["startTime"],
+) {
+  const dx = old.left - next.left;
+  const dy = old.top - next.top;
+  const dw = old.width - next.width;
+  const dh = old.height - next.height;
+  if (!next.width || !next.height || Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dw), Math.abs(dh)) < 0.5) return;
+  const id = node.dataset.wallItem!;
+  const play = (el: HTMLElement, key: string, transform: string) => {
+    const motion = el.animate([{ transform }, { transform: "none" }], timing);
+    if (start != null) motion.startTime = start;
+    motions.set(key, motion);
+    motion.onfinish = () => {
+      if (motions.get(key) === motion) motions.delete(key);
+    };
+  };
+  play(node, id, `translate(${dx}px, ${dy}px) scale(${old.width / next.width}, ${old.height / next.height})`);
+  for (const badge of wallBadges(node)) {
+    const corner = badge.dataset.wallBadge!;
+    const x = corner.endsWith("-end") ? dx + dw : dx;
+    const y = corner.startsWith("bottom-") ? dy + dh : dy;
+    play(badge, `${id}\n${corner}`, `translate(${x}px, ${y}px)`);
+  }
 }

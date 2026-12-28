@@ -91,7 +91,7 @@ function CardPicture({
           settle(markThumbnailFailed);
         }}
       />
-      {card.placeholder && !veiled && (
+      {card.placeholder && !veiled && (sheet || !failed) && (
         <div
           className="card-placeholder"
           aria-hidden="true"
@@ -131,7 +131,7 @@ function stackFace(
   return (
     <>
       <div
-        className="stack-contact"
+        className="stack-contact k-media-contact"
         aria-hidden="true"
         style={{
           left: `${inset + 8}px`,
@@ -145,7 +145,7 @@ function stackFace(
         return (
           <div
             key={page.id}
-            className="stack-sheet"
+            className="stack-sheet k-media-sheet"
             aria-hidden="true"
             data-veiled={veiled || hidden.has(page.id)}
             style={{
@@ -214,6 +214,7 @@ export function wallCardNode({
       <div
         className={`card${stack ? " is-stack" : ""}${trayPage ? " is-tray-page" : ""}${landing ? " is-arriving" : ""}`}
         data-id={card.id}
+        data-tray-page={trayPage || undefined}
         data-keep-focus-on-undo=""
         {...itemProps}
         aria-selected={selected}

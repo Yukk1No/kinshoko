@@ -400,3 +400,23 @@ describe("共用图片墙契约：虚拟挂载、#713 节点复用、多段与�
     expect(onCommit).toHaveBeenCalledWith(260);
   });
 });
+
+it("改列时按排版推导 FLIP，普通格子不实测", () => {
+  const ref = createRef<MasonryWallHandle>();
+  const items = makeItems(200);
+  const view = (density: number) => (
+    <MasonryWall
+      ref={ref}
+      items={items}
+      density={density}
+      cardAdapter={{ renderCard: ({ item, itemProps }) => <div key={item.id} {...itemProps} /> }}
+    />
+  );
+  const { rerender } = render(view(240));
+  const nodes = [...ref.current!.scroller()!.querySelectorAll<HTMLElement>("[data-wall-item]")];
+  const reads = nodes.map((node) => vi.spyOn(node, "getBoundingClientRect"));
+  ref.current!.prepareReflow();
+  rerender(view(150));
+  expect(reads.flatMap((read) => read.mock.calls)).toHaveLength(0);
+  expect(nodes[0].getAnimations()).toHaveLength(1);
+});

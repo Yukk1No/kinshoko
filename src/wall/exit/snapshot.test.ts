@@ -176,9 +176,11 @@ describe("snapshot 与离场层边界回归（PR #1222）", () => {
     badge.append(innerLink, innerSpan, hiddenIcon);
     scroller.appendChild(badge);
 
+    const scan = vi.spyOn(scroller, "querySelectorAll");
     const fx = createExitFx(layer, host);
-    fx.play({ ids: ["c1"], intent: "purge", scroller });
+    fx.play({ ids: [...Array.from({ length: 100 }, (_, i) => String(i)), "c1"], intent: "purge", scroller });
 
+    expect(scan).toHaveBeenCalledTimes(1);
     expect(layer.inert).toBe(true);
     expect(layer.hasAttribute("inert")).toBe(true);
 

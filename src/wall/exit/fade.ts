@@ -1,152 +1,63 @@
-// 降级离场淡出微缩（`--t-pop` 220ms，`opacity: 1 → 0`, `scale: 1 → 0.96`）与兄弟角标同步退场。
-import { tokenEasing, tokenMs } from "../core";
-import { FADE_DURATION_FALLBACK_MS, type BadgeSnapshot, type CardSnapshot } from "./types";
+import { tokenMs } from "../core";
+import { rasterize, type Source } from "./snapshot";
+import { FADE_DURATION_FALLBACK_MS, type CardSnapshot } from "./types";
 
-export type ActiveFade = {
-  id: string;
-  el: HTMLElement;
-  canvas: HTMLCanvasElement;
-  badges: HTMLElement[];
-  animations: Animation[];
-  timer: number;
-  done: boolean;
-};
+export type Fade = { card: CardSnapshot | Source; offset: number; badgesOnly?: boolean };
 
-function fadeDurationMs(): number {
-  const ms = tokenMs("--t-pop");
-  return ms > 0 ? ms : FADE_DURATION_FALLBACK_MS;
-}
-
-function badgeDurationMs(forPeel: boolean): number {
-  if (!forPeel) return fadeDurationMs();
-  const ms = tokenMs("--t-fast");
-  return ms > 0 ? ms : 120;
-}
-
-function animateNode(el: HTMLElement, keyframes: Keyframe[], options: KeyframeAnimationOptions): Animation | null {
-  if (typeof el.animate !== "function") return null;
-  try {
-    return el.animate(keyframes, options);
-  } catch {
-    return null;
-  }
-}
-
-/** 仅播放卡片兄弟角标的同步退场（Peel 卡片起撕时使用，避免角标残留原地）。 */
-export function mountBadgeExits(
-  track: HTMLElement,
-  badges: readonly BadgeSnapshot[],
-  forPeel: boolean,
-  onDone?: () => void,
-  offsetY = 0,
-): { els: HTMLElement[]; animations: Animation[]; timer: number } {
-  if (!badges.length) return { els: [], animations: [], timer: 0 };
-  const duration = badgeDurationMs(forPeel);
-  const easing = tokenEasing("--ease");
-  const els: HTMLElement[] = [];
-  const animations: Animation[] = [];
-
-  for (const badge of badges) {
-    badge.clone.style.left = `${badge.x}px`;
-    badge.clone.style.top = `${badge.y + offsetY}px`;
-    track.appendChild(badge.clone);
-    els.push(badge.clone);
-    const anim = animateNode(
-      badge.clone,
-      [
-        { opacity: 1, transform: "scale(1)" },
-        { opacity: 0, transform: "scale(0.92)" },
-      ],
-      { duration, easing, fill: "forwards" },
-    );
-    if (anim) animations.push(anim);
-  }
-
-  const timer = window.setTimeout(() => {
-    for (const anim of animations) anim.cancel();
-    for (const el of els) el.remove();
-    onDone?.();
-  }, duration + 32);
-
-  return { els, animations, timer };
-}
-
-/**
- * 挂载并播放单张卡片的降级淡出微缩（`--t-pop` 220 ms，`opacity: 1 → 0`, `scale: 1 → 0.96`）。
- */
-export function startFadeExit(
-  track: HTMLElement,
-  snapshot: CardSnapshot,
-  onFinish: (fade: ActiveFade) => void,
-  offsetY = 0,
-): ActiveFade {
-  const duration = fadeDurationMs();
-  const easing = tokenEasing("--ease");
-
+function face(card: Fade["card"], offset: number) {
   const el = document.createElement("div");
   el.className = "wall-exit-fade";
-  el.dataset.exitId = snapshot.id;
+  el.dataset.exitId = card.id;
   el.dataset.exitKind = "fade";
-  if (snapshot.veiled) el.dataset.veiled = "true";
-  el.style.left = `${snapshot.x}px`;
-  el.style.top = `${snapshot.y + offsetY}px`;
-  el.style.width = `${snapshot.width}px`;
-  el.style.height = `${snapshot.height}px`;
-  el.style.borderRadius = `${snapshot.radius}px`;
-  el.appendChild(snapshot.canvas);
-  track.appendChild(el);
-
-  const animations: Animation[] = [];
-  const cardAnim = animateNode(
-    el,
-    [
-      { opacity: 1, transform: "scale(1)" },
-      { opacity: 0, transform: "scale(0.96)" },
-    ],
-    { duration, easing, fill: "forwards" },
-  );
-  if (cardAnim) animations.push(cardAnim);
-
-  const badgeRun = mountBadgeExits(track, snapshot.badges, false, undefined, offsetY);
-  animations.push(...badgeRun.animations);
-
-  const entry: ActiveFade = {
-    id: snapshot.id,
-    el,
-    canvas: snapshot.canvas,
-    badges: badgeRun.els,
-    animations,
-    timer: 0,
-    done: false,
-  };
-
-  const finish = () => {
-    if (entry.done) return;
-    entry.done = true;
-    clearTimeout(entry.timer);
-    clearTimeout(badgeRun.timer);
-    for (const anim of entry.animations) anim.cancel();
-    entry.el.remove();
-    for (const b of entry.badges) b.remove();
-    entry.canvas.width = 0;
-    entry.canvas.height = 0;
-    onFinish(entry);
-  };
-
-  if (cardAnim) {
-    cardAnim.onfinish = finish;
-  }
-  entry.timer = window.setTimeout(finish, duration + 40);
-  return entry;
+  if (card.veiled) el.dataset.veiled = "true";
+  el.style.cssText = `--exit-scale:0.96;left:${card.x}px;top:${card.y + offset}px;width:${card.width}px;height:${card.height}px;border-radius:${card.radius}px`;
+  const img = "paint" in card && card.paint.img;
+  if ("canvas" in card) el.append(card.canvas);
+  else if (!card.veiled && img && img.complete && img.naturalWidth && img.src) {
+    // 普通淡出沿用缩略图缓存，揭离、占位和遮蔽才需要高分辨率画布。
+    el.style.backgroundColor = card.paint.cardCss;
+    el.style.setProperty("corner-shape", card.paint.shape);
+    el.append(img.cloneNode(false));
+  } else el.append(rasterize(card).canvas);
+  return el;
 }
 
-export function disposeFadeExit(entry: ActiveFade): void {
-  if (entry.done) return;
-  entry.done = true;
-  clearTimeout(entry.timer);
-  for (const anim of entry.animations) anim.cancel();
-  entry.el.remove();
-  for (const b of entry.badges) b.remove();
-  entry.canvas.width = 0;
-  entry.canvas.height = 0;
+export type ActiveFade = { badgesOnly: boolean; cancel: () => void };
+
+// 同一批次共用时长、挂载和释放。单独撤销只移走对应节点。
+export function fadeBatch(track: HTMLElement, batch: Fade[], active: Map<string, ActiveFade>, idle: () => void) {
+  const fragment = document.createDocumentFragment();
+  for (const badgesOnly of [true, false]) {
+    const group = batch.filter((item) => !!item.badgesOnly === badgesOnly);
+    if (!group.length) continue;
+    const duration = badgesOnly ? tokenMs("--t-fast") || 120 : tokenMs("--t-pop") || FADE_DURATION_FALLBACK_MS;
+    const pending = new Set<() => void>();
+    const timer = window.setTimeout(() => {
+      for (const cancel of pending) cancel();
+      idle();
+    }, duration + 40);
+    for (const { card, offset } of group) {
+      active.get(card.id)?.cancel();
+      const nodes = card.badges.map(({ clone, y }) => {
+        clone.style.top = `${y + offset}px`;
+        return clone;
+      });
+      if (!badgesOnly) nodes.unshift(face(card, offset));
+      for (const node of nodes) node.style.animation = `wall-exit-shrink ${duration}ms var(--ease) forwards`;
+      fragment.append(...nodes);
+      const cancel = () => {
+        pending.delete(cancel);
+        if (!pending.size) clearTimeout(timer);
+        active.delete(card.id);
+        for (const node of nodes) {
+          node.remove();
+          const canvas = node.firstElementChild;
+          if (canvas instanceof HTMLCanvasElement) canvas.width = canvas.height = 0;
+        }
+      };
+      pending.add(cancel);
+      active.set(card.id, { badgesOnly, cancel });
+    }
+  }
+  track.append(fragment);
 }

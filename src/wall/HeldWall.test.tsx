@@ -29,14 +29,13 @@ function start(first: State) {
         {state.ready && state.empty && <p>还没有图</p>}
         {state.ready && !state.empty && (
           <div className="card" data-id={state.view} data-wall-item={state.view}>
-            {state.view}
             {state.stack && (
               <div className="stack-sheet" aria-hidden="true">
                 <img alt="" />
               </div>
             )}
             <div className={state.stack ? "stack-cover" : undefined}>
-              <img alt="" data-loaded={(state.loaded ?? true) ? "" : undefined} />
+              <img alt={state.view} data-loaded={(state.loaded ?? true) ? "" : undefined} />
             </div>
           </div>
         )}
@@ -63,8 +62,8 @@ it("旧图照下来盖着，新图备好后淡掉再收走；照下来的不算�
   const page = start({ view: "人物", ready: true });
   page.wall().scrollTop = 240;
   page.set({ view: "场景", ready: false });
-  expect(page.layer.textContent).toBe("人物");
-  expect((page.layer.firstChild as HTMLElement).scrollTop).toBe(240);
+  expect(page.layer.querySelector("img")?.alt).toBe("人物");
+  expect(page.layer.querySelector<HTMLElement>(".wall-canvas")?.style.top).toBe("-240px");
   expect(page.layer.querySelector("[data-id], [data-wall-item], [data-wall-scroller]")).toBeNull();
   expect(page.layer.dataset.over).toBe("");
   expect(page.holding.mock.calls).toEqual([[true]]);
@@ -73,9 +72,9 @@ it("旧图照下来盖着，新图备好后淡掉再收走；照下来的不算�
   expect(page.layer.dataset.fading).toBe("");
   expect(page.holding.mock.calls).toEqual([[true], [false]]);
   pass(119);
-  expect(page.layer.textContent).toBe("人物");
+  expect(page.layer.querySelector("img")?.alt).toBe("人物");
   pass(1);
-  expect(page.layer.textContent).toBe("");
+  expect(page.layer.childNodes).toHaveLength(0);
 });
 
 it("结果到了、缩略图还没到时再等一会儿，不一直等", () => {
@@ -89,13 +88,14 @@ it("结果到了、缩略图还没到时再等一会儿，不一直等", () => {
   expect(page.holding).toHaveBeenLastCalledWith(false);
 });
 
-it("叠纸只等封面，封面就绪后下一帧放行，不等衬页", () => {
+it("叠纸只等封面，封面就绪后下一帧放行，不等衬页", async () => {
   const page = start({ view: "人物", ready: true });
   page.set({ view: "场景", stack: true, loaded: false });
   pass(FRAME);
   expect(page.layer.dataset.fading).toBeUndefined();
   expect(page.holding).toHaveBeenLastCalledWith(true);
   page.set({ loaded: true });
+  await Promise.resolve();
   pass(FRAME);
   expect(page.layer.dataset.fading).toBe("");
   expect(page.holding).toHaveBeenLastCalledWith(false);
@@ -143,12 +143,12 @@ it("连着换几处：一直留着最先看到的那面，露出来以后再换�
   const page = start({ view: "人物", ready: true });
   page.set({ view: "场景", ready: false });
   page.set({ view: "道具", ready: false });
-  expect(page.layer.textContent).toBe("人物");
+  expect(page.layer.querySelector("img")?.alt).toBe("人物");
   expect(page.holding.mock.calls).toEqual([[true]]);
   page.set({ ready: true });
   pass(FRAME);
   page.set({ view: "场景", ready: false });
-  expect(page.layer.textContent).toBe("道具");
+  expect(page.layer.querySelector("img")?.alt).toBe("道具");
   expect(page.layer.dataset.fading).toBeUndefined();
   expect(page.holding.mock.calls).toEqual([[true], [false], [true]]);
 });
@@ -165,11 +165,11 @@ it("开关安全模式时当场收掉", () => {
   const page = start({ view: "人物", ready: true });
   page.set({ view: "场景", ready: false });
   page.set({ safe: true });
-  expect(page.layer.textContent).toBe("");
+  expect(page.layer.childNodes).toHaveLength(0);
   expect(page.holding).toHaveBeenLastCalledWith(false);
   page.set({ ready: true });
   page.set({ view: "道具", ready: false, safe: false });
-  expect(page.layer.textContent).toBe("");
+  expect(page.layer.childNodes).toHaveLength(0);
 });
 
 it("等待时开减弱动效就撤掉副本并恢复输入，再换也不挡", () => {
@@ -198,4 +198,72 @@ it.each([
   expect(page.layer.childNodes).toHaveLength(0);
   expect(page.layer.dataset.over).toBeUndefined();
   page.unmount();
+});
+
+it("只留下可见卡片和四角标记，不深克隆墙或复制交互节点", () => {
+  const page = start({ view: "A", ready: true });
+  const wall = page.wall();
+  const clone = vi.spyOn(wall, "cloneNode");
+  wall.insertAdjacentHTML(
+    "beforeend",
+    '<div class="k-marks"><div data-wall-badge="top-start"><button data-wall-control="A" tabindex="0">3</button></div></div><div class="card" data-wall-item="B">far</div>',
+  );
+  wall.lastElementChild!.getBoundingClientRect = () => new DOMRect(0, 900, 100, 100);
+  page.set({ view: "B", ready: false });
+  expect(clone).not.toHaveBeenCalledWith(true);
+  expect(page.layer.querySelectorAll(".card")).toHaveLength(1);
+  expect(page.layer.querySelector(".k-marks")?.textContent).toBe("3");
+  expect(page.layer.querySelector("[data-wall-control],[tabindex],[data-wall-item]")).toBeNull();
+  expect(page.layer.querySelector("img")?.decoding).not.toBe("sync");
+});
+
+it("等图期间不轮询，加载失败事件也能放行", () => {
+  const page = start({ view: "A", ready: true });
+  page.set({ view: "B", loaded: false });
+  const img = page.wall().querySelector("img")!;
+  const measure = vi.spyOn(window, "requestAnimationFrame");
+  pass(6 * FRAME);
+  expect(measure.mock.calls.length).toBeLessThanOrEqual(1);
+  img.dataset.failed = "";
+  img.dispatchEvent(new Event("error"));
+  pass(FRAME);
+  expect(page.layer.dataset.fading).toBe("");
+});
+
+it("滚动窗口两侧的预挂载卡片不入快照，遮蔽卡片不带标记或衬页", () => {
+  const page = start({ view: "A", ready: true, stack: true });
+  const wall = page.wall();
+  wall.scrollTop = 300;
+  const card = wall.querySelector<HTMLElement>(".card")!;
+  card.style.cssText = "left:0px;top:280px;width:100px;height:110px";
+  card.dataset.veiled = "true";
+  wall.insertAdjacentHTML(
+    "beforeend",
+    '<div class="k-marks">hidden</div><div class="card" style="top:10px;height:90px"></div><div class="card" style="top:900px;height:100px"></div>',
+  );
+  page.set({ view: "B", ready: false });
+  expect(page.layer.querySelectorAll(".card")).toHaveLength(1);
+  expect(page.layer.querySelector(".card[data-veiled=true] .stack-cover img")).not.toBeNull();
+  expect(page.layer.querySelector(".k-marks,.stack-sheet")).toBeNull();
+});
+
+it("新墙没有可见区域时不继续等待", () => {
+  const page = start({ view: "A", ready: true });
+  page.set({ view: "B", loaded: false });
+  page.wall().querySelector<HTMLElement>(".card")!.style.cssText = "top:10px;height:100px;width:100px";
+  Object.defineProperty(page.wall(), "clientWidth", { value: 800 });
+  page.wall().getBoundingClientRect = () => new DOMRect();
+  pass(FRAME);
+  expect(page.holding).toHaveBeenLastCalledWith(false);
+});
+
+it("原生 load 当帧到达，次帧恢复输入，不依赖属性回调先到", () => {
+  const page = start({ view: "A", ready: true });
+  page.set({ view: "B", loaded: false });
+  pass(FRAME);
+  const img = page.wall().querySelector("img")!;
+  img.dispatchEvent(new Event("load"));
+  img.dataset.loaded = "fade";
+  pass(FRAME);
+  expect(page.holding).toHaveBeenLastCalledWith(false);
 });

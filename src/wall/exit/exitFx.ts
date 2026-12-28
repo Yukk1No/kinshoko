@@ -3,10 +3,10 @@
 import { reducedNow } from "../../ui/reducedMotion";
 import { tokenEasing, tokenMs } from "../core";
 import { resolveExitTheme } from "./colors";
-import { disposeFadeExit, mountBadgeExits, startFadeExit, type ActiveFade } from "./fade";
+import { fadeBatch, type Fade, type ActiveFade } from "./fade";
 import { NeighborPullManager } from "./neighbors";
 import { PeelGlRenderer } from "./peelGl";
-import { captureRemovalSnapshots, collectNeighborCandidates } from "./snapshot";
+import { indexWall, readCards, rasterize, collectNeighborCandidates } from "./snapshot";
 import {
   MAX_PEEL_CONCURRENT,
   PEEL_REFLOW_DELAY_MS,
@@ -16,18 +16,6 @@ import {
   type ExitPlayOptions,
 } from "./types";
 
-type ActiveBadgeGroup = {
-  id: string;
-  els: HTMLElement[];
-  animations: Animation[];
-  timer: number;
-};
-
-function exitReflowDurationMs(): number {
-  const ms = tokenMs("--t-exit-settle");
-  return ms > 0 ? ms : PEEL_REFLOW_DURATION_MS;
-}
-
 /**
  * 创建绑定到 `.wall-exit-layer`（宿主 `.wall-host` 内 `.wall` 的兄弟节点）的离场演出控制器。
  * 空闲时保证零子节点、零 rAF 循环、零滚动监听器。
@@ -36,7 +24,6 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
   layer.inert = true;
   layer.setAttribute("inert", "");
   const fades = new Map<string, ActiveFade>();
-  const badgeGroups = new Map<string, ActiveBadgeGroup>();
   const neighbors = new NeighborPullManager();
   let track: HTMLDivElement | null = null;
   let scrollEl: HTMLElement | null = null;
@@ -66,10 +53,8 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
       track.inert = true;
       track.setAttribute("inert", "");
       layer.appendChild(track);
-      scrollBase = scroller.scrollTop;
-      scrollEl = scroller;
-      scroller.addEventListener("scroll", onScroll, { passive: true });
-    } else if (scrollEl !== scroller) {
+    }
+    if (scrollEl !== scroller) {
       detachScroll();
       scrollBase = scroller.scrollTop;
       scrollEl = scroller;
@@ -82,7 +67,7 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
   };
 
   const cleanupIfIdle = () => {
-    if (peel.size === 0 && fades.size === 0 && badgeGroups.size === 0) {
+    if (peel.size === 0 && fades.size === 0) {
       if (track) {
         track.remove();
         track = null;
@@ -93,15 +78,6 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
       cancelAnimationFrame(raf);
       raf = 0;
     }
-  };
-
-  const clearBadgeGroup = (id: string) => {
-    const group = badgeGroups.get(id);
-    if (!group) return;
-    badgeGroups.delete(id);
-    clearTimeout(group.timer);
-    for (const anim of group.animations) anim.cancel();
-    for (const el of group.els) el.remove();
   };
 
   const startLoop = () => {
@@ -122,46 +98,22 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
     raf = requestAnimationFrame(tick);
   };
 
-  const launchFade = (activeTrack: HTMLElement, snapshot: Parameters<typeof startFadeExit>[1], offsetY = 0) => {
-    const prev = fades.get(snapshot.id);
-    if (prev) {
-      disposeFadeExit(prev);
-      fades.delete(snapshot.id);
-    }
-    const entry = startFadeExit(
-      activeTrack,
-      snapshot,
-      (finished) => {
-        if (fades.get(finished.id) === finished) {
-          fades.delete(finished.id);
-        }
-        cleanupIfIdle();
-      },
-      offsetY,
-    );
-    fades.set(snapshot.id, entry);
-  };
-
   const peel = new PeelGlRenderer(() => {
     // WebGL 上下文丢失：立即中止邻居拉扯，并将所有进行中的 Peel 卡片降级为 `--t-pop` 淡出微缩。
     neighbors.clear();
     const drained = peel.drainSnapshotsForFallback();
-    if (!drained.length || lifecycle === "closed") {
-      cleanupIfIdle();
-      return;
-    }
-    const fallbackTrack = scrollEl ? ensureTrack(scrollEl) : track;
-    if (!fallbackTrack) {
-      for (const item of drained) {
-        item.snapshot.canvas.width = 0;
-        item.snapshot.canvas.height = 0;
-      }
-      cleanupIfIdle();
-      return;
-    }
-    for (const { snapshot, baseScrollTop } of drained) {
-      clearBadgeGroup(snapshot.id);
-      launchFade(fallbackTrack, { ...snapshot, badges: [] }, baseScrollTop - scrollBase);
+    if (track && lifecycle === "open") {
+      fadeBatch(
+        track,
+        drained.map(({ snapshot, baseScrollTop }) => ({
+          card: { ...snapshot, badges: [] },
+          offset: baseScrollTop - scrollBase,
+        })),
+        fades,
+        cleanupIfIdle,
+      );
+    } else {
+      for (const { snapshot } of drained) snapshot.canvas.width = snapshot.canvas.height = 0;
     }
     cleanupIfIdle();
   });
@@ -177,21 +129,29 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
       if (intent === "restore" || viewerOpen || reducedNow()) return;
 
       const theme = resolveExitTheme(host);
-      const snapshots = captureRemovalSnapshots(scroller, host, ids, theme);
-      if (!snapshots.length) return;
-
-      const now = performance.now();
-      const hostRect = host.getBoundingClientRect();
-      const activeTrack = ensureTrack(scroller);
+      const index = indexWall(scroller, host);
+      const cards = readCards(index, ids, theme);
+      if (!cards.length) return;
+      const { hostRect } = index;
+      const candidates =
+        intent === "trash" && peel.size < MAX_PEEL_CONCURRENT
+          ? collectNeighborCandidates(scroller, host, new Set(ids), index)
+          : [];
       const scrollTop = scroller.scrollTop;
-      // 复用 track 已被 translateY(-(scrollTop - scrollBase)) 平移，新快照需补偿该偏移避免二次叠加。
-      const trackOffsetY = scrollTop - scrollBase;
-      const startedPeels: { id: string; x: number; y: number; width: number; height: number; startedAt: number }[] = [];
-
-      for (const snapshot of snapshots) {
-        const allowPeel = intent === "trash" && peel.size < MAX_PEEL_CONCURRENT;
-        if (allowPeel) {
-          const added = peel.addCard({
+      const activeTrack = ensureTrack(scroller);
+      const offset = scrollTop - scrollBase;
+      const now = performance.now();
+      const startedPeels = [];
+      const batch: Fade[] = [];
+      for (const card of cards) {
+        fades.get(card.id)?.cancel();
+        if (intent !== "trash" || peel.size >= MAX_PEEL_CONCURRENT) {
+          batch.push({ card, offset });
+          continue;
+        }
+        const snapshot = rasterize(card);
+        if (
+          peel.addCard({
             layer,
             snapshot,
             theme,
@@ -199,44 +159,19 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
             startedAt: now,
             baseScrollTop: scrollTop,
             trigger,
-          });
-          if (added) {
-            startedPeels.push({
-              id: snapshot.id,
-              x: snapshot.x,
-              y: snapshot.y,
-              width: snapshot.width,
-              height: snapshot.height,
-              startedAt: now,
-            });
-            clearBadgeGroup(snapshot.id);
-            if (snapshot.badges.length) {
-              const run = mountBadgeExits(
-                activeTrack,
-                snapshot.badges,
-                true,
-                () => {
-                  badgeGroups.delete(snapshot.id);
-                  cleanupIfIdle();
-                },
-                trackOffsetY,
-              );
-              badgeGroups.set(snapshot.id, { id: snapshot.id, ...run });
-            }
-            continue;
-          }
-        }
-        // 超出并发上限 3、`intent === "purge"`、或 WebGL2 不可用 / 纹理受限：优雅降级为淡出微缩。
-        launchFade(activeTrack, snapshot, trackOffsetY);
+          })
+        ) {
+          startedPeels.push({ ...snapshot, startedAt: now });
+          if (snapshot.badges.length) batch.push({ card: snapshot, offset, badgesOnly: true });
+        } else batch.push({ card: snapshot, offset });
       }
-
+      fadeBatch(activeTrack, batch, fades, cleanupIfIdle);
       if (startedPeels.length) {
-        const candidates = collectNeighborCandidates(scroller, host, new Set(ids));
         neighbors.addBatch(startedPeels, candidates);
         // 复用 scheduleReflow：Peel 在 640 ms 后启动 transform-only 弹簧空位收拢。
         scheduleReflow?.({
           delay: PEEL_REFLOW_DELAY_MS,
-          duration: exitReflowDurationMs(),
+          duration: tokenMs("--t-exit-settle") || PEEL_REFLOW_DURATION_MS,
           easing: tokenEasing("--spring-exit-settle"),
           fill: "backwards",
           expiresIn: PEEL_REFLOW_EXPIRES_MS,
@@ -254,12 +189,7 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
       const target = new Set(ids);
       for (const id of target) {
         peel.removeCard(id);
-        const fade = fades.get(id);
-        if (fade) {
-          disposeFadeExit(fade);
-          fades.delete(id);
-        }
-        clearBadgeGroup(id);
+        fades.get(id)?.cancel();
       }
       neighbors.cancelPeels(target);
       cleanupIfIdle();
@@ -267,23 +197,9 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
 
     cancelAll() {
       peel.clear();
-      for (const fade of fades.values()) {
-        disposeFadeExit(fade);
-      }
-      fades.clear();
-      for (const id of [...badgeGroups.keys()]) {
-        clearBadgeGroup(id);
-      }
+      for (const fade of fades.values()) fade.cancel();
       neighbors.clear();
-      if (raf) {
-        cancelAnimationFrame(raf);
-        raf = 0;
-      }
-      if (track) {
-        track.remove();
-        track = null;
-      }
-      detachScroll();
+      cleanupIfIdle();
     },
 
     dispose() {
@@ -297,7 +213,7 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
     stats() {
       return {
         activePeels: peel.size,
-        activeFades: fades.size,
+        activeFades: [...fades.values()].filter((f) => !f.badgesOnly).length,
         activeNeighbors: neighbors.size,
         rafRunning: raf !== 0,
       };

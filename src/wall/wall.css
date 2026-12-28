@@ -107,7 +107,9 @@
   width: 100%;
   height: 100%;
   object-fit: contain;
-  /* 释放：遮蔽慢慢淡出。 */
+  position: relative;
+  z-index: 1;
+  opacity: 0;
   transition: filter 420ms var(--ease);
 }
 
@@ -151,12 +153,6 @@
 /* 占位图（#110）：缩略图到达前，极小派生图放大模糊铺满卡片；缩略图到达后淡入盖住它，
    随后占位图隐去（透明缩略图不透出占位色）。没有占位图时只留卡片的中性底色。 */
 
-.card img {
-  position: relative;
-  z-index: 1;
-  opacity: 0;
-}
-
 .card img[data-loaded] {
   opacity: 1;
   transition:
@@ -166,6 +162,10 @@
 
 .card img[data-loaded="instant"] {
   transition: filter 420ms var(--ease);
+}
+
+.card img[data-loaded="instant"] + .card-placeholder {
+  display: none;
 }
 
 .card-placeholder {
@@ -263,7 +263,6 @@
 
 /* 内缩按最外扩的纸角算，卡片上给出。 */
 
-.card.is-stack > .stack-sheet,
 .card.is-stack > .stack-cover {
   position: absolute;
   overflow: hidden;
@@ -284,18 +283,16 @@
   visibility: hidden;
 }
 
-/* will-change：每层纸各自一个合成层，摆正了光栅化、由合成器旋转。旋转着画圆角裁剪和圆角阴影很慢，
-   一屏几十摞时滚动会掉到每秒 50 帧左右。 */
+/* 滚动时让合成器旋转纸，停下后不常驻合成层。 */
+.wall[data-scrolling] .card.is-stack > .stack-sheet {
+  will-change: transform;
+}
 
 .card.is-stack > .stack-sheet {
-  pointer-events: none;
-  transform-origin: 50% 50%;
-  transform: var(--rest);
-  will-change: transform;
+  overflow: hidden;
   box-shadow:
     0 0 0 0.5px var(--sheet-edge),
     0 1px 1.5px var(--sheet-drop);
-  transition: transform var(--t) var(--ease);
 }
 
 .card.is-stack > .stack-cover {
@@ -320,20 +317,8 @@
   box-shadow: inset 0 1px 0 var(--sheet-light);
 }
 
-.card.is-stack > .stack-contact {
-  position: absolute;
-  height: 14px;
-  border-radius: 50%;
-  pointer-events: none;
-  background: color-mix(in srgb, var(--contact) 30%, transparent);
-  filter: blur(6px);
-  opacity: var(--weight); /* 页数越多越重：卡片上按层数给出 --weight。 */
-  transition:
-    transform var(--t) var(--ease),
-    opacity var(--t) var(--ease);
-}
-
 .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-sheet {
+  will-change: transform;
   transform: var(--hot);
   transition: transform var(--t-slow) var(--spring) var(--t-fast);
 }
@@ -439,7 +424,14 @@
   z-index: 1;
 }
 
+@keyframes tray-return {
+  from {
+    transform: var(--from);
+  }
+}
+
 .tray-ghost {
+  animation: tray-return var(--t-slow) var(--spring) both;
   position: absolute;
   overflow: hidden;
   border-radius: var(--r-s);
@@ -450,7 +442,8 @@
     0 1px 2px var(--sheet-drop);
 }
 
-.tray-ghost > img {
+.tray-ghost > img,
+.wall-exit-fade > img {
   display: block;
   width: 100%;
   height: 100%;
@@ -501,4 +494,11 @@
 }
 .card[data-veiled="true"] .trash-origin {
   visibility: hidden;
+}
+
+@keyframes wall-exit-shrink {
+  to {
+    opacity: 0;
+    transform: scale(var(--exit-scale, 0.92));
+  }
 }
