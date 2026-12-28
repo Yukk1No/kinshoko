@@ -451,6 +451,22 @@ mod reregistration {
     }
 
     #[test]
+    fn renaming_the_reopened_library_keeps_its_live_writer_in_sync_with_safe_mode() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, _) = reopen_original(dir.path());
+        let id = previous.info().id;
+        let writer = organize(&mut device, &id);
+        device.set_safe_mode(false);
+        assert!(!writer.safe_mode());
+
+        device.rename(&id, "renamed").unwrap();
+        device.create(&dir.path().join("other"), "other").unwrap();
+        device.set_safe_mode(true);
+
+        assert!(writer.safe_mode());
+    }
+
+    #[test]
     fn a_new_organize_request_writes_only_to_the_reopened_location() {
         let dir = tempfile::tempdir().unwrap();
         let (mut device, previous, image) = reopen_original(dir.path());

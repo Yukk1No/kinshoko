@@ -417,6 +417,15 @@ impl DeviceLibraries {
     /// 装配（安全模式等），留下来会被之后的读取沿用。
     pub fn rename(&mut self, id: &str, name: &str) -> Result<(), DeviceLibraryError> {
         let library = self.open_writer(self.registration(id)?)?;
+        // Keep a live active writer following safe-mode changes after a switch.
+        // A writer opened just for this rename must stay temporary.
+        if self
+            .current
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, &library))
+        {
+            self.writers.insert(id.into(), library.clone());
+        }
         library.rename(name).map_err(DeviceLibraryError::Library)?;
         self.device.rename(id, &library.info().name)?;
         Ok(())
