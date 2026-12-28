@@ -146,11 +146,11 @@ fn a_transparent_original_is_colourless_but_a_broken_one_is_an_error() {
     ));
 }
 
-/// 2000 像素的线稿：白纸上一圈圈墨线，线边有一像素的过渡。5 像素宽的线缩小后不到半个像素。
-fn line_art(ink: Rgb, width: f32) -> Vec<u8> {
+/// 2000 像素的线稿：白纸上每隔 `gap` 一圈墨线，线边有一像素的过渡。5 像素宽的线缩小后不到半个像素。
+fn line_art(ink: Rgb, width: f32, gap: f32) -> Vec<u8> {
     png(2000, 2000, |x, y| {
         let r = (x as f32 - 1000.0).hypot(y as f32 - 1000.0);
-        let off = (r % 60.0 - 30.0).abs() - width / 2.0;
+        let off = (r % gap - gap / 2.0).abs() - width / 2.0;
         let paper = if r < 840.0 {
             (off + 0.5).clamp(0.0, 1.0)
         } else {
@@ -165,7 +165,7 @@ fn line_art(ink: Rgb, width: f32) -> Vec<u8> {
 fn line_art_is_found_by_its_ink_and_never_by_grey_or_a_colour() {
     use ColorTolerance::{Broad, Medium, Tight};
     for width in [5.0, 12.0] {
-        let palette = extract_palette(&line_art([20; 3], width)).unwrap();
+        let palette = extract_palette(&line_art([20; 3], width, 60.0)).unwrap();
         assert!(palette.accent().is_none(), "{palette:#?}");
         assert!(score(&palette, &[[255; 3]], Medium).is_some());
         assert!(
@@ -180,9 +180,26 @@ fn line_art_is_found_by_its_ink_and_never_by_grey_or_a_colour() {
                 assert_eq!(score(&palette, &[colour], tolerance), None, "{colour:?}");
             }
         }
-        let blue = extract_palette(&line_art([16, 24, 72], width)).unwrap();
+        let blue = extract_palette(&line_art([16, 24, 72], width, 60.0)).unwrap();
         assert_eq!(score(&blue, &[[0; 3]], Broad), None);
         assert!(score(&blue, &[[16, 24, 72]], Medium).is_some(), "{blue:#?}");
+    }
+}
+
+/// 只有寥寥几根细线：墨色不到 3%，按墨色仍找得到。
+#[test]
+fn sparse_line_art_is_still_found_by_its_ink() {
+    for ink in [[20; 3], [16, 24, 72], [50, 40, 36]] {
+        let palette = extract_palette(&line_art(ink, 2.5, 95.0)).unwrap();
+        let slot = palette
+            .slots()
+            .nth(1)
+            .unwrap_or_else(|| panic!("{palette:#?}"));
+        assert!(slot.share() < 0.03, "{slot:?}");
+        assert!(
+            score(&palette, &[ink], ColorTolerance::Medium).is_some(),
+            "{palette:#?}"
+        );
     }
 }
 

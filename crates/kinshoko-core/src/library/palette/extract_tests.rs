@@ -43,9 +43,17 @@ fn sample(w: u32, h: u32, at: impl Fn(u32, u32) -> [u8; 4]) -> ColourSample {
     }
 }
 
+/// 取色，顺带核对结果存下之后读得回来：解码比类型严，取色有差错时在这里就会失败。
+#[track_caller]
+fn stored(sample: &ColourSample) -> ImagePalette {
+    let palette = extract(sample);
+    assert_eq!(ImagePalette::decode(&palette.encode()), Ok(palette));
+    palette
+}
+
 /// 先铺满底色，再一块一块盖上去。
 fn picture_on(ground: impl Fn(u32, u32) -> Rgb, blocks: &[Block]) -> ImagePalette {
-    extract(&sample(SIDE, SIDE, |x, y| {
+    stored(&sample(SIDE, SIDE, |x, y| {
         let [r, g, b] = blocks
             .iter()
             .rev()
@@ -65,7 +73,7 @@ fn picture(ground: Rgb, blocks: &[Block]) -> ImagePalette {
 fn strips(runs: &[(usize, [u8; 4])]) -> ImagePalette {
     let pixels: Vec<[u8; 4]> = runs.iter().flat_map(|&(n, p)| vec![p; n]).collect();
     let height = pixels.len() as u32 / 10;
-    extract(&sample(10, height, |x, y| pixels[(y * 10 + x) as usize]))
+    stored(&sample(10, height, |x, y| pixels[(y * 10 + x) as usize]))
 }
 
 fn with<const N: usize>(blocks: &[Block], more: [Block; N]) -> Vec<Block> {
@@ -211,8 +219,8 @@ fn a_small_tie_in_three_shades_is_one_accent() {
     );
     let accent = palette.accent().expect("领带占点缀槽");
     assert!(shades.contains(&accent.rgb()), "{accent:?}");
-    // 最深的一种离深色裙子更近，算在裙子名下；其余两种凑成点缀色。
-    assert!((0.0075..0.012).contains(&accent.area()), "{accent:?}");
+    assert!((accent.area() - 42.0 / 3600.0).abs() < 5e-4, "{accent:?}");
+    assert!(accent.share() > 0.02, "{accent:?}");
     assert!(accent.weight() >= 0.5);
     find(&palette, WHITE);
 }
@@ -304,6 +312,63 @@ fn an_accent_costs_no_main_colour() {
     assert_eq!(palette.slots().count(), 6);
 }
 
+/// 两种蓝各自不到 1.5%，浅的一种离灰蓝更近；合起来才够，不能让灰蓝分走。
+#[test]
+fn shades_beside_a_grey_blue_are_not_lost_to_it() {
+    let palette = picture(
+        WHITE,
+        &[
+            (15, 5, 30, 16, [55, 85, 115]),
+            (15, 21, 30, 14, [120; 3]),
+            (15, 35, 30, 13, [185; 3]),
+            (15, 48, 30, 12, [20, 22, 30]),
+            (28, 6, 5, 4, [20, 80, 150]),
+            (28, 11, 5, 4, [0, 30, 150]),
+        ],
+    );
+    // #1348 只有挑浅的 #145096 才留得住；这里同一种颜色的深浅总归在一起，挑哪种都行。
+    let accent = palette.accent().unwrap();
+    assert!((accent.area() - 40.0 / 3600.0).abs() < 5e-4, "{accent:?}");
+    assert_eq!(accent.rgb(), [0, 30, 150]);
+}
+
+#[test]
+fn several_shades_are_gathered_into_one_accent() {
+    let palette = picture(
+        WHITE,
+        &[
+            (15, 5, 30, 16, [185; 3]),
+            (15, 21, 30, 14, [120; 3]),
+            (15, 35, 30, 13, [70, 76, 84]),
+            (15, 48, 30, 12, [20, 22, 30]),
+            (28, 6, 7, 2, [0, 32, 160]),
+            (28, 9, 4, 4, [16, 48, 176]),
+            (28, 14, 5, 3, [0, 0, 112]),
+        ],
+    );
+    // 14 + 16 + 15 个像素全在它名下。#1348 按 RGB 距离挑中间的 #0020a0，这里 #1030b0 也够得着另两种。
+    let accent = palette.accent().unwrap();
+    assert!((accent.area() - 45.0 / 3600.0).abs() < 5e-4, "{accent:?}");
+    assert_eq!(accent.rgb(), [16, 48, 176]);
+}
+
+#[test]
+fn a_large_light_grey_beside_a_white_ground_keeps_its_own_slot() {
+    let palette = picture(
+        WHITE,
+        &[
+            (15, 5, 30, 22, [225; 3]),
+            (15, 27, 30, 12, [120; 3]),
+            (15, 39, 30, 11, [70, 76, 84]),
+            (15, 50, 30, 10, [20, 22, 30]),
+            (28, 8, 5, 10, [230, 40, 50]),
+        ],
+    );
+    for rgb in [WHITE, [225; 3], [230, 40, 50]] {
+        find(&palette, rgb);
+    }
+}
+
 #[test]
 fn an_accent_is_kept_beside_a_different_vivid_main_colour() {
     let blocks = [
@@ -322,7 +387,7 @@ fn an_accent_is_kept_beside_a_different_vivid_main_colour() {
 #[test]
 fn an_antialiased_rim_does_not_hide_the_flat_ground() {
     let palette = picture(WHITE, &[(16, 4, 28, 56, [240; 3]), (17, 5, 26, 55, INK)]);
-    assert!((find(&palette, INK).share() - 0.5).abs() < 0.02);
+    assert_share(find(&palette, INK), 0.5);
     assert!(find(&palette, WHITE).is_backdrop());
 }
 
@@ -438,9 +503,9 @@ fn a_full_noise_image_and_a_single_pixel_are_handled() {
             [r, g, b, 255]
         })
         .collect();
-    let palette = extract(&sample(192, 192, |x, y| pixels[(y * 192 + x) as usize]));
+    let palette = stored(&sample(192, 192, |x, y| pixels[(y * 192 + x) as usize]));
     assert!(palette.slots().count() >= 5);
-    let one = extract(&sample(1, 1, |_, _| [9, 99, 199, 255]));
+    let one = stored(&sample(1, 1, |_, _| [9, 99, 199, 255]));
     assert_eq!(colours(&one), [[9, 99, 199]]);
 }
 

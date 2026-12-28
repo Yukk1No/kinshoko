@@ -15,6 +15,7 @@
 //! 与 #1348 的不同：
 //! - 边缘的像素按原图像素计色；
 //! - 颜色的远近在 OKLab 里量，门槛随之重定；
+//! - 同一种鲜艳颜色的深浅归在一起，不会被旁边的灰蓝、灰褐分走；
 //! - 点缀色有自己的一槽，不用换掉主色，所以主色里已有别的鲜艳颜色时也照样收；
 //! - 半透明的像素按不透明度计数，不是过半就算一整个。
 
@@ -147,8 +148,11 @@ pub(super) fn extract(sample: &ColourSample) -> ImagePalette {
 fn slot(cell: &Cell, area: u16, share: u16, kind: SlotKind) -> PaletteSlot {
     /// 只来自底色的颜色打这个折。
     const BACKDROP: f32 = 0.35;
-    /// 不鲜艳又不到这么多的颜色多半是零碎的阴影和过渡色，不参加查找。
+    /// 不到这么多的亮灰与中灰多半是零碎的阴影和高光，不参加查找。
+    /// 近黑的不在此列：寥寥几根墨线也该按黑色找得到。
     const SLIVER: f32 = 0.03;
+    const GREY: f32 = 0.03;
+    const INK: f32 = 0.3;
 
     let part = f32::from(share) / f32::from(WHOLE);
     let presence = (part / FULL).sqrt().min(1.0);
@@ -163,7 +167,7 @@ fn slot(cell: &Cell, area: u16, share: u16, kind: SlotKind) -> PaletteSlot {
         share,
         weight: (weight * 255.0).round().max(1.0) as u8,
         kind,
-        searchable: kind == SlotKind::Accent || part >= SLIVER || cell.lab.chroma() >= VIVID,
+        searchable: part >= SLIVER || cell.lab.chroma() >= GREY || cell.lab.l < INK,
     }
 }
 
@@ -409,26 +413,26 @@ fn accent_of(kept: &[Cell], counts: &[f64], ground: Option<Oklab>) -> Option<usi
 
 /// 主色都不像的鲜艳小块颜色里最显眼的一种；凑不够 `enough` 个像素的不算。
 fn extra_vivid(picked: &[Cell], cells: &[Cell], enough: f64) -> Option<Cell> {
-    let gap = |cell: &Cell| separation(picked[nearest(picked, cell.lab)].lab, cell.lab);
-    let mut lively: Vec<(Cell, f32)> = cells
+    let mut lively: Vec<Cell> = cells
         .iter()
         .filter(|cell| cell.lab.chroma() >= VIVID)
-        .map(|cell| (*cell, gap(cell)))
-        .filter(|&(_, gap)| gap >= APART)
+        .filter(|cell| {
+            picked
+                .iter()
+                .all(|other| separation(other.lab, cell.lab) >= APART)
+        })
+        .copied()
         .collect();
-    lively.sort_by(|(a, _), (b, _)| b.count.total_cmp(&a.count));
-    // 只数最后会算到它名下的：离某种主色更近的，收了它也归不过来。
+    lively.sort_by(|a, b| b.count.total_cmp(&a.count));
     let reach = |from: &Cell| -> f64 {
         lively
             .iter()
-            .filter(|(cell, gap)| {
-                separation(cell.lab, from.lab) < *gap && same_hue(cell.lab, from.lab)
-            })
-            .map(|(cell, _)| cell.count)
+            .filter(|cell| same_hue(cell.lab, from.lab))
+            .map(|cell| cell.count)
             .sum()
     };
     let mut best: Option<(Cell, f64)> = None;
-    for (cell, _) in lively.iter().take(ACCENT_CANDIDATES) {
+    for cell in lively.iter().take(ACCENT_CANDIDATES) {
         // 主色里已有的鲜艳颜色，它的深浅不算另一种点缀色。
         if picked
             .iter()
@@ -455,18 +459,24 @@ fn total(cells: &[Cell]) -> f64 {
     cells.iter().map(|cell| cell.count).sum()
 }
 
+/// 一种颜色算到哪一种名下：鲜艳的先找同一种颜色的深浅，找不到再找最近的。
+/// 只看远近的话，小领带的暗部会算进旁边的灰蓝裙子。
 fn nearest(picked: &[Cell], lab: Oklab) -> usize {
-    let mut best = (0, f32::INFINITY);
-    for (i, cell) in picked.iter().enumerate() {
-        let gap = separation(cell.lab, lab);
-        if gap < best.1 {
-            best = (i, gap);
-        }
-    }
-    best.0
+    let shade = |cell: &Cell| {
+        cell.lab.chroma() >= VIVID && lab.chroma() >= VIVID && same_hue(cell.lab, lab)
+    };
+    let closest = |only_shades: bool| {
+        picked
+            .iter()
+            .enumerate()
+            .filter(|(_, cell)| !only_shades || shade(cell))
+            .min_by(|(_, a), (_, b)| separation(a.lab, lab).total_cmp(&separation(b.lab, lab)))
+            .map(|(i, _)| i)
+    };
+    closest(true).or_else(|| closest(false)).unwrap_or(0)
 }
 
-/// 每一格算进最近的那一种，得出每种颜色有多少像素。
+/// 每一格算进 [`nearest`] 的那一种，得出每种颜色有多少像素。
 fn divide(picked: &[Cell], cells: &[Cell]) -> Vec<f64> {
     let mut counts = vec![0.0; picked.len()];
     for cell in cells {
