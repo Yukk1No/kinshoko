@@ -322,7 +322,7 @@
       const w = 104;
       under.innerHTML =
         colors.map((k, i) => (finding(k.hex) ? `<i class="finding-line" style="left:${hits[i] + 3}px;width:${hits[i + 1] - hits[i] - 6}px"></i>` : "")).join("") +
-        (c ? `<div class="copy-tag" style="left:${clamp(mid - w / 2, 0, W - w)}px;width:${w}px"><i class="tag-string" style="left:${clamp(mid - clamp(mid - w / 2, 0, W - w), 12, w - 12)}px"></i><button data-act="copy" data-hex="${c.hex}" aria-label="复制 ${hex}">${st.copied === hex ? `${icon("Check", 12, 2)}<span>已复制</span>` : `<span>${hex}</span>${icon("Copy", 12)}`}</button></div>` : "");
+        (c ? `<div class="copy-tag" ${finding(c.hex) ? "data-finding" : ""} style="left:${clamp(mid - w / 2, 0, W - w)}px;width:${w}px"><i class="tag-string" style="left:${clamp(mid - clamp(mid - w / 2, 0, W - w), 12, w - 12)}px"></i><button data-act="copy" data-hex="${c.hex}" aria-label="复制 ${hex}">${st.copied === hex ? `${icon("Check", 12, 2)}<span>已复制</span>` : `<span>${hex}</span>${icon("Copy", 12)}`}</button></div>` : "");
     } else
       under.innerHTML = `<div class="find-row"><span class="find-lead">${icon("Search", 13)}找同色</span>${colors.map((c, i) => `<button data-act="find" data-hex="${c.hex}" data-i="${i}" aria-pressed="${finding(c.hex)}" ${st.look === i ? "data-look" : ""} ${tip(`找${nameOf(c.hex)}的图`)}>${pip(c.hex)}${finding(c.hex) ? `<i class="find-on">${icon("Check", 11, 2.6)}</i>` : ""}</button>`).join("")}</div>`;
   }
@@ -372,7 +372,7 @@
     drawWall(res);
     drawToast();
     dabs();
-    if (st.panel && st.plan === 1) wheelPaint();
+    if ($(".wheel")) wheelPaint();
     if (st.plan === 2 && $(".p2-spec")) specPaint();
     const count = $(".result-count");
     if (count) count.title = "查找到的张数";

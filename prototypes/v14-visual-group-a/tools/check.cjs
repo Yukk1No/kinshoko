@@ -96,6 +96,38 @@ const url = `file://${path.join(__dirname, "..", "index.html")}?`;
     ok(`方案 ${plan} 最窄窗口收起详情：点查找钮能选颜色`, (await p.locator(plan === 1 ? ".p1-box" : ".p2-spec").count()) === 1);
     await p.close();
   }
+  // 底部控制条与折叠区
+  p = await open("");
+  const press = (name) => p.locator("#bar button", { hasText: name }).click();
+  const has = async (sel) => (await p.locator(sel).count()) > 0;
+  await press("方案 2");
+  ok("控制条：切到方案 2", await has('#app[data-plan="2"] .p2-spec, #app[data-plan="2"] .find-row'));
+  await press("夜间");
+  ok("控制条：切到夜间", await has('html[data-theme="dark"]'));
+  await press("以图搜图");
+  ok("控制条：以图搜图", await has(".p2-deck"));
+  for (const [plan, act] of [["方案 2", ".cut-more"], ["方案 1", ".pocket-face"]]) {
+    await press(plan);
+    const shut = await p.locator(".wall .card").count();
+    await p.locator(act).click();
+    const wide = await p.locator(".wall .card").count();
+    ok(`${plan} 展开没那么像：28 张都在`, wide === 28 && shut < 28 && (await has(`${act}[aria-expanded="true"]`)), `${shut} ${wide}`);
+    await p.locator(act).click();
+    ok(`${plan} 再点收起`, (await p.locator(".wall .card").count()) === shut);
+  }
+  await press("临时读取一块");
+  ok("控制条：临时读取，出现等待小条", await has(".slip"));
+  await press("纯白与点缀色");
+  ok("控制条：换场景时等待结束", !(await has(".slip")));
+  await press("按颜色找图");
+  ok("控制条：按颜色找图", await has(".p1-box"));
+  await press("最窄 640");
+  ok("控制条：最窄窗口收折", await has(".fold-find"));
+  await press("宽窗口");
+  await press("日间");
+  ok("控制条：回到宽窗口与日间", !(await has(".fold-find")) && (await has('html[data-theme="light"]')));
+  await p.close();
+
   await browser.close();
   console.log(bad ? `${bad} 项没过` : "全部通过");
   process.exitCode = bad ? 1 : 0;

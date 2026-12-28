@@ -150,6 +150,9 @@ button:focus-visible,
   width: 100%;
   height: 100%;
   pointer-events: none;
+  /* 纸白在日间纸上、墨黑在夜间纸上也要认得出边，沿着笔触描一圈，不压平毛边 */
+  filter: drop-shadow(0 0 0.6px light-dark(rgba(43, 39, 71, 0.75), rgba(244, 236, 220, 0.8)))
+    drop-shadow(0 0 0.4px light-dark(rgba(43, 39, 71, 0.5), rgba(244, 236, 220, 0.6)));
 }
 
 /* ---- 侧栏 ---- */
@@ -1522,6 +1525,10 @@ button:focus-visible,
   width: 1px;
   height: 12px;
   background: var(--ink-3);
+}
+.copy-tag[data-finding] > .tag-string {
+  top: 6px;
+  height: 5px;
 }
 .copy-tag > button {
   display: flex;
