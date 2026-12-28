@@ -1,7 +1,8 @@
 // 应用外壳：图标轨、侧栏、顶栏、图片墙、详情面板。结构照 main 上的界面，样式来自 vendor/app-styles.css。
 (() => {
   const { nameOf, IMAGES, FOLDERS, SMART, TOL, paint } = window.Lib;
-  const { st, $, $$, esc, icon, tip, pip, byId, clamp, groups, groupName, alone, together, narrowed } = window.App;
+  const { st, $, esc, icon, tip, byId, groups, groupName, alone, together, narrowed } = window.App;
+  const { dabTag } = window.Wash;
 
   const railIcon = (body) => `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
   const rail = () => `<nav class="rail" aria-label="主导航"><div class="brand"><svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><path class="brand-mark" fill-rule="evenodd" d="M12 6 H20 A2 2 0 0 1 22 8 V27 L16 22.5 L10 27 V8 A2 2 0 0 1 12 6 Z M14.8 15.75 A3 3 0 1 1 17.2 15.75 L18 19.5 H14 Z"/></svg></div>
@@ -29,9 +30,11 @@
       return `<button class="search-lead" aria-label="${SMART.name} ${SMART.scope}"><span class="search-lead-icon">${icon("FolderSearch", 14)}</span><span class="search-lead-text"><span class="search-lead-name"><span class="k-name">${SMART.name}</span></span></span><span class="search-lead-chevron-box">${icon("ChevronDown", 12, 2)}</span></button>`;
     return `<span class="search-lead is-place"><span class="search-lead-icon">${icon("Folder", 14)}</span><span class="k-name">${st.scope}</span></span>`;
   };
-  const chips = () =>
-    st.tags.map((t) => `<li class="k-token is-condition is-topbar is-28"><span class="k-token-name">${esc(t)}</span><button class="k-token-action is-20" data-act="tag" data-v="${esc(t)}" ${tip(`去掉${t}`)}>${icon("X", 12)}</button></li>`).join("") +
-    groups().map((g) => `<li class="k-token is-condition is-topbar is-28 color-chip"><button class="chip-main" data-act="chip" data-i="${st.colors.indexOf(g[0])}" aria-label="颜色：${groupName(g)}"><span class="pip-row">${g.map((c) => pip(c.hex)).join("")}</span><span>${groupName(g)}</span></button><button class="k-token-action is-20" data-act="group-x" data-i="${st.colors.indexOf(g[0])}" ${tip(`去掉${groupName(g)}`)}>${icon("X", 12)}</button></li>`).join("");
+  const tagChips = () => st.tags.map((t) => `<li class="k-token is-condition is-topbar is-28"><span class="k-token-name">${esc(t)}</span><button class="k-token-action is-20" data-act="tag" data-v="${esc(t)}" ${tip(`去掉${t}`)}>${icon("X", 12)}</button></li>`).join("");
+  /** 选色区开着时，颜色都在下面摆着，顶栏只留一枚角标：几笔颜料叠在一起，写着几种。收起以后才写全。 */
+  const colorBadge = () => `<li class="color-sum"><button data-act="panel" aria-label="在找 ${st.colors.length} 种颜色，收起选色" title="${esc(groups().map(groupName).join("，"))}"><span class="sum-dabs">${st.colors.map((c) => dabTag(c.hex, 13, 13, "", 'data-r="6.5" data-rough="0.6"')).join("")}</span><span>${st.colors.length} 种颜色</span></button></li>`;
+  const colorChips = () => groups().map((g) => `<li class="k-token is-condition is-topbar is-28 color-chip"><button class="chip-main" data-act="chip" data-i="${st.colors.indexOf(g[0])}" aria-label="颜色：${groupName(g)}"><span class="chip-dabs">${g.map((c) => dabTag(c.hex, 18, 13)).join("")}</span><span>${groupName(g)}</span></button><button class="k-token-action is-20" data-act="group-x" data-i="${st.colors.indexOf(g[0])}" ${tip(`去掉${groupName(g)}`)}>${icon("X", 12)}</button></li>`).join("");
+  const chips = () => tagChips() + (!st.colors.length ? "" : st.panel ? colorBadge() : colorChips());
   const winButtons = () => `<div class="k-win-ctrls"><span class="k-win-div"></span><button class="k-win-btn" ${tip("最小化")}>${icon("Minus", 12)}</button><button class="k-win-btn" ${tip("最大化")}>${icon("Square", 10)}</button><button class="k-win-btn is-close" ${tip("关闭")}>${icon("X", 12)}</button></div>`;
   const tools = () => `<div class="topbar-tools"><button class="k-import" ${tip("导入")}>${icon("Download", 18)}${icon("ChevronDown", 12)}</button>${st.insp ? "" : `<button class="k-icon-btn" data-act="insp" ${tip("展开详情")}>${icon("PanelRight")}</button>${winButtons()}`}</div>`;
   const colorButton = () => `<button class="k-groups-btn color-btn" data-act="panel" ${st.panel ? "data-popup-open" : ""} aria-expanded="${st.panel}" ${tip("按颜色找")}>${icon("Palette", 17)}</button>`;
@@ -55,7 +58,7 @@
   function wall(list, W) {
     if (!list.length) {
       const wide = st.tol === 2;
-      return `<div class="none"><span class="none-pips">${st.colors.map((c) => pip(c.hex)).join("")}</span><b>${st.colors.length > 1 ? "没有同时带这些颜色的图" : "没有这种颜色的图"}</b><div>${wide ? "" : '<button class="k-btn" data-act="tol" data-v="2">放宽到同色系</button>'}<button class="k-btn" data-act="colors-clear">清空颜色</button></div></div>`;
+      return `<div class="none"><span class="none-pips">${st.colors.map((c) => dabTag(c.hex, 34, 20)).join("")}</span><b>${st.colors.length > 1 ? "没有同时带这些颜色的图" : "没有这种颜色的图"}</b><div>${wide ? "" : '<button class="k-btn" data-act="tol" data-v="2">放宽到同色系</button>'}<button class="k-btn" data-act="colors-clear">清空颜色</button></div></div>`;
     }
     const n = Math.max(2, Math.round(W / 236));
     const w = (W - GAP * (n - 1)) / n;
@@ -93,16 +96,17 @@
     const done = st.copied && (!c || st.copied === hex);
     const amount = c ? `<span class="insp-amount">${st.values ? `明度 ${Math.round(window.Stroke.lightness(c.hex))}` : `${Math.round(c.share * 100)}%`}</span>` : "";
     const all = st.copied?.includes(" ");
-    const reading = done ? `<span class="insp-copied">${icon("Check", 12, 2)}<span>已复制</span></span>${all ? "" : `<b>${st.copied}</b>`}` : c ? `${amount}<b>${hex}</b>` : "";
-    return `<div class="insp-look"><div class="insp-size"><span class="insp-frame" style="width:${(it.w / long) * 12}px;height:${(it.h / long) * 12}px"></span><span class="insp-dims">${it.w} × ${it.h}</span><span class="insp-ratio">${ratio(it.w, it.h)}</span><span class="insp-reading" ${reading ? "data-reading" : ""} role="status">${reading}</span><button class="k-icon-btn is-sm insp-values" data-act="values" aria-pressed="${st.values}" ${tip("看明度")}>${icon("Contrast", 16)}</button><button class="k-icon-btn is-sm" data-act="copy-all" ${tip("复制整组配色")}>${icon("Copy", 16)}</button></div>
-      <div class="card-look" data-role="look" ${c ? "data-looking" : ""}><div class="insp-stroke" role="group" aria-label="这张图的颜色" ${st.values ? "data-values" : ""}><canvas data-on></canvas><div class="stroke-hits"></div></div><div class="find-row"></div></div></div>`;
+    const seek = !done && colors[st.dot] ? dotTip(colors[st.dot].hex) : "";
+    const reading = seek ? seek : done ? `<span class="insp-copied">${icon("Check", 12, 2)}<span>已复制</span></span>${all ? "" : `<b>${st.copied}</b>`}` : c ? `${amount}<b>${hex}</b>` : "";
+    return `<div class="insp-look"><div class="insp-size"><span class="insp-frame" style="width:${(it.w / long) * 12}px;height:${(it.h / long) * 12}px"></span><span class="insp-dims">${it.w} × ${it.h}</span><span class="insp-ratio">${ratio(it.w, it.h)}</span><span class="insp-reading ${seek ? "dot-tip" : ""}" ${reading ? "data-reading" : ""} role="status">${reading}</span><button class="k-icon-btn is-sm insp-values" data-act="values" aria-pressed="${st.values}" ${tip("看明度")}>${icon("Contrast", 16)}</button><button class="k-icon-btn is-sm" data-act="copy-all" ${tip("复制整组配色")}>${icon("Copy", 16)}</button></div>
+      <div class="card-look" data-role="look" ${c ? "data-looking" : ""} ${st.values ? "data-values" : ""}><div class="insp-stroke" role="group" aria-label="这张图的颜色" ${st.values ? "data-values" : ""}><canvas data-on></canvas><div class="stroke-hits"></div></div>${st.values ? `<div class="insp-ruler is-shown" aria-hidden="true">${colors.map((o, i) => `<i ${i === st.look ? "data-on" : ""} style="left:${window.Stroke.lightness(o.hex)}%;--own:${o.hex};--dot:${Math.round(7 + 8 * Math.sqrt(o.share))}px"></i>`).join("")}</div>` : ""}<div class="find-row"></div></div></div>`;
   }
-  /** 找同色圆点的预告：库里有几张；这里已经有条件时，再说点了以后剩几张。 */
+  /** 找同色的预告，写在尺寸行里平时写占比和色号的地方，不另弹浮层：库里几张；已经有条件时，再说点了以后剩几张。 */
   const dotTip = (hex) => {
     const on = finding(hex);
     const n = alone(hex, IMAGES).length;
     const more = on ? "再点取消" : st.colors.length ? `点了剩 ${together(hex).length} 张` : narrowed() ? `这里有 ${together(hex).length} 张` : "";
-    return `<b>${n ? `库里有 ${n} 张同色图` : "库里没有同色图"}</b>${more ? `<span>${more}</span>` : ""}`;
+    return `<span>${n ? `库里有 ${n} 张` : "库里没有"}</span>${more ? `<b>${more}</b>` : ""}`;
   };
   /** 色卡要量宽度才排得出分界，画完再补上按钮。 */
   function lookPaint() {
@@ -112,26 +116,19 @@
     const colors = colorsOf(it);
     const W = box.clientWidth;
     const S = window.Stroke;
-    paint($("canvas", box), { id: it.id, colors, width: W, focus: st.values ? -1 : st.look, values: st.values });
+    paint($("canvas", box), { id: it.id, colors, width: W, focus: st.values ? -1 : st.look >= 0 ? st.look : st.dot, values: st.values });
     const hits = S.hitsOf(S.strokeStyle(it.id).medium, colors, W);
     $(".stroke-hits", box).innerHTML = colors.map((c, i) => `<button type="button" data-act="copy" data-hex="${c.hex}" data-i="${i}" ${st.look === i ? "data-look" : ""} aria-label="复制 ${c.hex.toUpperCase()}" style="left:${hits[i]}px;width:${hits[i + 1] - hits[i]}px"></button>`).join("");
-    const size = 30;
-    // 圆点尽量对着自己那一段颜料；挨得太近时依次让开
-    const at = colors.map((_, i) => (hits[i] + hits[i + 1]) / 2 - size / 2);
-    for (let i = 0; i < at.length; i++) at[i] = Math.max(i ? at[i - 1] + size : -5, at[i]);
-    for (let i = at.length - 1, max = W - size + 5; i >= 0; i--, max = at[i + 1] - size) at[i] = Math.min(max, at[i]);
+    // 每段颜料下面一格索引：一道细线对着自己那一段，线下写库里有几张同色图。第一段最长，把“找”和“张”写全，后面几格只写数
     $(".find-row").innerHTML = colors.map((c, i) => {
       const on = finding(c.hex);
-      return `<button data-act="find" data-hex="${c.hex}" data-i="${i}" aria-pressed="${!!on}" ${st.dot === i ? "data-hot" : ""} aria-label="找${nameOf(c.hex)}的图，库里有 ${alone(c.hex, IMAGES).length} 张" style="left:${at[i].toFixed(1)}px"><i class="dot" style="--own:${c.hex}">${on ? icon("Check", 12, 2.6) : icon("Search", 11, 2.4)}</i></button>`;
-    }).join("") + (st.dot >= 0 && colors[st.dot] ? `<div class="dot-tip" role="tooltip" style="--at:${(at[st.dot] + size / 2).toFixed(1)}px">${dotTip(colors[st.dot].hex)}</div>` : "");
-    const bubble = $(".dot-tip");
-    if (bubble) {
-      const x = at[st.dot] + size / 2;
-      const l = clamp(x - bubble.offsetWidth / 2, 0, W - bubble.offsetWidth);
-      bubble.style.left = `${l}px`;
-      bubble.style.setProperty("--at", `${x - l}px`);
-    }
-    for (const el of $$(".find-row .dot")) el.dataset.on = window.Lib.lch(getComputedStyle(el).getPropertyValue("--own").trim()).L > 0.66 ? "light" : "dark";
+      const n = alone(c.hex, IMAGES).length;
+      const [x, w] = [hits[i], hits[i + 1] - hits[i]];
+      const say = i ? `${n}` : w >= 92 ? `同色 ${n} 张` : w >= 56 ? `${n} 张` : `${n}`;
+      const tight = w < 44; // 最短的几段：勾小一号，字仍对着自己那一段
+      const mark = on ? icon("Check", tight ? 10 : 12, 2.4) : i ? "" : icon("Search", 12, 2);
+      return `<button data-act="find" data-hex="${c.hex}" data-i="${i}" aria-pressed="${!!on}" ${st.dot === i ? "data-hot" : ""} ${n ? "" : "data-none"} ${tight ? "data-tight" : ""} aria-label="找${nameOf(c.hex)}的图，库里有 ${n} 张" style="left:${x.toFixed(1)}px;width:${w.toFixed(1)}px"><span>${mark}${say}</span></button>`;
+    }).join("");
   }
   const inspBody = () => {
     const it = byId(st.sel);

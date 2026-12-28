@@ -24,12 +24,14 @@
     drawWall(list);
     A.rulerPaint();
     A.lookPaint();
+    window.Wash.dabs($(".topbar"));
     drawToast();
     controls();
   }
   function drawWall(list = results()) {
     const el = $(".wall");
     el.innerHTML = A.wall(list, el.clientWidth - 24);
+    window.Wash.dabs(el);
   }
   /** 拖着的时候只换墙和张数，尺子自己画自己的。 */
   A.drawResults = () => {
@@ -55,6 +57,10 @@
     $(".insp-reading", old).replaceWith($(".insp-reading", next));
     $(".insp-values", old).setAttribute("aria-pressed", st.values);
     $(".insp-stroke", old).toggleAttribute("data-values", st.values);
+    $(".insp-ruler", old)?.remove();
+    const ruler = $(".insp-ruler", next);
+    if (ruler) $(".insp-stroke", old).after(ruler);
+    $(".card-look", old).toggleAttribute("data-values", st.values);
     A.lookPaint();
   };
   const drawToast = () => {

@@ -5,11 +5,12 @@ const url = `file://${path.join(__dirname, "..", "index.html")}?embed&`;
 const enc = (q) => encodeURI(q).replaceAll("+", "%2B").replaceAll("#", "%23");
 (async () => {
   const browser = await chromium.launch();
-  let bad = 0;
-  const ok = (name, pass, got = "") => { if (!pass) bad++; console.log(`${pass ? "过" : "没过"}　${name}${pass ? "" : `　${got}`}`); };
+  const only = process.argv.slice(2);
+  let [all, bad] = [0, 0];
+  const ok = (name, pass, got = "") => { all++; if (!pass) bad++; console.log(`${pass ? "过" : "没过"}　${name}${pass ? "" : `　${got}`}`); };
   const open = async (query, size = { width: 1440, height: 900 }) => {
     const page = await browser.newPage({ viewport: size });
-    page.setDefaultTimeout(8000);
+    page.setDefaultTimeout(30000);
     page.on("pageerror", (e) => ok(`页面没有报错 ${query}`, false, e.message));
     await page.addInitScript(() => { window.wrote = []; Object.defineProperty(navigator, "clipboard", { value: { writeText: async (t) => { window.wrote.push(t); } } }); });
     await page.goto(url + enc(query));
@@ -108,6 +109,7 @@ const enc = (q) => encodeURI(q).replaceAll("+", "%2B").replaceAll("#", "%23");
       const p = await open("scope=all&view=g01");
       const r = await p.locator(".drop-host, .viewer-stage, .board").first().boundingBox();
       await p.mouse.move(r.x + r.width * 0.55, r.y + r.height * 0.45, { steps: 3 });
+      await p.locator(".drop-live").waitFor(); // 第一次要先把图读进来
       ok("移动时只有小牌子", (await p.locator(".drop-live").count()) === 1 && (await p.locator(".drop-card").count()) === 0);
       const z = (await S(p)).zoom;
       await p.mouse.down(); await p.mouse.up();
@@ -141,11 +143,91 @@ const enc = (q) => encodeURI(q).replaceAll("+", "%2B").replaceAll("#", "%23");
       ok("点叉：只去掉这一种", (await S(p)).colors.length === 5);
       await p.locator(".strip-open").click();
       ok("微调：展开选色尺", (await p.locator(".ruler-panel").count()) === 1);
+      ok("展开以后条件和工具仍在一行", (await p.locator(".cond").boundingBox()).height < 40, (await p.locator(".cond").boundingBox()).height);
       const panel = await p.locator(".ruler-panel").boundingBox();
       const wall = await p.locator(".stage").first().boundingBox();
       ok("选色尺不盖住画作", panel.y + panel.height <= wall.y + 0.5, `${panel.y + panel.height} / ${wall.y}`);
       await p.getByRole("button", { name: "清空" }).first().click();
       ok("清空：一种不留", (await S(p)).colors.length === 0);
+      await p.close();
+    },
+    async 顶栏让位() {
+      const p = await open("");
+      ok("选色区开着：顶栏没有颜色胶囊，只有一枚角标", (await p.locator(".topbar .color-chip").count()) === 0 && (await p.locator(".color-sum").innerText()).trim() === "3 种颜色");
+      const seen = await p.locator(".color-sum > button").evaluate((n) => { const s = getComputedStyle(n); return [s.backgroundColor, s.boxShadow, n.querySelectorAll("svg").length].join(); });
+      ok("角标没有底、没有边、没有叉", seen === "rgba(0, 0, 0, 0),none,0", seen);
+      await p.locator(".color-sum > button").click();
+      const chips = await p.locator(".topbar .color-chip").allInnerTexts();
+      ok("收起选色区：顶栏写回完整条件", (await p.locator(".ruler-panel").count()) === 0 && chips.map((t) => t.trim()).join() === "灰紫,樱粉 或 暖黄", chips.join());
+      await p.close();
+    },
+    async 看到即点到() {
+      await Promise.all(["light", "dark"].map(async (theme) => {
+        const p = await open(`scope=all&colors=&theme=${theme}`);
+        const off = await p.evaluate(() => {
+          const { washHex, BLEED, scale } = window.Wash;
+          const { lch } = window.Lib;
+          const c = document.querySelector(".hue .wash").getContext("2d", { willReadFrequently: true });
+          const k = scale();
+          const host = document.querySelector(".hue");
+          let worst = 0;
+          for (const lane of ["vivid", "muted"]) {
+            const el = host.querySelector(`.${lane}`);
+            for (let i = 1; i < 24; i++) for (const v of [0.25, 0.5, 0.75]) {
+              const [x, y] = [(host.clientWidth * i) / 24, el.offsetTop + el.clientHeight * v];
+              const d = c.getImageData((x + BLEED) * k - 4, (y + BLEED) * k - 2, 8, 4).data;
+              const rgb = [0, 0, 0];
+              for (let j = 0; j < d.length; j += 4) for (const t of [0, 1, 2]) rgb[t] += d[j + t] / 32;
+              const lab = (hex) => { const o = lch(hex); return [o.L, o.C * Math.cos((o.h * Math.PI) / 180), o.C * Math.sin((o.h * Math.PI) / 180)]; };
+              const a = lab(`#${rgb.map((n) => Math.round(n).toString(16).padStart(2, "0")).join("")}`);
+              const b = lab(washHex(lane, x / host.clientWidth, v));
+              worst = Math.max(worst, Math.hypot(...a.map((n, t) => n - b[t])));
+            }
+          }
+          return worst;
+        });
+        ok(`色谱上看到的就是点到的颜色，${theme === "dark" ? "夜间" : "日间"}`, off < 0.045, off.toFixed(3));
+        await p.close();
+      }));
+    },
+    async 极限色() {
+      for (const theme of ["light", "dark"]) for (const [name, sel, i] of [["纯白", "white-rabbit", 0], ["鲜红", "white-rabbit", 4], ["纯黑", "ink-moon", 0], ["灰紫", "dusk-mauve", 0]]) {
+        const p = await open(`scope=all&colors=&sel=${sel}&find=${i}&theme=${theme}`);
+        const r = await p.evaluate((at) => {
+          const box = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+          const lum = (css) => { box.clearRect(0, 0, 1, 1); box.fillStyle = css; box.fillRect(0, 0, 1, 1); const f = (v) => ((v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4); const d = box.getImageData(0, 0, 1, 1).data; return 0.2126 * f(d[0]) + 0.7152 * f(d[1]) + 0.0722 * f(d[2]); };
+          const ratio = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+          const paper = getComputedStyle(document.querySelector(".inspector")).backgroundColor;
+          const all = [...document.querySelectorAll(".find-row > button")];
+          const rest = all.find((_, k) => k !== at);
+          return [ratio(getComputedStyle(rest).color, paper), ratio(getComputedStyle(all[at], "::before").backgroundColor, paper), all[at].querySelectorAll("svg").length];
+        }, i);
+        ok(`${name}，${theme === "dark" ? "夜间" : "日间"}：没选的字过 4.5，选中的墨线过 3`, r[0] >= 4.5 && r[1] >= 3 && r[2] === 1, r.join());
+        await p.close();
+      }
+    },
+    async 看明度() {
+      const p = await open("scope=all&colors=&sel=night-window");
+      await p.locator('[data-act="values"]').click();
+      ok("看明度时换成明度尺，不和找同色叠着", (await p.locator(".insp-ruler").isVisible()) && !(await p.locator(".find-row").isVisible()));
+      await p.locator('[data-act="values"]').click();
+      ok("关掉看明度，找同色回来", (await p.locator(".insp-ruler").count()) === 0 && (await p.locator(".find-row").isVisible()));
+      await p.locator(".find-row > button").nth(1).hover();
+      const fits = await p.locator(".insp-size").evaluate((n) => { const r = [...n.children].filter((c) => c.offsetWidth).map((c) => c.getBoundingClientRect()); return n.clientHeight === 24 && r.every((c, i) => !i || c.left >= r[i - 1].right - 0.5) && r.at(-1).right <= n.getBoundingClientRect().right + 6; });
+      ok("找同色的预告写在尺寸行里，仍是一行", fits);
+      await p.close();
+    },
+    async 字号() {
+      const p = await open("scope=all&view=g01&at=0.62,0.455&insp=1");
+      const q = await open("");
+      const sizes = (page, s) => page.evaluate((sel) => [...new Set([...document.querySelectorAll(sel)].filter((n) => n.textContent.trim()).map((n) => getComputedStyle(n).fontSize))], s);
+      const got = [...(await sizes(p, ".drops, .drops *")), ...(await sizes(q, ".ruler-panel, .ruler-panel *, .insp-look *"))];
+      ok("字号只有 16、13、12", got.every((v) => ["16px", "13px", "12px"].includes(v)), got.join());
+      await Promise.all([p.close(), q.close()]);
+    },
+    async 中等宽度() {
+      const p = await open("", { width: 1304, height: 815 });
+      ok("1304 宽的窗口：条件和三档在同一行", (await p.locator(".cond").boundingBox()).height < 40, (await p.locator(".cond").boundingBox()).height);
       await p.close();
     },
     async 不遮挡() {
@@ -157,8 +239,9 @@ const enc = (q) => encodeURI(q).replaceAll("+", "%2B").replaceAll("#", "%23");
       await p.close();
     },
   };
-  await Promise.all(Object.entries(jobs).map(([name, run]) => run().catch((e) => ok(name, false, e.message.split("\n").slice(0, 3).join(" ")))));
+  // 一组一组来：同时开十几页，机器慢时会等到超时，看着像没过
+  for (const [name, run] of Object.entries(jobs)) if (!only.length || only.includes(name)) await run().catch((e) => ok(name, false, e.message.split("\n").slice(0, 3).join(" ")));
   await browser.close();
-  console.log(bad ? `${bad} 项没过` : "全部通过");
+  console.log(bad ? `${all} 项里 ${bad} 项没过` : `${all} 项全部通过`);
   process.exitCode = bad ? 1 : 0;
 })();

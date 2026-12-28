@@ -1,7 +1,8 @@
 // 查看器：顶行照应用里的样子。吸管指到哪里，旁边就写色号和张数；点一下停住，可以复制或去找同色。
 (() => {
   const { nameOf, IMAGES } = window.Lib;
-  const { st, $, icon, tip, byId, clamp, alone, pip } = window.App;
+  const { st, $, icon, tip, byId, clamp, alone } = window.App;
+  const { dabTag, dabs } = window.Wash;
 
   // ---- 读像素。双击打开网页时浏览器不让读旁边的图片文件，所以读 vendor/px 里的一份
   const boards = new Map();
@@ -31,11 +32,13 @@
   /** 放大的一小块，中间一格就是吸到的颜色。 */
   const zoomPaint = (canvas, b, u, v) => {
     const n = 11;
-    const k = 3 * n * 2;
-    canvas.width = canvas.height = k * 2;
+    const cell = 12;
+    const rows = canvas.clientHeight > canvas.clientWidth * 1.2 ? 15 : n; // 卡片里的一块是竖的，格子仍是方的
+    canvas.width = n * cell;
+    canvas.height = rows * cell;
     const c = canvas.getContext("2d");
     c.imageSmoothingEnabled = false;
-    c.drawImage(b.canvas, Math.floor(u * b.w) - (n - 1) / 2, Math.floor(v * b.h) - (n - 1) / 2, n, n, 0, 0, k * 2, k * 2);
+    c.drawImage(b.canvas, Math.floor(u * b.w) - (n - 1) / 2, Math.floor(v * b.h) - (rows - 1) / 2, n, rows, 0, 0, canvas.width, canvas.height);
   };
 
   // ---------------------------------------------------------------- 顶行与舞台
@@ -80,9 +83,10 @@
 
   const thumbs = (list) => {
     const show = list.slice(0, 5);
-    const rest = list.length - show.length;
-    return show.length ? `<div class="drop-thumbs">${show.map((a, i) => `<span style="background-image:url(art/${a.id}.webp)">${rest > 0 && i === show.length - 1 ? `<b>+${rest}</b>` : ""}</span>`).join("")}</div>` : "";
+    return show.length ? `<div class="drop-thumbs">${show.map((a) => `<span style="background-image:url(art/${a.id}.webp)"></span>`).join("")}</div>` : "";
   };
+  /** 跟着指针的小牌：左边放大的一小块，右边一笔颜料、色号和张数。看图和图片墙上取色用同一张。 */
+  const liveTag = (hex, n) => `<div class="drop-live"><span class="lens"><canvas></canvas><i></i></span><div class="live-say"><p>${dabTag(hex, 22, 14)}<b class="drop-hex">${hex.toUpperCase()}</b></p><p><span class="drop-name">${nameOf(hex)}</span><span class="drop-n">${n ? `${n} 张同色` : "没有同色图"}</span></p></div></div>`;
   /** 一直跟着的是小条，点一下停住后长成小卡片；两样都放在取色点旁边，不盖住它。 */
   const drops = async () => {
     const v = st.view;
@@ -102,11 +106,11 @@
     const key = `${v.at ? "card" : "live"}/${hex}/${st.copied === HEX}`;
     if (host.dataset.key !== key || !host.firstChild) {
       host.dataset.key = key;
-      const lens = `<span class="lens" style="--own:${hex}"><canvas></canvas><i></i></span>`;
-      const head = `<div class="drop-head">${lens}<div><b class="drop-hex">${HEX}</b><span class="drop-name">${nameOf(hex)}</span><p>${v.at ? n : same.length ? `${same.length} 张同色` : "没有同色图"}</p></div></div>`;
+      const lens = '<span class="lens"><canvas></canvas><i></i></span>';
       host.innerHTML = `<i class="drop-line"></i><i class="drop-at" style="--own:${hex}"></i>` + (v.at
-        ? `<div class="drop-card" role="dialog" aria-label="取到的颜色">${head}${thumbs(same)}<div class="drop-acts"><button class="k-btn" data-act="copy" data-hex="${hex}" data-from="drop">${st.copied === HEX ? `${icon("Check", 14, 2)}已复制` : `${icon("Copy", 14)}复制色号`}<kbd>C</kbd></button><button class="k-btn is-main" data-act="view-find" data-hex="${hex}" ${same.length ? "" : "disabled"}>${icon("Search", 14)}找同色<kbd>Enter</kbd></button></div></div>`
-        : `<div class="drop-live">${head}</div>`);
+        ? `<div class="drop-card" role="dialog" aria-label="取到的颜色"><div class="drop-paint">${dabTag(hex, 184, 64, "", 'data-r="12" data-rough="1.5"')}${lens}</div><div class="drop-head"><b class="drop-hex">${HEX}</b><span class="drop-name">${nameOf(hex)}</span><span class="drop-n">${n}</span></div>${thumbs(same)}<div class="drop-acts"><button class="k-btn is-quiet" data-act="copy" data-hex="${hex}" data-from="drop" ${st.copied === HEX ? "data-done" : ""}>${st.copied === HEX ? `${icon("Check", 14, 2)}已复制` : `${icon("Copy", 14)}复制色号`}<kbd>C</kbd></button><button class="k-btn is-main" data-act="view-find" data-hex="${hex}" ${same.length ? "" : "disabled"}>${icon("Search", 14)}找同色<kbd>Enter</kbd></button></div></div>`
+        : liveTag(hex, same.length));
+      dabs(host);
     }
     zoomPaint($(".lens > canvas", host), b, u, y);
     // 往画面外侧放，少挡中间的画；那边放不下就换一边，上下都收在舞台里
@@ -118,7 +122,7 @@
     const right = roomR && (px >= f.W / 2 || !roomL);
     const left = right ? px + away : px - away - w;
     const fits = left >= 8;
-    const top = fits ? clamp(py - (v.at ? 46 : h / 2), 12, f.H - h - 12) : py + away + h + 12 <= f.H ? py + away : py - away - h;
+    const top = fits ? clamp(py - (v.at ? 40 : h / 2), 12, f.H - h - 12) : py + away + h + 12 <= f.H ? py + away : py - away - h;
     Object.assign(card.style, { left: `${clamp(left, 8, f.W - w - 8)}px`, top: `${top}px` });
     Object.assign($(".drop-at", host).style, { left: `${px}px`, top: `${py}px` });
     Object.assign($(".drop-line", host).style, { display: v.at && fits ? "" : "none", left: `${right ? px + 11 : px - away}px`, top: `${py}px`, width: `${away - 11}px` });
@@ -166,7 +170,8 @@
     const hex = colorAt(b, ...at);
     const n = alone(hex).length;
     host.hidden = false;
-    host.innerHTML = `<div class="drop-live"><div class="drop-head"><span class="lens" style="--own:${hex}"><canvas></canvas><i></i></span><div><b class="drop-hex">${hex.toUpperCase()}</b><span class="drop-name">${nameOf(hex)}</span><p>${n ? `${n} 张同色` : "没有同色图"}</p></div></div></div>`;
+    host.innerHTML = liveTag(hex, n);
+    dabs(host);
     zoomPaint($(".lens > canvas", host), b, ...at);
     const main = $(".app-main").getBoundingClientRect();
     const [w, h] = [host.offsetWidth, host.offsetHeight];

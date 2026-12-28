@@ -1,19 +1,23 @@
-// 色谱尺：顶栏下面推开的一条，不盖在画上。
-// 上面一句写着在找什么；尺子上边是每种颜色有多少图，中间鲜艳，下面灰调，右边从白到黑；最下面一排常用色。
+// 选色区：顶栏下面推开的一条，不盖在画上。
+// 上面一句话写着在找什么；中间一幅水彩：远山是每种颜色有多少图，山下鲜艳一笔、灰调一笔，右边墨分十色；最下面一排试色。
+// 框住的地方颜料是足的，框外加水冲淡，和详情色卡“看其中一种”是同一个办法。
 (() => {
-  const { lch, maxC, rgbOf, hexOf, PRESETS, nameOf, TOL, stepOf, reachOf, paint } = window.Lib;
-  const { st, $, $$, icon, tip, pip, clamp, pool, alone, together, twin, groupName, groups } = window.App;
+  const { lch, PRESETS, nameOf, TOL, stepOf, reachOf } = window.Lib;
+  const { st, $, $$, icon, tip, clamp, pool, alone, together, twin, groups } = window.App;
+  const { BLEED, GREYS, xOf, yOf, hAt, washHex, washAt, spectrum, inks, compose, dabTag, dabs, paperOf } = window.Wash;
 
-  // ---------------------------------------------------------------- 条件：两只托盘，一只“同时有”，一只“任选其一”
+  // ---------------------------------------------------------------- 条件是一句话：散在纸上的每种都要有，盛在同一只碟里的有一种就行
   const slip = (c) => {
     const i = st.colors.indexOf(c);
     const name = nameOf(c.hex);
-    return `<span class="slip" draggable="true" data-i="${i}" ${i === st.cur ? "data-on" : ""}><button class="slip-main" data-act="cur" data-i="${i}" aria-pressed="${i === st.cur}">${pip(c.hex)}<span>${name}</span></button><button class="k-token-action is-20" data-act="color-x" data-i="${i}" ${tip(`去掉${name}`)}>${icon("X", 12)}</button></span>`;
+    return `<span class="slip" draggable="true" data-i="${i}" ${i === st.cur ? "data-on" : ""}><button class="slip-main" data-act="cur" data-i="${i}" aria-pressed="${i === st.cur}" ${tip(`微调${name}`)}>${dabTag(c.hex, 22, 15)}<span>${name}</span></button><button class="k-token-action is-20" data-act="color-x" data-i="${i}" ${tip(`去掉${name}`)}>${icon("X", 12)}</button></span>`;
   };
-  const take = (any) => {
-    const c = st.colors[st.cur];
-    return `<button class="tray-take" data-act="move" data-i="${st.cur}" ${tip(any ? `${nameOf(c.hex)}改成任选其一` : `${nameOf(c.hex)}改成一定要有`)}>${icon("Plus", 12, 2)}放入${pip(c.hex)}${nameOf(c.hex)}</button>`;
+  /** 换一边：碟里是“＋灰紫”，碟外写“改为任选其一”或“也要有”。写明动的是哪一种。 */
+  const take = (any, empty) => {
+    const name = nameOf(st.colors[st.cur].hex);
+    return `<button class="tray-take" data-act="move" data-i="${st.cur}" ${tip(any ? `${name}放进任选其一` : `${name}改为一定要有`)}>${empty || !any ? "" : icon("Plus", 12, 2)}<span>${any ? (empty ? `${st.fold ? "" : name}改为任选其一` : name) : `${name}也要有`}</span></button>`;
   };
+  const join = (list, word) => list.map((c, i) => `${i ? `<em>${word}</em>` : ""}${slip(c)}`).join("");
   const trays = () => {
     const n = st.colors.length;
     if (!n) return '<span class="cond-say">点一种颜色就开始找，可以接着点几种</span>';
@@ -21,67 +25,55 @@
     const all = st.colors.filter((c) => !c.any);
     const any = st.colors.filter((c) => c.any);
     const cur = st.colors[st.cur];
-    const box = (name, list, isAny) => `<span class="tray" data-any="${isAny ? 1 : 0}" ${list.length ? "" : "data-empty"}><span class="tray-name">${name}</span>${list.map(slip).join("")}${cur.any !== isAny ? take(isAny) : ""}</span>`;
-    return `${all.length || cur.any ? box("同时有", all, false) : ""}${all.length && any.length ? '<span class="tray-and">并且</span>' : ""}${box("任选其一", any, true)}`;
+    const must = all.length ? `<span class="tray" data-any="0">${st.fold && n > 2 ? "" : '<span class="tray-name">同时有</span>'}${join(all, "和")}</span>` : "";
+    const dish = any.length
+      ? `${all.length ? `<em class="tray-and">${st.fold ? "和" : "并且"}</em>` : ""}<span class="tray is-dish" data-any="1"><span class="tray-name">任选其一</span>${join(any, "或")}${cur.any ? "" : take(true)}</span>`
+      : `<span class="tray is-offer" data-any="1">${take(true, true)}</span>`;
+    return `${must}${dish}${cur.any ? `<span class="tray is-offer" data-any="0">${take(false)}</span>` : ""}`;
   };
-  // 三档按钮上画着框有多宽，和尺上的框是同一回事
-  const glyph = (i) => `<i class="tol-mark" data-t="${i}" aria-hidden="true"></i>`;
-  const tolSeg = () => `<div class="k-seg is-paper tol-seg" role="radiogroup" aria-label="找多宽">${TOL.map((t, i) => `<button type="button" class="k-seg-item" role="radio" data-act="tol" data-v="${i}" aria-checked="${i === st.tol}" ${i === st.tol ? "data-checked" : ""}>${glyph(i)}<span>${t.name}</span></button>`).join("")}</div>`;
+  const tolSeg = () => `<div class="k-seg is-paper tol-seg" role="radiogroup" aria-label="找多宽">${TOL.map((t, i) => `<button type="button" class="k-seg-item" role="radio" data-act="tol" data-v="${i}" aria-checked="${i === st.tol}" ${i === st.tol ? "data-checked" : ""}><span>${t.name}</span></button>`).join("")}</div>`;
   const pickButton = () => `<button class="k-icon-btn" data-act="pick" aria-pressed="${st.picking}" ${tip("从图上取色")}>${icon("Pipette", 16)}</button>`;
 
+  /** 常用色：试色纸上的十三笔，名字写在下面。选中的一笔底下划一道墨。 */
   const presets = () => {
     const here = pool();
     return `<div class="presets" role="group" aria-label="常用色">${PRESETS.map((p, i) => {
       const on = st.colors.some((c) => c.hex === p.hex);
       const n = alone(p.hex, here).length;
-      return `${i && PRESETS[i - 1].part !== p.part ? '<span class="preset-gap"></span>' : ""}<button class="preset" data-act="preset" data-hex="${p.hex}" aria-pressed="${on}" ${n ? "" : "data-none"} aria-label="${p.name}，${n ? `有 ${n} 张` : "没有图"}"><span class="dab" data-paint='["${p.hex}"]' data-w="18" data-h="15"></span><span>${p.name}</span></button>`;
+      return `${i && PRESETS[i - 1].part !== p.part ? '<span class="preset-gap"></span>' : ""}<button class="preset" data-act="preset" data-hex="${p.hex}" aria-pressed="${on}" ${n ? "" : "data-none"} aria-label="${p.name}，${n ? `有 ${n} 张` : "没有图"}">${dabTag(p.hex, 0, st.fold ? 18 : 20)}<span class="preset-name">${p.name}</span></button>`;
     }).join("")}</div>`;
   };
 
   const panel = (count) => {
     if (!st.panel) return st.fold && st.colors.length ? strip(count) : "";
-    return `<section class="ruler-panel" aria-label="按颜色找"><div class="cond"><div class="trays">${trays()}</div><div class="cond-tools">${st.fold && st.colors.length ? `<span class="cond-count">${count} 张</span><button class="k-btn is-quiet is-sm" data-act="colors-clear">清空</button>` : ""}${tolSeg()}${pickButton()}${st.fold ? `<button class="k-icon-btn is-up" data-act="panel" ${tip("收起")}>${icon("ChevronDown", 16)}</button>` : ""}</div></div>
+    const tools = st.fold
+      ? `${st.colors.length ? `<span class="cond-count">${count} 张</span><button class="k-btn is-quiet is-sm" data-act="colors-clear">清空</button>` : ""}${pickButton()}<button class="k-icon-btn is-up" data-act="panel" ${tip("收起")}>${icon("ChevronDown", 16)}</button>`
+      : `${tolSeg()}${pickButton()}`;
+    return `<section class="ruler-panel" aria-label="按颜色找" data-many="${st.colors.length > 3 ? 1 : 0}"><div class="cond"><div class="trays">${trays()}</div><div class="cond-tools">${tools}</div></div>
       <div class="ruler"><div class="lane-names" aria-hidden="true"><span>张数</span><span>鲜艳</span><span>灰调</span></div>
-      <div class="hue" data-role="hue"><canvas class="have"></canvas><canvas class="vivid"></canvas><canvas class="muted"></canvas><div class="frames"></div></div>
-      <div class="grey" data-role="grey"><canvas class="have"></canvas><div class="steps">${Array.from({ length: 10 }, (_, i) => `<i data-s="${9 - i}" style="background:${stepHex(9 - i)}"></i>`).join("")}</div><div class="frames"></div></div>
+      <div class="hue" data-role="hue"><canvas class="wash"></canvas><i class="ridge"></i><i class="vivid"></i><i class="muted"></i><div class="frames"></div></div>
+      <div class="grey" data-role="grey"><canvas class="wash"></canvas><i class="ridge"></i><i class="steps"></i><div class="frames"></div></div>
       <div class="ruler-tip" role="status" hidden></div></div>
-      ${presets()}</section>`;
+      <div class="ruler-foot">${presets()}${st.fold ? tolSeg() : ""}</div></section>`;
   };
   /** 最窄的窗口：平时只留一条，写着在找什么；每种都能直接去掉，点别处展开微调。 */
   const strip = (count) => {
     const list = groups();
-    const words = list.map((g, i) => `${i ? "<em>和</em>" : ""}<span class="bits">${g.map((c, j) => `${j ? "<em>或</em>" : ""}<span class="bit"><button class="bit-main" data-act="chip" data-i="${st.colors.indexOf(c)}" aria-label="微调${nameOf(c.hex)}">${pip(c.hex)}<span>${nameOf(c.hex)}</span></button><button class="k-token-action is-20" data-act="color-x" data-i="${st.colors.indexOf(c)}" ${tip(`去掉${nameOf(c.hex)}`)}>${icon("X", 12)}</button></span>`).join("")}</span>`).join("");
-    return `<div class="strip" data-many="${st.colors.length > 4 ? 1 : 0}"><div class="strip-words">${words}</div><span class="strip-count">${count} 张</span><button class="k-btn is-quiet is-sm" data-act="colors-clear">清空</button><button class="k-btn is-sm strip-open" data-act="panel" aria-expanded="false">微调${icon("ChevronDown", 12, 2)}</button></div>`;
+    const words = list.map((g, i) => `${i ? "<em>和</em>" : ""}<span class="bits" ${g.length > 1 ? "data-any" : ""}>${g.map((c, j) => `${j ? "<em>或</em>" : ""}<span class="bit"><button class="bit-main" data-act="chip" data-i="${st.colors.indexOf(c)}" aria-label="微调${nameOf(c.hex)}">${dabTag(c.hex, 22, 15)}<span>${nameOf(c.hex)}</span></button><button class="k-token-action is-20" data-act="color-x" data-i="${st.colors.indexOf(c)}" ${tip(`去掉${nameOf(c.hex)}`)}>${icon("X", 12)}</button></span>`).join("")}</span>`).join("");
+    return `<div class="strip" data-many="${st.colors.length > 4 ? 1 : 0}"><div class="strip-words">${words}</div><span class="strip-count">${count} 张</span><button class="k-btn is-quiet is-sm" data-act="colors-clear">清空</button><button class="k-btn is-quiet is-sm strip-open" data-act="panel" aria-expanded="false">微调${icon("ChevronDown", 12, 2)}</button></div>`;
   };
 
   // ---------------------------------------------------------------- 尺子上的位置
-  const H0 = 335; // 从紫红处断开，常用的几种都离两头远
-  const [TOP, BOT] = [0.94, 0.24];
-  const xOf = (h) => ((h - H0 + 360) % 360) / 360;
-  const hAt = (x) => (H0 + x * 360) % 360;
-  const yOf = (L) => clamp((TOP - L) / (TOP - BOT), 0, 1);
-  const LAt = (y) => TOP - (TOP - BOT) * clamp(y, 0, 1);
-  const MUTE = 0.046;
-  /** 鲜艳那一带最多这么鲜艳：再高就是颜料调不出的荧光色，也晃眼。 */
-  const vividC = (L, h) => Math.min(0.185, maxC(L, h) * 0.94);
-  const GREYS = Array.from({ length: 10 }, (_, s) => hexOf((s * 10 + 5 + 16) / 116, 0.004, 90));
-  GREYS[9] = "#faf8f3";
-  GREYS[0] = "#17161d";
   const stepHex = (s) => GREYS[s];
-  /** 鲜艳那一带的最亮和最暗处颜色本来就淡，往中间收一点，免得点在鲜艳里却得到灰调。 */
-  const vividAt = (L, h) => {
-    let l = L;
-    for (let i = 0; i < 30 && vividC(l, h) < 0.074; i++) l += (0.62 - l) * 0.12;
-    return hexOf(l, vividC(l, h), h);
-  };
-  /** 指针所在的颜色。 */
+  /** 指针所在的颜色：和画色谱用的是同一个 washColor。 */
   const colorAt = (role, box, x, y) => {
     if (role === "grey") return stepHex(9 - clamp(Math.floor(((x - box.left) / box.width) * 10), 0, 9));
     const [v, m] = [$(".hue .vivid"), $(".hue .muted")];
-    const h = hAt(clamp((x - box.left) / box.width, 0, 0.999));
+    const u = (x - box.left) / box.width;
     const py = y - box.top;
-    if (py >= m.offsetTop - 1) return hexOf(LAt((py - m.offsetTop) / m.clientHeight), MUTE, h);
-    return vividAt(LAt((py - v.offsetTop) / v.clientHeight), h);
+    const low = py >= (v.offsetTop + v.clientHeight + m.offsetTop) / 2;
+    const lane = low ? m : v;
+    return washHex(low ? "muted" : "vivid", u, (py - lane.offsetTop) / lane.clientHeight);
   };
 
   /** 一个框在尺上的位置，直接由找的范围算出来。 */
@@ -96,46 +88,80 @@
     const W = $(".hue").clientWidth;
     const [v, m] = [$(".hue .vivid"), $(".hue .muted")];
     const lane = r.band === "vivid" ? v : m;
-    const y = lane.offsetTop + yOf(r.L) * lane.clientHeight;
+    const y = lane.offsetTop + yOf(r.L, r.band) * lane.clientHeight;
     const half = (r.dh / 360) * W;
     const x = xOf(r.h) * W;
-    const [top, bottom] = r.both ? [v.offsetTop, m.offsetTop + m.clientHeight] : [lane.offsetTop + yOf(r.L + r.dL) * lane.clientHeight, lane.offsetTop + yOf(r.L - r.dL) * lane.clientHeight];
+    const [top, bottom] = r.both ? [v.offsetTop, m.offsetTop + m.clientHeight] : [lane.offsetTop + yOf(r.L + r.dL, r.band) * lane.clientHeight, lane.offsetTop + yOf(r.L - r.dL, r.band) * lane.clientHeight];
     return { role: "hue", r, left: x - half, width: half * 2, top, height: Math.max(12, bottom - top), x, y };
   };
-  const box = (p, cls, attr, inner = "") => {
+  /** 色相是一圈，框跨过两头时另一头接着画。 */
+  const lapsOf = (p) => {
     const W = p.role === "hue" ? $(".hue").clientWidth : 0;
-    const one = (dx) => `<div class="${cls}" ${attr} style="left:${(p.left + dx).toFixed(1)}px;width:${p.width.toFixed(1)}px;top:${p.top.toFixed(1)}px;height:${p.height.toFixed(1)}px">${inner}</div>`;
-    // 色相是一圈，框跨过两头时另一头接着画
-    return one(0) + (W && p.left < 0 ? one(W) : "") + (W && p.left + p.width > W ? one(-W) : "");
+    return [0, ...(W && p.left < 0 ? [W] : []), ...(W && p.left + p.width > W ? [-W] : [])];
   };
+  const box = (p, cls, attr, inner = "") => lapsOf(p).map((dx) => `<div class="${cls}" ${attr} style="left:${(p.left + dx).toFixed(1)}px;width:${p.width.toFixed(1)}px;top:${p.top.toFixed(1)}px;height:${p.height.toFixed(1)}px">${inner}</div>`).join("");
 
   let peek = null; // 指针底下的那一种：{ hex, own?, tol?, free? }
   let pulling = false;
   const frames = () => {
     if (!$(".hue")) return;
     const html = { hue: "", grey: "" };
-    const lit = new Set();
+    const wins = { hue: [], grey: [] };
+    /** 框住的地方颜料是足的，正上方那一段山也是。 */
+    const soak = (p, kind, seed = 1) => {
+      const ridge = $(`.${p.role} .ridge`);
+      const host = $(`.${p.role}`).clientWidth;
+      for (const dx of lapsOf(p)) {
+        // 伸出两头的边画到画布外面去，看着是接着走的
+        const [a, b] = [Math.max(-BLEED * 3, p.left + dx), Math.min(host + BLEED * 3, p.left + dx + p.width)];
+        wins[p.role].push({ x: a, y: p.top, w: b - a, h: p.height, kind, seed });
+        if (kind !== "detent") wins[p.role].push({ x: Math.max(-BLEED, a), y: -BLEED, w: Math.min(host + BLEED, b) - Math.max(-BLEED, a), h: ridge.clientHeight + BLEED, kind: "ridge" });
+      }
+    };
     st.colors.forEach((c, i) => {
       const p = place(c.hex, st.tol);
       const on = i === st.cur;
-      if (p.role === "grey") for (let s = p.r.from; s <= p.r.to; s++) lit.add(s);
-      if (on && pulling) TOL.forEach((_, t) => { if (t !== st.tol) html[p.role] += box(place(c.hex, t), "detent", `data-t="${t}"`); });
+      if (on && pulling) TOL.forEach((_, t) => { if (t !== st.tol) soak(place(c.hex, t), "detent", t + 5); });
+      soak(p, on ? "on" : "set", i * 3 + 1);
       const grips = '<i class="grip is-l"></i><i class="grip is-r"></i>';
       html[p.role] += box(p, "frame", `data-i="${i}" ${on ? "data-on" : ""} tabindex="0" role="slider" aria-label="${nameOf(c.hex)}，${TOL[st.tol].name}" aria-valuetext="${nameOf(c.hex)}"`, grips);
       // 圆点画在所有框的上面，挨着的两种都看得全
-      html[p.role] += box(p, "frame-dot", "", `<i class="frame-at" ${p.role === "grey" && $(".grey").clientWidth < 200 ? "hidden" : ""} style="--own:${c.hex};left:${(p.x - p.left).toFixed(1)}px;top:${(p.y - p.top).toFixed(1)}px"></i>`);
+      html[p.role] += box(p, "frame-dot", "", `<i class="frame-at" ${on ? "data-on" : ""} ${p.role === "grey" && $(".grey").clientWidth < 200 ? "hidden" : ""} style="--own:${c.hex};left:${(p.x - p.left).toFixed(1)}px;top:${(p.y - p.top).toFixed(1)}px"></i>`);
     });
     if (peek && !peek.own) {
       const p = place(peek.hex, st.tol);
-      html[p.role] += box(p, "ghost", "");
-      if (p.role === "grey") for (let s = p.r.from; s <= p.r.to; s++) lit.add(s);
+      soak(p, "ghost", 40);
     }
     $(".hue .frames").innerHTML = html.hue;
     $(".grey .frames").innerHTML = html.grey;
-    $(".steps").toggleAttribute("data-some", lit.size > 0);
-    for (const el of $$(".steps > i")) el.toggleAttribute("data-lit", lit.has(+el.dataset.s));
-    have();
+    soaked = wins;
+    // 还没选时整张都是足料；选了以后框外冲淡；指针回到色谱上要接着挑，颜料回来一半
+    soakTo(!st.colors.length ? (peek ? 0.55 : 1) : pulling ? 0.12 : peek ? 0.42 : 0);
     say();
+  };
+
+  let sheets = null;
+  let soaked = { hue: [], grey: [] };
+  let wet = 1;
+  let wetTimer = 0;
+  const lay = () => {
+    if (!sheets || !$(".hue .wash")) return;
+    if (sheets.hue) compose($(".hue .wash"), sheets.hue, soaked.hue, wet, st.theme === "dark");
+    if (sheets.grey) compose($(".grey .wash"), sheets.grey, soaked.grey, wet, st.theme === "dark");
+  };
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches || window.App.q.has("embed");
+  const soakTo = (goal) => {
+    cancelAnimationFrame(wetTimer);
+    if (still || Math.abs(goal - wet) < 0.01) { wet = goal; return lay(); }
+    const [from, t0] = [wet, performance.now()];
+    const go = (t) => {
+      const k = clamp((t - t0) / 180, 0, 1);
+      wet = from + (goal - from) * (1 - (1 - k) ** 3);
+      lay();
+      if (k < 1) wetTimer = requestAnimationFrame(go);
+    };
+    lay();
+    wetTimer = requestAnimationFrame(go);
   };
 
   // ---------------------------------------------------------------- 每种颜色有多少图
@@ -152,37 +178,8 @@
     });
     const grey = Array.from({ length: 10 }, (_, s) => here.filter((a) => a.found.reduce((sum, [L, C, , share]) => (C < 0.03 && stepOf(L) === s ? sum + share : sum), 0) >= 0.07).length);
     countsKey = key;
-    counts = { hue, grey, most: Math.max(1, ...hue, ...grey) };
+    counts = { hue, grey, key, most: Math.max(1, ...hue, ...grey) };
     return counts;
-  };
-  const size = () => Math.max(2, window.devicePixelRatio || 1);
-  const have = () => {
-    const { hue, grey, most } = count();
-    const night = st.theme === "dark";
-    const on = peek ? reachOf(peek.hex, st.tol) : null;
-    const draw = (canvas, list, colour, inRange) => {
-      const [w, h, k] = [canvas.clientWidth, canvas.clientHeight, size()];
-      canvas.width = w * k;
-      canvas.height = h * k;
-      const c = canvas.getContext("2d");
-      c.scale(k, k);
-      const step = w / list.length;
-      const gap = list.length > 20 ? 1 : 1.5;
-      c.fillStyle = getComputedStyle(canvas).color;
-      c.globalAlpha = 0.45;
-      c.fillRect(0, h - 1, w, 1);
-      list.forEach((v, i) => {
-        if (!v) return;
-        const bar = 3 + (v / most) * (h - 5);
-        c.globalAlpha = !on || inRange(i) ? 1 : 0.28;
-        c.fillStyle = colour(i);
-        c.beginPath();
-        c.roundRect(i * step + gap / 2, h - bar, step - gap, bar, [1.5, 1.5, 0, 0]);
-        c.fill();
-      });
-    };
-    draw($(".hue .have"), hue, (i) => { const h = hAt((i + 0.5) / N); return hexOf(night ? 0.74 : 0.7, 0.125, h); }, (i) => { if (on.band === "grey") return false; const d = Math.abs(hAt((i + 0.5) / N) - on.h); return Math.min(d, 360 - d) <= on.dh; });
-    draw($(".grey .have"), grey.map((_, i) => grey[9 - i]), () => (night ? "#a39fae" : "#8b8794"), (i) => on.band === "grey" && 9 - i >= on.from && 9 - i <= on.to);
   };
   /** 落点附近有几张，写在直方图旁边，不伸到画上。 */
   const say = () => {
@@ -195,7 +192,8 @@
     const others = st.colors.filter((c) => c !== own).length;
     const left = others ? together(hex, own).length : n;
     const name = own && pulling ? TOL[st.tol].name : nameOf(hex);
-    el.innerHTML = `${pip(hex)}<b>${name}</b><span class="tip-n">${n ? `${n} 张` : "没有图"}</span>${others && n ? `<span class="tip-left" ${left ? "" : "data-none"}>${own ? "一起找" : "加上后"}${left ? `剩 ${left} 张` : "没有图"}</span>` : ""}`;
+    el.innerHTML = `${dabTag(hex, 18, 12)}<b>${name}</b><span class="tip-n">${n ? `${n} 张` : "没有图"}</span>${others && n ? `<span class="tip-left" ${left ? "" : "data-none"}>${own ? "一起找" : "加上后"}${left ? `剩 ${left} 张` : "没有图"}</span>` : ""}`;
+    dabs(el);
     // 贴着高亮的那一段，放不下就换到另一边
     const p = place(hex, st.tol);
     const ruler = $(".ruler");
@@ -212,43 +210,19 @@
     frames();
   };
 
-  // ---------------------------------------------------------------- 色谱
-  const cache = new Map();
-  const fill = (canvas, key, at) => {
-    const [w, h] = [canvas.clientWidth, canvas.clientHeight];
-    if (!w || !h) return; // 特写里没露出来的那一带
-    const k = `${key}/${w}/${h}`;
-    let img = cache.get(k);
-    if (!img) {
-      const [W, H] = [Math.round(w * size()), Math.round(h * size())];
-      img = new ImageData(W, H);
-      // 横着相邻的两点颜色几乎一样，隔一点算一次
-      for (let y = 0; y < H; y++)
-        for (let x = 0; x < W; x += 2) {
-          const rgb = at((x + 1) / W, (y + 0.5) / H);
-          for (const d of [0, 1]) if (x + d < W) img.data.set([...rgb, 255], (y * W + x + d) * 4);
-        }
-      cache.set(k, img);
-    }
-    canvas.width = img.width;
-    canvas.height = img.height;
-    canvas.getContext("2d").putImageData(img, 0, 0);
-  };
-  const dabs = () => {
-    for (const el of $$("[data-paint]")) {
-      const colors = JSON.parse(el.dataset.paint);
-      const canvas = document.createElement("canvas");
-      el.replaceChildren(canvas);
-      el.style.width = `${el.dataset.w}px`;
-      el.style.height = `${el.dataset.h}px`;
-      paint(canvas, { id: colors.join(), medium: "watercolor", colors: colors.map((hex) => ({ hex, share: 1 / colors.length })), width: (el.dataset.w * 48) / el.dataset.h, height: 48 });
-    }
-  };
+  // ---------------------------------------------------------------- 上色
+  const lanesIn = (host, names) => Object.fromEntries(names.map((n) => { const el = $(`.${n}`, host); return [n, [el.offsetTop, el.clientHeight]]; }));
   const rulerPaint = () => {
+    dabs($(".sub"));
     if (!$(".ruler-panel")) return;
-    fill($(".hue .vivid"), "vivid", (x, y) => { const h = hAt(x); const L = LAt(y); return rgbOf(L, vividC(L, h), h); });
-    fill($(".hue .muted"), "muted", (x, y) => rgbOf(LAt(y), MUTE, hAt(x)));
-    dabs();
+    const night = st.theme === "dark";
+    const [hue, grey] = [$(".hue"), $(".grey")];
+    const paper = paperOf($(".ruler"));
+    const n = count();
+    sheets = {
+      hue: hue.clientWidth ? spectrum(hue.clientWidth, hue.clientHeight, lanesIn(hue, ["ridge", "vivid", "muted"]), n, night, paper) : null,
+      grey: grey.clientWidth ? inks(grey.clientWidth, grey.clientHeight, lanesIn(grey, ["ridge", "steps"]), n, night, paper) : null,
+    };
     frames();
   };
 
@@ -338,7 +312,7 @@
     const c = st.colors[st.cur];
     const { L, h } = lch(c.hex);
     const r = reachOf(c.hex, 0);
-    c.hex = r.band === "grey" ? stepHex(clamp(r.at - step[0] + step[1], 0, 9)) : r.band === "muted" ? hexOf(clamp(L + step[1] * 0.03, BOT, TOP), MUTE, h + step[0] * 4) : vividAt(clamp(L + step[1] * 0.03, BOT, TOP), (h + step[0] * 4 + 360) % 360);
+    c.hex = r.band === "grey" ? stepHex(clamp(r.at - step[0] + step[1], 0, 9)) : washAt(r.band, L + step[1] * 0.03, (h + step[0] * 4 + 360) % 360);
     window.App.draw();
     $(`.frame[data-i="${st.cur}"]`)?.focus();
     return true;
