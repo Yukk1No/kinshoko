@@ -52,6 +52,13 @@ it.each([96, 64])("量查找框和收起后的纸签前先扣掉 %i px 拖窗区
   act(() => resize(el));
   expect(result.current.folded).toBe(true);
   expect(result.current.leadRoom(0)).toBe(299 - 48);
+  // 刚好放得下一颗图标时还留着纸签；少 1 px 就整段让开，不占拖窗区。
+  width = fixed + 48 + 40;
+  act(() => resize(el));
+  expect(result.current.leadRoom(0)).toBe(40);
+  width -= 1;
+  act(() => resize(el));
+  expect(result.current.leadRoom(0)).toBe(0);
   width = fixed + 339;
   act(() => resize(el));
   expect(result.current.folded).toBe(true);

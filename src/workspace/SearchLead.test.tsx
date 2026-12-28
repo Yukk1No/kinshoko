@@ -109,6 +109,34 @@ it("卡片开着时纸签写着的不变，关上再按新的宽度收", async (
   await waitFor(() => expect(written()).toEqual(["横图"]));
 });
 
+it("只剩图标时内边距归零，再量一次名字也不会只露出一个字", () => {
+  const view = at({ folder, libraryId: "L1" });
+  const { rerender } = render(view(60));
+  // 与样式表一样：写着字时两边 8 + 6，只剩图标时画成 0。
+  lead().style.setProperty("--lead-start", "8px");
+  lead().style.setProperty("--lead-end", "6px");
+  lead().style.padding = "0";
+  // 图标 14 + 箭头 12 + 内边距 14 + 名字至少 44 = 84。
+  rerender(view(83));
+  expect(lead().dataset.bare).toBe("");
+  lead().style.padding = "0 6px 0 8px";
+  rerender(view(84));
+  expect(written()).toEqual(["横图"]);
+});
+
+it("连图标都放不下时整段让开，开着的卡片一起关上；放宽后原样回来", async () => {
+  const view = at({ folder, libraryId: "L1" });
+  const { rerender } = render(view(280));
+  fireEvent.click(lead());
+  await screen.findByRole("dialog", { name: "横图" });
+  rerender(view(0));
+  expect(lead().dataset.away).toBe("true");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "横图" })).toBeNull());
+  rerender(view(280));
+  expect(lead().dataset.away).toBeUndefined();
+  expect(written()).toEqual(["横图", "整个图库", "“横”", "“天空”"]);
+});
+
 it("写着的几段没变、字变宽了，也让查找框重新排条件", () => {
   render(at({ folder, libraryId: "L1" })(900));
   const before = written();

@@ -1,3 +1,5 @@
+import type { UiLang } from "../i18n";
+
 /**
  * 查找框里放得下几个条件标签（#222）：`widths` 是各标签的宽度，`room` 是留给标签的宽度。
  * 全放得下就全显示；否则从末尾（最近加的）数起，在前面给“+n”（宽 `more`）留出位置。
@@ -39,11 +41,15 @@ function restWidth(li: HTMLElement): number {
 }
 
 /** 最前面写着文件夹时，放大镜排在它后面，连同两边的外边距占这么宽（search-lead.css）。 */
-const LEAD_ICON = 22;
+export const LEAD_ICON = 20;
 /** 这次的条件最多先占查找框这么多，其余让给最前面的纸签。 */
 const CHIPS_SHARE = 0.4;
 /** 但纸签至少先留这么宽，写得下名字；条件收进“+n”。 */
 const LEAD_MIN = 120;
+/** 再窄也留一颗图标（--h），知道现在在哪个文件夹里。 */
+const LEAD_BARE = 32;
+/** 还没有条件时输入框写着提示：先按它的整句留宽度，纸签少写一段，提示不截断。 */
+const HINT: Record<UiLang, number> = { "zh-CN": 94, en: 122 };
 /** 最前面写着文件夹、又已经有条件时，提示文字不写，没在打字的输入框先让到这么宽。 */
 const INPUT_IDLE = 48;
 
@@ -52,7 +58,7 @@ const inputRoom = (lead: boolean, chips: number, typing: boolean) =>
   lead && chips > 0 && !typing ? INPUT_IDLE : INPUT_MIN;
 
 /** 最前面那一段（文件夹的名字、智能文件夹的纸签）最多占多宽；还没排版时不限。 */
-export function leadRoom(search: HTMLElement | null, typing = false): number {
+export function leadRoom(search: HTMLElement | null, typing = false, lang: UiLang = "zh-CN"): number {
   if (!search || search.clientWidth === 0) return Infinity;
   const px = (v: string) => parseFloat(v) || 0;
   const style = getComputedStyle(search);
@@ -69,10 +75,16 @@ export function leadRoom(search: HTMLElement | null, typing = false): number {
     (extras ? extras + gap : 0) -
     LEAD_ICON -
     inputRoom(true, chips.length, typing) -
-    gap * 4;
-  if (!list || chips.length === 0) return free;
+    // 没有条件时条件那一排不占间距（search-bar.css）。
+    gap * (chips.length ? 4 : 3);
+  if (!list || chips.length === 0)
+    return Math.max(free - (HINT[lang] - INPUT_MIN), Math.min(free, LEAD_MIN), LEAD_BARE);
   const wanted = chips.reduce((sum, w) => sum + w, 0) + px(getComputedStyle(list).columnGap) * (chips.length - 1);
-  return Math.max(free - Math.min(wanted, search.clientWidth * CHIPS_SHARE), Math.min(free - MORE_WIDTH, LEAD_MIN));
+  return Math.max(
+    free - Math.min(wanted, search.clientWidth * CHIPS_SHARE),
+    Math.min(free - MORE_WIDTH, LEAD_MIN),
+    LEAD_BARE,
+  );
 }
 
 /** 查找框里末尾放得下几个条件标签；还没排版（宽度为 0）时全部显示。 */

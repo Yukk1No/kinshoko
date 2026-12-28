@@ -27,6 +27,16 @@
   text-overflow: ellipsis;
 }
 
+/* 与其他输入框的提示文字同色（ui/fields.css），不用浏览器自带的灰：夜间那种灰不够 4.5:1。 */
+.topbar > .search .search-field input::placeholder {
+  color: var(--ink-2);
+  opacity: 1;
+}
+/* 没有条件时这一排不占间距，放大镜与文字之间是 8 px。 */
+.topbar > .search > .search-chips:empty {
+  display: none;
+}
+
 /* 条件标签放不下时：末尾放得下的照常显示，前面的收进“+n”，点开在浮层里换行列出，仍可排除、可去掉。
    收起的标签块只留着量宽度（chipsThatFit），看不见也点不到。 */
 .k-token.is-condition[data-collapsed] {
@@ -307,6 +317,10 @@
   .topbar[data-finding] .search-icon {
     display: none;
   }
+  /* 放大镜让开、又没有条件时，提示文字离槽边 12 px，和圆角错开。 */
+  .topbar[data-finding] > .search > .search-chips:empty ~ .search-field {
+    padding-left: 8px;
+  }
   .topbar[data-finding] > .search[data-summary] .search-field:focus-within {
     min-width: 0;
   }
@@ -350,4 +364,16 @@
   font-weight: 500;
   line-height: 20px;
   text-align: center;
+}
+/* 主区很窄时有没有条件都是 40 px 见方：个数去掉底色，挨着放大镜写，拖窗的空白不变窄。 */
+@container main (width < 400px) {
+  .search-find {
+    gap: 2px;
+    padding: 0 4px;
+  }
+  .search-find-count {
+    min-width: 0;
+    padding: 0;
+    background: none;
+  }
 }
