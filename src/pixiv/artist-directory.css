@@ -288,6 +288,21 @@
 }
 
 /* 名录顶行。 */
+/* 名录、榜单、收藏与搜索结果共用双岛。640 px 放大到 200% 时主区只有 256 px：
+   8 + 左岛 40 + 拖窗 64 + 间距 8 + 角岛 4 × 32 + 8。只收起分隔线和间距。 */
+@container (width < 281px) {
+  .pw-top-left + .pw-corner-island {
+    gap: 0;
+    padding-inline: 0;
+  }
+  .pw-top-left + .pw-corner-island .k-win-div {
+    display: none;
+  }
+  .pw-top-left + .pw-corner-island .k-win-ctrls {
+    gap: 0;
+  }
+}
+
 .pw-dir-top {
   display: flex;
   min-width: 0;
@@ -302,6 +317,12 @@
 }
 .pw-dir-top > .k-select {
   width: auto;
+}
+
+/* 只剩范围按钮时，文字随岛收窄，箭头保留。 */
+.pw-dir-top > .pw-dir-all {
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 .pw-dir-searchbox {

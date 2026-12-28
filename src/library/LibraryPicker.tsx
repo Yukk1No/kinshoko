@@ -191,7 +191,7 @@ export function LibraryPicker({
 
   return (
     <>
-      <div className="pane-library-title">
+      <div className="pane-library-title" data-tauri-drag-region="deep">
         <h2 className="k-title">{t("picker.title")}</h2>
         <Menu.Root
           modal={false}

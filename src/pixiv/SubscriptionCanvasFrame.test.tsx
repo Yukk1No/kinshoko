@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { resize } from "../test/platform";
 import { HeldViews, useViewReady } from "./HeldViews";
 import { fitFor, SubscriptionCanvasFrame } from "./SubscriptionCanvasFrame";
 
@@ -127,6 +128,24 @@ describe("订阅页画布外框", () => {
     expect(screen.queryByRole("button", { name: "关闭" })).toBeNull();
   });
 
+  it("给角岛、右边距和额外 64 px 拖窗区留位；角岛改宽、卸下都重算", () => {
+    const { rerender } = render(frame());
+    const corner = page().querySelector<HTMLElement>(".pw-corner-island")!;
+    const left = page().querySelector<HTMLElement>(".pw-top-left")!;
+    let width = 152;
+    Object.defineProperty(page(), "clientWidth", { value: 640 });
+    Object.defineProperty(corner, "offsetWidth", { get: () => width });
+    act(() => resize(page()));
+    expect(left.style.getPropertyValue("--pw-corner-w")).toBe("224px");
+    width += 20;
+    act(() => resize(corner));
+    expect(left.style.getPropertyValue("--pw-corner-w")).toBe("244px");
+    inspector.open = true;
+    rerender(frame());
+    expect(left.style.getPropertyValue("--pw-corner-w")).toBe("64px");
+    expect(left.querySelector("button")?.closest("[data-tauri-drag-region]")).toBeNull();
+  });
+
   it("详情面板开着时角岛卸下，开关与窗口控件都在面板里", () => {
     inspector.open = true;
     render(frame());
@@ -136,12 +155,12 @@ describe("订阅页画布外框", () => {
 });
 
 describe("左上岛的宽度档位（订阅页补充件 §4.4）", () => {
-  it("400 起宽档，360–399 紧凑，窄于 360 收成一颗；还没量出来时按宽档", () => {
-    expect(fitFor(0)).toBe("wide");
-    expect(fitFor(400)).toBe("wide");
-    expect(fitFor(399)).toBe("compact");
-    expect(fitFor(360)).toBe("compact");
-    expect(fitFor(359)).toBe("narrow");
-    expect(fitFor(256)).toBe("narrow");
+  it("按扣除角岛、间距和拖窗区后的实际可用宽度分档", () => {
+    expect(fitFor(null)).toBe("wide");
+    expect(fitFor(216)).toBe("wide");
+    expect(fitFor(215)).toBe("compact");
+    expect(fitFor(176)).toBe("compact");
+    expect(fitFor(175)).toBe("narrow");
+    expect(fitFor(0)).toBe("narrow");
   });
 });

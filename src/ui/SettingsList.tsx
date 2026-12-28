@@ -9,7 +9,7 @@ import { ScrollArea } from "./ScrollArea";
 export function SettingsPage({ title, mark, children }: { title: string; mark?: ReactNode; children: ReactNode }) {
   return (
     <>
-      <div className="k-set-page-head">
+      <div className="k-set-page-head" data-tauri-drag-region="deep">
         <h3 className="k-title">{title}</h3>
         {mark}
       </div>
@@ -50,8 +50,8 @@ export function SettingsSubpage({
   useLayoutEffect(() => backButton.current?.focus({ preventScroll: true }), []);
   return (
     <ScrollArea className="k-set-subpage-area">
-      <section className={`k-set-subpage ${className}`} aria-labelledby={titleId}>
-        <div className="k-set-page-head is-sub">
+      <section className={`k-set-subpage ${className}`} aria-labelledby={titleId} data-tauri-drag-region>
+        <div className="k-set-page-head is-sub" data-tauri-drag-region="deep">
           <button
             ref={backButton}
             type="button"
@@ -69,10 +69,12 @@ export function SettingsSubpage({
           {description && <p className="k-description">{description}</p>}
         </div>
         <ScrollArea className="k-set-main-area">
-          <div className="k-set-main">{children}</div>
+          <div className="k-set-main" data-tauri-drag-region>
+            {children}
+          </div>
         </ScrollArea>
         {footer && (
-          <div className="k-set-subpage-foot">
+          <div className="k-set-subpage-foot" data-tauri-drag-region="deep">
             <DialogFooter>{footer}</DialogFooter>
           </div>
         )}

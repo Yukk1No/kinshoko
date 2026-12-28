@@ -261,7 +261,14 @@
 .search-more-pop > .k-scroll[data-overflow] > .search-chips {
   padding-right: calc(var(--k-bar-hit) - var(--k-bar-reach));
 }
-/* 主区再窄（useFoldedSearch.ts）：顶栏仍是一行，查找框收成一颗钮，写着这次有几个条件；点开后查找框占满这一行，
+/* 按主区宽度分档，避免查找框收起后预算跟着变，反复展开、收起。 */
+@container main (width < 640px) {
+  .topbar {
+    --topbar-drag: 64px;
+  }
+}
+
+/* 主区再窄（useFoldedSearch.ts）：顶栏仍是一行，查找框收成一颗钮，写着这次有几个条件；点开后仍留拖窗空白，
    盖住前面那一段、导入与详情面板开关，窗口按钮留在原处。 */
 .topbar[data-folded] {
   gap: 8px;
@@ -289,6 +296,23 @@
 @container search (max-width: 260px) {
   .topbar[data-finding] > .search > :is(.search-extras, .k-exact) {
     display: none;
+  }
+}
+/* 主区最窄只有 256 px。展开后留出拖窗区与窗口按钮，查找框里的位置优先给条件和输入框。 */
+@container main (width < 360px) {
+  .topbar[data-finding] > .search {
+    padding-left: 4px;
+    gap: 2px;
+  }
+  .topbar[data-finding] .search-icon {
+    display: none;
+  }
+  .topbar[data-finding] > .search[data-summary] .search-field:focus-within {
+    min-width: 0;
+  }
+  .topbar[data-finding] .search-more-btn {
+    max-width: 32px;
+    padding-inline: 2px;
   }
 }
 .search-find {

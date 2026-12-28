@@ -181,8 +181,10 @@ export function SettingsPanel({
         orientation="vertical"
         className="k-set-body"
       >
-        <nav className="k-set-nav">
-          <h2 className="k-title">{t("heading")}</h2>
+        <nav className="k-set-nav" data-tauri-drag-region>
+          <h2 className="k-title" data-tauri-drag-region="deep">
+            {t("heading")}
+          </h2>
           <ScrollArea lane="menu" className="k-set-tabs-area">
             <Tabs.List className="k-set-tabs" aria-label={t("tabsLabel")} activateOnFocus>
               <Tabs.Indicator className="k-set-tab-indicator" />

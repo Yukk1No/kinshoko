@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapshot";
+import { resize } from "../test/platform";
 import type { DirectorySync } from "../bindings/DirectorySync";
 import { fake, list, place, renderHome } from "./PixivSubscribe.fixtures";
 
@@ -26,6 +27,15 @@ function directorySnapshot(safeMode = false, sync: DirectorySync | null = null):
     }),
     sync: sync ?? { complete: true, lastFullSyncAt: Date.now(), lastHeadCheckAt: null, running: null, error: null },
   };
+}
+
+/** 展开名录顶行，核对同步状态的完整文字和重试操作。 */
+function wideDirectory() {
+  const { container } = renderHome();
+  const page = container.querySelector(".pw-page")!;
+  Object.defineProperty(page, "clientWidth", { value: 1280 });
+  act(() => resize(page));
+  fireEvent.click(place("画师"));
 }
 
 // 统一目录可以先读到，本机订阅名单第一次读不到时，名录不能把订阅事实当成空白；
@@ -78,8 +88,7 @@ describe("统一画师目录的本机名单失败", () => {
         error: { code: "subscriptionSource", reason: { code: "network" } },
       }),
     );
-    renderHome();
-    fireEvent.click(place("画师"));
+    wideDirectory();
 
     expect(await screen.findByText("无法读取关注")).toBeTruthy();
     expect(screen.queryByText("读取关注已取消")).toBeNull();
@@ -95,8 +104,7 @@ describe("统一画师目录的本机名单失败", () => {
         error: { code: "subscriptionSource", reason: { code: "cancelled" } },
       }),
     );
-    renderHome();
-    fireEvent.click(place("画师"));
+    wideDirectory();
 
     expect(await screen.findByText("读取关注已取消")).toBeTruthy();
     expect(screen.queryByText("无法读取关注")).toBeNull();

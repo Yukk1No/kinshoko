@@ -10,10 +10,12 @@ export function SettingsLoading({ error = null, onRetry }: { error?: string | nu
   return (
     <section className="k-settings" aria-label={t("label")}>
       <div className="k-set-body">
-        <div className="k-set-nav">
-          <h2 className="k-title">{t("heading")}</h2>
+        <div className="k-set-nav" data-tauri-drag-region>
+          <h2 className="k-title" data-tauri-drag-region="deep">
+            {t("heading")}
+          </h2>
         </div>
-        <div className="k-dialog-swap k-set-loading">
+        <div className="k-dialog-swap k-set-loading" data-tauri-drag-region>
           {error === null ? (
             <p className="k-description" role="status">
               {t("loading")}

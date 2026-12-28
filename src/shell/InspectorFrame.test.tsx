@@ -63,6 +63,16 @@ function Harness({
 const panel = () => screen.getByRole("complementary", { name: "详情", hidden: true });
 const handle = () => within(panel()).getByRole("separator", { name: "调整详情宽度", hidden: true });
 
+it("标题文字和空白能拖窗，调宽手柄与四个按钮保留自己的操作", () => {
+  render(<Harness />);
+  const head = panel().querySelector(".insp-head")!;
+  expect(head.getAttribute("data-tauri-drag-region")).toBe("deep");
+  expect(head.querySelector(".insp-title")).toBeTruthy();
+  expect(handle().closest("[data-tauri-drag-region]")).toBeNull();
+  expect(head.querySelectorAll("button")).toHaveLength(4);
+  expect(head.querySelector("button[data-tauri-drag-region], button [data-tauri-drag-region]")).toBeNull();
+});
+
 it("开着时能用；点收起按钮后外框还挂着，读屏和键盘进不去，内容留不留由调用方决定", () => {
   render(<Harness />);
   // 收起后读屏读不到面板的名字，所以先拿住它。

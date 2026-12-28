@@ -122,6 +122,7 @@ export function Rail(p: Props) {
           })}
         </div>
       </ScrollArea>
+      <div className="rail-drag" data-tauri-drag-region aria-hidden="true" />
       <div className="rail-foot">
         <SealBook on={p.safeMode} onToggle={p.onSafeMode} />
         <Tip side="right" label={t("nav.settingsTip")}>

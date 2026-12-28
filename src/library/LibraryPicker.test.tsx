@@ -28,7 +28,11 @@ it("侧栏标题是“图库”与一个 ＋ 菜单（打开 / 新建 / 管理�
   const create = vi.fn();
   render(<LibraryPicker onChanged={() => {}} onCreate={create} />);
   await act(async () => {});
-  expect(screen.getByRole("heading", { name: "图库" })).toBeTruthy();
+  const title = screen.getByRole("heading", { name: "图库" });
+  expect(title.closest('.pane-library-title[data-tauri-drag-region="deep"]')).toBeTruthy();
+  expect(screen.getByRole("button", { name: "打开、新建或管理图库" }).hasAttribute("data-tauri-drag-region")).toBe(
+    false,
+  );
   expect(screen.queryByRole("button", { name: /^当前图库/ })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "打开、新建或管理图库" }));
   const menu = await screen.findByRole("menu");

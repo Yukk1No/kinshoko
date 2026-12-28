@@ -68,7 +68,7 @@ export function WorkspaceSidebar({
     >
       {/* 参考组侧栏的标题就是组名，标题行由它自己画。 */}
       {section !== "groups" && (
-        <header className="pane-head" data-tauri-drag-region>
+        <header className="pane-head" data-tauri-drag-region="deep">
           {section === "browse" ? (
             // 收起时图库控件留着，随侧栏一起被盖住（收起的侧栏不可操作，顶栏也不另放一套）。
             <div className="pane-library">{libraryControls}</div>

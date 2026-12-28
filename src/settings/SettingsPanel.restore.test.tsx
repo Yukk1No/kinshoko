@@ -31,6 +31,11 @@ describe("从备份文件恢复是设置里的二级页", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(page.closest(".k-settings")).toBeTruthy();
     const back = within(page).getByRole("button", { name: "返回备份" });
+    expect(back.closest('.k-set-page-head.is-sub[data-tauri-drag-region="deep"]')).toBeTruthy();
+    expect(back.hasAttribute("data-tauri-drag-region")).toBe(false);
+    expect(page.querySelector(".k-set-main")?.getAttribute("data-tauri-drag-region")).toBe("true");
+    expect(page.querySelector(".k-set-main")?.closest('[data-tauri-drag-region="deep"]')).toBeNull();
+    expect(page.querySelector('.k-set-subpage-foot[data-tauri-drag-region="deep"] .k-dialog-foot')).toBeTruthy();
     expect(document.activeElement).toBe(back);
     fireEvent.click(back);
     expect(await screen.findByRole("button", { name: "选文件" })).toBeTruthy();
