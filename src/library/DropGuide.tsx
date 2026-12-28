@@ -44,6 +44,18 @@ export function DropGuide({
   );
 }
 
+/** 收回借出的侧栏时，副本照着图片墙正在走的那段滑动走：侧栏还没滑到头就离开也不横跳，不比图片慢。 */
+function slideWithWall(ghost: HTMLElement) {
+  const slide = ghost.parentElement
+    ?.querySelector(".wall-area > .wall")
+    ?.getAnimations()
+    .find((animation) => "transitionProperty" in animation && animation.transitionProperty === "translate");
+  if (!slide) return;
+  const effect = slide.effect as KeyframeEffect;
+  const copy = ghost.animate(effect.getKeyframes() as Keyframe[], effect.getTiming());
+  if (slide.startTime !== null) copy.startTime = slide.startTime;
+}
+
 /**
  * 虚位拿掉时原处留一个读屏读不到的副本淡出：压暗慢慢退，图片从旧位置滑回来，不在一帧里整个消失。
  * 从此刻的样子接着退，刚拖进来又离开也不闪。React 在移除节点之前清理 ref。
@@ -72,8 +84,6 @@ function leaveGhost(el: HTMLDivElement | null) {
     ghost.setAttribute("aria-hidden", "true");
     ghost.dataset.leaving = "";
     el.after(ghost);
-    // 收回借出的侧栏时跟着主区滑：先让副本按旧位置算一次样式，之后的位移才有过渡。
-    void getComputedStyle(ghost).translate;
     animateSafe(ghost, [{ opacity: from.dim }, { opacity: 0 }], { ...dim, fill: "forwards" }, () => ghost.remove());
     if (ghost.firstElementChild && from.slot)
       animateSafe(ghost.firstElementChild, [{ opacity: from.slot }, { opacity: 0 }], {
@@ -83,6 +93,7 @@ function leaveGhost(el: HTMLDivElement | null) {
     // StrictMode 会空跑一次清理，节点其实还在。
     queueMicrotask(() => {
       if (el.isConnected) ghost.remove();
+      else slideWithWall(ghost);
     });
   };
 }

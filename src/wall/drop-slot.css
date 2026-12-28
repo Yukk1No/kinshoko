@@ -29,6 +29,10 @@
   translate: var(--sidebar-offset);
   transition: translate var(--motion-slide);
 }
+/* 副本不走自己的过渡，照抄图片墙的那段滑动（DropGuide 的 slideWithWall）。 */
+.main-clip .wall-drop[data-leaving] {
+  transition: none;
+}
 /* 拖动时借出的侧栏（WorkspaceDesk）：图片墙保持原来的宽度，只整块平移，右边多出的部分由主区裁掉。 */
 .main-clip[data-borrowed] .wall-area {
   margin-right: calc(-1 * var(--sidebar-offset));

@@ -239,6 +239,34 @@ it("离开时虚位留一个读屏读不到的副本淡出，做完就拿掉", a
   expect(document.querySelector(".wall-drop")).toBeNull();
 });
 
+it("侧栏还没滑到头就离开：淡出的副本照着图片墙那段滑动走，不横跳", async () => {
+  document.documentElement.style.setProperty("--t", "200ms");
+  document.documentElement.style.setProperty("--t-fast", "120ms");
+  backend(library);
+  render(<App />);
+  await viewPeople();
+  fireEvent.dragEnter(window, three);
+  await screen.findByRole("img", { name: "松开即可导入 3 张到 人物" });
+  const back = [{ translate: "170px" }, { translate: "0px" }];
+  Object.defineProperty(document.querySelector(".wall-area > .wall"), "getAnimations", {
+    value: () => [
+      {
+        transitionProperty: "translate",
+        startTime: 40,
+        effect: { getKeyframes: () => back, getTiming: () => ({ duration: 90 }) },
+      },
+    ],
+  });
+  const animate = vi.spyOn(HTMLElement.prototype, "animate");
+  fireEvent.dragLeave(window, three);
+  const ghost = document.querySelector<HTMLElement>(".wall-drop[data-leaving]")!;
+  await waitFor(() => expect(animate).toHaveBeenCalledWith(back, { duration: 90 }));
+  const call = animate.mock.calls.findIndex(([keyframes]) => keyframes === back);
+  expect(animate.mock.contexts[call]).toBe(ghost);
+  expect(animate.mock.results[call].value.startTime).toBe(40);
+  animate.mockRestore();
+});
+
 it("墙只滚了几像素时，虚位跟着上移，与让位后的图对齐", async () => {
   backend(library);
   render(<App />);
