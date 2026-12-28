@@ -1,6 +1,6 @@
 //! 没收成的作品：下次重试，失败太多次的放弃。
 
-use rusqlite::{OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use super::{MAX_ATTEMPTS, Store, StoreError};
 use crate::subscription::SourceId;
@@ -86,7 +86,16 @@ impl Store {
         source: SourceId,
         work_id: &str,
     ) -> Result<(), StoreError> {
-        self.conn().execute(
+        Self::clear_failure_in(&self.conn(), subscription_id, source, work_id)
+    }
+
+    pub(super) fn clear_failure_in(
+        conn: &Connection,
+        subscription_id: &str,
+        source: SourceId,
+        work_id: &str,
+    ) -> Result<(), StoreError> {
+        conn.execute(
             "DELETE FROM failed_work WHERE subscription_id = ?1 AND source = ?2 AND work_id = ?3",
             params![subscription_id, source.as_str(), work_id],
         )?;

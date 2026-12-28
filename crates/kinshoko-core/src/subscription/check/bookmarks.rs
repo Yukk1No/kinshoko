@@ -151,7 +151,6 @@ pub(super) fn run(
     for candidates in &chosen {
         // 从旧到新收，最近收进来的图按时间排列时与收藏的先后一致。
         for work in candidates.iter().rev() {
-            let failed = report.failed;
             receive(
                 store,
                 subscription,
@@ -162,10 +161,6 @@ pub(super) fn run(
                 cancel,
                 &mut report,
             )?;
-            // 处理完了（收了、跳过或按选项不收）：不再待收。
-            if report.failed == failed && !store.gave_up(id, source_id, &work.id)? {
-                store.clear_failure(id, source_id, &work.id)?;
-            }
         }
     }
 
