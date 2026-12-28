@@ -34,8 +34,10 @@ use super::inspect::{Inspection, inspect};
 use super::profiles;
 
 mod decode;
+mod sample;
 mod stripes;
 use decode::*;
+pub(crate) use sample::{ColourSample, colour_sample};
 
 /// 能按 cICP 解释的原色与传递函数（与 Chromium 支持的常见组合一致）。
 pub(crate) fn cicp_supported(cicp: Cicp) -> bool {
@@ -394,6 +396,19 @@ fn with_resized<T>(
     }
     let tw = max_width;
     let th = ((h as f64) * (tw as f64) / (w as f64)).round().max(1.0) as u32;
+    resize_to(image, (tw, th), fr::FilterType::Lanczos3, |pixels| {
+        consume(tw, th, pixels)
+    })
+}
+
+/// 预乘 alpha 缩放到正好 `tw`×`th`，结果还原成直通 alpha。
+fn resize_to<T>(
+    image: &Rgba32FImage,
+    (tw, th): (u32, u32),
+    filter: fr::FilterType,
+    consume: impl FnOnce(&[f32]) -> Result<T, String>,
+) -> Result<T, String> {
+    let (w, h) = image.dimensions();
     let src = fr::images::ImageRef::new(
         w,
         h,
@@ -415,10 +430,10 @@ fn with_resized<T>(
         .resize(
             &src,
             &mut dst,
-            &ResizeOptions::new().resize_alg(ResizeAlg::Convolution(fr::FilterType::Lanczos3)),
+            &ResizeOptions::new().resize_alg(ResizeAlg::Convolution(filter)),
         )
         .map_err(|e| e.to_string())?;
-    let result = consume(tw, th, &scratch.pixels);
+    let result = consume(&scratch.pixels);
     release_scratch(scratch);
     result
 }

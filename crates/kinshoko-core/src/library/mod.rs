@@ -23,6 +23,9 @@
 //! - 安全模式（#60）：上面这些读写接口都是浏览视角，开启时不露出被封印的图；
 //!   参考视角 [`ReferenceLens`] 只在装配时交出一次（[`Library::take_reference_lens`]）。
 //!
+//! - 按颜色找图（开发中，还没有接到界面）：[`extract_palette`] 从原图字节算出色卡，
+//!   [`ColorQuery`] 按颜色给色卡评分。
+//!
 //! 资料库目录：`library.sqlite`（身份与全部整理结果）＋ `originals/<sha 前两位>/<sha>.<ext>`
 //! （按 SHA-256 命名、写入一次、从不重编码）＋ `.staging/`（同库暂存）＋ `cache/`（可重建）。
 
@@ -53,6 +56,7 @@ mod lens;
 pub(crate) mod media_cache_pack;
 mod mutation;
 mod package;
+mod palette;
 mod permanent_delete;
 mod placement;
 pub(crate) mod provider;
@@ -124,6 +128,10 @@ pub(crate) use import::ImportItemError;
 pub use import::{ImportStages, ImportTask};
 pub use lens::{ReferenceImage, ReferenceLens};
 pub use package::{ImageSnapshot, PackageOrigin, SnapshotTag};
+pub use palette::{
+    ColorQuery, ColorQueryError, ColorTolerance, CompactPaletteRow, ENCODED_PALETTE_LEN,
+    ImagePalette, PaletteDecodeError, PaletteError, PaletteSlot, extract_palette,
+};
 pub use permanent_delete::PermanentDeletePreview;
 pub use placement::{CollectPlacement, PlacementRecord, PlacementRelinks};
 pub use rating::{ContentRating, ImageRating, RatingFact, SafeMode, SafeModeScope, TaggingResult};

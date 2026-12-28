@@ -1,0 +1,238 @@
+//! 从原图字节到评分：色彩声明、方向、动图与损坏的文件，以及画出来的线稿和小点缀。
+
+use image::{ExtendedColorType, ImageEncoder, codecs::png::PngEncoder};
+use moxcms::{ColorProfile, Layout, TransformOptions};
+
+use super::*;
+use crate::fidelity::{gate, profiles};
+
+type Rgb = [u8; 3];
+
+fn png_with(
+    w: u32,
+    h: u32,
+    colour: ExtendedColorType,
+    icc: Option<Vec<u8>>,
+    data: &[u8],
+) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut encoder = PngEncoder::new(&mut out);
+    if let Some(icc) = icc {
+        encoder.set_icc_profile(icc).unwrap();
+    }
+    encoder.write_image(data, w, h, colour).unwrap();
+    out
+}
+
+fn png(w: u32, h: u32, at: impl Fn(u32, u32) -> [u8; 4]) -> Vec<u8> {
+    let image = image::RgbaImage::from_fn(w, h, |x, y| image::Rgba(at(x, y)));
+    png_with(w, h, ExtendedColorType::Rgba8, None, image.as_raw())
+}
+
+/// 三条横带，每条一种颜色，按声明的色彩空间写成 16 位 PNG。
+fn bands16(colours: &[[f32; 3]; 3], icc: Option<Vec<u8>>) -> Vec<u8> {
+    let data: Vec<u8> = (0..90)
+        .flat_map(|y| [colours[y / 30]; 60])
+        .flat_map(|rgb| rgb.map(|v| (v * 65535.0).round() as u16))
+        .flat_map(u16::to_ne_bytes)
+        .collect();
+    png_with(60, 90, ExtendedColorType::Rgb16, icc, &data)
+}
+
+fn score(palette: &ImagePalette, colours: &[Rgb], tolerance: ColorTolerance) -> Option<f32> {
+    ColorQuery::new(colours, tolerance).unwrap().score(palette)
+}
+
+fn near(a: Rgb, b: Rgb) -> bool {
+    a.iter().zip(b).all(|(&a, b)| a.abs_diff(b) <= 1)
+}
+
+#[test]
+fn the_same_colour_gives_the_same_card_in_srgb_and_display_p3() {
+    let srgb: [Rgb; 3] = [[200, 90, 70], [60, 120, 190], [240, 230, 210]];
+    let encoded = srgb.map(|rgb| rgb.map(|v| f32::from(v) / 255.0));
+    let to_p3 = ColorProfile::new_srgb()
+        .create_transform_f32(
+            Layout::Rgb,
+            &profiles::display_p3(),
+            Layout::Rgb,
+            TransformOptions::default(),
+        )
+        .unwrap();
+    let p3 = encoded.map(|rgb| {
+        let mut out = [0f32; 3];
+        to_p3.transform(&rgb, &mut out).unwrap();
+        out
+    });
+    let plain = extract_palette(&bands16(&encoded, None)).unwrap();
+    let tagged = extract_palette(&bands16(&p3, Some(profiles::display_p3_icc()))).unwrap();
+    // 同样的数值不带声明时是另一种颜色：声明确实起了作用。
+    let untagged = extract_palette(&bands16(&p3, None)).unwrap();
+    for rgb in srgb {
+        assert!(plain.slots().any(|slot| near(slot.rgb(), rgb)), "{rgb:?}");
+        assert!(tagged.slots().any(|slot| near(slot.rgb(), rgb)), "{rgb:?}");
+    }
+    assert!(!untagged.slots().any(|slot| near(slot.rgb(), srgb[0])));
+}
+
+#[test]
+fn colours_outside_srgb_are_clipped_to_its_edge() {
+    let red = extract_palette(&bands16(
+        &[[1.0, 0.0, 0.0]; 3],
+        Some(profiles::display_p3_icc()),
+    ))
+    .unwrap();
+    assert!(near(red.slots().next().unwrap().rgb(), [255, 0, 0]));
+}
+
+#[test]
+fn a_rotated_original_gives_the_card_of_the_upright_picture() {
+    let samples = gate::samples();
+    let card = |name: &str| {
+        let sample = samples.iter().find(|s| s.file_name == name).unwrap();
+        extract_palette(&sample.bytes).unwrap()
+    };
+    let upright = card("orientation-1.jpg");
+    for name in [
+        "orientation-3.jpg",
+        "orientation-6.jpg",
+        "orientation-8.jpg",
+    ] {
+        let turned = card(name);
+        assert_eq!(turned.slots().count(), upright.slots().count(), "{name}");
+        for slot in upright.slots() {
+            assert!(
+                turned.slots().any(|t| separation(
+                    Oklab::from_rgb(t.rgb()),
+                    Oklab::from_rgb(slot.rgb())
+                ) < 0.02),
+                "{name}: {slot:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn an_animated_original_is_judged_by_its_first_frame() {
+    let mut bytes = Vec::new();
+    {
+        let mut encoder = image::codecs::gif::GifEncoder::new(&mut bytes);
+        for rgb in [[200, 40, 60], [40, 60, 120]] {
+            let [r, g, b] = rgb;
+            let frame = image::RgbaImage::from_pixel(40, 40, image::Rgba([r, g, b, 255]));
+            encoder.encode_frame(image::Frame::new(frame)).unwrap();
+        }
+    }
+    let palette = extract_palette(&bytes).unwrap();
+    assert_eq!(palette.slots().count(), 1);
+    assert!(near(palette.slots().next().unwrap().rgb(), [200, 40, 60]));
+}
+
+#[test]
+fn a_transparent_original_is_colourless_but_a_broken_one_is_an_error() {
+    let clear = extract_palette(&png(300, 200, |_, _| [255, 0, 0, 0])).unwrap();
+    assert!(clear.is_colourless());
+    assert_eq!(ImagePalette::decode(&clear.encode()), Ok(clear));
+
+    assert_eq!(
+        extract_palette(b"not an image"),
+        Err(PaletteError::Unsupported)
+    );
+    let mut broken = png(300, 200, |x, y| [x as u8, y as u8, (x * y) as u8, 255]);
+    broken.truncate(broken.len() / 2);
+    assert!(matches!(
+        extract_palette(&broken),
+        Err(PaletteError::Undecodable(_))
+    ));
+}
+
+/// 2000 像素的线稿：白纸上一圈圈墨线，线边有一像素的过渡。5 像素宽的线缩小后不到半个像素。
+fn line_art(ink: Rgb, width: f32) -> Vec<u8> {
+    png(2000, 2000, |x, y| {
+        let r = (x as f32 - 1000.0).hypot(y as f32 - 1000.0);
+        let off = (r % 60.0 - 30.0).abs() - width / 2.0;
+        let paper = if r < 840.0 {
+            (off + 0.5).clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        let [r, g, b] = ink.map(|v| (f32::from(v) + (255.0 - f32::from(v)) * paper) as u8);
+        [r, g, b, 255]
+    })
+}
+
+#[test]
+fn line_art_is_found_by_its_ink_and_never_by_grey_or_a_colour() {
+    use ColorTolerance::{Broad, Medium, Tight};
+    for width in [5.0, 12.0] {
+        let palette = extract_palette(&line_art([20; 3], width)).unwrap();
+        assert!(palette.accent().is_none(), "{palette:#?}");
+        assert!(score(&palette, &[[255; 3]], Medium).is_some());
+        assert!(
+            score(&palette, &[[255; 3], [0; 3]], Medium).is_some(),
+            "{palette:#?}"
+        );
+        for tolerance in [Tight, Medium, Broad] {
+            for grey in [[128; 3], [160; 3]] {
+                assert_eq!(score(&palette, &[grey], tolerance), None, "{palette:#?}");
+            }
+            for colour in [[214, 38, 46], [16, 24, 72], [43, 143, 214], [250, 220, 200]] {
+                assert_eq!(score(&palette, &[colour], tolerance), None, "{colour:?}");
+            }
+        }
+        let blue = extract_palette(&line_art([16, 24, 72], width)).unwrap();
+        assert_eq!(score(&blue, &[[0; 3]], Broad), None);
+        assert!(score(&blue, &[[16, 24, 72]], Medium).is_some(), "{blue:#?}");
+    }
+}
+
+/// 粉底上一个墨色的人形和一个小红结，边缘不对齐像素，缩小后有过渡色。
+#[test]
+fn a_small_bow_on_a_coloured_ground_survives_the_shrink() {
+    let (ground, ink, bow) = ([244, 169, 189], [42, 44, 58], [30, 110, 210]);
+    let bytes = png(1200, 1600, |x, y| {
+        let (x, y) = (x as f32, y as f32);
+        let body = ((x - 600.0) / 330.0).hypot((y - 900.0) / 560.0) < 1.0;
+        let [r, g, b] = if (x - 600.0).hypot(y - 640.0) < 86.0 {
+            bow
+        } else if body {
+            ink
+        } else {
+            ground
+        };
+        [r, g, b, 255]
+    });
+    let palette = extract_palette(&bytes).unwrap();
+    let accent = palette.accent().unwrap_or_else(|| panic!("{palette:#?}"));
+    assert!(near(accent.rgb(), bow), "{accent:?}");
+    assert!((0.011..0.013).contains(&accent.area()), "{accent:?}");
+    assert!(
+        palette
+            .slots()
+            .any(|slot| slot.is_backdrop() && near(slot.rgb(), ground))
+    );
+
+    let bow_found = score(&palette, &[bow], ColorTolerance::Medium).unwrap();
+    let ground_found = score(&palette, &[ground], ColorTolerance::Medium).unwrap();
+    assert!(bow_found > ground_found, "{bow_found} {ground_found}");
+    assert!(score(&palette, &[bow, ink], ColorTolerance::Medium).is_some());
+    assert_eq!(
+        score(&palette, &[bow, [214, 38, 46]], ColorTolerance::Broad),
+        None
+    );
+}
+
+/// 每一种来源的样本都算得出，存下再读回来是同一张色卡。
+#[test]
+fn every_gate_sample_round_trips_through_storage() {
+    for sample in gate::samples() {
+        let palette = extract_palette(&sample.bytes).unwrap();
+        assert!(!palette.is_colourless(), "{}", sample.file_name);
+        assert_eq!(
+            ImagePalette::decode(&palette.encode()),
+            Ok(palette),
+            "{}",
+            sample.file_name
+        );
+    }
+}
