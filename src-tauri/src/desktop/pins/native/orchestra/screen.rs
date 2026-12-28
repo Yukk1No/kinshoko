@@ -627,6 +627,32 @@ mod tests {
     }
 
     #[test]
+    fn queued_layout_rejects_a_failed_redraw_until_the_next_success() {
+        let (mut o, pin, now) = shown();
+        let mut target = pin.clone();
+        target.placement.x += 100;
+        let before = std::slice::from_ref(&pin);
+        let next = std::slice::from_ref(&target);
+        let mut refresh = Frame::at_home(pin.clone(), Look::default());
+        refresh.geometry = false;
+        refresh.look.dark = true;
+
+        // A layout was offered before this appearance-only redraw.
+        assert!(o.layout_ready(ID));
+        let window = o.shell.window(ID);
+        o.frame(refresh.clone(), now);
+        o.drawn(ID, Err("draw".into()));
+        assert_eq!(o.shell.window(ID), window);
+        assert!(o.presented_pin(ID).is_none());
+        assert!(!o.place_layout(before, next, now));
+
+        o.frame(refresh, now);
+        o.drawn(ID, Ok(None));
+        assert!(o.place_layout(before, next, now));
+        assert_eq!(o.shown(ID, now), target.rect());
+    }
+
+    #[test]
     fn left_half_uses_the_presented_flip_while_writeback_is_blocked() {
         let (mut o, saved, now) = shown();
         let shown = saved.rect();
