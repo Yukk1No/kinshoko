@@ -22,11 +22,35 @@ describe("查找框最前面的文件夹", () => {
   it("智能文件夹是浮起的纸签，普通文件夹平放", () => {
     const smart = declarations(".search-lead");
     expect(smart.get("background")).toBe("var(--btn-face)");
-    expect(smart.get("box-shadow")).toBe("var(--btn-lift)");
+    expect(smart.get("box-shadow")).toBe("var(--slip-lift)");
     const place = declarations(".search-lead.is-place");
     expect(place.get("background")).toBe("none");
     expect(place.get("box-shadow")).toBe("none");
     expect(place.get("cursor")).toBe("default");
+    expect(declarations(".search-lead-icon").get("color")).toBe("var(--accent-strong)");
+    expect(declarations(".search-lead.is-place > .search-lead-icon").get("color")).toBe("var(--ink-3)");
+  });
+
+  it("卡片开着时纸签仍浮着，只有按下时贴下去；焦点在纸签上时槽不亮", () => {
+    const open = declarations(".search-lead[data-popup-open]");
+    expect(open.get("background")).toBe("var(--btn-face-hover)");
+    expect(open.has("box-shadow")).toBe(false);
+    expect(declarations(".search-lead:active").get("box-shadow")).toBe("var(--btn-lift-press)");
+    expect(declarations(".topbar > .search:has(> .search-lead:focus)").get("box-shadow")).toBe("var(--well-inset)");
+  });
+
+  it("收在外面只剩图标时与查找钮一样方，个数是角标，不撑宽查找钮", () => {
+    const bare = declarations(".topbar[data-folded] > .search-lead[data-bare]");
+    const find = declarations(".search-find");
+    expect(bare.get("width")).toBe("var(--h-lg)");
+    expect(find.get("width")).toBe("var(--h-lg)");
+    expect(find.get("height")).toBe("var(--h-lg)");
+    expect(find.get("position")).toBe("relative");
+    const tight = appCss.split("@container main (width < 360px) {").slice(1).join("");
+    const pair = /\.topbar\[data-folded\] > :is\(\.search-lead\[data-bare\], \.search-find\) \{([^}]*)\}/.exec(
+      tight,
+    )?.[1];
+    expect(pair).toMatch(/\bwidth: 36px;[\s\S]*\bheight: 36px;/);
   });
 
   it("左边内缩与右边一样 4 px，最宽 760；放大镜跟在后面，卡片开着多出焦点占位元素时也不挪", () => {
@@ -49,15 +73,15 @@ describe("查找框最前面的文件夹", () => {
     expect(collapsed.get("visibility")).toBe("hidden");
   });
 
-  it("范围不可用用警告底色和文字色，未连接是灰的，两样都不浮起", () => {
+  it("范围不可用染一层警告底色、用警告文字色，未连接名字淡下去，两样仍是浮起的纸", () => {
     const invalid = declarations('.search-lead[data-state-tone="invalid"]');
-    expect(invalid.get("background")).toBe("var(--warn-soft)");
-    expect(invalid.get("box-shadow")).toMatch(/^inset /);
+    expect(invalid.get("background")).toBe("linear-gradient(var(--warn-soft), var(--warn-soft)), var(--btn-face)");
+    expect(invalid.has("box-shadow")).toBe(false);
     const parts = ":is(.search-lead-icon, .search-lead-scope, .search-lead-chevron-box)";
     expect(declarations(`.search-lead[data-state-tone="invalid"] ${parts}`).get("color")).toBe("var(--warn-strong)");
-    const offline = declarations('.search-lead[data-state-tone="offline"]');
-    expect(offline.get("background")).toBe("var(--surface-2)");
-    expect(offline.get("box-shadow")).toMatch(/^inset /);
+    expect(declarations('.search-lead[data-state-tone="offline"]').size).toBe(0);
+    const faded = '.search-lead[data-state-tone="offline"] :is(.search-lead-icon, .search-lead-name)';
+    expect(declarations(faded).get("color")).toBe("var(--ink-2)");
   });
 });
 

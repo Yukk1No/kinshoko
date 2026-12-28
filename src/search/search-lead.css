@@ -11,7 +11,7 @@
   border: 0;
   border-radius: var(--r-s);
   background: var(--btn-face);
-  box-shadow: var(--btn-lift);
+  box-shadow: var(--slip-lift);
   color: var(--ink);
   font: inherit;
   white-space: nowrap;
@@ -22,11 +22,15 @@
 
 .search-lead:hover {
   background: var(--btn-face-hover);
-  box-shadow: var(--btn-lift-hover);
+  box-shadow: var(--slip-lift-hover);
 }
 
-.search-lead:active,
+/* 卡片是从纸签上翻开的：开着时纸签仍浮着，只有按下那一刻贴下去。 */
 .search-lead[data-popup-open] {
+  background: var(--btn-face-hover);
+}
+
+.search-lead:active {
   background: var(--btn-face-press);
   box-shadow: var(--btn-lift-press);
 }
@@ -111,14 +115,9 @@
   visibility: hidden;
 }
 
-/* 范围不可用是提醒，未连接只是现状：一暖一灰，都不浮起。 */
+/* 范围不可用、未连接仍是同一张纸签，照样浮起、点得开：前者纸上染一层暖色，后者名字与图标淡下去。 */
 .search-lead[data-state-tone="invalid"] {
-  background: var(--warn-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 32%, transparent);
-}
-
-.search-lead[data-state-tone="invalid"]:is(:hover, [data-popup-open]) {
-  background: color-mix(in srgb, var(--warn-soft), var(--warn) 12%);
+  background: linear-gradient(var(--warn-soft), var(--warn-soft)), var(--btn-face);
 }
 
 .search-lead[data-state-tone="invalid"] :is(.search-lead-icon, .search-lead-scope, .search-lead-chevron-box) {
@@ -129,16 +128,7 @@
   border-left-color: color-mix(in srgb, var(--warn) 32%, transparent);
 }
 
-.search-lead[data-state-tone="offline"] {
-  background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--line-2);
-}
-
-.search-lead[data-state-tone="offline"]:is(:hover, [data-popup-open]) {
-  background: var(--hover);
-}
-
-.search-lead[data-state-tone="offline"] .search-lead-icon {
+.search-lead[data-state-tone="offline"] :is(.search-lead-icon, .search-lead-name) {
   color: var(--ink-2);
 }
 
@@ -146,13 +136,17 @@
   font-weight: 500;
 }
 
-/* 普通文件夹：同一处、同一种写法，平放在槽里，和后面的查找隔一条细线。 */
+/* 普通文件夹：同一处、同一种写法，平放在槽里，图标不上强调色，和后面的查找隔一条细线。 */
 .search-lead.is-place {
   padding-right: 12px;
   background: none;
   box-shadow: none;
   font-weight: 500;
   cursor: default;
+}
+
+.search-lead.is-place > .search-lead-icon {
+  color: var(--ink-3);
 }
 
 .search-lead.is-place::after {
@@ -179,6 +173,15 @@
   translate: none;
 }
 
+/* 焦点在纸签上时是在看文件夹，不是在查找：焦点环画在纸签上，槽和放大镜不跟着亮。 */
+.topbar > .search:has(> .search-lead:focus) {
+  box-shadow: var(--well-inset);
+}
+
+.topbar > .search > .search-lead:focus ~ .search-icon {
+  color: var(--ink-3);
+}
+
 /* 查找框收成一颗钮时，这一段留在外面，和它一样高。 */
 .topbar[data-folded] > .search-lead {
   height: var(--h-lg);
@@ -186,9 +189,24 @@
   border-radius: var(--r);
 }
 
+/* 只剩图标时与旁边的查找钮成对：同样方、图标同样 16 px。 */
 .topbar[data-folded] > .search-lead[data-bare] {
   width: var(--h-lg);
   padding: 0;
+}
+
+.topbar[data-folded] > .search-lead[data-bare] > .search-lead-icon svg {
+  width: 16px;
+  height: 16px;
+}
+
+/* 主区最窄一档：两颗一起收到 36，仍是方的，省下的留给拖窗空白。 */
+@container main (width < 360px) {
+  .topbar[data-folded] > :is(.search-lead[data-bare], .search-find) {
+    width: 36px;
+    min-width: 36px;
+    height: 36px;
+  }
 }
 
 .topbar[data-folded] > .search-lead.is-place {
@@ -220,7 +238,8 @@
   flex: none;
   align-items: center;
   gap: 8px;
-  padding: 8px 8px 12px;
+  /* 左右与下面那块纸里的字对齐。 */
+  padding: 8px 12px 12px;
   font-weight: 600;
 }
 
@@ -271,9 +290,15 @@
   overflow-wrap: anywhere;
 }
 
-/* 安静按钮没有底，字要和上一行左对齐，把它的左内边距抵掉。 */
+/* 夜间卡片的纸比主窗口亮，按钮用纸面上的那一套（同对话框）。 */
+.search-lead-card .k-btn {
+  --k-face: var(--btn-paper-face);
+  --k-face-hover: var(--btn-paper-face-hover);
+  --k-face-press: var(--btn-paper-face-press);
+}
+
 .search-lead-card dd > .k-btn {
-  margin-left: -10px;
+  margin-block: 4px;
 }
 
 .search-lead-card-warn {

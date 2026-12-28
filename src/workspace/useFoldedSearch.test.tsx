@@ -51,7 +51,7 @@ it.each([96, 64])("量查找框和收起后的纸签前先扣掉 %i px 拖窗区
   width -= 1;
   act(() => resize(el));
   expect(result.current.folded).toBe(true);
-  expect(result.current.leadRoom(0)).toBe(299 - 48);
+  expect(result.current.leadRoom).toBe(299 - 48);
   width = fixed + 339;
   act(() => resize(el));
   expect(result.current.folded).toBe(true);

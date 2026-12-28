@@ -318,12 +318,12 @@
 .search-find {
   display: flex;
   flex: none;
+  position: relative;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-width: var(--h-lg);
+  width: var(--h-lg);
   height: var(--h-lg);
-  padding: 0 10px;
+  padding: 0;
   border: 0;
   border-radius: var(--r);
   background: var(--well-floor);
@@ -339,15 +339,8 @@
   box-shadow: var(--well-inset-hover);
   color: var(--ink);
 }
-.search-find-count {
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: var(--r-xs);
-  background: var(--surface-2);
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 20px;
-  text-align: center;
+/* 这次有几个条件写成角标（.k-badge），钮的宽度不变，不挤拖窗空白。 */
+.search-find > .k-badge {
+  top: -4px;
+  right: -4px;
 }

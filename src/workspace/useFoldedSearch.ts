@@ -6,8 +6,8 @@ import { noOverlayOpen } from "../keymap/overlay";
 const FOLD_BELOW = 300;
 /** 收起后导入按钮的箭头与几处间距跟着收，留给查找框的宽度变多：多出这么多才放回来，不来回跳。 */
 const FOLD_SLACK = 40;
-/** 查找钮连同它前面的间距：没有条件时只有放大镜，有条件时多出个数。 */
-const findButton = (count: number) => (count ? 64 + 8 * String(count).length : 48);
+/** 查找钮连同它前面的间距；条件个数是角标，不占宽度。 */
+const FIND_BUTTON = 48;
 
 export const searchFolds = (folded: boolean, room: number) => room < FOLD_BELOW + (folded ? FOLD_SLACK : 0);
 
@@ -91,7 +91,7 @@ export function useFoldedSearch(bar: RefObject<HTMLElement | null>, field: RefOb
     finding,
     button,
     /** 查找框收成钮时，前面的纸签最多占多宽。 */
-    leadRoom: (count: number) => fold.room - findButton(count),
+    leadRoom: fold.room - FIND_BUTTON,
     /** Ctrl+F、/ 与查找钮：收着就先展开，再把焦点放进输入框。 */
     find: () => {
       if (folded && !finding) setFold((last) => ({ ...last, finding: true }));

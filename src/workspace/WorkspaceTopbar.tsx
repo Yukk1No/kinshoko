@@ -167,7 +167,6 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
       <SmartFolderLead key={leadMemory.key} memory={leadMemory.ref} current={stable} {...slot} />
     );
   }, [current?.folder, current?.libraryId, current?.safe, workspaceScope, safe, leadMemory]);
-  const room = leadRoom(typed);
   const tools = (
     <>
       <ImportMenu
@@ -230,7 +229,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
             </button>
           </Tip>
         )}
-        {folded && lead({ room, onFit: settled })}
+        {folded && lead({ room: leadRoom, onFit: settled })}
         {folded && (
           <Tip label={t("search:label")} keys="Ctrl+F">
             <button
@@ -243,7 +242,7 @@ export const WorkspaceTopbar = memo(function WorkspaceTopbar({
               data-kubai-trigger
             >
               <SearchIcon size={16} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
-              {typed > 0 && <span className="search-find-count tabular">{formatNumber(typed)}</span>}
+              {typed > 0 && <span className="k-badge">{formatNumber(typed)}</span>}
             </button>
           </Tip>
         )}

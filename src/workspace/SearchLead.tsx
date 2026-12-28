@@ -124,7 +124,7 @@ function SmartFolderCard({
                   </span>
                   <button
                     type="button"
-                    className="k-btn is-quiet is-sm"
+                    className="k-btn is-sm"
                     disabled={offline}
                     onClick={() => {
                       close();
@@ -222,7 +222,8 @@ export const SmartFolderLead = memo(function SmartFolderLead({
         className="search-lead"
         data-state-tone={state}
         data-bare={fit.name || saved ? undefined : ""}
-        style={{ maxWidth: Number.isFinite(room) ? Math.max(room, 32) : undefined }}
+        // 只剩图标时宽度由样式表定，地方再小也是方的。
+        style={{ maxWidth: Number.isFinite(room) && (fit.name || saved) ? room : undefined }}
         aria-label={[folder.name, scope].filter(Boolean).join(" ")}
         data-kubai-trigger
       >
