@@ -199,6 +199,7 @@ impl Workspace {
     ) -> Result<T, CatalogError> {
         let safe = safe_mode.current().on;
         self.require_visible_images(device, catalog, &writer.info().id, image_ids, safe)?;
+        device.require_registered_writer(writer)?;
         writer.set_safe_mode(safe);
         Ok(action(writer)?)
     }

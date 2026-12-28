@@ -363,6 +363,7 @@ mod reregistration {
 
     use super::{DeviceLibraries, ImageEdit, Library, support_library};
     use kinshoko_core::WriterAccess;
+    use kinshoko_core::error_projection::ErrorKind;
     use kinshoko_core::safe_mode::SafeModeState;
     use kinshoko_core::tag_catalog::{CatalogError, TagCatalog};
     use kinshoko_core::workspace::{Workspace, WorkspaceSourceTarget};
@@ -436,6 +437,20 @@ mod reregistration {
     }
 
     #[test]
+    fn a_writer_at_the_previous_location_does_not_keep_a_temporary_rename_writer_open() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, _) = reopen_original(dir.path());
+        let id = previous.info().id;
+        device.create(&dir.path().join("other"), "other").unwrap();
+
+        device.rename(&id, "renamed").unwrap();
+        let reader = device.resolve(&id, false).unwrap();
+        assert_eq!(reader.info().name, "renamed");
+        assert!(!reader.safe_mode());
+        assert_eq!(previous.info().name, "same");
+    }
+
+    #[test]
     fn a_new_organize_request_writes_only_to_the_reopened_location() {
         let dir = tempfile::tempdir().unwrap();
         let (mut device, previous, image) = reopen_original(dir.path());
@@ -445,6 +460,51 @@ mod reregistration {
         set_note(&writer, &image, "new").unwrap();
         assert_eq!(note(&device.read(&id).unwrap(), &image), "new");
         assert_eq!(note(&previous, &image), "moved");
+    }
+
+    #[test]
+    fn updating_only_the_registration_switches_the_next_organize_request_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, moved, image) = reopen_original(dir.path());
+        let original = device.current().unwrap();
+        let id = moved.info().id;
+        device.add_registration(&moved.info().root).unwrap();
+
+        let WriterAccess::Ready { library, switched } = device.organize(&id).unwrap() else {
+            panic!("no import is finishing");
+        };
+        set_note(&library, &image, "back").unwrap();
+        assert_eq!(note(&moved, &image), "back");
+        assert_eq!(note(&original, &image), "original");
+        assert!(switched);
+        assert_eq!(note(&device.resolve(&id, true).unwrap(), &image), "back");
+    }
+
+    #[test]
+    fn an_inactive_writer_remains_valid_through_a_path_alias() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, moved, image) = reopen_original(dir.path());
+        let id = moved.info().id;
+        let writer = device.write(&id).unwrap();
+        device.create(&dir.path().join("other"), "other").unwrap();
+        device
+            .add_registration(&dir.path().join("moved/../original"))
+            .unwrap();
+
+        let app = dir.path().join("app");
+        Workspace::open(&app)
+            .unwrap()
+            .write_visible_images(
+                &device,
+                &mut TagCatalog::open(&app).unwrap(),
+                &SafeModeState::default(),
+                &writer,
+                std::slice::from_ref(&image),
+                |library| set_note(library, &image, "valid"),
+            )
+            .unwrap();
+        assert_eq!(note(&device.read(&id).unwrap(), &image), "valid");
+        assert_eq!(note(&moved, &image), "moved");
     }
 
     fn assert_rejected(
@@ -460,7 +520,10 @@ mod reregistration {
             "delayed edit: {result:?}"
         );
         assert_eq!(note(previous, image), "moved", "delayed edit: {result:?}");
-        assert!(result.is_err(), "the previous writer must be rejected");
+        assert_eq!(
+            ErrorKind::from(result.unwrap_err()),
+            ErrorKind::StaleLibrary
+        );
     }
 
     #[test]
