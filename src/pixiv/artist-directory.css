@@ -44,6 +44,8 @@
   box-sizing: border-box;
   min-width: 0;
   border-radius: var(--r);
+  /* 纸面色只在这里取用一次；各状态只换 --pw-dir-paper，卡片头像的描边环跟着同一个值。 */
+  background: var(--pw-dir-paper);
   outline: none;
   transition:
     background var(--t) var(--ease),
@@ -54,19 +56,19 @@
 
 .pw-dir-card.is-subscribed {
   --pw-dir-lift: var(--canvas-card-lift);
-  background: var(--canvas-card);
+  --pw-dir-paper: var(--canvas-card);
   box-shadow: var(--pw-dir-lift);
 }
 
 .pw-dir-card.is-subscribed:hover,
 .pw-dir-card.is-subscribed:focus-within {
   --pw-dir-lift: var(--canvas-card-lift-hover);
-  background: var(--canvas-card-hover);
+  --pw-dir-paper: var(--canvas-card-hover);
 }
 
 .pw-dir-card.is-quiet {
   --pw-dir-lift: var(--canvas-card-muted-edge);
-  background: var(--canvas-card-muted);
+  --pw-dir-paper: var(--canvas-card-muted);
   box-shadow: var(--pw-dir-lift);
 }
 
@@ -82,7 +84,7 @@
 .pw-dir-card.is-quiet:focus-within,
 .pw-dir-card.is-quiet:focus-visible {
   --pw-dir-lift: var(--canvas-card-muted-edge-hover);
-  background: var(--canvas-card-muted-hover);
+  --pw-dir-paper: var(--canvas-card-muted-hover);
 }
 
 .pw-dir-card.is-quiet:hover .pw-dir-thumbs,
@@ -109,8 +111,11 @@
 .pw-dir-card[data-mode="grid"] {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  grid-template-rows: auto 45px 28px;
-  gap: 5px;
+  /* 这几行的高与间距合计写在 ArtistIndex.tsx 的 GRID_CHROME 里，改一处要改两处。
+     内容靠上排，作品的下沿就是第一行的下沿，头像才压得准。 */
+  grid-template-rows: auto 52px 28px;
+  align-content: start;
+  gap: 2px;
   height: var(--pw-dir-card-h, auto);
   padding: 8px;
 }
@@ -146,12 +151,15 @@
   object-fit: cover;
 }
 
-.pw-dir-card[data-mode="grid"] .pw-dir-thumbs.is-empty {
-  grid-template-columns: minmax(0, 1fr);
-  aspect-ratio: 9 / 4;
+/* 没有作品：占位跨满三格，高由看不见的一格 3:4 撑出，和有作品的卡一样高。 */
+.pw-dir-card[data-mode="grid"] .pw-dir-thumbs.is-empty::before {
+  content: "";
+  grid-area: 1 / 1;
+  aspect-ratio: 3 / 4;
 }
 
 .pw-dir-card[data-mode="grid"] .pw-dir-thumbs.is-empty > .pw-dir-thumb-empty {
+  grid-area: 1 / 1 / auto / -1;
   height: 100%;
   aspect-ratio: auto;
 }
@@ -181,11 +189,30 @@
   white-space: nowrap;
 }
 
+/* 名牌那一行留了两行近况的位置：窄卡放不下就折行写全，不截断（#481）。 */
+.pw-dir-card[data-mode="grid"] .pw-dir-meta {
+  flex-wrap: wrap;
+  align-content: flex-start;
+  height: 30px;
+  gap: 0 5px;
+  line-height: 15px;
+  white-space: normal;
+}
+
 /* “上次检查未完成”：警告字带图标，原因在悬停提示里。 */
 .pw-dir-warn {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+}
+
+.pw-dir-card[data-mode="grid"] .pw-dir-warn {
+  display: block;
+}
+
+.pw-dir-card[data-mode="grid"] .pw-dir-warn > svg {
+  margin-right: 4px;
+  vertical-align: -2px;
 }
 
 .pw-dir-foot {
