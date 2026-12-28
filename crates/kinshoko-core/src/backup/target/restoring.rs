@@ -208,6 +208,8 @@ pub(super) fn restore_from(
                     Ok(())
                 },
             )?;
+            library::fault::storage("content_restore_library_unpacked")
+                .map_err(library::Error::from)?;
             mapping.insert(lib.id.clone(), info.id.clone());
             info.root = std::path::absolute(&dest)?;
             staged_libraries.push(stage);

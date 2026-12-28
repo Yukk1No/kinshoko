@@ -324,6 +324,7 @@ fn content_restore_fault_child() {
 #[test]
 fn interrupted_and_failed_publication_rolls_back_only_its_batch_then_can_retry() {
     for point in [
+        "content_restore_library_unpacked",
         "content_restore_library_published",
         "content_restore_group_published",
     ] {

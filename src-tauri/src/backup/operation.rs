@@ -2,9 +2,10 @@
 //!
 //! 调用方得到的保证：
 //!
-//! - [`OperationSlot::try_begin`] 返回 `Ok` 时许可已经领到；之后别的领取都得到 [`Busy`]，直到它归还。
+//! - [`OperationSlot::try_begin`] 返回 `Ok` 时许可已经领到；之后再调用它都得到 [`Busy`]，直到许可归还。
+//! - [`OperationSlot::try_register`] 允许预览在备份或导出期间补登记；登记结束前不能开始新操作。
 //! - 许可在 [`BackupOperation`] drop 时归还：正常结束、提前返回错误、可展开的 panic 都一样，不会永久忙。
-//! - [`OperationSlot::wait_idle`] 返回时没有许可在外（等的是真实持有的许可，不轮询）。
+//! - [`OperationSlot::wait_idle`] 等到操作和预览补登记都结束，不轮询。
 //!
 //! 只用 `std`，不依赖 Tauri：不启动应用也能测试。持有 `state` 时不调用任何外部代码（推送、托盘）。
 
@@ -39,8 +40,19 @@ struct SlotState {
     exiting: bool,
     install_waiting_for_backup: bool,
     running: Option<OperationKind>,
+    registering: bool,
     progress: Option<BackupProgress>,
     last_report: Option<BackupReport>,
+}
+
+/// 预览补登记可以和已有的备份或导出并行，后者先结束时仍要挡住恢复、安装和退出。
+struct Registration<'a>(&'a OperationSlot);
+
+impl Drop for Registration<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.state).registering = false;
+        self.0.idle.notify_all();
+    }
 }
 
 // Only the first tray click can schedule a worker. Keep the reservation
@@ -131,6 +143,21 @@ impl OperationSlot {
         self.claim(kind, false)
     }
 
+    pub fn try_register(&self) -> Result<impl Drop + '_, Busy> {
+        let mut state = lock(&self.state);
+        if let Some(kind @ (OperationKind::Restore | OperationKind::Install)) = state.running {
+            return Err(Busy(kind));
+        }
+        if state.exiting {
+            return Err(Busy(OperationKind::Backup));
+        }
+        if state.registering {
+            return Err(Busy(OperationKind::Restore));
+        }
+        state.registering = true;
+        Ok(Registration(self))
+    }
+
     fn claim(
         self: &Arc<Self>,
         kind: OperationKind,
@@ -139,6 +166,9 @@ impl OperationSlot {
         let mut state = lock(&self.state);
         if let Some(running) = state.running {
             return Err(Busy(running));
+        }
+        if state.registering {
+            return Err(Busy(OperationKind::Restore));
         }
         if state.exiting && !for_exit {
             return Err(Busy(OperationKind::Backup));
@@ -165,12 +195,12 @@ impl OperationSlot {
         lock(&self.state).last_report = None;
     }
 
-    /// 托盘“退出”用：阻塞到没有许可在外。返回时此刻空闲；之后能否再被领取由调用方决定。
+    /// 托盘“退出”用：阻塞到操作和预览补登记都结束。
     pub fn wait_idle(&self) {
         let state = lock(&self.state);
         drop(
             self.idle
-                .wait_while(state, |s| s.running.is_some())
+                .wait_while(state, |s| s.running.is_some() || s.registering)
                 .unwrap_or_else(|e| e.into_inner()),
         );
     }
@@ -287,6 +317,26 @@ mod tests {
             assert!(slot.try_begin(kind).is_err(), "{kind:?} overtook exit");
         }
         assert!(slot.request_exit().is_none());
+    }
+
+    #[test]
+    fn tray_exit_waits_for_registration_even_after_export_finishes() {
+        let slot = slot();
+        let export = slot.try_begin(OperationKind::Export).unwrap();
+        let registration = slot.try_register().unwrap();
+        let exit = slot.request_exit().unwrap();
+        drop(export);
+        let (send, recv) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            exit.finish(|_| send.send(()).unwrap());
+        });
+        assert_eq!(
+            recv.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
+        drop(registration);
+        recv.recv_timeout(GIVE_UP).unwrap();
+        worker.join().unwrap();
     }
 
     #[test]

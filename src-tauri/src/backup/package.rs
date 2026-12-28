@@ -1,9 +1,9 @@
 //! 备份文件（备份包，ADR 0018–0021）的命令：存为一个文件、打开文件预览、按勾选恢复。
-//! 都不读也不改自动备份计划；与备份、恢复共用一张操作许可，同一时间只做一件。
+//! 都不读也不改自动备份计划；导出与恢复共用操作许可，打开预览只在补登记时占位。
 //! 偏好设置那一段由偏好设置的预览与恢复命令按字节读（[`settings_section`]），替换确认、回退日志不变，
 //! 不另存文件。
 
-use super::operation::OperationKind;
+use super::operation::{Busy, OperationKind, OperationSlot};
 use super::*;
 use kinshoko_core::backup::{
     BackupError, BackupPackage, BackupPackageView, NameRequest, OpenedPackage, PackageExport,
@@ -150,8 +150,7 @@ pub async fn open_package(app: AppHandle, path: PathBuf) -> Result<OpenedPackage
         }
         let package = BackupPackage::open(&path).map_err(CommandError::from)?;
         // 恢复好、还没登记上的先再登记一次；仍登记不上的也算已有副本，免得又整份恢复一次。
-        let _op = restore_permit(&app)?;
-        register_waiting(&app)?;
+        refresh_waiting(&app.state::<BackupState>().slot, || register_waiting(&app))?;
         let registry = crate::library::registered(&app)?;
         let mut copies = restored_copies(&registry, &groups(&app)?, package.snapshot_id());
         let waiting = lock(&app.state::<BackupState>().unregistered).clone();
@@ -169,6 +168,19 @@ pub async fn open_package(app: AppHandle, path: PathBuf) -> Result<OpenedPackage
         })
     })
     .await
+}
+
+/// 打开备份文件前补一次登记（`register`）。预览只读，备份或导出进行中照样能打开；正在恢复时跳过，
+/// 恢复全程占着日志的锁，补登记会一直等到它结束。
+fn refresh_waiting(
+    slot: &OperationSlot,
+    register: impl FnOnce() -> Result<(), CommandError>,
+) -> Result<(), CommandError> {
+    match slot.try_register() {
+        Ok(_permit) => register(),
+        Err(Busy(OperationKind::Restore)) => Ok(()),
+        Err(Busy(kind)) => Err(backup_or_restore_running(kind)),
+    }
 }
 
 /// 打开备份文件 `path`，并确认它还是预览时那一份（`package_id`）。
@@ -238,4 +250,57 @@ pub fn settings_section(path: &Path, package_id: &str) -> Result<Vec<u8>, Comman
                 "settings".into(),
             )))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_backup_file_opens_while_another_operation_runs() {
+        for (running, registers) in [
+            (None, true),
+            (Some(OperationKind::Backup), true),
+            (Some(OperationKind::Export), true),
+            (Some(OperationKind::Restore), false),
+        ] {
+            let slot = Arc::new(OperationSlot::default());
+            let _op = running.map(|kind| slot.try_begin(kind).unwrap());
+            let mut registered = false;
+            let opened = refresh_waiting(&slot, || {
+                registered = true;
+                Ok(())
+            });
+            assert!(opened.is_ok(), "{running:?}");
+            assert_eq!(registered, registers, "{running:?}");
+        }
+    }
+
+    #[test]
+    fn registration_stays_exclusive_after_backup_or_export_finishes() {
+        for kind in [OperationKind::Backup, OperationKind::Export] {
+            let slot = Arc::new(OperationSlot::default());
+            let op = slot.try_begin(kind).unwrap();
+            refresh_waiting(&slot, || {
+                drop(op);
+                assert!(slot.try_begin(OperationKind::Restore).is_err());
+                assert!(slot.try_begin(OperationKind::Install).is_err());
+                Ok(())
+            })
+            .unwrap();
+            drop(slot.try_begin(OperationKind::Restore).unwrap());
+        }
+    }
+
+    #[test]
+    fn preview_does_not_register_during_install_or_reserved_exit() {
+        let slot = Arc::new(OperationSlot::default());
+        let install = slot.try_begin(OperationKind::Install).unwrap();
+        let error = refresh_waiting(&slot, || panic!("install owns the slot")).unwrap_err();
+        assert_eq!(error.kind(), &ErrorKind::UpdateInstalling);
+        drop(install);
+        let _exit = slot.request_exit().unwrap();
+        let error = refresh_waiting(&slot, || panic!("exit reserved the slot")).unwrap_err();
+        assert_eq!(error.kind(), &ErrorKind::BackupOrRestoreRunning);
+    }
 }

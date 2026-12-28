@@ -138,7 +138,7 @@ impl<'a> RestoreBatch<'a> {
         Ok(())
     }
     pub(super) fn rollback(&mut self) -> Result<(), BackupError> {
-        // 发布前主动取消时还没有写清单，进程中断后的恢复绝不补认盘上的陌生内容。
+        // 发布前主动取消时还没有写清单。
         if self.journal.staged.is_empty() {
             self.journal.staged = stage::inventory(&self.journal)?;
         }
@@ -357,7 +357,7 @@ pub(super) fn recover(groups: &ReferenceGroups) -> Result<(u32, Option<BackupErr
             incomplete.get_or_insert(error);
         },
         |path, mut journal| {
-            if journal.version == REGISTERING {
+            if journal.version != PUBLISHING {
                 return Ok(());
             }
             if !stage::owned(&journal)? {
@@ -375,6 +375,19 @@ pub(super) fn recover(groups: &ReferenceGroups) -> Result<(u32, Option<BackupErr
                 journal.libraries = present;
                 crate::atomic_file::replace_json(path, &journal)?;
                 return Ok(());
+            }
+            // 解包途中中断，尚未记录任何发布目标。只补记本批暂存中恢复会写的目录；
+            // 混入未知内容就整份留下，读盘失败仍由 visit 保留日志并报告。
+            if journal.staged.is_empty()
+                && journal.libraries.is_empty()
+                && journal.groups.is_empty()
+            {
+                match stage::inventory(&journal) {
+                    Ok(staged) => journal.staged = staged,
+                    Err(BackupError::Incomplete(problem))
+                        if matches!(*problem, RestoreProblem::StageNotOwned) => {}
+                    Err(error) => return Err(error),
+                }
             }
             rollback(&journal, groups)?;
             fs::remove_file(path)?;
