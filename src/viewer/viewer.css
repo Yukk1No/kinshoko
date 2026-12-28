@@ -347,10 +347,12 @@
   min-width: 0;
   gap: 8px;
   overflow: hidden;
-  /* 文件名右边总留一段空白，看得出这里能拖。 */
+}
+/* 文件名右边总留一段空白，看得出这里能拖；文件名收起时不占内距，免得把“更多”挤出去。 */
+.viewer-caption:has(.viewer-title:not(.sr-only)) {
   padding: 0 56px 0 6px;
 }
-.viewer-caption:has(.viewer-boundary) {
+.viewer-caption:has(.viewer-title:not(.sr-only)):has(.viewer-boundary) {
   padding-right: 8px;
 }
 .viewer-title {
@@ -610,9 +612,6 @@
 @container viewer (max-width: 131px) {
   .viewer-bar {
     padding-inline: 0;
-  }
-  .viewer-caption {
-    padding: 0;
   }
   .viewer-tools {
     margin-left: 0;

@@ -23,6 +23,11 @@ describe("查看器顶行的纸", () => {
     expect(css).not.toContain(".viewer:has(.viewer-stage[data-background");
   });
 
+  it("文件名收起时标题区不占宽度，最窄处不把“更多”挤出去", () => {
+    expect(cssRule(css, ".viewer-caption").padding).toBeUndefined();
+    expect(cssRule(css, ".viewer-caption:has(.viewer-title:not(.sr-only))").padding).toBe("0 56px 0 6px");
+  });
+
   it("停手只淡出按钮，开着的观察标记不变淡", () => {
     const idle = [...css.matchAll(/\.viewer\[data-idle\][^{]*\{[^}]*\}/g)].map(([rule]) => rule.replace(/\s+/g, " "));
     expect(idle).toEqual([
