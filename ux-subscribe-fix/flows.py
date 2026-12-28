@@ -168,7 +168,7 @@ def run(p,phase,base,here):
         before(a)
     elif phase=="after":
         after(a)
-    elif phase in ("light","small","dark","keys","edges","entries","switch","blur","single"):
+    elif phase in ("light","small","dark","keys","edges","entries","switch","blur","single","double","contrast","firstdouble"):
         globals()[phase](a)
     elif phase=="status":
         status(a)
@@ -509,15 +509,39 @@ def single(a):
     assert a.tool("再收一次").count()==1
     assert a.tray.count()==1
 
-def double(a):
+def firstdouble(a):
+    # 第一次没有记忆时双击底栏，只能进入选择位置，不能写入。
+    a.visit()
+    a.choose(inspect=True)
+    a.start()
+    a.tool().dblclick(delay=40)
+    a.w(760)
+    a.trace()
+    print("底栏双击后", a.dialog.count(), a.tray.count(), a.dock.get_attribute("data-mode"))
+    assert not a.writes() and a.tray.count()==1
+    question(a)
+    cancel(a)
+    a.assert_selection()
+    assert not a.js("[...audit.missing]")
+
+def contrast(a):
+    # 与键盘打开的弹窗保持同一滚动位置。从详情打开，完全不按底栏。
+    double(a, via_detail=True)
+
+def double(a,via_detail=False):
     # 和底栏本身的二次按下分开记录。在实际对话框上双击确认，核对第二击的命中位置。
     a.visit(remember=True)
     a.choose(inspect=True)
     a.tab()
-    a.key("ArrowRight")
-    a.w(500)
-    assert a.active()=="收到别处…"
-    a.key("Enter")
+    if via_detail:
+        panel=a.p.get_by_role("complementary",name="详情")
+        panel.get_by_role("button",name="更多操作").click()
+        a.menu("收到别处…").click()
+    else:
+        a.key("ArrowRight")
+        a.w(500)
+        assert a.active()=="收到别处…"
+        a.key("Enter")
     question(a)
     a.w(580)
     a.js("audit.wait('collect101')")
@@ -530,7 +554,7 @@ def double(a):
     receipt(a,again=True)
     print("确认双击后的选择",a.dock.get_attribute("data-mode"),a.tray.count(),a.active(),
           a.js("Array.from(document.querySelectorAll('[role=option][aria-selected=true]'),e=>e.getAttribute('aria-label'))"))
-    a.snap("B17-double-confirm")
+    a.snap("B18-detail-confirm" if via_detail else "B17-double-confirm")
 
 def after(a):
     assert sp.check_output(["git","hash-object","src/pixiv/usePixivTray.ts"],text=True).strip()==FIXED_TRAY
@@ -543,3 +567,5 @@ def after(a):
     switch(a)
     single(a)
     double(a)
+    contrast(a)
+    firstdouble(a)
