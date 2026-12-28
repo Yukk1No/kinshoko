@@ -1,0 +1,604 @@
+{
+  "results": [
+    {
+      "id": "13-wall",
+      "viewport": [
+        1440,
+        900
+      ],
+      "theme": "light",
+      "focus": "BODY",
+      "wallY": 0,
+      "view": null,
+      "stage": null,
+      "titleBox": null,
+      "head": null,
+      "tailBox": null,
+      "navigation": null,
+      "inspector": null
+    },
+    {
+      "id": "14-fit",
+      "viewport": [
+        1440,
+        900
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "wallY": 0,
+      "view": [
+        312,
+        8,
+        1120,
+        884
+      ],
+      "stage": [
+        312,
+        64,
+        1120,
+        828
+      ],
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订_p1000.png",
+      "titleBox": [
+        358,
+        26,
+        450,
+        20
+      ],
+      "head": [
+        396,
+        454
+      ],
+      "tail": "000.png",
+      "tailBox": [
+        754,
+        26,
+        54,
+        20
+      ],
+      "navigation": [
+        864,
+        20,
+        99,
+        32
+      ],
+      "counter": "1 / 36",
+      "zoom": "93%",
+      "image": "/sample/thumb/L1/p1/fit-2240",
+      "idle": false,
+      "inspector": null
+    },
+    {
+      "id": "15-zoom-tip",
+      "viewport": [
+        1440,
+        900
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "wallY": 0,
+      "view": [
+        312,
+        8,
+        1120,
+        884
+      ],
+      "stage": [
+        312,
+        64,
+        1120,
+        828
+      ],
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订_p1000.png",
+      "titleBox": [
+        358,
+        26,
+        450,
+        20
+      ],
+      "head": [
+        396,
+        454
+      ],
+      "tail": "000.png",
+      "tailBox": [
+        754,
+        26,
+        54,
+        20
+      ],
+      "navigation": [
+        864,
+        20,
+        99,
+        32
+      ],
+      "counter": "1 / 36",
+      "zoom": "93%",
+      "image": "/sample/thumb/L1/p1/fit-2240",
+      "idle": false,
+      "inspector": null,
+      "tip": "原始像素1"
+    },
+    {
+      "id": "16-actual",
+      "viewport": [
+        1440,
+        900
+      ],
+      "theme": "light",
+      "focus": "适应窗口",
+      "wallY": 0,
+      "view": [
+        312,
+        8,
+        1120,
+        884
+      ],
+      "stage": [
+        312,
+        64,
+        1120,
+        828
+      ],
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订_p1000.png",
+      "titleBox": [
+        358,
+        26,
+        450,
+        20
+      ],
+      "head": [
+        396,
+        454
+      ],
+      "tail": "000.png",
+      "tailBox": [
+        754,
+        26,
+        54,
+        20
+      ],
+      "navigation": [
+        864,
+        20,
+        99,
+        32
+      ],
+      "counter": "1 / 36",
+      "zoom": "100%",
+      "image": "/sample/thumb/L1/p1/full",
+      "idle": false,
+      "inspector": null
+    },
+    {
+      "id": "17-set",
+      "viewport": [
+        1440,
+        900
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "wallY": 0,
+      "view": [
+        312,
+        8,
+        1120,
+        884
+      ],
+      "stage": [
+        312,
+        64,
+        1120,
+        828
+      ],
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订_p1001.png",
+      "titleBox": [
+        358,
+        26,
+        450,
+        20
+      ],
+      "head": [
+        399,
+        454
+      ],
+      "tail": "001.png",
+      "tailBox": [
+        757,
+        26,
+        51,
+        20
+      ],
+      "navigation": [
+        864,
+        20,
+        99,
+        32
+      ],
+      "counter": "2 / 36",
+      "zoom": "156%",
+      "image": "/sample/thumb/L1/p2/full",
+      "idle": false,
+      "inspector": null
+    },
+    {
+      "id": "18-info",
+      "viewport": [
+        1440,
+        900
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "wallY": 0,
+      "view": [
+        312,
+        8,
+        800,
+        884
+      ],
+      "stage": [
+        312,
+        64,
+        800,
+        828
+      ],
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订_p1002.png",
+      "titleBox": [
+        358,
+        26,
+        281,
+        20
+      ],
+      "head": [
+        227,
+        454
+      ],
+      "tail": "002.png",
+      "tailBox": [
+        585,
+        26,
+        54,
+        20
+      ],
+      "navigation": [
+        695,
+        20,
+        99,
+        32
+      ],
+      "counter": "3 / 36",
+      "zoom": "67%",
+      "image": "/sample/thumb/L1/p3/fit-1600",
+      "idle": false,
+      "inspector": [
+        1120,
+        8,
+        312,
+        884
+      ]
+    },
+    {
+      "id": "19-marks",
+      "viewport": [
+        1440,
+        900
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "wallY": 0,
+      "view": [
+        312,
+        8,
+        800,
+        884
+      ],
+      "stage": [
+        312,
+        64,
+        800,
+        828
+      ],
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订_p1002.png",
+      "titleBox": [
+        358,
+        26,
+        281,
+        20
+      ],
+      "head": [
+        227,
+        454
+      ],
+      "tail": "002.png",
+      "tailBox": [
+        585,
+        26,
+        54,
+        20
+      ],
+      "navigation": [
+        695,
+        20,
+        99,
+        32
+      ],
+      "counter": "3 / 36",
+      "zoom": "67%",
+      "image": "/sample/thumb/L1/p3/fit-1600",
+      "idle": true,
+      "inspector": [
+        1120,
+        8,
+        312,
+        884
+      ]
+    },
+    {
+      "id": "20-reveal",
+      "viewport": [
+        1440,
+        900
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "wallY": 0,
+      "view": [
+        0,
+        0,
+        1440,
+        900
+      ],
+      "stage": [
+        0,
+        0,
+        1440,
+        900
+      ],
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订_p1003.png",
+      "titleBox": [
+        46,
+        18,
+        507,
+        20
+      ],
+      "head": [
+        454,
+        454
+      ],
+      "tail": "003.png",
+      "tailBox": [
+        500,
+        18,
+        54,
+        20
+      ],
+      "navigation": [
+        842,
+        12,
+        99,
+        32
+      ],
+      "counter": "4 / 36",
+      "zoom": "100%",
+      "image": "/sample/thumb/L1/p4/full",
+      "idle": false,
+      "inspector": [
+        64,
+        8,
+        312,
+        884
+      ]
+    },
+    {
+      "id": "21-crop",
+      "viewport": [
+        1440,
+        900
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "wallY": 0,
+      "view": [
+        0,
+        0,
+        1440,
+        900
+      ],
+      "stage": [
+        0,
+        0,
+        1440,
+        900
+      ],
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订_p1003.png",
+      "titleBox": [
+        46,
+        -38,
+        507,
+        20
+      ],
+      "head": [
+        454,
+        454
+      ],
+      "tail": "003.png",
+      "tailBox": [
+        500,
+        -38,
+        54,
+        20
+      ],
+      "navigation": [
+        842,
+        -44,
+        99,
+        32
+      ],
+      "counter": "4 / 36",
+      "zoom": "100%",
+      "image": "/sample/thumb/L1/p4/full",
+      "idle": false,
+      "inspector": [
+        64,
+        8,
+        312,
+        884
+      ]
+    },
+    {
+      "id": "22-wall-back",
+      "viewport": [
+        1440,
+        900
+      ],
+      "theme": "light",
+      "focus": "p5",
+      "wallY": 0,
+      "view": null,
+      "stage": null,
+      "titleBox": null,
+      "head": null,
+      "tailBox": null,
+      "navigation": null,
+      "inspector": null
+    },
+    {
+      "id": "23-menu",
+      "viewport": [
+        640,
+        480
+      ],
+      "theme": "light",
+      "focus": "更多工具",
+      "wallY": 0,
+      "view": [
+        312,
+        8,
+        320,
+        464
+      ],
+      "stage": [
+        312,
+        64,
+        320,
+        408
+      ],
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订_p1000.png",
+      "titleBox": [
+        352,
+        36,
+        1,
+        1
+      ],
+      "head": [
+        0,
+        454
+      ],
+      "tail": "000.png",
+      "tailBox": [
+        352,
+        36,
+        54,
+        1
+      ],
+      "navigation": [
+        409,
+        20,
+        56,
+        32
+      ],
+      "counter": "1 / 36",
+      "image": "/sample/thumb/L1/p1/fit-640",
+      "idle": false,
+      "inspector": null,
+      "menu": "水平翻转\nH\n黑白预览\nG\n钉住整图\nP\n框选局部\n背景\n缩放比例\n27%\n显示详情\nI\n只看画\nF"
+    },
+    {
+      "id": "24-zoom-menu",
+      "viewport": [
+        640,
+        480
+      ],
+      "theme": "light",
+      "focus": "DIV",
+      "wallY": 0,
+      "view": [
+        312,
+        8,
+        320,
+        464
+      ],
+      "stage": [
+        312,
+        64,
+        320,
+        408
+      ],
+      "title": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订_p1000.png",
+      "titleBox": [
+        352,
+        36,
+        1,
+        1
+      ],
+      "head": [
+        0,
+        454
+      ],
+      "tail": "000.png",
+      "tailBox": [
+        352,
+        36,
+        54,
+        1
+      ],
+      "navigation": [
+        409,
+        20,
+        56,
+        32
+      ],
+      "counter": "1 / 36",
+      "image": "/sample/thumb/L1/p1/fit-640",
+      "idle": false,
+      "inspector": null,
+      "menu": "水平翻转\nH\n黑白预览\nG\n钉住整图\nP\n框选局部\n背景\n缩放比例\n27%\n显示详情\nI\n只看画\nF"
+    }
+  ],
+  "calls": [
+    "app_info",
+    "backup_status",
+    "capture_history",
+    "convert_eagle_smart_folders",
+    "current_library",
+    "double_click",
+    "image",
+    "import_tasks",
+    "interface_language",
+    "log_timing",
+    "plan_legacy_names",
+    "recovery",
+    "reference_groups",
+    "registered_libraries",
+    "runtime_status",
+    "safe_mode",
+    "save_memory",
+    "shell_settings",
+    "subscription_status",
+    "tagging_status",
+    "take_collection_request",
+    "take_open_request",
+    "take_opened_files",
+    "ui_scale",
+    "update_status",
+    "workspace_browse",
+    "workspace_directories",
+    "workspace_status",
+    "workspace_tag_groups"
+  ],
+  "missing": [],
+  "outside": [],
+  "pageErrors": [],
+  "consoleTypes": []
+}
