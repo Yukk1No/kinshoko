@@ -1,0 +1,45 @@
+v16 pass=0 OutdatedLibrary sha256=a88b964b0a11163d2b7c26edcd7a217df472ed4bc9b3afb57d8f65ae28433b22 no sidecars
+v16 pass=1 OutdatedLibrary sha256=a88b964b0a11163d2b7c26edcd7a217df472ed4bc9b3afb57d8f65ae28433b22 no sidecars
+library strict=[8, 7, 5, 4, 0]
+page-first false empty; changed content miss; valid wrong binding accepted (counterexample)
+library red=[5, 4, 0] missing=1
+folder strict=[8, 7, 5, 0]
+folder red=[5, 0] missing=1
+smart strict=[8, 7, 4, 0]
+smart red=[4, 0] missing=1
+tag strict=[8, 7, 4, 0]
+tag red=[4, 0] missing=1
+folder+tag strict=[8, 7, 0]
+folder+tag red=[0] missing=1
+smart+tag strict=[8, 7, 4, 0]
+smart+tag red=[4, 0] missing=1
+trash strict=[6]
+trash red=[6] missing=0
+global strict=[8, 7, 5, 4, 0]
+global red=[5, 4, 0] missing=1
+trash copies=2 invalid+missing=3 unsafe=8 switched cursor rejected
+reopen=0 all three sqlite byte hashes unchanged
+library strict=[8, 7, 5, 4, 0]
+page-first false empty; changed content miss; valid wrong binding accepted (counterexample)
+library red=[5, 4, 0] missing=1
+folder strict=[8, 7, 5, 0]
+folder red=[5, 0] missing=1
+smart strict=[8, 7, 4, 0]
+smart red=[4, 0] missing=1
+tag strict=[8, 7, 4, 0]
+tag red=[4, 0] missing=1
+folder+tag strict=[8, 7, 0]
+folder+tag red=[0] missing=1
+smart+tag strict=[8, 7, 4, 0]
+smart+tag red=[4, 0] missing=1
+trash strict=[6]
+trash red=[6] missing=0
+global strict=[8, 7, 5, 4, 0]
+global red=[5, 4, 0] missing=1
+trash copies=2 invalid+missing=3 unsafe=8 switched cursor rejected
+reopen=1 all three sqlite byte hashes unchanged
+v16 pass=0 OutdatedLibrary sha256=a88b964b0a11163d2b7c26edcd7a217df472ed4bc9b3afb57d8f65ae28433b22 no sidecars
+v16 pass=1 OutdatedLibrary sha256=a88b964b0a11163d2b7c26edcd7a217df472ed4bc9b3afb57d8f65ae28433b22 no sidecars
+session json_bytes=1152 packed_bytes=857 revoked pending page rejected
+off-on-off LensStale; publish=false
+move same id new path reopened; wrong id rejected

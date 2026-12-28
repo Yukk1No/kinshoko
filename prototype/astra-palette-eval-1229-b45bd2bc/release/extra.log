@@ -1,0 +1,6 @@
+strict JSON excludes hidden IDs; wrong lens JSON and packed rejected; trash pages 1+1 = two unique copies in full order
+stack total=4 images=5 sealed page removed; cover red=0 vs leaf red=1
+all absent=5; cancelled without hits, after partial hits and after final block; no partial payload
+counterexample: later trash query alone did not revoke prior grant; explicit revocation rejected it
+pending page rejected on scope change Explicit -> Sensitive
+all three main database hashes unchanged

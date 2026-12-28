@@ -1,0 +1,14 @@
+replay.sh exit 0
+rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo 1.100.1 (3acc79c0c 2026-11-05)
+    Finished `release` profile [optimized] target(s) in 7m 15s
+Cargo.lock: OK
+extra.sh exit 0
+Cargo.lock: OK
+    Finished `release` profile [optimized] target(s) in 4.06s
+Cargo.lock: OK
+ts-rs warning (both builds): failed to parse serde attribute
+a512d815684b77338e44a8d2c6272abb3789ce8368e18ed085cc6169d4d1813d  Cargo.lock
+2b06f908d0a4b7f20b2b425407d89984494dfe19a9f9bb7fe465b986d60ca294  target/release/examples/astra_scan
+0b14468d028117a160b438984eec02d836a1b52906fd2543d6f3d8ccb9dcbbfe  target/release/examples/astra_flow
+fe6465c4becb39cff1131c740db2476a3b5c308b6a4d66ec11994c1ccd70668e  target/release/examples/astra_extra
