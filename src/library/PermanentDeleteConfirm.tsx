@@ -111,11 +111,15 @@ function Preview({ libraryId, ids, emptyTrash, selectionIsCurrent, removeFromWal
       }}
       title={title}
       description={
-        preview
-          ? emptyTrash
-            ? t("confirmEmptyTrash", { library: emptyTrash.libraryName, count: preview.imageIds.length })
-            : t("confirmCount", { count: preview.imageIds.length })
-          : undefined
+        preview ? (
+          emptyTrash ? (
+            t("confirmEmptyTrash", { library: emptyTrash.libraryName, count: preview.imageIds.length })
+          ) : (
+            t("confirmCount", { count: preview.imageIds.length })
+          )
+        ) : (
+          <span role="status">{t("checking")}</span>
+        )
       }
       className="permanent-delete"
       cancelRef={cancel}
@@ -129,11 +133,7 @@ function Preview({ libraryId, ids, emptyTrash, selectionIsCurrent, removeFromWal
         />
       }
     >
-      {!preview ? (
-        <p className="k-dialog-desc" role="status">
-          {t("checking")}
-        </p>
-      ) : (
+      {preview && (
         <>
           <DeletePreview libraries={[{ libraryId, ...preview }]} total={preview.imageIds.length} />
           {changed && (

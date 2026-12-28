@@ -183,13 +183,17 @@ function BatchPreview({
       }}
       title={t(emptyTrash ? "emptyTrash" : "title")}
       description={
-        previews
-          ? emptyTrash && available.length
-            ? t("confirmLibraries", { count: total })
-            : total > 0
-              ? t("confirmCount", { count: total })
-              : t("nothing")
-          : undefined
+        previews ? (
+          emptyTrash && available.length ? (
+            t("confirmLibraries", { count: total })
+          ) : total > 0 ? (
+            t("confirmCount", { count: total })
+          ) : (
+            t("nothing")
+          )
+        ) : (
+          <span role="status">{t("checking")}</span>
+        )
       }
       className="permanent-delete"
       cancelRef={cancelButton}
@@ -203,16 +207,8 @@ function BatchPreview({
         />
       }
     >
-      {!previews ? (
-        <p className="k-dialog-desc" role="status">
-          {t("checking")}
-        </p>
-      ) : (
+      {previews && (
         <>
-          <DeletePreview
-            libraries={ready.map(({ libraryId, preview }) => ({ libraryId, ...preview! }))}
-            total={total}
-          />
           {emptyTrash && available.length > 0 && (
             <CheckList disabled={busy} label={t("chooseLibraries")}>
               {available.map(({ libraryId, preview }) => (
@@ -235,6 +231,10 @@ function BatchPreview({
               ))}
             </CheckList>
           )}
+          <DeletePreview
+            libraries={ready.map(({ libraryId, preview }) => ({ libraryId, ...preview! }))}
+            total={total}
+          />
           {changed && (
             <p className="k-description is-spaced" role="status">
               {t("changed")}

@@ -133,6 +133,23 @@ it("updates group impact and sends only checked previews even with matching imag
   );
 });
 
+it("核对时的提示就在说明的位置，核对完换成张数，不另起一段", async () => {
+  setup();
+  let finish: (value: unknown) => void = () => {};
+  answers.preview_empty_trash_batch = new Promise((resolve) => {
+    finish = resolve;
+  });
+  fireEvent.click(screen.getByRole("button", { name: "清空回收站" }));
+  const dialog = await screen.findByRole("alertdialog");
+  const description = () => document.getElementById(dialog.getAttribute("aria-describedby") ?? "");
+  expect(description()?.textContent).toBe("正在核对参考组…");
+  expect(within(dialog).getByRole("status").parentElement).toBe(description());
+  finish(preview);
+  await within(dialog).findByText(/里的 3 张图/);
+  expect(description()?.textContent).toContain("里的 3 张图");
+  expect(within(dialog).queryByRole("status")).toBeNull();
+});
+
 it("清空多库时先各预览一张，再按顺序补到五张，删除仍提交全部核对过的图片", async () => {
   setup();
   const groups = [

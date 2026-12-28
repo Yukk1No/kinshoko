@@ -240,7 +240,8 @@
   background: var(--overlay-stacked);
   backdrop-filter: var(--overlay-stacked-blur);
 }
-/* 外壳自己竖排（design/ui-system/layout-rules.md）：标题组、正文、底栏之间是组间距；只有正文会滚 */
+/* 外壳自己竖排（design/ui-system/layout-rules.md）：标题组、正文、底栏之间是组间距；只有正文会滚。
+   投影外的细环同浮层与设置窗：夜间纸底和压暗的背景、叠在下面的对话框几乎同色，靠它分出边。 */
 .k-dialog {
   position: fixed;
   left: 50%;
@@ -257,7 +258,15 @@
   border-radius: var(--r-2xl);
   background: var(--paper-0);
   color: var(--ink);
-  box-shadow: var(--shadow-dialog);
+  box-shadow:
+    0 0 0 1px var(--pop-edge),
+    var(--shadow-dialog);
+}
+/* `:where` 不加特异性：只换 `.k-btn` 的默认面，无底、墨色、红色按钮仍用自己的 */
+:where(.k-dialog) .k-btn {
+  --k-face: var(--btn-paper-face);
+  --k-face-hover: var(--btn-paper-face-hover);
+  --k-face-press: var(--btn-paper-face-press);
 }
 .k-dialog[data-starting-style],
 .k-dialog[data-ending-style] {
@@ -308,7 +317,8 @@
   color: var(--ink-2);
   font-size: 13px;
 }
-/* 正文：标题与底栏之间唯一会滚的一段。外扩 4 px 再用内边距补回，滚动时的裁切不碰到焦点环。 */
+/* 正文：标题与底栏之间唯一会滚的一段。外扩 4 px 再用内边距补回，滚动时的裁切不碰到焦点环；
+   scroll-padding 让键盘走到的控件停在淡出的边缘以内。 */
 .k-dialog-body {
   display: flex;
   flex: 0 1 auto;
@@ -319,6 +329,7 @@
   margin: -4px;
   padding: 4px;
   overflow: auto;
+  scroll-padding-block: 16px;
 }
 /* 正文里一组与一组之间只用外壳的组间距：直接子项的上下外边距归零，免得和 gap 叠加 */
 .k-dialog-body-area > .k-dialog-body > *,
@@ -336,6 +347,43 @@
   --k-bar-reach: 20px;
   gap: inherit;
 }
+/* 正文放不下时，还有内容的那一侧淡进纸底，图片和名单不在标题下、按钮上被一刀切断；滚到头那一侧就收起。
+   位置只由滚动驱动，不写时长。外扩 4 px 盖住正文外扩的那一圈。 */
+.k-dialog-body-area > .k-dialog-body {
+  scroll-timeline: --k-dialog-scroll;
+}
+.k-dialog-body-area[data-overflow] {
+  timeline-scope: --k-dialog-scroll;
+}
+.k-dialog-body-area[data-overflow]::before,
+.k-dialog-body-area[data-overflow]::after {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  inset: -4px -4px auto;
+  height: 16px;
+  background: linear-gradient(var(--paper-0), transparent);
+  pointer-events: none;
+  animation: k-dialog-edge-in linear both;
+  animation-timeline: --k-dialog-scroll;
+  animation-range: 0 24px;
+}
+.k-dialog-body-area[data-overflow]::after {
+  inset: auto -4px -4px;
+  background: linear-gradient(transparent, var(--paper-0));
+  animation-name: k-dialog-edge-out;
+  animation-range: calc(100% - 24px) 100%;
+}
+@keyframes k-dialog-edge-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes k-dialog-edge-out {
+  to {
+    opacity: 0;
+  }
+}
 /* 底栏固定在正文下面，不跟着滚；按钮靠右，左端还要放东西时在后面加一个 .k-grow */
 .k-dialog-foot {
   display: flex;
@@ -348,6 +396,13 @@
 @media (max-width: 480px) {
   .k-dialog-foot {
     flex-wrap: wrap;
+  }
+  /* 危险确认只有两个按钮：平分一行，放不下时各占一整行，左右都对齐 */
+  .k-dialog.is-alert > .k-dialog-foot > .k-btn {
+    flex: 1 1 auto;
+  }
+  .k-dialog.is-alert > .k-dialog-foot > .k-grow {
+    display: none;
   }
 }
 .k-dialog.is-alert {
@@ -365,6 +420,7 @@
   .k-dialog.is-alert {
     max-height: calc(100vh - 24px);
     padding-block: 12px;
+    gap: 12px;
   }
 }
 /* 对话框里会变高的一段（DialogHeight，#453）。外扩 4 px 再用内边距补回，滚动与过渡时的裁切不碰到焦点环。 */

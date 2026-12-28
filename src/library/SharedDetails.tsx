@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { ImageEdit } from "../bindings/ImageEdit";
 import type { SelectionOverview } from "../bindings/SelectionOverview";
+import { formatNumber } from "../i18n/format";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { thumbnailUrl } from "../ipc/tagsAndSearch";
 import { passing } from "./FolderDirectory";
@@ -58,7 +59,7 @@ export function ImageStrip<T>({
       {items.slice(0, STRIP).map((item, i) => {
         const src = srcOf(item);
         return (
-          <span key={keyOf(item)} data-more={i === STRIP - 1 && more > 0 ? `+${more}` : undefined}>
+          <span key={keyOf(item)} data-more={i === STRIP - 1 && more > 0 ? `+${formatNumber(more)}` : undefined}>
             {src && <img src={src} alt="" crossOrigin={crossOrigin} draggable={false} />}
           </span>
         );

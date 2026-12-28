@@ -26,6 +26,50 @@
   gap: var(--dialog-gap-in);
 }
 
+/* 与“要清空的图库”那组勾选行同高（.k-check-item） */
+.permanent-delete-groups .k-list-row {
+  min-height: 44px;
+}
+.permanent-delete-groups .k-list-meta {
+  flex: none;
+}
+
+/* 确认前的预览（DeletePreview.tsx）：基础样式是详情面板的一排图（.insp-strip，定高、平分整行），对话框里改成五等分的格子，
+   几张都是同一个形状，窗口变窄时整格缩小，不挤成细条。 */
+.permanent-delete .insp-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 6px;
+  height: auto;
+}
+/* 细环让白底线稿也看得出边 */
+.permanent-delete .insp-strip > span {
+  aspect-ratio: 7 / 10;
+  box-shadow: 0 0 0 1px var(--pop-edge);
+}
+/* 只有一张：按原比例看全，认得出删的是哪张；过长过宽时才裁 */
+.permanent-delete .insp-strip:has(> span:only-child) {
+  display: flex;
+}
 .permanent-delete .insp-strip > span:only-child {
-  max-width: 120px;
+  flex: none;
+  height: 96px;
+  min-width: 48px;
+  max-width: 100%;
+  aspect-ratio: auto;
+}
+.permanent-delete .insp-strip > span:only-child > img {
+  width: auto;
+  min-width: 100%;
+  max-width: 100%;
+}
+/* 剩余张数压在第五张图上：压暗加轻微模糊，图仍认得出，线稿不和数字打架 */
+.permanent-delete .insp-strip > [data-more]::after {
+  background: var(--scrim-label);
+  color: var(--on-solid);
+}
+/* 稍放大，虚化后变淡的边落在格子外面 */
+.permanent-delete .insp-strip > [data-more] > img {
+  filter: var(--overlay-stacked-blur);
+  scale: 1.12;
 }

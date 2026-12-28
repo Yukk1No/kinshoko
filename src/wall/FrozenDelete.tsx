@@ -115,7 +115,17 @@ function Preview(props: Props) {
       title={t("purge.title")}
       className="permanent-delete"
       cancelRef={cancelRef}
-      description={previews && (total ? t("purge.confirmCount", { count: total }) : t("purge.nothing"))}
+      description={
+        previews ? (
+          total ? (
+            t("purge.confirmCount", { count: total })
+          ) : (
+            t("purge.nothing")
+          )
+        ) : (
+          <span role="status">{t("purge.checking")}</span>
+        )
+      }
       onOpenChange={(open) => {
         if (!open && !busy) cancel();
       }}
@@ -129,11 +139,6 @@ function Preview(props: Props) {
         />
       }
     >
-      {!previews && (
-        <p role="status" className="k-dialog-desc">
-          {t("purge.checking")}
-        </p>
-      )}
       <DeletePreview
         libraries={ready.map(({ libraryId, sampleIds, groups }) => ({ libraryId, imageIds: sampleIds, groups }))}
         total={total}

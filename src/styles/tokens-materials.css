@@ -49,6 +49,10 @@
     0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.28), rgba(0, 0, 0, 0.7)),
     inset 0 1px 1.5px light-dark(rgba(43, 39, 71, 0.1), transparent),
     inset 0 1px 2px light-dark(transparent, rgba(0, 0, 0, 0.4));
+  /* 对话框里的纸面按钮：夜间纸底（--surface、--paper-1）比主窗口亮，--btn-face 会融进去，整体提亮一档；日间同 --btn-face。 */
+  --btn-paper-face: linear-gradient(light-dark(#fffefb, #403c5b), light-dark(#faf6ec, #35314d));
+  --btn-paper-face-hover: linear-gradient(light-dark(#ffffff, #4a4667), light-dark(#fcf9f2, #3d3957));
+  --btn-paper-face-press: light-dark(#f3eee3, #2b2840);
   --btn-lift-disabled: 0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.24), rgba(0, 0, 0, 0.65));
   /* 桌面与纸（#606，design/ui-system/main-window-material.md）：窗口底是米黄的桌面，左栏、主区、详情栏是放在上面的三张纸。
      投影只落在桌面上，图片墙上不画东西。 */
@@ -123,6 +127,14 @@
       rgba(255, 255, 255, 0.14),
       #ffffff
     ), inset 0 -1px 0 light-dark(transparent, rgba(110, 90, 60, 0.18));
+  --btn-primary-lift-hover:
+    0 0 0 0.5px light-dark(#1f1c36, rgba(0, 0, 0, 0.6)), 0 1px 2px light-dark(
+      rgba(43, 39, 71, 0.34),
+      rgba(0, 0, 0, 0.5)
+    ), 0 5px 12px -2px light-dark(rgba(43, 39, 71, 0.42), rgba(0, 0, 0, 0.55)), inset 0 1px 0 light-dark(
+      rgba(255, 255, 255, 0.18),
+      #ffffff
+    ), inset 0 -1px 0 light-dark(transparent, rgba(110, 90, 60, 0.18));
   --btn-primary-lift-press:
     0 0 0 0.5px light-dark(#1f1c36, rgba(0, 0, 0, 0.6)),
     inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.3), rgba(110, 90, 60, 0.35));
@@ -133,6 +145,10 @@
     0 0 0 0.5px light-dark(#8a2828, rgba(0, 0, 0, 0.6)),
     0 1px 2px light-dark(rgba(120, 30, 30, 0.3), rgba(0, 0, 0, 0.45)),
     0 3px 8px -2px light-dark(rgba(120, 30, 30, 0.3), rgba(0, 0, 0, 0.45)), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  --btn-danger-lift-hover:
+    0 0 0 0.5px light-dark(#8a2828, rgba(0, 0, 0, 0.6)),
+    0 1px 2px light-dark(rgba(120, 30, 30, 0.34), rgba(0, 0, 0, 0.5)),
+    0 5px 12px -2px light-dark(rgba(120, 30, 30, 0.38), rgba(0, 0, 0, 0.55)), inset 0 1px 0 rgba(255, 255, 255, 0.22);
   --btn-danger-lift-press:
     0 0 0 0.5px light-dark(#8a2828, rgba(0, 0, 0, 0.6)),
     inset 0 1px 2px light-dark(rgba(0, 0, 0, 0.25), rgba(0, 0, 0, 0.35));
