@@ -146,6 +146,125 @@ fn a_reopened_wall_reuses_the_global_order_and_rechecks_every_source() {
 }
 
 #[test]
+fn a_reopened_source_can_seal_a_warm_wall_at_the_same_revisions() {
+    reopen_rated_copy(false);
+}
+
+#[test]
+fn a_reopened_source_can_seal_the_wall_when_another_library_changes() {
+    reopen_rated_copy(true);
+}
+
+fn reopen_rated_copy(change_a: bool) {
+    use kinshoko_core::library::Error;
+    use kinshoko_core::tag_catalog::CatalogError;
+
+    // The list counter is internal. Only observe it, never reset either revision.
+    fn revisions(library: &Library) -> (i64, i64) {
+        let db = rusqlite::Connection::open_with_flags(
+            library.info().root.join("library.sqlite"),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        let list = db
+            .query_row("SELECT value FROM list_revision", [], |r| r.get(0))
+            .unwrap();
+        (list, library.vocabulary_revision().unwrap())
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let mut device = DeviceLibraries::open(&app).unwrap();
+    let a = device.create(&dir.path().join("a"), "A").unwrap();
+    let b = device.create(&dir.path().join("b"), "B").unwrap();
+    let shared = files(dir.path(), &[&a, &b], 10);
+    let control = files(dir.path(), &[&a], 20);
+    let aid = a.info().id;
+    let source = device.libraries().last().unwrap().clone();
+    assert_eq!(source.id, b.info().id);
+    drop((a, b));
+
+    // Moving leaves two complete copies (ADR 0023). Make one manual edit on each.
+    let staged = device
+        .plan_move(&source, dir.path(), "moved")
+        .unwrap()
+        .stage(None, |_, _| true)
+        .unwrap();
+    let moved = device.commit_move(staged).unwrap();
+    let rate = |library: &Library, ids: &[String], rating| {
+        library.set_safe_mode(false);
+        let edit = ImageEdit::SetRating { rating };
+        library.edit(ids, &[edit]).unwrap();
+    };
+    let copy = device.switch(&moved.id).unwrap();
+    rate(&copy, &shared[1..], ContentRating::Explicit);
+    drop(copy);
+    let original = device.register(&source.root).unwrap();
+    rate(&original, &shared[1..], ContentRating::General);
+    drop(original);
+    let check_b = |device: &DeviceLibraries, rating| {
+        assert!(device.libraries().contains(&source));
+        let b = device.read(&source.id).unwrap();
+        b.set_safe_mode(false);
+        assert_eq!(b.image(&shared[1]).unwrap().rating.manual, Some(rating));
+        revisions(&b)
+    };
+    let before = check_b(&device, ContentRating::General);
+    let other = revisions(&device.read(&aid).unwrap());
+    let mut catalog = TagCatalog::open(&app).unwrap();
+    let gate = std::sync::Arc::default();
+    let mut wall = Workspace::open_with_gate(&app, std::sync::Arc::clone(&gate)).unwrap();
+    let q = WorkspaceQuery {
+        limit: 10,
+        ..query()
+    };
+    let scope = device.safe_mode_scope();
+    let access = |id: &str| gate.authorize(&aid, id, true, scope);
+    let warm = wall.browse(&device, &mut catalog, &q, true).unwrap();
+    assert_eq!(warm.total, 2);
+    assert!(warm.cards.iter().any(|card| card.sources.len() == 2));
+    assert!(matches!(access(&shared[0]), Some(Ok(_))));
+    let builds = wall.browse_builds();
+    let pending = wall.browse_rows(&device, &mut catalog, &q, true).unwrap();
+    assert_eq!(wall.browse_builds(), builds);
+
+    // Switching releases the held readers. The move alone changes the registered path.
+    // Simulate an external drive swap or manual folder replacement before the next browse.
+    let a = device.switch(&aid).unwrap();
+    wall.release_readers();
+    assert!(access(&shared[0]).is_none());
+    std::fs::rename(&source.root, dir.path().join("away")).unwrap();
+    std::fs::rename(&moved.root, &source.root).unwrap();
+    assert_eq!(check_b(&device, ContentRating::Explicit), before);
+    if change_a {
+        rate(&a, &control, ContentRating::General);
+    }
+    assert_eq!(revisions(&a) != other, change_a);
+
+    let mut observe = |workspace: &mut Workspace| {
+        let page = workspace.browse(&device, &mut catalog, &q, true).unwrap();
+        let card = workspace
+            .card(&device, &mut catalog, &aid, &shared[0], false)
+            .unwrap();
+        (card.adult, page.total, page.cards)
+    };
+    let reopened = observe(&mut wall);
+    let fresh = observe(&mut Workspace::open(&app).unwrap());
+    let (adult, total, cards) = &fresh;
+    assert!(*adult);
+    assert_eq!(*total, 1);
+    assert_eq!(cards[0].image_id, control[0]);
+    assert_eq!(reopened, fresh);
+    assert_eq!(observe(&mut wall), fresh);
+    assert!(matches!(access(&shared[0]), Some(Err(Error::UnknownImage))));
+    assert!(matches!(access(&control[0]), Some(Ok(_))));
+    assert!(matches!(
+        wall.confirm(&device, &mut catalog, pending),
+        Err(CatalogError::Library(Error::CursorExpired))
+    ));
+}
+
+#[test]
 fn verified_live_facts_repair_damaged_bytes_before_the_next_disconnect() {
     reconnect_repairs_inventory(false);
 }
