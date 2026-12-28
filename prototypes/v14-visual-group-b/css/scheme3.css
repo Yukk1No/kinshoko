@@ -96,3 +96,5 @@
 .win[data-narrow="true"] .mat-hole { height: 130px; }
 .win[data-narrow="true"] .tear-in small { white-space: normal; font-size: 12px; line-height: 16px; }
 .win[data-narrow="true"] .pick-at:not(:empty) + .saucer { display: none; }
+.pan.is-hot:first-child .paint::after { left: 0; transform: none; }
+.pan.is-hot:last-child .paint::after { left: auto; right: 0; transform: none; }

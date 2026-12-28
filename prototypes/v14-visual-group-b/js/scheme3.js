@@ -53,6 +53,10 @@ window.Scheme3 = (() => {
   const deco = (S, F, box) => {
     if (S.view === "image")
       return `<div class="tear" style="top:${box.tear}px"><svg viewBox="0 0 1200 16" preserveAspectRatio="none" aria-hidden="true"><path d="${TORN}"/></svg><div class="tear-in"><b>${F.weak.length} 张不太像</b><small>多页图集已临时摊开方便挑图，退出搜图后自动恢复叠放</small><span class="grow"></span>${btn("open", S.open ? "ChevronUp" : "ChevronDown", S.open ? "收起" : "展开", { text: S.open ? "收起" : "展开", cls: "is-quiet" })}</div></div>`;
+    if (S.view === "color" && !F.list.length) {
+      const apart = Paint.pools(S.drops).some((g) => g.length > 1);
+      return `<div class="none on-wall"><b>没有符合条件的参考图。</b><small>${apart ? "把颜料推开一些，改成有一种就行" : "把颜料边上的白柄往外拉，放宽一些"}</small>${apart ? btn("part-drops", "", "推开", { text: "把颜料分开" }) : ""}</div>`;
+    }
     if (S.view === "drag") {
       const b = box.slot;
       return `<div class="slot ${S.over === "import" ? "is-over" : ""}" data-zone="import" style="left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px"><div><small>角色参考</small><b>导入到 人物</b><small>收进图库</small></div></div>`;

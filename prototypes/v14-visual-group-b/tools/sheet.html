@@ -24,8 +24,10 @@ const SHEETS = {
   5: { cols: 2, list: [
     { t: "方案 3 看图取色", d: "色号和同色的图就在指尖旁边，C 复制，Enter 找同色", q: `v=3&${V}&last=DDBA77`, w: 1240, h: 800 },
     { t: "方案 4 看图取色", d: "下沿的折页边移边开，有这种颜色的先露出来", q: `v=4&${V}&theme=dark`, w: 1240, h: 800 },
-    { row: [card("方案 3 色卡", "点颜料找同色", "v=3&view=viewer&hot=3"), card("方案 3 色卡", "点色号就复制", "v=3&view=viewer&copied=3")] },
-    { row: [card("方案 4 色卡", "点笔触照旧复制", "v=4&view=viewer&copied=3&theme=dark"), card("方案 4 色卡", "点张数找同色", "v=4&view=viewer&hot=3&theme=dark")] },
+    { row: [card("方案 3 点颜料找同色", "白、灰紫、黑，日间", "v=3&view=viewer&look=d04&hot=2"), card("方案 3 点色号复制", "同一张，夜间", "v=3&view=viewer&look=d04&copied=4&theme=dark")] },
+    { row: [card("方案 4 点笔触照旧复制", "白、灰紫、黑，日间", "v=4&view=viewer&look=d04&copied=0"), card("方案 4 点张数找同色", "同一张，夜间", "v=4&view=viewer&look=d04&hot=2&theme=dark")] },
+    { row: [card("方案 3 高饱和", "日间", "v=3&view=viewer&look=b01"), card("方案 3 高饱和", "夜间", "v=3&view=viewer&look=b01&theme=dark")] },
+    { row: [card("方案 4 高饱和", "日间", "v=4&view=viewer&look=b01"), card("方案 4 高饱和", "夜间", "v=4&view=viewer&look=b01&theme=dark")] },
   ] },
   6: { cols: 2, list: [
     { t: "方案 3 以图搜图", d: "够像的在上面，不太像的压在毛边纸下面，总张数不变", q: "v=3&view=image", w: 1240, h: 800 },

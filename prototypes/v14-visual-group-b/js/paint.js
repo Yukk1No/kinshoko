@@ -43,6 +43,9 @@ window.Paint = (() => {
         const dir = night && L < 0.42 ? 1 : L < 0.2 ? 1 : -1;
         const pale = step(0.82, 0.97, L);
         L += dir * (ring * (0.085 + pale * 0.05) + cloud * 0.03 + grain * 0.02) * (p.calm ?? 1);
+        // 和底色太接近的颜色，最外一圈再拉开一档：夜里的近黑、日间的纯白都要有边
+        const sunk = night ? 1 - step(0.28, 0.48, p.lab[0]) : step(0.93, 0.99, p.lab[0]);
+        L += sunk * (night ? 0.27 : -0.13) * Math.exp(-(((sd + 0.9) / 0.95) ** 2));
         const rich = 1 + ring * 0.25 + cloud * 0.12;
         a = a * rich + pale * ring * 0.004;
         b = b * rich - pale * ring * 0.012;

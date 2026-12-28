@@ -6,7 +6,7 @@ const SHOTS = {
   "01-scheme3-day": "v=3&view=color",
   "02-scheme3-night": "v=3&view=color&theme=dark",
   "03-scheme4-day": "v=4&view=color",
-  "04-scheme4-night": "v=4&view=color&theme=dark&rel=any&tol=0.04",
+  "04-scheme4-night": "v=4&view=color&theme=dark&rel=any&tol=0.05",
   "05-eyedropper-and-color-card": 5,
   "06-scheme3-image-search-and-drop": 6,
   "07-scheme4-image-search-and-drop": 7,

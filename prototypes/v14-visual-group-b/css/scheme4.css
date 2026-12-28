@@ -111,3 +111,5 @@
 .win[data-narrow="true"] .top { gap: 4px; padding: 0 8px; }
 .win[data-narrow="true"] .strip-folds { display: none; }
 .win[data-narrow="true"] .strip { height: 84px; justify-content: space-between; }
+.win[data-wall="true"] .wrap { overflow: hidden auto; }
+.none.on-wall { left: 0; right: 0; top: 30%; gap: 8px; }

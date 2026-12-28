@@ -6,14 +6,15 @@ window.Scheme4 = (() => {
     if (S.view === "image" || S.view === "wait")
       return `<div class="slip"><img src="${S.sample.src}" alt=""><b>像这张图</b><button class="x" data-act="unclip" aria-label="去掉像这张图">${ic("XSmall", 14)}</button></div>`;
     if (S.view === "drag") return `<div class="slip"><b>松手前可以换一页</b></div>`;
+    if (S.wall) return `<div class="slip"><b>全部图片</b><small>点左上角折起来</small></div>`;
     if (!S.drops.length) return `<div class="slip"><b>全部图片</b><small>点一折，从那里打开</small></div>`;
     const both = S.rel === "both";
     return `<div class="slip"><button class="blots ${both ? "is-both" : ""}" data-act="rel" data-tip="${S.drops.length > 1 ? (both ? "改成有一种就行" : "改成同时有") : "再选一种颜色可以搭配"}">${S.drops.map((d) => `<i style="--c:${d.hex}"></i>`).join("")}</button>${S.drops.length > 1 ? `<b>${both ? "同时有" : "有一种就行"}</b>` : `<b class="mono">${S.drops[0].hex}</b>`}<small>${Lib.reach(S.tol)}</small><button class="x" data-act="rinse" aria-label="去掉颜色条件">${ic("XSmall", 14)}</button></div>`;
   };
   const top = (S, F) => {
-    const color = S.view === "color" && S.drops.length;
+    const color = S.view === "color" && S.drops.length && !S.wall;
     const n = `<span class="tally"><b>${color ? F.list.length : 42}</b>${color ? " / 42 张" : " 张"}</span>`;
-    return `${btn("fold", "GalleryVerticalEnd", "收回图片墙")}${btn("pick-on", "Pipette", "到图上取色", { key: "I", cls: S.picking ? "is-on" : "" })}<span class="grow"></span>${slip(S, F)}<span class="grow"></span>${n}${win()}`;
+    return `${btn("fold", "GalleryVerticalEnd", S.wall ? "折起来" : "收回图片墙", { cls: S.wall ? "is-on" : "" })}${btn("pick-on", "Pipette", "到图上取色", { key: "I", cls: S.picking ? "is-on" : "" })}<span class="grow"></span>${slip(S, F)}<span class="grow"></span>${n}${win()}`;
   };
   const pull = (style, tip) => `<button class="pull" data-pull style="${style}" aria-label="${tip}" data-tip="${tip}">${ic("ChevronsLeftRight", 14, 2)}</button>`;
   const deco = (S, F, box, narrow) => {

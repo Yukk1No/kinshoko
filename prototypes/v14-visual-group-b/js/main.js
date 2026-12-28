@@ -52,7 +52,7 @@
     root.dataset.theme = S.theme;
     const narrow = narrowNow();
     winEl.style.width = S.w ? `${S.w}px` : "";
-    Object.assign(winEl.dataset, { v: S.v, view: S.view, narrow });
+    Object.assign(winEl.dataset, { v: S.v, view: S.view, narrow, wall: !!S.wall });
     document.body.classList.toggle("is-picking", S.picking || S.view === "viewer");
     const viewer = S.view === "viewer";
     const scheme = S.v === 3 ? Scheme3 : Scheme4;
@@ -77,7 +77,7 @@
   }
   function place(narrow) {
     const [W, H] = [wrap.clientWidth, wrap.clientHeight];
-    box = S.v === 3 ? Layout.wall(S, W, H, S.view === "wait" ? { list: Lib.items } : F) : Layout.scroll(S, W, H, F);
+    box = S.v === 3 || S.wall ? Layout.wall(S, W, H, S.view === "wait" || S.wall ? { list: Lib.items } : F) : Layout.scroll(S, W, H, F);
     stage.style.width = `${box.width}px`;
     stage.style.height = `${box.height}px`;
     for (const [id, el] of Object.entries(tiles)) {
@@ -89,7 +89,7 @@
       el.classList.toggle("is-set", kind === "page" && t.n > 1);
       if (t?.n > 1) $(".badge b", el).textContent = t.n;
     }
-    $(".deco").innerHTML = (S.v === 3 ? Scheme3 : Scheme4).deco(S, F, box, narrow);
+    $(".deco").innerHTML = S.wall ? "" : (S.v === 3 ? Scheme3 : Scheme4).deco(S, F, box, narrow);
   }
   function paint() {
     const d = night();
@@ -196,7 +196,7 @@
 
   // —— 操作 ——
   const go = (view) => {
-    Object.assign(S, { view, pick: null, live: null, peek: null, copied: null, picking: false, hot: null });
+    Object.assign(S, { view, wall: false, pick: null, live: null, peek: null, copied: null, picking: false, hot: null });
     loupe.hidden = true;
     if (view === "viewer") { S.look = Lib.byId.g01; S.zoom = { s: 1.2, cx: 0.5, cy: 0.44 }; }
     if (view === "wait") S.part = EYES;
@@ -241,9 +241,10 @@
     unclip: () => { S.part = null; go("color"); },
     cancel: () => { clearTimeout(timer); S.part = null; go("color"); },
     find: (el) => search(Lib.byId[el.dataset.id]),
-    view: (el) => { S.look = Lib.byId[el.dataset.id]; S.zoom = null; S.view = "viewer"; S.pick = null; S.live = null; render(); },
+    view: (el) => { S.wall = false; S.look = Lib.byId[el.dataset.id]; S.zoom = null; S.view = "viewer"; S.pick = null; S.live = null; render(); },
     back: () => go("color"),
-    fold: () => { S.v = 3; S.drops = []; go("color"); S.drops = []; render(); },
+    fold: () => { const wall = !S.wall; go("color"); S.drops = []; S.wall = wall; render(); },
+    "part-drops": () => { const w = $("[data-basin]").clientWidth; S.drops.forEach((d, i) => Object.assign(d, { x: ((i + 0.5) * w) / S.drops.length, y: 66 })); render(); },
   };
   let moved = false;
   addEventListener("click", (e) => {
@@ -258,7 +259,7 @@
     const a = Lib.byId[tile.dataset.id];
     if (tile.classList.contains("is-spine") && S.view === "color") { if (!e.ctrlKey) { S.drops = []; S.tol = 0.09; } S.rel = "both"; addDrop(a.main.hex); }
     else if (tile.classList.contains("is-spine")) { S.open = true; render(); }
-    else { S.look = a; S.zoom = null; S.view = "viewer"; S.pick = null; render(); }
+    else { S.wall = false; S.look = a; S.zoom = null; S.view = "viewer"; S.pick = null; render(); }
   });
   // 推颜料、拉水晕、拉折页
   addEventListener("pointerdown", (e) => {
@@ -361,6 +362,7 @@
   (async () => {
     document.body.classList.toggle("still", still);
     await document.fonts.load('13px "Kinshoko Han"', "图").catch(() => {});
+    if (Q.has("look")) S.look = Lib.byId[Q.get("look")];
     if (Q.has("tol")) S.tol = Number(Q.get("tol"));
     if (Q.has("rel")) S.rel = Q.get("rel");
     if (Q.has("cut")) S.cut = Number(Q.get("cut"));
