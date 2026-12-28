@@ -4,6 +4,8 @@ import { useRef } from "react";
 import type { MasonryWallHandle } from "./core";
 import type { BrowserCard } from "./wallShared";
 import type { WallStore } from "./wallResults";
+import { findCardElement } from "./wallShared";
+import { visibleTargets } from "../shell/sealfx";
 import { useSealRelease } from "./useSealRelease";
 
 function makeCard(id: string, adult: boolean): BrowserCard {
@@ -97,4 +99,38 @@ describe("useSealRelease 引用稳定", () => {
     expect(settledAfterAdult.has("a1")).toBe(true);
     expect(settledAfterAdult.has("a2")).toBe(true);
   });
+});
+
+it("40 个目标十帧都读实时位置，只取一次墙卡列表", () => {
+  const root = document.createElement("div");
+  const rect = new DOMRect(0, 0, 100, 100);
+  root.getBoundingClientRect = () => rect;
+  const ids = new Set<string>();
+  for (let i = 0; i < 100; i++) {
+    const el = document.createElement("div");
+    el.className = "card";
+    el.dataset.id = el.dataset.wallItem = String(i);
+    if (i % 2 && ids.size < 40) ids.add(String(i));
+    el.getBoundingClientRect = () => rect;
+    el.append(document.createElement("img"));
+    root.append(el);
+  }
+  const baseline = () => {
+    let sum = 0;
+    for (let frame = 0; frame < 10; frame++)
+      for (const id of ids) sum += findCardElement(root, id)!.getBoundingClientRect().width;
+    return sum;
+  };
+  const indexed = () => {
+    const batch = visibleTargets(root, ".card", "id", "img", ids);
+    let sum = 0;
+    for (let frame = 0; frame < 10; frame++) for (const item of batch) sum += item.target()!.width;
+    return sum;
+  };
+  const scan = vi.spyOn(root, "querySelectorAll");
+  expect(baseline()).toBe(40000);
+  expect(scan).toHaveBeenCalledTimes(400);
+  scan.mockClear();
+  expect(indexed()).toBe(40000);
+  expect(scan).toHaveBeenCalledTimes(1);
 });

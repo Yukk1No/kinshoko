@@ -1,14 +1,9 @@
-import { useCallback, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
+import { useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
-import { arcSpring } from "./motion";
+import { arcSpring, tokenMs } from "./motion";
 import { reducedNow, useReducedMotion } from "./reducedMotion";
 
-/**
- * 对话框里会变高的那一段（#453）。放在标题与底部按钮之间：高度从旧值过渡到新值，`.k-dialog` 靠 translate
- * 居中，上下边缘于是对称移动，标题与按钮跟着边缘走。内容超出对话框的 max-height 时这一段滚动，高度停在上限。
- * 空闲时高度是 auto，只有过渡期间才写像素值。`className` 给需要自己定内边距的场合（设置页）。
- * 它自己就是滚动的那一段，常作为滚动区（src/ui/ScrollArea.tsx）的视口：`ref` 交给滚动区。
- */
+/** Let flex and max-height settle once. Only the visual scale follows the old border box (#453). */
 export function DialogHeight({
   children,
   className = "",
@@ -22,64 +17,43 @@ export function DialogHeight({
   "data-k-scroll-viewport"?: string;
 }) {
   const outerRef = useRef<HTMLDivElement>(null);
-  const setOuter = useCallback(
-    (node: HTMLDivElement | null) => {
-      outerRef.current = node;
-      if (typeof ref === "function") ref(node);
-      else if (ref) ref.current = node;
-    },
-    [ref],
-  );
-  const innerRef = useRef<HTMLDivElement>(null);
-
+  useImperativeHandle(ref, () => outerRef.current!, []);
   useLayoutEffect(() => {
-    const outer = outerRef.current;
-    const inner = innerRef.current;
-    if (!outer || !inner) return;
-    let natural = inner.offsetHeight;
-    let settled = outer.offsetHeight;
-    const moving = () => outer.hasAttribute("data-moving");
-    const rest = () => {
-      outer.removeAttribute("data-moving");
-      outer.style.height = "";
-      settled = outer.offsetHeight;
-    };
-
-    // 只观察内层：改外层高度不改内层大小，不会让 ResizeObserver 在同一帧里再报一轮。
-    const observer = new ResizeObserver(() => {
-      if (inner.offsetHeight === natural) return;
-      natural = inner.offsetHeight;
-      const from = moving() ? outer.offsetHeight : settled;
-      rest();
-      // rest() 量到的已经算上对话框的 max-height：停在上限时 from 与 to 相同，不过渡。
-      const to = settled;
-      if (reducedNow() || Math.abs(to - from) < 1) return;
-      outer.style.height = `${from}px`;
-      void outer.offsetHeight;
-      outer.setAttribute("data-moving", "");
-      outer.style.height = `${to}px`;
+    const outer = outerRef.current!;
+    const layer = outer.closest<HTMLElement>(".k-dialog") ?? outer;
+    let height = 0;
+    let delta = 0;
+    let flip: Animation | undefined;
+    const observer = new ResizeObserver(([entry]) => {
+      const next = entry.borderBoxSize[0].blockSize;
+      if (next === height) return;
+      // Timing progress already includes easing. No computed transform or layout read on interruption.
+      const progress = flip?.effect?.getComputedTiming().progress ?? 1;
+      const from = height + delta * (1 - progress);
+      flip?.cancel();
+      flip = undefined;
+      height = next;
+      delta = from - next;
+      if (!from || !next || Math.abs(delta) < 1 || reducedNow() || layer.hasAttribute("data-ending-style")) return;
+      const style = getComputedStyle(layer.ownerDocument.documentElement);
+      flip = layer.animate(
+        [
+          { scale: `1 ${from / next}`, transformOrigin: "center" },
+          { scale: "1 1", transformOrigin: "center" },
+        ],
+        { duration: tokenMs("--t-slow", style), easing: style.getPropertyValue("--ease").trim() },
+      );
     });
-    const ended = (event: TransitionEvent) => {
-      if (event.target === outer && event.propertyName === "height") rest();
-    };
-    const resized = () => {
-      if (!moving()) settled = outer.offsetHeight;
-    };
-    observer.observe(inner);
-    outer.addEventListener("transitionend", ended);
-    window.addEventListener("resize", resized);
+    observer.observe(layer, { box: "border-box" });
     return () => {
       observer.disconnect();
-      outer.removeEventListener("transitionend", ended);
-      window.removeEventListener("resize", resized);
+      flip?.cancel();
     };
   }, []);
 
   return (
-    <div ref={setOuter} className={`k-dialog-height ${className}`.trimEnd()} data-k-scroll-viewport={viewport}>
-      <div ref={innerRef} className="k-dialog-height-inner">
-        {children}
-      </div>
+    <div ref={outerRef} className={`k-dialog-height ${className}`.trimEnd()} data-k-scroll-viewport={viewport}>
+      <div className="k-dialog-height-inner">{children}</div>
     </div>
   );
 }
@@ -112,22 +86,18 @@ const swapVariants = {
 export function DialogSwap({ step, axis = "x", children }: { step: number; axis?: "x" | "y"; children: ReactNode }) {
   const reduced = useReducedMotion();
   const rootRef = useRef<HTMLDivElement>(null);
-  const previous = useRef(step);
-  const sign = useRef(1);
-  if (step !== previous.current) {
-    sign.current = step > previous.current ? 1 : -1;
-    previous.current = step;
-  }
-  // biome-ignore lint/correctness/useExhaustiveDependencies(step): 换步骤时才把外面的滚动归零
+  const previous = useRef({ step, sign: 1 });
+  const sign = Math.sign(step - previous.current.step) || previous.current.sign;
   useLayoutEffect(() => {
+    previous.current = { step, sign };
     const scroller = rootRef.current?.closest<HTMLElement>(".k-dialog-height");
-    if (!scroller?.scrollTop) return;
-    const scrolled = scroller.scrollTop;
+    const scrolled = scroller?.scrollTop;
+    if (!scroller || !scrolled) return;
     scroller.scrollTop = 0;
     rootRef.current!.querySelectorAll<HTMLElement>(":scope > .k-dialog-swap-step > [inert]").forEach((leaving) => {
       leaving.style.translate = `0 ${-scrolled}px`;
     });
-  }, [step]);
+  }, [step, sign]);
   if (reduced)
     return (
       <div ref={rootRef} className="k-dialog-swap">
@@ -136,7 +106,7 @@ export function DialogSwap({ step, axis = "x", children }: { step: number; axis?
         </div>
       </div>
     );
-  const custom: SwapMotion = { axis, sign: sign.current };
+  const custom: SwapMotion = { axis, sign };
   return (
     <div ref={rootRef} className="k-dialog-swap">
       <AnimatePresence mode="popLayout" initial={false} custom={custom}>

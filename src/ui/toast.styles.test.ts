@@ -79,14 +79,16 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
 
   it("和导入任务卡同一处停靠，按图片墙量出的位置；底排浮动件不靠 body:has 写死让位（#388、#609）", () => {
     const shared = rule(":is(.k-toasts, .k-task-cards)");
-    expect(shared.right).toBe("min(var(--k-notice-right, 18px), max(18px, 100vw - 18px - var(--notice-min-w)))");
+    expect(shared["--notice-x"]).toBe(
+      "min(var(--k-notice-right, 18px), max(18px, 100vw - 18px - var(--notice-min-w)))",
+    );
     expect(shared["max-width"]).toBe("min(100vw - 36px, max(var(--notice-min-w), var(--k-notice-max, 100vw)))");
     for (const stack of [rule(".k-toasts"), cssRule(dialogsCss, ".k-task-cards")]) {
       expect(stack.right).toBeUndefined();
       expect(stack["max-width"]).toBeUndefined();
     }
-    expect(rule(".k-toasts").bottom).toBe("var(--k-notice-bottom, 18px)");
-    expect(cssRule(dialogsCss, ".k-task-cards").bottom).toBe(
+    expect(rule(".k-toasts")["--notice-y"]).toBe("var(--k-notice-bottom, 18px)");
+    expect(cssRule(dialogsCss, ".k-task-cards")["--notice-y"]).toBe(
       "calc(var(--k-notice-bottom, 18px) + var(--k-toast-stack, 0px))",
     );
     expect(css + dialogsCss).not.toContain("body:has(.selbar-float)");
@@ -97,8 +99,8 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
     expect(rule(".k-toasts")["--k-toast-dir"]).toBe("-1");
     expect(rule(`${DIALOG_OPEN} .k-toasts`)).toEqual({
       "--k-toast-dir": "1",
-      right: "50%",
-      bottom: "calc(100% - 12px)",
+      "--notice-x": "50vw",
+      "--notice-y": "calc(100vh - 12px)",
       "max-width": "calc(100vw - 36px)",
     });
     expect(rule(`${DIALOG_OPEN} .k-toast`)).toEqual({ translate: "50% 100%", "transform-origin": "50% 0" });
@@ -107,7 +109,16 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
     expect(toast.transform).toContain("var(--k-toast-dir)");
     expect(rule(".k-toast[data-starting-style]").transform).toContain("var(--k-toast-dir)");
     // 容器与卡片用同一档时长和曲线，整张卡片连着移过去。
-    expect(rule(".k-toasts").transition).toContain("bottom var(--t) var(--spring)");
+    const dock = rule(":is(.k-toasts, .k-task-cards)");
+    expect(dock).toMatchObject({
+      right: "0",
+      bottom: "0",
+      transition: "transform var(--t) var(--spring)",
+      transform: "translate(calc(0px - var(--notice-x)), calc(0px - var(--notice-y)))",
+    });
+    expect(rule(".k-toast[data-front]")["anchor-name"]).toBe("--toast-front");
+    expect(rule(".k-toast[data-front] ~ .k-toast:not([data-expanded])").width).toBe("anchor-size(--toast-front width)");
+    expect(toast.transition).not.toMatch(/width|height|right|bottom/);
     expect(toast.transition).toContain("translate var(--t) var(--spring)");
   });
 

@@ -4,7 +4,7 @@ import {
   useEffect,
   useMemo,
   useRef,
-  useState,
+  useLayoutEffect,
   type MouseEvent,
   type ReactNode,
 } from "react";
@@ -169,32 +169,19 @@ const icons = { success: CircleCheck, info: Info, alert: CircleAlert, error: Cir
 function Stack() {
   const { t } = useTranslation("shell");
   const { toasts, close } = Toast.useToastManager();
-  // The collapsed stack's height (frontmost toast plus an 8 px peek per older one, plus the gap), published on the root so the
-  // import task cards sharing this corner sit above it instead of underneath (#388).
+  // Base UI already measured the card. Each visible card contributes one 8px peek or gap.
   const shown = toasts.filter((toast) => toast.transitionStatus !== "ending" && !toast.limited);
-  const stack = shown.length === 0 ? 0 : (shown[0].height ?? 0) + (shown.length - 1) * 8 + 8;
-  useEffect(() => {
-    document.documentElement.style.setProperty("--k-toast-stack", `${stack}px`);
-    return () => {
-      document.documentElement.style.removeProperty("--k-toast-stack");
-    };
-  }, [stack]);
-  // Each toast is as wide as its content. While the stack is collapsed the ones behind take the frontmost one's width,
-  // so a wider older toast doesn't stick out beside it as an empty card.
   const front = shown[0]?.id;
-  const [frontEl, setFrontEl] = useState<HTMLElement | null>(null);
-  useEffect(() => {
-    if (!frontEl) return;
-    const root = document.documentElement;
-    const observer = new ResizeObserver(() =>
-      root.style.setProperty("--k-toast-front-width", `${frontEl.offsetWidth}px`),
-    );
-    observer.observe(frontEl);
-    return () => {
-      observer.disconnect();
-      root.style.removeProperty("--k-toast-front-width");
-    };
-  }, [frontEl]);
+  const stack = (shown[0]?.height ?? 0) + shown.length * 8;
+  useLayoutEffect(() => {
+    document.documentElement.style.setProperty("--k-toast-stack", `${stack}px`);
+  }, [stack]);
+  useLayoutEffect(
+    () => () => {
+      document.documentElement.style.removeProperty("--k-toast-stack");
+    },
+    [],
+  );
   return toasts.map((toast) => {
     const Icon = icons[(toast.type as ToastTone | undefined) ?? "info"] ?? Info;
     const error = toast.type === "error";
@@ -215,7 +202,6 @@ function Stack() {
     return (
       <Toast.Root
         key={toast.id}
-        ref={toast.id === front ? setFrontEl : undefined}
         toast={toast}
         className="k-toast"
         data-tone={toast.type}

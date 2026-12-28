@@ -382,10 +382,6 @@
   overflow: auto;
   gap: inherit;
 }
-.k-dialog-height[data-moving] {
-  overflow: hidden;
-  transition: height var(--t-slow) var(--ease);
-}
 .k-dialog-height-inner,
 .k-dialog-swap,
 .k-dialog-swap-page {

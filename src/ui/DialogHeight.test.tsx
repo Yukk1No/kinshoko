@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cssRule } from "./cssRule";
 import { DialogHeight, DialogSwap } from "./DialogHeight";
@@ -6,104 +6,92 @@ import settings from "../settings/settings.css?raw";
 import ui from "./uiCss";
 import tokens from "../styles/tokens.css?raw";
 import { flatCss } from "../test/flatCss";
-import { resize, setMedia } from "../test/platform";
+import { animations, setMedia } from "../test/platform";
 
-// jsdom 不排版：内层高度由测试给，外层在 height 为 auto 时等于内层（不超过上限）。
-let content = 100;
-let cap = Infinity;
-// 每次读外层高度时记下当时写着的 height，用来确认过渡的起点。
-let readsWhileSet: string[] = [];
-
+// The browser reports the final border box, after flex and max-height.
+function setup(initial = 100) {
+  let notify: ((height: number) => void) | undefined;
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      constructor(private callback: ResizeObserverCallback) {}
+      observe(target: Element) {
+        notify = (blockSize) =>
+          this.callback(
+            [{ target, borderBoxSize: [{ blockSize }] } as unknown as ResizeObserverEntry],
+            this as unknown as ResizeObserver,
+          );
+      }
+      disconnect() {
+        notify = undefined;
+      }
+    },
+  );
+  const { container, unmount } = render(<DialogHeight>内容</DialogHeight>);
+  const outer = container.querySelector<HTMLElement>(".k-dialog-height")!;
+  const change = (height: number) => {
+    act(() => notify?.(height));
+  };
+  change(initial);
+  return { outer, change, unmount };
+}
 const outerOf = (container: HTMLElement) => container.querySelector<HTMLElement>(".k-dialog-height")!;
 
-function changeTo(height: number) {
-  content = height;
-  act(() => resize(document.querySelector(".k-dialog-height-inner")!));
-}
-
 beforeEach(() => {
-  content = 100;
-  cap = Infinity;
-  readsWhileSet = [];
-  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
-    if (this.classList.contains("k-dialog-height-inner")) return content;
-    if (this.style.height) readsWhileSet.push(this.style.height);
-    return this.style.height ? parseFloat(this.style.height) : Math.min(content, cap);
-  });
+  document.documentElement.style.setProperty("--t-slow", ".26s");
+  document.documentElement.style.setProperty("--ease", "ease-out");
 });
-
 afterEach(() => {
-  vi.unstubAllGlobals();
+  document.documentElement.removeAttribute("style");
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("DialogHeight", () => {
-  it("内容变高时从旧高度过渡到新高度，结束后回到 auto", () => {
-    const { container } = render(<DialogHeight>内容</DialogHeight>);
-    const outer = outerOf(container);
+  it("使用实际布局后的尺寸做 FLIP，不写高度或同步读取排版", () => {
+    const read = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get");
+    const { outer, change } = setup();
+    expect(animations(outer)).toHaveLength(0);
+    change(300);
+    expect(read).not.toHaveBeenCalled();
     expect(outer.style.height).toBe("");
-
-    changeTo(300);
-    expect(readsWhileSet).toEqual(["100px"]);
-    expect(outer.style.height).toBe("300px");
-    expect(outer.hasAttribute("data-moving")).toBe(true);
-
-    fireEvent.transitionEnd(outer, { propertyName: "height" });
+    const [animation] = animations(outer);
+    expect(animation.effect.getTiming()).toMatchObject({ duration: 260, easing: "ease-out" });
+    expect(animation.effect.getKeyframes()).toMatchObject([{ scale: `1 ${1 / 3}` }, { scale: "1 1" }]);
+    animation.finish();
     expect(outer.style.height).toBe("");
-    expect(outer.hasAttribute("data-moving")).toBe(false);
-  });
-
-  it("子元素自己的过渡结束不算", () => {
-    const { container } = render(
-      <DialogHeight>
-        <span data-testid="child">内容</span>
-      </DialogHeight>,
-    );
-    changeTo(300);
-    fireEvent.transitionEnd(screen.getByTestId("child"), { propertyName: "height" });
-    expect(outerOf(container).style.height).toBe("300px");
   });
 
   it("系统要求减少动画时直接到终态", () => {
     setMedia("(prefers-reduced-motion: reduce)", true);
-    const { container } = render(<DialogHeight>内容</DialogHeight>);
-    changeTo(300);
-    const outer = outerOf(container);
-    expect(outer.style.height).toBe("");
-    expect(outer.hasAttribute("data-moving")).toBe(false);
+    const { outer, change } = setup();
+    change(300);
+    expect(animations(outer)).toHaveLength(0);
   });
 
-  it("已经停在上限、内容继续变高时不过渡，留给滚动", () => {
-    cap = 400;
-    content = 500;
-    const { container } = render(<DialogHeight>内容</DialogHeight>);
-    changeTo(900);
-    const outer = outerOf(container);
-    expect(outer.style.height).toBe("");
-    expect(outer.hasAttribute("data-moving")).toBe(false);
+  it("已到上限时不过渡，离开上限时用实际高度", () => {
+    const { outer, change } = setup(400);
+    change(400);
+    expect(animations(outer)).toHaveLength(0);
+    change(200);
+    expect(animations(outer)[0].effect.getKeyframes()).toMatchObject([{ scale: "1 2" }, { scale: "1 1" }]);
   });
 
-  it("从上限以内长到超出时只过渡到上限", () => {
-    cap = 400;
-    const { container } = render(<DialogHeight>内容</DialogHeight>);
-    changeTo(900);
-    expect(outerOf(container).style.height).toBe("400px");
+  it("过渡途中从当前显示高度重新起步，卸载时断开观察", () => {
+    const { outer, change, unmount } = setup();
+    change(300);
+    const [first] = animations(outer);
+    Object.assign(first.effect, { getComputedTiming: () => ({ progress: 0.5 }) });
+    change(400);
+    expect(first.playState).toBe("idle");
+    expect(animations(outer)[0].effect.getKeyframes()).toMatchObject([{ scale: "1 0.5" }, { scale: "1 1" }]);
+    unmount();
+    change(500);
+    expect(animations(outer)).toHaveLength(0);
   });
 
-  it("过渡途中内容再变，从当前高度转向新目标", () => {
-    const { container } = render(<DialogHeight>内容</DialogHeight>);
-    const outer = outerOf(container);
-    changeTo(300);
-    readsWhileSet = [];
-    changeTo(200);
-    expect(readsWhileSet[0]).toBe("300px");
-    expect(outer.style.height).toBe("200px");
-    fireEvent.transitionEnd(outer, { propertyName: "height" });
-    expect(outer.style.height).toBe("");
-  });
-
-  it("过渡只用令牌，令牌在减弱动效下为 0", () => {
-    expect(cssRule(ui, ".k-dialog-height[data-moving]").transition).toBe("height var(--t-slow) var(--ease)");
+  it("不再对 height 做过渡，令牌在减弱动效下为 0", () => {
+    expect(ui).not.toContain(".k-dialog-height[data-moving]");
     expect(flatCss(tokens)).toMatch(/prefers-reduced-motion: reduce\) \{ :root \{[^}]*--t-slow: 0ms/);
   });
 });

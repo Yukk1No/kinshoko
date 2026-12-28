@@ -1,22 +1,20 @@
 // 安全模式的封印与释放（#27，原型 sealfx）。
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { MutableRefObject, RefObject } from "react";
-import { MAX_GHOSTS, SAFE_REFLOW, SEAL, SealFx, type FxArrival, type FxSource } from "../shell/sealfx";
+import { SAFE_REFLOW, sealBook as book, type SealFx, useSealLayer, visibleTargets } from "../shell/sealfx";
 import { safeTiming } from "../shell/safeTiming";
 import { reducedNow, useReducedMotion } from "../ui/reducedMotion";
 import type { MasonryWallHandle } from "./core";
-import { findCardElement, RELEASE_WAIT, type BrowserCard } from "./wallShared";
+import { RELEASE_WAIT, type BrowserCard } from "./wallShared";
 import type { WallStore } from "./wallResults";
 
-export function useSealRelease({
-  safeMode,
-  cards,
-  store,
-  coreRef,
-  sealDrop,
-  viewerOpen,
-  releasePage,
-}: {
+function unchanged(ids: Set<string>, prev: ReadonlySet<string>) {
+  if (ids.size !== prev.size) return false;
+  for (const id of ids) if (!prev.has(id)) return false;
+  return true;
+}
+
+type WallSeal = {
   safeMode: boolean;
   cards: BrowserCard[];
   store: WallStore;
@@ -24,107 +22,47 @@ export function useSealRelease({
   sealDrop: MutableRefObject<number>;
   viewerOpen: boolean;
   releasePage: MutableRefObject<boolean>;
-}) {
-  const [revealed, setRevealed] = useState<ReadonlySet<string>>(new Set());
-  const revealedRef = useRef(revealed);
-  revealedRef.current = revealed;
+};
+
+export function useSealRelease({ safeMode, cards, store, coreRef, sealDrop, viewerOpen, releasePage }: WallSeal) {
+  const [revealed, setRevealed] = useState<ReadonlySet<string>>(() => new Set());
+  const current = useRef(revealed);
+  current.current = revealed;
   useEffect(() => {
+    const prev = current.current;
     if (safeMode) {
-      setRevealed((prev) => (prev.size === 0 ? prev : new Set()));
+      if (prev.size) setRevealed(new Set());
       return;
     }
-    const adultIds = new Set<string>();
+    const ids = new Set<string>();
     for (const c of cards) {
-      if (c.adult) adultIds.add(c.id);
-      if (c.set) {
-        for (const page of c.set.pages) {
-          if (page.adult) adultIds.add(page.id);
-        }
-      }
+      if (c.adult) ids.add(c.id);
+      if (c.set) for (const page of c.set.pages) if (page.adult) ids.add(page.id);
     }
-    const prev = revealedRef.current;
-    let unchanged = adultIds.size === prev.size;
-    if (unchanged) {
-      for (const id of adultIds) {
-        if (!prev.has(id)) {
-          unchanged = false;
-          break;
-        }
-      }
-    }
-    if (unchanged) return;
-    const frame = requestAnimationFrame(() => setRevealed(adultIds));
+    if (unchanged(ids, prev)) return;
+    const frame = requestAnimationFrame(() => setRevealed(ids));
     return () => cancelAnimationFrame(frame);
   }, [cards, safeMode]);
 
-  const fx = useRef<SealFx | null>(null);
-  const [arriving, setArriving] = useState<ReadonlySet<string>>(new Set());
   const lastSafe = useRef(safeMode);
   const releaseDue = useRef(0);
+  const { fx, fxHost, arriving, reset, release } = useSealLayer(releaseDue);
   const reduced = useReducedMotion();
-  const landed = useCallback(
-    (id: string) => {
-      findCardElement(coreRef.current?.scroller(), id)?.classList.remove("is-arriving");
-      setArriving((s) => {
-        if (!s.has(id)) return s;
-        const n = new Set(s);
-        n.delete(id);
-        return n;
-      });
-    },
-    [coreRef],
-  );
-  // 图库隐藏时墙仍挂着，挂在 body 的演出层随图库一起退场，迟到的回包也不再起飞。
-  const fxHost = useCallback((host: HTMLDivElement | null) => {
-    if (!host) return;
-    const f = new SealFx(host);
-    fx.current = f;
-    return () => {
-      releaseDue.current = 0;
-      fx.current = null;
-      f.clear();
-    };
-  }, []);
   useEffect(() => {
     if (!reduced) return;
     fx.current?.clear();
     releaseDue.current = 0;
-    setArriving(new Set());
-  }, [reduced]);
+  }, [reduced, fx]);
 
-  const onScreen = () => {
-    const el = coreRef.current?.scroller();
-    if (!el) return [];
-    const view = el.getBoundingClientRect();
-    return [...el.querySelectorAll<HTMLElement>(".card")].flatMap((node) => {
-      const rect = node.getBoundingClientRect();
-      const img = node.querySelector<HTMLImageElement>(":scope > img, :scope > .stack-cover > img");
-      const seen = rect.width > 0 && rect.height > 0 && rect.bottom >= view.top && rect.top <= view.bottom;
-      return seen && img ? [{ id: node.dataset.id!, src: img.currentSrc || img.src, rect }] : [];
-    });
-  };
   const onScreenAdult = () => {
-    const adult = new Set(cards.filter((c) => c.adult).map((c) => c.id));
-    return onScreen().filter((c) => adult.has(c.id));
+    const ids = new Set<string>();
+    for (const card of cards) if (card.adult) ids.add(card.id);
+    return visibleTargets(coreRef.current?.scroller(), ".card", "id", ":scope > img, :scope > .stack-cover > img", ids);
   };
-  const book = () => document.querySelector(".seal-book")?.getBoundingClientRect();
   const releaseOnScreen = (f: SealFx, b: DOMRect) => {
-    const arrivals: FxArrival[] = onScreenAdult()
-      .slice(0, MAX_GHOSTS)
-      .map(({ id, src, rect }) => ({
-        id,
-        src,
-        w: rect.width,
-        h: rect.height,
-        target: () => {
-          const r = findCardElement(coreRef.current?.scroller(), id)?.getBoundingClientRect();
-          return r && r.width > 0 ? r : null;
-        },
-      }));
-    if (!arrivals.length) return;
-    safeTiming.mark("release-animation-start");
-    setArriving(new Set(arrivals.map((a) => a.id)));
-    f.release(arrivals, b, landed);
+    const targets = onScreenAdult();
+    if (targets.length) safeTiming.mark("release-animation-start");
+    release(f, targets, b);
   };
 
   const dropAdult = () => store.update(({ cards }) => ({ cards: cards.filter((c) => !c.adult) }));
@@ -139,10 +77,10 @@ export function useSealRelease({
     sealDrop.current = 0;
     coreRef.current?.scheduleReflow(null);
     const f = fx.current;
-    const b = book();
-    if (!b || viewerOpen || reducedNow()) {
+    const b = !viewerOpen && !reducedNow() && book();
+    if (!b) {
       f?.clear();
-      setArriving(new Set());
+      reset();
       if (safeMode && store.now().cards.some((c) => c.adult)) dropAdult();
       return;
     }
@@ -156,9 +94,9 @@ export function useSealRelease({
     });
     if (safeMode) {
       // 隐藏时没有演出层，卡片仍按原来的节奏让位，切回来时不会提前跳动。
-      f?.seal(onScreenAdult() satisfies FxSource[], b);
-      setArriving(new Set());
-      const dropAt = performance.now() + SEAL.flyAt + 20;
+      f?.seal(onScreenAdult(), b);
+      reset();
+      const dropAt = performance.now() + SAFE_REFLOW.seal.delay;
       const drop = () => {
         if (performance.now() < dropAt) {
           sealDrop.current = requestAnimationFrame(drop);
@@ -181,38 +119,20 @@ export function useSealRelease({
   return { revealed, arriving, fxHost, fx, releaseDue, book, releaseOnScreen };
 }
 
-export function useReleaseLanding({
-  releaseDue,
-  safeMode,
-  cards,
-  coreRef,
-  releasePage,
-  fx,
-  book,
-  viewerOpen,
-  releaseOnScreen,
-}: {
-  releaseDue: MutableRefObject<number>;
-  safeMode: boolean;
-  cards: BrowserCard[];
-  coreRef: RefObject<MasonryWallHandle | null>;
-  releasePage: MutableRefObject<boolean>;
-  fx: MutableRefObject<SealFx | null>;
-  book: () => DOMRect | undefined;
-  viewerOpen: boolean;
-  releaseOnScreen: (f: SealFx, b: DOMRect) => void;
-}) {
+type Landing = Omit<WallSeal, "sealDrop" | "store"> &
+  Pick<ReturnType<typeof useSealRelease>, "releaseDue" | "fx" | "book" | "releaseOnScreen">;
+
+export function useReleaseLanding(landing: Landing) {
+  const { releaseDue, safeMode, cards, coreRef, releasePage, fx, book, viewerOpen, releaseOnScreen } = landing;
   // biome-ignore lint/correctness/useExhaustiveDependencies: 卡片变化时检查释放落点
   useLayoutEffect(() => {
     const due = releaseDue.current;
-    const width = coreRef.current?.scroller()?.clientWidth ?? 0;
-    if (!due || safeMode || !cards.length || !width) return;
+    if (!due || safeMode || !cards.length || !coreRef.current?.scroller()?.clientWidth) return;
     if (performance.now() <= due && !releasePage.current) return;
     releaseDue.current = 0;
-    if (!cards.some((c) => c.adult)) return;
     const f = fx.current;
+    if (!f || performance.now() > due || viewerOpen || reducedNow() || !cards.some((c) => c.adult)) return;
     const b = book();
-    if (!f || !b || performance.now() > due || viewerOpen || reducedNow()) return;
-    releaseOnScreen(f, b);
+    if (b) releaseOnScreen(f, b);
   }, [cards]);
 }
