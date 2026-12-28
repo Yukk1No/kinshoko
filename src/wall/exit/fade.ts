@@ -10,7 +10,7 @@ function face(card: Fade["card"], offset: number) {
   el.dataset.exitId = card.id;
   el.dataset.exitKind = "fade";
   if (card.veiled) el.dataset.veiled = "true";
-  el.style.cssText = `left:${card.x}px;top:${card.y + offset}px;width:${card.width}px;height:${card.height}px;border-radius:${card.radius}px`;
+  el.style.cssText = `--exit-scale:0.96;left:${card.x}px;top:${card.y + offset}px;width:${card.width}px;height:${card.height}px;border-radius:${card.radius}px`;
   const img = "paint" in card && card.paint.img;
   if ("canvas" in card) el.append(card.canvas);
   else if (!card.veiled && img && img.complete && img.naturalWidth && img.src) {

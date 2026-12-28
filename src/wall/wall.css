@@ -496,10 +496,6 @@
   visibility: hidden;
 }
 
-.wall-exit-fade {
-  --exit-scale: 0.96;
-}
-
 @keyframes wall-exit-shrink {
   to {
     opacity: 0;
