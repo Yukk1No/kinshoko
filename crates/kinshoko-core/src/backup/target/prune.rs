@@ -54,11 +54,7 @@ impl BackupTarget {
         let mut removed = Vec::new();
         let mut referenced = BTreeSet::new();
         for (i, (dir, m)) in manifests.iter().enumerate() {
-            if keep.contains(&i)
-                || !managed_snapshot_id(&m.id)
-                || dir.file_name() != Some(OsStr::new(&m.id))
-                || !managed_snapshot_tree(dir)
-            {
+            if keep.contains(&i) || !managed_snapshot_id(&m.id) || !managed_snapshot_tree(dir) {
                 for lib in &m.libraries {
                     referenced.extend(lib.originals.iter().map(|f| f.sha256.clone()));
                 }

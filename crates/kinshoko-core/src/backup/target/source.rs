@@ -76,11 +76,7 @@ impl SnapshotSource for BackupTarget {
                 Err(BackupError::UnknownSnapshot)
             };
         }
-        let manifest = read_manifest(&dir)?;
-        if manifest.id != snapshot_id {
-            return Err(RestoreProblem::ManifestIdMismatch.into());
-        }
-        Ok(manifest)
+        read_manifest(&dir).map_err(Into::into)
     }
 
     fn database(
