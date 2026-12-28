@@ -1,0 +1,55 @@
+{
+  "results": [
+    {
+      "id": "41-empty",
+      "viewport": [
+        800,
+        560
+      ],
+      "theme": "light",
+      "focus": "BODY",
+      "wallY": 0,
+      "view": null,
+      "stage": null,
+      "titleBox": null,
+      "head": null,
+      "tailBox": null,
+      "navigation": null,
+      "inspector": null
+    }
+  ],
+  "calls": [
+    "app_info",
+    "backup_status",
+    "capture_history",
+    "convert_eagle_smart_folders",
+    "current_library",
+    "double_click",
+    "import_tasks",
+    "interface_language",
+    "log_timing",
+    "plan_legacy_names",
+    "recovery",
+    "reference_groups",
+    "registered_libraries",
+    "runtime_status",
+    "safe_mode",
+    "save_memory",
+    "shell_settings",
+    "subscription_status",
+    "tagging_status",
+    "take_collection_request",
+    "take_open_request",
+    "take_opened_files",
+    "ui_scale",
+    "update_status",
+    "workspace_browse",
+    "workspace_directories",
+    "workspace_status",
+    "workspace_tag_groups"
+  ],
+  "missing": [],
+  "outside": [],
+  "pageErrors": [],
+  "consoleTypes": []
+}

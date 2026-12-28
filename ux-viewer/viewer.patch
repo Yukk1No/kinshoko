@@ -95,7 +95,7 @@ index b3360fdb90846d040f90dc571758616b89f7d2db..d584734c7ed3b06ecf2f59324e11a119
    const bar = show(960);
    const head = await within(bar).findByText("ref_color_study_0147");
 diff --git a/src/viewer/ViewerBar.tsx b/src/viewer/ViewerBar.tsx
-index f654414bf353e8b10bad81cf1b9a2cdc8d14d32f..83f7d66757fffdbdad91f3ac6616262be6dfa64e 100644
+index f654414bf353e8b10bad81cf1b9a2cdc8d14d32f..02585d7fdfeec885f0c23553e2e54d2901f9384e 100644
 --- a/src/viewer/ViewerBar.tsx
 +++ b/src/viewer/ViewerBar.tsx
 @@ -88,10 +88,13 @@ function plan({
@@ -124,15 +124,20 @@ index f654414bf353e8b10bad81cf1b9a2cdc8d14d32f..83f7d66757fffdbdad91f3ac6616262b
  
    const counter = position ? `${formatNumber(position.index + 1)} / ${total}` : null;
  
-@@ -203,7 +207,7 @@ export function ViewerBar({
+@@ -203,8 +207,11 @@ export function ViewerBar({
          </Tip>
        )}
        <div className="viewer-caption">
 -        <Tip label={name}>
+-          <span className={show.name ? "viewer-title" : "viewer-title sr-only"}>
 +        <Tip label={tail ? `${head}${tail}` : head}>
-           <span className={show.name ? "viewer-title" : "viewer-title sr-only"}>
++          <span
++            className={show.name ? "viewer-title" : "viewer-title sr-only"}
++            data-file-tail={typeof name === "string" && tail ? "" : undefined}
++          >
              <span className="viewer-title-head">{head}</span>
              {tail && <span className="viewer-title-tail">{tail}</span>}
+           </span>
 diff --git a/src/viewer/ViewerShell.tsx b/src/viewer/ViewerShell.tsx
 index 77d172b735f1c846abecd5c40ff4d8589060362a..363ccccc96306e0462550acce7120b284ab491e6 100644
 --- a/src/viewer/ViewerShell.tsx
@@ -156,10 +161,10 @@ index 77d172b735f1c846abecd5c40ff4d8589060362a..363ccccc96306e0462550acce7120b28
    boundary?: ViewerBoundary;
    onBack: () => void;
 diff --git a/src/viewer/viewer.css b/src/viewer/viewer.css
-index fa53052cf9312a9b5e337db1c2d371d97b492f4a..4b9a34eab491dbeb64ef71832c82214a6722a582 100644
+index fa53052cf9312a9b5e337db1c2d371d97b492f4a..c1047e21386f7ed9f215535455ae92b7b777184e 100644
 --- a/src/viewer/viewer.css
 +++ b/src/viewer/viewer.css
-@@ -352,9 +352,26 @@
+@@ -352,9 +352,36 @@
  .viewer-caption:has(.viewer-title:not(.sr-only)) {
    padding: 0 56px 0 6px;
  }
@@ -179,6 +184,16 @@ index fa53052cf9312a9b5e337db1c2d371d97b492f4a..4b9a34eab491dbeb64ef71832c82214a
 +  container: viewer-name / inline-size;
 +}
 +@container viewer-name (width < 5.5em) {
++  .viewer-title-head {
++    width: 0;
++  }
++}
++/* 文件名的尾段还包括扩展名，需要多留一点空间。 */
++.viewer-title[data-file-tail]:not(.sr-only) {
++  flex: 1;
++  container: viewer-file / inline-size;
++}
++@container viewer-file (width < 8em) {
 +  .viewer-title-head {
 +    width: 0;
 +  }

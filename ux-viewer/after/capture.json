@@ -1,0 +1,172 @@
+{
+  "results": [
+    {
+      "id": "25-capture",
+      "viewport": [
+        1280,
+        720
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "wallY": 0,
+      "view": [
+        312,
+        8,
+        960,
+        704
+      ],
+      "stage": [
+        312,
+        64,
+        960,
+        648
+      ],
+      "title": "2025年11月27日 20:00",
+      "titleBox": [
+        358,
+        26,
+        140,
+        20
+      ],
+      "head": [
+        140,
+        140
+      ],
+      "tailBox": null,
+      "navigation": null,
+      "zoom": "80%",
+      "image": "/sample/capture/p2",
+      "idle": false,
+      "inspector": null
+    },
+    {
+      "id": "26-capture-flip",
+      "viewport": [
+        1280,
+        720
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "wallY": 0,
+      "view": [
+        312,
+        8,
+        960,
+        704
+      ],
+      "stage": [
+        312,
+        64,
+        960,
+        648
+      ],
+      "title": "2025年11月27日 20:00",
+      "titleBox": [
+        358,
+        26,
+        140,
+        20
+      ],
+      "head": [
+        140,
+        140
+      ],
+      "tailBox": null,
+      "navigation": null,
+      "zoom": "100%",
+      "image": "/sample/capture/p2",
+      "idle": false,
+      "inspector": null
+    },
+    {
+      "id": "27-capture-min",
+      "viewport": [
+        640,
+        480
+      ],
+      "theme": "light",
+      "focus": "原图查看器",
+      "wallY": 0,
+      "view": [
+        312,
+        8,
+        320,
+        464
+      ],
+      "stage": [
+        312,
+        64,
+        320,
+        408
+      ],
+      "title": "2025年11月27日 20:00",
+      "titleBox": [
+        352,
+        36,
+        1,
+        1
+      ],
+      "head": [
+        1,
+        140
+      ],
+      "tailBox": null,
+      "navigation": null,
+      "image": "/sample/capture/p2",
+      "idle": false,
+      "inspector": null
+    },
+    {
+      "id": "28-rail",
+      "viewport": [
+        640,
+        480
+      ],
+      "theme": "light",
+      "focus": "截图",
+      "wallY": 0,
+      "view": null,
+      "stage": null,
+      "titleBox": null,
+      "head": null,
+      "tailBox": null,
+      "navigation": null,
+      "inspector": null,
+      "tip": "截图Ctrl3"
+    }
+  ],
+  "calls": [
+    "app_info",
+    "backup_status",
+    "capture_history",
+    "convert_eagle_smart_folders",
+    "current_library",
+    "double_click",
+    "import_tasks",
+    "interface_language",
+    "log_timing",
+    "plan_legacy_names",
+    "recovery",
+    "reference_groups",
+    "registered_libraries",
+    "runtime_status",
+    "safe_mode",
+    "save_memory",
+    "shell_settings",
+    "subscription_status",
+    "tagging_status",
+    "take_collection_request",
+    "take_open_request",
+    "take_opened_files",
+    "ui_scale",
+    "update_status",
+    "workspace_browse",
+    "workspace_directories",
+    "workspace_status",
+    "workspace_tag_groups"
+  ],
+  "missing": [],
+  "outside": [],
+  "pageErrors": [],
+  "consoleTypes": []
+}

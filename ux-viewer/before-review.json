@@ -1,0 +1,150 @@
+{
+  "focused": "p2",
+  "tip": "山间的晨雾与松枝逆光练习_远景层次与水面反光_春夏配色对照_第二轮修订_p1002.png",
+  "samples": [
+    {
+      "width": 1440,
+      "view": 800,
+      "scrollX": 0,
+      "title": 281,
+      "head": 227.40625,
+      "tail": 53.59375,
+      "visible": true,
+      "fits": true,
+      "clear": true
+    },
+    {
+      "width": 1140,
+      "view": 500,
+      "scrollX": 0,
+      "title": 92,
+      "head": 38.40625,
+      "tail": 53.59375,
+      "visible": true,
+      "fits": true,
+      "clear": true
+    },
+    {
+      "width": 1040,
+      "view": 400,
+      "scrollX": 0,
+      "title": 110,
+      "head": 56.40625,
+      "tail": 53.59375,
+      "visible": true,
+      "fits": true,
+      "clear": true
+    },
+    {
+      "width": 1000,
+      "view": 360,
+      "scrollX": 0,
+      "title": 70,
+      "head": 16.40625,
+      "tail": 53.59375,
+      "visible": true,
+      "fits": true,
+      "clear": true
+    },
+    {
+      "width": 986,
+      "view": 346,
+      "scrollX": 0,
+      "title": 56,
+      "head": 2.40625,
+      "tail": 53.59375,
+      "visible": true,
+      "fits": true,
+      "clear": true
+    },
+    {
+      "width": 970,
+      "view": 330,
+      "scrollX": 0,
+      "title": 40,
+      "head": 0,
+      "tail": 53.59375,
+      "visible": true,
+      "fits": false,
+      "clear": true
+    },
+    {
+      "width": 960,
+      "view": 320,
+      "scrollX": 0,
+      "title": 1,
+      "head": 0,
+      "tail": 53.59375,
+      "visible": false,
+      "fits": false,
+      "clear": true
+    },
+    {
+      "width": 950,
+      "view": 310,
+      "scrollX": 0,
+      "title": 1,
+      "head": 0,
+      "tail": 53.59375,
+      "visible": false,
+      "fits": false,
+      "clear": true
+    },
+    {
+      "width": 900,
+      "view": 292,
+      "scrollX": 0,
+      "title": 1,
+      "head": 0,
+      "tail": 53.59375,
+      "visible": false,
+      "fits": false,
+      "clear": true
+    },
+    {
+      "width": 800,
+      "view": 416,
+      "scrollX": 0,
+      "title": 126,
+      "head": 72.40625,
+      "tail": 53.59375,
+      "visible": true,
+      "fits": true,
+      "clear": true
+    },
+    {
+      "width": 640,
+      "view": 292,
+      "scrollX": 0,
+      "title": 1,
+      "head": 0,
+      "tail": 53.59375,
+      "visible": false,
+      "fits": false,
+      "clear": true
+    },
+    {
+      "width": 1440,
+      "view": 800,
+      "scrollX": 0,
+      "title": 281,
+      "head": 227.40625,
+      "tail": 53.59375,
+      "visible": true,
+      "fits": true,
+      "clear": true
+    }
+  ],
+  "gallery": {
+    "count": 88,
+    "linkCount": 122,
+    "min": 520,
+    "max": 520
+  },
+  "diagnostics": {
+    "errors": [],
+    "missing": [],
+    "outside": [],
+    "console": []
+  }
+}
