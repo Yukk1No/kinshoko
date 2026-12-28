@@ -132,6 +132,11 @@
   padding: 0 3px;
 }
 
+/* “正在收”平时只有字，封面最窄时换成转圈的图标。 */
+.k-mark.is-busy > svg {
+  display: none;
+}
+
 /* 能点的：指到这张卡片时浮起，指到它自己时再叠一层 7% 墨色，和动作条里的按钮一样。 */
 button.k-mark {
   background: var(--k-mark-bg, var(--mark-flat));
@@ -309,18 +314,14 @@ button.k-mark.is-check[aria-checked="true"] {
   }
 }
 
-/* 主区很窄、最密一档时，叠纸封面只有 96 到 109 px：长页数和心形并排也放不下，只留图标；“正在收”收掉字两边的留白。 */
+/* 主区很窄、最密一档时，叠纸封面只有 96 到 109 px：长页数、“正在收”和心形并排放不下，只留图标。 */
 @container k-cover (max-width: 109px) {
-  .k-mark.is-pages[data-chars="long"] > .k-mark-text {
+  .k-mark:is(.is-busy, .is-pages[data-chars="long"]) > .k-mark-text {
     display: none;
   }
 
-  .k-mark.is-pages[data-chars="long"] > svg {
+  .k-mark:is(.is-busy, .is-pages[data-chars="long"]) > svg {
     display: block;
-  }
-
-  .is-bottomStart .k-mark-text:only-child {
-    padding: 0;
   }
 }
 

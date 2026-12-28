@@ -52,13 +52,13 @@ const CASES = [
   },
   {
     name: "订阅墙，正在收",
-    inner: slot("bottomStart", `<span class="k-mark pw-collected">${text("正在收")}</span>`),
+    inner: slot("bottomStart", `<span class="k-mark pw-collected is-busy">${icon(12)}${text("正在收")}</span>`),
     marks: slot("bottomEnd", bar(heart)),
   },
   {
     name: "订阅墙，正在收（英文）",
     stack: true,
-    inner: slot("bottomStart", `<span class="k-mark pw-collected">${text("Adding")}</span>`),
+    inner: slot("bottomStart", `<span class="k-mark pw-collected is-busy">${icon(12)}${text("Adding")}</span>`),
     marks: slot("topStart", count(48)) + slot("bottomEnd", bar(heart)),
   },
   { name: "回收站", origin: slot("bottomStart", `<span class="k-mark trash-origin">${icon(12)}${libraryName}</span>`) },
