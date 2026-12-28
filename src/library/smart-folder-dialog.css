@@ -294,6 +294,7 @@
 .smart-folder-tag-name {
   padding-left: 2px;
   font-weight: 500;
+  word-break: keep-all;
   overflow-wrap: anywhere;
 }
 

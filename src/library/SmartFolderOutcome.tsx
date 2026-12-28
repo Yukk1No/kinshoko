@@ -11,7 +11,7 @@ import { i18n, useUiLang } from "../i18n";
 import { errorText, isLensChanged, thumbnailUrl } from "../ipc";
 import type { MirrorSnapshot } from "../ipc/backendMirror";
 import { useBackendMirror, useBackendMirrors, useMirrorErrorReport } from "../ipc/useBackendMirror";
-import { ratingName } from "../search/tagLabel";
+import { ratingName, tagName } from "../search/tagLabel";
 import { resolvedTerm } from "../search/termResolution";
 import {
   commonTagsKey,
@@ -44,10 +44,19 @@ export function useHeld<T>(value: T | null, keep: boolean, lens: string): T | nu
 
 /** 一个条件写成名称：标签、文字、分级照原样，几项任一用顿号隔开；文件夹、日期这类项写不成时为 null。 */
 export function conditionName(input: SearchInput["conditions"][number], resolved: Condition | undefined) {
+  return conditionText(input, resolved, (tag) => tag.name);
+}
+
+// 自动起名沿用标签的显示名；去掉条件的按钮和条件框一样带上类别。
+function conditionText(
+  input: SearchInput["conditions"][number],
+  resolved: Condition | undefined,
+  label: typeof tagName,
+) {
   const names = input.any.flatMap((item) => {
     if (item.kind === "text") return [item.text];
     const term = resolved && resolvedTerm(resolved, item);
-    if (term?.kind === "tag") return [term.tag.name];
+    if (term?.kind === "tag") return [label(term.tag)];
     if (term?.kind === "rating") return [ratingName(term.rating)];
     return [];
   });
@@ -105,11 +114,11 @@ function Removals({
   if (!failures.includes(told.current)) told.current = failures[0] ?? null;
   useMirrorErrorReport(told.current, onError);
   return (
-    <>
+    <div className="smart-folder-removals">
       {found.map(({ value }, at) => {
         const condition = input.conditions[at];
         if (!value?.total || !condition) return null;
-        const name = conditionName(condition, tree.conditions[at]);
+        const name = conditionText(condition, tree.conditions[at], tagName);
         return (
           <button key={keys[at]} type="button" className="k-btn is-quiet is-sm" onClick={() => onRemove(at)}>
             <span className="k-label">
@@ -120,7 +129,7 @@ function Removals({
           </button>
         );
       })}
-    </>
+    </div>
   );
 }
 
@@ -164,7 +173,11 @@ function CommonTags({
                   <Thumb key={card.id} card={card} px={128} />
                 ))}
               </span>
-              <span className="smart-folder-tag-name">{tag.name}</span>{" "}
+              <span className="smart-folder-tag-name">
+                {tags.some(({ tag: other }) => other.name === tag.name && other.namespace !== tag.namespace)
+                  ? tagName(tag)
+                  : tag.name}
+              </span>{" "}
               <span className="k-description smart-folder-tag-count">{t("tagCount", { count })}</span>
             </button>
           </li>
@@ -309,7 +322,7 @@ export function SmartFolderOutcome({
         </p>
       )}
       {count === 0 ? (
-        <div className="smart-folder-removals">
+        <>
           {whole && tree.value !== null && (
             <Rescue
               scope={whole.scope}
@@ -331,7 +344,7 @@ export function SmartFolderOutcome({
               onError={onError}
             />
           )}
-        </div>
+        </>
       ) : (
         <div className="smart-folder-cards" aria-hidden="true">
           {shown.map((card, at) => (
