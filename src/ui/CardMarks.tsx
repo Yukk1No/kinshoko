@@ -1,7 +1,7 @@
 // 图片四角的标记：图片墙、订阅墙、截图侧栏与回收站共用一种纸面材质和同一套分工（样式在 card-marks.css）。
 // 左上是数量，左下是归属（所在图库、收了几页、钉住），右上是选择，右下是动作。勾只表示选中。
 import type { ComponentPropsWithRef, ReactNode } from "react";
-import { Check } from "kubai-icons-react/line";
+import { Check, Circle } from "kubai-icons-react/line";
 
 export type MediaCardCorner = "topStart" | "topEnd" | "bottomStart" | "bottomEnd";
 export type MediaCardCorners = Partial<Record<MediaCardCorner, ReactNode>>;
@@ -66,6 +66,7 @@ export function CardMarks({
 }
 
 const CHECK_ICON = <Check size={12} strokeWidth={2} trigger="parent" aria-hidden="true" />;
+const EMPTY_ICON = <Circle size={12} strokeWidth={2} trigger="parent" aria-hidden="true" />;
 
 /**
  * 右上的勾：点它增减选择，不打开图。悬停、多选或已选中时出现。只给指针用，不进 Tab 顺序：
@@ -106,7 +107,7 @@ export function CardCheck({
         if (e.key === "Enter" || e.key === " ") e.stopPropagation();
       }}
     >
-      {CHECK_ICON}
+      {checked ? CHECK_ICON : EMPTY_ICON}
     </button>
   );
 }

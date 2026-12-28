@@ -31,6 +31,23 @@ it("卡片里面的角不带角名：它随卡片一起动，不再单独滑一�
   expect(slot.dataset.wallBadge).toBeUndefined();
 });
 
+it("右上角未选时显示空圈，选中才显示勾，取消后恢复空圈", () => {
+  const props = { id: "a", label: "选择", onToggle: vi.fn() };
+  const { rerender } = render(<CardCheck {...props} checked={false} />);
+  function expectMark(checked: boolean, icon: string) {
+    const button = screen.getByRole("checkbox", { name: "选择", checked });
+    const icons = button.querySelectorAll("svg");
+    expect(icons).toHaveLength(1);
+    expect(icons[0].classList).toContain(`kubai-icon-${icon}`);
+    expect(icons[0].getAttribute("aria-hidden")).toBe("true");
+  }
+  expectMark(false, "circle");
+  rerender(<CardCheck {...props} checked />);
+  expectMark(true, "check");
+  rerender(<CardCheck {...props} checked={false} />);
+  expectMark(false, "circle");
+});
+
 it("勾只切换选中：点击与 Enter、Space 不传到卡片和墙，也不占 Tab 位", () => {
   const onToggle = vi.fn();
   const outside = vi.fn();
