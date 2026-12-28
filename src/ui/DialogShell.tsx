@@ -1,9 +1,10 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { AlertDialog as BaseAlertDialog } from "@base-ui/react/alert-dialog";
 import { XSmall } from "kubai-icons-react/line";
-import { useRef, type ComponentProps, type ReactNode, type RefObject } from "react";
+import { useCallback, useRef, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { DialogHeight } from "./DialogHeight";
+import { registerDialog } from "./dialogOrigin";
 import { ScrollArea } from "./ScrollArea";
 
 type InitialFocus = ComponentProps<typeof Dialog.Popup>["initialFocus"];
@@ -80,6 +81,14 @@ export function DialogShell({
   initialFocus,
 }: DialogShellProps) {
   const popup = useRef<HTMLDivElement>(null);
+  const attach = useCallback((node: HTMLDivElement | null) => {
+    popup.current = node;
+    const detach = registerDialog(node);
+    return () => {
+      popup.current = null;
+      detach?.();
+    };
+  }, []);
   const { t } = useTranslation("shell");
   return (
     <Dialog.Root
@@ -96,7 +105,7 @@ export function DialogShell({
       <Dialog.Portal>
         <Dialog.Backdrop className="k-backdrop" forceRender />
         <Dialog.Popup
-          ref={popup}
+          ref={attach}
           initialFocus={initialFocus ?? popup}
           aria-label={ariaLabel}
           className={classes("k-dialog", className)}
@@ -163,7 +172,11 @@ export function AlertDialog({
     >
       <BaseAlertDialog.Portal>
         <BaseAlertDialog.Backdrop className="k-backdrop" forceRender />
-        <BaseAlertDialog.Popup initialFocus={cancelRef} className={classes("k-dialog", "is-alert", className)}>
+        <BaseAlertDialog.Popup
+          ref={registerDialog}
+          initialFocus={cancelRef}
+          className={classes("k-dialog", "is-alert", className)}
+        >
           <div className={classes("k-dialog-head", !!description && "has-description")}>
             <BaseAlertDialog.Title className="k-title">{title}</BaseAlertDialog.Title>
           </div>

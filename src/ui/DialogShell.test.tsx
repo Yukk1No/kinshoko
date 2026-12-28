@@ -2,6 +2,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { AlertDialog, DialogShell } from "./DialogShell";
+import { installDialogOrigin } from "./dialogOrigin";
 import { Select } from "./Select";
 
 function pressBackdrop() {
@@ -365,4 +366,37 @@ describe("一层一层退出", () => {
     await settle();
     expect(onOuter).not.toHaveBeenCalled();
   });
+});
+
+it.each(["dialog", "alertdialog"])("registers an opening %s and unregisters the portal on unmount", async (role) => {
+  const stop = installDialogOrigin();
+  const button = document.createElement("button");
+  document.body.append(button);
+  button.getBoundingClientRect = () => new DOMRect(10, 20, 40, 20);
+  document.documentElement.style.setProperty("--t-slow", "260ms");
+  document.documentElement.style.setProperty("--t", "200ms");
+  try {
+    button.click();
+    const view = render(
+      role === "dialog" ? (
+        <DialogShell open purpose="info" title="说明" onOpenChange={() => {}}>
+          内容
+        </DialogShell>
+      ) : (
+        <AlertSample />
+      ),
+    );
+    const popup = await screen.findByRole(role);
+    await waitFor(() => expect(popup.dataset.kFrom).toBe("trigger"));
+    view.unmount();
+    await Promise.resolve();
+    expect(document.querySelector(".k-dialog.is-k-ghost")?.hasAttribute("aria-hidden")).toBe(true);
+    expect(document.querySelector(".k-backdrop.is-k-ghost")).toBeTruthy();
+  } finally {
+    stop();
+    button.remove();
+    document.documentElement.style.removeProperty("--t-slow");
+    document.documentElement.style.removeProperty("--t");
+    for (const ghost of document.querySelectorAll(".is-k-ghost")) ghost.remove();
+  }
 });

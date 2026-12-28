@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { RELEASE, SEAL, SealFx } from "./sealfx";
+import { MAX_GHOSTS, RELEASE, SEAL, SealFx, visibleTargets } from "./sealfx";
 
 // 原型的封印／释放影子（#27）：时长与状态按 bd8aea44 的 sealfx.ts。
 const rect = (x: number, y: number, w: number, h: number) => new DOMRect(x, y, w, h);
@@ -101,4 +101,86 @@ describe("封印影子", () => {
     expect(writtenBeforeRead).toEqual([false, false, false]);
     expect(ghosts().map((g) => g.style.transform)).not.toEqual(before);
   });
+});
+
+it("释放的第一帧绘制前已遮蔽，等待起飞不重复写样式", () => {
+  const fx = new SealFx(host);
+  fx.release([{ id: "a", src: "a.png", w: 100, h: 100, target: () => BOOK }], BOOK, () => {});
+  const [ghost] = ghosts();
+  expect(blurOf(ghost)).toBe(14);
+  expect(ghost.style.opacity).toBe("0");
+  const writes = new MutationObserver(() => {});
+  writes.observe(ghost, { subtree: true, attributes: true });
+  vi.advanceTimersByTime(RELEASE.flyAt - 1);
+  expect(writes.takeRecords()).toHaveLength(0);
+  writes.disconnect();
+  fx.clear();
+});
+
+it("重用可见目标索引，过滤后才量，整批替换只重建一次", () => {
+  const wall = document.createElement("section");
+  host.append(wall);
+  wall.getBoundingClientRect = () => rect(0, 0, 900, 600);
+  const measure = vi.fn(() => rect(10, 20, 40, 60));
+  const ids = new Set<string>();
+  function cards() {
+    return Array.from({ length: 100 }, (_, i) => {
+      const card = document.createElement("div");
+      card.className = "card";
+      card.dataset.id = `id"${i}`;
+      if (i % 2) ids.add(card.dataset.id);
+      card.getBoundingClientRect = measure;
+      card.append(document.createElement("img"));
+      return card;
+    });
+  }
+  wall.append(...cards());
+  const query = vi.spyOn(wall, "querySelectorAll");
+  const targets = visibleTargets(wall, ".card", "id", "img", ids);
+  expect(targets).toHaveLength(MAX_GHOSTS);
+  expect(measure).toHaveBeenCalledTimes(MAX_GHOSTS);
+  for (let frame = 0; frame < 10; frame++) for (const card of targets) card.target();
+  expect(query).toHaveBeenCalledTimes(1);
+  const replacements = cards();
+  replacements[1].getBoundingClientRect = () => rect(100, 200, 20, 40);
+  wall.replaceChildren(...replacements);
+  expect(targets[0].target()?.left).toBe(100);
+  for (const card of targets) card.target();
+  expect(query).toHaveBeenCalledTimes(2);
+  replacements[1].dataset.id = "different";
+  expect(targets[0].target()).toBeNull();
+});
+
+it("落点消失后只淡出一次，清理动画不遗留下一帧", () => {
+  const fx = new SealFx(host);
+  const target = vi.fn(() => null);
+  const land = vi.fn();
+  fx.release([{ id: "a", src: "a.png", w: 100, h: 100, target }], BOOK, land);
+  vi.advanceTimersByTime(RELEASE.flyAt + 160);
+  expect(target).toHaveBeenCalledTimes(1);
+  expect(land).toHaveBeenCalledExactlyOnceWith("a");
+  fx.seal([{ id: "a", src: "a.png", rect: BOOK }], BOOK);
+  fx.clear();
+  expect(vi.getTimerCount()).toBe(0);
+});
+
+it("一批封印在一次 DOM 插入里提交，慢放与统计仍按整批报告", async () => {
+  const fx = new SealFx(host);
+  const report = vi.fn();
+  fx.onReport = report;
+  fx.slow = 2;
+  const mutations = new MutationObserver(() => {});
+  mutations.observe(host, { childList: true });
+  fx.seal(
+    Array.from({ length: MAX_GHOSTS + 5 }, (_, i) => ({ id: String(i), src: "x.png", rect: BOOK })),
+    BOOK,
+  );
+  expect(ghosts()).toHaveLength(MAX_GHOSTS);
+  expect(mutations.takeRecords()).toHaveLength(1);
+  mutations.disconnect();
+  vi.advanceTimersByTime(SEAL.obscure);
+  expect(blurOf(ghosts()[0])).toBeLessThan(14);
+  vi.advanceTimersByTime(4000);
+  expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "seal", ghosts: MAX_GHOSTS }));
+  expect(fx.active).toBe(false);
 });

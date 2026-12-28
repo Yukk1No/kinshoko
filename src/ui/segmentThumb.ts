@@ -1,53 +1,39 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { useLayoutEffect, useRef, type RefObject } from "react";
 
-/** Matches `--t-slow` in tokens.css: how long a slide lasts, so a resize during it keeps animating. */
-const SLIDE_MS = 260;
-
-/**
- * The one sliding thumb of a segmented control (`Segmented`, `SegmentedControl`; design/ui-system/components.md, 分段控件).
- * It is placed by measuring the chosen `.k-seg-item`, so segments may differ in width. It only slides when the choice
- * changes: the first placement and resizes land at once. `index` -1 hides it (nothing chosen yet).
- */
+/** A selection change slides. First placement and idle resizes snap to the measured segment. */
 export function useSegmentThumb(
   group: RefObject<HTMLElement | null>,
   thumb: RefObject<HTMLElement | null>,
   index: number,
   count: number,
 ) {
-  const placed = useRef(-1);
-  const slidingUntil = useRef(0);
-  const place = useRef((_slide: boolean) => {});
-  place.current = (slide) => {
-    const mark = thumb.current;
-    const item = group.current?.querySelectorAll<HTMLElement>(".k-seg-item")[index];
-    if (!mark) return;
-    if (!item) {
+  const last = useRef({ index: -1, box: "", until: 0 });
+  // Re-observing on selection gets a post-layout, pre-paint measurement even for equal-width items.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: count changes replace the observed items
+  useLayoutEffect(() => {
+    const root = group.current!;
+    const mark = thumb.current!;
+    const items = root.getElementsByClassName("k-seg-item");
+    if (!items[index]) {
       mark.hidden = true;
+      last.current = { index: -1, box: "", until: 0 };
       return;
     }
-    mark.style.transition = slide ? "" : "none";
-    mark.style.width = `${item.offsetWidth}px`;
-    mark.style.height = `${item.offsetHeight}px`;
-    mark.style.transform = `translate(${item.offsetLeft}px, ${item.offsetTop}px)`;
-    mark.hidden = false;
-  };
-
-  useLayoutEffect(() => {
-    const slide = placed.current >= 0 && index >= 0 && placed.current !== index;
-    if (slide) slidingUntil.current = performance.now() + SLIDE_MS;
-    place.current(slide);
-    placed.current = index;
-  }, [index]);
-
-  // Segments change size with the panel, the font and their own content: follow without sliding,
-  // unless a slide is under way, which then heads for the new place.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a different set of segments (count) is observed anew; group is a ref
-  useEffect(() => {
-    const root = group.current;
-    if (!root) return;
-    const observer = new ResizeObserver(() => place.current(performance.now() < slidingUntil.current));
+    const observer = new ResizeObserver(() => {
+      const item = items[index] as HTMLElement | undefined;
+      if (!item) return;
+      const { offsetWidth: w, offsetHeight: h, offsetLeft: x, offsetTop: y } = item;
+      const box = `width:${w}px;height:${h}px;transform:translate(${x}px, ${y}px)`;
+      const prev = last.current;
+      if (prev.box === box) return;
+      const now = performance.now();
+      const until = prev.index >= 0 && prev.index !== index ? now + 260 : prev.until; // --t-slow
+      last.current = { index, box, until };
+      mark.style.cssText = now < until ? box : `${box};transition:none`;
+      if (mark.hidden) mark.hidden = false;
+    });
     observer.observe(root);
-    for (const item of root.querySelectorAll(".k-seg-item")) observer.observe(item);
+    for (const item of items) observer.observe(item);
     return () => observer.disconnect();
-  }, [count]);
+  }, [group, thumb, index, count]);
 }

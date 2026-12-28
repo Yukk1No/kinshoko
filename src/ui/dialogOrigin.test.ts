@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installDialogOrigin } from "./dialogOrigin";
+import { installDialogOrigin, registerDialog } from "./dialogOrigin";
 
 let uninstall: () => void;
 let now = 0;
@@ -28,6 +28,20 @@ function dialog() {
   return d;
 }
 
+// Simulate the shell's callback refs, including cleanup before the portal leaves.
+function mount(...nodes: HTMLElement[]) {
+  const popup = nodes.at(-1)!;
+  const portal = popup.ownerDocument.createElement("div");
+  portal.setAttribute("data-base-ui-portal", "");
+  popup.before(portal);
+  portal.append(...nodes);
+  const registerCleanup = registerDialog(popup);
+  return () => {
+    registerCleanup?.();
+    portal.remove();
+  };
+}
+
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
@@ -46,10 +60,11 @@ it("点按钮打开的对话框从按钮中心长出来", async () => {
   b.click();
   const d = dialog();
   document.body.append(d);
+  mount(d);
   await flush();
   expect(d.dataset.kFrom).toBe("trigger");
-  // 按钮中心 (900, 20) 减左上角 (300, 250)。
-  expect(d.style.transformOrigin).toBe("600px -230px");
+  // Popup centre is at 50vw, 50vh. Percentages follow its own size without reading layout.
+  expect(d.style.transformOrigin).toBe("calc(50% + 900px - 50vw) calc(50% + 20px - 50vh)");
 });
 
 it("没点按钮（快捷键、自动弹出）打开的对话框保持从中间出现", async () => {
@@ -58,6 +73,7 @@ it("没点按钮（快捷键、自动弹出）打开的对话框保持从中间�
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "o", ctrlKey: true }));
   const d = dialog();
   document.body.append(d);
+  mount(d);
   await flush();
   expect(d.dataset.kFrom).toBeUndefined();
   expect(d.style.transformOrigin).toBe("");
@@ -71,6 +87,7 @@ it("隔久了只在焦点还停在按钮上时才认", async () => {
   now += 5000;
   const held = dialog();
   document.body.append(held);
+  mount(held);
   await flush();
   expect(held.dataset.kFrom).toBe("trigger");
   held.remove();
@@ -80,6 +97,7 @@ it("隔久了只在焦点还停在按钮上时才认", async () => {
   now += 5000;
   const stale = dialog();
   document.body.append(stale);
+  mount(stale);
   await flush();
   expect(stale.dataset.kFrom).toBeUndefined();
 });
@@ -99,8 +117,9 @@ it("点菜单项、菜单关上后焦点回到菜单按钮：之后的对话框�
   now += 8000; // 选文件用了几秒
   const d = dialog();
   document.body.append(d);
+  mount(d);
   await flush();
-  expect(d.style.transformOrigin).toBe("600px -230px");
+  expect(d.style.transformOrigin).toBe("calc(50% + 900px - 50vw) calc(50% + 20px - 50vh)");
 });
 
 it("关上时按按钮此刻的位置重新算", async () => {
@@ -108,11 +127,12 @@ it("关上时按按钮此刻的位置重新算", async () => {
   b.click();
   const d = dialog();
   document.body.append(d);
+  mount(d);
   await flush();
   place(b, 90, 10, 20, 20);
   d.setAttribute("data-ending-style", "");
   await flush();
-  expect(d.style.transformOrigin).toBe("-200px -230px");
+  expect(d.style.transformOrigin).toBe("calc(50% + 100px - 50vw) calc(50% + 20px - 50vh)");
 });
 
 it("按钮不在了就缩回打开时的位置", async () => {
@@ -120,11 +140,12 @@ it("按钮不在了就缩回打开时的位置", async () => {
   b.click();
   const d = dialog();
   document.body.append(d);
+  mount(d);
   await flush();
   b.remove();
   d.setAttribute("data-ending-style", "");
   await flush();
-  expect(d.style.transformOrigin).toBe("600px -230px");
+  expect(d.style.transformOrigin).toBe("calc(50% + 900px - 50vw) calc(50% + 20px - 50vh)");
 });
 
 describe("一挂上就是打开的对话框（父组件按条件挂载）", () => {
@@ -177,8 +198,10 @@ describe("一挂上就是打开的对话框（父组件按条件挂载）", () =
       const d = dialog();
       const bg = backdrop();
       doc.body.append(bg, d);
+      const unmount = mount(bg, d);
       await flush();
       expect(frames.map((f) => f.duration)).toEqual([200, trigger ? 260 : 220, 120]);
+      unmount();
       bg.remove();
       d.remove();
       await flush();
@@ -196,7 +219,9 @@ describe("一挂上就是打开的对话框（父组件按条件挂载）", () =
     const d = dialog();
     const bg = backdrop();
     document.body.append(bg, d);
+    const unmount = mount(bg, d);
     await flush();
+    unmount();
     d.remove();
     bg.remove();
     await flush();
@@ -208,10 +233,12 @@ describe("一挂上就是打开的对话框（父组件按条件挂载）", () =
     const root = document.createElement("div");
     root.append(backdrop(), dialog());
     document.body.append(root);
+    const release = mount(...(Array.from(root.children) as HTMLElement[]));
     await flush();
     const dimIn = frames.find((f) => (f.el as HTMLElement).matches(".k-backdrop"));
     expect(dimIn?.keyframes).toEqual([{ opacity: 0 }, { opacity: 1 }]);
 
+    release();
     root.remove();
     await flush();
     expect(ghosts(".k-backdrop")).toHaveLength(1);
@@ -229,6 +256,7 @@ describe("一挂上就是打开的对话框（父组件按条件挂载）", () =
   it("认不出按钮时从中间轻微放大出现，卸下时在中间缩小淡出", async () => {
     const d = dialog();
     document.body.append(d);
+    const unmount = mount(d);
     await flush();
     expect(d.dataset.kFrom).toBeUndefined();
     expect(frames.find((f) => f.el === d)?.keyframes).toEqual([
@@ -236,6 +264,7 @@ describe("一挂上就是打开的对话框（父组件按条件挂载）", () =
       { transform: "scale(1)" },
     ]);
 
+    unmount();
     d.remove();
     await flush();
     const ghost = ghosts(".k-dialog")[0] as HTMLElement;
@@ -253,16 +282,44 @@ describe("一挂上就是打开的对话框（父组件按条件挂载）", () =
     b.setAttribute("data-starting-style", "");
     d.setAttribute("data-starting-style", "");
     document.body.append(b, d);
+    const unmount = mount(b, d);
     await flush();
     expect(frames).toHaveLength(0);
 
     b.setAttribute("data-ending-style", "");
     d.setAttribute("data-ending-style", "");
     await flush();
+    unmount();
     b.remove();
     d.remove();
     await flush();
     expect(frames).toHaveLength(0);
     expect(document.querySelectorAll(".is-k-ghost")).toHaveLength(0);
   });
+});
+
+it("墙卡批量增删不会触发弹窗查找", async () => {
+  const card = document.createElement("div");
+  const scan = vi.spyOn(card, "querySelectorAll");
+  for (let i = 0; i < 100; i++) {
+    document.body.append(card);
+    card.remove();
+  }
+  await flush();
+  expect(scan.mock.calls.length).toBe(0);
+});
+
+it("按钮从点击到挂载之间挪动，离开后用挂载时的中心", async () => {
+  const b = button("导入", 90, 10);
+  b.click();
+  place(b, 890, 10, 20, 20);
+  const d = dialog();
+  document.body.append(d);
+  mount(d);
+  await flush();
+  const start = d.style.transformOrigin;
+  b.remove();
+  d.setAttribute("data-ending-style", "");
+  await flush();
+  expect(d.style.transformOrigin).toBe(start);
 });

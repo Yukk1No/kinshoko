@@ -766,6 +766,8 @@
 /* The chosen segment's block: one thumb under the items, placed by Segmented.tsx from the chosen item's box. It slides only when
    the choice changes (--t-slow with the spring, like the switch knob); reduced motion zeroes --t-slow. */
 .k-seg-thumb {
+  /* Unequal paper segments also resize the decoration. Keep its layout local. */
+  contain: strict;
   position: absolute;
   top: 0;
   left: 0;

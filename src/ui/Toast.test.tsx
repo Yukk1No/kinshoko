@@ -478,3 +478,18 @@ describe("对话框开着时让到顶部（toast.css）", () => {
     expect(stepsAside()).toBe(false);
   });
 });
+
+it("折叠宽度的锚点在旧提示之前，关闭后移交给下一个可见提示", async () => {
+  render(<Grab />);
+  let id = "";
+  act(() => {
+    api!.show({ title: "第一条", timeout: 0 });
+    id = api!.show({ title: "第二条", timeout: 0 });
+  });
+  const first = (await screen.findByText("第一条")).closest(".k-toast")!;
+  const second = (await screen.findByText("第二条")).closest(".k-toast")!;
+  expect(second.hasAttribute("data-front")).toBe(true);
+  expect(first.matches(".k-toast[data-front] ~ .k-toast")).toBe(true);
+  act(() => api!.close(id));
+  await waitFor(() => expect(first.hasAttribute("data-front")).toBe(true));
+});
