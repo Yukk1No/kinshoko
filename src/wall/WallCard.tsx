@@ -265,7 +265,7 @@ export function wallCardNode({
                 }}
               >
                 {STACK_ICON}
-                <span className="k-label k-mark-text">{count}</span>
+                <span className="k-mark-text">{count}</span>
               </button>
             ),
             topEnd: (
@@ -292,9 +292,7 @@ export function wallCardNode({
                   }}
                 >
                   {SOURCES_ICON}
-                  <span className="k-label k-mark-text">
-                    {i18n.t("wall:card.sourcesCount", { count: sources.length })}
-                  </span>
+                  <span className="k-mark-text">{i18n.t("wall:card.sourcesCount", { count: sources.length })}</span>
                 </button>
               </Tip>
             ),

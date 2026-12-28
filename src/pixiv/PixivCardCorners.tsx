@@ -1,4 +1,4 @@
-import { Library } from "kubai-icons-react/line";
+import { Library, LoaderCircle } from "kubai-icons-react/line";
 import type { TFunction } from "i18next";
 import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
@@ -48,7 +48,8 @@ export function CollectedBadge({
   const { t } = useTranslation("subscriptions");
   if (busy)
     return (
-      <span className="k-mark pw-collected">
+      <span className="k-mark pw-collected is-busy">
+        <LoaderCircle size={12} strokeWidth={2} trigger="none" className="k-spinner" aria-hidden="true" />
         <span className="k-mark-text">{t("browse.collecting")}</span>
       </span>
     );

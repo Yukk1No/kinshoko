@@ -3,8 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { appStyles, browserAvailable, dumpDom, readProbe } from "./layoutHarness.mjs";
 
-// 封面的宽与高（CSS px）：最密一档的叠纸封面不到 124 px 宽，长条图可以矮到放不下上下两枚。
-const WIDTHS = [116, 124, 125, 126, 143, 144, 151, 152, 168, 220];
+// 封面的宽与高（CSS px）：最密一档排三列时叠纸封面窄到 96 px，长条图可以矮到放不下上下两枚。
+const WIDTHS = [96, 100, 104, 109, 110, 116, 124, 125, 126, 143, 144, 151, 152, 168, 220];
 const HEIGHTS = [40, 62, 63, 64, 90, 200];
 
 // 出现与隐去由悬停决定，无头浏览器里指不到每一张：照 card-marks.css 的变量直接写在卡片与标记层上。
@@ -52,8 +52,14 @@ const CASES = [
   },
   {
     name: "订阅墙，正在收",
-    inner: slot("bottomStart", `<span class="k-mark pw-collected">${text("正在收")}</span>`),
+    inner: slot("bottomStart", `<span class="k-mark pw-collected is-busy">${icon(12)}${text("正在收")}</span>`),
     marks: slot("bottomEnd", bar(heart)),
+  },
+  {
+    name: "订阅墙，正在收（英文）",
+    stack: true,
+    inner: slot("bottomStart", `<span class="k-mark pw-collected is-busy">${icon(12)}${text("Adding")}</span>`),
+    marks: slot("topStart", count(48)) + slot("bottomEnd", bar(heart)),
   },
   { name: "回收站", origin: slot("bottomStart", `<span class="k-mark trash-origin">${icon(12)}${libraryName}</span>`) },
 ];

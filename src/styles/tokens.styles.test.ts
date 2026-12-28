@@ -143,6 +143,12 @@ const SHADOWS: Exemption[] = [
     prop: "box-shadow",
     reason: "勾选方框的顶边高光，投影取 --shadow-raise（checkbox.md）",
   },
+  {
+    file: "src/ui/card-marks.css",
+    scope: 'button.k-mark.is-check[aria-checked="true"]',
+    prop: "box-shadow",
+    reason: "图片右上选中的勾，和勾选方框同一种实面（corner-marks.md）",
+  },
   { file: "src/shell/seal-fx.css", scope: ".fx-burst", prop: "box-shadow", reason: "切换安全模式时的一次光点动效" },
   { file: "src/shell/topbar.css", scope: ".topbar", prop: "box-shadow", reason: "顶栏的下边线，画在里面不占高度" },
 ];
@@ -336,6 +342,10 @@ describe("图片四角的标记", () => {
         expect(onImage(theme, "--ink", image), image).toBeGreaterThanOrEqual(7);
         expect(onImage(theme, "--ink-3", image), image).toBeGreaterThanOrEqual(3);
       }
+      // 浮起时朝 --paper-2 提亮，夜间底变浅，按最浅的 --paper-2 算。
+      const t = themeTokens(theme);
+      expect(contrast(t["--ink"], t["--paper-2"])).toBeGreaterThanOrEqual(7);
+      expect(contrast(t["--ink-3"], t["--paper-2"])).toBeGreaterThanOrEqual(3);
     });
 });
 

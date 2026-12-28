@@ -54,6 +54,8 @@ function snapshot(wall: HTMLElement) {
     if (face.dataset.veiled === "true") continue;
     const fallback = !img && (source.querySelector(".card-error") ?? source.querySelector(".card-placeholder"));
     if (fallback) picture.append(fallback.cloneNode(true));
+    const origin = card.querySelector(":scope > .trash-origin-slot");
+    if (origin) face.append(origin.cloneNode(true));
     const marks = card.nextElementSibling;
     if (!marks?.matches(".k-marks")) continue;
     const clone = marks.cloneNode(true) as HTMLElement;
