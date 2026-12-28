@@ -1,0 +1,59 @@
+Vite LISTEN 0      0      127.0.0.1:43629 0.0.0.0:* users:(("MainThread",pid=4546,fd=18))
+Playwright 1.62.1 Chromium 156.0.8078.79 profile .astra-boards-1fVxT0 pids 4572 4592 4594 4616 4618 4625 4669 4680 4681
+scene normal 1280 800 light zh-CN
+git show 41a40afc7d9dd808114535515678c30e6657e065:src/desktop/DeskGroupSwitcher.tsx
+01-desk 1280 800 focus ["rail-btn is-active",null,null,"参考组"]
+02-switch 340 560 focus ["k-row desk-group-head","dawn",null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+03-older 340 680 focus ["desk-group-older",null,null,"更早\n4"]
+04-fog 354 800 focus ["desk-title",null,null,"雾港"]
+05-drive 550 800 focus ["desk-title",null,null,"雾港"]
+06-missing 480 800 focus ["desk-title",null,null,"雾港"]
+07-one 354 800 focus ["desk-plate-body",null,"fog-4","钉住 第 4 张（色彩习作）"]
+08-partial 1280 800 focus ["k-btn is-sm desk-repin-all",null,null,"全部钉上"]
+09-retry 354 800 focus ["k-btn is-quiet is-sm desk-shelf-act",null,null,"重试"]
+10-undo 1280 800 focus ["desk-plate-body",null,"fog-3","提到最前 第 2 张（工作参考）"]
+11-restored 354 800 focus ["",null,null,"9\n雾港\n11月11日\n桌面上\n5\n不在桌面上\n1\n重试\n新参考组\n详情\n有 2 张无法钉住\n有"]
+12-home 354 800 focus ["k-row desk-group-head","dawn",null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+13-current 340 560 focus ["k-row desk-group-head","dawn",null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+Esc ["desk-title",null,null,"未命名"]
+Tab 2 [data-id=late] .desk-group-head
+14-choice 340 560 focus ["k-row desk-group-head","late",null,"未命名 12月28日 11:50"]
+15-chosen 354 800 focus ["desk-title",null,null,"未命名"]
+scene normal 640 480 dark zh-CN
+16-night 640 480 focus ["rail-btn is-active",null,null,"参考组"]
+17-night-list 640 480 focus ["k-row desk-group-head","dawn",null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+18-night-older 640 480 focus ["desk-group-older",null,null,"更早\n4"]
+19-blank 640 480 focus ["desk-title",null,null,"留白"]
+20-night-home 640 480 focus ["k-row desk-group-head","dawn",null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+21-offdesk 640 480 focus ["desk-title",null,null,"水面"]
+Tab 3 .desk-repin-all
+22-all 640 480 focus ["desk-plate-body",null,"still-1","提到最前 第 1 张（工作参考）"]
+scene empty 640 480 light zh-CN
+23-empty 640 480 focus ["rail-btn is-active",null,null,"参考组"]
+scene slow 640 480 light zh-CN
+24-loading 640 480 focus ["rail-btn is-active",null,null,"参考组"]
+25-error 640 480 focus ["rail-btn is-active",null,null,"参考组"]
+26-read 640 480 focus ["",null,null,"9\n雨后的车站与沿海公路｜黄昏逆光人物构图练习\n12月24日 – 25日\n桌面上\n3\n排布\n不在"]
+27-days 640 480 focus ["k-icon-btn desk-back",null,null,"返回"]
+days Escape ["desk-span",null,null,"按天分开：12月24日 – 25日"]
+scene crowded 640 480 dark zh-CN
+28-dense 640 480 focus ["rail-btn is-active",null,null,"参考组"]
+29-dense-end 640 480 focus ["rail-btn is-active",null,null,"参考组"]
+scene switch-error 640 480 dark zh-CN
+pointer title {"x":85,"y":36,"onButton":true}
+pointer older {"x":100,"y":361,"onButton":true}
+pointer fog {"x":286,"y":350,"onButton":true}
+30-switch-error 640 480 focus ["desk-title",null,null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+pointer reopen {"x":85,"y":36,"onButton":true}
+pointer older again {"x":100,"y":361,"onButton":true}
+30b-error-open 640 480 focus ["desk-group-older",null,null,"更早\n4"]
+pointer fog again {"x":286,"y":350,"onButton":true}
+31-switch-repeat 640 480 focus ["desk-title",null,null,"雾港"]
+title x 64 after reselect 64
+pointer short name {"x":85,"y":36,"onButton":true}
+31b-current-fog 640 480 focus ["k-row desk-group-head","dawn",null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+scene home-error 640 480 dark zh-CN
+32-home-error 640 480 focus ["k-row desk-group-head","fog",null,"雾港"]
+scene late-read 640 480 light zh-CN
+33-late 640 480 focus ["desk-title",null,null,"未命名"]
+cleanup {"listeners":"","browser":[],"profileExists":false}

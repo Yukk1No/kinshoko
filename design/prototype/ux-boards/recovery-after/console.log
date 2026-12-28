@@ -1,0 +1,29 @@
+scene recovery 640 480 light zh-CN
+debug [vite] connecting...
+debug [vite] connected.
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+info [bridge] plugin:event|listen
+info [bridge] plugin:window|is_maximized
+info [desk] reference_groups {}
+info [bridge] plugin:event|unlisten
+info [desk] desk_reference_groups {}
+replayed 34-list-error
+info [desk] desk_reference_groups {}
+info [desk] reference_group {"groupId":"dawn"}
+replayed 35-pinned
+info [desk] reference_group {"groupId":"dawn"}
+replayed 36-tray
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+shot 37-unreadable
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+shot 38-current-menu
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}

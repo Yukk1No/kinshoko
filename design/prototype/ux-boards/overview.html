@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>参考组与桌面 · 原图总览</title>
+<style>
+:root {color-scheme:light dark;--paper:#faf8f3;--ink:#222134;--sub:#565366;--line:#d9d4ca;--accent:#903653}
+@media (prefers-color-scheme:dark) {:root {--paper:#191820;--ink:#f4efe6;--sub:#c9c3ba;--line:#494752;--accent:#f0c56a}}
+* {box-sizing:border-box}
+body {max-width:1344px;margin:0 auto;padding:36px clamp(16px,3vw,42px) 88px;background:var(--paper);color:var(--ink);font:16px/1.75 system-ui,'Noto Sans CJK SC',sans-serif}
+h1,h2,h3,figure,p {margin:0}
+h1 {font-size:clamp(1.65rem,4vw,2.75rem);line-height:1.28;margin:14px 0}
+h2 {font-size:1.54rem;padding-top:30px;border-top:1px solid var(--line);margin-top:56px}
+h3 {font-size:1.125rem;margin-top:32px}
+a {color:var(--accent);text-underline-offset:4px}
+a:focus-visible,summary:focus-visible {outline:3px solid var(--accent);outline-offset:5px}
+p {max-width:44em;color:var(--sub)}
+small {font-weight:600;color:var(--accent);font-variant-numeric:tabular-nums}
+nav {display:flex;flex-wrap:wrap;gap:4px 24px;margin:18px 0}
+.pair,.three {display:grid;align-items:start;gap:24px 20px;grid-template-columns:repeat(2,minmax(0,1fr));margin:16px 0 24px}
+.three {grid-template-columns:repeat(3,minmax(0,1fr))}
+img {width:100%;height:auto;display:block}
+figure a {display:block}
+figcaption {color:var(--sub);margin-top:8px;font-size:.94rem}
+b {color:var(--ink)}
+summary {font-weight:600;cursor:pointer;padding:14px 0;color:var(--accent);border-top:1px solid var(--line)}
+details[open] summary {color:var(--ink)}
+section,h2 {scroll-margin:24px}
+#day-1 .pair,#day-2 .pair,#day-3 .pair,.compact {max-width:860px}
+@media (min-width:741px) {.restore {grid-template-columns:minmax(0,354fr) minmax(0,1280fr)}}
+@media (max-width:740px) {.pair,.three {grid-template-columns:minmax(0,1fr)}body {padding-top:24px}h2 {margin-top:34px}}
+@media print {details {display:block}figure,.pair {break-inside:avoid}h2,h3 {break-after:avoid}}
+</style>
+</head>
+<body>
+<header id="top"><small>Kinshoko　/　ux-boards　/　41a40afc · 2× PNG</small>
+<h1>展开“更早”后，接着滚名单</h1>
+<p>在标题下展开名单，把指针留在“更早”两个字上，向下滚一次。看左边的成员图有没有换位置，再找最末一组“留白”。每张图都能单独打开。所有图片来自真实 React 页面，素材和回包为合成样例。</p>
+<nav><a href="#night-2">窄窗对照</a><a href="#more">其他窗口</a><a href="#desk">恢复与撤销</a><a href="#pick">同名组</a><a href="#empty">空态与重试</a><a href="#error">失败重选</a><a href="#recovery">读取问题</a><a href="README.md">调查记录</a><a href="production.patch">源码补丁</a></nav></header>
+<main>
+<section id="night-2"><h3>点开“更早” · 640 × 480 夜间</h3>
+<div class="pair">
+<figure>
+  <a href="anchor-before/night-2.png"><img loading="lazy" src="anchor-before/night-2.png" alt="改前　名单移到右边，电线杆图上的移出按钮亮起。"></a>
+  <figcaption><b>改前</b>　名单移到右边，电线杆图上的移出按钮亮起。</figcaption>
+</figure>
+<figure>
+  <a href="anchor-after/night-2.png"><img loading="lazy" src="anchor-after/night-2.png" alt="改后　名单留在标题下，能看到雾港，右侧图像完整。"></a>
+  <figcaption><b>改后</b>　名单留在标题下，能看到雾港，右侧图像完整。</figcaption>
+</figure>
+</div></section>
+<section id="night-3"><h3>指针不动，向下滚一次</h3>
+<div class="pair">
+<figure>
+  <a href="anchor-before/night-3.png"><img loading="lazy" src="anchor-before/night-3.png" alt="改前　左侧成员滚了 230 px，名单没有动。"></a>
+  <figcaption><b>改前</b>　左侧成员滚了 230 px，名单没有动。</figcaption>
+</figure>
+<figure>
+  <a href="anchor-after/night-3.png"><img loading="lazy" src="anchor-after/night-3.png" alt="改后　名单滚了 133 px，能看到“留白”，背后成员没动。"></a>
+  <figcaption><b>改后</b>　名单滚了 133 px，能看到“留白”，背后成员没动。</figcaption>
+</figure>
+</div></section>
+<section id="night-4-key"><h3>用键盘走到雾港</h3>
+<div class="pair">
+<figure>
+  <a href="anchor-before/night-4-key.png"><img loading="lazy" src="anchor-before/night-4-key.png" alt="改前　焦点框清楚，但名单已挪到画面中间。"></a>
+  <figcaption><b>改前</b>　焦点框清楚，但名单已挪到画面中间。</figcaption>
+</figure>
+<figure>
+  <a href="anchor-after/night-4-key.png"><img loading="lazy" src="anchor-after/night-4-key.png" alt="改后　焦点框在导入上方，和当前组的短条容易区分。"></a>
+  <figcaption><b>改后</b>　焦点框在导入上方，和当前组的短条容易区分。</figcaption>
+</figure>
+</div></section>
+<p>改后在 640 × 480 下少显示约一行，名单靠标题左沿，滚轮继续作用在名单上。两图底部的导入入口都能看到。</p>
+<h2 id="more">展开前与其他窗口</h2>
+<p>按相同位置、相同动作对照。常规窗口只截左上局部，保留浏览器原始像素。</p>
+<details><summary>640 × 480 夜间 · 展开前与最末一组</summary><section id="night-1"><h3>展开前 · 同一位置</h3>
+<div class="pair">
+<figure>
+  <a href="anchor-before/night-1.png"><img loading="lazy" src="anchor-before/night-1.png" alt="改前　当前组在收藏，四个旧组折叠。"></a>
+  <figcaption><b>改前</b>　当前组在收藏，四个旧组折叠。</figcaption>
+</figure>
+<figure>
+  <a href="anchor-after/night-1.png"><img loading="lazy" src="anchor-after/night-1.png" alt="改后　沿用标题、当前组、名单宽度和底栏。"></a>
+  <figcaption><b>改后</b>　沿用标题、当前组、名单宽度和底栏。</figcaption>
+</figure>
+</div></section>
+<section id="18-night-older"><h3>把末行滚到可见处</h3>
+<div class="pair">
+<figure>
+  <a href="before/18-night-older.png"><img loading="lazy" src="before/18-night-older.png" alt="改前　换了位置，再滚到最后一行。"></a>
+  <figcaption><b>改前</b>　换了位置，再滚到最后一行。</figcaption>
+</figure>
+<figure>
+  <a href="after/18-night-older.png"><img loading="lazy" src="after/18-night-older.png" alt="改后　保留纵向滚动。最上面会露出半行。"></a>
+  <figcaption><b>改后</b>　保留纵向滚动。最上面会露出半行。</figcaption>
+</figure>
+</div></section></details>
+<details><summary>960 × 500 日间 · 矮窗</summary><section id="short-1"><h3>960 × 500 日间 · 展开前</h3>
+<div class="pair">
+<figure>
+  <a href="anchor-before/short-1.png"><img loading="lazy" src="anchor-before/short-1.png" alt="改前　页标题与名单左沿对齐。"></a>
+  <figcaption><b>改前</b>　页标题与名单左沿对齐。</figcaption>
+</figure>
+<figure>
+  <a href="anchor-after/short-1.png"><img loading="lazy" src="anchor-after/short-1.png" alt="改后　同一组、同一位置。"></a>
+  <figcaption><b>改后</b>　同一组、同一位置。</figcaption>
+</figure>
+</div></section>
+<section id="short-2"><h3>矮窗展开</h3>
+<div class="pair">
+<figure>
+  <a href="anchor-before/short-2.png"><img loading="lazy" src="anchor-before/short-2.png" alt="改前　部分遮住右侧第一张图。"></a>
+  <figcaption><b>改前</b>　部分遮住右侧第一张图。</figcaption>
+</figure>
+<figure>
+  <a href="anchor-after/short-2.png"><img loading="lazy" src="anchor-after/short-2.png" alt="改后　标题下方只露出一整行旧组和下一行的一角。"></a>
+  <figcaption><b>改后</b>　标题下方只露出一整行旧组和下一行的一角。</figcaption>
+</figure>
+</div></section>
+<section id="short-3"><h3>矮窗滚动</h3>
+<div class="pair">
+<figure>
+  <a href="anchor-before/short-3.png"><img loading="lazy" src="anchor-before/short-3.png" alt="改前　成员区滚了 230 px。"></a>
+  <figcaption><b>改前</b>　成员区滚了 230 px。</figcaption>
+</figure>
+<figure>
+  <a href="anchor-after/short-3.png"><img loading="lazy" src="anchor-after/short-3.png" alt="改后　名单滚了 113 px，可以直接选最末一组。"></a>
+  <figcaption><b>改后</b>　名单滚了 113 px，可以直接选最末一组。</figcaption>
+</figure>
+</div></section></details>
+<details><summary>1280 × 800 日间 · 常规窗口</summary><section id="day-1"><h3>1280 × 800 日间 · 展开前</h3>
+<div class="pair">
+<figure>
+  <a href="anchor-before/day-1.png"><img loading="lazy" src="anchor-before/day-1.png" alt="改前　左上原始局部。"></a>
+  <figcaption><b>改前</b>　左上原始局部。</figcaption>
+</figure>
+<figure>
+  <a href="anchor-after/day-1.png"><img loading="lazy" src="anchor-after/day-1.png" alt="改后　同一局部。"></a>
+  <figcaption><b>改后</b>　同一局部。</figcaption>
+</figure>
+</div></section>
+<section id="day-2"><h3>常规窗口展开</h3>
+<div class="pair">
+<figure>
+  <a href="anchor-before/day-2.png"><img loading="lazy" src="anchor-before/day-2.png" alt="改前　名单可向下展开到 480 px 高。"></a>
+  <figcaption><b>改前</b>　名单可向下展开到 480 px 高。</figcaption>
+</figure>
+<figure>
+  <a href="anchor-after/day-2.png"><img loading="lazy" src="anchor-after/day-2.png" alt="改后　仍可向下展开到同一高度。"></a>
+  <figcaption><b>改后</b>　仍可向下展开到同一高度。</figcaption>
+</figure>
+</div></section>
+<section id="day-3"><h3>常规窗口滚动</h3>
+<div class="pair">
+<figure>
+  <a href="anchor-before/day-3.png"><img loading="lazy" src="anchor-before/day-3.png" alt="改前　名单滚了 63 px。"></a>
+  <figcaption><b>改前</b>　名单滚了 63 px。</figcaption>
+</figure>
+<figure>
+  <a href="anchor-after/day-3.png"><img loading="lazy" src="anchor-after/day-3.png" alt="改后　同样滚了 63 px。"></a>
+  <figcaption><b>改后</b>　同样滚了 63 px。</figcaption>
+</figure>
+</div></section></details>
+<details><summary>640 × 480 日间 · 尚未登记图库</summary><section id="no-library-1"><h3>尚未登记图库 · 640 × 480 日间</h3>
+<div class="pair">
+<figure>
+  <a href="anchor-before/no-library-1.png"><img loading="lazy" src="anchor-before/no-library-1.png" alt="改前　右侧是欢迎页。"></a>
+  <figcaption><b>改前</b>　右侧是欢迎页。</figcaption>
+</figure>
+<figure>
+  <a href="anchor-after/no-library-1.png"><img loading="lazy" src="anchor-after/no-library-1.png" alt="改后　相同的名单与警告封面。"></a>
+  <figcaption><b>改后</b>　相同的名单与警告封面。</figcaption>
+</figure>
+</div></section>
+<section id="no-library-2"><h3>欢迎页旁展开</h3>
+<div class="pair">
+<figure>
+  <a href="anchor-before/no-library-2.png"><img loading="lazy" src="anchor-before/no-library-2.png" alt="改前　菜单挡住欢迎页的一部分。"></a>
+  <figcaption><b>改前</b>　菜单挡住欢迎页的一部分。</figcaption>
+</figure>
+<figure>
+  <a href="anchor-after/no-library-2.png"><img loading="lazy" src="anchor-after/no-library-2.png" alt="改后　第一行旧组在“更早”下方。"></a>
+  <figcaption><b>改后</b>　第一行旧组在“更早”下方。</figcaption>
+</figure>
+</div></section>
+<section id="no-library-3"><h3>欢迎页旁滚动</h3>
+<div class="pair">
+<figure>
+  <a href="anchor-before/no-library-3.png"><img loading="lazy" src="anchor-before/no-library-3.png" alt="改前　移到菜单外的指针滚动了背后的成员。"></a>
+  <figcaption><b>改前</b>　移到菜单外的指针滚动了背后的成员。</figcaption>
+</figure>
+<figure>
+  <a href="anchor-after/no-library-3.png"><img loading="lazy" src="anchor-after/no-library-3.png" alt="改后　滚到末行，导入仍然可见。"></a>
+  <figcaption><b>改后</b>　滚到末行，导入仍然可见。</figcaption>
+</figure>
+</div></section>
+<section id="no-library-4-home"><h3>空桌面挑选 · 第二个宿主</h3>
+<div class="pair">
+<figure>
+  <a href="anchor-before/no-library-4-home.png"><img loading="lazy" src="anchor-before/no-library-4-home.png" alt="改前　选过雾港后，新参考组页的更早只剩 3 组。"></a>
+  <figcaption><b>改前</b>　选过雾港后，新参考组页的更早只剩 3 组。</figcaption>
+</figure>
+<figure>
+  <a href="anchor-after/no-library-4-home.png"><img loading="lazy" src="anchor-after/no-library-4-home.png" alt="改后　名单仍在侧栏内，最后一行可选。"></a>
+  <figcaption><b>改后</b>　名单仍在侧栏内，最后一行可选。</figcaption>
+</figure>
+</div></section></details>
+<h2 id="desk">从雾港恢复几张参考图</h2>
+<p>下面按操作顺序列出基线。完整窗口显示提示在哪儿出现，局部保留侧栏细节。桌面上的张数写在前面，托盘张数写在后面。</p>
+<figure>
+  <a href="before/01-desk.png"><img loading="lazy" src="before/01-desk.png" alt="01　长名组 · 3 张在桌面，3 张收起　左栏上方保留箭头，托盘淡化，锁位不露图。"></a>
+  <figcaption><b>01　长名组 · 3 张在桌面，3 张收起</b>　左栏上方保留箭头，托盘淡化，锁位不露图。</figcaption>
+</figure>
+<div class="three">
+<figure>
+  <a href="before/02-switch.png"><img loading="lazy" src="before/02-switch.png" alt="02　从页标题打开名单　收藏首行短条标出当前组。两行“未命名”同封面、同日、同张数。"></a>
+  <figcaption><b>02　从页标题打开名单</b>　收藏首行短条标出当前组。两行“未命名”同封面、同日、同张数。</figcaption>
+</figure>
+<figure>
+  <a href="before/03-older.png"><img loading="lazy" src="before/03-older.png" alt="03　展开更早的 4 组　雾港有封面，衣纹只有锁，旧街露出警示的一角。"></a>
+  <figcaption><b>03　展开更早的 4 组</b>　雾港有封面，衣纹只有锁，旧街露出警示的一角。</figcaption>
+</figure>
+<figure>
+  <a href="before/04-fog.png"><img loading="lazy" src="before/04-fog.png" alt="04　选中雾港 · 2 + 4　先看托盘内两个条纹格。这里看不出哪一张接回硬盘就能用。"></a>
+  <figcaption><b>04　选中雾港 · 2 + 4</b>　先看托盘内两个条纹格。这里看不出哪一张接回硬盘就能用。</figcaption>
+</figure>
+</div><div class="three">
+<figure>
+  <a href="before/05-drive.png"><img loading="lazy" src="before/05-drive.png" alt="05　指针放到第 4 张　提示写出虚构的移动盘路径，左下角有图钉。"></a>
+  <figcaption><b>05　指针放到第 4 张</b>　提示写出虚构的移动盘路径，左下角有图钉。</figcaption>
+</figure>
+<figure>
+  <a href="before/06-missing.png"><img loading="lazy" src="before/06-missing.png" alt="06　指针移到第 5 张　提示说图已从图库删除，左下角仍出现同一个图钉。"></a>
+  <figcaption><b>06　指针移到第 5 张</b>　提示说图已从图库删除，左下角仍出现同一个图钉。</figcaption>
+</figure>
+<figure>
+  <a href="before/07-one.png"><img loading="lazy" src="before/07-one.png" alt="07　单击第 3 张 · 3 + 3　橙色落日进入上方，焦点落到托盘下一格。"></a>
+  <figcaption><b>07　单击第 3 张 · 3 + 3</b>　橙色落日进入上方，焦点落到托盘下一格。</figcaption>
+</figure>
+</div>
+<figure>
+  <a href="before/08-partial.png"><img loading="lazy" src="before/08-partial.png" alt="08　双击全部钉上 · 4 + 2　只有一次请求。左栏留两格，右下角显示有 2 张无法钉住。"></a>
+  <figcaption><b>08　双击全部钉上 · 4 + 2</b>　只有一次请求。左栏留两格，右下角显示有 2 张无法钉住。</figcaption>
+</figure>
+<div class="pair restore">
+<figure>
+  <a href="before/09-retry.png"><img loading="lazy" src="before/09-retry.png" alt="09　接回样例盘并重试 · 4 + 2　托盘左边恢复绿色屋顶，右边仍缺图。重试没有改变张数。"></a>
+  <figcaption><b>09　接回样例盘并重试 · 4 + 2</b>　托盘左边恢复绿色屋顶，右边仍缺图。重试没有改变张数。</figcaption>
+</figure>
+<figure>
+  <a href="before/10-undo.png"><img loading="lazy" src="before/10-undo.png" alt="10　钉回第 4 张，再移出第 2 张　可用图回到上方。移出一张后，右下角“已移出”附撤销箭头。"></a>
+  <figcaption><b>10　钉回第 4 张，再移出第 2 张</b>　可用图回到上方。移出一张后，右下角“已移出”附撤销箭头。</figcaption>
+</figure>
+</div>
+<h2 id="pick">回到空桌面，再选同一天的组</h2>
+<div class="three">
+<figure>
+  <a href="before/11-restored.png"><img loading="lazy" src="before/11-restored.png" alt="11　撤销移出 · 5 + 1　蓝色山林回到右上角。缺图仍留在下方。"></a>
+  <figcaption><b>11　撤销移出 · 5 + 1</b>　蓝色山林回到右上角。缺图仍留在下方。</figcaption>
+</figure>
+<figure>
+  <a href="before/12-home.png"><img loading="lazy" src="before/12-home.png" alt="12　新参考组 · 桌面已空　封面变大，雾港进入最近。两个未命名组仍相同。"></a>
+  <figcaption><b>12　新参考组 · 桌面已空</b>　封面变大，雾港进入最近。两个未命名组仍相同。</figcaption>
+</figure>
+<figure>
+  <a href="before/13-current.png"><img loading="lazy" src="before/13-current.png" alt="13　点上午那组，再看名单　最近的第二个未命名组有短条。"></a>
+  <figcaption><b>13　点上午那组，再看名单</b>　最近的第二个未命名组有短条。</figcaption>
+</figure>
+</div><div class="pair compact">
+<figure>
+  <a href="before/14-choice.png"><img loading="lazy" src="before/14-choice.png" alt="14　Esc 后用 Enter、Tab 重选　焦点框在第一组，短条在第二组。焦点行的张数让给了更多操作。"></a>
+  <figcaption><b>14　Esc 后用 Enter、Tab 重选</b>　焦点框在第一组，短条在第二组。焦点行的张数让给了更多操作。</figcaption>
+</figure>
+<figure>
+  <a href="before/15-chosen.png"><img loading="lazy" src="before/15-chosen.png" alt="15　按 Enter 换到 11:50 那组　标题仍是未命名，只有下方成员不同。"></a>
+  <figcaption><b>15　按 Enter 换到 11:50 那组</b>　标题仍是未命名，只有下方成员不同。</figcaption>
+</figure>
+</div>
+<h2 id="empty">夜间、空态、读取失败与密集成员</h2>
+<div class="pair">
+<figure>
+  <a href="before/16-night.png"><img loading="lazy" src="before/16-night.png" alt="16　最小窗口 · 夜间　长名截断，标题右侧的箭头和托盘操作都能看见。"></a>
+  <figcaption><b>16　最小窗口 · 夜间</b>　长名截断，标题右侧的箭头和托盘操作都能看见。</figcaption>
+</figure>
+<figure>
+  <a href="before/17-night-list.png"><img loading="lazy" src="before/17-night-list.png" alt="17　标题下的名单　上方收藏、中间最近、下方更早与导入。"></a>
+  <figcaption><b>17　标题下的名单</b>　上方收藏、中间最近、下方更早与导入。</figcaption>
+</figure>
+<figure>
+  <a href="before/18-night-older.png"><img loading="lazy" src="before/18-night-older.png" alt="18　把末行滚到可见处　基线移到右侧，顶部露出上一行的一角。"></a>
+  <figcaption><b>18　把末行滚到可见处</b>　基线移到右侧，顶部露出上一行的一角。</figcaption>
+</figure>
+<figure>
+  <a href="before/19-blank.png"><img loading="lazy" src="before/19-blank.png" alt="19　有名字的空组　“还没有参考图。”和从未建组的提示不同。"></a>
+  <figcaption><b>19　有名字的空组</b>　“还没有参考图。”和从未建组的提示不同。</figcaption>
+</figure>
+<figure>
+  <a href="before/20-night-home.png"><img loading="lazy" src="before/20-night-home.png" alt="20　空桌面上的大封面　两行未命名同时可见，水面在固定底栏上缘露头。"></a>
+  <figcaption><b>20　空桌面上的大封面</b>　两行未命名同时可见，水面在固定底栏上缘露头。</figcaption>
+</figure>
+<figure>
+  <a href="before/21-offdesk.png"><img loading="lazy" src="before/21-offdesk.png" alt="21　选第一组水面 · 0 + 3　托盘独占正文。实底图钉是全部钉上。"></a>
+  <figcaption><b>21　选第一组水面 · 0 + 3</b>　托盘独占正文。实底图钉是全部钉上。</figcaption>
+</figure>
+<figure>
+  <a href="before/22-all.png"><img loading="lazy" src="before/22-all.png" alt="22　Tab 三次后按 Enter · 3 + 0　第一张收到焦点，移出按钮出现。"></a>
+  <figcaption><b>22　Tab 三次后按 Enter · 3 + 0</b>　第一张收到焦点，移出按钮出现。</figcaption>
+</figure>
+<figure>
+  <a href="before/23-empty.png"><img loading="lazy" src="before/23-empty.png" alt="23　没有参考组　空态给出第一张图的快捷键。"></a>
+  <figcaption><b>23　没有参考组</b>　空态给出第一张图的快捷键。</figcaption>
+</figure>
+<figure>
+  <a href="before/24-loading.png"><img loading="lazy" src="before/24-loading.png" alt="24　暂挂当前组的读取　标题保留，正文空白。只有辅助技术能读到忙碌属性。"></a>
+  <figcaption><b>24　暂挂当前组的读取</b>　标题保留，正文空白。只有辅助技术能读到忙碌属性。</figcaption>
+</figure>
+<figure>
+  <a href="before/25-error.png"><img loading="lazy" src="before/25-error.png" alt="25　当前组首次读取失败　侧栏内有原因和重试，和空组可区分。"></a>
+  <figcaption><b>25　当前组首次读取失败</b>　侧栏内有原因和重试，和空组可区分。</figcaption>
+</figure>
+<figure>
+  <a href="before/26-read.png"><img loading="lazy" src="before/26-read.png" alt="26　点击重试　三张在桌面，三张在托盘。"></a>
+  <figcaption><b>26　点击重试</b>　三张在桌面，三张在托盘。</figcaption>
+</figure>
+<figure>
+  <a href="before/27-days.png"><img loading="lazy" src="before/27-days.png" alt="27　点击日期，按天分开　只查看两个日期段，Esc 回到日期。"></a>
+  <figcaption><b>27　点击日期，按天分开</b>　只查看两个日期段，Esc 回到日期。</figcaption>
+</figure>
+<figure>
+  <a href="before/28-dense.png"><img loading="lazy" src="before/28-dense.png" alt="28　23 张图 · 开头　桌面 14 张，托盘 9 张。两处都缺图时重试只在上方。"></a>
+  <figcaption><b>28　23 张图 · 开头</b>　桌面 14 张，托盘 9 张。两处都缺图时重试只在上方。</figcaption>
+</figure>
+<figure>
+  <a href="before/29-dense-end.png"><img loading="lazy" src="before/29-dense-end.png" alt="29　在成员区滚动　上下分区标题与操作仍能找到。"></a>
+  <figcaption><b>29　在成员区滚动</b>　上下分区标题与操作仍能找到。</figcaption>
+</figure>
+</div>
+<h2 id="error">失败后重新选组</h2>
+<p>模拟首次切组无法读写，第二次成功。点开的菜单、旧提示与当前组都能在图中核对。</p>
+<section id="30-switch-error"><h3>切组失败 · 640 × 480 夜间</h3>
+<div class="pair">
+<figure>
+  <a href="before/30-switch-error.png"><img loading="lazy" src="before/30-switch-error.png" alt="改前　当前组保留，右下角出现错误。"></a>
+  <figcaption><b>改前</b>　当前组保留，右下角出现错误。</figcaption>
+</figure>
+<figure>
+  <a href="after/30-switch-error.png"><img loading="lazy" src="after/30-switch-error.png" alt="改后　切换未成功，保留原组。"></a>
+  <figcaption><b>改后</b>　切换未成功，保留原组。</figcaption>
+</figure>
+</div></section>
+<section id="30b-error-open"><h3>再次展开更早</h3>
+<div class="pair">
+<figure>
+  <a href="before/30b-error-open.png"><img loading="lazy" src="before/30b-error-open.png" alt="改前　在尚有错误提示时重选雾港。"></a>
+  <figcaption><b>改前</b>　在尚有错误提示时重选雾港。</figcaption>
+</figure>
+<figure>
+  <a href="after/30b-error-open.png"><img loading="lazy" src="after/30b-error-open.png" alt="改后　名单在提示左边。"></a>
+  <figcaption><b>改后</b>　名单在提示左边。</figcaption>
+</figure>
+</div></section>
+<section id="31-switch-repeat"><h3>再次选中雾港</h3>
+<div class="pair">
+<figure>
+  <a href="before/31-switch-repeat.png"><img loading="lazy" src="before/31-switch-repeat.png" alt="改前　查看左侧标题和右下角旧提示。"></a>
+  <figcaption><b>改前</b>　查看左侧标题和右下角旧提示。</figcaption>
+</figure>
+<figure>
+  <a href="after/31-switch-repeat.png"><img loading="lazy" src="after/31-switch-repeat.png" alt="改后　切换到雾港，旧提示仍在。"></a>
+  <figcaption><b>改后</b>　切换到雾港，旧提示仍在。</figcaption>
+</figure>
+</div></section>
+<section id="31b-current-fog"><h3>从雾港重新看名单</h3>
+<div class="pair">
+<figure>
+  <a href="before/31b-current-fog.png"><img loading="lazy" src="before/31b-current-fog.png" alt="改前　已用过的雾港归入最近。"></a>
+  <figcaption><b>改前</b>　已用过的雾港归入最近。</figcaption>
+</figure>
+<figure>
+  <a href="after/31b-current-fog.png"><img loading="lazy" src="after/31b-current-fog.png" alt="改后　短条标当前组，“更早”计数为 3。"></a>
+  <figcaption><b>改后</b>　短条标当前组，“更早”计数为 3。</figcaption>
+</figure>
+</div></section>
+<div class="pair">
+<figure>
+  <a href="before/32-home-error.png"><img loading="lazy" src="before/32-home-error.png" alt="32　空桌面遇到相同错误　更早仍展开，雾港留在视野里，可以直接再选。"></a>
+  <figcaption><b>32　空桌面遇到相同错误</b>　更早仍展开，雾港留在视野里，可以直接再选。</figcaption>
+</figure>
+<figure>
+  <a href="before/33-late.png"><img loading="lazy" src="before/33-late.png" alt="33　换组后才放行上一组的响应　晚到的成员没有盖掉新组。左上仍是未命名和绿色屋顶。"></a>
+  <figcaption><b>33　换组后才放行上一组的响应</b>　晚到的成员没有盖掉新组。左上仍是未命名和绿色屋顶。</figcaption>
+</figure>
+</div>
+<h2 id="recovery">名单读取和两个区域的重试</h2>
+<div class="three">
+<figure>
+  <a href="recovery-before/34-list-error.png"><img loading="lazy" src="recovery-before/34-list-error.png" alt="34　首次读取失败　原因和重试在侧栏上方。"></a>
+  <figcaption><b>34　首次读取失败</b>　原因和重试在侧栏上方。</figcaption>
+</figure>
+<figure>
+  <a href="recovery-before/35-pinned.png"><img loading="lazy" src="recovery-before/35-pinned.png" alt="35　两处都缺图　唯一的重试在桌面上方。"></a>
+  <figcaption><b>35　两处都缺图</b>　唯一的重试在桌面上方。</figcaption>
+</figure>
+<figure>
+  <a href="recovery-before/36-tray.png"><img loading="lazy" src="recovery-before/36-tray.png" alt="36　上方恢复　刚读回的蓝色山林收到焦点。重试移到托盘。"></a>
+  <figcaption><b>36　上方恢复</b>　刚读回的蓝色山林收到焦点。重试移到托盘。</figcaption>
+</figure>
+</div>
+<section id="37-unreadable"><h3>滚到读不懂的参考组</h3>
+<div class="pair">
+<figure>
+  <a href="recovery-before/37-unreadable.png"><img loading="lazy" src="recovery-before/37-unreadable.png" alt="改前　山城下方写明原因，点击不会切组。"></a>
+  <figcaption><b>改前</b>　山城下方写明原因，点击不会切组。</figcaption>
+</figure>
+<figure>
+  <a href="recovery-after/37-unreadable.png"><img loading="lazy" src="recovery-after/37-unreadable.png" alt="改后　名单较短，滚到末尾时上方收藏行只露出一部分。"></a>
+  <figcaption><b>改后</b>　名单较短，滚到末尾时上方收藏行只露出一部分。</figcaption>
+</figure>
+</div></section>
+<section id="38-current-menu"><h3>当前组的更多操作</h3>
+<div class="pair">
+<figure>
+  <a href="recovery-before/38-current-menu.png"><img loading="lazy" src="recovery-before/38-current-menu.png" alt="改前　菜单挡住下面的多数名称。"></a>
+  <figcaption><b>改前</b>　菜单挡住下面的多数名称。</figcaption>
+</figure>
+<figure>
+  <a href="recovery-after/38-current-menu.png"><img loading="lazy" src="recovery-after/38-current-menu.png" alt="改后　左侧仍能看见名称。按天查看后可回到日期。"></a>
+  <figcaption><b>改后</b>　左侧仍能看见名称。按天查看后可回到日期。</figcaption>
+</figure>
+</div></section>
+</main>
+<footer><nav><a href="#top">回到开头</a><a href="before/console.log">基线控制台</a><a href="after/console.log">改后控制台</a><a href="anchor-before/run.log">改前定位</a><a href="anchor-after/run.log">改后定位</a></nav>
+<p>仅覆盖参考组侧栏。未运行 Windows 原生钉窗。页面中两处张数均来自样例响应。</p></footer>
+</body>
+</html>

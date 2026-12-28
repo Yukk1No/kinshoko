@@ -1,0 +1,189 @@
+scene normal 640 480 dark zh-CN
+debug [vite] connecting...
+debug [vite] connected.
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+info [bridge] plugin:event|listen
+info [bridge] plugin:window|is_maximized
+info [desk] reference_groups {}
+info [bridge] plugin:event|unlisten
+info [desk] desk_reference_groups {}
+info [desk] reference_group {"groupId":"dawn"}
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+shot night-1
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+shot night-2
+shot night-3
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+shot night-4-key
+info [desk] switch_reference_group {"groupId":"fog"}
+info [bridge] plugin:event|emit
+info [desk] reference_groups {}
+info [desk] desk_reference_groups {}
+info [desk] reference_group {"groupId":"dawn"}
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+scene normal 1280 800 light zh-CN
+debug [vite] connecting...
+debug [vite] connected.
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+info [bridge] plugin:event|listen
+info [bridge] plugin:window|is_maximized
+info [desk] reference_groups {}
+info [bridge] plugin:event|unlisten
+info [desk] desk_reference_groups {}
+info [desk] reference_group {"groupId":"dawn"}
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+shot day-1
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+shot day-2
+shot day-3
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+info [desk] switch_reference_group {"groupId":"fog"}
+info [bridge] plugin:event|emit
+info [desk] reference_groups {}
+info [desk] desk_reference_groups {}
+info [desk] reference_group {"groupId":"dawn"}
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+scene normal 960 500 light zh-CN
+debug [vite] connecting...
+debug [vite] connected.
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+info [bridge] plugin:event|listen
+info [bridge] plugin:window|is_maximized
+info [desk] reference_groups {}
+info [bridge] plugin:event|unlisten
+info [desk] desk_reference_groups {}
+info [desk] reference_group {"groupId":"dawn"}
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+shot short-1
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+shot short-2
+shot short-3
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+info [desk] switch_reference_group {"groupId":"fog"}
+info [bridge] plugin:event|emit
+info [desk] reference_groups {}
+info [desk] desk_reference_groups {}
+info [desk] reference_group {"groupId":"dawn"}
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+scene unregistered 640 480 light zh-CN
+debug [vite] connecting...
+debug [vite] connected.
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+info [bridge] plugin:event|listen
+info [bridge] plugin:window|is_maximized
+info [desk] reference_groups {}
+info [desk] desk_reference_groups {}
+info [desk] reference_group {"groupId":"dawn"}
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+info [bridge] plugin:event|unlisten
+shot no-library-1
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+shot no-library-2
+shot no-library-3
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+info [desk] switch_reference_group {"groupId":"fog"}
+info [bridge] plugin:event|emit
+info [desk] reference_groups {}
+info [desk] desk_reference_groups {}
+info [desk] reference_group {"groupId":"dawn"}
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+info [desk] new_reference_desk {}
+info [desk] reference_groups {}
+info [desk] desk_reference_groups {}
+info [desk] reference_group {"groupId":"dawn"}
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+info [desk] reference_group {"groupId":"dawn"}
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+shot no-library-4-home
+info [desk] switch_reference_group {"groupId":"blank"}
+info [desk] reference_groups {}
+info [desk] desk_reference_groups {}
+info [desk] reference_group {"groupId":"dawn"}
+info [desk] reference_group {"groupId":"late"}
+info [desk] reference_group {"groupId":"early"}
+info [desk] reference_group {"groupId":"still"}
+info [desk] reference_group {"groupId":"twin"}
+info [desk] reference_group {"groupId":"fog"}
+info [desk] reference_group {"groupId":"lock"}
+info [desk] reference_group {"groupId":"lost"}
+info [desk] reference_group {"groupId":"blank"}

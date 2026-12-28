@@ -1,0 +1,47 @@
+Vite LISTEN 0      0      127.0.0.1:43629 0.0.0.0:* users:(("MainThread",pid=4337,fd=18))
+Playwright 1.62.1 Chromium 156.0.8078.79 profile .astra-boards-s60Ri3 pids 4363 4381 4384 4405 4407 4417 4457 4468 4470
+scene normal 640 480 dark zh-CN
+night press 100 361 {"x":64,"y":58,"width":264,"height":367,"side":"bottom","under":"desk-group-older","inside":true,"list":0,"desk":0,"foot":418}
+night-1 640 480 focus ["k-row desk-group-head","dawn",null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+night open {"x":64,"y":58,"width":264,"height":410,"side":"bottom","under":"desk-group-older","inside":true,"list":0,"desk":0,"foot":461}
+night-2 640 480 focus ["desk-group-older",null,null,"更早\n4"]
+night wheel {"x":64,"y":58,"width":264,"height":410,"side":"bottom","under":"k-row desk-group-head","inside":true,"list":133,"desk":0,"foot":461}
+night-3 640 480 focus ["desk-group-older",null,null,"更早\n4"]
+night Esc ["desk-title",null,null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+night keyboard ["k-row desk-group-head","fog",null,"雾港"]
+night-4-key 640 480 focus ["k-row desk-group-head","fog",null,"雾港"]
+night selected ["desk-title",null,null,"雾港"]
+scene normal 1280 800 light zh-CN
+day press 100 361 {"x":64,"y":58,"width":264,"height":367,"side":"bottom","under":"desk-group-older","inside":true,"list":0,"desk":0,"foot":418}
+day-1 384 580 focus ["k-row desk-group-head","dawn",null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+day open {"x":64,"y":58,"width":264,"height":480,"side":"bottom","under":"desk-group-older","inside":true,"list":0,"desk":0,"foot":531}
+day-2 384 580 focus ["desk-group-older",null,null,"更早\n4"]
+day wheel {"x":64,"y":58,"width":264,"height":480,"side":"bottom","under":"k-row desk-group-head","inside":true,"list":63,"desk":0,"foot":531}
+day-3 384 580 focus ["desk-group-older",null,null,"更早\n4"]
+day Esc ["desk-title",null,null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+day keyboard ["k-row desk-group-head","fog",null,"雾港"]
+day selected ["desk-title",null,null,"雾港"]
+scene normal 960 500 light zh-CN
+short press 100 361 {"x":64,"y":58,"width":264,"height":367,"side":"bottom","under":"desk-group-older","inside":true,"list":0,"desk":0,"foot":418}
+short-1 960 500 focus ["k-row desk-group-head","dawn",null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+short open {"x":64,"y":58,"width":264,"height":430,"side":"bottom","under":"desk-group-older","inside":true,"list":0,"desk":0,"foot":481}
+short-2 960 500 focus ["desk-group-older",null,null,"更早\n4"]
+short wheel {"x":64,"y":58,"width":264,"height":430,"side":"bottom","under":"k-row desk-group-head","inside":true,"list":113,"desk":0,"foot":481}
+short-3 960 500 focus ["desk-group-older",null,null,"更早\n4"]
+short Esc ["desk-title",null,null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+short keyboard ["k-row desk-group-head","fog",null,"雾港"]
+short selected ["desk-title",null,null,"雾港"]
+scene unregistered 640 480 light zh-CN
+no-library press 100 361 {"x":64,"y":58,"width":264,"height":367,"side":"bottom","under":"desk-group-older","inside":true,"list":0,"desk":0,"foot":418}
+no-library-1 640 480 focus ["k-row desk-group-head","dawn",null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+no-library open {"x":64,"y":58,"width":264,"height":410,"side":"bottom","under":"desk-group-older","inside":true,"list":0,"desk":0,"foot":461}
+no-library-2 640 480 focus ["desk-group-older",null,null,"更早\n4"]
+no-library wheel {"x":64,"y":58,"width":264,"height":410,"side":"bottom","under":"k-row desk-group-head","inside":true,"list":133,"desk":0,"foot":461}
+no-library-3 640 480 focus ["desk-group-older",null,null,"更早\n4"]
+no-library Esc ["desk-title",null,null,"雨后的车站与沿海公路｜黄昏逆光人物构图练习"]
+no-library keyboard ["k-row desk-group-head","fog",null,"雾港"]
+no-library selected ["desk-title",null,null,"雾港"]
+no-library-4-home 640 480 focus ["desk-group-older",null,null,"更早\n3"]
+no-library picked from empty desk ["desk-title",null,null,"留白"]
+anchor failures []
+cleanup {"listeners":"","browser":[],"profileExists":false}
