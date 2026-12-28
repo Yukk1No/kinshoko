@@ -7,12 +7,14 @@ use crate::command_error::CommandError;
 use kinshoko_core::library::ReferenceGroupsCause;
 use kinshoko_core::reference_groups::ReferenceGroups;
 
-/// 整理这个资料库里的这些图（#425）：按需切换可写句柄、等导入收尾，再在锁里复核这些图此刻可见。
-pub(super) fn write_visible<R: Runtime, T>(
+/// 预览与整理共用可见性复核（#425）：按需切换可写句柄、等导入收尾，再在锁里复核这些图此刻可见。
+/// 成功后的通知要等工作区资源释放，仍在可见性许可里发。
+fn with_visible_images<R: Runtime, T>(
     app: &AppHandle<R>,
     library_id: &str,
     image_ids: &[String],
     action: impl FnOnce(&Library) -> Result<T, kinshoko_core::library::Error>,
+    on_success: impl FnOnce(&LibraryState),
 ) -> Result<T, CommandError> {
     let writer = writable(app, library_id)?;
     let state = app.state::<LibraryState>();
@@ -21,9 +23,20 @@ pub(super) fn write_visible<R: Runtime, T>(
         let value = state.session.with_workspace_resources(|w, d, c| {
             w.write_visible_images(d, c, state.safe_mode(), &writer, image_ids, action)
         })?;
+        on_success(&state);
+        Ok(value)
+    })
+}
+
+pub(super) fn write_visible<R: Runtime, T>(
+    app: &AppHandle<R>,
+    library_id: &str,
+    image_ids: &[String],
+    action: impl FnOnce(&Library) -> Result<T, kinshoko_core::library::Error>,
+) -> Result<T, CommandError> {
+    with_visible_images(app, library_id, image_ids, action, |state| {
         state.search().invalidate();
         publish(app, AppNotice::LibraryWriteCommitted);
-        Ok(value)
     })
 }
 
@@ -74,14 +87,15 @@ pub(super) async fn preview_permanent_delete<R: Runtime>(
     ids: Vec<String>,
 ) -> Result<PermanentDeletePreview, CommandError> {
     blocking::command(move || {
-        write_visible(&app, &library_id, &ids, |library| {
+        let preview = |library: &Library| {
             crate::desktop::with_groups(&app, |groups| {
                 library.preview_permanent_delete(&ids, groups)
             })
             .ok_or_else(|| {
                 kinshoko_core::library::Error::reference_groups(ReferenceGroupsCause::NotReady)
             })?
-        })
+        };
+        with_visible_images(&app, &library_id, &ids, preview, |_| {})
     })
     .await
 }

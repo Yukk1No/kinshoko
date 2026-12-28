@@ -272,7 +272,7 @@ mod tests {
         assert_eq!(
             found,
             [
-                "library/organize_commands.rs::write_visible",
+                "library/organize_commands.rs::with_visible_images",
                 "library/settings_backup.rs::restore_application_settings",
             ],
             "take transition and visibility through a session verb"
