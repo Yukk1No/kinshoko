@@ -13,7 +13,7 @@ import { type KeymapAction, keymapRegistry } from "../keymap/registry";
 import type { DockItem } from "../ui/Dock";
 import { isMenuKey, openMenuAt } from "../ui/menuKey";
 import { DarkroomMenu } from "../ui/Menu";
-import { ViewerBar, type ViewerBoundary } from "./ViewerBar";
+import { ViewerBar, type ViewerBoundary, type ViewerName } from "./ViewerBar";
 import { useViewerTransition } from "./viewerTransition";
 import type { ViewerStage } from "./useViewerStage";
 
@@ -69,7 +69,7 @@ export function ViewerShell({
   loaded?: { src: string | null; settled: boolean } | null;
   /** 黑白预览开着（图片页）：随图的位置一起告诉查看器层，飞行元素跟着黑白。 */
   grayscale?: boolean;
-  name: string | null;
+  name: ViewerName;
   position?: { index: number; total: number };
   boundary?: ViewerBoundary;
   onBack: () => void;

@@ -88,10 +88,13 @@ function plan({
 }
 
 /** 文件名放不下时从中间省略：末尾的页码和扩展名单独一段，只截前一段。 */
-const NAME_TAIL = /^(.{6,}?)(.{3}\.[A-Za-z0-9]{2,5})$/su;
+const NAME_TAIL = /^(.{6,}?)((?:_p\d{1,5}|.{3})\.[A-Za-z0-9]{2,5})$/su;
+
+/** 调用方知道要留住哪一段时直接分开传，普通文件名由顶行拆分。 */
+export type ViewerName = string | { head: string; tail: string } | null;
 
 type Props = {
-  name: string | null;
+  name: ViewerName;
   position?: { index: number; total: number };
   boundary?: ViewerBoundary;
   onBack: () => void;
@@ -172,7 +175,8 @@ export function ViewerBar({
   const targetLabel = t(target === "fit" ? "tools.fit" : "originalPixels");
   const modeIcon = (shown: "fit" | "pixels") =>
     shown === "pixels" ? <OneToOne size={16} /> : <Scan size={16} strokeWidth={1.75} trigger="none" />;
-  const [head, tail] = NAME_TAIL.exec(name ?? "")?.slice(1) ?? [name];
+  const [head, tail] =
+    name && typeof name === "object" ? [name.head, name.tail] : (NAME_TAIL.exec(name ?? "")?.slice(1) ?? [name]);
 
   const counter = position ? `${formatNumber(position.index + 1)} / ${total}` : null;
 
@@ -203,7 +207,7 @@ export function ViewerBar({
         </Tip>
       )}
       <div className="viewer-caption">
-        <Tip label={name}>
+        <Tip label={tail ? `${head}${tail}` : head}>
           <span className={show.name ? "viewer-title" : "viewer-title sr-only"}>
             <span className="viewer-title-head">{head}</span>
             {tail && <span className="viewer-title-tail">{tail}</span>}

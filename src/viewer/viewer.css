@@ -352,6 +352,13 @@
 .viewer-caption:has(.viewer-title:not(.sr-only)) {
   padding: 0 56px 0 6px;
 }
+/* 有页码时先借用拖窗留白，窄处仍留 16px。标题有 116px 后再逐步还到 56px。 */
+.viewer-caption:has(.viewer-title:not(.sr-only) .viewer-title-tail) {
+  padding-right: 16px;
+}
+.viewer-caption:not(:has(.viewer-boundary)) .viewer-title:has(.viewer-title-tail) {
+  max-width: max(116px, 100% - 40px);
+}
 .viewer-caption:has(.viewer-title:not(.sr-only)):has(.viewer-boundary) {
   padding-right: 8px;
 }
