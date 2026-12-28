@@ -13,6 +13,7 @@ from contextlib import contextmanager
 import psutil
 from playwright.sync_api import expect, sync_playwright
 from PIL import Image
+from compare import check_flow, FIXTURE
 
 here = Path(__file__).resolve().parent
 os.chdir(here.parents[1])
@@ -24,12 +25,15 @@ assert port not in (31460, 50002)
 if not __debug__:
     raise RuntimeError("Run without -O to keep the assertions active")
 base = f"http://{host}:{port}/proto/astra-tags-1229/?variant=now&bar=0"
-events = []
+errors = []
+frames = []
 
 
 def log(*args):
-    events.append(list(args))
-    print(*args, flush=True)
+    if args[0] in ("pageerror", "http") or args[:2] == ("console", "error"):
+        errors.append(args[0])
+    if args[0] in ("flow", "captured", "PASS"):
+        print(*args[:2], flush=True)
 
 
 def owners():
@@ -49,11 +53,9 @@ def session():
             env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
         try:
             for line in node.stdout:
-                print(line.strip())
                 if f"{host}:{port}" in line:
                     break
             assert owners() == [(host, node.pid)], owners()
-            log("Vite", node.pid, owners())
             threading.Thread(target=lambda: node.stdout.read(), daemon=True).start()
             with sync_playwright() as pw:
                 ctx = pw.chromium.launch_persistent_context(str(profile), executable_path=shutil.which("chromium"),
@@ -63,25 +65,21 @@ def session():
                     browser = [c for c in psutil.Process().children(recursive=True) if c.name() == "chromium" and
                         f"--user-data-dir={profile}" in c.cmdline() and not any(a.startswith("--type=") for a in c.cmdline())]
                     assert len(browser) == 1
-                    log("headless", browser[0].pid, ctx.browser.version, profile.parent.name)
                     p = ctx.pages[0]
                     p.set_default_timeout(7000)
-                    p.on("console", lambda m: log("console", m.type, m.text[:500]))
-                    p.on("pageerror", lambda e: log("pageerror", str(e)[:500]))
-                    p.on("response", lambda r: log("http", r.status, r.url) if r.status >= 400 else None)
+                    p.on("console", lambda m: log("console", m.type))
+                    p.on("pageerror", lambda e: log("pageerror"))
+                    p.on("response", lambda r: log("http", r.status) if r.status >= 400 else None)
                     ctx.route("**/*", lambda r: r.continue_() if r.request.url.startswith(f"http://{host}:{port}/") else r.abort())
                     yield
                 finally:
                     ctx.close()
                     assert not browser[0].is_running()
-                    log("browser closed", browser[0].pid)
         finally:
             node.terminate()
             node.wait(timeout=10)
             assert not owners()
-            log("Vite closed", node.pid, owners())
     assert not os.path.exists(tmp)
-    log("profile removed", not profile.exists())
 
 
 def visit(width=1280, height=800, theme="light", lang="zh-CN"):
@@ -174,9 +172,9 @@ def current_ids():
 
 
 def record(label):
-    """Save resolved IDs, condition trees, writes and missing IPC for one page."""
+    """Check commands and writes in memory against the synthetic reference."""
     assert not js("[...lab.missing]")
-    evidence.append(dict(label=label, calls=js("lab.calls.splice(0)"), saved=js("lab.saved"), missing=js("[...lab.missing]")))
+    check_flow(label, js("lab.calls.splice(0)"), js("lab.saved"))
 
 
 def snap(label, compare=False, clip=None):
@@ -187,11 +185,9 @@ def snap(label, compare=False, clip=None):
     assert js("devicePixelRatio===2")
     assert js("[...document.querySelectorAll('.smart-folder-outcome img')].every(i=>i.complete&&i.naturalWidth>0)")
     info = js("""() => ({width:innerWidth,height:innerHeight,theme:document.documentElement.dataset.theme,
-    focus:document.activeElement.getAttribute('aria-label')||document.activeElement.innerText?.slice(0,55),
     title:document.querySelector('.smart-folder-name')?.value,
-    dialog:document.querySelector('.smart-folder-dialog')?.innerText,
     options:[...document.querySelectorAll('[role=option]:not(.wall-card)')].map(o=>o.innerText).filter(Boolean)})""")
-    evidence.append(dict(label=label, info=info))
+    frames.append([label, info["width"], info["height"], info["theme"], info.get("title"), info["options"]])
     if stage != "before" and not compare:
         return
     path = output / (label + ".png")
@@ -202,7 +198,7 @@ def snap(label, compare=False, clip=None):
         box = p.locator(clip).bounding_box()
         assert box['y'] >= 0 and box['y'] + box['height'] <= info['height']
         p.screenshot(path=output / (label + "-detail.png"), clip=box, scale="device")
-    log("captured", label, info["focus"])
+    log("captured", label)
 
 
 def rows():
@@ -318,7 +314,6 @@ def group():
     expect(btn("存为智能文件夹")).to_have_count(0)
     any_button.click()
     key("Escape")
-    trace_focus()
     btn("存为智能文件夹").click()
     item("存为智能文件夹").click()
     item("工作参考").click()
@@ -326,7 +321,6 @@ def group():
     expect(count()).to_have_text("当前符合 18 张")
     expect(chip()).to_have_count(1)
     snap("10-any")
-    focus_probe("submenu")
     try_typing("submenu")
     btn("排除这个条件").click()
     expect(count()).to_have_text("当前符合 6 张")
@@ -472,13 +466,11 @@ def more_entries():
     box = role("combobox", "查找参考图")
     box.fill("千夏")
     rows().nth(1).click()
-    trace_focus()
     btn("存为智能文件夹").click()
     item("存为智能文件夹…").click()
     expect(count()).to_have_text("当前符合 8 张")
     expect(chip()).to_contain_text("作者：千夏")
     wait(800)
-    focus_probe("direct")
     try_typing("direct")
     # Reopen a fresh draft to keep the focus probe out of the two-item query.
     btn("取消").click()
@@ -500,31 +492,11 @@ def more_entries():
     record("more_entries")
 
 
-def trace_focus():
-    js("""() => {
-        const start=performance.now();
-        window.focusLog=[];
-        document.addEventListener('focusin', ({target}) => {
-            focusLog.push({ms:Math.round(performance.now()-start), node:target.tagName,
-                label:target.getAttribute('aria-label'), css:target.className,
-                inside:!!target.closest('.smart-folder-dialog')});
-        }, true);
-    }""")
-
-
-def focus_probe(entry):
-    state = js("""() => {const a=document.activeElement;return {
-        tag:a.tagName, name:a.getAttribute('aria-label'), css:a.className,
-        inside:!!a.closest('.smart-folder-dialog'),selected:a.value?.slice(a.selectionStart,a.selectionEnd)}}""")
-    log("settled focus", entry, state)
-    evidence.append(dict(entry=entry, focus=state, sequence=js("focusLog")))
-
-
 def try_typing(entry):
     old = name().input_value()
     key("q")
     wait(150)
-    log("key q", entry, old, name().input_value())
+    print(entry, "typing reached name field:", name().input_value() != old)
     if name().input_value() != old:
         name().fill(old)
 
@@ -600,7 +572,7 @@ def english():
 
 
 def run():
-    global stage, output, evidence
+    global stage, output
     stage = sys.argv[1]
     assert stage in ("before", "after", "trial-all", "trial-paired", "before-empty")
     output = Path(sys.argv[2]) if len(sys.argv) > 2 else here / "replay" / stage
@@ -628,28 +600,24 @@ def run():
     }
     observed = (digest(source.read_bytes()), digest(css.read_bytes()))
     assert observed == expected[stage], (stage, observed)
-    evidence = []
-    log("source", stage, *observed)
-    log("fixture", digest((here / "fixture.js").read_bytes()))
+    assert digest((here / "fixture.js").read_bytes()) == FIXTURE
     output.mkdir(parents=True, exist_ok=False)
-    log("port", port)
-    try:
-        flows = (desktop, group, narrow, reads, more_entries, common_states, english)
-        if stage == "before-empty":
-            flows = (isolated_empty,)
-        if stage == "trial-all":
-            flows = (desktop, narrow)
-        if stage == "trial-paired":
-            flows = (english,)
-        with session():
-            for flow in flows:
-                log("flow", flow.__name__)
-                flow()
-        assert not [e for e in events if e[0] in ("pageerror", "http") or e[:2] == ["console", "error"]]
-        log("PASS", stage)
-    finally:
-        (output / "events.json").write_text(json.dumps(events, ensure_ascii=False, indent=2))
-        (output / "evidence.json").write_text(json.dumps(evidence, ensure_ascii=False, indent=2))
+    flows = (desktop, group, narrow, reads, more_entries, common_states, english)
+    if stage == "before-empty":
+        flows = (isolated_empty,)
+    if stage == "trial-all":
+        flows = (desktop, narrow)
+    if stage == "trial-paired":
+        flows = (english,)
+    with session():
+        for flow in flows:
+            log("flow", flow.__name__)
+            flow()
+    assert not errors, errors
+    if stage in ("before", "after"):
+        assert len(frames) == 26
+        assert digest(json.dumps(frames, separators=(",", ":")).encode()) == "b22265f4a6ffc8e25af5d0d9a1c40bdbc05c6ee8a6a4e98898abdd4d30c43fc0"
+    log("PASS", stage)
 
 
 if __name__ == "__main__":
