@@ -14,7 +14,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
 
-use kinshoko_core::Library;
 use kinshoko_core::diagnostics::{LogEvent, PauseReason};
 use kinshoko_core::library::LibraryEvent;
 use kinshoko_core::tagging::{
@@ -22,6 +21,7 @@ use kinshoko_core::tagging::{
     TaggingConfig, TaggingInput, TaggingLibraries, TaggingLog, TaggingSnapshot,
     UserNotificationState, catalog, yields_to_foreground,
 };
+use kinshoko_core::{AppSettings, Library};
 use tauri::{AppHandle, Manager, Runtime, State};
 use tauri_plugin_dialog::DialogExt as _;
 
@@ -32,14 +32,29 @@ pub struct TaggingState {
     models_dir: PathBuf,
     /// 拿不到本 exe 的路径、无法启动打标子进程时为空。
     tagging: Option<Arc<Tagging>>,
-    /// 画师在设置中选的硬件档；`None` 为自动。
+    /// 本次运行选的硬件档；`None` 为自动。回放未清理的设置恢复日志可能改回旧值，却不通知打标。
     preferred: Mutex<Option<Device>>,
 }
 
 impl TaggingState {
     fn choice(&self) -> ModelChoice {
-        ModelStore::new(self.models_dir.clone(), HUGGING_FACE)
-            .choice(&catalog(), *lock(&self.preferred))
+        let selected = *lock(&self.preferred);
+        let store = ModelStore::new(self.models_dir.clone(), HUGGING_FACE);
+        store.choice(&catalog(), selected)
+    }
+
+    /// Keep the shell lock through the handoff so a later save cannot overtake it.
+    fn select_device(
+        &self,
+        settings: &mut AppSettings,
+        device: Option<Device>,
+    ) -> Result<(), CommandError> {
+        settings.set_tagging_device(device)?;
+        *lock(&self.preferred) = device;
+        if let Some(tagging) = &self.tagging {
+            tagging.set_device(device);
+        }
+        Ok(())
     }
 
     fn tagging(&self) -> Result<&Tagging, CommandError> {
@@ -288,26 +303,26 @@ pub async fn tagging_resume(state: State<'_, TaggingState>) -> Result<(), Comman
 
 /// 设置中的模型一节：打标模型名称、各硬件档的显存或内存需求、大小、是否已下载，以及画师选的档。
 #[tauri::command]
-pub async fn tagging_models(state: State<'_, TaggingState>) -> Result<ModelChoice, CommandError> {
-    Ok(state.choice())
+pub async fn tagging_models<R: Runtime>(app: AppHandle<R>) -> Result<ModelChoice, CommandError> {
+    command(move || Ok(app.state::<TaggingState>().choice())).await
 }
 
 /// 换用画师选的硬件档（`null` 为自动）：先保存到设置，再交给正在运行的打标。
 #[tauri::command]
 pub async fn tagging_set_device(
-    state: State<'_, TaggingState>,
-    shell: State<'_, ShellState>,
+    app: AppHandle,
     device: Option<Device>,
 ) -> Result<ModelChoice, CommandError> {
-    shell
-        .0
-        .lock()
-        .map_err(CommandError::system)?
-        .settings
-        .set_tagging_device(device)
-        .map_err(CommandError::from)?;
-    apply_device(&state, device);
-    Ok(state.choice())
+    command(move || {
+        let state = app.state::<TaggingState>();
+        {
+            let shell = app.state::<ShellState>();
+            let mut shell = shell.0.lock().map_err(CommandError::system)?;
+            state.select_device(&mut shell.settings, device)?;
+        }
+        Ok(state.choice())
+    })
+    .await
 }
 
 /// 选择要导入的模型包（zip）；取消时为 `null`。
@@ -326,24 +341,18 @@ pub async fn tagging_pick_package(app: AppHandle) -> Result<Option<PathBuf>, Com
 
 /// 从文件导入模型包并校验（没有网络时）。成功后打标随即用上，不再询问下载。
 #[tauri::command]
-pub async fn tagging_import_package(
-    app: AppHandle,
+pub async fn tagging_import_package<R: Runtime>(
+    app: AppHandle<R>,
     path: PathBuf,
 ) -> Result<ModelChoice, CommandError> {
-    let models_dir = app.state::<TaggingState>().models_dir.clone();
     command(move || {
-        Ok(ModelStore::new(models_dir, HUGGING_FACE).import_package(&path, &catalog())?)
+        let state = app.state::<TaggingState>();
+        let store = ModelStore::new(state.models_dir.clone(), HUGGING_FACE);
+        store.import_package(&path, &catalog())?;
+        wake(&app);
+        Ok(state.choice())
     })
-    .await?;
-    wake(&app);
-    Ok(app.state::<TaggingState>().choice())
-}
-
-fn apply_device(state: &TaggingState, device: Option<Device>) {
-    *lock(&state.preferred) = device;
-    if let Some(tagging) = state.tagging.as_deref() {
-        tagging.set_device(device);
-    }
+    .await
 }
 
 #[cfg(test)]
@@ -386,20 +395,118 @@ pub(crate) fn startup_fixture(root: &Path) -> (Tagging, TaggingInput) {
 mod tests {
     use super::*;
 
-    #[test]
-    fn model_choices_run_on_a_blocking_worker_without_a_tagger() {
+    fn model_app(root: &Path, selected: Option<Device>) -> tauri::App<tauri::test::MockRuntime> {
         use tauri::test::{mock_builder, mock_context, noop_assets};
 
-        let dir = tempfile::tempdir().unwrap();
-        let app = mock_builder()
+        mock_builder()
             .manage(TaggingState {
-                models_dir: dir.path().into(),
+                models_dir: root.join("models"),
                 tagging: None,
-                preferred: Mutex::new(Some(Device::Cpu)),
+                preferred: Mutex::new(selected),
             })
             .build(mock_context(noop_assets()))
-            .unwrap();
-        let choice = tauri::async_runtime::block_on(tagging_models(app.state())).unwrap();
+            .unwrap()
+    }
+
+    #[test]
+    fn only_a_saved_choice_reaches_the_scheduler() {
+        use kinshoko_core::tagging::{InMemoryTagger, TaggingStatus};
+        use std::sync::mpsc;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut settings = AppSettings::open(dir.path()).unwrap();
+        let mut cpu = catalog().remove(0);
+        cpu.device = Device::Cpu;
+        cpu.ram_need = 0;
+        let mut config = TaggingConfig::new(dir.path().into(), vec![cpu]);
+        // Hold each pass before device selection. No model is installed or downloaded.
+        let (ready, passes) = mpsc::channel();
+        config.foreground = Some(ForegroundCheck::new(move || {
+            let (resume, wait) = mpsc::channel();
+            ready.send(resume).is_err() || wait.recv().is_err()
+        }));
+        let tagger = Arc::new(InMemoryTagger::new());
+        let libraries = Arc::new(Vec::<Arc<Library>>::new());
+        let worker = Tagging::start(libraries, tagger, config);
+        let state = TaggingState {
+            models_dir: dir.path().into(),
+            tagging: Some(Arc::new(worker)),
+            preferred: Mutex::new(None),
+        };
+        let next = move || passes.recv_timeout(Duration::from_secs(10)).unwrap();
+        let worker = state.tagging().unwrap();
+        let first = next();
+        let blocked = dir.path().join("settings.json");
+        std::fs::create_dir(&blocked).unwrap();
+        let gpu = Some(Device::DirectMl);
+        let error = state.select_device(&mut settings, gpu).unwrap_err();
+        assert_eq!(serde_json::to_value(error).unwrap()["code"], "settingsIo");
+        assert_eq!(settings.tagging_device(), None);
+        assert_eq!(state.choice().selected, None);
+        worker.wake();
+        first.send(()).unwrap();
+        let second = next();
+        assert!(matches!(worker.status(), TaggingStatus::NeedsDownload { .. }));
+
+        std::fs::remove_dir(blocked).unwrap();
+        state.select_device(&mut settings, gpu).unwrap();
+        second.send(()).unwrap();
+        let third = next();
+        assert!(matches!(worker.status(), TaggingStatus::NoDevice { .. }));
+        assert_eq!(state.choice().selected, gpu);
+        let saved = || AppSettings::open(dir.path()).unwrap().tagging_device();
+        assert_eq!(saved(), gpu);
+
+        state.select_device(&mut settings, None).unwrap();
+        third.send(()).unwrap();
+        let _fourth = next();
+        assert!(matches!(worker.status(), TaggingStatus::NeedsDownload { .. }));
+        assert_eq!(state.choice().selected, None);
+        assert_eq!(saved(), None);
+    }
+
+    #[test]
+    fn replaying_a_settings_journal_keeps_the_last_selection_without_a_worker() {
+        use kinshoko_core::application_settings_backup::{
+            ApplicationSettingsBackup, SettingsBackupError,
+        };
+        use kinshoko_core::tag_catalog::TagCatalog;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut settings = AppSettings::open(dir.path()).unwrap();
+        let mut catalog = TagCatalog::open(dir.path()).unwrap();
+        // A failed restore left its undo journal before the artist chose CPU.
+        let previous = ApplicationSettingsBackup::export_bytes(&settings, &catalog).unwrap();
+        let journal = dir.path().join("application-settings-restore.json");
+        std::fs::write(journal, &previous).unwrap();
+        let app = model_app(dir.path(), None);
+        let state = app.state::<TaggingState>();
+        let cpu = Some(Device::Cpu);
+        state.select_device(&mut settings, cpu).unwrap();
+        let saved = || AppSettings::open(dir.path()).unwrap().tagging_device();
+        assert_eq!(saved(), cpu);
+
+        // Recovery precedes fingerprint validation, even when the retry fails.
+        let result = ApplicationSettingsBackup::restore_checked(
+            &mut settings,
+            &mut catalog,
+            &previous,
+            "stale",
+        );
+        assert!(matches!(result, Err(SettingsBackupError::Changed)));
+        assert_eq!(settings.tagging_device(), None);
+        assert_eq!(saved(), None);
+        let models = tagging_models(app.handle().clone());
+        let choice = tauri::async_runtime::block_on(models).unwrap();
+        assert_eq!(choice.selected, cpu);
+    }
+
+    #[test]
+    fn model_choices_run_on_a_blocking_worker_without_a_tagger() {
+        let dir = tempfile::tempdir().unwrap();
+        let app = model_app(dir.path(), Some(Device::Cpu));
+        let models = tagging_models(app.handle().clone());
+        let choice = tauri::async_runtime::block_on(models).unwrap();
         assert_eq!(choice.selected, Some(Device::Cpu));
         assert!(!choice.options.is_empty());
         assert!(choice.options.iter().all(|option| !option.downloaded));
@@ -463,8 +570,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let package = dir.path().join("package.zip");
         std::fs::write(&package, b"not a zip at all").unwrap();
-        let store = ModelStore::new(dir.path().join("models"), HUGGING_FACE);
-        let error = CommandError::from(store.import_package(&package, &catalog()).unwrap_err());
+        let app = model_app(dir.path(), None);
+        let import = tagging_import_package(app.handle().clone(), package);
+        let error = tauri::async_runtime::block_on(import).unwrap_err();
         let value = serde_json::to_value(&error).unwrap();
         assert_eq!(value["code"], "modelPackageNotZip", "{value}");
         let detail = value["detail"].as_str().unwrap();
