@@ -26,7 +26,6 @@ export function WallFolderPicker({
 }) {
   const sidebar = useBackendMirror(workspaceSidebarMirror, workspaceSidebarKey(pick.libraryId, safe));
   const directories = useWorkspaceDirectories(safe).value;
-  const counts = directories?.providers.find((p) => p.registration.library.id === pick.libraryId)?.descendants;
   const folders = sidebar.value?.folders;
   useMirrorErrorReport(sidebar.error, (error) => {
     onError(error);
@@ -40,7 +39,8 @@ export function WallFolderPicker({
           anchor={anchor}
           moving={pick.from !== null}
           folders={folders ?? []}
-          counts={counts}
+          libraryId={pick.libraryId}
+          providers={directories?.providers}
           onClose={close}
           onChoose={(folderId, name) => {
             close(true);

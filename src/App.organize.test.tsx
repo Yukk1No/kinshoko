@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
+import { node } from "./App.folder-directory.fixtures";
 import {
   library,
   page,
@@ -44,8 +45,13 @@ describe("整理", () => {
     expect(sent("workspace_move_to_folder")).toEqual([]);
   });
 
-  it.each(["右键", "浮条"])("%s从当前文件夹移走后，撤销交回同一批来源和原归属", async (entry) => {
-    const fake = backend(library);
+  it.each(["右键", "浮条"])("%s移到同名文件夹时提示写明去处，撤销交回原来源和归属", async (entry) => {
+    const folders = [
+      node("F1", "人物"),
+      node("city", "街景", [node("F3", "逆光")]),
+      node("woods", "树林", [node("F2", "逆光")]),
+    ];
+    const fake = backend(library, clean, { workspace_sidebar: { ...side, folders } });
     fake.on("workspace_undo_move_to_folder", null);
     render(<App />);
     await expandLibrary();
@@ -71,13 +77,25 @@ describe("整理", () => {
       await waitFor(() => expect(put).toHaveProperty("disabled", false));
       fireEvent.click(put);
     }
-    fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
-    expect(await screen.findByText("已移到「发型」")).toBeTruthy();
+    fireEvent.click(await screen.findByTitle("树林 / 逆光"));
+    expect((await screen.findByText(/^已移到「/)).textContent).toBe("已移到「树林 / 逆光」");
     expect(sent("workspace_move_to_folder")).toMatchObject([{ libraryId: "L1", targets, folderId: "F2", from: "F1" }]);
     fireEvent.click(screen.getByRole("button", { name: "撤销" }));
     await waitFor(() =>
       expect(sent("workspace_undo_move_to_folder")).toMatchObject([{ libraryId: "L1", targets, moves }]),
     );
+  });
+
+  it("顶层与下层文件夹同名，顶层用图库名标明去处", async () => {
+    const folders = [node("F2", "逆光"), node("F1", "街景", [node("F3", "逆光")])];
+    backend(library, clean, { workspace_sidebar: { ...side, folders } });
+    render(<App />);
+    await screen.findAllByRole("img");
+    fireEvent.contextMenu(card("a"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "加入文件夹…" }));
+    fireEvent.click(await screen.findByTitle("逆光"));
+    expect((await screen.findByText(/^已加入「/)).textContent).toBe("已加入「工作参考 / 逆光」");
+    expect(sent("workspace_move_to_folder")).toMatchObject([{ libraryId: "L1", folderId: "F2", from: null }]);
   });
 
   it("核对文件夹成员期间改为单选另一张，旧悬浮栏不能再移出或清空选择", async () => {
@@ -232,7 +250,7 @@ describe("整理", () => {
     await waitFor(() => expect(selectionBar()).toBeNull());
   });
 
-  it("在窗口打开时以外的图库里多选，详情面板照样批量整理，请求带上那个图库（ADR-0008，#113）", async () => {
+  it("两库有同名同编号文件夹时，加入提示和请求都指向选中图片的图库（ADR-0008，#113）", async () => {
     const other = { id: "L2", name: "私人收藏", root: "E:\\私人收藏" };
     backend(library, clean, {
       registered_libraries: () => [library, other].map((library) => ({ library, unavailable: null })),
@@ -257,6 +275,7 @@ describe("整理", () => {
         { libraryId: "L2", targets: [{ imageId: "a" }, { imageId: "b" }], folderId: "F2", from: null },
       ]),
     );
+    expect((await screen.findByText(/^已加入「/)).textContent).toBe("已加入「私人收藏 / 发型」");
   });
 
   it("在窗口打开时以外的图库里只选一张，详情面板与窗口打开的图库相同，不走来源整理（#422）", async () => {

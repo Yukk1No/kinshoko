@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { node } from "../App.folder-directory.fixtures";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { FolderNode } from "../bindings/FolderNode";
 import type { ImageDetail } from "../bindings/ImageDetail";
@@ -86,8 +87,8 @@ const destinations = ["眼睛", "人物", "雨天", "草图"].map((name, index) 
   children: [{ id: "child-" + index, name: "练习", count: 0, children: [] }],
 }));
 
-async function openPicker() {
-  backend(destinations);
+async function openPicker(folders: FolderNode[] = destinations) {
+  backend(folders);
   const { bar } = renderBar();
   const trigger = within(bar).getByRole("button", { name: /文件夹/ });
   await waitFor(() => expect(trigger).toHaveProperty("disabled", false));
@@ -112,8 +113,40 @@ describe("多选加入文件夹", () => {
     fireEvent.keyDown(input, { key: "End" });
     expect(input.getAttribute("aria-activedescendant")).toBe(rows[3].id);
     fireEvent.keyDown(input, { key: "Enter" });
-    await waitFor(() => expect(edits).toEqual([{ libraryId: "L1", folderId: "child-3", name: "练习", from: null }]));
+    await waitFor(() =>
+      expect(edits).toEqual([{ libraryId: "L1", folderId: "child-3", name: "草图 / 练习", from: null }]),
+    );
     expect(document.activeElement).toBe(trigger);
+  });
+
+  it("同名且上级也同名，提示保留到能区分的那一层，省去共同前缀", async () => {
+    const { input, edits } = await openPicker([
+      node("root", "四季场景参考与外景写生练习用素材合集", [
+        node("west", "西岸", [node("w", "清晨薄雾", [node("wg", "微光")])]),
+        node("east", "东岸", [node("e", "清晨薄雾", [node("eg", "微光")])]),
+      ]),
+      node("near", "微光习作"),
+    ]);
+    fireEvent.change(input, { target: { value: "东岸 / 清晨薄雾 / 微光" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(edits).toHaveLength(1));
+    expect(edits[0]).toMatchObject({ folderId: "eg", name: "东岸 / 清晨薄雾 / 微光" });
+  });
+
+  it.each([
+    ["Home", "z"],
+    ["End", "a"],
+  ])("完整路径相同，%s 选中的对象独立，提示只写真实路径", async (key, folderId) => {
+    const { input, edits } = await openPicker([
+      ...destinations,
+      node("test", "测试", [node("z", "练习"), node("a", "练习")]),
+    ]);
+    fireEvent.change(input, { target: { value: "测试 / 练习" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(edits).toHaveLength(0);
+    fireEvent.keyDown(input, { key });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(edits).toEqual([{ libraryId: "L1", folderId, name: "测试 / 练习", from: null }]);
   });
 
   it("改字、选字都放下旧高亮，输入法的 Enter 和 Esc 不提交也不关闭", async () => {

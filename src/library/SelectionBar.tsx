@@ -116,9 +116,7 @@ export function SelectionBar({
   const viewed = scope.kind === "folder" || scope.kind === "folderTree" ? scope.id : null;
   const currentPicker = !trash && folders?.length && picker?.key === sidebarKey && picker.isCurrent() ? picker : null;
   if (picker && !currentPicker) setPicker(null);
-  // 名单里的张数与侧栏一致，取整支的；读不到时选择浮层退回直接放着的张数。
   const directories = useWorkspaceDirectories(safeMode, currentPicker !== null).value;
-  const descendants = directories?.providers.find((p) => p.registration.library.id === folderLibrary)?.descendants;
 
   const closePicker = (restore: boolean) => {
     setPicker(null);
@@ -303,7 +301,8 @@ export function SelectionBar({
           moving={viewed !== null}
           anchor={currentPicker.anchor}
           folders={folders}
-          counts={descendants}
+          libraryId={folderLibrary}
+          providers={directories?.providers}
           onClose={closePicker}
           onChoose={(folderId, name) => {
             closePicker(true);
