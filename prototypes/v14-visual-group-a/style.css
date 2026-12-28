@@ -1,0 +1,1748 @@
+/* 对照页自己的样式。外壳、查找框、分段、详情面板的底子来自 vendor/app-styles.css（应用样式快照），
+   颜色只用令牌；这里没有分层，所以覆盖快照里的规则。 */
+@property --develop {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: light-dark(#d9d5cd, #0c0b11);
+}
+body {
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink);
+}
+button {
+  font: inherit;
+  color: inherit;
+}
+#app {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+#app[data-narrow] {
+  flex: none;
+  width: 640px;
+  height: min(760px, calc(100% - 70px));
+  margin: 12px auto;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px light-dark(rgba(43, 39, 71, 0.2), rgba(244, 236, 220, 0.14)), 0 18px 50px rgba(20, 16, 34, 0.28);
+}
+.app-shell {
+  height: 100%;
+  display: flex;
+}
+.app-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.rail {
+  height: 100%;
+}
+.main-shadow {
+  margin-left: 0;
+}
+.rail-drag {
+  flex: 1;
+}
+
+/* 对照页的控制条：在窗口外面，不冒充产品界面 */
+#bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 8px 14px;
+  background: #26242e;
+  color: #cfcbd8;
+  font-size: 12px;
+  color-scheme: dark;
+}
+#bar[hidden] {
+  display: none;
+}
+#bar > div {
+  display: flex;
+  gap: 2px;
+}
+#bar button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+#bar button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+#bar button[aria-pressed="true"] {
+  background: #f4ecdc;
+  color: #2b2747;
+  font-weight: 500;
+}
+#bar p {
+  margin: 0 0 0 auto;
+}
+#bar b {
+  color: #fff;
+  font-weight: 500;
+}
+button:focus-visible,
+.card:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* ---- 颜色的样子：任何底、任何颜色都要看得见边 ---- */
+/* 应用快照里圆角带一点方，颜色圆点与选色圈要正圆 */
+.pip,
+.loupe,
+.wheel,
+.wheel::after,
+.wheel > canvas,
+.frame-at,
+.find-badge,
+.find-on,
+.pan-x,
+.deck-wait li > i::before {
+  corner-shape: round;
+}
+.pip {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--own);
+  box-shadow:
+    inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.26), rgba(244, 236, 220, 0.4)),
+    0 0 0 1px light-dark(rgba(255, 255, 255, 0.6), rgba(0, 0, 0, 0.35));
+}
+.pip-row {
+  display: inline-flex;
+}
+.pip-row > .pip + .pip {
+  margin-left: -4px;
+}
+.dab {
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+.dab > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* ---- 侧栏 ---- */
+.side-sheet .pane-body {
+  overflow: visible;
+}
+.side-bands {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.side-top {
+  padding: 0 8px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.side-list {
+  flex: 1;
+  padding: 10px 8px;
+}
+.side-lib {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  padding: 6px 12px 6px 8px;
+  font-weight: 600;
+}
+.side-lib > span {
+  font-weight: 400;
+  color: var(--ink-2);
+}
+.side-foot {
+  padding: 8px;
+  border-top: 1px solid var(--line);
+}
+.side-bands .sidebar-item {
+  width: 100%;
+}
+
+/* ---- 顶栏 ---- */
+.topbar > .search {
+  max-width: 640px;
+}
+.topbar > .search[data-plan] {
+  margin-right: 24px;
+}
+/* 条件写得下就完整写出来，输入框让位 */
+.topbar > .search .search-field {
+  flex: 1 1 24px !important;
+  min-width: 24px !important;
+}
+.topbar > .search .search-chips {
+  flex: 0 1 auto !important;
+}
+.topbar-gap {
+  flex: 1;
+}
+.search-extras > .k-token-action {
+  color: var(--ink-3);
+}
+.search:has(.ref-lead) > .search-icon {
+  position: static;
+  translate: none;
+  display: grid;
+  margin-left: 4px;
+}
+.search:has(.ref-lead) {
+  padding-left: 4px !important;
+}
+.topbar .search-field input {
+  width: 100%;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+}
+.search-icon {
+  display: grid;
+}
+.chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 500;
+  cursor: pointer;
+}
+.color-chip[data-on] {
+  box-shadow: inset 0 0 0 1.5px var(--ink-3);
+}
+.k-token-action {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.k-token-action:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.k-token-action.is-20 {
+  width: 20px;
+  height: 20px;
+}
+.k-token-action.is-24 {
+  width: 24px;
+  height: 24px;
+}
+.color-btn[data-popup-open] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.k-win-ctrls {
+  display: flex;
+  align-items: center;
+}
+
+/* ---- 图片墙 ---- */
+.pops {
+  position: absolute;
+  inset: 0;
+  container-type: inline-size;
+  pointer-events: none;
+}
+.pops > * {
+  pointer-events: auto;
+}
+.stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.wall-box {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+}
+.wall {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden auto;
+  padding: 12px;
+  background: var(--wall);
+  scrollbar-width: none;
+}
+.lay {
+  position: relative;
+  isolation: isolate;
+}
+.card {
+  position: absolute;
+  border-radius: var(--r-s);
+  background: var(--card);
+  cursor: default;
+}
+.card > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  opacity: 1;
+}
+/* 纯白的画在日间墙上、纯黑的画在夜间墙上，都靠这半像素认出边 */
+.card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.13), rgba(255, 255, 255, 0.1));
+  pointer-events: none;
+}
+.card:hover::after {
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.card[aria-selected="true"] {
+  z-index: 1;
+  box-shadow: 0 0 0 2px var(--wall), 0 0 0 4px var(--accent);
+}
+.card.is-stack::before {
+  content: "";
+  position: absolute;
+  inset: -4px 6px auto;
+  height: 12px;
+  z-index: -1;
+  border-radius: 6px 6px 0 0;
+  background: light-dark(#bdbbb6, #3a3a3e);
+  box-shadow: 0 0 0 0.5px var(--sheet-edge);
+}
+.card.is-stack {
+  isolation: isolate;
+}
+.card.is-stack > img {
+  box-shadow: 0 -1px 0 var(--wall);
+}
+.card .k-marks {
+  inset: 0;
+}
+[data-picking] .card {
+  cursor: crosshair;
+}
+.wall-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0 0 10px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.wall-tail {
+  margin: 0;
+  padding: 18px 0 14px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.none {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding-top: 18vh;
+}
+.none b {
+  font-weight: 500;
+}
+.none-pips {
+  display: flex;
+  gap: 6px;
+}
+.ref-thumb {
+  position: relative;
+  display: block;
+  flex: none;
+  overflow: hidden;
+  border-radius: 5px;
+  background-repeat: no-repeat;
+  box-shadow: inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.16), rgba(255, 255, 255, 0.14));
+}
+
+/* ================================================================ 方案 1：颜料即入口 */
+
+@container (width < 600px) {
+  .p1-box .box-body {
+    gap: 18px;
+  }
+  .p1-box .box-presets {
+    margin-right: 0;
+  }
+  .p1-box .preset > .dab {
+    width: 38px !important;
+    height: 21px !important;
+  }
+  .p1-box .box-foot > .k-btn {
+    padding: 0 4px;
+  }
+  .p1-box .box-foot > .k-btn > svg {
+    display: none;
+  }
+}
+/* 像这张图：一张夹在查找框最前面的小样 */
+.ref-lead {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 32px;
+  padding-right: 4px;
+  border-radius: var(--r-s);
+  background: var(--btn-face);
+  box-shadow: var(--btn-lift);
+}
+.ref-lead[data-on] {
+  box-shadow: var(--btn-lift-press);
+}
+.ref-lead-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 2px 0 3px;
+  border: 0;
+  background: none;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.ref-lead-main b {
+  font-weight: 500;
+}
+.ref-lead-main > svg {
+  color: var(--ink-3);
+}
+.ref-lead-sim {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.p1-box {
+  position: absolute;
+  z-index: 20;
+  top: 52px;
+  left: 16px;
+  width: min(640px, calc(100% - 32px));
+  box-sizing: border-box;
+  padding: 0;
+  overflow: hidden;
+}
+.box-tray {
+  --ground: var(--paper-1);
+  padding: 14px 16px 10px;
+  background: var(--paper-1);
+}
+.box-pans {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+.pan {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  min-width: 74px;
+}
+.pan-paint {
+  position: relative;
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  min-width: 74px;
+  height: 60px;
+  padding: 0 8px;
+  border-radius: var(--r-ctl);
+}
+.pan[data-on] > .pan-paint {
+  --ground: var(--paper-2);
+  background: var(--paper-2);
+  box-shadow: var(--seg-lift), 0 2px 6px light-dark(rgba(43, 39, 71, 0.08), rgba(0, 0, 0, 0.3));
+}
+.pan.is-empty > .pan-paint {
+  box-shadow: inset 0 0 0 1.5px var(--ink-3);
+  background: none;
+}
+.pan-hits {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+.pan-hit {
+  position: relative;
+  flex: 1;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+/* 一格里有几种颜色时，正在调的那一种下面有一道墨线 */
+.pan[data-on] .pan-hit[aria-pressed="true"]:not(:only-child)::after {
+  content: "";
+  position: absolute;
+  inset: auto 22% 3px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ink);
+}
+.pan-name {
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.pan[data-on] > .pan-name {
+  color: var(--ink);
+  font-weight: 500;
+}
+.pan-or,
+.pan-x {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: var(--paper-0);
+  box-shadow: var(--btn-lift);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+}
+.pan-or {
+  top: 19px;
+  right: -26px;
+  z-index: 1;
+  gap: 1px;
+  width: 34px;
+  border-radius: 11px;
+}
+.pan:not([data-on]) > .pan-or {
+  display: none;
+}
+.pan-x {
+  top: -6px;
+  right: -5px;
+  width: 18px;
+  height: 18px;
+  opacity: 0;
+}
+.pan:hover > .pan-x,
+.pan-x:focus-visible {
+  opacity: 1;
+}
+.pan-or:hover,
+.pan-x:hover {
+  color: var(--ink);
+  box-shadow: var(--btn-lift-hover);
+}
+.pan[data-on]:has(> .pan-or) {
+  margin-right: 26px;
+}
+.pan-and {
+  padding: 20px 4px 0;
+  color: var(--ink-2);
+}
+.pan-new {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 32px;
+  margin: 14px 0 0 8px;
+  padding: 0 10px 0 8px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.pan-new:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.box-say {
+  margin: 8px 0 0;
+  color: var(--ink-2);
+}
+.box-say b {
+  color: var(--ink);
+  font-weight: 500;
+}
+.box-body {
+  display: flex;
+  gap: 24px;
+  padding: 16px;
+}
+.box-wheel {
+  display: flex;
+  gap: 14px;
+  height: 184px;
+}
+.wheel {
+  position: relative;
+  width: 184px;
+  height: 184px;
+  border-radius: 50%;
+  cursor: crosshair;
+  touch-action: none;
+}
+.wheel > canvas {
+  width: 100%;
+  height: 100%;
+}
+.wheel::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  box-shadow: inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.18), rgba(255, 255, 255, 0.16));
+  pointer-events: none;
+}
+/* 圈的大小就是找得多宽。白、墨两道边，落在什么颜色上都看得见 */
+.loupe {
+  position: absolute;
+  z-index: 1;
+  width: var(--size);
+  height: var(--size);
+  translate: -50% -50%;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 2px #fff,
+    0 0 0 1.5px #2b2747;
+  background: radial-gradient(circle, var(--own) 0 5px, #fff 5px 6.5px, #2b2747 6.5px 7.5px, transparent 8px);
+  pointer-events: none;
+  transition:
+    width var(--t-pop) var(--spring),
+    height var(--t-pop) var(--spring);
+}
+.wheel-l {
+  appearance: none;
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 18px;
+  height: 184px;
+  margin: 0;
+  border-radius: 9px;
+  background: var(--ramp);
+  box-shadow: inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.2), rgba(255, 255, 255, 0.18));
+  cursor: pointer;
+}
+.wheel-l::-webkit-slider-thumb {
+  appearance: none;
+  width: 24px;
+  height: 10px;
+  border-radius: 5px;
+  background: transparent;
+  box-shadow:
+    inset 0 0 0 2px #fff,
+    0 0 0 1.5px #2b2747;
+}
+.box-right {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.box-right .k-section-label,
+.p1-ref .k-section-label {
+  margin: 0;
+  padding: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+.box-presets {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px 2px;
+  margin: 6px -6px 0;
+}
+.preset {
+  display: grid;
+  justify-items: center;
+  gap: 1px;
+  padding: 5px 0 3px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  cursor: pointer;
+}
+.preset:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.preset[aria-pressed="true"] {
+  background: var(--paper-1);
+  color: var(--ink);
+  font-weight: 500;
+}
+.box-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+}
+.k-seg.is-paper > .k-seg-item {
+  flex: none;
+}
+.k-seg.is-paper > .k-seg-item[data-checked] {
+  background: var(--paper-2);
+  box-shadow: var(--seg-lift);
+}
+.k-btn[aria-pressed="true"],
+.k-icon-btn[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+
+.p1-ref {
+  position: absolute;
+  z-index: 20;
+  top: 52px;
+  left: 16px;
+  display: flex;
+  gap: 18px;
+  padding: 14px;
+}
+.p1-ref-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 212px;
+}
+.p1-ref-side > .k-seg + .k-section-label {
+  margin-top: 10px;
+}
+.p1-ref-side > .k-description {
+  margin: 0;
+}
+.p1-ref-side > .ref-thumb {
+  margin-top: auto;
+  border-radius: var(--r-s);
+}
+.crop {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  border-radius: var(--r-s);
+}
+.crop > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.crop-frame {
+  position: absolute;
+  box-shadow:
+    0 0 0 1.5px #fff,
+    0 0 0 2.5px rgba(30, 28, 44, 0.7),
+    0 0 0 999px var(--overlay);
+  cursor: move;
+  touch-action: none;
+}
+.crop-frame > i {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+}
+.crop-frame > i::after {
+  content: "";
+  position: absolute;
+  inset: 4px;
+  background: #fff;
+  box-shadow: 0 0 0 1px rgba(30, 28, 44, 0.7);
+}
+.crop-frame > i:nth-child(1) {
+  left: -8px;
+  top: -8px;
+  cursor: nwse-resize;
+}
+.crop-frame > i:nth-child(2) {
+  right: -8px;
+  top: -8px;
+  cursor: nesw-resize;
+}
+.crop-frame > i:nth-child(3) {
+  left: -8px;
+  bottom: -8px;
+  cursor: nesw-resize;
+}
+.crop-frame > i:nth-child(4) {
+  right: -8px;
+  bottom: -8px;
+  cursor: nwse-resize;
+}
+
+/* 等待：小样像相纸一样慢慢显出来 */
+.is-developing::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to right, transparent calc(var(--develop) - 26%), var(--paper-1) var(--develop));
+  animation: develop 7s cubic-bezier(0.3, 0.6, 0.4, 1) forwards;
+}
+@keyframes develop {
+  from {
+    --develop: 10%;
+  }
+  to {
+    --develop: 108%;
+  }
+}
+.slip-slot {
+  z-index: 5;
+  position: absolute;
+  inset: auto 0 16px;
+  display: grid;
+  justify-items: center;
+  pointer-events: none;
+}
+.slip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px 10px 10px;
+  border-radius: var(--r-l);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  pointer-events: auto;
+}
+.slip > div {
+  display: grid;
+}
+.slip b {
+  font-weight: 500;
+}
+.slip span {
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.slip .k-btn,
+.deck-wait .k-btn {
+  gap: 8px;
+}
+
+/* 没那么像：收进一只画册插袋，露出上沿 */
+.pocket {
+  position: relative;
+  margin: 22px 0 8px;
+  padding-top: 62px;
+}
+.pocket-peek {
+  position: absolute;
+  inset: 0 0 40px;
+  overflow: hidden;
+}
+.pocket-peek > i {
+  position: absolute;
+  height: 130px;
+  border-radius: 6px 6px 0 0;
+  background: var(--card) center 22% / cover;
+  box-shadow:
+    inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.14), rgba(255, 255, 255, 0.12)),
+    -2px 0 5px light-dark(rgba(43, 39, 71, 0.16), rgba(0, 0, 0, 0.5));
+  transition: translate var(--t) var(--ease);
+}
+.pocket:hover .pocket-peek > i {
+  translate: 0 -4px;
+}
+.pocket-face {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  height: 62px;
+  padding: 0 18px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.pocket-paper {
+  position: absolute;
+  inset: 0;
+  filter: drop-shadow(0 -1px 2px light-dark(rgba(43, 39, 71, 0.2), rgba(0, 0, 0, 0.6))) drop-shadow(0 2px 5px light-dark(rgba(43, 39, 71, 0.12), rgba(0, 0, 0, 0.4)));
+}
+.pocket-paper::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 5px 5px var(--r) var(--r);
+  background: var(--surface);
+  mask: radial-gradient(circle at 50% -10px, transparent 27px, #000 27.8px);
+}
+.pocket-text,
+.pocket-do {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pocket-text > b {
+  font-size: 16px;
+  font-weight: 600;
+}
+.pocket-text > span,
+.pocket-do {
+  color: var(--ink-2);
+}
+.pocket-do {
+  gap: 4px;
+}
+.pocket-face:hover .pocket-do {
+  color: var(--ink);
+}
+.pocket-do > svg {
+  transition: rotate var(--t) var(--ease);
+}
+.pocket[data-open] .pocket-do > svg {
+  rotate: 180deg;
+}
+.pocket[data-open] {
+  padding-top: 0;
+}
+.pocket[data-open] .pocket-peek {
+  display: none;
+}
+.pocket[data-open] .pocket-paper::before {
+  mask: none;
+  border-radius: var(--r);
+}
+
+/* ================================================================ 方案 2：标尺与索引 */
+
+.p2-spec {
+  padding: 10px 16px 8px;
+  background: var(--sheet-main);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.spec-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  min-height: 32px;
+}
+.spec-lead {
+  margin-right: 6px;
+  color: var(--ink-2);
+}
+.spec-gap {
+  flex: 1;
+}
+.word {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding-right: 4px;
+  border-radius: var(--r-s);
+}
+.word[data-on] {
+  background: var(--btn-face);
+  box-shadow: var(--btn-lift);
+}
+.word.is-blank {
+  padding: 0 10px;
+  color: var(--ink-2);
+}
+.word-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 3px 0 8px;
+  border: 0;
+  background: none;
+  font-weight: 500;
+  cursor: pointer;
+}
+.joint {
+  min-width: 28px;
+  height: 24px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-2);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 4px;
+  cursor: pointer;
+}
+.joint:hover {
+  background: var(--hover);
+  color: var(--ink);
+  text-decoration-color: var(--ink);
+}
+.spec-rule {
+  display: flex;
+  gap: 14px;
+  margin-top: 8px;
+}
+.spec-main {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  cursor: crosshair;
+  touch-action: none;
+}
+.spec-main > canvas,
+.spec-grey > canvas {
+  display: block;
+  width: 100%;
+}
+.spec-have {
+  height: 16px;
+  color: light-dark(rgba(43, 39, 71, 0.42), rgba(244, 236, 220, 0.46));
+}
+.spec-vivid {
+  height: 54px;
+  border-radius: 4px 4px 0 0;
+}
+.spec-muted {
+  height: 18px;
+  margin-top: 2px;
+  border-radius: 0 0 4px 4px;
+}
+.spec-grey {
+  position: relative;
+  width: 92px;
+  margin-top: 16px;
+  cursor: crosshair;
+  touch-action: none;
+}
+.spec-grey > canvas {
+  height: 74px;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px light-dark(rgba(43, 39, 71, 0.18), rgba(255, 255, 255, 0.16));
+}
+.spec-frames {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.spec-grey > .spec-frames {
+  height: 74px;
+  inset: 0 0 auto;
+}
+.frame {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 4px;
+  box-shadow:
+    inset 0 0 0 1.5px #fff,
+    0 0 0 1px rgba(30, 28, 44, 0.75);
+  pointer-events: auto;
+  cursor: grab;
+}
+.frame[data-on] {
+  z-index: 1;
+  box-shadow:
+    inset 0 0 0 2px #fff,
+    0 0 0 2px #1e1c2c;
+}
+.frame-at {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: var(--own);
+  box-shadow:
+    0 0 0 1.5px #fff,
+    0 0 0 2.5px #1e1c2c;
+}
+.frame-w {
+  position: absolute;
+  inset: 0 -6px 0 auto;
+  width: 13px;
+  cursor: ew-resize;
+}
+.frame[data-on] > .frame-w::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 5px;
+  height: 16px;
+  translate: -50% -50%;
+  border-radius: 3px;
+  background: #fff;
+  box-shadow: 0 0 0 1.5px #1e1c2c;
+}
+.tie {
+  position: absolute;
+  top: 6px;
+  height: 9px;
+  border: 1.5px solid var(--ink);
+  border-bottom: 0;
+  border-radius: 4px 4px 0 0;
+}
+.tie > span {
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  translate: -50% 0;
+  padding: 0 5px;
+  background: var(--sheet-main);
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.spec-ticks {
+  position: relative;
+  height: 22px;
+}
+.spec-ticks > button {
+  position: absolute;
+  top: 0;
+  translate: -50% 0;
+  height: 22px;
+  padding: 3px 3px 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.spec-ticks > button::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 1px;
+  height: 5px;
+  background: var(--ink-3);
+}
+.spec-ticks > button:is(:hover, [aria-pressed="true"]) {
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* 对照台：样图一直在左边，不用点开 */
+.p2-deck {
+  flex: none;
+  width: 240px;
+  box-sizing: border-box;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px 14px;
+  background: var(--sheet-main);
+  box-shadow: inset -1px 0 0 var(--line);
+}
+.p2-deck > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 24px;
+}
+.p2-deck > header > b {
+  font-size: 16px;
+  font-weight: 600;
+}
+.p2-deck .k-seg {
+  align-self: stretch;
+}
+.p2-deck .k-seg > .k-seg-item {
+  flex: 1;
+}
+.deck-look {
+  display: grid;
+  gap: 6px;
+}
+.deck-look > .ref-thumb {
+  border-radius: var(--r-s);
+}
+.deck-look > .k-description {
+  margin: 0;
+}
+.deck-note {
+  display: flex;
+  gap: 8px;
+  margin: auto 0 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+}
+.wall-note > svg {
+  flex: none;
+  margin-top: 3px;
+}
+.deck-note > svg {
+  flex: none;
+  margin-top: 2px;
+}
+/* 等待时一条读数线扫过裁切框 */
+.deck-pic[data-wait] .crop-frame::after,
+.is-scan::after {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 22px;
+  box-sizing: border-box;
+  border-right: 2px solid #fff;
+  background: linear-gradient(to right, transparent, rgba(255, 255, 255, 0.5));
+  animation: scan 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite alternate;
+}
+@keyframes scan {
+  from {
+    left: 0;
+  }
+  to {
+    left: calc(100% - 22px);
+  }
+}
+.deck-wait {
+  display: grid;
+  gap: 10px;
+}
+.deck-wait ol {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.deck-wait li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+}
+.deck-wait li > i {
+  display: grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+.deck-wait li:not([data-s="done"]) > i::before {
+  content: "";
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--ink-3);
+}
+.deck-wait li[data-s="now"] {
+  color: var(--ink);
+  font-weight: 500;
+}
+.deck-wait li[data-s="now"] > i::before {
+  width: 8px;
+  height: 8px;
+  background: var(--ink);
+  animation: breathe 1.4s ease-in-out infinite alternate;
+}
+@keyframes breathe {
+  to {
+    scale: 0.6;
+  }
+}
+.deck-wait li[data-s="done"] > i {
+  color: var(--ink);
+}
+.deck-wait > .k-description {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.deck-wait > .k-btn {
+  justify-self: start;
+}
+
+/* 分界：一条带裁切角线的尺，分段直接放在线上；滚动时一直贴在底边 */
+.cut {
+  position: sticky;
+  z-index: 3;
+  bottom: -12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 48px;
+  margin: 14px -12px 0;
+  padding: 0 16px;
+  background: var(--wall);
+}
+.cut-side,
+.cut-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--ink-2);
+  white-space: nowrap;
+}
+.cut b {
+  color: var(--ink);
+  font-weight: 600;
+}
+.cut-line {
+  position: relative;
+  flex: 1;
+  height: 1px;
+  background: var(--ink-3);
+}
+.cut-line::before {
+  content: "";
+  position: absolute;
+  top: -5px;
+  width: 1px;
+  height: 11px;
+  background: var(--ink-3);
+}
+.cut-line:first-of-type::before {
+  left: 0;
+}
+.cut-line:last-of-type::before {
+  right: 0;
+}
+.cut > .k-seg {
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--pop-edge);
+}
+.cut > .k-seg > .k-seg-item[data-checked] {
+  background: var(--ink);
+  color: var(--surface);
+  box-shadow: none;
+}
+.cut-more {
+  height: 32px;
+  margin-right: -8px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: none;
+  cursor: pointer;
+}
+.cut-more:hover {
+  background: var(--hover);
+}
+.cut-more > svg {
+  transition: rotate var(--t) var(--ease);
+}
+.cut-more[aria-expanded="true"] > svg {
+  rotate: 180deg;
+}
+.contact {
+  padding-top: 4px;
+}
+.contact .card {
+  border-radius: 5px;
+}
+.contact-more {
+  display: block;
+  height: 32px;
+  margin: 6px auto 0;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: none;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.contact-more:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+/* ================================================================ 详情面板与两套色卡 */
+
+.insp-body {
+  scrollbar-width: none;
+}
+.insp-single {
+  display: contents;
+}
+.insp-author {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.insp-line {
+  margin: 0;
+  color: var(--ink-2);
+}
+.insp-look {
+  margin-top: -12px;
+}
+.insp-tagsec ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.insp-tagsec h4 {
+  margin: 0;
+  padding: 0;
+}
+.insp-tagsec li > button {
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: var(--tag-fill);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.note-label {
+  margin: 0 0 -14px !important;
+  padding: 0 !important;
+}
+.note {
+  box-sizing: border-box;
+  height: 64px;
+  padding: 8px 10px;
+  color: var(--ink-2);
+  border-radius: var(--r-ctl);
+  background: var(--well-floor);
+  box-shadow: var(--well-inset);
+}
+.card-look {
+  position: relative;
+}
+.insp-stroke > canvas {
+  pointer-events: none;
+}
+.stroke-hits > button {
+  position: absolute;
+  inset-block: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.stroke-hits > button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+
+/* 方案 1：点颜色就找。指到时色块中间浮出一枚放大镜；复制挂在下面的纸签上，隔 6 px，空隙点了没有反应 */
+[data-plan="1"] .stroke-hits > button {
+  cursor: pointer;
+}
+[data-plan="1"] .card-under {
+  position: relative;
+  height: 10px;
+}
+.find-badge {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  translate: -50% -50%;
+  scale: 0.7;
+  border-radius: 50%;
+  background: var(--mark-up);
+  box-shadow: var(--mark-lift);
+  color: var(--ink);
+  opacity: 0;
+  transition:
+    opacity var(--t-fast) var(--ease),
+    scale var(--t-fast) var(--spring);
+}
+.stroke-hits > button:is([data-look], [data-finding]) > .find-badge {
+  opacity: 1;
+  scale: 1;
+}
+.stroke-hits > button[data-finding] > .find-badge {
+  background: var(--ink);
+  color: var(--surface);
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.finding-line {
+  z-index: 5;
+  position: absolute;
+  top: 3px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+.copy-tag {
+  position: absolute;
+  z-index: 4;
+  top: 0;
+  padding-top: 10px;
+  cursor: default;
+}
+.tag-string {
+  position: absolute;
+  top: -1px;
+  width: 1px;
+  height: 12px;
+  background: var(--ink-3);
+}
+.copy-tag > button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-s);
+  background: var(--paper-0);
+  box-shadow: var(--shadow-pop);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: copy;
+}
+.copy-tag > button > svg {
+  color: var(--ink-3);
+}
+.copy-tag > button:hover {
+  background: var(--paper-1);
+}
+
+/* 方案 2：上面那笔一动不动，点了还是复制；下面隔开 8 px 单独一排“找同色”，平时就看得见 */
+[data-plan="2"] .stroke-hits > button {
+  cursor: copy;
+}
+.find-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  margin: 10px 0 0;
+}
+.find-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-right: auto;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.find-row > button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-s);
+  background: none;
+  cursor: pointer;
+}
+.find-row .pip {
+  width: 18px;
+  height: 18px;
+}
+.find-row > button:hover {
+  background: var(--hover);
+}
+.find-row > button[data-look] .pip {
+  outline: 1.5px solid var(--ink-3);
+  outline-offset: 2px;
+}
+.find-row > button[aria-pressed="true"] .pip {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.find-on {
+  position: absolute;
+  right: 0;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--surface);
+  box-shadow: 0 0 0 1.5px var(--surface);
+}
+.insp-tagsec {
+  margin-top: 0;
+}
+
+/* ================================================================ 窄窗口 */
+
+.fold-find {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  height: 40px;
+  padding: 0 12px 0 10px;
+  border: 0;
+  border-radius: var(--r);
+  background: var(--well-floor);
+  box-shadow: var(--well-inset);
+  cursor: pointer;
+}
+.fold-find > b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+[data-fold] .k-import > svg:last-child {
+  display: none;
+}
+.p2-strip {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 4px 8px 4px 16px;
+  background: var(--sheet-main);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.strip-text {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  line-height: 17px;
+}
+.strip-text > b {
+  font-weight: 500;
+}
+.strip-text > span {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.strip-words {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.strip-words > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 500;
+}
+.strip-words > em {
+  color: var(--ink-2);
+  font-style: normal;
+}
+[data-fold] .cut {
+  gap: 6px;
+  padding: 0 12px;
+}
+[data-fold] :is(.cut-line, .cut-side) {
+  display: none;
+}
+[data-fold] .cut > .k-seg {
+  margin-right: auto;
+}
+[data-fold] .cut > .k-seg > .k-seg-item {
+  padding: 0 7px;
+}
+[data-fold] .slip {
+  gap: 8px;
+}
+[data-fold] .slip > .ref-thumb {
+  width: 48px !important;
+}
+[data-fold] .slip-slot {
+  inset: auto 8px 12px;
+}
+[data-fold] .slip .k-kbd {
+  display: none;
+}
+.mini-toast {
+  position: absolute;
+  z-index: 30;
+  left: 50%;
+  bottom: 20px;
+  translate: -50% 0;
+  padding: 10px 14px;
+  border-radius: var(--r-l);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  white-space: nowrap;
+}
+
+/* 截图时让等待停在半路 */
+[data-hold] :is(.is-developing, .is-scan, .crop-frame)::after {
+  animation-delay: -1.5s !important;
+  animation-play-state: paused !important;
+}
+[data-hold] .is-developing::after {
+  animation-delay: -1.9s !important;
+}
+/* 只看详情面板的色卡（给对照图用） */
+#app[data-view="card"] :is(.rail, .side-sheet, .main-shadow, .insp-head, .insp-tagsec, .insp-facts, .note, .note-label, .insp-acts) {
+  display: none;
+}
+#app[data-view="card"] .insp-name {
+  display: none;
+}
+#app[data-view="card"] .app-body {
+  padding: 8px;
+}
+#app[data-view="card"] .inspector {
+  margin: 0;
+  width: 100%;
+  --paper-width: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .is-developing::after {
+    animation: none;
+    --develop: 55%;
+  }
+  .deck-wait li[data-s="now"] > i::before {
+    animation: none;
+  }
+  .deck-pic[data-wait] .crop-frame::after,
+  .is-scan::after {
+    animation: none;
+    left: 40%;
+  }
+}
