@@ -387,6 +387,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn model_choices_run_on_a_blocking_worker_without_a_tagger() {
+        use tauri::test::{mock_builder, mock_context, noop_assets};
+
+        let dir = tempfile::tempdir().unwrap();
+        let app = mock_builder()
+            .manage(TaggingState {
+                models_dir: dir.path().into(),
+                tagging: None,
+                preferred: Mutex::new(Some(Device::Cpu)),
+            })
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let choice = tauri::async_runtime::block_on(tagging_models(app.state())).unwrap();
+        assert_eq!(choice.selected, Some(Device::Cpu));
+        assert!(!choice.options.is_empty());
+        assert!(choice.options.iter().all(|option| !option.downloaded));
+        let actions = crate::blocking::blocking_actions_for_test();
+        assert!(
+            actions.iter().any(|name| name.contains("::tagging_models")),
+            "missing blocking dispatch for tagging_models: {actions:?}"
+        );
+    }
+
+    #[test]
     fn command_and_event_share_the_idle_snapshot_even_when_only_feedback_changes() {
         use kinshoko_core::tagging::{TaggingFeedback, TaggingStatus};
         use tauri::Listener;
