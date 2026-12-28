@@ -122,10 +122,23 @@ it("50ms 改选接续当前画面，同一行提交不测量也不重播", () =>
 });
 it("减弱动效时直接落位", () => {
   setMedia("(prefers-reduced-motion: reduce)", true);
-  const { root, select } = setup();
+  const { root, select, rect } = setup();
   select(2);
+  expect(rect).not.toHaveBeenCalled();
   expect(animations(root)).toHaveLength(0);
   expect(root.hasAttribute("data-sliding")).toBe(false);
+});
+
+it("系统切到减弱动效时立即停下短条，恢复后可再次滑动", () => {
+  const { root, select } = setup();
+  select(2);
+  const [slide] = animations(root);
+  act(() => setMedia("(prefers-reduced-motion: reduce)", true));
+  expect(slide.playState).toBe("idle");
+  expect(root.hasAttribute("data-sliding")).toBe(false);
+  act(() => setMedia("(prefers-reduced-motion: reduce)", false));
+  select(3);
+  expect(animations(root)).toHaveLength(1);
 });
 
 it("折叠结束后从重新测量的位置出发，即使旧行随后卸载", () => {

@@ -8,7 +8,7 @@
   flex-direction: column;
   min-height: 0;
   margin-left: var(--sheet-gap);
-  transition: translate var(--t-slow) var(--ease);
+  transition: translate var(--motion-slide);
 }
 .inspector[data-collapsed="true"] {
   margin-left: calc(-1 * var(--paper-width));
@@ -291,7 +291,7 @@ button.insp-dir:focus-visible {
   font-size: 13px;
   line-height: 20px;
   resize: none;
-  transition: box-shadow var(--t) var(--ease);
+  transition: box-shadow var(--motion-standard);
 }
 /* 写了字的备注是一张便签：和人工添加的标记同一种黄。 */
 .inspector .selection-note-field textarea:not(:placeholder-shown) {
@@ -454,6 +454,13 @@ button.insp-dir:focus-visible {
   flex-direction: column;
   gap: 16px;
 }
+.insp-chip.is-button,
+.insp-share,
+.inspector .k-tag-add .k-input {
+  transition:
+    background-color var(--t-fast),
+    box-shadow var(--motion-standard);
+}
 .insp-share {
   display: flex;
   align-items: center;
@@ -467,9 +474,6 @@ button.insp-dir:focus-visible {
   font: inherit;
   text-align: start;
   cursor: pointer;
-  transition:
-    background-color var(--t-fast),
-    box-shadow var(--t) var(--ease);
 }
 .insp-share:hover {
   background: color-mix(in srgb, var(--paper-1) 64%, var(--paper-2));
@@ -509,9 +513,6 @@ button.insp-dir:focus-visible {
   font: inherit;
   font-size: 12px;
   cursor: pointer;
-  transition:
-    background-color var(--t-fast),
-    box-shadow var(--t) var(--ease);
 }
 .insp-chip.is-button:hover {
   background: color-mix(in srgb, var(--tag-fill) 86%, var(--ink));
@@ -642,9 +643,6 @@ button.insp-dir:focus-visible {
   height: var(--h-sm);
   background: none;
   box-shadow: none;
-  transition:
-    background-color var(--t-fast),
-    box-shadow var(--t) var(--ease);
 }
 .inspector .k-tag-add .k-input:hover {
   background: var(--hover);

@@ -121,7 +121,7 @@ describe("窗口外壳（#967）", () => {
       "pointer-events": "auto",
       "padding-right": "var(--sidebar-offset)",
       translate: "var(--sidebar-offset)",
-      transition: "translate var(--t-slow) var(--ease)",
+      transition: "translate var(--motion-slide)",
     });
     expect(cssRule(sidebar, ".main-clip")).toMatchObject({ overflow: "clip", "pointer-events": "none" });
     expect(cssRule(sidebar, ".main-clip .wall-area > .wall").translate).toBe("var(--sidebar-offset)");

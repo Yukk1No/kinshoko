@@ -21,9 +21,8 @@ describe("详情面板", () => {
   });
 
   it("标签、图库卡片和添加标签框的底色与细线平滑过渡", () => {
-    for (const selector of [".insp-chip.is-button", ".insp-share", ".inspector .k-tag-add .k-input"]) {
-      expect(rule(selector).transition).toBe("background-color var(--t-fast), box-shadow var(--t) var(--ease)");
-    }
+    const shared = rule(".insp-chip.is-button, .insp-share, .inspector .k-tag-add .k-input");
+    expect(shared.transition).toBe("background-color var(--t-fast), box-shadow var(--motion-standard)");
   });
 
   it("明度尺叠在色卡下面，不占高度也不挡点击，开关时下面的标签不动", () => {

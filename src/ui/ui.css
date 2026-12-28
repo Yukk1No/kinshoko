@@ -65,9 +65,8 @@
   background: var(--k-face);
   box-shadow: var(--k-lift);
   transition:
-    background var(--t-fast),
-    box-shadow var(--t-fast),
-    transform var(--t-fast) var(--spring);
+    var(--transition-face),
+    transform var(--motion-press);
 }
 .k-btn:has(> svg:first-child) {
   padding-left: 10px;
@@ -481,7 +480,7 @@
   transition:
     background var(--t-fast),
     color var(--t-fast),
-    transform var(--t-fast) var(--spring);
+    transform var(--motion-press);
 }
 .k-import:hover:not(:disabled),
 .k-import[data-popup-open] {
@@ -493,7 +492,7 @@
 }
 .k-import .k-import-chev {
   color: var(--ink-3);
-  transition: transform var(--t-slow) var(--spring);
+  transition: transform var(--motion-glide);
 }
 .k-import[data-popup-open] .k-import-chev {
   transform: rotate(180deg);
@@ -560,7 +559,7 @@
   border-radius: 50%;
   background: var(--knob);
   box-shadow: var(--knob-shadow);
-  transition: transform var(--t-slow) var(--spring);
+  transition: transform var(--motion-glide);
 }
 .k-switch[data-checked] .k-switch-thumb {
   transform: translateX(14px);
@@ -629,13 +628,13 @@
   opacity: 0;
   clip-path: inset(0 100% 0 0);
   transition:
-    opacity var(--t-fast) var(--ease),
+    opacity var(--motion-quick),
     clip-path var(--t-fast) step-end;
 }
 .k-checkbox-mark:is([data-checked], [data-indeterminate]) > svg {
   opacity: 1;
   clip-path: inset(0);
-  transition: clip-path var(--t) var(--ease);
+  transition: clip-path var(--motion-standard);
 }
 /* 一项：方框加文字，整段文字都能点；方框对齐第一行。下面一行与文字左对齐。 */
 .k-check-item {
@@ -777,8 +776,8 @@
   box-shadow: inset 0 0 0 1px var(--line);
   pointer-events: none;
   transition:
-    transform var(--t-slow) var(--spring),
-    width var(--t-slow) var(--spring);
+    transform var(--motion-glide),
+    width var(--motion-glide);
 }
 .k-seg-item {
   position: relative;

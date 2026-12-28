@@ -128,9 +128,11 @@ it("重新编辑后同词再查，从搜索框重新起飞", async () => {
 it("减弱动效时搜索和关闭都不飞", async () => {
   setMedia("(prefers-reduced-motion: reduce)", true);
   renderHome();
+  const layer = document.querySelector<HTMLElement>(".pw-flight.is-over-dock")!;
   await search("风景");
   expect(plates()).toHaveLength(0);
   expect(capsule()!.dataset.flying).toBeUndefined();
   fireEvent.click(screen.getByRole("button", { name: "关闭搜索" }));
   expect(plates()).toHaveLength(0);
+  expect(vi.mocked(layer.getBoundingClientRect).mock.instances).not.toContain(layer);
 });

@@ -34,6 +34,20 @@ function hardDurations(css: string): string[] {
 }
 
 describe("动效令牌", () => {
+  it.each([
+    ["quick", "--t-fast", "--ease"],
+    ["standard", "--t", "--ease"],
+    ["slide", "--t-slow", "--ease"],
+    ["press", "--t-fast", "--spring"],
+    ["toast", "--t", "--spring"],
+    ["glide", "--t-slow", "--spring"],
+  ])("复合动效 %s 沿用原有时长、曲线与减弱动效开关", (name, duration, curve) => {
+    const [normal, reduced] = sheets["./tokens.css"].split("@media (prefers-reduced-motion: reduce)");
+    expect(normal).toContain(`--motion-${name}: var(${duration}) var(${curve});`);
+    expect(reduced).toContain(`${duration}: 0ms;`);
+    expect(reduced).not.toContain(`--motion-${name}:`);
+  });
+
   it("令牌文件之外的过渡与动画不写数字时长", () => {
     const offenders = Object.entries(sheets)
       .filter(([path]) => !TOKEN_FILES.has(path) && !(path in ALLOWED))

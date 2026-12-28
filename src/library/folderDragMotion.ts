@@ -56,12 +56,13 @@ export async function moveAndSettle(
   // 放进刚展开的文件夹时，子文件夹那一块要再画一帧才出来。
   await new Promise((done) => requestAnimationFrame(done));
   cleanup();
-  const rows = readRows(nav);
+  const rows = reducedNow() ? [] : readRows(nav);
   const at = rows.findIndex((row) => row.id === folderId);
-  const landed = rows[at];
-  landed?.button.focus({ preventScroll: true });
-  landed?.button.scrollIntoView({ block: "nearest" });
-  if (reducedNow() || !landed) return;
+  const button =
+    rows[at]?.button ?? folderButtons(nav).find((el) => el.dataset.folderId === folderId && !el.closest("[inert]"));
+  button?.focus({ preventScroll: true });
+  button?.scrollIntoView({ block: "nearest" });
+  if (at < 0) return;
   for (const [index, row] of rows.entries()) {
     const was = from.get(row.id);
     if (!was) continue;
@@ -70,7 +71,7 @@ export async function moveAndSettle(
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && was.scale === 1) continue;
     // 离落点越远的行越晚出发，像水波一样散出去。
     const mine = row.id === folderId;
-    const delay = mine ? 0 : Math.min(Math.abs(index - at), 8) * 16;
+    const delay = Math.min(Math.abs(index - at), 8) * 16;
     const start = `translate(${dx}px, ${dy}px) scale(${was.scale})`;
     // Let the effect own the stacking order, including on interruption.
     const frames = [start, "none"].map((transform) => (mine ? { transform, zIndex: 2 } : { transform }));
@@ -78,19 +79,24 @@ export async function moveAndSettle(
   }
 }
 
-/** 一行在树里的位置，不量屏幕：上级、层级与同级里的第几个。挪动生效后它一定变；行不见了（进了折起的文件夹）也算变。 */
-function placeOf(nav: Element, folderId: string): string {
-  const rows = [...nav.querySelectorAll<HTMLElement>("button[data-folder-id]")];
+const folderButtons = (nav: Element) => [...nav.querySelectorAll<HTMLButtonElement>("button[data-folder-id]")];
+
+/** 只比较同级顺序，不量屏幕，也不为每次目录变化构造整组兄弟。 */
+function placeOf(nav: Element, folderId: string) {
+  const rows = folderButtons(nav);
   const me = rows.find((b) => b.dataset.folderId === folderId);
-  if (!me) return "gone";
+  if (!me) return;
   const { depth = "", parentFolder = "" } = me.dataset;
-  const siblings = rows.filter(
-    (b) => (b.dataset.depth ?? "") === depth && (b.dataset.parentFolder ?? "") === parentFolder,
-  );
-  return `${parentFolder}/${depth}/${siblings.indexOf(me)}`;
+  let index = 0;
+  for (const row of rows) {
+    if (row === me) break;
+    if ((row.dataset.depth ?? "") === depth && (row.dataset.parentFolder ?? "") === parentFolder) index++;
+  }
+  return `${parentFolder}/${depth}/${index}`;
 }
 
 /** 各行此刻在屏幕上的位置，给 {@link moveAndSettle} 用。 */
 export function placesNow(nav: Element): Map<string, Place> {
+  if (reducedNow()) return new Map();
   return new Map(readRows(nav).map((row) => [row.id, { top: row.top, left: row.left, scale: 1 }]));
 }

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { visibleWallItem } from "./motion";
+import { visibleWallItem, wallBadges } from "./motion";
 
 const box = (el: HTMLElement, x: number, y: number, w: number, h: number) =>
   vi.spyOn(el, "getBoundingClientRect").mockReturnValue(new DOMRect(x, y, w, h));
@@ -18,6 +18,16 @@ function wall() {
 }
 
 afterEach(() => vi.restoreAllMocks());
+
+it("collects nested and direct badges up to the next item without scanning leaf nodes", () => {
+  const root = document.createElement("div");
+  root.innerHTML = `<i data-wall-item></i><b data-wall-badge></b><div><i data-wall-badge></i></div>
+    <i data-wall-item></i><b data-wall-badge></b>`;
+  const [item, direct, group] = root.children;
+  const scan = vi.spyOn(direct, "querySelectorAll");
+  expect(wallBadges(item as HTMLElement)).toEqual([direct, group.firstElementChild]);
+  expect(scan).not.toHaveBeenCalled();
+});
 
 describe("visibleWallItem", () => {
   it("answers the item and its box while part of it shows in the scroller", () => {

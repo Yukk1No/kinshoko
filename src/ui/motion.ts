@@ -11,6 +11,11 @@ export function tokenMs(name: string, style = getComputedStyle(document.document
   return Number.isFinite(value) ? (raw.endsWith("ms") ? value : value * 1000) : 0;
 }
 
+/** 从同一份样式快照取一条过渡，保留所在窗口的时长和曲线。 */
+export function motionTiming(style: CSSStyleDeclaration, time = "--t-slow", curve = "--ease") {
+  return { duration: tokenMs(time, style), easing: style.getPropertyValue(curve).trim() || "ease" };
+}
+
 /** Arc Library 的三档弹簧：按钮与 dock 的形变、浮岛、悬浮栏、查看器飞入。 */
 export const arcSpring = {
   snappy: { type: "spring" as const, visualDuration: 0.26, bounce: 0.12 },
