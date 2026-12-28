@@ -285,6 +285,16 @@ fn reopen_rated_copy(change_a: bool) {
     );
     assert_eq!(reopened, fresh);
     assert_eq!(repeated, fresh);
+
+    // Putting the original copy back must also lift the veto at the same revisions.
+    drop(cold);
+    wall.release_readers();
+    std::fs::rename(&source.root, &moved.root).unwrap();
+    std::fs::rename(dir.path().join("away"), &source.root).unwrap();
+    assert_eq!(check_b(&device, ContentRating::General), before);
+    let restored = wall.browse(&device, &mut catalog, &q, true).unwrap();
+    assert_eq!(restored.cards, warm.cards);
+    assert!(matches!(access(&shared[0]), Some(Ok(_))));
 }
 
 #[test]

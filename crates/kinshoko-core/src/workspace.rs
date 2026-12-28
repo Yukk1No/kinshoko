@@ -56,16 +56,22 @@ struct Provider {
     revision: i64,
     /// Rated sources per original, for the cross-library veto (`snapshot::Veto`).
     veto: snapshot::Veto,
+    /// Identifies the reader even without a change log. Empty for offline facts.
+    reader: std::sync::Weak<crate::Library>,
     /// How a later delta continues this online inventory; `None` offline or without a log.
     live: Option<Live>,
 }
-/// The change log position an online inventory covers, the reader that read it, and its
-/// stored groups. A delta applies only through the same reader (#147 S7-a).
+impl Provider {
+    /// Reopened copies can share revisions. A weak reference reserves the address
+    /// without keeping the database open.
+    fn same_reader(&self, library: &std::sync::Arc<crate::Library>) -> bool {
+        std::ptr::eq(self.reader.as_ptr(), std::sync::Arc::as_ptr(library))
+    }
+}
+/// The change log position and stored groups for a delta on the same reader (#147 S7-a).
 #[derive(Clone)]
 struct Live {
     cursor: crate::library::provider::ChangeCursor,
-    /// Held weakly, so a dropped handle keeps its address from being reused by another.
-    reader: std::sync::Weak<crate::Library>,
     chunks: wall_index::Chunks,
 }
 /// When a snapshot was committed: its workspace store and that store's commit counter, taken

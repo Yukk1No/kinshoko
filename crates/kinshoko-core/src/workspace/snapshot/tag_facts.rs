@@ -158,6 +158,7 @@ impl Started {
                 list: provider.list,
                 revision: provider.revision,
                 veto: provider.veto.clone(),
+                reader: provider.reader.clone(),
                 live: provider.live.clone(),
             });
         }

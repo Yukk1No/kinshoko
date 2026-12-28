@@ -32,7 +32,7 @@ impl TrackedFilters {
                 // A restored library can have the same numeric revisions but other live IDs.
                 // Compare counts only when both reads identify the same inventory.
                 if let Some(live) = &provider.live
-                    && std::ptr::eq(live.reader.as_ptr(), Arc::as_ptr(&filter.library))
+                    && provider.same_reader(&filter.library)
                     && let Some(complete) = ids.covers_all_live(live.cursor)
                 {
                     return complete;

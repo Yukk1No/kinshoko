@@ -285,6 +285,9 @@ impl ImageGate {
                 continue;
             }
             let library = self.held(registration)?;
+            if !provider.same_reader(&library) {
+                return None;
+            }
             // 快路只逐出，仍由慢路重新核对登记身份和快照。
             let revisions = library
                 .provider_revision()

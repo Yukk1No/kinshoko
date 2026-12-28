@@ -1,5 +1,6 @@
 //! 工作区快照：各提供方的清单、标签计数与安全索引，提供方与标签目录的修订号不变时复用。
 use super::*;
+use std::sync::Weak;
 
 mod delta;
 mod images;
@@ -65,7 +66,7 @@ fn read_live(
 }
 
 impl Workspace {
-    /// Cache hits check the authoritative registry, provider/catalog revisions and availability.
+    /// Cache hits check the registry, readers, provider/catalog revisions and availability.
     /// Inventory, tag counts and source safety indexes rebuild only after those facts change.
     /// 提供方经长期打开的只读句柄读（[`ImageGate`]，#313），修订号每次都读，复用的句柄不掩盖变化。
     /// 取到的快照发布给缩略图请求的放行。
@@ -129,6 +130,12 @@ impl Workspace {
         let key = fingerprint(catalog.revision()?)?;
         if let Some(cache) = &self.cache
             && cache.observed_revision == key
+            && cache.providers.iter().all(|p| {
+                p.registration.unavailable.is_some()
+                    || readers
+                        .get(&p.registration.library.id)
+                        .is_some_and(|library| p.same_reader(library))
+            })
             && cache
                 .status
                 .libraries
@@ -165,41 +172,33 @@ impl Workspace {
 
         let mut inventories = Vec::with_capacity(observed.len());
         let mut live = Vec::new();
-        for (position, (registration, unavailable, list, revision)) in observed.iter().enumerate() {
-            let previous = self.cache.as_ref().and_then(|cache| {
-                cache.providers.iter().find(|p| {
-                    p.registration.library == *registration && p.registration.unavailable.is_none()
-                })
+        for (position, (registration, _, list, revision)) in observed.iter().enumerate() {
+            let Some(library) = readers.get(&registration.id) else {
+                inventories.push((position, Inventory::Offline));
+                continue;
+            };
+            // Both direct reuse and a delta must continue the same reader's inventory.
+            let prior = self.cache.as_ref().and_then(|cache| {
+                cache
+                    .providers
+                    .iter()
+                    .find(|p| p.registration.library == *registration && p.same_reader(library))
             });
-            if let Some(prior) = previous
-                && unavailable.is_none()
+            if let Some(prior) = prior
                 && prior.list == *list
                 && prior.revision == *revision
             {
                 inventories.push((position, Inventory::Reuse(prior.clone())));
                 continue;
             }
-            if let Some(library) = readers.get(&registration.id) {
-                // Detached reader only, always unfiltered (see `ImageGate`).
-                catalog.synchronize_definitions(library)?;
-                // A delta continues only the inventory this same handle read. A replaced
-                // file or a reopened handle starts again from a full read.
-                let prior = previous
-                    .filter(|p| {
-                        p.live.as_ref().is_some_and(|live| {
-                            std::ptr::eq(live.reader.as_ptr(), std::sync::Arc::as_ptr(library))
-                        })
-                    })
-                    .cloned();
-                live.push(LiveRead {
-                    position,
-                    library,
-                    revisions: (*list, *revision),
-                    prior,
-                });
-            } else {
-                inventories.push((position, Inventory::Offline));
-            }
+            // Detached reader only, always unfiltered (see `ImageGate`).
+            catalog.synchronize_definitions(library)?;
+            live.push(LiveRead {
+                position,
+                library,
+                revisions: (*list, *revision),
+                prior: prior.cloned(),
+            });
         }
         // The catalog is inspected beside the live reads, unless the prior snapshot holds it.
         let catalog_now = catalog.revision()?;
@@ -256,7 +255,7 @@ impl Workspace {
         for ((registration, unavailable, list, revision), (_, inventory)) in
             observed.iter().zip(inventories)
         {
-            let (images, vocabulary, inventory_digest, veto, live) = match inventory {
+            let (images, vocabulary, inventory_digest, veto, reader, live) = match inventory {
                 Inventory::Reuse(prior) => {
                     providers.push(prior);
                     continue;
@@ -280,10 +279,9 @@ impl Workspace {
                     patched += usize::from(from_delta);
                     let live = cursor.map(|cursor| Live {
                         cursor,
-                        reader,
                         chunks: chunks.chunks,
                     });
-                    (images, Some(vocabulary), proof, veto, live)
+                    (images, Some(vocabulary), proof, veto, reader, live)
                 }
                 Inventory::Offline => {
                     if let Some(cache) = &self.cache
@@ -306,7 +304,7 @@ impl Workspace {
                         .into());
                     }
                     let veto = Veto::of(&images);
-                    (Images::new(images), None, proof, veto, None)
+                    (Images::new(images), None, proof, veto, Weak::new(), None)
                 }
             };
             providers.push(std::sync::Arc::new(Provider {
@@ -320,6 +318,7 @@ impl Workspace {
                 list: *list,
                 revision: *revision,
                 veto,
+                reader,
                 live,
             }));
         }
