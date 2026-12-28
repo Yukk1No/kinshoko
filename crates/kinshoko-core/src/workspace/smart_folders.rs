@@ -3,6 +3,7 @@
 use super::*;
 use crate::library::{Library, ScopePlans, SmartFolder, SmartFolderReferenceKind};
 use crate::search::TermInput;
+use crate::session::{WorkspaceLensError, WorkspaceSession};
 use jiff::ZonedDateTime;
 use std::collections::VecDeque;
 use std::sync::{Arc, OnceLock, Weak};
@@ -85,6 +86,36 @@ struct Counts {
     values: Vec<SmartFolderCount>,
 }
 
+struct PendingCounts {
+    snapshot: Arc<Snapshot>,
+    proof: SmartFolderRead,
+    key: CountsKey,
+    now: ZonedDateTime,
+    cached: Option<Vec<SmartFolderCount>>,
+    builtin: BuiltinApproxTable,
+    builds: usize,
+}
+
+impl WorkspaceSession {
+    /// Keep the original visibility generation across both resource visits.
+    /// Neither the folder reads nor the membership scans use the wall's reader.
+    pub fn smart_folder_counts(
+        &self,
+        library_id: &str,
+        safe: bool,
+    ) -> Result<Vec<SmartFolderCount>, WorkspaceLensError> {
+        let lens = self.safe_mode().lens_expecting(safe)?;
+        let mut pending =
+            self.with_workspace_resources(|w, d, c| w.prepare_counts(d, c, library_id, safe))?;
+        let values = pending.compute(|snapshot, vocabulary, lang| {
+            self.with_catalog(|c| snapshot.groups(c, vocabulary, lang))
+        })?;
+        let result = self.with_workspace_resources(|w, d, c| pending.finish(w, d, c, values))?;
+        lens.confirm(self.safe_mode())?;
+        Ok(result)
+    }
+}
+
 impl Workspace {
     pub(crate) fn use_smart_folder_approx(&mut self, builtin: BuiltinApproxTable) {
         self.smart_folders.builtin = Some(builtin);
@@ -133,6 +164,19 @@ impl Workspace {
         library_id: &str,
         safe: bool,
     ) -> Result<Vec<SmartFolderCount>, CatalogError> {
+        let mut pending = self.prepare_counts(device, catalog, library_id, safe)?;
+        let values = pending
+            .compute(|snapshot, vocabulary, lang| snapshot.groups(catalog, vocabulary, lang))?;
+        pending.finish(self, device, catalog, values)
+    }
+
+    fn prepare_counts(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        library_id: &str,
+        safe: bool,
+    ) -> Result<PendingCounts, CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
         let provider = snapshot.addressed_provider(library_id)?;
         let library = self.provider(device, &provider.registration.library)?;
@@ -152,40 +196,75 @@ impl Workspace {
             .smart_folders
             .counts
             .iter()
-            .find(|entry| reader.ptr_eq(&entry.reader) && entry.key == key);
-        let hit = cached.is_some();
-        let values = if let Some(entry) = cached {
-            entry.values.clone()
-        } else {
-            self.count_smart_folders(&snapshot, provider, catalog, &proof.library, &now, &key)?
-        };
-        if self.snapshot(device, catalog)?.status.revision != snapshot.status.revision {
+            .find(|entry| reader.ptr_eq(&entry.reader) && entry.key == key)
+            .map(|entry| entry.values.clone());
+        Ok(PendingCounts {
+            snapshot,
+            proof,
+            key,
+            now,
+            cached,
+            builtin: self.smart_folders.builtin(),
+            builds: 0,
+        })
+    }
+}
+
+impl PendingCounts {
+    fn finish(
+        self,
+        workspace: &mut Workspace,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        values: Vec<SmartFolderCount>,
+    ) -> Result<Vec<SmartFolderCount>, CatalogError> {
+        workspace.search_builds += self.builds;
+        let snapshot = workspace.snapshot(device, catalog)?;
+        let id = self.proof.library.info().id;
+        if snapshot.status.revision != self.key.workspace {
             return Err(Error::CursorExpired.into());
         }
-        proof.confirm()?;
-        if !hit {
-            self.smart_folders
-                .counts
-                .retain(|entry| !reader.ptr_eq(&entry.reader));
-            self.smart_folders.counts.push_front(Counts {
+        // data_version is local to a connection. A reconnect can preserve the
+        // workspace revision while replacing the provider behind this ID.
+        let registration = &snapshot.addressed_provider(&id)?.registration.library;
+        if !workspace
+            .gate
+            .held(registration)
+            .is_some_and(|current| Arc::ptr_eq(&current, &self.proof.library))
+        {
+            return Err(Error::CursorExpired.into());
+        }
+        self.proof.confirm()?;
+        if self.cached.is_none() {
+            let reader = Arc::downgrade(&self.proof.library);
+            let counts = &mut workspace.smart_folders.counts;
+            counts.retain(|entry| !reader.ptr_eq(&entry.reader));
+            counts.push_front(Counts {
                 reader,
-                key,
+                key: self.key,
                 values: values.clone(),
             });
-            self.smart_folders.counts.truncate(8);
+            counts.truncate(8);
         }
         Ok(values)
     }
 
-    fn count_smart_folders(
+    fn compute(
         &mut self,
-        snapshot: &Snapshot,
-        provider: &Provider,
-        catalog: &TagCatalog,
-        library: &Library,
-        now: &ZonedDateTime,
-        key: &CountsKey,
+        groups: impl FnOnce(
+            &Snapshot,
+            &Vocabulary,
+            &str,
+        ) -> Result<Vec<crate::library::TagGroupView>, CatalogError>,
     ) -> Result<Vec<SmartFolderCount>, CatalogError> {
+        if let Some(values) = &mut self.cached {
+            return Ok(std::mem::take(values));
+        }
+        let snapshot = &self.snapshot;
+        let key = &self.key;
+        let library_id = &self.proof.library.info().id;
+        let provider = snapshot.addressed_provider(library_id)?;
+        let library = DeviceLibraries::read_registered(&provider.registration.library)?;
         let (folders, plans) = library.smart_folders_in_catalog(&snapshot.catalog, None)?;
         if folders.is_empty() {
             return Ok(Vec::new());
@@ -194,10 +273,15 @@ impl Workspace {
             .iter()
             .map(|folder| live_input(folder, &plans))
             .collect();
-        let builtin = self.smart_folders.builtin();
-        let resolver =
-            self.resolver(snapshot, catalog, &inputs, key.day.lang, key.safe, &builtin)?;
-        let library_id = &library.info().id;
+        let resolver = snapshot.resolver(
+            &inputs,
+            key.day.lang,
+            key.safe,
+            &self.builtin,
+            &mut self.builds,
+            |vocabulary| groups(snapshot, vocabulary, key.day.lang),
+        )?;
+        let now = &self.now;
         let trees: BTreeMap<_, _> = folders
             .iter()
             .zip(&inputs)
@@ -230,6 +314,8 @@ impl Workspace {
                     all
                 } else {
                     let local = snapshot.conditions_for(&tree, library_id, key.safe);
+                    #[cfg(test)]
+                    tests::before_match();
                     let matches = library.tracked_matches(&BrowseScope::All, &local)?;
                     matches.ids.len() - sealed.iter().filter(|id| matches.ids.contains(id)).count()
                 };

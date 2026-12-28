@@ -133,7 +133,7 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
             PinMotion::Slide => SLIDE_MS,
             PinMotion::Jump => 0,
         };
-        if live.retarget(at, duration) {
+        if live.motion.retarget(f.content.into(), at, duration.into()) {
             live.extend_gesture(now, duration);
         }
         // 换了图（收藏后改引用）、遮蔽开关时马上换源图；缩放的源图等手势收尾再换。

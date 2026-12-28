@@ -74,11 +74,16 @@ impl ContentMotion {
         }
     }
 
-    pub fn retarget(&mut self, to: RectF, now: f64, duration: f64) {
+    /// Repeated targets keep the original deadline, including during a gesture.
+    pub fn retarget(&mut self, to: RectF, now: f64, duration: f64) -> bool {
+        if self.to == to {
+            return false;
+        }
         self.from = self.at(now);
         self.to = to;
         self.start = now;
         self.duration = duration;
+        true
     }
 
     pub fn at(&self, now: f64) -> RectF {
@@ -106,32 +111,32 @@ impl ContentMotion {
 
 /// 出现提示框的不透明度：从 1 渐隐到 0，曲线同 CSS 的 `ease-out`（`cubic-bezier(0, 0, 0.58, 1)`）。
 pub fn appear_ring(elapsed_ms: f64) -> f64 {
-    1.0 - css_ease_out(elapsed_ms / f64::from(APPEAR_MS))
+    fade(elapsed_ms, APPEAR_MS)
 }
 
 /// 确认显示后还剩多少遮蔽：从 1 淡到 0，曲线同 CSS 的 `ease-out`。
 pub fn veil_left(elapsed_ms: f64) -> f64 {
-    1.0 - css_ease_out(elapsed_ms / f64::from(REVEAL_MS))
+    fade(elapsed_ms, REVEAL_MS)
 }
 
 /// CSS `ease-out`：三次贝塞尔 (0,0)、(0,0)、(0.58,1)、(1,1)，按横坐标 `x` 求纵坐标。
-fn css_ease_out(x: f64) -> f64 {
-    let x = x.clamp(0.0, 1.0);
-    let bezier = |t: f64, p1: f64, p2: f64| {
-        let u = 1.0 - t;
-        3.0 * u * u * t * p1 + 3.0 * u * t * t * p2 + t * t * t
-    };
-    // 横坐标随 t 单调，二分求 t。
+fn fade(elapsed_ms: f64, duration_ms: u32) -> f64 {
+    let x = elapsed_ms / f64::from(duration_ms);
+    if !(0.0..1.0).contains(&x) {
+        return if x < 0.0 { 1.0 } else { 0.0 };
+    }
+    // x(t) = 1.74t² - 0.74t³. With |y'| <= 1.5 the midpoint error is below 2e-10.
     let (mut low, mut high) = (0.0, 1.0);
-    for _ in 0..50 {
-        let mid = (low + high) / 2.0;
-        if bezier(mid, 0.0, 0.58) < x {
-            low = mid;
+    for _ in 0..32 {
+        let t = (low + high) / 2.0;
+        if t * t * (1.74 - 0.74 * t) < x {
+            low = t;
         } else {
-            high = mid;
+            high = t;
         }
     }
-    bezier((low + high) / 2.0, 0.0, 1.0)
+    let t = (low + high) / 2.0;
+    1.0 - t * t * (3.0 - 2.0 * t)
 }
 
 #[cfg(test)]
@@ -154,6 +159,7 @@ mod tests {
         assert_eq!(m.at(0.0), rect(0.0, 0.0, 100.0, 50.0));
         let mid = m.at(50.0);
         assert!(mid.x > 50.0 && mid.x < 100.0);
+        m.retarget(m.target(), 50.0, 100.0); // Repeated frames keep the original deadline.
         assert_eq!(m.at(100.0), rect(100.0, 0.0, 200.0, 100.0));
         assert_eq!(m.at(500.0), rect(100.0, 0.0, 200.0, 100.0));
         assert!(!m.done(99.0));

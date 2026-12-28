@@ -774,3 +774,115 @@ fn reopened_reader_does_not_reuse_counts_for_same_revision() {
         .unwrap();
     assert_eq!(count(&mut workspace), 0);
 }
+
+thread_local! {
+    static BEFORE_MATCH: std::cell::RefCell<Option<Box<dyn FnOnce()>>> = const { std::cell::RefCell::new(None) };
+}
+
+pub(super) fn before_match() {
+    if let Some(action) = BEFORE_MATCH.take() {
+        action();
+    }
+}
+
+fn count_fixture() -> (
+    tempfile::TempDir,
+    Arc<WorkspaceSession>,
+    Arc<Library>,
+    String,
+) {
+    use crate::library::{SafeMode, TagTranslations};
+    use crate::search::CatalogSearch;
+    use crate::session::Hold;
+    let dir = tempfile::tempdir().unwrap();
+    let app = dir.path().join("app");
+    let search = CatalogSearch::new(
+        app.clone(),
+        TagTranslations::default(),
+        BuiltinApproxTable::bundled(),
+    );
+    let session = Arc::new(WorkspaceSession::new(app, SafeMode::from(false), search));
+    let library = session
+        .with_libraries(|d| d.create(&dir.path().join("lib"), "A"))
+        .unwrap();
+    session.configure_library(&library);
+    let image = import(&library, 1);
+    let inspection = session
+        .with_lens(false, Hold::Read, |_, _, c| c.synchronize(&library))
+        .unwrap();
+    library
+        .create_smart_folder(
+            SmartFolderEdit {
+                name: "Recent".into(),
+                parent: None,
+                containing_folder_id: None,
+                scope: SmartFolderScope::Library,
+                query: input(vec![TermInput::Collected {
+                    after: Some(0),
+                    before: None,
+                    within_days: None,
+                }]),
+            },
+            inspection,
+        )
+        .unwrap();
+    (dir, session, library, image)
+}
+
+#[test]
+fn slow_counts_do_not_block_the_first_page() {
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let (_dir, session, library, image) = count_fixture();
+    let session = &session;
+    let library_id = library.info().id;
+    let wall = query(WorkspaceScope::Library {
+        library_id: library_id.clone(),
+        scope: BrowseScope::All,
+    });
+    std::thread::scope(|scope| {
+        let (started, ready) = mpsc::channel();
+        let (resume, wait) = mpsc::channel();
+        let (send, page) = mpsc::channel();
+        let counts = scope.spawn(move || {
+            BEFORE_MATCH.replace(Some(Box::new(move || {
+                started.send(()).unwrap();
+                wait.recv_timeout(Duration::from_secs(15)).unwrap();
+            })));
+            session.smart_folder_counts(&library_id, false)
+        });
+        ready.recv_timeout(Duration::from_secs(10)).unwrap();
+        scope.spawn(move || {
+            let _ = send.send(session.browse(false, &wall, |_, _| {}));
+        });
+        let result = page.recv_timeout(Duration::from_secs(3));
+        resume.send(()).unwrap();
+        assert_eq!(
+            result.expect("first page waited for counts").unwrap().cards[0].image_id,
+            image
+        );
+        assert_eq!(counts.join().unwrap().unwrap()[0].count, 1);
+    });
+}
+
+#[test]
+fn counts_reject_a_revoked_lens_even_if_the_switch_is_unchanged() {
+    let (_dir, session, library, _) = count_fixture();
+    let other = session.clone();
+    BEFORE_MATCH.replace(Some(Box::new(move || other.visibility().revoke())));
+    assert!(matches!(
+        session.smart_folder_counts(&library.info().id, false),
+        Err(WorkspaceLensError::LensStale(_))
+    ));
+}
+
+#[test]
+fn counts_reject_a_replaced_reader_and_retry_on_the_new_one() {
+    let (_dir, session, library, _) = count_fixture();
+    let other = session.clone();
+    BEFORE_MATCH.replace(Some(Box::new(move || other.release_readers())));
+    let count = || session.smart_folder_counts(&library.info().id, false);
+    assert!(matches!(count(), Err(WorkspaceLensError::CursorExpired)));
+    assert_eq!(count().unwrap()[0].count, 1);
+}
