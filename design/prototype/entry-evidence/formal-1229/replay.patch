@@ -1,0 +1,85 @@
+--- a/design/prototype/entry-evidence/run.cjs
++++ b/design/prototype/entry-evidence/run.cjs
+@@ -8,7 +8,7 @@
+ assert(!fs.existsSync(folder), "Use a fresh directory name for screenshots");
+ async function run() {
+   const { createServer } = await import("vite");
+-  const port = 32629,
++  const port = 32631,
+     sockets = () => execFileSync("ss", ["-Hltnp", "sport = :" + port], { encoding: "utf8" });
+   assert.equal(sockets(), "");
+   const server = await createServer({
+@@ -70,7 +70,8 @@
+     const snap = async (name) => {
+       await page.evaluate(() => document.fonts.ready);
+       await page.mouse.move(3, 3);
+-      await page.screenshot({ path: folder + "/" + name + ".png", animations: "disabled" });
++      if (!["small","desktop","wrong","english"].includes(name)) await page.screenshot({animations:"disabled"});
++      if (["small","desktop","wrong","english"].includes(name)) await page.screenshot({ path: folder + "/" + name + ".png", animations: "disabled" });
+       assert.deepEqual(await page.evaluate(() => [...demo.missing]), []);
+       console.log(name);
+       if (["desktop", "small", "english"].includes(name)) {
+@@ -78,6 +79,21 @@
+           .locator(".welcome-choice")
+           .evaluateAll((rows) => rows.map((r) => r.getBoundingClientRect().height));
+         console.log("Row heights", heights);
++        const en=name==="english";
++        const labels=en?["New library","Open library","Restore from backup","Import library file"]:["新建图库","打开图库","从备份恢复","导入图库文件"];
++        for(const label of labels)assert.equal(await btn(label).count(),1);
++        const scope=page.locator(".welcome-card");
++        console.log(await scope.ariaSnapshot());
++        const rows=await scope.locator(".welcome-choice").evaluateAll(nodes=>nodes.map(n=>({
++          name:n.querySelector("b").innerText,
++          hint:document.getElementById(n.getAttribute("aria-describedby"))?.innerText??null,
++          fits:n.getBoundingClientRect().bottom<=innerHeight && Array.from(n.querySelectorAll("b,.k-list-desc")).every(t=>t.scrollWidth<=t.clientWidth && t.getBoundingClientRect().right < n.lastElementChild.getBoundingClientRect().left)
++        })));
++        assert.deepEqual(rows.map(r=>r.name),labels);
++        assert(rows.every(r=>r.fits));
++        const hints=en?["Then import images or folders","Choose an existing Kinshoko library folder"]:["建好后导入图片或文件夹","选择已有的 Kinshoko 图库文件夹"];
++        assert.deepEqual(rows.map(r=>r.hint),out.startsWith("before")?[null,null,null,null]:[...hints,null,null]);
++        console.log(rows);
+         assert.deepEqual(heights, [64, 64, 64, 64]);
+       }
+     };
+@@ -95,6 +111,21 @@
+       await go("lang=en");
+       await btn("New library").waitFor();
+       await snap("english");
++      await btn("Open library").focus();
++      await key("Shift+Tab");
++      await key("Enter");
++      await page.locator(".create-library input").waitFor();
++      await page.setViewportSize({width:1280,height:800});
++      await go("multi");
++      await set({existing:true});
++      await click("打开、新建或管理图库");
++      await page.getByRole("menuitem",{name:"管理图库",exact:true}).click();
++      await btn("移除 参考").last().click();
++      await page.locator(".k-toast-action").first().click();
++      assert.deepEqual(await calls("unregister_library"),[{libraryId:"L2"}]);
++      assert.deepEqual(await calls("register_library"),[{root:"E:\\参考"}]);
++      console.log("undo",await calls("unregister_library"),await calls("register_library"));
++      assert.deepEqual(await page.evaluate(()=>[...demo.missing]),[]);
+       assert.deepEqual(failures, []);
+     } catch (e) {
+       console.log(failures);
+--- a/design/prototype/entry-evidence/steps.cjs
++++ b/design/prototype/entry-evidence/steps.cjs
+@@ -47,6 +47,7 @@
+   await key("Escape");
+   await btn("开始导入").waitFor({ state: "hidden" });
+   assert.deepEqual(await calls("start_import"), []);
++  await page.locator('[role="dialog"]:not(.k-toast), [role="menu"]').first().waitFor({state:"detached"});
+   await key("Control+o");
+   await click("开始导入");
+   await page.evaluate(() => demo.send("taskProgress", { progress: { done: 2, total: 4 } }));
+--- a/design/prototype/entry-evidence/fixture.jsx
++++ b/design/prototype/entry-evidence/fixture.jsx
+@@ -82,6 +82,7 @@
+           api.release = resolve;
+         })
+       : api.folder,
++  unregister_library: ({libraryId})=>{const i=rows.findIndex(r=>r.library.id===libraryId);if(i>=0)rows.splice(i,1);return null},
+   register_library: ({ root }) => {
+     if (!api.existing) throw { code: "libraryUnavailable", root, reason: { code: "notALibrary", path: root } };
+     return add(root, "参考");
