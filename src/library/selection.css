@@ -73,3 +73,15 @@
   filter: var(--overlay-stacked-blur);
   scale: 1.12;
 }
+/* 最小窗口放大到 200%：格子只剩四十来像素，最后一格放宽、字降一档，五位数也写得下；高仍随前四格 */
+@media (max-width: 360px) {
+  .permanent-delete .insp-strip:has(> [data-more]) {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.4fr);
+  }
+  .permanent-delete .insp-strip > [data-more] {
+    aspect-ratio: auto;
+  }
+  .permanent-delete .insp-strip > [data-more]::after {
+    font-size: 12px;
+  }
+}

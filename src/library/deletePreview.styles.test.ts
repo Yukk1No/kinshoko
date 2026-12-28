@@ -35,6 +35,12 @@ describe("永久删除确认框里的预览", () => {
     );
   });
 
+  it("最小窗口放大到 200% 时最后一格放宽，五位数的剩余张数不被裁掉", () => {
+    const narrow = selection.match(/@media \(max-width: 360px\) \{([\s\S]*?)\n\}/)?.[1] ?? "";
+    expect(narrow).toContain("grid-template-columns: repeat(4, minmax(0, 1fr)) minmax(0, 1.4fr);");
+    expect(narrow).toMatch(/> \[data-more\]::after \{\s*font-size: 12px;/);
+  });
+
   it("参考组名单与勾选图库用同一种分组名和行高", () => {
     expect(preview).toContain('<p className="k-section-label">{t("groupsIntro")}</p>');
     expect(cssRule(selection, ".permanent-delete-groups .k-list-row")["min-height"]).toBe("44px");
