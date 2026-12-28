@@ -1,0 +1,266 @@
+[
+  [
+    "source",
+    "after",
+    "c015c9202f483fb2256eda73c9a850d5a5c582ea806382c2b447a5657d7d148d",
+    "a826fbfd4b115c210d971c0b29ff7770fe5b3f8ec4770a887adb2f3fc382da90"
+  ],
+  [
+    "fixture",
+    "e56edfaabff816c83c8f3ba4c233106149c5cde59f293ad87349683c6237fac1"
+  ],
+  [
+    "port",
+    35999
+  ],
+  [
+    "Vite",
+    5427,
+    [
+      [
+        "127.0.0.1",
+        5427
+      ]
+    ]
+  ],
+  [
+    "headless",
+    5464,
+    "156.0.8078.79",
+    ".ux-8puf4kg6"
+  ],
+  [
+    "flow",
+    "desktop"
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "console",
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "captured",
+    "01-common",
+    "条件"
+  ],
+  [
+    "captured",
+    "02-preview",
+    "条件"
+  ],
+  [
+    "captured",
+    "07-cleared",
+    "条件"
+  ],
+  [
+    "flow",
+    "group"
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "console",
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "settled focus",
+    "submenu",
+    {
+      "tag": "BUTTON",
+      "name": "存为智能文件夹",
+      "css": "result-count-menu",
+      "inside": false,
+      "selected": ""
+    }
+  ],
+  [
+    "key q",
+    "submenu",
+    "逆光、柔光、侧光",
+    "逆光、柔光、侧光"
+  ],
+  [
+    "flow",
+    "narrow"
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "console",
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "captured",
+    "11-small",
+    "条件"
+  ],
+  [
+    "captured",
+    "12-focus",
+    "角色：千夏\n8 张"
+  ],
+  [
+    "captured",
+    "12b-long",
+    "海边车站与夏日黄昏的最后一班电车\n7 张"
+  ],
+  [
+    "captured",
+    "14-empty",
+    "条件"
+  ],
+  [
+    "captured",
+    "14b-whole",
+    "图库\n范围：工作参考 / 全部图片\n全部图片\n24\n工作参考\n24\n未归类\n16\n车站\n8\n逆光习作\n10\n私"
+  ],
+  [
+    "captured",
+    "15-kept",
+    "条件"
+  ],
+  [
+    "flow",
+    "reads"
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "console",
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "flow",
+    "more_entries"
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "console",
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "settled focus",
+    "direct",
+    {
+      "tag": "INPUT",
+      "name": "名称",
+      "css": "k-input smart-folder-name",
+      "inside": true,
+      "selected": "千夏"
+    }
+  ],
+  [
+    "key q",
+    "direct",
+    "千夏",
+    "q"
+  ],
+  [
+    "flow",
+    "common_states"
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "console",
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "flow",
+    "english"
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "console",
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "captured",
+    "24-en",
+    "Conditions"
+  ],
+  [
+    "browser closed",
+    5464
+  ],
+  [
+    "Vite closed",
+    5427,
+    []
+  ],
+  [
+    "profile removed",
+    true
+  ],
+  [
+    "PASS",
+    "after"
+  ]
+]

@@ -1,0 +1,274 @@
+[
+  [
+    "source",
+    "before",
+    "857e96cc0428c8741dc7b401067e8d18e4d1ccd4202ac60fb74e73053de8e8f2"
+  ],
+  [
+    "Vite",
+    2886,
+    [
+      [
+        "127.0.0.1",
+        2886
+      ]
+    ]
+  ],
+  [
+    "headless",
+    2923,
+    "156.0.8078.79",
+    "profile"
+  ],
+  [
+    "flow",
+    "desktop"
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "console",
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "captured",
+    "01-common",
+    "条件"
+  ],
+  [
+    "captured",
+    "02-preview",
+    "条件"
+  ],
+  [
+    "captured",
+    "03-source",
+    "条件"
+  ],
+  [
+    "captured",
+    "04-wait",
+    "条件"
+  ],
+  [
+    "captured",
+    "05-write-failed",
+    "新建"
+  ],
+  [
+    "captured",
+    "06-edit",
+    "条件"
+  ],
+  [
+    "captured",
+    "07-cleared",
+    "条件"
+  ],
+  [
+    "captured",
+    "08-restored",
+    "条件"
+  ],
+  [
+    "flow",
+    "group"
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "console",
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "captured",
+    "09-group",
+    "按“光线”任一标签查找"
+  ],
+  [
+    "captured",
+    "10-any",
+    "存为智能文件夹"
+  ],
+  [
+    "settled focus",
+    "submenu",
+    {
+      "tag": "BUTTON",
+      "name": "存为智能文件夹",
+      "css": "result-count-menu",
+      "inside": false,
+      "selected": ""
+    }
+  ],
+  [
+    "key q",
+    "submenu",
+    "逆光、柔光、侧光",
+    "逆光、柔光、侧光"
+  ],
+  [
+    "flow",
+    "narrow"
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "console",
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "captured",
+    "11-small",
+    "条件"
+  ],
+  [
+    "captured",
+    "12-focus",
+    "千夏\n8 张"
+  ],
+  [
+    "captured",
+    "12b-long",
+    "海边车站与夏日黄昏的最后一班电车\n7 张"
+  ],
+  [
+    "captured",
+    "13-choices",
+    "条件"
+  ],
+  [
+    "captured",
+    "14-empty",
+    "条件"
+  ],
+  [
+    "captured",
+    "15-kept",
+    "条件"
+  ],
+  [
+    "flow",
+    "reads"
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "console",
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "captured",
+    "16-candidate-failure",
+    "条件"
+  ],
+  [
+    "captured",
+    "17-no-match",
+    "条件"
+  ],
+  [
+    "captured",
+    "18-preview-failure",
+    "条件"
+  ],
+  [
+    "captured",
+    "19-read-again",
+    "条件"
+  ],
+  [
+    "flow",
+    "more_entries"
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "console",
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "settled focus",
+    "direct",
+    {
+      "tag": "BUTTON",
+      "name": "存为智能文件夹",
+      "css": "result-count-menu",
+      "inside": false,
+      "selected": ""
+    }
+  ],
+  [
+    "key q",
+    "direct",
+    "千夏",
+    "千夏"
+  ],
+  [
+    "captured",
+    "20-two-any",
+    "条件"
+  ],
+  [
+    "browser closed",
+    2923
+  ],
+  [
+    "Vite closed",
+    2886,
+    []
+  ],
+  [
+    "profile removed",
+    true
+  ],
+  [
+    "PASS",
+    "before"
+  ]
+]

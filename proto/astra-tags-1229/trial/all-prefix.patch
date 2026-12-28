@@ -1,0 +1,52 @@
+diff --git a/src/library/SmartFolderOutcome.tsx b/src/library/SmartFolderOutcome.tsx
+index 8d4682cc..07e2583d 100644
+--- a/src/library/SmartFolderOutcome.tsx
++++ b/src/library/SmartFolderOutcome.tsx
+@@ -11,7 +11,7 @@ import { i18n, useUiLang } from "../i18n";
+ import { errorText, isLensChanged, thumbnailUrl } from "../ipc";
+ import type { MirrorSnapshot } from "../ipc/backendMirror";
+ import { useBackendMirror, useBackendMirrors, useMirrorErrorReport } from "../ipc/useBackendMirror";
+-import { ratingName } from "../search/tagLabel";
++import { ratingName, tagName } from "../search/tagLabel";
+ import { resolvedTerm } from "../search/termResolution";
+ import {
+   commonTagsKey,
+@@ -44,10 +44,19 @@ export function useHeld<T>(value: T | null, keep: boolean, lens: string): T | nu
+
+ /** 一个条件写成名称：标签、文字、分级照原样，几项任一用顿号隔开；文件夹、日期这类项写不成时为 null。 */
+ export function conditionName(input: SearchInput["conditions"][number], resolved: Condition | undefined) {
++  return conditionText(input, resolved, (tag) => tag.name);
++}
++
++// 自动起名只取原名。让画师选择或去掉标签时，和条件框一样带上类别。
++function conditionText(
++  input: SearchInput["conditions"][number],
++  resolved: Condition | undefined,
++  label: typeof tagName,
++) {
+   const names = input.any.flatMap((item) => {
+     if (item.kind === "text") return [item.text];
+     const term = resolved && resolvedTerm(resolved, item);
+-    if (term?.kind === "tag") return [term.tag.name];
++    if (term?.kind === "tag") return [label(term.tag)];
+     if (term?.kind === "rating") return [ratingName(term.rating)];
+     return [];
+   });
+@@ -109,7 +118,7 @@ function Removals({
+       {found.map(({ value }, at) => {
+         const condition = input.conditions[at];
+         if (!value?.total || !condition) return null;
+-        const name = conditionName(condition, tree.conditions[at]);
++        const name = conditionText(condition, tree.conditions[at], tagName);
+         return (
+           <button key={keys[at]} type="button" className="k-btn is-quiet is-sm" onClick={() => onRemove(at)}>
+             <span className="k-label">
+@@ -164,7 +173,7 @@ function CommonTags({
+                   <Thumb key={card.id} card={card} px={128} />
+                 ))}
+               </span>
+-              <span className="smart-folder-tag-name">{tag.name}</span>{" "}
++              <span className="smart-folder-tag-name">{tagName(tag)}</span>{" "}
+               <span className="k-description smart-folder-tag-count">{t("tagCount", { count })}</span>
+             </button>
+           </li>

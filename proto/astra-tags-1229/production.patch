@@ -1,0 +1,196 @@
+diff --git a/src/library/SmartFolderOutcome.test.tsx b/src/library/SmartFolderOutcome.test.tsx
+new file mode 100644
+index 0000000000000000000000000000000000000000..e3d41fa032c606731c13c4ccb91a6ebec76ff36f
+--- /dev/null
++++ b/src/library/SmartFolderOutcome.test.tsx
+@@ -0,0 +1,74 @@
++import { fireEvent, render, screen } from "@testing-library/react";
++import { expect, it, vi } from "vitest";
++import type { TagLabel } from "../bindings/TagLabel";
++import { fakeBackend } from "../test/backend";
++import { conditionName, SmartFolderOutcome } from "./SmartFolderOutcome";
++
++const author: TagLabel = { id: "art", namespace: "artist", name: "千夏", untranslated: false, hasExternal: false };
++const character: TagLabel = { ...author, id: "char", namespace: "character" };
++const work: TagLabel = { ...author, id: "book", namespace: "work", name: "海边车站与夏日黄昏的最后一班电车" };
++const tags = [character, author];
++const props = {
++  libraryId: "L1",
++  scope: { kind: "library", libraryId: "L1", scope: { kind: "all" } },
++  generation: 1,
++  range: { kind: "library", name: "" },
++  whole: null,
++  saved: null,
++  safe: true,
++  open: true,
++  onError: vi.fn(),
++} as const;
++const ready = { loading: false, refreshing: false, error: null };
++
++it("同名同数的常用标签按类别区分，选中后交回对应身份", async () => {
++  fakeBackend.typed({
++    tagging_status: { state: "starting" },
++    smart_folder_common_tags: [
++      ...tags.map((tag) => ({ tag, count: 8, cards: [] })),
++      { tag: work, count: 7, cards: [] },
++    ],
++  });
++  const onTag = vi.fn();
++  render(
++    <SmartFolderOutcome
++      {...props}
++      input={{ conditions: [], exact: false }}
++      tree={{ ...ready, value: null }}
++      onTag={onTag}
++      onRemove={vi.fn()}
++    />,
++  );
++  fireEvent.click(await screen.findByRole("button", { name: "作者：千夏 8 张" }));
++  fireEvent.click(screen.getByRole("button", { name: "角色：千夏 8 张" }));
++  fireEvent.click(screen.getByRole("button", { name: `${work.name} 7 张` }));
++  expect(onTag.mock.calls).toEqual([["art"], ["char"], ["book"]]);
++});
++
++it("没有结果时能分清去掉哪个同名条件，自动起名仍用标签显示名", async () => {
++  fakeBackend.typed({
++    tagging_status: { state: "starting" },
++    workspace_browse: ({ query }) => ({
++      cards: [],
++      total: query.conditions.conditions.length === 2 ? 0 : 4,
++      nextCursor: null,
++      status: { revision: "r1", libraries: [] },
++    }),
++  });
++  const conditions = tags.map(({ id }) => ({ negate: false, any: [{ kind: "tag" as const, id, dismissed: [] }] }));
++  const tree = tags.map((tag) => ({ negate: false, any: [{ kind: "tag" as const, tag, similar: [] }] }));
++  const onRemove = vi.fn();
++  render(
++    <SmartFolderOutcome
++      {...props}
++      input={{ conditions, exact: false }}
++      tree={{ ...ready, value: { conditions: tree } }}
++      onTag={vi.fn()}
++      onRemove={onRemove}
++    />,
++  );
++  fireEvent.click(await screen.findByRole("button", { name: "去掉“作者：千夏”，有 4 张" }));
++  fireEvent.click(screen.getByRole("button", { name: "去掉“角色：千夏”，有 4 张" }));
++  expect(onRemove.mock.calls).toEqual([[1], [0]]);
++  expect(conditionName(conditions[0]!, tree[0])).toBe("千夏");
++});
+diff --git a/src/library/SmartFolderOutcome.tsx b/src/library/SmartFolderOutcome.tsx
+index 8d4682cc00fcf7d2e656bc7e00331e67dce82d55..844fb654a57689fdba37aef812e84f47f22bab39 100644
+--- a/src/library/SmartFolderOutcome.tsx
++++ b/src/library/SmartFolderOutcome.tsx
+@@ -10,9 +10,9 @@ import type { WorkspaceScope } from "../bindings/WorkspaceScope";
+ import { i18n, useUiLang } from "../i18n";
+ import { errorText, isLensChanged, thumbnailUrl } from "../ipc";
+ import type { MirrorSnapshot } from "../ipc/backendMirror";
+ import { useBackendMirror, useBackendMirrors, useMirrorErrorReport } from "../ipc/useBackendMirror";
+-import { ratingName } from "../search/tagLabel";
++import { ratingName, tagName } from "../search/tagLabel";
+ import { resolvedTerm } from "../search/termResolution";
+ import {
+   commonTagsKey,
+   commonTagsMirror,
+@@ -43,12 +43,21 @@ export function useHeld<T>(value: T | null, keep: boolean, lens: string): T | nu
+ }
+
+ /** 一个条件写成名称：标签、文字、分级照原样，几项任一用顿号隔开；文件夹、日期这类项写不成时为 null。 */
+ export function conditionName(input: SearchInput["conditions"][number], resolved: Condition | undefined) {
++  return conditionText(input, resolved, (tag) => tag.name);
++}
++
++// 自动起名沿用标签的显示名；去掉条件的按钮和条件框一样带上类别。
++function conditionText(
++  input: SearchInput["conditions"][number],
++  resolved: Condition | undefined,
++  label: typeof tagName,
++) {
+   const names = input.any.flatMap((item) => {
+     if (item.kind === "text") return [item.text];
+     const term = resolved && resolvedTerm(resolved, item);
+-    if (term?.kind === "tag") return [term.tag.name];
++    if (term?.kind === "tag") return [label(term.tag)];
+     if (term?.kind === "rating") return [ratingName(term.rating)];
+     return [];
+   });
+   return names.length > 0 ? names.join(i18n.t("search:listSeparator")) : null;
+@@ -104,13 +113,13 @@ function Removals({
+   const told = useRef<unknown>(null);
+   if (!failures.includes(told.current)) told.current = failures[0] ?? null;
+   useMirrorErrorReport(told.current, onError);
+   return (
+-    <>
++    <div className="smart-folder-removals">
+       {found.map(({ value }, at) => {
+         const condition = input.conditions[at];
+         if (!value?.total || !condition) return null;
+-        const name = conditionName(condition, tree.conditions[at]);
++        const name = conditionText(condition, tree.conditions[at], tagName);
+         return (
+           <button key={keys[at]} type="button" className="k-btn is-quiet is-sm" onClick={() => onRemove(at)}>
+             <span className="k-label">
+               {name === null
+@@ -119,9 +128,9 @@ function Removals({
+             </span>
+           </button>
+         );
+       })}
+-    </>
++    </div>
+   );
+ }
+
+ /** 还没写条件：这个范围里常见的标签，看着图挑。没有标签、或读不到时不列；读不到的原因另说一次。 */
+@@ -163,9 +172,13 @@ function CommonTags({
+                 {cards.map((card) => (
+                   <Thumb key={card.id} card={card} px={128} />
+                 ))}
+               </span>
+-              <span className="smart-folder-tag-name">{tag.name}</span>{" "}
++              <span className="smart-folder-tag-name">
++                {tags.some(({ tag: other }) => other.name === tag.name && other.namespace !== tag.namespace)
++                  ? tagName(tag)
++                  : tag.name}
++              </span>{" "}
+               <span className="k-description smart-folder-tag-count">{t("tagCount", { count })}</span>
+             </button>
+           </li>
+         ))}
+@@ -308,9 +321,9 @@ export function SmartFolderOutcome({
+           {t("readFailed", { error: errorText(failure) })}
+         </p>
+       )}
+       {count === 0 ? (
+-        <div className="smart-folder-removals">
++        <>
+           {whole && tree.value !== null && (
+             <Rescue
+               scope={whole.scope}
+               tree={tree.value}
+@@ -330,9 +343,9 @@ export function SmartFolderOutcome({
+               onRemove={onRemove}
+               onError={onError}
+             />
+           )}
+-        </div>
++        </>
+       ) : (
+         <div className="smart-folder-cards" aria-hidden="true">
+           {shown.map((card, at) => (
+             <span key={card.id} className="smart-folder-card">
+diff --git a/src/library/smart-folder-dialog.css b/src/library/smart-folder-dialog.css
+index eeb26c9c70765a0e58ea3f0bdccf6eec5ccbb3f7..fcc4a2e9af4817ac7886a9809200d6adde6500d1 100644
+--- a/src/library/smart-folder-dialog.css
++++ b/src/library/smart-folder-dialog.css
+@@ -293,8 +293,9 @@
+
+ .smart-folder-tag-name {
+   padding-left: 2px;
+   font-weight: 500;
++  word-break: keep-all;
+   overflow-wrap: anywhere;
+ }
+
+ .smart-folder-tag-count {

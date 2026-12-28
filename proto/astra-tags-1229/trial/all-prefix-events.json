@@ -1,0 +1,132 @@
+[
+  [
+    "source",
+    "trial-all",
+    "5f4b7efae74a52e12b9a56dd335f98d62fd07f96c05aa16d72460b7f6036b379",
+    "67cefdafdba48c714e715c7755ffcaff20cd8e40d5bc24131a387337abb0e1f8"
+  ],
+  [
+    "fixture",
+    "e56edfaabff816c83c8f3ba4c233106149c5cde59f293ad87349683c6237fac1"
+  ],
+  [
+    "port",
+    57977
+  ],
+  [
+    "Vite",
+    6598,
+    [
+      [
+        "127.0.0.1",
+        6598
+      ]
+    ]
+  ],
+  [
+    "headless",
+    6635,
+    "156.0.8078.79",
+    ".ux-39144kc0"
+  ],
+  [
+    "flow",
+    "desktop"
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "console",
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "captured",
+    "01-common",
+    "条件"
+  ],
+  [
+    "captured",
+    "02-preview",
+    "条件"
+  ],
+  [
+    "captured",
+    "07-cleared",
+    "条件"
+  ],
+  [
+    "flow",
+    "narrow"
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "console",
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "console",
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "captured",
+    "11-small",
+    "条件"
+  ],
+  [
+    "captured",
+    "12-focus",
+    "角色：千夏\n8 张"
+  ],
+  [
+    "captured",
+    "12b-long",
+    "作品：海边车站与夏日黄昏的最后一班电车\n7 张"
+  ],
+  [
+    "captured",
+    "14-empty",
+    "条件"
+  ],
+  [
+    "captured",
+    "14b-whole",
+    "图库\n范围：工作参考 / 全部图片\n全部图片\n24\n工作参考\n24\n未归类\n16\n车站\n8\n逆光习作\n10\n私"
+  ],
+  [
+    "captured",
+    "15-kept",
+    "条件"
+  ],
+  [
+    "browser closed",
+    6635
+  ],
+  [
+    "Vite closed",
+    6598,
+    []
+  ],
+  [
+    "profile removed",
+    true
+  ],
+  [
+    "PASS",
+    "trial-all"
+  ]
+]

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="data:,">
+<title>两个千夏 · 标签与智能文件夹实测</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f9f8f4;color:#262638;font:16px/1.65 system-ui,"Noto Sans CJK SC",sans-serif}
+main{width:min(1240px,92%);margin:auto;padding:38px 0 60px}
+header{display:flex;justify-content:space-between;align-items:baseline;gap:15px;flex-wrap:wrap;border-bottom:1px solid #d6d4cb;padding-bottom:14px}
+header strong{font-weight:650;letter-spacing:.08em;color:#614738}nav{display:flex;gap:24px;flex-wrap:wrap}
+a{color:#564059;text-decoration:underline;text-underline-offset:4px}button,a{font:inherit;cursor:pointer}
+h1{font:700 clamp(30px,4vw,46px)/1.32 system-ui,sans-serif;letter-spacing:-.025em;margin:32px 0 12px}
+h2{font-size:23px;margin:0 0 8px}p{max-width:78ch;margin:0 0 18px;color:#504e5a}small{font-size:13px;color:#6b6570}
+section{margin-top:32px}section + section{border-top:1px solid #d6d4cb;padding-top:25px}
+.row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}
+figure{margin:0;min-width:0}figure button{background:none;border:0;display:block;width:100%;padding:0;cursor:zoom-in}
+figure img{width:100%;height:auto;display:block;box-shadow:0 0 0 1px #25243a19}
+figcaption{display:flex;justify-content:space-between;gap:12px;align-items:baseline;padding:0 0 7px;font-weight:600}
+img{max-width:100%}figcaption small{font-weight:400;font-variant-numeric:tabular-nums}
+figure em{font-style:normal;color:#006453}a:focus-visible,button:focus-visible{outline:3px solid #b95220;outline-offset:3px}
+.group{border-bottom:1px solid #e2ded7;padding:15px 0 23px}summary{cursor:pointer;font-size:18px;font-weight:600;padding:6px}
+.group .row{padding-top:14px}.group p{padding:16px 0 0 0;margin:0}.single{grid-template-columns:minmax(0,875px)}
+footer{margin-top:32px;color:#615b67;font-size:14px}
+dialog{width:96vw;height:96dvh;max-width:96vw;max-height:96dvh;padding:0;border:0;background:#12121a;color:white}
+dialog::backdrop{background:#181423dd}dialog[open]{display:flex;flex-direction:column}
+.bar{display:flex;align-items:center;gap:18px;flex-wrap:wrap;padding:12px 20px}.bar strong{flex:auto}
+.bar a,.bar button{color:white;background:none;border:0;padding:5px}.bar button:hover{text-decoration:underline}
+#view{flex:1;overflow:auto;display:grid;place-items:safe center}#view img{max-height:calc(96dvh - 82px);cursor:zoom-in}
+#view.full img{max-width:none;max-height:none;cursor:zoom-out}#view.full{display:block}
+@media(max-width:820px){main{padding-top:24px}.row{grid-template-columns:1fr}nav{gap:15px}.bar{gap:6px}.bar strong{flex-basis:100%}#view img{max-height:calc(96dvh - 145px)}}
+</style>
+<main id="top">
+<header><strong>KINSHOKO　/　UX-TAGS</strong><nav><a href="#choose">选标签</a><a href="#remove">改条件</a><a href="#journey">完整流程</a><a href="#trial">舍弃的版本</a></nav></header>
+<h1>两个“千夏”，选谁、去掉谁？</h1>
+<p>作者与角色各有 8 张图，前三张完全相同。把条件框里已有的类别带到作选择的地方，就能在点下去前看出区别。常用卡只在同屏跨类别重名时补字。</p>
+<small>原版 41a40afc　·　真实 App　·　24 张合成样张　·　45 张 2× PNG　·　点击任一截图放大或下载</small>
+<section id="choose"><h2>选之前，看清是作者还是角色</h2><div class="row"><figure><figcaption><span>原版</span><small>1072 × 420</small></figcaption><button type="button" data-file="before-01-common-detail.png" aria-label="放大 原版 · 01-common-detail"><img loading="lazy" width="1072" height="420" src="before/01-common-detail.png" alt="原版 · 01-common-detail"></button></figure>
+<figure><figcaption><span>推荐原型</span><small>1072 × 420</small></figcaption><button type="button" data-file="after-01-common-detail.png" aria-label="放大 推荐原型 · 01-common-detail"><img loading="lazy" width="1072" height="420" src="after/01-common-detail.png" alt="推荐原型 · 01-common-detail"></button></figure>
+</div>
+</section><section id="remove"><h2>没有结果，先决定要不要换范围</h2><p>两条条件都要，就切到整个图库看 3 张。只想要车站里的角色，就去掉作者，看 4 张。两个去掉按钮和条件的顺序一致。</p><div class="row"><figure><figcaption><span>原版</span><small>1104 × 356</small></figcaption><button type="button" data-file="before-14-empty-detail.png" aria-label="放大 原版 · 14-empty-detail"><img loading="lazy" width="1104" height="356" src="before/14-empty-detail.png" alt="原版 · 14-empty-detail"></button></figure>
+<figure><figcaption><span>推荐原型</span><small>1104 × 432</small></figcaption><button type="button" data-file="after-14-empty-detail.png" aria-label="放大 推荐原型 · 14-empty-detail"><img loading="lazy" width="1104" height="432" src="after/14-empty-detail.png" alt="推荐原型 · 14-empty-detail"></button></figure>
+</div>
+</section><section id="journey"><h2>从新建到失败恢复</h2><p>按顺序展开看整窗。只在有对照价值的状态保存前后两版。其他状态也在两轮操作中执行。</p><details class="group" id="frame-01"><summary>01　新建时，第一行中间是作者，右侧是角色。原版两张卡和按钮名称完全相同。</summary><div class="row"><figure><figcaption><span>原版</span><small>2560 × 1600</small></figcaption><button type="button" data-file="before-01-common.png" aria-label="放大 原版 · 01-common"><img loading="lazy" width="2560" height="1600" src="before/01-common.png" alt="原版 · 01-common"></button></figure>
+<figure><figcaption><span>推荐原型</span><small>2560 × 1600</small></figcaption><button type="button" data-file="after-01-common.png" aria-label="放大 推荐原型 · 01-common"><img loading="lazy" width="2560" height="1600" src="after/01-common.png" alt="推荐原型 · 01-common"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-02"><summary>02　选角色后，名称自动填“千夏”。左边显示 8 张，末格 +3，右边解释以后如何收图。</summary><div class="row"><figure><figcaption><span>原版</span><small>2560 × 1600</small></figcaption><button type="button" data-file="before-02-preview.png" aria-label="放大 原版 · 02-preview"><img loading="lazy" width="2560" height="1600" src="before/02-preview.png" alt="原版 · 02-preview"></button></figure>
+<figure><figcaption><span>推荐原型</span><small>2560 × 1600</small></figcaption><button type="button" data-file="after-02-preview.png" aria-label="放大 推荐原型 · 02-preview"><img loading="lazy" width="2560" height="1600" src="after/02-preview.png" alt="推荐原型 · 02-preview"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-03"><summary>03　两个一般标签都叫薄雾。输入后按两次 ↓，选中来源名称 haze，按回车命中 1 张。</summary><div class="row single"><figure><figcaption><span>原版</span><small>2560 × 1600</small></figcaption><button type="button" data-file="before-03-source.png" aria-label="放大 原版 · 03-source"><img loading="lazy" width="2560" height="1600" src="before/03-source.png" alt="原版 · 03-source"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-04"><summary>04　加逆光，挂起预览。张数变为省略号，旧图和 +3 仍在，容易看作新结果。</summary><div class="row single"><figure><figcaption><span>原版</span><small>2560 × 1600</small></figcaption><button type="button" data-file="before-04-wait.png" aria-label="放大 原版 · 04-wait"><img loading="lazy" width="2560" height="1600" src="before/04-wait.png" alt="原版 · 04-wait"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-05"><summary>05　创建请求被样例拒绝。红字靠近条件，手写名称和 4 张预览都保留。再次新建成功。</summary><div class="row single"><figure><figcaption><span>原版</span><small>2560 × 1600</small></figcaption><button type="button" data-file="before-05-write-failed.png" aria-label="放大 原版 · 05-write-failed"><img loading="lazy" width="2560" height="1600" src="before/05-write-failed.png" alt="原版 · 05-write-failed"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-06"><summary>06　编辑时去掉逆光，“原 4 张 → 现 8 张”直接交代了操作后果。</summary><div class="row single"><figure><figcaption><span>原版</span><small>2560 × 1600</small></figcaption><button type="button" data-file="before-06-edit.png" aria-label="放大 原版 · 06-edit"><img loading="lazy" width="2560" height="1600" src="before/06-edit.png" alt="原版 · 06-edit"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-07"><summary>07　退格去掉最后一项，保存禁用。手写名保留，原型的常用卡仍能按类别选。</summary><div class="row"><figure><figcaption><span>原版</span><small>2560 × 1600</small></figcaption><button type="button" data-file="before-07-cleared.png" aria-label="放大 原版 · 07-cleared"><img loading="lazy" width="2560" height="1600" src="before/07-cleared.png" alt="原版 · 07-cleared"></button></figure>
+<figure><figcaption><span>推荐原型</span><small>2560 × 1600</small></figcaption><button type="button" data-file="after-07-cleared.png" aria-label="放大 推荐原型 · 07-cleared"><img loading="lazy" width="2560" height="1600" src="after/07-cleared.png" alt="推荐原型 · 07-cleared"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-08"><summary>08　候选打开时先 Esc 清输入，再 Esc 退出。重新编辑仍有两条已存条件，4 张。</summary><div class="row single"><figure><figcaption><span>原版</span><small>2560 × 1600</small></figcaption><button type="button" data-file="before-08-restored.png" aria-label="放大 原版 · 08-restored"><img loading="lazy" width="2560" height="1600" src="before/08-restored.png" alt="原版 · 08-restored"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-09"><summary>09　光线分组点“任一成员”可再点撤销。三种光线有重复图片，共 18 张。</summary><div class="row single"><figure><figcaption><span>原版</span><small>2560 × 1600</small></figcaption><button type="button" data-file="before-09-group.png" aria-label="放大 原版 · 09-group"><img loading="lazy" width="2560" height="1600" src="before/09-group.png" alt="原版 · 09-group"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-10"><summary>10　三项在一个条件中，排除整组后剩 6 张。二级菜单关闭时，焦点从名称框退回底层按钮。</summary><div class="row single"><figure><figcaption><span>原版</span><small>2560 × 1600</small></figcaption><button type="button" data-file="before-10-any.png" aria-label="放大 原版 · 10-any"><img loading="lazy" width="2560" height="1600" src="before/10-any.png" alt="原版 · 10-any"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-11"><summary>11　车站下新建，默认放在车站，收图范围仍为整个图库。第二行只露出边缘。</summary><div class="row"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-11-small.png" aria-label="放大 原版 · 11-small"><img loading="lazy" width="1280" height="960" src="before/11-small.png" alt="原版 · 11-small"></button></figure>
+<figure><figcaption><span>推荐原型</span><small>1280 × 960</small></figcaption><button type="button" data-file="after-11-small.png" aria-label="放大 推荐原型 · 11-small"><img loading="lazy" width="1280" height="960" src="after/11-small.png" alt="推荐原型 · 11-small"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-12"><summary>12　按四次 Tab。右侧金色环清楚，原型还能读出角色类别。</summary><div class="row"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-12-focus.png" aria-label="放大 原版 · 12-focus"><img loading="lazy" width="1280" height="960" src="before/12-focus.png" alt="原版 · 12-focus"></button></figure>
+<figure><figcaption><span>推荐原型</span><small>1280 × 960</small></figcaption><button type="button" data-file="after-12-focus.png" aria-label="放大 推荐原型 · 12-focus"><img loading="lazy" width="1280" height="960" src="after/12-focus.png" alt="推荐原型 · 12-focus"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-12b"><summary>12b　再按 Tab，长作品名滚入视区。原型保持两行，双薄雾仍需输入名字后看来源。</summary><div class="row"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-12b-long.png" aria-label="放大 原版 · 12b-long"><img loading="lazy" width="1280" height="960" src="before/12b-long.png" alt="原版 · 12b-long"></button></figure>
+<figure><figcaption><span>推荐原型</span><small>1280 × 960</small></figcaption><button type="button" data-file="after-12b-long.png" aria-label="放大 推荐原型 · 12b-long"><img loading="lazy" width="1280" height="960" src="after/12b-long.png" alt="推荐原型 · 12b-long"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-13"><summary>13　车站内先选角色再输入千夏。首行是文字查找，下面两个标签旁的 8 是工作区计数。</summary><div class="row single"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-13-choices.png" aria-label="放大 原版 · 13-choices"><img loading="lazy" width="1280" height="960" src="before/13-choices.png" alt="原版 · 13-choices"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-14"><summary>14　同时限制作者和角色，在车站为零。原型把切范围和去掉条件单独排列，高度增加 38 CSS 像素。</summary><div class="row"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-14-empty.png" aria-label="放大 原版 · 14-empty"><img loading="lazy" width="1280" height="960" src="before/14-empty.png" alt="原版 · 14-empty"></button></figure>
+<figure><figcaption><span>推荐原型</span><small>1280 × 960</small></figcaption><button type="button" data-file="after-14-empty.png" aria-label="放大 推荐原型 · 14-empty"><img loading="lazy" width="1280" height="960" src="after/14-empty.png" alt="推荐原型 · 14-empty"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-14b"><summary>14b　保留两条条件，放宽到整个图库，预览 3 张。放置位置仍是车站。</summary><div class="row"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-14b-whole.png" aria-label="放大 原版 · 14b-whole"><img loading="lazy" width="1280" height="960" src="before/14b-whole.png" alt="原版 · 14b-whole"></button></figure>
+<figure><figcaption><span>推荐原型</span><small>1280 × 960</small></figcaption><button type="button" data-file="after-14b-whole.png" aria-label="放大 推荐原型 · 14b-whole"><img loading="lazy" width="1280" height="960" src="after/14b-whole.png" alt="推荐原型 · 14b-whole"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-15"><summary>15　切回车站，只去掉作者。角色仍在，输入框重新获得焦点，保存的身份是 char。</summary><div class="row"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-15-kept.png" aria-label="放大 原版 · 15-kept"><img loading="lazy" width="1280" height="960" src="before/15-kept.png" alt="原版 · 15-kept"></button></figure>
+<figure><figcaption><span>推荐原型</span><small>1280 × 960</small></figcaption><button type="button" data-file="after-15-kept.png" aria-label="放大 推荐原型 · 15-kept"><img loading="lazy" width="1280" height="960" src="after/15-kept.png" alt="推荐原型 · 15-kept"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-16"><summary>16　模拟读取候选失败，仍可按文字查找，画面难以看出读取失败。</summary><div class="row single"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-16-candidate-failure.png" aria-label="放大 原版 · 16-candidate-failure"><img loading="lazy" width="1280" height="960" src="before/16-candidate-failure.png" alt="原版 · 16-candidate-failure"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-17"><summary>17　输入无匹配的词。与图 16 同样只剩文字选项。</summary><div class="row single"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-17-no-match.png" aria-label="放大 原版 · 17-no-match"><img loading="lazy" width="1280" height="960" src="before/17-no-match.png" alt="原版 · 17-no-match"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-18"><summary>18　预览读取失败有明确红字，原来输入的名称和条件保留。</summary><div class="row single"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-18-preview-failure.png" aria-label="放大 原版 · 18-preview-failure"><img loading="lazy" width="1280" height="960" src="before/18-preview-failure.png" alt="原版 · 18-preview-failure"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-19"><summary>19　切精确查找并加逆光，重新读取成功，4 张图。取消后迟到的回复没带进新草稿。</summary><div class="row single"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-19-read-again.png" aria-label="放大 原版 · 19-read-again"><img loading="lazy" width="1280" height="960" src="before/19-read-again.png" alt="原版 · 19-read-again"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-20"><summary>20　Alt+Enter 合入上一条，两个千夏用顿号列在一起。8 + 8 − 3 = 13，保持现行 #516 规则。</summary><div class="row single"><figure><figcaption><span>原版</span><small>2000 × 1240</small></figcaption><button type="button" data-file="before-20-two-any.png" aria-label="放大 原版 · 20-two-any"><img loading="lazy" width="2000" height="1240" src="before/20-two-any.png" alt="原版 · 20-two-any"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-21"><summary>21　挂起常用标签读取，条件框可输入，标签区暂时没有内容。</summary><div class="row single"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-21-common-loading.png" aria-label="放大 原版 · 21-common-loading"><img loading="lazy" width="1280" height="960" src="before/21-common-loading.png" alt="原版 · 21-common-loading"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-22"><summary>22　切换精确查找，注入常用标签读取失败。顶部出现通知，切回后卡片恢复。</summary><div class="row single"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-22-common-failed.png" aria-label="放大 原版 · 22-common-failed"><img loading="lazy" width="1280" height="960" src="before/22-common-failed.png" alt="原版 · 22-common-failed"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-23"><summary>23　马上切到空图库，上一次错误通知仍可见。下一张是在新页面单独打开的对照。</summary><div class="row single"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-23-common-empty.png" aria-label="放大 原版 · 23-common-empty"><img loading="lazy" width="1280" height="960" src="before/23-common-empty.png" alt="原版 · 23-common-empty"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-23b"><summary>23b　同一个空图库直接进入。0 张、无常用项、没有错误提示。</summary><div class="row single"><figure><figcaption><span>独立空图库</span><small>1280 × 960</small></figcaption><button type="button" data-file="empty-23b-empty-clean.png" aria-label="放大 独立空图库 · 23b-empty-clean"><img loading="lazy" width="1280" height="960" src="empty/23b-empty-clean.png" alt="独立空图库 · 23b-empty-clean"></button></figure>
+</div>
+</details>
+<details class="group" id="frame-24"><summary>24　英文 UI 使用同一批中文标签。角色名称在下一行完整显示，右卡仍高于同排另两张。</summary><div class="row"><figure><figcaption><span>原版</span><small>1280 × 960</small></figcaption><button type="button" data-file="before-24-en.png" aria-label="放大 原版 · 24-en"><img loading="lazy" width="1280" height="960" src="before/24-en.png" alt="原版 · 24-en"></button></figure>
+<figure><figcaption><span>推荐原型</span><small>1280 × 960</small></figcaption><button type="button" data-file="after-24-en.png" aria-label="放大 推荐原型 · 24-en"><img loading="lazy" width="1280" height="960" src="after/24-en.png" alt="推荐原型 · 24-en"></button></figure>
+</div>
+</details>
+</section><section id="trial"><h2>为什么舍弃这两次试验</h2><p>给每个类别都加前缀，会把长标题挤出一个孤字。直接把去掉按钮接在切范围后面，又会让两个同类动作分家。</p><div class="row"><figure><figcaption><span>全部加类别 · 日间</span><small>1072 × 460</small></figcaption><button type="button" data-file="trial-01-common-detail.png" aria-label="放大 全部加类别 · 日间 · 01-common-detail"><img loading="lazy" width="1072" height="460" src="trial/01-common-detail.png" alt="全部加类别 · 日间 · 01-common-detail"></button></figure>
+<figure><figcaption><span>按钮混排 · 夜间</span><small>1104 × 420</small></figcaption><button type="button" data-file="trial-14-empty-detail.png" aria-label="放大 按钮混排 · 夜间 · 14-empty-detail"><img loading="lazy" width="1104" height="420" src="trial/14-empty-detail.png" alt="按钮混排 · 夜间 · 14-empty-detail"></button></figure>
+</div>
+<p style="margin-top:24px">窄窗下作品名用了三行。另一版保留了长标题的两行，但把角色名拆开了。推荐版只在重名时补类别，并让短名字尽量一起换行。</p><div class="row"><figure><figcaption><span>全部加类别 · 滚动后</span><small>1280 × 960</small></figcaption><button type="button" data-file="trial-12b-long.png" aria-label="放大 全部加类别 · 滚动后 · 12b-long"><img loading="lazy" width="1280" height="960" src="trial/12b-long.png" alt="全部加类别 · 滚动后 · 12b-long"></button></figure>
+<figure><figcaption><span>英文前缀 · 人名被拆开</span><small>1280 × 960</small></figcaption><button type="button" data-file="trial-24-en.png" aria-label="放大 英文前缀 · 人名被拆开 · 24-en"><img loading="lazy" width="1280" height="960" src="trial/24-en.png" alt="英文前缀 · 人名被拆开 · 24-en"></button></figure>
+</div>
+</section><footer>仅供原型评审。单个无头 Chromium 在 1280×800、640×480 和 1000×620 视窗串行截图。样例 IPC 验证界面反馈，未验证 Windows 真机与后端。<br>核对了 7 / 9 个编辑器入口，未走长图库名单和主墙失效页。<a href="#top">回到上方</a></footer>
+</main>
+<dialog aria-labelledby="title"><div class="bar"><strong id="title"></strong><button id="zoom" type="button">原始像素</button><a id="save" download>下载 PNG</a><button id="dismiss" type="button">关闭</button></div><div id="view" tabindex="0"><img alt=""></div></dialog>
+<script>
+const get=id=>document.getElementById(id);
+const pane=document.querySelector('dialog'), view=get('view'), image=view.querySelector('img');
+function zoom(full){view.classList.toggle('full',full);get('zoom').textContent=full?'适应窗口':'原始像素';view.scrollTop=view.scrollLeft=0}
+document.querySelectorAll('figure button').forEach(button=>button.onclick=()=>{
+  const source=button.firstElementChild;
+  image.src=source.src;image.alt=source.alt;get('title').textContent=source.alt;
+  get('save').href=source.src;get('save').download=button.dataset.file;
+  zoom(false);pane.showModal();
+});
+get('zoom').onclick=image.onclick=()=>zoom(!view.classList.contains('full'));
+get('dismiss').onclick=()=>pane.close();
+</script></html>

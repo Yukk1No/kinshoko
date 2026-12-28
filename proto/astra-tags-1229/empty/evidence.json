@@ -1,0 +1,69 @@
+[
+  {
+    "label": "23b-empty-clean",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "light",
+      "focus": "条件",
+      "title": "",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n0 张\n放在\n私人收藏\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "isolated_empty",
+    "calls": [
+      {
+        "op": "smart_folder_common_tags",
+        "args": {
+          "scope": {
+            "kind": "library",
+            "libraryId": "L2",
+            "scope": {
+              "kind": "all"
+            }
+          },
+          "lang": "zh-CN",
+          "limit": 6,
+          "exact": false,
+          "safeMode": true
+        },
+        "fault": null
+      }
+    ],
+    "saved": [
+      {
+        "id": "S1",
+        "name": "逆光习作",
+        "parentId": null,
+        "folderId": null,
+        "ord": 0,
+        "editToken": "v1",
+        "invalidReferences": [],
+        "scope": {
+          "kind": "library"
+        },
+        "scopeBase": {
+          "kind": "library"
+        },
+        "query": {
+          "exact": false,
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "id": "rim",
+                  "dismissed": []
+                }
+              ],
+              "negate": false
+            }
+          ]
+        }
+      }
+    ],
+    "missing": []
+  }
+]

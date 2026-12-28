@@ -1,0 +1,4051 @@
+[
+  {
+    "label": "01-common",
+    "info": {
+      "width": 1280,
+      "height": 800,
+      "theme": "light",
+      "focus": "条件",
+      "title": "",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24 张\n整个图库里的常用标签\n逆光\n10 张\n作者：千夏\n8 张\n角色：千夏\n8 张\n海边车站与夏日黄昏的最后一班电车\n7 张\n薄雾\n6 张\n薄雾\n6 张\n放在\n工作参考\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "02-preview",
+    "info": {
+      "width": 1280,
+      "height": 800,
+      "theme": "light",
+      "focus": "条件",
+      "title": "千夏",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24 张\n角色：千夏\n当前符合 8 张\n之后有符合的新图会自动收进来\n+3\n放在\n工作参考\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "03-source",
+    "info": {
+      "width": 1280,
+      "height": 800,
+      "theme": "light",
+      "focus": "条件",
+      "title": "千夏",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24 张\n角色：千夏\n当前符合 8 张\n之后有符合的新图会自动收进来\n+3\n放在\n工作参考\n取消\n新建",
+      "options": [
+        "查找“薄雾”",
+        "薄雾\n原名 mist\n6",
+        "薄雾\n原名 haze\n6"
+      ]
+    }
+  },
+  {
+    "label": "04-wait",
+    "info": {
+      "width": 1280,
+      "height": 800,
+      "theme": "light",
+      "focus": "条件",
+      "title": "千夏的逆光练习",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24 张\n角色：千夏\n逆光\n当前符合 … 张\n之后有符合的新图会自动收进来\n+3\n放在\n工作参考\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "05-write-failed",
+    "info": {
+      "width": 1280,
+      "height": 800,
+      "theme": "light",
+      "focus": "新建",
+      "title": "千夏的逆光练习",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24 张\n角色：千夏\n逆光\n\n无法新建：图库暂时无法访问\n\n当前符合 4 张\n之后有符合的新图会自动收进来\n放在\n工作参考\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "06-edit",
+    "info": {
+      "width": 1280,
+      "height": 800,
+      "theme": "light",
+      "focus": "条件",
+      "title": "千夏的逆光练习",
+      "dialog": "编辑条件\n收图范围\n整个图库\n24 张\n角色：千夏\n原 4 张 → 现 8 张\n之后有符合的新图会自动收进来\n+3\n放在\n工作参考\n取消\n保存",
+      "options": []
+    }
+  },
+  {
+    "label": "07-cleared",
+    "info": {
+      "width": 1280,
+      "height": 800,
+      "theme": "light",
+      "focus": "条件",
+      "title": "千夏的逆光练习",
+      "dialog": "编辑条件\n收图范围\n整个图库\n24 张\n整个图库里的常用标签\n逆光\n10 张\n作者：千夏\n8 张\n角色：千夏\n8 张\n海边车站与夏日黄昏的最后一班电车\n7 张\n薄雾\n6 张\n薄雾\n6 张\n放在\n工作参考\n取消\n保存",
+      "options": []
+    }
+  },
+  {
+    "label": "08-restored",
+    "info": {
+      "width": 1280,
+      "height": 800,
+      "theme": "light",
+      "focus": "条件",
+      "title": "千夏的逆光练习",
+      "dialog": "编辑条件\n收图范围\n整个图库\n24 张\n角色：千夏\n逆光\n当前符合 4 张\n之后有符合的新图会自动收进来\n放在\n工作参考\n取消\n保存",
+      "options": []
+    }
+  },
+  {
+    "label": "desktop",
+    "calls": [
+      {
+        "op": "smart_folder_common_tags",
+        "args": {
+          "scope": {
+            "kind": "library",
+            "libraryId": "L1",
+            "scope": {
+              "kind": "all"
+            }
+          },
+          "lang": "zh-CN",
+          "limit": 6,
+          "exact": false,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_candidates",
+        "args": {
+          "text": "薄雾",
+          "lang": "zh-CN",
+          "limit": 8,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              },
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "mist2",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                },
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "mist2",
+                        "name": "薄雾",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_candidates",
+        "args": {
+          "text": "逆光",
+          "lang": "zh-CN",
+          "limit": 8,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              },
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "rim",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                },
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "rim",
+                        "name": "逆光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": "hold"
+      },
+      {
+        "op": "create_smart_folder",
+        "args": {
+          "libraryId": "L1",
+          "edit": {
+            "scope": {
+              "kind": "library"
+            },
+            "name": "千夏的逆光练习",
+            "parent": null,
+            "containingFolderId": null,
+            "query": {
+              "conditions": [
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "id": "char",
+                      "dismissed": []
+                    }
+                  ],
+                  "negate": false
+                },
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "id": "rim",
+                      "dismissed": []
+                    }
+                  ],
+                  "negate": false
+                }
+              ],
+              "exact": false
+            }
+          }
+        },
+        "fault": "fail"
+      },
+      {
+        "op": "create_smart_folder",
+        "args": {
+          "libraryId": "L1",
+          "edit": {
+            "scope": {
+              "kind": "library"
+            },
+            "name": "千夏的逆光练习",
+            "parent": null,
+            "containingFolderId": null,
+            "query": {
+              "conditions": [
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "id": "char",
+                      "dismissed": []
+                    }
+                  ],
+                  "negate": false
+                },
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "id": "rim",
+                      "dismissed": []
+                    }
+                  ],
+                  "negate": false
+                }
+              ],
+              "exact": false
+            }
+          }
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                },
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "rim",
+                        "name": "逆光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              },
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "rim",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "smartFolder",
+              "libraryId": "L1",
+              "id": "S2"
+            },
+            "conditions": {
+              "conditions": []
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "smart_folder_common_tags",
+        "args": {
+          "scope": {
+            "kind": "library",
+            "libraryId": "L1",
+            "scope": {
+              "kind": "all"
+            }
+          },
+          "lang": "zh-CN",
+          "limit": 6,
+          "exact": false,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_candidates",
+        "args": {
+          "text": "千夏",
+          "lang": "zh-CN",
+          "limit": 8,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "smartFolder",
+              "libraryId": "L1",
+              "id": "S2"
+            },
+            "conditions": {
+              "conditions": []
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "edit_smart_folder",
+        "args": {
+          "libraryId": "L1",
+          "folderId": "S2",
+          "expectedToken": "v2",
+          "edit": {
+            "scope": {
+              "kind": "library"
+            },
+            "name": "千夏的逆光练习",
+            "parent": null,
+            "containingFolderId": null,
+            "query": {
+              "conditions": [
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "id": "char",
+                      "dismissed": []
+                    }
+                  ],
+                  "negate": false
+                }
+              ],
+              "exact": false
+            }
+          }
+        },
+        "fault": "fail"
+      },
+      {
+        "op": "edit_smart_folder",
+        "args": {
+          "libraryId": "L1",
+          "folderId": "S2",
+          "expectedToken": "v2",
+          "edit": {
+            "scope": {
+              "kind": "library"
+            },
+            "name": "千夏的逆光练习",
+            "parent": null,
+            "containingFolderId": null,
+            "query": {
+              "conditions": [
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "id": "char",
+                      "dismissed": []
+                    }
+                  ],
+                  "negate": false
+                }
+              ],
+              "exact": false
+            }
+          }
+        },
+        "fault": "hold"
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "smartFolder",
+              "libraryId": "L1",
+              "id": "S2"
+            },
+            "conditions": {
+              "conditions": []
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      }
+    ],
+    "saved": [
+      {
+        "id": "S1",
+        "name": "逆光习作",
+        "parentId": null,
+        "folderId": null,
+        "ord": 0,
+        "editToken": "v1",
+        "invalidReferences": [],
+        "scope": {
+          "kind": "library"
+        },
+        "scopeBase": {
+          "kind": "library"
+        },
+        "query": {
+          "exact": false,
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "id": "rim",
+                  "dismissed": []
+                }
+              ],
+              "negate": false
+            }
+          ]
+        }
+      },
+      {
+        "id": "S2",
+        "ord": 1,
+        "editToken": "v2",
+        "invalidReferences": [],
+        "name": "千夏的逆光练习",
+        "parentId": null,
+        "folderId": null,
+        "scope": {
+          "kind": "library"
+        },
+        "scopeBase": {
+          "kind": "library"
+        },
+        "query": {
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "id": "char",
+                  "dismissed": []
+                }
+              ],
+              "negate": false
+            }
+          ],
+          "exact": false
+        }
+      }
+    ],
+    "missing": []
+  },
+  {
+    "label": "09-group",
+    "info": {
+      "width": 1280,
+      "height": 800,
+      "theme": "dark",
+      "focus": "按“光线”任一标签查找",
+      "title": null,
+      "dialog": null,
+      "options": []
+    }
+  },
+  {
+    "label": "10-any",
+    "info": {
+      "width": 1280,
+      "height": 800,
+      "theme": "dark",
+      "focus": "存为智能文件夹",
+      "title": "逆光、柔光、侧光",
+      "dialog": "存为智能文件夹\n收图范围\n整个图库\n24 张\n3 项任一逆光、\n或\n柔光、\n或\n侧光\n当前符合 18 张\n之后有符合的新图会自动收进来\n+13\n放在\n工作参考\n取消\n保存",
+      "options": []
+    }
+  },
+  {
+    "entry": "submenu",
+    "focus": {
+      "tag": "BUTTON",
+      "name": "存为智能文件夹",
+      "css": "result-count-menu",
+      "inside": false,
+      "selected": ""
+    },
+    "sequence": [
+      {
+        "ms": 138,
+        "node": "BUTTON",
+        "label": "存为智能文件夹",
+        "css": "result-count-menu",
+        "inside": false
+      },
+      {
+        "ms": 281,
+        "node": "DIV",
+        "label": "存为智能文件夹",
+        "css": "k-popup ",
+        "inside": false
+      },
+      {
+        "ms": 425,
+        "node": "DIV",
+        "label": null,
+        "css": "k-item is-sub",
+        "inside": false
+      },
+      {
+        "ms": 1066,
+        "node": "DIV",
+        "label": "存为智能文件夹",
+        "css": "k-popup ",
+        "inside": false
+      },
+      {
+        "ms": 1074,
+        "node": "DIV",
+        "label": null,
+        "css": "k-item ",
+        "inside": false
+      },
+      {
+        "ms": 1212,
+        "node": "INPUT",
+        "label": "名称",
+        "css": "k-input smart-folder-name",
+        "inside": true
+      },
+      {
+        "ms": 1469,
+        "node": "BUTTON",
+        "label": "存为智能文件夹",
+        "css": "result-count-menu",
+        "inside": false
+      }
+    ]
+  },
+  {
+    "label": "group",
+    "calls": [
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "rim",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "soft",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "side",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "rim",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "soft",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "side",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "rim",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "soft",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "side",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "rim",
+                        "name": "逆光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "soft",
+                        "name": "柔光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "side",
+                        "name": "侧光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "rim",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "soft",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "side",
+                    "dismissed": []
+                  }
+                ],
+                "negate": true
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": true,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "rim",
+                        "name": "逆光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "soft",
+                        "name": "柔光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "side",
+                        "name": "侧光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "rim",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "soft",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "side",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "rim",
+                        "name": "逆光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "soft",
+                        "name": "柔光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "side",
+                        "name": "侧光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "create_smart_folder",
+        "args": {
+          "libraryId": "L1",
+          "edit": {
+            "scope": {
+              "kind": "library"
+            },
+            "name": "逆光、柔光、侧光",
+            "parent": null,
+            "containingFolderId": null,
+            "query": {
+              "conditions": [
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "id": "rim",
+                      "dismissed": []
+                    },
+                    {
+                      "kind": "tag",
+                      "id": "soft",
+                      "dismissed": []
+                    },
+                    {
+                      "kind": "tag",
+                      "id": "side",
+                      "dismissed": []
+                    }
+                  ],
+                  "negate": false
+                }
+              ],
+              "exact": false
+            }
+          }
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "rim",
+                        "name": "逆光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "soft",
+                        "name": "柔光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "side",
+                        "name": "侧光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "rim",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "soft",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "side",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      }
+    ],
+    "saved": [
+      {
+        "id": "S1",
+        "name": "逆光习作",
+        "parentId": null,
+        "folderId": null,
+        "ord": 0,
+        "editToken": "v1",
+        "invalidReferences": [],
+        "scope": {
+          "kind": "library"
+        },
+        "scopeBase": {
+          "kind": "library"
+        },
+        "query": {
+          "exact": false,
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "id": "rim",
+                  "dismissed": []
+                }
+              ],
+              "negate": false
+            }
+          ]
+        }
+      },
+      {
+        "id": "S2",
+        "ord": 1,
+        "editToken": "v2",
+        "invalidReferences": [],
+        "name": "逆光、柔光、侧光",
+        "parentId": null,
+        "folderId": null,
+        "scope": {
+          "kind": "library"
+        },
+        "scopeBase": {
+          "kind": "library"
+        },
+        "query": {
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "id": "rim",
+                  "dismissed": []
+                },
+                {
+                  "kind": "tag",
+                  "id": "soft",
+                  "dismissed": []
+                },
+                {
+                  "kind": "tag",
+                  "id": "side",
+                  "dismissed": []
+                }
+              ],
+              "negate": false
+            }
+          ],
+          "exact": false
+        }
+      }
+    ],
+    "missing": []
+  },
+  {
+    "label": "11-small",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "dark",
+      "focus": "条件",
+      "title": "",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24\n车站\n8\n其他\n整个图库里的常用标签\n逆光\n10 张\n作者：千夏\n8 张\n角色：千夏\n8 张\n海边车站与夏日黄昏的最后一班电车\n7 张\n薄雾\n6 张\n薄雾\n6 张\n放在\n车站\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "12-focus",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "dark",
+      "focus": "角色：千夏\n8 张",
+      "title": "",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24\n车站\n8\n其他\n整个图库里的常用标签\n逆光\n10 张\n作者：千夏\n8 张\n角色：千夏\n8 张\n海边车站与夏日黄昏的最后一班电车\n7 张\n薄雾\n6 张\n薄雾\n6 张\n放在\n车站\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "12b-long",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "dark",
+      "focus": "海边车站与夏日黄昏的最后一班电车\n7 张",
+      "title": "",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24\n车站\n8\n其他\n整个图库里的常用标签\n逆光\n10 张\n作者：千夏\n8 张\n角色：千夏\n8 张\n海边车站与夏日黄昏的最后一班电车\n7 张\n薄雾\n6 张\n薄雾\n6 张\n放在\n车站\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "13-choices",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "dark",
+      "focus": "条件",
+      "title": "千夏",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24\n车站\n8\n其他\n角色：千夏\n当前符合 4 张\n之后「车站」内（含子文件夹）符合条件的新图会自动收进来\n放在\n车站\n取消\n新建",
+      "options": [
+        "查找“千夏”",
+        "作者：千夏\n8",
+        "角色：千夏\n8"
+      ]
+    }
+  },
+  {
+    "label": "14-empty",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "dark",
+      "focus": "条件",
+      "title": "千夏 千夏",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24\n车站\n8\n其他\n角色：千夏\n作者：千夏\n这里暂时没有符合的图\n整个图库有 3 张，切到整个图库\n去掉“角色：千夏”，有 4 张\n去掉“作者：千夏”，有 4 张\n放在\n车站\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "14b-whole",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "dark",
+      "focus": "图库\n范围：工作参考 / 全部图片\n全部图片\n24\n工作参考\n24\n未归类\n16\n车站\n8\n逆光习作\n10\n私",
+      "title": "千夏 千夏",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24\n车站\n8\n其他\n角色：千夏\n作者：千夏\n当前符合 3 张\n之后有符合的新图会自动收进来\n放在\n车站\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "15-kept",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "dark",
+      "focus": "条件",
+      "title": "千夏",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24\n车站\n8\n其他\n角色：千夏\n当前符合 4 张\n之后「车站」内（含子文件夹）符合条件的新图会自动收进来\n放在\n车站\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "narrow",
+    "calls": [
+      {
+        "op": "smart_folder_common_tags",
+        "args": {
+          "scope": {
+            "kind": "library",
+            "libraryId": "L1",
+            "scope": {
+              "kind": "all"
+            }
+          },
+          "lang": "zh-CN",
+          "limit": 6,
+          "exact": false,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "folderTree",
+                "id": "F1"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_candidates",
+        "args": {
+          "text": "千夏",
+          "lang": "zh-CN",
+          "limit": 8,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              },
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "art",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "folderTree",
+                "id": "F1"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                },
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "art",
+                        "name": "千夏",
+                        "namespace": "artist",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                },
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "art",
+                        "name": "千夏",
+                        "namespace": "artist",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "folderTree",
+                "id": "F1"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "art",
+                        "name": "千夏",
+                        "namespace": "artist",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "folderTree",
+                "id": "F1"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                },
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "art",
+                        "name": "千夏",
+                        "namespace": "artist",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "folderTree",
+                "id": "F1"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                },
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "art",
+                        "name": "千夏",
+                        "namespace": "artist",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                },
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "art",
+                        "name": "千夏",
+                        "namespace": "artist",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "folderTree",
+                "id": "F1"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "art",
+                        "name": "千夏",
+                        "namespace": "artist",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "folderTree",
+                "id": "F1"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "folderTree",
+                "id": "F1"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "create_smart_folder",
+        "args": {
+          "libraryId": "L1",
+          "edit": {
+            "scope": {
+              "kind": "folder",
+              "id": "F1"
+            },
+            "name": "千夏",
+            "parent": null,
+            "containingFolderId": "F1",
+            "query": {
+              "conditions": [
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "id": "char",
+                      "dismissed": []
+                    }
+                  ],
+                  "negate": false
+                }
+              ],
+              "exact": false
+            }
+          }
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "folderTree",
+                "id": "F1"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      }
+    ],
+    "saved": [
+      {
+        "id": "S1",
+        "name": "逆光习作",
+        "parentId": null,
+        "folderId": null,
+        "ord": 0,
+        "editToken": "v1",
+        "invalidReferences": [],
+        "scope": {
+          "kind": "library"
+        },
+        "scopeBase": {
+          "kind": "library"
+        },
+        "query": {
+          "exact": false,
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "id": "rim",
+                  "dismissed": []
+                }
+              ],
+              "negate": false
+            }
+          ]
+        }
+      },
+      {
+        "id": "S2",
+        "ord": 1,
+        "editToken": "v2",
+        "invalidReferences": [],
+        "name": "千夏",
+        "parentId": null,
+        "folderId": "F1",
+        "scope": {
+          "kind": "folder",
+          "id": "F1"
+        },
+        "scopeBase": {
+          "kind": "folder",
+          "id": "F1"
+        },
+        "query": {
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "id": "char",
+                  "dismissed": []
+                }
+              ],
+              "negate": false
+            }
+          ],
+          "exact": false
+        }
+      }
+    ],
+    "missing": []
+  },
+  {
+    "label": "16-candidate-failure",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "light",
+      "focus": "条件",
+      "title": "",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24 张\n整个图库里的常用标签\n逆光\n10 张\n作者：千夏\n8 张\n角色：千夏\n8 张\n海边车站与夏日黄昏的最后一班电车\n7 张\n薄雾\n6 张\n薄雾\n6 张\n放在\n工作参考\n取消\n新建",
+      "options": [
+        "查找“千夏”"
+      ]
+    }
+  },
+  {
+    "label": "17-no-match",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "light",
+      "focus": "条件",
+      "title": "",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24 张\n整个图库里的常用标签\n逆光\n10 张\n作者：千夏\n8 张\n角色：千夏\n8 张\n海边车站与夏日黄昏的最后一班电车\n7 张\n薄雾\n6 张\n薄雾\n6 张\n放在\n工作参考\n取消\n新建",
+      "options": [
+        "查找“不存在的词”"
+      ]
+    }
+  },
+  {
+    "label": "18-preview-failure",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "light",
+      "focus": "条件",
+      "title": "角色动作参考",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24 张\n角色：千夏\n暂时无法读取\n之后有符合的新图会自动收进来\n\n无法读取：图库暂时无法访问\n\n放在\n工作参考\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "19-read-again",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "light",
+      "focus": "条件",
+      "title": "角色动作参考",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24 张\n角色：千夏\n逆光\n当前符合 4 张\n之后有符合的新图会自动收进来\n放在\n工作参考\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "reads",
+    "calls": [
+      {
+        "op": "smart_folder_common_tags",
+        "args": {
+          "scope": {
+            "kind": "library",
+            "libraryId": "L1",
+            "scope": {
+              "kind": "all"
+            }
+          },
+          "lang": "zh-CN",
+          "limit": 6,
+          "exact": false,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_candidates",
+        "args": {
+          "text": "千夏",
+          "lang": "zh-CN",
+          "limit": 8,
+          "safeMode": true
+        },
+        "fault": "hold"
+      },
+      {
+        "op": "workspace_candidates",
+        "args": {
+          "text": "薄雾",
+          "lang": "zh-CN",
+          "limit": 8,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_candidates",
+        "args": {
+          "text": "千夏",
+          "lang": "zh-CN",
+          "limit": 8,
+          "safeMode": true
+        },
+        "fault": "fail"
+      },
+      {
+        "op": "workspace_candidates",
+        "args": {
+          "text": "不存在的词",
+          "lang": "zh-CN",
+          "limit": 8,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_candidates",
+        "args": {
+          "text": "千夏",
+          "lang": "zh-CN",
+          "limit": 8,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": "fail"
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": true
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_candidates",
+        "args": {
+          "text": "逆光",
+          "lang": "zh-CN",
+          "limit": 8,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              },
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "rim",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": true
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                },
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "rim",
+                        "name": "逆光",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": true
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_candidates",
+        "args": {
+          "text": "夜景",
+          "lang": "zh-CN",
+          "limit": 8,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              },
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "night",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": true
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                },
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "night",
+                        "name": "夜景",
+                        "namespace": "general",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": "hold"
+      },
+      {
+        "op": "smart_folder_common_tags",
+        "args": {
+          "scope": {
+            "kind": "library",
+            "libraryId": "L1",
+            "scope": {
+              "kind": "all"
+            }
+          },
+          "lang": "zh-CN",
+          "limit": 6,
+          "exact": false,
+          "safeMode": true
+        },
+        "fault": null
+      }
+    ],
+    "saved": [
+      {
+        "id": "S1",
+        "name": "逆光习作",
+        "parentId": null,
+        "folderId": null,
+        "ord": 0,
+        "editToken": "v1",
+        "invalidReferences": [],
+        "scope": {
+          "kind": "library"
+        },
+        "scopeBase": {
+          "kind": "library"
+        },
+        "query": {
+          "exact": false,
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "id": "rim",
+                  "dismissed": []
+                }
+              ],
+              "negate": false
+            }
+          ]
+        }
+      }
+    ],
+    "missing": []
+  },
+  {
+    "entry": "direct",
+    "focus": {
+      "tag": "INPUT",
+      "name": "名称",
+      "css": "k-input smart-folder-name",
+      "inside": true,
+      "selected": "千夏"
+    },
+    "sequence": [
+      {
+        "ms": 71,
+        "node": "BUTTON",
+        "label": "存为智能文件夹",
+        "css": "result-count-menu",
+        "inside": false
+      },
+      {
+        "ms": 125,
+        "node": "DIV",
+        "label": "存为智能文件夹",
+        "css": "k-popup ",
+        "inside": false
+      },
+      {
+        "ms": 201,
+        "node": "DIV",
+        "label": null,
+        "css": "k-item ",
+        "inside": false
+      },
+      {
+        "ms": 311,
+        "node": "BUTTON",
+        "label": "存为智能文件夹",
+        "css": "result-count-menu",
+        "inside": false
+      },
+      {
+        "ms": 313,
+        "node": "INPUT",
+        "label": "名称",
+        "css": "k-input smart-folder-name",
+        "inside": true
+      }
+    ]
+  },
+  {
+    "label": "20-two-any",
+    "info": {
+      "width": 1000,
+      "height": 620,
+      "theme": "light",
+      "focus": "条件",
+      "title": "千夏、千夏",
+      "dialog": "存为智能文件夹\n收图范围\n整个图库\n24 张\n作者：千夏、\n或\n角色：千夏\n当前符合 13 张\n之后有符合的新图会自动收进来\n+8\n放在\n工作参考\n取消\n保存",
+      "options": []
+    }
+  },
+  {
+    "label": "more_entries",
+    "calls": [
+      {
+        "op": "smart_folder_common_tags",
+        "args": {
+          "scope": {
+            "kind": "smartFolder",
+            "id": "S1",
+            "libraryId": "L1"
+          },
+          "lang": "zh-CN",
+          "limit": 6,
+          "exact": false,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_candidates",
+        "args": {
+          "text": "千夏",
+          "lang": "zh-CN",
+          "limit": 8,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "art",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "smartFolder",
+              "id": "S1",
+              "libraryId": "L1"
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "art",
+                        "name": "千夏",
+                        "namespace": "artist",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_candidates",
+        "args": {
+          "text": "千夏",
+          "lang": "zh-CN",
+          "limit": 8,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "art",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "art",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "art",
+                        "name": "千夏",
+                        "namespace": "artist",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "art",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "art",
+                        "name": "千夏",
+                        "namespace": "artist",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_candidates",
+        "args": {
+          "text": "千夏",
+          "lang": "zh-CN",
+          "limit": 8,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "art",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "art",
+                        "name": "千夏",
+                        "namespace": "artist",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "create_smart_folder",
+        "args": {
+          "libraryId": "L1",
+          "edit": {
+            "scope": {
+              "kind": "library"
+            },
+            "name": "千夏、千夏",
+            "parent": null,
+            "containingFolderId": null,
+            "query": {
+              "conditions": [
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "id": "art",
+                      "dismissed": []
+                    },
+                    {
+                      "kind": "tag",
+                      "id": "char",
+                      "dismissed": []
+                    }
+                  ],
+                  "negate": false
+                }
+              ],
+              "exact": false
+            }
+          }
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "art",
+                        "name": "千夏",
+                        "namespace": "artist",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "art",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "fault": null
+      }
+    ],
+    "saved": [
+      {
+        "id": "S1",
+        "name": "逆光习作",
+        "parentId": null,
+        "folderId": null,
+        "ord": 0,
+        "editToken": "v1",
+        "invalidReferences": [],
+        "scope": {
+          "kind": "library"
+        },
+        "scopeBase": {
+          "kind": "library"
+        },
+        "query": {
+          "exact": false,
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "id": "rim",
+                  "dismissed": []
+                }
+              ],
+              "negate": false
+            }
+          ]
+        }
+      },
+      {
+        "id": "S2",
+        "ord": 1,
+        "editToken": "v2",
+        "invalidReferences": [],
+        "name": "千夏、千夏",
+        "parentId": null,
+        "folderId": null,
+        "scope": {
+          "kind": "library"
+        },
+        "scopeBase": {
+          "kind": "library"
+        },
+        "query": {
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "id": "art",
+                  "dismissed": []
+                },
+                {
+                  "kind": "tag",
+                  "id": "char",
+                  "dismissed": []
+                }
+              ],
+              "negate": false
+            }
+          ],
+          "exact": false
+        }
+      }
+    ],
+    "missing": []
+  },
+  {
+    "label": "21-common-loading",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "light",
+      "focus": "条件",
+      "title": "",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24 张\n放在\n工作参考\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "22-common-failed",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "light",
+      "focus": "精确查找",
+      "title": "",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n24 张\n放在\n工作参考\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "23-common-empty",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "light",
+      "focus": "条件",
+      "title": "",
+      "dialog": "新建智能文件夹\n收图范围\n整个图库\n0 张\n放在\n私人收藏\n取消\n新建",
+      "options": []
+    }
+  },
+  {
+    "label": "common_states",
+    "calls": [
+      {
+        "op": "smart_folder_common_tags",
+        "args": {
+          "scope": {
+            "kind": "library",
+            "libraryId": "L1",
+            "scope": {
+              "kind": "all"
+            }
+          },
+          "lang": "zh-CN",
+          "limit": 6,
+          "exact": false,
+          "safeMode": true
+        },
+        "fault": "hold"
+      },
+      {
+        "op": "smart_folder_common_tags",
+        "args": {
+          "scope": {
+            "kind": "library",
+            "libraryId": "L1",
+            "scope": {
+              "kind": "all"
+            }
+          },
+          "lang": "zh-CN",
+          "limit": 6,
+          "exact": true,
+          "safeMode": true
+        },
+        "fault": "fail"
+      },
+      {
+        "op": "smart_folder_common_tags",
+        "args": {
+          "scope": {
+            "kind": "library",
+            "libraryId": "L1",
+            "scope": {
+              "kind": "all"
+            }
+          },
+          "lang": "zh-CN",
+          "limit": 6,
+          "exact": false,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "smart_folder_common_tags",
+        "args": {
+          "scope": {
+            "kind": "library",
+            "libraryId": "L2",
+            "scope": {
+              "kind": "all"
+            }
+          },
+          "lang": "zh-CN",
+          "limit": 6,
+          "exact": false,
+          "safeMode": true
+        },
+        "fault": null
+      }
+    ],
+    "saved": [
+      {
+        "id": "S1",
+        "name": "逆光习作",
+        "parentId": null,
+        "folderId": null,
+        "ord": 0,
+        "editToken": "v1",
+        "invalidReferences": [],
+        "scope": {
+          "kind": "library"
+        },
+        "scopeBase": {
+          "kind": "library"
+        },
+        "query": {
+          "exact": false,
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "id": "rim",
+                  "dismissed": []
+                }
+              ],
+              "negate": false
+            }
+          ]
+        }
+      }
+    ],
+    "missing": []
+  },
+  {
+    "label": "24-en",
+    "info": {
+      "width": 640,
+      "height": 480,
+      "theme": "dark",
+      "focus": "Conditions",
+      "title": "",
+      "dialog": "New smart folder\nCollect from\nEntire library\n24 images\nCommon tags in the entire library\n逆光\n10 images\nArtist: 千夏\n8 images\nCharacter: 千夏\n8 images\n海边车站与夏日黄昏的最后一班电车\n7 images\n薄雾\n6 images\n薄雾\n6 images\nLocation\n工作参考\nCancel\nCreate",
+      "options": []
+    }
+  },
+  {
+    "label": "english",
+    "calls": [
+      {
+        "op": "smart_folder_common_tags",
+        "args": {
+          "scope": {
+            "kind": "library",
+            "libraryId": "L1",
+            "scope": {
+              "kind": "all"
+            }
+          },
+          "lang": "en",
+          "limit": 6,
+          "exact": false,
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "workspace_resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "char",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "en",
+          "safeMode": true
+        },
+        "fault": null
+      },
+      {
+        "op": "preview",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "library",
+              "libraryId": "L1",
+              "scope": {
+                "kind": "all"
+              }
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "negate": false,
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "char",
+                        "name": "千夏",
+                        "namespace": "character",
+                        "hasExternal": false,
+                        "untranslated": false
+                      },
+                      "similar": []
+                    }
+                  ]
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 12,
+            "knownPlaceholders": [],
+            "stackSets": false
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "fault": null
+      }
+    ],
+    "saved": [
+      {
+        "id": "S1",
+        "name": "逆光习作",
+        "parentId": null,
+        "folderId": null,
+        "ord": 0,
+        "editToken": "v1",
+        "invalidReferences": [],
+        "scope": {
+          "kind": "library"
+        },
+        "scopeBase": {
+          "kind": "library"
+        },
+        "query": {
+          "exact": false,
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "id": "rim",
+                  "dismissed": []
+                }
+              ],
+              "negate": false
+            }
+          ]
+        }
+      }
+    ],
+    "missing": []
+  }
+]
