@@ -187,9 +187,10 @@
   border-radius: var(--r-s);
   background: transparent;
   color: var(--ink-2);
-  transition:
-    background-color var(--t-fast),
-    color var(--t-fast);
+}
+:is(.k-icon-btn, .k-dock-item) {
+  transition-property: background-color, color;
+  transition-duration: var(--t-fast);
 }
 .k-icon-btn:hover:not(:disabled) {
   background: var(--hover);
@@ -245,9 +246,8 @@
   place-items: center;
   background: transparent;
   color: var(--ink-2);
-  transition:
-    background var(--t-fast),
-    color var(--t-fast);
+  transition-property: background, color;
+  transition-duration: var(--t-fast);
 }
 /* Glyphs are drawn on the device-pixel grid and placed by WinCtrls (winGlyphs.ts); keep antialiasing for diagonals and corners. */
 .k-win-btn svg {
@@ -294,6 +294,8 @@
   --k-pop-x: 0px;
   --k-pop-y: 0px;
   transform-origin: var(--transform-origin);
+}
+:is(.k-popup, .k-dialog) {
   transition:
     transform var(--t-pop) var(--spring),
     opacity var(--t-fast);
@@ -591,10 +593,9 @@
     var(--well-inset);
   color: var(--on-accent);
   cursor: pointer;
-  transition:
-    background-color var(--t-fast) var(--ease),
-    box-shadow var(--t-fast) var(--ease),
-    scale var(--t-fast) var(--ease);
+  transition-property: background-color, box-shadow, scale;
+  transition-duration: var(--t-fast);
+  transition-timing-function: var(--ease);
 }
 .k-check-label:hover .k-checkbox:not([data-checked], [data-indeterminate], [data-disabled]),
 .k-checkbox:hover:not([data-checked], [data-indeterminate], [data-disabled]) {

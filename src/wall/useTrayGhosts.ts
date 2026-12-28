@@ -1,8 +1,9 @@
 // 托盘开合时资料库卡片的影子飞回动画（#418）。
-import { useCallback, useEffectEvent, useLayoutEffect, useRef } from "react";
-import type { RefObject } from "react";
+import { useCallback, useEffectEvent, useLayoutEffect, useRef, type RefObject } from "react";
+import { afterMotion, tokenMs } from "../ui/motion";
+import { flipTransform } from "./core/motion";
 import { reducedNow } from "../ui/reducedMotion";
-import { findWallItem, tokenMs, type Box, type MasonryWallHandle } from "./core";
+import { findWallItem, type Box, type MasonryWallHandle } from "./core";
 import type { OpenTraySpan } from "./imageSets";
 import type { BrowserCard } from "./wallShared";
 
@@ -80,15 +81,15 @@ export function useTrayGhosts({
     if (!node || !host || live.current.shown[pending.at]?.id !== pending.stack) return;
     const box = layout.boxes[pending.at];
     const inset = parseFloat(node.style.getPropertyValue("--stack-inset")) || 0;
-    const to = { x: box.x + inset, y: box.y + inset, w: box.w - inset * 2, h: box.h - inset * 2 };
-    if (to.w <= 0 || to.h <= 0) return;
+    const to = new DOMRect(box.x + inset, box.y + inset, box.w - inset * 2, box.h - inset * 2);
+    if (to.width <= 0 || to.height <= 0) return;
     const duration = tokenMs("--t-slow");
     const batch = document.createDocumentFragment();
     for (const { card, from, image } of pending.ghosts.reverse()) {
       const ghost = document.createElement("div");
       ghost.className = "tray-ghost";
-      ghost.style.cssText = `left:${to.x}px;top:${to.y}px;width:${to.w}px;height:${to.h}px;
-        --from:translate(${from.x - to.x}px,${from.y - to.y}px) scale(${from.w / to.w},${from.h / to.h})`;
+      ghost.style.cssText = `left:${to.x}px;top:${to.y}px;width:${to.width}px;height:${to.height}px;
+        --from:${flipTransform(from, to)}`;
       const hidden = isVeiled(card);
       ghost.dataset.veiled = String(hidden);
       if (card.adult) ghost.dataset.adult = "";
@@ -103,15 +104,10 @@ export function useTrayGhosts({
     }
     node.dataset.gathering = "";
     host.replaceChildren(batch);
-    const clear = () => {
+    return afterMotion(duration, () => {
       delete node.dataset.gathering;
       host.replaceChildren();
-    };
-    const timer = window.setTimeout(clear, duration);
-    return () => {
-      clearTimeout(timer);
-      clear();
-    };
+    });
   }, [openSet, coreRef]);
 
   useLayoutEffect(() => {

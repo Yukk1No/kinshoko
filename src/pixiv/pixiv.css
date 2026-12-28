@@ -146,10 +146,7 @@
   scale: 0.96;
   visibility: hidden;
   pointer-events: none;
-  transition:
-    opacity var(--t) var(--ease),
-    scale var(--t) var(--ease),
-    visibility 0s var(--t);
+  transition-delay: 0s, 0s, var(--t);
 }
 
 /* 岛里的动作按钮：32 高、8 圆角，和分段的项同高。 */

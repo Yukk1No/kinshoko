@@ -49,12 +49,7 @@ function captureCardBadges(nodes: HTMLElement[], hostRect: DOMRect): BadgeSnapsh
   return badges;
 }
 
-/**
- * 将卡片真实画面按 `max(2, devicePixelRatio)` 绘到离屏 2D 画布：
- * - 首帧严格遵循真实卡片尺寸、精确圆角（含 `superellipse`）与 `--card` 底色；
- * - 安全模式被遮蔽卡片（`data-veiled="true"`）必须先施加 14px 模糊再叠加 92% `--veil`，绝不露出原图；
- * - 缩略图尚未解码完成或 `drawImage` 异常时安全保留 `--card` 底色（非遮蔽态尽量回退占位图），绝不抛错。
- */
+// Preserve the opaque base and safety veil even if the thumbnail cannot be drawn.
 type Paint = Pick<CardSnapshot, "width" | "height" | "radius" | "cornerExponent" | "veiled"> & {
   cardCss: string;
   veilCss: string;
@@ -81,7 +76,7 @@ export function renderCardSnapshotCanvas(paint: Paint): HTMLCanvasElement {
   ctx.fillStyle = cardCss;
   ctx.fillRect(0, 0, width, height);
 
-  const ready = img && img.complete && img.naturalWidth && img.naturalHeight;
+  const ready = img?.complete && img.naturalWidth && img.naturalHeight;
   const source = ready ? img : !veiled && placeholderUrl ? new Image() : null;
   if (source) {
     if (!ready) source.src = placeholderUrl!;
@@ -103,11 +98,9 @@ export function renderCardSnapshotCanvas(paint: Paint): HTMLCanvasElement {
   }
 
   if (veiled) {
-    ctx.save();
     ctx.globalAlpha = 0.92;
     ctx.fillStyle = veilCss;
     ctx.fillRect(0, 0, width, height);
-    ctx.restore();
   }
 
   ctx.restore();
@@ -117,7 +110,7 @@ export function renderCardSnapshotCanvas(paint: Paint): HTMLCanvasElement {
 function extractPlaceholderUrl(el: HTMLElement): string | null {
   const bg = el.querySelector<HTMLElement>(":scope > .card-placeholder")?.style.backgroundImage ?? "";
   const match = /url\(["']?(data:[^"')]+)["']?\)/.exec(bg);
-  return match ? match[1] : null;
+  return match?.[1] ?? null;
 }
 
 // 一次遍历挂载窗口，删除列表可以包含任意多未挂载的格子。
@@ -128,9 +121,9 @@ export function indexWall(scroller: HTMLElement, host: HTMLElement) {
     const { wallItem, wallControl } = el.dataset;
     if (wallItem) items.set(wallItem, el);
     if (wallControl) {
-      const group = controls.get(wallControl) ?? [];
-      group.push(el);
-      controls.set(wallControl, group);
+      const group = controls.get(wallControl);
+      if (group) group.push(el);
+      else controls.set(wallControl, [el]);
     }
   }
   return { items, controls, hostRect: host.getBoundingClientRect(), view: scroller.getBoundingClientRect() };
@@ -165,9 +158,7 @@ export function readCards(
     const rect = faceEl.getBoundingClientRect();
     if (!intersects(rect, view)) continue;
     const cs = getComputedStyle(faceEl);
-    const radius = parseBorderRadius(cs.borderRadius, rect.width, rect.height);
     const shape = cs.getPropertyValue("corner-shape");
-    const cornerExponent = parseCornerExponent(shape);
     const bgColor = cs.backgroundColor;
     const cardCss = bgColor && bgColor !== "rgba(0, 0, 0, 0)" && bgColor !== "transparent" ? bgColor : theme.cardCss;
     const veiled = el.dataset.veiled === "true";
@@ -179,8 +170,8 @@ export function readCards(
       y: rect.top - hostRect.top,
       width: rect.width,
       height: rect.height,
-      radius,
-      cornerExponent,
+      radius: parseBorderRadius(cs.borderRadius, rect.width, rect.height),
+      cornerExponent: parseCornerExponent(shape),
       veiled,
       paint: { img, shape, cardCss, veilCss: theme.veilCss, placeholderUrl },
       badges: captureCardBadges(controls.get(id) ?? [], hostRect),
@@ -203,10 +194,9 @@ export function collectNeighborCandidates(
   const candidates: NeighborCandidate[] = [];
 
   for (const [id, node] of items) {
-    if (!id || removingIds.has(id)) continue;
+    if (removingIds.has(id)) continue;
     const rect = node.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) continue;
-    if (rect.bottom < viewRect.top - 120 || rect.top > viewRect.bottom + 120) continue;
+    if (!rect.width || !rect.height || rect.bottom < viewRect.top - 120 || rect.top > viewRect.bottom + 120) continue;
     candidates.push({
       id,
       el: node,

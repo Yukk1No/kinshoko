@@ -38,14 +38,12 @@
 .sidebar-item[data-opening] {
   background-image: linear-gradient(var(--accent-soft), var(--accent-soft));
   background-repeat: no-repeat;
+  background-size: 100% 100%;
   animation: sidebar-opening var(--spring-open) linear;
 }
 @keyframes sidebar-opening {
   from {
     background-size: 0 100%;
-  }
-  to {
-    background-size: 100% 100%;
   }
 }
 
@@ -350,9 +348,9 @@
 .sidebar-tree .sidebar-tree[data-closing] {
   height: 0;
   opacity: 0;
-  transition:
-    height var(--t) var(--ease),
-    opacity var(--t-fast) var(--ease);
+  transition-property: height, opacity;
+  transition-duration: var(--t), var(--t-fast);
+  transition-timing-function: var(--ease);
 }
 
 .lib-group nav.sidebar {

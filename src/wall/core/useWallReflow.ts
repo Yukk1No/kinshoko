@@ -236,37 +236,34 @@ export function useWallReflow({
       reflow.beforeReflow = new Map();
       reflow.activeTiming = null;
       // Tray motion still needs the anchor on walls without regular reflow.
-      if (!animateReflow && !trayed) {
-        vp.scrollTop = el.scrollTop;
-        syncMount(el);
-        onPostSync?.(el);
-        return;
+      const anchor = animateReflow || trayed;
+      if (!anchor) vp.scrollTop = el.scrollTop;
+      else if (!itemCount) return;
+      else {
+        const pin = vp.zoomPin;
+        vp.zoomPin = null;
+        const pinned = pin ? ids.indexOf(pin.id) : -1;
+        let top: number | null;
+        if (pinned >= 0) {
+          top = zoomScrollTop(layout, pinned, pin!.pointerY, el.clientHeight - scrollRoom(el));
+          vp.anchor = captureAnchor(layout, ids, top, el.clientHeight);
+          if (anchorStorageKey) saveMappedAnchor(anchorStorageKey, vp.anchor);
+        } else {
+          top = resolveAnchor(layout, ids, vp.anchor);
+        }
+        if (top !== null && Math.abs(el.scrollTop - top) > 0.5) {
+          el.scrollTop = top;
+          vp.settledTop = el.scrollTop;
+        }
+        if (top !== null || !vp.anchor || !hasMore) vp.restoring = false;
+        if (!keepAnchor) vp.anchor = null;
       }
-
-      if (!itemCount) return;
-
-      const pin = vp.zoomPin;
-      vp.zoomPin = null;
-      const pinned = pin ? ids.indexOf(pin.id) : -1;
-      let top: number | null;
-      if (pinned >= 0) {
-        top = zoomScrollTop(layout, pinned, pin!.pointerY, el.clientHeight - scrollRoom(el));
-        vp.anchor = captureAnchor(layout, ids, top, el.clientHeight);
-        if (anchorStorageKey) saveMappedAnchor(anchorStorageKey, vp.anchor);
-      } else {
-        top = resolveAnchor(layout, ids, vp.anchor);
-      }
-      if (top !== null && Math.abs(el.scrollTop - top) > 0.5) {
-        el.scrollTop = top;
-        vp.settledTop = el.scrollTop;
-      }
-      if (top !== null || !vp.anchor || !hasMore) vp.restoring = false;
-      if (!keepAnchor) vp.anchor = null;
 
       syncMount(el);
       onPostSync?.(el);
 
-      if ((!from.size && !fromBoxes) || reducedNow()) return;
+      if (!anchor || (!from.size && !fromBoxes) || reducedNow()) return;
+      const style = trayed ? getComputedStyle(document.documentElement) : undefined;
       const timing: KeyframeAnimationOptions =
         slide?.effect?.getTiming() ??
         (scheduled
@@ -277,11 +274,11 @@ export function useWallReflow({
               fill: scheduled.fill ?? "backwards",
             }
           : trayed
-            ? { duration: tokenMs("--t-slow"), easing: tokenEasing("--ease") }
+            ? { duration: tokenMs("--t-slow", style), easing: tokenEasing("--ease", style) }
             : { duration: 200, easing: "cubic-bezier(0.2,0.8,0.2,1)" });
       // A zero-duration flight must not leave a moving target for the next interaction.
       if (timing.duration === 0 && !timing.delay) return;
-      const flight: KeyframeAnimationOptions | null = trayed ? { ...timing, easing: tokenEasing("--spring") } : null;
+      const flight = trayed && { ...timing, easing: tokenEasing("--spring", style) };
 
       const origin = frame(el, committed.current);
       for (const node of el.querySelectorAll<HTMLElement>("[data-wall-item]")) {
@@ -294,7 +291,7 @@ export function useWallReflow({
           if (index !== undefined && fromBoxes.layout) old = boxRect(fromBoxes.layout.boxes[index], fromBoxes);
         }
         if (!old) continue;
-        const own = flight && trayed!.flights.has(id) ? flight : timing;
+        const own = flight && trayed.flights.has(id) ? flight : timing;
         flipItem(node, old, boxRect(layout.boxes[i], origin), own, reflow.motions, slide?.startTime);
       }
     },

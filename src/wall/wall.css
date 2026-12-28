@@ -300,9 +300,9 @@
     0 0 0 0.5px var(--sheet-edge),
     0 1px 2px var(--sheet-drop),
     0 4px 8px -2px var(--sheet-drop);
-  transition:
-    transform var(--t) var(--ease),
-    box-shadow var(--t) var(--ease);
+  transition-property: transform, box-shadow;
+  transition-duration: var(--t);
+  transition-timing-function: var(--ease);
 }
 
 /* 顶边一线高光盖在图上：缩略图在纸里面。 */

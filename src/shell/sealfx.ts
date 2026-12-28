@@ -1,9 +1,9 @@
 // #27, #176, #737: keep live geometry reads separate from painting, including when a flight reverses.
 import { useCallback, useRef, useState, type RefObject } from "react";
+import { animateSafe, mix, motionFrame } from "../ui/motion";
 import { clamp, ease } from "./sealbook";
 
 type Pose = { x: number; y: number; s: number; rot: number };
-const mix = (a: number, b: number, t: number) => a + (b - a) * t;
 const overshoot = ease.back(1.9);
 const bookPose = (book: DOMRect, w: number, h: number, rot: number): Pose => ({
   x: book.left + (book.width - w) / 2,
@@ -31,16 +31,9 @@ export const MAX_GHOSTS = 40;
  * 封印、释放时墙上其余卡片滑到新位置的曲线（图片墙与订阅墙共用）。封印在卡片起飞离开墙时才重排，
  * 所以晚 `SEAL.flyAt + 20`；释放在作品回到墙上时就开始。
  */
-export const SAFE_REFLOW = {
-  seal: {
-    delay: SEAL.flyAt + 20,
-    duration: 620,
-    easing: "cubic-bezier(0.65, 0, 0.35, 1)",
-    fill: "backwards",
-    expiresIn: 1500,
-  },
-  release: { delay: 40, duration: 680, easing: "cubic-bezier(0.65, 0, 0.35, 1)", fill: "backwards", expiresIn: 1500 },
-} as const;
+const reflow = (delay: number, duration: number) =>
+  ({ delay, duration, easing: "cubic-bezier(0.65, 0, 0.35, 1)", fill: "backwards", expiresIn: 1500 }) as const;
+export const SAFE_REFLOW = { seal: reflow(SEAL.flyAt + 20, 620), release: reflow(40, 680) };
 
 // The same index serves both walls. Rebuild only if virtualization replaced a target, never per flight per frame.
 export function visibleTargets(
@@ -239,7 +232,8 @@ export class SealFx {
     this.burst.style.left = `${book.left + book.width / 2 - 20}px`;
     this.burst.style.top = `${book.top + book.height / 2 - 20}px`;
     this.flash?.cancel();
-    this.flash = this.burst.animate(
+    this.flash = animateSafe(
+      this.burst,
       { transform: ["scale(1)", "scale(9)"], opacity: [0.75, 0] },
       {
         duration: 620 * this.slow,
@@ -338,10 +332,15 @@ export class SealFx {
       if (r.frames++) r.worstFrame = Math.max(r.worstFrame, now - r.last);
       r.last = now;
     }
-    for (const g of this.ghosts.values()) if (g.target && now >= g.start) g.rect = g.target();
-    for (const g of this.ghosts.values()) {
-      if (now >= g.start && g.step((now - g.start) / this.slow)) this.end(g);
-    }
+    motionFrame(
+      this.ghosts,
+      (g) => {
+        if (g.target && now >= g.start) g.rect = g.target();
+      },
+      (g) => {
+        if (now >= g.start && g.step((now - g.start) / this.slow)) this.end(g);
+      },
+    );
     this.raf = this.active ? requestAnimationFrame(this.tick) : 0;
     if (!this.active) this.report();
   };

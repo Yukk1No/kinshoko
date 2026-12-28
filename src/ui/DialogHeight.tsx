@@ -1,6 +1,6 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
-import { arcSpring, tokenMs } from "./motion";
+import { animateSafe, arcSpring, tokenMs } from "./motion";
 import { reducedNow, useReducedMotion } from "./reducedMotion";
 
 /** Let flex and max-height settle once. Only the visual scale follows the old border box (#453). */
@@ -36,11 +36,9 @@ export function DialogHeight({
       delta = from - next;
       if (!from || !next || Math.abs(delta) < 1 || reducedNow() || layer.hasAttribute("data-ending-style")) return;
       const style = getComputedStyle(layer.ownerDocument.documentElement);
-      flip = layer.animate(
-        [
-          { scale: `1 ${from / next}`, transformOrigin: "center" },
-          { scale: "1 1", transformOrigin: "center" },
-        ],
+      flip = animateSafe(
+        layer,
+        [from / next, 1].map((y) => ({ scale: `1 ${y}`, transformOrigin: "center" })),
         { duration: tokenMs("--t-slow", style), easing: style.getPropertyValue("--ease").trim() },
       );
     });

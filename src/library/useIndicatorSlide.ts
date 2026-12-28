@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { onFoldEnd } from "../ui/useFoldPresence";
-import { tokenMs } from "../ui/motion";
+import { animateSafe, mix, tokenMs } from "../ui/motion";
 import { reducedNow } from "../ui/reducedMotion";
 
 // 选中的行多半标 `aria-current="page"`；是“当前的一项”而不是页面的标 `"true"`。
@@ -31,7 +31,7 @@ function anchor(row: HTMLElement, base: DOMRect) {
 // 进度已经套用了弹簧曲线，包含回弹超出终点的那一段。
 function position({ animation, from, to }: Flight): Point {
   const progress = animation.effect!.getComputedTiming().progress ?? 0;
-  return { x: from.x + (to.x - from.x) * progress, y: from.y + (to.y - from.y) * progress };
+  return { x: mix(from.x, to.x, progress), y: mix(from.y, to.y, progress) };
 }
 const frame = ({ x, y }: Point) => ({ transform: `translate(${x}px, ${y}px)` });
 
@@ -66,6 +66,7 @@ export function useIndicatorSlide(nav: RefObject<HTMLElement | null>) {
       const ease = style.getPropertyValue("--ease").trim();
       const spring = style.getPropertyValue("--spring").trim();
       const reduced = reducedNow();
+      const previousTop = was?.scroll?.scrollTop ?? 0;
       // 所有终点一起读完再播放。手动展开结束只更新快照，避免重复滑动。
       const moves = [];
       if (!layout && duration && !reduced) {
@@ -77,29 +78,32 @@ export function useIndicatorSlide(nav: RefObject<HTMLElement | null>) {
       tops = next;
       for (const { el, dy } of moves) {
         flips.get(el)?.cancel();
-        const animation = el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], {
-          duration,
-          easing: ease,
-        });
-        flips.set(el, animation);
-        animation.onfinish = () => flips.delete(el);
+        flips.delete(el);
+        const animation = animateSafe(
+          el,
+          [{ transform: `translateY(${dy}px)` }, { transform: "none" }],
+          { duration, easing: ease },
+          (ended) => {
+            if (flips.get(el) === ended) flips.delete(el);
+          },
+        );
+        if (animation) flips.set(el, animation);
       }
       if (!to || !was || reduced) return settle();
       if (row === was.row && (!flight || (flight.to.x === to.x && flight.to.y === to.y))) return;
-      const from = flight ? position(flight) : { x: was.x, y: was.y + was.scrollTop - (was.scroll?.scrollTop ?? 0) };
+      const from = flight ? position(flight) : { x: was.x, y: was.y + was.scrollTop - previousTop };
       settle();
       if (!time) return;
       root.dataset.sliding = "";
-      const animation = root.animate([frame(from), frame(to)], {
-        duration: time,
-        easing: spring,
-        pseudoElement: "::after",
-        fill: "both",
-      });
-      flight = { animation, from, to };
-      animation.onfinish = animation.oncancel = () => {
-        if (flight?.animation === animation) settle();
-      };
+      const animation = animateSafe(
+        root,
+        [frame(from), frame(to)],
+        { duration: time, easing: spring, pseudoElement: "::after", fill: "both" },
+        (ended) => {
+          if (flight?.animation === ended) settle();
+        },
+      );
+      if (animation) flight = { animation, from, to };
     }
     refresh.current = update;
     const stop = onFoldEnd(root, () => update(true));

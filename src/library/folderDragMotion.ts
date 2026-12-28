@@ -1,4 +1,5 @@
 // 文件夹拖动后的落定动画：移动提交后，让各行从刚才在屏幕上的位置弹到新位置。
+import { animateSafe, afterMotion } from "../ui/motion";
 import { reducedNow } from "../ui/reducedMotion";
 import { readRows } from "./folderDragRows";
 
@@ -34,27 +35,20 @@ export async function moveAndSettle(
   // 等目录按新的顺序重画：挪动一答应，读屏的那一句、张数就会先变，放进折起的文件夹时它也先展开、多出几行，
   // 那些都不算；挪的那一行自己换了上级、层级或在同级里的位置才算。
   const before = placeOf(nav, folderId);
-  const changed = new Promise<void>((done) => {
-    const finish = () => {
-      observer.disconnect();
-      clearTimeout(timer);
-      done();
-    };
-    const observer = new MutationObserver(() => {
-      if (placeOf(nav, folderId) !== before) finish();
-    });
-    observer.observe(nav, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["data-depth", "data-parent-folder"],
-    });
-    const timer = setTimeout(finish, 800);
+  const { promise: changed, resolve } = Promise.withResolvers<void>();
+  const observer = new MutationObserver(() => {
+    if (placeOf(nav, folderId) !== before) finish();
   });
+  const finish = afterMotion(800, () => {
+    observer.disconnect();
+    resolve();
+  });
+  observer.observe(nav, { childList: true, subtree: true, attributeFilter: ["data-depth", "data-parent-folder"] });
   try {
     await run();
   } catch {
     // 忽略失败：移动命令的调用方已提示错误，这里只清理拖动现场。
+    finish();
     cleanup();
     return;
   }
@@ -63,11 +57,11 @@ export async function moveAndSettle(
   await new Promise((done) => requestAnimationFrame(done));
   cleanup();
   const rows = readRows(nav);
-  const landed = rows.find((row) => row.id === folderId);
+  const at = rows.findIndex((row) => row.id === folderId);
+  const landed = rows[at];
   landed?.button.focus({ preventScroll: true });
   landed?.button.scrollIntoView({ block: "nearest" });
   if (reducedNow() || !landed) return;
-  const at = rows.indexOf(landed);
   for (const [index, row] of rows.entries()) {
     const was = from.get(row.id);
     if (!was) continue;
@@ -76,21 +70,11 @@ export async function moveAndSettle(
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && was.scale === 1) continue;
     // 离落点越远的行越晚出发，像水波一样散出去。
     const mine = row.id === folderId;
-    const motion = row.el.animate(
-      [{ transform: `translate(${dx}px, ${dy}px) scale(${was.scale})` }, { transform: "none" }],
-      {
-        duration: LAND_MS,
-        easing: LAND,
-        delay: mine ? 0 : Math.min(Math.abs(index - at), 8) * 16,
-        fill: "backwards",
-      },
-    );
-    if (mine) {
-      row.el.style.zIndex = "2";
-      motion.onfinish = motion.oncancel = () => {
-        row.el.style.zIndex = "";
-      };
-    }
+    const delay = mine ? 0 : Math.min(Math.abs(index - at), 8) * 16;
+    const start = `translate(${dx}px, ${dy}px) scale(${was.scale})`;
+    // Let the effect own the stacking order, including on interruption.
+    const frames = [start, "none"].map((transform) => (mine ? { transform, zIndex: 2 } : { transform }));
+    animateSafe(row.el, frames, { duration: LAND_MS, easing: LAND, delay, fill: "backwards" });
   }
 }
 
