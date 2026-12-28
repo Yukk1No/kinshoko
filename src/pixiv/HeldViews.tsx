@@ -1,26 +1,15 @@
-import {
-  createContext,
-  type ReactNode,
-  useCallback,
-  useContext,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { tokenMs } from "../ui/motion";
 import { reducedNow } from "../ui/reducedMotion";
 import { PageSurface } from "../ui/PageFrame";
 import { WallActiveContext } from "./PixivInspector";
+import { type Feedback, FeedbackContext } from "./useFeedback";
 
-/** 新的一处等这么久还没有内容，就不再留旧的，换成它自己的“正在读取”：再留下去像是没点上。 */
 export const HOLD_LIMIT_MS = 1000;
-
+type View = { key: string; node: React.ReactNode; keep?: boolean; group?: string };
 const ViewReadyContext = createContext<(ready: boolean) => void>(() => {});
-/** 旧面退场时，外框再读一次当前面的滚动位置。 */
 export const ViewReleasedContext = createContext<(() => void) | null>(null);
 
-/** 一处有东西可看了（有内容、空状态或读取失败的原因）就报 `true`，前一处才退场。 */
 export function useViewReady(ready: boolean) {
   const report = useContext(ViewReadyContext);
   useLayoutEffect(() => {
@@ -30,128 +19,102 @@ export function useViewReady(ready: boolean) {
   }, [ready, report]);
 }
 
-type View = {
-  key: string;
-  node: ReactNode;
-  /** 离开后仍挂着（新作、推荐、画师名录），再回来时墙与滚动位置都在。 */
-  keep?: boolean;
-};
+type Props = { views: View[]; current: string; resetKey: unknown; carried?: string | null };
 
-/**
- * 订阅页各处之间的切换：点了新的一处，旧的那面留在上面，等新的有内容了再用 --t-fast 淡掉，中间不出现空白。
- * 留着的那面看得见、点不到（`inert`）。连着点几处时一直留着最先看到的那面，只有最后点的那处换上来。
- * `resetKey` 一变（开关安全模式）当场收掉旧的：它还是按原来的样子画的。
- */
-export function HeldViews({
-  views,
-  current,
-  resetKey,
-  carried = null,
-}: {
-  views: View[];
-  current: string;
-  resetKey: unknown;
-  /** 换到这一处时有东西从旧的那面接过来（画师卡片变成名片）：旧的当场退场，不等新的有内容。 */
-  carried?: string | null;
-}) {
-  const [ready, setReady] = useState<ReadonlySet<string>>(() => new Set());
-  const [held, setHeld] = useState<View | null>(null);
-  /** 等过了头：不管新的有没有内容，旧的都退场。 */
+/** 连切时只保留最后一面已有内容的墙。安全范围变化立即丢弃旧面。 */
+export function HeldViews({ views, current, resetKey, carried }: Props) {
+  const [ready, setReady] = useState(() => new Set<string>());
+  const [previous, setPrevious] = useState<(View & { away?: boolean }) | null>(null);
+  const held = previous?.away ? null : previous;
   const [expired, setExpired] = useState(false);
-  const [previous, setPrevious] = useState(current);
-  const [previousReset, setPreviousReset] = useState(resetKey);
+  const [last, setLast] = useState({ current, resetKey });
   const latest = useRef<View | null>(null);
-  if (previous !== current) {
-    setPrevious(current);
+  const feedback = useContext(FeedbackContext);
+  if (last.current !== current || last.resetKey !== resetKey) {
+    const old = ready.has(last.current) ? latest.current : held;
+    setLast({ current, resetKey });
     setExpired(false);
-    // 前一处还没内容时不留它，继续留更早的那面。
-    const next = ready.has(previous) ? latest.current : held;
-    setHeld(next?.key === current ? null : next);
+    setPrevious(last.resetKey !== resetKey || old?.key === current ? null : old);
   }
-  if (previousReset !== resetKey) {
-    setPreviousReset(resetKey);
-    setHeld(null);
-  }
-  const shown = views.find((view) => view.key === current) ?? null;
+  const shownView = views.find((view) => view.key === current) ?? null;
   useLayoutEffect(() => {
-    latest.current = shown;
-  });
-
-  const report = useCallback((key: string, on: boolean) => {
+    latest.current = shownView;
+  }, [shownView]);
+  const report = useCallback((id: string, on: boolean) => {
     setReady((before) => {
-      if (before.has(key) === on) return before;
-      const after = new Set(before);
-      if (on) after.add(key);
-      else after.delete(key);
-      return after;
+      if (before.has(id) === on) return before;
+      const next = new Set(before);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
     });
   }, []);
 
-  const heldKey = held?.key ?? null;
-  const fading = heldKey !== null && (expired || carried === current || ready.has(current));
-  // ArtistCardFlight 在布局时交接焦点、报告 carried。等同一轮布局结束再锁住仍被盖住的去处，首帧前就生效。
+  // 同一组二级 Tab 最多多留上一个，离组、换账号或安全范围变化就释放。
+  const retain = held?.group && held.group === shownView?.group;
+  const carry = carried === current;
+  const fading = !!held && (expired || carry || ready.has(current));
+  // 让画师卡片先交接焦点，再锁住被盖住的去处。
   const [laidOut, setLaidOut] = useState(current);
+  const release = useContext(ViewReleasedContext);
   useLayoutEffect(() => setLaidOut(current), [current]);
-  const covered = heldKey !== null && !fading && laidOut === current;
-  const onRelease = useContext(ViewReleasedContext);
   useLayoutEffect(() => {
-    if (heldKey === null) onRelease?.();
-  }, [heldKey, onRelease]);
-
+    if (!held) release?.();
+  }, [held, release]);
   useEffect(() => {
-    if (heldKey === null) return;
+    if (!held) return;
+    const finish = () => setPrevious(retain ? { ...held, away: true } : null);
     const timer = fading
-      ? setTimeout(() => setHeld(null), tokenMs(carried === current && reducedNow() ? "--t-calm" : "--t-fast"))
+      ? setTimeout(finish, tokenMs(carried === current && reducedNow() ? "--t-calm" : "--t-fast"))
       : setTimeout(() => setExpired(true), HOLD_LIMIT_MS);
     return () => clearTimeout(timer);
-  }, [heldKey, fading, current, carried]);
+  }, [held, fading, carried, current, retain]);
 
   const mounted = views.filter((view) => view.keep || view.key === current);
-  // 不常挂的那面照离开时的样子画，不跟着新的状态变。
-  if (held && !mounted.some((view) => view.key === held.key)) mounted.push(held);
-  return mounted.map((view) => (
-    <HeldView
-      key={view.key}
-      id={view.key}
-      covered={covered && view.key === current}
-      carried={carried === current}
-      state={view.key === current ? "shown" : view.key === heldKey ? (fading ? "fading" : "held") : "away"}
-      report={report}
-    >
-      {view.node}
-    </HeldView>
-  ));
+  if (previous && !mounted.some((view) => view.key === previous.key)) mounted.push(previous);
+  return mounted.map(({ key, node }) => {
+    const shown = key === current;
+    const leaving = key === held?.key;
+    const away = !shown && !leaving;
+    return (
+      <PageSurface
+        key={key}
+        className="pw-view"
+        data-away={away ? "" : undefined}
+        data-held={leaving ? (fading ? "fading" : "held") : undefined}
+        data-carried={leaving && fading && carry ? "" : undefined}
+        aria-hidden={!shown || undefined}
+        inert={!shown || (!!held && !fading && laidOut === current)}
+      >
+        <WallActiveContext value={shown}>
+          <Content id={key} report={report} away={away} resetKey={resetKey} feedback={feedback}>
+            {node}
+          </Content>
+        </WallActiveContext>
+      </PageSurface>
+    );
+  });
 }
 
-function HeldView({
-  id,
-  state,
-  covered,
-  carried,
-  report,
-  children,
-}: {
+// 反馈的内层 Provider 与节点一起冻结，返回或切换安全范围时一次补齐。
+type ContentProps = Pick<Props, "resetKey"> & {
   id: string;
-  state: "shown" | "held" | "fading" | "away";
-  covered: boolean;
-  carried: boolean;
-  report: (key: string, on: boolean) => void;
-  children: ReactNode;
-}) {
-  const shown = state === "shown";
-  const ready = useCallback((on: boolean) => report(id, on), [report, id]);
-  return (
-    <PageSurface
-      className="pw-view"
-      data-away={state === "away" ? "" : undefined}
-      data-held={state === "held" || state === "fading" ? state : undefined}
-      data-carried={state === "fading" && carried ? "" : undefined}
-      aria-hidden={!shown || undefined}
-      inert={!shown || covered}
-    >
-      <WallActiveContext value={shown}>
-        <ViewReadyContext value={ready}>{children}</ViewReadyContext>
-      </WallActiveContext>
-    </PageSurface>
-  );
-}
+  away: boolean;
+  feedback: Feedback | null;
+  children: React.ReactNode;
+  report: (id: string, ready: boolean) => void;
+};
+const Content = memo(
+  function Content({ id, report, feedback, children }: ContentProps) {
+    const ready = useCallback((on: boolean) => report(id, on), [report, id]);
+    return (
+      <ViewReadyContext value={ready}>
+        <FeedbackContext value={feedback}>{children}</FeedbackContext>
+      </ViewReadyContext>
+    );
+  },
+  (a, b) =>
+    a.resetKey === b.resetKey &&
+    a.away === b.away &&
+    (a.away ? a.feedback?.expired === b.feedback?.expired : a.children === b.children && a.feedback === b.feedback),
+);

@@ -45,10 +45,11 @@ export function pixivCardAdapter(s: PixivCardState): WallCardAdapter<PixivWallIt
       const isBookmarked = (feedback?.bookmarked(item.work) ?? item.work.bookmarked) ? 1 : 0;
       const canCollect = s.canCollect ? 1 : 0;
       const isCollectDisabled = s.collectDisabled ? 1 : 0;
-      const canBookmark = feedback && !feedback.expired ? 1 : 0;
+      const canBookmark = !feedback ? 0 : feedback.expired ? 1 : 2;
+      const removed = feedback?.removedBookmark(id) ? 1 : 0;
       const isMeasuring = measuring === item.id ? 1 : 0;
       const isArriving = arriving.has(id) ? 1 : 0;
-      return `${isCollected}|${isAll}|${isBusy}|${isPending}|${isBookmarked}|${canCollect}|${isCollectDisabled}|${canBookmark}|${isMeasuring}|${isArriving}|${isUnverified}|${names}`;
+      return `${isCollected}|${isAll}|${isBusy}|${isPending}|${isBookmarked}|${canCollect}|${isCollectDisabled}|${canBookmark}|${removed}|${isMeasuring}|${isArriving}|${isUnverified}|${names}`;
     },
     renderCard: ({ item, box, selected: on, trayIndex, itemProps, toggleSelect }) => {
       const { work } = item;
@@ -91,6 +92,9 @@ export function pixivCardAdapter(s: PixivCardState): WallCardAdapter<PixivWallIt
           busy={busy.has(work.id)}
           collectDisabled={s.collectDisabled}
           bookmarked={feedback?.bookmarked(work) ?? work.bookmarked}
+          unbookmark={feedback?.unbookmark}
+          pending={!!feedback && (feedback.expired || feedback.bookmarkPending(work.id))}
+          removed={feedback?.removedBookmark(work.id) ?? false}
           arriving={arriving.has(work.id)}
           onCollect={s.canCollect ? s.onCollect : undefined}
           toggleSelect={toggleSelect}

@@ -1,3 +1,5 @@
+import { useContext } from "react";
+import { WallActiveContext } from "./PixivInspector";
 import { Users } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
@@ -47,7 +49,6 @@ export function ArtistsView({
 }) {
   return artist ? (
     <ArtistWorks
-      key={artist.userId}
       safe={safe}
       collecting={collecting}
       artist={artist}
@@ -70,6 +71,9 @@ export function ArtistsView({
 
 /** 画师页要用的画师：从画师搜索进来时带着头像。 */
 export type ArtistHead = Artist & { avatar?: string | null };
+
+export const artistFeed = (userId: string, kind: ArtistWorkKind) =>
+  ({ kind: "artist", userId, manga: kind === "manga" }) as const;
 
 /**
  * 一位画师在 pixiv 上的作品，从新到旧；插画（含动图）与漫画分开读。卷首名片放在墙头插槽里（#957）。
@@ -95,11 +99,12 @@ function ArtistWorks({
 }) {
   const { t } = useTranslation("subscriptions");
   const profile = useArtistProfile(artist.userId);
-  const manga = kind === "manga";
+  const feed = artistFeed(artist.userId, kind);
+  const active = useContext(WallActiveContext);
   return (
     // 换了作品类型 `FeedView` 就换一面新墙。卷首名片在作品列表之外，随墙向下滚动退场；资料晚到时只刷新名片，不挡作品首屏。
     <FeedView
-      feed={{ kind: "artist", userId: artist.userId, manga }}
+      feed={feed}
       safe={safe}
       collecting={collecting}
       header={
@@ -108,7 +113,7 @@ function ArtistWorks({
           profile={profile.value}
           kind={kind}
           onKind={onKind}
-          onShown={onHeroShown}
+          onShown={(shown) => active && onHeroShown(shown)}
           onSettings={onSettings}
           directoryControl={directoryControl}
         />
@@ -116,7 +121,7 @@ function ArtistWorks({
       empty={
         <PixivEmpty
           icon={<Users size={24} strokeWidth={1.75} trigger="none" />}
-          title={t(manga ? "browse.emptyArtistManga" : "browse.emptyArtistIllust")}
+          title={t(feed.manga ? "browse.emptyArtistManga" : "browse.emptyArtistIllust")}
         />
       }
     />

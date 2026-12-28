@@ -5,7 +5,7 @@ import { expect, it, vi } from "vitest";
 import * as cards from "./ArtistDirectoryCard";
 import * as popovers from "../ui/PickerPopover";
 import { PixivDensityContext } from "./density";
-import { homeElement, place, renderHome, setExtraDirectoryArtists } from "./PixivSubscribe.fixtures";
+import { fake, homeElement, place, renderHome, setExtraDirectoryArtists } from "./PixivSubscribe.fixtures";
 
 const people = Array.from({ length: 80 }, (_, i) => ({
   userId: String(1000 + i),
@@ -234,4 +234,35 @@ it("同一窗口内逐像素滚动不重画卡片，视口下沿跨行就补上�
   } finally {
     card.mockRestore();
   }
+});
+
+it("搜索两百位画师只挂载窗口内的卡片，滚动后替换窗口", async () => {
+  const artists = Array.from({ length: 200 }, (_, i) => ({
+    userId: String(i),
+    name: `name-${i}`,
+    avatar: null,
+    followed: false,
+    works: [],
+  }));
+  fake.on("subscription_search_artists", { artists, next: null });
+  renderHome();
+  fireEvent.click(place("搜索.*"));
+  fireEvent.click(within(screen.getByRole("group", { name: "找什么" })).getByRole("button", { name: "画师" }));
+  const input = screen.getByRole("searchbox");
+  fireEvent.change(input, { target: { value: "name" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  const first = await screen.findByText("name-0");
+  const scroller = first.closest<HTMLElement>(".pw-results")!;
+  expect(scroller.querySelectorAll(".pw-dir-card")).toHaveLength(21);
+  scroller.scrollTop = 4000;
+  fireEvent.scroll(scroller);
+  expect(first.isConnected).toBe(false);
+  const target = within(scroller).getAllByRole("button", { name: /^name-/ })[7];
+  fireEvent.click(target);
+  await waitFor(() => expect(scroller.closest("[data-away]")).toBeTruthy());
+  scroller.scrollTop = 0;
+  fireEvent.click(place("返回搜索"));
+  expect(document.activeElement).toBe(target);
+  expect(scroller.scrollTop).toBe(4000);
+  expect(fake.calls("subscription_search_artists")).toHaveLength(1);
 });

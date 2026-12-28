@@ -9,7 +9,7 @@ import { MediaCardFrame } from "../ui/MediaCardFrame";
 import { ActionBar, CollectedBadge, cardOf, CornerButton } from "./PixivCardCorners";
 import { PixivPreview } from "./PixivPreview";
 import type { CollectOptions } from "./useCollect";
-import { useFeedbackContext } from "./useFeedback";
+import type { Feedback } from "./useFeedback";
 import { heartAction, type WorkReceipt, type WorkState } from "./workState";
 
 /**
@@ -31,6 +31,9 @@ export const PixivWallCard = memo(function PixivWallCard({
   busy,
   collectDisabled = false,
   bookmarked,
+  unbookmark,
+  removed,
+  pending,
   arriving = false,
   onCollect,
   itemProps,
@@ -51,6 +54,9 @@ export const PixivWallCard = memo(function PixivWallCard({
   /** 收图现在不能点（登录过期或订阅关着）。 */
   collectDisabled?: boolean;
   bookmarked: boolean;
+  unbookmark?: Feedback["unbookmark"];
+  removed: boolean;
+  pending: boolean;
   /** 关上安全模式时正从封印书飞回来（#737）：落定之前藏着。 */
   arriving?: boolean;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
@@ -61,25 +67,21 @@ export const PixivWallCard = memo(function PixivWallCard({
 }) {
   const { t } = useTranslation(["subscriptions", "wall"]);
   const [failed, setFailed] = useState(false);
-  const feedback = useFeedbackContext();
   const src = pixivImageSrc(work.pages[0]?.preview ?? "");
   const animation = work.kind === "animation";
   const { allCollected } = state;
   // 墙不收图（单独渲染）时卡片不给收图与收藏按钮；动图不收进图库，心形只写 pixiv 收藏。
   const action =
-    onCollect && !busy
-      ? heartAction({ animation, allCollected, bookmarked }, !!feedback, feedback?.removedBookmark(work.id))
-      : null;
+    onCollect && !busy ? heartAction({ animation, allCollected, bookmarked }, !!unbookmark, removed) : null;
   const label =
     action === "favorite" ? t("browse.favoriteAndCollect") : action === "bookmark" ? t("browse.bookmark") : null;
   // 收了几页、知道缺哪几页时是“补收其余 N 页”，只收缺的页；旧版多页记录不知道缺哪几页，按“收进图库”收全部。
   const rest = work.pageCount - state.collectedPages;
   const some = state.partial && rest > 0;
   const arrow = onCollect && !busy && !animation && !allCollected;
-  const pending = feedback?.expired || feedback?.bookmarkPending(work.id) || false;
   const inset = stack?.inset ?? 0;
   const control = itemProps?.["data-wall-item"];
-  const heart = bookmarked ? !!feedback : !!action;
+  const heart = bookmarked ? !!unbookmark : !!action;
   return (
     <>
       <MediaCardFrame
@@ -99,7 +101,7 @@ export const PixivWallCard = memo(function PixivWallCard({
         corners={{
           bottomStart: <CollectedBadge busy={busy} state={state} receipt={receipt} />,
           // 不能写 pixiv 收藏（单独渲染的墙）时，已收藏只是右下角的一个标记。
-          bottomEnd: bookmarked && !feedback && (
+          bottomEnd: bookmarked && !unbookmark && (
             <span className="k-mark pw-bookmarked" role="img" aria-label={t("browse.bookmarkedState")}>
               <Heart size={12} strokeWidth={2} trigger="none" />
             </span>
@@ -142,7 +144,7 @@ export const PixivWallCard = memo(function PixivWallCard({
                   <ArrowDownToLine size={14} strokeWidth={2} trigger="parent" />
                 </CornerButton>
               )}
-              {bookmarked && feedback && (
+              {bookmarked && unbookmark && (
                 <CornerButton
                   className="pw-heart is-on"
                   control={control}
@@ -150,7 +152,7 @@ export const PixivWallCard = memo(function PixivWallCard({
                   label={t("browse.unbookmarkWork", { title: work.title })}
                   disabled={pending}
                   onClick={(e) => {
-                    if (e.detail < 2) void feedback.unbookmark(work);
+                    if (e.detail < 2) void unbookmark(work);
                   }}
                 >
                   <Heart size={14} strokeWidth={2} trigger="parent" />

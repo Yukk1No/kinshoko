@@ -1,10 +1,11 @@
 import { ScrollArea } from "../ui/ScrollArea";
-import { type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivArtist } from "../bindings/PixivArtist";
 import { subscriptionSearchArtists } from "../ipc/pixivBrowse";
 import { TARGET } from "../wall/wallShared";
 import { FollowButton } from "./FollowButton";
+import { useVirtualDirectory } from "./ArtistIndex";
 import { ArtistCard } from "./ArtistCard";
 import { artistActivity } from "./ArtistIdentity";
 import type { ArtistDirectoryControl } from "./useArtistDirectoryControl";
@@ -35,8 +36,7 @@ type Results = {
 
 const INITIAL: Results = { artists: [], next: null, status: "loading", failed: null };
 
-function useArtistPages(word: string) {
-  const active = useContext(WallActiveContext);
+function useArtistPages(word: string, retained: boolean) {
   const query = useRef<Query | null>(null);
   const [results, setResults] = useState(INITIAL);
 
@@ -77,7 +77,7 @@ function useArtistPages(word: string) {
 
   // 新搜索出现后，旧结果可能还在过渡中。它一退到背后就让在途请求失效。
   useLayoutEffect(() => {
-    if (!active) return;
+    if (!retained) return;
     const current: Query = { busy: false, seen: new Set(), read: new Set() };
     query.current = current;
     setResults(INITIAL);
@@ -88,7 +88,7 @@ function useArtistPages(word: string) {
     return () => {
       query.current = null;
     };
-  }, [active, load]);
+  }, [retained, load]);
 
   return { ...results, load };
 }
@@ -97,29 +97,35 @@ function useArtistPages(word: string) {
 export function ArtistResults({
   safe,
   directoryControl,
+  keep = false,
   word,
   onArtist,
   empty,
 }: {
   safe: boolean;
   directoryControl: ArtistDirectoryControl;
+  keep?: boolean;
   word: string;
   onArtist: (artist: ArtistHead) => void;
   empty: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
   const feedback = useFeedbackContext();
-  const { artists, next, status, failed, load } = useArtistPages(word);
+  const active = useContext(WallActiveContext);
+  const { artists, next, status, failed, load } = useArtistPages(word, active || keep);
+  const ids = useMemo(() => artists.map((a) => a.userId), [artists]);
+  const grid = useVirtualDirectory<HTMLDivElement>(ids, "grid", TARGET);
+  const start = grid.first * grid.columns;
+  const visible = artists.slice(start, (grid.last + 1) * grid.columns);
   const loading = status === "loading";
-  const canLoad = status === "ready" && next !== null;
+  const canLoad = active && status === "ready" && next !== null;
 
   // 一页放不满（窗口大、格子多）时滚不动，滚动就不会要下一页：读完一页后看一眼，还有空就接着读。
-  const scroller = useRef<HTMLDivElement>(null);
+  const el = grid.element;
   useEffect(() => {
-    const el = scroller.current;
     if (!el || !canLoad) return;
     if (el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END) void load(next);
-  }, [canLoad, next, load]);
+  }, [canLoad, next, load, el]);
 
   useViewReady(!loading || artists.length > 0);
 
@@ -130,9 +136,10 @@ export function ArtistResults({
   return (
     <ScrollArea className="pw-results-area">
       <div
-        ref={scroller}
+        ref={grid.ref}
         className="pw-results"
         onScroll={(e) => {
+          grid.onScroll();
           const el = e.currentTarget;
           if (canLoad && el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_END) void load(next);
         }}
@@ -141,9 +148,16 @@ export function ArtistResults({
           <ul
             className="pw-artists"
             aria-label={t("browse.searchKindArtists")}
-            style={{ "--pw-column": `${TARGET}px` } as React.CSSProperties}
+            style={
+              {
+                "--pw-dir-columns": grid.columns,
+                "--pw-dir-card-h": `${grid.cardHeight}px`,
+                height: grid.totalHeight + 24,
+                paddingTop: 8 + grid.first * grid.rowHeight,
+              } as React.CSSProperties
+            }
           >
-            {artists.map((a) => {
+            {visible.map((a, i) => {
               const following = feedback?.followed(a.userId) ?? a.followed;
               const seen = new Set<string>();
               const previews = a.works.flatMap((work) => {
@@ -153,14 +167,17 @@ export function ArtistResults({
                 return [{ workId: work.id, page: page.sourcePage, url: page.preview }];
               });
               return (
-                <li key={a.userId}>
+                <li key={a.userId} aria-posinset={start + i + 1} aria-setsize={artists.length}>
                   <ArtistCard
                     artist={a}
                     activity={artistActivity(directoryControl, a.userId)}
                     now={now}
                     mode="grid"
                     previews={previews}
-                    onOpen={() => onArtist({ userId: a.userId, name: a.name, avatar: a.avatar })}
+                    onOpen={() => {
+                      grid.remember(a.userId, start + i);
+                      onArtist({ userId: a.userId, name: a.name, avatar: a.avatar });
+                    }}
                   >
                     {feedback && (
                       <FollowButton

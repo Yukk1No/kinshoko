@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { FollowState } from "../bindings/FollowState";
@@ -272,21 +272,34 @@ export function useFeedback(subs: Subscriptions | null = null, expired = false) 
   const bookmarkPending = useCallback((workId: string) => pending.has(`w:${workId}`), [pending]);
   const followPending = useCallback((userId: string) => expired || pending.has(`a:${userId}`), [expired, pending]);
 
-  return {
-    expired,
-    beginBookmarkRead,
-    // 取消后再点心形只恢复 pixiv 收藏。
-    removedBookmark: (id: string) => bookmarks.get(id) === false,
-    bookmarked,
-    followed,
-    learn,
-    setBookmark,
-    unbookmark,
-    setFollow,
-    unfollow,
-    bookmarkPending,
-    followPending,
-  };
+  // 卡片缓存的是操作入口。执行时读最近一次提交的会话、可见性与回滚状态。
+  const latest = useRef({ setBookmark, unbookmark, setFollow, unfollow });
+  useLayoutEffect(() => {
+    latest.current = { setBookmark, unbookmark, setFollow, unfollow };
+  }, [setBookmark, unbookmark, setFollow, unfollow]);
+  const actions = useMemo(
+    () => ({
+      setBookmark: (...args: Parameters<typeof setBookmark>) => latest.current.setBookmark(...args),
+      unbookmark: (work: PixivWork) => latest.current.unbookmark(work),
+      setFollow: (...args: Parameters<typeof setFollow>) => latest.current.setFollow(...args),
+      unfollow: (...args: Parameters<typeof unfollow>) => latest.current.unfollow(...args),
+    }),
+    [],
+  );
+  return useMemo(
+    () => ({
+      ...actions,
+      expired,
+      beginBookmarkRead,
+      removedBookmark: (id: string) => bookmarks.get(id) === false,
+      bookmarked,
+      followed,
+      learn,
+      bookmarkPending,
+      followPending,
+    }),
+    [actions, expired, beginBookmarkRead, bookmarks, bookmarked, followed, learn, bookmarkPending, followPending],
+  );
 }
 
 export type Feedback = ReturnType<typeof useFeedback>;

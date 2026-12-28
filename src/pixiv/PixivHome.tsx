@@ -11,7 +11,7 @@ import { useSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
 import { CreateLibraryDialog } from "../library/CreateLibrary";
 import { useReducedMotion } from "../ui/reducedMotion";
 import { XSmall } from "kubai-icons-react/line";
-import { type ArtistHead, ArtistsView } from "./ArtistsView";
+import { artistFeed, type ArtistHead, ArtistsView } from "./ArtistsView";
 import {
   type InspectorControl,
   PixivInspectorProvider,
@@ -45,7 +45,7 @@ const FEEDS: Record<"following" | "recommended", Feed> = {
   following: { kind: "following" },
   recommended: { kind: "recommended" },
 };
-/** 画师名录这一处的 key；一位画师的页在后面接上画师 ID。 */
+/** 画师名录的交接身份。 */
 const INDEX_KEY = "artists:";
 const HOMES = ["following", "recommended"] as const;
 
@@ -119,7 +119,7 @@ function HomeCompassDock(props: Omit<ComponentProps<typeof CompassDock>, "select
 }
 
 // 只有从搜索打开画师时才保留分页。普通换词仍让旧查询随视图失活，丢弃迟到的回复。
-function SearchResults({ keepArtists, children }: { keepArtists: boolean; children: ReactNode }) {
+function SearchResults({ children }: { children: ReactNode }) {
   const root = useRef<HTMLDivElement>(null);
   const active = useContext(WallActiveContext);
   const wasActive = useRef(active);
@@ -148,7 +148,7 @@ function SearchResults({ keepArtists, children }: { keepArtists: boolean; childr
         if (button && scroller) origin.current = { button, scroller, top: scroller.scrollTop };
       }}
     >
-      <WallActiveContext value={active || keepArtists}>{children}</WallActiveContext>
+      {children}
     </div>
   );
 }
@@ -384,11 +384,12 @@ function HomeCanvas({
     key: `results:${query.kind}:${query.word}`,
     keep: true,
     node: (
-      <SearchResults keepArtists={!!source && query.kind === "artists"}>
+      <SearchResults>
         {query.kind === "works" ? (
           <FeedView {...feedProps} feed={{ kind: "search", word: query.word }} empty={empty.results} />
         ) : (
           <ArtistResults
+            keep={!!source}
             safe={safe}
             directoryControl={directoryControl}
             word={query.word}
@@ -399,8 +400,9 @@ function HomeCanvas({
       </SearchResults>
     ),
   };
-  const viewKey =
-    results && resultView ? resultView.key : place === "artists" ? INDEX_KEY + (artist?.userId ?? "") : place;
+  // 交接与墙使用同一条流的身份；仅看未收与安全模式仍在原墙内更新。
+  const detail = results || home || inIndex ? null : placeView();
+  const viewKey = (results && resultView?.key) ?? home ?? detail?.key ?? INDEX_KEY;
   const views = [
     ...HOMES.filter((key) => visited.has(key)).map((key) => ({
       key,
@@ -410,22 +412,32 @@ function HomeCanvas({
     // 名录去过也一直挂着：看完一位画师回来，停在原来翻到的地方。
     ...(indexVisited || inIndex ? [{ key: INDEX_KEY, keep: true, node: artistsView(null) }] : []),
     ...(resultView ? [resultView] : []),
-    ...(results || home || inIndex ? [] : [{ key: viewKey, node: placeView() }]),
+    ...(detail ? [detail] : []),
   ];
   function placeView() {
-    if (place === "ranking")
-      // 只读全年龄榜：R-18 榜不在这里。周期与自动收图在左上的岛里。
-      return <FeedView {...feedProps} feed={{ kind: "ranking", period, explicit: false }} empty={empty.ranking} />;
-    if (place === "bookmarks")
-      return (
+    if (place === "artists" && artist)
+      return {
+        group: `artist:${artist.userId}`,
+        key: JSON.stringify(artistFeed(artist.userId, artistKind)),
+        node: artistsView(artist),
+      };
+    // 只读全年龄榜；收藏的公开与非公开各是一条流。
+    const feed: Feed =
+      place === "ranking"
+        ? { kind: "ranking", period, explicit: false }
+        : { kind: "bookmarks", private: visibility === "private" };
+    return {
+      group: feed.kind,
+      key: JSON.stringify(feed),
+      node: (
         <FeedView
           {...feedProps}
-          feed={{ kind: "bookmarks", private: visibility === "private" }}
-          onlyUncollected={onlyUncollected}
-          empty={empty.bookmarks}
+          feed={feed}
+          onlyUncollected={feed.kind === "bookmarks" && onlyUncollected}
+          empty={empty[feed.kind]}
         />
-      );
-    return artistsView(artist);
+      ),
+    };
   }
   function artistsView(shown: ArtistHead | null) {
     return (
@@ -490,7 +502,7 @@ function HomeCanvas({
         viewKey={viewKey}
         indexKey={INDEX_KEY}
         artistId={!results && place === "artists" ? (artist?.userId ?? null) : null}
-        scopeKey={safe}
+        scopeKey={scope}
         onCarry={setCarried}
       />
 

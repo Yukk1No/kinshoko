@@ -42,13 +42,23 @@ it("按回车后，搜索框带着词飞到左上角收成结果条，焦点跟�
 it("搜索词只定位一次，飞行中保留同一个文字节点", async () => {
   renderHome();
   const walk = vi.spyOn(document, "createTreeWalker");
+  const clone = vi.spyOn(HTMLElement.prototype, "cloneNode");
   await search("风景");
   const result = document.querySelector(".pw-result-capsule .pw-top-text")!;
   const name = plates()[0].querySelector(".pw-flight-name")!;
   const word = name.firstChild;
+  const plate = plates()[0];
+  const size = [plate.style.width, plate.style.height];
+  expect(plate.childNodes).toHaveLength(1);
   await landed();
   expect(walk.mock.calls.filter(([root]) => root === result)).toHaveLength(1);
   expect(name.firstChild).toBe(word);
+  expect([plate.style.width, plate.style.height]).toEqual(size);
+  expect(
+    clone.mock.calls.some(
+      ([deep], i) => deep && (clone.mock.instances[i] as HTMLElement).matches(".pw-dock-search, .pw-result-capsule"),
+    ),
+  ).toBe(false);
 });
 
 it("关掉结果时结果条缩回 Dock 上的搜索；飞到一半就关，也从当时的位置走", async () => {

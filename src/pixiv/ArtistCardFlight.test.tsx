@@ -98,7 +98,7 @@ it("飞到一半返回，同一张纸掉头，不另起一张", async () => {
   await waitFor(() => expect(plate()).toBeNull(), { timeout: 3000 });
 });
 
-it("逐帧跟随名片滚动和迟到的名字，稳定样式不重读，补拍前不写布局", async () => {
+it("滚动时更新端点与迟到的名字，动画帧只写合成属性", async () => {
   layout();
   renderHome();
   const cards = await openIndex();
@@ -114,29 +114,23 @@ it("逐帧跟随名片滚动和迟到的名字，稳定样式不重读，补拍�
   };
   const styles = vi.spyOn(window, "getComputedStyle");
   const original = name.firstChild;
-  onUpdate(0.5);
-  expect.soft(name.firstChild).toBe(original);
-  expect(paper.style.transform).toBe("translate(158px, 130px)");
+  const before = [paper.style.width, paper.style.height];
+  const read = vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockClear();
+  for (let i = 1; i <= 60; i++) onUpdate(i / 120);
+  expect(read).not.toHaveBeenCalled();
+  expect(styles).not.toHaveBeenCalled();
+  expect(name.firstChild).toBe(original);
+  expect(paper.style.transform).toContain("translate(158px, 130px)");
   hero.getBoundingClientRect = () => new DOMRect(16, 20, 900, 68);
   heading.textContent = "山田 新";
+  fireEvent.scroll(hero);
+  await Promise.resolve();
   onUpdate(0.5);
-  expect(paper.style.transform).toBe("translate(158px, 110px)");
+  expect(paper.style.transform).toContain("translate(158px, 110px)");
   expect(name.textContent).toBe("山田 新");
-  expect.soft(styles.mock.calls.length).toBe(0);
-
-  const before = paper.style.width;
-  const widths: string[] = [];
-  Object.defineProperty(hero, "offsetWidth", {
-    configurable: true,
-    get: () => {
-      widths.push(paper.style.width);
-      return 900;
-    },
-  });
   onUpdate(0.8);
-  expect(paper.style.width).not.toBe(before);
-  expect(widths).toEqual([before]);
-  expect(paper.querySelector(".pw-artist-hero[data-face]")).toBeTruthy();
+  expect([paper.style.width, paper.style.height]).toEqual(before);
+  expect(paper.style.transform).toContain("scale(");
 });
 
 it("安全模式变化当场移除飞行副本和两端的隐藏标记", async () => {
