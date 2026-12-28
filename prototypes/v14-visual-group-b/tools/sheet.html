@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>截图拼版</title>
+<style>
+@font-face { font-family: "Kinshoko Inter"; src: url("../../../public/fonts/Inter-SemiBold-hinted.woff2"); }
+@font-face { font-family: "Kinshoko Han"; src: url("../../../public/fonts/SourceHanSansSC-VF.ttf.woff2"); font-weight: 250 900; }
+* { box-sizing: border-box; margin: 0; }
+body { width: max-content; padding: 36px; background: #c9c5c0; color: #2b2747; font: 500 18px/28px "Kinshoko Inter", "Kinshoko Han"; }
+#sheet { display: grid; gap: 32px 28px; justify-content: start; }
+figure { display: grid; gap: 10px; align-content: start; }
+figcaption b { font-weight: 650; }
+figcaption span { color: #5a5470; font-weight: 400; margin-left: 10px; }
+.pane { overflow: hidden; border-radius: 12px; box-shadow: 0 0 0 1px rgba(43, 39, 71, 0.2), 0 18px 40px -18px rgba(43, 39, 71, 0.5); position: relative; }
+.pane img { display: block; width: 100%; height: 100%; }
+.row { display: flex; gap: 28px; }
+</style>
+<div id="sheet"></div>
+<script>
+// 每格：说明、地址栏参数、窗口大小；crop 只截窗口里的一块再放大
+const V = "view=viewer&pick=444,680";
+const card = (t, d, q) => ({ t, d, q, w: 1440, h: 900, crop: [1112, 142, 324, 126], k: 1.87 });
+const SHEETS = {
+  5: { cols: 2, list: [
+    { t: "方案 3 看图取色", d: "色号和同色的图就在指尖旁边，C 复制，Enter 找同色", q: `v=3&${V}&last=DDBA77`, w: 1240, h: 800 },
+    { t: "方案 4 看图取色", d: "下沿的折页边移边开，有这种颜色的先露出来", q: `v=4&${V}&theme=dark`, w: 1240, h: 800 },
+    { row: [card("方案 3 色卡", "点颜料找同色", "v=3&view=viewer&hot=3"), card("方案 3 色卡", "点色号就复制", "v=3&view=viewer&copied=3")] },
+    { row: [card("方案 4 色卡", "点笔触照旧复制", "v=4&view=viewer&copied=3&theme=dark"), card("方案 4 色卡", "点张数找同色", "v=4&view=viewer&hot=3&theme=dark")] },
+  ] },
+  6: { cols: 2, list: [
+    { t: "方案 3 以图搜图", d: "够像的在上面，不太像的压在毛边纸下面，总张数不变", q: "v=3&view=image", w: 1240, h: 800 },
+    { t: "只比眼睛这一块", d: "夜间", q: "v=3&view=image&part=1&theme=dark", w: 1240, h: 800 },
+    { t: "拖图进来", d: "左边夹板拿来比，墙上空出的一格才是导入", q: "v=3&view=drag&over=find", w: 1240, h: 800 },
+    { t: "指着一滴颜料", d: "墙上只留这种颜色，看得出它在画面哪里", q: "v=3&view=color&only=0", w: 1240, h: 800 },
+    { t: "展开不太像的", d: "接着往下铺，图更小一档", q: "v=3&view=image&open", w: 1240, h: 800 },
+    { t: "正在读取框选的一块", d: "颜色从上往下显出来，墙上照常能看，Esc 取消", q: "v=3&view=wait&part=1&theme=dark", w: 1240, h: 800 },
+  ] },
+  7: { cols: 2, list: [
+    { t: "方案 4 以图搜图", d: "样图是第一页，越往右越不像，最后收成折页", q: "v=4&view=image", w: 1240, h: 800 },
+    { t: "全部展开", d: "点竖签，折页接着往后铺，拉手柄是一点点放宽", q: "v=4&view=image&open&cut=0.74&theme=dark", w: 1240, h: 800 },
+    { t: "拖图进来", d: "左页拿来比，右页收进图库，松手前可以换页", q: "v=4&view=drag&over=find", w: 1240, h: 800 },
+    { t: "正在读取框选的一块", d: "折页一起一伏，随时可以取消", q: "v=4&view=wait&part=1&theme=dark", w: 1240, h: 800 },
+  ] },
+  8: { cols: 4, list: [
+    { t: "方案 3 按颜色找", d: "碟子收成一行", q: "v=3&view=color", w: 640, h: 860 },
+    { t: "方案 3 以图搜图", d: "样图夹到上沿", q: "v=3&view=image&theme=dark", w: 640, h: 860 },
+    { t: "方案 4 按颜色找", d: "左右折改成上下折", q: "v=4&view=color&theme=dark", w: 640, h: 860 },
+    { t: "方案 4 以图搜图", d: "越往下越不像", q: "v=4&view=image", w: 640, h: 860 },
+  ] },
+};
+const s = SHEETS[new URLSearchParams(location.search).get("n")];
+const fig = (c) => {
+  if (c.row) return `<div class="row">${c.row.map(fig).join("")}</div>`;
+  const [x, y, w, h] = c.crop ?? [0, 0, c.w, c.h];
+  const k = c.k ?? 1;
+  // 截图脚本先把每个窗口单独拍好，换进来再拼：十几个窗口一起渲染会漏画
+  return `<figure><figcaption><b>${c.t}</b><span>${c.d}</span></figcaption><div class="pane" style="width:${w * k}px;height:${h * k}px" data-q="${c.q}" data-box="${[c.w, c.h, x, y, w, h, k]}"></div></figure>`;
+};
+const el = document.querySelector("#sheet");
+el.style.gridTemplateColumns = `repeat(${s.cols}, max-content)`;
+el.innerHTML = s.list.map(fig).join("");
+</script>
+</html>
