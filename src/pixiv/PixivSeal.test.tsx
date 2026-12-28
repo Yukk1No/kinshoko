@@ -123,6 +123,7 @@ describe("订阅墙的封印与释放", () => {
     act(() => vi.advanceTimersByTime(999));
     view.rerender(<PixivHome safe />);
     expect(card.classList.contains("is-arriving")).toBe(true);
+    fireEvent(window, new Event("online"));
     act(() => vi.advanceTimersByTime(1));
     expect(card.querySelector("img")).toBe(image);
   });

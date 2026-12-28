@@ -55,7 +55,7 @@ const wall = (item = work("1"), active = true) => (
 );
 const target = () => screen.getByRole("option", { name: "作品1，画师" });
 
-it("只有失败的卡片退避重读两次，未完成时不重叠，耗尽后仍能点击重试", () => {
+it("协议已处理瞬断，失败后不盲刷，点击只重读这一张且保留选择和遮盖", () => {
   vi.useFakeTimers();
   render(wall());
   const card = target();
@@ -63,31 +63,30 @@ it("只有失败的卡片退避重读两次，未完成时不重叠，耗尽后�
   const healthy = image(other);
   const first = image(card);
   fireEvent.error(first);
-  tick(999);
-  expect(image(card)).toBe(first);
-  tick(1);
-  const second = image(card);
-  expect(second).not.toBe(first);
-  expect(second.src).toBe(first.src);
-  tick(10000);
-  expect(image(card)).toBe(second);
-  fireEvent.error(second);
-  tick(3999);
-  expect(image(card)).toBe(second);
-  tick(1);
-  const third = image(card);
-  expect(third).not.toBe(second);
-  fireEvent.error(third);
   tick(60000);
-  expect(image(card)).toBe(third);
+  expect(image(card)).toBe(first);
   fireEvent.click(card);
   expect(target()).toBe(card);
-  expect(image(card)).not.toBe(third);
+  expect(image(card)).not.toBe(first);
+  expect(card.querySelector(".pw-card-error")).toBeTruthy();
   expect(card.getAttribute("aria-selected")).toBe("true");
   fireEvent.load(image(card));
-  fireEvent.error(third);
+  fireEvent.error(first);
   expect(card.hasAttribute("aria-description")).toBe(false);
   expect(image(other)).toBe(healthy);
+});
+
+it("网络恢复时只唤醒失败预览，重读完成前不会叠加", () => {
+  render(wall());
+  const card = target();
+  const first = image(card);
+  fireEvent.error(first);
+  fireEvent(window, new Event("online"));
+  const next = image(card);
+  expect(next).not.toBe(first);
+  fireEvent(window, new Event("online"));
+  fireEvent.click(card);
+  expect(image(card)).toBe(next);
 });
 
 it("后台保留的墙先停下，回来再试；换地址时不沿用旧失败或定时器", () => {
@@ -97,6 +96,7 @@ it("后台保留的墙先停下，回来再试；换地址时不沿用旧失败�
   const first = image(card);
   fireEvent.error(first);
   view.rerender(wall(work("1"), false));
+  fireEvent(window, new Event("online"));
   tick(10000);
   expect(image(card)).toBe(first);
   view.rerender(wall());
@@ -114,7 +114,7 @@ it("后台保留的墙先停下，回来再试；换地址时不沿用旧失败�
   expect(target().hasAttribute("aria-description")).toBe(false);
 });
 
-it("自动重试已用完，详情随后成功读图也能唤醒同地址的失败预览", async () => {
+it("详情随后成功读图只唤醒同地址的失败预览", async () => {
   homeBackend();
   const images = stubOffscreenImages(pixelsOf([[56, 72, 106], 100]));
   render(<PixivHome safe={false} />);
@@ -124,11 +124,9 @@ it("自动重试已用完，详情随后成功读图也能唤醒同地址的失�
   expect(images.asked[0].src).toBe(image(card).src);
   const other = screen.getByRole("option", { name: "作品2，画师" });
   vi.useFakeTimers();
-  for (const delay of [1000, 4000, 10000]) {
-    fireEvent.error(image(card));
-    fireEvent.error(image(other));
-    tick(delay);
-  }
+  fireEvent.error(image(card));
+  fireEvent.error(image(other));
+  tick(60000);
   const failed = image(card);
   const unrelated = image(other);
   await images.load(0);
@@ -147,6 +145,7 @@ it("限流通知晚到也会推迟重读，关闭订阅后取消待办", () => {
   const first = image(card);
   fireEvent.error(first);
   act(() => acceptSubscriptionStatus(status({ backoffUntil: Date.now() + 15000 })));
+  fireEvent(window, new Event("online"));
   tick(14999);
   expect(image(card)).toBe(first);
   tick(1);

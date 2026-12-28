@@ -3,14 +3,20 @@
 //!
 //! 缩略图走 CDN，只限同时几张；原图按订阅来源的下载节拍排队，排在后台检查前面。
 
-use std::io::Read;
+mod flights;
+
+use std::error::Error;
+use std::io::{ErrorKind, Read};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
 use super::api::{APP_UA, agent_builder};
+use super::{PixivRequests, RequestEpoch};
+use crate::diagnostics::{PximgFailure, pximg_failed};
 use crate::subscription::SourceError;
 use crate::subscription::image_cache::{ImageCache, mime};
-use crate::subscription::pace::{Pacers, Priority, THUMBNAIL_SLOTS};
+use crate::subscription::pace::{POLL, Pacers, Priority, THUMBNAIL_SLOTS};
 
 /// pixiv 的图片主机。只转发这里的图。
 pub const IMAGE_HOST: &str = "https://i.pximg.net/";
@@ -18,6 +24,17 @@ pub const IMAGE_HOST: &str = "https://i.pximg.net/";
 const IMAGE_REFERER: &str = "https://app-api.pixiv.net/";
 /// 单张原图的上限：pixiv 原图最大约 50 MB，超过的多半不是图。
 const MAX_IMAGE_BYTES: u64 = 200 * 1024 * 1024;
+
+fn network_failure(error: Option<&std::io::Error>) -> SourceError {
+    pximg_failed(
+        if error.is_some_and(|e| matches!(e.kind(), ErrorKind::TimedOut | ErrorKind::WouldBlock)) {
+            PximgFailure::Timeout
+        } else {
+            PximgFailure::Network
+        },
+    );
+    SourceError::Network
+}
 
 /// 带上 Referer 取一张 pixiv 图。
 pub(super) fn fetch(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, SourceError> {
@@ -32,7 +49,7 @@ pub(super) fn fetch(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, SourceErr
             r.into_reader()
                 .take(MAX_IMAGE_BYTES + 1)
                 .read_to_end(&mut bytes)
-                .map_err(|_| SourceError::Network)?;
+                .map_err(|e| network_failure(Some(&e)))?;
             if bytes.len() as u64 > MAX_IMAGE_BYTES {
                 return Err(SourceError::Unreadable);
             }
@@ -40,7 +57,9 @@ pub(super) fn fetch(agent: &ureq::Agent, url: &str) -> Result<Vec<u8>, SourceErr
         }
         Err(ureq::Error::Status(429, _)) => Err(SourceError::RateLimited),
         Err(ureq::Error::Status(status, _)) => Err(SourceError::Status { status }),
-        Err(ureq::Error::Transport(_)) => Err(SourceError::Network),
+        Err(ureq::Error::Transport(e)) => Err(network_failure(
+            e.source().and_then(|cause| cause.downcast_ref()),
+        )),
     }
 }
 
@@ -84,6 +103,7 @@ pub struct PixivImages {
     agent: ureq::Agent,
     pacers: Arc<Pacers>,
     cache: ImageCache,
+    flights: flights::Flights,
 }
 
 impl PixivImages {
@@ -93,6 +113,7 @@ impl PixivImages {
             agent: image_agent(),
             pacers,
             cache,
+            flights: flights::Flights::default(),
         }
     }
 
@@ -111,53 +132,113 @@ impl PixivImages {
         &self,
         path: &str,
         cancel: &AtomicBool,
-        requests: &super::PixivRequests,
-        epoch: super::RequestEpoch,
+        requests: &PixivRequests,
+        epoch: RequestEpoch,
     ) -> Result<Image, SourceError> {
-        let generation = self.cache.epoch();
-        requests.validate(epoch)?;
-        let image = self.get_with(path, cancel, generation, &mut |url| {
-            requests.send(epoch, cancel, || fetch(&self.agent, url))
-        })?;
-        requests.validate(epoch)?;
-        Ok(image)
+        self.get_with(path, cancel, requests, epoch, &mut |url| {
+            fetch(&self.agent, url)
+        })
     }
 
     fn get_with(
         &self,
         path: &str,
         cancel: &AtomicBool,
-        generation: u64,
+        requests: &PixivRequests,
+        epoch: RequestEpoch,
         fetch: &mut dyn FnMut(&str) -> Result<Vec<u8>, SourceError>,
     ) -> Result<Image, SourceError> {
         let url = image_url(path).ok_or(SourceError::Unsupported)?;
-        if let Some(bytes) = self.cache.get(&url) {
+        let generation = self.cache.epoch();
+        requests.validate(epoch)?;
+        let cancelled = || cancel.load(Ordering::SeqCst) || requests.validate(epoch).is_err();
+        let result = self
+            .flights
+            .run((url, epoch, generation), cancelled, |url| {
+                self.read_or_fetch(url, generation, cancelled, || {
+                    // Each attempt re-enters admission after pacing. No slot is held
+                    // during backoff, validation of the payload or publication.
+                    let mut send = || requests.send(epoch, cancel, || fetch(url));
+                    if is_original(path) {
+                        if !self.pacers.download(Priority::Foreground, cancel) {
+                            return Err(SourceError::Cancelled);
+                        }
+                        return send();
+                    }
+                    let _slot = self
+                        .pacers
+                        .thumbnails
+                        .take_until(cancelled)
+                        .ok_or(SourceError::Cancelled)?;
+                    send()
+                })
+            });
+        // Each reader, including a waiter or cache hit, needs its own final check.
+        requests.validate(epoch)?;
+        if cancel.load(Ordering::SeqCst) {
+            return Err(SourceError::Cancelled);
+        }
+        result
+    }
+
+    fn read_or_fetch(
+        &self,
+        url: &str,
+        generation: u64,
+        cancelled: impl Fn() -> bool,
+        mut fetch: impl FnMut() -> Result<Vec<u8>, SourceError>,
+    ) -> Result<Image, SourceError> {
+        if let Some(bytes) = self.cache.get(url) {
             return Ok(Image {
                 mime: mime(&bytes),
                 bytes,
             });
         }
-        let bytes = if is_original(path) {
-            if !self.pacers.download(Priority::Foreground, cancel) {
-                return Err(SourceError::Cancelled);
+        let mut attempt = || fetch().inspect_err(record_failure);
+        let bytes = match attempt() {
+            Err(
+                SourceError::Network
+                | SourceError::Status {
+                    status: 408 | 500 | 502..=504,
+                },
+            ) => {
+                let mut remaining = Duration::from_millis(200);
+                while !remaining.is_zero() {
+                    if cancelled() {
+                        return Err(SourceError::Cancelled);
+                    }
+                    std::thread::sleep(remaining.min(POLL));
+                    remaining = remaining.saturating_sub(POLL);
+                }
+                attempt()?
             }
-            fetch(&url)?
-        } else {
-            let Some(_slot) = self.pacers.thumbnails.take(cancel) else {
-                return Err(SourceError::Cancelled);
-            };
-            fetch(&url)?
+            result => result?,
         };
         let mime = mime(&bytes);
         if mime == "application/octet-stream" {
+            pximg_failed(PximgFailure::Unreadable);
             return Err(SourceError::Unreadable);
         }
-        if let Err(e) = self.cache.put_at(generation, &url, &bytes) {
-            // 不上界面：缓存写不进去只影响下次要不要重新下载。
-            eprintln!("pixiv 图片缓存写不进去：{e}");
+        if self.cache.put_at(generation, url, &bytes).is_err() {
+            // A cache write failure must not discard a valid download.
+            pximg_failed(PximgFailure::CacheIo);
         }
         Ok(Image { bytes, mime })
     }
+}
+
+fn record_failure(error: &SourceError) {
+    use SourceError as E;
+    pximg_failed(match error {
+        E::Status { status: 400..=499 } => PximgFailure::Http4xx,
+        E::Status { status: 500..=599 } => PximgFailure::Http5xx,
+        E::RateLimited => PximgFailure::RateLimited,
+        E::LoginRequired | E::LoginExpired => PximgFailure::AccountUnavailable,
+        E::Store => PximgFailure::CacheIo,
+        E::Unreadable => PximgFailure::Unreadable,
+        // Transport errors were classified before losing the I/O error kind.
+        _ => return,
+    });
 }
 
 #[cfg(test)]
@@ -165,7 +246,195 @@ mod tests {
     use super::*;
     use crate::subscription::image_cache::IMAGE_CACHE_BYTES;
 
+    fn setup(dir: &std::path::Path) -> (PixivImages, PixivRequests, RequestEpoch) {
+        use crate::subscription::Store;
+        use crate::subscription::pixiv::PixivAccount;
+        let account = Arc::new(PixivAccount::for_image_test(dir));
+        let epoch = account.request_epoch().unwrap();
+        let pacers = Arc::new(Pacers::default());
+        let requests = PixivRequests::new(
+            account,
+            pacers.clone(),
+            Arc::new(Store::open(dir).unwrap()),
+            || 100,
+            Arc::new(|_| ()),
+        );
+        (
+            PixivImages::new(pacers, ImageCache::new(dir, IMAGE_CACHE_BYTES)),
+            requests,
+            epoch,
+        )
+    }
+
     const JPEG: &[u8] = &[0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3];
+
+    #[test]
+    fn concurrent_preview_misses_share_one_download_and_publish_to_pack() {
+        use std::sync::{
+            Barrier,
+            atomic::{AtomicUsize, Ordering},
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (images, requests, epoch) = setup(dir.path());
+        let calls = AtomicUsize::new(0);
+        let start = Barrier::new(2);
+        let read = |path: &str| {
+            start.wait();
+            images.get_with(path, &AtomicBool::new(false), &requests, epoch, &mut |_| {
+                calls.fetch_add(1, Ordering::SeqCst);
+                images.flights.wait_for_reader();
+                Ok(JPEG.to_vec())
+            })
+        };
+        std::thread::scope(|scope| {
+            let wall = scope.spawn(|| read("/c/5.jpg"));
+            let palette = read("c/5.jpg").unwrap();
+            assert_eq!(wall.join().unwrap().unwrap(), palette);
+            assert_eq!(palette.bytes, JPEG);
+        });
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        let reopened = ImageCache::new(dir.path(), IMAGE_CACHE_BYTES);
+        assert_eq!(reopened.get(&image_url("c/5.jpg").unwrap()).unwrap(), JPEG);
+    }
+
+    #[test]
+    fn transient_preview_failure_retries_once_but_permanent_errors_do_not() {
+        let dir = tempfile::tempdir().unwrap();
+        let (images, requests, epoch) = setup(dir.path());
+        for (i, (error, retry)) in [
+            (SourceError::Network, true),
+            (SourceError::Status { status: 502 }, true),
+            (SourceError::Status { status: 401 }, false),
+            (SourceError::Status { status: 403 }, false),
+            (SourceError::Status { status: 404 }, false),
+            (SourceError::Cancelled, false),
+            (SourceError::RateLimited, false),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let mut calls = 0;
+            let result = images.get_with(
+                &format!("c/{i}.jpg"),
+                &AtomicBool::new(false),
+                &requests,
+                epoch,
+                &mut |_| {
+                    calls += 1;
+                    if calls == 1 {
+                        Err(error.clone())
+                    } else {
+                        Ok(JPEG.to_vec())
+                    }
+                },
+            );
+            if retry {
+                assert_eq!(result.unwrap().bytes, JPEG);
+                assert_eq!(calls, 2);
+            } else {
+                assert_eq!(result, Err(error));
+                assert_eq!(calls, 1);
+            }
+        }
+    }
+
+    #[test]
+    fn a_failed_flight_is_shared_then_forgotten() {
+        use std::sync::mpsc::channel;
+        use std::time::Duration;
+        let dir = tempfile::tempdir().unwrap();
+        let (images, requests, epoch) = setup(dir.path());
+        let cancel = AtomicBool::new(false);
+        let (entered, started) = channel();
+        let (release, wait) = channel();
+        let images = &images;
+        let requests = &requests;
+        let cancel = &cancel;
+        std::thread::scope(|scope| {
+            let first = scope.spawn(move || {
+                images.get_with("c/5.jpg", cancel, requests, epoch, &mut |_| {
+                    entered.send(()).unwrap();
+                    wait.recv_timeout(Duration::from_secs(5)).unwrap();
+                    Err(SourceError::Status { status: 404 })
+                })
+            });
+            started.recv_timeout(Duration::from_secs(5)).unwrap();
+            let second = scope.spawn(|| {
+                images.get_with("c/5.jpg", cancel, requests, epoch, &mut |_| {
+                    Ok(JPEG.to_vec())
+                })
+            });
+            images.flights.wait_for_reader();
+            release.send(()).unwrap();
+            assert_eq!(
+                first.join().unwrap(),
+                Err(SourceError::Status { status: 404 })
+            );
+            assert_eq!(
+                second.join().unwrap(),
+                Err(SourceError::Status { status: 404 })
+            );
+        });
+        assert!(
+            images
+                .get_with("c/5.jpg", cancel, requests, epoch, &mut |_| Ok(
+                    JPEG.to_vec()
+                ))
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn a_new_429_between_attempts_prevents_the_second_send() {
+        let dir = tempfile::tempdir().unwrap();
+        let (images, requests, epoch) = setup(dir.path());
+        let cancel = AtomicBool::new(false);
+        let mut calls = 0;
+        let result = images.get_with("c/5.jpg", &cancel, &requests, epoch, &mut |_| {
+            calls += 1;
+            let _ = requests.send(epoch, &cancel, || Err::<(), _>(SourceError::RateLimited));
+            Err(SourceError::Network)
+        });
+        assert_eq!(result, Err(SourceError::RateLimited));
+        assert_eq!(calls, 1);
+    }
+
+    #[test]
+    fn retry_is_bounded_and_cancellable() {
+        let dir = tempfile::tempdir().unwrap();
+        let (images, requests, epoch) = setup(dir.path());
+        for stop in [false, true] {
+            let cancel = AtomicBool::new(false);
+            let mut calls = 0;
+            let result = images.get_with("c/5.jpg", &cancel, &requests, epoch, &mut |_| {
+                calls += 1;
+                cancel.store(stop, Ordering::SeqCst);
+                Err(SourceError::Network)
+            });
+            assert_eq!(calls, if stop { 1 } else { 2 });
+            assert_eq!(
+                result,
+                Err(if stop {
+                    SourceError::Cancelled
+                } else {
+                    SourceError::Network
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn pximg_diagnostics_keep_only_a_fixed_kind_and_count() {
+        use crate::diagnostics::LogEvent;
+        let safe = serde_json::json!({"event":"pximgFailed","kind":"http_4xx","count":3});
+        let mut raw = safe.clone();
+        raw["url"] = "https://i.pximg.net/private.jpg?token=secret".into();
+        raw["title"] = "private".into();
+        let event: LogEvent = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(serde_json::to_value(event).unwrap(), safe);
+        raw["kind"] = "private/path".into();
+        assert!(serde_json::from_value::<LogEvent>(raw).is_err());
+    }
 
     #[test]
     fn only_paths_on_the_image_host_are_forwarded() {
@@ -211,10 +480,7 @@ mod tests {
     #[test]
     fn images_are_fetched_once_then_served_from_cache() {
         let dir = tempfile::tempdir().unwrap();
-        let images = PixivImages::new(
-            Arc::new(Pacers::default()),
-            ImageCache::new(dir.path(), IMAGE_CACHE_BYTES),
-        );
+        let (images, requests, epoch) = setup(dir.path());
         let cancel = AtomicBool::new(false);
         let mut asked = Vec::new();
         let mut fetch = |url: &str| {
@@ -224,7 +490,7 @@ mod tests {
         let path = "c/540x540_70/img-master/5_p0.jpg";
         for _ in 0..2 {
             let image = images
-                .get_with(path, &cancel, images.cache.epoch(), &mut fetch)
+                .get_with(path, &cancel, &requests, epoch, &mut fetch)
                 .unwrap();
             assert_eq!(image.mime, "image/jpeg");
             assert_eq!(image.bytes, JPEG);
@@ -234,11 +500,11 @@ mod tests {
         // 回来的不是图（例如错误页）时不存，下次再试。
         let mut html = |_: &str| Ok(b"<html>".to_vec());
         assert_eq!(
-            images.get_with("c/x/6_p0.jpg", &cancel, images.cache.epoch(), &mut html),
+            images.get_with("c/x/6_p0.jpg", &cancel, &requests, epoch, &mut html),
             Err(SourceError::Unreadable)
         );
         assert_eq!(
-            images.get_with("../6_p0.jpg", &cancel, images.cache.epoch(), &mut html),
+            images.get_with("../6_p0.jpg", &cancel, &requests, epoch, &mut html),
             Err(SourceError::Unsupported)
         );
     }

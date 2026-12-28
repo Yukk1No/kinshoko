@@ -330,17 +330,33 @@ fn image_reply(read: Result<Image, StatusCode>, origin: Option<&str>) -> Respons
     .expect("响应合法")
 }
 
+fn image_status(error: &SourceError) -> StatusCode {
+    use SourceError as E;
+    match error {
+        E::Unsupported => StatusCode::NOT_FOUND,
+        E::RateLimited => StatusCode::TOO_MANY_REQUESTS,
+        E::Status {
+            status: code @ 400..=599,
+        } => StatusCode::from_u16(*code).unwrap_or(StatusCode::BAD_GATEWAY),
+        E::Cancelled | E::LoginRequired | E::LoginExpired => StatusCode::FORBIDDEN,
+        E::Store | E::Busy => StatusCode::SERVICE_UNAVAILABLE,
+        _ => StatusCode::BAD_GATEWAY,
+    }
+}
+
 fn read_image(app: &AppHandle, path: &str) -> Result<Image, StatusCode> {
+    use kinshoko_core::diagnostics::{LogEvent, PximgFailure};
+    let unavailable = || {
+        crate::run_log::record(LogEvent::PximgFailed {
+            kind: PximgFailure::AccountUnavailable,
+            count: 1,
+        });
+        StatusCode::FORBIDDEN
+    };
     let state = app
         .try_state::<SubscriptionState>()
-        .ok_or(StatusCode::NOT_FOUND)?;
-    if !state.account.enabled() {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    let epoch = state
-        .account
-        .request_epoch()
-        .map_err(|_| StatusCode::FORBIDDEN)?;
+        .ok_or_else(unavailable)?;
+    let epoch = state.account.request_epoch().map_err(|_| unavailable())?;
     match state
         .images
         .get(path, state.account.off_flag(), &state.requests, epoch)
@@ -353,14 +369,7 @@ fn read_image(app: &AppHandle, path: &str) -> Result<Image, StatusCode> {
             if e == SourceError::RateLimited {
                 state.poke(false);
             }
-            use kinshoko_core::subscription::SourceError as E;
-            Err(match e {
-                E::Unsupported => StatusCode::NOT_FOUND,
-                E::RateLimited => StatusCode::TOO_MANY_REQUESTS,
-                E::Status { status: 404 } => StatusCode::NOT_FOUND,
-                E::Cancelled => StatusCode::FORBIDDEN,
-                _ => StatusCode::BAD_GATEWAY,
-            })
+            Err(image_status(&e))
         }
     }
 }
@@ -375,6 +384,23 @@ mod tests {
             mime: "image/jpeg",
         };
         image_reply(ok.then_some(image).ok_or(StatusCode::FORBIDDEN), origin)
+    }
+
+    #[test]
+    fn pximg_preserves_refusals_and_distinguishes_temporary_failures() {
+        for status in [401, 403, 404, 410, 502, 503, 504] {
+            let code = image_status(&SourceError::Status { status });
+            assert_eq!(code.as_u16(), status);
+            let reply = image_reply(Err(code), Some("http://tauri.localhost"));
+            assert!(reply.body().is_empty());
+            assert_eq!(reply.headers()[header::CACHE_CONTROL], "no-store");
+        }
+        assert_eq!(
+            image_status(&SourceError::RateLimited),
+            StatusCode::TOO_MANY_REQUESTS
+        );
+        assert_eq!(image_status(&SourceError::Network), StatusCode::BAD_GATEWAY);
+        assert_eq!(image_status(&SourceError::Cancelled), StatusCode::FORBIDDEN);
     }
 
     #[test]

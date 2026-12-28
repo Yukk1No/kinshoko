@@ -137,6 +137,22 @@ pub enum PauseReason {
     FullScreen,
 }
 
+/// Closed set: no address, account, response text or OS error can enter the log.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PximgFailure {
+    Timeout,
+    Network,
+    RateLimited,
+    #[serde(rename = "http_4xx")]
+    Http4xx,
+    #[serde(rename = "http_5xx")]
+    Http5xx,
+    Unreadable,
+    CacheIo,
+    AccountUnavailable,
+}
+
 /// 运行日志里的一件事。只能带数量、耗时、编号与 [`Detail`]。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
@@ -145,6 +161,10 @@ pub enum PauseReason {
     rename_all_fields = "camelCase"
 )]
 pub enum LogEvent {
+    PximgFailed {
+        kind: PximgFailure,
+        count: u32,
+    },
     AppStarted {
         #[serde(skip)]
         version: &'static str,
@@ -279,7 +299,8 @@ impl LogEvent {
         match self {
             LogEvent::Problem { level, .. } | LogEvent::Frontend { level, .. } => *level,
             LogEvent::Panic { .. } => Level::Error,
-            LogEvent::PinForeground { .. }
+            LogEvent::PximgFailed { .. }
+            | LogEvent::PinForeground { .. }
             | LogEvent::PinKey { .. }
             | LogEvent::PinHook { .. }
             | LogEvent::TaggingFailed { .. }

@@ -6,6 +6,7 @@
 //! 换日和换份时删掉最旧的，让其余各份不超过 `CAP_BYTES - ROLL_BYTES`，正在写的那份再写满也不超。
 //! 取代了旧的“使用日志”（#70），打开时删掉它留下的文件。
 
+use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
@@ -63,6 +64,7 @@ struct Inner {
 struct State {
     enabled: bool,
     current: Option<Current>,
+    pximg: HashMap<super::PximgFailure, (i64, u32)>,
 }
 
 /// 正在写的那份。
@@ -173,6 +175,7 @@ impl RunLog {
                 state: Mutex::new(State {
                     enabled,
                     current: None,
+                    pximg: HashMap::new(),
                 }),
             }),
         }
@@ -182,17 +185,29 @@ impl RunLog {
         let mut state = self.lock();
         state.enabled = on;
         if !on {
+            state.pximg.clear();
             state.current = None;
         }
     }
 
     /// 记一条；关闭时什么也不做。写入失败只丢掉这一条，不影响调用方。
-    pub fn record(&self, event: LogEvent) {
+    pub fn record(&self, mut event: LogEvent) {
         let mut state = self.lock();
         if !state.enabled {
             return;
         }
         let now = self.inner.clock.now();
+        // Emit the first failure immediately. The next line includes suppressed
+        // occurrences of this kind only. Reset on clock rollback, clear or disable.
+        if let LogEvent::PximgFailed { kind, count } = &mut event {
+            let (last, pending) = state.pximg.entry(*kind).or_insert((i64::MIN, 0));
+            *pending = pending.saturating_add(*count);
+            if (0..60_000).contains(&now.unix_ms.saturating_sub(*last)) {
+                return;
+            }
+            *last = now.unix_ms;
+            *count = std::mem::take(pending);
+        }
         let line = Line {
             at: timestamp(now),
             level: event.level(),
@@ -269,6 +284,7 @@ impl RunLog {
     pub fn clear(&self) -> io::Result<()> {
         let mut state = self.lock();
         state.current = None;
+        state.pximg.clear();
         for name in run_files(&self.inner.dir)? {
             fs::remove_file(self.inner.dir.join(name))?;
         }

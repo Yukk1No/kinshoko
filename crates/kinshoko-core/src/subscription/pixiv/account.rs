@@ -227,6 +227,23 @@ impl PixivAccount {
         &self.switched_off
     }
 
+    /// CDN tests need an active epoch, not a Windows credential store.
+    #[cfg(test)]
+    pub(super) fn for_image_test(dir: &Path) -> Self {
+        let account = Self::open(dir, true);
+        account.lock().saved = Some(Saved {
+            refresh_token: String::new(),
+            account: Account {
+                user_id: "1".into(),
+                name: "Test".into(),
+                explicit_allowed: false,
+                avatar: String::new(),
+            },
+            expired: false,
+        });
+        account
+    }
+
     pub fn request_epoch(&self) -> Result<RequestEpoch, SourceError> {
         let state = self.lock();
         self.verify(&state, state.epoch)?;

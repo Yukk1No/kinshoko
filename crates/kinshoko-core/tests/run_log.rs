@@ -55,6 +55,40 @@ fn lines(path: &std::path::Path) -> Vec<serde_json::Value> {
 }
 
 #[test]
+fn pximg_failures_are_counted_by_kind_without_logging_every_card() {
+    let dir = tempfile::tempdir().unwrap();
+    let clock = TestClock::at(OCT_21_AFTERNOON);
+    let log = open(dir.path(), &clock);
+    let record = |kind| {
+        log.record(
+            serde_json::from_value(serde_json::json!({
+                "event": "pximgFailed", "kind": kind, "count": 1,
+                "url": "https://i.pximg.net/private.jpg?token=secret",
+                "title": "private"
+            }))
+            .unwrap(),
+        );
+    };
+    for _ in 0..50 {
+        record("network");
+    }
+    record("cache_io");
+    clock.advance(60_000);
+    record("network");
+    let rows = lines(&dir.path().join("run-2026-10-21.jsonl"));
+    assert_eq!(rows.len(), 3);
+    assert_eq!(rows[0]["level"], "warn");
+    assert_eq!(rows[0]["count"], 1);
+    assert_eq!(rows[1]["kind"], "cache_io");
+    assert_eq!(rows[2]["kind"], "network");
+    assert_eq!(rows[2]["count"], 50);
+    assert!(!serde_json::to_string(&rows).unwrap().contains("private"));
+    log.clear().unwrap();
+    record("network");
+    assert_eq!(lines(&dir.path().join("run-2026-10-21.jsonl")).len(), 1);
+}
+
+#[test]
 fn each_event_is_one_line_in_the_file_for_the_local_day_with_local_time_and_level() {
     let dir = tempfile::tempdir().unwrap();
     let clock = TestClock::at(OCT_21_AFTERNOON);
