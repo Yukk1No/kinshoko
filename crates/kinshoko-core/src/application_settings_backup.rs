@@ -155,7 +155,7 @@ fn recover_in_place(
     catalog: &mut TagCatalog,
 ) -> Result<bool, SettingsBackupError> {
     let path = catalog.directory().join(JOURNAL);
-    if !path.exists() {
+    if !path.try_exists()? {
         return Ok(false);
     }
     let mut previous = read(&path).map_err(|e| SettingsBackupError::RestorePending(Box::new(e)))?;
@@ -200,7 +200,7 @@ impl ApplicationSettingsBackup {
     /// Call before opening the live shell/catalog. Interrupted restores roll back completely.
     pub fn recover(data_dir: &Path, config_dir: &Path) -> Result<bool, SettingsBackupError> {
         let _gate = RESTORE_GATE.lock().unwrap_or_else(|e| e.into_inner());
-        if !data_dir.join(JOURNAL).exists() {
+        if !data_dir.join(JOURNAL).try_exists()? {
             return Ok(false);
         }
         let mut catalog = TagCatalog::open(data_dir)?;
@@ -367,19 +367,30 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let mut settings = AppSettings::open(root).unwrap();
+        settings.set_autostart(false).unwrap();
+        settings.set_run_log(false).unwrap();
         leave_journal(&settings, &TagCatalog::open(root).unwrap());
+        settings.set_autostart(true).unwrap();
+        settings.set_run_log(true).unwrap();
         settings.set_show_approx_source(true).unwrap();
         settings.set_tagging_device(Some(Device::Cpu)).unwrap();
 
         let blocked = root.join("settings.json.tmp");
         fs::create_dir(&blocked).unwrap();
-        assert!(ApplicationSettingsBackup::recover(root, root).is_err());
+        assert!(matches!(
+            ApplicationSettingsBackup::recover(root, root),
+            Err(SettingsBackupError::Settings(SettingsError::Io(_)))
+        ));
         assert!(root.join(JOURNAL).is_file());
-        assert!(AppSettings::open(root).unwrap().show_approx_source());
+        let unchanged = AppSettings::open(root).unwrap();
+        assert!(unchanged.show_approx_source());
+        assert_eq!(unchanged.tagging_device(), Some(Device::Cpu));
         fs::remove_dir(blocked).unwrap();
 
         assert!(ApplicationSettingsBackup::recover(root, root).unwrap());
         let saved = AppSettings::open(root).unwrap();
+        assert!(!saved.autostart());
+        assert!(!saved.run_log());
         assert!(!saved.show_approx_source());
         assert_eq!(saved.tagging_device(), Some(Device::Cpu));
         assert!(!ApplicationSettingsBackup::recover(root, root).unwrap());
@@ -435,6 +446,28 @@ mod tests {
         settings.set_tagging_device(None).unwrap();
         assert!(ApplicationSettingsBackup::recover(root, root).unwrap());
         assert_eq!(AppSettings::open(root).unwrap().tagging_device(), None);
+        let raw: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert!(raw["taggingModel"].is_null());
+        assert!(raw["taggingDevice"].is_null());
+    }
+
+    #[test]
+    fn damaged_settings_do_not_replace_a_journal_choice_with_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        let config = dir.path().join("config");
+        let mut settings = AppSettings::open(&config).unwrap();
+        settings.set_tagging_device(Some(Device::Cpu)).unwrap();
+        leave_journal(&settings, &TagCatalog::open(&data).unwrap());
+        let damaged = br#"{"taggingDevice":"unknown","autostart":true,"subscriptions":true}"#;
+        fs::write(config.join("settings.json"), damaged).unwrap();
+
+        assert!(ApplicationSettingsBackup::recover(&data, &config).unwrap());
+        let saved = AppSettings::open(&config).unwrap();
+        assert_eq!(saved.tagging_device(), Some(Device::Cpu));
+        let broken = fs::read(config.join("settings.broken.json")).unwrap();
+        assert_eq!(broken.as_slice(), damaged);
+        assert!(!data.join(JOURNAL).exists());
     }
 
     #[test]
@@ -447,7 +480,10 @@ mod tests {
         let path = root.join("settings.json");
         fs::remove_file(&path).unwrap();
         fs::create_dir(&path).unwrap();
-        assert!(ApplicationSettingsBackup::recover(root, root).is_err());
+        assert!(matches!(
+            ApplicationSettingsBackup::recover(root, root),
+            Err(SettingsBackupError::Settings(SettingsError::Io(_)))
+        ));
         assert!(root.join(JOURNAL).is_file());
         fs::remove_dir(path).unwrap();
         assert!(ApplicationSettingsBackup::recover(root, root).unwrap());

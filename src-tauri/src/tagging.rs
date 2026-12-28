@@ -29,18 +29,34 @@ use crate::shell::ShellState;
 use crate::sync::lock;
 
 pub struct TaggingState {
-    models_dir: PathBuf,
+    models: ModelStore,
     /// 拿不到本 exe 的路径、无法启动打标子进程时为空。
     tagging: Option<Arc<Tagging>>,
-    /// 本次运行选的硬件档；`None` 为自动。回放未清理的设置恢复日志可能改回旧值，却不通知打标。
-    preferred: Mutex<Option<Device>>,
+}
+
+// Only registered when start_background had to read the device without a usable shell.
+struct StartupDevice(Option<Device>);
+
+fn selected_device<R: Runtime>(app: &AppHandle<R>) -> Option<Device> {
+    if let Some(startup) = app.try_state::<StartupDevice>() {
+        return startup.0;
+    }
+    // A later poison still permits reading this committed field, including after an import.
+    let shell = app.state::<ShellState>();
+    lock(&shell.0).settings.tagging_device()
 }
 
 impl TaggingState {
-    fn choice(&self) -> ModelChoice {
-        let selected = *lock(&self.preferred);
-        let store = ModelStore::new(self.models_dir.clone(), HUGGING_FACE);
-        store.choice(&catalog(), selected)
+    fn register<R: Runtime>(self, app: &AppHandle<R>, preferred: Option<Device>) {
+        let shell = app.try_state::<ShellState>();
+        if shell.is_none_or(|s| s.0.is_poisoned()) {
+            app.manage(StartupDevice(preferred));
+        }
+        app.manage(self);
+    }
+
+    fn choice(&self, selected: Option<Device>) -> ModelChoice {
+        self.models.choice(&catalog(), selected)
     }
 
     /// Keep the shell lock through the handoff so a later save cannot overtake it.
@@ -50,7 +66,6 @@ impl TaggingState {
         device: Option<Device>,
     ) -> Result<(), CommandError> {
         settings.set_tagging_device(device)?;
-        *lock(&self.preferred) = device;
         if let Some(tagging) = &self.tagging {
             tagging.set_device(device);
         }
@@ -96,14 +111,13 @@ impl<R: Runtime> TaggingLibraries for DeviceTaggingLibraries<R> {
 /// 迁入向导（#59）用它作外部词表；没有模型时返回 `None`。会读文件，不要在主线程上调用。
 pub fn vocabulary_csv<R: Runtime>(app: &AppHandle<R>) -> Option<PathBuf> {
     let state = app.state::<TaggingState>();
-    let store = ModelStore::new(state.models_dir.clone(), HUGGING_FACE);
-    let preferred = *lock(&state.preferred);
+    let preferred = selected_device(app);
     let models = catalog();
     models
         .iter()
         .filter(|m| preferred == Some(m.device))
         .chain(models.iter())
-        .find_map(|m| store.ready(m))
+        .find_map(|m| state.models.ready(m))
         .map(|m| m.tags_csv)
 }
 
@@ -117,11 +131,11 @@ pub fn setup<R: Runtime>(
     let (tagging, input) = start(app, &models_dir, preferred)
         .map(|(t, i)| (Arc::new(t), i))
         .unzip();
-    app.manage(TaggingState {
-        models_dir,
+    TaggingState {
+        models: ModelStore::new(models_dir, HUGGING_FACE),
         tagging: tagging.clone(),
-        preferred: Mutex::new(preferred),
-    });
+    }
+    .register(app, preferred);
     let tagging = tagging?;
     let app = app.clone();
     std::thread::Builder::new()
@@ -304,7 +318,11 @@ pub async fn tagging_resume(state: State<'_, TaggingState>) -> Result<(), Comman
 /// 设置中的模型一节：打标模型名称、各硬件档的显存或内存需求、大小、是否已下载，以及画师选的档。
 #[tauri::command]
 pub async fn tagging_models<R: Runtime>(app: AppHandle<R>) -> Result<ModelChoice, CommandError> {
-    command(move || Ok(app.state::<TaggingState>().choice())).await
+    command(move || {
+        let state = app.state::<TaggingState>();
+        Ok(state.choice(selected_device(&app)))
+    })
+    .await
 }
 
 /// 换用画师选的硬件档（`null` 为自动）：先保存到设置，再交给正在运行的打标。
@@ -315,12 +333,13 @@ pub async fn tagging_set_device(
 ) -> Result<ModelChoice, CommandError> {
     command(move || {
         let state = app.state::<TaggingState>();
-        {
+        let selected = {
             let shell = app.state::<ShellState>();
             let mut shell = shell.0.lock().map_err(CommandError::system)?;
             state.select_device(&mut shell.settings, device)?;
-        }
-        Ok(state.choice())
+            shell.settings.tagging_device()
+        };
+        Ok(state.choice(selected))
     })
     .await
 }
@@ -347,10 +366,9 @@ pub async fn tagging_import_package<R: Runtime>(
 ) -> Result<ModelChoice, CommandError> {
     command(move || {
         let state = app.state::<TaggingState>();
-        let store = ModelStore::new(state.models_dir.clone(), HUGGING_FACE);
-        store.import_package(&path, &catalog())?;
+        state.models.import_package(&path, &catalog())?;
         wake(&app);
-        Ok(state.choice())
+        Ok(state.choice(selected_device(&app)))
     })
     .await
 }
@@ -398,14 +416,13 @@ mod tests {
     fn model_app(root: &Path, selected: Option<Device>) -> tauri::App<tauri::test::MockRuntime> {
         use tauri::test::{mock_builder, mock_context, noop_assets};
 
-        mock_builder()
-            .manage(TaggingState {
-                models_dir: root.join("models"),
-                tagging: None,
-                preferred: Mutex::new(selected),
-            })
-            .build(mock_context(noop_assets()))
-            .unwrap()
+        let app = mock_builder().build(mock_context(noop_assets())).unwrap();
+        TaggingState {
+            models: ModelStore::new(root.join("models"), HUGGING_FACE),
+            tagging: None,
+        }
+        .register(app.handle(), selected);
+        app
     }
 
     #[test]
@@ -429,9 +446,8 @@ mod tests {
         let libraries = Arc::new(Vec::<Arc<Library>>::new());
         let worker = Tagging::start(libraries, tagger, config);
         let state = TaggingState {
-            models_dir: dir.path().into(),
+            models: ModelStore::new(dir.path().into(), HUGGING_FACE),
             tagging: Some(Arc::new(worker)),
-            preferred: Mutex::new(None),
         };
         let next = move || passes.recv_timeout(Duration::from_secs(10)).unwrap();
         let worker = state.tagging().unwrap();
@@ -442,7 +458,7 @@ mod tests {
         let error = state.select_device(&mut settings, gpu).unwrap_err();
         assert_eq!(serde_json::to_value(error).unwrap()["code"], "settingsIo");
         assert_eq!(settings.tagging_device(), None);
-        assert_eq!(state.choice().selected, None);
+        assert_eq!(state.choice(settings.tagging_device()).selected, None);
         worker.wake();
         first.send(()).unwrap();
         let second = next();
@@ -456,18 +472,24 @@ mod tests {
         second.send(()).unwrap();
         let third = next();
         assert!(matches!(worker.status(), TaggingStatus::NoDevice { .. }));
-        assert_eq!(state.choice().selected, gpu);
+        assert_eq!(state.choice(settings.tagging_device()).selected, gpu);
         let saved = || AppSettings::open(dir.path()).unwrap().tagging_device();
         assert_eq!(saved(), gpu);
 
-        state.select_device(&mut settings, None).unwrap();
+        // Re-selecting the same unavailable device still wakes the waiting worker.
+        state.select_device(&mut settings, gpu).unwrap();
         third.send(()).unwrap();
-        let _fourth = next();
+        let fourth = next();
+        assert!(matches!(worker.status(), TaggingStatus::NoDevice { .. }));
+
+        state.select_device(&mut settings, None).unwrap();
+        fourth.send(()).unwrap();
+        let _fifth = next();
         assert!(matches!(
             worker.status(),
             TaggingStatus::NeedsDownload { .. }
         ));
-        assert_eq!(state.choice().selected, None);
+        assert_eq!(state.choice(settings.tagging_device()).selected, None);
         assert_eq!(saved(), None);
     }
 
@@ -486,8 +508,10 @@ mod tests {
         let journal = dir.path().join("application-settings-restore.json");
         std::fs::write(journal, &previous).unwrap();
         settings.set_show_approx_source(true).unwrap();
-        let app = model_app(dir.path(), None);
-        let state = app.state::<TaggingState>();
+        let state = TaggingState {
+            models: ModelStore::new(dir.path().join("models"), HUGGING_FACE),
+            tagging: None,
+        };
         let cpu = Some(Device::Cpu);
         state.select_device(&mut settings, cpu).unwrap();
         let saved = || AppSettings::open(dir.path()).unwrap().tagging_device();
@@ -506,6 +530,10 @@ mod tests {
         assert!(!settings.show_approx_source());
         assert_eq!(reopened.tagging_device(), cpu);
         assert_eq!(settings.tagging_device(), cpu);
+        assert_eq!(state.choice(settings.tagging_device()).selected, cpu);
+
+        // A degraded startup hands the persisted choice to the model command.
+        let app = model_app(dir.path(), reopened.tagging_device());
         let models = tagging_models(app.handle().clone());
         let choice = tauri::async_runtime::block_on(models).unwrap();
         assert_eq!(choice.selected, cpu);
@@ -539,9 +567,8 @@ mod tests {
                 crate::window_events::on_notice,
             ]))
             .manage(TaggingState {
-                models_dir: dir.path().into(),
+                models: ModelStore::new(dir.path().into(), HUGGING_FACE),
                 tagging: Some(Arc::new(t)),
-                preferred: Mutex::new(None),
             })
             .build(mock_context(noop_assets()))
             .unwrap();
