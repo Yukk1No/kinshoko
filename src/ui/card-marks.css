@@ -345,8 +345,9 @@ button.k-mark.is-check[aria-checked="true"] {
   }
 }
 
-/* 又扁又窄：张数和两个动作排不下一行，动作条只留贴角的一枚，别的走右键菜单。 */
+/* 又扁又窄，一行里排不下：单张的“N 处”和勾并排，只留图标；张数和两个动作并排，动作条只留贴角的一枚，别的走右键菜单。 */
 @container k-cover (max-height: 63px) and (max-width: 109px) {
+  .card-sources > .k-mark-text,
   .k-marks:has(.is-topStart) .k-mark-act:not(:last-child) {
     display: none;
   }

@@ -127,13 +127,13 @@ describe("四角", () => {
 
 // 主区 386 px 宽时最密一档排三列，叠纸封面只有 96 到 100 px 宽；实际不重叠由 cardMarks.layout.test.mjs 量。
 describe("最窄的封面", () => {
-  it("长页数与“正在收”只留图标，不靠字有多窄；扁图的动作条只留贴角的一枚", () => {
+  it("长页数与“正在收”只留图标，不靠字有多窄；扁图的来源只留图标，动作条只留贴角的一枚", () => {
     expect(cssRule(css, ".k-mark.is-busy > svg")).toEqual({ display: "none" });
     expect(code).toContain(
       '@container k-cover (max-width: 109px) { .k-mark:is(.is-busy, .is-pages[data-chars="long"]) > .k-mark-text { display: none; } .k-mark:is(.is-busy, .is-pages[data-chars="long"]) > svg { display: block; } }',
     );
     expect(code).toContain(
-      "@container k-cover (max-height: 63px) and (max-width: 109px) { .k-marks:has(.is-topStart) .k-mark-act:not(:last-child) { display: none; } }",
+      "@container k-cover (max-height: 63px) and (max-width: 109px) { .card-sources > .k-mark-text, .k-marks:has(.is-topStart) .k-mark-act:not(:last-child) { display: none; } }",
     );
   });
 });
