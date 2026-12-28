@@ -372,6 +372,16 @@
     width: 0;
   }
 }
+/* 文件名的尾段还包括扩展名，需要多留一点空间。 */
+.viewer-title[data-file-tail]:not(.sr-only) {
+  flex: 1;
+  container: viewer-file / inline-size;
+}
+@container viewer-file (width < 8em) {
+  .viewer-title-head {
+    width: 0;
+  }
+}
 .viewer-title {
   display: flex;
   min-width: 0;

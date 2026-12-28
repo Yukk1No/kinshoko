@@ -208,7 +208,10 @@ export function ViewerBar({
       )}
       <div className="viewer-caption">
         <Tip label={tail ? `${head}${tail}` : head}>
-          <span className={show.name ? "viewer-title" : "viewer-title sr-only"}>
+          <span
+            className={show.name ? "viewer-title" : "viewer-title sr-only"}
+            data-file-tail={typeof name === "string" && tail ? "" : undefined}
+          >
             <span className="viewer-title-head">{head}</span>
             {tail && <span className="viewer-title-tail">{tail}</span>}
           </span>
