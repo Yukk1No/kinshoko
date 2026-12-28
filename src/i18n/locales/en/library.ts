@@ -5,7 +5,9 @@ const library: Translation<typeof zh> = {
   welcome: {
     title: "Welcome to Kinshoko",
     create: "New library",
+    createHint: "Then import images or folders",
     open: "Open library",
+    openHint: "Choose an existing Kinshoko library folder",
     importShare: "Import library file",
     restore: "Restore from backup",
   },

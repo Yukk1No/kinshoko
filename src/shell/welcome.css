@@ -96,9 +96,10 @@
   background: var(--ink);
   color: var(--bg);
 }
-.welcome-choice > b {
-  flex: 1;
-  min-width: 0;
+.welcome-choice .k-list-desc {
+  display: block;
+}
+.welcome-choice b {
   font-weight: 600;
   overflow-wrap: anywhere;
 }
