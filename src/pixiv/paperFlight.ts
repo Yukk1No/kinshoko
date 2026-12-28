@@ -1,6 +1,6 @@
 import { animate, type AnimationPlaybackControls } from "motion/react";
 import { useLayoutEffect, useRef } from "react";
-import { arcSpring } from "../ui/motion";
+import { arcSpring, mix } from "../ui/motion";
 
 export function takeFocus(to: HTMLElement | null | undefined) {
   const active = document.activeElement;
@@ -45,7 +45,6 @@ export function shoot(host: DOMRect, el: HTMLElement | null, selector?: string, 
 }
 
 export type Shot = NonNullable<ReturnType<typeof shoot>>;
-const mix = (a: number, b: number, q: number) => a + (b - a) * q;
 
 export function useFlight(scope?: unknown) {
   const layer = useRef<HTMLDivElement>(null);
@@ -65,8 +64,7 @@ export function startFlight(host: HTMLElement, a: Shot, b: Shot, text: string | 
   const font = Math.max(a.font, b.font) || 1;
   name.style.fontSize = `${font}px`;
   const { w, h } = a;
-  plate.style.width = `${w}px`;
-  plate.style.height = `${h}px`;
+  plate.style.cssText = `width:${w}px;height:${h}px`;
   plate.append(name);
   let q: number = start;
   let playing: AnimationPlaybackControls | undefined;
@@ -91,11 +89,12 @@ export function startFlight(host: HTMLElement, a: Shot, b: Shot, text: string | 
     const title = b.label?.textContent;
     if (title && title !== name.textContent) name.textContent = title;
   };
+  const events = new AbortController();
   const observer = new MutationObserver(refresh);
   if (text === null && b.label) {
     observer.observe(b.label, { childList: true, characterData: true, subtree: true });
-    host.parentElement!.addEventListener("scroll", refresh, true);
-    window.addEventListener("resize", refresh);
+    host.parentElement!.addEventListener("scroll", refresh, { capture: true, signal: events.signal });
+    window.addEventListener("resize", refresh, { signal: events.signal });
   }
   for (const side of [a, b]) if (side.label && side.el.isConnected) side.el.dataset.flying = "";
   draw(q);
@@ -103,8 +102,7 @@ export function startFlight(host: HTMLElement, a: Shot, b: Shot, text: string | 
   const end = () => {
     playing?.stop();
     observer.disconnect();
-    host.parentElement?.removeEventListener("scroll", refresh, true);
-    window.removeEventListener("resize", refresh);
+    events.abort();
     plate.remove();
     for (const side of [a, b]) delete side.el.dataset.flying;
     done();

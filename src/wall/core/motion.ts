@@ -2,15 +2,15 @@ import type { Box } from "./layout";
 // Shared CSS token motion helpers and safe DOM lookup by item id.
 
 /** Read a CSS duration token in milliseconds (0 when reduced motion zeroes tokens). */
-export const tokenMs = (name: string) => {
-  const raw = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+export const tokenMs = (name: string, style = getComputedStyle(document.documentElement)) => {
+  const raw = style.getPropertyValue(name).trim();
   const value = parseFloat(raw);
   return Number.isFinite(value) ? (raw.endsWith("ms") ? value : value * 1000) : 0;
 };
 
 /** Read a CSS easing token; defaults to "linear" in test environments. */
-export const tokenEasing = (name: string) =>
-  getComputedStyle(document.documentElement).getPropertyValue(name).trim() || "linear";
+export const tokenEasing = (name: string, style = getComputedStyle(document.documentElement)) =>
+  style.getPropertyValue(name).trim() || "linear";
 
 /** Locate a mounted wall item element by dataset id without building a CSS attribute selector (#716). */
 export function findWallItem(root: ParentNode | null | undefined, id: string): HTMLElement | null {
@@ -69,6 +69,16 @@ export function boxRect(box: Box, origin: { left: number; top: number }) {
   return new DOMRect(origin.left + box.x, origin.top + box.y, box.w, box.h);
 }
 
+/** Both tray and reflow use the top-left corner. Keep the 2D transform list for interrupted wall slides. */
+export function flipTransform(from: DOMRect | Box, to: DOMRect, planar = false) {
+  if (!to.width || !to.height) return "none";
+  const w = "w" in from ? from.w : from.width;
+  const h = "h" in from ? from.h : from.height;
+  const offset = `${from.x - to.left}px, ${from.y - to.top}px`;
+  const move = planar ? `translate(${offset})` : `translate3d(${offset}, 0)`;
+  return `${move} scale(${w / to.width}, ${h / to.height})`;
+}
+
 export function flipItem(
   node: HTMLElement,
   old: DOMRect,
@@ -87,11 +97,11 @@ export function flipItem(
     const motion = el.animate([{ transform }, { transform: "none" }], timing);
     if (start != null) motion.startTime = start;
     motions.set(key, motion);
-    motion.onfinish = () => {
+    motion.onfinish = motion.oncancel = () => {
       if (motions.get(key) === motion) motions.delete(key);
     };
   };
-  play(node, id, `translate(${dx}px, ${dy}px) scale(${old.width / next.width}, ${old.height / next.height})`);
+  play(node, id, flipTransform(old, next, true));
   for (const badge of wallBadges(node)) {
     const corner = badge.dataset.wallBadge!;
     const x = corner.endsWith("-end") ? dx + dw : dx;

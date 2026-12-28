@@ -26,9 +26,6 @@
   place-items: center;
   background: transparent;
   color: var(--ink-2);
-  transition:
-    background-color var(--t-fast),
-    color var(--t-fast);
 }
 .k-dock-item:hover:not(:disabled) {
   color: var(--ink);
@@ -261,9 +258,6 @@
   background: var(--paper-0);
   color: var(--ink);
   box-shadow: var(--shadow-dialog);
-  transition:
-    transform var(--t-pop) var(--spring),
-    opacity var(--t-fast);
 }
 .k-dialog[data-starting-style],
 .k-dialog[data-ending-style] {
@@ -284,9 +278,9 @@
   transition: none;
 }
 .k-dialog[data-k-from="trigger"][data-ending-style] {
-  transition:
-    transform var(--t-slow) var(--ease),
-    opacity var(--t-slow) var(--ease);
+  transition-property: transform, opacity;
+  transition-duration: var(--t-slow);
+  transition-timing-function: var(--ease);
 }
 /* 对话框本身是初始焦点的落点，不画焦点环；里面的控件照常画。 */
 .k-dialog:focus-visible {

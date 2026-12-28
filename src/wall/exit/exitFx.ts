@@ -13,7 +13,6 @@ import {
   PEEL_REFLOW_DURATION_MS,
   PEEL_REFLOW_EXPIRES_MS,
   type ExitFxController,
-  type ExitPlayOptions,
 } from "./types";
 
 /**
@@ -21,88 +20,58 @@ import {
  * 空闲时保证零子节点、零 rAF 循环、零滚动监听器。
  */
 export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.parentElement ?? layer): ExitFxController {
-  layer.inert = true;
-  layer.setAttribute("inert", "");
+  const track = document.createElement("div");
+  track.className = "wall-exit-track";
+  track.setAttribute("aria-hidden", "true");
+  for (const node of [layer, track]) {
+    node.inert = true;
+    node.setAttribute("inert", "");
+  }
   const fades = new Map<string, ActiveFade>();
   const neighbors = new NeighborPullManager();
-  let track: HTMLDivElement | null = null;
   let scrollEl: HTMLElement | null = null;
   let scrollBase = 0;
   let raf = 0;
-  let lifecycle: "open" | "closed" = "open";
+  let closed = false;
 
-  const onScroll = () => {
-    if (!track || !scrollEl) return;
-    const delta = scrollEl.scrollTop - scrollBase;
-    track.style.transform = delta === 0 ? "" : `translate3d(0, ${-delta}px, 0)`;
+  const syncScroll = (top: number) => {
+    track.style.transform = top === scrollBase ? "" : `translate3d(0, ${scrollBase - top}px, 0)`;
   };
-
-  const detachScroll = () => {
-    if (scrollEl) {
-      scrollEl.removeEventListener("scroll", onScroll);
-      scrollEl = null;
+  const onScroll = () => syncScroll(scrollEl!.scrollTop);
+  const attach = (el: HTMLElement | null, top = 0) => {
+    if (scrollEl !== el) {
+      scrollEl?.removeEventListener("scroll", onScroll);
+      scrollEl = el;
+      scrollBase = top;
+      el?.addEventListener("scroll", onScroll, { passive: true });
+      if (el) layer.append(track);
+      else track.remove();
     }
-    scrollBase = 0;
+    syncScroll(top);
+    return top - scrollBase;
   };
-
-  const ensureTrack = (scroller: HTMLElement): HTMLDivElement => {
-    if (!track) {
-      track = document.createElement("div");
-      track.className = "wall-exit-track";
-      track.setAttribute("aria-hidden", "true");
-      track.inert = true;
-      track.setAttribute("inert", "");
-      layer.appendChild(track);
-    }
-    if (scrollEl !== scroller) {
-      detachScroll();
-      scrollBase = scroller.scrollTop;
-      scrollEl = scroller;
-      track.style.transform = "";
-      scroller.addEventListener("scroll", onScroll, { passive: true });
-    } else {
-      onScroll();
-    }
-    return track;
-  };
-
   const cleanupIfIdle = () => {
-    if (peel.size === 0 && fades.size === 0) {
-      if (track) {
-        track.remove();
-        track = null;
-      }
-      detachScroll();
-    }
-    if (peel.size === 0 && neighbors.size === 0 && raf) {
+    if (!peel.size && !fades.size) attach(null);
+    if (!peel.size && !neighbors.size && raf) {
       cancelAnimationFrame(raf);
       raf = 0;
     }
   };
 
-  const startLoop = () => {
-    if (raf || lifecycle === "closed") return;
-    const tick = (now: number) => {
-      raf = 0;
-      if (lifecycle === "closed") return;
-      const hostRect = host.getBoundingClientRect();
-      const scrollTop = scrollEl?.scrollTop ?? 0;
-      const glAlive = peel.render(now, hostRect.width, hostRect.height, scrollTop);
-      const neighborAlive = neighbors.step(now);
-      if (glAlive || neighborAlive) {
-        raf = requestAnimationFrame(tick);
-      } else {
-        cleanupIfIdle();
-      }
-    };
-    raf = requestAnimationFrame(tick);
+  const tick = (now: number) => {
+    raf = 0;
+    if (closed) return;
+    const { width, height } = host.getBoundingClientRect();
+    const drawing = peel.render(now, width, height, scrollEl?.scrollTop ?? 0);
+    if (neighbors.step(now) || drawing) raf = requestAnimationFrame(tick);
+    else cleanupIfIdle();
   };
 
   const peel = new PeelGlRenderer(() => {
     // WebGL 上下文丢失：立即中止邻居拉扯，并将所有进行中的 Peel 卡片降级为 `--t-pop` 淡出微缩。
     neighbors.clear();
     const drained = peel.drainSnapshotsForFallback();
-    if (track && lifecycle === "open") {
+    if (scrollEl && !closed) {
       fadeBatch(
         track,
         drained.map(({ snapshot, baseScrollTop }) => ({
@@ -124,8 +93,8 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
   document.addEventListener("visibilitychange", onVisibilityChange);
 
   const controller: ExitFxController = {
-    play({ ids, intent, scroller, viewerOpen = false, trigger = null, scheduleReflow }: ExitPlayOptions) {
-      if (lifecycle === "closed" || !ids.length || !scroller) return;
+    play({ ids, intent, scroller, viewerOpen, trigger, scheduleReflow }) {
+      if (closed || !ids.length || !scroller) return;
       if (intent === "restore" || viewerOpen || reducedNow()) return;
 
       const theme = resolveExitTheme(host);
@@ -138,9 +107,9 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
           ? collectNeighborCandidates(scroller, host, new Set(ids), index)
           : [];
       const scrollTop = scroller.scrollTop;
-      const activeTrack = ensureTrack(scroller);
-      const offset = scrollTop - scrollBase;
+      const offset = attach(scroller, scrollTop);
       const now = performance.now();
+      const params = { layer, theme, hostWidth: hostRect.width, startedAt: now, baseScrollTop: scrollTop, trigger };
       const startedPeels = [];
       const batch: Fade[] = [];
       for (const card of cards) {
@@ -150,22 +119,12 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
           continue;
         }
         const snapshot = rasterize(card);
-        if (
-          peel.addCard({
-            layer,
-            snapshot,
-            theme,
-            hostWidth: hostRect.width,
-            startedAt: now,
-            baseScrollTop: scrollTop,
-            trigger,
-          })
-        ) {
+        if (peel.addCard({ ...params, snapshot })) {
           startedPeels.push({ ...snapshot, startedAt: now });
           if (snapshot.badges.length) batch.push({ card: snapshot, offset, badgesOnly: true });
         } else batch.push({ card: snapshot, offset });
       }
-      fadeBatch(activeTrack, batch, fades, cleanupIfIdle);
+      if (batch.length) fadeBatch(track, batch, fades, cleanupIfIdle);
       if (startedPeels.length) {
         neighbors.addBatch(startedPeels, candidates);
         // 复用 scheduleReflow：Peel 在 640 ms 后启动 transform-only 弹簧空位收拢。
@@ -178,14 +137,13 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
         });
         // 同步绘制 t = 0 首帧，保证卡片卸载瞬间与真实卡片像素无缝衔接。
         peel.render(now, hostRect.width, hostRect.height, scrollTop);
-        startLoop();
+        if (!raf) raf = requestAnimationFrame(tick);
       } else {
         cleanupIfIdle();
       }
     },
 
     cancel(ids) {
-      if (!ids.length) return;
       const target = new Set(ids);
       for (const id of target) {
         peel.removeCard(id);
@@ -203,8 +161,8 @@ export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.paren
     },
 
     dispose() {
-      if (lifecycle === "closed") return;
-      lifecycle = "closed";
+      if (closed) return;
+      closed = true;
       document.removeEventListener("visibilitychange", onVisibilityChange);
       controller.cancelAll();
       peel.dispose();

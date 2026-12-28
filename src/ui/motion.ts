@@ -17,3 +17,49 @@ export const arcSpring = {
   morph: { type: "spring" as const, visualDuration: 0.42, bounce: 0.16 },
   smooth: { type: "spring" as const, visualDuration: 0.4, bounce: 0 },
 };
+
+export const mix = (a: number, b: number, t: number) => a + (b - a) * t;
+
+/** Measure the whole frame before the first style write, without copying the live set. */
+export function motionFrame<T>(items: ReadonlyMap<string, T>, read: (item: T) => void, write: (item: T) => void) {
+  items.forEach(read);
+  items.forEach(write);
+}
+
+/** Release once, either at the deadline or when interrupted. */
+export function afterMotion(ms: number, release: () => void) {
+  let timer = window.setTimeout(end, ms);
+  function end() {
+    if (!timer) return;
+    clearTimeout(timer);
+    timer = 0;
+    release();
+  }
+  return end;
+}
+
+/** One-shot effects. Only animations owning cleanup need a watchdog. */
+export function animateSafe(
+  el: Element,
+  frames: Keyframe[] | PropertyIndexedKeyframes,
+  timing: KeyframeAnimationOptions & { duration: number },
+  done?: (motion?: Animation) => void,
+) {
+  let motion: Animation;
+  try {
+    motion = el.animate(frames, timing);
+  } catch {
+    done?.();
+    return;
+  }
+  if (done) {
+    const end = afterMotion(timing.duration + (timing.delay ?? 0) + 64, () => {
+      motion.onfinish = motion.oncancel = null;
+      if (motion.playState === "running" || motion.playState === "paused") motion.cancel();
+      done(motion);
+    });
+    motion.onfinish = motion.oncancel = end;
+    motion.finished.then(end, end);
+  }
+  return motion;
+}

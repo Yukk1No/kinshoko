@@ -1,4 +1,4 @@
-import { tokenMs } from "../core";
+import { tokenMs } from "../../ui/motion";
 import { rasterize, type Source } from "./snapshot";
 import { FADE_DURATION_FALLBACK_MS, type CardSnapshot } from "./types";
 
@@ -27,10 +27,14 @@ export type ActiveFade = { badgesOnly: boolean; cancel: () => void };
 // 同一批次共用时长、挂载和释放。单独撤销只移走对应节点。
 export function fadeBatch(track: HTMLElement, batch: Fade[], active: Map<string, ActiveFade>, idle: () => void) {
   const fragment = document.createDocumentFragment();
+  const style = getComputedStyle(document.documentElement);
+  const groups = Map.groupBy(batch, (item) => !!item.badgesOnly);
   for (const badgesOnly of [true, false]) {
-    const group = batch.filter((item) => !!item.badgesOnly === badgesOnly);
-    if (!group.length) continue;
-    const duration = badgesOnly ? tokenMs("--t-fast") || 120 : tokenMs("--t-pop") || FADE_DURATION_FALLBACK_MS;
+    const group = groups.get(badgesOnly);
+    if (!group) continue;
+    const duration = badgesOnly
+      ? tokenMs("--t-fast", style) || 120
+      : tokenMs("--t-pop", style) || FADE_DURATION_FALLBACK_MS;
     const pending = new Set<() => void>();
     const timer = window.setTimeout(() => {
       for (const cancel of pending) cancel();

@@ -171,17 +171,12 @@ function Stack() {
   const { toasts, close } = Toast.useToastManager();
   // Base UI already measured the card. Each visible card contributes one 8px peek or gap.
   const shown = toasts.filter((toast) => toast.transitionStatus !== "ending" && !toast.limited);
-  const front = shown[0]?.id;
-  const stack = (shown[0]?.height ?? 0) + shown.length * 8;
+  const [front] = shown;
+  const stack = (front?.height ?? 0) + shown.length * 8;
   useLayoutEffect(() => {
     document.documentElement.style.setProperty("--k-toast-stack", `${stack}px`);
   }, [stack]);
-  useLayoutEffect(
-    () => () => {
-      document.documentElement.style.removeProperty("--k-toast-stack");
-    },
-    [],
-  );
+  useLayoutEffect(() => () => void document.documentElement.style.removeProperty("--k-toast-stack"), []);
   return toasts.map((toast) => {
     const Icon = icons[(toast.type as ToastTone | undefined) ?? "info"] ?? Info;
     const error = toast.type === "error";
@@ -205,7 +200,7 @@ function Stack() {
         toast={toast}
         className="k-toast"
         data-tone={toast.type}
-        data-front={toast.id === front || undefined}
+        data-front={toast === front || undefined}
       >
         {/* Content clips a taller toast to the frontmost one's height while the stack is collapsed. */}
         <Toast.Content className="k-toast-content">

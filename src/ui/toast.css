@@ -102,12 +102,11 @@ body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost)
   height: var(--toast-height);
   transform: translateX(var(--toast-swipe-movement-x)) translateY(var(--offset-y));
 }
-.k-toast[data-starting-style] {
+.k-toast:is([data-starting-style], [data-ending-style]) {
   opacity: 0;
-  transform: translateY(calc(var(--k-toast-dir) * (-100% - 18px)));
 }
-.k-toast[data-ending-style] {
-  opacity: 0;
+.k-toast[data-starting-style] {
+  transform: translateY(calc(var(--k-toast-dir) * (-100% - 18px)));
 }
 .k-toast[data-ending-style][data-swipe-direction="right"] {
   transform: translateX(calc(var(--toast-swipe-movement-x) + 120%)) translateY(var(--offset-y));
@@ -264,10 +263,8 @@ body:has(> [data-base-ui-portal] .k-dialog:not([data-ending-style], .is-k-ghost)
   border: 0;
   display: grid;
   place-items: center;
-  transition:
-    opacity var(--t-fast),
-    background var(--t-fast),
-    color var(--t-fast);
+  transition-property: opacity, background, color;
+  transition-duration: var(--t-fast);
   position: absolute;
   top: -6px;
   left: -6px;

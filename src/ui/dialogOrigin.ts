@@ -1,5 +1,5 @@
 // #448: remember the last trigger per window. Only DialogShell portal refs consume it.
-import { tokenMs } from "./motion";
+import { animateSafe, tokenMs } from "./motion";
 
 const RECENT_MS = 1000;
 const CONTROL =
@@ -35,26 +35,24 @@ function play(el: HTMLElement, backdrop: HTMLElement | null, exit = false) {
   const curve = exit && trigger ? ease : style.getPropertyValue("--spring").trim() || "ease";
   const fast = trigger && exit ? duration : tokenMs("--t-fast", style);
   const base = tokenMs("--t", style);
-  const animate = (node: HTMLElement, frames: Keyframe[], ms: number, easing: string) =>
-    node.animate(exit ? frames.reverse() : frames, { duration: ms, easing, fill: exit ? "forwards" : "backwards" })
-      .finished;
-  const fade = (node: HTMLElement, ms: number, easing: string) =>
-    animate(node, [{ opacity: 0 }, { opacity: 1 }], ms, easing);
-  if (backdrop) {
-    const dim = exit ? ghostOf(backdrop) : backdrop;
-    const done = () => {
-      if (exit) dim.remove();
+  const opacity = [{ opacity: 0 }, { opacity: 1 }];
+  const scale = [{ transform: trigger ? "scale(0.2)" : "scale(0.97)" }, { transform: "scale(1)" }];
+  function playOn(target: HTMLElement, ...tracks: [Keyframe[], number, string][]) {
+    const node = exit ? ghostOf(target) : target;
+    let remaining = tracks.length;
+    const remove = () => {
+      if (!--remaining) node.remove();
     };
-    fade(dim, base, "ease").then(done, done);
+    for (const [frames, duration, easing] of tracks)
+      animateSafe(
+        node,
+        exit ? frames.toReversed() : frames,
+        { duration, easing, fill: exit ? "forwards" : "backwards" },
+        exit ? remove : undefined,
+      );
   }
-  const node = exit ? ghostOf(el) : el;
-  const small = trigger ? "scale(0.2)" : "scale(0.97)";
-  Promise.allSettled([
-    animate(node, [{ transform: small }, { transform: "scale(1)" }], duration, curve),
-    fade(node, fast, ease),
-  ]).then(() => {
-    if (exit) node.remove();
-  });
+  if (backdrop) playOn(backdrop, [opacity, base, "ease"]);
+  playOn(el, [scale, duration, curve], [opacity, fast, ease]);
 }
 
 /** 卸下的弹窗或遮罩留一个不能操作、读屏读不到的副本，做完退场再拿掉。 */
@@ -149,15 +147,14 @@ export function installDialogOrigin(win: Window = window): () => void {
     return held || performance.now() - p.at < RECENT_MS ? p : null;
   });
 
-  doc.addEventListener("pointerdown", onPointerDown, true);
-  doc.addEventListener("click", onClick, true);
-  doc.addEventListener("keydown", onKeyDown, true);
-  doc.addEventListener("focusin", onFocusIn, true);
+  const events = new (doc.defaultView ?? window).AbortController();
+  const capture = { capture: true, signal: events.signal };
+  doc.addEventListener("pointerdown", onPointerDown, capture);
+  doc.addEventListener("click", onClick, capture);
+  doc.addEventListener("keydown", onKeyDown, capture);
+  doc.addEventListener("focusin", onFocusIn, capture);
   return () => {
     origins.delete(doc);
-    doc.removeEventListener("pointerdown", onPointerDown, true);
-    doc.removeEventListener("click", onClick, true);
-    doc.removeEventListener("keydown", onKeyDown, true);
-    doc.removeEventListener("focusin", onFocusIn, true);
+    events.abort();
   };
 }

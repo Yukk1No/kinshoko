@@ -55,10 +55,9 @@ function snapshot(wall: HTMLElement) {
     face.ariaSelected = card.ariaSelected;
     face.dataset.veiled = card.dataset.veiled ?? "false";
     canvas.append(face);
-    const cover = card.querySelector<HTMLElement>(".stack-cover");
-    const picture = cover ? box("stack-cover", cover) : face;
-    if (cover) face.append(picture);
-    const source = cover ?? card;
+    const source = card.querySelector<HTMLElement>(".stack-cover") ?? card;
+    const picture = source === card ? face : box("stack-cover", source);
+    if (picture !== face) face.append(picture);
     const img = source.querySelector<HTMLImageElement>("img[data-loaded]");
     if (img) {
       const thumb = img.cloneNode(false) as HTMLImageElement;
@@ -118,19 +117,20 @@ class Snapshot extends Component<Props & { reduced: boolean }> {
     if (this.props.reduced || prev.resetKey !== this.props.resetKey || this.heldView === this.props.viewKey)
       return this.drop();
     if (prev.viewKey !== this.props.viewKey) {
+      const layer = this.layer.current!;
+      this.stop();
       if (copy) {
-        this.drop();
-        this.layer.current!.append(copy);
-        this.layer.current!.dataset.over = "";
+        delete layer.dataset.fading;
+        layer.replaceChildren(copy);
+        layer.dataset.over = "";
         this.heldView = prev.viewKey;
         this.props.onHoldingChange(true);
       }
-      this.stop();
-      if (this.heldView !== null) this.timer = window.setTimeout(this.fade, HOLD_LIMIT_MS);
-      else {
-        this.drop();
-        delete this.layer.current!.dataset.over;
+      if (this.heldView === null) {
+        delete layer.dataset.over;
+        return this.drop();
       }
+      this.timer = window.setTimeout(this.fade, HOLD_LIMIT_MS);
     }
     if (this.props.ready && this.heldView !== null && !this.deadline) this.awaitImages(copy !== null);
   }
@@ -188,8 +188,7 @@ class Snapshot extends Component<Props & { reduced: boolean }> {
       // 原生事件先于 React 的标记写入。到下一帧再检查，同帧的通知合并一次。
       this.frame = 0;
       const check = () => {
-        if (this.frame) return;
-        this.frame = requestAnimationFrame(() => {
+        this.frame ||= requestAnimationFrame(() => {
           this.frame = 0;
           if (!pending()) this.fade();
         });
