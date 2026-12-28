@@ -393,6 +393,31 @@ fn views_keep_the_visible_geometry_during_a_slide_and_allow_capture_on_peek() {
     assert_eq!((crop.x, crop.width), (0, 1000));
 }
 
+#[test]
+fn removing_a_display_withdraws_the_frame_until_redrawn_at_the_new_scale() {
+    let mut r = Rig::shown();
+    let old = r.o.views(r.now)[0].presented.as_ref().unwrap().0;
+    let mut other = Display {
+        id: "other".into(),
+        rect: ScreenRect { x: 2560, ..SCREEN },
+        scale: 1.5,
+        profile: None,
+    };
+    r.o.shell().set_displays(vec![other.clone()]);
+    r.run();
+    assert!(r.o.views(r.now).is_empty());
+    other.rect = SCREEN;
+    r.o.shell().set_displays(vec![other]);
+    r.o.pump(r.now);
+    assert!(r.o.views(r.now).is_empty());
+    r.run();
+    let view = &r.o.views(r.now)[0];
+    assert!(view.layout_ready);
+    assert_eq!(view.content, marker().rect());
+    assert_ne!(view.presented.as_ref().unwrap().0, old);
+    assert_eq!(r.draws().last().unwrap().display_scale, 1.5);
+}
+
 fn edge_layout_pair() -> (Rig, Vec<SavedPin>, Vec<SavedPin>) {
     let mut r = Rig::shown();
     let first = marker();

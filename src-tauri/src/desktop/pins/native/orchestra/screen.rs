@@ -671,7 +671,10 @@ mod tests {
         let view = &o.views(now)[0];
         let (_, presented) = view.presented.as_ref().unwrap();
         assert_eq!(saved.reference_region(shown, left).unwrap().x, 0);
-        assert_eq!(presented.reference_region(view.content, left).unwrap().x, 200);
+        assert_eq!(
+            presented.reference_region(view.content, left).unwrap().x,
+            200
+        );
         o.frame(Frame::at_home(saved, Look::default()), now);
         o.drawn(ID, Err("draw".into()));
         assert!(o.views(now)[0].presented.is_none());

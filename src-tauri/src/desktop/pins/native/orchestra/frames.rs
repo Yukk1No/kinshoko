@@ -276,31 +276,33 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
     }
 
     /// 各钉图此刻的样子（还没显示、正在关的不算）。
-    pub fn views(&self, now: Instant) -> Vec<View> {
+    pub fn published_views(&self, now: Instant) -> impl Iterator<Item = View> + '_ {
         let at = self.ms(now);
-        self.pins
-            .iter()
-            .filter_map(|(&id, live)| {
-                let frame = live.visible_frame(at)?;
-                let presented = frame.capture.and_then(|source| {
-                    // 桌面写回可能还在等，方向和代次只认可见槽的绘制回执。
-                    let receipt = self.shell.presented(id)?;
-                    let mut pin = source.clone();
-                    pin.placement.flip_h = receipt.flip_h;
-                    pin.placement.flip_v = receipt.flip_v;
-                    pin.placement.rotation = receipt.rotation;
-                    Some((receipt.generation, pin))
-                });
-                Some(View {
-                    key: live.key.clone(),
-                    id,
-                    content: frame.content,
-                    window: frame.window,
-                    presented,
-                    layout_ready: frame.layout.is_some(),
-                    click_through: live.click_through,
-                })
+        self.pins.iter().filter_map(move |(&id, live)| {
+            let frame = live.visible_frame(at)?;
+            let presented = frame.capture.and_then(|source| {
+                // 桌面写回可能还在等，方向和代次只认可见槽的绘制回执。
+                let receipt = self.shell.presented(id)?;
+                let mut pin = source.clone();
+                pin.placement.flip_h = receipt.flip_h;
+                pin.placement.flip_v = receipt.flip_v;
+                pin.placement.rotation = receipt.rotation;
+                Some((receipt.generation, pin))
+            });
+            Some(View {
+                key: live.key.clone(),
+                id,
+                content: frame.content,
+                window: frame.window,
+                presented,
+                layout_ready: frame.layout.is_some(),
+                click_through: live.click_through,
             })
-            .collect()
+        })
+    }
+
+    #[cfg(test)]
+    pub fn views(&self, now: Instant) -> Vec<View> {
+        self.published_views(now).collect()
     }
 }
