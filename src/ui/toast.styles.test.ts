@@ -113,13 +113,13 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
     expect(dock).toMatchObject({
       right: "0",
       bottom: "0",
-      transition: "transform var(--t) var(--spring)",
+      transition: "transform var(--motion-toast)",
       transform: "translate(calc(0px - var(--notice-x)), calc(0px - var(--notice-y)))",
     });
     expect(rule(".k-toast[data-front]")["anchor-name"]).toBe("--toast-front");
     expect(rule(".k-toast[data-front] ~ .k-toast:not([data-expanded])").width).toBe("anchor-size(--toast-front width)");
     expect(toast.transition).not.toMatch(/width|height|right|bottom/);
-    expect(toast.transition).toContain("translate var(--t) var(--spring)");
+    expect(toast.transition).toContain("translate var(--motion-toast)");
   });
 
   it("导入任务卡和轻提示同一套外观：磨砂底、圆角、阴影、图标凹槽与标题字号（#388）", () => {

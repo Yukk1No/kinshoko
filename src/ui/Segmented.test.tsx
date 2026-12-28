@@ -65,26 +65,31 @@ describe("分段控件的指示块", () => {
     expect(thumb().style.transform).toBe("translate(88px, 4px)");
   });
 
+  it.each(["finish", "cancel"] as const)("滑动 %s 后立即跟随尺寸，不等待固定时长", (end) => {
+    const view = render(panel("a"));
+    layOut();
+    const group = document.querySelector(".k-seg")!;
+    resize(group);
+    view.rerender(panel("b"));
+    resize(group);
+    const item = group.querySelectorAll(".k-seg-item")[1];
+    const slide = Object.assign(thumb().animate([], 500), { transitionProperty: "transform" });
+    Object.defineProperty(item, "offsetWidth", { configurable: true, value: 45 });
+    resize(group);
+    expect(thumb().style.transition).toBe("");
+    slide[end]();
+    Object.defineProperty(item, "offsetWidth", { value: 54 });
+    resize(group);
+    expect(thumb().style.width).toBe("54px");
+    expect(thumb().style.transition).toBe("none");
+  });
+
   it("点另一段报出新的值；再点已选的一段不报", () => {
     const picked: string[] = [];
     render(panel("a", (value) => picked.push(value)));
     fireEvent.click(screen.getByRole("button", { name: "乙" }));
     fireEvent.click(screen.getByRole("button", { name: "甲" }));
     expect(picked).toEqual(["b"]);
-  });
-
-  it("滑动结束后尺寸变化不再带动画", async () => {
-    const view = render(panel("a"));
-    layOut();
-    resize(document.querySelector(".k-seg")!);
-    view.rerender(panel("b"));
-    resize(document.querySelector(".k-seg")!);
-    expect(thumb().style.transition).toBe("");
-    await new Promise((done) => setTimeout(done, 300));
-    Object.defineProperty(document.querySelectorAll(".k-seg-item")[1], "offsetWidth", { value: 54 });
-    resize(document.querySelector(".k-seg")!);
-    expect(thumb().style.width).toBe("54px");
-    expect(thumb().style.transition).toBe("none");
   });
 });
 

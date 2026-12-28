@@ -7,8 +7,7 @@ const key = (libraryId: string) => `kinshoko.sidebar.folded.${libraryId}`;
 
 function load(libraryId: string): Set<string> {
   try {
-    const raw = localStorage.getItem(key(libraryId));
-    return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+    return new Set(JSON.parse(localStorage.getItem(key(libraryId)) ?? "[]"));
   } catch {
     // 忽略失败：本机记录不可用时默认全部展开。
     return new Set();
@@ -20,27 +19,27 @@ function load(libraryId: string): Set<string> {
  * 第三项是正在收起的文件夹：子文件夹先留着放完收起动画再拿掉；减少动态效果时没有。
  */
 export function useFolded(libraryId: string) {
-  const [folded, setFolded] = useState(() => load(libraryId));
-  const [toggled, setToggled] = useState<string>();
+  const [{ folded, toggled }, setFolded] = useState<{ folded: Set<string>; toggled?: string }>(() => ({
+    folded: load(libraryId),
+  }));
   const [closing, setClosing] = useFoldPresence(EMPTY);
   const toggle = useCallback(
     (id: string) => {
-      setToggled(id);
-      const folding = !folded.has(id);
       setFolded((was) => {
-        const next = new Set(was);
+        const next = new Set(was.folded);
         if (!next.delete(id)) next.add(id);
         try {
           localStorage.setItem(key(libraryId), JSON.stringify([...next]));
         } catch {
           // 忽略失败：存不下也照样折起，只是重开后不记得。
         }
-        return next;
+        return { folded: next, toggled: id };
       });
       setClosing((was) => {
+        if (folded.has(id) && !was.has(id)) return was;
         const next = new Set(was);
-        if (folding) next.add(id);
-        else next.delete(id);
+        if (folded.has(id)) next.delete(id);
+        else next.add(id);
         return next.size ? next : EMPTY;
       });
     },

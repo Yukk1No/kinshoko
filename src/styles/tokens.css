@@ -181,6 +181,13 @@
   --t-fast: 120ms;
   --t: 200ms;
   --t-slow: 260ms;
+  --motion-quick: var(--t-fast) var(--ease);
+  --motion-standard: var(--t) var(--ease);
+  --motion-slide: var(--t-slow) var(--ease);
+  --motion-press: var(--t-fast) var(--spring);
+  --motion-toast: var(--t) var(--spring);
+  --motion-glide: var(--t-slow) var(--spring);
+  --transition-face: background var(--t-fast), box-shadow var(--t-fast);
   --t-indicator: 360ms;
   --t-stagger: 18ms; /* 展开时各行依次落下，每行晚这么多 */
   --t-pop: 220ms;
@@ -282,13 +289,12 @@
     --t-splash-hold: 0ms;
     --t-exit-settle: 0ms;
   }
-}
-/* The one global switch for reduced motion, for rules that hardcode a duration: animations jump to their end state in one frame and
+
+  /* The one global switch for reduced motion, for rules that hardcode a duration: animations jump to their end state in one frame and
    transitions apply at once. `.k-spinner` is the exception: a spinner is the only sign of progress, so it keeps its own slower rotation.
    The tagging pieces are exceptions too: their own reduced-motion rule removes the animation outright, and `!important` rules in
    the tokens layer would otherwise beat that feature-layer rule. The two pages of a page swap keep a short fade (`--t-calm`, page-swap.css), and so
    does the artist list when a card becomes the artist page (pixiv.css). */
-@media (prefers-reduced-motion: reduce) {
   *:where(
     :not(
       .k-spinner,

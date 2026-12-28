@@ -37,14 +37,8 @@ export function visibleWallItem(
 }
 
 export function intersects(rect: DOMRect, view: DOMRect) {
-  return (
-    rect.width > 0 &&
-    rect.height > 0 &&
-    rect.right > view.left &&
-    rect.left < view.right &&
-    rect.bottom > view.top &&
-    rect.top < view.bottom
-  );
+  const { width, height, right, left, top, bottom } = rect;
+  return width > 0 && height > 0 && right > view.left && left < view.right && bottom > view.top && top < view.bottom;
 }
 
 /**
@@ -59,36 +53,38 @@ export function wallBadges(item: HTMLElement): HTMLElement[] {
     sibling = sibling.nextElementSibling
   ) {
     if (sibling.dataset.wallBadge !== undefined) badges.push(sibling);
-    badges.push(...sibling.querySelectorAll<HTMLElement>("[data-wall-badge]"));
+    if (sibling.firstElementChild) badges.push(...sibling.querySelectorAll<HTMLElement>("[data-wall-badge]"));
   }
   return badges;
 }
 
+export type Rect = Pick<DOMRect, "x" | "y" | "width" | "height">;
+
 /** All layout boxes share the scroller's origin, including sections below a header. */
 export function boxRect(box: Box, origin: { left: number; top: number }) {
-  return new DOMRect(origin.left + box.x, origin.top + box.y, box.w, box.h);
+  return { x: origin.left + box.x, y: origin.top + box.y, width: box.w, height: box.h };
 }
 
 /** Both tray and reflow use the top-left corner. Keep the 2D transform list for interrupted wall slides. */
-export function flipTransform(from: DOMRect | Box, to: DOMRect, planar = false) {
+export function flipTransform(from: Rect | Box, to: Rect, planar = false) {
   if (!to.width || !to.height) return "none";
   const w = "w" in from ? from.w : from.width;
   const h = "h" in from ? from.h : from.height;
-  const offset = `${from.x - to.left}px, ${from.y - to.top}px`;
+  const offset = `${from.x - to.x}px, ${from.y - to.y}px`;
   const move = planar ? `translate(${offset})` : `translate3d(${offset}, 0)`;
   return `${move} scale(${w / to.width}, ${h / to.height})`;
 }
 
 export function flipItem(
   node: HTMLElement,
-  old: DOMRect,
-  next: DOMRect,
+  old: Rect,
+  next: Rect,
   timing: KeyframeAnimationOptions,
   motions: Map<string, Animation>,
   start?: Animation["startTime"],
 ) {
-  const dx = old.left - next.left;
-  const dy = old.top - next.top;
+  const dx = old.x - next.x;
+  const dy = old.y - next.y;
   const dw = old.width - next.width;
   const dh = old.height - next.height;
   if (!next.width || !next.height || Math.max(Math.abs(dx), Math.abs(dy), Math.abs(dw), Math.abs(dh)) < 0.5) return;

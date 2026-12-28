@@ -1,7 +1,7 @@
 import { type Ref, useImperativeHandle, useLayoutEffect, useRef } from "react";
-import { tokenMs } from "../ui/motion";
+import { animateSafe, tokenMs } from "../ui/motion";
 import { reducedNow } from "../ui/reducedMotion";
-import { type Shot, shoot, startFlight, takeFocus, useFlight } from "./paperFlight";
+import { type Shot, shoot, takeFocus, useFlight } from "./paperFlight";
 
 export type SearchFlightHandle = { submit: () => void; close: (byKeyboard: boolean) => void };
 type Props = { word: string | null; viewKey: string; searching: boolean; ref: Ref<SearchFlightHandle> };
@@ -9,15 +9,19 @@ const CAPSULE = ".pw-top-left > .pw-result-capsule";
 const DOCK = '.pw-dock [data-dock-id="search"] > button';
 
 export function SearchFlight({ word, viewKey, searching, ref }: Props) {
-  const { layer, flight } = useFlight();
+  const { layer, flight, start } = useFlight();
   const leaving = useRef<{ shot: Shot | null; word: string; focus: boolean } | null>(null);
   const shown = useRef(viewKey);
   useImperativeHandle(ref, () => {
     const leave = (selector: string, label: string, focus: boolean) => {
       const host = layer.current!;
-      const rect = host.getBoundingClientRect();
-      const el = host.parentElement!.querySelector<HTMLElement>(selector);
-      const shot = reducedNow() ? null : (flight.current?.shot(rect) ?? shoot(rect, el, label, word ?? undefined));
+      let shot = null;
+      if (!reducedNow()) {
+        const rect = host.getBoundingClientRect();
+        shot =
+          flight.current?.shot(rect) ??
+          shoot(rect, host.parentElement!.querySelector(selector), label, word ?? undefined);
+      }
       leaving.current = { shot, word: word ?? "", focus };
     };
     return {
@@ -37,16 +41,12 @@ export function SearchFlight({ word, viewKey, searching, ref }: Props) {
     const target = host.parentElement!.querySelector<HTMLElement>(word === null ? DOCK : CAPSULE);
     if (from.focus) takeFocus(target);
     if (reducedNow()) {
-      if (word !== null) target?.animate?.({ opacity: [0, 1] }, tokenMs("--t-calm"));
+      if (word !== null && target) animateSafe(target, { opacity: [0, 1] }, { duration: tokenMs("--t-calm") });
       return;
     }
     if (!from.shot) return;
     const to = shoot(host.getBoundingClientRect(), target, word ? ".pw-top-text" : undefined, word ?? undefined);
-    if (!to) return;
-    flight.current = startFlight(host, from.shot, to, word ?? from.word, 0, () => {
-      flight.current = null;
-    });
-    flight.current.go(1);
+    if (to) start(from.shot, to, word ?? from.word).go(1);
   });
   return <div ref={layer} className="pw-flight is-over-dock" aria-hidden="true" inert />;
 }

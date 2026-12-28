@@ -70,8 +70,8 @@
     0 4px 8px -2px var(--sheet-drop),
     inset 0 1px 0 var(--sheet-light);
   transition:
-    transform var(--t) var(--ease),
-    box-shadow var(--t) var(--ease);
+    transform var(--motion-standard),
+    box-shadow var(--motion-standard);
 }
 
 .k-media-card.is-stack:hover {
@@ -125,7 +125,7 @@
   background: var(--card);
   pointer-events: none;
   transform: var(--rest);
-  transition: transform var(--t) var(--ease);
+  transition: transform var(--motion-standard);
 }
 
 .k-media-card.is-stack > .k-media-sheet {
@@ -149,8 +149,8 @@
   filter: blur(6px);
   opacity: var(--weight);
   transition:
-    transform var(--t) var(--ease),
-    opacity var(--t) var(--ease);
+    transform var(--motion-standard),
+    opacity var(--motion-standard);
 }
 
 .k-media-card.is-stack:hover > .k-media-sheet {
@@ -167,7 +167,7 @@
 /* 滚动中保持静止的样子。 */
 [data-scrolling] .k-media-card.is-stack:hover > .k-media-sheet {
   transform: var(--rest);
-  transition: transform var(--t) var(--ease);
+  transition: transform var(--motion-standard);
 }
 
 [data-scrolling] .k-media-card.is-stack:hover .k-media-card-content,
@@ -180,10 +180,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .k-media-card.is-stack .k-media-card-content {
-    transition: none;
-  }
-
   .k-media-card.is-stack:hover .k-media-card-content,
   .k-media-card.is-stack:hover > .k-media-contact {
     transform: none;

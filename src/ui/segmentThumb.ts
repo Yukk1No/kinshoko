@@ -7,7 +7,7 @@ export function useSegmentThumb(
   index: number,
   count: number,
 ) {
-  const last = useRef({ index: -1, box: "", until: 0 });
+  const last = useRef({ index: -1, box: "" });
   // Re-observing on selection gets a post-layout, pre-paint measurement even for equal-width items.
   // biome-ignore lint/correctness/useExhaustiveDependencies: count changes replace the observed items
   useLayoutEffect(() => {
@@ -16,7 +16,7 @@ export function useSegmentThumb(
     const items = root.getElementsByClassName("k-seg-item");
     if (!items[index]) {
       mark.hidden = true;
-      last.current = { index: -1, box: "", until: 0 };
+      last.current = { index: -1, box: "" };
       return;
     }
     const observer = new ResizeObserver(() => {
@@ -26,10 +26,10 @@ export function useSegmentThumb(
       const box = `width:${w}px;height:${h}px;transform:translate(${x}px, ${y}px)`;
       const prev = last.current;
       if (prev.box === box) return;
-      const now = performance.now();
-      const until = prev.index >= 0 && prev.index !== index ? now + 260 : prev.until; // --t-slow
-      last.current = { index, box, until };
-      mark.style.cssText = now < until ? box : `${box};transition:none`;
+      const slide =
+        prev.index >= 0 && (prev.index !== index || mark.getAnimations().some((a) => "transitionProperty" in a));
+      last.current = { index, box };
+      mark.style.cssText = slide ? box : `${box};transition:none`;
       if (mark.hidden) mark.hidden = false;
     });
     observer.observe(root);

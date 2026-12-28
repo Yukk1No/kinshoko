@@ -1,6 +1,6 @@
 import { useImperativeHandle, useLayoutEffect, useRef, type ReactNode, type Ref } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
-import { animateSafe, arcSpring, tokenMs } from "./motion";
+import { animateSafe, arcSpring, motionTiming } from "./motion";
 import { reducedNow, useReducedMotion } from "./reducedMotion";
 
 /** Let flex and max-height settle once. Only the visual scale follows the old border box (#453). */
@@ -35,11 +35,10 @@ export function DialogHeight({
       height = next;
       delta = from - next;
       if (!from || !next || Math.abs(delta) < 1 || reducedNow() || layer.hasAttribute("data-ending-style")) return;
-      const style = getComputedStyle(layer.ownerDocument.documentElement);
       flip = animateSafe(
         layer,
         [from / next, 1].map((y) => ({ scale: `1 ${y}`, transformOrigin: "center" })),
-        { duration: tokenMs("--t-slow", style), easing: style.getPropertyValue("--ease").trim() },
+        motionTiming(getComputedStyle(layer.ownerDocument.documentElement)),
       );
     });
     observer.observe(layer, { box: "border-box" });
@@ -67,13 +66,11 @@ function LeavingInert({ children }: { children: ReactNode }) {
 }
 
 type SwapMotion = { axis: "x" | "y"; sign: number };
-const SHIFT = 8;
-const shifted = ({ axis }: SwapMotion, by: number) => (axis === "x" ? { x: by } : { y: by });
+const shifted = ({ axis, sign }: SwapMotion, direction = 1) => ({ opacity: 0, [axis]: sign * direction * 8 });
 const swapVariants = {
-  enter: (swap: SwapMotion) => ({ opacity: 0, ...shifted(swap, swap.sign * SHIFT) }),
+  enter: (swap: SwapMotion) => shifted(swap),
   shown: { opacity: 1, x: 0, y: 0 },
-  // 旧内容按 --t-fast 退得比新内容进得快，两页文字不长时间叠在一起。
-  leave: (swap: SwapMotion) => ({ opacity: 0, ...shifted(swap, -swap.sign * SHIFT), transition: { duration: 0.12 } }),
+  leave: (swap: SwapMotion) => ({ ...shifted(swap, -1), transition: { duration: 0.12 } }),
 };
 
 /**
@@ -96,31 +93,29 @@ export function DialogSwap({ step, axis = "x", children }: { step: number; axis?
       leaving.style.translate = `0 ${-scrolled}px`;
     });
   }, [step, sign]);
-  if (reduced)
-    return (
-      <div ref={rootRef} className="k-dialog-swap">
+  const custom = { axis, sign };
+  return (
+    <div ref={rootRef} className="k-dialog-swap">
+      {reduced ? (
         <div key={step} className="k-dialog-swap-page">
           {children}
         </div>
-      </div>
-    );
-  const custom: SwapMotion = { axis, sign };
-  return (
-    <div ref={rootRef} className="k-dialog-swap">
-      <AnimatePresence mode="popLayout" initial={false} custom={custom}>
-        <motion.div
-          key={step}
-          className="k-dialog-swap-step"
-          custom={custom}
-          variants={swapVariants}
-          initial="enter"
-          animate="shown"
-          exit="leave"
-          transition={arcSpring.snappy}
-        >
-          <LeavingInert>{children}</LeavingInert>
-        </motion.div>
-      </AnimatePresence>
+      ) : (
+        <AnimatePresence mode="popLayout" initial={false} custom={custom}>
+          <motion.div
+            key={step}
+            className="k-dialog-swap-step"
+            custom={custom}
+            variants={swapVariants}
+            initial="enter"
+            animate="shown"
+            exit="leave"
+            transition={arcSpring.snappy}
+          >
+            <LeavingInert>{children}</LeavingInert>
+          </motion.div>
+        </AnimatePresence>
+      )}
     </div>
   );
 }

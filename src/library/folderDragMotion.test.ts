@@ -150,7 +150,10 @@ it("放进折起的文件夹时它先展开、多出几行：那不算挪好，�
 it("减弱动效时直接到新位置，焦点照样落在挪过去的那一行", async () => {
   setMedia("(prefers-reduced-motion: reduce)", true);
   const { nav, list, status } = sidebar(["a", "b", "c"]);
+  const row = rowOf(nav, "b");
+  const read = vi.mocked(row.getBoundingClientRect);
   await moveAndSettle(nav, "a", moveLater(nav, list, status), placesNow(nav));
+  expect(read.mock.instances).not.toContain(row);
   expect(animations(rowOf(nav, "a"))).toEqual([]);
   await waitFor(() => expect(document.activeElement).toBe(nav.querySelector('[data-folder-id="a"]')));
 });

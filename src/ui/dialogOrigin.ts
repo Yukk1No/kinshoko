@@ -1,12 +1,10 @@
 // #448: remember the last trigger per window. Only DialogShell portal refs consume it.
-import { animateSafe, tokenMs } from "./motion";
+import { animateSafe, motionTiming, tokenMs } from "./motion";
 
 const RECENT_MS = 1000;
 const CONTROL =
   'button, a[href], [role="button"], [role="menuitem"], [role="menuitemradio"], [role="menuitemcheckbox"], [role="tab"], [role="option"]';
-const POPUP = ".k-dialog";
 const MENU = '[role="menu"]';
-const GHOST = "is-k-ghost";
 
 type Point = { x: number; y: number };
 type Source = { el: Element; point: Point; at: number; inMenu: boolean };
@@ -29,30 +27,28 @@ function aim(el: HTMLElement, source: Source) {
 function play(el: HTMLElement, backdrop: HTMLElement | null, exit = false) {
   const style = getComputedStyle(el.ownerDocument.documentElement);
   const trigger = !!el.dataset.kFrom;
-  const duration = tokenMs(trigger ? "--t-slow" : "--t-pop", style);
-  if (!duration) return;
-  const ease = style.getPropertyValue("--ease").trim() || "ease";
-  const curve = exit && trigger ? ease : style.getPropertyValue("--spring").trim() || "ease";
-  const fast = trigger && exit ? duration : tokenMs("--t-fast", style);
-  const base = tokenMs("--t", style);
+  const closing = exit && trigger;
+  const scale = motionTiming(style, trigger ? "--t-slow" : "--t-pop", closing ? "--ease" : "--spring");
+  if (!scale.duration) return;
+  const fade = closing ? scale : motionTiming(style, "--t-fast");
   const opacity = [{ opacity: 0 }, { opacity: 1 }];
-  const scale = [{ transform: trigger ? "scale(0.2)" : "scale(0.97)" }, { transform: "scale(1)" }];
-  function playOn(target: HTMLElement, ...tracks: [Keyframe[], number, string][]) {
+  function playOn(target: HTMLElement, ...tracks: [Keyframe[], typeof scale][]) {
     const node = exit ? ghostOf(target) : target;
     let remaining = tracks.length;
     const remove = () => {
       if (!--remaining) node.remove();
     };
-    for (const [frames, duration, easing] of tracks)
+    for (const [frames, timing] of tracks)
       animateSafe(
         node,
         exit ? frames.toReversed() : frames,
-        { duration, easing, fill: exit ? "forwards" : "backwards" },
+        { ...timing, fill: exit ? "forwards" : "backwards" },
         exit ? remove : undefined,
       );
   }
-  if (backdrop) playOn(backdrop, [opacity, base, "ease"]);
-  playOn(el, [scale, duration, curve], [opacity, fast, ease]);
+  if (backdrop) playOn(backdrop, [opacity, { duration: tokenMs("--t", style), easing: "ease" }]);
+  const zoom = [{ transform: trigger ? "scale(0.2)" : "scale(0.97)" }, { transform: "scale(1)" }];
+  playOn(el, [zoom, scale], [opacity, fade]);
 }
 
 /** 卸下的弹窗或遮罩留一个不能操作、读屏读不到的副本，做完退场再拿掉。 */
@@ -61,7 +57,7 @@ function ghostOf(el: HTMLElement): HTMLElement {
   for (const name of ["id", "role", "data-open", "aria-modal", "aria-labelledby", "aria-describedby", "tabindex"])
     ghost.removeAttribute(name);
   for (const child of ghost.querySelectorAll("[id]")) child.removeAttribute("id");
-  ghost.classList.add(GHOST);
+  ghost.classList.add("is-k-ghost");
   ghost.setAttribute("aria-hidden", "true");
   ghost.inert = true;
   ghost.style.pointerEvents = "none";
@@ -112,13 +108,12 @@ export function installDialogOrigin(win: Window = window): () => void {
   const doc = win.document;
   let pending: Source | null = null;
   let lastFocus: Element | null = null;
+  const control = (e: Event) => (e.target as Element | null)?.closest?.(CONTROL);
   const onPointerDown = (e: Event) => {
-    const target = e.target as Element | null;
-    // 点在对话框外又不是控件：不再认之前的控件。
-    if (!target?.closest?.(CONTROL)) pending = null;
+    if (!control(e)) pending = null;
   };
   const onClick = (e: MouseEvent) => {
-    const el = (e.target as Element | null)?.closest?.(CONTROL);
+    const el = control(e);
     if (!el) return;
     const point = centre(el);
     if (!point) return;
@@ -130,7 +125,7 @@ export function installDialogOrigin(win: Window = window): () => void {
   };
   const onFocusIn = (e: FocusEvent) => {
     const target = e.target as Element | null;
-    if (!target || target === doc.body || target.closest(`${POPUP}, ${MENU}`)) return;
+    if (!target || target === doc.body || target.closest(`.k-dialog, ${MENU}`)) return;
     lastFocus = target;
     // 菜单关上后焦点回到菜单按钮：之后的对话框从这个按钮长出来。
     if (pending?.inMenu) {

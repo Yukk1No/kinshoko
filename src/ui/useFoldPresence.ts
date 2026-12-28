@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useReducedMotion } from "./reducedMotion";
+import { reducedNow, useReducedMotion } from "./reducedMotion";
 
 /** 手动折起的内容先 inert，等 CSS 退场再卸载。反向展开和减弱动效都清掉等待。 */
 export function useFoldPresence<T>(empty: T) {
@@ -29,6 +29,7 @@ export function onFoldEnd(root: HTMLElement, done: (fold: Element) => void) {
 export function revealFoldRow(row: HTMLElement, current = () => true) {
   const align = () => row.scrollIntoView({ block: "nearest" });
   align();
+  if (reducedNow()) return;
   const root = row.closest<HTMLElement>(".lib-fold") ?? row.closest<HTMLElement>("nav.sidebar");
   if (!root) return;
   const stop = onFoldEnd(root, (fold) => {

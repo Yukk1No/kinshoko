@@ -26,14 +26,12 @@ export function HeldViews({ views, current, resetKey, carried }: Props) {
   const [ready, setReady] = useState(() => new Set<string>());
   const [previous, setPrevious] = useState<(View & { away?: boolean }) | null>(null);
   const held = previous?.away ? null : previous;
-  const [expired, setExpired] = useState(false);
-  const [last, setLast] = useState({ current, resetKey });
+  const [last, setLast] = useState({ current, resetKey, expired: false });
   const latest = useRef<View | null>(null);
   const feedback = useContext(FeedbackContext);
   if (last.current !== current || last.resetKey !== resetKey) {
     const old = ready.has(last.current) ? latest.current : held;
-    setLast({ current, resetKey });
-    setExpired(false);
+    setLast({ current, resetKey, expired: false });
     setPrevious(last.resetKey !== resetKey || old?.key === current ? null : old);
   }
   const shownView = views.find((view) => view.key === current) ?? null;
@@ -44,8 +42,7 @@ export function HeldViews({ views, current, resetKey, carried }: Props) {
     setReady((before) => {
       if (before.has(id) === on) return before;
       const next = new Set(before);
-      if (on) next.add(id);
-      else next.delete(id);
+      if (!next.delete(id)) next.add(id);
       return next;
     });
   }, []);
@@ -53,7 +50,7 @@ export function HeldViews({ views, current, resetKey, carried }: Props) {
   // 同一组二级 Tab 最多多留上一个，离组、换账号或安全范围变化就释放。
   const retain = held?.group && held.group === shownView?.group;
   const carry = carried === current;
-  const fading = !!held && (expired || carry || ready.has(current));
+  const fading = !!held && (last.expired || carry || ready.has(current));
   // 让画师卡片先交接焦点，再锁住被盖住的去处。
   const [laidOut, setLaidOut] = useState(current);
   const release = useContext(ViewReleasedContext);
@@ -66,7 +63,7 @@ export function HeldViews({ views, current, resetKey, carried }: Props) {
     const finish = () => setPrevious(retain ? { ...held, away: true } : null);
     const timer = fading
       ? setTimeout(finish, tokenMs(carried === current && reducedNow() ? "--t-calm" : "--t-fast"))
-      : setTimeout(() => setExpired(true), HOLD_LIMIT_MS);
+      : setTimeout(() => setLast((view) => ({ ...view, expired: true })), HOLD_LIMIT_MS);
     return () => clearTimeout(timer);
   }, [held, fading, carried, current, retain]);
 

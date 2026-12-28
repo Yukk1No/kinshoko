@@ -1,7 +1,7 @@
 import { createRef, Profiler, useRef, useState } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render } from "@testing-library/react";
-import { resize } from "../../test/platform";
+import { resize, setMedia } from "../../test/platform";
 import { SCROLL_BAR_HIT } from "../../ui/ScrollArea";
 import { MasonryWall, type MasonryWallHandle, type WallItem, type WallSectionInput, type WallSlide } from "./index";
 
@@ -401,7 +401,8 @@ describe("共用图片墙契约：虚拟挂载、#713 节点复用、多段与�
   });
 });
 
-it("改列时按排版推导 FLIP，普通格子不实测", () => {
+it.each([false, true])("改列时按排版推导 FLIP，普通格子不实测，减弱动效 %s", (reduced) => {
+  setMedia("(prefers-reduced-motion: reduce)", reduced);
   const ref = createRef<MasonryWallHandle>();
   const items = makeItems(200);
   const view = (density: number) => (
@@ -413,10 +414,17 @@ it("改列时按排版推导 FLIP，普通格子不实测", () => {
     />
   );
   const { rerender } = render(view(240));
-  const nodes = [...ref.current!.scroller()!.querySelectorAll<HTMLElement>("[data-wall-item]")];
+  const wall = ref.current!.scroller()!;
+  const rect = vi.spyOn(wall, "getBoundingClientRect");
+  const animations = vi.spyOn(wall, "getAnimations");
+  const nodes = [...wall.querySelectorAll<HTMLElement>("[data-wall-item]")];
   const reads = nodes.map((node) => vi.spyOn(node, "getBoundingClientRect"));
   ref.current!.prepareReflow();
+  if (reduced) {
+    expect(rect).not.toHaveBeenCalled();
+    expect(animations).not.toHaveBeenCalled();
+  }
   rerender(view(150));
   expect(reads.flatMap((read) => read.mock.calls)).toHaveLength(0);
-  expect(nodes[0].getAnimations()).toHaveLength(1);
+  expect(nodes[0].getAnimations()).toHaveLength(reduced ? 0 : 1);
 });

@@ -58,7 +58,7 @@
     color-mix(in srgb, var(--wall) 52%, transparent) 58%,
     transparent 100%
   );
-  transition: opacity var(--t) var(--ease);
+  transition: opacity var(--motion-standard);
 }
 .pw-page[data-scrolled] .pw-topscrim {
   opacity: 1;
@@ -113,8 +113,8 @@
   z-index: 8;
   top: 8px;
   transition:
-    opacity var(--t) var(--ease),
-    scale var(--t) var(--ease),
+    opacity var(--motion-standard),
+    scale var(--motion-standard),
     visibility 0s;
 }
 /* 左端与下面的墙、名录同一条左沿（16），右边离角岛至少 8。主区很窄时退到 8，与窄版的边距一致。 */
@@ -167,8 +167,8 @@
   font-size: 13px;
   font-weight: 500;
   transition:
-    background-color var(--t-fast) var(--ease),
-    color var(--t-fast) var(--ease);
+    background-color var(--motion-quick),
+    color var(--motion-quick);
 }
 .pw-top-btn > svg {
   flex: none;
@@ -325,7 +325,7 @@
 
 .pw-view[data-held="fading"] {
   opacity: 0;
-  transition: opacity var(--t-fast) var(--ease);
+  transition: opacity var(--motion-quick);
 }
 
 /* 画师卡片与名片互换：减弱动效时不移动，只留短的淡入淡出（tokens.css 为它留了例外）。 */

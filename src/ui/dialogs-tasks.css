@@ -246,13 +246,6 @@
   flex: none;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .k-task-progress::-webkit-progress-value,
-  .k-task-toggle svg {
-    transition-duration: 0ms;
-  }
-}
-
 /* 编辑分组（#98）：平铺在对话框上，不套卡片（#488）。分组之间是一道从文字起点（图标列之后）开始的淡线，没有外框和底色；
    每个分组一行：28 px 图标列、名称、靠右的成员数或命名空间胶囊；下面是与名称左对齐的成员（28 + 12 = 40）。
    成员是对话框里唯一带底色的一层（--surface-2 实心，同查找框里的条件）。
@@ -398,9 +391,7 @@
   height: 26px;
   border-radius: var(--r-s);
   background: var(--surface-2);
-  transition:
-    background var(--t-fast),
-    box-shadow var(--t-fast);
+  transition: var(--transition-face);
 }
 .k-group-member:hover,
 .k-group-member:has(:focus-visible) {
@@ -414,9 +405,8 @@
   overflow: hidden;
   opacity: 0;
   margin-left: -4px;
-  transition:
-    max-width var(--t-fast),
-    opacity var(--t-fast);
+  transition-property: max-width, opacity;
+  transition-duration: var(--t-fast);
 }
 .k-group-member:hover .k-group-member-acts,
 .k-group-member:has(:focus-visible) .k-group-member-acts {

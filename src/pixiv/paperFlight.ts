@@ -1,5 +1,5 @@
 import { animate, type AnimationPlaybackControls } from "motion/react";
-import { useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { arcSpring, mix } from "../ui/motion";
 
 export function takeFocus(to: HTMLElement | null | undefined) {
@@ -51,11 +51,17 @@ export function useFlight(scope?: unknown) {
   const flight = useRef<ReturnType<typeof startFlight> | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies(scope): 切换安全范围同步撤下旧纸面
   useLayoutEffect(() => () => flight.current?.end(), [scope]);
-  return { layer, flight };
+  const start = useCallback((a: Shot, b: Shot, text: string | null, at = 0) => {
+    flight.current = startFlight(layer.current!, a, b, text, at, () => {
+      flight.current = null;
+    });
+    return flight.current;
+  }, []);
+  return { layer, flight, start };
 }
 
 /** 固定纸面，名字抵消纸面的非等比缩放。动画帧不读布局。 */
-export function startFlight(host: HTMLElement, a: Shot, b: Shot, text: string | null, start: 0 | 1, done: () => void) {
+function startFlight(host: HTMLElement, a: Shot, b: Shot, text: string | null, start: number, done: () => void) {
   const plate = document.createElement("div");
   const name = document.createElement("span");
   plate.className = "pw-flight-plate";
@@ -66,7 +72,7 @@ export function startFlight(host: HTMLElement, a: Shot, b: Shot, text: string | 
   const { w, h } = a;
   plate.style.cssText = `width:${w}px;height:${h}px`;
   plate.append(name);
-  let q: number = start;
+  let q = start;
   let playing: AnimationPlaybackControls | undefined;
   const draw = (value: number) => {
     q = value;
@@ -89,9 +95,11 @@ export function startFlight(host: HTMLElement, a: Shot, b: Shot, text: string | 
     const title = b.label?.textContent;
     if (title && title !== name.textContent) name.textContent = title;
   };
-  const events = new AbortController();
-  const observer = new MutationObserver(refresh);
+  let events: AbortController | undefined;
   if (text === null && b.label) {
+    events = new AbortController();
+    const observer = new MutationObserver(refresh);
+    events.signal.onabort = () => observer.disconnect();
     observer.observe(b.label, { childList: true, characterData: true, subtree: true });
     host.parentElement!.addEventListener("scroll", refresh, { capture: true, signal: events.signal });
     window.addEventListener("resize", refresh, { signal: events.signal });
@@ -101,14 +109,14 @@ export function startFlight(host: HTMLElement, a: Shot, b: Shot, text: string | 
   host.append(plate);
   const end = () => {
     playing?.stop();
-    observer.disconnect();
-    events.abort();
+    events?.abort();
     plate.remove();
     for (const side of [a, b]) delete side.el.dataset.flying;
     done();
   };
   return {
     end,
+    artist: a.el.dataset.userId,
     shot: (rect: DOMRect) => shoot(rect, plate, ".pw-flight-name"),
     go(to: 0 | 1) {
       playing?.stop();

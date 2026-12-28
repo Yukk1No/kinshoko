@@ -7,20 +7,19 @@ import { remeasureScrollbar } from "../../ui/ScrollArea";
 import { reducedNow } from "../../ui/reducedMotion";
 import { doubleClickSettings } from "./doubleClick";
 import { captureAnchor, resolveAnchor, zoomScrollTop, visible, type Anchor, type Layout } from "./layout";
-import { scrollRoom } from "./useWallViewport";
-import { tokenEasing, tokenMs, boxRect, flipItem } from "./motion";
+import { scrollRoom, type ViewportState } from "./useWallViewport";
+import { tokenEasing, tokenMs, boxRect, flipItem, type Rect } from "./motion";
 import type { ScheduledReflowInput, WallSlide } from "./types";
-import type { ViewportState } from "./useWallViewport";
 
 type ScheduledEntry = ScheduledReflowInput & {
-  rects: Map<string, DOMRect>;
+  rects: Map<string, Rect>;
   boxes: ReflowGeometry;
   at: number;
   moved?: boolean;
 };
 
 export type ReflowState = {
-  beforeReflow: Map<string, DOMRect>;
+  beforeReflow: Map<string, Rect>;
   motions: Map<string, Animation>;
   scheduled: ScheduledEntry | null;
   activeTiming: ScheduledEntry | null;
@@ -56,7 +55,7 @@ function frame(el: HTMLElement, geometry: LiveGeometry): ReflowGeometry {
 }
 
 function visibleRects(el: HTMLElement, boxes: ReflowGeometry, motions: ReflowState["motions"]) {
-  const rects = new Map<string, DOMRect>();
+  const rects = new Map<string, Rect>();
   const { layout, ids, scrollTop, height } = boxes;
   if (!layout || el.getAnimations().some((a) => (a as CSSTransition).transitionProperty === "translate")) return rects;
   for (const i of visible(layout, scrollTop, scrollTop + height)) rects.set(ids[i], boxRect(layout.boxes[i], boxes));
@@ -123,7 +122,7 @@ export function useWallReflow({
       if (!keepScheduled) reflow.scheduled = null;
       const valid = !keepScheduled && held && performance.now() - held.at < held.expiresIn ? held : null;
       const reuse = valid && !valid.moved && !reflow.motions.size && valid.boxes.scrollTop === el.scrollTop;
-      const boxes = reuse ? valid.boxes : moveAsUnit ? null : frame(el, committed.current);
+      const boxes = moveAsUnit || reducedNow() ? null : reuse ? valid.boxes : frame(el, committed.current);
       reflow.activeTiming = valid && boxes ? { ...valid, boxes } : null;
       reflow.beforeReflow = !boxes ? new Map() : reuse ? valid.rects : visibleRects(el, boxes, reflow.motions);
       cancelMotions(reflow);
@@ -135,7 +134,7 @@ export function useWallReflow({
     (timing: ScheduledReflowInput | null) => {
       const reflow = reflowRef.current;
       const el = scrollerRef.current;
-      if (!timing || !el) {
+      if (!timing || !el || reducedNow()) {
         reflow.scheduled = null;
         return;
       }
@@ -228,12 +227,12 @@ export function useWallReflow({
       if (!el || !size.width) return;
 
       committed.current = { layout, ids, position: liveRef.current.position };
-      const { beforeReflow: from, activeTiming: scheduled, slideMotion, trayMotion: trayed } = reflow;
-      const slide = slideMotion?.motion;
+      const { beforeReflow: from, activeTiming: scheduled, trayMotion: trayed } = reflow;
+      const slide = reflow.slideMotion?.motion;
       const fromBoxes = scheduled?.boxes;
       reflow.trayMotion = null;
       reflow.slideMotion = null;
-      reflow.beforeReflow = new Map();
+      if (from.size) reflow.beforeReflow = new Map();
       reflow.activeTiming = null;
       // Tray motion still needs the anchor on walls without regular reflow.
       const anchor = animateReflow || trayed;
@@ -242,10 +241,10 @@ export function useWallReflow({
       else {
         const pin = vp.zoomPin;
         vp.zoomPin = null;
-        const pinned = pin ? ids.indexOf(pin.id) : -1;
+        const pinned = pin && committed.current.position.get(pin.id);
         let top: number | null;
-        if (pinned >= 0) {
-          top = zoomScrollTop(layout, pinned, pin!.pointerY, el.clientHeight - scrollRoom(el));
+        if (pin && pinned != null) {
+          top = zoomScrollTop(layout, pinned, pin.pointerY, el.clientHeight - scrollRoom(el));
           vp.anchor = captureAnchor(layout, ids, top, el.clientHeight);
           if (anchorStorageKey) saveMappedAnchor(anchorStorageKey, vp.anchor);
         } else {

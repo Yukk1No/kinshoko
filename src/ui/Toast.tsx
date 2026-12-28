@@ -70,51 +70,30 @@ const keepFocusOnUndo = (event: MouseEvent) => {
   if (active instanceof HTMLElement && active.hasAttribute("data-keep-focus-on-undo")) event.preventDefault();
 };
 
+function content({ title, description, tone = "info", timeout, action, undo }: ToastOptions) {
+  const error = tone === "error";
+  return {
+    title,
+    description,
+    type: tone,
+    timeout: timeout ?? (error ? 0 : action || undo ? ACTION_TIMEOUT : 5000),
+    priority: error ? ("high" as const) : ("low" as const),
+    data: action && "kind" in action ? { undo: action.onClick } : { action, undo },
+  };
+}
+
 function Bridge({ children }: { children: ReactNode }) {
-  // The manager object changes identity between renders; keep the API stable so it can sit in effect deps.
-  const manager = Toast.useToastManager();
-  const latest = useRef(manager);
-  latest.current = manager;
+  // The manager changes on every stack update. Its store methods stay stable.
+  const { add, close, update } = Toast.useToastManager();
   const api = useMemo<ToastApi>(() => {
-    const content = (
-      { title, description, tone = "info", timeout, action: main, undo }: Omit<ToastOptions, "onClose">,
-      id: () => string,
-    ) => {
-      const action = main ?? (undo && { kind: "undo" as const, onClick: undo });
-      return {
-        title,
-        description,
-        type: tone,
-        timeout: timeout ?? (tone === "error" ? 0 : action ? ACTION_TIMEOUT : 5000),
-        priority: tone === "error" ? ("high" as const) : ("low" as const),
-        actionProps: action
-          ? {
-              children:
-                "kind" in action ? (
-                  <Undo size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-                ) : (
-                  action.label
-                ),
-              onClick: () => {
-                action.onClick();
-                if ("kind" in action || !action.keepOpen) latest.current.close(id());
-              },
-            }
-          : undefined,
-        data: {
-          undo: action !== undefined && "kind" in action,
-          alsoUndo: main && !("kind" in main) ? undo : undefined,
-        },
-      };
-    };
     /** 排队通知：正在显示的那一条，与等着的（按次序、先来后到）。 */
     let active: string | null = null;
     const waiting: { id: string; queue: number; options: ToastOptions }[] = [];
     let serial = 0;
-    const present = (id: string, { onClose, queue: _queue, ...options }: ToastOptions) => {
+    const present = (id: string, options: ToastOptions) => {
       active = id;
-      latest.current.add({
-        ...content(options, () => id),
+      add({
+        ...content(options),
         id,
         onClose: () => {
           if (active === id) {
@@ -122,23 +101,19 @@ function Bridge({ children }: { children: ReactNode }) {
             const next = waiting.shift();
             if (next) present(next.id, next.options);
           }
-          onClose?.();
+          options.onClose?.();
         },
       });
     };
     const show = (options: ToastOptions): string => {
-      if (options.queue !== undefined) {
-        const id = `notice-${++serial}`;
-        if (active === null) present(id, options);
-        else {
-          const at = waiting.findIndex((w) => w.queue > (options.queue ?? 0));
-          waiting.splice(at === -1 ? waiting.length : at, 0, { id, queue: options.queue, options });
-        }
-        return id;
+      const { queue, onClose } = options;
+      if (queue === undefined) return add({ ...content(options), onClose });
+      const id = `notice-${++serial}`;
+      if (active === null) present(id, options);
+      else {
+        const at = waiting.findIndex((w) => w.queue > queue);
+        waiting.splice(at === -1 ? waiting.length : at, 0, { id, queue, options });
       }
-      const { onClose, ...rest } = options;
-      let id = "";
-      id = latest.current.add({ ...content(rest, () => id), onClose });
       return id;
     };
     return {
@@ -147,20 +122,16 @@ function Bridge({ children }: { children: ReactNode }) {
       update: (id, options) => {
         const queued = waiting.find((w) => w.id === id);
         if (queued) queued.options = { ...options, onClose: queued.options.onClose, queue: queued.queue };
-        else
-          latest.current.update(
-            id,
-            content(options, () => id),
-          );
+        else update(id, content(options));
       },
       close: (id) => {
         const at = waiting.findIndex((w) => w.id === id);
-        if (at === -1) return latest.current.close(id);
+        if (at === -1) return close(id);
         const [queued] = waiting.splice(at, 1);
         queued.options.onClose?.();
       },
     };
-  }, []);
+  }, [add, close, update]);
   return <Manager value={api}>{children}</Manager>;
 }
 
@@ -168,7 +139,7 @@ const icons = { success: CircleCheck, info: Info, alert: CircleAlert, error: Cir
 
 function Stack() {
   const { t } = useTranslation("shell");
-  const { toasts, close } = Toast.useToastManager();
+  const { toasts, close } = Toast.useToastManager<ReturnType<typeof content>["data"]>();
   // Base UI already measured the card. Each visible card contributes one 8px peek or gap.
   const shown = toasts.filter((toast) => toast.transitionStatus !== "ending" && !toast.limited);
   const [front] = shown;
@@ -180,6 +151,7 @@ function Stack() {
   return toasts.map((toast) => {
     const Icon = icons[(toast.type as ToastTone | undefined) ?? "info"] ?? Info;
     const error = toast.type === "error";
+    const { action, undo } = toast.data ?? {};
     // Our own close: Base UI's Toast.Close hides itself from assistive tech while the stack is collapsed.
     const dismiss = (
       <Tip label={error ? t("toast.gotIt") : t("toast.dismiss")} side="top">
@@ -211,34 +183,31 @@ function Stack() {
             <Toast.Title className="k-toast-title" />
             <Toast.Description className="k-toast-desc" />
           </div>
-          {toast.actionProps &&
-            (toast.data?.undo ? (
-              <Tip label={t("toast.undo")} side="top">
-                <Toast.Action
-                  className="k-toast-action is-icon"
-                  aria-label={t("toast.undo")}
-                  data-kubai-trigger
-                  onMouseDown={keepFocusOnUndo}
-                />
-              </Tip>
-            ) : (
-              <Toast.Action className="k-toast-action" />
-            ))}
-          {toast.data?.alsoUndo && (
+          {action && (
+            <Toast.Action
+              className="k-toast-action"
+              onClick={() => {
+                action.onClick();
+                if (!action.keepOpen) close(toast.id);
+              }}
+            >
+              {action.label}
+            </Toast.Action>
+          )}
+          {undo && (
             <Tip label={t("toast.undo")} side="top">
-              <button
-                type="button"
+              <Toast.Action
                 className="k-toast-action is-icon"
                 aria-label={t("toast.undo")}
                 data-kubai-trigger
                 onMouseDown={keepFocusOnUndo}
                 onClick={() => {
-                  toast.data?.alsoUndo?.();
+                  undo();
                   close(toast.id);
                 }}
               >
                 <Undo size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-              </button>
+              </Toast.Action>
             </Tip>
           )}
         </Toast.Content>
