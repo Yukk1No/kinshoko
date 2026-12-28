@@ -155,6 +155,7 @@ const desktop: Translation<typeof zh> = {
     collectedTo: "Collected to {{place}}",
     collectedBatch_one: "Collected 1 screenshot",
     collectedBatch_other: "Collected {{count, number}} screenshots",
+    partlyCollected: "Collected {{saved, number}}, couldn’t save {{remaining, number}}",
     collectTitle: "Collect screenshot",
     collectConfirm: "Collect",
     changeLocation: "Change location",

@@ -253,15 +253,22 @@ describe("截图侧栏：收藏", () => {
         }),
       );
     });
+    // 只看最上面一条就能核对本批结果，不用悬停展开堆叠的提示。
+    const result = document.querySelector(".k-toast[data-front]");
+    expect(result?.textContent).toContain("已收藏 1 张，1 张没存下");
+    expect(result?.textContent).toContain("写不进");
+    expect(result?.textContent).toContain("人物参考 / 未归类");
+    expect(document.querySelectorAll(".k-toast")).toHaveLength(1);
     expect(tile("a").dataset.selected).toBeUndefined();
     for (const id of ["b", "c", "d"]) expect(tile(id).dataset.selected).toBe("true");
   });
 
-  it("成批收藏部分失败：成功的退出选择，失败的保持选中", async () => {
+  it("成批收藏部分失败：成功的退出选择，失败的保持选中，受保护的摘要不显示位置", async () => {
     ipc.collect.mockResolvedValueOnce(
       collectReceipt(["s1"], {
+        privateSummary: true,
         items: [
-          ...collectReceipt(["s1"]).items,
+          { status: "protected", captureId: "s1", placementId: null },
           { status: "failed", captureId: "s2", error: { code: "message", message: "坏了" } },
         ],
       }),
@@ -273,10 +280,45 @@ describe("截图侧栏：收藏", () => {
       fireEvent.click(within(screen.getByRole("toolbar", { name: "已选截图" })).getByRole("button", { name: /^收藏/ }));
     });
     expect(ipc.collect).toHaveBeenCalledWith(["s1", "s2"], null, expect.any(String));
-    expect(await screen.findByText("坏了")).toBeTruthy();
+    expect(await screen.findByText("坏了", { selector: ".k-toast[data-front] .k-toast-line" })).toBeTruthy();
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("坏了");
+    expect(alert.textContent).not.toContain("人物参考");
+    expect(document.querySelector(".k-toast[data-front]")?.textContent).not.toContain("人物参考");
     await waitFor(() => expect(tile("s1").dataset.selected).toBeUndefined());
     expect(tile("s2").dataset.selected).toBe("true");
   });
+  it("同一位置的截图都补存成功后收起旧提示，别的位置和未补完的批次仍保留", async () => {
+    ipc.collect.mockResolvedValueOnce(
+      collectReceipt(["s1"], {
+        items: [
+          ...collectReceipt(["s1"]).items,
+          { status: "failed", captureId: "s2", error: { code: "message", message: "写不进" } },
+          { status: "skipped", captureId: "s3" },
+        ],
+      }),
+    );
+    await show([entry("s1", 1), entry("s2", 2), entry("s3", 3)]);
+    fireEvent.keyDown(card("s1"), { key: "a", ctrlKey: true });
+    await act(async () => {
+      fireEvent.click(within(screen.getByRole("toolbar", { name: "已选截图" })).getByRole("button", { name: /^收藏/ }));
+    });
+    fireEvent.keyDown(card("s2"), { key: "Escape" });
+    const previous = await toast("已收藏 1 张，2 张没存下");
+    const save = async (id: string, folderId: string | null) => {
+      ipc.collect.mockResolvedValueOnce(collectReceipt([id], { destination: { libraryId: "B", folderId } }));
+      await act(async () => {
+        fireEvent.click(collectButton(id));
+      });
+    };
+    await save("s2", "other");
+    await save("s3", null);
+    expect(previous.isConnected).toBe(true);
+    await save("s2", null);
+    await waitFor(() => expect(previous.isConnected).toBe(false));
+    expect(document.querySelector(".k-toast[data-front]")?.textContent).toContain("已收藏到 人物参考 / 未归类");
+  });
+
   it("成批直存失败后点“重试”：重试的结果也更新选中（成功的退出选择）", async () => {
     ipc.collect.mockRejectedValueOnce({ code: "message", message: "写不进" });
     ipc.collect.mockResolvedValueOnce(
@@ -302,6 +344,7 @@ describe("截图侧栏：收藏", () => {
     });
     await waitFor(() => expect(tile("s1").dataset.selected).toBeUndefined());
     expect(tile("s2").dataset.selected).toBe("true");
+    expect(document.querySelector(".k-toast[data-front]")?.textContent).toContain("已收藏 1 张，2 张没存下");
     // 跳过的截图在重试前已取消选中，不再选回来。
     expect(tile("s3").dataset.selected).toBeUndefined();
   });
