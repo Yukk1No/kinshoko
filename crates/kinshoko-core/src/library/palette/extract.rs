@@ -8,12 +8,12 @@
 //! 主色里没有的鲜艳小块颜色 → 占点缀色那一槽
 //! ```
 //!
-//! 缩小后，细线和边缘的一个像素往往盖住两种颜色，平均出来的是原图没有的过渡色：
+//! 缩小后，细线、网点和边缘的一个像素往往盖住两种颜色，平均出来的是原图没有的过渡色：
 //! 黑白线稿会满是灰，却找不到黑。这样的像素改用从那一块里取的一个原图像素计色
 //! （[`ColourSample::points`]）；位置和是否平整仍看平均。
 //!
 //! 与 #1348 的不同：
-//! - 边缘的像素按原图像素计色；
+//! - 边缘与细密线条、网点里的像素按原图像素计色；
 //! - 颜色的远近在 OKLab 里量，门槛随之重定；
 //! - 同一种鲜艳颜色的深浅归在一起，不会被旁边的灰蓝、灰褐分走；
 //! - 点缀色有自己的一槽，不用换掉主色，所以主色里已有别的鲜艳颜色时也照样收；
@@ -195,9 +195,22 @@ impl Pixels {
             height: sample.average.height() as usize,
             all,
         };
+        // 取到的原图像素与平均不是同一种颜色：这一块里混着几种颜色。细密的线条和网点
+        // 每一格的平均都差不多，看上去是平的，只有这里看得出来。
+        let mixed: Vec<bool> = sample
+            .points
+            .pixels()
+            .zip(&pixels.all)
+            .map(|(point, pixel)| {
+                separation(Oklab::from_linear(split(point).0), pixel.lab) >= APART
+            })
+            .collect();
         for (index, point) in sample.points.pixels().enumerate() {
             let alike = |&i: &usize| i != index && pixels.within(i, pixels.all[index].lab, FLAT);
-            if pixels.block(index).filter(alike).count() < SOLID {
+            // 连同邻居一起换：只换取到墨色的那几格，剩下的仍是掺了墨的灰。
+            if pixels.block(index).any(|i| mixed[i])
+                || pixels.block(index).filter(alike).count() < SOLID
+            {
                 let (linear, alpha) = split(point);
                 pixels.all[index].rgb = encoded(linear);
                 pixels.all[index].coverage = f64::from(alpha);

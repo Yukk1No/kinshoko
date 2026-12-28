@@ -85,7 +85,8 @@ impl Target {
         };
         if chroma < NEUTRAL {
             let reach: f32 = level(0.07, 0.12, 0.18);
-            let grey: f32 = level(0.02, 0.03, 0.04);
+            // 查找颜色自己略微偏色时，上限跟着放到比它再高一点，否则连同一种颜色都不认。
+            let grey: f32 = level(0.02, 0.03, 0.04).max(chroma * 1.25);
             return Target {
                 lab,
                 light: 1.0,

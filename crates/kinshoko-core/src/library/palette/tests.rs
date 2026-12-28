@@ -204,6 +204,68 @@ fn sparse_line_art_is_still_found_by_its_ink() {
 }
 
 /// 粉底上一个墨色的人形和一个小红结，边缘不对齐像素，缩小后有过渡色。
+/// 线和网点正好与缩小的格子同步时，每一格的平均都一样，看上去是一片平整的颜色。
+#[test]
+fn detail_in_step_with_the_shrink_keeps_its_own_colours() {
+    const RED: Rgb = [214, 38, 46];
+    const BLUE: Rgb = [40, 70, 210];
+    let opaque = |[r, g, b]: Rgb| [r, g, b, 255];
+    let is_line = |v: u32| v.is_multiple_of(5);
+    let pictures = [
+        (
+            png(960, 960, |_, y| {
+                opaque(if is_line(y) { [0; 3] } else { [255; 3] })
+            }),
+            [0; 3],
+            [255; 3],
+            0.2,
+        ),
+        (
+            png(960, 960, |x, _| {
+                opaque(if is_line(x) { [0; 3] } else { [255; 3] })
+            }),
+            [0; 3],
+            [255; 3],
+            0.2,
+        ),
+        (
+            png(768, 768, |x, y| {
+                opaque(if (x + y).is_multiple_of(2) { RED } else { BLUE })
+            }),
+            RED,
+            BLUE,
+            0.5,
+        ),
+    ];
+    for (bytes, first, second, part) in pictures {
+        let palette = extract_palette(&bytes).unwrap();
+        let shown: Vec<Rgb> = palette.slots().map(|slot| slot.rgb()).collect();
+        assert_eq!(shown.len(), 2, "{palette:#?}");
+        for (rgb, part) in [(first, part), (second, 1.0 - part)] {
+            let slot = palette
+                .slots()
+                .find(|slot| near(slot.rgb(), rgb))
+                .unwrap_or_else(|| panic!("{rgb:?} {palette:#?}"));
+            assert!((slot.area() - part).abs() < 0.03, "{slot:?}");
+        }
+        assert!(score(&palette, &[first, second], ColorTolerance::Tight).is_some());
+    }
+}
+
+/// 颗粒感是一种颜色的起伏，不是几种颜色。
+#[test]
+fn grain_on_a_flat_colour_stays_one_colour() {
+    let bytes = png(960, 960, |x, y| {
+        let noise = (x.wrapping_mul(0x9E37_79B1) ^ y.wrapping_mul(0x85EB_CA77))
+            .wrapping_mul(0xC2B2_AE3D)
+            >> 16;
+        let v = |base: u32| (base + noise % 25 - 12) as u8;
+        [v(150), v(140), v(120), 255]
+    });
+    let palette = extract_palette(&bytes).unwrap();
+    assert_eq!(palette.slots().count(), 1, "{palette:#?}");
+}
+
 #[test]
 fn a_small_bow_on_a_coloured_ground_survives_the_shrink() {
     let (ground, ink, bow) = ([244, 169, 189], [42, 44, 58], [30, 110, 210]);

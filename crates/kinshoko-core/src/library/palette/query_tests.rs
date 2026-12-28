@@ -87,6 +87,27 @@ fn the_exact_colour_scores_its_weight_and_farther_ones_score_less() {
 }
 
 #[test]
+fn every_colour_finds_itself_at_every_tolerance() {
+    let near_grey = [
+        [120, 128, 140],
+        [140, 128, 120],
+        [200, 204, 210],
+        [30, 34, 40],
+    ];
+    let spread =
+        (0..32 * 32 * 32).map(|n: u32| [n >> 10, n >> 5 & 31, n & 31].map(|v| (v * 8) as u8));
+    for rgb in near_grey.into_iter().chain(spread) {
+        for level in LEVELS {
+            assert_eq!(
+                score(&query(&[rgb], level), &card(&[rgb])),
+                Some(200.0 / 255.0),
+                "{rgb:?} {level:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn a_wider_tolerance_finds_everything_a_narrower_one_does() {
     let levels = [0u8, 48, 96, 144, 192, 255];
     let all: Vec<[u8; 3]> = levels
