@@ -90,7 +90,7 @@ pub(super) fn remove(journal: &Journal) -> Result<(), BackupError> {
         Stage::NoOwner => return Ok(()),
         Stage::Owned => {}
     }
-    // 旧日志或尚未发布就中断的批次没有清单，未知内容留盘，不挡住后面的恢复。
+    // 没有清单（旧日志，或暂存里有恢复不会写的东西）时未知内容留盘，不挡住后面的恢复。
     if journal.staged.is_empty() {
         for entry in fs::read_dir(stage)? {
             if entry?.file_name() != "owner" {
