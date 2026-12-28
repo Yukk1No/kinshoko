@@ -362,6 +362,16 @@
 .viewer-caption:has(.viewer-title:not(.sr-only)):has(.viewer-boundary) {
   padding-right: 8px;
 }
+/* 末页提示也占顶行。作品名连一个字和省略号都放不下时，只留页码。 */
+.viewer-caption:has(.viewer-boundary) .viewer-title:has(.viewer-title-tail) {
+  flex: 1;
+  container: viewer-name / inline-size;
+}
+@container viewer-name (width < 5.5em) {
+  .viewer-title-head {
+    width: 0;
+  }
+}
 .viewer-title {
   display: flex;
   min-width: 0;
