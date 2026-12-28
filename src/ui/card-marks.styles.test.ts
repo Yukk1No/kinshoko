@@ -2,12 +2,18 @@ import { describe, expect, it } from "vitest";
 import { flatCss, flatRules } from "../test/flatCss";
 import css from "./card-marks.css?raw";
 import mediaCard from "./media-card.css?raw";
+import wall from "../wall/wall.css?raw";
 import { cssRule } from "./cssRule";
 
 // 图片四角的标记（design/ui-system/corner-marks.md）。这里锁住写定的数值与开关；
 // 窄卡片、扁卡片上互不重叠由 scripts/cardMarks.layout.test.mjs 在 Chromium 里量。
 const rules = flatRules(css);
 const code = flatCss(css);
+const markup = import.meta.glob<string>(["../wall/WallCard.tsx", "../pixiv/*.tsx", "../desktop/CaptureTile.tsx"], {
+  query: "?raw",
+  import: "default",
+  eager: true,
+});
 
 describe("材质", () => {
   it("底色取 88% 的纸面令牌，任何一处都不做背景模糊", () => {
@@ -24,8 +30,10 @@ describe("材质", () => {
   });
 
   it("只是看的标记一直平贴；能点的读卡片给的变量，指到卡片时浮起", () => {
-    for (const rule of rules.filter((r) => r.includes("--k-mark-bg: var(--mark-up)")))
-      expect(rule).toContain("--k-mark-edge: var(--mark-lift)");
+    const raised = rules.filter((r) => /--k-mark-bg: /.test(r));
+    expect(raised).toHaveLength(1);
+    expect(raised[0]).toContain("--k-mark-bg: var(--k-mark-raised)");
+    expect(raised[0]).toContain("--k-mark-edge: var(--mark-lift)");
     expect(cssRule(css, "button.k-mark")).toMatchObject({
       background: "var(--k-mark-bg, var(--mark-flat))",
       "box-shadow": "var(--k-mark-edge, var(--mark-edge))",
@@ -33,7 +41,25 @@ describe("材质", () => {
     });
     const flat = rules.filter((rule) => /^\.k-mark(?![\w-])[^{]*\{/.test(rule));
     expect(flat.length).toBeGreaterThan(0);
-    for (const rule of flat) expect(rule).not.toMatch(/--mark-(?:up|lift)|--k-mark-(?:bg|edge)/);
+    for (const rule of flat) expect(rule).not.toMatch(/--mark-(?:up|lift)|--k-mark-(?:bg|edge|raised)/);
+  });
+
+  // 夜间的投影落在深色图上看不见：浮起靠纸面变亮来分，动作条与单枚按钮同一种底、同一种悬停。
+  it("浮起的底朝 --paper-2 提亮，指到按钮自己时再叠 7% 墨色", () => {
+    expect(cssRule(css, ".k-marks,\n.k-media-card")).toEqual({
+      "--k-mark-raised": "color-mix(in srgb, var(--paper-2) 80%, var(--mark-up))",
+    });
+    expect(cssRule(css, "button.k-mark:hover").background).toBe(
+      "color-mix(in srgb, var(--ink) 7%, var(--k-mark-raised))",
+    );
+    expect(cssRule(css, '.k-mark-act:hover:not(:disabled, [aria-disabled="true"])').background).toBe("var(--hover)");
+  });
+
+  it("各处的字同一种排法：不套按大写字高裁边的 .k-label，也不另写字重", () => {
+    expect(cssRule(css, ".k-mark")["font-weight"]).toBe("600");
+    expect(cssRule(css, ".k-mark-text")).toEqual({ padding: "0 3px" });
+    expect(cssRule(wall, ".trash-origin")).not.toHaveProperty("font-weight");
+    for (const source of Object.values(markup)) expect(source).not.toMatch(/k-label k-mark-text|k-mark-text k-label/);
   });
 });
 
@@ -54,8 +80,11 @@ describe("四角", () => {
       opacity: "var(--k-check, 0)",
       "pointer-events": "var(--k-check-hit, none)",
     });
-    expect(cssRule(css, 'button.k-mark.is-check[aria-checked="true"]')).toEqual({
+    expect(cssRule(code, 'button.k-mark.is-check[aria-checked="true"]')).toEqual({
       background: "var(--accent)",
+      // 纸面那道近白的顶光落在强调色上是一弯白月牙；这里同勾选方框（checkbox.md）。
+      "box-shadow":
+        "inset 0 0 0 1px color-mix(in srgb, var(--accent-strong) 45%, transparent), inset 0 1px 0 color-mix(in srgb, var(--on-solid) 24%, transparent), var(--shadow-raise)",
       color: "var(--on-accent)",
       opacity: "1",
       "pointer-events": "auto",
@@ -79,7 +108,7 @@ describe("四角", () => {
       "pointer-events": "var(--k-acts-hit, none)",
     });
     expect(cssRule(css, ".k-mark-bar::before")).toMatchObject({
-      background: "var(--mark-up)",
+      background: "var(--k-mark-raised)",
       opacity: "var(--k-acts, 0)",
     });
     expect(cssRule(css, ".k-mark-act")).toMatchObject({
@@ -92,6 +121,19 @@ describe("四角", () => {
   it("用不了的动作只淡图标，用共用的不可用透明度", () => {
     expect(cssRule(css, '.k-mark-act:is(:disabled, [aria-disabled="true"]) > svg').opacity).toBe(
       "var(--disabled-opacity)",
+    );
+  });
+});
+
+// 主区 386 px 宽时最密一档排三列，叠纸封面只有 96 到 100 px 宽；实际不重叠由 cardMarks.layout.test.mjs 量。
+describe("最窄的封面", () => {
+  it("长页数只留图标，“正在收”收掉字两边的留白，扁图的动作条只留贴角的一枚", () => {
+    expect(code).toContain(
+      '@container k-cover (max-width: 109px) { .k-mark.is-pages[data-chars="long"] > .k-mark-text { display: none; } .k-mark.is-pages[data-chars="long"] > svg { display: block; }',
+    );
+    expect(code).toContain(".is-bottomStart .k-mark-text:only-child { padding: 0; }");
+    expect(code).toContain(
+      "@container k-cover (max-height: 63px) and (max-width: 109px) { .k-marks:has(.is-topStart) .k-mark-act:not(:last-child) { display: none; } }",
     );
   });
 });

@@ -34,7 +34,7 @@
 - 这样做是因为 Chromium 把半行距向下取整，110%、125% 这类小数缩放下普通行框会偏上，最多 1 个设备像素。
 - `.k-label` 只在行内方向裁切（`overflow-x: clip`）。不要加 `overflow: hidden`，否则会裁掉字形上下。
 - 不支持 `text-box` 的旧 WebView2（Chromium 133 以前）裁切与下移一起跳过，退回普通行框。
-- 图标不包 `.k-label`；多行文字与 `min-height` 的行不用。
+- 图标不包 `.k-label`；多行文字与 `min-height` 的行不用。[图片四角的标记](corner-marks.md)也不用，它们常落在小数位置。
 
 ## 按钮
 

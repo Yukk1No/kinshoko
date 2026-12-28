@@ -112,7 +112,7 @@ export const PixivStackCount = memo(function PixivStackCount({
       ) : (
         <GalleryVerticalEnd size={12} strokeWidth={2} trigger="parent" />
       )}
-      <span className="k-label k-mark-text">{count}</span>
+      <span className="k-mark-text">{count}</span>
     </button>
   );
 });

@@ -483,7 +483,6 @@
 }
 .trash-origin {
   max-width: calc(100cqw - 16px);
-  font-weight: 500;
   pointer-events: auto;
 }
 /* 扁图上和右上的勾同一行，让出勾的宽度。 */

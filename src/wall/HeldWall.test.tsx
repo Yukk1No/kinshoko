@@ -17,7 +17,15 @@ afterEach(() => {
   document.documentElement.style.removeProperty("--t-fast");
 });
 
-type State = { view: string; ready: boolean; empty?: boolean; stack?: boolean; loaded?: boolean; safe?: boolean };
+type State = {
+  view: string;
+  ready: boolean;
+  empty?: boolean;
+  stack?: boolean;
+  loaded?: boolean;
+  safe?: boolean;
+  origin?: string;
+};
 
 function start(first: State) {
   let state = first;
@@ -37,6 +45,7 @@ function start(first: State) {
             <div className={state.stack ? "stack-cover" : undefined}>
               <img alt={state.view} data-loaded={(state.loaded ?? true) ? "" : undefined} />
             </div>
+            {state.origin && <div className="trash-origin-slot">{state.origin}</div>}
           </div>
         )}
       </div>
@@ -75,6 +84,12 @@ it("旧图照下来盖着，新图备好后淡掉再收走；照下来的不算�
   expect(page.layer.querySelector("img")?.alt).toBe("人物");
   pass(1);
   expect(page.layer.childNodes).toHaveLength(0);
+});
+
+it("回收站左下的图库名跟着旧图一起照下来，按图库筛选时不闪掉", () => {
+  const page = start({ view: "全部", ready: true, origin: "角色" });
+  page.set({ view: "角色", ready: false });
+  expect(page.layer.querySelector(".card > .trash-origin-slot")?.textContent).toBe("角色");
 });
 
 it("结果到了、缩略图还没到时再等一会儿，不一直等", () => {

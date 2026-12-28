@@ -41,6 +41,12 @@
   bottom: var(--k-corner-y);
 }
 
+/* 浮起的底：朝最亮的一层纸提一档。夜间的投影落在深色图上看不见，浮没浮起靠它分。 */
+.k-marks,
+.k-media-card {
+  --k-mark-raised: color-mix(in srgb, var(--paper-2) 80%, var(--mark-up));
+}
+
 /* ---- 状态：指到（或键盘走到）的那张 ----
    标记读这里的变量：--k-mark-bg / --k-mark-edge 让能点的浮起；--k-check、--k-acts 让勾与动作出现；
    --k-tight / --k-tight-icon 是动作出来以后左下角让位的写法。平时都不设，各处取自己的后备值。 */
@@ -48,7 +54,7 @@
 [data-wall-item]:is(:hover, :focus-visible) + .k-marks,
 .k-marks:hover,
 .k-media-card:is(:hover, :focus-within, :has(+ .k-marks:hover)) {
-  --k-mark-bg: var(--mark-up);
+  --k-mark-bg: var(--k-mark-raised);
   --k-mark-edge: var(--mark-lift);
   --k-check: 1;
   --k-check-hit: auto;
@@ -120,11 +126,13 @@
   margin-left: 4px;
 }
 
+/* 不套 .k-label：墙上的卡片多半落在小数位置，裁边后的字高也是小数，字与图标各自取整，一张张错开 1 px。
+   四处都用整行高，字与图标一起取整。 */
 .k-mark-text {
   padding: 0 3px;
 }
 
-/* 能点的：指到这张卡片时浮起，指到它自己时再实一点。 */
+/* 能点的：指到这张卡片时浮起，指到它自己时再叠一层 7% 墨色，和动作条里的按钮一样。 */
 button.k-mark {
   background: var(--k-mark-bg, var(--mark-flat));
   box-shadow: var(--k-mark-edge, var(--mark-edge));
@@ -137,14 +145,14 @@ button.k-mark {
 }
 
 button.k-mark:hover {
-  background: var(--surface);
+  background: color-mix(in srgb, var(--ink) 7%, var(--k-mark-raised));
 }
 
 button.k-mark:active {
   scale: 0.94;
 }
 
-/* 右上：勾。没出现时也不接指针，免得看不见的按钮挡住图。 */
+/* 右上：勾。没出现时也不接指针，免得看不见的按钮挡住图。选中是强调色的实面，和勾选方框（ui.css）同一种边与顶光。 */
 button.k-mark.is-check {
   color: var(--ink-3);
   opacity: var(--k-check, 0);
@@ -157,6 +165,10 @@ button.k-mark.is-check:hover {
 
 button.k-mark.is-check[aria-checked="true"] {
   background: var(--accent);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--accent-strong) 45%, transparent),
+    inset 0 1px 0 color-mix(in srgb, var(--on-solid) 24%, transparent),
+    var(--shadow-raise);
   color: var(--on-accent);
   opacity: 1;
   pointer-events: auto;
@@ -181,7 +193,7 @@ button.k-mark.is-check[aria-checked="true"] {
   position: absolute;
   inset: 0;
   border-radius: inherit;
-  background: var(--mark-up);
+  background: var(--k-mark-raised);
   box-shadow: var(--mark-lift);
   opacity: var(--k-acts, 0);
   transition: opacity var(--t-fast) var(--ease);
@@ -297,6 +309,21 @@ button.k-mark.is-check[aria-checked="true"] {
   }
 }
 
+/* 主区很窄、最密一档时，叠纸封面只有 96 到 109 px：长页数和心形并排也放不下，只留图标；“正在收”收掉字两边的留白。 */
+@container k-cover (max-width: 109px) {
+  .k-mark.is-pages[data-chars="long"] > .k-mark-text {
+    display: none;
+  }
+
+  .k-mark.is-pages[data-chars="long"] > svg {
+    display: block;
+  }
+
+  .is-bottomStart .k-mark-text:only-child {
+    padding: 0;
+  }
+}
+
 @container k-cover (max-height: 63px) {
   /* 左边两枚叠不下：留数量，藏归属。 */
   .is-stack .is-bottomStart,
@@ -314,6 +341,13 @@ button.k-mark.is-check[aria-checked="true"] {
 @container k-cover (max-height: 63px) and (max-width: 125px) {
   .k-marks:has(.k-mark-bar) .is-topStart .k-mark > svg {
     display: var(--k-tight, block);
+  }
+}
+
+/* 又扁又窄：张数和两个动作排不下一行，动作条只留贴角的一枚，别的走右键菜单。 */
+@container k-cover (max-height: 63px) and (max-width: 109px) {
+  .k-marks:has(.is-topStart) .k-mark-act:not(:last-child) {
+    display: none;
   }
 }
 
