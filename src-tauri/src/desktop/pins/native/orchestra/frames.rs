@@ -13,7 +13,7 @@ use kinshoko_core::desktop::{PinMotion, SavedPin, ScreenRect};
 use pin_shell::PinShell;
 
 use super::super::render::LoadReceipts;
-use super::{Orchestra, Reveal};
+use super::{Live, Orchestra, Reveal};
 
 /// 应用壳推来的一帧。
 #[derive(Debug, Clone, PartialEq)]
@@ -159,8 +159,52 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
     }
 }
 
-/// 应用壳看得到的一张钉图此刻的样子（F1 截图冻结时按它把选区映射回原图）。
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// 本次读取可用的钉图。排版执行时重新取，不能沿用排队前的预览。
+struct VisibleFrame<'a> {
+    content: ScreenRect,
+    window: ScreenRect,
+    capture: Option<&'a SavedPin>,
+    layout: Option<&'a SavedPin>,
+}
+
+impl Live {
+    fn visible_frame(&self, at: f64) -> Option<VisibleFrame<'_>> {
+        let window = self.window?;
+        if self.closing {
+            return None;
+        }
+        let content = self.motion.at(at).snap();
+        // 同尺寸重画失败时，窗口与目标仍然吻合，但画面已经失效。
+        let settled = self.fresh
+            && self.pending.is_none()
+            && self.dirty.is_none()
+            && !self.placeholder
+            && !self.look.veiled
+            && self.reveal == Reveal::Idle
+            && self.gesture.is_none()
+            && self.gesture_until.is_none()
+            && self.motion.done(at)
+            && self.drawn == content;
+        // 裁切要等源图；排版只用已落稳的几何，但不能移动锁定或贴边的钉图。
+        let movable = settled
+            && !self.tucked
+            && !self.click_through
+            && !self.pin.locked
+            && self.look.unavailable.is_none()
+            && self.restoring.is_none()
+            && self.drawn == self.pin.rect()
+            && self.target == self.drawn;
+        Some(VisibleFrame {
+            content,
+            window,
+            capture: (settled && !self.loading).then_some(&self.pin),
+            layout: movable.then_some(&self.pin),
+        })
+    }
+}
+
+/// 应用壳看得到的一张钉图此刻的样子。
+#[derive(Debug, Clone, PartialEq)]
 pub struct View {
     pub key: String,
     pub id: pin_shell::PinId,
@@ -168,8 +212,8 @@ pub struct View {
     pub content: ScreenRect,
     /// 看得见的窗口：内容盖满一台显示器时让出一行，那一行露出的是桌面。
     pub window: ScreenRect,
-    /// 静止：显示出来了、画的是原图（不是占位），不在动画、手势中。
-    pub still: bool,
+    pub presented: Option<(u64, SavedPin)>,
+    pub layout_ready: bool,
     pub click_through: bool,
 }
 
@@ -186,38 +230,17 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
                 .is_some_and(|cancel| !cancel.load(std::sync::atomic::Ordering::Acquire))
     }
 
-    /// Only a settled, visible frame can take part in desk placement. The target
-    /// alone is insufficient: the renderer or a slot swap may still be in flight.
-    pub fn layout_ready(&self, id: pin_shell::PinId) -> bool {
-        self.pins.get(&id).is_some_and(|live| {
-            live.window.is_some()
-                && !live.closing
-                && !live.tucked
-                && !live.click_through
-                && !live.placeholder
-                && !live.pin.locked
-                && !live.look.veiled
-                && live.look.unavailable.is_none()
-                && live.reveal == Reveal::Idle
-                && live.gesture.is_none()
-                && live.gesture_until.is_none()
-                && live.pending.is_none()
-                && live.dirty.is_none()
-                && live.restoring.is_none()
-                && live.drawn == live.pin.rect()
-                && live.target == live.drawn
-        })
-    }
-
     /// Check the entire batch before moving any window. A queued gesture can
     /// have changed the native pin before its writeback reaches the desk.
     pub fn place_layout(&mut self, before: &[SavedPin], next: &[SavedPin], now: Instant) -> bool {
+        let at = self.ms(now);
         if before.len() != next.len()
             || !before.iter().zip(next).all(|(from, to)| {
                 from.id == to.id
                     && self
                         .id_of(&from.id)
-                        .is_some_and(|id| self.layout_ready(id) && self.pins[&id].pin == *from)
+                        .and_then(|id| self.pins[&id].visible_frame(at)?.layout)
+                        == Some(from)
             })
         {
             return false;
@@ -252,52 +275,31 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         }
     }
 
-    /// Use the draw receipt's orientation, including while desk writeback is blocked.
-    /// Never pair old pixels with a newer source, an unfinished draw or a failed swap.
-    pub fn presented_pin(&self, id: pin_shell::PinId) -> Option<(u64, SavedPin)> {
-        let live = self.pins.get(&id)?;
-        if !live.fresh
-            || live.pending.is_some()
-            || live.dirty.is_some()
-            || live.loading
-            || live.placeholder
-            || live.look.veiled
-            || live.reveal != Reveal::Idle
-        {
-            return None;
-        }
-        let frame = self.shell.presented(id)?;
-        let mut pin = live.pin.clone();
-        pin.placement.flip_h = frame.flip_h;
-        pin.placement.flip_v = frame.flip_v;
-        pin.placement.rotation = frame.rotation;
-        Some((frame.generation, pin))
-    }
-
     /// 各钉图此刻的样子（还没显示、正在关的不算）。
     pub fn views(&self, now: Instant) -> Vec<View> {
         let at = self.ms(now);
         self.pins
             .iter()
-            .filter_map(|(id, l)| Some((id, l, l.window?)))
-            .filter(|(_, l, _)| !l.closing)
-            .map(|(id, l, window)| {
-                let content = l.motion.at(at).snap();
-                View {
-                    key: l.key.clone(),
-                    id: *id,
-                    content,
-                    window,
-                    still: !l.placeholder
-                        && l.fresh
-                        && l.dirty.is_none()
-                        && l.drawn == content
-                        && l.motion.done(at)
-                        && l.gesture.is_none()
-                        && l.gesture_until.is_none()
-                        && l.pending.is_none(),
-                    click_through: l.click_through,
-                }
+            .filter_map(|(&id, live)| {
+                let frame = live.visible_frame(at)?;
+                let presented = frame.capture.and_then(|source| {
+                    // 桌面写回可能还在等，方向和代次只认可见槽的绘制回执。
+                    let receipt = self.shell.presented(id)?;
+                    let mut pin = source.clone();
+                    pin.placement.flip_h = receipt.flip_h;
+                    pin.placement.flip_v = receipt.flip_v;
+                    pin.placement.rotation = receipt.rotation;
+                    Some((receipt.generation, pin))
+                });
+                Some(View {
+                    key: live.key.clone(),
+                    id,
+                    content: frame.content,
+                    window: frame.window,
+                    presented,
+                    layout_ready: frame.layout.is_some(),
+                    click_through: live.click_through,
+                })
             })
             .collect()
     }

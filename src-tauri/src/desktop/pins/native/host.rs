@@ -163,8 +163,8 @@ fn with(
                     let seen = super::Seen {
                         content: v.content,
                         window: v.window,
-                        presented: if v.still { o.presented_pin(v.id) } else { None },
-                        layout_ready: v.still && o.layout_ready(v.id),
+                        presented: v.presented,
+                        layout_ready: v.layout_ready,
                         click_through: v.click_through,
                         hwnd,
                     };
