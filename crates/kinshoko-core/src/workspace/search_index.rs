@@ -94,14 +94,67 @@ impl Workspace {
         Ok(tree)
     }
 
-    pub(super) fn resolver<'a>(
+    pub(super) fn resolver<'a, 'input>(
         &mut self,
         snapshot: &'a Snapshot,
         catalog: &TagCatalog,
-        inputs: impl IntoIterator<Item = &'a SearchInput>,
+        inputs: impl IntoIterator<Item = &'input SearchInput>,
         lang: &'a str,
         safe: bool,
         builtin: &BuiltinApproxTable,
+    ) -> Result<Resolver<'a>, CatalogError> {
+        snapshot.resolver(
+            inputs,
+            lang,
+            safe,
+            builtin,
+            &mut self.search_builds,
+            |vocabulary| snapshot.groups(catalog, vocabulary, lang),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn candidates(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &mut TagCatalog,
+        text: &str,
+        lang: &str,
+        limit: usize,
+        safe: bool,
+        builtin: &BuiltinApproxTable,
+    ) -> Result<Vec<Candidate>, CatalogError> {
+        let snapshot = self.snapshot(device, catalog)?;
+        let mut hits = snapshot
+            .candidate_search(safe, builtin, &mut self.search_builds)
+            .candidates(text, lang, limit);
+        describe_candidates(&snapshot, safe, &mut hits);
+        Ok(hits)
+    }
+}
+
+impl Snapshot {
+    pub(super) fn groups(
+        &self,
+        catalog: &TagCatalog,
+        vocabulary: &Vocabulary,
+        lang: &str,
+    ) -> Result<Vec<crate::library::TagGroupView>, CatalogError> {
+        let groups = catalog.groups(vocabulary, lang)?;
+        if catalog.revision()? != self.catalog.revision {
+            return Err(Error::CursorExpired.into());
+        }
+        Ok(groups)
+    }
+
+    pub(super) fn resolver<'a, 'input>(
+        &'a self,
+        inputs: impl IntoIterator<Item = &'input SearchInput>,
+        lang: &'a str,
+        safe: bool,
+        builtin: &BuiltinApproxTable,
+        builds: &mut usize,
+        load_groups: impl FnOnce(&Vocabulary) -> Result<Vec<crate::library::TagGroupView>, CatalogError>,
     ) -> Result<Resolver<'a>, CatalogError> {
         let group_ids: BTreeSet<_> = inputs
             .into_iter()
@@ -115,8 +168,7 @@ impl Workspace {
         let mut groups = HashMap::new();
         if !group_ids.is_empty() {
             groups.extend(
-                catalog
-                    .groups(management_vocabulary(snapshot, safe), lang)?
+                load_groups(management_vocabulary(self, safe))?
                     .into_iter()
                     .filter(|group| group_ids.contains(group.id.as_str()))
                     .map(|group| {
@@ -126,87 +178,66 @@ impl Workspace {
                         )
                     }),
             );
-            if catalog.revision()? != snapshot.catalog.revision {
-                return Err(Error::CursorExpired.into());
-            }
         }
         // An unused preset tag can still be resolved (#484), with the same safety view.
         Ok(Resolver {
-            search: self.resolve_search(snapshot, safe, builtin),
-            snapshot,
+            search: self.resolve_search(safe, builtin, builds),
+            snapshot: self,
             lang,
             safe,
             groups,
         })
     }
-    #[allow(clippy::too_many_arguments)]
-    pub fn candidates(
-        &mut self,
-        device: &DeviceLibraries,
-        catalog: &mut TagCatalog,
-        text: &str,
-        lang: &str,
-        limit: usize,
-        safe: bool,
-        builtin: &BuiltinApproxTable,
-    ) -> Result<Vec<Candidate>, CatalogError> {
-        let snapshot = self.snapshot(device, catalog)?;
-        let mut hits = self
-            .candidate_search(&snapshot, safe, builtin)
-            .candidates(text, lang, limit);
-        describe_candidates(&snapshot, safe, &mut hits);
-        Ok(hits)
-    }
     fn candidate_search(
-        &mut self,
-        snapshot: &Snapshot,
+        &self,
         safe: bool,
         builtin: &BuiltinApproxTable,
+        builds: &mut usize,
     ) -> std::sync::Arc<Search> {
         let slot = if safe {
-            &snapshot.safe_search
+            &self.safe_search
         } else {
-            &snapshot.full_search
+            &self.full_search
         };
         if let Some(search) = cached_search(slot, builtin) {
             return search;
         }
-        let search = std::sync::Arc::new(Search::new(global_vocabulary(snapshot, safe), builtin));
-        self.search_builds += 1;
+        let search = std::sync::Arc::new(Search::new(global_vocabulary(self, safe), builtin));
+        *builds += 1;
         cache_search(slot, builtin, &search);
         search
     }
     fn resolve_search(
-        &mut self,
-        snapshot: &Snapshot,
+        &self,
         safe: bool,
         builtin: &BuiltinApproxTable,
+        builds: &mut usize,
     ) -> std::sync::Arc<Search> {
         let slot = if safe {
-            &snapshot.safe_resolve_search
+            &self.safe_resolve_search
         } else {
-            &snapshot.full_resolve_search
+            &self.full_resolve_search
         };
         if let Some(search) = cached_search(slot, builtin) {
             return search;
         }
-        let global = global_vocabulary(snapshot, safe);
+        let global = global_vocabulary(self, safe);
         let present = global
             .tags
             .iter()
             .map(|tag| tag.id.as_str())
             .collect::<BTreeSet<_>>();
-        let extra = unattached_preset_tags(snapshot)
+        let extra = unattached_preset_tags(self)
             .into_iter()
             .filter(|tag| !present.contains(tag.id.as_str()))
             .collect::<Vec<_>>();
         let search = if extra.is_empty() {
-            self.candidate_search(snapshot, safe, builtin)
+            self.candidate_search(safe, builtin, builds)
         } else {
             let mut vocabulary = global.clone();
             vocabulary.tags.extend(extra);
             let search = std::sync::Arc::new(Search::new(&vocabulary, builtin));
-            self.search_builds += 1;
+            *builds += 1;
             search
         };
         cache_search(slot, builtin, &search);

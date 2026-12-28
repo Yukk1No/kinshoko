@@ -36,14 +36,12 @@ pub(super) async fn smart_folder_counts<R: Runtime>(
     library_id: String,
     safe_mode: bool,
 ) -> Result<Vec<SmartFolderCount>, CommandError> {
-    verbs::lens(
-        app,
-        safe_mode,
-        Hold::Confirmed,
-        move |workspace, device, catalog| {
-            workspace.smart_folder_counts(device, catalog, &library_id, safe_mode)
-        },
-    )
+    crate::blocking::command(move || {
+        app.state::<LibraryState>()
+            .session
+            .smart_folder_counts(&library_id, safe_mode)
+            .map_err(CommandError::from)
+    })
     .await
 }
 
