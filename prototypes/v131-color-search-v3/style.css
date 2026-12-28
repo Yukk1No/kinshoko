@@ -607,7 +607,7 @@ button:focus-visible,
   opacity: 0;
   transition: opacity var(--t-fast) var(--ease);
 }
-.frame:is([data-on], :hover, :focus-visible) > .grip::after {
+.frame:is([data-on]:not([data-sliver]), :hover, :focus-visible) > .grip::after {
   opacity: 1;
 }
 .grip:hover::after {

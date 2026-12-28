@@ -99,7 +99,9 @@
     const W = p.role === "hue" ? $(".hue").clientWidth : 0;
     return [0, ...(W && p.left < 0 ? [W] : []), ...(W && p.left + p.width > W ? [-W] : [])];
   };
-  const box = (p, cls, attr, inner = "") => lapsOf(p).map((dx) => `<div class="${cls}" ${attr} style="left:${(p.left + dx).toFixed(1)}px;width:${p.width.toFixed(1)}px;top:${p.top.toFixed(1)}px;height:${p.height.toFixed(1)}px">${inner}</div>`).join("");
+  /** 绕过去只露出窄窄一截的，把手收起，指到才露。 */
+  const sliver = (p, dx) => p.role === "hue" && Math.min($(".hue").clientWidth, p.left + dx + p.width) - Math.max(0, p.left + dx) < 28;
+  const box = (p, cls, attr, inner = "") => lapsOf(p).map((dx) => `<div class="${cls}" ${attr} ${sliver(p, dx) ? "data-sliver" : ""} style="left:${(p.left + dx).toFixed(1)}px;width:${p.width.toFixed(1)}px;top:${p.top.toFixed(1)}px;height:${p.height.toFixed(1)}px">${inner}</div>`).join("");
 
   let peek = null; // 指针底下的那一种：{ hex, own?, tol?, free? }
   let pulling = false;
