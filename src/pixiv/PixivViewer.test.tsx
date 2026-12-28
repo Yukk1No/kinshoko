@@ -121,7 +121,7 @@ describe("订阅页查看器的作品流末尾", () => {
     Object.defineProperty(HTMLElement.prototype, "clientWidth", {
       configurable: true,
       get() {
-        return this.classList.contains("viewer-stage") ? 320 : 1000;
+        return this.classList.contains("viewer-stage") ? 180 : 1000;
       },
     });
     renderHome();

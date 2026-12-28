@@ -9,7 +9,7 @@ import { ViewerDock } from "./ViewerDock";
 import { viewerDockItems, viewerGroundItems, viewerViewItems } from "./ViewerParts";
 
 const remove: DockItem = { id: "delete", label: "删除", icon: <svg />, tone: "danger", shortcut: "Delete" };
-/** 截图大图的一排工具：删除后面还有背景。放全要 262 px。 */
+/** 截图大图的一排工具：删除后面还有背景。不算“更多”，放全要 42 + 42 + 34 + 34 = 152 px。 */
 const captureItems: DockItem[] = [
   ...viewerViewItems(),
   "sep",
@@ -22,16 +22,7 @@ const captureItems: DockItem[] = [
 
 function show(items: DockItem[], width: number) {
   const onSelect = vi.fn();
-  render(
-    <ViewerDock
-      width={width}
-      items={items}
-      value="fit"
-      label="查看工具"
-      onSelect={onSelect}
-      restoreDetailsFocus={() => {}}
-    />,
-  );
+  render(<ViewerDock width={width} items={items} value="fit" label="查看工具" onSelect={onSelect} />);
   return onSelect;
 }
 
@@ -51,9 +42,9 @@ afterEach(() => {
 
 describe("查看器“更多”菜单里的危险动作", () => {
   it("只剩更多工具时删除是红字，单独一组放在最后", async () => {
-    const onSelect = show(captureItems, 32);
+    const onSelect = show(captureItems, 0);
     const menu = await openMenu();
-    expect(rows(menu)).toEqual(["适应窗口", "原始像素", "水平翻转", "—", "钉到桌面", "复制", "—", "背景", "—", "删除"]);
+    expect(rows(menu)).toEqual(["水平翻转", "钉到桌面", "复制", "—", "适应窗口", "原始像素", "—", "背景", "—", "删除"]);
     const row = within(menu).getByRole("menuitem", { name: /^删除/ });
     expect(menu.querySelectorAll(".is-danger")).toHaveLength(1);
     expect(row.classList).toContain("is-danger");
@@ -62,49 +53,46 @@ describe("查看器“更多”菜单里的危险动作", () => {
     expect(onSelect).toHaveBeenCalledExactlyOnceWith("delete");
   });
 
-  it("只收起删除与背景时，菜单不以分隔线开头", async () => {
-    show(captureItems, 228);
+  it("只收起删除时，菜单不以分隔线开头", async () => {
+    show(captureItems, 151);
     const menu = await openMenu();
-    expect(rows(menu)).toEqual(["背景", "—", "删除"]);
+    expect(rows(menu)).toEqual(["适应窗口", "原始像素", "—", "背景", "—", "删除"]);
     expect(within(menu).getByRole("menuitem", { name: /^删除/ }).classList).toContain("is-danger");
   });
 
   it("危险动作自成一组时，移走后不留下相邻的分隔线", async () => {
-    show([...viewerViewItems(), "sep", remove, "sep", viewerGroundItems("mid", false)[0]], 32);
-    expect(rows(await openMenu())).toEqual(["适应窗口", "原始像素", "水平翻转", "—", "背景", "—", "删除"]);
+    show([...viewerViewItems(), "sep", remove, "sep", viewerGroundItems("mid", false)[0]], 0);
+    expect(rows(await openMenu())).toEqual(["水平翻转", "—", "适应窗口", "原始像素", "—", "背景", "—", "删除"]);
   });
 
   it("删除还放得下时留在工具条原位", async () => {
-    show(captureItems, 253);
+    show(captureItems, 152);
     expect(screen.getByRole("button", { name: /^删除/ }).classList).toContain("is-danger");
-    expect(rows(await openMenu())).toEqual(["背景"]);
+    expect(rows(await openMenu())).toEqual(["适应窗口", "原始像素", "—", "背景"]);
   });
 
-  it("宽窗里不出现“更多”，工具顺序不变", () => {
-    show(captureItems, 262);
-    expect(screen.queryByRole("button", { name: "更多工具" })).toBeNull();
+  it("宽窗里先放观察、再放动作，“更多”总在末尾", () => {
+    show(captureItems, 400);
     expect([...document.querySelectorAll("[data-dock-id]")].map((el) => el.getAttribute("data-dock-id"))).toEqual([
-      "fit",
-      "pixels",
       "flip",
       "pin",
       "copy",
       "delete",
-      "ground",
+      "overflow",
     ]);
   });
 
   it("没有危险动作的图片页菜单，顺序与分隔照旧", async () => {
-    show(viewerDockItems("mid", false), 32);
+    show(viewerDockItems("mid", false), 0);
     const menu = await openMenu();
     expect(rows(menu)).toEqual([
-      "适应窗口",
-      "原始像素",
       "水平翻转",
       "黑白预览",
-      "—",
-      "框选局部",
       "钉住整图",
+      "框选局部",
+      "—",
+      "适应窗口",
+      "原始像素",
       "—",
       "背景",
       "显示详情",
@@ -147,22 +135,38 @@ describe("查看器“更多”菜单里的危险动作", () => {
   });
 });
 
-it("900px 窗口点亮水平翻转时，翻转与黑白预览保留原位，更多仍在末尾", () => {
-  const dock = (flipped: boolean) => (
+describe("图片页的顶行工具", () => {
+  const dock = (width: number, flipped = false, visible = false) => (
     <ViewerDock
-      width={320}
-      items={viewerDockItems("mid", false, flipped, { x: 0, y: 0, width: 400, height: 300 })}
+      width={width}
+      items={viewerDockItems("mid", false, flipped, visible ? { x: 0, y: 0, width: 400, height: 300 } : null)}
       value="fit"
       label="查看工具"
       onSelect={() => {}}
-      restoreDetailsFocus={() => {}}
     />
   );
-  const { container, rerender } = render(dock(false));
-  const order = () => [...container.querySelectorAll<HTMLElement>("[data-dock-id]")].map((el) => el.dataset.dockId);
-  const before = order();
-  expect(before.slice(0, 4)).toEqual(["fit", "pixels", "flip", "grayscale"]);
-  expect(before.at(-1)).toBe("overflow");
-  rerender(dock(true));
-  expect(order()).toEqual(before);
+  const order = () => [...document.querySelectorAll<HTMLElement>("[data-dock-id]")].map((el) => el.dataset.dockId);
+
+  it("点亮水平翻转时各自保留原位，更多仍在末尾", () => {
+    const { rerender } = render(dock(160));
+    expect(order()).toEqual(["flip", "grayscale", "pin", "crop", "overflow"]);
+    rerender(dock(118, true));
+    expect(order()).toEqual(["flip", "grayscale", "pin", "crop", "overflow"]);
+  });
+
+  it("放大后能钉住可见部分，也不把旁边的按钮挤走", () => {
+    const { rerender } = render(dock(400));
+    const before = order();
+    rerender(dock(400, false, true));
+    expect(order()).toEqual(before);
+  });
+
+  it("翻转与黑白放不下两颗时一起收起，其他工具不越过它们；开着的那颗总在", () => {
+    const { rerender } = render(dock(75));
+    expect(order()).toEqual(["overflow"]);
+    rerender(dock(76));
+    expect(order()).toEqual(["flip", "grayscale", "overflow"]);
+    rerender(dock(0, true));
+    expect(order()).toEqual(["flip", "overflow"]);
+  });
 });

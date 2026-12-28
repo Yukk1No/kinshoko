@@ -3,7 +3,6 @@ import type { Translation } from "../../translation";
 
 const viewer: Translation<typeof zh> = {
   label: "Image viewer",
-  back: "Back",
   backLabel: "Back to the image wall",
   previous: "Previous",
   next: "Next",
@@ -33,7 +32,6 @@ const viewer: Translation<typeof zh> = {
     grayscale: "Grayscale preview",
     crop: "Select a region",
     pinVisible: "Pin visible area",
-    visibleSize: "{{width}} × {{height}} original pixels",
     background: "Background",
     showInspector: "Show details",
     hideInspector: "Hide details",

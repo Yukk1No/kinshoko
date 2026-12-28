@@ -198,7 +198,7 @@ describe("打开", () => {
       "滚轮缩放",
       () => fireEvent.wheel(document.querySelector(".viewer-stage")!, { deltaY: -200, clientX: 500, clientY: 400 }),
     ],
-    ["按放大", () => fireEvent.click(screen.getByLabelText("放大"))],
+    ["按放大", () => fireEvent.keyDown(viewer()!, { key: "=" })],
     [
       "拖动平移",
       () => {
@@ -350,7 +350,7 @@ describe("返回", () => {
   it("放大平移后从舞台上的翻转与黑白画面起飞，幕布立即退场", async () => {
     render(<Harness initial={cards.a} />);
     await loadOriginal();
-    fireEvent.click(screen.getByLabelText("放大"));
+    fireEvent.keyDown(viewer()!, { key: "=" });
     const stage = document.querySelector(".viewer-stage")!;
     fireEvent.pointerDown(stage, { button: 0, pointerId: 1, clientX: 500, clientY: 400 });
     fireEvent.pointerMove(stage, { pointerId: 1, clientX: 540, clientY: 420 });

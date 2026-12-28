@@ -82,19 +82,21 @@ describe("查看器右键菜单（#114）", () => {
     if (entry === "I") fireEvent.keyDown(root, { key: "i" });
     else if (entry === "顶栏") {
       fireEvent.pointerMove(stageOf(), { clientY: 1 });
-      fireEvent.click(screen.getByRole("button", { name: /^显示详情/ }));
+      fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
+      fireEvent.click(await screen.findByRole("menuitem", { name: /^显示详情/ }));
     } else fireEvent.click(within(await openMenu()).getByRole("menuitemcheckbox", { name: /^详情/ }));
     expect(toggle).toHaveBeenCalledOnce();
     expect(root.hasAttribute("data-focus")).toBe(false);
   });
 
-  it("只看画暂时遮住已开的详情时，I 恢复面板且不反写偏好", () => {
+  it("只看画暂时遮住已开的详情时，I 恢复面板且不反写偏好", async () => {
     const toggle = vi.fn();
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} inspectorOpen onToggleInspector={toggle} />);
     const root = screen.getByRole("region", { name: "原图查看器" });
     fireEvent.keyDown(root, { key: "f" });
     fireEvent.pointerMove(stageOf(), { clientY: 1 });
-    expect(screen.getByRole("button", { name: /^显示详情/ })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
+    expect(await screen.findByRole("menuitem", { name: /^显示详情/ })).toBeTruthy();
     fireEvent.keyDown(root, { key: "i" });
     expect(root.hasAttribute("data-focus")).toBe(false);
     expect(toggle).not.toHaveBeenCalled();
@@ -105,7 +107,10 @@ describe("查看器右键菜单（#114）", () => {
     Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => 320 });
     Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1.25 });
     const { rerender } = render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
-    const visible = () => screen.queryByRole("button", { name: "钉住可见部分" });
+    fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
+    await screen.findByRole("menu", { name: "更多工具" });
+    // “更多”一直开着：这一项随画面露出多少出现或收起，顶行的按钮不跟着挪。
+    const visible = () => screen.queryByRole("menuitem", { name: "钉住可见部分" });
     const key = (key: string) => fireEvent.keyDown(stageOf(), { key });
     await ready();
     expect(visible()).toBeNull();
@@ -123,7 +128,7 @@ describe("查看器右键菜单（#114）", () => {
     expect(visible()).toBeNull();
     key("Escape");
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "钉住可见部分" }));
+      fireEvent.click(visible()!);
     });
     expect(backend.calls("pin_reference")[0].args).toEqual({
       libraryId: "L1",
@@ -204,7 +209,7 @@ describe("查看器右键菜单（#114）", () => {
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} inspectorOpen onToggleInspector={toggle} />);
     fireEvent.click(within(await openMenu()).getByRole("menuitem", { name: /^原始像素/ }));
     expect(screen.getByLabelText("缩放比例").textContent).toBe("100%");
-    fireEvent.click(screen.getByRole("button", { name: "放大" }));
+    fireEvent.keyDown(stageOf(), { key: "=" });
     fireEvent.click(within(await openMenu()).getByRole("menuitem", { name: /^适应窗口/ }));
     expect(screen.getByLabelText("缩放比例").textContent).toBe("100%");
     const detail = within(await openMenu()).getByRole("menuitemcheckbox", { name: /^详情/ });

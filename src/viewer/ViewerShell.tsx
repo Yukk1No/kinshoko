@@ -1,4 +1,12 @@
-import { type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import {
+  type KeyboardEvent,
+  type PointerEvent,
+  type ReactNode,
+  type SyntheticEvent,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { useTranslation } from "react-i18next";
 import { type KeymapAction, keymapRegistry } from "../keymap/registry";
@@ -6,9 +14,22 @@ import type { DockItem } from "../ui/Dock";
 import { isMenuKey, openMenuAt } from "../ui/menuKey";
 import { DarkroomMenu } from "../ui/Menu";
 import { ViewerBar, type ViewerBoundary } from "./ViewerBar";
-import { ViewerDock } from "./ViewerDock";
 import { useViewerTransition } from "./viewerTransition";
 import type { ViewerStage } from "./useViewerStage";
+
+/** 只看画时唤回顶行的那一条（px）。 */
+const TOP_EDGE = 12;
+
+/** 手指或笔直接点下去时，指针进来和按下几乎同时发生：按钮刚开始淡入，还没看清。 */
+const WAKING_MS = 300;
+
+/** 停手后会淡出的按钮：窗口按钮和开着的黑白、翻转一直看得见，不算。 */
+function fades(target: EventTarget): boolean {
+  const button = target instanceof Element && target.closest(".viewer-bar button");
+  if (!button || button.closest(".k-win-ctrls")) return false;
+  const mark = button.closest('[data-dock-id="flip"], [data-dock-id="grayscale"]');
+  return !mark || button.getAttribute("aria-pressed") !== "true";
+}
 
 /**
  * 查看器的外壳（#735）：图片页与订阅页共用同一套顶栏（返回、标题、序号、上一张 / 下一张、缩放）、舞台、顶行工具、
@@ -90,8 +111,17 @@ export function ViewerShell({
   const [idle, setIdle] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   const overCanvas = useRef(false);
+  const wokeAt = useRef(Number.NEGATIVE_INFINITY);
+  /** 这一下只用来唤回顶行：从按下到点击都不交给按钮。 */
+  const swallow = useRef(false);
+  const holdBack = (e: SyntheticEvent) => {
+    if (!swallow.current) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   const wake = () => {
     window.clearTimeout(timer.current);
+    if (idle) wokeAt.current = performance.now();
     setIdle(false);
     if (overCanvas.current)
       timer.current = window.setTimeout(() => {
@@ -103,6 +133,18 @@ export function ViewerShell({
       }, 2000);
   };
   useLayoutEffect(() => () => window.clearTimeout(timer.current), []);
+  /** 只看画时，手松着碰到最上面 12 px 就滑出顶行；平移、框选经过那里不算，免得抢走手势。 */
+  const trackTopEdge = (e: PointerEvent<HTMLElement>) => {
+    if (!focus || cropping || e.buttons) return;
+    if (e.clientY <= TOP_EDGE) setReveal(true);
+    else if (
+      e.clientY > 56 &&
+      (e.target as Element).closest(".viewer-stage") &&
+      !root.current?.querySelector("[aria-expanded=true], [data-popup-open]")
+    )
+      setReveal(false);
+  };
+  const touchedTop = useRef(false);
   const toggleFocus = () => {
     root.current?.focus({ preventScroll: true });
     setReveal(false);
@@ -242,15 +284,23 @@ export function ViewerShell({
           if (!e.currentTarget.contains(target)) return;
           overCanvas.current = !!target.closest(".viewer-stage");
           wake();
-          if (focus) {
-            if (e.clientY <= 12) setReveal(true);
-            else if (
-              e.clientY > 56 &&
-              overCanvas.current &&
-              !root.current?.querySelector("[aria-expanded=true], [data-popup-open]")
-            )
-              setReveal(false);
-          }
+          trackTopEdge(e);
+        }}
+        onPointerDownCapture={(e) => {
+          const asleep = idle || (e.pointerType !== "mouse" && performance.now() - wokeAt.current < WAKING_MS);
+          swallow.current = asleep && fades(e.target);
+          touchedTop.current = e.clientY <= TOP_EDGE;
+          wake();
+          holdBack(e);
+        }}
+        onMouseDownCapture={holdBack}
+        onClickCapture={(e) => {
+          holdBack(e);
+          swallow.current = false;
+        }}
+        onPointerUp={(e) => {
+          // 手指没有悬停：在顶边点一下滑出，点画面收起；从画面拖到顶边不算。
+          if (e.pointerType === "touch" && touchedTop.current === e.clientY <= TOP_EDGE) trackTopEdge(e);
         }}
         onPointerLeave={() => {
           overCanvas.current = false;
@@ -259,7 +309,10 @@ export function ViewerShell({
         onWheelCapture={wake}
         onBlur={wake}
         onFocus={wake}
-        onKeyDownCapture={wake}
+        onKeyDownCapture={() => {
+          swallow.current = false;
+          wake();
+        }}
         onKeyDown={keyDown}
         data-flight={flight}
         inert={flight === "land" || flight === "fade-out"}
@@ -271,33 +324,24 @@ export function ViewerShell({
           onBack={back}
           onStep={onStep}
           viewer={root}
+          mode={geometry.mode}
+          reset={reset}
           zoomAt={zoomAt}
           scale={geometry.scale}
           hidden={hidden}
           focus={focus}
           onFocusToggle={toggleFocus}
-          observing={grayscale || geometry.flipped}
           windowControls={inspectorOpen !== undefined && (!inspectorOpen || focus)}
           width={viewport.width}
-          tools={(available, extra) => (
-            <ViewerDock
-              width={available}
-              extra={extra}
-              {...dock}
-              items={typeof dock.items === "function" ? dock.items(detailsVisible) : dock.items}
-              onSelect={(id, member) => {
-                if (id === "inspector") return toggleDetails();
-                if (member || id === "crop") root.current?.focus({ preventScroll: true });
-                dock.onSelect(id, member);
-              }}
-              restoreDetailsFocus={() => {
-                const viewer = root.current;
-                (
-                  viewer?.querySelector<HTMLButtonElement>('[data-dock-id="inspector"] button:not(:disabled)') ?? viewer
-                )?.focus({ preventScroll: true });
-              }}
-            />
-          )}
+          dock={{
+            ...dock,
+            items: typeof dock.items === "function" ? dock.items(detailsVisible) : dock.items,
+            onSelect: (id, member) => {
+              if (id === "inspector") return toggleDetails();
+              if (member || id === "crop") root.current?.focus({ preventScroll: true });
+              dock.onSelect(id, member);
+            },
+          }}
         />
         <ContextMenu.Root>
           <ContextMenu.Trigger

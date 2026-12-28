@@ -106,6 +106,8 @@ describe("查看器翻转、双击与快捷键", () => {
   });
 
   it("= 与 - 键缩放，工具栏缩放按钮悬停提示带快捷键", async () => {
+    // 1200 宽时加减号才在顶行上。
+    vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
     render(<Viewer libraryId="L1" card={exactCard} onClose={() => {}} />);
     const viewer = screen.getByRole("region", { name: "原图查看器" });
     expect(screen.getByLabelText("缩放比例").textContent).toBe("100%");
