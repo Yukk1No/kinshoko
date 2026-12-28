@@ -119,11 +119,19 @@ impl Slots {
     }
 
     pub fn translate(&mut self, rect: ScreenRect) -> Result<(), Misuse> {
+        self.translate_with_area(rect, None)
+    }
+
+    pub fn translate_with_area(
+        &mut self,
+        rect: ScreenRect,
+        area: Option<ScreenRect>,
+    ) -> Result<(), Misuse> {
         let now = self.window().ok_or(Misuse::NotShown)?;
         if (now.width, now.height) != (rect.width, rect.height) {
             return Err(Misuse::Resized);
         }
-        self.key_areas[self.visible] = None;
+        self.key_areas[self.visible] = area;
         self.rects[self.visible] = Some(rect);
         Ok(())
     }
@@ -209,6 +217,28 @@ mod tests {
         s.show(rect(5, 6, 10, 10));
         assert_eq!(s.visible(), 0);
         assert_eq!(s.window(), Some(rect(5, 6, 10, 10)));
+    }
+
+    #[test]
+    fn translation_updates_only_visible_hits_and_rejects_resize_atomically() {
+        let mut s = Slots::new();
+        s.show(rect(0, 0, 10, 10));
+        s.stage(rect(20, 20, 20, 20));
+        let next = rect(22, 22, 5, 5);
+        s.set_key_area(1, Some(next));
+        s.request_swap(7).unwrap();
+        let area = rect(-12, 6, 8, 8);
+        s.translate_with_area(rect(-10, 5, 10, 10), Some(area))
+            .unwrap();
+        assert_eq!(s.key_area(false), Some(rect(-10, 6, 6, 8)));
+        assert_eq!(s.key_area(true), None);
+        assert_eq!(
+            s.translate_with_area(rect(0, 0, 11, 10), None),
+            Err(Misuse::Resized)
+        );
+        assert_eq!(s.key_area(false), Some(rect(-10, 6, 6, 8)));
+        s.complete(7).unwrap();
+        assert_eq!(s.key_area(false), Some(next));
     }
 
     #[test]

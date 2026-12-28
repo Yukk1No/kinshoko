@@ -371,7 +371,7 @@ impl State {
                 SetCapture(new);
             }
         }
-        self.clock.at(now + self.refresh * 2, proc::WM_RETIRE);
+        self.clock.retire_at(now + self.refresh * 2);
         self.publish();
         vec![PinInput::Swapped { pin, waited_ms }]
     }
@@ -385,14 +385,14 @@ impl State {
             let Some((slot, at)) = p.retire else { continue };
             let s = &mut p.windows[slot];
             if now < at + wait {
-                later = Some(at + wait);
+                clock::schedule(&mut later, at + wait);
             } else if !pressed(s.hwnd) {
                 hide_slot(s);
                 p.retire = None;
             }
         }
         if let Some(t) = later {
-            self.clock.at(t, proc::WM_RETIRE);
+            self.clock.retire_at(t);
         }
     }
 
@@ -512,9 +512,13 @@ impl PinShell for WinShell {
     }
 
     fn translate(&mut self, pin: PinId, rect: ScreenRect) {
+        self.translate_with_area(pin, rect, None);
+    }
+
+    fn translate_with_area(&mut self, pin: PinId, rect: ScreenRect, area: Option<ScreenRect>) {
         let mut s = self.state.borrow_mut();
         let Some(p) = s.pin(pin) else { return };
-        if let Err(e) = p.slots.translate(rect) {
+        if let Err(e) = p.slots.translate_with_area(rect, area) {
             debug_assert!(false, "translate({pin:?}, {rect:?})：{e:?}");
             return;
         }

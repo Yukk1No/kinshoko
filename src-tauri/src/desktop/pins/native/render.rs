@@ -211,7 +211,7 @@ struct Slot {
     // Belongs to the uploaded image, even while a new zoom level is loading.
     cropped: bool,
     /// 源图的配置文件（查找表的源空间）。
-    source: Option<Vec<u8>>,
+    source: Option<Arc<[u8]>>,
     want: u64,
     /// 上一次画的说明层：画它时的说明、内容尺寸、缩放比例（千分之一）与主题。
     caption: Option<CaptionOverlay>,
@@ -229,14 +229,14 @@ struct CaptionOverlay {
 /// 读不到图时的占位：中性灰（沿用以前钉图层的 #8d8d8d）。
 const PLACEHOLDER: [u8; 4] = [0x8d, 0x8d, 0x8d, 255];
 
-type LutKey = (Option<Vec<u8>>, Option<Arc<[u8]>>);
+type LutKey = (Option<Arc<[u8]>>, Option<Arc<[u8]>>);
 
 #[derive(Default)]
 struct Worker {
     reported: Option<Sender<(PinId, Option<u64>)>>,
     renderer: Option<Renderer>,
     pins: HashMap<PinId, Slot>,
-    luts: HashMap<LutKey, Lut>,
+    luts: HashMap<LutKey, Arc<Lut>>,
     painter: Painter,
     /// 占位的 1×1 灰图（第一次要时上传）。
     placeholder: Option<Image>,
@@ -419,7 +419,7 @@ impl Worker {
         let slot = self.pins.get_mut(&pin).expect("上面查过");
         slot.image = Some(image);
         slot.cropped = cropped;
-        slot.source = pixels.source;
+        slot.source = pixels.source.map(Arc::from);
         Ok(true)
     }
 
@@ -432,13 +432,14 @@ impl Worker {
         } else {
             slot.source.clone()
         };
-        let key = (source.clone(), job.display.clone());
-        self.ensure_lut(&key)?;
-        // 界面颜色（遮蔽墨色、细线、提示框、说明层）是 sRGB；截图钉图的源空间是截图时的显示器，另要一张。
-        let ui_key = (None, job.display.clone());
-        if source.is_some() {
-            self.ensure_lut(&ui_key)?;
-        }
+        let key = (source, job.display.clone());
+        let image_lut = self.ensure_lut(&key)?;
+        // UI colours start in sRGB even over wide-gamut screenshots.
+        let ui = if key.0.is_some() {
+            Some(self.ensure_lut(&(None, job.display.clone()))?)
+        } else {
+            None
+        };
         if job.placeholder && self.placeholder.is_none() {
             let png = encode_png(PLACEHOLDER)?;
             let pixels = pin_colour::derivative(&png)?;
@@ -473,18 +474,16 @@ impl Worker {
             slot.cropped,
             overlay.map(|o| (&o.image, o.at)),
         );
-        if source.is_some() {
-            draw.ui_lut = Some(&self.luts[&ui_key]);
-        }
+        draw.ui_lut = ui.as_deref();
         renderer
-            .draw(surface, image, &draw, &self.luts[&key])
+            .draw(surface, image, &draw, &image_lut)
             .map_err(|e| e.to_string())?;
         Ok(overlay.and_then(|o| o.lock))
     }
 
-    fn ensure_lut(&mut self, key: &LutKey) -> Result<(), String> {
-        if self.luts.contains_key(key) {
-            return Ok(());
+    fn ensure_lut(&mut self, key: &LutKey) -> Result<Arc<Lut>, String> {
+        if let Some(lut) = self.luts.get(key) {
+            return Ok(Arc::clone(lut));
         }
         let pin_colour::DisplayLut { lut, fallback } =
             pin_colour::display_lut(key.0.as_deref(), key.1.as_deref());
@@ -505,8 +504,9 @@ impl Worker {
             }),
         }
         .map_err(|e| e.to_string())?;
-        self.luts.insert(key.clone(), lut);
-        Ok(())
+        let lut = Arc::new(lut);
+        self.luts.insert(key.clone(), Arc::clone(&lut));
+        Ok(lut)
     }
 
     /// 说明层变了（或内容尺寸变了）才重画、重新上传。
@@ -641,7 +641,10 @@ mod tests {
         let log = seen.clone();
         let notify = move |e| log.lock().unwrap().push(e);
         assert!(!worker.recover(&notify), "设备好好的");
-        worker.ensure_lut(&(None, None)).unwrap();
+        let key = (None, None);
+        let first = worker.ensure_lut(&key).unwrap();
+        assert!(Arc::ptr_eq(&first, &worker.ensure_lut(&key).unwrap()));
+        drop(first);
         worker.renderer.as_ref().unwrap().simulate_device_loss();
         assert!(worker.recover(&notify));
         assert!(!worker.recover(&notify), "只报一次");

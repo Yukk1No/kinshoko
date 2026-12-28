@@ -163,3 +163,26 @@ fn downscaling_on_the_gpu_is_close_to_the_formal_derivative() {
     assert!(mean < 0.5 && p99 <= 2 && max <= 3, "{smooth}");
     assert!(harsh_mean < 6.0, "{harsh}");
 }
+
+#[test]
+fn zoom_envelope_keeps_shadow_caption_and_transparent_margins() {
+    let r = renderer();
+    let source = photo(24, 20);
+    let image = upload(&r, &pin_colour::derivative(&png(&source, None)).unwrap());
+    let identity = lut(&r, &PinLut::Identity);
+    let overlay = r.overlay(4, 4, &[255; 64]).unwrap();
+    let mut draw = plain((-200, -100, 256, 192), full(&source));
+    draw.content = Rect::new(-151.25, -60.5, 24.5, 20.25);
+    draw.edge = 12.0;
+    draw.overlay = Some((&overlay, [48.0, 84.0]));
+    let out = r.render_offscreen(&image, &draw, &identity).unwrap();
+    let alpha = |x: usize, y: usize| out.data[(y * 256 + x) * 4 + 3];
+    assert_eq!(alpha(0, 0), 0);
+    assert!(alpha(60, 70) > 0);
+    assert_eq!(alpha(250, 186), 255);
+    assert_eq!(alpha(255, 191), 0);
+    draw.overlay = None;
+    draw.content.x = -500.0;
+    let empty = r.render_offscreen(&image, &draw, &identity).unwrap();
+    assert!(empty.data.iter().all(|&v| v == 0));
+}

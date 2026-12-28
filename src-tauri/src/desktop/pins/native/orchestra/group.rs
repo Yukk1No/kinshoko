@@ -169,25 +169,24 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             changed.push(id);
         }
         for id in changed {
-            self.changed(id, ms, Some(SaveField::Placement));
+            self.changed(id, ms, SaveField::Placement);
         }
     }
 
     /// 细边框跟着状态画上或去掉。
     fn refresh_outline(&mut self) {
         let on = self.group.outlined();
-        let ids: Vec<PinId> = self
+        let ids: Vec<_> = self
             .pins
             .iter_mut()
             .filter(|(_, l)| !l.closing && l.outlined != on)
             .map(|(id, l)| {
                 l.outlined = on;
                 l.fresh = false;
-                *id
+                (*id, l.gesture_until.is_some())
             })
             .collect();
-        for id in ids {
-            let gesture = self.pins[&id].gesture_until.is_some();
+        for (id, gesture) in ids {
             self.update(id, gesture);
         }
     }

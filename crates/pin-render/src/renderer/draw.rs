@@ -86,7 +86,12 @@ impl Renderer {
         let target = frame.texture.create_view(&Default::default());
         self.guarded(|| {
             let bind = self.ensure_bind_group(&mut surface.cache, key, &packed, image, draw, lut);
-            self.render(&target, surface.config.format, bind);
+            self.render(
+                &target,
+                surface.config.format,
+                bind,
+                scissor(&packed, width, height),
+            );
         })?;
         self.queue.present(frame);
         Ok(())
@@ -137,6 +142,7 @@ impl Renderer {
                     &texture.create_view(&Default::default()),
                     OFFSCREEN_FORMAT,
                     bind,
+                    scissor(&packed, width, height),
                 );
             }
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
@@ -289,6 +295,7 @@ impl Renderer {
         target: &wgpu::TextureView,
         format: wgpu::TextureFormat,
         bind: &wgpu::BindGroup,
+        bounds: Option<[u32; 4]>,
     ) {
         let pipeline = {
             let mut pipelines = self.pin_pipelines.lock().unwrap_or_else(|e| e.into_inner());
@@ -304,10 +311,49 @@ impl Renderer {
         let mut encoder = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = begin(&mut encoder, target);
-            pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, bind, &[]);
-            pass.draw(0..3, 0..1);
+            // Always clear the entire gesture envelope, even on an empty intersection.
+            if let Some([x, y, w, h]) = bounds {
+                pass.set_scissor_rect(x, y, w, h);
+                pass.set_pipeline(&pipeline);
+                pass.set_bind_group(0, bind, &[]);
+                pass.draw(0..3, 0..1);
+            }
         }
         self.queue.submit([encoder.finish()]);
     }
+}
+
+// pin.wgsl: the wider shadow has sigma = 0.3125 edge and drops by 0.25 edge.
+// Two edges cover the hit halo and >5 sigma, well below half an 8-bit step.
+fn scissor(pin: &PinUniform, width: u32, height: u32) -> Option<[u32; 4]> {
+    let pad = (2.0 * pin.shape[0]).max(pin.shape[1]);
+    let axis = |i: usize, limit: u32| {
+        let mut lo = pin.content[i] - pad;
+        let mut hi = pin.content[i] + pin.content[i + 2] + pad;
+        if pin.overlay[2] > 0.0 {
+            lo = lo.min(pin.overlay[i]);
+            hi = hi.max(pin.overlay[i] + pin.overlay[i + 2]);
+        }
+        let start = ((lo - pin.misc[i]).floor() as u32).min(limit);
+        let end = ((hi - pin.misc[i]).ceil() as u32).min(limit);
+        (start, end.saturating_sub(start))
+    };
+    let (x, w) = axis(0, width);
+    let (y, h) = axis(1, height);
+    (w > 0 && h > 0).then_some([x, y, w, h])
+}
+
+#[test]
+fn scissor_rounds_out_and_clips_to_the_envelope() {
+    use bytemuck::Zeroable;
+    let mut p = PinUniform::zeroed();
+    p.misc = [-100.0, -50.0, 1.0, 0.0];
+    p.content = [-80.5, -24.25, 40.0, 24.0];
+    p.shape[0] = 4.0;
+    assert_eq!(scissor(&p, 800, 600), Some([11, 17, 57, 41]));
+    p.overlay = [-105.0, -60.0, 10.0, 20.0];
+    assert_eq!(scissor(&p, 800, 600), Some([0, 0, 68, 58]));
+    p.overlay = [0.0; 4];
+    p.content[0] = 710.0;
+    assert_eq!(scissor(&p, 800, 600), None);
 }
