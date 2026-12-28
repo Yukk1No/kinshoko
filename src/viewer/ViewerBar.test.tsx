@@ -6,9 +6,11 @@ import { Viewer } from "./Viewer";
 
 const card = { id: "a", width: 1600, height: 1200, thumbnail: "", adult: false };
 const NAME = "ref_color_study_0147_p0.jpg";
+let originalName = NAME;
 let stageWidth = 653;
 
 beforeEach(() => {
+  originalName = NAME;
   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => stageWidth);
   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
   Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
@@ -17,7 +19,7 @@ beforeEach(() => {
   fakeBackend.typed({
     image: (args) => ({
       id: args.imageId,
-      originalName: NAME,
+      originalName,
       width: 1600,
       height: 1200,
       folders: [],
@@ -187,6 +189,14 @@ function drags(from: Element): boolean {
   }
   return false;
 }
+
+it("长文件名保留完整页码，不把第一个数字和前缀一起省掉", async () => {
+  originalName = "ref_color_study_0147_p1002.png";
+  const bar = show(653, { inspectorOpen: true });
+  const suffix = await within(bar).findByText("_p1002.png");
+  expect(bar.querySelector(".viewer-title")!.textContent).toBe(originalName);
+  expect(drags(suffix)).toBe(true);
+});
 
 it("文件名、空白、序号和组间空隙都能拖动窗口，按钮不能", async () => {
   const bar = show(960);
