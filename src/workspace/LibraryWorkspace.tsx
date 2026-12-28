@@ -24,7 +24,7 @@ import { useStackSetsSetting, viewedPage } from "../wall/imageSets";
 import { FrozenContext } from "./frozenConsumers";
 import { useActionGate, useWallChoice, useCurrentChoice } from "./useWallChoice";
 import { WallFloats } from "../wall/WallFloats";
-import { useGroupPicker, WallMenu } from "../wall/WallMenu";
+import { useWallPickers, WallMenu } from "../wall/WallMenu";
 import { WorkspaceActions } from "./WorkspaceActions";
 import { LostScopeEmpty, useContainerEmpty, WallEmptyAction } from "./WallEmptyAction";
 import { useBlockedLibraries } from "../library/LibraryMaintenance";
@@ -99,7 +99,6 @@ export function LibraryWorkspace({
   const scope: BrowseScope =
     workspaceScope.kind === "library" ? workspaceScope.scope : { kind: isTrashScope(workspaceScope) ? "trash" : "all" };
   const choice = useWallChoice(safe);
-  const groupPicker = useGroupPicker(safe);
   const { selected, setSelected } = choice;
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
   const { appBody, setAppBody, bodyWidth, host, attach, viewing, viewCrop, openReference, openCrop, preview } =
@@ -283,6 +282,7 @@ export function LibraryWorkspace({
       libraryDisplayNames(status?.libraries.filter((entry) => !entry.unavailable).map((entry) => entry.library) ?? []),
     [status?.libraries],
   );
+  const pickers = useWallPickers(safe, `${actionGate.view}/${wallViewKey}`, selected, onError);
   const wallExit = useWallExit({ host, wall, lensKey: `${wallViewKey}/${section}`, safe, viewerOpen, hidden });
   const {
     actions: wallActions,
@@ -436,7 +436,8 @@ export function LibraryWorkspace({
                       inspectorOpen={inspectorOpen}
                       onToggleInspector={toggleInspector}
                       stackSets={stacking.menu}
-                      onPickGroup={groupPicker.onPickGroup}
+                      onPickGroup={pickers.onPickGroup}
+                      onPickFolder={pickers.onPickFolder}
                     />
                   )}
                   onCardCommand={(command, cards, point) => {
@@ -464,7 +465,7 @@ export function LibraryWorkspace({
                   )}
                 />
               )}
-              {groupPicker.view}
+              {pickers.view}
               <div className="wall-exit-layer" ref={wallExit.layerRef} aria-hidden="true" inert />
               <WallFloats
                 inspectorElement={inspectorFloating ? inspector.inspectorElement : null}
@@ -522,7 +523,7 @@ export function LibraryWorkspace({
             folderJump={folderJump.context}
             tagSearch={folderJump.searchTag}
             wallActions={wallActions}
-            onPickGroup={groupPicker.onPickGroup}
+            onPickGroup={pickers.onPickGroup}
             idle={{
               scope: workspaceScope,
               searching: search.conditions.length > 0,

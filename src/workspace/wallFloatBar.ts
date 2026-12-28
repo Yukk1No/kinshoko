@@ -3,6 +3,8 @@ import type { BrowseScope } from "../bindings/BrowseScope";
 import { selectionPin } from "../wall/selectionPin";
 import type { WallFloats } from "../wall/WallFloats";
 import type { WallMenuActions } from "../wall/WallMenu";
+import { type FolderPut, folderLibraryOf } from "../wall/putInFolder";
+import { pagesOf } from "../wall/imageSets";
 import { removeLeaving, type RemoveCards } from "../wall/removal";
 import type { WorkspaceInspectorState } from "./useWorkspaceInspector";
 
@@ -48,6 +50,7 @@ export function wallFloatBar({
     reloadKey,
     onError,
     safeMode: safe,
+    putInFolder: (put: FolderPut) => wallActions.putInFolder(frozen ? [] : selectedCards, put),
   };
   if (frozen) {
     return {
@@ -78,8 +81,7 @@ export function wallFloatBar({
     ids: selectedCards.map((card) => card.id),
     acrossLibraries: {
       purge: () => wallActions.purge(selectedCards),
-      folderLibrary:
-        new Set(selectedCards.map((card) => card.libraryId)).size === 1 ? (selectedCards[0].libraryId ?? null) : null,
+      folderLibrary: folderLibraryOf(pagesOf(selectedCards)),
       edit: (edits, clear) => wallActions.edit(selectedCards, edits, clear),
     },
   };

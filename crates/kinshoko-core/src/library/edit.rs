@@ -1,6 +1,8 @@
 //! 整理参考图：一次批量编辑若干张图，返回重新计算后的详情（#42 `edit(ids, 编辑列表)`）；
 //! 以及查看单张时的详情 `image(id)`。
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -37,6 +39,26 @@ pub enum ImageEdit {
     RevertRating,
     /// 打不上标的图重新待打标（#475）；已打完的不重打。
     RetryTagging,
+}
+
+/// 一张图换文件夹时动过的那几处归属，记的是动之前的样子：据此能原样放回。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FolderMove {
+    pub image_id: String,
+    pub before: Vec<FolderPlace>,
+}
+
+/// 一张图与一个文件夹的关系。没有放入时刻表示不在里面，没有人工决定表示归属跟随 Eagle 重导。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FolderPlace {
+    pub folder_id: String,
+    #[ts(type = "number | null")]
+    pub added_at: Option<i64>,
+    pub decided: Option<bool>,
 }
 
 /// 参考图所在的一个文件夹。
@@ -199,6 +221,162 @@ fn record_folder_decision(
         stmt.execute(params![folder_id, id, member])?;
     }
     Ok(())
+}
+
+/// 把 `ids` 放进 `folder_id`，并离开 `from` 和它下面的子文件夹（画师正看着的那一支）；`from` 为空时
+/// 保留原来的归属。一个事务内全部成功才提交，返回归属变了的那些图，按 `ids` 顺序、去重。
+pub(super) fn move_to_folder(
+    inner: &Inner,
+    ids: &[String],
+    folder_id: &str,
+    from: Option<&str>,
+) -> Result<Vec<FolderMove>, Error> {
+    let mut seen = HashSet::new();
+    let ids: Vec<_> = ids
+        .iter()
+        .filter(|id| seen.insert(id.as_str()))
+        .cloned()
+        .collect();
+    let folder_id = folder_id.to_owned();
+    let from = from.map(str::to_owned);
+    let changed = ids.clone();
+    let mode = inner.safe();
+    // 加入文件夹不接收回收站里的图，移出原归属前要在同一事务里核对整批。
+    let lens = format!("image.deleted_at IS NULL AND ({})", lens::lens_filter(mode));
+    inner.commit(move |tx, effects| {
+        effects.list_stale();
+        effects.images(changed);
+        for id in &ids {
+            lens::require_visible(tx, &lens, id)?;
+        }
+        super::capture_move::require_unreserved(tx, &ids)?;
+        folders::ensure_folder(tx, &folder_id)?;
+        // 整批只展开一次，目标在这一支里时保留它。
+        let mut branch = HashSet::new();
+        if let Some(from) = &from {
+            folders::ensure_folder(tx, from)?;
+            let mut stmt = tx.prepare_cached(
+                "WITH RECURSIVE subtree(id) AS (
+                    SELECT ?1 UNION ALL SELECT f.id FROM folder f JOIN subtree s ON f.parent_id = s.id
+                 ) SELECT id FROM subtree WHERE id <> ?2",
+            )?;
+            branch = stmt.query_map(params![from, folder_id], |row| row.get(0))?
+                .collect::<Result<HashSet<String>, _>>()?;
+        }
+        let mut moves = Vec::new();
+        for id in &ids {
+            let target = place(tx, &folder_id, id)?;
+            let mut before = leaving(tx, &branch, id)?;
+            let image = std::slice::from_ref(id);
+            for left in &before {
+                let edit = ImageEdit::RemoveFromFolder {
+                    folder_id: left.folder_id.clone(),
+                };
+                apply(tx, image, &edit, mode.scope)?;
+            }
+            if target.added_at.is_none() {
+                let edit = ImageEdit::AddToFolder {
+                    folder_id: folder_id.clone(),
+                };
+                apply(tx, image, &edit, mode.scope)?;
+                before.push(target);
+            }
+            if !before.is_empty() {
+                moves.push(FolderMove {
+                    image_id: id.clone(),
+                    before,
+                });
+            }
+        }
+        Ok(moves)
+    })
+}
+
+/// 这张图与 `folder_id` 现在的关系。
+fn place(conn: &Connection, folder_id: &str, image_id: &str) -> Result<FolderPlace, Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT (SELECT added_at FROM folder_member WHERE folder_id = ?1 AND image_id = ?2),
+                (SELECT member FROM folder_decision WHERE folder_id = ?1 AND image_id = ?2)",
+    )?;
+    Ok(stmt.query_row(params![folder_id, image_id], |row| {
+        Ok(FolderPlace {
+            folder_id: folder_id.to_owned(),
+            added_at: row.get(0)?,
+            decided: row.get(1)?,
+        })
+    })?)
+}
+
+/// 只看这张图已有的归属，连同原来的人工决定一起读出。
+fn leaving(
+    conn: &Connection,
+    branch: &HashSet<String>,
+    image_id: &str,
+) -> Result<Vec<FolderPlace>, Error> {
+    if branch.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn.prepare_cached(
+        "SELECT m.folder_id, m.added_at, d.member FROM folder_member m
+         LEFT JOIN folder_decision d USING (folder_id, image_id)
+         WHERE m.image_id = ?1 ORDER BY m.folder_id",
+    )?;
+    let mut rows = stmt.query([image_id])?;
+    let mut before = Vec::new();
+    while let Some(row) = rows.next()? {
+        let folder_id: String = row.get(0)?;
+        if branch.contains(&folder_id) {
+            before.push(FolderPlace {
+                folder_id,
+                added_at: row.get(1)?,
+                decided: row.get(2)?,
+            });
+        }
+    }
+    Ok(before)
+}
+
+/// 撤销 [`move_to_folder`]：动过的归属连同放入时刻和“画师决定过”的记录都回到之前的样子，
+/// 之后 Eagle 重导与没移过时一样。原来所在的文件夹已经删除时整批不做；目标文件夹已删除时不用再移出。
+pub(super) fn undo_folder_move(inner: &Inner, moves: &[FolderMove]) -> Result<(), Error> {
+    let moves = moves.to_vec();
+    let ids: Vec<String> = moves.iter().map(|moved| moved.image_id.clone()).collect();
+    let lens = lens::lens_filter(inner.safe());
+    inner.commit(move |tx, effects| {
+        effects.list_stale();
+        effects.images(ids.clone());
+        for id in &ids {
+            lens::require_visible(tx, &lens, id)?;
+        }
+        super::capture_move::require_unreserved(tx, &ids)?;
+        for FolderMove { image_id, before } in &moves {
+            for was in before {
+                let folder = params![was.folder_id, image_id];
+                tx.prepare_cached("DELETE FROM folder_member WHERE folder_id = ?1 AND image_id = ?2")?
+                    .execute(folder)?;
+                tx.prepare_cached("DELETE FROM folder_decision WHERE folder_id = ?1 AND image_id = ?2")?
+                    .execute(folder)?;
+                match folders::ensure_folder(tx, &was.folder_id) {
+                    Err(Error::UnknownFolder) if was.added_at.is_none() => continue,
+                    exists => exists?,
+                }
+                if let Some(added_at) = was.added_at {
+                    tx.prepare_cached(
+                        "INSERT INTO folder_member (folder_id, image_id, added_at) VALUES (?1, ?2, ?3)",
+                    )?
+                    .execute(params![was.folder_id, image_id, added_at])?;
+                }
+                if let Some(member) = was.decided {
+                    // 撤销恢复已有决定。图进了回收站也要保留，不能套用新加入时的过滤条件。
+                    tx.prepare_cached(
+                        "INSERT INTO folder_decision (folder_id, image_id, member) VALUES (?1, ?2, ?3)",
+                    )?
+                    .execute(params![was.folder_id, image_id, member])?;
+                }
+            }
+        }
+        Ok(())
+    })
 }
 
 /// 返回是否有图因分级改变跨过安全模式范围 `scope`（被安全模式封印或放出）。

@@ -105,6 +105,8 @@ mod eagle_tag_collisions;
 mod eagle_tag_mapping;
 #[path = "edge_hide.rs"]
 mod edge_hide;
+#[path = "folder_move.rs"]
+mod folder_move;
 #[path = "folder_undo.rs"]
 mod folder_undo;
 #[path = "game_in_front.rs"]

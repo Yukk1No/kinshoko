@@ -72,6 +72,7 @@ function menuActions(): WallMenuActions {
     crop: vi.fn(),
     edit: vi.fn(),
     addToGroup: vi.fn(),
+    putInFolder: vi.fn(),
     newGroup: vi.fn(),
     inspectSources: vi.fn(),
     purge: vi.fn(),

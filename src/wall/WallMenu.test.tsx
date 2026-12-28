@@ -3,9 +3,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { MenuPopup } from "../ui/Menu";
-import { useGroupPicker, WallMenu, type WallMenuActions, type WallMenuTarget } from "./WallMenu";
+import { useWallPickers, WallMenu, type WallMenuActions, type WallMenuTarget } from "./WallMenu";
 import type { BrowserCard } from "./Wall";
+import { fakeBackend } from "../test/backend";
 import { pickerNames, pickValue } from "../test/picker";
+import type { Sidebar } from "../bindings/Sidebar";
 import type { BrowseScope } from "../bindings/BrowseScope";
 
 // 没有名称的参考组写“未命名”加新建时间，跨年后会带上年份：日期固定在参考组新建后两天的正午。
@@ -37,6 +39,7 @@ function actions(): WallMenuActions {
     crop: vi.fn(),
     edit: vi.fn(),
     addToGroup: vi.fn(),
+    putInFolder: vi.fn(),
     newGroup: vi.fn(),
     inspectSources: vi.fn(),
     purge: vi.fn(),
@@ -241,10 +244,10 @@ it("空白处：剪贴板没有图片时从剪贴板导入禁用", async () => {
   expect(a.importClipboard).not.toHaveBeenCalled();
 });
 
-it("单张右键不再提供移到文件夹", () => {
+it("未提供文件夹浮层时右键不显示文件夹入口", () => {
   const one = card("1");
   show({ kind: "cards", cards: [one], point });
-  expect(screen.queryByRole("menuitem", { name: /移到文件夹/ })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: /移到文件夹|加入文件夹/ })).toBeNull();
 });
 
 it("子菜单：内容分级与加入参考组", async () => {
@@ -279,7 +282,7 @@ it("加入参考组里可以直接新建一组，一组都没有时也可以", a
 
 it("多张来自不同图库时也没有移到文件夹", () => {
   const { menu } = show({ kind: "cards", cards: [card("1"), card("2", { libraryId: "L2" })], point });
-  expect(within(menu).queryByRole("menuitem", { name: /移到文件夹/ })).toBeNull();
+  expect(within(menu).queryByRole("menuitem", { name: /移到文件夹|加入文件夹/ })).toBeNull();
 });
 
 it("图片大小子菜单：几档预设，当前一档打勾，选中即提交", async () => {
@@ -380,10 +383,24 @@ const manyGroups = (count: number) =>
     })),
   );
 
+const NONE: ReadonlySet<string> = new Set();
+
 /** 与图片墙一样：右键菜单一关就卸载，参考组名单由外面的页面持有。 */
-function Page({ a, safe = false }: { a: WallMenuActions; safe?: boolean }) {
+function Page({
+  a,
+  safe = false,
+  scope = { kind: "all" },
+  selected = NONE,
+  target = card("1"),
+}: {
+  a: WallMenuActions;
+  safe?: boolean;
+  scope?: BrowseScope;
+  selected?: ReadonlySet<string>;
+  target?: BrowserCard;
+}) {
   const [open, setOpen] = useState(false);
-  const groups = useGroupPicker(safe);
+  const groups = useWallPickers(safe, JSON.stringify(scope), selected, vi.fn());
   return (
     <>
       <ContextMenu.Root open={open} onOpenChange={setOpen}>
@@ -391,11 +408,12 @@ function Page({ a, safe = false }: { a: WallMenuActions; safe?: boolean }) {
         {open && (
           <MenuPopup label="图片墙菜单">
             <WallMenu
-              target={{ kind: "cards", cards: [card("1")], point }}
-              scope={{ kind: "all" }}
+              target={{ kind: "cards", cards: [target], point }}
+              scope={scope}
               density={240}
               actions={a}
               onPickGroup={groups.onPickGroup}
+              onPickFolder={groups.onPickFolder}
             />
           </MenuPopup>
         )}
@@ -476,4 +494,69 @@ it("参考组不多时仍是子菜单；名单读不到时在子菜单里说原�
   fireEvent.contextMenu(screen.getByTestId("card"));
   fireEvent.click(await screen.findByRole("menuitem", { name: "加入参考组" }));
   expect(await screen.findByText("读不出参考组")).toBeTruthy();
+});
+
+async function openFolderPicker(a: WallMenuActions, scope: BrowseScope, item: string) {
+  fakeBackend.typed({
+    workspace_sidebar: { all: 1, trash: 0, folders: [{ id: "F1", name: "人物", count: 1, children: [] }] },
+    workspace_directories: { status: { revision: "1", libraries: [] }, providers: [], registrationOrder: [] },
+  });
+  render(<Page a={a} scope={scope} />);
+  const origin = screen.getByTestId("card");
+  origin.focus();
+  fireEvent.contextMenu(origin);
+  fireEvent.click(await screen.findByRole("menuitem", { name: item }));
+  fireEvent.click(await screen.findByRole("option", { name: /人物/ }));
+  await waitFor(() => expect(document.activeElement).toBe(origin));
+}
+
+it("只右键一张图也能放进文件夹：看着文件夹时是移到，别处是加入，焦点回到图片", async () => {
+  const a = actions();
+  await openFolderPicker(a, { kind: "folderTree", id: "F9" }, "移到文件夹…");
+  expect(a.putInFolder).toHaveBeenLastCalledWith([card("1")], {
+    libraryId: "L1",
+    folderId: "F1",
+    name: "人物",
+    from: "F9",
+  });
+  cleanup();
+  await openFolderPicker(a, { kind: "all" }, "加入文件夹…");
+  expect(a.putInFolder).toHaveBeenLastCalledWith([card("1")], {
+    libraryId: "L1",
+    folderId: "F1",
+    name: "人物",
+    from: null,
+  });
+});
+
+it.each([
+  ["换了文件夹", { scope: { kind: "folderTree", id: "F2" } as BrowseScope }],
+  ["换了选择", { selected: new Set(["2"]) }],
+])("文件夹名单还没读到时%s，读到后不再打开", async (_name, next) => {
+  const sidebar = Promise.withResolvers<Sidebar>();
+  fakeBackend.typed({
+    workspace_sidebar: () => sidebar.promise,
+    workspace_directories: { status: { revision: "1", libraries: [] }, providers: [], registrationOrder: [] },
+  });
+  const a = actions();
+  const view = render(<Page a={a} />);
+  fireEvent.contextMenu(screen.getByTestId("card"));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "加入文件夹…" }));
+  view.rerender(<Page a={a} {...next} />);
+  await act(async () =>
+    sidebar.resolve({ all: 1, trash: 0, folders: [{ id: "F1", name: "人物", count: 1, children: [] }] }),
+  );
+  expect(screen.queryByRole("option")).toBeNull();
+  expect(a.putInFolder).not.toHaveBeenCalled();
+});
+
+it("一摞图里有别的图库的页时，不能只移走一部分：这一项禁用并说明", async () => {
+  // 即使异库页在封面所属的图库里另有副本，也不能改写那份副本。
+  const pages = [card("1"), card("2", { libraryId: "L2", imageId: "other" })];
+  const stack = card("1", { set: { key: "pixiv:1", pages } } as Partial<BrowserCard>);
+  render(<Page a={actions()} target={stack} />);
+  fireEvent.contextMenu(screen.getByTestId("card"));
+  const item = await screen.findByRole("menuitem", { name: /加入文件夹…/ });
+  expect(item.getAttribute("aria-disabled")).toBe("true");
+  expect(document.body.innerHTML).toContain("这一摞图来自不同图库");
 });
