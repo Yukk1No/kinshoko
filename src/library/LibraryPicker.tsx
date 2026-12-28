@@ -33,6 +33,7 @@ function WelcomeChoice({
   id,
   icon: Icon,
   label,
+  hint,
   main,
   disabled,
   onClick,
@@ -40,6 +41,7 @@ function WelcomeChoice({
   id: string;
   icon: ComponentType<{ size: number; trigger: "parent"; strokeWidth: number }>;
   label: string;
+  hint?: string;
   main: boolean;
   disabled: boolean;
   onClick: () => void;
@@ -50,13 +52,21 @@ function WelcomeChoice({
       className={`welcome-choice${main ? " is-main" : ""}`}
       disabled={disabled}
       aria-labelledby={`welcome-${id}`}
+      aria-describedby={hint ? `welcome-${id}-hint` : undefined}
       onClick={onClick}
       data-kubai-trigger
     >
       <span className="welcome-choice-tile" aria-hidden="true">
         <Icon size={20} trigger="parent" strokeWidth={1.75} />
       </span>
-      <b id={`welcome-${id}`}>{label}</b>
+      <span className="k-list-text">
+        <b id={`welcome-${id}`}>{label}</b>
+        {hint && (
+          <span className="k-list-desc" id={`welcome-${id}-hint`}>
+            {hint}
+          </span>
+        )}
+      </span>
       <ChevronRight size={13} aria-hidden="true" className="welcome-choice-chev" trigger="none" strokeWidth={2} />
     </button>
   );
@@ -154,8 +164,14 @@ export function LibraryPicker({
   );
 
   const welcomeChoices = [
-    { id: "create", icon: FolderPlus, label: t("welcome.create"), onClick: onCreate },
-    { id: "open", icon: FolderOpen, label: t("welcome.open"), onClick: () => void register() },
+    { id: "create", icon: FolderPlus, label: t("welcome.create"), hint: t("welcome.createHint"), onClick: onCreate },
+    {
+      id: "open",
+      icon: FolderOpen,
+      label: t("welcome.open"),
+      hint: t("welcome.openHint"),
+      onClick: () => void register(),
+    },
     { id: "restore", icon: RotateCcw, label: t("welcome.restore"), onClick: () => void run(chooseBackupFile) },
     { id: "import-share", icon: Library, label: t("welcome.importShare"), onClick: () => void run(chooseSharePackage) },
   ];
@@ -172,12 +188,13 @@ export function LibraryPicker({
           </div>
           <WaitingLibraries layout="welcome" onError={(error) => fail(errorText(error))} />
           <div className="welcome-choices k-tray">
-            {welcomeChoices.map(({ id, icon, label, onClick }, index) => (
+            {welcomeChoices.map(({ id, icon, label, hint, onClick }, index) => (
               <WelcomeChoice
                 key={id}
                 id={id}
                 icon={icon}
                 label={label}
+                hint={hint}
                 main={index === 0}
                 disabled={disabled}
                 onClick={onClick}

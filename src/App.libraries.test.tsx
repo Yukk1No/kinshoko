@@ -301,6 +301,10 @@ describe("主窗口", () => {
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: "欢迎使用 Kinshoko" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "新建图库", description: "建好后导入图片或文件夹" })).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: "打开图库", description: "选择已有的 Kinshoko 图库文件夹" }),
+    ).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "新建图库" }));
     fireEvent.change(await screen.findByLabelText("图库名称"), {
       target: { value: "工作参考" },

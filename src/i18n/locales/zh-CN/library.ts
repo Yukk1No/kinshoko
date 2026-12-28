@@ -3,7 +3,9 @@ export default {
   welcome: {
     title: "欢迎使用 Kinshoko",
     create: "新建图库",
+    createHint: "建好后导入图片或文件夹",
     open: "打开图库",
+    openHint: "选择已有的 Kinshoko 图库文件夹",
     importShare: "导入图库文件",
     restore: "从备份恢复",
   },
