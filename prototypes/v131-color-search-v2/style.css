@@ -1184,6 +1184,12 @@ button:focus-visible,
 [data-fold] .presets {
   margin-top: 8px;
 }
+/* 并排放得下时，条件和三档留在同一行，画作多露一截 */
+@container main (width < 860px) {
+  .tol-mark {
+    display: none;
+  }
+}
 @container main (width < 600px) {
   .preset > span:last-child,
   .preset-gap {
@@ -1276,4 +1282,15 @@ button:focus-visible,
   .cond-tools > .cond-count {
     padding-left: 0;
   }
+}
+
+/* 琴键窄到放不下两个把手和圆点时，只留把手 */
+.frame-at[hidden] {
+  display: none;
+}
+
+.frame-dot {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
 }

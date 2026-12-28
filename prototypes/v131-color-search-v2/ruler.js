@@ -34,7 +34,7 @@
     return `<div class="presets" role="group" aria-label="常用色">${PRESETS.map((p, i) => {
       const on = st.colors.some((c) => c.hex === p.hex);
       const n = alone(p.hex, here).length;
-      return `${i && PRESETS[i - 1].part !== p.part ? '<span class="preset-gap"></span>' : ""}<button class="preset" data-act="preset" data-hex="${p.hex}" aria-pressed="${on}" ${n ? "" : "data-none"} aria-label="${p.name}，${n ? `有 ${n} 张` : "没有图"}"><span class="dab" data-paint='["${p.hex}"]' data-w="20" data-h="15"></span><span>${p.name}</span></button>`;
+      return `${i && PRESETS[i - 1].part !== p.part ? '<span class="preset-gap"></span>' : ""}<button class="preset" data-act="preset" data-hex="${p.hex}" aria-pressed="${on}" ${n ? "" : "data-none"} aria-label="${p.name}，${n ? `有 ${n} 张` : "没有图"}"><span class="dab" data-paint='["${p.hex}"]' data-w="18" data-h="15"></span><span>${p.name}</span></button>`;
     }).join("")}</div>`;
   };
 
@@ -121,7 +121,9 @@
       if (p.role === "grey") for (let s = p.r.from; s <= p.r.to; s++) lit.add(s);
       if (on && pulling) TOL.forEach((_, t) => { if (t !== st.tol) html[p.role] += box(place(c.hex, t), "detent", `data-t="${t}"`); });
       const grips = '<i class="grip is-l"></i><i class="grip is-r"></i>';
-      html[p.role] += box(p, "frame", `data-i="${i}" ${on ? "data-on" : ""} tabindex="0" role="slider" aria-label="${nameOf(c.hex)}，${TOL[st.tol].name}" aria-valuetext="${nameOf(c.hex)}"`, `<i class="frame-at" style="--own:${c.hex};left:${(p.x - p.left).toFixed(1)}px;top:${(p.y - p.top).toFixed(1)}px"></i>${grips}`);
+      html[p.role] += box(p, "frame", `data-i="${i}" ${on ? "data-on" : ""} tabindex="0" role="slider" aria-label="${nameOf(c.hex)}，${TOL[st.tol].name}" aria-valuetext="${nameOf(c.hex)}"`, grips);
+      // 圆点画在所有框的上面，挨着的两种都看得全
+      html[p.role] += box(p, "frame-dot", "", `<i class="frame-at" ${p.role === "grey" && $(".grey").clientWidth < 200 ? "hidden" : ""} style="--own:${c.hex};left:${(p.x - p.left).toFixed(1)}px;top:${(p.y - p.top).toFixed(1)}px"></i>`);
     });
     if (peek && !peek.own) {
       const p = place(peek.hex, st.tol);
@@ -272,16 +274,15 @@
     addEventListener("pointermove", go);
     addEventListener("pointerup", stop);
   };
-  /** 框边拖到哪里，落在哪一档。 */
-  const tolAt = (hex, host, clientX) => {
+  /** 框边拖到哪里，落在哪一档。mid 是抓住的那个框的正中：按它算，拖过头也不会绕到色相另一头又变窄。 */
+  const tolAt = (hex, host, clientX, mid) => {
     const b = host.getBoundingClientRect();
     const r = reachOf(hex, 0);
     if (r.band === "grey") {
       const off = Math.abs((clientX - b.left) / (b.width / 10) - (9 - r.at + 0.5));
       return off < 1 ? 0 : off < 2.5 ? 1 : 2;
     }
-    const d = Math.abs((clientX - b.left) / b.width - xOf(r.h)) * 360;
-    const off = Math.min(d, Math.abs(360 - d));
+    const off = (Math.abs(clientX - b.left - mid) / b.width) * 360;
     const [a, m, z] = [0, 1, 2].map((t) => reachOf(hex, t).dh);
     return off < (a + m) / 2 ? 0 : off < (m + z) / 2 ? 1 : 2;
   };
@@ -294,10 +295,11 @@
     if (e.target.closest(".grip")) {
       st.cur = +frame.dataset.i;
       const c = st.colors[st.cur];
+      const mid = parseFloat(frame.style.left) + parseFloat(frame.style.width) / 2;
       pulling = true;
       peek = { hex: c.hex, own: c };
       frames();
-      drag(e, (ev) => { const t = tolAt(c.hex, host, ev.clientX); if (t !== st.tol) { st.tol = t; refresh(); window.App.drawTol(); } }, () => { pulling = false; peek = null; window.App.draw(); });
+      drag(e, (ev) => { const t = tolAt(c.hex, host, ev.clientX, mid); if (t !== st.tol) { st.tol = t; refresh(); window.App.drawTol(); } }, () => { pulling = false; peek = null; window.App.draw(); });
       return true;
     }
     const box = host.getBoundingClientRect();

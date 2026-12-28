@@ -1,6 +1,7 @@
 // 出图：node tools/shots.cjs [01 03 …]，写进 shots/，两倍精度。
 // 顺带检查：字体到位、没有报错、文字没有被容器截断、浮层没有伸出窗口。
 const { chromium } = require("playwright");
+const fs = require("node:fs");
 const path = require("node:path");
 const root = path.join(__dirname, "..");
 const NAMES = { "01": "v2-day", "02": "v2-night", "03": "picker-detail", "04": "color-card-feel", "05": "viewer-eyedropper", "06": "narrow-640", "07": "v1-vs-v2-diff" };
@@ -22,42 +23,60 @@ const inspect = () => {
     if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).overflowX !== "visible") bad.push(`截断：${el.className} ${el.textContent.trim().slice(0, 16)}`);
     if (r.right > innerWidth + 1) bad.push(`伸出右边：${el.className} ${el.textContent.trim().slice(0, 16)}`);
   }
-  for (const el of document.querySelectorAll(".dot-tip, .say, .pick-card, .search, .strip, .ruler-panel")) {
+  for (const el of document.querySelectorAll(".dot-tip, .ruler-tip, .drop-card, .drop-live, .search, .strip, .ruler-panel")) {
     const r = el.getBoundingClientRect();
     if (r.right > innerWidth || r.bottom > innerHeight || r.left < 0) bad.push(`浮层出界：${el.className}`);
   }
   return bad;
 };
 
+/** 每一格单独开一页拍，再放回拼版：内嵌页挤在一张大图里拍，会有没画完的。 */
+const shoot = async (browser, query, width, height, errors) => {
+  const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 2 });
+  page.on("pageerror", (e) => errors.push(`${query}　${e.message}`));
+  await page.goto(`file://${root}/index.html?${query}`);
+  await page.waitForSelector("html[data-ready]", { timeout: 60000 });
+  await page.evaluate(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))));
+  await page.waitForTimeout(500);
+  const view = new URLSearchParams(query).get("view");
+  for (const line of await page.evaluate(inspect)) errors.push(`${query}　${line}`);
+  if (view && !(await page.locator(".drop-card, .drop-live").count())) errors.push(`${query}　取色的牌子没有出来`);
+  const png = await page.screenshot();
+  await page.close();
+  return png;
+};
+
 (async () => {
   const browser = await chromium.launch();
   let failed = false;
-  await Promise.all(
-    want.map(async (id) => {
+  for (const id of want) {
+    const errors = [];
+    const out = path.join(root, "shots", `${id}-${NAMES[id]}.png`);
+    if (WINDOW[id] !== undefined) fs.writeFileSync(out, await shoot(browser, `embed${WINDOW[id]}`, 1440, 900, errors));
+    else {
       const page = await browser.newPage({ viewport: { width: 1600, height: 1000 }, deviceScaleFactor: 2 });
-      const errors = [];
-      page.on("pageerror", (e) => errors.push(e.message));
-      const single = WINDOW[id];
-      if (single !== undefined) {
-        await page.setViewportSize({ width: 1440, height: 900 });
-        await page.goto(`file://${root}/index.html?embed${single}`);
-      } else {
-        await page.goto(`file://${root}/boards.html?b=${id}`);
-        // 视口外的 iframe 不画，先把视口撑到整张拼版那么大
-        await page.setViewportSize(await page.evaluate(() => ({ width: document.body.scrollWidth, height: document.body.scrollHeight })));
-      }
-      for (const frame of single === undefined ? page.frames().slice(1) : page.frames()) {
-        await frame.waitForSelector("html[data-ready]", { timeout: 60000 });
-        await frame.evaluate(() => Promise.all([...document.images].map((i) => i.decode().catch(() => {}))));
-        for (const line of await frame.evaluate(inspect)) errors.push(`${new URL(frame.url()).search}　${line}`);
-      }
-      await page.waitForTimeout(1500);
-      await (single === undefined ? page.locator("main") : page).screenshot({ path: path.join(root, "shots", `${id}-${NAMES[id]}.png`) });
-      if (errors.length) failed = true;
-      console.log(`${id} ${NAMES[id]}${errors.length ? `\n  ${[...new Set(errors)].map(decodeURIComponent).join("\n  ")}` : "　没有发现问题"}`);
+      await page.route(/index\.html/, (r) => r.abort());
+      await page.goto(`file://${root}/boards.html?b=${id}`);
+      const frames = await page.$$eval("iframe", (all) => all.map((f) => ({ query: new URL(f.src).search.slice(1), w: +f.width, h: +f.height })));
+      const pngs = [];
+      for (let i = 0; i < frames.length; i += 6) pngs.push(...(await Promise.all(frames.slice(i, i + 6).map((f) => shoot(browser, f.query, f.w, f.h, errors)))));
+      for (const [i, png] of pngs.entries())
+        await page.evaluate(async ([at, src]) => {
+          const old = document.querySelectorAll("iframe")[at];
+          const img = Object.assign(new Image(+old.width, +old.height), { src });
+          await img.decode();
+          old.after(img);
+          old.hidden = true;
+          old.style.display = "none";
+        }, [i, `data:image/png;base64,${png.toString("base64")}`]);
+      await page.setViewportSize(await page.evaluate(() => ({ width: document.body.scrollWidth, height: document.body.scrollHeight })));
+      await page.evaluate(() => Promise.all([...document.images].map((i) => i.decode())));
+      await page.locator("main").screenshot({ path: out });
       await page.close();
-    }),
-  );
+    }
+    if (errors.length) failed = true;
+    console.log(`${id} ${NAMES[id]}${errors.length ? `\n  ${[...new Set(errors)].map((e) => decodeURIComponent(e)).join("\n  ")}` : "　没有发现问题"}`);
+  }
   await browser.close();
   process.exitCode = failed ? 1 : 0;
 })();

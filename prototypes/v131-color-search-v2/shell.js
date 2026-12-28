@@ -101,7 +101,7 @@
   const dotTip = (hex) => {
     const on = finding(hex);
     const n = alone(hex, IMAGES).length;
-    const more = on ? "再点取消" : narrowed() ? `点了剩 ${together(hex).length} 张` : "";
+    const more = on ? "再点取消" : st.colors.length ? `点了剩 ${together(hex).length} 张` : narrowed() ? `这里有 ${together(hex).length} 张` : "";
     return `<b>${n ? `库里有 ${n} 张同色图` : "库里没有同色图"}</b>${more ? `<span>${more}</span>` : ""}`;
   };
   /** 色卡要量宽度才排得出分界，画完再补上按钮。 */

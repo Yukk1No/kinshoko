@@ -259,9 +259,9 @@
     // 色卡特写用：正在按这张图的第几种颜色找
     if (q.has("find")) st.colors = q.get("find").split(",").filter(Boolean).map((i) => ({ hex: colorsOf(byId(st.sel))[+i].hex, any: false }));
     if (st.view) st.sel = q.get("sel") ?? st.view.id;
-    if (st.view && q.has("copied")) st.copied = "";
     shell();
     if (st.view) { $(".view-slot").innerHTML = A.viewer(); await A.viewerPaint(); }
+    if (st.view && q.has("copied")) { st.copied = $(".drop-hex").textContent; await A.viewerPaint(); }
     if (q.has("copied") && !st.view) { st.copied = colorsOf(byId(st.sel))[+q.get("copied")].hex.toUpperCase(); redrawLook(); }
     A.hold();
     document.documentElement.dataset.ready = "1";

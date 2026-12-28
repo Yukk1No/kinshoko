@@ -109,11 +109,13 @@
         : `<div class="drop-live">${head}</div>`);
     }
     zoomPaint($(".lens > canvas", host), b, u, y);
-    // 右边放不下换左边，上下都收在舞台里
+    // 往画面外侧放，少挡中间的画；那边放不下就换一边，上下都收在舞台里
     const card = $(".drop-card, .drop-live", host);
     const [w, h] = [card.offsetWidth, card.offsetHeight];
     const away = v.at ? 34 : 22;
-    const right = px + away + w + 12 <= f.W;
+    const roomR = px + away + w + 12 <= f.W;
+    const roomL = px - away - w >= 12;
+    const right = roomR && (px >= f.W / 2 || !roomL);
     const left = right ? px + away : px - away - w;
     const fits = left >= 8;
     const top = fits ? clamp(py - (v.at ? 46 : h / 2), 12, f.H - h - 12) : py + away + h + 12 <= f.H ? py + away : py - away - h;
