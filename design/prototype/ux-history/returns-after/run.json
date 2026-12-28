@@ -1,0 +1,453 @@
+[
+  [
+    "server",
+    6025,
+    "LISTEN 0      0      127.0.0.1:41793 0.0.0.0:* users:((\"MainThread\",pid=6025,fd=18))"
+  ],
+  [
+    "headless",
+    "156.0.8078.79",
+    "6589",
+    "ux-profile-H6k9hH"
+  ],
+  [
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "ipc",
+    {
+      "missing": [],
+      "calls": [
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "save_memory",
+          "args": {},
+          "result": {
+            "importDestination": null,
+            "newLibraryParent": null,
+            "captureDestination": null,
+            "subscriptionDestination": null,
+            "pixivDestination": null
+          }
+        },
+        {
+          "name": "pin_capture",
+          "args": {
+            "id": "s1",
+            "mode": "recallOrPin"
+          },
+          "result": null
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "pin_capture",
+          "args": {
+            "id": "s3",
+            "mode": "recallOrPin"
+          },
+          "result": null
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        }
+      ]
+    }
+  ],
+  [
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "ipc",
+    {
+      "missing": [],
+      "calls": [
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "save_memory",
+          "args": {},
+          "result": {
+            "importDestination": null,
+            "newLibraryParent": null,
+            "captureDestination": null,
+            "subscriptionDestination": null,
+            "pixivDestination": null
+          }
+        },
+        {
+          "name": "delete_captures",
+          "args": {
+            "ids": [
+              "s1"
+            ]
+          },
+          "result": {
+            "removedIds": [
+              "s1"
+            ],
+            "count": 1,
+            "token": "77f9d17b-22d2-4c4c-8758-02ade23f822b",
+            "expiresAtMs": 1798430420312
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "undo_delete_captures",
+          "args": {
+            "token": "77f9d17b-22d2-4c4c-8758-02ade23f822b"
+          },
+          "result": {
+            "restoredIds": [
+              "s1"
+            ],
+            "clippedIds": []
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "delete_captures",
+          "args": {
+            "ids": [
+              "s2"
+            ]
+          },
+          "result": {
+            "removedIds": [
+              "s2"
+            ],
+            "count": 1,
+            "token": "b028a79f-6a09-4700-bf7f-66d4e43f70d3",
+            "expiresAtMs": 1798430422898
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "undo_delete_captures",
+          "args": {
+            "token": "b028a79f-6a09-4700-bf7f-66d4e43f70d3"
+          },
+          "result": {
+            "restoredIds": [
+              "s2"
+            ],
+            "clippedIds": []
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "delete_captures",
+          "args": {
+            "ids": [
+              "s1",
+              "s2"
+            ]
+          },
+          "result": {
+            "removedIds": [
+              "s1",
+              "s2"
+            ],
+            "count": 2,
+            "token": "3731c8d1-7782-4bf8-932d-b6d77f8afc2d",
+            "expiresAtMs": 1798430425598
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "undo_delete_captures",
+          "args": {
+            "token": "3731c8d1-7782-4bf8-932d-b6d77f8afc2d"
+          },
+          "result": {
+            "restoredIds": [
+              "s1",
+              "s2"
+            ],
+            "clippedIds": []
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        }
+      ]
+    }
+  ],
+  [
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "22-late",
+    "{\"size\":[640,480,2],\"theme\":\"dark\",\"scroll\":[0,0],\"pane\":[56,64,248,408],\"dock\":[81.046875,420,197.90625,40],\"focus\":\"s2\",\"selected\":[\"s2\"],\"missing\":[]}"
+  ],
+  [
+    "ipc",
+    {
+      "missing": [],
+      "calls": [
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "save_memory",
+          "args": {},
+          "result": {
+            "importDestination": null,
+            "newLibraryParent": null,
+            "captureDestination": null,
+            "subscriptionDestination": null,
+            "pixivDestination": null
+          }
+        },
+        {
+          "name": "collect_captures",
+          "args": {
+            "ids": [
+              "s1",
+              "s3"
+            ],
+            "destination": null,
+            "requestId": "119c0de4-0584-4a99-9c29-598599878e3e"
+          },
+          "result": {
+            "requestId": "119c0de4-0584-4a99-9c29-598599878e3e",
+            "destination": {
+              "libraryId": "L1",
+              "folderId": null
+            },
+            "items": [
+              {
+                "status": "imported",
+                "captureId": "s1",
+                "reference": {
+                  "libraryId": "L1",
+                  "imageId": "img-s1"
+                },
+                "placementId": "place-s1",
+                "folders": []
+              },
+              {
+                "status": "imported",
+                "captureId": "s3",
+                "reference": {
+                  "libraryId": "L1",
+                  "imageId": "img-s3"
+                },
+                "placementId": "place-s3",
+                "folders": []
+              }
+            ],
+            "placeLabelParts": {
+              "library": "工作参考",
+              "folders": []
+            },
+            "warnings": [],
+            "memory": null,
+            "privateSummary": false
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        }
+      ]
+    }
+  ],
+  [
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "newest",
+    "已收藏到 工作参考 / 未归类\n换位置"
+  ],
+  [
+    "23-later",
+    "{\"size\":[640,480,2],\"theme\":\"dark\",\"scroll\":[0,0],\"pane\":[56,64,248,408],\"focus\":\"BODY\",\"selected\":[],\"missing\":[]}"
+  ],
+  [
+    "remaining",
+    []
+  ],
+  [
+    "ipc",
+    {
+      "missing": [],
+      "calls": [
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "save_memory",
+          "args": {},
+          "result": {
+            "importDestination": null,
+            "newLibraryParent": null,
+            "captureDestination": null,
+            "subscriptionDestination": null,
+            "pixivDestination": null
+          }
+        },
+        {
+          "name": "collect_captures",
+          "args": {
+            "ids": [
+              "s1",
+              "s3"
+            ],
+            "destination": null,
+            "requestId": "e3722c64-99b2-4cd0-817e-dde62b1f8224"
+          },
+          "result": {
+            "requestId": "e3722c64-99b2-4cd0-817e-dde62b1f8224",
+            "destination": {
+              "libraryId": "L1",
+              "folderId": null
+            },
+            "items": [
+              {
+                "status": "imported",
+                "captureId": "s1",
+                "reference": {
+                  "libraryId": "L1",
+                  "imageId": "img-s1"
+                },
+                "placementId": "place-s1",
+                "folders": []
+              },
+              {
+                "status": "failed",
+                "captureId": "s3",
+                "error": {
+                  "code": "message",
+                  "message": "无法写入图库"
+                }
+              }
+            ],
+            "placeLabelParts": {
+              "library": "工作参考",
+              "folders": []
+            },
+            "warnings": [],
+            "memory": null,
+            "privateSummary": false
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "collect_captures",
+          "args": {
+            "ids": [
+              "s3"
+            ],
+            "destination": null,
+            "requestId": "cc7ea856-ede9-4929-a2fd-cf14d64501c5"
+          },
+          "result": {
+            "requestId": "cc7ea856-ede9-4929-a2fd-cf14d64501c5",
+            "destination": {
+              "libraryId": "L1",
+              "folderId": null
+            },
+            "items": [
+              {
+                "status": "imported",
+                "captureId": "s3",
+                "reference": {
+                  "libraryId": "L1",
+                  "imageId": "img-s3"
+                },
+                "placementId": "place-s3",
+                "folders": []
+              }
+            ],
+            "placeLabelParts": {
+              "library": "工作参考",
+              "folders": []
+            },
+            "warnings": [],
+            "memory": null,
+            "privateSummary": false
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        }
+      ]
+    }
+  ],
+  [
+    "closed",
+    {
+      "profileRemoved": true,
+      "portFree": true,
+      "pids": [],
+      "mainGone": true
+    }
+  ]
+]

@@ -1,0 +1,690 @@
+[
+  [
+    "server",
+    4514,
+    "LISTEN 0      0      127.0.0.1:41793 0.0.0.0:* users:((\"MainThread\",pid=4514,fd=19))"
+  ],
+  [
+    "headless",
+    "156.0.8078.79",
+    "4544",
+    "ux-profile-e064rW"
+  ],
+  [
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "18-direct-error",
+    "{\"size\":[640,480,2],\"theme\":\"light\",\"scroll\":[0,0],\"pane\":[56,64,248,408],\"focus\":\"s1\",\"selected\":[],\"missing\":[]}"
+  ],
+  [
+    "19-again",
+    "{\"size\":[640,480,2],\"theme\":\"light\",\"scroll\":[0,0],\"pane\":[56,64,248,408],\"focus\":\"截图菜单\",\"selected\":[],\"missing\":[]}"
+  ],
+  [
+    "ipc",
+    {
+      "missing": [],
+      "calls": [
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "save_memory",
+          "args": {},
+          "result": {
+            "importDestination": null,
+            "newLibraryParent": null,
+            "captureDestination": null,
+            "subscriptionDestination": null,
+            "pixivDestination": null
+          }
+        },
+        {
+          "name": "collect_captures",
+          "args": {
+            "ids": [
+              "s1"
+            ],
+            "destination": null,
+            "requestId": "98d0ffa3-f8a3-48f5-81a4-e14bbb891be3"
+          },
+          "error": {
+            "code": "message",
+            "message": "无法写入图库"
+          }
+        },
+        {
+          "name": "collect_captures",
+          "args": {
+            "ids": [
+              "s1"
+            ],
+            "destination": null,
+            "requestId": "98d0ffa3-f8a3-48f5-81a4-e14bbb891be3"
+          },
+          "result": {
+            "requestId": "98d0ffa3-f8a3-48f5-81a4-e14bbb891be3",
+            "destination": {
+              "libraryId": "L1",
+              "folderId": null
+            },
+            "items": [
+              {
+                "status": "imported",
+                "captureId": "s1",
+                "reference": {
+                  "libraryId": "L1",
+                  "imageId": "img-s1"
+                },
+                "placementId": "place-s1",
+                "folders": []
+              }
+            ],
+            "placeLabelParts": {
+              "library": "工作参考",
+              "folders": []
+            },
+            "warnings": [],
+            "memory": null,
+            "privateSummary": false
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "collect_captures",
+          "args": {
+            "ids": [
+              "s2"
+            ],
+            "destination": {
+              "libraryId": "L2",
+              "folderId": "G3"
+            },
+            "requestId": "68878979-8ed9-4491-a756-eff3e06a5b63"
+          },
+          "result": {
+            "requestId": "68878979-8ed9-4491-a756-eff3e06a5b63",
+            "destination": {
+              "libraryId": "L2",
+              "folderId": "G3"
+            },
+            "items": [
+              {
+                "status": "imported",
+                "captureId": "s2",
+                "reference": {
+                  "libraryId": "L2",
+                  "imageId": "img-s2"
+                },
+                "placementId": "place-s2",
+                "folders": [
+                  {
+                    "id": "G3",
+                    "name": "背景"
+                  }
+                ]
+              }
+            ],
+            "placeLabelParts": {
+              "library": "春季绘本封面人物动作与雨后街道的明暗参考第二轮修改",
+              "folders": [
+                "背景"
+              ]
+            },
+            "warnings": [],
+            "memory": {
+              "importDestination": null,
+              "newLibraryParent": null,
+              "captureDestination": {
+                "libraryId": "L2",
+                "folderId": "G3"
+              },
+              "subscriptionDestination": null,
+              "pixivDestination": null
+            },
+            "privateSummary": false
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        }
+      ]
+    }
+  ],
+  [
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "20-batch",
+    "{\"size\":[640,480,2],\"theme\":\"dark\",\"scroll\":[0,0],\"pane\":[56,64,248,408],\"dock\":[81.046875,420,197.90625,40],\"focus\":\"截图菜单\",\"selected\":[\"s1\",\"s2\"],\"missing\":[]}"
+  ],
+  [
+    "21-clean",
+    "{\"size\":[640,480,2],\"theme\":\"dark\",\"scroll\":[0,0],\"pane\":[56,64,248,408],\"focus\":\"s2\",\"selected\":[],\"missing\":[]}"
+  ],
+  [
+    "ipc",
+    {
+      "missing": [],
+      "calls": [
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "save_memory",
+          "args": {},
+          "result": {
+            "importDestination": null,
+            "newLibraryParent": null,
+            "captureDestination": null,
+            "subscriptionDestination": null,
+            "pixivDestination": null
+          }
+        },
+        {
+          "name": "pin_capture",
+          "args": {
+            "id": "s2",
+            "mode": "duplicate"
+          },
+          "result": null
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "pin_capture",
+          "args": {
+            "id": "s2",
+            "mode": "recallOrPin"
+          },
+          "result": null
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "pin_capture",
+          "args": {
+            "id": "s1",
+            "mode": "recallOrPin"
+          },
+          "result": null
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "pin_capture",
+          "args": {
+            "id": "s2",
+            "mode": "recallOrPin"
+          },
+          "result": null
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "pin_capture",
+          "args": {
+            "id": "s1",
+            "mode": "recallOrPin"
+          },
+          "result": null
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "pin_capture",
+          "args": {
+            "id": "s2",
+            "mode": "recallOrPin"
+          },
+          "result": null
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "clear_uncollected_captures",
+          "args": {},
+          "result": {
+            "removedIds": [
+              "s1",
+              "s3",
+              "s4",
+              "s5",
+              "s7",
+              "s8",
+              "s9",
+              "s10"
+            ],
+            "count": 8,
+            "token": "06e8d22d-7e8a-4261-863f-6752cf172d99",
+            "expiresAtMs": 1798430436903
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "undo_delete_captures",
+          "args": {
+            "token": "06e8d22d-7e8a-4261-863f-6752cf172d99"
+          },
+          "result": {
+            "restoredIds": [
+              "s1",
+              "s3",
+              "s4",
+              "s5",
+              "s7",
+              "s8",
+              "s9",
+              "s10"
+            ],
+            "clippedIds": []
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        }
+      ]
+    }
+  ],
+  [
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "ipc",
+    {
+      "missing": [],
+      "calls": [
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "save_memory",
+          "args": {},
+          "result": {
+            "importDestination": null,
+            "newLibraryParent": null,
+            "captureDestination": null,
+            "subscriptionDestination": null,
+            "pixivDestination": null
+          }
+        },
+        {
+          "name": "delete_captures",
+          "args": {
+            "ids": [
+              "s1",
+              "s2"
+            ]
+          },
+          "result": {
+            "removedIds": [
+              "s1",
+              "s2"
+            ],
+            "count": 2,
+            "token": "b68ba494-5826-4d78-abe2-1be228ac01e7",
+            "expiresAtMs": 1798430443032
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "delete_captures",
+          "args": {
+            "ids": [
+              "s3"
+            ]
+          },
+          "result": {
+            "removedIds": [
+              "s3"
+            ],
+            "count": 1,
+            "token": "9ecdd955-b7a7-4136-8749-906d35bbf710",
+            "expiresAtMs": 1798430444055
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "forget_capture_undo",
+          "args": {
+            "token": "b68ba494-5826-4d78-abe2-1be228ac01e7"
+          },
+          "result": null
+        },
+        {
+          "name": "undo_delete_captures",
+          "args": {
+            "token": "9ecdd955-b7a7-4136-8749-906d35bbf710"
+          },
+          "result": {
+            "restoredIds": [
+              "s3"
+            ],
+            "clippedIds": []
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        }
+      ]
+    }
+  ],
+  [
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "expired-under-pointer",
+    0,
+    1
+  ],
+  [
+    "ipc",
+    {
+      "missing": [],
+      "calls": [
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "save_memory",
+          "args": {},
+          "result": {
+            "importDestination": null,
+            "newLibraryParent": null,
+            "captureDestination": null,
+            "subscriptionDestination": null,
+            "pixivDestination": null
+          }
+        },
+        {
+          "name": "delete_captures",
+          "args": {
+            "ids": [
+              "s1",
+              "s2"
+            ]
+          },
+          "result": {
+            "removedIds": [
+              "s1",
+              "s2"
+            ],
+            "count": 2,
+            "token": "e422aa14-b7f0-4aa6-8300-15c165e3d8e9",
+            "expiresAtMs": 1798430449576
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "forget_capture_undo",
+          "args": {
+            "token": "e422aa14-b7f0-4aa6-8300-15c165e3d8e9"
+          },
+          "result": null
+        }
+      ]
+    }
+  ],
+  [
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "focus-control",
+    "normal",
+    "BODY",
+    "BODY",
+    0
+  ],
+  [
+    "ipc",
+    {
+      "missing": [],
+      "calls": [
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "save_memory",
+          "args": {},
+          "result": {
+            "importDestination": null,
+            "newLibraryParent": null,
+            "captureDestination": null,
+            "subscriptionDestination": null,
+            "pixivDestination": null
+          }
+        },
+        {
+          "name": "delete_captures",
+          "args": {
+            "ids": [
+              "s1",
+              "s2"
+            ]
+          },
+          "result": {
+            "removedIds": [
+              "s1",
+              "s2"
+            ],
+            "count": 2,
+            "token": "7b364801-c2b2-4bf3-98cb-7ae99707747e",
+            "expiresAtMs": 1798430463127
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "undo_delete_captures",
+          "args": {
+            "token": "7b364801-c2b2-4bf3-98cb-7ae99707747e"
+          },
+          "error": {
+            "code": "message",
+            "message": "无法恢复截图"
+          }
+        },
+        {
+          "name": "undo_delete_captures",
+          "args": {
+            "token": "7b364801-c2b2-4bf3-98cb-7ae99707747e"
+          },
+          "result": {
+            "restoredIds": [
+              "s1",
+              "s2"
+            ],
+            "clippedIds": []
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        }
+      ]
+    }
+  ],
+  [
+    "debug",
+    "[vite] connecting..."
+  ],
+  [
+    "debug",
+    "[vite] connected."
+  ],
+  [
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  [
+    "focus-control",
+    "delayed",
+    "s1",
+    "SECTION",
+    1
+  ],
+  [
+    "ipc",
+    {
+      "missing": [],
+      "calls": [
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "save_memory",
+          "args": {},
+          "result": {
+            "importDestination": null,
+            "newLibraryParent": null,
+            "captureDestination": null,
+            "subscriptionDestination": null,
+            "pixivDestination": null
+          }
+        },
+        {
+          "name": "delete_captures",
+          "args": {
+            "ids": [
+              "s1",
+              "s2"
+            ]
+          },
+          "result": {
+            "removedIds": [
+              "s1",
+              "s2"
+            ],
+            "count": 2,
+            "token": "49acd983-66b3-4d57-9c8c-4bf4be15065d",
+            "expiresAtMs": 1798430469777
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        },
+        {
+          "name": "undo_delete_captures",
+          "args": {
+            "token": "49acd983-66b3-4d57-9c8c-4bf4be15065d"
+          },
+          "error": {
+            "code": "message",
+            "message": "无法恢复截图"
+          }
+        },
+        {
+          "name": "undo_delete_captures",
+          "args": {
+            "token": "49acd983-66b3-4d57-9c8c-4bf4be15065d"
+          },
+          "result": {
+            "restoredIds": [
+              "s1",
+              "s2"
+            ],
+            "clippedIds": []
+          }
+        },
+        {
+          "name": "capture_history",
+          "args": {}
+        }
+      ]
+    }
+  ],
+  [
+    "closed",
+    {
+      "profileRemoved": true,
+      "portFree": true,
+      "pids": [],
+      "mainGone": true
+    }
+  ]
+]

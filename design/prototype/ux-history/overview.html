@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<link rel="icon" href="data:,">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>截图历史｜原图对照</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#232333;--soft:#575562;--accent:#943851;--line:#d5d1c8;background:#f7f5ef;color:var(--ink);font:16px/1.7 system-ui,"Microsoft YaHei",sans-serif}
+body{margin:auto;width:min(1160px,92vw);padding-block:52px}
+header{padding-bottom:16px}
+h1,h2,h3,p,figure{margin:0}
+h1{font:700 clamp(30px,4.7vw,54px)/1.3 system-ui,sans-serif;letter-spacing:-.03em;margin:16px 0}
+p{max-width:48em;color:var(--soft);text-wrap:pretty}
+strong,b{color:var(--accent)}
+nav{display:flex;gap:8px 24px;flex-wrap:wrap;margin-top:24px;font-size:15px}
+a{color:var(--accent);text-underline-offset:4px;text-decoration-thickness:1px}
+a:focus-visible{outline:3px solid var(--accent);outline-offset:4px}
+section,footer{border-top:1px solid var(--line);padding-top:30px;margin-top:32px;scroll-margin-top:16px}
+h2{font-size:clamp(22px,3vw,30px);line-height:1.5;margin-bottom:6px}
+h2 b{font:500 .68em/1 ui-monospace,monospace;margin-right:.9em}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:30px 24px;align-items:start;margin:22px 0 48px}
+figure a{display:block}
+img{display:block;width:100%;height:auto;border:1px solid #2524321c;border-radius:6px;cursor:zoom-in}
+figcaption{font-size:14px;line-height:1.6;color:var(--soft);margin-top:10px}
+h3{font-size:16px;color:var(--ink);margin-bottom:2px}
+footer{display:flex;gap:1em;flex-wrap:wrap;justify-content:space-between}
+@media(max-width:700px){body{padding-block:28px}.grid{grid-template-columns:1fr;gap:22px}nav{column-gap:15px}}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--ink:#f5eee1;--soft:#c8c4bc;--line:#433d47;--accent:#efad86;background:#1e1d25}}
+</style>
+<body id="top">
+<header>
+<strong>KINSHOKO　/　UX HISTORY　　41a40afc → 0d411476</strong>
+<h1>收藏两张，只存下一张</h1>
+<p>点图查看 2× 原图。第一张日落已经收藏，第三张红日仍在选择中。推荐把这两个结果放在一条提示里。补存完成后，收起旧提示。平时看图，保留原来的留白。</p>
+<nav><a href="#result">01　两张图，一张没存下</a>
+<a href="#single">02　先看大图，再留一张</a>
+<a href="#batch">03　批量处理时看哪里</a>
+<a href="#undo">04　钉住、删除与撤销</a>
+<a href="#states">05　等待、失败与阻止误操作</a></nav>
+</header>
+<main>
+<section id="result">
+<h2><b>01</b>两张图，一张没存下</h2>
+<p>第一张日落成功，第三张红日失败。看右下的第一行，再看左栏仍选中了哪张。</p>
+<div class="grid">
+<figure><a href="before/wide-detail.png"><img loading="lazy" src="before/wide-detail.png" alt="原版　日间右下角。最前面只有成功，另一条只露出上沿。"></a><figcaption><h3>原版　日间右下角</h3>最前面只有成功，另一条只露出上沿。</figcaption></figure>
+<figure><a href="after/wide-detail.png"><img loading="lazy" src="after/wide-detail.png" alt="原型　日间右下角。成功数和未完成数在同一行，下面给出原因和位置。"></a><figcaption><h3>原型　日间右下角</h3>成功数和未完成数在同一行，下面给出原因和位置。</figcaption></figure>
+<figure><a href="before/small-detail.png"><img loading="lazy" src="before/small-detail.png" alt="原版　夜间右下角。长图库名写全了，失败原因在后面。"></a><figcaption><h3>原版　夜间右下角</h3>长图库名写全了，失败原因在后面。</figcaption></figure>
+<figure><a href="after/small-detail.png"><img loading="lazy" src="after/small-detail.png" alt="原型　夜间右下角。多一行原因，标题在小窗里仍为一行。"></a><figcaption><h3>原型　夜间右下角</h3>多一行原因，标题在小窗里仍为一行。</figcaption></figure>
+<figure><a href="returns-before/23-later.png"><img loading="lazy" src="returns-before/23-later.png" alt="原版　两张都存下以后。补存后快进 8.6 秒，旧错误又出现。"></a><figcaption><h3>原版　两张都存下以后</h3>补存后快进 8.6 秒，旧错误又出现。</figcaption></figure>
+<figure><a href="returns-after/23-later.png"><img loading="lazy" src="returns-after/23-later.png" alt="原型　同一时刻。同一位置的未完成项已全部补齐，旧提示退出。"></a><figcaption><h3>原型　同一时刻</h3>同一位置的未完成项已全部补齐，旧提示退出。</figcaption></figure>
+</div></section>
+<section id="single">
+<h2><b>02</b>先看大图，再留一张</h2>
+<p>从截图名单进入，按 Esc 回到同一张，再点卡片底部的收藏。前五张为 1280×800，后三张为 640×480。</p>
+<div class="grid">
+<figure><a href="audit/01-rest.png"><img loading="lazy" src="audit/01-rest.png" alt="01　静止。先认日落、色条、红日。钉住和已收藏只占色条的左下角。"></a><figcaption><h3>01　静止</h3>先认日落、色条、红日。钉住和已收藏只占色条的左下角。</figcaption></figure>
+<figure><a href="audit/02-hover.png"><img loading="lazy" src="audit/02-hover.png" alt="02　悬停第一张。主体提示“钉住”。右下双箭头看大图，下箭头收藏。"></a><figcaption><h3>02　悬停第一张</h3>主体提示“钉住”。右下双箭头看大图，下箭头收藏。</figcaption></figure>
+<figure><a href="audit/03-view.png"><img loading="lazy" src="audit/03-view.png" alt="03　查看大图。大图打开后左栏仍在，Esc 回到第一张。"></a><figcaption><h3>03　查看大图</h3>大图打开后左栏仍在，Esc 回到第一张。</figcaption></figure>
+<figure><a href="audit/04-collected.png"><img loading="lazy" src="audit/04-collected.png" alt="04　收藏。第一张左下出现图库标记。右下可当场换位置。"></a><figcaption><h3>04　收藏</h3>第一张左下出现图库标记。右下可当场换位置。</figcaption></figure>
+<figure><a href="audit/05-move.png"><img loading="lazy" src="audit/05-move.png" alt="05　换位置。键盘输入“背景”，确认移动到工作参考的 F3。"></a><figcaption><h3>05　换位置</h3>键盘输入“背景”，确认移动到工作参考的 F3。</figcaption></figure>
+<figure><a href="audit/06-menu.png"><img loading="lazy" src="audit/06-menu.png" alt="06　右键另选位置。收藏直接保存，收藏到…先选图库和文件夹。"></a><figcaption><h3>06　右键另选位置</h3>收藏直接保存，收藏到…先选图库和文件夹。</figcaption></figure>
+<figure><a href="audit/07-denied.png"><img loading="lazy" src="audit/07-denied.png" alt="07　模拟写入失败。缩略图、时间、尺寸和两个选择都在，错误靠近字段。"></a><figcaption><h3>07　模拟写入失败</h3>缩略图、时间、尺寸和两个选择都在，错误靠近字段。</figcaption></figure>
+<figure><a href="audit/08-long.png"><img loading="lazy" src="audit/08-long.png" alt="08　原位重试。同一请求编号，实际目标是另一个图库的 G3。"></a><figcaption><h3>08　原位重试</h3>同一请求编号，实际目标是另一个图库的 G3。</figcaption></figure>
+</div></section>
+<section id="batch">
+<h2><b>03</b>批量处理时看哪里</h2>
+<p>三条批量收藏路径共用同一组日落和红日。预期是识别这批结果，再决定要不要补存。</p>
+<div class="grid">
+<figure><a href="before/select.png"><img loading="lazy" src="before/select.png" alt="原版　操作前。Ctrl 点日落，再点红日。左下写已选 2。"></a><figcaption><h3>原版　操作前</h3>Ctrl 点日落，再点红日。左下写已选 2。</figcaption></figure>
+<figure><a href="after/select.png"><img loading="lazy" src="after/select.png" alt="原型　操作前。两张选择前截图的文件内容相同。"></a><figcaption><h3>原型　操作前</h3>两张选择前截图的文件内容相同。</figcaption></figure>
+<figure><a href="before/wide.png"><img loading="lazy" src="before/wide.png" alt="原版　1280×800。操作条直存。左下的 1 和右下的 1 指向不同的图。"></a><figcaption><h3>原版　1280×800</h3>操作条直存。左下的 1 和右下的 1 指向不同的图。</figcaption></figure>
+<figure><a href="after/wide.png"><img loading="lazy" src="after/wide.png" alt="原型　1280×800。红日还在选择中，右下可以直接读到失败原因。"></a><figcaption><h3>原型　1280×800</h3>红日还在选择中，右下可以直接读到失败原因。</figcaption></figure>
+<figure><a href="before/expanded.png"><img loading="lazy" src="before/expanded.png" alt="原版　把指针移到提示上。两条展开后才同时看到成功和失败。"></a><figcaption><h3>原版　把指针移到提示上</h3>两条展开后才同时看到成功和失败。</figcaption></figure>
+<figure><a href="before/destination.png"><img loading="lazy" src="before/destination.png" alt="原版　右键收藏到…。对象摘要写出两张，位置为长名图库里的“背景”。"></a><figcaption><h3>原版　右键收藏到…</h3>对象摘要写出两张，位置为长名图库里的“背景”。</figcaption></figure>
+<figure><a href="before/small.png"><img loading="lazy" src="before/small.png" alt="原版　640×480 夜间。操作条仍在。前面的对号容易让人以为全做完了。"></a><figcaption><h3>原版　640×480 夜间</h3>操作条仍在。前面的对号容易让人以为全做完了。</figcaption></figure>
+<figure><a href="after/small.png"><img loading="lazy" src="after/small.png" alt="原型　640×480 夜间。较长的图库名留在原因下方，换行后仍可核对。"></a><figcaption><h3>原型　640×480 夜间</h3>较长的图库名留在原因下方，换行后仍可核对。</figcaption></figure>
+<figure><a href="before/compact.png"><img loading="lazy" src="before/compact.png" alt="原版　840×540 日间。开详情，截图栏缩至 194。右键选中卡收藏。"></a><figcaption><h3>原版　840×540 日间</h3>开详情，截图栏缩至 194。右键选中卡收藏。</figcaption></figure>
+<figure><a href="after/compact.png"><img loading="lazy" src="after/compact.png" alt="原型　840×540 日间。操作条读数只剩 1，提示在中间图片墙右下方。"></a><figcaption><h3>原型　840×540 日间</h3>操作条读数只剩 1，提示在中间图片墙右下方。</figcaption></figure>
+<figure><a href="before/private.png"><img loading="lazy" src="before/private.png" alt="原版　受保护的摘要。不展示位置。这里只有成功数。"></a><figcaption><h3>原版　受保护的摘要</h3>不展示位置。这里只有成功数。</figcaption></figure>
+<figure><a href="after/private.png"><img loading="lazy" src="after/private.png" alt="原型　受保护的摘要。显示成功数、未完成数和原因，仍无图库和文件夹名。"></a><figcaption><h3>原型　受保护的摘要</h3>显示成功数、未完成数和原因，仍无图库和文件夹名。</figcaption></figure>
+<figure><a href="before/retry.png"><img loading="lazy" src="before/retry.png" alt="原版　只补存红日。第二次点击是一次新操作，旧错误仍压在后面。"></a><figcaption><h3>原版　只补存红日</h3>第二次点击是一次新操作，旧错误仍压在后面。</figcaption></figure>
+<figure><a href="after/retry.png"><img loading="lazy" src="after/retry.png" alt="原型　只补存红日。实际目标仍为 G3，保留单张成功的“换位置”。"></a><figcaption><h3>原型　只补存红日</h3>实际目标仍为 G3，保留单张成功的“换位置”。</figcaption></figure>
+<figure><a href="returns-before/22-late.png"><img loading="lazy" src="returns-before/22-late.png" alt="原版　等待时又勾了色条。发出后才勾选的图仍留在选择中。"></a><figcaption><h3>原版　等待时又勾了色条</h3>发出后才勾选的图仍留在选择中。</figcaption></figure>
+<figure><a href="returns-after/22-late.png"><img loading="lazy" src="returns-after/22-late.png" alt="原型　相同的晚回执。仍是本批成功 2 张，当前选择 1 张。"></a><figcaption><h3>原型　相同的晚回执</h3>仍是本批成功 2 张，当前选择 1 张。</figcaption></figure>
+</div></section>
+<section id="undo">
+<h2><b>04</b>钉住、删除与撤销</h2>
+<p>钉住把截图放进桌面上的参考组。删除截图历史里的记录时，已钉住的图仍可保留。原生窗口和组文件均未实际打开。</p>
+<div class="grid">
+<figure><a href="audit/12-pin.png"><img loading="lazy" src="audit/12-pin.png" alt="12　点主体钉住。左下增加钉子，下面的色条同时有钉子与图库标记。"></a><figcaption><h3>12　点主体钉住</h3>左下增加钉子，下面的色条同时有钉子与图库标记。</figcaption></figure>
+<figure><a href="audit/13-view.png"><img loading="lazy" src="audit/13-view.png" alt="13　Space 查看。再按 Space 返回原卡，没有多发钉住请求。"></a><figcaption><h3>13　Space 查看</h3>再按 Space 返回原卡，没有多发钉住请求。</figcaption></figure>
+<figure><a href="audit/14-three.png"><img loading="lazy" src="audit/14-three.png" alt="14　Shift+↓ 连选。黄色外圈和勾能辨认，浮条遮住第三张下方的水面。"></a><figcaption><h3>14　Shift+↓ 连选</h3>黄色外圈和勾能辨认，浮条遮住第三张下方的水面。</figcaption></figure>
+<figure><a href="audit/15-delete.png"><img loading="lazy" src="audit/15-delete.png" alt="15　按 Delete。焦点移到下一张，角标变成 7。弯箭头可撤销。"></a><figcaption><h3>15　按 Delete</h3>焦点移到下一张，角标变成 7。弯箭头可撤销。</figcaption></figure>
+<figure><a href="audit/16-undo-error.png"><img loading="lazy" src="audit/16-undo-error.png" alt="16　模拟撤销失败。仍有弯箭头，沿用原令牌和截止时间。"></a><figcaption><h3>16　模拟撤销失败</h3>仍有弯箭头，沿用原令牌和截止时间。</figcaption></figure>
+<figure><a href="audit/17-restored.png"><img loading="lazy" src="audit/17-restored.png" alt="17　再次撤销。十张恢复。立即回执时焦点可能未回到卡片。"></a><figcaption><h3>17　再次撤销</h3>十张恢复。立即回执时焦点可能未回到卡片。</figcaption></figure>
+<figure><a href="edges/20-batch.png"><img loading="lazy" src="edges/20-batch.png" alt="20　选中两张打开菜单。张数在菜单可见，删除与其他动作分隔。"></a><figcaption><h3>20　选中两张打开菜单</h3>张数在菜单可见，删除与其他动作分隔。</figcaption></figure>
+<figure><a href="edges/21-clean.png"><img loading="lazy" src="edges/21-clean.png" alt="21　清理未收藏。保留色条和状态未知图，空白处操作也有撤销。"></a><figcaption><h3>21　清理未收藏</h3>保留色条和状态未知图，空白处操作也有撤销。</figcaption></figure>
+</div></section>
+<section id="states">
+<h2><b>05</b>等待、失败与阻止误操作</h2>
+<p>查看各个入口是否还能解释当前状态，保留先前选择，并给出合适的下一步。</p>
+<div class="grid">
+<figure><a href="audit/09-loading.png"><img loading="lazy" src="audit/09-loading.png" alt="09　等待读取。收到数据前保留占位。"></a><figcaption><h3>09　等待读取</h3>收到数据前保留占位。</figcaption></figure>
+<figure><a href="audit/10-readerror.png"><img loading="lazy" src="audit/10-readerror.png" alt="10　读取失败。左上直接重试，不显示空态引导。"></a><figcaption><h3>10　读取失败</h3>左上直接重试，不显示空态引导。</figcaption></figure>
+<figure><a href="audit/11-empty.png"><img loading="lazy" src="audit/11-empty.png" alt="11　没有记录。只观察引导，未触发原生框选或 F1。"></a><figcaption><h3>11　没有记录</h3>只观察引导，未触发原生框选或 F1。</figcaption></figure>
+<figure><a href="edges/18-direct-error.png"><img loading="lazy" src="edges/18-direct-error.png" alt="18　直存整次失败。通过 Shift+F10 打开菜单。右下重试沿用原请求编号。"></a><figcaption><h3>18　直存整次失败</h3>通过 Shift+F10 打开菜单。右下重试沿用原请求编号。</figcaption></figure>
+<figure><a href="edges/19-again.png"><img loading="lazy" src="edges/19-again.png" alt="19　已收藏的色条。卡片另选位置可取消，菜单也支持再收藏到…。"></a><figcaption><h3>19　已收藏的色条</h3>卡片另选位置可取消，菜单也支持再收藏到…。</figcaption></figure>
+<figure><a href="keys/24-disabled.png"><img loading="lazy" src="keys/24-disabled.png" alt="24　图库状态未知。灰色下箭头在悬停时解释原因，点击没有写入。"></a><figcaption><h3>24　图库状态未知</h3>灰色下箭头在悬停时解释原因，点击没有写入。</figcaption></figure>
+</div></section>
+</main>
+<footer><p>共 44 张 2× 原图，点击可放大。真实 App，样例接口和合成图。完整判断、代码位置和复现步骤见同目录 README.md 与 REPLAY.md。</p><a href="#top">回到开头 ↑</a></footer>
+</body>
+</html>
