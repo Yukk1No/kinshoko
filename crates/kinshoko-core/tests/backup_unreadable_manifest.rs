@@ -15,6 +15,7 @@ use backup_device::*;
 use std::path::Path;
 
 use kinshoko_core::backup::{BackupError, BackupSource, RestoreRequest};
+use kinshoko_core::error_projection::ErrorKind;
 use kinshoko_core::library::ImageEdit;
 
 /// 第 0 天备份全部原图，再永久删掉主库的一张，第 1 天备份时第 0 天的清单读不了。
@@ -109,6 +110,48 @@ fn a_damaged_original_record_keeps_the_originals_its_snapshot_references() {
         },
         |_| {},
     );
+}
+
+#[test]
+fn a_misplaced_manifest_preserves_the_originals_of_the_affected_date() {
+    let device = Device::new();
+    let target = target(device.dir.path());
+    let first = device.backup(&target, at(0, 3));
+    assert!(first.complete);
+    delete_first_image(&device);
+    let second = device.backup(&target, at(1, 3));
+    assert!(second.complete);
+
+    // 第二天的清单本身完好，但不能用它判断第一天独有的原图是否还要保留。
+    let snapshots = target.dir().join("kinshoko-backup/snapshots");
+    let manifest = |id: &str| snapshots.join(id).join("manifest.json");
+    let original = manifest(&first.snapshot_id);
+    let saved = std::fs::read(&original).unwrap();
+    std::fs::copy(manifest(&second.snapshot_id), &original).unwrap();
+    let list = target.snapshot_list().unwrap();
+    assert_eq!(list.snapshots.len(), 1);
+    assert_eq!(list.snapshots[0].id, second.snapshot_id);
+    assert_eq!(list.unreadable.len(), 1);
+    assert_eq!(list.unreadable[0].id, first.snapshot_id);
+    assert_eq!(
+        list.unreadable[0].reason.kind,
+        ErrorKind::SnapshotManifestMismatch
+    );
+
+    let third = device.backup(&target, at(2, 3));
+    assert!(third.complete, "{:?}", third.problems);
+    std::fs::write(original, saved).unwrap();
+    let restored = BackupSource::open(&snapshots.join(&first.snapshot_id))
+        .unwrap()
+        .restore(RestoreRequest::new(
+            &first.snapshot_id,
+            &device.dir.path().join("恢复"),
+            &device.groups,
+            at(3, 1),
+            &fresh_catalog(),
+        ))
+        .expect("放回第一天的清单后应能恢复它独有的原图");
+    assert_eq!(restored.check.originals.checked, 5);
 }
 
 /// 快照目录旁边的文件（如系统写的 desktop.ini）不是快照，不挡住清理没人引用的原文件。
