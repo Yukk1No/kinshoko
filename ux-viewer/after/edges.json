@@ -1,0 +1,908 @@
+{
+  "checks": [
+    {
+      "lang": "zh-CN",
+      "ord": 2,
+      "width": 640,
+      "title": [
+        96,
+        1
+      ],
+      "head": [
+        96,
+        0
+      ],
+      "tail": [
+        96,
+        40.66
+      ],
+      "label": "第 2 页",
+      "boundary": null,
+      "nav": [
+        156,
+        56
+      ],
+      "scrollX": 0,
+      "visible": false,
+      "fits": false
+    },
+    {
+      "lang": "zh-CN",
+      "ord": 2,
+      "width": 700,
+      "title": [
+        96,
+        1
+      ],
+      "head": [
+        96,
+        0
+      ],
+      "tail": [
+        96,
+        40.66
+      ],
+      "label": "第 2 页",
+      "boundary": null,
+      "nav": [
+        180,
+        56
+      ],
+      "scrollX": 0,
+      "visible": false,
+      "fits": false
+    },
+    {
+      "lang": "zh-CN",
+      "ord": 2,
+      "width": 714,
+      "id": "42-tight",
+      "title": [
+        102,
+        76
+      ],
+      "head": [
+        102,
+        35.34
+      ],
+      "tail": [
+        137.34,
+        40.66
+      ],
+      "label": "第 2 页",
+      "boundary": null,
+      "nav": [
+        194,
+        56
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "zh-CN",
+      "ord": 2,
+      "width": 730,
+      "title": [
+        102,
+        92
+      ],
+      "head": [
+        102,
+        51.34
+      ],
+      "tail": [
+        153.34,
+        40.66
+      ],
+      "label": "第 2 页",
+      "boundary": null,
+      "nav": [
+        210,
+        56
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "zh-CN",
+      "ord": 2,
+      "width": 776,
+      "title": [
+        102,
+        96
+      ],
+      "head": [
+        102,
+        55.34
+      ],
+      "tail": [
+        157.34,
+        40.66
+      ],
+      "label": "第 2 页",
+      "boundary": null,
+      "nav": [
+        214,
+        56
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "zh-CN",
+      "ord": 2,
+      "width": 810,
+      "title": [
+        102,
+        96
+      ],
+      "head": [
+        102,
+        55.34
+      ],
+      "tail": [
+        157.34,
+        40.66
+      ],
+      "label": "第 2 页",
+      "boundary": null,
+      "nav": [
+        214,
+        56
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "zh-CN",
+      "ord": 2,
+      "width": 900,
+      "title": [
+        102,
+        116
+      ],
+      "head": [
+        102,
+        75.34
+      ],
+      "tail": [
+        177.34,
+        40.66
+      ],
+      "label": "第 2 页",
+      "boundary": null,
+      "nav": [
+        239,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "zh-CN",
+      "ord": 2,
+      "width": 1040,
+      "title": [
+        102,
+        116
+      ],
+      "head": [
+        102,
+        75.34
+      ],
+      "tail": [
+        177.34,
+        40.66
+      ],
+      "label": "第 2 页",
+      "boundary": null,
+      "nav": [
+        269,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "zh-CN",
+      "ord": 3,
+      "width": 900,
+      "id": "44-end-cn",
+      "title": [
+        102,
+        48.98
+      ],
+      "head": [
+        102,
+        0
+      ],
+      "tail": [
+        102,
+        40.83
+      ],
+      "label": "第 3 页",
+      "boundary": [
+        158.98,
+        72.02
+      ],
+      "nav": [
+        239,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "zh-CN",
+      "ord": 3,
+      "width": 904,
+      "title": [
+        102,
+        52.98
+      ],
+      "head": [
+        102,
+        0
+      ],
+      "tail": [
+        102,
+        40.83
+      ],
+      "label": "第 3 页",
+      "boundary": [
+        162.98,
+        72.02
+      ],
+      "nav": [
+        243,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "zh-CN",
+      "ord": 3,
+      "width": 916,
+      "title": [
+        102,
+        64.98
+      ],
+      "head": [
+        102,
+        0
+      ],
+      "tail": [
+        102,
+        40.83
+      ],
+      "label": "第 3 页",
+      "boundary": [
+        174.98,
+        72.02
+      ],
+      "nav": [
+        255,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "zh-CN",
+      "ord": 3,
+      "width": 930,
+      "title": [
+        102,
+        78.98
+      ],
+      "head": [
+        102,
+        38.16
+      ],
+      "tail": [
+        140.16,
+        40.83
+      ],
+      "label": "第 3 页",
+      "boundary": [
+        188.98,
+        72.02
+      ],
+      "nav": [
+        269,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "zh-CN",
+      "ord": 3,
+      "width": 960,
+      "title": [
+        102,
+        108.98
+      ],
+      "head": [
+        102,
+        68.16
+      ],
+      "tail": [
+        170.16,
+        40.83
+      ],
+      "label": "第 3 页",
+      "boundary": [
+        218.98,
+        72.02
+      ],
+      "nav": [
+        299,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "zh-CN",
+      "ord": 3,
+      "width": 998,
+      "title": [
+        102,
+        70.98
+      ],
+      "head": [
+        102,
+        0
+      ],
+      "tail": [
+        102,
+        40.83
+      ],
+      "label": "第 3 页",
+      "boundary": [
+        180.98,
+        72.02
+      ],
+      "nav": [
+        261,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "zh-CN",
+      "ord": 3,
+      "width": 1040,
+      "title": [
+        102,
+        78.98
+      ],
+      "head": [
+        102,
+        38.16
+      ],
+      "tail": [
+        140.16,
+        40.83
+      ],
+      "label": "第 3 页",
+      "boundary": [
+        188.98,
+        72.02
+      ],
+      "nav": [
+        269,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "en",
+      "ord": 2,
+      "width": 640,
+      "title": [
+        96,
+        1
+      ],
+      "head": [
+        96,
+        0
+      ],
+      "tail": [
+        96,
+        46.19
+      ],
+      "label": " page 2",
+      "boundary": null,
+      "nav": [
+        156,
+        56
+      ],
+      "scrollX": 0,
+      "visible": false,
+      "fits": false
+    },
+    {
+      "lang": "en",
+      "ord": 2,
+      "width": 700,
+      "title": [
+        96,
+        1
+      ],
+      "head": [
+        96,
+        0
+      ],
+      "tail": [
+        96,
+        46.19
+      ],
+      "label": " page 2",
+      "boundary": null,
+      "nav": [
+        180,
+        56
+      ],
+      "scrollX": 0,
+      "visible": false,
+      "fits": false
+    },
+    {
+      "lang": "en",
+      "ord": 2,
+      "width": 714,
+      "id": "43-english",
+      "title": [
+        102,
+        76
+      ],
+      "head": [
+        102,
+        29.81
+      ],
+      "tail": [
+        131.81,
+        46.19
+      ],
+      "label": " page 2",
+      "boundary": null,
+      "nav": [
+        194,
+        56
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "en",
+      "ord": 2,
+      "width": 730,
+      "title": [
+        102,
+        92
+      ],
+      "head": [
+        102,
+        45.81
+      ],
+      "tail": [
+        147.81,
+        46.19
+      ],
+      "label": " page 2",
+      "boundary": null,
+      "nav": [
+        210,
+        56
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "en",
+      "ord": 2,
+      "width": 776,
+      "title": [
+        102,
+        96
+      ],
+      "head": [
+        102,
+        49.81
+      ],
+      "tail": [
+        151.81,
+        46.19
+      ],
+      "label": " page 2",
+      "boundary": null,
+      "nav": [
+        214,
+        56
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "en",
+      "ord": 2,
+      "width": 810,
+      "title": [
+        102,
+        96
+      ],
+      "head": [
+        102,
+        49.81
+      ],
+      "tail": [
+        151.81,
+        46.19
+      ],
+      "label": " page 2",
+      "boundary": null,
+      "nav": [
+        214,
+        56
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "en",
+      "ord": 2,
+      "width": 900,
+      "title": [
+        102,
+        116
+      ],
+      "head": [
+        102,
+        69.81
+      ],
+      "tail": [
+        171.81,
+        46.19
+      ],
+      "label": " page 2",
+      "boundary": null,
+      "nav": [
+        239,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "en",
+      "ord": 2,
+      "width": 1040,
+      "title": [
+        102,
+        116
+      ],
+      "head": [
+        102,
+        69.81
+      ],
+      "tail": [
+        171.81,
+        46.19
+      ],
+      "label": " page 2",
+      "boundary": null,
+      "nav": [
+        269,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "en",
+      "ord": 3,
+      "width": 900,
+      "id": "45-end-en",
+      "title": [
+        102,
+        59.47
+      ],
+      "head": [
+        102,
+        0
+      ],
+      "tail": [
+        102,
+        46.36
+      ],
+      "label": " page 3",
+      "boundary": [
+        169.47,
+        61.53
+      ],
+      "nav": [
+        239,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "en",
+      "ord": 3,
+      "width": 904,
+      "title": [
+        102,
+        63.47
+      ],
+      "head": [
+        102,
+        0
+      ],
+      "tail": [
+        102,
+        46.36
+      ],
+      "label": " page 3",
+      "boundary": [
+        173.47,
+        61.53
+      ],
+      "nav": [
+        243,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "en",
+      "ord": 3,
+      "width": 916,
+      "title": [
+        102,
+        75.47
+      ],
+      "head": [
+        102,
+        29.11
+      ],
+      "tail": [
+        131.11,
+        46.36
+      ],
+      "label": " page 3",
+      "boundary": [
+        185.47,
+        61.53
+      ],
+      "nav": [
+        255,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "en",
+      "ord": 3,
+      "width": 930,
+      "title": [
+        102,
+        89.47
+      ],
+      "head": [
+        102,
+        43.11
+      ],
+      "tail": [
+        145.11,
+        46.36
+      ],
+      "label": " page 3",
+      "boundary": [
+        199.47,
+        61.53
+      ],
+      "nav": [
+        269,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "en",
+      "ord": 3,
+      "width": 960,
+      "title": [
+        102,
+        119.47
+      ],
+      "head": [
+        102,
+        73.11
+      ],
+      "tail": [
+        175.11,
+        46.36
+      ],
+      "label": " page 3",
+      "boundary": [
+        229.47,
+        61.53
+      ],
+      "nav": [
+        299,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "en",
+      "ord": 3,
+      "width": 998,
+      "title": [
+        102,
+        81.47
+      ],
+      "head": [
+        102,
+        35.11
+      ],
+      "tail": [
+        137.11,
+        46.36
+      ],
+      "label": " page 3",
+      "boundary": [
+        191.47,
+        61.53
+      ],
+      "nav": [
+        261,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    },
+    {
+      "lang": "en",
+      "ord": 3,
+      "width": 1040,
+      "title": [
+        102,
+        89.47
+      ],
+      "head": [
+        102,
+        43.11
+      ],
+      "tail": [
+        145.11,
+        46.36
+      ],
+      "label": " page 3",
+      "boundary": [
+        199.47,
+        61.53
+      ],
+      "nav": [
+        269,
+        87
+      ],
+      "scrollX": 0,
+      "visible": true,
+      "fits": true
+    }
+  ],
+  "capture": {
+    "injected": 1,
+    "decoded": false,
+    "naturalWidth": 0,
+    "alert": 0,
+    "returned": true
+  },
+  "subCalls": [
+    "app_info",
+    "artist_directory_read",
+    "artist_directory_sync",
+    "backup_status",
+    "capture_history",
+    "change_setting",
+    "convert_eagle_smart_folders",
+    "current_library",
+    "double_click",
+    "import_tasks",
+    "interface_language",
+    "log_timing",
+    "plan_legacy_names",
+    "recovery",
+    "reference_groups",
+    "registered_libraries",
+    "runtime_status",
+    "safe_mode",
+    "save_memory",
+    "shell_settings",
+    "subscription_browse",
+    "subscription_collected",
+    "subscription_old_images",
+    "subscription_status",
+    "subscriptions",
+    "tagging_status",
+    "take_collection_request",
+    "take_open_request",
+    "take_opened_files",
+    "ui_scale",
+    "update_status",
+    "workspace_browse",
+    "workspace_directories",
+    "workspace_status",
+    "workspace_tag_groups"
+  ],
+  "captureCalls": [
+    "app_info",
+    "backup_status",
+    "capture_history",
+    "convert_eagle_smart_folders",
+    "current_library",
+    "double_click",
+    "import_tasks",
+    "interface_language",
+    "log_timing",
+    "plan_legacy_names",
+    "recovery",
+    "reference_groups",
+    "registered_libraries",
+    "runtime_status",
+    "safe_mode",
+    "save_memory",
+    "shell_settings",
+    "subscription_status",
+    "tagging_status",
+    "take_collection_request",
+    "take_open_request",
+    "take_opened_files",
+    "ui_scale",
+    "update_status",
+    "workspace_browse",
+    "workspace_directories",
+    "workspace_status",
+    "workspace_tag_groups"
+  ],
+  "errors": [],
+  "missing": [],
+  "outside": [],
+  "console": []
+}

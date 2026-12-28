@@ -1,0 +1,188 @@
+diff --git a/src/pixiv/PixivViewer.transition.test.tsx b/src/pixiv/PixivViewer.transition.test.tsx
+index 3b6184972db1b557a9a5c66223548e2867953097..4c8ec3d02652fc787ebe7d74e8d7ee3e10a02d3e 100644
+--- a/src/pixiv/PixivViewer.transition.test.tsx
++++ b/src/pixiv/PixivViewer.transition.test.tsx
+@@ -262,6 +262,21 @@ describe("多页作品", () => {
+     await waitFor(() => expect(queryViewer()).toBeNull());
+   });
+ 
++  it("长作品名省略时，作品内页码单独保留，翻页时一起更新", async () => {
++    const title = "Mountain reflections and morning mist".repeat(3);
++    works[2].title = title;
++    works[2].pages[1].sourcePage = 11;
++    renderHome();
++    fireEvent.contextMenu(await screen.findByRole("option", { name: new RegExp(title) }));
++    fireEvent.click(await screen.findByRole("menuitem", { name: /^打开/ }));
++    await waitFor(() => expect(viewer().dataset.flight).toBeUndefined(), LANDED);
++    const suffix = () => viewer().querySelector(".viewer-title-tail")?.textContent;
++    expect(suffix()).toBe("第 1 页");
++    fireEvent.keyDown(viewer(), { key: "ArrowRight" });
++    expect(suffix()).toBe("第 12 页");
++    expect(viewerTitle()).toBe(`${title}，第 12 页`);
++  });
++
+   it("托盘第 2 页打开、翻到第 3 页关上：飞回第 3 页，焦点落在它上面", async () => {
+     renderHome();
+     await openTrayOf5();
+diff --git a/src/pixiv/PixivViewer.tsx b/src/pixiv/PixivViewer.tsx
+index 57f2614a442947b76d589db664b79785f6e55fa4..e4c881ad0c1fef6720cb55f9d3fa9b71462bb2c3 100644
+--- a/src/pixiv/PixivViewer.tsx
++++ b/src/pixiv/PixivViewer.tsx
+@@ -106,7 +106,10 @@ export function PixivViewer({
+   };
+   const name =
+     work.pageCount > 1
+-      ? t("subscriptions:browse.pageCard", { title: work.title, page: work.pages[page].sourcePage + 1 })
++      ? pageName(
++          work.title,
++          t("subscriptions:browse.pageCard", { title: work.title, page: work.pages[page].sourcePage + 1 }),
++        )
+       : work.title;
+   return (
+     <ViewerShell
+@@ -164,6 +167,13 @@ export function PixivViewer({
+   );
+ }
+ 
++/** 分隔标点随作品名一起省略，保留译文里的页码。若译文不以作品名开头，就显示原文。 */
++function pageName(title: string, label: string) {
++  if (!label.startsWith(title)) return label;
++  const tail = label.slice(title.length).replace(/^\p{P}+/u, "");
++  return { head: label.slice(0, label.length - tail.length), tail };
++}
++
+ /** 只在最后一张使用墙的分页状态。限流与墙尾一样，时间到了只解锁，不自动重试。 */
+ function useViewerBoundary(status?: WallStatus): ViewerBoundary | undefined {
+   const { t } = useTranslation("subscriptions");
+diff --git a/src/viewer/ViewerBar.test.tsx b/src/viewer/ViewerBar.test.tsx
+index b3360fdb90846d040f90dc571758616b89f7d2db..d584734c7ed3b06ecf2f59324e11a119a5d433af 100644
+--- a/src/viewer/ViewerBar.test.tsx
++++ b/src/viewer/ViewerBar.test.tsx
+@@ -6,9 +6,11 @@ import { Viewer } from "./Viewer";
+ 
+ const card = { id: "a", width: 1600, height: 1200, thumbnail: "", adult: false };
+ const NAME = "ref_color_study_0147_p0.jpg";
++let originalName = NAME;
+ let stageWidth = 653;
+ 
+ beforeEach(() => {
++  originalName = NAME;
+   vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => stageWidth);
+   vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(800);
+   Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 1 });
+@@ -17,7 +19,7 @@ beforeEach(() => {
+   fakeBackend.typed({
+     image: (args) => ({
+       id: args.imageId,
+-      originalName: NAME,
++      originalName,
+       width: 1600,
+       height: 1200,
+       folders: [],
+@@ -188,6 +190,14 @@ function drags(from: Element): boolean {
+   return false;
+ }
+ 
++it("长文件名保留完整页码，不把第一个数字和前缀一起省掉", async () => {
++  originalName = "ref_color_study_0147_p1002.png";
++  const bar = show(653, { inspectorOpen: true });
++  const suffix = await within(bar).findByText("_p1002.png");
++  expect(bar.querySelector(".viewer-title")!.textContent).toBe(originalName);
++  expect(drags(suffix)).toBe(true);
++});
++
+ it("文件名、空白、序号和组间空隙都能拖动窗口，按钮不能", async () => {
+   const bar = show(960);
+   const head = await within(bar).findByText("ref_color_study_0147");
+diff --git a/src/viewer/ViewerBar.tsx b/src/viewer/ViewerBar.tsx
+index f654414bf353e8b10bad81cf1b9a2cdc8d14d32f..83f7d66757fffdbdad91f3ac6616262be6dfa64e 100644
+--- a/src/viewer/ViewerBar.tsx
++++ b/src/viewer/ViewerBar.tsx
+@@ -88,10 +88,13 @@ function plan({
+ }
+ 
+ /** 文件名放不下时从中间省略：末尾的页码和扩展名单独一段，只截前一段。 */
+-const NAME_TAIL = /^(.{6,}?)(.{3}\.[A-Za-z0-9]{2,5})$/su;
++const NAME_TAIL = /^(.{6,}?)((?:_p\d{1,5}|.{3})\.[A-Za-z0-9]{2,5})$/su;
++
++/** 调用方知道要留住哪一段时直接分开传，普通文件名由顶行拆分。 */
++export type ViewerName = string | { head: string; tail: string } | null;
+ 
+ type Props = {
+-  name: string | null;
++  name: ViewerName;
+   position?: { index: number; total: number };
+   boundary?: ViewerBoundary;
+   onBack: () => void;
+@@ -172,7 +175,8 @@ export function ViewerBar({
+   const targetLabel = t(target === "fit" ? "tools.fit" : "originalPixels");
+   const modeIcon = (shown: "fit" | "pixels") =>
+     shown === "pixels" ? <OneToOne size={16} /> : <Scan size={16} strokeWidth={1.75} trigger="none" />;
+-  const [head, tail] = NAME_TAIL.exec(name ?? "")?.slice(1) ?? [name];
++  const [head, tail] =
++    name && typeof name === "object" ? [name.head, name.tail] : (NAME_TAIL.exec(name ?? "")?.slice(1) ?? [name]);
+ 
+   const counter = position ? `${formatNumber(position.index + 1)} / ${total}` : null;
+ 
+@@ -203,7 +207,7 @@ export function ViewerBar({
+         </Tip>
+       )}
+       <div className="viewer-caption">
+-        <Tip label={name}>
++        <Tip label={tail ? `${head}${tail}` : head}>
+           <span className={show.name ? "viewer-title" : "viewer-title sr-only"}>
+             <span className="viewer-title-head">{head}</span>
+             {tail && <span className="viewer-title-tail">{tail}</span>}
+diff --git a/src/viewer/ViewerShell.tsx b/src/viewer/ViewerShell.tsx
+index 77d172b735f1c846abecd5c40ff4d8589060362a..363ccccc96306e0462550acce7120b284ab491e6 100644
+--- a/src/viewer/ViewerShell.tsx
++++ b/src/viewer/ViewerShell.tsx
+@@ -13,7 +13,7 @@ import { type KeymapAction, keymapRegistry } from "../keymap/registry";
+ import type { DockItem } from "../ui/Dock";
+ import { isMenuKey, openMenuAt } from "../ui/menuKey";
+ import { DarkroomMenu } from "../ui/Menu";
+-import { ViewerBar, type ViewerBoundary } from "./ViewerBar";
++import { ViewerBar, type ViewerBoundary, type ViewerName } from "./ViewerBar";
+ import { useViewerTransition } from "./viewerTransition";
+ import type { ViewerStage } from "./useViewerStage";
+ 
+@@ -69,7 +69,7 @@ export function ViewerShell({
+   loaded?: { src: string | null; settled: boolean } | null;
+   /** 黑白预览开着（图片页）：随图的位置一起告诉查看器层，飞行元素跟着黑白。 */
+   grayscale?: boolean;
+-  name: string | null;
++  name: ViewerName;
+   position?: { index: number; total: number };
+   boundary?: ViewerBoundary;
+   onBack: () => void;
+diff --git a/src/viewer/viewer.css b/src/viewer/viewer.css
+index fa53052cf9312a9b5e337db1c2d371d97b492f4a..4b9a34eab491dbeb64ef71832c82214a6722a582 100644
+--- a/src/viewer/viewer.css
++++ b/src/viewer/viewer.css
+@@ -352,9 +352,26 @@
+ .viewer-caption:has(.viewer-title:not(.sr-only)) {
+   padding: 0 56px 0 6px;
+ }
++/* 有页码时先借用拖窗留白，窄处仍留 16px。标题有 116px 后再逐步还到 56px。 */
++.viewer-caption:has(.viewer-title:not(.sr-only) .viewer-title-tail) {
++  padding-right: 16px;
++}
++.viewer-caption:not(:has(.viewer-boundary)) .viewer-title:has(.viewer-title-tail) {
++  max-width: max(116px, 100% - 40px);
++}
+ .viewer-caption:has(.viewer-title:not(.sr-only)):has(.viewer-boundary) {
+   padding-right: 8px;
+ }
++/* 末页提示也占顶行。作品名连一个字和省略号都放不下时，只留页码。 */
++.viewer-caption:has(.viewer-boundary) .viewer-title:has(.viewer-title-tail) {
++  flex: 1;
++  container: viewer-name / inline-size;
++}
++@container viewer-name (width < 5.5em) {
++  .viewer-title-head {
++    width: 0;
++  }
++}
+ .viewer-title {
+   display: flex;
+   min-width: 0;

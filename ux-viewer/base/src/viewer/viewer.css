@@ -1,0 +1,637 @@
+/* 查看器是一整张纸：顶行与左右两张纸同色，画的底色只在舞台里。纸自己裁圆角；顶行不用毛玻璃，
+   毛玻璃会让纸另成一层，躲过主区的圆角裁切，在角上露出底色。 */
+.viewer {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: flex;
+  flex-direction: column;
+  overflow: clip;
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font);
+}
+
+/* 查看器本身只是接住按键的焦点落点（打开时获得焦点），不画焦点框；其中的按钮照常画。 */
+
+.viewer:focus-visible {
+  outline: none;
+}
+
+.viewer-visible-pin {
+  display: grid;
+  place-items: center;
+}
+
+.viewer-visible-pin > svg {
+  grid-area: 1 / 1;
+}
+
+/* 开合过渡（#449）：图片飞行时查看器的底色淡入盖住墙，顶栏 到位后才进入；返回时顶行与底色先后淡完，画幅最后落地。 */
+
+.viewer[data-flight="fly-in"],
+.viewer[data-flight="fade-in"] {
+  animation: viewer-enter var(--t-slow) var(--ease) both;
+}
+
+.viewer[data-flight="fly-in"] .viewer-bar {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.viewer[data-flight="land"] {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t) var(--ease);
+}
+
+.viewer[data-flight="land"] .viewer-bar,
+.viewer[data-flight="fade-out"] .viewer-bar {
+  opacity: 0;
+  transition-duration: var(--t-fast);
+}
+
+.viewer[data-flight="fade-out"] {
+  opacity: 0;
+  scale: 0.98;
+  pointer-events: none;
+  transition:
+    opacity var(--t) var(--ease),
+    scale var(--t) var(--ease);
+}
+
+/* 浮起的详情面板盖在图片墙右边：图片页的查看器让出被盖住的那一段，上一张 / 下一张不被面板挡住（#1118）。 */
+
+.app-body:has(> .inspector[data-float][data-collapsed="false"]) .wall-host .viewer:not([data-focus]) {
+  right: calc(var(--inspector-width) - 2 * var(--sheet-gap));
+}
+
+@keyframes viewer-enter {
+  from {
+    opacity: 0;
+  }
+}
+
+/* 飞行元素在查看器之上，裁在图片墙所在的区域里。 */
+
+.viewer-flight {
+  position: absolute;
+  inset: 0;
+  z-index: 9;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.viewer-flight[data-window] {
+  position: fixed;
+  z-index: var(--z-fx);
+}
+
+/* 正在飞的那一格：飞行元素代替它。用透明度而不是 visibility，墙要把焦点接回它。 */
+
+[data-wall-item][data-flying] {
+  opacity: 0;
+}
+
+.viewer-flier {
+  position: absolute;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--ground-mid);
+}
+.viewer-flier[data-background="dark"] {
+  background: var(--ground-dark);
+}
+.viewer-flier[data-background="light"] {
+  background: var(--ground-light);
+}
+/* Leave the stage's checker at its actual pitch and origin, outside the scaled bitmap. */
+.viewer-flier[data-background="checker"] {
+  background: transparent;
+}
+
+/* Only the card backing fades. The safety veil owns ::after, above both images. */
+.viewer-flier::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--card);
+  animation: viewer-card-out var(--t-slow) var(--ease) both;
+}
+.viewer-flier[data-returning]::before {
+  animation: viewer-card-in var(--t-slow) var(--ease) both;
+}
+@keyframes viewer-card-out {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes viewer-card-in {
+  0%,
+  60% {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.viewer-flier img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* Keep the original orientation through the large part of the flight. Dissolve to the
+   wall orientation at thumbnail size instead of animating a mirror through zero width. */
+.viewer-flier[data-oriented] {
+  overflow: visible;
+}
+.viewer-flier[data-oriented] img {
+  border-radius: inherit;
+}
+.viewer-flier[data-oriented] img:first-child {
+  animation: viewer-orientation-out var(--t-slow) var(--ease) both;
+}
+.viewer-flier[data-oriented] img:last-child {
+  position: absolute;
+  inset: 0;
+  animation: viewer-orientation-in var(--t-slow) var(--ease) both;
+}
+@keyframes viewer-orientation-out {
+  0%,
+  60% {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes viewer-orientation-in {
+  0%,
+  60% {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.viewer-flier[data-fading] {
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+/* 图片飞行时墙外的界面（侧栏、顶栏、详情面板）退到背景。主区的容器查询自成层叠上下文，盖不住整个窗口，所以各盖各的。 */
+
+/* 浮起的面板不在其中，才能盖在主区上；订阅页的详情面板照旧（订阅页另在重做）。 */
+.app-body > :is(.inspector:not([data-float]), .pw-inspector),
+.app-main > .topbar {
+  position: relative;
+}
+
+.app-body > :is(.sidebar-slot, .inspector)::after,
+.app-main > .topbar::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  background: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--t-slow) var(--ease);
+}
+
+.app-body:has(.viewer-flight[data-dim]) > :is(.sidebar-slot, .inspector)::after,
+.app-body:has(.viewer-flight[data-dim]) .app-main > .topbar::after {
+  opacity: 0.6;
+}
+
+/* Keep the wall mounted at its old size so returning to a tile doesn't reflow it. */
+.app-main:has(.wall-host .viewer:not([inert]) .viewer-bar) > .topbar {
+  visibility: hidden;
+}
+.app-main:has(.wall-host .viewer-bar) .trash-bar {
+  display: none;
+}
+.app-main > .wall-host .viewer:has(.viewer-bar) {
+  top: calc(-1 * var(--page-topbar-h));
+}
+
+/* Focus is local to this viewer. Never write the user's saved pane widths or open states. */
+.app-body:has(.viewer[data-focus]) > :is(.side-sheet, .inspector),
+.app-shell:has(.app-workspace:not([hidden]) .viewer[data-focus]) .rail {
+  visibility: hidden;
+}
+:is(.main-shadow, .pw-main, .app-main-centered):has(.viewer[data-focus]) {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-sidebar-float);
+  margin: 0;
+  border-radius: 0;
+}
+.main-clip:has(.viewer[data-focus]) {
+  --sidebar-offset: 0px;
+}
+.app-main:has(.viewer[data-focus]),
+.main-clip:has(.viewer[data-focus]) .wall-host {
+  transition: none;
+  border-radius: 0;
+}
+.app-main:has(.viewer[data-focus])::before {
+  display: none;
+}
+.viewer[data-focus] {
+  border-radius: 0;
+}
+.viewer[data-focus] .viewer-bar {
+  position: absolute;
+  inset: 0 0 auto;
+  transition:
+    translate var(--t) var(--ease),
+    opacity var(--t) var(--ease);
+}
+.viewer[data-focus] .viewer-bar[inert] {
+  translate: 0 -100%;
+}
+.viewer[data-focus] .viewer-bar:not([inert]) {
+  box-shadow: var(--shadow-pop);
+}
+.viewer-bar[inert] {
+  opacity: 0;
+  pointer-events: none;
+}
+.viewer-bar {
+  height: var(--page-topbar-h);
+  min-height: var(--page-topbar-h);
+  flex: none;
+  position: relative;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  padding: 0 8px;
+  background-color: inherit;
+  transition: opacity var(--t) var(--ease);
+}
+.viewer-bar::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 1px;
+  background: var(--line);
+  pointer-events: none;
+}
+/* 舞台选深灰时顶行用深色方案。日间整张查看器一块深灰，免得一条亮白压在画上；夜间的纸本来就暗，仍与左右两张纸同色。
+   底色写在 .viewer 上，light-dark() 才跟着窗口主题走，顶行只继承结果。 */
+.viewer[data-darkroom] {
+  background: light-dark(var(--ground-dark), var(--surface));
+}
+.viewer[data-darkroom] .viewer-bar,
+.k-popup[data-darkroom] {
+  color-scheme: dark;
+  color: var(--ink);
+}
+.k-popup[data-darkroom] {
+  background: var(--viewer-dark-glass);
+  backdrop-filter: var(--glass-blur);
+}
+/* 夜间顶行就是平常的纸，菜单也用平常的菜单底。 */
+:root[data-theme="dark"] .k-popup[data-darkroom] {
+  background: var(--paper-0);
+  backdrop-filter: var(--popup-blur);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .k-popup[data-darkroom] {
+    background: var(--paper-0);
+    backdrop-filter: var(--popup-blur);
+  }
+}
+/* 日间那块深灰上不画主区上沿的亮边；夜间的亮边很淡，照旧。 */
+:root[data-theme="light"] .app-main:has(.viewer[data-darkroom])::before {
+  box-shadow: none;
+}
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .app-main:has(.viewer[data-darkroom])::before {
+    box-shadow: none;
+  }
+}
+/* 静止时主区的纸影只留 .main-shadow 一层：两层叠着，左上角的描边比别的角深。 */
+.main-clip:has(.viewer:not([data-flight])) > .app-main {
+  box-shadow: none;
+}
+.viewer-bar .k-icon-btn {
+  flex: none;
+  width: var(--h);
+  height: var(--h);
+  color: var(--ink-2);
+}
+.viewer-bar .k-icon-btn:hover:not(:disabled) {
+  color: var(--ink);
+}
+.viewer-bar .k-icon-btn:disabled {
+  opacity: var(--disabled-opacity);
+}
+.viewer-bar .viewer-back {
+  height: var(--h);
+}
+.viewer-caption {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 8px;
+  overflow: hidden;
+}
+/* 文件名右边总留一段空白，看得出这里能拖；文件名收起时不占内距，免得把“更多”挤出去。 */
+.viewer-caption:has(.viewer-title:not(.sr-only)) {
+  padding: 0 56px 0 6px;
+}
+.viewer-caption:has(.viewer-title:not(.sr-only)):has(.viewer-boundary) {
+  padding-right: 8px;
+}
+.viewer-title {
+  display: flex;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: pre;
+  font-weight: 600;
+  font-size: 13px;
+}
+/* 省略号写在前一段上，末尾的页码和扩展名留着。 */
+.viewer-title-head {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: inherit;
+}
+.viewer-title-tail {
+  flex: none;
+}
+.viewer-boundary {
+  flex: none;
+  margin-left: auto;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.viewer-navigation,
+.viewer-zoom {
+  display: flex;
+  align-items: center;
+  flex: none;
+}
+.viewer-navigation .k-icon-btn {
+  width: 28px;
+}
+.viewer-index {
+  text-align: center;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+/* 分组只靠间距：组之间 10 px，组内 2 px 或紧挨着。 */
+.viewer-zoom,
+.viewer-tools {
+  margin-left: 10px;
+}
+.viewer-focus,
+.viewer-details {
+  margin-left: 2px;
+}
+.viewer-bar .k-win-ctrls {
+  margin-left: 8px;
+}
+.viewer-bar .viewer-zoom-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: 72px;
+}
+.viewer-zoom-toggle output {
+  min-width: 29px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.viewer-zoom-icon {
+  display: grid;
+}
+.viewer-zoom-icon > * {
+  grid-area: 1 / 1;
+  transition:
+    opacity var(--t-fast) var(--ease),
+    scale var(--t-fast) var(--ease);
+}
+.viewer-zoom-icon > :last-child,
+.viewer-zoom-toggle:hover .viewer-zoom-icon > :first-child {
+  opacity: 0;
+  scale: 0.7;
+}
+.viewer-zoom-toggle:hover .viewer-zoom-icon > :last-child {
+  opacity: 1;
+  scale: 1;
+}
+.viewer-tools {
+  display: flex;
+  flex: none;
+}
+.viewer-tools .k-dock {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+.viewer-tools .k-dock-item {
+  height: var(--h);
+  width: var(--h);
+  border-radius: var(--r-s);
+}
+.viewer-tools .k-dock-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.viewer-tools .k-dock-sel {
+  border-radius: var(--r-s);
+}
+/* 组间空隙：6 px 加左右各 2 px 的按钮间距，共 10 px（ViewerDock.tsx 的 NEXT_GROUP）。 */
+.viewer-tools .k-dock-sep {
+  width: 6px;
+  margin: 0;
+  background: none;
+}
+.viewer-tools .k-dock-tip {
+  top: calc(100% + 10px);
+  bottom: auto;
+}
+/* 停手后纸不动，只淡出按钮：文件名、序号、窗口按钮和开着的观察标记都留着（ViewerShell.tsx 的 fades）。 */
+.viewer-bar .k-icon-btn {
+  transition:
+    background-color var(--t-fast),
+    color var(--t-fast),
+    opacity var(--t-slow) var(--ease);
+}
+.viewer-tools .k-dock > * {
+  transition: opacity var(--t-slow) var(--ease);
+}
+.viewer[data-idle] .viewer-bar .k-icon-btn,
+.viewer[data-idle] .viewer-tools .k-dock > * {
+  opacity: 0;
+}
+.viewer[data-idle] .viewer-tools :is([data-dock-id="flip"], [data-dock-id="grayscale"]):has([aria-pressed="true"]) {
+  opacity: 1;
+}
+.viewer[data-monochrome] .viewer-stage img {
+  filter: grayscale(1);
+}
+
+.viewer-stage {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+  background: var(--ground-mid);
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+}
+
+.viewer-stage img {
+  display: block;
+  position: absolute;
+  max-width: none;
+}
+
+.viewer-stage:active {
+  cursor: grabbing;
+}
+
+.viewer-stage[data-background="dark"] {
+  background: var(--ground-dark);
+}
+
+.viewer-stage[data-background="light"] {
+  background: var(--ground-light);
+}
+
+.viewer-stage[data-background="checker"] {
+  background: repeating-conic-gradient(var(--checker-a) 0% 25%, var(--checker-b) 0% 50%) 0 0 / 24px 24px;
+}
+
+/* 背景色块：dock 与托盘里的图标，颜色与舞台底色一致。 */
+
+.viewer-swatch {
+  display: block;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-xs);
+  background: var(--ground-mid);
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+
+.viewer-swatch[data-ground="dark"] {
+  background: var(--ground-dark);
+}
+
+.viewer-swatch[data-ground="light"] {
+  background: var(--ground-light);
+}
+
+.viewer-swatch[data-ground="checker"] {
+  background: repeating-conic-gradient(var(--checker-a) 0% 25%, var(--checker-b) 0% 50%) 0 0 / 8px 8px;
+}
+
+.viewer-message {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  margin: 0;
+  padding: 12px 16px;
+  border-radius: var(--r);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
+  text-align: center;
+  cursor: default;
+}
+
+.viewer-message p {
+  margin: 0 0 8px;
+}
+
+/* 框出的局部（#65）：按原图像素记，随缩放平移换算位置；外面压暗，三分线辅助构图。 */
+
+.viewer-crop {
+  position: absolute;
+  box-sizing: border-box;
+  outline: 1.5px solid var(--on-solid);
+  box-shadow: 0 0 0 100000px var(--overlay);
+  pointer-events: none;
+  background:
+    linear-gradient(var(--guide), var(--guide)) 33.33% 0 / 1px 100% no-repeat,
+    linear-gradient(var(--guide), var(--guide)) 66.66% 0 / 1px 100% no-repeat,
+    linear-gradient(var(--guide), var(--guide)) 0 33.33% / 100% 1px no-repeat,
+    linear-gradient(var(--guide), var(--guide)) 0 66.66% / 100% 1px no-repeat;
+}
+
+/* 黑白预览（G）：只给位图本身加滤镜，关掉时规则不匹配，没有额外合成。 */
+
+.viewer-stage img[data-grayscale],
+.viewer-flier[data-grayscale] img {
+  filter: grayscale(1);
+}
+
+.viewer-flier[data-returning][data-grayscale][data-veiled="false"]:not([data-oriented]) img {
+  animation: viewer-restore-color var(--t-slow) var(--ease) both;
+}
+.viewer-flier[data-oriented][data-grayscale][data-veiled="false"] img:last-child {
+  filter: none;
+}
+@keyframes viewer-restore-color {
+  0%,
+  50% {
+    filter: grayscale(1);
+  }
+  to {
+    filter: grayscale(0);
+  }
+}
+
+/* 200% 缩放、详情面板浮着时，两颗翻页和“更多”共用 96 px（ViewerBar.tsx 的 TIGHT 是同一条线）。 */
+.viewer {
+  container: viewer / inline-size;
+}
+@container viewer (max-width: 131px) {
+  .viewer-bar {
+    padding-inline: 0;
+  }
+  .viewer-tools {
+    margin-left: 0;
+  }
+  .viewer-tools .k-dock {
+    gap: 0;
+  }
+  .viewer-tools .k-dock-sep {
+    display: none;
+  }
+}
+
+/* Three 40px buttons, gaps, padding and both 8px margins need 156px. */
+@container viewer (max-width: 155px) {
+  .viewer-crop-tools .k-dock {
+    padding: 4px;
+    gap: 0;
+  }
+  .viewer-crop-tools .k-dock-item {
+    width: min(var(--h), calc((100cqw - 24px) / 3));
+    height: var(--h);
+  }
+}
