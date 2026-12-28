@@ -1,0 +1,3004 @@
+[
+  [
+    "info",
+    "%cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold"
+  ],
+  {
+    "label": "initial",
+    "notes": [],
+    "events": [
+      {
+        "name": "browse",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "all"
+            },
+            "conditions": {
+              "conditions": []
+            },
+            "cursor": null,
+            "limit": 35,
+            "knownPlaceholders": [],
+            "stackSets": true
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "result": [
+          "p1-900x1200",
+          "p2-1200x900",
+          "p3-300x300",
+          "p4-600x900",
+          "p5-4800x2700",
+          "p6-900x1500",
+          "p7-1500x1200",
+          "p8-900x1200",
+          "p9-2700x4800",
+          "p10-1200x1500",
+          "p11-300x300",
+          "p12-2100x1500",
+          "p13-900x1200",
+          "p14-1200x900",
+          "p15-300x300",
+          "p16-600x900",
+          "p17-4800x2700",
+          "p18-900x1500",
+          "p19-1500x1200",
+          "p20-900x1200",
+          "p21-2700x4800",
+          "p22-1200x1500",
+          "p23-300x300",
+          "p24-2100x1500"
+        ]
+      }
+    ],
+    "focus": "DIV k-popup k-groups-pop",
+    "aria": "标签分组",
+    "size": [
+      1440,
+      900
+    ],
+    "box": [
+      {
+        "x": 328,
+        "y": 64,
+        "width": 640,
+        "height": 323,
+        "top": 64,
+        "right": 968,
+        "bottom": 387,
+        "left": 328
+      }
+    ],
+    "bar": "",
+    "popup": "瞳色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n青瞳\n2\n冰蓝瞳\n2\n灰蓝瞳\n1\n靛蓝瞳\n1\n海蓝瞳\n1\n深蓝瞳\n1\n浅蓝瞳\n1\n蓝绿瞳\n1\n金色外圈的蓝瞳\n1\n月光下由深蓝渐变到浅蓝的眼睛\n1\n冷色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n轮廓光\n7\n角色\n任一成员\n角色：蓝瞳\n3\n光线\n任一成员\n逆光\n7\n侧光\n5\n其他\n任一成员\n编辑分组",
+    "buttons": [
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ]
+    ],
+    "text": "瞳\n1\n深蓝瞳\n1\n浅蓝瞳\n1\n蓝绿瞳\n1\n金色外圈的蓝瞳\n1\n月光下由深蓝渐变到浅蓝的眼睛\n1\n冷色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n轮廓光\n7\n角色\n任一成员\n角色：蓝瞳\n3\n光线\n任一成员\n逆光\n7\n侧光\n5\n其他\n任一成员\n编辑分组"
+  },
+  {
+    "label": "resolving",
+    "notes": [],
+    "events": [
+      {
+        "name": "pending",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "t1",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t2",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t3",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t4",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t5",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t6",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t7",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t8",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t9",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t10",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t11",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t12",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "result": null
+      }
+    ],
+    "focus": "BUTTON group-any",
+    "aria": "按“瞳色”任一标签查找",
+    "size": [
+      1440,
+      900
+    ],
+    "box": [
+      {
+        "x": 328,
+        "y": 64,
+        "width": 640,
+        "height": 323,
+        "top": 64,
+        "right": 968,
+        "bottom": 387,
+        "left": 328
+      }
+    ],
+    "bar": "…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n…",
+    "popup": "瞳色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n青瞳\n2\n冰蓝瞳\n2\n灰蓝瞳\n1\n靛蓝瞳\n1\n海蓝瞳\n1\n深蓝瞳\n1\n浅蓝瞳\n1\n蓝绿瞳\n1\n金色外圈的蓝瞳\n1\n月光下由深蓝渐变到浅蓝的眼睛\n1\n冷色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n轮廓光\n7\n角色\n任一成员\n角色：蓝瞳\n3\n光线\n任一成员\n逆光\n7\n侧光\n5\n其他\n任一成员\n编辑分组",
+    "buttons": [
+      [
+        "任一成员",
+        "true"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ]
+    ],
+    "text": "瞳\n1\n深蓝瞳\n1\n浅蓝瞳\n1\n蓝绿瞳\n1\n金色外圈的蓝瞳\n1\n月光下由深蓝渐变到浅蓝的眼睛\n1\n冷色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n轮廓光\n7\n角色\n任一成员\n角色：蓝瞳\n3\n光线\n任一成员\n逆光\n7\n侧光\n5\n其他\n任一成员\n编辑分组"
+  },
+  {
+    "label": "failure",
+    "notes": [],
+    "events": [],
+    "focus": "BUTTON k-groups-btn",
+    "aria": "标签分组",
+    "size": [
+      1440,
+      900
+    ],
+    "box": [],
+    "bar": "…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n重试",
+    "buttons": [],
+    "text": "\n356\n回收站\n12\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n、\n或\n…\n重试\n详情\n出了点问题，详情在运行日志里\n出了点问题，详情在运行日志里\n标签分组"
+  },
+  {
+    "label": "recovered",
+    "notes": [],
+    "events": [
+      {
+        "name": "resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "t1",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t2",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t3",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t4",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t5",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t6",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t7",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t8",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t9",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t10",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t11",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t12",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "result": {
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t1",
+                    "namespace": "general",
+                    "name": "蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": [
+                    {
+                      "tag": {
+                        "id": "t16",
+                        "namespace": "general",
+                        "name": "雾蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "of": [
+                        "t1"
+                      ],
+                      "source": "builtin"
+                    }
+                  ]
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t2",
+                    "namespace": "general",
+                    "name": "天蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t3",
+                    "namespace": "general",
+                    "name": "青瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t4",
+                    "namespace": "general",
+                    "name": "冰蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t5",
+                    "namespace": "general",
+                    "name": "灰蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t6",
+                    "namespace": "general",
+                    "name": "靛蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t7",
+                    "namespace": "general",
+                    "name": "海蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t8",
+                    "namespace": "general",
+                    "name": "深蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t9",
+                    "namespace": "general",
+                    "name": "浅蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t10",
+                    "namespace": "general",
+                    "name": "蓝绿瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t11",
+                    "namespace": "general",
+                    "name": "金色外圈的蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t12",
+                    "namespace": "general",
+                    "name": "月光下由深蓝渐变到浅蓝的眼睛",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                }
+              ],
+              "negate": false
+            }
+          ]
+        }
+      },
+      {
+        "name": "browse",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "all"
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t1",
+                        "namespace": "general",
+                        "name": "蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": [
+                        {
+                          "tag": {
+                            "id": "t16",
+                            "namespace": "general",
+                            "name": "雾蓝瞳",
+                            "untranslated": false,
+                            "hasExternal": true
+                          },
+                          "of": [
+                            "t1"
+                          ],
+                          "source": "builtin"
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t2",
+                        "namespace": "general",
+                        "name": "天蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t3",
+                        "namespace": "general",
+                        "name": "青瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t4",
+                        "namespace": "general",
+                        "name": "冰蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t5",
+                        "namespace": "general",
+                        "name": "灰蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t6",
+                        "namespace": "general",
+                        "name": "靛蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t7",
+                        "namespace": "general",
+                        "name": "海蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t8",
+                        "namespace": "general",
+                        "name": "深蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t9",
+                        "namespace": "general",
+                        "name": "浅蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t10",
+                        "namespace": "general",
+                        "name": "蓝绿瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t11",
+                        "namespace": "general",
+                        "name": "金色外圈的蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t12",
+                        "namespace": "general",
+                        "name": "月光下由深蓝渐变到浅蓝的眼睛",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    }
+                  ],
+                  "negate": false
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 35,
+            "knownPlaceholders": [],
+            "stackSets": true
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "result": [
+          "p1-900x1200",
+          "p2-1200x900",
+          "p3-300x300",
+          "p4-600x900",
+          "p5-4800x2700",
+          "p6-900x1500",
+          "p7-1500x1200",
+          "p8-900x1200",
+          "p9-2700x4800",
+          "p10-1200x1500",
+          "p11-300x300",
+          "p12-2100x1500",
+          "p13-900x1200",
+          "p16-600x900",
+          "p17-4800x2700",
+          "p21-2700x4800",
+          "p22-1200x1500",
+          "p23-300x300",
+          "p24-2100x1500"
+        ]
+      }
+    ],
+    "focus": "BODY ",
+    "aria": null,
+    "size": [
+      1440,
+      900
+    ],
+    "box": [],
+    "bar": "12 项任一\n蓝瞳\n、天蓝瞳\n、青瞳\n、冰蓝瞳\n19 张",
+    "buttons": [],
+    "text": "图库\n范围：全部图库\n全部图片\n1640\n工作参考\n1284\n私人收藏\n356\n回收站\n12\n12 项任一\n蓝瞳\n、天蓝瞳\n、青瞳\n、冰蓝瞳\n19 张\n详情\n出了点问题，详情在运行日志里\n出了点问题，详情在运行日志里"
+  },
+  {
+    "label": "negativeA",
+    "notes": [],
+    "events": [
+      {
+        "name": "resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "t1",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t2",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t3",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t4",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t5",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t6",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t7",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t8",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t9",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t10",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t11",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t12",
+                    "dismissed": []
+                  }
+                ],
+                "negate": true
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "result": {
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t1",
+                    "namespace": "general",
+                    "name": "蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": [
+                    {
+                      "tag": {
+                        "id": "t16",
+                        "namespace": "general",
+                        "name": "雾蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "of": [
+                        "t1"
+                      ],
+                      "source": "builtin"
+                    }
+                  ]
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t2",
+                    "namespace": "general",
+                    "name": "天蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t3",
+                    "namespace": "general",
+                    "name": "青瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t4",
+                    "namespace": "general",
+                    "name": "冰蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t5",
+                    "namespace": "general",
+                    "name": "灰蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t6",
+                    "namespace": "general",
+                    "name": "靛蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t7",
+                    "namespace": "general",
+                    "name": "海蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t8",
+                    "namespace": "general",
+                    "name": "深蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t9",
+                    "namespace": "general",
+                    "name": "浅蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t10",
+                    "namespace": "general",
+                    "name": "蓝绿瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t11",
+                    "namespace": "general",
+                    "name": "金色外圈的蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t12",
+                    "namespace": "general",
+                    "name": "月光下由深蓝渐变到浅蓝的眼睛",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                }
+              ],
+              "negate": true
+            }
+          ]
+        }
+      },
+      {
+        "name": "browse",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "all"
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t1",
+                        "namespace": "general",
+                        "name": "蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": [
+                        {
+                          "tag": {
+                            "id": "t16",
+                            "namespace": "general",
+                            "name": "雾蓝瞳",
+                            "untranslated": false,
+                            "hasExternal": true
+                          },
+                          "of": [
+                            "t1"
+                          ],
+                          "source": "builtin"
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t2",
+                        "namespace": "general",
+                        "name": "天蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t3",
+                        "namespace": "general",
+                        "name": "青瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t4",
+                        "namespace": "general",
+                        "name": "冰蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t5",
+                        "namespace": "general",
+                        "name": "灰蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t6",
+                        "namespace": "general",
+                        "name": "靛蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t7",
+                        "namespace": "general",
+                        "name": "海蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t8",
+                        "namespace": "general",
+                        "name": "深蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t9",
+                        "namespace": "general",
+                        "name": "浅蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t10",
+                        "namespace": "general",
+                        "name": "蓝绿瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t11",
+                        "namespace": "general",
+                        "name": "金色外圈的蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t12",
+                        "namespace": "general",
+                        "name": "月光下由深蓝渐变到浅蓝的眼睛",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    }
+                  ],
+                  "negate": true
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 35,
+            "knownPlaceholders": [],
+            "stackSets": true
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "result": [
+          "p14-1200x900",
+          "p15-300x300",
+          "p18-900x1500",
+          "p19-1500x1200",
+          "p20-900x1200"
+        ]
+      }
+    ],
+    "focus": "BODY ",
+    "aria": null,
+    "size": [
+      1440,
+      900
+    ],
+    "box": [],
+    "bar": "已排除 12 项\n蓝瞳\n、天蓝瞳\n、青瞳\n、冰蓝瞳\n5 张",
+    "buttons": [],
+    "text": "图库\n范围：全部图库\n全部图片\n1640\n工作参考\n1284\n私人收藏\n356\n回收站\n12\n已排除 12 项\n蓝瞳\n、天蓝瞳\n、青瞳\n、冰蓝瞳\n5 张\n详情\n出了点问题，详情在运行日志里\n出了点问题，详情在运行日志里"
+  },
+  {
+    "label": "contradiction",
+    "notes": [],
+    "events": [
+      {
+        "name": "resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "t1",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t2",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t3",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t4",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t5",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t6",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t7",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t8",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t9",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t10",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t11",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t12",
+                    "dismissed": []
+                  }
+                ],
+                "negate": true
+              },
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "t1",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t2",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t3",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t4",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t5",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t6",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t7",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t8",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t9",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t10",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t11",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t12",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "result": {
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t1",
+                    "namespace": "general",
+                    "name": "蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": [
+                    {
+                      "tag": {
+                        "id": "t16",
+                        "namespace": "general",
+                        "name": "雾蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "of": [
+                        "t1"
+                      ],
+                      "source": "builtin"
+                    }
+                  ]
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t2",
+                    "namespace": "general",
+                    "name": "天蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t3",
+                    "namespace": "general",
+                    "name": "青瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t4",
+                    "namespace": "general",
+                    "name": "冰蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t5",
+                    "namespace": "general",
+                    "name": "灰蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t6",
+                    "namespace": "general",
+                    "name": "靛蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t7",
+                    "namespace": "general",
+                    "name": "海蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t8",
+                    "namespace": "general",
+                    "name": "深蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t9",
+                    "namespace": "general",
+                    "name": "浅蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t10",
+                    "namespace": "general",
+                    "name": "蓝绿瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t11",
+                    "namespace": "general",
+                    "name": "金色外圈的蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t12",
+                    "namespace": "general",
+                    "name": "月光下由深蓝渐变到浅蓝的眼睛",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                }
+              ],
+              "negate": true
+            },
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t1",
+                    "namespace": "general",
+                    "name": "蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": [
+                    {
+                      "tag": {
+                        "id": "t16",
+                        "namespace": "general",
+                        "name": "雾蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "of": [
+                        "t1"
+                      ],
+                      "source": "builtin"
+                    }
+                  ]
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t2",
+                    "namespace": "general",
+                    "name": "天蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t3",
+                    "namespace": "general",
+                    "name": "青瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t4",
+                    "namespace": "general",
+                    "name": "冰蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t5",
+                    "namespace": "general",
+                    "name": "灰蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t6",
+                    "namespace": "general",
+                    "name": "靛蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t7",
+                    "namespace": "general",
+                    "name": "海蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t8",
+                    "namespace": "general",
+                    "name": "深蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t9",
+                    "namespace": "general",
+                    "name": "浅蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t10",
+                    "namespace": "general",
+                    "name": "蓝绿瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t11",
+                    "namespace": "general",
+                    "name": "金色外圈的蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t12",
+                    "namespace": "general",
+                    "name": "月光下由深蓝渐变到浅蓝的眼睛",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                }
+              ],
+              "negate": false
+            }
+          ]
+        }
+      },
+      {
+        "name": "browse",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "all"
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t1",
+                        "namespace": "general",
+                        "name": "蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": [
+                        {
+                          "tag": {
+                            "id": "t16",
+                            "namespace": "general",
+                            "name": "雾蓝瞳",
+                            "untranslated": false,
+                            "hasExternal": true
+                          },
+                          "of": [
+                            "t1"
+                          ],
+                          "source": "builtin"
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t2",
+                        "namespace": "general",
+                        "name": "天蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t3",
+                        "namespace": "general",
+                        "name": "青瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t4",
+                        "namespace": "general",
+                        "name": "冰蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t5",
+                        "namespace": "general",
+                        "name": "灰蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t6",
+                        "namespace": "general",
+                        "name": "靛蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t7",
+                        "namespace": "general",
+                        "name": "海蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t8",
+                        "namespace": "general",
+                        "name": "深蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t9",
+                        "namespace": "general",
+                        "name": "浅蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t10",
+                        "namespace": "general",
+                        "name": "蓝绿瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t11",
+                        "namespace": "general",
+                        "name": "金色外圈的蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t12",
+                        "namespace": "general",
+                        "name": "月光下由深蓝渐变到浅蓝的眼睛",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    }
+                  ],
+                  "negate": true
+                },
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t1",
+                        "namespace": "general",
+                        "name": "蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": [
+                        {
+                          "tag": {
+                            "id": "t16",
+                            "namespace": "general",
+                            "name": "雾蓝瞳",
+                            "untranslated": false,
+                            "hasExternal": true
+                          },
+                          "of": [
+                            "t1"
+                          ],
+                          "source": "builtin"
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t2",
+                        "namespace": "general",
+                        "name": "天蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t3",
+                        "namespace": "general",
+                        "name": "青瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t4",
+                        "namespace": "general",
+                        "name": "冰蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t5",
+                        "namespace": "general",
+                        "name": "灰蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t6",
+                        "namespace": "general",
+                        "name": "靛蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t7",
+                        "namespace": "general",
+                        "name": "海蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t8",
+                        "namespace": "general",
+                        "name": "深蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t9",
+                        "namespace": "general",
+                        "name": "浅蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t10",
+                        "namespace": "general",
+                        "name": "蓝绿瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t11",
+                        "namespace": "general",
+                        "name": "金色外圈的蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t12",
+                        "namespace": "general",
+                        "name": "月光下由深蓝渐变到浅蓝的眼睛",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    }
+                  ],
+                  "negate": false
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 35,
+            "knownPlaceholders": [],
+            "stackSets": true
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "result": []
+      }
+    ],
+    "focus": "BUTTON group-any",
+    "aria": "按“瞳色”任一标签查找",
+    "size": [
+      1440,
+      900
+    ],
+    "box": [
+      {
+        "x": 328,
+        "y": 64,
+        "width": 640,
+        "height": 323,
+        "top": 64,
+        "right": 968,
+        "bottom": 387,
+        "left": 328
+      }
+    ],
+    "bar": "12 项任一\n蓝瞳\n、天蓝瞳\n、青瞳\n、冰蓝瞳\n+1\n0 张",
+    "popup": "瞳色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n青瞳\n2\n冰蓝瞳\n2\n灰蓝瞳\n1\n靛蓝瞳\n1\n海蓝瞳\n1\n深蓝瞳\n1\n浅蓝瞳\n1\n蓝绿瞳\n1\n金色外圈的蓝瞳\n1\n月光下由深蓝渐变到浅蓝的眼睛\n1\n冷色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n轮廓光\n7\n角色\n任一成员\n角色：蓝瞳\n3\n光线\n任一成员\n逆光\n7\n侧光\n5\n其他\n任一成员\n编辑分组",
+    "buttons": [
+      [
+        "任一成员",
+        "true"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ]
+    ],
+    "text": "瞳\n1\n深蓝瞳\n1\n浅蓝瞳\n1\n蓝绿瞳\n1\n金色外圈的蓝瞳\n1\n月光下由深蓝渐变到浅蓝的眼睛\n1\n冷色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n轮廓光\n7\n角色\n任一成员\n角色：蓝瞳\n3\n光线\n任一成员\n逆光\n7\n侧光\n5\n其他\n任一成员\n编辑分组"
+  },
+  {
+    "label": "inspectZero",
+    "notes": [],
+    "events": [],
+    "focus": "BUTTON k-token-action is-20 is-condition-action",
+    "aria": "不再排除这个条件",
+    "size": [
+      1440,
+      900
+    ],
+    "box": [
+      {
+        "x": 364,
+        "y": 58,
+        "width": 360,
+        "height": 156,
+        "top": 58,
+        "right": 724,
+        "bottom": 214,
+        "left": 364
+      }
+    ],
+    "bar": "12 项任一\n蓝瞳\n、天蓝瞳\n、青瞳\n、冰蓝瞳\n+1\n0 张",
+    "popup": "已排除 12 项蓝瞳、\n或\n天蓝瞳、\n或\n青瞳、\n或\n冰蓝瞳、\n或\n灰蓝瞳、\n或\n靛蓝瞳、\n或\n海蓝瞳、\n或\n深蓝瞳、\n或\n浅蓝瞳、\n或\n蓝绿瞳、\n或\n金色外圈的蓝瞳、\n或\n月光下由深蓝渐变到浅蓝的眼睛\n12 项任一蓝瞳、\n或\n天蓝瞳、\n或\n青瞳、\n或\n冰蓝瞳、\n或\n灰蓝瞳、\n或\n靛蓝瞳、\n或\n海蓝瞳、\n或\n深蓝瞳、\n或\n浅蓝瞳、\n或\n蓝绿瞳、\n或\n金色外圈的蓝瞳、\n或\n月光下由深蓝渐变到浅蓝的眼睛",
+    "buttons": [],
+    "text": "蓝瞳、\n或\n月光下由深蓝渐变到浅蓝的眼睛\n12 项任一蓝瞳、\n或\n天蓝瞳、\n或\n青瞳、\n或\n冰蓝瞳、\n或\n灰蓝瞳、\n或\n靛蓝瞳、\n或\n海蓝瞳、\n或\n深蓝瞳、\n或\n浅蓝瞳、\n或\n蓝绿瞳、\n或\n金色外圈的蓝瞳、\n或\n月光下由深蓝渐变到浅蓝的眼睛"
+  },
+  {
+    "label": "removePositive",
+    "notes": [],
+    "events": [
+      {
+        "name": "resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "t1",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t2",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t3",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t4",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t5",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t6",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t7",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t8",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t9",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t10",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t11",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t12",
+                    "dismissed": []
+                  }
+                ],
+                "negate": true
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "result": {
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t1",
+                    "namespace": "general",
+                    "name": "蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": [
+                    {
+                      "tag": {
+                        "id": "t16",
+                        "namespace": "general",
+                        "name": "雾蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "of": [
+                        "t1"
+                      ],
+                      "source": "builtin"
+                    }
+                  ]
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t2",
+                    "namespace": "general",
+                    "name": "天蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t3",
+                    "namespace": "general",
+                    "name": "青瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t4",
+                    "namespace": "general",
+                    "name": "冰蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t5",
+                    "namespace": "general",
+                    "name": "灰蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t6",
+                    "namespace": "general",
+                    "name": "靛蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t7",
+                    "namespace": "general",
+                    "name": "海蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t8",
+                    "namespace": "general",
+                    "name": "深蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t9",
+                    "namespace": "general",
+                    "name": "浅蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t10",
+                    "namespace": "general",
+                    "name": "蓝绿瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t11",
+                    "namespace": "general",
+                    "name": "金色外圈的蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t12",
+                    "namespace": "general",
+                    "name": "月光下由深蓝渐变到浅蓝的眼睛",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                }
+              ],
+              "negate": true
+            }
+          ]
+        }
+      },
+      {
+        "name": "browse",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "all"
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t1",
+                        "namespace": "general",
+                        "name": "蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": [
+                        {
+                          "tag": {
+                            "id": "t16",
+                            "namespace": "general",
+                            "name": "雾蓝瞳",
+                            "untranslated": false,
+                            "hasExternal": true
+                          },
+                          "of": [
+                            "t1"
+                          ],
+                          "source": "builtin"
+                        }
+                      ]
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t2",
+                        "namespace": "general",
+                        "name": "天蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t3",
+                        "namespace": "general",
+                        "name": "青瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t4",
+                        "namespace": "general",
+                        "name": "冰蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t5",
+                        "namespace": "general",
+                        "name": "灰蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t6",
+                        "namespace": "general",
+                        "name": "靛蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t7",
+                        "namespace": "general",
+                        "name": "海蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t8",
+                        "namespace": "general",
+                        "name": "深蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t9",
+                        "namespace": "general",
+                        "name": "浅蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t10",
+                        "namespace": "general",
+                        "name": "蓝绿瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t11",
+                        "namespace": "general",
+                        "name": "金色外圈的蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t12",
+                        "namespace": "general",
+                        "name": "月光下由深蓝渐变到浅蓝的眼睛",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    }
+                  ],
+                  "negate": true
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 35,
+            "knownPlaceholders": [],
+            "stackSets": true
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "result": [
+          "p14-1200x900",
+          "p15-300x300",
+          "p18-900x1500",
+          "p19-1500x1200",
+          "p20-900x1200"
+        ]
+      }
+    ],
+    "focus": "BUTTON group-any",
+    "aria": "按“瞳色”任一标签查找",
+    "size": [
+      1440,
+      900
+    ],
+    "box": [
+      {
+        "x": 328,
+        "y": 64,
+        "width": 640,
+        "height": 323,
+        "top": 64,
+        "right": 968,
+        "bottom": 387,
+        "left": 328
+      }
+    ],
+    "bar": "已排除 12 项\n蓝瞳\n、天蓝瞳\n、青瞳\n、冰蓝瞳\n5 张",
+    "popup": "瞳色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n青瞳\n2\n冰蓝瞳\n2\n灰蓝瞳\n1\n靛蓝瞳\n1\n海蓝瞳\n1\n深蓝瞳\n1\n浅蓝瞳\n1\n蓝绿瞳\n1\n金色外圈的蓝瞳\n1\n月光下由深蓝渐变到浅蓝的眼睛\n1\n冷色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n轮廓光\n7\n角色\n任一成员\n角色：蓝瞳\n3\n光线\n任一成员\n逆光\n7\n侧光\n5\n其他\n任一成员\n编辑分组",
+    "buttons": [
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ]
+    ],
+    "text": "瞳\n1\n深蓝瞳\n1\n浅蓝瞳\n1\n蓝绿瞳\n1\n金色外圈的蓝瞳\n1\n月光下由深蓝渐变到浅蓝的眼睛\n1\n冷色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n轮廓光\n7\n角色\n任一成员\n角色：蓝瞳\n3\n光线\n任一成员\n逆光\n7\n侧光\n5\n其他\n任一成员\n编辑分组"
+  },
+  {
+    "label": "clear",
+    "notes": [],
+    "events": [
+      {
+        "name": "browse",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "all"
+            },
+            "conditions": {
+              "conditions": []
+            },
+            "cursor": null,
+            "limit": 35,
+            "knownPlaceholders": [],
+            "stackSets": true
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "result": [
+          "p1-900x1200",
+          "p2-1200x900",
+          "p3-300x300",
+          "p4-600x900",
+          "p5-4800x2700",
+          "p6-900x1500",
+          "p7-1500x1200",
+          "p8-900x1200",
+          "p9-2700x4800",
+          "p10-1200x1500",
+          "p11-300x300",
+          "p12-2100x1500",
+          "p13-900x1200",
+          "p14-1200x900",
+          "p15-300x300",
+          "p16-600x900",
+          "p17-4800x2700",
+          "p18-900x1500",
+          "p19-1500x1200",
+          "p20-900x1200",
+          "p21-2700x4800",
+          "p22-1200x1500",
+          "p23-300x300",
+          "p24-2100x1500"
+        ]
+      }
+    ],
+    "focus": "INPUT ",
+    "aria": "查找参考图",
+    "size": [
+      1440,
+      900
+    ],
+    "box": [],
+    "bar": "",
+    "buttons": [],
+    "text": "图库\n范围：全部图库\n全部图片\n1640\n工作参考\n1284\n私人收藏\n356\n回收站\n12\n详情\n出了点问题，详情在运行日志里\n出了点问题，详情在运行日志里"
+  },
+  {
+    "label": "double",
+    "notes": [],
+    "events": [
+      {
+        "name": "resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "t1",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t2",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t3",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t4",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t5",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t6",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t7",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t8",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t9",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t10",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t11",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t12",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "result": {
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t1",
+                    "namespace": "general",
+                    "name": "蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": [
+                    {
+                      "tag": {
+                        "id": "t16",
+                        "namespace": "general",
+                        "name": "雾蓝瞳",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "of": [
+                        "t1"
+                      ],
+                      "source": "builtin"
+                    }
+                  ]
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t2",
+                    "namespace": "general",
+                    "name": "天蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t3",
+                    "namespace": "general",
+                    "name": "青瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t4",
+                    "namespace": "general",
+                    "name": "冰蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t5",
+                    "namespace": "general",
+                    "name": "灰蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t6",
+                    "namespace": "general",
+                    "name": "靛蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t7",
+                    "namespace": "general",
+                    "name": "海蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t8",
+                    "namespace": "general",
+                    "name": "深蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t9",
+                    "namespace": "general",
+                    "name": "浅蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t10",
+                    "namespace": "general",
+                    "name": "蓝绿瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t11",
+                    "namespace": "general",
+                    "name": "金色外圈的蓝瞳",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t12",
+                    "namespace": "general",
+                    "name": "月光下由深蓝渐变到浅蓝的眼睛",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                }
+              ],
+              "negate": false
+            }
+          ]
+        }
+      }
+    ],
+    "focus": "BUTTON group-any",
+    "aria": "按“瞳色”任一标签查找",
+    "size": [
+      1440,
+      900
+    ],
+    "box": [
+      {
+        "x": 328,
+        "y": 64,
+        "width": 640,
+        "height": 323,
+        "top": 64,
+        "right": 968,
+        "bottom": 387,
+        "left": 328
+      }
+    ],
+    "bar": "",
+    "popup": "瞳色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n青瞳\n2\n冰蓝瞳\n2\n灰蓝瞳\n1\n靛蓝瞳\n1\n海蓝瞳\n1\n深蓝瞳\n1\n浅蓝瞳\n1\n蓝绿瞳\n1\n金色外圈的蓝瞳\n1\n月光下由深蓝渐变到浅蓝的眼睛\n1\n冷色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n轮廓光\n7\n角色\n任一成员\n角色：蓝瞳\n3\n光线\n任一成员\n逆光\n7\n侧光\n5\n其他\n任一成员\n编辑分组",
+    "buttons": [
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ],
+      [
+        "任一成员",
+        "false"
+      ]
+    ],
+    "text": "瞳\n1\n深蓝瞳\n1\n浅蓝瞳\n1\n蓝绿瞳\n1\n金色外圈的蓝瞳\n1\n月光下由深蓝渐变到浅蓝的眼睛\n1\n冷色\n任一成员\n蓝瞳\n3\n天蓝瞳\n3\n轮廓光\n7\n角色\n任一成员\n角色：蓝瞳\n3\n光线\n任一成员\n逆光\n7\n侧光\n5\n其他\n任一成员\n编辑分组"
+  },
+  {
+    "label": "twoItems",
+    "notes": [],
+    "events": [
+      {
+        "name": "resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "t13",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "result": {
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t13",
+                    "namespace": "general",
+                    "name": "逆光",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                }
+              ],
+              "negate": false
+            }
+          ]
+        }
+      },
+      {
+        "name": "browse",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "all"
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t13",
+                        "namespace": "general",
+                        "name": "逆光",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    }
+                  ],
+                  "negate": false
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 24,
+            "knownPlaceholders": [],
+            "stackSets": true
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "result": [
+          "p1-900x1200",
+          "p4-600x900",
+          "p14-1200x900",
+          "p16-600x900",
+          "p20-900x1200",
+          "p21-2700x4800",
+          "p22-1200x1500"
+        ]
+      },
+      {
+        "name": "resolve",
+        "args": {
+          "input": {
+            "conditions": [
+              {
+                "any": [
+                  {
+                    "kind": "tag",
+                    "id": "t13",
+                    "dismissed": []
+                  },
+                  {
+                    "kind": "tag",
+                    "id": "t14",
+                    "dismissed": []
+                  }
+                ],
+                "negate": false
+              }
+            ],
+            "exact": false
+          },
+          "lang": "zh-CN",
+          "safeMode": true
+        },
+        "result": {
+          "conditions": [
+            {
+              "any": [
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t13",
+                    "namespace": "general",
+                    "name": "逆光",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                },
+                {
+                  "kind": "tag",
+                  "tag": {
+                    "id": "t14",
+                    "namespace": "general",
+                    "name": "侧光",
+                    "untranslated": false,
+                    "hasExternal": true
+                  },
+                  "similar": []
+                }
+              ],
+              "negate": false
+            }
+          ]
+        }
+      },
+      {
+        "name": "browse",
+        "args": {
+          "query": {
+            "scope": {
+              "kind": "all"
+            },
+            "conditions": {
+              "conditions": [
+                {
+                  "any": [
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t13",
+                        "namespace": "general",
+                        "name": "逆光",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    },
+                    {
+                      "kind": "tag",
+                      "tag": {
+                        "id": "t14",
+                        "namespace": "general",
+                        "name": "侧光",
+                        "untranslated": false,
+                        "hasExternal": true
+                      },
+                      "similar": []
+                    }
+                  ],
+                  "negate": false
+                }
+              ]
+            },
+            "cursor": null,
+            "limit": 24,
+            "knownPlaceholders": [],
+            "stackSets": true
+          },
+          "safeMode": true,
+          "packed": true
+        },
+        "result": [
+          "p1-900x1200",
+          "p3-300x300",
+          "p4-600x900",
+          "p5-4800x2700",
+          "p14-1200x900",
+          "p16-600x900",
+          "p19-1500x1200",
+          "p20-900x1200",
+          "p21-2700x4800",
+          "p22-1200x1500",
+          "p23-300x300"
+        ]
+      }
+    ],
+    "focus": "BUTTON k-token-action is-20 is-condition-action",
+    "aria": "排除这个条件",
+    "size": [
+      640,
+      480
+    ],
+    "box": [
+      {
+        "x": 328,
+        "y": 58,
+        "width": 200,
+        "height": 42,
+        "top": 58,
+        "right": 528,
+        "bottom": 100,
+        "left": 328
+      }
+    ],
+    "bar": "+1",
+    "popup": "逆光、\n或\n侧光",
+    "buttons": [],
+    "text": "图库\n范围：全部图库\n全部图片\n1640\n工作参考\n1284\n私人收藏\n356\n回收站\n12\n+1\n详情\n出了点问题，详情在运行日志里\n出了点问题，详情在运行日志里\n逆光、\n或\n侧光"
+  },
+  {
+    "label": "back",
+    "notes": [],
+    "events": [],
+    "focus": "BUTTON search-more-btn",
+    "aria": "还有 1 个条件",
+    "size": [
+      640,
+      480
+    ],
+    "box": [],
+    "bar": "+1",
+    "buttons": [],
+    "text": "图库\n范围：全部图库\n全部图片\n1640\n工作参考\n1284\n私人收藏\n356\n回收站\n12\n+1\n详情\n出了点问题，详情在运行日志里\n出了点问题，详情在运行日志里"
+  }
+]

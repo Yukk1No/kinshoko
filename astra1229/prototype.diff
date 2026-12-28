@@ -1,0 +1,124 @@
+--- a/src/i18n/locales/en/search.ts
++++ b/src/i18n/locales/en/search.ts
+@@ -15,6 +15,9 @@
+   conditions: "Search conditions",
+   hiddenConditions_one: "{{count, number}} more condition",
+   hiddenConditions_other: "{{count, number}} more conditions",
++  matchAll: "Match all conditions",
++  includeSimilar: "Includes similar tags",
++  excludeSimilar: "Also excludes similar tags",
+   collapsedConditions: "Collapsed search conditions",
+   anyOf_one: "Any of {{count, number}}",
+   anyOf_other: "Any of {{count, number}}",
+--- a/src/i18n/locales/zh-CN/search.ts
++++ b/src/i18n/locales/zh-CN/search.ts
+@@ -14,6 +14,9 @@
+   r18: "R18",
+   conditions: "查找条件",
+   hiddenConditions_other: "还有 {{count, number}} 个条件",
++  matchAll: "各条件需同时符合",
++  includeSimilar: "含相近标签",
++  excludeSimilar: "也排除相近标签",
+   collapsedConditions: "收起的查找条件",
+   /** 三项以上任一的条件（#516）：收起按钮与“+n”浮层开头写项数与含义；排除时另一句，不与“任一”拼接。 */
+   anyOf_other: "{{count, number}} 项任一",
+--- a/src/search/SearchBox.summary.test.tsx
++++ b/src/search/SearchBox.summary.test.tsx
+@@ -209,3 +209,32 @@
+   act(() => screen.getByRole("combobox", { name: "查找参考图" }).focus());
+   expect(fireEvent.mouseDown(more)).toBe(false);
+ });
++
++it("展开时才说明组间关系和实际相近范围，不增加成员数或改查找条件", () => {
++  const input = { conditions: [anyOf(12), anyOf(2, true)], exact: false };
++  const tree = treeOf(input);
++  const first = tree.conditions[0].any[0];
++  if (first.kind !== "tag") throw new Error("Expected tag");
++  first.similar.push({ tag: { ...first.tag, id: "extra", name: "雾蓝瞳" }, of: ["t0"], source: "builtin" });
++  const change = vi.fn();
++  render(
++    <SearchBox
++      libraryId="L1"
++      safe
++      generation={0}
++      input={input}
++      tree={tree}
++      showSource={false}
++      onChange={change}
++      onError={() => {}}
++    />,
++  );
++  expect(screen.queryByText("含相近标签")).toBeNull();
++  fireEvent.click(screen.getByRole("button", { name: /12 项任一/ }));
++  const popup = within(screen.getByRole("dialog", { name: "收起的查找条件" }));
++  expect(popup.getByText("各条件需同时符合")).toBeTruthy();
++  expect(popup.getByText("含相近标签")).toBeTruthy();
++  expect(popup.getByText("已排除 2 项")).toBeTruthy();
++  expect(popup.queryByText("雾蓝瞳")).toBeNull();
++  expect(change).not.toHaveBeenCalled();
++});
+--- a/src/search/SearchBox.tsx
++++ b/src/search/SearchBox.tsx
+@@ -293,8 +293,17 @@
+     const visible = resolved ? terms.filter((x) => x.term) : terms;
+     // 几个标签任一（比如按分组的“任一成员”）时只列标签名：相近标签照样参与查找，但列出来太长，读不过来。
+     const brief = visible.length > 1;
+-    // “+n”浮层里的长条件开头写明含义；排除的写“已排除”，不再另写“不要”。
+-    const lead = overflow && resolved && visible.length >= SUMMARY_TERMS ? summaryLead(i, visible.length) : null;
++    // 仅顶栏浮层补充范围。相近项取自已解析的条件，不计入手选项数。
++    const grouped = overflow && !form && resolved && brief;
++    const lead = grouped || (overflow && resolved && visible.length >= SUMMARY_TERMS)
++      ? summaryLead(i, visible.length)
++      : null;
++    const expanded = grouped && visible.some(({ term }) => term && "similar" in term && term.similar.length > 0);
++    const scope = expanded
++      ? t(c.negate ? "excludeSimilar" : "includeSimilar")
++      : grouped && input.exact && visible.every(({ term }) => term?.kind === "tag")
++        ? t("exact")
++        : null;
+     return (
+       <li
+         key={i}
+@@ -305,7 +314,10 @@
+         inert={collapsed || undefined}
+       >
+         {lead ? (
+-          <span className="search-condition-lead">{lead}</span>
++          <span className="search-condition-lead">
++            {lead}
++            {scope && <span className="search-condition-scope">{scope}</span>}
++          </span>
+         ) : (
+           c.negate && <span className="search-condition-not">{t("not")}</span>
+         )}
+@@ -436,6 +448,9 @@
+               <Popover.Portal>
+                 <Popover.Positioner className="k-positioner" side="bottom" align="start" sideOffset={8}>
+                   <Popover.Popup className="k-popup search-more-pop" aria-label={t("collapsedConditions")}>
++                    {input.conditions.length > 1 && (
++                      <div className="k-section-label search-condition-match">{t("matchAll")}</div>
++                    )}
+                     <ScrollArea lane="menu">
+                       <ul className="search-chips">
+                         {input.conditions
+--- a/src/search/search-bar.css
++++ b/src/search/search-bar.css
+@@ -255,6 +255,18 @@
+   width: max-content;
+   max-width: min(360px, calc(100vw - 32px));
+ }
++.search-more-pop .search-condition-match {
++  padding: 2px 9px 6px;
++}
++.search-condition-scope {
++  margin-inline-start: 8px;
++  color: var(--ink-2);
++  font-size: 12px;
++  font-weight: 400;
++}
++.search-more-pop .search-term + .is-condition-action {
++  margin-inline-start: 4px;
++}
+ .search-more-pop > .k-scroll {
+   --k-bar-reach: 2px;
+   margin: -4px;

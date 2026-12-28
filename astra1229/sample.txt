@@ -1,0 +1,41 @@
+const en = params.get('lang')==='en'
+const words=(en?'Blue eyes|Azure eyes|Cyan eyes|Ice blue eyes|Grey blue eyes|Indigo eyes|Sea blue eyes|Navy eyes|Light blue eyes|Turquoise eyes|Blue eyes with golden rim|Gradient blue eyes in moonlight|Backlight|Side light|Blue eyes|Mist blue eyes|Rim light':'蓝瞳|天蓝瞳|青瞳|冰蓝瞳|灰蓝瞳|靛蓝瞳|海蓝瞳|深蓝瞳|浅蓝瞳|蓝绿瞳|金色外圈的蓝瞳|月光下由深蓝渐变到浅蓝的眼睛|逆光|侧光|蓝瞳|雾蓝瞳|轮廓光').split('|')
+const corpus=['1 2 13','1 17','2 14','3 13','4 14','5','6','7','8','9','10','11','12','13 15','15','16 13','16 17','17','14','13 14 17','1 13 15','2 13 17','3 14 17','4 17'].map(x=>x.split(' ').map(Number))
+const all=words.map((w,i)=>tag('t'+(i+1),w,corpus.filter(row=>row.includes(i+1)).length))
+all[14].tag.namespace='character'
+const group=(id,name,ids)=>({id,name,namespace:null,tags:ids.map(n=>all[n-1])})
+export const groups=[
+group('a',en?'Eyes':'瞳色',[1,2,3,4,5,6,7,8,9,10,11,12]),
+group('b',en?'Cool tones':'冷色',[1,2,17]),
+group('c',en?'Character':'角色',[15]),
+group('d',en?'Lighting':'光线',[13,14]),
+group('e',en?'Other':'其他',[])]
+window.trace=[]
+const record=(name,args,result)=>{window.trace.push(structuredClone({name,args,result}));return result}
+const state=params.get('state')
+const groupReply=async()=>{
+ if(state==='pending')await new Promise(resolve=>window.release=resolve)
+ if(state==='error')throw {code:'prototype'}
+ return state==='empty'?[]:groups
+}
+const resolve=({input})=>({conditions:input.conditions.map(c=>({...c,any:c.any.flatMap(t=>{
+ const a=all.find(x=>x.tag.id===t.id)
+ if(!a)return []
+ return [{kind:'tag',tag:a.tag,similar:t.id==='t1'&&!input.exact&&!t.dismissed.includes('t16')?[{tag:all[15].tag,of:['t1'],source:'builtin'}]:[]}]
+})}))})
+const browse=args=>{
+ const result=cards.slice(0,corpus.length).filter((_,i)=>args.query.conditions.conditions.every(c=>
+ c.negate!==c.any.some(t=>[t.tag,...t.similar.map(s=>s.tag)].some(a=>corpus[i].includes(+a.id.slice(1))))))
+ record('browse',args,result.map(c=>c.id))
+ return {cards:result,nextCursor:null,total:result.length,status}
+}
+let pending=state==='retry'
+async function solve(args){
+ if(pending){
+ pending=false
+ record('pending',args,null)
+ await new Promise(done=>window.fail=done)
+ throw {code:'prototype'}
+ }
+ return record('resolve',args,resolve(args))
+}
