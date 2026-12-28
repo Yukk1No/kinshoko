@@ -205,7 +205,12 @@ describe("调整已有选区（与常见截图工具相同）", () => {
   it("按住选区内部拖动是移动，大小不变", async () => {
     const { root } = await open();
     select(root, [100, 80], [200, 160]);
+    const box = root.querySelector<HTMLElement>(".capture-selection")!;
+    const handles = [...box.children];
     select(root, [150, 120], [190, 100]);
+    expect(box.style.transform).toBe("translate(140px, 60px)");
+    expect([box.style.left, box.style.top, box.style.width, box.style.height]).toEqual(["", "", "100px", "80px"]);
+    expect(handles.every((handle, index) => handle === box.children[index])).toBe(true);
     expect(dock().getByText("125 × 100")).toBeTruthy();
     fireEvent.keyDown(window, { key: "Enter" });
     expect(sent("finish_capture")).toEqual([
@@ -335,6 +340,11 @@ describe("调整已有选区（与常见截图工具相同）", () => {
         for (const callback of [...frames.values()]) callback(0);
       });
       expect(sent("capture_readout")).toHaveLength(1);
+      frames.clear();
+      // 125% 下的小数位移仍是同一物理矩形，不能在下一帧重复请求。
+      fireEvent.pointerMove(root, { pointerId: 1, clientX: 180.1, clientY: 150.1 });
+      await act(async () => {});
+      expect(frames.size).toBe(0);
       fireEvent.pointerUp(root, { pointerId: 1, clientX: 180, clientY: 150 });
       await act(async () => {});
       expect(sent("capture_readout")).toHaveLength(2);

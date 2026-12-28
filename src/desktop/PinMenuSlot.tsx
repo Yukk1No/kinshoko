@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useId,
   useRef,
   useState,
@@ -99,6 +100,29 @@ export function PinMenuSlot({ menu, act }: { menu: PinMenu; act: (action: PinMen
   const [peek, setPeek] = useState<number | null>(null);
   /** 正按着滑动的那个指针。 */
   const sliding = useRef<number | null>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  const measured = useRef<{ bounds: DOMRect; dpr: number } | null>(null);
+  useEffect(() => {
+    const cells = strip.current;
+    if (!cells) return;
+    const invalidate = () => {
+      measured.current = null;
+    };
+    const size = new ResizeObserver(invalidate);
+    size.observe(cells);
+    // 菜单避让窗口边缘时，定位层可以只平移，色阶自身不改大小。
+    const position = new MutationObserver(invalidate);
+    const anchor = cells.closest(".k-positioner");
+    if (anchor) position.observe(anchor, { attributes: true, attributeFilter: ["style"] });
+    window.addEventListener("resize", invalidate);
+    window.addEventListener("scroll", invalidate, true);
+    return () => {
+      size.disconnect();
+      position.disconnect();
+      window.removeEventListener("resize", invalidate);
+      window.removeEventListener("scroll", invalidate, true);
+    };
+  }, []);
 
   const choose = (value: number) => {
     if (value === chosen.current) return;
@@ -106,9 +130,19 @@ export function PinMenuSlot({ menu, act }: { menu: PinMenu; act: (action: PinMen
     setOpacity(value);
     act(`opacity:${value}`);
   };
-  const under = (e: PointerEvent<HTMLElement>) => opacityAt(e.clientX, e.currentTarget.getBoundingClientRect());
-  const stop = () => {
+  const under = (e: PointerEvent<HTMLElement>) => {
+    const dpr = window.devicePixelRatio;
+    if (measured.current?.dpr === dpr) return opacityAt(e.clientX, measured.current.bounds);
+    const bounds = e.currentTarget.getBoundingClientRect();
+    // 不留住刚打开时的零宽或弹出过渡中的临时位置。
+    if (bounds.width > 0 && !e.currentTarget.closest(".k-popup")?.getAnimations().length)
+      measured.current = { bounds, dpr };
+    return opacityAt(e.clientX, bounds);
+  };
+  const stop = (e: PointerEvent) => {
+    if (sliding.current !== e.pointerId) return;
     sliding.current = null;
+    measured.current = null;
   };
   const shown = peek ?? opacity;
   const home = Math.min(100, Math.max(10, Math.round(opacity / 10) * 10));
@@ -139,20 +173,24 @@ export function PinMenuSlot({ menu, act }: { menu: PinMenu; act: (action: PinMen
           </span>
         </div>
         <Menu.RadioGroup
+          ref={strip}
           className="pin-cells"
           aria-label={t("opacity")}
           aria-describedby={readout}
           value={opacity}
           onValueChange={(value) => choose(value as number)}
           onPointerDown={(e) => {
+            if (e.button !== 0 || sliding.current !== null) return;
+            measured.current = null;
             const value = under(e);
-            if (e.button !== 0 || value === null) return;
+            if (value === null) return;
             sliding.current = e.pointerId;
-            e.currentTarget.setPointerCapture?.(e.pointerId);
+            e.currentTarget.setPointerCapture(e.pointerId);
             setPeek(value);
             choose(value);
           }}
           onPointerMove={(e) => {
+            if (sliding.current !== null && sliding.current !== e.pointerId) return;
             const value = under(e);
             if (value === null) return;
             setPeek(value);
@@ -161,7 +199,10 @@ export function PinMenuSlot({ menu, act }: { menu: PinMenu; act: (action: PinMen
           onPointerUp={stop}
           onPointerCancel={stop}
           onLostPointerCapture={stop}
-          onPointerLeave={() => setPeek(null)}
+          onPointerLeave={() => {
+            measured.current = null;
+            setPeek(null);
+          }}
         >
           {OPACITY_STEPS.map((step) => (
             <Menu.RadioItem

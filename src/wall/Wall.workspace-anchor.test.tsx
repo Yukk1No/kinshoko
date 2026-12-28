@@ -2,6 +2,10 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { createRef } from "react";
+import { App } from "../App";
+import { backend, lastQuery, status as registered } from "../App.folder-directory.fixtures";
+import * as shell from "../shell/useSafeMode";
+import { workspaceStatusKey, workspaceStatusMirror } from "../state/library";
 import type { WorkspaceQuery } from "../bindings/WorkspaceQuery";
 import { ObservedWall } from "./Wall.results.fixtures";
 import { api, Harness } from "./useWallActions.fixtures";
@@ -22,6 +26,32 @@ beforeEach(() => {
 });
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+it("同名图库切换后，翻页带回同一登记状态不重画主窗口，移除全部图库仍切换到引导页", async () => {
+  const app = backend();
+  const windowRender = vi.spyOn(shell, "useSafeMode");
+  try {
+    render(<App />);
+    const libraries = await screen.findAllByRole("button", { name: "甲库（2 张）" });
+    await act(async () => fireEvent.click(libraries[1]));
+    expect(lastQuery(app).scope).toMatchObject({ kind: "library", libraryId: "L2" });
+    expect(windowRender).toHaveBeenCalled();
+    const key = workspaceStatusKey(windowRender.mock.results.at(-1)!.value.lensSafe);
+    expect(workspaceStatusMirror.snapshot(key).value).toEqual(registered);
+    windowRender.mockClear();
+    for (let i = 0; i < 3; i++) await act(async () => workspaceStatusMirror.accept(key, { ...registered }));
+    expect(windowRender).not.toHaveBeenCalled();
+    const empty = { revision: "empty", libraries: [] };
+    app.on("registered_libraries", []);
+    app.on("workspace_browse", () => ({ cards: [], total: 0, nextCursor: null, status: empty }));
+    await act(async () => workspaceStatusMirror.accept(key, empty));
+    expect(workspaceStatusMirror.snapshot(key).value).toEqual(empty);
+    expect(windowRender).toHaveBeenCalled();
+    expect(document.querySelector(".library-start-content")).not.toBeNull();
+  } finally {
+    windowRender.mockRestore();
+  }
 });
 
 it("provider refresh keeps the viewed card in place while the new page loads and after it replaces the old one", async () => {

@@ -1,5 +1,5 @@
 import { isTrashScope } from "../library/trashScope";
-import { createContext, useRef, useState, type SetStateAction } from "react";
+import { createContext, useCallback, useMemo, useRef, useState, type SetStateAction } from "react";
 import type { SearchInput } from "../bindings/SearchInput";
 import type { SmartFolder } from "../bindings/SmartFolder";
 import type { SmartFolderEdit } from "../bindings/SmartFolderEdit";
@@ -93,88 +93,112 @@ export function useSmartFolders({
   // 刚建好的那一行还没展开到时画师去了别处：不再为它展开、滚动。
   if (reveal && !(viewing?.id === reveal.id && viewing.libraryId === reveal.libraryId)) setReveal(null);
 
-  /** 能存进的图库（已连接的），按登记顺序。 */
-  const targets: SmartFolderTarget[] =
-    status?.libraries.filter((r) => !r.unavailable).map((r) => ({ libraryId: r.library.id, name: r.library.name })) ??
-    [];
-
-  /**
-   * 查找框的条件存进哪里：在图库里时就是这个图库，在普通文件夹里时放进这个文件夹，在智能文件夹里时建成它的下级；
-   * 全部图片里要画师挑图库。
-   */
-  const here: SmartFolderTarget | null = !("libraryId" in workspaceScope)
-    ? targets.length === 1
-      ? targets[0]
-      : null
-    : (targets.find((t) => t.libraryId === workspaceScope.libraryId) ?? null);
-  // 回收站与未归类没有对应的条件，存下来会变成别的范围：这两处不能存。
-  const unsaveable =
-    isTrashScope(workspaceScope) || (workspaceScope.kind === "library" && workspaceScope.scope.kind === "unassigned");
-  const canSave = search.conditions.length > 0 && !unsaveable;
-
-  const show = (request: SmartFolderRequest) =>
-    setDialog((last) => ({ session: (last?.session ?? 0) + 1, open: true, request }));
+  const show = useCallback(
+    (request: SmartFolderRequest) => setDialog((last) => ({ session: (last?.session ?? 0) + 1, open: true, request })),
+    [],
+  );
   const close = () => setDialog((last) => last && { ...last, open: false });
 
-  const saveAs = (libraryId: string) => {
-    if (!canSave) return;
-    const inSameLibrary = "libraryId" in workspaceScope && workspaceScope.libraryId === libraryId;
-    const parent = inSameLibrary && workspaceScope.kind === "smartFolder" ? workspaceScope.id : null;
-
-    const folderId = inSameLibrary ? folderOf(workspaceScope) : null;
-    show({
-      libraryId,
-      folder: null,
-      scope: parent
-        ? { kind: "smartFolder", id: parent }
-        : folderId
-          ? { kind: "folder", id: folderId }
-          : { kind: "library" },
-      location: { parent, folderId },
-      query: search,
-    });
-  };
-  const startNew = (libraryId: string, at: SmartFolderPlace = {}) => {
-    const parent = at.parent ?? null;
-    const location: SmartFolderLocation = { parent, folderId: parent ? null : (at.folderId ?? null) };
-    show({
-      libraryId,
-      folder: null,
-      scope: parent ? { kind: "smartFolder", id: parent } : { kind: "library" },
-      location,
-      query: { conditions: [], exact: false },
-    });
-  };
-  const edit = (folder: SmartFolder, libraryId: string) =>
-    show({
-      libraryId,
-      folder,
-      location: { parent: folder.parentId, folderId: folder.parentId ? null : folder.folderId },
-      scope: folder.scope,
-      query: folder.query,
-    });
-
-  // 收图范围的文件夹删掉以后，一步改成整个图库。连点两下只写一次：第二次的凭据已经旧了。
-  const rescoping = useRef(false);
-  const widen = (folder: SmartFolder, libraryId: string) => {
-    if (rescoping.current) return;
-    rescoping.current = true;
-    setSmartFolderScope(libraryId, folder.id, folder.editToken, { kind: "library" })
-      .then(() => {
-        refreshSmartFolders(libraryId);
-        reconvertEagleSmartFolders(libraryId);
-        onEdited();
-      }, onError)
-      .finally(() => {
-        rescoping.current = false;
+  // 侧栏只订阅导航与编辑动作。读到新一页或查找框变化时，沿用原来的上下文。
+  const actions = useMemo<SmartFolderActions>(() => {
+    const startNew = (libraryId: string, at: SmartFolderPlace = {}) => {
+      const parent = at.parent ?? null;
+      const location: SmartFolderLocation = { parent, folderId: parent ? null : (at.folderId ?? null) };
+      show({
+        libraryId,
+        folder: null,
+        scope: parent ? { kind: "smartFolder", id: parent } : { kind: "library" },
+        location,
+        query: { conditions: [], exact: false },
       });
-  };
+    };
+    const edit = (folder: SmartFolder, libraryId: string) =>
+      show({
+        libraryId,
+        folder,
+        location: { parent: folder.parentId, folderId: folder.parentId ? null : folder.folderId },
+        scope: folder.scope,
+        query: folder.query,
+      });
+    // 主动点一行、或刚建好时清空查找：智能文件夹的条件不放进查找框（Q114）。
+    const open = (libraryId: string, id: string) => {
+      changeSearch((prev) => (prev.conditions.length ? { conditions: [], exact: prev.exact } : prev));
+      enterScope({ kind: "smartFolder", libraryId, id });
+    };
+    return {
+      open,
+      back: (libraryId, id) => enterScope({ kind: "smartFolder", libraryId, id }),
+      safe,
+      startNew,
+      edit,
+      reveal,
+      revealed: () => setReveal(null),
+    };
+  }, [safe, reveal, changeSearch, enterScope, show]);
 
-  // 主动点一行、或刚建好时清空查找：智能文件夹的条件不放进查找框（Q114）。
-  const open = (libraryId: string, id: string) => {
-    changeSearch((prev) => ({ conditions: [], exact: prev.exact }));
-    enterScope({ kind: "smartFolder", libraryId, id });
-  };
+  const rescoping = useRef(false);
+  const topbar = useMemo<SmartFolderTopbar>(() => {
+    // 收图范围的文件夹删掉以后，一步改成整个图库。连点两下只写一次：第二次的凭据已经旧了。
+    const widen = (folder: SmartFolder, libraryId: string) => {
+      if (rescoping.current) return;
+      rescoping.current = true;
+      setSmartFolderScope(libraryId, folder.id, folder.editToken, { kind: "library" })
+        .then(() => {
+          refreshSmartFolders(libraryId);
+          reconvertEagleSmartFolders(libraryId);
+          onEdited();
+        }, onError)
+        .finally(() => {
+          rescoping.current = false;
+        });
+    };
+    const current =
+      viewing && viewed
+        ? {
+            folder: viewed,
+            libraryId: viewing.libraryId,
+            safe,
+            edit: () => actions.edit(viewed, viewing.libraryId),
+            widen: () => widen(viewed, viewing.libraryId),
+          }
+        : null;
+    // 回收站与未归类没有对应的条件，存下来会变成别的范围：这两处不能存。
+    const unsaveable =
+      isTrashScope(workspaceScope) || (workspaceScope.kind === "library" && workspaceScope.scope.kind === "unassigned");
+    if (!search.conditions.length || unsaveable) return { current, save: null };
+    /** 能存进的图库（已连接的），按登记顺序。 */
+    const targets: SmartFolderTarget[] =
+      status?.libraries.filter((r) => !r.unavailable).map((r) => ({ libraryId: r.library.id, name: r.library.name })) ??
+      [];
+
+    /**
+     * 查找框的条件存进哪里：在图库里时就是这个图库，在普通文件夹里时放进这个文件夹，在智能文件夹里时建成它的下级；
+     * 全部图片里要画师挑图库。
+     */
+    const here: SmartFolderTarget | null = !("libraryId" in workspaceScope)
+      ? targets.length === 1
+        ? targets[0]
+        : null
+      : (targets.find((t) => t.libraryId === workspaceScope.libraryId) ?? null);
+    const saveAs = (libraryId: string) => {
+      const inSameLibrary = "libraryId" in workspaceScope && workspaceScope.libraryId === libraryId;
+      const parent = inSameLibrary && workspaceScope.kind === "smartFolder" ? workspaceScope.id : null;
+
+      const folderId = inSameLibrary ? folderOf(workspaceScope) : null;
+      show({
+        libraryId,
+        folder: null,
+        scope: parent
+          ? { kind: "smartFolder", id: parent }
+          : folderId
+            ? { kind: "folder", id: folderId }
+            : { kind: "library" },
+        location: { parent, folderId },
+        query: search,
+      });
+    };
+    return { current, save: { here, targets, saveAs } };
+  }, [actions.edit, onEdited, onError, safe, search, show, status?.libraries, viewed, viewing, workspaceScope]);
 
   const submit = async ({ libraryId, folder }: SmartFolderRequest, next: SmartFolderEdit) => {
     if (folder) {
@@ -190,35 +214,12 @@ export function useSmartFolders({
     close();
     // 打开新建的那个；侧栏收着或在别的面板时先打开，新的一行才看得见。
     onOpenBrowse();
-    open(libraryId, id);
+    actions.open(libraryId, id);
     setReveal({ libraryId, id });
   };
 
   // 挡板关着时什么都不交出去：侧栏与顶栏和现在一样，顶栏的 memo 也不因每次新建的对象重画。
   if (!SMART_FOLDERS_VISIBLE) return { actions: null, topbar: undefined, dialog: null };
-  const actions: SmartFolderActions = {
-    open,
-    back: (libraryId, id) => enterScope({ kind: "smartFolder", libraryId, id }),
-    safe,
-    startNew,
-    edit,
-    reveal,
-    revealed: () => setReveal(null),
-  };
-  const topbar: SmartFolderTopbar = {
-    current:
-      viewing && viewed
-        ? {
-            folder: viewed,
-            libraryId: viewing.libraryId,
-            safe,
-            edit: () => edit(viewed, viewing.libraryId),
-            widen: () => widen(viewed, viewing.libraryId),
-          }
-        : null,
-    /** 查找框有条件时“存为智能文件夹”去哪里；`here` 为空时要从 `targets` 里挑。 */
-    save: canSave ? { here, targets, saveAs } : null,
-  };
   return {
     actions,
     topbar,

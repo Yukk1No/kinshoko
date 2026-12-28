@@ -5,9 +5,7 @@ use std::time::Duration;
 #[cfg(debug_assertions)]
 use std::time::Instant;
 
-use kinshoko_core::desktop::{
-    CaptureAction, CaptureError, CaptureOutcome, CaptureSelection, Region, ScreenRect,
-};
+use kinshoko_core::desktop::{CaptureAction, CaptureError, CaptureOutcome, Region, ScreenRect};
 use kinshoko_core::diagnostics::LogEvent;
 use kinshoko_core::reference_groups::ReferenceSource;
 use kinshoko_core::session::Grant;
@@ -31,28 +29,23 @@ fn validate_source(
     pending: &Pending,
     selected: ScreenRect,
 ) -> Result<(), CommandError> {
-    let mut candidates = pending
-        .references
-        .iter()
-        .filter(|surface| surface.selection.reference_region(selected).is_some());
-    let surface = match (candidates.next(), candidates.next()) {
-        (Some(surface), None) => surface,
-        _ => return Ok(()), // Ordinary screen selection, as in CaptureSelection::finish.
+    let Some((surface, window, hwnd)) = pending.frame.source(selected) else {
+        return Ok(());
     };
     let kinshoko_core::desktop::PinContent::Reference {
         library_id,
         image_id,
         source_width,
         source_height,
-    } = &surface.selection.pin.content
+    } = &surface.pin.content
     else {
         return Err(CaptureError::SourceChanged.into());
     };
-    if surface.window == "main" {
+    if window == "main" {
         // Includes the strictest rating of every known byte-identical provider.
         crate::library::visible_source(app, library_id, image_id)?;
-    } else if !pins::capture_source_open(app, &surface.selection.pin.id)
-        || (surface.hwnd.is_none() && app.get_webview_window(&surface.window).is_none())
+    } else if !pins::capture_source_open(app, &surface.pin.id)
+        || (hwnd.is_none() && app.get_webview_window(window).is_none())
     {
         return Err(CommandError::new(
             ErrorKind::CaptureSourceClosed,
@@ -70,7 +63,7 @@ fn validate_source(
     // this local view; committed veil mutations are serialized by visibility authority.
     veils.set_safe_mode(safe);
     veils.set_scope(crate::library::safe_mode_scope(app));
-    if veils.veiled(&surface.selection.pin, Some(image.sealed)) {
+    if veils.veiled(&surface.pin, Some(image.sealed)) {
         return Err(CaptureError::Sealed.into());
     }
     Ok(())
@@ -110,7 +103,7 @@ pub async fn finish_capture(
         // 出错甚至 panic 也要结束会话、隐藏窗口，否则之后的 F1 都被当成还在截。
         let close = CloseOnDrop(&app, &token);
         let started = std::time::Instant::now();
-        let origin = pending.origin;
+        let origin = pending.frame.origin;
         let mut saved = false;
         let result = finish_blocking(&app, pending, region, action, request, &mut saved);
         if let Ok(Some(pin)) = &result {
@@ -144,17 +137,7 @@ fn finish_blocking(
     request: Option<CopyRequest<'_>>,
     saved: &mut bool,
 ) -> Result<Option<String>, CommandError> {
-    let references: Vec<_> = pending
-        .references
-        .iter()
-        .map(|s| s.selection.clone())
-        .collect();
-    let selection = CaptureSelection {
-        screen: &pending.screen,
-        origin: pending.origin,
-        region,
-        references: &references,
-    };
+    let selection = pending.frame.selection(region);
     let at = selection.screen_rect().map_err(CommandError::from)?;
     super::check_grant(crate::library::workspace_session(app), &pending.grant)?;
     validate_source(app, &pending, at)?;

@@ -135,7 +135,7 @@
   box-shadow: var(--pin-cell-edge);
   content: "";
   transition:
-    inset var(--t-fast) var(--spring),
+    transform var(--t-fast) var(--spring),
     border-radius var(--t-fast);
 }
 
@@ -171,7 +171,8 @@
 }
 
 .pin-cell:is([data-peek], [data-checked])::before {
-  inset: 2px 0;
+  /* 24 px 从中心扩到 30 px，命中区仍是 34 px。 */
+  transform: scaleY(1.25);
   border-radius: var(--r-xs);
   box-shadow: var(--pin-cell-lift);
 }
@@ -228,6 +229,8 @@
 
 .capture-selection {
   position: absolute;
+  top: 0;
+  left: 0;
   box-sizing: border-box;
   outline: 1.5px solid var(--on-solid);
   box-shadow: 0 0 0 100000px var(--scrim-capture-out);
@@ -237,6 +240,9 @@
 
 .capture-handle {
   position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
   width: 8px;
   height: 8px;
   border-radius: 2px;
@@ -245,44 +251,20 @@
   pointer-events: none;
 }
 
-.capture-handle.is-nw {
-  left: -4px;
-  top: -4px;
+.capture-handle:is(.is-nw, .is-n, .is-ne) {
+  top: 0;
 }
 
-.capture-handle.is-ne {
-  right: -4px;
-  top: -4px;
+.capture-handle:is(.is-sw, .is-s, .is-se) {
+  top: 100%;
 }
 
-.capture-handle.is-sw {
-  left: -4px;
-  bottom: -4px;
+.capture-handle:is(.is-nw, .is-w, .is-sw) {
+  left: 0;
 }
 
-.capture-handle.is-se {
-  right: -4px;
-  bottom: -4px;
-}
-
-.capture-handle.is-n {
-  left: calc(50% - 4px);
-  top: -4px;
-}
-
-.capture-handle.is-s {
-  left: calc(50% - 4px);
-  bottom: -4px;
-}
-
-.capture-handle.is-w {
-  left: -4px;
-  top: calc(50% - 4px);
-}
-
-.capture-handle.is-e {
-  right: -4px;
-  top: calc(50% - 4px);
+.capture-handle:is(.is-ne, .is-e, .is-se) {
+  left: 100%;
 }
 
 .capture-tools {

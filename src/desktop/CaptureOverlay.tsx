@@ -10,7 +10,6 @@ import {
   reachEdges,
   selectionPart,
   toDevicePx,
-  type Grip,
   type Point,
   type Rect,
   type SelectionPart,
@@ -35,7 +34,11 @@ const CAPTURE_KEYS = {
 } as const satisfies Record<string, CaptureAction | "cancel">;
 const isCaptureKey = (action: string): action is keyof typeof CAPTURE_KEYS => Object.hasOwn(CAPTURE_KEYS, action);
 /** 手柄画在四角与四边中点。 */
-const HANDLES: Grip[] = ["nw", "n", "ne", "e", "se", "s", "sw", "w"];
+const HANDLES = ["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((grip) => (
+  <span key={grip} className={`capture-handle is-${grip}`} aria-hidden="true" />
+));
+
+const sameRect = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /**
  * 框选窗口（F1）：盖住一台显示器（让出最下面一行，不被当成全屏程序，#230），显示冻结的屏幕。拖动框选，Enter／F3／双击钉住，
@@ -95,12 +98,13 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
   /** 已确认、正在等结果的动作。 */
   const [busy, setBusy] = useState<CaptureAction | null>(null);
   /** 当前选区的读数（见下）；会话变了就丢掉。 */
-  const [readout, setReadout] = useState<{ rect: Rect; original: OriginalPixels | null } | null>(null);
+  const [readout, setReadout] = useState<{ rect: Rect; original: OriginalPixels } | null>(null);
   /** 只跟随按下的那支笔或那个触点。中断时还原按下前的选区。 */
   const start = useRef<{ pointerId: number; at: Point; part: SelectionPart; rect: Rect | null } | null>(null);
   /** 指针在选区的哪里，决定光标；拖动中保持按下时的部分。 */
   const [hover, setHover] = useState<SelectionPart>("outside");
   const dpr = window.devicePixelRatio;
+  const token = screen.image.slice("screen/".length);
 
   const usable = rect !== null && rect.width >= MIN_SIZE && rect.height >= MIN_SIZE;
 
@@ -109,34 +113,27 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
     if (!rect || !usable) return;
     let alive = true;
     const settle = (original: OriginalPixels | null) => {
-      if (alive) setReadout({ rect, original });
+      if (alive) setReadout(original && { rect, original });
     };
-    const token = screen.image.slice("screen/".length);
     const ask = () => {
       captureReadout(rect, token).then(settle, () => settle(null));
     };
-    if (!dragging) {
-      ask();
-      return () => {
-        alive = false;
-      };
-    }
-    const frame = requestAnimationFrame(ask);
+    const frame = dragging ? requestAnimationFrame(ask) : null;
+    if (!dragging) ask();
     return () => {
       alive = false;
-      cancelAnimationFrame(frame);
+      if (frame !== null) cancelAnimationFrame(frame);
     };
-  }, [screen, rect, usable, dragging]);
-  const same = (a: Rect, b: Rect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
-  const original = readout && rect && same(readout.rect, rect) ? readout.original : null;
+  }, [token, rect, usable, dragging]);
+  const original = readout && rect && sameRect(readout.rect, rect) ? readout.original : null;
 
   const finish = (action: CaptureAction | "cancel") => {
     if (busy) return;
-    if (action === "cancel") return void cancelCapture(screen.image.slice("screen/".length));
+    if (action === "cancel") return void cancelCapture(token);
     if (!rect || !usable) return;
     setBusy(action);
     // 成功与失败都由原生端隐藏窗口并发 capture-session；这里只防止回复丢失时一直停在进度上。
-    finishCapture(rect, action, screen.image.slice("screen/".length)).catch(() => setBusy(null));
+    finishCapture(rect, action, token).catch(() => setBusy(null));
   };
 
   // 截图窗口是独立页面，自己接一处窗口监听；键位登记在声明表的 capture 作用域（#839 D-K2）。
@@ -172,8 +169,13 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
     const gesture = start.current;
     if (!gesture) return;
     const { at: from, part, rect: before } = gesture;
-    if (part === "outside" || !before) setRect((previous) => drag(previous, from, to));
-    else setRect(editSelection(before, part, to.x - from.x, to.y - from.y, screen));
+    setRect((previous) => {
+      const next =
+        part === "outside" || !before
+          ? drag(previous, from, to)
+          : editSelection(before, part, to.x - from.x, to.y - from.y, screen);
+      return previous && next && sameRect(previous, next) ? previous : next;
+    });
   };
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
@@ -234,23 +236,20 @@ function CaptureSelection({ screen }: { screen: FrozenScreen }) {
         draggable={false}
         src={captureUrl(screen.image)}
         style={{ width: css(screen.width), height: css(screen.height) }}
-        onLoad={() => void captureReady(screen.image.slice("screen/".length))}
-        onError={() => void cancelCapture(screen.image.slice("screen/".length))}
+        onLoad={() => void captureReady(token)}
+        onError={() => void cancelCapture(token)}
       />
       {!rect && <div className="capture-shade" />}
       {rect && (
         <div
           className="capture-selection"
           style={{
-            left: css(rect.x),
-            top: css(rect.y),
+            transform: `translate(${css(rect.x)}, ${css(rect.y)})`,
             width: css(rect.width),
             height: css(rect.height),
           }}
         >
-          {HANDLES.map((grip) => (
-            <span key={grip} className={`capture-handle is-${grip}`} aria-hidden="true" />
-          ))}
+          {HANDLES}
         </div>
       )}
       {usable && !dragging && (

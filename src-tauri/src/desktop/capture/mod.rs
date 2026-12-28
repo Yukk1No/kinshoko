@@ -17,8 +17,7 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use kinshoko_core::desktop::{
-    CaptureSelection, CaptureSurface, FrozenScreen, OriginalPixels, Region, ScreenRect, Screenshot,
-    overlay_window,
+    CaptureSurface, FrozenScreen, OriginalPixels, Region, ScreenRect, Screenshot, overlay_window,
 };
 use tauri::{AppHandle, Manager, PhysicalPosition, PhysicalSize, WebviewWindowBuilder};
 
@@ -277,7 +276,7 @@ fn grab_and_show(app: &AppHandle, token: &str) -> Result<(), CommandError> {
     if !display.matches_image(origin, (width, height)) {
         return Err(overlay::moved());
     }
-    let screen = Arc::new(Screenshot { image, icc });
+    let screen = Screenshot { image, icc };
     // 冻结屏幕在这里就编好（BMP，一次拷贝），页面来取时直接交出，不在请求里现编（#147 S13-a）。
     // 页面要等会话进入 `Selecting` 才拿得到令牌，所以先编好再转换，不用等待原语。
     let prepared = match screen.to_bmp() {
@@ -291,11 +290,9 @@ fn grab_and_show(app: &AppHandle, token: &str) -> Result<(), CommandError> {
         }
     };
     let pending = Pending {
-        screen,
+        frame: Arc::new(session::Frame::new(screen, origin, references)),
         frozen: Mutex::new(prepared),
-        origin,
         token: token.to_owned(),
-        references,
         grant,
         display,
     };
@@ -374,7 +371,7 @@ fn display_profile(_device: &str) -> Option<Vec<u8>> {
 pub fn frozen_image<R: tauri::Runtime>(app: &AppHandle<R>, token: &str) -> Option<Vec<u8>> {
     match read(app, |s| s.take_frozen(token))? {
         FrozenImage::Prepared(bytes) => Some(bytes),
-        FrozenImage::Encode(screen) => screen.to_bmp().ok(),
+        FrozenImage::Encode(frame) => frame.screen.to_bmp().ok(),
     }
 }
 
@@ -422,8 +419,8 @@ pub async fn frozen_screen(app: AppHandle) -> Option<FrozenScreen> {
         let p = s.selecting(None)?;
         check_grant(crate::library::workspace_session(&app), &p.grant).ok()?;
         Some(FrozenScreen {
-            width: p.screen.image.width(),
-            height: p.screen.image.height(),
+            width: p.frame.screen.image.width(),
+            height: p.frame.screen.image.height(),
             image: format!("screen/{}", p.token),
         })
     })
@@ -437,21 +434,8 @@ pub async fn capture_readout(
     region: Region,
     token: String,
 ) -> Option<OriginalPixels> {
-    read(&app, |s| {
-        let pending = s.selecting(Some(&token))?;
-        let references: Vec<_> = pending
-            .references
-            .iter()
-            .map(|s| s.selection.clone())
-            .collect();
-        CaptureSelection {
-            screen: &pending.screen,
-            origin: pending.origin,
-            region,
-            references: &references,
-        }
-        .original_pixels()
-    })
+    let frame = read(&app, |s| s.frame(&token))?;
+    frame.selection(region).original_pixels()
 }
 
 /// 冻结屏幕已经画好：显示框选窗口。

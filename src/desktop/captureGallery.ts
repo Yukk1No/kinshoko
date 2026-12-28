@@ -51,13 +51,18 @@ export function captureDays(entries: readonly CaptureEntry[], now = Date.now()):
  * 屏幕上 `clientY` 那一行所在的一天（截图侧栏滚动区的位置气泡）。只看有分段头的天；在第一天上面时算第一天，
  * 全在同一天、没有分段头时为 null。
  */
-export function dayAt(pane: HTMLElement, clientY: number): string | null {
-  let found: string | null = null;
-  for (const day of pane.querySelectorAll<HTMLElement>(".capture-day[aria-label]")) {
-    if (found !== null && day.getBoundingClientRect().top > clientY) break;
-    found = day.getAttribute("aria-label");
+export function dayAt(gallery: HTMLElement | null, clientY: number): string | null {
+  // 画廊的直接子节点就是按顺序排好的一列日期段。只量二分途经的段，滚动、图片加载后不用维护旧坐标。
+  const days = gallery?.children;
+  if (!days?.length) return null;
+  let first = 0;
+  let end = days.length;
+  while (first + 1 < end) {
+    const mid = Math.floor((first + end) / 2);
+    if (days[mid].getBoundingClientRect().top <= clientY) first = mid;
+    else end = mid;
   }
-  return found;
+  return days[first].getAttribute("aria-label");
 }
 
 /** 删掉 `removed` 之后焦点该去的那张：排在它们后面的第一张，没有就往前找；一张都不剩时为 null。 */

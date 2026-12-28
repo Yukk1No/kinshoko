@@ -229,6 +229,24 @@ describe("截图侧栏：单列画廊", () => {
     expect(document.querySelector(".capture-day-head")!.className).toContain("k-description");
   });
 
+  it("256 个日期段最多量 8 次，滚过分界线后按当前位置判断", () => {
+    const list = document.createElement("div");
+    let scroll = 0;
+    const measure = vi.fn((i: number) => new DOMRect(0, i * 100 - scroll, 200, 100));
+    for (let i = 0; i < 256; i++) {
+      const day = document.createElement("section");
+      day.className = "capture-day";
+      day.setAttribute("aria-label", String(i));
+      day.getBoundingClientRect = () => measure(i);
+      list.append(day);
+    }
+    scroll = 25400;
+    expect(gallery.dayAt(list, 100)).toBe("255");
+    expect(measure).toHaveBeenCalledTimes(8);
+    scroll--;
+    expect(gallery.dayAt(list, 100)).toBe("254");
+  });
+
   it("画廊在滚动区里；拖滑块时气泡写出滑块中点旁那一天，没有分段头时不出气泡", async () => {
     await show([entry("a", 3), entry("b", 24 * 60 + 5)]);
     const pane = document.querySelector<HTMLElement>(".capture-history")!;
@@ -237,12 +255,13 @@ describe("截图侧栏：单列画廊", () => {
     const [today, yesterday] = pane.querySelectorAll<HTMLElement>(".capture-day");
     vi.spyOn(today, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 40, 200, 300));
     vi.spyOn(yesterday, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 356, 200, 300));
-    expect(gallery.dayAt(pane, 20)).toBe("今天");
-    expect(gallery.dayAt(pane, 200)).toBe("今天");
-    expect(gallery.dayAt(pane, 356)).toBe("昨天");
+    const list = pane.querySelector<HTMLElement>(".capture-gallery")!;
+    expect(gallery.dayAt(list, 20)).toBe("今天");
+    expect(gallery.dayAt(list, 200)).toBe("今天");
+    expect(gallery.dayAt(list, 356)).toBe("昨天");
     cleanup();
     await show([entry("a", 3), entry("b", 30)]);
-    expect(gallery.dayAt(document.querySelector<HTMLElement>(".capture-history")!, 200)).toBeNull();
+    expect(gallery.dayAt(document.querySelector(".capture-gallery"), 200)).toBeNull();
   });
 
   it("卡片的读屏名称写时间、尺寸与状态；卡片上不再重复写“截图”", async () => {
