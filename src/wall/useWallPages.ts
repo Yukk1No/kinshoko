@@ -18,7 +18,7 @@ import { withoutPages, pagesOf } from "./imageSets";
 export type WallReadFailure = { action: "reload" | "loadMore"; reason: string; count: number };
 
 const KNOWN_MARGIN = 100;
-// workspace/browse/page.rs 的单页上限。仅重新浏览时的串行追读用大页。
+// workspace/browse/page.rs 的单页上限。恢复锚点与深滚追页用大页。
 const CATCH_UP_PAGE = 1000;
 const MAX_RELOAD = PAGE * 4;
 
@@ -91,7 +91,7 @@ export function useWallPages({
     if (clearedFor.current === workspaceKey) return;
     clearedFor.current = workspaceKey;
     coreRef.current?.beginRestore();
-    store.update(() => ({ cards: [], total: null, cursor: null }));
+    store.update(() => ({ cards: [], total: null, cursor: null, stacked: 0, error: null }));
   }, [reloadKey, safeMode, workspaceKey, pager, coreRef, store]);
 
   const reloadTarget = useCallback(() => {
@@ -243,39 +243,59 @@ export function useWallPages({
     [coreRef, stackSets, pager, view, store, syncSelection, pendingRemoval, releasePage, fail],
   );
 
-  const loadMore = useCallback(async () => {
-    const reading = inflight.current !== null && pager.current(inflight.current);
-    if (reading || !cursor || pendingRemoval.current.size) return;
-    const gen = pager.token();
-    inflight.current = gen;
-    const { conditions, workspaceScope, safeMode } = view.current;
-    let expired = false;
-    try {
-      const page = await workspaceBrowse(
-        { scope: workspaceScope, conditions, cursor, limit: PAGE, knownPlaceholders: [], stackSets },
-        safeMode,
-      );
-      if (!pager.current(gen)) return;
-      const next = [...store.now().cards, ...page.cards];
-      const stacked = (page.images ?? page.total) - page.total;
-      if (!pager.deliver({ token: gen, status: page.status, cards: next })) return;
-      syncSelection(page.cards, true, next, page.nextCursor);
-      setFailure(null);
-      store.update(() => ({ cards: next, cursor: page.nextCursor, total: page.total, stacked, error: null }));
-    } catch (e) {
-      if (!pager.current(gen)) return;
-      if (isCursorExpired(e)) expired = true;
-      else if (!isLensChanged(e)) fail("loadMore", e);
-    } finally {
-      if (inflight.current === gen) {
-        inflight.current = null;
-        if (!expired) setRetrying(false);
+  const loadMore = useCallback(
+    async (scroll = true) => {
+      const reading = inflight.current !== null && pager.current(inflight.current);
+      const shown = store.now();
+      if (reading || !cursor || shown.cursor !== cursor || pendingRemoval.current.size) return;
+      const gen = pager.token();
+      inflight.current = gen;
+      const { conditions, workspaceScope, safeMode } = view.current;
+      let expired = false;
+      try {
+        // 只在墙深处的近底事件合并两页。首屏预取、查看器手动翻页和重试仍只等一页。
+        const batch = scroll && shown.cards.length >= MAX_RELOAD;
+        const limit = batch ? CATCH_UP_PAGE : PAGE;
+        const fetchPage = (cursor: string) =>
+          workspaceBrowse(
+            { scope: workspaceScope, conditions, cursor, limit, knownPlaceholders: [], stackSets },
+            safeMode,
+          );
+        let page = await fetchPage(cursor);
+        if (!pager.current(gen)) return;
+        let added = page.cards;
+        if (batch && page.nextCursor && page.nextCursor !== cursor && added.length === limit) {
+          const tail = await fetchPage(page.nextCursor);
+          if (!pager.current(gen)) return;
+          if (tail.status.revision !== page.status.revision || tail.total !== page.total) {
+            await reload(reloadTarget());
+            return;
+          }
+          added = added.concat(tail.cards);
+          page = tail;
+        }
+        const next = shown.cards.concat(added);
+        const stacked = (page.images ?? page.total) - page.total;
+        if (!pager.deliver({ token: gen, status: page.status, cards: next })) return;
+        syncSelection(added, true, next, page.nextCursor);
+        setFailure(null);
+        store.update(() => ({ cards: next, cursor: page.nextCursor, total: page.total, stacked, error: null }));
+      } catch (e) {
+        if (!pager.current(gen)) return;
+        if (isCursorExpired(e)) expired = true;
+        else if (!isLensChanged(e)) fail("loadMore", e);
+      } finally {
+        if (inflight.current === gen) {
+          inflight.current = null;
+          if (!expired) setRetrying(false);
+        }
       }
-    }
-    if (expired) await reload(reloadTarget());
-  }, [store, syncSelection, reloadTarget, cursor, reload, stackSets, pendingRemoval, pager, view, fail]);
+      if (expired) await reload(reloadTarget());
+    },
+    [store, syncSelection, reloadTarget, cursor, reload, stackSets, pendingRemoval, pager, view, fail],
+  );
   loadMoreRef.current = () => {
-    void loadMore();
+    void loadMore(false);
   };
   // Let the first viewport paint before fetching scroll headroom. A near-end
   // event can win this race; loadMore and the cursor guard share that request.
@@ -300,7 +320,7 @@ export function useWallPages({
     // 有图正在移走时翻页会让开（见 loadMore），这时整面重读，重试不会点了没反应。
     const nextPage = failure?.action === "loadMore" && cursor && !pendingRemoval.current.size;
     setRetrying(true);
-    void (nextPage ? loadMore() : reload(reloadTarget())).finally(() => {
+    void (nextPage ? loadMore(false) : reload(reloadTarget())).finally(() => {
       if (inflight.current === null) setRetrying(false);
     });
   }, [failure, cursor, loadMore, reload, reloadTarget, pendingRemoval]);

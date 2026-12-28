@@ -82,6 +82,66 @@ function recordingPager(deliveries: BrowsePageDelivery[]): BrowsePager {
 const shown = () => [...document.querySelectorAll<HTMLElement>(".card")].map((c) => c.dataset.id);
 const total = () => document.querySelector<HTMLElement>(".wall")!.dataset.total;
 
+it("换库只发布一次空布局，查到零张仍发布张数，旧库迟到的页不能回来", async () => {
+  const layouts = vi.fn();
+  const counts = vi.fn();
+  const props = { ...base, onCardsChange: layouts, onTotalChange: counts };
+  const view = render(<ObservedWall {...props} view="A" />);
+  await act(async () => calls[0].resolve(workspacePage([card("old")])));
+  view.rerender(<ObservedWall {...props} view="A" reloadKey={1} />);
+  layouts.mockClear();
+  counts.mockClear();
+  view.rerender(<ObservedWall {...props} view="B" workspaceScope={{ ...folder, libraryId: "B" }} />);
+  await act(async () => calls[1].resolve(workspacePage([card("late")])));
+  await act(async () => calls[2].resolve(workspacePage([])));
+  expect(layouts.mock.calls).toEqual([[[]]]);
+  expect(counts.mock.calls).toEqual([[null], [0]]);
+  expect(shown()).toEqual([]);
+});
+
+it.each(["accept", "invalidate", "retry"])("深滚追两页只交付一批，过期或失败不交付半批（%s）", async (result) => {
+  const wall = createRef<WallHandle>();
+  const deliveries: BrowsePageDelivery[] = [];
+  const pager = recordingPager(deliveries);
+  const layouts = vi.fn();
+  render(<ObservedWall ref={wall} {...base} browsePager={pager} onCardsChange={layouts} />);
+  const cards = (start: number, count: number) => Array.from({ length: count }, (_, i) => card(String(start + i)));
+  const size = 4 * PAGE;
+  await act(async () => calls[0].resolve(workspacePage(cards(0, size), 10000, "a")));
+  const scroller = wall.current!.scroller()!;
+  scroller.scrollTop = 12 + (size / 4) * 246 - 800;
+  fireEvent.scroll(scroller);
+  await settle();
+  expect(calls[1].query.cursor).toBe("a");
+  layouts.mockClear();
+  const limit = calls[1].query.limit;
+  await act(async () => calls[1].resolve(workspacePage(cards(size, limit), 10000, "b")));
+  expect(deliveries).toHaveLength(1);
+  expect(layouts).not.toHaveBeenCalled();
+  expect(calls[2].query.cursor).toBe("b");
+  if (result === "invalidate") act(() => wall.current!.invalidate());
+  if (result === "retry") {
+    await act(async () => calls[2].reject({ code: "io" }));
+    expect(deliveries).toHaveLength(1);
+    expect(layouts).not.toHaveBeenCalled();
+    act(() => wall.current!.loadMore());
+    expect(calls[3].query.cursor).toBe("a");
+    return;
+  }
+  await act(async () => calls[2].resolve(workspacePage(cards(size + limit, limit), 10000, "c")));
+  if (result === "invalidate") {
+    expect(deliveries).toHaveLength(1);
+    expect(layouts).not.toHaveBeenCalled();
+    return;
+  }
+  expect(deliveries).toHaveLength(2);
+  expect(layouts).toHaveBeenCalledOnce();
+  expect(deliveries[1].cards.map((c) => c.id)).toEqual(cards(0, size + limit * 2).map((c) => c.id));
+  expect(calls).toHaveLength(3);
+  act(() => wall.current!.loadMore());
+  expect(calls[3].query.cursor).toBe("c");
+});
+
 it("翻页带着同一范围、查找条件与安全模式，下一页接在后面，张数取最新一页的", async () => {
   const deliveries: BrowsePageDelivery[] = [];
   const wall = createRef<WallHandle>();

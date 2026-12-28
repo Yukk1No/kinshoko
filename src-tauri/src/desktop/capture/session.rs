@@ -5,7 +5,7 @@
 
 use std::sync::{Arc, Mutex};
 
-use kinshoko_core::desktop::Screenshot;
+use kinshoko_core::desktop::{CaptureSelection, CaptureSurface, Region, ScreenRect, Screenshot};
 use kinshoko_core::session::Grant;
 use tauri::AppHandle;
 
@@ -13,17 +13,67 @@ use super::super::state;
 use super::ReferenceSurface;
 use crate::sync::lock;
 
+/// 读数和收尾共用同一帧。来源只拆一次，遮挡区域与钉图直接移入连续切片，窗口身份按相同顺序保留。
+pub(super) struct Frame {
+    pub(super) screen: Screenshot,
+    pub(super) origin: (i32, i32),
+    references: Vec<CaptureSurface>,
+    windows: Vec<(String, Option<isize>)>,
+}
+
+impl Frame {
+    pub(super) fn new(
+        screen: Screenshot,
+        origin: (i32, i32),
+        sources: Vec<ReferenceSurface>,
+    ) -> Self {
+        let (references, windows) = sources
+            .into_iter()
+            .map(|s| (s.selection, (s.window, s.hwnd)))
+            .unzip();
+        Self {
+            screen,
+            origin,
+            references,
+            windows,
+        }
+    }
+
+    pub(super) fn selection(&self, region: Region) -> CaptureSelection<'_> {
+        CaptureSelection {
+            screen: &self.screen,
+            origin: self.origin,
+            region,
+            references: &self.references,
+        }
+    }
+
+    /// 与核心的判定一致：只有唯一命中才是参考图，其余按屏幕像素处理。
+    pub(super) fn source(
+        &self,
+        rect: ScreenRect,
+    ) -> Option<(&CaptureSurface, &str, Option<isize>)> {
+        let mut candidates = self
+            .references
+            .iter()
+            .zip(&self.windows)
+            .filter(|(surface, _)| surface.reference_region(rect).is_some());
+        let (surface, (window, hwnd)) = candidates.next()?;
+        candidates
+            .next()
+            .is_none()
+            .then_some((surface, window, *hwnd))
+    }
+}
+
 /// 冻结屏幕与截取时的来源，等画师框选或确认后交给收尾。
 pub(in crate::desktop) struct Pending {
-    pub(super) screen: Arc<Screenshot>,
+    pub(super) frame: Arc<Frame>,
     /// 抓屏线程预先编好的冻结屏幕（BMP，见 `Screenshot::to_bmp`）。页面来取时直接交出（`take`），
     /// 字节随协议响应发出后释放；会话结束、取消、作废或确认时随 `Pending` 一起丢掉，不留给下一次。
     pub(super) frozen: Mutex<Option<Vec<u8>>>,
-    /// 显示器左上角，物理像素。
-    pub(super) origin: (i32, i32),
     /// 冻结屏幕的一次性标记，防止页面拿到上一次的图。
     pub(super) token: String,
-    pub(super) references: Vec<ReferenceSurface>,
     pub(super) grant: Grant,
     pub(super) display: super::overlay::Display,
 }
@@ -76,7 +126,7 @@ pub(super) enum FrozenImage {
     /// 预先编好的字节，交出后会话里不再留一份。
     Prepared(Vec<u8>),
     /// 已经交过（页面重新载入）或预编失败：调用方在锁外从截图重编。
-    Encode(Arc<Screenshot>),
+    Encode(Arc<Frame>),
 }
 
 impl Session {
@@ -248,12 +298,17 @@ impl Session {
         }
     }
 
+    /// 只在锁内核对令牌、取得共享帧。读数的命中与遮挡判断在锁外做。
+    pub(super) fn frame(&self, token: &str) -> Option<Arc<Frame>> {
+        Some(Arc::clone(&self.selecting(Some(token))?.frame))
+    }
+
     /// 协议来取冻结屏幕：只在 `Selecting` 且令牌相同时给出。预先编好的字节只交出一次。
     pub(super) fn take_frozen(&self, token: &str) -> Option<FrozenImage> {
         let pending = self.selecting(Some(token))?;
         Some(match lock(&pending.frozen).take() {
             Some(bytes) => FrozenImage::Prepared(bytes),
-            None => FrozenImage::Encode(pending.screen.clone()),
+            None => FrozenImage::Encode(Arc::clone(&pending.frame)),
         })
     }
 

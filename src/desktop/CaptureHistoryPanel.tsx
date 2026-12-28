@@ -88,6 +88,7 @@ export function CaptureHistoryPanel({
   useMirrorErrorReport(entries ? error : null, reportError);
 
   const [root, setRoot] = useState<HTMLElement | null>(null);
+  const gallery = useRef<HTMLDivElement>(null);
   const rootRef = useRef<HTMLElement | null>(null);
   rootRef.current = root;
   const width = useWidth(root);
@@ -359,7 +360,7 @@ export function CaptureHistoryPanel({
   return (
     <ContextMenu.Root>
       {/* 按天分组：拖滑块时气泡写出滑块中点旁那一天（design/ui-system/scroll-area.md）。 */}
-      <ScrollArea className="capture-history-area" bubble={(y) => (root ? dayAt(root, y) : null)}>
+      <ScrollArea className="capture-history-area" bubble={(y) => dayAt(gallery.current, y)}>
         <ContextMenu.Trigger
           render={
             <section
@@ -398,7 +399,7 @@ export function CaptureHistoryPanel({
           ) : entries.length === 0 ? (
             <CaptureEmpty onStart={() => void startCapture().catch(reportError)} onError={reportError} />
           ) : (
-            <div className="capture-gallery" data-multi={multi || undefined}>
+            <div ref={gallery} className="capture-gallery" data-multi={multi || undefined}>
               {days.map((day) => (
                 <section key={day.key} className="capture-day" aria-label={day.label ?? undefined}>
                   {day.label && <h3 className="capture-day-head k-description">{day.label}</h3>}

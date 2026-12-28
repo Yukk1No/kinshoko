@@ -323,6 +323,31 @@ describe("顶部凹槽", () => {
     expect(readout().textContent).toBe("100%");
   });
 
+  it("一次滑动只量一次，换位置、缩放或开始下一次滑动才重读", () => {
+    const { act } = show(capture);
+    const strip = screen.getByRole("group", { name: "透明度" });
+    const bounds = vi.spyOn(strip, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 200, 34));
+    const point = { pointerId: 7, button: 0, clientX: 90 };
+    fireEvent.pointerDown(strip, point);
+    for (let i = 0; i < 20; i++) fireEvent.pointerMove(strip, point);
+    expect(bounds).toHaveBeenCalledOnce();
+    bounds.mockReturnValue(new DOMRect(40, 0, 200, 34));
+    fireEvent.resize(window);
+    fireEvent.pointerMove(strip, point);
+    expect(act).toHaveBeenLastCalledWith("opacity:30");
+    bounds.mockReturnValue(new DOMRect(40, 0, 100, 34));
+    vi.stubGlobal("devicePixelRatio", window.devicePixelRatio + 0.25);
+    try {
+      fireEvent.pointerMove(strip, point);
+      expect(act).toHaveBeenLastCalledWith("opacity:60");
+      fireEvent.pointerUp(strip, point);
+      fireEvent.pointerDown(strip, point);
+      expect(bounds).toHaveBeenCalledTimes(4);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("右键按在色阶上不改透明度", () => {
     const { act } = show(capture);
     const strip = screen.getByRole("group", { name: "透明度" });

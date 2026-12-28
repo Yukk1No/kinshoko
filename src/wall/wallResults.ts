@@ -34,6 +34,7 @@ export type WallResults = WallPage & {
 };
 
 const EMPTY: WallPage = { cards: [], cursor: null, total: null, stacked: 0, error: null, openSet: null };
+const FIELDS = Object.keys(EMPTY) as (keyof WallPage)[];
 
 const stackedIn = (cards: readonly BrowserCard[]) => pagesOf(cards).length - cards.length;
 
@@ -57,8 +58,11 @@ export function useWallResults(view: string): WallResults {
         const current = live.current;
         if (current?.store !== store) return;
         const next = { ...current.page, ...change(current.page) };
+        // 挂载清空与后端返回零张共享同一份布局输入；未知张数变成 0、报错或清错仍要发布。
+        if (!next.cards.length) next.cards = EMPTY.cards;
         // 那一摞离开结果时（删除、换了查找）托盘随之关上，它再回来也不会自己打开。
         if (next.openSet !== null && !next.cards.some((card) => card.set?.key === next.openSet)) next.openSet = null;
+        if (FIELDS.every((key) => next[key] === current.page[key])) return;
         current.page = next;
         setRendered({ store, page: next });
       },
@@ -73,5 +77,8 @@ export function useWallResults(view: string): WallResults {
     () => new Set(tray ? shown.slice(tray.at, tray.at + tray.count).map((card) => card.id) : []),
     [shown, tray],
   );
-  return { ...page, shown, tray, trayIds, count: page.total === null ? null : page.total + page.stacked, store };
+  return useMemo(
+    () => ({ ...page, shown, tray, trayIds, count: page.total === null ? null : page.total + page.stacked, store }),
+    [page, shown, tray, trayIds, store],
+  );
 }

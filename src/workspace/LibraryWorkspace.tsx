@@ -1,7 +1,7 @@
 import { libraryDisplayNames } from "../library/library-path";
 import { TrashBarSlot } from "../library/TrashWall";
 import { isTrashScope } from "../library/trashScope";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useImportShortcut } from "./useImportShortcut";
 import { useInspectorFocus, WorkspaceDesk, WorkspaceWall } from "./WorkspacePanes";
@@ -49,6 +49,8 @@ import { WorkspaceTopbar } from "./WorkspaceTopbar";
 import type { WorkspaceView } from "./useWorkspaceView";
 import type { ServedRequests, WorkspaceProps } from "./workspaceProps";
 
+const Sidebar = memo(WorkspaceSidebar);
+
 /** 同一工作区浏览已登记资料库。可写句柄的切换不改变浏览范围（ADR-0008）。 */
 export function LibraryWorkspace({
   captureRequest,
@@ -89,15 +91,20 @@ export function LibraryWorkspace({
   keepSelectionOnSafeRef.current = keepSelectionOnSafe;
   const toast = useToast();
   const [sources, setSources] = useState<WorkspaceCard | null>(null);
-  const { workspaceScope, setWorkspaceScope } = view;
+  const { workspaceScope, setWorkspaceScope, selectWorkspaceScope } = view;
   const [reloadKey, setReloadKey] = useState(0);
   /** 图片墙上 Ctrl+滚轮缩放中的预览值（#111），滑条跟着走。 */
   const [zoomPreview, setZoomPreview] = useState<number | null>(null);
   const wall = useRef<WallHandle>(null);
   const lastCard = useRef<string | null>(null);
   const removeCards = wallRemover(wall);
-  const scope: BrowseScope =
-    workspaceScope.kind === "library" ? workspaceScope.scope : { kind: isTrashScope(workspaceScope) ? "trash" : "all" };
+  const scope = useMemo<BrowseScope>(
+    () =>
+      workspaceScope.kind === "library"
+        ? workspaceScope.scope
+        : { kind: isTrashScope(workspaceScope) ? "trash" : "all" },
+    [workspaceScope],
+  );
   const choice = useWallChoice(safe);
   const { selected, setSelected } = choice;
   const stacking = useStackSetsSetting(() => setSelected(new Set()));
@@ -254,13 +261,33 @@ export function LibraryWorkspace({
     status,
   });
 
-  const enterScope = (next: WorkspaceScope, select = setWorkspaceScope) => {
-    folderJump.cancel();
-    // 查看中在左栏换范围：离开查看器，进入新的范围（#179）。
-    select(next);
-    invalidate({ kind: "scopeChanged" });
-    if (isNarrow(bodyWidth, inspectorOpen ? inspector.panelWidth : 0)) onPaneOpen(false);
-  };
+  const { cancel: cancelJump } = folderJump;
+  const narrow = isNarrow(bodyWidth, inspectorOpen ? inspector.panelWidth : 0);
+  const enterScope = useCallback(
+    (next: WorkspaceScope, select = setWorkspaceScope) => {
+      cancelJump();
+      // 查看中在左栏换范围：离开查看器，进入新的范围（#179）。
+      select(next);
+      invalidate({ kind: "scopeChanged" });
+      if (narrow) onPaneOpen(false);
+    },
+    [cancelJump, invalidate, setWorkspaceScope, narrow, onPaneOpen],
+  );
+  const onScope = useCallback(
+    (next: WorkspaceScope) => enterScope(next, selectWorkspaceScope),
+    [enterScope, selectWorkspaceScope],
+  );
+  const onEdited = useCallback(() => invalidate({ kind: "contentEdited" }), [invalidate]);
+  const { host: previewHost, id: previewId, onChange: changePreview } = preview;
+  const capture = useMemo(
+    () => ({
+      request: captureRequest,
+      onRequestHandled: onCaptureRequestHandled,
+      onOpenReference,
+      preview: { host: previewHost, id: previewId, onChange: changePreview },
+    }),
+    [captureRequest, onCaptureRequestHandled, onOpenReference, previewHost, previewId, changePreview],
+  );
   const smartFolders = useSmartFolders({
     safe,
     search,
@@ -269,7 +296,7 @@ export function LibraryWorkspace({
     enterScope,
     status,
     onOpenBrowse,
-    onEdited: () => invalidate({ kind: "contentEdited" }),
+    onEdited,
     onError,
   });
   const viewedSmart = smartFolders.topbar?.current;
@@ -300,7 +327,7 @@ export function LibraryWorkspace({
     onOpen: (card) => openReference(viewedPage(card)),
     onCrop: (card) => openCrop(viewedPage(card)),
     onInspect: (card) => openSources(card as WorkspaceCard),
-    onChanged: () => invalidate({ kind: "contentEdited" }),
+    onChanged: onEdited,
     removeCards,
     onUndo: wallExit.cancelAll,
     onClearSelection: clearCurrentSelection,
@@ -334,7 +361,7 @@ export function LibraryWorkspace({
           onPaneOpen={onPaneOpen}
           foldersHere={section === "browse"}
         >
-          <WorkspaceSidebar
+          <Sidebar
             section={section}
             onPaneOpen={onPaneOpen}
             libraryControls={libraryControls}
@@ -347,8 +374,8 @@ export function LibraryWorkspace({
             recheck={recheck}
             onLibraryRemoved={onLibraryRemoved}
             onLibraryRestore={onLibraryRestore}
-            capture={{ request: captureRequest, onRequestHandled: onCaptureRequestHandled, onOpenReference, preview }}
-            onScope={(next) => enterScope(next, view.selectWorkspaceScope)}
+            capture={section === "captures" ? capture : undefined}
+            onScope={onScope}
             smartFolders={smartFolders.actions}
           />
           <SlidingMain>

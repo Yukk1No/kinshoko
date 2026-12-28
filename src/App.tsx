@@ -9,6 +9,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
   useSyncExternalStore,
@@ -74,6 +75,25 @@ export function App() {
       </PaneOpenContext>
     </ToastProvider>
   );
+}
+
+const Workspace = memo(RecoverableWorkspace);
+
+// 翻页会交回完整的修订快照。把镜像订阅留在这里，主窗口只关心是否还有图库。
+function LibraryPresence({
+  safe,
+  setHasProviders,
+}: {
+  safe: boolean;
+  setHasProviders: Dispatch<SetStateAction<boolean | undefined>>;
+}) {
+  const { value, error } = useBackendMirror(workspaceStatusMirror, workspaceStatusKey(safe));
+  useEffect(() => {
+    if (value !== null) setHasProviders(value.libraries.length > 0);
+    // 读不到时进工作区，由它显示读取错误。
+    else if (error !== null) setHasProviders((known) => known ?? true);
+  }, [value, error, setHasProviders]);
+  return null;
 }
 
 const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Dispatch<SetStateAction<boolean>> }) {
@@ -231,30 +251,27 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
     return () => toast.close(id);
   }, [openError, toast]);
 
-  // 工作区状态镜像（#780）：读取、事件订阅、退订、防乱序与过期重试都在镜像里，这里只把镜像译成“有没有图库”。
-  const workspace = useBackendMirror(workspaceStatusMirror, workspaceStatusKey(lensSafe));
-  useEffect(() => {
-    if (workspace.value !== null) setHasProviders(workspace.value.libraries.length > 0);
-    // 读不到时进工作区，由它显示读取错误。
-    else if (workspace.error !== null) setHasProviders((known) => known ?? true);
-  }, [workspace.value, workspace.error]);
-
   useMainPageKeymap({
     setSection,
     setPaneOpen,
     subscriptionsOn: () => subscriptions.onRef.current,
   });
 
-  const changed = (added: LibraryInfo | null) => {
-    if (added) setHasProviders(true);
-    // 登记变化后让镜像重读：有没有图库以读回的真相为准。
-    workspaceStatusMirror.invalidate(workspaceStatusKey(lensSafe));
-    setOpenError(null);
-    setShowCreate(false);
-  };
-
-  const libraryControls = (
-    <LibraryPicker ready={opened} onChanged={changed} onCreate={() => setShowCreate(true)} blocked={creating} />
+  const changed = useCallback(
+    (added: LibraryInfo | null) => {
+      if (added) setHasProviders(true);
+      // 登记变化后让镜像重读：有没有图库以读回的真相为准。
+      workspaceStatusMirror.invalidate(workspaceStatusKey(lensSafe));
+      setOpenError(null);
+      setShowCreate(false);
+    },
+    [lensSafe],
+  );
+  const removed = useCallback(() => changed(null), [changed]);
+  const restore = useCallback(async (root: string) => changed(await registerLibrary(root)), [changed]);
+  const libraryControls = useMemo(
+    () => <LibraryPicker ready={opened} onChanged={changed} onCreate={() => setShowCreate(true)} blocked={creating} />,
+    [opened, changed, creating],
   );
   // 还没有图库时新建是整页引导；已有图库时是对话框，图片墙留着（#442）。
   const createPage = showCreate && !hasProviders;
@@ -272,6 +289,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
             enabled={opened || showSettings || showCreate || section !== "browse"}
           >
             <div className="app app-shell">
+              <LibraryPresence safe={lensSafe} setHasProviders={setHasProviders} />
               <div className="rail-slot">
                 <Rail
                   section={section}
@@ -294,7 +312,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
               <div className="app-column" data-swap-over={swap.over || undefined}>
                 <SafeIntentContext value={safeToggles}>
                   {opened && (
-                    <RecoverableWorkspace
+                    <Workspace
                       resetKey={`${opened}:${empty}:${librarySection.current}`}
                       captureRequest={captureRequest}
                       onCaptureRequestHandled={collectionHandled}
@@ -319,8 +337,8 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                       onInspectorWidth={changeInspectorWidth}
                       inspectorShown={inspectorShown}
                       onInspectorShown={changeInspectorShown}
-                      onLibraryRemoved={() => changed(null)}
-                      onLibraryRestore={async (root) => changed(await registerLibrary(root))}
+                      onLibraryRemoved={removed}
+                      onLibraryRestore={restore}
                       unfinishedTaggingRequest={unfinishedRequest}
                     />
                   )}

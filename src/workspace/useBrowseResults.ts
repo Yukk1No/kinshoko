@@ -49,22 +49,9 @@ export function useBrowseResults({
   const model = useRef(initialBrowseResults);
   // 用户直接改选择或开关查看器时不经过失效 transition；渲染后同步进模型，下一次原子交付从当前事实出发。
   model.current = { ...model.current, selected, viewerOpen };
-  const io = useRef({
-    onError,
-    closeViewer,
-    clearSources,
-    applySelection,
-    setReloadKey,
-    setVocabularyKey,
-  });
-  io.current = {
-    onError,
-    closeViewer,
-    clearSources,
-    applySelection,
-    setReloadKey,
-    setVocabularyKey,
-  };
+  const handlers = { onError, closeViewer, clearSources, applySelection, setReloadKey, setVocabularyKey };
+  const io = useRef(handlers);
+  io.current = handlers;
   const key = workspaceStatusKey(safe);
   const activeKey = useRef<WorkspaceStatusKey | null>(null);
   useLayoutEffect(() => {
@@ -88,13 +75,15 @@ export function useBrowseResults({
   const view = useCallback(() => ({ selected: model.current.selected, viewerOpen: model.current.viewerOpen }), []);
 
   const apply = useCallback((outcome: BrowseResultsTransition) => {
+    const previous = model.current.selected;
     model.current = outcome.state;
     const decision = outcome.decision;
     const current = io.current;
     if (decision.acceptStatus && outcome.state.status) setStatus(outcome.state.status);
     if (decision.closeViewer) current.closeViewer();
     if (decision.clearSources) current.clearSources();
-    if (decision.clearSelection || decision.pruneSelection) {
+    // 修剪只会取原选择的子集，张数相同就无需再发布。显式清空仍要撤销在途的全选。
+    if (decision.clearSelection || (decision.pruneSelection && previous.size !== outcome.state.selected.size)) {
       current.applySelection(new Set(outcome.state.selected), decision.clearSelection ? "clear" : "prune");
     }
     if (decision.reload) current.setReloadKey((key) => key + 1);

@@ -31,14 +31,16 @@ impl Fixture {
 
     fn pending(&self, token: &str) -> Pending {
         Pending {
-            screen: Arc::new(Screenshot {
-                image: image::RgbaImage::new(1, 1),
-                icc: None,
-            }),
+            frame: Arc::new(Frame::new(
+                Screenshot {
+                    image: image::RgbaImage::new(1, 1),
+                    icc: None,
+                },
+                (0, 0),
+                Vec::new(),
+            )),
             frozen: Mutex::new(Some(vec![7; 4])),
-            origin: (0, 0),
             token: token.to_owned(),
-            references: Vec::new(),
             grant: self.workspace.grant(),
             display: Default::default(),
         }
@@ -218,6 +220,73 @@ fn selecting_hands_out_the_frozen_screen_only_while_selecting() {
     }
 }
 
+#[test]
+fn readouts_share_the_frozen_sources_with_finish_outside_the_lock() {
+    use kinshoko_core::desktop::{OriginalPixels, Placement, SavedPin};
+    use kinshoko_core::library::ReferenceImage;
+
+    let fx = Fixture::new();
+    let mut pending = fx.pending("a");
+    let shown = ScreenRect {
+        x: -100,
+        y: 0,
+        width: 100,
+        height: 80,
+    };
+    let pin = SavedPin::reference(
+        "pin",
+        "library",
+        &ReferenceImage {
+            id: "image".into(),
+            width: 200,
+            height: 160,
+            sealed: false,
+        },
+        None,
+        Placement::default(),
+    )
+    .unwrap();
+    let surface = CaptureSurface {
+        pin,
+        shown,
+        visible: shown,
+        covered: vec![],
+    };
+    pending.frame = Arc::new(Frame::new(
+        Screenshot {
+            image: image::RgbaImage::new(100, 80),
+            icc: None,
+        },
+        (-100, 0),
+        vec![ReferenceSurface::native(12, 7, surface)],
+    ));
+    let capture = Mutex::new(Session::Selecting(pending));
+    let read = |token| read_in(&capture, |s| s.frame(token));
+    assert!(read("old").is_none());
+    let frame = read("a").unwrap();
+    assert!(Arc::ptr_eq(&frame, &read("a").unwrap()));
+    assert!(capture.try_lock().is_ok());
+    let region = Region {
+        x: 10,
+        y: 5,
+        width: 40,
+        height: 30,
+    };
+    let selection = frame.selection(region);
+    assert_eq!(
+        selection.original_pixels(),
+        Some(OriginalPixels {
+            width: 80,
+            height: 60,
+        })
+    );
+    let confirmed = transition_in(&capture, |s| s.confirm("a")).unwrap();
+    assert!(read("a").is_none());
+    assert!(Arc::ptr_eq(&frame, &confirmed.frame));
+    let (_, window, hwnd) = frame.source(selection.screen_rect().unwrap()).unwrap();
+    assert_eq!((window, hwnd), ("native-pin-7", Some(12)));
+}
+
 // ---- 冻结屏幕的缓存 ----
 
 #[test]
@@ -234,7 +303,7 @@ fn take_frozen_hands_out_the_prepared_bytes_once_then_reencodes() {
     let Session::Selecting(pending) = &session else {
         unreachable!()
     };
-    assert!(Arc::ptr_eq(&screen, &pending.screen));
+    assert!(Arc::ptr_eq(&screen, &pending.frame));
     assert!(lock(&pending.frozen).is_none(), "the cache is not refilled");
 }
 
@@ -273,7 +342,7 @@ fn leaving_the_selection_releases_the_frozen_screen() {
         Session::reset,
     ] {
         let pending = fx.pending("a");
-        let screen = Arc::downgrade(&pending.screen);
+        let screen = Arc::downgrade(&pending.frame);
         let mut session = Session::Idle;
         assert_eq!(session.start("a"), StartEffect::Grab);
         session.frozen(pending, true).unwrap();
