@@ -1,41 +1,73 @@
 import { ImageOff } from "kubai-icons-react/line";
+import { useCallback, useContext, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { onPaletteImageLoad } from "../library/usePalette";
+import { useSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
+import { WallActiveContext } from "./PixivInspector";
 
 const BROKEN_ICON = <ImageOff size={20} strokeWidth={1.75} trigger="none" aria-hidden="true" />;
+const RETRY_MS = [1000, 4000];
+
+/** 只让失败的预览跟随当前墙和限流状态。切走时停表，卸载时取消。 */
+function RetryPreview({ src, delay, retry }: { src: string; delay?: number; retry: () => void }) {
+  const active = useContext(WallActiveContext);
+  const [status] = useSubscriptionStatus();
+  const until = status?.backoffUntil;
+  const enabled = status?.enabled;
+  useEffect(() => {
+    if (!active || enabled === false) return;
+    const stop = onPaletteImageLoad(src, retry);
+    if (delay === undefined) return stop;
+    const timer = window.setTimeout(retry, Math.max(delay, (until ?? 0) - Date.now()));
+    return () => {
+      stop();
+      window.clearTimeout(timer);
+    };
+  }, [active, enabled, until, src, delay, retry]);
+  return null;
+}
+
+type PreviewRequest = { src: string | null; attempt: number; state: "normal" | "failed" | "retrying" };
 
 /**
- * 订阅墙卡片与托盘页里的预览图；读不出来时盖上图标与“无法显示图片”。`failed` 由卡片拿着：
- * 同一句话还要写进卡片选项的读屏补充说明（`aria-description`）。
+ * 墙和托盘共用。详情能从同一地址取色，也不会让已失败的 img 再读一次。
+ * 只换 img，不动卡片的选择和焦点；重读期间保留遮盖和读屏说明，直到新图真的读到。
  */
-export function PixivPreview({
-  src,
-  lazy = false,
-  failed,
-  onFailed,
-}: {
-  src: string;
-  lazy?: boolean;
-  failed: boolean;
-  onFailed: (failed: boolean) => void;
-}) {
+export function usePixivPreview(src: string | null, { lazy = false, hidden = false } = {}) {
   const { t } = useTranslation("wall");
-  return (
-    <>
-      <img
-        src={src}
-        alt=""
-        loading={lazy ? "lazy" : undefined}
-        decoding="async"
-        draggable={false}
-        onLoad={() => onFailed(false)}
-        onError={() => onFailed(true)}
-      />
-      {failed && (
-        <div className="pw-card-error" aria-hidden="true">
-          {BROKEN_ICON}
-          <span className="k-description">{t("card.loadFailed")}</span>
-        </div>
-      )}
-    </>
-  );
+  const [request, setRequest] = useState<PreviewRequest>({ src, attempt: 0, state: "normal" });
+  if (request.src !== src) setRequest({ src, attempt: 0, state: "normal" });
+  const retry = useCallback(() => {
+    setRequest((last) => (last.state === "failed" ? { ...last, attempt: last.attempt + 1, state: "retrying" } : last));
+  }, []);
+  const canRetry = request.state === "failed" && !hidden;
+  const message = request.state === "normal" ? undefined : t("card.loadFailed");
+  const delay = RETRY_MS[request.attempt];
+  return {
+    // 捕获阶段顺带重读，不拦截墙原有的单击选择和再次单击打开。
+    cardProps: { "aria-description": message, onClickCapture: canRetry ? retry : undefined },
+    preview: src && (
+      <>
+        <img
+          key={`${src}#${request.attempt}`}
+          src={src}
+          alt=""
+          loading={lazy ? "lazy" : undefined}
+          decoding="async"
+          draggable={false}
+          onLoad={() => {
+            if (request.state !== "normal") setRequest({ ...request, state: "normal" });
+          }}
+          onError={() => setRequest({ ...request, state: "failed" })}
+        />
+        {message && (
+          <div className="pw-card-error" aria-hidden="true">
+            {BROKEN_ICON}
+            <span className="k-description">{message}</span>
+          </div>
+        )}
+        {canRetry && <RetryPreview src={src} delay={delay} retry={retry} />}
+      </>
+    ),
+  };
 }

@@ -114,6 +114,19 @@ describe("订阅墙的封印与释放", () => {
     expect(screen.getByRole("option", { name: "作品3，第 2 页", selected: true })).toBeTruthy();
   });
 
+  it("打开安全模式时，已经隐藏但还在退场的封面不再重试", async () => {
+    const view = render(<PixivHome safe={false} />);
+    const card = await screen.findByRole("option", { name: "作品2，画师" });
+    const image = card.querySelector("img")!;
+    vi.useFakeTimers();
+    fireEvent.error(image);
+    act(() => vi.advanceTimersByTime(999));
+    view.rerender(<PixivHome safe />);
+    expect(card.classList.contains("is-arriving")).toBe(true);
+    act(() => vi.advanceTimersByTime(1));
+    expect(card.querySelector("img")).toBe(image);
+  });
+
   it("打开安全模式：R-18 卡片模糊着飞进封印书，起飞时离开墙", async () => {
     const view = render(<PixivHome safe={false} />);
     await screen.findByRole("option", { name: "作品2，画师" });

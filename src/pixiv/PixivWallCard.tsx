@@ -1,5 +1,5 @@
 import { ArrowDownToLine, Heart } from "kubai-icons-react/line";
-import { memo, useState, type ReactNode } from "react";
+import { memo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
@@ -7,7 +7,7 @@ import type { WallCardItemProps } from "../wall/core";
 import { CardCheck, CardMarks } from "../ui/CardMarks";
 import { MediaCardFrame } from "../ui/MediaCardFrame";
 import { ActionBar, CollectedBadge, cardOf, CornerButton } from "./PixivCardCorners";
-import { PixivPreview } from "./PixivPreview";
+import { usePixivPreview } from "./PixivPreview";
 import type { CollectOptions } from "./useCollect";
 import type { Feedback } from "./useFeedback";
 import { heartAction, type WorkReceipt, type WorkState } from "./workState";
@@ -65,9 +65,9 @@ export const PixivWallCard = memo(function PixivWallCard({
   /** 多页作品叠成一摞（#734）：四周的纸边、露出的纸与张数按钮。 */
   stack?: { inset: number; layers: ReactNode; count: ReactNode };
 }) {
-  const { t } = useTranslation(["subscriptions", "wall"]);
-  const [failed, setFailed] = useState(false);
+  const { t } = useTranslation("subscriptions");
   const src = pixivImageSrc(work.pages[0]?.preview ?? "");
+  const { cardProps, preview } = usePixivPreview(src, { lazy: true, hidden: arriving });
   const animation = work.kind === "animation";
   const { allCollected } = state;
   // 墙不收图（单独渲染）时卡片不给收图与收藏按钮；动图不收进图库，心形只写 pixiv 收藏。
@@ -96,7 +96,7 @@ export const PixivWallCard = memo(function PixivWallCard({
         tabIndex={0}
         aria-selected={on}
         aria-label={t("browse.work", { title: work.title, artist: work.artist.name })}
-        aria-description={failed ? t("wall:card.loadFailed") : undefined}
+        {...cardProps}
         style={{ left, top, width, height, ...(stack && { ["--stack-inset" as string]: `${inset}px` }) }}
         corners={{
           bottomStart: <CollectedBadge busy={busy} state={state} receipt={receipt} />,
@@ -108,7 +108,7 @@ export const PixivWallCard = memo(function PixivWallCard({
           ),
         }}
       >
-        {src && <PixivPreview src={src} lazy failed={failed} onFailed={setFailed} />}
+        {preview}
       </MediaCardFrame>
       <CardMarks
         left={left}

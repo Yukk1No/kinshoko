@@ -471,7 +471,10 @@ describe("订阅墙上的一摞与托盘", () => {
     expect(second.getAttribute("aria-selected")).toBe("true");
     expect(screen.getByRole("button", { name: "只收第 2 页" })).toBeTruthy();
 
-    fireEvent.load(img);
+    const retry = second.querySelector("img")!;
+    expect(retry).not.toBe(img);
+    expect(retry.src).toBe(img.src);
+    fireEvent.load(retry);
     expect(second.querySelector(".pw-card-error")).toBeNull();
     expect(second.hasAttribute("aria-description")).toBe(false);
   });

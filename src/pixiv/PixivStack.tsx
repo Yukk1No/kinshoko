@@ -1,5 +1,5 @@
 import { ArrowDownToLine, GalleryVerticalEnd, LoaderCircle } from "kubai-icons-react/line";
-import { memo, useState } from "react";
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
@@ -9,7 +9,7 @@ import type { WallCardItemProps } from "../wall/core";
 import { stackInset, stackPaper } from "../wall/stackPaper";
 import { CAP_RATIO } from "../wall/wallShared";
 import { ActionBar, CollectedBadge, CornerButton, cardOf } from "./PixivCardCorners";
-import { PixivPreview } from "./PixivPreview";
+import { usePixivPreview } from "./PixivPreview";
 import type { CollectOptions } from "./useCollect";
 import type { WorkReceipt } from "./workState";
 
@@ -154,9 +154,9 @@ export const PixivPageCard = memo(function PixivPageCard({
   itemProps?: WallCardItemProps;
   toggleSelect: () => void;
 }) {
-  const { t } = useTranslation(["subscriptions", "wall"]);
-  const [failed, setFailed] = useState(false);
+  const { t } = useTranslation("subscriptions");
   const src = pixivImageSrc(work.pages[page]?.preview ?? "");
+  const { cardProps, preview } = usePixivPreview(src);
   const id = itemProps?.["data-wall-item"];
   return (
     <>
@@ -170,7 +170,7 @@ export const PixivPageCard = memo(function PixivPageCard({
         tabIndex={0}
         aria-selected={on}
         aria-label={t("browse.pageCard", { title: work.title, page: work.pages[page].sourcePage + 1 })}
-        aria-description={failed ? t("wall:card.loadFailed") : undefined}
+        {...cardProps}
         style={{ left, top, width, height }}
         corners={{
           // 收图按作品记“正在收”：已收的页不跟着显示。
@@ -183,7 +183,7 @@ export const PixivPageCard = memo(function PixivPageCard({
           ),
         }}
       >
-        {src && <PixivPreview src={src} failed={failed} onFailed={setFailed} />}
+        {preview}
       </MediaCardFrame>
       <CardMarks
         left={left}
