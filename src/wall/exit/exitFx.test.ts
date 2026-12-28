@@ -209,6 +209,7 @@ function makeFixture(count = 6) {
 
     const img = document.createElement("img");
     img.crossOrigin = "anonymous";
+    img.src = "https://example.invalid/thumbnail";
     Object.defineProperty(img, "complete", { value: true, configurable: true });
     Object.defineProperty(img, "naturalWidth", { value: 240, configurable: true });
     Object.defineProperty(img, "naturalHeight", { value: 300, configurable: true });
@@ -401,8 +402,29 @@ describe("删除离场控制器与降级保护（#181）", () => {
     fx.play({ ids: ["c0", "c1"], intent: "purge", scroller, scheduleReflow });
     expect(fx.stats().activePeels).toBe(0);
     expect(fx.stats().activeFades).toBe(2);
+    expect(layer.querySelectorAll(".wall-exit-fade img")).toHaveLength(2);
+    expect(ops2d).toHaveLength(0);
     expect(scheduleReflow).not.toHaveBeenCalled();
 
+    vi.advanceTimersByTime(300);
+    expect(layer.childElementCount).toBe(0);
+    fx.dispose();
+  });
+
+  it("批量淡出共用一个计时器，撤销不影响同批其余卡片，遮蔽卡片只用安全画布", () => {
+    const { host, scroller, layer } = makeFixture(5);
+    scroller.querySelector<HTMLElement>('[data-wall-item="c1"]')!.dataset.veiled = "true";
+    const fx = createExitFx(layer, host);
+    const timers = vi.getTimerCount();
+    fx.play({ ids: ["c0", "c1", "c2", "c3", "c4"], intent: "purge", scroller });
+    expect(vi.getTimerCount() - timers).toBe(1);
+    const canvas = layer.querySelector<HTMLCanvasElement>('[data-veiled="true"] canvas')!;
+    expect(canvas.width).toBeGreaterThan(0);
+    expect(layer.querySelector('[data-veiled="true"] img')).toBeNull();
+    fx.cancel(["c0", "c1"]);
+    expect(canvas.width).toBe(0);
+    expect(fx.stats().activeFades).toBe(3);
+    expect(layer.querySelector(".wall-exit-badge")).toBeNull();
     vi.advanceTimersByTime(300);
     expect(layer.childElementCount).toBe(0);
     fx.dispose();

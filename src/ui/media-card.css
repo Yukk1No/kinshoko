@@ -117,24 +117,30 @@
   outline-offset: var(--focus-inset);
 }
 
-/* 封面下露出的纸（摆法见 src/wall/stackPaper.ts）：每张纸一个合成层，静止时 --rest，悬停拿起后 --hot；
+/* 封面下露出的纸（摆法见 src/wall/stackPaper.ts）：静止时 --rest，悬停拿起后 --hot；
    质感只来自纸本身：细边线、一线顶边高光、底下一块接触阴影。 */
-.k-media-card.is-stack > .k-media-sheet {
+.is-stack > .k-media-sheet {
   position: absolute;
   border-radius: var(--r-s);
   background: var(--card);
   pointer-events: none;
-  transform-origin: 50% 50%;
   transform: var(--rest);
-  will-change: transform;
+  transition: transform var(--t) var(--ease);
+}
+
+.k-media-card.is-stack > .k-media-sheet {
   box-shadow:
     0 0 0 0.5px var(--sheet-edge),
     0 1px 1.5px var(--sheet-drop),
     inset 0 1px 0 var(--sheet-light);
-  transition: transform var(--t) var(--ease);
 }
 
-.k-media-card.is-stack > .k-media-contact {
+.k-media-card.is-stack:is(:hover, :has(+ .k-marks:hover)) > .k-media-sheet,
+[data-scrolling] .k-media-card.is-stack > .k-media-sheet {
+  will-change: transform;
+}
+
+.is-stack > .k-media-contact {
   position: absolute;
   height: 14px;
   border-radius: 50%;

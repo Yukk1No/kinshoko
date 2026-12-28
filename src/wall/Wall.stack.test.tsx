@@ -471,3 +471,20 @@ it("打开很多页的一摞：只挂载视口附近的页，不为飞出的动�
   expect(tray()).not.toBeNull();
   expect(document.querySelectorAll(".wall-canvas > .card").length).toBeLessThan(20);
 });
+
+it("关托盘批量复用已卸下的缩略图，重新展开后不留影子", async () => {
+  render(<Harness />);
+  await screen.findAllByRole("option");
+  fireEvent.click(count());
+  const thumb = card("p1")!.querySelector("img")!;
+  fireEvent.load(thumb);
+  const host = document.querySelector(".wall-ghosts")!;
+  const observer = new MutationObserver(() => {});
+  observer.observe(host, { childList: true });
+  fireEvent.keyDown(card("p1")!, { key: "Escape" });
+  expect(observer.takeRecords()).toHaveLength(1);
+  observer.disconnect();
+  expect(host.contains(thumb)).toBe(true);
+  fireEvent.click(count());
+  expect(host.childElementCount).toBe(0);
+});

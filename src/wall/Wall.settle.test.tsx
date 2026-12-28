@@ -334,7 +334,7 @@ describe("面板滑动中不做白工（Orca #193）", () => {
   const syncs = () => vi.mocked(flushSync).mock.calls.length;
   const cards = () => [...document.querySelectorAll<HTMLElement>(".wall [data-wall-item]")];
 
-  it("开始滑时第二轮只量开始前量到的卡片，起的动画与原来一样", async () => {
+  it("开始滑时不逐卡测量，只有原视口内的卡片按面板时序运动", async () => {
     const { slide } = await setup();
     const mounted = cards().length;
     // 开始前在视口里的卡片（jsdom 里墙占满 0–800）：只有它们有起点。
@@ -348,10 +348,10 @@ describe("面板滑动中不做白工（Orca #193）", () => {
     read.mockClear();
     slide(expand);
     const cardReads = read.mock.contexts.filter((node) => (node as HTMLElement).dataset.wallItem !== undefined);
-    // 开始前量一遍挂着的卡片；第二轮只量有起点的那些，挂着但在视口外的不再量。
+    // 起点和终点都从排版推导，挂载窗口大于视口也无需实测。
     expect(mounted).toBeGreaterThan(visible.size);
-    expect(cardReads.length).toBe(mounted + visible.size);
-    // 每张起了动画的卡片都在开始前量到的那些里，时长、缓动与起点照旧。
+    expect(cardReads).toHaveLength(0);
+    // 每张起了动画的卡片都在原视口里，时长、缓动与起点照旧。
     expect(motions.length).toBeGreaterThan(0);
     for (const motion of motions) {
       const node = document.querySelector<HTMLElement>(`.wall [data-id="${motion.id}"]`);

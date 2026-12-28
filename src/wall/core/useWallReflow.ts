@@ -6,9 +6,9 @@ import { flushSync } from "react-dom";
 import { remeasureScrollbar } from "../../ui/ScrollArea";
 import { reducedNow } from "../../ui/reducedMotion";
 import { doubleClickSettings } from "./doubleClick";
-import { captureAnchor, resolveAnchor, zoomScrollTop, type Anchor, type Layout } from "./layout";
+import { captureAnchor, resolveAnchor, zoomScrollTop, visible, type Anchor, type Layout } from "./layout";
 import { scrollRoom } from "./useWallViewport";
-import { tokenEasing, tokenMs, wallBadges } from "./motion";
+import { tokenEasing, tokenMs, boxRect, flipItem } from "./motion";
 import type { ScheduledReflowInput, WallSlide } from "./types";
 import type { ViewportState } from "./useWallViewport";
 
@@ -21,7 +21,6 @@ type ScheduledEntry = ScheduledReflowInput & {
 
 export type ReflowState = {
   beforeReflow: Map<string, DOMRect>;
-  beforeBoxes: ReflowGeometry | null;
   motions: Map<string, Animation>;
   scheduled: ScheduledEntry | null;
   activeTiming: ScheduledEntry | null;
@@ -36,12 +35,11 @@ export type LiveGeometry = {
   position: ReadonlyMap<string, number>;
 };
 
-type ReflowGeometry = { geometry: LiveGeometry; scrollTop: number };
+type ReflowGeometry = LiveGeometry & { scrollTop: number; left: number; top: number; height: number };
 
 export function createReflowState(): ReflowState {
   return {
     beforeReflow: new Map(),
-    beforeBoxes: null,
     motions: new Map(),
     scheduled: null,
     activeTiming: null,
@@ -51,20 +49,31 @@ export function createReflowState(): ReflowState {
   };
 }
 
-function measureVisibleItems(el: HTMLElement): Map<string, DOMRect> {
-  const measured = new Map<string, DOMRect>();
-  // 侧栏还在滑时打开详情，屏幕上的位置仍在变，不能用作单张图片的动画起点。
-  if (el.getAnimations().some((a) => (a as CSSTransition).transitionProperty === "translate")) return measured;
-  const viewport = el.getBoundingClientRect();
-  el.querySelectorAll<HTMLElement>("[data-wall-item]").forEach((node) => {
-    const id = node.dataset.wallItem;
-    if (!id) return;
-    const rect = node.getBoundingClientRect();
-    if (rect.width > 0 && rect.height > 0 && rect.bottom >= viewport.top && rect.top <= viewport.bottom) {
-      measured.set(id, rect);
+function frame(el: HTMLElement, geometry: LiveGeometry): ReflowGeometry {
+  const { left, top, height } = el.getBoundingClientRect();
+  const scrollTop = el.scrollTop;
+  return { ...geometry, left, top: top - scrollTop, height: height || el.clientHeight, scrollTop };
+}
+
+function visibleRects(el: HTMLElement, boxes: ReflowGeometry, motions: ReflowState["motions"]) {
+  const rects = new Map<string, DOMRect>();
+  const { layout, ids, scrollTop, height } = boxes;
+  if (!layout || el.getAnimations().some((a) => (a as CSSTransition).transitionProperty === "translate")) return rects;
+  for (const i of visible(layout, scrollTop, scrollTop + height)) rects.set(ids[i], boxRect(layout.boxes[i], boxes));
+  // 已在飞行中的格子须从此刻的画面续接。角标不单独测量。
+  for (const [id, motion] of motions) {
+    const node = (motion.effect as KeyframeEffect | null)?.target;
+    if (node instanceof HTMLElement && node.dataset.wallItem === id) {
+      const rect = node.getBoundingClientRect();
+      if (rect.width && rect.height) rects.set(id, rect);
     }
-  });
-  return measured;
+  }
+  return rects;
+}
+
+function cancelMotions(reflow: ReflowState) {
+  reflow.motions.forEach((motion) => motion.cancel());
+  reflow.motions.clear();
 }
 
 export function useWallReflow({
@@ -90,6 +99,8 @@ export function useWallReflow({
 }) {
   // 量的是整块可用空间。侧栏占多少在渲染时已知，不用先画旧列再等 ResizeObserver。
   const [room, setRoom] = useState({ width: 0, height: 0 });
+  // Keep the last committed merged layout even for walls with several sections.
+  const committed = useRef(liveRef.current);
   const previousInset = useRef(inset);
   const offset = holdReflow ? previousInset.current : inset;
   const size = { width: Math.max(0, room.width - offset), height: room.height };
@@ -98,8 +109,7 @@ export function useWallReflow({
     const reflow = reflowRef.current;
     return () => {
       clearTimeout(reflow.clickHoldTimer);
-      reflow.motions.forEach((motion) => motion.cancel());
-      reflow.motions.clear();
+      cancelMotions(reflow);
     };
   }, [reflowRef]);
 
@@ -108,49 +118,31 @@ export function useWallReflow({
       const el = scrollerRef.current;
       if (!el) return;
       const reflow = reflowRef.current;
-      const measured = moveAsUnit ? new Map<string, DOMRect>() : measureVisibleItems(el);
-      const moving = reflow.motions.size > 0;
-      reflow.motions.forEach((motion) => motion.cancel());
-      reflow.motions.clear();
       const held = reflow.scheduled;
-      if (keepScheduled) {
-        if (held) held.moved = true;
-        reflow.activeTiming = null;
-        reflow.beforeReflow = measured;
-        reflow.beforeBoxes = null;
-        return;
-      }
-      reflow.scheduled = null;
-      const valid = held && performance.now() - held.at < held.expiresIn ? held : null;
-      reflow.activeTiming = valid;
-      // Scrolling changes viewport rects without changing the layout or the scheduled timing.
-      if (valid && (valid.moved || moving || valid.boxes.scrollTop !== el.scrollTop)) {
-        reflow.beforeReflow = measured;
-        reflow.beforeBoxes = { geometry: liveRef.current, scrollTop: el.scrollTop };
-        return;
-      }
-      reflow.beforeReflow = valid ? valid.rects : measured;
-      reflow.beforeBoxes = valid ? valid.boxes : null;
+      if (keepScheduled && held) held.moved = true;
+      if (!keepScheduled) reflow.scheduled = null;
+      const valid = !keepScheduled && held && performance.now() - held.at < held.expiresIn ? held : null;
+      const reuse = valid && !valid.moved && !reflow.motions.size && valid.boxes.scrollTop === el.scrollTop;
+      const boxes = reuse ? valid.boxes : moveAsUnit ? null : frame(el, committed.current);
+      reflow.activeTiming = valid && boxes ? { ...valid, boxes } : null;
+      reflow.beforeReflow = !boxes ? new Map() : reuse ? valid.rects : visibleRects(el, boxes, reflow.motions);
+      cancelMotions(reflow);
     },
-    [scrollerRef, reflowRef, liveRef],
+    [scrollerRef, reflowRef],
   );
 
   const scheduleReflow = useCallback(
     (timing: ScheduledReflowInput | null) => {
       const reflow = reflowRef.current;
-      if (!timing) {
+      const el = scrollerRef.current;
+      if (!timing || !el) {
         reflow.scheduled = null;
         return;
       }
-      const el = scrollerRef.current;
-      reflow.scheduled = {
-        ...timing,
-        rects: el ? measureVisibleItems(el) : new Map(),
-        boxes: { geometry: liveRef.current, scrollTop: el?.scrollTop ?? 0 },
-        at: performance.now(),
-      };
+      const boxes = frame(el, committed.current);
+      reflow.scheduled = { ...timing, boxes, rects: visibleRects(el, boxes, reflow.motions), at: performance.now() };
     },
-    [scrollerRef, reflowRef, liveRef],
+    [scrollerRef, reflowRef],
   );
 
   const sync = useEffectEvent((slide: WallSlide | null = null) => {
@@ -235,14 +227,16 @@ export function useWallReflow({
       const vp = viewportRef.current;
       if (!el || !size.width) return;
 
-      // A wall without reflow motion still animates tray opening and closing, so the tray reads as the same
-      // gesture on both walls and the anchored card stays where it was on screen.
-      if (!animateReflow && !reflow.trayMotion) {
-        reflow.trayMotion = null;
-        reflow.slideMotion = null;
-        reflow.beforeReflow = new Map();
-        reflow.activeTiming = null;
-        reflow.beforeBoxes = null;
+      committed.current = { layout, ids, position: liveRef.current.position };
+      const { beforeReflow: from, activeTiming: scheduled, slideMotion, trayMotion: trayed } = reflow;
+      const slide = slideMotion?.motion;
+      const fromBoxes = scheduled?.boxes;
+      reflow.trayMotion = null;
+      reflow.slideMotion = null;
+      reflow.beforeReflow = new Map();
+      reflow.activeTiming = null;
+      // Tray motion still needs the anchor on walls without regular reflow.
+      if (!animateReflow && !trayed) {
         vp.scrollTop = el.scrollTop;
         syncMount(el);
         onPostSync?.(el);
@@ -269,35 +263,10 @@ export function useWallReflow({
       if (top !== null || !vp.anchor || !hasMore) vp.restoring = false;
       if (!keepAnchor) vp.anchor = null;
 
-      const from = reflow.beforeReflow;
-      const scheduled = reflow.activeTiming;
-      const fromBoxes = reflow.beforeBoxes;
-      const slide = reflow.slideMotion?.motion;
-      const trayed = reflow.trayMotion;
-      reflow.trayMotion = null;
-      reflow.slideMotion = null;
-      reflow.beforeReflow = new Map();
-      reflow.activeTiming = null;
-      reflow.beforeBoxes = null;
-
-      const derive = (id: string, next: DOMRect) => {
-        const oldIndex = fromBoxes?.geometry.position.get(id);
-        const prev = oldIndex === undefined ? undefined : fromBoxes?.geometry.layout?.boxes[oldIndex];
-        const i = liveRef.current.position.get(id);
-        const cur = i === undefined ? undefined : layout.boxes[i];
-        if (!prev || !cur || !cur.w || !cur.h) return undefined;
-        return new DOMRect(
-          next.left + prev.x - cur.x,
-          next.top + (prev.y - fromBoxes!.scrollTop) - (cur.y - el.scrollTop),
-          (next.width * prev.w) / cur.w,
-          (next.height * prev.h) / cur.h,
-        );
-      };
-
-      // Phase 1 (DOM reads only): mount window sync and collect bounding rects before starting any animations (#176).
       syncMount(el);
       onPostSync?.(el);
 
+      if ((!from.size && !fromBoxes) || reducedNow()) return;
       const timing: KeyframeAnimationOptions =
         slide?.effect?.getTiming() ??
         (scheduled
@@ -312,58 +281,19 @@ export function useWallReflow({
             : { duration: 200, easing: "cubic-bezier(0.2,0.8,0.2,1)" });
       const flight: KeyframeAnimationOptions | null = trayed ? { ...timing, easing: tokenEasing("--spring") } : null;
 
-      if ((from.size || fromBoxes) && !reducedNow()) {
-        const targets: { id: string; node: HTMLElement; old: DOMRect; next: DOMRect }[] = [];
-        el.querySelectorAll<HTMLElement>("[data-wall-item]").forEach((node) => {
-          const id = node.dataset.wallItem;
-          if (!id) return;
-          // 没有起点的卡片（开始前不在视口里，又没有旧排版可推）不起动画，不必再量一次。
-          if (!fromBoxes && !from.has(id)) return;
-          const next = node.getBoundingClientRect();
-          const old = from.get(id) ?? derive(id, next);
-          if (old) targets.push({ id, node, old, next });
-        });
-
-        // Phase 2 (DOM writes only): start item and corner mark animations without reading scrollTop/layout again.
-        for (const { id, node, old, next } of targets) {
-          if (!next.width || !next.height) continue;
-          if (
-            Math.abs(old.left - next.left) < 0.5 &&
-            Math.abs(old.top - next.top) < 0.5 &&
-            Math.abs(old.width - next.width) < 0.5 &&
-            Math.abs(old.height - next.height) < 0.5
-          ) {
-            continue;
-          }
-          const own = flight && trayed!.flights.has(id) ? flight : timing;
-          const motion = node.animate(
-            [
-              {
-                transform: `translate(${old.left - next.left}px, ${old.top - next.top}px) scale(${old.width / next.width}, ${old.height / next.height})`,
-              },
-              { transform: "none" },
-            ],
-            own,
-          );
-          if (slide?.startTime != null) motion.startTime = slide.startTime;
-          reflow.motions.set(id, motion);
-          motion.onfinish = () => reflow.motions.delete(id);
-
-          // Each mark keeps its size and stays on its own corner while the item stretches between the two boxes.
-          for (const badge of wallBadges(node)) {
-            const [edgeY, edgeX] = (badge.dataset.wallBadge ?? "").split("-");
-            const dx = edgeX === "end" ? old.right - next.right : old.left - next.left;
-            const dy = edgeY === "bottom" ? old.bottom - next.bottom : old.top - next.top;
-            const badgeMotion = badge.animate(
-              [{ transform: `translate(${dx}px, ${dy}px)` }, { transform: "none" }],
-              own,
-            );
-            if (slide?.startTime != null) badgeMotion.startTime = slide.startTime;
-            const key = `${id}\n${badge.dataset.wallBadge}`;
-            reflow.motions.set(key, badgeMotion);
-            badgeMotion.onfinish = () => reflow.motions.delete(key);
-          }
+      const origin = frame(el, committed.current);
+      for (const node of el.querySelectorAll<HTMLElement>("[data-wall-item]")) {
+        const id = node.dataset.wallItem!;
+        const i = origin.position.get(id);
+        if (i === undefined) continue;
+        let old = from.get(id);
+        if (!old && fromBoxes) {
+          const index = fromBoxes.position.get(id);
+          if (index !== undefined && fromBoxes.layout) old = boxRect(fromBoxes.layout.boxes[index], fromBoxes);
         }
+        if (!old) continue;
+        const own = flight && trayed!.flights.has(id) ? flight : timing;
+        flipItem(node, old, boxRect(layout.boxes[i], origin), own, reflow.motions, slide?.startTime);
       }
     },
     [animateReflow, scrollerRef, reflowRef, viewportRef, size.width, syncMount, liveRef],

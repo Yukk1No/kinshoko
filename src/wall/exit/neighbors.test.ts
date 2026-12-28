@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { peelScale } from "./geometry";
 import { NeighborPullManager, neighborEnvelope } from "./neighbors";
 import type { NeighborCandidate } from "./types";
@@ -64,6 +64,7 @@ describe("NeighborPullManager 延迟 FLIP 补位与 translate 叠加（PR #1222�
     const mgr = new NeighborPullManager();
     mgr.addBatch([{ id: "c1", x: 40, y: 20, width: 240, height: 200, startedAt: 1000 }], [candidate]);
 
+    const scans = vi.spyOn(topBadge.parentElement!, "querySelectorAll");
     // 模拟 useWallReflow.ts：布局坐标立刻更新为首卡空位（20px），并挂上 640ms 延迟 backwards FLIP 动画。
     let flipAnimations: Partial<Animation>[] = [{ playState: "running", pending: true }];
     mockAnimations(card, () => flipAnimations);
@@ -71,6 +72,8 @@ describe("NeighborPullManager 延迟 FLIP 补位与 translate 叠加（PR #1222�
 
     // 揭离期 t = 620ms 前（t = 600ms，接近峰值 6px * k）
     expect(mgr.step(1600)).toBe(true);
+    mgr.step(1600);
+    expect(scans).not.toHaveBeenCalled();
     const pulled = parseTranslate(card);
     expect(pulled).not.toBeNull();
     expect(pulled!.x).toBeCloseTo(0, 2);
@@ -182,4 +185,24 @@ describe("NeighborPullManager 延迟 FLIP 补位与 translate 叠加（PR #1222�
     expect(bottomBadge.style.getPropertyValue("translate")).toBe("");
     expect(card.style.transform).toBe("");
   });
+});
+
+it("拉扯中角标换节点，旧节点立即清零，新节点跟随直到取消", () => {
+  const { card, topBadge } = makeCardWithBadges("n", 0, 240);
+  const manager = new NeighborPullManager();
+  manager.addBatch(
+    [{ id: "x", x: 0, y: 0, width: 200, height: 200, startedAt: 0 }],
+    [{ id: "n", el: card, cx: 100, cy: 340, prevLeft: "0px", prevTop: "240px" }],
+  );
+  manager.step(120);
+  const replacement = document.createElement("div");
+  replacement.dataset.wallBadge = "top-start";
+  topBadge.replaceWith(replacement);
+  manager.step(180);
+  expect(topBadge.style.translate).toBe("");
+  expect(replacement.style.translate).toBe(card.style.translate);
+  expect(replacement.style.translate).not.toBe("");
+  manager.clear();
+  expect(replacement.style.translate).toBe("");
+  document.body.replaceChildren();
 });

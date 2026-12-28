@@ -12,8 +12,9 @@ describe("图片墙滚动时不整面重画", () => {
     expect(cssRule(appCss, ".wall")["overflow-y"]).toBe("auto");
   });
 
-  it("一摞下面的纸各自一个合成层，旋转交给合成器", () => {
-    expect(cssRule(stacks, ".card.is-stack > .stack-sheet")["will-change"]).toBe("transform");
+  it("只在滚动和拿起叠纸时提示合成器", () => {
+    expect(cssRule(stacks, ".card.is-stack > .stack-sheet")["will-change"]).toBeUndefined();
+    expect(cssRule(stacks, ".wall[data-scrolling] .card.is-stack > .stack-sheet")["will-change"]).toBe("transform");
   });
 
   it("缩略图到达后占位图用 visibility 隐去，不起 opacity 过渡", () => {
