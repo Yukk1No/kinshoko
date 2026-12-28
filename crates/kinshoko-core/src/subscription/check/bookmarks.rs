@@ -139,11 +139,24 @@ pub(super) fn run(
         }
         chosen.push(candidates);
     }
-    if first {
-        for (feed, (works, candidates)) in feeds.iter().zip(&chosen).enumerate() {
+    // A later check may lose its boundary. Remember the selection before importing
+    // any pages, even when this is not the initial backlog.
+    for (feed, (works, candidates)) in feeds.iter().zip(&chosen).enumerate() {
+        if first {
             store.mark_listed(id, feed, works.iter().map(|w| w.id.as_str()))?;
-            store.add_pending(id, source_id, candidates.iter().map(|w| w.id.as_str()))?;
         }
+        if !candidates.is_empty() {
+            store.add_pending(
+                id,
+                source_id,
+                candidates
+                    .iter()
+                    .filter(|w| first || wanted(subscription, w))
+                    .map(|w| w.id.as_str()),
+            )?;
+        }
+    }
+    if first {
         store.set_bookmarks_baseline(id, now())?;
     }
 

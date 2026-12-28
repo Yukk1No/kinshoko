@@ -330,16 +330,169 @@ fn a_failed_bookmark_is_retried_even_after_newer_ones_are_listed() {
     assert!(source.downloads.is_empty());
 }
 
-#[test]
-fn a_failed_work_receipt_retries_without_reimporting_pages() {
-    use kinshoko_core::subscription::WorkPages;
-
+fn recheck_without_import(
+    f: &Fixture,
+    sub: &Subscription,
+    source: &mut FakeBookmarks,
+) -> CheckReport {
     struct NoReimport;
     impl Destination for NoReimport {
         fn import(&self, _: &str, page: SubscriptionPage, _: &[u8]) -> Result<String, String> {
             panic!("already imported {} page {}", page.work_id, page.page);
         }
     }
+
+    check(
+        &f.store,
+        &f.store.get(&sub.id).unwrap(),
+        source,
+        &NoReimport,
+        &|| *f.clock.borrow() + 1,
+        &AtomicBool::new(false),
+    )
+    .unwrap()
+}
+
+#[test]
+fn a_new_bookmark_survives_receipt_failure_and_loss_of_the_last_boundary() {
+    use kinshoko_core::subscription::WorkPages;
+
+    let mut f = later();
+    let sub = sync(&f, Backlog::NewOnly, true);
+    let mut source = bookmarks(1, 0);
+    check_bookmarks(&f, &sub, &mut source).unwrap();
+
+    // B is known to be new while p0 is still in the feed. It has never failed before.
+    source.bookmark(0, work("B", WorkKind::Illustration, false, 2));
+    let device = f._dir.path().join("device");
+    let db = rusqlite::Connection::open(device.join("subscriptions.db")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER refuse_receipt BEFORE INSERT ON received_work
+         WHEN NEW.work_id = 'B' BEGIN SELECT RAISE(ABORT, 'receipt failed'); END;",
+    )
+    .unwrap();
+    assert_eq!(
+        check_bookmarks(&f, &sub, &mut source),
+        Err(SourceError::Store)
+    );
+    assert_eq!(source.downloads.len(), 2);
+    assert!(f.store.recent(10).unwrap().is_empty());
+    assert_eq!(f.store.new_count(true).unwrap(), 0);
+    db.execute_batch("DROP TRIGGER refuse_receipt").unwrap();
+    drop(db);
+    source.unbookmark("p0");
+    source.downloads.clear();
+
+    let mut before = None;
+    for _ in 0..2 {
+        drop(f.store);
+        f.store = Store::open(&device).unwrap();
+        let b = WorkPages {
+            work_id: "B".into(),
+            page_count: 2,
+        };
+        let receipts = f.store.collected(SourceId::Pixiv, &[b], &[]).unwrap();
+        assert_eq!(receipts[0].libraries[0].pages, [0, 1]);
+        assert_eq!(
+            recheck_without_import(&f, &sub, &mut source),
+            CheckReport::default()
+        );
+        assert!(source.downloads.is_empty());
+        assert_eq!(f.store.get(&sub.id).unwrap().last_error, None);
+        assert_eq!(f.store.new_count(true).unwrap(), 2);
+        let previews = f.store.previews(1).unwrap();
+        assert_eq!(previews.len(), 1);
+        assert_eq!(previews[0].subscription_id, sub.id);
+        assert_eq!(previews[0].received, 2);
+        let recent = f.store.recent(10).unwrap();
+        assert_eq!(recent.len(), 2);
+        assert!(
+            recent
+                .iter()
+                .all(|r| r.work_id == "B" && r.subscription_id == sub.id)
+        );
+        assert_eq!(library_images(&f).len(), 2);
+        if let Some(previous) = before.replace(recent.clone()) {
+            assert_eq!(recent, previous);
+        }
+    }
+}
+
+#[test]
+fn a_new_bookmark_waits_for_durable_selection_before_downloading() {
+    let f = later();
+    let sub = sync(&f, Backlog::NewOnly, true);
+    let mut source = bookmarks(1, 0);
+    check_bookmarks(&f, &sub, &mut source).unwrap();
+    source.bookmark(0, old("new"));
+    let db = rusqlite::Connection::open(f._dir.path().join("device/subscriptions.db")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER refuse_pending BEFORE INSERT ON failed_work
+         WHEN NEW.work_id = 'new' BEGIN SELECT RAISE(ABORT, 'pending failed'); END;",
+    )
+    .unwrap();
+    assert_eq!(
+        check_bookmarks(&f, &sub, &mut source),
+        Err(SourceError::Store)
+    );
+    assert!(source.downloads.is_empty());
+    db.execute_batch("DROP TRIGGER refuse_pending").unwrap();
+    assert_eq!(check_bookmarks(&f, &sub, &mut source).unwrap().collected, 1);
+    assert_eq!(work_ids(&f), ["new"]);
+}
+
+#[test]
+fn selecting_a_failed_bookmark_again_does_not_reset_its_attempts() {
+    let f = later();
+    let sub = sync(&f, Backlog::NewOnly, true);
+    let mut source = bookmarks(1, 0);
+    check_bookmarks(&f, &sub, &mut source).unwrap();
+    let broken = old("broken");
+    source
+        .fail
+        .insert(broken.pages[0].clone(), SourceError::Status { status: 500 });
+    source.bookmark(0, broken);
+    for _ in 0..5 {
+        assert_eq!(check_bookmarks(&f, &sub, &mut source).unwrap().failed, 1);
+    }
+    source.fail.clear();
+    source.downloads.clear();
+    assert_eq!(
+        check_bookmarks(&f, &sub, &mut source).unwrap(),
+        CheckReport::default()
+    );
+    assert!(source.downloads.is_empty());
+    assert!(work_ids(&f).is_empty());
+}
+
+#[test]
+fn first_all_retires_filtered_bookmarks_and_skips_animations_once() {
+    let f = later();
+    let sub = sync(&f, Backlog::All, false);
+    let mut source = FakeBookmarks::default();
+    source.bookmark(0, work("explicit", WorkKind::Illustration, true, 1));
+    source.bookmark(0, work("manga", WorkKind::Manga, false, 1));
+    source.bookmark(0, work("animation", WorkKind::Animation, false, 1));
+    for i in 0..PAGE {
+        source.bookmark(0, old(&format!("safe{i}")));
+    }
+    let report = check_bookmarks(&f, &sub, &mut source).unwrap();
+    assert_eq!((report.collected, report.skipped, report.failed), (3, 1, 0));
+    assert_eq!(work_ids(&f), ["safe0", "safe1", "safe2"]);
+    source.pages_read = 0;
+    source.downloads.clear();
+    assert_eq!(
+        recheck_without_import(&f, &sub, &mut source),
+        CheckReport::default()
+    );
+    assert_eq!(source.pages_read, 1);
+    assert!(source.downloads.is_empty());
+    assert_eq!(f.store.get(&sub.id).unwrap().skipped, 1);
+}
+
+#[test]
+fn a_failed_work_receipt_retries_without_reimporting_pages() {
+    use kinshoko_core::subscription::WorkPages;
 
     let mut f = later();
     let sub = sync(&f, Backlog::NewOnly, true);
@@ -393,18 +546,10 @@ fn a_failed_work_receipt_retries_without_reimporting_pages() {
     );
 
     source.downloads.clear();
-    let recheck = |source: &mut FakeBookmarks| {
-        check(
-            &f.store,
-            &f.store.get(&sub.id).unwrap(),
-            source,
-            &NoReimport,
-            &|| *f.clock.borrow() + 1,
-            &AtomicBool::new(false),
-        )
-        .unwrap()
-    };
-    assert_eq!(recheck(&mut source), CheckReport::default());
+    assert_eq!(
+        recheck_without_import(&f, &sub, &mut source),
+        CheckReport::default()
+    );
     assert!(source.downloads.is_empty());
     assert_eq!(f.store.get(&sub.id).unwrap().last_error, None);
     assert_eq!(f.store.previews(1).unwrap()[0].received, 4);
@@ -413,7 +558,10 @@ fn a_failed_work_receipt_retries_without_reimporting_pages() {
     assert_eq!(library_images(&f).len(), 4);
 
     let before = f.store.recent(10).unwrap();
-    assert_eq!(recheck(&mut source), CheckReport::default());
+    assert_eq!(
+        recheck_without_import(&f, &sub, &mut source),
+        CheckReport::default()
+    );
     assert!(source.downloads.is_empty());
     assert_eq!(f.store.recent(10).unwrap(), before);
 }
@@ -551,21 +699,29 @@ fn a_failed_bookmark_that_was_removed_stops_forcing_full_scans() {
     let mut source = bookmarks(PAGE * 3, 0);
     check_bookmarks(&f, &sub, &mut source).unwrap();
 
-    let flaky = old("flaky");
+    let flaky = work("flaky", WorkKind::Illustration, false, 2);
     source
         .fail
-        .insert(flaky.pages[0].clone(), SourceError::Status { status: 500 });
+        .insert(flaky.pages[1].clone(), SourceError::Status { status: 500 });
     source.bookmark(0, flaky);
     assert_eq!(check_bookmarks(&f, &sub, &mut source).unwrap().failed, 1);
 
     // 取消收藏后：这次翻到底确认它不在了，之后的检查只读第一页。
+    assert_eq!(source.downloads.len(), 2);
     source.unbookmark("flaky");
+    source.downloads.clear();
+    source.fail.clear();
     source.pages_read = 0;
-    check_bookmarks(&f, &sub, &mut source).unwrap();
+    assert_eq!(
+        recheck_without_import(&f, &sub, &mut source),
+        CheckReport::default()
+    );
     assert_eq!(source.pages_read, 3);
     source.pages_read = 0;
     check_bookmarks(&f, &sub, &mut source).unwrap();
     assert_eq!(source.pages_read, 1);
+    assert!(source.downloads.is_empty());
+    assert!(work_ids(&f).is_empty());
 }
 
 #[test]

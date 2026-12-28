@@ -58,7 +58,7 @@ impl Store {
         )?)
     }
 
-    /// 记下待收的作品（收藏夹第一次检查选上的）：同没收成的作品一样，下次翻到底把它们找回来，处理完再清掉。
+    /// Queue selected works without resetting existing attempts, including exhausted retries.
     pub(in crate::subscription) fn add_pending<'a>(
         &self,
         subscription_id: &str,
