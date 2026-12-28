@@ -15,20 +15,11 @@ impl Workspace {
             let (sidebar, unassigned, descendants) = if provider.registration.unavailable.is_none()
             {
                 let library = self.provider(device, &provider.registration.library)?;
-                let (sidebar, descendants) =
+                let (sidebar, unassigned, descendants) =
                     directory_sidebar(&snapshot, provider, &library, safe)?;
                 if library.provider_revision()? != (provider.list, provider.revision) {
                     return Err(Error::CursorExpired.into());
                 }
-                let unassigned = provider
-                    .images
-                    .iter()
-                    .filter(|i| {
-                        !i.deleted
-                            && i.folders.is_empty()
-                            && (!safe || !snapshot.adult.contains(&i.sha256))
-                    })
-                    .count() as u32;
                 (Some(sidebar), unassigned, descendants)
             } else {
                 (None, 0, BTreeMap::new())
@@ -73,18 +64,24 @@ fn directory_sidebar(
     provider: &Provider,
     library: &crate::Library,
     safe: bool,
-) -> Result<(crate::library::Sidebar, BTreeMap<String, u32>), CatalogError> {
-    // Folder structure is independent of local safety; every count is replaced from the global snapshot.
-    let mut sidebar = library.sidebar()?;
-    let visible = provider
-        .images
-        .iter()
-        .filter(|i| !safe || !snapshot.adult.contains(&i.sha256))
-        .collect::<Vec<_>>();
-    sidebar.all = visible.iter().filter(|i| !i.deleted).count() as u32;
-    sidebar.trash = visible.iter().filter(|i| i.deleted).count() as u32;
+) -> Result<(crate::library::Sidebar, u32, BTreeMap<String, u32>), CatalogError> {
+    let mut sidebar = crate::library::Sidebar {
+        all: 0,
+        trash: 0,
+        folders: library.folder_structure()?,
+    };
+    let mut unassigned = 0;
     let mut direct: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    for image in visible.iter().filter(|i| !i.deleted) {
+    for image in provider.images.iter() {
+        if safe && snapshot.adult.contains(&image.sha256) {
+            continue;
+        }
+        if image.deleted {
+            sidebar.trash += 1;
+            continue;
+        }
+        sidebar.all += 1;
+        unassigned += u32::from(image.folders.is_empty());
         for folder in &image.folders {
             direct.entry(folder).or_default().insert(&image.id);
         }
@@ -106,5 +103,5 @@ fn directory_sidebar(
     }
     let mut descendants = BTreeMap::new();
     folders(&mut sidebar.folders, &direct, &mut descendants);
-    Ok((sidebar, descendants))
+    Ok((sidebar, unassigned, descendants))
 }

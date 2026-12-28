@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { SaveDestinationProvider } from "../library/SaveDestination";
@@ -16,7 +16,10 @@ import { useFeedback } from "./useFeedback";
 // 订阅页的双轨状态与多选批量处理（#733）：已收与 pixiv 收藏分开显示；批量按顺序做，说明做成、跳过与没做成的。
 
 beforeEach(prepare);
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("应用内浏览的批量收藏与收图", () => {
   it("自动订阅收进图库、没写 pixiv 收藏的作品：卡片与详情只显示已收，不显示成已收藏", async () => {
@@ -45,7 +48,7 @@ describe("应用内浏览的批量收藏与收图", () => {
     if (action !== "收进图库" && db.remembered) await confirmSave();
   }
 
-  it("多选“收藏”一件接一件写 pixiv 收藏并收图；说明做成几件、哪几件没做成，不重试", async () => {
+  it("多选“收藏”一件接一件写 pixiv 收藏并收图；说明做成几件、哪几件没做成，不自动重试", async () => {
     setup({ libraryId: "L", folderId: null });
     db.fake.on("subscription_set_bookmark", (args) => {
       if (args.illustId === "3") throw { code: "subscriptionSource", reason: { code: "network" } };
@@ -84,6 +87,38 @@ describe("应用内浏览的批量收藏与收图", () => {
     expect(await screen.findByText("已收进图库 1 件，跳过 1 件")).toBeTruthy();
     expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(0);
     expect(db.fake.calls("subscription_collect").map((c) => (c.args.work as PixivWork).id)).toEqual(["2"]);
+  });
+
+  it("80 件里最后 5 件部分收图失败，连点重试只补这 5 件，不强制重收已收页", async () => {
+    const target = { libraryId: "L", folderId: "F" };
+    setup(target);
+    const items = Array.from({ length: 80 }, (_, index) => work(String(index + 10), { pageCount: 2 }));
+    db.fake.on("subscription_collect", ({ work }) => {
+      const failed = Number(work.id) >= 85 ? 1 : 0;
+      return { collected: 2 - failed, already: 0, failed, skipped: false };
+    });
+    const { result } = renderHook(() => useCollect(null, status()), {
+      wrapper: ({ children }) => (
+        <ToastProvider>
+          <SaveDestinationProvider safe={false}>{children}</SaveDestinationProvider>
+        </ToastProvider>
+      ),
+    });
+    await waitFor(() => expect(result.current.remembered).toEqual(target));
+    act(() => result.current.collectMany(items, "collect"));
+    await screen.findByText(/无法收进图库 5 件/);
+    expect(screen.getByText(/已收进图库 75 件/)).toBeTruthy();
+    db.fake.on("subscription_collect", () => ({ collected: 1, already: 1, failed: 0, skipped: false }));
+    const button = screen.getByText("重试失败项");
+    await act(async () => {
+      fireEvent.click(button);
+      fireEvent.click(button);
+    });
+    expect(screen.getByText("已收进图库 5 件")).toBeTruthy();
+    const retries = db.fake.calls("subscription_collect").slice(80);
+    expect(retries.map(({ args }) => (args.work as PixivWork).id)).toEqual(["85", "86", "87", "88", "89"]);
+    for (const { args } of retries)
+      expect(args).toMatchObject({ destination: target, selection: { kind: "all", again: false } });
   });
 
   it("一次批量处理没做完时，第二次批量处理不能开始", async () => {
@@ -282,22 +317,28 @@ describe("登录过期后的批量收图", () => {
 });
 
 describe("离页后的批量写入", () => {
-  const destination = { libraryId: "L", folderId: null };
+  const destination = { libraryId: "L", folderId: "F" };
   function Batch({ favorite }: { favorite: boolean }) {
-    const collecting = useCollect(useFeedback(), status());
+    const feedback = useFeedback();
+    const collecting = useCollect(feedback, status());
     return (
-      <button
-        type="button"
-        onClick={() => {
-          if (collecting.asking) void collecting.confirm(destination);
-          else
-            collecting.collectMany([work("2"), work("3", { explicit: true })], favorite ? "favorite" : "collect", {
-              choose: true,
-            });
-        }}
-      >
-        {collecting.asking ? "确认" : "开始"}
-      </button>
+      <>
+        <button type="button" onClick={() => void feedback.setBookmark(work("2"), true, { private: true })}>
+          非公开收藏
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            if (collecting.asking) void collecting.confirm(destination);
+            else
+              collecting.collectMany([work("2"), work("3", { explicit: true })], favorite ? "favorite" : "collect", {
+                choose: true,
+              });
+          }}
+        >
+          {collecting.asking ? "确认" : "开始"}
+        </button>
+      </>
     );
   }
 
@@ -327,6 +368,167 @@ describe("离页后的批量写入", () => {
     view.rerender(page(false));
     return view;
   }
+
+  const network = { code: "subscriptionSource", reason: { code: "network" } };
+  const saved = { collected: 1, already: 0, failed: 0, skipped: false };
+  const retry = () => screen.getByText("重试失败项", { selector: "button.k-toast-action" });
+
+  it("收藏写入中离页，临时的已收藏状态不能挡住失败重试", async () => {
+    setup(destination);
+    const pending = Promise.withResolvers<null>();
+    db.fake.on("subscription_set_bookmark", ({ illustId }) => (illustId === "2" ? pending.promise : null));
+    start();
+    await act(async () => pending.reject(network));
+    db.fake.on("subscription_set_bookmark", () => null);
+    fireEvent.click(retry());
+    await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(3));
+    expect(db.fake.calls("subscription_set_bookmark")[2].args).toMatchObject({ illustId: "2", private: false });
+    expect(db.fake.calls("subscription_collect")).toHaveLength(2);
+  });
+
+  it("离页后已在别处非公开收藏，旧汇总不能重新公开收藏", async () => {
+    setup(destination);
+    db.fake.on("subscription_set_bookmark", ({ illustId }) => {
+      if (illustId === "2") throw network;
+      return null;
+    });
+    const view = start();
+    await screen.findByText(/无法收藏 1 件/);
+    db.fake.on("subscription_set_bookmark", () => null);
+    view.rerender(page(true));
+    await act(async () => {
+      fireEvent.click(screen.getByText("非公开收藏"));
+    });
+    expect(db.fake.calls("subscription_set_bookmark")[2].args).toMatchObject({ illustId: "2", private: true });
+    await act(async () => {
+      fireEvent.click(retry());
+    });
+    expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(3);
+    expect(db.fake.calls("subscription_collect")).toHaveLength(2);
+  });
+
+  it("离页重试只补每件失败的那一步，保留非公开收藏和原文件夹", async () => {
+    setup(destination);
+    db.fake.on("subscription_set_bookmark", ({ illustId }) => {
+      if (illustId === "3") throw network;
+      return null;
+    });
+    db.fake.on("subscription_collect", ({ work }) => {
+      if (work.id === "2") throw network;
+      return saved;
+    });
+    start();
+    await screen.findByText(/有 2 件未完成/);
+    const remembered = db.fake.calls("remember_pixiv_destination").length;
+    db.remembered = { libraryId: "B", folderId: null };
+    db.fake.on("subscription_set_bookmark", () => null);
+    db.fake.on("subscription_collect", () => saved);
+    fireEvent.click(retry());
+    await screen.findByText("已收藏 2 件");
+    const bookmarks = db.fake.calls("subscription_set_bookmark");
+    expect(bookmarks.map(({ args }) => args.illustId)).toEqual(["2", "3", "3"]);
+    expect(bookmarks[2].args).toMatchObject({ private: true, ownerUserId: account.userId });
+    const collected = db.fake.calls("subscription_collect");
+    expect(collected.map(({ args }) => (args.work as PixivWork).id)).toEqual(["2", "3", "2"]);
+    expect(collected[2].args).toMatchObject({ destination, ownerUserId: account.userId });
+    expect(db.fake.calls("remember_pixiv_destination")).toHaveLength(remembered);
+  });
+
+  it("两步都失败后再重试，下一次只补仍失败的收图，跳过已成功的作品", async () => {
+    setup(destination);
+    db.fake.on("subscription_set_bookmark", ({ illustId }) => {
+      if (illustId === "2") throw network;
+      return null;
+    });
+    db.fake.on("subscription_collect", ({ work }) => (work.id === "2" ? { ...saved, collected: 0, failed: 1 } : saved));
+    start();
+    await screen.findByText(/有 1 件未完成/);
+    db.fake.on("subscription_set_bookmark", () => null);
+    fireEvent.click(retry());
+    await screen.findByText(/无法收进图库 1 件/);
+    db.fake.on("subscription_collect", () => saved);
+    fireEvent.click(retry());
+    await screen.findByText("已收进图库 1 件");
+    expect(db.fake.calls("subscription_set_bookmark").map(({ args }) => args.illustId)).toEqual(["2", "3", "2"]);
+    expect(db.fake.calls("subscription_collect").map(({ args }) => (args.work as PixivWork).id)).toEqual([
+      "2",
+      "3",
+      "2",
+      "2",
+    ]);
+  });
+
+  it.each([
+    ["换号", status({ login: { state: "loggedIn", account: { ...account, userId: "2" } } }), 0],
+    ["退出", status({ login: { state: "loggedOut" } }), 0],
+    ["登录过期", status({ login: { state: "expired", account } }), 0],
+    ["切换安全模式", status(), 1],
+  ] as const)("%s立即隐去旧汇总里的标题与重试，回来也不恢复", async (_, current, generation) => {
+    setup(destination);
+    db.fake.on("subscription_set_bookmark", () => {
+      throw network;
+    });
+    const view = start();
+    const toast = (await screen.findByText(/无法收藏 2 件/)).closest(".k-toast")!;
+    expect(toast.textContent).toContain("作品3");
+    const button = retry();
+    view.rerender(page(false, current, generation));
+    expect(toast.textContent).not.toContain("作品");
+    expect(screen.queryByText("重试失败项")).toBeNull();
+    view.rerender(page(false));
+    expect(screen.getByText(/无法收藏 2 件/).closest(".k-toast")).toBe(toast);
+    expect(toast.textContent).not.toContain("作品3");
+    expect(screen.queryByText("重试失败项")).toBeNull();
+    await act(async () => {
+      fireEvent.click(button);
+    });
+    expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(2);
+    expect(db.fake.calls("subscription_collect")).toHaveLength(2);
+  });
+
+  it("关掉进度后不再弹出，结束时仍能看到汇总", async () => {
+    setup(destination);
+    vi.useFakeTimers();
+    const last = Promise.withResolvers<typeof saved>();
+    db.fake.on("subscription_collect", ({ work }) => (work.id === "2" ? saved : last.promise));
+    start(false);
+    await act(() => vi.advanceTimersByTimeAsync(600));
+    expect(screen.getByText("已处理 1/2 件，失败 0 件")).toBeTruthy();
+    fireEvent.click(screen.getByLabelText("关闭提示"));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.queryByText(/已处理/)).toBeNull();
+    await act(async () => last.resolve(saved));
+    expect(screen.getByText("已收进图库 2 件")).toBeTruthy();
+  });
+
+  it("离页满 600 毫秒才显示进度，节流更新，原位显示失败汇总并可重试", async () => {
+    setup(destination);
+    vi.useFakeTimers();
+    const first = Promise.withResolvers<never>();
+    const last = Promise.withResolvers<typeof saved>();
+    db.fake.on("subscription_collect", ({ work }) => (work.id === "2" ? first.promise : last.promise));
+    start(false);
+    await act(() => vi.advanceTimersByTimeAsync(599));
+    expect(document.querySelector(".k-toast")).toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(1));
+    const toast = screen.getByText("已处理 0/2 件，失败 0 件").closest(".k-toast");
+    await act(async () => first.reject(network));
+    expect(screen.getByText("已处理 0/2 件，失败 0 件")).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(250));
+    expect(screen.getByText("已处理 1/2 件，失败 1 件").closest(".k-toast")).toBe(toast);
+    await act(async () => last.resolve(saved));
+    expect(screen.getByText(/无法收进图库 1 件/).closest(".k-toast")).toBe(toast);
+    expect(retry().closest(".k-toast")).toBe(toast);
+    db.fake.on("subscription_collect", () => saved);
+    await act(async () => {
+      fireEvent.click(retry());
+    });
+    expect(screen.getByText("已收进图库 1 件", { selector: ".k-toast-title" })).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(screen.queryByText(/已处理/)).toBeNull();
+    expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(0);
+    expect(db.fake.calls("subscription_collect")).toHaveLength(3);
+  });
 
   it.each([
     ["换号", status({ login: { state: "loggedIn", account: { ...account, userId: "2" } } }), 0],
@@ -361,5 +563,6 @@ describe("离页后的批量写入", () => {
     expect(screen.getByText(/无法收进图库 1 件/)).toBeTruthy();
     expect(screen.getByText(/已收进图库 1 件/)).toBeTruthy();
     expect(document.body.textContent?.includes("作品3")).toBe(generation === 0);
+    expect(!!screen.queryByText("重试失败项")).toBe(generation === 0);
   });
 });

@@ -34,13 +34,16 @@ pub(super) fn restore_from(
         catalog,
         selection,
         existing,
-        control: RestoreControl {
-            cancelled,
-            progress,
-        },
+        control:
+            RestoreControl {
+                committing,
+                cancelled,
+                progress,
+            },
     } = request;
     let _gate = crate::backup::restore::lock();
-    crate::backup::restore::recover(groups)?;
+    // 已逐项报告并保留待维修的日志。只有无法扫描目录时才阻止新批次。
+    let _ = crate::backup::restore::recover(groups)?;
     let whole = source.manifest(snapshot_id)?;
     let mut manifest = whole.clone();
     if let Some(selection) = selection {
@@ -239,6 +242,7 @@ pub(super) fn restore_from(
             stopped.set(true);
             return Err(BackupError::Cancelled);
         }
+        committing();
         // Record every new identity before the first publication. Recovery can undo the
         // exact whole batch even if the process dies between individual filesystem commits.
         check_restore_destination(into)?;

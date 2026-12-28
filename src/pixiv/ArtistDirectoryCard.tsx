@@ -1,65 +1,13 @@
-import {
-  FolderInput,
-  Image as ImageIcon,
-  MoreHorizontal,
-  Sliders,
-  UserRoundCheck,
-  UserMinus,
-} from "kubai-icons-react/line";
-import type { TFunction } from "i18next";
+import { FolderInput, MoreHorizontal, Sliders, UserMinus } from "kubai-icons-react/line";
+import { ArtistCard } from "./ArtistCard";
 import type { KeyboardEvent, MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
-import { pixivImageSrc } from "../ipc/pixivBrowse";
-import { failureText } from "../subscriptions/checkStatus";
-import { useLibraryOptions } from "../subscriptions/artistOptions";
+import { useCurrentLibrary } from "./compass/libraries";
 import { Menu, MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
-import { Tip } from "../ui/Tip";
-import { WarnIcon } from "../ui/WarnIcon";
 import { LibraryChip } from "./LibraryMenu";
 import { useFeedbackContext } from "./useFeedback";
-
-function updateText(row: DirectoryArtist, t: TFunction<"subscriptions", undefined>, now: number): string {
-  if (!row.subscription) return t("browse.notSubscribed");
-  if (!row.lastReceivedAt) {
-    // 订阅很久了还没收到过：说出多久，免得以为是刚订阅的。
-    const months = Math.floor((now - row.subscription.createdAt) / 86_400_000 / 30);
-    return months >= 2 ? t("browse.noNewForMonths", { count: months }) : t("browse.noNewYet");
-  }
-  const days = Math.floor((now - row.lastReceivedAt) / 86_400_000);
-  if (days <= 0) return t("browse.newToday");
-  if (days < 30) return t("browse.newDaysAgo", { count: days });
-  return t("browse.quietMonths", { count: Math.max(1, Math.floor(days / 30)) });
-}
-
-function Thumbs({ row }: { row: DirectoryArtist }) {
-  const slots = Array.from({ length: 3 }, (_, index) => row.previewWorks[index] ?? null);
-  const empty = row.previewWorks.length === 0;
-  return (
-    <span className={empty ? "pw-dir-thumbs is-empty" : "pw-dir-thumbs"} aria-hidden="true">
-      {empty ? (
-        <span className="pw-dir-thumb-empty">
-          <ImageIcon size={16} strokeWidth={1.75} trigger="none" />
-        </span>
-      ) : (
-        slots.map((work, index) =>
-          work ? (
-            <img
-              key={`${work.workId}:${work.page}`}
-              src={pixivImageSrc(work.url) ?? undefined}
-              alt=""
-              loading="lazy"
-              decoding="async"
-            />
-          ) : (
-            <span key={`empty-${index}`} className="pw-dir-thumb-empty" />
-          ),
-        )
-      )}
-    </span>
-  );
-}
 
 function MoreMenu({
   row,
@@ -79,7 +27,7 @@ function MoreMenu({
   onUnsubscribe: () => void;
 }) {
   const { t } = useTranslation("subscriptions");
-  const libraries = useLibraryOptions();
+  const { name, state } = useCurrentLibrary(row.subscription?.libraryId ?? null);
   const feedback = useFeedbackContext();
   const subscription = row.subscription;
   const followed =
@@ -87,7 +35,7 @@ function MoreMenu({
   const followWriting = feedback?.followPending(row.userId) ?? false;
   if (!subscription) return null;
   const label = t("browse.artistMore", { name: row.name });
-  const library = libraries.options.find((o) => o.value === subscription.libraryId)?.label;
+  const library = state === "ok" ? name : "";
   return (
     <Menu.Root>
       <Menu.Trigger className="k-icon-btn is-sm pw-dir-more" data-kubai-trigger aria-label={label}>
@@ -98,7 +46,7 @@ function MoreMenu({
           <MenuItem
             icon={<FolderInput size={14} strokeWidth={1.75} trigger="parent" />}
             disabled={busy || moveBusy || !library}
-            aria-label={t("browse.moveHereOf", { name: row.name, count: oldCount, library: library ?? "" })}
+            aria-label={t("browse.moveHereOf", { name: row.name, count: oldCount, library })}
             onClick={onMoveOld}
           >
             {t("browse.moveHere")}
@@ -189,87 +137,61 @@ export function ArtistDirectoryCard({
   };
 
   return (
-    <article
-      data-user-id={row.userId}
-      className={`pw-dir-card ${subscribed ? "is-subscribed" : "is-quiet"}`}
-      data-mode={mode}
-      data-selected={selected || undefined}
-      data-selecting={selecting || undefined}
-      tabIndex={0}
-      role="option"
-      aria-selected={selected}
-      aria-label={selecting ? t("browse.pickArtist", { name: row.name }) : t("browse.viewWorksOf", { name: row.name })}
-      onClick={click}
-      onKeyDown={keyDown}
+    <ArtistCard
+      artist={row}
+      activity={{
+        subscription: row.subscription,
+        lastReceivedAt: row.lastReceivedAt,
+        unfollowed: row.follow === "none",
+      }}
+      previews={row.previewWorks}
+      mode={mode}
+      muted={!subscribed}
+      now={now}
+      option={{
+        "data-user-id": row.userId,
+        "data-selected": selected || undefined,
+        "data-selecting": selecting || undefined,
+        tabIndex: 0,
+        role: "option",
+        "aria-selected": selected,
+        "aria-label": selecting
+          ? t("browse.pickArtist", { name: row.name })
+          : t("browse.viewWorksOf", { name: row.name }),
+        onClick: click,
+        onKeyDown: keyDown,
+      }}
+      onOpen={(event) => {
+        event.stopPropagation();
+        activate({ ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey });
+      }}
     >
-      <button
-        type="button"
-        className="pw-dir-open"
-        aria-label={t("browse.viewWorksOf", { name: row.name })}
-        onClick={(event) => {
-          event.stopPropagation();
-          activate({ ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey });
-        }}
-      >
-        <Thumbs row={row} />
-      </button>
-      <button
-        type="button"
-        className="pw-dir-name k-name"
-        title={row.name}
-        onClick={(event) => {
-          event.stopPropagation();
-          activate({ ctrlKey: event.ctrlKey, metaKey: event.metaKey, shiftKey: event.shiftKey });
-        }}
-      >
-        {row.name}
-      </button>
-      <div className="pw-dir-meta k-description">
-        {row.subscription?.lastError ? (
-          <Tip label={failureText(row.subscription.lastError)}>
-            <span className="k-list-desc is-warn pw-dir-warn" tabIndex={0}>
-              <WarnIcon />
-              {t("lastFailed")}
-            </span>
-          </Tip>
-        ) : (
-          <span>{updateText(row, t, now)}</span>
-        )}
-        {row.follow === "none" && (
-          <span className="k-pill pw-dir-unfollowed">
-            <UserRoundCheck size={12} strokeWidth={1.75} trigger="none" />
-            {t("browse.notFollowed")}
-          </span>
-        )}
-      </div>
-      <div className="pw-dir-foot">
-        {subscribed && row.subscription ? (
-          <>
-            <LibraryChip subscription={row.subscription} />
-            <MoreMenu
-              row={row}
-              busy={busy}
-              oldCount={oldCount}
-              moveBusy={moveBusy}
-              onSettings={onSettings}
-              onMoveOld={onMoveOld}
-              onUnsubscribe={onUnsubscribe}
-            />
-          </>
-        ) : (
-          <button
-            type="button"
-            className="k-btn is-sm pw-dir-subscribe"
-            disabled={busy}
-            onClick={(event) => {
-              event.stopPropagation();
-              onSubscribe();
-            }}
-          >
-            {t("browse.subscribe")}
-          </button>
-        )}
-      </div>
-    </article>
+      {subscribed && row.subscription ? (
+        <>
+          <LibraryChip subscription={row.subscription} />
+          <MoreMenu
+            row={row}
+            busy={busy}
+            oldCount={oldCount}
+            moveBusy={moveBusy}
+            onSettings={onSettings}
+            onMoveOld={onMoveOld}
+            onUnsubscribe={onUnsubscribe}
+          />
+        </>
+      ) : (
+        <button
+          type="button"
+          className="k-btn is-sm pw-dir-subscribe"
+          disabled={busy}
+          onClick={(event) => {
+            event.stopPropagation();
+            onSubscribe();
+          }}
+        >
+          {t("browse.subscribe")}
+        </button>
+      )}
+    </ArtistCard>
   );
 }

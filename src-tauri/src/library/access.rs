@@ -3,7 +3,9 @@
 use super::*;
 use std::convert::Infallible;
 
+use kinshoko_core::backup::PendingRestore;
 use kinshoko_core::error_projection::Failure;
+use kinshoko_core::reference_groups::ReferenceGroups;
 use kinshoko_core::session::TransitionCommitError;
 use kinshoko_core::{PublicationGate, RestoredLocation};
 
@@ -248,51 +250,73 @@ pub fn registered<R: Runtime>(
 /// 核对位置时不持锁：恢复到的网络盘断开时，别的图库照常能用。
 pub fn register_restored<R: Runtime>(
     app: &AppHandle<R>,
-    restored: &[RestoredLocation],
+    groups: &ReferenceGroups,
+    batch: &PendingRestore,
 ) -> Vec<(RestoredLocation, Failure)> {
-    let state = app.state::<LibraryState>();
-    let known = {
-        let _transition = state.session.transition();
-        state
-            .session
-            .with_libraries(|libraries| Ok(libraries.libraries().to_vec()))
-    };
-    // 登记表读不出或写不进：除了已登记的和已有原因的，都没登记上。
-    let blocked = |known: &[kinshoko_core::RegisteredLibrary],
-                   mut failed: Vec<(RestoredLocation, Failure)>,
-                   reason: Failure| {
-        for library in restored {
-            if !known.iter().any(|l| l.id == library.id)
-                && !failed.iter().any(|(l, _)| l.id == library.id)
-            {
-                failed.push((library.clone(), reason.clone()));
+    let mut pending = batch.clone();
+    while !pending.libraries.is_empty() {
+        let restored = pending.libraries.clone();
+        let state = app.state::<LibraryState>();
+        let known = {
+            let _transition = state.session.transition();
+            state
+                .session
+                .with_libraries(|libraries| Ok(libraries.libraries().to_vec()))
+        };
+        // 登记表读不出或写不进：除了已登记的和已有原因的，都没登记上。
+        let blocked = |known: &[kinshoko_core::RegisteredLibrary],
+                       mut failed: Vec<(RestoredLocation, Failure)>,
+                       reason: Failure| {
+            for library in &restored {
+                if !known.iter().any(|l| l.id == library.id)
+                    && !failed.iter().any(|(l, _)| l.id == library.id)
+                {
+                    failed.push((library.clone(), reason.clone()));
+                }
             }
+            failed
+        };
+        let known = match known {
+            Ok(known) => known,
+            Err(error) => return blocked(&[], Vec::new(), Failure::project(error)),
+        };
+        let (inspected, unavailable) = DeviceLibraries::inspect_restored(&known, &restored);
+        let failed = unavailable
+            .into_iter()
+            .map(|(library, error)| (library, Failure::project(error)))
+            .collect();
+        match commit_restored(app, groups, &mut pending, inspected) {
+            Ok(Some(())) => return failed,
+            Ok(None) => continue,
+            Err(error) => return blocked(&known, failed, error),
         }
-        failed
-    };
-    let known = match known {
-        Ok(known) => known,
-        Err(error) => return blocked(&[], Vec::new(), Failure::project(error)),
-    };
-    let (inspected, unavailable) = DeviceLibraries::inspect_restored(&known, restored);
-    let failed = unavailable
-        .into_iter()
-        .map(|(library, error)| (library, Failure::project(error)))
-        .collect();
-    let committed = state.session.with_transition_commit(
-        |libraries| libraries.add_registrations(inspected),
-        |added| {
-            if added > 0 {
-                state.release_readers();
-                publish(app, AppNotice::RegistryChanged);
-            }
-            Ok::<_, Infallible>(())
-        },
-    );
-    match committed {
-        Ok(()) => failed,
-        Err(error) => blocked(&known, failed, Failure::project(error.into_commit())),
     }
+    Vec::new()
+}
+
+pub(super) fn commit_restored<R: Runtime>(
+    app: &AppHandle<R>,
+    groups: &ReferenceGroups,
+    pending: &mut PendingRestore,
+    inspected: kinshoko_core::InspectedLibraries,
+) -> Result<Option<()>, Failure> {
+    let state = app.state::<LibraryState>();
+    pending
+        .commit_if_current(groups, || {
+            let committed = state.session.with_transition_commit(
+                |libraries| libraries.add_registrations(inspected),
+                |added| {
+                    if added > 0 {
+                        state.release_readers();
+                        publish(app, AppNotice::RegistryChanged);
+                    }
+                    Ok::<_, Infallible>(())
+                },
+            );
+            committed.map_err(|error| Failure::project(error.into_commit()))
+        })
+        .map_err(Failure::project)?
+        .transpose()
 }
 
 /// 本设备的工作区会话：取锁顺序与可见性许可（[`kinshoko_core::VisibilityPermit`]）都在它上面。

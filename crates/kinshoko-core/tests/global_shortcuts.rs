@@ -437,3 +437,49 @@ fn a_key_taken_during_the_game_is_reported_and_tried_again_after_the_next_one() 
     assert_eq!(hotkeys.press("F1"), Some(ShortcutAction::Capture));
     assert_eq!(shortcuts.bindings(&settings)[0].problem, None);
 }
+
+#[test]
+fn losing_both_keys_during_rebind_reports_the_old_key_and_allows_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = AppSettings::open(dir.path()).unwrap();
+    let hotkeys = FakeHotkeys::with_taken(&["Ctrl+Z"]);
+    let mut shortcuts = GlobalShortcuts::start(hotkeys.clone(), &settings);
+    let action = ShortcutAction::Capture;
+    hotkeys.inner.lock().unwrap().taken.insert("F1".into());
+
+    shortcuts
+        .rebind(&mut settings, action, Some("Ctrl+Z"))
+        .unwrap_err();
+    assert_eq!(settings.shortcut(action), Some("F1"));
+    assert_eq!(hotkeys.press("F1"), None);
+    assert_eq!(
+        shortcuts.bindings(&settings)[0].problem,
+        Some(HotkeyFailure::Taken)
+    );
+
+    hotkeys.inner.lock().unwrap().taken.clear();
+    shortcuts.rebind(&mut settings, action, Some("F1")).unwrap();
+    assert_eq!(hotkeys.press("F1"), Some(action));
+    assert_eq!(shortcuts.bindings(&settings)[0].problem, None);
+}
+
+#[test]
+fn rejected_rebind_during_a_game_leaves_restoration_to_game_exit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut settings = AppSettings::open(dir.path()).unwrap();
+    let hotkeys = FakeHotkeys::with_taken(&["Ctrl+Z"]);
+    let mut shortcuts = GlobalShortcuts::start(hotkeys.clone(), &settings);
+    shortcuts.set_game_in_front(&settings, true);
+    shortcuts.pause(&settings);
+    shortcuts
+        .rebind(&mut settings, ShortcutAction::Capture, Some("Ctrl+Z"))
+        .unwrap_err();
+    assert_eq!(hotkeys.press("F1"), None);
+    assert_eq!(shortcuts.bindings(&settings)[0].problem, None);
+    hotkeys.inner.lock().unwrap().taken.insert("F1".into());
+    shortcuts.set_game_in_front(&settings, false);
+    assert_eq!(
+        shortcuts.bindings(&settings)[0].problem,
+        Some(HotkeyFailure::Taken)
+    );
+}

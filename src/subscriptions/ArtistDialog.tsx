@@ -47,11 +47,13 @@ export function subscribedArtists(list: Subscription[]): Set<string> {
 export function ArtistDialog({
   status,
   list,
+  defaultLibraryId,
   onClose,
   onSubscribeArtist,
 }: {
   status: SubscriptionStatus;
   list: Subscription[];
+  defaultLibraryId?: string | null;
   onClose: () => void;
   /** M3 的画师目录写入口。 */
   onSubscribeArtist: (artist: Artist, subscription: ArtistOptions) => Promise<void>;
@@ -59,7 +61,7 @@ export function ArtistDialog({
   const { t } = useTranslation("subscriptions", { keyPrefix: "artist" });
   const { t: ts } = useTranslation("subscriptions");
   const libraries = useLibraryOptions();
-  const fallback = libraries.options[0]?.value ?? "";
+  const fallback = defaultLibraryId ?? libraries.options[0]?.value ?? "";
   const [input, setInput] = useState("");
   const [lookup, setLookup] = useState<Lookup>({ kind: "idle" });
   /** 第几次查找；输入改了也加一，晚到的旧结果对不上就丢掉。 */
@@ -133,7 +135,7 @@ export function ArtistDialog({
       footer={
         <>
           <span className="k-grow" />
-          <button type="button" className="k-btn" disabled={busy} onClick={onClose}>
+          <button type="button" className="k-btn is-quiet" disabled={busy} onClick={onClose}>
             <span className="k-label">{t("cancel")}</span>
           </button>
           <button
@@ -274,7 +276,7 @@ export function ArtistSettingsDialog({
       footer={
         <>
           <span className="k-grow" />
-          <button type="button" className="k-btn" disabled={busy} onClick={onClose}>
+          <button type="button" className="k-btn is-quiet" disabled={busy} onClick={onClose}>
             <span className="k-label">{t("cancel")}</span>
           </button>
           <button type="button" className="k-btn is-primary" disabled={busy} onClick={save}>

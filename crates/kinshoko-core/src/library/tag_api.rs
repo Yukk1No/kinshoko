@@ -8,22 +8,26 @@ impl Library {
     /// 不受影响。核心资料库本身不带翻译表，应用壳在打开每个资料库时装上随软件分发的
     /// [`TagTranslations::bundled`]。
     pub fn set_translations(&self, table: TagTranslations) -> Result<(), Error> {
-        *self
-            .inner
-            .translations
-            .write()
-            .unwrap_or_else(|e| e.into_inner()) = tags::index(table);
+        self.use_translations_for_new_tags(table);
         tags::apply_translations(&self.inner)
     }
 
     /// Install initial names for future tags without changing any existing label.
-    /// Application attachment uses this while legacy name provenance awaits migration.
     pub fn use_translations_for_new_tags(&self, table: TagTranslations) {
+        self.install_initial_names(tags::index(table));
+    }
+
+    /// Share the read-only bundled index without backfilling existing names.
+    pub fn use_bundled_translations_for_new_tags(&self) {
+        self.install_initial_names(Arc::clone(TranslationIndex::bundled()));
+    }
+
+    fn install_initial_names(&self, index: Arc<TranslationIndex>) {
         *self
             .inner
             .translations
             .write()
-            .unwrap_or_else(|e| e.into_inner()) = tags::index(table);
+            .unwrap_or_else(|e| e.into_inner()) = index;
     }
 
     /// 对若干参考图批量应用标签编辑（添加、否决、清除人工标签决定）。
@@ -295,4 +299,21 @@ fn imported_image_id(
         other => return Ok(other.image_id().expect("进库的结果都有参考图").to_owned()),
     };
     Err(error(Box::new(cause)))
+}
+
+#[cfg(test)]
+#[test]
+fn bundled_initial_names_share_one_index_across_attachments_and_libraries() {
+    let dir = tempfile::tempdir().unwrap();
+    let a = Library::create(&dir.path().join("a"), "a").unwrap();
+    let b = Library::create(&dir.path().join("b"), "b").unwrap();
+    let table = TagTranslations::prepare_bundled();
+    assert!(Arc::ptr_eq(&table, &TagTranslations::prepare_bundled()));
+    a.use_bundled_translations_for_new_tags();
+    let first = a.inner.translations();
+    a.use_bundled_translations_for_new_tags();
+    b.use_bundled_translations_for_new_tags();
+    assert!(Arc::ptr_eq(&first, &a.inner.translations()));
+    assert!(Arc::ptr_eq(&first, &b.inner.translations()));
+    assert!(Arc::ptr_eq(&first, TranslationIndex::bundled()));
 }

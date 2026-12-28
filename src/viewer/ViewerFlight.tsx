@@ -3,6 +3,7 @@ import { createRef, useCallback, useEffect, useLayoutEffect, useRef, useState, t
 import { motion } from "motion/react";
 import { arcSpring, tokenMs } from "../ui/motion";
 import { useReducedMotion } from "../ui/reducedMotion";
+import type { ViewerBackground } from "../bindings/ViewerBackground";
 import type { FlightRect, LocateTile } from "./tileAnchor";
 
 export type { FlightRect } from "./tileAnchor";
@@ -16,6 +17,9 @@ export type ViewerPlaced = {
   settled: boolean;
   /** 画师已经缩放或平移过：图的位置由画师说了算，飞行元素不再追着它飞。 */
   manual?: boolean;
+  focus?: boolean;
+  background?: ViewerBackground;
+  orientation?: string;
   /** 这次查看开着黑白预览：飞行元素代替原图时也要黑白。 */
   grayscale?: boolean;
 };
@@ -34,6 +38,9 @@ type Fly<T> = {
   src: string;
   veiled: boolean;
   grayscale: boolean;
+  background?: ViewerBackground;
+  windowed?: boolean;
+  orientation?: string;
   /** 没有查看区位置时，缩略图留在格子里，按卡片的方式等比显示。 */
   from: FlightRect | null;
   to: FlightRect | null;
@@ -42,13 +49,18 @@ type Fly<T> = {
   /** 真正落定（差不到 1 px）：此时才能换上原图。 */
   arrived: boolean;
   settled: boolean;
-  /** 飞回途中图片墙滚动过：落点改到卡片的新位置，不再等起飞前的停顿。 */
-  followed?: boolean;
   /** 飞回途中卡片被滚出视口：就地淡出，卡片当场回来。 */
   lost?: boolean;
 };
 type Stage<T> =
-  | { kind: "measure"; direction: "open" | "close"; card: T; resume: Fly<T> | null }
+  | {
+      kind: "measure";
+      direction: "open" | "close";
+      card: T;
+      resume: Fly<T> | null;
+      retried?: boolean;
+      windowed?: boolean;
+    }
   | Fly<T>
   | { kind: "fade-in"; card: T }
   | { kind: "fade-out"; card: T }
@@ -106,7 +118,7 @@ export function useViewerFlight<T extends Openable>({
   /** 这次打开的查看器没能显示：原图不会读完，飞过来的那张没有东西可换，不再飞。 */
   const [stopped, setStopped] = useState(false);
   /** 这次关闭是画师按的返回。别的关闭（修订前进、安全模式、图已不在）是撤销这张图，不能再把它留在屏幕上。 */
-  const [backing, setBacking] = useState(false);
+  const [backing, setBacking] = useState<"window" | "wall" | null>(null);
   const id = viewing?.id ?? null;
   const sealed = (card: T | null) => !!card && isSealed(card);
   if (id !== prevId) {
@@ -116,10 +128,14 @@ export function useViewerFlight<T extends Openable>({
       setStopped(false);
     }
     if (id === null) {
-      setBacking(false);
+      setBacking(null);
       const card = lastCard.current!;
-      const resume = stage?.kind === "fly" && stage.direction === "open" ? stage : null;
-      setStage(animated && backing && !sealed(card) ? { kind: "measure", direction: "close", card, resume } : null);
+      const resume = backing !== "window" && stage?.kind === "fly" && stage.direction === "open" ? stage : null;
+      setStage(
+        animated && backing && !sealed(card)
+          ? { kind: "measure", direction: "close", card, resume, windowed: backing === "window" }
+          : null,
+      );
     } else if (prevId === null) {
       setSession((value) => value + 1);
       setStage(animated ? { kind: "measure", direction: "open", card: viewing!, resume: null } : null);
@@ -162,6 +178,8 @@ export function useViewerFlight<T extends Openable>({
         src: target.thumbUrl,
         veiled: target.veiled,
         grayscale: !!placed.current?.grayscale,
+        background: placed.current?.background,
+        orientation: placed.current?.orientation,
         from: target.rect,
         to: placed.current?.rect ?? null,
         inPlace: false,
@@ -170,12 +188,28 @@ export function useViewerFlight<T extends Openable>({
       });
       return;
     }
+    // Returning focus can scroll the virtual wall and schedule a mount in this same layout pass.
+    // Retry once before paint, without holding the viewer open for a missing or deleted tile.
+    if (!target && !stage.retried) {
+      setStage({ ...stage, retried: true });
+      return;
+    }
     if (!target || !hostRect) {
       setStage(tokenMs("--t") > 0 ? { kind: "fade-out", card: stage.card } : null);
       return;
     }
-    if (stage.resume) {
-      setStage({ ...stage.resume, direction: "close", to: target.rect, inPlace: false, arrived: false });
+    if (stage.retried && document.activeElement === document.body) target.el.focus({ preventScroll: true });
+    if (stage.resume && !target.veiled && !placed.current?.orientation) {
+      setStage({
+        ...stage.resume,
+        background: placed.current?.background,
+        orientation: undefined,
+        direction: "close",
+        cardEl: target.el,
+        to: target.rect,
+        inPlace: false,
+        arrived: false,
+      });
       return;
     }
     const veiled = target.veiled;
@@ -190,6 +224,9 @@ export function useViewerFlight<T extends Openable>({
       src: (!veiled && placed.current?.src) || target.thumbUrl,
       veiled,
       grayscale: !!placed.current?.grayscale,
+      windowed: stage.windowed,
+      background: placed.current?.background,
+      orientation: veiled ? undefined : placed.current?.orientation,
       from: placed.current?.rect ?? null,
       to: target.rect,
       inPlace: false,
@@ -211,21 +248,21 @@ export function useViewerFlight<T extends Openable>({
     };
   }, [cardEl]);
 
-  const tileRef = useRef(flying?.cardEl ?? null);
-  tileRef.current = flying?.cardEl ?? null;
   // 飞回途中画师滚动图片墙：落点跟着卡片走，卡片滚出视口就改为淡出。
   const following = stage?.kind === "fly" && stage.direction === "close" && !stage.lost ? stage.card.id : null;
-  useEffect(() => {
-    if (!following) return;
-    const follow = (event: Event) => {
+  useLayoutEffect(() => {
+    if (!following || !cardEl) return;
+    const follow = (event?: Event) => {
       // 只跟墙的滚动：滚详情面板、侧栏这些不含这一格的区域不算。
-      const scrolled = event.target;
-      const tile = tileRef.current;
-      if (tile && scrolled instanceof Node && scrolled !== document && !scrolled.contains(tile)) return;
+      const scrolled = event?.target;
+      if (scrolled instanceof Node && scrolled !== document && !scrolled.contains(cardEl)) return;
       const target = locateRef.current(following);
+      const host = frame.current?.getBoundingClientRect();
       setStage((current) => {
         if (current?.kind !== "fly" || current.direction !== "close" || current.lost) return current;
-        if (!target) return { ...current, lost: true };
+        if (cardEl.dataset.leaving === "true" || (cardEl.dataset.veiled === "true" && !current.veiled)) return null;
+        if (!target || !host) return { ...current, lost: true };
+        if (target.veiled && !current.veiled) return null;
         const { to } = current;
         const same =
           to &&
@@ -233,15 +270,26 @@ export function useViewerFlight<T extends Openable>({
           to.y === target.rect.y &&
           to.width === target.rect.width &&
           to.height === target.rect.height;
-        return same && current.cardEl === target.el
+        return same && current.cardEl === target.el && host.left === current.host.x && host.top === current.host.y
           ? current
-          : { ...current, cardEl: target.el, to: target.rect, followed: true };
+          : { ...current, cardEl: target.el, to: target.rect, host: { x: host.left, y: host.top } };
       });
     };
     // 滚动不冒泡：在捕获阶段听整页，墙的滚动容器是哪个元素都接得到。
     document.addEventListener("scroll", follow, { capture: true, passive: true });
-    return () => document.removeEventListener("scroll", follow, { capture: true });
-  }, [following]);
+    window.addEventListener("resize", follow);
+    const observer = new ResizeObserver(() => follow());
+    observer.observe(cardEl);
+    const visibility = new MutationObserver(() => follow());
+    visibility.observe(cardEl, { attributeFilter: ["data-veiled", "data-leaving", "data-wall-item"] });
+    if (frame.current) observer.observe(frame.current);
+    return () => {
+      observer.disconnect();
+      visibility.disconnect();
+      window.removeEventListener("resize", follow);
+      document.removeEventListener("scroll", follow, { capture: true });
+    };
+  }, [following, cardEl, frame]);
   const lost = !!flying?.lost;
   useEffect(() => {
     if (!lost) return;
@@ -281,7 +329,7 @@ export function useViewerFlight<T extends Openable>({
         if (current?.kind !== "fly" || current.direction !== "open") return current;
         // 打开途中画师缩放或平移：当场结束飞行，换上查看器里的图。追着新落点飞会盖出查看区，还拖着弹簧的尾巴。
         if (next.manual) return null;
-        const { to, settled } = current;
+        const { to, settled, orientation, background } = current;
         const grayscale = !!next.grayscale;
         const same =
           to &&
@@ -289,15 +337,34 @@ export function useViewerFlight<T extends Openable>({
           to.y === next.rect.y &&
           to.width === next.rect.width &&
           to.height === next.rect.height;
-        return same && settled === next.settled && current.grayscale === grayscale
+        return same &&
+          settled === next.settled &&
+          current.grayscale === grayscale &&
+          orientation === next.orientation &&
+          background === next.background
           ? current
-          : { ...current, to: next.rect, settled: next.settled, grayscale };
+          : {
+              ...current,
+              to: next.rect,
+              settled: next.settled,
+              grayscale,
+              orientation: next.orientation,
+              background: next.background,
+            };
       });
     },
     [placed],
   );
   /** 画师按返回：在宿主关上查看器之前调用，查看器才飞回卡片。 */
-  const back = useCallback(() => setBacking(true), []);
+  const back = useCallback(
+    (bitmap: ViewerPlaced | null) => {
+      // A portal remounts the flier. If we turn around mid-flight, start at its actual onscreen rect.
+      const moving = bitmap?.focus && frame.current?.querySelector(".viewer-flier")?.getBoundingClientRect();
+      placed.current = moving && bitmap ? { ...bitmap, rect: moving } : bitmap;
+      setBacking(bitmap?.focus ? "window" : "wall");
+    },
+    [placed, frame],
+  );
   const stop = useCallback(() => setStopped(true), []);
   const landed = useCallback(() => {
     setStage((current) =>
@@ -336,7 +403,8 @@ export function useViewerFlight<T extends Openable>({
     /** 飞行期间与安全模式下，查看区不显示原图。 */
     hideImage: sealed(card) || (!!stage && (stage.kind === "measure" || (stage.kind === "fly" && !fading))),
     /** 墙、侧栏与详情面板退到背景，只在图片飞行时。 */
-    dim: !!flying && !flying.inPlace,
+    dim: flyingIn && !closing,
+    windowed: (stage?.kind === "measure" || stage?.kind === "fly") && stage.windowed,
     flier: flying?.to ? (
       <ViewerFlier
         key={`flier:${session}`}
@@ -363,18 +431,23 @@ function ViewerFlier<T>({
   fading: boolean;
   onLanded: () => void;
 }) {
-  const { box, host, direction, radius, src, from, followed } = flight;
+  const { box, host, direction, radius, src, from, orientation } = flight;
   const opening = direction === "open";
-  // 起飞前停一下，等顶栏与 Dock 先退；跟着滚动改落点时已经在飞，不再停。
-  const spring = opening
-    ? arcSpring.smooth
-    : followed
-      ? arcSpring.snappy
-      : { ...arcSpring.snappy, delay: tokenMs("--t-fast") / 1000 };
+  // A finite return has no anticipation or spring tail. The wall is interactive from the first frame.
+  const transition = opening
+    ? {
+        ...arcSpring.smooth,
+        scaleX: { ...arcSpring.smooth, restDelta: 1 / box.width },
+        scaleY: { ...arcSpring.smooth, restDelta: 1 / box.height },
+      }
+    : { type: "tween" as const, duration: arcSpring.snappy.visualDuration, ease: "circOut" as const };
   return (
     <motion.div
       className="viewer-flier"
       data-veiled={veiled}
+      data-returning={!opening || undefined}
+      data-background={flight.background}
+      data-oriented={(!opening && !!orientation) || undefined}
       data-grayscale={flight.grayscale || undefined}
       data-fading={fading || undefined}
       style={{
@@ -387,16 +460,14 @@ function ViewerFlier<T>({
       }}
       initial={{ ...transformTo(box, from ?? box), borderRadius: opening ? radius : "0px" }}
       animate={{ ...transformTo(box, to), borderRadius: opening ? "0px" : radius }}
-      // 缩放差到相当于 1 px 就算落定；默认精度下弹簧的尾巴要多拖几百毫秒。
-      transition={{
-        ...spring,
-        scaleX: { ...spring, restDelta: 1 / box.width },
-        scaleY: { ...spring, restDelta: 1 / box.height },
-      }}
+      transition={transition}
       onAnimationComplete={onLanded}
     >
       {/* 遮蔽中的飞行元素只拿卡片上的缩略图；模糊与遮罩的样式与卡片同一条规则。 */}
-      {src && <img src={src} alt="" draggable={false} style={from ? undefined : { objectFit: "contain" }} />}
+      {src && (
+        <img src={src} alt="" draggable={false} style={from ? { transform: orientation } : { objectFit: "contain" }} />
+      )}
+      {src && !opening && orientation && <img src={src} alt="" draggable={false} />}
     </motion.div>
   );
 }

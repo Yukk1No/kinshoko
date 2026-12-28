@@ -18,13 +18,14 @@ use pin_shell::{Key, PinCursor, PinId, PinShell, Pointer, PointerEvent};
 use super::super::port::RenderPort;
 use super::{Effect, Orchestra, SETTLE_MS, SaveField};
 
-/// 同一次按下引出的几个开菜单的事件（按下、长按）只开一次（以前钉图层的 `MENU_DEDUPE_MS`）。
-const MENU_DEDUPE: Duration = Duration::from_millis(800);
+/// Fallback if opening a popup costs us the release or capture-loss event.
+const MENU_PRESS_TIMEOUT: Duration = Duration::from_millis(800);
 
 /// 按着的指针。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Gesture {
     kind: PointerKind,
+    hold_scale: f64,
     /// 按下处与最近一次的位置，按下的时刻。
     down: (i32, i32),
     last: (i32, i32),
@@ -89,20 +90,24 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 if place == Hit::Outside {
                     return;
                 }
-                if live.look.veiled
+                let secondary = press_opens_menu(button);
+                let reveal = !secondary
+                    && live.look.veiled
                     && live.window.is_some()
                     && live
                         .drawn_lock
-                        .is_some_and(|lock| on_lock(live.drawn, lock, p.at))
-                    && !press_opens_menu(button)
-                {
-                    self.open_menu(p.pin, true);
+                        .is_some_and(|lock| on_lock(live.drawn, lock, p.at));
+                if secondary || reveal {
+                    if live.menu_press.is_some_and(|(kind, pressed, since)| {
+                        kind == p.kind && pressed == button && now < since + MENU_PRESS_TIMEOUT
+                    }) {
+                        return;
+                    }
+                    live.menu_press = Some((p.kind, button, now));
+                    self.open_menu(p.pin, reveal);
                     return;
                 }
-                if press_opens_menu(button) {
-                    self.open_menu(p.pin, false);
-                    return;
-                }
+                live.menu_press = None;
                 let target = live.target;
                 let grab = if group {
                     Grab::Group
@@ -126,6 +131,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 };
                 live.gesture = Some(Gesture {
                     kind: p.kind,
+                    hold_scale: scale,
                     down: p.at,
                     last: p.at,
                     at: now,
@@ -155,8 +161,11 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 };
                 g.last = p.at;
                 let (dx, dy) = (p.at.0 - g.down.0, p.at.1 - g.down.1);
-                if f64::from(dx).hypot(f64::from(dy)) > HOLD_SLOP * scale {
+                if f64::from(dx).hypot(f64::from(dy)) > HOLD_SLOP * g.hold_scale {
                     g.dragged = true;
+                }
+                if !g.dragged && g.kind != PointerKind::Mouse {
+                    return;
                 }
                 match g.grab {
                     Grab::Hold => {}
@@ -167,6 +176,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                         let live = self.pins.get_mut(&p.pin).expect("上面找到");
                         let placement = (live.pin.placement.x, live.pin.placement.y);
                         if to != placement && live.pin.move_to(to.0, to.1) {
+                            live.anchor = None;
                             self.changed(p.pin, 0, Some(SaveField::Placement));
                         }
                     }
@@ -178,12 +188,19 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                         let anchor =
                             ZoomAnchor::new(&live.pin, (f64::from(origin.0), f64::from(origin.1)));
                         if anchor.zoom(&mut live.pin, scale) && live.pin.placement != before {
+                            live.anchor = None;
                             self.changed(p.pin, ZOOM_MS, Some(SaveField::Placement));
                         }
                     }
                 }
             }
             PointerEvent::Up(_) | PointerEvent::Cancel => {
+                if live.menu_press.is_some_and(|(kind, button, _)| {
+                    kind == p.kind
+                        && (p.event == PointerEvent::Cancel || p.event == PointerEvent::Up(button))
+                }) {
+                    live.menu_press = None;
+                }
                 let g = live.gesture.take();
                 if g.is_some() && live.gesture_until.is_some() {
                     // 松开后重新计时收尾（拖动中途停着不动时不收）。
@@ -209,7 +226,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let Some(live) = self.live(pin) else { return };
         // 前端的 deltaY：向下为正，一格 100。按着指针时不缩放。
         let delta_y = -notches * 100.0;
-        if live.gesture.is_some() || self.group.dragging() || delta_y == 0.0 {
+        if live.gesture.is_some() || self.group.dragging() || delta_y == 0.0 || !delta_y.is_finite()
+        {
             return;
         }
         if alt && !ctrl {
@@ -220,8 +238,21 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         self.group.forget_wheel();
         let Some(live) = self.live(pin) else { return };
         if ctrl {
+            // A Windows notch can arrive as 120 separate 1/120 increments.
+            // Snap only floating-point noise at a whole-notch boundary.
+            let total = live.opacity_remainder + notches;
+            let total = if (total - total.round()).abs() < 1e-12 {
+                total.round()
+            } else {
+                total
+            };
+            live.opacity_remainder = total.fract();
+            let steps = total.trunc();
+            if steps == 0.0 {
+                return;
+            }
             let before = live.pin.opacity;
-            live.pin.set_opacity(wheel_opacity(before, delta_y));
+            live.pin.set_opacity(wheel_opacity(before, -steps * 100.0));
             if live.pin.opacity == before {
                 return;
             }
@@ -277,7 +308,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 .upgrade()
                 .is_none_or(|flag| flag.load(std::sync::atomic::Ordering::Acquire))
         });
-        if cancelled || live.click_through || !stamp.valid(&self.menu_keys, self.now) {
+        let valid = stamp.valid_for(pin, key, &self.menu_keys, self.now);
+        if cancelled || live.click_through || !valid {
             trace.mark(Step::Suppressed);
             return;
         }
@@ -310,6 +342,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         self.untuck(pin);
         let live = self.pins.get_mut(&pin).expect("上面找到");
         live.pin.turn(turn);
+        live.anchor = None;
         trace.mark(Step::TurnApplied);
         live.fresh = false;
         self.changed(pin, 0, Some(SaveField::Turn(trace)));
@@ -335,17 +368,12 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
 
     /// 打开菜单（`reveal`：确认显示被遮蔽的图）：键盘钩子不再拦键（菜单窗口要收键），按着的手势
     /// 作废。同一次按下只开一次。
-    pub(super) fn open_menu(&mut self, pin: PinId, reveal: bool) {
-        let now = self.now;
-        if self.menu_at.is_some_and(|t| now < t + MENU_DEDUPE) {
-            return;
-        }
+    fn open_menu(&mut self, pin: PinId, reveal: bool) {
         let Some(live) = self.live(pin) else { return };
         live.gesture = None;
         let key = live.key.clone();
         self.end_group_drag();
         self.disarm_group_move();
-        self.menu_at = Some(now);
         self.effects.push(Effect::Menu {
             pin: key,
             reveal,
@@ -355,7 +383,6 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
 
     /// 笔与触摸按住到时：没怎么动就开菜单。
     pub(super) fn check_holds(&mut self, now: Instant) {
-        let monitors = self.monitors();
         let due: Vec<PinId> = self
             .pins
             .iter()
@@ -373,10 +400,9 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             let Some(g) = g else { continue };
             g.held = true;
             let at = (f64::from(g.down.0), f64::from(g.down.1));
-            let scale = scale_at(&monitors, at);
             let elapsed = u32::try_from(now.duration_since(g.at).as_millis()).unwrap_or(u32::MAX);
             let last = (f64::from(g.last.0), f64::from(g.last.1));
-            if held_for_menu(g.kind, at, last, elapsed, scale) {
+            if held_for_menu(g.kind, at, last, elapsed, g.hold_scale) {
                 self.open_menu(id, false);
             }
         }
@@ -392,6 +418,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let ScreenRect { x, y, .. } = live.target;
         live.pin.placement.x = x;
         live.pin.placement.y = y;
+        live.anchor = None;
         live.tucked = false;
         if std::mem::replace(&mut live.click_through, false) {
             self.shell.set_click_through(pin, false);

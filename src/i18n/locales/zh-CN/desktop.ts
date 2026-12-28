@@ -164,6 +164,8 @@ export default {
     movedTo: "已换到 {{place}}",
     copied: "已复制",
     deleted: "已删除",
+    restored_other: "已恢复 {{count, number}} 张",
+    historyLimit: "只保留最近 10 张截图和仍钉着的截图",
     deletedCount_other: "已删除 {{count, number}} 张",
     deletedPinnedNote: "桌面上的钉图仍会保留",
     cleaned_other: "已清理 {{count, number}} 张",

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useContext, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { ChevronRight, LayoutDashboard, MoreHorizontal } from "kubai-icons-react/line";
@@ -8,7 +8,7 @@ import type { ReferenceGroupView } from "../bindings/ReferenceGroupView";
 import { formatMoment, formatNumber } from "../i18n/format";
 import { describeCommandError, isErrorCode } from "../ipc/commandError";
 import { useBackendMirrors, useMirrorErrorReport } from "../ipc/useBackendMirror";
-import { deskGroupViewMirror } from "../state/desk";
+import { deskGroupViewKey, deskGroupViewMirror } from "../state/desk";
 import { FluidList, FluidRow } from "../ui/FluidList";
 import { Menu, MenuPopup } from "../ui/Menu";
 import { Name } from "../ui/Name";
@@ -17,6 +17,7 @@ import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
 import { DeskGroupRename } from "./DeskGroupRename";
 import { firstOf, useFocusAfter } from "./deskFocus";
+import { DeskViewGeneration } from "./desktopMirrors";
 import { coverOf } from "./groupMembers";
 import { groupLabel, groupName } from "./groupLabel";
 import { MemberPicture } from "./MemberPicture";
@@ -80,7 +81,12 @@ export function DeskGroupList({
         .map((g) => g.id),
     [lists, olderOpen],
   );
-  const covers = useBackendMirrors(deskGroupViewMirror, ids);
+  const generation = useContext(DeskViewGeneration);
+  const keys = useMemo(
+    () => (generation === null ? [] : ids.map((id) => deskGroupViewKey(generation, id))),
+    [generation, ids],
+  );
+  const covers = useBackendMirrors(deskGroupViewMirror, keys);
   const viewOf = (id: string) => covers[ids.indexOf(id)]?.value ?? null;
 
   // 错误提示要点掉才收，所以几张封面一起读不出来只报第一份，全好了再重新算。桌面上那组由面板自己报；

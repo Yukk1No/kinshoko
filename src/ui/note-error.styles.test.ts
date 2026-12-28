@@ -59,6 +59,8 @@ const ALLOWED: Record<string, string> = {
   ".k-picker-path": "选择浮层查找时名称后面的上级路径",
   ".k-picker-detail": "选择浮层里名称下面的次要小字（同名图库的位置、未连接）",
   ".smart-folder-trigger-count": "收图范围胶囊里的张数读数",
+  ".search-lead-saved": "查找框前的纸签上，跟在名字后面的收图范围与条件",
+  ".search-lead-card-count": "纸签的卡片里跟在名字后面的张数",
 };
 
 function typeRoleRules(css: string): string[] {

@@ -198,3 +198,56 @@ fn a_notch_up_zooms_in_and_down_zooms_out() {
     r.wheel(-2.0, false);
     assert!(r.o.pins[&A].pin.rect().width < from.width, "向下缩小");
 }
+
+#[test]
+fn the_next_notch_anchors_to_the_edited_geometry_before_settling() {
+    use kinshoko_core::desktop::frame::ZoomAnchor;
+
+    let edits: [fn(&mut Rig); 4] = [
+        |r| r.key(Key::Letter('R'), false),
+        |r| {
+            r.pointer((150, 150), PointerEvent::Down(PointerButton::Primary));
+            r.pointer((190, 160), PointerEvent::Move);
+            r.pointer((190, 160), PointerEvent::Up(PointerButton::Primary));
+        },
+        |r| {
+            let c = r.o.pins[&A].pin.rect();
+            let corner = (c.x + c.width as i32 - 2, c.y + c.height as i32 - 2);
+            let to = (corner.0 + 100, corner.1);
+            r.pointer(corner, PointerEvent::Down(PointerButton::Primary));
+            r.pointer(to, PointerEvent::Move);
+            r.pointer(to, PointerEvent::Up(PointerButton::Primary));
+        },
+        |r| {
+            let mut pin = r.o.pins[&A].pin.clone();
+            pin.placement.x += 60;
+            r.frame(Frame::at_home(pin, Look::default()));
+        },
+    ];
+    for edit in edits {
+        let mut r = Rig::shown();
+        r.wheel(1.0, false);
+        r.animate(u64::from(ZOOM_MS));
+        assert!(r.o.pins[&A].anchor.is_some());
+        edit(&mut r);
+        let mut expected = r.o.pins[&A].pin.clone();
+        let anchor = ZoomAnchor::new(&expected, (200.0, 300.0));
+        let scale = expected.placement.scale * 1.12;
+        anchor.zoom(&mut expected, scale);
+        r.wheel(1.0, false);
+        assert_eq!(r.o.pins[&A].pin.rect(), expected.rect());
+    }
+}
+
+#[test]
+fn successive_notches_reuse_the_original_anchor_across_appearance_refreshes() {
+    let mut r = Rig::shown();
+    r.wheel(0.5, false);
+    let anchor = r.o.pins[&A].anchor.unwrap();
+    let mut frame = r.home_frame(PinMotion::Jump);
+    frame.geometry = false;
+    frame.look.dark = true;
+    r.frame(frame);
+    r.wheel(0.5, false);
+    assert_eq!(r.o.pins[&A].anchor, Some(anchor));
+}

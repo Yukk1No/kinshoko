@@ -1,8 +1,5 @@
 import { useArtistVisit } from "../subscriptions/artistJump";
-import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
-import { errorText } from "../ipc";
-import { subscriptionFindArtist } from "../ipc/subscriptions";
-import { subscriptionWork } from "../ipc/pixivBrowse";
+import { type ComponentProps, type ReactNode, useCallback, useContext, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Feed } from "../bindings/Feed";
 import type { PixivWork } from "../bindings/PixivWork";
@@ -13,30 +10,34 @@ import { ArtistDialog, ArtistSettingsDialog } from "../subscriptions/ArtistDialo
 import { useSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
 import { CreateLibraryDialog } from "../library/CreateLibrary";
 import { useReducedMotion } from "../ui/reducedMotion";
-import { useToast } from "../ui/Toast";
-import { rememberSearch } from "./compass/searchHistory";
 import { XSmall } from "kubai-icons-react/line";
 import { type ArtistHead, ArtistsView } from "./ArtistsView";
-import { type InspectorControl, PixivInspectorProvider, usePixivInspectorContext } from "./PixivInspector";
-import { PixivSelectionProvider, usePixivSelectionContext } from "./selectionReporting";
+import {
+  type InspectorControl,
+  PixivInspectorProvider,
+  usePixivInspectorContext,
+  WallActiveContext,
+} from "./PixivInspector";
+import { PixivSelectionProvider, usePixivSelection } from "./selectionReporting";
 import { FeedView } from "./FeedView";
 import { useCollect, type Collecting } from "./useCollect";
 import { FeedbackContext, useFeedback } from "./useFeedback";
 import { SubscriptionsContext, type Subscriptions, useSubscriptions } from "./useSubscriptions";
+import { focusWallCard } from "../wall/wallFocus";
 import { ArtistResults } from "./Search";
 import { CollectPrompts } from "./WallView";
 import { CompassDock } from "./compass/CompassDock";
 import { usePlaceEmpty } from "./placeEmpty";
 import { CompassTop } from "./compass/CompassTop";
-import type { CompassAccount, CompassDensity } from "./compass/types";
+import type { CompassAccount, CompassDensity, CompassPlace, SearchQuery } from "./compass/types";
 import { SubscriptionCanvasFrame } from "./SubscriptionCanvasFrame";
-import type { CompassPlace, SearchKind, SearchQuery } from "./compass/types";
 import type { ArtistWorkKind } from "./ArtistHeroCard";
 import { PixivNoticeAnchor } from "./PixivNoticeAnchor";
 import { ArtistCardFlight } from "./ArtistCardFlight";
 import { HeldViews } from "./HeldViews";
 import { SearchFlight, type SearchFlightHandle } from "./SearchFlight";
 import { DirectWorkViewer, directPageId } from "./DirectWorkViewer";
+import { usePixivSearch } from "./usePixivSearch";
 import { usePixivArtistDirectory } from "./usePixivArtistDirectory";
 
 /** 新作是关注的人的新作，推荐是 pixiv 的推荐：各是一面墙，往下滚一直读到 pixiv 给的最后一页。 */
@@ -112,6 +113,46 @@ function PixivHomeView({ safe, status, subs, inspector, frame, leaving, account,
   );
 }
 
+function HomeCompassDock(props: Omit<ComponentProps<typeof CompassDock>, "selection">) {
+  const selection = usePixivSelection();
+  return <CompassDock {...props} selection={selection} />;
+}
+
+// 只有从搜索打开画师时才保留分页。普通换词仍让旧查询随视图失活，丢弃迟到的回复。
+function SearchResults({ keepArtists, children }: { keepArtists: boolean; children: ReactNode }) {
+  const root = useRef<HTMLDivElement>(null);
+  const active = useContext(WallActiveContext);
+  const wasActive = useRef(active);
+  const origin = useRef<{ button: HTMLElement; scroller: HTMLElement; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const returning = active && !wasActive.current;
+    wasActive.current = active;
+    if (!returning) return;
+    if (!origin.current) {
+      focusWallCard(root.current);
+      return;
+    }
+    const { button, scroller, top } = origin.current;
+    origin.current = null;
+    scroller.scrollTop = top;
+    button.focus({ preventScroll: true });
+  }, [active]);
+
+  return (
+    <div
+      ref={root}
+      style={{ display: "contents" }}
+      onClickCapture={(event) => {
+        const button = (event.target as Element).closest<HTMLElement>(".pw-dir-open, .pw-dir-name");
+        const scroller = button?.closest<HTMLElement>(".pw-results");
+        if (button && scroller) origin.current = { button, scroller, top: scroller.scrollTop };
+      }}
+    >
+      <WallActiveContext value={active || keepArtists}>{children}</WallActiveContext>
+    </div>
+  );
+}
+
 function HomeCanvas({
   safe,
   status,
@@ -130,7 +171,6 @@ function HomeCanvas({
   density: CompassDensity | null;
 }) {
   const { t } = useTranslation("subscriptions");
-  const toast = useToast();
   const visit = useArtistVisit();
   const [returnable, setReturnable] = useState(!!visit);
   const [place, setPlace] = useState<Place>(visit ? "artists" : "following");
@@ -164,11 +204,6 @@ function HomeCanvas({
     subs,
     onAdd: openAddArtist,
   });
-  const [searching, setSearching] = useState(false);
-  const [text, setText] = useState("");
-  const [kind, setKind] = useState<SearchKind>("works");
-  /** 按回车后的全站查找；为空时墙是当前去处。结果胶囊留到亲手关掉。 */
-  const [results, setResults] = useState<{ word: string; kind: SearchKind } | null>(null);
   /** 搜索框认出的作品、从图库点“pixiv 作品”来看的作品，直接开在查看器里。 */
   const [directWork, setDirectWork] = useState<{ work: PixivWork; page: number } | null>(
     visit?.work ? { work: visit.work, page: 0 } : null,
@@ -176,7 +211,6 @@ function HomeCanvas({
   /** 左上的岛里“新建图库”要把建好的库交给哪条自动收图订阅。 */
   const [libraryTarget, setLibraryTarget] = useState<string | null>(null);
   const [compass, setCompass] = useState<HTMLDivElement | null>(null);
-  const selection = usePixivSelectionContext()?.selection ?? null;
   const inspector = usePixivInspectorContext();
   const reduced = useReducedMotion();
   const viewerOpen = inspector?.viewerOpen ?? false;
@@ -185,32 +219,55 @@ function HomeCanvas({
     if (directHidden) setDirectWork(null);
   }, [directHidden]);
 
-  const searchFlight = useRef<SearchFlightHandle>(null);
-  /** 每次收起搜索或再按一次回车加一：之前发出的“按 ID 找画师 / 作品”回来也不再用。 */
-  const lookup = useRef(0);
-  const closeEditor = useCallback(() => {
-    lookup.current += 1;
-    setSearching(false);
-  }, []);
-  const clearResults = useCallback(() => {
-    lookup.current += 1;
-    setSearching(false);
-    setText("");
-    setResults(null);
-  }, []);
+  const owner = status && status.login.state !== "loggedOut" ? status.login.account.userId : null;
+  const scope = JSON.stringify([owner, safe]);
+  const [source, setSource] = useState<{
+    scope: string;
+    query: Extract<SearchQuery, { word: string }>;
+    place: Place;
+    artist: ArtistHead | null;
+    artistKind: ArtistWorkKind;
+  } | null>(null);
+  if (source && source.scope !== scope) setSource(null);
 
+  const searchFlight = useRef<SearchFlightHandle>(null);
   const openArtist = useCallback((a: ArtistHead) => {
     setReturnable(false);
     setArtist(a);
     setArtistKind("illust");
     setPlace("artists");
   }, []);
+  const {
+    editor,
+    result: results,
+    clear: clearResults,
+    restore,
+    findArtists,
+  } = usePixivSearch({
+    safe,
+    owner,
+    onKeyword: () => {
+      setReturnable(false);
+      setSource(null);
+      searchFlight.current?.submit();
+    },
+    onArtist: (a) => {
+      setSource(null);
+      openArtist(a);
+    },
+    onWork: (work) => {
+      setSource(null);
+      setDirectWork({ work, page: 0 });
+      setReturnable(false);
+    },
+  });
   const viewArtist = useCallback(
     (a: ArtistHead) => {
+      setSource(results ? { scope, query: results, place, artist, artistKind } : null);
       clearResults();
       openArtist(a);
     },
-    [clearResults, openArtist],
+    [clearResults, openArtist, results, scope, place, artist, artistKind],
   );
   const viewArtistFromDirect = useCallback(
     (a: ArtistHead) => {
@@ -232,50 +289,8 @@ function HomeCanvas({
   const locateDirect = (id: string) =>
     visit?.work?.pageCount === 1 && id === directPageId(visit.work, 0) ? visit.tile() : null;
 
-  const submit = (query: SearchQuery) => {
-    setReturnable(false);
-    const ask = ++lookup.current;
-    if (query.kind === "artist") {
-      subscriptionFindArtist(query.id).then(
-        (found) => {
-          if (ask !== lookup.current) return;
-          clearResults();
-          openArtist(found);
-        },
-        (error: unknown) => {
-          if (ask === lookup.current) toast.error(t("browse.findArtistFailed", { error: errorText(error) }));
-        },
-      );
-      return;
-    }
-    if (query.kind === "work") {
-      subscriptionWork(query.id).then(
-        (found) => {
-          if (ask !== lookup.current) return;
-          if (!found || (safe && found.explicit)) {
-            toast.error(t("browse.findWorkFailed", { error: t("browse.workNotFound") }));
-            return;
-          }
-          setResults(null);
-          setSearching(false);
-          setDirectWork({ work: found, page: 0 });
-        },
-        (error: unknown) => {
-          if (ask === lookup.current) toast.error(t("browse.findWorkFailed", { error: errorText(error) }));
-        },
-      );
-      return;
-    }
-    if ("word" in query) {
-      // 只记关键词：链接和数字 ID 走上面两支，只打开一件作品或一位画师，不记。
-      rememberSearch(query);
-      searchFlight.current?.submit();
-      setResults({ word: query.word, kind: query.kind });
-      setSearching(false);
-    }
-  };
-
   const go = (next: Place) => {
+    setSource(null);
     clearResults();
     setReturnable(false);
     setPlace(next);
@@ -330,11 +345,7 @@ function HomeCanvas({
   const empty = usePlaceEmpty({
     results,
     onClearSearch: clearResults,
-    onFindArtists: () => {
-      setKind("artists");
-      setText("");
-      setSearching(true);
-    },
+    onFindArtists: findArtists,
     visibility,
     onlyUncollected,
     onShowAllBookmarks: () => setOnlyUncollected(false),
@@ -346,9 +357,19 @@ function HomeCanvas({
     onKind: setArtistKind,
     count: directoryView.counts.subscribed,
     tray,
-    onPick: openArtist,
+    onPick: viewArtist,
+    onBackToSearch: source
+      ? () => {
+          setSource(null);
+          setPlace(source.place);
+          setArtist(source.artist);
+          setArtistKind(source.artistKind);
+          restore(source.query);
+        }
+      : undefined,
     onBackToLibrary: returnable && visit ? () => visit.back() : undefined,
     onOpenDirectory: () => {
+      setSource(null);
       setReturnable(false);
       setArtist(null);
     },
@@ -357,12 +378,29 @@ function HomeCanvas({
 
   const inIndex = !results && place === "artists" && !artist;
   if (inIndex && !indexVisited) setIndexVisited(true);
-  const viewKey = results
-    ? `results:${results.kind}:${results.word}`
-    : place === "artists"
-      ? INDEX_KEY + (artist?.userId ?? "")
-      : place;
+  const query = results ?? source?.query;
   const feedProps = { safe, collecting, onArtist: viewArtist };
+  const resultView = query && {
+    key: `results:${query.kind}:${query.word}`,
+    keep: true,
+    node: (
+      <SearchResults keepArtists={!!source && query.kind === "artists"}>
+        {query.kind === "works" ? (
+          <FeedView {...feedProps} feed={{ kind: "search", word: query.word }} empty={empty.results} />
+        ) : (
+          <ArtistResults
+            safe={safe}
+            directoryControl={directoryControl}
+            word={query.word}
+            onArtist={viewArtist}
+            empty={empty.results}
+          />
+        )}
+      </SearchResults>
+    ),
+  };
+  const viewKey =
+    results && resultView ? resultView.key : place === "artists" ? INDEX_KEY + (artist?.userId ?? "") : place;
   const views = [
     ...HOMES.filter((key) => visited.has(key)).map((key) => ({
       key,
@@ -371,12 +409,10 @@ function HomeCanvas({
     })),
     // 名录去过也一直挂着：看完一位画师回来，停在原来翻到的地方。
     ...(indexVisited || inIndex ? [{ key: INDEX_KEY, keep: true, node: artistsView(null) }] : []),
-    ...(home || inIndex ? [] : [{ key: viewKey, node: placeView() }]),
+    ...(resultView ? [resultView] : []),
+    ...(results || home || inIndex ? [] : [{ key: viewKey, node: placeView() }]),
   ];
   function placeView() {
-    if (results?.kind === "works")
-      return <FeedView {...feedProps} feed={{ kind: "search", word: results.word }} empty={empty.results} />;
-    if (results) return <ArtistResults word={results.word} onArtist={viewArtist} empty={empty.results} />;
     if (place === "ranking")
       // 只读全年龄榜：R-18 榜不在这里。周期与自动收图在左上的岛里。
       return <FeedView {...feedProps} feed={{ kind: "ranking", period, explicit: false }} empty={empty.ranking} />;
@@ -421,7 +457,7 @@ function HomeCanvas({
             tabIndex={-1}
             aria-label={t("browse.searchResult", { word: results.word })}
           >
-            <button type="button" className="pw-top-btn pw-result-word" onClick={() => setSearching(true)}>
+            <button type="button" className="pw-top-btn pw-result-word" onClick={editor.onOpen}>
               <span className="pw-top-text">{t("browse.searchResult", { word: results.word })}</span>
             </button>
             <button
@@ -449,7 +485,7 @@ function HomeCanvas({
       }
     >
       {/* 新作与推荐各是一面墙，去过就一直挂着；换到别的去处时只是藏起来，回来时停在原处。 */}
-      <HeldViews views={views} current={viewKey} resetKey={safe} carried={carried} />
+      <HeldViews views={views} current={viewKey} resetKey={scope} carried={carried} />
       <ArtistCardFlight
         viewKey={viewKey}
         indexKey={INDEX_KEY}
@@ -458,31 +494,22 @@ function HomeCanvas({
         onCarry={setCarried}
       />
 
-      <CompassDock
+      <HomeCompassDock
         ref={setCompass}
+        leaving={leaving}
         place={place}
         onPlace={go}
         results={results !== null}
-        selection={selection}
         viewerOpen={viewerOpen || directWork !== null}
         ranking={rankingControls}
         bookmarks={bookmarkControls}
         artists={artistControls}
         account={account}
         density={density}
-        search={{
-          open: searching,
-          text,
-          kind,
-          onOpen: () => setSearching(true),
-          onText: setText,
-          onKind: setKind,
-          onSubmit: submit,
-          onClose: closeEditor,
-        }}
+        search={editor}
       />
 
-      <SearchFlight ref={searchFlight} word={results?.word ?? null} />
+      <SearchFlight ref={searchFlight} word={results?.word ?? null} viewKey={viewKey} searching={editor.open} />
 
       <DirectWorkViewer
         viewed={directHidden ? null : directWork}
@@ -492,7 +519,7 @@ function HomeCanvas({
         onStep={(delta) =>
           setDirectWork((current) =>
             current
-              ? { ...current, page: Math.min(current.work.pageCount - 1, Math.max(0, current.page + delta)) }
+              ? { ...current, page: Math.min(current.work.pages.length - 1, Math.max(0, current.page + delta)) }
               : current,
           )
         }
@@ -519,6 +546,7 @@ function HomeCanvas({
         <ArtistDialog
           status={status}
           list={subs.list}
+          defaultLibraryId={subs.libraryFor("pixivArtist")}
           onClose={() => setAddingArtist(false)}
           onSubscribeArtist={subscribeThroughDirectory}
         />

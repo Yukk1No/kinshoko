@@ -300,6 +300,23 @@ pub fn disable_transitions(hwnd: isize) -> bool {
     hr == 0
 }
 
+// Called only on the grab worker, never on the UI thread.
+pub(super) fn flush_desktop() {
+    // SAFETY: DwmFlush has no arguments or pointer lifetime requirements.
+    unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() };
+}
+
+fn tool_style(style: u32) -> u32 {
+    style | WS_EX_TOOLWINDOW
+}
+
+// tao rebuilds EXSTYLE from its own flags on both show and hide (#275).
+pub(super) fn restore_tool_window(window: &tauri::WebviewWindow) {
+    if let Ok(hwnd) = window.hwnd() {
+        make_tool_window(hwnd.0 as isize);
+    }
+}
+
 /// 标成工具窗口（#275）：Chromium 的遮挡判定跳过工具窗口。铺满显示器的透明菜单窗口不是工具窗口时，
 /// 窗口区域是一个矩形就按整个窗口算不透明，背后的 Edge、Electron 程序与 Kinshoko 主窗口被判成挡住、停止绘制。
 /// 工具窗口也不出现在 Alt+Tab 里。窗口已经不在时返回 false。
@@ -312,7 +329,9 @@ pub fn make_tool_window(hwnd: isize) -> bool {
     // SAFETY：`hwnd` 刚确认是有效窗口；只改扩展样式里的一位。
     unsafe {
         let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-        SetWindowLongW(hwnd, GWL_EXSTYLE, (style | WS_EX_TOOLWINDOW) as i32);
+        if style != tool_style(style) {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, tool_style(style) as i32);
+        }
         GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0
     }
 }
@@ -356,4 +375,13 @@ fn profile_path(device: &str) -> Option<PathBuf> {
     }
     let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
     Some(PathBuf::from(String::from_utf16_lossy(&buffer[..end])))
+}
+
+#[test]
+fn visibility_rewrites_restore_only_the_tool_window_bit() {
+    for rewritten in [WS_EX_LAYERED, 0, 0x8000_0008] {
+        let restored = tool_style(rewritten);
+        assert_eq!(restored, rewritten | WS_EX_TOOLWINDOW);
+        assert_eq!(tool_style(restored), restored);
+    }
 }

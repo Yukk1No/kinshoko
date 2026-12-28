@@ -12,7 +12,7 @@ import { WarnIcon } from "../../ui/WarnIcon";
 import { ArtistAvatar } from "../ArtistAvatar";
 import { useArtistAvatar } from "../useArtistProfile";
 import { DirectoryPill, type DirectoryTopControls } from "./DirectoryPill";
-import { LibraryPicker, useLibraryHandoff, useLibraryRows } from "./libraries";
+import { LibraryPicker, useLibraryHandoff, useCurrentLibrary } from "./libraries";
 import type {
   ArtistControls,
   CompassPlace,
@@ -28,7 +28,7 @@ import type {
 function useAutoCollect(label: string, auto: AutoCollect) {
   const { t } = useTranslation("subscriptions");
   const enabled = auto.subscriptionId !== null;
-  const { name, state: library } = useLibraryRows(enabled ? auto.libraryId : null);
+  const { name, state: library } = useCurrentLibrary(enabled ? auto.libraryId : null);
   const warn = enabled && (library === "offline" || library === "missing");
   const state = !enabled
     ? t("compass.autoOff", { name: label })
@@ -59,7 +59,7 @@ export function AutoCollectItems({
   onChangeLibrary: () => void;
 }) {
   const { t } = useTranslation("subscriptions");
-  const { name, state } = useLibraryRows(auto.libraryId);
+  const { name, state } = useCurrentLibrary(auto.libraryId);
   return (
     <>
       <MenuCheckboxItem
@@ -347,6 +347,15 @@ export function BookmarkOptionItems({ bookmarks }: { bookmarks: BookmarkControls
   );
 }
 
+/** 顶栏和 Dock 指向同一个来处。名录返回后由 Dock 自己接回焦点。 */
+export function artistBack(artists: ArtistControls) {
+  if (artists.onBackToSearch)
+    return { label: "browse.backToSearch", title: "browse.search", go: artists.onBackToSearch } as const;
+  if (artists.onBackToLibrary)
+    return { label: "compass.backToLibrary", title: "compass.library", go: artists.onBackToLibrary } as const;
+  return { label: "compass.backToArtists", title: "browse.artists", go: artists.onOpenDirectory } as const;
+}
+
 /**
  * 看一位画师时的左上岛（订阅页补充件 §2.4、§4.4）。卷首名片还露着时只放“← 画师”，名字与作品类型在名片上；名片滚到
  * 顶行后面以后展开成“← 头像 名字 | 插画 / 漫画”。主区很窄时滚出后只有“← 头像”。两种样子之间各段按宽度展开、收起
@@ -358,9 +367,10 @@ export function ArtistsPill({ artists, fit }: { artists: ArtistControls; fit: To
   const current = artists.current;
   const avatar = useArtistAvatar(current?.userId ?? "", current?.avatar);
   const back = useRef<HTMLButtonElement>(null);
-  /** 从图库的来源行直接过来：按下的按钮跟着图库页藏起，焦点接到“返回图库”上。带着作品来时大图在上面，焦点归它。 */
+  const destination = artistBack(artists);
+  /** 从搜索或图库过来时把焦点交给返回按钮。带着作品来时焦点归查看器。 */
   const visit = useArtistVisit();
-  const arrived = artists.onBackToLibrary !== undefined && !visit?.work;
+  const arrived = !!artists.onBackToSearch || (artists.onBackToLibrary !== undefined && !visit?.work);
   useEffect(() => {
     if (arrived) back.current?.focus({ preventScroll: true });
   }, [arrived]);
@@ -372,13 +382,13 @@ export function ArtistsPill({ artists, fit }: { artists: ArtistControls; fit: To
         ref={back}
         type="button"
         className="pw-top-btn"
-        aria-label={t(artists.onBackToLibrary ? "compass.backToLibrary" : "compass.backToArtists")}
-        onClick={artists.onBackToLibrary ?? artists.onOpenDirectory}
+        aria-label={t(destination.label)}
+        onClick={destination.go}
         data-kubai-trigger=""
       >
         <ArrowLeft size={16} strokeWidth={1.75} trigger="parent" />
         <Fold show={shown} still={still} className="pw-top-text">
-          {t(artists.onBackToLibrary ? "compass.library" : "browse.artists")}
+          {t(destination.title)}
         </Fold>
       </button>
       <Fold show={!shown} still={still}>

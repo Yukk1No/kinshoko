@@ -1,6 +1,6 @@
 // 标签的出处与可信度（#160）：标签上只显示名称，模型标签按可信度分档（B，默认）或按出处分组加刻度（C）；
 // 出处、精确可信度和操作在悬停或聚焦时的浮层里；未翻译的标签名后面是翻译图标。
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ImageTags } from "../bindings/ImageTags";
 import type { TagDisplay } from "../bindings/TagDisplay";
@@ -11,6 +11,7 @@ import type { TagOrigin } from "../bindings/TagOrigin";
 import { DEFAULT_TAG_DISPLAY } from "../tags/tagConfidence";
 import { TagDisplayContext } from "../tags/TagDisplayContext";
 import { TagPanel } from "./TagPanel";
+import * as panelInput from "./tagPanelInput";
 
 const label = (
   id: string,
@@ -244,4 +245,42 @@ describe("一级标签：作者、角色、作品在属性表里各占一行（#
     expect(await screen.findByText("还没有标签")).toBeTruthy();
     expect(document.querySelector(".insp-props")).toBeNull();
   });
+});
+
+it("连续输入候选词不再给已读标签分组排序", async () => {
+  const derive = vi.spyOn(panelInput, "deriveTagPanel");
+  try {
+    fakeBackend.typed({ catalog_image_tags: { image: tags, identities: [] }, workspace_library_candidates: [] });
+    render(<TagPanel libraryId="L1" ids={["a"]} safe={false} generation={0} onError={() => {}} />);
+    await screen.findByText("长发");
+    expect(derive).toHaveBeenCalledWith(tags, [], DEFAULT_TAG_DISPLAY);
+    derive.mockClear();
+    const input = screen.getByRole("combobox", { name: "标签名" });
+    input.focus();
+    fireEvent.change(input, { target: { value: "猫" } });
+    fireEvent.change(input, { target: { value: "猫耳" } });
+    await screen.findByRole("option", { name: /猫耳/ });
+    expect(derive).not.toHaveBeenCalled();
+  } finally {
+    derive.mockRestore();
+  }
+});
+
+it("多选只把每张都有的标签分进属性与一般标签，选中数变化后更新张数", () => {
+  const tallies = [
+    { tag: label("a", "作者甲", false, "artist"), count: 2, localIds: ["a"] },
+    { tag: label("b", "长发"), count: 2, localIds: ["b", "b2"] },
+    { tag: label("c", "微笑"), count: 1, localIds: ["c"] },
+  ];
+  const panel = (ids: string[]) => (
+    <TagPanel libraryId="L1" ids={ids} safe={false} generation={0} tallies={tallies} onError={() => {}} />
+  );
+  const { rerender } = render(panel(["1", "2"]));
+  expect(screen.getByRole("list", { name: "作者" }).textContent).toBe("作者甲");
+  expect(screen.getByRole("list", { name: "每张都有" }).textContent).toBe("长发");
+  expect(screen.getByRole("list", { name: "部分图片有" }).textContent).toBe("微笑1/2");
+  rerender(panel(["1", "2", "3"]));
+  expect(screen.queryByRole("list", { name: "每张都有" })).toBeNull();
+  expect(screen.getAllByText("2/3")).toHaveLength(2);
+  expect(screen.getByText("1/3")).toBeTruthy();
 });

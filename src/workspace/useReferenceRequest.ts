@@ -1,7 +1,10 @@
-import { errorText } from "../ipc/commandError";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { referenceCard } from "../desktop/openInKinshoko";
+import { errorText } from "../ipc/commandError";
+import type { ReferenceRequest } from "../shell/useReferenceNavigation";
+import { useSafeModeSetting } from "../shell/useShellSettings";
+import { SAFE_MODE_KEY, safeModeMirror } from "../state/settings";
 import { useToast } from "../ui/Toast";
 import type { BrowserCard } from "../wall/Wall";
 import type { WorkspaceProps } from "./workspaceProps";
@@ -31,9 +34,12 @@ export function useCardRequest(
   }, [request]);
 }
 
+// 请求对象由主窗口持有。图片页出错重挂时仍按首次读取的视角判断，不把重试当作新请求。
+const requestLens = new WeakMap<ReferenceRequest, { safe: boolean; generation: number }>();
+
 export function useReferenceRequest(
   request: WorkspaceProps["referenceRequest"],
-  /** 已经读完的那次请求，活得比图片页长：图片页出错重来时不再打开一次。 */
+  /** 已经读完或作废的那次请求，活得比图片页长：图片页出错重来时不再打开一次。 */
   served: RefObject<WorkspaceProps["referenceRequest"]>,
   safe: boolean,
   open: (card: BrowserCard) => void,
@@ -41,26 +47,37 @@ export function useReferenceRequest(
 ) {
   const { t } = useTranslation("workspace");
   const toast = useToast();
-  // biome-ignore lint/correctness/useExhaustiveDependencies: 每个请求只读一次；safe 按请求那一刻，open 每次渲染都是新函数，换界面语言不重读
-  useEffect(() => {
+  const generation = useSafeModeSetting().value?.generation ?? 0;
+  const deliver = useEffectEvent((card: BrowserCard) => {
+    if (request?.kind === "capture") showLibrary(request.libraryId);
+    open(card);
+  });
+  const fail = useEffectEvent((error: unknown) => toast.error(t("openFailed", { error: errorText(error) })));
+
+  useLayoutEffect(() => {
     if (!request || served.current === request) return;
-    let alive = true;
-    const { libraryId, imageId, kind } = request;
-    referenceCard(libraryId, imageId, safe).then(
+    const lens = requestLens.get(request);
+    if (lens && (lens.safe !== safe || lens.generation !== generation)) {
+      served.current = request;
+      return;
+    }
+    requestLens.set(request, { safe, generation });
+
+    const controller = new AbortController();
+    const consume = () => {
+      if (controller.signal.aborted) return false;
+      served.current = request;
+      // 设置推送可能已经到达镜像，React 还没提交新视角。
+      return (safeModeMirror.snapshot(SAFE_MODE_KEY).value?.generation ?? 0) === generation;
+    };
+    referenceCard(request.libraryId, request.imageId, safe).then(
       (card) => {
-        if (!alive) return;
-        served.current = request;
-        if (kind === "capture") showLibrary(libraryId);
-        open(card);
+        if (consume()) deliver(card);
       },
-      (e) => {
-        if (!alive) return;
-        served.current = request;
-        toast.error(t("openFailed", { error: errorText(e) }));
+      (error) => {
+        if (consume()) fail(error);
       },
     );
-    return () => {
-      alive = false;
-    };
-  }, [request]);
+    return () => controller.abort();
+  }, [request, served, safe, generation]);
 }

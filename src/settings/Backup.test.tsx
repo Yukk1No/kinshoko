@@ -8,6 +8,7 @@ import type { RestoreReport } from "../bindings/RestoreReport";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import type { UnreadableSnapshot } from "../bindings/UnreadableSnapshot";
 import { BackupReminder, BackupSettings } from "./Backup";
+import { RestoreProgress } from "../backup/RestoreProgress";
 import { BackupFileSettings } from "./BackupFileSettings";
 import { at, backend, empty, listed, narrowed, withTarget } from "./Backup.fixtures";
 import { errorText } from "../ipc";
@@ -22,6 +23,84 @@ afterEach(() => {
 });
 
 describe("设置：备份", () => {
+  it("reports an unreadable plan at startup and rebuilds only on request", async () => {
+    const problem: CommandError = { code: "backupIo", detail: "backup.json" };
+    const fake = backend({
+      backup_status: {
+        ...empty,
+        plan: { ...empty.plan, lastFailure: { at, reason: problem, targetUnavailable: false } },
+        restoring: { doneBytes: 4096, totalBytes: 8192 },
+      },
+      cancel_restore: null,
+      set_backup_target: empty,
+      backup_preview: narrowed,
+    });
+    render(
+      <>
+        <RestoreProgress busyText="busy" onError={vi.fn()} />
+        <BackupReminder />
+        <BackupSettings />
+      </>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "取消" }));
+    await waitFor(() => expect(fake.calls("cancel_restore")).toHaveLength(1));
+    await screen.findByText(errorText(problem), { selector: "p" });
+    const message = errorText(problem);
+    await screen.findByText(message, { selector: ".k-toast *", exact: false });
+    expect(fake.calls("set_backup_target")).toHaveLength(0);
+    fireEvent.click(screen.getByRole("button", { name: "重建计划" }));
+    await screen.findByRole("button", { name: "开启" });
+    expect(fake.calls("set_backup_target")[0].args).toEqual({ target: null });
+    await waitFor(() => expect(screen.queryByText(message, { exact: false })).toBeNull());
+  });
+
+  it("旧页请求重建时计划已修好，显示回执里的备份位置", async () => {
+    const reason: CommandError = { code: "backupIo", detail: "backup.json" };
+    const fake = backend({
+      backup_status: { ...empty, plan: { ...empty.plan, lastFailure: { at, reason, targetUnavailable: false } } },
+      set_backup_target: withTarget,
+      backup_preview: narrowed,
+    });
+    render(<BackupSettings />);
+    fireEvent.click(await screen.findByRole("button", { name: "重建计划" }));
+    const location = await screen.findByRole("listitem", { name: "备份位置" });
+    expect(location.textContent).toContain(withTarget.plan.target);
+    expect(screen.queryByRole("button", { name: "开启" })).toBeNull();
+    expect(fake.calls("set_backup_target")).toHaveLength(1);
+  });
+
+  it("keeps unrelated status errors local to settings", async () => {
+    const problem: CommandError = { code: "system", detail: "offline" };
+    backend({
+      backup_status: () => {
+        throw problem;
+      },
+    });
+    render(
+      <>
+        <BackupReminder />
+        <BackupSettings />
+      </>,
+    );
+    await screen.findByText(errorText(problem), { selector: "p" });
+    expect(screen.queryByRole("button", { name: "新建" })).toBeNull();
+    expect(document.querySelector(".k-toast")).toBeNull();
+  });
+
+  it("shows a receipt write failure without claiming success", async () => {
+    const reason: CommandError = { code: "backupIo", detail: "backup.json" };
+    backend({
+      backup_status: {
+        ...withTarget,
+        plan: { ...withTarget.plan, lastFailure: { at, reason, targetUnavailable: false } },
+      },
+      backup_preview: narrowed,
+    });
+    render(<BackupSettings />);
+    expect((await screen.findByRole("alert")).textContent).toContain(errorText(reason));
+    expect(screen.queryByText("已备份")).toBeNull();
+  });
+
   it.each([false, true])(
     "coalesces rapid selections before starting a manual backup (start requested: %s)",
     async (startRequested) => {
@@ -200,11 +279,24 @@ describe("设置：备份", () => {
     expect(off.textContent).toMatch(/未开启/);
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "备份" })).toBeNull();
+    expect(fake.calls("backup_preview")).toHaveLength(0);
     fireEvent.click(within(off).getByRole("button", { name: "开启" }));
     await waitFor(() => expect(screen.getByRole("listitem", { name: "备份位置" }).textContent).toContain("E:\\备份"));
+    await waitFor(() => expect(fake.calls("backup_preview")).toHaveLength(1));
     expect(fake.calls("set_backup_target")[0]?.args).toEqual({ target: "E:\\备份" });
     expect(screen.getByText(/10月5日 08:00$/)).toBeTruthy();
     expect(screen.getByText("已备份")).toBeTruthy();
+  });
+
+  it("已设置的备份位置离线时仍估算容量，关闭后不再扫描", async () => {
+    const fake = backend({ backup_status: withTarget, backup_preview: { ...narrowed, targetAvailable: false } });
+    render(<BackupSettings />);
+    await screen.findByText(/备份位置现在不在，按全部需要复制估计/);
+    expect(fake.calls("backup_preview")).toHaveLength(1);
+
+    await act(() => emit("backup-status", empty));
+    await screen.findByRole("button", { name: "开启" });
+    expect(fake.calls("backup_preview")).toHaveLength(1);
   });
 
   it("按库缩小范围时列出带上的参考组、没覆盖的内容与容量", async () => {

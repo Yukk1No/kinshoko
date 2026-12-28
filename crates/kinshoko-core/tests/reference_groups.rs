@@ -318,3 +318,30 @@ fn a_deleted_group_comes_back_exactly_until_it_is_purged() {
     assert_eq!(groups.untrash(&other.id), Err(GroupError::UnknownGroup));
     assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
 }
+
+#[test]
+fn startup_recovers_interrupted_trash_without_overwriting_new_captures() {
+    let dir = tempfile::tempdir().unwrap();
+    let groups = ReferenceGroups::open(dir.path()).unwrap();
+    let made = groups
+        .save_group("A", &mut [pin("p", "lib", "img", None, 0)])
+        .unwrap();
+    let slot = dir.path().join("trash").join(&made.id);
+    let captures = dir.path().join(format!("{}.captures", made.id));
+    let kept = slot.join(captures.file_name().unwrap());
+    std::fs::create_dir_all(&kept).unwrap();
+    std::fs::write(kept.join("a.png"), b"original").unwrap();
+    std::fs::create_dir(&captures).unwrap();
+    std::fs::write(captures.join("a.png"), b"new").unwrap();
+
+    let groups = ReferenceGroups::open(dir.path()).unwrap();
+    assert!(groups.purge_all_trashed().is_err());
+    assert_eq!(std::fs::read(kept.join("a.png")).unwrap(), b"original");
+    assert_eq!(std::fs::read(captures.join("a.png")).unwrap(), b"new");
+    assert!(groups.trash(&made.id).is_err());
+    std::fs::remove_dir_all(&captures).unwrap();
+    groups.purge_all_trashed().unwrap();
+    assert_eq!(std::fs::read(captures.join("a.png")).unwrap(), b"original");
+    assert!(groups.get(&made.id).is_ok());
+    assert!(!slot.exists());
+}

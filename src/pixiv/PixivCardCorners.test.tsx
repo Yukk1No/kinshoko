@@ -1,14 +1,20 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import { SaveDestinationProvider } from "../library/SaveDestination";
+import { tipText } from "../test/tip";
 import { ToastProvider } from "../ui/Toast";
 import { card, db, prepare, setup, work } from "./PixivCollect.fixtures";
 import { PixivHome } from "./PixivHome";
+import { PixivWall } from "./PixivWall";
+import { workReceipt } from "./workState";
 
-// 卡片角上的东西（#955）：勾形角标只说收没收、收了几页；已收藏的实心心形点了就取消收藏，带“撤销”；已收藏还没收齐时
-// 心形左边是收图箭头；托盘里没收的页右下角是“只收这一页”。角上的按钮是卡片的兄弟元素，不进 Tab 顺序。
+vi.mock("./imageSize", () => ({ loadImageSize: async () => ({ width: 800, height: 600 }) }));
+
+// 卡片角上的东西（#955）：左下的图库标记说收没收、收了几页；已收藏的实心心形点了就取消收藏，带“撤销”；已收藏还没收齐时
+// 心形左边是收图箭头；托盘里没收的页右下角是“只收这一页”。
+// 角上的按钮在卡片后面的标记层里，不进 Tab 顺序。
 
 beforeEach(prepare);
 afterEach(cleanup);
@@ -48,7 +54,36 @@ const ready = async () => {
 };
 
 describe("卡片角上的角标与按钮", () => {
-  it("收齐的只是一个勾，收了几页写“已收页 / 总页”；角上的按钮是卡片的兄弟元素，不进 Tab 顺序", async () => {
+  it("封面列整件图库，托盘按原作页码列图库，互换所属图库后更新角标", async () => {
+    const all = pages("55", 4);
+    const item = work("55", { pages: [all[0], all[3]], pageCount: 4, pagesComplete: false });
+    const sections = [{ key: "artist", works: [item] }];
+    const wall = (swap: boolean) => {
+      const receipt = workReceipt({
+        workId: item.id,
+        libraries: [
+          { libraryId: "A", name: "人物库", pages: [swap ? 3 : 0] },
+          { libraryId: "B", name: "场景库", pages: [swap ? 0 : 3] },
+          { libraryId: "C", name: null, pages: [3] },
+        ],
+        coverage: { kind: "known", missing: [1, 2] },
+      });
+      return <PixivWall safe={false} sections={sections} collected={new Map([[item.id, receipt!]])} />;
+    };
+    const view = render(wall(false));
+    expect(await tipText(screen.getByText("2/4").parentElement!)).toBe(
+      "已收进「人物库」「场景库」，另有 1 个已移除的图库",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "2 页" }));
+    await screen.findByRole("option", { name: "作品55，第 4 页" });
+    const badge = (page: number) => within(card(`作品55，第 ${page} 页`)).getByRole("img", { name: "已收" });
+    expect(await tipText(badge(1))).toBe("已收进「人物库」");
+    expect(await tipText(badge(4))).toBe("已收进「场景库」，另有 1 个已移除的图库");
+    view.rerender(wall(true));
+    expect(await tipText(badge(1))).toBe("已收进「场景库」");
+  });
+
+  it("收齐的只有图库图标，收了几页写“已收页/总页”；角上的按钮在卡片外面的标记层里，不进 Tab 顺序", async () => {
     corners();
     await ready();
     expect(within(card("作品7，画师")).getByRole("img", { name: "已收" }).textContent).toBe("");
@@ -63,7 +98,7 @@ describe("卡片角上的角标与按钮", () => {
     for (const button of buttons) {
       expect(button.getAttribute("tabindex")).toBe("-1");
       expect(button.closest('[role="option"]')).toBeNull();
-      expect(button.parentElement?.classList.contains("pw-canvas")).toBe(true);
+      expect(button.closest(".k-marks")?.parentElement?.classList.contains("pw-canvas")).toBe(true);
     }
     // 收齐了的没有收图箭头。
     expect(screen.queryByRole("button", { name: /“作品7”/, hidden: false })?.getAttribute("aria-label")).toBe(
@@ -71,7 +106,7 @@ describe("卡片角上的角标与按钮", () => {
     );
   });
 
-  it("收图箭头只补收没收的页，收齐后箭头收起、角标换成勾", async () => {
+  it("收图箭头只补收没收的页，收齐后箭头收起、标记只剩图库图标", async () => {
     corners();
     await ready();
     fireEvent.click(screen.getByRole("button", { name: "补收“作品5”其余 1 页" }));
@@ -138,11 +173,12 @@ describe("卡片角上的角标与按钮", () => {
     expect(target.hasAttribute("aria-description")).toBe(false);
     fireEvent.error(img);
 
-    // 卡片仍可选中、获焦，左下已收角标与兄弟心形按钮不变。
+    // 卡片仍可选中、获焦，左下的图库标记与右下的心形按钮不变。
     fireEvent.click(target);
     expect(target.getAttribute("aria-selected")).toBe("true");
     expect(within(target).getByRole("img", { name: "已收" })).toBeTruthy();
-    expect(screen.getByRole("button", { name: "取消 pixiv 收藏“作品7”" }).parentElement).toBe(target.parentElement);
+    const heart = screen.getByRole("button", { name: "取消 pixiv 收藏“作品7”" });
+    expect(heart.closest(".k-marks")?.previousElementSibling).toBe(target);
   });
 
   it("多选时画布带 data-multi，角上的按钮由样式藏起；选一件时不带", async () => {
@@ -153,6 +189,24 @@ describe("卡片角上的角标与按钮", () => {
     expect(canvas.hasAttribute("data-multi")).toBe(false);
     fireEvent.click(card("作品8，画师"), { ctrlKey: true });
     expect(canvas.hasAttribute("data-multi")).toBe(true);
+  });
+
+  it("右上的勾只管选中：点它增减选择、不打开图，收没收都写“选择”", async () => {
+    corners();
+    await ready();
+    const check = (id: string) => screen.getByRole("checkbox", { name: `选择“作品${id}”` });
+    expect(check("7").getAttribute("aria-checked")).toBe("false");
+    expect(check("7").tabIndex).toBe(-1);
+    fireEvent.click(check("7"));
+    fireEvent.click(check("8"));
+    expect(card("作品7，画师").getAttribute("aria-selected")).toBe("true");
+    expect(card("作品8，画师").getAttribute("aria-selected")).toBe("true");
+    expect(check("7").getAttribute("aria-checked")).toBe("true");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(check("7"));
+    expect(card("作品7，画师").getAttribute("aria-selected")).toBe("false");
+    expect(card("作品8，画师").getAttribute("aria-selected")).toBe("true");
+    expect(db.fake.calls("subscription_collect")).toHaveLength(0);
   });
 
   it("详情面板里多选有“收到别处…”：先选保存目标，已收齐的也再收一次", async () => {

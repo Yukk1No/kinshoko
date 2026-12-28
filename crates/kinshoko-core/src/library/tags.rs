@@ -197,9 +197,14 @@ struct BundledFile {
     entries: Vec<TagTranslation>,
 }
 
+struct BundledTranslations {
+    table_version: u32,
+    table: Arc<TagTranslations>,
+}
+
 /// 内置翻译表只解析一次：打开统一标签目录、每个资料库与迁入向导都要用它。
-fn bundled_file() -> &'static BundledFile {
-    static FILE: std::sync::OnceLock<BundledFile> = std::sync::OnceLock::new();
+fn bundled_file() -> &'static BundledTranslations {
+    static FILE: std::sync::OnceLock<BundledTranslations> = std::sync::OnceLock::new();
     FILE.get_or_init(|| {
         let file: BundledFile =
             serde_json::from_str(BUNDLED).expect("随软件分发的翻译表应是有效的 JSON");
@@ -208,7 +213,12 @@ fn bundled_file() -> &'static BundledFile {
             file.format_version, BUNDLED_FORMAT_VERSION,
             "不认识的内置翻译表格式版本"
         );
-        file
+        BundledTranslations {
+            table_version: file.table_version,
+            table: Arc::new(TagTranslations {
+                entries: file.entries,
+            }),
+        }
     })
 }
 
@@ -217,9 +227,14 @@ impl TagTranslations {
     /// `tools/translation-table` 生成）：PixAI v1.0 词表中一般、元数据、作品与角色标签的
     /// 简体中文名称与别名。
     pub fn bundled() -> TagTranslations {
-        TagTranslations {
-            entries: bundled_file().entries.clone(),
-        }
+        (*bundled_file().table).clone()
+    }
+
+    /// Prepare the shared index before taking the library transition lock.
+    /// The migration wizard also needs the original entries in file order.
+    pub fn prepare_bundled() -> Arc<Self> {
+        TranslationIndex::bundled();
+        Arc::clone(&bundled_file().table)
     }
 
     /// 内置翻译表的表版本（内容变化时加一）。

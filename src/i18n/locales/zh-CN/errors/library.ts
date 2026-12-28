@@ -5,9 +5,12 @@ export default {
   /** 前端不认识的错误代码。 */
   unknown: "操作没有完成，请重试",
 
+  invalidFolderName: "文件夹名称不能为空",
+  invalidLibraryFileName: "图库名称不能用作文件夹名，请换个名称",
   invalidLibraryName: "图库名称不能为空",
   droppedImageUnsupported: "只支持 PNG、JPEG、GIF 和 WebP 图片",
   tagDefinitionsNotSaved: "标签信息未保存：{{cause}}",
+  createLibraryNotEmpty: "已有同名文件夹，里面有文件。请换个图库名称或存放位置。",
   notEmpty: "所选位置不是空文件夹：{{path}}",
   notALibrary: "这里没有 Kinshoko 图库：{{path}}",
   unknownImage: "图库中没有这张参考图",
@@ -52,7 +55,7 @@ export default {
   notInTrash: "只能永久删除回收站里的图",
   deletePreviewStale: "回收站或参考组在确认前有变化，请重新查看将受影响的参考组",
   referenceGroupsUnchecked: "无法核对参考组，未删除：{{cause}}",
-  io: "读写文件失败：{{detail}}",
+  io: "读写文件失败",
   database: "无法读取图库信息",
   migration: "升级未完成，请重试或查看运行日志",
   imageDecode: "无法打开这张图片",

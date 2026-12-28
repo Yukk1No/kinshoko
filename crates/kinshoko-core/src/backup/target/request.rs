@@ -54,6 +54,8 @@ pub struct RestoreControl<'a> {
     pub cancelled: &'a dyn Fn() -> bool,
     /// 写完一张原图后报告；开始写之前先报一次 0。
     pub progress: &'a dyn Fn(PackageProgress),
+    /// 最后一次取消检查通过后、发布之前通知一次。
+    pub committing: &'a dyn Fn(),
 }
 
 impl RestoreControl<'static> {
@@ -61,6 +63,7 @@ impl RestoreControl<'static> {
     pub fn unattended() -> Self {
         RestoreControl {
             cancelled: &|| false,
+            committing: &|| {},
             progress: &|_| {},
         }
     }

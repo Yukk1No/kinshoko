@@ -84,6 +84,6 @@ describe("useShellSettings 加载失败文案", () => {
     const { result } = renderHook(() => useShellSettings());
     await waitFor(() => expect(result.current.loadError).not.toBeNull());
     expect(result.current.loadError).not.toContain("[object Object]");
-    expect(result.current.loadError).toContain("disk error");
+    expect(result.current.loadError).toContain("读写文件失败");
   });
 });

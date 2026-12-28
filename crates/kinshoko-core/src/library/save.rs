@@ -34,7 +34,28 @@ impl Library {
         options: ImportOptions,
         destination: &SaveDestination,
     ) -> Result<ImportTask, Error> {
-        super::import::start_validated(self.inner.clone(), source, options, destination.clone())
+        super::import::start_validated(
+            self.inner.clone(),
+            source,
+            options,
+            destination.clone(),
+            false,
+        )
+    }
+
+    pub(crate) fn import_owned(
+        &self,
+        source: ImportSource,
+        options: ImportOptions,
+        destination: &SaveDestination,
+    ) -> Result<ImportTask, Error> {
+        super::import::start_validated(
+            self.inner.clone(),
+            source,
+            options,
+            destination.clone(),
+            destination.folder_id.is_some(),
+        )
     }
 
     /// 截图收藏（#149）：导入到 `destination`，在同一提交事务里登记 `placement` 的每项放置。

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import tokens from "../../styles/tokens.css?raw";
-import { lab } from "./pigment";
+import { lab, paintsOf } from "./pigment";
 import { render, sizeOf } from "./render";
 import { hitsOf, MEDIA, type Medium, type Scene, STROKE_HEIGHT, strokeStyle } from "./scene";
 
@@ -70,6 +70,23 @@ function visibleSeam(out: Uint8ClampedArray, scene: Scene, near: number, left: s
     }
   return from + count / ROWS.length;
 }
+
+describe("冲淡后的颜色", () => {
+  const thin = (hex: string, night: boolean) => {
+    const [{ thin }] = paintsOf(sceneOf("watercolor", { colors: [{ hex, share: 1 }], ...ground(night) }));
+    return { a: thin[1], b: thin[2], tinted: Math.hypot(thin[1], thin[2]) };
+  };
+
+  it.each([false, true])("纯灰、纯黑、纯白冲淡后仍是灰，不偏紫也不借纸色（夜间：%s）", (night) => {
+    for (const hex of ["#000000", "#333333", "#888888", "#cccccc", "#ffffff"])
+      expect(thin(hex, night).tinted, hex).toBeLessThan(1e-3);
+  });
+
+  it("日间略带色相的深灰仍退成一点墨紫，只差一级的灰看不出变色", () => {
+    expect(thin("#302f33", false).b).toBeLessThan(-0.01);
+    for (const night of [false, true]) expect(thin("#888889", night).tinted).toBeLessThan(0.01);
+  });
+});
 
 describe.each(MEDIA)("%s", (medium) => {
   it("同一张图每次画出来都一样，换一张图纹路就不同", () => {

@@ -245,6 +245,8 @@ describe("Combobox", () => {
     input().focus();
     key("Backspace");
     expect(backs).toBe(1);
+    fireEvent.keyDown(input(), { key: "Backspace", repeat: true });
+    expect(backs).toBe(1);
     type("猫");
     key("Backspace");
     expect(backs).toBe(1);

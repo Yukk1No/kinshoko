@@ -69,11 +69,14 @@ const MEMBER_TOPICS: readonly StateTopic[] = [
 ];
 
 /**
- * 一个参考组的成员视图，按参考组 id 建键；事件不带成员真相，失效后重读。侧栏里桌面上那组的成员与名单里各组的封面
+ * 一个参考组的成员视图，按安全模式确认代次和参考组 id 建键；事件不带成员真相，失效后重读。侧栏里桌面上那组的成员与名单里各组的封面
  * 共用它：封印与否由后端核对，所以安全模式、分级一变就要重读，不然开了安全模式，封面还是原来那张。
  */
+export const deskGroupViewKey = (generation: number, groupId: string) => JSON.stringify([generation, groupId]);
+
 export const deskGroupViewMirror = createBackendMirror<string, ReferenceGroupView>({
-  read: (groupId) => referenceGroup(groupId),
+  read: (key) => referenceGroup((JSON.parse(key) as [number, string])[1]),
+  clearOnTopics: ["safe-mode", "library-safe-mode", "settings-restored"],
   topics: MEMBER_TOPICS,
 });
 

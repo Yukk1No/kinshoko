@@ -27,6 +27,28 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 从窗口外拖着文件、松手就进这个文件夹时，张数前面写会多出几张。 */
+.sidebar-incoming {
+  flex: none;
+  color: var(--accent-strong);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+/* 停在折起的文件夹上：底色从左填到右，填满就展开（时长由 FolderRow 按 SPRING_OPEN_MS 写入）。 */
+.sidebar-item[data-opening] {
+  background-image: linear-gradient(var(--accent-soft), var(--accent-soft));
+  background-repeat: no-repeat;
+  animation: sidebar-opening var(--spring-open) linear;
+}
+@keyframes sidebar-opening {
+  from {
+    background-size: 0 100%;
+  }
+  to {
+    background-size: 100% 100%;
+  }
+}
+
 .sidebar-tree {
   list-style: none;
   margin: 0;
@@ -193,11 +215,11 @@
   background: repeating-linear-gradient(to bottom, var(--accent) 0 2px, transparent 2px 4px);
 }
 
-/* 左栏的间距只有三个值（#608）：同一组里的行之间 0，组与组之间 8 + 分界线 + 8，栏的四边 8；可滚的一段右边 16，给滚动条让位。 */
+/* 张数距纸右缘 28 px：固定行 20 + 8，图库行 16 + 12，目录行 16 + 4 + 8。 */
 
 .side-top {
   flex: none;
-  padding: 0 8px 8px;
+  padding: 0 20px 8px 8px;
   border-bottom: 1px solid var(--line);
 }
 
@@ -215,7 +237,7 @@
   display: flex;
   flex-direction: column;
   gap: 0;
-  padding: 8px;
+  padding: 8px 20px 8px 8px;
   border-top: 1px solid var(--line);
 }
 
@@ -286,6 +308,7 @@
    ⋯ 浮在张数的位置上（悬停或菜单开着时张数让出来），张数与别的行成一列。 */
 
 .lib-head {
+  anchor-scope: --lib-count;
   position: relative;
   display: flex;
   align-items: center;
@@ -346,6 +369,7 @@
 .lib-group nav.sidebar {
   margin: 2px 0 0;
   padding: 4px;
+  border-right: 0;
   border-radius: var(--r);
   background: var(--lib-tray);
   box-shadow: var(--lib-tray-edge);
@@ -427,7 +451,7 @@
   align-items: center;
   gap: 6px;
   height: 30px;
-  padding: 0 8px;
+  padding: 0 12px 0 8px;
   border: 0;
   border-radius: var(--r-s);
   background: transparent;
@@ -456,6 +480,7 @@
 }
 
 .lib-head-name .sidebar-count {
+  anchor-name: --lib-count;
   margin-left: auto;
   color: var(--ink-2);
   font-size: 12px;
@@ -511,7 +536,7 @@
 .lib-more {
   position: absolute;
   top: 3px;
-  right: 3px;
+  right: calc(anchor(--lib-count center, 15px) - 12px);
   width: 24px;
   height: 24px;
   flex: none;

@@ -1,9 +1,36 @@
 import { LoaderCircle } from "kubai-icons-react/line";
-import type { ReactNode } from "react";
+import { type ComponentProps, type ReactNode, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { errorText } from "../ipc";
+import { commandErrorOf, errorText } from "../ipc";
+import { formatDateTime } from "../i18n/format";
+import { useSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
 import { EmptyState } from "../ui/EmptyState";
 import { RetryNotice } from "../ui/RetryNotice";
+
+/** 限流和失败通知可能先后到达。跟随订阅状态里的截止时间，到期只解锁，不自动请求。 */
+function RateLimitedNotice(props: ComponentProps<typeof RetryNotice>) {
+  const { t } = useTranslation("subscriptions");
+  const [status] = useSubscriptionStatus();
+  const until = status?.backoffUntil;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (until == null || until <= now) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, until - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [until, now]);
+
+  if (until == null || until <= Date.now()) return <RetryNotice {...props} />;
+  // 最长会跨到第二天。显示到秒，向上取整，避免提示的时刻还不能重试。
+  const time = formatDateTime(Math.ceil(until / 1000) * 1000, {
+    month: "short",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+    hourCycle: "h23",
+  });
+  return <RetryNotice {...props} busy reason={t("browse.retryAt", { reason: props.reason, time })} />;
+}
 
 /**
  * 应用内浏览里一处列表的读取状态（#461 第 7 步）：读取中是转圈加一句话，读失败是原因加“重试”（`RetryNotice`）。
@@ -28,10 +55,12 @@ export function PixivStatus({
       label: t("browse.retry"),
       onRetry: retry,
     };
-    if (page) return <RetryNotice variant="block" {...notice} />;
+    const Notice =
+      commandErrorOf(failed, "subscriptionSource")?.reason.code === "rateLimited" ? RateLimitedNotice : RetryNotice;
+    if (page) return <Notice variant="block" {...notice} />;
     return (
       <div className="pw-status">
-        <RetryNotice variant="inline" {...notice} />
+        <Notice variant="inline" {...notice} />
       </div>
     );
   }

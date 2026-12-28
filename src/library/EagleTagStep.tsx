@@ -3,14 +3,13 @@ import { useTranslation } from "react-i18next";
 import type { EagleTagMapping } from "../bindings/EagleTagMapping";
 import type { MappedExternal } from "../bindings/MappedExternal";
 import type { UnmatchedEagleTag } from "../bindings/UnmatchedEagleTag";
-import { eagleTagMapping, errorText, externalSuggestions, mapTagExternal } from "../ipc";
+import { eagleTagMapping, errorText, mapTagExternal } from "../ipc";
 import { TagMarks, tagName } from "../search/SearchBox";
 import { useUiLang } from "../i18n";
 import { Combobox, Highlight } from "../ui/Combobox";
 import { DialogShell } from "../ui/DialogShell";
 import { Name } from "../ui/Name";
-
-const SUGGESTIONS = 8;
+import { useExternalSuggestions } from "../tags/useExternalSuggestions";
 
 type Props = {
   /** 对话框开着时才读取标签对应；每次打开都重新读取。 */
@@ -41,18 +40,9 @@ function UnmatchedRow({
 }) {
   const { t } = useTranslation("importing", { keyPrefix: "tagStep" });
   const name = tagName(item.tag);
-  const [draft, setDraft] = useState(item.candidates[0] ?? "");
-  const [suggestions, setSuggestions] = useState<string[]>(item.candidates);
+  const { draft, suggestions, change, select } = useExternalSuggestions(item.candidates);
   const [busy, setBusy] = useState(false);
 
-  const change = (text: string) => {
-    setDraft(text);
-    if (!text.trim()) {
-      setSuggestions(item.candidates);
-      return;
-    }
-    externalSuggestions(text, SUGGESTIONS).then(setSuggestions, () => {});
-  };
   const submit = async (external = draft.trim()) => {
     if (!external) return;
     setBusy(true);
@@ -89,7 +79,7 @@ function UnmatchedRow({
           options={externalOptions(suggestions, draft)}
           onValueChange={change}
           onSelect={(option) => {
-            setDraft(option.id);
+            select(option.id);
             void submit(option.id);
           }}
           // 有高亮的候选时 Enter 由 Combobox 选它；没有时按输入的名称补上。
@@ -179,7 +169,7 @@ export function EagleTagStep({ open = true, libraryId, onClose }: Props) {
         <>
           {remaining.length > 0 && <span className="k-description">{t("skipKeeps")}</span>}
           <span className="k-grow" />
-          <button type="button" className="k-btn is-primary" onClick={onClose}>
+          <button type="button" className="k-btn is-quiet" onClick={onClose}>
             <span className="k-label">{remaining.length ? t("skipAll") : t("done")}</span>
           </button>
         </>

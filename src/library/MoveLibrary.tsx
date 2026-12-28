@@ -103,7 +103,7 @@ export function MoveLibrary({
           <span className="k-grow" />
           <button
             type="button"
-            className="k-btn"
+            className="k-btn is-quiet"
             disabled={picking || (!!job && (!job.progress || switching || job.cancelling))}
             onClick={cancel}
           >

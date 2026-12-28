@@ -6,7 +6,9 @@ import { App } from "./App";
 import { lastQuery } from "./App.folder-directory.fixtures";
 import {
   boxConditions,
+  deferred,
   dialogParts,
+  menuItem,
   openL1,
   saveAsDialog,
   smartApp,
@@ -99,6 +101,57 @@ describe("侧栏的智能文件夹行", () => {
     expect(folder.hasAttribute("data-refuse")).toBe(false);
   });
 
+  it("外部文件经过智能文件夹时撤掉虚位和高亮，移回墙面或普通夹立即恢复", async () => {
+    smartApp();
+    render(<App />);
+    await openL1();
+    const nav = within(await smartNav());
+    const people = nav.getByRole("button", { name: "人物（1 张）" });
+    const other = nav.getByRole("button", { name: "参考（1 张）" });
+    const smart = await smartRow("横图");
+    const name = smart.querySelector(".k-name")!;
+    const files = { dataTransfer: { types: ["Files"], dropEffect: "copy" } };
+    fireEvent.click(people);
+    await waitFor(() => expect(people.getAttribute("aria-current")).toBe("page"));
+    fireEvent.dragEnter(window, files);
+    expect(people.dataset.drop).toBe("files");
+    expect(document.querySelector(".wall-drop")).toBeTruthy();
+    fireEvent.dragEnter(name, files);
+    expect(smart.dataset.refuse).toBe("");
+    expect(document.querySelector(".wall-drop, .k-drop-hint")).toBeNull();
+    expect(people.dataset.drop).toBeUndefined();
+    fireEvent.dragOver(name, files);
+    expect(files.dataTransfer.dropEffect).toBe("none");
+    expect(smart.dataset.refuse).toBe("");
+    fireEvent.dragOver(window, files);
+    expect(smart.dataset.refuse).toBeUndefined();
+    expect(people.dataset.drop).toBe("files");
+    expect(document.querySelector(".wall-drop")).toBeTruthy();
+    fireEvent.dragOver(name, files);
+    expect(people.dataset.drop).toBeUndefined();
+    fireEvent.dragOver(other, files);
+    expect(other.dataset.drop).toBe("files");
+    expect(document.querySelector(".wall-drop")?.textContent).toContain("参考");
+    fireEvent.dragOver(name, files);
+    expect(other.dataset.drop).toBeUndefined();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(smart.dataset.refuse).toBeUndefined();
+    expect(document.querySelector(".wall-drop, .k-drop-hint")).toBeNull();
+  });
+
+  it("文件从智能文件夹直接进入窗口时也不显示导入提示卡", async () => {
+    smartApp();
+    render(<App />);
+    await openL1();
+    const smart = await smartRow("横图");
+    const files = { dataTransfer: { types: ["Files"] } };
+    fireEvent.dragEnter(smart, files);
+    expect(document.querySelector(".k-drop-hint")).toBeNull();
+    fireEvent.dragOver(window, files);
+    expect(document.querySelector(".k-drop-hint")).toBeTruthy();
+    fireEvent.dragEnd(window);
+  });
+
   it("存好后焦点落在新行上但不画焦点环；按键之后照常画", async () => {
     const fake = smartApp();
     render(<App />);
@@ -153,4 +206,28 @@ describe("删除正在看的智能文件夹后撤销", () => {
     await new Promise((done) => setTimeout(done, 50));
     expect(lastQuery(fake).scope).toMatchObject({ kind: "smartFolder", id: "SF2" });
   });
+});
+
+it("删除普通文件夹期间进入其智能后代，退回本库全部后撤销回到该后代", async () => {
+  const nested = smartFolder("SF3", "蓝发", null, 0, textQuery("蓝"), "P");
+  const fake = smartApp({ folders: [...smartFolders, nested] });
+  const late = deferred<void>();
+  fake.on("delete_folder", async () => {
+    await late.promise;
+    return { folders: [], members: [], decisions: [], eagle: [], smartRoots: [["SF3", 0]] };
+  });
+  render(<App />);
+  await openL1();
+  const people = within(await smartNav()).getByRole("button", { name: "人物（1 张）" });
+  fireEvent.click(await menuItem(people, "删除文件夹"));
+  await waitFor(() => expect(fake.calls("delete_folder")).toHaveLength(1));
+  fireEvent.click(await smartRow("蓝发"));
+  const target = { kind: "smartFolder", libraryId: "L1", id: "SF3" };
+  await waitFor(() => expect(lastQuery(fake).scope).toEqual(target));
+  late.resolve();
+  await waitFor(() =>
+    expect(lastQuery(fake).scope).toEqual({ kind: "library", libraryId: "L1", scope: { kind: "all" } }),
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+  await waitFor(() => expect(lastQuery(fake).scope).toEqual(target));
 });

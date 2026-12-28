@@ -264,3 +264,82 @@ fn ctrl_wheel_still_works_on_a_locked_pin() {
     r.wheel(-1.0, true);
     assert!((r.o.pins[&A].pin.opacity - 0.9).abs() < 1e-9);
 }
+
+#[test]
+fn pen_and_touch_jitter_neither_moves_nor_resizes_before_a_hold() {
+    for kind in [PointerKind::Pen, PointerKind::Touch] {
+        for at in [(150, 150), (598, 848)] {
+            let mut r = Rig::shown();
+            let before = r.o.pins[&A].pin.placement;
+            r.press(kind, at, PointerEvent::Down(PointerButton::Primary));
+            r.press(kind, (at.0 + 4, at.1), PointerEvent::Move);
+            assert_eq!(r.o.pins[&A].pin.placement, before);
+            assert!(
+                !r.o.take_effects()
+                    .iter()
+                    .any(|e| matches!(e, Effect::Saved(_)))
+            );
+            r.wait(u64::from(HOLD_MS));
+            assert_eq!(r.menus(), 1);
+        }
+    }
+}
+
+#[test]
+fn crossing_the_scaled_hold_threshold_moves_from_press_and_stays_a_drag() {
+    let mut r = Rig::shown_on(vec![Display {
+        id: "A".into(),
+        rect: SCREEN,
+        scale: 2.0,
+        profile: None,
+    }]);
+    let pen = PointerKind::Pen;
+    r.press(pen, (150, 150), PointerEvent::Down(PointerButton::Primary));
+    r.press(pen, (158, 150), PointerEvent::Move);
+    assert_eq!(r.o.pins[&A].pin.placement.x, 100);
+    r.press(pen, (159, 150), PointerEvent::Move);
+    assert_eq!(r.o.pins[&A].pin.placement.x, 109);
+    r.press(pen, (151, 150), PointerEvent::Move);
+    assert_eq!(r.o.pins[&A].pin.placement.x, 101);
+    r.press(pen, (151, 150), PointerEvent::Up(PointerButton::Primary));
+    r.pointer((150, 150), PointerEvent::Down(PointerButton::Primary));
+    r.pointer((151, 150), PointerEvent::Move);
+    assert_eq!(r.o.pins[&A].pin.placement.x, 102);
+}
+
+#[test]
+fn a_new_menu_press_needs_no_delay_after_release_or_cancel() {
+    for kind in [PointerKind::Mouse, PointerKind::Pen] {
+        let mut r = Rig::shown();
+        let down = PointerEvent::Down(PointerButton::Secondary);
+        r.press(kind, (150, 150), down);
+        assert_eq!(r.menus(), 1);
+        for end in [
+            PointerEvent::Up(PointerButton::Secondary),
+            PointerEvent::Cancel,
+        ] {
+            r.press(kind, (150, 150), end);
+            r.press(kind, (150, 150), down);
+            assert_eq!(r.menus(), 1);
+        }
+    }
+}
+
+#[test]
+fn fine_ctrl_wheel_cancels_reversals_and_keeps_the_fraction_after_multiple_steps() {
+    let mut r = Rig::shown();
+    r.wheel(-0.75, true);
+    r.wheel(0.5, true);
+    r.wheel(-0.5, true);
+    assert_eq!(r.o.pins[&A].pin.opacity, 1.0);
+    assert!(r.o.take_effects().is_empty());
+    assert!(r.draws().is_empty());
+    r.wheel(-1.5, true);
+    assert_eq!(r.o.pins[&A].pin.opacity, 0.8);
+    r.wheel(-0.75, true);
+    assert_eq!(r.o.pins[&A].pin.opacity, 0.7);
+    for _ in 0..120 {
+        r.wheel(1.0 / 120.0, true);
+    }
+    assert_eq!(r.o.pins[&A].pin.opacity, 0.8);
+}

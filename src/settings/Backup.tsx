@@ -7,6 +7,7 @@ import type { StoredReason } from "../bindings/StoredReason";
 import type { Uncovered } from "../bindings/Uncovered";
 import { pickFolder, setBackupSelection, setBackupTarget, startBackup, errorText } from "../ipc";
 import { Archive, CircleCheck, HardDrive, Library } from "kubai-icons-react/line";
+import { RetryNotice } from "../ui/RetryNotice";
 import { PathText } from "../ui/PathText";
 import { SettingsGroup, SettingsRow, StatusPill } from "../ui/SettingsList";
 import { CheckItem, CheckList } from "../ui/Checkbox";
@@ -19,12 +20,11 @@ import { isErrorCode, storedReasonText } from "../ipc/commandError";
 import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { useRegisteredLibraries } from "../library/workspaceDirectoriesMirror";
 import {
-  BACKUP_STATUS_KEY,
   backupPreviewKey as previewKey,
   backupPreviewMirror,
   backupSnapshotsKey,
   backupSnapshotsMirror,
-  backupStatusMirror,
+  useBackupStatus,
 } from "../state/settings";
 import { missedLibraries } from "./restorePoints";
 import { stampText, useSnapshotRestore } from "./SnapshotRestore";
@@ -44,13 +44,6 @@ export function uncoveredText(u: Uncovered): string {
 const notFound = (reason: StoredReason) =>
   isErrorCode(reason, "notALibrary") || isErrorCode(reason, "libraryUnavailable");
 
-const acceptBackupStatus = (status: BackupStatus) => backupStatusMirror.accept(BACKUP_STATUS_KEY, status);
-
-/** 备份状态：设置页与退出前的提醒共用同一份镜像。 */
-export function useBackupStatus(): [BackupStatus | null, (s: BackupStatus) => void] {
-  return [useBackendMirror(backupStatusMirror, BACKUP_STATUS_KEY).value, acceptBackupStatus];
-}
-
 type PreviewResult = {
   value: BackupPreview;
   kind: ScopeSelection["kind"];
@@ -68,7 +61,9 @@ type ErrorNotice = {
  */
 export function BackupSettings() {
   const { t } = useTranslation("backup");
-  const [status, setStatus] = useBackupStatus();
+  const { snapshot, status, error: readError, accept, retry } = useBackupStatus();
+  const [readFailure, setReadFailure] = useState<string | null>(null);
+  useMirrorErrorReport(readError, (e) => setReadFailure(errorText(e)));
   const [error, setError] = useState<ErrorNotice | null>(null);
   const [pendingSelection, setPendingSelection] = useState<ScopeSelection | null>(null);
   const fail = useCallback((e: unknown) => setError({ source: "other", text: errorText(e) }), []);
@@ -76,6 +71,10 @@ export function BackupSettings() {
   const nextSelection = useRef<ScopeSelection | null>(null);
   const selectionSave = useRef<Promise<boolean> | null>(null);
 
+  const unavailable =
+    status?.plan.target === null && isErrorCode(status.plan.lastFailure?.reason, "backupIo")
+      ? status.plan.lastFailure?.reason
+      : null;
   const selection = pendingSelection ?? status?.plan.selection ?? null;
   const target = status?.plan.target ?? null;
   const registrations = useRegisteredLibraries(status === null || target !== null);
@@ -89,7 +88,11 @@ export function BackupSettings() {
   const history = useSnapshotRestore({ target }, fail);
   const isRunning = status?.running != null;
   const queryKey = previewKey(selection, target);
-  const preview = useBackendMirror(backupPreviewMirror, queryKey, selection !== null && !isRunning);
+  const preview = useBackendMirror(
+    backupPreviewMirror,
+    queryKey,
+    target !== null && selection !== null && !isRunning && !unavailable,
+  );
   const snapshots = useBackendMirror(
     backupSnapshotsMirror,
     backupSnapshotsKey(target ?? "", status?.plan.lastSnapshot ?? null),
@@ -131,27 +134,55 @@ export function BackupSettings() {
   const apply = useCallback(
     async (change: Promise<BackupStatus>) => {
       try {
-        setStatus(await change);
+        accept(await change);
         setError(null);
       } catch (e) {
         fail(e);
       }
     },
-    [setStatus, fail],
+    [accept, fail],
   );
-
-  if (status === null) return null;
-  const { plan, running } = status;
 
   const choose = async () => {
     const dir = await pickFolder();
     if (dir) await apply(setBackupTarget(dir));
   };
+  const readNotice = readError !== null && readFailure !== null && (
+    <RetryNotice
+      variant="inline"
+      reason={readFailure}
+      label={i18n.t("settings:retry")}
+      busy={snapshot.refreshing}
+      onRetry={retry}
+    />
+  );
   const errorView = error !== null && (
     <p className="k-error-text is-boxed" role="alert">
       {error.text}
     </p>
   );
+  if (status === null && readError === null) return null;
+  if (status === null || unavailable)
+    return (
+      <section className="backup-settings" aria-label={t("label")}>
+        <SettingsGroup label={t("group")} showLabel>
+          <SettingsRow
+            title={t("group")}
+            label={t("group")}
+            warn={unavailable && <p role="alert">{errorText(unavailable)}</p>}
+            below={readNotice}
+          >
+            {unavailable && (
+              <button type="button" className="k-btn is-sm" onClick={() => void apply(setBackupTarget(null))}>
+                <span className="k-label">{t("rebuildPlan")}</span>
+              </button>
+            )}
+          </SettingsRow>
+        </SettingsGroup>
+        {errorView}
+      </section>
+    );
+  const { plan, running } = status;
   if (plan.target === null)
     return (
       <section className="backup-settings" aria-label={t("label")}>
@@ -168,6 +199,7 @@ export function BackupSettings() {
             </button>
           </SettingsRow>
         </SettingsGroup>
+        {readNotice}
         {errorView}
       </section>
     );
@@ -183,7 +215,7 @@ export function BackupSettings() {
         nextSelection.current = null;
         try {
           const saved = await setBackupSelection(selection);
-          setStatus(saved);
+          accept(saved);
           setError(null);
           success = true;
           if (JSON.stringify(nextSelection.current) === JSON.stringify(selection)) nextSelection.current = null;
@@ -339,6 +371,7 @@ export function BackupSettings() {
           />
         </SettingsRow>
       </SettingsGroup>
+      {readNotice}
       {errorView}
     </section>
   );
@@ -388,9 +421,10 @@ function PreviewView({ preview, pending }: { preview: BackupPreview; pending: bo
  * 之后备份成功或换成新的失败时收起（#388）。
  */
 export function BackupReminder() {
-  const [status] = useBackupStatus();
+  const { status } = useBackupStatus();
   const toast = useToast();
   const { t } = useTranslation("backup", { keyPrefix: "reminder" });
+  const canRetry = status?.plan.target != null;
   const failure = status?.plan.lastFailure ?? null;
   const shown = useRef<{ at: number; id: string } | null>(null);
   const at = failure?.at.unixMs ?? null,
@@ -401,8 +435,14 @@ export function BackupReminder() {
     shown.current =
       at === null
         ? null
-        : { at, id: toast.error(t("title", { reason }), { description: t("retry"), queue: NOTICE_ORDER.backup }) };
-  }, [toast, at, reason, t]);
+        : {
+            at,
+            id: toast.error(t("title", { reason }), {
+              description: canRetry ? t("retry") : undefined,
+              queue: NOTICE_ORDER.backup,
+            }),
+          };
+  }, [toast, at, reason, t, canRetry]);
   useEffect(
     () => () => {
       if (shown.current) toast.close(shown.current.id);

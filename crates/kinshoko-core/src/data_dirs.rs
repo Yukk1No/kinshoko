@@ -7,6 +7,7 @@
 use std::fs;
 use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// exe 旁边数据根目录的名字。卸载钩子（`installer-hooks.nsh`）按这个名字询问是否删除。
 pub const DIR_NAME: &str = "data";
@@ -142,6 +143,29 @@ const JOURNAL: &str = ".migration-journal";
 const COPIED: &str = "copied";
 /// WebView2 在用户数据目录下建的子目录。
 const EBWEBVIEW: &str = "EBWebView";
+
+/// Serialize startup before even probing the root. Keep the sibling lock until the
+/// single-instance receiver is ready, including when migration falls back to legacy.
+pub fn lock_startup(root: &Path, timeout: Duration) -> Result<fs::File, fs::TryLockError> {
+    let mut name = root.file_name().unwrap_or_default().to_owned();
+    name.push(".lock");
+    let file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(root.with_file_name(name))
+        .map_err(fs::TryLockError::Error)?;
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(file),
+            Err(fs::TryLockError::WouldBlock) if start.elapsed() < timeout => {
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            Err(error) => return Err(error),
+        }
+    }
+}
 
 /// 数据根目录为空、旧位置有数据时，把旧数据搬进 `target`。
 ///
@@ -414,4 +438,54 @@ fn plan(legacy: &LegacyDirs) -> io::Result<Plan> {
         }
     }
     Ok((entries, left_behind))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Barrier;
+
+    #[test]
+    fn competing_start_cannot_write_settings_during_cross_volume_migration() {
+        let dir = tempfile::tempdir().unwrap();
+        let target = dir.path().join(DIR_NAME);
+        let legacy = LegacyDirs {
+            roaming: dir.path().join("roaming"),
+            local: dir.path().join("local"),
+        };
+        fs::create_dir(&legacy.roaming).unwrap();
+        fs::write(legacy.roaming.join("settings.json"), "old").unwrap();
+        let guard = lock_startup(&target, Duration::ZERO).unwrap();
+        let result = migrate_legacy_with(&target, &legacy, |from, to| {
+            if from.starts_with(&legacy.roaming) {
+                return Err(io::ErrorKind::CrossesDevices.into());
+            }
+            if to == target {
+                // The copy is staged and the new root is absent until this rename.
+                let staged = Barrier::new(2);
+                std::thread::scope(|scope| {
+                    scope.spawn(|| {
+                        staged.wait();
+                        let result = lock_startup(&target, Duration::ZERO);
+                        assert!(matches!(result, Err(fs::TryLockError::WouldBlock)));
+                        assert!(!target.exists());
+                    });
+                    staged.wait();
+                });
+            }
+            fs::rename(from, to)
+        });
+        assert_eq!(result.unwrap(), Migration::Migrated);
+        drop(guard);
+        let _next = lock_startup(&target, Duration::ZERO).unwrap();
+        assert_eq!(fs::read(target.join("settings.json")).unwrap(), b"old");
+    }
+
+    #[test]
+    fn invalid_lock_path_reports_io_error_instead_of_contention() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("data.lock")).unwrap();
+        let error = lock_startup(&dir.path().join(DIR_NAME), Duration::ZERO).unwrap_err();
+        assert!(matches!(error, fs::TryLockError::Error(_)));
+    }
 }

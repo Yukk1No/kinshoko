@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Library } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import { DialogShell } from "../ui/DialogShell";
@@ -7,8 +7,9 @@ import { ObjectSummary } from "../ui/ObjectSummary";
 import { RiskNote } from "../ui/RiskNote";
 import { formatBytes } from "../i18n/format";
 import { errorText } from "../ipc/commandError";
-import { exportSharePackage, pickShareExportPath, shareExportPreview } from "../ipc/sharePackage";
-import type { SharePackagePreview } from "../bindings/SharePackagePreview";
+import { exportSharePackage, pickShareExportPath } from "../ipc/sharePackage";
+import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { shareExportPreviewMirror } from "../state/sharePackage";
 import { SMART_FOLDERS_VISIBLE } from "../state/smartFolders";
 import { useShareTransfer } from "./useShareTransfer";
 
@@ -28,26 +29,14 @@ export function ShareExportDialog({
   onDone: (message: string) => void;
 }) {
   const { t } = useTranslation("library", { keyPrefix: "shareExport" });
-  const [preview, setPreview] = useState<SharePackagePreview | null>(null);
+  const { value: preview, error: previewError } = useBackendMirror(shareExportPreviewMirror, libraryId);
+  const [readError, setReadError] = useState<string | null>(null);
+  useMirrorErrorReport(previewError, (e) => setReadError(errorText(e)));
   const [includeNotes, setIncludeNotes] = useState(true);
   const [includeSourceLinks, setIncludeSourceLinks] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const { busy, run, cancel, view } = useShareTransfer("export", setError);
-
-  useEffect(() => {
-    let live = true;
-    shareExportPreview(libraryId).then(
-      (value) => {
-        if (live) setPreview(value);
-      },
-      (e) => {
-        if (live) setError(errorText(e));
-      },
-    );
-    return () => {
-      live = false;
-    };
-  }, [libraryId]);
+  const [transferError, setError] = useState<string | null>(null);
+  const error = transferError ?? (previewError ? readError : null);
+  const { busy, run, cancelButton, view } = useShareTransfer("export", setError);
 
   const start = async () => {
     setError(null);
@@ -83,12 +72,8 @@ export function ShareExportDialog({
       footer={
         <>
           <span className="k-grow" />
-          {busy ? (
-            <button type="button" className="k-btn" onClick={cancel}>
-              <span className="k-label">{t("cancelExport")}</span>
-            </button>
-          ) : (
-            <button type="button" className="k-btn" onClick={onClose}>
+          {cancelButton ?? (
+            <button type="button" className="k-btn is-quiet" onClick={onClose}>
               <span className="k-label">{t("cancel")}</span>
             </button>
           )}
@@ -107,7 +92,9 @@ export function ShareExportDialog({
                 count: preview.imageCount,
                 size: formatBytes(preview.totalBytes),
               })
-            : t("loading")
+            : previewError
+              ? null
+              : t("loading")
         }
       >
         <div className="k-list-desc">{t("trashScope")}</div>

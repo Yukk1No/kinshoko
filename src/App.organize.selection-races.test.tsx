@@ -54,7 +54,7 @@ describe("整理", () => {
       fireEvent.click(await screen.findByRole("menuitem", { name: "永久删除…" }));
     }
     const dialog = await screen.findByRole("alertdialog");
-    const confirm = within(dialog).getByRole("button", { name: "确认永久删除" });
+    const confirm = within(dialog).getByRole("button", { name: "永久删除" });
     if (phase !== "pending") {
       await act(async () => first.resolve(before));
       await waitFor(() => expect(dialog.textContent).toContain("fixture-group"));
@@ -178,7 +178,7 @@ describe("整理", () => {
       fireEvent.click(card("a"));
       fireEvent.click(card("b"), { shiftKey: true });
       fireEvent.click(within(selectionBar()!).getByRole("button", { name: "永久删除…" }));
-      const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+      const confirm = await screen.findByRole("button", { name: "永久删除 2 张" });
       await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
       if (when === "after") {
         fireEvent.click(confirm);
@@ -248,7 +248,7 @@ describe("整理", () => {
       fireEvent.click(card("c"), { ctrlKey: true });
       fireEvent.contextMenu(card("a"));
       fireEvent.click(await screen.findByRole("menuitem", { name: /永久删除/ }));
-      const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+      const confirm = await screen.findByRole("button", { name: "永久删除 3 张" });
       await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
       fireEvent.click(confirm);
       await waitFor(() =>
@@ -263,6 +263,7 @@ describe("整理", () => {
         expect(card("c").getAttribute("aria-selected")).toBe("true");
         expect(confirm).toHaveProperty("disabled", false);
       });
+      expect(confirm.textContent).toBe("永久删除 1 张");
       if (change === "subset after retry") {
         fireEvent.click(confirm);
         await waitFor(() => expect(sent("permanent_delete_batch")).toHaveLength(2));

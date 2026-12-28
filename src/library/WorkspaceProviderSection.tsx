@@ -1,4 +1,4 @@
-import { use, useEffect, useState, type DragEvent } from "react";
+import { use, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { useReducedMotion } from "../ui/reducedMotion";
 import { Name } from "../ui/Name";
 import { ChevronDown, ChevronRight, MoreHorizontal } from "kubai-icons-react/line";
@@ -31,7 +31,10 @@ type Props = {
   creatingIn: string | null;
   setCreatingIn: (id: string | null) => void;
   descendants: boolean;
-  springHandlers: (id: string, closed: boolean) => { onDragEnter: (e: DragEvent) => void; onDragLeave: () => void };
+  springHandlers: (
+    id: string,
+    closed: boolean,
+  ) => { onDragEnter: (e: DragEvent) => void; onDragOver: (e: DragEvent) => void; onDragLeave: () => void };
   reveal: (libraryId: string) => void;
   exportLibrary: (libraryId: string, name: string) => void;
   remove: (registration: LibraryRegistration) => void;
@@ -80,7 +83,16 @@ export function ProviderSection({
   const folding = useFoldingTray(expanded);
   // 图库改名与文件夹相同：菜单、双击或 F2 把标题换成名字框；只改显示的名字，图库文件夹不动。
   const [renaming, setRenaming] = useState(false);
+  const titleButton = useRef<HTMLButtonElement>(null);
+  const focusAfterRename = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    if (renaming) return;
+    if (focusAfterRename.current === library.id && document.activeElement === document.body)
+      titleButton.current?.focus({ preventScroll: true });
+    focusAfterRename.current = null;
+  }, [renaming, library.id]);
   const rename = (name: string | null) => {
+    if (document.activeElement instanceof HTMLInputElement) focusAfterRename.current = library.id;
     setRenaming(false);
     if (name && name !== library.name) renameLibrary(library.id, name).catch(onError);
   };
@@ -149,6 +161,7 @@ export function ProviderSection({
               <Tip label={unavailable ? undefined : library.root} align="start">
                 <button
                   type="button"
+                  ref={titleButton}
                   className={`sidebar-item lib-head-name${unavailable ? " is-off" : ""}`}
                   disabled={!available}
                   aria-label={

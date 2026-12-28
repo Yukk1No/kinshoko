@@ -1,8 +1,8 @@
 import { TrashOrigin } from "../library/TrashWall";
-// 图片墙上的一张卡片：缩略图、占位图与来源按钮。
+// 图片墙上的一张卡片：缩略图、占位图与四角的标记。
 import { Fragment, useRef, useState } from "react";
-import type { DragEvent, KeyboardEvent, MouseEvent, MutableRefObject, ReactNode } from "react";
-import { Check, GalleryVerticalEnd, ImageOff, Layers } from "kubai-icons-react/line";
+import type { MutableRefObject, ReactNode } from "react";
+import { GalleryVerticalEnd, ImageOff, Library } from "kubai-icons-react/line";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { thumbnailUrl } from "../ipc";
 import { i18n } from "../i18n";
@@ -12,6 +12,7 @@ import { stackPaper } from "./stackPaper";
 import { cardThumbnail } from "./thumbnailTier";
 import type { BrowserCard, imageDragMode } from "./wallShared";
 import { markThumbnailFailed, markThumbnailShown } from "../startupTiming";
+import { CardCheck, CardMarks } from "../ui/CardMarks";
 import { Tip } from "../ui/Tip";
 
 /**
@@ -33,20 +34,14 @@ export const markThumbnailLoaded = (e: { currentTarget: HTMLImageElement }) => {
   e.currentTarget.dataset.loaded ||= "fade";
 };
 
-const SOURCES_ICON = <Layers size={11} strokeWidth={2} trigger="parent" aria-hidden="true" />;
+const SOURCES_ICON = <Library size={12} strokeWidth={2} trigger="parent" aria-hidden="true" />;
 const STACK_ICON = <GalleryVerticalEnd size={12} strokeWidth={2} trigger="parent" aria-hidden="true" />;
-const CHECK_ICON = <Check size={11} strokeWidth={2} trigger="parent" aria-hidden="true" />;
 const BROKEN_ICON = <ImageOff size={20} strokeWidth={1.75} trigger="none" aria-hidden="true" />;
 
 /** 卡片的事件处理；沿用的卡片元素读 ref 里的最新版本。 */
 export type CardHandlers = {
-  click: (card: BrowserCard, e: MouseEvent) => void;
-  open: (card: BrowserCard) => void;
-  cardKey: (card: BrowserCard, e: KeyboardEvent<HTMLElement>) => void;
-  dragStart: (id: string, e: DragEvent) => void;
   inspect?: (card: WorkspaceCard) => void;
   openTray: (card: BrowserCard) => void;
-  check: (card: BrowserCard) => void;
 };
 
 /**
@@ -200,34 +195,28 @@ export function wallCardNode({
   landing: boolean;
   veiled: boolean;
   leaving: boolean;
-  selected: ReadonlySet<string>;
+  selected: boolean;
   dragMode: ReturnType<typeof imageDragMode>;
   cardHandlers: MutableRefObject<CardHandlers>;
   lastOpened: MutableRefObject<string | null>;
   trayPage?: number;
   uiScale?: number;
   veiledPages?: string;
-  itemProps?: WallCardItemProps;
-  toggleSelect?: () => void;
+  itemProps: WallCardItemProps;
+  toggleSelect: () => void;
 }): ReactNode {
   const sources = card.libraryId && card.imageId ? (card.sources ?? []) : [];
   const stack = card.set && trayPage === 0 ? card.set : null;
   const count = stack ? stack.pages.length : 0;
   const corner = stack ? cardInset(card, b.w, uiScale) : 0;
-  const coreItemProps: WallCardItemProps = itemProps ?? {
-    "data-wall-item": card.id,
-    onClick: (e) => cardHandlers.current.click(card, e),
-    onKeyDown: (e) => cardHandlers.current.cardKey(card, e),
-    onDragStart: (e) => cardHandlers.current.dragStart(card.id, e),
-  };
   return (
     <Fragment key={card.id}>
       <div
         className={`card${stack ? " is-stack" : ""}${trayPage ? " is-tray-page" : ""}${landing ? " is-arriving" : ""}`}
         data-id={card.id}
         data-keep-focus-on-undo=""
-        {...coreItemProps}
-        aria-selected={selected.has(card.id)}
+        {...itemProps}
+        aria-selected={selected}
         role="option"
         tabIndex={0}
         data-veiled={veiled}
@@ -251,73 +240,65 @@ export function wallCardNode({
         )}
         <TrashOrigin id={card.libraryId} />
       </div>
-      {trayPage > 0 && (
-        <button
-          type="button"
-          role="checkbox"
-          className="card-check"
-          data-card={card.id}
-          data-wall-control={card.id}
-          data-wall-badge="top-start"
-          aria-checked={selected.has(card.id)}
-          aria-label={i18n.t("wall:card.pageLabel", { page: trayPage })}
-          data-kubai-trigger
-          style={{ left: `${b.x + b.w - 28}px`, top: `${b.y + 6}px` }}
-          onClick={(e) => {
-            e.stopPropagation();
-            if (toggleSelect) toggleSelect();
-            else cardHandlers.current.check(card);
+      {/* 遮着或正在封印的卡片不渲染角上的标记：这一层在遮罩上面，张数与图库数会露出来。 */}
+      {!veiled && !leaving && (
+        <CardMarks
+          left={b.x}
+          top={b.y}
+          width={b.w}
+          height={b.h}
+          inset={corner}
+          corners={{
+            topStart: count >= 2 && (
+              <button
+                type="button"
+                className="k-mark card-count"
+                data-card={card.id}
+                data-wall-control={card.id}
+                aria-label={i18n.t("wall:card.stackLabel", { count })}
+                aria-expanded={false}
+                data-kubai-trigger
+                onClick={(e) => {
+                  e.stopPropagation();
+                  cardHandlers.current.openTray(card);
+                }}
+              >
+                {STACK_ICON}
+                <span className="k-label k-mark-text">{count}</span>
+              </button>
+            ),
+            topEnd: (
+              <CardCheck
+                id={card.id}
+                checked={selected}
+                label={trayPage > 0 ? i18n.t("wall:card.pageLabel", { page: trayPage }) : i18n.t("wall:card.select")}
+                onToggle={toggleSelect}
+              />
+            ),
+            bottomStart: sources.length >= 2 && (
+              <Tip label={i18n.t("wall:card.sourcesTitle", { count: sources.length })}>
+                <button
+                  type="button"
+                  className="k-mark card-sources"
+                  data-card={card.id}
+                  data-wall-control={card.id}
+                  aria-label={i18n.t("wall:card.sourcesLabel", { count: sources.length })}
+                  data-kubai-trigger
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    lastOpened.current = card.id;
+                    cardHandlers.current.inspect?.(card as WorkspaceCard);
+                  }}
+                >
+                  {SOURCES_ICON}
+                  <span className="k-label k-mark-text">
+                    {i18n.t("wall:card.sourcesCount", { count: sources.length })}
+                  </span>
+                </button>
+              </Tip>
+            ),
           }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") e.stopPropagation();
-          }}
-        >
-          {CHECK_ICON}
-        </button>
-      )}
-      {count >= 2 && (
-        <button
-          type="button"
-          className="card-count"
-          data-card={card.id}
-          data-wall-control={card.id}
-          data-wall-badge="top-start"
-          aria-label={i18n.t("wall:card.stackLabel", { count })}
-          aria-expanded={false}
-          data-kubai-trigger
-          style={{ left: `${b.x + corner + 6}px`, top: `${b.y + corner + 6}px` }}
-          onClick={(e) => {
-            e.stopPropagation();
-            cardHandlers.current.openTray(card);
-          }}
-          onKeyDown={(e) => e.stopPropagation()}
-        >
-          {STACK_ICON}
-          <span className="k-label">{count}</span>
-        </button>
-      )}
-      {sources.length >= 2 && (
-        <Tip label={i18n.t("wall:card.sourcesTitle", { count: sources.length })}>
-          <button
-            type="button"
-            className="card-sources"
-            data-card={card.id}
-            data-wall-control={card.id}
-            data-wall-badge="bottom-end"
-            aria-label={i18n.t("wall:card.sourcesLabel", { count: sources.length })}
-            data-kubai-trigger
-            style={{ left: `${b.x + b.w - corner - 8}px`, top: `${b.y + b.h - corner - 8}px` }}
-            onClick={(e) => {
-              e.stopPropagation();
-              lastOpened.current = card.id;
-              cardHandlers.current.inspect?.(card as WorkspaceCard);
-            }}
-            onKeyDown={(e) => e.stopPropagation()}
-          >
-            {SOURCES_ICON}
-            <span className="k-label">{i18n.t("wall:card.sourcesCount", { count: sources.length })}</span>
-          </button>
-        </Tip>
+        />
       )}
     </Fragment>
   );

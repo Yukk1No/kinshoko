@@ -1,4 +1,5 @@
 import type { PaletteColor } from "../imagePalette";
+import { luminance } from "./lightness";
 
 /** 六种画材，一张图用其中一种。 */
 export const MEDIA = ["watercolor", "knife", "brush", "crayon", "marker", "woodblock"] as const;
@@ -30,14 +31,6 @@ export function strokeStyle(imageId: string): { medium: Medium; seed: number } {
   for (let i = 0; i < imageId.length; i++) seed = Math.imul(seed ^ imageId.charCodeAt(i), 0x01000193);
   seed >>>= 0;
   return { medium: MEDIA[seed % MEDIA.length], seed };
-}
-
-/** 相对亮度，0 到 1。 */
-function luminance(hex: string) {
-  const [r, g, b] = [1, 3, 5]
-    .map((at) => Number.parseInt(hex.slice(at, at + 2), 16) / 255)
-    .map((v) => (v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
 /** 贴近日间或夜间的纸色：排在末尾，颜料用尽的地方会看不见。 */

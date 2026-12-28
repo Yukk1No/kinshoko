@@ -517,3 +517,221 @@ fn each_publication_failure_projects_its_code_cause_and_log_text_onto_the_receip
         assert_eq!(receipt.warnings[0].to_string(), text);
     }
 }
+
+mod undo_import_batch {
+    use super::*;
+    use kinshoko_core::{DeviceLibraries, library::ImageEdit, reference_groups::ReferenceGroups};
+    use std::path::Path;
+
+    fn undo(
+        device: &mut DeviceLibraries,
+        lib: &Library,
+        root: &Path,
+        task: &str,
+    ) -> Result<kinshoko_core::library::ImportUndoResult, kinshoko_core::tag_catalog::CatalogError>
+    {
+        let app = root.join("app");
+        let groups = ReferenceGroups::open(&root.join("groups")).unwrap();
+        let mut catalog = kinshoko_core::tag_catalog::TagCatalog::open(&app).unwrap();
+        kinshoko_core::workspace::Workspace::open(&app)
+            .unwrap()
+            .undo_import_batch(device, &mut catalog, true, &lib.info().id, task, &groups)
+    }
+
+    fn batch(
+        device: &mut DeviceLibraries,
+        lib: &Library,
+        dir: &Path,
+        folder: &str,
+        seeds: &[u8],
+    ) -> (String, Vec<String>) {
+        let paths = seeds
+            .iter()
+            .map(|&seed| {
+                let path = dir.join(format!("{seed}.png"));
+                image::RgbImage::from_pixel(12, 12, image::Rgb([seed, 0, 0]))
+                    .save(&path)
+                    .unwrap();
+                path
+            })
+            .collect();
+        let task = device
+            .start_import_to(
+                SaveDestination {
+                    library_id: lib.info().id.clone(),
+                    folder_id: Some(folder.into()),
+                },
+                ImportSource { paths },
+                ImportOptions::default(),
+            )
+            .unwrap();
+        for _ in 0..1000 {
+            if let Some(report) = device.import_task(&task).unwrap().report {
+                return (
+                    task,
+                    report
+                        .items
+                        .iter()
+                        .map(|item| item.outcome.image_id().unwrap().to_owned())
+                        .collect(),
+                );
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("import did not finish")
+    }
+
+    #[test]
+    fn only_reverts_batch_contributions_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut device = DeviceLibraries::open(&root.join("app")).unwrap();
+        let lib = device.create(&root.join("lib"), "lib").unwrap();
+        let folder = lib.create_folder("target", None).unwrap();
+        let other = lib.create_folder("other", None).unwrap();
+        batch(&mut device, &lib, root, &other, &[1, 2]);
+        batch(&mut device, &lib, root, &folder, &[3]);
+        let (task, ids) = batch(&mut device, &lib, root, &folder, &[1, 3, 4, 4, 5]);
+        let result = undo(&mut device, &lib, root, &task).unwrap();
+        assert_eq!((result.undone_count, result.skipped_count), (3, 0));
+        let sidebar = lib.sidebar().unwrap();
+        assert_eq!((sidebar.all, sidebar.trash), (3, 2));
+        assert_eq!(lib.image(&ids[0]).unwrap().folders[0].id, other);
+        assert_eq!(lib.image(&ids[1]).unwrap().folders[0].id, folder);
+        assert!(lib.image(&ids[2]).unwrap().folders.is_empty());
+        lib.edit(&ids[2..3], &[ImageEdit::Restore]).unwrap();
+        assert_eq!(
+            undo(&mut device, &lib, root, &task).unwrap().undone_count,
+            0
+        );
+        assert!(lib.image(&ids[2]).unwrap().deleted_at.is_none());
+    }
+
+    #[test]
+    fn skips_moved_readded_edited_and_permanently_deleted_images() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut device = DeviceLibraries::open(&root.join("app")).unwrap();
+        let lib = device.create(&root.join("lib"), "lib").unwrap();
+        let folder = lib.create_folder("target", None).unwrap();
+        let other = lib.create_folder("other", None).unwrap();
+        let (task, ids) = batch(&mut device, &lib, root, &folder, &[1, 2, 3, 4, 5]);
+        lib.edit(
+            &ids[..2],
+            &[ImageEdit::RemoveFromFolder {
+                folder_id: folder.clone(),
+            }],
+        )
+        .unwrap();
+        lib.edit(
+            &ids[..1],
+            &[ImageEdit::AddToFolder {
+                folder_id: other.clone(),
+            }],
+        )
+        .unwrap();
+        lib.edit(
+            &ids[1..2],
+            &[ImageEdit::AddToFolder {
+                folder_id: folder.clone(),
+            }],
+        )
+        .unwrap();
+        lib.edit(
+            &ids[2..3],
+            &[ImageEdit::SetNote {
+                text: "keep".into(),
+            }],
+        )
+        .unwrap();
+        lib.edit(&ids[3..4], &[ImageEdit::Delete]).unwrap();
+        let groups = ReferenceGroups::open(&root.join("groups")).unwrap();
+        let preview = lib.preview_permanent_delete(&ids[3..4], &groups).unwrap();
+        lib.permanent_delete(&ids[3..4], &preview.token, &groups)
+            .unwrap();
+        let events = lib.events();
+        let result = undo(&mut device, &lib, root, &task).unwrap();
+        assert_eq!((result.undone_count, result.skipped_count), (1, 4));
+        assert_eq!(lib.image(&ids[0]).unwrap().folders[0].id, other);
+        assert_eq!(lib.image(&ids[1]).unwrap().folders[0].id, folder);
+        assert_eq!(
+            lib.image(&ids[2]).unwrap().note.manual.as_deref(),
+            Some("keep")
+        );
+        assert!(lib.image(&ids[3]).is_err());
+        assert!(lib.image(&ids[4]).unwrap().deleted_at.is_some());
+        use kinshoko_core::library::LibraryEvent;
+        assert!(matches!(
+            events.try_recv(),
+            Ok(LibraryEvent::ListStale { .. })
+        ));
+        assert!(
+            matches!(events.try_recv(), Ok(LibraryEvent::ImagesChanged{image_ids,..}) if image_ids==ids[4..])
+        );
+        assert!(matches!(
+            events.try_recv(),
+            Ok(LibraryEvent::VocabularyChanged { .. })
+        ));
+    }
+
+    #[test]
+    fn rejects_wrong_owner_dismissed_and_unregistered_receipts() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut device = DeviceLibraries::open(&root.join("app")).unwrap();
+        let other = device.create(&root.join("other"), "other").unwrap();
+        let lib = device.create(&root.join("lib"), "lib").unwrap();
+        let folder = lib.create_folder("target", None).unwrap();
+        let (task, _) = batch(&mut device, &lib, root, &folder, &[1]);
+        assert!(undo(&mut device, &other, root, &task).is_err());
+        device.dismiss_import(&lib.info().id, &task).unwrap();
+        assert!(undo(&mut device, &lib, root, &task).is_err());
+        let (task, _) = batch(&mut device, &lib, root, &folder, &[2]);
+        device.unregister(&lib.info().id).unwrap();
+        assert!(undo(&mut device, &lib, root, &task).is_err());
+        assert_eq!(lib.sidebar().unwrap().all, 2);
+    }
+
+    #[test]
+    fn sealed_copy_in_another_library_protects_the_new_image() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut device = DeviceLibraries::open(&root.join("app")).unwrap();
+        let other = device.create(&root.join("other"), "other").unwrap();
+        let old = other.create_folder("old", None).unwrap();
+        let (_, ids) = batch(&mut device, &other, root, &old, &[1]);
+        other
+            .edit(
+                &ids,
+                &[ImageEdit::SetRating {
+                    rating: kinshoko_core::library::ContentRating::Explicit,
+                }],
+            )
+            .unwrap();
+        let lib = device.create(&root.join("lib"), "lib").unwrap();
+        let folder = lib.create_folder("target", None).unwrap();
+        let (task, ids) = batch(&mut device, &lib, root, &folder, &[1, 2]);
+        let result = undo(&mut device, &lib, root, &task).unwrap();
+        assert!(result.private_summary);
+        assert_eq!((result.undone_count, result.skipped_count), (1, 0));
+        assert!(lib.image(&ids[0]).unwrap().deleted_at.is_none());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn offline_writer_cannot_change_the_library_and_a_retry_can_undo() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut device = DeviceLibraries::open(&root.join("app")).unwrap();
+        let lib = device.create(&root.join("lib"), "lib").unwrap();
+        let folder = lib.create_folder("target", None).unwrap();
+        let (task, _) = batch(&mut device, &lib, root, &folder, &[1]);
+        std::fs::rename(root.join("lib"), root.join("offline")).unwrap();
+        assert!(undo(&mut device, &lib, root, &task).is_err());
+        std::fs::rename(root.join("offline"), root.join("lib")).unwrap();
+        assert_eq!(lib.sidebar().unwrap().all, 1);
+        let result = undo(&mut device, &lib, root, &task).unwrap();
+        assert_eq!((result.undone_count, result.skipped_count), (1, 0));
+        assert_eq!(lib.sidebar().unwrap().trash, 1);
+    }
+}

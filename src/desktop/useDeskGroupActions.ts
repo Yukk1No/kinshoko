@@ -202,23 +202,30 @@ export function useDeskGroupActions(paneRef: RefObject<HTMLElement | null>, focu
 
   /** 删除能撤销，所以不先确认：直接删，再给带“撤销”的轻提示。提示关了还没撤销就真正删除暂放的那份。 */
   const removeGroup = async (g: GroupSummary) => {
-    let undone = false;
     try {
       const deleted = await deleteReferenceGroup(g.id);
+      const description = groupLabel(g);
+      let state: "deleted" | "restoring" | "restored" | "retry" = "deleted";
+      const undo = async () => {
+        if (state === "restoring" || state === "restored") return;
+        state = "restoring";
+        try {
+          await restoreReferenceGroup(deleted);
+          state = "restored";
+        } catch (e) {
+          state = "retry";
+          toast.error(errorText(e), { description, undo });
+        }
+      };
       toast.show({
         title: t("groups.deleted"),
-        description: groupLabel(g),
+        description,
         tone: "success",
-        action: {
-          kind: "undo",
-          onClick: () => {
-            undone = true;
-            restoreReferenceGroup(deleted).catch((e) => toast.error(errorText(e)));
-          },
-        },
+        undo,
         onClose: () => {
-          // 忽略失败：删不掉的暂放内容由程序下次启动时清掉，界面上参考组已经删除。
-          if (!undone) void purgeDeletedReferenceGroup(g.id).catch(() => {});
+          // 撤销也会关掉原提示。只在从未尝试恢复时清理，失败后由错误提示接手。
+          // 忽略失败：暂放内容会在程序下次启动时清理。
+          if (state === "deleted") void purgeDeletedReferenceGroup(deleted.groupId).catch(() => {});
         },
       });
     } catch (e) {

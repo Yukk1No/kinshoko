@@ -118,13 +118,84 @@ it("edits one selected tag at a time and finds it by a separate alias in a large
   render(<TagNamePanel />);
   const list = await screen.findByRole("list", { name: "标签" });
   expect(within(list).getAllByRole("listitem")).toHaveLength(80);
-  expect(screen.getByText(/共 150 个，先列出 80 个/)).toBeTruthy();
+  expect(screen.getByText("1–80 / 共 150 个")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "重命名“发型 0”" }));
   fireEvent.click(screen.getByRole("button", { name: "重命名“发型 1”" }));
   expect(screen.getAllByRole("button", { name: "保存显示名" })).toHaveLength(1);
   fireEvent.change(screen.getByRole("textbox", { name: "查找要重命名的标签" }), { target: { value: "目标别名" } });
   fireEvent.click(screen.getByRole("button", { name: "重命名“发型 149”" }));
   expect(screen.getByRole("textbox", { name: /的显示名/ }).getAttribute("value")).toBe("发型 149");
+});
+
+it("pages through unmapped tags, resets on filtering and moves back when the last row is mapped", async () => {
+  let data = workspace();
+  const unmapped = Array.from({ length: 81 }, (_, index) => ({
+    ...tag(),
+    id: `tag-${index}`,
+    names: [{ lang: "zh-CN", name: `发型 ${index}` }],
+    aliases: [],
+    external: [],
+  }));
+  data.catalog.tags = [tag(), ...unmapped];
+  data.catalog.mappings = [localMapping("tag-0"), localMapping("tag-80")];
+  const fake = fakeBackend.typed({
+    inspect_tag_catalog: () => data,
+    map_tag_external: ({ external }) => {
+      data = {
+        ...data,
+        catalog: { ...data.catalog, revision: 2, tags: [tag(), ...unmapped.slice(0, 80), { ...tag(), id: "tag-80" }] },
+      };
+      return { external, known: true, mergedInto: null };
+    },
+  });
+  render(<TagNamePanel />);
+  const list = await screen.findByRole("list", { name: "标签" });
+  const previous = screen.getByRole<HTMLButtonElement>("button", { name: "上一页" });
+  const next = screen.getByRole<HTMLButtonElement>("button", { name: "下一页" });
+  expect(previous.disabled).toBe(true);
+  fireEvent.click(next);
+  expect(screen.getByText("81–82 / 共 82 个")).toBeTruthy();
+  fireEvent.click(screen.getByRole("checkbox", { name: "只看没有外部对应的" }));
+  expect(screen.getByText("1–80 / 共 81 个")).toBeTruthy();
+  fireEvent.click(next);
+  expect(screen.getByText("81–81 / 共 81 个")).toBeTruthy();
+  expect(next.disabled).toBe(true);
+  expect(document.activeElement).toBe(list);
+  expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+  fireEvent.click(previous);
+  expect(within(list).getByText("发型 0")).toBeTruthy();
+  fireEvent.click(next);
+  fireEvent.click(screen.getByRole("button", { name: "重命名“发型 80”" }));
+  fireEvent.change(screen.getByRole("combobox"), { target: { value: "long_hair" } });
+  fireEvent.click(screen.getByRole("button", { name: "补上外部对应" }));
+  await screen.findByText("发型 0");
+  expect(fake.calls("map_tag_external").map((call) => call.args)).toEqual([
+    { libraryId: "L1", tagId: "local-tag-80", external: "long_hair" },
+  ]);
+  expect(screen.queryByRole("button", { name: "下一页" })).toBeNull();
+});
+
+it("indexes mappings once instead of reading each catalog id for every row and filter change", async () => {
+  const data = workspace();
+  data.catalog.tags = Array.from({ length: 12 }, (_, index) => ({ ...tag(), id: String(index) }));
+  let reads = 0;
+  data.catalog.mappings = [
+    {
+      ...localMapping("0"),
+      get catalogId() {
+        reads++;
+        return "0";
+      },
+      nameProvenance: "pending",
+    },
+  ];
+  fakeBackend.typed({ inspect_tag_catalog: data });
+  render(<TagNamePanel />);
+  await screen.findByRole("listitem", { name: "分缝发型，待确认" });
+  expect(reads).toBeLessThan(data.catalog.tags.length);
+  const before = reads;
+  fireEvent.change(screen.getByRole("textbox", { name: "查找要重命名的标签" }), { target: { value: "发型" } });
+  expect(reads).toBe(before);
 });
 
 it("can select an untranslated tag and find it by its external name", async () => {
@@ -196,6 +267,45 @@ it("opens with the requested tag first and expanded, even past the listing limit
   expect(within(screen.getByRole("list", { name: "标签" })).getAllByRole("listitem")[0]).toBe(row);
   expect(within(row).getByRole("button", { name: "重命名“发型 110”" }).getAttribute("aria-expanded")).toBe("true");
   expect(within(row).getByRole("textbox", { name: "“发型 110”的显示名" })).toBeTruthy();
+});
+
+function localMapping(catalogId: string): LibraryTagMapping {
+  const localTagId = `local-${catalogId}`;
+  return {
+    libraryId: "L1",
+    localTagId,
+    catalogId,
+    nameProvenance: "catalog",
+    basis: "independent",
+    legacy: { id: localTagId, namespace: "general", names: [], aliases: [], external: [], count: 1 },
+  };
+}
+
+it("discards late suggestions even after retyping the same text and keeps the draft on failure", async () => {
+  const data = workspace();
+  data.catalog.tags[0].external = [];
+  data.catalog.mappings = [localMapping("shared")];
+  const old = Promise.withResolvers<string[]>();
+  const fake = fakeBackend.typed({ inspect_tag_catalog: data, external_suggestions: () => old.promise });
+  render(<TagNamePanel focus="shared" />);
+  const input = await screen.findByRole<HTMLInputElement>("combobox", { name: "“分缝发型”的外部对应" });
+  input.focus();
+  fireEvent.change(input, { target: { value: "hair" } });
+  await waitFor(() => expect(fake.calls("external_suggestions")).toHaveLength(1));
+  fireEvent.change(input, { target: { value: "" } });
+  fake.on("external_suggestions", ["parted_hair"]);
+  fireEvent.change(input, { target: { value: "hair" } });
+  await screen.findByRole("option", { name: "parted_hair" });
+  await act(async () => old.resolve(["long_hair"]));
+  expect(screen.queryByRole("option", { name: "long_hair" })).toBeNull();
+  expect(screen.getByRole("option", { name: "parted_hair" })).toBeTruthy();
+
+  fake.on("external_suggestions", () => Promise.reject({ code: "unknownTag" }));
+  fireEvent.change(input, { target: { value: "custom" } });
+  expect(screen.queryByRole("option")).toBeNull();
+  await waitFor(() => expect(fake.calls("external_suggestions")).toHaveLength(3));
+  expect(input.value).toBe("custom");
+  expect(screen.queryByRole("option")).toBeNull();
 });
 
 it("lists tags without an external mapping, corrects a source name's language and maps one like the import wizard (#217)", async () => {

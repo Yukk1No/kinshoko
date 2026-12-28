@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { FolderInput, X } from "kubai-icons-react/line";
+import { visualElementStore } from "motion/react";
 import { Dock } from "./Dock";
 import { MenuItem } from "./Menu";
 import { resize, setMedia } from "../test/platform";
@@ -136,6 +137,38 @@ describe("去处 Dock（#958）", () => {
     { id: "b", label: "推荐", icon: <X size={16} strokeWidth={1.75} trigger="parent" /> },
   ];
 
+  it("普通动效保留悬停提示的共享布局和上移动画", () => {
+    setMedia("(prefers-reduced-motion: reduce)", false);
+    render(<Dock label="去处" items={items} onSelect={() => {}} />);
+    fireEvent.focus(screen.getAllByRole("button")[0]);
+    expect(visualElementStore.get(tip()!)!.getProps()).toMatchObject({
+      initial: { opacity: 0, y: 4 },
+      layoutId: expect.stringContaining("k-dock-tip"),
+    });
+  });
+
+  it("减弱动效下提示直接显示，鼠标和键盘换项不追随布局，移开立即消失", async () => {
+    setMedia("(prefers-reduced-motion: reduce)", true);
+    render(<Dock label="去处" items={items} onSelect={() => {}} />);
+    const [a, b] = screen.getAllByRole("button");
+    fireEvent.mouseEnter(a.closest(".k-dock-cell")!);
+    expect(tip()?.textContent).toBe("新作");
+    expect(tip()?.style.opacity).toBe("1");
+    expect(visualElementStore.get(tip()!)!.getProps()).toMatchObject({
+      initial: false,
+      transition: { duration: 0 },
+      layoutId: undefined,
+    });
+    fireEvent.focus(b);
+    expect(tip()?.textContent).toBe("推荐");
+    expect(tip()?.style.opacity).toBe("1");
+    fireEvent.blur(b);
+    await act(async () => {
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    });
+    expect(tip()).toBeNull();
+  });
+
   it("current 时当前项标 aria-current=page，各项不带按下状态", () => {
     render(<Dock label="去处" current value="b" items={items} onSelect={() => {}} />);
     const [a, b] = screen.getAllByRole("button");
@@ -149,4 +182,24 @@ describe("去处 Dock（#958）", () => {
     expect([a.getAttribute("aria-pressed"), b.getAttribute("aria-pressed")]).toEqual(["false", "true"]);
     expect(b.hasAttribute("aria-current")).toBe(false);
   });
+});
+
+it.each(["背景", "浅灰"])("焦点在%s时只处理未被占用的 Esc", async (name) => {
+  trayDock();
+  const button = screen.getByRole("button", { name: "背景" });
+  expect(fireEvent.keyDown(button, { key: "Escape" })).toBe(true);
+  fireEvent.click(button);
+  const target = screen.getByRole("button", { name });
+  act(() => target.focus());
+  const overlay = render(<div role="menu" />);
+  expect(fireEvent.keyDown(target, { key: "Escape" })).toBe(true);
+  overlay.unmount();
+  render(<div role="dialog" className="k-toast" />);
+  fireEvent.keyDown(target, { key: "Escape", isComposing: true });
+  target.addEventListener("keydown", (e) => e.preventDefault(), { once: true });
+  fireEvent.keyDown(target, { key: "Escape" });
+  expect(document.activeElement).toBe(target);
+  expect(fireEvent.keyDown(target, { key: "Escape" })).toBe(false);
+  expect(document.activeElement).toBe(button);
+  await waitFor(() => expect(tray()).toBeNull());
 });

@@ -193,3 +193,38 @@ it("参考组多时，右键“加入参考组…”打开可查找的名单，�
   expect(screen.queryByRole("combobox", { name: "查找参考组" })).toBeNull();
   expect(document.activeElement).toBe(card("a"));
 });
+
+it.each(["outside", "topbar", "switch", "stack"])("收起后只删除图集第 1 页和旁边选中的图片（%s）", async (close) => {
+  const makeCard = (id: string) => workspaceCard({ id, width: 100, height: 100 });
+  const pages = ["cover", "p1", "p2"].map(makeCard);
+  const second = ["second", "last"].map(makeCard);
+  const cards = [
+    { ...pages[0], set: { key: "first", pages } },
+    makeCard("other"),
+    { ...second[0], set: { key: "second", pages: second } },
+  ];
+  backend(library, clean, {
+    workspace_browse: () => ({
+      cards,
+      total: cards.length,
+      images: 6,
+      nextCursor: null,
+      status: { revision: "fixture-0", libraries: [] },
+    }),
+  });
+  render(<App />);
+  const badge = await screen.findByRole("button", { name: "3 张" });
+  const adjacent = close === "stack" ? "second" : "other";
+  if (close !== "outside") fireEvent.keyDown(card(adjacent), { key: " " });
+  fireEvent.click(badge);
+  await waitFor(() => expect(card("p1")).toBeTruthy());
+  fireEvent.click(card("cover"), { ctrlKey: close !== "outside" });
+  if (close === "outside") fireEvent.click(card("other"), { ctrlKey: true });
+  else if (close === "switch") fireEvent.click(screen.getByRole("button", { name: "2 张" }));
+  else fireEvent.pointerDown(document.querySelector(".topbar")!, { clientX: 400 });
+  await waitFor(() => expect(card("p1")).toBeNull());
+  fireEvent.click(within(await bar()).getByRole("button", { name: "移到回收站，Del" }));
+  await waitFor(() => expect(sent("edit")).toHaveLength(1));
+  const ids = close === "stack" ? ["cover", "second", "last"] : ["cover", "other"];
+  expect(sent("edit")[0]).toMatchObject({ ids, edits: [{ kind: "delete" }] });
+});

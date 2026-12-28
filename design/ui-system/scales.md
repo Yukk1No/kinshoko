@@ -78,7 +78,7 @@
 
 这两个值只写在 `PageFrame` 与需要对齐顶栏的窗口框架里，功能样式不再写 56 / 48 px。
 
-单画师页卷首名片最小高度为 68 px，容器宽度不超过 359 px 时为 96 px。按钮换行时名片随内容增高，作品墙从名片下方开始。
+单画师页卷首名片最小高度为 80 px，容器宽度不超过 359 px 时为 108 px。按钮换行时名片随内容增高，作品墙从名片下方开始。
 
 ## 对话框间距
 
@@ -215,6 +215,7 @@
 | 侧栏行 | `.k-row`（30 高，图标、名字、张数；选中是指示条） | `src/ui/row.css` |
 | Dock | `Dock`（`.k-dock`） | `src/ui/ui-dock.css` |
 | 计数角标 | `.k-badge`（图标按钮右上角的墨色数字，图标轨与 Dock 共用） | `src/ui/ui-dock.css` |
+| 图片四角的标记 | `CardMarks`、`CardCheck`、`MediaCardFrame` 的 `corners`（`.k-mark` 22 高，动作条 `.k-mark-bar` 28 高、按钮 `.k-mark-act` 24），见 [corner-marks.md](corner-marks.md) | `src/ui/CardMarks.tsx`、`src/ui/card-marks.css` |
 | 16 px 标题 | `.k-title`（页面、侧栏、对话框、设置页的标题；外边距与对齐由所在区域另写） | `src/ui/ui.css` |
 | 12 px 分组名 | `.k-section-label`（菜单、字段、浮层里的分组名；菜单里加 `.is-menu` 与选项文字对齐） | `src/ui/ui.css` |
 | 说明文字 | `.k-description`（12 / 18，次要墨色；段前间距加 `.is-spaced`；正文档加 `.is-body`，13 px、行高继承） | `src/ui/ui.css` |
@@ -263,6 +264,7 @@
 - `src/ui/emptyState.guard.test.ts`：扫描生产 TSX 与 CSS，挡住名单空着时直接画的原生元素、另起的 `xxx-empty` 类，以及借 `className` 改 `EmptyState` 字形、颜色、间距的规则
 - `src/ui/retryNotice.guard.test.ts`：扫描生产 TSX 与 CSS，挡住手写的“报错文字加重试按钮”，以及在别处改 `.k-retry` 的规则
 - `src/ui/token.styles.test.ts`：挡住标签块旧类名与区域字形、颜色、尺寸覆盖；锁住共用档位、一级标签 28 px 与可信度三档
+- `src/ui/card-marks.styles.test.ts`：图片四角标记的材质、分工、显隐与跟随
 - `src/ui/l1-primitives.styles.test.ts`：业务模块直接拼底层对话框、手写底部操作区、重写顶栏 / 次栏高度数字、复制卡片选中描边
 - `src/styles/layers.styles.test.ts`：每份样式入口的层声明、每份样式表的归层与次序、各入口之间次序一致，以及生产 TS 绕过入口直接导入部件样式
 - `src/styles/single-base-rule.styles.test.ts`：一个类的基础规则写在两份样式表里；`src/styles.css` 不先导入 `tokens.css`

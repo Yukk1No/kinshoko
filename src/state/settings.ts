@@ -17,6 +17,7 @@ import {
   taggingModels,
 } from "../ipc";
 import { createBackendMirror } from "../ipc/backendMirror";
+import { useBackendMirror } from "../ipc/useBackendMirror";
 
 // 设置页的后端镜像（#147 S12-b 从 settings/、shell/、viewer/ 集中到这里）：组件与 hook 只用镜像。
 
@@ -24,18 +25,28 @@ export const SAFE_MODE_KEY = "safe-mode-setting";
 
 export type SafeModeSetting = { on: boolean; generation: number };
 
-/**
- * 安全模式开关的本机设置镜像；事件带着保存后的布尔值，直接接受，迟到的旧读取不能盖掉它。
- * 后端每次提交都推进视角代次，但事件不带这个代次；这里按本代订阅收到的事件计数，
- * 让快速来回切换即使净开关不变，下游查询键也一定更换。
- */
-export const safeModeMirror = createBackendMirror<typeof SAFE_MODE_KEY, SafeModeSetting>({
-  read: async () => ({ on: await safeMode(), generation: 0 }),
-  listen: (_invalidate, accept) => {
-    let generation = 0;
-    return onSafeModeSetting((on) => accept(SAFE_MODE_KEY, { on, generation: ++generation }));
-  },
+/** 读取和重复确认沿用同值代次；设置推送还可能是范围变化，即使同值也要推进。 */
+function safeSetting(on: boolean, committed = false): SafeModeSetting {
+  const previous = safeModeMirror.snapshot(SAFE_MODE_KEY).value;
+  const generation = previous?.generation ?? 0;
+  return { on, generation: committed || (previous && previous.on !== on) ? generation + 1 : generation };
+}
+
+export const safeModeMirror = createBackendMirror<typeof SAFE_MODE_KEY, SafeModeSetting | null>({
+  read: async () => safeSetting((await safeMode()) !== false),
+  listen: (_invalidate, accept) => onSafeModeSetting((on) => accept(SAFE_MODE_KEY, safeSetting(on, true))),
 });
+
+/** 点击只作废在途读取，不把乐观开关交给设置页。首读未到时仍是未知。 */
+export function beginSafeModeWrite() {
+  const { value, refreshing } = safeModeMirror.snapshot(SAFE_MODE_KEY);
+  if (refreshing) safeModeMirror.accept(SAFE_MODE_KEY, value);
+  return value;
+}
+
+export function acceptSafeMode(on: boolean, committed = false) {
+  safeModeMirror.accept(SAFE_MODE_KEY, safeSetting(on, committed));
+}
 
 export const BACKUP_STATUS_KEY = "local-backup-status";
 
@@ -44,6 +55,20 @@ export const backupStatusMirror = createBackendMirror<typeof BACKUP_STATUS_KEY, 
   read: () => backupStatus(),
   listen: (_invalidate, accept) => onBackupStatus((status) => accept(BACKUP_STATUS_KEY, status)),
 });
+
+const acceptBackupStatus = (status: BackupStatus) => backupStatusMirror.accept(BACKUP_STATUS_KEY, status);
+const retryBackupStatus = () => backupStatusMirror.invalidate(BACKUP_STATUS_KEY);
+
+export function useBackupStatus() {
+  const snapshot = useBackendMirror(backupStatusMirror, BACKUP_STATUS_KEY);
+  return {
+    snapshot,
+    status: snapshot.value,
+    error: snapshot.error,
+    accept: acceptBackupStatus,
+    retry: retryBackupStatus,
+  };
+}
 
 export type BackupPreviewAnswer = { preview: BackupPreview | null };
 type BackupPreviewQuery = [ScopeSelection, string | null];
@@ -99,13 +124,14 @@ export const viewerBackgroundMirror = createBackendMirror<typeof VIEWER_BACKGROU
 
 export const CAPTURE_SHORTCUT_KEY = "capture-shortcut";
 
-/** 截图快捷键；`accelerator` 为 null 表示画师清掉了它。 */
+/** 截图快捷键；`accelerator` 为 null 表示未设置或注册失败。 */
 export type CaptureShortcut = { accelerator: string | null };
 
 /** 从应用壳设置里取截图快捷键。 */
-export const captureShortcutOf = (view: Pick<ShellSettingsView, "shortcuts">): CaptureShortcut => ({
-  accelerator: view.shortcuts.find((binding) => binding.action === "capture")?.accelerator ?? null,
-});
+export const captureShortcutOf = (view: Pick<ShellSettingsView, "shortcuts">): CaptureShortcut => {
+  const binding = view.shortcuts.find((item) => item.action === "capture");
+  return { accelerator: binding?.problem ? null : (binding?.accelerator ?? null) };
+};
 
 /** 截图快捷键镜像（#151）：截图侧栏空态写出当前的键。设置里改键、恢复备份后由应用壳设置交回新值。 */
 export const captureShortcutMirror = createBackendMirror<typeof CAPTURE_SHORTCUT_KEY, CaptureShortcut>({

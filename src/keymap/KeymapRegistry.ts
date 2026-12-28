@@ -174,6 +174,15 @@ export class KeymapRegistry<Action extends string = string> {
     return null;
   }
 
+  /** 录制时只比较主窗口固定键位，不受录制框焦点、preventDefault 或重复按键影响。 */
+  fixedShortcut(event: KeyboardEvent) {
+    return this.entries.find(
+      (entry) =>
+        entry.scope === "main" &&
+        entry.bindings.some((binding) => binding.kind === "key" && keyBindingMatches(binding, event)),
+    );
+  }
+
   /** 设置页某个分组要列出的条目，顺序就是声明顺序。 */
   settingsEntries(group: KeymapSettingsGroup): SettingsKeymapEntry<Action>[] {
     return this.entries.filter(

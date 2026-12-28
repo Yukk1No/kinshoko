@@ -6,51 +6,66 @@
 //! 缩放以屏幕上的一点为锚点（滚轮取光标），各钉图的位置和大小按同一比例变；比例限制在每张钉图
 //! 都还在 [`SavedPin::clamp_scale`] 以内，碰到限制时整组一起停住，不会只有一张不跟着变。
 
-use crate::desktop::SavedPin;
+use std::collections::HashMap;
+
+use crate::desktop::{Placement, SavedPin};
 
 #[derive(Debug, Clone, PartialEq)]
 struct Start {
-    id: String,
     x: f64,
     y: f64,
     scale: f64,
-    /// 这张钉图允许的缩放比例范围（相对开始时）。
-    factor: (f64, f64),
 }
 
 /// 一次整组手势开始时的样子。
 #[derive(Debug, Clone, PartialEq)]
 pub struct GroupGrab {
     anchor: (f64, f64),
-    members: Vec<Start>,
+    members: HashMap<String, Start>,
+    /// 所有成员允许的缩放比例交集，整次手势共用。
+    factor: (f64, f64),
 }
 
 impl GroupGrab {
     /// 以屏幕上的 `anchor`（物理像素）为缩放锚点，记下 `pins` 里没锁定的钉图。
     pub fn new<'a>(pins: impl IntoIterator<Item = &'a SavedPin>, anchor: (f64, f64)) -> GroupGrab {
-        let members = pins
-            .into_iter()
-            .filter(|p| !p.locked)
-            .map(|p| {
-                let s = p.placement.scale;
-                let lo = p.clamp_scale(0.0) / s;
-                let hi = p.clamp_scale(f64::MAX) / s;
+        Self::from_placements(pins.into_iter().map(|p| (p, p.placement)), anchor)
+    }
+
+    /// 动画中途开始拖动时，使用画面上看到的位置和缩放。
+    pub fn from_placements<'a>(
+        pins: impl IntoIterator<Item = (&'a SavedPin, Placement)>,
+        anchor: (f64, f64),
+    ) -> Self {
+        let mut members = HashMap::new();
+        let mut factor = (0.0_f64, f64::MAX);
+        for (pin, placement) in pins {
+            if pin.locked {
+                continue;
+            }
+            let scale = placement.scale;
+            // 开始时已在限制以外（旧数据）的也能原样不动。
+            factor.0 = factor.0.max((pin.clamp_scale(0.0) / scale).min(1.0));
+            factor.1 = factor.1.min((pin.clamp_scale(f64::MAX) / scale).max(1.0));
+            members.insert(
+                pin.id.clone(),
                 Start {
-                    id: p.id.clone(),
-                    x: f64::from(p.placement.x),
-                    y: f64::from(p.placement.y),
-                    scale: s,
-                    // 开始时已在限制以外（旧数据）的也能原样不动。
-                    factor: (lo.min(1.0), hi.max(1.0)),
-                }
-            })
-            .collect();
-        GroupGrab { anchor, members }
+                    x: f64::from(placement.x),
+                    y: f64::from(placement.y),
+                    scale,
+                },
+            );
+        }
+        Self {
+            anchor,
+            members,
+            factor,
+        }
     }
 
     /// 跟着动的钉图（没锁定的）。
     pub fn ids(&self) -> impl Iterator<Item = &str> {
-        self.members.iter().map(|m| m.id.as_str())
+        self.members.keys().map(String::as_str)
     }
 
     pub fn is_empty(&self) -> bool {
@@ -59,9 +74,7 @@ impl GroupGrab {
 
     /// 整组能缩放到的比例：`factor` 限制在每张钉图都还能缩放的范围里。
     pub fn clamp_factor(&self, factor: f64) -> f64 {
-        let (lo, hi) = self.members.iter().fold((0.0f64, f64::MAX), |(lo, hi), m| {
-            (lo.max(m.factor.0), hi.min(m.factor.1))
-        });
+        let (lo, hi) = self.factor;
         if factor.is_nan() {
             return 1.0;
         }
@@ -69,18 +82,25 @@ impl GroupGrab {
     }
 
     /// 把 `pin` 摆到整组平移 `offset`、以锚点缩放 `factor`（先用 [`Self::clamp_factor`]）后的位置。
-    /// 不在这次手势里（锁定、手势开始后才钉上）的不动，返回 false。
+    /// 只在本次手势中的未锁定钉图实际改变位置或缩放时返回 true。
     pub fn place(&self, pin: &mut SavedPin, offset: (i32, i32), factor: f64) -> bool {
         if pin.locked {
             return false;
         }
-        let Some(m) = self.members.iter().find(|m| m.id == pin.id) else {
+        let Some(m) = self.members.get(&pin.id) else {
             return false;
         };
         let (ax, ay) = self.anchor;
-        pin.placement.scale = m.scale * factor;
-        pin.placement.x = (ax + (m.x - ax) * factor).round() as i32 + offset.0;
-        pin.placement.y = (ay + (m.y - ay) * factor).round() as i32 + offset.1;
+        let next = Placement {
+            scale: m.scale * factor,
+            x: (ax + (m.x - ax) * factor).round() as i32 + offset.0,
+            y: (ay + (m.y - ay) * factor).round() as i32 + offset.1,
+            ..pin.placement
+        };
+        if next == pin.placement {
+            return false;
+        }
+        pin.placement = next;
         true
     }
 }
@@ -88,7 +108,7 @@ impl GroupGrab {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::desktop::{MAX_SCALE, PinContent, Placement};
+    use crate::desktop::{MAX_SCALE, PinContent};
 
     fn pin(id: &str, x: i32, y: i32, scale: f64) -> SavedPin {
         SavedPin {
@@ -109,6 +129,19 @@ mod tests {
             locked: false,
             member: None,
         }
+    }
+
+    #[test]
+    fn repeated_group_frames_only_report_changed_placements() {
+        let mut p = pin("a", 10, 20, 1.0);
+        let grab = GroupGrab::new([&p], (0.0, 0.0));
+        p.placement.flip_h = true;
+        p.placement.rotation = 1;
+        assert!(grab.place(&mut p, (5, 10), 2.0));
+        assert_eq!((p.placement.x, p.placement.y), (25, 50));
+        assert!(p.placement.flip_h);
+        assert_eq!(p.placement.rotation, 1);
+        assert!(!grab.place(&mut p, (5, 10), 2.0));
     }
 
     #[test]

@@ -185,3 +185,19 @@ fn lock_and_notice_share_one_overlay() {
     assert_eq!(p.at.1, (300 - 28) / 2, "从小圆锁的顶开始");
     assert_eq!(p.at.1 + p.height as i32, 300 - 6, "到提示的底");
 }
+
+#[test]
+fn tall_veiled_pin_keeps_the_notice_and_the_centred_lock_in_a_small_texture() {
+    let caption = Caption {
+        notice: Some("Saved".into()),
+        ..lock()
+    };
+    let p = Painter::default()
+        .paint(&caption, (400, 100_000), 1.0, false)
+        .unwrap();
+    let seal = p.lock.unwrap();
+    assert_eq!(seal.y, 50_000 - 14);
+    assert_eq!(p.at.1, seal.y);
+    assert!(p.height <= 2048 && p.width <= 400);
+    assert!((seal.height..p.height).any(|y| pixel(&p, p.width / 2, y)[3] != 0));
+}

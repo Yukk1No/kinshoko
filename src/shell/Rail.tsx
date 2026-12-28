@@ -16,6 +16,7 @@ import { LayoutDashboard, Settings } from "kubai-icons-react/line";
 import { RailImagesIcon, RailInboxIcon, RailViewfinderIcon } from "./RailIcons";
 import { SealBook } from "./SealBookToggle";
 import { BrandMark } from "../ui/BrandMark";
+import { ScrollArea } from "../ui/ScrollArea";
 import { Tip } from "../ui/Tip";
 import { useCaptureHistory, useReferenceGroups } from "../desktop/desktopMirrors";
 
@@ -71,43 +72,56 @@ export function Rail(p: Props) {
   const [indicator, setIndicator] = useState<{ top: number; height: number } | null>(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies(items.length): 多出或少了订阅一项时各项位置会变，重新量
   useLayoutEffect(() => {
-    const el = nav.current?.querySelector<HTMLElement>(`[data-section="${p.section}"]`);
-    if (el) setIndicator({ top: el.offsetTop + 8, height: el.offsetHeight - 16 });
+    const viewport = nav.current;
+    const el = viewport?.querySelector<HTMLElement>(`[data-section="${p.section}"]`);
+    if (!viewport || !el) return;
+    // 缩放切换按钮尺寸时同步指示条；快捷键切页也要露出选中项。
+    const measure = () => {
+      setIndicator({ top: el.offsetTop + 8, height: el.offsetHeight - 16 });
+      if (viewport.scrollHeight > viewport.clientHeight) el.scrollIntoView({ block: "nearest" });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    observer.observe(viewport);
+    return () => observer.disconnect();
   }, [p.section, items.length]);
   return (
     <nav className="rail" aria-label={t("nav.label")}>
       <div className="brand" data-tauri-drag-region="deep">
         <BrandMark size={28} />
       </div>
-      <div className="rail-items" ref={nav}>
-        {indicator && (
-          <span
-            className="rail-indicator"
-            style={{ transform: `translateY(${indicator.top}px)`, height: indicator.height }}
-            aria-hidden="true"
-          />
-        )}
-        {items.map(({ id, icon: Icon, key }) => {
-          const label = t(`nav.${id}`);
-          return (
-            <Tip key={id} side="right" label={label} keys={key}>
-              <button
-                data-section={id}
-                type="button"
-                className={`rail-btn${p.section === id ? " is-active" : ""}`}
-                aria-current={p.section === id ? "page" : undefined}
-                aria-label={label}
-                aria-expanded={p.section === id ? paneOpen : undefined}
-                data-kubai-trigger
-                onClick={() => p.onSection(id)}
-              >
-                <Icon size={20} strokeWidth={1.75} trigger="parent" className={`rail-ic rail-ic-${id}`} />
-                {!!badges[id] && <span className="k-badge">{badgeText(badges[id])}</span>}
-              </button>
-            </Tip>
-          );
-        })}
-      </div>
+      <ScrollArea className="rail-nav">
+        <div className="rail-items" ref={nav}>
+          {indicator && (
+            <span
+              className="rail-indicator"
+              style={{ transform: `translateY(${indicator.top}px)`, height: indicator.height }}
+              aria-hidden="true"
+            />
+          )}
+          {items.map(({ id, icon: Icon, key }) => {
+            const label = t(`nav.${id}`);
+            return (
+              <Tip key={id} side="right" label={label} keys={key}>
+                <button
+                  data-section={id}
+                  type="button"
+                  className={`rail-btn${p.section === id ? " is-active" : ""}`}
+                  aria-current={p.section === id ? "page" : undefined}
+                  aria-label={label}
+                  aria-expanded={p.section === id ? paneOpen : undefined}
+                  data-kubai-trigger
+                  onClick={() => p.onSection(id)}
+                >
+                  <Icon size={20} strokeWidth={1.75} trigger="parent" className={`rail-ic rail-ic-${id}`} />
+                  {!!badges[id] && <span className="k-badge">{badgeText(badges[id])}</span>}
+                </button>
+              </Tip>
+            );
+          })}
+        </div>
+      </ScrollArea>
       <div className="rail-foot">
         <SealBook on={p.safeMode} onToggle={p.onSafeMode} />
         <Tip side="right" label={t("nav.settingsTip")}>

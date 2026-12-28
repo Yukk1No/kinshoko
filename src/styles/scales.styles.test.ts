@@ -112,14 +112,10 @@ function offenders(scan: (css: string) => string[]): string[] {
 const sizes = new Set(["12px", "13px", "16px"]);
 const weights = new Set(["normal", "400", "500", "600"]);
 
-function outsideTypeScale({ file, scope, prop, value, at }: CssDecl): boolean {
+function outsideTypeScale({ prop, value, at }: CssDecl): boolean {
   if (at.includes("@font-face") || value === "inherit") return false;
   if (prop === "font-size") return !sizes.has(value);
-  if (prop === "font-weight") {
-    // 并行 PR 负责 pixiv.css，临时只放行小头像现有的 700。
-    if (file === "src/pixiv/pixiv.css" && scope === ".pw-mini-avatar" && value === "700") return false;
-    return !weights.has(value);
-  }
+  if (prop === "font-weight") return !weights.has(value);
   if (prop !== "font") return false;
   const parts = value.split(/[ /]+/);
   const size = parts.findIndex((part) => part.endsWith("px"));
@@ -176,8 +172,8 @@ describe("档位令牌", () => {
       .filter((d) => d.scope === ".pw-artist-hero" && (d.prop === "height" || d.prop === "min-height"))
       .map(({ at, prop, value }) => [at, prop, value]);
     expect(heights).toEqual([
-      ["", "min-height", "68px"],
-      ["@container (max-width: 359px)", "min-height", "96px"],
+      ["", "min-height", "80px"],
+      ["@container (max-width: 359px)", "min-height", "108px"],
     ]);
   });
 
@@ -213,4 +209,26 @@ describe("档位令牌", () => {
       "blur(12px)",
     ]);
   });
+});
+
+it("查看器只占一行，工具与窗口按钮同高，只有观察标记在停手时保留", () => {
+  const css = sheets["../viewer/viewer.css"];
+  const declarations = allDecls({ "viewer.css": css });
+  const height = (scope: string) => declarations.find((d) => d.scope === scope && d.prop === "height")?.value;
+  expect(height(".viewer-bar")).toBe("var(--page-topbar-h)");
+  for (const selector of [".viewer-bar .viewer-back", ".viewer-tools .k-dock-item", ".viewer-bar .k-icon-btn"])
+    expect(height(selector)).toBe("var(--h)");
+  expect(css).not.toMatch(/\.viewer-dock|data-nav-wrap/);
+  expect(css).toContain(".viewer[data-darkroom] .viewer-bar");
+  expect(css).toContain(".k-popup[data-darkroom]");
+  expect(css).toContain('.viewer[data-idle] .viewer-tools :is([data-dock-id="flip"], [data-dock-id="grayscale"])');
+});
+
+it("只看画覆盖图片、订阅和没有图库的截图主区", () => {
+  const rules = allDecls({ "viewer.css": sheets["../viewer/viewer.css"] });
+  const fullscreen = rules.filter(
+    (d) => d.prop === "position" && d.value === "fixed" && d.scope.includes("[data-focus]"),
+  );
+  for (const host of [".main-shadow", ".pw-main", ".app-main-centered"])
+    expect(fullscreen.some((d) => d.scope.includes(host))).toBe(true);
 });

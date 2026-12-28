@@ -18,7 +18,7 @@ function sendError(message: string): void {
 
 /**
  * 像路径、网址或文件名：分隔符、盘符，或扩展名。五个字母以内的扩展名按样子认，更长或数字开头的列出画师常用的。
- * 与后端 `scrub` 认的样子相同，宁可多认。
+ * 仅用于旧 IPC 消息，后端不依赖此规则决定能否落盘。
  */
 const PATH_LIKE =
   /[\\/]|(?<![a-z0-9])[a-z]:(?=\S)|\S\.(?:[a-z][a-z0-9]{0,4}|3fr|7z|afdesign|afphoto|afpub|eaglepack|library|procreate)(?![a-z0-9])/i;
@@ -33,7 +33,7 @@ function withoutPaths(text: string, reason: unknown): string {
   return react?.[1] ?? `${reason instanceof Error ? reason.name : typeof reason} [redacted]`;
 }
 
-/** 写进日志的说明：命令失败只记错误代码，其他取原文第一行。写入前后端还会再脱敏一次。 */
+/** 兼容错误边界和警告的 IPC 消息。落盘由后端只提取固定事件和错误代码。 */
 function describe(reason: unknown, text = reason instanceof Error ? reason.message : String(reason)): string {
   if (reason instanceof CommandFailure) return reason.code;
   const line = text.trim().split(/\r?\n/, 1)[0].replace(/\s+/g, " ");
@@ -63,14 +63,10 @@ export function logFailure(what: string, reason: unknown): void {
   void invoke("log_frontend", { level: "warn", message: `${what}: ${describe(reason)}` }).catch(() => {});
 }
 
-/**
- * 把界面里没有接住的错误与被拒绝的 Promise 记进运行日志（#219）。文字由后端脱敏后才写入，
- * 不带调用栈（栈里的位置会被当成路径去掉）。返回撤销函数。
- */
+/** 未捕获错误和 Promise 拒绝只传事件，不读取错误对象、消息或调用栈。 */
 export function recordUncaughtErrors(target: Window): () => void {
-  const onError = (event: ErrorEvent) => sendError(describe(event.error, event.message || undefined));
-  const onRejection = (event: PromiseRejectionEvent) =>
-    sendError(`Unhandled promise rejection: ${describe(event.reason)}`);
+  const onError = () => sendError("uncaught");
+  const onRejection = () => sendError("rejection");
   target.addEventListener("error", onError);
   target.addEventListener("unhandledrejection", onRejection);
   return () => {

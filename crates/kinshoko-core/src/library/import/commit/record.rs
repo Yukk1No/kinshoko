@@ -20,6 +20,7 @@ pub(super) fn write_record(
     pending: Option<&str>,
     translations: &tags::TranslationIndex,
     batch_created: &HashSet<String>,
+    task: Option<&str>,
 ) -> Result<(ImportOutcome, Option<i64>), Error> {
     save::validate_folder(tx, &r.destination)?;
     let now = now_ms();
@@ -196,6 +197,13 @@ pub(super) fn write_record(
         Some(folder) if r.placement.is_some() => placement::in_folder(tx, folder, image_id)?,
         _ => false,
     };
+    if let (Some(task), Some(folder)) = (task, folder)
+        && r.eagle.is_none()
+        && r.package.is_none()
+        && r.subscription.is_none()
+    {
+        crate::library::import_undo::record(tx, task, folder, image_id, !was_duplicate)?;
+    }
     save::assign(tx, &r.destination, image_id)?;
     if let Some(placed) = &r.placement
         && let Some(placement_id) = placed.slot(&r.location)

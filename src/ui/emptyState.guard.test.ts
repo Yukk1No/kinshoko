@@ -144,7 +144,7 @@ const CLASSES: Exemption[] = [
     reason: "详情面板没选图时的专属结构空态",
   },
   {
-    file: "src/pixiv/ArtistDirectoryCard.tsx",
+    file: "src/pixiv/ArtistCard.tsx",
     scope: "Thumbs",
     prop: "pw-dir-thumb-empty",
     reason: "画师卡片里缺图的格子，没有文字",

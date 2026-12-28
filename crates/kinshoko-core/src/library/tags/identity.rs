@@ -11,9 +11,9 @@ pub(crate) type Owner = (TagNamespace, String);
 pub(super) type Spellings = HashMap<String, Option<Owner>>;
 
 impl TranslationIndex {
-    pub(crate) fn bundled() -> &'static Self {
-        static INDEX: std::sync::OnceLock<TranslationIndex> = std::sync::OnceLock::new();
-        INDEX.get_or_init(|| TagTranslations::bundled().into_index())
+    pub(crate) fn bundled() -> &'static Arc<Self> {
+        static INDEX: std::sync::OnceLock<Arc<TranslationIndex>> = std::sync::OnceLock::new();
+        INDEX.get_or_init(|| index(TagTranslations::bundled()))
     }
 
     // Prefer an exact general primary name only over secondary aliases in

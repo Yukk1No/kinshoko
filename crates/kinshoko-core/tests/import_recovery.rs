@@ -290,3 +290,64 @@ fn importing_the_same_bytes_twice_keeps_one_image_with_both_sources() {
     expected.sort();
     assert_eq!(locations, expected);
 }
+
+#[test]
+fn reimport_restores_the_missing_original_under_the_same_image_id() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("library");
+    let library = Library::create(&root, "A").unwrap();
+    let path = write_png(&dir.path().join("input.png"), 8, 6, 1);
+    let id = support_library::import_one(&library, &path);
+    library
+        .edit(
+            std::slice::from_ref(&id),
+            &[kinshoko_core::library::ImageEdit::SetNote {
+                text: "keep me".into(),
+            }],
+        )
+        .unwrap();
+    let original = library.original_path(&id).unwrap();
+    std::fs::remove_file(&original).unwrap();
+
+    let report = import_all(&library, std::slice::from_ref(&path));
+    assert_eq!(
+        report.items[0].outcome,
+        ImportOutcome::Merged {
+            image_id: id.clone()
+        }
+    );
+    assert_eq!(
+        std::fs::read(&original).unwrap(),
+        std::fs::read(path).unwrap()
+    );
+    assert_eq!(count(&library), 1);
+    assert_eq!(files_under(&root.join(".staging")), 0);
+    drop(library);
+    let reopened = Library::open(&root).unwrap();
+    assert!(reopened.recovery().interrupted.is_empty());
+    assert_eq!(reopened.original_path(&id).unwrap(), original);
+    assert_eq!(
+        reopened.image(&id).unwrap().note.manual.as_deref(),
+        Some("keep me")
+    );
+}
+
+#[test]
+fn reimport_rejects_conflicting_or_unreadable_originals() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = Library::create(&dir.path().join("library"), "A").unwrap();
+    let path = write_png(&dir.path().join("input.png"), 8, 6, 2);
+    let id = support_library::import_one(&library, &path);
+    let original = library.original_path(&id).unwrap();
+    let mut bad = std::fs::read(&path).unwrap();
+    bad[0] ^= 1;
+    std::fs::write(&original, &bad).unwrap();
+    let retry = || import_all(&library, std::slice::from_ref(&path));
+    assert_eq!(kind(&retry().items[0].outcome), "failed");
+    assert_eq!(std::fs::read(&original).unwrap(), bad);
+    std::fs::remove_file(&original).unwrap();
+    std::fs::create_dir(&original).unwrap();
+    assert_eq!(kind(&retry().items[0].outcome), "failed");
+    assert!(original.is_dir());
+    assert_eq!(count(&library), 1);
+}

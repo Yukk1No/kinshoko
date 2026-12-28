@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { CollectSelection } from "../bindings/CollectSelection";
@@ -6,34 +6,18 @@ import type { PixivWork } from "../bindings/PixivWork";
 import type { SaveDestination } from "../bindings/SaveDestination";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import { errorText } from "../ipc";
-import type { MirrorSnapshot } from "../ipc/backendMirror";
 import { subscriptionCollect } from "../ipc/pixivBrowse";
-import { useBackendMirrors, useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { destinationAvailable, useSaveDestination } from "../library/SaveDestination";
 import { BookmarkMemory } from "../subscriptions/bookmarkMemory";
-import { useOptionalToast } from "../ui/Toast";
-import {
-  batchHas,
-  batchKey,
-  batchWorks,
-  collectedLedger,
-  type Ledger,
-  ledgerSettled,
-  reading,
-} from "./collectedLedger";
+import { type ToastApi, type ToastOptions, useOptionalToast } from "../ui/Toast";
+import { useCollectedPages } from "./useCollectedPages";
 import { collectSession, type SaveIntent, type SaveStep, saveSteps } from "./collectIntent";
 import { flyToLibrary } from "./flyToLibrary";
 import type { Feedback } from "./useFeedback";
-import { type BatchMode, type BatchOutcome, batchSteps, type WorkReceipt, workReceipt, workState } from "./workState";
+import { type BatchMode, type BatchOutcome, batchSteps, workState } from "./workState";
 
-/** 作品 id → 账本里的这件作品（只有收进过图库的作品才在里面）。 */
-export type CollectedPages = ReadonlyMap<string, WorkReceipt>;
-
-/**
- * 已收标记读到哪了（#955）。没在 `resolved` 也没在 `unreadable` 里的作品还没读完（含正在重读），不知道收没收；
- * `resolved` 里的作品读过了，`collected` 里没有它就是一页也没收；`unreadable` 里的读失败了，界面按“未收”显示，不卡住。
- */
-export type CollectLookup = { resolved: ReadonlySet<string>; unreadable: ReadonlySet<string> };
+export type { CollectedPages, CollectLookup } from "./useCollectedPages";
 
 /**
  * 收图的方式。`pages` 为空时收全部页；`missing` 时只补收还没收的页（账本知道缺哪几页时）；`choose` 时先选保存目标；
@@ -60,39 +44,17 @@ type Interrupted = { kind: "interrupted"; reason: string };
 /** null 表示这边本来就不用写。确认后没能开始的收图要单独说明。 */
 type SaveResult = { bookmark: WriteResult | null; collect: WriteResult | Interrupted | null };
 
+type BatchReport = Omit<BatchOutcome, "failed"> & {
+  failed: SaveStep[];
+  problems: (WriteFailure | Interrupted)[];
+};
+
 function selection(work: PixivWork, options: CollectOptions, again: boolean): CollectSelection {
   if (options.pages) {
     return { kind: "pages", pages: options.pages.flatMap((index) => work.pages[index]?.sourcePage ?? []), again };
   }
   if (options.missing && !again) return { kind: "missing" };
   return { kind: "all", again };
-}
-
-/** 各页的读取合成一份：显示用已接受的结果（重读中的旧结果照用），筛选只认读好了的。 */
-function project(keys: readonly string[], snapshots: readonly MirrorSnapshot<Ledger>[]) {
-  const collected = new Map<string, WorkReceipt>();
-  const resolved = new Set<string>();
-  const failed = new Set<string>();
-  let error: unknown = null;
-  keys.forEach((key, i) => {
-    const snapshot = snapshots[i];
-    if (!snapshot) return;
-    if (snapshot.value) {
-      for (const [id, row] of snapshot.value) {
-        const receipt = workReceipt(row);
-        if (receipt) collected.set(id, receipt);
-      }
-    }
-    // 还没读成过、最近一次失败了：重试的这段时间也算同一次失败，读成了才算过去。
-    if (snapshot.value === null && snapshot.error !== null) error ??= snapshot.error;
-    const state = reading(snapshot);
-    if (state.kind === "pending") return;
-    const into = state.kind === "ready" ? resolved : failed;
-    for (const work of batchWorks(key)) into.add(work.workId);
-  });
-  const unreadable = new Set([...failed].filter((id) => !resolved.has(id)));
-  const lookup: CollectLookup = { resolved, unreadable };
-  return { collected: collected as CollectedPages, lookup, error };
 }
 
 /**
@@ -103,19 +65,27 @@ function project(keys: readonly string[], snapshots: readonly MirrorSnapshot<Led
  */
 export function useCollect(feedback: Feedback | null = null, status: SubscriptionStatus | null = null, safe = false) {
   const session = collectSession(status, safe);
-  const shared = useContext(BookmarkMemory)?.writeSession;
-  const scope = useMemo(() => ({ session, shared }), [session, shared]);
+  const memory = useContext(BookmarkMemory);
+  const shared = memory?.writeSession;
+  const visibility = memory?.visibility;
+  const scope = useMemo(
+    () => ({ session, shared, onInvalidate: shared?.onInvalidate ?? new Set<() => void>() }),
+    [session, shared],
+  );
+  // 有跨页会话时由 ArtistJump 通知，离开订阅页本身不影响重试。
+  useLayoutEffect(() => {
+    if (scope.shared) return;
+    return () => {
+      for (const notify of scope.onInvalidate) notify();
+      scope.onInvalidate.clear();
+    };
+  }, [scope]);
   const active = useRef(scope);
   active.current = scope;
   const current = useCallback(() => active.current === scope && (scope.shared?.current() ?? true), [scope]);
   const { t } = useTranslation("subscriptions");
   const save = useSaveDestination();
-  /** 各面墙交进来的页（键 → 交了几次）：同一页在两面墙上只读一份。 */
-  const held = useRef(new Map<string, number>());
-  const [keys, setKeys] = useState<readonly string[]>([]);
-  const snapshots = useBackendMirrors(collectedLedger, keys);
-  const ledger = useMemo(() => project(keys, snapshots), [keys, snapshots]);
-  const { collected, lookup } = ledger;
+  const { track, collected, lookup, refresh, error } = useCollectedPages();
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [intent, setAsking] = useState<(SaveIntent & { scope: typeof scope }) | null>(null);
   const asking = intent?.scope === scope ? intent : null;
@@ -147,56 +117,13 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
 
   // 读不到已收标记时说一次：一直读不成（重试又失败）也只说这一次，全都读成了才复位。墙照常显示，读不到的按“未收”。
   const failure = useRef<unknown>(null);
-  if (ledger.error === null) failure.current = null;
-  else failure.current ??= ledger.error;
+  if (error === null) failure.current = null;
+  else failure.current ??= error;
   const reportRead = useCallback(
     (error: unknown) => toastRef.current?.error(t("browse.collectedReadFailed", { error: errorText(error) })),
     [t],
   );
   useMirrorErrorReport(failure.current, reportRead);
-
-  /**
-   * 一面墙把读回来的作品按页交进来，返回交还的函数（放在 effect 里：墙换页、卸载时交还）。
-   * 每一页是账本的一个键：往下滚读到新的一页只多读这一页，已读的页不重读。
-   */
-  const track = useCallback((batches: readonly (readonly PixivWork[])[]) => {
-    const mine = [...new Set(batches.filter((works) => works.length).map(batchKey))];
-    let added = false;
-    for (const key of mine) {
-      const count = held.current.get(key) ?? 0;
-      held.current.set(key, count + 1);
-      if (!count) added = true;
-    }
-    if (added) {
-      setKeys([...held.current.keys()]);
-      // 墙读到新的一页时，之前没读成的页再试一次（不另设定时重试）。
-      for (const key of held.current.keys()) {
-        const snapshot = collectedLedger.snapshot(key);
-        if (!mine.includes(key) && snapshot.value === null && snapshot.error !== null && !snapshot.refreshing)
-          collectedLedger.invalidate(key);
-      }
-    }
-    return () => {
-      let removed = false;
-      for (const key of mine) {
-        const count = held.current.get(key) ?? 0;
-        if (count <= 1) {
-          held.current.delete(key);
-          removed = true;
-        } else held.current.set(key, count - 1);
-      }
-      if (removed && mounted.current) setKeys([...held.current.keys()]);
-    };
-  }, []);
-
-  /** 写完这几件作品：含它们的页重读；返回的 Promise 在重读落定时完成。卸载后不再读。 */
-  const refresh = useCallback((ids: string[]) => {
-    if (!mounted.current) return Promise.resolve();
-    const set = new Set(ids);
-    const affected = [...held.current.keys()].filter((key) => batchHas(key, set));
-    for (const key of affected) collectedLedger.invalidate(key);
-    return ledgerSettled(affected);
-  }, []);
 
   const mark = useCallback((id: string, on: boolean) => {
     setBusy((s) => {
@@ -213,7 +140,9 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
       const { work, collect } = step;
       if (!session || !current() || writing.current.has(work.id)) return null;
       const fb = feedbackRef.current;
-      const bookmark = step.bookmark && fb && !fb.bookmarked(work) ? step.bookmark : null;
+      // 离页时可能正显示尚未落定的收藏。卸载后收不到失败回滚，不能拿这份临时状态跳过重试。
+      const optimistic = !mounted.current && fb?.bookmarkPending(work.id);
+      const bookmark = step.bookmark && fb && (optimistic || !fb.bookmarked(work)) ? step.bookmark : null;
       if (!bookmark && !collect) return null;
       writing.current.add(work.id);
       if (mounted.current) mark(work.id, true);
@@ -296,53 +225,78 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
     [execute, session, t, current, scope],
   );
 
-  /**
-   * 几件作品一件接一件地处理（#733）：不并发冲击 pixiv，没做成的不重试。“收藏”先写 pixiv 收藏、再收图；pixiv 收藏没写成时
-   * 图照收，这件仍算没做成。单件写入都静默，做完只发一条轻提示汇总，说明做成、跳过与没做成的是哪几件。
-   * 画师中途离开订阅页时队列照做完，全局轻提示仍在，免得已经接下的作品悄悄没做。
-   */
+  /** 串行执行已确认的步骤。重试沿用这次确认的可见性和去向，只能从计划里减去已做完的步骤。 */
   const runBatch = useCallback(
-    async (plan: SaveStep[], destination: SaveDestination | null, mode: BatchMode, again = false) => {
-      if (batchingRef.current) return;
+    async function runBatch(
+      plan: SaveStep[],
+      destination: SaveDestination | null,
+      mode: BatchMode,
+      again = false,
+      retry = false,
+    ) {
+      if (batchingRef.current || !current()) return;
       batchingRef.current = true;
-      setBatching(true);
-      const outcome: BatchOutcome = { mode, done: 0, skipped: 0, failed: [] };
-      const problems: (WriteFailure | Interrupted)[] = [];
+      if (mounted.current) setBatching(true);
+      const outcome: BatchReport = { mode, done: 0, skipped: 0, failed: [], problems: [] };
+      const { failed, problems } = outcome;
+      const progress = batchProgress(toastRef.current, t, plan.length, outcome);
       try {
         for (const item of plan) {
           const { work } = item;
-          const fb = feedbackRef.current;
-          const state = workState(work, collectedRef.current.get(work.id), fb?.bookmarked(work) ?? work.bookmarked);
-          const needed = batchSteps(mode, state, again);
-          const step = {
-            work,
-            bookmark: needed.bookmark ? item.bookmark : null,
-            collect: item.collect && needed.collect,
-          };
+          // 收藏状态由 execute 在写入前检查。收到别处时，别的图库已收齐也不能跳过。
+          const state = workState(work, collectedRef.current.get(work.id));
+          const collectHere = item.collect && batchSteps(mode, state, again).collect;
+          // 离页后别的入口可能已收藏，不能拿旧计划覆盖新收藏的公开性。
+          const known = retry && visibility?.current.has(work.id);
+          const step = { work, bookmark: known ? null : item.bookmark, collect: collectHere };
           const result = await execute(step, destination, { again });
           if (!result) {
             outcome.skipped += 1;
             continue;
           }
           const { bookmark, collect } = result;
-          if (collect?.kind === "interrupted") problems.push(collect);
-          else if (bookmark?.kind === "failed") problems.push(bookmark);
-          else if (collect?.kind === "failed") problems.push(collect);
-          else {
+          if (bookmark?.kind !== "failed" && (!collect || collect.kind === "done")) {
             outcome.done += 1;
             continue;
           }
-          outcome.failed.push(work);
+          if (collect?.kind === "interrupted") problems.push(collect);
+          else {
+            if (bookmark?.kind === "failed") problems.push(bookmark);
+            if (collect?.kind === "failed") problems.push(collect);
+          }
+          failed.push({
+            work,
+            bookmark: bookmark?.kind === "failed" ? item.bookmark : null,
+            collect: collect?.kind === "failed",
+          });
         }
       } finally {
+        progress.stop();
         batchingRef.current = false;
         if (mounted.current) setBatching(false);
       }
-      const summary = batchText(t, outcome, problems, current());
-      if (summary.failed) toastRef.current?.error(summary.title, { description: summary.description });
-      else toastRef.current?.show({ title: summary.title, tone: outcome.done ? "success" : "info" });
+      const valid = current();
+      const { title, description, tone, retryMode } = batchText(t, outcome, valid);
+      progress.finish(
+        {
+          title,
+          description,
+          tone,
+          action: retryMode
+            ? {
+                label: t("browse.retryFailed"),
+                keepOpen: true,
+                onClick: () => {
+                  if (batchingRef.current || !progress.close()) return;
+                  void runBatch(failed, destination, retryMode, again, true);
+                },
+              }
+            : undefined,
+        },
+        valid && failed.length ? scope.onInvalidate : undefined,
+      );
     },
-    [execute, t, current],
+    [execute, t, current, visibility, scope],
   );
 
   const remembered = save.memory.pixivDestination;
@@ -417,34 +371,82 @@ export function useCollect(feedback: Feedback | null = null, status: Subscriptio
   };
 }
 
-type BatchSummary = { title: string; description?: string; failed: boolean };
+/** 计时器跟着批次走，离开订阅页也继续。手动关掉进度后不再打扰，最后仍给出汇总。 */
+function batchProgress(toast: ToastApi | null, t: TFunction<"subscriptions">, total: number, outcome: BatchReport) {
+  let id: string | null = null;
+  let listeners: Set<() => void> | undefined;
+  function redact() {
+    if (id !== null) toast?.update(id, batchText(t, outcome, false));
+  }
+  function onClose() {
+    window.clearTimeout(timer);
+    listeners?.delete(redact);
+    id = null;
+  }
+  let shown = -1;
+  let timer = window.setTimeout(tick, 600);
+  function tick() {
+    if (!toast) return;
+    const failed = outcome.failed.length;
+    const processed = outcome.done + outcome.skipped + failed;
+    if (processed !== shown) {
+      const title = t("browse.batchProgress", { processed, total, failed });
+      if (id === null) {
+        id = toast.show({
+          title,
+          timeout: 0,
+          onClose,
+        });
+      } else toast.update(id, { title, timeout: 0 });
+      shown = processed;
+    }
+    timer = window.setTimeout(tick, 250);
+  }
+  return {
+    stop: () => window.clearTimeout(timer),
+    finish(options: ToastOptions, onInvalidate?: Set<() => void>) {
+      if (!toast) return;
+      if (id === null) id = toast.show({ ...options, onClose });
+      else toast.update(id, options);
+      listeners = onInvalidate;
+      listeners?.add(redact);
+    },
+    close() {
+      if (id === null) return false;
+      toast?.close(id);
+      id = null;
+      return true;
+    },
+  };
+}
+
+type BatchSummary = Pick<ToastOptions, "title" | "description" | "tone"> & { retryMode?: BatchMode };
 
 /** 批量处理的结果说明：有没做成的时标题先写失败与原因，标题下再列出哪几件和做成的数量。 */
-function batchText(
-  t: TFunction<"subscriptions">,
-  outcome: BatchOutcome,
-  problems: readonly (WriteFailure | Interrupted)[],
-  current: boolean,
-): BatchSummary {
+function batchText(t: TFunction<"subscriptions">, outcome: BatchReport, current: boolean): BatchSummary {
+  const { failed, problems } = outcome;
   const favorite = outcome.mode === "favorite";
   const parts: string[] = [];
   if (outcome.done)
     parts.push(t(favorite ? "browse.batchFavorited" : "browse.batchCollected", { count: outcome.done }));
   if (outcome.skipped) parts.push(t("browse.batchSkipped", { count: outcome.skipped }));
-  if (!outcome.failed.length) return { title: parts.join(t("browse.partJoin")), failed: false };
+  if (!failed.length) return { title: parts.join(t("browse.partJoin")), tone: outcome.done ? "success" : "info" };
 
   const interrupted = problems.some((problem) => problem.kind === "interrupted");
   // 最后一件发出后也可能切换安全模式。跨代只报数量和原因，不列作品标题。
-  const titles = outcome.failed
-    .filter((work) => current && (!interrupted || !work.explicit))
-    .map((work) => t("browse.quoted", { title: work.title }))
+  const titles = failed
+    .filter(({ work }) => current && (!interrupted || !work.explicit))
+    .map(({ work }) => t("browse.quoted", { title: work.title }))
     .join(t("browse.listJoin"));
   const reason = [...new Set(problems.map((problem) => problem.reason))].join(t("browse.listJoin"));
-  const failure = favorite ? "browse.batchFavoriteFailed" : "browse.batchCollectFailed";
+  const bookmarks = failed.some((step) => step.bookmark);
+  const mixed = bookmarks && failed.some((step) => step.collect);
+  const failure = bookmarks ? "browse.batchFavoriteFailed" : "browse.batchCollectFailed";
   return {
-    title: t(interrupted ? "browse.batchIncomplete" : failure, { count: outcome.failed.length, reason }),
+    title: t(interrupted || mixed ? "browse.batchIncomplete" : failure, { count: failed.length, reason }),
     description: [titles, ...parts].filter(Boolean).join(t("browse.partJoin")),
-    failed: true,
+    tone: "error",
+    retryMode: current && !interrupted ? (bookmarks ? "favorite" : "collect") : undefined,
   };
 }
 

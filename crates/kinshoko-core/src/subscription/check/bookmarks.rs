@@ -7,16 +7,16 @@
 //! - 第一次检查时公开、非公开收藏各按画师选的旧收藏定：只同步以后的新收藏时只读第一页；最近若干张时收这条流
 //!   最近这么多张；全部时整条流都收。下载前先把读到的都记为列出过，定下基线，选上的另记为待收（同重试）：
 //!   第一次没查完时，下次照常从基线往前认新收藏，并把选上、还没下完的找回来接着收。
-//! - 检查成功后，这次列出的作品都记为列出过；没收成、还要重试的除外，下次翻到底把它们找回来。翻到底也
+//! - 检查成功后，这次列出的作品都记为列出过；没收成、还要重试的除外，下次找齐它们再按边界停。翻到底也
 //!   没找到的（已取消收藏）不再重试。最近若干张数到的最后一个作品只收前几页，记下页数，重试时也照它。
 //! - 一条流里列出过的作品全被取消收藏、翻到底也没遇到时，不把剩下的旧收藏当成新的，只重新记下。
 
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::{CheckReport, Destination, Source, SourceError, Work, receive, wanted};
-use crate::subscription::store::{Store, StoreError, WorkKey};
-use crate::subscription::{Backlog, SourceId, Subscription};
+use crate::subscription::store::{BookmarkBaseline, Store};
+use crate::subscription::{Backlog, Subscription};
 
 pub(super) fn run(
     store: &Store,
@@ -27,33 +27,51 @@ pub(super) fn run(
     cancel: &AtomicBool,
 ) -> Result<CheckReport, SourceError> {
     let id = subscription.id.as_str();
-    let first = !store.bookmarks_baseline(id)?;
+    let owner = source.bookmark_owner()?;
+    if owner.trim().is_empty() {
+        return Err(SourceError::Unreadable);
+    }
+    let first = match store.bookmarks_baseline(id, &owner)? {
+        BookmarkBaseline::Initial => true,
+        BookmarkBaseline::Current => false,
+        BookmarkBaseline::Rebuild => {
+            // Backlog choices were made for the original account only.
+            let feeds = source.bookmarks(subscription, &mut |_, _| true)?;
+            if cancel.load(Ordering::SeqCst) || source.bookmark_owner()? != owner {
+                return Err(SourceError::Cancelled);
+            }
+            store.rebase_bookmarks(id, &owner, now(), &feeds)?;
+            return Ok(CheckReport::default());
+        }
+    };
     let retry = store.retry_works(id)?;
+    let mut missing: HashSet<&str> = retry.iter().map(String::as_str).collect();
     let source_id = source.id();
     let mut store_failed = false;
-    let mut is_known = |work: &Work| -> bool {
-        known(store, subscription, source_id, work).unwrap_or_else(|_| {
-            store_failed = true;
-            true
-        })
-    };
     let mut counted: HashMap<usize, u32> = HashMap::new();
-    // 每条流上一页最后一个作品是否列出过：边界可能跨页。
-    let mut last_known: HashMap<usize, bool> = HashMap::new();
+    // Track boundaries even while looking for a retry on a later page.
+    let mut last_known = HashMap::new();
+    let mut reached = HashSet::new();
     let feeds = source.bookmarks(subscription, &mut |feed, page| {
-        // 有要重试的作品：翻到底把它们找回来。
-        if !retry.is_empty() {
-            return false;
+        for work in page {
+            missing.remove(work.id.as_str());
         }
         if !first {
-            let mut flags: Vec<bool> = last_known.get(&feed).copied().into_iter().collect();
-            let skip = flags.len();
-            flags.extend(page.iter().map(&mut is_known));
-            last_known.insert(feed, flags.last().copied().unwrap_or(false));
-            return flags
-                .windows(2)
-                .enumerate()
-                .any(|(at, w)| at + 1 >= skip && w[0] && w[1]);
+            if !reached.contains(&feed) {
+                let previous = last_known.entry(feed).or_insert(false);
+                for work in page {
+                    let Ok(known) = store.listed(id, &work.id) else {
+                        store_failed = true;
+                        return true;
+                    };
+                    if known && *previous {
+                        reached.insert(feed);
+                        break;
+                    }
+                    *previous = known;
+                }
+            }
+            return missing.is_empty() && reached.contains(&feed);
         }
         match backlog(subscription, feed) {
             Backlog::NewOnly => true,
@@ -69,6 +87,10 @@ pub(super) fn run(
     })?;
     if store_failed {
         return Err(SourceError::Store);
+    }
+
+    if cancel.load(Ordering::SeqCst) || source.bookmark_owner()? != owner {
+        return Err(SourceError::Cancelled);
     }
 
     let mut chosen = Vec::new();
@@ -90,7 +112,7 @@ pub(super) fn run(
         } else {
             let flags = works
                 .iter()
-                .map(|w| known(store, subscription, source_id, w))
+                .map(|w| store.listed(id, &w.id))
                 .collect::<Result<Vec<bool>, _>>()?;
             match boundary(&flags) {
                 Some(at) => works[..at]
@@ -147,12 +169,9 @@ pub(super) fn run(
         }
     }
 
-    // 有要重试的作品时翻过了整个收藏夹：两条流里都没有的已取消收藏，不再重试。
-    if !retry.is_empty() {
-        let present: HashSet<&str> = feeds.iter().flatten().map(|w| w.id.as_str()).collect();
-        for work_id in retry.iter().filter(|w| !present.contains(w.as_str())) {
-            store.clear_failure(id, source_id, work_id)?;
-        }
+    // Any still missing forced a complete scan of both feeds.
+    for work_id in missing {
+        store.clear_failure(id, source_id, work_id)?;
     }
     let retry = store.retry_works(id)?;
     for (feed, works) in feeds.iter().enumerate() {
@@ -183,21 +202,6 @@ fn boundary(known: &[bool]) -> Option<usize> {
         known[at]
             && (known.get(at + 1).copied().unwrap_or(true) || !known[at + 1..].contains(&true))
     })
-}
-
-/// 这条订阅列出过或收过这个作品。
-fn known(
-    store: &Store,
-    subscription: &Subscription,
-    source: SourceId,
-    work: &Work,
-) -> Result<bool, StoreError> {
-    let key = WorkKey {
-        library_id: &subscription.library_id,
-        source,
-        work_id: &work.id,
-    };
-    Ok(store.listed(&subscription.id, &work.id)? || store.received_by(&subscription.id, &key)?)
 }
 
 /// 最近若干张：从最近的收藏往前数够 `count` 张（按页计），最后一个作品超出的页不收；其间不收的作品

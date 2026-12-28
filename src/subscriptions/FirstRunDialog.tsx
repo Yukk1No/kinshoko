@@ -80,12 +80,12 @@ export function FirstRunDialog({
         <>
           <span className="k-grow" />
           {signedIn ? (
-            <button type="button" className="k-btn is-primary" onClick={onClose}>
+            <button type="button" className="k-btn is-quiet" onClick={onClose}>
               <span className="k-label">{t("firstRun.close")}</span>
             </button>
           ) : (
             <>
-              <button type="button" className="k-btn" onClick={onClose}>
+              <button type="button" className="k-btn is-quiet" onClick={onClose}>
                 <span className="k-label">{t("firstRun.later")}</span>
               </button>
               <button type="button" className="k-btn is-primary" onClick={onSignIn}>

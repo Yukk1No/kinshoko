@@ -45,7 +45,7 @@
   /* 分组名、标签、“任一成员”三列，各分组共用列宽，名字最多占四分之一。 */
   grid-template-columns: fit-content(25%) 1fr auto;
   gap: 10px 12px;
-  max-height: min(520px, calc(100vh - 220px));
+  /* .k-popup 按 --available-height 限高，编辑入口固定，剩下的高度全给滚动列表。 */
   overflow-y: auto;
   padding: 8px 8px 12px;
 }
@@ -89,7 +89,7 @@
   height: 28px;
   padding: 0 6px;
   border: 0;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-s);
   background: transparent;
   color: var(--ink-2);
   font: inherit;
@@ -101,10 +101,21 @@
     color var(--t-fast);
 }
 
-.k-groups-section:hover .group-any,
+.k-groups-section:hover .group-any:not(:disabled),
 .group-any:focus-visible,
-.group-any[aria-pressed="true"] {
+.group-any[aria-pressed="true"]:not(:disabled) {
   opacity: 1;
+}
+
+.group-any:disabled {
+  opacity: var(--disabled-opacity);
+  cursor: default;
+}
+
+@media (hover: none) {
+  .group-any:not(:disabled) {
+    opacity: 1;
+  }
 }
 
 .group-any:hover:not(:disabled) {
@@ -119,7 +130,7 @@
 
 /* 已按“任一成员”查找：同分组里选中的标签（樱色 / 金色浅底），再点取消。 */
 
-.group-any[aria-pressed="true"] {
+.group-any[aria-pressed="true"]:not(:disabled) {
   background: var(--accent-soft);
   color: var(--accent-strong);
 }

@@ -2,7 +2,7 @@ import { createContext, useCallback, useLayoutEffect, useMemo, useRef, useState 
 import type { PixivWork } from "../bindings/PixivWork";
 
 type Memory = {
-  writeSession: { ownerUserId: string; current: () => boolean };
+  writeSession: { ownerUserId: string; current: () => boolean; onInvalidate: Set<() => void> };
   /** 这次打开程序以来查过或改过的作品，`bookmarked` 是最后知道的样子；没查过时为 null。 */
   recall: (workId: string) => PixivWork | null;
   /** 写成了：`bookmarked` 是现在的样子。 */
@@ -41,12 +41,22 @@ export function useBookmarkMemory(account: string, ownerUserId: string, safe: bo
   const active = useRef<{ accountSession: typeof accountSession } | null>(null);
   const writeSession = useMemo(() => {
     const token = { accountSession };
-    return { ownerUserId, safe, generation, token, current: () => !!ownerUserId && active.current === token };
+    const onInvalidate = new Set<() => void>();
+    return {
+      ownerUserId,
+      safe,
+      generation,
+      token,
+      onInvalidate,
+      current: () => !!ownerUserId && active.current === token,
+    };
   }, [accountSession, ownerUserId, safe, generation]);
   useLayoutEffect(() => {
     active.current = writeSession.token;
     return () => {
       active.current = null;
+      for (const notify of writeSession.onInvalidate) notify();
+      writeSession.onInvalidate.clear();
     };
   }, [writeSession]);
   const { visibility, undo } = accountSession;

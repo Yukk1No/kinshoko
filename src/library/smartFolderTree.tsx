@@ -99,9 +99,7 @@ export function useSmartFolderTree({
   ordinary,
   descendants,
   libraryId,
-  current,
-  onLeave,
-  stillLeft,
+  onRemoved,
   onError,
   announce,
   unfold,
@@ -109,12 +107,8 @@ export function useSmartFolderTree({
   ordinary: FolderNode[];
   descendants?: Record<string, number | undefined>;
   libraryId: string;
-  /** 正在看这个图库里的哪个智能文件夹。 */
-  current: string | null;
-  /** 正在看的智能文件夹没了：回到这个图库的全部。 */
-  onLeave: () => void;
-  /** 还停在 `onLeave` 去的地方：撤销删除时据此回到刚才看的那个。 */
-  stillLeft: () => boolean;
+  /** 删除带走当前智能文件夹时，返回撤销后恢复浏览范围的动作。 */
+  onRemoved: (ids: string[]) => (() => void) | undefined;
   onError: (error: unknown) => void;
   announce: (text: string) => void;
   unfold: (id: string) => void;
@@ -142,8 +136,6 @@ export function useSmartFolderTree({
   const deletedInEagle = new Set(eagle.value?.filter((r) => r.sourceDeleted).map((r) => r.smartFolderId));
 
   const reveal = actions?.reveal?.libraryId === libraryId ? actions.reveal.id : null;
-  const latest = useRef(current);
-  latest.current = current;
 
   // 改名、删除、挪动后 Eagle 转换报告也跟着重读（名称、还在不在）。
   const refresh = () => {
@@ -151,27 +143,17 @@ export function useSmartFolderTree({
     reconvertEagleSmartFolders(libraryId);
   };
   const run = (p: Promise<unknown>) => p.then(refresh, onError);
-  /** 删掉了这些智能文件夹（自己删的，或随普通文件夹一起删的）：正在看的没了就回到图库的全部。 */
-  const gone = (ids: string[]) => {
-    if (latest.current !== null && ids.includes(latest.current)) onLeave();
-  };
-
-  /** 撤销删除后回到刚才看的那个：画师还停在删掉时回到的图库的全部才回，查找框照旧。 */
-  const back = (id: string) => {
-    if (stillLeft()) actions?.back(libraryId, id);
-  };
 
   const remove = (node: MixedNode) => {
     cancelSuggestion();
     const removed = branchIds(node);
     deleteSmartFolder(libraryId, node.id).then((deleted) => {
-      const viewed = latest.current !== null && removed.includes(latest.current) ? latest.current : null;
+      const returnToFolder = onRemoved(removed);
       refresh();
-      gone(removed);
       const undo = () =>
         restoreSmartFolder(libraryId, deleted).then(() => {
           refresh();
-          if (viewed) back(viewed);
+          returnToFolder?.();
         }, onError);
       toast.show({
         title: t("smartFolders.deleted"),
@@ -339,16 +321,15 @@ export function useSmartFolderTree({
         () => {},
       ),
     /** 删掉普通文件夹时里面的智能文件夹一起删了，撤销时一起放回：两次都重读。 */
-    removedWith: (ids: string[]) => {
+    removedWith: () => {
       if (!on) return;
       cancelSuggestion();
       refresh();
-      gone(ids);
     },
     restored: () => {
       if (on) refresh();
     },
-    back,
+    back: (id: string) => actions?.back(libraryId, id),
   };
 }
 

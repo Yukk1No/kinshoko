@@ -43,14 +43,14 @@ use render::RenderThread;
 pub(in crate::desktop) use host::shutdown;
 
 /// 一张原生钉图此刻的样子：F1 截图冻结时据此把选区映射回原图（界面线程每次用完编排后更新）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub(super) struct Seen {
     /// 内容此刻在屏幕上的位置。
     pub content: ScreenRect,
     /// 看得见的窗口（内容盖满显示器时让出了一行）。
     pub window: ScreenRect,
     /// 显示出来了，不在动画、手势中。
-    pub still: bool,
+    pub presented: Option<(u64, kinshoko_core::desktop::SavedPin)>,
     pub layout_ready: bool,
     pub click_through: bool,
     /// 看得见的槽的窗口：查哪些窗口盖在它上面。
@@ -75,7 +75,7 @@ impl PublishedFrames {
         let view = self.views.get(pin)?;
         if view.layout_ready {
             self.waiting = Some(PreviewWake::Edit);
-            return Some(*view);
+            return Some(view.clone());
         }
         self.waiting = Some(PreviewWake::Settled(pin.to_owned()));
         None
@@ -108,7 +108,7 @@ static SEEN: Mutex<PublishedFrames> = Mutex::new(PublishedFrames {
 
 /// 原生钉图此刻的样子；还没显示、已关时为 `None`。
 pub(super) fn seen(pin: &str) -> Option<Seen> {
-    crate::desktop::lock(&SEEN).views.get(pin).copied()
+    crate::desktop::lock(&SEEN).views.get(pin).cloned()
 }
 
 /// Observe the whole desk under one lock. Stop at the first unsettled pin
@@ -400,7 +400,7 @@ fn edge_layout_requested_during_drag_wakes_once_when_that_pin_settles() {
         Seen {
             content: rect,
             window: rect,
-            still: ready,
+            presented: None,
             layout_ready: ready,
             click_through: false,
             hwnd: 1,

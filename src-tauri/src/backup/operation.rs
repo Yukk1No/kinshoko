@@ -2,9 +2,10 @@
 //!
 //! 调用方得到的保证：
 //!
-//! - [`OperationSlot::try_begin`] 返回 `Ok` 时许可已经领到；之后别的领取都得到 [`Busy`]，直到它归还。
+//! - [`OperationSlot::try_begin`] 返回 `Ok` 时许可已经领到；之后再调用它都得到 [`Busy`]，直到许可归还。
+//! - [`OperationSlot::try_register`] 允许预览在备份或导出期间补登记；登记结束前不能开始新操作。
 //! - 许可在 [`BackupOperation`] drop 时归还：正常结束、提前返回错误、可展开的 panic 都一样，不会永久忙。
-//! - [`OperationSlot::wait_idle`] 返回时没有许可在外（等的是真实持有的许可，不轮询）。
+//! - [`OperationSlot::wait_idle`] 等到操作和预览补登记都结束，不轮询。
 //!
 //! 只用 `std`，不依赖 Tauri：不启动应用也能测试。持有 `state` 时不调用任何外部代码（推送、托盘）。
 
@@ -19,6 +20,7 @@ pub(super) enum OperationKind {
     Restore,
     /// 导出备份文件：进度另记在 `BackupState`，按字节。
     Export,
+    Install,
 }
 
 /// 已经有一次备份或恢复在做；附上它的种类，命令据此选错误代码。
@@ -35,23 +37,146 @@ pub(super) struct OperationSlot {
 
 #[derive(Default)]
 struct SlotState {
+    exiting: bool,
+    install_waiting_for_backup: bool,
     running: Option<OperationKind>,
+    registering: bool,
     progress: Option<BackupProgress>,
     last_report: Option<BackupReport>,
 }
 
+/// 预览补登记可以和已有的备份或导出并行，后者先结束时仍要挡住恢复、安装和退出。
+struct Registration<'a>(&'a OperationSlot);
+
+impl Drop for Registration<'_> {
+    fn drop(&mut self) {
+        lock(&self.0.state).registering = false;
+        self.0.idle.notify_all();
+    }
+}
+
+// Only the first tray click can schedule a worker. Keep the reservation
+// through app.exit(), which posts an asynchronous request to the event loop.
+pub(super) struct ExitRequest {
+    slot: Arc<OperationSlot>,
+    finished: bool,
+}
+
+impl ExitRequest {
+    pub fn finish(mut self, run_if_due: impl FnOnce(&Self)) {
+        // Wait before taking the plan lock: the running backup needs it to
+        // record today's success and release its operation.
+        self.slot.wait_idle();
+        run_if_due(&self);
+        self.finished = true;
+        if self.complete_reservation() {
+            // A successful installer exits the process itself. Only a failed
+            // launch releases Install and lets the tray call app.exit().
+            self.slot.wait_idle();
+        }
+    }
+
+    fn complete_reservation(&self) -> bool {
+        let mut state = lock(&self.slot.state);
+        // Cancel and return the slot under one lock so a concurrent installer
+        // cannot start waiting for a worker that has already gone away.
+        if !self.finished {
+            state.exiting = false;
+        }
+        if !state.install_waiting_for_backup {
+            return false;
+        }
+        state.running = Some(OperationKind::Install);
+        state.install_waiting_for_backup = false;
+        self.slot.idle.notify_all();
+        true
+    }
+
+    pub fn begin_backup(&self) -> Result<BackupOperation, Busy> {
+        self.slot.claim(OperationKind::Backup, true)
+    }
+}
+
+impl Drop for ExitRequest {
+    fn drop(&mut self) {
+        // A failed spawn or an unwinding worker must allow another attempt.
+        if !self.finished {
+            self.complete_reservation();
+        }
+    }
+}
+
 impl OperationSlot {
+    // The tray reservation excludes all other callers while the installer
+    // lends its slot to the exit worker. Never wait with the plan locked.
+    pub fn before_install_exit(&self) {
+        let mut state = lock(&self.state);
+        debug_assert_eq!(state.running, Some(OperationKind::Install));
+        if !state.exiting {
+            return;
+        }
+        state.install_waiting_for_backup = true;
+        state.running = None;
+        self.idle.notify_all();
+        drop(
+            self.idle
+                .wait_while(state, |s| s.install_waiting_for_backup)
+                .unwrap_or_else(|e| e.into_inner()),
+        );
+    }
+
+    pub fn request_exit(self: &Arc<Self>) -> Option<ExitRequest> {
+        let mut state = lock(&self.state);
+        if state.exiting {
+            return None;
+        }
+        state.exiting = true;
+        Some(ExitRequest {
+            slot: self.clone(),
+            finished: false,
+        })
+    }
+
     /// 领取许可。返回 `Ok` 时许可已经是调用方的，别的领取得到 `Busy(这张的种类)`。
     /// 备份许可领到时进度为 0/0（与原先 `run` 一开始推送的相同），恢复许可没有进度。
     pub fn try_begin(self: &Arc<Self>, kind: OperationKind) -> Result<BackupOperation, Busy> {
+        self.claim(kind, false)
+    }
+
+    pub fn try_register(&self) -> Result<impl Drop + '_, Busy> {
+        let mut state = lock(&self.state);
+        if let Some(kind @ (OperationKind::Restore | OperationKind::Install)) = state.running {
+            return Err(Busy(kind));
+        }
+        if state.exiting {
+            return Err(Busy(OperationKind::Backup));
+        }
+        if state.registering {
+            return Err(Busy(OperationKind::Restore));
+        }
+        state.registering = true;
+        Ok(Registration(self))
+    }
+
+    fn claim(
+        self: &Arc<Self>,
+        kind: OperationKind,
+        for_exit: bool,
+    ) -> Result<BackupOperation, Busy> {
         let mut state = lock(&self.state);
         if let Some(running) = state.running {
             return Err(Busy(running));
         }
+        if state.registering {
+            return Err(Busy(OperationKind::Restore));
+        }
+        if state.exiting && !for_exit {
+            return Err(Busy(OperationKind::Backup));
+        }
         state.running = Some(kind);
         state.progress = match kind {
             OperationKind::Backup => Some(BackupProgress { done: 0, total: 0 }),
-            OperationKind::Restore | OperationKind::Export => None,
+            OperationKind::Restore | OperationKind::Export | OperationKind::Install => None,
         };
         Ok(BackupOperation {
             slot: Arc::clone(self),
@@ -65,12 +190,17 @@ impl OperationSlot {
         (state.progress, state.last_report.clone())
     }
 
-    /// 托盘“退出”用：阻塞到没有许可在外。返回时此刻空闲；之后能否再被领取由调用方决定。
+    /// Called under the plan lock when the target or scope changes.
+    pub fn clear_report(&self) {
+        lock(&self.state).last_report = None;
+    }
+
+    /// 托盘“退出”用：阻塞到操作和预览补登记都结束。
     pub fn wait_idle(&self) {
         let state = lock(&self.state);
         drop(
             self.idle
-                .wait_while(state, |s| s.running.is_some())
+                .wait_while(state, |s| s.running.is_some() || s.registering)
                 .unwrap_or_else(|e| e.into_inner()),
         );
     }
@@ -155,6 +285,264 @@ mod tests {
 
     fn progress(done: u32, total: u32) -> BackupProgress {
         BackupProgress { done, total }
+    }
+
+    #[test]
+    fn concurrent_exit_requests_reserve_the_slot_once_until_process_exit() {
+        let slot = slot();
+        let active = slot.try_begin(OperationKind::Export).unwrap();
+        let barrier = Arc::new(Barrier::new(8));
+        let requests: Vec<_> = (0..8)
+            .map(|_| {
+                let slot = slot.clone();
+                let barrier = barrier.clone();
+                thread::spawn(move || {
+                    barrier.wait();
+                    slot.request_exit()
+                })
+            })
+            .collect();
+        let winners = requests
+            .into_iter()
+            .filter_map(|h| h.join().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(winners.len(), 1);
+        drop(active);
+        for kind in [
+            OperationKind::Backup,
+            OperationKind::Restore,
+            OperationKind::Export,
+            OperationKind::Install,
+        ] {
+            assert!(slot.try_begin(kind).is_err(), "{kind:?} overtook exit");
+        }
+        assert!(slot.request_exit().is_none());
+    }
+
+    #[test]
+    fn tray_exit_waits_for_registration_even_after_export_finishes() {
+        let slot = slot();
+        let export = slot.try_begin(OperationKind::Export).unwrap();
+        let registration = slot.try_register().unwrap();
+        let exit = slot.request_exit().unwrap();
+        drop(export);
+        let (send, recv) = mpsc::channel();
+        let worker = thread::spawn(move || {
+            exit.finish(|_| send.send(()).unwrap());
+        });
+        assert_eq!(
+            recv.recv_timeout(Duration::from_millis(50)),
+            Err(mpsc::RecvTimeoutError::Timeout)
+        );
+        drop(registration);
+        recv.recv_timeout(GIVE_UP).unwrap();
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn abandoned_exit_requests_do_not_lock_out_a_retry() {
+        let slot = slot();
+        drop(slot.request_exit().unwrap());
+        let exit = slot.request_exit().unwrap();
+        assert!(
+            catch_unwind(AssertUnwindSafe(|| {
+                exit.finish(|_| panic!("interrupted during exit"));
+            }))
+            .is_err()
+        );
+        drop(slot.try_begin(OperationKind::Backup).unwrap());
+        assert!(slot.request_exit().is_some());
+    }
+
+    #[test]
+    fn exit_rechecks_the_plan_after_the_running_operation_finishes() {
+        use super::super::{BackupJob, now};
+        use kinshoko_core::backup::BackupPlan;
+        use std::path::Path;
+
+        for kind in [
+            OperationKind::Export,
+            OperationKind::Restore,
+            OperationKind::Install,
+            OperationKind::Backup,
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut plan = BackupPlan::open(dir.path()).unwrap();
+            plan.set_target(Some(Path::new("A"))).unwrap();
+            let plan = Arc::new(Mutex::new(plan));
+            let slot = slot();
+            let active = slot.try_begin(kind).unwrap();
+            let exit = slot.request_exit().unwrap();
+            let (send, recv) = mpsc::channel();
+            let worker = {
+                let plan = plan.clone();
+                let slot = slot.clone();
+                thread::spawn(move || {
+                    exit.finish(|exit| {
+                        let mut plan = lock(&plan);
+                        let job = BackupJob::if_due(&plan, &slot, Some(exit)).unwrap();
+                        send.send(job.is_some()).unwrap();
+                        if let Some(job) = job {
+                            job.finish(&mut plan, now(), Ok(Ok(report("exit"))));
+                        }
+                    });
+                })
+            };
+            assert_eq!(
+                recv.recv_timeout(Duration::from_millis(50)),
+                Err(mpsc::RecvTimeoutError::Timeout)
+            );
+            if kind == OperationKind::Backup {
+                lock(&plan).record_success(now(), "already done").unwrap();
+            }
+            drop(active);
+            assert_eq!(
+                recv.recv_timeout(GIVE_UP).unwrap(),
+                kind != OperationKind::Backup
+            );
+            worker.join().unwrap();
+            assert!(!lock(&plan).due(now()));
+            assert!(slot.try_begin(OperationKind::Export).is_err());
+            assert!(slot.request_exit().is_none());
+        }
+    }
+
+    #[test]
+    fn install_handoff_waits_for_reserved_backup_but_keeps_tray_exit_parked() {
+        let slot = slot();
+        let install = slot.try_begin(OperationKind::Install).unwrap();
+        let exit = slot.request_exit().unwrap();
+        let worker = thread::spawn(move || {
+            exit.finish(|request| {
+                request.begin_backup().unwrap().finish(Some(report("exit")));
+            });
+        });
+        let (send, recv) = mpsc::channel();
+        let handoff = slot.clone();
+        thread::spawn(move || {
+            handoff.before_install_exit();
+            send.send(()).unwrap();
+        });
+        recv.recv_timeout(GIVE_UP).unwrap();
+        assert_eq!(slot.snapshot().1.unwrap().snapshot_id, "exit");
+        assert!(!worker.is_finished());
+        assert!(slot.try_begin(OperationKind::Restore).is_err());
+        // ShellExecute failed. Only now may the tray worker call app.exit().
+        drop(install);
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn interrupted_exit_restores_install_exclusivity_and_allows_retry() {
+        let slot = slot();
+        let install = slot.try_begin(OperationKind::Install).unwrap();
+        let exit = slot.request_exit().unwrap();
+        let worker = thread::spawn(move || {
+            exit.finish(|request| {
+                let _backup = request.begin_backup().unwrap();
+                panic!("interrupted");
+            });
+        });
+        slot.before_install_exit();
+        assert!(worker.join().is_err());
+        assert!(matches!(
+            slot.try_begin(OperationKind::Backup),
+            Err(Busy(OperationKind::Install))
+        ));
+        drop(install);
+        assert!(slot.request_exit().is_some());
+    }
+
+    #[test]
+    fn install_excludes_every_operation_until_the_claim_is_dropped() {
+        use super::super::BackupState;
+        use kinshoko_core::error_projection::ErrorKind;
+
+        let state = BackupState::default();
+        for kind in [
+            OperationKind::Backup,
+            OperationKind::Restore,
+            OperationKind::Export,
+        ] {
+            let op = state.slot.try_begin(kind).unwrap();
+            let Err(busy) = state.begin_install() else {
+                panic!("install started during {kind:?}");
+            };
+            assert_eq!(busy.kind(), &ErrorKind::BackupOrRestoreRunning);
+            drop(op);
+            let install = state.begin_install().unwrap();
+            assert_eq!(state.slot.snapshot().0, None);
+            let Err(busy) = state.slot.try_begin(kind) else {
+                panic!("{kind:?} started during install");
+            };
+            assert_eq!(busy.0, OperationKind::Install);
+            assert_eq!(
+                super::super::backup_running(busy.0).kind(),
+                &ErrorKind::UpdateInstalling
+            );
+            assert_eq!(
+                super::super::backup_or_restore_running(busy.0).kind(),
+                &ErrorKind::UpdateInstalling
+            );
+            drop(install);
+            drop(state.slot.try_begin(kind).unwrap());
+        }
+    }
+
+    #[test]
+    fn paused_receipt_cannot_follow_a_target_or_scope_change() {
+        use super::super::{BackupJob, no_target, now};
+        use kinshoko_core::backup::{BackupPlan, ScopeSelection};
+        use std::path::Path;
+
+        for change in ["B", "ABA", "scope", "failure", "write-error"] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut plan = BackupPlan::open(dir.path()).unwrap();
+            plan.set_target(Some(Path::new("A"))).unwrap();
+            let slot = slot();
+            let job = BackupJob::begin(&plan, &slot, None).unwrap();
+            let at = now();
+            let (resume, paused) = mpsc::channel();
+            let worker = thread::spawn(move || {
+                paused.recv_timeout(GIVE_UP).unwrap();
+                let outcome = if change == "failure" {
+                    Err(no_target())
+                } else {
+                    Ok(Ok(report("A")))
+                };
+                (job, outcome)
+            });
+            match change {
+                "scope" => {
+                    plan.set_selection(ScopeSelection::Libraries {
+                        ids: vec![],
+                        include_linked: true,
+                    })
+                    .unwrap();
+                    plan.set_selection(ScopeSelection::All).unwrap();
+                }
+                "write-error" => std::fs::create_dir(dir.path().join("backup.json.tmp")).unwrap(),
+                _ => {
+                    plan.set_target(Some(Path::new("B"))).unwrap();
+                    if change == "ABA" {
+                        plan.set_target(Some(Path::new("A"))).unwrap();
+                    }
+                }
+            }
+            resume.send(()).unwrap();
+            let (job, outcome) = worker.join().unwrap();
+            job.finish(&mut plan, at, outcome);
+            assert_eq!(slot.snapshot(), (None, None));
+            let view = plan.view(at);
+            assert!(view.last_success.is_none());
+            if change == "write-error" {
+                assert!(view.last_failure.is_some());
+            } else {
+                assert!(view.last_failure.is_none());
+                assert!(view.due);
+            }
+            assert!(BackupPlan::open(dir.path()).unwrap().due(at));
+        }
     }
 
     #[test]

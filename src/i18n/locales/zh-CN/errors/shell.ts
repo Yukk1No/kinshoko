@@ -1,3 +1,5 @@
+const saveTagMapping = "请前往设置 › 标签 › 对应，点「检查标签对应」，再点「存进图库」。";
+
 /** 应用壳（Tauri 命令层）的错误。 */
 export default {
   noLibrary: "还没有图库",
@@ -6,15 +8,15 @@ export default {
   referenceGroupsNotReady: "参考组还没有准备好",
   saveTargetMismatch: "要保存到的图库与导入任务不一致",
   unknownInterfaceLanguage: "没有这种界面语言：{{lang}}",
-  interfaceLanguageIo: "保存界面语言失败：{{detail}}",
+  interfaceLanguageIo: "保存界面语言失败",
   autostartFailed: "无法更改开机启动：{{cause}}",
-  clearRunLogFailed: "清除运行日志失败：{{detail}}",
+  clearRunLogFailed: "清除运行日志失败",
   runLogNotOpen: "运行日志没有打开",
   diagnosticsSaveFailed: "保存诊断信息失败：{{cause}}",
   webView2PageFailed:
     "无法打开微软 WebView2 下载页。请在浏览器访问 https://developer.microsoft.com/en-us/microsoft-edge/webview2/",
   visitWebView2Page: "请在浏览器访问 https://developer.microsoft.com/en-us/microsoft-edge/webview2/",
-  openExplorerFailed: "无法打开资源管理器：{{detail}}",
+  openExplorerFailed: "无法打开资源管理器",
   openInFileManager: "请在资源管理器中打开：{{path}}",
   noMonitor: "未找到显示器",
   updateCheckFailed: "检查更新失败，请检查网络后重试。",
@@ -31,20 +33,14 @@ export default {
   tagNamesSafeModeChanged: "安全模式已变化，请重新读取标签名称",
   nameMigrationSafeModeChanged: "安全模式已变化，请重新打开“确认旧名称”",
 
-  definitionsNotSaved: "标签信息未存进图库：{{cause}}。程序里的对应和名称选择已保留；图库可写后，请重试保存标签信息。",
-  mappingDefinitionsNotSaved:
-    "标签对应已保存在程序里，但图库里的标签信息还没更新：{{cause}}。请在设置 › 标签 › 对应里重新存进图库。",
-  tagEditDefinitionsNotSaved:
-    "标签整理已保存，但图库里的标签信息还没更新：{{cause}}。请在设置 › 标签 › 对应里重新存进图库。",
-  sourceTagDefinitionsNotSaved:
-    "这个来源的标签整理已保存，但图库里的标签信息还没更新：{{cause}}。请在设置 › 标签 › 对应里重新存进图库。",
-  packageDefinitionsNotSaved:
-    "内容已写入，但图库里的标签信息还没更新：{{cause}}。请在设置 › 标签 › 对应里重新存进图库，或重新导入参考组包。",
-  processedDefinitionsNotSaved:
-    "内容处理结果已保留，图库里的标签信息还没更新：{{cause}}。可在设置 › 标签 › 对应里重新存进图库。",
-  savedDefinitionsNotSaved: "内容已保存，图库里的标签信息还没更新：{{cause}}。可在设置 › 标签 › 对应里重新存进图库。",
-  importPublicationNotStarted:
-    "导入已开始，但无法开始更新图库里的标签信息：{{cause}}。导入完成后，可在设置 › 标签 › 对应里重新存进图库。",
+  definitionsNotSaved: `标签信息未存进图库：{{cause}}。程序里的对应和名称选择已保留。图库可写后，${saveTagMapping}`,
+  mappingDefinitionsNotSaved: `标签对应已保存在程序里，但图库里的标签信息还没更新：{{cause}}。${saveTagMapping}`,
+  tagEditDefinitionsNotSaved: `标签整理已保存，但图库里的标签信息还没更新：{{cause}}。${saveTagMapping}`,
+  sourceTagDefinitionsNotSaved: `这个来源的标签整理已保存，但图库里的标签信息还没更新：{{cause}}。${saveTagMapping}`,
+  packageDefinitionsNotSaved: `内容已写入，但图库里的标签信息还没更新：{{cause}}。${saveTagMapping}也可以重新导入参考组包。`,
+  processedDefinitionsNotSaved: `内容处理结果已保留，图库里的标签信息还没更新：{{cause}}。${saveTagMapping}`,
+  savedDefinitionsNotSaved: `内容已保存，图库里的标签信息还没更新：{{cause}}。要把标签信息重新存进图库，${saveTagMapping}`,
+  importPublicationNotStarted: `导入已开始，但无法开始更新图库里的标签信息：{{cause}}。导入完成后，${saveTagMapping}`,
 
   safeModeScopeIncomplete: "安全模式范围未完全生效：{{cause}}",
   libraryNamesNotRefreshed: "图库名称未刷新：{{cause}}",
@@ -76,10 +72,10 @@ export default {
   copiedImageTooTall: "复制的图片太高",
   copiedImageTooLarge: "复制的图片太大",
   copiedImageNoMemory: "无法为复制的图片分配内存",
-  copyPrepareFailed: "无法准备复制的图片：{{detail}}",
+  copyPrepareFailed: "无法准备复制的图片",
   clipboardNoWindow: "没有可用于复制的程序窗口",
   clipboardFormatUnavailable: "无法注册图片剪贴板格式",
-  clipboardOpenFailed: "无法打开剪贴板：{{detail}}",
-  clipboardWriteFailed: "无法写入剪贴板：{{detail}}",
-  clipboardPartlyWritten: "图片已复制，但部分程序可能无法粘贴：{{detail}}",
+  clipboardOpenFailed: "无法打开剪贴板",
+  clipboardWriteFailed: "无法写入剪贴板",
+  clipboardPartlyWritten: "图片已复制，但部分程序可能无法粘贴",
 };

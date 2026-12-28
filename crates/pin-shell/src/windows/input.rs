@@ -101,9 +101,13 @@ impl KeyPosts {
         post: impl FnOnce(usize) -> Result<(), i32>,
     ) -> Result<(), i32> {
         let busy = windows::Win32::Foundation::ERROR_BUSY.0 as i32;
-        let mut slots = self.0.try_lock().map_err(|_| busy)?;
+        let mut slots = self.0.try_lock().map_err(|_| {
+            trace.mark(crate::trace::Step::PostBusy);
+            busy
+        })?;
         let now = Instant::now();
-        if stamp.expired(now) {
+        if !stamp.can_post(now) {
+            trace.mark(crate::trace::Step::Expired);
             return Err(busy);
         }
         let ticket = slots.next.checked_add(1).ok_or(busy)?;
@@ -113,16 +117,15 @@ impl KeyPosts {
             .iter_mut()
             .find(|entry| entry.is_none_or(|d| d.stamp.expired(now)))
             .ok_or(busy)?;
+        // The receiver takes this same lock. Publish only after PostMessage
+        // succeeds, while the ticket still cannot be consumed.
+        post(ticket)?;
         *slot = Some(Delivery {
             ticket,
             captured,
-            stamp,
+            stamp: stamp.posted(captured),
             trace,
         });
-        if let Err(code) = post(ticket) {
-            *slot = None;
-            return Err(code);
-        }
         Ok(())
     }
 
@@ -134,6 +137,7 @@ impl KeyPosts {
             .find(|entry| entry.is_some_and(|d| d.ticket == ticket))?;
         let delivery = slot.take()?;
         if delivery.stamp.expired(now) {
+            delivery.trace.mark(crate::trace::Step::Expired);
             return None;
         }
         let c = delivery.captured;
@@ -201,6 +205,34 @@ mod tests {
         ] {
             assert_eq!(key_from_vk(vk_from_key(key)), Some(key));
         }
+    }
+
+    #[test]
+    fn posted_escape_survives_a_busy_queue_once_for_the_original_pin() {
+        let posts = KeyPosts::default();
+        let gate = crate::MenuKeyGate::default();
+        let captured = Captured {
+            pin: crate::PinId(1),
+            key: Key::Escape,
+            shift: false,
+            repeat: false,
+        };
+        let at = Instant::now() + std::time::Duration::from_secs(5);
+        let stamp = gate.stamp(at);
+        let send = || posts.send(captured, stamp, Trace::default(), |_| Ok(()));
+        let busy = posts.0.lock().unwrap();
+        assert!(send().is_err());
+        drop(busy);
+        send().unwrap();
+        let later = at + std::time::Duration::from_secs(1);
+        let Some(PinInput::Key { pin, stamp, .. }) = posts.take(1, later) else {
+            panic!("lost posted escape");
+        };
+        assert_eq!(pin, captured.pin);
+        assert!(posts.take(1, later).is_none());
+        assert!(stamp.valid(&gate, later));
+        gate.invalidate();
+        assert!(!stamp.valid(&gate, later));
     }
 
     #[test]

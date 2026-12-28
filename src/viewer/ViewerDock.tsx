@@ -1,11 +1,9 @@
 import { MoreHorizontal } from "kubai-icons-react/line";
-import { useCallback, useLayoutEffect, useRef } from "react";
-import { createPortal } from "react-dom";
+import { type ReactNode, useCallback, useLayoutEffect, useRef } from "react";
+
 import { useTranslation } from "react-i18next";
 import { Dock, type DockEntry, type DockItem } from "../ui/Dock";
 import { Menu, MenuCheckboxItem, MenuItem, MenuRadioItem, MenuSeparator, MenuSubmenu } from "../ui/Menu";
-import type { ViewerFlightAttr } from "./ViewerFlight";
-import type { ViewerGeometry } from "./useViewerGeometry";
 
 type Props = {
   label: string;
@@ -15,20 +13,20 @@ type Props = {
 };
 
 const dockWidth = (items: DockItem[]) =>
-  2 * 8 + items.reduce((width, item) => width + (item === "sep" ? 1 + 2 * 5 : 40), 0) + 2 * (items.length - 1);
+  items.reduce((width, item) => width + (item === "sep" ? 1 + 2 * 5 : 32), 0) + 2 * (items.length - 1);
 
 const isViewMode = (item: DockItem): item is DockEntry => item !== "sep" && (item.id === "fit" || item.id === "pixels");
 const isDanger = (item: DockItem): item is DockEntry => item !== "sep" && item.tone === "danger";
 
 export function ViewerDock({
-  viewport,
+  width,
+  extra,
   items,
   onSelect,
   value,
   label,
   restoreDetailsFocus,
-  flight,
-}: Props & { viewport: ViewerGeometry["viewport"]; restoreDetailsFocus: () => void; flight?: ViewerFlightAttr }) {
+}: Props & { width: number; extra?: ReactNode; restoreDetailsFocus: () => void }) {
   const { t } = useTranslation("viewer");
   const removedFocusedButton = useRef<HTMLButtonElement | null>(null);
   const buttonRef = useCallback((button: HTMLButtonElement | null) => {
@@ -42,51 +40,39 @@ export function ViewerDock({
     label: t("tools.more"),
     icon: <MoreHorizontal size={19} strokeWidth={1.75} trigger="parent" />,
   };
-  const detailsFromOverflow = useRef<{ detached: boolean } | null>(null);
+  const detailsFromOverflow = useRef(false);
   const root = useRef<HTMLDivElement>(null);
-  const overflowWidth = dockWidth([overflow]);
-  // 方形的「更多」加底边距会碰到画面中心时，把工具收进右下角。
-  const short = viewport.height > 0 && viewport.height <= 2 * (overflowWidth + 16);
-  const width = short ? Math.min(viewport.width, overflowWidth) : viewport.width;
   const fits = dockWidth(items) <= width;
-  const stageHasSize = width > 0 || viewport.height > 0;
-  const detached = stageHasSize && width < overflowWidth;
   useLayoutEffect(() => {
-    const previous = detailsFromOverflow.current;
     const removed = removedFocusedButton.current;
     removedFocusedButton.current = null;
-    if (!stageHasSize) {
-      detailsFromOverflow.current = null;
-      return;
-    }
-    if (!(removed && !removed.isConnected) && (!previous || (!fits && detached === previous.detached))) return;
-    detailsFromOverflow.current = null;
+    const restore = detailsFromOverflow.current && fits;
+    detailsFromOverflow.current = false;
+    if (!restore && (!removed || removed.isConnected)) return;
     if (document.activeElement !== document.body) return;
     const replacement = root.current?.querySelector<HTMLButtonElement>('[data-dock-id="overflow"] button');
     if (replacement) replacement.focus({ preventScroll: true });
     else restoreDetailsFocus();
-  }, [stageHasSize, fits, detached, restoreDetailsFocus]);
-  if (fits)
-    return (
-      <div ref={root} className="viewer-dock">
-        <Dock label={label} value={value} items={items} onSelect={onSelect} buttonRef={buttonRef} />
-      </div>
-    );
+  }, [fits, restoreDetailsFocus]);
 
-  let split = items.length;
-  let visible: DockItem[] = [overflow];
-  while (split > 0) {
-    split--;
-    if (items[split] === "sep") continue;
-    const prefix = items.slice(0, split);
-    if (prefix.at(-1) === "sep") prefix.pop();
-    const row = [...prefix, overflow];
-    if (dockWidth(row) <= width) {
+  // Reserve active image transformations before filling the remaining slots in tool order.
+  const active = (item: DockItem) =>
+    item !== "sep" &&
+    ((item.id === "pinVisible" && width >= 66) || ((item.id === "flip" || item.id === "grayscale") && item.pressed));
+  const pinned = items.filter(active);
+  let visible: DockItem[] = fits ? items : [...pinned, overflow];
+  let hidden: DockItem[] = [];
+  if (!fits) {
+    let split = 0;
+    for (let i = 0; i < items.length; i++) {
+      if (items[i] === "sep" || active(items[i])) continue;
+      const row = [...items.filter((item, index) => index <= i || active(item)), overflow];
+      if (dockWidth(row) > width) break;
       visible = row;
-      break;
+      split = i + 1;
     }
+    hidden = items.slice(split).filter((item) => !active(item));
   }
-  const hidden = items.slice(split);
   const modes = hidden.filter(isViewMode);
   const danger = hidden.filter(isDanger);
   const safe = hidden.filter((item) => !isViewMode(item) && !isDanger(item));
@@ -140,7 +126,7 @@ export function ViewerDock({
           danger={item.tone === "danger"}
           disabled={item.disabled}
           onClick={() => {
-            detailsFromOverflow.current = item.id === "inspector" ? { detached } : null;
+            detailsFromOverflow.current = item.id === "inspector";
             onSelect(item.id);
           }}
         >
@@ -166,36 +152,14 @@ export function ViewerDock({
           ))}
         </Menu.RadioGroup>
       )}
+      {danger.length > 0 && extra}
       {actions}
+      {danger.length === 0 && extra}
     </>
   );
-  const dock = <Dock label={label} value={value} items={visible} onSelect={onSelect} buttonRef={buttonRef} />;
-  if (!detached)
-    return (
-      <div ref={root} className="viewer-dock" data-short={short || undefined}>
-        {dock}
-      </div>
-    );
-
   return (
-    <>
-      <div className="viewer-dock" style={{ blockSize: overflowWidth }} aria-hidden="true" />
-      {createPortal(
-        <div
-          ref={root}
-          className="viewer-dock"
-          data-detached=""
-          data-flight={flight}
-          inert={flight === "fly-in" || flight === "land" || flight === "fade-out"}
-          style={{
-            left: `clamp(8px, ${viewport.left}px, calc(100% - ${overflowWidth + 8}px))`,
-            bottom: `max(8px, calc(100% - ${viewport.top + viewport.height - 16}px))`,
-          }}
-        >
-          {dock}
-        </div>,
-        document.body,
-      )}
-    </>
+    <div ref={root} className="viewer-tools">
+      <Dock label={label} value={value} items={visible} onSelect={onSelect} buttonRef={buttonRef} />
+    </div>
   );
 }

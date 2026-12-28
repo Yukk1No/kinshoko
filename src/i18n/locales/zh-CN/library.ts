@@ -22,6 +22,7 @@ export default {
     submit: "新建图库",
   },
   picker: {
+    notALibrary: "这里没有 Kinshoko 图库。要整理已有图片，请先新建图库，再导入文件夹。",
     busy: "正在处理图库…",
     title: "图库",
     addLabel: "打开、新建或管理图库",
@@ -156,6 +157,7 @@ export default {
     actions: "{{name}} 的操作",
     newSubfolder: "新建子文件夹",
     rename: "重命名",
+    alreadyTop: "已在最外层",
     moveToTop: "移到顶层",
     /** 拖动或 Alt + 方向键挪完以后读给读屏用户（#636）。 */
     movedInto: "{{name}}移到了{{parent}}里的第 {{place}} 个",

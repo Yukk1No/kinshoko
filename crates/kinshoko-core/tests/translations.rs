@@ -260,3 +260,26 @@ fn the_bundled_table_is_versioned_and_every_name_points_to_one_entry() {
         .unwrap();
     assert_eq!(blue.names[ZH], "蓝瞳");
 }
+
+#[test]
+fn custom_initial_names_stay_local_even_for_the_same_bundled_key() {
+    let dir = tempfile::tempdir().unwrap();
+    let (a, a_ids) = library_with_images(&dir.path().join("a"), 1);
+    let (b, b_ids) = library_with_images(&dir.path().join("b"), 1);
+    let table = |name: &str| TagTranslations {
+        entries: vec![TagTranslation {
+            external: "blue_eyes".into(),
+            names: [(ZH.into(), name.into())].into(),
+            ..Default::default()
+        }],
+    };
+    a.use_translations_for_new_tags(table("first"));
+    b.use_translations_for_new_tags(table("second"));
+    for (library, image, expected) in [(&a, &a_ids[0], "first"), (&b, &b_ids[0], "second")] {
+        model_tags(library, image, &[(TagNamespace::General, "blue_eyes")]);
+        assert_eq!(
+            labels_by_external(library, image)["blue_eyes"].name,
+            expected
+        );
+    }
+}

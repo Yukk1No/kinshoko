@@ -1,4 +1,5 @@
 // 从备份文件恢复的对话框（ADR 0019、0021）：按图库、参考组与偏好设置勾选，恢复成独立副本。
+import { emit } from "@tauri-apps/api/event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
@@ -101,7 +102,8 @@ describe("从备份文件恢复", () => {
       names: {},
     });
     expect(await screen.findByText(`未命名 ${formatMoment(createdAt)}`)).toBeTruthy();
-    expect(screen.getByText("已恢复 1 个参考组")).toBeTruthy();
+    expect(screen.getByRole("dialog", { name: "恢复参考组" })).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe("已恢复 1 个参考组已核对一致");
   });
 
   it.each([
@@ -145,6 +147,42 @@ describe("从备份文件恢复", () => {
     expect(result.getByRole(status).textContent).toBe(`已恢复 1 个图库${summary}`);
     expect(result.queryByText("参考组")).toBeNull();
     if (status === "alert") expect(result.getByText(/无法读取恢复出的图库/)).toBeTruthy();
+  });
+
+  it("Esc 取消第一次改名后仍使用后端默认名，不提交自动生成的名称", async () => {
+    const fake = fakeBackend.typed({ plan_restore_names: planNames(), restore_backup_file: report });
+    render(<BackupFileRestore view={view({ preview: { ...view().preview, settings: false } })} onClose={vi.fn()} />);
+    await chooseLocation();
+    const name = "重命名：场景参考";
+    await screen.findByText("将新建「场景参考（恢复）」");
+    fireEvent.click(screen.getByRole("button", { name }));
+    const input = screen.getByRole("textbox", { name });
+    fireEvent.change(input, { target: { value: "临时名" } });
+    fireEvent.keyDown(input, { key: "Escape" });
+    await restoreWhenReady();
+    await screen.findByLabelText("恢复结果");
+    expect(fake.calls("restore_backup_file")[0]?.args.selection).toMatchObject({ names: {} });
+  });
+
+  it("改名 Enter 确认，Esc 还原上次确认的名字，两次都回到铅笔按钮", async () => {
+    fakeBackend.typed({ plan_restore_names: planNames() });
+    const onClose = vi.fn();
+    render(<BackupFileRestore view={view()} onClose={onClose} />);
+    await chooseLocation();
+    const name = "重命名：场景参考";
+    const pencil = () => screen.getByRole("button", { name });
+    for (const key of ["Enter", "Escape"]) {
+      fireEvent.click(pencil());
+      const input = screen.getByRole("textbox", { name });
+      fireEvent.change(input, { target: { value: key === "Enter" ? "新场景" : "临时名" } });
+      expect(fireEvent.keyDown(input, { key, isComposing: true })).toBe(true);
+      expect(input.isConnected).toBe(true);
+      fireEvent.keyDown(input, { key });
+      expect(onClose).not.toHaveBeenCalled();
+      expect(input.isConnected).toBe(false);
+      expect(document.activeElement === pencil()).toBe(true);
+      expect(await screen.findByText("将新建「新场景」")).toBeTruthy();
+    }
   });
 
   it("参考组缺它引用的图库时不能恢复，跳过此组后只恢复勾选的图库并带上改的名字", async () => {
@@ -241,8 +279,58 @@ describe("从备份文件恢复", () => {
     expect(fake.calls("restore_backup_file")[0]?.args.selection).toMatchObject({ names: {} });
   });
 
+  it("改回原名也要重新核对，旧请求迟到的错误不影响当前结果", async () => {
+    const slow = Promise.withResolvers<never>();
+    const fake = fakeBackend.typed({
+      plan_restore_names: (args) => (args.libraries[0]?.chosen === "临时" ? slow.promise : planNames()(args)),
+    });
+    render(<BackupFileRestore view={view()} onClose={vi.fn()} />);
+    await chooseLocation();
+    const restore = screen.getByRole<HTMLButtonElement>("button", { name: "恢复" });
+    await waitFor(() => expect(restore.disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "重命名：场景参考" }));
+    const input = screen.getByRole("textbox", { name: "重命名：场景参考" });
+    fireEvent.change(input, { target: { value: "临时" } });
+    await waitFor(() =>
+      expect(fake.calls("plan_restore_names").at(-1)?.args).toMatchObject({ libraries: [{ chosen: "临时" }, {}] }),
+    );
+    fireEvent.change(input, { target: { value: "" } });
+    expect(restore.disabled).toBe(true);
+    await waitFor(() => expect(restore.disabled).toBe(false));
+    await act(async () => slow.reject({ code: "restoreCancelled" }));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(restore.disabled).toBe(false);
+  });
+
+  it("核对失败只重试当前名称，成功后清除错误并允许恢复", async () => {
+    let failed = false;
+    const fake = fakeBackend.typed({
+      plan_restore_names: (args) => {
+        if (!failed && args.libraries[0]?.chosen === "新图库") {
+          failed = true;
+          return Promise.reject({ code: "restoreCancelled" });
+        }
+        return planNames()(args);
+      },
+    });
+    render(<BackupFileRestore view={view()} onClose={vi.fn()} />);
+    await chooseLocation();
+    const restore = screen.getByRole<HTMLButtonElement>("button", { name: "恢复" });
+    await waitFor(() => expect(restore.disabled).toBe(false));
+    fireEvent.click(screen.getByRole("button", { name: "重命名：场景参考" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "重命名：场景参考" }), { target: { value: "新图库" } });
+    const alert = await screen.findByRole("alert");
+    expect(restore.disabled).toBe(true);
+    const request = fake.calls("plan_restore_names").at(-1)?.args;
+    fireEvent.click(within(alert).getByRole("button", { name: "重试核对" }));
+    await waitFor(() => expect(restore.disabled).toBe(false));
+    expect(fake.calls("plan_restore_names").at(-1)?.args).toEqual(request);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(fake.calls("restore_backup_file")).toHaveLength(0);
+  });
+
   it("改的名字与已有图库或这次的其他图库重名时就地提示，改好以前不能恢复", async () => {
-    fakeBackend.typed({ plan_restore_names: planNames(["旧电脑"]) });
+    const fake = fakeBackend.typed({ plan_restore_names: planNames(["旧电脑"]) });
     render(<BackupFileRestore view={view({ preview: { ...view().preview, settings: false } })} onClose={vi.fn()} />);
     await chooseLocation();
     const restore = screen.getByRole<HTMLButtonElement>("button", { name: "恢复" });
@@ -257,9 +345,16 @@ describe("从备份文件恢复", () => {
     expect(input.getAttribute("aria-describedby")).toBe(hint.closest("[role=status]")!.id);
     expect(restore.disabled).toBe(true);
 
+    const before = fake.calls("plan_restore_names").length;
+    fireEvent.change(input, { target: { value: "新" } });
     fireEvent.change(input, { target: { value: "新电脑" } });
-    await waitFor(() => expect(screen.queryByText("已有同名图库")).toBeNull());
+    expect(screen.queryByText("已有同名图库")).toBeNull();
+    expect(input.hasAttribute("aria-invalid")).toBe(false);
+    expect(input.hasAttribute("aria-describedby")).toBe(false);
+    expect(screen.getByText("正在核对图库名称…")).toBeTruthy();
+    expect(restore.disabled).toBe(true);
     await waitFor(() => expect(restore.disabled).toBe(false));
+    expect(fake.calls("plan_restore_names")).toHaveLength(before + 1);
 
     // 与这次的另一个图库撞名：排在后面的那个提示。
     fireEvent.blur(input);
@@ -289,7 +384,7 @@ describe("从备份文件恢复", () => {
           id: "A2",
           name: "场景参考（恢复）",
           root: "D:/图库/场景参考（恢复）",
-          reason: { code: "system", detail: "磁盘已满" },
+          reason: { code: "message", message: "磁盘已满" },
         },
       ],
     } as const;
@@ -299,6 +394,7 @@ describe("从备份文件恢复", () => {
       restore_backup_file: { ...report, unregistered: { ...unregistered, libraries: [...unregistered.libraries] } },
       preview_application_settings: settingsPreview,
       restore_application_settings: restored,
+      registered_libraries: [],
       retry_restore_registration: () =>
         ++attempts === 1 ? { restoreId: "r1", libraries: [...unregistered.libraries] } : null,
     });
@@ -331,6 +427,33 @@ describe("从备份文件恢复", () => {
     expect(fake.calls("restore_backup_file")).toHaveLength(1);
   });
 
+  it("副本已恢复后移走备份文件，加入列表只用原批次，偏好仍未恢复", async () => {
+    const pending = {
+      restoreId: "r1",
+      libraries: [{ ...report.libraries[0].library, reason: { code: "restoreRegistrationPending" as const } }],
+    };
+    const fake = fakeBackend.typed({
+      plan_restore_names: planNames(),
+      restore_backup_file: { ...report, unregistered: pending },
+      preview_application_settings: () => Promise.reject({ code: "io", detail: "文件已移走" }),
+      registered_libraries: [],
+      retry_restore_registration: null,
+    });
+    render(<BackupFileRestore view={view()} onClose={vi.fn()} />);
+    await chooseLocation();
+    await restoreWhenReady();
+    expect(await screen.findByText(/副本已恢复到本地，尚未加入图库列表/)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "恢复" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "加入列表" }));
+    expect(await screen.findByText("已加入列表")).toBeTruthy();
+    expect(screen.getByText("未恢复")).toBeTruthy();
+    expect(screen.queryByText("已恢复")).toBeNull();
+    expect(fake.calls("retry_restore_registration")[0].args).toEqual({ restoreId: "r1", libraryIds: ["A2"] });
+    expect(fake.calls("restore_backup_file")).toHaveLength(1);
+    expect(fake.calls("preview_application_settings")).toHaveLength(1);
+    expect(fake.calls("restore_application_settings")).toHaveLength(0);
+  });
+
   it("只恢复参考组时，偏好设置失败不说图库已恢复，重试只恢复设置", async () => {
     const fake = fakeBackend.typed({
       plan_restore_names: planNames(),
@@ -353,6 +476,7 @@ describe("从备份文件恢复", () => {
     expect(await screen.findByText("未恢复")).toBeTruthy();
     expect(screen.queryByRole("list", { name: "图库" })).toBeNull();
     expect(screen.queryByText(/已恢复.*个图库/)).toBeNull();
+    expect(screen.getByText("已恢复 1 个参考组")).toBeTruthy();
     const group = `未命名 ${formatMoment(createdAt)}`;
     expect(screen.getByText(group)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "重试设置" }));
@@ -396,10 +520,11 @@ describe("从备份文件恢复", () => {
       id: "A2",
       name: "场景参考（恢复）",
       root: "D:/图库/场景参考（恢复）",
-      reason: { code: "system" as const, detail: "磁盘已满" },
+      reason: { code: "message" as const, message: "磁盘已满" },
     };
     const fake = fakeBackend.typed({
       plan_restore_names: planNames(),
+      registered_libraries: [],
       restore_backup_file: { ...report, unregistered: { restoreId: "r1", libraries: [library] } },
       preview_application_settings: settingsPreview,
       restore_application_settings: () =>
@@ -436,7 +561,7 @@ describe("从备份文件恢复", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "恢复" }));
     expect(await screen.findByText("已恢复")).toBeTruthy();
-    expect(screen.getByLabelText("恢复结果").textContent).toMatch(/图库名称未刷新：.*名称文件被占用/);
+    expect(screen.getByLabelText("恢复结果").textContent).toMatch(/图库名称未刷新：读写文件失败/);
   });
 
   it("本机改过偏好时默认不勾；勾上后替换前再确认，“保留本机”只恢复图库", async () => {
@@ -448,7 +573,10 @@ describe("从备份文件恢复", () => {
     render(<BackupFileRestore view={view({ settingsDefault: false })} onClose={vi.fn()} />);
     const settings = screen.getByRole("checkbox", { name: "随这份备份恢复" });
     expect(settings.getAttribute("aria-checked")).toBe("false");
+    const restore = screen.getByRole("button", { name: "恢复" });
+    expect(restore.className).toBe("k-btn is-primary");
     fireEvent.click(settings);
+    expect(restore.className).toBe("k-btn");
     await chooseLocation();
     await restoreWhenReady();
     const confirm = await screen.findByRole("alertdialog", { name: "将替换偏好设置" });
@@ -530,29 +658,49 @@ describe("从备份文件恢复", () => {
 
     render(<BackupFileRestore view={view({ copies })} onClose={vi.fn()} />);
     const another = screen.getByRole("button", { name: "另建一份" });
-    expect(another.closest('[role="dialog"]')?.querySelectorAll(".k-btn.is-primary")).toHaveLength(1);
-    expect(another.classList.contains("is-primary")).toBe(true);
+    expect(another.closest('[role="dialog"]')?.querySelectorAll(".k-btn.is-primary")).toHaveLength(0);
+    expect(another.className).toBe("k-btn");
     another.focus();
     fireEvent.click(another);
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "选择存放位置" }));
   });
 });
 
+it("另一窗口已补登记时，重开的备份直接显示打开图库，不再重试旧批次", async () => {
+  const library = report.libraries[0].library;
+  const waiting = { ...library, reason: { code: "restoreRegistrationPending" as const } };
+  const copies = { libraries: [], groups: [], waiting: [{ restoreId: "r1", libraries: [waiting] }] };
+  const fake = fakeBackend.typed({ plan_restore_names: planNames(), registered_libraries: [] });
+  render(<BackupFileRestore view={view({ copies })} onClose={vi.fn()} />);
+  expect(await screen.findByRole("button", { name: "加入列表" })).toBeTruthy();
+  const registration = { library, unavailable: null };
+  await act(() => emit("workspace-changed", { revision: "r2", libraries: [registration] }));
+  expect(await screen.findByRole("button", { name: "打开图库" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "另建一份" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "加入列表" })).toBeNull();
+  expect(fake.calls("retry_restore_registration")).toHaveLength(0);
+  expect(fake.calls("restore_backup_file")).toHaveLength(0);
+});
+
 it("已有的副本还没加入列表时先给“加入列表”，加入后才能打开", async () => {
-  const reason = { code: "system" as const, detail: "磁盘已满" };
+  const reason = { code: "restoreRegistrationPending" as const };
   const waiting = { id: "A2", name: "场景参考（恢复）", root: "D:/图库/场景参考（恢复）", reason };
   const copies = { libraries: [], groups: [], waiting: [{ restoreId: "r1", libraries: [waiting] }] };
   const fake = fakeBackend.typed({
     plan_restore_names: planNames(),
+    registered_libraries: [],
     retry_restore_registration: null,
   });
   render(<BackupFileRestore view={view({ copies })} onClose={vi.fn()} />);
   expect(screen.queryByRole("button", { name: "打开图库" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "另建一份" })).toBeNull();
   fireEvent.click(await screen.findByRole("button", { name: "加入列表" }));
   await waitFor(() =>
     expect(fake.calls("retry_restore_registration")[0]?.args).toEqual({ restoreId: "r1", libraryIds: ["A2"] }),
   );
   expect(await screen.findByRole("button", { name: "打开图库" })).toBeTruthy();
+  expect(screen.queryByText(/尚未加入图库列表/)).toBeNull();
+  expect(fake.calls("restore_backup_file")).toHaveLength(0);
 });
 
 // 恢复页的返回不经过 SettingsPanel 的二级页状态：回焦由这一页自己做，按 `data-subpage-entry` 找进来的按钮。
@@ -588,7 +736,7 @@ describe("离开设置里的恢复页", () => {
 it.each(["加入列表", "重试设置"])("两项都失败，先完成%s，另一项持续失败后仍能单独完成", async (first) => {
   const pending = {
     restoreId: "r1",
-    libraries: [{ ...report.libraries[0].library, reason: { code: "system" as const, detail: "磁盘已满" } }],
+    libraries: [{ ...report.libraries[0].library, reason: { code: "message" as const, message: "磁盘已满" } }],
   };
   let allowSettings = false;
   let allowJoin = false;
@@ -598,6 +746,7 @@ it.each(["加入列表", "重试设置"])("两项都失败，先完成%s，另�
     preview_application_settings: settingsPreview,
     restore_application_settings: () =>
       allowSettings ? restored : Promise.reject({ code: "io", detail: "设置文件被占用" }),
+    registered_libraries: [],
     retry_restore_registration: () => (allowJoin ? null : pending),
   });
   render(<BackupFileRestore view={view()} onClose={vi.fn()} />);

@@ -836,7 +836,16 @@ fn settlement_never_removes_unverified_stage_contents() {
 /// 解包途中中断时还没有清单：自己写下的半成品清掉，混进别的东西就整个留着。
 #[test]
 fn a_restore_interrupted_while_unpacking_is_cleared_unless_something_else_is_there() {
-    for foreign in [false, true] {
+    for case in [
+        "unpacked",
+        "foreign",
+        "registering",
+        "library",
+        "group",
+        "inventory",
+        #[cfg(unix)]
+        "link",
+    ] {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         let id = "0123456789abcdef0123456789abcdef";
@@ -845,20 +854,50 @@ fn a_restore_interrupted_while_unpacking_is_cleared_unless_something_else_is_the
         let journals = groups.restore_journal_dir();
         fs::create_dir_all(&journals).unwrap();
         fs::create_dir_all(stage.join(".libraries/copy")).unwrap();
+        fs::create_dir(stage.join(".read")).unwrap();
+        fs::create_dir(stage.join("groups")).unwrap();
+        fs::write(stage.join(".read/db"), "part").unwrap();
+        fs::write(stage.join("groups/group"), "part").unwrap();
         let unpacked = stage.join(".libraries/copy/half.png");
         fs::write(&unpacked, "half").unwrap();
         fs::write(stage.join("owner"), id).unwrap();
-        if foreign {
-            fs::write(stage.join("notes.txt"), "keep").unwrap();
+        let mut record: serde_json::Value =
+            serde_json::from_str(&journal(id, &stage, json!([]))).unwrap();
+        match case {
+            "foreign" => fs::write(stage.join("notes.txt"), "keep").unwrap(),
+            "registering" => record["version"] = json!(2),
+            "library" => {
+                record["libraries"] = json!([{"id":"lib","old_id":"old","root":root.join("copy")}]);
+            }
+            "group" => record["groups"] = json!([{"id":id,"old_id":"old"}]),
+            "inventory" => record["staged"] = json!([".read"]),
+            #[cfg(unix)]
+            "link" => std::os::unix::fs::symlink(&unpacked, stage.join(".read/link")).unwrap(),
+            "unpacked" => {}
+            _ => unreachable!(),
         }
-        fs::write(
-            journals.join(format!("{id}.json")),
-            journal(id, &stage, json!([])),
-        )
-        .unwrap();
-        assert_eq!(crate::backup::recover_restores(&groups).unwrap(), 1);
-        assert_eq!(stage.exists(), foreign);
-        assert_eq!(unpacked.exists(), foreign);
-        assert_eq!(fs::read_dir(&journals).unwrap().count(), 0);
+        let path = journals.join(format!("{id}.json"));
+        fs::write(&path, record.to_string()).unwrap();
+        let recovered = crate::backup::recover_restores(&groups);
+        if case == "inventory" {
+            assert!(recovered.is_err());
+            assert!(journals.join("repair.txt").exists());
+        } else {
+            assert_eq!(
+                recovered.unwrap(),
+                u32::from(case != "registering"),
+                "{case}"
+            );
+        }
+        assert_eq!(
+            path.exists(),
+            matches!(case, "registering" | "inventory"),
+            "{case}"
+        );
+        assert_eq!(stage.exists(), case != "unpacked", "{case}");
+        assert_eq!(unpacked.exists(), case != "unpacked", "{case}");
+        if case == "foreign" {
+            assert_eq!(fs::read_to_string(stage.join("notes.txt")).unwrap(), "keep");
+        }
     }
 }

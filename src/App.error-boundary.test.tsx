@@ -171,7 +171,9 @@ describe("两层错误边界集成", () => {
     main.crash();
     const card = await recovery();
     const page = card.closest<HTMLElement>(".app-workspace")!;
-    expect(page.querySelector(".k-page-frame header.k-page-topbar[data-tauri-drag-region]")).toBeTruthy();
+    expect(
+      page.querySelector(".k-page-frame header.k-page-topbar[data-tauri-drag-region] > .topbar-tools > .k-win-ctrls"),
+    ).toBeTruthy();
     for (const name of ["最小化", "最大化", "关闭"]) expect(within(page).getByRole("button", { name })).toBeTruthy();
     expect(within(card).getByRole("button", { name: "重新载入窗口" })).toBeTruthy();
     expect(within(card).queryByRole("button", { name: "显示全部图片" })).toBeNull();

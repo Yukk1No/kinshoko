@@ -6,6 +6,7 @@ use super::*;
 /// 假收藏夹：公开、非公开两条流，每条从最近的收藏往前，每页 `PAGE` 个。
 #[derive(Default)]
 struct FakeBookmarks {
+    owner: u64,
     feeds: [Vec<Work>; 2],
     images: HashMap<String, Vec<u8>>,
     fail: HashMap<String, SourceError>,
@@ -34,6 +35,9 @@ impl FakeBookmarks {
 }
 
 impl Source for FakeBookmarks {
+    fn bookmark_owner(&mut self) -> Result<String, SourceError> {
+        Ok(self.owner.to_string())
+    }
     fn id(&self) -> SourceId {
         SourceId::Pixiv
     }
@@ -305,12 +309,14 @@ fn a_failed_bookmark_is_retried_even_after_newer_ones_are_listed() {
     assert_eq!(check_bookmarks(&f, &sub, &mut source).unwrap().failed, 1);
 
     // 之后又收藏了几张，没收成的那张被挤到后面的页里：照样翻到它，补收进来。
+    source.pages_read = 0;
     source.fail.clear();
     for i in 0..PAGE {
         source.bookmark(0, old(&format!("n{i}")));
     }
     let report = check_bookmarks(&f, &sub, &mut source).unwrap();
     assert_eq!(report.collected, PAGE as u32 + 1);
+    assert_eq!(source.pages_read, 2);
     assert!(work_ids(&f).contains(&"flaky".to_owned()));
 }
 
@@ -390,7 +396,9 @@ fn a_failed_bookmark_that_was_removed_stops_forcing_full_scans() {
 
     // 取消收藏后：这次翻到底确认它不在了，之后的检查只读第一页。
     source.unbookmark("flaky");
+    source.pages_read = 0;
     check_bookmarks(&f, &sub, &mut source).unwrap();
+    assert_eq!(source.pages_read, 3);
     source.pages_read = 0;
     check_bookmarks(&f, &sub, &mut source).unwrap();
     assert_eq!(source.pages_read, 1);
@@ -455,4 +463,90 @@ fn an_unfinished_recent_selection_that_fills_a_page_keeps_its_cutoff() {
     source.pages_read = 0;
     check_bookmarks(&f, &sub, &mut source).unwrap();
     assert_eq!(source.pages_read, 1);
+}
+
+#[test]
+fn switching_accounts_rebases_both_feeds_without_replaying_backlog_or_retries() {
+    let f = later();
+    let sub = sync(&f, Backlog::All, true);
+    let mut a = bookmarks(2, 0);
+    a.fail.insert(
+        a.feeds[0][0].pages[0].clone(),
+        SourceError::Status { status: 500 },
+    );
+    assert_eq!(check_bookmarks(&f, &sub, &mut a).unwrap().failed, 1);
+    assert_eq!(work_ids(&f), ["p1"]);
+
+    let mut b = bookmarks(8, 8);
+    b.owner = 2;
+    check_bookmarks(&f, &sub, &mut b).unwrap();
+    assert!(b.downloads.is_empty());
+    assert_eq!(b.pages_read, 2);
+    b.bookmark(0, old("public"));
+    b.bookmark(1, old("private"));
+    check_bookmarks(&f, &sub, &mut b).unwrap();
+    assert_eq!(work_ids(&f), ["p1", "private", "public"]);
+}
+
+#[test]
+fn a_boundary_seen_before_the_last_retry_still_stops_that_feed() {
+    let f = later();
+    let sub = sync(&f, Backlog::NewOnly, true);
+    let mut source = bookmarks(12, 9);
+    check_bookmarks(&f, &sub, &mut source).unwrap();
+    let retry = old("retry");
+    source
+        .fail
+        .insert(retry.pages[0].clone(), SourceError::Status { status: 500 });
+    source.bookmark(0, retry);
+    assert_eq!(check_bookmarks(&f, &sub, &mut source).unwrap().failed, 1);
+    for n in 0..3 {
+        source.bookmark(0, old(&format!("new{n}")));
+    }
+    check_bookmarks(&f, &sub, &mut source).unwrap();
+    source.fail.clear();
+    source.pages_read = 0;
+    assert_eq!(check_bookmarks(&f, &sub, &mut source).unwrap().collected, 1);
+    assert_eq!(source.pages_read, 3);
+}
+
+#[test]
+fn pending_private_selection_does_not_follow_a_new_account() {
+    let f = later();
+    let sub = sync_each(
+        &f,
+        Backlog::NewOnly,
+        Some(Backlog::Recent { count: 1 }),
+        true,
+    );
+    let mut a = bookmarks(0, 2);
+    a.fail
+        .insert(a.feeds[1][0].pages[0].clone(), SourceError::Network);
+    assert_eq!(check_bookmarks(&f, &sub, &mut a), Err(SourceError::Network));
+
+    let mut b = bookmarks(0, 6);
+    b.owner = 2;
+    for _ in 0..2 {
+        check_bookmarks(&f, &sub, &mut b).unwrap();
+    }
+    assert!(b.downloads.is_empty());
+    b.bookmark(1, old("new"));
+    check_bookmarks(&f, &sub, &mut b).unwrap();
+    assert_eq!(work_ids(&f), ["new"]);
+}
+
+#[test]
+fn old_receipts_cannot_form_a_pagination_boundary_for_the_new_account() {
+    let f = later();
+    let sub = sync(&f, Backlog::All, true);
+    check_bookmarks(&f, &sub, &mut bookmarks(2, 0)).unwrap();
+    let mut b = bookmarks(0, 4);
+    b.owner = 2;
+    check_bookmarks(&f, &sub, &mut b).unwrap();
+    b.bookmark(1, old("new"));
+    b.bookmark(1, old("p0"));
+    b.bookmark(1, old("p1"));
+    check_bookmarks(&f, &sub, &mut b).unwrap();
+    assert_eq!(work_ids(&f), ["new", "p0", "p1"]);
+    assert_eq!(b.downloads, old("new").pages);
 }

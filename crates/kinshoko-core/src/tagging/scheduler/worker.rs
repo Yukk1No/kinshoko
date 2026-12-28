@@ -1,8 +1,55 @@
 //! 打标调度的后台循环：选档、下载与准备模型、逐张打标并写入、出错后重试。
 use super::*;
 
+struct Counts {
+    library: std::sync::Weak<Library>,
+    source: FactSource,
+    external: i64,
+    local: i64,
+    remaining: u32,
+    failed: FailedTagging,
+}
+
+type CountCache = HashMap<String, Counts>;
+
+fn counts(
+    cache: &mut CountCache,
+    id: &str,
+    library: &Arc<Library>,
+    source: &FactSource,
+) -> Result<(u32, FailedTagging), LibraryError> {
+    // Sample before counting. A concurrent commit can force an extra recount,
+    // but cannot stamp an older snapshot with a newer version.
+    let Ok((external, local)) = library.tagging_version() else {
+        cache.remove(id);
+        return library.tagging_counts(source);
+    };
+    let handle = Arc::downgrade(library);
+    if let Some(hit) = cache.get(id)
+        && hit.library.ptr_eq(&handle)
+        && hit.source == *source
+        && (hit.external, hit.local) == (external, local)
+    {
+        return Ok((hit.remaining, hit.failed));
+    }
+    let (remaining, failed) = library.tagging_counts(source)?;
+    cache.insert(
+        id.to_owned(),
+        Counts {
+            library: handle,
+            source: source.clone(),
+            external,
+            local,
+            remaining,
+            failed,
+        },
+    );
+    Ok((remaining, failed))
+}
+
 impl Worker {
     pub(super) fn run(mut self) {
+        let mut cache = CountCache::new();
         loop {
             let (stop, paused) = self.shared.begin_pass();
             if stop {
@@ -20,7 +67,7 @@ impl Worker {
                 self.shared.sleep(self.config.poll_interval);
                 continue;
             }
-            self.step();
+            self.step(&mut cache);
         }
         self.end_session();
     }
@@ -80,12 +127,11 @@ impl Worker {
     }
 
     /// 画师选了硬件档时只看这一档的模型；自动时按顺序取本机条件满足的第一个。
-    fn choose(&mut self) -> Result<Choice, Vec<TaggingProblem>> {
+    fn choose(&mut self, preferred: Option<Device>) -> Result<Choice, Vec<TaggingProblem>> {
         let info = self
             .device_info
             .get_or_insert_with(|| self.tagger.probe())
             .clone();
-        let preferred = self.shared.control().preferred;
         let mut reasons = Vec::new();
         let candidates = self
             .config
@@ -127,9 +173,10 @@ impl Worker {
         Err(reasons)
     }
 
-    fn step(&mut self) {
+    fn step(&mut self, cache: &mut CountCache) {
         let scan = self.shared.control().round.scan(std::time::Instant::now());
-        let Choice { spec, fallback } = match self.choose() {
+        let preferred = self.shared.control().preferred;
+        let Choice { spec, fallback } = match self.choose(preferred) {
             Ok(choice) => choice,
             Err(reasons) => {
                 self.end_session();
@@ -147,9 +194,13 @@ impl Worker {
             c.download = false;
         }
         self.chosen = Some(spec.key.clone());
-        let Some(model) = self.model(&spec, fallback) else {
+        let Some(model) = self.model(&spec, fallback, preferred) else {
             return;
         };
+        // A cached model or a successful prepare may race a settings change.
+        if self.shared.control().preferred != preferred {
+            return;
+        }
         let source = FactSource::model(&spec.source);
         let Ok(order) = self.libraries.library_ids() else {
             self.end_session();
@@ -163,7 +214,7 @@ impl Worker {
             remaining,
             unknown,
             failed,
-        } = self.pick(&source, order);
+        } = self.pick(&source, order, cache);
         let Some((library, ids)) = batch else {
             self.done = 0;
             self.end_session();
@@ -202,6 +253,7 @@ impl Worker {
         };
         let library_id = library.info().id.clone();
         self.shared.set_tagging(Some(library_id.clone()));
+        let before = self.tagged;
         for (i, id) in ids.iter().enumerate() {
             if self.shared.interrupted() || self.yields() {
                 break;
@@ -227,27 +279,32 @@ impl Worker {
             }
             self.done += 1;
         }
+        // Predict only successful commits. Extra writes (including failures,
+        // imports and reservations) invalidate the prediction on the next pass.
+        if let Some(hit) = cache.get_mut(&library_id) {
+            let committed = self.tagged - before;
+            hit.local += i64::from(committed);
+            hit.remaining = hit.remaining.saturating_sub(committed);
+        }
         self.shared.set_tagging(None);
     }
 
     /// 逐个询问各库：画师正在整理的库在前，其余按登记顺序。取第一个有未打标的图的库的一批，
     /// 并数出各库的未打标张数与打不上标的张数合计。打不开或数不出来的库跳过，不中断其他库。
-    fn pick(&self, source: &FactSource, mut order: Vec<String>) -> Pick {
+    fn pick(&self, source: &FactSource, mut order: Vec<String>, cache: &mut CountCache) -> Pick {
         let preferred = self.shared.control().library.clone();
         if let Some(at) = preferred.and_then(|id| order.iter().position(|entry| *entry == id)) {
             let first = order.remove(at);
             order.insert(0, first);
         }
         let mut pick = Pick::default();
+        cache.retain(|_, hit| hit.library.strong_count() > 0);
         for id in order {
             let Ok(library) = self.libraries.writer(&id) else {
                 pick.unknown += 1;
                 continue;
             };
-            let (Ok(count), Ok(failed)) = (
-                library.count_images_to_tag(source),
-                library.count_failed_tagging(source),
-            ) else {
+            let Ok((count, failed)) = counts(cache, &id, &library, source) else {
                 pick.unknown += 1;
                 continue;
             };
@@ -272,13 +329,14 @@ impl Worker {
         &mut self,
         spec: &ModelSpec,
         fallback: Option<Vec<TaggingProblem>>,
+        preferred: Option<Device>,
     ) -> Option<PreparedModel> {
         if let Some(model) = self.store.ready(spec) {
             return Some(model);
         }
         self.end_session();
         let control = self.shared.control();
-        if control.paused || control.stop {
+        if control.paused || control.stop || control.preferred != preferred {
             return None;
         }
         let (confirmed, cancelled) = (control.download, control.cancelled);

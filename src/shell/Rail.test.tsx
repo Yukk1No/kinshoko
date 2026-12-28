@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it } from "vitest";
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import { Rail } from "./Rail";
 import { CaptureHistoryPanel } from "../desktop/CaptureHistoryPanel";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import type { GroupSummary } from "../bindings/GroupSummary";
 import { sealBookSVG } from "./sealbook";
 import { fakeBackend } from "../test/backend";
+import { resize } from "../test/platform";
+import { cssRule } from "../ui/cssRule";
 import railCss from "./rail.css?raw";
 
 const group = (id: string): GroupSummary => ({
@@ -48,6 +50,44 @@ const rail = (safeMode: boolean) =>
   );
 
 describe("图标轨", () => {
+  it("四个导航入口共用中段滚动区，品牌与安全模式、设置固定在外面", () => {
+    backend([], []);
+    render(
+      <Rail
+        section="subscriptions"
+        subscriptions={{ newCount: 1 }}
+        safeMode
+        onSection={() => {}}
+        onSafeMode={() => {}}
+        onSettings={() => {}}
+      />,
+    );
+    const nav = screen.getByRole("navigation");
+    const items = nav.querySelector(".k-scroll > .rail-items[data-k-scroll-viewport]");
+    expect(items?.querySelectorAll("button[data-section]")).toHaveLength(4);
+    expect(nav.querySelector(":scope > .brand")).toBeTruthy();
+    const foot = nav.querySelector(":scope > .rail-foot");
+    for (const name of ["安全模式：开启", "设置"])
+      expect(foot?.contains(screen.getByRole("button", { name }))).toBe(true);
+    const selected = screen.getByRole("button", { current: "page" });
+    Object.defineProperties(selected, { offsetTop: { value: 106 }, offsetHeight: { value: 32 } });
+    act(() => resize(selected));
+    const indicator = items?.querySelector<HTMLElement>(".rail-indicator");
+    expect(indicator?.style.transform).toBe("translateY(114px)");
+    expect(indicator?.style.height).toBe("16px");
+  });
+
+  it("矮窗收紧品牌、按钮与间距，只让导航滚动区收缩", () => {
+    const compact = railCss.split("@media (max-height: 340px) {")[1] ?? "";
+    expect(cssRule(railCss, ".rail-btn")).toMatchObject({ flex: "none", height: "var(--h-lg)" });
+    expect(cssRule(railCss, ".rail-foot").flex).toBe("none");
+    expect(cssRule(railCss, ".rail-nav")).toMatchObject({ width: "100%", flex: "0 1 auto" });
+    expect(cssRule(compact, ".rail")["padding-block"]).toBe("4px");
+    expect(cssRule(compact, ".rail .brand")).toMatchObject({ height: "var(--h)", "padding-top": "0" });
+    expect(cssRule(compact, ".rail-btn")).toMatchObject({ width: "var(--h)", height: "var(--h)" });
+    expect(cssRule(compact, ":is(.rail-items, .rail-foot)").gap).toBe("2px");
+  });
+
   it("封印书画的是原型的第五轮 A1 圆锁（合上为开启，翻开为关闭）", () => {
     backend([], []);
     rail(true);

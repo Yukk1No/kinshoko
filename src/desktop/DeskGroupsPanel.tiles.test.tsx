@@ -1,6 +1,8 @@
 import { act, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
+import { tipText } from "../test/tip";
 import {
+  capture,
   changed,
   closed,
   desk,
@@ -152,4 +154,39 @@ describe("参考组页：缩略图", () => {
       [false, false, true],
     ]);
   });
+});
+
+it("缺图的提示和读屏说明写明具体原因，仍能按原位置钉住", async () => {
+  desk.members = [closed("m1")];
+  desk.states = { m1: { kind: "unavailable", reason: { kind: "libraryMissing", root: "E:/art" } } };
+  await show();
+  const tile = screen.getByRole("button", { name: "钉住 第 1 张（主库）" });
+  const reason = "E:/art 处没有这个图库（移动盘没接上，或图库换了位置）";
+  expect(tile.getAttribute("aria-description")).toBe(reason);
+  expect(await tipText(tile)).toContain(reason);
+  await press(tile);
+  expect(ipc.repin).toHaveBeenCalledExactlyOnceWith("g1", "m1");
+});
+
+it("逐张说明未打开、连接失败、图库记录删除、原图缺失和截图缺失", async () => {
+  desk.members = [member("m1"), member("m2"), member("m3"), member("m4"), capture("m5"), member("m6")];
+  desk.states = {
+    m1: { kind: "unavailable", reason: { kind: "libraryNotRegistered" } },
+    m2: { kind: "unavailable", reason: { kind: "libraryUnavailable", cause: { code: "outdatedLibrary" } } },
+    m3: MISSING,
+    m4: { kind: "unavailable", reason: { kind: "originalMissing" } },
+    m5: { kind: "unavailable", reason: { kind: "captureMissing" } },
+    m6: SEALED,
+  };
+  await show();
+  expect(
+    [...memberGroup().querySelectorAll(".desk-plate-body")].map((tile) => tile.getAttribute("aria-description")),
+  ).toEqual([
+    "本设备没有打开这个图库",
+    "图库暂时无法连接：升级图库后即可查看图片",
+    "参考图已从图库中删除",
+    "原图文件缺失",
+    "参考组里的截图文件缺失",
+    null,
+  ]);
 });

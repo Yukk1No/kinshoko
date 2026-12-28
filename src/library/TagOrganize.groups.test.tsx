@@ -95,6 +95,8 @@ describe("标签分组", () => {
 
     const currentHair = await within(groups).findByRole("group", { name: "发色" });
     fireEvent.doubleClick(within(currentHair).getByRole("button", { name: /^发色/ }));
+    expect(within(groups).queryByRole("textbox", { name: "标签分组名称" })).toBeNull();
+    fireEvent.click(within(currentHair).getByRole("button", { name: "重命名标签分组“发色”" }));
     const rename = within(groups).getByRole("textbox", { name: "标签分组名称" });
     fireEvent.change(rename, { target: { value: "头发颜色" } });
     await changeGroups(() => fireEvent.keyDown(rename, { key: "Enter" }));

@@ -1,7 +1,15 @@
 /* 复合材质令牌：按钮、滑条把手、桌面与纸、折痕与托盘、中性画布上的卡片与浮岛，以及连续圆角的渐进增强。
    与 tokens.css 一起是令牌的唯一来源（design/ui-system/tokens.md「令牌来源」），在 src/styles.css 里紧跟 tokens.css 进 tokens 层。
    这里的值可以引用 tokens.css 的基础色；tokens.css 不引用这里。 */
+/* Resolve the ring on the wall too, where two neighbours share the scaled gap (two bands each). */
+:where(:root, .wall) {
+  --selection-step: min(2px, var(--wall-card-gap, 8px) / 4);
+  --selection-ring: 0 0 0 var(--selection-step) var(--wall), 0 0 0 calc(2 * var(--selection-step)) var(--accent);
+}
+
 :root {
+  --selection-ring-sheet: 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+
   /* 精确查找开启时的金色浅槽、图片大小滑条（#102 方案 C3） */
   --exact-on-bg: light-dark(rgba(227, 179, 79, 0.16), rgba(227, 179, 79, 0.18));
   --exact-on-ink: light-dark(#9a6a10, #e9c26e);
@@ -60,6 +68,20 @@
   /* 左栏的行（#635 甲 指示条）：悬停与选中都是平的 --hover 底，按下深一档。 */
   --row-press: light-dark(rgba(43, 39, 71, 0.11), rgba(244, 236, 220, 0.11));
   /* 子文件夹的折痕（#608）：每深一层，子文件夹那一块的左边一道纸边（一线暗、一线亮），往右 36 px 渐渐淡掉。 */
+  /* 明度尺：从黑到白十格，每格差 10（CIE L*）。是量明度的刻度，日夜相同 */
+  --value-scale: linear-gradient(
+    to right,
+    lab(5 0 0) 10%,
+    lab(15 0 0) 10% 20%,
+    lab(25 0 0) 20% 30%,
+    lab(35 0 0) 30% 40%,
+    lab(45 0 0) 40% 50%,
+    lab(55 0 0) 50% 60%,
+    lab(65 0 0) 60% 70%,
+    lab(75 0 0) 70% 80%,
+    lab(85 0 0) 80% 90%,
+    lab(95 0 0) 90%
+  );
   --crease: linear-gradient(to right, light-dark(rgba(43, 39, 71, 0.045), rgba(0, 0, 0, 0.22)), transparent 36px);
   --crease-edge:
     inset 1px 0 0 light-dark(rgba(43, 39, 71, 0.1), rgba(0, 0, 0, 0.5)),
@@ -71,6 +93,18 @@
     0 14px 28px -8px light-dark(rgba(43, 39, 71, 0.3), rgba(0, 0, 0, 0.6)),
     inset 0 1px 0 light-dark(#ffffff, rgba(244, 236, 220, 0.14));
   --drop-edge: inset 0 0 0 1.5px light-dark(rgba(43, 39, 71, 0.5), rgba(244, 236, 220, 0.45));
+  /* 从窗口外拖着文件时图片墙让出的那一格（src/wall/drop-slot.css）：其余图的压暗、凹槽、垫着的三张白纸与写字的一张。 */
+  --drop-dim: light-dark(rgba(0, 0, 0, 0.32), rgba(0, 0, 0, 0.42));
+  --drop-well: inset 0 1px 4px light-dark(rgba(43, 39, 71, 0.18), rgba(0, 0, 0, 0.5));
+  --drop-sheet-1: light-dark(#f4efe6, #262439);
+  --drop-sheet-2: light-dark(#f8f4ec, #2a273e);
+  --drop-sheet-3: light-dark(#fbf8f1, #2e2b43);
+  --drop-sheet-lift: 0 0 0 0.5px var(--sheet-edge), 0 1px 3px var(--sheet-drop), inset 0 1px 0 var(--sheet-light);
+  --drop-cover-top: light-dark(#fffefb, #37344d);
+  --drop-cover-bottom: light-dark(#fbf7ee, #302d44);
+  --drop-cover-lift:
+    0 0 0 0.5px var(--sheet-edge), 0 1px 2px var(--sheet-drop), 0 6px 14px -6px var(--sheet-edge),
+    inset 0 1px 0 var(--sheet-light);
   /* 图库托盘（#608，Lou 选甲）：库里的目录放进一块很浅的凹槽，图库标题行留在纸上。 */
   --lib-tray: light-dark(rgba(43, 39, 71, 0.028), rgba(0, 0, 0, 0.16));
   --lib-tray-edge:
@@ -129,6 +163,18 @@
     0 1px 2px light-dark(rgba(43, 39, 71, 0.06), rgba(0, 0, 0, 0.45)),
     0 4px 12px -2px light-dark(rgba(43, 39, 71, 0.09), rgba(0, 0, 0, 0.42)),
     inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.78), rgba(244, 236, 220, 0.1));
+  /* 图片四角的标记（card-marks.css）：88% 实纸，不做背景模糊，最难读的底上字色仍过 8:1；静止平贴只有一圈细边，指到时
+     能点的浮起。 */
+  --mark-flat: color-mix(in srgb, var(--surface) 88%, transparent);
+  --mark-up: color-mix(in srgb, var(--surface) 98%, transparent);
+  --mark-edge:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.26), rgba(244, 236, 220, 0.22)),
+    inset 0 1px 0 light-dark(rgba(255, 255, 255, 0.95), rgba(244, 236, 220, 0.12));
+  --mark-lift:
+    0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.34), rgba(244, 236, 220, 0.26)),
+    0 1px 2px light-dark(rgba(43, 39, 71, 0.24), rgba(0, 0, 0, 0.5)),
+    0 5px 12px -2px light-dark(rgba(43, 39, 71, 0.34), rgba(0, 0, 0, 0.6)),
+    inset 0 1px 0 light-dark(#ffffff, rgba(244, 236, 220, 0.16));
   --seg-thumb-in-glass: light-dark(#ffffff, rgba(244, 236, 220, 0.11));
   --seg-thumb-in-glass-shadow:
     0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.12), rgba(244, 236, 220, 0.14)),
@@ -173,9 +219,9 @@
   .k-tagging-dot,
   .k-tagging-activity,
   .k-range,
-  .wall-canvas > .card-sources,
-  .wall-canvas > .card-count,
-  .wall-canvas > .card-check,
+  .k-mark,
+  .k-mark-bar,
+  .k-mark-act,
   .wall-exit-track > .wall-exit-badge,
   .startup-bar,
   .startup-bar *,
@@ -191,7 +237,7 @@
   .k-switch-thumb,
   .k-badge,
   .k-pill,
-  .pw-artist-hero-avatar,
+  .pw-avatar,
   .pw-mini-avatar,
   .pw-dock-avatar,
   .pw-dock-avatar *,

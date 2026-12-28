@@ -1,13 +1,16 @@
-import { memo, type CSSProperties, type MouseEvent } from "react";
+import { memo, useRef, type CSSProperties, type MouseEvent, type RefObject } from "react";
 import { useTranslation } from "react-i18next";
-import { BookmarkCheck, BookmarkPlus, Check, Copy, Maximize, Pin, Trash } from "kubai-icons-react/line";
+import { ArrowDownToLine, Copy, Library, Maximize, Pin, Trash } from "kubai-icons-react/line";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import { captureThumbUrl } from "../ipc";
+import { CardCheck } from "../ui/CardMarks";
 import { MediaCardFrame } from "../ui/MediaCardFrame";
 import { Tip } from "../ui/Tip";
 import { WarnIcon } from "../ui/WarnIcon";
 import { ago } from "./relativeTime";
 import { captureRatio, captureTime, TALL_BELOW } from "./captureGallery";
+
+export type ThumbnailIssue = "failed" | "retrying";
 
 export type CaptureTileHandlers = {
   /** 点卡片主体：平时钉住或提到最前，多选时切换选中（由面板判断）。 */
@@ -17,20 +20,20 @@ export type CaptureTileHandlers = {
   onCollect: (entry: CaptureEntry) => void;
   onPreview: (id: string) => void;
   onDelete: (id: string) => void;
-  onMissing: (id: string) => void;
+  onThumbnail: (id: string, issue: ThumbnailIssue | undefined) => void;
 };
 
 /**
  * 截图侧栏里的一张卡片（#149）：`MediaCardFrame`（`surface="sheet"`）上铺满整张图，画幅取截图的比例并夹紧。
- * 四角是纸面轻玻璃的小控件，只给指针用（`tabIndex={-1}`），每张卡片只占一个 Tab 位，键盘走卡片焦点、快捷键与右键菜单：
- * 左上多选圈、右上删除、左下已钉住 / 已收藏、底边居中复制 · 收藏 · 查看大图。
+ * 四角的分工与材质同别的页面（`CardMarks.tsx`），只给指针用（`tabIndex={-1}`），每张卡片只占一个 Tab 位，键盘走卡片焦点、
+ * 快捷键与右键菜单：左下已钉住 / 已收藏、右上勾、右下一条动作。最常用的收藏贴着角，删除在离角最远的一头。
  */
 export const CaptureTile = memo(function CaptureTile({
   entry,
   selected,
   multi,
   thumbPx,
-  missing,
+  issue,
   flash = false,
   collectBlocked,
   libraryName,
@@ -41,17 +44,19 @@ export const CaptureTile = memo(function CaptureTile({
   multi: boolean;
   /** 缩略图要的设备像素宽（卡宽 × DPR）。 */
   thumbPx: number;
-  /** 图读不出来：斜纹加警示图标，只留删除。 */
-  missing: boolean;
+  /** 重试读成功前仍禁用依赖图片的动作。 */
+  issue?: ThumbnailIssue;
   /** 刚被钉图菜单“在 Kinshoko 中打开”找出来：闪一下。 */
   flash?: boolean;
   /** 收藏用不了时的原因（没有图库、所在图库暂时用不了）；能收藏时为 null。 */
   collectBlocked: string | null;
   libraryName: (libraryId: string) => string | null;
-  handlers: CaptureTileHandlers;
+  handlers: RefObject<CaptureTileHandlers>;
 }) {
   const { t } = useTranslation("desktop", { keyPrefix: "history" });
   const { id, width, height, pinned } = entry;
+  const openRef = useRef<HTMLButtonElement>(null);
+  const missing = issue !== undefined;
   const collected = entry.collectionState === "collected" && entry.collected.length > 0;
   const time = captureTime(entry.createdAt);
   const ratio = captureRatio(entry);
@@ -93,55 +98,74 @@ export const CaptureTile = memo(function CaptureTile({
       data-flash={flash || undefined}
       style={{ "--capture-ratio": ratio.toFixed(4) } as CSSProperties}
       corners={{
-        topStart: (
-          <Tip label={selected ? t("deselect") : t("select")} side="top" focus={false}>
-            <button
-              type="button"
-              className="capture-tile-check"
-              role="checkbox"
-              aria-checked={selected}
-              aria-label={selected ? t("deselect") : t("select")}
-              tabIndex={-1}
-              data-kubai-trigger
-              onClick={() => handlers.onToggle(id)}
-            >
-              <Check size={12} strokeWidth={2} trigger="parent" aria-hidden="true" />
-            </button>
-          </Tip>
+        topStart: issue === "failed" && (
+          <button
+            type="button"
+            className="k-mark"
+            tabIndex={-1}
+            onClick={() => {
+              openRef.current?.focus({ preventScroll: true });
+              handlers.current.onThumbnail(id, "retrying");
+            }}
+          >
+            <span className="k-mark-text">{t("retry")}</span>
+          </button>
         ),
         topEnd: (
-          <Tip label={t("delete")} keys="Delete" side="top" focus={false}>
-            <button
-              type="button"
-              className="capture-tile-remove"
-              aria-label={t("deleteItemLabel", { time })}
-              tabIndex={-1}
-              data-kubai-trigger
-              onClick={() => handlers.onDelete(id)}
-            >
-              <Trash size={13} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-            </button>
+          <Tip label={selected ? t("deselect") : t("select")} side="top" focus={false}>
+            <CardCheck
+              id={undefined}
+              checked={selected}
+              label={selected ? t("deselect") : t("select")}
+              onToggle={() => handlers.current.onToggle(id)}
+            />
           </Tip>
         ),
         bottomStart: (pinned || collected) && (
-          <div className="capture-tile-status" aria-hidden="true">
-            {pinned && <Pin size={12} strokeWidth={1.75} trigger="none" />}
-            {collected && <BookmarkCheck size={12} strokeWidth={1.75} trigger="none" />}
+          <div className="k-mark capture-tile-status" aria-hidden="true">
+            {pinned && <Pin size={12} strokeWidth={2} trigger="none" />}
+            {collected && <Library size={12} strokeWidth={2} trigger="none" />}
           </div>
         ),
-        bottomCenter: (
-          <div className="capture-tile-bar">
+        bottomEnd: (
+          <div className="k-mark-bar">
+            <Tip label={t("delete")} keys="Delete" side="top" focus={false}>
+              <button
+                type="button"
+                className="k-mark-act is-danger"
+                aria-label={t("deleteItemLabel", { time })}
+                tabIndex={-1}
+                data-kubai-trigger
+                onClick={() => handlers.current.onDelete(id)}
+              >
+                <Trash size={14} strokeWidth={2} trigger="parent" aria-hidden="true" />
+              </button>
+            </Tip>
+            <span className="k-mark-sep" aria-hidden="true" />
+            <Tip label={t("preview")} keys="Space" side="top" focus={false}>
+              <button
+                type="button"
+                className="k-mark-act"
+                aria-label={t("preview")}
+                aria-disabled={missing || undefined}
+                tabIndex={-1}
+                data-kubai-trigger
+                onClick={() => !missing && handlers.current.onPreview(id)}
+              >
+                <Maximize size={14} strokeWidth={2} trigger="parent" aria-hidden="true" />
+              </button>
+            </Tip>
             <Tip label={t("copy")} keys="Ctrl+C" side="top" focus={false}>
               <button
                 type="button"
-                className="capture-tile-bar-btn"
+                className="k-mark-act"
                 aria-label={t("copy")}
                 aria-disabled={missing || undefined}
                 tabIndex={-1}
                 data-kubai-trigger
-                onClick={() => !missing && handlers.onCopy(id)}
+                onClick={() => !missing && handlers.current.onCopy(id)}
               >
-                <Copy size={13} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+                <Copy size={14} strokeWidth={2} trigger="parent" aria-hidden="true" />
               </button>
             </Tip>
             <Tip
@@ -151,31 +175,14 @@ export const CaptureTile = memo(function CaptureTile({
             >
               <button
                 type="button"
-                className={`capture-tile-bar-btn${collected ? " is-done" : ""}`}
+                className="k-mark-act"
                 aria-label={collected ? t("collectElsewhere") : t("collect")}
                 aria-disabled={blocked || undefined}
                 tabIndex={-1}
                 data-kubai-trigger
-                onClick={() => !blocked && handlers.onCollect(entry)}
+                onClick={() => !blocked && handlers.current.onCollect(entry)}
               >
-                {collected ? (
-                  <BookmarkCheck size={13} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-                ) : (
-                  <BookmarkPlus size={13} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-                )}
-              </button>
-            </Tip>
-            <Tip label={t("preview")} keys="Space" side="top" focus={false}>
-              <button
-                type="button"
-                className="capture-tile-bar-btn"
-                aria-label={t("preview")}
-                aria-disabled={missing || undefined}
-                tabIndex={-1}
-                data-kubai-trigger
-                onClick={() => !missing && handlers.onPreview(id)}
-              >
-                <Maximize size={13} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+                <ArrowDownToLine size={14} strokeWidth={2} trigger="parent" aria-hidden="true" />
               </button>
             </Tip>
           </div>
@@ -186,11 +193,12 @@ export const CaptureTile = memo(function CaptureTile({
         <button
           type="button"
           className="k-media-card-open capture-tile-open"
+          ref={openRef}
           aria-label={label}
           aria-pressed={multi ? selected : undefined}
-          onClick={(e) => handlers.onOpen(id, e)}
+          onClick={(e) => handlers.current.onOpen(id, e)}
         >
-          {missing ? (
+          {issue === "failed" ? (
             <span className="capture-tile-missing">
               <WarnIcon size={16} />
             </span>
@@ -201,7 +209,8 @@ export const CaptureTile = memo(function CaptureTile({
               alt=""
               loading="lazy"
               draggable={false}
-              onError={() => handlers.onMissing(id)}
+              onError={() => handlers.current.onThumbnail(id, "failed")}
+              onLoad={missing ? () => handlers.current.onThumbnail(id, undefined) : undefined}
             />
           )}
         </button>

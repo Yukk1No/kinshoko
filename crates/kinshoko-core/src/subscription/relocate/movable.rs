@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::library::{MovableImage, ReceivedPageRef};
+use crate::library::{Library, MovableImage, ReceivedPageRef};
 use crate::reference_groups::ReferenceGroupUsage;
 use crate::subscription::store::{OldPage, Store, StoreError};
 
@@ -10,9 +10,9 @@ use super::{ImageAt, Libraries};
 
 pub(super) type WorkKey = (String, String, String, String); // 订阅、库、来源、作品
 
-pub(super) struct Plan {
+pub(super) struct Plan<T> {
     pub(super) pages: Vec<OldPage>,
-    pub(super) images: HashMap<ImageAt, MovableImage>,
+    pub(super) images: HashMap<ImageAt, T>,
     pub(super) movable: HashSet<WorkKey>,
 }
 
@@ -31,9 +31,14 @@ pub(super) fn plan<E>(
     libraries: &dyn Libraries<Error = E>,
     usage: &dyn ReferenceGroupUsage,
     ids: &[String],
-) -> Result<Plan, StoreError> {
+) -> Result<Plan<MovableImage>, StoreError> {
     let pages = store.old_pages(ids)?;
-    let mut each = plans(libraries, usage, vec![pages]);
+    let mut each = plan_groups(libraries, vec![pages], |library, wanted| {
+        wanted
+            .iter()
+            .map(|&(id, refs)| library.movable_image(id, refs, usage).ok().flatten())
+            .collect()
+    });
     Ok(each.pop().expect("one plan per group"))
 }
 
@@ -42,7 +47,17 @@ pub(super) fn plans<E>(
     libraries: &dyn Libraries<Error = E>,
     usage: &dyn ReferenceGroupUsage,
     groups: Vec<Vec<OldPage>>,
-) -> Vec<Plan> {
+) -> Vec<Plan<()>> {
+    plan_groups(libraries, groups, |library, wanted| {
+        library.movable_flags(wanted, usage)
+    })
+}
+
+fn plan_groups<E, T>(
+    libraries: &dyn Libraries<Error = E>,
+    groups: Vec<Vec<OldPage>>,
+    read: impl Fn(&Library, &[(&str, &[ReceivedPageRef])]) -> Vec<Option<T>>,
+) -> Vec<Plan<T>> {
     let refs: Vec<BTreeMap<ImageAt, Vec<ReceivedPageRef>>> =
         groups.iter().map(Vec::as_slice).map(page_refs).collect();
     // 旧库 → （第几组，图，指着它的页）。
@@ -56,14 +71,14 @@ pub(super) fn plans<E>(
             ));
         }
     }
-    let mut images: Vec<HashMap<ImageAt, MovableImage>> =
-        groups.iter().map(|_| HashMap::new()).collect();
+    let mut images: Vec<HashMap<ImageAt, T>> = groups.iter().map(|_| HashMap::new()).collect();
     for (library_id, wanted) in by_library {
         // 旧库没打开：这些图留在原处，下次再看。
         let _ = libraries.with(library_id, &mut |library| {
-            for &(group, image_id, pages) in &wanted {
+            let requests: Vec<_> = wanted.iter().map(|&(_, id, pages)| (id, pages)).collect();
+            for (&(group, image_id, _), found) in wanted.iter().zip(read(library, &requests)) {
                 // 看不了的那张留在原处，同库别的图照看。
-                if let Ok(Some(found)) = library.movable_image(image_id, pages, usage) {
+                if let Some(found) = found {
                     images[group].insert((library_id.to_owned(), image_id.to_owned()), found);
                 }
             }
@@ -97,7 +112,7 @@ fn page_refs(pages: &[OldPage]) -> BTreeMap<ImageAt, Vec<ReceivedPageRef>> {
 }
 
 /// 定下哪些作品能移：`images` 是旧库里能移的图。
-pub(super) fn settle(pages: Vec<OldPage>, images: HashMap<ImageAt, MovableImage>) -> Plan {
+pub(super) fn settle<T>(pages: Vec<OldPage>, images: HashMap<ImageAt, T>) -> Plan<T> {
     let mut movable: HashSet<WorkKey> = pages.iter().map(key).collect();
     // 几条订阅把同一个作品收进了不同的旧库、现在又收进同一个库：只移第一份，别的留下。
     let mut first: HashMap<(String, String, String), WorkKey> = HashMap::new();

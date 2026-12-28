@@ -104,6 +104,16 @@ describe("对话框外壳的节奏", () => {
     expect(narrow?.trim()).toBe("flex-wrap: wrap;");
   });
 
+  it("提醒正文里的预览不缩扁，移入正文的说明与标题仍隔组内距", () => {
+    expect(cssRule(uiDock, ".k-dialog.is-alert .k-dialog-body > *")["flex-shrink"]).toBe("0");
+    expect(cssRule(uiDock, ".k-dialog-head.has-description")["margin-bottom"]).toBe(
+      "calc(var(--dialog-gap-in) - var(--dialog-gap))",
+    );
+    expect(uiDock).toMatch(
+      /@media \(max-height: 340px\) \{\s*\.k-dialog\.is-alert \{[^}]*max-height: calc\(100vh - 24px\)/,
+    );
+  });
+
   it("正文是唯一会滚的一段，标题和底栏不缩也不滚", () => {
     const body = cssRule(uiDock, ".k-dialog-body");
     expect(body.overflow).toBe("auto");

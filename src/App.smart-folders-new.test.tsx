@@ -1,17 +1,19 @@
 // 新建智能文件夹的对话框（Q113）：名称、位置、条件和里面的图在一屏，一次确认；取消后什么都没变。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { App } from "./App";
 import {
   boxConditions,
   chips,
   commonTag,
+  deferred,
   dialogParts,
   menuItem,
   newDialog,
   openL1,
   previewQuery,
+  resolved,
   smartApp,
   smartFolder,
   smartFolders,
@@ -228,6 +230,70 @@ describe("打开新建智能文件夹的对话框", () => {
 });
 
 describe("名称", () => {
+  const pair = { exact: false, conditions: ["红发", "侧脸"].flatMap((text) => textQuery(text).conditions) };
+
+  it("新条件解析前旧名称只作展示，按钮和回车都等到当前名称才提交", async () => {
+    const fake = smartApp();
+    render(<App />);
+    const { name, write, confirm } = dialogParts(await newInPeople());
+    write("红发");
+    await waitFor(() => expect(name.value).toBe("红发"));
+    const pending = deferred<ReturnType<typeof resolved>>();
+    fake.on("workspace_resolve", () => pending.promise);
+    write("侧脸");
+    expect(name.value).toBe("红发");
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(confirm);
+    fireEvent.keyDown(name, { key: "Enter" });
+    expect(fake.calls("create_smart_folder")).toEqual([]);
+    pending.resolve(resolved(pair));
+    await waitFor(() => expect(name.value).toBe("红发 侧脸"));
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(fake.calls("create_smart_folder")[0]?.args.edit).toMatchObject({ name: "红发 侧脸", query: pair }),
+    );
+  });
+
+  it("解析失败不能沿用旧名称，手写名仍能提交，输入法选字不提交", async () => {
+    const fake = smartApp();
+    render(<App />);
+    const dialog = await newInPeople();
+    const { name, write, confirm } = dialogParts(dialog);
+    write("红发");
+    await waitFor(() => expect(name.value).toBe("红发"));
+    fake.on("workspace_resolve", () => Promise.reject({ code: "message", message: "条件读不到" }));
+    write("侧脸");
+    await within(dialog).findByText(/条件读不到/);
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(name, { target: { value: "主角 头像" } });
+    expect(confirm.disabled).toBe(false);
+    fireEvent.keyDown(name, { key: "Enter", isComposing: true });
+    expect(fake.calls("create_smart_folder")).toEqual([]);
+    fireEvent.keyDown(name, { key: "Enter" });
+    await waitFor(() =>
+      expect(fake.calls("create_smart_folder")[0]?.args.edit).toMatchObject({ name: "主角 头像", query: pair }),
+    );
+  });
+
+  it("较早的解析晚回不会覆盖手写名", async () => {
+    const fake = smartApp();
+    render(<App />);
+    const { name, write, confirm } = dialogParts(await newInPeople());
+    const old = deferred<ReturnType<typeof resolved>>();
+    fake.on("workspace_resolve", () => old.promise);
+    write("红发");
+    await waitFor(() => expect(fake.calls("workspace_resolve").at(-1)?.args.input).toEqual(textQuery("红发")));
+    fireEvent.change(name, { target: { value: "主角" } });
+    fake.on("workspace_resolve", () => resolved(pair));
+    write("侧脸");
+    await act(async () => old.resolve(resolved(textQuery("红发"))));
+    expect(name.value).toBe("主角");
+    fireEvent.click(confirm);
+    await waitFor(() =>
+      expect(fake.calls("create_smart_folder")[0]?.args.edit).toMatchObject({ name: "主角", query: pair }),
+    );
+  });
+
   it("没写过时跟着条件变；写过就不动，清空后又跟着条件", async () => {
     smartApp({ commonTags: [commonTag("红发", 3)] });
     render(<App />);

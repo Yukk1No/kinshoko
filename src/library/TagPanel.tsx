@@ -1,5 +1,5 @@
 import { InspectorName, InspectorTags } from "../shell/InspectorDetails";
-import { use, useEffect, useRef, useState, type ReactNode } from "react";
+import { use, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TagEdit } from "../bindings/TagEdit";
 import type { TagLabel } from "../bindings/TagLabel";
@@ -14,8 +14,9 @@ import { LIMIT, useCandidateState } from "../search/useCandidates";
 import { useUiLang } from "../i18n";
 import { candidateHint, tagOption } from "../search/tagOptions";
 import { Combobox, type ComboboxOption } from "../ui/Combobox";
-import { chipBand, TagChip } from "../tags/TagChip";
+import { TagChip } from "../tags/TagChip";
 import { UntranslatedRename } from "../tags/UntranslatedRename";
+import { DEFAULT_TAG_DISPLAY } from "../tags/tagConfidence";
 import { useTagDisplay } from "../tags/TagDisplayContext";
 import { useCanActOnSelection } from "../wall/SelectionActionGate";
 import { AtSign, Ban, Check, ChevronDown, Plus, Sparkles, Undo2 } from "kubai-icons-react/line";
@@ -25,7 +26,7 @@ import { InspectorFit } from "./InspectorFit";
 import { PrimaryTags, splitTags } from "./PrimaryTags";
 import { PartialTags, SharedTags } from "./SharedTags";
 import { AliasEditor } from "./TagAliasEditor";
-import { decisionOf, groupByStanding, NAMESPACES, ordered, parseTyped } from "./tagPanelInput";
+import { decisionOf, deriveTagPanel, NAMESPACES, parseTyped } from "./tagPanelInput";
 import { foldLevels, useTagFold } from "./tagFold";
 import { tagFind, TagSearchContext } from "./tagSearch";
 
@@ -58,6 +59,7 @@ type Props = {
 
 /** 写了类别前缀时取多少个候选再按类别筛（后端只按名称截断）。 */
 const PREFIXED_POOL = 500;
+const EMPTY_PANEL = deriveTagPanel(null, [], DEFAULT_TAG_DISPLAY);
 
 const byId = (tag: TagLabel): TagRef => ({ kind: "id", id: tag.id });
 
@@ -95,10 +97,16 @@ export function TagPanel({
   const tagSearch = use(TagSearchContext);
   const identityKey = JSON.stringify([libraryId, frozen?.revision ?? ids, safe, generation]);
   const currentKey = useRef(identityKey);
-  currentKey.current = identityKey;
-  useEffect(() => {
+  // 换图再回来、输入后又清空，也不能让旧回执覆盖这次编辑。
+  const draftVersion = useRef(0);
+  const changeText = (value: string) => {
+    draftVersion.current++;
+    setText(value);
+  };
+  useLayoutEffect(() => {
     currentKey.current = identityKey;
     return () => {
+      draftVersion.current++;
       currentKey.current = "";
     };
   }, [identityKey]);
@@ -115,6 +123,16 @@ export function TagPanel({
     onError,
   );
 
+  const panel = useMemo(
+    () => (tags ? deriveTagPanel(tags, identities, display) : EMPTY_PANEL),
+    [tags, identities, display],
+  );
+  const { byLocalId, primary, general, groups } = panel;
+  const shared = useMemo(
+    () => splitTags(tallies?.filter((entry) => entry.count === count) ?? [], (entry) => entry.tag),
+    [tallies, count],
+  );
+
   // 换了选中的图，别名编辑跟着关掉。在渲染中比较，换图的这一帧就不显示上一张的编辑。
   const [aliasImage, setAliasImage] = useState(single);
   if (aliasImage !== single) {
@@ -122,17 +140,24 @@ export function TagPanel({
     setAliasFor(null);
   }
 
-  const edit = (edits: TagEdit[]) =>
-    (frozen ? frozen.edit(edits) : editTags(libraryId, ids, edits)).then(
+  const edit = (edits: TagEdit[]) => {
+    const submitted = ++draftVersion.current;
+    return (frozen ? frozen.edit(edits) : editTags(libraryId, ids, edits)).then(
       () => {
         if (currentKey.current !== identityKey) return;
         setRefresh((n) => n + 1);
         onEdited?.();
       },
       (e) => {
-        if (currentKey.current === identityKey) onError(e);
+        // 真实写入失败始终上报，只有草稿恢复受当前选区和后续输入限制。
+        onError(e);
+        if (currentKey.current === identityKey && draftVersion.current === submitted) {
+          setText(text);
+          setNamespace(namespace);
+        }
       },
     );
+  };
 
   // 写了类别前缀的按前缀，否则按新建项上选的类别。
   const parsed = parseTyped(text, (value) => t(`namespace.${value}`));
@@ -151,13 +176,13 @@ export function TagPanel({
     if (currentKey.current === identityKey) setRefresh((n) => n + 1);
   };
   const renameFor = (tag: TagLabel) => {
-    const identity = identities.find((entry) => entry.localTagId === tag.id);
+    const identity = byLocalId.get(tag.id)?.[0];
     return identity && { catalogId: identity.catalogId, onSaved: renamed };
   };
 
   // 添加标签的候选：已经有的标签不列；最后是新建项，输入的正是某个标签的名称或别名时不给。
   const query = parsed.name;
-  const has = new Set(single ? tags?.tags.map((entry) => entry.tag.id) : []);
+  const has = single ? panel.existing : EMPTY_PANEL.existing;
   const keepKind = (c: { tag: TagLabel }) => parsed.namespace === null || c.tag.namespace === parsed.namespace;
   // 已经有的标签之后要去掉：多取这么多个，去掉后仍能列满。写了类别前缀时，候选在截断之后才按类别筛，
   // 排在前面的别的类别会把这个类别挤掉：多取一大截再筛。
@@ -218,6 +243,7 @@ export function TagPanel({
             aria-checked={value === kind}
             className="k-tag-kind"
             onClick={() => {
+              draftVersion.current++;
               if (parsed.namespace) setText(query);
               setNamespace(value);
             }}
@@ -258,7 +284,7 @@ export function TagPanel({
   const chip = ({ tag, origins }: ImageTag, meter: boolean, bare = false) => {
     const manual = origins.some((o) => o.kind === "manual");
     const name = tagName(tag);
-    const unified = identities.filter((identity) => identity.localTagId === tag.id);
+    const unified = byLocalId.get(tag.id) ?? [];
     // 属性表里的作者、角色、作品（Q94）：点名称到全部图片查这个标签。
     const catalogIds = unified.map((identity) => identity.catalogId);
     const find = bare ? tagFind(tagSearch, libraryId, single, catalogIds, t("panel.findLabel", { name })) : undefined;
@@ -360,17 +386,9 @@ export function TagPanel({
       />
     );
   };
-  // 作者、角色、作品排在上面，一般标签留在标签区。
-  const all = tags?.tags ?? [];
-  const { primary, general } = splitTags(ordered(all), (entry) => entry.tag);
-  const shared = splitTags(tallies?.filter((entry) => entry.count === count) ?? [], (entry) => entry.tag);
   const grouped = display.style === "grouped";
-  const groups = groupByStanding(general);
   const last = groups.at(-1);
-  // 地方不够时先收紧间距，再整档收起低可信、中可信的标签；分档按画师在设置里定的界线。
-  const inBand = (band: string) => general.filter((entry) => chipBand(entry.origins, display) === band).length;
-  const [low, mid] = single ? [inBand("low"), inBand("mid")] : [0, 0];
-  const excluded = single ? (tags?.rejected.length ?? 0) : 0;
+  const { low, mid, excluded } = single ? panel : EMPTY_PANEL;
   const levels = foldLevels({ low, mid, excluded });
   const { tight, fold } = useTagFold(foldBox, single !== null, levels, tags);
   const open = unfolded && fold > 0;
@@ -403,7 +421,7 @@ export function TagPanel({
       {(single !== null || lead || shared.primary.length > 0) && (
         <InspectorName actions={single !== null && actions}>
           {lead}
-          {title && (tags || failed) && !all.some((entry) => entry.tag.namespace === "artist") && (
+          {title && (tags || failed) && !primary.some((row) => row.namespace === "artist") && (
             <h2 className="insp-file-name">{title}</h2>
           )}
           <PrimaryTags rows={primary} stale={stale} chip={(entry) => chip(entry, grouped, true)} />
@@ -454,10 +472,10 @@ export function TagPanel({
                   </div>
                 ))
               : // 只有一级标签时不写“还没有标签”：上面的属性表里已经有了。
-                (general.length > 0 || all.length === 0) && (
+                (general.length > 0 || tags.tags.length === 0) && (
                   <ul className="tag-list k-tag-chips" aria-label={t("panel.active")} aria-busy={stale} inert={stale}>
-                    {all.length === 0 && <EmptyState as="li" size="list" title={t("panel.empty")} />}
-                    {ordered(general).map((entry) => chip(entry, false))}
+                    {tags.tags.length === 0 && <EmptyState as="li" size="list" title={t("panel.empty")} />}
+                    {general.map((entry) => chip(entry, false))}
                     {general.length > 0 && more}
                   </ul>
                 )}
@@ -514,7 +532,7 @@ export function TagPanel({
             leading={<Plus size={16} aria-hidden="true" trigger="none" strokeWidth={1.75} />}
             options={addOptions}
             empty={candidateHint(candidates, t("panel.noMatch"))}
-            onValueChange={setText}
+            onValueChange={changeText}
             onSelect={(option, event) => decide(decisionOf(event), option.tag ? byId(option.tag) : typed())}
             onKeyDown={(e) => {
               // 只有还在等候选时可以按名称快速输入。读取失败或视角作废后，保留输入，不修改标签。
@@ -522,7 +540,7 @@ export function TagPanel({
                 e.preventDefault();
                 if (candidates.status === "pending") decide(decisionOf(e));
               }
-              if (e.key === "Escape") setText("");
+              if (e.key === "Escape") changeText("");
             }}
           />
         </div>

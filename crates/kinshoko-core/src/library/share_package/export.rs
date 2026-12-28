@@ -65,41 +65,76 @@ fn folders_and_members(conn: &rusqlite::Connection) -> Result<FolderMembers, Err
     Ok((folders, members))
 }
 
+fn shareable_link(link: &str) -> bool {
+    let link = link.trim_start_matches(|c: char| c.is_whitespace() || c.is_control());
+    !link.starts_with(['/', '\\'])
+        && !link
+            .get(..5)
+            .is_some_and(|scheme| scheme.eq_ignore_ascii_case("file:"))
+        && !matches!(link.as_bytes(), [drive,b':',..] if drive.is_ascii_alphabetic())
+}
+
 fn content(
     library: &Library,
     options: ShareExportOptions,
     catalog: Option<&CatalogInspection>,
     groups: &[CatalogGroupDefinition],
-) -> Result<(ShareContent, Vec<Row>), Error> {
+    progress: &mut dyn FnMut(ShareProgress) -> Result<(), PackageError>,
+) -> Result<(ShareContent, Vec<Row>), SharePackageError> {
     let mut conn = library.inner.readers.get();
     // 元数据分几条查询读：放进同一个读事务，WAL 下就是一个一致快照，
     // 不然并发的导入写入会让文件夹与归属关系对不上。
-    let tx = conn.transaction()?;
+    let tx = conn.transaction().map_err(Error::from)?;
+    progress(ShareProgress {
+        done_bytes: 0,
+        total_bytes: 0,
+        done_files: 0,
+        total_files: 0,
+    })?;
     let rows = live_rows(&tx)?;
     let (folders, members) = folders_and_members(&tx)?;
     let library_id = library.info().id.clone();
     let mut images = Vec::with_capacity(rows.len());
-    for row in &rows {
-        let mut snapshot = package::snapshot(&tx, &row.id)?;
-        if let Some(catalog) = catalog {
-            catalog
-                .apply_content_definitions(&library_id, &mut snapshot)
-                .map_err(Error::tag_definitions)?;
+    let start = ShareProgress {
+        done_bytes: 0,
+        total_bytes: rows.iter().map(|r| r.size).sum(),
+        done_files: 0,
+        total_files: rows.len() as u64,
+    };
+    let mut resolve = catalog.map(|c| c.content_resolver(&library_id));
+    let mut batch = package::SnapshotBatch::default();
+    for chunk in rows.chunks(128) {
+        progress(start)?;
+        let snapshots = batch.load(
+            &tx,
+            &library_id,
+            chunk.iter().map(|r| r.id.as_str()),
+            &mut |tag| {
+                if let Some(resolve) = &mut resolve {
+                    resolve(tag).map_err(Error::tag_definitions)?;
+                }
+                Ok(())
+            },
+        )?;
+        for (row, mut snapshot) in chunk.iter().zip(snapshots) {
+            if !options.include_notes {
+                snapshot.note = None;
+            }
+            if options.include_source_links {
+                snapshot.source_links.retain(|link| shareable_link(link));
+            } else {
+                snapshot.source_links.clear();
+            }
+            images.push(ShareImage {
+                id: row.id.clone(),
+                file: entry_name(row),
+                size: row.size,
+                folders: members.get(&row.id).cloned().unwrap_or_default(),
+                snapshot,
+            });
         }
-        if !options.include_notes {
-            snapshot.note = None;
-        }
-        if !options.include_source_links {
-            snapshot.source_links.clear();
-        }
-        images.push(ShareImage {
-            id: row.id.clone(),
-            file: entry_name(row),
-            size: row.size,
-            folders: members.get(&row.id).cloned().unwrap_or_default(),
-            snapshot,
-        });
     }
+    progress(start)?;
     let smart_folders = smart_folders::export(
         &tx,
         &library_id,
@@ -109,6 +144,7 @@ fn content(
         &images,
         &folders,
     )?;
+    progress(start)?;
     Ok((
         ShareContent {
             content_version: CONTENT_VERSION,
@@ -141,6 +177,7 @@ impl Library {
         let tx = conn.transaction()?;
         let rows = live_rows(&tx)?;
         Ok(SharePackagePreview {
+            package_id: None,
             library_name: self.info().name.clone(),
             image_count: rows.len() as u64,
             total_bytes: rows.iter().map(|row| row.size).sum(),
@@ -161,14 +198,14 @@ impl Library {
         volume: VolumeLimits,
         progress: &mut dyn FnMut(ShareProgress) -> Result<(), PackageError>,
     ) -> Result<(), SharePackageError> {
-        let (mut content, rows) = content(self, options, catalog, groups)?;
+        let (mut content, rows) = content(self, options, catalog, groups, progress)?;
         let total_bytes: u64 = rows.iter().map(|row| row.size).sum();
         let total_files = rows.len() as u64;
         // 清单序列化不依赖写原图的结果，先序列化并核对上限：超大清单在写原图之前拒绝。
         content.exported_at = now_ms();
         let bytes = serde_json::to_vec(&content).map_err(|e| damaged(e.to_string()))?;
         if bytes.len() as u64 > CONTENT_LIMIT {
-            return Err(damaged("内容清单超过单个分享包的上限"));
+            return Err(SharePackageError::ContentTooLarge);
         }
         // ZIP 本地头与中央目录另占少量字节；清单按未压缩大小计入（压缩只会更小），
         // 再按条目数留出上限的保守估计做预检。

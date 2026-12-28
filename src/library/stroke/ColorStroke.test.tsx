@@ -14,7 +14,7 @@ const COLORS: PaletteColor[] = [
   { hex: "#c4473a", share: 0.4 },
 ];
 
-function Card({ imageId }: { imageId: string }) {
+function Card({ imageId, values }: { imageId: string; values?: boolean }) {
   const [active, setActive] = useState(-1);
   return (
     <ColorStroke
@@ -23,6 +23,7 @@ function Card({ imageId }: { imageId: string }) {
       colors={COLORS}
       loading={false}
       active={active}
+      values={values}
       onActive={setActive}
       onCopy={() => {}}
     />
@@ -124,6 +125,45 @@ describe("一笔色卡", () => {
     expect(visible()).toHaveLength(1);
   });
 
+  it("看明度时换成一幅灰的：每种颜色是同样明度的灰；画好之前留着平常那幅，关掉就回来", () => {
+    const view = render(<Card imageId="values" />);
+    finish();
+    view.rerender(<Card imageId="values" values />);
+    expect(pending()).toMatchObject([
+      {
+        ...strokeStyle("values"),
+        focus: -1,
+        colors: [
+          { hex: "#484848", share: 0.6 },
+          { hex: "#717171", share: 0.4 },
+        ],
+      },
+    ]);
+    expect(showing()!.colors).toEqual(COLORS);
+    finish();
+    expect(showing()!.colors).not.toEqual(COLORS);
+    expect(visible()).toHaveLength(1);
+    view.rerender(<Card imageId="values" />);
+    expect(pending()).toHaveLength(0);
+    expect(showing()!.colors).toEqual(COLORS);
+  });
+
+  it("看明度时悬停、聚焦一种颜色不退淡别的，也不去画退淡的那几幅；关掉后照旧退淡", () => {
+    const view = render(<Card imageId="compare" values />);
+    finish();
+    finish();
+    const gray = showing();
+    fireEvent.pointerEnter(button(1));
+    fireEvent.focus(button(1));
+    expect(pending()).toHaveLength(0);
+    expect(showing()).toBe(gray);
+    view.rerender(<Card imageId="compare" />);
+    expect(pending().map(({ focus }) => focus)).toEqual([1]);
+    finish();
+    expect(showing()!.focus).toBe(1);
+    finish();
+  });
+
   it("系统切到夜间就重画一幅夜间的，切回日间不用再画", () => {
     render(<Card imageId="theme" />);
     finish();
@@ -152,6 +192,18 @@ describe("一笔色卡", () => {
     expect(showing()!.width).toBe(280);
     finish();
     expect(showing()!.width).toBe(360);
+  });
+
+  it("灰的那幅画不成时，按钮铺平涂的灰，读屏的名称仍是原来的色值", () => {
+    render(<Card imageId="broken-values" values />);
+    finish();
+    const strip = screen.getByRole("group");
+    expect(strip.hasAttribute("data-flat")).toBe(false);
+    handed++;
+    act(() => workers().at(-1)!.fail());
+    expect(strip.hasAttribute("data-flat")).toBe(true);
+    expect(button(1).style.getPropertyValue("--own")).toBe("#717171");
+    expect(button(1).getAttribute("aria-label")).toBe("复制 #C4473A");
   });
 
   it("后台画不成时按钮铺平涂的颜色，仍是那几个按钮；重画成了就换回来", () => {

@@ -5,10 +5,60 @@ import type { ArtistDirectorySnapshot } from "../bindings/ArtistDirectorySnapsho
 import type { ArtistSubscriptionsReceipt } from "../bindings/ArtistSubscriptionsReceipt";
 import { fakeBackend } from "../test/backend";
 import { isErrorCode } from "./commandError";
-import { useArtistDirectory } from "../state/artistDirectory";
+import * as directory from "./artistDirectory";
+import * as tags from "./tagsAndSearch";
+import { artistDirectoryStamp, useArtistDirectory } from "../state/artistDirectory";
 import { SYNC, deferred, heldReads, ids, receipt, snapshot } from "./useArtistDirectory.fixture";
 
 describe("统一画师目录镜像", () => {
+  it("挂接失败补读并作废可能错过安全模式变化的写入代次", async () => {
+    const backend = fakeBackend.typed({ artist_directory_read: () => snapshot("1", 1, []) });
+    const failure = deferred<() => void>();
+    const settings = vi.spyOn(tags, "onSafeModeSetting").mockReturnValueOnce(failure.promise);
+    const view = renderHook(() =>
+      useArtistDirectory({ ownerUserId: "1", safeMode: false, ensureFresh: false, report: vi.fn() }),
+    );
+    settings.mockRestore();
+    const sent = artistDirectoryStamp();
+    await act(async () => failure.reject(new Error("listen failed")));
+    view.unmount();
+    expect(backend.calls("artist_directory_read")).toHaveLength(2);
+    expect(artistDirectoryStamp().setting).toBe(sent.setting + 1);
+  });
+
+  it("重挂后旧监听不能推进设置代次或抬高新订阅期的账号版本", async () => {
+    const backend = fakeBackend.typed({
+      artist_directory_read: () => snapshot("1", 1, []),
+      artist_subscriptions_set: () => receipt(snapshot("1", 2, ["10"])),
+    });
+    const late = deferred<() => void>();
+    const changes = vi.spyOn(directory, "onArtistDirectory").mockReturnValueOnce(late.promise);
+    const settings = vi.spyOn(tags, "onSafeModeSetting").mockResolvedValueOnce(vi.fn());
+    const mount = () =>
+      renderHook(() => useArtistDirectory({ ownerUserId: "1", safeMode: false, ensureFresh: false, report: vi.fn() }));
+    const first = mount();
+    const change = changes.mock.calls[0][0];
+    const setting = settings.mock.calls[0][0];
+    changes.mockRestore();
+    settings.mockRestore();
+    first.unmount();
+    const second = mount();
+    await vi.waitFor(() => expect(second.result.current.value?.revision).toBe(1));
+    const stamp = artistDirectoryStamp();
+    const stop = vi.fn();
+    await act(async () => {
+      setting(true);
+      change({ ownerUserId: "1", revision: 99 });
+      late.resolve(stop);
+      await second.result.current.setSubscriptions([]);
+    });
+    expect(stop).toHaveBeenCalledTimes(1);
+    expect(artistDirectoryStamp()).toEqual(stamp);
+    expect(second.result.current.value?.revision).toBe(2);
+    expect(backend.calls("artist_directory_read")).toHaveLength(2);
+    second.unmount();
+  });
+
   it("只按更新的版本号重读，别的账号的推送不理，打开时只请后端核对一次", async () => {
     let stored = snapshot("1", 3, ["10"]);
     let writeReply = () => receipt(snapshot("1", 0, []));

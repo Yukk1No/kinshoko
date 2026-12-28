@@ -519,3 +519,68 @@ fn inconsistent_pre_upgrade_copy_stops_before_any_schema_change() {
                 .contains("before-upgrade"))
     );
 }
+
+#[test]
+fn cancelling_a_busy_package_snapshot_releases_the_database_and_cleans_up() {
+    use kinshoko_core::backup::{
+        BackupError, BackupSources, PackageExport, ScopeSelection, Stamp, compute_scope,
+        export_backup_package,
+    };
+    use kinshoko_core::package::{PackageError, VolumeLimits};
+    use kinshoko_core::reference_groups::ReferenceGroups;
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut device = DeviceLibraries::open(dir.path()).unwrap();
+    let entry = add(&mut device, dir.path(), "source");
+    let db = entry.root.join("library.sqlite");
+    let lock = rusqlite::Connection::open(&db).unwrap();
+    lock.pragma_update(None, "journal_mode", "DELETE").unwrap();
+    let libraries = std::slice::from_ref(&entry);
+    let groups = ReferenceGroups::open(&dir.path().join("groups")).unwrap();
+    let scope = compute_scope(libraries, &[], &ScopeSelection::All);
+    let export = PackageExport {
+        scope: &scope,
+        sources: &BackupSources {
+            libraries,
+            groups: &groups,
+        },
+        catalog: None,
+        settings: None,
+        at: Stamp::new(1_791_158_400_000, 0),
+        volume: VolumeLimits::default(),
+    };
+    let out = tempfile::tempdir().unwrap();
+    let file = out.path().join("backup.ksk");
+    std::fs::write(&file, b"previous").unwrap();
+    // Acquire the lock after identity checks, just before the first backup step.
+    let locked_at = std::cell::OnceCell::new();
+    let cancel = || {
+        if !lock.is_autocommit() {
+            return true;
+        }
+        if out.path().read_dir().unwrap().any(|item| {
+            item.unwrap()
+                .path()
+                .join("libraries")
+                .join(&entry.id)
+                .join("library.sqlite")
+                .exists()
+        }) {
+            lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
+            locked_at.set(std::time::Instant::now()).unwrap();
+        }
+        false
+    };
+    let result = export_backup_package(&export, &file, &cancel, &mut |_| {});
+    assert!(matches!(
+        result,
+        Err(BackupError::Package(PackageError::Cancelled))
+    ));
+    assert!(locked_at.get().unwrap().elapsed() < std::time::Duration::from_secs(3));
+    assert_eq!(out.path().read_dir().unwrap().count(), 1);
+    assert_eq!(std::fs::read(&file).unwrap(), b"previous");
+    lock.execute_batch("ROLLBACK").unwrap();
+    drop(lock);
+    assert!(!Library::open(&entry.root).unwrap().originals_leased());
+    export_backup_package(&export, &file, &|| false, &mut |_| {}).unwrap();
+}

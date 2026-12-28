@@ -170,7 +170,7 @@ describe("一轮的结果只弹一次（#175）", () => {
   });
 
   it("结果提示不关掉常驻的出错提示；换页不重弹", async () => {
-    backend(snap({ state: "failed", reason: { code: "system", detail: "常驻的原因" } }, null));
+    backend(snap({ state: "failed", reason: { code: "message", message: "常驻的原因" } }, null));
     const onOpenSettings = vi.fn();
     const at = (slot: TaggingSlot) => (
       <TaggingFeedbackProvider slot={slot} onOpenSettings={onOpenSettings}>
@@ -214,7 +214,7 @@ describe("一轮的结果只弹一次（#175）", () => {
     mount();
     await settled();
     await push(snap(idle, null, null));
-    await push(snap({ state: "failed", reason: { code: "system", detail: "看得见的下一条" } }, null));
+    await push(snap({ state: "failed", reason: { code: "message", message: "看得见的下一条" } }, null));
     await waitFor(() => expect(toasts()).toContain("自动标签出错：看得见的下一条"));
     expect(finished()).toBe(0);
   });

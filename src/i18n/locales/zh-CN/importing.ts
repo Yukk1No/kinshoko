@@ -64,15 +64,22 @@ export default {
   },
   drop: {
     choose: "松开即可导入，再选放在哪里",
-    into: "松开即可导入到 {{library}}",
+    into: "松开即可导入到 {{target}}",
+    intoCount_other: "松开即可导入 {{count, number}} 张到 {{target}}",
     inTrash: "回收站内无法导入",
     busy: "正在导入，结束后再拖进来",
+    /** 拖着的件数，写在图片墙让出的那一格里；读不到时不写。 */
+    count_other: "{{count, number}} 张",
   },
   /** 导入结束的提示与结果卡片。 */
   result: {
     label: "导入结果",
     cancelled: "导入已取消",
     done: "导入完成",
+    /** 松手直接放进文件夹，只新增了图时的提示。 */
+    landed_other: "已导入 {{count, number}} 张到 {{folder}}",
+    alreadyInLibrary: "这些图片已在图库中",
+    updated: "已更新图片信息",
     noneImported: "未导入图片",
     close: "关闭导入结果",
     private: "内容处理结果已保留",
@@ -95,9 +102,18 @@ export default {
     inTrash: "有图在回收站里，保持删除。",
     openTrash: "去回收站",
     retryLabel_other: "重试失败的 {{count, number}} 项",
-    retry: "重试失败",
+    retry: "重新导入",
     unsupported: "不支持的格式",
     readFailed: "读取失败：{{error}}",
+  },
+  /** 从结束的提示撤销一次导入。 */
+  undo: {
+    done: "已撤销导入",
+    nothing: "没有撤销图片",
+    kept_other: "{{count, number}} 张导入后有改动，没有撤销",
+    someKept: "部分图片没有撤销",
+    failed: "无法撤销导入：{{error}}",
+    retry: "重试",
   },
   /** 导入前的确认对话框。 */
   plan: {
@@ -119,7 +135,9 @@ export default {
     loading: "正在读取…",
     unreadable: "无法读取这个文件",
     summary_other: "{{count, number}} 张，{{size}}",
-    skipped: "这个文件里有些内容不会导入：{{sections}}",
+    skipped: "部分内容不会导入",
+    skippedSmartFolders: "智能文件夹不会导入",
+    skippedMixed: "智能文件夹等部分内容不会导入",
     cancel: "取消",
     start: "导入为新图库",
     progress: "导入进度",

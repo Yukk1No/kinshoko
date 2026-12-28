@@ -1,18 +1,31 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { BookmarkCheck, BookmarkPlus, Check, Copy, Image, Maximize, Pin, Trash, XSmall } from "kubai-icons-react/line";
+import {
+  BookmarkCheck,
+  BookmarkPlus,
+  Check,
+  Copy,
+  Image,
+  Maximize,
+  Pin,
+  RotateCw,
+  Trash,
+  XSmall,
+} from "kubai-icons-react/line";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import { Dock, type DockItem } from "../ui/Dock";
 import { MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
+import type { ThumbnailIssue } from "./CaptureTile";
 
 const icon = (Glyph: typeof Pin) => <Glyph size={14} strokeWidth={1.75} trigger="parent" />;
 
 export type CaptureMenuTarget =
-  | { kind: "card"; entry: CaptureEntry; missing: boolean; collectBlocked: string | null }
+  | { kind: "card"; entry: CaptureEntry; issue?: ThumbnailIssue; collectBlocked: string | null }
   | { kind: "selection"; ids: string[]; collectBlocked: string | null }
   | { kind: "blank"; canSelectAll: boolean; canClean: boolean };
 
 export type CaptureMenuActions = {
+  retry: (id: string) => void;
   pin: (id: string) => void;
   pinAgain: (id: string) => void;
   preview: (id: string) => void;
@@ -79,12 +92,18 @@ export function CaptureMenu({ target, actions }: { target: CaptureMenuTarget | n
       </>
     );
   } else {
-    const { entry, missing, collectBlocked } = target;
+    const { entry, issue, collectBlocked } = target;
+    const missing = issue !== undefined;
     const { id } = entry;
     const collected = entry.collectionState === "collected" && entry.collected.length > 0;
     const blocked = missing || collectBlocked !== null;
     items = (
       <>
+        {issue === "failed" && (
+          <MenuItem icon={icon(RotateCw)} onClick={() => actions.retry(id)}>
+            {t("retry")}
+          </MenuItem>
+        )}
         <MenuItem icon={icon(Pin)} kbd="Enter" disabled={missing} onClick={() => actions.pin(id)}>
           {entry.pinned ? t("bringToFront") : t("pin")}
         </MenuItem>

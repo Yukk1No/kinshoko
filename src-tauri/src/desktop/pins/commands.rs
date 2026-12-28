@@ -3,6 +3,7 @@
 use super::*;
 
 use crate::blocking;
+use crate::ui_text::{self, Text};
 
 /// 光标处的一个点，作为钉剪贴板和从历史钉住时的“原位置”。
 pub(super) fn at_cursor(
@@ -44,27 +45,33 @@ pub(super) fn pin_from_clipboard(app: &AppHandle) -> Result<(), CommandError> {
     Ok(())
 }
 
+/// F1 和 F3 没有钉图可以承载提示。取不到光标时仍在指定屏幕显示。
+pub(in crate::desktop) fn notice_at_cursor(app: &AppHandle, key: Text, fallback: (i32, i32)) {
+    let at = app.cursor_position().map_or(fallback, |cursor| {
+        (cursor.x.floor() as i32, cursor.y.floor() as i32)
+    });
+    native::notice_at(app, at, ui_text::text(key));
+}
+
 /// F3：在别的线程上读剪贴板并钉住。
 pub fn pin_clipboard_in_background(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         if let Err(e) = logged(PinSource::Clipboard, || pin_from_clipboard(&app)) {
-            if matches!(e.kind(), ErrorKind::ClipboardNoImage)
-                && let Ok(cursor) = app.cursor_position()
-            {
-                native::notice_at(
-                    &app,
-                    (cursor.x.floor() as i32, cursor.y.floor() as i32),
-                    crate::ui_text::text(crate::ui_text::Text::PinClipboardNoImage),
-                );
+            if matches!(e.kind(), ErrorKind::ClipboardNoImage) {
+                notice_at_cursor(&app, Text::PinClipboardNoImage, (0, 0));
             }
             crate::run_log::warn("钉剪贴板失败", e);
         }
     });
 }
 
-pub fn copy_to_clipboard(app: &AppHandle, image: &RgbaImage) -> Result<(), CommandError> {
-    super::super::clipboard::PreparedImage::prepare(image)?.commit(app)
+pub(super) fn copy_to_clipboard(
+    app: &AppHandle,
+    image: &RgbaImage,
+    request: super::super::clipboard::CopyRequest<'_>,
+) -> Result<(), CommandError> {
+    super::super::clipboard::PreparedImage::prepare(image)?.commit_for(app, request)
 }
 
 #[tauri::command]

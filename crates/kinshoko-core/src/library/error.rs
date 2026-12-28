@@ -8,6 +8,8 @@ use crate::reference_groups::GroupError;
 #[derive(Debug)]
 pub enum Error {
     InvalidName,
+    InvalidFolderName,
+    InvalidLibraryFileName,
     TagDefinitions(Box<TagDefinitionsCause>),
     NotEmpty(PathBuf),
     NotALibrary(PathBuf),
@@ -208,6 +210,8 @@ impl fmt::Display for Error {
         match self {
             Error::TagDefinitions(why) => write!(f, "标签定义未保存：{why}"),
             Error::InvalidName => write!(f, "资料库名称不能为空"),
+            Error::InvalidLibraryFileName => write!(f, "资料库名称不能用作文件夹名"),
+            Error::InvalidFolderName => write!(f, "文件夹名称不能为空"),
             Error::NotEmpty(_) => write!(f, "所选位置不是空文件夹"),
             Error::NotALibrary(_) => write!(f, "这里没有 Kinshoko 资料库"),
             Error::UnknownImage => write!(f, "资料库中没有这张参考图"),

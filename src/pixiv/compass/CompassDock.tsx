@@ -21,7 +21,13 @@ import { WarnIcon } from "../../ui/WarnIcon";
 import { DensityIsland } from "../../wall/DensityIsland";
 import { ArtistQuickTray } from "./ArtistQuickTray";
 import { CompassSearch } from "./CompassSearch";
-import { AutoCollectItems, AutoCollectLibraryPicker, BookmarkOptionItems, RankingOptionItems } from "./CompassTop";
+import {
+  artistBack,
+  AutoCollectItems,
+  AutoCollectLibraryPicker,
+  BookmarkOptionItems,
+  RankingOptionItems,
+} from "./CompassTop";
 import { TaggingActivity } from "../../tagging/TaggingActivity";
 import { useTaggingButtonShown } from "../../tagging/TaggingFeedbackProvider";
 import { usePixivInspectorContext } from "../PixivInspector";
@@ -114,6 +120,7 @@ export function CompassDock({
   account = null,
   density = null,
   viewerOpen = false,
+  leaving = false,
   host,
   ref,
   now,
@@ -133,6 +140,7 @@ export function CompassDock({
   density?: CompassDensity | null;
   /** 有墙开着查看器：订阅搜索快捷键交给查看器，图片大小浮岛让开。 */
   viewerOpen?: boolean;
+  leaving?: boolean;
   /** 量宽高的主区；不传时量父元素。 */
   host?: HTMLElement | null;
   ref?: Ref<HTMLDivElement>;
@@ -199,10 +207,18 @@ export function CompassDock({
   if (libraryMenu && (libraryMenu !== place || mode !== "cruise")) setLibraryMenu(null);
   if (accountOpen && (!account || mode !== "cruise" || viewerOpen)) setAccountOpen(false);
 
-  usePageKeymap(SEARCH_OPEN_KEYS, () => search.onOpen(), {
-    disabled: mode === "selection",
-    when: () => !viewerOpen && noOverlayOpen(),
-  });
+  const searchInput = useRef<HTMLInputElement>(null);
+  usePageKeymap(
+    SEARCH_OPEN_KEYS,
+    () => {
+      if (mode === "search") searchInput.current?.focus();
+      else search.onOpen();
+    },
+    {
+      disabled: leaving || mode === "selection",
+      when: () => !viewerOpen && noOverlayOpen(),
+    },
+  );
 
   const cellButton = (id: string) => root.current?.querySelector<HTMLElement>(`[data-dock-id="${id}"] > .k-dock-item`);
   const refocus = (id: string) => requestAnimationFrame(() => cellButton(id)?.focus());
@@ -238,12 +254,13 @@ export function CompassDock({
     else if (id === "artists") openTray();
   };
 
+  const destination = artistBack(artists);
   const navItems: DockItem[] = [
     ...(back
       ? ([
           {
             id: "back",
-            label: t(artists.onBackToLibrary ? "compass.backToLibrary" : "compass.backToArtists"),
+            label: t(destination.label),
             icon: <ArrowLeft {...ICON} />,
           },
           "sep",
@@ -286,11 +303,9 @@ export function CompassDock({
     closingByPress.current = null;
     if (closing) return setLibraryMenu(null);
     if (id === "back") {
-      // 返回格随画师页一起卸下：先收起托盘，焦点交给 Dock 上的“画师”。
       closeTray(false);
-      if (artists.onBackToLibrary) return artists.onBackToLibrary();
-      artists.onOpenDirectory();
-      refocus("artists");
+      destination.go();
+      if (!artists.onBackToSearch && !artists.onBackToLibrary) refocus("artists");
     } else if (id === "search") search.onOpen();
     else if (id === "account") setAccountOpen((open) => !open);
     else if (results) onPlace(id as CompassPlace);
@@ -364,7 +379,13 @@ export function CompassDock({
           {mode === "selection" && selection ? (
             <SelectionDock selection={selection} compact={compact} />
           ) : mode === "search" ? (
-            <CompassSearch search={search} compact={compact} room={box.room} />
+            <CompassSearch
+              search={search}
+              compact={compact}
+              room={box.room}
+              inputRef={searchInput}
+              onEscape={() => refocus("search")}
+            />
           ) : (
             <Dock label={t("browse.tabs")} current value={place} items={navItems} onSelect={onNav} />
           )}

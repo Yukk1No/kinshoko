@@ -2,10 +2,13 @@
 export default {
   droppedImageUnsupported: "Only PNG, JPEG, GIF and WebP images are supported",
   generic: "Something went wrong. Details are in the run log.",
-  unknown: "The operation didn't finish (error code {{code}}): {{raw}}",
+  unknown: "The operation didn't finish. Try again",
 
+  invalidFolderName: "The folder name can't be empty",
+  invalidLibraryFileName: "This library name can't be used as a folder name. Choose another name",
   invalidLibraryName: "The library name can't be empty",
   tagDefinitionsNotSaved: "Tag definitions weren't saved: {{cause}}",
+  createLibraryNotEmpty: "A folder with this name already contains files. Choose a different library name or location.",
   notEmpty: "The selected location isn't an empty folder: {{path}}",
   notALibrary: "There's no Kinshoko library here: {{path}}",
   unknownImage: "This reference image isn't in the library",
@@ -53,11 +56,11 @@ export default {
   deletePreviewStale:
     "The trash or reference groups changed before you confirmed. Review the affected reference groups again",
   referenceGroupsUnchecked: "Couldn't check the reference groups, so nothing was deleted: {{cause}}",
-  io: "Couldn't read or write a file: {{detail}}",
-  database: "Library database error: {{detail}}",
+  io: "Couldn't read or write a file",
+  database: "Couldn't read library information",
   migration: "The upgrade failed. Try again or check the run log.",
-  imageDecode: "Couldn't decode the image: {{detail}}",
-  undecodable: "Couldn't decode the original: {{detail}}",
+  imageDecode: "Couldn't decode the image",
+  undecodable: "Couldn't decode the original",
   originalMissing: "The original file is gone. It may have been moved or deleted: {{path}}",
   clipboardImage: "The image on the clipboard couldn't be imported: {{cause}}",
 };

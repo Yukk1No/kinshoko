@@ -24,6 +24,8 @@ pub struct Frame {
     pub motion: PinMotion,
     /// 收起且没滑出：点击穿过它落到下面的程序。
     pub click_through: bool,
+    /// 悬停滑出时仍归贴边隐藏管理，滑出位置可能正好是原位。
+    pub peeking: bool,
     /// 应用壳改了几何（菜单的翻转旋转、原始大小，贴边隐藏）；为假时只刷新外观。
     pub geometry: bool,
     pub look: Look,
@@ -60,6 +62,7 @@ impl Frame {
             pin,
             motion: PinMotion::Jump,
             click_through: false,
+            peeking: false,
             geometry: true,
             look,
         }
@@ -94,6 +97,7 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         self.group.forget_wheel();
         let Some(live) = self.live(id) else { return };
         if f.geometry {
+            live.anchor = None;
             live.geometry_version = version;
         } else {
             f.pin.placement = live.pin.placement;
@@ -111,7 +115,12 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         } else if f.look.veiled {
             live.reveal = Reveal::Idle;
         }
-        live.tucked = f.content != f.pin.rect();
+        if f.geometry {
+            // Only edge moves slide. A desk switch tucks with a click-through
+            // jump, while ordinary jumps may freely cross displays.
+            live.peeking = f.peeking;
+            live.tucked = f.click_through || f.peeking || f.motion == PinMotion::Slide;
+        }
         live.target = f.content;
         live.pin = f.pin;
         live.look = f.look;
@@ -247,6 +256,28 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         }
     }
 
+    /// Use the draw receipt's orientation, including while desk writeback is blocked.
+    /// Never pair old pixels with a newer source, an unfinished draw or a failed swap.
+    pub fn presented_pin(&self, id: pin_shell::PinId) -> Option<(u64, SavedPin)> {
+        let live = self.pins.get(&id)?;
+        if !live.fresh
+            || live.pending.is_some()
+            || live.dirty.is_some()
+            || live.loading
+            || live.placeholder
+            || live.look.veiled
+            || live.reveal != Reveal::Idle
+        {
+            return None;
+        }
+        let frame = self.shell.presented(id)?;
+        let mut pin = live.pin.clone();
+        pin.placement.flip_h = frame.flip_h;
+        pin.placement.flip_v = frame.flip_v;
+        pin.placement.rotation = frame.rotation;
+        Some((frame.generation, pin))
+    }
+
     /// 各钉图此刻的样子（还没显示、正在关的不算）。
     pub fn views(&self, now: Instant) -> Vec<View> {
         let at = self.ms(now);
@@ -260,6 +291,9 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
                 content: l.motion.at(at).snap(),
                 window,
                 still: !l.placeholder
+                    && l.fresh
+                    && l.dirty.is_none()
+                    && l.drawn == l.motion.at(at).snap()
                     && l.motion.done(at)
                     && l.gesture.is_none()
                     && l.gesture_until.is_none()

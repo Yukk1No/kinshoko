@@ -164,13 +164,17 @@ export function AlertDialog({
       <BaseAlertDialog.Portal>
         <BaseAlertDialog.Backdrop className="k-backdrop" forceRender />
         <BaseAlertDialog.Popup initialFocus={cancelRef} className={classes("k-dialog", "is-alert", className)}>
-          <div className="k-dialog-head">
+          <div className={classes("k-dialog-head", !!description && "has-description")}>
             <BaseAlertDialog.Title className="k-title">{title}</BaseAlertDialog.Title>
-            {description && (
-              <BaseAlertDialog.Description className="k-dialog-desc">{description}</BaseAlertDialog.Description>
-            )}
           </div>
-          {children && <DialogBody>{children}</DialogBody>}
+          {(description || children) && (
+            <DialogBody>
+              {description && (
+                <BaseAlertDialog.Description className="k-dialog-desc">{description}</BaseAlertDialog.Description>
+              )}
+              {children}
+            </DialogBody>
+          )}
           {footer && <DialogFooter>{footer}</DialogFooter>}
         </BaseAlertDialog.Popup>
       </BaseAlertDialog.Portal>

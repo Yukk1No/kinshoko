@@ -28,3 +28,11 @@ describe("跟随选区的 dock 位置", () => {
     expect(followPlacement({ x: 980, y: 100, width: 60, height: 60 }, bounds, size).left).toBe(792);
   });
 });
+
+it("选区移出左上方时贴住可见区，右下方仍为底部工具留位", () => {
+  expect(followPlacement({ x: -300, y: -500, width: 20, height: 50 }, bounds, size)).toEqual({ left: 8, top: 8 });
+  expect(followPlacement({ x: 1200, y: 900, width: 20, height: 50 }, bounds, size, { reserveBottom: 80 })).toEqual({
+    left: 792,
+    top: 660,
+  });
+});

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Pin, XSmall } from "kubai-icons-react/line";
+import { unavailableReasonText } from "../ipc/commandError";
 import { Tip } from "../ui/Tip";
 import { isClosed, type Entry } from "./groupMembers";
 import { MemberPicture } from "./MemberPicture";
@@ -79,17 +80,19 @@ export function MemberPlates({
       {(entry, ratio, style) => {
         const { member, status, index } = entry;
         const closed = isClosed(entry);
+        const reason = status.state.kind === "unavailable" ? unavailableReasonText(status.state.reason) : undefined;
         const name =
           "libraryId" in status
             ? (libraryNames.get(status.libraryId) ?? t("groups.unregisteredLibrary"))
             : t("groups.captureMember");
         return (
           <li key={member.id} className="desk-plate" data-member={member.id} style={style}>
-            <Tip label={t(closed ? "deskPanel.repin" : "deskPanel.bringToFront")}>
+            <Tip label={reason ?? t(closed ? "deskPanel.repin" : "deskPanel.bringToFront")}>
               <button
                 type="button"
                 className="desk-plate-body"
                 aria-label={t(closed ? "deskPanel.repinLabel" : "deskPanel.bringToFrontLabel", { index, name })}
+                aria-description={reason}
                 data-kubai-trigger
                 onClick={() => onShow(entry)}
               >

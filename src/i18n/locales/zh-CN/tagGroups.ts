@@ -31,8 +31,7 @@ export default {
   group: {
     rename: "标签分组名称",
     nameCount_other: "{{name}}（{{count, number}} 个标签）",
-    browseTitle: "按这个分组查找，双击重命名",
-    renameTitle: "双击重命名",
+    browseTitle: "按这个分组查找",
     origin: "来自：{{origin}}",
     originItem: "{{library}} / {{group}}",
     originSeparator: "；",

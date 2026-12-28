@@ -54,7 +54,9 @@ project_error!(WorkspaceLensError as E {
 
 project_error!(LibraryError as E {
     unit {
-        InvalidName => InvalidLibraryName, UnknownImage => UnknownImage, SourceChanged => SourceChanged,
+        InvalidLibraryFileName => InvalidLibraryFileName,
+        InvalidName => InvalidLibraryName, InvalidFolderName => InvalidFolderName,
+        UnknownImage => UnknownImage, SourceChanged => SourceChanged,
         UnknownFolder => UnknownFolder, FolderCycle => FolderCycle,
         UnknownSmartFolder => UnknownSmartFolder, SmartFolderCycle => SmartFolderCycle,
         SmartFolderChanged => SmartFolderChanged,SmartFolderScopeCycle => SmartFolderScopeCycle,
@@ -171,6 +173,7 @@ impl From<SharePackageError> for ErrorKind {
             SharePackageError::Package(error) => error.into(),
             SharePackageError::Library(error) => error.into(),
             SharePackageError::Catalog(error) => error.into(),
+            SharePackageError::ContentTooLarge => Self::ShareContentTooLarge,
             SharePackageError::Damaged(detail) => Self::SharePackageDamaged { detail },
             SharePackageError::OriginalChanged { path } => Self::SharePackageOriginalChanged {
                 path: path.display().to_string(),
@@ -224,7 +227,7 @@ impl From<crate::package::PackageError> for ErrorKind {
             E::NoSpace { needed, free } => Self::FileNoSpace {
                 missing: needed.saturating_sub(free),
             },
-            E::TooLargeForVolume { .. } => Self::FileTooLargeForDrive,
+            E::TooLargeForVolume { limit, .. } => Self::FileSizeLimit { limit },
             E::Cancelled => Self::FileExportCancelled,
             E::Write(error) if error.kind() == std::io::ErrorKind::StorageFull => {
                 Self::BackupTargetDiskFull

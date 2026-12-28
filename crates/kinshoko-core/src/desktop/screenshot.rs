@@ -16,7 +16,71 @@ pub struct Screenshot {
     pub icc: Option<Vec<u8>>,
 }
 
+#[derive(Debug)]
+pub enum ScreenshotConversionError {
+    Transform(moxcms::CmsError),
+    Convert(moxcms::CmsError),
+}
+
+impl std::fmt::Display for ScreenshotConversionError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Transform(e) => write!(f, "clipboard ICC transform: {e}"),
+            Self::Convert(e) => write!(f, "clipboard sRGB conversion: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for ScreenshotConversionError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        match self {
+            Self::Transform(e) | Self::Convert(e) => Some(e),
+        }
+    }
+}
+
 impl Screenshot {
+    pub fn read_png(path: &std::path::Path) -> image::ImageResult<Self> {
+        use image::ImageDecoder;
+        let mut decoder = image::ImageReader::open(path)?
+            .with_guessed_format()?
+            .into_decoder()?;
+        let icc = decoder.icc_profile()?;
+        let image = image::DynamicImage::from_decoder(decoder)?.into_rgba8();
+        Ok(Self { image, icc })
+    }
+
+    /// Both Windows clipboard formats need straight sRGB, including RGB under alpha.
+    pub fn into_srgb(self) -> Result<RgbaImage, ScreenshotConversionError> {
+        use moxcms::{ColorProfile, DataColorSpace, Layout, RenderingIntent, TransformOptions};
+
+        // As in fidelity::inspect, ignore unreadable or mismatched profiles.
+        let Some(profile) = self
+            .icc
+            .as_deref()
+            .and_then(|bytes| ColorProfile::new_from_slice(bytes).ok())
+            .filter(|p| p.color_space == DataColorSpace::Rgb)
+        else {
+            return Ok(self.image);
+        };
+        let options = TransformOptions {
+            rendering_intent: RenderingIntent::Perceptual,
+            ..TransformOptions::default()
+        };
+        let mut out = RgbaImage::new(self.image.width(), self.image.height());
+        profile
+            .create_transform_8bit(
+                Layout::Rgba,
+                &ColorProfile::new_srgb(),
+                Layout::Rgba,
+                options,
+            )
+            .map_err(ScreenshotConversionError::Transform)?
+            .transform(self.image.as_raw(), out.as_mut())
+            .map_err(ScreenshotConversionError::Convert)?;
+        Ok(out)
+    }
+
     /// 裁下一块区域（超出截图的部分截掉），配置文件不变。区域为空或完全在截图外时为 `None`。
     pub fn crop(&self, region: Region) -> Option<Screenshot> {
         let (w, h) = self.image.dimensions();

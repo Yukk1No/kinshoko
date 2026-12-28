@@ -1,12 +1,15 @@
 import { isTrashScope } from "../library/trashScope";
 import { useCallback, useImperativeHandle, useRef, useState, type ComponentProps, type Ref } from "react";
 import { ImportBar, type ImportActions } from "./ImportBar";
+import { usePersistentToast } from "../ui/Toast";
 import { ImportButton } from "../ui/ImportButton";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import { stageClipboardImport } from "../ipc";
 import { destinationAvailable, folderChoices, SaveDestinationPicker, useSaveDestination } from "./SaveDestination";
 import { importPrefill } from "./savePrefill";
 import type { SaveDestination } from "../bindings/SaveDestination";
+import type { DropFolder } from "./fileDrag";
+import { folderPath } from "./WorkspacePaneRows";
 import { Select } from "../ui/Select";
 import { WarnIcon } from "../ui/WarnIcon";
 import { useTranslation } from "react-i18next";
@@ -38,15 +41,25 @@ export function ImportMenu({
   ...p
 }: Omit<
   ComponentProps<typeof ImportBar>,
-  "libraryId" | "libraryName" | "running" | "finished" | "completions" | "onStarted" | "onDismissReport"
+  | "libraryId"
+  | "libraryName"
+  | "receiptsBusy"
+  | "running"
+  | "finished"
+  | "completions"
+  | "onStarted"
+  | "onDismissReport"
+  | "viewedFolder"
+  | "folderAt"
 > & {
   scope?: WorkspaceScope;
   control?: Ref<ImportControl>;
 }) {
   const receipts = useImportReceipts();
-  const { tasks, task, running, finished, completions, problem } = receipts;
+  const { tasks, task, running, finished, completions, readProblem, problem } = receipts;
   useEagleReconversion(completions);
   const { t } = useTranslation("importing");
+  usePersistentToast(readProblem ? { title: t("tasks"), description: readProblem, tone: "error" } : null);
   const context = useSaveDestination();
   const actions = useRef<ImportActions>(null);
   const [busy, setBusy] = useState({ busy: false, eagle: false });
@@ -75,9 +88,29 @@ export function ImportMenu({
       handPicked.current = false;
     }
   }, []);
-  const active = running !== null;
+  // 结束事件可能先于启动响应或轮询到达。只排除已收到终态的占位记录，
+  // 不能因为选中了旧回执就忽略其他任务，后端标明正在收尾的也仍然占用。
+  const [ended, setEnded] = useState<ReadonlySet<string>>(() => new Set());
+  const completion = completions.find((entry) => !entry.settled);
+  if (receipts.busy && completion && !ended.has(completion.taskId)) setEnded(new Set(ended).add(completion.taskId));
+  if (!receipts.busy && ended.size) setEnded(new Set());
+  // 没有任何回执时，进度事件可能是预检期间收到的第一条任务消息。
+  const active = receipts.busy
+    ? ended.size === 0 || tasks.some((entry) => entry.finishing || (!entry.report && !ended.has(entry.taskId)))
+    : !task && running !== null;
   const library = context.providers.find((provider) => provider.registration.library.id === destination?.libraryId)
     ?.registration.library;
+  const folderAt = (at: SaveDestination): DropFolder | null => {
+    const provider = context.providers.find((provider) => provider.registration.library.id === at.libraryId);
+    const path = at.folderId === null ? null : folderPath(provider?.sidebar?.folders ?? [], at.folderId);
+    if (!provider || !path || at.folderId === null) return null;
+    return { libraryId: at.libraryId, folderId: at.folderId, library: provider.registration.library.name, path };
+  };
+  // 正在看的普通文件夹。智能文件夹只是查找条件，不算明确的位置，照常再问。
+  const viewed =
+    p.scope?.kind === "library" && (p.scope.scope.kind === "folder" || p.scope.scope.kind === "folderTree")
+      ? folderAt({ libraryId: p.scope.libraryId, folderId: p.scope.scope.id })
+      : null;
   // 菜单、图片墙和快捷键共用导入栏的入口，由它在路径返回和预检期间复核能否发起新导入。
   const via = (action: "files" | "folder" | "eagle" | "sharePackage") => () => {
     actions.current?.[action]();
@@ -146,7 +179,7 @@ export function ImportMenu({
         onFolder={via("folder")}
         onEagle={via("eagle")}
         onSharePackage={via("sharePackage")}
-        onShowTasks={tasks.length > 0 || active || finished ? () => actions.current?.showTasks() : undefined}
+        onShowTasks={tasks.length > 0 || running || finished ? () => actions.current?.showTasks() : undefined}
       />
       <ImportBar
         {...p}
@@ -158,6 +191,9 @@ export function ImportMenu({
         libraryName={library?.name ?? t("noLibraryChosen")}
         destination={destination}
         destinationReady={context.ready && destinationAvailable(destination, context.providers)}
+        viewedFolder={context.ready ? viewed : null}
+        folderAt={folderAt}
+        receiptsBusy={active}
         running={running}
         finished={finished}
         completions={completions}

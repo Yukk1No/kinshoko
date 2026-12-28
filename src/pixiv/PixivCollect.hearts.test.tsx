@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, renderHook, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, render, renderHook, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { PixivHome } from "./PixivHome";
 import { useFeedback } from "./useFeedback";
 import { inspectWork } from "../test/pixiv";
 import { ToastProvider, useToast } from "../ui/Toast";
@@ -243,6 +244,83 @@ it("联动时收藏失败仍保留已收的图库记录，重试只写 pixiv", a
 });
 
 describe("取消收藏", () => {
+  it("公开收藏翻页只登记新页，撤销按第一页后来写入的非公开恢复", async () => {
+    setup(null);
+    let finish!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    db.fake.on("subscription_browse", async ({ feed, next }) => {
+      if (feed.kind !== "bookmarks") return { works: [], next: null };
+      if (!next) return { works: [work("1", { bookmarked: true, explicit: true })], next: "page2" };
+      await pending;
+      return { works: [work("2", { bookmarked: true })], next: null };
+    });
+    render(
+      <ToastProvider>
+        <PixivHome safe={false} />
+      </ToastProvider>,
+    );
+    fireEvent.click(
+      within(screen.getByRole("toolbar", { name: "订阅去处" })).getByRole("button", { name: "我的收藏" }),
+    );
+    const remove = async () => {
+      const button = await screen.findByRole("button", { name: "取消 pixiv 收藏“作品1”" });
+      await waitFor(() => expect(button).toHaveProperty("disabled", false));
+      fireEvent.click(button);
+    };
+    await remove();
+    const again = await screen.findByRole("button", { name: "在 pixiv 收藏“作品1”" });
+    await waitFor(() => expect(again).toHaveProperty("disabled", false));
+    fireEvent.click(again);
+    await confirmSave("在 pixiv 非公开收藏");
+    await waitFor(() => expect(heartState("作品1")).toHaveProperty("disabled", false));
+    fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+    finish();
+    await screen.findByRole("option", { name: "作品2，画师" });
+    await remove();
+    fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(4));
+    expect(db.fake.calls("subscription_set_bookmark")[3].args).toEqual({ illustId: "1", on: true, private: true });
+  });
+
+  it("写入前和写入时发出的公开收藏页晚到，撤销仍恢复非公开", async () => {
+    setup(null);
+    const item = work("4", { bookmarked: true });
+    const { result } = renderHook(() => useFeedback(), { wrapper: ToastProvider });
+    const before = result.current.beginBookmarkRead();
+    await act(async () => {
+      const writing = result.current.setBookmark(item, true, { private: true });
+      const during = result.current.beginBookmarkRead();
+      await writing;
+      before([item], false);
+      during([item], false);
+    });
+    await act(async () => {
+      await result.current.unbookmark(item);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(3));
+    expect(db.fake.calls("subscription_set_bookmark")[2].args.private).toBe(true);
+  });
+
+  it.each([false, true])("分栏乱序返回时按较新读取撤销（非公开 %s）", async (isPrivate) => {
+    setup(null);
+    const item = work("4", { bookmarked: true });
+    const { result } = renderHook(() => useFeedback(), { wrapper: ToastProvider });
+    const older = result.current.beginBookmarkRead();
+    const newer = result.current.beginBookmarkRead();
+    await act(async () => {
+      newer([item], isPrivate);
+      older([item], !isPrivate);
+      await result.current.unbookmark(item);
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
+    await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(2));
+    expect(db.fake.calls("subscription_set_bookmark")[1].args.private).toBe(isPrivate);
+    expect(screen.queryByText("已在 pixiv 非公开收藏")).toBeNull();
+  });
+
   it.each(["墙上右键", "详情面板", "查看器", "查看器右键"])("%s：原可见性未知时撤销为非公开并说明", async (entry) => {
     quadrants();
     const target = await screen.findByRole("option", { name: "作品4，画师" });
@@ -276,9 +354,9 @@ describe("取消收藏", () => {
     const { result } = renderHook(() => ({ feedback: useFeedback(), toast: useToast() }), { wrapper: ToastProvider });
     const shown = vi.spyOn(result.current.toast, "show");
     await act(async () => {
-      result.current.feedback.learnVisibility([item], isPrivate);
+      result.current.feedback.beginBookmarkRead()([item], isPrivate);
       const removing = result.current.feedback.unbookmark(item);
-      result.current.feedback.learnVisibility([item], !isPrivate);
+      result.current.feedback.beginBookmarkRead()([item], !isPrivate);
       await removing;
     });
     const undo = shown.mock.calls[0][0].action!.onClick;
@@ -310,7 +388,7 @@ describe("取消收藏", () => {
     const item = work("4", { bookmarked: true });
     const { result } = renderHook(() => useFeedback(), { wrapper: ToastProvider });
     await act(async () => {
-      result.current.learnVisibility([item], false);
+      result.current.beginBookmarkRead()([item], false);
       await result.current.unbookmark(item);
     });
     act(() => result.current.beginBookmarkRead()([item]));

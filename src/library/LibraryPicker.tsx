@@ -11,7 +11,7 @@ import {
   Sliders,
 } from "kubai-icons-react/line";
 import type { LibraryInfo } from "../bindings/LibraryInfo";
-import { describeCommandError, errorText, libraryFormatIssue } from "../ipc/commandError";
+import { commandErrorOf, describeCommandError, errorText, isErrorCode, libraryFormatIssue } from "../ipc/commandError";
 import { useLibraryMaintenance } from "./LibraryMaintenance";
 import { pickFolder, registerLibrary, unregisterLibrary } from "../ipc";
 import { useMirrorErrorReport } from "../ipc/useBackendMirror";
@@ -110,6 +110,10 @@ export function LibraryPicker({
     }
   };
 
+  const create = () => {
+    setManaging(false);
+    onCreate();
+  };
   const register = () =>
     run(async () => {
       const root = await pickFolder();
@@ -117,6 +121,14 @@ export function LibraryPicker({
       try {
         onChanged(await registerLibrary(root));
       } catch (error) {
+        if (isErrorCode(commandErrorOf(error, "libraryUnavailable")?.reason, "notALibrary")) {
+          toast.show({
+            tone: "error",
+            title: t("picker.notALibrary"),
+            action: { label: t("welcome.create"), onClick: create },
+          });
+          return;
+        }
         if (!maintenance || libraryFormatIssue(error) !== "upgrade") throw error;
         await maintenance.openSelected(root);
         setManaging(false);
@@ -245,21 +257,12 @@ export function LibraryPicker({
               <FolderOpen size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
               <span className="k-label">{t("picker.open")}</span>
             </button>
-            <button
-              type="button"
-              className="k-btn"
-              disabled={disabled}
-              onClick={() => {
-                setManaging(false);
-                onCreate();
-              }}
-              data-kubai-trigger
-            >
+            <button type="button" className="k-btn" disabled={disabled} onClick={create} data-kubai-trigger>
               <FolderPlus size={14} aria-hidden="true" trigger="parent" strokeWidth={1.75} />
               <span className="k-label">{t("picker.create")}</span>
             </button>
             <span className="k-grow" />
-            <button type="button" className="k-btn is-primary" onClick={() => setManaging(false)}>
+            <button type="button" className="k-btn is-quiet" onClick={() => setManaging(false)}>
               <span className="k-label">{t("manage.done")}</span>
             </button>
           </>

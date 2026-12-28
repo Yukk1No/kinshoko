@@ -116,6 +116,24 @@ async function openTrayOf5() {
 }
 
 describe("订阅墙上的一摞与托盘", () => {
+  it("页数按钮只拦截自身激活键，整页快捷键继续冒泡", () => {
+    const keys: string[] = [];
+    render(
+      <div onKeyDown={(e) => keys.push(e.key)}>
+        <PixivWall safe={false} sections={[{ key: "artist", works }]} />
+      </div>,
+    );
+    const button = screen.getByRole("button", { name: "3 页" });
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    fireEvent.keyDown(button, { key: "Enter" });
+    fireEvent.keyDown(button, { key: " " });
+    fireEvent.keyDown(button, { key: "f", ctrlKey: true });
+    fireEvent.keyDown(button, { key: "S", ctrlKey: true, shiftKey: true });
+    expect(keys).toEqual(["f", "S"]);
+    expect(loads).toHaveLength(0);
+  });
+
   it("等尺寸时同一作品换了预览，旧结果不能打开新摞；改名不打断测量", async () => {
     const wall = (item: PixivWork) => <PixivWall safe={false} sections={[{ key: "artist", works: [item] }]} />;
     const view = render(wall(works[2]));
@@ -171,6 +189,30 @@ describe("订阅墙上的一摞与托盘", () => {
     expect(tray()).toBeNull();
   });
 
+  it("一页失败时重开只补测这一页，已量好的页保持原来的比例", async () => {
+    render(<PixivWall safe={false} sections={[{ key: "artist", works }]} />);
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "3 页" }));
+    open();
+    await act(async () => {
+      loads.shift()!.done({ width: 800, height: 400 });
+      loads.shift()!.done(null);
+    });
+    const ratio = () => {
+      const { width, height } = card("作品5，第 2 页").style;
+      return Number.parseFloat(width) / Number.parseFloat(height);
+    };
+    expect(ratio()).toBeCloseTo(2);
+    fireEvent.keyDown(card("作品5，第 1 页"), { key: "Escape" });
+    open();
+    expect(loads.map((load) => load.src)).toEqual([expect.stringContaining("5_p2.jpg")]);
+    await act(async () => finishLoads());
+    expect(ratio()).toBeCloseTo(2);
+    fireEvent.keyDown(card("作品5，第 1 页"), { key: "Escape" });
+    open();
+    expect(loads).toHaveLength(0);
+    expect(tray()).not.toBeNull();
+  });
+
   it("新作里开过三页的作品，在推荐里变成两页仍能展开", async () => {
     fake.on("subscription_browse", ({ feed }) => {
       const count = (feed as { kind: string }).kind === "following" ? 3 : 2;
@@ -185,8 +227,7 @@ describe("订阅墙上的一摞与托盘", () => {
     const places = screen.getByRole("toolbar", { name: "订阅去处" });
     fireEvent.click(within(places).getByRole("button", { name: "推荐" }));
     fireEvent.click(await screen.findByRole("button", { name: "2 页" }));
-    expect.soft(loads).toHaveLength(1);
-    finishLoads();
+    expect(loads).toHaveLength(0);
     await screen.findByRole("option", { name: "作品100005，第 2 页" });
     expect(screen.queryByRole("option", { name: "作品100005，第 3 页" })).toBeNull();
   });
@@ -374,6 +415,13 @@ describe("订阅墙上的一摞与托盘", () => {
     fireEvent.click(card("作品5，画师"));
     expect(within(panel).getByRole("heading", { name: "作品5" })).toBeTruthy();
   });
+  it("单页作品右键打开仍标 Enter", async () => {
+    renderHome();
+    fireEvent.contextMenu(await screen.findByRole("option", { name: "作品1，画师" }));
+    const menu = await screen.findByRole("menu", { name: "作品1，画师" });
+    expect(within(menu).getByRole("menuitem", { name: /^打开/ }).textContent).toBe("打开Enter");
+  });
+
   it("右键一摞“打开”从第 1 页看，回来焦点在这一摞；右键托盘里的页是按页的菜单", async () => {
     renderHome();
     const labels = (menu: HTMLElement) =>
@@ -382,7 +430,9 @@ describe("订阅墙上的一摞与托盘", () => {
         .map((item) => item.querySelector(".k-item-label")?.textContent);
     fireEvent.contextMenu(await screen.findByRole("option", { name: "作品5，画师" }));
     let menu = await screen.findByRole("menu", { name: "作品5，画师" });
-    fireEvent.click(within(menu).getByRole("menuitem", { name: /^打开/ }));
+    const open = within(menu).getByRole("menuitem", { name: /^打开/ });
+    expect(open.textContent).toBe("打开");
+    fireEvent.click(open);
     await findViewer();
     expect(viewerTitle()).toBe("作品5，第 1 页");
     expect(tray()).toBeNull();
@@ -392,6 +442,7 @@ describe("订阅墙上的一摞与托盘", () => {
     await openTrayOf5();
     fireEvent.contextMenu(card("作品5，第 2 页"));
     menu = await screen.findByRole("menu", { name: "作品5，第 2 页" });
+    expect(within(menu).getByRole("menuitem", { name: /^打开/ }).textContent).toBe("打开Enter");
     expect(labels(menu)).toEqual(["打开", "只收这一页", "收到别处…", "在 pixiv 打开"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: /只收这一页/ }));
     await waitFor(() => expect(fake.calls("subscription_collect")).toHaveLength(1));

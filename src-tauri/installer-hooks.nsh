@@ -14,7 +14,54 @@
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  ClearErrors
   Delete "$INSTDIR\DirectML.dll"
+  IfErrors 0 directml_done
+  ; Give the terminated process time to release the DLL before removing anything else.
+  Sleep 500
+  ClearErrors
+  Delete "$INSTDIR\DirectML.dll"
+  IfErrors 0 directml_done
+  DetailPrint "Cannot delete $INSTDIR\DirectML.dll"
+  SetErrorLevel 2
+  Quit
+  directml_done:
+!macroend
+
+; 生产模板与 Windows harness 共用。读取版本到 $4，安装和更新返回退出码到 $1。
+!macro KINSHOKO_ENSURE_WEBVIEW2
+  webview2_check:
+  Call ReadWebView2Version
+  ${If} $4 == ""
+  ${OrIf} $4 == "0.0.0.0"
+    Call InstallWebView2
+  ${Else}
+    ${VersionCompare} "${MINIMUMWEBVIEW2VERSION}" "$4" $R0
+    ${If} $R0 <> 1
+      Goto webview2_done
+    ${EndIf}
+    Call UpdateWebView2
+  ${EndIf}
+
+  ; 退出码为零也不能保证运行时已就绪。
+  Call ReadWebView2Version
+  ${If} $1 == 0
+  ${AndIf} $4 != ""
+    ${VersionCompare} "${MINIMUMWEBVIEW2VERSION}" "$4" $R0
+    ${If} $R0 <> 1
+      DetailPrint "$(webview2InstallSuccess)"
+      Goto webview2_done
+    ${EndIf}
+  ${EndIf}
+
+  DetailPrint "$(webview2InstallError) (pv=$4, minimum=${MINIMUMWEBVIEW2VERSION}, exit=$1)"
+  ${If} $PassiveMode <> 1
+  ${AndIfNot} ${Silent}
+    MessageBox MB_ICONEXCLAMATION|MB_RETRYCANCEL "$(webview2InstallError)" IDRETRY webview2_check
+  ${EndIf}
+  SetErrorLevel 2
+  Quit
+  webview2_done:
 !macroend
 
 ; 维护页的动作：继续安装、为继续安装先卸载、只卸载。安装器模板与动态检查 harness 共用同一段逻辑，
@@ -46,7 +93,15 @@
 
 ; 调用注册表里的旧卸载器。只有“为继续安装先卸载”才传 /UPDATE；同版本维护页里的“卸载应用”
 ; 是真正卸载，不传保留标志，成功后安装器直接退出（模板里判断同一个 ACTION）。
+; 预检会改写 $4 和 $R1，必须先完成，再读取卸载目录和命令。
 !macro KINSHOKO_EXEC_INSTALLED_UNINSTALLER ACTION
+  ${If} ${ACTION} = ${KINSHOKO_REINSTALL_UNINSTALL_THEN_INSTALL}
+    ; 卸载取消后维护页仍需用 $R0 判断新旧版本。
+    Push $R0
+    !insertmacro KINSHOKO_ENSURE_WEBVIEW2
+    Pop $R0
+    ClearErrors
+  ${EndIf}
   ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""
   ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"
   ${If} ${ACTION} = ${KINSHOKO_REINSTALL_UNINSTALL_THEN_INSTALL}

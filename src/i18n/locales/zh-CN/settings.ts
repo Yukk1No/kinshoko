@@ -51,6 +51,7 @@ export default {
     clear: "清除",
     set: "设置",
     change: "更换",
+    fixedConflict: "这个快捷键已用于“{{action}}”",
     fixedHint: "固定按键，在主窗口里用",
     safeMode: "安全模式",
     details: "显示或隐藏详情",
@@ -61,6 +62,7 @@ export default {
     viewerGroup: "查看器",
     /** 查看器里的固定操作（#179）。 */
     viewer: {
+      focus: "只看画",
       zoom: "缩放",
       pan: "平移",
       crop: "框选局部",

@@ -30,8 +30,8 @@ it("界面里没有接住的错误与被拒绝的 Promise 记进运行日志", a
   await Promise.resolve();
 
   expect(calls()).toEqual([
-    { level: "error", message: "TypeError: x is undefined" },
-    { level: "error", message: "Unhandled promise rejection: 读取失败" },
+    { level: "error", message: "uncaught" },
+    { level: "error", message: "rejection" },
   ]);
 });
 
@@ -106,23 +106,8 @@ it("错误原文里带路径、网址或文件名时整句不记，只留错误�
   const messages = calls().map((args) => String(args.message));
   expect(messages).toHaveLength(samples.length * 3 + 1);
   for (const message of messages) expect(message).not.toMatch(/虚构|画师|秘密|角色|草图|图库|thumb/);
-  expect(messages.slice(0, 3)).toEqual([
-    "render:s0: TypeError [redacted]",
-    "listen: TypeError [redacted]",
-    "TypeError [redacted]",
-  ]);
-  expect(messages.at(-1)).toBe("Unhandled promise rejection: string [redacted]");
-});
-
-it("排查要用的原文照样留着：普通报错原样，React 的错误编号去掉后面的网址", async () => {
-  const calls = backend();
-  logRenderError("a", new TypeError("Cannot read properties of undefined (reading 'id')."));
-  logRenderError("b", new Error("Minified React error #31; visit https://react.dev/errors/31?args[]=秘密 for details"));
-  await Promise.resolve();
-  expect(calls().map((args) => args.message)).toEqual([
-    "render:a: Cannot read properties of undefined (reading 'id').",
-    "render:b: Minified React error #31",
-  ]);
+  expect(messages.slice(0, 3)).toEqual(["render:s0: TypeError [redacted]", "listen: TypeError [redacted]", "uncaught"]);
+  expect(messages.at(-1)).toBe("rejection");
 });
 
 it("渲染错误与没接住的错误合起来最多 100 条", async () => {
@@ -135,4 +120,14 @@ it("渲染错误与没接住的错误合起来最多 100 条", async () => {
   await Promise.resolve();
 
   expect(calls()).toHaveLength(100);
+});
+
+it("无扩展名的姓名、标签、自定义错误名与长扩展名都不进入未捕获错误日志", async () => {
+  const calls = backend();
+  stop = recordUncaughtErrors(window);
+  const message = "用户名 小林 标签 委托 私稿.kinshoko-settings";
+  const error = Object.assign(new Error(message), { name: "画师小林-项目A" });
+  window.dispatchEvent(new ErrorEvent("error", { message, error }));
+  await Promise.resolve();
+  expect(calls()).toEqual([{ level: "error", message: "uncaught" }]);
 });

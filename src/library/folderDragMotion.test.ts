@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { waitFor } from "@testing-library/react";
 import { animations, setMedia } from "../test/platform";
+import { armFolderDrag } from "./folderDrag";
 import { moveAndSettle, placesNow } from "./folderDragMotion";
 
 /** 侧栏的样子：每一行是 `.k-fluid-row > button[data-folder-id]`，第几行就在第几个 30 px；末尾是读屏播报。 */
@@ -50,6 +51,70 @@ function moveLater(nav: HTMLElement, list: HTMLElement, status: HTMLElement) {
     setTimeout(() => list.append(rowOf(nav, "a")), 20);
   };
 }
+
+it("500 行换落点不再逐行反查下标，位移没变的行不重写 transform", async () => {
+  const { nav, list } = sidebar(Array.from({ length: 500 }, (_, i) => String(i)));
+  nav.className = "sidebar";
+  // 大目录的测量也按下标直接读，不让测试替身本身反复遍历 500 个兄弟节点。
+  [...list.children].forEach((row, index) => {
+    row.getBoundingClientRect = () => new DOMRect(0, index * 30, 200, 30);
+  });
+  const button = list.querySelector("button")!;
+  const last = list.lastElementChild as HTMLElement;
+  const pointer = (clientY: number) => new PointerEvent("pointermove", { clientX: 10, clientY });
+  armFolderDrag(button, new PointerEvent("pointerdown", { clientX: 10, clientY: 10 }), { move: vi.fn() });
+  window.dispatchEvent(pointer(61));
+  const transform = vi.spyOn(last.style, "transform", "set");
+  const lookup = vi.spyOn(Array.prototype, "indexOf");
+  try {
+    window.dispatchEvent(pointer(91));
+    const scans = lookup.mock.calls.filter(([item]) => item?.button instanceof HTMLButtonElement).length;
+    expect(last.style.transform).toBe("translateY(-30px)");
+    expect.soft(scans).toBe(0);
+    expect(transform).not.toHaveBeenCalled();
+  } finally {
+    lookup.mockRestore();
+    window.dispatchEvent(new PointerEvent("pointercancel"));
+    animations(document.querySelector(".folder-drag-ghost")!)[0].finish();
+    await Promise.resolve();
+  }
+});
+
+it("拖起整支后隐藏该支折痕，剩下的嵌套折痕跟随首尾两行", async () => {
+  const ids = ["a", "a1", "b", "b1", "b11", "c"];
+  const { nav, list } = sidebar(ids);
+  nav.className = "sidebar";
+  list.className = "sidebar-tree";
+  const rows = ids.map((id, index) => {
+    const row = rowOf(nav, id);
+    row.getBoundingClientRect = () => new DOMRect(0, index * 30, 200, 30);
+    row.querySelector("button")!.dataset.depth = String(id.length - 1);
+    return row;
+  });
+  const nest = (parent: HTMLElement, child: HTMLElement) => {
+    const ul = document.createElement("ul");
+    ul.className = "sidebar-tree";
+    parent.after(ul);
+    ul.append(child);
+    return ul;
+  };
+  const held = nest(rows[0], rows[1]);
+  const outer = nest(rows[2], rows[3]);
+  const inner = nest(rows[3], rows[4]);
+  armFolderDrag(rows[0].querySelector("button")!, new PointerEvent("pointerdown", { clientY: 10 }), { move: vi.fn() });
+  window.dispatchEvent(new PointerEvent("pointermove", { clientY: 91 }));
+  try {
+    expect(held.hasAttribute("data-crease-held")).toBe(true);
+    expect(outer.style.getPropertyValue("--crease-top")).toBe("-64.2px");
+    expect(outer.style.getPropertyValue("--crease-bottom")).toBe("-66px");
+    expect(inner.style.getPropertyValue("--crease-top")).toBe("-66px");
+  } finally {
+    window.dispatchEvent(new PointerEvent("pointercancel"));
+    animations(document.querySelector(".folder-drag-ghost")!)[0].finish();
+    await Promise.resolve();
+  }
+  expect(held.hasAttribute("data-crease-held")).toBe(false);
+});
 
 it("Alt + 方向键挪完：读屏的那一句先到也不算重画，等行换了位置再从旧位置滑过去", async () => {
   const { nav, list, status } = sidebar(["a", "b", "c"]);

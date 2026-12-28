@@ -95,7 +95,10 @@ export function InspectorFrame({
             className="k-icon-btn"
             aria-label={t("inspector.collapse")}
             onClick={(event) => {
-              if (floating && document.activeElement === event.currentTarget) onRestoreFocus?.();
+              const page = event.currentTarget.closest(".inspector")?.parentElement;
+              const viewer = page?.querySelector<HTMLElement>(".viewer:not([inert], [hidden], [inert] *, [hidden] *)");
+              if (viewer) viewer.focus({ preventScroll: true });
+              else if (floating && document.activeElement === event.currentTarget) onRestoreFocus?.();
               onCollapse();
             }}
             data-kubai-trigger

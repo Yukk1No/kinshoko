@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PixivWork } from "../bindings/PixivWork";
-import { batchSteps, type WorkReceipt, workReceipt, workState } from "./workState";
+import { batchSteps, pageReceipt, type WorkReceipt, workReceipt, workState } from "./workState";
 
 const page = { sourcePage: 0, preview: "p", large: "l", original: "o" };
 const work = (extra: Partial<PixivWork> = {}): PixivWork => ({
@@ -52,6 +52,23 @@ describe("账本投影（#956）", () => {
     });
   });
 
+  it("按原作页码列出该页的图库，移除数也只算本页", () => {
+    const receipt = workReceipt({
+      workId: "1",
+      libraries: [
+        { libraryId: "A", name: "人物库", pages: [0, 3] },
+        { libraryId: "B", name: "场景库", pages: [3] },
+        { libraryId: "C", name: null, pages: [0] },
+        { libraryId: "D", name: null, pages: [0, 3] },
+      ],
+      coverage: { kind: "known", missing: [1, 2] },
+    });
+    expect(pageReceipt(receipt, 0)).toMatchObject({ names: ["人物库"], removed: 2 });
+    expect(pageReceipt(receipt, 3)).toMatchObject({ names: ["人物库", "场景库"], removed: 1 });
+    expect(pageReceipt(receipt, 1)).toBeUndefined();
+    expect(receipt).toMatchObject({ names: ["人物库", "场景库"], removed: 2 });
+  });
+
   it("旧版多页记录只给作品级已收：不按页、不补收其余页，全收与再收一次照旧", () => {
     const receipt = workReceipt({
       workId: "1",
@@ -59,6 +76,7 @@ describe("账本投影（#956）", () => {
       coverage: { kind: "unverified" },
     });
     expect(receipt?.pages.size).toBe(0);
+    expect(pageReceipt(receipt, 0)).toBeUndefined();
     const state = workState(work(), receipt);
     expect(state).toMatchObject({
       held: true,

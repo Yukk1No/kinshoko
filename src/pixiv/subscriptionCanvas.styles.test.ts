@@ -98,16 +98,16 @@ describe("订阅页画布外框", () => {
 });
 
 describe("单画师页卷首名片（订阅页补充件 §2.4）", () => {
-  it("从顶行下沿起，不另加上外边距；画布卡片底与 --hero-lift，宽档高 12 + 44 + 12 = 68", () => {
+  it("从顶行下沿起，不另加上外边距；画布卡片底与 --hero-lift，宽档最小 80", () => {
     const hero = cssRule(artistCss, ".pw-artist-hero");
     expect(hero).toMatchObject({
       margin: "0 16px 12px",
-      padding: "12px 16px",
+      padding: "10px 16px",
       background: "var(--canvas-card)",
       "box-shadow": "var(--hero-lift)",
       "border-radius": "var(--r)",
     });
-    expect(cssRule(artistCss, ".pw-artist-hero-avatar").height).toBe("44px");
+    expect(cssRule(artistCss, ".pw-artist-hero-avatar").height).toBe("54px");
     expect(artistCss).not.toMatch(/--sheet-(?:lift|top)/);
     expect(materials).toMatch(/--hero-lift:\s*var\(--canvas-card-lift\);/);
   });
@@ -132,7 +132,7 @@ describe("统一画师目录的多选描边", () => {
       cssRule(directoryCss, ".pw-dir-card.is-subscribed:hover,\n.pw-dir-card.is-subscribed:focus-within")["box-shadow"],
     ).toBeUndefined();
     expect(cssRule(directoryCss, ".pw-dir-card[data-selected]")["box-shadow"].replace(/\s+/g, " ")).toBe(
-      "var(--pw-dir-lift), 0 0 0 2px var(--wall), 0 0 0 4px var(--accent)",
+      "var(--pw-dir-lift), var(--selection-ring)",
     );
   });
 });

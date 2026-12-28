@@ -67,6 +67,35 @@ fn ranges(f: &Fixture, path: &str) -> Vec<Option<u64>> {
         .collect()
 }
 
+fn wait_for_stalled_model(f: &Fixture) -> PathBuf {
+    let part = f.dir.path().join("models/gpu/model.part");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while std::fs::metadata(&part).map(|m| m.len()).ok() != Some(100_000) {
+        if Instant::now() >= deadline {
+            f.server.release();
+            panic!("download did not reach the stall point");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    part
+}
+
+#[test]
+fn a_brief_stall_can_recover_on_the_same_connection() {
+    let f = Fixture::new(1);
+    f.fake.set_gpu(Some(GPU_BUDGET));
+    let spec = f.server.publish("gpu", Device::DirectMl, &[7u8; 300_000]);
+    let path = support::model_path(&spec, &spec.file);
+    f.server.stall_next(&path, 100_000);
+    let tagging = f.start(f.config(vec![spec]));
+    tagging.download();
+    wait_for_stalled_model(&f);
+    std::thread::sleep(Duration::from_millis(2500));
+    f.server.release();
+    idle(&tagging);
+    assert_eq!(ranges(&f, &path), vec![None]);
+}
+
 /// 下载中暂停（#213）：停下并保留已下的部分，继续时从断点续传。
 #[test]
 fn pausing_a_download_keeps_what_was_downloaded_and_resuming_continues_from_it() {
@@ -77,9 +106,7 @@ fn pausing_a_download_keeps_what_was_downloaded_and_resuming_continues_from_it()
     f.server.stall_next(&path, 100_000);
     let tagging = f.start(f.config(vec![spec]));
     tagging.download();
-    wait_for(&tagging, "开始下载", |s| {
-        matches!(s, TaggingStatus::Downloading { .. })
-    });
+    wait_for_stalled_model(&f);
     tagging.pause();
     f.server.release();
     wait_for(&tagging, "暂停", |s| *s == TaggingStatus::Paused);
@@ -103,22 +130,32 @@ fn cancelling_a_download_asks_again_and_downloading_again_resumes() {
     f.server.stall_next(&path, 100_000);
     let tagging = f.start(f.config(vec![spec]));
     tagging.download();
-    wait_for(&tagging, "开始下载", |s| {
-        matches!(s, TaggingStatus::Downloading { .. })
-    });
+    let part = wait_for_stalled_model(&f);
     tagging.cancel_download();
+    // Keep the socket open until the client stops, even if the server never sends another byte.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !matches!(
+        tagging.status(),
+        TaggingStatus::NeedsDownload {
+            cancelled: true,
+            ..
+        }
+    ) && Instant::now() < deadline
+    {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let status = tagging.status();
     f.server.release();
     let TaggingStatus::NeedsDownload {
         downloaded,
         cancelled: true,
         ..
-    } = wait_for(&tagging, "回到需要下载", |s| {
-        matches!(s, TaggingStatus::NeedsDownload { .. })
-    })
+    } = status
     else {
-        unreachable!()
+        panic!("expected cancellation while the server was stalled, got {status:?}");
     };
-    assert!(downloaded > 0 && downloaded < 300_000, "{downloaded}");
+    assert_eq!(downloaded, 100_000);
+    assert_eq!(std::fs::read(part).unwrap(), vec![7; 100_000]);
     std::thread::sleep(Duration::from_millis(50));
     assert!(
         matches!(tagging.status(), TaggingStatus::NeedsDownload { .. }),

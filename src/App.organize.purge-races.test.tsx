@@ -73,7 +73,7 @@ describe("整理", () => {
         fireEvent.contextMenu(card("a"));
         fireEvent.click(await screen.findByRole("menuitem", { name: "永久删除…" }));
       }
-      const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+      const confirm = await screen.findByRole("button", { name: "永久删除 2 张" });
       await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
       fireEvent.click(confirm);
       const partial = [{ libraryId: "L2", error: { code: "deletePreviewStale" } }];
@@ -133,7 +133,7 @@ describe("整理", () => {
       if (batch) fireEvent.click(card("b"), { ctrlKey: true });
       fireEvent.contextMenu(card("a"));
       fireEvent.click(await screen.findByRole("menuitem", { name: "永久删除…" }));
-      const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+      const confirm = await screen.findByRole("button", { name: `永久删除 ${ids.length} 张` });
       await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
       if (when === "after") {
         fireEvent.click(confirm);

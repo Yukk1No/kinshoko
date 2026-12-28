@@ -76,7 +76,16 @@ export function InspectorNote({
   };
 
   return (
-    <section className="insp-sec k-note" ref={section}>
+    <section
+      className="insp-sec k-note"
+      ref={section}
+      onBlur={(e) => {
+        if (discardRequest) return;
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        if (composition.current) composition.current.saveAfterEnd = "blur";
+        else drafts.save(target, false, commit);
+      }}
+    >
       <label className="selection-note-field">
         {/* 自己写的备注一眼就看得出是备注，标题只给读屏；来自来源的要写明。 */}
         <span className={manual === null && sources.length > 0 ? "insp-h" : "insp-h sr-only"}>
@@ -109,12 +118,6 @@ export function InspectorNote({
                 e.preventDefault();
                 drafts.save(target, false, commit);
               }
-            }}
-            onBlur={(e) => {
-              if (discardRequest) return;
-              if (e.relatedTarget instanceof Node && section.current?.contains(e.relatedTarget)) return;
-              if (composition.current) composition.current.saveAfterEnd = "blur";
-              else drafts.save(target, false, commit);
             }}
           />
         </ScrollArea>

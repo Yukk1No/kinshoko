@@ -4,8 +4,13 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 
 use super::*;
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const READ_TIMEOUT: Duration = Duration::from_secs(2);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// 下载失败的原因。不写下载地址：仓库名与文件名带精度字样，画师用不上（#143）。
 fn download_error(error: ureq::Error) -> DownloadError {
@@ -26,6 +31,14 @@ pub(super) fn download(
     progress: &mut dyn FnMut(PrepareStage),
     cancel: &AtomicBool,
 ) -> Result<(), DownloadError> {
+    let check_cancel = || {
+        if cancel.load(Ordering::Relaxed) {
+            Err(DownloadError::Stopped)
+        } else {
+            Ok(())
+        }
+    };
+    check_cancel()?;
     let part = dest.with_extension("part");
     let mut have = file_len(&part).unwrap_or(0);
     if let Some(size) = expected_size {
@@ -38,11 +51,21 @@ pub(super) fn download(
             have = 0;
         }
     }
-    let mut req = ureq::get(url).set("User-Agent", "kinshoko");
+    let agent = ureq::builder()
+        .timeout_connect(CONNECT_TIMEOUT)
+        .timeout_write(CONNECT_TIMEOUT)
+        .timeout_read(READ_TIMEOUT)
+        .build();
+    let mut req = agent.get(url).set("User-Agent", "kinshoko");
     if have > 0 {
         req = req.set("Range", &format!("bytes={have}-"));
     }
-    let resp = req.call().map_err(download_error)?;
+    let response = req.call();
+    check_cancel()?;
+    let resp = response.map_err(download_error)?;
+    // A framed decoder may have consumed part of a chunk header before a timeout.
+    let retry_reads =
+        resp.header("Transfer-Encoding").is_none() && resp.header("Content-Encoding").is_none();
     let resumed = resp.status() == 206;
     let total = expected_size.or_else(|| {
         resp.header("Content-Length")
@@ -63,14 +86,27 @@ pub(super) fn download(
         downloaded: done,
         total: total.unwrap_or(0),
     });
+    let mut last_data = Instant::now();
     loop {
-        if cancel.load(Ordering::Relaxed) {
-            return Err(DownloadError::Stopped);
-        }
-        let n = reader.read(&mut buf).map_err(DownloadError::Interrupted)?;
-        if n == 0 {
-            break;
-        }
+        check_cancel()?;
+        let read = reader.read(&mut buf);
+        check_cancel()?;
+        let n = match read {
+            Ok(0) => break,
+            Ok(n) => n,
+            Err(e)
+                if retry_reads
+                    && matches!(
+                        e.kind(),
+                        std::io::ErrorKind::TimedOut | std::io::ErrorKind::WouldBlock
+                    )
+                    && last_data.elapsed() < IDLE_TIMEOUT =>
+            {
+                continue;
+            }
+            Err(e) => return Err(DownloadError::Interrupted(e)),
+        };
+        last_data = Instant::now();
         file.write_all(&buf[..n])?;
         done += n as u64;
         if done - last_report >= 1 << 20 || Some(done) == total {
@@ -83,6 +119,7 @@ pub(super) fn download(
     }
     file.flush()?;
     drop(file);
+    check_cancel()?;
     if let Some(total) = total
         && done != total
     {

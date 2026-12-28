@@ -84,6 +84,21 @@ it("共用矩形与逐张读取得到相同的可见范围与遮挡", () => {
   expect(shared.slice(1).every((reference) => reference?.covered.length === 0)).toBe(true);
 });
 
+it("四角标记的外层不画东西，不算遮挡；里面的标记照算", () => {
+  const { clip, images } = wall(1, 0);
+  const marks = document.createElement("div");
+  marks.className = "k-marks";
+  const slot = document.createElement("div");
+  slot.className = "k-media-corner is-topStart";
+  slot.append(document.querySelector(".overlay")!);
+  marks.append(slot);
+  clip.append(marks);
+  // 外层与图同样大，中心点落在里面的标记上。
+  rects.set(marks, new DOMRect(0, 0, 100, 100));
+  rects.set(slot, new DOMRect(30, 30, 40, 40));
+  expect(read(clip, images)[0]?.covered).toEqual([{ x: 40, y: 40, width: 20, height: 20 }]);
+});
+
 it("平时不常驻根级 MutationObserver，仅在收到截图请求后按需观察并推进 generation（#716）", async () => {
   const reports: Array<{ generation: number }> = [];
   fakeBackend.typed({

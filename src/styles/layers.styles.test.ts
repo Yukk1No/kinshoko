@@ -16,6 +16,7 @@ const EXPECTED: Record<string, string> = {
   "./ui/ui.css": "ui",
   "./ui/page-frame.css": "ui",
   "./ui/media-card.css": "ui",
+  "./ui/card-marks.css": "ui",
   "./ui/empty-state.css": "ui",
   "./ui/recovery.css": "ui",
   "./ui/token.css": "ui",
@@ -59,12 +60,14 @@ const EXPECTED: Record<string, string> = {
   "./shell/inspector-specimen.css": "feature",
   "./wall/wall.css": "feature",
   "./wall/exit/exit-fx.css": "feature",
+  "./wall/drop-slot.css": "feature",
   "./desktop/desk-groups.css": "feature",
   "./settings/settings.css": "feature",
   "./backup/backup-file.css": "feature",
   "./ui/dialogs.css": "feature",
   "./ui/dialogs-tasks.css": "feature",
   "./search/search-bar.css": "feature",
+  "./search/search-lead.css": "feature",
   "./subscriptions/subscriptions.css": "feature",
 };
 

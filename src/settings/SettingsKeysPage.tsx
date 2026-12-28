@@ -63,6 +63,11 @@ export function KeysPage({ view, recording, setRecording, apply, pauseShortcuts,
     const accelerator = acceleratorFromKey(e);
     if (accelerator === null) return;
     setRecording(null);
+    const conflict = keymapRegistry.fixedShortcut(e.nativeEvent);
+    if (conflict?.labelKey) {
+      onError(t("keys.fixedConflict", { action: keymapText(conflict.labelKey) }));
+      return;
+    }
     void apply({ kind: "shortcut", action, accelerator });
   }
 

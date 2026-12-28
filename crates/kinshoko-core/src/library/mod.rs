@@ -46,6 +46,8 @@ mod folders;
 mod image_api;
 pub(crate) mod image_set;
 mod import;
+mod import_undo;
+pub use import_undo::ImportUndoResult;
 mod lens;
 #[path = "thumbnail/media_cache_pack.rs"]
 pub(crate) mod media_cache_pack;
@@ -254,6 +256,19 @@ impl Library {
             inner: lens.inner,
             save_destination: None,
         })
+    }
+
+    /// 仅当新资料库的名字也直接用作文件夹名时，在拼接路径之前检查。
+    pub fn validate_directory_name(name: &str) -> Result<(), Error> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err(Error::InvalidName);
+        }
+        let clean = crate::written_names::library_dir_name(name);
+        if name.encode_utf16().count() > 255 || clean != name {
+            return Err(Error::InvalidLibraryFileName);
+        }
+        Ok(())
     }
 
     /// 在 `root` 建立新资料库。`root` 必须不存在或是空文件夹。

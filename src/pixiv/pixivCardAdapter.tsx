@@ -5,7 +5,7 @@ import { PixivPageCard, PixivStackCount, pixivStackInset, stackable, stackFrame 
 import { PixivWallCard as Card } from "./PixivWallCard";
 import type { CollectedPages, CollectOptions } from "./useCollect";
 import type { Feedback } from "./useFeedback";
-import { pageCollected, workState } from "./workState";
+import { pageReceipt, workState } from "./workState";
 
 /** 墙上一格要读的状态；每次渲染整份交进来，缓存键（`renderKey`）只认其中会改变这一格样子的几样。 */
 export type PixivCardState = {
@@ -25,22 +25,21 @@ export type PixivCardState = {
 /** 订阅墙的格子（从 PixivWall.tsx 移出）：一件作品、一摞的封面，或托盘里的一页。 */
 export function pixivCardAdapter(s: PixivCardState): WallCardAdapter<PixivWallItem> {
   const { collected, busy, feedback, measuring, arriving } = s;
+  const badgeReceipt = ({ work, page }: PixivWallItem) => {
+    const receipt = collected.get(work.id);
+    return page === null ? receipt : pageReceipt(receipt, work.pages[page].sourcePage);
+  };
   return {
     sameItem: (a, b) => a.work === b.work && a.page === b.page,
     renderKey: (item) => {
       const id = item.work.id;
-      const receipt = collected.get(id);
-      // 收了几页（✓ k/N 跟着变）、这一页收没收、是不是只知道作品级已收、收进了哪些库（悬停在勾上时写）。
-      const state = workState(item.work, receipt);
-      const isCollected =
-        item.page === null
-          ? state.collectedPages
-          : pageCollected(receipt, item.work.pages[item.page].sourcePage)
-            ? 1
-            : 0;
+      const receipt = badgeReceipt(item);
+      // 收了几页（k/N 跟着变）、这一页收没收、是不是只知道作品级已收、收进了哪些库（悬停在图库标记上时写）。
+      const state = workState(item.work, collected.get(id));
+      const isCollected = item.page === null ? state.collectedPages : Number(!!receipt);
       const isAll = state.allCollected ? 1 : 0;
       const isUnverified = state.unverified ? 1 : 0;
-      const names = receipt ? `${receipt.names.join("/")}+${receipt.removed}` : "";
+      const names = receipt ? JSON.stringify([receipt.names, receipt.removed]) : "";
       const isBusy = busy.has(id) ? 1 : 0;
       const isPending = feedback?.bookmarkPending(id) ? 1 : 0;
       const isBookmarked = (feedback?.bookmarked(item.work) ?? item.work.bookmarked) ? 1 : 0;
@@ -54,6 +53,7 @@ export function pixivCardAdapter(s: PixivCardState): WallCardAdapter<PixivWallIt
     renderCard: ({ item, box, selected: on, trayIndex, itemProps, toggleSelect }) => {
       const { work } = item;
       if (item.page !== null && trayIndex > 0) {
+        const receipt = badgeReceipt(item);
         return (
           <PixivPageCard
             key={item.id}
@@ -65,10 +65,10 @@ export function pixivCardAdapter(s: PixivCardState): WallCardAdapter<PixivWallIt
             width={box.w}
             height={box.h}
             on={on}
-            collected={pageCollected(collected.get(work.id), work.pages[item.page].sourcePage)}
+            collected={!!receipt}
             busy={busy.has(work.id)}
             collectDisabled={s.collectDisabled}
-            receipt={collected.get(work.id)}
+            receipt={receipt}
             onCollect={s.canCollect ? s.onCollect : undefined}
             toggleSelect={toggleSelect}
           />
@@ -93,6 +93,7 @@ export function pixivCardAdapter(s: PixivCardState): WallCardAdapter<PixivWallIt
           bookmarked={feedback?.bookmarked(work) ?? work.bookmarked}
           arriving={arriving.has(work.id)}
           onCollect={s.canCollect ? s.onCollect : undefined}
+          toggleSelect={toggleSelect}
           stack={
             stackable(work)
               ? {
@@ -101,9 +102,6 @@ export function pixivCardAdapter(s: PixivCardState): WallCardAdapter<PixivWallIt
                     <PixivStackCount
                       itemId={item.id}
                       work={work}
-                      left={box.x}
-                      top={box.y}
-                      inset={inset}
                       measuring={measuring === item.id}
                       onOpenTray={s.openTray}
                     />

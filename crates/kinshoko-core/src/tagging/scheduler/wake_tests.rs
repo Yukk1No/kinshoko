@@ -109,3 +109,16 @@ fn no_wake_is_lost_while_the_worker_keeps_falling_asleep() {
     drop(tagging);
     worker.join().unwrap();
 }
+
+#[test]
+fn switching_device_interrupts_only_the_previous_download() {
+    let tagging = idle_tagging();
+    tagging.shared.control().preferred = Some(Device::DirectMl);
+    tagging.download();
+    tagging.set_device(Some(Device::DirectMl));
+    assert!(!tagging.shared.cancel.load(Ordering::Relaxed));
+    assert!(tagging.shared.control().download);
+    tagging.set_device(Some(Device::Cpu));
+    assert!(tagging.shared.cancel.load(Ordering::Relaxed));
+    assert!(!tagging.shared.control().download);
+}

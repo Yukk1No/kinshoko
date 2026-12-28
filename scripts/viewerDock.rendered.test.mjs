@@ -16,42 +16,33 @@ const STYLES = appStyles([
   "src/shell/frame.css",
   "src/viewer/viewer.css",
 ]);
-const controls = ["fit", "pixels", "flip", "crop", "pin", "ground", "inspector"];
-const cases = [
-  {
-    label: "1024 × 800 at 200%",
-    width: 1024,
-    scale: 2,
-    stageWidth: 168,
-    visible: ["fit", "pixels", "overflow"],
-  },
-  { label: "872 × 800 at 200%", width: 872, scale: 2, stageWidth: 92, visible: ["overflow"] },
-  { label: "704 × 800 at 200%", width: 704, scale: 2, stageWidth: 8, visible: ["overflow"], fallback: true },
-  { label: "640 × 800 at 175%", width: 640, scale: 1.75, stageWidth: 22, visible: ["overflow"], fallback: true },
-  { label: "1440 × 800 at 200%", width: 1440, scale: 2, stageWidth: 336, visible: controls },
-  { label: "1024 × 800 at 100%", width: 1024, scale: 1, stageWidth: 688, visible: controls },
+const formats = [
+  [9, 16],
+  [2, 3],
+  [1, 1],
+  [4, 3],
+  [3, 2],
+  [16, 9],
+  [21, 9],
+  [1, 5],
 ];
-const navigationCases = [
-  [640, 96],
-  [704, 112],
-  [768, 128],
-  [824, 142],
-  [872, 154],
-  [960, 176],
-  [1040, 196],
-  [1140, 221],
-  [1180, 231],
-  [1260, 251],
-  [1600, 440],
-].flatMap(([width, stageWidth]) =>
-  ["short", "long"].map((navigation) => ({
-    label: `${width} × 800 at 200% (${navigation})`,
-    width,
-    stageWidth,
-    scale: 2,
-    navigation,
-  })),
-);
+const wide = formats.map(([w, h], index) => ({
+  label: w + "×" + h,
+  w,
+  h,
+  width: 1440,
+  scale: 1,
+  stageWidth: 1120,
+  navigation: index % 2 ? "long" : "short",
+}));
+const cases = [168, 292, 336].map((stageWidth) => ({ label: stageWidth + " px", width: 800, stageWidth, scale: 1 }));
+const navigationCases = [96, 112, 128, 142, 154, 176, 196, 221, 231, 251, 320, 440].map((stageWidth) => ({
+  label: stageWidth + " px with navigation",
+  width: Math.max(640, 2 * (stageWidth + 72)),
+  stageWidth,
+  scale: 2,
+  navigation: "long",
+}));
 /**
  * 200% 缩放、详情面板浮在图片墙上（与 LibraryWorkspace 的 fitPanel 同一算法）：主区是工作区减去右边距，
  * 查看器停在面板左边。856 是 872 × 792 窗口的内容区宽度，640 是最窄的窗口。
@@ -69,7 +60,7 @@ const floatingCases = [640, 704, 768, 856].map((width) => {
     navigation: "short",
   };
 });
-const allCases = [...cases, ...navigationCases, ...floatingCases];
+const allCases = [...wide, ...cases, ...navigationCases, ...floatingCases];
 
 async function render() {
   const bundle = await build({
@@ -108,10 +99,10 @@ async function render() {
       .join("")}`;
   // 每个用例一页，由上面的总页面用 iframe 并排打开，一次启动量完。
   const files = Object.fromEntries(
-    allCases.map(({ width, scale, stageWidth, viewerWidth, navigation }, index) => [
+    allCases.map(({ width, scale, stageWidth, viewerWidth, navigation, w = 1, h = 1 }, index) => [
       `case-${index}.html`,
       `<!doctype html><meta charset="utf-8">${styles}
-        <div id="fixture"${navigation ? ` class="app-main main" data-counter="${navigation}"` : ""} style="width:${stageWidth}px"></div>
+        <div id="fixture" data-w="${w}" data-h="${h}"${navigation ? ` class="app-main main" data-counter="${navigation}"` : ""} style="width:${stageWidth}px"></div>
         ${
           viewerWidth
             ? `<style>#fixture > .viewer { right: ${stageWidth - viewerWidth}px; }</style>
@@ -132,98 +123,57 @@ async function render() {
   return results;
 }
 
-describe.runIf(browserAvailable())("viewer dock rendered geometry", () => {
+describe.runIf(browserAvailable())("viewer top row", () => {
   let measurements;
-  it.each(floatingCases)("keeps the counter on one line at $label", { timeout: 60000 }, async (entry) => {
+  it.each(allCases)("keeps Fit below a single row at $label", { timeout: 60000 }, async (entry) => {
     measurements ??= render();
-    const { bar } = (await measurements)[allCases.indexOf(entry)];
-    expect(bar.lines, "counter lines").toBe(1);
-  });
-
-  it.each([...navigationCases, ...floatingCases])(
-    "keeps each counter number on one line at $label",
-    { timeout: 60000 },
-    async (entry) => {
-      measurements ??= render();
-      const { counter } = (await measurements)[allCases.indexOf(entry)];
-      const values = entry.navigation === "long" ? ["23,456", "100,000"] : ["2", "3"];
-      expect(counter).toEqual(values.map((value) => ({ value, lines: 1, inside: true })));
-    },
-  );
-  it.each(navigationCases)(
-    "hides title stubs and fits the counter on its row at $label",
-    { timeout: 60000 },
-    async (entry) => {
-      measurements ??= render();
-      const { bar } = (await measurements)[allCases.indexOf(entry)];
-      if (bar.title.visible)
-        expect(bar.title.width, "visible title width").toBeGreaterThanOrEqual(bar.title.minimum - 1);
-      if (bar.counterWidth <= bar.rowCapacity + 1) expect(bar.lines, "counter lines").toBe(1);
-      const center = ({ top, bottom }) => (top + bottom) / 2;
-      expect(center(bar.counter), "counter centered on Back's row").toBeCloseTo(center(bar.back), 0);
-      if (bar.arrows.top >= bar.back.bottom) expect(bar.arrows.top).toBeGreaterThanOrEqual(bar.counter.bottom);
-      else expect(center(bar.arrows), "arrows on the first row").toBeCloseTo(center(bar.back), 0);
-      if (bar.counterWidth > bar.oneRowCapacity + 1)
-        expect(bar.arrows.top, "arrows on a second row when they cannot fit beside the counter").toBeGreaterThanOrEqual(
-          bar.back.bottom,
-        );
-      if (entry.stageWidth === 440) {
-        expect(bar.title.visible).toBe(true);
-        expect(bar.title.width).toBeGreaterThanOrEqual(bar.title.fullWidth - 1);
-        expect(bar.arrows.top).toBeLessThan(bar.back.bottom);
-      }
-    },
-  );
-  it.each([...navigationCases, ...floatingCases])(
-    "keeps both arrows clickable at $label",
-    { timeout: 60000 },
-    async (entry) => {
-      measurements ??= render();
-      const { arrows } = (await measurements)[allCases.indexOf(entry)];
-      expect(arrows).toEqual([
-        { inside: true, clickable: true },
-        { inside: true, clickable: true },
+    const results = await measurements;
+    const { stage, bar, buttons, controls, image, menu, background, grounds, counter, navigation } =
+      results[allCases.indexOf(entry)];
+    expect(bar.height).toBe(56);
+    expect(stage.top).toBe(bar.bottom);
+    expect(image.top).toBeGreaterThanOrEqual(stage.top);
+    expect(image.bottom).toBeLessThanOrEqual(stage.bottom);
+    expect(image.left).toBeGreaterThanOrEqual(stage.left);
+    expect(image.right).toBeLessThanOrEqual(stage.right);
+    for (const axis of ["x", "y"]) {
+      const size = axis === "x" ? "width" : "height";
+      expect(Math.abs(image[axis] + image[size] / 2 - stage[axis] - stage[size] / 2)).toBeLessThanOrEqual(0.51);
+    }
+    expect(buttons.length).toBeGreaterThan(0);
+    for (const button of buttons) {
+      expect(button.top).toBe(bar.top + 12);
+      expect(button.height).toBe(32);
+      expect(button.left).toBeGreaterThanOrEqual(bar.left);
+      expect(button.right).toBeLessThanOrEqual(bar.right);
+    }
+    for (const button of controls) {
+      expect(button.width).toBe(32);
+      expect(button.reachable).toBe(true);
+    }
+    if (entry.navigation && bar.width >= 96) expect(navigation.width).toBeGreaterThan(0);
+    if (entry.navigation) expect(counter).toBe(entry.navigation === "long" ? "23,456 / 100,000" : "2 / 3");
+    if (wide.includes(entry)) {
+      expect(buttons).toEqual(results[0].buttons);
+      expect(controls.map((c) => c.id)).toEqual([
+        "fit",
+        "pixels",
+        "flip",
+        "grayscale",
+        "crop",
+        "pin",
+        "ground",
+        "inspector",
       ]);
-    },
-  );
-  it.each(cases)(
-    "contains one row and any open menus at $label",
-    { timeout: 60000 },
-    async ({ label, width, scale, visible, fallback }) => {
-      measurements ??= render();
-      const {
-        stage,
-        dock,
-        image,
-        controls: buttons,
-        menu,
-        background,
-        grounds,
-      } = (await measurements)[cases.findIndex((entry) => entry.label === label)];
-      expect(new Set(buttons.map((button) => button.top)).size).toBe(1);
-      expect(buttons.map(({ id }) => id)).toEqual(visible);
-      for (const button of buttons) {
-        expect(button.reachable).toBe(true);
-        expect(button.left).toBeGreaterThanOrEqual(Math.max(fallback ? 0 : stage.left, dock.left));
-        expect(button.right).toBeLessThanOrEqual(Math.min(fallback ? width / scale : stage.right, dock.right));
-        expect(button.top).toBeGreaterThanOrEqual(Math.max(fallback ? 0 : stage.top, dock.top));
-        expect(button.bottom).toBeLessThanOrEqual(Math.min(fallback ? 800 / scale : stage.bottom, dock.bottom));
-        expect([button.width, button.height]).toEqual([40, 40]);
+    } else expect(controls.at(-1).id).toBe("overflow");
+    if (cases.includes(entry)) {
+      expect(grounds).toBe(4);
+      for (const popup of [menu, background]) {
+        expect(popup.left).toBeGreaterThanOrEqual(0);
+        expect(popup.top).toBeGreaterThanOrEqual(0);
+        expect(popup.right).toBeLessThanOrEqual(entry.width / entry.scale);
+        expect(popup.bottom).toBeLessThanOrEqual(800 / entry.scale);
       }
-      if (!fallback) expect(image.top + image.height / 2).toBeLessThan(dock.top);
-      if (visible === controls) {
-        expect(dock.width).toBe(334);
-        expect(menu).toBeNull();
-      } else {
-        expect(grounds).toBe(4);
-        for (const popup of [menu, background]) {
-          expect(popup).not.toBeNull();
-          expect(popup.left).toBeGreaterThanOrEqual(0);
-          expect(popup.top).toBeGreaterThanOrEqual(0);
-          expect(popup.right).toBeLessThanOrEqual(width / scale);
-          expect(popup.bottom).toBeLessThanOrEqual(800 / scale);
-        }
-      }
-    },
-  );
+    }
+  });
 });

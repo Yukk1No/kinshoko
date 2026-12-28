@@ -33,11 +33,14 @@ beforeEach(() => {
     }
     return new DOMRect(0, 0, width, 800);
   });
-  // 用共用的假动画，另外记下每张卡片起的那一个。
+  // 用共用的假动画，另外记下每张卡片与角上标记起的那一个。
   const animate = HTMLElement.prototype.animate;
   vi.spyOn(HTMLElement.prototype, "animate").mockImplementation(function (this: HTMLElement, ...args) {
     const animation = animate.apply(this, args) as unknown as FakeAnimation;
-    motions.push({ id: this.dataset.id!, cancel: vi.spyOn(animation, "cancel"), animation });
+    // 角上的标记跟着卡片各起一个，按“卡片 角名”分开记。
+    const item = this.closest(".k-marks")?.previousElementSibling ?? this;
+    const id = [item.getAttribute("data-id"), this.dataset.wallBadge].filter(Boolean).join(" ");
+    motions.push({ id, cancel: vi.spyOn(animation, "cancel"), animation });
     return animation as unknown as Animation;
   });
   mockConvertFileSrc("windows");

@@ -185,9 +185,26 @@ pub(super) fn references(
     Ok(surfaces)
 }
 
+impl ReferenceSurface {
+    pub(in crate::desktop) fn native(
+        hwnd: isize,
+        generation: u64,
+        selection: CaptureSurface,
+    ) -> Self {
+        // Native pins have no WebView label. Identify the draw independently of
+        // the HWND so flipping twice during the grab still invalidates the pair.
+        Self {
+            window: format!("native-pin-{generation}"),
+            hwnd: Some(hwnd),
+            selection,
+        }
+    }
+}
+
 pub(super) fn same_surfaces(before: &[ReferenceSurface], after: &[ReferenceSurface]) -> bool {
     before.len() == after.len()
         && before.iter().zip(after).all(|(a, b)| {
+            // For native pins this identity includes the presented frame generation.
             a.window == b.window
                 && a.hwnd == b.hwnd
                 && a.selection.pin == b.selection.pin
@@ -228,4 +245,35 @@ fn freeze_visibility(app: &AppHandle, surface: &mut ReferenceSurface) -> bool {
     {
         window.is_focused().unwrap_or(false)
     }
+}
+
+#[test]
+fn same_window_and_mapping_after_two_flips_still_require_a_new_grab() {
+    let pin = SavedPin::reference(
+        "pin",
+        "lib",
+        &kinshoko_core::library::ReferenceImage {
+            id: "image".into(),
+            width: 400,
+            height: 200,
+            sealed: false,
+        },
+        None,
+        Placement::default(),
+    )
+    .unwrap();
+    let surface = |generation| {
+        ReferenceSurface::native(
+            1,
+            generation,
+            CaptureSurface {
+                shown: pin.rect(),
+                visible: pin.rect(),
+                pin: pin.clone(),
+                covered: Vec::new(),
+            },
+        )
+    };
+    assert!(same_surfaces(&[surface(1)], &[surface(1)]));
+    assert!(!same_surfaces(&[surface(1)], &[surface(3)]));
 }

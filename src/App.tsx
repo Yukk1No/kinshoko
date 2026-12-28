@@ -23,12 +23,13 @@ import type { AppInfo } from "./bindings/AppInfo";
 import type { ShellSettingsView } from "./bindings/ShellSettingsView";
 import type { LibraryInfo } from "./bindings/LibraryInfo";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
-import { appInfo, openLastLibrary, registerLibrary, safeMode, changeSetting, uiScale } from "./ipc";
+import { appInfo, openLastLibrary, registerLibrary, changeSetting, uiScale } from "./ipc";
 import { useBackendMirror } from "./ipc/useBackendMirror";
 import { workspaceStatusKey, workspaceStatusMirror } from "./state/library";
 import { useOpenInKinshoko } from "./desktop/openInKinshoko";
 import { useCaptureRequest } from "./shell/useCaptureRequest";
 import { useReferenceNavigation } from "./shell/useReferenceNavigation";
+import { DeskViewGeneration, useDeskViewGeneration } from "./desktop/desktopMirrors";
 import { useDeskGroupStarted } from "./desktop/useDeskGroupStarted";
 import { CreateLibraryDialog } from "./library/CreateLibrary";
 import { LegacyNameMigrationNotice, LegacyNameWizard } from "./library/LegacyNameMigrationPanel";
@@ -166,6 +167,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
   }, []);
   const { uiScalePercent, uiScaleWriting, acceptUiScale, chooseUiScale } = useUiScaleChoice(toast);
   const { safe, lensSafe, acceptSafe, toggleSafe, safeToggles } = useSafeMode();
+  const deskGeneration = useDeskViewGeneration(safe === lensSafe ? lensSafe : null, safeToggles);
   /** 订阅页“在图库里查看”（#956）解析好的参考图：切回图片页，在查看器里直接打开，不再读一次。 */
   const [cardRequest, setCardRequest] = useState<{ card: WorkspaceCard; stamp: number } | null>(null);
   const openCollected = useOpenCollected({
@@ -191,10 +193,6 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
     appInfo().then(
       (value) => alive && setInfo(value),
       (e) => logFailure("appInfo", e),
-    );
-    safeMode().then(
-      (on) => alive && acceptSafe(on !== false),
-      () => {},
     );
     // 读取排在之前提交的写入之后、之后提交的写入之前（settingsSubmitter），所以读回的不会比设置页交来的旧。
     void shellSettingsStore.load().then((result) => {
@@ -224,7 +222,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
     return () => {
       alive = false;
     };
-  }, [acceptSafe, acceptShellSettings, acceptUiScale, shellSettingsStore, uiScaleWriting]);
+  }, [acceptShellSettings, acceptUiScale, shellSettingsStore, uiScaleWriting]);
 
   // 上次的图库打不开：报告一次，留到画师确认（原常驻横幅，#98）。
   useEffect(() => {
@@ -475,7 +473,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
         onOpenSettings={() => openSettings("subscriptions")}
       >
         <LibraryMaintenance ready={splashGone && opened} onChanged={changed}>
-          {shell}
+          <DeskViewGeneration value={deskGeneration}>{shell}</DeskViewGeneration>
         </LibraryMaintenance>
       </ArtistJump>
     </TaggingFeedbackProvider>

@@ -13,10 +13,12 @@ let current: OpenedPackage | null = null;
  */
 export type PackageHostKind = "window" | "settings";
 let host: PackageHostKind = "window";
-/** 对话框开着时又来的文件：关掉当前的再依次打开，不打断正在进行的恢复或导入。 */
-let waiting: OpenedPackage[] = [];
-/** 排着的下一份正在重新读取：这时对话框算开着，新来的照旧排在它后面。 */
-let pending: string | null = null;
+/** 拖入的文件已按清单分流；双击的文件先只排路径，恢复期间不能读包。 */
+type Queued = { path: string; opened: OpenedPackage } | { path: string; report: (error: unknown) => void };
+let waiting: Queued[] = [];
+let pending: Queued | null = null;
+let directReads = 0;
+let externalRestores = 0;
 const listeners = new Set<() => void>();
 /** 工作区在时，“打开”已有副本经它切到那个图库。 */
 let libraryOpener: ((libraryId: string) => void) | null = null;
@@ -29,45 +31,68 @@ export function packagePath(opened: OpenedPackage): string {
   return opened.kind === "backup" ? opened.view.path : opened.path;
 }
 
-/** 显示出来；已经有开着的就排在后面（轮到时在应用最外层打开），同一份文件不重复排。只有备份文件能在设置里显示。 */
-export function showPackage(opened: OpenedPackage, where: PackageHostKind = "window") {
-  const path = packagePath(opened);
-  if (current === null && pending === null) {
-    current = opened;
-    host = opened.kind === "backup" ? where : "window";
-  } else if (
-    (current === null || packagePath(current) !== path) &&
-    pending !== path &&
-    !waiting.some((w) => packagePath(w) === path)
-  )
-    waiting.push(opened);
-  else return;
-  emit();
-}
-
-/**
- * 关掉当前的对话框，有排着的就打开下一份。排队时读到的备份文件内容可能已经过时（刚恢复的偏好设置、
- * 刚建的副本），所以打开前重新读一次；读不了时照旧打开，但不默认勾选偏好设置。
- */
-export function closePackage() {
-  const next = waiting.shift() ?? null;
-  current = null;
-  pending = null;
-  host = "window";
-  if (next?.kind === "library") current = next;
-  emit();
-  if (next?.kind !== "backup") return;
-  const path = next.view.path;
-  pending = path;
-  void openPackage(path).then(
-    (fresh) => reveal(path, fresh),
-    () => reveal(path, { kind: "backup", view: { ...next.view, settingsDefault: false } }),
+function queued(path: string) {
+  return (
+    (current && packagePath(current) === path) || pending?.path === path || waiting.some((item) => item.path === path)
   );
 }
 
-/** 重新读完排着的 `path`；其间全部关掉了就不再打开。 */
-function reveal(path: string, opened: OpenedPackage) {
-  if (pending !== path) return;
+/** 只有备份文件能在设置里显示。排队的文件轮到时都在应用最外层打开。 */
+export function showPackage(opened: OpenedPackage, where: PackageHostKind = "window") {
+  const path = packagePath(opened);
+  if (current === null && pending === null) {
+    // 手选这份文件还没读完时又双击了它。
+    waiting = waiting.filter((item) => item.path !== path);
+    current = opened;
+    host = opened.kind === "backup" ? where : "window";
+    emit();
+  } else if (!queued(path)) waiting.push({ path, opened });
+}
+
+export function closePackage() {
+  current = null;
+  host = "window";
+  void advance();
+  emit();
+}
+
+/** 历史快照与旧备份恢复没有占用文件对话框，等后端释放恢复锁后再读取双击的文件。 */
+export function beginExternalRestore() {
+  externalRestores++;
+  return () => {
+    externalRestores--;
+    void advance();
+  };
+}
+
+/** 已读过的备份也要更新副本与偏好设置；首次读取失败只报一次，继续下一份。 */
+async function advance() {
+  if (current || pending || directReads || externalRestores) return;
+  const next = waiting.shift();
+  if (!next) return;
+  pending = next;
+  if ("opened" in next && next.opened.kind === "library") {
+    current = next.opened;
+    pending = null;
+    emit();
+    return;
+  }
+  let opened: OpenedPackage;
+  try {
+    opened = await openPackage(next.path);
+  } catch (error) {
+    if (pending !== next) return;
+    if ("report" in next) {
+      pending = null;
+      next.report(error);
+      void advance();
+      return;
+    }
+    // 沿用排队前的预览，但不默认勾选偏好设置。
+    opened = next.opened;
+    if (opened.kind === "backup") opened = { kind: "backup", view: { ...opened.view, settingsDefault: false } };
+  }
+  if (pending !== next) return;
   pending = null;
   current = opened;
   emit();
@@ -102,9 +127,15 @@ export function closeSettingsPackage() {
 }
 
 /** 读取 `path`，是 Kinshoko 文件就打开对应的对话框；不是或读不了时 reject。 */
-export async function openPackageDialog(path: string, canOpen = () => true): Promise<void> {
-  const opened = await openPackage(path);
-  if (canOpen()) showPackage(opened);
+export async function openPackageDialog(path: string, canOpen = () => true, where?: PackageHostKind): Promise<void> {
+  directReads++;
+  try {
+    const opened = await openPackage(path);
+    if (canOpen()) showPackage(opened, where);
+  } finally {
+    directReads--;
+    void advance();
+  }
 }
 
 /** 选一个备份文件并打开；没选时什么也不做。`where` 是恢复显示在哪里。 */
@@ -113,8 +144,7 @@ export async function chooseBackupFile(where?: PackageHostKind): Promise<void> {
   const left = () => where === "settings" && visit !== settingsVisit;
   const path = await pickBackupFile(false);
   if (!path || left()) return;
-  const opened = await openPackage(path);
-  if (!left()) showPackage(opened, where);
+  await openPackageDialog(path, () => !left(), where);
 }
 
 /** 选一个图库文件（分享包）并打开导入确认；没选时什么也不做。 */
@@ -185,10 +215,16 @@ export function useOpenedFiles(onError: (error: unknown) => void) {
   useEffect(() => {
     const open = async () => {
       const paths = await takeOpenedFiles();
-      const rest = await openPackages(paths, report);
-      rest.forEach(() => report({ code: "notAKinshokoFile" }));
+      for (const path of paths) {
+        if (!queued(path)) waiting.push({ path, report });
+      }
+      void advance();
     };
-    const take = () => void open().catch(report);
+    // 连续通知按顺序取走，避免后发的请求先返回。
+    let taking = Promise.resolve();
+    const take = () => {
+      taking = taking.then(open).catch(report);
+    };
     const unlisten = onOpenFilesRequested(take);
     void unlisten.then(take);
     return () => {

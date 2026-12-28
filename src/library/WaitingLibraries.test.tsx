@@ -15,7 +15,7 @@ const library = (id: string, name: string): UnregisteredLibrary => ({
   id,
   name,
   root: `D:/恢复/${name}`,
-  reason: { code: "system", detail: "磁盘已满" },
+  reason: { code: "message", message: "磁盘已满" },
 });
 const batch = { restoreId: "r1", libraries: [library("a", "场景"), library("b", "练习")] };
 const status = (unregistered: BackupStatus["unregistered"]): BackupStatus => ({

@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use jiff::civil::Date;
 use jiff::tz::{Offset, TimeZone};
 use jiff::{Timestamp, ToSpan as _, ZonedDateTime};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::log_event::{Level, LogEvent};
 
@@ -72,12 +72,82 @@ struct Current {
     len: u64,
 }
 
-#[derive(Serialize)]
-struct Line<'a> {
+#[derive(Serialize, Deserialize)]
+struct Line {
     at: String,
     level: Level,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    step: Option<String>,
     #[serde(flatten)]
-    event: &'a LogEvent,
+    event: LogEvent,
+}
+
+// 不上界面：只允许程序定义的计时步骤，旧日志中的同名字段也要核对
+const STEPS: &[&str] = &[
+    "占位图补齐：失败张数",
+    "占位图补齐：完成",
+    "占位图补齐：查缺",
+    "打开资料库：合计",
+    "打开资料库：打开上次的库",
+    "打开资料库：打开并核对可见性",
+    "打开资料库：等切换锁、可见性许可与登记表",
+    "打开资料库：装配（安全模式、打标、事件）",
+    "打标：加载模型",
+    "换位置：读屏障等待超时，照常读取",
+    "浏览：一页",
+    "浏览：取快照",
+    "浏览：失败",
+    "浏览：排出结果",
+    "浏览：等资源锁",
+    "浏览：读占位图",
+    "统一标签目录：同步一个资料库",
+    "统一标签目录：打开并装内置名称",
+    "缩略图：一张",
+    "缩略图：取文件（含生成）",
+    "缩略图：核对（加锁路径）",
+    "缩略图：核对（快路径）",
+    "装配：优先打标",
+    "装配：参考视角与放掉只读句柄",
+    "装配：接入统一标签目录",
+    "装配：等统一标签目录",
+    "装配：译名表、发布门与安全模式",
+    "资料库：对账（中断的导入、待清原文件）",
+    "资料库：对账（找孤立原文件）",
+    "资料库：打开数据库并迁移",
+    "首屏：图片墙拿到第一页",
+    "首屏：第 1 张缩略图显示",
+    "首屏：第 20 张缩略图显示",
+    "首屏：资料库打开（“正在打开图库”结束）",
+    "首屏：页面脚本开始执行",
+];
+
+impl Line {
+    fn encode(mut self) -> Option<Vec<u8>> {
+        if !matches!(self.event, LogEvent::Took { .. })
+            || !self.step.as_deref().is_some_and(|s| STEPS.contains(&s))
+        {
+            self.step = None;
+        }
+        let mut bytes = serde_json::to_vec(&self).ok()?;
+        bytes.push(b'\n');
+        Some(bytes)
+    }
+
+    fn from_disk(raw: &[u8]) -> Option<Vec<u8>> {
+        let line: Self = serde_json::from_slice(raw).ok()?;
+        // 时间必须严格符合本机日志格式，拒绝时区注释等任意后缀。
+        let pattern = b"0000-00-00T00:00:00.000+00:00";
+        if line.at.len() != pattern.len()
+            || !line.at.bytes().zip(pattern).all(|(b, &p)| match p {
+                b'0' => b.is_ascii_digit(),
+                b'+' => matches!(b, b'+' | b'-'),
+                _ => b == p,
+            })
+        {
+            return None;
+        }
+        line.encode()
+    }
 }
 
 impl std::fmt::Debug for RunLog {
@@ -126,12 +196,15 @@ impl RunLog {
         let line = Line {
             at: timestamp(now),
             level: event.level(),
-            event: &event,
+            step: match &event {
+                LogEvent::Took { step, .. } => Some((*step).into()),
+                _ => None,
+            },
+            event,
         };
-        let Ok(mut bytes) = serde_json::to_vec(&line) else {
+        let Some(bytes) = line.encode() else {
             return;
         };
-        bytes.push(b'\n');
         if let Err(e) = self.append(&mut state, &date(now), &bytes) {
             state.current = None;
             eprintln!("写运行日志失败：{}", e.kind());
@@ -181,7 +254,12 @@ impl RunLog {
         zip.write_all(report.replace('\n', "\r\n").as_bytes())?;
         for name in run_files(&self.inner.dir)? {
             zip.start_file(format!("logs/{name}"), options)?;
-            zip.write_all(&fs::read(self.inner.dir.join(&name))?)?;
+            let contents = fs::read(self.inner.dir.join(&name))?;
+            for raw in contents.split(|&b| b == b'\n') {
+                if let Some(line) = Line::from_disk(raw) {
+                    zip.write_all(&line)?;
+                }
+            }
         }
         zip.finish()?;
         Ok(())

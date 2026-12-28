@@ -23,6 +23,8 @@ const library: Translation<typeof zh> = {
     submit: "Create library",
   },
   picker: {
+    notALibrary:
+      "There's no Kinshoko library here. To organize existing images, create a library first, then import the folder.",
     busy: "Working on the library…",
     title: "Libraries",
     addLabel: "Open, create or manage libraries",
@@ -166,6 +168,7 @@ const library: Translation<typeof zh> = {
     actions: "Actions for {{name}}",
     newSubfolder: "New subfolder",
     rename: "Rename",
+    alreadyTop: "Already at top level",
     moveToTop: "Move to top level",
     movedInto: "Moved {{name}} into {{parent}}, position {{place}}",
     movedTop: "Moved {{name}} to the top level, position {{place}}",

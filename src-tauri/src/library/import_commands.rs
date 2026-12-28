@@ -63,6 +63,42 @@ pub(super) async fn cancel_import<R: Runtime>(
 }
 
 #[tauri::command]
+pub(super) async fn undo_import_batch<R: Runtime>(
+    app: AppHandle<R>,
+    library_id: String,
+    task_id: String,
+) -> Result<kinshoko_core::library::ImportUndoResult, CommandError> {
+    blocking::command(move || {
+        let state = app.state::<LibraryState>();
+        state.session.with_visibility(|permit| {
+            let result = state
+                .session
+                .with_workspace_resources(|workspace, device, catalog| {
+                    crate::desktop::with_groups(&app, |groups| {
+                        workspace.undo_import_batch(
+                            device,
+                            catalog,
+                            state.safe_mode().current().on,
+                            &library_id,
+                            &task_id,
+                            groups,
+                        )
+                    })
+                    .transpose()
+                })?
+                .ok_or_else(groups_not_ready)?;
+            if result.undone_count > 0 {
+                permit.revoke_import_preview();
+                state.search().invalidate();
+                publish(&app, AppNotice::LibraryWriteCommitted);
+            }
+            Ok(result)
+        })
+    })
+    .await
+}
+
+#[tauri::command]
 pub(super) async fn pick_folder<R: Runtime>(
     window: tauri::Window<R>,
 ) -> Result<Option<PathBuf>, CommandError> {

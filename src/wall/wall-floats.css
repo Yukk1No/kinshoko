@@ -35,6 +35,7 @@
 }
 /* 图片大小浮岛（#102 方案 C3）：半透明 --surface、背景模糊、全圆角；两端小图 / 大图。 */
 .k-density-slot {
+  --density-slider-w: 214px;
   --density-gap: 10px;
   --density-pad: 14px;
   position: relative;
@@ -124,7 +125,7 @@
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 214px;
+  width: var(--density-slider-w);
   height: var(--density-rise);
 }
 .k-wall-badge {
@@ -365,40 +366,6 @@
   }
 }
 
-/* ---- Wall source chip: every card with sources; "N 处" when an image lives in two or more libraries.
-   A sibling of the card option (no focusable children inside an option), pinned to the card's bottom-right.
-   Its left edge sits at the card's right edge, so shrink-to-fit would only get the gap to the canvas edge (#124):
-   size it to its content and keep icon, count and "处" on one line. ---- */
-.wall-canvas > .card-sources,
-.wall-exit-track > .card-sources {
-  position: absolute;
-  z-index: 1;
-  transform: translate(-100%, -100%);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 7px;
-  border: 0;
-  box-sizing: border-box;
-  width: max-content;
-  white-space: nowrap;
-  line-height: 1;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 600;
-  box-shadow: var(--shadow-raise);
-}
-.wall-canvas > .card-sources > svg,
-.wall-exit-track > .card-sources > svg {
-  flex: none;
-}
-.wall-canvas > .card-sources:hover {
-  background: var(--surface);
-}
-
 /* ---- Floating multi-select bar ---- */
 /* 多选悬浮栏（#180）：查看器同款 Dock，水平位置由 selectionBarPlacement 算出（transform）。 */
 .selbar-float {
@@ -478,6 +445,7 @@
     bottom: 16px;
   }
   .k-density-slot {
+    --density-slider-w: 166px;
     --density-gap: 8px;
     --density-pad: 12px;
   }

@@ -172,26 +172,93 @@ impl PendingRestore {
                 .iter()
                 .all(|id| self.libraries.iter().any(|l| &l.id == id))
     }
+    /// 在同一次日志快照下核对待办并提交。调用者只能在这里取切换锁，不能反过来，
+    /// 也不能在回调里访问网络盘或再次取恢复锁。
+    pub fn with_pending<T>(
+        groups: &ReferenceGroups,
+        damaged: impl FnMut(&Path, BackupError),
+        commit: impl FnOnce(Vec<Self>) -> T,
+    ) -> Result<T, BackupError> {
+        let _gate = lock();
+        let mut pending = Vec::new();
+        visit(groups, damaged, |_, journal| {
+            if journal.version == REGISTERING && !journal.libraries.is_empty() {
+                pending.push(Self {
+                    id: journal.id,
+                    libraries: journal
+                        .libraries
+                        .into_iter()
+                        .map(|owned| RestoredLocation {
+                            id: owned.id,
+                            root: owned.root,
+                        })
+                        .collect(),
+                });
+            }
+            Ok(())
+        })?;
+        Ok(commit(pending))
+    }
+
+    /// 网络盘核对期间待办只会缩短。旧结果整批丢弃，返回 None 时调用者重查剩余项。
+    pub fn commit_if_current<T>(
+        &mut self,
+        groups: &ReferenceGroups,
+        commit: impl FnOnce() -> T,
+    ) -> Result<Option<T>, BackupError> {
+        let _gate = lock();
+        let path = journal_path(groups, &self.id)?;
+        if !path.try_exists()? {
+            self.libraries.clear();
+            return Ok(None);
+        }
+        let current = read_journal(&path)?;
+        if current.version != REGISTERING {
+            return Err(RestoreProblem::JournalMismatch.into());
+        }
+        let before = self.libraries.len();
+        self.libraries.retain(|l| {
+            current
+                .libraries
+                .iter()
+                .any(|c| c.id == l.id && c.root == l.root)
+        });
+        Ok((before == self.libraries.len() && before > 0).then(commit))
+    }
+
+    /// 取消登记前先持久划掉所有同一新库 ID 的待办。不访问恢复目标。
+    /// 无法确认日志里是否还有该 ID 时保留本机登记，修复后可以重试。
+    pub fn cancel_library(groups: &ReferenceGroups, library: &str) -> Result<(), BackupError> {
+        let _gate = lock();
+        let mut incomplete = None;
+        visit(
+            groups,
+            |path, error| {
+                report(path, &error);
+                incomplete.get_or_insert(error);
+            },
+            |path, mut journal| {
+                if journal.libraries.iter().any(|owned| owned.id == library) {
+                    if journal.version != REGISTERING {
+                        return Err(RestoreProblem::StageNotOwned.into());
+                    }
+                    journal.libraries.retain(|owned| owned.id != library);
+                    crate::atomic_file::replace_json(path, &journal)?;
+                }
+                Ok(())
+            },
+        )?;
+        incomplete.map_or(Ok(()), Err)
+    }
 }
 
 /// 列出还没登记的恢复批次。只读日志，不需要备份来源。
 pub fn pending_restores(groups: &ReferenceGroups) -> Result<Vec<PendingRestore>, BackupError> {
-    let _gate = lock();
-    Ok(journals(groups)?
-        .into_iter()
-        .filter(|(_, journal)| journal.version == REGISTERING && !journal.libraries.is_empty())
-        .map(|(_, journal)| PendingRestore {
-            id: journal.id,
-            libraries: journal
-                .libraries
-                .into_iter()
-                .map(|owned| RestoredLocation {
-                    id: owned.id,
-                    root: owned.root,
-                })
-                .collect(),
-        })
-        .collect())
+    PendingRestore::with_pending(
+        groups,
+        |path, error| report(path, &error),
+        std::convert::identity,
+    )
 }
 
 /// 销账：`registered` 认得的资料库不再等登记，暂存清干净、一批全部登记后删掉它的日志。要访问恢复到的
@@ -201,14 +268,21 @@ pub fn settle_restores(
     registered: &dyn Fn(&str) -> bool,
 ) -> Result<(), BackupError> {
     let _gate = lock();
-    let mut outcome = Ok(());
-    for (path, mut journal) in journals(groups)? {
-        if journal.version == REGISTERING {
-            // 一批没销掉不挡住其余的批次。
-            outcome = outcome.and(settle(&path, &mut journal, registered));
-        }
-    }
-    outcome
+    let mut incomplete = None;
+    visit(
+        groups,
+        |path, error| report(path, &error),
+        |path, mut journal| {
+            if journal.version == REGISTERING
+                && let Err(error) = settle(path, &mut journal, registered)
+            {
+                report(path, &error);
+                incomplete.get_or_insert(error);
+            }
+            Ok(())
+        },
+    )?;
+    incomplete.map_or(Ok(()), Err)
 }
 
 /// 不再登记这一批里的一个资料库（画师把它从列表移除）：只划掉待办，恢复出的文件夹不动。
@@ -218,15 +292,24 @@ pub fn forget_restore(
     library: &str,
 ) -> Result<(), BackupError> {
     let _gate = lock();
-    for (path, mut journal) in journals(groups)? {
-        if journal.version == REGISTERING && journal.id == id {
-            journal.libraries.retain(|owned| owned.id != library);
-            crate::atomic_file::replace_json(&path, &journal)?;
-            // 已经划掉了。暂存清不干净不算没移除，下次启动或恢复时再清。
-            let _ = settle(&path, &mut journal, &|_| false);
+    let path = journal_path(groups, id)?;
+    if path.try_exists()? {
+        let mut journal = read_journal(&path)?;
+        if journal.version != REGISTERING {
+            return Err(RestoreProblem::JournalMismatch.into());
         }
+        journal.libraries.retain(|owned| owned.id != library);
+        crate::atomic_file::replace_json(&path, &journal)?;
+        let _ = settle(&path, &mut journal, &|_| false);
     }
     Ok(())
+}
+
+fn journal_path(groups: &ReferenceGroups, id: &str) -> Result<PathBuf, BackupError> {
+    if id.len() != 32 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(RestoreProblem::JournalLocation.into());
+    }
+    Ok(groups.restore_journal_dir().join(format!("{id}.json")))
 }
 
 /// 先记下哪些不用再登记，再清暂存：画师之后取消登记的资料库不会因为暂存没清完又被登记回来。
@@ -253,68 +336,128 @@ fn settle(
 /// content restore.
 pub fn recover_restores(groups: &ReferenceGroups) -> Result<u32, BackupError> {
     let _gate = lock();
-    recover(groups)
-}
-pub(super) fn recover(groups: &ReferenceGroups) -> Result<u32, BackupError> {
-    let mut recovered = 0;
-    for (path, mut journal) in journals(groups)? {
-        if journal.version == PUBLISHING && !stage::owned(&journal)? {
-            // rc.1 在删日志前可能已清掉整个暂存或其中的 owner。不能当半成品撤回。
-            // 撤回时先删内容再清暂存，那种情况下这里已经没有资料库，只剩收尾。
-            journal.version = REGISTERING;
-            let mut present = Vec::new();
-            for owned in journal.libraries {
-                if owned.root.try_exists()? {
-                    present.push(owned);
-                }
-            }
-            journal.libraries = present;
-            crate::atomic_file::replace_json(&path, &journal)?;
-        }
-        if journal.version == REGISTERING {
-            continue;
-        }
-        if journal.staged.is_empty() && journal.libraries.is_empty() && journal.groups.is_empty() {
-            // 解包途中就中断，还没写清单，也还没有发布任何东西。暂存是这一批自己建的（`owner` 已核对），
-            // 里面只有恢复会写的几个目录时整个清掉，不然几十 GB 半成品再也没有记录可查。
-            journal.staged = match stage::inventory(&journal) {
-                Err(BackupError::Incomplete(problem))
-                    if matches!(*problem, RestoreProblem::StageNotOwned) =>
-                {
-                    Default::default()
-                }
-                staged => staged?,
-            };
-        }
-        rollback(&journal, groups)?;
-        fs::remove_file(path)?;
-        recovered += 1;
-    }
-    Ok(recovered)
+    let (count, incomplete) = recover(groups)?;
+    incomplete.map_or(Ok(count), Err)
 }
 
-/// 全部日志，连同各自的路径。这里只核对路径形状，清理时再查实际归属。
-fn journals(groups: &ReferenceGroups) -> Result<Vec<(PathBuf, Journal)>, BackupError> {
-    let entries = match fs::read_dir(groups.restore_journal_dir()) {
+pub(super) fn recover(groups: &ReferenceGroups) -> Result<(u32, Option<BackupError>), BackupError> {
+    let mut recovered = 0;
+    let mut incomplete = None;
+    let mut repairs = Vec::new();
+    visit(
+        groups,
+        |path, error| {
+            report(path, &error);
+            repairs.push(
+                path.file_name()
+                    .unwrap_or_default()
+                    .to_string_lossy()
+                    .into_owned(),
+            );
+            incomplete.get_or_insert(error);
+        },
+        |path, mut journal| {
+            if journal.version != PUBLISHING {
+                return Ok(());
+            }
+            if !stage::owned(&journal)? {
+                // rc.1 没有暂存清单，成功后可能只剩日志。有清单却缺 owner 时不能推定发布成功。
+                if !journal.staged.is_empty() {
+                    return Err(RestoreProblem::StageNotOwned.into());
+                }
+                journal.version = REGISTERING;
+                let mut present = Vec::new();
+                for owned in journal.libraries {
+                    if owned.root.try_exists()? {
+                        present.push(owned);
+                    }
+                }
+                journal.libraries = present;
+                crate::atomic_file::replace_json(path, &journal)?;
+                return Ok(());
+            }
+            // 解包途中中断，尚未记录任何发布目标。只补记本批暂存中恢复会写的目录；
+            // 混入未知内容就整份留下，读盘失败仍由 visit 保留日志并报告。
+            if journal.staged.is_empty()
+                && journal.libraries.is_empty()
+                && journal.groups.is_empty()
+            {
+                match stage::inventory(&journal) {
+                    Ok(staged) => journal.staged = staged,
+                    Err(BackupError::Incomplete(problem))
+                        if matches!(*problem, RestoreProblem::StageNotOwned) => {}
+                    Err(error) => return Err(error),
+                }
+            }
+            rollback(&journal, groups)?;
+            fs::remove_file(path)?;
+            recovered += 1;
+            Ok(())
+        },
+    )?;
+    // 导出的运行日志会脱敏路径。只在本机日志旁列出本轮待维修的文件名，
+    // 不含图库路径。清单写不进去也不能挡住独立批次。
+    let index = groups.restore_journal_dir().join("repair.txt");
+    let saved = if repairs.is_empty() {
+        match fs::remove_file(&index) {
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            result => result,
+        }
+    } else {
+        repairs.sort();
+        crate::atomic_file::replace_json(&index, &repairs)
+    };
+    if let Err(error) = saved {
+        crate::diagnostics::warn("restore repair index", error);
+    }
+    Ok((recovered, incomplete))
+}
+
+fn report(path: &Path, error: &BackupError) {
+    crate::diagnostics::warn(
+        "restore journal retained for repair",
+        format_args!("{}: {error}", path.display()),
+    );
+}
+
+fn read_journal(path: &Path) -> Result<Journal, BackupError> {
+    let journal: Journal = serde_json::from_slice(&fs::read(path)?)
+        .map_err(|e| BackupError::from(RestoreProblem::JournalDamaged(e)))?;
+    if path.file_stem().and_then(|s| s.to_str()) != Some(journal.id.as_str()) {
+        return Err(RestoreProblem::JournalMismatch.into());
+    }
+    check_location(&journal)?;
+    Ok(journal)
+}
+
+/// 目录打不开仍是整体错误。单件读写、核验或撤回失败则保留原件，逐件交给调用者报告。
+fn visit(
+    groups: &ReferenceGroups,
+    mut damaged: impl FnMut(&Path, BackupError),
+    mut apply: impl FnMut(&Path, Journal) -> Result<(), BackupError>,
+) -> Result<(), BackupError> {
+    let dir = groups.restore_journal_dir();
+    let entries = match fs::read_dir(&dir) {
         Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(e) => return Err(e.into()),
     };
-    let mut found = Vec::new();
     for entry in entries {
-        let path = entry?.path();
+        let path = match entry {
+            Ok(entry) => entry.path(),
+            Err(error) => {
+                damaged(&dir, error.into());
+                continue;
+            }
+        };
         if path.extension().and_then(|s| s.to_str()) != Some("json") {
             continue;
         }
-        let journal: Journal = serde_json::from_slice(&fs::read(&path)?)
-            .map_err(|e| BackupError::from(RestoreProblem::JournalDamaged(e)))?;
-        if path.file_stem().and_then(|s| s.to_str()) != Some(journal.id.as_str()) {
-            return Err(RestoreProblem::JournalMismatch.into());
+        if let Err(error) = read_journal(&path).and_then(|journal| apply(&path, journal)) {
+            damaged(&path, error);
         }
-        check_location(&journal)?;
-        found.push((path, journal));
     }
-    Ok(found)
+    Ok(())
 }
 
 fn check_location(journal: &Journal) -> Result<(), BackupError> {

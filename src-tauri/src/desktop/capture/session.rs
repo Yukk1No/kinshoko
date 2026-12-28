@@ -43,6 +43,17 @@ pub enum Session {
     Finishing {
         token: String,
     },
+    // None waits for destruction during settings restore instead of a reusable hide.
+    Hiding {
+        owner: Option<Hide>,
+        next: Option<String>,
+    },
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub struct Hide {
+    token: String,
+    instance: uuid::Uuid,
 }
 
 /// F1 的去向。
@@ -77,6 +88,10 @@ impl Session {
                     token: token.to_owned(),
                 };
                 StartEffect::Grab
+            }
+            Session::Hiding { next, .. } => {
+                next.get_or_insert_with(|| token.to_owned());
+                StartEffect::Nothing
             }
             Session::Selecting(p) => StartEffect::Focus(p.token.clone()),
             Session::Preparing { .. } | Session::Finishing { .. } => StartEffect::Nothing,
@@ -127,7 +142,7 @@ impl Session {
         let owns = match self {
             Session::Preparing { token: t } => t == token,
             Session::Selecting(p) => p.token == token,
-            Session::Idle | Session::Finishing { .. } => false,
+            Session::Idle | Session::Finishing { .. } | Session::Hiding { .. } => false,
         };
         if owns {
             *self = Session::Idle;
@@ -143,6 +158,75 @@ impl Session {
         }
         *self = Session::Idle;
         true
+    }
+
+    // Run cancel/end and reserve the window under one session lock. No caller can
+    // observe the intermediate Idle, even if the UI thread is stalled.
+    pub(super) fn begin_hide(
+        &mut self,
+        instance: Option<uuid::Uuid>,
+        close: impl FnOnce(&mut Self) -> bool,
+    ) -> Option<Hide> {
+        let token = self.token()?.to_owned();
+        if !close(self) {
+            return None;
+        }
+        let owner = Hide {
+            token,
+            instance: instance?,
+        };
+        *self = Self::Hiding {
+            owner: Some(owner.clone()),
+            next: None,
+        };
+        Some(owner)
+    }
+
+    pub(super) fn revoke(&mut self, instance: Option<uuid::Uuid>) -> Option<Hide> {
+        if let Self::Hiding { next, .. } = self {
+            *next = None;
+            return None;
+        }
+        self.begin_hide(instance, |s| {
+            s.reset();
+            true
+        })
+    }
+
+    fn destroying(&mut self, instance: Option<uuid::Uuid>) {
+        *self = if instance.is_some() {
+            Self::Hiding {
+                owner: None,
+                next: None,
+            }
+        } else {
+            Self::Idle
+        };
+    }
+
+    pub(super) fn owns_hide(&self, hide: &Hide, instance: Option<uuid::Uuid>) -> bool {
+        instance == Some(hide.instance)
+            && matches!(self, Self::Hiding { owner: Some(owner), .. } if owner == hide)
+    }
+
+    pub(super) fn hidden(&mut self, hide: &Hide) -> Option<String> {
+        if !self.owns_hide(hide, Some(hide.instance)) {
+            return None;
+        }
+        self.release_window()
+    }
+
+    pub(super) fn release_window(&mut self) -> Option<String> {
+        let Self::Hiding { next, .. } = self else {
+            self.window_destroyed();
+            return None;
+        };
+        let next = next.take();
+        self.reset();
+        if let Some(token) = &next {
+            self.start(token);
+        }
+        next
     }
 
     /// 安全模式整体刷新：任何阶段 → `Idle`（调用方销毁窗口）。
@@ -175,7 +259,7 @@ impl Session {
 
     fn token(&self) -> Option<&str> {
         match self {
-            Session::Idle => None,
+            Session::Idle | Session::Hiding { .. } => None,
             Session::Preparing { token } | Session::Finishing { token } => Some(token),
             Session::Selecting(p) => Some(&p.token),
         }
@@ -205,8 +289,57 @@ pub(super) fn read<R: tauri::Runtime, T>(app: &AppHandle<R>, f: impl FnOnce(&Ses
 
 /// 给 `events.rs` 用：任何阶段都作废，调用方随后销毁窗口。
 pub(crate) fn reset(app: &AppHandle) {
-    transition(app, Session::reset);
+    transition(app, |s| s.destroying(state(app).capture_overlay.instance()));
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod hide_tests {
+    use super::*;
+
+    #[test]
+    fn cancel_queues_one_repress_until_the_matching_hide_completes() {
+        let mut s = Session::Idle;
+        let instance = uuid::Uuid::new_v4();
+        assert_eq!(s.start("old"), StartEffect::Grab);
+        let old = s.begin_hide(Some(instance), |s| s.cancel("old")).unwrap();
+        assert!(!s.page_ready("old"));
+        assert!(!s.cancel("old"));
+        assert!(!s.end("old"));
+        assert_eq!(s.start("new"), StartEffect::Nothing);
+        assert_eq!(s.start("repeat"), StartEffect::Nothing);
+        assert!(!s.owns_hide(&old, Some(uuid::Uuid::new_v4())));
+        assert!(s.owns_hide(&old, Some(instance)));
+        assert_eq!(s.hidden(&old).as_deref(), Some("new"));
+        assert!(s.preparing("new"));
+        let new = s.begin_hide(Some(instance), |s| s.end("new")).unwrap();
+        assert!(!s.owns_hide(&old, Some(instance)));
+        assert!(s.hidden(&old).is_none());
+        assert!(s.owns_hide(&new, Some(instance)));
+        assert!(s.hidden(&new).is_none());
+        assert_eq!(s.start("third"), StartEffect::Grab);
+    }
+
+    #[test]
+    fn safe_mode_drops_queued_grabs_but_keeps_the_hide_barrier() {
+        let mut s = Session::Finishing {
+            token: "old".into(),
+        };
+        let instance = Some(uuid::Uuid::new_v4());
+        let hide = s.begin_hide(instance, |s| s.end("old")).unwrap();
+        assert_eq!(s.start("revoked"), StartEffect::Nothing);
+        assert!(s.revoke(instance).is_none());
+        assert!(s.owns_hide(&hide, instance));
+        assert_eq!(s.start("fresh"), StartEffect::Nothing);
+        assert_eq!(s.hidden(&hide).as_deref(), Some("fresh"));
+        let hide = s.revoke(instance).unwrap();
+        s.destroying(instance);
+        assert!(!s.owns_hide(&hide, instance));
+        assert_eq!(s.start("after-reset"), StartEffect::Nothing);
+        assert!(s.hidden(&hide).is_none());
+        assert_eq!(s.release_window().as_deref(), Some("after-reset"));
+        assert!(s.preparing("after-reset"));
+    }
+}

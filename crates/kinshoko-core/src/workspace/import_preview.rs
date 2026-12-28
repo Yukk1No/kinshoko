@@ -1,6 +1,7 @@
 //! Receipt projection uses the same all-known-provider inventory as ordinary browsing.
 use super::*;
 use crate::{ImportTaskSnapshot, library::ImportOutcome};
+use std::collections::{HashMap, HashSet};
 use std::sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
@@ -16,7 +17,10 @@ pub(crate) struct ImportPreviewAuthorization {
     pub(crate) task_id: String,
     library_id: String,
     revision: String,
-    entries: BTreeMap<String, PreviewEntry>,
+    provider_index: usize,
+    // Only completed receipts are admitted. Their contents are immutable, and
+    // dismiss_import revokes this very Arc before removing its task.
+    entries: HashMap<String, PreviewEntry>,
     active: AtomicBool,
 }
 /// An opaque read. Decoding can run without retaining the task/device registry lock.
@@ -121,21 +125,13 @@ impl DeviceLibraries {
         false
     }
 }
-fn duplicate(
-    snapshot: &Snapshot,
-    owner: &str,
-    image: &crate::library::provider::ProviderImage,
-    outcome: &ImportOutcome,
-) -> bool {
+fn duplicate(snapshot: &Snapshot, image: &ProviderImage, outcome: &ImportOutcome) -> bool {
+    // Each (library, image ID) occurs once. The snapshot's exact SHA index includes
+    // this row and all other sources, including trash and offline inventories.
     matches!(
         outcome,
         ImportOutcome::Merged { .. } | ImportOutcome::Refreshed { .. }
-    ) || snapshot.providers.iter().any(|p| {
-        p.images.iter().any(|other| {
-            other.sha256 == image.sha256
-                && (p.registration.library.id != owner || other.id != image.id)
-        })
-    })
+    ) || snapshot.by_sha256()[&image.sha256].len() > 1
 }
 
 #[derive(Debug, Clone, Serialize, TS)]
@@ -166,29 +162,26 @@ impl Workspace {
             .ok_or(Error::SourceChanged)?;
         let report = receipt.report.ok_or(Error::SourceChanged)?;
         let snapshot = self.snapshot(device, catalog)?;
-        let provider = snapshot
+        let (provider_index, provider) = snapshot
             .providers
             .iter()
-            .find(|p| {
+            .enumerate()
+            .find(|(_, p)| {
                 p.registration.library.id == library_id && p.registration.unavailable.is_none()
             })
             .ok_or(Error::SourceChanged)?;
-        let mut entries = BTreeMap::new();
-        let mut seen = BTreeSet::new();
+        let mut entries = HashMap::new();
+        let mut seen = HashSet::new();
         for item in report.items {
             let Some(id) = item.outcome.image_id() else {
                 continue;
             };
-            let Some(image) = provider
-                .images
-                .iter()
-                .find(|image| image.id == id && !image.deleted)
-            else {
+            let Some(image) = provider.images.by_id(id).filter(|image| !image.deleted) else {
                 continue;
             };
             if snapshot.adult.contains(&image.sha256)
-                && duplicate(&snapshot, library_id, image, &item.outcome)
-                && seen.insert(image.id.clone())
+                && duplicate(&snapshot, image, &item.outcome)
+                && seen.insert(&image.id)
             {
                 entries.insert(
                     uuid::Uuid::new_v4().simple().to_string(),
@@ -207,6 +200,7 @@ impl Workspace {
             task_id: task_id.into(),
             library_id: library_id.into(),
             revision: snapshot.status.revision.clone(),
+            provider_index,
             entries,
             active: AtomicBool::new(true),
         });
@@ -222,8 +216,9 @@ impl Workspace {
         device: &mut DeviceLibraries,
         catalog: &mut TagCatalog,
         authorization: &Arc<ImportPreviewAuthorization>,
+        entry: &PreviewEntry,
         safe: bool,
-    ) -> Result<(), CatalogError> {
+    ) -> Result<ImportPreviewChunkGuard, CatalogError> {
         if !safe {
             device.close_import_preview(Some(&authorization.id));
         }
@@ -236,44 +231,34 @@ impl Workspace {
         if !valid {
             return Err(Error::LensChanged.into());
         }
-        let receipt = device
-            .import_task(&authorization.task_id)
-            .filter(|receipt| {
-                receipt.destination.library_id == authorization.library_id
-                    && receipt.report.is_some()
-                    && !receipt.finishing
-            })
-            .ok_or(Error::SourceChanged)?;
         let snapshot = self.snapshot(device, catalog)?;
         if snapshot.status.revision != authorization.revision {
             authorization.active.store(false, Ordering::SeqCst);
             return Err(Error::SourceChanged.into());
         }
+        // The revision binds provider order and inventory. Recheck the requested
+        // receipt row against the current snapshot on both sides of decoding.
         let provider = snapshot
             .providers
-            .iter()
-            .find(|p| {
+            .get(authorization.provider_index)
+            .filter(|p| {
                 p.registration.library.id == authorization.library_id
                     && p.registration.unavailable.is_none()
             })
             .ok_or(Error::SourceChanged)?;
-        for entry in authorization.entries.values() {
-            let allowed = provider.images.iter().any(|image| {
-                image.id == entry.image_id
-                    && image.sha256 == entry.sha256
-                    && !image.deleted
-                    && snapshot.adult.contains(&image.sha256)
-            });
-            let on_receipt = receipt.report.as_ref().is_some_and(|r| {
-                r.items
-                    .iter()
-                    .any(|item| item.outcome.image_id() == Some(entry.image_id.as_str()))
-            });
-            if !allowed || !on_receipt {
-                return Err(Error::SourceChanged.into());
-            }
+        let image = provider
+            .images
+            .by_id(&entry.image_id)
+            .ok_or(Error::SourceChanged)?;
+        let sealed = snapshot.adult.contains(&image.sha256);
+        if image.deleted || image.sha256 != entry.sha256 || !sealed {
+            return Err(Error::SourceChanged.into());
         }
-        Ok(())
+        Ok(ImportPreviewChunkGuard {
+            authorization: authorization.clone(),
+            library: self.provider(device, &provider.registration.library)?,
+            revision: (provider.list, provider.revision),
+        })
     }
     pub fn prepare_import_preview(
         &mut self,
@@ -290,19 +275,20 @@ impl Workspace {
             .filter(|p| p.id == session_id)
             .cloned()
             .ok_or(Error::LensChanged)?;
-        self.validate_import_preview(device, catalog, &authorization, safe)?;
+        if !safe {
+            device.close_import_preview(Some(session_id));
+            return Err(Error::LensChanged.into());
+        }
         let entry = authorization
             .entries
             .get(item_id)
             .cloned()
             .ok_or(Error::UnknownImage)?;
-        let library = device
-            .read(&authorization.library_id)
-            .map_err(CatalogError::from)?;
+        let guard = self.validate_import_preview(device, catalog, &authorization, &entry, safe)?;
         Ok(PreparedImportPreview {
             authorization,
             entry,
-            library,
+            library: guard.library,
             target_px: target_px.clamp(1, 4096),
         })
     }
@@ -314,24 +300,32 @@ impl Workspace {
         resolved: ResolvedImportPreview,
         safe: bool,
     ) -> Result<ImportPreviewContent, CatalogError> {
-        self.validate_import_preview(device, catalog, &resolved.authorization, safe)?;
-        let library = device
-            .read(&resolved.authorization.library_id)
-            .map_err(CatalogError::from)?;
-        let current = library.provider_snapshot()?;
-        if !current.images.iter().any(|image| {
-            image.id == resolved.entry.image_id
-                && image.sha256 == resolved.entry.sha256
-                && !image.deleted
-        }) {
+        let guard = self.validate_import_preview(
+            device,
+            catalog,
+            &resolved.authorization,
+            &resolved.entry,
+            safe,
+        )?;
+        // Keep the independent live identity check, but read just the indexed row.
+        // Never adopt a newer revision between validation and the first chunk.
+        let path = guard.library.info().root.join(crate::library::DB_FILE);
+        let conn = crate::sqlite::read_only(crate::library::sqlite_path(&path)?)?;
+        let current: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM image WHERE id=?1 AND sha256=?2 AND deleted_at IS NULL)
+                AND (SELECT id FROM library)=?3",
+            params![
+                resolved.entry.image_id,
+                resolved.entry.sha256,
+                resolved.authorization.library_id
+            ],
+            |row| row.get(0),
+        )?;
+        if !current || guard.library.provider_revision()? != guard.revision {
             return Err(Error::SourceChanged.into());
         }
         let mut content = resolved.content;
-        content.guard = Some(ImportPreviewChunkGuard {
-            authorization: resolved.authorization,
-            library,
-            revision: (current.list_revision, current.vocabulary_revision),
-        });
+        content.guard = Some(guard);
         Ok(content)
     }
     pub fn import_receipts(
@@ -345,48 +339,37 @@ impl Workspace {
             return Ok(receipts);
         }
         let snapshot = self.snapshot(device, catalog)?;
+        let available: HashMap<_, _> = snapshot
+            .providers
+            .iter()
+            .filter(|p| p.registration.unavailable.is_none())
+            .map(|p| (p.registration.library.id.as_str(), &p.images))
+            .collect();
         for receipt in &mut receipts {
             let Some(report) = &mut receipt.report else {
                 continue;
             };
-            let provider = snapshot.providers.iter().find(|provider| {
-                provider.registration.library.id == receipt.destination.library_id
-                    && provider.registration.unavailable.is_none()
-            });
+            let images = available.get(receipt.destination.library_id.as_str());
             let mut hidden = false;
             for item in &report.items {
                 let Some(id) = item.outcome.image_id() else {
                     continue;
                 };
-                let image = provider.and_then(|p| p.images.iter().find(|image| image.id == id));
+                let image = images.and_then(|images| images.by_id(id));
                 let Some(image) = image else {
                     hidden = true;
                     continue;
                 };
-                if image.deleted
-                    && duplicate(
-                        &snapshot,
-                        &receipt.destination.library_id,
-                        image,
-                        &item.outcome,
-                    )
-                {
-                    report.trash_duplicates = true;
+                let sealed = snapshot.adult.contains(&image.sha256);
+                hidden |= sealed;
+                if image.deleted || sealed {
+                    let repeated = duplicate(&snapshot, image, &item.outcome);
+                    report.trash_duplicates |= repeated && image.deleted;
+                    report.sealed_duplicates |= repeated && !image.deleted;
                 }
-                if !snapshot.adult.contains(&image.sha256) {
-                    continue;
-                }
-                hidden = true;
-                let duplicate = duplicate(
-                    &snapshot,
-                    &receipt.destination.library_id,
-                    image,
-                    &item.outcome,
-                );
-                report.sealed_duplicates |= duplicate && !image.deleted;
             }
             if hidden {
-                *report = report.clone().without_content_details();
+                *report = std::mem::take(report).without_content_details();
                 // The completed total minus retained failures would reveal a sealed-only
                 // success count. Live task progress remains in the existing task owner.
                 receipt.progress = Default::default();

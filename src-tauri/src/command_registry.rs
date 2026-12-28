@@ -187,6 +187,7 @@ macro_rules! command_registry {
             import_share_package,
             cancel_share_package,
             cancel_import,
+            undo_import_batch,
             pick_folder,
             pick_files,
             discover_eagle_libraries,

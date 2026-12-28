@@ -5,6 +5,13 @@ const hooks = readFileSync("src-tauri/installer-hooks.nsh", "utf8");
 const checkInstaller = readFileSync("scripts/release/check-installer.ps1", "utf8");
 const config = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
 
+function nsisCommands(body) {
+  return body
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith(";"));
+}
+
 describe("pixiv credential cleanup in the Windows installer", () => {
   it("routes maintenance choices through shared production uninstall logic", () => {
     expect(config.bundle.windows.nsis.template).toBe("installer-template.nsi");
@@ -59,5 +66,75 @@ describe("pixiv credential cleanup in the Windows installer", () => {
     expect(checkInstaller).toContain("Environment]::GetFolderPath");
     expect(checkInstaller).toContain("Shell 文件夹不一致");
     expect(checkInstaller).toContain("maintenance-harness.nsi");
+  });
+});
+
+describe("Windows installer prerequisites", () => {
+  const template = readFileSync("src-tauri/installer-template.nsi", "utf8");
+
+  it("restarts only on /R and never replays --autostart or a .ksk path on /UPDATE", () => {
+    const success = template.match(/Function \.onInstSuccess([\s\S]*?)FunctionEnd/)[1];
+    expect(nsisCommands(success)).toEqual([
+      "${If} $PassiveMode = 1",
+      "${OrIf} ${Silent}",
+      '${GetOptions} $CMDLINE "/R" $R0',
+      "${IfNot} ${Errors}",
+      "${If} $UpdateMode = 1",
+      'StrCpy $R0 ""',
+      "${Else}",
+      '${GetOptions} $CMDLINE "/ARGS" $R0',
+      "${EndIf}",
+      'nsis_tauri_utils::RunAsUser "$INSTDIR\\${MAINBINARYNAME}.exe" "$R0"',
+      "${EndIf}",
+      "${EndIf}",
+    ]);
+  });
+
+  it("requires the Vite Chromium baseline even during /UPDATE", () => {
+    const major = readFileSync("vite.config.ts", "utf8").match(/target: "chrome(\d+)"/)[1];
+    expect(config.bundle.windows.minimumWebview2Version).toBe(major + ".0.0.0");
+    expect(config.bundle.windows.webviewInstallMode.silent).toBe(true);
+    const section = template.match(/Section WebView2([\s\S]*?)SectionEnd/)[1];
+    expect(section.trim()).toBe("!insertmacro KINSHOKO_ENSURE_WEBVIEW2");
+  });
+
+  it("checks WebView2 only for replacement before loading the old uninstall command", () => {
+    const uninstall = hooks.match(/!macro KINSHOKO_EXEC_INSTALLED_UNINSTALLER ACTION([\s\S]*?)!macroend/)[1];
+    expect(nsisCommands(uninstall).slice(0, 8)).toEqual([
+      "${If} ${ACTION} = ${KINSHOKO_REINSTALL_UNINSTALL_THEN_INSTALL}",
+      "Push $R0",
+      "!insertmacro KINSHOKO_ENSURE_WEBVIEW2",
+      "Pop $R0",
+      "ClearErrors",
+      "${EndIf}",
+      'ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""',
+      'ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"',
+    ]);
+  });
+
+  it("rejects missing, outdated and failed WebView2 repairs without unattended prompts", () => {
+    const gate = hooks.match(/!macro KINSHOKO_ENSURE_WEBVIEW2([\s\S]*?)!macroend/)?.[1];
+    expect(gate).toMatch(
+      /Call ReadWebView2Version[\s\S]*?Call InstallWebView2[\s\S]*?Call UpdateWebView2[\s\S]*?Call ReadWebView2Version/,
+    );
+    expect(gate).toMatch(/\$PassiveMode <> 1\s+\$\{AndIfNot\} \$\{Silent\}\s+MessageBox/);
+    expect(gate).toMatch(/SetErrorLevel 2\s+Quit/);
+    expect(gate).not.toContain("IGNORE");
+    const update = template.match(/Function UpdateWebView2([\s\S]*?)FunctionEnd/)[1];
+    expect(update).toMatch(/\$R1 == ""\s+StrCpy \$1 1\s+Return/);
+    expect(update).toMatch(/ExecWait .*\/silent/);
+    expect(checkInstaller).toContain("Test-WebView2 -Work");
+  });
+
+  it("leaves DirectML intact on process-check abort and reports failed deletion", () => {
+    const uninstall = template.match(/Section Uninstall([\s\S]*?)SectionEnd/)[1];
+    const check = uninstall.indexOf("!insertmacro CheckIfAppIsRunning");
+    expect(check).toBeGreaterThanOrEqual(0);
+    expect(uninstall.indexOf("!insertmacro NSIS_HOOK_PREUNINSTALL")).toBeGreaterThan(check);
+    expect(uninstall.slice(0, check)).not.toContain("DirectML.dll");
+    const cleanup = hooks.match(/!macro NSIS_HOOK_PREUNINSTALL([\s\S]*?)!macroend/)[1];
+    expect(cleanup).toMatch(
+      /Delete .*DirectML\.dll[\s\S]*?IfErrors[\s\S]*?DetailPrint .*DirectML\.dll[\s\S]*?SetErrorLevel 2\s+Quit/,
+    );
   });
 });

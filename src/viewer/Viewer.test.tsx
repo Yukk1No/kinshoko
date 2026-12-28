@@ -136,6 +136,80 @@ describe("查看器设备像素", () => {
     expect(x).toBeCloseTo(Math.round(x));
     expect(y).toBeCloseTo(Math.round(y));
   });
+  it("适应窗口首张立即读取，连续改宽 60 次沿用已解码位图，停手才换到最终精确宽度", async () => {
+    vi.useFakeTimers();
+    render(<Viewer libraryId="L1" card={{ id: "a", width: 2400, height: 1600, adult: false }} onClose={() => {}} />);
+    const image = () => screen.getByAltText("正在查看的参考图");
+    const first = image();
+    const stage = first.parentElement!;
+    expect(first.getAttribute("src")).toBe("http://thumb.localhost/L1/a/fit-1500");
+    await decoded(first);
+    for (let width = 998; width >= 880; width -= 2) {
+      Object.defineProperty(stage, "clientWidth", { configurable: true, value: width });
+      fireEvent.resize(window);
+      act(() => vi.advanceTimersByTime(16));
+      expect(image()).toBe(first);
+      expect(first.style.width).toBe(`${width}px`);
+      expect(first.style.visibility).toBe("visible");
+    }
+    act(() => vi.advanceTimersByTime(103));
+    expect(image()).toBe(first);
+    act(() => vi.advanceTimersByTime(1));
+    const final = image();
+    expect(final.getAttribute("src")).toBe("http://thumb.localhost/L1/a/fit-1320");
+    expect(final.style.visibility).toBe("hidden");
+    const visible = [...stage.querySelectorAll<HTMLImageElement>("img.viewer-stand-in")].filter(
+      (i) => i.style.visibility !== "hidden",
+    );
+    expect(visible).toHaveLength(1);
+    expect(visible[0].src).toBe(first.getAttribute("src"));
+    expect(visible[0].style.width).toBe(final.style.width);
+    await decoded(final);
+    expect(final.style.visibility).toBe("visible");
+    expect(stage.querySelector("img.viewer-stand-in")).toBeNull();
+  });
+
+  it("适应窗口首图还在读取时只保留最新宽度", async () => {
+    vi.useFakeTimers();
+    render(<Viewer libraryId="L1" card={{ id: "a", width: 2400, height: 1600, adult: false }} onClose={() => {}} />);
+    const image = () => screen.getByAltText("正在查看的参考图");
+    const first = image();
+    const stage = first.parentElement!;
+    for (const width of [800, 900]) {
+      Object.defineProperty(stage, "clientWidth", { configurable: true, value: width });
+      fireEvent.resize(window);
+      act(() => vi.advanceTimersByTime(200));
+      expect(image().getAttribute("src")).toBe("http://thumb.localhost/L1/a/fit-1500");
+    }
+    await decoded(first);
+    act(() => vi.advanceTimersByTime(120));
+    expect(image().getAttribute("src")).toBe("http://thumb.localhost/L1/a/fit-1350");
+  });
+
+  it("适应窗口拖动中换图立即按新图读取，旧图的待办不再生效", async () => {
+    vi.useFakeTimers();
+    const view = (id: string, height: number) => (
+      <Viewer libraryId="L1" card={{ id, width: 2400, height, adult: false }} onClose={() => {}} />
+    );
+    const { rerender } = render(view("a", 1600));
+    const image = () => screen.getByAltText("正在查看的参考图");
+    const first = image();
+    const stage = first.parentElement!;
+    await decoded(first);
+    Object.defineProperty(stage, "clientWidth", { configurable: true, value: 900 });
+    fireEvent.resize(window);
+    act(() => vi.advanceTimersByTime(80));
+    expect(image()).toBe(first);
+    rerender(view("b", 2400));
+    const next = image();
+    expect(next.getAttribute("src")).toBe("http://thumb.localhost/L1/b/fit-1200");
+    expect(stage.querySelector("img.viewer-stand-in")).toBeNull();
+    await decoded(next);
+    act(() => vi.advanceTimersByTime(500));
+    expect(image()).toBe(next);
+    expect(next.style.visibility).toBe("visible");
+  });
+
   it("连续缩小时等滚轮停下再请求精确派生图，期间已读完的位图按新尺寸临时顶上（#128）", async () => {
     vi.useFakeTimers();
     render(
@@ -379,7 +453,24 @@ describe("查看器设备像素", () => {
     expect(screen.getByLabelText("缩放比例").textContent).toBe("100%");
   });
 
-  it("读取失败有重试入口，拖动可以观察原图边缘；不是模态，没有关闭窗口的按钮", () => {
+  it("键盘重试原图后可以立即翻页和返回", () => {
+    const close = vi.fn();
+    const step = vi.fn();
+    const card = { id: "a", width: 800, height: 600, thumbnail: "", adult: false };
+    render(<Viewer libraryId="L1" card={card} onClose={close} onStep={step} position={{ index: 0, total: 2 }} />);
+    fireEvent.error(screen.getByAltText("正在查看的参考图"));
+    const retry = screen.getByRole("button", { name: "重试读取" });
+    retry.focus();
+    if (fireEvent.keyDown(document.activeElement!, { key: "Enter" })) fireEvent.click(retry);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "原图查看器" }));
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(step).toHaveBeenCalledWith(1);
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it("读取失败有重试入口，拖动可以观察原图边缘；不是模态，顶行承接窗口按钮", () => {
     const close = vi.fn();
     render(
       <Viewer
@@ -391,7 +482,10 @@ describe("查看器设备像素", () => {
     let image = screen.getByAltText("正在查看的参考图");
     fireEvent.error(image);
     expect(screen.getByRole("alert").textContent).toContain("无法读取这张参考图");
+    const zoom = screen.getByRole("button", { name: /^原始像素/ });
+    zoom.focus();
     fireEvent.click(screen.getByRole("button", { name: "重试读取" }));
+    expect(document.activeElement).toBe(zoom);
     image = screen.getByAltText("正在查看的参考图");
     fireEvent.load(image);
     expect(screen.queryByRole("alert")).toBeNull();
@@ -408,7 +502,7 @@ describe("查看器设备像素", () => {
     // 只盖住图片墙所在的区域（#179）：不是模态对话框，窗口按钮仍在顶栏或详情侧栏上。
     const viewer = screen.getByRole("region", { name: "原图查看器" });
     expect(viewer.getAttribute("aria-modal")).toBeNull();
-    expect(screen.queryByRole("button", { name: "关闭" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "关闭" })).not.toBeNull();
     const first = screen.getByRole("button", { name: "返回图片墙" });
     first.focus();
     fireEvent.keyDown(first, { key: "Escape" });

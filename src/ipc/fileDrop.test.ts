@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { fireEvent } from "@testing-library/react";
 import { onFileDrop } from "../ipc";
 import bridge from "../../src-tauri/src/file_drop.js?raw";
@@ -50,6 +50,94 @@ afterEach(() => {
   stop?.();
   vi.useRealTimers();
   vi.unstubAllGlobals();
+});
+
+function openOverlay(role: string) {
+  const overlay = document.createElement("div");
+  overlay.setAttribute("role", role);
+  document.body.append(overlay);
+  onTestFinished(() => overlay.remove());
+  return overlay;
+}
+
+it.each(["menu", "dialog", "alertdialog"])("%s 打开时不提示也不发送拖放，关闭后立即恢复", (role) => {
+  const overlay = openOverlay(role);
+  expect(drag("dragenter").defaultPrevented).toBe(true);
+  expect(drag("dragover").defaultPrevented).toBe(true);
+  expect(drag("drop").defaultPrevented).toBe(true);
+  expect(handler).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+
+  overlay.remove();
+  drag("dragenter");
+  expect(handler).toHaveBeenLastCalledWith({ kind: "enter", paths: [] });
+  drag("drop");
+  reply({ paths: ["next.png"] });
+  expect(drops()).toEqual([{ kind: "drop", paths: ["next.png"] }]);
+});
+
+it.each(["menu", "dialog", "alertdialog"])("松手后才打开 %s，消费原生回信但不导入", (role) => {
+  drag("drop");
+  const old = requestOf();
+  const overlay = openOverlay(role);
+  reply({ paths: ["old.png"] }, old);
+  expect(handler).not.toHaveBeenCalled();
+
+  overlay.remove();
+  reply({ paths: ["old.png"] }, old);
+  drag("drop");
+  reply({ paths: ["next.png"] });
+  expect(drops()).toEqual([{ kind: "drop", paths: ["next.png"] }]);
+});
+
+it("悬停中打开模态框，清掉嵌套拖入提示，松手不再发送", () => {
+  drag("dragenter");
+  drag("dragenter");
+  const modal = openOverlay("dialog");
+  modal.setAttribute("aria-modal", "true");
+  drag("dragover");
+  expect(handler).toHaveBeenLastCalledWith({ kind: "leave" });
+  drag("drop");
+  expect(post).not.toHaveBeenCalled();
+  modal.remove();
+  drag("dragenter");
+  expect(handler).toHaveBeenLastCalledWith({ kind: "enter", paths: [] });
+});
+
+it("弹窗挡住原生错误和超时回信，清掉正在显示的拖入提示", () => {
+  vi.useFakeTimers();
+  drag("drop");
+  drag("drop");
+  drag("dragenter");
+  openOverlay("alertdialog");
+  reply({ error: { code: "imageDecode" } });
+  expect(handler).toHaveBeenLastCalledWith({ kind: "leave" });
+  vi.advanceTimersByTime(10_000);
+  expect(handler).toHaveBeenCalledTimes(2);
+});
+
+it("虚拟文件暂存期间打开弹窗，暂存完成也不导入", async () => {
+  post.mockImplementationOnce(() => {
+    throw new TypeError("virtual file");
+  });
+  const file = new File([], "image.png");
+  Object.defineProperty(file, "arrayBuffer", { value: async () => new ArrayBuffer(0) });
+  const staged = Promise.withResolvers<string>();
+  invoke.mockReturnValueOnce(staged.promise);
+  drag("drop", { types: ["Files"], files: [file] });
+  await vi.waitFor(() => expect(invoke).toHaveBeenCalledOnce());
+  openOverlay("alertdialog");
+  staged.resolve("staged.png");
+  await vi.waitFor(() => expect(invoke).toHaveResolved());
+  expect(handler).not.toHaveBeenCalled();
+});
+
+it("轻提示和已隐藏的浮层不阻挡外拖", () => {
+  openOverlay("dialog").className = "k-toast";
+  openOverlay("menu").hidden = true;
+  drag("drop");
+  reply({ paths: ["next.png"] });
+  expect(drops()).toEqual([{ kind: "drop", paths: ["next.png"] }]);
 });
 
 it("一批超时只报错一次，不暂存或重发，迟到回信不影响下一批", () => {
@@ -236,6 +324,7 @@ it.each([false, true])(
               kind: "drop",
               paths: ["staged.png"],
               destination: { libraryId: "L", folderId: "F" },
+              direct: true,
             },
       ),
     );
@@ -312,24 +401,33 @@ it("snapshots the sidebar folder at drop, not at the later native path reply", (
     kind: "drop",
     paths: ["D:\\image.png"],
     destination: { libraryId: "other-library", folderId: "target-folder" },
+    direct: true,
   });
   drag("drop");
   reply({ paths: ["D:\\next.png"] });
   expect(handler).toHaveBeenLastCalledWith({ kind: "drop", paths: ["D:\\next.png"] });
 });
 
-it("files dropped on a smart folder row get no folder destination (#1184)", () => {
-  const library = document.createElement("section");
-  library.dataset.libraryId = "L";
-  const smart = document.createElement("button");
-  smart.dataset.folderId = "SF";
+it("智能文件夹及其子元素拒收文件，不回退到正在看的文件夹，也不请求路径或暂存", async () => {
+  const prefill = vi.fn(() => into("A"));
+  stop = await onFileDrop(handler, undefined, prefill);
+  const smart = sidebarFolder("SF");
   smart.dataset.smart = "";
-  library.append(smart);
-  document.body.append(library);
-  fireEvent.drop(smart, { dataTransfer: transfer });
-  library.remove();
-  reply({ paths: ["D:\\image.png"] });
-  expect(handler).toHaveBeenLastCalledWith({ kind: "drop", paths: ["D:\\image.png"] });
+  const name = document.createElement("span");
+  smart.append(name);
+  for (const target of [smart, name]) {
+    fireEvent.dragEnter(target, { dataTransfer: transfer });
+    expect(fireEvent.drop(target, { dataTransfer: transfer })).toBe(false);
+    expect(handler).toHaveBeenLastCalledWith({ kind: "leave" });
+  }
+  smart.parentElement!.remove();
+  expect(prefill).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalled();
+  expect(drops()).toEqual([]);
+  drag("drop");
+  expect(prefill).toHaveBeenCalledTimes(1);
+  expect(post).toHaveBeenCalledTimes(1);
 });
 
 it("empty drops on a folder do not leak its destination to a later drop", () => {
@@ -357,7 +455,7 @@ const sidebarFolder = (id: string) => {
   return folder;
 };
 const drops = () => handler.mock.calls.map(([drop]) => drop).filter((drop) => drop.kind === "drop");
-const into = (folderId: string) => ({ destination: { libraryId: "L", folderId } });
+const into = (folderId: string) => ({ destination: { libraryId: "L", folderId }, direct: true });
 
 it.each([
   { order: "先后", replies: [0, 1] },
@@ -397,6 +495,43 @@ it("等磁盘路径时又拖进浏览器图片，前一次的文件夹不丢", a
   expect(drops()).toEqual([
     { kind: "drop", paths: ["D:\\a.png"], ...into("A") },
     { kind: "drop", paths: ["staged.png"], ...into("B") },
+  ]);
+});
+
+it("拖进来时报出件数，只数文件；浏览器没给出拖放项时不猜", () => {
+  drag("dragenter", { ...transfer, items: [{ kind: "file" }, { kind: "string" }, { kind: "file" }] });
+  expect(handler).toHaveBeenLastCalledWith({ kind: "enter", paths: [], count: 2 });
+  drag("dragleave");
+  drag("dragenter", { ...transfer, items: [] });
+  expect(handler).toHaveBeenLastCalledWith({ kind: "enter", paths: [] });
+});
+
+/** 拖放项：文件，或（`folder`）一个文件夹。 */
+const item = (folder: boolean) => ({ kind: "file", webkitGetAsEntry: () => ({ isDirectory: folder }) });
+
+it("拖着文件夹时记住位置，但不算直接放进去", () => {
+  fireEvent.drop(sidebarFolder("A"), { dataTransfer: { ...transfer, items: [item(false), item(true)] } });
+  reply({ paths: ["D:\\参考"] });
+  fireEvent.drop(sidebarFolder("B"), { dataTransfer: { ...transfer, items: [item(false)] } });
+  reply({ paths: ["D:\\b.png"] });
+  expect(drops()).toEqual([
+    { kind: "drop", paths: ["D:\\参考"], destination: { libraryId: "L", folderId: "A" } },
+    { kind: "drop", paths: ["D:\\b.png"], ...into("B") },
+  ]);
+});
+
+it("没有指着文件夹行时，用松手那一刻正在看的位置与是否直接放", async () => {
+  stop?.();
+  let viewed = { destination: { libraryId: "L", folderId: "A" as string | null }, direct: true };
+  stop = await onFileDrop(handler, undefined, () => viewed);
+  drag("drop");
+  viewed = { destination: { libraryId: "L", folderId: null }, direct: false };
+  listen.mock.calls.at(-1)![1]({ payload: { request: requestOf(), paths: ["D:\\a.png"] } });
+  drag("drop");
+  listen.mock.calls.at(-1)![1]({ payload: { request: requestOf(), paths: ["D:\\b.png"] } });
+  expect(drops()).toEqual([
+    { kind: "drop", paths: ["D:\\a.png"], ...into("A") },
+    { kind: "drop", paths: ["D:\\b.png"], destination: { libraryId: "L", folderId: null } },
   ]);
 });
 

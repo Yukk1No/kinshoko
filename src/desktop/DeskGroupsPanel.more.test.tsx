@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import {
   bad,
@@ -109,6 +109,34 @@ describe("参考组的菜单", () => {
     expect(ipc.remove).toHaveBeenCalledWith("g1");
     await press(await screen.findByRole("button", { name: "撤销" }));
     expect(ipc.restore).toHaveBeenCalledWith({ groupId: "g1", name: "g1", unlinkedPins: [] });
+    expect(ipc.purge).not.toHaveBeenCalled();
+  });
+
+  it("删除后直接关闭提示，清理暂放的参考组", async () => {
+    await show();
+    await menu("删除");
+    await press(await screen.findByRole("button", { name: "关闭提示" }));
+    await waitFor(() => expect(ipc.purge).toHaveBeenCalledWith("g1"));
+    expect(ipc.restore).not.toHaveBeenCalled();
+  });
+
+  it("删除后撤销写不进，错误提示能用同一份参考组重试，期间不清理", async () => {
+    const pending = Promise.withResolvers<void>();
+    ipc.restore.mockReturnValueOnce(pending.promise);
+    await show();
+    await menu("删除");
+    const deleted = await ipc.remove.mock.results[0].value;
+    await press(await screen.findByRole("button", { name: "撤销" }));
+    expect(ipc.restore.mock.calls[0][0]).toBe(deleted);
+    expect(ipc.purge).not.toHaveBeenCalled();
+
+    await act(async () => pending.reject({ code: "message", message: "写不进" }));
+    const error = (await screen.findByText("写不进", { selector: ".k-toast-title" })).closest<HTMLElement>(".k-toast")!;
+    expect(ipc.purge).not.toHaveBeenCalled();
+    await press(within(error).getByRole("button", { name: "撤销", hidden: true }));
+    expect(ipc.restore).toHaveBeenCalledTimes(2);
+    expect(ipc.restore.mock.calls[1][0]).toBe(deleted);
+    expect(ipc.remove).toHaveBeenCalledTimes(1);
     expect(ipc.purge).not.toHaveBeenCalled();
   });
 

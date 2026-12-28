@@ -264,7 +264,10 @@ pub fn shown(app: &AppHandle, generation: u32) {
             return;
         }
         if let Some(window) = handle.get_webview_window(MENU_WINDOW) {
-            if let Err(error) = window.show().and_then(|()| window.set_focus()) {
+            let shown = window.show();
+            #[cfg(windows)]
+            super::win32::restore_tool_window(&window);
+            if let Err(error) = shown.and_then(|()| window.set_focus()) {
                 close_on_main(&handle, generation);
                 crate::run_log::warn("无法显示钉图菜单或给它焦点", error);
             }
@@ -317,7 +320,10 @@ fn hide_on_main(app: &AppHandle, previous_foreground: Option<isize>) {
     let mut focused = false;
     if let Some(window) = app.get_webview_window(MENU_WINDOW) {
         focused = window.is_focused().unwrap_or(false);
-        match window.hide() {
+        let hidden = window.hide();
+        #[cfg(windows)]
+        super::win32::restore_tool_window(&window);
+        match hidden {
             Ok(()) => crate::run_log::record(LogEvent::WindowHidden {
                 window: WindowKind::PinMenu,
             }),

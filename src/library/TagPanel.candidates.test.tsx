@@ -65,8 +65,8 @@ describe("添加标签的输入框", () => {
       },
     });
     const onError = vi.fn();
-    const panel = (generation: number) => (
-      <TagPanel libraryId="L1" ids={ids} safe={false} generation={generation} onError={onError} />
+    const panel = (generation: number, selected = ids) => (
+      <TagPanel libraryId="L1" ids={selected} safe={false} generation={generation} onError={onError} />
     );
     const { rerender } = render(panel(0));
     const input = screen.getByRole<HTMLInputElement>("combobox", { name: "标签名" });
@@ -83,8 +83,39 @@ describe("添加标签的输入框", () => {
       await waitFor(() => expect(backend.calls("workspace_library_candidates").at(-1)?.args.text).toBe(value));
       return read;
     };
-    return { backend, edits, limits, input, type, startRead, onError, refresh: () => rerender(panel(1)) };
+    return {
+      backend,
+      edits,
+      limits,
+      input,
+      type,
+      startRead,
+      onError,
+      switchImage: () => rerender(panel(0, ["b"])),
+      refresh: () => rerender(panel(1)),
+    };
   };
+
+  it.each(["换图", "原图", "继续输入"])("回车后%s，写入失败仍报告，只恢复未继续编辑的原图草稿", async (mode) => {
+    const { backend, input, type, onError, switchImage } = setup(["a"]);
+    const write = Promise.withResolvers<null>();
+    backend.on("edit_tags", () => write.promise);
+    const row = await within(await type("新人")).findByRole("option", { name: /^新建/ });
+    fireEvent.click(within(row).getByRole("radio", { name: "作者" }));
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe("");
+    if (mode === "换图") switchImage();
+    if (mode === "继续输入") await type("新草稿");
+    const error = { code: "libraryMoveBusy" };
+    await act(async () => write.reject(error));
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(error));
+    expect(input.value).toBe(mode === "换图" ? "" : mode === "原图" ? "新人" : "新草稿");
+    if (mode === "原图") {
+      input.blur();
+      input.focus();
+      expect((await screen.findByRole("radio", { checked: true })).textContent).toBe("作者");
+    }
+  });
 
   it.each([{}, { altKey: true }, { shiftKey: true }])("候选读取失败后回车不按名称修改标签 %j", async (keys) => {
     const { backend, input, startRead } = setup(["a", "b"]);

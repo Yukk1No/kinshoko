@@ -228,7 +228,7 @@ async function deleteViaUi(id) {
   await selectionAction("永久删除…");
   await clickXPathWhenReady(
     "delete confirmation",
-    "//*[@role='alertdialog']//button[normalize-space()='确认永久删除' and not(@disabled)]",
+    "//*[@role='alertdialog']//button[normalize-space()='永久删除 1 张' and not(@disabled)]",
   );
   await until("permanent delete", async () => (await sidebar()).trash === 0);
 }

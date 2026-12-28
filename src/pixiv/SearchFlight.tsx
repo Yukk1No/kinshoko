@@ -18,18 +18,28 @@ const DOCK_ITEM = '.pw-dock [data-dock-id="search"] > button';
  * 搜索框与左上的结果条是同一样东西：按回车，它带着词移到左上角收成结果条；关掉结果时缩回 Dock 上的搜索。
  * 不是从搜索框来、也不是关掉结果（例如直接去了别处）时不飞。
  */
-export function SearchFlight({ word, ref }: { word: string | null; ref: Ref<SearchFlightHandle> }) {
+export function SearchFlight({
+  word,
+  viewKey,
+  searching,
+  ref,
+}: {
+  word: string | null;
+  viewKey: string;
+  searching: boolean;
+  ref: Ref<SearchFlightHandle>;
+}) {
   const layer = useRef<HTMLDivElement>(null);
   const flight = useRef<Flight | null>(null);
-  const leaving = useRef<{ shot: Shot; word: string; focus: boolean } | null>(null);
-  const shown = useRef(word);
+  const leaving = useRef<{ shot: Shot | null; word: string; focus: boolean } | null>(null);
+  const shown = useRef({ word, viewKey });
 
   useImperativeHandle(ref, () => {
     const page = () => layer.current?.parentElement;
     const leave = (side: Side, text: string, focus: boolean) => {
       if (!layer.current) return;
-      const shot = flight.current?.shot() ?? shoot(side, layer.current);
-      leaving.current = shot && { shot, word: text, focus };
+      const shot = reducedNow() ? null : (flight.current?.shot() ?? shoot(side, layer.current));
+      leaving.current = { shot, word: text, focus };
     };
     return {
       submit() {
@@ -37,7 +47,7 @@ export function SearchFlight({ word, ref }: { word: string | null; ref: Ref<Sear
         leave({ ...FIELD, find: () => field }, "", true);
       },
       close(byKeyboard) {
-        const text = shown.current ?? "";
+        const text = shown.current.word ?? "";
         leave(
           { find: () => page()?.querySelector(CAPSULE) ?? null, label: ".pw-top-text", word: text },
           text,
@@ -51,11 +61,11 @@ export function SearchFlight({ word, ref }: { word: string | null; ref: Ref<Sear
   useLayoutEffect(() => {
     const from = leaving.current;
     leaving.current = null;
-    const changed = shown.current !== word;
-    shown.current = word;
+    const changed = shown.current.viewKey !== viewKey;
+    shown.current = { word, viewKey };
     const host = layer.current;
-    // 没照下东西、结果却换了或没了（直接去了别处）：还在飞的那张要去的地方已经不在，当场收掉。
-    if (from || changed) {
+    // 关结果后词已清空，飞回途中换去处或重新编辑也要收掉旧纸片。
+    if (from || changed || searching) {
       flight.current?.end();
       flight.current = null;
     }
@@ -72,8 +82,9 @@ export function SearchFlight({ word, ref }: { word: string | null; ref: Ref<Sear
       if (word !== null) to.find()?.animate?.({ opacity: [0, 1] }, tokenMs("--t-calm"));
       return;
     }
+    if (!from.shot) return;
     const start: Side = { ...FIELD, shot: from.shot };
-    flight.current = startFlight(host, start, to, () => text, 0);
+    flight.current = startFlight(host, start, to, text, 0);
     flight.current?.go(1, () => {
       flight.current = null;
     });

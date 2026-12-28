@@ -12,7 +12,7 @@ import { SharedRatingSelect } from "./RatingSelect";
 import { folderPath } from "./WorkspacePaneRows";
 
 /** 一排里最多放几张；更多的写成“+N”。 */
-const STRIP = 5;
+export const STRIP = 5;
 const STRIP_WIDTH = 120;
 
 export const stripAddress = (libraryId: string, imageId: string) =>
@@ -41,16 +41,18 @@ export function ManyHeading({ count, ...rest }: { count: number; note?: string; 
  */
 export function ImageStrip<T>({
   items,
+  total = items.length,
   keyOf,
   srcOf,
   crossOrigin,
 }: {
   items: readonly T[];
+  total?: number;
   keyOf: (item: T) => string;
   srcOf: (item: T) => string | null;
   crossOrigin?: "anonymous";
 }) {
-  const more = items.length - STRIP;
+  const more = total - STRIP;
   return (
     <div className="insp-strip" aria-hidden="true">
       {items.slice(0, STRIP).map((item, i) => {

@@ -125,12 +125,55 @@ fn each_switch_has_its_fresh_install_default_and_a_change_is_remembered_after_re
 }
 
 #[test]
-fn an_unreadable_settings_file_falls_back_to_defaults_and_is_kept_aside() {
+fn broken_settings_recover_only_confirmed_switches() {
+    for (input, expected) in [
+        (
+            r#"{"version":"bad","autostart":false,"subscriptions":true}"#,
+            (false, true),
+        ),
+        (
+            r#"{"autostart":true,"subscriptions":"true"}"#,
+            (true, false),
+        ),
+        (r#"{"autostart":0,"subscriptions":true}"#, (false, true)),
+        (r#"{"version":"bad"}"#, (false, false)),
+        ("{", (false, false)),
+        ("[]", (false, false)),
+        ("[true]", (false, false)),
+        (
+            r#"{"autostart":false,"autostart":true,"subscriptions":true}"#,
+            (false, true),
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("settings.json"), input).unwrap();
+        let settings = AppSettings::open(dir.path()).unwrap();
+        assert_eq!(
+            (settings.autostart(), settings.subscriptions()),
+            expected,
+            "{input}"
+        );
+    }
+}
+
+#[test]
+fn startup_leaves_broken_settings_intact_until_an_explicit_write() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("settings.json"), "{ 写了一半").unwrap();
 
     let mut settings = AppSettings::open(dir.path()).unwrap();
-    settings.set_autostart(false).unwrap();
+    settings.remember_update_channel().unwrap();
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("settings.json")).unwrap(),
+        "{ 写了一半"
+    );
+    settings.set_autostart(true).unwrap();
+    settings.remember_update_channel().unwrap();
+    let saved: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(dir.path().join("settings.json")).unwrap()).unwrap();
+    assert_eq!(saved["autostart"], true);
+    assert_eq!(saved["subscriptions"], false);
+    assert!(!saved["updateChannel"].is_null());
 
     assert_eq!(
         std::fs::read_to_string(dir.path().join("settings.broken.json")).unwrap(),

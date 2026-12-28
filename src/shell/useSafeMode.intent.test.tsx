@@ -26,3 +26,30 @@ describe("安全模式开关的点击次数", () => {
     expect(renderHook(() => useSafeMode(), { wrapper }).result.current.safeToggles).toBe(0);
   });
 });
+
+it("关闭失败后的校准跨过两次成功切换才返回，不撤销最新的开启", async () => {
+  const old = Promise.withResolvers<boolean>();
+  const backend = fakeBackend.typed({ set_safe_mode: () => Promise.reject({ code: "io" }) });
+  const { result } = renderHook(() => useSafeMode(), { wrapper });
+  await act(async () => {});
+  backend.on("safe_mode", () => old.promise);
+  await act(async () => result.current.toggleSafe());
+  expect(result.current).toMatchObject({ safe: true, lensSafe: true });
+  backend.on("set_safe_mode", ({ on }) => on);
+  await act(async () => result.current.toggleSafe());
+  expect(result.current.lensSafe).toBe(false);
+  await act(async () => result.current.toggleSafe());
+  await act(async () => old.resolve(false));
+  expect(result.current).toMatchObject({ safe: true, lensSafe: true, safeToggles: 3 });
+});
+
+it("开启写入和校准都失败时，不沿用之前的关闭", async () => {
+  const fail = () => Promise.reject({ code: "io" });
+  const backend = fakeBackend.typed({ safe_mode: false, set_safe_mode: fail });
+  const { result } = renderHook(() => useSafeMode(), { wrapper });
+  await act(async () => {});
+  expect(result.current.lensSafe).toBe(false);
+  backend.on("safe_mode", fail);
+  await act(async () => result.current.toggleSafe());
+  expect(result.current).toMatchObject({ safe: true, lensSafe: true });
+});

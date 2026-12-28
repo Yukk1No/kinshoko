@@ -95,6 +95,8 @@ export function captureImage(
       };
       if (intersection.right <= intersection.left || intersection.bottom <= intersection.top) continue;
       if (node === image || node.contains(image) || image.contains(node)) continue;
+      // 四角标记的那几层不画东西，也不接指针；画出来的是里面的标记，各自算。
+      if (node.matches(".k-marks, .k-media-corner, .trash-origin-slot")) continue;
       // Only the topmost element matters: elementFromPoint stops there, elementsFromPoint builds the whole stack.
       const top = document.elementFromPoint(
         (intersection.left + intersection.right) / 2,

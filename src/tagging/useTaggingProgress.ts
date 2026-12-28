@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { FailedTagging } from "../bindings/FailedTagging";
 import type { TaggingSnapshot } from "../bindings/TaggingSnapshot";
+import type { TaggingWave } from "../bindings/TaggingWave";
 import { i18n } from "../i18n";
 import { formatBytes, percentOf } from "../i18n/format";
 import { useTaggingMemory } from "./useTaggingStatus";
@@ -71,6 +72,11 @@ export function useTaggingProgress(status: TaggingSnapshot | null): TaggingProgr
 
 /** 外圈：弧（0 到 1，没有为 null）；`pending` 时现在的比例未知：已画的弧留着、慢慢明暗，没有弧时整圈明暗。 */
 export type RingView = { arc: number | null; pending: boolean };
+
+/** 收图、收完重数或已核准的比例回退时，设置与圆钮都只报本轮完成数。 */
+export function taggingTotalPending(wave: TaggingWave, ring?: RingView): boolean {
+  return wave.inputOpen || wave.progress === null || ring?.pending === true;
+}
 
 /**
  * 外圈记得的：这一轮（按轮次 id）画到哪、那段弧是不是按收完图的总数画的（`final`，只有它不许后退），
@@ -239,9 +245,10 @@ function activityLabel(
     case "preparing":
       return [i18n.t("tagging:activity.preparing"), null];
     case "running":
-      if (done && (wave?.inputOpen || ring.pending)) return [i18n.t("tagging:activity.working"), done];
+      if (wave && taggingTotalPending(wave, ring)) return [i18n.t("tagging:activity.working"), done];
       return [i18n.t("tagging:activity.remaining", { count: status.remaining }), eta];
     case "paused":
+      if (wave && taggingTotalPending(wave, ring)) return [i18n.t("tagging:activity.paused"), done];
       return progress.remaining === null
         ? [i18n.t("tagging:activity.paused"), null]
         : [i18n.t("tagging:activity.pausedRemaining", { count: progress.remaining }), eta];

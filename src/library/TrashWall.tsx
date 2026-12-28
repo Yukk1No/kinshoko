@@ -1,7 +1,9 @@
 import { createContext, useContext, useState, useMemo, type ReactNode } from "react";
+import { Library } from "kubai-icons-react/line";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import type { BrowserCard } from "../wall/wallShared";
 import { removeLeaving, type RemoveCards, type RemoveFromWall } from "../wall/removal";
+import { libraryDisplayNames } from "./library-path";
 import { Name } from "../ui/Name";
 
 export const TrashWallContext = createContext<{
@@ -26,7 +28,7 @@ export function TrashWall({
   const [host, setHost] = useState<HTMLDivElement | null>(null);
   const names = useMemo(() => {
     const libraries = status?.libraries.filter((r) => !r.unavailable) ?? [];
-    return libraries.length > 1 ? new Map(libraries.map(({ library }) => [library.id, library.name])) : null;
+    return libraries.length > 1 ? libraryDisplayNames(libraries.map(({ library }) => library)) : null;
   }, [status?.libraries]);
   const remove: RemoveFromWall = (gone) =>
     removeLeaving(
@@ -46,7 +48,18 @@ export function TrashBarSlot() {
   return <div ref={useContext(TrashWallContext).setHost} />;
 }
 
+/** 左下角写来自哪个图库；连着两个以上图库时才写。它是选项的名称的一部分，留在卡片里面。 */
 export function TrashOrigin({ id }: { id: string }) {
   const name = useContext(Names)?.get(id);
-  return name ? <Name className="trash-origin k-description">{name}</Name> : null;
+  if (!name) return null;
+  return (
+    <div className="trash-origin-slot">
+      <div className="k-media-corner is-bottomStart">
+        <span className="k-mark trash-origin">
+          <Library size={12} strokeWidth={2} trigger="none" aria-hidden="true" />
+          <Name className="k-mark-text">{name}</Name>
+        </span>
+      </div>
+    </div>
+  );
 }

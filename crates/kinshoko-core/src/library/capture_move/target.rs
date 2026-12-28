@@ -81,9 +81,9 @@ impl Library {
         })
     }
 
-    /// 目标库：按准备行发布（决定已提交之后）。新图先把暂存的原图改名进原图目录（同卷），再在
+    /// 目标库：按准备行发布（决定已提交之后）。新图先把暂存的原图发布到原图目录（同卷），再在
     /// 一个事务里写图片、颜色、占位图、分级事实、来源、文件夹、放置记录，记为已发布（仍锁着，
-    /// 见 [`Self::finish_moving_target`]）。已发布时只核对那张图仍是活图。
+    /// 见 [`Self::finish_moving_target`]）。复用和重放也核对活图及其原文件。
     /// 暂存文件不在（例如上次已改名进去）时，原图目录里已有同内容的文件就直接用；都没有时从
     /// `fallback`（设备数据根下移动日志里的那份）复制。
     pub fn publish_moving_target(&self, operation: &str, fallback: &Path) -> Result<String, Error> {
@@ -94,21 +94,25 @@ impl Library {
         let fallback = fallback.to_path_buf();
         let image = self.inner.commit(move |tx, effects| {
             let row = move_row(tx, &operation, "target")?.ok_or(Error::CaptureMoveConflict)?;
+            let sha = row_sha(tx, &operation)?;
             if row.applied {
-                // 已发布（或整笔已做完）：那张图由预留锁着，仍应是活图。
-                let live: bool = tx
-                    .query_row(
-                        "SELECT deleted_at IS NULL FROM image WHERE id = ?1",
+                // 已放开的记录可能已由画师删除，清理日志不能把它复活。
+                if row.finished
+                    && !tx.query_row(
+                        "SELECT EXISTS(SELECT 1 FROM image WHERE id = ?1 AND deleted_at IS NULL)",
                         [&row.image_id],
-                        |r| r.get(0),
-                    )
-                    .optional()?
-                    .unwrap_or(false);
-                return if live { Ok(row.image_id) } else { conflict() };
+                        |r| r.get::<_, bool>(0),
+                    )?
+                {
+                    return Ok(row.image_id);
+                }
+                let path = live_original(tx, &root, &row.image_id, &sha)?;
+                let staged = staging.join(staged_name(&sha, &path.to_string_lossy()));
+                ensure_original(&path, &sha, &staged, &fallback)?;
+                return Ok(row.image_id);
             }
             let detail: TargetDetail =
                 serde_json::from_str(&row.detail).map_err(|_| Error::CaptureMoveConflict)?;
-            let sha = row_sha(tx, &operation)?;
             let mut plan = detail.plan.clone();
             // 预留挡住了同内容的导入；万一已有同内容的活图（例如别的版本写入），并进它，不另建一张。
             let existing: Option<String> = tx
@@ -126,38 +130,15 @@ impl Library {
                     source_added: true,
                 };
             }
-            // 复用的那张由预留锁着，应仍是活图；万一已在回收站（漏挡的写入），不把这次收藏接到
-            // 回收站里的图上：按冲突留着，移动保持没做完。
-            if !plan.created {
-                let live: bool = tx
-                    .query_row(
-                        "SELECT deleted_at IS NULL FROM image WHERE id = ?1",
-                        [&plan.image_id],
-                        |r| r.get(0),
-                    )
-                    .optional()?
-                    .unwrap_or(false);
-                if !live {
-                    return conflict();
-                }
-            }
+            let target = if plan.created {
+                root.join(&detail.rel_path)
+            } else {
+                live_original(tx, &root, &plan.image_id, &sha)?
+            };
+            let staged = staging.join(staged_name(&sha, &detail.rel_path));
+            ensure_original(&target, &sha, &staged, &fallback)?;
             let now = crate::library::now_ms();
             if plan.created {
-                let target = root.join(&detail.rel_path);
-                if !target.is_file() {
-                    if let Some(parent) = target.parent() {
-                        std::fs::create_dir_all(parent)?;
-                    }
-                    let staged = staging.join(staged_name(&sha, &detail.rel_path));
-                    if staged.is_file() {
-                        std::fs::rename(&staged, &target)?;
-                    } else {
-                        let tmp = target.with_extension("capture-move.tmp");
-                        std::fs::copy(&fallback, &tmp)?;
-                        std::fs::File::open(&tmp)?.sync_all()?;
-                        std::fs::rename(&tmp, &target)?;
-                    }
-                }
                 tx.execute(
                     "DELETE FROM original_removal WHERE rel_path = ?1",
                     [&detail.rel_path],
@@ -264,6 +245,21 @@ impl Library {
         Ok(image)
     }
 
+    /// 参考组和历史改连期间，目标文件也可能被外部移走或替换。
+    pub(crate) fn verify_moving_target(
+        &self,
+        operation: &str,
+        image_id: &str,
+        sha: &str,
+        fallback: &Path,
+    ) -> Result<(), Error> {
+        let path = live_original(&self.inner.readers.get(), &self.inner.root, image_id, sha)?;
+        if !verified(&path, sha)? && self.publish_moving_target(operation, fallback)? != image_id {
+            return conflict();
+        }
+        Ok(())
+    }
+
     /// 目标库：整笔移动都做完了（原库那张已回收），放开收下的那张图。已放开时是空操作。
     pub fn finish_moving_target(&self, operation: &str) -> Result<(), Error> {
         let operation = operation.to_owned();
@@ -276,6 +272,67 @@ impl Library {
             Ok(())
         })
     }
+}
+
+fn live_original(conn: &Connection, root: &Path, id: &str, sha: &str) -> Result<PathBuf, Error> {
+    let rel: String = conn
+        .query_row(
+            "SELECT rel_path FROM image WHERE id = ?1 AND sha256 = ?2 AND deleted_at IS NULL",
+            params![id, sha],
+            |row| row.get(0),
+        )
+        .optional()?
+        .ok_or(Error::CaptureMoveConflict)?;
+    let rel = Path::new(&rel);
+    if !rel.starts_with(crate::library::ORIGINALS_DIR)
+        || !rel
+            .components()
+            .all(|c| matches!(c, std::path::Component::Normal(_)))
+    {
+        return conflict();
+    }
+    Ok(root.join(rel))
+}
+
+fn verified(path: &Path, sha: &str) -> Result<bool, Error> {
+    match path.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+        Ok(meta) if meta.is_file() && crate::library::hash_file(path)? == sha => Ok(true),
+        Ok(_) => conflict(),
+    }
+}
+
+/// 只有缺失才补。先验证副本，发布时拒绝覆盖，再从目标路径复读。
+fn ensure_original(target: &Path, sha: &str, staged: &Path, fallback: &Path) -> Result<(), Error> {
+    use std::fs;
+    if verified(target, sha)? {
+        return Ok(());
+    }
+    if !verified(staged, sha)? {
+        // 日志要独立保留。先在目标卷私有目录复制并落盘，中断不留下半张原图。
+        use crate::library::CopyError;
+        fs::create_dir_all(staged.parent().ok_or(Error::CaptureMoveConflict)?)?;
+        let tmp = staged.with_extension("tmp");
+        let copied = crate::library::copy_hashed(fallback, &tmp).map_err(|e| match e {
+            CopyError::Read(e) | CopyError::Write(e) => e,
+        })?;
+        if copied != sha {
+            return conflict();
+        }
+        fs::rename(tmp, staged)?;
+    }
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    // 同卷发布完整文件。即使不支持硬链接，也不直接写正式路径或覆盖并发出现的文件。
+    let mut staged = tempfile::TempPath::try_from_path(staged)?;
+    staged.disable_cleanup(true);
+    staged.persist_noclobber(target).map_err(|e| e.error)?;
+    if !verified(target, sha)? {
+        return conflict();
+    }
+    Ok(())
 }
 
 fn plan(

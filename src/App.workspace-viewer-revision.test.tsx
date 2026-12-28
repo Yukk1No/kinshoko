@@ -437,6 +437,7 @@ it("从真实的图片墙飞进查看器；返回时查看器留到落地，图�
   render(<App />);
   const image = await screen.findByRole("img", { name: "参考图" });
   const card = image.closest<HTMLElement>('[role="option"]')!;
+  Object.defineProperties(image, { naturalWidth: { value: 100 }, naturalHeight: { value: 80 } });
   doubleClick(card);
   const viewer = await screen.findByRole("region", { name: "原图查看器" });
   const flier = () => document.querySelector<HTMLElement>(".viewer-flier");

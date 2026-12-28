@@ -1,4 +1,13 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { Toast } from "@base-ui/react/toast";
 import { CircleAlert, CircleCheck, Info, Undo, XSmall } from "kubai-icons-react/line";
@@ -19,6 +28,8 @@ export type ToastOptions = {
   /** ms; 0 keeps it until dismissed. Errors default to 0 so a real failure is never lost. */
   timeout?: number;
   action?: ToastAction;
+  /** 撤销 next to a text `action` (e.g. 查看); without an `action` it is the same as `{ kind: "undo" }`. */
+  undo?: () => void;
   /** Called once the toast closes, whether dismissed by the artist or closed by code. */
   onClose?: () => void;
   /**
@@ -52,6 +63,13 @@ const Manager = createContext<ToastApi | null>(null);
 /** 带操作（如“撤销”）的提示多留一会儿：看完再伸手去点要比读一句话久。悬停时照常暂停计时。 */
 const ACTION_TIMEOUT = 8000;
 
+/** 点“撤销”时，正在输入的那一处要留住焦点。 */
+const keepFocusOnUndo = (event: MouseEvent) => {
+  if (event.button !== 0 || !document.hasFocus()) return;
+  const active = document.activeElement;
+  if (active instanceof HTMLElement && active.hasAttribute("data-keep-focus-on-undo")) event.preventDefault();
+};
+
 function Bridge({ children }: { children: ReactNode }) {
   // The manager object changes identity between renders; keep the API stable so it can sit in effect deps.
   const manager = Toast.useToastManager();
@@ -59,30 +77,36 @@ function Bridge({ children }: { children: ReactNode }) {
   latest.current = manager;
   const api = useMemo<ToastApi>(() => {
     const content = (
-      { title, description, tone = "info", timeout, action }: Omit<ToastOptions, "onClose">,
+      { title, description, tone = "info", timeout, action: main, undo }: Omit<ToastOptions, "onClose">,
       id: () => string,
-    ) => ({
-      title,
-      description,
-      type: tone,
-      timeout: timeout ?? (tone === "error" ? 0 : action ? ACTION_TIMEOUT : 5000),
-      priority: tone === "error" ? ("high" as const) : ("low" as const),
-      actionProps: action
-        ? {
-            children:
-              "kind" in action ? (
-                <Undo size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
-              ) : (
-                action.label
-              ),
-            onClick: () => {
-              action.onClick();
-              if ("kind" in action || !action.keepOpen) latest.current.close(id());
-            },
-          }
-        : undefined,
-      data: { undo: action !== undefined && "kind" in action },
-    });
+    ) => {
+      const action = main ?? (undo && { kind: "undo" as const, onClick: undo });
+      return {
+        title,
+        description,
+        type: tone,
+        timeout: timeout ?? (tone === "error" ? 0 : action ? ACTION_TIMEOUT : 5000),
+        priority: tone === "error" ? ("high" as const) : ("low" as const),
+        actionProps: action
+          ? {
+              children:
+                "kind" in action ? (
+                  <Undo size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+                ) : (
+                  action.label
+                ),
+              onClick: () => {
+                action.onClick();
+                if ("kind" in action || !action.keepOpen) latest.current.close(id());
+              },
+            }
+          : undefined,
+        data: {
+          undo: action !== undefined && "kind" in action,
+          alsoUndo: main && !("kind" in main) ? undo : undefined,
+        },
+      };
+    };
     /** 排队通知：正在显示的那一条，与等着的（按次序、先来后到）。 */
     let active: string | null = null;
     const waiting: { id: string; queue: number; options: ToastOptions }[] = [];
@@ -213,18 +237,29 @@ function Stack() {
                   className="k-toast-action is-icon"
                   aria-label={t("toast.undo")}
                   data-kubai-trigger
-                  onMouseDown={(event) => {
-                    if (event.button !== 0 || !document.hasFocus()) return;
-                    const active = document.activeElement;
-                    if (active instanceof HTMLElement && active.hasAttribute("data-keep-focus-on-undo")) {
-                      event.preventDefault();
-                    }
-                  }}
+                  onMouseDown={keepFocusOnUndo}
                 />
               </Tip>
             ) : (
               <Toast.Action className="k-toast-action" />
             ))}
+          {toast.data?.alsoUndo && (
+            <Tip label={t("toast.undo")} side="top">
+              <button
+                type="button"
+                className="k-toast-action is-icon"
+                aria-label={t("toast.undo")}
+                data-kubai-trigger
+                onMouseDown={keepFocusOnUndo}
+                onClick={() => {
+                  toast.data?.alsoUndo?.();
+                  close(toast.id);
+                }}
+              >
+                <Undo size={16} strokeWidth={1.75} trigger="parent" aria-hidden="true" />
+              </button>
+            </Tip>
+          )}
         </Toast.Content>
         {dismiss}
       </Toast.Root>

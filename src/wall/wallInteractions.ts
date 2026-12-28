@@ -3,9 +3,9 @@ import { isTrashScope } from "../library/trashScope";
 import type { DragEvent, KeyboardEvent } from "react";
 import type { BrowseScope } from "../bindings/BrowseScope";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
+import { noOverlayOpen } from "../keymap/overlay";
 import { keymapRegistry } from "../keymap/registry";
 import { usePageKeymap } from "../keymap/usePageKeymap";
-import { modalOpen } from "../ui/modal";
 import { pagesOf } from "./imageSets";
 import { DRAG_IMAGE_SOURCES, DRAG_IMAGES, type BrowserCard, type CardCommand } from "./wallShared";
 
@@ -16,20 +16,15 @@ export function buildLibraryDragPayload(
   e: DragEvent,
 ) {
   const draggedPages = pagesOf(dragged);
-  const sourceIds =
-    workspaceScope && "libraryId" in workspaceScope
-      ? draggedPages.flatMap(
-          (c) =>
-            c.sources
-              ?.filter((s) => s.libraryId === workspaceScope.libraryId && !s.unavailable)
-              .map((s) => s.imageId) ?? [],
-        )
-      : dragged.flatMap((card) => (card.set ? card.set.pages.map((page) => page.id) : [card.id]));
-  e.dataTransfer.setData(DRAG_IMAGES, JSON.stringify(sourceIds));
   const bySource: Record<string, string[]> = {};
   for (const source of draggedPages.flatMap((c) => c.sources ?? [])) {
-    if (!source.unavailable) (bySource[source.libraryId] ??= []).push(source.imageId);
+    if (!source.unavailable && !source.deleted) (bySource[source.libraryId] ??= []).push(source.imageId);
   }
+  const sourceIds =
+    workspaceScope && "libraryId" in workspaceScope
+      ? (bySource[workspaceScope.libraryId] ?? [])
+      : draggedPages.map((page) => page.id);
+  e.dataTransfer.setData(DRAG_IMAGES, JSON.stringify(sourceIds));
   e.dataTransfer.setData(DRAG_IMAGE_SOURCES, JSON.stringify(bySource));
   e.dataTransfer.effectAllowed = "copyMove";
 }
@@ -87,7 +82,7 @@ export function handleLibraryWallKey(
 
 const PASTE_KEYS = ["wall.paste"] as const;
 
-/** Ctrl+V：从剪贴板导入（#105）。主窗口里焦点不在输入框、没有模态与查看器时都响应。 */
+/** Ctrl+V：从剪贴板导入（#105）。主窗口里焦点不在输入框、没有浮层与查看器时都响应。 */
 export function usePasteShortcut({
   onPaste,
   viewerOpen,
@@ -101,7 +96,7 @@ export function usePasteShortcut({
     disabled: !onPaste,
     when: () => {
       const el = getScroller();
-      return !!el && !viewerOpen && !modalOpen() && !el.closest("[hidden], [inert]");
+      return !!el && !viewerOpen && noOverlayOpen() && !el.closest("[hidden], [inert]");
     },
   });
 }

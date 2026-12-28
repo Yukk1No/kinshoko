@@ -1,4 +1,5 @@
 import { type ReactNode, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import { useViewerFlight, type Openable } from "./ViewerFlight";
 import type { LocateTile } from "./tileAnchor";
 import { ViewerTransitionContext } from "./viewerTransition";
@@ -11,7 +12,7 @@ import { ViewerTransitionContext } from "./viewerTransition";
  * 哪一项此刻被封住（`isSealed`），以及查看器本身（`children`，一个 `ViewerShell` 的 Adapter）。
  * 查看器在关上后留到过渡结束；画师按返回才飞回，别的关闭（图已不在、被封住）当场收掉。
  *
- * 它放在查看器要盖住的那块区域里（定位的父元素之内），飞行元素裁在这块区域里。
+ * 它放在查看器要盖住的那块区域里（定位的父元素之内），通常裁在这块区域里。只看画直接返回时，先把飞行层移到窗口，再量恢复后的墙格。
  */
 export function ViewerLayer<T extends Openable>({
   opened,
@@ -40,6 +41,17 @@ export function ViewerLayer<T extends Openable>({
     () => ({ attr, hideImage, onPlaced, back, stop }),
     [attr, hideImage, onPlaced, back, stop],
   );
+  const layer = (
+    <div
+      className="viewer-flight"
+      ref={frame}
+      aria-hidden="true"
+      data-dim={flight.dim || undefined}
+      data-window={flight.windowed || undefined}
+    >
+      {flight.flier}
+    </div>
+  );
   return (
     <>
       {flight.card && (
@@ -47,10 +59,7 @@ export function ViewerLayer<T extends Openable>({
           {children(flight.card)}
         </ViewerTransitionContext>
       )}
-      {/* 墙、侧栏与详情面板在图片飞行时退到背景（样式按 `data-dim` 接管）。 */}
-      <div className="viewer-flight" ref={frame} aria-hidden="true" data-dim={flight.dim || undefined}>
-        {flight.flier}
-      </div>
+      {flight.windowed ? createPortal(layer, document.body) : layer}
     </>
   );
 }

@@ -9,7 +9,7 @@ use crate::shortcuts::HotkeyFailure;
 
 /// 命令失败的原因。`code` 决定文案，其余字段是文案里的参数。前端看到的类型名是 `CommandError`。
 ///
-/// `detail` 是系统或底层库给出的原文（例如磁盘错误），按原样附在文案后面。
+/// `detail` 是系统或底层库给出的原文（例如磁盘错误），只用于诊断日志。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(
     tag = "code",
@@ -22,11 +22,13 @@ use crate::shortcuts::HotkeyFailure;
 pub enum ErrorKind {
     /// 还没有错误代码的错误：`message` 按原样显示。
     Message { message: String, },
-    /// 系统或底层库的错误（窗口、线程、剪贴板等）：`detail` 是它们给出的原文，按原样显示。
+    /// 系统或底层库的错误（窗口、线程、剪贴板等）：`detail` 是它们给出的原文，只用于诊断日志。
     System { detail: String, },
 
     // 资料库（`library::Error`）。
     InvalidLibraryName,
+    InvalidLibraryFileName,
+    InvalidFolderName,
     TagDefinitionsNotSaved { cause: Box<ErrorKind>, },
     NotEmpty { path: String, },
     NotALibrary { path: String, },
@@ -173,12 +175,14 @@ pub enum ErrorKind {
     FileNeedsUpdate,
     FileDamaged { detail: String, },
     FileNoSpace { #[ts(type = "number")] missing: u64, },
-    FileTooLargeForDrive,
+    FileTooLargeForDrive, // 兼容没有记录上限的旧备份错误。
+    FileSizeLimit { #[ts(type = "number")] limit: u64, },
     FileExportCancelled,
     FileWriteFailed { detail: String, },
     RestoreGroupNeedsLibrary { group: String, library: String, },
     RestoreLibraryNameTaken { name: String, },
     RestoreCancelled,
+    RestoreRegistrationPending,
     // 恢复后往返检查发现的问题（`RoundTripCheck`）。
     CheckLibraryProblem { name: String, cause: Box<ErrorKind>, },
     CheckLibraryUnreadable { name: String, cause: Box<ErrorKind>, },
@@ -398,6 +402,7 @@ pub enum ErrorKind {
     PackageImageMismatch { file: String, },
     /// 包导入做完 `done` 项后，第 `number` 项失败。
     PackageImportStopped { done: usize, total: usize, number: usize, cause: Box<ErrorKind>, },
+    ShareContentTooLarge,
     /// 分享包内容不符合格式；`detail` 是给日志看的定位，界面只说明已损坏。
     /// 容器层的损坏走共用的 `FileDamaged`，这个代码只覆盖内容清单层面的损坏。
     SharePackageDamaged { detail: String, },

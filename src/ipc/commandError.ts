@@ -2,11 +2,13 @@
 // 判断错误种类一律按 `code`，不比较文字。
 import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { i18n } from "../i18n/instance";
-import { fileErrorSummaries } from "../i18n/locales/zh-CN/errors/domain";
 import { formatBytes } from "../i18n/format";
 import type { CommandError } from "../bindings/CommandError";
 import type { UnavailableReason } from "../bindings/UnavailableReason";
 import type { HotkeyFailure } from "../bindings/HotkeyFailure";
+import type { SourceError } from "../bindings/SourceError";
+import type { MemberUnavailable } from "../bindings/MemberUnavailable";
+import type { ShortcutAction } from "../bindings/ShortcutAction";
 import type { StoredReason } from "../bindings/StoredReason";
 
 export type { CommandError };
@@ -18,10 +20,10 @@ const t = (key: string, params?: Params): string =>
   (i18n.t as (key: string, options?: object) => string)(`errors:${key}`, params);
 
 /** 参考图此刻取不到的原因。 */
-function unavailableReasonText(reason: UnavailableReason): string {
+export function unavailableReasonText(reason: UnavailableReason): string {
   switch (reason.kind) {
     case "libraryUnavailable":
-      return t("unavailable.libraryUnavailable", { cause: describeCommandError(reason.cause) });
+      return t("unavailable.libraryUnavailable", { cause: formatCommandError(reason.cause) });
     case "libraryMissing":
       return t("unavailable.libraryMissing", { root: reason.root });
     default:
@@ -30,12 +32,275 @@ function unavailableReasonText(reason: UnavailableReason): string {
 }
 /** 系统没能注册快捷键的原因。 */
 export function hotkeyFailureText(failure: HotkeyFailure): string {
-  return failure.kind === "refused" ? t("hotkey.refused", { detail: failure.detail }) : t(`hotkey.${failure.kind}`);
+  if (failure.kind === "refused") logDiagnostic(failure, failure.detail);
+  return t(`hotkey.${failure.kind}`);
 }
 
-/** 后端交来的值是不是 `CommandError`。 */
+const record = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const text = (value: unknown): value is string => typeof value === "string";
+const numeric = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const flag = (value: unknown): value is boolean => typeof value === "boolean";
+type Guard<T> = (value: unknown) => value is T;
+const listOf =
+  <T>(item: Guard<T>): Guard<T[]> =>
+  (value): value is T[] =>
+    Array.isArray(value) && value.every(item);
+
+function hasCode(value: unknown): value is Record<string, unknown> & { code: string } {
+  return record(value) && text(value.code);
+}
+
+function unavailable(value: unknown): value is UnavailableReason {
+  if (!record(value)) return false;
+  switch (value.kind) {
+    case "libraryMissing":
+      return text(value.root);
+    case "libraryUnavailable":
+      return isCommandError(value.cause);
+    case "libraryNotRegistered":
+    case "imageMissing":
+    case "originalMissing":
+    case "captureMissing":
+      return true;
+    default:
+      return false;
+  }
+}
+
+function memberUnavailable(value: unknown): value is MemberUnavailable {
+  return record(value) && (value.member === null || text(value.member)) && unavailable(value.reason);
+}
+
+function hotkey(value: unknown): value is HotkeyFailure {
+  return (
+    record(value) &&
+    (value.kind === "taken" || value.kind === "unknownKey" || (value.kind === "refused" && text(value.detail)))
+  );
+}
+
+function shortcut(value: unknown): value is ShortcutAction {
+  return value === "capture" || value === "pinClipboard" || value === "hideAllPins";
+}
+
+function source(value: unknown): value is SourceError {
+  if (!hasCode(value)) return false;
+  if (value.code === "status") return numeric(value.status);
+  return [
+    "rateLimited",
+    "busy",
+    "loginRequired",
+    "loginExpired",
+    "network",
+    "unreadable",
+    "unsupported",
+    "store",
+    "cancelled",
+  ].includes(value.code);
+}
+
+// 只列有参数的码。生成的联合类型增改字段时，类型检查会指出缺少或不匹配的校验。
+type ParameterChecks = {
+  [E in CommandError as Exclude<keyof E, "code"> extends never ? never : E["code"]]: {
+    [K in Exclude<keyof E, "code">]: Guard<E[K]>;
+  };
+};
+
+const detail = { detail: text };
+const cause = { cause: isCommandError };
+const checks: Record<string, Record<string, Guard<unknown>>> = {
+  message: { message: text },
+  system: detail,
+  tagDefinitionsNotSaved: cause,
+  notEmpty: { path: text },
+  notALibrary: { path: text },
+  smartFolderQueryVersion: { version: numeric },
+  ambiguousTag: { name: text },
+  duplicateTagName: { name: text },
+  externalTaken: { name: text },
+  packageImage: cause,
+  referenceGroupsUnchecked: cause,
+  io: detail,
+  database: detail,
+  migration: detail,
+  imageDecode: detail,
+  undecodable: detail,
+  originalMissing: { path: text },
+  clipboardImage: cause,
+  registry: detail,
+  identityChanged: { root: text },
+  libraryUnavailable: { root: text, reason: isCommandError },
+  organizeTimedOut: { libraries: listOf(text) },
+  catalogIo: detail,
+  catalogStorage: detail,
+  catalogData: detail,
+  catalogInvalidDefinition: cause,
+  groupIo: detail,
+  groupUnsupportedVersion: { version: numeric },
+  groupInvalid: cause,
+  groupMembersUnavailable: { members: listOf(memberUnavailable) },
+  packageDamaged: cause,
+  backupTargetUnavailable: { path: text },
+  snapshotIncomplete: cause,
+  backupIo: detail,
+  manifestUnreadable: detail,
+  manifestDamaged: detail,
+  backupFromNewerVersion: { version: numeric },
+  snapshotLibraryMismatch: { name: text },
+  snapshotDefinitionsConflict: cause,
+  snapshotGroupUnreadable: { name: text, detail: text },
+  snapshotGroupMismatch: { name: text },
+  snapshotCapturesMismatch: { name: text },
+  restoreRollbackIncomplete: { cause: isCommandError, rollback: isCommandError },
+  restoreJournalDamaged: detail,
+  restorePendingRollback: cause,
+  restoredOriginalMismatch: { file: text },
+  backupProblems: { problems: listOf(isCommandError) },
+  backupGroupProblem: { name: text, cause: isCommandError },
+  backupGroupNewLibrary: { name: text },
+  backupLibraryUnreadable: { name: text, cause: isCommandError },
+  backupLibraryDefinitions: { name: text, cause: isCommandError },
+  backupOriginalProblem: { name: text, file: text, cause: isCommandError },
+  backupOriginalUnreadable: detail,
+  fileDamaged: detail,
+  fileNoSpace: { missing: numeric },
+  fileSizeLimit: { limit: numeric },
+  fileWriteFailed: detail,
+  restoreGroupNeedsLibrary: { group: text, library: text },
+  restoreLibraryNameTaken: { name: text },
+  checkLibraryProblem: { name: text, cause: isCommandError },
+  checkLibraryUnreadable: { name: text, cause: isCommandError },
+  checkGroupMismatch: { name: text },
+  checkMemberMismatch: { name: text, member: text },
+  checkMemberSizeMismatch: { name: text, member: text },
+  checkMemberUnreadable: { name: text, member: text, cause: isCommandError },
+  checkCaptureMismatch: { name: text, member: text },
+  checkOriginalMissing: { file: text },
+  checkOriginalMismatch: { file: text },
+  checkOriginalUnreadable: { file: text, detail: text },
+  checkOriginalCount: { snapshot: numeric, restored: numeric },
+  checkTableMismatch: { table: text, snapshot: numeric, restored: numeric, sameContent: flag },
+  settingsIo: detail,
+  settingsBackupUnreadable: detail,
+  settingsBackupInvalid: detail,
+  settingsRestorePending: cause,
+  settingsRollbackIncomplete: { cause: isCommandError, rollback: isCommandError, journalKept: flag },
+  shortcutUsedBy: { action: shortcut },
+  shortcutUnavailable: { reason: hotkey },
+  uiScaleUnsupported: { percent: numeric },
+  uiScaleIo: detail,
+  subscriptionSource: { reason: source },
+  subscriptionStore: detail,
+  subscriptionStoreUpgrade: detail,
+  captureSourceUnavailable: { reason: unavailable },
+  capturePixels: detail,
+  collectFailed: cause,
+  captureIo: detail,
+  captureSave: detail,
+  unknownInterfaceLanguage: { lang: text },
+  interfaceLanguageIo: detail,
+  autostartFailed: cause,
+  clearRunLogFailed: detail,
+  diagnosticsSaveFailed: cause,
+  openExplorerFailed: detail,
+  openInFileManager: { path: text },
+  definitionsNotSaved: cause,
+  mappingDefinitionsNotSaved: cause,
+  tagEditDefinitionsNotSaved: cause,
+  sourceTagDefinitionsNotSaved: cause,
+  packageDefinitionsNotSaved: cause,
+  processedDefinitionsNotSaved: cause,
+  savedDefinitionsNotSaved: cause,
+  importPublicationNotStarted: cause,
+  safeModeScopeIncomplete: cause,
+  libraryNamesNotRefreshed: cause,
+  libraryListNotRefreshed: cause,
+  backupTargetMissing: { path: text },
+  copyPrepareFailed: detail,
+  clipboardOpenFailed: detail,
+  clipboardWriteFailed: detail,
+  clipboardPartlyWritten: detail,
+  groupMemberDuplicate: { member: text },
+  groupMemberScale: { member: text },
+  groupMemberRotation: { member: text },
+  groupMemberCaptureFile: { member: text },
+  groupMemberPin: { member: text, cause: isCommandError },
+  captureFileInvalid: { file: text },
+  groupCaptureUnreadable: { file: text, detail: text },
+  groupUnreadable: { name: text, cause: isCommandError },
+  packageOriginalMismatch: { path: text },
+  packageCaptureDuplicate: { file: text },
+  packageMemberNoImage: { member: text },
+  packageCaptureMissing: { file: text },
+  packageCaptureMismatch: { file: text },
+  packageImageMissing: { file: text },
+  packageImageMismatch: { file: text },
+  packageImportStopped: { done: numeric, total: numeric, number: numeric, cause: isCommandError },
+  sharePackageDamaged: detail,
+  sharePackageOriginalChanged: { path: text },
+  sharePackageImportStopped: { file: text, cause: isCommandError },
+  importWriteFailed: cause,
+  importTargetUnavailable: cause,
+  importUndecodable: detail,
+  deletionMemoryUnreadable: detail,
+  eagleMetadataInvalid: detail,
+  eagleItemFieldInvalid: { field: text },
+  eagleItemUnknownFolder: { folder: text },
+  taggingVramShort: { gpu: text, need: text },
+  taggingRamShort: { need: text },
+  taggingQueueUnreadable: cause,
+  taggingOriginalUnreadable: cause,
+  taggingStartFailed: cause,
+  taggingWriteFailed: cause,
+  taggingBadImage: detail,
+  taggingCrashed: detail,
+  taggingDeviceLost: detail,
+  modelDirFailed: detail,
+  modelUnreadable: detail,
+  modelChecksumFailed: { model: text },
+  modelTagsChecksumFailed: { model: text },
+  modelIncomplete: { model: text },
+  modelRewriteFailed: { model: text, detail: text },
+  modelRewriteMismatch: { model: text },
+  modelPackageUnopenable: detail,
+  modelPackageNotZip: detail,
+  modelPackageUnreadable: detail,
+  modelPackageNoTags: { file: text },
+  modelPackageTagsInvalid: { file: text },
+  modelPackageUnsupported: { file: text },
+  modelPackageUnpackFailed: detail,
+  modelPackageDamaged: { file: text },
+  modelPackageTagsMismatch: { file: text, model: text },
+  modelInstallFailed: detail,
+  modelImportIncomplete: { model: text },
+  downloadRefused: { status: numeric },
+  downloadFailed: detail,
+  downloadInterrupted: detail,
+  downloadIncomplete: { done: numeric, total: numeric },
+  unknownFidelitySample: { what: text },
+} satisfies ParameterChecks;
+
 function isCommandError(value: unknown): value is CommandError {
-  return typeof value === "object" && value !== null && typeof (value as { code?: unknown }).code === "string";
+  if (!hasCode(value)) return false;
+  // 新版本的未知码保留在原因链中，显示时只把这一层换成通用说明。
+  if (!Object.hasOwn(checks, value.code)) return true;
+  return Object.entries(checks[value.code]).every(([key, valid]) => valid(value[key]));
+}
+
+function checkedError(error: unknown): CommandError | undefined {
+  const value = error instanceof CommandFailure ? error.error : error;
+  if (isCommandError(value)) return value;
+  if (hasCode(value)) logDiagnostic(value);
+  return undefined;
+}
+
+/** 从拒绝值或包装错误中取得已校验的这一种错误。 */
+export function commandErrorOf<C extends CommandErrorCode>(
+  error: unknown,
+  code: C,
+): Extract<CommandError, { code: C }> | undefined {
+  const value = checkedError(error);
+  return value && isErrorCode(value, code) ? value : undefined;
 }
 
 function originalFailureReason(cause: CommandError): string {
@@ -44,6 +309,7 @@ function originalFailureReason(cause: CommandError): string {
     case "backupTargetWriteFailed":
       return cause.code;
     case "backupOriginalUnreadable":
+      logDiagnostic(cause);
       return "backupOriginalUnreadableSummary";
     case "backupOriginalChanged":
       return "backupOriginalChangedSummary";
@@ -60,7 +326,7 @@ function describeBackupProblems(problems: CommandError[]): string {
       const reason = originalFailureReason(problem.cause);
       counts.set(reason, (counts.get(reason) ?? 0) + 1);
     } else {
-      details.push(describeCommandError(problem));
+      details.push(formatCommandError(problem));
     }
   }
   for (const [reason, count] of counts) {
@@ -75,51 +341,33 @@ function logFrontend(message: string): void {
 }
 
 // 同一条失败可能重复渲染。只把代码与诊断交给后端脱敏，不传整份数据。
-const logged = new WeakSet<CommandError>();
-function logDiagnostic(error: CommandError): void {
+const logged = new WeakSet<object>();
+function logDiagnostic(error: { code: string } | HotkeyFailure, diagnostic?: string): void {
   if (logged.has(error)) return;
   logged.add(error);
-  const detail = "detail" in error && typeof error.detail === "string" ? error.detail : null;
-  logFrontend(detail ? `${error.code}: ${detail}` : error.code);
+  const code = "code" in error ? error.code : error.kind;
+  const detail = diagnostic ?? ("detail" in error && typeof error.detail === "string" ? error.detail : null);
+  logFrontend(detail ? `${code}: ${detail}` : code);
 }
 
 /** 按界面语言写出的说明。未知代码与底层诊断只显示通用说明。 */
 export function describeCommandError(error: CommandError): string {
-  if (isErrorCode(error, "libraryUnavailable") && libraryFormatIssue(error)) {
-    return describeCommandError(error.reason);
+  const value = checkedError(error);
+  return value ? formatCommandError(value) : t("generic");
+}
+
+function formatCommandError(error: CommandError): string {
+  if (error.code === "libraryUnavailable" && libraryFormatIssue(error)) {
+    return formatCommandError(error.reason);
   }
-  const summaries = fileErrorSummaries[i18n.language === "en" ? "en" : "zh-CN"];
+  if ("detail" in error) logDiagnostic(error);
   switch (error.code) {
     case "message":
       return error.message;
     case "system":
-      // 旧记录也用 system 保存中文原因。带英文诊断、路径或结构化数据的原文不显示。
-      if (
-        typeof error.detail === "string" &&
-        /^\p{Script=Han}[\p{Script=Han}\p{Terminal_Punctuation}\d ]*$/u.test(error.detail)
-      ) {
-        return error.detail;
-      }
-      logDiagnostic(error);
       return t("generic");
     case "sharePackageImportStopped":
-      return t("sharePackageImportStopped", { file: summaries.image, cause: describeCommandError(error.cause) });
-    case "manifestUnreadable":
-    case "manifestDamaged":
-    case "snapshotGroupUnreadable":
-    case "backupIo":
-    case "restoreJournalDamaged":
-    case "database":
-    case "imageDecode":
-    case "undecodable":
-      logDiagnostic(error);
-      return t(error.code, { ...error, detail: t("generic") });
-    case "fileDamaged":
-      logDiagnostic(error);
-      return summaries.damaged;
-    case "fileWriteFailed":
-      logDiagnostic(error);
-      return summaries.writeFailed;
+      return t("sharePackageImportStopped", { cause: formatCommandError(error.cause) });
     case "organizeTimedOut":
       return t("organizeTimedOut", {
         libraries: error.libraries.map((name) => t("libraryName", { name })).join(t("librarySeparator")),
@@ -140,8 +388,8 @@ export function describeCommandError(error: CommandError): string {
       return unavailableReasonText(error.reason);
     case "settingsRollbackIncomplete":
       return t(error.journalKept ? "settingsRollbackJournalKept" : "settingsRollbackIncomplete", {
-        cause: describeCommandError(error.cause),
-        rollback: describeCommandError(error.rollback),
+        cause: formatCommandError(error.cause),
+        rollback: formatCommandError(error.rollback),
       });
     case "subscriptionSource":
       return error.reason.code === "status"
@@ -154,19 +402,27 @@ export function describeCommandError(error: CommandError): string {
     case "fileNoSpace":
       return t("fileNoSpace", { missing: formatBytes(error.missing) });
     case "checkTableMismatch":
-      return error.sameContent ? summaries.countMismatch : summaries.contentMismatch;
+      logDiagnostic(
+        error,
+        `${error.table} snapshot=${error.snapshot} restored=${error.restored} sameContent=${error.sameContent}`,
+      );
+      return t(error.sameContent ? "checkTableRowCount" : "checkTableMismatch");
+    case "fileSizeLimit":
+      return t("fileSizeLimit", { limit: formatBytes(error.limit) });
     default: {
       const { code, ...params } = error as { code: string } & Params;
-      if (code === "unknown" || !i18n.exists(`errors:${code}`)) {
+      if (code === "unknown" || !/^\w+$/.test(code) || !i18n.exists(`errors:${code}`)) {
         logDiagnostic(error);
         return t("generic");
       }
       // 由别的错误引起时（`cause`），先写出原因再拼进说明。
       const filled = Object.fromEntries(
-        Object.entries(params).map(([name, value]) => [
-          name,
-          isCommandError(value) ? describeCommandError(value) : value,
-        ]),
+        Object.keys(Object.hasOwn(checks, code) ? checks[code] : {})
+          .filter((name) => name !== "detail")
+          .map((name) => {
+            const value = params[name];
+            return [name, typeof value === "object" ? formatCommandError(value) : value];
+          }),
       );
       return t(code, filled);
     }
@@ -195,13 +451,14 @@ export class CommandFailure extends Error {
 
 /** 命令被拒绝时的原因：后端的 `CommandError` 换成 {@link CommandFailure}，其他原样交回。 */
 export function commandFailure(reason: unknown): unknown {
-  return isCommandError(reason) ? new CommandFailure(reason) : reason;
+  if (reason instanceof CommandFailure) return reason;
+  const error = checkedError(reason);
+  return error ? new CommandFailure(error) : reason;
 }
 
 /** 错误代码；不是命令失败（或没有代码）时为 `undefined`。 */
 export function errorCode(error: unknown): string | undefined {
-  if (error instanceof CommandFailure) return error.code;
-  return isCommandError(error) ? error.code : undefined;
+  return checkedError(error)?.code;
 }
 
 /** 失败是不是这种错误。已是 `CommandError` 时按代码收窄，命令抛出的包装错误仍按未知值判断。 */
@@ -216,9 +473,7 @@ export function isErrorCode(error: unknown, code: CommandErrorCode): boolean {
 
 /** Some paths return the format error directly, others add the registered path. */
 export function libraryFormatIssue(error: unknown): "upgrade" | "update" | null {
-  const failure = error instanceof CommandFailure ? error.error : error;
-  if (!isCommandError(failure)) return null;
-  const reason = isErrorCode(failure, "libraryUnavailable") ? failure.reason : failure;
+  const reason = commandErrorOf(error, "libraryUnavailable")?.reason ?? error;
   if (isErrorCode(reason, "outdatedLibrary")) return "upgrade";
   if (isErrorCode(reason, "newerLibrary")) return "update";
   return null;
@@ -236,7 +491,8 @@ export function storedReasonText(reason: StoredReason): string {
 
 /** 非命令失败的错误（插件调用、前端异常）在日志里的原文。 */
 function rawText(error: unknown): string {
-  return error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+  if (error instanceof Error) return `${error.name}: ${error.message}`;
+  return typeof error === "object" && error !== null ? Object.prototype.toString.call(error) : String(error);
 }
 
 /**
@@ -245,7 +501,9 @@ function rawText(error: unknown): string {
  */
 export function errorText(error: unknown): string {
   if (error instanceof CommandFailure) return error.message;
-  if (isCommandError(error)) return describeCommandError(error);
+  const failure = checkedError(error);
+  if (failure) return formatCommandError(failure);
+  if (hasCode(error)) return t("generic");
   logFrontend(`Unexpected error: ${rawText(error)}`);
   return t("generic");
 }

@@ -44,11 +44,12 @@
     0 0 0 3px light-dark(rgba(224, 118, 143, 0.16), rgba(227, 179, 79, 0.16));
   /* 树形选择里的竖向引导线 */
   --tree-guide: light-dark(rgba(45, 38, 32, 0.1), rgba(244, 236, 220, 0.1));
-  --accent: light-dark(#e0768f, #e3b34f); /* sakura: selection, focus, indicator; never carries text */
+  --accent: light-dark(#e0768f, #e3b34f); /* sakura: selection, indicator; never carries text */
   --accent-strong: light-dark(#a63a55, #e9c26e); /* accent as text */
   --accent-soft: light-dark(rgba(224, 118, 143, 0.14), rgba(227, 179, 79, 0.16));
-  /* 焦点环只有一种（#489）：2 px 强调色实线。外移 2 px；只有贴边或会被裁切的地方用 --focus-inset（负偏移，画在元素里面）。 */
-  --focus-ring: 2px solid var(--accent);
+  /* 焦点环只有一种（#489）：2 px 实线，日间加深樱色，夜间沿用金色。外移 2 px；只有贴边或会被裁切的地方用 --focus-inset（负偏移，画在元素里面）。 */
+  --focus-ring-color: light-dark(#c95373, #e3b34f);
+  --focus-ring: 2px solid var(--focus-ring-color);
   --focus-offset: 2px;
   --focus-inset: -2px;
   --on-accent: #2b2747;
@@ -155,6 +156,7 @@
   --pin-ring: rgba(255, 255, 255, 0.6);
   /* viewer grounds: neutral greys and checks; the mid ground stays at 50 % gray for judging values */
   --ground-dark: #202020;
+  --viewer-dark-glass: color-mix(in srgb, var(--ground-dark) 92%, transparent);
   --ground-mid: #808080;
   --ground-light: #d9d9d9;
   --checker-a: #d9d9d9;

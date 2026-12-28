@@ -1,5 +1,5 @@
 //! 备份文件（备份包，ADR 0018–0021）的命令：存为一个文件、打开文件预览、按勾选恢复。
-//! 都不读也不改自动备份计划；与备份、恢复共用一张操作许可，同一时间只做一件。
+//! 都不读也不改自动备份计划；导出与恢复共用操作许可，打开预览只在补登记时占位。
 //! 偏好设置那一段由偏好设置的预览与恢复命令按字节读（[`settings_section`]），替换确认、回退日志不变，
 //! 不另存文件。
 
@@ -173,13 +173,13 @@ pub async fn open_package(app: AppHandle, path: PathBuf) -> Result<OpenedPackage
 /// 打开备份文件前补一次登记（`register`）。预览只读，备份或导出进行中照样能打开；正在恢复时跳过，
 /// 恢复全程占着日志的锁，补登记会一直等到它结束。
 fn refresh_waiting(
-    slot: &Arc<OperationSlot>,
+    slot: &OperationSlot,
     register: impl FnOnce() -> Result<(), CommandError>,
 ) -> Result<(), CommandError> {
-    match slot.try_begin(OperationKind::Restore) {
+    match slot.try_register() {
+        Ok(_permit) => register(),
         Err(Busy(OperationKind::Restore)) => Ok(()),
-        // 领到的许可留到登记完。
-        _permit => register(),
+        Err(Busy(kind)) => Err(backup_or_restore_running(kind)),
     }
 }
 
@@ -274,5 +274,33 @@ mod tests {
             assert!(opened.is_ok(), "{running:?}");
             assert_eq!(registered, registers, "{running:?}");
         }
+    }
+
+    #[test]
+    fn registration_stays_exclusive_after_backup_or_export_finishes() {
+        for kind in [OperationKind::Backup, OperationKind::Export] {
+            let slot = Arc::new(OperationSlot::default());
+            let op = slot.try_begin(kind).unwrap();
+            refresh_waiting(&slot, || {
+                drop(op);
+                assert!(slot.try_begin(OperationKind::Restore).is_err());
+                assert!(slot.try_begin(OperationKind::Install).is_err());
+                Ok(())
+            })
+            .unwrap();
+            drop(slot.try_begin(OperationKind::Restore).unwrap());
+        }
+    }
+
+    #[test]
+    fn preview_does_not_register_during_install_or_reserved_exit() {
+        let slot = Arc::new(OperationSlot::default());
+        let install = slot.try_begin(OperationKind::Install).unwrap();
+        let error = refresh_waiting(&slot, || panic!("install owns the slot")).unwrap_err();
+        assert_eq!(error.kind(), &ErrorKind::UpdateInstalling);
+        drop(install);
+        let _exit = slot.request_exit().unwrap();
+        let error = refresh_waiting(&slot, || panic!("exit reserved the slot")).unwrap_err();
+        assert_eq!(error.kind(), &ErrorKind::BackupOrRestoreRunning);
     }
 }

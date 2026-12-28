@@ -4,6 +4,11 @@ import type { Translation } from "../../translation";
 const wall: Translation<typeof zh> = {
   label: "Image wall",
   retry: "Retry",
+  offline: {
+    title: "No libraries connected",
+    hint: "Connect the drive or check the library location, then refresh.",
+    refresh: "Refresh",
+  },
   readMoreFailed: "Couldn't load more images: {{error}}",
   rereadFailed: "Couldn't load images: {{error}}",
   empty: {
@@ -25,6 +30,7 @@ const wall: Translation<typeof zh> = {
     stackLabel_one: "{{count, number}} image",
     stackLabel_other: "{{count, number}} images",
     pageLabel: "Page {{page, number}}",
+    select: "Select",
   },
   density: {
     label: "Image size",
@@ -107,12 +113,13 @@ const wall: Translation<typeof zh> = {
     nothing: "None of these images can be deleted right now.",
     libraryUnavailable_one: "{{count, number}} image in “{{library}}” can't be deleted right now: {{reason}}",
     libraryUnavailable_other: "{{count, number}} images in “{{library}}” can't be deleted right now: {{reason}}",
-    groupsIntro: "These reference groups use them. After deleting, they show as missing in these groups:",
+    groupsIntro: "These reference groups will be missing images",
     groupsLabel: "Affected reference groups",
-    groupCount_one: "{{name}} ({{count, number}} image)",
-    groupCount_other: "{{name}} ({{count, number}} images)",
+    groupCount_one: "{{count, number}} image missing",
+    groupCount_other: "{{count, number}} images missing",
     cancel: "Cancel",
-    confirm: "Delete permanently",
+    confirm_one: "Permanently delete {{count, number}} image",
+    confirm_other: "Permanently delete {{count, number}} images",
   },
 };
 

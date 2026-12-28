@@ -22,14 +22,51 @@ export type LocateTile = (id: string) => TileAnchor | null;
 // 墙卡、一摞的封面（#418）、MediaCardFrame 的内容层。纸上的页可能是遮着的成人内容，所以不取任意 img。
 const THUMB = ":scope > img, :scope > .stack-cover > img, :scope > .k-media-card-content > img";
 
-export function tileAnchor(el: HTMLElement, rect: DOMRect | FlightRect): TileAnchor {
+const geometry = new Set([
+  "transform",
+  "translate",
+  "scale",
+  "rotate",
+  "left",
+  "top",
+  "right",
+  "bottom",
+  "width",
+  "height",
+]);
+
+function moving(el: HTMLElement) {
+  return el
+    .getAnimations()
+    .some(
+      ({ playState, pending, effect }) =>
+        (pending || playState === "running") &&
+        effect instanceof KeyframeEffect &&
+        effect.getKeyframes().some((frame) => Object.keys(frame).some((key) => geometry.has(key))),
+    );
+}
+
+export function tileAnchor(el: HTMLElement, rect: DOMRect | FlightRect): TileAnchor | null {
+  if (moving(el)) return null;
   const img = el.querySelector<HTMLImageElement>(THUMB);
+  // Both walls inset the cover inside a stack. The artwork itself is centred with object-fit: contain.
+  const cover = el.classList.contains("is-stack") ? img?.parentElement : null;
+  if (cover && moving(cover)) return null;
+  const box = cover?.getBoundingClientRect() ?? rect;
+  const veiled = el.dataset.veiled === "true";
+  let { width, height } = box;
+  if (!veiled) {
+    if (!img || !img.naturalWidth || !img.naturalHeight) return null;
+    const fit = Math.min(width / img.naturalWidth, height / img.naturalHeight);
+    width = img.naturalWidth * fit;
+    height = img.naturalHeight * fit;
+  }
   return {
     el,
-    rect: { x: rect.x, y: rect.y, width: rect.width, height: rect.height },
+    rect: { x: box.x + (box.width - width) / 2, y: box.y + (box.height - height) / 2, width, height },
     thumbUrl: img?.currentSrc || img?.getAttribute("src") || "",
-    veiled: el.dataset.veiled === "true",
-    radius: getComputedStyle(el).borderRadius || "0px",
+    veiled,
+    radius: getComputedStyle(cover ?? el).borderRadius || "0px",
   };
 }
 
@@ -41,6 +78,9 @@ export function wallTiles(root: () => ParentNode | null | undefined): LocateTile
   return (id) => {
     const found = visibleWallItem(root(), id);
     if (!found || found.el.dataset.leaving === "true" || found.el.classList.contains("is-arriving")) return null;
-    return tileAnchor(found.el, found.rect);
+    const anchor = tileAnchor(found.el, found.rect);
+    if (!anchor) return null;
+    const { x, y, width, height } = anchor.rect;
+    return width > 0 && height > 0 && [x, y, width, height].every(Number.isFinite) ? anchor : null;
   };
 }

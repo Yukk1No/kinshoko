@@ -1,3 +1,5 @@
+const saveTagMapping = "Go to Settings › Tags › Mapping. Click Check tag mapping, then Save to library.";
+
 /** App shell (Tauri command layer) errors。 */
 export default {
   noLibrary: "There's no library yet",
@@ -6,15 +8,15 @@ export default {
   referenceGroupsNotReady: "Reference groups aren't ready yet",
   saveTargetMismatch: "The library to save into doesn't match the one the task belongs to",
   unknownInterfaceLanguage: "There's no interface language called {{lang}}",
-  interfaceLanguageIo: "Couldn't save the interface language: {{detail}}",
+  interfaceLanguageIo: "Couldn't save the interface language",
   autostartFailed: "Couldn't change starting with Windows: {{cause}}",
-  clearRunLogFailed: "Couldn't clear the run log: {{detail}}",
+  clearRunLogFailed: "Couldn't clear the run log",
   runLogNotOpen: "The run log isn't open",
   diagnosticsSaveFailed: "Couldn't save the diagnostics: {{cause}}",
   webView2PageFailed:
     "Couldn't open Microsoft's WebView2 download page. Visit https://developer.microsoft.com/en-us/microsoft-edge/webview2/ in your browser",
   visitWebView2Page: "Visit https://developer.microsoft.com/en-us/microsoft-edge/webview2/ in your browser",
-  openExplorerFailed: "Couldn't open File Explorer: {{detail}}",
+  openExplorerFailed: "Couldn't open File Explorer",
   openInFileManager: "Open this in File Explorer: {{path}}",
   noMonitor: "Couldn't find the display",
   updateCheckFailed: "Couldn't check for updates. Check your network and try again.",
@@ -34,22 +36,14 @@ export default {
   tagNamesSafeModeChanged: "Safe mode just changed. Load the tag names again",
   nameMigrationSafeModeChanged: "Safe mode just changed. Open the name migration wizard again",
 
-  definitionsNotSaved:
-    "Tag definitions weren't saved to the library: {{cause}}. Your mappings and name choices are kept in Kinshoko; once the library is writable, save the tag definitions again.",
-  mappingDefinitionsNotSaved:
-    "The tag mapping is saved in Kinshoko, but the library's definitions weren't updated: {{cause}}. Save the tag definitions again from the unified tag catalog.",
-  tagEditDefinitionsNotSaved:
-    "The tag changes are saved, but the library's definitions weren't updated: {{cause}}. Save the tag definitions again from the unified tag catalog.",
-  sourceTagDefinitionsNotSaved:
-    "This source's tag changes are saved, but the library's definitions weren't updated: {{cause}}. Save the tag definitions again from the unified tag catalog.",
-  packageDefinitionsNotSaved:
-    "The content was written, but the library's tag definitions weren't updated: {{cause}}. Save the tag definitions again or import the reference group package again.",
-  processedDefinitionsNotSaved:
-    "The processed content is kept, but the library's tag definitions weren't updated: {{cause}}. You can save the definitions again from the unified tag catalog.",
-  savedDefinitionsNotSaved:
-    "The content is saved, but the library's tag definitions weren't updated: {{cause}}. You can save the definitions again from the unified tag catalog.",
-  importPublicationNotStarted:
-    "The import has started, but updating the library's tag definitions couldn't start: {{cause}}. Once the import finishes, you can save the definitions again from the unified tag catalog.",
+  definitionsNotSaved: `Tag definitions weren't saved to the library: {{cause}}. Your mappings and name choices are kept in Kinshoko. Wait until the library is writable. ${saveTagMapping}`,
+  mappingDefinitionsNotSaved: `The tag mapping is saved in Kinshoko, but the library's definitions weren't updated: {{cause}}. ${saveTagMapping}`,
+  tagEditDefinitionsNotSaved: `The tag changes are saved, but the library's definitions weren't updated: {{cause}}. ${saveTagMapping}`,
+  sourceTagDefinitionsNotSaved: `This source's tag changes are saved, but the library's definitions weren't updated: {{cause}}. ${saveTagMapping}`,
+  packageDefinitionsNotSaved: `The content was written, but the library's tag definitions weren't updated: {{cause}}. ${saveTagMapping} You can also import the reference group package again.`,
+  processedDefinitionsNotSaved: `The processed content is kept, but the library's tag definitions weren't updated: {{cause}}. ${saveTagMapping}`,
+  savedDefinitionsNotSaved: `The content is saved, but the library's tag definitions weren't updated: {{cause}}. ${saveTagMapping}`,
+  importPublicationNotStarted: `The import has started, but updating the library's tag definitions couldn't start: {{cause}}. Wait for the import to finish. ${saveTagMapping}`,
 
   safeModeScopeIncomplete: "The safe mode scope didn't fully take effect: {{cause}}",
   libraryNamesNotRefreshed: "Library names weren't refreshed: {{cause}}",
@@ -81,10 +75,10 @@ export default {
   copiedImageTooTall: "The image to copy is too tall",
   copiedImageTooLarge: "The image to copy is too large",
   copiedImageNoMemory: "Couldn't allocate memory for the image to copy",
-  copyPrepareFailed: "Couldn't prepare the image to copy: {{detail}}",
+  copyPrepareFailed: "Couldn't prepare the image to copy",
   clipboardNoWindow: "There's no program window to copy from",
   clipboardFormatUnavailable: "Couldn't register the image clipboard format",
-  clipboardOpenFailed: "Couldn't open the clipboard: {{detail}}",
-  clipboardWriteFailed: "Couldn't write to the clipboard: {{detail}}",
-  clipboardPartlyWritten: "The image was copied, but some programs may not be able to paste it: {{detail}}",
+  clipboardOpenFailed: "Couldn't open the clipboard",
+  clipboardWriteFailed: "Couldn't write to the clipboard",
+  clipboardPartlyWritten: "The image was copied, but some programs may not be able to paste it",
 };

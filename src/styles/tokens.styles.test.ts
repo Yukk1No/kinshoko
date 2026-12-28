@@ -93,7 +93,18 @@ const SHADOWS: Exemption[] = [
     prop: "box-shadow",
     reason: STACK,
   },
-  { file: "src/wall/wall.css", scope: ".card.is-stack:hover > .stack-cover", prop: "box-shadow", reason: STACK },
+  {
+    file: "src/wall/wall.css",
+    scope: ".card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-cover",
+    prop: "box-shadow",
+    reason: STACK,
+  },
+  {
+    file: "src/ui/card-marks.css",
+    scope: ".k-media-card.is-stack:where(:has(+ .k-marks:hover)) > .k-media-card-content",
+    prop: "box-shadow",
+    reason: STACK,
+  },
   { file: "src/wall/wall.css", scope: ".tray-ghost", prop: "box-shadow", reason: STACK },
   {
     file: "src/wall/wall.css",
@@ -222,6 +233,34 @@ function contrast(fg: string, bg: string, under?: string): number {
   return (hi + 0.05) / (lo + 0.05);
 }
 
+it("画师筛选占位字在日夜两种纸面凹槽上都达到 4.5:1，放大镜沿用图标色", () => {
+  const directory = sheets["../pixiv/artist-directory.css"];
+  const box = cssRule(directory, ".pw-dir-searchbox");
+  expect(box.color).toBe("var(--ink-3)");
+  expect(box.background).toBe("color-mix(in srgb, var(--ink) 7%, transparent)");
+  const placeholder = cssRule(directory, ".pw-dir-search::placeholder");
+  expect(placeholder).toMatchObject({ color: "var(--ink-2)", opacity: "1" });
+  for (const theme of ["day", "night"] as const) {
+    const t = themeTokens(theme);
+    const [ink] = rgba(t["--ink"]);
+    expect(contrast(t["--ink-2"], `rgba(${ink}, 0.07)`, t["--surface"]), theme).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
+it("焦点环在纸面和浅沙底上至少有 3:1 的对比度，夜间仍用原来的金色", () => {
+  expect(tokenDecls.find((d) => d.prop === "--focus-ring")?.value).toBe("2px solid var(--focus-ring-color)");
+  expect(tokenDecls.find((d) => d.prop === "--paper-0")?.value).toBe("var(--surface)");
+  for (const theme of ["day", "night"] as const) {
+    const t = themeTokens(theme);
+    const focus = t["--focus-ring-color"];
+    expect(rgba(focus)[1]).toBe(1);
+    if (theme === "night") expect(focus).toBe("#e3b34f");
+    for (const ground of ["--surface", "--paper-1", "--paper-2", "--bg", "--surface-2", "--sunken", "--rail"]) {
+      expect.soft(contrast(focus, t[ground]), `${theme} ${ground}`).toBeGreaterThanOrEqual(3);
+    }
+  }
+});
+
 describe("警告、强调、人工三种颜色分开（#482）", () => {
   for (const theme of ["day", "night"] as const) {
     const t = themeTokens(theme);
@@ -278,6 +317,26 @@ describe("托盘里没有语气的胶囊（“默认”）与别名标签", () =
       expect(onTray(t["--ink-2"])).toBeGreaterThanOrEqual(4.5);
     });
   }
+});
+
+describe("图片四角的标记", () => {
+  const materials = sheets["./tokens-materials.css"];
+  // 底是 88% 的 --surface：露出的 12% 按最坏的图（纯黑、纯白）算。
+  const onImage = (theme: "day" | "night", ink: string, image: string) => {
+    const t = themeTokens(theme);
+    const paper = rgba(t["--surface"])[0].join(", ");
+    return contrast(t[ink], `rgba(${paper}, 0.88)`, image);
+  };
+  it("底色是 88% 的纸面，不带模糊", () => {
+    expect(materials).toContain("--mark-flat: color-mix(in srgb, var(--surface) 88%, transparent);");
+  });
+  for (const theme of ["day", "night"] as const)
+    it(`${theme === "day" ? "日间" : "夜间"}：不管底下是什么图，字都到 7:1，没选中的勾到 3:1`, () => {
+      for (const image of ["#000000", "#ffffff"]) {
+        expect(onImage(theme, "--ink", image), image).toBeGreaterThanOrEqual(7);
+        expect(onImage(theme, "--ink-3", image), image).toBeGreaterThanOrEqual(3);
+      }
+    });
 });
 
 describe("中性画布上的卡片（订阅页补充件 §2.3）", () => {

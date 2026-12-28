@@ -1,3 +1,4 @@
+import { DeleteActions, DeletePreview } from "./DeletePreview";
 import { useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AlertDialog } from "../ui/DialogShell";
@@ -119,20 +120,13 @@ function Preview({ libraryId, ids, emptyTrash, selectionIsCurrent, removeFromWal
       className="permanent-delete"
       cancelRef={cancel}
       footer={
-        <>
-          <span className="k-grow" />
-          <button ref={cancel} type="button" className="k-btn" disabled={busy} onClick={onCancel}>
-            <span className="k-label">{t("cancel")}</span>
-          </button>
-          <button
-            type="button"
-            className="k-btn is-danger"
-            disabled={busy || !preview || preview.imageIds.length === 0}
-            onClick={confirm}
-          >
-            <span className="k-label">{emptyTrash ? t("emptyTrash") : t("confirm")}</span>
-          </button>
-        </>
+        <DeleteActions
+          cancelRef={cancel}
+          count={preview?.imageIds.length}
+          busy={busy}
+          cancel={onCancel}
+          confirm={confirm}
+        />
       }
     >
       {!preview ? (
@@ -141,20 +135,11 @@ function Preview({ libraryId, ids, emptyTrash, selectionIsCurrent, removeFromWal
         </p>
       ) : (
         <>
+          <DeletePreview libraries={[{ libraryId, ...preview }]} total={preview.imageIds.length} />
           {changed && (
             <p className="k-description is-spaced" role="status">
               {t("changed")}
             </p>
-          )}
-          {preview.groups.length > 0 && (
-            <>
-              <p className="k-dialog-desc">{t("groupsIntro")}</p>
-              <ul className="permanent-delete-groups" aria-label={t("groupsLabel")}>
-                {preview.groups.map((g) => (
-                  <li key={g.groupId}>{t("groupCount", { name: g.name, count: g.imageIds.length })}</li>
-                ))}
-              </ul>
-            </>
           )}
         </>
       )}

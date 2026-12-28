@@ -71,14 +71,19 @@ export function PickTag({
   onCancel,
 }: {
   lens: Lens;
-  members: string[];
+  members: ReadonlySet<string>;
   onPick: (tag: TagLabel) => void;
   onCancel: () => void;
 }) {
   const { t } = useTranslation("tagGroups", { keyPrefix: "pick" });
   const [text, setText] = useState("");
-  const candidates = useCandidateState(lens, text, LIMIT + members.length);
-  const found = candidates.list.filter((c) => !members.includes(c.tag.id)).slice(0, LIMIT);
+  const candidates = useCandidateState(lens, text, LIMIT + members.size);
+  const found = [];
+  for (const candidate of candidates.list) {
+    if (members.has(candidate.tag.id)) continue;
+    found.push(candidate);
+    if (found.length === LIMIT) break;
+  }
   return (
     <li className="k-group-pick">
       <Combobox

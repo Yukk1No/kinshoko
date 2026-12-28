@@ -70,6 +70,8 @@ export function originLine(origin: TagOrigin, thresholds: ConfidenceThresholds):
         });
   }
   if (source.startsWith("eagle:")) return i18n.t("tags:origin.eagle");
+  if (source.startsWith("libraryFile:")) return i18n.t("tags:origin.libraryFile");
+  if (source.startsWith("groupPackage:")) return i18n.t("tags:origin.groupPackage");
   if (source.startsWith("package:")) return i18n.t("tags:origin.package");
   if (source === "restore") return i18n.t("tags:origin.restore");
   return i18n.t("tags:origin.imported");

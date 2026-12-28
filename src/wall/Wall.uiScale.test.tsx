@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
-import { UiScaleContext } from "../shell/uiScale";
+import { UI_SCALE_LEVELS, UiScaleContext } from "../shell/uiScale";
 import { workspacePage } from "../test/workspacePage";
 import { Wall } from "./Wall";
 import { fakeBackend } from "../test/backend";
@@ -50,6 +50,14 @@ async function wallAt(scale: number) {
   const firstRow = cards.filter((card) => parseFloat(card.style.top) === parseFloat(cards[0].style.top));
   return { perRow: firstRow.length, screenWidth: parseFloat(cards[0].style.width) * scale };
 }
+
+it.each(UI_SCALE_LEVELS)("界面缩放 %i% 时相邻卡片的双圈不重叠", async (percent) => {
+  await wallAt(percent / 100);
+  const wall = document.querySelector<HTMLElement>(".wall")!;
+  const [first, next] = wall.querySelectorAll<HTMLElement>(".card");
+  const gap = parseFloat(next.style.left) - parseFloat(first.style.left) - parseFloat(first.style.width);
+  expect(parseFloat(wall.style.getPropertyValue("--wall-card-gap"))).toBeCloseTo(gap);
+});
 
 it("界面缩放 100% 与 150% 时每行张数相同，卡片的屏幕宽度几乎不变", async () => {
   const normal = await wallAt(1);

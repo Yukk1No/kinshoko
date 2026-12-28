@@ -15,7 +15,7 @@ import type { ImportOutcome } from "../bindings/ImportOutcome";
 import type { ImportReport } from "../bindings/ImportReport";
 import type { EagleLibraryCandidate } from "../bindings/EagleLibraryCandidate";
 import { describeCommandError } from "../ipc/commandError";
-import type { FinishedImport, RunningImport } from "./ImportBar";
+import type { FinishedImport } from "./ImportBar";
 import { ChoiceGroup } from "../ui/ChoiceGroup";
 import { DialogShell } from "../ui/DialogShell";
 import { Disclosure } from "../ui/Disclosure";
@@ -45,36 +45,92 @@ function reason(outcome: ImportOutcome): string | null {
   }
 }
 
-function importCounts(report: ImportReport) {
-  return {
-    imported: report.items.filter((i) => i.outcome.kind === "imported").length,
-    merged: report.items.filter((i) => i.outcome.kind === "merged").length,
-    refreshed: report.items.filter((i) => i.outcome.kind === "refreshed").length,
-    newVersions: report.items.filter((i) => i.outcome.kind === "newVersion").length,
-    skippedDeleted: report.items.filter((i) => i.outcome.kind === "skippedDeleted").map((i) => i.path),
-    trashDuplicate: report.items.some((i) => i.outcome.kind === "trashDuplicate"),
-    rejected: report.items.filter((i) => reason(i.outcome) !== null),
-    failed: report.items.filter((i) => i.outcome.kind === "readFailed").map((i) => i.path),
+type Summary = {
+  imported: number;
+  merged: number;
+  refreshed: number;
+  newVersions: number;
+  skippedDeleted: string[];
+  trashDuplicate: boolean;
+  rejected: ImportReport["items"];
+  failed: string[];
+};
+
+const summaries = new WeakMap<ImportReport, Summary>();
+
+/** 只复用不可变快照的分类数据。失败原因在展开明细时才按当前界面语言翻译。 */
+export function summarizeImport(report: ImportReport): Summary {
+  const cached = summaries.get(report);
+  if (cached) return cached;
+  const counts: Summary = {
+    imported: 0,
+    merged: 0,
+    refreshed: 0,
+    newVersions: 0,
+    skippedDeleted: [],
+    trashDuplicate: false,
+    rejected: [],
+    failed: [],
   };
+  let immutable = Object.isFrozen(report) && Object.isFrozen(report.items);
+  for (const item of report.items) {
+    immutable &&= Object.isFrozen(item) && Object.isFrozen(item.outcome);
+    const { kind } = item.outcome;
+    switch (kind) {
+      case "imported":
+      case "merged":
+      case "refreshed":
+        counts[kind]++;
+        break;
+      case "newVersion":
+        counts.newVersions++;
+        break;
+      case "skippedDeleted":
+        counts.skippedDeleted.push(item.path);
+        break;
+      case "trashDuplicate":
+        counts.trashDuplicate = true;
+        break;
+      case "readFailed":
+      case "emptyFile":
+      case "unsupported":
+        counts.rejected.push(item);
+        if (kind === "readFailed") counts.failed.push(item.path);
+        break;
+    }
+  }
+  if (immutable) summaries.set(report, counts);
+  return counts;
 }
 
-function importResultTitle(report: ImportReport, counts: ReturnType<typeof importCounts>) {
+function importResultTitle(report: ImportReport, counts: Summary) {
   if (report.cancelled) return "cancelled";
-  if (!report.privateSummary && counts.imported + counts.newVersions === 0) return "noneImported";
-  return "done";
+  if (report.privateSummary || counts.imported + counts.newVersions > 0) return "done";
+  if (counts.rejected.length || counts.skippedDeleted.length || counts.trashDuplicate || report.trashDuplicates)
+    return "noneImported";
+  if (counts.refreshed > 0) return "updated";
+  if (counts.merged > 0) return "alreadyInLibrary";
+  return "noneImported";
 }
 
 /**
  * 导入结束的轻提示（#388）：去向与数字；有要处理的（未导入、删过的图、回收站里的）时带“查看”，打开结果回执卡，
  * 且不自动消失。key 概括内容，用来在数字被收起时原地更新。
+ *
+ * `folder` 是松手直接放进的文件夹：只新增了图、没有别的要说时，一句话写明张数与去向，并带“撤销”；
+ * 有重复、失败或封印项时仍列出明细，“撤销”照样在。
  */
 export function importNotice(
   report: ImportReport,
   owner: string | null,
   warnings: readonly string[] = [],
-): { key: string; toast: (view: () => void, show?: () => void) => Omit<ToastOptions, "onClose"> } {
+  folder?: string,
+): {
+  key: string;
+  toast: (view: () => void, show?: () => void, undo?: () => void) => Omit<ToastOptions, "onClose">;
+} {
   const t = i18n.getFixedT(null, "importing", "result");
-  const counts = importCounts(report);
+  const counts = summarizeImport(report);
   const stats: [string, number, boolean?][] = report.privateSummary
     ? []
     : [
@@ -88,52 +144,71 @@ export function importNotice(
   const result = importResultTitle(report, counts);
   // 任务警告（如标签定义没存进图库）与封印项重复也要能回到回执里处理。
   const review =
-    (result === "noneImported" && counts.merged + counts.refreshed > 0) ||
+    result === "updated" ||
+    result === "alreadyInLibrary" ||
     counts.rejected.length > 0 ||
     counts.skippedDeleted.length > 0 ||
     counts.trashDuplicate ||
     report.trashDuplicates ||
     report.sealedDuplicates ||
     warnings.length > 0;
+  const landed = counts.imported + counts.merged + counts.refreshed + counts.newVersions > 0;
+  // 只有新增：没有取消、要处理的、隐去的，也没有第二个数字。
+  const clean = folder !== undefined && !report.cancelled && !report.privateSummary && !review && shown.length === 1;
   const stays = counts.rejected.length > 0 || warnings.length > 0;
   const title = t(result);
   return {
-    key: JSON.stringify([title, owner, report.privateSummary, shown, counts.rejected.length, review, warnings]),
+    key: JSON.stringify([title, owner, report.privateSummary, shown, counts.rejected.length, review, warnings, folder]),
     // 没有要处理的、又进来了图：带“打开”，直接去导入的位置看结果。
-    toast: (view, show) => ({
-      title,
-      tone: result === "noneImported" ? "alert" : result === "done" ? "success" : "info",
-      timeout: stays ? 0 : undefined,
-      description: (
-        <>
-          {owner && <span className="k-toast-line">{i18n.t("importing:ownerLine", { owner })}</span>}
-          <span className="k-toast-stats">
-            {report.privateSummary && <span>{t("private")}</span>}
-            {shown.map(([label, n]) => (
-              <span key={label}>
-                {label} <b>{t("amount", { count: n })}</b>
-              </span>
-            ))}
-            {counts.rejected.length > 0 && (
-              <span className="is-danger">
-                {t("rejected")} <b>{t("amount", { count: counts.rejected.length })}</b>
-              </span>
-            )}
-          </span>
-          {warnings.map((warning, index) => (
-            <span key={index} className="k-toast-line is-warn">
-              <WarnIcon />
-              {warning}
-            </span>
-          ))}
-        </>
-      ),
-      action: review
-        ? { label: t("view"), onClick: view }
-        : show && !report.cancelled && counts.imported + counts.merged + counts.refreshed + counts.newVersions > 0
-          ? { label: t("show"), onClick: show }
-          : undefined,
-    }),
+    toast: (view, show, undo) =>
+      clean && counts.imported > 0
+        ? {
+            title: t("landed", { count: counts.imported, folder }),
+            tone: "success",
+            action: show && {
+              label: t("view"),
+              onClick: () => {
+                view();
+                show();
+              },
+            },
+            undo,
+          }
+        : {
+            title,
+            tone: result === "noneImported" ? "alert" : result === "done" || result === "updated" ? "success" : "info",
+            timeout: stays ? 0 : undefined,
+            description: (
+              <>
+                {owner && <span className="k-toast-line">{i18n.t("importing:ownerLine", { owner })}</span>}
+                <span className="k-toast-stats">
+                  {report.privateSummary && <span>{t("private")}</span>}
+                  {shown.map(([label, n]) => (
+                    <span key={label}>
+                      {label} <b>{t("amount", { count: n })}</b>
+                    </span>
+                  ))}
+                  {counts.rejected.length > 0 && (
+                    <span className="is-danger">
+                      {t("rejected")} <b>{t("amount", { count: counts.rejected.length })}</b>
+                    </span>
+                  )}
+                </span>
+                {warnings.map((warning, index) => (
+                  <span key={index} className="k-toast-line is-warn">
+                    <WarnIcon />
+                    {warning}
+                  </span>
+                ))}
+              </>
+            ),
+            action: review
+              ? { label: t("view"), onClick: view }
+              : show && !report.cancelled && landed
+                ? { label: t("show"), onClick: show }
+                : undefined,
+            undo: landed || report.privateSummary ? undo : undefined,
+          },
   };
 }
 
@@ -189,6 +264,7 @@ export function ImportResultCard({
   optionsByTask,
   libraryId,
   onOpenTrash,
+  onUndo,
   onDismissReport,
 }: {
   report: ImportReport;
@@ -201,11 +277,16 @@ export function ImportResultCard({
   optionsByTask: { current: Map<string, ImportOptions> };
   libraryId: string;
   onOpenTrash?: (libraryId: string) => void;
+  onUndo?: (libraryId: string) => void;
   onDismissReport: () => void;
 }) {
   const { t } = useTranslation("importing", { keyPrefix: "result" });
-  const counts = importCounts(report);
+  const counts = summarizeImport(report);
   const result = importResultTitle(report, counts);
+  // 只有普通文件放进指定文件夹才会登记撤销批次。封印项沿用轻提示的粗略判断。
+  const target = finished?.destination;
+  const canUndo =
+    onUndo && target?.folderId && !report.fromEagle && (report.privateSummary || counts.imported + counts.merged > 0);
   const Icon = result === "cancelled" ? CircleSlash : result === "noneImported" ? CircleAlert : CircleCheck;
   return (
     <section className="k-task" aria-label={t("label")}>
@@ -281,24 +362,31 @@ export function ImportResultCard({
           )}
         </p>
       )}
-      {counts.failed.length > 0 && (
+      {(canUndo || counts.failed.length > 0) && (
         <div className="k-task-acts">
-          <button
-            type="button"
-            className="k-btn is-sm"
-            aria-label={t("retryLabel", { count: counts.failed.length })}
-            disabled={busy}
-            onClick={() =>
-              void begin(
-                counts.failed,
-                false,
-                finished ? optionsByTask.current.get(finished.taskId) : undefined,
-                finished?.destination,
-              )
-            }
-          >
-            <span className="k-label">{t("retry")}</span>
-          </button>
+          {canUndo && (
+            <button type="button" className="k-btn is-sm is-quiet" onClick={() => onUndo(target.libraryId)}>
+              <span className="k-label">{i18n.t("shell:toast.undo")}</span>
+            </button>
+          )}
+          {counts.failed.length > 0 && (
+            <button
+              type="button"
+              className="k-btn is-sm"
+              aria-label={t("retryLabel", { count: counts.failed.length })}
+              disabled={busy}
+              onClick={() =>
+                void begin(
+                  counts.failed,
+                  false,
+                  finished ? optionsByTask.current.get(finished.taskId) : undefined,
+                  finished?.destination,
+                )
+              }
+            >
+              <span className="k-label">{t("retry")}</span>
+            </button>
+          )}
         </div>
       )}
     </section>
@@ -310,7 +398,7 @@ export function ImportPlanDialog({
   plan: current,
   setPlan,
   preparing,
-  running,
+  receiptsBusy,
   destinationReady,
   startPlan,
   picker,
@@ -318,7 +406,7 @@ export function ImportPlanDialog({
   plan: ImportPlan | null;
   setPlan: Dispatch<SetStateAction<ImportPlan | null>>;
   preparing: boolean;
-  running: RunningImport | null;
+  receiptsBusy: boolean;
   destinationReady: boolean;
   startPlan: () => Promise<void>;
   picker?: ReactNode;
@@ -342,13 +430,13 @@ export function ImportPlanDialog({
         plan ? (
           <>
             <span className="k-grow" />
-            <button type="button" className="k-btn" disabled={preparing} onClick={() => setPlan(null)}>
+            <button type="button" className="k-btn is-quiet" disabled={preparing} onClick={() => setPlan(null)}>
               <span className="k-label">{t("cancel")}</span>
             </button>
             <button
               type="button"
               className="k-btn is-primary"
-              disabled={preparing || !!running || !destinationReady}
+              disabled={preparing || receiptsBusy || !destinationReady}
               onClick={() => void startPlan()}
             >
               <span className="k-label">{t("start")}</span>
@@ -385,7 +473,7 @@ export function ImportPlanDialog({
           </ObjectSummary>
           {picker}
           {plan.eagle && (
-            <fieldset className="k-fieldset" disabled={preparing || !!running}>
+            <fieldset className="k-fieldset" disabled={preparing || receiptsBusy}>
               <legend className="k-section-label">{t("deleted")}</legend>
               <ChoiceGroup
                 value={plan.options.eagleDeletedContent}
@@ -446,7 +534,7 @@ export function EagleLibrariesDialog({
               <span className="k-label">{t("manual")}</span>
             </button>
             <span className="k-grow" />
-            <button type="button" className="k-btn" onClick={() => setEagleLibraries(null)}>
+            <button type="button" className="k-btn is-quiet" onClick={() => setEagleLibraries(null)}>
               <span className="k-label">{t("cancel")}</span>
             </button>
           </>

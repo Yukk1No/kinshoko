@@ -7,6 +7,7 @@ import { isLensChanged } from "../ipc/tagsAndSearch";
 import type { MasonryWallHandle } from "../wall/core";
 import { BrowseOwner, useFirstPage } from "./firstPage";
 import { useFeedbackContext } from "./useFeedback";
+import { isLoginExpiredError } from "./useArtistDirectoryControl";
 import { dedupe } from "./pixivWallItems";
 
 export type FeedInteraction = {
@@ -39,6 +40,7 @@ export function usePixivFeed(
   feed: Feed | null,
   limit: number | null = null,
   safe = false,
+  visible = true,
 ): FeedState & { more: () => void; retry: () => void; interaction?: FeedInteraction } {
   const [state, setState] = useState<FeedState>(EMPTY);
   const next = useRef<string | null>(null);
@@ -50,7 +52,10 @@ export function usePixivFeed(
   const active = useRef<string | null>(null);
   const key = feed ? JSON.stringify(feed) : null;
   const ownerUserId = useContext(BrowseOwner);
-  const beginBookmarkRead = useFeedbackContext()?.beginBookmarkRead;
+  const feedback = useFeedbackContext();
+  const beginBookmarkRead = feedback?.beginBookmarkRead;
+  const expired = feedback?.expired;
+  const bookmarkedAs = feed?.kind === "bookmarks" ? feed.private : undefined;
   const scoped = !!ownerUserId && !!feed;
   /** 这条流：作品流加账号。安全模式不算在内，开关它不重读、不清墙（R-18 作品由墙按安全模式藏起或放回）。 */
   const stream = key === null ? null : JSON.stringify([key, ownerUserId]);
@@ -103,7 +108,8 @@ export function usePixivFeed(
     request.then(
       (page) => {
         if (gen !== generation.current) return;
-        applyBookmarks?.(page.works);
+        // 只有本次网络页能说明收藏的可见性，不能再拿本地快照或已累积的旧页更新。
+        applyBookmarks?.(page.works, bookmarkedAs);
         busy.current = false;
         const first = pages.current === 0;
         const cached = cachedNow.current;
@@ -150,7 +156,7 @@ export function usePixivFeed(
         setState((s) => ({ ...s, loading: false, error }));
       },
     );
-  }, [stream, limit, ownerUserId, beginBookmarkRead]);
+  }, [stream, limit, ownerUserId, beginBookmarkRead, bookmarkedAs]);
 
   useLayoutEffect(() => {
     generation.current += 1;
@@ -167,6 +173,16 @@ export function usePixivFeed(
       active.current = null;
     };
   }, [stream, load, ready]);
+
+  // FeedWall 按账号与作品流挂载。只消费一次重登，若当时还在读，等这一页回来再判断失败原因。
+  const wasExpired = useRef(expired);
+  const awaitingPage = useRef(false);
+  useLayoutEffect(() => {
+    const resume = visible && ownerUserId && expired === false && (wasExpired.current || awaitingPage.current);
+    wasExpired.current = expired;
+    awaitingPage.current = !!resume && state.loading;
+    if (resume && isLoginExpiredError(state.error)) load();
+  }, [visible, ownerUserId, expired, state.loading, state.error, load]);
 
   const latest = useRef(state);
   latest.current = state;
