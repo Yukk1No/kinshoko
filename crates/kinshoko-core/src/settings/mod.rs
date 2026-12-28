@@ -345,6 +345,11 @@ impl AppSettings {
         })
     }
 
+    /// 启动时只能信任正常读到的运行日志偏好。损坏恢复出的默认值不能证明画师未关闭日志。
+    pub fn startup_run_log(&self) -> Option<bool> {
+        (!self.recovered_from_damage).then(|| self.run_log())
+    }
+
     pub fn set_run_log(&mut self, on: bool) -> Result<(), SettingsError> {
         self.update(|f| {
             f.run_log = Some(on);
@@ -479,5 +484,51 @@ impl AppSettings {
         self.file = next;
         self.recovered_from_damage = false;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod startup_run_log_tests {
+    use super::*;
+
+    #[test]
+    fn damage_cannot_authorize_logging_even_when_defaults_match() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        let damaged = r#"{"version":"bad","autostart":true,"subscriptions":true,"runLog":false}"#;
+        fs::write(&path, damaged).unwrap();
+        let recovered = AppSettings::open(dir.path()).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), damaged);
+        fs::write(&path, "{}").unwrap();
+        let valid = AppSettings::open(dir.path()).unwrap();
+        assert_eq!(
+            serde_json::to_value(valid.snapshot()).unwrap(),
+            serde_json::to_value(recovered.snapshot()).unwrap()
+        );
+        assert_eq!(valid.run_log(), recovered.run_log());
+        assert_eq!(
+            valid.startup_run_log(),
+            Some(run_log_default_for_version(&app_info().version))
+        );
+        assert_eq!(recovered.startup_run_log(), None);
+    }
+
+    #[test]
+    fn startup_respects_explicit_choices_legacy_and_new_install_defaults() {
+        let dir = tempfile::tempdir().unwrap();
+        let settings = AppSettings::open(dir.path()).unwrap();
+        assert_eq!(
+            settings.startup_run_log(),
+            Some(run_log_default_for_version(&app_info().version))
+        );
+        for (json, enabled) in [
+            (r#"{"runLog":true}"#, true),
+            (r#"{"usageLog":true}"#, true),
+            (r#"{"runLog":false,"usageLog":true}"#, false),
+        ] {
+            fs::write(dir.path().join(FILE_NAME), json).unwrap();
+            let settings = AppSettings::open(dir.path()).unwrap();
+            assert_eq!(settings.startup_run_log(), Some(enabled));
+        }
     }
 }
