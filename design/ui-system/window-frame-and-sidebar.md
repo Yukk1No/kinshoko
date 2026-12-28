@@ -62,7 +62,7 @@
 
 - 主窗口 `decorations: false`，保留 `shadow` 与可调整大小。
 - 普通 `data-tauri-drag-region` 只响应直接命中的元素，适用于纯留白。带文字或图标的被动标题容器用 `data-tauri-drag-region="deep"`，让子元素也能拖动。不要把整个表单或可滚动面板标为 `deep`。
-- Tauri 2.12.1 的 `src/window/scripts/drag.js` 沿事件路径向上查找。按钮、输入框等交互控件默认阻断拖动，不能给控件或里面的图标加拖动标记。自定义交互区放在拖动区外（如详情左侧 6 px 调宽手柄），必须嵌套时用 `data-tauri-drag-region="false"` 阻断。
+- Tauri 2.12.1 的窗口脚本 `drag.js` 沿事件路径向上查找。按钮、输入框等交互控件默认阻断拖动，不能给控件或里面的图标加拖动标记。自定义交互区放在拖动区外（如详情左侧 6 px 调宽手柄），必须嵌套时用 `data-tauri-drag-region="false"` 阻断。
 - 控件调用 `getCurrentWindow().minimize()`、`toggleMaximize()`、`close()`。能力文件需要 `core:window:allow-minimize`、`allow-toggle-maximize`、`allow-close`、`allow-start-dragging`。
 - 钉图、框选等无边框窗口不受影响。
 - 已知取舍：自绘按钮没有 Windows 11 悬停最大化按钮时弹出的贴靠布局；`Win + Z` 与拖到屏幕边缘贴靠仍可用。
