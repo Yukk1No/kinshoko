@@ -1,0 +1,111 @@
+--- a/design/prototype/entry-evidence/fixture.jsx
++++ b/design/prototype/entry-evidence/fixture.jsx
+@@ -66,7 +66,7 @@
+       registration,
+       unassigned: photos.length,
+       descendants: {},
+-      sidebar: sidebar(),
++      sidebar: receipt && receipt.destination.libraryId !== registration.library.id ? {...sidebar(),all:0,unassigned:0} : sidebar(),
+     })),
+   }),
+   workspace_sidebar: sidebar,
+@@ -120,6 +120,24 @@
+   remember_import_destination: () => null,
+   remember_new_library_parent: () => null,
+ });
++const reportKind = query.get("receipt");
++if (reportKind) {
++  const withFolder = reportKind === "folder";
++  photos = sample.slice(0,withFolder ? 3 : 4);
++  receipt = {
++    taskId: withFolder ? "folder-batch" : "ordinary-batch",
++    destination: {libraryId: withFolder ? "L2" : "L1", folderId: withFolder ? "F" : null},
++    libraryName:"参考", folderName: withFolder ? "人物" : null, finishing:false, warnings:[],
++    progress:{done:4,total:4},
++    report:{cancelled:false,fromEagle:false,eagleMissing:0, eagleRelocations:[],sealedDuplicates:false,privateSummary:false,trashDuplicates:false,
++      items:paths.map((path,i)=>({path, outcome: i<photos.length ? {kind:"imported",imageId:photos[i].imageId} : {kind:"readFailed",reason:{code:"system",detail:"sample"}}}))
++    }
++  };
++  replies.undo_import_batch=()=>{
++    if (!api.retryUndo) throw {code:"staleLibrary"};
++    return {undoneCount:2,skippedCount:1,privateSummary:false};
++  };
++}
+ for (const [key, fn] of Object.entries(replies))
+   replies[key] = (args) => {
+     api.calls.push([key, args]);
+--- a/design/prototype/entry-evidence/run.cjs
++++ b/design/prototype/entry-evidence/run.cjs
+@@ -101,31 +101,48 @@
+     const set = (o) => page.evaluate((o) => Object.assign(window.demo, o) && null, o);
+     const calls = (k) => page.evaluate((k) => demo.calls.filter(([key]) => key === k).map(([, args]) => args), k);
+     try {
+-      if (!process.argv.includes("--extra")) {
+-        await require("./steps.cjs")({ page, btn, key, click, go, snap, set, assert, calls });
+-        await report();
+-      }
+-      await require("./extra.cjs")({ page, btn, key, click, go, snap, set, assert, calls });
+-      await report();
+-      await page.setViewportSize({ width: 640, height: 480 });
+-      await go("lang=en");
+-      await btn("New library").waitFor();
+-      await snap("english");
+-      await btn("Open library").focus();
+-      await key("Shift+Tab");
++      const {expect}=require("playwright/test");
++      const result=page.getByRole("region",{name:"导入结果",exact:true});
++      const undo=result.getByRole("button",{name:"撤销",exact:true});
++      const image = async (name) => {
++        await page.evaluate(()=>document.fonts.ready);
++        await page.mouse.move(3,3);
++        await page.screenshot({path:folder+"/"+name+".png",animations:"disabled"});
++        assert.deepEqual(await page.evaluate(()=>[...demo.missing]),[]);
++      };
++      await go("multi&receipt=normal");
++      await click("导入");
++      await page.getByRole("menuitem",{name:"导入任务",exact:true}).click();
++      await result.waitFor();
++      await expect(undo).toHaveCount(0);
++      assert.deepEqual(await calls("undo_import_batch"),[]);
++      await image("ordinary");
++      console.log("ordinary result: no undo button for unassigned import");
++      await go("multi&theme=dark&receipt=folder");
++      await click("查看");
++      await result.waitFor();
++      await undo.focus();
++      await expect(undo).toBeFocused();
+       await key("Enter");
+-      await page.locator(".create-library input").waitFor();
+-      await page.setViewportSize({width:1280,height:800});
+-      await go("multi");
+-      await set({existing:true});
+-      await click("打开、新建或管理图库");
+-      await page.getByRole("menuitem",{name:"管理图库",exact:true}).click();
+-      await btn("移除 参考").last().click();
+-      await page.locator(".k-toast-action").first().click();
+-      assert.deepEqual(await calls("unregister_library"),[{libraryId:"L2"}]);
+-      assert.deepEqual(await calls("register_library"),[{root:"E:\\参考"}]);
+-      console.log("undo",await calls("unregister_library"),await calls("register_library"));
+-      assert.deepEqual(await page.evaluate(()=>[...demo.missing]),[]);
++      await page.locator(".k-toast-title").filter({hasText:"无法撤销导入"}).waitFor();
++      await image("undo-failed");
++      await set({retryUndo:true});
++      const failureToast=page.locator(".k-toast").filter({hasText:"无法撤销导入"});
++      const retry=failureToast.getByRole("button",{name:"重试",exact:true});
++      const findState = async ()=>console.log("retry visibility",await retry.count(),await failureToast.locator(".k-toast-action").evaluate(e=>[e.getAttribute("aria-hidden"),e.closest("[aria-hidden=true]")?.className,e.tabIndex]));
++      await findState();
++      await failureToast.hover();
++      await findState();
++      if(await retry.count()===1) await retry.click();
++      else await failureToast.locator(".k-toast-action").filter({hasText:"重试"}).click();
++      await page.getByText("1 张导入后有改动，没有撤销",{exact:true}).waitFor();
++      await expect(undo).toHaveCount(0);
++      await expect(result).toBeVisible();
++      await image("undo-kept");
++      const args={libraryId:"L2",taskId:"folder-batch"};
++      assert.deepEqual(await calls("undo_import_batch"),[args,args]);
++      assert.deepEqual(await calls("dismiss_import"),[]);
++      console.log("retry",await calls("undo_import_batch"));
+       assert.deepEqual(failures, []);
+     } catch (e) {
+       console.log(failures);

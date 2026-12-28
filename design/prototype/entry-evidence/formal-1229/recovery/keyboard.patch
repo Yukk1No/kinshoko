@@ -1,0 +1,67 @@
+--- a/design/prototype/entry-evidence/run.cjs
++++ b/design/prototype/entry-evidence/run.cjs
+@@ -110,14 +110,32 @@
+         await page.screenshot({path:folder+"/"+name+".png",animations:"disabled"});
+         assert.deepEqual(await page.evaluate(()=>[...demo.missing]),[]);
+       };
+-      await go("multi&receipt=normal");
+-      await click("导入");
+-      await page.getByRole("menuitem",{name:"导入任务",exact:true}).click();
+-      await result.waitFor();
+-      await expect(undo).toHaveCount(0);
+-      assert.deepEqual(await calls("undo_import_batch"),[]);
+-      await image("ordinary");
+-      console.log("ordinary result: no undo button for unassigned import");
++      const focusAction = async (toast,label,shot) => {
++        const action = toast.getByRole("button",{name:label,exact:true});
++        console.log("initial",label,await action.count(), await toast.getAttribute("aria-hidden"));
++        await key("F6");
++        await expect(action).toHaveCount(1);
++        const active = () => page.evaluate(()=>document.activeElement.className);
++        console.log("F6",await active());
++        await key("Tab");
++        console.log("Tab",await active());
++        if (!(await action.evaluate(e=>document.activeElement===e))) await key("Tab");
++        await expect(action).toBeFocused();
++        console.log("target",label,await active());
++        await image(shot);
++        await key("Enter");
++      };
++      await page.setViewportSize({width:640,height:480});
++      await go("theme=dark");
++      await btn("打开图库").focus();
++      await key("Enter");
++      const recovery=page.locator(".k-toast").filter({hasText:"这里没有"});
++      await recovery.waitFor();
++      await focusAction(recovery,"新建图库","f6-new");
++      await page.locator(".create-library input").waitFor();
++      assert.deepEqual(await calls("create_library"),[]);
++      assert.deepEqual(await calls("register_library"),[{root:"D:\\素材"}]);
++      await page.setViewportSize({width:1280,height:800});
+       await go("multi&theme=dark&receipt=folder");
+       await click("查看");
+       await result.waitFor();
+@@ -125,20 +143,17 @@
+       await expect(undo).toBeFocused();
+       await key("Enter");
+       await page.locator(".k-toast-title").filter({hasText:"无法撤销导入"}).waitFor();
+-      await image("undo-failed");
++
+       await set({retryUndo:true});
+       const failureToast=page.locator(".k-toast").filter({hasText:"无法撤销导入"});
+       const retry=failureToast.getByRole("button",{name:"重试",exact:true});
+       const findState = async ()=>console.log("retry visibility",await retry.count(),await failureToast.locator(".k-toast-action").evaluate(e=>[e.getAttribute("aria-hidden"),e.closest("[aria-hidden=true]")?.className,e.tabIndex]));
+       await findState();
+-      await failureToast.hover();
+-      await findState();
+-      if(await retry.count()===1) await retry.click();
+-      else await failureToast.locator(".k-toast-action").filter({hasText:"重试"}).click();
++      await focusAction(failureToast,"重试","f6-retry");
+       await page.getByText("1 张导入后有改动，没有撤销",{exact:true}).waitFor();
+       await expect(undo).toHaveCount(0);
+       await expect(result).toBeVisible();
+-      await image("undo-kept");
++
+       const args={libraryId:"L2",taskId:"folder-batch"};
+       assert.deepEqual(await calls("undo_import_batch"),[args,args]);
+       assert.deepEqual(await calls("dismiss_import"),[]);
