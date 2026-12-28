@@ -97,6 +97,22 @@ impl SubscriptionState {
     }
 }
 
+/// Invalidate queued pximg requests without changing the saved preference.
+pub(crate) fn on_exit(app: &AppHandle) {
+    if let Some(state) = app.try_state::<SubscriptionState>() {
+        state.account.set_enabled(false);
+        state.stop_network();
+    }
+}
+
+fn record_cache_failure() {
+    use kinshoko_core::diagnostics::{LogEvent, PximgFailure};
+    crate::run_log::record(LogEvent::PximgFailed {
+        kind: PximgFailure::CacheIo,
+        count: 1,
+    });
+}
+
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -175,8 +191,9 @@ pub fn manage<R: Runtime>(
         pacers.clone(),
         ImageCache::new(dir.join("browse-images"), IMAGE_CACHE_BYTES),
     );
-    if let Err(error) = images.finish_cache_purge() {
-        eprintln!("pixiv image cache purge remains pending: {error}");
+    if images.finish_cache_purge().is_err() {
+        // Recovery stays pending. Never log the cache path.
+        record_cache_failure();
     }
     // 凭据迁移不依赖订阅记录：数据库坏了也不能把旧明文留在磁盘。
     let opened_account = PixivAccount::open_with_report(&dir, subscriptions_on);
@@ -302,8 +319,9 @@ fn publish<R: Runtime>(app: &AppHandle<R>) {
 /// 检查线程。
 fn run<R: Runtime>(app: &AppHandle<R>, mut input: Option<kinshoko_core::tagging::TaggingInput>) {
     let state = app.state::<SubscriptionState>();
-    if let Err(error) = state.images.recover_cache() {
-        eprintln!("pixiv image cache recovery remains pending: {error}");
+    if state.images.recover_cache().is_err() {
+        // The cache can be rebuilt on demand.
+        record_cache_failure();
     }
     let mut sleep = Duration::ZERO;
     loop {

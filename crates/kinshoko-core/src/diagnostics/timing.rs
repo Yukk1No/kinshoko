@@ -13,6 +13,12 @@ pub fn set_timing_sink(sink: fn(LogEvent)) {
     let _ = SINK.set(sink);
 }
 
+pub(crate) fn pximg_failed(kind: super::PximgFailure) {
+    if let Some(sink) = SINK.get() {
+        sink(LogEvent::PximgFailed { kind, count: 1 });
+    }
+}
+
 pub(crate) fn warn(site: &'static str, detail: impl std::fmt::Display) {
     if let Some(sink) = SINK.get() {
         sink(LogEvent::Problem {

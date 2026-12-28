@@ -3,8 +3,9 @@
 //! 画师在界面里亲手发的请求（应用内浏览、查找画师，#461）排在后台检查前面：有手动请求在等时，
 //! 后台检查让出下一个空档。缩略图走 CDN，不排这个队，只限同时进行的数量（[`Slots`]）。
 
+use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// 相邻两次请求的间隔。原型每次隔 1–1.5 秒没有遇到限流（#367），批量检查再放慢一些。
@@ -18,7 +19,7 @@ pub const FOREGROUND_GAP: Duration = Duration::from_millis(500);
 pub const THUMBNAIL_SLOTS: usize = 8;
 
 /// 等待时每隔多久看一次取消与排队情况。
-const POLL: Duration = Duration::from_millis(50);
+pub(super) const POLL: Duration = Duration::from_millis(50);
 
 /// 谁发的请求。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -146,8 +147,21 @@ impl Pacer {
 #[derive(Debug)]
 pub struct Slots {
     max: usize,
-    used: Mutex<usize>,
-    freed: Condvar,
+    queue: Mutex<SlotQueue>,
+}
+
+#[derive(Debug, Default)]
+struct SlotQueue {
+    used: usize,
+    waiting: VecDeque<Arc<Condvar>>,
+}
+
+impl SlotQueue {
+    fn wake_next(&self) {
+        if let Some(next) = self.waiting.front() {
+            next.notify_one();
+        }
+    }
 }
 
 /// 占着的一个名额，放下时还回去。
@@ -155,8 +169,9 @@ pub struct Slot<'a>(&'a Slots);
 
 impl Drop for Slot<'_> {
     fn drop(&mut self) {
-        *self.0.used.lock().unwrap_or_else(|e| e.into_inner()) -= 1;
-        self.0.freed.notify_one();
+        let mut queue = self.0.queue.lock().unwrap_or_else(|e| e.into_inner());
+        queue.used -= 1;
+        queue.wake_next();
     }
 }
 
@@ -164,25 +179,41 @@ impl Slots {
     pub fn new(max: usize) -> Slots {
         Slots {
             max,
-            used: Mutex::new(0),
-            freed: Condvar::new(),
+            queue: Mutex::default(),
         }
     }
 
     /// 等到有空名额。`cancel` 置位时为空。
     pub fn take(&self, cancel: &AtomicBool) -> Option<Slot<'_>> {
-        let mut used = self.used.lock().unwrap_or_else(|e| e.into_inner());
+        self.take_until(|| cancel.load(Ordering::SeqCst))
+    }
+
+    // Only the head can take a slot. Polling checks cancellation, never a queue deadline.
+    pub(crate) fn take_until(&self, cancelled: impl Fn() -> bool) -> Option<Slot<'_>> {
+        let mut queue = self.queue.lock().unwrap_or_else(|e| e.into_inner());
+        let turn = Arc::new(Condvar::new());
+        queue.waiting.push_back(turn.clone());
         loop {
-            if cancel.load(Ordering::SeqCst) {
+            if cancelled() {
+                queue.waiting.retain(|item| !Arc::ptr_eq(item, &turn));
+                queue.wake_next();
                 return None;
             }
-            if *used < self.max {
-                *used += 1;
+            if queue.used < self.max
+                && queue
+                    .waiting
+                    .front()
+                    .is_some_and(|head| Arc::ptr_eq(head, &turn))
+            {
+                queue.waiting.pop_front();
+                queue.used += 1;
+                if queue.used < self.max {
+                    queue.wake_next();
+                }
                 return Some(Slot(self));
             }
-            used = self
-                .freed
-                .wait_timeout(used, POLL)
+            queue = turn
+                .wait_timeout(queue, POLL)
                 .unwrap_or_else(|e| e.into_inner())
                 .0;
         }
@@ -295,6 +326,44 @@ mod tests {
         drop(waiting);
         assert_eq!(turn(Priority::Background, ms(299)), Turn::Later(ms(1)));
         assert_eq!(turn(Priority::Background, ms(300)), Turn::Go);
+    }
+
+    #[test]
+    fn a_newcomer_cannot_take_a_released_slot_before_the_waiter() {
+        let slots = Slots::new(1);
+        let cancel = AtomicBool::new(false);
+        let held = slots.take(&cancel).unwrap();
+        let order = Mutex::new(Vec::new());
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let _slot = slots.take(&cancel).unwrap();
+                order.lock().unwrap().push(1);
+            });
+            while slots.queue.lock().unwrap().waiting.is_empty() {
+                std::thread::yield_now();
+            }
+            drop(held);
+            let _slot = slots.take(&cancel).unwrap();
+            order.lock().unwrap().push(2);
+        });
+        assert_eq!(order.into_inner().unwrap(), [1, 2]);
+    }
+
+    #[test]
+    fn a_cancelled_waiter_leaves_without_waiting_for_a_release() {
+        let slots = Slots::new(1);
+        let cancel = AtomicBool::new(false);
+        let held = slots.take(&cancel).unwrap();
+        std::thread::scope(|scope| {
+            let waiting = scope.spawn(|| slots.take(&cancel).is_none());
+            while slots.queue.lock().unwrap().waiting.is_empty() {
+                std::thread::yield_now();
+            }
+            cancel.store(true, Ordering::SeqCst);
+            assert!(waiting.join().unwrap());
+        });
+        drop(held);
+        assert!(slots.queue.lock().unwrap().waiting.is_empty());
     }
 
     #[test]

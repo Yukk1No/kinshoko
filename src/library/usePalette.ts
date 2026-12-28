@@ -6,16 +6,10 @@ const REMEMBERED = 300;
 const remembered = new Map<string, PaletteColor[]>();
 
 /** 只通知正在等同一张图的预览。命中旧色卡不能证明现在还能读图，不发通知。 */
-const loaded = new Set<(url: string) => void>();
+const loaded = new EventTarget();
 
-export function onPaletteImageLoad(url: string, retry: () => void) {
-  const listener = (src: string) => {
-    if (src === url) retry();
-  };
-  loaded.add(listener);
-  return () => {
-    loaded.delete(listener);
-  };
+export function onPaletteImageLoad(url: string, retry: () => void, signal: AbortSignal) {
+  loaded.addEventListener(url, retry, { signal });
 }
 
 function remember(address: string, colors: PaletteColor[]) {
@@ -40,7 +34,7 @@ export function usePalette(address: string, urlOf: (address: string) => string |
     const image = new Image();
     image.crossOrigin = "anonymous";
     image.onload = () => {
-      for (const notify of loaded) notify(url);
+      loaded.dispatchEvent(new Event(url));
       let colors: PaletteColor[] = [];
       try {
         colors = readPalette(image);
