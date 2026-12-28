@@ -27,12 +27,28 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* 从窗口外拖着文件、松手就进这个文件夹时，张数前面写会多出几张。 */
+/* 从窗口外拖着文件、松手就进这个文件夹：细边与淡底，张数前面写会多出几张。
+   正在看的那一行收起自己的灰底和左边短条，与指到的别的行同一个样子。 */
+.sidebar-item[data-drop="files"] {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+.sidebar-item[data-drop="files"]::before,
+.sidebar-item[data-drop="files"]::after {
+  content: none;
+}
 .sidebar-incoming {
   flex: none;
   color: var(--accent-strong);
+  font-size: 12px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  animation: sidebar-incoming var(--motion-quick);
+}
+@keyframes sidebar-incoming {
+  from {
+    opacity: 0;
+    translate: 4px;
+  }
 }
 /* 停在折起的文件夹上：底色从左填到右，填满就展开（时长由 FolderRow 按 SPRING_OPEN_MS 写入）。 */
 .sidebar-item[data-opening] {

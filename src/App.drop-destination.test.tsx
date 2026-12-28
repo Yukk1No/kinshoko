@@ -5,11 +5,13 @@ import type { ImportTaskSnapshot } from "./bindings/ImportTaskSnapshot";
 import { App } from "./App";
 import { backend, expandLibrary, library, sent } from "./App.fixtures";
 import { dropFiles } from "./test/fileDrop";
+import { animations } from "./test/platform";
 import { status } from "./subscriptions/subscriptions.fixtures";
 import "./test/subscriptionsPage";
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  document.documentElement.removeAttribute("style");
   // 后端夹具每次从 T1 开始，不能复用上一个用例已消耗的撤销记录。
   localStorage.clear();
 });
@@ -216,6 +218,25 @@ it("看着普通文件夹时墙上让出一格写明去向，指到别的行就�
   fireEvent.dragLeave(window, three);
   expect(document.querySelector(".wall-drop")).toBeNull();
   expect(people.hasAttribute("data-drop")).toBe(false);
+});
+
+it("离开时虚位留一个读屏读不到的副本淡出，做完就拿掉", async () => {
+  document.documentElement.style.setProperty("--t", "200ms");
+  document.documentElement.style.setProperty("--t-fast", "120ms");
+  backend(library);
+  render(<App />);
+  await viewPeople();
+  fireEvent.dragEnter(window, three);
+  await screen.findByRole("img", { name: "松开即可导入 3 张到 人物" });
+  fireEvent.dragLeave(window, three);
+  expect(screen.queryByRole("img", { name: /松开即可导入/ })).toBeNull();
+  const ghosts = document.querySelectorAll<HTMLElement>(".wall-drop");
+  expect(ghosts).toHaveLength(1);
+  expect(ghosts[0].dataset.leaving).toBe("");
+  expect(ghosts[0].getAttribute("aria-hidden")).toBe("true");
+  expect(ghosts[0].hasAttribute("aria-live")).toBe(false);
+  act(() => animations(ghosts[0])[0].finish());
+  expect(document.querySelector(".wall-drop")).toBeNull();
 });
 
 it("侧栏收着时拖进来就滑开，离开就收回，开合的记录不变", async () => {

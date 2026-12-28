@@ -3,6 +3,7 @@ import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { Download, FolderOpen } from "kubai-icons-react/line";
 import { useUiScale } from "../shell/uiScale";
+import { animateSafe, motionTiming } from "../ui/motion";
 import { Name } from "../ui/Name";
 import { PAD } from "../wall/wallShared";
 import { DROP_SLOT_RATIO, dropFolder, useFileDrag, type DropFolder } from "./fileDrag";
@@ -40,6 +41,42 @@ export function DropGuide({
   );
 }
 
+/**
+ * 虚位拿掉时原处留一个读屏读不到的副本淡出：压暗慢慢退，图片从旧位置滑回来，不在一帧里整个消失。
+ * 从此刻的透明度接着退，刚拖进来又离开也不闪。React 在移除节点之前清理 ref。
+ */
+function leaveGhost(el: HTMLDivElement | null) {
+  if (!el) return;
+  return () => {
+    const root = getComputedStyle(document.documentElement);
+    const dim = motionTiming(root, "--t");
+    if (!dim.duration) return;
+    const slot = el.querySelector(".wall-drop-slot");
+    const now = (node: Element) => getComputedStyle(node).opacity;
+    const from = { dim: now(el), slot: slot && now(slot) };
+    const ghost = el.cloneNode(true) as HTMLElement;
+    for (const name of ["role", "aria-label", "aria-live"]) {
+      ghost.removeAttribute(name);
+      ghost.firstElementChild?.removeAttribute(name);
+    }
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.dataset.leaving = "";
+    el.after(ghost);
+    // 收回借出的侧栏时跟着主区滑：先让副本按旧位置算一次样式，之后的位移才有过渡。
+    void getComputedStyle(ghost).translate;
+    animateSafe(ghost, [{ opacity: from.dim }, { opacity: 0 }], { ...dim, fill: "forwards" }, () => ghost.remove());
+    if (ghost.firstElementChild && from.slot)
+      animateSafe(ghost.firstElementChild, [{ opacity: from.slot }, { opacity: 0 }], {
+        ...motionTiming(root, "--t-fast"),
+        fill: "forwards",
+      });
+    // StrictMode 会空跑一次清理，节点其实还在。
+    queueMicrotask(() => {
+      if (el.isConnected) ghost.remove();
+    });
+  };
+}
+
 function DropSlot({
   folder,
   count,
@@ -59,7 +96,7 @@ function DropSlot({
   const target = folder.path.at(-1) ?? folder.library;
   const above = folder.path.length > 1 ? folder.path.slice(0, -1).join(" / ") : folder.library;
   return (
-    <div className="wall-drop" aria-live="polite">
+    <div ref={leaveGhost} className="wall-drop" aria-live="polite">
       {width !== null && (
         <div
           className="wall-drop-slot"
@@ -78,7 +115,7 @@ function DropSlot({
           <i className="wall-drop-sheet" />
           <div className="wall-drop-cover">
             <span className="wall-drop-icon">
-              <FolderOpen size={24} strokeWidth={1.75} trigger="none" aria-hidden="true" />
+              <FolderOpen size={20} strokeWidth={1.75} trigger="none" aria-hidden="true" />
             </span>
             <Name className="k-description">{above}</Name>
             <Name className="k-title wall-drop-name">{target}</Name>

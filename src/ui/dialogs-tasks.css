@@ -217,17 +217,15 @@
   margin: 0 2px;
 }
 
-/* Drop hint: the whole window is the drop target. While an ordinary folder is on the wall, the wall itself says where the
-   images go (src/wall/drop-slot.css). */
+/* Drop hint: the whole window is the drop target, so only the card is drawn, with no frame across the three sheets.
+   While an ordinary folder is on the wall, the wall itself says where the images go (src/wall/drop-slot.css). */
 .k-drop-hint {
   position: fixed;
   inset: 12px;
   z-index: var(--z-drop);
   display: grid;
   place-items: center;
-  border-radius: var(--r-xl);
   pointer-events: none;
-  box-shadow: var(--drop-edge);
   color: var(--ink);
 }
 .k-drop-hint-card {
@@ -241,6 +239,13 @@
   backdrop-filter: var(--glass-blur);
   box-shadow: var(--shadow-pop);
   font-size: 13px;
+  animation: k-drop-hint-in var(--t-pop) var(--spring);
+}
+@keyframes k-drop-hint-in {
+  from {
+    opacity: 0;
+    scale: 0.96;
+  }
 }
 .k-drop-hint-card svg {
   flex: none;

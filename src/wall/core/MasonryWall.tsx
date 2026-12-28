@@ -353,7 +353,8 @@ export function MasonryWall<T extends WallItem>({
     const atTop = (scrollerRef.current?.scrollTop ?? 0) < scaledPad;
     const next = lead && singleSection && atTop ? lead : null;
     if (next === placedLead) return;
-    prepareReflow();
+    // Measured and laid out in one commit, so the items can still slide while the sidebar opens beside them.
+    prepareReflow(false, false, true);
     setPlacedLead(next);
   });
   // biome-ignore lint/correctness/useExhaustiveDependencies(lead): only a change of `lead` opens or closes the cell; scrolling in between does not

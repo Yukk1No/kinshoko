@@ -54,10 +54,12 @@ function frame(el: HTMLElement, geometry: LiveGeometry): ReflowGeometry {
   return { ...geometry, left, top: top - scrollTop, height: height || el.clientHeight, scrollTop };
 }
 
-function visibleRects(el: HTMLElement, boxes: ReflowGeometry, motions: ReflowState["motions"]) {
+function visibleRects(el: HTMLElement, boxes: ReflowGeometry, motions: ReflowState["motions"], sameFrame = false) {
   const rects = new Map<string, Rect>();
   const { layout, ids, scrollTop, height } = boxes;
-  if (!layout || el.getAnimations().some((a) => (a as CSSTransition).transitionProperty === "translate")) return rects;
+  // 墙正跟着侧栏滑时，隔一帧量到的位置已经不作数；同一帧里量、同一帧里排的可以相减。
+  const sliding = () => el.getAnimations().some((a) => (a as CSSTransition).transitionProperty === "translate");
+  if (!layout || (!sameFrame && sliding())) return rects;
   for (const i of visible(layout, scrollTop, scrollTop + height)) rects.set(ids[i], boxRect(layout.boxes[i], boxes));
   // 已在飞行中的格子须从此刻的画面续接。角标不单独测量。
   for (const [id, motion] of motions) {
@@ -113,7 +115,7 @@ export function useWallReflow({
   }, [reflowRef]);
 
   const prepareReflow = useCallback(
-    (keepScheduled = false, moveAsUnit = false) => {
+    (keepScheduled = false, moveAsUnit = false, sameFrame = false) => {
       const el = scrollerRef.current;
       if (!el) return;
       const reflow = reflowRef.current;
@@ -124,7 +126,11 @@ export function useWallReflow({
       const reuse = valid && !valid.moved && !reflow.motions.size && valid.boxes.scrollTop === el.scrollTop;
       const boxes = moveAsUnit || reducedNow() ? null : reuse ? valid.boxes : frame(el, committed.current);
       reflow.activeTiming = valid && boxes ? { ...valid, boxes } : null;
-      reflow.beforeReflow = !boxes ? new Map() : reuse ? valid.rects : visibleRects(el, boxes, reflow.motions);
+      reflow.beforeReflow = !boxes
+        ? new Map()
+        : reuse
+          ? valid.rects
+          : visibleRects(el, boxes, reflow.motions, sameFrame);
       cancelMotions(reflow);
     },
     [scrollerRef, reflowRef],
