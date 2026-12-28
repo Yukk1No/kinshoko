@@ -1,3 +1,4 @@
+import { invoke as tauriInvoke } from "@tauri-apps/api/core";
 import { invoke } from "./ipc/invoke";
 import { CommandFailure } from "./ipc/commandError";
 
@@ -6,12 +7,16 @@ const LIMIT = 100;
 const MAX_DETAIL = 240;
 
 let errorCount = 0;
-/** 记过的渲染错误。重试、换页会让同一个错误反复出现，只记第一次。 */
+/** 每个渲染区域只记一次，未知区域共用一条。 */
 const renderErrors = new Set<string>();
 
 /** 没接住的错误与渲染错误共用一个上限。 */
+function takeErrorSlot(): boolean {
+  return ++errorCount <= LIMIT;
+}
+
 function sendError(message: string): void {
-  if (++errorCount > LIMIT) return;
+  if (!takeErrorSlot()) return;
   // 忽略失败：写日志本身失败时没有别处可记。
   void invoke("log_frontend", { level: "error", message }).catch(() => {});
 }
@@ -33,7 +38,7 @@ function withoutPaths(text: string, reason: unknown): string {
   return react?.[1] ?? `${reason instanceof Error ? reason.name : typeof reason} [redacted]`;
 }
 
-/** 兼容错误边界和警告的 IPC 消息。落盘由后端只提取固定事件和错误代码。 */
+/** 兼容警告的 IPC 消息。落盘由后端只提取固定事件和错误代码。 */
 function describe(reason: unknown, text = reason instanceof Error ? reason.message : String(reason)): string {
   if (reason instanceof CommandFailure) return reason.code;
   const line = text.trim().split(/\r?\n/, 1)[0].replace(/\s+/g, " ");
@@ -41,12 +46,33 @@ function describe(reason: unknown, text = reason instanceof Error ? reason.messa
   return safe.length > MAX_DETAIL ? `${safe.slice(0, MAX_DETAIL)}...` : safe;
 }
 
-/** 错误边界接住的渲染错误：记区域名与脱敏后的单行说明，同一区域的同一个错误只记一次。 */
-export function logRenderError(surface: string, error: unknown): void {
-  const message = `render:${surface}: ${describe(error)}`;
-  if (renderErrors.has(message)) return;
+const renderSurfaces = [
+  "window:main",
+  "window:capture",
+  "window:desktop-menu",
+  "window:fidelity-gate",
+  "desktop-menu",
+  "library-workspace",
+  "library-viewer",
+  "subscriptions",
+  "empty-workspace",
+  "create-library-dialog",
+  "settings-dialog",
+  "legacy-name-wizard",
+] as const;
+export type RenderSurface = (typeof renderSurfaces)[number];
+
+/** 只传固定事件和已知区域。运行时也核对，未知值不进入消息或去重键。 */
+export function logRenderError(surface: RenderSurface): void {
+  const message = renderSurfaces.includes(surface) ? `render:${surface}` : "render";
+  if (renderErrors.has(message) || !takeErrorSlot()) return;
   renderErrors.add(message);
-  sendError(message);
+  // 直接调用日志命令，避免拒绝时转换成 CommandFailure 又记录诊断。
+  try {
+    void tauriInvoke("log_frontend", { level: "error", message }).catch(() => {});
+  } catch {
+    // 传输同步抛错也不能阻断恢复。
+  }
 }
 
 /** 测试用：回到页面刚加载时。 */

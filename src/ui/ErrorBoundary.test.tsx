@@ -1,11 +1,18 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import * as tauri from "@tauri-apps/api/core";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { CommandFailure } from "../ipc/commandError";
 import { i18n } from "../i18n/instance";
-import { recordUncaughtErrors, resetErrorLogForTest } from "../runLog";
+import { recordUncaughtErrors, type RenderSurface, resetErrorLogForTest } from "../runLog";
 import { fakeBackend } from "../test/backend";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { RecoveryDialog, RecoveryNotice } from "./Recovery";
 import { recoveryText } from "./recoveryText";
+
+vi.mock("@tauri-apps/api/core", async (importOriginal) => {
+  const core = await importOriginal<typeof import("@tauri-apps/api/core")>();
+  return { ...core, invoke: vi.fn(core.invoke) };
+});
 
 let consoleError: ReturnType<typeof vi.spyOn>;
 let stop: () => void;
@@ -21,20 +28,112 @@ afterEach(() => {
   resetErrorLogForTest();
 });
 
-function Boom({ message }: { message: string | null }) {
-  if (message !== null) throw new Error(message);
+function Boom({ error }: { error: unknown }) {
+  if (error !== null) throw error;
   return <div>healthy content</div>;
 }
-const boundary = (message: string | null, resetKey?: unknown, onCatch?: () => void) => (
+const boundary = (error: unknown, resetKey?: unknown, onCatch?: () => void, surface: RenderSurface = "window:main") => (
   <ErrorBoundary
-    surface="window:main"
+    surface={surface}
     resetKey={resetKey}
     onCatch={onCatch}
     fallback={({ retry }) => <RecoveryNotice title="无法显示" actions={[{ label: "重试", onClick: retry }]} />}
   >
-    <Boom message={message} />
+    <Boom error={typeof error === "string" ? new Error(error) : error} />
   </ErrorBoundary>
 );
+
+it("正常渲染不记日志也不触发恢复", () => {
+  const fake = fakeBackend.typed({ log_frontend: null });
+  const onCatch = vi.fn();
+  render(boundary(null, 1, onCatch));
+  expect(screen.getByText("healthy content")).toBeTruthy();
+  expect(onCatch).not.toHaveBeenCalled();
+  expect(fake.calls()).toEqual([]);
+});
+
+it.each([
+  ["settings-dialog", new CommandFailure({ code: "libraryNotOpen" }), "render:settings-dialog"],
+  ["window:main", new Error("synthetic private label\nstack"), "render:window:main"],
+  [
+    "library-viewer",
+    Object.assign(new Error("private.png"), { name: "SyntheticPrivateName" }),
+    "render:library-viewer",
+  ],
+  ["window:main: private" as RenderSurface, new Error("boom"), "render"],
+] as const)("渲染失败只发送固定事件和已知区域 %s", (surface, error, message) => {
+  const fake = fakeBackend.typed({ log_frontend: null });
+  render(boundary(error, 1, undefined, surface));
+  expect(fake.calls()).toEqual([{ command: "log_frontend", args: { level: "error", message } }]);
+});
+
+it("无法转成字符串的异常也能通知调用方并重试", () => {
+  const fake = fakeBackend.typed({ log_frontend: null });
+  const onCatch = vi.fn();
+  // React 开发版的报错输出不参与异常转换。
+  const { rerender } = render(boundary(Object.create(null), 1, onCatch), { onCaughtError: () => {} });
+  expect(onCatch).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("alert")).toBeTruthy();
+  expect(fake.calls()).toEqual([{ command: "log_frontend", args: { level: "error", message: "render:window:main" } }]);
+  rerender(boundary(null, 1, onCatch));
+  fireEvent.click(screen.getByRole("button", { name: "重试" }));
+  expect(screen.getByText("healthy content")).toBeTruthy();
+});
+
+it("日志传输拒绝不回灌诊断，也不影响恢复和复位", async () => {
+  const fake = fakeBackend.typed({
+    log_frontend: () => Promise.reject({ code: "system", detail: "synthetic transport detail" }),
+  });
+  const onCatch = vi.fn();
+  const { rerender } = render(boundary("boom", 1, onCatch));
+  await act(async () => {});
+  expect(onCatch).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("alert")).toBeTruthy();
+  rerender(boundary(null, 2));
+  expect(screen.getByText("healthy content")).toBeTruthy();
+  expect(fake.calls()).toEqual([{ command: "log_frontend", args: { level: "error", message: "render:window:main" } }]);
+});
+
+it("日志传输同步抛错也能恢复", () => {
+  const send = vi
+    .mocked(tauri.invoke)
+    .mockClear()
+    .mockImplementationOnce(() => {
+      throw new Error("synthetic transport failure");
+    });
+  try {
+    const onCatch = vi.fn();
+    const { rerender } = render(boundary("boom", 1, onCatch));
+    expect(onCatch).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("alert")).toBeTruthy();
+    expect(send.mock.calls).toEqual([["log_frontend", { level: "error", message: "render:window:main" }]]);
+    rerender(boundary(null, 2));
+    expect(screen.getByText("healthy content")).toBeTruthy();
+  } finally {
+    send.mockRestore();
+  }
+});
+
+it("恢复回调自身失败仍由外层接住", () => {
+  const fake = fakeBackend.typed({ log_frontend: null });
+  render(
+    <ErrorBoundary surface="window:main" fallback={() => <div>outer recovery</div>}>
+      {boundary(
+        "boom",
+        1,
+        () => {
+          throw new Error("synthetic recovery failure");
+        },
+        "library-workspace",
+      )}
+    </ErrorBoundary>,
+  );
+  expect(screen.getByText("outer recovery")).toBeTruthy();
+  expect(fake.calls("log_frontend").map((call) => call.args)).toEqual([
+    { level: "error", message: "render:library-workspace" },
+    { level: "error", message: "render:window:main" },
+  ]);
+});
 
 it("接住渲染错误：换成恢复界面、告诉调用方，界面上没有错误原文；修好后重试恢复", () => {
   fakeBackend.typed({ log_frontend: null });
@@ -58,18 +157,18 @@ it("resetKey 变了就自动重试", () => {
   expect(screen.getByText("healthy content")).toBeTruthy();
 });
 
-it("同一个错误只报一次：没接住的错误那一路不重复，重试与换页后再出错也不重复；换了错误才再记", async () => {
+it("同一区域只报一次：重试、换页、换错误都不重复，也不触发未捕获日志", async () => {
   const fake = fakeBackend.typed({ log_frontend: null });
   const { rerender } = render(boundary("boom at C:\\Users\\artist\\file.tsx", 1));
   for (let i = 0; i < 3; i++) fireEvent.click(screen.getByRole("button", { name: "重试" }));
   rerender(boundary("boom at C:\\Users\\artist\\file.tsx", 2));
   await Promise.resolve();
   expect(fake.calls("log_frontend").map((call) => call.args)).toEqual([
-    { level: "error", message: "render:window:main: Error [redacted]" },
+    { level: "error", message: "render:window:main" },
   ]);
   rerender(boundary("another", 3));
   await Promise.resolve();
-  expect(fake.calls("log_frontend")).toHaveLength(2);
+  expect(fake.calls("log_frontend")).toHaveLength(1);
 });
 
 it("对话框的恢复界面没开着时不显示，点右上角关闭交给调用方", () => {

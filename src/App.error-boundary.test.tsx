@@ -281,9 +281,7 @@ describe("两层错误边界集成", () => {
     await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
     expect(await wall()).toBeTruthy();
     // 同一个错误反复出现只记一次。
-    expect(reports().filter((line) => line.startsWith("render:library-viewer:"))).toEqual([
-      "render:library-viewer: Error [redacted]",
-    ]);
+    expect(reports().filter((line) => line.startsWith("render:library-viewer"))).toEqual(["render:library-viewer"]);
   });
 
   it("设置出错：恢复界面是共用对话框，Esc 能关，关掉后能再打开", async () => {
@@ -320,12 +318,7 @@ describe("两层错误边界集成", () => {
     await screen.findAllByRole("img");
     expect(screen.queryByRole("dialog", { name: "无法显示内容" })).toBeNull();
     await waitFor(() =>
-      expect(reports()).toEqual(
-        expect.arrayContaining([
-          "render:settings-dialog: closed settings failed",
-          "render:legacy-name-wizard: closed wizard failed",
-        ]),
-      ),
+      expect(reports()).toEqual(expect.arrayContaining(["render:settings-dialog", "render:legacy-name-wizard"])),
     );
   });
 
@@ -347,9 +340,7 @@ describe("两层错误边界集成", () => {
       expect(within(card).getByRole("button", { name: "重新载入窗口" })).toBeTruthy();
       expect(host.querySelector("header[data-tauri-drag-region]")).toBeTruthy();
       expect(within(host).getByRole("button", { name: "关闭" })).toBeTruthy();
-      expect(fake.calls("log_frontend").map((call) => call.args.message)).toEqual([
-        "render:window:main: top-level crash",
-      ]);
+      expect(fake.calls("log_frontend").map((call) => call.args.message)).toEqual(["render:window:main"]);
     } finally {
       host.remove();
     }

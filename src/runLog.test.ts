@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from "vitest";
-import { logFailure, logRenderError, recordUncaughtErrors, resetErrorLogForTest } from "./runLog";
+import { logFailure, logRenderError, type RenderSurface, recordUncaughtErrors, resetErrorLogForTest } from "./runLog";
 import { CommandFailure } from "./ipc/commandError";
 import { fakeBackend } from "./test/backend";
 
@@ -57,24 +57,33 @@ it("界面无从提示的失败记一条警告：命令失败只记错误代码�
   ]);
 });
 
-it("渲染错误记录区域名与脱敏后的单行说明，并遵守 100 条上限", async () => {
+it("各渲染区域独立去重，所有未知区域只记一次固定事件", () => {
   const calls = backend();
-  logRenderError(
+  const surfaces = [
+    "window:main",
+    "window:capture",
+    "window:desktop-menu",
+    "window:fidelity-gate",
+    "desktop-menu",
+    "library-workspace",
     "library-viewer",
-    new Error("Cannot read C:\\Users\\artist\\work.png\nat Viewer (/src/viewer.tsx:10)"),
-  );
-  logRenderError("settings-dialog", new CommandFailure({ code: "libraryNotOpen" }));
-  await Promise.resolve();
-
+    "subscriptions",
+    "empty-workspace",
+    "create-library-dialog",
+    "settings-dialog",
+    "legacy-name-wizard",
+  ] as const;
+  for (const surface of surfaces) {
+    logRenderError(surface);
+    logRenderError(surface);
+  }
+  for (const value of ["__proto__", "window:main ", "settings-dialog: libraryNotOpen", Object.create(null)]) {
+    logRenderError(value as RenderSurface);
+  }
   expect(calls()).toEqual([
-    { level: "error", message: "render:library-viewer: Error [redacted]" },
-    { level: "error", message: "render:settings-dialog: libraryNotOpen" },
+    ...surfaces.map((surface) => ({ level: "error", message: `render:${surface}` })),
+    { level: "error", message: "render" },
   ]);
-
-  for (let i = 0; i < 120; i++) logRenderError("window:main", new Error(`loop ${i}`));
-  await Promise.resolve();
-
-  expect(calls()).toHaveLength(100);
 });
 
 it("错误原文里带路径、网址或文件名时整句不记，只留错误类型；带空格的名字也不留下半截", async () => {
@@ -91,8 +100,7 @@ it("错误原文里带路径、网址或文件名时整句不记，只留错误�
     "open /home/虚构 画师/秘密 角色",
     "fetch http://thumb.localhost/L1/秘密 角色",
   ];
-  samples.forEach((text, i) => {
-    logRenderError(`s${i}`, new TypeError(text));
+  samples.forEach((text) => {
     logFailure("listen", new TypeError(text));
     window.dispatchEvent(
       new ErrorEvent("error", { message: `Uncaught TypeError: ${text}`, error: new TypeError(text) }),
@@ -104,22 +112,23 @@ it("错误原文里带路径、网址或文件名时整句不记，只留错误�
   await Promise.resolve();
 
   const messages = calls().map((args) => String(args.message));
-  expect(messages).toHaveLength(samples.length * 3 + 1);
+  expect(messages).toHaveLength(samples.length * 2 + 1);
   for (const message of messages) expect(message).not.toMatch(/虚构|画师|秘密|角色|草图|图库|thumb/);
-  expect(messages.slice(0, 3)).toEqual(["render:s0: TypeError [redacted]", "listen: TypeError [redacted]", "uncaught"]);
+  expect(messages.slice(0, 2)).toEqual(["listen: TypeError [redacted]", "uncaught"]);
   expect(messages.at(-1)).toBe("rejection");
 });
 
 it("渲染错误与没接住的错误合起来最多 100 条", async () => {
   const calls = backend();
   stop = recordUncaughtErrors(window);
-  for (let i = 0; i < 60; i++) {
-    logRenderError("window:main", new Error(`loop ${i}`));
-    window.dispatchEvent(new ErrorEvent("error", { message: `第 ${i} 次` }));
-  }
+  for (let i = 0; i < 99; i++) window.dispatchEvent(new ErrorEvent("error"));
+  logRenderError("window:main");
+  logRenderError("library-viewer");
+  window.dispatchEvent(new ErrorEvent("error"));
   await Promise.resolve();
 
   expect(calls()).toHaveLength(100);
+  expect(calls().at(-1)).toEqual({ level: "error", message: "render:window:main" });
 });
 
 it("无扩展名的姓名、标签、自定义错误名与长扩展名都不进入未捕获错误日志", async () => {

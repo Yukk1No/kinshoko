@@ -1,12 +1,12 @@
 import { Component, type ReactNode } from "react";
-import { logRenderError } from "../runLog";
+import { logRenderError, type RenderSurface } from "../runLog";
 
 /** 恢复界面能做的事：`retry` 重新渲染出错的那一块。 */
 export type Recovery = { retry: () => void };
 
 type Props = {
   /** 日志里区分哪个区域出错的标识，不上界面。 */
-  surface: string;
+  surface: RenderSurface;
   /** 值变化时自动重试，换了页面或对象后不停在旧的恢复界面。 */
   resetKey?: unknown;
   /** 接住错误时做的事（放行启动加载页、收起菜单窗口）。 */
@@ -27,8 +27,8 @@ export class ErrorBoundary extends Component<Props, { failed: boolean }> {
     return { failed: true };
   }
 
-  override componentDidCatch(error: unknown): void {
-    logRenderError(this.props.surface, error);
+  override componentDidCatch(): void {
+    logRenderError(this.props.surface);
     this.props.onCatch?.();
   }
 
