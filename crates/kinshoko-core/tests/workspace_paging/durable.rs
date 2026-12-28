@@ -179,12 +179,15 @@ fn reopen_rated_copy(change_a: bool) {
     let b = device.create(&dir.path().join("b"), "B").unwrap();
     let shared = files(dir.path(), &[&a, &b], 10);
     let control = files(dir.path(), &[&a], 20);
+    let extra = files(dir.path(), &[&b], 30);
     let aid = a.info().id;
     let source = device.libraries().last().unwrap().clone();
     assert_eq!(source.id, b.info().id);
     drop((a, b));
 
-    // Moving leaves two complete copies (ADR 0023). Make one manual edit on each.
+    // Moving leaves two complete copies (ADR 0023). Each crosses the safe-mode
+    // threshold once, on opposite images, so both vocabulary revisions advance.
+    // Trash the B-only image in both copies to keep it off the live wall.
     let staged = device
         .plan_move(&source, dir.path(), "moved")
         .unwrap()
@@ -198,9 +201,13 @@ fn reopen_rated_copy(change_a: bool) {
     };
     let copy = device.switch(&moved.id).unwrap();
     rate(&copy, &shared[1..], ContentRating::Explicit);
+    rate(&copy, &extra, ContentRating::General);
+    copy.edit(&extra, &[ImageEdit::Delete]).unwrap();
     drop(copy);
     let original = device.register(&source.root).unwrap();
     rate(&original, &shared[1..], ContentRating::General);
+    rate(&original, &extra, ContentRating::Explicit);
+    original.edit(&extra, &[ImageEdit::Delete]).unwrap();
     drop(original);
     let check_b = |device: &DeviceLibraries, rating| {
         assert!(device.libraries().contains(&source));
@@ -241,27 +248,43 @@ fn reopen_rated_copy(change_a: bool) {
     }
     assert_eq!(revisions(&a) != other, change_a);
 
-    let mut observe = |workspace: &mut Workspace| {
-        let page = workspace.browse(&device, &mut catalog, &q, true).unwrap();
-        let card = workspace
-            .card(&device, &mut catalog, &aid, &shared[0], false)
-            .unwrap();
-        (card.adult, page.total, page.cards)
+    // Capture the first safe browse and its grant before any other snapshot request.
+    let page = wall.browse(&device, &mut catalog, &q, true).unwrap();
+    let grants = || {
+        let vetoed = matches!(access(&shared[0]), Some(Err(Error::UnknownImage)));
+        let allowed = matches!(access(&control[0]), Some(Ok(_)));
+        (vetoed, allowed)
     };
-    let reopened = observe(&mut wall);
-    let fresh = observe(&mut Workspace::open(&app).unwrap());
-    let (adult, total, cards) = &fresh;
-    assert!(*adult);
-    assert_eq!(*total, 1);
-    assert_eq!(cards[0].image_id, control[0]);
-    assert_eq!(reopened, fresh);
-    assert_eq!(observe(&mut wall), fresh);
-    assert!(matches!(access(&shared[0]), Some(Err(Error::UnknownImage))));
-    assert!(matches!(access(&control[0]), Some(Ok(_))));
-    assert!(matches!(
+    let first_gate = grants();
+    let adult = |workspace: &mut Workspace, catalog: &mut TagCatalog| {
+        workspace
+            .card(&device, catalog, &aid, &shared[0], false)
+            .unwrap()
+            .adult
+    };
+    let reopened = (adult(&mut wall, &mut catalog), page.total, page.cards);
+    let retry = wall.browse(&device, &mut catalog, &q, true).unwrap();
+    let repeated = (adult(&mut wall, &mut catalog), retry.total, retry.cards);
+    let retry_gate = grants();
+    let expired = matches!(
         wall.confirm(&device, &mut catalog, pending),
         Err(CatalogError::Library(Error::CursorExpired))
-    ));
+    );
+
+    // A fresh workspace can rewrite the durable inventory. Consult it last.
+    let mut cold = Workspace::open(&app).unwrap();
+    let page = cold.browse(&device, &mut catalog, &q, true).unwrap();
+    let fresh = (adult(&mut cold, &mut catalog), page.total, page.cards);
+    assert!(fresh.0);
+    assert_eq!(fresh.1, 1);
+    assert_eq!(fresh.2[0].image_id, control[0]);
+    assert_eq!(
+        (reopened.0, reopened.1, first_gate, retry_gate, expired),
+        (fresh.0, fresh.1, (true, true), (true, true), true),
+        "change_a={change_a}: adult, total, (shared veto, control grant) twice, page expired"
+    );
+    assert_eq!(reopened, fresh);
+    assert_eq!(repeated, fresh);
 }
 
 #[test]
