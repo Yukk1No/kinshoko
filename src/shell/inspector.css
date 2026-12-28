@@ -1,22 +1,18 @@
 /* 详情面板（右边的纸）：头部、属性表、标签与备注、没选图片时的占位。宽度写在 :root 的 --inspector-width 上。 */
-/* 只过渡开合比例。两栏在窄窗口里互相让宽时直接到位，不再带着主区逐帧改宽。 */
-@property --inspector-open {
-  syntax: "<number>";
-  inherits: false;
-  initial-value: 1;
-}
-
+/* 纸面始终定宽。收起时负边距一次归还占位，纸的右边仍贴着原位，只让它滑出窗口。 */
 .inspector {
-  width: calc((var(--inspector-width, 320px) - var(--sheet-gap)) * var(--inspector-open));
+  --paper-width: calc(var(--inspector-width, 320px) - var(--sheet-gap));
+  width: var(--paper-width);
   flex: none;
   display: flex;
   flex-direction: column;
   min-height: 0;
-  margin-left: calc(var(--sheet-gap) * var(--inspector-open));
-  transition: --inspector-open var(--t-slow) var(--ease);
+  margin-left: var(--sheet-gap);
+  transition: translate var(--t-slow) var(--ease);
 }
 .inspector[data-collapsed="true"] {
-  --inspector-open: 0;
+  margin-left: calc(-1 * var(--paper-width));
+  translate: calc(100% + var(--sheet-gap));
   box-shadow: none;
 }
 /* 工作区窄到主区与面板不能并排时，面板浮在主区上面（#830）：不扣主区宽度，通知层仍在它上面。 */
@@ -50,10 +46,9 @@
   outline: var(--focus-ring);
   outline-offset: var(--focus-inset);
 }
-/* 标题行贴着右沿展开，避免窗口按钮从屏幕外滑进来。 */
 .insp-head {
   align-self: flex-end;
-  width: calc(var(--inspector-width, 320px) - var(--sheet-gap));
+  width: 100%;
   container: inspector-header / inline-size;
   height: var(--page-topbar-h);
   flex: none;
@@ -83,7 +78,7 @@
   align-self: flex-start;
 }
 .insp-body {
-  width: calc(var(--inspector-width, 320px) - var(--sheet-gap));
+  width: var(--paper-width);
   flex: 1;
   min-height: 0;
   overflow-y: auto;

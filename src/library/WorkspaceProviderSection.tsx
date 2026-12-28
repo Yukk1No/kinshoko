@@ -1,5 +1,5 @@
 import { use, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
-import { useReducedMotion } from "../ui/reducedMotion";
+import { useFoldPresence } from "../ui/useFoldPresence";
 import { Name } from "../ui/Name";
 import { ChevronDown, ChevronRight, MoreHorizontal } from "kubai-icons-react/line";
 import { ContextMenu } from "@base-ui/react/context-menu";
@@ -80,7 +80,15 @@ export function ProviderSection({
   useEffect(() => {
     if (revealing && !openIds.has(library.id)) toggle(library.id, true);
   }, [revealing, openIds, library.id, toggle]);
-  const folding = useFoldingTray(expanded);
+  // 换库时同一次提交就排到终点，后续图库由 useIndicatorSlide 做 FLIP。箭头和拖悬仍手动开合。
+  const selected = "libraryId" in scope ? scope.libraryId : null;
+  const [was, setWas] = useState({ selected, expanded, manual: false });
+  const [folding, setFolding] = useFoldPresence(false);
+  if (was.selected !== selected || was.expanded !== expanded) {
+    const manual = was.selected === selected;
+    setWas({ selected, expanded, manual });
+    setFolding(manual && !expanded);
+  }
   // 图库改名与文件夹相同：菜单、双击或 F2 把标题换成名字框；只改显示的名字，图库文件夹不动。
   const [renaming, setRenaming] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
@@ -231,7 +239,12 @@ export function ProviderSection({
         </ContextMenu.Root>
       )}
       {(expanded || folding) && sidebar && (
-        <div className="lib-fold" data-closing={folding || undefined} inert={folding}>
+        <div
+          className="lib-fold"
+          data-manual={was.manual || undefined}
+          data-closing={folding || undefined}
+          inert={folding}
+        >
           <SidebarPane
             directory={sidebar}
             unassigned={unassigned}
@@ -261,27 +274,4 @@ export function ProviderSection({
       )}
     </section>
   );
-}
-
-/** 托盘收起要多久：比 --t-slow（260 ms）略长，收起动画放完再拿掉。 */
-const FOLD_MS = 300;
-
-/**
- * 图库托盘的展开、收起（#608）：展开时托盘从 0 高长到原高（CSS 的 @starting-style 与 interpolate-size），
- * 收起时先留着、缩回 0 高再拿掉；返回 true 表示正在收起。减少动态效果时直接拿掉。
- */
-function useFoldingTray(expanded: boolean) {
-  const reduced = useReducedMotion();
-  const [was, setWas] = useState(expanded);
-  const [folding, setFolding] = useState(false);
-  if (was !== expanded) {
-    setWas(expanded);
-    setFolding(!expanded && !reduced);
-  }
-  useEffect(() => {
-    if (!folding) return;
-    const timer = setTimeout(() => setFolding(false), FOLD_MS);
-    return () => clearTimeout(timer);
-  }, [folding]);
-  return folding;
 }

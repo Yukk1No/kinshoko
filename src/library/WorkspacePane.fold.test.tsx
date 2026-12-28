@@ -32,6 +32,7 @@ it("点图标折起、再点展开，不改正在看的范围；折起的状态�
   expect(JSON.parse(localStorage.getItem("kinshoko.sidebar.folded.A") ?? "[]")).toEqual(["A-root"]);
   fireEvent.click(parentItem().querySelector(".k-fold")!);
   expect(child()).toBeTruthy();
+  expect(parentItem().querySelector(":scope > ul[data-manual]")).toBeTruthy();
 });
 
 it("键盘：← 折起，→ 展开；折起的分支里有选中的文件夹时，上面那一层标出来", async () => {

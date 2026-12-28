@@ -8,11 +8,19 @@ export function usePanelSlide(element: HTMLElement | null, finalWidth: number): 
   const [slide, setSlide] = useState<PanelSlide | null>(null);
   useLayoutEffect(() => {
     if (!element) return;
-    const motion = element.getAnimations().find((a) => (a as CSSTransition).transitionProperty === "--inspector-open");
+    const motion = element
+      .getAnimations()
+      .find((a) => ["translate", "--inspector-open"].includes((a as CSSTransition).transitionProperty)) as
+      | CSSTransition
+      | undefined;
     if (!motion) return;
     const style = getComputedStyle(element);
     if (style.position === "absolute" || style.position === "fixed") return;
-    const by = element.getBoundingClientRect().width + (parseFloat(style.marginLeft) || 0) - finalWidth;
+    // 定宽纸面只借给墙过渡节奏。只有按开合比例过渡的宿主（page-swap.css）才需要补差。
+    const by =
+      motion.transitionProperty === "translate"
+        ? 0
+        : element.getBoundingClientRect().width + (parseFloat(style.marginLeft) || 0) - finalWidth;
     const next = { by, motion };
     setSlide(next);
     // 中途反向时，旧过渡的取消只能清掉它自己。

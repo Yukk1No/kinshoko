@@ -25,7 +25,7 @@ export function useInspectorDrag(saved: number | undefined): InspectorDrag {
 
 /**
  * 详情面板的外框：图片页与订阅页共用。左边缘拖宽，顶上是收起按钮、标题与窗口按钮，内容放在 children 里。
- * 收起时外框还挂着（开合过渡要量它的宽度），只是读屏与键盘都进不去；收起时留不留内容由调用方决定。
+ * 收起时定宽外框仍挂着完成位移，只是读屏与键盘都进不去；收起时留不留内容由调用方决定。
  * `ref` 落在面板元素本身上。
  */
 export function InspectorFrame({

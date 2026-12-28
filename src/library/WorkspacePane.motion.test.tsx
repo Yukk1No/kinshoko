@@ -140,3 +140,72 @@ it("折叠结束后从重新测量的位置出发，即使旧行随后卸载", (
     { transform: "translate(0px, 208px)" },
   ]);
 });
+
+it("折叠让目标改位时，从短条的当前画面续滑，终点没变不打断", () => {
+  const { root, select } = setup();
+  const group = root.firstElementChild!;
+  group.classList.add("sidebar-tree");
+  select(2);
+  const [first] = animations(root);
+  Object.assign(first.effect, { getComputedTiming: () => ({ progress: 0.6 }) });
+  const end = () =>
+    fireEvent(group, Object.assign(new Event("transitionend", { bubbles: true }), { propertyName: "height" }));
+  end();
+  expect(animations(root)).toEqual([first]);
+  (group.children[1] as HTMLElement).dataset.y = "140";
+  end();
+  const [redirect] = animations(root);
+  expect(redirect.effect.getKeyframes()).toEqual([
+    { transform: "translate(0px, 168px)" },
+    { transform: "translate(0px, 148px)" },
+  ]);
+  expect(root.hasAttribute("data-sliding")).toBe(true);
+  expect(redirect.effect.getTiming().duration).toBe(360);
+  redirect.finish();
+  expect(root.hasAttribute("data-sliding")).toBe(false);
+});
+
+it("跨库直接按终点排，只有移动的图库做 FLIP，短条飞向最终行", async () => {
+  const view = await loaded();
+  const root = view.container.querySelector<HTMLElement>(".side-bands")!;
+  root.style.setProperty("--t-slow", "260ms");
+  root.style.setProperty("--t-indicator", "360ms");
+  const b = section("B");
+  const top = () => (tray("A") ? 180 : 40);
+  vi.spyOn(b, "offsetTop", "get").mockImplementation(top);
+  vi.spyOn(b.querySelector(".lib-head-name")!, "getBoundingClientRect").mockImplementation(
+    () => new DOMRect(0, top(), 100, 30),
+  );
+  view.rerender(<WorkspacePane {...props} scope={inA({ kind: "all" })} />);
+  animations(root)[0].finish();
+  animations(b)[0]?.finish();
+  view.rerender(<WorkspacePane {...props} scope={{ kind: "library", libraryId: "B", scope: { kind: "all" } }} />);
+  expect(tray("A")).toBeNull();
+  expect(tray("B")).toBeTruthy();
+  expect(tray("B")!.matches("[data-manual]")).toBe(false);
+  expect(tray("B")!.querySelector("[data-manual]")).toBeNull();
+  expect(css).not.toMatch(/\.sidebar-tree \.sidebar-tree\s*\{[^{}]*height var/);
+  expect(animations(b)[0].effect.getKeyframes()).toMatchObject([
+    { transform: "translateY(140px)" },
+    { transform: "none" },
+  ]);
+  expect(animations(root)[0].effect.getKeyframes()).toMatchObject([{}, { transform: "translate(0px, 48px)" }]);
+  expect(animations(section("A"))).toHaveLength(0);
+});
+
+it("切库提交中已经计入的滚动通知不早停，之后滚动仍连续跟随目标行", () => {
+  const { root, select } = setup();
+  const scroll = root.firstElementChild!;
+  scroll.scrollTop = 60;
+  select(2);
+  const [first] = animations(root);
+  Object.assign(first.effect, { getComputedTiming: () => ({ progress: 0.6 }) });
+  fireEvent.scroll(scroll);
+  expect(animations(root)).toEqual([first]);
+  scroll.scrollTop = 80;
+  fireEvent.scroll(scroll);
+  expect(animations(root)[0].effect.getKeyframes()).toEqual([
+    { transform: "translate(0px, 108px)" },
+    { transform: "translate(0px, 128px)" },
+  ]);
+});

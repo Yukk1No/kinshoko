@@ -1,3 +1,4 @@
+import css from "./inspector.css?raw";
 import { afterEach, expect, it, vi } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { usePanelSlide } from "./usePanelSlide";
@@ -77,5 +78,17 @@ it("面板改为浮起后，即使旧过渡未结束也不再等待", () => {
   run(0);
   expect(result.current).not.toBeNull();
   rerender(null);
+  expect(result.current).toBeNull();
+});
+
+it("固定宽纸面只过渡位移，墙已在终点，不再量纸面或叠加宽度", async () => {
+  const { panel, rect, result, rerender } = setup();
+  const motion = Object.assign(panel.animate([], { duration: 260 }), { transitionProperty: "translate" });
+  rerender(0);
+  expect(result.current).toEqual({ by: 0, motion });
+  expect(rect).not.toHaveBeenCalled();
+  expect(css).toMatch(/\.inspector\s*\{[^}]*transition:\s*translate /);
+  expect(css).not.toContain("var(--inspector-open)");
+  await act(async () => motion.finish());
   expect(result.current).toBeNull();
 });
