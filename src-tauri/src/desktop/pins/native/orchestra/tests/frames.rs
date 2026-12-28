@@ -240,9 +240,19 @@ fn collecting_a_capture_switches_the_source() {
         source_width: 2000,
         source_height: 3000,
     };
-    r.frame(f);
-    let calls = std::mem::take(&mut r.o.render().calls);
-    assert_eq!(calls[0], RCall::Load(A, SourceSize::Width(500)));
+    r.o.frame(f.clone(), r.now);
+    // 同尺寸重画先完成：排版可用这个位置，裁切还要等新源图。
+    let load = r.o.render().open.remove(0);
+    assert_eq!(load, RCall::Load(A, SourceSize::Width(500)));
+    r.run();
+    let waiting = &r.o.views(r.now)[0];
+    assert!(waiting.layout_ready);
+    assert!(waiting.presented.is_none());
+    r.o.render().open.push(load);
+    r.run();
+    let view = &r.o.views(r.now)[0];
+    let (_, presented) = view.presented.as_ref().unwrap();
+    assert_eq!(presented.content, f.pin.content);
 }
 
 #[test]
@@ -344,28 +354,68 @@ fn grabbing_a_pin_mid_slide_drags_it_from_where_it_is_seen() {
 }
 
 #[test]
-fn views_tell_the_app_what_is_shown_and_whether_it_is_still() {
+fn views_keep_the_visible_geometry_during_a_slide_and_allow_capture_on_peek() {
     let mut r = Rig::shown();
-    let home = r.o.pins[&A].pin.rect();
-    let v = r.o.views(r.now);
-    assert_eq!(
-        v,
-        [super::super::frames::View {
-            key: "marker".into(),
-            id: A,
-            content: home,
-            window: r.o.pins[&A].window.unwrap(),
-            still: true,
-            click_through: false,
-        }]
-    );
+    let view = &r.o.views(r.now)[0];
+    assert_eq!(view.key, "marker");
+    assert_eq!(view.id, A);
+    assert_eq!(view.content, marker().rect());
+    assert_eq!(Some(view.window), r.o.shell().window(A));
+    assert!(view.layout_ready && !view.click_through);
+    let (generation, pin) = view.presented.as_ref().unwrap();
+    assert_eq!(pin, &marker());
+
     r.tuck();
     r.animate(u64::from(SLIDE_MS) / 2);
     let mid = &r.o.views(r.now)[0];
-    assert!(!mid.still && mid.click_through);
+    assert!(mid.presented.is_none() && !mid.layout_ready && mid.click_through);
     assert_eq!(mid.content, r.o.shown(A, r.now));
     r.animate(u64::from(SLIDE_MS) / 2 + SETTLE_MS);
-    assert!(r.o.views(r.now)[0].still);
+    let tucked = &r.o.views(r.now)[0];
+    assert!(tucked.click_through && !tucked.layout_ready);
+
+    let mut peek = r.home_frame(PinMotion::Slide);
+    peek.content.x = 0;
+    peek.peeking = true;
+    r.frame(peek);
+    r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
+    let visible = &r.o.views(r.now)[0];
+    assert!(!visible.click_through && !visible.layout_ready);
+    let (new_generation, pin) = visible.presented.as_ref().unwrap();
+    assert_ne!(new_generation, generation);
+    let left = ScreenRect {
+        x: 0,
+        y: 100,
+        width: 250,
+        height: 750,
+    };
+    let crop = pin.reference_region(visible.content, left).unwrap();
+    assert_eq!((crop.x, crop.width), (0, 1000));
+}
+
+#[test]
+fn removing_a_display_withdraws_the_frame_until_redrawn_at_the_new_scale() {
+    let mut r = Rig::shown();
+    let old = r.o.views(r.now)[0].presented.as_ref().unwrap().0;
+    let mut other = Display {
+        id: "other".into(),
+        rect: ScreenRect { x: 2560, ..SCREEN },
+        scale: 1.5,
+        profile: None,
+    };
+    r.o.shell().set_displays(vec![other.clone()]);
+    r.run();
+    assert!(r.o.views(r.now).is_empty());
+    other.rect = SCREEN;
+    r.o.shell().set_displays(vec![other]);
+    r.o.pump(r.now);
+    assert!(r.o.views(r.now).is_empty());
+    r.run();
+    let view = &r.o.views(r.now)[0];
+    assert!(view.layout_ready);
+    assert_eq!(view.content, marker().rect());
+    assert_ne!(view.presented.as_ref().unwrap().0, old);
+    assert_eq!(r.draws().last().unwrap().display_scale, 1.5);
 }
 
 fn edge_layout_pair() -> (Rig, Vec<SavedPin>, Vec<SavedPin>) {
@@ -392,10 +442,14 @@ fn edge_layout_pair() -> (Rig, Vec<SavedPin>, Vec<SavedPin>) {
 fn edge_layout_waits_for_presentation_and_reverses_without_writing_as_a_gesture() {
     let (mut r, original, placed) = edge_layout_pair();
     assert!(r.o.place_layout(&original, &placed, r.now));
-    assert!(!r.o.layout_ready(A));
+    let moving = r.o.views(r.now);
+    assert_eq!(moving.len(), 2);
+    assert!(moving.iter().all(|v| !v.layout_ready));
     r.run();
     r.animate(SETTLE_MS + 4);
-    assert!(r.o.layout_ready(A));
+    let settled = r.o.views(r.now);
+    assert_eq!(settled.len(), 2);
+    assert!(settled.iter().all(|v| v.layout_ready));
     assert_eq!(r.o.shown(A, r.now), placed[0].rect());
     assert!(
         !r.o.take_effects()
@@ -405,9 +459,11 @@ fn edge_layout_waits_for_presentation_and_reverses_without_writing_as_a_gesture(
     r.o.recover_layout(&placed, &original, r.now);
     r.run();
     r.animate(SETTLE_MS + 4);
+    let settled = r.o.views(r.now);
+    assert_eq!(settled.len(), 2);
+    assert!(settled.iter().all(|v| v.layout_ready));
     for before in original {
         let id = r.o.id_of(&before.id).unwrap();
-        assert!(r.o.layout_ready(id));
         assert_eq!(r.o.shown(id, r.now), before.rect());
     }
 }
@@ -425,7 +481,10 @@ fn edge_layout_checks_every_live_owner_before_changing_any_window() {
             3 => live.tucked = true,
             4 => live.gesture_until = Some(r.now + Duration::from_secs(1)),
             5 => live.pin.placement.x += 1,
-            _ => live.closing = true,
+            _ => {
+                r.o.close("second", Trace::default());
+                assert!(r.o.views(r.now).iter().all(|v| v.id != id));
+            }
         }
         assert!(!r.o.place_layout(&original, &placed, r.now));
         assert_eq!(r.o.pins[&A].pin, original[0]);
@@ -481,6 +540,8 @@ fn late_clear_frame_cannot_unveil_a_newer_frame_or_a_reopened_pin() {
             }
             release.wait();
             r.frame(old.join().unwrap());
+            let view = &r.o.views(r.now)[0];
+            assert!(view.presented.is_none() && !view.layout_ready);
             let live = &r.o.pins[&r.o.id_of("marker").unwrap()];
             assert!(live.look.veiled);
             assert_eq!(live.reveal, Reveal::Idle);
@@ -505,6 +566,8 @@ fn unregister_replaces_pixels_and_rejects_late_reads_until_a_fresh_load() {
         },
         r.now,
     );
+    let unavailable = &r.o.views(r.now)[0];
+    assert!(unavailable.presented.is_none() && !unavailable.layout_ready);
     assert!(r.o.pins[&A].placeholder);
     assert!(r.draws().is_empty());
     assert!(r.o.take_effects().is_empty());
@@ -514,6 +577,8 @@ fn unregister_replaces_pixels_and_rejects_late_reads_until_a_fresh_load() {
     assert!(r.o.render().calls.contains(&RCall::Load(A, size)));
     r.run();
     assert!(!r.draws().last().unwrap().placeholder);
+    let restored = &r.o.views(r.now)[0];
+    assert!(restored.presented.is_some() && restored.layout_ready);
 }
 
 #[test]
@@ -618,8 +683,11 @@ fn edge_slides_and_peeks_stay_on_the_home_monitor_at_all_four_seams() {
                 ..r.home_frame(PinMotion::Slide)
             });
             r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
+            let view = &r.o.views(r.now)[0];
+            assert_eq!(view.content, content);
+            assert_eq!(view.layout_ready, content == home);
             assert_eq!(r.o.pins[&A].drawn, content);
-            let window = r.o.pins[&A].window.unwrap();
+            let window = view.window;
             assert_eq!(Some(window), window_for(content, &[owner]));
             if click_through {
                 let visible = window.intersect(&content).unwrap();

@@ -156,15 +156,14 @@ fn with(
         };
         let result = f(o);
         let preview_ready = super::publish(
-            o.views(Instant::now())
-                .into_iter()
+            o.published_views(Instant::now())
                 .filter_map(|v| {
                     let hwnd = o.platform().window_handle(v.id)?;
                     let seen = super::Seen {
                         content: v.content,
                         window: v.window,
-                        presented: if v.still { o.presented_pin(v.id) } else { None },
-                        layout_ready: v.still && o.layout_ready(v.id),
+                        presented: v.presented,
+                        layout_ready: v.layout_ready,
                         click_through: v.click_through,
                         hwnd,
                     };
