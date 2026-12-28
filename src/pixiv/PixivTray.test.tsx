@@ -225,7 +225,10 @@ describe("订阅墙上的一摞与托盘", () => {
     await screen.findByRole("option", { name: "作品100005，第 3 页" });
 
     const places = screen.getByRole("toolbar", { name: "订阅去处" });
-    fireEvent.click(within(places).getByRole("button", { name: "推荐" }));
+    const recommend = within(places).getByRole("button", { name: "推荐" });
+    fireEvent.pointerDown(recommend);
+    expect(tray()).toBeNull();
+    fireEvent.click(recommend);
     fireEvent.click(await screen.findByRole("button", { name: "2 页" }));
     expect(loads).toHaveLength(0);
     await screen.findByRole("option", { name: "作品100005，第 2 页" });
@@ -371,6 +374,36 @@ describe("订阅墙上的一摞与托盘", () => {
     fireEvent.click(only);
     await waitFor(() => expect(fake.calls("subscription_collect")).toHaveLength(1));
     expect(fake.calls("subscription_collect")[0].args.selection).toEqual({ kind: "pages", pages: [1], again: false });
+  });
+
+  it.each(["收进图库", "收到别处…"])("按下底部的%s不关托盘，点击只收选中的第 2、4 页", async (action) => {
+    works = [work("5", { pages: pages("5", 4) })];
+    renderHome();
+    fireEvent.click(await screen.findByRole("button", { name: "4 页" }));
+    finishLoads();
+    fireEvent.click(await screen.findByRole("option", { name: "作品5，第 2 页" }));
+    fireEvent.click(card("作品5，第 4 页"), { ctrlKey: true });
+    const dock = screen.getByRole("toolbar", { name: "已选 2 页" });
+    const collect = within(dock).getByRole("button", { name: action });
+
+    // jsdom 默认坐标都为零，底栏和上一张页卡点在同一点会触发墙的双击判定。
+    fireEvent.pointerDown(collect, { clientX: 500, clientY: 740 });
+    expect(tray()).not.toBeNull();
+    fireEvent.pointerUp(collect);
+    expect(fake.calls("subscription_collect")).toHaveLength(0);
+    fireEvent.click(collect);
+
+    if (action === "收到别处…") {
+      const dialog = await screen.findByRole("dialog", { name: "收进哪里" });
+      expect(fake.calls("subscription_collect")).toHaveLength(0);
+      fireEvent.click(within(dialog).getByRole("button", { name: "收进图库" }));
+    }
+    await waitFor(() => expect(fake.calls("subscription_collect")).toHaveLength(1));
+    expect(fake.calls("subscription_collect")[0].args).toMatchObject({
+      work: { id: "5" },
+      selection: { kind: "pages", pages: [1, 3], again: action === "收到别处…" },
+      destination: { libraryId: "L", folderId: null },
+    });
   });
 
   it("详情面板随托盘里选中的页更新，“只收这一页”只收那一页", async () => {
