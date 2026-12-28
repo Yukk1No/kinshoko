@@ -239,6 +239,22 @@ it("离开时虚位留一个读屏读不到的副本淡出，做完就拿掉", a
   expect(document.querySelector(".wall-drop")).toBeNull();
 });
 
+it("墙只滚了几像素时，虚位跟着上移，与让位后的图对齐", async () => {
+  backend(library);
+  render(<App />);
+  await viewPeople();
+  const slotTop = async (scrolled: number) => {
+    document.querySelector("[data-wall-scroller]")!.scrollTop = scrolled;
+    fireEvent.dragEnter(window, three);
+    const { top } = (await screen.findByRole("img", { name: "松开即可导入 3 张到 人物" })).style;
+    fireEvent.dragLeave(window, three);
+    return top;
+  };
+  expect(await slotTop(0)).toBe("12px");
+  expect(await slotTop(4)).toBe("8px");
+  expect(await slotTop(300)).toBe("12px");
+});
+
 it("侧栏收着时拖进来就滑开，离开就收回，开合的记录不变", async () => {
   backend(library);
   render(<App />);

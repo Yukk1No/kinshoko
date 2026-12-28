@@ -523,7 +523,11 @@ export function LibraryWorkspace({
                   onUndo: wallExit.cancelAll,
                 })}
               />
-              <DropGuide covered={viewerOpen} cellWidth={() => wall.current?.cellWidth() ?? null} />
+              <DropGuide
+                covered={viewerOpen}
+                cellWidth={() => wall.current?.cellWidth() ?? null}
+                scrollTop={() => wall.current?.scroller()?.scrollTop ?? 0}
+              />
               <LibraryViewer
                 viewing={viewing}
                 setViewing={openReference}

@@ -17,17 +17,20 @@ import { DROP_SLOT_RATIO, dropFolder, useFileDrag, type DropFolder } from "./fil
 export function DropGuide({
   covered,
   cellWidth,
+  scrollTop,
 }: {
   covered: boolean;
   /** 图片墙第一格的宽度；还没排过版时为空。 */
   cellWidth: () => number | null;
+  /** 图片墙此刻往下滚了多少。 */
+  scrollTop: () => number;
 }) {
   const { t } = useTranslation("importing");
   const drag = useFileDrag();
   if (!drag || drag.refused) return null;
   const folder = dropFolder(drag);
   if (drag.viewed && folder && !covered) {
-    return <DropSlot folder={folder} count={drag.count} cellWidth={cellWidth} />;
+    return <DropSlot folder={folder} count={drag.count} cellWidth={cellWidth} scrollTop={scrollTop} />;
   }
   const target = folder?.path.at(-1) ?? drag.library;
   return createPortal(
@@ -43,7 +46,7 @@ export function DropGuide({
 
 /**
  * 虚位拿掉时原处留一个读屏读不到的副本淡出：压暗慢慢退，图片从旧位置滑回来，不在一帧里整个消失。
- * 从此刻的透明度接着退，刚拖进来又离开也不闪。React 在移除节点之前清理 ref。
+ * 从此刻的样子接着退，刚拖进来又离开也不闪。React 在移除节点之前清理 ref。
  */
 function leaveGhost(el: HTMLDivElement | null) {
   if (!el) return;
@@ -51,10 +54,17 @@ function leaveGhost(el: HTMLDivElement | null) {
     const root = getComputedStyle(document.documentElement);
     const dim = motionTiming(root, "--t");
     if (!dim.duration) return;
-    const slot = el.querySelector(".wall-drop-slot");
+    const parts = (node: HTMLElement) => node.querySelectorAll<HTMLElement>(".wall-drop-sheet, .wall-drop-cover");
     const now = (node: Element) => getComputedStyle(node).opacity;
+    const slot = el.querySelector(".wall-drop-slot");
     const from = { dim: now(el), slot: slot && now(slot) };
+    // 纸还在往下落时就离开：停在此刻的样子淡出，不先跳到落定的位置。
+    const poses = Array.from(parts(el), (sheet) => {
+      const { opacity, translate, rotate } = getComputedStyle(sheet);
+      return { opacity, translate, rotate };
+    });
     const ghost = el.cloneNode(true) as HTMLElement;
+    parts(ghost).forEach((sheet, i) => Object.assign(sheet.style, poses[i]));
     for (const name of ["role", "aria-label", "aria-live"]) {
       ghost.removeAttribute(name);
       ghost.firstElementChild?.removeAttribute(name);
@@ -81,18 +91,23 @@ function DropSlot({
   folder,
   count,
   cellWidth,
+  scrollTop,
 }: {
   folder: DropFolder;
   count?: number;
   cellWidth: () => number | null;
+  scrollTop: () => number;
 }) {
   const { t } = useTranslation("importing");
   const uiScale = useUiScale();
-  const [width, setWidth] = useState<number | null>(null);
+  const [cell, setCell] = useState<{ width: number | null; scrolled: number }>({ width: null, scrolled: 0 });
   // 墙在拖动期间不改列宽，出现时量一次就够；在画出来之前量好，不会先画错一帧。
-  // biome-ignore lint/correctness/useExhaustiveDependencies: cellWidth 每次渲染都是新函数，只读 ref；只在出现和界面缩放变了时量
-  useLayoutEffect(() => setWidth(cellWidth()), [uiScale]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 两个取数函数每次渲染都是新的，只读 ref；只在出现和界面缩放变了时量
+  useLayoutEffect(() => setCell({ width: cellWidth(), scrolled: scrollTop() }), [uiScale]);
+  const { width } = cell;
   const pad = PAD / uiScale;
+  // 只滚了几像素时墙照样让出第一格（MasonryWall 的 placeLead），虚位跟着上移，与旁边的图对齐；滚得更多时盖在画面左上角。
+  const top = cell.scrolled < pad ? pad - cell.scrolled : pad;
   const target = folder.path.at(-1) ?? folder.library;
   const above = folder.path.length > 1 ? folder.path.slice(0, -1).join(" / ") : folder.library;
   return (
@@ -104,7 +119,7 @@ function DropSlot({
           aria-label={count === undefined ? t("drop.into", { target }) : t("drop.intoCount", { target, count })}
           style={{
             left: pad,
-            top: pad,
+            top,
             width,
             height: width * DROP_SLOT_RATIO,
             maxHeight: `calc(100% - ${pad * 2}px)`,
