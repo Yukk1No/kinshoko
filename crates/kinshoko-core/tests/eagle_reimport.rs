@@ -615,7 +615,14 @@ fn undoing_a_folder_move_leaves_the_image_following_eagle() {
         .move_to_folder(&ids[..2], &mine, Some(&hair))
         .unwrap();
     assert!(!in_folder(&library, &ids[0], &hair));
+    // 第二张在撤销前进了回收站，恢复后也要保留原来的人工决定。
+    library
+        .edit_batch(&ids[1..2], &[ImageEdit::Delete])
+        .unwrap();
     library.undo_folder_move(&moves).unwrap();
+    library
+        .edit_batch(&ids[1..2], &[ImageEdit::Restore])
+        .unwrap();
     assert!(in_folder(&library, &ids[0], &hair) && in_folder(&library, &ids[1], &hair));
 
     eagle_sets_hair(&library, &mut fixture, 0, false);

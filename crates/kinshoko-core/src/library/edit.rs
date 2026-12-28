@@ -367,8 +367,11 @@ pub(super) fn undo_folder_move(inner: &Inner, moves: &[FolderMove]) -> Result<()
                     .execute(params![was.folder_id, image_id, added_at])?;
                 }
                 if let Some(member) = was.decided {
-                    let image = std::slice::from_ref(image_id);
-                    record_folder_decision(tx, &was.folder_id, image, member)?;
+                    // 撤销恢复已有决定。图进了回收站也要保留，不能套用新加入时的过滤条件。
+                    tx.prepare_cached(
+                        "INSERT INTO folder_decision (folder_id, image_id, member) VALUES (?1, ?2, ?3)",
+                    )?
+                    .execute(params![was.folder_id, image_id, member])?;
                 }
             }
         }
