@@ -154,17 +154,9 @@ describe.runIf(browserAvailable())("viewer top row", () => {
     if (entry.navigation && bar.width >= 96) expect(navigation.width).toBeGreaterThan(0);
     if (entry.navigation) expect(counter).toBe(entry.navigation === "long" ? "23,456 / 100,000" : "2 / 3");
     if (wide.includes(entry)) {
-      expect(buttons).toEqual(results[0].buttons);
-      expect(controls.map((c) => c.id)).toEqual([
-        "fit",
-        "pixels",
-        "flip",
-        "grayscale",
-        "crop",
-        "pin",
-        "ground",
-        "inspector",
-      ]);
+      // 序号按总数留宽：同样总数的两组各自比较，画幅不挪按钮。
+      expect(buttons).toEqual(results[wide.indexOf(entry) % 2].buttons);
+      expect(controls.map((c) => c.id)).toEqual(["flip", "grayscale", "pin", "crop", "overflow"]);
     } else expect(controls.at(-1).id).toBe("overflow");
     if (cases.includes(entry)) {
       expect(grounds).toBe(4);

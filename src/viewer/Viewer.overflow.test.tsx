@@ -41,17 +41,17 @@ describe("Viewer Dock overflow", () => {
       return this.classList.contains("viewer-stage") ? width : 1000;
     });
 
-  it("加减按钮收起后顶行仍显示倍率，大图不足百分之一时不舍入到零", () => {
+  it("顶行没有加减号时仍显示倍率，大图不足百分之一时不舍入到零", () => {
     narrowStage(520);
     render(<Viewer libraryId="L1" card={{ ...card, width: 200000 }} onClose={() => {}} />);
-    expect(screen.queryByLabelText("放大")).toBeNull();
+    expect(screen.queryByRole("button", { name: "放大" })).toBeNull();
     expect(screen.getByLabelText("缩放比例").textContent).toBe("<1%");
     fireEvent.keyDown(screen.getByRole("region", { name: "原图查看器" }), { key: "1" });
     expect(screen.getByLabelText("缩放比例").textContent).toBe("100%");
   });
 
   it("缩窄时加减按钮先让位，仍能读倍率并继续按键", () => {
-    let width = 1000;
+    let width = 1200;
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
     screen.getByLabelText("放大").focus();
@@ -67,29 +67,31 @@ describe("Viewer Dock overflow", () => {
     render(<Viewer libraryId="L1" inspectorOpen card={card} position={{ index: 1, total: 3 }} onClose={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
     const menu = await screen.findByRole("menu", { name: "更多工具" });
-    expect(within(menu).getByLabelText("缩放比例").textContent).toBe("12%");
+    expect(within(menu).getByRole("menuitem", { name: /^缩放比例/ }).textContent).toBe("缩放比例12%");
   });
 
   it("opens the overflow from the keyboard, runs an action, and returns focus on Escape", async () => {
-    narrowStage(400);
+    narrowStage(480);
     const close = vi.fn();
     render(<Viewer libraryId="L1" card={card} onClose={close} />);
     const trigger = screen.getByRole("button", { name: "更多工具" });
-    screen.getByRole("button", { name: /^适应窗口/ }).focus();
+    screen.getByRole("button", { name: /^水平翻转/ }).focus();
     fireEvent.keyDown(document.activeElement!, { key: "End" });
     expect(document.activeElement).toBe(trigger);
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
     const menu = await screen.findByRole("menu", { name: "更多工具" });
     const crop = within(menu).getByRole("menuitemcheckbox", { name: /^框选局部/ });
     const pin = within(menu).getByRole("menuitem", { name: /^钉住整图/ });
+    await waitFor(() => expect(document.activeElement).toBe(pin));
+    fireEvent.keyDown(pin, { key: "ArrowDown" });
     await waitFor(() => expect(document.activeElement).toBe(crop));
-    fireEvent.keyDown(crop, { key: "ArrowDown" });
+    fireEvent.keyDown(crop, { key: "ArrowUp" });
     await waitFor(() => expect(document.activeElement).toBe(pin));
     fireEvent.keyDown(pin, { key: "Enter" });
     await waitFor(() => expect(pins()).toHaveLength(1));
     await waitFor(() => expect(document.activeElement).toBe(trigger));
     fireEvent.keyDown(trigger, { key: "ArrowDown" });
-    const reopened = await screen.findByRole("menuitemcheckbox", { name: /^框选局部/ });
+    const reopened = await screen.findByRole("menuitem", { name: /^钉住整图/ });
     await waitFor(() => expect(document.activeElement).toBe(reopened));
     fireEvent.keyDown(reopened, { key: "Escape" });
     await waitFor(() => expect(document.activeElement).toBe(trigger));
@@ -117,11 +119,13 @@ describe("Viewer Dock overflow", () => {
       return within(await screen.findByRole("menu", { name: "更多工具" }));
     };
     let menu = await open();
-    const fit = menu.getByRole("menuitemradio", { name: /^适应窗口/, checked: true });
+    fireEvent.click(menu.getByRole("menuitem", { name: /^缩放比例/ }));
+    let zoom = within(await screen.findByRole("menu", { name: /^缩放比例/ }));
+    const fit = zoom.getByRole("menuitemradio", { name: /^适应窗口/, checked: true });
     // 图标都在左槽，名称里只有字，勾在名称后面，快捷键在行尾。
     for (const row of [
       fit,
-      menu.getByRole("menuitemradio", { name: /^原始像素/ }),
+      zoom.getByRole("menuitemradio", { name: /^原始像素/ }),
       menu.getByRole("menuitemcheckbox", { name: /^水平翻转/ }),
     ]) {
       expect(row.querySelector(".k-item-ind > svg")).not.toBeNull();
@@ -136,11 +140,13 @@ describe("Viewer Dock overflow", () => {
     ).not.toBeNull();
     expect(fit.querySelector(".k-item-label ~ .k-item-check")).not.toBeNull();
     expect(fit.querySelector(":scope > .k-kbd")?.textContent).toBe("0");
-    fireEvent.click(menu.getByRole("menuitemradio", { name: /^原始像素/, checked: false }));
+    fireEvent.click(zoom.getByRole("menuitemradio", { name: /^原始像素/, checked: false }));
 
     menu = await open();
-    expect(menu.getByRole("menuitemradio", { name: /^原始像素/, checked: true })).toBeTruthy();
-    expect(menu.getByRole("menuitemradio", { name: /^适应窗口/, checked: false })).toBeTruthy();
+    fireEvent.click(menu.getByRole("menuitem", { name: /^缩放比例/ }));
+    zoom = within(await screen.findByRole("menu", { name: /^缩放比例/ }));
+    expect(zoom.getByRole("menuitemradio", { name: /^原始像素/, checked: true })).toBeTruthy();
+    expect(zoom.getByRole("menuitemradio", { name: /^适应窗口/, checked: false })).toBeTruthy();
     fireEvent.click(menu.getByRole("menuitemcheckbox", { name: /^水平翻转/, checked: false }));
 
     menu = await open();
@@ -150,7 +156,7 @@ describe("Viewer Dock overflow", () => {
     await waitFor(() => expect(trigger.closest("header")?.hasAttribute("inert")).toBe(true));
   });
 
-  it("keeps Escape working when hiding Details replaces the overflow trigger", async () => {
+  it("keeps focus on the overflow trigger when hiding Details widens the toolbar", async () => {
     let width = 92;
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
     const close = vi.fn();
@@ -177,10 +183,9 @@ describe("Viewer Dock overflow", () => {
     const hide = await screen.findByRole("menuitem", { name: /^隐藏详情/ });
     hide.focus();
     fireEvent.keyDown(hide, { key: "Enter" });
-    const details = await screen.findByRole("button", { name: /^显示详情/ });
-    expect(trigger.isConnected).toBe(false);
-    await waitFor(() => expect(document.activeElement).toBe(details));
-    fireEvent.keyDown(details, { key: "Escape" });
+    expect(await screen.findByRole("button", { name: /^显示详情/ })).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(trigger));
+    fireEvent.keyDown(trigger, { key: "Escape" });
     expect(close).toHaveBeenCalledOnce();
   });
 
@@ -209,14 +214,13 @@ describe("Viewer Dock overflow", () => {
     expect(trigger.closest(".viewer-bar")).not.toBeNull();
     trigger.focus();
     fireEvent.keyDown(trigger, { key: "i", code: "KeyI" });
-    const replacement = await screen.findByRole("button", { name: wide === 92 ? "更多工具" : /^显示详情/ });
-    expect(trigger.isConnected).toBe(wide === 92);
-    expect(document.activeElement).toBe(replacement);
-    fireEvent.keyDown(replacement, { key: "Escape", code: "Escape" });
+    if (wide === 1000) expect(await screen.findByRole("button", { name: /^显示详情/ })).toBeTruthy();
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.keyDown(trigger, { key: "Escape", code: "Escape" });
     expect(close).toHaveBeenCalledOnce();
   });
 
-  it("keeps Escape working after hiding and reopening Details with I", async () => {
+  it("keeps Escape working when reopening Details with I removes the focused button", async () => {
     let width = 92;
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
     const close = vi.fn();
@@ -237,14 +241,12 @@ describe("Viewer Dock overflow", () => {
       );
     }
     render(<Fixture />);
-    screen.getByRole("button", { name: "更多工具" }).focus();
-    fireEvent.keyDown(document.activeElement!, { key: "i", code: "KeyI" });
+    fireEvent.keyDown(screen.getByRole("region", { name: "原图查看器" }), { key: "i", code: "KeyI" });
     const details = await screen.findByRole("button", { name: /^显示详情/ });
-    expect(document.activeElement).toBe(details);
-    fireEvent.keyDown(document.activeElement!, { key: "i", code: "KeyI" });
-    const overflow = await screen.findByRole("button", { name: "更多工具" });
+    details.focus();
+    fireEvent.keyDown(details, { key: "i", code: "KeyI" });
     expect(details.isConnected).toBe(false);
-    expect(document.activeElement).toBe(overflow);
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "原图查看器" }));
     fireEvent.keyDown(document.activeElement!, { key: "Escape", code: "Escape" });
     expect(close).toHaveBeenCalledOnce();
   });
@@ -283,18 +285,18 @@ describe("Viewer Dock overflow", () => {
     fireEvent.click(bar.getByRole("button", { name: "更多工具" }));
     const menu = await screen.findByRole("menu", { name: "更多工具" });
     expect(within(menu).queryByRole("menuitemcheckbox", { name: /^(水平翻转|黑白预览)/ })).toBeNull();
-    expect(within(menu).getByRole("menuitem", { name: /^下一张/ })).toBeTruthy();
+    expect(bar.getByRole("button", { name: "下一张" })).toBeTruthy();
   });
 
   it.each(["上一张", "下一张", "放大", "返回图片墙", "只看画"])("缩窄窗口收起%s后，查看器仍接住翻页和 Esc", (name) => {
-    let width = 1000;
+    let width = 1200;
     vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockImplementation(() => width);
     const close = vi.fn(),
       step = vi.fn();
     render(<Viewer libraryId="L1" card={card} onClose={close} onStep={step} position={{ index: 1, total: 3 }} />);
     const button = screen.getByRole("button", { name });
     button.focus();
-    width = 256;
+    width = 180;
     fireEvent.resize(window);
     expect(button.isConnected).toBe(false);
     expect(document.activeElement).toBe(screen.getByRole("region", { name: "原图查看器" }));
@@ -331,7 +333,7 @@ describe("Viewer Dock overflow", () => {
     const menu = await screen.findByRole("menu", { name: "更多工具" });
     fireEvent.click(within(menu).getByRole("menuitem", { name: "背景" }));
     const checker = await screen.findByRole("menuitemradio", { name: "棋盘格" });
-    expect(screen.getAllByRole("menuitemradio")).toHaveLength(4);
+    expect(within(await screen.findByRole("menu", { name: "背景" })).getAllByRole("menuitemradio")).toHaveLength(4);
     const stage = screen.getByAltText("正在查看的参考图").parentElement!;
     const capture = vi.spyOn(stage, "setPointerCapture");
     fireEvent.pointerDown(checker, { pointerId: 1, button: 0 });

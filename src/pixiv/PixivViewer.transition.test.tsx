@@ -150,7 +150,7 @@ describe("订阅墙的开合", () => {
     const second = tileOf("作品2，画师");
     rects.set(second.dataset.wallItem!, new DOMRect(340, 260, 100, 140));
     fireEvent.keyDown(viewer(), { key: "h" });
-    fireEvent.click(screen.getByLabelText("放大"));
+    fireEvent.keyDown(viewer(), { key: "=" });
     fireEvent.keyDown(viewer(), { key: "Escape" });
     const old = flier()!;
     expect(old.style.left).toBe("340px");

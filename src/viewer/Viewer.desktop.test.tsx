@@ -67,7 +67,7 @@ describe("从查看器钉到桌面（#65）", () => {
     fireEvent.pointerUp(stage, { pointerId: 1 });
     expect(cropReadout("200 × 100")).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "放大" }));
+    fireEvent.keyDown(stage, { key: "=" });
     expect(cropReadout("200 × 100")).toBeTruthy();
     expect(screen.getByLabelText("选区").style.width).toBe("250px");
     fireEvent.click(screen.getByRole("button", { name: /^适应窗口/ }));
@@ -247,14 +247,15 @@ describe("查看器程序配置", () => {
       },
     });
     render(<Viewer libraryId="L1" card={card} onClose={() => {}} />);
-    fireEvent.click(screen.getByRole("button", { name: "背景" }));
-    const tray = screen.getByRole("group", { name: "背景" });
+    fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "背景" }));
+    const grounds = await screen.findByRole("menu", { name: "背景" });
     await waitFor(() =>
-      expect(within(tray).getByRole("button", { name: "浅灰" }).getAttribute("aria-pressed")).toBe("true"),
+      expect(within(grounds).getByRole("menuitemradio", { name: "浅灰", checked: true })).toBeTruthy(),
     );
     expect(writes).toEqual([]);
     expect(localStorage.getItem("kinshoko.viewer.background")).toBe("light");
-    fireEvent.click(within(tray).getByRole("button", { name: "棋盘格" }));
+    fireEvent.click(within(grounds).getByRole("menuitemradio", { name: "棋盘格" }));
     await waitFor(() => expect(writes).toEqual([{ background: "checker" }]));
     expect(screen.getByAltText("正在查看的参考图").parentElement!.dataset.background).toBe("checker");
   });
@@ -315,10 +316,9 @@ describe("查看器标题行与 dock（#98）", () => {
     fireEvent.keyDown(stage, { key: "ArrowLeft" });
     fireEvent.keyDown(stage, { key: "ArrowRight" });
     expect(step.mock.calls).toEqual([[1]]);
-    const fit = screen.getByRole("button", { name: /^适应窗口/ });
-    fireEvent.keyDown(fit, { key: "ArrowRight" });
+    fireEvent.keyDown(screen.getByRole("button", { name: /^水平翻转/ }), { key: "ArrowRight" });
     expect(step.mock.calls).toEqual([[1]]);
-    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^原始像素/ }));
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: /^黑白预览/ }));
   });
 
   it("dock 不提示全局 F1；截图改绑后送达页面的 F1 仍能切换框选", async () => {
@@ -327,24 +327,14 @@ describe("查看器标题行与 dock（#98）", () => {
     const names = within(dock)
       .getAllByRole("button")
       .map((b) => b.getAttribute("aria-label"));
-    expect(names).toEqual([
-      "适应窗口，0",
-      "原始像素，1",
-      "水平翻转，H",
-      "黑白预览，G",
-      "框选局部",
-      "钉住整图，P",
-      "背景",
-      "显示详情，I",
-    ]);
+    expect(names).toEqual(["水平翻转，H", "黑白预览，G", "钉住整图，P", "框选局部", "更多工具"]);
     const stage = screen.getByAltText("正在查看的参考图").parentElement!;
     const pressed = (name: RegExp) => screen.getByRole("button", { name }).getAttribute("aria-pressed");
-    expect(pressed(/^适应窗口/)).toBe("true");
     fireEvent.keyDown(stage, { key: "1" });
     expect(screen.getByLabelText("缩放比例").textContent).toBe("100%");
-    expect(pressed(/^原始像素/)).toBe("true");
+    expect(screen.getByRole("button", { name: "适应窗口" })).toBeTruthy();
     fireEvent.keyDown(stage, { key: "0" });
-    expect(pressed(/^适应窗口/)).toBe("true");
+    expect(screen.getByRole("button", { name: "原始像素" })).toBeTruthy();
     fireEvent.keyDown(stage, { key: "F1" });
     expect(pressed(/^框选局部/)).toBe("true");
     fireEvent.keyDown(stage, { key: "F1" });
@@ -358,7 +348,7 @@ describe("查看器标题行与 dock（#98）", () => {
     expect((await screen.findByText("已钉住整图")).closest(".sr-only")).toBeTruthy();
   });
 
-  it("I 键与 dock 的“详情”显示或隐藏旁边的详情侧栏（#179）；查看器自己没有信息浮层", async () => {
+  it("I 键、顶行的“显示详情”与“更多”里的“隐藏详情”显示或隐藏旁边的详情侧栏（#179）；查看器自己没有信息浮层", async () => {
     const toggle = vi.fn();
     const view = render(
       <Viewer libraryId="L1" card={card} onClose={() => {}} inspectorOpen={false} onToggleInspector={toggle} />,
@@ -369,7 +359,9 @@ describe("查看器标题行与 dock（#98）", () => {
     fireEvent.click(screen.getByRole("button", { name: /^显示详情/ }));
     expect(toggle).toHaveBeenCalledTimes(2);
     view.rerender(<Viewer libraryId="L1" card={card} onClose={() => {}} inspectorOpen onToggleInspector={toggle} />);
-    fireEvent.click(screen.getByRole("button", { name: /^隐藏详情/ }));
+    expect(screen.queryByRole("button", { name: "显示详情" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^隐藏详情/ }));
     expect(toggle).toHaveBeenCalledTimes(3);
     // 文件名在标题行，缩放比例在工具栏。
     expect(await screen.findByText("晨光练习_04.png")).toBeTruthy();

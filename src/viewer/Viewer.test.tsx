@@ -407,7 +407,7 @@ describe("查看器设备像素", () => {
     expect(physical("width")).toBeCloseTo(111);
     expect(physical("height")).toBeCloseTo(74);
     expect(image.style.imageRendering).toBe("auto");
-    for (let i = 0; i < 4; i++) fireEvent.click(screen.getByRole("button", { name: "放大" }));
+    for (let i = 0; i < 4; i++) fireEvent.keyDown(image, { key: "=" });
     expect(physical("width")).toBeCloseTo(Math.round(physical("width")));
     expect(image.style.imageRendering).toBe("pixelated");
     expect(image.getAttribute("src")).toBe("http://thumb.localhost/L1/odd/full");

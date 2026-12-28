@@ -36,7 +36,7 @@ export const grounds: Background[] = ["dark", "mid", "light", "checker"];
 export const swatch = (ground: Background) => (
   <span className="viewer-swatch" data-ground={ground} aria-hidden="true" />
 );
-export const OneToOne = ({ size = 19 }: { size?: number }) => (
+export const OneToOne = ({ size = 16 }: { size?: number }) => (
   <svg
     width={size}
     height={size}
@@ -77,14 +77,14 @@ export function viewerViewItems(flipped = false, grayscale?: boolean): DockItem[
     {
       id: "fit",
       label: i18n.t("viewer:tools.fit"),
-      icon: <Scan size={19} strokeWidth={1.75} trigger="parent" />,
+      icon: <Scan size={16} strokeWidth={1.75} trigger="parent" />,
       shortcut: "0",
     },
     { id: "pixels", label: i18n.t("viewer:originalPixels"), icon: <OneToOne />, shortcut: "1" },
     {
       id: "flip",
       label: i18n.t("viewer:tools.flipHorizontal"),
-      icon: <TrianglesCenterlineDashedVertical size={19} strokeWidth={1.75} />,
+      icon: <TrianglesCenterlineDashedVertical size={16} strokeWidth={1.75} />,
       shortcut: "H",
       pressed: flipped,
     },
@@ -94,7 +94,7 @@ export function viewerViewItems(flipped = false, grayscale?: boolean): DockItem[
           {
             id: "grayscale",
             label: i18n.t("viewer:tools.grayscale"),
-            icon: <Contrast size={19} strokeWidth={1.75} trigger="parent" />,
+            icon: <Contrast size={16} strokeWidth={1.75} trigger="parent" />,
             shortcut: "G",
             pressed: grayscale,
           },
@@ -115,7 +115,7 @@ export function viewerGroundItems(background: Background, inspectorOpen: boolean
     {
       id: "inspector",
       label: inspectorOpen ? i18n.t("viewer:tools.hideInspector") : i18n.t("viewer:tools.showInspector"),
-      icon: <PanelRight size={19} strokeWidth={1.75} trigger="parent" />,
+      icon: <PanelRight size={16} strokeWidth={1.75} trigger="parent" />,
       shortcut: "I",
     },
   ];
@@ -165,26 +165,20 @@ export function viewerDockItems(
   return [
     ...viewerViewItems(flipped, grayscale),
     "sep",
+    {
+      id: "pin",
+      label: i18n.t("common:image.pinWhole"),
+      icon: <Pin size={16} strokeWidth={1.75} trigger="parent" />,
+      shortcut: "P",
+    },
+    // 只在“更多”和右键菜单里（ViewerDock.tsx）。
     ...(visible
-      ? [
-          {
-            id: "pinVisible",
-            label: i18n.t("viewer:tools.pinVisible"),
-            note: i18n.t("viewer:tools.visibleSize", { width: visible.width, height: visible.height }),
-            icon: <VisiblePin size={19} />,
-          },
-        ]
+      ? [{ id: "pinVisible", label: i18n.t("viewer:tools.pinVisible"), icon: <VisiblePin size={18} /> }]
       : []),
     {
       id: "crop",
       label: i18n.t("viewer:tools.crop"),
-      icon: <CropIcon size={19} strokeWidth={1.75} trigger="parent" />,
-    },
-    {
-      id: "pin",
-      label: i18n.t("common:image.pinWhole"),
-      icon: <Pin size={19} strokeWidth={1.75} trigger="parent" />,
-      shortcut: "P",
+      icon: <CropIcon size={16} strokeWidth={1.75} trigger="parent" />,
     },
     "sep",
     ...viewerGroundItems(background, inspectorOpen),

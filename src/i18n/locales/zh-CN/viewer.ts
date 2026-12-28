@@ -1,7 +1,6 @@
 /** 原图查看器（`src/viewer/`）。 */
 export default {
   label: "原图查看器",
-  back: "返回",
   backLabel: "返回图片墙",
   previous: "上一张",
   next: "下一张",
@@ -31,7 +30,6 @@ export default {
     grayscale: "黑白预览",
     crop: "框选局部",
     pinVisible: "钉住可见部分",
-    visibleSize: "原始像素 {{width}} × {{height}}",
     background: "背景",
     showInspector: "显示详情",
     hideInspector: "隐藏详情",
