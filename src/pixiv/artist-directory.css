@@ -189,14 +189,20 @@
   white-space: nowrap;
 }
 
-/* 名牌那一行留了两行近况的位置：窄卡放不下就折行写全，不截断（#481）。 */
+/* 名牌那一行留了两行近况的位置：窄卡折行，不用省略号（#481）。“未关注”接在近况后面，整个放不下才收起。 */
 .pw-dir-card[data-mode="grid"] .pw-dir-meta {
-  flex-wrap: wrap;
-  align-content: flex-start;
+  display: block;
   height: 30px;
-  gap: 0 5px;
   line-height: 15px;
   white-space: normal;
+}
+
+.pw-dir-card[data-mode="grid"] .pw-dir-meta > span:not(:last-child) {
+  margin-right: 5px;
+}
+
+.pw-dir-card[data-mode="grid"] .pw-dir-meta > span + span {
+  display: inline-block;
 }
 
 /* “上次检查未完成”：警告字带图标，原因在悬停提示里。 */
@@ -207,7 +213,7 @@
 }
 
 .pw-dir-card[data-mode="grid"] .pw-dir-warn {
-  display: block;
+  display: inline;
 }
 
 .pw-dir-card[data-mode="grid"] .pw-dir-warn > svg {
