@@ -5,6 +5,9 @@ use kinshoko_core::library::{
 };
 use kinshoko_core::{DeviceLibraries, Library};
 
+#[path = "support/library.rs"]
+mod support_library;
+
 fn query() -> BrowseQuery {
     BrowseQuery {
         scope: Default::default(),
@@ -352,6 +355,163 @@ fn relocating_a_library_and_registering_it_again_preserves_identity_originals_an
         reopened.restore_last_opened().unwrap().unwrap().info().id,
         id
     );
+}
+
+mod reregistration {
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use super::{DeviceLibraries, ImageEdit, Library, support_library};
+    use kinshoko_core::WriterAccess;
+    use kinshoko_core::safe_mode::SafeModeState;
+    use kinshoko_core::tag_catalog::{CatalogError, TagCatalog};
+    use kinshoko_core::workspace::{Workspace, WorkspaceSourceTarget};
+
+    fn organize(device: &mut DeviceLibraries, id: &str) -> Arc<Library> {
+        match device.organize(id).unwrap() {
+            WriterAccess::Ready { library, .. } => library,
+            WriterAccess::Waiting(_) => panic!("no import is finishing"),
+        }
+    }
+
+    fn note(library: &Library, image: &str) -> String {
+        library.image(image).unwrap().note.manual.unwrap()
+    }
+
+    fn set_note(
+        library: &Library,
+        image: &str,
+        text: &str,
+    ) -> Result<(), kinshoko_core::library::Error> {
+        library
+            .edit(
+                &[image.to_owned()],
+                &[ImageEdit::SetNote { text: text.into() }],
+            )
+            .map(drop)
+    }
+
+    // ADR-0023 leaves both locations intact. Reopen the original while an
+    // operation on the moved copy still has its writer. Both IDs match.
+    fn reopen_original(dir: &Path) -> (DeviceLibraries, Arc<Library>, String) {
+        let mut device = DeviceLibraries::open(&dir.join("app")).unwrap();
+        let library = device.create(&dir.join("original"), "same").unwrap();
+        let image = support_library::import_seeded(&library, dir, [1])
+            .pop()
+            .unwrap();
+        let original = device.libraries()[0].clone();
+        drop(library);
+        let staged = device
+            .plan_move(&original, dir, "moved")
+            .unwrap()
+            .stage(None, |_, _| true)
+            .unwrap();
+        let moved = device.commit_move(staged).unwrap();
+        assert_eq!(moved.id, original.id);
+        assert_ne!(moved.root, original.root);
+
+        let previous = organize(&mut device, &moved.id);
+        set_note(&previous, &image, "moved").unwrap();
+        let reopened = device.register(&original.root).unwrap();
+        set_note(&reopened, &image, "original").unwrap();
+        assert_eq!(note(&previous, &image), "moved");
+        assert_eq!(
+            note(&device.read(&original.id).unwrap(), &image),
+            "original"
+        );
+        (device, previous, image)
+    }
+
+    #[test]
+    fn inactive_reads_follow_the_reopened_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, image) = reopen_original(dir.path());
+        let id = previous.info().id;
+        device.create(&dir.path().join("other"), "other").unwrap();
+        drop(previous);
+
+        let resolved = device.resolve(&id, true).unwrap();
+        assert_eq!(note(&resolved, &image), "original");
+        assert_eq!(resolved.info().root, dir.path().join("original"));
+    }
+
+    #[test]
+    fn a_new_organize_request_writes_only_to_the_reopened_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let (mut device, previous, image) = reopen_original(dir.path());
+        let id = previous.info().id;
+        device.create(&dir.path().join("other"), "other").unwrap();
+        let writer = organize(&mut device, &id);
+        set_note(&writer, &image, "new").unwrap();
+        assert_eq!(note(&device.read(&id).unwrap(), &image), "new");
+        assert_eq!(note(&previous, &image), "moved");
+    }
+
+    fn assert_rejected(
+        device: &DeviceLibraries,
+        previous: &Library,
+        image: &str,
+        result: Result<(), CatalogError>,
+    ) {
+        let registered = device.read(&previous.info().id).unwrap();
+        assert_eq!(
+            note(&registered, image),
+            "original",
+            "delayed edit: {result:?}"
+        );
+        assert_eq!(note(previous, image), "moved", "delayed edit: {result:?}");
+        assert!(result.is_err(), "the previous writer must be rejected");
+    }
+
+    #[test]
+    fn a_delayed_edit_cannot_write_through_the_previous_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let (device, previous, image) = reopen_original(dir.path());
+        let app = dir.path().join("app");
+        let mut workspace = Workspace::open(&app).unwrap();
+        let mut catalog = TagCatalog::open(&app).unwrap();
+        assert!(
+            workspace
+                .contains(&device, &mut catalog, &previous.info().id, &image, true)
+                .unwrap()
+        );
+        let result = workspace.write_visible_images(
+            &device,
+            &mut catalog,
+            &SafeModeState::default(),
+            &previous,
+            std::slice::from_ref(&image),
+            |library| set_note(library, &image, "late"),
+        );
+        assert_rejected(&device, &previous, &image, result);
+    }
+
+    #[test]
+    fn matching_content_does_not_authorize_a_delayed_source_edit_at_the_previous_location() {
+        let dir = tempfile::tempdir().unwrap();
+        let (device, previous, image) = reopen_original(dir.path());
+        let app = dir.path().join("app");
+        let mut catalog = TagCatalog::open(&app).unwrap();
+        let mut workspace = Workspace::open(&app).unwrap();
+        let card = crate::source_actions::wall_card(&device, &mut catalog, &mut workspace);
+        let target = WorkspaceSourceTarget {
+            library_id: previous.info().id,
+            image_id: image.clone(),
+            content_id: card.id,
+        };
+        let edits = [ImageEdit::SetNote {
+            text: "late".into(),
+        }];
+        let result = workspace.write_sources_with(
+            &device,
+            &mut catalog,
+            &[target],
+            true,
+            &previous,
+            |library, ids| library.edit_batch(ids, &edits),
+        );
+        assert_rejected(&device, &previous, &image, result);
+    }
 }
 
 #[test]
