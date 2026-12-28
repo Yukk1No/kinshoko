@@ -46,7 +46,7 @@ type Host = {
 /** 侧栏的标题行，和别的侧栏同一条（`.pane-head`）；左边写什么由这一页定。 */
 function Head({ collapse, children }: Host & { children: ReactNode }) {
   return (
-    <header className="pane-head" data-tauri-drag-region>
+    <header className="pane-head" data-tauri-drag-region="deep">
       {children}
       {collapse}
     </header>

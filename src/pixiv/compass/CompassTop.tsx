@@ -173,7 +173,7 @@ function AutoCollectControl({
 }
 
 /**
- * 主区很窄（< 360 px）时左上岛只剩一颗按钮（订阅页补充件 §4.4）：写着眼下的选项（如“日榜”“公开”），点开向下弹出
+ * 左岛很窄（< 176 px）时左上岛只剩一颗按钮（订阅页补充件 §4.4）：写着眼下的选项（如“日榜”“公开”），点开向下弹出
  * 全部选项与自动收图。自动收图的图库不在线时按钮带警示图标。
  */
 function OptionsButton({
@@ -227,7 +227,7 @@ function OptionsButton({
 
 const Sep = () => <span className="pw-top-sep" aria-hidden="true" />;
 
-/** 左上岛按主区宽度分三档：宽、紧凑（< 400 px，短文字）、很窄（< 360 px，收成一颗按钮）。 */
+/** 左上岛按可用宽度分三档：宽、紧凑（短文字）、很窄（收成一颗按钮），见 SubscriptionCanvasFrame 的 fitFor。 */
 export type TopFit = "wide" | "compact" | "narrow";
 
 export function RankingPill({ ranking, fit }: { ranking: RankingControls; fit: TopFit }) {

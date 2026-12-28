@@ -35,6 +35,15 @@ describe("订阅页画布外框", () => {
     expect(Number(band["z-index"])).toBeLessThan(Number(islands()["z-index"]));
   });
 
+  it("640 px 放大到 200% 时，双岛保留四个窗口按钮和一个完整的左岛按钮", () => {
+    const tight = directoryCss.split("@container (width < 281px) {")[1] ?? "";
+    const corner = ".pw-top-left + .pw-corner-island";
+    expect(cssRule(tight, corner)).toMatchObject({ gap: "0", "padding-inline": "0" });
+    expect(cssRule(tight, `${corner} .k-win-div`).display).toBe("none");
+    expect(cssRule(tight, `${corner} .k-win-ctrls`).gap).toBe("0");
+    expect(cssRule(directoryCss, ".pw-dir-top > .pw-dir-all")["max-width"]).toBe("100%");
+  });
+
   it("防撞雾带取中性的墙色，停在顶上时完全透明，滚进顶行才淡入", () => {
     const scrim = cssRule(css, ".pw-topscrim");
     expect(scrim.opacity).toBe("0");

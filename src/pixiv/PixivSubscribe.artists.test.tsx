@@ -35,6 +35,9 @@ async function artistCards() {
   return screen.findByRole("listbox", { name: "画师" });
 }
 
+// 1000 px 的主区先给拖窗留位，图库与新图筛选都在浮层里。
+const toggleFilters = () => fireEvent.click(screen.getByRole("button", { name: "筛选" }));
+
 const cardOf = (cards: HTMLElement, name: string) =>
   within(cards).getByText(name).closest("[data-user-id]") as HTMLElement;
 
@@ -290,6 +293,7 @@ describe("统一画师目录", () => {
     ]);
     renderHome();
     await artistCards();
+    toggleFilters();
     await chooseOption(screen.getByRole("combobox", { name: "按新图筛选" }), "1 个月以上没有新图");
     expect(screen.queryByRole("listbox", { name: "画师" })).toBeNull();
     expect(screen.getByText("没有符合筛选的画师")).toBeTruthy();
@@ -299,12 +303,15 @@ describe("统一画师目录", () => {
     setExtraDirectoryArtists([followedRow("88", "白塔")]);
     renderHome();
     await artistCards();
+    toggleFilters();
     await chooseOption(screen.getByRole("combobox", { name: "按图库筛选" }), "参考库");
     await chooseOption(screen.getByRole("combobox", { name: "按新图筛选" }), "1 个月以上没有新图");
+    toggleFilters();
     fireEvent.change(screen.getByRole("searchbox", { name: "按名字筛选画师" }), { target: { value: "白" } });
     fireEvent.click(await screen.findByRole("button", { name: "看未订阅的 1 位" }));
     const again = await screen.findByRole("listbox", { name: "画师" });
     expect(cardOf(again, "白塔")).toBeTruthy();
+    toggleFilters();
     expect(screen.getByRole("combobox", { name: "按图库筛选" }).dataset.value).toBe("");
     expect(screen.getByRole("combobox", { name: "按新图筛选" }).dataset.value).toBe("0");
   });

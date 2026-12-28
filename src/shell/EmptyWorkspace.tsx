@@ -84,7 +84,7 @@ export function EmptyWorkspace({
             <ReferenceGroups collapse={collapse} />
           ) : (
             <>
-              <header className="pane-head" data-tauri-drag-region>
+              <header className="pane-head" data-tauri-drag-region="deep">
                 <h2 className="k-title">{t("emptyPane.captures")}</h2>
                 {collapse}
               </header>

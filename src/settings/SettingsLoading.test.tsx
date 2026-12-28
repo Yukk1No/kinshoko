@@ -22,7 +22,8 @@ describe("设置打开时就是两张纸", () => {
     render(<SettingsPanel />);
     expect((await screen.findByRole("status")).textContent).toBe("正在读取设置…");
     expect(papers()).toEqual(["k-set-nav", "k-dialog-swap"]);
-    screen.getByRole("heading", { name: "设置", level: 2 });
+    const heading = screen.getByRole("heading", { name: "设置", level: 2 });
+    expect(heading.getAttribute("data-tauri-drag-region")).toBe("deep");
 
     answer();
     await screen.findByRole("alert");
@@ -30,7 +31,11 @@ describe("设置打开时就是两张纸", () => {
 
     backend();
     screen.getByRole("button", { name: "重试" }).click();
-    await screen.findByRole("tab", { name: "通用" });
+    const tab = await screen.findByRole("tab", { name: "通用" });
+    expect(tab.closest('[data-tauri-drag-region="deep"]')).toBeNull();
+    expect(document.querySelector('.k-set-nav > h2[data-tauri-drag-region="deep"]')).toBeTruthy();
+    expect(document.querySelector('.k-set-page-head[data-tauri-drag-region="deep"] > h3')).toBeTruthy();
+    expect(document.querySelector(".k-set-main")?.closest("[data-tauri-drag-region]")).toBeNull();
     expect(papers()).toEqual(["k-set-nav", "k-dialog-swap"]);
   });
 

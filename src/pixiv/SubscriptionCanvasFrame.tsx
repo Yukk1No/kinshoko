@@ -1,4 +1,12 @@
-import { type CSSProperties, type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import {
+  createContext,
+  type CSSProperties,
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { useTranslation } from "react-i18next";
 import { PanelRight } from "kubai-icons-react/line";
 import { PageFrame } from "../ui/PageFrame";
@@ -11,15 +19,19 @@ import { usePixivInspectorContext } from "./PixivInspector";
 const SCROLLERS = ".pw-view:not([data-away], [data-held]) :is(.pw-wall, .pw-dir-index, .pw-results)";
 /** 滚过这么多才算内容穿进了顶行。 */
 const SCROLLED = 4;
-/** 角岛离主区右边 8 px；左边的岛与它之间再留 8 px（样式表里的 24 = 左 16 + 8）。 */
+/** 样式表已扣除左边距和岛间距，另外给拖窗留出 64 px。 */
 const CORNER_GAP = 8;
+const DRAG_SPACE = 64;
+
+/** 名录与左岛共用预算，避免量到内容收窄后的宽度，或角岛重新挂载后沿用旧值。 */
+export const TopIslandWidth = createContext<number | null>(null);
 
 /**
  * 订阅页的画布外框（订阅页补充件 §4）：顶部是透明的 56 px（`--pw-top`），上 48 px 是拖窗带；左上的岛放当前去处的选项
  * 或搜索结果，右上的角岛放详情面板开关，查看器没开时它也是窗口控件的宿主（全窗口同一时刻只有一个宿主）；详情面板开着时
  * 开关与窗口控件都在面板里，角岛卸下。
  * 防撞雾带取中性的墙色，页面停在顶上时完全透明，内容滚进顶行（滚过 4 px）才淡入。
- * 角岛的实际宽度写进 `--pw-corner-w`，左边的岛最多用到它左边 8 px 处；查看器开着时两个岛都淡出、不能聚焦。
+ * 左岛的 `--pw-corner-w` 计入角岛、右边距与拖窗空白；查看器开着时两个岛都淡出、不能聚焦。
  */
 export function SubscriptionCanvasFrame({
   top,
@@ -27,7 +39,7 @@ export function SubscriptionCanvasFrame({
   viewKey,
   children,
 }: {
-  /** 左上岛的内容，按主区宽度分档（见 `fitFor`）。没有内容时给 null。 */
+  /** 左上岛的内容，按左岛可用宽度分档（见 `fitFor`）。没有内容时给 null。 */
   top: (fit: TopFit) => ReactNode;
   viewerOpen: boolean;
   /** 换了去处或搜索结果：重新看新的那一层滚到了哪里。 */
@@ -66,26 +78,24 @@ export function SubscriptionCanvasFrame({
   // biome-ignore lint/correctness/useExhaustiveDependencies(viewKey): 换了去处，按新的那一层重新看
   useLayoutEffect(readScroll, [readScroll, viewKey]);
 
-  const left = top(fitFor(box.width));
-  const style = box.corner > 0 ? ({ "--pw-corner-w": `${box.corner}px` } as CSSProperties) : undefined;
+  const reserved = box.corner + DRAG_SPACE;
+  // 与 pixiv.css 的 .pw-top-left 对齐：左边距 16（窄时 8），岛间距 8。
+  const inset = box.width < 360 ? 16 : 24;
+  const room = box.width > 0 ? Math.max(0, box.width - reserved - inset) : null;
+  const left = top(fitFor(room));
   return (
-    <PageFrame
-      ref={page}
-      className="pw-page"
-      style={style}
-      data-scrolled={scrolled || undefined}
-      onScrollCapture={readScroll}
-    >
+    <PageFrame ref={page} className="pw-page" data-scrolled={scrolled || undefined} onScrollCapture={readScroll}>
       <div className="pw-dragband" data-tauri-drag-region />
       <div className="pw-topscrim" aria-hidden="true" />
       {left && (
         <div
           className="pw-top-left"
+          style={{ "--pw-corner-w": `${reserved}px` } as CSSProperties}
           data-away={viewerOpen || undefined}
           aria-hidden={viewerOpen || undefined}
           inert={viewerOpen}
         >
-          {left}
+          <TopIslandWidth value={room}>{left}</TopIslandWidth>
         </div>
       )}
       {!inspectorOpen && (
@@ -106,8 +116,8 @@ export function SubscriptionCanvasFrame({
   );
 }
 
-/** 主区宽度对应的左上岛档位：窄于 400 px 用短文字，窄于 360 px 收成一颗按钮（订阅页补充件 §4.4）；还没量出来时按宽档。 */
-export function fitFor(width: number): TopFit {
-  if (width <= 0 || width >= 400) return "wide";
-  return width < 360 ? "narrow" : "compact";
+/** 原来主区 400 / 360 px 换档，扣掉常规角岛与间距 184 px 后，左岛分别有 216 / 176 px。 */
+export function fitFor(room: number | null): TopFit {
+  if (room === null || room >= 216) return "wide";
+  return room < 176 ? "narrow" : "compact";
 }

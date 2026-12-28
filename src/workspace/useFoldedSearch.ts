@@ -41,7 +41,9 @@ export function useFoldedSearch(bar: RefObject<HTMLElement | null>, field: RefOb
         const outset = -px(getComputedStyle(tools).marginRight);
         taken.current = width(tools) - outset + gap + (pane ? pane + gap : 0);
       }
-      const room = el.clientWidth - px(style.paddingLeft) - px(style.paddingRight) - taken.current;
+      // 与 .search 的右外边距同源。展开时按钮宽度沿用旧值，拖窗区仍跟随主区宽度变化。
+      const drag = px(style.getPropertyValue("--topbar-drag"));
+      const room = el.clientWidth - px(style.paddingLeft) - px(style.paddingRight) - taken.current - drag;
       // 纸签在宽顶栏里也是 .search 的子元素，换位时由纸签自己恢复焦点。
       const active = document.activeElement;
       const inSearch = !!el.querySelector(".search")?.contains(active) && !active?.closest(".search-lead");

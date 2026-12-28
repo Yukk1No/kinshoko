@@ -10,7 +10,7 @@ import {
   Sliders,
   XSmall,
 } from "kubai-icons-react/line";
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useUiLang } from "../../i18n";
@@ -21,6 +21,7 @@ import { Segmented } from "../../ui/Segmented";
 import { Select } from "../../ui/Select";
 import { WarnIcon } from "../../ui/WarnIcon";
 import type { ArtistDirectoryView, DirectoryRelation, DirectorySort } from "../useArtistDirectoryView";
+import { TopIslandWidth } from "../SubscriptionCanvasFrame";
 import { useLibraryRows } from "./libraries";
 import type { TopFit } from "./CompassTop";
 
@@ -33,28 +34,6 @@ export type DirectoryTopControls = {
 };
 
 const Sep = () => <span className="pw-top-sep" aria-hidden="true" />;
-
-/** 左端条自己的可用宽。`.pw-top-left` 本身随内容 shrink-to-fit，直接量它会越看越小；按外框与角岛算样式表里的 max-width。 */
-function useOwnWidth() {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const [width, setWidth] = useState(0);
-  useEffect(() => {
-    const el = ref.current;
-    const page = el?.closest<HTMLElement>(".pw-page");
-    if (!el || !page) return;
-    const corner = () => page.querySelector<HTMLElement>(".pw-corner-island:not([data-away])");
-    const measure = () => {
-      const island = corner();
-      setWidth(page.clientWidth - (island ? island.offsetWidth + 8 : 0) - 24);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(page);
-    if (corner()) observer.observe(corner() as HTMLElement);
-    return () => observer.disconnect();
-  }, []);
-  return { ref, width };
-}
 
 function relationOptions(view: ArtistDirectoryView, t: TFunction<"subscriptions", undefined>) {
   return [
@@ -349,17 +328,17 @@ const ISLAND_PADDING = 8;
 export function DirectoryPill({ directory, fit }: { directory: DirectoryTopControls; fit: TopFit }) {
   const { t } = useTranslation("subscriptions");
   const { view } = directory;
-  const host = useOwnWidth();
+  const rowRef = useRef<HTMLDivElement>(null);
   const lang = useUiLang();
   const [need, setNeed] = useState({ lang, width: FILTERS_MIN });
   const fallback = fit === "narrow" ? 150 : fit === "compact" ? 450 : 1200;
-  const width = host.width || fallback;
+  const width = useContext(TopIslandWidth) ?? fallback;
   const tiny = width < 160;
   const relationCollapsed = width < 300;
   const compact = width < 480;
   const filtersCollapsed = width < (need.lang === lang ? need.width : FILTERS_MIN);
   useLayoutEffect(() => {
-    const row = host.ref.current;
+    const row = rowRef.current;
     if (!row || filtersCollapsed) return;
     const natural = row.scrollWidth + ISLAND_PADDING;
     if (natural > width) setNeed({ lang, width: natural });
@@ -367,13 +346,13 @@ export function DirectoryPill({ directory, fit }: { directory: DirectoryTopContr
   const options = relationOptions(view, t);
   if (tiny) {
     return (
-      <div ref={host.ref} className="pw-dir-top" data-narrow="true">
+      <div ref={rowRef} className="pw-dir-top" data-narrow="true">
         <TinyDirectoryPopover directory={directory} />
       </div>
     );
   }
   return (
-    <div ref={host.ref} className="pw-dir-top" data-narrow={filtersCollapsed || undefined}>
+    <div ref={rowRef} className="pw-dir-top" data-narrow={filtersCollapsed || undefined}>
       {relationCollapsed ? (
         <Select<DirectoryRelation>
           value={view.relation}

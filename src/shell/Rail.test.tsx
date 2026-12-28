@@ -65,7 +65,11 @@ describe("图标轨", () => {
     const nav = screen.getByRole("navigation");
     const items = nav.querySelector(".k-scroll > .rail-items[data-k-scroll-viewport]");
     expect(items?.querySelectorAll("button[data-section]")).toHaveLength(4);
-    expect(nav.querySelector(":scope > .brand")).toBeTruthy();
+    expect(nav.querySelector(':scope > .brand[data-tauri-drag-region="deep"] svg')).toBeTruthy();
+    expect(nav.querySelector(".rail-nav + .rail-drag[data-tauri-drag-region] + .rail-foot")).toBeTruthy();
+    expect(nav.querySelector("[data-tauri-drag-region] button")).toBeNull();
+    expect(cssRule(railCss, ".brand")).toMatchObject({ width: "100%", height: "44px", flex: "none" });
+    expect(cssRule(railCss, ".rail-drag")).toMatchObject({ width: "100%", flex: "1 0 0" });
     const foot = nav.querySelector(":scope > .rail-foot");
     for (const name of ["安全模式：开启", "设置"])
       expect(foot?.contains(screen.getByRole("button", { name }))).toBe(true);

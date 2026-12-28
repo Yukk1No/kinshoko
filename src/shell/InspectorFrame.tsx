@@ -88,7 +88,7 @@ export function InspectorFrame({
           onWidth(next);
         }}
       />
-      <header className="insp-head" data-tauri-drag-region>
+      <header className="insp-head" data-tauri-drag-region="deep">
         <Tip label={t("inspector.collapse")}>
           <button
             type="button"

@@ -7,7 +7,8 @@ export const PaneOpenContext = createContext(true);
 
 /** 侧栏宽度：平时 256，窗口窄时最窄让到 200。 */
 export const SIDEBAR_WIDTH = { initial: 256, min: 200 } as const;
-/** 主区（顶栏与图片墙）至少留这么宽；最小窗口 640 − 栏 56 − 详情最窄 280 之后还剩 304。 */
+/** 主区（顶栏与图片墙）至少留这么宽；最小窗口 640 − 轨 56 − 详情最窄 280 之后还剩 304。
+ * 高缩放时主区还会更窄，常驻拖窗区留在不参与分配的图标轨上，不挤占主区。 */
 export const MAIN_MIN = 300;
 
 /**

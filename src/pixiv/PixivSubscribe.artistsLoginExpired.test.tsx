@@ -67,7 +67,10 @@ describe("登录失效时的收图概况", () => {
         .getAllByText(/^[AB] 画师$/)
         .map((name) => name.textContent);
     expect(names()).toEqual(["A 画师", "B 画师"]);
+    const filters = screen.getByRole("button", { name: "筛选" });
+    fireEvent.click(filters);
     await chooseOption(screen.getByRole("combobox", { name: "排序" }), "收得多的在前");
+    fireEvent.click(filters);
     await waitFor(() => expect(names()).toEqual(["B 画师", "A 画师"]));
 
     fireEvent.click(within(cardOf(cards, "B 画师")).getByRole("button", { name: "更多操作：B 画师" }));

@@ -1,5 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { resize } from "../../test/platform";
+import { SubscriptionCanvasFrame } from "../SubscriptionCanvasFrame";
 import { setUpDock } from "./compass.fixtures";
 import { DirectoryPill, type DirectoryTopControls } from "./DirectoryPill";
 
@@ -51,22 +53,37 @@ it("极窄时整个顶行收进一个浮层：内容在滚动区里", () => {
 });
 
 it("一行放不放得下按量到的宽度算：字多的语言提前把筛选收起来，不挤按钮", () => {
-  // 主区 1200：岛最多 1176，去掉两边内边距 8 是 1168。
-  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1200);
-  const wide = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(1168);
-  const { unmount } = render(
-    <div className="pw-page">
-      <DirectoryPill directory={directory} fit="wide" />
-    </div>,
+  // 主区 1200 − 角岛及右边距 160 − 左边距与岛间距 24 − 拖窗 64 − 内边距 8 = 944。
+  const wide = vi.spyOn(HTMLElement.prototype, "scrollWidth", "get").mockReturnValue(944);
+  const { container } = render(
+    <SubscriptionCanvasFrame
+      viewerOpen={false}
+      viewKey="artists"
+      top={(fit) => (
+        <div className="pw-top-island">
+          <DirectoryPill directory={directory} fit={fit} />
+        </div>
+      )}
+    >
+      <div />
+    </SubscriptionCanvasFrame>,
   );
+  const page = container.querySelector(".pw-page")!;
+  const corner = container.querySelector(".pw-corner-island")!;
+  let width = 1200;
+  Object.defineProperty(page, "clientWidth", { get: () => width });
+  Object.defineProperty(corner, "offsetWidth", { value: 152 });
+  act(() => resize(page));
   expect(screen.queryByRole("button", { name: "筛选" })).toBeNull();
-  unmount();
-  wide.mockReturnValue(1169);
-  render(
-    <div className="pw-page">
-      <DirectoryPill directory={directory} fit="wide" />
-    </div>,
-  );
+  wide.mockReturnValue(945);
+  width -= 1;
+  act(() => resize(page));
   expect(screen.getByRole("button", { name: "筛选" })).not.toBeNull();
   expect(screen.getByRole("button", { name: "订阅画师" })).not.toBeNull();
+  width = 1201;
+  act(() => resize(page));
+  expect(screen.queryByRole("button", { name: "筛选" })).toBeNull();
+  width = 400;
+  act(() => resize(page));
+  expect(screen.getByRole("button", { name: "画师范围" })).toBeTruthy();
 });
