@@ -64,7 +64,8 @@ function plan({
   const navigation = take(digits > 0, 56);
   // 返回旁边至少留 16 px 能拖窗口。
   const back = take(true, 32, 48);
-  const zoom = take(room >= 300, 82);
+  // 倍率比其他工具先放；除非标记也开着，旁边留 48 px 能拖窗口。
+  const zoom = take(true, 82, marks ? 94 : 130);
   const indexWidth = Math.round(digits * 6.2);
   const index = take(roomy && navigation, indexWidth);
   const focus = take(roomy, 34);
