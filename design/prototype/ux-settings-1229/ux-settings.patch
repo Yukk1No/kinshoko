@@ -1,0 +1,255 @@
+diff --git a/src/i18n/locales/en/backup.ts b/src/i18n/locales/en/backup.ts
+index bcfa23155977314e08af7f4800b72ec491de6936..181596de1ac48a43ddb19197866709d5c3151989 100644
+--- a/src/i18n/locales/en/backup.ts
++++ b/src/i18n/locales/en/backup.ts
+@@ -49,6 +49,7 @@ const backup: Translation<typeof zh> = {
+   },
+   restore: {
+     empty: "No complete backup in the backup location yet.",
++    restoredFrom: "Restored from the {{at}} backup",
+     snapshotLabel: "Restore the backup from {{at}}",
+     snapshot_one: "Libraries {{libraries}}, {{count, number}} reference group",
+     snapshot_other: "Libraries {{libraries}}, {{count, number}} reference groups",
+diff --git a/src/i18n/locales/zh-CN/backup.ts b/src/i18n/locales/zh-CN/backup.ts
+index 74db0a577bdf24db006f97460afe488297ddee8f..41bb567279d3ba2215660ce01845666b97c85ff0 100644
+--- a/src/i18n/locales/zh-CN/backup.ts
++++ b/src/i18n/locales/zh-CN/backup.ts
+@@ -48,6 +48,7 @@ export default {
+   },
+   restore: {
+     empty: "备份位置里还没有完整的备份。",
++    restoredFrom: "恢复自 {{at}} 的备份",
+     snapshotLabel: "恢复 {{at}} 的备份",
+     snapshot_other: "图库 {{libraries}}，参考组 {{count, number}} 个",
+     busy: "正在恢复并核对…",
+diff --git a/src/settings/Backup.test.tsx b/src/settings/Backup.test.tsx
+index 60d69da1bd4f297953510e1bcae887913246f17b..1f9aefacf5a936000bbab6996f18cecdd60623cb 100644
+--- a/src/settings/Backup.test.tsx
++++ b/src/settings/Backup.test.tsx
+@@ -389,6 +389,58 @@ describe("设置：备份", () => {
+     expect((screen.getByRole("button", { name: "备份" }) as HTMLButtonElement).disabled).toBe(true);
+   });
+ 
++  it.each(["选文件夹", "历史"])("%s：同一天改选位置恢复成功后，收起上次的位置错误", async (entry) => {
++    const folder = entry === "选文件夹";
++    const source = "E:/备份";
++    const invalid = `${source}/kinshoko-backup`;
++    const into = "F:/恢复";
++    const point = {
++      id: "older",
++      createdAt: at,
++      libraries: [{ id: "A", name: "主库" }],
++      groups: [],
++      skipped: [],
++    };
++    const dates = listed([{ ...point, id: "newer", createdAt: { ...at, unixMs: at.unixMs + 86_400_000 } }, point]);
++    const restore = async ({ snapshotId, into }: { snapshotId: string; into: string }): Promise<RestoreReport> => {
++      if (into === invalid) throw { code: "restoreIntoBackup" };
++      const checked = { checked: 1, problems: [] };
++      return {
++        snapshotId,
++        libraries: [{ oldId: "A", library: { id: "A2", name: "主库（恢复）", root: `${into}/主库（恢复）` } }],
++        groups: [],
++        check: { originals: checked, curation: checked, groups: { checked: 0, problems: [] } },
++        unregistered: null,
++      };
++    };
++    const fake = backend({
++      backup_status: { ...withTarget, plan: { ...withTarget.plan, target: source } },
++      backup_preview: narrowed,
++      backup_snapshots: dates,
++      backup_source_snapshots: dates,
++      restore_backup: restore,
++      restore_backup_source: restore,
++    });
++    window.__KINSHOKO_TEST_PICKS__ = [...(folder ? [source] : []), invalid, null, into];
++    render(<ToastProvider>{folder ? <BackupFileSettings /> : <BackupSettings />}</ToastProvider>);
++    fireEvent.click(await screen.findByRole("button", { name: entry }));
++    const date = await screen.findByRole("button", { name: /^恢复 .*10月5日 08:00 的备份$/ });
++    fireEvent.click(date);
++    const message = errorText({ code: "restoreIntoBackup" });
++    expect(await screen.findByText(message)).toBeTruthy();
++    const requests = () =>
++      folder ? fake.calls("restore_backup_source").map((c) => c.args) : fake.calls("restore_backup").map((c) => c.args);
++    await act(async () => fireEvent.click(date));
++    expect(requests()).toHaveLength(1);
++    fireEvent.click(date);
++    expect(await screen.findByText("已恢复 1 个图库")).toBeTruthy();
++    expect(requests()).toEqual(
++      [invalid, into].map((into) => ({ ...(folder ? { source } : {}), snapshotId: "older", into })),
++    );
++    expect(screen.queryByText(message)).toBeNull();
++    expect(screen.getByText(/^恢复自 .*10月5日 08:00 的备份$/)).toBeTruthy();
++  });
++
+   it("从备份位置的历史里挑日期恢复，之后显示往返检查结果", async () => {
+     const snapshot: SnapshotSummary = {
+       id: "20261005-080000-abcdef",
+diff --git a/src/settings/SnapshotRestore.tsx b/src/settings/SnapshotRestore.tsx
+index 9fb168dc55a334543cb0aec6e81acebe1a5f9d8c..9c3f9a24d2fceb0dc47a54b7c3598206dce4c3f1 100644
+--- a/src/settings/SnapshotRestore.tsx
++++ b/src/settings/SnapshotRestore.tsx
+@@ -6,7 +6,14 @@ import type { SnapshotList } from "../bindings/SnapshotList";
+ import type { SnapshotSummary } from "../bindings/SnapshotSummary";
+ import type { Stamp } from "../bindings/Stamp";
+ import type { UnreadableSnapshot } from "../bindings/UnreadableSnapshot";
+-import { backupSnapshots, backupSourceSnapshots, pickFolder, restoreBackup, restoreBackupSource } from "../ipc";
++import {
++  backupSnapshots,
++  backupSourceSnapshots,
++  errorText,
++  pickFolder,
++  restoreBackup,
++  restoreBackupSource,
++} from "../ipc";
+ import { BACKUP_STATUS_KEY, backupStatusMirror } from "../state/settings";
+ import { describeCommandError, isErrorCode } from "../ipc/commandError";
+ import { beginExternalRestore } from "../backup/kinshokoFile";
+@@ -63,7 +70,7 @@ async function chooseFolder(): Promise<SnapshotSource<string> | null> {
+ 
+ type RestoreView<K> =
+   | { kind: "dates"; source: SnapshotSource<K>; list: SnapshotList }
+-  | { kind: "done"; source: SnapshotSource<K>; report: RestoreReport };
++  | { kind: "done"; source: SnapshotSource<K>; report: RestoreReport; createdAt?: Stamp };
+ 
+ type SessionActivity<K> = { kind: "opening"; key: K | null } | { kind: "picking"; key: K };
+ 
+@@ -149,7 +156,12 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
+     return { bind, current };
+   };
+ 
+-  const runRestore = async (source: SnapshotSource<K>, snapshotId: string, token?: ReturnType<typeof begin>) => {
++  const runRestore = async (
++    source: SnapshotSource<K>,
++    list: SnapshotList,
++    snapshotId: string,
++    token?: ReturnType<typeof begin>,
++  ) => {
+     if (restoringKeyRef.current !== null) return;
+     const active = token ?? begin(source);
+     active.bind(source);
+@@ -179,7 +191,9 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
+         setSourceKeySync(null);
+         optionsRef.current.onRestored(report, source);
+       } else {
+-        setResultSync({ kind: "done", source, report });
++        // 只按回执里的编号查本次读到的日期，不能拿计划的上次备份时间代替。
++        const createdAt = list.snapshots.find((s) => s.id === report.snapshotId)?.createdAt;
++        setResultSync({ kind: "done", source, report, createdAt });
+       }
+     } catch (error) {
+       if (!active.current()) return;
+@@ -216,7 +230,7 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
+       if (!active.current()) return;
+       const only = onlySnapshot(list);
+       if (only !== null) {
+-        await runRestore(source, only.id, active);
++        await runRestore(source, list, only.id, active);
+         return;
+       }
+       setActivitySync(null);
+@@ -239,7 +253,7 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
+     const current = resultRef.current;
+     if (current?.kind !== "dates") return;
+     if (activityRef.current?.kind === "picking" && activityRef.current.key === current.source.key) return;
+-    await runRestore(current.source, snapshotId);
++    await runRestore(current.source, current.list, snapshotId);
+   };
+ 
+   const updateRegistration = (report: RestoreReport, unregistered: RestoreReport["unregistered"]) => {
+@@ -278,8 +292,10 @@ export function useSnapshotRestore(
+   const { t } = useTranslation("backup", { keyPrefix: "restore" });
+   const present = useIsPresent();
+   const target = from === "folder" ? undefined : from.target;
++  // 读日期和恢复的报错只跟这一行走，重试时不清掉备份、导出等其他操作的错误。
++  const [failure, setFailure] = useState<string | null>(null);
+   const session = useSnapshotRestoreSession<string>({
+-    onError,
++    onError: (error) => setFailure(errorText(error)),
+     isValid:
+       from === "folder"
+         ? undefined
+@@ -288,6 +304,7 @@ export function useSnapshotRestore(
+ 
+   // 设置切页时旧页还会留在退场动画里。退出或换位置即作废，换回原路径也不接着用。
+   useLayoutEffect(() => {
++    setFailure(null);
+     if (!present || target === null) return;
+     session.close();
+     return () => {
+@@ -295,15 +312,17 @@ export function useSnapshotRestore(
+     };
+   }, [present, target, session.close]);
+ 
+-  const open = () =>
+-    session.open(
++  const open = () => {
++    setFailure(null);
++    return session.open(
+       from === "folder" ? chooseFolder : { key: from.target ?? "", list: backupSnapshots, restore: restoreBackup },
+     );
++  };
+ 
+   const { result, listed, busy } = session;
+   const { snapshots, unreadable } = listed?.list ?? { snapshots: [], unreadable: [] };
+   const dates = snapshots.length + unreadable.length;
+-  const shown = result !== null || busy;
++  const shown = result !== null || busy || failure !== null;
+   const view = shown && (
+     <>
+       {listed !== null && dates === 0 && <EmptyState size="list" spaced title={t("empty")} />}
+@@ -317,7 +336,10 @@ export function useSnapshotRestore(
+                 className="k-btn is-sm"
+                 disabled={busy}
+                 aria-label={t("snapshotLabel", { at: stampText(s.createdAt) })}
+-                onClick={() => void session.restore(s.id)}
++                onClick={() => {
++                  setFailure(null);
++                  void session.restore(s.id);
++                }}
+               >
+                 <span className="k-label">{stampText(s.createdAt)}</span>
+               </button>
+@@ -345,11 +367,19 @@ export function useSnapshotRestore(
+           ))}
+         </ul>
+       )}
++      {failure !== null && (
++        <p className="k-error-text" role="alert">
++          {failure}
++        </p>
++      )}
+       {busy && (
+         <p>
+           <RestoreProgress busyText={t("busy")} onError={onError} />
+         </p>
+       )}
++      {result?.kind === "done" && result.createdAt && (
++        <p className="k-description">{t("restoredFrom", { at: stampText(result.createdAt) })}</p>
++      )}
+       {result?.kind === "done" && (
+         <RestoreResult
+           report={result.report}
+diff --git a/src/settings/settings.css b/src/settings/settings.css
+index 7da4997541fbad73fe95e81c15beb394d5e79019..1778682c88b08223aebc0f938f910275296766de 100644
+--- a/src/settings/settings.css
++++ b/src/settings/settings.css
+@@ -800,12 +800,17 @@ section + section:has(> .k-set-group > .k-section-label) {
+   margin: 0;
+   padding: 0;
+   display: grid;
+-  grid-template-columns: max-content max-content;
++  grid-template-columns: minmax(0, max-content) max-content;
+   gap: 4px 16px;
++  align-items: baseline;
+ }
+ .k-settings .backup-points li {
+   display: contents;
+ }
++.k-settings .backup-points li > :first-child,
++.k-settings .backup-snapshots li {
++  overflow-wrap: anywhere;
++}
+ .k-settings .backup-skipped {
+   color: var(--warn);
+ }

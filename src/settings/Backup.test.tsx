@@ -389,6 +389,58 @@ describe("设置：备份", () => {
     expect((screen.getByRole("button", { name: "备份" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it.each(["选文件夹", "历史"])("%s：同一天改选位置恢复成功后，收起上次的位置错误", async (entry) => {
+    const folder = entry === "选文件夹";
+    const source = "E:/备份";
+    const invalid = `${source}/kinshoko-backup`;
+    const into = "F:/恢复";
+    const point = {
+      id: "older",
+      createdAt: at,
+      libraries: [{ id: "A", name: "主库" }],
+      groups: [],
+      skipped: [],
+    };
+    const dates = listed([{ ...point, id: "newer", createdAt: { ...at, unixMs: at.unixMs + 86_400_000 } }, point]);
+    const restore = async ({ snapshotId, into }: { snapshotId: string; into: string }): Promise<RestoreReport> => {
+      if (into === invalid) throw { code: "restoreIntoBackup" };
+      const checked = { checked: 1, problems: [] };
+      return {
+        snapshotId,
+        libraries: [{ oldId: "A", library: { id: "A2", name: "主库（恢复）", root: `${into}/主库（恢复）` } }],
+        groups: [],
+        check: { originals: checked, curation: checked, groups: { checked: 0, problems: [] } },
+        unregistered: null,
+      };
+    };
+    const fake = backend({
+      backup_status: { ...withTarget, plan: { ...withTarget.plan, target: source } },
+      backup_preview: narrowed,
+      backup_snapshots: dates,
+      backup_source_snapshots: dates,
+      restore_backup: restore,
+      restore_backup_source: restore,
+    });
+    window.__KINSHOKO_TEST_PICKS__ = [...(folder ? [source] : []), invalid, null, into];
+    render(<ToastProvider>{folder ? <BackupFileSettings /> : <BackupSettings />}</ToastProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: entry }));
+    const date = await screen.findByRole("button", { name: /^恢复 .*10月5日 08:00 的备份$/ });
+    fireEvent.click(date);
+    const message = errorText({ code: "restoreIntoBackup" });
+    expect(await screen.findByText(message)).toBeTruthy();
+    const requests = () =>
+      folder ? fake.calls("restore_backup_source").map((c) => c.args) : fake.calls("restore_backup").map((c) => c.args);
+    await act(async () => fireEvent.click(date));
+    expect(requests()).toHaveLength(1);
+    fireEvent.click(date);
+    expect(await screen.findByText("已恢复 1 个图库")).toBeTruthy();
+    expect(requests()).toEqual(
+      [invalid, into].map((into) => ({ ...(folder ? { source } : {}), snapshotId: "older", into })),
+    );
+    expect(screen.queryByText(message)).toBeNull();
+    expect(screen.getByText(/^恢复自 .*10月5日 08:00 的备份$/)).toBeTruthy();
+  });
+
   it("从备份位置的历史里挑日期恢复，之后显示往返检查结果", async () => {
     const snapshot: SnapshotSummary = {
       id: "20261005-080000-abcdef",

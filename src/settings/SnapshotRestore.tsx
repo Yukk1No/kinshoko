@@ -6,7 +6,14 @@ import type { SnapshotList } from "../bindings/SnapshotList";
 import type { SnapshotSummary } from "../bindings/SnapshotSummary";
 import type { Stamp } from "../bindings/Stamp";
 import type { UnreadableSnapshot } from "../bindings/UnreadableSnapshot";
-import { backupSnapshots, backupSourceSnapshots, pickFolder, restoreBackup, restoreBackupSource } from "../ipc";
+import {
+  backupSnapshots,
+  backupSourceSnapshots,
+  errorText,
+  pickFolder,
+  restoreBackup,
+  restoreBackupSource,
+} from "../ipc";
 import { BACKUP_STATUS_KEY, backupStatusMirror } from "../state/settings";
 import { describeCommandError, isErrorCode } from "../ipc/commandError";
 import { beginExternalRestore } from "../backup/kinshokoFile";
@@ -63,7 +70,7 @@ async function chooseFolder(): Promise<SnapshotSource<string> | null> {
 
 type RestoreView<K> =
   | { kind: "dates"; source: SnapshotSource<K>; list: SnapshotList }
-  | { kind: "done"; source: SnapshotSource<K>; report: RestoreReport };
+  | { kind: "done"; source: SnapshotSource<K>; report: RestoreReport; createdAt?: Stamp };
 
 type SessionActivity<K> = { kind: "opening"; key: K | null } | { kind: "picking"; key: K };
 
@@ -149,7 +156,12 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
     return { bind, current };
   };
 
-  const runRestore = async (source: SnapshotSource<K>, snapshotId: string, token?: ReturnType<typeof begin>) => {
+  const runRestore = async (
+    source: SnapshotSource<K>,
+    list: SnapshotList,
+    snapshotId: string,
+    token?: ReturnType<typeof begin>,
+  ) => {
     if (restoringKeyRef.current !== null) return;
     const active = token ?? begin(source);
     active.bind(source);
@@ -179,7 +191,9 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
         setSourceKeySync(null);
         optionsRef.current.onRestored(report, source);
       } else {
-        setResultSync({ kind: "done", source, report });
+        // 只按回执里的编号查本次读到的日期，不能拿计划的上次备份时间代替。
+        const createdAt = list.snapshots.find((s) => s.id === report.snapshotId)?.createdAt;
+        setResultSync({ kind: "done", source, report, createdAt });
       }
     } catch (error) {
       if (!active.current()) return;
@@ -216,7 +230,7 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
       if (!active.current()) return;
       const only = onlySnapshot(list);
       if (only !== null) {
-        await runRestore(source, only.id, active);
+        await runRestore(source, list, only.id, active);
         return;
       }
       setActivitySync(null);
@@ -239,7 +253,7 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
     const current = resultRef.current;
     if (current?.kind !== "dates") return;
     if (activityRef.current?.kind === "picking" && activityRef.current.key === current.source.key) return;
-    await runRestore(current.source, snapshotId);
+    await runRestore(current.source, current.list, snapshotId);
   };
 
   const updateRegistration = (report: RestoreReport, unregistered: RestoreReport["unregistered"]) => {
@@ -278,8 +292,10 @@ export function useSnapshotRestore(
   const { t } = useTranslation("backup", { keyPrefix: "restore" });
   const present = useIsPresent();
   const target = from === "folder" ? undefined : from.target;
+  // 读日期和恢复的报错只跟这一行走，重试时不清掉备份、导出等其他操作的错误。
+  const [failure, setFailure] = useState<string | null>(null);
   const session = useSnapshotRestoreSession<string>({
-    onError,
+    onError: (error) => setFailure(errorText(error)),
     isValid:
       from === "folder"
         ? undefined
@@ -288,6 +304,7 @@ export function useSnapshotRestore(
 
   // 设置切页时旧页还会留在退场动画里。退出或换位置即作废，换回原路径也不接着用。
   useLayoutEffect(() => {
+    setFailure(null);
     if (!present || target === null) return;
     session.close();
     return () => {
@@ -295,15 +312,17 @@ export function useSnapshotRestore(
     };
   }, [present, target, session.close]);
 
-  const open = () =>
-    session.open(
+  const open = () => {
+    setFailure(null);
+    return session.open(
       from === "folder" ? chooseFolder : { key: from.target ?? "", list: backupSnapshots, restore: restoreBackup },
     );
+  };
 
   const { result, listed, busy } = session;
   const { snapshots, unreadable } = listed?.list ?? { snapshots: [], unreadable: [] };
   const dates = snapshots.length + unreadable.length;
-  const shown = result !== null || busy;
+  const shown = result !== null || busy || failure !== null;
   const view = shown && (
     <>
       {listed !== null && dates === 0 && <EmptyState size="list" spaced title={t("empty")} />}
@@ -317,7 +336,10 @@ export function useSnapshotRestore(
                 className="k-btn is-sm"
                 disabled={busy}
                 aria-label={t("snapshotLabel", { at: stampText(s.createdAt) })}
-                onClick={() => void session.restore(s.id)}
+                onClick={() => {
+                  setFailure(null);
+                  void session.restore(s.id);
+                }}
               >
                 <span className="k-label">{stampText(s.createdAt)}</span>
               </button>
@@ -345,10 +367,18 @@ export function useSnapshotRestore(
           ))}
         </ul>
       )}
+      {failure !== null && (
+        <p className="k-error-text" role="alert">
+          {failure}
+        </p>
+      )}
       {busy && (
         <p>
           <RestoreProgress busyText={t("busy")} onError={onError} />
         </p>
+      )}
+      {result?.kind === "done" && result.createdAt && (
+        <p className="k-description">{t("restoredFrom", { at: stampText(result.createdAt) })}</p>
       )}
       {result?.kind === "done" && (
         <RestoreResult
