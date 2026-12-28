@@ -5,6 +5,19 @@ import { type PaletteColor, readPalette } from "./imagePalette";
 const REMEMBERED = 300;
 const remembered = new Map<string, PaletteColor[]>();
 
+/** 只通知正在等同一张图的预览。命中旧色卡不能证明现在还能读图，不发通知。 */
+const loaded = new Set<(url: string) => void>();
+
+export function onPaletteImageLoad(url: string, retry: () => void) {
+  const listener = (src: string) => {
+    if (src === url) retry();
+  };
+  loaded.add(listener);
+  return () => {
+    loaded.delete(listener);
+  };
+}
+
 function remember(address: string, colors: PaletteColor[]) {
   if (remembered.size >= REMEMBERED) remembered.delete(remembered.keys().next().value!);
   remembered.set(address, colors);
@@ -27,6 +40,7 @@ export function usePalette(address: string, urlOf: (address: string) => string |
     const image = new Image();
     image.crossOrigin = "anonymous";
     image.onload = () => {
+      for (const notify of loaded) notify(url);
       let colors: PaletteColor[] = [];
       try {
         colors = readPalette(image);
