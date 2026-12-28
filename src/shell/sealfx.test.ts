@@ -184,3 +184,20 @@ it("一批封印在一次 DOM 插入里提交，慢放与统计仍按整批报�
   expect(report).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ kind: "seal", ghosts: MAX_GHOSTS }));
   expect(fx.active).toBe(false);
 });
+
+it("空封印没有帧开销，已有的释放仍能原地折返", () => {
+  const fx = new SealFx(host);
+  const frame = vi.spyOn(window, "requestAnimationFrame");
+  fx.seal([], BOOK);
+  expect(frame).not.toHaveBeenCalled();
+  const land = vi.fn();
+  fx.release([{ id: "a", src: "a.png", w: 100, h: 100, target: () => BOOK }], BOOK, land);
+  vi.advanceTimersByTime(RELEASE.flyAt + 160);
+  const [ghost] = ghosts();
+  fx.seal([], BOOK);
+  expect(ghosts()).toEqual([ghost]);
+  vi.advanceTimersByTime(SEAL.fly + 200);
+  expect(land).not.toHaveBeenCalled();
+  expect(fx.active).toBe(false);
+  frame.mockRestore();
+});

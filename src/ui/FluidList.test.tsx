@@ -1,3 +1,4 @@
+import { Profiler } from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { resize } from "../test/platform";
@@ -139,4 +140,34 @@ it("列表同高换序时空隙点击仍落到指针下的行", () => {
   act(() => vi.advanceTimersToNextFrame());
   fireEvent.click(root);
   expect(pick.mock.calls).toEqual([["b"]]);
+});
+
+it("跨行只移动同一块高亮，列表不再为悬停提交 React 更新", () => {
+  vi.useFakeTimers();
+  const commit = vi.fn();
+  const { container } = render(
+    <Profiler id="hover" onRender={commit}>
+      <FluidList indented>
+        <FluidRow index={0}>A</FluidRow>
+        <FluidRow index={1}>B</FluidRow>
+      </FluidList>
+    </Profiler>,
+  );
+  commit.mockClear();
+  const rows = container.querySelectorAll<HTMLElement>(".k-fluid-row");
+  rows.forEach((row, i) => {
+    Object.defineProperties(row, {
+      offsetWidth: { value: 200 - 16 * i },
+      offsetLeft: { value: 16 * i },
+      offsetTop: { value: 32 * i },
+      offsetHeight: { value: 30 + 3 * i },
+    });
+    fireEvent.mouseMove(row);
+    act(() => vi.advanceTimersToNextFrame());
+  });
+  const pill = container.querySelector<HTMLElement>(".k-fluid-pill")!;
+  expect(pill.style.width).toBe("200px");
+  expect(pill.style.height).toBe("30px");
+  expect(pill.style.transform).toBe("translate(16px, 32px) scale(0.92, 1.1)");
+  expect(commit).not.toHaveBeenCalled();
 });

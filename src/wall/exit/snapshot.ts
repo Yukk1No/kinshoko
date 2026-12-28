@@ -1,211 +1,114 @@
 import { intersects } from "../core/motion";
-// 卸载前同步采集可见卡片与角标快照，按 2x / DPR 绘制离屏 2D 画布（含精确圆角与安全模式遮蔽）。
-import { parseBorderRadius, parseCornerExponent, traceCornerPath } from "./geometry";
-import {
-  MAX_EXIT_GHOSTS,
-  type BadgeSnapshot,
-  type CardSnapshot,
-  type ExitTheme,
-  type NeighborCandidate,
-} from "./types";
+import { clamp, parseBorderRadius, parseCornerExponent, traceCornerPath } from "./geometry";
+import { MAX_EXIT_GHOSTS, type CardSnapshot, type ExitTheme, type NeighborCandidate } from "./types";
 
-const FOCUSABLE_SELECTOR =
-  "a[href], area[href], button, input, select, textarea, summary, iframe, [tabindex], [contenteditable]";
+type Picture = { img: HTMLImageElement | null; placeholderUrl: string | null };
+type Paint = Omit<CardSnapshot, "id" | "x" | "y" | "canvas" | "badges"> &
+  Picture & { cardCss: string; veilCss: string };
+export type Source = Omit<CardSnapshot, "canvas"> & Paint & { shape: string };
 
-/** 计算 `object-fit: contain` 在目标盒内的精确绘制矩形。 */
-function containRect(img: HTMLImageElement, width: number, height: number) {
-  const scale = Math.min(width / img.naturalWidth, height / img.naturalHeight);
-  const w = img.naturalWidth * scale;
-  const h = img.naturalHeight * scale;
-  return { x: (width - w) / 2, y: (height - h) / 2, w, h };
-}
-
-/** 采集一张卡片角上看得见的标记（`.card-count` / `.card-sources` / `.card-check`）。 */
-function captureCardBadges(nodes: HTMLElement[], hostRect: DOMRect): BadgeSnapshot[] {
-  const badges: BadgeSnapshot[] = [];
-  for (const node of nodes) {
-    const cs = getComputedStyle(node);
-    if (cs.visibility === "hidden" || Number.parseFloat(cs.opacity) <= 0.01) continue;
-    const rect = node.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) continue;
-    const clone = node.cloneNode(true) as HTMLElement;
-    clone.classList.add("wall-exit-badge");
-    // 封面小时收起的图标或文字靠尺寸容器藏着，离场层里没有这个容器：照现在的样子去掉。
-    [...node.children].forEach((child, i) => {
-      if (getComputedStyle(child).display === "none") (clone.children[i] as HTMLElement).style.display = "none";
-    });
-    clone.setAttribute("aria-hidden", "true");
-    // 克隆角标仍为原生 button 等可聚焦节点，必须显式移出键盘 Tab 顺序。
-    clone.tabIndex = -1;
-    for (const focusable of clone.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)) {
-      focusable.tabIndex = -1;
-    }
-    const x = rect.left - hostRect.left;
-    const y = rect.top - hostRect.top;
-    const { width, height } = rect;
-    clone.style.cssText += `left:${x}px;top:${y}px;width:${width}px;height:${height}px;margin:0;transform:none`;
-    badges.push({ clone, x, y, width, height, baseTransform: "none" });
-  }
-  return badges;
-}
-
-// Preserve the opaque base and safety veil even if the thumbnail cannot be drawn.
-type Paint = Pick<CardSnapshot, "width" | "height" | "radius" | "cornerExponent" | "veiled"> & {
-  cardCss: string;
-  veilCss: string;
-  img: HTMLImageElement | null;
-  placeholderUrl: string | null;
-};
-
-export function renderCardSnapshotCanvas(paint: Paint): HTMLCanvasElement {
-  const { width, height, radius, cornerExponent, cardCss, veilCss, img, veiled, placeholderUrl } = paint;
-  const dpr = Math.min(3, Math.max(2, window.devicePixelRatio || 1));
+export function renderCardSnapshotCanvas(p: Paint) {
+  const { width, height, img, veiled, placeholderUrl } = p;
+  const dpr = clamp(window.devicePixelRatio, 2, 3);
   const canvas = document.createElement("canvas");
   canvas.width = Math.max(1, Math.round(width * dpr));
   canvas.height = Math.max(1, Math.round(height * dpr));
-
   const ctx = canvas.getContext("2d");
   if (!ctx) return canvas;
-
-  ctx.save();
   ctx.scale(dpr, dpr);
-  traceCornerPath(ctx, 0, 0, width, height, radius, cornerExponent);
+  traceCornerPath(ctx, 0, 0, width, height, p.radius, p.cornerExponent);
   ctx.clip();
-
-  // 卡片中性灰底色（`--card`）
-  ctx.fillStyle = cardCss;
+  ctx.fillStyle = p.cardCss;
   ctx.fillRect(0, 0, width, height);
 
   const ready = img?.complete && img.naturalWidth && img.naturalHeight;
-  const source = ready ? img : !veiled && placeholderUrl ? new Image() : null;
-  if (source) {
-    if (!ready) source.src = placeholderUrl!;
-    if (source.complete && source.naturalWidth) {
-      const fit = ready
-        ? containRect(source, width, height)
-        : { x: -width * 0.075, y: -height * 0.075, w: width * 1.15, h: height * 1.15 };
-      ctx.save();
-      try {
-        // Canvas filters operate in backing-store pixels even under ctx.scale.
-        if (veiled || !ready) ctx.filter = `blur(${(veiled ? 14 : 12) * dpr}px)`;
-        ctx.drawImage(source, fit.x, fit.y, fit.w, fit.h);
-      } catch {
-        // 忽略失败：缩略图受限或解码失败时保留中性底色，仍叠加安全遮罩。
-      } finally {
-        ctx.restore();
-      }
+  const source = ready ? img : !veiled && placeholderUrl ? Object.assign(new Image(), { src: placeholderUrl }) : null;
+  if (source?.complete && source.naturalWidth) {
+    const scale = Math.min(width / source.naturalWidth, height / source.naturalHeight);
+    const w = ready ? source.naturalWidth * scale : width * 1.15;
+    const h = ready ? source.naturalHeight * scale : height * 1.15;
+    try {
+      // Canvas filters use backing pixels even after scale().
+      if (veiled || !ready) ctx.filter = `blur(${(veiled ? 14 : 12) * dpr}px)`;
+      ctx.drawImage(source, (width - w) / 2, (height - h) / 2, w, h);
+    } catch {
+      // 忽略失败：缩略图受限或解码失败时保留不透明底色，仍按需叠加安全遮罩。
     }
+    ctx.filter = "none";
   }
-
   if (veiled) {
     ctx.globalAlpha = 0.92;
-    ctx.fillStyle = veilCss;
+    ctx.fillStyle = p.veilCss;
     ctx.fillRect(0, 0, width, height);
   }
-
-  ctx.restore();
   return canvas;
 }
 
-function extractPlaceholderUrl(el: HTMLElement): string | null {
-  const bg = el.querySelector<HTMLElement>(":scope > .card-placeholder")?.style.backgroundImage ?? "";
-  const match = /url\(["']?(data:[^"')]+)["']?\)/.exec(bg);
-  return match?.[1] ?? null;
+const focusable = "a[href],area[href],button,input,select,textarea,summary,iframe,[tabindex],[contenteditable]";
+function badges(nodes: HTMLElement[], host: DOMRect, offset: number) {
+  return nodes.flatMap((node) => {
+    const cs = getComputedStyle(node);
+    if (cs.visibility === "hidden" || parseFloat(cs.opacity) <= 0.01) return [];
+    const { left, top, width, height } = node.getBoundingClientRect();
+    if (!width || !height) return [];
+    const clone = node.cloneNode(true) as HTMLElement;
+    clone.classList.add("wall-exit-badge");
+    // Preserve container-query visibility outside the original card.
+    [...node.children].forEach((child, i) => {
+      if (getComputedStyle(child).display === "none") (clone.children[i] as HTMLElement).style.display = "none";
+    });
+    clone.ariaHidden = "true";
+    for (const el of [clone, ...clone.querySelectorAll<HTMLElement>(focusable)]) el.tabIndex = -1;
+    clone.style.cssText += `left:${left - host.left}px;top:${top - host.top + offset}px;width:${width}px;height:${height}px;margin:0;transform:none`;
+    return [clone];
+  });
 }
 
-// 一次遍历挂载窗口，删除列表可以包含任意多未挂载的格子。
-export function indexWall(scroller: HTMLElement, host: HTMLElement) {
-  const items = new Map<string, HTMLElement>();
-  const controls = new Map<string, HTMLElement[]>();
-  for (const el of scroller.querySelectorAll<HTMLElement>("[data-wall-item], [data-wall-control]")) {
-    const { wallItem, wallControl } = el.dataset;
-    if (wallItem) items.set(wallItem, el);
-    if (wallControl) {
-      const group = controls.get(wallControl);
-      if (group) group.push(el);
-      else controls.set(wallControl, [el]);
-    }
-  }
-  return { items, controls, hostRect: host.getBoundingClientRect(), view: scroller.getBoundingClientRect() };
-}
-
-export type Source = Omit<CardSnapshot, "canvas"> & { paint: Omit<Paint, keyof CardSnapshot> & { shape: string } };
-
-export function rasterize({ paint, ...card }: Source): CardSnapshot {
-  return { ...card, canvas: renderCardSnapshotCanvas({ ...card, ...paint }) };
-}
-
-export function captureRemovalSnapshots(
-  scroller: HTMLElement,
-  host: HTMLElement,
-  ids: readonly string[],
-  theme: ExitTheme,
-) {
-  return readCards(indexWall(scroller, host), ids, theme).map(rasterize);
-}
-
-export function readCards(
-  { items, controls, hostRect, view }: ReturnType<typeof indexWall>,
-  ids: readonly string[],
-  theme: ExitTheme,
-) {
-  const snapshots: Source[] = [];
+// One mounted-window scan, preserving deletion order for the three Peel slots.
+type View = { host: DOMRect; theme: ExitTheme; offset: number };
+export function readWall(scroller: HTMLElement, ids: readonly string[], { host, theme, offset }: View) {
+  const view = scroller.getBoundingClientRect();
+  const nodes = scroller.querySelectorAll<HTMLElement>("[data-wall-item], [data-wall-control]");
+  const controls = Map.groupBy(nodes, (node) => node.dataset.wallControl);
+  const items = new Map((controls.get(undefined) ?? []).map((el) => [el.dataset.wallItem!, el]));
+  const cards: Source[] = [];
   for (const id of ids) {
-    if (snapshots.length >= MAX_EXIT_GHOSTS) break;
     const el = items.get(id);
-    if (!el) continue;
-    const faceEl = el.querySelector<HTMLElement>(":scope > .stack-cover") ?? el;
-    const rect = faceEl.getBoundingClientRect();
+    items.delete(id);
+    if (!el || cards.length === MAX_EXIT_GHOSTS) continue;
+    const face = el.querySelector<HTMLElement>(":scope > .stack-cover") ?? el;
+    const rect = face.getBoundingClientRect();
     if (!intersects(rect, view)) continue;
-    const cs = getComputedStyle(faceEl);
+    const { left, top, width, height } = rect;
+    const cs = getComputedStyle(face);
     const shape = cs.getPropertyValue("corner-shape");
-    const bgColor = cs.backgroundColor;
-    const cardCss = bgColor && bgColor !== "rgba(0, 0, 0, 0)" && bgColor !== "transparent" ? bgColor : theme.cardCss;
+    const bg = cs.backgroundColor;
+    const img = face.querySelector<HTMLImageElement>(":scope > img");
     const veiled = el.dataset.veiled === "true";
-    const img = faceEl.querySelector<HTMLImageElement>(":scope > img");
-    const placeholderUrl = veiled || (img?.complete && img.naturalWidth) ? null : extractPlaceholderUrl(faceEl);
-    snapshots.push({
-      id,
-      x: rect.left - hostRect.left,
-      y: rect.top - hostRect.top,
-      width: rect.width,
-      height: rect.height,
-      radius: parseBorderRadius(cs.borderRadius, rect.width, rect.height),
+    const ready = veiled || (img?.complete && img.naturalWidth);
+    const placeholder = ready ? null : face.querySelector<HTMLElement>(":scope > .card-placeholder");
+    const box = { id, width, height, x: left - host.left, y: top - host.top };
+    const paint = { img, shape, veiled, veilCss: theme.veilCss };
+    cards.push({
+      ...box,
+      ...paint,
+      radius: parseBorderRadius(cs.borderRadius, width, height),
       cornerExponent: parseCornerExponent(shape),
-      veiled,
-      paint: { img, shape, cardCss, veilCss: theme.veilCss, placeholderUrl },
-      badges: captureCardBadges(controls.get(id) ?? [], hostRect),
+      cardCss: bg && bg !== "rgba(0, 0, 0, 0)" && bg !== "transparent" ? bg : theme.cardCss,
+      placeholderUrl: placeholder?.style.backgroundImage.match(/url\(["']?(data:[^"')]+)["']?\)/)?.[1] ?? null,
+      badges: badges(controls.get(id) ?? [], host, offset),
     });
   }
-
-  return snapshots;
-}
-
-/**
- * 卸载前同步收集视口内不在被删集合里的相邻卡片候选，供 Peel 揭离期拉扯未重排邻居。
- */
-export function collectNeighborCandidates(
-  scroller: HTMLElement,
-  host: HTMLElement,
-  removingIds: ReadonlySet<string>,
-  index = indexWall(scroller, host),
-): NeighborCandidate[] {
-  const { hostRect, view: viewRect, items } = index;
-  const candidates: NeighborCandidate[] = [];
-
-  for (const [id, node] of items) {
-    if (removingIds.has(id)) continue;
-    const rect = node.getBoundingClientRect();
-    if (!rect.width || !rect.height || rect.bottom < viewRect.top - 120 || rect.top > viewRect.bottom + 120) continue;
-    candidates.push({
-      id,
-      el: node,
-      cx: rect.left - hostRect.left + rect.width / 2,
-      cy: rect.top - hostRect.top + rect.height / 2,
-      prevLeft: node.style.left,
-      prevTop: node.style.top,
-    });
+  function candidates() {
+    const near: NeighborCandidate[] = [];
+    for (const [id, el] of items) {
+      const r = el.getBoundingClientRect();
+      if (!r.width || !r.height || r.bottom < view.top - 120 || r.top > view.bottom + 120) continue;
+      const cx = r.left - host.left + r.width / 2;
+      const cy = r.top - host.top + r.height / 2;
+      near.push({ id, el, cx, cy, prevLeft: el.style.left, prevTop: el.style.top });
+    }
+    return near;
   }
-
-  return candidates;
+  return { cards, candidates };
 }

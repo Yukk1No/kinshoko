@@ -1,126 +1,109 @@
-// Adapted from fluid-functionalism (https://github.com/mickadesign/fluid-functionalism), MIT License,
-// Copyright (c) 2026 Micka Touillaud. Specialized for Kinshoko's vertical FluidList.
-import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent, type RefObject } from "react";
+// Adapted from fluid-functionalism (MIT), Copyright (c) 2026 Micka Touillaud.
+import type { MouseEvent } from "react";
+import { spring as generate } from "motion";
+import { spring } from "../../motion";
 
 const ROW = "[data-fluid-index]";
 const CONTROL = "input, textarea, select, button, a, summary, [contenteditable], [role='textbox'], [role='searchbox'], [role='button']";
+// Sample the Motion token once. The global reduced-motion rule zeroes CSS transitions.
+const duration = spring.moderate.duration * 1000;
+const curve = generate({ duration, bounce: spring.moderate.bounce, keyframes: [0, 1] });
+const easing = Array.from({ length: 21 }, (_, i) => curve.next(duration * i / 20).value).join(",");
 
-// In the indent or a gap, search visible rows in DOM order. A hit beats
-// nearest center, and equal distances favor the earlier row.
+// Only gaps need a search. Prefer a hit, then nearest center, with ties going up.
 function nearest(root: HTMLElement, y: number) {
   const rows = root.querySelectorAll<HTMLElement>(`${ROW}:not([inert], [inert] *)`);
-  let low = 0;
-  let high = rows.length;
   let best: HTMLElement | null = null;
   let distance = Infinity;
-  while (low < high) {
-    const i = (low + high) >>> 1;
-    const row = rows[i];
-    const { top, bottom } = row.getBoundingClientRect();
-    if (y >= top && y <= bottom) return row;
+  for (let lo = 0, hi = rows.length; lo < hi;) {
+    const i = (lo + hi) >>> 1;
+    const { top, bottom } = rows[i].getBoundingClientRect();
+    if (top <= y && y <= bottom) return rows[i];
     const d = Math.abs(y - (top + bottom) / 2);
     if (d < distance || (d === distance && top < y)) {
-      best = row;
+      best = rows[i];
       distance = d;
     }
-    if (y < top) high = i;
-    else low = i + 1;
+    if (y < top) hi = i;
+    else lo = i + 1;
   }
   return best;
 }
 
-// Layout coordinates ignore in-flight transforms on ancestors.
-function measure(root: HTMLElement, row: HTMLElement) {
-  const width = row.offsetWidth;
-  const height = row.offsetHeight;
-  if (!width || !height) return null;
-  let top = row.offsetTop;
-  let left = row.offsetLeft;
-  let el = row.offsetParent as HTMLElement | null;
-  while (el && el !== root && root.contains(el)) {
-    top += el.offsetTop + el.clientTop;
-    left += el.offsetLeft + el.clientLeft;
-    el = el.offsetParent as HTMLElement | null;
+export function fluidHover(indented: boolean, gapClick: boolean) {
+  let root: HTMLElement, target: Element, y: number;
+  let active: HTMLElement | null = null;
+  let pill: HTMLSpanElement | null = null, width: number, height: number;
+  let frame = 0;
+  let observer: ResizeObserver;
+  const schedule = () => { frame ||= requestAnimationFrame(update); };
+  function leave() {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    observer.disconnect();
+    target = root;
+    delete root.dataset.fluidHoverActiveIndex;
+    pill?.remove();
+    active = pill = null;
   }
-  return { row, index: row.dataset.fluidIndex, top, left, width, height };
-}
-
-export type Highlight = NonNullable<ReturnType<typeof measure>>;
-
-export function useFluidHover(ref: RefObject<HTMLElement | null>, gapClick: boolean, layoutKey?: string) {
-  const [highlight, setHighlight] = useState<Highlight | null>(null);
-  const active = highlight?.row;
-  const frame = useRef(0);
-  const pointer = useRef<{ target: Element; y: number } | null>(null);
-  const schedule = useCallback(() => {
-    if (frame.current || !pointer.current) return;
-    frame.current = requestAnimationFrame(() => {
-      frame.current = 0;
-      const root = ref.current;
-      const point = pointer.current;
-      if (!root || !point) return;
-      const direct = point.target.closest<HTMLElement>(ROW);
-      const row = direct && root.contains(direct) && !direct.closest("[inert]") ? direct : nearest(root, point.y);
-      const next = row && measure(root, row);
-      setHighlight((prev) =>
-        prev && next && prev.row === next.row && prev.index === next.index && prev.top === next.top && prev.left === next.left &&
-        prev.width === next.width && prev.height === next.height ? prev : next,
-      );
-    });
-  }, [ref]);
-
-  // A folded or removed row must relinquish its highlight before the next click.
-  useLayoutEffect(() => {
-    if (active && (!ref.current?.contains(active) || active.closest("[inert]"))) {
-      pointer.current = null;
-      setHighlight(null);
-    } else if (active && active.dataset.fluidIndex !== highlight.index && pointer.current) {
-      // Keyed rows can swap without resizing. Re-pick at the pointer, not the old DOM node.
-      pointer.current.target = ref.current!;
-      schedule();
+  function update() {
+    frame = 0;
+    const direct = target.closest<HTMLElement>(ROW);
+    const row = direct && root.contains(direct) && !direct.closest("[inert]") ? direct : nearest(root, y);
+    if (!row) return leave();
+    const { offsetWidth: w, offsetHeight: h } = row;
+    if (!w || !h) return leave();
+    // Layout coordinates ignore transforms on moving ancestors.
+    let top = row.offsetTop, left = row.offsetLeft;
+    for (let el = row.offsetParent; el instanceof HTMLElement && el !== root && root.contains(el); el = el.offsetParent) {
+      top += el.offsetTop + el.clientTop;
+      left += el.offsetLeft + el.clientLeft;
     }
-  });
-  useLayoutEffect(() => {
-    if (!active) return;
-    active.setAttribute("data-fluid-hover-active", "");
-    const observer = new ResizeObserver(schedule);
-    observer.observe(ref.current!);
-    observer.observe(active);
-    return () => {
-      active.removeAttribute("data-fluid-hover-active");
-      observer.disconnect();
-    };
-  }, [active, ref, schedule]);
-  useLayoutEffect(() => {
-    schedule();
-    return () => {
-      cancelAnimationFrame(frame.current);
-      frame.current = 0;
-    };
-  }, [layoutKey, schedule]);
-
+    if (!pill) {
+      width = w;
+      height = h;
+      pill = document.createElement("span");
+      pill.className = "k-fluid-pill";
+      pill.ariaHidden = "true";
+      pill.style.cssText = `top:0;height:${h}px;transform-origin:0 0;transition:transform ${duration}ms linear(${easing})`;
+      if (indented) pill.style.width = `${w}px`;
+      root.prepend(pill);
+      observer.observe(root);
+    }
+    if (active && active !== row) observer.unobserve(active);
+    if (active !== row) observer.observe(row);
+    active = row;
+    if (stale()) root.dataset.fluidHoverActiveIndex = row.dataset.fluidIndex;
+    pill.style.transform = `translate(${indented ? left : 0}px, ${top}px) scale(${indented ? w / width : 1}, ${h / height})`;
+  }
+  const stale = () => active?.dataset.fluidIndex !== root.dataset.fluidHoverActiveIndex;
   return {
-    highlight,
+    validate() {
+      if (active && (!root.contains(active) || active.closest("[inert]"))) leave();
+      else if (active && stale()) {
+        target = root;
+        schedule();
+      }
+    },
     handlers: {
-      "data-fluid-hover-active-index": highlight?.index,
-      onMouseMove(e: MouseEvent<HTMLElement>) {
-        const target = e.target as Element;
-        if (!e.currentTarget.contains(target)) return;
-        pointer.current = { target, y: e.clientY };
+      ref(el: HTMLDivElement | null) {
+        if (!el) return;
+        root = el;
+        observer = new ResizeObserver(schedule);
+        return leave;
+      },
+      onMouseMove(e: MouseEvent) {
+        if (!root.contains(e.target as Element)) return;
+        target = e.target as Element;
+        y = e.clientY;
         if (!active?.contains(target)) schedule();
       },
-      onMouseLeave() {
-        pointer.current = null;
-        cancelAnimationFrame(frame.current);
-        frame.current = 0;
-        setHighlight(null);
-      },
-      onClick(e: MouseEvent<HTMLElement>) {
-        const target = e.target as Element;
-        if (!gapClick || !active || !e.currentTarget.contains(target) || !e.currentTarget.contains(active)) return;
-        if (active.dataset.fluidIndex !== highlight.index || active.closest("[inert]")) return;
-        if (target.closest(ROW) || target.closest(CONTROL)) return;
-        (active.querySelector<HTMLElement>("button, a[href], [role='button']") ?? active).click();
+      onMouseLeave: leave,
+      onClick(e: MouseEvent) {
+        const hit = e.target as Element;
+        if (!gapClick || !active || stale() || !root.contains(active) || active.closest("[inert]")) return;
+        if (root.contains(hit) && !hit.closest(`${ROW},${CONTROL}`))
+          (active.querySelector<HTMLElement>("button, a[href], [role='button']") ?? active).click();
       },
     },
   };
