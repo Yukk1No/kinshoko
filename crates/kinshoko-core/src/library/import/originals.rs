@@ -187,7 +187,7 @@ pub(super) fn abandon(inner: &Inner, pending: Pending) {
     let root = inner.root.clone();
     let _ = inner
         .writer
-        .run(move |conn| crate::library::recovery::undo(conn, &root, &pending));
+        .run(move |conn| crate::library::recovery::undo(conn, &root, &[pending]));
 }
 
 /// 一个导入项的 pending 记录：发布原文件前写入，与参考图同一个事务结束。
@@ -248,13 +248,21 @@ mod batch_recovery_tests {
             .collect()
     }
 
-    fn write_inputs(root: &Path) {
-        for i in 0..3 {
+    fn write_inputs(root: &Path) -> [PathBuf; 3] {
+        [0, 1, 2].map(|i| {
             let path = root.with_file_name(format!("batch-{i}.png"));
             image::RgbaImage::from_pixel(5, 5, image::Rgba([i, 0, 2, 255]))
-                .save(path)
+                .save(&path)
                 .unwrap();
-        }
+            path
+        })
+    }
+
+    fn reject_middle_image(library: &Library) {
+        library.inner.writer.run(|conn| conn.execute_batch(
+            "CREATE TRIGGER reject_middle BEFORE INSERT ON image WHEN NEW.original_name='batch-1.png'
+             BEGIN SELECT RAISE(ABORT,'middle item rejected'); END;"
+        )).unwrap();
     }
 
     #[test]
@@ -263,10 +271,7 @@ mod batch_recovery_tests {
         let root = temp.path().join("library");
         let library = Library::create(&root, "batch").unwrap();
         write_inputs(&root);
-        library.inner.writer.run(|conn| conn.execute_batch(
-            "CREATE TRIGGER reject_middle BEFORE INSERT ON image WHEN NEW.original_name='batch-1.png'
-             BEGIN SELECT RAISE(ABORT,'middle item rejected'); END;"
-        )).unwrap();
+        reject_middle_image(&library);
         let first = prepared(&library);
         // A separately opened writer must leave another import's live staging files alone.
         let second = Library::open(&root).unwrap();
@@ -296,6 +301,141 @@ mod batch_recovery_tests {
         panic!("batch fault point was not reached");
     }
 
+    fn crash_batch(root: &Path, point: &str, hit: usize) {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--ignored",
+                "--exact",
+                "library::import::originals::batch_recovery_tests::publish_until_crash",
+            ])
+            .env("KINSHOKO_BATCH_ROOT", root)
+            .env("KINSHOKO_FAULT", format!("{point}@{hit}"))
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(99), "{point}@{hit}");
+    }
+
+    #[test]
+    fn abandoning_one_item_preserves_another_batch_even_for_the_same_source() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("library");
+        let paths = write_inputs(&root);
+        let library = Library::create(&root, "batch").unwrap();
+        crash_batch(&root, fault::IMPORT_AFTER_PENDING, 1);
+
+        // This writer was already open when the other process crashed.
+        reject_middle_image(&library);
+        let report = library
+            .import(ImportSource {
+                paths: vec![paths[1].clone()],
+            })
+            .wait();
+        assert!(matches!(
+            &report.items[0].outcome,
+            ImportOutcome::ReadFailed { reason } if reason.to_string().contains("middle item rejected")
+        ));
+        drop(library);
+
+        let again = Library::open(&root).unwrap();
+        assert_eq!(again.recovery().interrupted, paths);
+        assert!(again.recovery().orphans.is_empty());
+        assert_eq!(again.sidebar().unwrap().all, 0);
+    }
+
+    #[test]
+    fn a_failed_reconciliation_keeps_both_interrupted_paths_for_retry() {
+        check_reconciliation_retry(|root, staging, bytes| {
+            let mut entries = std::fs::read_dir(staging).unwrap();
+            let staged = entries.next().unwrap().unwrap().path();
+            assert!(entries.next().is_none());
+            drop(entries);
+            assert_eq!(std::fs::read(&staged).unwrap(), bytes[2]);
+
+            // Block removal of the second staging file without relying on permission settings.
+            let held = root.with_file_name("held");
+            std::fs::rename(&staged, &held).unwrap();
+            std::fs::create_dir(&staged).unwrap();
+            assert!(matches!(Library::open(root), Err(Error::Io(_))));
+            std::fs::remove_dir(&staged).unwrap();
+            std::fs::rename(&held, &staged).unwrap();
+        });
+    }
+
+    #[test]
+    fn a_failed_second_delete_keeps_both_interrupted_paths_for_retry() {
+        check_reconciliation_retry(|root, _, _| {
+            let db = rusqlite::Connection::open(root.join(crate::library::DB_FILE)).unwrap();
+            db.execute_batch(
+                "CREATE TRIGGER reject_second BEFORE DELETE ON import_pending
+                 WHEN (SELECT count(*) FROM import_pending) = 1
+                 BEGIN SELECT RAISE(ABORT, 'second delete rejected'); END;",
+            )
+            .unwrap();
+            assert!(matches!(
+                Library::open(root),
+                Err(Error::Db(error)) if error.to_string() == "second delete rejected"
+            ));
+            db.execute_batch("DROP TRIGGER reject_second").unwrap();
+        });
+    }
+
+    fn check_reconciliation_retry(fail_open: impl FnOnce(&Path, &Path, &[Vec<u8>; 3])) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = std::path::absolute(temp.path().join("library")).unwrap();
+        let paths = write_inputs(&root);
+        let read_inputs = || paths.each_ref().map(|path| std::fs::read(path).unwrap());
+        let bytes = read_inputs();
+        let library = Library::create(&root, "batch").unwrap();
+        let committed = library
+            .import(ImportSource {
+                paths: vec![paths[0].clone()],
+            })
+            .wait();
+        let kept_id = committed.items[0].outcome.image_id().unwrap();
+        drop(library);
+
+        // The first image is already in the library. Of the two pending originals,
+        // one has been published and the other is still in staging.
+        crash_batch(&root, fault::IMPORT_AFTER_PUBLISH, 1);
+        let staging = root.join(STAGING_DIR);
+        fail_open(&root, &staging, &bytes);
+
+        let library = Library::open(&root).unwrap();
+        let interrupted = library.recovery().interrupted.clone();
+        assert_eq!(library.sidebar().unwrap().all, 1);
+        assert!(library.recovery().orphans.is_empty());
+        assert_eq!(std::fs::read_dir(&staging).unwrap().count(), 0);
+        assert_eq!(read_inputs(), bytes);
+
+        // Retry only the paths offered on reopen, without selecting the source again.
+        let retry = library
+            .import(ImportSource {
+                paths: interrupted.clone(),
+            })
+            .wait();
+        drop(library);
+        let again = Library::open(&root).unwrap();
+        assert!(again.recovery().interrupted.is_empty());
+        assert!(again.recovery().orphans.is_empty());
+        let original = |id: &str| std::fs::read(again.original_path(id).unwrap()).unwrap();
+        assert_eq!(original(kept_id), bytes[0]);
+        assert_eq!(read_inputs(), bytes);
+        assert_eq!(std::fs::read_dir(&staging).unwrap().count(), 0);
+        assert_eq!(retry.items.len(), interrupted.len());
+        for (item, path) in retry.items.iter().zip(&interrupted) {
+            assert_eq!(&item.path, path);
+            let ImportOutcome::Imported { image_id } = &item.outcome else {
+                panic!("expected a newly imported image: {item:?}");
+            };
+            assert_eq!(original(image_id), std::fs::read(&item.path).unwrap());
+        }
+        assert_eq!(
+            (interrupted.as_slice(), again.sidebar().unwrap().all),
+            (&paths[1..], 3),
+            "retry from the recovery report: {retry:?}"
+        );
+    }
+
     #[test]
     fn interruption_rolls_back_every_uncommitted_intent_and_retry_preserves_order() {
         for point in [
@@ -307,17 +447,7 @@ mod batch_recovery_tests {
             let root = temp.path().join("library");
             drop(Library::create(&root, "batch").unwrap());
             write_inputs(&root);
-            let status = std::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "--ignored",
-                    "--exact",
-                    "library::import::originals::batch_recovery_tests::publish_until_crash",
-                ])
-                .env("KINSHOKO_BATCH_ROOT", &root)
-                .env("KINSHOKO_FAULT", format!("{point}@2"))
-                .status()
-                .unwrap();
-            assert_eq!(status.code(), Some(99));
+            crash_batch(&root, point, 2);
             let library = Library::open(&root).unwrap();
             assert_eq!(library.recovery().interrupted.len(), 3);
             assert!(library.recovery().orphans.is_empty());

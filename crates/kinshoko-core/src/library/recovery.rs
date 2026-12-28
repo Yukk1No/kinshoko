@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use rusqlite::{Connection, params};
+use rusqlite::Connection;
 
 use crate::error_projection::Failure;
 
@@ -43,11 +43,7 @@ pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<RecoveryRe
         .collect::<Result<Vec<_>, _>>()?
     };
 
-    let mut report = RecoveryReport::default();
-    for p in &pending {
-        undo(conn, root, p)?;
-        report.interrupted.push(PathBuf::from(&p.location));
-    }
+    undo(conn, root, &pending)?;
 
     // 永久删除提交后没来得及清除的原文件，接着清。
     for sha in super::permanent_delete::clear_removals(conn, root)? {
@@ -55,7 +51,13 @@ pub(super) fn reconcile(conn: &mut Connection, root: &Path) -> Result<RecoveryRe
     }
 
     crate::diagnostics::took("资料库：对账（中断的导入、待清原文件）", started, None);
-    Ok(report)
+    Ok(RecoveryReport {
+        interrupted: pending
+            .into_iter()
+            .map(|p| PathBuf::from(p.location))
+            .collect(),
+        ..RecoveryReport::default()
+    })
 }
 
 /// Sweep only after open. The publication lock protects files between releasing their
@@ -105,8 +107,27 @@ fn sweep_staging(
     Ok(discarded)
 }
 
-/// 撤回一个未提交的导入项。
-pub(super) fn undo(conn: &mut Connection, root: &Path, p: &Pending) -> Result<(), Error> {
+/// Keep every retry location until the whole batch can be reported. File cleanup
+/// can be replayed, so only the pending deletes need a transaction.
+pub(super) fn undo(conn: &mut Connection, root: &Path, pending: &[Pending]) -> Result<(), Error> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    for p in pending {
+        undo_files(conn, root, p)?;
+    }
+    let tx = conn.transaction()?;
+    {
+        let mut delete = tx.prepare_cached("DELETE FROM import_pending WHERE id = ?1")?;
+        for p in pending {
+            delete.execute([&p.id])?;
+        }
+    }
+    tx.commit()?;
+    Ok(())
+}
+
+fn undo_files(conn: &Connection, root: &Path, p: &Pending) -> Result<(), Error> {
     fn if_present<T>(operation: std::io::Result<T>) -> std::io::Result<Option<T>> {
         match operation {
             Ok(value) => Ok(Some(value)),
@@ -129,7 +150,6 @@ pub(super) fn undo(conn: &mut Connection, root: &Path, p: &Pending) -> Result<()
             if_present(std::fs::remove_file(target))?;
         }
     }
-    conn.execute("DELETE FROM import_pending WHERE id = ?1", params![p.id])?;
     Ok(())
 }
 
