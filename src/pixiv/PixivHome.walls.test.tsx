@@ -223,3 +223,18 @@ describe("新作与推荐两面墙", () => {
     expect(failed.closest('[role="listbox"]')).toBeNull();
   });
 });
+
+it("日榜交接给周榜时保留旧墙，快速切回沿用原节点", async () => {
+  const week = Promise.withResolvers<{ works: []; next: null }>();
+  fake.on("subscription_browse", ({ feed }) =>
+    feed.kind === "ranking" && feed.period === "week" ? week.promise : { works: [work(feed.kind)], next: null },
+  );
+  render(<PixivHome safe={false} />);
+  fireEvent.click(await screen.findByRole("button", { name: "榜单" }));
+  const day = await screen.findByRole("option", { name: "作品ranking，画师" });
+  fireEvent.click(screen.getByRole("button", { name: "周榜" }));
+  expect(day.closest(".pw-view")?.getAttribute("data-held")).toBe("held");
+  fireEvent.click(screen.getByRole("button", { name: "日榜" }));
+  expect(screen.getByRole("option", { name: "作品ranking，画师" })).toBe(day);
+  await act(async () => week.resolve({ works: [], next: null }));
+});

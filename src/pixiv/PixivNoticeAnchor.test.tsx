@@ -176,3 +176,18 @@ describe("订阅页通知锚点", () => {
     await waitFor(() => expect(notice("--k-notice-bottom")).toBe("12px"));
   });
 });
+
+it("切墙及墙内节点增删不会重测通知锚点", async () => {
+  const view = render(
+    <main className="pw-main">
+      <div className="pw-view" />
+      <PixivNoticeAnchor compass={null} active />
+    </main>,
+  );
+  const host = view.container.querySelector("main")!;
+  const measure = vi.spyOn(host, "getBoundingClientRect");
+  host.firstElementChild!.setAttribute("data-away", "");
+  host.append(document.createElement("section"));
+  await act(async () => {});
+  expect(measure).not.toHaveBeenCalled();
+});

@@ -313,6 +313,7 @@
 }
 
 .pw-view[data-away] {
+  content-visibility: hidden;
   position: absolute;
   inset: 0;
   visibility: hidden;
@@ -356,14 +357,16 @@
   top: 0;
   left: 0;
   overflow: hidden;
+  transform-origin: 0 0;
+  border-radius: var(--r);
+  background: var(--canvas-card);
+  box-shadow: var(--hero-lift);
+  will-change: transform;
 }
 
-.pw-flight-plate > [data-face] {
-  position: absolute;
-  top: 0;
-  left: 0;
-  margin: 0;
-  transition: none;
+.pw-flight.is-over-dock .pw-flight-plate {
+  background: var(--glass-bg);
+  box-shadow: var(--island-lift);
 }
 
 .pw-flight-name {
@@ -535,8 +538,8 @@
 /* ---- 画师名单（#461 第 4 步）：和墙上一列一样宽的格子，纸面上的卡。 ---- */
 .pw-artists {
   display: grid;
-  /* 一格和墙上的一列一样宽（`--pw-column`，由墙的密度给）。 */
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--pw-column)), 1fr));
+  grid-template-columns: repeat(var(--pw-dir-columns), minmax(0, 1fr));
+  overflow-anchor: none;
   align-content: start;
   gap: 8px;
   margin: 0;

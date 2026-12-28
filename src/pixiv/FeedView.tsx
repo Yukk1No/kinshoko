@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useEffect, useMemo } from "react";
+import { memo, type ReactNode, useContext, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import type { Feed } from "../bindings/Feed";
@@ -33,16 +33,8 @@ export function FeedView(props: FeedViewProps) {
   return <FeedWall key={JSON.stringify([props.feed, owner])} {...props} />;
 }
 
-function FeedWall({
-  feed,
-  safe,
-  collecting,
-  onArtist,
-  header,
-  onlyUncollected = false,
-  empty: emptyState,
-}: FeedViewProps) {
-  const { t } = useTranslation("subscriptions");
+function FeedWall(props: FeedViewProps) {
+  const { feed, safe, collecting } = props;
   const owner = useContext(BrowseOwner);
   // 藏起来保活的墙不自己翻页，也不在重新登录时续读。
   const active = useContext(WallActiveContext);
@@ -50,49 +42,68 @@ function FeedWall({
   // 读回来的作品按页交给已收账本，筛掉的也交：不问就永远不知道它收没收。墙换掉或卸载时交还。
   const { track } = collecting;
   useEffect(() => track(state.batches), [state.batches, track]);
-  const filter = useUncollectedFilter({
-    on: onlyUncollected,
-    active,
-    feed: state,
-    more: state.more,
-    collected: collecting.collected,
-    lookup: collecting.lookup,
-  });
-  const sections = useMemo<WallSection[]>(() => [{ key: feed.kind, works: filter.works }], [feed.kind, filter.works]);
-  const empty = state.done && !state.loading && !state.error && !filter.checking && !filter.works.length;
-  const { paused } = filter;
-  return (
-    <WallView
-      interaction={state.interaction}
-      sections={sections}
-      safe={safe}
-      collecting={collecting}
-      status={{
-        loading: state.loading || filter.checking,
-        failed: state.error,
-        retry: state.retry,
-        done: state.done,
-        resume: paused ? filter.resume : undefined,
-        empty,
-      }}
-      onNearEnd={active && filter.gateOpen ? state.more : undefined}
-      onArtist={onArtist}
-      header={header}
-      empty={emptyState}
-      footer={
-        paused && (
-          <div className="pw-status" role="status">
-            <span>
-              {paused.found
-                ? t("browse.checkedPages", { count: paused.pages })
-                : t("browse.noMoreUncollected", { count: paused.pages })}
-            </span>
-            <button type="button" className="k-btn is-sm" onClick={filter.resume}>
-              {t("browse.loadMore")}
-            </button>
-          </div>
-        )
-      }
-    />
-  );
+  return <FeedContent {...props} active={active} state={state} />;
 }
+
+// 在途页仍入账，后台不重排窗口。回到前台再一起应用最新页。
+const FeedContent = memo(
+  function FeedContent({
+    feed,
+    safe,
+    collecting,
+    onArtist,
+    header,
+    onlyUncollected = false,
+    empty: emptyState,
+    active,
+    state,
+  }: FeedViewProps & { active: boolean; state: ReturnType<typeof usePixivFeed> }) {
+    const { t } = useTranslation("subscriptions");
+    const filter = useUncollectedFilter({
+      on: onlyUncollected,
+      active,
+      feed: state,
+      more: state.more,
+      collected: collecting.collected,
+      lookup: collecting.lookup,
+    });
+    const sections = useMemo<WallSection[]>(() => [{ key: feed.kind, works: filter.works }], [feed.kind, filter.works]);
+    const empty = state.done && !state.loading && !state.error && !filter.checking && !filter.works.length;
+    const { paused } = filter;
+    return (
+      <WallView
+        interaction={state.interaction}
+        sections={sections}
+        safe={safe}
+        collecting={collecting}
+        status={{
+          loading: state.loading || filter.checking,
+          failed: state.error,
+          retry: state.retry,
+          done: state.done,
+          resume: paused ? filter.resume : undefined,
+          empty,
+        }}
+        onNearEnd={active && filter.gateOpen ? state.more : undefined}
+        onArtist={onArtist}
+        header={header}
+        empty={emptyState}
+        footer={
+          paused && (
+            <div className="pw-status" role="status">
+              <span>
+                {paused.found
+                  ? t("browse.checkedPages", { count: paused.pages })
+                  : t("browse.noMoreUncollected", { count: paused.pages })}
+              </span>
+              <button type="button" className="k-btn is-sm" onClick={filter.resume}>
+                {t("browse.loadMore")}
+              </button>
+            </div>
+          )
+        }
+      />
+    );
+  },
+  (a, b) => !a.active && !b.active && a.safe === b.safe,
+);

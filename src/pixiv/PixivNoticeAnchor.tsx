@@ -5,7 +5,7 @@ import { claimNotice, releaseNotice, writeNotice } from "../wall/WallFloats";
 import { usePixivInspectorContext } from "./PixivInspector";
 
 /** 右下角那一组（图片大小浮岛与打标圆钮）与单独升起或单独放的打标圆钮；让开时（`data-away`）不算。 */
-const CORNERS = ".pw-density:not([data-away]), .pw-tagging:not([data-away])";
+const CORNERS = ".pw-density, .pw-tagging";
 
 /**
  * 订阅页的页面级通知锚点（#959）：综合右下角那一组（图片大小浮岛，圆钮形变升起时连升起的滑条；打标圆钮，#175）、
@@ -27,17 +27,11 @@ export function PixivNoticeAnchor({ compass, active }: { compass: HTMLElement | 
     if (!on || !host) return;
     claimNotice("subscriptions");
     const observer = new ResizeObserver(() => measure());
-    /** 已经在看尺寸的那几件：重新挂上的才再 observe，不重复（重复 observe 会再触发一次）。 */
-    const watched = new WeakSet<Element>();
+    let controls: HTMLElement[] = [];
     const measure = () => {
       const box = host.getBoundingClientRect();
       if (box.width === 0) return;
-      const corners = [...host.querySelectorAll<HTMLElement>(CORNERS)];
-      for (const corner of corners)
-        if (!watched.has(corner)) {
-          watched.add(corner);
-          observer.observe(corner);
-        }
+      const corners = controls.filter((el) => !el.hasAttribute("data-away"));
       const rows = corners.map((corner) => rowTopOf(corner));
       if (compass) rows.push(rowTopOf(compass));
       const inset = corners.length > 0 ? Math.min(...corners.map(insetOf)) : 24;
@@ -52,22 +46,27 @@ export function PixivNoticeAnchor({ compass, active }: { compass: HTMLElement | 
         }),
       );
     };
-    measure();
-    observer.observe(host);
-    if (compass) observer.observe(compass);
-
-    if (panel) observer.observe(panel);
-    // 外框不变而底排变了：换档（`data-tier`）、升起或落下（`data-rising`）、让开（`data-away`），或那一组、打标圆钮
-    // 重新挂上或拿掉（Dock 的兄弟节点）。看属性与那一层的子节点，不看整面墙。
+    const parent = compass?.parentElement ?? host;
     const changes = new MutationObserver(measure);
-    changes.observe(host, {
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["data-rising", "data-away", "data-tier", "data-raised"],
+    const bind = () => {
+      changes.disconnect();
+      observer.disconnect();
+      observer.observe(host);
+      if (compass) observer.observe(compass);
+      if (panel) observer.observe(panel);
+      controls = [...parent.querySelectorAll<HTMLElement>(CORNERS)];
+      for (const el of controls) {
+        observer.observe(el);
+        changes.observe(el, { attributeFilter: ["data-rising", "data-away", "data-tier", "data-raised"] });
+      }
+      measure();
+    };
+    bind();
+    const remounts = new MutationObserver((records) => {
+      for (const { addedNodes, removedNodes } of records)
+        if ([...addedNodes, ...removedNodes].some((el) => el instanceof Element && el.matches(CORNERS))) return bind();
     });
-    // 同一个观察者对同一个节点再 observe 会换掉上面的选项：子节点另用一个。
-    const remounts = new MutationObserver(measure);
-    remounts.observe(compass?.parentElement ?? host, { childList: true });
+    remounts.observe(parent, { childList: true });
     window.addEventListener("resize", measure);
     return () => {
       observer.disconnect();

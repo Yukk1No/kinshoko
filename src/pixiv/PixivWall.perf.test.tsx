@@ -1,3 +1,6 @@
+import { HeldViews, useViewReady } from "./HeldViews";
+import * as browse from "../ipc/pixivBrowse";
+import { FeedbackContext, useFeedback } from "./useFeedback";
 import { Profiler } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
@@ -167,4 +170,72 @@ describe("PixivWall 滚动性能与边沿触发", () => {
     expect(secondCollect).toHaveBeenCalledTimes(1);
     expect(secondCollect.mock.calls[0]?.[0]?.id).toBe("1");
   });
+});
+
+it("学习其他画师不重画作品，收藏只重画目标作品", async () => {
+  const sections = [{ key: "rec", works: Array.from({ length: 10 }, (_, i) => makeWork(i)) }];
+  let feedback: ReturnType<typeof useFeedback>;
+  function Wall() {
+    feedback = useFeedback();
+    return (
+      <FeedbackContext value={feedback}>
+        <PixivWall sections={sections} safe={false} />
+      </FeedbackContext>
+    );
+  }
+  const src = vi.spyOn(browse, "pixivImageSrc");
+  const write = vi.spyOn(browse, "subscriptionSetBookmark").mockResolvedValue(undefined);
+  try {
+    render(<Wall />);
+    expect(src.mock.calls.length).toBeGreaterThan(1);
+    src.mockClear();
+    const unbookmark = feedback!.unbookmark;
+    act(() => feedback.learn([["unrelated", true]]));
+    expect(src).not.toHaveBeenCalled();
+    await act(async () => {
+      await feedback.setBookmark(sections[0].works[0], true);
+    });
+    expect(feedback!.unbookmark).toBe(unbookmark);
+    expect(new Set(src.mock.calls.map(([url]) => url))).toEqual(new Set([sections[0].works[0].pages[0].preview]));
+  } finally {
+    src.mockRestore();
+    write.mockRestore();
+  }
+});
+
+it("三面墙保活时连续切十二次榜单，只渲染十二次新流", () => {
+  const sections = [{ key: "page", works: Array.from({ length: 24 }, (_, i) => makeWork(i)) }];
+  const renderWall = vi.fn();
+  function Wall({ id }: { id: string }) {
+    renderWall(id);
+    useViewReady(true);
+    return <PixivWall sections={sections} safe={false} />;
+  }
+  const page = (current: string) => (
+    <HeldViews
+      current={current}
+      resetKey={false}
+      views={[
+        ...["following", "recommended", "index"].map((key) => ({ key, keep: true, node: <Wall id={key} /> })),
+        { key: current, group: "ranking", node: <Wall id={current} /> },
+      ]}
+    />
+  );
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  try {
+    const view = render(page("day"));
+    renderWall.mockClear();
+    const day = view.container.querySelector(".pw-view:not([data-away]) .pw-wall");
+    const start = performance.now();
+    for (let i = 0; i < 12; i++) {
+      view.rerender(page(i % 2 ? "day" : "week"));
+      act(() => vi.advanceTimersByTime(1000));
+    }
+    console.info("Tab sample", performance.now() - start, renderWall.mock.calls.length);
+    expect(renderWall).toHaveBeenCalledTimes(12);
+    expect(view.container.querySelector(".pw-view:not([data-away]) .pw-wall")).toBe(day);
+    view.unmount();
+  } finally {
+    vi.useRealTimers();
+  }
 });

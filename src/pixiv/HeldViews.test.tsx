@@ -118,3 +118,32 @@ describe("订阅页换去处", () => {
     expect(surface("收藏 正在读取")!.hasAttribute("inert")).toBe(false);
   });
 });
+
+it("后台墙跳过连续父更新，安全范围变化与返回仍读最新内容", () => {
+  const renders = vi.fn();
+  function Probe({ revision }: { revision: number }) {
+    renders(revision);
+    useViewReady(true);
+    return <p>{revision}</p>;
+  }
+  const page = (revision: number, safe = false, current = "other") => (
+    <HeldViews
+      current={current}
+      resetKey={safe}
+      views={[
+        { key: "keep", keep: true, node: <Probe revision={revision} /> },
+        { key: "other", node: <Place name="other" ready /> },
+      ]}
+    />
+  );
+  const view = render(page(0, false, "keep"));
+  view.rerender(page(1));
+  pass(120);
+  renders.mockClear();
+  for (let n = 2; n < 22; n++) view.rerender(page(n));
+  expect(renders).toHaveBeenCalledTimes(0);
+  view.rerender(page(22, true));
+  expect(renders).toHaveBeenLastCalledWith(22);
+  view.rerender(page(23, true, "keep"));
+  expect(renders).toHaveBeenLastCalledWith(23);
+});

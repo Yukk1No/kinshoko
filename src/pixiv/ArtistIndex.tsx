@@ -30,15 +30,20 @@ const LIST_ROW = 48;
 const OVERSCAN = 2;
 const SELECT_ALL_KEYS = ["wall.selectAll"] as const;
 
-function useVirtualDirectory(ids: readonly string[], mode: "grid" | "list", density: number) {
-  const [element, setElement] = useState<HTMLUListElement | null>(null);
-  const ref = useCallback((node: HTMLUListElement | null) => setElement(node), []);
+export function useVirtualDirectory<T extends HTMLElement = HTMLUListElement>(
+  ids: readonly string[],
+  mode: "grid" | "list",
+  density: number,
+) {
+  const active = useContext(WallActiveContext);
+  const [element, setElement] = useState<T | null>(null);
+  const ref = useCallback((node: T | null) => setElement(node), []);
   const [box, setBox] = useState({ width: 0, height: 0, top: 0 });
   const scrollTop = useRef(0);
   const [range, setRange] = useState({ first: 0, last: OVERSCAN });
   const currentRange = useRef(range);
   useLayoutEffect(() => {
-    if (!element) return;
+    if (!active || !element) return;
     const measure = () => {
       const style = getComputedStyle(element);
       const width = element.clientWidth;
@@ -52,7 +57,7 @@ function useVirtualDirectory(ids: readonly string[], mode: "grid" | "list", dens
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [element]);
+  }, [active, element]);
   const padX = 32;
   let columns = 1;
   let rowHeight = LIST_ROW + LIST_GAP;
@@ -69,12 +74,13 @@ function useVirtualDirectory(ids: readonly string[], mode: "grid" | "list", dens
   // 同一排可能有好几位。只有实际滚动才改记排头，换排法写回的 scroll 事件不能覆盖原来的 ID。
   const anchor = useRef<{ id: string; index: number } | null>(null);
   const layout = useRef({ columns, rowHeight });
+  const paused = useRef(false);
   // 逐像素记录实际位置，只有窗口上沿或下沿换行才重建卡片。
   const updateWindow = useCallback(
     (offset: number) => {
       scrollTop.current = offset;
       const visibleTop = Math.max(0, offset - box.top);
-      const first = Math.max(0, Math.floor(visibleTop / rowHeight) - OVERSCAN);
+      const first = Math.max(0, Math.min(rows - 1, Math.floor(visibleTop / rowHeight)) - OVERSCAN);
       const last = Math.min(rows - 1, Math.ceil((visibleTop + box.height) / rowHeight) + OVERSCAN);
       if (currentRange.current.first === first && currentRange.current.last === last) return;
       currentRange.current = { first, last };
@@ -83,7 +89,7 @@ function useVirtualDirectory(ids: readonly string[], mode: "grid" | "list", dens
     [box, rowHeight, rows],
   );
   const onScroll = () => {
-    if (!element || element.scrollTop === scrollTop.current) return;
+    if (!active || !element || element.scrollTop === scrollTop.current) return;
     const offset = element.scrollTop;
     // 还露着一点的那行也算，容许浏览器把位置舍入到最近的像素。
     const index = Math.floor((offset + 1) / rowHeight) * columns;
@@ -91,6 +97,12 @@ function useVirtualDirectory(ids: readonly string[], mode: "grid" | "list", dens
     updateWindow(offset);
   };
   useLayoutEffect(() => {
+    if (!active) {
+      paused.current = true;
+      return;
+    }
+    if (paused.current && element) element.scrollTop = scrollTop.current;
+    paused.current = false;
     const before = layout.current;
     layout.current = { columns, rowHeight };
     const saved = anchor.current;
@@ -109,14 +121,15 @@ function useVirtualDirectory(ids: readonly string[], mode: "grid" | "list", dens
       }
     }
     updateWindow(element.scrollTop);
-  }, [element, ids, columns, rowHeight, updateWindow]);
+  }, [active, element, ids, columns, rowHeight, updateWindow]);
   return {
     ref,
     element,
     onScroll,
     anchor,
-    remember(id: string) {
-      anchor.current = { id, index: ids.indexOf(id) };
+    remember(id: string, index = ids.indexOf(id)) {
+      if (element) scrollTop.current = element.scrollTop;
+      anchor.current = { id, index };
     },
     columns,
     rowHeight,
@@ -178,12 +191,16 @@ export function ArtistIndex({
   useEffect(() => {
     // 名录去过就一直挂着：换到别处时照旧放下选中的画师。
     if (!active || !view.selecting) {
-      setSelection({ model: emptySelectionModel, selected: new Set() });
+      setSelection((prev) =>
+        prev.selected.size || prev.model !== emptySelectionModel
+          ? { model: emptySelectionModel, selected: new Set() }
+          : prev,
+      );
     }
   }, [active, view.selecting]);
 
   const selectedRows = useMemo(
-    () => rows.filter((row) => selection.selected.has(row.userId)),
+    () => (selection.selected.size ? rows.filter((row) => selection.selected.has(row.userId)) : []),
     [rows, selection.selected],
   );
 
@@ -236,6 +253,8 @@ export function ArtistIndex({
     const element = virtual.element;
     if (!active || !element || !keyboardEntry.current || document.activeElement !== document.body) return;
     if (!activeArtist.current || element.querySelector(`[data-user-id="${activeArtist.current}"]`)) return;
+    // 后台不量尺寸，返回时才换列。锚点那张重挂后把焦点从列表交还。
+    if (virtual.anchor.current?.id === activeArtist.current) focusNext.current = activeArtist.current;
     element.focus();
   });
 
