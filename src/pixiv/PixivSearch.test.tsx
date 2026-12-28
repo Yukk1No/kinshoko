@@ -433,7 +433,10 @@ describe("订阅页的搜索", () => {
     const avatar = rows[1].querySelector(".pw-avatar")!;
     const image = avatar.querySelector("img")!;
     expect(image.src).toContain("avatar.jpg");
+    // 描边环按 data-size=card 给，头像与读不出时的首字圆是同一个元素。
+    expect(avatar.closest(".pw-dir-card .pw-identity")?.getAttribute("data-size")).toBe("card");
     fireEvent.error(image);
+    expect(avatar.isConnected).toBe(true);
     expect(avatar.textContent).toBe("林");
     expect(rows[1].querySelector(".pw-dir-thumbs.is-empty")).toBeTruthy();
     expect(list.textContent).not.toMatch(/pixiv ID|31|32/);

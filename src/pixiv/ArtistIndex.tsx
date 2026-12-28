@@ -25,6 +25,8 @@ import { ScrollArea } from "../ui/ScrollArea";
 import { PixivEmpty, PixivStatus } from "./Status";
 
 const GRID_GAP = 8;
+/** 网格卡除作品以外的高：上下内边距 16、名牌 52、操作 28、两道行距 4（artist-directory.css）。 */
+const GRID_CHROME = 100;
 const LIST_GAP = 6;
 const LIST_ROW = 48;
 const OVERSCAN = 2;
@@ -67,7 +69,7 @@ export function useVirtualDirectory<T extends HTMLElement = HTMLUListElement>(
     columns = Math.max(1, Math.floor((inner + GRID_GAP) / (density + GRID_GAP)));
     const cardWidth = columns > 0 ? (inner - GRID_GAP * (columns - 1)) / columns : density;
     const thumbWidth = Math.max(1, (cardWidth - 16 - 6) / 3);
-    cardHeight = Math.ceil((thumbWidth * 4) / 3 + 109);
+    cardHeight = Math.ceil((thumbWidth * 4) / 3 + GRID_CHROME);
     rowHeight = cardHeight + GRID_GAP;
   }
   const rows = Math.ceil(ids.length / columns);
