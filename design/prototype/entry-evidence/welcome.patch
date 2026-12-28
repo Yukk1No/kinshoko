@@ -1,0 +1,95 @@
+diff --git a/src/App.libraries.test.tsx b/src/App.libraries.test.tsx
+index ed125960..f88aae6c 100644
+--- a/src/App.libraries.test.tsx
++++ b/src/App.libraries.test.tsx
+@@ -303,2 +303,6 @@ describe("主窗口", () => {
+     expect(await screen.findByRole("heading", { name: "欢迎使用 Kinshoko" })).toBeTruthy();
++    expect(screen.getByRole("button", { name: "新建图库", description: "建好后导入图片或文件夹" })).toBeTruthy();
++    expect(
++      screen.getByRole("button", { name: "打开图库", description: "选择已有的 Kinshoko 图库文件夹" }),
++    ).toBeTruthy();
+     fireEvent.click(screen.getByRole("button", { name: "新建图库" }));
+diff --git a/src/i18n/locales/en/library.ts b/src/i18n/locales/en/library.ts
+index f029b9a2..5c499be0 100644
+--- a/src/i18n/locales/en/library.ts
++++ b/src/i18n/locales/en/library.ts
+@@ -7,3 +7,5 @@ const library: Translation<typeof zh> = {
+     create: "New library",
++    createHint: "Then import images or folders",
+     open: "Open library",
++    openHint: "Choose an existing Kinshoko library folder",
+     importShare: "Import library file",
+diff --git a/src/i18n/locales/zh-CN/library.ts b/src/i18n/locales/zh-CN/library.ts
+index d4334a3e..0efb500a 100644
+--- a/src/i18n/locales/zh-CN/library.ts
++++ b/src/i18n/locales/zh-CN/library.ts
+@@ -5,3 +5,5 @@ export default {
+     create: "新建图库",
++    createHint: "建好后导入图片或文件夹",
+     open: "打开图库",
++    openHint: "选择已有的 Kinshoko 图库文件夹",
+     importShare: "导入图库文件",
+diff --git a/src/library/LibraryPicker.tsx b/src/library/LibraryPicker.tsx
+index 21ae1683..76794609 100644
+--- a/src/library/LibraryPicker.tsx
++++ b/src/library/LibraryPicker.tsx
+@@ -35,2 +35,3 @@ function WelcomeChoice({
+   label,
++  hint,
+   main,
+@@ -42,2 +43,3 @@ function WelcomeChoice({
+   label: string;
++  hint?: string;
+   main: boolean;
+@@ -52,2 +54,3 @@ function WelcomeChoice({
+       aria-labelledby={`welcome-${id}`}
++      aria-describedby={hint ? `welcome-${id}-hint` : undefined}
+       onClick={onClick}
+@@ -58,3 +61,10 @@ function WelcomeChoice({
+       </span>
+-      <b id={`welcome-${id}`}>{label}</b>
++      <span className="k-list-text">
++        <b id={`welcome-${id}`}>{label}</b>
++        {hint && (
++          <span className="k-list-desc" id={`welcome-${id}-hint`}>
++            {hint}
++          </span>
++        )}
++      </span>
+       <ChevronRight size={13} aria-hidden="true" className="welcome-choice-chev" trigger="none" strokeWidth={2} />
+@@ -156,4 +166,10 @@ export function LibraryPicker({
+   const welcomeChoices = [
+-    { id: "create", icon: FolderPlus, label: t("welcome.create"), onClick: onCreate },
+-    { id: "open", icon: FolderOpen, label: t("welcome.open"), onClick: () => void register() },
++    { id: "create", icon: FolderPlus, label: t("welcome.create"), hint: t("welcome.createHint"), onClick: onCreate },
++    {
++      id: "open",
++      icon: FolderOpen,
++      label: t("welcome.open"),
++      hint: t("welcome.openHint"),
++      onClick: () => void register(),
++    },
+     { id: "restore", icon: RotateCcw, label: t("welcome.restore"), onClick: () => void run(chooseBackupFile) },
+@@ -174,3 +190,3 @@ export function LibraryPicker({
+           <div className="welcome-choices k-tray">
+-            {welcomeChoices.map(({ id, icon, label, onClick }, index) => (
++            {welcomeChoices.map(({ id, icon, label, hint, onClick }, index) => (
+               <WelcomeChoice
+@@ -180,2 +196,3 @@ export function LibraryPicker({
+                 label={label}
++                hint={hint}
+                 main={index === 0}
+diff --git a/src/shell/welcome.css b/src/shell/welcome.css
+index 9ec1bf4e..bb811a29 100644
+--- a/src/shell/welcome.css
++++ b/src/shell/welcome.css
+@@ -98,5 +98,6 @@
+ }
+-.welcome-choice > b {
+-  flex: 1;
+-  min-width: 0;
++.welcome-choice .k-list-desc {
++  display: block;
++}
++.welcome-choice b {
+   font-weight: 600;
