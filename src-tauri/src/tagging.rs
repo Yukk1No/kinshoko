@@ -446,7 +446,10 @@ mod tests {
         worker.wake();
         first.send(()).unwrap();
         let second = next();
-        assert!(matches!(worker.status(), TaggingStatus::NeedsDownload { .. }));
+        assert!(matches!(
+            worker.status(),
+            TaggingStatus::NeedsDownload { .. }
+        ));
 
         std::fs::remove_dir(blocked).unwrap();
         state.select_device(&mut settings, gpu).unwrap();
@@ -460,7 +463,10 @@ mod tests {
         state.select_device(&mut settings, None).unwrap();
         third.send(()).unwrap();
         let _fourth = next();
-        assert!(matches!(worker.status(), TaggingStatus::NeedsDownload { .. }));
+        assert!(matches!(
+            worker.status(),
+            TaggingStatus::NeedsDownload { .. }
+        ));
         assert_eq!(state.choice().selected, None);
         assert_eq!(saved(), None);
     }
