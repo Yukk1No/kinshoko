@@ -1,0 +1,1296 @@
+/* 对照页自己的样式。外壳、查找框、纸签、分段、四角标记、查看器与详情面板的底子来自 vendor/app-styles.css（main 的样式快照），
+   颜色只用令牌；这里没有分层，所以盖过快照里的规则。 */
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: light-dark(#d9d5cd, #0c0b11);
+}
+body {
+  display: flex;
+  flex-direction: column;
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ink);
+}
+button {
+  font: inherit;
+  color: inherit;
+}
+#app {
+  flex: 1;
+  min-height: 0;
+  position: relative;
+  overflow: hidden;
+}
+#app[data-narrow] {
+  flex: none;
+  width: 640px;
+  height: min(480px, calc(100% - 70px));
+  margin: 24px auto;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px light-dark(rgba(43, 39, 71, 0.2), rgba(244, 236, 220, 0.14)), 0 18px 50px rgba(20, 16, 34, 0.28);
+}
+.app-shell {
+  height: 100%;
+  display: flex;
+}
+.app-workspace {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.rail {
+  height: 100%;
+}
+.main-shadow {
+  margin-left: 0;
+}
+.rail-drag {
+  flex: 1;
+}
+button:focus-visible,
+.card:focus-visible,
+.frame:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* 对照页的控制条：在窗口外面，不冒充产品界面 */
+#bar {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  padding: 8px 14px;
+  background: #26242e;
+  color: #cfcbd8;
+  font-size: 12px;
+  color-scheme: dark;
+}
+#bar[hidden] {
+  display: none;
+}
+#bar > div {
+  display: flex;
+  gap: 2px;
+}
+#bar button {
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+}
+#bar button:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+#bar button[aria-pressed="true"] {
+  background: #f4ecdc;
+  color: #2b2747;
+  font-weight: 500;
+}
+#bar p {
+  margin: 0 0 0 auto;
+}
+#bar b {
+  color: #fff;
+  font-weight: 500;
+}
+
+/* ---- 颜色的样子：任何底、任何颜色都看得见边 ---- */
+/* 应用快照里圆角带一点方，颜色圆点要正圆 */
+.pip,
+.dot,
+.frame-at,
+.lens,
+.lens > i,
+.drop-at {
+  corner-shape: round;
+}
+.pip {
+  position: relative;
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--own);
+  box-shadow:
+    inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.26), rgba(244, 236, 220, 0.4)),
+    0 0 0 1px light-dark(rgba(255, 255, 255, 0.6), rgba(0, 0, 0, 0.35));
+}
+.pip-row {
+  display: inline-flex;
+}
+.pip-row > .pip + .pip {
+  margin-left: -4px;
+}
+.dab {
+  position: relative;
+  display: inline-block;
+  flex: none;
+}
+.dab > canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  /* 纸白在日间纸上、墨黑在夜间纸上也要认得出边，沿着笔触描一圈 */
+  filter: drop-shadow(0 0 0.6px light-dark(rgba(43, 39, 71, 0.75), rgba(244, 236, 220, 0.8)))
+    drop-shadow(0 0 0.4px light-dark(rgba(43, 39, 71, 0.5), rgba(244, 236, 220, 0.6)));
+}
+
+/* ---- 侧栏 ---- */
+.side-sheet .pane-body {
+  overflow: visible;
+}
+.side-bands {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.side-top {
+  padding: 0 8px 8px;
+  border-bottom: 1px solid var(--line);
+}
+.side-list {
+  flex: 1;
+  padding: 8px;
+}
+.side-foot {
+  padding: 8px;
+  border-top: 1px solid var(--line);
+}
+.side-bands .sidebar-item {
+  width: 100%;
+}
+
+/* ---- 顶栏 ---- */
+.topbar > .search {
+  max-width: 700px;
+  margin-right: 16px;
+}
+.topbar > .search .search-field {
+  flex: 1 1 24px;
+  min-width: 24px;
+}
+.topbar .search-field input {
+  width: 100%;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+}
+.search-icon {
+  display: grid;
+}
+.topbar-gap {
+  flex: 1;
+}
+.chip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.k-token-action {
+  display: grid;
+  place-items: center;
+  flex: none;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+}
+.k-token-action:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.k-token-action.is-20 {
+  width: 20px;
+  height: 20px;
+}
+.color-btn[data-popup-open] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.k-win-ctrls {
+  display: flex;
+  align-items: center;
+}
+
+/* ---- 图片墙 ---- */
+.stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+}
+.wall {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden auto;
+  padding: 12px;
+  background: var(--wall);
+  scrollbar-width: none;
+}
+.lay {
+  position: relative;
+  isolation: isolate;
+}
+.card {
+  position: absolute;
+  border-radius: var(--r-s);
+  background: var(--card);
+  cursor: default;
+}
+.card > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: inherit;
+  opacity: 1;
+}
+/* 纯白的画在日间墙上、纯黑的画在夜间墙上，都靠这一线认出边 */
+.card::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.13), rgba(255, 255, 255, 0.1));
+  pointer-events: none;
+}
+.card[aria-selected="true"] {
+  z-index: 1;
+  box-shadow: var(--selection-ring);
+}
+.k-marks {
+  position: absolute;
+  z-index: 2;
+}
+.card.is-stack::before {
+  content: "";
+  position: absolute;
+  inset: -4px 6px auto;
+  height: 12px;
+  z-index: -1;
+  border-radius: 6px 6px 0 0;
+  background: light-dark(#bdbbb6, #3a3a3e);
+  box-shadow: 0 0 0 0.5px var(--sheet-edge);
+}
+.card.is-stack {
+  isolation: isolate;
+}
+.card.is-stack > img {
+  box-shadow: 0 -1px 0 var(--wall);
+}
+[data-picking] .card {
+  cursor: crosshair;
+}
+.none {
+  display: grid;
+  justify-items: center;
+  gap: 12px;
+  padding-top: 12vh;
+}
+.none b {
+  font-weight: 500;
+}
+.none > div {
+  display: flex;
+  gap: 8px;
+}
+.none-pips {
+  display: flex;
+  gap: 6px;
+}
+.mini-toast {
+  position: absolute;
+  z-index: 30;
+  left: 50%;
+  bottom: 20px;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 24px;
+  padding: 8px 14px;
+  border-radius: var(--r-l);
+  background: var(--surface);
+  box-shadow: var(--shadow-pop);
+  white-space: nowrap;
+}
+
+/* ================================================================ 色谱尺：嵌在顶栏下面，把墙往下推，不盖住画 */
+.ruler-panel {
+  --lane-have: 28px;
+  --lane-vivid: 50px;
+  --lane-muted: 44px;
+  container: ruler / inline-size;
+  position: relative;
+  padding: 8px 16px 12px;
+  background: var(--sheet-main);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.cond {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.trays {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+}
+.cond-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  margin-left: auto;
+}
+.cond-say {
+  padding: 0 6px;
+  color: var(--ink-2);
+}
+/* 托盘：里面的几种是什么关系，写在最前面 */
+.tray {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 34px;
+  box-sizing: border-box;
+  padding: 0 3px 0 10px;
+  border-radius: var(--r-ctl);
+  background: var(--seg-track);
+}
+.tray[data-empty] {
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.tray[data-over] {
+  box-shadow: var(--drop-edge);
+}
+.tray-name {
+  margin-right: 3px;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.tray-and {
+  color: var(--ink-2);
+  font-size: 12px;
+}
+.slip {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding-right: 3px;
+  border-radius: var(--r-ctl-in);
+  background: light-dark(var(--paper-2), #3a3753);
+  box-shadow: var(--seg-lift);
+}
+.slip[data-on] {
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+}
+.slip-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 1px 0 7px;
+  border: 0;
+  background: none;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tray-take {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px 0 7px;
+  border: 1px dashed light-dark(rgba(43, 39, 71, 0.36), rgba(244, 236, 220, 0.38));
+  border-radius: var(--r-ctl-in);
+  background: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.tray-take > .pip {
+  width: 12px;
+  height: 12px;
+}
+.tray-take:hover {
+  border-style: solid;
+  background: var(--hover);
+  color: var(--ink);
+}
+/* 三档的小图：一段尺子上框着多宽 */
+.tol-seg .k-seg-item {
+  gap: 6px;
+  padding: 0 9px;
+}
+.tol-seg .k-seg-item[data-checked] {
+  background: var(--paper-2);
+  box-shadow: var(--seg-lift);
+}
+.tol-mark {
+  position: relative;
+  width: 16px;
+  height: 10px;
+  border-radius: 2px;
+  background: linear-gradient(currentColor, currentColor) center / 100% 2px no-repeat;
+  opacity: 0.85;
+}
+.tol-mark::after {
+  content: "";
+  position: absolute;
+  inset: 0 6px;
+  border-radius: 2px;
+  box-shadow: 0 0 0 1.5px currentColor;
+  background: light-dark(#f0ebe1, #1f1d2e);
+}
+.tol-mark[data-t="1"]::after {
+  inset: 0 3.5px;
+}
+.tol-mark[data-t="2"]::after {
+  inset: 0 0.5px;
+}
+.k-seg-item[data-checked] > .tol-mark {
+  opacity: 1;
+}
+.k-seg-item[data-checked] > .tol-mark::after {
+  background: var(--paper-2);
+}
+
+.ruler {
+  position: relative;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) 140px;
+  margin-top: 8px;
+}
+.lane-names {
+  display: grid;
+  grid-template-rows: var(--lane-have) var(--lane-vivid) var(--lane-muted);
+  row-gap: 2px;
+  align-items: center;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 16px;
+}
+.lane-names > :first-child {
+  align-self: end;
+}
+.hue,
+.grey {
+  position: relative;
+  display: grid;
+  row-gap: 2px;
+  cursor: crosshair;
+  touch-action: none;
+}
+.hue {
+  grid-template-rows: var(--lane-have) var(--lane-vivid) var(--lane-muted);
+}
+.grey {
+  grid-template-rows: var(--lane-have) 1fr;
+  margin-left: 14px;
+}
+.hue > canvas,
+.grey > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+}
+.have {
+  color: var(--ink-3);
+}
+.vivid {
+  border-radius: 5px 5px 0 0;
+}
+.muted {
+  border-radius: 0 0 5px 5px;
+}
+.vivid,
+.muted {
+  box-shadow: 0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.2), rgba(255, 255, 255, 0.14));
+}
+/* 黑白灰是十格琴键：框进去的几格伸到头，没框进去的往回缩，收紧放宽一眼看得出 */
+.steps {
+  display: flex;
+  align-items: center;
+  min-height: 0;
+}
+.steps > i {
+  flex: 1;
+  height: 100%;
+  box-shadow: 0 0 0 0.5px light-dark(rgba(43, 39, 71, 0.28), rgba(255, 255, 255, 0.2));
+  transition: height var(--t) var(--ease);
+}
+.steps[data-some] > i:not([data-lit]) {
+  height: 52%;
+}
+.frames {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.hue > .frames {
+  overflow: clip;
+  overflow-clip-margin: 0;
+  clip-path: inset(-6px 0);
+}
+.frame,
+.ghost,
+.detent {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 5px;
+}
+.frame {
+  box-shadow:
+    inset 0 0 0 1.5px #fff,
+    0 0 0 1px rgba(30, 28, 44, 0.75);
+  pointer-events: auto;
+  cursor: grab;
+}
+.frame[data-on] {
+  z-index: 1;
+  box-shadow:
+    inset 0 0 0 2px #fff,
+    0 0 0 2px #1e1c2c;
+}
+.frame:active {
+  cursor: grabbing;
+}
+.ghost {
+  border: 1.5px dashed #fff;
+  box-shadow: 0 0 0 1px rgba(30, 28, 44, 0.55), inset 0 0 0 1px rgba(30, 28, 44, 0.35);
+}
+/* 拖宽窄时，另外两档会停在哪里 */
+.detent {
+  border: 1.5px dashed rgba(255, 255, 255, 0.95);
+  box-shadow: 0 0 0 1px rgba(30, 28, 44, 0.45);
+}
+.frame-at {
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  background: var(--own);
+  box-shadow:
+    0 0 0 1.5px #fff,
+    0 0 0 2.5px #1e1c2c;
+  pointer-events: none;
+}
+/* 框边的把手：正在看的那一种一直露着，别的框指到才露 */
+.grip {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  cursor: ew-resize;
+}
+.grip.is-l {
+  left: -7px;
+}
+.grip.is-r {
+  right: -7px;
+}
+.grip::after {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: min(18px, 74%);
+  translate: -50% -50%;
+  border-radius: 3px;
+  background: linear-gradient(#1e1c2c, #1e1c2c) center / 1px 8px no-repeat #fff;
+  box-shadow: 0 0 0 1.5px #1e1c2c;
+  opacity: 0;
+}
+.frame:is([data-on], :hover, :focus-visible) > .grip::after {
+  opacity: 1;
+}
+.grip:hover::after {
+  width: 8px;
+}
+.ruler-tip {
+  position: absolute;
+  z-index: 3;
+  top: 1px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px 0 7px;
+  border-radius: 7px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.ruler-tip[hidden] {
+  display: none;
+}
+.ruler-tip > b {
+  font-weight: 500;
+}
+.ruler-tip > .pip {
+  width: 12px;
+  height: 12px;
+  box-shadow: 0 0 0 1px light-dark(rgba(255, 253, 248, 0.6), rgba(37, 35, 54, 0.5));
+}
+.tip-n {
+  font-weight: 600;
+}
+.tip-left {
+  padding-left: 7px;
+  border-left: 1px solid light-dark(rgba(255, 253, 248, 0.3), rgba(37, 35, 54, 0.3));
+  opacity: 0.86;
+}
+
+/* 常用色：一颗颗浮起的小按钮，颜料在前，名字在后 */
+.presets {
+  display: flex;
+  gap: 4px;
+  margin-top: 10px;
+}
+.preset {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-s);
+  background: var(--btn-face);
+  box-shadow: var(--btn-lift);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.preset:hover {
+  background: var(--btn-face-hover);
+  box-shadow: var(--btn-lift-hover);
+  translate: 0 -1px;
+}
+.preset:active {
+  background: var(--btn-face-press);
+  box-shadow: var(--btn-lift-press);
+  translate: 0 0;
+}
+.preset[aria-pressed="true"] {
+  background: var(--paper-2);
+  box-shadow: inset 0 0 0 1.5px var(--ink);
+  font-weight: 600;
+}
+.preset[data-none]:not([aria-pressed="true"]) {
+  color: var(--ink-2);
+  background: none;
+  box-shadow: inset 0 0 0 1px var(--line-2);
+}
+.preset-gap {
+  flex: none;
+  width: 3px;
+}
+
+/* ================================================================ 详情面板的色卡 */
+.insp-body {
+  scrollbar-width: none;
+}
+.insp-single {
+  display: contents;
+}
+.insp-author {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.insp-line {
+  margin: 0;
+  color: var(--ink-2);
+}
+.insp-look {
+  margin-top: -12px;
+}
+.insp-tagsec {
+  margin-top: 0;
+}
+.insp-tagsec ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.insp-tagsec h4 {
+  margin: 0;
+  padding: 0;
+}
+.insp-tagsec li > button {
+  height: 26px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--r-s);
+  background: var(--tag-fill);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.note-label {
+  margin: 0 0 8px !important;
+  padding: 0 !important;
+}
+.note {
+  box-sizing: border-box;
+  height: 64px;
+  padding: 8px 10px;
+  color: var(--ink-2);
+  border-radius: var(--r-ctl);
+  background: var(--well-floor);
+  box-shadow: var(--well-inset);
+}
+.card-look {
+  position: relative;
+}
+.insp-stroke > canvas {
+  pointer-events: none;
+}
+.stroke-hits > button {
+  position: absolute;
+  inset-block: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: copy;
+}
+.stroke-hits > button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+/* 找同色：每段颜料下面一颗圆点，里面一枚放大镜。和上面的颜料隔开 6 px，点错不了 */
+.find-row {
+  position: relative;
+  height: 30px;
+  margin-top: 6px;
+}
+.find-row > button {
+  position: absolute;
+  top: 0;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.dot {
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--own);
+  /* 里外两道细边，一深一浅：白在白纸上、黑在夜里的纸上，总有一道看得见 */
+  box-shadow:
+    inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.34), rgba(255, 255, 255, 0.34)),
+    0 0 0 1px light-dark(rgba(255, 255, 255, 0.7), rgba(0, 0, 0, 0.45));
+  transition: scale var(--t-fast) var(--spring);
+}
+.dot[data-on="light"] {
+  color: #2b2747;
+}
+.dot[data-on="dark"] {
+  color: #fff;
+}
+.dot > svg {
+  opacity: 0.82;
+}
+.find-row > button:is(:hover, [data-hot]) > .dot {
+  scale: 1.15;
+}
+.find-row > button:is(:hover, [data-hot]) > .dot > svg,
+.find-row > button[aria-pressed="true"] > .dot > svg {
+  opacity: 1;
+}
+.find-row > button[aria-pressed="true"] > .dot {
+  box-shadow:
+    inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.34), rgba(255, 255, 255, 0.34)),
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--ink);
+}
+.dot-tip {
+  position: absolute;
+  z-index: 5;
+  top: 35px;
+  left: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 12px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.dot-tip > b {
+  font-weight: 600;
+}
+.dot-tip > span {
+  padding-left: 8px;
+  border-left: 1px solid light-dark(rgba(255, 253, 248, 0.3), rgba(37, 35, 54, 0.3));
+  opacity: 0.86;
+}
+.dot-tip::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: var(--at);
+  width: 9px;
+  height: 9px;
+  translate: -50% 0;
+  rotate: 45deg;
+  border-radius: 2px;
+  background: inherit;
+}
+
+/* ================================================================ 查看器取色 */
+.view-slot:empty {
+  display: none;
+}
+.app-main {
+  position: relative;
+}
+.viewer[data-drop] .viewer-stage {
+  cursor: crosshair;
+}
+.viewer-tools .k-dock-item {
+  border: 0;
+}
+.viewer-tools .k-dock-item[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+}
+.drops {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+/* 取色点只有一个小圈，眼睛和高光都还看得见 */
+.drop-at {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  translate: -50% -50%;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 0 0 1px rgba(20, 16, 32, 0.6),
+    0 0 0 2.5px #fff,
+    0 0 0 3.5px rgba(20, 16, 32, 0.6);
+}
+.drop-line {
+  position: absolute;
+  height: 2px;
+  translate: 0 -50%;
+  background: #fff;
+  box-shadow: 0 0 0 0.75px rgba(20, 16, 32, 0.5);
+}
+.drop-live,
+.drop-card {
+  background: var(--surface);
+  box-shadow: var(--shadow-pop), 0 2px 10px rgba(20, 16, 32, 0.22);
+  color: var(--ink);
+}
+.drops > :is(.drop-live, .drop-card) {
+  position: absolute;
+}
+.drop-live {
+  width: max-content;
+  padding: 6px 14px 6px 6px;
+  border-radius: 34px;
+}
+.drop-card {
+  width: 264px;
+  box-sizing: border-box;
+  padding: 12px;
+  border-radius: var(--r-l);
+  pointer-events: auto;
+  cursor: default;
+}
+.drop-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.drop-head p {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 12px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.drop-hex {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.drop-name {
+  margin-left: 8px;
+  color: var(--ink-2);
+}
+/* 圈的颜色就是吸到的颜色，里面是放大的那一小块 */
+.lens {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 60px;
+  height: 60px;
+  padding: 7px;
+  border-radius: 50%;
+  background: var(--own);
+  box-shadow: inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.3), rgba(255, 255, 255, 0.32));
+}
+.drop-live .lens {
+  width: 54px;
+  height: 54px;
+  padding: 6px;
+}
+.lens > canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  corner-shape: round;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
+}
+.lens > i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 6px;
+  height: 6px;
+  translate: -50% -50%;
+  border-radius: 1px;
+  box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(20, 16, 32, 0.7);
+}
+.drop-thumbs {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 4px;
+  margin-top: 10px;
+}
+.drop-thumbs > span {
+  position: relative;
+  aspect-ratio: 1;
+  border-radius: 6px;
+  background: var(--card) center 30% / cover;
+  box-shadow: inset 0 0 0 1px light-dark(rgba(43, 39, 71, 0.14), rgba(255, 255, 255, 0.12));
+}
+.drop-thumbs b {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  border-radius: inherit;
+  background: rgba(20, 16, 32, 0.56);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.drop-acts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 12px;
+}
+.drop-acts > .k-btn {
+  justify-content: center;
+  gap: 5px;
+  padding: 0 6px;
+  white-space: nowrap;
+}
+.drop-acts > .is-main {
+  background: var(--ink);
+  box-shadow: none;
+  color: var(--surface);
+}
+.drop-acts > .is-main:hover {
+  background: color-mix(in srgb, var(--ink) 88%, var(--surface));
+}
+.drop-acts kbd {
+  margin-left: 2px;
+  font: inherit;
+  font-size: 11px;
+  opacity: 0.62;
+}
+.wall-lens {
+  position: absolute;
+  z-index: 12;
+  pointer-events: none;
+}
+.wall-lens[hidden] {
+  display: none;
+}
+
+/* ================================================================ 窄窗口 */
+.fold-find {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex: none;
+  min-width: 40px;
+  height: 40px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r);
+  background: var(--well-floor);
+  box-shadow: var(--well-inset);
+  cursor: pointer;
+}
+.fold-find.is-color[data-on] {
+  background: var(--accent-soft);
+  box-shadow: none;
+  color: var(--accent-strong);
+}
+.fold-find > b {
+  color: var(--ink-2);
+  font-weight: 500;
+}
+[data-fold] .k-import > svg:last-child {
+  display: none;
+}
+.strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 40px;
+  padding: 0 8px 0 12px;
+  background: var(--sheet-main);
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.strip-words {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  mask-image: linear-gradient(90deg, #000 calc(100% - 18px), transparent);
+}
+/* 任选其一的几种装在同一个底里：“或”只在底里面，“和”只在底之间 */
+.bits {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  border-radius: var(--r-s);
+  background: var(--surface-2);
+}
+.strip-words em {
+  flex: none;
+  color: var(--ink-2);
+  font-size: 12px;
+  font-style: normal;
+}
+.bit {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding-right: 4px;
+}
+.bit-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 2px 0 8px;
+  border: 0;
+  background: none;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.strip-count,
+.cond-count {
+  flex: none;
+  padding: 0 4px;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.strip > .k-btn {
+  flex: none;
+}
+.is-up > svg {
+  rotate: 180deg;
+}
+.main-shadow {
+  container: main / inline-size;
+}
+/* 种数多或地方窄时只留颜色，名字收起，这一条始终只有一行 */
+.strip[data-many="1"] .bit-main > span {
+  display: none;
+}
+[data-fold] .ruler-panel {
+  --lane-have: 24px;
+  --lane-vivid: 38px;
+  --lane-muted: 36px;
+  padding: 5px 12px 8px;
+}
+[data-fold] .presets {
+  margin-top: 8px;
+}
+/* 并排放得下时，条件和三档留在同一行，画作多露一截 */
+@container main (width < 860px) {
+  .tol-mark {
+    display: none;
+  }
+}
+@container main (width < 600px) {
+  .preset > span:last-child,
+  .preset-gap {
+    display: none;
+  }
+  .ruler {
+    grid-template-columns: 34px minmax(0, 1fr) 118px;
+  }
+  .tol-mark {
+    display: none;
+  }
+}
+@container main (width < 420px) {
+  .bit-main > span,
+  .strip-count,
+  .lane-names {
+    display: none;
+  }
+  .ruler {
+    grid-template-columns: minmax(0, 1fr) 84px;
+  }
+  .grey {
+    margin-left: 8px;
+  }
+  .presets {
+    flex-wrap: wrap;
+  }
+  .preset {
+    flex: 1 1 34px;
+  }
+}
+
+/* ================================================================ 特写：只留要看的一块（给对照图用） */
+#app[data-part] :is(.rail, .side-sheet, .topbar, .stage) {
+  display: none;
+}
+#app[data-part] .app-body {
+  padding: 0;
+  gap: 0;
+}
+#app[data-part="ruler"] .inspector,
+#app[data-part="grey"] .inspector {
+  display: none;
+}
+#app[data-part] .app-main {
+  border-radius: 0;
+}
+#app[data-part="grey"] :is(.trays, .lane-names, .hue, .presets, .cond-tools > .k-icon-btn) {
+  display: none;
+}
+#app[data-part="grey"] .cond-tools {
+  margin: 0;
+}
+#app[data-part="grey"] .ruler {
+  grid-template-columns: 1fr;
+}
+#app[data-part="grey"] .grey {
+  margin: 0;
+  --lane-vivid: 44px;
+  height: 120px;
+}
+#app[data-part="card"] :is(.main-shadow, .insp-head, .insp-name, .insp-tagsec, .insp-facts, .note-box) {
+  display: none;
+}
+#app[data-part="card"] .inspector {
+  margin: 0;
+  width: 100%;
+  --paper-width: 100%;
+  border-radius: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .steps > i,
+  .dot {
+    transition: none;
+  }
+}
+
+/* 条件里的颜色随时能去掉，叉一直露着 */
+.color-chip > .k-token-action {
+  opacity: 1;
+}
+@container main (width < 600px) {
+  .cond-tools {
+    width: 100%;
+  }
+  .cond-tools > [data-act="colors-clear"] {
+    margin-right: auto;
+  }
+  .cond-tools > .cond-count {
+    padding-left: 0;
+  }
+}
+
+/* 琴键窄到放不下两个把手和圆点时，只留把手 */
+.frame-at[hidden] {
+  display: none;
+}
+
+.frame-dot {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+}
