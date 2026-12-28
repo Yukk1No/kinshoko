@@ -176,19 +176,47 @@ impl DeviceLibraries {
     }
 
     fn writer_at(&self, id: &str, root: &Path) -> Option<Arc<Library>> {
-        self.current
-            .iter()
-            .chain(self.writers.get(id))
+        // A registration-only change can leave the old copy active even
+        // after write() has cached a handle at the new location.
+        let cached = self.writers.get(id);
+        let current = self
+            .current
+            .as_ref()
+            .filter(|current| cached.is_none_or(|writer| !Arc::ptr_eq(current, writer)));
+        cached
+            .into_iter()
+            .chain(current)
             .find(|library| Self::matches_location(&library.info(), id, root))
             .cloned()
     }
 
-    /// Recheck the supplied handle under the registration lock. A delayed
-    /// edit must never be redirected to another copy.
-    pub(crate) fn require_registered_writer(
-        &self,
-        writer: &Library,
-    ) -> Result<(), DeviceLibraryError> {
+    fn is_current(&self, writer: &Arc<Library>) -> bool {
+        self.current
+            .as_ref()
+            .is_some_and(|current| Arc::ptr_eq(current, writer))
+    }
+
+    // Replace the previous location only once registration has succeeded.
+    // Drop the old active reference before pruning writers still held by callers.
+    fn make_current(&mut self, library: &Arc<Library>) {
+        self.current = Some(library.clone());
+        self.writers.insert(library.info().id, library.clone());
+        self.writers
+            .retain(|_, writer| Arc::strong_count(writer) > 1);
+    }
+
+    fn open_writers(&self) -> impl Iterator<Item = &Arc<Library>> {
+        self.current.iter().chain(
+            self.writers
+                .values()
+                .filter(|writer| !self.is_current(writer)),
+        )
+    }
+
+    /// Check the supplied handle under the registration lock. The caller must
+    /// exclude registration changes until the action finishes, using either
+    /// the registration lock itself or the session transition lock.
+    pub fn require_registered_writer(&self, writer: &Library) -> Result<(), DeviceLibraryError> {
         let info = writer.info();
         let registration = self.registration(&info.id)?;
         if !Self::matches_location(&info, &registration.id, &registration.root) {
@@ -227,7 +255,7 @@ impl DeviceLibraries {
     /// 安全模式设置变了：设给每个开着的可写句柄（可写库，以及导入仍持有的库），
     /// 后端切换可写句柄后它们不会留着旧视角。
     pub fn set_safe_mode(&self, on: bool) {
-        for library in self.current.iter().chain(self.writers.values()) {
+        for library in self.open_writers() {
             library.set_safe_mode(on);
         }
     }
@@ -243,12 +271,20 @@ impl DeviceLibraries {
     pub fn set_safe_mode_scope(&mut self, scope: SafeModeScope) -> Result<(), DeviceLibraryError> {
         self.safe_mode_scope = scope;
         let mut first = Ok(());
-        for library in self.current.iter().chain(self.writers.values()) {
-            if let Err(error) = library.set_safe_mode_scope(scope)
-                && first.is_ok()
-            {
-                first = Err(DeviceLibraryError::Library(error));
-            }
+        for library in self.open_writers() {
+            let result = match self.require_registered_writer(library) {
+                Ok(()) => library
+                    .set_safe_mode_scope(scope)
+                    .map_err(DeviceLibraryError::Library),
+                // Registration can change without switching the active handle.
+                // Keep its view safe without writing revisions to the old copy.
+                Err(DeviceLibraryError::StaleLibrary) => {
+                    library.init_safe_mode_scope(scope);
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            };
+            first = first.and(result);
         }
         first
     }
@@ -347,15 +383,9 @@ impl DeviceLibraries {
             }));
         }
         let library = self.open_writer(&registration)?;
-        let switched = self
-            .current
-            .as_ref()
-            .is_none_or(|current| !Arc::ptr_eq(current, &library));
+        let switched = !self.is_current(&library);
         if switched {
-            self.current = Some(library.clone());
-            self.writers.insert(library_id.into(), library.clone());
-            self.writers
-                .retain(|_, library| Arc::strong_count(library) > 1);
+            self.make_current(&library);
         }
         Ok(WriterAccess::Ready { library, switched })
     }
@@ -391,7 +421,7 @@ impl DeviceLibraries {
         let info = Self::inspect(root, expected)?;
         if let Some(library) = self.writer_at(&info.id, &info.root) {
             self.device.register(&library.info())?;
-            self.current = Some(library.clone());
+            self.make_current(&library);
             return Ok(library);
         }
         let library = Library::open(root).map_err(|error| DeviceLibraryError::Unavailable {
@@ -417,15 +447,6 @@ impl DeviceLibraries {
     /// 装配（安全模式等），留下来会被之后的读取沿用。
     pub fn rename(&mut self, id: &str, name: &str) -> Result<(), DeviceLibraryError> {
         let library = self.open_writer(self.registration(id)?)?;
-        // Keep a live active writer following safe-mode changes after a switch.
-        // A writer opened just for this rename must stay temporary.
-        if self
-            .current
-            .as_ref()
-            .is_some_and(|current| Arc::ptr_eq(current, &library))
-        {
-            self.writers.insert(id.into(), library.clone());
-        }
         library.rename(name).map_err(DeviceLibraryError::Library)?;
         self.device.rename(id, &library.info().name)?;
         Ok(())
@@ -462,9 +483,7 @@ impl DeviceLibraries {
     fn activate(&mut self, library: Library) -> Result<Arc<Library>, DeviceLibraryError> {
         self.device.register(&library.info())?;
         let library = Arc::new(self.scoped(library));
-        self.writers
-            .retain(|_, library| Arc::strong_count(library) > 1);
-        self.current = Some(library.clone());
+        self.make_current(&library);
         Ok(library)
     }
 
