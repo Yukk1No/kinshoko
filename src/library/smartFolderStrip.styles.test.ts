@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { LEAD_ICON } from "../search/fitChips";
 import { LEAD_GAP, LEAD_SPLIT } from "../search/fitLead";
 import { appCss } from "../test/appCss";
 import { flatRules } from "../test/flatCss";
@@ -22,7 +23,11 @@ describe("查找框最前面的文件夹", () => {
   it("智能文件夹是浮起的纸签，普通文件夹平放", () => {
     const smart = declarations(".search-lead");
     expect(smart.get("background")).toBe("var(--btn-face)");
-    expect(smart.get("box-shadow")).toBe("var(--btn-lift)");
+    // 嵌在槽里只有 4 px 的空：细线加近处一层投影，不落到槽口上。离开槽、放在纸上时才是标准按钮的投影。
+    expect(smart.get("box-shadow")!.replace(/\s+/g, " ")).toBe("0 0 0 0.5px var(--line-2), var(--seg-lift)");
+    expect(
+      declarations(".topbar[data-folded] > .search-lead:not([data-state-tone], .is-place)").get("box-shadow"),
+    ).toBe("var(--btn-lift)");
     const place = declarations(".search-lead.is-place");
     expect(place.get("background")).toBe("none");
     expect(place.get("box-shadow")).toBe("none");
@@ -33,7 +38,10 @@ describe("查找框最前面的文件夹", () => {
     const search = declarations(".topbar > .search:has(> .search-lead)");
     expect(search.get("max-width")).toBe("760px");
     expect(search.get("padding-left")).toBe("4px");
-    expect(declarations(".topbar > .search > .search-lead ~ .search-icon").get("position")).toBe("static");
+    const icon = declarations(".topbar > .search > .search-lead ~ .search-icon");
+    expect(icon.get("position")).toBe("static");
+    expect(icon.get("margin")).toBe("0 2px");
+    expect(LEAD_ICON).toBe(16 + 2 * 2);
     expect(rules.filter((rule) => selectorOf(rule).includes(".search-lead +"))).toEqual([]);
   });
 
@@ -44,6 +52,8 @@ describe("查找框最前面的文件夹", () => {
     expect(saved.get("border-left")).toBe("1px solid var(--line-2)");
     const px = (prop: string) => parseInt(saved.get(prop)!, 10);
     expect(px("margin-left") + 1 + px("padding-left")).toBe(LEAD_SPLIT);
+    // 12 px 的字和 13 px 的名字落在同一条基线上。
+    expect(saved.get("padding-top")).toBe("2px");
     const collapsed = declarations(".search-lead [data-collapsed]");
     expect(collapsed.get("position")).toBe("absolute");
     expect(collapsed.get("visibility")).toBe("hidden");
@@ -55,9 +65,25 @@ describe("查找框最前面的文件夹", () => {
     expect(invalid.get("box-shadow")).toMatch(/^inset /);
     const parts = ":is(.search-lead-icon, .search-lead-scope, .search-lead-chevron-box)";
     expect(declarations(`.search-lead[data-state-tone="invalid"] ${parts}`).get("color")).toBe("var(--warn-strong)");
+    expect(invalid.get("box-shadow")).toContain("0 0 0 0.5px");
     const offline = declarations('.search-lead[data-state-tone="offline"]');
     expect(offline.get("background")).toBe("var(--surface-2)");
-    expect(offline.get("box-shadow")).toMatch(/^inset /);
+    expect(offline.get("box-shadow")).toBe("inset 0 0 0 0.5px var(--line-2)");
+  });
+
+  it("提示文字与其他输入框同色，没有条件时条件那一排不占间距", () => {
+    expect(declarations(".topbar > .search .search-field input::placeholder").get("color")).toBe("var(--ink-2)");
+    expect(declarations(".topbar > .search > .search-chips:empty").get("display")).toBe("none");
+  });
+
+  it("收成钮后只剩图标时图标画 16，仍按 14 占位，来回拉窗口写的一样", () => {
+    const icon = declarations(".topbar[data-folded] > .search-lead[data-bare] > .search-lead-icon > svg");
+    expect(icon.get("width")).toBe("16px");
+    expect(icon.get("margin")).toBe("-1px");
+  });
+
+  it("焦点在纸签上时槽不亮", () => {
+    expect(declarations(".topbar > .search:has(> .search-lead:focus)").get("box-shadow")).toBe("var(--well-inset)");
   });
 });
 

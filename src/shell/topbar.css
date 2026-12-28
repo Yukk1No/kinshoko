@@ -130,7 +130,7 @@
 
 .topbar > .search .search-field input {
   border: 0;
-  padding: 4px 2px;
+  padding: 4px 0;
   outline: 0;
 }
 

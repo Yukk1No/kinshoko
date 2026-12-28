@@ -179,7 +179,7 @@ export const SearchBox = memo(function SearchBox({
   const typing = !!lead && text !== "";
   const measure = useRef(() => {});
   measure.current = () => {
-    if (lead) setRoom(leadRoom(root.current, typing));
+    if (lead) setRoom(leadRoom(root.current, typing, uiLang));
     if (form || input.conditions.length === 0) return setFit(Infinity);
     let shown = chipsThatFit(root.current, undefined, typing);
     // 收起按钮要写几项任一时比“+n”宽：按它再量一次，末尾的标签块让出位置。

@@ -7,11 +7,17 @@
   align-items: center;
   gap: 6px;
   height: var(--h);
-  padding: 0 8px;
+  /* 箭头的字形自带 2 px 空，右边少留 2 px，两头看起来一样宽。SearchLead.tsx 按这两个值算宽度，只剩图标时也不变。 */
+  --lead-start: 8px;
+  --lead-end: 6px;
+  padding: 0 var(--lead-end) 0 var(--lead-start);
   border: 0;
   border-radius: var(--r-s);
   background: var(--btn-face);
-  box-shadow: var(--btn-lift);
+  /* 嵌在槽里四周只有 4 px，投影不能落到槽口上：一圈细线加近处一层投影，和分段的滑块同一档，比放在纸上的按钮轻。 */
+  box-shadow:
+    0 0 0 0.5px var(--line-2),
+    var(--seg-lift);
   color: var(--ink);
   font: inherit;
   white-space: nowrap;
@@ -22,7 +28,9 @@
 
 .search-lead:hover {
   background: var(--btn-face-hover);
-  box-shadow: var(--btn-lift-hover);
+  box-shadow:
+    0 0 0 0.5px color-mix(in srgb, var(--line-2), var(--ink) 22%),
+    var(--seg-lift);
 }
 
 .search-lead:active,
@@ -50,6 +58,10 @@
   color: var(--ink-3);
 }
 
+.search-lead-chevron-box > svg {
+  display: block;
+}
+
 .search-lead-text {
   display: flex;
   align-items: center;
@@ -62,13 +74,15 @@
   font-weight: 500;
 }
 
-/* 名字与后面几段之间一条细线，两边各空 8 px；几段之间空 10 px（fitLead.ts 的 LEAD_SPLIT、LEAD_GAP）。 */
+/* 名字与后面几段之间一条细线，两边各空 8 px；几段之间空 10 px（fitLead.ts 的 LEAD_SPLIT、LEAD_GAP）。
+   12 px 的字居中时比 13 px 的名字高 1 px，上边垫 2 px，两种字落在同一条基线上，也和输入框对齐。 */
 .search-lead-saved {
   display: flex;
   flex: none;
   align-items: center;
   gap: 10px;
   margin-left: 8px;
+  padding-top: 2px;
   padding-left: 8px;
   border-left: 1px solid var(--line-2);
   color: var(--ink-2);
@@ -79,7 +93,7 @@
 .search-lead-saved[data-empty],
 .search-lead-saved[data-alone] {
   margin: 0;
-  padding: 0;
+  padding: 2px 0 0;
   border-left: 0;
 }
 
@@ -111,10 +125,10 @@
   visibility: hidden;
 }
 
-/* 范围不可用是提醒，未连接只是现状：一暖一灰，都不浮起。 */
+/* 范围不可用是提醒，未连接只是现状：一暖一灰，都不浮起。描边和浮起的纸签一样是半像素。 */
 .search-lead[data-state-tone="invalid"] {
   background: var(--warn-soft);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--warn) 32%, transparent);
+  box-shadow: inset 0 0 0 0.5px color-mix(in srgb, var(--warn) 45%, transparent);
 }
 
 .search-lead[data-state-tone="invalid"]:is(:hover, [data-popup-open]) {
@@ -131,11 +145,11 @@
 
 .search-lead[data-state-tone="offline"] {
   background: var(--surface-2);
-  box-shadow: inset 0 0 0 1px var(--line-2);
+  box-shadow: inset 0 0 0 0.5px var(--line-2);
 }
 
 .search-lead[data-state-tone="offline"]:is(:hover, [data-popup-open]) {
-  background: var(--hover);
+  background: color-mix(in srgb, var(--surface-2), var(--ink) 6%);
 }
 
 .search-lead[data-state-tone="offline"] .search-lead-icon {
@@ -148,7 +162,7 @@
 
 /* 普通文件夹：同一处、同一种写法，平放在槽里，和后面的查找隔一条细线。 */
 .search-lead.is-place {
-  padding-right: 12px;
+  --lead-end: 10px;
   background: none;
   box-shadow: none;
   font-weight: 500;
@@ -158,10 +172,10 @@
 .search-lead.is-place::after {
   content: "";
   position: absolute;
-  top: 9px;
+  top: 8px;
   right: 0;
   width: 1px;
-  height: 14px;
+  height: 16px;
   background: var(--line-2);
 }
 
@@ -175,24 +189,55 @@
 .topbar > .search > .search-lead ~ .search-icon {
   position: static;
   flex: none;
-  margin: 0 2px 0 4px;
+  margin: 0 2px;
   translate: none;
 }
 
-/* 查找框收成一颗钮时，这一段留在外面，和它一样高。 */
+/* 焦点在纸签上（按 Tab 走到，或关上卡片之后）时，只有纸签画焦点环：槽不亮，免得像正在打字。 */
+.topbar > .search:has(> .search-lead:focus) {
+  box-shadow: var(--well-inset);
+}
+
+.topbar > .search:has(> .search-lead:focus) > .search-icon {
+  color: var(--ink-3);
+}
+
+/* 查找框收成一颗钮时，这一段留在外面的纸上，和它一样高；离开了槽，材质回到标准按钮。 */
 .topbar[data-folded] > .search-lead {
+  --lead-start: 10px;
+  --lead-end: 8px;
   height: var(--h-lg);
-  padding: 0 10px;
   border-radius: var(--r);
 }
 
+.topbar[data-folded] > .search-lead:not([data-state-tone], .is-place) {
+  box-shadow: var(--btn-lift);
+}
+
+.topbar[data-folded] > .search-lead:not([data-state-tone], .is-place):hover {
+  box-shadow: var(--btn-lift-hover);
+}
+
+.topbar[data-folded] > .search-lead:not([data-state-tone], .is-place):is(:active, [data-popup-open]) {
+  box-shadow: var(--btn-lift-press);
+}
+
+/* 只剩图标：和旁边的查找钮一样方、图标一样大。 */
 .topbar[data-folded] > .search-lead[data-bare] {
   width: var(--h-lg);
   padding: 0;
 }
 
+.topbar[data-folded] > .search-lead[data-bare] > .search-lead-icon > svg {
+  width: 16px;
+  height: 16px;
+  /* 仍按 14 px 占位：纸签量的图标宽度不随写着什么而变。 */
+  margin: -1px;
+}
+
 .topbar[data-folded] > .search-lead.is-place {
-  padding: 0 4px 0 2px;
+  --lead-start: 2px;
+  --lead-end: 4px;
 }
 
 .topbar[data-folded] > .search-lead.is-place::after {

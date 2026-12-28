@@ -46,7 +46,9 @@ function useLeadFit(room: number, state: boolean, onFit: () => void, content: st
     const measure = () => {
       const style = getComputedStyle(el);
       const gap = parseFloat(style.columnGap) || 0;
-      const pad = (parseFloat(style.paddingLeft) || 0) + (parseFloat(style.paddingRight) || 0);
+      // 只剩图标时内边距是 0，照写着字的时候算，否则这一次放不下、下一次又放得下，名字只露出一个字。
+      const px = (name: string) => parseFloat(style.getPropertyValue(name)) || 0;
+      const pad = px("--lead-start") + px("--lead-end");
       const next = fitLead(
         {
           frame: pad + width(".search-lead-icon") + width(".search-lead-chevron-box") + gap * 2,

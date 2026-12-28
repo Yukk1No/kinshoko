@@ -1,6 +1,6 @@
 // 查找框放不下全部条件标签时（#222）：末尾的放得下几个就显示几个，其余收进前面的“+n”。
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { chipsThatFit, fitChips, leadRoom } from "./fitChips";
+import { chipsThatFit, fitChips, LEAD_ICON, leadRoom } from "./fitChips";
 
 const space = { gap: 6, more: 40 };
 
@@ -40,13 +40,25 @@ describe("最前面写着文件夹时", () => {
     return el;
   };
 
-  it("没有条件时，放大镜、输入框与精确查找以外都给它", () => {
-    expect(leadRoom(search(600, 0, 0))).toBe(600 - 32 - 22 - 80);
+  it("没有条件时，放大镜、整句提示与精确查找以外都给它；英文的提示更长", () => {
+    expect(leadRoom(search(600, 0, 0))).toBe(600 - 32 - LEAD_ICON - 94);
+    expect(leadRoom(search(600, 0, 0), false, "en")).toBe(600 - 32 - LEAD_ICON - 122);
+    // 开始打字时宽度不变，纸签不跟着跳。
+    expect(leadRoom(search(600, 0, 0), true)).toBe(600 - 32 - LEAD_ICON - 94);
+  });
+
+  it("地方只够写名字时，名字比整句提示要紧", () => {
+    expect(leadRoom(search(240, 0, 0))).toBe(240 - 32 - LEAD_ICON - 80);
+  });
+
+  it("再窄也给它留一颗图标", () => {
+    expect(leadRoom(search(120, 2, 0))).toBe(32);
+    expect(leadRoom(search(120, 0, 0))).toBe(32);
   });
 
   it("有条件时先给条件留位置，条件最多先占四成；没在打字的输入框让到 48", () => {
-    expect(leadRoom(search(600, 2, 0))).toBe(600 - 32 - 22 - 48 - 120);
-    expect(leadRoom(search(600, 9, 0))).toBe(600 - 32 - 22 - 48 - 240);
+    expect(leadRoom(search(600, 2, 0))).toBe(600 - 32 - LEAD_ICON - 48 - 120);
+    expect(leadRoom(search(600, 9, 0))).toBe(600 - 32 - LEAD_ICON - 48 - 240);
   });
 
   it("条件再多，也先留 120 写名字", () => {
