@@ -1,0 +1,52 @@
+diff --git a/src/ui/CardMarks.test.tsx b/src/ui/CardMarks.test.tsx
+index 13fc0a3a..247984ee 100644
+--- a/src/ui/CardMarks.test.tsx
++++ b/src/ui/CardMarks.test.tsx
+@@ -54,3 +54,17 @@ it("勾只切换选中：点击与 Enter、Space 不传到卡片和墙，也不
+   fireEvent.keyDown(check, { key: "Escape" });
+   expect(outside).toHaveBeenCalledTimes(1);
+ });
++
++it("墙上未选时不用选中的勾，切换后保留同一个按钮", () => {
++  const mark = (checked: boolean) => <CardCheck id="a" checked={checked} label="选择" onToggle={() => {}} />;
++  const { rerender } = render(mark(false));
++  const button = screen.getByRole("checkbox");
++  const glyph = () => button.querySelector("svg")?.innerHTML;
++  const empty = glyph();
++  expect(empty).toBeTruthy();
++  rerender(mark(true));
++  expect(screen.getByRole("checkbox")).toBe(button);
++  expect(button.getAttribute("aria-checked")).toBe("true");
++  expect(glyph()).toBeTruthy();
++  expect(glyph()).not.toEqual(empty);
++});
+diff --git a/src/ui/CardMarks.tsx b/src/ui/CardMarks.tsx
+index 8400a3fb..deb9e9be 100644
+--- a/src/ui/CardMarks.tsx
++++ b/src/ui/CardMarks.tsx
+@@ -1,7 +1,7 @@
+ // 图片四角的标记：图片墙、订阅墙、截图侧栏与回收站共用一种纸面材质和同一套分工（样式在 card-marks.css）。
+ // 左上是数量，左下是归属（所在图库、收了几页、钉住），右上是选择，右下是动作。勾只表示选中。
+ import type { ComponentPropsWithRef, ReactNode } from "react";
+-import { Check } from "kubai-icons-react/line";
++import { Check, Plus } from "kubai-icons-react/line";
+
+ export type MediaCardCorner = "topStart" | "topEnd" | "bottomStart" | "bottomEnd";
+ export type MediaCardCorners = Partial<Record<MediaCardCorner, ReactNode>>;
+@@ -66,6 +66,7 @@ export function CardMarks({
+ }
+
+ const CHECK_ICON = <Check size={12} strokeWidth={2} trigger="parent" aria-hidden="true" />;
++const EMPTY_ICON = <Plus size={12} strokeWidth={2} trigger="parent" aria-hidden="true" />;
+
+ /**
+  * 右上的勾：点它增减选择，不打开图。悬停、多选或已选中时出现。只给指针用，不进 Tab 顺序：
+@@ -106,7 +107,7 @@ export function CardCheck({
+         if (e.key === "Enter" || e.key === " ") e.stopPropagation();
+       }}
+     >
+-      {CHECK_ICON}
++      {checked ? CHECK_ICON : EMPTY_ICON}
+     </button>
+   );
+ }

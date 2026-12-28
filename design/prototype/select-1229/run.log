@@ -1,0 +1,259 @@
+browser Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/156.0.0.0 Safari/537.36 [(1183, 'chromium'), (1202, 'chromium'), (1204, 'chromium'), (1228, 'chromium'), (1251, 'chromium'), (1275, 'chromium'), (1285, 'chromium'), (1288, 'chromium'), (1225, 'chromium')] /workspace/yukk1no/kinshoko/node_modules/select-4fzd61eo
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+rest {'width': 1280, 'height': 800} [] []
+hover {'width': 1280, 'height': 800} [] []
+first {'width': 1280, 'height': 800} ['p1-900x900'] []
+focus ['<div class="card" data-id="p1-900x900" data-keep-focus-on-undo="" data-wall-item="p1-900x900" aria-selected="true" role="option" tabindex="0" data-veiled="false', False]
+selected ['p1-900x900']
+focus ['<div class="card" data-id="p2-900x900" data-keep-focus-on-undo="" data-wall-item="p2-900x900" aria-selected="false" role="option" tabindex="0" data-veiled="fals', True]
+selected ['p1-900x900']
+focus {'width': 1280, 'height': 800} ['p1-900x900'] []
+focus ['<div class="card" data-id="p2-900x900" data-keep-focus-on-undo="" data-wall-item="p2-900x900" aria-selected="true" role="option" tabindex="0" data-veiled="false', True]
+selected ['p2-900x900']
+focus ['<div class="card" data-id="p2-900x900" data-keep-focus-on-undo="" data-wall-item="p2-900x900" aria-selected="true" role="option" tabindex="0" data-veiled="false', True]
+selected ['p2-900x900']
+warning [prototype] no reply for plugin:desktop|desk_reference_groups {}
+IPC [{'name': 'reference_groups', 'args': {}}]
+focus ['<div class="card" data-id="p3-900x900" data-keep-focus-on-undo="" data-wall-item="p3-900x900" aria-selected="true" role="option" tabindex="0" data-veiled="false', False]
+selected ['p2-900x900', 'p3-900x900']
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+IPC [{'name': 'reference_groups', 'args': {}}, {'name': 'desk_reference_groups', 'args': {}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p1-900x900', 'crop': None, 'shown': {'x': 1814, 'y': 378, 'width': 2, 'height': 2}}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p3-900x900', 'crop': None, 'shown': {'x': 1870, 'y': 434, 'width': 2, 'height': 2}}}]
+focus ['<button type="button" data-kubai-trigger="" class="k-dock-item" aria-pressed="false" aria-label="钉住 2 张，P" tabindex="0" style="transform: none;"><span class="k-', True]
+selected ['p1-900x900', 'p3-900x900']
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+IPC [{'name': 'reference_groups', 'args': {}}, {'name': 'desk_reference_groups', 'args': {}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p1-900x900', 'crop': None, 'shown': {'x': 1807, 'y': 371, 'width': 2, 'height': 2}}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p3-900x900', 'crop': None, 'shown': {'x': 1863, 'y': 427, 'width': 2, 'height': 2}}}]
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+warning [prototype] no reply for artist_directory_read {safeMode: true}
+warning [prototype] no reply for artist_directory_sync {intent: Object}
+warning [prototype] no reply for subscription_old_images {ids: Array(0)}
+focus ['<div data-wall-item="following:701" data-work="701" data-page="0" role="option" tabindex="0" aria-selected="false" aria-label="远山与潮水的色彩研究\u3000冬日傍晚的金色余晖与山间云海 701，第 1', False]
+selected []
+focus ['<div data-wall-item="following:701" data-work="701" data-page="0" role="option" tabindex="0" aria-selected="false" aria-label="远山与潮水的色彩研究\u3000冬日傍晚的金色余晖与山间云海 701，第 1', False]
+selected []
+IPC [{'name': 'reference_groups', 'args': {}}]
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+cover {'width': 1280, 'height': 800} [] []
+marks [['following:701', 'true', 22, 22, 8, 8, 'rgb(227, 179, 79)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['following:701:p1', 'false', 22, 22, 8, 8, 'color(srgb 0.145098 0.137255 0.211765 / 0.88)', 'rgb(152, 144, 168)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['following:701:p2', 'true', 22, 22, 8, 8, 'rgb(227, 179, 79)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['following:701:p3', 'false', 22, 22, 8, 8, 'color(srgb 0.145098 0.137255 0.211765 / 0.88)', 'rgb(152, 144, 168)', '<svg xmlns="http://www.w3.org/2000/svg" ']]
+M-feed {'width': 1280, 'height': 800} ['following:701', 'following:701:p2'] [['pw-wall', 14]]
+M-detail {'width': 1280, 'height': 800} ['following:701', 'following:701:p2'] [['pw-wall', 14]]
+M-gray {'width': 1280, 'height': 800} ['following:701', 'following:701:p2'] [['pw-wall', 14]]
+IPC [{'name': 'reference_groups', 'args': {}}]
+IPC [{'name': 'reference_groups', 'args': {}}]
+focus ['<div data-wall-item="following:701" data-work="701" data-page="0" role="option" tabindex="0" aria-selected="true" aria-label="远山与潮水的色彩研究\u3000冬日傍晚的金色余晖与山间云海 701，第 1 ', False]
+selected ['following:701']
+IPC [{'name': 'reference_groups', 'args': {}}]
+IPC [{'name': 'reference_groups', 'args': {}}]
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+focus ['<div class="card" data-id="p2-900x900" data-keep-focus-on-undo="" data-wall-item="p2-900x900" aria-selected="false" role="option" tabindex="0" data-veiled="fals', True]
+selected ['p1-900x900']
+M-tab {'width': 1280, 'height': 800} ['p1-900x900'] []
+marks [['p1-900x900', 'true', 22, 22, 8, 8, 'rgb(224, 118, 143)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p2-900x900', 'false', 22, 22, 8, 8, 'color(srgb 1 0.992157 0.972549 / 0.88)', 'rgb(118, 113, 140)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p3-900x900', 'true', 22, 22, 8, 8, 'rgb(224, 118, 143)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p4-900x900', 'false', 22, 22, 8, 8, 'color(srgb 1 0.992157 0.972549 / 0.88)', 'rgb(118, 113, 140)', '<svg xmlns="http://www.w3.org/2000/svg" ']]
+M-wall {'width': 1280, 'height': 800} ['p1-900x900', 'p3-900x900'] []
+IPC [{'name': 'reference_groups', 'args': {}}, {'name': 'desk_reference_groups', 'args': {}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p1-900x900', 'crop': None, 'shown': {'x': 1814, 'y': 378, 'width': 2, 'height': 2}}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p3-900x900', 'crop': None, 'shown': {'x': 1870, 'y': 434, 'width': 2, 'height': 2}}}]
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+marks [['p1-900x900', 'true', 22, 22, 8, 8, 'rgb(227, 179, 79)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p2-900x900', 'false', 22, 22, 8, 8, 'color(srgb 0.145098 0.137255 0.211765 / 0.88)', 'rgb(152, 144, 168)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p3-900x900', 'true', 22, 22, 8, 8, 'rgb(227, 179, 79)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p4-900x900', 'false', 22, 22, 8, 8, 'color(srgb 0.145098 0.137255 0.211765 / 0.88)', 'rgb(152, 144, 168)', '<svg xmlns="http://www.w3.org/2000/svg" ']]
+M-small {'width': 640, 'height': 480} ['p1-900x900', 'p3-900x900'] [['wall', 498]]
+IPC [{'name': 'reference_groups', 'args': {}}, {'name': 'desk_reference_groups', 'args': {}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p1-900x900', 'crop': None, 'shown': {'x': 939, 'y': 535, 'width': 2, 'height': 2}}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p3-900x900', 'crop': None, 'shown': {'x': 995, 'y': 591, 'width': 2, 'height': 2}}}]
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+pointer [['focusin', None, False, 0], ['pointerdown', '收进图库', False, 0], ['pointerup', '我的收藏', True, 0]] 0
+IPC [{'name': 'reference_groups', 'args': {}}]
+focus ['<div data-wall-item="following:701:p2" data-work="701" data-page="2" role="option" tabindex="0" aria-selected="true" aria-label="远山与潮水的色彩研究\u3000冬日傍晚的金色余晖与山间云海 701，第', False]
+selected ['following:701', 'following:701:p2']
+IPC [{'name': 'reference_groups', 'args': {}}]
+keyboard [['focusin', '收进图库', True, 4], ['keydown', '收进图库', True, 4], ['pointerdown', '收进图库', True, 4]] 0
+IPC [{'name': 'reference_groups', 'args': {}}]
+menu 已选 2 页
+详情
+收进图库
+收到别处…
+在 pixiv 打开
+详情
+I
+IPC [{'name': 'reference_groups', 'args': {}}]
+after menu 已选 2 页
+详情
+收进哪里
+远山与潮水的色彩研究　冬日傍晚的金色余晖与山间云海 701
+只收进图库，不更改 pixiv 收藏
+保存位置
+图库
+选择图库…
+文件夹
+未归类
+取消
+收进图库
+destination {'width': 1280, 'height': 800} ['following:701', 'following:701:p2'] [['pw-wall', 26]]
+IPC [{'name': 'reference_groups', 'args': {}}, {'id': '701', 'selection': {'kind': 'pages', 'pages': [0, 2], 'again': False}, 'destination': {'libraryId': 'L1', 'folderId': None}, 'failed': False, 'fresh': [0, 2]}]
+save 已选 2 页
+详情
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+marks [['following:701', 'true', 22, 22, 8, 8, 'rgb(227, 179, 79)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['following:701:p1', 'false', 22, 22, 8, 8, 'color(srgb 0.145098 0.137255 0.211765 / 0.88)', 'rgb(152, 144, 168)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['following:701:p2', 'true', 22, 22, 8, 8, 'rgb(227, 179, 79)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['following:701:p3', 'false', 22, 22, 8, 8, 'color(srgb 0.145098 0.137255 0.211765 / 0.88)', 'rgb(152, 144, 168)', '<svg xmlns="http://www.w3.org/2000/svg" ']]
+Q-feed {'width': 1280, 'height': 800} ['following:701', 'following:701:p2'] [['pw-wall', 14]]
+Q-detail {'width': 1280, 'height': 800} ['following:701', 'following:701:p2'] [['pw-wall', 14]]
+Q-gray {'width': 1280, 'height': 800} ['following:701', 'following:701:p2'] [['pw-wall', 14]]
+menu 已选 2 页
+详情
+收进图库
+收到别处…
+在 pixiv 打开
+详情
+I
+IPC [{'name': 'reference_groups', 'args': {}}]
+after menu 已选 2 页
+详情
+收进哪里
+远山与潮水的色彩研究　冬日傍晚的金色余晖与山间云海 701
+只收进图库，不更改 pixiv 收藏
+保存位置
+图库
+选择图库…
+文件夹
+未归类
+取消
+收进图库
+IPC [{'name': 'reference_groups', 'args': {}}, {'id': '701', 'selection': {'kind': 'pages', 'pages': [0, 2], 'again': False}, 'destination': {'libraryId': 'L1', 'folderId': None}, 'failed': False, 'fresh': [0, 2]}]
+save 已选 2 页
+详情
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+focus ['<div class="card" data-id="p2-900x900" data-keep-focus-on-undo="" data-wall-item="p2-900x900" aria-selected="false" role="option" tabindex="0" data-veiled="fals', True]
+selected ['p1-900x900']
+Q-tab {'width': 1280, 'height': 800} ['p1-900x900'] [['wall', 12]]
+marks [['p1-900x900', 'true', 22, 22, 8, 8, 'rgb(224, 118, 143)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p2-900x900', 'false', 22, 22, 8, 8, 'color(srgb 1 0.992157 0.972549 / 0.88)', 'rgb(118, 113, 140)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p3-900x900', 'true', 22, 22, 8, 8, 'rgb(224, 118, 143)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p4-900x900', 'false', 22, 22, 8, 8, 'color(srgb 1 0.992157 0.972549 / 0.88)', 'rgb(118, 113, 140)', '<svg xmlns="http://www.w3.org/2000/svg" ']]
+Q-wall {'width': 1280, 'height': 800} ['p1-900x900', 'p3-900x900'] [['wall', 12]]
+IPC [{'name': 'reference_groups', 'args': {}}, {'name': 'desk_reference_groups', 'args': {}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p1-900x900', 'crop': None, 'shown': {'x': 1814, 'y': 354, 'width': 2, 'height': 2}}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p3-900x900', 'crop': None, 'shown': {'x': 1870, 'y': 410, 'width': 2, 'height': 2}}}]
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+marks [['p1-900x900', 'true', 22, 22, 8, 8, 'rgb(227, 179, 79)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p2-900x900', 'false', 22, 22, 8, 8, 'color(srgb 0.145098 0.137255 0.211765 / 0.88)', 'rgb(152, 144, 168)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p3-900x900', 'true', 22, 22, 8, 8, 'rgb(227, 179, 79)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p4-900x900', 'false', 22, 22, 8, 8, 'color(srgb 0.145098 0.137255 0.211765 / 0.88)', 'rgb(152, 144, 168)', '<svg xmlns="http://www.w3.org/2000/svg" ']]
+Q-small {'width': 640, 'height': 480} ['p1-900x900', 'p3-900x900'] [['wall', 498]]
+IPC [{'name': 'reference_groups', 'args': {}}, {'name': 'desk_reference_groups', 'args': {}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p1-900x900', 'crop': None, 'shown': {'x': 939, 'y': 535, 'width': 2, 'height': 2}}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p3-900x900', 'crop': None, 'shown': {'x': 995, 'y': 591, 'width': 2, 'height': 2}}}]
+completed Q
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+focus ['<div class="card" data-id="p2-900x900" data-keep-focus-on-undo="" data-wall-item="p2-900x900" aria-selected="false" role="option" tabindex="0" data-veiled="fals', True]
+selected ['p1-900x900']
+Q-tab {'width': 1280, 'height': 800} ['p1-900x900'] []
+marks [['p1-900x900', 'true', 22, 22, 8, 8, 'rgb(224, 118, 143)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p2-900x900', 'false', 22, 22, 8, 8, 'color(srgb 1 0.992157 0.972549 / 0.88)', 'rgb(118, 113, 140)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p3-900x900', 'true', 22, 22, 8, 8, 'rgb(224, 118, 143)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p4-900x900', 'false', 22, 22, 8, 8, 'color(srgb 1 0.992157 0.972549 / 0.88)', 'rgb(118, 113, 140)', '<svg xmlns="http://www.w3.org/2000/svg" ']]
+Q-wall {'width': 1280, 'height': 800} ['p1-900x900', 'p3-900x900'] []
+IPC [{'name': 'reference_groups', 'args': {}}, {'name': 'desk_reference_groups', 'args': {}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p1-900x900', 'crop': None, 'shown': {'x': 1814, 'y': 378, 'width': 2, 'height': 2}}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p3-900x900', 'crop': None, 'shown': {'x': 1870, 'y': 434, 'width': 2, 'height': 2}}}]
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+marks [['following:701', 'true', 22, 22, 8, 8, 'rgb(227, 179, 79)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['following:701:p1', 'false', 22, 22, 8, 8, 'color(srgb 0.145098 0.137255 0.211765 / 0.88)', 'rgb(152, 144, 168)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['following:701:p2', 'true', 22, 22, 8, 8, 'rgb(227, 179, 79)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['following:701:p3', 'false', 22, 22, 8, 8, 'color(srgb 0.145098 0.137255 0.211765 / 0.88)', 'rgb(152, 144, 168)', '<svg xmlns="http://www.w3.org/2000/svg" ']]
+T-feed {'width': 1280, 'height': 800} ['following:701', 'following:701:p2'] [['pw-wall', 14]]
+T-detail {'width': 1280, 'height': 800} ['following:701', 'following:701:p2'] [['pw-wall', 14]]
+T-gray {'width': 1280, 'height': 800} ['following:701', 'following:701:p2'] [['pw-wall', 14]]
+menu 已选 2 页
+详情
+收进图库
+收到别处…
+在 pixiv 打开
+详情
+I
+IPC [{'name': 'reference_groups', 'args': {}}]
+after menu 已选 2 页
+详情
+收进哪里
+远山与潮水的色彩研究　冬日傍晚的金色余晖与山间云海 701
+只收进图库，不更改 pixiv 收藏
+保存位置
+图库
+选择图库…
+文件夹
+未归类
+取消
+收进图库
+IPC [{'name': 'reference_groups', 'args': {}}, {'id': '701', 'selection': {'kind': 'pages', 'pages': [0, 2], 'again': False}, 'destination': {'libraryId': 'L1', 'folderId': None}, 'failed': False, 'fresh': [0, 2]}]
+save 已选 2 页
+详情
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+focus ['<div class="card" data-id="p2-900x900" data-keep-focus-on-undo="" data-wall-item="p2-900x900" aria-selected="false" role="option" tabindex="0" data-veiled="fals', True]
+selected ['p1-900x900']
+T-tab {'width': 1280, 'height': 800} ['p1-900x900'] []
+marks [['p1-900x900', 'true', 22, 22, 8, 8, 'rgb(224, 118, 143)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p2-900x900', 'false', 22, 22, 8, 8, 'color(srgb 1 0.992157 0.972549 / 0.88)', 'rgb(118, 113, 140)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p3-900x900', 'true', 22, 22, 8, 8, 'rgb(224, 118, 143)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p4-900x900', 'false', 22, 22, 8, 8, 'color(srgb 1 0.992157 0.972549 / 0.88)', 'rgb(118, 113, 140)', '<svg xmlns="http://www.w3.org/2000/svg" ']]
+T-wall {'width': 1280, 'height': 800} ['p1-900x900', 'p3-900x900'] []
+IPC [{'name': 'reference_groups', 'args': {}}, {'name': 'desk_reference_groups', 'args': {}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p1-900x900', 'crop': None, 'shown': {'x': 1814, 'y': 378, 'width': 2, 'height': 2}}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p3-900x900', 'crop': None, 'shown': {'x': 1870, 'y': 434, 'width': 2, 'height': 2}}}]
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+marks [['p1-900x900', 'true', 22, 22, 8, 8, 'rgb(227, 179, 79)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p2-900x900', 'false', 22, 22, 8, 8, 'color(srgb 0.145098 0.137255 0.211765 / 0.88)', 'rgb(152, 144, 168)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p3-900x900', 'true', 22, 22, 8, 8, 'rgb(227, 179, 79)', 'rgb(43, 39, 71)', '<svg xmlns="http://www.w3.org/2000/svg" '], ['p4-900x900', 'false', 22, 22, 8, 8, 'color(srgb 0.145098 0.137255 0.211765 / 0.88)', 'rgb(152, 144, 168)', '<svg xmlns="http://www.w3.org/2000/svg" ']]
+T-small {'width': 640, 'height': 480} ['p1-900x900', 'p3-900x900'] [['wall', 498]]
+IPC [{'name': 'reference_groups', 'args': {}}, {'name': 'desk_reference_groups', 'args': {}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p1-900x900', 'crop': None, 'shown': {'x': 939, 'y': 535, 'width': 2, 'height': 2}}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p3-900x900', 'crop': None, 'shown': {'x': 995, 'y': 591, 'width': 2, 'height': 2}}}]
+completed T
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+pending undefined 正在读取
+pending {'width': 640, 'height': 480} [] []
+empty {'width': 640, 'height': 480} [] []
+empty 正在读取
+样
+详情
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+focus ['<div data-wall-item="following:701:p2" data-work="701" data-page="2" role="option" tabindex="0" aria-selected="false" aria-label="远山与潮水的色彩研究\u3000冬日傍晚的金色余晖与山间云海 701，', False]
+selected ['following:701']
+focus ['<div data-wall-item="following:701:p2" data-work="701" data-page="2" role="option" tabindex="0" aria-selected="true" aria-label="远山与潮水的色彩研究\u3000冬日傍晚的金色余晖与山间云海 701，第', False]
+selected ['following:701', 'following:701:p2']
+menu 已选 2 页
+详情
+收进图库
+收到别处…
+在 pixiv 打开
+详情
+I
+IPC [{'name': 'reference_groups', 'args': {}}]
+after menu 已选 2 页
+详情
+收进哪里
+远山与潮水的色彩研究　冬日傍晚的金色余晖与山间云海 701
+只收进图库，不更改 pixiv 收藏
+保存位置
+图库
+选择图库…
+文件夹
+未归类
+取消
+收进图库
+IPC [{'name': 'reference_groups', 'args': {}}, {'id': '701', 'selection': {'kind': 'pages', 'pages': [0, 2], 'again': False}, 'destination': {'libraryId': 'L1', 'folderId': None}, 'failed': True, 'fresh': []}]
+save 已选 2 页
+详情
+2 页未能收进图库
+2 页未能收进图库
+failure {'width': 900, 'height': 580} ['following:701', 'following:701:p2'] [['pw-wall', 14]]
+IPC [{'name': 'reference_groups', 'args': {}}, {'id': '701', 'selection': {'kind': 'pages', 'pages': [0, 2], 'again': False}, 'destination': {'libraryId': 'L1', 'folderId': None}, 'failed': True, 'fresh': []}]
+menu 已选 2 页
+详情
+2 页未能收进图库
+2 页未能收进图库
+收进图库
+收到别处…
+在 pixiv 打开
+详情
+I
+IPC [{'name': 'reference_groups', 'args': {}}, {'id': '701', 'selection': {'kind': 'pages', 'pages': [0, 2], 'again': False}, 'destination': {'libraryId': 'L1', 'folderId': None}, 'failed': True, 'fresh': []}, {'id': '701', 'selection': {'kind': 'pages', 'pages': [0, 2], 'again': False}, 'destination': {'libraryId': 'L1', 'folderId': None}, 'failed': False, 'fresh': [0, 2]}]
+after menu 已选 2 页
+详情
+2 页未能收进图库
+2 页未能收进图库
+IPC [{'name': 'reference_groups', 'args': {}}, {'id': '701', 'selection': {'kind': 'pages', 'pages': [0, 2], 'again': False}, 'destination': {'libraryId': 'L1', 'folderId': None}, 'failed': True, 'fresh': []}, {'id': '701', 'selection': {'kind': 'pages', 'pages': [0, 2], 'again': False}, 'destination': {'libraryId': 'L1', 'folderId': None}, 'failed': False, 'fresh': [0, 2]}]
+recovered {'width': 900, 'height': 580} ['following:701', 'following:701:p2'] [['pw-wall', 14]]
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+empty {'width': 640, 'height': 480} [] []
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+focus ['<div class="card" data-id="p5-900x900" data-keep-focus-on-undo="" data-wall-item="p5-900x900" aria-selected="true" role="option" tabindex="0" data-veiled="false', False]
+selected ['p1-900x900', 'p5-900x900']
+IPC [{'name': 'reference_groups', 'args': {}}, {'name': 'desk_reference_groups', 'args': {}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p1-900x900', 'crop': None, 'shown': {'x': 1399, 'y': 446, 'width': 2, 'height': 2}}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p5-900x900', 'crop': None, 'shown': {'x': 1455, 'y': 502, 'width': 2, 'height': 2}}}]
+focus ['<button type="button" data-kubai-trigger="" class="k-dock-item" aria-pressed="false" aria-label="取消选择" tabindex="0" style="transform: none;"><span class="k-dock', False]
+selected []
+focus ['<div class="card is-tray-page" data-id="p3-900x900" data-tray-page="3" data-keep-focus-on-undo="" data-wall-item="p3-900x900" aria-selected="true" role="option"', False]
+selected ['p1-900x900', 'p2-900x900', 'p3-900x900']
+focus ['<div class="card is-tray-page" data-id="p2-900x900" data-tray-page="2" data-keep-focus-on-undo="" data-wall-item="p2-900x900" aria-selected="false" role="option', False]
+selected ['p1-900x900', 'p3-900x900']
+IPC [{'name': 'reference_groups', 'args': {}}, {'name': 'desk_reference_groups', 'args': {}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p1-900x900', 'crop': None, 'shown': {'x': 1399, 'y': 446, 'width': 2, 'height': 2}}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p5-900x900', 'crop': None, 'shown': {'x': 1455, 'y': 502, 'width': 2, 'height': 2}}}, {'name': 'desk_reference_groups', 'args': {}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p2-900x900', 'crop': None, 'shown': {'x': 1399, 'y': 363, 'width': 2, 'height': 2}}}]
+focus ['<div class="card is-tray-page" data-id="p2-900x900" data-tray-page="2" data-keep-focus-on-undo="" data-wall-item="p2-900x900" aria-selected="true" role="option"', True]
+selected ['p1-900x900', 'p2-900x900', 'p3-900x900', 'p4-900x900']
+focus ['<div class="card is-tray-page" data-id="p2-900x900" data-tray-page="2" data-keep-focus-on-undo="" data-wall-item="p2-900x900" aria-selected="false" role="option', True]
+selected []
+blind [1060, 886]
+overview [1260, 906]
+info %cDownload the React DevTools for a better development experience: https://react.dev/link/react-devtools font-weight:bold
+focus ['<div class="card is-tray-page" data-id="p2-900x900" data-tray-page="2" data-keep-focus-on-undo="" data-wall-item="p2-900x900" aria-selected="false" role="option', False]
+selected ['p1-900x900', 'p3-900x900']
+key-target {'width': 1100, 'height': 620} ['p1-900x900', 'p3-900x900'] [['wall', 26]]
+IPC [{'name': 'reference_groups', 'args': {}}, {'name': 'desk_reference_groups', 'args': {}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p2-900x900', 'crop': None, 'shown': {'x': 1399, 'y': 363, 'width': 2, 'height': 2}}}]
+IPC [{'name': 'reference_groups', 'args': {}}, {'name': 'desk_reference_groups', 'args': {}}, {'name': 'pin_reference', 'args': {'libraryId': 'L1', 'imageId': 'p2-900x900', 'crop': None, 'shown': {'x': 1399, 'y': 363, 'width': 2, 'height': 2}}}]
+focus ['<body><div id="root"><div class="app app-shell"><div class="rail-slot"><nav class="rail" aria-label="主导航"><div class="brand" data-tauri-drag-region="deep"><svg ', False]
+selected ['p2-900x900']
+closed True

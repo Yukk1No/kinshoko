@@ -1,0 +1,27 @@
+
+> kinshoko@1.3.0 check
+> node scripts/check.mjs src/ui/CardMarks.test.tsx
+
+FAIL vitest (9.7s) - exit code 1; 1 failed | 3 passed (4)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/CardMarks.test.tsx > 墙上未选时不用选中的勾，切换后保留同一个按钮
+AssertionError: expected '<g data-l="all"><g data-l="check"><pa…' to not deeply equal '<g data-l="all"><g data-l="check"><pa…'
+ ❯ src/ui/CardMarks.test.tsx:69:23
+     67|   expect(button.getAttribute("aria-checked")).toBe("true");
+     68|   expect(glyph()).toBeTruthy();
+     69|   expect(glyph()).not.toEqual(empty);
+       |                       ^
+     70| });
+     71|
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 passed (4)
+   Start at  17:48:26
+   Duration  7.99s (environment 41%, setup 40%, transform 14%, tests 5%)
+
+check: FAIL 1/1 failed (filtered run, other checks did not run, Rust not checked (add --rust)), logs: /tmp/kinshoko-check-aisev8

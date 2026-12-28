@@ -1,0 +1,16 @@
+
+> kinshoko@1.3.0 typecheck
+> tsc --noEmit
+
+
+> kinshoko@1.3.0 lint
+> biome check
+
+Checked 1452 files in 1022ms. No fixes applied.
+check-command-names: PASS (271 个命令，268 处前端调用)
+
+> kinshoko@1.3.0 check
+> node scripts/check.mjs src/ui/selectionModel.test.ts src/pixiv/PixivTray.test.tsx src/pixiv/PixivCollect.test.tsx src/wall/Wall.stack.test.tsx src/wall/Wall.click.test.tsx src/ui/CardMarks.test.tsx src/ui/card-marks.styles.test.ts src/wall/Wall.marks.test.tsx --maxWorkers=2
+
+PASS vitest (37.5s) - 106 passed (106)
+check: PASS 1/1 (filtered run, other checks did not run, Rust not checked (add --rust))

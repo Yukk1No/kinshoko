@@ -1,0 +1,6 @@
+
+> kinshoko@1.3.0 check
+> node scripts/check.mjs src/ui/CardMarks.test.tsx src/ui/card-marks.styles.test.ts src/wall/Wall.marks.test.tsx
+
+PASS vitest (15.2s) - 21 passed (21)
+check: PASS 1/1 (filtered run, other checks did not run, Rust not checked (add --rust))
