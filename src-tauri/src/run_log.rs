@@ -4,11 +4,12 @@
 
 use kinshoko_core::error_projection::ErrorKind;
 use std::fmt::Display;
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Once, OnceLock};
 use std::time::Instant;
 
-use kinshoko_core::AppSettings;
 use kinshoko_core::diagnostics::{Clock, Detail, Level, LogEvent, Moment, RunLog, WindowKind};
+use kinshoko_core::reference_groups::GroupError;
+use kinshoko_core::{AppSettings, SettingsError};
 use tauri::{AppHandle, State};
 
 use crate::command_error::CommandError;
@@ -28,24 +29,58 @@ impl Clock for LocalClock {
     }
 }
 
-/// 按设置打开运行日志并记下 panic。在建任何窗口之前调用一次。
-// 不上界面：panic 写进运行日志
-pub fn start(app: &AppHandle, settings: &AppSettings) {
-    let dir = crate::data_dirs::app_data(app).logs();
-    let log = RunLog::open(dir, settings.run_log(), Arc::new(LocalClock));
-    if LOG.set(log).is_err() {
+fn open<R: tauri::Runtime>(app: &AppHandle<R>, enabled: bool) -> &'static RunLog {
+    LOG.get_or_init(|| {
+        let dir = crate::data_dirs::app_data(app).logs();
+        RunLog::open(dir, enabled, Arc::new(LocalClock))
+    })
+}
+
+/// 打开桌面失败后进程会直接退出，只写这一条，不安装正常启动的钩子。
+// 不上界面：运行日志中的固定事件
+pub(crate) fn desk_open_failed<R: tauri::Runtime>(app: &AppHandle<R>, error: &GroupError) {
+    if !crate::library::boot_run_log_enabled(app) {
         return;
     }
-    kinshoko_core::diagnostics::set_timing_sink(record);
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        record(LogEvent::Panic {
-            line: info.location().map_or(0, |location| location.line()),
+    open(app, true).record(LogEvent::Problem {
+        level: Level::Error,
+        site: "无法打开桌面上的参考组",
+        detail: match error {
+            GroupError::Io(_) => Detail::frontend("groupIo"),
+            _ => Detail::new(""),
+        },
+    });
+}
+
+// 不上界面：运行日志中的固定事件
+pub(crate) fn update_channel_failed(error: &SettingsError) {
+    record(LogEvent::Problem {
+        level: Level::Warn,
+        site: "记下更新通道失败",
+        detail: match error {
+            SettingsError::Io(_) => Detail::frontend("settingsIo"),
+            _ => Detail::new(""),
+        },
+    });
+}
+
+/// 诊断传来的设置可能来自回退重读，日志只用资料库插件首次取得的偏好。
+// 不上界面：panic 写进运行日志
+pub fn start<R: tauri::Runtime>(app: &AppHandle<R>, _settings: &AppSettings) {
+    static START: Once = Once::new();
+    START.call_once(|| {
+        open(app, crate::library::boot_run_log_enabled(app));
+        kinshoko_core::diagnostics::set_timing_sink(record);
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            record(LogEvent::Panic {
+                line: info.location().map_or(0, |location| location.line()),
+            });
+            previous(info);
+        }));
+        record(LogEvent::AppStarted {
+            version: env!("CARGO_PKG_VERSION"),
         });
-        previous(info);
-    }));
-    record(LogEvent::AppStarted {
-        version: env!("CARGO_PKG_VERSION"),
     });
 }
 
@@ -239,5 +274,223 @@ mod tests {
                 format!("读写设置文件失败：{detail}")
             )
         );
+    }
+}
+
+#[cfg(test)]
+mod startup_log {
+    use super::*;
+    use kinshoko_core::desktop::CaptureHistory;
+    use kinshoko_core::reference_groups::{Desk, ReferenceGroups};
+    use serde_json::{Value, json};
+    use std::{fs, path::Path};
+    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+
+    // The log, timing sink and panic hook live for the whole process.
+    fn isolated(test: &str, cases: &[&str], run: impl Fn(&Path, &str)) {
+        const CHILD: &str = "KINSHOKO_STARTUP_LOG_TEST";
+        if let Ok(case) = std::env::var(CHILD) {
+            let dir = tempfile::tempdir().unwrap();
+            return run(dir.path(), &case);
+        }
+        for case in cases {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    &format!("run_log::startup_log::{test}"),
+                    "--nocapture",
+                ])
+                .env(CHILD, case)
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(
+                output.status.success() && stdout.contains("1 passed"),
+                "{case}: {stdout}{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+        }
+    }
+
+    fn boot(root: &Path, case: &str) -> tauri::App<MockRuntime> {
+        let path = root.join("settings.json");
+        let builder = mock_builder().manage(crate::data_dirs::AppData::for_test(root));
+        let settings = match case {
+            "off" => r#"{"runLog":false,"usageLog":true}"#,
+            "legacy" => r#"{"usageLog":true}"#,
+            "damaged" => r#"{"version":"bad","runLog":true}"#,
+            _ => r#"{"runLog":true}"#,
+        };
+        if case == "unreadable" {
+            fs::create_dir(&path).unwrap();
+        } else {
+            fs::write(&path, settings).unwrap();
+        }
+        let builder = if case == "unknown" {
+            builder
+        } else {
+            builder.plugin(crate::library::init())
+        };
+        let app = builder.build(mock_context(noop_assets())).unwrap();
+        if case == "unreadable" {
+            // Even a successful shell fallback must not authorize startup logging.
+            fs::remove_dir(&path).unwrap();
+            fs::write(&path, settings).unwrap();
+        }
+        if case == "off" {
+            // A later read of the same path would now give the opposite answer.
+            fs::write(&path, r#"{"runLog":true}"#).unwrap();
+        }
+        if case == "damaged" {
+            assert_eq!(
+                fs::read_to_string(root.join("settings.broken.json")).unwrap(),
+                settings
+            );
+        }
+        if case == "blocked" {
+            fs::write(root.join("logs"), b"occupied").unwrap();
+        }
+        app
+    }
+
+    fn desk(app: &AppHandle<MockRuntime>) -> Result<Desk, GroupError> {
+        let root = crate::data_dirs::app_data(app).device();
+        let groups = ReferenceGroups::open(&root.join("reference-groups")).unwrap();
+        let mut history = CaptureHistory::open_restoring(&root.join("captures")).unwrap();
+        crate::desktop::open_desk(app, groups, &mut history)
+    }
+
+    fn events(root: &Path) -> Vec<Value> {
+        let dir = root.join("logs");
+        if !dir.exists() {
+            return vec![];
+        }
+        let mut events = vec![];
+        for file in fs::read_dir(dir).unwrap() {
+            let file = file.unwrap();
+            if !file.file_name().to_string_lossy().starts_with("run-") {
+                continue;
+            }
+            let content = fs::read_to_string(file.path()).unwrap();
+            for line in content.lines() {
+                let mut event: Value = serde_json::from_str(line).unwrap();
+                assert!(event.as_object_mut().unwrap().remove("at").is_some());
+                events.push(event);
+            }
+        }
+        events
+    }
+
+    fn check_fault(root: &Path, case: &str, expected: &[Value]) {
+        match case {
+            "blocked" => assert_eq!(fs::read(root.join("logs")).unwrap(), b"occupied"),
+            "on" | "legacy" => {
+                assert_eq!(events(root), expected);
+                log()
+                    .unwrap()
+                    .export(&root.join("report.zip"), "synthetic")
+                    .unwrap();
+            }
+            _ => assert!(!root.join("logs").exists()),
+        }
+    }
+
+    const CASES: &[&str] = &[
+        "on",
+        "legacy",
+        "off",
+        "unknown",
+        "unreadable",
+        "damaged",
+        "blocked",
+    ];
+
+    #[test]
+    fn desk_failure() {
+        isolated("desk_failure", CASES, |root, case| {
+            let app = boot(root, case);
+            let path = root.join("desk.json");
+            let bytes = if case == "legacy" {
+                &br#"{"format":"synthetic-private-data","formatVersion":99}"#[..]
+            } else {
+                b"{ synthetic-private-data"
+            };
+            fs::write(&path, bytes).unwrap();
+            assert!(matches!(desk(app.handle()), Err(GroupError::Io(_))));
+            assert_eq!(fs::read(path).unwrap(), bytes);
+            kinshoko_core::diagnostics::took("probe", Instant::now(), None);
+            assert!(std::panic::catch_unwind(|| panic!("hook probe")).is_err());
+            check_fault(
+                root,
+                case,
+                &[json!({"event":"problem","level":"error","detail":"groupIo"})],
+            );
+        });
+    }
+
+    #[test]
+    fn channel_failure() {
+        isolated("channel_failure", CASES, |root, case| {
+            let app = boot(root, case);
+            let path = root.join("settings.json");
+            let before = fs::read(&path).unwrap();
+            fs::create_dir(root.join("settings.json.tmp")).unwrap();
+            let settings = crate::shell::startup_settings(app.handle(), |settings| {
+                start(app.handle(), settings);
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(fs::read(path).unwrap(), before);
+            if matches!(case, "unknown" | "unreadable") {
+                assert!(settings.run_log());
+            }
+            check_fault(
+                root,
+                case,
+                &[
+                    json!({"event":"appStarted","level":"info"}),
+                    json!({"event":"problem","level":"warn","detail":"settingsIo"}),
+                ],
+            );
+        });
+    }
+
+    #[test]
+    fn success() {
+        isolated("success", &["on"], |root, case| {
+            let app = boot(root, case);
+            let handle = app.handle();
+            desk(handle).unwrap();
+            assert!(log().is_none());
+            let settings = crate::shell::startup_settings(handle, |settings| {
+                std::thread::scope(|scope| {
+                    for _ in 0..4 {
+                        scope.spawn(|| start(handle, settings));
+                    }
+                });
+                Ok(())
+            })
+            .unwrap();
+            assert!(!serde_json::to_value(settings.snapshot()).unwrap()["updateChannel"].is_null());
+            let marker = root.join("logs/usage.jsonl");
+            fs::write(&marker, b"").unwrap();
+            start(handle, &settings);
+            assert!(marker.exists());
+            kinshoko_core::diagnostics::took("probe", Instant::now(), None);
+            assert!(std::panic::catch_unwind(|| panic!("hook probe")).is_err());
+            assert_eq!(
+                events(root)
+                    .iter()
+                    .map(|v| v["event"].as_str().unwrap())
+                    .collect::<Vec<_>>(),
+                ["appStarted", "took", "panic"]
+            );
+            log().unwrap().set_enabled(false);
+            start(handle, &settings);
+            record(LogEvent::CaptureStarted);
+            assert_eq!(events(root).len(), 3);
+            clear_log(log()).unwrap();
+            assert!(events(root).is_empty());
+        });
     }
 }
