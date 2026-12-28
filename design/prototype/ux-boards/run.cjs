@@ -17,12 +17,8 @@ fs.mkdirSync(out, { recursive: true });
 const port = 43629;
 const origin = "http://127.0.0.1:" + port;
 const listeners = () => execFileSync("ss", ["-Hltnp", "sport = :" + port], { encoding: "utf8" }).trim();
-const log = [],
-  events = [];
-const info = (...a) => {
-  console.log(...a);
-  log.push(a.join(" "));
-};
+const events = [];
+const info = (...a) => console.log(...a);
 const ps = () => execFileSync("ps", ["-eo", "pid=,args="], { encoding: "utf8" }).split("\n");
 const changes = ["src/desktop/DeskGroupSwitcher.tsx"]; // Production paths replaced with git blobs only when replaying "before".
 async function run() {
@@ -187,8 +183,6 @@ async function run() {
       "cleanup",
       JSON.stringify({ listeners: listeners(), browser: owned(), profileExists: fs.existsSync(profile) }),
     );
-    fs.writeFileSync(path.join(out, "run.log"), log.join("\n") + "\n");
-    fs.writeFileSync(path.join(out, "console.log"), events.join("\n") + "\n");
     assert.equal(listeners(), "");
   }
 }

@@ -2,7 +2,7 @@
 
 **建议保留原型的一处改动。** 要找上个月那组参考图，先点左上角组名，再展开“更早”。在 640 × 480 夜间窗口，原名单会向右移 194 px，指针留在原地就落到成员图上。往下滚，变的是背后的桌面。原型让名单在标题下方收短，继续滚就能找到末行。
 
-[原图总览](overview.html)（下载目录后直接打开） · [生产组件完整差异](production.patch) · [复现入口](run.cjs) · [改前记录](anchor-before/run.log) · [改后记录](anchor-after/run.log)
+[原图总览](overview.html)（下载目录后直接打开） · [生产组件完整差异](production.patch) · [复现入口](run.cjs) · [定位断言](anchor.cjs)
 
 | 同一操作 | 原样 | 候选 |
 | --- | --- | --- |
@@ -89,7 +89,7 @@
 - [入口](main.tsx)直接挂载生产 `App`、`RuntimeProvider`、`TipProvider`，加载 `src/styles.css`。复用仓内 [Vite 配置](../main-window-material/vite.config.ts)和[样例桥](../main-window-material/backend.ts)，使用 `variant=now&deep&bar=0`，没有原型覆盖样式。改前运行时只对唯一有差异的源文件执行 `git show <基线>:src/desktop/DeskGroupSwitcher.tsx`，改后直接读工作树。两侧使用相同测试代码与样例，无需来回切换 Git 文件。
 - [样例响应](desk.ts)以生成的 TypeScript 类型为准，刷新即重置。常规组为长名收藏 1 组，最近 4 组（两组未命名、两组水面），更早 4 组（雾港、衣纹、旧街、留白）。雾港第 4 张为虚构的 R 盘离线，第 5 张为图已删除。另有 23 张密集组、未登记图库、空名单、慢响应、切组拒绝、旧响应晚到、损坏条目等独立场景。只有补测名单加了第十组“山城”。[几何风景](studies.cjs)只响应缩略图 URL，面板、遮罩、图标、文字与布局全部来自 React。没有使用真实图库、账号或网络图片。
 - 本次为 Codex Cloud，Node 24.22.3、Vite 8.3.3、React 19.3.0、Playwright 1.62.1、系统 Chromium 156.0.8078.79，简体中文、Asia/Shanghai，样例时刻为 2026 年 12 月 28 日中午 12 点。CSS 视窗 1280 × 800、960 × 500、[支持下限 640 × 480](../../../src-tauri/tauri.conf.json#L20)。DPR 2，原始全窗分别为 2560 × 1600、1920 × 1000、1280 × 960。局部用 Playwright 原生 clip，例如 02 为 (40, 0, 340, 560)，05 为 (0, 0, 550, 800)，day 系列为 (0, 0, 384, 580)。图片都未经拼接、绘制标记或二次缩放。
-- [运行器](run.cjs)仅监听 `127.0.0.1:43629`，先检查空闲，再用 `ss` 校验端口和本进程 PID。只开一个无头浏览器和独立临时 profile，页面禁止访问其他来源。每次顺序运行，日志保留 PID、视窗、焦点、控制台和命令。退出时关闭浏览器、Vite，再核对进程、清除临时 profile 并检查端口。重跑会覆盖相应子目录。
+- [运行器](run.cjs)仅监听 `127.0.0.1:43629`，先检查空闲，再用 `ss` 校验端口和本进程 PID。只开一个无头浏览器和独立临时 profile，页面禁止访问其他来源。每次顺序运行，控制台事件与命令只在内存中用于断言，终端显示当次检查结果。退出时关闭浏览器、Vite，再核对进程、清除临时 profile 并检查端口。重跑会覆盖相应子目录。
 
 ### 在本分支的独立云端工作树复跑
 
@@ -111,13 +111,13 @@ npm run check -- src/desktop/DeskGroupsPanel src/desktop/deskGroups.styles src/d
 git apply --reverse --check design/prototype/ux-boards/production.patch
 ```
 
-| 脚本 | 原样记录 | 候选记录 |
+| 核对脚本 | 原样 | 候选 |
 | --- | --- | --- |
-| [固定指针滚轮与键盘](anchor.cjs) | [结果](anchor-before/run.log) · [控制台](anchor-before/console.log) | [结果](anchor-after/run.log) · [控制台](anchor-after/console.log) |
-| [完整流转](journey.cjs) | [结果](before/run.log) · [控制台](before/console.log) | [结果](after/run.log) · [控制台](after/console.log) |
-| [首次读取、双区重试、菜单](recovery.cjs) | [结果](recovery-before/run.log) · [控制台](recovery-before/console.log) | [结果](recovery-after/run.log) · [控制台](recovery-after/console.log) |
+| [固定指针滚轮与键盘](anchor.cjs) | [滚到底页](anchor-before/night-3.png) | [滚到末行](anchor-after/night-3.png) |
+| [完整流转](journey.cjs) | [切换失败后展开](before/30b-error-open.png) | [在提示旁重选](after/30b-error-open.png) |
+| [首次读取、双区重试、菜单](recovery.cjs) | [当前组菜单](recovery-before/38-current-menu.png) | [当前组菜单](recovery-after/38-current-menu.png) |
 
-- 候选的四组定位断言都通过。两侧完整旅程和补测都通过，补测无意外写入。模块 [71 / 71 测试](module-check.log)通过。组件 Biome 检查、以原型入口和改动组件为根的 TypeScript 检查、补丁反向校验通过。impeccable 的检测结果为空，选优仍以逐张观察和交互结果为准。
+- 候选的四组定位断言都通过。两侧完整旅程和补测都通过，补测无意外写入。模块测试通过 71 / 71。组件 Biome 检查、以原型入口和改动组件为根的 TypeScript 检查、补丁反向校验通过。impeccable 的检测结果为空，选优仍以逐张观察和交互结果为准。
 - 未登记的业务 IPC 为 0。桥记录的 `plugin:event|listen`、`unlisten`、`emit` 由 Tauri 样例事件接管，`plugin:window|is_maximized` 由原型固定答 false。基线捕获了 9 次 `ResizeObserver loop completed with undelivered notifications.`（定位 6、主旅程 3），候选本轮为 0，均无 Playwright pageerror。保留这一现象，不单独推断故障原因。
 - 初次定位器自动居中曾露出右边折叠的详情栏。切组重选和嵌套菜单改为用可见坐标命中测试再点，标题左沿均为 64 px。未将早期偏移、调试期选择器歧义或人工注入的拒绝计为产品缺陷。
 
