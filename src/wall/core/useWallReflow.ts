@@ -279,6 +279,8 @@ export function useWallReflow({
           : trayed
             ? { duration: tokenMs("--t-slow"), easing: tokenEasing("--ease") }
             : { duration: 200, easing: "cubic-bezier(0.2,0.8,0.2,1)" });
+      // A zero-duration flight must not leave a moving target for the next interaction.
+      if (timing.duration === 0 && !timing.delay) return;
       const flight: KeyframeAnimationOptions | null = trayed ? { ...timing, easing: tokenEasing("--spring") } : null;
 
       const origin = frame(el, committed.current);

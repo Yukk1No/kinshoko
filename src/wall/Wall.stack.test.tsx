@@ -488,3 +488,11 @@ it("关托盘批量复用已卸下的缩略图，重新展开后不留影子", a
   fireEvent.click(count());
   expect(host.childElementCount).toBe(0);
 });
+
+it("托盘时长为零时不留下阻止查看器定位的运动节点", async () => {
+  render(<Harness />);
+  await screen.findAllByRole("option");
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(10, 20, 100, 140));
+  fireEvent.click(count());
+  expect(card("p1")!.getAnimations()).toHaveLength(0);
+});

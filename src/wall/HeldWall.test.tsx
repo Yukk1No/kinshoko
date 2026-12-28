@@ -217,7 +217,7 @@ it("只留下可见卡片和四角标记，不深克隆墙或复制交互节点"
   expect(page.layer.querySelector("img")?.decoding).not.toBe("sync");
 });
 
-it("等图期间不轮询，加载失败事件也能放行", async () => {
+it("等图期间不轮询，加载失败事件也能放行", () => {
   const page = start({ view: "A", ready: true });
   page.set({ view: "B", loaded: false });
   const img = page.wall().querySelector("img")!;
@@ -226,7 +226,6 @@ it("等图期间不轮询，加载失败事件也能放行", async () => {
   expect(measure.mock.calls.length).toBeLessThanOrEqual(1);
   img.dataset.failed = "";
   img.dispatchEvent(new Event("error"));
-  await Promise.resolve();
   pass(FRAME);
   expect(page.layer.dataset.fading).toBe("");
 });
@@ -246,4 +245,25 @@ it("滚动窗口两侧的预挂载卡片不入快照，遮蔽卡片不带标记�
   expect(page.layer.querySelectorAll(".card")).toHaveLength(1);
   expect(page.layer.querySelector(".card[data-veiled=true] .stack-cover img")).not.toBeNull();
   expect(page.layer.querySelector(".k-marks,.stack-sheet")).toBeNull();
+});
+
+it("新墙没有可见区域时不继续等待", () => {
+  const page = start({ view: "A", ready: true });
+  page.set({ view: "B", loaded: false });
+  page.wall().querySelector<HTMLElement>(".card")!.style.cssText = "top:10px;height:100px;width:100px";
+  Object.defineProperty(page.wall(), "clientWidth", { value: 800 });
+  page.wall().getBoundingClientRect = () => new DOMRect();
+  pass(FRAME);
+  expect(page.holding).toHaveBeenLastCalledWith(false);
+});
+
+it("原生 load 当帧到达，次帧恢复输入，不依赖属性回调先到", () => {
+  const page = start({ view: "A", ready: true });
+  page.set({ view: "B", loaded: false });
+  pass(FRAME);
+  const img = page.wall().querySelector("img")!;
+  img.dispatchEvent(new Event("load"));
+  img.dataset.loaded = "fade";
+  pass(FRAME);
+  expect(page.holding).toHaveBeenLastCalledWith(false);
 });

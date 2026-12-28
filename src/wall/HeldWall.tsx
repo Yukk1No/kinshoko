@@ -20,8 +20,9 @@ type Props = {
 };
 
 // 卡片在画布中的坐标就是滚动坐标。只为没有排版坐标的节点实测。
-function visibleCards(wall: HTMLElement) {
+function visibleCards(wall: HTMLElement, waiting = false) {
   const view = wall.getBoundingClientRect();
+  if (waiting && !view.height) return [];
   const top = wall.scrollTop;
   const width = wall.clientWidth || view.width;
   const height = wall.clientHeight || view.height;
@@ -94,7 +95,7 @@ class Snapshot extends Component<Props & { reduced: boolean }> {
   private heldView: string | null = null;
   private timer = 0;
   private frame = 0;
-  private observer?: MutationObserver;
+  private stopWaiting?: () => void;
   private deadline = 0;
 
   // 旧墙这时还在页面上，提交完就没了。
@@ -144,8 +145,8 @@ class Snapshot extends Component<Props & { reduced: boolean }> {
     clearTimeout(this.timer);
     clearTimeout(this.deadline);
     this.deadline = 0;
-    this.observer?.disconnect();
-    this.observer = undefined;
+    this.stopWaiting?.();
+    this.stopWaiting = undefined;
     cancelAnimationFrame(this.frame);
   }
 
@@ -173,30 +174,35 @@ class Snapshot extends Component<Props & { reduced: boolean }> {
     this.frame = requestAnimationFrame(() => {
       const wall = this.wall();
       if (!wall) return this.fade();
-      // 缓存、load 和 error 都会更新主图标记。只在标记或挂载节点变化时检查。
-      const images = visibleCards(wall).map((card) =>
+      const images = visibleCards(wall, true).map((card) =>
         card.querySelector<HTMLImageElement>("img:not(.stack-sheet img)"),
       );
-      const waiting = images.filter(
-        (img) => img && img.dataset.loaded === undefined && img.dataset.failed === undefined,
-      );
-      if (!waiting.length) {
+      const pending = () =>
+        images.some((img) => img?.isConnected && img.dataset.loaded === undefined && img.dataset.failed === undefined);
+      if (!pending()) {
         if (firstFrame && images.some((img) => img?.dataset.loaded === "fade"))
           this.frame = requestAnimationFrame(this.fade);
         else this.fade();
         return;
       }
-      this.observer = new MutationObserver(() => {
-        if (
-          waiting.some(
-            (img) => img?.isConnected && img.dataset.loaded === undefined && img.dataset.failed === undefined,
-          )
-        )
-          return;
-        this.observer?.disconnect();
-        this.frame = requestAnimationFrame(this.fade);
-      });
-      this.observer.observe(wall, { subtree: true, childList: true, attributeFilter: ["data-loaded", "data-failed"] });
+      // 原生事件先于 React 的标记写入。到下一帧再检查，同帧的通知合并一次。
+      this.frame = 0;
+      const check = () => {
+        if (this.frame) return;
+        this.frame = requestAnimationFrame(() => {
+          this.frame = 0;
+          if (!pending()) this.fade();
+        });
+      };
+      const events = new AbortController();
+      for (const type of ["load", "error"])
+        wall.addEventListener(type, check, { capture: true, signal: events.signal });
+      const observer = new MutationObserver(check);
+      observer.observe(wall, { subtree: true, childList: true, attributeFilter: ["data-loaded", "data-failed"] });
+      this.stopWaiting = () => {
+        events.abort();
+        observer.disconnect();
+      };
     });
   }
 
