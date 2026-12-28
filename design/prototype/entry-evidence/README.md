@@ -70,3 +70,13 @@ npm run check -- App.libraries App.import wizardParts.styles
 先在原代码加入按钮名称与描述的断言，定向用例按预期找不到“新建图库”的描述。改后 `npm run check -- App.libraries App.import wizardParts.styles` 通过 52 项。Playwright 完整路径通过，追加的已有库菜单路径也用 `--extra` 单独复跑通过。最后两轮没有捕获控制台警告、页面异常或未模拟的业务命令。窗口类插件沿用仓库的无原生窗口空响应。脚本不会把事件刚到时的临时回执当作最终成功通知。
 
 证据保留在 proof 目录。HTML 入口、fixture、复现脚本与截图均可连同本目录整体删除。生产源码只有上述五个文件有差异。补丁由基线到界面提交的 `git diff -U1 --binary` 生成，不包含本交付目录。
+
+### 最终复核
+
+远端 main 后续更新到 `cd56545a64506e8a0d66035246401f47e9446e27`。相较拍摄基线仅七个 Rust 备份、日志和测试文件有变化。两个版本的 src、design、包清单、锁文件、Vite 和窗口配置一致。分别从两个提交导出这五个文件，正向应用补丁后用 cmp 逐一确认和原型相同。
+
+全量 `npm run check` 的 typecheck、命令名称比对、Biome 通过。随后发现 Vitest 包含 scripts 下的 CDP 测试，已经误触发，且有失败标记。已中断该轮，未完成全量验证。已终止该测试组、回收残留临时 profile，并复核没有活动 Chromium 或本次 Vite 监听。上述图证全部来自本目录的 Playwright 脚本。最后明确列出 7 个 src 测试文件，95 项通过，包含前述 52 项。
+
+```sh
+npm run check -- src/App.libraries.test.tsx src/App.import.test.tsx src/App.import-recovery.test.tsx src/ui/wizardParts.styles.test.ts src/library/ImportMenu.test.tsx src/library/ImportMenu.prefill.test.tsx src/library/CreateLibrary.test.tsx --maxWorkers=2
+```
