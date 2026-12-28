@@ -54,6 +54,7 @@ export async function moveAndSettle(
   try {
     await run();
   } catch {
+    // 忽略失败：移动命令的调用方已提示错误，这里只清理拖动现场。
     cleanup();
     return;
   }
@@ -75,20 +76,21 @@ export async function moveAndSettle(
     if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5 && was.scale === 1) continue;
     // 离落点越远的行越晚出发，像水波一样散出去。
     const mine = row.id === folderId;
-    row.el.style.zIndex = mine ? "2" : "";
-    row.el
-      .animate([{ transform: `translate(${dx}px, ${dy}px) scale(${was.scale})` }, { transform: "none" }], {
+    const motion = row.el.animate(
+      [{ transform: `translate(${dx}px, ${dy}px) scale(${was.scale})` }, { transform: "none" }],
+      {
         duration: LAND_MS,
         easing: LAND,
         delay: mine ? 0 : Math.min(Math.abs(index - at), 8) * 16,
         fill: "backwards",
-      })
-      .finished.then(
-        () => {
-          row.el.style.zIndex = "";
-        },
-        () => {},
-      );
+      },
+    );
+    if (mine) {
+      row.el.style.zIndex = "2";
+      motion.onfinish = motion.oncancel = () => {
+        row.el.style.zIndex = "";
+      };
+    }
   }
 }
 

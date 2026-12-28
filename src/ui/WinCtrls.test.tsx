@@ -76,3 +76,33 @@ it("图形按当前缩放画在设备像素网格上：150% 时 15 像素见方�
     Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: original });
   }
 });
+
+it("只在控件所在纸面位移结束时重测，先量完三个按钮再写回", () => {
+  serve();
+  const { container } = render(
+    <aside className="inspector">
+      <header>
+        <WinCtrls />
+      </header>
+      <div />
+    </aside>,
+  );
+  const panel = container.querySelector("aside")!;
+  const order: string[] = [];
+  for (const button of panel.querySelectorAll("button")) {
+    vi.spyOn(button, "getBoundingClientRect").mockImplementation(() => {
+      order.push("read");
+      return new DOMRect(0, 0, 40, 32);
+    });
+    vi.spyOn(button.querySelector("svg")!.style, "left", "set").mockImplementation(() => order.push("write"));
+  }
+  const end = (el: Element, propertyName = "translate") =>
+    fireEvent(el, Object.assign(new Event("transitionend", { bubbles: true }), { propertyName }));
+  end(document.body);
+  end(panel.lastElementChild!);
+  end(panel.querySelector("button")!, "background-color");
+  end(panel, "opacity");
+  expect(order).toEqual([]);
+  end(panel);
+  expect(order).toEqual(["read", "read", "read", "write", "write", "write"]);
+});

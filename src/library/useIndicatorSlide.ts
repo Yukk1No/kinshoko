@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, type RefObject } from "react";
+import { onFoldEnd } from "../ui/useFoldPresence";
 import { tokenMs } from "../ui/motion";
 import { reducedNow } from "../ui/reducedMotion";
 
@@ -8,10 +9,23 @@ const SELECTED = ':is(.k-row, .lib-head-name):is([aria-current="page"], [aria-cu
 type Point = { x: number; y: number };
 type Flight = { animation: Animation; from: Point; to: Point };
 
+// 只扣掉图库本身还没走完的位移，不改变滚动区的坐标系。
+function shift(group: HTMLElement) {
+  const transform = getComputedStyle(group).transform;
+  return transform && transform !== "none" ? new DOMMatrixReadOnly(transform).m42 : 0;
+}
+
 function anchor(row: HTMLElement, base: DOMRect) {
   const rect = row.getBoundingClientRect();
   const scroll = row.closest(".side-scroll");
-  return { row, scroll, scrollTop: scroll?.scrollTop ?? 0, x: rect.left - base.left, y: rect.top - base.top + 8 };
+  const group = row.closest<HTMLElement>(".lib-group");
+  return {
+    row,
+    scroll,
+    scrollTop: scroll?.scrollTop ?? 0,
+    x: rect.left - base.left,
+    y: rect.top - base.top + 8 - (group ? shift(group) : 0),
+  };
 }
 
 // 进度已经套用了弹簧曲线，包含回弹超出终点的那一段。
@@ -23,85 +37,83 @@ const frame = ({ x, y }: Point) => ({ transform: `translate(${x}px, ${y}px)` });
 
 // 静止时短条跟着行滚动。滑动时借用根上的 ::after，跨目录也不会被子树裁切。
 export function useIndicatorSlide(nav: RefObject<HTMLElement | null>) {
-  const last = useRef<ReturnType<typeof anchor> | null>(null);
-  const flight = useRef<Flight | null>(null);
+  const refresh = useRef<() => void>(() => {});
   useLayoutEffect(() => {
-    const root = nav.current;
-    if (!root) return;
-    const settle = () => {
-      const active = flight.current;
-      if (!active) return;
-      flight.current = null;
+    const root = nav.current!;
+    let last: ReturnType<typeof anchor> | null = null;
+    let flight: Flight | null = null;
+    let tops = new Map<HTMLElement, number>();
+    const flips = new Map<HTMLElement, Animation>();
+
+    function settle() {
+      const active = flight;
+      flight = null;
+      active?.animation.cancel();
       delete root.dataset.sliding;
-      active.animation.cancel();
-    };
-    const reanchor = (event: TransitionEvent) => {
-      if (
-        event.propertyName !== "height" ||
-        !(event.target instanceof Element) ||
-        !event.target.matches(".lib-fold,.sidebar-tree")
-      )
-        return;
+    }
+
+    function update(layout = false) {
       const row = root.querySelector<HTMLElement>(SELECTED);
-      const next = row ? anchor(row, root.getBoundingClientRect()) : null;
-      const target = flight.current?.to;
-      if (target && (target.x !== next?.x || target.y !== next?.y)) settle();
-      last.current = next;
-    };
-    root.addEventListener("transitionend", reanchor);
-    root.addEventListener("scroll", settle, true);
-    return () => {
-      root.removeEventListener("transitionend", reanchor);
-      root.removeEventListener("scroll", settle, true);
+      const was = last;
+      const groups = root.querySelectorAll<HTMLElement>(".lib-group");
+      if (!layout && row === was?.row && groups.length === tops.size) return;
+      const next = new Map(Array.from(groups, (el) => [el, el.offsetTop] as const));
+      const to = row && anchor(row, root.getBoundingClientRect());
+      last = to;
+      const style = getComputedStyle(root);
+      const duration = tokenMs("--t-slow", style);
+      const time = tokenMs("--t-indicator", style);
+      const ease = style.getPropertyValue("--ease").trim();
+      const spring = style.getPropertyValue("--spring").trim();
+      const reduced = reducedNow();
+      // 所有终点一起读完再播放。手动展开结束只更新快照，避免重复滑动。
+      const moves = [];
+      if (!layout && duration && !reduced) {
+        for (const [el, top] of next) {
+          const old = tops.get(el);
+          if (old !== undefined && old !== top) moves.push({ el, dy: old - top + (flips.has(el) ? shift(el) : 0) });
+        }
+      }
+      tops = next;
+      for (const { el, dy } of moves) {
+        flips.get(el)?.cancel();
+        const animation = el.animate([{ transform: `translateY(${dy}px)` }, { transform: "none" }], {
+          duration,
+          easing: ease,
+        });
+        flips.set(el, animation);
+        animation.onfinish = () => flips.delete(el);
+      }
+      if (!to || !was || reduced) return settle();
+      if (row === was.row && (!flight || (flight.to.x === to.x && flight.to.y === to.y))) return;
+      const from = flight ? position(flight) : { x: was.x, y: was.y + was.scrollTop - (was.scroll?.scrollTop ?? 0) };
       settle();
-      last.current = null;
+      if (!time) return;
+      root.dataset.sliding = "";
+      const animation = root.animate([frame(from), frame(to)], {
+        duration: time,
+        easing: spring,
+        pseudoElement: "::after",
+        fill: "both",
+      });
+      flight = { animation, from, to };
+      animation.onfinish = animation.oncancel = () => {
+        if (flight?.animation === animation) settle();
+      };
+    }
+    refresh.current = update;
+    const stop = onFoldEnd(root, () => update(true));
+    // 切库后滚动范围可能缩短。若已按新 scrollTop 定位，迟到的 scroll 无需重播。
+    const scrolled = () => {
+      if (flight && last?.scroll && last.scrollTop !== last.scroll.scrollTop) update(true);
+    };
+    root.addEventListener("scroll", scrolled, true);
+    return () => {
+      stop();
+      root.removeEventListener("scroll", scrolled, true);
+      for (const animation of flips.values()) animation.cancel();
+      settle();
     };
   }, [nav]);
-  useLayoutEffect(() => {
-    const root = nav.current;
-    if (!root) return;
-    const row = root.querySelector<HTMLElement>(SELECTED);
-    const was = last.current;
-    if (row === was?.row) return;
-    const active = flight.current;
-    const play = row && was && !reducedNow();
-    const start = active && play ? position(active) : null;
-    if (active) {
-      flight.current = null;
-      active.animation.cancel();
-      delete root.dataset.sliding;
-    }
-    if (!row) {
-      last.current = null;
-      return;
-    }
-    const base = root.getBoundingClientRect();
-    const to = anchor(row, base);
-    last.current = to;
-    if (!was || !play) return;
-    const from =
-      start ??
-      (root.contains(was.row)
-        ? anchor(was.row, base)
-        : { x: was.x, y: was.y + was.scrollTop - (was.scroll?.scrollTop ?? 0) });
-    const style = getComputedStyle(root);
-    const duration = tokenMs("--t-indicator", style);
-    if (!(duration > 0)) return;
-    root.dataset.sliding = "";
-    const animation = root.animate([frame(from), frame(to)], {
-      duration,
-      easing: style.getPropertyValue("--spring").trim(),
-      pseudoElement: "::after",
-      fill: "both",
-    });
-    flight.current = { animation, from, to };
-    const done = () => {
-      if (flight.current?.animation !== animation) return;
-      flight.current = null;
-      delete root.dataset.sliding;
-      animation.cancel();
-    };
-    animation.onfinish = done;
-    animation.oncancel = done;
-  });
+  useLayoutEffect(() => refresh.current());
 }

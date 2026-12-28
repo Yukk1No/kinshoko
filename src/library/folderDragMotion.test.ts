@@ -55,6 +55,7 @@ function moveLater(nav: HTMLElement, list: HTMLElement, status: HTMLElement) {
 it("500 行换落点不再逐行反查下标，位移没变的行不重写 transform", async () => {
   const { nav, list } = sidebar(Array.from({ length: 500 }, (_, i) => String(i)));
   nav.className = "sidebar";
+  nav.getBoundingClientRect = () => new DOMRect(0, 0, 200, 600);
   // 大目录的测量也按下标直接读，不让测试替身本身反复遍历 500 个兄弟节点。
   [...list.children].forEach((row, index) => {
     row.getBoundingClientRect = () => new DOMRect(0, index * 30, 200, 30);
@@ -71,6 +72,9 @@ it("500 行换落点不再逐行反查下标，位移没变的行不重写 trans
     const scans = lookup.mock.calls.filter(([item]) => item?.button instanceof HTMLButtonElement).length;
     expect(last.style.transform).toBe("translateY(-30px)");
     expect.soft(scans).toBe(0);
+    const line = document.querySelector<HTMLElement>(".folder-drag-line")!;
+    expect(line.style.transform).toContain("scaleX(");
+    expect(parseFloat(last.style.transitionDelay)).toBeLessThanOrEqual(280);
     expect(transform).not.toHaveBeenCalled();
   } finally {
     lookup.mockRestore();
@@ -101,13 +105,16 @@ it("拖起整支后隐藏该支折痕，剩下的嵌套折痕跟随首尾两行"
   const held = nest(rows[0], rows[1]);
   const outer = nest(rows[2], rows[3]);
   const inner = nest(rows[3], rows[4]);
+  Object.defineProperty(outer, "offsetHeight", { value: 60 });
+  Object.defineProperty(inner, "offsetHeight", { value: 30 });
   armFolderDrag(rows[0].querySelector("button")!, new PointerEvent("pointerdown", { clientY: 10 }), { move: vi.fn() });
   window.dispatchEvent(new PointerEvent("pointermove", { clientY: 91 }));
   try {
     expect(held.hasAttribute("data-crease-held")).toBe(true);
-    expect(outer.style.getPropertyValue("--crease-top")).toBe("-64.2px");
-    expect(outer.style.getPropertyValue("--crease-bottom")).toBe("-66px");
-    expect(inner.style.getPropertyValue("--crease-top")).toBe("-66px");
+    expect(outer.style.getPropertyValue("--crease-transform")).toBe(
+      `translateY(-64.2px) scaleY(${1 + (-66 + 64.2) / 56})`,
+    );
+    expect(inner.style.getPropertyValue("--crease-transform")).toBe("translateY(-66px) scaleY(1)");
   } finally {
     window.dispatchEvent(new PointerEvent("pointercancel"));
     animations(document.querySelector(".folder-drag-ghost")!)[0].finish();

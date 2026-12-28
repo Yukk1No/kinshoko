@@ -88,6 +88,10 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
   const view = scroller?.getBoundingClientRect() ?? bounds;
   const tree = (nav.querySelector(".sidebar-folders") ?? nav).getBoundingClientRect();
   const headRect = head?.getBoundingClientRect();
+  // 折痕上下各留 2px，起拖时与行一起量完。
+  const creases = [...nav.querySelectorAll<HTMLElement>(".sidebar-tree .sidebar-tree")]
+    .filter((ul) => !ul.closest("[inert]"))
+    .map((ul) => ({ ul, first: rest.length, last: -1, height: Math.max(1, ul.offsetHeight - 4) }));
   const scroll0 = scroller?.scrollTop ?? 0;
   /** 拿起以后滚了多少：各行的位置都按拿起时量的，指针换算到那时的坐标里比。 */
   const scrolled = () => (scroller?.scrollTop ?? scroll0) - scroll0;
@@ -118,18 +122,16 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
   line.className = "folder-drag-line";
   line.setAttribute("aria-hidden", "true");
   line.append(document.createElement("i"));
+  const length = Math.max(1, tree.width - 16);
+  line.style.width = `${length}px`;
   document.body.append(line);
 
   document.documentElement.dataset[DRAGGING] = "";
   for (const row of held) row.el.style.opacity = "0";
-  const movers = [...lead, ...rest.map((row) => row.el)];
-  if (!calm) for (const el of movers) el.style.transition = `transform ${SETTLE_MS}ms ${SETTLE}`;
+  const movers = new Set<HTMLElement>();
   // 子文件夹那一块的折痕画在 <ul> 上，不跟着行走：拖着时它的上下沿跟着这一块里第一行与最后一行挪，
   // 整块都在手里时隐去。
   // 先记下直属行的范围，再由内向外合并，不为每条折痕遍历整棵树。
-  const creases = [...nav.querySelectorAll<HTMLElement>(".sidebar-tree .sidebar-tree")]
-    .filter((ul) => !ul.closest("[inert]"))
-    .map((ul) => ({ ul, first: rest.length, last: -1 }));
   const ranges = new Map(creases.map((crease) => [crease.ul, crease]));
   const include = (ul: HTMLElement | null, first: number, last: number) => {
     const range = ul && ranges.get(ul);
@@ -157,27 +159,31 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
   };
   const drawLine = () => {
     const y = lineY();
-    const visible = y !== null && y - scrolled() >= view.top - 1 && y - scrolled() <= view.bottom + 1;
+    const scroll = scrolled();
+    const visible = y !== null && y - scroll >= view.top - 1 && y - scroll <= view.bottom + 1;
     if (y === null || !visible || target === null || target === "top" || target.kind !== "gap") {
       line.removeAttribute("data-on");
       return;
     }
     const x = tree.left + 8 + target.depth * INDENT;
-    const fresh = !line.hasAttribute("data-on");
-    if (fresh) line.style.transition = "none";
-    line.style.width = `${tree.right - 8 - x}px`;
-    line.style.transform = `translate(${x}px, ${y - scrolled() - 1}px)`;
-    if (fresh) {
-      void line.offsetWidth;
-      line.style.transition = "";
-    }
+    if (!line.hasAttribute("data-on")) line.style.transition = "none";
+    const scale = Math.max(0, tree.right - 8 - x) / length;
+    line.style.transform = `translate(${x}px, ${y - scroll - 1}px) scaleX(${scale})`;
     line.toggleAttribute("data-on", true);
   };
 
-  const position = (el: HTMLElement, steps: number, transform: string) => {
-    const delay = `${steps * STAGGER_MS}ms`;
-    if (el.style.transitionDelay !== delay) el.style.transitionDelay = delay;
-    if (el.style.transform !== transform) el.style.transform = transform;
+  // 让开不足 0.1px 的远行只参与原位合拢，不为它们排几秒的延迟。
+  const position = (el: HTMLElement, steps: number, shift: number, lean: number) => {
+    const near = Math.abs(lean) >= 0.1;
+    const offset = shift + (near ? lean : 0);
+    const transform = offset ? `translateY(${offset}px)` : "";
+    if (el.style.transform !== transform) {
+      movers.add(el);
+      el.style.transition = `transform ${SETTLE_MS}ms ${SETTLE}`;
+      el.style.transitionDelay = `${near ? steps * STAGGER_MS : 0}ms`;
+      el.style.transform = transform;
+    }
+    return offset;
   };
   /** 各行摆到位：原位合上，线两边的让开。 */
   const arrange = () => {
@@ -189,9 +195,7 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
         steps = index < gap ? gap - 1 - index : index - gap;
         lean = (index < gap ? -1 : 1) * LEAN * FALLOFF ** steps;
       }
-      const offset = shifts[index] + lean;
-      offsets[index] = offset;
-      position(row.el, steps, calm ? "" : `translateY(${offset}px)`);
+      offsets[index] = position(row.el, steps, shifts[index], lean);
       row.button.toggleAttribute(
         "data-folder-drop",
         target !== null && target !== "top" && target.kind === "into" && target.row === index,
@@ -199,13 +203,13 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
     });
     lead.forEach((el, index) => {
       const steps = (gap ?? 0) + lead.length - 1 - index;
-      position(el, steps, gap !== null && !calm ? `translateY(${-LEAN * FALLOFF ** steps}px)` : "");
+      position(el, steps, 0, gap !== null && !calm ? -LEAN * FALLOFF ** steps : 0);
     });
     head?.toggleAttribute("data-folder-drop", target === "top");
-    for (const { ul, first, last } of creases) {
-      if (last < 0) continue;
-      ul.style.setProperty("--crease-top", `${offsets[first]}px`);
-      ul.style.setProperty("--crease-bottom", `${offsets[last]}px`);
+    for (const { ul, first, last, height } of creases) {
+      if (last < 0 || calm) continue;
+      const scale = Math.max(0, 1 + (offsets[last] - offsets[first]) / height);
+      ul.style.setProperty("--crease-transform", `translateY(${offsets[first]}px) scaleY(${scale})`);
       ul.style.setProperty("--crease-delay", rest[first].el.style.transitionDelay);
     }
     drawLine();
@@ -279,11 +283,11 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
     scroller.scrollTop += Math.ceil(Math.abs(speed) * SCROLL_MAX) * Math.sign(speed);
     if (scroller.scrollTop !== before) {
       // 各行跟着滚走了，让开的位置与线都按新的滚动重新算。
-      retarget();
-      drawLine();
+      if (!retarget()) drawLine();
     }
   };
   const follow = (now: number) => {
+    if (line.style.transition) line.style.transition = "";
     const k = calm ? 1 : 1 - Math.exp(-(now - last) / FOLLOW_MS);
     last = now;
     const to = hang();
@@ -305,8 +309,7 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
 
   const clear = () => {
     for (const { ul } of creases) {
-      for (const name of ["--crease-top", "--crease-bottom", "--crease-delay", "--crease-ease"])
-        ul.style.removeProperty(name);
+      for (const name of ["--crease-transform", "--crease-delay", "--crease-ease"]) ul.style.removeProperty(name);
       delete ul.dataset.creaseHeld;
     }
     for (const el of movers) {
@@ -344,18 +347,13 @@ function startDrag(button: HTMLButtonElement, down: PointerEvent, first: Pointer
     stop();
     target = null;
     line.removeAttribute("data-on");
-    for (const row of rest) {
-      row.el.style.transitionDelay = "0ms";
-      row.el.style.transform = "";
-      row.button.removeAttribute("data-folder-drop");
-    }
-    for (const el of lead) {
+    for (const row of rest) row.button.removeAttribute("data-folder-drop");
+    for (const el of movers) {
       el.style.transitionDelay = "0ms";
       el.style.transform = "";
     }
     for (const { ul } of creases) {
-      ul.style.setProperty("--crease-top", "0px");
-      ul.style.setProperty("--crease-bottom", "0px");
+      ul.style.removeProperty("--crease-transform");
       ul.style.setProperty("--crease-delay", "0ms");
       delete ul.dataset.creaseHeld;
     }

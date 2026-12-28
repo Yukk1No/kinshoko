@@ -55,10 +55,6 @@
   padding: 0;
 }
 
-.sidebar-tree .sidebar-tree {
-  padding-left: 14px;
-}
-
 .sidebar-slot .sidebar {
   width: auto;
   flex: none;
@@ -324,46 +320,39 @@
   margin-top: 10px;
 }
 
-/* 托盘展开、收起（#608）：高度从 0 长到原高再缩回（interpolate-size 让 height: auto 能过渡），同时淡入淡出；
-   托盘里第一层的行跟子文件夹展开一样逐行落下。收起时 WorkspaceProviderSection 留着它放完再拿掉。 */
-
+/* 换库一次排到终点，整块托盘淡入；仅手动开合保留高度过渡和完成通知。 */
 .lib-fold {
-  interpolate-size: allow-keywords;
-  height: auto;
+  transition: opacity var(--t) var(--ease);
+}
+.lib-fold,
+.sidebar-tree .sidebar-tree {
   overflow: clip;
   overflow-clip-margin: 6px;
+  interpolate-size: allow-keywords;
+}
+.lib-fold[data-manual],
+.sidebar-tree[data-manual] {
   transition:
     height var(--t-slow) var(--spring),
     opacity var(--t) var(--ease);
 }
-
 @starting-style {
-  .lib-fold {
-    height: 0;
+  .lib-fold,
+  .sidebar-tree[data-manual] {
     opacity: 0;
   }
+  .lib-fold[data-manual],
+  .sidebar-tree[data-manual] {
+    height: 0;
+  }
 }
-
-.lib-fold[data-closing] {
+.lib-fold[data-closing],
+.sidebar-tree .sidebar-tree[data-closing] {
   height: 0;
   opacity: 0;
   transition:
     height var(--t) var(--ease),
     opacity var(--t-fast) var(--ease);
-}
-
-.lib-fold > nav.sidebar > .sidebar-tree > li {
-  transition:
-    opacity var(--t) var(--ease),
-    translate var(--t-slow) var(--spring);
-  transition-delay: calc(var(--i, 0) * var(--t-stagger));
-}
-
-@starting-style {
-  .lib-fold > nav.sidebar > .sidebar-tree > li {
-    opacity: 0;
-    translate: 0 -8px;
-  }
 }
 
 .lib-group nav.sidebar {
@@ -585,28 +574,6 @@
 .sidebar-tree .sidebar-tree {
   position: relative;
   padding-left: 0;
-  /* 展开时这一块从 0 高长出来，折起时缩回去再拿掉（SidebarPane 留着它放完）。 */
-  interpolate-size: allow-keywords;
-  height: auto;
-  overflow: clip;
-  overflow-clip-margin: 6px;
-  transition:
-    height var(--t-slow) var(--spring),
-    opacity var(--t) var(--ease);
-}
-
-@starting-style {
-  .sidebar-tree .sidebar-tree {
-    height: 0;
-  }
-}
-
-.sidebar-tree .sidebar-tree[data-closing] {
-  height: 0;
-  opacity: 0;
-  transition:
-    height var(--t) var(--ease),
-    opacity var(--t-fast) var(--ease);
 }
 
 /* 子文件夹的层级（#608）：每深一层整行（选中的底与短条、悬停的底一起）缩进 16 px，文字左内边距不变。 */
@@ -657,22 +624,6 @@
   background: var(--crease);
   box-shadow: var(--crease-edge);
   pointer-events: none;
-}
-
-/* 展开时各行依次落下。 */
-
-.sidebar-tree .sidebar-tree > li {
-  transition:
-    opacity var(--t) var(--ease),
-    translate var(--t-slow) var(--spring);
-  transition-delay: calc(var(--i, 0) * var(--t-stagger));
-}
-
-@starting-style {
-  .sidebar-tree .sidebar-tree > li {
-    opacity: 0;
-    translate: 0 -8px;
-  }
 }
 
 /* 有子文件夹的文件夹：两层的图标；点的范围比图标大一圈，到行的左边与上下边。 */
@@ -754,9 +705,6 @@ li[data-branch] > .k-fluid-row .k-row-icon {
   li[data-folded] > .k-fluid-row .k-fold:hover .k-fold-icon .flap {
     d: path("M2 10 L21 10 L20.4 19.4 L2.6 19.4 Z");
   }
-  .sidebar-tree .sidebar-tree > li {
-    transition: none;
-  }
 }
 
 .sidebar-folders {
@@ -774,20 +722,16 @@ li[data-branch] > .k-fluid-row .k-row-icon {
 :root[data-folder-dragging] .k-fluid-pill {
   opacity: 0;
 }
-:root[data-folder-dragging] .sidebar .k-fluid-row {
-  will-change: transform;
-}
-/* 拖着时各行会挪出自己那一块：子文件夹那一块不裁，折痕先隐去。 */
+/* 拖着时各行会挪出自己那一块：子文件夹那一块不裁。 */
 :root[data-folder-dragging] .sidebar-tree .sidebar-tree {
   overflow: visible;
 }
-/* 折痕跟着这一块的第一行与最后一行挪（folderDrag.ts 给出两个偏移）；整块都在手里时隐去。 */
+/* 折痕跟着这一块的第一行与最后一行挪（folderDrag.ts 换算成位移与纵向缩放）；整块都在手里时隐去。 */
 :root[data-folder-dragging] .sidebar-tree .sidebar-tree::before {
-  top: calc(2px + var(--crease-top, 0px));
-  bottom: calc(2px - var(--crease-bottom, 0px));
+  transform-origin: top;
+  transform: var(--crease-transform, none);
   transition:
-    top var(--crease-ease, 0s) var(--crease-delay, 0ms),
-    bottom var(--crease-ease, 0s) var(--crease-delay, 0ms),
+    transform var(--crease-ease, 0s) var(--crease-delay, 0ms),
     opacity var(--t-fast);
 }
 :root[data-folder-dragging] .sidebar-tree .sidebar-tree[data-crease-held]::before {
@@ -846,12 +790,12 @@ li[data-branch] > .k-fluid-row .k-row-icon {
   left: 0;
   top: 0;
   z-index: var(--z-drag-line);
+  transform-origin: left;
   height: 2px;
   pointer-events: none;
   opacity: 0;
   transition:
     transform var(--t-fast) var(--ease),
-    width var(--t-fast) var(--ease),
     opacity var(--t-fast);
 }
 .folder-drag-line[data-on] {

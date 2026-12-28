@@ -38,6 +38,7 @@ function useSnappedGlyphs(group: RefObject<HTMLDivElement | null>, maximized: bo
   const [dpr, setDpr] = useState(() => window.devicePixelRatio);
   // biome-ignore lint/correctness/useExhaustiveDependencies(maximized): 最大化或还原后按钮挪了位置，重新对齐
   useLayoutEffect(() => {
+    const controls = group.current!;
     const snap = () => {
       const now = window.devicePixelRatio;
       if (now !== dpr) {
@@ -45,10 +46,10 @@ function useSnappedGlyphs(group: RefObject<HTMLDivElement | null>, maximized: bo
         return;
       }
       const size = glyphGrid(dpr).size;
-      for (const button of group.current?.querySelectorAll<HTMLElement>(".k-win-btn") ?? []) {
-        const svg = button.querySelector("svg");
-        if (!svg) continue;
-        const at = snapGlyph(button.getBoundingClientRect(), size, dpr);
+      const buttons = controls.querySelectorAll<HTMLElement>(".k-win-btn");
+      const positions = Array.from(buttons, (button) => snapGlyph(button.getBoundingClientRect(), size, dpr));
+      for (const [i, at] of positions.entries()) {
+        const svg = buttons[i].querySelector("svg")!;
         svg.style.left = `${at.left}px`;
         svg.style.top = `${at.top}px`;
       }
@@ -58,11 +59,15 @@ function useSnappedGlyphs(group: RefObject<HTMLDivElement | null>, maximized: bo
     const scale = window.matchMedia(`(resolution: ${dpr}dppx)`);
     scale.addEventListener("change", snap);
     window.addEventListener("resize", snap);
-    document.addEventListener("transitionend", snap, true);
+    const host = controls.closest<HTMLElement>(".inspector, .topbar-tools, .app-main") ?? controls.parentElement;
+    const moved = (event: TransitionEvent) => {
+      if (event.target === host && (event.propertyName === "translate" || event.propertyName === "transform")) snap();
+    };
+    host?.addEventListener("transitionend", moved);
     return () => {
       scale.removeEventListener("change", snap);
       window.removeEventListener("resize", snap);
-      document.removeEventListener("transitionend", snap, true);
+      host?.removeEventListener("transitionend", moved);
     };
   }, [group, dpr, maximized]);
   return dpr;

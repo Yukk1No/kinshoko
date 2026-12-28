@@ -1,3 +1,4 @@
+import { revealFoldRow } from "../ui/useFoldPresence";
 import {
   useEffect,
   useLayoutEffect,
@@ -107,7 +108,7 @@ export function SidebarPane({
   /** 右键“新建子文件夹”所在的文件夹。 */
   const [creatingUnder, setCreatingUnder] = useState<string | null>(null);
   const toast = useToast();
-  const [folded, toggleFold, closing] = useFolded(libraryId);
+  const [folded, toggleFold, closing, toggled] = useFolded(libraryId);
   const incoming = useSpringFolders(libraryId, folded);
   /** 挪完读给读屏用户听的一句。 */
   const [moved, setMoved] = useState("");
@@ -268,23 +269,8 @@ export function SidebarPane({
     );
     if (!row) return;
     if (newRow.focus && document.activeElement === document.body) row.focus({ preventScroll: true });
-    row.scrollIntoView({ block: "nearest" });
-    // 祖先从零高度展开时第一次滚动可能还够不到新行，等每一层长完再对齐。
     const request = creation.current;
-    nav.current?.addEventListener(
-      "transitionend",
-      (event) => {
-        if (
-          event.propertyName === "height" &&
-          event.target instanceof Element &&
-          event.target.contains(row) &&
-          request === creation.current &&
-          !row.closest("[inert]")
-        )
-          row.scrollIntoView({ block: "nearest" });
-      },
-      { signal: AbortSignal.timeout(1000) },
-    );
+    revealFoldRow(row, () => request === creation.current);
     setNewRow(null);
   }, [newRow, parents, folded, toggleFold, nav]);
   const disarm = useRef<() => void>(() => {});
@@ -352,10 +338,11 @@ export function SidebarPane({
       role="group"
       className="sidebar-tree"
       style={{ "--depth": depth } as CSSProperties}
+      data-manual={parentId === toggled || undefined}
       data-closing={folding || undefined}
       inert={folding}
     >
-      {nodes.map((node, i) => {
+      {nodes.map((node) => {
         const parent = node.children.length > 0;
         const childDraft = newParent === node.id ? newInput : null;
         // 要在这一支里新建文件夹时，沿路折起的先展开，名字输入框才看得见。
@@ -366,7 +353,6 @@ export function SidebarPane({
             key={node.id}
             role="treeitem"
             aria-label={node.name}
-            style={{ "--i": Math.min(i, 14) } as CSSProperties}
             aria-expanded={parent ? !fold : undefined}
             data-parent={parent || undefined}
             data-folded={fold || undefined}
@@ -445,11 +431,7 @@ export function SidebarPane({
           </li>
         );
       })}
-      {draft && (
-        <li role="none" style={{ "--i": Math.min(nodes.length, 14) } as CSSProperties}>
-          {draft}
-        </li>
-      )}
+      {draft && <li role="none">{draft}</li>}
     </ul>
   );
 
