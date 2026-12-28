@@ -9,9 +9,7 @@ use std::time::{Duration, Instant};
 
 const SWAP_TIMEOUT: Duration = Duration::from_millis(250);
 
-use kinshoko_core::desktop::frame::{
-    APPEAR_MS, RectF, Step, appear_ring, plan, veil_left, window_for,
-};
+use kinshoko_core::desktop::frame::{Step, appear_ring, plan, veil_left, window_for};
 use kinshoko_core::desktop::{DeskPin, ScreenRect, pin_area};
 use pin_shell::{PinId, PinShell};
 
@@ -57,15 +55,6 @@ pub(super) enum Then {
 }
 
 impl Live {
-    pub(super) fn retarget(&mut self, at: f64, duration: u32) -> bool {
-        let target = RectF::from(self.target);
-        if self.motion.target() == target {
-            return false;
-        }
-        self.motion.retarget(target, at, f64::from(duration));
-        true
-    }
-
     pub(super) fn extend_gesture(&mut self, now: Instant, duration: u32) {
         let until = now + Duration::from_millis(u64::from(duration) + SETTLE_MS);
         self.gesture_until = Some(self.gesture_until.map_or(until, |t| t.max(until)));
@@ -75,7 +64,7 @@ impl Live {
         match self.reveal {
             _ if self.look.veiled => 1.0,
             Reveal::Waiting => 1.0,
-            Reveal::Fading(start) => veil_left(at - start).clamp(0.0, 1.0),
+            Reveal::Fading(start) => veil_left(at - start),
             Reveal::Idle => 0.0,
         }
     }
@@ -109,7 +98,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         if !live.tucked {
             live.target = live.pin.rect();
         }
-        live.retarget(at, duration_ms);
+        live.motion
+            .retarget(live.target.into(), at, duration_ms.into());
         live.extend_gesture(now, duration_ms);
         let update = match save {
             SaveField::Opacity => super::PinSave::opacity(&live.key, live.pin.opacity),
@@ -172,7 +162,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             return;
         }
         let content = live.motion.at(at).snap();
-        let mut veil = live.veil(at);
+        let veil = live.veil(at);
         let moving = !live.motion.done(at);
         live.frame_due = live.animating(moving, veil).then(|| now + ANIM_FRAME);
         let home = live.pin.rect();
@@ -191,35 +181,21 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         if profile != live.profile || display_scale != live.display_scale {
             live.fresh = false;
         }
-        // 遮蔽在淡出、提示框在渐隐：每一帧都要重画。
-        if matches!(live.reveal, Reveal::Fading(_)) {
+        let returning = live.window.is_none() && self.shell.offscreen(pin);
+        let first = live.window.is_none() && live.restoring.is_none() && !returning;
+        let ring = live.appeared.map_or(0.0, |start| appear_ring(at - start));
+        let [veil, ring] = [veil, ring].map(|alpha| if alpha < FADED { 0.0 } else { alpha });
+        // Draw the last transparent frame before retiring each fade.
+        if matches!(live.reveal, Reveal::Fading(_)) || live.appeared.is_some() {
             live.fresh = false;
-            if veil < FADED {
-                veil = 0.0;
+            if veil == 0.0 {
                 live.reveal = Reveal::Idle;
             }
-        }
-        // 还没显示：第一帧按提示框最浓画好（设备丢失后重新显示的除外）。
-        let returning = live.window.is_none() && self.shell.offscreen(pin);
-        let mut appear = if live.window.is_none() && live.restoring.is_none() && !returning {
-            1.0
-        } else {
-            live.appeared
-                .filter(|start| at - start < f64::from(APPEAR_MS))
-                .map_or(0.0, |start| appear_ring(at - start))
-        };
-        if live.appeared.is_some() {
-            live.fresh = false;
-            // 曲线的尾巴（毫秒换算的误差）当作已经渐隐完。
-            if appear < FADED {
-                appear = 0.0;
+            if ring == 0.0 {
                 live.appeared = None;
             }
         }
-        // 同组的细边框（#198）：与出现提示框同一圈，按最浓画。
-        if live.outlined {
-            appear = 1.0;
-        }
+        let appear = if first || live.outlined { 1.0 } else { ring };
         let visible = self.shell.visible_slot(pin);
         let (slot, window, then) = match live.window {
             None => match window_for(content, &monitors) {
