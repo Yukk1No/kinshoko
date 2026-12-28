@@ -22,7 +22,7 @@ const captureItems: DockItem[] = [
 
 function show(items: DockItem[], width: number) {
   const onSelect = vi.fn();
-  render(<ViewerDock width={width} items={items} value="fit" label="查看工具" onSelect={onSelect} />);
+  render(<ViewerDock width={width} percentage="42%" items={items} value="fit" label="查看工具" onSelect={onSelect} />);
   return onSelect;
 }
 
@@ -138,6 +138,7 @@ describe("查看器“更多”菜单里的危险动作", () => {
 describe("图片页的顶行工具", () => {
   const dock = (width: number, flipped = false, visible = false) => (
     <ViewerDock
+      percentage="42%"
       width={width}
       items={viewerDockItems("mid", false, flipped, visible ? { x: 0, y: 0, width: 400, height: 300 } : null)}
       value="fit"

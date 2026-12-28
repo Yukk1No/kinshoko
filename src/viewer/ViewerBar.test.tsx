@@ -124,13 +124,19 @@ describe("顶行随宽度收起", () => {
       "黑白预览",
       "钉住整图",
       "框选局部",
+      // 四个缩放项收成一行：200% 缩放时窗口只有 400 px 高，全摊开放不下。
+      "背景",
+      "缩放比例",
+      "显示详情",
+      "只看画",
+    ]);
+    fireEvent.click(within(menu).getByRole("menuitem", { name: /^缩放比例/ }));
+    const zoom = await screen.findByRole("menu", { name: /^缩放比例/ });
+    expect([...zoom.querySelectorAll(".k-item-label")].map((label) => label.textContent)).toEqual([
       "适应窗口",
       "原始像素",
       "放大",
       "缩小",
-      "背景",
-      "显示详情",
-      "只看画",
     ]);
   });
 });

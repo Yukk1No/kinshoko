@@ -1,5 +1,5 @@
-import { MoreHorizontal } from "kubai-icons-react/line";
-import type { ReactNode, RefCallback } from "react";
+import { MoreHorizontal, Scan } from "kubai-icons-react/line";
+import { type ReactNode, type RefCallback, useState } from "react";
 
 import { useTranslation } from "react-i18next";
 import { Dock, type DockEntry, type DockItem } from "../ui/Dock";
@@ -37,6 +37,24 @@ function fitTools(entries: DockEntry[], width: number): Set<DockEntry> {
   return shown;
 }
 
+/**
+ * 菜单开着时，详情那一行和倍率的摆法不跟着顶行变。
+ * 点“隐藏详情”会让顶行变宽；这一行若在菜单关完之前撤掉，焦点就落空，之后按 Esc 没有反应。
+ */
+function SteadyWhileOpen({
+  detailsInBar,
+  folded,
+  children,
+}: {
+  detailsInBar: boolean;
+  folded: boolean;
+  children: (steady: { detailsInBar: boolean; folded: boolean }) => ReactNode;
+}) {
+  const [opened] = useState({ detailsInBar, folded });
+  // 顶行变窄、详情开关撤掉时仍要补上这一行，否则两处都没有。
+  return children({ detailsInBar: opened.detailsInBar && detailsInBar, folded: opened.folded });
+}
+
 /** 顶行里的查看工具：翻转与黑白一组，钉住等动作一组，最后是“更多”。放不下的都在“更多”里。 */
 export function ViewerDock({
   width,
@@ -46,8 +64,9 @@ export function ViewerDock({
   onSelect,
   buttonRef,
   detailsInBar = false,
-  zoomLevel,
   zoomItems,
+  zoomFolded = false,
+  percentage,
   extra,
 }: {
   width: number;
@@ -58,9 +77,11 @@ export function ViewerDock({
   buttonRef?: RefCallback<HTMLButtonElement>;
   /** 详情开关已经单独放在顶行。 */
   detailsInBar?: boolean;
-  /** “更多”里看图方式上面的倍率读数、下面的放大缩小；顶行上有时不给。 */
-  zoomLevel?: ReactNode;
+  /** “更多”里看图方式下面的放大缩小；顶行上有时不给。 */
   zoomItems?: ReactNode;
+  /** 窄窗收起的工具多，看图方式与放大缩小改放进一个子菜单，行尾写倍率：窗口矮时菜单才放得下。 */
+  zoomFolded?: boolean;
+  percentage: string;
   /** 顶行放不下的翻页、只看画与返回。 */
   extra?: ReactNode;
 }) {
@@ -117,42 +138,61 @@ export function ViewerDock({
   };
 
   const modes = entries.filter((item) => item.id === "fit" || item.id === "pixels");
-  const settings = entries.filter((item) => item.id === "ground" || (item.id === "inspector" && !detailsInBar));
+  const ground = entries.filter((item) => item.id === "ground");
+  const details = entries.filter((item) => item.id === "inspector");
   const hidden = entries.filter(
     (item) => !shown.has(item) && !modes.includes(item) && item.id !== "ground" && item.id !== "inspector",
   );
   const danger = hidden.filter((item) => item.tone === "danger");
   const tools = hidden.filter((item) => item.tone !== "danger");
+  const zoom = (
+    <>
+      <Menu.RadioGroup value={value ?? ""} aria-label={label}>
+        {modes.map((item) => (
+          <MenuRadioItem
+            key={item.id}
+            value={item.id}
+            icon={item.icon}
+            kbd={item.shortcut}
+            disabled={item.disabled}
+            onClick={() => onSelect(item.id)}
+          >
+            {item.label}
+          </MenuRadioItem>
+        ))}
+      </Menu.RadioGroup>
+      {zoomItems}
+    </>
+  );
   const more: DockEntry = {
     id: "overflow",
     label: t("tools.more"),
     icon: <MoreHorizontal size={16} strokeWidth={1.75} trigger="parent" />,
     menu: (
-      <>
-        {tools.map(row)}
-        {tools.length > 0 && <MenuSeparator />}
-        {zoomLevel}
-        <Menu.RadioGroup value={value ?? ""} aria-label={label}>
-          {modes.map((item) => (
-            <MenuRadioItem
-              key={item.id}
-              value={item.id}
-              icon={item.icon}
-              kbd={item.shortcut}
-              disabled={item.disabled}
-              onClick={() => onSelect(item.id)}
-            >
-              {item.label}
-            </MenuRadioItem>
-          ))}
-        </Menu.RadioGroup>
-        {zoomItems}
-        {(settings.length > 0 || extra) && <MenuSeparator />}
-        {settings.map(row)}
-        {extra}
-        {danger.length > 0 && <MenuSeparator />}
-        {danger.map(row)}
-      </>
+      <SteadyWhileOpen detailsInBar={detailsInBar} folded={zoomFolded}>
+        {(steady) => (
+          <>
+            {tools.map(row)}
+            {tools.length > 0 && <MenuSeparator />}
+            {!steady.folded && zoom}
+            {!steady.folded && (ground.length > 0 || !steady.detailsInBar || extra) && <MenuSeparator />}
+            {ground.map(row)}
+            {steady.folded && (
+              <MenuSubmenu
+                label={t("zoomLevel")}
+                meta={percentage}
+                icon={<Scan size={16} strokeWidth={1.75} trigger="parent" />}
+              >
+                {zoom}
+              </MenuSubmenu>
+            )}
+            {!steady.detailsInBar && details.map(row)}
+            {extra}
+            {danger.length > 0 && <MenuSeparator />}
+            {danger.map(row)}
+          </>
+        )}
+      </SteadyWhileOpen>
     ),
   };
   const groups = [looks, actions, [more]].filter((group) => group.length > 0);

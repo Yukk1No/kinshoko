@@ -1,4 +1,4 @@
-import { MenuItem, MenuLabel } from "../ui/Menu";
+import { MenuItem } from "../ui/Menu";
 import { WinCtrls } from "../ui/WinCtrls";
 import {
   Maximize,
@@ -73,6 +73,7 @@ function plan({
   const steps = take(room >= 1000, 64);
   const lead = room >= 300 ? Math.min(320, Math.max(116, room * 0.272)) : room >= 150 ? 48 : 0;
   return {
+    roomy,
     navigation,
     back,
     zoom,
@@ -166,7 +167,6 @@ export function ViewerBar({
     details: !!details && !focus,
   });
   const percentage = scale < 0.01 ? "<1%" : `${Math.round(scale * 100)}%`;
-  const readout = <output aria-label={t("zoomLevel")}>{percentage}</output>;
   // 点一下换到另一种看图方式；手动缩放过就先回到适应窗口。
   const target = mode === "fit" ? "pixels" : "fit";
   const targetLabel = t(target === "fit" ? "tools.fit" : "originalPixels");
@@ -294,7 +294,7 @@ export function ViewerBar({
                 {modeIcon(mode === "pixels" ? "pixels" : "fit")}
                 {modeIcon(target)}
               </span>
-              {readout}
+              <output aria-label={t("zoomLevel")}>{percentage}</output>
             </button>
           </Tip>
           {show.steps && (
@@ -318,13 +318,8 @@ export function ViewerBar({
         width={show.tools}
         buttonRef={slotRef}
         detailsInBar={show.details}
-        zoomLevel={
-          !show.zoom && (
-            <MenuLabel>
-              {t("zoomLevel")} {readout}
-            </MenuLabel>
-          )
-        }
+        zoomFolded={!show.roomy}
+        percentage={percentage}
         zoomItems={
           !show.steps && (
             // 常要连点几下，点了菜单不关。

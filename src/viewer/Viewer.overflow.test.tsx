@@ -67,7 +67,7 @@ describe("Viewer Dock overflow", () => {
     render(<Viewer libraryId="L1" inspectorOpen card={card} position={{ index: 1, total: 3 }} onClose={() => {}} />);
     fireEvent.click(screen.getByRole("button", { name: "更多工具" }));
     const menu = await screen.findByRole("menu", { name: "更多工具" });
-    expect(within(menu).getByLabelText("缩放比例").textContent).toBe("12%");
+    expect(within(menu).getByRole("menuitem", { name: /^缩放比例/ }).textContent).toBe("缩放比例12%");
   });
 
   it("opens the overflow from the keyboard, runs an action, and returns focus on Escape", async () => {
@@ -119,11 +119,13 @@ describe("Viewer Dock overflow", () => {
       return within(await screen.findByRole("menu", { name: "更多工具" }));
     };
     let menu = await open();
-    const fit = menu.getByRole("menuitemradio", { name: /^适应窗口/, checked: true });
+    fireEvent.click(menu.getByRole("menuitem", { name: /^缩放比例/ }));
+    let zoom = within(await screen.findByRole("menu", { name: /^缩放比例/ }));
+    const fit = zoom.getByRole("menuitemradio", { name: /^适应窗口/, checked: true });
     // 图标都在左槽，名称里只有字，勾在名称后面，快捷键在行尾。
     for (const row of [
       fit,
-      menu.getByRole("menuitemradio", { name: /^原始像素/ }),
+      zoom.getByRole("menuitemradio", { name: /^原始像素/ }),
       menu.getByRole("menuitemcheckbox", { name: /^水平翻转/ }),
     ]) {
       expect(row.querySelector(".k-item-ind > svg")).not.toBeNull();
@@ -138,11 +140,13 @@ describe("Viewer Dock overflow", () => {
     ).not.toBeNull();
     expect(fit.querySelector(".k-item-label ~ .k-item-check")).not.toBeNull();
     expect(fit.querySelector(":scope > .k-kbd")?.textContent).toBe("0");
-    fireEvent.click(menu.getByRole("menuitemradio", { name: /^原始像素/, checked: false }));
+    fireEvent.click(zoom.getByRole("menuitemradio", { name: /^原始像素/, checked: false }));
 
     menu = await open();
-    expect(menu.getByRole("menuitemradio", { name: /^原始像素/, checked: true })).toBeTruthy();
-    expect(menu.getByRole("menuitemradio", { name: /^适应窗口/, checked: false })).toBeTruthy();
+    fireEvent.click(menu.getByRole("menuitem", { name: /^缩放比例/ }));
+    zoom = within(await screen.findByRole("menu", { name: /^缩放比例/ }));
+    expect(zoom.getByRole("menuitemradio", { name: /^原始像素/, checked: true })).toBeTruthy();
+    expect(zoom.getByRole("menuitemradio", { name: /^适应窗口/, checked: false })).toBeTruthy();
     fireEvent.click(menu.getByRole("menuitemcheckbox", { name: /^水平翻转/, checked: false }));
 
     menu = await open();
