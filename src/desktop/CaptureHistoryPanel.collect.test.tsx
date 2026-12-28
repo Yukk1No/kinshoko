@@ -34,6 +34,10 @@ async function show(entries: CaptureEntry[], props: Parameters<typeof CaptureHis
   return view;
 }
 const collectButton = (id: string) => within(tile(id)).getByRole("button", { name: /^(收藏|再收藏到…)$/ });
+const saveSelected = () =>
+  act(async () => {
+    fireEvent.click(within(screen.getByRole("toolbar", { name: "已选截图" })).getByRole("button", { name: /^收藏/ }));
+  });
 /** 提示上的操作按钮；报错的提示对读屏是 aria-hidden（由播报区另读），所以按类名找。 */
 const toastAction = (label: string) =>
   [...document.querySelectorAll<HTMLButtonElement>(".k-toast-action")].find((b) => b.textContent === label)!;
@@ -246,6 +250,7 @@ describe("截图侧栏：收藏", () => {
     await act(async () => {
       pending.resolve(
         collectReceipt(["a"], {
+          ...(destination && { destination, placeLabelParts: { library: "配色", folders: ["背景"] } }),
           items: [
             ...collectReceipt(["a"]).items,
             { status: "failed", captureId: "b", error: { code: "message", message: "写不进" } },
@@ -253,15 +258,25 @@ describe("截图侧栏：收藏", () => {
         }),
       );
     });
+    const front = document.querySelector(".k-toast[data-front]");
+    const announcement = await screen.findByRole("alert");
+    for (const result of [front, announcement]) {
+      expect(result?.textContent).toContain("已收藏 1 张，1 张没存下");
+      expect(result?.textContent).toContain("写不进");
+      expect(result?.textContent).toContain(destination ? "配色 / 背景" : "人物参考 / 未归类");
+    }
+    expect(announcement.getAttribute("aria-atomic")).toBe("true");
+    expect(document.querySelectorAll(".k-toast")).toHaveLength(1);
     expect(tile("a").dataset.selected).toBeUndefined();
     for (const id of ["b", "c", "d"]) expect(tile(id).dataset.selected).toBe("true");
   });
 
-  it("成批收藏部分失败：成功的退出选择，失败的保持选中", async () => {
+  it("成批收藏部分失败：只保留没存下的选择，受保护的位置不显示也不播报", async () => {
     ipc.collect.mockResolvedValueOnce(
       collectReceipt(["s1"], {
+        privateSummary: true,
         items: [
-          ...collectReceipt(["s1"]).items,
+          { status: "protected", captureId: "s1", placementId: null },
           { status: "failed", captureId: "s2", error: { code: "message", message: "坏了" } },
         ],
       }),
@@ -269,14 +284,71 @@ describe("截图侧栏：收藏", () => {
     await show([entry("s1", 1), entry("s2", 2)]);
     card("s1").focus();
     fireEvent.keyDown(card("s1"), { key: "a", ctrlKey: true });
-    await act(async () => {
-      fireEvent.click(within(screen.getByRole("toolbar", { name: "已选截图" })).getByRole("button", { name: /^收藏/ }));
-    });
+    await saveSelected();
     expect(ipc.collect).toHaveBeenCalledWith(["s1", "s2"], null, expect.any(String));
-    expect(await screen.findByText("坏了")).toBeTruthy();
+    for (const result of [document.querySelector(".k-toast[data-front]"), await screen.findByRole("alert")]) {
+      expect(result?.textContent).toContain("坏了");
+      expect(result?.textContent).not.toContain("人物参考");
+    }
     await waitFor(() => expect(tile("s1").dataset.selected).toBeUndefined());
     expect(tile("s2").dataset.selected).toBe("true");
   });
+
+  it("只补存没存下的截图，同一位置全部补完才收起本批提示，别的警告仍留着", async () => {
+    ipc.collect.mockResolvedValueOnce(
+      collectReceipt(["s1"], {
+        items: [
+          ...collectReceipt(["s1"]).items,
+          { status: "failed", captureId: "s2", error: { code: "message", message: "写不进" } },
+          { status: "skipped", captureId: "s3" },
+        ],
+        warnings: [{ code: "message", message: "缩略图稍后补上" }],
+      }),
+    );
+    await show([entry("s1", 1), entry("s2", 2), entry("s3", 3)]);
+    fireEvent.keyDown(card("s1"), { key: "a", ctrlKey: true });
+    await saveSelected();
+    const partial = await toast("已收藏 1 张，2 张没存下");
+    // 先把第二张另存到别的文件夹，再补上原目标的第三张。
+    fireEvent.click(card("s3"));
+    ipc.collect.mockResolvedValueOnce(collectReceipt(["s2"], { destination: { libraryId: "B", folderId: "other" } }));
+    await saveSelected();
+    fireEvent.click(card("s3"), { ctrlKey: true });
+    await saveSelected();
+    expect(partial.isConnected).toBe(true);
+    fireEvent.click(card("s2"), { ctrlKey: true });
+    await saveSelected();
+    expect(ipc.collect.mock.calls.map(([ids]) => ids)).toEqual([["s1", "s2", "s3"], ["s2"], ["s3"], ["s2"]]);
+    await waitFor(() => expect(partial.isConnected).toBe(false));
+    expect(screen.getByRole("alert").textContent).toContain("缩略图稍后补上");
+  });
+
+  it("同一位置有两批没存完，补完第一批后仍能读到第二批的失败", async () => {
+    await show([entry("s1", 1), entry("s2", 2), entry("s3", 3), entry("s4", 4)]);
+    for (const [saved, captureId, message] of [
+      ["s1", "s2", "第一批失败"],
+      ["s3", "s4", "第二批失败"],
+    ]) {
+      ipc.collect.mockResolvedValueOnce(
+        collectReceipt([saved], {
+          items: [
+            ...collectReceipt([saved]).items,
+            { status: "failed", captureId, error: { code: "message", message } },
+          ],
+        }),
+      );
+      fireEvent.click(card(saved), { ctrlKey: true });
+      fireEvent.click(card(captureId));
+      await saveSelected();
+      fireEvent.keyDown(card(captureId), { key: "Escape" });
+    }
+    expect(screen.getAllByRole("alert")).toHaveLength(2);
+    await act(async () => {
+      fireEvent.click(collectButton("s2"));
+    });
+    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("第二批失败"));
+  });
+
   it("成批直存失败后点“重试”：重试的结果也更新选中（成功的退出选择）", async () => {
     ipc.collect.mockRejectedValueOnce({ code: "message", message: "写不进" });
     ipc.collect.mockResolvedValueOnce(
@@ -291,9 +363,7 @@ describe("截图侧栏：收藏", () => {
     await show([entry("s1", 1), entry("s2", 2), entry("s3", 3)]);
     card("s1").focus();
     fireEvent.keyDown(card("s1"), { key: "a", ctrlKey: true });
-    await act(async () => {
-      fireEvent.click(within(screen.getByRole("toolbar", { name: "已选截图" })).getByRole("button", { name: /^收藏/ }));
-    });
+    await saveSelected();
     expect(await screen.findByText("写不进")).toBeTruthy();
     expect(tile("s1").dataset.selected).toBe("true");
     fireEvent.click(card("s3"));
@@ -302,6 +372,7 @@ describe("截图侧栏：收藏", () => {
     });
     await waitFor(() => expect(tile("s1").dataset.selected).toBeUndefined());
     expect(tile("s2").dataset.selected).toBe("true");
+    expect(await toast("已收藏 1 张，2 张没存下")).toBeTruthy();
     // 跳过的截图在重试前已取消选中，不再选回来。
     expect(tile("s3").dataset.selected).toBeUndefined();
   });

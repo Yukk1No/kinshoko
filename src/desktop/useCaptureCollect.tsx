@@ -45,6 +45,7 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
   const saving = useSaveDestination();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const requests = useDialogRequestIds();
+  const partialNotices = useRef(new Map<string, { destination: string; pending: Set<string> }>());
   const open = (next: Dialog) => {
     requests.reset();
     setDialog(next);
@@ -61,11 +62,34 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
     for (const warning of receipt.warnings) toast.error(errorText(warning));
     const done = receipt.items.filter((item) => item.status !== "failed" && item.status !== "skipped");
     const failed = receipt.items.filter((item) => item.status === "failed" || item.status === "skipped");
-    const failure = receipt.items.find((item) => item.status === "failed");
-    if (failure && "error" in failure) toast.error(errorText(failure.error));
-    if (done.length > 0) {
-      const place = receipt.privateSummary ? null : placeLabel(receipt.placeLabelParts);
-      const single = done.length === 1 && receipt.items.length === 1 ? done[0] : null;
+    const failure = failed.find((item) => item.status === "failed");
+    const failedIds = failed.map((item) => item.captureId);
+    const place = done.length > 0 && !receipt.privateSummary ? placeLabel(receipt.placeLabelParts) : null;
+
+    // 只收起已在原目标补完的那一批，避免新提示退场后又露出旧失败。
+    const destination = destinationKey(receipt.destination);
+    for (const [id, notice] of partialNotices.current) {
+      if (notice.destination !== destination) continue;
+      for (const item of done) notice.pending.delete(item.captureId);
+      if (notice.pending.size === 0) toast.close(id);
+    }
+
+    if (!done.length) {
+      if (failure) toast.error(errorText(failure.error));
+    } else if (failed.length) {
+      // 同一批只提示一次。等待时可能改选，张数以回执为准。
+      const id = toast.error(t("partlyCollected", { saved: done.length, remaining: failed.length }), {
+        onClose: () => partialNotices.current.delete(id),
+        description: (
+          <>
+            {failure && <span className="k-toast-line">{errorText(failure.error)}</span>}
+            {place && <span className="k-toast-line">{place}</span>}
+          </>
+        ),
+      });
+      partialNotices.current.set(id, { destination, pending: new Set(failedIds) });
+    } else {
+      const single = done.length === 1 ? done[0] : null;
       const placement = single && "placementId" in single ? single.placementId : null;
       toast.show({
         title: single
@@ -78,7 +102,7 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
         action: offer && placement && place ? offerMove(placement, receipt.destination) : undefined,
       });
     }
-    return failed.map((item) => item.captureId);
+    return failedIds;
   };
 
   /**

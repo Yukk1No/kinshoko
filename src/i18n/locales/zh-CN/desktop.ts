@@ -156,6 +156,7 @@ export default {
     collected: "已收藏",
     collectedTo: "已收藏到 {{place}}",
     collectedBatch_other: "已收藏 {{count, number}} 张",
+    partlyCollected: "已收藏 {{saved, number}} 张，{{remaining, number}} 张没存下",
     collectTitle: "收藏截图",
     collectConfirm: "收藏",
     changeLocation: "换位置",
