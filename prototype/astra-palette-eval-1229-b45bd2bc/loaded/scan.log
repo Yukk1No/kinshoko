@@ -1,0 +1,9 @@
+seed=b45bd2bc slots=[1981, 0, 0, 0, 0, 198019, 0] unsearchable=28289
+generate_us=318944 compact_us=432365 wall_us=1532 row_bytes=44 wall=134000 missing=667 distinct_encoded=198020
+red reference_us=1978069 hits=84107 visible=56034 result_bytes=896544
+pair reference_us=1741302 hits=36079 visible=23975 result_bytes=383600
+gray reference_us=317324 hits=1320 visible=883 result_bytes=14128
+wide reference_us=1136162 hits=60261 visible=40116 result_bytes=641856
+elapsed_ms=60671
+VmHWM:	   62536 kB
+VmRSS:	   62536 kB
