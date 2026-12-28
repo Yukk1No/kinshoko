@@ -57,7 +57,20 @@ pub(super) enum Then {
 }
 
 impl Live {
-    /// 此刻还剩多少遮蔽（0～1）。
+    pub(super) fn retarget(&mut self, at: f64, duration: u32) -> bool {
+        let target = RectF::from(self.target);
+        if self.motion.target() == target {
+            return false;
+        }
+        self.motion.retarget(target, at, f64::from(duration));
+        true
+    }
+
+    pub(super) fn extend_gesture(&mut self, now: Instant, duration: u32) {
+        let until = now + Duration::from_millis(u64::from(duration) + SETTLE_MS);
+        self.gesture_until = Some(self.gesture_until.map_or(until, |t| t.max(until)));
+    }
+
     fn veil(&self, at: f64) -> f64 {
         match self.reveal {
             _ if self.look.veiled => 1.0,
@@ -67,17 +80,9 @@ impl Live {
         }
     }
 
-    /// 出现提示框此刻的不透明度。
-    fn appear(&self, at: f64) -> f64 {
-        self.appeared
-            .filter(|start| at - start < f64::from(APPEAR_MS))
-            .map_or(0.0, |start| appear_ring(at - start))
-    }
-
-    /// 还在动：内容在过渡，遮蔽在淡出，或出现提示框在渐隐。
-    fn animating(&self, at: f64) -> bool {
-        !self.motion.done(at)
-            || matches!(self.reveal, Reveal::Fading(s) if veil_left(at - s) > 0.0)
+    fn animating(&self, moving: bool, veil: f64) -> bool {
+        moving
+            || (matches!(self.reveal, Reveal::Fading(_)) && veil > 0.0)
             || self.appeared.is_some()
     }
 
@@ -97,32 +102,26 @@ impl Live {
 impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     /// 输入或应用壳改了钉图：静止位置跟着改（收起着的除外），内容用 `duration_ms` 从此刻看到的位置
     /// 过渡过去（0 为直接到；静止位置没变时不打断正在走的动画），手势延长到动画结束后
-    /// [`SETTLE_MS`]，上屏。`save` 时把这次交互改的字段写进桌面上的参考组。
-    pub(super) fn changed(&mut self, pin: PinId, duration_ms: u32, save: Option<SaveField>) {
+    /// [`SETTLE_MS`]，上屏，把这次交互改的字段写进桌面上的参考组。
+    pub(super) fn changed(&mut self, pin: PinId, duration_ms: u32, save: SaveField) {
         let (now, at) = (self.now, self.ms(self.now));
         let live = self.pins.get_mut(&pin).expect("调用方已找到");
         if !live.tucked {
             live.target = live.pin.rect();
         }
-        let target = RectF::from(live.target);
-        if live.motion.target() != target {
-            live.motion.retarget(target, at, f64::from(duration_ms));
-        }
-        let until = now + Duration::from_millis(u64::from(duration_ms) + SETTLE_MS);
-        live.gesture_until = Some(live.gesture_until.map_or(until, |t| t.max(until)));
-        if let Some(field) = save {
-            let key = live.key.clone();
-            let update = match field {
-                SaveField::Placement => super::PinSave::placement(&key, live.pin.placement),
-                SaveField::Turn(trace) => {
-                    let mut update = super::PinSave::placement(&key, live.pin.placement);
+        live.retarget(at, duration_ms);
+        live.extend_gesture(now, duration_ms);
+        let update = match save {
+            SaveField::Opacity => super::PinSave::opacity(&live.key, live.pin.opacity),
+            SaveField::Placement | SaveField::Turn(_) => {
+                let mut update = super::PinSave::placement(&live.key, live.pin.placement);
+                if let SaveField::Turn(trace) = save {
                     update.trace = trace;
-                    update
                 }
-                SaveField::Opacity => super::PinSave::opacity(&key, live.pin.opacity),
-            };
-            self.effects.push(Effect::Saved(update));
-        }
+                update
+            }
+        };
+        self.effects.push(Effect::Saved(update));
         self.update(pin, true);
     }
 
@@ -144,7 +143,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 let replay = live.dirty.take().is_some()
                     || !live.fresh
                     || live.motion.at(at).snap() != content
-                    || live.animating(at);
+                    || live.animating(!live.motion.done(at), live.veil(at));
                 if self.shell.swap_committed(pin, ticket) {
                     self.swapped(pin);
                 } else {
@@ -174,14 +173,10 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         }
         let content = live.motion.at(at).snap();
         let mut veil = live.veil(at);
-        live.frame_due = live.animating(at).then(|| now + ANIM_FRAME);
+        let moving = !live.motion.done(at);
+        live.frame_due = live.animating(moving, veil).then(|| now + ANIM_FRAME);
         let home = live.pin.rect();
-        if live.tucked
-            && !live.click_through
-            && !live.peeking
-            && live.target == home
-            && live.motion.done(at)
-        {
+        if live.tucked && !live.click_through && !live.peeking && live.target == home && !moving {
             live.tucked = false;
         }
         // A sliding pin stays on its home display even when its centre crosses the seam.
@@ -209,7 +204,9 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let mut appear = if live.window.is_none() && live.restoring.is_none() && !returning {
             1.0
         } else {
-            live.appear(at)
+            live.appeared
+                .filter(|start| at - start < f64::from(APPEAR_MS))
+                .map_or(0.0, |start| appear_ring(at - start))
         };
         if live.appeared.is_some() {
             live.fresh = false;
@@ -249,9 +246,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                     live.window = Some(to);
                     live.drawn = content;
                     self.submit(&submit);
-                    self.shell.translate(pin, to);
                     self.shell
-                        .set_key_area(pin, visible, Some(pin_area(content)));
+                        .translate_with_area(pin, to, Some(pin_area(content)));
                     // 同时还有别的变化（透明度）：平移之后在新位置重画。
                     let live = self.pins.get_mut(&pin).expect("上面找到");
                     if live.fresh {

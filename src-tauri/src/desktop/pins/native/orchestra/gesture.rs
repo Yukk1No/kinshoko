@@ -16,7 +16,7 @@ use kinshoko_core::desktop::{ScreenRect, Turn};
 use pin_shell::{Key, PinCursor, PinId, PinShell, Pointer, PointerEvent};
 
 use super::super::port::RenderPort;
-use super::{Effect, Orchestra, SETTLE_MS, SaveField};
+use super::{Effect, Orchestra, SaveField};
 
 /// Fallback if opening a popup costs us the release or capture-loss event.
 const MENU_PRESS_TIMEOUT: Duration = Duration::from_millis(800);
@@ -177,7 +177,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                         let placement = (live.pin.placement.x, live.pin.placement.y);
                         if to != placement && live.pin.move_to(to.0, to.1) {
                             live.anchor = None;
-                            self.changed(p.pin, 0, Some(SaveField::Placement));
+                            self.changed(p.pin, 0, SaveField::Placement);
                         }
                     }
                     Grab::Zoom { origin, start } => {
@@ -189,7 +189,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                             ZoomAnchor::new(&live.pin, (f64::from(origin.0), f64::from(origin.1)));
                         if anchor.zoom(&mut live.pin, scale) && live.pin.placement != before {
                             live.anchor = None;
-                            self.changed(p.pin, ZOOM_MS, Some(SaveField::Placement));
+                            self.changed(p.pin, ZOOM_MS, SaveField::Placement);
                         }
                     }
                 }
@@ -204,8 +204,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 let g = live.gesture.take();
                 if g.is_some() && live.gesture_until.is_some() {
                     // 松开后重新计时收尾（拖动中途停着不动时不收）。
-                    let until = now + Duration::from_millis(SETTLE_MS);
-                    live.gesture_until = live.gesture_until.map(|t| t.max(until));
+                    live.extend_gesture(now, 0);
                 }
                 if g.is_some_and(|g| g.grab == Grab::Group) {
                     self.end_group_drag();
@@ -257,7 +256,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 return;
             }
             live.fresh = false;
-            self.changed(pin, 0, Some(SaveField::Opacity));
+            self.changed(pin, 0, SaveField::Opacity);
             return;
         }
         if live.pin.locked {
@@ -273,7 +272,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let scale = wheel_zoom_scale(live.pin.placement.scale, delta_y);
         let before = live.pin.placement;
         if anchor.zoom(&mut live.pin, scale) && live.pin.placement != before {
-            self.changed(pin, ZOOM_MS, Some(SaveField::Placement));
+            self.changed(pin, ZOOM_MS, SaveField::Placement);
         }
     }
 
@@ -345,7 +344,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         live.anchor = None;
         trace.mark(Step::TurnApplied);
         live.fresh = false;
-        self.changed(pin, 0, Some(SaveField::Turn(trace)));
+        self.changed(pin, 0, SaveField::Turn(trace));
     }
 
     // 不上界面：钉图快捷键交给编排后未作用于钉图的原因。

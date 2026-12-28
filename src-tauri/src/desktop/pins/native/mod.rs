@@ -328,6 +328,19 @@ pub(super) fn frame(app: &AppHandle, frame: Frame) {
     }
 }
 
+#[cfg(windows)]
+pub(super) fn frames(app: &AppHandle, frames: Vec<Frame>) {
+    let ready: Vec<_> = frames.into_iter().filter_map(queue_if_opening).collect();
+    if !ready.is_empty() {
+        host::post_existing(app, move |o| {
+            let now = std::time::Instant::now();
+            for frame in ready {
+                o.frame(frame, now);
+            }
+        });
+    }
+}
+
 /// 菜单“整组移动”（#198）：下一次按下拖动时整组移动（任意线程）。
 #[cfg(windows)]
 pub(super) fn arm_group_move(app: &AppHandle) {
@@ -383,6 +396,9 @@ pub(super) fn open(app: &AppHandle, frame: Frame, _: Arc<AtomicBool>, _: BTreeSe
 
 #[cfg(not(windows))]
 pub(super) fn frame(_: &AppHandle, _: Frame) {}
+
+#[cfg(not(windows))]
+pub(super) fn frames(_: &AppHandle, _: Vec<Frame>) {}
 
 #[cfg(not(windows))]
 pub(super) fn close(_: &AppHandle, _: &str, _: pin_shell::trace::Trace, _: Weak<AtomicBool>) {}

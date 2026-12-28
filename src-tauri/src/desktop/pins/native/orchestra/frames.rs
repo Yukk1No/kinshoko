@@ -6,14 +6,14 @@
 //! 只刷新外观的帧（`geometry` 为假：遮蔽、设置、改引用）不碰几何：应用壳那边的保存（这边拖动、
 //! 缩放、按键之后）可能还没落地，几何以这边为准。
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-use kinshoko_core::desktop::frame::{RectF, SLIDE_MS, ZOOM_MS, source_size};
+use kinshoko_core::desktop::frame::{SLIDE_MS, ZOOM_MS, source_size};
 use kinshoko_core::desktop::{PinMotion, SavedPin, ScreenRect};
 use pin_shell::PinShell;
 
 use super::super::render::LoadReceipts;
-use super::{Orchestra, Reveal, SETTLE_MS};
+use super::{Orchestra, Reveal};
 
 /// 应用壳推来的一帧。
 #[derive(Debug, Clone, PartialEq)]
@@ -95,10 +95,16 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         self.now = now;
         let at = self.ms(now);
         self.group.forget_wheel();
-        let Some(live) = self.live(id) else { return };
+        let Some(live) = self.pins.get_mut(&id).filter(|l| !l.closing) else {
+            return;
+        };
         if f.geometry {
             live.anchor = None;
             live.geometry_version = version;
+            // Only edge moves slide. A desk switch tucks with a click-through
+            // jump, while ordinary jumps may freely cross displays.
+            live.peeking = f.peeking;
+            live.tucked = f.click_through || f.peeking || f.motion == PinMotion::Slide;
         } else {
             f.pin.placement = live.pin.placement;
             f.content = live.target;
@@ -115,12 +121,6 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         } else if f.look.veiled {
             live.reveal = Reveal::Idle;
         }
-        if f.geometry {
-            // Only edge moves slide. A desk switch tucks with a click-through
-            // jump, while ordinary jumps may freely cross displays.
-            live.peeking = f.peeking;
-            live.tucked = f.click_through || f.peeking || f.motion == PinMotion::Slide;
-        }
         live.target = f.content;
         live.pin = f.pin;
         live.look = f.look;
@@ -128,17 +128,13 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
         if std::mem::replace(&mut live.click_through, f.click_through) != f.click_through {
             self.shell.set_click_through(id, f.click_through);
         }
-        let live = self.pins.get_mut(&id).expect("上面找到");
         let duration = match f.motion {
             PinMotion::Zoom => ZOOM_MS,
             PinMotion::Slide => SLIDE_MS,
             PinMotion::Jump => 0,
         };
-        let target = RectF::from(live.target);
-        if live.motion.target() != target {
-            live.motion.retarget(target, at, f64::from(duration));
-            let until = now + Duration::from_millis(u64::from(duration) + SETTLE_MS);
-            live.gesture_until = Some(live.gesture_until.map_or(until, |t| t.max(until)));
+        if live.retarget(at, duration) {
+            live.extend_gesture(now, duration);
         }
         // 换了图（收藏后改引用）、遮蔽开关时马上换源图；缩放的源图等手势收尾再换。
         let size = source_size(&live.pin, live.look.veiled);
@@ -285,20 +281,23 @@ impl<S: PinShell, R: LoadReceipts> Orchestra<S, R> {
             .iter()
             .filter_map(|(id, l)| Some((id, l, l.window?)))
             .filter(|(_, l, _)| !l.closing)
-            .map(|(id, l, window)| View {
-                key: l.key.clone(),
-                id: *id,
-                content: l.motion.at(at).snap(),
-                window,
-                still: !l.placeholder
-                    && l.fresh
-                    && l.dirty.is_none()
-                    && l.drawn == l.motion.at(at).snap()
-                    && l.motion.done(at)
-                    && l.gesture.is_none()
-                    && l.gesture_until.is_none()
-                    && l.pending.is_none(),
-                click_through: l.click_through,
+            .map(|(id, l, window)| {
+                let content = l.motion.at(at).snap();
+                View {
+                    key: l.key.clone(),
+                    id: *id,
+                    content,
+                    window,
+                    still: !l.placeholder
+                        && l.fresh
+                        && l.dirty.is_none()
+                        && l.drawn == content
+                        && l.motion.done(at)
+                        && l.gesture.is_none()
+                        && l.gesture_until.is_none()
+                        && l.pending.is_none(),
+                    click_through: l.click_through,
+                }
             })
             .collect()
     }

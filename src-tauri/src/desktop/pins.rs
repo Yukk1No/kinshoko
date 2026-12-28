@@ -291,51 +291,63 @@ pub fn show(
 
 /// Commit geometry and input together. Reserve the native version before
 /// releasing the edge lock so even reordered main-thread posts stay ordered.
-pub(super) fn show_edge(app: &AppHandle, movement: &PinMove, motion: PinMotion) {
-    let desktop = state(app);
-    let id = &movement.pin;
-    let (version, pin, content, peeking) = {
-        let store = lock(&desktop.store);
-        let version = native::Look::next_version();
-        let Some(pin) = store.get(id) else { return };
-        let edge = lock(&desktop.edge);
-        if !edge.is_current(movement) {
-            return;
-        }
-        let mut records = lock(&desktop.pins);
-        let Some(record) = records.get_mut(id).filter(|r| !r.closing) else {
-            return;
-        };
-        let content = ScreenRect {
-            x: movement.x,
-            y: movement.y,
-            ..pin.rect()
-        };
-        record.content = content;
-        record.click_through = movement.click_through;
-        (
-            version,
-            pin.clone(),
-            content,
-            edge.peeking(id) == Some(true),
-        )
-    };
-    // Library reads and dispatch must run outside the desktop locks.
-    let look = look(app, &pin, version);
-    if lock(&desktop.edge).is_current(movement) {
-        native::frame(
-            app,
-            native::Frame {
-                pin,
-                content,
-                motion,
-                click_through: movement.click_through,
-                peeking,
-                geometry: true,
-                look,
-            },
-        );
+pub(super) fn show_edge(app: &AppHandle, moves: &[PinMove], motion: PinMotion) {
+    if moves.is_empty() {
+        return;
     }
+    let desktop = state(app);
+    let mut batch = Vec::with_capacity(moves.len());
+    {
+        let store = lock(&desktop.store);
+        let edge = lock(&desktop.edge);
+        let mut records = lock(&desktop.pins);
+        for m in moves {
+            if !edge.is_current(m) {
+                continue;
+            }
+            let version = native::Look::next_version();
+            let Some(pin) = store.get(&m.pin) else {
+                continue;
+            };
+            let Some(record) = records.get_mut(&m.pin).filter(|r| !r.closing) else {
+                continue;
+            };
+            let content = ScreenRect {
+                x: m.x,
+                y: m.y,
+                ..pin.rect()
+            };
+            record.content = content;
+            record.click_through = m.click_through;
+            batch.push((
+                m,
+                native::Frame {
+                    pin: pin.clone(),
+                    content,
+                    motion,
+                    click_through: m.click_through,
+                    peeking: edge.peeking(&m.pin) == Some(true),
+                    geometry: true,
+                    look: native::Look {
+                        version,
+                        ..Default::default()
+                    },
+                },
+            ));
+        }
+    }
+    // Library reads and dispatch must run outside the desktop locks.
+    for (_, frame) in &mut batch {
+        frame.look = look(app, &frame.pin, frame.look.version);
+    }
+    let current = {
+        let edge = lock(&desktop.edge);
+        batch
+            .into_iter()
+            .filter_map(|(m, f)| edge.is_current(m).then_some(f))
+            .collect()
+    };
+    native::frames(app, current);
 }
 
 /// Called at the final commit while holding visibility authority. Physical Destroyed

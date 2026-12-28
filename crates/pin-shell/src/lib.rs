@@ -78,6 +78,12 @@ pub trait PinShell {
     /// 平移看得见的槽；`rect` 的尺寸必须与它现在的相同。
     fn translate(&mut self, pin: PinId, rect: ScreenRect);
 
+    /// Move and publish the visible slot's new hit area together.
+    fn translate_with_area(&mut self, pin: PinId, rect: ScreenRect, area: Option<ScreenRect>) {
+        self.translate(pin, rect);
+        self.set_key_area(pin, self.visible_slot(pin), area);
+    }
+
     /// 把备用槽摆到 `rect`、保持看不见，之后渲染层往它 Present。还没完成的 `swap` 随之作废，
     /// Present 之后要再 `swap` 一次。
     fn stage(&mut self, pin: PinId, rect: ScreenRect);

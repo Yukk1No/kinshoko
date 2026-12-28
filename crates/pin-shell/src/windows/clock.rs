@@ -17,7 +17,7 @@ enum Job {
     /// 等下一次合成，然后投 `composed` 消息，`wParam` 为序号。
     Composition(u64),
     /// 到时投这条消息。
-    At(Instant, u32),
+    Retire(Instant),
 }
 
 pub(super) struct Clock {
@@ -43,8 +43,8 @@ impl Clock {
         self.send(Job::Composition(ticket))
     }
 
-    pub fn at(&self, when: Instant, msg: u32) -> bool {
-        self.send(Job::At(when, msg))
+    pub fn retire_at(&self, when: Instant) -> bool {
+        self.send(Job::Retire(when))
     }
 
     fn send(&self, job: Job) -> bool {
@@ -107,36 +107,46 @@ fn wait_for_composition() -> bool {
     false
 }
 
+// A retirement wake rechecks all pins and schedules the next remaining slot.
+pub(super) fn schedule(deadline: &mut Option<Instant>, at: Instant) {
+    *deadline = Some(deadline.map_or(at, |old| old.min(at)));
+}
+
+#[test]
+fn retirements_coalesce_at_the_earliest_deadline() {
+    let first = Instant::now();
+    let later = first + Duration::from_millis(16);
+    let mut deadline = None;
+    for at in [later, first, first, later] {
+        schedule(&mut deadline, at);
+    }
+    assert_eq!(deadline.take(), Some(first));
+    schedule(&mut deadline, later);
+    assert_eq!(deadline, Some(later));
+}
+
 fn run(rx: Receiver<Job>, target: isize, composed: u32) {
-    let mut timers: Vec<(Instant, u32)> = Vec::new();
+    let mut retire: Option<Instant> = None;
     let mut tickets = Vec::new();
     loop {
-        let job = match timers.iter().map(|t| t.0).min() {
+        let first = match retire {
             Some(next) => rx.recv_timeout(next.saturating_duration_since(Instant::now())),
             None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
         };
-        match job {
-            Ok(Job::Composition(t)) => tickets.push(t),
-            Ok(Job::At(when, msg)) => timers.push((when, msg)),
-            Err(RecvTimeoutError::Timeout) => {}
-            Err(RecvTimeoutError::Disconnected) => return,
+        if matches!(first, Err(RecvTimeoutError::Disconnected)) {
+            return;
         }
-        // 一次把排着的请求都收下，再开始等。
-        while let Ok(job) = rx.try_recv() {
+        // One wake scans every slot. Composition acknowledgements remain per ticket.
+        for job in first.into_iter().chain(rx.try_iter()) {
             match job {
                 Job::Composition(t) => tickets.push(t),
-                Job::At(when, msg) => timers.push((when, msg)),
+                Job::Retire(at) => schedule(&mut retire, at),
             }
         }
-        let now = Instant::now();
-        timers.retain(|&(when, msg)| {
-            if when <= now {
-                post(target, msg, 0);
-                false
-            } else {
-                true
-            }
-        });
+        if retire.is_some_and(|at| at <= Instant::now()) {
+            post(target, super::proc::WM_RETIRE, 0);
+            retire = None;
+        }
         if !tickets.is_empty() {
             let msg = if wait_for_composition() {
                 composed

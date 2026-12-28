@@ -1,12 +1,12 @@
 //! 贴边隐藏（F4）与交还焦点（#63）。位置规则在 `kinshoko_core::desktop::EdgeHide`。
 //!
-//! 一个后台线程每 [`TICK`] 做三件事（#7 原型验证过的做法）：
+//! 一个后台线程做三件事（#7 原型验证过的做法）：
 //! - 记下最近一个不属于本进程的前台窗口，贴边隐藏时把焦点交还给它（数位笔马上能画）；
 //! - 有收起的钉图时轮询光标：WebView 在 6 像素细边上的 mouseenter 不可靠；
 //! - 钉图状态有改动时落盘（拖动时不必每一步都写）。
 
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use kinshoko_core::desktop::{DeskPin, PinMotion, PinMove, SavedPin, ScreenRect};
 use tauri::{AppHandle, Manager};
@@ -27,21 +27,44 @@ pub fn start(app: &AppHandle) {
     let _ = std::thread::Builder::new()
         .name("kinshoko-edge".into())
         .spawn(move || {
+            let mut maintenance = Instant::now() + TICK;
+            let mut hidden = false;
             loop {
-                std::thread::sleep(TICK);
-                tick(&app);
+                std::thread::sleep(poll_delay(
+                    hidden,
+                    maintenance.saturating_duration_since(Instant::now()),
+                ));
+                let due = Instant::now() >= maintenance;
+                if due {
+                    remember_external_foreground();
+                }
+                hidden = lock(&state(&app).edge).any_hidden();
+                if hidden && let Some(cursor) = cursor_position() {
+                    let moves = lock(&state(&app).edge).hover(cursor);
+                    apply(&app, &moves);
+                }
+                if due {
+                    flush(&app, false);
+                    maintenance = Instant::now() + TICK;
+                }
             }
         });
 }
 
-fn tick(app: &AppHandle) {
-    remember_external_foreground();
-    let hovering = lock(&state(app).edge).any_hidden();
-    if hovering && let Some(cursor) = cursor_position() {
-        let moves = lock(&state(app).edge).hover(cursor);
-        apply(app, &moves);
+#[test]
+fn only_hidden_pins_poll_between_save_ticks() {
+    assert_eq!(poll_delay(false, TICK), TICK);
+    assert!(poll_delay(true, TICK) <= TICK / 2);
+    let remaining = Duration::from_millis(2);
+    assert_eq!(poll_delay(true, remaining), remaining);
+}
+
+fn poll_delay(hidden: bool, remaining: Duration) -> Duration {
+    if hidden {
+        remaining.min(TICK / 4)
+    } else {
+        remaining
     }
-    flush(app, false);
 }
 
 /// 钉图状态有改动时写回文件。退出前也调用一次。
@@ -141,7 +164,7 @@ pub(super) fn reveal_for_pin(app: &AppHandle, pin: &str) -> bool {
 pub(super) fn tuck_all(app: &AppHandle) {
     let pins = desk_pins(&open_pins(app), &monitors());
     let moves = lock(&state(app).edge).tuck_rest(&pins);
-    apply_with(app, &moves, PinMotion::Jump);
+    show_edge(app, &moves, PinMotion::Jump);
 }
 
 fn desk_pins(pins: &[SavedPin], screens: &[ScreenRect]) -> Vec<DeskPin> {
@@ -160,13 +183,7 @@ fn desk_pins(pins: &[SavedPin], screens: &[ScreenRect]) -> Vec<DeskPin> {
 /// 让钉图滑到新位置（#64）：内容在窗口里动画，原生窗口不动（窗口就是显示器，#193）。
 /// 收起的钉图只有细边在窗口区域里；没滑出时让点击穿过。
 fn apply(app: &AppHandle, moves: &[PinMove]) {
-    apply_with(app, moves, PinMotion::Slide);
-}
-
-fn apply_with(app: &AppHandle, moves: &[PinMove], motion: PinMotion) {
-    for m in moves {
-        show_edge(app, m, motion);
-    }
+    show_edge(app, moves, PinMotion::Slide);
 }
 
 #[cfg(windows)]
