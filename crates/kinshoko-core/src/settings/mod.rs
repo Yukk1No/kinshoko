@@ -463,6 +463,19 @@ impl AppSettings {
         self.file.clone()
     }
 
+    /// A pending restore can predate a hardware choice, including an explicit return to auto.
+    /// Missing or damaged files only supplied defaults, so keep the journal's keys in that case.
+    pub(crate) fn preserve_tagging_choice(
+        &self,
+        previous: &mut SettingsSnapshot,
+    ) -> Result<(), SettingsError> {
+        if !self.recovered_from_damage && self.path.try_exists()? {
+            previous.tagging_model.clone_from(&self.file.tagging_model);
+            previous.tagging_device = self.file.tagging_device;
+        }
+        Ok(())
+    }
+
     pub fn replace(&mut self, snapshot: &SettingsSnapshot) -> Result<(), SettingsError> {
         crate::atomic_file::replace_json(&self.path, snapshot)?;
         self.file = snapshot.clone();

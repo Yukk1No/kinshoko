@@ -158,7 +158,8 @@ fn recover_in_place(
     if !path.exists() {
         return Ok(false);
     }
-    let previous = read(&path).map_err(|e| SettingsBackupError::RestorePending(Box::new(e)))?;
+    let mut previous = read(&path).map_err(|e| SettingsBackupError::RestorePending(Box::new(e)))?;
+    settings.preserve_tagging_choice(&mut previous.settings)?;
     catalog.replace_settings_snapshot(&previous.catalog)?;
     settings.replace(&previous.settings)?;
     fs::remove_file(&path)?;
