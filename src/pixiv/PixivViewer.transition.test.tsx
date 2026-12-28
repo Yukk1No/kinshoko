@@ -262,6 +262,21 @@ describe("多页作品", () => {
     await waitFor(() => expect(queryViewer()).toBeNull());
   });
 
+  it("长作品名省略时，作品内页码单独保留，翻页时一起更新", async () => {
+    const title = "Mountain reflections and morning mist".repeat(3);
+    works[2].title = title;
+    works[2].pages[1].sourcePage = 11;
+    renderHome();
+    fireEvent.contextMenu(await screen.findByRole("option", { name: new RegExp(title) }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: /^打开/ }));
+    await waitFor(() => expect(viewer().dataset.flight).toBeUndefined(), LANDED);
+    const suffix = () => viewer().querySelector(".viewer-title-tail")?.textContent;
+    expect(suffix()).toBe("第 1 页");
+    fireEvent.keyDown(viewer(), { key: "ArrowRight" });
+    expect(suffix()).toBe("第 12 页");
+    expect(viewerTitle()).toBe(`${title}，第 12 页`);
+  });
+
   it("托盘第 2 页打开、翻到第 3 页关上：飞回第 3 页，焦点落在它上面", async () => {
     renderHome();
     await openTrayOf5();
