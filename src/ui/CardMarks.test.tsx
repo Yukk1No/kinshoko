@@ -54,3 +54,17 @@ it("勾只切换选中：点击与 Enter、Space 不传到卡片和墙，也不�
   fireEvent.keyDown(check, { key: "Escape" });
   expect(outside).toHaveBeenCalledTimes(1);
 });
+
+it("墙上未选时不用选中的勾，切换后保留同一个按钮", () => {
+  const mark = (checked: boolean) => <CardCheck id="a" checked={checked} label="选择" onToggle={() => {}} />;
+  const { rerender } = render(mark(false));
+  const button = screen.getByRole("checkbox");
+  const glyph = () => button.querySelector("svg")?.innerHTML;
+  const empty = glyph();
+  expect(empty).toBeTruthy();
+  rerender(mark(true));
+  expect(screen.getByRole("checkbox")).toBe(button);
+  expect(button.getAttribute("aria-checked")).toBe("true");
+  expect(glyph()).toBeTruthy();
+  expect(glyph()).not.toEqual(empty);
+});
