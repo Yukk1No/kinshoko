@@ -67,11 +67,11 @@ export function logRenderError(surface: RenderSurface): void {
   const message = renderSurfaces.includes(surface) ? `render:${surface}` : "render";
   if (renderErrors.has(message) || !takeErrorSlot()) return;
   renderErrors.add(message);
-  // 直接调用日志命令，避免拒绝时转换成 CommandFailure 又记录诊断。
   try {
+    // 忽略失败：直接调用日志命令，避免拒绝时转为 CommandFailure 又上报诊断。
     void tauriInvoke("log_frontend", { level: "error", message }).catch(() => {});
   } catch {
-    // 传输同步抛错也不能阻断恢复。
+    // 忽略失败：日志传输同步抛错也不能阻断界面恢复。
   }
 }
 
