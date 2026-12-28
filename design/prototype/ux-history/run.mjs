@@ -26,9 +26,8 @@ const profile = mkdtempSync(root + "node_modules/ux-profile-");
 const events = [],
   note = (...x) => {
     events.push(x);
-    console.log(...x);
   };
-let server, ctx, p, mainPid;
+let server, ctx, p, mainPid, complete = false;
 const own = () =>
   readdirSync("/proc")
     .filter((n) => /^\d+$/.test(n))
@@ -60,7 +59,6 @@ try {
     ],
   });
   await server.listen();
-  note("server", process.pid, listeners());
   assert(listeners().includes("pid=" + process.pid + ",") && listeners().includes(host + ":" + port));
   ctx = await chromium.launchPersistentContext(profile, {
     headless: true,
@@ -73,7 +71,6 @@ try {
   });
   mainPid = own().find((n) => !readFileSync("/proc/" + n + "/cmdline", "utf8").includes("--type="));
   assert(mainPid);
-  note("headless", ctx.browser()?.version(), mainPid, profile.split("/").pop());
   p = ctx.pages()[0];
   p.setDefaultTimeout(5200);
   const base = "http://" + host + ":" + port;
@@ -85,13 +82,15 @@ try {
         .startsWith(base + "/")
     )
       return r.continue();
-    note("blocked", r.request().url());
+    note("blocked");
     return r.abort();
   });
-  p.on("pageerror", (e) => note("error", e.stack))
-    .on("console", (m) => note(m.type(), m.text().slice(0, 480)))
+  p.on("pageerror", () => note("error"))
+    .on("console", (m) => {
+      if (m.type() === "error" || m.type() === "warning") note(m.type());
+    })
     .on("response", (r) => {
-      if (r.status() >= 400) note("http", r.status(), r.url());
+      if (r.status() >= 400) note("http");
     });
   await p.clock.install({ time: new Date("2026-12-28T12:00:00+08:00") });
   const q = (s) => p.locator(s),
@@ -613,17 +612,7 @@ try {
     events.filter((e) => ["error", "warning", "http", "blocked"].includes(e[0])),
     [],
   );
-} catch (e) {
-  if (p)
-    console.log(
-      (
-        await p
-          .locator("body")
-          .ariaSnapshot()
-          .catch(() => "")
-      ).slice(-1800),
-    );
-  throw e;
+  complete = true;
 } finally {
   try {
     await ctx?.close();
@@ -634,12 +623,67 @@ try {
       rmSync(profile, { recursive: true, force: true });
     }
   }
-  note("closed", {
-    profileRemoved: !existsSync(profile),
-    portFree: !listeners(),
-    pids: own(),
-    mainGone: !existsSync("/proc/" + mainPid),
-  });
-  writeFileSync(out + "/run.json", JSON.stringify(events, null, 2));
   assert(!existsSync(profile) && !listeners() && !own().length && !existsSync("/proc/" + mainPid));
+  if (complete) {
+    const report = { ...summarize(variant, events), assertionsPassed: true, cleanupVerified: true };
+    writeFileSync(out + "/run.json", JSON.stringify(report, null, 2) + "\n");
+  }
+}
+
+// Only derived observations from the synthetic cases leave this process.
+function summarize(variant, events) {
+  const scenes = events.filter(([kind]) => kind === "ipc").map(([, data]) => data);
+  const calls = scenes.flatMap((scene) => scene.calls);
+  const commands = [
+    "capture_history", "save_memory", "collect_captures", "move_collected_capture",
+    "pin_capture", "delete_captures", "clear_uncollected_captures", "undo_delete_captures",
+    "forget_capture_undo", "workspace_top_tags",
+  ];
+  const report = {
+    scenario: variant,
+    scenes: scenes.length,
+    commands: Object.fromEntries(
+      commands.map((name) => [name, calls.filter((c) => c.name === name).length]).filter(([, count]) => count),
+    ),
+    simulatedRejections: calls.filter((c) => c.error).length,
+    missingCommands: scenes.reduce((count, scene) => count + scene.missing.length, 0),
+    browserIssues: events.filter(([kind]) => ["error", "warning", "http", "blocked"].includes(kind)).length,
+  };
+  const partialBatches = [];
+  for (const scene of scenes) {
+    const [first, next] = scene.calls.filter((c) => c.name === "collect_captures");
+    const items = first?.result?.items ?? [];
+    const pending = items.filter((i) => i.status === "failed" || i.status === "skipped");
+    if (!pending.length || pending.length === items.length) continue;
+    const a = first.result.destination;
+    const b = next?.result?.destination;
+    partialBatches.push({
+      saved: items.length - pending.length,
+      remaining: pending.length,
+      retriedOnlyRemaining:
+        next?.args.ids.length === pending.length && pending.every((i) => next.args.ids.includes(i.captureId)),
+      sameDestination: a.libraryId === b?.libraryId && a.folderId === b?.folderId,
+    });
+  }
+  if (partialBatches.length) report.partialBatches = partialBatches;
+  for (const [kind, value, before, after, count] of events) {
+    if (kind === "front" && ["wide", "small", "compact", "private"].includes(value)) {
+      report.front ??= {};
+      report.front[value] = {
+        showsBothCounts: before.includes("已收藏 1 张，1 张没存下"),
+        showsCause: before.includes("无法写入图库"),
+      };
+    }
+    if (kind === "remaining") report.noticesAfterRetryTimeout = value.length;
+    if (kind === "focus-control") {
+      report["focus-control"] ??= [];
+      report["focus-control"].push({
+        delayMs: value === "delayed" ? 480 : 0,
+        beforeSpace: before === "s1" ? "s1" : before === "BODY" ? "BODY" : "other",
+        afterSpace: after === "SECTION" ? "SECTION" : after === "BODY" ? "BODY" : "other",
+        previewOpen: count === 1,
+      });
+    }
+  }
+  return report;
 }

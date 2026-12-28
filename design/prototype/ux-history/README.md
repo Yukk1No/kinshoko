@@ -2,7 +2,7 @@
 
 **保留现在的浏览态。只改批量收藏的结果提示。** 画师要把两张色调不同的参考留给同一张画。第一次收藏后，界面左边写“已选 1”，右边写“已收藏 1 张”。两处的“1”指向不同的图。原型把这批的成功数、没存下的张数和原因放在一起。剩下那张补存成功后，旧提示自行收起。
 
-[逐图总览](overview.html)　[复现与运行记录](REPLAY.md)　[四个文件的完整差异](history.patch)　[原型源码](../../../src/desktop/useCaptureCollect.tsx#L48)
+[逐图总览](overview.html)　[复现与合成断言摘要](REPLAY.md)　[四个文件的完整差异](history.patch)　[原型源码](../../../src/desktop/useCaptureCollect.tsx#L48)
 
 | 原版，最上面只有成功 | 选用版，一次说清结果 |
 | --- | --- |
@@ -49,7 +49,7 @@
 
 ## 两件留作独立验证的事
 
-- **键盘功能风险**　相同的两张、Delete、第一次撤销报错、再点弯箭头、等 1.15 秒、按空格。[对照记录](edges/run.json)的 `focus-control` 分别是立即返回时 `BODY → BODY / 0` 和延迟 480 ms 时 `s1 → SECTION / 1`。前者没有打开大图。线索在 [useCaptureActions.ts 第 60–103 行](../../../src/desktop/useCaptureActions.ts#L60) 和 [deskFocus.ts 第 24–52 行](../../../src/desktop/deskFocus.ts#L24)，恢复时若提示按钮还持有焦点，面板会先让开。具体竞态尚未在 Windows 证明。建议先用实际事件时序复核，要求不抢走已转到别处的焦点。共享焦点代码未动。
+- **键盘功能风险**　相同的两张、Delete、第一次撤销报错、再点弯箭头、等 1.15 秒、按空格。[对照摘要](edges/run.json)的 `focus-control` 分别是立即返回时 `BODY → BODY / 0` 和延迟 480 ms 时 `s1 → SECTION / 1`。前者没有打开大图。线索在 [useCaptureActions.ts 第 60–103 行](../../../src/desktop/useCaptureActions.ts#L60) 和 [deskFocus.ts 第 24–52 行](../../../src/desktop/deskFocus.ts#L24)，恢复时若提示按钮还持有焦点，面板会先让开。具体竞态尚未在 Windows 证明。建议先用实际事件时序复核，要求不抢走已转到别处的焦点。共享焦点代码未动。
 - **视觉取舍**　第三张图片底部被浮条遮住，紧凑栏还会将“已选 1”压成[单独的数字](after/compact.png)。可以在后续独立试验里仅给多选时的聚焦目标留出滚动边距，对照 Shift+↑↓ 和鼠标滚动，避免为此给每张图添加常驻字条。见 [CaptureHistoryPanel.tsx 第 273–282 行](../../../src/desktop/CaptureHistoryPanel.tsx#L273) 和 [capture-history.css 第 296–374 行](../../../src/desktop/capture-history.css#L296)。此次未改布局。
 
 ## 入口核对
@@ -66,4 +66,4 @@
 | 失败与反悔 | 5 / 5 | 读取重试、直存重试、对话框原位重试、成功后换位置、删除或清理后的撤销。整次重试沿用编号，补存剩余项是新的操作。 |
 | 外部收藏请求 | 0 / 1 | 原生钉图送来的 `collect` 请求只读代码和跑已有单测，未从原生窗口发起。 |
 
-删除键与退格键在 [registry.ts 第 355–360 行](../../../src/keymap/registry.ts#L355) 为同一动作。另一次让指针停在 s2，焦点留在 s1。单张 Delete 只发出 s1，多选 Backspace 只发出 s1、s2。第六张[图库状态未知](keys/24-disabled.png)时，悬停灰色箭头说明原因，点击没有发出写请求。其余入口对应 [CaptureMenus.tsx 第 46–196 行](../../../src/desktop/CaptureMenus.tsx#L46)、[CaptureHistoryPanel.tsx 第 183–220、257–352、423–435 行](../../../src/desktop/CaptureHistoryPanel.tsx#L183)、[IPC 第 181–214 行](../../../src/ipc/desktop.ts#L181)。未实测范围和原始运行记录见 [复现说明](REPLAY.md)。
+删除键与退格键在 [registry.ts 第 355–360 行](../../../src/keymap/registry.ts#L355) 为同一动作。另一次让指针停在 s2，焦点留在 s1。单张 Delete 只发出 s1，多选 Backspace 只发出 s1、s2。第六张[图库状态未知](keys/24-disabled.png)时，悬停灰色箭头说明原因，点击没有发出写请求。其余入口对应 [CaptureMenus.tsx 第 46–196 行](../../../src/desktop/CaptureMenus.tsx#L46)、[CaptureHistoryPanel.tsx 第 183–220、257–352、423–435 行](../../../src/desktop/CaptureHistoryPanel.tsx#L183)、[IPC 第 181–214 行](../../../src/ipc/desktop.ts#L181)。未实测范围和结构化摘要见 [复现说明](REPLAY.md)。
