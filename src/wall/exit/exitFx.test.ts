@@ -466,6 +466,17 @@ describe("删除离场控制器与降级保护（#181）", () => {
     fx.dispose();
   });
 
+  it("没有 WebGL 时整批只探测一次，普通缩略图不栅格化", () => {
+    glEnabled = false;
+    const context = vi.spyOn(HTMLCanvasElement.prototype, "getContext");
+    const { host, scroller, layer } = makeFixture(4);
+    const fx = createExitFx(layer, host);
+    fx.play({ ids: ["c0", "c1", "c2", "c3"], intent: "trash", scroller });
+    expect(context.mock.calls.map(([kind]) => kind)).toEqual(["webgl2"]);
+    expect(layer.querySelectorAll(".wall-exit-fade img")).toHaveLength(4);
+    fx.dispose();
+  });
+
   it("WebGL2 不可用、纹理 SecurityError 与 webglcontextlost 均优雅降级为淡出微缩", () => {
     const { host, scroller, layer } = makeFixture(4);
     const fx = createExitFx(layer, host);

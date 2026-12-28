@@ -367,6 +367,27 @@ describe("exitFx PR #1222 评审回归验证", () => {
     expect(cssDeclares((s) => s === ".wall-exit-track > .wall-exit-badge", "corner-shape", "round")).toBe(true);
   });
 
+  it("同一帧两次贴纸绘制复用几何参数，上下文恢复后重建资源", () => {
+    const { host, scroller, layer, addCard } = buildWallDom();
+    addCard("a", 30, 40);
+    addCard("b", 300, 40);
+    const fx = createExitFx(layer, host);
+    fx.play({ ids: ["a"], intent: "trash", scroller });
+    expect(glRec.uniform2fCalls.filter((u) => u.name === "u_cardOrigin")).toHaveLength(3);
+    const canvas = layer.querySelector(".wall-exit-gl")!;
+    glRec.lost = true;
+    canvas.dispatchEvent(new Event("webglcontextlost", { cancelable: true }));
+    expect(fx.stats()).toMatchObject({ activeFades: 1, activePeels: 0, rafRunning: false });
+    glRec.lost = false;
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    fx.play({ ids: ["b"], intent: "trash", scroller });
+    expect(fx.stats()).toMatchObject({ activeFades: 1, activePeels: 1, rafRunning: true });
+    fx.cancel(["a"]);
+    expect(fx.stats().activePeels).toBe(1);
+    fx.dispose();
+    expect(layer.childElementCount).toBe(0);
+  });
+
   it("大尺寸竖图（> 65,535 顶点但 < 393,210 索引）上传 Uint32Array 且主体与落影 drawElements 均使用 UNSIGNED_INT", () => {
     // 781 x 2030.6 + 6px 模切边 -> 159x409 格 = 65,600 顶点 (> 65,535)，390,186 索引 (< 65,535 * 6 = 393,210)
     const dir = { dx: -0.48, dy: 0.87, sMin: 0, sMax: 1000, reach: 1000, spinSign: 1 as const };

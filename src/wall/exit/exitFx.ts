@@ -1,182 +1,121 @@
-// 图片墙删除离场控制器（#181）：编排透明离场层、同步快照、并发上限 3、WebGL2 Peel、
-// 淡出降级、延迟 FLIP 空位收拢、邻居拉扯回弹、滚动同步与立即中止释放。
 import { reducedNow } from "../../ui/reducedMotion";
 import { tokenEasing, tokenMs } from "../core";
 import { resolveExitTheme } from "./colors";
-import { fadeBatch, type Fade, type ActiveFade } from "./fade";
+import { fadeBatch, type Fade } from "./fade";
 import { NeighborPullManager } from "./neighbors";
 import { PeelGlRenderer } from "./peelGl";
-import { indexWall, readCards, rasterize, collectNeighborCandidates } from "./snapshot";
-import {
-  MAX_PEEL_CONCURRENT,
-  PEEL_REFLOW_DELAY_MS,
-  PEEL_REFLOW_DURATION_MS,
-  PEEL_REFLOW_EXPIRES_MS,
-  type ExitFxController,
-} from "./types";
+import { readWall, renderCardSnapshotCanvas } from "./snapshot";
+import * as exit from "./types";
 
-/**
- * 创建绑定到 `.wall-exit-layer`（宿主 `.wall-host` 内 `.wall` 的兄弟节点）的离场演出控制器。
- * 空闲时保证零子节点、零 rAF 循环、零滚动监听器。
- */
-export function createExitFx(layer: HTMLElement, host: HTMLElement = layer.parentElement ?? layer): ExitFxController {
-  const track = document.createElement("div");
-  track.className = "wall-exit-track";
-  track.setAttribute("aria-hidden", "true");
-  for (const node of [layer, track]) {
-    node.inert = true;
-    node.setAttribute("inert", "");
-  }
-  const fades = new Map<string, ActiveFade>();
+export function createExitFx(layer: HTMLElement, host = layer.parentElement ?? layer) {
+  const track = Object.assign(document.createElement("div"), { className: "wall-exit-track", ariaHidden: "true" });
+  layer.inert = track.inert = true;
+  for (const node of [layer, track]) node.setAttribute("inert", "");
+  const fades = new Map<string, () => void>();
   const neighbors = new NeighborPullManager();
-  let scrollEl: HTMLElement | null = null;
-  let scrollBase = 0;
+  let scroll: HTMLElement | null = null;
+  let base = 0;
   let raf = 0;
-  let closed = false;
 
-  const syncScroll = (top: number) => {
-    track.style.transform = top === scrollBase ? "" : `translate3d(0, ${scrollBase - top}px, 0)`;
-  };
-  const onScroll = () => syncScroll(scrollEl!.scrollTop);
-  const attach = (el: HTMLElement | null, top = 0) => {
-    if (scrollEl !== el) {
-      scrollEl?.removeEventListener("scroll", onScroll);
-      scrollEl = el;
-      scrollBase = top;
-      el?.addEventListener("scroll", onScroll, { passive: true });
-      if (el) layer.append(track);
-      else track.remove();
-    }
-    syncScroll(top);
-    return top - scrollBase;
-  };
-  const cleanupIfIdle = () => {
-    if (!peel.size && !fades.size) attach(null);
-    if (!peel.size && !neighbors.size && raf) {
-      cancelAnimationFrame(raf);
-      raf = 0;
-    }
-  };
-
-  const tick = (now: number) => {
+  function sync() {
+    const dy = base - scroll!.scrollTop;
+    track.style.transform = dy ? `translate3d(0, ${dy}px, 0)` : "";
+  }
+  function idle() {
+    if (peel.size) return;
+    cancelAnimationFrame(raf);
     raf = 0;
-    if (closed) return;
+    if (fades.size) return;
+    scroll?.removeEventListener("scroll", sync);
+    scroll = null;
+    track.remove();
+  }
+  function tick(now: number) {
+    if (!scroll) return;
     const { width, height } = host.getBoundingClientRect();
-    const drawing = peel.render(now, width, height, scrollEl?.scrollTop ?? 0);
-    if (neighbors.step(now) || drawing) raf = requestAnimationFrame(tick);
-    else cleanupIfIdle();
-  };
-
-  const peel = new PeelGlRenderer(() => {
-    // WebGL 上下文丢失：立即中止邻居拉扯，并将所有进行中的 Peel 卡片降级为 `--t-pop` 淡出微缩。
+    const drawing = peel.render(now, width, height, scroll.scrollTop);
+    raf = neighbors.step(now) || drawing ? requestAnimationFrame(tick) : 0;
+    if (!raf) idle();
+  }
+  const peel = new PeelGlRenderer((cards) => {
     neighbors.clear();
-    const drained = peel.drainSnapshotsForFallback();
-    if (scrollEl && !closed) {
-      fadeBatch(
-        track,
-        drained.map(({ snapshot, baseScrollTop }) => ({
-          card: { ...snapshot, badges: [] },
-          offset: baseScrollTop - scrollBase,
-        })),
-        fades,
-        cleanupIfIdle,
-      );
-    } else {
-      for (const { snapshot } of drained) snapshot.canvas.width = snapshot.canvas.height = 0;
-    }
-    cleanupIfIdle();
+    const batch = cards.map(({ snapshot, baseScrollTop }) => ({ card: snapshot, offset: baseScrollTop - base }));
+    fadeBatch(track, batch, fades, idle);
+    idle();
   });
-
-  const onVisibilityChange = () => {
-    if (document.hidden) controller.cancelAll();
-  };
-  document.addEventListener("visibilitychange", onVisibilityChange);
-
-  const controller: ExitFxController = {
-    play({ ids, intent, scroller, viewerOpen, trigger, scheduleReflow }) {
-      if (closed || !ids.length || !scroller) return;
-      if (intent === "restore" || viewerOpen || reducedNow()) return;
-
+  function cancelAll() {
+    peel.clear();
+    for (const cancel of fades.values()) cancel();
+    neighbors.clear();
+    idle();
+  }
+  document.addEventListener("visibilitychange", () => document.hidden && cancelAll(), peel.events);
+  return {
+    play({ ids, intent, scroller, viewerOpen, trigger, scheduleReflow }: exit.ExitPlayOptions) {
+      if (peel.events.signal.aborted || !ids.length || !scroller || intent === "restore" || viewerOpen || reducedNow())
+        return;
       const theme = resolveExitTheme(host);
-      const index = indexWall(scroller, host);
-      const cards = readCards(index, ids, theme);
+      const rect = host.getBoundingClientRect();
+      const baseScrollTop = scroller.scrollTop;
+      const offset = scroller === scroll ? baseScrollTop - base : 0;
+      const { cards, candidates } = readWall(scroller, ids, { host: rect, theme, offset });
       if (!cards.length) return;
-      const { hostRect } = index;
-      const candidates =
-        intent === "trash" && peel.size < MAX_PEEL_CONCURRENT
-          ? collectNeighborCandidates(scroller, host, new Set(ids), index)
-          : [];
-      const scrollTop = scroller.scrollTop;
-      const offset = attach(scroller, scrollTop);
-      const now = performance.now();
-      const params = { layer, theme, hostWidth: hostRect.width, startedAt: now, baseScrollTop: scrollTop, trigger };
-      const startedPeels = [];
+      const enabled = intent === "trash" && peel.size < exit.MAX_PEEL_CONCURRENT && peel.ensureContext();
+      const near = enabled ? candidates() : [];
+      const startedAt = performance.now();
+      const params = { layer, theme, hostWidth: rect.width, startedAt, baseScrollTop, trigger };
+      if (scroller !== scroll) {
+        scroll?.removeEventListener("scroll", sync);
+        scroll = scroller;
+        base = baseScrollTop;
+        scroll.addEventListener("scroll", sync, { passive: true });
+        layer.append(track);
+      }
+      sync();
+      const started = [];
       const batch: Fade[] = [];
-      for (const card of cards) {
-        fades.get(card.id)?.cancel();
-        if (intent !== "trash" || peel.size >= MAX_PEEL_CONCURRENT) {
-          batch.push({ card, offset });
-          continue;
+      for (const source of cards) {
+        if (!enabled || peel.size >= exit.MAX_PEEL_CONCURRENT) batch.push({ card: source, offset });
+        else {
+          // GPU ownership ends at the canvas. Never retain a detached source image or its React tree.
+          const { img, badges, ...card } = source;
+          const snapshot = { ...card, badges: [], canvas: renderCardSnapshotCanvas(source) };
+          if (peel.addCard({ ...params, snapshot })) {
+            started.push({ ...snapshot, startedAt });
+            if (badges.length) batch.push({ card: source, offset, badgesOnly: true });
+            else fades.get(source.id)?.();
+          } else batch.push({ card: { ...snapshot, badges }, offset });
         }
-        const snapshot = rasterize(card);
-        if (peel.addCard({ ...params, snapshot })) {
-          startedPeels.push({ ...snapshot, startedAt: now });
-          if (snapshot.badges.length) batch.push({ card: snapshot, offset, badgesOnly: true });
-        } else batch.push({ card: snapshot, offset });
       }
-      if (batch.length) fadeBatch(track, batch, fades, cleanupIfIdle);
-      if (startedPeels.length) {
-        neighbors.addBatch(startedPeels, candidates);
-        // 复用 scheduleReflow：Peel 在 640 ms 后启动 transform-only 弹簧空位收拢。
-        scheduleReflow?.({
-          delay: PEEL_REFLOW_DELAY_MS,
-          duration: tokenMs("--t-exit-settle") || PEEL_REFLOW_DURATION_MS,
-          easing: tokenEasing("--spring-exit-settle"),
-          fill: "backwards",
-          expiresIn: PEEL_REFLOW_EXPIRES_MS,
-        });
-        // 同步绘制 t = 0 首帧，保证卡片卸载瞬间与真实卡片像素无缝衔接。
-        peel.render(now, hostRect.width, hostRect.height, scrollTop);
-        if (!raf) raf = requestAnimationFrame(tick);
-      } else {
-        cleanupIfIdle();
-      }
+      fadeBatch(track, batch, fades, idle);
+      if (!started.length) return;
+      neighbors.addBatch(started, near);
+      scheduleReflow?.({
+        delay: exit.PEEL_REFLOW_DELAY_MS,
+        duration: tokenMs("--t-exit-settle") || exit.PEEL_REFLOW_DURATION_MS,
+        easing: tokenEasing("--spring-exit-settle"),
+        fill: "backwards",
+        expiresIn: exit.PEEL_REFLOW_EXPIRES_MS,
+      });
+      peel.render(startedAt, rect.width, rect.height, baseScrollTop);
+      raf ||= requestAnimationFrame(tick);
     },
-
-    cancel(ids) {
-      const target = new Set(ids);
-      for (const id of target) {
+    cancel(ids: readonly string[]) {
+      for (const id of ids) {
         peel.removeCard(id);
-        fades.get(id)?.cancel();
+        fades.get(id)?.();
       }
-      neighbors.cancelPeels(target);
-      cleanupIfIdle();
+      neighbors.cancelPeels(new Set(ids));
+      idle();
     },
-
-    cancelAll() {
-      peel.clear();
-      for (const fade of fades.values()) fade.cancel();
-      neighbors.clear();
-      cleanupIfIdle();
-    },
-
+    cancelAll,
     dispose() {
-      if (closed) return;
-      closed = true;
-      document.removeEventListener("visibilitychange", onVisibilityChange);
-      controller.cancelAll();
+      cancelAll();
       peel.dispose();
     },
-
     stats() {
-      return {
-        activePeels: peel.size,
-        activeFades: [...fades.values()].filter((f) => !f.badgesOnly).length,
-        activeNeighbors: neighbors.size,
-        rafRunning: raf !== 0,
-      };
+      const activeFades = track.querySelectorAll(".wall-exit-fade").length;
+      return { activePeels: peel.size, activeFades, activeNeighbors: neighbors.size, rafRunning: !!raf };
     },
   };
-
-  return controller;
 }

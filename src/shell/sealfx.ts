@@ -1,48 +1,23 @@
-// #27, #176, #737: keep live geometry reads separate from painting, including when a flight reverses.
 import { useCallback, useRef, useState, type RefObject } from "react";
-import { animateSafe, mix, motionFrame } from "../ui/motion";
+import { animateSafe, mix } from "../ui/motion";
 import { clamp, ease } from "./sealbook";
 
-type Pose = { x: number; y: number; s: number; rot: number };
-const overshoot = ease.back(1.9);
-const bookPose = (book: DOMRect, w: number, h: number, rot: number): Pose => ({
-  x: book.left + (book.width - w) / 2,
-  y: book.top + (book.height - h) / 2,
-  s: clamp(28 / Math.max(w, h), 0.02, 1),
-  rot,
-});
-
-export type FxSource = { id: string; src: string; rect: DOMRect };
-export type FxArrival = {
-  id: string;
-  src: string;
-  w: number;
-  h: number;
-  target: () => DOMRect | null;
-  reveal?: () => void;
-};
+type ImageRef = { id: string; src: string };
+type Size = { w: number; h: number };
+export type FxSource = ImageRef & { rect: DOMRect };
+export type FxArrival = ImageRef & Size & { target: () => DOMRect | null; reveal?: () => void };
 export type FxReport = { kind: "seal" | "release"; ms: number; frames: number; worstFrame: number; ghosts: number };
-
-/** Timings in ms at normal speed; `slow` stretches them for frame-by-frame checks. */
 export const SEAL = { obscure: 240, flyAt: 260, stagger: 30, fly: 520, fade: 140 };
 export const RELEASE = { burstAt: 120, flyAt: 150, stagger: 55, fly: 760, clearAt: 260, clear: 420 };
 export const MAX_GHOSTS = 40;
-/**
- * 封印、释放时墙上其余卡片滑到新位置的曲线（图片墙与订阅墙共用）。封印在卡片起飞离开墙时才重排，
- * 所以晚 `SEAL.flyAt + 20`；释放在作品回到墙上时就开始。
- */
 const reflow = (delay: number, duration: number) =>
   ({ delay, duration, easing: "cubic-bezier(0.65, 0, 0.35, 1)", fill: "backwards", expiresIn: 1500 }) as const;
 export const SAFE_REFLOW = { seal: reflow(SEAL.flyAt + 20, 620), release: reflow(40, 680) };
+export const sealBook = () => document.querySelector(".seal-book")?.getBoundingClientRect();
 
-// The same index serves both walls. Rebuild only if virtualization replaced a target, never per flight per frame.
-export function visibleTargets(
-  root: HTMLElement | null | undefined,
-  selector: string,
-  key: string,
-  image: string,
-  ids?: ReadonlySet<string>,
-) {
+// Both walls share a mounted index. Rebuild only when virtualization recycles a landing site.
+type Root = HTMLElement | null | undefined;
+export function visibleTargets(root: Root, selector: string, key: string, image: string, ids?: ReadonlySet<string>) {
   const targets: (FxSource & FxArrival)[] = [];
   if (!root) return targets;
   const view = root.getBoundingClientRect();
@@ -57,56 +32,44 @@ export function visibleTargets(
   index();
   for (const [id, node] of nodes) {
     const rect = node.getBoundingClientRect();
-    if (!rect.width || !rect.height || rect.bottom < view.top || rect.top > view.bottom) continue;
-    if (rect.right < view.left || rect.left > view.right) continue;
+    const { width: w, height: h, top, bottom, left, right } = rect;
+    if (!w || !h || bottom < view.top || top > view.bottom || right < view.left || left > view.right) continue;
     const img = node.querySelector<HTMLImageElement>(image);
     if (!img) continue;
-    targets.push({
-      id,
-      src: img.currentSrc || img.src,
-      rect,
-      w: rect.width,
-      h: rect.height,
-      target() {
-        const current = nodes.get(id);
-        if (current && (!root.contains(current) || current.dataset[key] !== id || !current.matches(selector))) index();
-        const r = nodes.get(id)?.getBoundingClientRect();
-        return r?.width && r.height ? r : null;
-      },
-      reveal() {
-        // Only the library has to show its card in the exact landing frame. The feed owns its privacy mask.
-        const el = nodes.get(id);
-        if (ids && el?.dataset[key] === id) el.classList.remove("is-arriving");
-      },
-    });
+    const target = () => {
+      const el = nodes.get(id);
+      if (el && (!root.contains(el) || el.dataset[key] !== id || !el.matches(selector))) index();
+      const r = nodes.get(id)?.getBoundingClientRect();
+      return r?.width && r.height ? r : null;
+    };
+    const reveal = () => {
+      const el = nodes.get(id);
+      if (ids && el?.dataset[key] === id) el.classList.remove("is-arriving");
+    };
+    targets.push({ id, src: img.currentSrc || img.src, rect, w, h, target, reveal });
     if (targets.length === MAX_GHOSTS) break;
   }
   return targets;
 }
 
 const NONE: ReadonlySet<string> = new Set();
-export const sealBook = () => document.querySelector(".seal-book")?.getBoundingClientRect();
-
-/** A hidden wall loses its portal. Cancel pending landings with it, even if the wall stays mounted. */
 export function useSealLayer(due?: RefObject<number>) {
   const fx = useRef<SealFx | null>(null);
   const [arriving, setArriving] = useState(NONE);
-  const reset = () => setArriving(NONE);
   const fxHost = useCallback(
     (host: HTMLDivElement | null) => {
       if (!host) return;
-      const layer = new SealFx(host);
-      fx.current = layer;
+      fx.current = new SealFx(host);
       return () => {
         if (due) due.current = 0;
+        fx.current?.clear();
         fx.current = null;
-        layer.clear();
         host.replaceChildren();
       };
     },
     [due],
   );
-  const release = useCallback((layer: SealFx, targets: ReturnType<typeof visibleTargets>, book: DOMRect) => {
+  const release = useCallback((layer: SealFx, targets: FxArrival[], book: DOMRect) => {
     if (!targets.length) return;
     const remaining = new Set(targets.map((t) => t.id));
     setArriving(new Set(remaining));
@@ -115,40 +78,44 @@ export function useSealLayer(due?: RefObject<number>) {
       setArriving(remaining.size ? new Set(remaining) : NONE);
     });
   }, []);
-  return { fx, fxHost, arriving, reset, release };
+  return { fx, fxHost, arriving, reset: () => setArriving(NONE), release };
 }
 
+const overshoot = ease.back(1.9);
+const progress = (ms: number, duration: number) => ease.outC(clamp(ms / duration));
+const bookPose = (book: DOMRect, w: number, h: number, rot: number) => ({
+  x: book.left + (book.width - w) / 2,
+  y: book.top + (book.height - h) / 2,
+  s: clamp(28 / Math.max(w, h), 0.02, 1),
+  rot,
+});
+type Pose = ReturnType<typeof bookPose>;
+
 class Ghost {
-  readonly el = document.createElement("div");
-  private img = document.createElement("img");
-  private wash = document.createElement("div");
+  el = document.createElement("div");
+  img = document.createElement("img");
+  wash = document.createElement("div");
   blur = 0;
   tint = 0;
   opacity = 1;
   start = 0;
   target?: FxArrival["target"];
-  rect: DOMRect | null = null;
+  rect?: DOMRect | null;
   land?: () => void;
   step!: (ms: number) => boolean;
 
   constructor(
-    readonly id: string,
-    src: string,
-    readonly w: number,
-    readonly h: number,
+    readonly source: ImageRef & Size,
     readonly pose: Pose,
   ) {
+    const { w, h, src } = source;
     this.el.className = "fx-ghost";
-    this.el.style.width = `${w}px`;
-    this.el.style.height = `${h}px`;
-    this.img.src = src;
-    this.img.alt = "";
-    this.img.decoding = "async";
+    this.el.style.cssText = `width:${w}px;height:${h}px`;
+    Object.assign(this.img, { alt: "", decoding: "async", src });
     this.wash.className = "fx-wash";
     this.el.append(this.img, this.wash);
     this.move(pose, pose, 1);
   }
-
   move(from: Pose, to: Pose, t: number, scale = t) {
     const p = this.pose;
     p.x = mix(from.x, to.x, t);
@@ -157,8 +124,7 @@ class Ghost {
     p.rot = mix(from.rot, to.rot, t);
     this.el.style.transform = `translate(${p.x}px, ${p.y}px) rotate(${p.rot}deg) scale(${p.s})`;
   }
-
-  shade(blur: number, tint: number, opacity: number) {
+  mask(blur: number, tint: number, opacity: number) {
     if (this.blur !== blur) this.img.style.filter = blur > 0.05 ? `blur(${blur}px) saturate(${1 - blur / 28})` : "";
     if (this.tint !== tint) this.wash.style.opacity = String(tint);
     if (this.opacity !== opacity) this.el.style.opacity = String(opacity);
@@ -177,12 +143,10 @@ export class SealFx {
   private burst = document.createElement("div");
   private flash?: Animation;
   private batch = document.createDocumentFragment();
-
   constructor(private host: HTMLElement) {
     this.burst.className = "fx-burst";
     host.append(this.burst);
   }
-
   get releasing() {
     for (const g of this.ghosts.values()) if (g.land) return true;
     return false;
@@ -190,65 +154,44 @@ export class SealFx {
   get active() {
     return !!this.ghosts.size;
   }
-
   seal(sources: FxSource[], book: DOMRect) {
-    const now = this.begin("seal");
-    this.flash?.cancel();
-    this.flash = undefined;
+    const now = performance.now();
     for (const { id, src, rect } of sources) {
       if (this.ghosts.size >= MAX_GHOSTS) break;
       if (this.ghosts.has(id)) continue;
-      this.add(new Ghost(id, src, rect.width, rect.height, { x: rect.left, y: rect.top, s: 1, rot: 0 }));
+      const source = { id, src, w: rect.width, h: rect.height };
+      this.add(new Ghost(source, { x: rect.left, y: rect.top, s: 1, rot: 0 }));
     }
-    this.host.append(this.batch);
     let k = 0;
     for (const g of this.ghosts.values()) {
       const turning = !!g.step;
       const at = turning ? 40 + k * 20 : SEAL.flyAt + k * SEAL.stagger;
       const duration = turning ? SEAL.fly - 80 : SEAL.fly;
-      const to = bookPose(book, g.w, g.h, k++ % 2 ? 14 : -14);
+      const to = bookPose(book, g.source.w, g.source.h, k++ % 2 ? 14 : -14);
       const from = { ...g.pose };
-      const lift = { ...from, s: turning ? from.s : 0.94 };
+      const lift = turning ? from : { ...from, s: 0.94 };
       const { blur, tint, opacity } = g;
       g.target = g.land = undefined;
       g.start = now;
       g.step = (ms) => {
-        const t = clamp((ms - at) / duration);
-        if (ms >= at) g.move(lift, to, ease.inC(t));
-        else if (!turning && g.pose.s !== lift.s) g.move(from, lift, ease.outC(clamp(ms / 220)));
-        const obscure = turning ? 200 : SEAL.obscure;
-        g.shade(
-          mix(blur, 14, ease.outC(clamp(ms / obscure))),
-          mix(tint, 0.92, ease.outC(clamp(ms / (turning ? 200 : obscure - 20)))),
+        if (ms >= at) g.move(lift, to, ease.inC(clamp((ms - at) / duration)));
+        else if (g.pose.s !== lift.s) g.move(from, lift, progress(ms, 220));
+        g.mask(
+          mix(blur, 14, progress(ms, turning ? 200 : SEAL.obscure)),
+          mix(tint, 0.92, progress(ms, turning ? 200 : SEAL.obscure - 20)),
           mix(opacity, 1, clamp(ms / 60)) * clamp((at + duration - ms) / SEAL.fade),
         );
-        return t >= 1;
+        return ms >= at + duration;
       };
     }
+    this.begin("seal", now);
   }
-
   release(arrivals: FxArrival[], book: DOMRect, onLand: (id: string) => void) {
-    const now = this.begin("release");
-    this.burst.style.left = `${book.left + book.width / 2 - 20}px`;
-    this.burst.style.top = `${book.top + book.height / 2 - 20}px`;
-    this.flash?.cancel();
-    this.flash = animateSafe(
-      this.burst,
-      { transform: ["scale(1)", "scale(9)"], opacity: [0.75, 0] },
-      {
-        duration: 620 * this.slow,
-        delay: RELEASE.burstAt * this.slow,
-        easing: "cubic-bezier(.2,.8,.2,1)",
-        fill: "both",
-      },
-    );
+    const now = performance.now();
     arrivals.slice(0, MAX_GHOSTS).forEach(({ id, src, w, h, target, reveal }, k) => {
       const existing = this.ghosts.get(id);
-      const g = existing ?? new Ghost(id, src, w, h, bookPose(book, w, h, k % 2 ? -24 : 24));
-      if (!existing) {
-        g.shade(14, 0.92, 0);
-        this.add(g);
-      }
+      const g = existing ?? this.add(new Ghost({ id, src, w, h }, bookPose(book, w, h, k % 2 ? -24 : 24)));
+      if (!existing) g.mask(14, 0.92, 0);
       const from = { ...g.pose };
       const to = { x: 0, y: 0, s: 1, rot: 0 };
       const { blur, tint, opacity } = g;
@@ -260,11 +203,10 @@ export class SealFx {
       g.target = target;
       g.step = (ms) => {
         if (!g.rect) {
-          // The wall recycled the target. Fade from the last painted position, then land once.
           g.target = undefined;
-          const current = g.opacity;
+          const p = g.opacity;
           g.step = (elapsed) => {
-            g.shade(g.blur, g.tint, current * (1 - clamp((elapsed - ms) / 120)));
+            g.mask(g.blur, g.tint, p * clamp(1 - (elapsed - ms) / 120));
             return elapsed >= ms + 120;
           };
           return false;
@@ -273,51 +215,48 @@ export class SealFx {
         to.y = g.rect.top;
         const t = clamp(ms / RELEASE.fly);
         g.move(from, to, ease.outC(t), overshoot(t));
-        g.shade(
-          mix(blur, 0, ease.outC(clamp((ms - 300) / RELEASE.clear))),
-          mix(tint, 0, ease.outC(clamp((ms - RELEASE.clearAt) / RELEASE.clear))),
+        g.mask(
+          mix(blur, 0, progress(ms - 300, RELEASE.clear)),
+          mix(tint, 0, progress(ms - RELEASE.clearAt, RELEASE.clear)),
           mix(opacity, 1, clamp(ms / (existing ? 80 : 100))),
         );
         return t >= 1;
       };
     });
-    this.host.append(this.batch);
+    this.begin("release", now);
+    const { x, y } = bookPose(book, 40, 40, 0);
+    this.burst.style.cssText = `left:${x}px;top:${y}px`;
+    const duration = 620 * this.slow;
+    const delay = RELEASE.burstAt * this.slow;
+    const frames = { transform: ["scale(1)", "scale(9)"], opacity: [0.75, 0] };
+    this.flash = animateSafe(this.burst, frames, { duration, delay, easing: "cubic-bezier(.2,.8,.2,1)", fill: "both" });
   }
-
-  finish() {
-    cancelAnimationFrame(this.raf);
-    this.raf = 0;
-    for (const g of this.ghosts.values()) this.end(g);
-    this.flash?.finish();
-    this.flash = undefined;
-    this.report();
-  }
-
-  clear() {
-    this.finish();
-  }
-
   private add(g: Ghost) {
-    this.ghosts.set(g.id, g);
+    this.ghosts.set(g.source.id, g);
     this.batch.append(g.el);
-    if (this.run) this.run.ghosts++;
+    return g;
   }
-
+  private begin(kind: FxReport["kind"], start: number) {
+    this.report(true);
+    if (!this.active) return;
+    const ghosts = this.batch.childElementCount;
+    if (this.onReport) this.run = { kind, start, last: start, ms: 0, frames: 0, worstFrame: 0, ghosts };
+    if (ghosts) this.host.append(this.batch);
+    this.raf ||= requestAnimationFrame(this.tick);
+  }
   private end(g: Ghost) {
-    this.ghosts.delete(g.id);
+    this.ghosts.delete(g.source.id);
     g.el.remove();
     g.land?.();
   }
-
-  private begin(kind: FxReport["kind"]) {
-    this.report();
-    const now = performance.now();
-    if (this.onReport) this.run = { kind, start: now, last: now, ms: 0, frames: 0, worstFrame: 0, ghosts: 0 };
-    if (!this.raf) this.raf = requestAnimationFrame(this.tick);
-    return now;
+  clear() {
+    cancelAnimationFrame(this.raf);
+    this.raf = 0;
+    for (const g of this.ghosts.values()) this.end(g);
+    this.report(true);
   }
-
-  private report() {
+  private report(interrupted = false) {
+    if (interrupted) this.flash?.cancel();
     const r = this.run;
     this.run = undefined;
     if (r && r.frames > 1) {
@@ -325,22 +264,14 @@ export class SealFx {
       this.onReport?.({ ...report, ms: Math.round(last - start), worstFrame: Math.round(r.worstFrame) });
     }
   }
-
   private tick = (now: number) => {
     const r = this.run;
     if (r) {
       if (r.frames++) r.worstFrame = Math.max(r.worstFrame, now - r.last);
       r.last = now;
     }
-    motionFrame(
-      this.ghosts,
-      (g) => {
-        if (g.target && now >= g.start) g.rect = g.target();
-      },
-      (g) => {
-        if (now >= g.start && g.step((now - g.start) / this.slow)) this.end(g);
-      },
-    );
+    for (const g of this.ghosts.values()) if (g.target && now >= g.start) g.rect = g.target();
+    for (const g of this.ghosts.values()) if (now >= g.start && g.step((now - g.start) / this.slow)) this.end(g);
     this.raf = this.active ? requestAnimationFrame(this.tick) : 0;
     if (!this.active) this.report();
   };
