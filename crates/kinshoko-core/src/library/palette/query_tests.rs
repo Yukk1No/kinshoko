@@ -1,4 +1,4 @@
-use super::super::{MAIN, SlotKind, WHOLE};
+use super::super::{MAIN, PaletteSlot, SlotKind, WHOLE};
 use super::*;
 use ColorTolerance::{Broad, Medium, Tight};
 
@@ -344,4 +344,201 @@ fn colours_around_the_edge_of_the_reach_agree_too() {
 #[test]
 fn a_row_takes_44_bytes() {
     assert_eq!(size_of::<CompactPaletteRow>(), 44);
+}
+
+#[test]
+fn grouped_validates_the_two_trays_together() {
+    assert_eq!(
+        ColorQuery::grouped(&[], &[], Medium),
+        Err(ColorQueryError::Empty)
+    );
+    let all = [RED, BLACK, WHITE];
+    let any = [NAVY, [30, 160, 60], [240, 190, 30], [20, 190, 200]];
+    assert_eq!(
+        ColorQuery::grouped(&all, &any, Medium),
+        Err(ColorQueryError::TooMany { given: 7, limit: 6 })
+    );
+    let six = ColorQuery::grouped(&all, &any[..3], Medium).unwrap();
+    assert_eq!(six.colors().len(), 6);
+    assert_eq!(six.tolerance(), Medium);
+    assert_eq!(
+        ColorQuery::grouped(&[WHITE, BLACK, RED], &[any[2], NAVY, any[1]], Medium),
+        Ok(six.clone())
+    );
+    assert_ne!(ColorQuery::grouped(&all, &any[..3], Tight), Ok(six));
+    assert_ne!(
+        ColorQuery::grouped(&[RED], &[], Medium),
+        ColorQuery::grouped(&[], &[RED], Medium)
+    );
+    assert_eq!(
+        ColorQuery::grouped(&[RED; 6], &[RED], Medium),
+        Err(ColorQueryError::TooMany { given: 7, limit: 6 })
+    );
+    assert_eq!(
+        ColorQuery::grouped(&[RED; 2], &[RED], Medium)
+            .unwrap()
+            .colors(),
+        [RED; 3]
+    );
+}
+
+fn grouped(all: &[[u8; 3]], any: &[[u8; 3]], tolerance: ColorTolerance) -> ColorQuery {
+    ColorQuery::grouped(all, any, tolerance).unwrap()
+}
+
+// Areas are independent of the adjusted shares and the old search weights.
+fn areas(parts: &[([u8; 3], u16)]) -> ImagePalette {
+    let mut on = card(&parts.iter().map(|p| p.0).collect::<Vec<_>>());
+    on.slots[0].as_mut().unwrap().share += WHOLE % parts.len() as u16;
+    for (slot, &(_, area)) in on.slots.iter_mut().flatten().zip(parts) {
+        slot.area = area;
+    }
+    on
+}
+
+#[test]
+fn grouped_single_uses_searchable_area_and_the_vivid_cutoff() {
+    let q = grouped(&[RED], &[], Tight);
+    let mut on = areas(&[(RED, 49), (WHITE, 4046)]);
+    assert_eq!(score(&q, &on), None);
+    on = areas(&[(RED, 50), (WHITE, 4045)]);
+    assert_eq!(score(&q, &on), Some((50.0_f32 / 4095.0).sqrt()));
+    on.slots[0].as_mut().unwrap().searchable = false;
+    assert_eq!(score(&q, &on), None);
+    assert_eq!(score(&q, &ImagePalette::COLOURLESS), None);
+    assert_eq!(
+        score(&q, &areas(&[(RED, 30), ([190, 30, 45], 20), (WHITE, 4045)])),
+        Some((50.0_f32 / 4095.0).sqrt())
+    );
+}
+
+const MUTED_PINK: [u8; 3] = [201, 163, 167];
+
+#[test]
+fn grouped_band_of_the_query_sets_the_minimum_area() {
+    for (rgb, first) in [
+        ([206, 180, 180], 287), // C = .0299957
+        ([216, 190, 194], 144), // C = .0300304
+        ([220, 166, 180], 144), // C = .0659971
+        ([230, 176, 192], 50),  // C = .0660034
+        (BLACK, 287),
+        (MUTED_PINK, 144),
+        (RED, 50),
+    ] {
+        let q = grouped(&[rgb], &[], Tight);
+        let hit = |area| score(&q, &areas(&[(rgb, area), (WHITE, WHOLE - area)]));
+        assert_eq!(hit(first - 1), None, "{rgb:?}");
+        assert_eq!(
+            hit(first),
+            Some((f64::from(first) / 4095.0).sqrt() as f32),
+            "{rgb:?}"
+        );
+    }
+}
+
+fn reaches(wanted: [u8; 3], on: [u8; 3], tolerance: ColorTolerance) -> bool {
+    score(&grouped(&[wanted], &[], tolerance), &card(&[on])).is_some()
+}
+
+#[test]
+fn grouped_greys_use_ten_lightness_steps_and_exclude_tints() {
+    for (level, last, next) in [(Tight, 27, 28), (Medium, 40, 50), (Broad, 90, 96)] {
+        assert!(reaches(BLACK, [last; 3], level));
+        assert!(!reaches(BLACK, [next; 3], level));
+        assert!(!reaches(WHITE, MUTED_PINK, level));
+    }
+    assert!(reaches(WHITE, [230; 3], Tight));
+    assert!(!reaches(WHITE, [220; 3], Tight));
+    assert!(reaches(WHITE, [146; 3], Broad));
+    assert!(!reaches(WHITE, [140; 3], Broad));
+    assert!(reaches([190; 3], [206, 180, 180], Tight));
+    assert!(!reaches([190; 3], [216, 190, 194], Broad));
+}
+
+#[test]
+fn grouped_rectangles_wrap_hue_and_keep_the_lightness_corners() {
+    // RGB pairs on opposite sides of each hue and lightness boundary.
+    for (level, inside, outside) in [
+        (Tight, [170, 88, 102], [212, 18, 86]),
+        (Medium, [182, 88, 8], [236, 72, 140]),
+        (Broad, [196, 30, 138], [184, 10, 128]),
+        (Tight, [210, 114, 98], [176, 0, 26]),
+        (Medium, [132, 14, 44], [116, 46, 26]),
+    ] {
+        assert!(reaches(RED, inside, level), "{inside:?}");
+        assert!(!reaches(RED, outside, level), "{outside:?}");
+    }
+    assert!(reaches([230, 62, 120], [230, 62, 136], Tight));
+    assert!(reaches(RED, [168, 124, 118], Tight));
+    assert!(!reaches(RED, [158, 114, 118], Medium));
+    assert!(reaches(RED, MUTED_PINK, Broad));
+    assert!(!reaches(RED, [206, 180, 180], Broad));
+}
+
+#[test]
+fn grouped_muted_ranges_expand_hue_but_keep_chroma_limits() {
+    for (level, inside, outside) in [
+        (Tight, [210, 156, 146], [190, 156, 170]),
+        (Medium, [202, 162, 190], [224, 174, 152]),
+        (Broad, [176, 146, 122], [178, 148, 124]),
+        (Tight, [200, 134, 144], [248, 178, 180]),
+    ] {
+        assert!(reaches(MUTED_PINK, inside, level), "{inside:?}");
+        assert!(!reaches(MUTED_PINK, outside, level), "{outside:?}");
+    }
+    assert!(reaches(MUTED_PINK, RED, Broad));
+    assert!(!reaches(MUTED_PINK, [206, 180, 180], Broad));
+    assert!(!reaches(MUTED_PINK, [148, 133, 159], Medium));
+}
+
+#[test]
+fn grouped_any_uses_the_best_sum_and_can_share_with_all() {
+    let on = areas(&[(RED, 30), ([190, 30, 45], 20), (NAVY, 400), (WHITE, 3645)]);
+    let checked = ImagePalette::decode(&on.encode()).unwrap();
+    let any = grouped(&[], &[RED, NAVY, BLACK], Tight);
+    assert_eq!(score(&any, &checked), Some((400.0_f32 / 4095.0).sqrt()));
+    assert_eq!(
+        score(&grouped(&[WHITE], &[BLACK, RED], Tight), &checked),
+        Some(((3645.0_f64 / 4095.0).sqrt() * (50.0_f64 / 4095.0).sqrt()) as f32)
+    );
+    assert_eq!(
+        score(&grouped(&[RED], &[RED], Tight), &checked),
+        Some(50.0 / 4095.0)
+    );
+    assert_eq!(score(&grouped(&[WHITE], &[BLACK], Tight), &checked), None);
+    assert_eq!(
+        score(&grouped(&[BLACK], &[WHITE, NAVY], Tight), &checked),
+        None
+    );
+}
+
+#[test]
+fn grouped_all_needs_distinct_slots_above_each_colours_minimum() {
+    let q = grouped(&[RED, RED], &[], Tight);
+    assert_eq!(score(&q, &card(&[RED, WHITE])), None);
+    let near = [190, 30, 45];
+    for units in [41, 49, 50] {
+        let on = areas(&[(RED, 1638), (near, units), (WHITE, 2457 - units)]);
+        let expected = (units == 50).then_some((50.0_f64 / 4095.0).sqrt() as f32);
+        assert_eq!(score(&q, &on), expected);
+    }
+}
+
+#[test]
+fn grouped_all_reassigns_a_shared_slot_and_scores_the_best_feasible_minimum() {
+    let a = [170, 88, 102]; // h=10.340245; RED (25.340240) is just inside.
+    let only_a = [192, 60, 117]; // h=357.873
+    let q = grouped(&[a, RED], &[], Tight);
+    for units in [41, 49, 50, 700] {
+        let on = areas(&[(RED, 1638), (only_a, units), (WHITE, 2457 - units)]);
+        let expected = (units >= 50).then(|| (f64::from(units) / 4095.0).sqrt() as f32);
+        assert_eq!(score(&q, &on), expected, "{units}");
+    }
+    let better = areas(&[(only_a, 60), (RED, 1638), (a, 800), (WHITE, 1597)]);
+    assert_eq!(score(&q, &better), Some((800.0_f64 / 4095.0).sqrt() as f32));
+    let both = grouped(&[RED, a], &[WHITE, RED], Tight);
+    assert_eq!(
+        score(&both, &better),
+        Some(((800.0_f64 / 4095.0).sqrt() * (2438.0_f64 / 4095.0).sqrt()) as f32)
+    );
 }
