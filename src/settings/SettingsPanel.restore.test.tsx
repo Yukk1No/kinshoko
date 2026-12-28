@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import { planNames, view } from "../backup/BackupFileRestore.fixtures";
 import { closeAllPackages, showPackage, usePackageRequest } from "../backup/kinshokoFile";
-import { empty } from "./Backup.fixtures";
+import { empty, listed, narrowed, withTarget } from "./Backup.fixtures";
 import { SettingsPanel } from "./SettingsPanel";
 import { backend, resetSettingsTest, tab } from "./SettingsPanel.fixtures";
 
@@ -98,4 +98,47 @@ describe("从备份文件恢复是设置里的二级页", () => {
     await act(async () => finish(null));
     await waitFor(() => expect(onBusyChange).toHaveBeenLastCalledWith(false));
   });
+});
+
+it("历史恢复后只重试加入同一批，未加入前不能再恢复，参考组只建一次", async () => {
+  const library = { id: "A2", name: "场景参考（恢复）", root: "D:/图库/场景参考（恢复）" };
+  const snapshot = view().preview.snapshot;
+  const pending = {
+    restoreId: "r1",
+    libraries: [{ ...library, reason: { code: "restoreRegistrationPending" as const } }],
+  };
+  const checked = { checked: 1, problems: [] };
+  let attempts = 0;
+  const fake = backend({
+    backup_status: withTarget,
+    registered_libraries: [],
+    backup_preview: narrowed,
+    backup_snapshots: listed([snapshot]),
+    restore_backup: {
+      snapshotId: snapshot.id,
+      libraries: [{ oldId: "A", library }],
+      groups: [{ oldId: "g1", id: "g2", name: "雨景", createdAt: 0 }],
+      check: { originals: checked, curation: checked, groups: checked },
+      unregistered: pending,
+    },
+    retry_restore_registration: () => (++attempts === 1 ? pending : null),
+  });
+  window.__KINSHOKO_TEST_PICKS__ = ["D:/图库"];
+  render(<SettingsPanel initialTab="backup" />);
+  const history = await screen.findByRole<HTMLButtonElement>("button", { name: "历史" });
+  fireEvent.click(history);
+  const add = await screen.findByRole("button", { name: "加入列表" });
+  expect(history.disabled).toBe(true);
+  fireEvent.click(history);
+  fireEvent.click(add);
+  expect(await screen.findByText(/仍未加入：.*副本已恢复到本地/)).toBeTruthy();
+  fireEvent.click(add);
+  expect(await screen.findByText("已加入列表")).toBeTruthy();
+  expect(history.disabled).toBe(false);
+  expect(screen.getAllByText("雨景")).toHaveLength(1);
+  expect(fake.calls("restore_backup")).toHaveLength(1);
+  expect(fake.calls("retry_restore_registration").map((call) => call.args)).toEqual([
+    { restoreId: "r1", libraryIds: ["A2"] },
+    { restoreId: "r1", libraryIds: ["A2"] },
+  ]);
 });

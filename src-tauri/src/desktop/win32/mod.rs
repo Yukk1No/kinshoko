@@ -1,17 +1,20 @@
 //! 直接调用的 Windows 接口：显示器当前使用的颜色配置文件（ICC，#62）；前台窗口、交还焦点与
 //! 光标位置（贴边隐藏，#63）；一次调用同时改窗口的位置与尺寸（#64）；诊断日志用的系统版本、
 //! 处理器、内存、显卡与显示器色彩模式（#70）；冻结截图时盖在参考图上的窗口（含 DWM 云化与
-//! 分层透明度，#125）；还没有窗口时的启动错误提示（#145）；关掉钉图菜单窗口的系统显示、隐藏过渡（#194），把它标成工具窗口（#275）。
+//! 分层透明度，#125）；还没有窗口时的启动错误提示（#145）；关掉钉图菜单窗口的系统显示、隐藏过渡（#194），把它标成工具窗口（#275）；
+//! 前台窗口属于哪个程序、等前台切换（ADR 0027）。
 //!
 //! 这些信息只有 Win32 函数提供，没有安全的 Rust 封装，所以本模块是应用壳里唯一允许
 //! `unsafe` 的地方。每处调用都只传本函数自己持有的缓冲区，句柄在同一函数内创建并释放
 //! （测试窗口由守卫在离开作用域时释放）。
 #![allow(unsafe_code)]
 
+mod front;
 mod system;
 #[cfg(test)]
 mod tests;
 
+pub use front::{FrontChanges, front_window};
 pub use system::*;
 
 use std::path::PathBuf;
@@ -297,6 +300,23 @@ pub fn disable_transitions(hwnd: isize) -> bool {
     hr == 0
 }
 
+// Called only on the grab worker, never on the UI thread.
+pub(super) fn flush_desktop() {
+    // SAFETY: DwmFlush has no arguments or pointer lifetime requirements.
+    unsafe { windows_sys::Win32::Graphics::Dwm::DwmFlush() };
+}
+
+fn tool_style(style: u32) -> u32 {
+    style | WS_EX_TOOLWINDOW
+}
+
+// tao rebuilds EXSTYLE from its own flags on both show and hide (#275).
+pub(super) fn restore_tool_window(window: &tauri::WebviewWindow) {
+    if let Ok(hwnd) = window.hwnd() {
+        make_tool_window(hwnd.0 as isize);
+    }
+}
+
 /// 标成工具窗口（#275）：Chromium 的遮挡判定跳过工具窗口。铺满显示器的透明菜单窗口不是工具窗口时，
 /// 窗口区域是一个矩形就按整个窗口算不透明，背后的 Edge、Electron 程序与 Kinshoko 主窗口被判成挡住、停止绘制。
 /// 工具窗口也不出现在 Alt+Tab 里。窗口已经不在时返回 false。
@@ -309,7 +329,9 @@ pub fn make_tool_window(hwnd: isize) -> bool {
     // SAFETY：`hwnd` 刚确认是有效窗口；只改扩展样式里的一位。
     unsafe {
         let style = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
-        SetWindowLongW(hwnd, GWL_EXSTYLE, (style | WS_EX_TOOLWINDOW) as i32);
+        if style != tool_style(style) {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, tool_style(style) as i32);
+        }
         GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW != 0
     }
 }
@@ -353,4 +375,13 @@ fn profile_path(device: &str) -> Option<PathBuf> {
     }
     let end = buffer.iter().position(|&c| c == 0).unwrap_or(buffer.len());
     Some(PathBuf::from(String::from_utf16_lossy(&buffer[..end])))
+}
+
+#[test]
+fn visibility_rewrites_restore_only_the_tool_window_bit() {
+    for rewritten in [WS_EX_LAYERED, 0, 0x8000_0008] {
+        let restored = tool_style(rewritten);
+        assert_eq!(restored, rewritten | WS_EX_TOOLWINDOW);
+        assert_eq!(tool_style(restored), restored);
+    }
 }

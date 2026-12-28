@@ -143,6 +143,62 @@ describe("截图框选（#98 dock）", () => {
   });
 });
 
+describe("截图框选只跟随发起拖动的指针", () => {
+  it.each(["pen", "touch"])("%s 拖动时，其他触点不能改动或结束选区", async (pointerType) => {
+    const { root } = await open();
+    const first = { pointerId: 7, pointerType };
+    const other = { pointerId: 8, pointerType: "touch" };
+    fireEvent.pointerDown(root, { ...first, button: 0, clientX: 100, clientY: 80 });
+    fireEvent.pointerMove(root, { ...first, clientX: 180, clientY: 140 });
+    fireEvent.pointerDown(root, { ...other, button: 0, clientX: 400, clientY: 300 });
+    fireEvent.pointerMove(root, { ...other, clientX: 600, clientY: 500 });
+    expect(root.querySelector<HTMLElement>(".capture-selection")?.style.width).toBe("80px");
+    fireEvent.pointerUp(root, { ...other, clientX: 600, clientY: 500 });
+    fireEvent.lostPointerCapture(root, other);
+    fireEvent.pointerDown(root, { ...other, button: 0, clientX: 400, clientY: 300 });
+    fireEvent.pointerCancel(root, other);
+    expect(screen.queryByRole("toolbar")).toBeNull();
+
+    fireEvent.pointerUp(root, { ...first, clientX: 200, clientY: 160 });
+    fireEvent.lostPointerCapture(root, first);
+    expect(screen.getByRole("toolbar")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(sent("finish_capture")).toEqual([
+      { region: { x: 125, y: 100, width: 125, height: 100 }, action: "pin", token: "tok" },
+    ]);
+  });
+
+  it.each(["pointerCancel", "lostPointerCapture"] as const)("%s 丢弃未完成的框选，下一次可以从头拖动", async (stop) => {
+    const { root } = await open();
+    const pen = { pointerId: 7, pointerType: "pen" };
+    fireEvent.pointerDown(root, { ...pen, button: 0, clientX: 100, clientY: 80 });
+    fireEvent.pointerMove(root, { ...pen, clientX: 200, clientY: 160 });
+    expect(root.querySelector(".capture-selection")).not.toBeNull();
+    fireEvent[stop](root, pen);
+    fireEvent.pointerUp(root, { ...pen, clientX: 250, clientY: 200 });
+    expect(root.querySelector(".capture-selection")).toBeNull();
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(sent("finish_capture")).toEqual([]);
+    expect(sent("cancel_capture")).toEqual([]);
+
+    select(root, [400, 400], [480, 440]);
+    expect(screen.getByText("100 × 50")).toBeTruthy();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(sent("cancel_capture")).toEqual([{ token: "tok" }]);
+    expect(sent("finish_capture")).toEqual([]);
+  });
+
+  it.each(["pointerCancel", "lostPointerCapture"] as const)("%s 恢复调整前的选区", async (stop) => {
+    const { root } = await open();
+    select(root, [100, 80], [200, 160]);
+    fireEvent.pointerDown(root, { pointerId: 7, button: 0, clientX: 200, clientY: 160 });
+    fireEvent.pointerMove(root, { pointerId: 7, clientX: 300, clientY: 240 });
+    fireEvent[stop](root, { pointerId: 7 });
+    expect(screen.getByText("125 × 100")).toBeTruthy();
+    expect(root.style.cursor).toBe("");
+  });
+});
+
 describe("调整已有选区（与常见截图工具相同）", () => {
   const dock = () => within(screen.getByRole("toolbar", { name: "截图" }));
 
@@ -154,6 +210,19 @@ describe("调整已有选区（与常见截图工具相同）", () => {
     fireEvent.keyDown(window, { key: "Enter" });
     expect(sent("finish_capture")).toEqual([
       { region: { x: 175, y: 75, width: 125, height: 100 }, action: "pin", token: "tok" },
+    ]);
+  });
+
+  it("200% 缩放下拖动 20 × 80 选区中心，移动选区并保留尺寸", async () => {
+    Object.defineProperty(window, "devicePixelRatio", { configurable: true, value: 2 });
+    const { root } = await open();
+    select(root, [100, 80], [110, 120]);
+    fireEvent.pointerMove(root, { pointerId: 1, clientX: 105, clientY: 100 });
+    expect(root.style.cursor).toBe("move");
+    select(root, [105, 100], [125, 110]);
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(sent("finish_capture")).toEqual([
+      { region: { x: 240, y: 180, width: 20, height: 80 }, action: "pin", token: "tok" },
     ]);
   });
 

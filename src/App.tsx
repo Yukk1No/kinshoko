@@ -17,17 +17,19 @@ import {
 } from "react";
 import { i18n } from "./i18n";
 import { ToastProvider, useToast } from "./ui/Toast";
+import { ErrorBoundary } from "./ui/ErrorBoundary";
 import { MainSettingsDialog } from "./shell/MainSettingsDialog";
 import type { AppInfo } from "./bindings/AppInfo";
 import type { ShellSettingsView } from "./bindings/ShellSettingsView";
 import type { LibraryInfo } from "./bindings/LibraryInfo";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
-import { appInfo, openLastLibrary, registerLibrary, safeMode, changeSetting, uiScale } from "./ipc";
+import { appInfo, openLastLibrary, registerLibrary, changeSetting, uiScale } from "./ipc";
 import { useBackendMirror } from "./ipc/useBackendMirror";
 import { workspaceStatusKey, workspaceStatusMirror } from "./state/library";
 import { useOpenInKinshoko } from "./desktop/openInKinshoko";
 import { useCaptureRequest } from "./shell/useCaptureRequest";
 import { useReferenceNavigation } from "./shell/useReferenceNavigation";
+import { DeskViewGeneration, useDeskViewGeneration } from "./desktop/desktopMirrors";
 import { useDeskGroupStarted } from "./desktop/useDeskGroupStarted";
 import { CreateLibraryDialog } from "./library/CreateLibrary";
 import { LegacyNameMigrationNotice, LegacyNameWizard } from "./library/LegacyNameMigrationPanel";
@@ -48,7 +50,9 @@ import { DEFAULT_TAG_DISPLAY } from "./tags/tagConfidence";
 import { TagDisplayContext } from "./tags/TagDisplayContext";
 import { OpenTagNameSettings } from "./tags/TagNameSettings";
 
-import { LibraryWorkspace } from "./workspace/LibraryWorkspace";
+import { RecoverableWorkspace } from "./workspace/RecoverableWorkspace";
+import { RecoveryPage } from "./shell/RecoveryPage";
+import { RecoveryDialog } from "./ui/Recovery";
 import { markStartup } from "./startupTiming";
 import { releaseStartup, startupLibraryOpened } from "./startupGate";
 import { logFailure } from "./runLog";
@@ -113,12 +117,12 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
     setSection("browse");
     setPaneOpen(true);
   }, [setPaneOpen]);
-  const subscriptions = useSubscriptionSection(section, setSection);
+  /** 启动时后端打开上次的资料库（成功或失败）之后才进工作区。打开了哪个是后端细节（ADR-0008）。 */
+  const [opened, setOpened] = useState(false);
+  const subscriptions = useSubscriptionSection(section, setSection, splashGone && opened);
   const swap = usePageSwap(subscriptions.page !== null);
   const [showCreate, setShowCreate] = useState(false);
   const [creating, setCreating] = useState(false);
-  /** 启动时后端打开上次的资料库（成功或失败）之后才进工作区。打开了哪个是后端细节（ADR-0008）。 */
-  const [opened, setOpened] = useState(false);
   /** undefined：还没读到登记。 */
   const [hasProviders, setHasProviders] = useState<boolean | undefined>(undefined);
   const [openError, setOpenError] = useState<string | null>(null);
@@ -163,6 +167,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
   }, []);
   const { uiScalePercent, uiScaleWriting, acceptUiScale, chooseUiScale } = useUiScaleChoice(toast);
   const { safe, lensSafe, acceptSafe, toggleSafe, safeToggles } = useSafeMode();
+  const deskGeneration = useDeskViewGeneration(safe === lensSafe ? lensSafe : null, safeToggles);
   /** 订阅页“在图库里查看”（#956）解析好的参考图：切回图片页，在查看器里直接打开，不再读一次。 */
   const [cardRequest, setCardRequest] = useState<{ card: WorkspaceCard; stamp: number } | null>(null);
   const openCollected = useOpenCollected({
@@ -188,10 +193,6 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
     appInfo().then(
       (value) => alive && setInfo(value),
       (e) => logFailure("appInfo", e),
-    );
-    safeMode().then(
-      (on) => alive && acceptSafe(on !== false),
-      () => {},
     );
     // 读取排在之前提交的写入之后、之后提交的写入之前（settingsSubmitter），所以读回的不会比设置页交来的旧。
     void shellSettingsStore.load().then((result) => {
@@ -221,7 +222,7 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
     return () => {
       alive = false;
     };
-  }, [acceptSafe, acceptShellSettings, acceptUiScale, shellSettingsStore, uiScaleWriting]);
+  }, [acceptShellSettings, acceptUiScale, shellSettingsStore, uiScaleWriting]);
 
   // 上次的图库打不开：报告一次，留到画师确认（原常驻横幅，#98）。
   useEffect(() => {
@@ -290,11 +291,11 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                   subscriptions={subscriptions.rail}
                 />
               </div>
-              <div className="app-column">
+              <div className="app-column" data-swap-over={swap.over || undefined}>
                 <SafeIntentContext value={safeToggles}>
                   {opened && (
-                    <LibraryWorkspace
-                      key="workspace"
+                    <RecoverableWorkspace
+                      resetKey={`${opened}:${empty}:${librarySection.current}`}
                       captureRequest={captureRequest}
                       onCaptureRequestHandled={collectionHandled}
                       onOpenReference={showCollectedCapture}
@@ -325,63 +326,110 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
                   )}
                 </SafeIntentContext>
                 <OpenCollectedContext value={openCollected}>
-                  <SubscriptionSection
-                    subscriptions={subscriptions}
-                    swap={swap.phase}
-                    safe={lensSafe}
-                    onOpenSettings={() => openSettings("subscriptions")}
-                    density={{ value: density, onCommit: changeDensity }}
-                    inspector={{
-                      shown: inspectorShown,
-                      onShown: changeInspectorShown,
-                      width: inspectorWidth,
-                      onWidth: changeInspectorWidth,
-                    }}
-                  />
+                  <ErrorBoundary
+                    surface="subscriptions"
+                    resetKey={`${section}:${subscriptions.page !== null}`}
+                    fallback={({ retry }) =>
+                      subscriptions.page && (
+                        <RecoveryPage retry={retry} frame={{ "data-swap": swap.phase === "in" ? "in" : undefined }} />
+                      )
+                    }
+                  >
+                    <SubscriptionSection
+                      subscriptions={subscriptions}
+                      swap={swap.phase}
+                      safe={lensSafe}
+                      onOpenSettings={() => openSettings("subscriptions")}
+                      density={{ value: density, onCommit: changeDensity }}
+                      inspector={{
+                        shown: inspectorShown,
+                        onShown: changeInspectorShown,
+                        width: inspectorWidth,
+                        onWidth: changeInspectorWidth,
+                      }}
+                    />
+                  </ErrorBoundary>
                 </OpenCollectedContext>
                 {empty && !subscriptions.page && (
-                  <EmptyWorkspace
-                    hasProviders={hasProviders}
-                    section={section}
-                    setPaneOpen={setPaneOpen}
-                    captureRequest={captureRequest}
-                    collectionHandled={collectionHandled}
-                    opened={opened}
-                    createPage={createPage}
-                    changed={changed}
-                    setCreating={setCreating}
-                    setShowCreate={setShowCreate}
-                    creating={creating}
-                  />
+                  <ErrorBoundary
+                    surface="empty-workspace"
+                    resetKey={`${section}:${createPage}:${hasProviders}`}
+                    fallback={({ retry }) => <RecoveryPage retry={retry} />}
+                  >
+                    <EmptyWorkspace
+                      hasProviders={hasProviders}
+                      section={section}
+                      setPaneOpen={setPaneOpen}
+                      captureRequest={captureRequest}
+                      collectionHandled={collectionHandled}
+                      opened={opened}
+                      createPage={createPage}
+                      changed={changed}
+                      setCreating={setCreating}
+                      setShowCreate={setShowCreate}
+                      creating={creating}
+                    />
+                  </ErrorBoundary>
                 )}
                 {showCreate && hasProviders && (
-                  <CreateLibraryDialog
-                    opens
-                    onClose={() => setShowCreate(false)}
-                    onCreated={changed}
-                    onBusyChange={setCreating}
-                  />
+                  <ErrorBoundary
+                    surface="create-library-dialog"
+                    resetKey={showCreate}
+                    fallback={({ retry }) => (
+                      <RecoveryDialog
+                        open
+                        retry={retry}
+                        onClose={() => {
+                          setCreating(false);
+                          setShowCreate(false);
+                        }}
+                      />
+                    )}
+                  >
+                    <CreateLibraryDialog
+                      opens
+                      onClose={() => setShowCreate(false)}
+                      onCreated={changed}
+                      onBusyChange={setCreating}
+                    />
+                  </ErrorBoundary>
                 )}
-                <MainSettingsDialog
-                  open={showSettings}
-                  onOpenChange={setShowSettings}
-                  version={info && `${info.productName} ${info.version}`}
-                  hasLibrary={!!hasProviders}
-                  initialTab={settingsTab}
-                  initialTagFocus={settingsTagFocus}
-                  safe={safe}
-                  lensSafe={lensSafe}
-                  onSafeMode={toggleSafe}
-                  settings={shellSettingsStore}
-                  uiScale={uiScalePercent}
-                  onUiScale={(percent) => void chooseUiScale(percent)}
-                  subscriptions={subscriptions.settings}
-                  onShowUnfinishedTagging={() => {
-                    setShowSettings(false);
-                    setUnfinishedRequest((n) => n + 1);
-                  }}
-                />
-                <LegacyNameWizard open={nameWizard} onOpenChange={setNameWizard} />
+                <ErrorBoundary
+                  surface="settings-dialog"
+                  resetKey={`${showSettings}:${settingsTab}`}
+                  fallback={({ retry }) => (
+                    <RecoveryDialog open={showSettings} retry={retry} onClose={() => setShowSettings(false)} />
+                  )}
+                >
+                  <MainSettingsDialog
+                    open={showSettings}
+                    onOpenChange={setShowSettings}
+                    version={info && `${info.productName} ${info.version}`}
+                    hasLibrary={!!hasProviders}
+                    initialTab={settingsTab}
+                    initialTagFocus={settingsTagFocus}
+                    safe={safe}
+                    lensSafe={lensSafe}
+                    onSafeMode={toggleSafe}
+                    settings={shellSettingsStore}
+                    uiScale={uiScalePercent}
+                    onUiScale={(percent) => void chooseUiScale(percent)}
+                    subscriptions={subscriptions.settings}
+                    onShowUnfinishedTagging={() => {
+                      setShowSettings(false);
+                      setUnfinishedRequest((n) => n + 1);
+                    }}
+                  />
+                </ErrorBoundary>
+                <ErrorBoundary
+                  surface="legacy-name-wizard"
+                  resetKey={nameWizard}
+                  fallback={({ retry }) => (
+                    <RecoveryDialog open={nameWizard} retry={retry} onClose={() => setNameWizard(false)} />
+                  )}
+                >
+                  <LegacyNameWizard open={nameWizard} onOpenChange={setNameWizard} />
+                </ErrorBoundary>
                 <PackageHost restoreSettings={shellSettingsStore.restore} />
                 {opened && (
                   <>
@@ -416,13 +464,16 @@ const MainWindow = memo(function MainWindow({ setPaneOpen }: { setPaneOpen: Disp
       <ArtistJump
         section={section}
         navigate={setSection}
+        onArriveOver={swap.arriveOver}
         status={subscriptions.status}
         safe={lensSafe}
         generation={safeToggles}
+        entering={swap.phase === "in"}
         leaving={swap.subscriptionsLeaving}
+        onOpenSettings={() => openSettings("subscriptions")}
       >
         <LibraryMaintenance ready={splashGone && opened} onChanged={changed}>
-          {shell}
+          <DeskViewGeneration value={deskGeneration}>{shell}</DeskViewGeneration>
         </LibraryMaintenance>
       </ArtistJump>
     </TaggingFeedbackProvider>

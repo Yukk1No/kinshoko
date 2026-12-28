@@ -1,13 +1,15 @@
-import { ArrowDownToLine, Check, GalleryVerticalEnd, LoaderCircle } from "kubai-icons-react/line";
-import { memo } from "react";
+import { ArrowDownToLine, GalleryVerticalEnd, LoaderCircle } from "kubai-icons-react/line";
+import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { PixivWork } from "../bindings/PixivWork";
 import { pixivImageSrc } from "../ipc/pixivBrowse";
+import { CardCheck, CardMarks } from "../ui/CardMarks";
 import { MediaCardFrame } from "../ui/MediaCardFrame";
 import type { WallCardItemProps } from "../wall/core";
 import { stackInset, stackPaper } from "../wall/stackPaper";
 import { CAP_RATIO } from "../wall/wallShared";
-import { CollectedBadge, CornerButton, cardBefore } from "./PixivCardCorners";
+import { ActionBar, CollectedBadge, CornerButton, cardOf } from "./PixivCardCorners";
+import { PixivPreview } from "./PixivPreview";
 import type { CollectOptions } from "./useCollect";
 import type { WorkReceipt } from "./workState";
 
@@ -76,22 +78,16 @@ export function stackFrame(work: PixivWork, width: number, height: number, inset
 
 /**
  * 张数按钮：封面左上角，样子同图片墙一摞的张数。点它开托盘；各页的尺寸还在读时转圈，读好了托盘才打开。
- * 是卡片的兄弟元素，不参与选择。
+ * 放在标记层里，不参与选择。
  */
 export const PixivStackCount = memo(function PixivStackCount({
   itemId,
   work,
-  left,
-  top,
-  inset,
   measuring,
   onOpenTray,
 }: {
   itemId: string;
   work: PixivWork;
-  left: number;
-  top: number;
-  inset: number;
   measuring: boolean;
   onOpenTray: (itemId: string, work: PixivWork) => void;
 }) {
@@ -100,26 +96,23 @@ export const PixivStackCount = memo(function PixivStackCount({
   return (
     <button
       type="button"
-      className="card-count"
+      className="k-mark card-count"
       data-wall-control={itemId}
-      data-wall-badge="top-start"
       data-kubai-trigger=""
       aria-label={measuring ? t("browse.measuringPages") : t("browse.pages", { count })}
       aria-busy={measuring || undefined}
       aria-expanded={false}
-      style={{ left: `${left + inset + 6}px`, top: `${top + inset + 6}px` }}
       onClick={(e) => {
         e.stopPropagation();
         onOpenTray(itemId, work);
       }}
-      onKeyDown={(e) => e.stopPropagation()}
     >
       {measuring ? (
         <LoaderCircle size={12} strokeWidth={2} trigger="none" className="k-spinner" />
       ) : (
         <GalleryVerticalEnd size={12} strokeWidth={2} trigger="parent" />
       )}
-      <span className="k-label">{count}</span>
+      <span className="k-label k-mark-text">{count}</span>
     </button>
   );
 });
@@ -138,6 +131,7 @@ export const PixivPageCard = memo(function PixivPageCard({
   on,
   collected,
   busy,
+  collectDisabled = false,
   receipt,
   onCollect,
   itemProps,
@@ -153,12 +147,15 @@ export const PixivPageCard = memo(function PixivPageCard({
   /** 这一页能证实已收（旧版多页记录只知道作品级已收，页上不标）。 */
   collected: boolean;
   busy: boolean;
+  /** 按页收图现在不能点（登录过期或订阅关着）。 */
+  collectDisabled?: boolean;
   receipt?: WorkReceipt;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   itemProps?: WallCardItemProps;
   toggleSelect: () => void;
 }) {
-  const { t } = useTranslation("subscriptions");
+  const { t } = useTranslation(["subscriptions", "wall"]);
+  const [failed, setFailed] = useState(false);
   const src = pixivImageSrc(work.pages[page]?.preview ?? "");
   const id = itemProps?.["data-wall-item"];
   return (
@@ -173,6 +170,7 @@ export const PixivPageCard = memo(function PixivPageCard({
         tabIndex={0}
         aria-selected={on}
         aria-label={t("browse.pageCard", { title: work.title, page: work.pages[page].sourcePage + 1 })}
+        aria-description={failed ? t("wall:card.loadFailed") : undefined}
         style={{ left, top, width, height }}
         corners={{
           // 收图按作品记“正在收”：已收的页不跟着显示。
@@ -185,40 +183,38 @@ export const PixivPageCard = memo(function PixivPageCard({
           ),
         }}
       >
-        {src && <img src={src} alt="" decoding="async" draggable={false} />}
+        {src && <PixivPreview src={src} failed={failed} onFailed={setFailed} />}
       </MediaCardFrame>
-      <button
-        type="button"
-        role="checkbox"
-        className="card-check"
-        data-wall-control={id}
-        data-wall-badge="top-start"
-        data-kubai-trigger=""
-        aria-checked={on}
-        aria-label={t("browse.pageCheck", { page: work.pages[page].sourcePage + 1 })}
-        style={{ left: `${left + width - 28}px`, top: `${top + 6}px` }}
-        onClick={(e) => {
-          e.stopPropagation();
-          toggleSelect();
+      <CardMarks
+        left={left}
+        top={top}
+        width={width}
+        height={height}
+        corners={{
+          topEnd: (
+            <CardCheck
+              id={id}
+              checked={on}
+              label={t("browse.pageCheck", { page: work.pages[page].sourcePage + 1 })}
+              onToggle={toggleSelect}
+            />
+          ),
+          bottomEnd: onCollect && !collected && !busy && (
+            <ActionBar control={id}>
+              <CornerButton
+                className="pw-arrow is-page"
+                control={id}
+                tip={t("browse.collectPage")}
+                label={t("browse.collectPageOf", { page: work.pages[page].sourcePage + 1 })}
+                disabled={collectDisabled}
+                onClick={(e) => onCollect(work, { pages: [page], from: cardOf(e.currentTarget) })}
+              >
+                <ArrowDownToLine size={14} strokeWidth={2} trigger="parent" />
+              </CornerButton>
+            </ActionBar>
+          ),
         }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") e.stopPropagation();
-        }}
-      >
-        <Check size={11} strokeWidth={2} trigger="parent" />
-      </button>
-      {onCollect && !collected && !busy && (
-        <CornerButton
-          className="pw-arrow is-page"
-          control={id}
-          tip={t("browse.collectPage")}
-          label={t("browse.collectPageOf", { page: work.pages[page].sourcePage + 1 })}
-          at={{ left: left + width - 8, top: top + height - 8 }}
-          onClick={(e) => onCollect(work, { pages: [page], from: cardBefore(e.currentTarget) })}
-        >
-          <ArrowDownToLine size={14} strokeWidth={2} trigger="parent" />
-        </CornerButton>
-      )}
+      />
     </>
   );
 });

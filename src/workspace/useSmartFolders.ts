@@ -1,11 +1,11 @@
 import { isTrashScope } from "../library/trashScope";
-import { createContext, useState, type SetStateAction } from "react";
+import { createContext, useRef, useState, type SetStateAction } from "react";
 import type { SearchInput } from "../bindings/SearchInput";
 import type { SmartFolder } from "../bindings/SmartFolder";
 import type { SmartFolderEdit } from "../bindings/SmartFolderEdit";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
-import { createSmartFolder, editSmartFolder } from "../ipc/smartFolders";
+import { createSmartFolder, editSmartFolder, setSmartFolderScope } from "../ipc/smartFolders";
 import { useBackendMirror } from "../ipc/useBackendMirror";
 import type { SmartFolderLocation, SmartFolderRequest } from "../library/SmartFolderDialog";
 import { reconvertEagleSmartFolders } from "../state/eagleSmartFolders";
@@ -32,10 +32,16 @@ export type SmartFolderActions = {
   revealed: () => void;
 };
 
-/** 顶栏用的两样：“存为智能文件夹”的去处，打开智能文件夹时查找框前的条件条。 */
+/** 顶栏用的两样：“存为智能文件夹”的去处，打开智能文件夹时查找框前的纸签。 */
 export type SmartFolderTopbar = {
-  /** 正在看的智能文件夹：条件条读它的条件，点条件条开始编辑。 */
-  current: { folder: SmartFolder; libraryId: string; safe: boolean; edit: () => void } | null;
+  /** 正在看的智能文件夹：纸签写它的名字、范围与条件；`widen` 把收图范围改成整个图库，名称、位置与条件不变。 */
+  current: {
+    folder: SmartFolder;
+    libraryId: string;
+    safe: boolean;
+    edit: () => void;
+    widen: () => void;
+  } | null;
   save: { here: SmartFolderTarget | null; targets: SmartFolderTarget[]; saveAs: (libraryId: string) => void } | null;
 };
 
@@ -64,6 +70,7 @@ export function useSmartFolders({
   status,
   onOpenBrowse,
   onEdited,
+  onError,
 }: {
   safe: boolean;
   search: SearchInput;
@@ -75,10 +82,11 @@ export function useSmartFolders({
   onOpenBrowse: () => void;
   /** 条件或位置改好了：正在看它（或它的下级）时墙要重新查。 */
   onEdited: () => void;
+  onError: (error: unknown) => void;
 }) {
   const [dialog, setDialog] = useState<SmartFolderDialogState | null>(null);
   const [reveal, setReveal] = useState<SmartFolderActions["reveal"]>(null);
-  // 正在看的智能文件夹的条件（查找框前的条件条）；侧栏读的是同一份，不另报读取失败。
+  // 正在看的智能文件夹（查找框前的纸签）；侧栏读的是同一份，不另报读取失败。
   const viewing = workspaceScope.kind === "smartFolder" ? workspaceScope : null;
   const viewedList = useBackendMirror(smartFoldersMirror, viewing?.libraryId ?? "", SMART_FOLDERS_VISIBLE && !!viewing);
   const viewed = viewing ? viewedList.value?.find((f) => f.id === viewing.id) : undefined;
@@ -146,6 +154,22 @@ export function useSmartFolders({
       query: folder.query,
     });
 
+  // 收图范围的文件夹删掉以后，一步改成整个图库。连点两下只写一次：第二次的凭据已经旧了。
+  const rescoping = useRef(false);
+  const widen = (folder: SmartFolder, libraryId: string) => {
+    if (rescoping.current) return;
+    rescoping.current = true;
+    setSmartFolderScope(libraryId, folder.id, folder.editToken, { kind: "library" })
+      .then(() => {
+        refreshSmartFolders(libraryId);
+        reconvertEagleSmartFolders(libraryId);
+        onEdited();
+      }, onError)
+      .finally(() => {
+        rescoping.current = false;
+      });
+  };
+
   // 主动点一行、或刚建好时清空查找：智能文件夹的条件不放进查找框（Q114）。
   const open = (libraryId: string, id: string) => {
     changeSearch((prev) => ({ conditions: [], exact: prev.exact }));
@@ -184,7 +208,13 @@ export function useSmartFolders({
   const topbar: SmartFolderTopbar = {
     current:
       viewing && viewed
-        ? { folder: viewed, libraryId: viewing.libraryId, safe, edit: () => edit(viewed, viewing.libraryId) }
+        ? {
+            folder: viewed,
+            libraryId: viewing.libraryId,
+            safe,
+            edit: () => edit(viewed, viewing.libraryId),
+            widen: () => widen(viewed, viewing.libraryId),
+          }
         : null,
     /** 查找框有条件时“存为智能文件夹”去哪里；`here` 为空时要从 `targets` 里挑。 */
     save: canSave ? { here, targets, saveAs } : null,

@@ -112,6 +112,7 @@ export function usePixivSeal({
       setArriving(NONE);
       const sources = onScreenExplicit();
       if (!sources.length) {
+        f.clear();
         setHideExplicit(true);
         return;
       }

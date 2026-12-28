@@ -3,9 +3,10 @@ import { type ReactNode, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
 import { SaveDestinationDialog } from "../library/SaveDestination";
-import { DialogShell } from "../ui/DialogShell";
 import { ObjectSummary } from "../ui/ObjectSummary";
+import { BookmarkConfirm } from "./BookmarkConfirm";
 import { describeIntent, intentThumbs } from "./collectIntent";
+import { useViewReady } from "./HeldViews";
 import { PixivWall, type WallSection } from "./PixivWall";
 import { PixivStatus } from "./Status";
 import type { Collecting } from "./useCollect";
@@ -15,6 +16,9 @@ import type { FeedInteraction } from "./usePixivFeed";
 /** 墙下方的读取状态。 */
 export type WallStatus = {
   loading: boolean;
+  done: boolean;
+  /** “仅看未收”读满一轮，等画师手动继续。 */
+  resume?: () => void;
   /** 读页失败的原因。 */
   failed: unknown;
   retry: () => void;
@@ -59,6 +63,7 @@ export function WallView({
   useEffect(() => learn?.(allWorks.map((w) => [w.artist.userId, w.followed])), [allWorks, learn]);
   const { loading, failed, retry } = status;
   // 一件也没读到就失败了：和空状态同一个位置说原因，不留一面空墙加底下一行字。
+  useViewReady(allWorks.length > 0 || status.empty || (!loading && !!failed));
   const blank = !loading && !!failed && allWorks.length === 0;
   return (
     <PixivWall
@@ -71,6 +76,9 @@ export function WallView({
       onCollect={collecting.collect}
       onCollectMany={collecting.collectMany}
       batching={collecting.batching}
+      collectDisabled={collecting.collectDisabled}
+      batchDisabled={collecting.batchDisabled}
+      status={status}
       onNearEnd={onNearEnd}
       onArtist={onArtist}
       header={header}
@@ -88,33 +96,18 @@ export function WallView({
 /** 订阅页的墙、详情和查看器共用一次确认。只收藏时没有本地去向。 */
 export function CollectPrompts({ collecting, safe }: { collecting: Collecting; safe: boolean }) {
   const { t } = useTranslation("subscriptions");
-  const { t: common } = useTranslation("common");
   const { asking, cancel, confirm, remembered } = collecting;
   if (!asking) return null;
   const { title, facts, label, local } = describeIntent(t, asking);
   if (!local) {
     return (
-      <DialogShell
-        open
-        purpose="form"
-        title={t("browse.bookmark")}
-        onOpenChange={(open) => {
-          if (!open) cancel();
-        }}
-        footer={
-          <>
-            <span className="k-grow" />
-            <button type="button" className="k-btn" onClick={cancel}>
-              <span className="k-label">{common("saveDestination.cancel")}</span>
-            </button>
-            <button type="button" className="k-btn is-primary" onClick={() => void confirm(null)}>
-              <span className="k-label">{label}</span>
-            </button>
-          </>
-        }
-      >
-        <ObjectSummary compact title={title} facts={facts} thumbs={intentThumbs(asking, safe)} />
-      </DialogShell>
+      <BookmarkConfirm
+        steps={asking.steps}
+        batch={asking.batch}
+        safe={safe}
+        onConfirm={() => void confirm(null)}
+        onCancel={cancel}
+      />
     );
   }
   return (

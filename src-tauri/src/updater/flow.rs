@@ -8,6 +8,7 @@
 //! - 同通道并发检查只接受最后**发起**的那次（latest-check-wins），与完成先后无关。
 //! - 检查途中保留上一次的状态与对象，被接受的结果回来时一起换。
 //! - 不在安装中时，状态是 `Available` ⇔ 有可安装对象。
+//! - 安装只领取界面显示的那个版本；可安装对象已经换成别的就拒绝，不会装上画师没有确认的版本。
 //! - 同一时间只有一次安装在下载；领取被放下（失败、中断、future 被丢弃或 panic）后，对象还在就能重试。
 //!
 //! 对可安装对象 `U` 泛型：生产代码里是 `tauri_plugin_updater::Update`，测试里是 `&'static str`。
@@ -40,7 +41,7 @@ pub(super) enum CheckResult<U> {
 pub(super) enum InstallRefused {
     /// 已有一次安装在下载。
     Installing,
-    /// 没有可安装的对象。
+    /// 没有可安装的对象，或它已经不是请求的版本。
     NotPending,
 }
 
@@ -131,14 +132,19 @@ impl<U: Clone> UpdateFlow<U> {
         state.status = initial;
     }
 
-    /// 领取安装：已有一次在下载时 `Installing`，没有对象时 `NotPending`。
+    /// 领取安装 `version`：已有一次在下载时 `Installing`，没有对象或对象是别的版本时 `NotPending`。
+    /// 核对与领取在同一次加锁里，中间不会换成别的对象。
     /// 对象留在流程里（复制一份交出），失败后可以直接重试。
-    pub fn begin_install(&self) -> Result<InstallClaim<'_, U>, InstallRefused> {
+    pub fn begin_install(&self, version: &str) -> Result<InstallClaim<'_, U>, InstallRefused> {
         let mut state = lock(&self.inner);
         if state.installing {
             return Err(InstallRefused::Installing);
         }
-        let Some(update) = state.offer.clone() else {
+        let confirmed = matches!(
+            &state.status,
+            UpdateStatus::Available { version: offered, .. } if offered == version
+        );
+        let Some(update) = state.offer.clone().filter(|_| confirmed) else {
             return Err(InstallRefused::NotPending);
         };
         state.installing = true;
@@ -200,14 +206,23 @@ mod tests {
         }
     }
 
-    /// 领取一次安装，返回领到的对象，随即放下。
+    /// 状态里写着的可安装版本，即界面此刻显示的；没有时给一个不存在的版本。
+    fn shown(flow: &Flow) -> String {
+        match flow.status() {
+            UpdateStatus::Available { version, .. } => version,
+            _ => "none".to_owned(),
+        }
+    }
+
+    /// 按界面显示的版本领取一次安装，返回领到的对象，随即放下。
     fn install(flow: &Flow) -> Result<&'static str, InstallRefused> {
-        flow.begin_install().map(|claim| *claim.update())
+        flow.begin_install(&shown(flow))
+            .map(|claim| *claim.update())
     }
 
     /// 领取一次安装并持有；领不到时测试失败。
     fn hold(flow: &Flow) -> InstallClaim<'_, &'static str> {
-        match flow.begin_install() {
+        match flow.begin_install(&shown(flow)) {
             Ok(claim) => claim,
             Err(refused) => panic!("install refused: {refused:?}"),
         }
@@ -311,7 +326,7 @@ mod tests {
         let claim = hold(&flow);
         assert_eq!(*claim.update(), "v2");
         assert!(matches!(
-            flow.begin_install(),
+            flow.begin_install("v2"),
             Err(InstallRefused::Installing)
         ));
         assert_eq!(flow.status(), status_available("v2"));
@@ -342,7 +357,7 @@ mod tests {
         flow.channel_changed(UpdateStatus::Unchecked);
         assert_eq!(*claim.update(), "v2", "the claimed copy is unaffected");
         assert!(matches!(
-            flow.begin_install(),
+            flow.begin_install("v2"),
             Err(InstallRefused::Installing)
         ));
         drop(claim);
@@ -393,6 +408,36 @@ mod tests {
         assert_eq!(install(&flow), Ok("v2"));
     }
 
+    // 界面还显示旧版本时，可安装对象已经换成别的：拒绝，不会装上画师没有确认的版本。
+    #[test]
+    fn install_is_refused_when_the_offer_is_no_longer_the_confirmed_version() {
+        let flow = flow();
+        checked(&flow, "stable");
+        flow.channel_changed(UpdateStatus::Unchecked);
+        checked(&flow, "beta");
+        assert!(matches!(
+            flow.begin_install("stable"),
+            Err(InstallRefused::NotPending)
+        ));
+        assert_eq!(flow.status(), status_available("beta"));
+        assert_eq!(install(&flow), Ok("beta"));
+    }
+
+    // 下载途中查到了别的版本，下载失败后按旧版本重试：拒绝。
+    #[test]
+    fn retrying_the_old_version_after_the_offer_changed_is_refused() {
+        let flow = flow();
+        checked(&flow, "v1");
+        let claim = hold(&flow);
+        checked(&flow, "v2");
+        drop(claim);
+        assert!(matches!(
+            flow.begin_install("v1"),
+            Err(InstallRefused::NotPending)
+        ));
+        assert_eq!(install(&flow), Ok("v2"));
+    }
+
     // 检查途中保留上一次的状态与对象：这时点安装，装的是同通道已查到的对象。
     #[test]
     fn install_during_a_check_uses_the_offer_already_found() {
@@ -422,7 +467,7 @@ mod tests {
             flow.complete_check(ticket, result);
             assert_eq!(*claim.update(), "v1");
             assert!(matches!(
-                flow.begin_install(),
+                flow.begin_install("v1"),
                 Err(InstallRefused::Installing)
             ));
             drop(claim);

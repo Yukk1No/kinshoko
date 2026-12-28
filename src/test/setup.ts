@@ -21,6 +21,10 @@ vi.mock("@testing-library/react", async (original) => {
   };
 });
 
+// jsdom 没有空闲回调。默认永远不空闲：提前读页面这类事只在测它的用例里发生（App.startup-pages.test.tsx）。
+globalThis.requestIdleCallback ??= () => 0;
+globalThis.cancelIdleCallback ??= () => {};
+
 // findBy*/waitFor 默认只等 1 秒。Windows CI 上 76 个 jsdom 文件并行时，打开对话框、读取预览这类
 // 几步异步后才出现的元素偶尔超过 1 秒（ImportMenu、WorkspaceSources 先后因此失败），放宽到 5 秒。
 //

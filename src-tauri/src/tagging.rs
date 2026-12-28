@@ -131,6 +131,14 @@ pub fn setup<R: Runtime>(
     input
 }
 
+pub(crate) fn with_tagging<R: Runtime>(app: &AppHandle<R>, action: impl FnOnce(&Tagging)) {
+    if let Some(state) = app.try_state::<TaggingState>()
+        && let Some(tagging) = &state.tagging
+    {
+        action(tagging);
+    }
+}
+
 fn changed(last: &mut Option<TaggingSnapshot>, snapshot: TaggingSnapshot) -> Option<AppNotice> {
     if last.as_ref() == Some(&snapshot) {
         return None;
@@ -174,9 +182,9 @@ fn start<R: Runtime>(
         app: app.clone(),
         configured: Mutex::default(),
     };
-    Some(Tagging::start_with_input(
+    Some(Tagging::start_process_with_input(
         Arc::new(libraries),
-        Arc::new(tagger),
+        tagger,
         config,
     ))
 }
@@ -200,7 +208,7 @@ pub fn release<R: Runtime>(app: &AppHandle<R>, library_id: &str) {
 /// 系统报告的通知状态（全屏程序、演示模式、忙碌等，#212；报告不了 Windows 设置里的“请勿打扰”开关）；读不到时为 `None`。
 #[cfg(windows)]
 #[allow(unsafe_code)]
-fn user_notification_state() -> Option<UserNotificationState> {
+pub(crate) fn user_notification_state() -> Option<UserNotificationState> {
     let mut state = 0;
     // SAFETY：只写入本函数持有的 `state`。
     let hr = unsafe { windows_sys::Win32::UI::Shell::SHQueryUserNotificationState(&mut state) };

@@ -145,19 +145,37 @@ it.each([false, true])("retires the context-menu preview when the safety view ch
   backend.on("preview_permanent_delete_batch", [{ libraryId: "L1", preview, error: null }]);
   const view = render(<Harness safe={false} />);
   act(() => api.purge(batch ? [card("1"), card("2")] : [card("1")]));
-  const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+  const confirm = await screen.findByRole("button", { name: "永久删除 1 张" });
   await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+  expect(screen.getByRole("alertdialog").querySelector("img")?.src).toContain("L1/i1/");
   view.rerender(<Harness safe />);
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(calls("permanent_delete")).toHaveLength(0);
   expect(calls("permanent_delete_batch")).toHaveLength(0);
 });
 
+it("only draws the visibility-checked preview, never the original cards or their titles", async () => {
+  const imageIds = Array.from({ length: 12 }, (_, i) => `visible-${i}`);
+  backend.on("preview_permanent_delete_batch", [
+    { libraryId: "L1", preview: { imageIds, groups: [], token: "checked" }, error: null },
+    { libraryId: "L2", preview: null, error: { code: "unknownImage" } },
+  ]);
+  render(<Harness safe />);
+  const sealed = { ...card("sealed", "L2"), adult: true, originalName: "private-title" };
+  act(() => api.purge([...imageIds.map((id) => card(id)), sealed]));
+  await screen.findByRole("button", { name: "永久删除 12 张" });
+  const dialog = screen.getByRole("alertdialog");
+  expect(dialog.innerHTML).not.toMatch(/sealed|private-title/);
+  expect(dialog.querySelectorAll("img")).toHaveLength(5);
+  expect(dialog.querySelector("[data-more]")?.getAttribute("data-more")).toBe("+7");
+  expect(dialog.querySelector("img")?.src).toContain("L1/visible-0/");
+});
+
 it("一张图的彻底删除按它显示的来源预览并确认", async () => {
   backend.on("preview_permanent_delete", { imageIds: ["i1"], groups: [], token: "t" });
   render(<Harness />);
   act(() => api.purge([card("1")]));
-  fireEvent.click(await screen.findByRole("button", { name: "确认永久删除" }));
+  fireEvent.click(await screen.findByRole("button", { name: "永久删除 1 张" }));
   await waitFor(() => expect(calls("permanent_delete")).not.toEqual([]));
   expect(calls("permanent_delete")[0]!.args).toMatchObject({ libraryId: "L1", ids: ["i1"], token: "t" });
 });
@@ -178,7 +196,8 @@ it("跨图库的多张彻底删除：按图库分组预览，列出受影响的�
   render(<Harness onClearSelection={onClearSelection} onChanged={onChanged} onError={onError} />);
   act(() => api.purge([named("1", "L1", "工作参考"), named("2", "L2", "私人收藏"), named("3", "L2", "私人收藏")]));
   expect(await screen.findByText("永久删除这 3 张图？原图与整理结果都会删除，无法恢复。")).toBeTruthy();
-  expect(screen.getByText("姿势（1 张）")).toBeTruthy();
+  expect(screen.getByText("姿势")).toBeTruthy();
+  expect(screen.getByText("缺 1 张")).toBeTruthy();
   expect(calls("preview_permanent_delete_batch")[0]!.args).toEqual({
     targets: [
       { libraryId: "L1", imageId: "i1" },
@@ -186,7 +205,7 @@ it("跨图库的多张彻底删除：按图库分组预览，列出受影响的�
       { libraryId: "L2", imageId: "i3" },
     ],
   });
-  fireEvent.click(screen.getByRole("button", { name: "确认永久删除" }));
+  fireEvent.click(screen.getByRole("button", { name: "永久删除 3 张" }));
   await waitFor(() => expect(onClearSelection).toHaveBeenCalled());
   expect(calls("permanent_delete_batch")[0]!.args).toEqual({
     groups: [
@@ -212,7 +231,7 @@ it("某个图库断连时其他图库照常删除，并按图库报告没完成�
   act(() => api.purge([named("1", "L1", "工作参考"), named("2", "L2", "私人收藏"), named("3", "L3", "移动盘")]));
   expect(await screen.findByText("永久删除这 2 张图？原图与整理结果都会删除，无法恢复。")).toBeTruthy();
   expect(screen.getByText("「私人收藏」的 1 张这次无法删除：图库暂时无法连接：E:\\私人收藏")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "确认永久删除" }));
+  fireEvent.click(screen.getByRole("button", { name: "永久删除 2 张" }));
   await waitFor(() => expect(onError).toHaveBeenCalled());
   expect(calls("permanent_delete_batch")[0]!.args).toEqual({
     groups: [
@@ -251,7 +270,7 @@ it("部分图库已删除、其他图库预览过期时取消重新列出：已�
     onChanged = vi.fn();
   render(<Harness onClearSelection={onClearSelection} onChanged={onChanged} />);
   act(() => api.purge([named("1", "L1", "工作参考"), named("2", "L2", "私人收藏")]));
-  fireEvent.click(await screen.findByRole("button", { name: "确认永久删除" }));
+  fireEvent.click(await screen.findByRole("button", { name: "永久删除 2 张" }));
   expect(await screen.findByText("回收站或参考组刚有变化，已按最新情况重新列出。")).toBeTruthy();
   await screen.findByText("永久删除这 1 张图？原图与整理结果都会删除，无法恢复。");
   fireEvent.click(screen.getByRole("button", { name: "取消" }));

@@ -125,6 +125,41 @@ describe("DialogShell", () => {
     expect(screen.getByRole("button", { name: "恢复" }).closest(".k-dialog-foot")?.parentElement).toBe(dialog);
   });
 
+  it("永久删除的警告、预览和图库选择共用滚动正文，标题和操作留在外面", async () => {
+    function Sample() {
+      const cancel = useRef<HTMLButtonElement>(null);
+      return (
+        <AlertDialog
+          open
+          onOpenChange={() => {}}
+          title="永久删除"
+          description="删除后不能恢复。"
+          cancelRef={cancel}
+          footer={
+            <>
+              <button type="button" ref={cancel}>
+                取消
+              </button>
+              <button type="button">确认删除</button>
+            </>
+          }
+        >
+          <div className="insp-strip" />
+          <input type="checkbox" aria-label="图库" />
+        </AlertDialog>
+      );
+    }
+    render(<Sample />);
+    const dialog = await screen.findByRole("alertdialog", { name: "永久删除", description: "删除后不能恢复。" });
+    const body = dialog.querySelector(".k-dialog-body[data-k-scroll-viewport]");
+    expect(body?.firstElementChild).toBe(screen.getByText("删除后不能恢复。"));
+    expect(body?.querySelector(".insp-strip")).toBeTruthy();
+    expect(body?.contains(screen.getByRole("checkbox"))).toBe(true);
+    expect(dialog.querySelector(":scope > .k-dialog-head")?.textContent).toBe("永久删除");
+    expect(dialog.querySelectorAll(":scope > .k-dialog-foot button")).toHaveLength(2);
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "取消" })));
+  });
+
   it("提醒对话框用同一套头部、正文与底栏", async () => {
     function Sample() {
       const cancel = useRef<HTMLButtonElement>(null);

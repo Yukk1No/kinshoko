@@ -9,6 +9,7 @@ import {
   detail,
   backend,
   sent,
+  side,
   selectionPanel,
   selectionBar,
   expandLibrary,
@@ -18,6 +19,66 @@ import type { Args } from "./test/backend";
 
 describe("整理", () => {
   const card = (id: string) => document.querySelector<HTMLElement>(`[data-id="${id}"]`)!;
+
+  it("文件夹名单在查找条件改变后才读到，旧条件树还在时也不能弹出名单", async () => {
+    const fake = backend(library);
+    render(<App />);
+    await screen.findAllByRole("img");
+    const sidebar = Promise.withResolvers<typeof side>();
+    const resolving = Promise.withResolvers<{ conditions: [] }>();
+    fake.on("workspace_sidebar", () => sidebar.promise);
+    fake.on("workspace_resolve", () => resolving.promise);
+    const reads = sent("workspace_sidebar").length;
+    fireEvent.contextMenu(card("a"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "加入文件夹…" }));
+    await waitFor(() => expect(sent("workspace_sidebar").length).toBeGreaterThan(reads));
+    const input = await screen.findByRole("combobox", { name: "查找参考图" });
+    fireEvent.change(input, { target: { value: "某某" } });
+    await screen.findAllByRole("option");
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(sent("workspace_resolve").length).toBeGreaterThan(0));
+    await act(async () => sidebar.resolve(side));
+    await act(async () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
+    expect(document.querySelector(".selection-folder-picker")).toBeNull();
+    await act(async () => resolving.resolve({ conditions: [] }));
+    expect(sent("workspace_move_to_folder")).toEqual([]);
+  });
+
+  it.each(["右键", "浮条"])("%s从当前文件夹移走后，撤销交回同一批来源和原归属", async (entry) => {
+    const fake = backend(library);
+    fake.on("workspace_undo_move_to_folder", null);
+    render(<App />);
+    await expandLibrary();
+    fireEvent.click(await screen.findByRole("button", { name: "人物（1 张）" }));
+    await waitFor(() => expect(card("b")).toBeTruthy());
+    const ids = entry === "右键" ? ["a"] : ["a", "b"];
+    const targets = ids.map((id) => ({ libraryId: "L1", imageId: id, contentId: id }));
+    const moves = ids.map((imageId) => ({
+      imageId,
+      before: [
+        { folderId: "F1", addedAt: 123, decided: true },
+        { folderId: "F2", addedAt: null, decided: null },
+      ],
+    }));
+    fake.on("workspace_move_to_folder", moves);
+    if (entry === "右键") {
+      fireEvent.contextMenu(card("a"));
+      fireEvent.click(await screen.findByRole("menuitem", { name: "移到文件夹…" }));
+    } else {
+      fireEvent.click(card("a"));
+      fireEvent.click(card("b"), { ctrlKey: true });
+      const put = await screen.findByRole("button", { name: "移到文件夹" });
+      await waitFor(() => expect(put).toHaveProperty("disabled", false));
+      fireEvent.click(put);
+    }
+    fireEvent.click(await screen.findByRole("option", { name: /发型/ }));
+    expect(await screen.findByText("已移到「发型」")).toBeTruthy();
+    expect(sent("workspace_move_to_folder")).toMatchObject([{ libraryId: "L1", targets, folderId: "F2", from: "F1" }]);
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    await waitFor(() =>
+      expect(sent("workspace_undo_move_to_folder")).toMatchObject([{ libraryId: "L1", targets, moves }]),
+    );
+  });
 
   it("核对文件夹成员期间改为单选另一张，旧悬浮栏不能再移出或清空选择", async () => {
     const items = [...page.cards, { ...page.cards[0], id: "c" }];
@@ -253,13 +314,14 @@ describe("整理", () => {
     // 没有受影响的参考组：直接确认。
     expect(await screen.findByText(/永久删除这 1 张图/)).toBeTruthy();
     expect(screen.queryByLabelText("受影响的参考组")).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "确认永久删除" }));
+    fireEvent.click(screen.getByRole("button", { name: "永久删除 1 张" }));
 
     // 预览之后有参考组用上了这张图：被拒绝，重新列出后再确认。
     const list = await screen.findByLabelText("受影响的参考组");
-    expect(within(list).getByText("手的参考（1 张）")).toBeTruthy();
+    expect(within(list).getByText("手的参考")).toBeTruthy();
+    expect(within(list).getByText("缺 1 张")).toBeTruthy();
     expect(screen.getByText(/刚有变化/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "确认永久删除" }));
+    fireEvent.click(screen.getByRole("button", { name: "永久删除 1 张" }));
     await waitFor(() =>
       expect(sent("permanent_delete")).toMatchObject([
         { libraryId: "L1", ids: ["a"], token: "T1" },
@@ -293,7 +355,7 @@ describe("整理", () => {
     expect(dialog.closest("[inert], [aria-hidden='true']")).toBeNull();
     expect(dialog.closest("aside")).toBeNull();
     expect(within(dialog).getByText(/永久删除这 1 张图/)).toBeTruthy();
-    const confirm = within(dialog).getByRole("button", { name: "确认永久删除" });
+    const confirm = within(dialog).getByRole("button", { name: "永久删除 1 张" });
     expect(confirm.className).toContain("k-btn");
     expect(confirm.className).toContain("is-danger");
     fireEvent.click(confirm);
@@ -306,7 +368,7 @@ describe("整理", () => {
     render(<App />);
     await screen.findAllByRole("img");
     fireEvent.keyDown(card("a"), { key: " " });
-    expect(within(await screen.findByRole("region", { name: "所在文件夹" })).getByText("人物")).toBeTruthy();
+    expect(within(await screen.findByRole("list", { name: "所在文件夹" })).getByText("人物")).toBeTruthy();
 
     fireEvent.change(screen.getByLabelText("备注"), { target: { value: "看左手" } });
     fireEvent.click(screen.getByRole("button", { name: "保存备注" }));

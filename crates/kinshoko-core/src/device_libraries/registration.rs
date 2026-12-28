@@ -6,6 +6,17 @@ use super::{DeviceLibraries, DeviceLibraryError, LibraryRegistration};
 use crate::library::LibraryInfo;
 use crate::{Library, RegisteredLibrary};
 
+/// 恢复出的资料库：恢复时定下的身份与位置。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoredLocation {
+    pub id: String,
+    pub root: PathBuf,
+}
+
+/// 核对过、等着写进登记表的资料库。只从 [`DeviceLibraries::inspect_restored`] 得到。
+#[derive(Debug)]
+pub struct InspectedLibraries(Vec<LibraryInfo>);
+
 impl DeviceLibraries {
     pub fn registrations(&self) -> Vec<LibraryRegistration> {
         Self::inspect_registrations(self.libraries())
@@ -58,18 +69,40 @@ impl DeviceLibraries {
         Ok(registration(info))
     }
 
-    /// 一次登记多个资料库，规则同 [`Self::add_registration`]。先核对全部位置，再一次写进登记表：
-    /// 任何一个失败时一个也不登记，不会留下写了一半的登记表（#888）。
+    /// 核对恢复出的资料库都还在原处、身份没变，用不了的连同原因交回；已在 `registered` 里的跳过。要读
+    /// 磁盘，位置可能在断开的网络盘上：调用方先放开登记表的锁，核对完再交给 [`Self::add_registrations`]。
+    pub fn inspect_restored(
+        registered: &[RegisteredLibrary],
+        restored: &[RestoredLocation],
+    ) -> (
+        InspectedLibraries,
+        Vec<(RestoredLocation, DeviceLibraryError)>,
+    ) {
+        let mut usable = Vec::new();
+        let mut unavailable = Vec::new();
+        for entry in restored {
+            if registered.iter().any(|l| l.id == entry.id) {
+                continue;
+            }
+            match Self::inspect(&entry.root, Some(&entry.id)) {
+                Ok(info) => usable.push(info),
+                Err(error) => unavailable.push((entry.clone(), error)),
+            }
+        }
+        (InspectedLibraries(usable), unavailable)
+    }
+
+    /// 把核对过的资料库一次写进登记表，返回新写进的个数；写不进去时一个也不登记（#888）。不读资料库，
+    /// 可以在锁里调用。
+    ///
+    /// 可以重复调用：已经登记的跳过，不改它现在的位置（核对期间画师可能已自己打开或移动过它）。
     pub fn add_registrations(
         &mut self,
-        roots: &[impl AsRef<Path>],
-    ) -> Result<Vec<RegisteredLibrary>, DeviceLibraryError> {
-        let infos = roots
-            .iter()
-            .map(|root| Self::inspect(root.as_ref(), None))
-            .collect::<Result<Vec<_>, _>>()?;
+        InspectedLibraries(mut infos): InspectedLibraries,
+    ) -> Result<usize, DeviceLibraryError> {
+        infos.retain(|info| !self.libraries().iter().any(|l| l.id == info.id));
         self.device.add_all(&infos)?;
-        Ok(infos.into_iter().map(registration).collect())
+        Ok(infos.len())
     }
 
     /// Upgrade exactly the confirmed registration, including an inactive restored

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { Viewer } from "./Viewer";
 import { SelectionPanel } from "../library/SelectionPanel";
@@ -55,7 +55,8 @@ describe("查看器详情镜像（#794）", () => {
       </>,
     );
 
-    await waitFor(() => expect(screen.getAllByText("img.png")).toHaveLength(2));
+    await screen.findByRole("heading", { name: "img.png" });
+    expect(await within(screen.getByRole("region", { name: "原图查看器" })).findByText("img.png")).toBeTruthy();
     expect(backend.calls("image")).toHaveLength(1);
   });
 

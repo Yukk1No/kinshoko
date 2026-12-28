@@ -4,9 +4,9 @@ use super::{Error, SmartFolderReference, SmartFolderReferenceKind as Kind};
 use crate::library::{folders, tag_definitions};
 use crate::search::{SearchInput, TermInput};
 use crate::tag_catalog::{CatalogInspection, content_definition};
-use rusqlite::{Connection, OptionalExtension, Transaction};
+use rusqlite::{Connection, Transaction};
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 const VERSION: u32 = 1;
 
@@ -62,25 +62,123 @@ pub(in crate::library) fn encode(query: SearchInput) -> Result<String, Error> {
     .map_err(Error::SmartFolderQuery)
 }
 
-pub(super) fn read<'a>(
-    conn: &Connection,
-    raw: &str,
-    current_tag: impl Fn(&str) -> Option<&'a str>,
-) -> Result<(SearchInput, Vec<SmartFolderReference>), Error> {
-    let mut query = decode(raw)?;
-    let mut missing = Vec::new();
-    let mut tags = conn.prepare_cached(
-        "SELECT d.catalog_id FROM tag_definition_dependency d JOIN tag t ON t.id=d.local_tag_id WHERE d.local_tag_id=?1",
-    )?;
-    visit(&mut query, |condition, term, kind, id| {
-        if kind == Kind::Folder {
-            match folders::ensure_folder(conn, id) {
-                Ok(()) => return Ok(()),
-                Err(Error::UnknownFolder) => (),
-                Err(error) => return Err(error),
+/// v30 merged local tags without updating saved searches. The merge writer
+/// redirects earlier merges to the final target, so only replace missing IDs
+/// with a recorded, live target. Deleted folders can still be restored.
+pub(in crate::library) fn repair_merged_tags(tx: &Transaction) -> rusqlite_migration::HookResult {
+    let targets = tx
+        .prepare(
+            "SELECT m.from_tag,m.to_tag FROM tag_merge m JOIN tag t ON t.id=m.to_tag
+             WHERE NOT EXISTS (SELECT 1 FROM tag WHERE id=m.from_tag)",
+        )?
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect::<rusqlite::Result<BTreeMap<String, String>>>()?;
+    if targets.is_empty() {
+        return Ok(());
+    }
+
+    let hook_error = |e: Error| rusqlite_migration::HookError::Hook(e.to_string());
+    let mut updates = Vec::new();
+    let mut stmt = tx.prepare("SELECT id,query FROM smart_folder")?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let raw: String = row.get(1)?;
+        // Preserve unsupported or malformed queries without blocking library open.
+        let Ok(mut query) = decode(&raw) else {
+            continue;
+        };
+        let mut changed = false;
+        visit(&mut query, |_, _, kind, id| {
+            if kind != Kind::Folder
+                && let Some(target) = targets.get(id)
+            {
+                id.clone_from(target);
+                changed = true;
             }
-        } else if let Some(shared_id) = tags.query_row([&*id], |row| row.get(0)).optional()? {
-            *id = current_tag(id).map(str::to_owned).unwrap_or(shared_id);
+            Ok(())
+        })
+        .map_err(hook_error)?;
+        if changed {
+            updates.push((row.get::<_, String>(0)?, encode(query).map_err(hook_error)?));
+        }
+    }
+    let mut update = tx.prepare("UPDATE smart_folder SET query=?2 WHERE id=?1")?;
+    for (id, query) in updates {
+        update.execute([id, query])?;
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+pub(super) struct ReferenceIds {
+    tags: BTreeSet<String>,
+    pub(super) folders: HashSet<String>,
+}
+
+impl ReferenceIds {
+    pub(super) fn collect(&mut self, query: &mut SearchInput) -> Result<(), Error> {
+        visit(query, |_, _, kind, id| {
+            if kind == Kind::Folder {
+                self.folders.insert(id.clone());
+            } else {
+                self.tags.insert(id.clone());
+            }
+            Ok(())
+        })
+    }
+
+    pub(super) fn load<'a>(
+        self,
+        conn: &Connection,
+        current_tag: impl Fn(&str) -> Option<&'a str>,
+    ) -> Result<References, Error> {
+        let mut tags = BTreeMap::new();
+        if !self.tags.is_empty() {
+            let ids = serde_json::to_string(&self.tags).map_err(Error::SmartFolderQuery)?;
+            let mut stmt = conn.prepare(
+                "SELECT d.local_tag_id,d.catalog_id FROM json_each(?1) j
+                 JOIN tag_definition_dependency d ON d.local_tag_id=j.value
+                 JOIN tag t ON t.id=d.local_tag_id",
+            )?;
+            let mut rows = stmt.query([ids])?;
+            while let Some(row) = rows.next()? {
+                let local: String = row.get(0)?;
+                let shared = current_tag(&local)
+                    .map(str::to_owned)
+                    .unwrap_or(row.get(1)?);
+                tags.insert(local, shared);
+            }
+        }
+        let mut folders = HashSet::new();
+        if !self.folders.is_empty() {
+            let ids = serde_json::to_string(&self.folders).map_err(Error::SmartFolderQuery)?;
+            folders = conn
+                .prepare("SELECT f.id FROM json_each(?1) j JOIN folder f ON f.id=j.value")?
+                .query_map([ids], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()?;
+        }
+        Ok(References { tags, folders })
+    }
+}
+
+pub(super) struct References {
+    pub(super) tags: BTreeMap<String, String>,
+    pub(super) folders: HashSet<String>,
+}
+
+pub(super) fn apply(
+    query: &mut SearchInput,
+    tags: &BTreeMap<String, String>,
+    folders: &HashSet<String>,
+) -> Result<Vec<SmartFolderReference>, Error> {
+    let mut missing = Vec::new();
+    visit(query, |condition, term, kind, id| {
+        if kind == Kind::Folder {
+            if folders.contains(id) {
+                return Ok(());
+            }
+        } else if let Some(shared) = tags.get(id) {
+            id.clone_from(shared);
             return Ok(());
         }
         missing.push(SmartFolderReference {
@@ -91,6 +189,18 @@ pub(super) fn read<'a>(
         });
         Ok(())
     })?;
+    Ok(missing)
+}
+
+pub(super) fn read(
+    conn: &Connection,
+    raw: &str,
+) -> Result<(SearchInput, Vec<SmartFolderReference>), Error> {
+    let mut query = decode(raw)?;
+    let mut ids = ReferenceIds::default();
+    ids.collect(&mut query)?;
+    let refs = ids.load(conn, |_| None)?;
+    let missing = apply(&mut query, &refs.tags, &refs.folders)?;
     Ok((query, missing))
 }
 
@@ -104,7 +214,7 @@ pub(super) fn save(
     // An edit can keep old dangling references, including dismissed tags. New
     // dangling references would otherwise save a different search from the input.
     let previously_missing: BTreeSet<_> = if let Some(raw) = previous {
-        read(tx, raw, |_| None)?
+        read(tx, raw)?
             .1
             .into_iter()
             .map(|entry| (entry.kind, entry.id))

@@ -16,7 +16,7 @@ use super::{Orchestra, SaveField};
 /// 整组操作的状态。
 #[derive(Debug, Default)]
 pub(super) struct Group {
-    /// Alt 按着（键盘钩子报的，指针事件也带着）。
+    /// Alt 按着（键盘钩子报的，指针事件也带着）。游戏在前台时 Alt 归它，算没按着。
     alt: bool,
     /// 光标停在哪张钉图上（鼠标、笔悬停）。
     hover: Option<PinId>,
@@ -58,6 +58,7 @@ impl Group {
 impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     /// Alt 按下或松开（键盘钩子、指针事件）。
     pub(super) fn alt_changed(&mut self, held: bool) {
+        let held = held && !self.game.get();
         if self.group.alt != held {
             self.group.alt = held;
             if !held {
@@ -96,23 +97,22 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let at = (f64::from(at.0), f64::from(at.1));
         // 从此刻看到的样子拖（缩放动画中途按下时，抓住的点留在指针下，与单张拖动相同）。
         let ms = self.ms(self.now);
-        let shown: Vec<kinshoko_core::desktop::SavedPin> = self
+        let shown = self
             .pins
             .values()
             .filter(|l| !l.closing && !l.tucked)
             .map(|l| {
-                let mut pin = l.pin.clone();
+                let mut placement = l.pin.placement;
                 let seen = l.motion.at(ms).snap();
-                let home = pin.rect();
+                let home = l.pin.rect();
                 if home.width > 0 && seen.width > 0 {
-                    pin.placement.scale *= f64::from(seen.width) / f64::from(home.width);
+                    placement.scale *= f64::from(seen.width) / f64::from(home.width);
                 }
-                pin.placement.x = seen.x;
-                pin.placement.y = seen.y;
-                pin
-            })
-            .collect();
-        let grab = GroupGrab::new(&shown, at);
+                placement.x = seen.x;
+                placement.y = seen.y;
+                (&l.pin, placement)
+            });
+        let grab = GroupGrab::from_placements(shown, at);
         self.group.armed = false;
         self.group.wheel = None;
         self.group.drag = Some((pin, grab));
@@ -160,20 +160,15 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     }
 
     fn place_group(&mut self, grab: &GroupGrab, offset: (i32, i32), factor: f64, ms: u32) {
-        let ids: Vec<PinId> = self
-            .pins
-            .iter()
-            .filter(|(_, l)| !l.closing && grab.ids().any(|k| k == l.key))
-            .map(|(id, _)| *id)
-            .collect();
-        for id in ids {
-            let live = self.pins.get_mut(&id).expect("上面找到");
-            let mut next = live.pin.clone();
-            if !grab.place(&mut next, offset, factor) || next.placement == live.pin.placement {
+        let mut changed = Vec::new();
+        for (&id, live) in &mut self.pins {
+            if live.closing || live.tucked || !grab.place(&mut live.pin, offset, factor) {
                 continue;
             }
-            live.pin.placement = next.placement;
             live.anchor = None;
+            changed.push(id);
+        }
+        for id in changed {
             self.changed(id, ms, Some(SaveField::Placement));
         }
     }

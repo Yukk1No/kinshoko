@@ -5,7 +5,7 @@
 界面令牌只在两份令牌文件的 `:root` 里，档位见 [scales.md](scales.md)：
 
 - `src/styles/tokens.css`：基础令牌。颜色、封印书的 `--seal-acc`、圆角、控件与页面骨架高度、层级、动效时长、凹槽、毛玻璃与弹出层模糊（`--popup-blur`），以及全局减弱动效规则。
-- `src/styles/tokens-materials.css`：由基础令牌合成的材质。滑条与圆钮、实体按钮、主纸与纸边、折痕、拿起与落点、图库托盘、主次按钮，订阅页的画布卡片（`--canvas-card*`、`--thumb-empty`）与单画师页卷首名片（`--hero-lift`）、顶行玻璃岛（`--island-lift`、`--seg-thumb-in-glass*`）与 Dock 头像细环（`--dock-avatar-ring`），以及连续圆角（`corner-shape: superellipse`）与它的正圆排除名单。它在入口里紧跟 `tokens.css` 导入，同属 `tokens` 层。
+- `src/styles/tokens-materials.css`：由基础令牌合成的材质。滑条与圆钮、实体按钮、主纸与纸边、折痕、拿起与落点、图库托盘、主次按钮，订阅页的画布卡片（`--canvas-card*`、`--thumb-empty`）与单画师页卷首名片（`--hero-lift`）、顶行玻璃岛（`--island-lift`、`--seg-thumb-in-glass*`）与 Dock 头像细环（`--dock-avatar-ring`），图片四角的标记（`--mark-flat`、`--mark-edge` 平贴，`--mark-up`、`--mark-lift` 浮起），钉图右键菜单顶部的凹槽与十格透明度（`--pin-slot*`、`--pin-key-*`、`--pin-cell-*`），以及连续圆角（`corner-shape: superellipse`）与它的正圆排除名单。它在入口里紧跟 `tokens.css` 导入，同属 `tokens` 层。
 - 两份各自不超过 20 KB（`src/styles/tokensSize.styles.test.ts`）；层级、页面骨架高度、模糊与减弱动效必须留在 `tokens.css`。
 - 改颜色只改令牌文件。其他样式表只写 `var(--token)`，不写十六进制颜色。
 - `src/styles/tokens.styles.test.ts` 扫描 `src/` 下所有样式表，在两份令牌文件之外发现写死的颜色就失败：十六进制、颜色名，以及直接写数值的 `rgb()`、`hsl()`、`oklch()` 等颜色函数都算；`color-mix()` 里混令牌可以。确有理由写死的，列进该测试的例外并写明理由。同一份测试也不让别的样式表给令牌另取值，或让同一个令牌在 `:root` 里写两次。
@@ -33,7 +33,7 @@
 | `--warn`、`--warn-strong`、`--warn-soft` | 要画师处理的问题 | 琥珀橙 `#a14f12`，胶囊字 `#7c3a0e` 配 `#fbeadb` | `#ec9a56`，胶囊字 `#f6b885` 配 `rgba(236, 154, 86, 0.14)` |
 
 - 强调色用描边加浅底认出来，如 `.chip.pick.is-on`。
-- 人工色只用在 `.k-pill.is-mine`：浅底配 `--manual-strong` 字。标签不用人工色，标签按可信度分三档（见 [components.md](components.md)“详情面板的标签”）。
+- 人工色只用在 `.k-pill.is-mine`：浅底配 `--manual-strong` 字。标签不用人工色，标签按可信度分三档（见 [inspector.md](inspector.md)“标签”）。
 - 警告在文字、胶囊和圆点处一律带警告图标（`WarnIcon`，Kubai `TriangleAlert`，跟文字同色）。
 - 琥珀橙和危险红（日 `#b23a3a`、夜 `#f08a8a`）色相只差约 26°，所以警告不能只靠颜色。
 - `StatusPill tone="warn"` 默认带图标；其他地方在文字前放 `<WarnIcon />`。本身就是图标的地方（订阅行失败、打标“有图没有完成”的状态图标）不另加。
@@ -48,17 +48,19 @@
 | `--danger-solid` | 确认对话框里的红色实底按钮、缩略图上“移出”小圆盘的悬停 | `#b23a3a` | `#c94a4a` |
 | `--danger-strong`、`--danger-soft` | 安静危险按钮（`.k-btn.is-quiet.is-danger`、`.k-icon-btn.is-danger`）悬停、按下时的字与浅底 | `#8d2525` 配 10% 红 | `#f6a6a6` 配 14% 红 |
 
-- 常驻界面里能撤销的清理（参考组的“移出已关闭”）平时不挂红，用 `--ink-2`；只在悬停、按下时出浅红底深红字。红色实底只留给确认对话框。
+- 常驻界面里能撤销的清理（标签分组里的删除）平时不挂红，用 `--ink-2`；只在悬停、按下时出浅红底深红字。红色实底只留给确认对话框。
 - `--danger-strong` 叠在 `--danger-soft` 上，落在 `bg`、`surface`、`surface-2`、`sunken` 上都过 4.5:1；它不和 `--warn-strong` 共用一个值。`src/styles/tokens.styles.test.ts` 检查这两条。
 
 ## 纸感表面
+
+中性画布上的实心卡片在 `:hover` 和 `:active` 时也要保留实底，不得用半透明的 `--hover` 或 `--press` 覆盖底色。搜索画师卡静止用 `--canvas-card`，悬停用 `--canvas-card-hover`，按下用 `--paper-1`。
 
 对话框、浮层、设置页与它们里面的分组按三层纸叠：先用面的深浅分组，不靠边框和分隔线。
 
 | 令牌 | 层 | 日间 | 夜间 | 用在哪里 |
 | --- | --- | --- | --- | --- |
 | `--paper-0` | 0 纸 | `--surface` 的别名 | `--surface` 的别名 | 对话框、选择浮层、菜单的底；设置窗的导航与右栏两张纸同色（直接写 `--surface`） |
-| `--paper-1` | 1 沙 | `#f4efe6` | `#2d2a41` | 无外框的分组面（设置组、名单、勾选列表、带说明的单选、对象摘要、智能文件夹的“自动收集工作台”）、分段槽所在的面、选择浮层的查找框 |
+| `--paper-1` | 1 沙 | `#f4efe6` | `#2d2a41` | 无外框的分组面（设置组、名单、勾选列表、带说明的单选、对象摘要、详情面板的事实托盘、智能文件夹的“自动收集工作台”）、分段槽所在的面、选择浮层的查找框 |
 | `--paper-2` | 2 控件 | `#ffffff` | `#34314b` | 分组面里的输入框、分段的浮起滑块、常用标签卡 |
 
 - 设置窗的外框不在这三层里：它是桌面 `--desk`，两张纸放在上面，见 [主窗口的质感](main-window-material.md#设置窗里的两张纸)。

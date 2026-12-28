@@ -3,7 +3,12 @@ import type { usePaneFold } from "./paneFit";
 import type { PanelSlide } from "./usePanelSlide";
 
 /** 开合只更新纸的外框和图片墙。静态页面不提供布局，左栏由页面自己控制。 */
-type Layout = ReturnType<typeof usePaneFold> & { open: boolean; panelSlide: PanelSlide | null };
+type Layout = ReturnType<typeof usePaneFold> & {
+  open: boolean;
+  /** 侧栏只在拖着文件时临时滑开，主区整块平移，不重新排版。 */
+  borrowed?: boolean;
+  panelSlide: PanelSlide | null;
+};
 export const PaneLayout = createContext<Layout | undefined>(undefined);
 
 /**
@@ -62,10 +67,10 @@ export function SideSheet({
 }
 
 export function SlidingMain({ children }: { children: ReactNode }) {
-  const { sidebar } = useContext(PaneLayout)!;
+  const { sidebar, borrowed } = useContext(PaneLayout)!;
   return (
     <div className="main-shadow" style={{ "--sidebar-offset": `${sidebar}px` } as CSSProperties}>
-      <div className="main-clip">
+      <div className="main-clip" data-borrowed={borrowed || undefined}>
         <main className="app-main main">{children}</main>
       </div>
     </div>

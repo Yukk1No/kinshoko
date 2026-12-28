@@ -8,9 +8,15 @@ import { SegmentedControl } from "./ui/SegmentedControl";
 import { NOTICE_ORDER, useToast, type ToastOptions } from "./ui/Toast";
 import { SettingsGroup, SettingsRow, StatusPill } from "./ui/SettingsList";
 import { checkUpdate, installUpdate } from "./ipc";
-import { CommandFailure, describeCommandError, errorText } from "./ipc/commandError";
+import { CommandFailure, describeCommandError, errorText, isErrorCode } from "./ipc/commandError";
 import { useBackendMirror } from "./ipc/useBackendMirror";
-import { UPDATE_PROGRESS_KEY, UPDATE_STATUS_KEY, updateProgressMirror, updateStatusMirror } from "./state/update";
+import {
+  onUpdateChannelChanged,
+  UPDATE_PROGRESS_KEY,
+  UPDATE_STATUS_KEY,
+  updateProgressMirror,
+  updateStatusMirror,
+} from "./state/update";
 import { i18n } from "./i18n";
 import { formatBytes } from "./i18n/format";
 import { logFailure } from "./runLog";
@@ -26,6 +32,41 @@ function useUpdateStatus() {
 function useUpdateProgress(enabled: boolean) {
   return useBackendMirror(updateProgressMirror, UPDATE_PROGRESS_KEY, enabled).value?.current ?? null;
 }
+
+/**
+ * 安装界面上写着的版本。后端此刻能装的已不是它时会拒绝：手里的状态已经作废，先撤掉再重读。
+ * 重读失败或一直不返回时也不能留着旧状态，否则通知和设置页还会让画师安装这个版本。
+ * 拒绝的回复可能比之后的检查结果更晚到：手里已换成较新的状态时不动它。
+ */
+async function installShown(version: string) {
+  const current = () => updateStatusMirror.snapshot(UPDATE_STATUS_KEY).value;
+  const shown = current();
+  try {
+    await installUpdate(version);
+  } catch (reason) {
+    if (isErrorCode(reason, "updateNotPending") && current() === shown && offers(shown, version)) {
+      acceptUpdateStatus({ state: "unchecked" });
+      updateStatusMirror.invalidate(UPDATE_STATUS_KEY);
+    }
+    throw reason;
+  }
+}
+
+type InstallFailure = {
+  version: string;
+  reason: unknown;
+  /** 后端拒绝：能装的已不是这个版本。不能重试；拒绝时状态已撤掉，之后又有能装的版本就过期。 */
+  outdated: boolean;
+};
+
+const installFailure = (version: string, reason: unknown): InstallFailure => ({
+  version,
+  reason,
+  outdated: isErrorCode(reason, "updateNotPending"),
+});
+
+const offers = (status: UpdateStatus | null, version: string | null) =>
+  status?.state === "available" && status.version === version;
 
 /** 下载进度的文字，例如“正在下载 3.2 MB／12 MB”。 */
 function progressText(p: UpdateProgress | null): string {
@@ -45,22 +86,23 @@ const installingNotice = (version: string, progress: UpdateProgress | null) => (
 });
 
 /** 安装：下载期间显示进度；成功时 Kinshoko 退出，由安装程序装好后重新启动。 */
-function useInstall() {
+function useInstall(status: UpdateStatus | null) {
   const [installing, setInstalling] = useState(false);
   const progress = useUpdateProgress(installing);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<InstallFailure | null>(null);
 
-  const install = async () => {
+  const install = async (version: string) => {
     setInstalling(true);
-    setError(null);
+    setFailure(null);
     try {
-      await installUpdate();
+      await installShown(version);
     } catch (reason) {
-      setError(errorText(reason));
+      setFailure(installFailure(version, reason));
       setInstalling(false);
     }
   };
-  return { installing, progress, error, install };
+  const expired = failure?.outdated && status?.state === "available";
+  return { installing, progress, error: failure === null || expired ? null : errorText(failure.reason), install };
 }
 
 /**
@@ -82,7 +124,7 @@ export function UpdateSection({
   const { value: status } = useUpdateStatus();
   const [checking, setChecking] = useState(false);
   const [steps, setSteps] = useState(false);
-  const { installing, progress, error, install } = useInstall();
+  const { installing, progress, error, install } = useInstall(status);
 
   if (status === null) return null;
 
@@ -101,7 +143,10 @@ export function UpdateSection({
   };
 
   const changeChannel = async (next: UpdateChannel) => {
-    if (onChannel && (await onChannel(next))) await check();
+    if (!onChannel || !(await onChannel(next))) return;
+    // 保存成功就说明后端已作废旧通道的结果。不等后端通知：通知没收到时，旧的安装按钮也要立即撤掉。
+    acceptUpdateStatus({ state: "unchecked" });
+    await check();
   };
 
   const pill =
@@ -175,7 +220,7 @@ export function UpdateSection({
               below={status.notes && <p className="k-description is-spaced update-notes">{status.notes}</p>}
             >
               {!installing && (
-                <button type="button" className="k-btn is-sm is-primary" onClick={() => void install()}>
+                <button type="button" className="k-btn is-sm is-primary" onClick={() => void install(status.version)}>
                   <span className="k-label">{t("install.action")}</span>
                 </button>
               )}
@@ -218,14 +263,16 @@ export function UpdateSection({
 
 /**
  * 主窗口右下角的更新通知。每次运行第一次显示主窗口时检查一次；有新版本时通知，
- * 画师可以安装或关掉（本次运行不再通知）。安装时通知里显示下载进度，失败时可以重试。
- * 换了更新通道后收起。
+ * 画师可以安装或关掉（本次运行不再通知）。安装时通知里显示下载进度；失败时说明原因，留到画师关掉，
+ * 后端仍能装这个版本时可以重试。换了更新通道，或能装的已不是通知里的版本，就收起。
  */
 export function UpdateNotice() {
   const toast = useToast();
-  const { value: status, error: statusError, refreshing } = useUpdateStatus();
+  const { value: status, error: statusError } = useUpdateStatus();
   const [installingVersion, setInstallingVersion] = useState<string | null>(null);
   const progress = useUpdateProgress(installingVersion !== null);
+  /** 通知正在说明的安装失败；画师关掉、重试或通知收起后为 null。 */
+  const [failure, setFailure] = useState<InstallFailure | null>(null);
   /** 正在显示的更新通知；画师关掉或换通道收起后为 null。 */
   const shown = useRef<string | null>(null);
   /** 通知现在的内容，按当前界面语言生成；换语言时重新生成（#354）。 */
@@ -233,6 +280,8 @@ export function UpdateNotice() {
   /** 本次运行已经通知过的版本；关掉后不再为同一个版本打扰。 */
   const announced = useRef<string | null>(null);
   const automaticCheck = useRef(false);
+  /** 换通道时手里的状态：旧通道查到的，重读回来之前（或读不回来时）不能拿它通知。 */
+  const expired = useRef<UpdateStatus | null>(null);
 
   const present = useCallback(
     (id: string, next: () => Omit<ToastOptions, "onClose">) => {
@@ -253,20 +302,13 @@ export function UpdateNotice() {
   const install = useCallback(
     (id: string, version: string) => {
       setInstallingVersion(version);
+      setFailure(null);
       present(id, installingNotice(version, null));
       // 成功时 Kinshoko 退出，由安装程序装好后重新启动；只有失败会回到这里。
-      void installUpdate().catch((reason) => {
+      void installShown(version).catch((reason) => {
+        if (shown.current !== id) return;
         setInstallingVersion(null);
-        present(id, () => ({
-          title: i18n.t("update:notice.failed"),
-          description: errorText(reason),
-          tone: "error",
-          action: {
-            label: i18n.t("update:notice.retry"),
-            onClick: () => installRef.current(id, version),
-            keepOpen: true,
-          },
-        }));
+        setFailure(installFailure(version, reason));
       });
     },
     [present],
@@ -285,12 +327,52 @@ export function UpdateNotice() {
     checkUpdate().then(acceptUpdateStatus, (e) => logFailure("automatic update check", e));
   }, [status]);
 
-  // 这个镜像只有换通道事件会让它失效：正在重读就表示旧通道查到的版本已作废，先收起通知。
-  useEffect(() => {
-    if (!refreshing) return;
+  const withdraw = useCallback(() => {
     setInstallingVersion(null);
+    setFailure(null);
     close();
-  }, [refreshing, close]);
+  }, [close]);
+  // 换了通道，旧通道查到的版本就作废：收到通知立即收起，不等重读。
+  useEffect(
+    () =>
+      onUpdateChannelChanged(() => {
+        expired.current = updateStatusMirror.snapshot(UPDATE_STATUS_KEY).value;
+        withdraw();
+      }),
+    [withdraw],
+  );
+  // 后端只在状态是 `available` 时有可安装的版本，点安装装的就是它。所以没在安装时，最新状态不再是通知里的版本
+  // 就收起，新版本由下面另行通知。换通道的通知没收到时也靠这里；监听恢复后读回同一版本，通知留着。
+  // 不看是否还在重读：一次一直不返回的读取，不能让作废的内容留着。
+  // 安装失败的原因要留到画师关掉（#99），关掉后才通知新版本。后端因版本不符拒绝的，有了能装的版本就换成它。
+  useEffect(() => {
+    if (status === null || installingVersion !== null || shown.current === null) return;
+    const stale =
+      failure === null ? !offers(status, announced.current) : failure.outdated && status.state === "available";
+    if (!stale) return;
+    withdraw();
+    // 不是画师关掉的：以后又查到这个版本，照常通知。
+    announced.current = null;
+  }, [status, installingVersion, failure, withdraw]);
+
+  // 说明安装失败的原因；后端仍能装这个版本时才可以重试。
+  const retryable = failure !== null && !failure.outdated && offers(status, failure.version);
+  useEffect(() => {
+    const id = shown.current;
+    if (failure === null || id === null) return;
+    present(id, () => ({
+      title: i18n.t("update:notice.failed"),
+      description: errorText(failure.reason),
+      tone: "error",
+      action: retryable
+        ? {
+            label: i18n.t("update:notice.retry"),
+            onClick: () => installRef.current(id, failure.version),
+            keepOpen: true,
+          }
+        : undefined,
+    }));
+  }, [failure, retryable, present]);
 
   // 进度事件经共享镜像到达；每一次都是这一刻的完整进度，直接就地更新通知。
   useEffect(() => {
@@ -299,8 +381,9 @@ export function UpdateNotice() {
   }, [installingVersion, progress, present]);
 
   useEffect(() => {
-    if (refreshing || status?.state !== "available" || shown.current !== null || announced.current === status.version)
-      return;
+    // 失败原因还在说明时不通知；画师关掉它后 `failure` 变回 null，这里再看一次有没有新版本。
+    if (failure !== null || status?.state !== "available" || status === expired.current) return;
+    if (shown.current !== null || announced.current === status.version) return;
     announced.current = status.version;
     const { version } = status;
     const available = () => ({
@@ -316,12 +399,13 @@ export function UpdateNotice() {
           shown.current = null;
           content.current = null;
           setInstallingVersion(null);
+          setFailure(null);
         }
       },
     });
     shown.current = id;
     content.current = available;
-  }, [status, refreshing, toast, install]);
+  }, [status, failure, toast, install]);
 
   useEffect(() => {
     const relabel = () => {

@@ -12,7 +12,7 @@ import { PixivWall } from "./PixivWall";
 import { card, prepare, received, selectedPages, type StoredPages, work } from "./PixivCollect.fixtures";
 import { findViewer, viewer, viewerImage, viewerTitle } from "./PixivViewer.fixtures";
 
-// 订阅墙上的一摞与托盘（#734）：一格代表一个作品；点张数开托盘，各页按 pixiv 页序；托盘里的选择、键盘、Esc 与
+// 订阅托盘（#734）：一格一作；点张数开托盘，各页按 pixiv 页序；托盘里的选择、键盘、Esc 与
 // 点外部同图片墙的图集托盘；各页的尺寸读好了托盘才打开，托盘外的格子不先按错的比例排再跳。
 
 /** 读预览图尺寸的请求：用例自己决定什么时候读好。 */
@@ -116,6 +116,24 @@ async function openTrayOf5() {
 }
 
 describe("订阅墙上的一摞与托盘", () => {
+  it("页数按钮只拦截自身激活键，整页快捷键继续冒泡", () => {
+    const keys: string[] = [];
+    render(
+      <div onKeyDown={(e) => keys.push(e.key)}>
+        <PixivWall safe={false} sections={[{ key: "artist", works }]} />
+      </div>,
+    );
+    const button = screen.getByRole("button", { name: "3 页" });
+    button.focus();
+    expect(document.activeElement).toBe(button);
+    fireEvent.keyDown(button, { key: "Enter" });
+    fireEvent.keyDown(button, { key: " " });
+    fireEvent.keyDown(button, { key: "f", ctrlKey: true });
+    fireEvent.keyDown(button, { key: "S", ctrlKey: true, shiftKey: true });
+    expect(keys).toEqual(["f", "S"]);
+    expect(loads).toHaveLength(0);
+  });
+
   it("等尺寸时同一作品换了预览，旧结果不能打开新摞；改名不打断测量", async () => {
     const wall = (item: PixivWork) => <PixivWall safe={false} sections={[{ key: "artist", works: [item] }]} />;
     const view = render(wall(works[2]));
@@ -171,6 +189,30 @@ describe("订阅墙上的一摞与托盘", () => {
     expect(tray()).toBeNull();
   });
 
+  it("一页失败时重开只补测这一页，已量好的页保持原来的比例", async () => {
+    render(<PixivWall safe={false} sections={[{ key: "artist", works }]} />);
+    const open = () => fireEvent.click(screen.getByRole("button", { name: "3 页" }));
+    open();
+    await act(async () => {
+      loads.shift()!.done({ width: 800, height: 400 });
+      loads.shift()!.done(null);
+    });
+    const ratio = () => {
+      const { width, height } = card("作品5，第 2 页").style;
+      return Number.parseFloat(width) / Number.parseFloat(height);
+    };
+    expect(ratio()).toBeCloseTo(2);
+    fireEvent.keyDown(card("作品5，第 1 页"), { key: "Escape" });
+    open();
+    expect(loads.map((load) => load.src)).toEqual([expect.stringContaining("5_p2.jpg")]);
+    await act(async () => finishLoads());
+    expect(ratio()).toBeCloseTo(2);
+    fireEvent.keyDown(card("作品5，第 1 页"), { key: "Escape" });
+    open();
+    expect(loads).toHaveLength(0);
+    expect(tray()).not.toBeNull();
+  });
+
   it("新作里开过三页的作品，在推荐里变成两页仍能展开", async () => {
     fake.on("subscription_browse", ({ feed }) => {
       const count = (feed as { kind: string }).kind === "following" ? 3 : 2;
@@ -185,8 +227,7 @@ describe("订阅墙上的一摞与托盘", () => {
     const places = screen.getByRole("toolbar", { name: "订阅去处" });
     fireEvent.click(within(places).getByRole("button", { name: "推荐" }));
     fireEvent.click(await screen.findByRole("button", { name: "2 页" }));
-    expect.soft(loads).toHaveLength(1);
-    finishLoads();
+    expect(loads).toHaveLength(0);
     await screen.findByRole("option", { name: "作品100005，第 2 页" });
     expect(screen.queryByRole("option", { name: "作品100005，第 3 页" })).toBeNull();
   });
@@ -342,21 +383,21 @@ describe("订阅墙上的一摞与托盘", () => {
     expect(within(panel).getByText("第 2 页，共 3 页")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "只收这一页" })).toBeTruthy();
     expect(within(panel).getByText("已收 2 / 3 页")).toBeTruthy();
-    const tags = panel.querySelector(".insp-chips")?.textContent;
+    const tags = panel.querySelector(".tag-panel ul")?.textContent;
     expect(tags).toBe("海岸空");
-    expect(within(panel).queryByRole("button", { name: /收藏/ })).toBeNull();
+    expect(within(panel).getByRole("button", { name: "整件作品，在 pixiv 收藏" })).toBeTruthy();
 
     fireEvent.click(card("作品5，第 3 页"));
     expect(within(panel).getByText("第 3 页，共 3 页")).toBeTruthy();
     expect(within(panel).getByText("本页已收")).toBeTruthy();
     expect(within(panel).queryByRole("button", { name: "只收这一页" })).toBeNull();
-    expect(panel.querySelector(".insp-chips")?.textContent).toBe(tags);
+    expect(panel.querySelector(".tag-panel ul")?.textContent).toBe(tags);
     fireEvent.click(card("作品5，第 2 页"));
     fireEvent.click(card("作品5，第 1 页"));
     expect(within(panel).getByText("第 1 页，共 3 页")).toBeTruthy();
     expect(within(panel).getByText("本页已收")).toBeTruthy();
     expect(within(panel).getByRole("heading", { name: "作品5" })).toBeTruthy();
-    expect(panel.querySelector(".insp-chips")?.textContent).toBe(tags);
+    expect(panel.querySelector(".tag-panel ul")?.textContent).toBe(tags);
 
     fireEvent.click(card("作品5，第 2 页"));
     fireEvent.click(within(panel).getByRole("button", { name: "只收这一页" }));
@@ -374,6 +415,13 @@ describe("订阅墙上的一摞与托盘", () => {
     fireEvent.click(card("作品5，画师"));
     expect(within(panel).getByRole("heading", { name: "作品5" })).toBeTruthy();
   });
+  it("单页作品右键打开仍标 Enter", async () => {
+    renderHome();
+    fireEvent.contextMenu(await screen.findByRole("option", { name: "作品1，画师" }));
+    const menu = await screen.findByRole("menu", { name: "作品1，画师" });
+    expect(within(menu).getByRole("menuitem", { name: /^打开/ }).textContent).toBe("打开Enter");
+  });
+
   it("右键一摞“打开”从第 1 页看，回来焦点在这一摞；右键托盘里的页是按页的菜单", async () => {
     renderHome();
     const labels = (menu: HTMLElement) =>
@@ -382,7 +430,9 @@ describe("订阅墙上的一摞与托盘", () => {
         .map((item) => item.querySelector(".k-item-label")?.textContent);
     fireEvent.contextMenu(await screen.findByRole("option", { name: "作品5，画师" }));
     let menu = await screen.findByRole("menu", { name: "作品5，画师" });
-    fireEvent.click(within(menu).getByRole("menuitem", { name: /^打开/ }));
+    const open = within(menu).getByRole("menuitem", { name: /^打开/ });
+    expect(open.textContent).toBe("打开");
+    fireEvent.click(open);
     await findViewer();
     expect(viewerTitle()).toBe("作品5，第 1 页");
     expect(tray()).toBeNull();
@@ -392,6 +442,7 @@ describe("订阅墙上的一摞与托盘", () => {
     await openTrayOf5();
     fireEvent.contextMenu(card("作品5，第 2 页"));
     menu = await screen.findByRole("menu", { name: "作品5，第 2 页" });
+    expect(within(menu).getByRole("menuitem", { name: /^打开/ }).textContent).toBe("打开Enter");
     expect(labels(menu)).toEqual(["打开", "只收这一页", "收到别处…", "在 pixiv 打开"]);
     fireEvent.click(within(menu).getByRole("menuitem", { name: /只收这一页/ }));
     await waitFor(() => expect(fake.calls("subscription_collect")).toHaveLength(1));
@@ -404,5 +455,24 @@ describe("订阅墙上的一摞与托盘", () => {
     fireEvent.contextMenu(card("作品5，第 3 页"));
     menu = await screen.findByRole("menu", { name: "已选 2 页" });
     expect(labels(menu)).toEqual(["再收一次", "收到别处…", "在 pixiv 打开"]);
+  });
+
+  it("托盘里读不出来的那一页写明无法显示，读屏也读得到；别的页不受影响，再读到就恢复", async () => {
+    renderHome();
+    await openTrayOf5();
+    const second = card("作品5，第 2 页");
+    const img = second.querySelector("img")!;
+    fireEvent.error(img);
+    expect(second.querySelector(".pw-card-error")?.textContent).toBe("无法显示图片");
+    expect(second.getAttribute("aria-description")).toBe("无法显示图片");
+    expect(document.querySelectorAll(".pw-card-error")).toHaveLength(1);
+    // 仍能选中，角上的收图箭头还在。
+    fireEvent.click(second);
+    expect(second.getAttribute("aria-selected")).toBe("true");
+    expect(screen.getByRole("button", { name: "只收第 2 页" })).toBeTruthy();
+
+    fireEvent.load(img);
+    expect(second.querySelector(".pw-card-error")).toBeNull();
+    expect(second.hasAttribute("aria-description")).toBe(false);
   });
 });

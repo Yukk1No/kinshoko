@@ -1,4 +1,5 @@
 // 详情面板文件夹目录（#519）的 App 测试共用的数据与操作步骤。
+import { empty } from "./settings/Backup.fixtures";
 import { expect } from "vitest";
 import { fireEvent, waitFor } from "@testing-library/react";
 import type { FolderNode } from "./bindings/FolderNode";
@@ -49,6 +50,7 @@ export function backend({
     safe_mode: false,
     registered_libraries: libraries,
     workspace_status: status,
+    backup_status: empty,
     workspace_directories: {
       status,
       registrationOrder: [],
@@ -56,6 +58,7 @@ export function backend({
     },
     workspace_sidebar: sidebar,
     workspace_tag_groups: [],
+    workspace_top_tags: [],
     import_tasks: [],
     reference_groups: [],
     workspace_candidates: [],
@@ -92,7 +95,7 @@ export async function select(id: string, clientX = 0) {
   await waitFor(() => expect(tile(id)).toBeTruthy());
   fireEvent.pointerDown(tile(id), { button: 0, clientX });
   fireEvent.click(tile(id), { detail: 1, clientX });
-  await waitFor(() => expect(document.querySelector(".insp-file-name")).toBeTruthy());
+  await waitFor(() => expect(document.querySelector(".insp-file-name, .insp-file-original")).toBeTruthy());
 }
 export const row = (path: string) =>
   waitFor(() => {
@@ -105,7 +108,11 @@ export const row = (path: string) =>
 export const scopes = (app: ReturnType<typeof backend>) =>
   app.calls("workspace_browse").map((call) => (call.args.query as { scope: unknown }).scope);
 export const lastQuery = (app: ReturnType<typeof backend>) =>
-  app.calls("workspace_browse").at(-1)!.args.query as { scope: unknown; conditions: { conditions: unknown[] } };
+  // 没选图时详情里的“最近收进”也走这条命令，每次只读 6 张，不算图片墙的查询。
+  app
+    .calls("workspace_browse")
+    .filter((call) => (call.args.query as { limit?: number }).limit !== 6)
+    .at(-1)!.args.query as { scope: unknown; conditions: { conditions: unknown[] } };
 export const inFolder = (libraryId: string, id: string) => ({
   kind: "library",
   libraryId,

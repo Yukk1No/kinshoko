@@ -23,6 +23,7 @@ pub async fn copy_reference_image(
     image_id: String,
 ) -> Result<(), CommandError> {
     // 锁外解码；进门后许可复核安全模式与这张图仍可见，才写剪贴板。
+    let request = super::clipboard::CopyRequest::begin();
     library::commit_image(
         app,
         library_id,
@@ -31,7 +32,7 @@ pub async fn copy_reference_image(
             let pixels = source.clipboard_pixels(image_id)?;
             super::clipboard::PreparedImage::prepare(&pixels)
         },
-        |app, prepared| prepared.commit(app),
+        move |app, prepared| prepared.commit_for(app, request),
     )
     .await
 }
@@ -43,12 +44,13 @@ pub async fn reveal_reference_image(
     library_id: String,
     image_id: String,
 ) -> Result<(), CommandError> {
-    // 先核对这张图可见、原文件在，再打开资源管理器。
-    blocking::command(move || {
-        let path =
-            library::visible_source(&app, &library_id, &image_id)?.reveal_original(&image_id)?;
-        select_in_explorer(&path)
-    })
+    library::commit_image(
+        app,
+        library_id,
+        image_id,
+        |source, image_id| Ok(source.reveal_original(image_id)?),
+        |_, path| select_in_explorer(&path),
+    )
     .await
 }
 

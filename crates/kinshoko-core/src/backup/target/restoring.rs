@@ -6,17 +6,15 @@ use super::*;
 use crate::library::{OriginalCheckProblem, TableCheckProblem};
 
 /// 单个参考组文件或组内截图的上限，挡住清单之外的超大条目。
-const GROUP_FILE_LIMIT: u64 = 1 << 30;
+pub(super) const GROUP_FILE_LIMIT: u64 = 1 << 30;
 
-/// 清单列出的原图在来源里都在；缺了就在写入前拒绝，说出缺的是哪张。内容坏了由写出后的哈希核对。
-fn check_originals(source: &dyn SnapshotSource, manifest: &Manifest) -> Result<(), BackupError> {
+/// 要恢复的每一项记录都能用，清单列出的原图在来源里都在；坏了或缺了就在写入前拒绝，说出是哪一项。
+/// 内容坏了由写出后的哈希核对。
+fn check_contents(source: &dyn SnapshotSource, manifest: &Manifest) -> Result<(), BackupError> {
+    manifest.check_records()?;
     for lib in &manifest.libraries {
         if let Some(file) = lib.originals.iter().find(|f| !source.has_original(f)) {
-            return Err(RestoreProblem::OriginalMissing {
-                name: lib.name.clone(),
-                file: file.key.clone(),
-            }
-            .into());
+            return Err(lib.original_missing(file).into());
         }
     }
     Ok(())
@@ -27,7 +25,7 @@ fn check_originals(source: &dyn SnapshotSource, manifest: &Manifest) -> Result<(
 pub(super) fn restore_from(
     source: &dyn SnapshotSource,
     request: RestoreRequest,
-) -> Result<RestoreReport, BackupError> {
+) -> Result<RestoredBatch, BackupError> {
     let RestoreRequest {
         snapshot_id,
         into,
@@ -36,20 +34,24 @@ pub(super) fn restore_from(
         catalog,
         selection,
         existing,
-        control: RestoreControl {
-            cancelled,
-            progress,
-        },
+        control:
+            RestoreControl {
+                committing,
+                cancelled,
+                progress,
+            },
     } = request;
     let _gate = crate::backup::restore::lock();
-    crate::backup::restore::recover(groups)?;
+    // 已逐项报告并保留待维修的日志。只有无法扫描目录时才阻止新批次。
+    let _ = crate::backup::restore::recover(groups)?;
     let whole = source.manifest(snapshot_id)?;
     let mut manifest = whole.clone();
     if let Some(selection) = selection {
         selection.apply(&mut manifest);
     }
-    // 先核对快照本身，有问题就不动本设备。
-    check_originals(source, &manifest)?;
+    // 先核对要恢复的部分，有问题就不动本设备；没选的部分坏了不挡住这次恢复。
+    check_contents(source, &manifest)?;
+    check_restore_destination(into)?;
     // 名字与预览同一套规则；画师改的名字重名时不悄悄换名，整次不做。
     let requests: Vec<NameRequest> = manifest
         .libraries
@@ -90,23 +92,29 @@ pub(super) fn restore_from(
     let stopped = std::cell::Cell::new(false);
 
     fs::create_dir_all(into)?;
-    let mut report = RestoreReport {
+    let mut report = RestoredBatch {
+        id: String::new(),
         snapshot_id: manifest.id.clone(),
         libraries: Vec::new(),
         groups: Vec::new(),
         check: RoundTripCheck::default(),
     };
     let mut batch = crate::backup::restore::RestoreBatch::new(into, groups, &manifest.id)?;
+    report.id = batch.id().to_owned();
     let outcome = (|| -> Result<(), BackupError> {
         let scratch = batch.stage().join(".read");
         let mut databases = Vec::new();
         for lib in &mut manifest.libraries {
-            let db = source.database(snapshot_id, lib, &scratch)?;
-            let mismatch = || RestoreProblem::LibraryMismatch {
-                name: lib.name.clone(),
+            let mismatch = lib.mismatch();
+            let db = match source.database(snapshot_id, lib, &scratch) {
+                // 记录的身份或文件键指不到数据库快照。
+                Err(BackupError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                    return Err(mismatch.into());
+                }
+                db => db?,
             };
             if library::hash_file(&db).ok().as_deref() != Some(&lib.database_sha256) {
-                return Err(mismatch().into());
+                return Err(mismatch.into());
             }
             databases.push(
                 Library::verified_restore_database(
@@ -115,7 +123,7 @@ pub(super) fn restore_from(
                     &lib.database_sha256,
                     &mut lib.curation,
                 )?
-                .ok_or_else(mismatch)?,
+                .ok_or(mismatch)?,
             );
         }
         let mut definitions = Vec::new();
@@ -149,17 +157,20 @@ pub(super) fn restore_from(
             let captures = group_captures::load(g, |rel| {
                 source.snapshot_file(snapshot_id, rel, GROUP_FILE_LIMIT)
             })?;
-            // 只恢复一部分时，组依赖的库在快照里却没选上：不恢复成连着别处的残缺组。
-            if selection.is_some()
-                && let Some(missing) = ReferenceGroups::snapshot_libraries(&bytes)?
-                    .into_iter()
-                    .filter_map(|id| whole.libraries.iter().find(|l| l.id == id))
-                    .find(|l| !manifest.libraries.iter().any(|m| m.id == l.id))
-            {
-                return Err(BackupError::GroupNeedsLibrary {
-                    group: g.name.clone(),
-                    library: missing.name.clone(),
-                });
+            // 组依赖的库在快照里却没选上，或它的记录坏了：不恢复成连着别处的残缺组。
+            for id in ReferenceGroups::snapshot_libraries(&bytes)? {
+                let Some(lib) = whole.group_library(g, &id)? else {
+                    continue;
+                };
+                if !manifest.libraries.iter().any(|m| m.id == lib.id) {
+                    return Err(BackupError::GroupNeedsLibrary {
+                        group: g.name.clone(),
+                        library: lib.name.clone(),
+                    });
+                }
+                if lib.id != id {
+                    return Err(lib.mismatch().into());
+                }
             }
             group_bytes.push((g, bytes));
             group_captures.push(captures);
@@ -229,8 +240,10 @@ pub(super) fn restore_from(
             stopped.set(true);
             return Err(BackupError::Cancelled);
         }
+        committing();
         // Record every new identity before the first publication. Recovery can undo the
         // exact whole batch even if the process dies between individual filesystem commits.
+        check_restore_destination(into)?;
         batch.prepare(&report.libraries, &ready_groups)?;
         for (stage, restored) in staged_libraries.iter().zip(&report.libraries) {
             if restored.library.root.exists() {
@@ -249,7 +262,8 @@ pub(super) fn restore_from(
         if !report.check.passed() {
             return Err(RestoreProblem::RoundTripMismatch.into());
         }
-        Ok(())
+        // 从这里起内容不再撤回，只等调用方登记到本设备。
+        batch.commit()
     })();
     if let Err(error) = outcome {
         let error = if stopped.get() {
@@ -266,7 +280,6 @@ pub(super) fn restore_from(
         }
         return Err(error);
     }
-    batch.finish()?;
     Ok(report)
 }
 
@@ -339,7 +352,7 @@ impl std::fmt::Display for RoundTripProblem {
 /// 库），每个成员都能从恢复出的库取到原图。
 fn check(
     manifest: &Manifest,
-    report: &RestoreReport,
+    report: &RestoredBatch,
     group_bytes: &[(&ManifestGroup, Vec<u8>)],
     groups: &ReferenceGroups,
 ) -> RoundTripCheck {

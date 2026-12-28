@@ -80,3 +80,19 @@ fn flipping_mirrors_what_the_artist_sees_even_when_rotated() {
     assert!(!p.placement.flip_h && p.placement.flip_v);
     assert_eq!(p.window_size(), (10, 40));
 }
+
+#[test]
+fn four_quarter_turns_restore_the_exact_position_on_either_side_of_the_origin() {
+    for (w, h) in [(301, 200), (200, 301), (300, 200), (301, 201)] {
+        for (x, y) in [(400, 300), (-400, -300), (-10, 10), (0, 0)] {
+            for direction in [-1, 1] {
+                let mut p = pin(w, h, x, y);
+                let start = p.rect();
+                for _ in 0..4 {
+                    p.rotate(direction);
+                }
+                assert_eq!(p.rect(), start, "{w}x{h}, direction {direction}");
+            }
+        }
+    }
+}

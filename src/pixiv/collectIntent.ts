@@ -50,7 +50,7 @@ export function saveSteps(
 }
 
 /** 确认范围和提交按钮都读实际要做的那几步。动图、已收藏、已收齐分别扣掉。 */
-export function describeIntent(t: TFunction<"subscriptions">, { steps, batch }: SaveIntent) {
+export function describeIntent(t: TFunction<"subscriptions">, { steps, batch }: Pick<SaveIntent, "steps" | "batch">) {
   const local = steps.filter((s) => s.collect).length;
   const publicCount = steps.filter((s) => s.bookmark === "public").length;
   const privateCount = steps.filter((s) => s.bookmark === "private").length;
@@ -71,7 +71,7 @@ export function describeIntent(t: TFunction<"subscriptions">, { steps, batch }: 
 }
 
 /** 对象头里叠的缩略图：前几件作品的首页，和墙上是同一张图。安全模式开着时不拿 R-18 的。 */
-export function intentThumbs({ steps }: SaveIntent, safe: boolean): string[] {
+export function intentThumbs({ steps }: Pick<SaveIntent, "steps">, safe: boolean): string[] {
   const shown = steps.filter(({ work }) => !(safe && work.explicit));
   return shown.flatMap(({ work }) => pixivImageSrc(work.pages[0]?.preview ?? "") ?? []).slice(0, 3);
 }

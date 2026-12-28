@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PencilLine, Search, Tag, XSmall } from "kubai-icons-react/line";
 import type { CatalogNameEdit } from "../bindings/CatalogNameEdit";
 import type { CatalogTag } from "../bindings/CatalogTag";
 import type { LibraryTagMapping } from "../bindings/LibraryTagMapping";
 import type { TagCatalogWorkspace } from "../bindings/TagCatalogWorkspace";
 import { describeCommandError, errorText } from "../ipc/commandError";
-import { editTagName, externalSuggestions, inspectTagCatalog, mapTagExternal, setSourceNameLang } from "../ipc";
+import { editTagName, inspectTagCatalog, mapTagExternal, setSourceNameLang } from "../ipc";
 import { SettingsRow, StatusPill } from "../ui/SettingsList";
 import { currentName } from "../tags/catalogName";
 import { sourceLanguages } from "../tags/languages";
@@ -14,6 +14,7 @@ import { CheckItem } from "../ui/Checkbox";
 import { Disclosure } from "../ui/Disclosure";
 import { Combobox } from "../ui/Combobox";
 import { useUiLang } from "../i18n";
+import { useExternalSuggestions } from "../tags/useExternalSuggestions";
 import { externalOptions } from "./EagleTagStep";
 import { useTranslation } from "react-i18next";
 import { i18n } from "../i18n/instance";
@@ -46,6 +47,8 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
   const [editing, setEditing] = useState<string | null>(focus ?? null);
   const [preferencesOnly, setPreferencesOnly] = useState(false);
   const [unmappedOnly, setUnmappedOnly] = useState(false);
+  const [page, setPage] = useState(0);
+  const list = useRef<HTMLUListElement>(null);
   // 安全模式切换后先把旧视角藏起来，等画师亲手重新读取；镜像自己的后台重读不能把它放回来。
   const [withheld, setWithheld] = useState(false);
   const [reloading, setReloading] = useState(false);
@@ -70,26 +73,38 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
   const error = action.error ?? mirrorError;
   const language = lang.trim();
   const needle = filter.trim().toLocaleLowerCase();
-  const pending = new Set(
-    workspace?.catalog.mappings
-      .filter((mapping) => mapping.nameProvenance === "pending")
-      .map((mapping) => mapping.catalogId),
-  );
-  const matches =
-    workspace?.catalog.tags.filter(
+  const mappings = workspace?.catalog.mappings;
+  const byCatalogId = useMemo(() => Map.groupBy(mappings ?? [], (mapping) => mapping.catalogId), [mappings]);
+  const tags = workspace?.catalog.tags;
+  const matches = useMemo(() => {
+    const filtered = (tags ?? []).filter(
       (tag) =>
         (!preferencesOnly || tag.namePreferences.some((entry) => entry.lang === language)) &&
         (!unmappedOnly || tag.external.length === 0) &&
-        [
-          currentName(tag, language),
-          ...tag.names.map((entry) => entry.name),
-          ...tag.aliases.map((entry) => entry.name),
-          ...tag.external.map((entry) => entry.name),
-        ].some((name) => name.toLocaleLowerCase().includes(needle)),
-    ) ?? [];
-  const focused = matches.findIndex((tag) => tag.id === focus);
-  if (focused > 0) matches.unshift(...matches.splice(focused, 1));
-  const shown = matches.slice(0, LIMIT);
+        (!needle ||
+          [
+            currentName(tag, language),
+            ...tag.names.map((entry) => entry.name),
+            ...tag.aliases.map((entry) => entry.name),
+            ...tag.external.map((entry) => entry.name),
+          ].some((name) => name.toLocaleLowerCase().includes(needle))),
+    );
+    const focused = filtered.findIndex((tag) => tag.id === focus);
+    if (focused > 0) filtered.unshift(...filtered.splice(focused, 1));
+    return filtered;
+  }, [tags, preferencesOnly, language, unmappedOnly, needle, focus]);
+
+  // 补上末页最后一个对应后，回到仍有内容的最后一页。
+  const lastPage = Math.max(0, Math.ceil(matches.length / LIMIT) - 1);
+  if (page > lastPage) setPage(lastPage);
+  const start = page * LIMIT;
+  const shown = matches.slice(start, start + LIMIT);
+  const turnPage = (next: number) => {
+    setPage(next);
+    setEditing(null);
+    list.current?.focus({ preventScroll: true });
+    list.current?.scrollIntoView({ block: "start" });
+  };
   return (
     <section className="tag-names" aria-label={t("names.label")} aria-busy={busy}>
       <div className="k-set-toolbar">
@@ -98,7 +113,10 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
           <input
             aria-label={t("names.filter")}
             value={filter}
-            onChange={(event) => setFilter(event.target.value)}
+            onChange={(event) => {
+              setFilter(event.target.value);
+              setPage(0);
+            }}
             placeholder={t("names.filterPlaceholder")}
           />
         </label>
@@ -108,15 +126,30 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
             className="k-input"
             aria-label={t("names.lang")}
             value={lang}
-            onChange={(event) => setLang(event.target.value)}
+            onChange={(event) => {
+              setLang(event.target.value);
+              setPage(0);
+            }}
             placeholder="zh-CN"
           />
         </label>
         <div className="k-set-filters">
-          <CheckItem checked={preferencesOnly} onCheckedChange={setPreferencesOnly}>
+          <CheckItem
+            checked={preferencesOnly}
+            onCheckedChange={(checked) => {
+              setPreferencesOnly(checked);
+              setPage(0);
+            }}
+          >
             {t("names.renamedOnly")}
           </CheckItem>
-          <CheckItem checked={unmappedOnly} onCheckedChange={setUnmappedOnly}>
+          <CheckItem
+            checked={unmappedOnly}
+            onCheckedChange={(checked) => {
+              setUnmappedOnly(checked);
+              setPage(0);
+            }}
+          >
             {t("names.unmappedOnly")}
           </CheckItem>
         </div>
@@ -160,7 +193,7 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
               title={workspace.catalog.tags.length === 0 ? t("noTags") : t("names.noMatch")}
             />
           ) : (
-            <ul className="k-list k-tray k-set-list" aria-label={t("names.list")}>
+            <ul ref={list} tabIndex={-1} className="k-list k-tray k-set-list" aria-label={t("names.list")}>
               {shown.map((tag) => (
                 <NameRow
                   key={`${tag.id}/${language}`}
@@ -169,8 +202,7 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
                   conflictMappings={workspace.catalog.mappings}
                   lang={language}
                   busy={busy}
-                  pending={pending.has(tag.id)}
-                  mappings={workspace.catalog.mappings.filter((mapping) => mapping.catalogId === tag.id)}
+                  mappings={byCatalogId.get(tag.id) ?? []}
                   libraryName={(id) =>
                     workspace.libraries.find((entry) => entry.library.id === id)?.library.name ?? t("names.library")
                   }
@@ -187,10 +219,24 @@ export function TagNamePanel({ focus }: { focus?: string } = {}) {
               ))}
             </ul>
           )}
-          {matches.length > shown.length && (
-            <p className="k-description is-spaced">
-              {t("names.truncated", { total: matches.length, shown: shown.length })}
-            </p>
+          {lastPage > 0 && (
+            <div className="k-preview-pagination">
+              <span className="k-description is-spaced" role="status">
+                {t("names.range", { start: start + 1, end: start + shown.length, total: matches.length })}
+              </span>
+              <span className="k-grow" />
+              <button type="button" className="k-btn is-sm" disabled={page === 0} onClick={() => turnPage(page - 1)}>
+                <span className="k-label">{t("names.previousPage")}</span>
+              </button>
+              <button
+                type="button"
+                className="k-btn is-sm"
+                disabled={page === lastPage}
+                onClick={() => turnPage(page + 1)}
+              >
+                <span className="k-label">{t("names.nextPage")}</span>
+              </button>
+            </div>
           )}
         </>
       )}
@@ -204,7 +250,6 @@ function NameRow({
   conflictMappings,
   lang,
   busy,
-  pending,
   mappings,
   libraryName,
   open,
@@ -217,7 +262,6 @@ function NameRow({
   conflictMappings: LibraryTagMapping[];
   lang: string;
   busy: boolean;
-  pending: boolean;
   mappings: LibraryTagMapping[];
   libraryName: (id: string) => string;
   open: boolean;
@@ -227,6 +271,7 @@ function NameRow({
 }) {
   const { t } = useTranslation("tagSettings");
   const name = currentName(tag, lang);
+  const pending = mappings.some((mapping) => mapping.nameProvenance === "pending");
   const preference = tag.namePreferences.find((entry) => entry.lang === lang);
   const defaultName = tag.defaultNames.find((entry) => entry.lang === lang)?.name;
   const aliases = tag.aliases.filter((entry) => entry.lang === null || entry.lang === lang);
@@ -413,12 +458,7 @@ function NameRow({
 /** 没有外部对应的标签：输入外部名称补上，与迁入向导的补对应相同。 */
 function MapExternal({ name, busy, onMap }: { name: string; busy: boolean; onMap: (external: string) => void }) {
   const { t } = useTranslation("tagSettings");
-  const [draft, setDraft] = useState("");
-  const [suggestions, setSuggestions] = useState<string[]>([]);
-  const change = (text: string) => {
-    setDraft(text);
-    if (text.trim()) externalSuggestions(text, 8).then(setSuggestions, () => {});
-  };
+  const { draft, suggestions, change, select } = useExternalSuggestions();
   return (
     <div className="k-set-inline">
       <Combobox
@@ -427,9 +467,9 @@ function MapExternal({ name, busy, onMap }: { name: string; busy: boolean; onMap
         value={draft}
         disabled={busy}
         autoHighlight={false}
-        options={externalOptions(draft.trim() ? suggestions : [], draft)}
+        options={externalOptions(suggestions, draft)}
         onValueChange={change}
-        onSelect={(option) => setDraft(option.id)}
+        onSelect={(option) => select(option.id)}
       />
       <button
         type="button"
@@ -437,7 +477,7 @@ function MapExternal({ name, busy, onMap }: { name: string; busy: boolean; onMap
         disabled={busy || !draft.trim()}
         onClick={() => {
           onMap(draft.trim());
-          setDraft("");
+          select("");
         }}
       >
         <span className="k-label">{t("names.map")}</span>

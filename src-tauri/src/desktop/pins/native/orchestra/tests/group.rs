@@ -73,6 +73,21 @@ impl Rig {
 }
 
 #[test]
+fn a_member_tucked_mid_drag_stays_put_and_repeated_frames_do_not_save() {
+    let mut r = Rig::two();
+    r.o.start_group_drag(A, (150, 150));
+    let mut tuck = Frame::at_home(other(), Look::default());
+    tuck.click_through = true;
+    tuck.content.x = 6 - tuck.content.width as i32;
+    r.frame(tuck);
+    r.o.group_dragged((30, 20));
+    assert_eq!(r.at(B), (1000, 100));
+    assert_eq!(r.saved(), ["marker"]);
+    r.o.group_dragged((30, 20));
+    assert!(r.saved().is_empty());
+}
+
+#[test]
 fn alt_drag_moves_every_pin_on_the_desk_and_saves_each() {
     let mut r = Rig::two();
     r.drag((150, 150), (250, 200), true);
@@ -179,6 +194,33 @@ fn holding_alt_over_a_pin_outlines_the_whole_group_until_alt_goes_up() {
     r.input(PinInput::Alt { held: true });
     r.grab((150, 150), PointerEvent::Leave, true);
     assert_eq!(r.outlined(), (false, false), "离开钉图就去掉");
+}
+
+#[test]
+fn alt_held_in_a_game_outlines_nothing_from_the_keyboard_or_the_pointer() {
+    let mut r = Rig::two();
+    r.o.game.set(true);
+    r.input(PinInput::Alt { held: true });
+    r.grab((150, 150), PointerEvent::Move, true);
+    assert_eq!(r.outlined(), (false, false));
+
+    // 离开游戏后还按着 Alt，光标一动就照旧，松开就去掉。
+    r.o.game.set(false);
+    r.grab((151, 150), PointerEvent::Move, true);
+    assert_eq!(r.outlined(), (true, true));
+    r.input(PinInput::Alt { held: false });
+    assert_eq!(r.outlined(), (false, false));
+
+    // 按着 Alt 切进游戏，光标一动就去掉。
+    r.input(PinInput::Alt { held: true });
+    assert_eq!(r.outlined(), (true, true));
+    r.o.game.set(true);
+    r.grab((150, 150), PointerEvent::Move, true);
+    assert_eq!(r.outlined(), (false, false));
+
+    // 鼠标操作照常：按着 Alt 拖动，整组一起移动。
+    r.drag((150, 150), (250, 200), true);
+    assert_eq!((r.at(A), r.at(B)), ((200, 150), (1100, 150)));
 }
 
 #[test]
@@ -325,4 +367,100 @@ fn seven_rejected_wakes_preserve_detach_and_fresh_turn_but_not_old_escape() {
             .iter()
             .any(|e| matches!(e, Effect::CloseRequested(..)))
     );
+}
+
+#[test]
+fn group_drag_hides_the_follower_until_its_current_veil_is_drawn() {
+    let mut r = Rig::two();
+    // B stays onscreen as A crosses the left edge.
+    r.o.start_group_drag(B, (1050, 150));
+    r.o.group_dragged((-700, 0));
+    r.run();
+    assert_eq!(r.at(A), (-600, 100));
+    assert!(r.o.shell().window(B).is_some());
+    assert_eq!(r.o.shell().window(A), None);
+    assert_eq!(r.o.shell().key_area(A), None);
+    assert_eq!(r.o.shell().pointer_target(150, 150), None);
+    assert_eq!(r.o.shell().order(), [B, A]);
+    assert!(r.o.views(r.now).iter().all(|v| v.id != A));
+
+    let mut veil = r.home_frame(PinMotion::Jump);
+    veil.geometry = false;
+    veil.look.veiled = true;
+    r.frame(veil);
+    assert_eq!(r.o.shell().window(A), None);
+    r.draws();
+    r.o.group_dragged((0, 0));
+    assert_eq!(r.o.shell().window(A), None);
+    let draw = r.draws().into_iter().find(|job| job.pin == A).unwrap();
+    assert_eq!(draw.veil, 1.0);
+    assert!(draw.caption.lock);
+    r.run();
+    assert_eq!(r.o.shell().pointer_target(150, 150), Some(A));
+    assert!(r.o.shell().key_area(A).is_some());
+    assert_eq!(r.o.shell().order(), [B, A]);
+    let effects = r.o.take_effects();
+    assert!(!effects.iter().any(|e| matches!(e, Effect::Shown(_))));
+}
+
+#[test]
+fn closing_one_menu_does_not_block_another_pin() {
+    let mut r = Rig::two();
+    let down = PointerEvent::Down(PointerButton::Secondary);
+    r.pointer((150, 150), down);
+    assert!(
+        r.o.take_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::Menu { pin, .. } if pin == "marker"))
+    );
+    r.input(PinInput::Pointer(Pointer {
+        pin: B,
+        at: (1050, 150),
+        kind: PointerKind::Mouse,
+        event: down,
+        alt: false,
+    }));
+    assert!(
+        r.o.take_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::Menu { pin, .. } if pin == "other"))
+    );
+}
+
+#[test]
+fn fractional_opacity_belongs_to_each_pin() {
+    let mut r = Rig::two();
+    r.wheel(-0.5, true);
+    r.input(PinInput::Wheel {
+        pin: B,
+        at: (1050, 150),
+        notches: -0.5,
+        ctrl: true,
+        alt: false,
+    });
+    assert!(r.saved().is_empty());
+    r.wheel(-0.5, true);
+    assert_eq!(r.saved(), ["marker"]);
+    assert_eq!(r.o.pins[&A].pin.opacity, 0.9);
+    assert_eq!(r.o.pins[&B].pin.opacity, 1.0);
+}
+
+#[test]
+fn touch_jitter_does_not_move_the_group() {
+    let mut r = Rig::two();
+    let touch = |x, event| {
+        PinInput::Pointer(Pointer {
+            pin: A,
+            at: (x, 150),
+            kind: PointerKind::Touch,
+            event,
+            alt: true,
+        })
+    };
+    r.input(touch(150, PointerEvent::Down(PointerButton::Primary)));
+    r.input(touch(154, PointerEvent::Move));
+    assert!(r.saved().is_empty());
+    r.input(touch(155, PointerEvent::Move));
+    assert_eq!(r.at(A), (105, 100));
+    assert_eq!(r.at(B), (1005, 100));
 }

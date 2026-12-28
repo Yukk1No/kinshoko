@@ -2,6 +2,10 @@ import type zh from "../zh-CN/common";
 import type { Translation } from "../../translation";
 
 const common: Translation<typeof zh> = {
+  shareTransfer: {
+    cancelling: "Cancelling…",
+    cancelFailed: "Could not cancel: {{error}}",
+  },
   image: {
     pinWhole: "Pin whole image",
     pinPart: "Pin a region",
@@ -38,6 +42,8 @@ const common: Translation<typeof zh> = {
     folder: "Folder",
     findFolder: "Find a folder",
     folderNotFound: "No matching folder",
+    noLibraries: "You have no libraries yet. Click Cancel, then go to Images and folders to create or open a library.",
+    allOffline: "All libraries are disconnected. Reconnect a library to save here.",
     loading: "Loading libraries…",
     unavailable: "This location isn't available right now. Reconnect the original library, or choose another location.",
     save: "Save",

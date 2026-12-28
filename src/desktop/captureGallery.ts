@@ -18,6 +18,17 @@ const dayStart = (at: number) => {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
 };
 
+/** 分段头上的日子：“今天”“昨天”或日期。截图侧栏与参考组的按天分开共用。 */
+export function dayLabel(at: number, now = Date.now()): string {
+  const day = dayStart(at);
+  const today = dayStart(now);
+  if (day === today) return i18n.t("desktop:history.groupToday");
+  const t = new Date(today);
+  const yesterday = new Date(t.getFullYear(), t.getMonth(), t.getDate() - 1).getTime();
+  if (day === yesterday) return i18n.t("desktop:history.groupYesterday");
+  return formatMoment(day, { now, time: false });
+}
+
 export type CaptureDay = { key: number; label: string | null; entries: CaptureEntry[] };
 
 /**
@@ -33,18 +44,7 @@ export function captureDays(entries: readonly CaptureEntry[], now = Date.now()):
     else days.push({ key, label: null, entries: [entry] });
   }
   if (days.length < 2) return days;
-  const today = dayStart(now);
-  const t = new Date(today);
-  const yesterday = new Date(t.getFullYear(), t.getMonth(), t.getDate() - 1).getTime();
-  return days.map((day) => ({
-    ...day,
-    label:
-      day.key === today
-        ? i18n.t("desktop:history.groupToday")
-        : day.key === yesterday
-          ? i18n.t("desktop:history.groupYesterday")
-          : formatMoment(day.key, { now, time: false }),
-  }));
+  return days.map((day) => ({ ...day, label: dayLabel(day.key, now) }));
 }
 
 /**

@@ -1,4 +1,4 @@
-/* 媒体卡片骨架原语（#743）：底材、描边、叠纸层与四角槽位。卡片的墙内定位由页面样式决定。 */
+/* 媒体卡片骨架原语（#743）：底材、描边与叠纸层；四角槽位与标记在 card-marks.css。卡片的墙内定位由页面样式决定。 */
 
 .k-media-card {
   position: relative;
@@ -7,21 +7,18 @@
   background: var(--card);
 }
 
-.k-media-card:hover {
+.k-media-card:where(:not([data-selected="true"])):hover {
   outline: 1px solid var(--line-2);
   outline-offset: -1px;
 }
 
 /* 选中环与卡片之间的缝取卡片底下的颜色：图片墙是 --wall，侧栏的纸（data-surface="sheet"）是 --surface。 */
 .k-media-card[data-surface="sheet"] {
-  --k-card-ring-gap: var(--surface);
+  --k-card-ring: var(--selection-ring-sheet);
 }
 
 .k-media-card[data-selected="true"] {
-  outline: 0;
-  box-shadow:
-    0 0 0 2px var(--k-card-ring-gap, var(--wall)),
-    0 0 0 4px var(--accent);
+  box-shadow: var(--k-card-ring, var(--selection-ring));
 }
 
 .k-media-card:has(.k-media-card-open:focus-visible) {
@@ -35,7 +32,9 @@
   outline-offset: var(--focus-offset);
 }
 
+/* 四角的标记按封面大小让位（card-marks.css），所以内容层是尺寸容器。 */
 .k-media-card-content {
+  container: k-cover / size;
   position: absolute;
   border-radius: inherit;
   overflow: hidden;
@@ -54,40 +53,6 @@
 
 .k-media-card-open:focus-visible {
   outline: 0;
-}
-
-.k-media-corner {
-  position: absolute;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.k-media-corner.is-topStart {
-  top: 8px;
-  left: 8px;
-}
-
-.k-media-corner.is-topEnd {
-  top: 8px;
-  right: 8px;
-}
-
-.k-media-corner.is-bottomStart {
-  bottom: 8px;
-  left: 8px;
-}
-
-.k-media-corner.is-bottomCenter {
-  bottom: 8px;
-  left: 50%;
-  translate: -50% 0;
-}
-
-.k-media-corner.is-bottomEnd {
-  right: 8px;
-  bottom: 8px;
 }
 
 /* 叠纸层：底层卡片本身退成纸摞，内容层是封面；悬停时封面微抬。 */
@@ -131,18 +96,25 @@
 }
 
 .k-media-card.is-stack[data-selected="true"] .k-media-card-content {
-  box-shadow:
-    0 0 0 2px var(--k-card-ring-gap, var(--wall)),
-    0 0 0 4px var(--accent);
+  box-shadow: var(--k-card-ring, var(--selection-ring));
 }
 
-.k-media-card.is-stack:has(.k-media-card-open:focus-visible) {
+.k-media-card.is-stack:has(.k-media-card-open:focus-visible),
+.k-media-card.is-stack:focus-visible {
   outline: 0;
 }
 
-.k-media-card.is-stack:has(.k-media-card-open:focus-visible) .k-media-card-content {
+.k-media-card.is-stack:has(.k-media-card-open:focus-visible) .k-media-card-content,
+.k-media-card.is-stack:focus-visible .k-media-card-content {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
+}
+
+.k-media-card[data-selected="true"]:focus-visible,
+.k-media-card[data-selected="true"]:has(.k-media-card-open:focus-visible),
+.k-media-card.is-stack[data-selected="true"]:focus-visible .k-media-card-content,
+.k-media-card.is-stack[data-selected="true"]:has(.k-media-card-open:focus-visible) .k-media-card-content {
+  outline-offset: var(--focus-inset);
 }
 
 /* 封面下露出的纸（摆法见 src/wall/stackPaper.ts）：每张纸一个合成层，静止时 --rest，悬停拿起后 --hot；

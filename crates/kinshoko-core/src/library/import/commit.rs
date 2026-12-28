@@ -92,11 +92,43 @@ struct BatchItem {
     result: Option<(ImportOutcome, Option<i64>)>,
 }
 
+impl BatchItem {
+    fn restage(&mut self, inner: &Inner) {
+        let source = self.source.take().expect("merge source");
+        match source
+            .bytes(&self.record.sha)
+            .and_then(|(bytes, _permit)| stage(inner, &bytes, &self.record))
+        {
+            Ok(pending) => self.pending = Some(pending),
+            Err(error) => self.result = Some(failed(error)),
+        }
+    }
+}
+
+/// 在发布锁内、写事务外复核。只把确实不存在的原图交回重新暂存，不能覆盖冲突文件。
+fn merge_original_present(inner: &Inner, record: &Record) -> Result<bool, ImportItemError> {
+    let target = inner.root.join(&record.rel_path);
+    match target.symlink_metadata() {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(e.into()),
+        Ok(meta) if meta.is_file() && crate::library::hash_file(&target)? == record.sha => Ok(true),
+        Ok(_) => Err(ImportItemError::OriginalContentMismatch),
+    }
+}
+
 fn failed(error: ImportItemError) -> (ImportOutcome, Option<i64>) {
     (ImportOutcome::read_failed(error), None)
 }
 
 pub(super) fn complete_batch(inner: &Inner, prepared: Vec<Prepared>) -> Vec<(ImportOutcome, bool)> {
+    complete_tracked_batch(inner, prepared, None)
+}
+
+pub(super) fn complete_tracked_batch(
+    inner: &Inner,
+    prepared: Vec<Prepared>,
+    task: Option<&str>,
+) -> Vec<(ImportOutcome, bool)> {
     let mut outcomes = vec![None; prepared.len()];
     let mut rows = Vec::new();
     for (index, item) in prepared.into_iter().enumerate() {
@@ -127,7 +159,7 @@ pub(super) fn complete_batch(inner: &Inner, prepared: Vec<Prepared>) -> Vec<(Imp
         });
     }
     if !rows.is_empty() {
-        timed(|s| &mut s.commit, || commit_batch(inner, &mut rows));
+        timed(|s| &mut s.commit, || commit_batch(inner, &mut rows, task));
     }
     let mut changed_ids = Vec::new();
     let mut placeholders = Vec::new();
@@ -178,7 +210,7 @@ pub(super) fn complete_batch(inner: &Inner, prepared: Vec<Prepared>) -> Vec<(Imp
         .collect()
 }
 
-fn commit_batch(inner: &Inner, rows: &mut Vec<BatchItem>) {
+fn commit_batch(inner: &Inner, rows: &mut Vec<BatchItem>, task: Option<&str>) {
     let gate = publication_gate(inner);
     let guards = (|| {
         let local = rows[0].record.lock_publication(&gate)?;
@@ -200,7 +232,7 @@ fn commit_batch(inner: &Inner, rows: &mut Vec<BatchItem>) {
         }
     };
     if held.is_some()
-        && let Err(error) = publish_batch(inner, rows)
+        && let Err(error) = publish_batch(inner, rows, task)
     {
         fail_remaining(rows, ImportItemError::WriteFailed(error));
     }
@@ -228,7 +260,11 @@ fn fail_remaining(rows: &mut [BatchItem], error: ImportItemError) {
     }
 }
 
-fn publish_batch(inner: &Inner, rows: &mut Vec<BatchItem>) -> Result<(), Error> {
+fn publish_batch(
+    inner: &Inner,
+    rows: &mut Vec<BatchItem>,
+    task: Option<&str>,
+) -> Result<(), Error> {
     save::validate(inner, &rows[0].record.destination)?;
     loop {
         let mut intents = Vec::new();
@@ -280,11 +316,35 @@ fn publish_batch(inner: &Inner, rows: &mut Vec<BatchItem>) -> Result<(), Error> 
             }
         }
         save::validate(inner, &rows[0].record.destination)?;
+        let mut restaged = false;
+        for row in rows
+            .iter_mut()
+            .filter(|r| r.result.is_none() && r.source.is_some())
+        {
+            match merge_original_present(inner, &row.record) {
+                Ok(true) => {}
+                Ok(false) => {
+                    row.restage(inner);
+                    restaged = true;
+                }
+                Err(error) => row.result = Some(failed(error)),
+            }
+        }
+        if restaged {
+            continue;
+        }
         let authority = inner.write_revoked.clone();
         let translations = inner.translations();
+        let undo_task = task.map(str::to_owned);
         let owned = std::mem::take(rows);
         let (returned, pass) = inner.writer.run(move |conn| {
-            let pass = write_batch(conn, &owned, &authority, &translations);
+            let pass = write_batch(
+                conn,
+                &owned,
+                &authority,
+                &translations,
+                undo_task.as_deref(),
+            );
             (owned, pass)
         });
         *rows = returned;
@@ -306,15 +366,7 @@ fn publish_batch(inner: &Inner, rows: &mut Vec<BatchItem>) -> Result<(), Error> 
             WritePass::Restage(index) => {
                 // The merge target disappeared between preparation and the write transaction.
                 // That transaction rolled back. Recheck the source hash before publishing.
-                let row = &mut rows[index];
-                let source = row.source.take().expect("merge source");
-                match source
-                    .bytes(&row.record.sha)
-                    .and_then(|(bytes, _permit)| stage(inner, &bytes, &row.record))
-                {
-                    Ok(pending) => row.pending = Some(pending),
-                    Err(error) => row.result = Some(failed(error)),
-                }
+                rows[index].restage(inner);
             }
         }
     }
@@ -331,12 +383,16 @@ fn write_batch(
     rows: &[BatchItem],
     authority: &AtomicBool,
     translations: &tags::TranslationIndex,
+    task: Option<&str>,
 ) -> Result<WritePass, Error> {
     conn.set_prepared_statement_cache_capacity(WRITER_STATEMENT_CACHE);
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
     let library_id: String = tx.query_row("SELECT id FROM library", [], |row| row.get(0))?;
     if library_id != rows[0].record.destination.library_id {
         return Err(Error::SourceChanged);
+    }
+    if let Some(id) = task {
+        tx.execute("INSERT INTO temp.import_active VALUES (?1)", [id])?;
     }
     let mut created = HashSet::new();
     let mut results = Vec::new();
@@ -355,9 +411,18 @@ fn write_batch(
             results.push((index, failed(ImportItemError::Cancelled)));
             continue;
         }
+        // 同一 SHA 的记录必须指向刚核验或发布的原文件。
+        let stored: Option<String> = tx
+            .prepare_cached("SELECT rel_path FROM image WHERE sha256 = ?1")?
+            .query_row([&row.record.sha], |r| r.get(0))
+            .optional()?;
+        if stored.is_some_and(|rel| rel != row.record.rel_path) {
+            results.push((index, failed(ImportItemError::OriginalContentMismatch)));
+            continue;
+        }
         savepoint(&tx, "SAVEPOINT import_item")?;
         let pending = row.pending.as_ref().map(|p| p.id.as_str());
-        let result = match write_record(&tx, &row.record, pending, translations, &created) {
+        let result = match write_record(&tx, &row.record, pending, translations, &created, task) {
             Ok(result) => result,
             Err(Error::MergeTargetGone) => return Ok(WritePass::Restage(index)),
             Err(error) => {
@@ -372,6 +437,9 @@ fn write_batch(
         results.push((index, result));
     }
     save::validate_authority(authority)?;
+    if task.is_some() {
+        tx.execute("DELETE FROM temp.import_active", [])?;
+    }
     tx.commit()?;
     Ok(WritePass::Committed(results))
 }

@@ -28,6 +28,10 @@ const SDR: &str = "sdr";
 
 const THUMBS_DIR: &str = "thumbs";
 
+// Compressed originals stay resident while waiting for the separate pixel decode budget.
+static INPUT_BUDGET: crate::fidelity::budget::MemoryBudget =
+    crate::fidelity::budget::MemoryBudget::new(256 * 1024 * 1024);
+
 pub(super) fn tier(px: u32) -> u32 {
     thumbnail_tier(px)
 }
@@ -286,10 +290,13 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> Result<(), Error> {
 
 /// 删除一个原文件（按 SHA-256）的全部缩略图与派生图（永久删除后）。失败只影响磁盘占用。
 pub(super) fn remove_for(root: &Path, sha: &str) {
-    if !valid_sha(sha) {
-        return;
+    cleanup::remove(root, [sha]);
+}
+
+pub(super) fn remove_many(root: &Path, shas: &[String]) {
+    if !shas.is_empty() {
+        cleanup::remove(root, shas.iter().map(String::as_str));
     }
-    let _ = cleanup::remove(root, sha);
 }
 
 #[path = "thumbnail/cleanup.rs"]

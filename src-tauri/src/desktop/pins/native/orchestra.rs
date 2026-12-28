@@ -25,7 +25,8 @@ use kinshoko_core::desktop::frame::{ContentMotion, Monitor, SourceSize, source_s
 use kinshoko_core::desktop::{SavedPin, ScreenRect};
 use pin_shell::trace::{Step, Trace};
 use pin_shell::{
-    Display, Key, MenuKeyGate, MenuKeyTicket, PinCursor, PinId, PinInput, PinKeys, PinShell,
+    Display, GameInFront, Key, MenuKeyGate, MenuKeyTicket, PinCursor, PinId, PinInput, PinKeys,
+    PinShell, PointerButton, PointerKind,
 };
 
 use crate::desktop::pins::alignment::PinSave;
@@ -133,10 +134,12 @@ struct Live {
     key: String,
     pin: SavedPin,
     look: Look,
+    geometry_version: u64,
     /// 内容静止时在哪：一般是钉图的原位，贴边收起、滑出时是那里。
     target: ScreenRect,
-    /// 收起（贴边隐藏）着：`target` 不是原位。
+    /// 贴边收起、悬停滑出或正在滑回原位。
     tucked: bool,
+    peeking: bool,
     click_through: bool,
     /// 内容此刻在哪（缩放、贴边的动画）。
     motion: ContentMotion,
@@ -152,6 +155,7 @@ struct Live {
     fresh: bool,
     /// 上一次绘制按哪个显示器配置文件转的颜色。
     profile: Option<Arc<[u8]>>,
+    display_scale: f64,
     pending: Option<Pending>,
     /// 路上有事时来的更新：是否手势中。
     dirty: Option<bool>,
@@ -162,6 +166,10 @@ struct Live {
     anchor: Option<((i32, i32), kinshoko_core::desktop::frame::ZoomAnchor)>,
     /// 按着的指针。
     gesture: Option<Gesture>,
+    /// Only a repeated down from this same press can be a duplicate.
+    menu_press: Option<(PointerKind, PointerButton, Instant)>,
+    /// Signed fraction of a Ctrl+wheel notch, local to this open pin.
+    opacity_remainder: f64,
     cursor: PinCursor,
     /// 最近一次要的源图，与它到了没有。
     requested: SourceSize,
@@ -219,8 +227,8 @@ pub struct Orchestra<S: PinShell, R: RenderPort> {
     epoch: Instant,
     now: Instant,
     menu_keys: MenuKeyGate,
-    /// 最近一次开菜单的时刻：同一次按下引出的几个事件只开一次。
-    menu_at: Option<Instant>,
+    /// 前台是不是游戏（ADR 0027）。
+    game: GameInFront,
     /// Esc 与 R 各记一次，避免按住不放或连续按键刷屏。
     key_ignored_at: [Option<Instant>; 2],
     /// 整组操作的状态（#198）。
@@ -231,11 +239,17 @@ pub struct Orchestra<S: PinShell, R: RenderPort> {
 impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     #[cfg(test)]
     pub fn new(shell: S, render: R) -> Self {
-        Self::with_menu_keys(shell, render, MenuKeyGate::default())
+        Self::with_gates(
+            shell,
+            render,
+            MenuKeyGate::default(),
+            GameInFront::default(),
+        )
     }
 
-    pub fn with_menu_keys(mut shell: S, render: R, menu_keys: MenuKeyGate) -> Self {
-        shell.set_keys(PinKeys::new(KEYS).with_menu_gate(menu_keys.clone()));
+    pub fn with_gates(mut shell: S, render: R, menu_keys: MenuKeyGate, game: GameInFront) -> Self {
+        let keys = PinKeys::new(KEYS).with_menu_gate(menu_keys.clone());
+        shell.set_keys(keys.yielding_to(game.clone()));
         let screens = to_screens(shell.displays());
         let now = Instant::now();
         Orchestra {
@@ -251,7 +265,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             epoch: now,
             now,
             menu_keys,
-            menu_at: None,
+            game,
             key_ignored_at: [None; 2],
             group: Group::default(),
             notices: BTreeMap::new(),
@@ -364,24 +378,29 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             id,
             Live {
                 key: frame.pin.id.clone(),
-                tucked: frame.content != frame.pin.rect(),
+                tucked: frame.click_through || frame.peeking || frame.content != frame.pin.rect(),
+                peeking: frame.peeking,
                 target: frame.content,
                 motion: ContentMotion::new(frame.content.into(), at),
                 drawn: frame.content,
                 drawn_lock: None,
                 pin: frame.pin,
+                geometry_version: frame.look.version,
                 look: frame.look,
                 click_through: frame.click_through,
                 reveal: Reveal::Idle,
                 window: None,
                 fresh: false,
                 profile: None,
+                display_scale: 1.0,
                 pending: None,
                 dirty: None,
                 gesture_until: None,
                 frame_due: None,
                 anchor: None,
                 gesture: None,
+                menu_press: None,
+                opacity_remainder: 0.0,
                 cursor: PinCursor::Arrow,
                 requested: size,
                 loading: !placeholder,
@@ -538,7 +557,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 live.frame_due = None;
                 live.anchor = None;
                 let size = source_size(&live.pin, live.look.veiled);
-                if size != live.requested {
+                if live.look.unavailable.is_none() && size != live.requested {
                     live.requested = size;
                     live.loading = true;
                     self.render.load(id, &live.pin, size);
@@ -587,7 +606,15 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         }
     }
 
-    pub fn render_event(&mut self, event: RenderEvent, now: Instant) {
+    pub fn render_event(&mut self, event: RenderEvent, now: Instant)
+    where
+        R: super::render::LoadReceipts,
+    {
+        if let RenderEvent::Loaded { pin, .. } | RenderEvent::LoadFailed { pin, .. } = &event
+            && !self.render.accept_load(*pin)
+        {
+            return;
+        }
         self.now = now;
         if self.notice_event(&event, now) {
             return;
@@ -597,7 +624,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             RenderEvent::Loaded { pin, size } => {
                 let at = self.ms(now);
                 let Some(live) = self.live(pin) else { return };
-                if size != live.requested {
+                if live.look.unavailable.is_some() || size != live.requested {
                     return;
                 }
                 live.loaded = true;
@@ -611,7 +638,7 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                 self.update(pin, gesture);
             }
             RenderEvent::LoadFailed { pin, reason } => {
-                if let Some(live) = self.live(pin) {
+                if let Some(live) = self.live(pin).filter(|l| l.look.unavailable.is_none()) {
                     // 画占位与原因（以前钉图层也是这样）；已有图时留着原来的图。
                     live.loading = false;
                     let first = !std::mem::replace(&mut live.loaded, true);

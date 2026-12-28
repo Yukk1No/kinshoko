@@ -44,11 +44,12 @@
     0 0 0 3px light-dark(rgba(224, 118, 143, 0.16), rgba(227, 179, 79, 0.16));
   /* 树形选择里的竖向引导线 */
   --tree-guide: light-dark(rgba(45, 38, 32, 0.1), rgba(244, 236, 220, 0.1));
-  --accent: light-dark(#e0768f, #e3b34f); /* sakura: selection, focus, indicator; never carries text */
+  --accent: light-dark(#e0768f, #e3b34f); /* sakura: selection, indicator; never carries text */
   --accent-strong: light-dark(#a63a55, #e9c26e); /* accent as text */
   --accent-soft: light-dark(rgba(224, 118, 143, 0.14), rgba(227, 179, 79, 0.16));
-  /* 焦点环只有一种（#489）：2 px 强调色实线。外移 2 px；只有贴边或会被裁切的地方用 --focus-inset（负偏移，画在元素里面）。 */
-  --focus-ring: 2px solid var(--accent);
+  /* 焦点环只有一种（#489）：2 px 实线，日间加深樱色，夜间沿用金色。外移 2 px；只有贴边或会被裁切的地方用 --focus-inset（负偏移，画在元素里面）。 */
+  --focus-ring-color: light-dark(#c95373, #e3b34f);
+  --focus-ring: 2px solid var(--focus-ring-color);
   --focus-offset: 2px;
   --focus-inset: -2px;
   --on-accent: #2b2747;
@@ -155,6 +156,7 @@
   --pin-ring: rgba(255, 255, 255, 0.6);
   /* viewer grounds: neutral greys and checks; the mid ground stays at 50 % gray for judging values */
   --ground-dark: #202020;
+  --viewer-dark-glass: color-mix(in srgb, var(--ground-dark) 92%, transparent);
   --ground-mid: #808080;
   --ground-light: #d9d9d9;
   --checker-a: #d9d9d9;
@@ -187,6 +189,7 @@
   /* 有名字的单项时长：只用在登记的那一处（design/ui-system/scales.md「动效」） */
   --t-progress: 600ms; /* 打标进度环的弧长变化 */
   --t-toast: 400ms; /* 轻提示叠放与展开时的位移 */
+  --t-calm: 150ms; /* 减弱动效时留下的短淡入淡出，只有这一项在减弱动效时不归零 */
   --t-splash: 360ms; /* 启动画面退场时标志与文字淡出 */
   --t-splash-hold: 250ms; /* 启动画面退场前标志多停的一会儿 */
   --t-exit-settle: 520ms; /* 图片墙贴纸撕起离场后的空位弹簧收拢 */
@@ -283,9 +286,18 @@
 /* The one global switch for reduced motion, for rules that hardcode a duration: animations jump to their end state in one frame and
    transitions apply at once. `.k-spinner` is the exception: a spinner is the only sign of progress, so it keeps its own slower rotation.
    The tagging pieces are exceptions too: their own reduced-motion rule removes the animation outright, and `!important` rules in
-   the tokens layer would otherwise beat that feature-layer rule. */
+   the tokens layer would otherwise beat that feature-layer rule. The two pages of a page swap keep a short fade (`--t-calm`, page-swap.css), and so
+   does the artist list when a card becomes the artist page (pixiv.css). */
 @media (prefers-reduced-motion: reduce) {
-  *:where(:not(.k-spinner, .k-tagging-track, .k-tagging-arc)),
+  *:where(
+    :not(
+      .k-spinner,
+      .k-tagging-track,
+      .k-tagging-arc,
+      .app-workspace:is([data-swap], [data-swap-under]) > .app-body > *,
+      .pw-view[data-carried]
+    )
+  ),
   *:where(:not(.k-spinner, .k-tagging-track, .k-tagging-arc))::before,
   *:where(:not(.k-spinner, .k-tagging-track, .k-tagging-arc))::after {
     animation-duration: 0.01ms !important;

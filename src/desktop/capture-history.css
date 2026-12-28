@@ -56,7 +56,7 @@
 /* ---- 卡片：MediaCardFrame（surface="sheet"）；这里只定画幅 ---- */
 
 /* 画幅取截图的宽高比（--capture-ratio = 宽 / 高），夹在 0.85 到 2.8，高 76 到 232 px。
-   76 = 8 + 24（删除钮）+ 8 + 28（底条）+ 8：最扁的卡上角与底条也隔 8 px。 */
+   76 px 高时右上的勾（22）与右下的动作条（28）之间仍隔 13 px。 */
 .capture-tile {
   flex: none;
   aspect-ratio: clamp(0.85, var(--capture-ratio), 2.8);
@@ -67,9 +67,7 @@
 
 /* 钉图菜单“在 Kinshoko 中打开”找出的那张：闪一圈强调色，随后退回。 */
 .capture-tile[data-flash] {
-  box-shadow:
-    0 0 0 2px var(--surface),
-    0 0 0 4px var(--accent);
+  box-shadow: var(--selection-ring-sheet);
 }
 
 .capture-tile .k-media-card-open {
@@ -112,149 +110,10 @@
   margin: 0;
 }
 
-/* ---- 卡上的小控件：一律是纸面轻玻璃，只给指针用，不进 Tab 顺序 ---- */
-
-/* 多选圈、删除钮、状态胶囊与底条同一种材质：玻璃底托住图标，浮在任何照片上都看得清；细边与投影同岛。 */
-:is(.capture-tile-check, .capture-tile-remove, .capture-tile-status, .capture-tile-bar) {
-  border-radius: var(--r-pill);
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur);
-  box-shadow: var(--island-lift);
-}
-
-/* 圆形图标钮：多选圈、删除，与底条里的三个。 */
-:is(.capture-tile-check, .capture-tile-remove, .capture-tile-bar-btn) {
-  display: grid;
-  place-items: center;
-  width: var(--h-xs);
-  height: var(--h-xs);
-  padding: 0;
-  border: 0;
-}
-
-/* 左上：多选圈，与图片墙的 .card-check 一个样子。悬停或多选时出现。 */
-.capture-tile-check {
-  width: 22px;
-  height: 22px;
-  color: var(--ink-3);
-  opacity: 0;
-  transition:
-    opacity var(--t-fast),
-    background var(--t-fast),
-    color var(--t-fast);
-}
-
-.capture-tile-check:hover {
-  background: var(--surface);
-  color: var(--ink);
-}
-
-.capture-tile-check[aria-checked="true"] {
-  background: var(--accent);
-  color: var(--on-accent);
-}
-
-.capture-tile:is(:hover, :focus-within) .capture-tile-check,
-.capture-gallery[data-multi] .capture-tile-check {
-  opacity: 1;
-}
-
-/* 右上：删除，24 px 的圆钮；指到它自己时变红。 */
-.capture-tile-remove {
-  color: var(--ink-2);
-  opacity: 0;
-  transition:
-    opacity var(--t-fast),
-    background var(--t-fast),
-    color var(--t-fast);
-}
-
-.capture-tile:is(:hover, :focus-within) .capture-tile-remove {
-  opacity: 1;
-}
-
-.capture-tile-remove:hover {
-  background: var(--danger-solid);
-  color: var(--on-solid);
-}
-
-/* 左下：已钉住、已收藏合在一枚小胶囊里；只有一项时是 22 px 的圆。底条出现时让开。 */
-.capture-tile-status {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 22px;
-  height: 22px;
-  padding: 0 7px;
-  color: var(--ink);
-  pointer-events: none;
-  transition: opacity var(--t-fast);
-}
-
-.capture-tile-status:has(> :only-child) {
-  padding: 0;
-}
-
-.capture-gallery:not([data-multi]) .capture-tile:is(:hover, :focus-within) .capture-tile-status {
-  opacity: 0;
-}
-
-/* 底边居中：复制、收藏、查看大图。 */
-.capture-tile-bar {
-  display: flex;
-  gap: 2px;
-  height: var(--h-sm);
-  padding: 2px 3px;
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--t-fast);
-}
-
-.capture-gallery:not([data-multi]) .capture-tile:is(:hover, :focus-within) .capture-tile-bar {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.capture-tile-bar-btn {
-  border-radius: var(--r-pill);
-  background: transparent;
-  color: var(--ink);
-  transition: background var(--t-fast);
-}
-
-.capture-tile-bar-btn:hover:not([aria-disabled="true"]) {
-  background: var(--hover);
-}
-
-.capture-tile-bar-btn.is-done {
-  color: var(--accent-strong);
-}
-
-/* 用不了的按钮仍留着提示（为什么用不了），所以是 aria-disabled，不是 disabled。 */
-.capture-tile-bar-btn[aria-disabled="true"] {
-  opacity: var(--disabled-opacity);
-  cursor: default;
-}
-
-/* 多选时删除藏起来，几张一起处理走纸底的 Dock 与右键菜单。 */
-.capture-gallery[data-multi] .capture-tile-remove {
-  visibility: hidden;
-}
-
-@media (hover: none) {
-  .capture-tile-check,
-  .capture-tile-remove {
-    opacity: 1;
-  }
-}
+/* 四角的标记与动作条在 ui/card-marks.css，和图片墙、订阅墙同一份。 */
 
 @media (prefers-reduced-motion: reduce) {
-  .capture-tile,
-  .capture-tile-check,
-  .capture-tile-remove,
-  .capture-tile-status,
-  .capture-tile-bar {
+  .capture-tile {
     transition: none;
   }
 }
@@ -514,16 +373,5 @@
   .capture-dock .k-dock-readout {
     height: var(--h-sm);
     padding: 0 6px 0 2px;
-  }
-}
-
-/* 小圆钮与胶囊不跟全局的超椭圆走（tokens.css），保持正圆。 */
-@supports (corner-shape: superellipse(1.25)) {
-  .capture-tile-check,
-  .capture-tile-remove,
-  .capture-tile-status,
-  .capture-tile-bar,
-  .capture-tile-bar-btn {
-    corner-shape: round;
   }
 }

@@ -7,6 +7,7 @@ import { ToastProvider } from "../ui/Toast";
 import { fakeBackend } from "../test/backend";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { chooseOption } from "../test/select";
+import { pushStateChanged } from "../test/stateChanged";
 import { emit } from "@tauri-apps/api/event";
 
 let backend: ReturnType<typeof fakeBackend.typed>;
@@ -183,7 +184,8 @@ describe("设置 › 订阅", () => {
     expect(await screen.findByText("R-18 日榜 前 50")).toBeTruthy();
 
     await act(async () => {
-      emit("subscription-status", status({ checking: true }));
+      await pushStateChanged(["subscription"]);
+      await emit("subscription-status", status({ checking: true }));
     });
     await waitFor(() => expect(backend.calls("subscriptions")).toHaveLength(2));
     fireEvent.click(screen.getByRole("button", { name: "取消订阅" }));

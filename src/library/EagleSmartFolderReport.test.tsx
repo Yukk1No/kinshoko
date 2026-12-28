@@ -190,6 +190,7 @@ describe("重新迁入", () => {
     taskId,
     libraryId: "a",
     report: { fromEagle } as ImportReport,
+    settled: true,
     warnings: [],
   });
 

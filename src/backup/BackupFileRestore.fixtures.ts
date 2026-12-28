@@ -22,7 +22,7 @@ export const view = (change: Partial<BackupPackageView> = {}): BackupPackageView
     settings: true,
     skippedSections: [],
   },
-  copies: { libraries: [], groups: [] },
+  copies: { libraries: [], groups: [], waiting: [] },
   settingsDefault: true,
   ...change,
 });

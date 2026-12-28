@@ -1,16 +1,21 @@
 // 导入栏右下角的询问卡：Eagle 库疑似换了位置、选中的路径里有图库备份。
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { ArchiveRestore } from "lucide-react";
 import { MapPinned } from "kubai-icons-react/line";
 import type { EagleLocationChoice } from "../bindings/EagleLocationChoice";
 import type { EagleRelocation } from "../bindings/EagleRelocation";
+import type { RestoreReport } from "../bindings/RestoreReport";
 import { i18n } from "../i18n/instance";
-import type { SnapshotSummary } from "../bindings/SnapshotSummary";
-import { backupSourceSnapshots, pickFolder, restoreBackupSource } from "../ipc";
-import { errorText, isErrorCode } from "../ipc/commandError";
+import { errorText } from "../ipc/commandError";
 import { RestoreProgress } from "../backup/RestoreProgress";
-import { stampText } from "../settings/SnapshotRestore";
+import { addToList, waitingLines, waitingReason } from "../backup/addToList";
+import {
+  folderSnapshotSource,
+  stampText,
+  unreadableText,
+  useSnapshotRestoreSession,
+} from "../settings/SnapshotRestore";
 import { Tip } from "../ui/Tip";
 import { useToast } from "../ui/Toast";
 
@@ -63,64 +68,45 @@ export function RelocationCard({
 export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path: string) => void }) {
   const { t } = useTranslation("importing");
   const toast = useToast();
-  const [restoring, setRestoring] = useState<string | null>(null);
-  // 列日期、选位置、恢复期间只接受一次点击：连点不会弹出两次位置选择。
-  const [pending, setPending] = useState(false);
-  const busy = useRef(false);
-  const [dates, setDates] = useState<ReadonlyMap<string, SnapshotSummary[]>>(() => new Map());
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-  const failed = (error: unknown) => {
-    if (alive.current) toast.error(t("failed.restore", { error: errorText(error) }));
-  };
-  const once = async (work: () => Promise<void>) => {
-    if (busy.current) return;
-    busy.current = true;
-    setPending(true);
-    try {
-      await work();
-    } finally {
-      busy.current = false;
-      if (alive.current) setPending(false);
-    }
-  };
-  const restore = async (path: string, snapshotId: string) => {
-    const into = await pickFolder();
-    if (!into || !alive.current) return;
-    setRestoring(path);
-    try {
-      const restored = await restoreBackupSource(path, snapshotId, into);
-      if (!alive.current) return;
-      onDone(path);
-      const libraries = restored.libraries.map((l) => l.library.name).join(i18n.t("backup:separator"));
-      toast.show({ title: t("backup.restored", { libraries }), tone: "success" });
-    } catch (error) {
-      // 画师自己取消的：写下的已撤回，卡片留着可以再恢复。
-      if (!isErrorCode(error, "restoreCancelled")) failed(error);
-    } finally {
-      if (alive.current) setRestoring(null);
-    }
-  };
-  const choose = async (path: string) => {
-    let snapshots: SnapshotSummary[];
-    try {
-      snapshots = await backupSourceSnapshots(path);
-    } catch (error) {
-      failed(error);
+  const pathsRef = useRef(paths);
+  const failed = (error: unknown) => toast.error(t("failed.restore", { error: errorText(error) }));
+  const finish = (path: string, report: RestoreReport) => {
+    onDone(path);
+    const { unregistered } = report;
+    // 没加入列表的留在侧栏里（`WaitingLibraries`），提示收走了也还在。
+    if (unregistered !== null) {
+      toast.show({
+        title: t("backup.waiting"),
+        description: waitingLines(unregistered.libraries, waitingReason(unregistered.libraries)),
+        tone: "alert",
+        action: { label: i18n.t("backup:file.addToList"), onClick: () => void addToList(unregistered, toast) },
+      });
       return;
     }
-    if (!alive.current) return;
-    if (snapshots.length === 0) toast.error(t("failed.restore", { error: i18n.t("backup:restore.empty") }));
-    else if (snapshots.length === 1) await restore(path, snapshots[0].id);
-    else setDates((shown) => new Map(shown).set(path, snapshots));
+    const libraries = report.libraries.map((l) => l.library.name).join(i18n.t("backup:separator"));
+    toast.show({ title: t("backup.restored", { libraries }), tone: "success" });
   };
+  const session = useSnapshotRestoreSession<string>({
+    onError: failed,
+    isValid: (source) => source === null || pathsRef.current.includes(source.key),
+    onEmpty: () => toast.error(t("failed.restore", { error: i18n.t("backup:restore.empty") })),
+    onRestored: (restored, source) => finish(source.key, restored),
+  });
+
+  useLayoutEffect(() => {
+    pathsRef.current = paths;
+    if (session.sourceKey !== null && !paths.includes(session.sourceKey)) session.close();
+  }, [paths, session.sourceKey, session.close]);
+
+  const dismiss = (path: string) => {
+    session.close(path);
+    onDone(path);
+  };
+
   return paths.map((path) => {
-    const choices = dates.get(path);
+    const choices = session.listed?.source.key === path ? session.listed.list : undefined;
+    const restoringThis = session.restoringKey === path;
+    const locked = session.busy || session.pendingKey === path;
     return (
       <section key={path} className="k-task" role="alert" aria-label={t("backup.title")}>
         <div className="k-task-top">
@@ -128,30 +114,35 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
           <b>{t("backup.title")}</b>
         </div>
         <p className="k-task-sub import-report-path">{path}</p>
+        {choices?.unreadable.map((u) => (
+          <p key={u.id} className="k-task-sub is-danger">
+            {unreadableText(u)}
+          </p>
+        ))}
         <div className="k-task-acts">
-          {restoring === path ? (
+          {restoringThis ? (
             <RestoreProgress busyText={t("backup.busy")} onError={failed} />
           ) : choices === undefined ? (
             <Tip label={t("backup.hint")} side="top">
               <button
                 type="button"
                 className="k-btn is-sm"
-                disabled={pending}
-                onClick={() => void once(() => choose(path))}
+                disabled={locked}
+                onClick={() => void session.open(folderSnapshotSource(path))}
               >
                 <span className="k-label">{t("backup.restore")}</span>
               </button>
             </Tip>
           ) : (
-            choices.map((snapshot) => {
+            choices.snapshots.map((snapshot) => {
               const at = stampText(snapshot.createdAt);
               return (
                 <Tip key={snapshot.id} label={i18n.t("backup:restore.snapshotLabel", { at })} side="top">
                   <button
                     type="button"
                     className="k-btn is-sm"
-                    disabled={pending}
-                    onClick={() => void once(() => restore(path, snapshot.id))}
+                    disabled={locked}
+                    onClick={() => void session.restore(snapshot.id)}
                   >
                     <span className="k-label">{at}</span>
                   </button>
@@ -162,8 +153,8 @@ export function BackupCards({ paths, onDone }: { paths: string[]; onDone: (path:
           <button
             type="button"
             className="k-btn is-sm is-quiet import-backup-dismiss"
-            disabled={restoring === path}
-            onClick={() => onDone(path)}
+            disabled={restoringThis}
+            onClick={() => dismiss(path)}
           >
             <span className="k-label">{t("backup.dismiss")}</span>
           </button>

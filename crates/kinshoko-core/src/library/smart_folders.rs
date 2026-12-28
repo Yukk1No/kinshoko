@@ -12,7 +12,7 @@ mod share;
 use scope::ScopePlans;
 pub use scope::{SmartFolderBase, SmartFolderScope};
 
-pub(in crate::library) use query::encode;
+pub(in crate::library) use query::{encode, repair_merged_tags};
 pub(in crate::library) use share::{StoredSmartFolder, bound_definition, references, stored};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -87,15 +87,17 @@ pub(super) const TOUCH: &str = "max(?2, coalesce(edited_at, created_at) + 1)";
 
 impl Library {
     pub fn smart_folders(&self) -> Result<Vec<SmartFolder>, Error> {
-        self.read_smart_folders(|_| None).map(|(rows, _)| rows)
+        self.read_smart_folders(None, |_| None)
+            .map(|(rows, _)| rows)
     }
 
     pub(crate) fn smart_folders_in_catalog(
         &self,
         catalog: &CatalogInspection,
+        target: Option<&str>,
     ) -> Result<(Vec<SmartFolder>, ScopePlans), Error> {
         let library_id = self.info().id;
-        self.read_smart_folders(|local_id| {
+        self.read_smart_folders(target, |local_id| {
             // Catalog snapshots sort mappings by library and local tag ID. A
             // corrected mapping is usable before its portable copy is published.
             let index = catalog
@@ -111,35 +113,63 @@ impl Library {
 
     fn read_smart_folders<'a>(
         &self,
+        target: Option<&str>,
         current_tag: impl Fn(&str) -> Option<&'a str>,
     ) -> Result<(Vec<SmartFolder>, ScopePlans), Error> {
         let mut conn = self.inner.readers.get();
         let tx = conn.transaction()?;
-        let plans = ScopePlans::read(&tx)?;
-        let library = self.info().id;
+        let active = if target.is_some() {
+            scope::ACTIVE_CHAIN
+        } else {
+            ACTIVE
+        };
         let mut stmt = tx.prepare(&format!(
-            "{ACTIVE} SELECT f.id,f.name,f.parent_id,f.ord,f.query,f.folder_id,{FACTS} FROM smart_folder f
+            "{active} SELECT f.id,f.name,f.parent_id,f.ord,f.query,f.folder_id,{FACTS},
+                    f.scope_folder_id,f.scope_smart_id FROM smart_folder f
               JOIN active a ON a.id=f.id ORDER BY f.parent_id,f.folder_id,f.ord,f.id"
         ))?;
-        let mut rows = stmt.query([])?;
-        let mut result = Vec::new();
+        let mut rows = stmt.query(rusqlite::params_from_iter(target))?;
+        let mut ids = query::ReferenceIds::default();
+        let mut saved = Vec::new();
+        let mut edges = std::collections::HashMap::new();
         while let Some(row) = rows.next()? {
-            let (query, invalid_references) = query::read(
-                &tx,
-                row.get_ref(4)?.as_str().map_err(rusqlite::Error::from)?,
-                &current_tag,
-            )?;
+            let scope = SmartFolderScope::from_columns(row.get(7)?, row.get(8)?)?;
+            if let SmartFolderScope::Folder { id } = &scope {
+                ids.folders.insert(id.clone());
+            }
+            let mut query =
+                query::decode(row.get_ref(4)?.as_str().map_err(rusqlite::Error::from)?)?;
+            ids.collect(&mut query)?;
             let id: String = row.get(0)?;
-            result.push(SmartFolder {
-                scope: plans.scope(&id).clone(),
-                scope_base: plans.base(&id).clone(),
-                edit_token: token(&library, &row.get::<_, String>(6)?, plans.base(&id)),
+            edges.insert(id.clone(), scope.clone());
+            let folder = StoredSmartFolder {
                 id,
                 name: row.get(1)?,
                 parent_id: row.get(2)?,
                 folder_id: row.get(5)?,
                 ord: row.get(3)?,
+                scope,
                 query,
+            };
+            saved.push((folder, row.get::<_, String>(6)?));
+        }
+        let refs = ids.load(&tx, current_tag)?;
+        let plans = ScopePlans::new(edges, refs.folders);
+        let library = self.info().id;
+        let mut result = Vec::with_capacity(saved.len());
+        for (mut folder, facts) in saved {
+            let invalid_references = query::apply(&mut folder.query, &refs.tags, plans.folders())?;
+            let base = plans.base(&folder.id);
+            result.push(SmartFolder {
+                scope: folder.scope,
+                scope_base: base.clone(),
+                edit_token: token(&library, &facts, base),
+                id: folder.id,
+                name: folder.name,
+                parent_id: folder.parent_id,
+                folder_id: folder.folder_id,
+                ord: folder.ord,
+                query: folder.query,
                 invalid_references,
             });
         }
@@ -227,7 +257,7 @@ impl Library {
                 )?;
             }
             let (query, tags_changed) =
-                if query::read(tx, &previous, |_| None)?.0 == edit.query {
+                if query::read(tx, &previous)?.0 == edit.query {
                     (previous, false)
                 } else {
                     query::save(tx, &library_id, edit.query, &catalog, Some(&previous))?

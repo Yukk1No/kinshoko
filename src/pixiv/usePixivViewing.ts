@@ -78,6 +78,7 @@ export function usePixivViewing({
 
   return {
     current,
+    atEnd: current !== null && index === sequence.length - 1,
     position: current ? { index, total: sequence.length } : undefined,
     open,
     openWork,

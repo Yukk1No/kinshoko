@@ -83,7 +83,6 @@ pub(crate) struct State {
     /// 钉图从上到下。
     order: crate::order::Order,
     keys: PinKeys,
-    tickets: u64,
     refresh: Duration,
     watch: DisplayWatch,
     hook: hook::Hook,
@@ -139,6 +138,11 @@ impl WinShell {
                 return Err(err("建 DComp 设备", e));
             }
         };
+        let clock = clock::Clock::start(host, proc::WM_COMPOSED).map_err(|e| {
+            // SAFETY: no hook or binding has been installed yet.
+            let _ = unsafe { DestroyWindow(host) };
+            ShellError(e.to_string())
+        })?;
         let mut watch = DisplayWatch::default();
         watch.update(monitors::layouts());
         let state = Rc::new(RefCell::new(State {
@@ -148,7 +152,6 @@ impl WinShell {
             partial: BTreeMap::new(),
             order: Default::default(),
             keys: PinKeys::none(),
-            tickets: 0,
             refresh: clock::refresh_period(),
             watch,
             hook: hook::Hook::start(
@@ -159,7 +162,7 @@ impl WinShell {
                 },
                 report,
             ),
-            clock: clock::Clock::start(host, proc::WM_COMPOSED),
+            clock,
         }));
         proc::bind(&state, host, Rc::new(wake));
         // SAFETY：本线程的宿主窗口；颜色配置文件改了没有系统通知，两秒看一次。
@@ -231,6 +234,53 @@ fn set_pos(hwnd: HWND, after: Option<HWND>, rect: Option<ScreenRect>, flags: SET
     };
 }
 
+// Layered + transparent skips new hits without surrendering implicit pen capture.
+fn pass_through(hwnd: HWND, on: bool) {
+    let bits = (WS_EX_LAYERED | WS_EX_TRANSPARENT).0;
+    // SAFETY: UI-owned slot, change only these two extended style bits.
+    unsafe {
+        let ex = GetWindowLongW(hwnd, GWL_EXSTYLE) as u32;
+        let next = if on { ex | bits } else { ex & !bits };
+        if next != ex {
+            SetWindowLongW(hwnd, GWL_EXSTYLE, next as i32);
+        }
+    }
+}
+
+impl WinPin {
+    fn cancel_swap(&mut self) {
+        self.slots.cancel_swap();
+        self.swap_at = None;
+        let slot = self.slots.standby();
+        let s = &mut self.windows[slot];
+        if !s.shown {
+            return;
+        }
+        pass_through(s.hwnd, true);
+        if pressed(s.hwnd) {
+            self.retire = Some((slot, Instant::now()));
+        } else {
+            hide_slot(s);
+            self.retire = None;
+        }
+    }
+}
+
+fn pressed(hwnd: HWND) -> bool {
+    // SAFETY: read only on the owning UI thread.
+    unsafe { window::slot_data(hwnd) }.is_some_and(|d| d.mouse_pressed.get() || d.ink.pressed())
+}
+
+fn hide_slot(s: &mut Slot) {
+    set_pos(
+        s.hwnd,
+        None,
+        None,
+        SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
+    );
+    s.shown = false;
+}
+
 impl State {
     fn pin(&mut self, pin: PinId) -> Option<&mut WinPin> {
         let p = self.pins.get_mut(&pin);
@@ -255,64 +305,75 @@ impl State {
         let _ = unsafe { self.dcomp.Commit() };
     }
 
-    /// 合成器已收下 `ticket` 及以前的请求：一次提交换上，捕获跟过去。
-    fn composed(&mut self, ticket: u64) -> Vec<PinInput> {
-        let now = Instant::now();
-        let mut events = Vec::new();
-        let mut captures = Vec::new();
-        for (&pin, p) in &mut self.pins {
-            let Some((old, new)) = p.slots.complete(ticket) else {
-                continue;
+    fn composed(&mut self, ticket: u64, ready: bool) -> Vec<PinInput> {
+        let Some((&pin, p)) = self
+            .pins
+            .iter_mut()
+            .find(|(_, p)| p.slots.pending() == Some(ticket))
+        else {
+            return Vec::new();
+        };
+        let old = p.slots.visible();
+        let new = p.slots.standby();
+        // SAFETY: both visuals belong to this device. Publish only after Commit succeeds.
+        let committed = ready
+            && unsafe {
+                p.windows[new]
+                    .visual
+                    .SetOpacity2(1.0)
+                    .and_then(|_| p.windows[old].visual.SetOpacity2(0.0))
+                    .and_then(|_| self.dcomp.Commit())
+                    .is_ok()
             };
-            // SAFETY：两个 visual 都有效；改动在下面的 Commit 里一起生效。
-            unsafe {
-                let _ = p.windows[new].visual.SetOpacity2(1.0);
-                let _ = p.windows[old].visual.SetOpacity2(0.0);
+        if !committed {
+            if ready {
+                // SAFETY: overwrite even partially queued changes before any later Commit.
+                unsafe {
+                    let _ = p.windows[new].visual.SetOpacity2(0.0);
+                    let _ = p.windows[old].visual.SetOpacity2(1.0);
+                    let _ = self.dcomp.Commit();
+                }
             }
-            captures.push((p.windows[old].hwnd, p.windows[new].hwnd));
-            p.retire = Some((old, now));
-            let waited = p
-                .swap_at
-                .take()
-                .map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0);
-            events.push(PinInput::Swapped {
-                pin,
-                waited_ms: waited,
-            });
+            p.cancel_swap();
+            return Vec::new();
         }
-        if events.is_empty() {
-            return events;
-        }
-        self.commit();
+        let now = Instant::now();
+        p.slots.complete(ticket).expect("matched pending ticket");
+        p.retire = Some((old, now));
+        let waited_ms = p
+            .swap_at
+            .take()
+            .map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0);
+        let (old, new) = (p.windows[old].hwnd, p.windows[new].hwnd);
+        pass_through(old, true);
+        pass_through(new, p.click_through);
         // SAFETY：只读前台窗口句柄。
         let foreground = unsafe { GetForegroundWindow() };
-        for (old, new) in captures {
-            // 钉图为收快捷键当了前台（`proc::take_keys`）：换下的槽收起时前台会落回别的程序，先交给新槽。
-            if foreground == old {
-                // SAFETY：本线程的槽窗口；本进程是前台，可以换。成为前台会把新槽提到最上面，
-                // 放回它原来的位置，叠放顺序仍与 `order`（钩子查的表）一致。
-                let above = unsafe {
-                    let above = GetWindow(new, GW_HWNDPREV).ok();
-                    let _ = SetForegroundWindow(new);
-                    above
-                };
-                let after = above.unwrap_or(HWND_TOPMOST);
-                set_pos(new, Some(after), None, SWP_NOMOVE | SWP_NOSIZE);
-            }
-            // 拖动中换窗：鼠标捕获交给新槽（笔和触摸的隐式捕获留在旧槽，旧槽等松开再收起）。
-            if proc::holds_capture(old) {
-                // SAFETY：两个都是本线程的槽窗口；引用只在这里用。
-                unsafe {
-                    if let (Some(o), Some(n)) = (window::slot_data(old), window::slot_data(new)) {
-                        o.hand_over(n);
-                    }
-                    SetCapture(new);
+        // 钉图为收快捷键当了前台（`proc::take_keys`）：换下的槽收起时前台会落回别的程序，先交给新槽。
+        if foreground == old {
+            // SAFETY：本线程的槽窗口；本进程是前台，可以换。成为前台会把新槽提到最上面，
+            // 放回它原来的位置，叠放顺序仍与 `order`（钩子查的表）一致。
+            let above = unsafe {
+                let above = GetWindow(new, GW_HWNDPREV).ok();
+                let _ = SetForegroundWindow(new);
+                above
+            };
+            let after = above.unwrap_or(HWND_TOPMOST);
+            set_pos(new, Some(after), None, SWP_NOMOVE | SWP_NOSIZE);
+        }
+        // 拖动中换窗：鼠标捕获交给新槽（笔和触摸的隐式捕获留在旧槽，旧槽等松开再收起）。
+        if proc::holds_capture(old) {
+            // SAFETY：两个都是本线程的槽窗口；引用只在这里用。
+            unsafe {
+                if let (Some(o), Some(n)) = (window::slot_data(old), window::slot_data(new)) {
+                    o.hand_over(n);
                 }
+                SetCapture(new);
             }
         }
         self.clock.at(now + self.refresh * 2, proc::WM_RETIRE);
         self.publish();
-        events
+        vec![PinInput::Swapped { pin, waited_ms }]
     }
 
     /// 收起到时的换下的槽；槽上还按着指针的等松开（松开时会再来一次）。
@@ -323,18 +384,10 @@ impl State {
         for p in self.pins.values_mut() {
             let Some((slot, at)) = p.retire else { continue };
             let s = &mut p.windows[slot];
-            // SAFETY：本线程的槽窗口。
-            let pressed = unsafe { window::slot_data(s.hwnd) }.is_some_and(|d| d.pressed.get());
             if now < at + wait {
                 later = Some(at + wait);
-            } else if !pressed {
-                set_pos(
-                    s.hwnd,
-                    None,
-                    None,
-                    SWP_HIDEWINDOW | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER,
-                );
-                s.shown = false;
+            } else if !pressed(s.hwnd) {
+                hide_slot(s);
                 p.retire = None;
             }
         }
@@ -374,9 +427,11 @@ impl PinShell for WinShell {
             return Err(ShellError(format!("钉图 {pin:?} 已经建过")));
         }
         let mut allocated = [None, None];
-        let pair = window::create_slot(&s.dcomp, pin, 1.0, &mut allocated[0]).and_then(|a| {
-            window::create_slot(&s.dcomp, pin, 0.0, &mut allocated[1]).map(|b| (a, b))
-        });
+        let [ink_a, ink_b] = window::Ink::pair();
+        let pair =
+            window::create_slot(&s.dcomp, pin, 1.0, ink_a, &mut allocated[0]).and_then(|a| {
+                window::create_slot(&s.dcomp, pin, 0.0, ink_b, &mut allocated[1]).map(|b| (a, b))
+            });
         let (a, b) = match pair {
             Ok(pair) => pair,
             Err(e) => {
@@ -410,8 +465,7 @@ impl PinShell for WinShell {
             .get_mut(&pin)
             .ok_or_else(|| ShellError(format!("钉图 {pin:?} 不存在")))?;
         // 换窗请求是对旧 visual 的，合成器回报晚到也不能再把新的、还没画的备用槽换上。
-        p.slots.cancel_swap();
-        p.swap_at = None;
+        p.cancel_swap();
         let visible = p.slots.visible();
         let opacity = |i: usize| if i == visible { 1.0 } else { 0.0 };
         // 两个都建好再换上：失败时两个槽都留着原来的 visual。
@@ -435,9 +489,13 @@ impl PinShell for WinShell {
         Ok(targets)
     }
 
-    fn show(&mut self, pin: PinId, rect: ScreenRect) {
+    fn show(&mut self, pin: PinId, rect: ScreenRect) -> bool {
         let mut s = self.state.borrow_mut();
-        let Some(p) = s.pin(pin) else { return };
+        // SAFETY: commit the rendered visual before exposing a new hit target.
+        if unsafe { s.dcomp.Commit() }.is_err() {
+            return false;
+        }
+        let Some(p) = s.pin(pin) else { return false };
         p.slots.show(rect);
         let v = p.slots.visible();
         let after = s
@@ -449,9 +507,8 @@ impl PinShell for WinShell {
             })
             .unwrap_or(HWND_TOPMOST);
         s.place(pin, v, rect, after);
-        // 渲染层 Present 时把交换链挂上 visual 但不提交：这里提交才显示出来。
-        s.commit();
         s.publish();
+        true
     }
 
     fn translate(&mut self, pin: PinId, rect: ScreenRect) {
@@ -478,20 +535,39 @@ impl PinShell for WinShell {
         }
         // 摆在可见槽紧下面：两个都在时指针仍落在原来那个上。
         let above = p.windows[p.slots.visible()].hwnd;
+        pass_through(p.windows[standby].hwnd, true);
         s.place(pin, standby, rect, above);
     }
 
-    fn swap(&mut self, pin: PinId) {
+    fn swap(&mut self, pin: PinId) -> u64 {
+        // Never reuse a ticket across host destruction and HWND recycling.
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(1);
+        let ticket = NEXT.fetch_add(1, Ordering::Relaxed) as u64;
         let mut s = self.state.borrow_mut();
-        s.tickets += 1;
-        let ticket = s.tickets;
-        let Some(p) = s.pin(pin) else { return };
+        let Some(p) = s.pin(pin) else { return ticket };
         if let Err(e) = p.slots.request_swap(ticket) {
             debug_assert!(false, "swap({pin:?})：{e:?}");
-            return;
+            return ticket;
         }
         p.swap_at = Some(Instant::now());
-        s.clock.after_composition(ticket);
+        if !s.clock.after_composition(ticket) {
+            s.pins.get_mut(&pin).unwrap().cancel_swap();
+        }
+        ticket
+    }
+
+    fn swap_committed(&self, pin: PinId, ticket: u64) -> bool {
+        self.state
+            .borrow()
+            .pins
+            .get(&pin)
+            .is_some_and(|p| p.slots.committed(ticket))
+    }
+
+    fn cancel_swap(&mut self, pin: PinId) {
+        if let Some(p) = self.state.borrow_mut().pin(pin) {
+            p.cancel_swap();
+        }
     }
 
     fn visible_slot(&self, pin: PinId) -> usize {
@@ -500,6 +576,20 @@ impl PinShell for WinShell {
             .pins
             .get(&pin)
             .map_or(0, |p| p.slots.visible())
+    }
+
+    fn record_frame(&mut self, pin: PinId, slot: usize, frame: crate::Presented) {
+        self.state
+            .borrow_mut()
+            .pins
+            .get_mut(&pin)
+            .unwrap()
+            .slots
+            .record_frame(slot, frame);
+    }
+
+    fn presented(&self, pin: PinId) -> Option<crate::Presented> {
+        self.state.borrow().pins.get(&pin)?.slots.presented()
     }
 
     fn set_key_area(&mut self, pin: PinId, slot: usize, area: Option<ScreenRect>) {
@@ -527,15 +617,8 @@ impl PinShell for WinShell {
         let mut s = self.state.borrow_mut();
         let Some(p) = s.pin(pin) else { return };
         p.click_through = on;
-        // 分层＋透明：命中测试跳过窗口；没调 SetLayeredWindowAttributes，DComp 内容不受影响。
-        let bits = (WS_EX_LAYERED | WS_EX_TRANSPARENT).0;
-        for slot in &p.windows {
-            // SAFETY：本线程的窗口，只改扩展样式里的这两位。
-            unsafe {
-                let ex = GetWindowLongW(slot.hwnd, GWL_EXSTYLE) as u32;
-                let ex = if on { ex | bits } else { ex & !bits };
-                SetWindowLongW(slot.hwnd, GWL_EXSTYLE, ex as i32);
-            }
+        for (i, slot) in p.windows.iter().enumerate() {
+            pass_through(slot.hwnd, on || (slot.shown && i != p.slots.visible()));
         }
         s.publish();
     }
@@ -579,12 +662,21 @@ impl PinShell for WinShell {
         self.state.borrow().partial.contains_key(&pin)
     }
 
+    fn offscreen(&self, pin: PinId) -> bool {
+        self.state.borrow().pins[&pin].slots.offscreen()
+    }
+
     fn withdraw(&mut self, pin: PinId) {
+        self.state.borrow_mut().order.remove(pin);
+        self.hide_preserving_order(pin);
+    }
+
+    fn hide_preserving_order(&mut self, pin: PinId) {
         let mut s = self.state.borrow_mut();
         let Some(p) = s.pins.get_mut(&pin) else {
             return;
         };
-        p.slots = Slots::new();
+        p.slots.hide();
         p.retire = None;
         p.swap_at = None;
         for slot in &mut p.windows {
@@ -598,7 +690,6 @@ impl PinShell for WinShell {
                 slot.shown = false;
             }
         }
-        s.order.remove(pin);
         s.publish();
     }
 

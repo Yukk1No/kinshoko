@@ -4,7 +4,7 @@ export type Size = { width: number; height: number };
 /**
  * Where a dock that follows a selection goes (design/ui-system/buttons-and-dock.md, Dock 放置): 14 px under the
  * selection and centred on it; above it when there is no room below; pinned to the bottom of the usable
- * area when neither fits. Never leaves the bounds horizontally. `reserveBottom` keeps another dock clear.
+ * area when neither fits. Offscreen selections stay pinned to the visible edges. `reserveBottom` keeps another dock clear.
  */
 export function followPlacement(
   anchor: Box,
@@ -17,7 +17,7 @@ export function followPlacement(
   const above = anchor.y - gap - size.height;
   const top =
     below + size.height <= floor
-      ? below
+      ? Math.max(margin, below)
       : above >= margin && above + size.height <= floor
         ? above
         : Math.max(margin, floor - size.height);

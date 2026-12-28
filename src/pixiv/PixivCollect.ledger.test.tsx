@@ -1,9 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import type { Received } from "../bindings/Received";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { inspectWork, openPanelMenu } from "../test/pixiv";
+import { pushStateChanged } from "../test/stateChanged";
 import { tipText } from "../test/tip";
 import { ToastProvider } from "../ui/Toast";
 import { OpenCollectedContext } from "./openCollected";
@@ -40,7 +42,48 @@ const menuLabels = (menu: HTMLElement) =>
     .getAllByRole("menuitem")
     .map((item) => item.textContent);
 
+const initial: SubscriptionStatus = {
+  enabled: true,
+  login: { state: "loggedIn", account: { userId: "1", name: "me", explicitAllowed: true, avatar: "" } },
+  checking: false,
+  newCount: 0,
+  signingIn: false,
+  backoffUntil: null,
+};
+
 describe("已收账本", () => {
+  it("检查中途才打开墙，第一条推送就是结束且数量没变，也要重读", async () => {
+    setup(null);
+    db.fake.on("subscription_status", { ...initial, checking: true });
+    renderWith();
+    await waitFor(() => expect(within(card("作品1，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
+    const before = db.fake.calls("subscription_collected").length;
+    db.stored = [];
+    await act(() => emit("subscription-status", initial));
+    expect(db.fake.calls("subscription_collected")).toHaveLength(before + 1);
+    expect(within(card("作品1，画师")).queryByRole("img", { name: "已收" })).toBeNull();
+  });
+
+  it("后台检查时手动补收马上更新，自动收图在检查结束时更新角标", async () => {
+    setup({ libraryId: "L", folderId: null });
+    db.fake.on("subscription_status", initial);
+    db.stored = [{ workId: "3", libraryId: "B", pages: [0] }];
+    renderWith();
+    await waitFor(() => expect(within(card("作品3，画师")).getByText("1/2")).toBeTruthy());
+    await destinationReady();
+    const status = (checking: boolean, newCount: number) =>
+      act(() => emit("subscription-status", { ...initial, checking, newCount }));
+    await status(true, 0);
+    const panel = await inspectWork("作品3，画师");
+    fireEvent.click(within(panel).getByRole("button", { name: "补收其余 1 页" }));
+    await waitFor(() => expect(within(card("作品3，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
+    db.stored.push({ workId: "2", libraryId: "L", pages: [0] });
+    await status(true, 1);
+    expect(within(card("作品2，画师")).queryByRole("img", { name: "已收" })).toBeNull();
+    await status(false, 1);
+    expect(within(card("作品2，画师")).getByRole("img", { name: "已收" })).toBeTruthy();
+  });
+
   it("收在几个库里：详情写各库的名字，已移除的只写个数；卡片角标悬停写同样的库", async () => {
     setup({ libraryId: "L", folderId: null });
     db.stored = [
@@ -70,13 +113,16 @@ describe("已收账本", () => {
     await waitFor(() => expect(within(card("作品3，画师")).getByText("1/2")).toBeTruthy());
     await destinationReady();
     const panel = await inspectWork("作品3，画师");
+    const add = within(panel).getByRole("button", { name: "补收其余 1 页" });
     expect(within(panel).getByText("已收 1 / 2 页")).toBeTruthy();
     expect(within(panel).getByText("「草稿库」")).toBeTruthy();
-    fireEvent.click(within(panel).getByRole("button", { name: "补收其余 1 页" }));
+    fireEvent.click(add);
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
     expect(db.fake.calls("subscription_collect")[0].args.selection).toEqual({ kind: "missing" });
     await waitFor(() => expect(within(card("作品3，画师")).getByRole("img", { name: "已收" })).toBeTruthy());
     expect(within(panel).getByText("「草稿库」「参考库」")).toBeTruthy();
+    expect(within(panel).getByText("已收").closest("button")).toBeNull();
+    expect(add.isConnected).toBe(false);
   });
 
   it("旧版多页记录：只给作品级已收，不补收其余页、不按页跳转；全收与再收一次照旧", async () => {
@@ -146,7 +192,7 @@ describe("已收账本", () => {
       ),
     );
     const before = db.fake.calls("subscription_collected").length;
-    await act(() => emit("workspace-changed", { revision: "r2", libraries: [] }));
+    await act(() => pushStateChanged(["workspace"]));
     await waitFor(() => expect(within(panel).getByText("「人体参考」")).toBeTruthy());
     expect(db.fake.calls("subscription_collected").length).toBeGreaterThan(before);
   });

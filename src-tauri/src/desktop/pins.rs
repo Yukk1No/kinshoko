@@ -24,8 +24,8 @@ use std::time::Instant;
 use image::RgbaImage;
 use kinshoko_core::desktop::{
     CaptureEntry, CaptureSurface, OpenInKinshoko, PinCaptureMode, PinContent, PinMenu, PinMotion,
-    Placement, Region, SavedPin, ScreenRect, Screenshot, Turn, initial_scale, place_new_pin,
-    pull_onto_screen,
+    PinMove, Placement, Region, SavedPin, ScreenRect, Screenshot, Turn, initial_scale,
+    place_new_pin, pull_onto_screen,
 };
 use kinshoko_core::reference_groups::{Desk, ReferenceSource};
 use tauri::{AppHandle, Manager};
@@ -50,8 +50,6 @@ pub use opening::*;
 
 /// 新钉图相对原位置错开的距离，逻辑像素（按显示器缩放换算成物理像素）。
 const OFFSET: f64 = 16.0;
-/// F1 登记原生钉图时用的“窗口”名：原生钉图没有 WebView 窗口，遮挡按窗口句柄查。
-const NATIVE_SURFACE: &str = "native-pin";
 fn pin_closed() -> CommandError {
     CommandError::new(ErrorKind::PinClosed, "钉图已关闭")
 }
@@ -192,20 +190,22 @@ pub(super) fn capture_surfaces(app: &AppHandle) -> Vec<super::capture::Reference
         }
         // 看得见的只是窗口里那部分：盖满显示器时让出的那一行是桌面。
         if let Some(seen) = native::seen(&pin.id)
-            && seen.still
+            && let Some((generation, presented)) = seen.presented
+            && presented.content == pin.content
+            && presented.crop == pin.crop
             && !seen.click_through
             && let Some(visible) = seen.content.intersect(&seen.window)
         {
-            surfaces.push(super::capture::ReferenceSurface {
-                window: NATIVE_SURFACE.into(),
-                hwnd: Some(seen.hwnd),
-                selection: CaptureSurface {
-                    pin: pin.clone(),
+            surfaces.push(super::capture::ReferenceSurface::native(
+                seen.hwnd,
+                generation,
+                CaptureSurface {
+                    pin: presented,
                     shown: seen.content,
                     visible,
                     covered: Vec::new(),
                 },
-            });
+            ));
         }
     }
     surfaces
@@ -286,6 +286,55 @@ pub fn show(
     }
     if let Some(frame) = native_frame(app, pin, motion, true) {
         native::frame(app, frame);
+    }
+}
+
+/// Commit geometry and input together. Reserve the native version before
+/// releasing the edge lock so even reordered main-thread posts stay ordered.
+pub(super) fn show_edge(app: &AppHandle, movement: &PinMove, motion: PinMotion) {
+    let desktop = state(app);
+    let id = &movement.pin;
+    let (version, pin, content, peeking) = {
+        let store = lock(&desktop.store);
+        let version = native::Look::next_version();
+        let Some(pin) = store.get(id) else { return };
+        let edge = lock(&desktop.edge);
+        if !edge.is_current(movement) {
+            return;
+        }
+        let mut records = lock(&desktop.pins);
+        let Some(record) = records.get_mut(id).filter(|r| !r.closing) else {
+            return;
+        };
+        let content = ScreenRect {
+            x: movement.x,
+            y: movement.y,
+            ..pin.rect()
+        };
+        record.content = content;
+        record.click_through = movement.click_through;
+        (
+            version,
+            pin.clone(),
+            content,
+            edge.peeking(id) == Some(true),
+        )
+    };
+    // Library reads and dispatch must run outside the desktop locks.
+    let look = look(app, &pin, version);
+    if lock(&desktop.edge).is_current(movement) {
+        native::frame(
+            app,
+            native::Frame {
+                pin,
+                content,
+                motion,
+                click_through: movement.click_through,
+                peeking,
+                geometry: true,
+                look,
+            },
+        );
     }
 }
 

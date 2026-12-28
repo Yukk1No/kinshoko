@@ -43,9 +43,9 @@ pub use app_shell::{
 pub use device::{DeviceRegistry, RegisteredLibrary, SaveMemory};
 pub use device_libraries::{
     CaptureDestinationBasis, DefinitionPublicationError, DeviceLibraries, DeviceLibraryError,
-    FixedCaptureDestination, ImportFinishWait, ImportTaskSnapshot, LibraryMove, LibraryMoveError,
-    LibraryRegistration, OrganizeWaiting, PublicationWarning, StagedMove, WriterAccess,
-    WriterWaitError, wait_for_writer,
+    FixedCaptureDestination, ImportFinishWait, ImportTaskSnapshot, InspectedLibraries, LibraryMove,
+    LibraryMoveError, LibraryRegistration, OrganizeWaiting, PublicationWarning, RestoredLocation,
+    StagedMove, WriterAccess, WriterWaitError, wait_for_writer,
 };
 pub use library::Library;
 pub use session::{PublicationGate, VisibilityPermit, WorkspaceSession};
@@ -54,7 +54,7 @@ pub use settings::{
     TagStyle, ViewerBackground,
 };
 pub use shortcuts::{
-    GlobalShortcuts, HotkeyFailure, HotkeyRegistrar, ShellSettingsView, ShortcutBinding,
-    ShortcutError, ShortcutProblem,
+    FrontWindow, GlobalShortcuts, HotkeyFailure, HotkeyRegistrar, ShellSettingsView,
+    ShortcutBinding, ShortcutError, ShortcutProblem, game_in_front,
 };
 pub use ui_scale::{UI_SCALE_LEVELS, UiScale, UiScaleError};

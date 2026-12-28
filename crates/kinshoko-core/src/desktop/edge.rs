@@ -21,12 +21,53 @@ pub struct DeskPin {
     pub monitor: ScreenRect,
 }
 
+impl DeskPin {
+    /// Tucking and rendering must agree even if the two APIs enumerate
+    /// staggered displays in different orders. Prefer the centre, then
+    /// the top-left corner, then the largest visible part.
+    pub fn monitor_for(
+        home: ScreenRect,
+        monitors: impl IntoIterator<Item = ScreenRect>,
+    ) -> Option<ScreenRect> {
+        let origin = ScreenRect {
+            width: 1,
+            height: 1,
+            ..home
+        };
+        let centre = ScreenRect {
+            x: home.x.saturating_add((home.width / 2) as i32),
+            y: home.y.saturating_add((home.height / 2) as i32),
+            ..origin
+        };
+        monitors
+            .into_iter()
+            .filter_map(|m| {
+                let visible = m.intersect(&home)?;
+                let area = u64::from(visible.width) * u64::from(visible.height);
+                let rank = (
+                    m.contains(&centre),
+                    m.contains(&origin),
+                    area,
+                    m.x,
+                    m.y,
+                    m.width,
+                    m.height,
+                );
+                Some((rank, m))
+            })
+            .max_by_key(|(rank, _)| *rank)
+            .map(|(_, m)| m)
+    }
+}
+
 /// 把一个钉图窗口移到 (x, y)（外框左上角，物理像素）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PinMove {
     pub pin: String,
     pub x: i32,
     pub y: i32,
+    pub click_through: bool,
+    pub generation: u64,
 }
 
 /// 按一次贴边隐藏键的结果。
@@ -51,13 +92,31 @@ struct Tucked {
 #[derive(Debug, Default)]
 pub struct EdgeHide {
     tucked: HashMap<String, Tucked>,
+    generation: u64,
+    // Hover can supersede one pin while the rest of a toggle is still in flight.
+    latest: HashMap<String, u64>,
 }
 
 impl EdgeHide {
+    /// Check while committing the move, under the same lock as the transition.
+    pub fn is_current(&self, movement: &PinMove) -> bool {
+        self.latest.get(&movement.pin) == Some(&movement.generation)
+    }
+
+    fn next_generation(&mut self) -> u64 {
+        self.generation += 1;
+        self.generation
+    }
+
+    fn retain_pins(&mut self, pins: &[DeskPin]) {
+        self.latest.retain(|id, _| pins.iter().any(|p| &p.id == id));
+        self.tucked.retain(|id, _| self.latest.contains_key(id));
+    }
+
     /// 按一次贴边隐藏键。`pins` 是当前全部钉图。全部已收起时回到原位；
     /// 否则把还没收起的收起（包括收起后新钉的）。
     pub fn toggle(&mut self, pins: &[DeskPin]) -> Toggle {
-        self.tucked.retain(|id, _| pins.iter().any(|p| &p.id == id));
+        self.retain_pins(pins);
         if pins.is_empty() {
             return Toggle {
                 hidden: false,
@@ -79,13 +138,20 @@ impl EdgeHide {
     /// 收起的钉图全部回到原位，不管还有没有没收起的（侧栏里点了一张图，#588 11-19 晚）。
     /// `pins` 是当前全部钉图；没收起的不动。
     pub fn reveal(&mut self, pins: &[DeskPin]) -> Vec<PinMove> {
+        self.retain_pins(pins);
+        let generation = self.next_generation();
         let moves = pins
             .iter()
             .filter(|p| self.tucked.contains_key(&p.id))
-            .map(|p| PinMove {
-                pin: p.id.clone(),
-                x: p.home.x,
-                y: p.home.y,
+            .map(|p| {
+                self.latest.insert(p.id.clone(), generation);
+                PinMove {
+                    generation,
+                    click_through: false,
+                    pin: p.id.clone(),
+                    x: p.home.x,
+                    y: p.home.y,
+                }
             })
             .collect();
         self.tucked.clear();
@@ -95,14 +161,18 @@ impl EdgeHide {
     /// 换了一桌钉图后保持收起（#591）：`pins` 是当前全部钉图，还没收起的收起，已收起的不动。
     /// 与 [`Self::toggle`] 不同，全部已收起时什么都不改，不会放回原位。
     pub fn tuck_rest(&mut self, pins: &[DeskPin]) -> Vec<PinMove> {
-        self.tucked.retain(|id, _| pins.iter().any(|p| &p.id == id));
+        self.retain_pins(pins);
+        let generation = self.next_generation();
         let mut moves = Vec::new();
         for p in pins {
             if self.tucked.contains_key(&p.id) {
                 continue;
             }
             let tucked = tuck(p.home, p.monitor);
+            self.latest.insert(p.id.clone(), generation);
             moves.push(PinMove {
+                generation,
+                click_through: true,
                 pin: p.id.clone(),
                 x: tucked.hidden.0,
                 y: tucked.hidden.1,
@@ -116,16 +186,24 @@ impl EdgeHide {
     pub fn hover(&mut self, cursor: (i32, i32)) -> Vec<PinMove> {
         let mut moves = Vec::new();
         for (id, t) in &mut self.tucked {
-            let want_peek = if t.peeking {
-                contains(rect_at(t.peek, t.size), cursor, PEEK_SLACK as i32)
+            let (position, slack) = if t.peeking {
+                (t.peek, PEEK_SLACK as i32)
             } else {
-                let sliver = rect_at(t.hidden, t.size).intersect(&t.monitor);
-                sliver.is_some_and(|s| contains(s, cursor, 0))
+                (t.hidden, 0)
             };
+            let want_peek = rect_at(position, t.size)
+                .intersect(&t.monitor)
+                .is_some_and(|visible| contains(visible, cursor, slack));
             if want_peek != t.peeking {
                 t.peeking = want_peek;
                 let (x, y) = if want_peek { t.peek } else { t.hidden };
+                if moves.is_empty() {
+                    self.generation += 1;
+                }
+                self.latest.insert(id.clone(), self.generation);
                 moves.push(PinMove {
+                    generation: self.generation,
+                    click_through: !want_peek,
                     pin: id.clone(),
                     x,
                     y,
@@ -153,6 +231,7 @@ impl EdgeHide {
 
     /// 画师把它拖走了或关掉了：不再算收起。
     pub fn release(&mut self, id: &str) {
+        self.latest.remove(id);
         self.tucked.remove(id);
     }
 }

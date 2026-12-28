@@ -21,6 +21,7 @@ const RETIRED = [
 ];
 const ALLOWED: Record<string, string> = {
   ".insp-file-meta": "文件元数据行",
+  ".insp-auto, .insp-count": "跟在名称后面的张数与“自动”",
   ".inspector .selection-version": "版本读数",
   ".k-tags .k-tags-sub": "标签区的操作行",
   ".k-tag-kind": "标签类型标记",
@@ -50,14 +51,16 @@ const ALLOWED: Record<string, string> = {
   ".k-list-meta": "列表行的元数据",
   ".k-item-meta": "菜单元数据，浮层不在本次范围",
   ".k-item.is-tip": "菜单状态行，浮层不在本次范围",
-  ".desk-groups-toggle .sidebar-count": "参考组侧栏段标题的计数，同 .k-row .sidebar-count",
-  ".desk-group-day-head": "成员区按天分段的日期读数",
-  ".desk-shelf-toggle, .desk-shelf-title": "活动卡片里“已关闭 N”的折叠按钮与区头",
+  ".desk-span": "参考组页标题下面的日期读数",
+  ".desk-group-section-title": "参考组名单的段名（收藏、最近、更早）",
+  ".desk-group-meta": "参考组名单里跟在名称后面的日期与张数",
   ".k-seg-count": "分段里的张数读数",
   ".k-picker-count": "选择浮层行尾的张数读数",
   ".k-picker-path": "选择浮层查找时名称后面的上级路径",
   ".k-picker-detail": "选择浮层里名称下面的次要小字（同名图库的位置、未连接）",
   ".smart-folder-trigger-count": "收图范围胶囊里的张数读数",
+  ".search-lead-saved": "查找框前的纸签上，跟在名字后面的收图范围与条件",
+  ".search-lead-card-count": "纸签的卡片里跟在名字后面的张数",
 };
 
 function typeRoleRules(css: string): string[] {

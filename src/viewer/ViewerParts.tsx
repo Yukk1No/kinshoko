@@ -24,10 +24,15 @@ import type { DockItem } from "../ui/Dock";
 import type { CSSProperties } from "react";
 import type { ViewerSource } from "./useViewerSource";
 
+/** 临时控件即将移除时，只接回它自己持有的焦点。 */
+export function returnFocusToViewer(control: Element | null | undefined) {
+  if (control?.contains(document.activeElement)) {
+    control.closest<HTMLElement>(".viewer")?.focus({ preventScroll: true });
+  }
+}
+
 export type Background = ViewerBackground;
 export const grounds: Background[] = ["dark", "mid", "light", "checker"];
-/** 查看器 dock 底部留给自己的高度，框选 dock 不压在它上面。 */
-export const DOCK_RESERVE = 76;
 export const swatch = (ground: Background) => (
   <span className="viewer-swatch" data-ground={ground} aria-hidden="true" />
 );
@@ -67,7 +72,7 @@ export function useViewerBackground() {
 }
 
 /** 两种查看器共用的看图工具：适合窗口、原始像素、水平翻转。 */
-export function viewerViewItems(flipped = false): DockItem[] {
+export function viewerViewItems(flipped = false, grayscale?: boolean): DockItem[] {
   return [
     {
       id: "fit",
@@ -83,6 +88,17 @@ export function viewerViewItems(flipped = false): DockItem[] {
       shortcut: "H",
       pressed: flipped,
     },
+    ...(grayscale === undefined
+      ? []
+      : [
+          {
+            id: "grayscale",
+            label: i18n.t("viewer:tools.grayscale"),
+            icon: <Contrast size={19} strokeWidth={1.75} trigger="parent" />,
+            shortcut: "G",
+            pressed: grayscale,
+          },
+        ]),
   ];
 }
 
@@ -144,9 +160,10 @@ export function viewerDockItems(
   inspectorOpen: boolean,
   flipped = false,
   visible: Region | null = null,
+  grayscale = false,
 ): DockItem[] {
   return [
-    ...viewerViewItems(flipped),
+    ...viewerViewItems(flipped, grayscale),
     "sep",
     ...(visible
       ? [
@@ -245,7 +262,14 @@ export function ViewerImages({
       {failed ? (
         <div className="viewer-message" role="alert">
           <p>{t("loadFailed")}</p>
-          <button type="button" className="k-btn is-sm" onClick={source.retry}>
+          <button
+            type="button"
+            className="k-btn is-sm"
+            onClick={(event) => {
+              returnFocusToViewer(event.currentTarget);
+              source.retry();
+            }}
+          >
             <span className="k-label">{t("retry")}</span>
           </button>
         </div>
@@ -343,7 +367,7 @@ export function ViewerMenu({
 
 /**
  * 两种查看器右键菜单共用的一组：适合窗口、原始像素、水平翻转、背景与详情。
- * 黑白预览只有图片页给出 `onToggleGrayscale`，订阅页的菜单里没有这一项。
+ * 有黑白预览的入口传入 `onToggleGrayscale`。
  */
 export function ViewerViewMenuItems({
   reset,

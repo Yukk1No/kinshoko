@@ -1,3 +1,4 @@
+import { empty } from "./settings/Backup.fixtures";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
@@ -19,7 +20,7 @@ it("保存为关闭安全模式且活动库断连时，仍显示可用提供方�
     { library: { id: "A", name: "可用甲库", root: "A" }, unavailable: null },
     {
       library: { id: "B", name: "断连乙库", root: "B" },
-      unavailable: { code: "system" as const, detail: "移动盘未连接" },
+      unavailable: { code: "message" as const, message: "移动盘未连接" },
     },
   ];
   fakeBackend.typed({
@@ -30,6 +31,7 @@ it("保存为关闭安全模式且活动库断连时，仍显示可用提供方�
       if (args.safeMode) return Promise.reject({ code: "lensChanged" });
       return { revision: "unsafe", libraries };
     },
+    backup_status: empty,
     workspace_directories: {
       status: { revision: "unsafe", libraries },
       registrationOrder: [],

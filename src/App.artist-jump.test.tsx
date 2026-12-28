@@ -135,6 +135,16 @@ it.each(["all", "library", "viewer", "copies", "folder", "unassigned", "smart", 
   },
 );
 
+it("到了画师页，焦点落在“返回图库”上，键盘和读屏接着用", async () => {
+  start();
+  await select(target.id);
+  const entry = await button();
+  entry.focus();
+  fireEvent.click(entry);
+  await waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("返回图库"));
+  expect(document.activeElement?.closest(".pw-top-island")).toBeTruthy();
+});
+
 it("返回时机器卡住，详情晚几帧才读回来：焦点仍回到原按钮，不改落到图片卡上", async () => {
   setMedia("(prefers-reduced-motion: reduce)", true);
   const fake = start();
@@ -174,9 +184,9 @@ it("慢请求 A B A 和双击不跳旧图", async () => {
   fireEvent.click(entry);
   expect(fake.calls(resolve)).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "L2" }));
-  await screen.findByText("L2/j9");
+  await screen.findByRole("heading", { name: "L2/j9" });
   fireEvent.click(screen.getByRole("button", { name: "L1" }));
-  await screen.findByText("L1/i1");
+  await screen.findByRole("heading", { name: "L1/i1" });
   await act(async () => finish(artist));
   expect(screen.queryByRole("main", { name: "订阅" })).toBeNull();
   expect((await button()).getAttribute("aria-busy")).toBe("false");
@@ -200,11 +210,76 @@ it("关闭、未登录、登录过期均不解析", async () => {
   expect(screen.queryByText("画师页")).toBeNull();
   await act(() => emit("subscription-status", status({ login: { state: "loggedOut" } })));
   fireEvent.click(await button());
-  await screen.findByText("请先登录 pixiv");
+  await screen.findByText("登录 pixiv 后可以在这里看");
   expect(screen.getByText("去登录")).toBeTruthy();
   await act(() => emit("subscription-status", status({ login: { state: "expired", account } })));
   fireEvent.click(await button());
   expect(fake.calls(resolve)).toHaveLength(0);
+});
+
+it("“pixiv 作品”在订阅页打开这件作品；关掉它就回到原图，焦点回到原按钮，心形记得收藏", async () => {
+  const fake = start();
+  fake.on("subscription_work", work("42", { bookmarked: true }));
+  fake.on("subscription_collected", []);
+  await select(target.id);
+  const entry = await screen.findByRole("button", { name: "在订阅页查看这件作品" });
+  expect(screen.getByRole("button", { name: "在 pixiv 收藏" })).toBeTruthy();
+  entry.focus();
+  expect(fake.calls("subscription_work")).toHaveLength(0);
+  fireEvent.click(entry);
+  await screen.findByRole("region", { name: "原图查看器" });
+  expect(screen.getAllByText(/作品42/).length).toBeGreaterThan(0);
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+  await waitFor(() =>
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "在订阅页查看这件作品" })),
+  );
+  expect(screen.getByRole("heading", { name: "L2/j9" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "取消 pixiv 收藏" }).getAttribute("aria-pressed")).toBe("true");
+});
+
+it.each([
+  ["一页", 1],
+  ["多页", 3],
+])("“pixiv 作品”从图片墙那一格飞出，关掉飞回那一格；%s的作品", async (_, pageCount) => {
+  const at = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+    return this.dataset.wallItem === undefined ? new DOMRect(0, 0, 1000, 800) : new DOMRect(10, 20, 100, 140);
+  });
+  document.documentElement.style.setProperty("--t-slow", "260ms");
+  document.documentElement.style.setProperty("--t-fast", "120ms");
+  document.documentElement.style.setProperty("--t", "200ms");
+  try {
+    const fake = start();
+    fake.on("subscription_work", work("42", { pageCount }));
+    fake.on("subscription_collected", []);
+    await select(target.id);
+    Object.defineProperties(tile(target.id).querySelector("img")!, {
+      naturalWidth: { value: 100 },
+      naturalHeight: { value: 140 },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "在订阅页查看这件作品" }));
+    const viewer = await screen.findByRole("region", { name: "原图查看器" });
+    const flier = () => document.querySelector<HTMLElement>(".viewer-flier");
+    const column = document.querySelector<HTMLElement>(".app-column")!;
+    expect(column.dataset.swapOver).toBe("true");
+    if (pageCount > 1) {
+      expect(viewer.dataset.flight).toBe("fade-in");
+      return;
+    }
+    expect(viewer.dataset.flight).toBe("fly-in");
+    expect(flier()!.style.left).toBe("10px");
+    expect(tile(target.id).closest<HTMLElement>("[data-wall-item]")!.dataset.flying).toBe("");
+    await waitFor(() => expect(viewer.dataset.flight).toBeUndefined());
+    await waitFor(() => expect(column.dataset.swapOver).toBeUndefined());
+    fireEvent.keyDown(viewer, { key: "Escape" });
+    expect(viewer.dataset.flight).toBe("land");
+    expect(flier()).not.toBeNull();
+    expect(column.dataset.swapOver).toBe("true");
+    await waitFor(() => expect(flier()).toBeNull());
+    expect(tile(target.id).closest<HTMLElement>("[data-wall-item]")!.dataset.flying).toBeUndefined();
+  } finally {
+    at.mockRestore();
+    for (const name of ["--t-slow", "--t-fast", "--t"]) document.documentElement.style.removeProperty(name);
+  }
 });
 
 it.each(["account", "section", "search"])("等待时切换 %s 丢弃旧结果", async (change) => {

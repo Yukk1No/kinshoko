@@ -168,3 +168,78 @@ fn backup_restore_round_trip_problems_keep_their_codes_and_text() {
         );
     }
 }
+
+/// 补登记等着网络盘时，新恢复的一批、已重试成功的和已移除的都以期间的变化为准。
+#[test]
+fn merging_a_registration_round_keeps_what_changed_meanwhile() {
+    let restore = |id: &str, libraries: &[&str]| UnregisteredRestore {
+        restore_id: id.into(),
+        libraries: libraries
+            .iter()
+            .map(|library| UnregisteredLibrary {
+                id: (*library).into(),
+                name: (*library).into(),
+                root: (*library).into(),
+                reason: Failure::system("磁盘已满"),
+            })
+            .collect(),
+    };
+    let pending = |id: &str, libraries: &[&str]| crate::backup::PendingRestore {
+        id: id.into(),
+        libraries: libraries
+            .iter()
+            .map(|library| crate::RestoredLocation {
+                id: (*library).into(),
+                root: (*library).into(),
+            })
+            .collect(),
+    };
+    let tried = [pending("old", &["a", "b"]), pending("retried", &["c"])];
+    let mut current = vec![restore("old", &["a", "b"]), restore("new", &["d"])];
+    merge_unregistered(
+        &mut current,
+        &tried,
+        vec![restore("old", &["a", "b"]), restore("retried", &["c"])],
+        // 期间 b 已从列表移除，retried 已重试成功，new 是读过日志以后才恢复好的。
+        &[pending("old", &["a"])],
+    );
+    let left: Vec<_> = current
+        .iter()
+        .map(|r| {
+            (
+                r.restore_id.as_str(),
+                r.libraries
+                    .iter()
+                    .map(|l| l.id.as_str())
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .collect();
+    assert_eq!(left, [("new", vec!["d"]), ("old", vec!["a"])]);
+
+    // 之后画师从“打开图库”自己登记了 a：只去掉它，别的不动。
+    assert!(drop_registered(&mut current, &|id| id == "a"));
+    assert_eq!(current, [restore("new", &["d"])]);
+    assert!(!drop_registered(&mut current, &|id| id == "a"));
+
+    // 启动读到空表后停住，前台刚写完 B。即便旧轮次带回过期结果也不能覆盖 B。
+    let start = std::sync::Barrier::new(2);
+    let live = std::sync::Mutex::new(Vec::new());
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let tried = Vec::new();
+            start.wait();
+            start.wait();
+            merge_unregistered(
+                &mut live.lock().unwrap(),
+                &tried,
+                vec![restore("B", &["stale"])],
+                &[],
+            );
+        });
+        start.wait();
+        live.lock().unwrap().push(restore("B", &["b"]));
+        start.wait();
+    });
+    assert_eq!(live.into_inner().unwrap(), [restore("B", &["b"])]);
+}

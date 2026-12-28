@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { createRef } from "react";
+import { createRef, useState } from "react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import type { WorkspacePage } from "../bindings/WorkspacePage";
 import { fakeBackend } from "../test/backend";
-import { Wall, type WallHandle } from "./Wall";
+import { Wall, type CardCommand, type WallHandle } from "./Wall";
 import { removalSuccessors } from "./wallFocus";
 import type { RemovalIntent, WallRemoval } from "./wallShared";
 
@@ -62,6 +62,66 @@ describe("removalSuccessors（#181）", () => {
 });
 
 describe("删后焦点移交与 onRemoving（#181）", () => {
+  async function keyboardWall(kind: "all" | "trash", initial: string[]) {
+    fakeBackend.typed({ workspace_browse: pageOf(["a", "b", "c"].map(card)) });
+    const ref = createRef<WallHandle>();
+    const commands: { command: CardCommand; ids: string[] }[] = [];
+    function Harness() {
+      const [selected, setSelected] = useState(new Set(initial));
+      return (
+        <Wall
+          ref={ref}
+          scope={{ kind }}
+          workspaceScope={{ kind }}
+          selected={selected}
+          onSelectionChange={setSelected}
+          onOpenImage={() => {}}
+          viewerOpen={false}
+          reloadKey={0}
+          onCardCommand={(command, cards) => {
+            const ids = cards.map((c) => c.id);
+            commands.push({ command, ids });
+            if (command === "trash") {
+              const finish = ref.current!.remove(ids, command);
+              finish([]);
+            }
+          }}
+        />
+      );
+    }
+    render(<Harness />);
+    await settle();
+    wallCard("b")!.focus();
+    return commands;
+  }
+
+  it.each([
+    { name: "单张", selected: ["b"] },
+    { name: "多选", selected: ["a", "b"] },
+  ])("$name 按住 Delete 移到回收站后焦点交给下一张，松开再按才移走它", async ({ selected }) => {
+    const commands = await keyboardWall("all", selected);
+    fireEvent.keyDown(document.activeElement!, { key: "Delete" });
+    expect(focusedId()).toBe("c");
+    fireEvent.keyDown(document.activeElement!, { key: "Delete", repeat: true });
+    expect(commands).toEqual([{ command: "trash", ids: selected }]);
+    expect(focusedId()).toBe("c");
+    fireEvent.keyUp(document.activeElement!, { key: "Delete" });
+    fireEvent.keyDown(document.activeElement!, { key: "Delete" });
+    expect(commands).toEqual([
+      { command: "trash", ids: selected },
+      { command: "trash", ids: ["c"] },
+    ]);
+    expect(wallCard("c")).toBeNull();
+  });
+
+  it("回收站里点按或按住 Delete 都不发出删除命令", async () => {
+    const commands = await keyboardWall("trash", ["a", "b"]);
+    fireEvent.keyDown(document.activeElement!, { key: "Delete" });
+    fireEvent.keyDown(document.activeElement!, { key: "Delete", repeat: true });
+    expect(commands).toEqual([]);
+    expect(focusedId()).toBe("b");
+  });
+
   it("删除聚焦的中间卡→下一张，末尾卡→前一张，唯一卡不报错", async () => {
     fakeBackend.typed({ workspace_browse: pageOf(["a", "b", "c"].map(card)) });
     const ref = createRef<WallHandle>();

@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { status } from "../subscriptions/subscriptions.fixtures";
+import { acceptSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
 import { ToastProvider } from "../ui/Toast";
 import { card, confirmSave, db, prepare, renderHome, setup, work } from "./PixivCollect.fixtures";
 import { PixivHome } from "./PixivHome";
@@ -47,6 +48,117 @@ const dockButtons = () =>
     .map((button) => button.getAttribute("aria-label"));
 const primaries = () => [...viewerDock().querySelectorAll(".k-dock-item.is-primary")];
 
+describe("订阅页查看器的作品流末尾", () => {
+  const cursor = "https://app-api.pixiv.net/v1/illust/follow?offset=2";
+  const requests = () => db.fake.calls("subscription_browse").filter(({ args }) => args.next === cursor);
+  const holdRight = (root: HTMLElement) => {
+    for (let i = 0; i < 8; i++) fireEvent.keyDown(root, { key: "ArrowRight", repeat: true });
+  };
+
+  it("只在最后一张提示读取中，长按不重复请求；原地重试后接着翻，回墙仍选中新作品", async () => {
+    setup(null);
+    const pending = Promise.withResolvers<void>();
+    const retry = Promise.withResolvers<void>();
+    db.fake.on("subscription_browse", async ({ next }) => {
+      if (!next) return { works: [work("1"), work("2")], next: cursor };
+      if (requests().length === 1) {
+        await pending.promise;
+        throw { code: "subscriptionSource", reason: { code: "network" } };
+      }
+      await retry.promise;
+      return { works: [work("3")], next: null };
+    });
+    renderHome();
+    const root = await open("作品1，画师");
+    const bar = within(root.querySelector("header")!);
+    expect(bar.queryByText("正在读取下一页")).toBeNull();
+    fireEvent.keyDown(root, { key: "ArrowRight" });
+    expect(bar.getByText("正在读取下一页")).toBeTruthy();
+    holdRight(root);
+    expect(requests()).toHaveLength(1);
+    await act(async () => pending.resolve());
+    expect(bar.getByText("下一页读取失败")).toBeTruthy();
+    holdRight(root);
+    expect(requests()).toHaveLength(1);
+    const button = bar.getByRole("button", { name: "重试读取下一页" });
+    button.focus();
+    fireEvent.click(button);
+    expect(bar.getByText("正在读取下一页")).toBeTruthy();
+    expect(document.activeElement).toBe(root);
+    holdRight(root);
+    expect(requests()).toHaveLength(2);
+    await act(async () => retry.resolve());
+    expect(viewerTitle()).toBe("作品2");
+    expect(bar.queryByText("正在读取下一页")).toBeNull();
+    expect(bar.queryByText("已到最后一张")).toBeNull();
+    fireEvent.click(bar.getByRole("button", { name: "下一张" }));
+    expect(viewerTitle()).toBe("作品3");
+    expect(bar.getByText("已到最后一张")).toBeTruthy();
+    holdRight(root);
+    fireEvent.keyDown(root, { key: "Escape" });
+    expect(queryViewer()).toBeNull();
+    expect(card("作品3，画师").getAttribute("aria-selected")).toBe("true");
+    expect(screen.queryByRole("button", { name: "重试" })).toBeNull();
+    expect(requests()).toHaveLength(2);
+  });
+
+  it("真正读完才提示最后一张，往回翻就收起", async () => {
+    quadrants();
+    const root = await open("作品4，画师");
+    expect(within(root).getByText("已到最后一张")).toBeTruthy();
+    expect(within(root).getByRole("button", { name: "下一张" })).toHaveProperty("disabled", true);
+    fireEvent.keyDown(root, { key: "ArrowLeft" });
+    expect(within(root).queryByText("已到最后一张")).toBeNull();
+  });
+
+  it("窄窗翻页收进更多工具后仍能重试同一页", async () => {
+    setup(null);
+    db.fake.on("subscription_browse", ({ next }) => {
+      if (!next) return { works: [work("1")], next: cursor };
+      if (requests().length === 1) throw { code: "subscriptionSource", reason: { code: "network" } };
+      return { works: [work("2")], next: null };
+    });
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", {
+      configurable: true,
+      get() {
+        return this.classList.contains("viewer-stage") ? 320 : 1000;
+      },
+    });
+    renderHome();
+    const root = await open("作品1，画师");
+    await within(root).findByText("下一页读取失败");
+    fireEvent.click(within(root).getByRole("button", { name: "更多工具" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "重试读取下一页" }));
+    await waitFor(() => expect(within(root).queryByText("正在读取下一页")).toBeNull());
+    expect(requests()).toHaveLength(2);
+    fireEvent.keyDown(root, { key: "ArrowRight" });
+    expect(viewerTitle()).toBe("作品2");
+  });
+
+  it("限流时与墙同步等待，时间到了只解锁重试", async () => {
+    setup(null);
+    db.fake.on("subscription_status", status());
+    db.fake.on("subscription_browse", ({ next }) => {
+      if (!next) return { works: [work("1")], next: cursor };
+      throw { code: "subscriptionSource", reason: { code: "rateLimited" } };
+    });
+    renderHome();
+    const root = await open("作品1，画师");
+    const retry = await within(root).findByRole("button", { name: "重试读取下一页" });
+    vi.useFakeTimers({ now: new Date(2026, 11, 28, 23, 59, 59) });
+    act(() => acceptSubscriptionStatus(status({ backoffUntil: Date.now() + 1250 })));
+    expect(root.textContent).toContain("00:00:01");
+    expect(retry).toHaveProperty("disabled", true);
+    fireEvent.click(retry);
+    act(() => vi.advanceTimersByTime(1250));
+    expect(retry).toHaveProperty("disabled", false);
+    expect(requests()).toHaveLength(1);
+    fireEvent.keyDown(root, { key: "Escape" });
+    expect(screen.getByRole("button", { name: "重试" })).toHaveProperty("disabled", false);
+    expect(requests()).toHaveLength(1);
+  });
+});
+
 describe("订阅页查看器的 Dock", () => {
   it("四种组合下动作准确，至多一个实底主按钮；“在 pixiv 打开”一直在", async () => {
     quadrants();
@@ -54,7 +166,7 @@ describe("订阅页查看器的 Dock", () => {
 
     await open("作品1，画师");
     // 未收未收藏：唯一的实底是“收藏”，收进图库在菜单里。
-    expect(primaries().map((b) => b.getAttribute("aria-label"))).toEqual(["收藏"]);
+    expect(primaries().map((b) => b.getAttribute("aria-label"))).toEqual(["在 pixiv 收藏并收图"]);
     expect(dockButtons()).toContain("在 pixiv 打开");
     expect(dockButtons()).not.toContain("收进图库");
 
@@ -78,6 +190,23 @@ describe("订阅页查看器的 Dock", () => {
     expect(dockButtons()).toEqual(expect.arrayContaining(["取消 pixiv 收藏", "已收进图库", "在 pixiv 打开"]));
   });
 
+  it("只看画右键打开详情，面板收起后直接翻页和返回", async () => {
+    quadrants();
+    const root = await open("作品1，画师");
+    fireEvent.keyDown(root, { key: "f" });
+    fireEvent.contextMenu(root.querySelector(".viewer-stage")!);
+    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: /^详情/ }));
+    expect(root.hasAttribute("data-focus")).toBe(false);
+    const collapse = await screen.findByRole("button", { name: "收起详情" });
+    collapse.focus();
+    fireEvent.click(collapse);
+    expect(document.activeElement).toBe(root);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(viewerTitle()).toBe("作品2");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(queryViewer()?.hasAttribute("inert") ?? true).toBe(true);
+  });
+
   it("没有资料库参考图的动作：钉住、复制、在资源管理器中显示、回收站都不在 Dock 与右键菜单里", async () => {
     quadrants();
     await open("作品1，画师");
@@ -94,8 +223,13 @@ describe("订阅页查看器的 Dock", () => {
       .map((item) => item.textContent ?? "")
       .join("|");
     for (const word of ["钉住", "复制", "资源管理器", "回收站"]) expect(items).not.toContain(word);
-    expect(within(menu).queryByRole("menuitemcheckbox", { name: /^黑白预览/ })).toBeNull();
-    expect(items).toContain("收藏");
+    fireEvent.click(within(menu).getByRole("menuitemcheckbox", { name: /^黑白预览/ }));
+    expect(viewer().hasAttribute("data-monochrome")).toBe(true);
+    fireEvent.keyDown(viewer(), { key: "f" });
+    expect(viewer().hasAttribute("data-focus")).toBe(true);
+    fireEvent.keyDown(viewer(), { key: "Escape" });
+    expect(viewer().hasAttribute("data-focus")).toBe(false);
+    expect(items).toContain("在 pixiv 收藏并收图");
     expect(items).toContain("收进图库");
     expect(items).toContain("收到别处…");
     expect(items).toContain("在 pixiv 打开");
@@ -106,7 +240,7 @@ describe("订阅页查看器的 Dock", () => {
     quadrants();
     await open("作品1，画师");
     await waitFor(() => expect(db.fake.calls("save_memory").length).toBeGreaterThan(0));
-    fireEvent.click(within(viewerDock()).getByRole("button", { name: "收藏" }));
+    fireEvent.click(within(viewerDock()).getByRole("button", { name: "在 pixiv 收藏并收图" }));
     await confirmSave();
     await waitFor(() => expect(db.fake.calls("subscription_collect")).toHaveLength(1));
     await waitFor(() => expect(db.fake.calls("subscription_set_bookmark")).toHaveLength(1));
@@ -129,7 +263,7 @@ describe("订阅页查看器的 Dock", () => {
     quadrants({ libraryId: "gone", folderId: null });
     db.remembered = null;
     await open("作品1，画师");
-    fireEvent.click(within(viewerDock()).getByRole("button", { name: "收藏" }));
+    fireEvent.click(within(viewerDock()).getByRole("button", { name: "在 pixiv 收藏并收图" }));
     const dialog = await screen.findByRole("dialog", { name: "收进哪里" });
     fireEvent.click(within(dialog).getByRole("button", { name: "取消" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -139,6 +273,21 @@ describe("订阅页查看器的 Dock", () => {
 });
 
 describe("订阅页查看器的图像来源", () => {
+  it("键盘重试作品后可以立即翻页和返回", async () => {
+    quadrants();
+    const root = await open("作品1，画师");
+    fireEvent.error(viewerImage() as HTMLImageElement);
+    const retry = within(root).getByRole("button", { name: "重试" });
+    retry.focus();
+    if (fireEvent.keyDown(document.activeElement!, { key: "Enter" })) fireEvent.click(retry);
+    expect(within(root).queryByRole("alert")).toBeNull();
+    expect(document.activeElement).toBe(root);
+    fireEvent.keyDown(document.activeElement!, { key: "ArrowRight" });
+    expect(viewerTitle()).toBe("作品2");
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(queryViewer()?.hasAttribute("inert") ?? true).toBe(true);
+  });
+
   it("原图读完之前由预览图顶着；读不出时预览图留着，说明安静，方向键照常翻页", async () => {
     quadrants();
     await open("作品1，画师");
@@ -224,4 +373,16 @@ describe("查看器与右下角的浮岛", () => {
     expect(corner.hasAttribute("data-away")).toBe(false);
     expect(screen.getByRole("button", { name: "pixiv 账号 yuki_sub" })).toBeTruthy();
   });
+});
+
+it("未收的作品取消收藏后再点心形不触发收图", async () => {
+  quadrants();
+  await open("作品3，画师");
+  fireEvent.click(within(viewerDock()).getByRole("button", { name: "取消 pixiv 收藏" }));
+  const restore = await within(viewerDock()).findByRole("button", { name: "在 pixiv 收藏" });
+  await waitFor(() => expect(restore).toHaveProperty("disabled", false));
+  fireEvent.click(restore);
+  await confirmSave("在 pixiv 公开收藏");
+  await waitFor(() => expect(db.fake.calls("subscription_set_bookmark").map((c) => c.args.on)).toEqual([false, true]));
+  expect(db.fake.calls("subscription_collect")).toHaveLength(0);
 });

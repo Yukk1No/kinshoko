@@ -3,7 +3,10 @@ import type { CatalogImageTags } from "../bindings/CatalogImageTags";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import type { SaveMemory } from "../bindings/SaveMemory";
+import type { SelectionOverview } from "../bindings/SelectionOverview";
 import type { Sidebar } from "../bindings/Sidebar";
+import type { TagTally } from "../bindings/TagTally";
+import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
 import {
@@ -18,7 +21,14 @@ import {
 } from "../ipc";
 import { type BackendMirror, createBackendMirror } from "../ipc/backendMirror";
 import { isLensChanged } from "../ipc/tagsAndSearch";
-import { imageSetTags, onWorkspaceChanged as onWorkspaceStatus, workspaceStatus } from "../ipc/workspace";
+import {
+  imageSetTags,
+  onWorkspaceChanged as onWorkspaceStatus,
+  selectionOverview,
+  workspaceBrowse,
+  workspaceStatus,
+  workspaceTopTags,
+} from "../ipc/workspace";
 
 // 资料库与工作区的后端镜像（#147 S12-b 从 library/、workspace/ 集中到这里）：组件与 hook 只用镜像。
 
@@ -37,6 +47,63 @@ export const imageSetTagsMirror = createBackendMirror<string, TagLabel[]>({
   read: (key) => {
     const [libraryId, setKey, lang] = JSON.parse(key) as [string, string, string];
     return imageSetTags(libraryId, setKey, lang);
+  },
+  stale: (error) => isLensChanged(error) || isCursorExpired(error),
+});
+
+const IMAGE_TOPICS = [
+  "workspace",
+  "library-list",
+  "library-images",
+  "vocabulary",
+  "safe-mode",
+  "library-safe-mode",
+] as const;
+
+/** 选中几张图时共有与部分有的标签、文件夹和分级。键里的图按 id 排好：换了选中的先后不重读。 */
+export const selectionOverviewMirror = createBackendMirror<string, SelectionOverview>({
+  topics: [...IMAGE_TOPICS],
+  read: (key) => {
+    const [libraryId, imageIds, lang] = JSON.parse(key) as [string, string[], string];
+    return selectionOverview(libraryId, imageIds, lang);
+  },
+  stale: (error) => isLensChanged(error) || isCursorExpired(error),
+});
+export const selectionOverviewKey = (libraryId: string, imageIds: readonly string[], lang: string) =>
+  JSON.stringify([libraryId, [...imageIds].sort(), lang]);
+
+const TOP_TAGS = 10;
+const RECENT_CARDS = 6;
+
+/** 没有选中图片时详情面板列的常用标签。 */
+export const topTagsMirror = createBackendMirror<string, TagTally[]>({
+  topics: [...IMAGE_TOPICS],
+  read: (key) => {
+    const [lang, safeMode] = JSON.parse(key) as [string, boolean];
+    return workspaceTopTags(lang, TOP_TAGS, safeMode);
+  },
+  stale: (error) => isLensChanged(error) || isCursorExpired(error),
+});
+export const topTagsKey = (lang: string, safeMode: boolean) => JSON.stringify([lang, safeMode]);
+
+/** 没有选中图片时详情面板列的最近收进的图。 */
+export type RecentCardsKey = "recent:safe" | "recent:full";
+export const recentCardsKey = (safeMode: boolean): RecentCardsKey => (safeMode ? "recent:safe" : "recent:full");
+export const recentCardsMirror = createBackendMirror<RecentCardsKey, WorkspaceCard[]>({
+  topics: [...IMAGE_TOPICS],
+  read: async (key) => {
+    const page = await workspaceBrowse(
+      {
+        scope: { kind: "all" },
+        conditions: { conditions: [] },
+        cursor: null,
+        limit: RECENT_CARDS,
+        knownPlaceholders: [],
+        stackSets: false,
+      },
+      key === "recent:safe",
+    );
+    return page.cards;
   },
   stale: (error) => isLensChanged(error) || isCursorExpired(error),
 });

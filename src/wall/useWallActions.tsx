@@ -23,7 +23,7 @@ import type { ImportSource, WallMenuActions } from "./WallMenu";
 import { useToast } from "../ui/Toast";
 import { i18n } from "../i18n";
 import { errorText } from "../ipc/commandError";
-import { putTargets, showPut, targetsIn } from "./putInFolder";
+import { folderLibraryOf, putTargets, showPut } from "./putInFolder";
 import { leavesView, removalIntent, removeLeaving, type RemoveCards, type SourceRef } from "./removal";
 
 /** 一次最多钉住的张数；超过时只钉前这么多张，再用轻提示说明。 */
@@ -241,7 +241,10 @@ export function useWallActions(o: WallActionsOptions): {
           const succeeded = entries
             .filter(({ target }) => !failedLibraries.has(target.libraryId))
             .map(({ card }) => card);
-          putBack?.(moved.filter((card) => !succeeded.includes(card)));
+          if (putBack) {
+            const succeededSet = new Set(succeeded);
+            putBack(moved.filter((card) => !succeededSet.has(card)));
+          }
           if (failed.length) {
             onError(i18n.t("wall:notice.librariesNotOrganized", { failures: libraryFailures(failed, libraryName) }));
           }
@@ -268,12 +271,14 @@ export function useWallActions(o: WallActionsOptions): {
       })();
     },
     putInFolder(cards, put) {
-      if (!canActOnSelection()) return;
-      const { safe, onError, onChanged, onClearSelection } = options.current;
-      const targets = targetsIn(pagesOf(cards), put.libraryId);
+      if (!canActOnSelection() || !o.selectionIsCurrent()) return;
+      const pages = pagesOf(cards);
+      if (folderLibraryOf(pages) !== put.libraryId) return;
+      const { safe, onError, onChanged, onClearSelection } = o;
+      const targets = pages.map(targetOf);
       void putTargets(targets, safe, put)
         .then((changes) => {
-          if (put.from !== null) onClearSelection();
+          if (changes.length && put.from !== null && o.selectionIsCurrent()) onClearSelection();
           showPut(toast, put, changes, options);
         })
         .catch((e) => onError(i18n.t("wall:notice.organizeFailed", { error: errorText(e) })))

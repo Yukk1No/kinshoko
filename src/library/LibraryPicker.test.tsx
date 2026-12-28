@@ -56,7 +56,7 @@ it("其他入口登记的新资料库随工作区变化出现在“管理图库�
     "参考",
   ]);
 
-  registered = [...registered, { library: restored, unavailable: { code: "system" as const, detail: "移动盘没插" } }];
+  registered = [...registered, { library: restored, unavailable: { code: "message" as const, message: "移动盘没插" } }];
   const before = reads;
   await act(async () => {
     await emit("workspace-changed", { revision: "r2", libraries: structuredClone(registered) });

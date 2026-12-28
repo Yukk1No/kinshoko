@@ -35,6 +35,53 @@
   animation: wall-in var(--t-slow) var(--ease) both;
 }
 
+/* 从订阅页回来（usePageSwap）时整页重新显示，入场动画会再播一遍：墙没换，直接到位。只改时长，换完页不会重播。 */
+.app-workspace[data-swap-under] .wall-canvas {
+  animation-duration: 0s;
+}
+
+/* 换范围或查找条件时，旧墙的副本盖在上面等新图备好（HeldWall），再淡掉。点不到，浮岛与查看器在它上面。 */
+.wall-held {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.wall-held:empty {
+  display: none;
+}
+
+/* 副本不在滚动区里，系统滚动条要自己藏；停在照下时的位置，不再滚。 */
+.wall-held > .wall {
+  overflow: hidden;
+}
+
+/* 盖着时，点看得见的旧图不会点到底下还没露出来的新图；开始淡掉就能点。 */
+.wall-held:not(:empty, [data-fading]) ~ .wall-area {
+  pointer-events: none;
+}
+
+.wall-held[data-fading] {
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+/* 有旧图盖着时，新墙在底下直接到位：再淡入上浮就会从半透明的两层里透出空白。 */
+.wall-held .wall-canvas,
+.wall-held[data-over] ~ .wall-area .wall-canvas {
+  animation-duration: 0s;
+}
+
+/* 第一次浏览就失败：整块的原因与重试在整面墙里居中。 */
+
+.wall:has(> .k-retry) {
+  display: flex;
+  flex-direction: column;
+}
+
 @keyframes wall-in {
   from {
     opacity: 0;
@@ -50,14 +97,9 @@
   border-radius: var(--r-s);
 }
 
-.card:hover {
+.card:where(:not([aria-selected="true"])):hover {
   outline: 1px solid var(--line-2);
   outline-offset: -1px;
-}
-
-.card[aria-selected="true"] {
-  outline: 3px solid var(--accent-strong);
-  outline-offset: -3px;
 }
 
 .card img {
@@ -84,10 +126,9 @@
   transition: opacity 420ms var(--ease);
 }
 
-/* 封印中交给影子的卡片：不显示、不可操作，只占位（#154）。 */
+/* 封印中交给影子的卡片：不显示、不可操作，只占位（#154）。遮着与正在封印的卡片不渲染角上的标记（WallCard.tsx）。 */
 
-.card[data-leaving="true"],
-.card[data-leaving="true"] + .card-sources {
+.card[data-leaving="true"] {
   visibility: hidden;
 }
 
@@ -145,14 +186,31 @@
   transition: visibility 0s linear 160ms;
 }
 
-/* 正在飞的那张的卡片由 viewer.css 藏起（飞行元素代替它）；旁边的来源角标跟着藏。 */
+/* 读不出来的缩略图：图透明着（没有 data-loaded），这一层盖住占位图。 */
 
-.card[data-flying] + .card-sources {
-  opacity: 0;
+.card-error {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 12px;
+  background: var(--card);
+  text-align: center;
+  pointer-events: none;
 }
 
-.card.is-arriving,
-.card.is-arriving + .card-sources {
+.card-error > svg {
+  color: var(--ink-3);
+  flex: none;
+}
+
+/* 从封印书飞回、落定之前藏着；角上的标记跟着藏（card-marks.css）。 */
+
+.card.is-arriving {
   visibility: hidden;
 }
 
@@ -166,13 +224,15 @@
 }
 
 .card[aria-selected="true"] {
-  outline: 0;
-  box-shadow:
-    0 0 0 2px var(--wall),
-    0 0 0 4px var(--accent);
+  box-shadow: var(--selection-ring);
 }
 
-/* 图片墙上叠成一摞的图集与原位托盘（#418）。排在上面的卡片规则与 wall-floats.css 的来源按钮之后。 */
+.card[aria-selected="true"]:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+
+/* 图片墙上叠成一摞的图集与原位托盘（#418）。排在上面的卡片规则之后。 */
 
 /* ---- 一摞与原位托盘（#418 第 5 版原型，纸张摆法见 stackPaper.ts）----
    一摞仍是一个格子：封面摆正、四周留出纸边，下面几层是后面几页的缩略图。质感只来自纸本身：
@@ -186,6 +246,10 @@
 
 .card.is-stack:hover {
   outline: 0;
+}
+
+/* 角标是卡片的相邻元素。:where 让悬停不盖过后面的选中环。 */
+.card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) {
   z-index: 2;
 }
 
@@ -269,12 +333,12 @@
     opacity var(--t) var(--ease);
 }
 
-.card.is-stack:hover > .stack-sheet {
+.card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-sheet {
   transform: var(--hot);
   transition: transform var(--t-slow) var(--spring) var(--t-fast);
 }
 
-.card.is-stack:hover > .stack-cover {
+.card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-cover {
   transform: translateY(-3px);
   transition:
     transform var(--t-slow) var(--spring) var(--t-fast),
@@ -285,33 +349,19 @@
     0 16px 30px -6px color-mix(in srgb, var(--contact) 40%, transparent);
 }
 
-.card.is-stack:hover > .stack-contact {
+.card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-contact {
   transform: translateY(5px) scaleX(1.06);
   opacity: calc(var(--weight) * 0.6);
   transition-delay: var(--t-fast);
 }
 
-/* 来源按钮在封面右下角：拿起的一摞（z-index 2）不能盖住它。 */
-
-.card.is-stack:hover + .card-count + .card-sources {
-  z-index: 3;
-}
-
-.card.is-stack:hover + .card-count,
-.pw-card.is-stack:hover + .card-count {
+.card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .trash-origin-slot {
   transform: translateY(-3px);
   transition: transform var(--t-slow) var(--spring) var(--t-fast);
 }
 
-.wall-canvas > .card-count,
-.pw-canvas > .card-count {
-  transition: transform var(--t) var(--ease);
-}
-
 .card.is-stack[aria-selected="true"] > .stack-cover {
-  box-shadow:
-    0 0 0 2px var(--wall),
-    0 0 0 4px var(--accent);
+  box-shadow: var(--selection-ring);
 }
 
 .card.is-stack:focus-visible {
@@ -323,21 +373,24 @@
   outline-offset: var(--focus-offset);
 }
 
+.card.is-stack[aria-selected="true"]:focus-visible > .stack-cover {
+  outline-offset: var(--focus-inset);
+}
+
 /* 滚动中：保持静止的样子。 */
 
-.wall[data-scrolling] .card.is-stack:hover > .stack-sheet {
+.wall[data-scrolling] .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-sheet {
   transform: var(--rest);
   transition: transform var(--t) var(--ease);
 }
 
-.wall[data-scrolling] .card.is-stack:hover > .stack-cover,
-.wall[data-scrolling] .card.is-stack:hover > .stack-contact,
-.wall[data-scrolling] .card.is-stack:hover + .card-count,
-.pw-wall[data-scrolling] .pw-card.is-stack:hover + .card-count {
+.wall[data-scrolling] .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-cover,
+.wall[data-scrolling] .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .trash-origin-slot,
+.wall[data-scrolling] .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-contact {
   transform: none;
 }
 
-.wall[data-scrolling] .card.is-stack:hover > .stack-contact {
+.wall[data-scrolling] .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-contact {
   opacity: var(--weight);
 }
 
@@ -355,76 +408,14 @@
 /* 减弱动效：只加深阴影，不拿起。 */
 
 @media (prefers-reduced-motion: reduce) {
-  .card.is-stack:hover > .stack-sheet {
+  .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-sheet {
     transform: var(--rest);
   }
-  .card.is-stack:hover > .stack-cover,
-  .card.is-stack:hover + .card-count,
-  .pw-card.is-stack:hover + .card-count,
-  .card.is-stack:hover > .stack-contact {
+  .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-cover,
+  .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .trash-origin-slot,
+  .card.is-stack:is(:hover, :where(:has(+ .k-marks:hover))) > .stack-contact {
     transform: none;
   }
-}
-
-/* 张数：封面左上角，样子同右下角的来源按钮。托盘里页角的勾在右上角，悬停或选中时出现。
-   订阅墙（.pw-canvas）上的一摞与托盘用同一套张数与页角的勾（#734）。 */
-
-:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-count,
-:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-check {
-  position: absolute;
-  z-index: 3;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 22px;
-  border: 0;
-  box-sizing: border-box;
-  white-space: nowrap;
-  line-height: 1;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  box-shadow: var(--shadow-raise);
-}
-
-:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-count {
-  width: max-content;
-  padding: 0 7px 0 6px;
-}
-
-:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-count > svg,
-:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-check > svg {
-  flex: none;
-}
-
-:is(.wall-canvas, .pw-canvas) > .card-count:hover,
-:is(.wall-canvas, .pw-canvas) > .card-check:hover {
-  background: var(--surface);
-}
-
-:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-check {
-  width: 22px;
-  padding: 0;
-  color: var(--ink-3);
-  opacity: 0;
-  transition: opacity var(--t-fast) var(--ease);
-}
-
-.card.is-tray-page:hover + .card-check,
-.pw-card.is-tray-page:hover + .card-check,
-:is(.wall-canvas, .pw-canvas) > .card-check:hover,
-:is(.wall-canvas, .pw-canvas) > .card-check:focus-visible,
-:is(.wall-canvas, .pw-canvas) > .card-check[aria-checked="true"] {
-  opacity: 1;
-}
-
-:is(.wall-canvas, .pw-canvas, .wall-exit-track) > .card-check[aria-checked="true"] {
-  color: var(--on-accent);
-  background: var(--accent);
 }
 
 /* 托盘：墙上压下去的一块浅槽（第 5 版原型），缩在墙的边距里、圆角，仍是中性灰（只压暗，不染色），
@@ -488,12 +479,26 @@
   margin-left: auto;
   flex: none;
 }
-.trash-origin {
+/* 左下角的图库名贴着封面，在缩略图之上、封印遮罩（z-index 2）之下。层自己不接指针，名字接：截断时提示全名。 */
+.trash-origin-slot {
   position: absolute;
-  bottom: 6px;
-  left: 6px;
-  max-width: calc(100% - 12px);
-  padding: 2px 6px;
-  background: var(--surface);
-  border-radius: var(--r-xs);
+  inset: var(--stack-inset, 0);
+  z-index: 1;
+  container: k-cover / size;
+  pointer-events: none;
+  transition: transform var(--t) var(--ease);
+}
+.trash-origin {
+  max-width: calc(100cqw - 16px);
+  font-weight: 500;
+  pointer-events: auto;
+}
+/* 扁图上和右上的勾同一行，让出勾的宽度。 */
+@container k-cover (max-height: 63px) {
+  .trash-origin {
+    max-width: calc(100cqw - 46px);
+  }
+}
+.card[data-veiled="true"] .trash-origin {
+  visibility: hidden;
 }

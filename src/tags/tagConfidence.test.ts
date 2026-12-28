@@ -68,7 +68,15 @@ describe("悬停浮层里的出处说明", () => {
     );
     expect(originLine({ kind: "source", source: "model:pixai", score: null }, defaults)).toBe("自动标签");
     expect(originLine({ kind: "source", source: "eagle:lib1", score: null }, defaults)).toBe("来源：从 Eagle 导入");
-    expect(originLine({ kind: "source", source: "package:x", score: null }, defaults)).toBe("来源：参考组包");
+    expect(originLine({ kind: "source", source: "libraryFile:p:l:i", score: null }, defaults)).toBe(
+      "来源：从图库文件导入",
+    );
+    expect(originLine({ kind: "source", source: "groupPackage:p:l:i", score: null }, defaults)).toBe(
+      "来源：从参考组包导入",
+    );
+    expect(originLine({ kind: "source", source: "package:x", score: null }, defaults)).toBe(
+      "来源：从 Kinshoko 文件导入",
+    );
     expect(originLine({ kind: "source", source: "restore", score: null }, defaults)).toBe("来源：备份");
     expect(originLine({ kind: "manual" }, defaults)).toBe("来源：你添加的");
     expect(originLine({ kind: "conflict" }, defaults)).toBe("来源：合并时的决定冲突，暂按添加处理");

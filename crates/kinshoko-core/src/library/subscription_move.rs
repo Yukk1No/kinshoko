@@ -7,7 +7,7 @@
 //!   去掉后没有别的来源时移进回收站。
 //! - 不经浏览视角：安全模式下被封印的图照样移。
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
@@ -61,10 +61,40 @@ impl Library {
         let Some(found) = found else {
             return Ok(None);
         };
+        Ok(self.unused_by_groups(image_id, usage)?.then_some(found))
+    }
+
+    fn unused_by_groups(
+        &self,
+        image_id: &str,
+        usage: &dyn ReferenceGroupUsage,
+    ) -> Result<bool, Error> {
         let used = usage
             .groups_using(&self.inner.info.id, &[image_id.to_owned()])
             .map_err(Error::reference_groups)?;
-        Ok(used.is_empty().then_some(found))
+        Ok(used.is_empty())
+    }
+
+    /// One source query per old library. Release the reader before checking group usage.
+    pub(crate) fn movable_flags(
+        &self,
+        wanted: &[(&str, &[ReceivedPageRef])],
+        usage: &dyn ReferenceGroupUsage,
+    ) -> Vec<Option<()>> {
+        let ids: Vec<_> = wanted.iter().map(|&(id, _)| id).collect();
+        let candidates = read_candidates(&self.inner.readers.get(), &ids, false);
+        wanted
+            .iter()
+            .map(|&(id, pages)| {
+                // A malformed row must not disqualify unrelated images in the same library.
+                let eligible = match &candidates {
+                    Ok(found) => matching_sources(found, id, pages).is_some(),
+                    Err(_) => read_candidates(&self.inner.readers.get(), &[id], false)
+                        .is_ok_and(|found| matching_sources(&found, id, pages).is_some()),
+                };
+                (eligible && self.unused_by_groups(id, usage).unwrap_or(false)).then_some(())
+            })
+            .collect()
     }
 
     /// 把从别的库移来的图收进本库；返回本库的图 id，以及这张图是不是这次才进本库。本库已有
@@ -167,7 +197,7 @@ impl Library {
 
     /// 移进回收站，不经浏览视角。
     pub fn trash_moved(&self, ids: &[String]) -> Result<(), Error> {
-        edit_in(&self.inner, ids, &[ImageEdit::Delete], true).map(drop)
+        edit_in(&self.inner, ids, &[ImageEdit::Delete], true)
     }
 
     /// 从回收站恢复，不经浏览视角。
@@ -242,54 +272,42 @@ impl Library {
     }
 }
 
-/// 原图 SHA-256、进回收站的时间、本库备注、人工分级、原文件名、收集时间。
-type ImageRow = (
-    String,
-    Option<i64>,
-    Option<String>,
-    Option<String>,
-    String,
-    i64,
-);
+struct MoveSource {
+    layer: String,
+    location: String,
+    url: Option<String>,
+}
 
-fn read_movable(
-    conn: &Connection,
+type Candidates = HashMap<String, Vec<MoveSource>>;
+
+fn read_candidates(conn: &Connection, ids: &[&str], with_urls: bool) -> Result<Candidates, Error> {
+    let url = if with_urls { "s.url" } else { "NULL" };
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT i.id, s.source, s.location, {url} FROM image i
+         JOIN image_source s ON s.image_id = i.id
+         WHERE i.id IN (SELECT value FROM json_each(?1))
+           AND i.deleted_at IS NULL AND i.note_manual IS NULL AND i.rating_manual IS NULL
+           AND NOT EXISTS (SELECT 1 FROM folder_member WHERE image_id = i.id)
+           AND NOT EXISTS (SELECT 1 FROM tag_decision WHERE image_id = i.id)",
+    ))?;
+    let mut rows = stmt.query([serde_json::to_string(ids).expect("string IDs")])?;
+    let mut found = Candidates::new();
+    while let Some(row) = rows.next()? {
+        found.entry(row.get(0)?).or_default().push(MoveSource {
+            layer: row.get(1)?,
+            location: row.get(2)?,
+            url: row.get(3)?,
+        });
+    }
+    Ok(found)
+}
+
+fn matching_sources<'a>(
+    found: &'a Candidates,
     image_id: &str,
     pages: &[ReceivedPageRef],
-) -> Result<Option<MovableImage>, Error> {
-    let row: Option<ImageRow> = conn
-        .query_row(
-            "SELECT sha256, deleted_at, note_manual, rating_manual, original_name,
-                    coalesce(collected_at, imported_at)
-             FROM image WHERE id = ?1",
-            [image_id],
-            |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                ))
-            },
-        )
-        .optional()?;
-    let Some((sha256, deleted_at, note, rating, original_name, collected_at)) = row else {
-        return Ok(None);
-    };
-    if pages.is_empty() || deleted_at.is_some() || note.is_some() || rating.is_some() {
-        return Ok(None);
-    }
-    let touched: bool = conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM folder_member WHERE image_id = ?1)
-             OR EXISTS (SELECT 1 FROM tag_decision WHERE image_id = ?1)",
-        [image_id],
-        |row| row.get(0),
-    )?;
-    if touched {
-        return Ok(None);
-    }
+) -> Option<Vec<&'a MoveSource>> {
+    let sources = found.get(image_id)?;
     let layers: HashSet<String> = pages
         .iter()
         .map(|p| {
@@ -298,34 +316,45 @@ fn read_movable(
                 .to_owned()
         })
         .collect();
-    let sources: Vec<(String, String, Option<String>)> = {
-        let mut stmt = conn
-            .prepare_cached("SELECT source, location, url FROM image_source WHERE image_id = ?1")?;
-        stmt.query_map([image_id], |row| {
-            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
-        })?
-        .collect::<Result<_, _>>()?
-    };
-    if sources
-        .iter()
-        .any(|(source, _, _)| !layers.contains(source))
-    {
-        return Ok(None);
+    if sources.iter().any(|source| !layers.contains(&source.layer)) {
+        return None;
     }
+    pages
+        .iter()
+        .map(|page| {
+            let layer = FactSource::subscription(&page.source, &page.work_id);
+            let suffix = format!("#p{}", page.page);
+            sources
+                .iter()
+                .find(|source| source.layer == layer.as_str() && source.location.ends_with(&suffix))
+        })
+        .collect()
+}
+
+fn read_movable(
+    conn: &Connection,
+    image_id: &str,
+    pages: &[ReceivedPageRef],
+) -> Result<Option<MovableImage>, Error> {
+    let candidates = read_candidates(conn, &[image_id], true)?;
+    let Some(sources) = matching_sources(&candidates, image_id, pages) else {
+        return Ok(None);
+    };
+    let (sha256, original_name, collected_at): (String, String, i64) = conn.query_row(
+        "SELECT sha256, original_name, coalesce(collected_at, imported_at) FROM image WHERE id = ?1",
+        [image_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?;
     let mut out = Vec::with_capacity(pages.len());
-    for page in pages {
+    for (page, source) in pages.iter().zip(sources) {
         let layer = FactSource::subscription(&page.source, &page.work_id);
-        let suffix = format!("#p{}", page.page);
-        let Some((_, location, url)) = sources
-            .iter()
-            .find(|(s, l, _)| s == layer.as_str() && l.ends_with(&suffix))
-        else {
-            // 来源层缺了这一页：重建不出来，留在原处。
-            return Ok(None);
-        };
-        let page_url = url
-            .clone()
-            .unwrap_or_else(|| location[..location.len() - suffix.len()].to_owned());
+        let page_url = source.url.clone().unwrap_or_else(|| {
+            source
+                .location
+                .rsplit_once("#p")
+                .expect("matched page suffix")
+                .0
+                .to_owned()
+        });
         let (author, tags) = layer_tags(conn, image_id, &layer)?;
         let explicit: bool = conn.query_row(
             "SELECT EXISTS (SELECT 1 FROM rating_fact
@@ -394,4 +423,42 @@ fn layer_tags(
         }
     }
     Ok((author, tags))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eligibility_needs_no_payload_tables_and_checks_every_page() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE image (id TEXT, deleted_at INTEGER, note_manual TEXT, rating_manual TEXT);
+             CREATE TABLE folder_member (image_id TEXT);
+             CREATE TABLE tag_decision (image_id TEXT);
+             CREATE TABLE image_source (image_id TEXT, source TEXT, location TEXT);
+             INSERT INTO image (id) VALUES ('i');
+             INSERT INTO image_source VALUES ('i', 'pixiv:42', 'work#p0');"
+        ).unwrap();
+        let first = ReceivedPageRef {
+            source: "pixiv".into(),
+            work_id: "42".into(),
+            page: 0,
+        };
+        let second = ReceivedPageRef {
+            page: 1,
+            ..first.clone()
+        };
+        let eligible = |pages: &[ReceivedPageRef]| {
+            matching_sources(&read_candidates(&conn, &["i"], false).unwrap(), "i", pages).is_some()
+        };
+        assert!(eligible(std::slice::from_ref(&first)));
+        assert!(!eligible(&[first.clone(), second.clone()]));
+        conn.execute_batch("INSERT INTO image_source VALUES ('i', 'pixiv:42', 'work#p1')")
+            .unwrap();
+        assert!(eligible(&[first.clone(), second]));
+        conn.execute_batch("INSERT INTO image_source VALUES ('i', 'file', 'other')")
+            .unwrap();
+        assert!(!eligible(&[first]));
+    }
 }

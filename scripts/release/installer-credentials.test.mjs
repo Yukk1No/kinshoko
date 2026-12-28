@@ -5,6 +5,13 @@ const hooks = readFileSync("src-tauri/installer-hooks.nsh", "utf8");
 const checkInstaller = readFileSync("scripts/release/check-installer.ps1", "utf8");
 const config = JSON.parse(readFileSync("src-tauri/tauri.conf.json", "utf8"));
 
+function nsisCommands(body) {
+  return body
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith(";"));
+}
+
 describe("pixiv credential cleanup in the Windows installer", () => {
   it("routes maintenance choices through shared production uninstall logic", () => {
     expect(config.bundle.windows.nsis.template).toBe("installer-template.nsi");
@@ -24,47 +31,110 @@ describe("pixiv credential cleanup in the Windows installer", () => {
     expect(existsSync("scripts/release/fake-uninstaller.nsi")).toBe(true);
   });
 
-  it("targets the current root, migration staging, and both supported legacy roots", () => {
+  it("never recursively removes application data, including login profiles", () => {
+    const template = readFileSync("src-tauri/installer-template.nsi", "utf8");
+    for (const script of [hooks, template]) {
+      expect(script.match(/^\s*RMDir\s+\/r\b/gim)).toBeNull();
+    }
+    expect(hooks).toContain(String.raw`!insertmacro KINSHOKO_CLEAN_DATA "$INSTDIR\data"`);
+    for (const folder of ["$APPDATA", "$LOCALAPPDATA"]) {
+      expect(template).toContain(`!insertmacro KINSHOKO_CLEAN_DATA "${folder}\\${config.identifier}"`);
+    }
+  });
+
+  it("limits optional cleanup to interactive confirmation and keeps credential retries separate", () => {
+    const post = hooks.slice(hooks.indexOf("!macro NSIS_HOOK_POSTUNINSTALL"));
     for (const root of [
       String.raw`$INSTDIR\data`,
       String.raw`$INSTDIR\data.migrating`,
       String.raw`$APPDATA\dev.kinshoko`,
       String.raw`$LOCALAPPDATA\dev.kinshoko`,
     ]) {
-      for (const artifact of ["pixiv-account.json", "pixiv-account.json.tmp", "pixiv-webview"]) {
-        expect(hooks).toContain(`${root}\\subscriptions\\${artifact}`);
-      }
+      expect(post).toContain(`!insertmacro KINSHOKO_CREDENTIALS "${root}"`);
     }
-  });
-
-  it("keeps the webview cleanup marker when the profile cannot be removed", () => {
-    expect(hooks).toMatch(/ClearErrors[\s\S]*RMDir \/r/);
-    expect(hooks).toMatch(/pixiv-webview\.remove/);
-    expect(hooks).toMatch(
-      /\$\{If\} \$\{Errors\}[\s\S]*FileOpen \$R9 "\$\{MARKER\}" w[\s\S]*\$\{Else\}[\s\S]*Delete "\$\{MARKER\}"/,
+    expect(post).toMatch(
+      /\$UpdateMode <> 1[\s\S]*?\$PassiveMode <> 1[\s\S]*?AndIfNot\} \$\{Silent\}[\s\S]*?IDNO IDYES[\s\S]*?KINSHOKO_CLEAN_DATA/,
     );
-  });
-
-  it("rechecks credential cleanup after optional whole-data deletion", () => {
-    const wholeDataDeletion = hooks.indexOf(String.raw`RMDir /r "$INSTDIR\data"`);
-    const currentRootCredentialCleanup = hooks.indexOf(
-      String.raw`KINSHOKO_DELETE_PIXIV_ACCOUNT $INSTDIR\data\subscriptions\pixiv-account.json`,
-    );
-    expect(wholeDataDeletion).toBeGreaterThanOrEqual(0);
-    expect(currentRootCredentialCleanup).toBeGreaterThan(wholeDataDeletion);
-  });
-
-  it("leaves a pending-removal marker when the account file cannot be deleted", () => {
-    expect(hooks).toContain("pixiv-account.json.remove");
+    expect(hooks).toContain("KINSHOKO_RETRY pixiv-account.json.remove");
+    expect(hooks).toContain("KINSHOKO_RETRY pixiv-webview.remove");
     expect(checkInstaller).toContain("ExpectLockedAccount");
-    expect(hooks).toMatch(
-      /!macro KINSHOKO_DELETE_PIXIV_ACCOUNT PATH MARKER[\s\S]*Delete "\$\{PATH\}"[\s\S]*\$\{If\} \$\{Errors\}[\s\S]*FileOpen \$R8 "\$\{MARKER\}" w[\s\S]*\$\{Else\}[\s\S]*Delete "\$\{MARKER\}"/,
-    );
+    expect(checkInstaller).toContain("ExpectLockedProfile");
+    expect(checkInstaller).toContain("Test-DataCleanup -Work");
   });
 
   it("uses Windows Shell folders for legacy-root preflight and test data", () => {
     expect(checkInstaller).toContain("Environment]::GetFolderPath");
     expect(checkInstaller).toContain("Shell 文件夹不一致");
     expect(checkInstaller).toContain("maintenance-harness.nsi");
+  });
+});
+
+describe("Windows installer prerequisites", () => {
+  const template = readFileSync("src-tauri/installer-template.nsi", "utf8");
+
+  it("restarts only on /R and never replays --autostart or a .ksk path on /UPDATE", () => {
+    const success = template.match(/Function \.onInstSuccess([\s\S]*?)FunctionEnd/)[1];
+    expect(nsisCommands(success)).toEqual([
+      "${If} $PassiveMode = 1",
+      "${OrIf} ${Silent}",
+      '${GetOptions} $CMDLINE "/R" $R0',
+      "${IfNot} ${Errors}",
+      "${If} $UpdateMode = 1",
+      'StrCpy $R0 ""',
+      "${Else}",
+      '${GetOptions} $CMDLINE "/ARGS" $R0',
+      "${EndIf}",
+      'nsis_tauri_utils::RunAsUser "$INSTDIR\\${MAINBINARYNAME}.exe" "$R0"',
+      "${EndIf}",
+      "${EndIf}",
+    ]);
+  });
+
+  it("requires the Vite Chromium baseline even during /UPDATE", () => {
+    const major = readFileSync("vite.config.ts", "utf8").match(/target: "chrome(\d+)"/)[1];
+    expect(config.bundle.windows.minimumWebview2Version).toBe(major + ".0.0.0");
+    expect(config.bundle.windows.webviewInstallMode.silent).toBe(true);
+    const section = template.match(/Section WebView2([\s\S]*?)SectionEnd/)[1];
+    expect(section.trim()).toBe("!insertmacro KINSHOKO_ENSURE_WEBVIEW2");
+  });
+
+  it("checks WebView2 only for replacement before loading the old uninstall command", () => {
+    const uninstall = hooks.match(/!macro KINSHOKO_EXEC_INSTALLED_UNINSTALLER ACTION([\s\S]*?)!macroend/)[1];
+    expect(nsisCommands(uninstall).slice(0, 8)).toEqual([
+      "${If} ${ACTION} = ${KINSHOKO_REINSTALL_UNINSTALL_THEN_INSTALL}",
+      "Push $R0",
+      "!insertmacro KINSHOKO_ENSURE_WEBVIEW2",
+      "Pop $R0",
+      "ClearErrors",
+      "${EndIf}",
+      'ReadRegStr $4 SHCTX "${MANUPRODUCTKEY}" ""',
+      'ReadRegStr $R1 SHCTX "${UNINSTKEY}" "UninstallString"',
+    ]);
+  });
+
+  it("rejects missing, outdated and failed WebView2 repairs without unattended prompts", () => {
+    const gate = hooks.match(/!macro KINSHOKO_ENSURE_WEBVIEW2([\s\S]*?)!macroend/)?.[1];
+    expect(gate).toMatch(
+      /Call ReadWebView2Version[\s\S]*?Call InstallWebView2[\s\S]*?Call UpdateWebView2[\s\S]*?Call ReadWebView2Version/,
+    );
+    expect(gate).toMatch(/\$PassiveMode <> 1\s+\$\{AndIfNot\} \$\{Silent\}\s+MessageBox/);
+    expect(gate).toMatch(/SetErrorLevel 2\s+Quit/);
+    expect(gate).not.toContain("IGNORE");
+    const update = template.match(/Function UpdateWebView2([\s\S]*?)FunctionEnd/)[1];
+    expect(update).toMatch(/\$R1 == ""\s+StrCpy \$1 1\s+Return/);
+    expect(update).toMatch(/ExecWait .*\/silent/);
+    expect(checkInstaller).toContain("Test-WebView2 -Work");
+  });
+
+  it("leaves DirectML intact on process-check abort and reports failed deletion", () => {
+    const uninstall = template.match(/Section Uninstall([\s\S]*?)SectionEnd/)[1];
+    const check = uninstall.indexOf("!insertmacro CheckIfAppIsRunning");
+    expect(check).toBeGreaterThanOrEqual(0);
+    expect(uninstall.indexOf("!insertmacro NSIS_HOOK_PREUNINSTALL")).toBeGreaterThan(check);
+    expect(uninstall.slice(0, check)).not.toContain("DirectML.dll");
+    const cleanup = hooks.match(/!macro NSIS_HOOK_PREUNINSTALL([\s\S]*?)!macroend/)[1];
+    expect(cleanup).toMatch(
+      /Delete .*DirectML\.dll[\s\S]*?IfErrors[\s\S]*?DetailPrint .*DirectML\.dll[\s\S]*?SetErrorLevel 2\s+Quit/,
+    );
   });
 });

@@ -253,6 +253,36 @@ describe("共用图片墙契约：虚拟挂载、#713 节点复用、多段与�
     delete (HTMLElement.prototype as Partial<HTMLElement>).scrollTo;
   });
 
+  it("整页藏起时量到的宽高都是 0：卡片留在原位，再显示时不用重新撑开", () => {
+    let [width, height] = [1000, 800];
+    Object.defineProperty(HTMLElement.prototype, "clientWidth", { configurable: true, get: () => width });
+    Object.defineProperty(HTMLElement.prototype, "clientHeight", { configurable: true, get: () => height });
+    const ref = createRef<MasonryWallHandle>();
+    render(
+      <MasonryWall
+        ref={ref}
+        items={makeItems(20)}
+        density={240}
+        cardAdapter={{
+          renderCard: ({ item, box, itemProps }) => (
+            <div key={item.id} {...itemProps} style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />
+          ),
+        }}
+      />,
+    );
+    const boxes = () =>
+      [...document.querySelectorAll<HTMLElement>("[data-wall-item]")].map((el) => el.getAttribute("style"));
+    const before = boxes();
+    expect(before.length).toBeGreaterThan(0);
+    [width, height] = [0, 0];
+    act(() => resize(ref.current!.scroller()!));
+    expect(boxes()).toEqual(before);
+    // 藏着时窗口变窄了：显示出来照样按新宽度排。
+    [width, height] = [600, 800];
+    act(() => resize(ref.current!.scroller()!));
+    expect(boxes()).not.toEqual(before);
+  });
+
   it("支持 Ctrl+滚轮缩放、holdReflow 暂缓与 suspended 关闭接回焦点", () => {
     const onPreview = vi.fn();
     const onCommit = vi.fn();

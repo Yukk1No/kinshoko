@@ -86,12 +86,13 @@ pub fn under_one_generation<R: Runtime, T>(
     read(None)
 }
 
-/// 收藏的内容已提交：发布它带来的定义并通知界面。定义发布失败时内容仍在，由调用方作为警告公开。
+/// 收藏的内容已提交：发布它带来的定义并合并发出图库写入与截图历史失效通知。
+/// 定义发布失败时内容仍在，通知照发，由调用方把定义发布失败作为警告公开。
 pub fn publish_collected<R: Runtime>(
     app: &AppHandle<R>,
     library: &Library,
 ) -> Result<(), CommandError> {
-    publish_saved(app, library)
+    publish_saved_with(app, library, AppNotice::CaptureCollectionCommitted)
 }
 
 /// 显式收藏成功后记下截图收藏的目标（#149）；按登记身份复核，库刚被取消登记时不记。
@@ -153,9 +154,17 @@ pub(super) fn publish_saved<R: Runtime>(
     app: &AppHandle<R>,
     library: &Library,
 ) -> Result<(), CommandError> {
+    publish_saved_with(app, library, AppNotice::LibraryWriteCommitted)
+}
+
+fn publish_saved_with<R: Runtime>(
+    app: &AppHandle<R>,
+    library: &Library,
+    notice: AppNotice,
+) -> Result<(), CommandError> {
     let publication = publish_definitions(app, library);
     // The content commit has already landed even if its definitions could not be saved.
-    publish(app, AppNotice::LibraryWriteCommitted);
+    publish(app, notice);
     publication.map_err(|error| {
         let text = error.to_string();
         CommandError::new(error.into(), text)
@@ -360,5 +369,61 @@ mod tests {
                 .all(|item| matches!(item, CaptureCollectItem::Protected { .. }))
         );
         assert_eq!(first_reads.get(), 2);
+    }
+
+    #[test]
+    fn publish_collected_deduplicates_capture_history_broadcast_and_wakes_workspace() {
+        use crate::app_notice::AppNotices;
+        use serde_json::{Value, json};
+        use std::sync::mpsc;
+        use tauri::Listener;
+        use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
+
+        let dir = tempfile::tempdir().unwrap();
+        let app = mock_builder()
+            .manage(LibraryState::new(
+                dir.path().join("device"),
+                SafeMode::from(false),
+            ))
+            .manage(AppNotices::<MockRuntime>::new(vec![
+                crate::window_events::on_notice,
+                crate::library::wake_on_notice,
+            ]))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let library = app
+            .state::<LibraryState>()
+            .session
+            .with_libraries(|device| device.create(&dir.path().join("A"), "A"))
+            .unwrap();
+
+        let (sender, receiver) = mpsc::channel();
+        for name in ["state-changed", "capture-history"] {
+            let sender = sender.clone();
+            app.listen(name, move |event| {
+                let value = serde_json::from_str::<Value>(event.payload()).unwrap();
+                sender.send((name, value)).unwrap();
+            });
+        }
+
+        let wake_before_collected = workspace_wake_count_for_test(app);
+        publish_collected(app, &library).unwrap();
+        assert_eq!(
+            receiver.try_iter().collect::<Vec<_>>(),
+            [
+                ("state-changed", json!({"topics": ["capture-history"]})),
+                ("capture-history", Value::Null),
+            ],
+        );
+        assert!(workspace_wake_count_for_test(app) > wake_before_collected);
+
+        let wake_before_saved = workspace_wake_count_for_test(app);
+        publish_saved(app, &library).unwrap();
+        assert_eq!(
+            receiver.try_iter().collect::<Vec<_>>(),
+            [("state-changed", json!({"topics": ["capture-history"]}))],
+        );
+        assert!(workspace_wake_count_for_test(app) > wake_before_saved);
     }
 }

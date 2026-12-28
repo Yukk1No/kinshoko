@@ -90,3 +90,31 @@ export function formatMoment(at: number, options: MomentOptions = {}): string {
   };
   return formatDateTime(at + shift, { ...date, ...(time ? timeFormat : {}), ...zone });
 }
+
+/**
+ * 一段日期，不写时间：同一天只写一次，同一个月里后面只写日（中文 “12月22日 – 23日”，英文 “Dec 22 – 23”）。
+ * 年份的写法同 `formatMoment`。中文的 `formatRange` 会写成 “12/22 – 12/23”，所以自己拼。
+ */
+export function formatDayRange(from: number, to: number, options: { now?: number } = {}): string {
+  const { now = Date.now() } = options;
+  const start = calendar(from, false);
+  const end = calendar(to, false);
+  const first = formatMoment(from, { now, time: false });
+  const sameMonth = start.y === end.y && start.m === end.m;
+  if (sameMonth && start.d === end.d) return first;
+  if (!i18n.language.startsWith("zh")) {
+    const year = calendar(now, false).y;
+    const format = new Intl.DateTimeFormat(i18n.language, {
+      month: "short",
+      day: "numeric",
+      ...(start.y === year && end.y === year ? {} : { year: "numeric" }),
+    });
+    return format.formatRange(from, to);
+  }
+  const last = sameMonth
+    ? formatDateTime(to, { day: "numeric" })
+    : start.y === end.y
+      ? formatDateTime(to, { month: "short", day: "numeric" })
+      : formatMoment(to, { now, time: false });
+  return `${first} – ${last}`;
+}

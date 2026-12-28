@@ -124,17 +124,20 @@ impl ImageGate {
         scope: crate::library::SafeModeScope,
     ) -> Result<Arc<crate::library::Library>, crate::DeviceLibraryError> {
         let now = stamp(&registration.root);
-        if let Some(held) = lock(&self.readers).get(&registration.id)
-            && held.root == registration.root
-            && now.is_some()
-            && held.stamp == now
         {
-            held.library.init_safe_mode_scope(scope);
-            return Ok(held.library.clone());
+            let mut readers = lock(&self.readers);
+            if let Some(held) = readers.get(&registration.id)
+                && held.root == registration.root
+                && now.is_some()
+                && held.stamp == now
+            {
+                held.library.init_safe_mode_scope(scope);
+                return Ok(held.library.clone());
+            }
+            // 打开失败时不能再按 id 删除并发请求刚换上的句柄。
+            readers.remove(&registration.id);
         }
-        let library = DeviceLibraries::read_registered(registration).inspect_err(|_| {
-            lock(&self.readers).remove(&registration.id);
-        })?;
+        let library = DeviceLibraries::read_registered(registration)?;
         library.init_safe_mode_scope(scope);
         library.set_safe_mode(false);
         lock(&self.readers).insert(
@@ -148,6 +151,49 @@ impl ImageGate {
         Ok(library)
     }
 
+    // 同一块盘接回后文件标识可能不变，但原连接已经失效。
+    fn evict_if_disconnected(
+        &self,
+        id: &str,
+        library: &Arc<crate::Library>,
+        error: &Error,
+    ) -> bool {
+        use rusqlite::ErrorCode::{CannotOpen, SystemIoFailure};
+        if !matches!(error, Error::Db(e) if matches!(e.sqlite_error_code(), Some(SystemIoFailure | CannotOpen)))
+        {
+            return false;
+        }
+        let mut readers = lock(&self.readers);
+        if readers
+            .get(id)
+            .is_some_and(|held| Arc::ptr_eq(&held.library, library))
+        {
+            readers.remove(id);
+        }
+        true
+    }
+
+    fn reader_at_revision(
+        &self,
+        registration: &crate::RegisteredLibrary,
+        scope: crate::library::SafeModeScope,
+        mut revision: impl FnMut(&crate::Library) -> Result<(i64, i64), Error>,
+    ) -> Result<ReaderAtRevision, crate::DeviceLibraryError> {
+        let mut retried = false;
+        loop {
+            let library = self.reader(registration, scope)?;
+            match revision(&library) {
+                Ok(revisions) => return Ok((library, revisions)),
+                Err(error) => {
+                    if !self.evict_if_disconnected(&registration.id, &library, &error) || retried {
+                        return Err(crate::DeviceLibraryError::Library(error));
+                    }
+                    retried = true;
+                }
+            }
+        }
+    }
+
     /// [`Self::reader`] of each registration with its provider revisions, in order. Libraries
     /// this gate does not hold yet open side by side, each on its own thread.
     pub(super) fn readers(
@@ -156,12 +202,7 @@ impl ImageGate {
         scope: crate::library::SafeModeScope,
     ) -> Vec<Result<ReaderAtRevision, crate::DeviceLibraryError>> {
         let open = &|registration: &crate::RegisteredLibrary| {
-            self.reader(registration, scope).and_then(|library| {
-                let revisions = library
-                    .provider_revision()
-                    .map_err(crate::DeviceLibraryError::Library)?;
-                Ok((library, revisions))
-            })
+            self.reader_at_revision(registration, scope, crate::Library::provider_revision)
         };
         let missing = {
             let held = lock(&self.readers);
@@ -244,7 +285,14 @@ impl ImageGate {
                 continue;
             }
             let library = self.held(registration)?;
-            if library.provider_revision().ok()? != (provider.list, provider.revision) {
+            // 快路只逐出，仍由慢路重新核对登记身份和快照。
+            let revisions = library
+                .provider_revision()
+                .inspect_err(|error| {
+                    self.evict_if_disconnected(&registration.id, &library, error);
+                })
+                .ok()?;
+            if revisions != (provider.list, provider.revision) {
                 return None;
             }
             if registration.id == library_id {
@@ -274,6 +322,78 @@ mod tests {
     use super::*;
     use crate::library::ImportSource;
     use image::{Rgba, RgbaImage};
+
+    fn io_failure() -> Error {
+        Error::Db(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_IOERR_READ),
+            None,
+        ))
+    }
+
+    #[test]
+    fn revision_io_failure_reopens_once_and_discards_a_failed_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut device = DeviceLibraries::open(dir.path()).unwrap();
+        let _library = device.create(&dir.path().join("lib"), "A").unwrap();
+        let reg = &device.libraries()[0];
+        let scope = device.safe_mode_scope();
+        let gate = ImageGate::default();
+        let stale = gate.reader(reg, scope).unwrap();
+        let (fresh, _) = gate
+            .reader_at_revision(reg, scope, |reader| {
+                if std::ptr::eq(reader, stale.as_ref()) {
+                    Err(io_failure())
+                } else {
+                    reader.provider_revision()
+                }
+            })
+            .unwrap();
+        assert!(Arc::ptr_eq(&fresh, &gate.held(reg).unwrap()));
+        let mut calls = 0;
+        let failed = gate.reader_at_revision(reg, scope, |_| {
+            calls += 1;
+            Err(io_failure())
+        });
+        assert!(failed.is_err());
+        assert_eq!(calls, 2);
+        assert!(gate.held(reg).is_none());
+    }
+
+    #[test]
+    fn revision_failure_does_not_evict_a_concurrent_replacement_or_retry_busy() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut device = DeviceLibraries::open(dir.path()).unwrap();
+        let _library = device.create(&dir.path().join("lib"), "A").unwrap();
+        let reg = &device.libraries()[0];
+        let scope = device.safe_mode_scope();
+        let gate = ImageGate::default();
+        let mut replacement = None;
+        let (fresh, _) = gate
+            .reader_at_revision(reg, scope, |reader| {
+                if replacement.is_none() {
+                    gate.clear();
+                    replacement = Some(gate.reader(reg, scope).unwrap());
+                    Err(io_failure())
+                } else {
+                    reader.provider_revision()
+                }
+            })
+            .unwrap();
+        assert!(Arc::ptr_eq(&fresh, &replacement.unwrap()));
+        let mut calls = 0;
+        assert!(
+            gate.reader_at_revision(reg, scope, |_| {
+                calls += 1;
+                Err(Error::Db(rusqlite::Error::SqliteFailure(
+                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+                    None,
+                )))
+            })
+            .is_err()
+        );
+        assert_eq!(calls, 1);
+        assert!(Arc::ptr_eq(&fresh, &gate.held(reg).unwrap()));
+    }
 
     fn published(gate: &ImageGate) -> Arc<Snapshot> {
         lock(&gate.published).as_ref().unwrap().snapshot.clone()

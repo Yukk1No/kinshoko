@@ -62,6 +62,12 @@ export function startupThumbnailShown(): void {
   update();
 }
 
+/** 图片墙一张缩略图加载失败：同样推进首屏结算，不拖满超时。 */
+export function startupThumbnailFailed(): void {
+  shown += 1;
+  update();
+}
+
 /** 不再等首屏：打不开资料库、没有图片墙可等，或超时。 */
 export function releaseStartup(): void {
   if (!state.released) publish({ progress: 1, released: true });

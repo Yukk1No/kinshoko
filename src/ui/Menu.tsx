@@ -87,6 +87,12 @@ function useRow(kind: "folder" | "plain") {
   };
 }
 
+/** 这棵菜单此刻用指针还是键盘操作。自己画控件的菜单内容（钉图菜单的凹槽）用它。 */
+export function useMenuInput() {
+  const ctrl = useContext(CascadeContext)?.ctrl;
+  return useSyncExternalStore(ctrl?.subscribe ?? NO_SUBSCRIBE, () => ctrl?.getState().input ?? "pointer");
+}
+
 /** 菜单的一层浮层：向 controller 登记自己，并标出当前输入方式（指针时高亮跟 cascade 状态走，键盘时跟焦点走）。 */
 function Level({
   cascade,
@@ -120,6 +126,7 @@ function Level({
     <BaseMenu.Popup
       {...props}
       ref={ref}
+      data-darkroom={useContext(DarkroomMenu) || undefined}
       data-k-level={depth}
       data-k-input={input}
       className={`k-popup ${className}`}
@@ -594,3 +601,6 @@ function MenuDebugOverlay({ ctrl }: { ctrl: CascadeController }) {
 
 /** Base UI 的 Menu，只把 Root 换成带离开即关的 MenuRoot；其余部件原样。 */
 export const Menu: Omit<typeof BaseMenu, "Root"> & { Root: typeof MenuRoot } = { ...BaseMenu, Root: MenuRoot };
+
+// Portals retain the viewer’s local colour scheme, including nested submenus.
+export const DarkroomMenu = createContext(false);

@@ -27,7 +27,7 @@ describe("设置：读取", () => {
     await act(async () => {
       fail({ code: "io", detail: "设置文件被占用" });
     });
-    expect((await screen.findByRole("alert")).textContent).toContain("设置文件被占用");
+    expect((await screen.findByRole("alert")).textContent).toContain("读写文件失败");
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
     expect(await screen.findByRole("switch", { name: "开机启动" })).toBeTruthy();
     expect(attempts).toBe(2);
@@ -74,6 +74,7 @@ describe("设置：常驻与快捷键", () => {
     expect(within(within(group).getByRole("listitem", { name: "框选局部" })).getByText("拖动")).toBeTruthy();
     expect(within(group).getByRole("listitem", { name: "返回图片墙" }).textContent).toContain("Esc");
     expect(within(group).getByRole("listitem", { name: "显示或隐藏详情" }).textContent).toContain("I");
+    expect(within(group).getByRole("listitem", { name: "只看画" }).textContent).toContain("F");
   });
 
   it("按下新的组合键即更换快捷键", async () => {
@@ -282,7 +283,7 @@ describe("设置：界面语言", () => {
     const select = await screen.findByRole("combobox", { name: "界面语言" });
     await chooseValue(select, "en");
 
-    expect((await screen.findByRole("alert")).textContent).toContain("保存界面语言失败：磁盘已满");
+    expect((await screen.findByRole("alert")).textContent).toContain("保存界面语言失败");
     expect(screen.getByRole("combobox", { name: "界面语言" }).dataset.value).toBe("system");
   });
 });

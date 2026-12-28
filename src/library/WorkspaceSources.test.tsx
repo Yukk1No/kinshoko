@@ -5,6 +5,7 @@ import type { CatalogImageTags } from "../bindings/CatalogImageTags";
 import type { ImageDetail } from "../bindings/ImageDetail";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import { fakeBackend } from "../test/backend";
+import { chooseValue } from "../test/select";
 import { tipText } from "../test/tip";
 
 const card: WorkspaceCard = {
@@ -86,7 +87,7 @@ it("换到 B 后，A 迟到的分级响应不能关闭 B 的面板", async () =>
   const close = vi.fn();
   render(<WorkspaceSources card={card} onClose={close} />);
   await screen.findByRole("textbox", { name: "备注" });
-  fireEvent.click(screen.getByRole("button", { name: "成人" }));
+  await chooseValue(await screen.findByRole("combobox", { name: "内容分级" }), "explicit");
   fireEvent.click(within(screen.getByRole("group", { name: "所在图库" })).getByRole("button", { name: "移动盘参考" }));
   await waitFor(() =>
     expect((screen.getByRole("textbox", { name: "备注" }) as HTMLTextAreaElement).value).toBe("b 的备注"),
@@ -114,7 +115,7 @@ it("安全模式下把这一份改成成人分级，面板随之关闭", async (
   const close = vi.fn();
   render(<WorkspaceSources card={card} onClose={close} />);
   await screen.findByRole("textbox", { name: "备注" });
-  fireEvent.click(screen.getByRole("button", { name: "成人" }));
+  await chooseValue(await screen.findByRole("combobox", { name: "内容分级" }), "explicit");
   await waitFor(() => expect(close).toHaveBeenCalled());
 });
 
@@ -139,7 +140,7 @@ it("同名图库在切换按钮的提示里显示最短独立路径", async () =
 it("只在一个图库的图直接显示详情，没有图库切换", async () => {
   fakeBackend.typed(sourceReads(() => ({ originalName: "only.png" })));
   render(<WorkspaceSources card={{ ...card, sources: card.sources.slice(0, 1) }} onClose={vi.fn()} />);
-  await screen.findByText("only.png");
+  await screen.findByRole("heading", { name: "only.png" });
   expect(screen.queryByRole("group", { name: "所在图库" })).toBeNull();
 });
 
@@ -193,7 +194,7 @@ it("三库同图注销所选图库后，详情回到仍可用的代表图", asyn
   const third = { ...card.sources[0]!, libraryId: "C", imageId: "c", libraryName: "副本" };
   const props = { picked: "B/b", onPick: vi.fn(), onClose: vi.fn() };
   const { rerender } = render(<WorkspaceSources {...props} card={{ ...card, sources: [...card.sources, third] }} />);
-  await screen.findByText("b.png");
+  await screen.findByRole("heading", { name: "b.png" });
   rerender(<WorkspaceSources {...props} card={{ ...card, sources: [card.sources[0]!, third] }} />);
-  await screen.findByText("a.png");
+  await screen.findByRole("heading", { name: "a.png" });
 });

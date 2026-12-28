@@ -13,6 +13,10 @@ use crate::sync::lock;
 
 #[derive(Default)]
 pub(crate) struct Overlay {
+    // Changed only under the session lock. The label is reused across native windows.
+    instance: Mutex<Option<uuid::Uuid>>,
+    #[cfg(windows)]
+    pub(super) needs_flush: AtomicBool,
     building: Mutex<bool>,
     available: Condvar,
     exiting: AtomicBool,
@@ -28,6 +32,21 @@ impl Drop for WindowSlot<'_> {
 }
 
 impl Overlay {
+    pub(super) fn instance(&self) -> Option<uuid::Uuid> {
+        *lock(&self.instance)
+    }
+
+    fn destroyed(&self, session: &mut Session, instance: uuid::Uuid) -> Option<String> {
+        let mut current = lock(&self.instance);
+        if *current != Some(instance) {
+            return None;
+        }
+        *current = None;
+        #[cfg(windows)]
+        self.needs_flush.store(true, Ordering::Release);
+        session.release_window()
+    }
+
     // Only background builders wait. Neither this lock nor the session lock crosses a window API.
     fn claim(&self) -> Option<WindowSlot<'_>> {
         let mut busy = self
@@ -173,13 +192,23 @@ impl WindowSlot<'_> {
             }
         }
         let window = build_window(app)?;
+        let instance = uuid::Uuid::new_v4();
+        transition(app, |_| *lock(&overlay.instance) = Some(instance));
         let handle = app.clone();
         window.on_window_event(move |event| match event {
-            WindowEvent::Destroyed => transition(&handle, Session::window_destroyed),
+            WindowEvent::Destroyed => {
+                let overlay = &state(&handle).capture_overlay;
+                if let Some(next) = transition(&handle, |s| overlay.destroyed(s, instance)) {
+                    super::spawn_grab(&handle, next);
+                }
+            }
             WindowEvent::Moved(_)
             | WindowEvent::Resized(_)
             | WindowEvent::ScaleFactorChanged { .. } => {
                 let selected = read(&handle, |s| {
+                    if state(&handle).capture_overlay.instance() != Some(instance) {
+                        return None;
+                    }
                     s.selecting(None)
                         .map(|p| (p.token.clone(), p.display.clone()))
                 });
@@ -217,6 +246,31 @@ pub(crate) fn shutdown(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_late_destroy_cannot_release_the_replacement_windows_hide() {
+        let overlay = Overlay::default();
+        let current = uuid::Uuid::new_v4();
+        *lock(&overlay.instance) = Some(current);
+        let mut session = Session::Idle;
+        session.start("a");
+        let hide = session
+            .begin_hide(overlay.instance(), |s| s.cancel("a"))
+            .unwrap();
+        session.start("b");
+        assert!(
+            overlay
+                .destroyed(&mut session, uuid::Uuid::new_v4())
+                .is_none()
+        );
+        assert!(session.owns_hide(&hide, overlay.instance()));
+        assert_eq!(
+            overlay.destroyed(&mut session, current).as_deref(),
+            Some("b")
+        );
+        assert!(session.preparing("b"));
+        assert!(session.hidden(&hide).is_none());
+    }
 
     #[test]
     fn exit_fences_pending_and_future_builders_without_waiting_for_the_window() {

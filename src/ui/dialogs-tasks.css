@@ -3,11 +3,9 @@
 /* They share the corner with the toasts (toast.css) and sit above the collapsed toast stack, whose height Toast.tsx publishes. */
 .k-task-cards {
   position: fixed;
-  right: var(--k-notice-right, 18px);
   bottom: calc(var(--k-notice-bottom, 18px) + var(--k-toast-stack, 0px));
   z-index: var(--z-task);
   width: var(--notice-max-w);
-  max-width: min(calc(100vw - 36px), var(--k-notice-max, 100vw));
   max-height: calc(100vh - 82px - var(--k-notice-bottom, 18px) - var(--k-toast-stack, 0px));
   pointer-events: none;
   /* 外框是滚动区（src/ui/ScrollArea.tsx，lane="menu"）：卡片多到放不下时右边让出 16 px 的道，滑块落在道里，不压卡片的按钮。 */
@@ -219,7 +217,8 @@
   margin: 0 2px;
 }
 
-/* Drop hint: the whole window is the drop target. */
+/* Drop hint: the whole window is the drop target. While an ordinary folder is on the wall, the wall itself says where the
+   images go (src/wall/drop-slot.css). */
 .k-drop-hint {
   position: fixed;
   inset: 12px;
@@ -228,18 +227,23 @@
   place-items: center;
   border-radius: var(--r-xl);
   pointer-events: none;
-  border: 2px dashed var(--accent);
-  background: color-mix(in srgb, var(--accent-soft) 60%, transparent);
-  color: var(--accent-strong);
+  box-shadow: var(--drop-edge);
+  color: var(--ink);
 }
-.k-drop-hint-icon {
-  display: grid;
-  place-items: center;
-  width: 72px;
-  height: 72px;
-  border-radius: var(--r-xl);
-  background: var(--surface);
+.k-drop-hint-card {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(100%, var(--notice-max-w));
+  padding: 12px;
+  border-radius: var(--r);
+  background: var(--glass-bg);
+  backdrop-filter: var(--glass-blur);
   box-shadow: var(--shadow-pop);
+  font-size: 13px;
+}
+.k-drop-hint-card svg {
+  flex: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -17,14 +17,21 @@ export function dragFrozen(e: DragEvent, owner: FrozenSelection) {
 }
 export const acceptsFrozen = (e: DragEvent) => e.dataTransfer.types.includes(MIME);
 
-export function dropFrozen(e: DragEvent, owner: FrozenSelection | null, libraryId: string, folderId: string) {
+/** 整次拖放处理完后，`onSkipped` 收到各分块合计跳过的张数（没有跳过时不调用）；写入失败仍交给 `owner.onError`。 */
+export function dropFrozen(
+  e: DragEvent,
+  owner: FrozenSelection | null,
+  libraryId: string,
+  folderId: string,
+  onSkipped: (count: number) => void,
+) {
   if (!acceptsFrozen(e)) return false;
   const revision = e.dataTransfer.getData(MIME);
   if (owner?.snapshot()?.summary.revision === revision && !owner.busy()) {
     const choice = owner.choice;
     void owner.serialize(async (view, current) => {
       if (revision !== view.summary.revision) return;
-      await consumeSelection(
+      const skipped = await consumeSelection(
         view.summary.handle,
         view.safe,
         () => current() && owner.choice === choice,
@@ -34,6 +41,7 @@ export function dropFrozen(e: DragEvent, owner: FrozenSelection | null, libraryI
         },
         libraryId,
       );
+      if (skipped) onSkipped(skipped);
     });
   }
   return true;

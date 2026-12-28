@@ -57,48 +57,51 @@ export function useCaptureActions(entries: readonly CaptureEntry[] | null, focus
   };
 
   /** 撤销槽只有一个：新的删除顶掉旧提示，旧提示上的“撤销”不会撤到新的那批上。 */
-  const undoToast = useRef<string | null>(null);
+  const undoToast = useRef<{ token: string; id: string } | null>(null);
   const offerUndo = (token: string, expiresAtMs: number | null, title: string, description: string | undefined) => {
-    if (undoToast.current) toast.close(undoToast.current);
-    let undoing = false;
-    // 后端按回执的时限放掉这批，不管提示是否因悬停暂停了计时：到点就关掉提示，不再给一个已经无效的“撤销”。
-    let expiry: ReturnType<typeof setTimeout> | null = null;
-    const undo = () => {
-      undoing = true;
-      undoDeleteCaptures(token).then(
-        (receipt) => {
-          const first = receipt.restoredIds[0];
-          if (first) focusAfter(tileOpen(first));
-        },
-        (error) => {
-          undoing = false;
-          // 已过时限或被新的删除顶掉：只说原因。别的失败（写不进）记录还在，提示上带“撤销”再试一次。
-          if (isErrorCode(error, "captureUndoExpired")) failed(error);
-          else undoToast.current = toast.error(errorText(error), { action: { kind: "undo", onClick: undo }, onClose });
-        },
-      );
+    if (undoToast.current) toast.close(undoToast.current.id);
+    const expired = () => expiresAtMs !== null && Date.now() >= expiresAtMs;
+    // 每次点击都会关掉当前提示。重试有自己的关闭回调和计时器，但沿用原回执的截止时间。
+    const show = (failure?: string) => {
+      let undoing = false;
+      let expiry: ReturnType<typeof setTimeout> | undefined;
+      const undo = () => {
+        if (undoing || undoToast.current?.token !== token || expired()) return;
+        undoing = true;
+        undoDeleteCaptures(token).then(
+          ({ restoredIds, clippedIds }) => {
+            if (clippedIds.length) {
+              toast.show({
+                title: t("restored", { count: restoredIds.length }),
+                description: t("historyLimit"),
+                tone: "alert",
+              });
+            }
+            if (restoredIds[0] && undoToast.current?.token === token) focusAfter(tileOpen(restoredIds[0]));
+          },
+          (error) => {
+            if (undoToast.current?.token !== token || expired() || isErrorCode(error, "captureUndoExpired")) {
+              failed(error);
+            } else show(errorText(error));
+          },
+        );
+      };
+      const onClose = () => {
+        clearTimeout(expiry);
+        // 忽略失败：放不掉只是多占一会儿，下一次删除会顶掉它。
+        if (!undoing) void forgetCaptureUndo(token).catch(() => {});
+      };
+      const options = { action: { kind: "undo" as const, onClick: undo }, onClose };
+      const id =
+        failure === undefined
+          ? toast.show({ title, description, tone: "success", ...options })
+          : toast.error(failure, options);
+      undoToast.current = { token, id };
+      if (expiresAtMs !== null) {
+        expiry = setTimeout(() => toast.close(id), Math.max(0, expiresAtMs - Date.now()));
+      }
     };
-    /** 提示关掉（没有撤销）时放掉后端留着的那批。 */
-    const onClose = () => {
-      if (expiry) clearTimeout(expiry);
-      // 忽略失败：放不掉只是多占一会儿，下一次删除会顶掉它。
-      if (!undoing) void forgetCaptureUndo(token).catch(() => {});
-    };
-    undoToast.current = toast.show({
-      title,
-      description,
-      tone: "success",
-      action: { kind: "undo", onClick: undo },
-      onClose,
-    });
-    if (expiresAtMs !== null) {
-      expiry = setTimeout(
-        () => {
-          if (!undoing && undoToast.current) toast.close(undoToast.current);
-        },
-        Math.max(0, expiresAtMs - Date.now()),
-      );
-    }
+    show();
   };
 
   /** 删除这些截图。返回是否删成（失败时多选保持原样）。 */

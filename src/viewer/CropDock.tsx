@@ -6,9 +6,8 @@ import { Dock } from "../ui/Dock";
 import { Tip } from "../ui/Tip";
 import { FollowDock } from "../ui/FollowDock";
 import { OriginalStar } from "../ui/OriginalStar";
-import { DOCK_RESERVE } from "./ViewerParts";
 
-// 框选后跟随选区的 dock，原样从 Viewer.tsx 移出。
+// 框选工具始终留在舞台内。读数只在三个动作和两侧留白之外有空间时展示。
 
 type Props = {
   shownCropRect: CssRect;
@@ -20,19 +19,24 @@ type Props = {
 
 export function CropDock({ shownCropRect, crop, viewport, cropTool, pinning }: Props) {
   const { t } = useTranslation(["viewer", "common"]);
+  const dimensions = `${crop.width} × ${crop.height}`;
+  // 140px dock + 16px margins + readout padding, divider and star. Budget tabular digits generously.
+  const showSize = viewport.width >= 188 + dimensions.length * 9;
   return (
-    <FollowDock anchor={shownCropRect} bounds={viewport} reserveBottom={DOCK_RESERVE}>
+    <FollowDock className="viewer-crop-tools" anchor={shownCropRect} bounds={viewport} reserveBottom={0}>
       <Dock
         label={t("crop.label")}
         onSelect={cropTool}
         readout={
-          <Tip label={t("originalPixels")} side="top">
-            <span className="k-original">
-              {crop.width} × {crop.height}
-              <span className="sr-only">{t("originalPixels")}</span>
-              <OriginalStar />
-            </span>
-          </Tip>
+          showSize && (
+            <Tip label={t("originalPixels")} side="top">
+              <span className="k-original">
+                {dimensions}
+                <span className="sr-only">{t("originalPixels")}</span>
+                <OriginalStar />
+              </span>
+            </Tip>
+          )
         }
         items={[
           {

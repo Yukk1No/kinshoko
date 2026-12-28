@@ -63,11 +63,11 @@ function panel(id: string) {
 it("连续切换选中图时，不读文件夹树", async () => {
   const calls = backend();
   const view = render(panel("a"));
-  await screen.findByText("a.png");
+  await screen.findByRole("heading", { name: "a.png" });
   view.rerender(panel("b"));
-  await screen.findByText("b.png");
+  await screen.findByRole("heading", { name: "b.png" });
   view.rerender(panel("c"));
-  await screen.findByText("c.png");
+  await screen.findByRole("heading", { name: "c.png" });
   await screen.findByText("c 的标签");
 
   expect(calls("workspace_sidebar")).toBe(0);
@@ -76,7 +76,7 @@ it("连续切换选中图时，不读文件夹树", async () => {
 it("一次选中，详情和标签的后端查询各只发一次", async () => {
   const calls = backend();
   render(panel("a"));
-  await screen.findByText("a.png");
+  await screen.findByRole("heading", { name: "a.png" });
   await screen.findByText("a 的标签");
 
   expect(calls("image")).toBe(1);
@@ -104,15 +104,15 @@ it("切换选中图时，新内容到达前面板保留上一张的详情和标�
   const later = deferred();
   backend(later.answer);
   const view = render(panel("a"));
-  await screen.findByText("a.png");
+  await screen.findByRole("heading", { name: "a.png" });
   await screen.findByText("a 的标签");
 
   view.rerender(panel("b"));
 
-  expect(screen.getByText("a.png")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "a.png" })).toBeTruthy();
   expect(screen.getByText("a 的标签")).toBeTruthy();
   await later.finish("b");
-  expect(screen.getByText("b.png")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "b.png" })).toBeTruthy();
   expect(screen.getByText("b 的标签")).toBeTruthy();
   expect(screen.queryByText("a.png")).toBeNull();
 });
@@ -121,14 +121,14 @@ it("迟到的旧响应不会写进新选中的图", async () => {
   const later = deferred();
   backend(later.answer);
   const view = render(panel("a"));
-  await screen.findByText("a.png");
+  await screen.findByRole("heading", { name: "a.png" });
   view.rerender(panel("b"));
   view.rerender(panel("c"));
 
   await later.finish("c");
   await later.finish("b");
 
-  await waitFor(() => expect(screen.getByText("c.png")).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole("heading", { name: "c.png" })).toBeTruthy());
   expect(screen.getByText("c 的标签")).toBeTruthy();
   expect(screen.queryByText("b.png")).toBeNull();
   expect(screen.queryByText("b 的标签")).toBeNull();
@@ -148,7 +148,7 @@ it("同一文件多份时与普通面板读同一套接口，各只发一次", a
     ],
   };
   render(<WorkspaceSources card={card} onClose={() => {}} />);
-  await screen.findByText("b.png");
+  await screen.findByRole("heading", { name: "b.png" });
   await screen.findByText("b 的标签");
 
   expect(calls("image")).toBe(1);

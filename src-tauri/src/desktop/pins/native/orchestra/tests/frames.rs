@@ -47,6 +47,41 @@ fn edge_hide_slides_over_slide_ms_and_lets_clicks_through() {
 }
 
 #[test]
+fn dragging_after_a_peek_exactly_at_home_releases_once_before_saving() {
+    let mut r = Rig::shown();
+    let mut edge = r.home_frame(PinMotion::Jump);
+    edge.pin.placement.x = 0;
+    edge.content = edge.pin.rect();
+    r.frame(edge);
+    r.tuck();
+    r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
+    let mut peek = r.home_frame(PinMotion::Slide);
+    peek.peeking = true;
+    r.frame(peek);
+    r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
+    let mut refresh = r.home_frame(PinMotion::Jump);
+    refresh.geometry = false;
+    r.frame(refresh);
+    r.o.take_effects();
+    r.pointer((50, 150), PointerEvent::Down(PointerButton::Primary));
+    r.pointer((150, 160), PointerEvent::Move);
+    r.pointer((200, 170), PointerEvent::Move);
+    r.pointer((200, 170), PointerEvent::Up(PointerButton::Primary));
+    let effects = r.o.take_effects();
+    assert_eq!(effects[0], Effect::Released("marker".into()));
+    assert_eq!(
+        effects
+            .iter()
+            .filter(|e| matches!(e, Effect::Released(_)))
+            .count(),
+        1
+    );
+    assert!(matches!(effects[1], Effect::Saved(_)));
+    assert_eq!(r.o.pins[&A].pin.placement.x, 150);
+    assert!(!r.o.pins[&A].tucked);
+}
+
+#[test]
 fn dragging_a_peeking_pin_releases_it_from_where_it_is() {
     let mut r = Rig::shown();
     let tucked = r.tuck();
@@ -55,6 +90,7 @@ fn dragging_a_peeking_pin_releases_it_from_where_it_is() {
     let peek = ScreenRect { x: 0, ..tucked };
     let f = Frame {
         content: peek,
+        peeking: true,
         ..r.home_frame(PinMotion::Slide)
     };
     r.frame(f);
@@ -295,6 +331,7 @@ fn grabbing_a_pin_mid_slide_drags_it_from_where_it_is_seen() {
     r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
     let f = Frame {
         content: ScreenRect { x: 0, ..tucked },
+        peeking: true,
         ..r.home_frame(PinMotion::Slide)
     };
     r.frame(f);
@@ -411,5 +448,329 @@ fn edge_layout_failure_recovery_does_not_move_a_pin_the_artist_just_edited() {
     assert_eq!(
         r.o.shown(r.o.id_of("second").unwrap(), r.now),
         original[1].rect()
+    );
+}
+
+#[test]
+fn late_clear_frame_cannot_unveil_a_newer_frame_or_a_reopened_pin() {
+    use std::sync::Barrier;
+    for reopen in [false, true] {
+        let mut r = Rig::shown();
+        let ready = Barrier::new(2);
+        let release = Barrier::new(2);
+        std::thread::scope(|scope| {
+            let old = scope.spawn(|| {
+                let mut frame = Frame::at_home(marker(), Look::default());
+                frame.look.version = Look::next_version();
+                ready.wait();
+                release.wait();
+                frame
+            });
+            ready.wait();
+            if reopen {
+                r.o.close("marker", Trace::default());
+                r.run();
+            }
+            let mut new = Frame::at_home(marker(), Look::default());
+            new.look.version = Look::next_version();
+            new.look.veiled = true;
+            if reopen {
+                r.o.open(new, r.now).unwrap();
+            } else {
+                r.o.frame(new, r.now);
+            }
+            release.wait();
+            r.frame(old.join().unwrap());
+            let live = &r.o.pins[&r.o.id_of("marker").unwrap()];
+            assert!(live.look.veiled);
+            assert_eq!(live.reveal, Reveal::Idle);
+            assert_eq!(live.requested, SourceSize::Width(VEILED_SOURCE_PX));
+        });
+    }
+}
+
+#[test]
+fn unregister_replaces_pixels_and_rejects_late_reads_until_a_fresh_load() {
+    let mut r = Rig::shown();
+    let mut missing = r.home_frame(PinMotion::Jump);
+    missing.look.unavailable = Some("offline".into());
+    let size = r.o.pins[&A].requested;
+    r.frame(missing);
+    assert!(r.draws().last().unwrap().placeholder);
+    r.o.render_event(RenderEvent::Loaded { pin: A, size }, r.now);
+    r.o.render_event(
+        RenderEvent::LoadFailed {
+            pin: A,
+            reason: "late".into(),
+        },
+        r.now,
+    );
+    assert!(r.o.pins[&A].placeholder);
+    assert!(r.draws().is_empty());
+    assert!(r.o.take_effects().is_empty());
+    let restored = r.home_frame(PinMotion::Jump);
+    r.o.frame(restored, r.now);
+    assert!(r.o.pins[&A].placeholder && r.o.pins[&A].loading);
+    assert!(r.o.render().calls.contains(&RCall::Load(A, size)));
+    r.run();
+    assert!(!r.draws().last().unwrap().placeholder);
+}
+
+#[test]
+fn a_refresh_before_host_creation_supersedes_the_opening_snapshot() {
+    use crate::desktop::pins::native::{begin_open, queue_if_opening, take_opening};
+
+    let mut pin = marker();
+    pin.id = "opening".into();
+    let old = begin_open(&pin.id);
+    let mut stale = Frame::at_home(pin.clone(), Look::default());
+    stale.look.version = Look::next_version();
+    let current = begin_open(&pin.id);
+    let mut refresh = stale.clone();
+    refresh.look.version = Look::next_version();
+    refresh.look.veiled = true;
+    assert!(queue_if_opening(refresh.clone()).is_none());
+    assert!(queue_if_opening(stale).is_none());
+    assert!(take_opening(&pin.id, old).is_none());
+    assert_eq!(
+        take_opening(&pin.id, current).unwrap().latest,
+        Some(refresh)
+    );
+}
+
+#[test]
+fn appearance_refresh_does_not_consume_pending_geometry_or_restore_old_pixels() {
+    let mut r = Rig::shown();
+    let mut turn = r.home_frame(PinMotion::Jump);
+    turn.look.version = Look::next_version();
+    turn.pin.placement.rotation = 1;
+    turn.content = turn.pin.rect();
+    turn.content.x = -400;
+    turn.click_through = true;
+    let mut refresh = r.home_frame(PinMotion::Jump);
+    refresh.geometry = false;
+    refresh.look.version = Look::next_version();
+    refresh.look.veiled = true;
+    refresh.pin.opacity = 0.5;
+    r.frame(refresh);
+    r.frame(turn.clone());
+    let live = &r.o.pins[&A];
+    assert_eq!(live.target, turn.content);
+    assert_eq!(live.pin.placement.rotation, 1);
+    assert!(live.click_through && live.look.veiled);
+    assert_eq!(live.pin.opacity, 0.5);
+    assert_eq!(live.reveal, Reveal::Idle);
+    let mut home = r.home_frame(PinMotion::Jump);
+    home.look.version = Look::next_version();
+    home.look.veiled = true;
+    r.frame(home);
+    r.frame(turn);
+    assert!(!r.o.pins[&A].click_through);
+}
+
+#[test]
+fn edge_slides_and_peeks_stay_on_the_home_monitor_at_all_four_seams() {
+    let owner = ScreenRect {
+        x: -300,
+        y: -100,
+        width: 1600,
+        height: 1200,
+    };
+    for (dx, dy, x, y, peek_x, peek_y) in [
+        (-1600, 0, -794, 100, -300, 100),
+        (1600, 0, 1294, 100, 800, 100),
+        (0, -1200, 100, -844, 100, -100),
+        (0, 1200, 100, 1094, 100, 350),
+    ] {
+        let neighbour = ScreenRect {
+            x: owner.x + dx,
+            y: owner.y + dy,
+            ..owner
+        };
+        let mut r = Rig::shown_on(vec![
+            Display {
+                id: "owner".into(),
+                rect: owner,
+                scale: 1.0,
+                profile: None,
+            },
+            Display {
+                id: "other".into(),
+                rect: neighbour,
+                scale: 1.5,
+                profile: None,
+            },
+        ]);
+        let home = r.o.pins[&A].pin.rect();
+        let hidden = ScreenRect { x, y, ..home };
+        let peek = ScreenRect {
+            x: peek_x,
+            y: peek_y,
+            ..home
+        };
+        for (content, click_through) in
+            [(hidden, true), (peek, false), (hidden, true), (home, false)]
+        {
+            r.frame(Frame {
+                content,
+                click_through,
+                peeking: content == peek,
+                ..r.home_frame(PinMotion::Slide)
+            });
+            r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
+            assert_eq!(r.o.pins[&A].drawn, content);
+            let window = r.o.pins[&A].window.unwrap();
+            assert_eq!(Some(window), window_for(content, &[owner]));
+            if click_through {
+                let visible = window.intersect(&content).unwrap();
+                assert_eq!(visible.width.min(visible.height), 6);
+            }
+            for call in r.o.render().calls.drain(..) {
+                if let RCall::Draw(job) = call {
+                    assert!(owner.contains(&job.window), "{:?}", job.window);
+                    assert_eq!(job.display_scale, 1.0);
+                }
+            }
+        }
+        assert!(!r.o.pins[&A].tucked);
+    }
+}
+
+#[test]
+fn staggered_drag_redraws_only_when_the_profile_or_dpi_changes() {
+    for (profile, scale) in [(2, 1.0), (1, 1.5), (2, 1.5), (1, 1.0)] {
+        let mut r = Rig::shown_on(vec![
+            Display {
+                id: "right".into(),
+                rect: ScreenRect {
+                    x: 400,
+                    y: 500,
+                    ..SCREEN
+                },
+                scale,
+                profile: Some(vec![profile]),
+            },
+            Display {
+                id: "left".into(),
+                rect: ScreenRect {
+                    width: 400,
+                    ..SCREEN
+                },
+                scale: 1.0,
+                profile: Some(vec![1]),
+            },
+        ]);
+        let mut frame = r.home_frame(PinMotion::Jump);
+        frame.look.veiled = true;
+        frame.look.edge_contrast = true;
+        r.frame(frame);
+        let home = r.o.pins[&A].drawn;
+        let lock = r.o.pins[&A].drawn_lock.unwrap();
+        r.draws();
+
+        r.pointer((150, 150), PointerEvent::Down(PointerButton::Primary));
+        // Centre (450, 475) is in the gap. The top left still belongs to the left screen.
+        r.pointer((250, 150), PointerEvent::Move);
+        assert!(r.draws().is_empty());
+
+        // Centre (450, 500) just reached the right screen. No tick or release.
+        r.pointer((250, 175), PointerEvent::Move);
+        let draws = r.draws();
+        assert_eq!(draws.len(), usize::from(profile != 1 || scale != 1.0));
+        if let Some(job) = draws.first() {
+            assert_eq!(job.display.as_deref(), Some(&[profile][..]));
+            assert_eq!(job.display_scale, scale);
+            assert!(job.ring && job.caption.lock);
+        }
+        assert_eq!(
+            r.o.pins[&A].drawn,
+            ScreenRect {
+                x: 200,
+                y: 125,
+                ..home
+            }
+        );
+        let new_lock = r.o.pins[&A].drawn_lock.unwrap();
+        assert_eq!(new_lock.width > lock.width, scale > 1.0);
+        r.pointer((260, 175), PointerEvent::Move);
+        assert!(r.draws().is_empty());
+    }
+}
+
+#[test]
+fn a_staggered_neighbour_listed_first_cannot_steal_the_sliver() {
+    let owner = ScreenRect {
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 900,
+    };
+    let other = ScreenRect {
+        x: 200,
+        y: 500,
+        width: 1000,
+        height: 1000,
+    };
+    let mut r = Rig::shown_on(vec![
+        Display {
+            id: "other".into(),
+            rect: other,
+            scale: 1.5,
+            profile: Some(vec![2]),
+        },
+        Display {
+            id: "owner".into(),
+            rect: owner,
+            scale: 1.0,
+            profile: Some(vec![1]),
+        },
+    ]);
+    assert_eq!(r.o.pins[&A].profile.as_deref(), Some(&[1][..]));
+    let home = r.o.pins[&A].pin.rect();
+    let hidden = ScreenRect { x: 194, ..home };
+    r.frame(Frame {
+        content: hidden,
+        click_through: true,
+        ..r.home_frame(PinMotion::Slide)
+    });
+    r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
+    let window = r.o.pins[&A].window.unwrap();
+    assert!(owner.contains(&window));
+    assert_eq!(window.intersect(&hidden).unwrap().width, 6);
+    r.frame(r.home_frame(PinMotion::Slide));
+    r.animate(u64::from(SLIDE_MS) / 2);
+    assert!(owner.contains(&r.o.pins[&A].window.unwrap()));
+    r.animate(u64::from(SLIDE_MS) / 2 + SETTLE_MS);
+    assert_eq!(r.o.pins[&A].window, window_for(home, &[owner, other]));
+    for job in r.draws() {
+        assert_eq!(job.display.as_deref(), Some(&[1][..]));
+        assert_eq!(job.display_scale, 1.0);
+    }
+}
+
+#[test]
+fn a_small_pen_move_does_not_release_a_peeking_pin() {
+    let mut r = Rig::shown();
+    let mut peek = r.home_frame(PinMotion::Slide);
+    peek.content.x = 0;
+    peek.peeking = true;
+    r.frame(peek);
+    r.animate(u64::from(SLIDE_MS) + SETTLE_MS);
+    let mut pen = |event, x| {
+        r.input(PinInput::Pointer(Pointer {
+            pin: A,
+            at: (x, 150),
+            kind: PointerKind::Pen,
+            event,
+            alt: false,
+        }));
+    };
+    pen(PointerEvent::Down(PointerButton::Primary), 20);
+    pen(PointerEvent::Move, 22);
+    assert!(r.o.pins[&A].tucked);
+    assert!(
+        !r.o.take_effects()
+            .iter()
+            .any(|e| matches!(e, Effect::Released(_) | Effect::Saved(_)))
     );
 }

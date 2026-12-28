@@ -19,10 +19,22 @@ export async function viewerNavigation({ session, wd, until, assert, elementKey 
       },
     ],
   });
-  await session.waitFor("查看第二张参考图", "//*[@class='viewer-index' and normalize-space()='2 / 3']");
+  await session.waitFor("查看第二张参考图", "//*[@data-viewer-index and normalize-space()='2 / 3']");
   const detailsOpen = "return document.querySelector('aside.inspector')?.dataset.collapsed === 'false'";
   if (!(await session.exec(detailsOpen))) {
-    await session.click(await session.find("//header[contains(@class,'topbar')]//button[@aria-label='显示详情']"));
+    // 查看器已接替查找顶栏，窄窗下用查看器的 I 键打开详情。
+    await wd("POST", `${session.base}/actions`, {
+      actions: [
+        {
+          type: "key",
+          id: "viewer-keys",
+          actions: [
+            { type: "keyDown", value: "i" },
+            { type: "keyUp", value: "i" },
+          ],
+        },
+      ],
+    });
   }
   await until("详情浮出且动画结束", () =>
     session.exec(`const pane = document.querySelector('aside.inspector[data-float][data-collapsed=false]');
@@ -40,6 +52,6 @@ export async function viewerNavigation({ session, wd, until, assert, elementKey 
     `200% 窄窗口打开详情时可点击上一张和下一张：${JSON.stringify(navigation)}`,
   );
   await session.click(await session.find("//button[@aria-label='下一张']"));
-  await session.waitFor("点击下一张后查看第三张参考图", "//*[@class='viewer-index' and normalize-space()='3 / 3']");
+  await session.waitFor("点击下一张后查看第三张参考图", "//*[@data-viewer-index and normalize-space()='3 / 3']");
   assert(await session.exec(detailsOpen), "点击下一张后详情保持打开");
 }

@@ -26,7 +26,7 @@ Before changing `.github/workflows/`, read `docs/agents/github-actions.md`.
 
 ## Checks
 
-To report whether checks pass, use `npm run check` (`--rust` adds the Rust checks; usage at the top of `scripts/check.mjs`). Its exit code covers every step. A test run piped into `tail` or `grep` reports that tool's exit code instead, so read such output only for detail. `--rust` builds the application shell, so the `src-tauri/build.rs` command checks run, but nextest covers `kinshoko-core` only; the shell's `#[test]` guards run in CI or with `cargo nextest run -p kinshoko --locked`.
+To report whether checks pass, use `npm run check` (`--rust` adds the Rust checks; usage at the top of `scripts/check.mjs`). Its exit code covers every step. A test run piped into `tail` or `grep` reports that tool's exit code instead, so read such output only for detail. `--rust` builds the application shell, so the `src-tauri/build.rs` command checks run, and nextest covers `kinshoko-core`, `kinshoko-dpapi`, and `kinshoko-tagger`; for full workspace parity with CI (including `pin-shell` and the `kinshoko` shell's `#[test]` guards), run `cargo nextest run --workspace --exclude pin-render --locked`.
 
 While working, run the tests for what you changed (`npm run check -- <filter>`), then `npm run check` once before pushing. A check that passed still holds until a file it covers changes. Check as widely as you need for work that is hard to undo or reproduce: library data migration, locking and safe mode, intermittent bugs.
 
@@ -68,6 +68,7 @@ Each rule names the path new code takes and the scan test that holds it. A file 
 ## Where process notes live
 
 - Issues and specs: GitHub Issues for `Yukk1No/kinshoko`, operations in `docs/agents/issue-tracker.md`; triage labels in `docs/agents/triage-labels.md`.
+- Before fixing or dispatching something the artist can reach from more than one place: `docs/agents/cross-entry-checklist.md`.
 - Domain docs: one root `GLOSSARY.md` and `docs/adr/`, rules in `docs/agents/domain.md`.
 - For the Matt Pocock skills release and sync steps, see `docs/agents/matt-pocock-skills.md`.
 - Board setup: `docs/agents/board.md`. Impeccable: `docs/agents/impeccable.md`. Drawing an icon `kubai-icons-react/line` lacks: `docs/agents/kubai-icons.md` (icon rules in `design/ui-system/icons.md`).

@@ -23,7 +23,9 @@ export default {
   },
   tools: {
     label: "查看工具",
-    more: "更多操作",
+    more: "更多工具",
+    focus: "只看画",
+    exitFocus: "退出只看画",
     fit: "适应窗口",
     flipHorizontal: "水平翻转",
     grayscale: "黑白预览",

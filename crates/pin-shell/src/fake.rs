@@ -48,6 +48,7 @@ pub struct FakeShell {
     displays: Vec<Display>,
     keys: PinKeys,
     hold_swaps: bool,
+    pub fail_commit: bool,
     fail_retarget: bool,
     fail_creation: bool,
     partial: Option<PinId>,
@@ -109,8 +110,14 @@ impl FakeShell {
 
     /// 完成所有等着的 `swap`，下一次 `pump` 报 `Swapped`。
     pub fn finish_swaps(&mut self) {
-        let ticket = self.tickets;
         for (&pin, p) in &mut self.pins {
+            let Some(ticket) = p.slots.pending() else {
+                continue;
+            };
+            if self.fail_commit {
+                p.slots.cancel_swap();
+                continue;
+            }
             if p.slots.complete(ticket).is_some() {
                 self.queue.push_back(PinInput::Swapped {
                     pin,
@@ -123,6 +130,19 @@ impl FakeShell {
     /// 看得见的窗口（还没显示为 None）。
     pub fn window(&self, pin: PinId) -> Option<ScreenRect> {
         self.pin(pin).slots.window()
+    }
+
+    /// Model HWND hit testing independently of the shortcut area.
+    pub fn pointer_target(&self, x: i32, y: i32) -> Option<PinId> {
+        let point = ScreenRect {
+            x,
+            y,
+            width: 1,
+            height: 1,
+        };
+        self.order().iter().copied().find(|&id| {
+            !self.click_through(id) && self.window(id).is_some_and(|w| w.contains(&point))
+        })
     }
 
     /// 某个槽摆在哪。
@@ -207,18 +227,22 @@ impl PinShell for FakeShell {
 
     fn retarget(&mut self, pin: PinId) -> Result<[wgpu::SurfaceTargetUnsafe; 2], ShellError> {
         self.calls.push(Call::Retarget(pin));
+        self.cancel_swap(pin);
         if self.fail_retarget {
             return Err(ShellError("建不了 visual".into()));
         }
         let slots = &mut self.pin_mut(pin).slots;
-        slots.cancel_swap();
         slots.set_key_area(slots.visible(), None);
         Ok(FakeShell::targets(pin))
     }
 
-    fn show(&mut self, pin: PinId, rect: ScreenRect) {
+    fn show(&mut self, pin: PinId, rect: ScreenRect) -> bool {
+        if self.fail_commit {
+            return false;
+        }
         self.calls.push(Call::Show(pin, rect));
         self.pin_mut(pin).slots.show(rect);
+        true
     }
 
     fn translate(&mut self, pin: PinId, rect: ScreenRect) {
@@ -233,17 +257,34 @@ impl PinShell for FakeShell {
         self.pin_mut(pin).slots.stage(rect);
     }
 
-    fn swap(&mut self, pin: PinId) {
+    fn swap(&mut self, pin: PinId) -> u64 {
         self.calls.push(Call::Swap(pin));
         self.tickets += 1;
         let ticket = self.tickets;
         if let Err(e) = self.pin_mut(pin).slots.request_swap(ticket) {
             panic!("swap({pin:?})：{e:?}");
         }
+        ticket
+    }
+
+    fn swap_committed(&self, pin: PinId, ticket: u64) -> bool {
+        self.pin(pin).slots.committed(ticket)
+    }
+
+    fn cancel_swap(&mut self, pin: PinId) {
+        self.pin_mut(pin).slots.cancel_swap();
     }
 
     fn visible_slot(&self, pin: PinId) -> usize {
         self.pin(pin).slots.visible()
+    }
+
+    fn record_frame(&mut self, pin: PinId, slot: usize, frame: crate::Presented) {
+        self.pin_mut(pin).slots.record_frame(slot, frame);
+    }
+
+    fn presented(&self, pin: PinId) -> Option<crate::Presented> {
+        self.pin(pin).slots.presented()
     }
 
     fn set_key_area(&mut self, pin: PinId, slot: usize, area: Option<ScreenRect>) {
@@ -286,8 +327,16 @@ impl PinShell for FakeShell {
         self.partial == Some(pin)
     }
 
+    fn offscreen(&self, pin: PinId) -> bool {
+        self.pin(pin).slots.offscreen()
+    }
+
+    fn hide_preserving_order(&mut self, pin: PinId) {
+        self.pin_mut(pin).slots.hide();
+    }
+
     fn withdraw(&mut self, pin: PinId) {
-        self.pin_mut(pin).slots = Slots::new();
+        self.hide_preserving_order(pin);
         self.order.remove(pin);
     }
 
@@ -349,6 +398,33 @@ mod tests {
     }
 
     #[test]
+    fn hiding_both_slots_passes_clicks_down_and_preserves_the_composed_slot() {
+        let mut s = FakeShell::default();
+        let area = rect(0, 0, 100, 100);
+        for id in [A, B] {
+            s.create(id).unwrap();
+            s.show(id, area);
+        }
+        s.stage(B, area);
+        s.swap(B);
+        s.finish_swaps();
+        s.set_key_area(B, 1, Some(area));
+        s.stage(B, area);
+        s.swap(B);
+        assert_eq!(s.pointer_target(10, 10), Some(B));
+        s.hide_preserving_order(B);
+        s.finish_swaps();
+        assert_eq!(s.pointer_target(10, 10), Some(A));
+        assert_eq!(s.order(), [B, A]);
+        assert_eq!(s.visible_slot(B), 1);
+        s.show(B, area);
+        assert_eq!(s.key_area(B), None);
+        assert_eq!(s.pointer_target(10, 10), Some(B));
+        s.set_click_through(B, true);
+        assert_eq!(s.pointer_target(10, 10), Some(A));
+    }
+
+    #[test]
     fn records_the_call_sequence() {
         let mut s = FakeShell::default();
         s.create(A).unwrap();
@@ -383,6 +459,40 @@ mod tests {
         assert_eq!(ids, [3, 4, 5, 6]);
         let again = s.retarget(A).unwrap();
         assert_eq!(again.each_ref().map(window_id), [3, 4]);
+    }
+
+    #[test]
+    fn abandoned_or_failed_standby_is_not_a_target_and_late_tickets_are_inert() {
+        let mut s = FakeShell::default();
+        s.create(A).unwrap();
+        let original = rect(0, 0, 10, 10);
+        let next = rect(0, 0, 30, 30);
+        s.show(A, original);
+        s.stage(A, next);
+        s.cancel_swap(A); // draw failed before requesting a ticket
+        assert_eq!(s.slot_rect(A, 1), None);
+        s.stage(A, next);
+        let lost = s.swap(A);
+        s.cancel_swap(A);
+        s.stage(A, next);
+        let failed = s.swap(A);
+        assert_eq!(s.pin_mut(A).slots.complete(lost), None);
+        s.fail_commit = true;
+        assert!(s.pump().is_empty());
+        assert!(!s.swap_committed(A, failed));
+        assert_eq!(s.window(A), Some(original));
+        assert_eq!(s.pointer_target(20, 20), None);
+        assert_eq!(s.slot_rect(A, 1), None);
+        s.stage(A, next);
+        let stale = s.swap(A);
+        s.retarget(A).unwrap();
+        s.stage(A, next);
+        let current = s.swap(A);
+        assert_eq!(s.pin_mut(A).slots.complete(stale), None);
+        s.fail_commit = false;
+        s.pump();
+        assert!(s.swap_committed(A, current));
+        assert_eq!(s.pointer_target(20, 20), Some(A));
     }
 
     #[test]

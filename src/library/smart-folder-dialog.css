@@ -14,6 +14,7 @@
 
 /* 工作台：分组面 14 圆角、12 内边距，组里三段之间 12 */
 .smart-folder-bench {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -230,6 +231,24 @@
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+@container (max-width: 440px) {
+  .smart-folder-tags {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .smart-folder-cards {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container (max-width: 280px) {
+  .smart-folder-tags {
+    grid-template-columns: repeat(1, minmax(0, 1fr));
+  }
+  .smart-folder-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .smart-folder-tag {

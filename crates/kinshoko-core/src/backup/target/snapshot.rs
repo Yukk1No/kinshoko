@@ -130,11 +130,54 @@ pub(super) fn prepare_snapshot(
     Ok(snaps)
 }
 
-/// 快照里一个资料库的清单项：数据库快照的文件键与哈希、原文件与整理信息摘要。
+impl ManifestLibrary {
+    /// 从 ZIP 写出数据库快照，`stored` 是目录记下的字节数，`copy` 正好写出给它的字节数。清单也
+    /// 记了大小时两者要一致，否则不开始写；内容与记下的大小或 CRC 不符时说出是哪个图库。
+    pub(super) fn copy_database(
+        &self,
+        stored: u64,
+        copy: impl FnOnce(u64) -> std::io::Result<()>,
+    ) -> Result<(), BackupError> {
+        let result = if self.database_size.is_some_and(|size| size != stored) {
+            Err(source::too_large())
+        } else {
+            copy(stored)
+        };
+        result.map_err(|error| match error.kind() {
+            std::io::ErrorKind::InvalidData => RestoreProblem::LibraryMismatch {
+                name: self.name.clone(),
+            }
+            .into(),
+            _ => error.into(),
+        })
+    }
+}
+
+/// 用 `write` 写出清单，读取方最多读 `limit` 字节。数据库大小可以不记：只因为记了它才超过时就不记，
+/// 免得原来读得回的备份读不回。
+pub(super) fn manifest_bytes(
+    manifest: &Manifest,
+    limit: u64,
+    write: impl Fn(&Manifest) -> serde_json::Result<Vec<u8>>,
+) -> std::io::Result<Vec<u8>> {
+    let fits = |bytes: &Vec<u8>| bytes.len() as u64 <= limit;
+    let bytes = write(manifest)?;
+    if fits(&bytes) {
+        return Ok(bytes);
+    }
+    let mut bare = manifest.clone();
+    for lib in &mut bare.libraries {
+        lib.database_size = None;
+    }
+    Ok(Some(write(&bare)?).filter(fits).unwrap_or(bytes))
+}
+
+/// 快照里一个资料库的清单项：数据库快照的文件键、大小与哈希、原文件与整理信息摘要。
 pub(super) fn manifest_library(
     snap: &library::LibrarySnapshot,
     work: &Path,
 ) -> Result<ManifestLibrary, BackupError> {
+    let database_size = fs::metadata(&snap.database)?.len();
     Ok(ManifestLibrary {
         id: snap.library.id.clone(),
         name: snap.library.name.clone(),
@@ -144,7 +187,98 @@ pub(super) fn manifest_library(
             .map_err(std::io::Error::other)?
             .to_path_buf(),
         database_sha256: library::hash_file(&snap.database)?,
+        database_size: Some(database_size),
         originals: snap.originals.iter().map(|d| d.file.clone()).collect(),
         curation: snap.curation.clone(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 5 GiB 的数据库，清单记的大小是 `recorded`：返回写出时放行的字节数与结果。
+    fn copy_five_gib(recorded: Option<u64>) -> (Option<u64>, Result<(), BackupError>) {
+        let library: ManifestLibrary = serde_json::from_value(serde_json::json!({
+            "id": "a",
+            "name": "主库",
+            "databaseSha256": "",
+            "databaseSize": recorded,
+            "originals": [],
+            "curation": [],
+        }))
+        .unwrap();
+        let mut allowed = None;
+        let result = library.copy_database(5 << 30, |size| {
+            allowed = Some(size);
+            Ok(())
+        });
+        (allowed, result)
+    }
+
+    #[test]
+    fn a_large_database_is_copied_whole_unless_the_recorded_size_differs() {
+        for recorded in [None, Some(5 << 30)] {
+            let (allowed, result) = copy_five_gib(recorded);
+            assert_eq!(allowed, Some(5 << 30), "{recorded:?}");
+            result.unwrap();
+        }
+        let (allowed, result) = copy_five_gib(Some((5 << 30) - 1));
+        assert_eq!(allowed, None, "大小对不上时不开始写");
+        assert!(matches!(
+            result,
+            Err(BackupError::Incomplete(why))
+                if matches!(&*why, RestoreProblem::LibraryMismatch { name } if name == "主库")
+        ));
+    }
+
+    /// 一个图库的清单，图库名补到不记数据库大小时整份清单正好 `size` 字节。
+    fn manifest_of(size: u64) -> Manifest {
+        let mut manifest: Manifest = serde_json::from_value(serde_json::json!({
+            "format": FORMAT,
+            "formatVersion": FORMAT_VERSION,
+            "id": "a",
+            "createdAt": { "unixMs": 0, "offsetMinutes": 0 },
+            "scope": { "libraries": [], "groups": [], "steps": [], "uncovered": [] },
+            "libraries": [{
+                "id": "a", "name": "", "databaseSha256": "", "originals": [], "curation": [],
+            }],
+            "groups": [],
+            "skipped": [],
+        }))
+        .unwrap();
+        let bare = serde_json::to_vec_pretty(&manifest).unwrap().len() as u64;
+        manifest.libraries[0].name = "a".repeat((size - bare) as usize);
+        manifest.libraries[0].database_size = Some(5 << 30);
+        manifest
+    }
+
+    /// 压成 ZIP 后清单最多读 64 MiB：原来读得回的清单不因为多记了数据库大小就超过。
+    #[test]
+    fn the_database_size_is_left_out_when_it_would_push_the_manifest_over_the_limit() {
+        let limit = zipped::MANIFEST_LIMIT;
+        let recorded = |manifest: &Manifest| {
+            let bytes = manifest_bytes(manifest, limit, serde_json::to_vec_pretty).unwrap();
+            let read: Manifest = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(read.libraries[0].name, manifest.libraries[0].name);
+            (bytes.len() as u64, read.libraries[0].database_size)
+        };
+        // 正好放得下时照记。
+        let field = serde_json::to_vec_pretty(&manifest_of(4096)).unwrap().len() as u64 - 4096;
+        assert_eq!(
+            recorded(&manifest_of(limit - field)),
+            (limit, Some(5 << 30))
+        );
+        // 多一字节就不记。
+        assert_eq!(
+            recorded(&manifest_of(limit - field + 1)),
+            (limit - field + 1, None)
+        );
+        assert_eq!(recorded(&manifest_of(limit)), (limit, None));
+        // 不记也超过：与原来一样写不下，照原样记。
+        assert_eq!(
+            recorded(&manifest_of(limit + 1)),
+            (limit + 1 + field, Some(5 << 30))
+        );
+    }
 }

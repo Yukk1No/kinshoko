@@ -126,38 +126,84 @@ impl PackageReader {
         read_index(&mut self.lock(), index, limit)
     }
 
-    /// 把条目流式写进 `out`，最多 `limit` 字节，多出来时出错；返回写了多少。
-    pub fn copy_into(&self, name: &str, out: &mut dyn Write, limit: u64) -> io::Result<u64> {
+    /// 把条目流式写进 `out`，正好 `size` 字节，多出来或不够时出错；返回写了多少。
+    pub fn copy_into(&self, name: &str, out: &mut dyn Write, size: u64) -> io::Result<u64> {
         let index = self.index(name)?;
         let mut archive = self.lock();
         let entry = archive.by_index(index).map_err(zip_error)?;
-        let written = io::copy(&mut entry.take(limit.saturating_add(1)), out)?;
-        if written > limit {
-            return Err(too_large());
-        }
-        Ok(written)
+        io::copy(&mut Exactly::new(entry, size), out)
     }
 
-    /// 把条目写成文件 `target`，最多 `limit` 字节。
-    pub fn copy_to(&self, name: &str, target: &Path, limit: u64) -> io::Result<u64> {
+    /// 把条目写成文件 `target`，正好 `size` 字节；出错时删掉写了一半的文件。
+    pub fn copy_to(&self, name: &str, target: &Path, size: u64) -> io::Result<u64> {
         let mut out = fs::File::create(target)?;
-        let written = self.copy_into(name, &mut out, limit)?;
-        out.sync_all()?;
-        Ok(written)
+        let result = self
+            .copy_into(name, &mut out, size)
+            .and_then(|written| out.sync_all().map(|()| written));
+        if result.is_err() {
+            drop(out);
+            let _ = fs::remove_file(target);
+        }
+        result
+    }
+}
+
+/// 按记下的大小预留内存时最多先留这么多：大小可能是假的，真有这么多内容时照常增长。
+const MAX_PREALLOC: u64 = 1 << 20;
+
+/// 准备读入 `size` 字节的缓冲区。
+pub(crate) fn buffer(size: u64) -> Vec<u8> {
+    Vec::with_capacity(size.min(MAX_PREALLOC) as usize)
+}
+
+/// 正好读出记下的 `size` 字节。来源多出一字节，或提前结束，都是 [`io::ErrorKind::InvalidData`]；
+/// 多出来的不再往下解压。读 ZIP 条目都经过它：清单与目录里记的大小可能与内容不符。
+pub(crate) struct Exactly<R> {
+    inner: R,
+    left: u64,
+}
+
+impl<R: Read> Exactly<R> {
+    pub(crate) fn new(inner: R, size: u64) -> Exactly<R> {
+        Exactly { inner, left: size }
+    }
+}
+
+impl<R: Read> Read for Exactly<R> {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if buf.is_empty() {
+            return Ok(0);
+        }
+        if self.left == 0 {
+            return match self.inner.read(&mut [0])? {
+                0 => Ok(0),
+                _ => Err(wrong_size()),
+            };
+        }
+        let most = usize::try_from(self.left).map_or(buf.len(), |left| left.min(buf.len()));
+        let n = self.inner.read(&mut buf[..most])?;
+        if n == 0 {
+            return Err(wrong_size());
+        }
+        self.left -= n as u64;
+        Ok(n)
     }
 }
 
 fn read_index(archive: &mut Archive, index: usize, limit: u64) -> io::Result<Vec<u8>> {
     let entry = archive.by_index(index).map_err(zip_error)?;
-    if entry.size() > limit {
+    let size = entry.size();
+    if size > limit {
         return Err(too_large());
     }
-    let mut out = Vec::with_capacity(entry.size() as usize);
-    entry.take(limit + 1).read_to_end(&mut out)?;
-    if out.len() as u64 > limit {
-        return Err(too_large());
-    }
+    let mut out = buffer(size);
+    Exactly::new(entry, size).read_to_end(&mut out)?;
     Ok(out)
+}
+
+// 不上界面：读取失败的诊断原文，界面使用错误代码
+fn wrong_size() -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, "条目大小与记录不符")
 }
 
 // 不上界面：读取失败的诊断原文，界面使用错误代码

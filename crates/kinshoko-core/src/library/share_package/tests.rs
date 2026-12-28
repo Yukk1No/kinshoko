@@ -1,7 +1,7 @@
 //! 分享包往返与排除项的行为测试。
 
 use super::*;
-use crate::library::{ContentRating, ImageEdit as Edit, ImportSource, Library};
+use crate::library::{ContentRating, ImageEdit as Edit, ImportSource, Library, TagOrigin};
 use crate::package::VolumeLimits;
 use std::path::Path;
 
@@ -31,6 +31,70 @@ fn fixture() -> (tempfile::TempDir, Library, String) {
         .unwrap()
         .to_owned();
     (dir, library, image)
+}
+
+#[test]
+fn swapped_same_size_share_packages_never_create_or_register_a_library() {
+    let (dir, library, image) = fixture();
+    let path = dir.path().join("share.ksk");
+    let export = |note: &str| {
+        library
+            .edit(
+                std::slice::from_ref(&image),
+                &[Edit::SetNote { text: note.into() }],
+            )
+            .unwrap();
+        library
+            .export_share_package(
+                &path,
+                ShareExportOptions::default(),
+                None,
+                &[],
+                VolumeLimits::default(),
+                &mut tick,
+            )
+            .unwrap();
+        // Store entries uncompressed so UUIDs and hashes cannot affect the archive length.
+        let mut zip = zip::ZipArchive::new(std::fs::File::open(&path).unwrap()).unwrap();
+        let mut writer = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Stored);
+        for index in 0..zip.len() {
+            let mut entry = zip.by_index(index).unwrap();
+            writer.start_file(entry.name(), options).unwrap();
+            std::io::copy(&mut entry, &mut writer).unwrap();
+        }
+        writer.finish().unwrap().into_inner()
+    };
+    let a = export("A");
+    let b = export("B");
+    assert_eq!(a.len(), b.len());
+    let mut device = crate::DeviceLibraries::open(&dir.path().join("app")).unwrap();
+    let target = tempfile::tempdir().unwrap();
+    for (original, replacement) in [(&a, &b), (&b, &a)] {
+        std::fs::write(&path, original).unwrap();
+        let preview = read_share_package(&path).unwrap();
+        let id = preview.package_id.as_deref().unwrap();
+        assert!(
+            PackageReader::open_confirmed_share(&path, id)
+                .unwrap()
+                .is_some()
+        );
+        std::fs::write(&path, replacement).unwrap();
+        let other = read_share_package(&path).unwrap();
+        assert_eq!(preview.library_name, other.library_name);
+        assert_eq!(preview.image_count, other.image_count);
+        assert_ne!(preview.package_id, other.package_id);
+        let confirmed = PackageReader::open_confirmed_share(&path, id).unwrap();
+        if let Some(reader) = confirmed {
+            let copy = device.create(&target.path().join("copy"), "copy").unwrap();
+            reader
+                .import_share_into(&path, &copy, None, &mut tick)
+                .unwrap();
+        }
+        assert!(device.libraries().is_empty());
+        assert_eq!(std::fs::read_dir(target.path()).unwrap().count(), 0);
+    }
 }
 
 fn cancel_when_archive_is_readable(dir: &Path) -> Result<(), PackageError> {
@@ -332,3 +396,266 @@ fn package_holds_only_content_and_originals_and_no_local_paths() {
 }
 
 mod smart_folders;
+
+fn eagle_library(urls: &[&str]) -> (tempfile::TempDir, Library) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("sources.library");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(
+        root.join("metadata.json"),
+        r#"{"folders":[],"applicationVersion":"4.0.0"}"#,
+    )
+    .unwrap();
+    for (i, url) in urls.iter().enumerate() {
+        let id = format!("ITEM{i:09}");
+        let folder = root.join(format!("images/{id}.info"));
+        std::fs::create_dir_all(&folder).unwrap();
+        let path = folder.join("test.png");
+        png(&path, [i as u8, 1, 2]);
+        let metadata = serde_json::json!({
+            "id":id, "name":"test","ext":"png","size":path.metadata().unwrap().len(),
+            "width":5,"height":4,"tags":["blue","green"],"annotation":"note","url":url
+        });
+        std::fs::write(folder.join("metadata.json"), metadata.to_string()).unwrap();
+    }
+    let library = Library::create(&dir.path().join("lib"), "test").unwrap();
+    let report = library.import(ImportSource { paths: vec![root] }).wait();
+    assert!(
+        report.from_eagle && report.items.len() == urls.len(),
+        "{report:?}"
+    );
+    assert_eq!(library.sidebar().unwrap().all as usize, urls.len());
+    (dir, library)
+}
+
+fn export_to(library: &Library, out: &Path) {
+    library
+        .export_share_package(
+            out,
+            ShareExportOptions::default(),
+            None,
+            &[],
+            VolumeLimits::default(),
+            &mut tick,
+        )
+        .unwrap();
+}
+
+#[test]
+fn share_tags_identify_the_library_file() {
+    let (dir, library) = eagle_library(&["https://example.org/a"]);
+    let out = dir.path().join("tags.ksk");
+    export_to(&library, &out);
+    let target = Library::create(&dir.path().join("new"), "new").unwrap();
+    import_share_package(&out, &target, None, &mut tick).unwrap();
+    target.set_safe_mode(false);
+    let page = target
+        .browse(&crate::library::BrowseQuery {
+            scope: Default::default(),
+            conditions: Default::default(),
+            cursor: None,
+            limit: 10,
+            thumbnail_px: 128,
+        })
+        .unwrap();
+    let tags = target.image_tags(&page.cards[0].id, "en").unwrap();
+    assert!(tags.tags.iter().flat_map(|t| &t.origins).any(|origin| {
+        matches!(origin, TagOrigin::Source { source, .. } if source.starts_with("libraryFile:"))
+    }));
+}
+
+#[test]
+fn eagle_local_links_are_filtered_only_at_share_boundary() {
+    let urls = [
+        "file:///C:/Users/private",
+        " FiLe:/private",
+        r"C:\private",
+        "d:/private",
+        r"\\server\private",
+        "//server/private",
+        "/home/private",
+        "https://example.org/a",
+    ];
+    let (dir, library) = eagle_library(&urls);
+    let out = dir.path().join("links.ksk");
+    export_to(&library, &out);
+    let reader = PackageReader::open(&out).unwrap();
+    let content = read_content(&reader).unwrap().content;
+    assert_eq!(
+        content
+            .images
+            .iter()
+            .flat_map(|img| &img.snapshot.source_links)
+            .collect::<Vec<_>>(),
+        ["https://example.org/a"]
+    );
+    let conn = library.inner.readers.get();
+    for image in content.images {
+        let original = crate::library::package::snapshot(&conn, &image.id).unwrap();
+        assert_eq!(original.source_links.len(), 1);
+        assert_eq!(original.tags.len(), 2);
+        assert_eq!(original.tags, image.snapshot.tags);
+        assert_eq!(original.note, image.snapshot.note);
+    }
+}
+
+#[test]
+fn import_progress_advances_through_writes_and_allows_late_cancel() {
+    let (dir, library, _) = fixture();
+    let out = dir.path().join("test.ksk");
+    export_to(&library, &out);
+    let target = Library::create(&dir.path().join("new"), "new").unwrap();
+    let mut events = Vec::new();
+    let result = import_share_package(&out, &target, None, &mut |p| {
+        let written = target.sidebar().unwrap().all;
+        events.push((p, written));
+        if written == 1 && p.done_bytes == p.total_bytes {
+            return Err(PackageError::Cancelled);
+        }
+        Ok(())
+    });
+    assert!(
+        matches!(
+            result,
+            Err(SharePackageError::Package(PackageError::Cancelled))
+        ),
+        "{events:?}"
+    );
+    assert!(
+        events
+            .windows(2)
+            .all(|w| w[0].0.done_bytes <= w[1].0.done_bytes
+                && w[0].0.done_files <= w[1].0.done_files)
+    );
+    assert!(
+        events
+            .iter()
+            .any(|(p, n)| *n == 0 && p.done_bytes > 0 && p.done_bytes < p.total_bytes)
+    );
+    assert!(
+        events
+            .iter()
+            .all(|(p, n)| *n == 1 || p.done_bytes < p.total_bytes)
+    );
+}
+
+#[test]
+fn batch_queries_scale_with_batches_and_reuse_tags() {
+    use crate::library::package::{IMAGE_SQL, SnapshotBatch, TAG_SQL};
+    use rusqlite::StatementStatus;
+    let (_dir, library) = eagle_library(&["https://a.test"; 12]);
+    let mut conn = library.inner.readers.get();
+    let tx = conn.transaction().unwrap();
+    let ids = tx
+        .prepare("SELECT id FROM image ORDER BY seq")
+        .unwrap()
+        .query_map([], |r| r.get::<_, String>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let mut batch = SnapshotBatch::default();
+    for chunk in ids.chunks(4) {
+        let images = batch
+            .load(
+                &tx,
+                &library.info().id,
+                chunk.iter().map(String::as_str),
+                &mut |_| Ok(()),
+            )
+            .unwrap();
+        assert_eq!(images.len(), 4);
+        for image in images {
+            assert_eq!(image.tags.len(), 2);
+            assert_eq!(image.source_links, ["https://a.test"]);
+            assert_eq!(image.note.as_deref(), Some("note"));
+        }
+    }
+    assert_eq!(
+        tx.prepare_cached(IMAGE_SQL)
+            .unwrap()
+            .get_status(StatementStatus::Run),
+        3
+    );
+    assert_eq!(
+        tx.prepare_cached(TAG_SQL)
+            .unwrap()
+            .get_status(StatementStatus::Run),
+        1
+    );
+}
+
+#[test]
+fn metadata_can_cancel_before_writing_originals() {
+    let (dir, library) = eagle_library(&["https://a.test"]);
+    let out = dir.path().join("cancel.ksk");
+    let mut checks = 0;
+    let result = library.export_share_package(
+        &out,
+        ShareExportOptions::default(),
+        None,
+        &[],
+        VolumeLimits::default(),
+        &mut |p| {
+            assert_eq!(p.done_bytes, 0);
+            checks += 1;
+            if checks == 2 {
+                Err(PackageError::Cancelled)
+            } else {
+                Ok(())
+            }
+        },
+    );
+    assert!(matches!(
+        result,
+        Err(SharePackageError::Package(PackageError::Cancelled))
+    ));
+    assert!(!out.exists());
+}
+
+#[test]
+fn export_size_errors_distinguish_content_and_drive_limits() {
+    use crate::error_projection::ErrorKind;
+
+    assert_eq!(
+        ErrorKind::from(SharePackageError::ContentTooLarge),
+        ErrorKind::ShareContentTooLarge
+    );
+    let volume = VolumeLimits {
+        max_file_size: Some(512),
+        free_bytes: None,
+    };
+    volume.check(512, 0).unwrap();
+    let error = volume.check(513, 0).unwrap_err();
+    assert_eq!(
+        ErrorKind::from(error),
+        ErrorKind::FileSizeLimit { limit: 512 }
+    );
+}
+
+#[test]
+fn entry_errors_preserve_media_failures_and_reject_corrupt_data() {
+    use io::ErrorKind::*;
+    // A device can also report a native file-not-found error after disconnecting.
+    let missing = io::Error::from_raw_os_error(2);
+    assert!(matches!(entry_error(CONTENT, missing),
+        SharePackageError::Io(error) if error.raw_os_error() == Some(2)));
+    for name in [CONTENT, "originals/a.png"] {
+        for kind in [
+            PermissionDenied,
+            TimedOut,
+            NotConnected,
+            ConnectionReset,
+            Other,
+        ] {
+            assert!(
+                matches!(entry_error(name, io::Error::from(kind)),
+                SharePackageError::Io(error) if error.kind() == kind),
+                "{name}: {kind:?}"
+            );
+        }
+        for kind in [InvalidData, InvalidInput, UnexpectedEof, NotFound] {
+            assert!(matches!(entry_error(name, io::Error::from(kind)),
+                SharePackageError::Damaged(detail) if detail.contains(name)));
+        }
+    }
+}

@@ -135,8 +135,8 @@ export function DeskLayout({ groupId }: { groupId: string }) {
         setOpen(next);
       }}
     >
-      <Popover.Trigger className="k-btn is-sm">
-        <span className="k-label">{t("layout.title")}</span>
+      <Popover.Trigger className="k-btn is-xs is-quiet desk-shelf-act" aria-label={t("layout.title")}>
+        <span className="k-label">{t("layout.open")}</span>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Positioner className="k-positioner" side="right" align="start" sideOffset={12} collisionPadding={12}>

@@ -116,7 +116,7 @@ describe("详情面板点一级标签查找（Q94）", () => {
       ),
     );
     await waitFor(() => expect(tile("sha-target")?.getAttribute("aria-selected")).toBe("true"));
-    expect(document.querySelector(".insp-file-name")?.textContent).toBe("L2/j9");
+    expect(document.querySelector(".insp-file-name, .insp-file-original")?.textContent).toBe("L2/j9");
     const search = screen.getByRole("button", { name: "精确查找" }).parentElement as HTMLElement;
     expect(within(search).getAllByText(/某画师/).length).toBeGreaterThan(0);
     expect(within(search).queryByText("手")).toBeNull();
@@ -202,14 +202,14 @@ describe("详情面板点一级标签查找（Q94）", () => {
     fireEvent.click(await find("作者：某画师"));
     await waitFor(() => expect(lastQuery(fake).scope).toEqual({ kind: "all" }));
     await act(() => new Promise((resolve) => setTimeout(resolve, 60)));
-    expect(document.querySelector(".insp-file-name")?.textContent).toBe("L2/j9");
+    expect(document.querySelector(".insp-file-name, .insp-file-original")?.textContent).toBe("L2/j9");
 
     await act(async () => release());
     await waitFor(() =>
       expect(lastQuery(fake).conditions.conditions[0]).toMatchObject({ any: [{ kind: "tag" }, { kind: "tag" }] }),
     );
     await waitFor(() => expect(tile("sha-target")?.getAttribute("aria-selected")).toBe("true"));
-    expect(document.querySelector(".insp-file-name")?.textContent).toBe("L2/j9");
+    expect(document.querySelector(".insp-file-name, .insp-file-original")?.textContent).toBe("L2/j9");
   });
 
   it("已经在查这位作者时再点：不重新查", async () => {

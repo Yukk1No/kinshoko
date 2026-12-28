@@ -93,6 +93,8 @@ pub struct DesktopState {
     pending_open: Mutex<Option<OpenInKinshoko>>,
     /// 钉图的菜单窗口（#106）。
     menu: Mutex<menu::MenuState>,
+    /// 前台是不是游戏；是的话钉图不拦任何按键（ADR 0027）。
+    game_in_front: pin_shell::GameInFront,
     capture: Mutex<capture::Session>,
     capture_overlay: capture::Overlay,
     capture_frames: capture::FrameChannel,
@@ -126,6 +128,7 @@ impl DesktopState {
             pending_collection: Mutex::new(None),
             pending_open: Mutex::new(None),
             menu: Mutex::default(),
+            game_in_front: Default::default(),
             capture: Mutex::new(capture::Session::Idle),
             capture_overlay: capture::Overlay::default(),
             capture_frames: capture::FrameChannel::default(),
@@ -145,6 +148,12 @@ impl DesktopState {
 
 fn state<R: tauri::Runtime>(app: &AppHandle<R>) -> &DesktopState {
     app.state::<DesktopState>().inner()
+}
+
+/// 前台换成游戏或离开游戏：光标下的钉图停止或恢复拦键。
+#[cfg(windows)]
+pub(crate) fn set_game_in_front(app: &AppHandle, in_front: bool) {
+    state(app).game_in_front.set(in_front);
 }
 
 /// 原生主窗口销毁或重建时也必须清除来源；WebView 销毁不运行 React 的 unmount。
@@ -348,7 +357,8 @@ async fn close_desktop_menu(app: AppHandle, generation: u32) {
 /// 截图历史条目菜单“复制”（#106）：把截图复制到剪贴板。
 #[tauri::command]
 async fn copy_capture(app: AppHandle, id: String) -> Result<(), CommandError> {
-    blocking::command(move || pins::copy_capture_image(&app, &id)).await
+    let request = clipboard::CopyRequest::begin();
+    blocking::command(move || pins::copy_capture_image(&app, &id, request)).await
 }
 
 #[tauri::command]

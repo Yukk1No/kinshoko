@@ -11,7 +11,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -187,6 +187,14 @@ pub struct ProcessTagger {
     /// 单张图的上限；超过时结束子进程（显存超额时 Windows 换页，一张要一分钟）。
     pub image_timeout: Duration,
     log: Option<RunLog>,
+    scheduler: Option<Arc<Mutex<ProcessSlot>>>,
+}
+
+/// 调度线程串行探测、加载和推理，同一时刻最多有一个子进程。
+#[derive(Debug, Default)]
+struct ProcessSlot {
+    closed: bool,
+    child: Weak<Mutex<Child>>,
 }
 
 /// 每个子进程最多记这么多行标准错误，运行库刷屏时不挤掉别的日志。
@@ -202,6 +210,7 @@ impl ProcessTagger {
             load_timeout: Duration::from_secs(300),
             image_timeout: Duration::from_secs(90),
             log: None,
+            scheduler: None,
         }
     }
 
@@ -214,6 +223,34 @@ impl ProcessTagger {
     pub fn env(mut self, key: &str, value: &str) -> ProcessTagger {
         self.envs.push((key.to_owned(), value.to_owned()));
         self
+    }
+
+    /// 给单个调度线程独占使用。退出与创建共用一把锁，不能在最后一次回收后又启动子进程。
+    pub(super) fn for_scheduler(mut self) -> Arc<Self> {
+        self.scheduler = Some(Arc::default());
+        Arc::new(self)
+    }
+
+    fn slot(&self) -> Option<MutexGuard<'_, ProcessSlot>> {
+        self.scheduler
+            .as_ref()
+            .map(|s| s.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    pub(super) fn shutdown(&self) {
+        let child = self.slot().and_then(|mut slot| {
+            slot.closed = true;
+            slot.child.upgrade()
+        });
+        if let Some(child) = child {
+            kill(&child);
+        }
+    }
+
+    pub(super) fn reopen(&self) {
+        if let Some(mut slot) = self.slot() {
+            slot.closed = false;
+        }
     }
 
     fn spawn(&self, hello: &Hello) -> Result<Running, String> {
@@ -235,12 +272,27 @@ impl ProcessTagger {
             // 显卡档的子进程本来就几乎不占 CPU，同样处理。
             cmd.creation_flags(0x0800_0000 | 0x0000_4000);
         }
+        let slot = self.slot();
+        if slot.as_ref().is_some_and(|s| s.closed) {
+            return Err("tagger stopped".into());
+        }
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("无法启动打标子进程：{e}"))?;
         let stdout = child.stdout.take().expect("已设为管道");
         let stdin = child.stdin.take().expect("已设为管道");
-        if let (Some(stderr), Some(log)) = (child.stderr.take(), self.log.clone()) {
+        let stderr = child.stderr.take();
+        let (tx, rx) = channel();
+        // 先交给 Running 托管，读线程创建失败也能回收。
+        let mut running = Running {
+            child: Arc::new(Mutex::new(child)),
+            stdin,
+            replies: rx,
+        };
+        if let Some(mut slot) = slot {
+            slot.child = Arc::downgrade(&running.child);
+        }
+        if let (Some(stderr), Some(log)) = (stderr, self.log.clone()) {
             std::thread::Builder::new()
                 .name("kinshoko-tagger-stderr".into())
                 .spawn(move || {
@@ -254,7 +306,6 @@ impl ProcessTagger {
                 })
                 .map_err(|e| e.to_string())?;
         }
-        let (tx, rx) = channel();
         std::thread::Builder::new()
             .name("kinshoko-tagger-reader".into())
             .spawn(move || {
@@ -268,11 +319,6 @@ impl ProcessTagger {
                 }
             })
             .map_err(|e| e.to_string())?;
-        let mut running = Running {
-            child: Arc::new(Mutex::new(child)),
-            stdin,
-            replies: rx,
-        };
         running
             .write(hello)
             .map_err(|e| format!("无法与打标子进程通信：{e}"))?;
@@ -310,6 +356,8 @@ impl Running {
                 )))
             }
             Err(RecvTimeoutError::Disconnected) => {
+                // 关了标准输出的进程仍可能挂起，不能持锁等它自行退出。
+                self.kill();
                 let status = lock_child(&self.child).wait().map(|s| s.to_string());
                 Err(TagFailure::Crashed(format!(
                     "子进程已退出（{}）",

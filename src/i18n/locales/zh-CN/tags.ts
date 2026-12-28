@@ -40,6 +40,13 @@ export default {
     empty: "还没有标签",
     /** 画师排除的标签：小标题与列表的读屏名。“改回自动”清除画师的决定（`clearLabel`、`revert`）。 */
     excluded: "已排除",
+    /** 地方不够时收起的标签，末尾一枚胶囊写有几个。 */
+    fold: {
+      low_other: "+ {{count, number}} 个低可信标签",
+      midLow_other: "+ {{count, number}} 个中低可信标签",
+      excluded_other: "+ {{count, number}} 个已排除标签",
+      less: "收起",
+    },
     create: "新建“{{name}}”",
     unifiedAs: "对应到：{{name}}",
     clearLabel: "把“{{name}}”改回自动",
@@ -55,6 +62,14 @@ export default {
     namespaceLabel: "类别",
     noMatch: "没有匹配的标签",
     findLabel: "在全部图片里查找“{{name}}”",
+  },
+  /** 选中几张时，标签按有几张分开列。 */
+  shared: {
+    all: "每张都有",
+    none: "没有每张都有的标签",
+    some: "部分图片有",
+    addToAll: "加到每张",
+    addLabel: "把“{{name}}”加到每张，现在 {{total, number}} 张里有 {{count, number}} 张",
   },
   alias: {
     removeLabel: "去掉别名“{{name}}”",
@@ -78,7 +93,9 @@ export default {
       low: "低",
     },
     eagle: "来源：从 Eagle 导入",
-    package: "来源：参考组包",
+    libraryFile: "来源：从图库文件导入",
+    groupPackage: "来源：从参考组包导入",
+    package: "来源：从 Kinshoko 文件导入",
     restore: "来源：备份",
     imported: "来源：导入",
   },
@@ -88,7 +105,7 @@ export default {
     title: "重命名“{{name}}”",
     field: "显示名",
     duplicate: "标签“{{name}}”已用这个名字，两者仍是不同的标签",
-    hint: "词表更新不会替换这个名字，可以在设置里恢复默认",
+    hint: "更新内置译名时会保留这个名字，可以在设置里恢复默认",
     cancel: "取消",
     save: "保存显示名",
     manage: "在设置中管理“{{name}}”的名称和别名",

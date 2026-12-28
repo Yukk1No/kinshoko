@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useRef, useState, type KeyboardEvent, type Ref } from "react";
 import { AnimatePresence, motion } from "motion/react";
 import { Search as SearchIcon, XSmall } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
@@ -57,8 +57,12 @@ export function CompassSearch({
   search,
   compact,
   room = null,
+  inputRef,
+  onEscape,
 }: {
   search: SearchControls;
+  inputRef?: Ref<HTMLInputElement>;
+  onEscape?: () => void;
   compact: boolean;
   /** 搜索条上方还剩多高；没量时为空。 */
   room?: number | null;
@@ -66,7 +70,6 @@ export function CompassSearch({
   const { t } = useTranslation("subscriptions");
   const reduced = useReducedMotion();
   const toast = useToast();
-  const input = useRef<HTMLInputElement>(null);
   const box = useRef<HTMLDivElement>(null);
   const listId = useId();
   const query = parseSearchQuery(search.text, search.kind);
@@ -94,10 +97,6 @@ export function CompassSearch({
     },
     onClearAll: clearAll,
   });
-
-  useEffect(() => {
-    input.current?.focus();
-  }, []);
 
   const submit = () => {
     if (query) search.onSubmit(query);
@@ -159,6 +158,12 @@ export function CompassSearch({
         initial={reduced ? false : { opacity: 0, y: 8 }}
         animate={{ opacity: 1, y: 0 }}
         transition={reduced ? { duration: 0 } : arcSpring.snappy}
+        onKeyDown={(e) => {
+          if (escapeKey(e, e.currentTarget)) {
+            search.onClose();
+            onEscape?.();
+          }
+        }}
         onBlur={(e) => {
           if (!search.text.trim() && !box.current?.contains(e.relatedTarget as Node | null)) search.onClose();
         }}
@@ -175,7 +180,8 @@ export function CompassSearch({
         <div className="k-input pw-dock-search-well">
           <SearchIcon size={15} strokeWidth={1.75} trigger="none" />
           <input
-            ref={input}
+            ref={inputRef}
+            autoFocus
             type="search"
             value={search.text}
             aria-label={t("browse.search")}
@@ -190,9 +196,8 @@ export function CompassSearch({
               search.onText(e.target.value);
             }}
             onKeyDown={(e) => {
-              if (escapeKey(e)) search.onClose();
-              else if (onRecentKey(e)) return;
-              else if (!isComposingKey(e) && keymapRegistry.matches("subscriptionSearch.submit", e.nativeEvent)) {
+              if (onRecentKey(e)) return;
+              if (!isComposingKey(e) && keymapRegistry.matches("subscriptionSearch.submit", e.nativeEvent)) {
                 e.preventDefault();
                 submit();
               }

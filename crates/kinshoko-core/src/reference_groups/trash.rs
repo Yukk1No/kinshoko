@@ -33,12 +33,13 @@ impl ReferenceGroups {
             return Err(GroupError::UnknownGroup);
         }
         let slot = self.trash_slot(id)?;
-        // 同一个 id 上一次留下的（不会发生，除非残留）先清掉，免得改名失败。
-        let _ = fs::remove_dir_all(&slot);
-        fs::create_dir_all(&slot)?;
+        // 上次可能只移走了截图，先恢复，不能用新一轮删除覆盖它。
+        self.purge(id)?;
+        fs::create_dir_all(self.dir.join(TRASH_DIR))?;
+        fs::create_dir(&slot)?;
         let moved = (|| -> Result<(), GroupError> {
             let captures = self.captures_dir(id)?;
-            if captures.exists() {
+            if captures.try_exists()? {
                 fs::rename(
                     &captures,
                     slot.join(captures.file_name().unwrap_or_default()),
@@ -97,19 +98,56 @@ impl ReferenceGroups {
 
     /// 撤销提示过期：真正删除回收位置里的这个参考组。没有时什么也不做。
     pub fn purge(&self, id: &str) -> Result<(), GroupError> {
-        match fs::remove_dir_all(self.trash_slot(id)?) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e.into()),
+        let slot = self.trash_slot(id)?;
+        if !slot.try_exists()? {
+            return Ok(());
         }
+        if !slot.symlink_metadata()?.is_dir() {
+            return Err(io::Error::from(io::ErrorKind::InvalidData).into());
+        }
+        let file = self.path(id)?;
+        let kept = slot.join(file.file_name().unwrap_or_default());
+        // 组文件最后移走，只有它确实进了回收槽才算删除完成。
+        if kept.try_exists()? {
+            if file.try_exists()? || !kept.symlink_metadata()?.is_file() {
+                return Err(io::Error::from(io::ErrorKind::AlreadyExists).into());
+            }
+            fs::remove_dir_all(slot)?;
+        } else {
+            if file.try_exists()? {
+                self.restore_captures(id, &slot)?;
+            }
+            // 无法确认归属的残留只尝试移除空目录。
+            fs::remove_dir(slot)?;
+        }
+        Ok(())
     }
 
-    /// 启动时清掉回收位置里留下的全部（上次退出时撤销提示还没过期的）。
+    /// 逐槽恢复或清理，一处失败不影响其他参考组。
     pub fn purge_all_trashed(&self) -> Result<(), GroupError> {
-        match fs::remove_dir_all(self.dir.join(TRASH_DIR)) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e.into()),
+        let trash = self.dir.join(TRASH_DIR);
+        if !trash.try_exists()? {
+            return Ok(());
+        }
+        if !trash.symlink_metadata()?.is_dir() {
+            return Err(io::Error::from(io::ErrorKind::InvalidData).into());
+        }
+        let mut failure = None;
+        for entry in fs::read_dir(&trash)? {
+            let entry = entry?;
+            if entry.file_type()?.is_dir()
+                && let Some(id) = entry.file_name().to_str()
+                && let Err(error) = self.purge(id)
+            {
+                failure.get_or_insert(error);
+            }
+        }
+        if let Some(error) = failure {
+            return Err(error);
+        }
+        match fs::remove_dir(trash) {
+            Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => Ok(()),
+            result => Ok(result?),
         }
     }
 
@@ -118,15 +156,23 @@ impl ReferenceGroups {
         Ok(self.dir.join(TRASH_DIR).join(id))
     }
 
-    fn move_back(&self, id: &str, slot: &Path) -> Result<(), GroupError> {
-        let file = self.path(id)?;
+    fn restore_captures(&self, id: &str, slot: &Path) -> Result<(), GroupError> {
         let captures = self.captures_dir(id)?;
         let kept_captures = slot.join(captures.file_name().unwrap_or_default());
-        if kept_captures.exists() {
+        if kept_captures.try_exists()? {
+            if captures.try_exists()? || !kept_captures.symlink_metadata()?.is_dir() {
+                return Err(io::Error::from(io::ErrorKind::AlreadyExists).into());
+            }
             fs::rename(&kept_captures, &captures)?;
         }
+        Ok(())
+    }
+
+    fn move_back(&self, id: &str, slot: &Path) -> Result<(), GroupError> {
+        self.restore_captures(id, slot)?;
+        let file = self.path(id)?;
         let kept = slot.join(file.file_name().unwrap_or_default());
-        if kept.exists() {
+        if kept.try_exists()? {
             fs::rename(&kept, &file)?;
         }
         Ok(())

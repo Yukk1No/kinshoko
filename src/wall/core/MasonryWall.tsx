@@ -1,6 +1,15 @@
 // Deep shared masonry wall module: hides geometry, virtualization, scroll anchors, reflow, zoom, and interactions.
 
-import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { ReactNode } from "react";
 import { SCROLL_BAR_HIT, ScrollArea } from "../../ui/ScrollArea";
 import { resolveCachedCardNode, type RenderedItemCache } from "./itemNodeCache";
@@ -61,6 +70,7 @@ export function MasonryWall<T extends WallItem>({
   gap = DEFAULT_GAP,
   pad = DEFAULT_PAD,
   capRatio = DEFAULT_CAP_RATIO,
+  lead = null,
   overscan = DEFAULT_OVERSCAN,
   prioritizeScrollLanding = false,
   onDensityPreview,
@@ -245,16 +255,17 @@ export function MasonryWall<T extends WallItem>({
   );
   // Density only chooses a column count. Placement and canvas coordinates depend on the resulting columns.
   const columns = masonryColumns({ width: size.width, target: scaledTarget, gap: scaledGap, pad: scaledPad, padEnd });
+  const [placedLead, setPlacedLead] = useState<number | null>(null);
   const resolvedSections = useMemo(() => {
     const result = layoutSections(
       inputs,
-      { width: size.width, columns, gap: scaledGap, pad: scaledPad, padEnd, capRatio },
+      { width: size.width, columns, gap: scaledGap, pad: scaledPad, padEnd, capRatio, lead: placedLead },
       placedRef.current,
       headerHeight,
     );
     placedRef.current = result.sections;
     return result;
-  }, [inputs, size.width, columns, scaledGap, scaledPad, padEnd, capRatio, headerHeight]);
+  }, [inputs, size.width, columns, scaledGap, scaledPad, padEnd, capRatio, placedLead, headerHeight]);
 
   const placed = resolvedSections.sections;
   const totalHeight = resolvedSections.totalHeight;
@@ -336,6 +347,17 @@ export function MasonryWall<T extends WallItem>({
     saveMappedAnchor,
     checkEdges,
   ]);
+
+  // Measure the items where they are before the cell opens or closes, so the reflow can move them from there.
+  const placeLead = useEffectEvent(() => {
+    const atTop = (scrollerRef.current?.scrollTop ?? 0) < scaledPad;
+    const next = lead && singleSection && atTop ? lead : null;
+    if (next === placedLead) return;
+    prepareReflow();
+    setPlacedLead(next);
+  });
+  // biome-ignore lint/correctness/useExhaustiveDependencies(lead): only a change of `lead` opens or closes the cell; scrolling in between does not
+  useLayoutEffect(() => placeLead(), [lead]);
 
   useEffect(() => {
     if (singleSection && !onNearEnd && !onTopSectionChange) return;

@@ -93,6 +93,11 @@ impl Library {
         edit::edit(&self.inner, ids, edits)
     }
 
+    /// Same transaction and notifications as [`Self::edit`], without reading details back.
+    pub fn edit_batch(&self, ids: &[String], edits: &[ImageEdit]) -> Result<(), Error> {
+        edit::edit_in(&self.inner, ids, edits, false)
+    }
+
     /// 把 `ids` 放进文件夹 `folder_id`，同时离开 `from` 那一支（`from` 为空时保留原来的归属）。
     /// 返回每张归属变了的图动过的几处归属原来的样子，交给 [`Self::undo_folder_move`] 撤销。
     pub fn move_to_folder(
@@ -157,6 +162,13 @@ impl Library {
     /// 侧栏：全部、回收站与文件夹树，计数只算可见的图。
     pub fn sidebar(&self) -> Result<Sidebar, Error> {
         crate::capture_move::barrier::read(&self.inner.info.id, || sidebar::get(&self.inner))
+    }
+
+    /// Workspace counts come from the cross-library safety snapshot.
+    pub(crate) fn folder_structure(&self) -> Result<Vec<FolderNode>, Error> {
+        crate::capture_move::barrier::read(&self.inner.info.id, || {
+            folders::structure(&self.inner.readers.get())
+        })
     }
 
     /// 新建文件夹，放在 `parent` 下（`None` 为顶层）的最后，返回文件夹 id。

@@ -62,6 +62,10 @@ pub fn start(app: &AppHandle) {
         }
         StartEffect::Nothing => return,
     }
+    spawn_grab(app, token);
+}
+
+fn spawn_grab(app: &AppHandle, token: String) {
     let worker = app.clone();
     let worker_token = token.clone();
     let spawned = std::thread::Builder::new()
@@ -86,38 +90,79 @@ fn refocus(app: &AppHandle, token: &str) {
         } else if read(app, |s| s.page_ready(token)) {
             let _ = window_events::send(app, WindowRequest::CaptureSession);
         }
-    } else if transition(app, |s| s.cancel(token)) {
-        hide_capture_window(app);
-        start(app);
+    } else {
+        cancel(app, token, true);
     }
 }
 
-/// 这次会话自己的失败或收尾路径：只有令牌仍拥有会话才隐藏窗口。
+fn cancel(app: &AppHandle, token: &str, retry: bool) {
+    let (hide, restart) = transition(app, |s| {
+        let restart =
+            (retry && s.page_ready(token)).then(|| uuid::Uuid::new_v4().simple().to_string());
+        let hide = s.begin_hide(state(app).capture_overlay.instance(), |s| s.cancel(token));
+        // Queue renderer recovery under the same lock so a subsequent revoke clears it.
+        (
+            hide,
+            restart.filter(|next| s.start(next) == StartEffect::Grab),
+        )
+    });
+    if let Some(hide) = hide {
+        hide_capture_window(app, hide);
+    }
+    if let Some(next) = restart {
+        spawn_grab(app, next);
+    }
+}
+
 fn end(app: &AppHandle, token: &str) {
-    if transition(app, |s| s.end(token)) {
-        hide_capture_window(app);
+    if let Some(hide) = transition(app, |s| {
+        s.begin_hide(state(app).capture_overlay.instance(), |s| s.end(token))
+    }) {
+        hide_capture_window(app, hide);
     }
 }
 
-fn hide_capture_window(app: &AppHandle) {
-    if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
-        // 留着给下一次（#129）：先隐藏，再让页面丢掉这次的冻结屏幕与选区。
-        let _ = window.hide();
-        crate::run_log::record(LogEvent::WindowHidden {
-            window: WindowKind::Capture,
-        });
-        let _ = window_events::send(app, WindowRequest::CaptureSession);
+fn hide_capture_window(app: &AppHandle, hide: session::Hide) {
+    let handle = app.clone();
+    // Show and hide must both execute on the UI thread. Returning from a worker's
+    // window.hide() would only acknowledge dispatch, not the actual visibility change.
+    if let Err(error) = app.run_on_main_thread(move || {
+        let app = &handle;
+        if !read(app, |s| {
+            s.owns_hide(&hide, state(app).capture_overlay.instance())
+        }) {
+            return;
+        }
+        if let Some(window) = app.get_webview_window(CAPTURE_WINDOW) {
+            let hidden = window.hide();
+            #[cfg(windows)]
+            super::win32::restore_tool_window(&window);
+            if hidden.is_err() || window.is_visible().unwrap_or(true) {
+                // Do not release another grab until the native window is gone.
+                let _ = window.destroy();
+                return;
+            }
+            #[cfg(windows)]
+            state(app)
+                .capture_overlay
+                .needs_flush
+                .store(true, Ordering::Release);
+            crate::run_log::record(LogEvent::WindowHidden {
+                window: WindowKind::Capture,
+            });
+            let _ = window_events::send(app, WindowRequest::CaptureSession);
+        }
+        if let Some(next) = transition(app, |s| s.hidden(&hide)) {
+            spawn_grab(app, next);
+        }
+    }) {
+        crate::run_log::warn("capture hide dispatch failed", error);
     }
 }
 
 pub(super) fn revoke(app: &AppHandle) {
-    let active = transition(app, |s| {
-        let active = !matches!(s, Session::Idle);
-        s.reset();
-        active
-    });
-    if active {
-        hide_capture_window(app);
+    if let Some(hide) = transition(app, |s| s.revoke(state(app).capture_overlay.instance())) {
+        hide_capture_window(app, hide);
     }
 }
 
@@ -147,11 +192,30 @@ fn build_window(app: &AppHandle) -> Result<tauri::WebviewWindow, CommandError> {
         .shared_webview(app)
         .build()
         .map_err(CommandError::system)?;
+    #[cfg(windows)]
+    if let Ok(hwnd) = window.hwnd() {
+        super::win32::disable_transitions(hwnd.0 as isize);
+        super::win32::make_tool_window(hwnd.0 as isize);
+    }
     crate::run_log::window_created(WindowKind::Capture, started);
     Ok(window)
 }
 
 fn grab_and_show(app: &AppHandle, token: &str) -> Result<(), CommandError> {
+    // The HWND can be hidden one compositor frame before the desktop pixels change.
+    #[cfg(windows)]
+    if read(app, |s| {
+        s.preparing(token)
+            && state(app)
+                .capture_overlay
+                .needs_flush
+                .swap(false, Ordering::AcqRel)
+    }) {
+        super::win32::flush_desktop();
+    }
+    if !read(app, |s| s.preparing(token)) {
+        return Err(expired());
+    }
     let cursor = app.cursor_position().map_err(CommandError::system)?;
     let monitor = xcap::Monitor::from_point(cursor.x.floor() as i32, cursor.y.floor() as i32)
         .map_err(CommandError::system)?;
@@ -421,7 +485,10 @@ fn show_current(app: &AppHandle, token: &str, window: &tauri::WebviewWindow) {
                 if read(app, |s| s.page_ready(&owner))
                     && crate::library::workspace_session(app).is_grant_current(&grant)
                 {
-                    if window.show().and_then(|()| window.set_focus()).is_ok() {
+                    let shown = window.show();
+                    #[cfg(windows)]
+                    super::win32::restore_tool_window(&window);
+                    if shown.and_then(|()| window.set_focus()).is_ok() {
                         super::timing("shown");
                     } else {
                         end(app, &owner);
@@ -438,7 +505,5 @@ fn show_current(app: &AppHandle, token: &str, window: &tauri::WebviewWindow) {
 
 #[tauri::command]
 pub async fn cancel_capture(app: AppHandle, token: String) {
-    if transition(&app, |s| s.cancel(&token)) {
-        hide_capture_window(&app);
-    }
+    cancel(&app, &token, false);
 }

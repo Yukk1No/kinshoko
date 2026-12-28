@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Copy, Pin, Scan, Trash } from "kubai-icons-react/line";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
 import { captureUrl } from "../ipc";
+import { keymapRegistry } from "../keymap/registry";
 import type { DockItem } from "../ui/Dock";
 import { MenuCheckboxItem, MenuItem, MenuPopup, MenuSeparator } from "../ui/Menu";
 import { useViewerStage } from "../viewer/useViewerStage";
@@ -103,22 +104,24 @@ function CaptureViewer({
     <ViewerShell
       stage={viewerStage}
       className="capture-viewer"
+      inspectorOpen={false}
       name={captureTime(entry.createdAt)}
       onBack={onBack}
       onKey={(action, e, back) => {
         // 查看器里的按键：Space 收起（与打开同一个键），Enter 钉住，Ctrl C 复制，Delete 删除。
         // 焦点在返回、Dock 等按钮上时，Enter 与 Space 留给按钮本身。
         const onControl = e.target instanceof Element && !!e.target.closest("button, a[href], input, [role='button']");
-        if ((e.key === " " || e.key === "Enter") && onControl) return false;
-        if (e.key === " " || e.key === "Enter" || e.key === "Delete") {
+        const capture = keymapRegistry.match(e.nativeEvent, "captures")?.action;
+        if (!onControl && (capture === "captures.preview" || capture === "captures.open")) {
           e.preventDefault();
-          if (e.key === " ") back();
-          else run(e.key === "Enter" ? "pin" : "delete");
+          if (capture === "captures.preview") back();
+          else onPin();
           return true;
         }
-        if (action === "viewer.copy") {
+        if (action === "viewer.copy" || action === "viewer.trash") {
           e.preventDefault();
-          onCopy();
+          if (action === "viewer.copy") onCopy();
+          else onDelete();
           return true;
         }
         return false;

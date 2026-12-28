@@ -7,7 +7,7 @@ import { captureThumbUrl, collectCaptures, moveCollectedCapture } from "../ipc";
 import { errorText, isErrorCode } from "../ipc/commandError";
 import { destinationLabel, SaveDestinationDialog, useSaveDestination } from "../library/SaveDestination";
 import { capturePrefill } from "../library/savePrefill";
-import { acceptSaveMemoryUpdate } from "../library/workspaceDirectoriesMirror";
+import { beginCaptureMemorySync, type CaptureMemorySync } from "../library/workspaceDirectoriesMirror";
 import { ObjectSummary } from "../ui/ObjectSummary";
 import { useToast } from "../ui/Toast";
 import { captureTime, placeLabel } from "./captureGallery";
@@ -56,9 +56,8 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
   });
 
   /** 读回执：写后的记忆、内容已存下后的警告、成功提示；返回没收成的截图（多选时它们保持选中）。 */
-  const settle = (receipt: CaptureCollectReceipt, offer: boolean): string[] => {
-    const memory = receipt.memory;
-    if (memory) acceptSaveMemoryUpdate(() => memory);
+  const settle = (receipt: CaptureCollectReceipt, offer: boolean, sync: CaptureMemorySync): string[] => {
+    sync.settle(receipt.memory);
     for (const warning of receipt.warnings) toast.error(errorText(warning));
     const done = receipt.items.filter((item) => item.status !== "failed" && item.status !== "skipped");
     const failed = receipt.items.filter((item) => item.status === "failed" || item.status === "skipped");
@@ -89,11 +88,14 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
   const collect = (ids: string[], onDone?: (failed: string[]) => void) => {
     const requestId = crypto.randomUUID();
     const attempt = async () => {
+      const sync = beginCaptureMemorySync(requestId);
       try {
-        const failed = settle(await collectCaptures(ids, null, requestId), true);
+        const failed = settle(await collectCaptures(ids, null, requestId), true, sync);
         onDone?.(failed);
       } catch (error) {
         toast.error(errorText(error), { action: { label: t("retry"), onClick: () => void attempt() } });
+      } finally {
+        sync.cancel();
       }
     };
     return attempt();
@@ -102,24 +104,28 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
   const collectTo = (ids: string[], onDone?: (failed: string[]) => void) => open({ kind: "collect", ids, onDone });
 
   const moveTo = async (placementId: string, destination: SaveDestination, requestId: string) => {
-    const receipt = await moveCollectedCapture(placementId, destination, requestId);
-    if (receipt.status === "pending") {
-      // 已决定、还没做完：后端会接着做完。提示上的“重试”用同一个 requestId 取进度，不会再移一次。
-      toast.error(errorText(receipt.reason), {
-        action: {
-          label: t("retry"),
-          onClick: () => void moveTo(placementId, destination, requestId).catch(moveFailed),
-        },
+    const sync = beginCaptureMemorySync(requestId);
+    try {
+      const receipt = await moveCollectedCapture(placementId, destination, requestId);
+      if (receipt.status === "pending") {
+        // 已决定、还没做完：后端会接着做完。提示上的“重试”用同一个 requestId 取进度，不会再移一次。
+        toast.error(errorText(receipt.reason), {
+          action: {
+            label: t("retry"),
+            onClick: () => void moveTo(placementId, destination, requestId).catch(moveFailed),
+          },
+        });
+        return;
+      }
+      sync.settle(receipt.memory, { invalidateOnReplayWithoutMemory: true });
+      for (const warning of receipt.warnings) toast.error(errorText(warning));
+      toast.show({
+        title: t("movedTo", { place: destinationLabel(receipt.actualDestination, saving.providers) }),
+        tone: "success",
       });
-      return;
+    } finally {
+      sync.cancel();
     }
-    const memory = receipt.memory;
-    if (memory) acceptSaveMemoryUpdate(() => memory);
-    for (const warning of receipt.warnings) toast.error(errorText(warning));
-    toast.show({
-      title: t("movedTo", { place: destinationLabel(receipt.actualDestination, saving.providers) }),
-      tone: "success",
-    });
   };
   const moveFailed = (error: unknown) => toast.error(errorText(error));
 
@@ -134,13 +140,18 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
         initial={capturePrefill(saving.memory.captureDestination, saving.providers)}
         onConfirm={async (destination) => {
           const requestId = requests.id(`${dialog.ids.join(",")}:${destinationKey(destination)}`);
-          const receipt = await collectCaptures(dialog.ids, destination, requestId);
-          // 一张都没收成：留在对话框里写出原因，可以换个位置再试。
-          const first = receipt.items.find((item) => item.status === "failed");
-          if (first && "error" in first && receipt.items.every((item) => item.status === "failed")) throw first.error;
-          // 先读回执（记忆、警告、提示），再交给调用方；不能写成 onDone?.(settle(…))，没有回调时 settle 不会执行。
-          const failed = settle(receipt, false);
-          dialog.onDone?.(failed);
+          const sync = beginCaptureMemorySync(requestId);
+          try {
+            const receipt = await collectCaptures(dialog.ids, destination, requestId);
+            // 一张都没收成：留在对话框里写出原因，可以换个位置再试。
+            const first = receipt.items.find((item) => item.status === "failed");
+            if (first && "error" in first && receipt.items.every((item) => item.status === "failed")) throw first.error;
+            // 先读回执（记忆、警告、提示），再交给调用方；不能写成 onDone?.(settle(…))，没有回调时 settle 不会执行。
+            const failed = settle(receipt, false, sync);
+            dialog.onDone?.(failed);
+          } finally {
+            sync.cancel();
+          }
         }}
       />
     ) : dialog?.kind === "move" ? (

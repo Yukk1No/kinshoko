@@ -8,7 +8,7 @@ use ts_rs::TS;
 
 use super::artist::{Artist, Get, next_url, user};
 use super::parse::{image_url, parse_rfc3339, source_pages};
-use super::ranking;
+use super::{images, normalize_user_id, ranking};
 use crate::library::WorkTag;
 use crate::subscription::{RankingPeriod, SourceError, Work, WorkKind};
 
@@ -220,6 +220,25 @@ pub(super) fn work_detail(
     Ok(pixiv_work(&page["illust"]))
 }
 
+/// 搜索附带的作品和画师目录一样，必须能确认归属、分级与预览地址。
+fn artist_preview(value: &Value, artist: &str) -> Option<PixivWork> {
+    if value["visible"] == false
+        || value["is_muted"] == true
+        || !matches!(value["x_restrict"].as_u64(), Some(0..=2))
+    {
+        return None;
+    }
+    let mut work = pixiv_work(value)?;
+    work.artist.user_id = normalize_user_id(&work.artist.user_id)?;
+    if work.artist.user_id != artist {
+        return None;
+    }
+    let url = &work.pages.first()?.preview;
+    images::image_url(url.strip_prefix(images::IMAGE_HOST)?)?;
+    work.id = normalize_user_id(&work.id)?;
+    Some(work)
+}
+
 /// 读一页画师。
 pub(super) fn artists_page(get: &mut Get<'_>, path: &str) -> Result<ArtistsPage, SourceError> {
     let page = get(path)?;
@@ -231,20 +250,25 @@ pub(super) fn artists_page(get: &mut Get<'_>, path: &str) -> Result<ArtistsPage,
         .filter_map(|preview| {
             let v = &preview["user"];
             let artist = user(v)?;
+            let user_id = normalize_user_id(&artist.user_id)?;
+            let mut seen = std::collections::HashSet::new();
+            // 保留同一回应里的后续候选，供安全模式过滤和坏图补位。
+            let works = preview["illusts"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|work| artist_preview(work, &user_id))
+                .filter(|work| seen.insert(work.id.clone()))
+                .collect();
             Some(PixivArtist {
-                user_id: artist.user_id,
+                user_id,
                 name: artist.name,
                 avatar: v["profile_image_urls"]["medium"]
                     .as_str()
                     .filter(|u| is_image(u))
                     .map(str::to_owned),
                 followed: v["is_followed"].as_bool().unwrap_or(false),
-                works: preview["illusts"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(pixiv_work)
-                    .collect(),
+                works,
             })
         })
         .collect();
@@ -358,13 +382,16 @@ pub(super) fn bookmark_write(
     })
 }
 
-/// 在 pixiv 上关注或取消关注一位画师（公开关注）。
-pub(super) fn follow_write(user_id: &str, on: bool) -> Result<Write, SourceError> {
+/// 在 pixiv 上关注或取消关注一位画师。
+pub(super) fn follow_write(user_id: &str, on: bool, private: bool) -> Result<Write, SourceError> {
     let user_id = id(user_id)?.to_owned();
     Ok(if on {
         Write {
             path: "/v1/user/follow/add",
-            form: vec![("user_id", user_id), ("restrict", "public".to_owned())],
+            form: vec![
+                ("user_id", user_id),
+                ("restrict", restrict(private).to_owned()),
+            ],
         }
     } else {
         Write {

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { cssRule } from "../ui/cssRule";
+import marks from "../ui/card-marks.css?raw";
 import css from "./capture-history.css?raw";
 
 // 截图侧栏的单列轻画廊（#149）。jsdom 不做布局，这里只核对样式表里写定的数值与开关；
-// 真正的像素检查（卡宽、角钮与底条的间隔、选中环之间的纸）在 scripts/captureHistory.layout.test.mjs（Chromium）。
+// 真正的像素检查（卡宽、勾与动作条的间隔、选中环之间的纸）在 scripts/captureHistory.layout.test.mjs（Chromium）。
 const narrow = css.slice(css.indexOf("@container capture-pane (max-width: 196px)"));
 const px = (value: string | undefined) => {
   const match = value?.match(/^(-?\d+(?:\.\d+)?)px$/);
@@ -19,9 +20,11 @@ describe("截图侧栏：单列画幅", () => {
     expect(px(tile["max-height"])).toBe(232);
   });
 
-  it("最扁的卡上，角上的删除钮与底条之间至少隔 8 px", () => {
-    // 8（上边距）+ 24（删除钮）+ 8（间隔）+ 28（底条）+ 8（下边距）
-    expect(px(cssRule(css, ".capture-tile")["min-height"])).toBeGreaterThanOrEqual(8 + 24 + 8 + 28 + 8);
+  it("最扁的卡上，右上的勾与右下的动作条之间至少隔 8 px", () => {
+    // 8（上边距）+ 22（勾）+ 间隔 + 28（动作条，--h-sm）+ 5（下边距：槽位 8 px，动作条外扩 3 px）
+    expect(cssRule(marks, ".k-mark").height).toBe("22px");
+    expect(cssRule(marks, ".k-mark-bar")).toMatchObject({ height: "var(--h-sm)", margin: "-3px" });
+    expect(px(cssRule(css, ".capture-tile")["min-height"])).toBeGreaterThanOrEqual(8 + 22 + 8 + 28 + 5);
   });
 
   it("纸宽 196 px 以下：画幅收到 2.4、最高 196 px，左边距 8 px，右边仍让出滑块的 16 px", () => {
@@ -114,54 +117,9 @@ describe("截图侧栏：空态（#151 方案 A2，位置甲）", () => {
   });
 });
 
-describe("截图侧栏：卡上的小控件", () => {
-  it("多选圈、删除钮、状态胶囊与底条只写一份材质：玻璃底、模糊、细边与投影", () => {
-    expect(
-      cssRule(css, ":is(.capture-tile-check, .capture-tile-remove, .capture-tile-status, .capture-tile-bar)"),
-    ).toEqual({
-      "border-radius": "var(--r-pill)",
-      background: "var(--glass-bg)",
-      "backdrop-filter": "var(--glass-blur)",
-      "box-shadow": "var(--island-lift)",
-    });
-    for (const selector of [
-      ".capture-tile-check",
-      ".capture-tile-remove",
-      ".capture-tile-status",
-      ".capture-tile-bar",
-    ]) {
-      const own = cssRule(css, selector);
-      for (const key of ["background", "backdrop-filter", "box-shadow"]) expect(own[key], selector).toBeUndefined();
-    }
-  });
-
-  it("多选圈与删除钮平时隐去，悬停或焦点在卡里时出现；多选时圈一直在", () => {
-    expect(cssRule(css, ".capture-tile-check").opacity).toBe("0");
-    expect(cssRule(css, ".capture-tile-remove").opacity).toBe("0");
-    expect(
-      cssRule(
-        css,
-        ".capture-tile:is(:hover, :focus-within) .capture-tile-check,\n.capture-gallery[data-multi] .capture-tile-check",
-      ).opacity,
-    ).toBe("1");
-    expect(cssRule(css, ".capture-tile:is(:hover, :focus-within) .capture-tile-remove").opacity).toBe("1");
-  });
-
-  it("底条只在没有多选时随悬停出现，多选时删除钮也让开", () => {
-    const bar = cssRule(css, ".capture-tile-bar");
-    expect(bar.opacity).toBe("0");
-    expect(bar["pointer-events"]).toBe("none");
-    const shown = cssRule(
-      css,
-      ".capture-gallery:not([data-multi]) .capture-tile:is(:hover, :focus-within) .capture-tile-bar",
-    );
-    expect(shown.opacity).toBe("1");
-    expect(shown["pointer-events"]).toBe("auto");
-    expect(cssRule(css, ".capture-gallery[data-multi] .capture-tile-remove").visibility).toBe("hidden");
-  });
-
-  it("用不了的按钮是 aria-disabled（留着说明为什么），用共用的不可用透明度", () => {
-    expect(cssRule(css, '.capture-tile-bar-btn[aria-disabled="true"]').opacity).toBe("var(--disabled-opacity)");
+describe("截图侧栏：卡上的标记", () => {
+  it("四角的材质与显隐都在共用的 card-marks.css，这里不另写", () => {
+    expect(css).not.toMatch(/\.capture-tile-(?:check|remove|bar)\b|\.k-mark|\.k-media-corner|backdrop-filter/);
   });
 
   it("多选 Dock 贴在纸底，压在卡片之上", () => {

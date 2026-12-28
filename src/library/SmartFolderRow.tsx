@@ -68,9 +68,13 @@ export function SmartFolderRow({
               // 图片放不进智能文件夹：不接住，指针显示放不了；这一行不高亮，只变淡，离开或松手后复原。
               onDragOver={(e) => {
                 if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
-                e.currentTarget.dataset.refuse = "";
+                // 外部文件的变淡与复原由 FileDragTracker 统一处理，Esc 取消时也能复原。
+                if (!e.dataTransfer?.types.includes("Files")) e.currentTarget.dataset.refuse = "";
               }}
-              onDragLeave={(e) => delete e.currentTarget.dataset.refuse}
+              onDragLeave={(e) => {
+                if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+                delete e.currentTarget.dataset.refuse;
+              }}
               onDrop={(e) => delete e.currentTarget.dataset.refuse}
               onBlur={(e) => delete e.currentTarget.dataset.quietFocus}
               onKeyDown={(e) => {
@@ -153,6 +157,7 @@ export function SmartFolderRow({
           <MenuItem
             icon={<FolderUp size={14} trigger="parent" strokeWidth={1.75} />}
             disabled={depth === 0}
+            reason={depth === 0 ? t("folders.alreadyTop") : undefined}
             onClick={() => tree.moveToTop(node.id)}
           >
             {t("folders.moveToTop")}

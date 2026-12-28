@@ -5,6 +5,8 @@ import { type WallMenuActions } from "../wall/WallMenu";
 import { Viewer } from "../viewer/Viewer";
 import { ViewerLayer } from "../viewer/ViewerLayer";
 import type { LocateTile } from "../viewer/tileAnchor";
+import { ErrorBoundary } from "../ui/ErrorBoundary";
+import { ViewerRecovery } from "../viewer/ViewerRecovery";
 
 /**
  * 同一工作区浏览所有已登记资料库。没有“窗口打开的资料库”（ADR-0008）：资料库只来自卡片、浏览范围
@@ -59,27 +61,34 @@ export function LibraryViewer({
       scopeKey={revoked}
     >
       {(card) => (
-        <Viewer
-          libraryId={card.libraryId}
-          card={{ ...card, id: card.imageId ?? card.id }}
-          onClose={() => setViewing(null)}
-          reloadKey={reloadKey}
-          position={viewerPosition.current}
-          onStep={step}
-          startCrop={viewCrop}
-          inspectorOpen={inspectorOpen}
-          onToggleInspector={toggleInspector}
-          onTrash={
-            !viewing ||
-            (viewing.sources?.find((source) => source.libraryId === viewing.libraryId)?.deleted ?? isTrashScope(scope))
-              ? undefined
-              : () => {
-                  wallActions.edit([viewing], [{ kind: "delete" }], true);
-                  // 接着看下一张，后面没有了就看上一张。这张不在浏览结果里（没有序号）时没有“下一张”，关闭查看器。
-                  if (!viewerPosition.current || !(step(1) || step(-1))) setViewing(null);
-                }
-          }
-        />
+        <ErrorBoundary
+          surface="library-viewer"
+          resetKey={`${card.libraryId}:${card.imageId ?? card.id}:${reloadKey}`}
+          fallback={({ retry }) => <ViewerRecovery retry={retry} onClose={() => setViewing(null)} />}
+        >
+          <Viewer
+            libraryId={card.libraryId}
+            card={{ ...card, id: card.imageId ?? card.id }}
+            onClose={() => setViewing(null)}
+            reloadKey={reloadKey}
+            position={viewerPosition.current}
+            onStep={step}
+            startCrop={viewCrop}
+            inspectorOpen={inspectorOpen}
+            onToggleInspector={toggleInspector}
+            onTrash={
+              !viewing ||
+              (viewing.sources?.find((source) => source.libraryId === viewing.libraryId)?.deleted ??
+                isTrashScope(scope))
+                ? undefined
+                : () => {
+                    wallActions.edit([viewing], [{ kind: "delete" }], true);
+                    // 接着看下一张，后面没有了就看上一张。这张不在浏览结果里（没有序号）时没有“下一张”，关闭查看器。
+                    if (!viewerPosition.current || !(step(1) || step(-1))) setViewing(null);
+                  }
+            }
+          />
+        </ErrorBoundary>
       )}
     </ViewerLayer>
   );

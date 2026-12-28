@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import {
   library,
@@ -9,6 +10,7 @@ import {
   setSafeOn,
   backend,
   sent,
+  wallBrowses,
   selectionPanel,
   selectionBar,
 } from "./App.fixtures";
@@ -16,6 +18,23 @@ import { book, cardOf, changed } from "./App.safe-mode.fixtures";
 import type { Args } from "./test/backend";
 
 describe("安全模式", () => {
+  it("启动读到的旧关闭晚于开启推送，不放开图片墙", async () => {
+    const startup = Promise.withResolvers<boolean>();
+    backend(library, clean, { safe_mode: () => startup.promise });
+    render(<App />);
+    const button = await book();
+    await screen.findAllByRole("img");
+    expect(sent("safe_mode")).toHaveLength(1);
+    const before = wallBrowses().length;
+    await act(async () => {
+      await emit("safe-mode-setting", true);
+    });
+    await act(async () => startup.resolve(false));
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(wallBrowses()).toHaveLength(before);
+    expect(cardOf("x")).toBeNull();
+  });
+
   it("新装默认开启；点封印书或按 Ctrl+Shift+S 切换", async () => {
     backend(library);
     render(<App />);
@@ -29,6 +48,10 @@ describe("安全模式", () => {
     fireEvent.keyDown(window, { key: "S", ctrlKey: true, shiftKey: true });
     expect(button.getAttribute("aria-pressed")).toBe("true");
     await waitFor(() => expect(sent("set_safe_mode")).toEqual([{ on: false }, { on: true }]));
+
+    fireEvent.keyDown(window, { key: "S", ctrlKey: true, shiftKey: true, repeat: true });
+    expect(button.getAttribute("aria-pressed")).toBe("true");
+    expect(sent("set_safe_mode")).toHaveLength(2);
   });
 
   it("开启的同一刻遮住将被封印的图，资料库确认后它们离开图片墙", async () => {
@@ -76,18 +99,18 @@ describe("安全模式", () => {
     render(<App />);
     await screen.findAllByRole("img");
     const button = await book();
-    const before = sent("workspace_browse").length;
+    const before = wallBrowses().length;
 
     fireEvent.click(button);
     expect(button.getAttribute("aria-pressed")).toBe("false");
     await waitFor(() => expect(sent("set_safe_mode")).toEqual([{ on: false }]));
     // 后端还没提交：不按关闭发出注定被拒绝或作废的浏览。
     await act(async () => {});
-    expect(sent("workspace_browse").length).toBe(before);
+    expect(wallBrowses().length).toBe(before);
 
     // 资料库事件先于命令返回到达，也不提前放开、不重读。
     await changed(false);
-    expect(sent("workspace_browse").length).toBe(before);
+    expect(wallBrowses().length).toBe(before);
     expect(cardOf("x")).toBeNull();
 
     const committedAt = calls().length;
@@ -96,7 +119,7 @@ describe("安全模式", () => {
     });
     await waitFor(() => expect(cardOf("x")).toBeTruthy());
     await act(async () => {});
-    expect(sent("workspace_browse").length).toBe(before + 1);
+    expect(wallBrowses().length).toBe(before + 1);
     // 后端按到达顺序在同一把锁上排队：图片墙的浏览先发出，状态、侧栏等刷新排在它后面。
     const after = calls()
       .slice(committedAt)

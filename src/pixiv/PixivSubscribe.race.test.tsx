@@ -10,6 +10,7 @@ import type { Subscription } from "../bindings/Subscription";
 import { SaveDestinationProvider } from "../library/SaveDestination";
 import { ToastProvider } from "../ui/Toast";
 import { fakeBackend } from "../test/backend";
+import { pushStateChanged } from "../test/stateChanged";
 import { PixivHome } from "./PixivHome";
 
 // 订阅名单共享镜像（#741）在订阅页的交错竞态：检查引发的旧读取不能盖掉先完成的退订。
@@ -157,6 +158,16 @@ beforeEach(() => {
       return added;
     },
     subscription_remove: (args) => {
+      const current = list.find((s) => s.id === args.id);
+      const { expected } = args;
+      if (
+        !current ||
+        expected?.id !== current.id ||
+        expected.libraryId !== current.libraryId ||
+        expected.includeExplicit !== current.includeExplicit ||
+        expected.includeManga !== current.includeManga
+      )
+        throw { code: "subscriptionUnknown" };
       list = list.filter((s) => s.id !== args.id);
       return null;
     },
@@ -258,6 +269,31 @@ let directorySnapshotForTest: (args: { safeMode?: boolean }) => ArtistDirectoryS
 };
 
 describe("订阅页共享镜像的交错竞态", () => {
+  it.each([
+    { change: "退订后重订", patch: { id: "replacement" } },
+    { change: "改库", patch: { libraryId: "P" } },
+    { change: "收漫画", patch: { includeManga: true } },
+    { change: "不收 R-18", patch: { includeExplicit: false } },
+  ])("同画师$change 后点旧撤销，只尝试删除原记录，冲突后重读", async ({ patch }) => {
+    renderHome();
+    fireEvent.contextMenu(await screen.findByRole("option", { name: "作品1，小林" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "关注" }));
+    fireEvent.click(await screen.findByRole("button", { name: "订阅" }));
+    await screen.findByText("已订阅「小林」");
+    const undo = screen.getByRole("button", { name: "撤销" });
+
+    const changed = { ...list[1], ...patch };
+    list = [list[0], changed];
+    await act(() => pushStateChanged(["subscription"]));
+    const reads = fake.calls("subscriptions").length;
+    fireEvent.click(undo);
+    expect(fake.calls("subscription_remove").map((call) => call.args)).toEqual([
+      { id: "new-1", expected: { id: "new-1", libraryId: "L", includeExplicit: true, includeManga: false } },
+    ]);
+    await waitFor(() => expect(fake.calls("subscriptions").length).toBeGreaterThan(reads));
+    expect(list).toContainEqual(changed);
+  });
+
   it("重读先发出、退订先完成时，旧名单后返回也不把画师放回来", async () => {
     let reads = 0;
     let releaseOldRead: (() => void) | null = null;
@@ -276,7 +312,10 @@ describe("订阅页共享镜像的交错竞态", () => {
     expect(within(cards).getByRole("button", { name: "看 山田 的作品" })).toBeTruthy();
 
     const status = { enabled: true, login: { state: "loggedIn", account: { userId: "1", name: "me" } }, newCount: 0 };
-    await act(() => emit("subscription-status", { ...status, checking: true }));
+    await act(async () => {
+      await pushStateChanged(["subscription"]);
+      await emit("subscription-status", { ...status, checking: true });
+    });
     await waitFor(() => expect(fake.calls("subscriptions")).toHaveLength(2));
     fireEvent.click(within(await openMore("山田")).getByRole("menuitem", { name: "取消订阅" }));
     await screen.findByText("不再自动收 山田");

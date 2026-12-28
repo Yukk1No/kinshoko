@@ -441,3 +441,63 @@ fn replacing_original_bytes_cannot_reuse_an_old_receipt_as_a_display_capability(
         "receipt SHA must match real original bytes, not only its stale record"
     );
 }
+
+#[test]
+fn dismissing_a_batch_blocks_prepared_decoded_and_streaming_items_immediately() {
+    let mut f = Fixture::new();
+    let other = png(f.dir.path(), "another.png", 97);
+    let adult = f.adult.as_ref().unwrap();
+    let id = import_one(adult, &other);
+    adult
+        .edit(
+            &[id],
+            &[ImageEdit::SetRating {
+                rating: ContentRating::Explicit,
+            }],
+        )
+        .unwrap();
+    f.task = receipt(
+        &mut f.device,
+        &f.target.info().id,
+        vec![f.same.clone(), other],
+    );
+    let session = f.open();
+    assert_eq!(session.items.len(), 2);
+    let decoded = f.resolve(&session);
+    let content = f
+        .workspace
+        .complete_import_preview(&mut f.device, &mut f.catalog, decoded, true)
+        .unwrap();
+    let offset = f
+        .device
+        .commit_import_preview_chunk(&content, 0, 1, true, |_| Ok(()))
+        .unwrap();
+    let pending = f
+        .workspace
+        .prepare_import_preview(
+            &mut f.device,
+            &mut f.catalog,
+            &session.id,
+            &session.items[1],
+            true,
+            240,
+        )
+        .unwrap();
+    let late = f.resolve(&session);
+    f.device
+        .dismiss_import(&f.target.info().id, &f.task)
+        .unwrap();
+    assert!(pending.resolve().is_err());
+    assert!(
+        f.workspace
+            .complete_import_preview(&mut f.device, &mut f.catalog, late, true)
+            .is_err()
+    );
+    for start in [offset, content.bytes().len()] {
+        assert!(
+            f.device
+                .commit_import_preview_chunk(&content, start, 1023, true, |_| panic!("late send"))
+                .is_err()
+        );
+    }
+}

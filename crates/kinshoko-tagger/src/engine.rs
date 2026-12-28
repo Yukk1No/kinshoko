@@ -177,8 +177,7 @@ impl kinshoko_core::tagging::Engine for OrtEngine {
     fn tag(&mut self, image: &Path) -> Result<Vec<RawTag>, EngineError> {
         let img =
             image::open(image).map_err(|e| EngineError::BadImage(format!("无法解码：{e}")))?;
-        let prepared = preprocess::prepare(&img);
-        drop(img);
+        let prepared = preprocess::prepare(img);
         let watch = (self.device == Device::DirectMl).then(watch_vram);
         let scores = self.infer(prepared).map_err(|e| classify(&e, "推理失败"))?;
         drop(watch);

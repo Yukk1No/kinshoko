@@ -4,7 +4,7 @@ import type { SmartFolderNeeds } from "./SmartFolderNeeds";
 /**
  * 分享包预览：只有总张数与体积，不列图片。
  */
-export type SharePackagePreview = { libraryName: string, imageCount: number, totalBytes: number, 
+export type SharePackagePreview = { packageId?: string, libraryName: string, imageCount: number, totalBytes: number, 
 /**
  * 这个版本不认识、会跳过的可选段。
  */

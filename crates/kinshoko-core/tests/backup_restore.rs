@@ -358,6 +358,40 @@ fn a_permanent_delete_during_a_backup_does_not_remove_the_original_until_the_bac
 }
 
 #[test]
+fn published_snapshot_survives_a_clock_rollback() {
+    check_two_backups(at(0, 3));
+}
+
+#[test]
+fn published_snapshot_survives_a_timestamp_tie() {
+    check_two_backups(at(0, 4));
+}
+
+fn check_two_backups(second_at: kinshoko_core::backup::Stamp) {
+    let device = Device::new();
+    let target = target(device.dir.path());
+    let first = device.backup(&target, at(0, 4));
+    import(&device.main, &device.dir.path().join("later"), &[4]);
+    let second = device.backup(&target, second_at);
+    assert!(first.complete && second.complete);
+    assert_eq!(second.copied, 1);
+    let source = BackupSource::Folder(target);
+    for (id, count) in [(&second.snapshot_id, 6), (&first.snapshot_id, 5)] {
+        let restored = source
+            .restore(RestoreRequest::new(
+                id,
+                &device.dir.path().join(id),
+                &device.groups,
+                at(1, 3),
+                &fresh_catalog(),
+            ))
+            .unwrap_or_else(|e| panic!("{id}: {e}, removed {:?}", second.removed_snapshots));
+        assert_eq!(restored.check.originals.checked, count);
+    }
+    assert!(second.removed_snapshots.is_empty());
+}
+
+#[test]
 fn snapshots_are_kept_seven_daily_and_four_weekly() {
     let device = Device::new();
     let backups = tempfile::tempdir().unwrap();

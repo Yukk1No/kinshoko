@@ -1,10 +1,10 @@
 import { expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { emit } from "@tauri-apps/api/event";
 import { App } from "./App";
 import { backend, clean, library, selectionBar, sent } from "./App.fixtures";
 import { card as sourceCard } from "./App.folder-directory.fixtures";
 import { frozenFixture } from "./workspace/frozenSelection.fixtures";
+import { pushStateChanged } from "./test/stateChanged";
 import { workspaceCard } from "./test/workspacePage";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
 
@@ -49,7 +49,7 @@ it("浮条从最后聚焦的卡片钉起，跨图库与 P 选用相同的来源�
   ];
   await waitFor(() => expect(sent("pin_reference")).toEqual(expected));
   fake.on("desk_reference_groups", desk("current"));
-  await act(() => emit("state-changed", { topics: ["reference-groups"] }));
+  await act(() => pushStateChanged(["reference-groups"]));
   expect(await screen.findByText("加入当前参考组")).toBeTruthy();
   fireEvent.keyDown(last, { key: "p" });
   await waitFor(() => expect(sent("pin_reference")).toEqual([...expected, ...expected]));
@@ -61,7 +61,7 @@ it("换搜索后同一格改从另一个图库展示，钉住新来源，保留�
   fireEvent.click(button(/^钉住 2 张/));
   await waitFor(() => expect(sent("pin_reference")).toHaveLength(2));
   fake.on("desk_reference_groups", desk("current"));
-  await act(() => emit("state-changed", { topics: ["reference-groups"] }));
+  await act(() => pushStateChanged(["reference-groups"]));
 
   fake.on("workspace_browse", {
     cards: [sourceCard("shared", "L2", "second"), image("new")],
@@ -100,7 +100,7 @@ it("文件夹侧栏下参考组重读失败只报一次，放下旧去向", asyn
   act(() => pin.focus());
   expect(await screen.findByText("新建参考组")).toBeTruthy();
   fake.on("desk_reference_groups", () => Promise.reject({ code: "unknownGroup" }));
-  await act(() => emit("state-changed", { topics: ["reference-groups"] }));
+  await act(() => pushStateChanged(["reference-groups"]));
   expect(await screen.findByText("没有这个参考组，可能已被删除")).toBeTruthy();
   expect(screen.queryByText("新建参考组")).toBeNull();
   act(() => pin.blur());

@@ -1,62 +1,91 @@
 /* 图片页与订阅页之间的过渡（usePageSwap，上下翻）：图标轨上订阅在下面，订阅页从下面翻上来盖住图片页，
-   图片页往上让；回来时反过来。侧栏不收。订阅页的 Dock 晚一拍升上来，离开时先落下。 */
+   图片页往上让；回来时反过来。侧栏不收，详情面板停在原处。订阅页的 Dock 晚一拍升上来，离开时先落下。 */
 .app-workspace[data-swap] {
   position: absolute;
   inset: 0;
   z-index: 5;
 }
-.app-workspace[data-swap="in"] {
-  animation: page-swap-in var(--t-slow) var(--ease) both;
-}
 .app-workspace[data-swap="out"] {
-  animation: page-swap-out var(--t-slow) var(--ease) both;
   pointer-events: none;
 }
-.app-workspace[data-swap-under="leave"] > .app-body {
-  animation: page-swap-under-leave var(--t-slow) var(--ease) both;
+/* Only a newly mounted or unhidden page needs a starting pose. On reversal the browser
+   transitions from the values already on screen, including the inspector and the Dock. */
+.app-workspace:is([data-swap], [data-swap-under]) > .app-body > :not(.inspector) {
+  transition:
+    transform var(--t-slow) var(--ease),
+    opacity var(--t-slow) var(--ease);
 }
-.app-workspace[data-swap-under="return"] > .app-body {
-  animation: page-swap-under-return var(--t-slow) var(--ease) both;
+.app-workspace[data-swap] > .app-body > :not(.inspector) {
+  --swap-away: translateY(48px);
 }
-.app-workspace[data-swap="in"] .pw-dock-bar {
-  animation: page-swap-dock-in var(--t-slow) var(--spring) var(--t-fast) both;
+.app-workspace[data-swap-under] > .app-body > :not(.inspector) {
+  --swap-away: translateY(-32px);
 }
-.app-workspace[data-swap="out"] .pw-dock-bar {
-  animation: page-swap-dock-out var(--t-fast) var(--ease) both;
+
+/* 两页的详情面板叠在同一处：底下那张纸不动，上面这张只变透明度，看着是同一张纸换了内容。投影由底下那张画。 */
+.app-workspace[data-swap] > .app-body > .inspector {
+  --swap-fade: var(--t-slow);
+  box-shadow: none;
+  /* inspector.css sets transition in the higher feature layer. Keep its fold alongside the fade. */
+  transition:
+    --inspector-open var(--t-slow) var(--ease),
+    opacity var(--swap-fade) var(--ease) !important;
 }
-@keyframes page-swap-in {
-  from {
-    transform: translateY(48px);
+
+.app-workspace[data-swap="out"] > .app-body > *,
+.app-workspace[data-swap-under="leave"] > .app-body > :not(.inspector) {
+  opacity: 0;
+  transform: var(--swap-away, none);
+}
+@starting-style {
+  .app-workspace[data-swap="in"] > .app-body > *,
+  .app-workspace[data-swap-under="return"] > .app-body > :not(.inspector) {
     opacity: 0;
+    transform: var(--swap-away, none);
   }
 }
-@keyframes page-swap-out {
-  to {
-    transform: translateY(48px);
-    opacity: 0;
+
+@media (prefers-reduced-motion: no-preference) {
+  @starting-style {
+    .app-workspace[data-swap="in"] .pw-dock-bar {
+      opacity: 0;
+      transform: translateY(24px);
+    }
   }
-}
-@keyframes page-swap-under-leave {
-  to {
-    transform: translateY(-32px);
-    opacity: 0;
+  .app-workspace[data-swap="in"] .pw-dock-bar {
+    transition:
+      transform var(--t-slow) var(--spring) var(--t-fast),
+      opacity var(--t-slow) var(--spring) var(--t-fast);
   }
-}
-@keyframes page-swap-under-return {
-  from {
-    transform: translateY(-32px);
+  .app-workspace[data-swap="out"] .pw-dock-bar {
     opacity: 0;
-  }
-}
-@keyframes page-swap-dock-in {
-  from {
     transform: translateY(24px);
-    opacity: 0;
+    transition:
+      transform var(--t-fast) var(--ease),
+      opacity var(--t-fast) var(--ease);
+  }
+
+  /* 带着一件作品换页（usePageSwap 的 over）：图从图片墙那一格飞到查看器里，两页都不翻，订阅页只露出查看器。 */
+  .app-column[data-swap-over] > .app-workspace > .app-body > :not(.inspector, [data-collapsed="true"]) {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  .app-column[data-swap-over] > .app-workspace[data-swap] > .app-body > .app-main {
+    visibility: hidden;
+  }
+  .app-column[data-swap-over] > .app-workspace[data-swap] :is(.viewer, .viewer-flight) {
+    visibility: visible;
   }
 }
-@keyframes page-swap-dock-out {
-  to {
-    transform: translateY(24px);
-    opacity: 0;
+
+/* 减弱动效：两页只淡过去，不移动（全局规则在 tokens.css 里放过这几层）。 */
+@media (prefers-reduced-motion: reduce) {
+  .app-workspace:is([data-swap], [data-swap-under]) > .app-body > :not(.inspector) {
+    --swap-away: none;
+    transition: opacity var(--t-calm) var(--ease);
+  }
+  .app-workspace[data-swap] > .app-body > .inspector {
+    --swap-fade: var(--t-calm);
   }
 }

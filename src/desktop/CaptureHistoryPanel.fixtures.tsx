@@ -5,6 +5,7 @@ import type { CaptureEntry } from "../bindings/CaptureEntry";
 import type { CaptureMoveReceipt } from "../bindings/CaptureMoveReceipt";
 import type { DeleteReceipt } from "../bindings/DeleteReceipt";
 import type { SaveDestination } from "../bindings/SaveDestination";
+import type { SaveMemory } from "../bindings/SaveMemory";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { UndoReceipt } from "../bindings/UndoReceipt";
 
@@ -149,7 +150,15 @@ export const savingModule = {
   folderChoices: () => [],
 };
 
-export const memoryModule = { acceptSaveMemoryUpdate: saving.accept };
+export const memoryModule = {
+  acceptSaveMemoryUpdate: saving.accept,
+  beginCaptureMemorySync: () => ({
+    settle: (memory: SaveMemory | null) => {
+      if (memory) saving.accept(memory);
+    },
+    cancel: () => {},
+  }),
+};
 
 /** 等列表读出来（镜像读取与几次重绘）。 */
 export async function settle() {

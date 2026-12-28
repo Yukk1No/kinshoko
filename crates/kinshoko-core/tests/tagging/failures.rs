@@ -2,7 +2,8 @@
 //! 崩溃导致的下次启动时重试一次，画师可以手动重试。
 
 use super::*;
-use kinshoko_core::library::FailedTagging;
+use kinshoko_core::error_projection::ErrorKind;
+use kinshoko_core::library::{FactSource, FailedTagging};
 use kinshoko_core::tagging::TaggingLibraries;
 
 fn failed(unreadable: u32, crashed: u32) -> FailedTagging {
@@ -18,6 +19,53 @@ fn failures(status: &TaggingStatus) -> Option<FailedTagging> {
         TaggingStatus::Idle { failed, .. } => Some(*failed),
         _ => None,
     }
+}
+
+#[test]
+fn crash_at_the_limit_reports_a_rejected_failure_write() {
+    rejected_failure_write(|f| f.fake.crash_on(&f.original(0), 1));
+}
+
+#[test]
+fn bad_image_reports_a_rejected_failure_write() {
+    rejected_failure_write(|f| f.fake.bad_image(&f.original(0), "decode"));
+}
+
+fn rejected_failure_write(inject: impl FnOnce(&Fixture)) {
+    let f = Fixture::new(1);
+    f.fake.set_gpu(Some(GPU_BUDGET));
+    inject(&f);
+    let spec = f.server.publish("gpu", Device::DirectMl, b"model");
+    let source = FactSource::model(&spec.source);
+    f.prepare(&spec);
+    let mut config = f.config(vec![spec]);
+    config.max_crashes_per_image = 1;
+    config.retry_delay = Duration::from_secs(60);
+    let db = rusqlite::Connection::open(f.dir.path().join("lib/library.sqlite")).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER reject_failure BEFORE INSERT ON tagging_state
+         WHEN NEW.status = 'failed' BEGIN SELECT RAISE(ABORT, 'rollback'); END;",
+    )
+    .unwrap();
+    let tagging = f.start(config);
+    let status = wait_for(&tagging, "write error", |s| {
+        matches!(s, TaggingStatus::Failed { .. })
+    });
+    assert!(
+        matches!(&status, TaggingStatus::Failed { reason }
+            if matches!(reason.kind, ErrorKind::TaggingWriteFailed { .. })),
+        "{status:?}"
+    );
+    assert_eq!(f.library.count_images_to_tag(&source).unwrap(), 1);
+    let counts = f.library.count_failed_tagging(&source).unwrap();
+    assert_eq!(counts, failed(0, 0));
+    assert_eq!(f.fake.live_sessions(), 0);
+    f.fake.fix_image(&f.original(0));
+    tagging.wake();
+    assert!(matches!(
+        idle(&tagging),
+        TaggingStatus::Idle { tagged: 1, .. }
+    ));
 }
 
 #[test]
@@ -131,9 +179,15 @@ fn retrying_an_image_that_still_cannot_be_decoded_records_it_again() {
     f.fake.set_gpu(Some(GPU_BUDGET));
     f.fake.bad_image(&f.original(0), "无法解码");
     let spec = f.server.publish("gpu", Device::DirectMl, b"model");
+    let source = FactSource::model(&spec.source);
     let tagging = f.start(f.config(vec![spec]));
     tagging.download();
     assert_eq!(failures(&idle(&tagging)), Some(failed(1, 0)));
+    assert_eq!(
+        f.library.count_failed_tagging(&source).unwrap(),
+        failed(1, 0)
+    );
+    assert_eq!(f.library.count_images_to_tag(&source).unwrap(), 0);
 
     tagging.retry_failed();
     // 重试会再开一个会话；等到它才算真的重试过，不把重试前的 Idle 当成结果。

@@ -23,6 +23,8 @@ mod app_settings;
 mod approx_library;
 #[path = "approx_search.rs"]
 mod approx_search;
+#[path = "backup_damaged_records.rs"]
+mod backup_damaged_records;
 #[path = "backup_duplicate_names.rs"]
 mod backup_duplicate_names;
 #[path = "backup_eagle.rs"]
@@ -45,6 +47,8 @@ mod backup_restore_progress;
 mod backup_scope;
 #[path = "backup_unreadable_manifest.rs"]
 mod backup_unreadable_manifest;
+#[path = "backup_zip_sizes.rs"]
+mod backup_zip_sizes;
 #[path = "backup_zipped_folder.rs"]
 mod backup_zipped_folder;
 #[path = "browse_cursor.rs"]
@@ -105,6 +109,8 @@ mod edge_hide;
 mod folder_move;
 #[path = "folder_undo.rs"]
 mod folder_undo;
+#[path = "game_in_front.rs"]
+mod game_in_front;
 #[path = "global_shortcuts.rs"]
 mod global_shortcuts;
 #[path = "image_commands.rs"]
@@ -250,6 +256,8 @@ mod workspace_image_sets;
 mod workspace_image_writes;
 #[path = "workspace_paging.rs"]
 mod workspace_paging;
+#[path = "workspace_selection_overview.rs"]
+mod workspace_selection_overview;
 #[path = "workspace_session.rs"]
 mod workspace_session;
 #[path = "workspace_session_assembly.rs"]

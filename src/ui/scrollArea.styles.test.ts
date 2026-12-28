@@ -30,7 +30,8 @@ const VIEWPORTS = new Set([
   "../pixiv/pixiv.css: .pw-results",
   "../pixiv/artist-directory.css: .pw-dir-index",
   "../desktop/capture-history.css: .capture-history",
-  "../desktop/desk-groups.css: .desk-card-body",
+  "../desktop/desk-groups.css: .desk-scroll",
+  "../desktop/desk-groups.css: .desk-switcher-list",
   "../fidelity/fidelity-gate.css: .gate",
 ]);
 // 会滚的 textarea 不写 overflow，样式扫描看不到：用到 <textarea 的文件要套 ScrollArea，不会滚的写明理由。
@@ -74,12 +75,12 @@ describe("滚动条只由滚动区画", () => {
     expect(css).toMatch(/\.k-popup:has\(> \.k-scroll\) \{[^}]*overflow: hidden;/);
   });
 
-  it("分组长列表的位置气泡：深色胶囊、15 px 半粗、9 × 14 内边距，竖着居中在滑块中点，松开后淡出", () => {
+  it("分组长列表的位置气泡：深色胶囊、16 px 半粗、9 × 14 内边距，竖着居中在滑块中点，松开后淡出", () => {
     const css = code(sheets["./scroll-area.css"]);
     expect(cssRule(css, ".k-scrollbar-bubble")).toMatchObject({
       background: "var(--ink)",
       color: "var(--surface)",
-      "font-size": "15px",
+      "font-size": "16px",
       "font-weight": "600",
       padding: "9px 14px",
       translate: "0 -50%",
@@ -142,6 +143,19 @@ describe("滚动条只由滚动区画", () => {
     for (const path of Object.keys(STILL_TEXTAREAS))
       expect(files[path], `${path} 已不再有 textarea`).toContain("<textarea");
   });
+  it("标签分组只按浮层实际可用高度分配列表，不再从窗口高度里预扣一段", () => {
+    const popup = cssRule(sheets["./ui.css"], ".k-popup:where(:not([data-k-level]))");
+    expect(popup["max-height"]).toContain("var(--available-height");
+    const scroll = sheets["./scroll-area.css"];
+    expect(cssRule(scroll, ".k-popup:has(> .k-scroll)")).toMatchObject({ display: "flex", "flex-direction": "column" });
+    expect(cssRule(scroll, ".k-popup:has(> .k-scroll) > :not(.k-scroll)")["flex-shrink"]).toBe("0");
+    const groups = code(sheets["../search/tag-groups.css"]);
+    expect(cssRule(groups, ".k-groups-pop")["max-height"]).toBeUndefined();
+    const list = cssRule(groups, ".k-groups-list");
+    expect(list["overflow-y"]).toBe("auto");
+    expect(list["max-height"]).toBeUndefined();
+  });
+
   it("浮层不滚：滚动区隔着一层装在浮层里时，那一层可以缩，放不下时只缩滚动区", () => {
     // .k-popup:has(> .k-scroll) 只管直接装着滚动区的浮层；加相近标签的候选列表在组合框里，隔了一层。
     expect(cssRule(code(sheets["./ui.css"]), ".k-popup:where(:not([data-k-level]))").overflow).toBe("hidden");

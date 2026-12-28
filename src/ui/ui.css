@@ -133,7 +133,7 @@
 .k-btn.is-quiet.is-warn:active:not(:disabled) {
   color: var(--warn-strong);
 }
-/* 安静危险：常驻界面里能撤销的清理（如“移出已关闭”）。平时同无底按钮，不挂红；悬停、按下才出浅红底深红字。 */
+/* 安静危险：常驻界面里能撤销的清理（如标签分组里的删除）。平时同无底按钮，不挂红；悬停、按下才出浅红底深红字。 */
 .k-btn.is-quiet.is-danger {
   --k-face: transparent;
   --k-face-hover: var(--danger-soft);
@@ -187,6 +187,9 @@
   border-radius: var(--r-s);
   background: transparent;
   color: var(--ink-2);
+  transition:
+    background-color var(--t-fast),
+    color var(--t-fast);
 }
 .k-icon-btn:hover:not(:disabled) {
   background: var(--hover);
@@ -194,6 +197,15 @@
 }
 .k-icon-btn:active:not(:disabled) {
   background: var(--press);
+}
+/* 只缩图标，让菜单锚点留在原位。 */
+@media (prefers-reduced-motion: no-preference) {
+  .k-icon-btn > svg {
+    transition: transform var(--t-fast);
+  }
+  .k-icon-btn:active:not(:disabled) > svg {
+    transform: scale(0.9);
+  }
 }
 /* 菜单行尾的快捷键：柔和的纯文字，不画方框（design/ui-system/components.md「菜单」） */
 .k-kbd {
@@ -525,11 +537,13 @@
   border: 0;
   border-radius: var(--r-pill);
   background: var(--line-2);
+  box-shadow: inset 0 0 0 1px var(--ink-3);
   transition: background var(--t);
   cursor: pointer;
 }
 .k-switch[data-checked] {
   background: var(--accent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent-strong) 45%, transparent);
 }
 .k-switch[data-disabled] {
   opacity: var(--disabled-opacity);
@@ -542,7 +556,7 @@
   width: 16px;
   height: 16px;
   border-radius: 50%;
-  background: var(--on-solid);
+  background: var(--knob);
   box-shadow: var(--knob-shadow);
   transition: transform var(--t-slow) var(--spring);
 }

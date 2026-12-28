@@ -5,11 +5,12 @@
 //! 目标不在等原因失败时记下并提醒画师；隔一段时间后的下一次退出或空闲再试，不会一直重试。
 
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+use uuid::Uuid;
 
 use super::{
     BackupError, BackupEstimate, BackupProgress, BackupReport, BackupScope, ScopeSelection, Stamp,
@@ -35,11 +36,12 @@ pub struct BackupFailure {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase", default)]
+#[serde(rename_all = "camelCase")]
 struct PlanFile {
     format: String,
     format_version: u32,
     target: Option<PathBuf>,
+    #[serde(default)]
     selection: ScopeSelection,
     last_success: Option<Stamp>,
     last_snapshot: Option<String>,
@@ -89,6 +91,8 @@ pub struct BackupStatus {
     pub package_export: Option<super::PackageProgress>,
     /// 正在恢复时原图写了多少。
     pub restoring: Option<super::PackageProgress>,
+    /// 内容已恢复、还没登记到本设备的资料库。
+    pub unregistered: Vec<super::UnregisteredRestore>,
 }
 
 /// 执行前给画师看的范围与容量。
@@ -109,18 +113,67 @@ pub struct BackupPreview {
 pub struct BackupPlan {
     path: PathBuf,
     file: PlanFile,
+    original: Option<Vec<u8>>,
+    generation: Uuid,
+    save_failure: Option<BackupFailure>,
 }
 
 impl BackupPlan {
     /// 读取 `dir/backup.json`；没有时为空计划（还没选备份目标）。
     pub fn open(dir: &Path) -> io::Result<BackupPlan> {
         let path = dir.join(FILE);
-        let file = match fs::read(&path) {
-            Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => PlanFile::default(),
-            Err(e) => return Err(e),
+        let original = read_plan(&path)?;
+        let file = match &original {
+            Some(bytes) => decode(bytes)?,
+            None => PlanFile::default(),
         };
-        Ok(BackupPlan { path, file })
+        Ok(BackupPlan {
+            path,
+            file,
+            original,
+            generation: Uuid::new_v4(),
+            save_failure: None,
+        })
+    }
+
+    /// Only an explicit reset may replace an unreadable plan. Preserve the exact
+    /// bytes first, including fields a newer application might understand.
+    pub fn rebuild(dir: &Path) -> io::Result<Self> {
+        let path = dir.join(FILE);
+        let bytes = fs::read(&path)?;
+        if decode(&bytes).is_ok() {
+            return Err(io::Error::other("backup.json is valid"));
+        }
+        let archive = dir.join(format!("{FILE}.{}.bak", Uuid::new_v4()));
+        let mut saved = fs::File::create_new(archive)?;
+        saved.write_all(&bytes)?;
+        saved.sync_all()?;
+        let mut plan = Self {
+            path,
+            file: PlanFile::default(),
+            original: Some(bytes),
+            generation: Uuid::new_v4(),
+            save_failure: None,
+        };
+        plan.update(|_| {})?;
+        Ok(plan)
+    }
+
+    pub fn is_current(&self) -> bool {
+        read_plan(&self.path).is_ok_and(|bytes| bytes == self.original)
+    }
+
+    pub fn generation(&self) -> Uuid {
+        self.generation
+    }
+
+    /// A failed receipt write cannot itself be persisted. Report it in this session.
+    pub fn report_save_failure(&mut self, at: Stamp, reason: StoredReason) {
+        self.save_failure = Some(BackupFailure {
+            at,
+            reason,
+            target_unavailable: false,
+        });
     }
 
     pub fn target(&self) -> Option<&Path> {
@@ -141,21 +194,17 @@ impl BackupPlan {
             selection: self.file.selection.clone(),
             last_success: self.file.last_success,
             last_snapshot: self.file.last_snapshot.clone(),
-            last_failure: self.file.last_failure.clone(),
+            last_failure: self
+                .save_failure
+                .clone()
+                .or_else(|| self.file.last_failure.clone()),
             due: self.due(now),
         }
     }
 
     /// 选择（或清除）备份目标。换了目标后今天还要再备份一次。
     pub fn set_target(&mut self, target: Option<&Path>) -> io::Result<()> {
-        self.update(|f| {
-            if f.target.as_deref() != target {
-                f.last_success = None;
-                f.last_snapshot = None;
-                f.last_failure = None;
-            }
-            f.target = target.map(Path::to_path_buf);
-        })
+        self.update(|f| f.target = target.map(Path::to_path_buf))
     }
 
     pub fn set_selection(&mut self, selection: ScopeSelection) -> io::Result<()> {
@@ -174,9 +223,9 @@ impl BackupPlan {
         {
             return false;
         }
-        self.file
-            .last_failure
+        self.save_failure
             .as_ref()
+            .or(self.file.last_failure.as_ref())
             .is_none_or(|f| now.unix_ms - f.at.unix_ms >= RETRY_AFTER_MS)
     }
 
@@ -214,12 +263,51 @@ impl BackupPlan {
     fn update(&mut self, change: impl FnOnce(&mut PlanFile)) -> io::Result<()> {
         let mut next = self.file.clone();
         change(&mut next);
-        next.format = FORMAT.into();
-        next.format_version = FORMAT_VERSION;
-        crate::atomic_file::replace_json(&self.path, &next)?;
+        let changed = next.target != self.file.target || next.selection != self.file.selection;
+        if changed {
+            next.last_success = None;
+            next.last_snapshot = None;
+            next.last_failure = None;
+        }
+        let bytes = serde_json::to_vec_pretty(&next).map_err(io::Error::other)?;
+        if read_plan(&self.path)? != self.original {
+            return Err(io::Error::other("backup.json changed"));
+        }
+        if let Some(dir) = self.path.parent() {
+            fs::create_dir_all(dir)?;
+        }
+        crate::atomic_file::replace(&self.path, &bytes)?;
+        if changed {
+            self.generation = Uuid::new_v4();
+        }
+        self.original = Some(bytes);
         self.file = next;
+        self.save_failure = None;
         Ok(())
     }
+}
+
+fn read_plan(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    match fs::read(path) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+fn decode(bytes: &[u8]) -> io::Result<PlanFile> {
+    let file: PlanFile =
+        serde_json::from_slice(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    if file.format != FORMAT || file.format_version != FORMAT_VERSION {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "format: {}, formatVersion: {}",
+                file.format, file.format_version
+            ),
+        ));
+    }
+    Ok(file)
 }
 
 #[cfg(test)]

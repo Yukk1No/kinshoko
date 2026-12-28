@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { codeLayers } from "../ui/codeStyle.scan";
 import {
   allDecls,
+  type CssDecl,
   type Exemption,
   hardRadii,
   inlineStyles,
@@ -108,6 +109,23 @@ function offenders(scan: (css: string) => string[]): string[] {
     .flatMap(([path, css]) => scan(css).map((hit) => `${path}: ${hit}`));
 }
 
+const sizes = new Set(["12px", "13px", "16px"]);
+const weights = new Set(["normal", "400", "500", "600"]);
+
+function outsideTypeScale({ prop, value, at }: CssDecl): boolean {
+  if (at.includes("@font-face") || value === "inherit") return false;
+  if (prop === "font-size") return !sizes.has(value);
+  if (prop === "font-weight") return !weights.has(value);
+  if (prop !== "font") return false;
+  const parts = value.split(/[ /]+/);
+  const size = parts.findIndex((part) => part.endsWith("px"));
+  return (
+    size < 0 ||
+    !sizes.has(parts[size]) ||
+    parts.slice(0, size).some((part) => !["italic", "oblique", "small-caps"].includes(part) && !weights.has(part))
+  );
+}
+
 describe("档位令牌", () => {
   it("10 以上的层级只用 --z-* 令牌", () => {
     expect(offenders(bigZIndexes)).toEqual([]);
@@ -149,8 +167,35 @@ describe("档位令牌", () => {
     });
   });
 
-  it("菜单收回正文 13 与分组名 12 档，样式表不再有 11 / 14 字号", () => {
-    expect(offenders((css) => stripComments(css).match(/font-size:\s*(?:11|14)px\b/g) ?? [])).toEqual([]);
+  it("卷首名片的两档高度都只设下限，给换行的按钮留出空间", () => {
+    const heights = allDecls({ "pixiv-artist.css": sheets["../pixiv/pixiv-artist.css"] })
+      .filter((d) => d.scope === ".pw-artist-hero" && (d.prop === "height" || d.prop === "min-height"))
+      .map(({ at, prop, value }) => [at, prop, value]);
+    expect(heights).toEqual([
+      ["", "min-height", "80px"],
+      ["@container (max-width: 359px)", "min-height", "108px"],
+    ]);
+  });
+
+  it("全站字号只用 12 / 13 / 16 px，字重只用 400 / 500 / 600", () => {
+    const hits = allDecls(repoFiles(sheets, "src/styles")).filter(outsideTypeScale);
+    expect(hits.map(show)).toEqual([]);
+  });
+
+  it("简写也检查字重和字号，不把行高或可变字体的范围当成排版档位", () => {
+    const declarations = allDecls({
+      "test.css": `
+        @font-face { font-weight: 250 900; }
+        .a { font: 500 12px / 18px sans-serif; font-weight: normal; font-size: inherit; }
+        .b { font: 650 13px sans-serif; font: 15px / 16px serif; font-size: 12.5px; font-weight: bold; }
+      `,
+    });
+    expect(declarations.filter(outsideTypeScale).map((d) => d.value)).toEqual([
+      "650 13px sans-serif",
+      "15px / 16px serif",
+      "12.5px",
+      "bold",
+    ]);
   });
 
   it("扫描认得出各类写死的写法，跳过注释与例外", () => {
@@ -164,4 +209,26 @@ describe("档位令牌", () => {
       "blur(12px)",
     ]);
   });
+});
+
+it("查看器只占一行，工具与窗口按钮同高，只有观察标记在停手时保留", () => {
+  const css = sheets["../viewer/viewer.css"];
+  const declarations = allDecls({ "viewer.css": css });
+  const height = (scope: string) => declarations.find((d) => d.scope === scope && d.prop === "height")?.value;
+  expect(height(".viewer-bar")).toBe("var(--page-topbar-h)");
+  for (const selector of [".viewer-bar .viewer-back", ".viewer-tools .k-dock-item", ".viewer-bar .k-icon-btn"])
+    expect(height(selector)).toBe("var(--h)");
+  expect(css).not.toMatch(/\.viewer-dock|data-nav-wrap/);
+  expect(css).toContain(".viewer[data-darkroom] .viewer-bar");
+  expect(css).toContain(".k-popup[data-darkroom]");
+  expect(css).toContain('.viewer[data-idle] .viewer-tools :is([data-dock-id="flip"], [data-dock-id="grayscale"])');
+});
+
+it("只看画覆盖图片、订阅和没有图库的截图主区", () => {
+  const rules = allDecls({ "viewer.css": sheets["../viewer/viewer.css"] });
+  const fullscreen = rules.filter(
+    (d) => d.prop === "position" && d.value === "fixed" && d.scope.includes("[data-focus]"),
+  );
+  for (const host of [".main-shadow", ".pw-main", ".app-main-centered"])
+    expect(fullscreen.some((d) => d.scope.includes(host))).toBe(true);
 });

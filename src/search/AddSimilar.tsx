@@ -5,7 +5,7 @@ import { Popover } from "@base-ui/react/popover";
 import { useTranslation } from "react-i18next";
 import { escapeKey } from "../keymap/escape";
 import { Combobox } from "../ui/Combobox";
-import { searchTagOptions } from "./tagOptions";
+import { candidateHint, searchTagOptions } from "./tagOptions";
 import { tagName } from "./tagLabel";
 import { useCandidateState, type Lens } from "./useCandidates";
 
@@ -60,7 +60,8 @@ function AddSimilarPicker({
 }) {
   const { t } = useTranslation("search");
   const [text, setText] = useState("");
-  const { list: found, ready } = useCandidateState(lens, text, (c) => c.tag.id !== to.id);
+  const candidates = useCandidateState(lens, text);
+  const found = candidates.list.filter((c) => c.tag.id !== to.id);
   return (
     <>
       <p className="k-section-label">{t("add.prompt", { name: tagName(to) })}</p>
@@ -70,7 +71,7 @@ function AddSimilarPicker({
         embedded
         value={text}
         options={searchTagOptions(found, text)}
-        empty={ready && found.length === 0 ? t("add.none") : undefined}
+        empty={candidateHint(candidates, t("add.none"))}
         onValueChange={setText}
         onSelect={(option) => onPick(option.tag)}
         onKeyDown={(e) => {

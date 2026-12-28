@@ -26,6 +26,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -76,6 +78,45 @@ async function search(text: string) {
 }
 
 describe("文件夹跳转还没定位完（#519）", () => {
+  it("旧图还盖着时 Tab 跳过新墙、回车和删除都不响应；露出后焦点交给目标图，才能删除", async () => {
+    const { app, answer } = await jumpAndHold([target]);
+    app.on("workspace_edit_sources", () => []);
+    vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 800, 600));
+    vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame", "performance"] });
+    await answer();
+    act(() => vi.advanceTimersByTime(64));
+    const next = tile("sha-target");
+    expect(document.querySelector(".wall-held:not([data-fading]) .card")).toBeTruthy();
+    expect(next.getAttribute("aria-selected")).toBe("true");
+    expect(document.activeElement === next).toBe(false);
+    // jsdom 不执行 inert 的 Tab 跳过规则，直接派发事件，验证卡片也不会接手。
+    expect(next.closest("[data-wall-scroller][inert]")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /全部图片/ }).closest("[inert]")).toBeNull();
+    fireEvent.keyDown(next, { key: "Enter" });
+    fireEvent.keyDown(next, { key: "Delete" });
+    expect(screen.queryByRole("region", { name: "原图查看器" })).toBeNull();
+    expect(app.calls("workspace_edit_sources")).toHaveLength(0);
+    fireEvent.load(next.querySelector("img")!);
+    act(() => vi.advanceTimersByTime(16));
+    expect(next.closest("[inert]")).toBeNull();
+    act(() => vi.advanceTimersByTime(48));
+    expect(document.activeElement === next).toBe(true);
+    vi.useRealTimers();
+    fireEvent.keyDown(next, { key: "Delete" });
+    await waitFor(() => expect(app.calls("workspace_edit_sources")).toHaveLength(1));
+  });
+
+  it("旧图盖着时去过查找框，即使随后焦点回到页面也不再抢回来", async () => {
+    const { answer } = await jumpAndHold([target]);
+    const box = await screen.findByRole("combobox", { name: "查找参考图" });
+    box.focus();
+    box.blur();
+    await answer();
+    await waitFor(() => expect(tile("sha-target").getAttribute("aria-selected")).toBe("true"));
+    await act(() => new Promise((resolve) => setTimeout(resolve, 80)));
+    expect(document.activeElement === tile("sha-target")).toBe(false);
+  });
+
   it("换到别处：晚到的文件夹结果不改选中、不提示，那个文件夹原先记住的位置还在", async () => {
     const { answer } = await jumpAndHold([]);
     fireEvent.click(screen.getByRole("button", { name: /全部图片/ }));
@@ -180,7 +221,7 @@ describe("文件夹跳转的其他边界（#519）", () => {
     await waitFor(() => expect(tile("sha-page2")).toBeTruthy());
     await waitFor(() => expect(tile("sha-target").getAttribute("aria-selected")).toBe("true"));
     expect(tile("sha-page2").getAttribute("aria-selected")).toBe("false");
-    expect(document.querySelector(".insp-file-name")?.textContent).toBe("L2/j9");
+    expect(document.querySelector(".insp-file-name, .insp-file-original")?.textContent).toBe("L2/j9");
   });
 
   it.each([false, true])("目标在很后面的页（跳转时在查找：%s）：每一页只读一次，读到它就停", async (searching) => {

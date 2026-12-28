@@ -3,12 +3,13 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { createPortal } from "react-dom";
 import { FolderOpen, Image, Search, Trash } from "kubai-icons-react/line";
 import { EmptyState } from "../ui/EmptyState";
+import { RetryNotice } from "../ui/RetryNotice";
 import { useTranslation } from "react-i18next";
 import { ContextMenu } from "@base-ui/react/context-menu";
 import { MenuPopup } from "../ui/Menu";
 import { useUiScale } from "../shell/uiScale";
 import { useDevicePixelRatio } from "../ui/devicePixelRatio";
-import { MasonryWall, type MasonryWallHandle, type WallCardAdapter } from "./core";
+import { MasonryWall, type MasonryWallHandle } from "./core";
 import { ensureDoubleClickLoader } from "./doubleClick";
 import type { WallMenuTarget } from "./WallMenu";
 import {
@@ -25,12 +26,13 @@ import {
   wallAnchorKey,
   imageDragMode,
 } from "./wallShared";
-import { wallCardNode, type CardHandlers } from "./WallCard";
-import { cardInset, TRAY_PAD, veiledSheets, stackHolding, storableAnchor } from "./imageSets";
-import { cardRenderKey, sameBrowserCard, type WallCardItem } from "./mountedCardNode";
+import type { CardHandlers } from "./WallCard";
+import { cardInset, TRAY_PAD, stackHolding, storableAnchor } from "./imageSets";
+import { createWallCardAdapter, type WallCardItem } from "./wallCardAdapter";
 import { useTrayGhosts } from "./useTrayGhosts";
 import { useWallHandle } from "./useWallHandle";
 import { useWallPages } from "./useWallPages";
+import { WallReadNotice } from "./WallReadNotice";
 import { useWallResults } from "./wallResults";
 import { useReleaseLanding, useSealRelease } from "./useSealRelease";
 import { usePrefetchThumbnails } from "./usePrefetchThumbnails";
@@ -51,12 +53,17 @@ export type { BrowserCard, CardCommand, WallHandle } from "./wallShared";
 
 ensureDoubleClickLoader();
 
+// A search remounts the wall while an interrupted folder jump restores the previous location.
+// The workspace pager survives that remount. Protect the first return to the restored location.
+const pendingJump = new WeakMap<BrowsePager, string>();
+
 /**
  * 资料库图片墙 Adapter：面向通用 `MasonryWall` 深模块注入资料库参考图流、图集叠放与托盘、
  * 安全模式封印/释放、右键菜单、拖出载荷及缩略图预取。
  */
 export function Wall({
   hidden = false,
+  covered = false,
   workspaceScope,
   onInspectSources,
   results,
@@ -71,6 +78,7 @@ export function Wall({
   safeMode = true,
   holdReflow = false,
   inset = 0,
+  lead = null,
   settle = null,
   selected,
   onSelectionChange,
@@ -89,7 +97,7 @@ export function Wall({
   onRevealed,
   onRemoving,
   onPutBack,
-}: WallProps & { hidden?: boolean }) {
+}: WallProps & { hidden?: boolean; covered?: boolean }) {
   const viewerOpen = !!viewer;
   const searching = conditions.conditions.length > 0;
   const storeKey = searching ? null : wallAnchorKey(workspaceScope);
@@ -104,8 +112,11 @@ export function Wall({
   const localPager = useRef<BrowsePager | null>(null);
   if (!localPager.current) localPager.current = createLocalBrowsePager();
   const pager = browsePager ?? localPager.current;
-  const view = useRef({ conditions, workspaceScope, safeMode });
-  view.current = { conditions, workspaceScope, safeMode };
+  // Search and safe mode can hide a valid target. Explicit jumps own their temporary storage and rollback.
+  const [rollbackKey] = useState(() => pendingJump.get(pager));
+  const cleanupKey = safeMode || hidden || reveal || rollbackKey === storeKey ? null : storeKey;
+  const view = useRef({ conditions, workspaceScope, safeMode, cleanupKey });
+  view.current = { conditions, workspaceScope, safeMode, cleanupKey };
   const lens = `${JSON.stringify(conditions)}\n${safeMode}\n${JSON.stringify(workspaceScope)}`;
   const prevLens = useRef(lens);
   useLayoutEffect(() => {
@@ -132,6 +143,7 @@ export function Wall({
     cards,
     shown,
     openSet,
+    trayIds,
     viewerOpen,
     onSelectionChange,
     onSelectAllStart,
@@ -172,6 +184,7 @@ export function Wall({
   const sought = useRef(false);
   useLayoutEffect(() => {
     if (!reveal) {
+      if (storeKey && !sought.current) pendingJump.delete(pager);
       // 定位没到就作废了：墙里为那张图追页的锚点一起撤掉。
       if (sought.current) coreRef.current?.setAnchor(null);
       sought.current = false;
@@ -179,10 +192,14 @@ export function Wall({
     }
     sought.current = true;
     // 查找结果不记滚动位置：要定位的图直接交给墙当锚点，首次读取才会读到它为止。
-    if (storeKey !== null || store.now().cards.length) return;
+    if (storeKey !== null) {
+      pendingJump.set(pager, storeKey);
+      return;
+    }
+    if (store.now().cards.length) return;
     coreRef.current?.beginRestore();
     coreRef.current?.setAnchor({ id: reveal, delta: -12 });
-  }, [reveal, storeKey, store]);
+  }, [reveal, storeKey, store, pager]);
   const arrivedAt = useRef(onRevealed);
   arrivedAt.current = onRevealed;
   useEffect(() => {
@@ -201,14 +218,16 @@ export function Wall({
       setOpenSet(holder.set.key);
       return;
     }
+    // 读页、找锚点和展开图集照常做，等真墙能接焦点才通知跳转完成。
+    if (covered) return;
     sought.current = false;
     arrivedAt.current?.(true);
-  }, [reveal, cards, total, error, trayIds, setOpenSet]);
+  }, [reveal, cards, total, error, trayIds, setOpenSet, covered]);
 
   const getScroller = useCallback(() => coreRef.current?.scroller() ?? null, []);
   useWallCaptureSources({ viewerOpen, getScroller, cards: shown });
 
-  const { loadMore } = useWallPages({
+  const { loadMore, failure, retry, retrying } = useWallPages({
     coreRef,
     columnWidth: density / uiScale,
     store,
@@ -291,12 +310,7 @@ export function Wall({
     safeMode,
   });
 
-  const pruneClosedTray = useCallback(() => {
-    if (!trayIds.size || !tray || selection.preserveTraySelection) return;
-    const hostId = shownRef.current[tray.at]?.id;
-    const next = new Set([...selectedRef.current].filter((id) => !trayIds.has(id) || id === hostId));
-    if (next.size !== selectedRef.current.size) selection.select(next);
-  }, [trayIds, tray, selection.preserveTraySelection, selection.select]);
+  const pruneClosedTray = selection.onTrayCloseSelection;
 
   const switchTray = useCallback(
     (card: BrowserCard) => {
@@ -320,10 +334,6 @@ export function Wall({
 
   const cardHandlers = useRef<CardHandlers>(null!);
   cardHandlers.current = {
-    click: () => {},
-    open: openCard,
-    cardKey: () => {},
-    dragStart: () => {},
     inspect:
       onInspectSources &&
       ((card) => {
@@ -336,10 +346,14 @@ export function Wall({
     openTray: (card) => {
       if (card.set) switchTray(card);
     },
-    check: () => {},
   };
 
-  usePasteShortcut({ onPaste, viewerOpen, getScroller });
+  // Ctrl+V 导入属于整页，不操作底下的图。遮挡期间查外框是否仍在活动页，跳过真墙自己的 inert。
+  usePasteShortcut({
+    onPaste,
+    viewerOpen,
+    getScroller: covered ? () => getScroller()?.closest<HTMLDivElement>(".wall-area") ?? null : getScroller,
+  });
 
   const wallItems = useMemo<WallCardItem[]>(
     () =>
@@ -354,41 +368,18 @@ export function Wall({
   );
 
   const dragMode = imageDragMode(workspaceScope);
-  const cardAdapter: WallCardAdapter<WallCardItem> = {
-    sameItem: (a, b) => sameBrowserCard(a.card, b.card),
-    renderKey: ({ card }) =>
-      cardRenderKey({
-        uiScale,
-        veiled: card.adult && (safeMode || !revealed.has(card.id)),
-        leaving: card.adult && safeMode,
-        landing: arriving.has(card.id),
-        tier,
-        language,
-        veiledPages: veiledSheets(card, safeMode, revealed),
-        dragMode,
-      }),
-    renderCard: ({ item, box, trayIndex, itemProps, toggleSelect }) => {
-      const card = item.card;
-      const veiled = card.adult && (safeMode || !revealed.has(card.id));
-      return wallCardNode({
-        card,
-        thumbnailPx,
-        b: box,
-        landing: arriving.has(card.id),
-        veiled,
-        leaving: card.adult && safeMode,
-        selected,
-        dragMode,
-        cardHandlers,
-        lastOpened,
-        trayPage: trayIndex,
-        uiScale,
-        veiledPages: veiledSheets(card, safeMode, revealed),
-        itemProps,
-        toggleSelect,
-      });
-    },
-  };
+  const cardAdapter = createWallCardAdapter({
+    uiScale,
+    safeMode,
+    revealed,
+    arriving,
+    tier,
+    language,
+    thumbnailPx,
+    dragMode,
+    cardHandlers,
+    lastOpened,
+  });
 
   // 智能文件夹本身就是一组条件：空着时与查找没有结果说同一句，不说图库是空的。
   const matching = searching || workspaceScope.kind === "smartFolder";
@@ -414,6 +405,9 @@ export function Wall({
         ))
       : undefined;
 
+  // 一次也没读到：墙里只剩这一件事，用整块；读到过（哪怕是空的）就留着原样，在右下角提示。
+  const unread = error !== null && total === null && cards.length === 0;
+
   return (
     <ContextMenu.Root
       open={menuCapture !== null}
@@ -437,13 +431,14 @@ export function Wall({
         onDensityCommit={onDensityCommit}
         holdReflow={holdReflow}
         inset={inset}
+        lead={lead}
         settle={settle}
         hasMore={cursor !== null}
         nearEndOffset={OVERSCAN * 2}
         onNearEnd={cursor ? () => void loadMore() : undefined}
         anchorStorageKey={storeKey}
         mapStoredAnchor={(anchor) => storableAnchor(anchor, shownRef.current, tray, trayIds)}
-        suspended={viewer}
+        suspended={viewer || (covered && "external")}
         onViewportChange={onViewportChange}
         tray={
           tray
@@ -460,9 +455,10 @@ export function Wall({
         }
         selection={{
           selected,
+          selectedCount: selection.frozen.snapshot()?.summary.count,
           onSelectionChange: selection.select,
           onSpan: selection.span,
-          preserveTraySelection: selection.preserveTraySelection,
+          onTrayCloseSelection: pruneClosedTray,
           onSelectAll: () => selection.selectAll(limitWhile),
           canActOnSelection: selection.canActOnSelection,
           onActivate: (item) => openCard(item.card),
@@ -515,21 +511,38 @@ export function Wall({
         className="wall"
         scrollAreaClassName="wall-area"
         canvasClassName="wall-canvas"
+        // 选了几张时每张都给勾（只改画布上的一个属性，不重画卡片），与订阅墙同一条线。
+        canvasData={{ "data-multi": selected.size > 1 ? "" : undefined }}
         role="listbox"
         ariaLabel={t("label")}
         ariaMultiselectable
-        header={error ? <p role="alert">{error}</p> : undefined}
-        empty={emptyNode}
+        empty={
+          unread ? (
+            <RetryNotice variant="block" reason={error} label={t("retry")} busy={retrying} onRetry={retry} />
+          ) : (
+            emptyNode
+          )
+        }
         canvasAfterItems={<div className="wall-ghosts" aria-hidden="true" />}
         afterCanvas={
           hidden ? null : createPortal(<div className="fx-layer" ref={fxHost} aria-hidden="true" />, document.body)
         }
         renderScroller={(scrollerProps, children) => (
-          <ContextMenu.Trigger render={<div {...scrollerProps} data-total={total ?? undefined} />}>
+          <ContextMenu.Trigger
+            render={
+              <div
+                {...scrollerProps}
+                style={{ ...scrollerProps.style, ["--wall-card-gap" as string]: `${GAP / uiScale}px` }}
+                data-total={total ?? undefined}
+                onKeyDownCapture={covered ? (e) => e.stopPropagation() : undefined}
+              />
+            }
+          >
             {children}
           </ContextMenu.Trigger>
         )}
       />
+      {failure && !unread && !retrying && <WallReadNotice failure={failure} hidden={hidden} onRetry={retry} />}
       {menu && activeMenuTarget && (
         <MenuPopup
           label={

@@ -70,7 +70,7 @@
   box-shadow: var(--pw-dir-lift);
 }
 
-.pw-dir-card.is-quiet .pw-dir-thumbs {
+.pw-dir-card[data-muted] .pw-dir-thumbs {
   filter: saturate(0.35);
   opacity: 0.62;
   transition:
@@ -99,10 +99,7 @@
 }
 
 .pw-dir-card[data-selected] {
-  box-shadow:
-    var(--pw-dir-lift),
-    0 0 0 2px var(--wall),
-    0 0 0 4px var(--accent);
+  box-shadow: var(--pw-dir-lift), var(--selection-ring);
 }
 
 .pw-dir-card[data-selecting] {
@@ -111,9 +108,10 @@
 
 .pw-dir-card[data-mode="grid"] {
   display: grid;
-  grid-template-rows: auto 22px 18px 28px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 45px 28px;
   gap: 5px;
-  height: var(--pw-dir-card-h);
+  height: var(--pw-dir-card-h, auto);
   padding: 8px;
 }
 
@@ -160,13 +158,13 @@
 
 .pw-dir-name {
   min-width: 0;
-  padding: 0 2px;
+  padding: 0;
   overflow: hidden;
   border: 0;
   color: var(--ink);
   background: transparent;
   font-size: 13px;
-  font-weight: 650;
+  font-weight: 600;
   line-height: 22px;
   text-align: left;
   cursor: pointer;
@@ -178,7 +176,7 @@
   height: 18px;
   align-items: center;
   gap: 5px;
-  padding: 0 2px;
+  padding: 0;
   overflow: hidden;
   white-space: nowrap;
 }
@@ -188,13 +186,6 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-}
-
-.pw-dir-unfollowed {
-  gap: 3px;
-  height: 16px;
-  padding: 0 5px;
-  font-size: 12px;
 }
 
 .pw-dir-foot {
@@ -211,10 +202,6 @@
   max-width: calc(100% - 34px);
 }
 
-.pw-dir-subscribe {
-  margin-left: auto;
-}
-
 .pw-dir-more.k-icon-btn,
 .pw-dir-more.k-btn {
   width: 28px;
@@ -226,7 +213,7 @@
 .pw-dir-card[data-mode="list"] {
   display: grid;
   height: 48px;
-  grid-template-columns: auto minmax(0, 1.2fr) minmax(88px, auto) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 4px;
@@ -269,14 +256,17 @@
   max-width: 168px;
 }
 
-/* 宽时更新时间与图库按钮各占定宽的一列：每行是各自的网格，不定宽就左右参差。 */
+/* 宽时图库按钮列定宽，各行对齐。 */
 @container (width >= 640px) {
   .pw-dir-card[data-mode="list"] {
-    grid-template-columns: auto minmax(0, 1fr) 160px 204px;
+    grid-template-columns: auto minmax(0, 1fr) 204px;
   }
 }
 
 @container (width < 460px) {
+  .pw-dir-card[data-mode="list"] .pw-dir-foot .pw-library-chip {
+    max-width: min(128px, 32cqi);
+  }
   .pw-dir-card[data-mode="list"] .pw-dir-open {
     width: 40px;
   }
@@ -290,7 +280,7 @@
 
 @container (width < 300px) {
   .pw-dir-card[data-mode="list"] {
-    grid-template-columns: minmax(0, 1.2fr) minmax(72px, auto) auto;
+    grid-template-columns: minmax(0, 1fr) auto;
   }
   .pw-dir-card[data-mode="list"] .pw-dir-open {
     display: none;
@@ -346,7 +336,8 @@
 }
 
 .pw-dir-search::placeholder {
-  color: var(--ink-3);
+  color: var(--ink-2);
+  opacity: 1;
 }
 
 .pw-dir-filter-pop {

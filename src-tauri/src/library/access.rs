@@ -3,8 +3,11 @@
 use super::*;
 use std::convert::Infallible;
 
-use kinshoko_core::PublicationGate;
+use kinshoko_core::backup::PendingRestore;
+use kinshoko_core::error_projection::Failure;
+use kinshoko_core::reference_groups::ReferenceGroups;
 use kinshoko_core::session::TransitionCommitError;
+use kinshoko_core::{PublicationGate, RestoredLocation};
 
 /// 运行日志里的资料库编号（#219）：它在本设备登记表里的位置。登记表还没加载、或正被别处
 /// 持有（例如切换资料库的途中）时为空：只为记日志，不等锁。
@@ -242,24 +245,78 @@ pub fn registered<R: Runtime>(
     with_libraries(&state, |libraries| Ok(libraries.libraries().to_vec()))
 }
 
-/// 把恢复出的资料库登记到本设备，不切换过去（#69）。全部登记或一个也不登记：有一个位置
-/// 核对不过或登记表写不进去时登记表不变，也就不发 `RegistryChanged`（#888）。
+/// 把恢复出的资料库登记到本设备，不切换过去（#69），返回没登记上的与原因。可以重复调用，已登记的
+/// 不算失败。登记表一次写完，改过才发 `RegistryChanged`（#888）。
+/// 核对位置时不持锁：恢复到的网络盘断开时，别的图库照常能用。
 pub fn register_restored<R: Runtime>(
     app: &AppHandle<R>,
-    roots: &[PathBuf],
-) -> Result<(), CommandError> {
+    groups: &ReferenceGroups,
+    batch: &PendingRestore,
+) -> Vec<(RestoredLocation, Failure)> {
+    let mut pending = batch.clone();
+    while !pending.libraries.is_empty() {
+        let restored = pending.libraries.clone();
+        let state = app.state::<LibraryState>();
+        let known = {
+            let _transition = state.session.transition();
+            state
+                .session
+                .with_libraries(|libraries| Ok(libraries.libraries().to_vec()))
+        };
+        // 登记表读不出或写不进：除了已登记的和已有原因的，都没登记上。
+        let blocked = |known: &[kinshoko_core::RegisteredLibrary],
+                       mut failed: Vec<(RestoredLocation, Failure)>,
+                       reason: Failure| {
+            for library in &restored {
+                if !known.iter().any(|l| l.id == library.id)
+                    && !failed.iter().any(|(l, _)| l.id == library.id)
+                {
+                    failed.push((library.clone(), reason.clone()));
+                }
+            }
+            failed
+        };
+        let known = match known {
+            Ok(known) => known,
+            Err(error) => return blocked(&[], Vec::new(), Failure::project(error)),
+        };
+        let (inspected, unavailable) = DeviceLibraries::inspect_restored(&known, &restored);
+        let failed = unavailable
+            .into_iter()
+            .map(|(library, error)| (library, Failure::project(error)))
+            .collect();
+        match commit_restored(app, groups, &mut pending, inspected) {
+            Ok(Some(())) => return failed,
+            Ok(None) => continue,
+            Err(error) => return blocked(&known, failed, error),
+        }
+    }
+    Vec::new()
+}
+
+pub(super) fn commit_restored<R: Runtime>(
+    app: &AppHandle<R>,
+    groups: &ReferenceGroups,
+    pending: &mut PendingRestore,
+    inspected: kinshoko_core::InspectedLibraries,
+) -> Result<Option<()>, Failure> {
     let state = app.state::<LibraryState>();
-    state
-        .session
-        .with_transition_commit(
-            |libraries| libraries.add_registrations(roots).map(drop),
-            |()| {
-                state.release_readers();
-                publish(app, AppNotice::RegistryChanged);
-                Ok::<_, Infallible>(())
-            },
-        )
-        .map_err(|error| error.into_commit().into())
+    pending
+        .commit_if_current(groups, || {
+            let committed = state.session.with_transition_commit(
+                |libraries| libraries.add_registrations(inspected),
+                |added| {
+                    if added > 0 {
+                        state.release_readers();
+                        publish(app, AppNotice::RegistryChanged);
+                    }
+                    Ok::<_, Infallible>(())
+                },
+            );
+            committed.map_err(|error| Failure::project(error.into_commit()))
+        })
+        .map_err(Failure::project)?
+        .transpose()
 }
 
 /// 本设备的工作区会话：取锁顺序与可见性许可（[`kinshoko_core::VisibilityPermit`]）都在它上面。

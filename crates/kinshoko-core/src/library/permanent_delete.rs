@@ -177,16 +177,14 @@ pub(super) fn execute(
         }
         super::capture_move::require_unreserved(tx, &deleted)?;
         for id in &deleted {
-            remove_image(tx, id)?;
+            remove_image(tx, id, true)?;
         }
         tags::bump_revision(tx)
     })?;
     fault::hit(fault::PERMANENT_DELETE_AFTER_COMMIT);
     let root = inner.root.clone();
     let removed = inner.writer.run(move |conn| clear_removals(conn, &root))?;
-    for sha in removed {
-        thumbnail::remove_for(&inner.root, &sha);
-    }
+    thumbnail::remove_many(&inner.root, &removed);
     let library_id = inner.info.id.clone();
     inner.hub.publish(LibraryEvent::ImagesChanged {
         library_id: library_id.clone(),
@@ -200,7 +198,13 @@ pub(super) fn execute(
 }
 
 /// 删掉一张参考图的记录及其全部整理结果，记下待清除的原文件。
-fn remove_image(tx: &Transaction, id: &str) -> Result<(), Error> {
+/// `record_eagle_deletion` 为真时（永久删除）同时记录已删内容，防止 Eagle 再次导入；
+/// 为假时（如跨库移动释放原图）不记录，同一内容以后照常可以再收进来。
+pub(crate) fn remove_image(
+    tx: &Transaction,
+    id: &str,
+    record_eagle_deletion: bool,
+) -> Result<(), Error> {
     let (rel_path, sha): (String, String) = tx
         .query_row(
             "SELECT rel_path, sha256 FROM image WHERE id = ?1",
@@ -209,12 +213,14 @@ fn remove_image(tx: &Transaction, id: &str) -> Result<(), Error> {
         )
         .optional()?
         .ok_or(Error::UnknownImage)?;
-    // 内容版本的删除决定与参考图、来源绑定的删除一起提交，不能留下已删但可重导的窗口。
-    tx.execute(
-        "INSERT INTO eagle_deleted_content (sha256, deleted_at) VALUES (?1, ?2)
-         ON CONFLICT(sha256) DO UPDATE SET deleted_at = excluded.deleted_at",
-        params![sha, super::now_ms()],
-    )?;
+    if record_eagle_deletion {
+        // 内容版本的删除决定与参考图、来源绑定的删除一起提交，不能留下已删但可重导的窗口。
+        tx.execute(
+            "INSERT INTO eagle_deleted_content (sha256, deleted_at) VALUES (?1, ?2)
+             ON CONFLICT(sha256) DO UPDATE SET deleted_at = excluded.deleted_at",
+            params![sha, super::now_ms()],
+        )?;
+    }
     tx.execute(
         "INSERT OR IGNORE INTO original_removal (rel_path, sha256) VALUES (?1, ?2)",
         params![rel_path, sha],
@@ -253,16 +259,27 @@ pub(super) fn clear_removals(conn: &Connection, root: &Path) -> Result<Vec<Strin
         stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
             .collect::<Result<_, _>>()?
     };
+    if pending.is_empty() {
+        return Ok(Vec::new());
+    }
+    // 固定连接顺序：各扫一遍无路径索引的来源表，用待清表的主键查交集。
+    // 复核和删文件都在同一个写线程任务内，导入不能在两者之间登记新引用。
+    let matching = |sql: &str| -> rusqlite::Result<std::collections::HashSet<String>> {
+        conn.prepare(sql)?
+            .query_map([], |row| row.get(0))?
+            .collect()
+    };
+    let live = matching(
+        "SELECT r.rel_path FROM image i CROSS JOIN original_removal r ON r.rel_path=i.rel_path",
+    )?;
+    let importing = matching(
+        "SELECT r.rel_path FROM import_pending p CROSS JOIN original_removal r ON r.rel_path=p.rel_path",
+    )?;
     let mut removed = Vec::new();
     for (rel_path, sha) in pending {
-        let (image_uses, import_uses): (bool, bool) = conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM image WHERE rel_path = ?1),
-                    EXISTS (SELECT 1 FROM import_pending WHERE rel_path = ?1)",
-            [&rel_path],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
+        let image_uses = live.contains(&rel_path);
         // pending 只暂时保护文件，不能取消永久删除：导入撤回后还要继续清除。
-        if !image_uses && import_uses {
+        if !image_uses && importing.contains(&rel_path) {
             continue;
         }
         if !image_uses {
@@ -285,4 +302,61 @@ pub(super) fn clear_removals(conn: &Connection, root: &Path) -> Result<Vec<Strin
         )?;
     }
     Ok(removed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    #[test]
+    fn removal_scans_each_owner_once_and_retries_pending_imports() {
+        let tmp = tempfile::tempdir().unwrap();
+        let db = Connection::open_in_memory().unwrap();
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counter = reads.clone();
+        db.create_scalar_function(
+            "seen",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+            move |ctx| {
+                counter.fetch_add(1, Ordering::Relaxed);
+                ctx.get::<String>(0)
+            },
+        )
+        .unwrap();
+        db.execute_batch(
+            "
+            CREATE TABLE library(id TEXT);
+            INSERT INTO library VALUES('test');
+            CREATE TABLE original_removal(rel_path TEXT PRIMARY KEY, sha256 TEXT);
+            CREATE TABLE placeholder(sha256 TEXT);
+            CREATE TABLE live(path TEXT);
+            CREATE TABLE importing(path TEXT);
+            CREATE VIEW image AS SELECT seen(path) rel_path, path sha256 FROM live;
+            CREATE VIEW import_pending AS SELECT seen(path) rel_path FROM importing;
+            INSERT INTO live VALUES('shared'),('other');
+            INSERT INTO importing VALUES('shared'),('pending'),('pending');
+            INSERT INTO original_removal VALUES('shared','a'),('pending','b');
+            WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<100)
+            INSERT INTO original_removal SELECT i,i FROM n;
+        ",
+        )
+        .unwrap();
+        for path in ["shared", "pending"] {
+            std::fs::write(tmp.path().join(path), b"original").unwrap();
+        }
+        assert_eq!(clear_removals(&db, tmp.path()).unwrap().len(), 100);
+        assert!(tmp.path().join("shared").exists());
+        assert!(tmp.path().join("pending").exists());
+        assert_eq!(reads.load(Ordering::Relaxed), 5);
+        db.execute_batch("DELETE FROM importing; DELETE FROM live")
+            .unwrap();
+        assert_eq!(clear_removals(&db, tmp.path()).unwrap(), ["b"]);
+        assert!(!tmp.path().join("pending").exists());
+        assert!(tmp.path().join("shared").exists());
+    }
 }

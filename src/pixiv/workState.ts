@@ -7,6 +7,8 @@ import type { Received } from "../bindings/Received";
 export type WorkReceipt = {
   /** 能证实的已收页（pixiv 的页序，从 0 起）；`unverified` 时为空：不知道是哪几页。 */
   pages: ReadonlySet<number>;
+  /** 托盘角标按原作页码查图库。旧记录无法对应到单页。 */
+  byPage?: ReadonlyMap<number, { names: readonly string[]; removed: number }>;
   /** 还没收的页；`unverified` 时为空。 */
   missing: readonly number[];
   /** 旧版（v4）多页历史记录：只知道收过，不知道收的是哪几页。只给作品级的“已收”，不补收其余页，也不按页跳转。 */
@@ -20,16 +22,23 @@ export type WorkReceipt = {
 export function workReceipt(row: Received | undefined): WorkReceipt | undefined {
   if (!row?.libraries.length) return undefined;
   const unverified = row.coverage.kind === "unverified";
-  const pages = new Set<number>();
-  if (!unverified) for (const library of row.libraries) for (const page of library.pages) pages.add(page);
+  const byPage = new Map<number, { names: string[]; removed: number }>();
   const names: string[] = [];
   let removed = 0;
   for (const library of row.libraries) {
     if (library.name === null) removed += 1;
     else names.push(library.name);
+    if (unverified) continue;
+    for (const page of library.pages) {
+      const places = byPage.get(page) ?? { names: [], removed: 0 };
+      if (library.name === null) places.removed += 1;
+      else places.names.push(library.name);
+      byPage.set(page, places);
+    }
   }
   return {
-    pages,
+    pages: new Set(byPage.keys()),
+    byPage,
     missing: row.coverage.kind === "known" ? row.coverage.missing : [],
     unverified,
     names,
@@ -88,10 +97,17 @@ export function pageCollected(receipt: WorkReceipt | undefined, sourcePage: numb
   return !!receipt && !receipt.unverified && receipt.pages.has(sourcePage);
 }
 
+/** 托盘只替换角标里的图库信息，整件的收图状态不变。 */
+export function pageReceipt(receipt: WorkReceipt | undefined, sourcePage: number): WorkReceipt | undefined {
+  if (!receipt || !pageCollected(receipt, sourcePage)) return undefined;
+  const places = receipt.byPage?.get(sourcePage);
+  return { ...receipt, names: places?.names ?? [], removed: places?.removed ?? 0 };
+}
+
 /**
  * 一件作品眼下的心形动作（#736），卡片右下角与详情面板的主按钮共用：
  * - `favorite`：没收藏、还有页没收进图库，“收藏”写 pixiv 收藏并收进图库；
- * - `bookmark`：没收藏，但图都收齐了（例如自动订阅收的）或是动图，只在 pixiv 收藏，不走收图，也不问保存目标；
+ * - `bookmark`：没收藏，但刚取消过收藏、图已收齐或是动图，只在 pixiv 收藏，不走收图，也不问保存目标；
  * - `null`：已在 pixiv 收藏，心形只是状态。
  * 不能写 pixiv 收藏（`canBookmark` 为假）时，图收齐了或是动图就没有动作。
  */
@@ -100,9 +116,10 @@ export type HeartAction = "favorite" | "bookmark" | null;
 export function heartAction(
   state: Pick<WorkState, "animation" | "allCollected" | "bookmarked">,
   canBookmark: boolean,
+  removed = false,
 ): HeartAction {
   if (state.bookmarked) return null;
-  if (!state.animation && !state.allCollected) return "favorite";
+  if (!removed && !state.animation && !state.allCollected) return "favorite";
   return canBookmark ? "bookmark" : null;
 }
 

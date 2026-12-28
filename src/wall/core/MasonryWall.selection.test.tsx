@@ -195,6 +195,18 @@ describe("共用图片墙契约：选择、键盘、双击、右键与托盘", (
     expect(onSelection).toHaveBeenLastCalledWith([]);
   });
 
+  it.each([false, true])("长按空格只选一次，重复事件仍阻止滚动（Ctrl=%s）", (ctrlKey) => {
+    const onSelection = vi.fn();
+    render(<MemoryHarness initial={["0"]} onSelection={onSelection} />);
+    const pressSpace = (repeat: boolean) => fireEvent.keyDown(itemEl("1"), { key: " ", ctrlKey, repeat });
+    expect(pressSpace(false)).toBe(false);
+    expect(pressSpace(true)).toBe(false);
+    expect(onSelection).toHaveBeenCalledExactlyOnceWith(ctrlKey ? ["0", "1"] : ["1"]);
+    pressSpace(false);
+    expect(onSelection).toHaveBeenCalledTimes(2);
+    expect(onSelection).toHaveBeenLastCalledWith(ctrlKey ? ["0"] : ["1"]);
+  });
+
   it("方向键移到相邻与未挂载条目，Shift+方向键扩选", () => {
     const onSelection = vi.fn();
     render(<MemoryHarness items={makeItems(3, () => 300)} density={700} onSelection={onSelection} />);

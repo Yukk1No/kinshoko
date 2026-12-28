@@ -40,15 +40,15 @@ export type Grip = "n" | "s" | "w" | "e" | "nw" | "ne" | "sw" | "se";
 /** 指针按在选区的哪里：边或角（调整大小）、内部（移动）、外面（重新框选）。 */
 export type SelectionPart = Grip | "inside" | "outside";
 
-/** `at` 落在 `low`／`high` 哪条边的 `reach` 以内（两条都近时取更近的），都不近时为空串。 */
+/** 外侧已由 selectionPart 限在 reach 内；向内每边最多占四分之一，给小选区留出可移动的中心。 */
 function nearEdge(at: number, low: number, high: number, reach: number, [lowName, highName]: [string, string]): string {
-  const toLow = Math.abs(at - low);
-  const toHigh = Math.abs(at - high);
-  if (Math.min(toLow, toHigh) > reach) return "";
-  return toLow <= toHigh ? lowName : highName;
+  const inward = Math.min(reach, (high - low) / 4);
+  if (at <= low + inward) return lowName;
+  if (at >= high - inward) return highName;
+  return "";
 }
 
-/** 点 `at` 在选区 `rect` 的哪个部分。边与角向内外各伸出 `reach`，单位与输入相同。 */
+/** 点 `at` 在选区 `rect` 的哪个部分。边与角向外伸出 `reach`，单位与输入相同。 */
 export function selectionPart(rect: Rect, at: Point, reach: number): SelectionPart {
   const right = rect.x + rect.width;
   const bottom = rect.y + rect.height;

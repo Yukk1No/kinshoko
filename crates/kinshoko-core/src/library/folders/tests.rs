@@ -67,6 +67,15 @@ fn legacy_build(
 }
 
 #[test]
+fn folder_structure_needs_no_image_or_membership_tables() {
+    let conn = generated_tree_db(12);
+    let expected = tree(&conn, "1").unwrap();
+    conn.execute_batch("DROP TABLE folder_member; DROP TABLE image")
+        .unwrap();
+    assert_eq!(super::structure(&conn).unwrap(), expected);
+}
+
+#[test]
 fn bucketed_tree_matches_the_previous_complete_tree() {
     for n in [100_usize, 1_000, 10_000] {
         let conn = generated_tree_db(n);

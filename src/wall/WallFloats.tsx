@@ -189,11 +189,11 @@ export function writeNotice(owner: string, anchor: { right: number; bottom: numb
   });
 }
 
-/** 图片墙右下角之外，还要算进底排的浮动件：单独升起的打标圆钮、多选悬浮栏、查看器工具条。 */
-const ROW_SELECTORS = [".k-wall-raised", ".selbar-float", ".viewer-dock"];
+/** 图片墙右下角之外，还要算进底排的浮动件：单独升起的打标圆钮、多选悬浮栏。 */
+const ROW_SELECTORS = [".k-wall-raised", ".selbar-float"];
 
 /**
- * 量出通知该停在哪（#609，规则见 noticeAnchor）：图片墙区域、右下角那一组、多选悬浮栏、查看器工具条
+ * 量出通知该停在哪（#609，规则见 noticeAnchor）：图片墙区域、右下角那一组、多选悬浮栏
  * 变了就重量。卸载时（离开图库工作区）交还，通知回到窗口右下角。主窗口的打标反馈说图片页是现在那一页时（#175）
  * 接管定位；不是时不写，留给接管的那一页。空页（没有图库）也用它，`owner` 写 "empty"。
  */
@@ -227,12 +227,7 @@ export function useNoticeAnchor(
       const rows = [rowTopOf(own, rising ? RISE : 0)];
       for (const selector of ROW_SELECTORS) {
         const element = host.querySelector<HTMLElement>(selector);
-        if (element)
-          rows.push(
-            selector === ".viewer-dock"
-              ? host.getBoundingClientRect().bottom - element.getBoundingClientRect().top
-              : rowTopOf(element, selector === ".k-wall-raised" ? lift : 0),
-          );
+        if (element) rows.push(rowTopOf(element, selector === ".k-wall-raised" ? lift : 0));
       }
       const box = host.getBoundingClientRect();
       // 图片墙藏起来时（切到订阅页等）交还：通知回到窗口右下角，或由接管的那一页摆。

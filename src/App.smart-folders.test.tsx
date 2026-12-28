@@ -1,6 +1,7 @@
 // 侧栏的智能文件夹（#1191、#1184）：和文件夹同一棵树、选中进墙、改名、挪动、删除加撤销、拖放规则、提醒标记、新建入口。
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { emit } from "@tauri-apps/api/event";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { App } from "./App";
 import { lastQuery } from "./App.folder-directory.fixtures";
@@ -74,6 +75,26 @@ describe("侧栏的智能文件夹", () => {
     expect(fake.calls("smart_folder_counts").at(-1)?.args).toEqual({ libraryId: "L1", safeMode: false });
   });
 
+  it("任务进度不重读侧栏列表，本库目录变化后显示新增的智能文件夹", async () => {
+    const fake = smartApp();
+    render(<App />);
+    await openL1();
+    await smartRow("横图");
+    const reads = fake.calls("smart_folders").length;
+    await act(async () => {
+      for (let i = 0; i < 10; i++) {
+        await emit("state-changed", { topics: ["task-progress", "task-progress:L1", "library:L1"] });
+      }
+    });
+    expect(fake.calls("smart_folders")).toHaveLength(reads);
+
+    fake.setFolders([...smartFolders, inPeople]);
+    await act(async () => {
+      await emit("state-changed", { topics: ["library-list", "library-list:L1", "library:L1"] });
+    });
+    expect((await smartRow("蓝发")).dataset.folderId).toBe("SF3");
+  });
+
   it("点一行进墙：浏览这个智能文件夹，查找框空着", async () => {
     const fake = smartApp();
     render(<App />);
@@ -120,7 +141,7 @@ describe("侧栏的智能文件夹", () => {
     fireEvent.keyDown(await smartRow("横图"), { key: "F2" });
     const field = await screen.findByRole("textbox", { name: "智能文件夹名称" });
     fireEvent.change(field, { target: { value: "宽幅" } });
-    const reads = fake.calls("smart_folders").length;
+    fake.setFolders(smartFolders.map((row) => (row.id === "SF1" ? { ...row, name: "宽幅" } : row)));
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() =>
       expect(fake.calls("rename_smart_folder").at(-1)?.args).toEqual({
@@ -129,7 +150,7 @@ describe("侧栏的智能文件夹", () => {
         name: "宽幅",
       }),
     );
-    await waitFor(() => expect(fake.calls("smart_folders").length).toBeGreaterThan(reads));
+    expect((await smartRow("宽幅")).dataset.folderId).toBe("SF1");
   });
 
   it("删除不先确认：正在看的没了回到图库的全部，轻提示里能撤销", async () => {
@@ -138,6 +159,7 @@ describe("侧栏的智能文件夹", () => {
     await openL1();
     fireEvent.click(await smartRow("横图"));
     await waitFor(() => expect(lastQuery(fake).scope).toMatchObject({ kind: "smartFolder", id: "SF1" }));
+    fake.setFolders(smartFolders.filter((row) => row.id === "SF2"));
     fireEvent.click(await menuItem(await smartRow("横图"), "删除智能文件夹"));
     await waitFor(() =>
       expect(fake.calls("delete_smart_folder").at(-1)?.args).toEqual({ libraryId: "L1", folderId: "SF1" }),
@@ -145,6 +167,9 @@ describe("侧栏的智能文件夹", () => {
     await waitFor(() =>
       expect(lastQuery(fake).scope).toEqual({ kind: "library", libraryId: "L1", scope: { kind: "all" } }),
     );
+    const nav = await smartNav();
+    await waitFor(() => expect(nav.querySelector('[data-folder-id="SF1"]')).toBeNull());
+    fake.setFolders(smartFolders);
     fireEvent.click(await screen.findByRole("button", { name: "撤销" }));
     await waitFor(() =>
       expect(fake.calls("restore_smart_folder").at(-1)?.args).toEqual({
@@ -152,6 +177,7 @@ describe("侧栏的智能文件夹", () => {
         deleted: { libraryId: "L1", id: "SF1", deletedAt: 7 },
       }),
     );
+    expect((await smartRow("横图")).dataset.folderId).toBe("SF1");
   });
 
   it("删除途中点了别的：删完不拉回图库的全部", async () => {
@@ -186,7 +212,9 @@ describe("侧栏的智能文件夹", () => {
       }),
     );
     // 顶层第一个不能再移到顶层。
-    expect((await menuItem(await smartRow("横图"), "移到顶层")).getAttribute("aria-disabled")).toBe("true");
+    const move = await menuItem(await smartRow("横图"), "移到顶层");
+    expect(move.getAttribute("aria-disabled")).toBe("true");
+    expect(move.title).toBe("已在最外层");
     fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
     fireEvent.keyDown(await smartRow("坏引用"), { key: "ArrowUp", altKey: true });
     await waitFor(() =>

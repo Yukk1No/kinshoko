@@ -1,9 +1,6 @@
 //! 诊断（#70）：“强制 sRGB”开关的 WebView2 启动参数，以及给画师导出、贴到问题反馈里的诊断日志。
 //!
-//! 诊断日志只写硬件型号、系统与 WebView2 版本、显示器的色彩状态与 Kinshoko 的诊断开关，
-//! **不含文件名、路径与图片**（沿用 Eagle 检查报告的脱敏规则）：系统报来的文字一律经
-//! [`scrub`]，像路径或带扩展名的文件名的部分换成 `<路径>`；显示器配置文件只写它自带的名称、
-//! 版本与类型，不写文件位置。
+//! 系统与配置文件的名称、迁移错误等自由文字不进入报告。版本号只允许固定格式。
 
 mod log_event;
 mod run_log;
@@ -11,8 +8,6 @@ mod runtime;
 mod timing;
 
 use std::fmt::Write as _;
-
-use moxcms::{ColorProfile, ProfileText};
 
 use crate::fidelity::IccKind;
 use crate::fidelity::inspect::summarise;
@@ -129,19 +124,12 @@ pub fn report_with_runtime(
     out.push('\n');
 
     let _ = writeln!(out, "[系统]");
-    let _ = writeln!(out, "系统：{}", scrub(&system.windows));
-    let _ = writeln!(out, "处理器：{}", scrub(&system.cpu));
     let _ = writeln!(
         out,
         "内存：{:.1} GB",
         system.memory_bytes as f64 / (1u64 << 30) as f64
     );
-    if system.gpus.is_empty() {
-        let _ = writeln!(out, "显卡：未查询到");
-    }
-    for gpu in &system.gpus {
-        let _ = writeln!(out, "显卡：{}", scrub(gpu));
-    }
+    let _ = writeln!(out, "显卡数量：{}", system.gpus.len());
     let _ = writeln!(
         out,
         "WebView2：{}",
@@ -171,9 +159,8 @@ pub fn report_with_runtime(
     for (i, d) in system.displays.iter().enumerate() {
         let _ = writeln!(
             out,
-            "{}. {}{}：{}×{}，缩放 {:.0}%，{}{}",
+            "{}. 显示器{}：{}×{}，缩放 {:.0}%，{}{}",
             i + 1,
-            scrub(&d.name),
             if d.primary { "（主显示器）" } else { "" },
             d.width,
             d.height,
@@ -204,18 +191,17 @@ pub fn report_with_runtime(
         None => {
             let _ = writeln!(out, "数据位置：数据根目录");
         }
-        Some(problem) => {
+        Some(_) => {
             let _ = writeln!(
                 out,
-                "数据位置：旧位置（迁移到数据根目录失败：{}；数据未改动，下次启动重试）",
-                scrub(problem)
+                "数据位置：旧位置（迁移到数据根目录失败；数据未改动，下次启动重试）"
             );
         }
     }
     out
 }
 
-/// 显示器配置文件只写它自带的名称、ICC 版本与类型，以及字节的 SHA-256 前 12 位（便于比对）。
+/// 显示器配置文件只写 ICC 版本与类型。
 // 不上界面：只写进诊断报告
 fn describe_profile(icc: Option<&[u8]>) -> String {
     let Some(icc) = icc else {
@@ -225,75 +211,27 @@ fn describe_profile(icc: Option<&[u8]>) -> String {
     if summary.kind == IccKind::Invalid {
         return format!("无法解析（{} 字节）", icc.len());
     }
-    let name = ColorProfile::new_from_slice(icc)
-        .ok()
-        .and_then(|p| p.description.as_ref().and_then(profile_text))
-        .map(|s| scrub(&s))
-        .unwrap_or_else(|| "（无名称）".to_owned());
     let kind = match summary.kind {
         IccKind::Matrix => "矩阵＋曲线",
         IccKind::Lut => "查找表型",
         IccKind::Gray => "灰度",
         IccKind::Invalid => "无法解析",
     };
-    format!(
-        "{name}，ICC {}，{kind}，SHA-256 {}",
-        summary.version,
-        &summary.sha256[..12]
-    )
+    format!("ICC {}，{kind}", summary.version)
 }
 
-fn profile_text(text: &ProfileText) -> Option<String> {
-    let s = match text {
-        ProfileText::PlainString(s) => s.clone(),
-        ProfileText::Localizable(list) => list.first()?.value.clone(),
-        ProfileText::Description(d) => d.ascii_string.clone(),
-    };
-    let s = s.trim_matches(|c: char| c == '\0' || c.is_whitespace());
-    (!s.is_empty()).then(|| s.to_owned())
-}
-
-/// 系统报来的文字去掉控制字符；从第一个像路径或文件名的词起，到行尾都换成 `<路径>`。
-// 不上界面：诊断报告与运行日志的脱敏占位
+/// 只接收应用或 WebView2 的数字版本号及固定的预发布阶段。
 pub fn scrub(text: &str) -> String {
-    let clean: String = text
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let mut out = String::new();
-    for word in clean.split_whitespace() {
-        if looks_like_path(word) {
-            if !out.is_empty() {
-                out.push(' ');
-            }
-            out.push_str("<路径>");
-            return out;
-        }
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        out.push_str(word);
-    }
-    out
-}
-
-/// 带目录分隔符、盘符、URL 协议，或以“.字母开头的扩展名”结尾的词。
-fn looks_like_path(word: &str) -> bool {
-    if word.contains('\\') || word.contains('/') || word.contains("://") {
-        return true;
-    }
-    let bytes = word.as_bytes();
-    if bytes.len() >= 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' {
-        return true;
-    }
-    match word.rsplit_once('.') {
-        Some((stem, ext)) => {
-            !stem.is_empty()
-                && (1..=5).contains(&ext.len())
-                && ext.starts_with(|c: char| c.is_ascii_alphabetic())
-                && ext.chars().all(|c| c.is_ascii_alphanumeric())
-        }
-        None => false,
+    let number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let (base, suffix) = text.split_once('-').unwrap_or((text, ""));
+    let valid_suffix = base == text
+        || suffix
+            .split_once('.')
+            .is_some_and(|(stage, n)| matches!(stage, "alpha" | "beta" | "rc") && number(n));
+    if (3..=4).contains(&base.split('.').count()) && base.split('.').all(number) && valid_suffix {
+        text.to_owned()
+    } else {
+        "unknown".to_owned()
     }
 }
 

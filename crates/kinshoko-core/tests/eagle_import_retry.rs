@@ -290,3 +290,38 @@ fn imported_eagle_source_links_can_be_found_with_the_integrated_text_search() {
         library.eagle_sources().unwrap()[0].bindings[0].image_id
     );
 }
+
+#[cfg(windows)]
+#[test]
+fn default_scan_roots_include_unmounted_drives_without_probing_them() {
+    let options = EagleDiscoveryOptions::default();
+    for drive in 'A'..='Z' {
+        assert!(
+            options
+                .scan_roots
+                .contains(&std::path::PathBuf::from(format!(r"{drive}:\")))
+        );
+    }
+}
+
+#[test]
+fn discovery_scan_budget_does_not_apply_to_settings_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let fixture = eagle::build(&dir.path().join("history.library"), "4.0.0", 2);
+    let options = EagleDiscoveryOptions {
+        app_data: dir.path().join("appdata"),
+        api_address: None,
+        scan_roots: vec![dir.path().to_owned()],
+        scan_limit: std::time::Duration::ZERO,
+    };
+    assert!(discover_eagle_libraries(&options).is_empty());
+    std::fs::create_dir_all(options.app_data.join("Eagle")).unwrap();
+    eagle::write_json(
+        &options.app_data.join("Eagle/Settings"),
+        &serde_json::json!({"libraryHistory": [fixture.root]}),
+    );
+    let found = discover_eagle_libraries(&options);
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].found_by, EagleDiscoveryMethod::Settings);
+    assert_eq!(found[0].items, 2);
+}

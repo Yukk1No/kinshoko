@@ -9,10 +9,19 @@ import { cancelSharePackage, onSharePackageProgress, type SharePackageProgressEv
  * 导出或导入图库文件的那一次写入：编号、只认这一次的进度、取消与失败。`view` 是写入期间的进度条，没在写时为 `null`。
  * `run` 把编号交给要做的事；画师自己取消的不当失败报。
  */
-export function useShareTransfer(action: SharePackageProgressEvent["action"], onError: (message: string) => void) {
-  const { t } = useTranslation(["library", "importing"]);
+export function useShareTransfer(
+  action: SharePackageProgressEvent["action"],
+  onError: (message: string) => void,
+  onSavedWithWarning?: (message: string) => void,
+) {
+  const { t } = useTranslation(["library", "importing", "common"]);
   const text = action === "export" ? "library:shareExport" : "importing:share";
-  const [operation, setOperation] = useState<string | null>(null);
+  const [transfer, setTransfer] = useState<{
+    id: string;
+    cancelling: boolean;
+    cancelError: string | null;
+  } | null>(null);
+  const operation = transfer?.id;
   const [progress, setProgress] = useState<ShareProgress | null>(null);
   const listening = useRef<((event: SharePackageProgressEvent) => void) | null>(null);
 
@@ -35,24 +44,40 @@ export function useShareTransfer(action: SharePackageProgressEvent["action"], on
 
   const run = async (write: (operationId: string) => Promise<void>) => {
     const id = crypto.randomUUID();
-    setOperation(id);
+    setTransfer({ id, cancelling: false, cancelError: null });
     setProgress(null);
     try {
       await write(id);
     } catch (e) {
-      if (!isErrorCode(e, "fileExportCancelled")) onError(errorText(e));
+      if (onSavedWithWarning && isErrorCode(e, "savedDefinitionsNotSaved")) onSavedWithWarning(errorText(e));
+      else if (!isErrorCode(e, "fileExportCancelled")) onError(errorText(e));
     } finally {
-      setOperation(null);
+      setTransfer(null);
     }
   };
   const cancel = () => {
-    if (!operation) return;
-    // 忽略失败：取消只是尽力通知，操作本身可能已经结束了
-    void cancelSharePackage(operation).catch(() => {});
+    if (!transfer || transfer.cancelling) return;
+    setTransfer({ ...transfer, cancelling: true, cancelError: null });
+    // 取消请求送达后仍等写入结束。迟到的失败只属于原来的任务。
+    void cancelSharePackage(transfer.id).catch((reason) => {
+      const cancelError = errorText(reason);
+      setTransfer((current) =>
+        current?.id === transfer.id ? { ...current, cancelling: false, cancelError } : current,
+      );
+    });
   };
+  const cancelButton = transfer && (
+    <button type="button" className="k-btn is-quiet" disabled={transfer.cancelling} onClick={cancel}>
+      <span className="k-label">
+        {transfer.cancelling
+          ? t("common:shareTransfer.cancelling")
+          : t(action === "export" ? "library:shareExport.cancelExport" : "importing:share.cancelImport")}
+      </span>
+    </button>
+  );
 
   const percent = progress && progress.totalBytes > 0 ? percentOf(progress.doneBytes, progress.totalBytes) : 0;
-  const view = operation && (
+  const view = transfer && (
     <div className="k-field" role="group" aria-label={t(`${text}.progress`)}>
       <progress
         className="k-task-progress"
@@ -70,7 +95,12 @@ export function useShareTransfer(action: SharePackageProgressEvent["action"], on
             })
           : t(`${text}.starting`)}
       </p>
+      {transfer.cancelError && (
+        <p className="k-error-text" role="alert">
+          {t("common:shareTransfer.cancelFailed", { error: transfer.cancelError })}
+        </p>
+      )}
     </div>
   );
-  return { busy: operation !== null, run, cancel, view };
+  return { busy: transfer !== null, run, cancelButton, view };
 }

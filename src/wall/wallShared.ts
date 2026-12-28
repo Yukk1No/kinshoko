@@ -60,6 +60,8 @@ export type WallHandle = {
   canActOnSelection: () => boolean;
   /** 图片墙滚动容器节点（供离场演出层采集视口内卡片快照与同步滚动）。 */
   scroller: () => HTMLDivElement | null;
+  /** 左上角第一格的宽度（只有一列时不超过平时的一格）；还没排过版时为空。 */
+  cellWidth: () => number | null;
   /** 预约下一次重排曲线（供离场演出层在 Peel 揭离后延迟启动空位弹簧收拢）。 */
   scheduleReflow: (timing: ScheduledReflowInput | null) => void;
   /**
@@ -138,6 +140,8 @@ export type WallProps = {
   safeMode?: boolean;
   holdReflow?: boolean;
   inset?: number;
+  /** 让出左上角第一格，值是这一格的高宽比（从窗口外拖着文件时，见 DropGuide）。 */
+  lead?: number | null;
   settle?: PanelSlide | null;
   selected: ReadonlySet<string>;
   onSelectionChange: (selected: Set<string>) => void;

@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { compareVersions, planBetaChannel } from "./beta-channel.mjs";
+import { describe, expect, it, vi } from "vitest";
+import { compareVersions, planBetaChannel, uploadDraft } from "./beta-channel.mjs";
 
 const repo = "Yukk1No/kinshoko";
 const manifest = (version, tag = `v${version}`) => {
@@ -32,6 +32,61 @@ describe("SemVer 比较", () => {
       expect(compareVersions(ordered[i], ordered[i - 1])).toBeGreaterThan(0);
     }
     expect(compareVersions("1.0.0-rc.1", "1.0.0-rc.1")).toBe(0);
+  });
+});
+
+describe("发布草稿的附件", () => {
+  const files = ["setup.exe", "latest.json"];
+  const draft = (isPrerelease) => ({ status: 0, stdout: JSON.stringify({ isDraft: true, isPrerelease }) });
+
+  it.each([
+    ["v1.3.0", false],
+    ["v1.3.0-rc.1", true],
+  ])("%s 首次创建时按版本设置预发布标记，读回草稿后才上传", (tag, pre) => {
+    const gh = vi
+      .fn()
+      .mockReturnValueOnce({ status: 1 })
+      .mockReturnValueOnce({ status: 0 })
+      .mockReturnValue(draft(pre));
+    uploadDraft(tag, files, gh);
+    const view = ["release", "view", tag, "--json", "isDraft,isPrerelease"];
+    expect(gh.mock.calls.map(([args]) => args)).toEqual([
+      view,
+      [
+        "release",
+        "create",
+        tag,
+        "--draft",
+        ...(pre ? ["--prerelease"] : []),
+        "--title",
+        `Kinshoko ${tag.slice(1)}`,
+        "--generate-notes",
+      ],
+      view,
+      ["release", "upload", tag, ...files, "--clobber"],
+    ]);
+  });
+
+  it.each([
+    ["v1.3.0", true, "取消"],
+    ["v1.3.0-rc.1", false, "勾选"],
+  ])("%s 重跑遇到错标草稿时提示修正，且不覆盖附件", (tag, pre, action) => {
+    const gh = vi.fn().mockReturnValue(draft(pre));
+    expect(() => uploadDraft(tag, files, gh)).toThrow(action);
+    expect(gh).toHaveBeenCalledTimes(1);
+  });
+
+  it("重跑时只给标记正确的草稿补传附件", () => {
+    const gh = vi.fn().mockReturnValue(draft(false));
+    uploadDraft("v1.3.0", files, gh);
+    expect(gh).toHaveBeenCalledTimes(2);
+    expect(gh).toHaveBeenLastCalledWith(["release", "upload", "v1.3.0", ...files, "--clobber"]);
+  });
+
+  it("不覆盖已发布版本", () => {
+    const gh = vi.fn().mockReturnValue({ status: 0, stdout: '{"isDraft":false,"isPrerelease":false}' });
+    expect(() => uploadDraft("v1.3.0", files, gh)).toThrow("已经发布");
+    expect(gh).toHaveBeenCalledTimes(1);
   });
 });
 

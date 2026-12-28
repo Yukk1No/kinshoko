@@ -52,7 +52,14 @@ it("starts a new group before pinning the frozen selection", async () => {
 
 it("reconfirms only stale libraries and sends their compact delete tokens", async () => {
   const cards = ["A", "B"].map((id) => workspaceCard({ id, width: 1, height: 1 }, id));
-  const preview = (libraryId: string, token: string) => ({ libraryId, token, count: 1, groups: [], error: null });
+  const preview = (libraryId: string, token: string) => ({
+    libraryId,
+    token,
+    sampleIds: [libraryId],
+    count: 1,
+    groups: [],
+    error: null,
+  });
   const backend = fakeBackend.typed({
     ...frozenFixture(() => cards),
     workspace_selection_delete_preview: ({ libraries }) =>
@@ -70,11 +77,14 @@ it("reconfirms only stale libraries and sends their compact delete tokens", asyn
   const done = vi.fn();
   render(<Harness frozen={owner} onChanged={done} />);
   act(() => api.purge([]));
-  const confirm = await screen.findByRole("button", { name: "确认永久删除" });
+  const confirm = await screen.findByRole("button", { name: "永久删除 2 张" });
   await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
   fireEvent.click(confirm);
   await waitFor(() => expect(backend.calls("workspace_selection_delete_preview")).toHaveLength(2));
-  await waitFor(() => expect(confirm).toHaveProperty("disabled", false));
+  await screen.findByRole("button", { name: "永久删除 1 张" });
+  const images = screen.getByRole("alertdialog").querySelectorAll("img");
+  expect(images).toHaveLength(1);
+  expect(images[0].src).toContain("B/B/");
   fireEvent.click(confirm);
   await waitFor(() => expect(done).toHaveBeenCalledOnce());
   expect(backend.calls("workspace_selection_delete").map((c) => c.args.tokens)).toEqual([
@@ -85,4 +95,38 @@ it("reconfirms only stale libraries and sends their compact delete tokens", asyn
     [{ libraryId: "B", token: "fresh" }],
   ]);
   expect(backend.calls("workspace_selection_action_chunk")).toHaveLength(0);
+});
+
+it("撤销跨库删除时合计各批断盘跳过的张数，并保留恢复失败的图库名", async () => {
+  const cards = ["A", "B", "C", "D"].map((id) => workspaceCard({ id, width: 1, height: 1 }, id));
+  const fixture = frozenFixture(() => cards);
+  const backend = fakeBackend.typed({
+    ...fixture,
+    workspace_selection_action_chunk: (args) => fixture.workspace_selection_action_chunk({ ...args, limit: 1 }),
+    workspace_edit_sources: ({ edits, targets }) =>
+      edits[0].kind === "restore" && targets[0].libraryId === "B"
+        ? [{ libraryId: "B", error: { code: "libraryMoveBusy" } }]
+        : [],
+  });
+  const owner = new FrozenSelection();
+  await owner.freeze(
+    query,
+    false,
+    () => [],
+    () => true,
+  );
+  const onError = vi.fn();
+  const onNotice = vi.fn();
+  render(<Harness frozen={owner} onError={onError} onNotice={onNotice} libraryName={(id) => `图库${id}`} />);
+  act(() => api.edit([], [{ kind: "delete" }], true));
+  const undo = await screen.findByRole("button", { name: "撤销" });
+  expect(onNotice).not.toHaveBeenCalled();
+  for (const index of [0, 2]) cards[index].sources[0].unavailable = { code: "unknownImage" };
+  fireEvent.click(undo);
+  await waitFor(() => expect(backend.calls("workspace_selection_release")).toHaveLength(1));
+  expect(backend.calls("workspace_edit_sources").slice(cards.length)).toMatchObject(
+    ["B", "D"].map((imageId) => ({ args: { targets: [{ imageId }], edits: [{ kind: "restore" }] } })),
+  );
+  expect(onError).toHaveBeenCalledWith(expect.stringContaining("图库B"));
+  expect(onNotice.mock.calls).toEqual([["已跳过 2 张不可用的图片"]]);
 });

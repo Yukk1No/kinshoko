@@ -88,7 +88,7 @@ export async function showGroupMember(groupId: string, memberId: string): Promis
 export type PruneUndoToken = string;
 
 /**
- * 移出已关闭：桌面上参考组 `groupId` 里没钉着的成员全部移出。`groupId` 已不在桌面上时什么都不做。
+ * 移出不在桌面上的：桌面上参考组 `groupId` 里没钉着的成员全部移出。`groupId` 已不在桌面上时什么都不做。
  * 撤销用 {@link undoPruneUnpinned}，只撤销最近一次。
  */
 export function pruneUnpinnedMembers(groupId: string): Promise<PruneReceipt> {

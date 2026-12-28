@@ -12,6 +12,7 @@ vi.mock(
 );
 
 import { CaptureHistoryPanel } from "./CaptureHistoryPanel";
+import { retryCaptureHistory } from "./desktopMirrors";
 import { useState } from "react";
 
 function WithPreview({ host }: { host: HTMLElement }) {
@@ -71,6 +72,103 @@ describe("截图侧栏：动作", () => {
     // 撤销了就不再放掉那批（提示随“撤销”关掉，onClose 不放掉）。
     await settle();
     expect(ipc.forget).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("删除缺图再撤销：只重新加载恢复的那张（撤销前列表已刷新 %s）", async (refreshed) => {
+    const entries = [entry("a", 1), entry("b", 2)];
+    await show(entries);
+    for (const id of ["a", "b"]) fireEvent.error(tile(id).querySelector("img")!);
+    await act(async () => {
+      fireEvent.keyDown(card("a"), { key: "Delete" });
+    });
+    if (refreshed) {
+      ipc.history.mockResolvedValue(entries.slice(1));
+      await act(async () => retryCaptureHistory());
+      expect(tile("a")).toBeNull();
+    }
+    ipc.undo.mockResolvedValueOnce({ restoredIds: ["a"], clippedIds: [] });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    });
+    ipc.history.mockResolvedValue([...entries]);
+    await act(async () => retryCaptureHistory());
+    expect(tile("a").querySelector("img")).not.toBeNull();
+    expect(tile("b").querySelector("img")).toBeNull();
+  });
+
+  it.each([1, 0])("撤销时截图历史已满，显示实际恢复的 %i 张", async (count) => {
+    await show([entry("s1", 1), entry("s2", 2)]);
+    card("s1").focus();
+    fireEvent.keyDown(card("s1"), { key: "a", ctrlKey: true });
+    await act(async () => {
+      fireEvent.keyDown(card("s1"), { key: "Delete" });
+    });
+    const ids = ["s1", "s2"];
+    ipc.undo.mockResolvedValueOnce({ restoredIds: ids.slice(0, count), clippedIds: ids.slice(count) });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    });
+    expect(screen.getByText(`已恢复 ${count} 张`)).toBeTruthy();
+    expect(screen.getByText("只保留最近 10 张截图和仍钉着的截图")).toBeTruthy();
+  });
+
+  it("撤销写入失败后重试仍在原来 8 秒到期，悬停不延长", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.setSystemTime(now);
+    ipc.remove.mockResolvedValueOnce({ ...deleteReceipt(["s1"]), expiresAtMs: now + 8000 });
+    await show([entry("s1", 1)]);
+    await act(async () => {
+      fireEvent.click(within(tile("s1")).getByRole("button", { name: /^删除 / }));
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(6000));
+    ipc.undo.mockRejectedValueOnce({ code: "message", message: "写不进" });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    });
+    fireEvent.mouseEnter(screen.getByText("写不进").closest(".k-toast")!);
+    await act(async () => vi.advanceTimersByTimeAsync(1999));
+    expect(screen.getByRole("button", { name: "撤销" })).toBeTruthy();
+    expect(ipc.forget).not.toHaveBeenCalled();
+    await act(async () => vi.advanceTimersByTimeAsync(1));
+    expect(ipc.forget).toHaveBeenCalledExactlyOnceWith("tok-1");
+    expect(screen.queryByRole("button", { name: "撤销" })).toBeNull();
+  });
+
+  it("撤销失败返回时已经到期，只报原因", async () => {
+    await show([entry("s1", 1)]);
+    const pending = Promise.withResolvers<never>();
+    ipc.undo.mockReturnValueOnce(pending.promise);
+    await act(async () => {
+      fireEvent.click(within(tile("s1")).getByRole("button", { name: /^删除 / }));
+    });
+    fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    vi.setSystemTime(now + 8000);
+    await act(async () => pending.reject({ code: "message", message: "写不进" }));
+    expect(screen.getByText("写不进").closest(".k-toast")!.querySelector(".k-toast-action")).toBeNull();
+    expect(screen.queryByRole("button", { name: "撤销" })).toBeNull();
+  });
+
+  it("上一批撤销迟到的失败不会给新的一批多加重试按钮", async () => {
+    await show([entry("s1", 1), entry("s2", 2)]);
+    const pending = Promise.withResolvers<never>();
+    ipc.undo.mockReturnValueOnce(pending.promise);
+    for (const id of ["s1", "s2"]) {
+      ipc.remove.mockResolvedValueOnce(deleteReceipt([id], id));
+      await act(async () => {
+        fireEvent.click(within(tile(id)).getByRole("button", { name: /^删除 / }));
+      });
+      if (id === "s1") {
+        await act(async () => {
+          fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+        });
+      }
+    }
+    await act(async () => pending.reject({ code: "message", message: "写不进" }));
+    expect(document.querySelectorAll('.k-toast button[aria-label="撤销"]')).toHaveLength(1);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    });
+    expect(ipc.undo.mock.calls).toEqual([["s1"], ["s2"]]);
   });
 
   it("到了后端的撤销时限：提示自己关掉，不再给“撤销”（悬停暂停计时也一样）", async () => {
@@ -138,11 +236,13 @@ describe("截图侧栏：动作", () => {
     expect(screen.queryByRole("button", { name: "撤销" })).toBeNull();
   });
 
-  it("多选：点左上的圈进入多选，此后点卡片只切换选中、不钉住；纸底 Dock 写已选张数", async () => {
+  it("多选：点右上的勾进入多选，此后点卡片只切换选中、不钉住；纸底 Dock 写已选张数", async () => {
     await show([entry("s1", 1), entry("s2", 2), entry("s3", 3)]);
     fireEvent.click(within(tile("s1")).getByRole("checkbox", { name: "选择" }));
     expect(tile("s1").dataset.selected).toBe("true");
     expect(document.querySelector(".capture-gallery")!.hasAttribute("data-multi")).toBe(true);
+    // 焦点交还卡片：Space、Enter 归面板的快捷键，不会再点一次勾。
+    expect(document.activeElement).toBe(card("s1"));
     fireEvent.click(card("s2"), { detail: 1 });
     expect(tile("s2").dataset.selected).toBe("true");
     expect(ipc.pin).not.toHaveBeenCalled();
@@ -167,6 +267,30 @@ describe("截图侧栏：动作", () => {
     expect(ipc.remove).toHaveBeenCalledWith(["s1", "s2"]);
     expect(await toast("已删除 2 张")).toBeTruthy();
     expect(screen.queryByRole("toolbar", { name: "已选截图" })).toBeNull();
+  });
+
+  it.each(["Delete", "Backspace"])("多选时 %s 只删选中的一批，松开再按才删下一张", async (key) => {
+    await show([entry("s1", 1), entry("s2", 2), entry("s3", 3)]);
+    card("s1").focus();
+    fireEvent.keyDown(card("s1"), { key: "ArrowDown", shiftKey: true });
+    expect(document.activeElement).toBe(card("s2"));
+    await act(async () => {
+      fireEvent.keyDown(card("s2"), { key });
+    });
+    expect(ipc.remove).toHaveBeenCalledExactlyOnceWith(["s1", "s2"]);
+    ipc.history.mockResolvedValue([entry("s3", 3)]);
+    act(() => retryCaptureHistory());
+    await waitFor(() => expect(document.activeElement).toBe(card("s3")));
+    await act(async () => {
+      fireEvent.keyDown(card("s3"), { key, repeat: true });
+    });
+    expect(ipc.remove).toHaveBeenCalledTimes(1);
+    fireEvent.keyUp(card("s3"), { key });
+    await act(async () => {
+      fireEvent.keyDown(card("s3"), { key });
+    });
+    expect(ipc.remove).toHaveBeenCalledTimes(2);
+    expect(ipc.remove).toHaveBeenLastCalledWith(["s3"]);
   });
 
   it("收藏对话框里按 Delete、Ctrl A：不删、不改选中", async () => {
@@ -250,6 +374,31 @@ describe("截图侧栏：动作", () => {
     expect(within(menu).queryByRole("menuitem", { name: "清理未收藏" })).toBeNull();
   });
 
+  it("大图里只用普通 Delete 删除正在看的截图，忽略连发、组合键和输入法按键", async () => {
+    ipc.history.mockResolvedValue([entry("s1", 1), entry("s2", 2)]);
+    render(<WithPreview host={document.body} />);
+    await settle();
+    fireEvent.click(bar("s2", "查看大图"));
+    const viewer = await screen.findByRole("region", { name: "原图查看器" });
+    for (const init of [
+      { repeat: true },
+      { ctrlKey: true },
+      { metaKey: true },
+      { altKey: true },
+      { isComposing: true },
+      { keyCode: 229 },
+    ]) {
+      fireEvent.keyDown(viewer, { key: "Delete", ...init });
+    }
+    fireEvent.keyDown(viewer, { key: "Backspace" });
+    await settle();
+    expect(ipc.remove).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.keyDown(viewer, { key: "Delete" });
+    });
+    expect(ipc.remove).toHaveBeenCalledExactlyOnceWith(["s2"]);
+  });
+
   it("大图里：Enter 落在按钮上时按按钮，不钉住；落在画面上才钉住", async () => {
     ipc.history.mockResolvedValue([entry("s1", 3)]);
     const host = document.createElement("div");
@@ -264,8 +413,18 @@ describe("截图侧栏：动作", () => {
       return found!;
     });
     const button = viewer.querySelector<HTMLButtonElement>("button")!;
-    fireEvent.keyDown(button, { key: "Enter" });
-    fireEvent.keyDown(button, { key: " " });
+    for (const key of ["Enter", " "]) {
+      expect(fireEvent.keyDown(button, { key })).toBe(true);
+      for (const init of [
+        { repeat: true },
+        { isComposing: true },
+        { keyCode: 229 },
+        { ctrlKey: true },
+        { altKey: true },
+      ]) {
+        expect(fireEvent.keyDown(viewer.querySelector(".viewer-stage")!, { key, ...init })).toBe(true);
+      }
+    }
     expect(ipc.pin).not.toHaveBeenCalled();
     expect(host.querySelector(".capture-viewer")).not.toBeNull();
     fireEvent.keyDown(viewer.querySelector(".viewer-stage")!, { key: "Enter" });

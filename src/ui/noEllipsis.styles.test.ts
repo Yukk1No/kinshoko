@@ -13,12 +13,12 @@ const ALLOWED = new Set([
   ".viewer-title",
   ".create-library-path-text",
   ".insp-links a",
+  // 详情面板收起来的文件信息：行首是固定文字，后面跟文件名，展开后写全。
+  ".insp-file-brief",
   "input.k-input",
   ".k-input input",
   ".k-select-value",
   ".topbar > .search .search-field input",
-  // 智能文件夹的条件条：条件块是标签名与画师写的字，整块藏起，不切开字；全部条件在悬停提示里（Item #176）。
-  ".search-lead > .smart-folder-query",
 ]);
 
 describe("省略号只留给用户起的名字（#481）", () => {

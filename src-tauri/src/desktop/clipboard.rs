@@ -2,11 +2,74 @@
 //! The irreversible commit starts when Windows clears the previous contents.
 //! Failures are shell rejections (#836): only the error data goes to the interface.
 
+use std::sync::Mutex;
+
 use image::RgbaImage;
 use kinshoko_core::error_projection::ErrorKind;
 use tauri::AppHandle;
 
 use crate::command_error::CommandError;
+use crate::sync::lock;
+
+fn clipboard_sequence() -> Option<u32> {
+    #[cfg(windows)]
+    {
+        clipboard_win::seq_num().map(|n| n.get())
+    }
+    #[cfg(not(windows))]
+    {
+        // arboard has no sequence number. Only compare local generations here.
+        Some(0)
+    }
+}
+
+pub(super) struct CopyRequest<'a> {
+    latest: &'a Mutex<u64>,
+    generation: u64,
+    sequence: Option<u32>,
+}
+
+impl<'a> CopyRequest<'a> {
+    pub(super) fn begin() -> CopyRequest<'static> {
+        static LATEST: Mutex<u64> = Mutex::new(0);
+        CopyRequest::start(&LATEST, clipboard_sequence)
+    }
+
+    fn start(latest: &'a Mutex<u64>, read_sequence: impl FnOnce() -> Option<u32>) -> Self {
+        let mut generation = lock(latest);
+        *generation += 1;
+        Self {
+            latest,
+            generation: *generation,
+            sequence: read_sequence(),
+        }
+    }
+
+    fn write_if_current(
+        self,
+        read_sequence: impl FnOnce() -> Option<u32>,
+        write: impl FnOnce() -> Result<(), CommandError>,
+    ) -> Result<(), CommandError> {
+        let Self {
+            latest,
+            generation,
+            sequence,
+        } = self;
+        // Serialize registration with the final write only. A newer request must
+        // not snapshot an intermediate sequence between PNG and DIBV5.
+        let current = lock(latest);
+        if generation != *current || sequence.is_none() || sequence != read_sequence() {
+            let reason = "Clipboard changed or copy was superseded";
+            return Err(CommandError::new(
+                ErrorKind::ClipboardWriteFailed {
+                    detail: reason.into(),
+                },
+                reason,
+            ));
+        }
+        write()
+    }
+}
 
 pub(super) struct PreparedImage {
     #[cfg(windows)]
@@ -74,7 +137,11 @@ impl PreparedImage {
     /// Caller has revalidated its authority and holds the final visibility permit.
     /// Encoding and pixel conversion have finished. Opening failure preserves the old contents.
     /// After the first OS set starts, Windows has no transaction to roll back both formats.
-    pub(super) fn commit(self, app: &AppHandle) -> Result<(), CommandError> {
+    pub(super) fn commit_for(
+        self,
+        app: &AppHandle,
+        request: CopyRequest<'_>,
+    ) -> Result<(), CommandError> {
         #[cfg(debug_assertions)]
         let started = std::time::Instant::now();
         #[cfg(debug_assertions)]
@@ -111,38 +178,10 @@ impl PreparedImage {
                         format!("无法打开剪贴板：{error}"),
                     )
                 })?;
-            // set allocates and copies the first payload BEFORE clearing. Keep PNG first,
-            // as in arboard: consumers may select the first available format.
-            clipboard_win::raw::set(png_format.get(), &self.png).map_err(|error| {
-                CommandError::new(
-                    ErrorKind::ClipboardWriteFailed {
-                        detail: error.to_string(),
-                    },
-                    format!("无法写入剪贴板：{error}"),
-                )
-            })?;
-            clipboard_win::raw::set_without_clear(clipboard_win::formats::CF_DIBV5, &self.dibv5)
-                .map_err(|error| {
-                    CommandError::new(
-                        ErrorKind::ClipboardPartlyWritten {
-                            detail: error.to_string(),
-                        },
-                        format!("图片已复制，但部分程序可能无法粘贴：{error}"),
-                    )
-                })?;
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = app;
-            arboard::Clipboard::new()
-                .and_then(|mut clipboard| {
-                    clipboard.set_image(arboard::ImageData {
-                        width: self.image.width() as usize,
-                        height: self.image.height() as usize,
-                        bytes: self.image.as_raw().into(),
-                    })
-                })
-                .map_err(|error| {
+            request.write_if_current(clipboard_sequence, || {
+                // set allocates and copies the first payload BEFORE clearing. Keep PNG first,
+                // as in arboard: consumers may select the first available format.
+                clipboard_win::raw::set(png_format.get(), &self.png).map_err(|error| {
                     CommandError::new(
                         ErrorKind::ClipboardWriteFailed {
                             detail: error.to_string(),
@@ -150,6 +189,38 @@ impl PreparedImage {
                         format!("无法写入剪贴板：{error}"),
                     )
                 })?;
+                clipboard_win::raw::set_without_clear(clipboard_win::formats::CF_DIBV5, &self.dibv5)
+                    .map_err(|error| {
+                        CommandError::new(
+                            ErrorKind::ClipboardPartlyWritten {
+                                detail: error.to_string(),
+                            },
+                            format!("图片已复制，但部分程序可能无法粘贴：{error}"),
+                        )
+                    })
+            })?;
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = app;
+            request.write_if_current(clipboard_sequence, || {
+                arboard::Clipboard::new()
+                    .and_then(|mut clipboard| {
+                        clipboard.set_image(arboard::ImageData {
+                            width: self.image.width() as usize,
+                            height: self.image.height() as usize,
+                            bytes: self.image.as_raw().into(),
+                        })
+                    })
+                    .map_err(|error| {
+                        CommandError::new(
+                            ErrorKind::ClipboardWriteFailed {
+                                detail: error.to_string(),
+                            },
+                            format!("无法写入剪贴板：{error}"),
+                        )
+                    })
+            })?;
         }
         #[cfg(debug_assertions)]
         eprintln!(
@@ -232,6 +303,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn both_formats_carry_srgb_pixels_from_a_calibrated_display() {
+        let shot = kinshoko_core::desktop::Screenshot {
+            image: RgbaImage::from_pixel(2, 1, image::Rgba([160, 80, 40, 123])),
+            icc: Some(kinshoko_core::fidelity::pin_gate::calibrated_display_icc()),
+        };
+        let original = shot.image.clone();
+        let image = shot.into_srgb().unwrap();
+        assert_ne!(image, original);
+        let prepared = PreparedImage::prepare(&image).unwrap();
+        assert_eq!(
+            image::load_from_memory(&prepared.png).unwrap().into_rgba8(),
+            image
+        );
+        let [r, g, b, a] = image.get_pixel(0, 0).0;
+        assert_eq!(&prepared.dibv5[124..], &[b, g, r, a, b, g, r, a]);
+        assert_eq!(a, 123);
+    }
+
+    #[test]
     fn prepared_formats_keep_transparent_rgb_alpha_and_bottom_up_orientation() {
         let image = RgbaImage::from_fn(3, 2, |x, y| {
             image::Rgba([
@@ -259,6 +349,99 @@ mod tests {
                 .to_rgba8(),
             image
         );
+    }
+}
+
+#[cfg(test)]
+mod request_tests {
+    use super::*;
+
+    #[test]
+    fn history_copy_registers_before_loading_the_capture() {
+        let source = include_str!("mod.rs")
+            .split_once("async fn copy_capture(")
+            .unwrap()
+            .1;
+        let (before, worker) = source.split_once("blocking::command").unwrap();
+        assert!(before.contains("CopyRequest::begin()"));
+        assert!(worker.contains("copy_capture_image(&app, &id, request)"));
+        assert!(include_str!("pins/commands.rs").contains("commit_for(app, request)"));
+    }
+
+    #[test]
+    fn capture_pin_forwards_the_menu_request_through_conversion() {
+        let menu = include_str!("pins/menu_actions.rs");
+        assert!(menu.contains("copy_capture_image(&app, &capture_id, request)"));
+        assert!(menu.contains("copy_to_clipboard(app, &image, request)"));
+    }
+
+    #[test]
+    fn confirmed_selection_registers_only_copy_before_dispatch() {
+        let finish = include_str!("capture/finish.rs");
+        let (before, worker) = finish.split_once("blocking::command").unwrap();
+        assert!(before.contains("matches!(action, CaptureAction::Copy).then(CopyRequest::begin)"));
+        assert!(worker.contains(".commit_for("));
+    }
+
+    #[test]
+    fn pending_history_pin_and_selection_cannot_replace_new_clipboard_contents() {
+        let latest = Mutex::new(0);
+        let history = CopyRequest::start(&latest, || Some(42));
+        let pin = CopyRequest::start(&latest, || Some(42));
+        let selection = CopyRequest::start(&latest, || Some(42));
+        // Even before the selection writes, neither earlier worker may commit.
+        for pending in [pin, history] {
+            assert!(
+                pending
+                    .write_if_current(|| Some(42), || panic!("stale capture"))
+                    .is_err()
+            );
+        }
+        // Another application copies text while the selection is being encoded.
+        assert!(
+            selection
+                .write_if_current(|| Some(43), || panic!("text overwritten"))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn late_copy_cannot_overwrite_a_newer_request_even_with_the_same_sequence() {
+        let latest = Mutex::new(0);
+        let first = CopyRequest::start(&latest, || Some(42));
+        let second = CopyRequest::start(&latest, || Some(42));
+        let mut writes = Vec::new();
+        second
+            .write_if_current(
+                || Some(42),
+                || {
+                    writes.push("second");
+                    Ok(())
+                },
+            )
+            .unwrap();
+        let result = first.write_if_current(
+            || Some(42),
+            || {
+                writes.push("first");
+                Ok(())
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(writes, ["second"]);
+    }
+
+    #[test]
+    fn changed_or_unavailable_clipboard_sequence_never_starts_the_write() {
+        let latest = Mutex::new(0);
+        for (before, locked) in [(Some(42), Some(43)), (Some(42), None), (None, None)] {
+            let request = CopyRequest::start(&latest, || before);
+            let result = request.write_if_current(|| locked, || panic!("clipboard cleared"));
+            assert!(matches!(
+                result.unwrap_err().kind(),
+                ErrorKind::ClipboardWriteFailed { .. }
+            ));
+        }
     }
 }
 

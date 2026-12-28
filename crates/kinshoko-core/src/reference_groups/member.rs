@@ -264,7 +264,7 @@ impl GroupMember {
 }
 
 /// 组内截图的文件名只用成员身份加 `.png`：不接受能跳出目录的字符。
-pub(super) fn valid_capture_file(name: &str) -> bool {
+pub(crate) fn valid_capture_file(name: &str) -> bool {
     name.strip_suffix(".png").is_some_and(|stem| {
         !stem.is_empty()
             && stem

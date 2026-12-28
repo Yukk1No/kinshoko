@@ -76,9 +76,19 @@ export function InspectorNote({
   };
 
   return (
-    <section className="insp-sec k-note" ref={section}>
+    <section
+      className="insp-sec k-note"
+      ref={section}
+      onBlur={(e) => {
+        if (discardRequest) return;
+        if (e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget)) return;
+        if (composition.current) composition.current.saveAfterEnd = "blur";
+        else drafts.save(target, false, commit);
+      }}
+    >
       <label className="selection-note-field">
-        <span className="insp-h">
+        {/* 自己写的备注一眼就看得出是备注，标题只给读屏；来自来源的要写明。 */}
+        <span className={manual === null && sources.length > 0 ? "insp-h" : "insp-h sr-only"}>
           <StickyNote size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
           {manual === null && sources.length > 0 ? t("note.fromSource") : t("note.title")}
         </span>
@@ -109,17 +119,12 @@ export function InspectorNote({
                 drafts.save(target, false, commit);
               }
             }}
-            onBlur={(e) => {
-              if (discardRequest) return;
-              if (e.relatedTarget instanceof Node && section.current?.contains(e.relatedTarget)) return;
-              if (composition.current) composition.current.saveAfterEnd = "blur";
-              else drafts.save(target, false, commit);
-            }}
           />
         </ScrollArea>
       </label>
       {(dirty || manual !== null) && (
-        <div className="selection-actions k-note-acts">
+        // 没有未保存的修改时，“改回来源备注”只在编辑时出现（样式按 `data-dirty` 与焦点决定）。
+        <div className="selection-actions k-note-acts" data-dirty={dirty || undefined}>
           {dirty && (
             <button
               type="button"

@@ -21,6 +21,9 @@ export function useImportNotices({
   warnings = [],
   onSelectTask,
   onShowDestination,
+  directTasks,
+  inView,
+  undo,
   recovery,
   dismissRecovery,
   reimport,
@@ -35,6 +38,11 @@ export function useImportNotices({
   onSelectTask?: (taskId: string) => void;
   /** 去导入的位置（图库与文件夹）看结果。 */
   onShowDestination?: (destination: SaveDestination) => void;
+  /** 松手就直接放进文件夹的任务：没有经过确认，结束的提示带“撤销”。 */
+  directTasks: ReadonlySet<string>;
+  /** 这个位置正显示在眼前，结束的提示不用再带“查看”。 */
+  inView: (destination: SaveDestination) => boolean;
+  undo: (libraryId: string, taskId: string) => void;
   recovery: LibraryRecovery | null;
   dismissRecovery: (recovery: LibraryRecovery) => void;
   /** 把上次中断时撤回的文件重新导入回它们所在的资料库。 */
@@ -47,8 +55,8 @@ export function useImportNotices({
   /** 结果回执是否打开；打开时随导入菜单所选的任务切换。 */
   const [receipt, setReceipt] = useState(false);
   const report = finished?.report ?? null;
-  const latest = useRef({ reimport, onSelectTask, showSealed, onShowDestination });
-  latest.current = { reimport, onSelectTask, showSealed, onShowDestination };
+  const latest = useRef({ reimport, onSelectTask, showSealed, onShowDestination, inView, undo });
+  latest.current = { reimport, onSelectTask, showSealed, onShowDestination, inView, undo };
 
   // 上次导入中断或原文件夹里有不认识的文件：每个图库提示一次，可直接把撤回的文件重新导入回那个图库。
   // biome-ignore lint/correctness/useExhaustiveDependencies(t): 换界面语言不收起重弹这条提示
@@ -94,26 +102,38 @@ export function useImportNotices({
   const shownNotices = useRef(new Map<string, { id: string; key: string } | null>());
   // biome-ignore lint/correctness/useExhaustiveDependencies: 回执列表或独立提示内容变动才更新提示；receipt 只在任务第一次出现时读
   useEffect(() => {
-    const candidates = completions
-      ? completions.map((entry) => ({
-          entry,
-          notice: importNotice(
-            entry.report,
-            entry.libraryName
-              ? t("owner", { library: entry.libraryName, folder: entry.folderName ?? t("unassigned") })
-              : null,
-            entry.warnings.map(describeCommandError),
-          ),
-        }))
-      : finished && standaloneNotice
-        ? [{ entry: finished, notice: standaloneNotice }]
-        : [];
     const seen = noticedTasks();
-    for (const { entry, notice } of candidates) {
+    for (const entry of completions ?? (finished ? [finished] : [])) {
       const { taskId } = entry;
       const existing = shownNotices.current.get(taskId);
       if (existing === null) continue;
+      if (existing === undefined) {
+        // 直接放进去的任务等轮询到完整报告再提示，避免先报隐去张数的临时结果。
+        if ("settled" in entry && directTasks.has(taskId) && !entry.settled) continue;
+        if (seen.has(taskId)) {
+          shownNotices.current.set(taskId, null);
+          continue;
+        }
+        rememberNotice(taskId);
+        if (receipt && taskId === finished?.taskId) {
+          shownNotices.current.set(taskId, null);
+          continue;
+        }
+      }
+      const notice =
+        "warnings" in entry
+          ? importNotice(
+              entry.report,
+              entry.libraryName
+                ? t("owner", { library: entry.libraryName, folder: entry.folderName ?? t("unassigned") })
+                : null,
+              entry.warnings.map(describeCommandError),
+              directTasks.has(taskId) ? entry.folderName?.split(" / ").at(-1) : undefined,
+            )
+          : standaloneNotice;
+      if (!notice) continue;
       const target = entry.destination ?? (entry.libraryId ? { libraryId: entry.libraryId, folderId: null } : null);
+      const direct = target !== null && directTasks.has(taskId);
       const options = (id: () => string) =>
         notice.toast(
           () => {
@@ -121,12 +141,13 @@ export function useImportNotices({
             latest.current.onSelectTask?.(taskId);
             setReceipt(true);
           },
-          target && onShowDestination
+          target && onShowDestination && !(direct && latest.current.inView(target))
             ? () => {
                 toast.close(id());
                 latest.current.onShowDestination?.(target);
               }
             : undefined,
+          direct ? () => latest.current.undo(target.libraryId, taskId) : undefined,
         );
       if (existing !== undefined) {
         if (existing.key !== notice.key) {
@@ -138,22 +159,13 @@ export function useImportNotices({
         }
         continue;
       }
-      if (seen.has(taskId)) {
-        shownNotices.current.set(taskId, null);
-        continue;
-      }
-      rememberNotice(taskId);
-      if (receipt && taskId === finished?.taskId) {
-        shownNotices.current.set(taskId, null);
-        continue;
-      }
       const id: string = toast.show({
         ...options(() => id),
         onClose: () => shownNotices.current.set(taskId, null),
       });
       shownNotices.current.set(taskId, { id, key: notice.key });
     }
-  }, [toast, completions, finished?.taskId, standaloneNotice?.key]);
+  }, [toast, completions, directTasks, finished?.taskId, standaloneNotice?.key]);
   // 安全模式或工作区变化时，别的任务留着的提示无法跟着收起数字，直接收起；所选任务的提示由上面原地更新。
   const selectedTask = finished?.taskId ?? null;
   const conceal = useEffectEvent(() => {

@@ -1,6 +1,7 @@
 // 图库文件的导入确认：位置预填与更换、写入进度、取消与失败，与导出、新建图库共用同一套写法。
 import { beforeEach, expect, it, onTestFinished, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { errorText } from "../ipc/commandError";
 import * as sharePackage from "../ipc/sharePackage";
 import { fakeBackend } from "../test/backend";
 import { SaveDestinationProvider } from "./SaveDestination";
@@ -23,6 +24,7 @@ beforeEach(() => {
     save_memory: NO_MEMORY,
     remember_new_library_parent: null,
     inspect_share_package: {
+      packageId: "preview-A",
       libraryName: "参考",
       imageCount: 1,
       totalBytes: 1024,
@@ -41,13 +43,17 @@ function Remembered() {
   return <output aria-label="记住的位置">{useSaveMemory().value?.newLibraryParent ?? ""}</output>;
 }
 
-async function open(onDone = vi.fn()) {
-  const shown = render(
+function dialog(path: string, onDone = vi.fn()) {
+  return (
     <SaveDestinationProvider safe>
-      <ShareImportDialog path="E:\分享.ksk" onClose={() => {}} onDone={onDone} />
+      <ShareImportDialog path={path} onClose={() => {}} onDone={onDone} />
       <Remembered />
-    </SaveDestinationProvider>,
+    </SaveDestinationProvider>
   );
+}
+
+async function open(onDone = vi.fn()) {
+  const shown = render(dialog("E:\\分享.ksk", onDone));
   await waitFor(() => expect(start().disabled).toBe(false));
   return { ...shown, onDone };
 }
@@ -79,7 +85,7 @@ it("位置预填图片文件夹；更换后按新位置导入，并记住这次�
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "更换存放位置" }));
 
   const { writing, args } = await importing();
-  expect(args).toMatchObject({ path: "E:\\分享.ksk", parent: "E:\\画集", name: "参考 2" });
+  expect(args).toMatchObject({ path: "E:\\分享.ksk", packageId: "preview-A", parent: "E:\\画集", name: "参考 2" });
   await act(async () => writing.resolve({ id: "N", name: "参考 2", root: "E:\\画集\\参考 2" }));
   expect(onDone).toHaveBeenCalledWith("已导入为新图库：参考 2");
   expect(fake.calls("remember_new_library_parent").map((call) => call.args)).toEqual([{ parent: "E:\\画集" }]);
@@ -107,6 +113,12 @@ it("写入时只认这一次导入的进度，可以取消；取消不当失败�
   expect(bar.value).toBe(50);
 
   fireEvent.click(screen.getByRole("button", { name: "取消导入" }));
+  await act(async () => {});
+  const cancelling = screen.getByRole<HTMLButtonElement>("button", { name: "正在取消…" });
+  expect(cancelling.disabled).toBe(true);
+  fireEvent.click(cancelling);
+  expect(start().disabled).toBe(true);
+  expect(bar.isConnected).toBe(true);
   expect(fake.calls("cancel_share_package").map((call) => call.args)).toEqual([{ operationId: args.operationId }]);
   await act(async () => writing.reject({ code: "fileExportCancelled" }));
   expect(screen.queryByRole("progressbar")).toBeNull();
@@ -133,4 +145,92 @@ it("进度监听还没注册完就关掉，注册完后照样退订", async () =
   const stop = vi.fn();
   await act(async () => registration.resolve(stop));
   expect(stop).toHaveBeenCalledTimes(1);
+});
+
+const nameField = () => screen.getByRole<HTMLInputElement>("textbox");
+const edit = (value: string) => fireEvent.change(nameField(), { target: { value } });
+
+async function pendingSuggestion() {
+  const suggestion = Promise.withResolvers<string>();
+  fake.on("suggest_share_library_name", () => suggestion.promise);
+  const shown = render(dialog("A.ksk"));
+  await waitFor(() => expect(nameField().disabled).toBe(false));
+  expect(fake.calls("suggest_share_library_name").at(-1)?.args).toEqual({ base: "参考" });
+  return { ...shown, suggestion };
+}
+
+it("建议名晚到，导入仍用手填的名称", async () => {
+  const { suggestion } = await pendingSuggestion();
+  edit(" 手填 ");
+  await act(async () => suggestion.resolve("参考 2"));
+  expect(nameField().value).toBe(" 手填 ");
+  expect((await importing()).args).toMatchObject({ path: "A.ksk", parent: "D:\\图片", name: "手填" });
+});
+
+it("手填后清空，建议名晚到也不再填入", async () => {
+  const { suggestion } = await pendingSuggestion();
+  edit("手填");
+  edit("");
+  await act(async () => suggestion.resolve("参考 2"));
+  expect(nameField().value).toBe("");
+  expect(start().disabled).toBe(true);
+});
+
+it("读取建议名失败时提示原因，保留手填名称并可提交", async () => {
+  const { suggestion } = await pendingSuggestion();
+  edit("手填");
+  const failure = { code: "fileWriteFailed", detail: "E:" };
+  await act(async () => suggestion.reject(failure));
+  expect(screen.getByRole("alert").textContent).toBe(errorText(failure));
+  expect(nameField().value).toBe("手填");
+  expect((await importing()).args).toMatchObject({ path: "A.ksk", name: "手填" });
+});
+
+it("换同名包时清掉草稿，忽略前一个包的建议；重开同一路径重新读取", async () => {
+  const { suggestion, rerender, unmount } = await pendingSuggestion();
+  edit("旧草稿");
+  fake.on("suggest_share_library_name", "参考 3");
+  rerender(dialog("B.ksk"));
+  expect(start().disabled).toBe(true);
+  await screen.findByDisplayValue("参考 3");
+  await act(async () => suggestion.resolve("参考 2"));
+  expect(nameField().value).toBe("参考 3");
+  edit("新草稿");
+  unmount();
+  fake.on("suggest_share_library_name", "参考 4");
+  render(dialog("B.ksk"));
+  await screen.findByDisplayValue("参考 4");
+  expect((await importing()).args).toMatchObject({ path: "B.ksk", name: "参考 4" });
+});
+
+it.each([
+  { sections: ["smartFolders"], warning: "智能文件夹不会导入" },
+  { sections: ["futureInternal"], warning: "部分内容不会导入" },
+  { sections: ["smartFolders", "futureInternal"], warning: "智能文件夹等部分内容不会导入" },
+])("跳过 $sections 时不展示内部段名", async ({ sections, warning }) => {
+  fake.on("inspect_share_package", () => ({
+    packageId: "p",
+    libraryName: "参考",
+    imageCount: 1,
+    totalBytes: 100,
+    skippedSections: sections,
+    smartFolderNeeds: [],
+  }));
+  await open();
+  expect(screen.getByText(warning)).toBeTruthy();
+  expect(document.body.textContent).not.toMatch(/smartFolders|futureInternal/);
+});
+
+it("上次取消请求的失败晚于下一次导入，不干扰新任务", async () => {
+  const cancel = Promise.withResolvers<null>();
+  fake.on("cancel_share_package", () => cancel.promise);
+  await open();
+  const first = await importing();
+  fireEvent.click(screen.getByRole("button", { name: "取消导入" }));
+  await act(async () => first.writing.reject({ code: "fileExportCancelled" }));
+  const second = await importing();
+  await act(async () => cancel.reject({ code: "fileWriteFailed", detail: "E:" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "取消导入" }).disabled).toBe(false);
+  await act(async () => second.writing.reject({ code: "fileExportCancelled" }));
 });

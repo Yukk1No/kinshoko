@@ -3,8 +3,21 @@ import type { TagLabel } from "../bindings/TagLabel";
 import { Highlight, type ComboboxOption } from "../ui/Combobox";
 import { tagName } from "./tagLabel";
 import { i18n } from "../i18n";
+import { errorText } from "../ipc/commandError";
+import type { CandidateState } from "./useCandidates";
 
 export type TagOption = ComboboxOption & { tag: TagLabel };
+
+/** Combobox 在没有可选标签时显示这一行。等待和视角作废时都不下结论。 */
+export function candidateHint(state: CandidateState, noMatch: string) {
+  if (state.status === "ready") return noMatch;
+  if (state.status === "failed")
+    return (
+      <span role="alert" className="k-error-text">
+        {i18n.t("search:candidatesFailed", { error: errorText(state.error) })}
+      </span>
+    );
+}
 
 /** Keep the backend's order and identity. Only compare names within a category. */
 export function searchTagOptions(candidates: Candidate[], query: string): TagOption[] {

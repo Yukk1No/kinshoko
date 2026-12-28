@@ -101,7 +101,16 @@ pub enum CaptureMoveReceipt {
     },
 }
 
-/// 一次换位置的事实（不经安全视角）。应用壳据此投影回执、写记忆与发通知。
+/// 同一个结果可以来自这次执行，也可以来自已应用的记录。只有这次做完才记住保存目标。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MoveOrigin {
+    /// 包括首次确认原位置、接着日志做完和仍在等待的请求。
+    Execution,
+    /// 已经做完过，只按记录回答。
+    AppliedRecord,
+}
+
+/// 一次换位置的事实（不经安全视角）。应用壳据此投影回执与发通知。
 #[derive(Debug, Clone, PartialEq)]
 pub enum MoveOutcome {
     Moved {
@@ -240,6 +249,16 @@ impl CaptureMoves {
         host: &impl MoveHost,
         request: &CaptureMoveRequest,
     ) -> Result<MoveOutcome, CaptureMoveError> {
+        let (outcome, _) = self.run_with_origin(host, request)?;
+        Ok(outcome)
+    }
+
+    /// 需要在成功后记住位置时，在同一请求的串行区内一并判定结果的来源。
+    pub fn run_with_origin(
+        &self,
+        host: &impl MoveHost,
+        request: &CaptureMoveRequest,
+    ) -> Result<(MoveOutcome, MoveOrigin), CaptureMoveError> {
         if !journal::valid_request(&request.request_id) {
             return Err(CaptureMoveError::Conflict);
         }
@@ -271,12 +290,13 @@ impl CaptureMoves {
         &self,
         host: &impl MoveHost,
         request: &CaptureMoveRequest,
-    ) -> Result<MoveOutcome, CaptureMoveError> {
+    ) -> Result<(MoveOutcome, MoveOrigin), CaptureMoveError> {
+        let executed = |outcome| (outcome, MoveOrigin::Execution);
         match journal::load(&self.root, &request.request_id)? {
             Some(Loaded::Unknown) => {
-                return Ok(MoveOutcome::Pending {
+                return Ok(executed(MoveOutcome::Pending {
                     reason: reason(MovePending::UnknownJournal),
-                });
+                }));
             }
             Some(Loaded::Known(journal)) => {
                 if journal.placement_id != request.placement_id
@@ -285,13 +305,13 @@ impl CaptureMoves {
                     return Err(CaptureMoveError::Conflict);
                 }
                 match journal.decision {
-                    Decision::Committed => return Ok(self.complete(host, &journal)),
+                    Decision::Committed => return Ok(executed(self.complete(host, &journal))),
                     // 上次在决定前停下：撤回后按新的一次处理（凭据仍要有效）。
                     Decision::Prepared => {
                         if let Err(error) = self.roll_back(host, &journal) {
-                            return Ok(MoveOutcome::Pending {
+                            return Ok(executed(MoveOutcome::Pending {
                                 reason: reason(error),
-                            });
+                            }));
                         }
                     }
                 }
@@ -299,8 +319,16 @@ impl CaptureMoves {
             None => {}
         }
         if let Some(done) = self.already_done(host, request)? {
-            return Ok(done);
+            return Ok((done, MoveOrigin::AppliedRecord));
         }
+        self.start(host, request).map(executed)
+    }
+
+    fn start(
+        &self,
+        host: &impl MoveHost,
+        request: &CaptureMoveRequest,
+    ) -> Result<MoveOutcome, CaptureMoveError> {
         let source_id = self
             .credentials
             .library_of(&request.placement_id)

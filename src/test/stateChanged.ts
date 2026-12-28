@@ -14,9 +14,9 @@ export async function pushStateChanged(topics: readonly StateTopic[]) {
 export function trackTopicSubscriptions() {
   let active = 0;
   const subscribe = stateTopics.subscribe;
-  const spy = vi.spyOn(stateTopics, "subscribe").mockImplementation((listener: StateTopicListener) => {
+  const spy = vi.spyOn(stateTopics, "subscribe").mockImplementation((listener: StateTopicListener, onMissed) => {
     active++;
-    const stop = subscribe(listener);
+    const stop = subscribe(listener, onMissed);
     let stopped = false;
     return () => {
       if (stopped) return;

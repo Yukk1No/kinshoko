@@ -17,6 +17,187 @@
   inset: 0;
 }
 
+/* 钉图菜单（PinMenu.tsx，规格见 design/ui-system/components.md「钉图右键菜单」）。
+   外面这一层只接方向键，不影响菜单列表的排列。 */
+
+.pin-menu {
+  display: contents;
+}
+
+/* 顶部凹槽：连菜单的边 1 与内边距 6，菜单宽 252 起，仍在菜单的 260 上限之内。 */
+
+.pin-slot {
+  box-sizing: border-box;
+  min-width: 238px;
+  padding: 3px;
+  border-radius: var(--r-ctl);
+  background: var(--pin-slot);
+  box-shadow: var(--pin-slot-edge);
+}
+
+.k-popup[data-k-level] .pin-keys {
+  display: grid;
+  grid-template-columns: 1fr 1fr 9px 1fr 1fr;
+  gap: 0;
+}
+
+.pin-keys-rule {
+  place-self: center;
+  width: 1px;
+  height: 16px;
+  background: var(--pin-slot-rule);
+}
+
+.pin-key {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  border-radius: var(--r-ctl-in);
+  outline: none;
+  color: color-mix(in srgb, var(--ink) 82%, transparent);
+  transition:
+    background-color var(--t-fast),
+    box-shadow var(--t-fast),
+    color var(--t-fast);
+}
+
+.pin-key > svg {
+  transition: transform var(--t) var(--spring);
+}
+
+.k-popup[data-k-input="pointer"] .pin-key:hover,
+.k-popup[data-k-input="keyboard"] .pin-key[data-highlighted] {
+  background: var(--paper-2);
+  box-shadow: var(--pin-key-lift);
+  color: var(--ink);
+}
+
+.k-popup .pin-key:active {
+  background: var(--pin-key-press);
+  box-shadow: var(--pin-key-press-edge);
+}
+
+.pin-key:active > svg {
+  transform: scale(0.92);
+}
+
+/* 指针移过来时菜单也会给焦点，只有键盘走到才画焦点环。 */
+
+[data-k-input="keyboard"] .pin-key:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-inset);
+}
+
+.pin-scale {
+  margin: 3px 6px 0;
+  padding: 7px 0 3px;
+  border-top: 1px solid var(--pin-slot-line);
+}
+
+.pin-scale-head {
+  display: flex;
+  justify-content: space-between;
+  margin: 0 2px 1px;
+  color: var(--ink-2);
+  font: 500 12px / 18px var(--font);
+}
+
+.pin-scale-read {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.pin-scale-read[data-peek] {
+  color: var(--accent-strong);
+}
+
+/* 每格从上到下 34 px 都能点，看得见的墨带高 24；笔与触摸按住滑动时页面不接手。 */
+
+.k-popup[data-k-level] .pin-cells {
+  display: flex;
+  flex-direction: row;
+  gap: 0;
+  touch-action: none;
+}
+
+.pin-cell {
+  position: relative;
+  flex: 1;
+  height: 34px;
+  outline: none;
+}
+
+.pin-cell::before {
+  position: absolute;
+  inset: 5px 0;
+  background: linear-gradient(color-mix(in srgb, var(--pin-cell-ink) var(--cell-ink), transparent) 0 0), var(--paper-1);
+  box-shadow: var(--pin-cell-edge);
+  content: "";
+  transition:
+    inset var(--t-fast) var(--spring),
+    border-radius var(--t-fast);
+}
+
+.pin-cell:first-child::before {
+  border-radius: var(--r-ctl-in) 0 0 var(--r-ctl-in);
+}
+
+.pin-cell:last-child::before {
+  border-radius: 0 var(--r-ctl-in) var(--r-ctl-in) 0;
+}
+
+/* 两端各向外多留 8 px 可以点。 */
+
+.pin-cell:first-child::after,
+.pin-cell:last-child::after {
+  position: absolute;
+  inset: 0 0 0 -8px;
+  content: "";
+}
+
+.pin-cell:last-child::after {
+  inset: 0 -8px 0 0;
+}
+
+/* 当前一格与指到的一格凸起；当前一格的外圈是强调色。 */
+
+.pin-cell[data-checked] {
+  z-index: 1;
+}
+
+.pin-cell[data-peek] {
+  z-index: 2;
+}
+
+.pin-cell:is([data-peek], [data-checked])::before {
+  inset: 2px 0;
+  border-radius: var(--r-xs);
+  box-shadow: var(--pin-cell-lift);
+}
+
+.pin-cell[data-checked]::before {
+  box-shadow: var(--pin-cell-current);
+}
+
+[data-k-input="keyboard"] .pin-cell:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* “关闭钉图”与上一行隔开 17 px（分隔线 1、行距 4 + 4、这里 4 + 4），免得误关。 */
+
+.k-popup[data-k-level] .k-sep:has(+ .pin-close) {
+  margin-block: 4px;
+}
+
+/* 高对比度下照样看得出十格深浅与当前一格。 */
+@media (forced-colors: active) {
+  .pin-cell {
+    forced-color-adjust: none;
+  }
+}
+
 .capture {
   position: fixed;
   inset: 0;

@@ -12,7 +12,6 @@ const sources = import.meta.glob<string>(["../**/*.tsx", "!../**/*.test.*", "!..
 // 允许手写的文件，各写理由；文件里不再有 <details> 时从这里删掉，否则报过期。
 const NATIVE: Record<string, string> = {
   "src/ui/Disclosure.tsx": "共用的折叠开关自己画的那一份，长期保留",
-  "src/shell/InspectorDetails.tsx": "过渡：详情面板的文件信息由 #1295 重做，合入后换成 Disclosure 并删掉这一条",
 };
 
 /** 手写的 <details> 与 <summary>；标签存进变量、经 createElement 建的由类型与评审把关。 */

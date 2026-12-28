@@ -1,9 +1,10 @@
 // 应用壳设置（#321）：标签外观草稿跨恢复时怎样叠在已接受的设置上。
 import { describe, expect, it } from "vitest";
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { TagDisplay } from "../bindings/TagDisplay";
 import { backend, defaults } from "../settings/SettingsPanel.fixtures";
+import { pushStateChanged } from "../test/stateChanged";
 import { createShellSettings, useShellSettings } from "./useShellSettings";
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -52,6 +53,29 @@ describe("标签外观草稿", () => {
   });
 });
 
+describe("快捷键的注册状态在后台变了", () => {
+  it("离开游戏后有键没注册回来：开着的设置重读，标出原因；下次恢复了又去掉", async () => {
+    const withProblem = (taken: boolean): ShellSettingsView => ({
+      ...defaults,
+      shortcuts: defaults.shortcuts.map((binding) => ({ ...binding, problem: taken ? { kind: "taken" } : null })),
+    });
+    let taken = false;
+    backend({ shell_settings: () => Promise.resolve(withProblem(taken)) });
+    const { result } = renderHook(() => useShellSettings());
+    await waitFor(() => expect(result.current.view?.shortcuts[0].problem).toBeNull());
+    await tick();
+
+    for (taken of [true, false]) {
+      await act(() => pushStateChanged(["shortcuts"]));
+      await waitFor(() =>
+        expect(result.current.view?.shortcuts.map((binding) => binding.problem?.kind ?? null)).toEqual(
+          defaults.shortcuts.map(() => (taken ? "taken" : null)),
+        ),
+      );
+    }
+  });
+});
+
 describe("useShellSettings 加载失败文案", () => {
   it("读取设置失败时经过 errorText 翻译，不直接显示 [object Object]（#716）", async () => {
     backend({
@@ -60,6 +84,6 @@ describe("useShellSettings 加载失败文案", () => {
     const { result } = renderHook(() => useShellSettings());
     await waitFor(() => expect(result.current.loadError).not.toBeNull());
     expect(result.current.loadError).not.toContain("[object Object]");
-    expect(result.current.loadError).toContain("disk error");
+    expect(result.current.loadError).toContain("读写文件失败");
   });
 });

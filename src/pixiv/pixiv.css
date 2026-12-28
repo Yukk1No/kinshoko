@@ -253,7 +253,7 @@
   background: var(--accent-soft);
   color: var(--accent-strong);
   font-size: 12px;
-  font-weight: 700;
+  font-weight: 600;
   line-height: 1;
 }
 .pw-mini-avatar > img {
@@ -318,6 +318,78 @@
   visibility: hidden;
 }
 
+/* 换到别处时，旧的那面盖在上面等新的有内容（HeldViews），再淡掉。 */
+.pw-view[data-held] {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.pw-view[data-held="fading"] {
+  opacity: 0;
+  transition: opacity var(--t-fast) var(--ease);
+}
+
+/* 画师卡片与名片互换：减弱动效时不移动，只留短的淡入淡出（tokens.css 为它留了例外）。 */
+@media (prefers-reduced-motion: reduce) {
+  .pw-view[data-carried] {
+    transition: opacity var(--t-calm) linear;
+  }
+}
+
+/* 一张纸从一头变到另一头时飞的那一层（paperFlight.ts）：画师卡片在两面墙上面、顶上的岛与 Dock 下面；
+   搜索框从 Dock 飞到左上的岛，在它们上面。 */
+.pw-flight {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.pw-flight.is-over-dock {
+  z-index: 9;
+}
+
+.pw-flight-plate {
+  position: absolute;
+  top: 0;
+  left: 0;
+  overflow: hidden;
+}
+
+.pw-flight-plate > [data-face] {
+  position: absolute;
+  top: 0;
+  left: 0;
+  margin: 0;
+  transition: none;
+}
+
+.pw-flight-name {
+  position: absolute;
+  top: 0;
+  left: 0;
+  color: var(--ink);
+  font-weight: 600;
+  line-height: 1.5;
+  transform-origin: 0 0;
+}
+
+.pw-flight.is-over-dock .pw-flight-name {
+  font-weight: 400;
+}
+
+:is(.pw-dir-card, .pw-artist-hero, .pw-result-capsule)[data-flying] {
+  opacity: 0;
+  transition: none;
+}
+
+/* 焦点跟着过来时落在这两处：只给读屏和接下来的 Tab 一个起点，不画焦点环。 */
+:is(.pw-artist-hero-name, .pw-result-capsule):focus {
+  outline: none;
+}
+
 /* ---- 墙 ---- */
 .pw-frame {
   position: relative;
@@ -349,109 +421,91 @@
   position: relative;
 }
 
-.pw-insp-head {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 4px 8px;
-  min-width: 0;
-}
-
-.pw-insp-title {
-  margin: 0;
+/* ---- 订阅作品的详情（src/pixiv/PixivInspectorDetails.tsx）---- */
+/* 排版就是主图库单图的（inspector.css、inspector-specimen.css），这里只有订阅才有的几样。 */
+/* 作品名在画师下面，和图库里的角色、作品同一级。 */
+.pw-insp-name {
+  margin: 2px 0 0;
+  color: var(--ink-2);
+  font-size: 13px;
+  font-weight: 400;
+  line-height: 20px;
   overflow-wrap: anywhere;
 }
-
-.pw-insp-head .pw-insp-actions {
-  align-self: start;
-  gap: 2px;
+/* 有几页、第几页写在尺寸行的空处，看颜色时让给色值。没有尺寸时从左边写起。 */
+.pw-insp-paging {
+  color: var(--ink-2);
 }
-
-.pw-insp-artist {
-  grid-column: 1;
-  overflow-wrap: anywhere;
+.insp-size > .insp-reading:first-child {
+  margin-inline: 0 auto;
+}
+/* 面板窄时先让出近似比例，再让出画幅小框，最后是尺寸（“文件与详情”里还有）。只有一行，不折，看颜色时下面才不会跳。
+   “第 1 页，共 12 页”比“12 页”长得多，让得更早，最窄时自己也收起，不写省略号。 */
+@container insp-selection (width < 305px) {
+  .insp-size:has(.pw-insp-paging[data-long]) > .insp-ratio {
+    display: none;
+  }
+}
+@container insp-selection (width < 275px) {
+  .insp-size:has(.pw-insp-paging[data-long]) > .insp-frame {
+    display: none;
+  }
+}
+@container insp-selection (width < 260px) {
+  .insp-size:has(.pw-insp-paging[data-long]) > .insp-dims {
+    display: none;
+  }
+}
+@container insp-selection (width < 250px) {
+  .insp-size:has(.pw-insp-paging) > .insp-ratio {
+    display: none;
+  }
+}
+@container insp-selection (width < 222px) {
+  .insp-size:has(.pw-insp-paging) > .insp-frame {
+    display: none;
+  }
+}
+@container insp-selection (width < 205px) {
+  .insp-size:has(.pw-insp-paging) > .insp-dims {
+    display: none;
+  }
+}
+@container insp-selection (width < 160px) {
+  .pw-insp-paging[data-long] {
+    display: none;
+  }
+}
+/* 位置一行：内容可以折行，收图图标留在第一行的行尾。 */
+.insp-facts > .pw-insp-place {
+  flex-wrap: nowrap;
+  align-items: flex-start;
+}
+.pw-insp-place > [role="status"] {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-/* 画师名：点进这位画师的作品页。 */
-.pw-insp-link {
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  font-weight: 500;
-  text-decoration: underline;
-  text-decoration-color: var(--line-2);
-  text-underline-offset: 3px;
-  cursor: pointer;
-  overflow-wrap: anywhere;
-}
-
-.pw-insp-link:hover {
-  color: var(--accent-strong);
-  text-decoration-color: currentColor;
-}
-
-.pw-insp-link:focus-visible {
-  border-radius: var(--r-s);
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-
-.pw-insp-head > details {
-  grid-column: 2;
-  grid-row: 2;
-  text-align: end;
-}
-.pw-insp-head summary {
-  margin-inline-start: auto;
-}
-.pw-insp-task {
-  display: grid;
-  gap: 8px;
+  gap: 0 8px;
   min-width: 0;
-}
-.pw-insp-choices,
-.pw-insp-page,
-.pw-insp-receipt {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 10px;
   overflow-wrap: anywhere;
 }
-.pw-insp-page {
-  justify-content: space-between;
-  min-height: 34px;
+/* 收齐后的勾占着收图图标的位置。 */
+.pw-insp-done {
+  display: grid;
+  place-items: center;
+  width: var(--h-xs);
+  height: var(--h-xs);
+  color: var(--ink-2);
 }
-.pw-insp-choices .k-btn {
-  flex: 1 1 auto;
-  padding-inline: 10px;
-  white-space: normal;
-  height: auto;
-  min-height: 34px;
-}
-.pw-insp-receipt span {
+.pw-insp-writing {
   display: inline-flex;
-  align-items: center;
-  gap: 4px;
 }
-.pw-insp-receipt span svg {
-  flex: none;
+/* 图标还在时，转圈叠在右上角。 */
+.k-icon-btn:has(> svg + .pw-insp-writing) {
+  position: relative;
 }
-.pw-insp-choices:empty,
-.pw-insp-receipt:empty {
-  display: none;
-}
-.pw-insp-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.k-icon-btn > svg + .pw-insp-writing {
+  position: absolute;
+  inset: 1px 1px auto auto;
 }
 
 /* ---- 读取状态与提示 ---- */
@@ -482,7 +536,7 @@
 .pw-artists {
   display: grid;
   /* 一格和墙上的一列一样宽（`--pw-column`，由墙的密度给）。 */
-  grid-template-columns: repeat(auto-fill, minmax(var(--pw-column), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--pw-column)), 1fr));
   align-content: start;
   gap: 8px;
   margin: 0;
@@ -490,45 +544,7 @@
   list-style: none;
 }
 
-.pw-artist {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 4px;
-  width: 100%;
-  min-height: 64px;
-  padding: 12px;
-  border: 0;
-  border-radius: var(--r);
-  background: var(--surface);
-  box-shadow: var(--shadow-raise);
-  color: var(--ink);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-  transition: background-color var(--t-fast) var(--ease);
-}
-
-.pw-artist:hover {
-  background: var(--hover);
-}
-
-.pw-artist:active {
-  background: var(--press);
-}
-
-.pw-artist:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: var(--focus-offset);
-}
-
-.pw-artist-name {
-  max-width: 100%;
-  font-weight: 600;
-  overflow-wrap: anywhere;
-}
-
-/* 搜索到的画师：一格名字，旁边关注。结果套在滚动区里（src/ui/ScrollArea.tsx），外框占住剩下的高度。 */
+/* 搜索画师与目录共用卡片，外框占住剩下的高度。 */
 .pw-results-area {
   flex: 1;
 }
@@ -546,12 +562,6 @@
 .pw-results .pw-artists {
   flex: none;
   overflow: visible;
-}
-
-.pw-artist-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
 }
 
 /* ---- 收好的图飞向图标轨上的图库图标（#448，src/pixiv/flyToLibrary.ts）。放在 `.fx-layer` 里。 ---- */

@@ -5,6 +5,7 @@ import { cssRule } from "../ui/cssRule";
 import { tipText } from "../test/tip";
 import { emit } from "@tauri-apps/api/event";
 import type { TaggingStatus } from "../bindings/TaggingStatus";
+import { AutoTaggingSettings } from "../settings/AutoTaggingSettings";
 import { TaggingActivity } from "./TaggingActivity";
 import { TaggingFeedbackProvider } from "./TaggingFeedbackProvider";
 import { fakeBackend } from "../test/backend";
@@ -82,6 +83,44 @@ afterEach(() => {
 });
 
 describe("缩放滑块左边的打标图标", () => {
+  it("设置和圆钮在收图、核对、暂停与比例回退时都只报本轮完成数，核准后才显示剩余", async () => {
+    backend(running(55, 3, 186));
+    fake.on("tagging_models", { model: "PixAI", selected: null, options: [] });
+    render(
+      <TaggingFeedbackProvider onOpenSettings={() => {}}>
+        <TaggingActivity collapsed={false} />
+        <AutoTaggingSettings hasLibrary />
+      </TaggingFeedbackProvider>,
+    );
+    await screen.findByRole("button", { name: "暂停自动标签：还剩 186 张" });
+    const row = () => screen.getByRole("listitem", { name: "状态" }).textContent;
+    const update = (revision: number, inputOpen: boolean, progress: number | null, paused = false) =>
+      act(() =>
+        emit("tagging-status", {
+          ...(paused ? { state: "paused" } : running(55, 3, revision < 4 ? 186 : 900)),
+          feedback: { revision, wave: { id: "w", inputOpen, tagged: 3, progress }, last: null },
+        }),
+      );
+    const checkDone = () => {
+      expect(row()).toContain("已完成 3 张");
+      expect(row()).not.toContain("还剩");
+      expect(icon()?.getAttribute("aria-label")).toBe("暂停自动标签：正在自动加标签，已完成 3 张");
+    };
+    await update(1, true, 0.5);
+    checkDone();
+    await update(2, false, null);
+    checkDone();
+    await update(3, false, null, true);
+    expect(row()).toContain("已暂停，已完成 3 张");
+    expect(icon()?.getAttribute("aria-label")).toBe("继续自动标签：已暂停，已完成 3 张");
+    await update(4, false, 0);
+    expect(row()).toContain("已完成 3 张，还剩 900 张");
+    expect(icon()?.getAttribute("aria-label")).toBe("暂停自动标签：还剩 900 张");
+    await update(5, false, 0.4);
+    await update(6, false, 0.3);
+    checkDone();
+  });
+
   it("打标时显示还剩几张，点击暂停（#475），不打开设置", async () => {
     backend(running(128, 0, 88));
     const { onOpenSettings } = mount();
@@ -166,7 +205,7 @@ describe("缩放滑块左边的打标图标", () => {
   it.each<[string, TaggingStatus, string]>([
     ["下载", downloading(450_000_000), "正在下载自动标签模型 45%"],
     ["加载模型", { state: "starting" }, "正在加载自动标签模型"],
-    ["校验模型", { state: "preparing", model: "PixAI" }, "正在校验自动标签模型"],
+    ["校验模型", { state: "preparing", model: "PixAI" }, "正在核对自动标签模型"],
   ])("%s时显示并写出进度，点击暂停", async (_, status, text) => {
     backend(status);
     mount();
@@ -212,6 +251,14 @@ describe("缩放滑块左边的打标图标", () => {
     expect(document.querySelector(".k-tagging-arc")).toBeNull();
   });
 
+  // 底圈和弧同色时，按钮大小下看不出弧，又是一整圈。
+  it("弧停着等比例时底圈不换成强调色，由弧自己明暗；没有弧时才整圈明暗", () => {
+    const busy = '[data-activity="busy"][data-pending]';
+    expect(floats).not.toMatch(/\[data-pending\] \.k-tagging-track\s*[,{]/);
+    expect(cssRule(floats, `${busy} .k-tagging-track:only-child`).stroke).toBe("var(--accent)");
+    expect(cssRule(floats, `${busy} .k-tagging-arc`).animation).toMatch(/^k-tagging-arc-breathe /);
+  });
+
   it("多选收起时右上角是迷你进度环", async () => {
     backend(running(10, 1, 1));
     mount(vi.fn(), true);
@@ -229,7 +276,7 @@ describe("缩放滑块左边的打标图标", () => {
 
   // 停住、等画师处理的状态留一个静止图标：关掉通知后仍能从这里去设置。
   it.each<[string, TaggingStatus, RegExp]>([
-    ["没有可用设备", { state: "noDevice", reasons: [{ code: "system", detail: "没有独立显卡" }] }, /自动标签不可用/],
+    ["没有可用设备", { state: "noDevice", reasons: [{ code: "taggingNoGpu" }] }, /自动标签不可用/],
     ["出错", { state: "failed", reason: { code: "system", detail: "超时" } }, /自动标签出错/],
   ])("%s时留一个静止图标，点开去设置", async (_, status, name) => {
     const onOpenSettings = vi.fn();
@@ -325,7 +372,7 @@ describe("完成类通知", () => {
   });
 
   it.each<[string, TaggingStatus]>([
-    ["出错", { state: "failed", reason: { code: "system", detail: "下载失败：超时" } }],
+    ["出错", { state: "failed", reason: { code: "message", message: "下载失败：超时" } }],
     ["中断回到需要下载", needsDownload(500_000_000)],
   ])("下载%s不算下载完成", async (_, next) => {
     backend(downloading(100));
@@ -349,42 +396,42 @@ describe("完成类通知", () => {
 describe("出错与不可用的通知去重", () => {
   it("出错时写出原因、不自动消失；后端反复重试时同一个原因只弹一次", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    backend({ state: "failed", reason: { code: "system", detail: "下载失败：超时" } });
+    backend({ state: "failed", reason: { code: "message", message: "下载失败：超时" } });
     mount();
     expect((await screen.findByRole("alert")).textContent).toContain("自动标签出错：下载失败：超时");
-    await push({ state: "failed", reason: { code: "system", detail: "下载失败：超时" } });
-    await push({ state: "failed", reason: { code: "system", detail: "下载失败：超时" } });
+    await push({ state: "failed", reason: { code: "message", message: "下载失败：超时" } });
+    await push({ state: "failed", reason: { code: "message", message: "下载失败：超时" } });
     await act(async () => {
       vi.advanceTimersByTime(60_000);
     });
     expect(shown(/下载失败：超时/)).toBe(1);
 
-    await push({ state: "failed", reason: { code: "system", detail: "磁盘已满" } });
+    await push({ state: "failed", reason: { code: "message", message: "磁盘已满" } });
     await waitFor(() => expect(shown(/磁盘已满/)).toBe(1));
   });
 
   it("重试经过加载、打标或下载再失败时，同一个原因也只弹一次；打完一轮后再出错重新报", async () => {
-    backend({ state: "failed", reason: { code: "system", detail: "打标子进程崩溃" } });
+    backend({ state: "failed", reason: { code: "message", message: "打标子进程崩溃" } });
     mount();
     await waitFor(() => expect(shown(/打标子进程崩溃/)).toBe(1));
     await push({ state: "starting" });
     await push(running(0));
-    await push({ state: "failed", reason: { code: "system", detail: "打标子进程崩溃" } });
+    await push({ state: "failed", reason: { code: "message", message: "打标子进程崩溃" } });
     await push(downloading(10));
-    await push({ state: "failed", reason: { code: "system", detail: "打标子进程崩溃" } });
+    await push({ state: "failed", reason: { code: "message", message: "打标子进程崩溃" } });
     expect(shown(/打标子进程崩溃/)).toBe(1);
 
     await push(idle(0));
-    await push({ state: "failed", reason: { code: "system", detail: "打标子进程崩溃" } });
+    await push({ state: "failed", reason: { code: "message", message: "打标子进程崩溃" } });
     await waitFor(() => expect(shown(/打标子进程崩溃/)).toBe(2));
   });
 
   it("不可用时写出原因、不自动消失；本次启动内同一个原因只弹一次", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
-    backend({ state: "noDevice", reasons: [{ code: "system", detail: "内存不足" }] });
+    backend({ state: "noDevice", reasons: [{ code: "message", message: "内存不足" }] });
     mount();
     await waitFor(() => expect(toasts()).toEqual(["自动标签不可用：内存不足"]));
-    await push({ state: "noDevice", reasons: [{ code: "system", detail: "内存不足" }] });
+    await push({ state: "noDevice", reasons: [{ code: "message", message: "内存不足" }] });
     await act(async () => {
       vi.advanceTimersByTime(60_000);
     });
@@ -393,8 +440,8 @@ describe("出错与不可用的通知去重", () => {
     fireEvent.click(screen.getByRole("button", { name: "关闭提示" }));
     await waitFor(() => expect(shown(/内存不足/)).toBe(0));
     await push({ state: "starting" });
-    await push({ state: "noDevice", reasons: [{ code: "system", detail: "内存不足" }] });
-    await push({ state: "noDevice", reasons: [{ code: "system", detail: "没有独立显卡" }] });
+    await push({ state: "noDevice", reasons: [{ code: "message", message: "内存不足" }] });
+    await push({ state: "noDevice", reasons: [{ code: "taggingNoGpu" }] });
     await waitFor(() => expect(toasts()).toEqual(["自动标签不可用：没有独立显卡"]));
   });
 });

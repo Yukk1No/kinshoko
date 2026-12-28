@@ -10,6 +10,8 @@ export default {
   expandPane: "展开侧栏",
   collapsePane: "收起侧栏",
   results: "查找结果",
+  /** 主区很窄时查找框收成的一颗钮，读屏念条件个数。 */
+  findWith_other: "查找参考图，已有 {{count, number}} 个条件",
   resultCount_other: "{{count, number}} 张",
   copyOneOnly: "一次只能复制一张",
   /** 查找框里的智能文件夹（docs/design/smart-folders.md 第 5 节）。 */
@@ -17,7 +19,8 @@ export default {
     saveAs: "存为智能文件夹",
     /** 菜单项：先打开对话框。 */
     saveAsItem: "存为智能文件夹…",
-    editing: "编辑{{name}}的条件",
+    /** 查找框前的纸签写不下条件时。 */
+    savedCount_other: "{{count, number}} 个条件",
   },
   empty: {
     container: "这里还没有图片",
@@ -36,7 +39,24 @@ export default {
     label: "详情",
     collapse: "收起详情",
     title: "详情",
-    empty: "选中图片后，这里显示它的标签与出处",
+    empty: "选中图片后，这里显示它的详情",
+    /** 选中的图不在同一个图库。 */
+    across: {
+      title_other: "这 {{count, number}} 张不在同一个图库",
+      reason: "标签和文件夹分图库保存，一次只能整理一个图库里的图。",
+      choose: "选一个图库，只留它的图：",
+      keep_other: "只留这 {{count, number}} 张",
+      several_other: "有 {{count, number}} 张在几个图库里都有，请单独选中整理。",
+    },
+    /** 没有选中图片时。 */
+    idle: {
+      all: "全部图片",
+      trash: "回收站",
+      unassigned: "未归类",
+      tags: "常用标签",
+      recent: "最近收进",
+      open: "打开这张图",
+    },
   },
   organizeWaiting: {
     title: "导入完成后再整理",

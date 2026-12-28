@@ -49,6 +49,8 @@ type BackendMirrorOptions<Key extends string, Value> = {
    * （例如按资料库建键的镜像给“vocabulary:资料库 id”，别的资料库变化时不重读）。
    */
   topics?: readonly StateTopic[] | ((key: Key) => readonly StateTopic[]);
+  /** 这些主题会改变可见范围，命中时立即清空旧值再读，不能等节流或在失败时回退。 */
+  clearOnTopics?: readonly StateTopic[];
   /** 每个查询键的主题重读最小间隔。间隔内的事件合成一次重读。 */
   topicThrottleMs?: number;
   /** 测试用的主题总线接缝；产品代码不传，用全应用唯一的 `stateTopics`。 */
@@ -86,11 +88,10 @@ export function createBackendMirror<Key extends string, Value>(
   options: BackendMirrorOptions<Key, Value>,
 ): BackendMirror<Key, Value> {
   const entries = new Map<Key, Entry<Value>>();
+  const throttleMs = options.topicThrottleMs ?? 0;
   const wait = options.wait ?? defaultWait;
-  let audience = 0;
-  let eventGeneration = 0;
-  let eventStop: Unlisten | null = null;
-  let topicStop: Unlisten | null = null;
+  type Attachment = { stop?: Unlisten; stopTopics?: Unlisten };
+  let attachment: Attachment | null = null;
 
   const publish = (key: Key, entry: Entry<Value>, snapshot: MirrorSnapshot<Value>) => {
     if (entries.get(key) !== entry) return;
@@ -114,16 +115,16 @@ export function createBackendMirror<Key extends string, Value>(
     }
   }
 
-  function startRead(key: Key, entry: Entry<Value>) {
+  function startRead(key: Key, entry: Entry<Value>, clear = false) {
     if (entries.get(key) !== entry) return;
     clearTimeout(entry.topicTimer);
     entry.topicTimer = undefined;
-    entry.lastRead = Date.now();
+    if (throttleMs > 0) entry.lastRead = performance.now();
     const generation = ++entry.generation;
     entry.reads++;
     publish(key, entry, {
-      ...entry.snapshot,
-      loading: entry.snapshot.value === null,
+      ...(clear ? EMPTY : entry.snapshot),
+      loading: clear || entry.snapshot.value === null,
       refreshing: true,
     });
     void readOnce(key, entry, generation).then((result) => {
@@ -162,7 +163,12 @@ export function createBackendMirror<Key extends string, Value>(
       if (entry) startRead(key, entry);
       return;
     }
-    for (const [name, entry] of entries) startRead(name, entry);
+    invalidateAll(false);
+  }
+
+  function invalidateAll(clear: boolean) {
+    // 通知中可能退订又重挂，不能把本轮失效交给新建的条目。
+    for (const [name, entry] of [...entries]) startRead(name, entry, clear);
   }
 
   function acceptValue(key: Key, value: Value) {
@@ -177,50 +183,70 @@ export function createBackendMirror<Key extends string, Value>(
     });
   }
 
-  // 键在第一个订阅者到来时进表、最后一个离开时出表，所以表里的键就是仍有订阅者的键。
-  const activeKeys = (): readonly Key[] => [...entries.keys()];
-
   function onTopics(changed: readonly StateTopic[]) {
     const topics = options.topics;
     if (topics === undefined) return;
     const hit = (wanted: readonly StateTopic[]) => wanted.some((topic) => changed.includes(topic));
-    for (const [key, entry] of entries) {
+    for (const [key, entry] of [...entries]) {
       if (!hit(typeof topics === "function" ? topics(key) : topics)) continue;
-      const delay = (options.topicThrottleMs ?? 0) - (Date.now() - entry.lastRead);
-      if (delay <= 0) startRead(key, entry);
+      const clear = options.clearOnTopics !== undefined && hit(options.clearOnTopics);
+      if (clear || throttleMs <= 0) {
+        startRead(key, entry, clear);
+        continue;
+      }
+      // 休眠后系统时间可能回拨，节流只用单调时钟，至多再等一个间隔。
+      const elapsed = performance.now() - entry.lastRead;
+      const delay = Math.max(0, Math.min(throttleMs, throttleMs - elapsed));
+      if (delay === 0) startRead(key, entry);
       else entry.topicTimer ??= setTimeout(() => startRead(key, entry), delay);
     }
   }
 
   function attachEvents() {
-    if (audience !== 1) return;
-    if (options.topics !== undefined) topicStop = (options.topicBus ?? stateTopics).subscribe(onTopics);
+    const session: Attachment = {};
+    attachment = session;
+    const isCurrent = () => attachment === session;
+    const invalidateCurrent = (key?: Key) => {
+      if (isCurrent()) invalidate(key);
+    };
+    if (options.topics !== undefined) {
+      session.stopTopics = (options.topicBus ?? stateTopics).subscribe(
+        (changed) => {
+          if (isCurrent()) onTopics(changed);
+        },
+        () => {
+          // 漏收期间的主题未知，有可见范围限制的镜像按最严情况补读。
+          if (isCurrent()) invalidateAll(Boolean(options.clearOnTopics?.length));
+        },
+      );
+    }
     if (!options.listen) return;
-    const generation = ++eventGeneration;
     let started: Promise<Unlisten> | Unlisten;
     try {
-      started = options.listen(invalidate, acceptValue, activeKeys);
+      started = options.listen(
+        invalidateCurrent,
+        (key, value) => {
+          if (isCurrent()) acceptValue(key, value);
+        },
+        () => (isCurrent() ? [...entries.keys()] : []),
+      );
     } catch {
       return;
     }
-    void Promise.resolve(started).then(
-      (stop) => {
-        if (generation !== eventGeneration || audience === 0) stop();
-        else eventStop = stop;
-      },
-      () => {},
-    );
+    const register = (stop: Unlisten) => {
+      if (isCurrent()) session.stop = stop;
+      else stop();
+    };
+    if (typeof started === "function") register(started);
+    else void started.then(register, () => {});
   }
 
   function detachEvents() {
-    if (audience !== 0) return;
-    const stopTopics = topicStop;
-    topicStop = null;
-    stopTopics?.();
-    eventGeneration++;
-    const stop = eventStop;
-    eventStop = null;
-    stop?.();
+    // 释放函数可能同步重入订阅；先撤销旧回调，只释放这一期的监听。
+    const session = attachment;
+    attachment = null;
+    session?.stopTopics?.();
+    session?.stop?.();
   }
 
   return {
@@ -236,20 +262,21 @@ export function createBackendMirror<Key extends string, Value>(
         };
         entries.set(key, entry);
       }
-      entry.listeners.add(listener);
-      audience++;
-      attachEvents();
-      if (entry.listeners.size === 1) startRead(key, entry);
+      const wrapped = () => listener();
+      entry.listeners.add(wrapped);
+      if (entry.listeners.size === 1) {
+        if (entries.size === 1) attachEvents();
+        startRead(key, entry);
+      }
       return () => {
-        if (!entry.listeners.delete(listener)) return;
-        audience--;
+        if (!entry.listeners.delete(wrapped)) return;
         if (entry.listeners.size === 0) {
           // 取消令牌：这之后回来的读取、等待中的重试都不再交付；下次订阅重新读。
           entry.generation++;
           clearTimeout(entry.topicTimer);
           entries.delete(key);
+          if (entries.size === 0) detachEvents();
         }
-        detachEvents();
       };
     },
     snapshot(key) {

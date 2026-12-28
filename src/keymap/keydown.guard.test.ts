@@ -1,7 +1,9 @@
-import { fireEvent, renderHook } from "@testing-library/react";
+import { act, cleanup, fireEvent, renderHook, screen } from "@testing-library/react";
 import type { RefObject } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ImportControl } from "../library/ImportMenu";
+import { ToastProvider, useToast } from "../ui/Toast";
+import { usePasteShortcut } from "../wall/wallInteractions";
 import { useImportShortcut } from "../workspace/useImportShortcut";
 import { useInspectorShortcut } from "../workspace/useInspectorShortcut";
 import { noOverlayOpen, overlayOpen } from "./overlay";
@@ -105,46 +107,78 @@ describe("共用的“浮层开着”判断", () => {
 });
 
 describe("对话框或菜单开着时，图片墙的快捷键不响应", () => {
-  afterEach(() => document.body.replaceChildren());
+  afterEach(() => {
+    cleanup();
+    document.body.replaceChildren();
+  });
 
   function mountShortcuts() {
     const toggle = vi.fn();
     const files = vi.fn();
+    const paste = vi.fn();
+    const scroller = document.createElement("div");
+    document.body.append(scroller);
     const control = { current: { files } as unknown as ImportControl } satisfies RefObject<ImportControl | null>;
     renderHook(() => {
       useInspectorShortcut(toggle, false);
       useImportShortcut(control, false);
+      usePasteShortcut({ onPaste: paste, viewerOpen: false, getScroller: () => scroller });
     });
     const press = () => {
       fireEvent.keyDown(document.body, { key: "i" });
       fireEvent.keyDown(document.body, { key: "o", ctrlKey: true });
+      fireEvent.keyDown(document.body, { key: "v", ctrlKey: true });
     };
-    return { toggle, files, press };
+    return { toggle, files, paste, press };
   }
 
-  it("没有浮层时 I 与 Ctrl O 都响应", () => {
-    const { toggle, files, press } = mountShortcuts();
+  it("没有浮层时 I、Ctrl+O 和 Ctrl+V 都响应", () => {
+    const { toggle, files, paste, press } = mountShortcuts();
     press();
     expect(toggle).toHaveBeenCalledTimes(1);
     expect(files).toHaveBeenCalledTimes(1);
+    expect(paste).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["success", "error"] as const)("%s 轻提示显示时 Ctrl+V 和 Ctrl+O 立即导入", async (tone) => {
+    const { files, paste, press } = mountShortcuts();
+    const { result } = renderHook(useToast, { wrapper: ToastProvider });
+    act(() => {
+      result.current.show({ title: "导入结果", tone });
+    });
+    await screen.findByText("导入结果");
+    press();
+    expect.soft(paste).toHaveBeenCalledTimes(1);
+    expect.soft(files).toHaveBeenCalledTimes(1);
   });
 
   it.each([
-    ["菜单", "menu", {}],
+    ["右键菜单", "menu", {}],
+    ["智能文件夹条件纸签", "dialog", { class: "k-popup search-lead-card" }],
     ["提醒对话框", "alertdialog", {}],
     ["模态对话框", "dialog", { "aria-modal": "true" }],
     // 行内浮层（查找框的相近标签、别名编辑）不是模态，但这里沿用宽口径（#839 D-K3=A）。
     ["行内浮层", "dialog", {}],
-  ])("%s开着时 I 与 Ctrl O 都不响应", (_name, role, attributes) => {
-    const { toggle, files, press } = mountShortcuts();
+  ])("%s与轻提示同时显示时 I、Ctrl+O 和 Ctrl+V 都不响应", (_name, role, attributes) => {
+    const { toggle, files, paste, press } = mountShortcuts();
+    overlay("dialog", { class: "k-toast", "aria-modal": "false" });
     const element = overlay(role, attributes);
     press();
     expect(toggle).not.toHaveBeenCalled();
     expect(files).not.toHaveBeenCalled();
+    expect(paste).not.toHaveBeenCalled();
 
     element.remove();
     press();
+    expect(paste).toHaveBeenCalledTimes(1);
     expect(toggle).toHaveBeenCalledTimes(1);
     expect(files).toHaveBeenCalledTimes(1);
   });
+});
+
+it("行内重命名和 Dock 的 Esc 由 escapeKey 协调", () => {
+  for (const path of ["../ui/NameInput.tsx", "../ui/Dock.tsx"]) {
+    expect(sources[path], path).not.toMatch(/["']Escape["']/);
+    expect(sources[path], path).toMatch(/\bescapeKey\(/);
+  }
 });

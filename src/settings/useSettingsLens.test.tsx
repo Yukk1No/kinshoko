@@ -2,6 +2,7 @@ import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { emit } from "@tauri-apps/api/event";
 import { useLayoutEffect } from "react";
 import { afterEach, expect, it, vi } from "vitest";
+import { safeModeMirror } from "../state/settings";
 import { fakeBackend } from "../test/backend";
 import { useSettingsLens } from "./useSettingsLens";
 
@@ -66,4 +67,25 @@ it("工作区状态读取失败只报一次，换了报告函数也不重报；�
   await act(async () => {});
   expect(first).toHaveBeenCalledTimes(1);
   expect(second).not.toHaveBeenCalled();
+});
+
+it("开关来回切换和同值范围推送都推进代次，同值校准不重置代次", async () => {
+  fakeBackend.typed({ safe_mode: true });
+  const { view } = committed(vi.fn());
+  await waitFor(() => expect(view.result.current.ready).toBe(true));
+  const start = view.result.current;
+  await act(async () => {
+    await emit("safe-mode-setting", false);
+    await emit("safe-mode-setting", true);
+  });
+  expect(view.result.current.safe).toBe(true);
+  expect(view.result.current.generation).toBeGreaterThan(start.generation);
+  const roundTrip = view.result.current.safeGeneration;
+  await act(async () => {
+    await emit("safe-mode-setting", true);
+  });
+  const confirmed = view.result.current.safeGeneration;
+  expect(confirmed).toBeGreaterThan(roundTrip);
+  await act(async () => safeModeMirror.invalidate());
+  expect(view.result.current.safeGeneration).toBe(confirmed);
 });

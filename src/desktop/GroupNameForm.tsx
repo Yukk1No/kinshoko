@@ -4,7 +4,7 @@ import { escapeKey } from "../keymap/escape";
 import { Tip } from "../ui/Tip";
 
 /**
- * 参考组卡片里的改名（设计系统 TextField“配按钮”）：上方一行字段名与关闭按钮，下面输入框与“保存”
+ * 参考组的改名（设计系统 TextField“配按钮”）：上方一行字段名与关闭按钮，下面输入框与“保存”
  * 并排，同高 32、间距 8。Enter 保存，Esc 或关闭按钮取消。
  */
 export function GroupNameForm({
@@ -25,7 +25,7 @@ export function GroupNameForm({
   onCancel: () => void;
   /** 正在保存：输入框与按钮都不能用。 */
   busy?: boolean;
-  /** 名称可以留空（桌面上的参考组改名：留空回到写新建时间，#588）。 */
+  /** 名称可以留空（参考组改名：留空回到“未命名”）。 */
   allowEmpty?: boolean;
 }) {
   const { t } = useTranslation("desktop", { keyPrefix: "nameForm" });

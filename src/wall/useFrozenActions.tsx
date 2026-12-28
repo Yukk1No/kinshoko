@@ -52,7 +52,9 @@ export function useFrozenActions(o: WallActionsOptions, local: WallMenuActions) 
     putInFolder: (_cards, put) => {
       if (!owner || !allowed()) return;
       void owner.serialize(async (view, same) => {
-        const current = () => same() && options.current.selectionIsCurrent();
+        const current = () => same() && o.selectionIsCurrent();
+        const { libraries } = view.summary;
+        if (libraries.length !== 1 || libraries[0].libraryId !== put.libraryId || !current()) return;
         const changes: FolderChange[] = [];
         let skipped = 0;
         let done = false;
@@ -60,14 +62,14 @@ export function useFrozenActions(o: WallActionsOptions, local: WallMenuActions) 
           skipped = await consumeSelection(view.summary.handle, view.safe, current, async (targets) => {
             changes.push(...(await putTargets(targets, view.safe, put)));
           });
-          done = true;
+          done = current() && !skipped;
         } catch (e) {
           o.onError(i18n.t("wall:notice.organizeFailed", { error: errorText(e) }));
         }
         // 中途失败时，已移走的那部分照样能撤销。
         if (done || changes.length) showPut(toast, put, changes, options);
         if (skipped) o.onNotice(i18n.t("wall:notice.selectionSkipped", { count: skipped }));
-        if (done && put.from !== null && current()) o.onClearSelection();
+        if (done && changes.length && put.from !== null) o.onClearSelection();
         o.onChanged();
       });
     },

@@ -3,7 +3,7 @@ import { ChevronDown } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { Subscription } from "../bindings/Subscription";
 import { CreateLibraryDialog, type CreatedLibrary } from "../library/CreateLibrary";
-import { LibraryPicker, useLibraryRows } from "./compass/libraries";
+import { LibraryPicker, useCurrentLibrary } from "./compass/libraries";
 import { useSubscriptionsContext } from "./useSubscriptions";
 
 /** 几条订阅现在都收进的那个库；收进不同的库时为空。 */
@@ -36,7 +36,7 @@ export function useLibraryChange(targets: () => Subscription[]) {
 export function LibraryChip({ subscription }: { subscription: Subscription }) {
   const { t } = useTranslation("subscriptions");
   const subs = useSubscriptionsContext();
-  const { name, state } = useLibraryRows(subscription.libraryId);
+  const { name, state } = useCurrentLibrary(subscription.libraryId);
   const change = useLibraryChange(() => [subscription]);
   const chip = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);

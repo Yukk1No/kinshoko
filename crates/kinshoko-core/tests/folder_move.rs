@@ -105,3 +105,24 @@ fn without_a_viewed_folder_membership_is_only_added() {
     assert!(matches!(gone, Err(Error::UnknownFolder)));
     assert_eq!(folders(&library, &ids[0]), ["people", "scene"]);
 }
+
+/// 名单打开后有图进了回收站：不能先删原归属，再因目标拒收回收站里的图而漏放。
+#[test]
+fn a_trashed_image_aborts_the_whole_move() {
+    let dir = tempfile::tempdir().unwrap();
+    let (library, ids) = library_with(dir.path(), 2);
+    let original = library.create_folder("original", None).unwrap();
+    let target = library.create_folder("target", None).unwrap();
+    for id in &ids {
+        put(&library, id, &original);
+    }
+    library.edit_batch(&ids[1..], &[ImageEdit::Delete]).unwrap();
+    let result = library.move_to_folder(&ids, &target, Some(&original));
+    library
+        .edit_batch(&ids[1..], &[ImageEdit::Restore])
+        .unwrap();
+    for id in &ids {
+        assert_eq!(folders(&library, id), ["original"]);
+    }
+    assert!(matches!(result, Err(Error::UnknownImage)));
+}

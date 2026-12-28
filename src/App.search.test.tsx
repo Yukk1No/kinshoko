@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { Candidate } from "./bindings/Candidate";
 import type { ConditionTree } from "./bindings/ConditionTree";
 import type { SearchInput } from "./bindings/SearchInput";
@@ -17,13 +17,80 @@ import {
   openLibrary,
 } from "./App.fixtures";
 import type { Args } from "./test/backend";
+import { rejectStateListen } from "./test/rejectStateListen";
 import { chooseOption } from "./test/select";
+import { pushStateChanged } from "./test/stateChanged";
 import "./test/settingsPanel";
 
 describe("查找", () => {
   const box = () => screen.findByRole("combobox", { name: "查找参考图" });
   const lastInput = () => (sent("workspace_resolve").at(-1) as { input: SearchInput }).input;
   const lastQuery = () => (sent("workspace_browse").at(-1) as { query: { conditions: ConditionTree } }).query;
+
+  it("条件解析期间保留旧墙但暂停操作和计数，失败后可重试", async () => {
+    const read = Promise.withResolvers<ConditionTree>();
+    let attempts = 0;
+    backend(library, clean, {
+      workspace_resolve: (args: Args) => (++attempts === 1 ? read.promise : resolved(args.input as SearchInput)),
+    });
+    render(<App />);
+    const input = await box();
+    const card = (await screen.findAllByRole("img"))[0];
+    fireEvent.change(input, { target: { value: "某某" } });
+    fireEvent.click(await screen.findByRole("option", { name: /作者：某某/ }));
+    await waitFor(() => expect(attempts).toBe(1));
+    const count = () => screen.getByRole("status", { name: "查找结果" }).textContent;
+    expect(count()).toBe("…");
+    expect(card.isConnected).toBe(true);
+    expect(card.closest("[inert]")).toBeTruthy();
+    expect(screen.getByRole("list", { name: "查找条件" }).textContent).not.toContain("已删除的标签");
+    fireEvent.keyDown(card, { key: "a", ctrlKey: true });
+    expect(sent("workspace_selection_freeze")).toHaveLength(0);
+    await act(async () => read.reject({ code: "libraryMoveBusy" }));
+    expect(card.closest("[inert]")).toBeTruthy();
+    fireEvent.click(await screen.findByRole("button", { name: "重试" }));
+    await waitFor(() => expect(count()).toBe("2 张"));
+    expect(attempts).toBe(2);
+    expect(lastQuery().conditions).toEqual(resolved(lastInput()));
+    expect(screen.getAllByRole("img")[0].closest("[inert]")).toBeNull();
+  });
+
+  it("去掉第一项时，不拿旧的第一项判断后面的标签是否已删除", async () => {
+    const read = Promise.withResolvers<ConditionTree>();
+    let pause = false;
+    backend(library, clean, {
+      workspace_resolve: (args: Args) => (pause ? read.promise : resolved(args.input as SearchInput)),
+    });
+    render(<App />);
+    const input = await box();
+    fireEvent.change(input, { target: { value: "前一项" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(lastQuery().conditions.conditions).toHaveLength(1));
+    fireEvent.change(input, { target: { value: "某某" } });
+    fireEvent.click(await screen.findByRole("option", { name: /作者：某某/ }));
+    await waitFor(() => expect(lastQuery().conditions.conditions).toHaveLength(2));
+    pause = true;
+    fireEvent.click(screen.getAllByRole("button", { name: "去掉这个条件" })[0]);
+    await waitFor(() => expect(lastInput().conditions).toHaveLength(1));
+    const chips = screen.getByRole("list", { name: "查找条件" });
+    expect(chips.textContent).not.toContain("已删除的标签");
+    await act(async () => read.resolve(resolved(lastInput())));
+    expect(chips.textContent).toContain("作者：某某");
+  });
+
+  it("标签候选读取失败后仍能回车按文字查找", async () => {
+    const read = Promise.withResolvers<Candidate[]>();
+    backend(library, clean, { workspace_candidates: () => read.promise });
+    render(<App />);
+    const input = await box();
+    fireEvent.change(input, { target: { value: "猫耳" } });
+    await waitFor(() => expect(sent("workspace_candidates")).toHaveLength(1));
+    await act(async () => read.reject({ code: "libraryMoveBusy" }));
+    expect(screen.getByRole("option", { name: "查找“猫耳”" })).toBeTruthy();
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(sent("workspace_resolve")).toHaveLength(1));
+    expect(lastInput().conditions).toEqual([{ any: [{ kind: "text", text: "猫耳", dismissed: [] }], negate: false }]);
+  });
 
   it("登记另一个图库保留全局条件，旧候选和旧条件树按代次重新解析", async () => {
     const other = { id: "L2", name: "私人收藏", root: "E:\\私人收藏" };
@@ -269,6 +336,22 @@ describe("近似查找", () => {
     await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
   });
 
+  it("加相近标签的候选读取失败时保留输入，不添加相近判断", async () => {
+    const fake = backend(library);
+    render(<LocalSearchFixture />);
+    await pickBlue();
+    fake.on("search_candidates", () => Promise.reject({ code: "libraryMoveBusy" }));
+    fireEvent.click(screen.getByRole("button", { name: "给“蓝发”加相近标签" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "加相近标签" }));
+    const input = dialog.getByRole<HTMLInputElement>("combobox");
+    fireEvent.change(input, { target: { value: "某" } });
+    expect((await dialog.findByRole("alert")).textContent).toContain("无法读取标签");
+    expect(dialog.queryByText("没有匹配的标签")).toBeNull();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(input.value).toBe("某");
+    expect(sent("set_tag_approx")).toEqual([]);
+  });
+
   it("用“＋”从库内标签里挑一个加为相近标签", async () => {
     backend(library);
     render(<LocalSearchFixture />);
@@ -389,4 +472,47 @@ describe("界面缩放", () => {
     await waitFor(() => expect(sent("set_ui_scale")).toEqual([{ percent: 175 }]));
     await waitFor(() => expect(select.textContent).toBe("175%"));
   });
+});
+
+/** 查找条件没变时，条件树重读后图片墙与目录会再读一次。监听恢复的补读不能比平时的一次 `workspace` 通知更多。 */
+it("有查找条件时状态监听恢复：各命令的读取次数与收到一次 workspace 通知相同", async () => {
+  const WATCHED = ["workspace_resolve", "workspace_browse", "workspace_directories"];
+  const reads = () => WATCHED.map((command) => sent(command).length);
+  const search = async () => {
+    render(<App />);
+    const input = await screen.findByRole("combobox", { name: "查找参考图" });
+    fireEvent.change(input, { target: { value: "某" } });
+    await waitFor(() => expect(sent("workspace_candidates")).toHaveLength(1));
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(sent("workspace_resolve")).toHaveLength(1));
+    await quiet();
+    return reads();
+  };
+  /** 等读取次数稳定下来。 */
+  const quiet = async () => {
+    for (let last = ""; last !== reads().join(); ) {
+      last = reads().join();
+      await act(() => new Promise<void>((resolve) => setTimeout(resolve, 100)));
+    }
+  };
+  const added = async (before: number[]) => {
+    await waitFor(() => expect(sent("workspace_resolve")).toHaveLength(2), { timeout: 5_000 });
+    await quiet();
+    return reads().map((count, i) => count - before[i]);
+  };
+
+  backend(library, clean);
+  const beforeNotice = await search();
+  await act(() => pushStateChanged(["workspace"]));
+  const notice = await added(beforeNotice);
+  expect(notice.every((count) => count > 0)).toBe(true);
+  cleanup();
+
+  backend(library, clean);
+  const gate = rejectStateListen();
+  const beforeRecovery = await search();
+  gate.allow();
+  // 机器忙时读取来得晚，先等够次数，再确认没有多出来的。
+  await waitFor(() => expect(reads().map((count, i) => count - beforeRecovery[i])).toEqual(notice), { timeout: 5_000 });
+  expect(await added(beforeRecovery)).toEqual(notice);
 });

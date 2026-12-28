@@ -112,17 +112,12 @@ fn failed_system_autostart_change_restores_saved_preference() {
 /// 更换（`accelerator` 为 `null` 时清除）一个动作的全局快捷键，立即生效。
 #[tauri::command]
 pub async fn rebind_shortcut(
+    app: AppHandle,
     state: State<'_, ShellState>,
     action: ShortcutAction,
     accelerator: Option<String>,
 ) -> Result<ShellSettingsView, CommandError> {
-    let mut guard = state.0.lock().map_err(CommandError::system)?;
-    let shell = &mut *guard;
-    shell
-        .shortcuts
-        .rebind(&mut shell.settings, action, accelerator.as_deref())
-        .map_err(CommandError::from)?;
-    Ok(shell.view())
+    state.rebind(&app, action, accelerator.as_deref())
 }
 
 /// 设置里录新快捷键期间暂停（`paused` 为 `true`）或恢复全部全局快捷键：

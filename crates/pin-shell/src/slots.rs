@@ -19,10 +19,12 @@ pub(crate) struct Slots {
     visible: usize,
     rects: [Option<ScreenRect>; 2],
     key_areas: [Option<ScreenRect>; 2],
+    frames: [Option<crate::Presented>; 2],
     shown: bool,
     staged: bool,
     /// 等合成器收下的 `swap`：适配器给的序号。
     pending: Option<u64>,
+    committed: Option<u64>,
 }
 
 impl Slots {
@@ -31,9 +33,11 @@ impl Slots {
             visible: 0,
             rects: [None, None],
             key_areas: [None, None],
+            frames: [None, None],
             shown: false,
             staged: false,
             pending: None,
+            committed: None,
         }
     }
 
@@ -81,8 +85,32 @@ impl Slots {
         slot == self.visible && self.shown && old != area
     }
 
+    pub fn record_frame(&mut self, slot: usize, frame: crate::Presented) {
+        self.frames[slot] = Some(frame);
+    }
+
+    pub fn presented(&self) -> Option<crate::Presented> {
+        self.window()?;
+        self.frames[self.visible]
+    }
+
     pub fn pending(&self) -> Option<u64> {
         self.pending
+    }
+
+    pub fn committed(&self, ticket: u64) -> bool {
+        self.committed == Some(ticket)
+    }
+
+    pub fn hide(&mut self) {
+        self.cancel_swap();
+        self.shown = false;
+        self.key_areas = [None, None];
+        self.frames = [None, None];
+    }
+
+    pub fn offscreen(&self) -> bool {
+        !self.shown && self.rects[self.visible].is_some()
     }
 
     pub fn show(&mut self, rect: ScreenRect) {
@@ -102,6 +130,7 @@ impl Slots {
 
     /// 摆备用槽；还没完成的 `swap` 作废。
     pub fn stage(&mut self, rect: ScreenRect) {
+        self.frames[self.standby()] = None;
         self.key_areas[self.standby()] = None;
         self.rects[self.standby()] = Some(rect);
         self.staged = true;
@@ -110,6 +139,10 @@ impl Slots {
 
     /// 作废还没完成的 `swap` 与摆好的备用槽（设备丢失换了 visual，旧的请求不能再换上）。
     pub fn cancel_swap(&mut self) {
+        self.committed = None;
+        self.rects[self.standby()] = None;
+        self.frames[self.standby()] = None;
+        self.key_areas[self.standby()] = None;
         self.pending = None;
         self.staged = false;
     }
@@ -123,14 +156,15 @@ impl Slots {
         Ok(())
     }
 
-    /// 合成器已收下 `ticket` 及以前的请求：换上，返回 `(换下的槽, 换上的槽)`。
+    /// 合成器已收下 `ticket` 对应的请求：换上，返回 `(换下的槽, 换上的槽)`。
     pub fn complete(&mut self, ticket: u64) -> Option<(usize, usize)> {
         let pending = self.pending?;
-        if pending > ticket {
+        if pending != ticket {
             return None;
         }
         self.pending = None;
         self.staged = false;
+        self.committed = Some(ticket);
         let old = self.visible;
         self.visible = 1 - old;
         self.shown = true;
@@ -263,6 +297,15 @@ mod tests {
         assert_eq!(s.key_area(false), Some(next));
         s.set_key_area(1, None);
         assert_eq!(s.key_area(false), None);
+    }
+
+    #[test]
+    fn a_different_receipt_cannot_present_staged_pixels() {
+        let mut s = Slots::new();
+        s.stage(rect(0, 0, 20, 20));
+        s.request_swap(7).unwrap();
+        assert_eq!(s.complete(8), None);
+        assert_eq!(s.pending(), Some(7));
     }
 
     #[test]

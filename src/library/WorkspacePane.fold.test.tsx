@@ -4,7 +4,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 import { tipText } from "../test/tip";
 import { WorkspacePane } from "./WorkspacePane";
-import { props, section, inA, loaded } from "./WorkspacePane.fixtures";
+import { fakeBackend } from "../test/backend";
+import { props, section, inA, loaded, directories, forest, pending } from "./WorkspacePane.fixtures";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -90,4 +91,52 @@ it("普通行在前，智能行按各自父级排序，分支只含祖先", () =
   expect(forest[0].children[1].children[0].id).toBe("d");
   expect(ancestors(parents, "d")).toEqual(new Set(["a", "p"]));
   expect(ancestors(parents, "c")).toEqual(new Set(["p"]));
+});
+
+it.each([false, true])("折起的祖先展开并滚到新建行，焦点已转移时不抢回（%s）", async (moved) => {
+  const write = Promise.withResolvers<string>();
+  fakeBackend.typed({ workspace_directories: directories, create_folder: () => write.promise });
+  localStorage.setItem("kinshoko.sidebar.folded.A", JSON.stringify(["A-root", "A-child"]));
+  const view = await loaded();
+  const scope = inA({ kind: "folderTree", id: "A-child" });
+  view.rerender(<WorkspacePane {...props} scope={scope} />);
+  const menu = within(section("A")).getByRole("button", { name: "人物参考 的操作" });
+  fireEvent.click(menu);
+  fireEvent.click(await screen.findByRole("menuitem", { name: "新建文件夹" }));
+  const input = screen.getByRole("textbox", { name: "新文件夹名称" });
+  input.focus();
+  fireEvent.change(input, { target: { value: "姿势" } });
+  fireEvent.keyDown(input, { key: "Enter" });
+  if (moved) menu.focus();
+  const scroll = vi.spyOn(Element.prototype, "scrollIntoView");
+  try {
+    const data = forest();
+    data.providers[0].sidebar!.folders[0].children[0].children.push({
+      id: "new",
+      name: "姿势",
+      count: 0,
+      children: [],
+    });
+    const refresh = async () => {
+      view.rerender(<WorkspacePane {...props} scope={scope} reloadKey={1} />);
+      expect(pending.length).toBeGreaterThan(1);
+      await act(async () => pending.at(-1)!.resolve(data));
+    };
+    if (moved) await refresh();
+    await act(async () => write.resolve("new"));
+    if (!moved) await refresh();
+    const row = section("A").querySelector("button[data-folder-id='new']");
+    expect(row).toBeTruthy();
+    expect(scroll.mock.contexts).toContain(row);
+    scroll.mockClear();
+    fireEvent(
+      row!.closest("ul")!,
+      Object.assign(new Event("transitionend", { bubbles: true }), { propertyName: "height" }),
+    );
+    expect(scroll.mock.contexts).toContain(row);
+    expect(document.activeElement).toBe(moved ? menu : row);
+    expect(JSON.parse(localStorage.getItem("kinshoko.sidebar.folded.A")!)).toEqual([]);
+  } finally {
+    scroll.mockRestore();
+  }
 });

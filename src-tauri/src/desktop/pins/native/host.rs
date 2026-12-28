@@ -28,9 +28,13 @@ thread_local! {
     static EXITING: Cell<bool> = const { Cell::new(false) };
 }
 
-pub(in crate::desktop) fn shutdown() {
+pub(in crate::desktop) fn shutdown(app: &AppHandle) {
+    if let Some(inbox) = current() {
+        with_existing(app, |o| dispatch(o, inbox.take_for_exit()));
+    }
     EXITING.set(true);
     INBOX.take();
+    courier::drain_for_exit();
     let native = NATIVE.with(|slot| slot.borrow_mut().take());
     if let Some(native) = native
         && !native.renderer().stop_for_exit()
@@ -113,18 +117,22 @@ fn drain(app: &AppHandle) {
     let Some(inbox) = current() else { return };
     // Borrow first. A nested message must leave the entire FIFO for the retry.
     let result = with(app, false, |o| {
-        for event in inbox.take() {
-            let now = Instant::now();
-            match event {
-                Event::Input(input) => o.input(input, now),
-                Event::Render(event) => o.render_event(event, now),
-                Event::Tick(_) => o.tick(now),
-            }
-        }
+        dispatch(o, inbox.take());
         Ok(())
     });
     if result.is_err() {
         inbox.busy();
+    }
+}
+
+fn dispatch(o: &mut Native, events: Vec<Event>) {
+    for event in events {
+        let now = Instant::now();
+        match event {
+            Event::Input(input) => o.input(input, now),
+            Event::Render(event) => o.render_event(event, now),
+            Event::Tick(_) => o.tick(now),
+        }
     }
 }
 
@@ -155,7 +163,7 @@ fn with(
                     let seen = super::Seen {
                         content: v.content,
                         window: v.window,
-                        still: v.still,
+                        presented: if v.still { o.presented_pin(v.id) } else { None },
                         layout_ready: v.still && o.layout_ready(v.id),
                         click_through: v.click_through,
                         hwnd,
@@ -222,7 +230,8 @@ fn build(app: &AppHandle) -> Result<Native, String> {
         }),
     );
     let keys = lock(&state(app).menu).keys.clone();
-    let mut o = Orchestra::with_menu_keys(shell, render, keys);
+    let game = state(app).game_in_front.clone();
+    let mut o = Orchestra::with_gates(shell, render, keys, game);
     if let Some(path) = std::env::var_os(TRACE_ENV) {
         let mut file = std::fs::OpenOptions::new()
             .create(true)

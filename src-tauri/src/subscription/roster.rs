@@ -62,6 +62,21 @@ pub(super) async fn ask_pixiv<R: Runtime, T: Send + 'static>(
     result.map_err(source_failed)
 }
 
+/// 写入只用命令开始时绑定的会话。排队后再核对发起者，缺少账号也拒绝写入。
+pub(super) async fn write_pixiv<R: Runtime, T: Send + 'static>(
+    app: &AppHandle<R>,
+    owner_user_id: Option<String>,
+    write: impl FnOnce(&mut PixivSource, RequestEpoch) -> Result<T, SourceError> + Send + 'static,
+) -> Result<T, CommandError> {
+    let directory = require(app)?.directory.clone();
+    ask_pixiv(app, move |source, epoch| {
+        let owner = owner_user_id.ok_or(SourceError::Cancelled)?;
+        directory.check_browse_owner(epoch, &owner)?;
+        write(source, epoch)
+    })
+    .await
+}
+
 /// 订阅画师（#369）：从画师主页链接或 ID 找到画师。
 #[tauri::command]
 pub async fn subscription_find_artist(

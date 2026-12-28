@@ -263,7 +263,8 @@ export function useWallInteractions<T extends WallItem>({
 
   const pruneTray = useCallback(() => {
     const sel = liveRef.current.selection;
-    if (!sel || sel.preserveTraySelection) return;
+    if (!sel) return;
+    if (sel.onTrayCloseSelection) return sel.onTrayCloseSelection();
     const next = withoutTray(sel.selected, true);
     if (next.size !== sel.selected.size) sel.onSelectionChange(next);
   }, [withoutTray]);
@@ -343,23 +344,24 @@ export function useWallInteractions<T extends WallItem>({
   };
   openByIdRef.current = activateById;
 
+  /** Resolve the selection against the open tray, keeping the outside item in place on screen. */
+  const selectOutsideTray = (id: string, e: Pick<MouseEvent, "shiftKey" | "ctrlKey" | "metaKey">) => {
+    const { selection: sel, tray: curTray, trayIds: curTrayIds } = liveRef.current;
+    if (!sel || !curTray || !curTrayIds.size || curTrayIds.has(id)) return false;
+    prepareTrayClose(id);
+    interactionRef.current.lastPress = null;
+    selectById(id, e, sel.onTrayCloseSelection ?? ((next) => sel.onSelectionChange(withoutTray(next, true))));
+    curTray.onClose();
+    return true;
+  };
+
   const handlersRef = useRef<ItemInteractionHandlers>(null!);
   handlersRef.current = {
     click(id, e) {
-      const { selection: sel, tray: curTray, trayIds: curTrayIds } = liveRef.current;
+      const { selection: sel } = liveRef.current;
       if (!sel) return;
       const state = interactionRef.current;
-      if (curTray && curTrayIds.size && !curTrayIds.has(id)) {
-        prepareTrayClose(id);
-        curTray.onClose();
-        state.lastPress = null;
-        selectById(
-          id,
-          e,
-          sel.preserveTraySelection ? undefined : (next) => sel.onSelectionChange(withoutTray(next, true)),
-        );
-        return;
-      }
+      if (selectOutsideTray(id, e)) return;
       const opens = !(e.ctrlKey || e.metaKey || e.shiftKey) && sel.selected.size === 1 && sel.selected.has(id);
       const at = state.lastPress ?? { at: performance.now(), x: e.clientX, y: e.clientY };
       state.lastPress = null;
@@ -380,7 +382,7 @@ export function useWallInteractions<T extends WallItem>({
       }
       if (e.key === " ") {
         e.preventDefault();
-        selectById(id, e);
+        if (!e.repeat) selectById(id, e);
         return;
       }
       if (isMenuKey(e)) {
@@ -423,7 +425,10 @@ export function useWallInteractions<T extends WallItem>({
       sel.onDragItems(draggedItems, e);
     },
     toggle(id) {
-      selectById(id, { ctrlKey: true, shiftKey: false, metaKey: false });
+      const keys = { ctrlKey: true, shiftKey: false, metaKey: false };
+      if (!selectOutsideTray(id, keys)) selectById(id, keys);
+      // The check takes no Tab stop: hand focus to its item so arrows, Space and Delete work from there.
+      findWallItem(scrollerRef.current, id)?.focus({ preventScroll: true });
     },
   };
 
@@ -443,7 +448,7 @@ export function useWallInteractions<T extends WallItem>({
       if (curTrayIds.size && !target?.closest("[data-wall-item], [data-wall-control], [data-wall-tray]")) {
         leaveTray();
       }
-      if (e.ctrlKey || e.metaKey || e.shiftKey || !sel.selected.size) return;
+      if (e.ctrlKey || e.metaKey || e.shiftKey || !(sel.selectedCount ?? sel.selected.size)) return;
       if (target?.closest("[data-wall-item], [data-wall-control]")) return;
       const el = e.currentTarget;
       if (e.clientX - el.getBoundingClientRect().left >= el.clientWidth) return;
@@ -492,9 +497,15 @@ export function useWallInteractions<T extends WallItem>({
       }
       const at =
         e.target instanceof Element ? e.target.closest<HTMLElement>("[data-wall-item], [data-wall-control]") : null;
+      const unmodified = !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey;
+      // Buttons own their native activation keys. Let page shortcuts bubble from a focused badge.
+      if (unmodified && at?.hasAttribute("data-wall-control") && (e.key === "Enter" || e.key === " ")) {
+        e.stopPropagation();
+        return;
+      }
       const atId = at?.dataset.wallItem ?? at?.dataset.wallControl ?? "";
       const inTray = curTrayIds.size > 0 && curTrayIds.has(atId);
-      if (e.key === "Escape" && curTray && curTrayIds.size && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+      if (unmodified && e.key === "Escape" && curTray && curTrayIds.size) {
         e.preventDefault();
         if (!dropTraySelection()) {
           prepareTrayClose();

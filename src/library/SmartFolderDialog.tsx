@@ -188,7 +188,7 @@ export function SmartFolderDialog({
 
   // 只取要的条件的名称；都是“不要…”，或只有文件夹、日期这类项时起不出名称。
   const fromConditions =
-    tree.value === null
+    tree.value === null || tree.error !== null
       ? ""
       : input.conditions
           .flatMap((c, i) => (c.negate ? [] : (conditionName(c, tree.value?.conditions[i]) ?? [])))
@@ -197,7 +197,8 @@ export function SmartFolderDialog({
   const shownAutomatic =
     useHeld(automatic || null, searching || folder !== null, JSON.stringify([libraryId, safe, lens, lang])) ?? "";
   const name = typed ?? shownAutomatic;
-  const finalName = name.trim() || automatic;
+  // 过渡时显示的旧名称不属于当前条件，只有手写名可以跳过解析。
+  const finalName = typed?.trim() || automatic;
   const ready =
     (!unavailable || (folder?.scopeBase.kind === "unavailable" && scopeKey(scope) === scopeKey(initial))) &&
     (searching || folder?.query.conditions.length === 0) &&

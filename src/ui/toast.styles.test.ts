@@ -34,6 +34,16 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
       expect(cssRule(dialogsCss, selector).gap).toBe("var(--notice-gap)");
   });
 
+  it("浮动详情只留下窄缝时按通知可用宽度折行，撤销仍有完整命中区", () => {
+    expect(rule(".k-toasts").container).toBe("toast-stack / inline-size");
+    const compact = css.split("@container toast-stack (max-width: 220px) {")[1] ?? "";
+    expect(cssRule(compact, ".k-toast-content")["flex-wrap"]).toBe("wrap");
+    expect(cssRule(compact, ".k-toast-text").flex).toBe("1 1 100px");
+    expect(rule(".k-toast-action").flex).toBe("none");
+    expect(rule(".k-toast-action.is-icon").width).toBe("var(--h-sm)");
+    expect(rule(".k-toast-action.is-icon::after").inset).toBe("-8px");
+  });
+
   it("关闭按钮在左上角，不占行内空间，悬停或聚焦时不挤窄文字（#388）", () => {
     expect(rule(".k-toast-close")).toMatchObject({
       position: "absolute",
@@ -48,8 +58,19 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
     expect(rule(".k-toast:is(:hover, :focus-within) .k-toast-close")).toEqual({ opacity: "1" });
   });
 
-  it("出错时常显关闭按钮，叠在后面的提示收起时例外", () => {
-    const error = '.k-toast[data-tone="error"] .k-toast-close';
+  const failure = '.k-toast:is([data-tone="error"], [data-tone="alert"])';
+
+  it("error 和 alert 的操作都用白底细边，悬停时换底色", () => {
+    expect(rule(`${failure} .k-toast-action`)).toMatchObject({
+      background: "var(--surface)",
+      "box-shadow": "inset 0 0 0 1px var(--line-2)",
+      color: "var(--ink)",
+    });
+    expect(rule(`${failure} .k-toast-action:hover`).background).toBe("var(--surface-2)");
+  });
+
+  it("error 和 alert 常显关闭按钮，叠在后面的提示收起时例外", () => {
+    const error = `${failure} .k-toast-close`;
     const behind = ".k-toast:not([data-front], [data-expanded]) .k-toast-close";
     expect(rule(error).opacity).toBe("1");
     expect(rule(behind)).toMatchObject({ opacity: "0", "pointer-events": "none" });
@@ -57,9 +78,14 @@ describe("轻提示是磨砂卡片（设计系统 v3）", () => {
   });
 
   it("和导入任务卡同一处停靠，按图片墙量出的位置；底排浮动件不靠 body:has 写死让位（#388、#609）", () => {
-    expect(rule(".k-toasts").right).toBe("var(--k-notice-right, 18px)");
+    const shared = rule(":is(.k-toasts, .k-task-cards)");
+    expect(shared.right).toBe("min(var(--k-notice-right, 18px), max(18px, 100vw - 18px - var(--notice-min-w)))");
+    expect(shared["max-width"]).toBe("min(100vw - 36px, max(var(--notice-min-w), var(--k-notice-max, 100vw)))");
+    for (const stack of [rule(".k-toasts"), cssRule(dialogsCss, ".k-task-cards")]) {
+      expect(stack.right).toBeUndefined();
+      expect(stack["max-width"]).toBeUndefined();
+    }
     expect(rule(".k-toasts").bottom).toBe("var(--k-notice-bottom, 18px)");
-    expect(cssRule(dialogsCss, ".k-task-cards").right).toBe("var(--k-notice-right, 18px)");
     expect(cssRule(dialogsCss, ".k-task-cards").bottom).toBe(
       "calc(var(--k-notice-bottom, 18px) + var(--k-toast-stack, 0px))",
     );

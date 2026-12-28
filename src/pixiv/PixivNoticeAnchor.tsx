@@ -9,14 +9,14 @@ const CORNERS = ".pw-density:not([data-away]), .pw-tagging:not([data-away])";
 
 /**
  * 订阅页的页面级通知锚点（#959）：综合右下角那一组（图片大小浮岛，圆钮形变升起时连升起的滑条；打标圆钮，#175）、
- * 单独升到 Dock 上方的打标圆钮、罗盘 Dock（含上拉托盘）与查看器 Dock，取最高的上沿让通知停在它上面；
+ * 单独升到 Dock 上方的打标圆钮、罗盘 Dock（含上拉托盘），取最高的上沿让通知停在它上面；
  * 详情面板浮起时通知再让开它的左边界。没登录的空页没有 Dock，只看单独的打标圆钮。
  * 主窗口的打标反馈说订阅页是现在那一页时才接管定位；离开订阅页或卸载时交还，退场页的晚回调不抢写。
  */
 export function PixivNoticeAnchor({ compass, active }: { compass: HTMLElement | null; active: boolean }) {
   const mark = useRef<HTMLSpanElement>(null);
   const inspector = usePixivInspectorContext();
-  const viewerOpen = inspector?.viewerOpen ?? false;
+
   const panel = inspector?.panelFloating ? inspector.panelElement : null;
   const current = useTaggingFeedback("subscriptions")?.active ?? true;
   const on = active && current;
@@ -40,10 +40,6 @@ export function PixivNoticeAnchor({ compass, active }: { compass: HTMLElement | 
         }
       const rows = corners.map((corner) => rowTopOf(corner));
       if (compass) rows.push(rowTopOf(compass));
-      if (viewerOpen) {
-        const dock = host.querySelector<HTMLElement>(".viewer-dock");
-        if (dock) rows.push(box.bottom - dock.getBoundingClientRect().top);
-      }
       const inset = corners.length > 0 ? Math.min(...corners.map(insetOf)) : 24;
       writeNotice(
         "subscriptions",
@@ -59,8 +55,7 @@ export function PixivNoticeAnchor({ compass, active }: { compass: HTMLElement | 
     measure();
     observer.observe(host);
     if (compass) observer.observe(compass);
-    const dock = host.querySelector<HTMLElement>(".viewer-dock");
-    if (dock) observer.observe(dock);
+
     if (panel) observer.observe(panel);
     // 外框不变而底排变了：换档（`data-tier`）、升起或落下（`data-rising`）、让开（`data-away`），或那一组、打标圆钮
     // 重新挂上或拿掉（Dock 的兄弟节点）。看属性与那一层的子节点，不看整面墙。
@@ -81,7 +76,7 @@ export function PixivNoticeAnchor({ compass, active }: { compass: HTMLElement | 
       window.removeEventListener("resize", measure);
       releaseNotice("subscriptions");
     };
-  }, [compass, on, viewerOpen, panel]);
+  }, [compass, on, panel]);
 
   return <span ref={mark} hidden data-notice-anchor="" />;
 }

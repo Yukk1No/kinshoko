@@ -2,12 +2,15 @@
 export default {
   /** 非命令失败的错误（文案待维护者认可，#483）：原文在运行日志里。 */
   generic: "出了点问题，详情在运行日志里",
-  /** 前端不认识的错误代码（例如更新版本的后端）：附上原始信息，便于反馈。 */
-  unknown: "操作没有完成（错误代码 {{code}}）：{{raw}}",
+  /** 前端不认识的错误代码。 */
+  unknown: "操作没有完成，请重试",
 
+  invalidFolderName: "文件夹名称不能为空",
+  invalidLibraryFileName: "图库名称不能用作文件夹名，请换个名称",
   invalidLibraryName: "图库名称不能为空",
   droppedImageUnsupported: "只支持 PNG、JPEG、GIF 和 WebP 图片",
   tagDefinitionsNotSaved: "标签信息未保存：{{cause}}",
+  createLibraryNotEmpty: "已有同名文件夹，里面有文件。请换个图库名称或存放位置。",
   notEmpty: "所选位置不是空文件夹：{{path}}",
   notALibrary: "这里没有 Kinshoko 图库：{{path}}",
   unknownImage: "图库中没有这张参考图",
@@ -20,7 +23,7 @@ export default {
   smartFolderCycle: "智能文件夹不能移进自己或下级",
   smartFolderUndoStale: "这次删除已无法撤销",
   smartFolderQuery: "无法读取智能文件夹的查找条件",
-  smartFolderQueryVersion: "此版本无法读取这些查找条件（格式 {{version}}）",
+  smartFolderQueryVersion: "请更新 Kinshoko 后再打开这个智能文件夹",
   folderReceivingImport: "这个文件夹（或它的子文件夹）正在接收导入，导入结束后再删除",
   invalidCursor: "浏览位置无效",
   cursorExpired: "浏览结果已变化，请从头重新浏览",
@@ -52,11 +55,11 @@ export default {
   notInTrash: "只能永久删除回收站里的图",
   deletePreviewStale: "回收站或参考组在确认前有变化，请重新查看将受影响的参考组",
   referenceGroupsUnchecked: "无法核对参考组，未删除：{{cause}}",
-  io: "读写文件失败：{{detail}}",
-  database: "图库数据库出错：{{detail}}",
+  io: "读写文件失败",
+  database: "无法读取图库信息",
   migration: "升级未完成，请重试或查看运行日志",
-  imageDecode: "图片解码失败：{{detail}}",
-  undecodable: "原图无法解码：{{detail}}",
+  imageDecode: "无法打开这张图片",
+  undecodable: "无法打开这张原图",
   originalMissing: "原文件不在了，可能被移走或删除：{{path}}",
   clipboardImage: "剪贴板里的图片无法导入：{{cause}}",
 };

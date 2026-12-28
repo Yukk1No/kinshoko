@@ -6,6 +6,7 @@ import {
   releaseStartup,
   resetStartupGate,
   startupLibraryOpened,
+  startupThumbnailFailed,
   startupThumbnailShown,
   startupWallMounted,
   startupWallPage,
@@ -110,6 +111,18 @@ describe("startup gate (#338)", () => {
     act(() => {
       startupLibraryOpened();
       startupWallPage(500);
+    });
+    expect(result.current).toEqual({ progress: 1, released: true });
+  });
+
+  it("releases immediately when initial thumbnails settle with a mix of loads and errors", () => {
+    const { result } = renderHook(() => useStartupGate());
+    act(() => startupWallPage(500));
+    act(() => shown(FIRST_SCREEN - 2));
+    expect(result.current.released).toBe(false);
+    act(() => {
+      startupThumbnailFailed();
+      startupThumbnailFailed();
     });
     expect(result.current).toEqual({ progress: 1, released: true });
   });

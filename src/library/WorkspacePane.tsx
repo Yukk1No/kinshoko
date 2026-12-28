@@ -14,6 +14,7 @@ import {
   useWorkspaceDirectories,
 } from "./workspaceDirectoriesMirror";
 import { useMirrorErrorReport } from "../ipc/useBackendMirror";
+import { acceptsFiles, SPRING_OPEN_MS, useAcceptsFiles } from "./fileDrag";
 import { acceptsDrag } from "./SidebarPane";
 import type { WorkspaceScope } from "../bindings/WorkspaceScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
@@ -24,17 +25,15 @@ import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import { ScrollArea } from "../ui/ScrollArea";
 import { useToast } from "../ui/Toast";
 import { offerUndoRemoval } from "./undoRemoval";
+import { WaitingLibraries } from "./WaitingLibraries";
 import { ShareExportDialog } from "./ShareExportDialog";
 // 来源整理拆到 WorkspaceSources.tsx；从这里导入的调用方照旧可用。
 export { WorkspaceSources } from "./WorkspaceSources";
 
-/** 拖动悬停在折起的图库上多久后自动展开（弹簧加载，方案 D）。 */
-export const SPRING_OPEN_MS = 600;
-
 /**
  * 侧栏（方案 D，#113；design/ui-system/window-frame-and-sidebar.md 侧栏布局）：顶部固定“全部图片”与跨库合计；中间是
  * Finder 式的图库分组，选中哪个图库内的范围就只展开哪个，选“全部图片”时全部折起，箭头可临时多展开；
- * 拖动图片或文件夹悬停在折起的图库上约 0.6 秒自动展开，放下或离开后恢复。每个已连接图库的目录都能
+ * 拖动图片、文件夹或窗口外的文件悬停在折起的图库上约 0.6 秒自动展开，放下或离开后恢复。每个已连接图库的目录都能
  * 直接整理（ADR-0008）；未连接的图库只占一行并可就地重新连接。底部固定全局回收站。
  */
 export function WorkspacePane({
@@ -123,6 +122,8 @@ export function WorkspacePane({
     if (spring.current) clearTimeout(spring.current.timer);
     spring.current = null;
   };
+  // 窗口外的文件拖动不发 dragend，按 Esc 取消也不发 drop，由它不再能放下来收回。
+  const filesOver = useAcceptsFiles();
   useEffect(() => {
     const end = () => {
       if (spring.current) clearTimeout(spring.current.timer);
@@ -130,14 +131,16 @@ export function WorkspacePane({
       depth.current.clear();
       setSprung(null);
     };
+    if (!filesOver) end();
     window.addEventListener("drop", end);
     window.addEventListener("dragend", end);
     return () => {
       window.removeEventListener("drop", end);
       window.removeEventListener("dragend", end);
       if (spring.current) clearTimeout(spring.current.timer);
+      spring.current = null;
     };
-  }, []);
+  }, [filesOver]);
 
   const { t } = useTranslation("library");
   const [creatingIn, setCreatingIn] = useState<string | null>(null);
@@ -202,19 +205,25 @@ export function WorkspacePane({
           : t("scope.loadingLibraries");
   const total = forest && connected.length ? connected.reduce((sum, p) => sum + (p.sidebar?.all ?? 0), 0) : undefined;
 
+  const enterLibrary = (id: string, closed: boolean) => {
+    depth.current.set(id, (depth.current.get(id) ?? 0) + 1);
+    if (!closed || spring.current?.id === id) return;
+    stopSpring();
+    spring.current = {
+      id,
+      timer: setTimeout(() => {
+        spring.current = null;
+        setSprung(id);
+      }, SPRING_OPEN_MS),
+    };
+  };
   const springHandlers = (id: string, closed: boolean) => ({
     onDragEnter: (e: DragEvent) => {
-      if (!acceptsDrag(e)) return;
-      depth.current.set(id, (depth.current.get(id) ?? 0) + 1);
-      if (!closed || spring.current?.id === id) return;
-      stopSpring();
-      spring.current = {
-        id,
-        timer: setTimeout(() => {
-          spring.current = null;
-          setSprung(id);
-        }, SPRING_OPEN_MS),
-      };
+      if (acceptsDrag(e) || (acceptsFiles() && e.dataTransfer.types.includes("Files"))) enterLibrary(id, closed);
+    },
+    onDragOver: (e: DragEvent) => {
+      // 直接从窗口外进入图库时，第一次 dragenter 早于导入栏确认接收。只补记这一次。
+      if (!depth.current.has(id) && acceptsFiles() && e.dataTransfer.types.includes("Files")) enterLibrary(id, closed);
     },
     onDragLeave: () => {
       const left = (depth.current.get(id) ?? 1) - 1;
@@ -280,6 +289,7 @@ export function WorkspacePane({
               />
             );
           })}
+          <WaitingLibraries onError={onError} />
           {children}
         </div>
       </ScrollArea>

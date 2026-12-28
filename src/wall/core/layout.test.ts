@@ -4,6 +4,43 @@ import { layoutSections, masonry, visible } from "./layout";
 const o = { width: 3 * 100 + 2 * 10 + 2 * 20, target: 100, gap: 10, pad: 20, capRatio: null };
 const square = (n: number) => Array.from({ length: n }, () => ({ w: 1, h: 1 }));
 
+describe("共用瀑布流：让出左上角第一格（lead）", () => {
+  it("其余项绕着空格排，序号不变；收回后与原来一样", () => {
+    const items = square(5);
+    const plain = masonry(items, o);
+    const led = masonry(items, { ...o, lead: 1.5 }, null, plain);
+    expect(led.boxes.map((b) => [b.x, b.y])).toEqual([
+      [130, 20],
+      [240, 20],
+      [130, 130],
+      [240, 130],
+      [20, 180],
+    ]);
+    expect(led.columnWidth).toBe(plain.columnWidth);
+    expect(masonry(items, o, null, led)).toEqual(plain);
+  });
+
+  it("翻下一页时空格留着，接着排的结果与整面重排一样", () => {
+    const items = square(12);
+    const options = { ...o, lead: 1.5 };
+    const appended = masonry(items, options, null, masonry(items.slice(0, 5), options));
+    expect(appended).toEqual(masonry(items, options));
+  });
+
+  it("只有一列时不让：整面墙只会往下掉", () => {
+    const narrow = { ...o, width: 140 };
+    expect(masonry(square(3), { ...narrow, lead: 1.5 })).toEqual(masonry(square(3), narrow));
+  });
+
+  it("同一批图开合空格各有各的排法，不互相拿错", () => {
+    const sections = [{ key: "a", items: square(5) }];
+    const plain = layoutSections(sections, o);
+    const led = layoutSections(sections, { ...o, lead: 1.5 }, plain.sections);
+    expect(led.sections[0].layout.boxes[0].x).toBe(130);
+    expect(layoutSections(sections, o, led.sections).sections[0].layout).toBe(plain.sections[0].layout);
+  });
+});
+
 describe("共用瀑布流：展开格（band）与多段排布", () => {
   it("没有打断区域时往最短的列里放", () => {
     const layout = masonry([{ w: 1, h: 2 }, ...square(4)], o);

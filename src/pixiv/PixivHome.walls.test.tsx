@@ -1,7 +1,10 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
+import { CommandFailure } from "../ipc/commandError";
 import { forgetPageSizes } from "./pageSizes";
+import { acceptSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
+import { PixivStatus } from "./Status";
 import { PixivHome } from "./PixivHome";
 import { homeBackend, homeFeed, work } from "./PixivHome.fixtures";
 
@@ -16,6 +19,83 @@ beforeEach(() => {
   fake = homeBackend();
 });
 afterEach(cleanup);
+
+describe("pixiv 限流", () => {
+  const failure = { code: "subscriptionSource", reason: { code: "rateLimited" } };
+  const status = (backoffUntil: number | null) => ({
+    enabled: true,
+    checking: false,
+    signingIn: false,
+    newCount: 0,
+    backoffUntil,
+    login: { state: "loggedIn" as const, account: { userId: "1", name: "me", explicitAllowed: true, avatar: "" } },
+  });
+  beforeEach(() => {
+    vi.useFakeTimers({ now: new Date(2026, 11, 28, 14, 29, 58) });
+    fake.on("subscription_status", status(null));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it.each([true, false])("显示可重试时间，截止前禁用，到期只恢复按钮（整页 %s）", (page) => {
+    const retry = vi.fn();
+    render(<PixivStatus page={page} failed={failure} retry={retry} />);
+    const button = screen.getByRole("button", { name: "重试" }) as HTMLButtonElement;
+    expect(button.disabled).toBe(false);
+    act(() => acceptSubscriptionStatus(status(Date.now() + 2000)));
+    expect(screen.getByRole("alert").textContent).toContain("14:30:00");
+    expect(button.disabled).toBe(true);
+    fireEvent.click(button);
+    act(() => vi.advanceTimersByTime(1999));
+    expect(button.disabled).toBe(true);
+    act(() => vi.advanceTimersByTime(1));
+    expect(button.disabled).toBe(false);
+    expect(screen.getByRole("alert").textContent).not.toContain("14:30:00");
+    expect(retry).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
+  it("按最新截止时间等待，解除限流或卸载时清掉计时器", () => {
+    const { unmount } = render(<PixivStatus failed={failure} />);
+    const button = screen.getByRole("button", { name: "重试" }) as HTMLButtonElement;
+    const timers = vi.getTimerCount();
+    act(() => acceptSubscriptionStatus(status(Date.now() + 1000)));
+    act(() => acceptSubscriptionStatus(status(Date.now() + 4000)));
+    act(() => vi.advanceTimersByTime(1000));
+    expect(button.disabled).toBe(true);
+    expect(screen.getByRole("alert").textContent).toContain("14:30:02");
+    act(() => acceptSubscriptionStatus(status(null)));
+    expect(button.disabled).toBe(false);
+    expect(vi.getTimerCount()).toBe(timers);
+    act(() => acceptSubscriptionStatus(status(Date.now() + 5000)));
+    expect(button.disabled).toBe(true);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("命令包装的限流错误跨天时显示日期，提示向上取整，解锁仍精确到毫秒", () => {
+    vi.setSystemTime(new Date(2026, 11, 28, 23, 59, 59));
+    render(
+      <PixivStatus failed={new CommandFailure({ code: "subscriptionSource", reason: { code: "rateLimited" } })} />,
+    );
+    act(() => acceptSubscriptionStatus(status(Date.now() + 1250)));
+    const text = screen.getByRole("alert").textContent;
+    expect(text).toContain("12月29日");
+    expect(text).toContain("00:00:01");
+    act(() => vi.advanceTimersByTime(1250));
+    expect(screen.getByRole("button", { name: "重试" })).toHaveProperty("disabled", false);
+  });
+
+  it("已过期或其他错误不拦截重试", () => {
+    const { rerender } = render(<PixivStatus failed={failure} />);
+    act(() => acceptSubscriptionStatus(status(Date.now() - 1)));
+    expect(screen.getByRole("button", { name: "重试" })).toHaveProperty("disabled", false);
+    act(() => acceptSubscriptionStatus(status(Date.now() + 2000)));
+    rerender(<PixivStatus failed={{ code: "subscriptionSource", reason: { code: "network" } }} />);
+    expect(screen.getByRole("button", { name: "重试" })).toHaveProperty("disabled", false);
+    expect(screen.getByRole("alert").textContent).not.toContain("14:30:00");
+  });
+});
 
 describe("新作与推荐两面墙", () => {
   it("换走以后藏着的墙不再读下一页，回来才接着读", async () => {

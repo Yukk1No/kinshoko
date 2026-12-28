@@ -1,7 +1,7 @@
 //! 备份目标对外的错误、进度与报告。
 
 use super::*;
-use crate::error_projection::StoredReason;
+use crate::error_projection::{Failure, StoredReason};
 
 /// 备份与恢复的错误。交给界面时转成错误代码；`Display` 是日志里的中文说明。
 #[derive(Debug)]
@@ -12,6 +12,8 @@ pub enum BackupError {
     UnknownSnapshot,
     /// 单个日期文件夹缺少它所属备份的原图区。
     BackupFolderRequired,
+    /// 恢复位置在自动备份的内部目录里。
+    RestoreIntoBackup,
     /// 快照没有完成或已损坏，不能恢复。
     Incomplete(Box<RestoreProblem>),
     Io(std::io::Error),
@@ -46,6 +48,7 @@ impl std::fmt::Display for BackupError {
             ),
             BackupError::UnknownSnapshot => write!(f, "备份目标里没有这个快照"),
             BackupError::BackupFolderRequired => f.write_str("缺少原图，请选择完整备份文件夹"),
+            BackupError::RestoreIntoBackup => f.write_str("请选择自动备份文件夹以外的位置"),
             BackupError::Incomplete(why) => write!(f, "这个快照不完整或已损坏，不能恢复：{why}"),
             BackupError::Io(e) => write!(f, "读写备份失败：{e}"),
             BackupError::TargetWrite(e) => write!(f, "写入备份目标失败：{e}"),
@@ -86,8 +89,6 @@ pub enum RestoreProblem {
     NotABackup,
     /// 清单由更新版本写成，带着它的格式版本。
     NewerVersion(u32),
-    /// 清单里的数据库快照文件键无效。
-    DatabaseKey,
     /// 资料库 `name` 的数据库快照与清单不符。
     LibraryMismatch {
         name: String,
@@ -145,7 +146,6 @@ impl std::fmt::Display for RestoreProblem {
             Self::NewerVersion(version) => {
                 write!(f, "由更新版本的 Kinshoko 写成（格式版本 {version}）")
             }
-            Self::DatabaseKey => f.write_str("数据库快照文件键无效"),
             Self::LibraryMismatch { name } => write!(f, "资料库“{name}”的数据库快照不符"),
             Self::OriginalMissing { name, file } => write!(f, "资料库“{name}”缺少原图 {file}"),
             Self::DefinitionsConflict(e) => {
@@ -313,6 +313,42 @@ pub struct SnapshotSummary {
     pub skipped: Vec<SkippedLibrary>,
 }
 
+/// 一处备份里的全部日期，两份各自新的在前。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SnapshotList {
+    pub snapshots: Vec<SnapshotSummary>,
+    /// 读不了的日期：要让画师看到，不能当成没有。
+    pub unreadable: Vec<UnreadableSnapshot>,
+}
+
+/// 清单读不了、恢复不了的一天。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UnreadableSnapshot {
+    /// 快照目录的名字。
+    pub id: String,
+    /// 从目录名认出的本地日期与时间；目录改过名、认不出时为 `None`。目录名没记时区，偏移写 0。
+    pub created_at: Option<Stamp>,
+    #[ts(as = "ErrorKind")]
+    pub reason: Failure,
+}
+
+impl UnreadableSnapshot {
+    pub(super) fn new(id: String, error: BackupError) -> Self {
+        Self {
+            created_at: snapshot_time(&id),
+            id,
+            reason: match error {
+                BackupError::Incomplete(why) => Failure::project(*why),
+                error => Failure::project(error),
+            },
+        }
+    }
+}
+
 /// 恢复出的资料库。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -363,7 +399,89 @@ impl RoundTripCheck {
     }
 }
 
-/// 一次恢复的结果。
+/// 内容已恢复、还没登记到本设备的一个资料库，与没登记上的原因。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UnregisteredLibrary {
+    pub id: String,
+    /// 恢复出的文件夹名。
+    pub name: String,
+    #[ts(type = "string")]
+    pub root: std::path::PathBuf,
+    #[ts(as = "ErrorKind")]
+    pub reason: Failure,
+}
+
+/// 一次恢复里还没登记的资料库。重试核对批次和图库身份，不用再读备份（ADR 0021）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct UnregisteredRestore {
+    pub restore_id: String,
+    pub libraries: Vec<UnregisteredLibrary>,
+}
+
+/// 把一轮补登记的结果并进 `current`。补登记可能在断开的网络盘上等很久，期间别的恢复会往 `current` 里
+/// 添新的批次：只换掉这一轮试过的（`tried`），别的批次不动。`left` 里日志（`pending`）已经不等登记的不要。
+pub fn merge_unregistered(
+    current: &mut Vec<UnregisteredRestore>,
+    tried: &[super::super::PendingRestore],
+    mut left: Vec<UnregisteredRestore>,
+    pending: &[super::super::PendingRestore],
+) {
+    let attempted =
+        |restore: &UnregisteredRestore| tried.iter().any(|batch| batch.id == restore.restore_id);
+    current.retain(|restore| !attempted(restore));
+    left.retain(attempted);
+    left.retain_mut(|restore| {
+        let waiting = pending.iter().find(|batch| batch.id == restore.restore_id);
+        restore.libraries.retain(|library| {
+            waiting.is_some_and(|batch| batch.libraries.iter().any(|l| l.id == library.id))
+        });
+        !restore.libraries.is_empty()
+    });
+    current.extend(left);
+}
+
+/// 从等登记的名单里去掉已经登记的（画师也可能从“打开图库”自己登记），返回名单变没变。
+pub fn drop_registered(
+    current: &mut Vec<UnregisteredRestore>,
+    registered: &dyn Fn(&str) -> bool,
+) -> bool {
+    let count = |all: &[UnregisteredRestore]| all.iter().map(|r| r.libraries.len()).sum::<usize>();
+    let before = count(current);
+    current.retain_mut(|restore| {
+        restore.libraries.retain(|library| !registered(&library.id));
+        !restore.libraries.is_empty()
+    });
+    count(current) != before
+}
+
+/// 内容已恢复并核对的一批，还没登记到本设备。不能直接交给界面：调用方登记后用 [`Self::report`]
+/// 交代哪些没登记上，才得到 [`RestoreReport`]。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RestoredBatch {
+    pub id: String,
+    pub snapshot_id: String,
+    pub libraries: Vec<RestoredLibrary>,
+    pub groups: Vec<RestoredGroup>,
+    pub check: RoundTripCheck,
+}
+
+impl RestoredBatch {
+    pub fn report(self, unregistered: Option<UnregisteredRestore>) -> RestoreReport {
+        RestoreReport {
+            snapshot_id: self.snapshot_id,
+            libraries: self.libraries,
+            groups: self.groups,
+            check: self.check,
+            unregistered,
+        }
+    }
+}
+
+/// 一次恢复的结果。有这份结果时内容都已在盘上；没登记上的资料库另列，不算恢复失败。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -372,6 +490,8 @@ pub struct RestoreReport {
     pub libraries: Vec<RestoredLibrary>,
     pub groups: Vec<RestoredGroup>,
     pub check: RoundTripCheck,
+    /// 全部登记好时为 `null`。
+    pub unregistered: Option<UnregisteredRestore>,
 }
 
 /// 选中的资料库读不到：本设备没登记，或资料库本身打不开。

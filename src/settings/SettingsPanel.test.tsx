@@ -5,11 +5,62 @@ import type { CatalogApproxEntry } from "../bindings/CatalogApproxEntry";
 import type { LegacyNameMigrationWorkspace } from "../bindings/LegacyNameMigrationWorkspace";
 import type { ShellSettingsView } from "../bindings/ShellSettingsView";
 import type { TagLabel } from "../bindings/TagLabel";
+import { i18n } from "../i18n";
 import { SettingsPanel } from "./SettingsPanel";
 import { createShellSettings } from "../shell/useShellSettings";
 import { backend, defaults, resetSettingsTest, tab } from "./SettingsPanel.fixtures";
 
 afterEach(resetSettingsTest);
+
+it.each([
+  ["f", "KeyF", false, "查找图片"],
+  ["o", "KeyO", false, "导入图片"],
+  ["+", "Equal", true, "放大界面"],
+  ["S", "KeyS", true, "安全模式"],
+])("录制固定快捷键（%s）时提示动作，保留原键并恢复全局快捷键", async (key, code, shiftKey, action) => {
+  const fake = backend();
+  render(<SettingsPanel initialTab="keys" />);
+  const row = within(await screen.findByRole("listitem", { name: "收起钉图" }));
+  fireEvent.click(row.getByRole("button", { name: "更换" }));
+  fireEvent.keyDown(row.getByRole("textbox"), { key, code, ctrlKey: true, shiftKey });
+  expect(await screen.findByRole("alert")).toHaveProperty("textContent", `这个快捷键已用于“${action}”`);
+  expect(row.getByText("F4")).toBeTruthy();
+  expect(fake.calls("rebind_shortcut")).toHaveLength(0);
+  expect(fake.calls("set_shortcuts_paused").map((call) => call.args.paused)).toEqual([true, false]);
+});
+
+it("英文冲突提示使用当前语言的动作名", async () => {
+  backend();
+  await i18n.changeLanguage("en");
+  try {
+    render(<SettingsPanel initialTab="keys" />);
+    const row = within(await screen.findByRole("listitem", { name: "Hide pins" }));
+    fireEvent.click(row.getByRole("button", { name: "Change" }));
+    fireEvent.keyDown(row.getByRole("textbox"), { key: "f", code: "KeyF", ctrlKey: true });
+    expect(await screen.findByRole("alert")).toHaveProperty(
+      "textContent",
+      "This shortcut is already used for “Search images”.",
+    );
+  } finally {
+    await act(async () => {
+      await i18n.changeLanguage("zh-CN");
+    });
+  }
+});
+
+it("Ctrl+Shift+F 与 Ctrl+F 不冲突，按原样提交", async () => {
+  const fake = backend({ rebind_shortcut: defaults });
+  render(<SettingsPanel initialTab="keys" />);
+  const row = within(await screen.findByRole("listitem", { name: "收起钉图" }));
+  fireEvent.click(row.getByRole("button", { name: "更换" }));
+  fireEvent.keyDown(row.getByRole("textbox"), { key: "F", code: "KeyF", ctrlKey: true, shiftKey: true });
+  await waitFor(() =>
+    expect(fake.calls("rebind_shortcut")[0]?.args).toEqual({
+      action: "hideAllPins",
+      accelerator: "Ctrl+Shift+KeyF",
+    }),
+  );
+});
 
 describe("设置：近似查找", () => {
   const label = (id: string, name: string, hasExternal: boolean): TagLabel => ({
@@ -210,6 +261,30 @@ it("refreshes personal approximate labels when shared display names change", asy
 });
 
 describe("偏好设置备份", () => {
+  it("取消恢复预览后每次导出都另选文件，取消另存为不写入", async () => {
+    const source = "C:/old.kinshoko-settings";
+    const target = "D:/new.kinshoko-settings";
+    const destinations = [null, target];
+    const fake = backend({
+      pick_application_settings: ({ save }) => (save ? (destinations.shift() ?? null) : source),
+      preview_application_settings: { fingerprint: "old", safeMode: true },
+      export_application_settings: null,
+    });
+    render(<SettingsPanel initialTab="backup" />);
+    fireEvent.click(await screen.findByRole("button", { name: "恢复…" }));
+    const preview = await screen.findByRole("group", { name: "确认替换偏好设置" });
+    fireEvent.click(within(preview).getByRole("button", { name: "取消" }));
+    const save = screen.getByRole<HTMLButtonElement>("button", { name: "导出" });
+    fireEvent.click(save);
+    await waitFor(() => expect(save.disabled).toBe(false));
+    expect(fake.calls("export_application_settings")).toHaveLength(0);
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(fake.calls("export_application_settings").map((c) => c.args)).toEqual([{ path: target }]),
+    );
+    expect(screen.getByRole<HTMLInputElement>("textbox", { name: "偏好设置备份文件" }).value).toBe(source);
+  });
+
   it("只在读取兼容备份并确认替换范围后恢复", async () => {
     const fake = backend({
       preview_application_settings: { fingerprint: "fixed-backup", safeMode: true },
@@ -229,8 +304,8 @@ describe("偏好设置备份", () => {
     // 每行都以句号结尾，安全模式那一行也是。
     const lines = [...screen.getByRole("group", { name: "确认替换偏好设置" }).querySelectorAll("p")];
     expect(lines.map((p) => p.textContent)).toEqual([
-      "会替换：名称偏好、应用级词表、标签分组、相近规则、快捷键、安全模式、标签外观与查看器背景。",
-      "备份里没有的名称偏好和相近规则会删除。图库里的原图、备注、标签、分级与目录不变。",
+      "会替换：名称偏好、各图库共用的标签信息、标签分组、相近规则、快捷键、安全模式、标签外观与查看器背景。",
+      "备份里没有的名称偏好和相近规则会删除。图库里的原图、备注、标签、分级与文件夹不变。",
       "恢复后的安全模式：开启。",
     ]);
     expect(fake.calls("restore_application_settings").length > 0).toBe(false);

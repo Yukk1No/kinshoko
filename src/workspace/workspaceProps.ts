@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode, RefObject } from "react";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { WorkspaceCard } from "../bindings/WorkspaceCard";
 import type { Section } from "../shell/Rail";
@@ -50,4 +50,11 @@ export type WorkspaceProps = {
   onLibraryRestore?: (root: string) => Promise<void>;
   /** 设置里或打标圆钮右键“查看”没有完成自动标签的图（#475）：变了就回到全部图库，筛出这些图。 */
   unfinishedTaggingRequest?: number;
+};
+
+/** 已经做过的一次性请求。放在图片页的错误边界外面：重试后做过的不再做一次，出错期间新来的不漏掉。 */
+export type ServedRequests = {
+  reference: RefObject<WorkspaceProps["referenceRequest"]>;
+  card: RefObject<WorkspaceProps["cardRequest"]>;
+  unfinishedTagging: RefObject<number>;
 };

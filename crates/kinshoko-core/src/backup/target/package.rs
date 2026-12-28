@@ -40,6 +40,16 @@ const MANIFEST_LIMIT: u64 = 1 << 30;
 /// 每个条目在包里大约多占的字节（本地头、目录项、ZIP64 字段与名字）。
 const ENTRY_OVERHEAD: u64 = 256;
 
+/// 恢复时读快照文件 `rel` 的上限。数据库快照按记下的大小流式写出，没有上限；清单另外核对。
+fn restore_limit(rel: &str) -> Option<u64> {
+    let file = rel.strip_prefix("groups/")?;
+    Some(if file.contains('/') {
+        restoring::GROUP_FILE_LIMIT
+    } else {
+        SMALL_LIMIT
+    })
+}
+
 /// 恢复时按上限 `limit` 读回的条目 `name`：超过时导出失败，不发布读不回的包。
 fn check_readable(name: &str, size: u64, limit: u64) -> Result<(), BackupError> {
     if size <= limit {
@@ -48,10 +58,6 @@ fn check_readable(name: &str, size: u64, limit: u64) -> Result<(), BackupError> 
     Err(BackupError::TargetWrite(std::io::Error::other(format!(
         "{name} is {size} bytes, over the {limit}-byte limit a restore reads"
     ))))
-}
-
-fn original_entry(sha: &str) -> String {
-    format!("{STORE}/{}/{sha}", &sha[..2.min(sha.len())])
 }
 
 /// 导出一个备份包要用的内容。
@@ -115,23 +121,26 @@ pub fn export_backup_package(
     let mut problems = Vec::new();
     let mut skipped = Vec::new();
     // 快照持有各库的原文件租约，写完原图才放。
-    let snaps = prepare_snapshot(
-        &work.0,
-        export.scope,
-        export.sources,
-        export.catalog,
-        &mut manifest,
-        &mut problems,
-        &mut skipped,
-        true,
-    )?;
+    let snaps = Library::with_snapshot_cancel(cancel, || {
+        prepare_snapshot(
+            &work.0,
+            export.scope,
+            export.sources,
+            export.catalog,
+            &mut manifest,
+            &mut problems,
+            &mut skipped,
+            true,
+        )
+    })?
+    .ok_or(PackageError::Cancelled)??;
     if !problems.is_empty() {
         return Err(BackupError::Problems(problems));
     }
     for snap in &snaps {
         manifest.libraries.push(manifest_library(snap, &work.0)?);
     }
-    let manifest_bytes = serde_json::to_vec(&manifest).map_err(std::io::Error::other)?;
+    let manifest_bytes = snapshot::manifest_bytes(&manifest, MANIFEST_LIMIT, serde_json::to_vec)?;
     check_readable("manifest.json", manifest_bytes.len() as u64, MANIFEST_LIMIT)?;
     write_synced(&work.0.join(MANIFEST), &manifest_bytes).map_err(BackupError::TargetWrite)?;
 
@@ -173,14 +182,16 @@ pub fn export_backup_package(
     if let Some(settings) = export.settings {
         check_readable(SETTINGS_ENTRY, settings.len() as u64, SMALL_LIMIT)?;
     }
+    for (rel, size) in &snapshot_files {
+        if let Some(limit) = restore_limit(rel) {
+            check_readable(rel, *size, limit)?;
+        }
+    }
     let mut writer = PackageWriter::create(out)?;
     for (rel, size) in &snapshot_files {
         let name = format!("{SNAPSHOT_DIR}/{rel}");
         let path = work.0.join(rel);
         if rel.ends_with(".json") {
-            if rel.starts_with("groups/") {
-                check_readable(rel, *size, SMALL_LIMIT)?;
-            }
             writer.add_deflated(&name, &fs::read(&path)?)?;
             tick(*size)?;
         } else {
@@ -201,12 +212,9 @@ pub fn export_backup_package(
         };
         let mut source = fs::File::open(&dep.source)
             .map_err(|e| original_problem(StoreProblem::Unreadable(e)))?;
-        let got = match writer.add_stored(
-            &original_entry(&dep.file.sha256),
-            &mut source,
-            dep.file.size,
-            &mut tick,
-        ) {
+        let entry = original_entry(&dep.file.sha256)
+            .ok_or_else(|| original_problem(StoreProblem::Changed))?;
+        let got = match writer.add_stored(&entry, &mut source, dep.file.size, &mut tick) {
             Ok(got) => got,
             Err(PackageError::Damaged(_)) => return Err(original_problem(StoreProblem::Changed)),
             Err(PackageError::Io(e)) => return Err(original_problem(StoreProblem::Unreadable(e))),
@@ -419,7 +427,7 @@ impl BackupPackage {
             .snapshot
             .groups
             .iter()
-            .map(|g| self.group_details(&g.id))
+            .map(|g| self.group_details(g))
             .collect();
         PackagePreview {
             package_id: self.root.package_id.clone(),
@@ -432,23 +440,25 @@ impl BackupPackage {
         }
     }
 
-    fn group_details(&self, group_id: &str) -> GroupLibraries {
+    fn group_details(&self, record: &ManifestGroup) -> GroupLibraries {
         let group = self
             .snapshot_file(
                 &self.snapshot.id,
-                &format!("groups/{group_id}.json"),
+                &format!("groups/{}.json", record.id),
                 SMALL_LIMIT,
             )
             .ok()
             .and_then(|bytes| crate::reference_groups::parse(&bytes).ok());
         GroupLibraries {
-            group: group_id.to_owned(),
+            group: record.id.clone(),
             created_at: group.as_ref().map(|g| g.created_at),
             libraries: group
                 .map(|g| {
+                    // 图库的记录坏了也列出来，用清单里的身份，让画师看到这个组还要它。
                     g.library_ids()
-                        .into_iter()
-                        .filter(|id| self.snapshot.libraries.iter().any(|l| &l.id == id))
+                        .iter()
+                        .filter_map(|id| self.snapshot.group_library(record, id).ok().flatten())
+                        .map(|l| l.id.clone())
                         .collect()
                 })
                 .unwrap_or_default(),
@@ -493,8 +503,8 @@ fn snapshot_entry(rel: &str) -> std::io::Result<String> {
 }
 
 impl SnapshotSource for BackupPackage {
-    fn manifests(&self) -> Result<Vec<Manifest>, BackupError> {
-        Ok(vec![self.snapshot.clone()])
+    fn snapshot_ids(&self) -> Result<Vec<String>, BackupError> {
+        Ok(vec![self.snapshot.id.clone()])
     }
 
     fn manifest(&self, snapshot_id: &str) -> Result<Manifest, BackupError> {
@@ -512,11 +522,17 @@ impl SnapshotSource for BackupPackage {
         scratch: &Path,
     ) -> Result<PathBuf, BackupError> {
         self.manifest(snapshot_id)?;
-        let rel = lib.database_path();
+        let rel = lib.database_path()?;
         let target = scratch.join(&rel);
         fs::create_dir_all(target.parent().expect("数据库快照有上级目录"))?;
         let name = snapshot_entry(&rel.to_string_lossy().replace('\\', "/"))?;
-        self.reader.copy_to(&name, &target, u64::MAX - 1)?;
+        let stored = self
+            .reader
+            .size(&name)
+            .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))?;
+        lib.copy_database(stored, |size| {
+            self.reader.copy_to(&name, &target, size).map(|_| ())
+        })?;
         Ok(target)
     }
 
@@ -528,12 +544,36 @@ impl SnapshotSource for BackupPackage {
     }
 
     fn has_original(&self, file: &OriginalFile) -> bool {
-        self.reader.contains(&original_entry(&file.sha256))
+        original_entry(&file.sha256).is_some_and(|entry| self.reader.contains(&entry))
     }
 
     fn fetch_original(&self, file: &OriginalFile, target: &Path) -> std::io::Result<()> {
-        self.reader
-            .copy_to(&original_entry(&file.sha256), target, file.size)
-            .map(|_| ())
+        let entry = original_entry(&file.sha256).ok_or(std::io::ErrorKind::InvalidInput)?;
+        self.reader.copy_to(&entry, target, file.size).map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn exports_check_the_limits_a_restore_reads_with() {
+        for (rel, limit) in [
+            ("groups/a.json", Some(SMALL_LIMIT)),
+            (
+                "groups/a.captures/截图.png",
+                Some(restoring::GROUP_FILE_LIMIT),
+            ),
+            ("libraries/a/library.sqlite", None),
+            ("manifest.json", None),
+        ] {
+            assert_eq!(restore_limit(rel), limit, "{rel}");
+        }
+        assert!(check_readable("a", SMALL_LIMIT, SMALL_LIMIT).is_ok());
+        assert!(matches!(
+            check_readable("a", SMALL_LIMIT + 1, SMALL_LIMIT),
+            Err(BackupError::TargetWrite(_))
+        ));
     }
 }

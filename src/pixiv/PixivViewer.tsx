@@ -1,5 +1,10 @@
-import { useLayoutEffect, useMemo } from "react";
+import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { formatDateTime } from "../i18n/format";
+import { commandErrorOf, errorText } from "../ipc/commandError";
+import { useSubscriptionStatus } from "../subscriptions/useSubscriptionStatus";
+import type { ViewerBoundary } from "../viewer/ViewerBar";
+import type { WallStatus } from "./WallView";
 import type { Artist } from "../bindings/Artist";
 import type { PixivWork } from "../bindings/PixivWork";
 import type { DockItem } from "../ui/Dock";
@@ -7,15 +12,12 @@ import { MenuPopup, MenuSeparator } from "../ui/Menu";
 import { useViewerStage } from "../viewer/useViewerStage";
 import { runViewerTool, viewerGroundItems, viewerViewItems, ViewerViewMenuItems } from "../viewer/ViewerParts";
 import { ViewerShell } from "../viewer/ViewerShell";
-import { WinCtrls } from "../ui/WinCtrls";
+
 import { usePixivInspectorContext } from "./PixivInspector";
 import { usePixivViewerActions } from "./pixivViewerActions";
 import { PixivViewerImages, usePixivViewerSource } from "./pixivViewerSource";
 import type { CollectOptions } from "./useCollect";
 import type { WorkReceipt } from "./workState";
-
-/** 舞台窄于这个宽度时（最小窗口开着详情面板、200% 界面缩放），Dock 只留订阅动作、在 pixiv 打开与详情。 */
-export const COMPACT_DOCK_BELOW = 440;
 
 /**
  * 订阅页的查看器（#735）：共用查看器外壳（`ViewerShell`）的 pixiv Adapter。顶栏、缩放、平移、双击适合 / 100%、翻转、
@@ -29,10 +31,12 @@ export function PixivViewer({
   work,
   page,
   position,
+  status,
   onStep,
   onBack,
   collected,
   busy,
+  collectDisabled = false,
   onCollect,
   onArtist,
   inspectorOpen = false,
@@ -42,17 +46,21 @@ export function PixivViewer({
   /** 看的是第几页（从 0 起）。 */
   page: number;
   position?: { index: number; total: number };
+  status?: WallStatus;
   onStep?: (delta: -1 | 1) => void;
   onBack: () => void;
   /** 账本里的这件作品（收了哪几页、收进了哪些图库）。 */
   collected: WorkReceipt | undefined;
   busy: boolean;
+  /** 单件与按页收图现在不能点（`useCollect`）。 */
+  collectDisabled?: boolean;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onArtist?: (artist: Artist) => void;
   inspectorOpen?: boolean;
   onToggleInspector?: () => void;
 }) {
   const { t } = useTranslation(["viewer", "subscriptions"]);
+  const boundary = useViewerBoundary(status);
   const reportViewer = usePixivInspectorContext()?.reportViewer;
   const owner = useMemo(() => ({}), []);
   useLayoutEffect(() => {
@@ -73,18 +81,28 @@ export function PixivViewer({
     page,
     collected,
     busy,
+    collectDisabled,
     onCollect,
     onArtist,
     from: () => stage.current,
   });
-  const compact = viewport.width > 0 && viewport.width < COMPACT_DOCK_BELOW;
-  const ground = viewerGroundItems(background, inspectorOpen);
-  const items: DockItem[] = compact
-    ? [...actions.slots, actions.openItem, ground[1]]
-    : [...viewerViewItems(flipped), "sep", ...actions.slots, "sep", actions.openItem, ...ground];
+  const [grayscale, setGrayscale] = useState(false);
+  const toggleGrayscale = () => setGrayscale((on) => !on);
+  // biome-ignore lint/correctness/useExhaustiveDependencies(work.id): 换作品时恢复彩色
+  // biome-ignore lint/correctness/useExhaustiveDependencies(page): 换页时恢复彩色
+  useLayoutEffect(() => setGrayscale(false), [work.id, page]);
+  const items = (detailsVisible: boolean): DockItem[] => [
+    ...viewerViewItems(flipped, grayscale),
+    "sep",
+    ...actions.slots,
+    "sep",
+    actions.openItem,
+    ...viewerGroundItems(background, detailsVisible),
+  ];
   const tool = (id: string, member?: string) => {
-    if (runViewerTool(id, member, { reset, toggleFlip, setBackground, onToggleInspector })) return;
-    actions.onDock(id);
+    if (runViewerTool(id, member, { reset, toggleFlip, setBackground })) return;
+    if (id === "grayscale") toggleGrayscale();
+    else actions.onDock(id);
   };
   const name =
     work.pageCount > 1
@@ -99,32 +117,40 @@ export function PixivViewer({
       className="pw-viewer"
       name={name}
       position={position}
+      boundary={boundary}
       onBack={onBack}
       onStep={onStep}
       onToggleInspector={onToggleInspector}
-      barEnd={!inspectorOpen ? <WinCtrls /> : undefined}
-      dragRegion
+      inspectorOpen={inspectorOpen}
+      grayscale={grayscale}
+      onKey={(action, e) => {
+        if (action !== "viewer.grayscale") return false;
+        e.preventDefault();
+        toggleGrayscale();
+        return true;
+      }}
       dock={{
         label: t("tools.label"),
         items,
         value: geometry.mode === "zoom" ? null : geometry.mode,
         onSelect: tool,
       }}
-      menu={
+      menu={(details) => (
         <MenuPopup label={t("menu.label")} width={220}>
           {actions.menu}
           <MenuSeparator />
           <ViewerViewMenuItems
+            grayscale={grayscale}
+            onToggleGrayscale={toggleGrayscale}
             reset={reset}
             flipped={flipped}
             onToggleFlip={toggleFlip}
             background={background}
             setBackground={setBackground}
-            inspectorOpen={inspectorOpen}
-            onToggleInspector={onToggleInspector}
+            {...details}
           />
         </MenuPopup>
-      }
+      )}
     >
       <PixivViewerImages
         source={source}
@@ -136,4 +162,39 @@ export function PixivViewer({
       />
     </ViewerShell>
   );
+}
+
+/** 只在最后一张使用墙的分页状态。限流与墙尾一样，时间到了只解锁，不自动重试。 */
+function useViewerBoundary(status?: WallStatus): ViewerBoundary | undefined {
+  const { t } = useTranslation("subscriptions");
+  const [subscription] = useSubscriptionStatus();
+  const limited = commandErrorOf(status?.failed, "subscriptionSource")?.reason.code === "rateLimited";
+  const until = limited ? subscription?.backoffUntil : null;
+  const [now, setNow] = useState(0);
+  useEffect(() => {
+    if (until == null || until <= now) return;
+    const timer = window.setTimeout(() => setNow(Date.now()), Math.max(0, until - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [until, now]);
+
+  if (!status) return;
+  if (status.failed != null) {
+    const reason = t("browse.failed", { error: errorText(status.failed) });
+    const retryAt = until != null && until > Date.now() ? Math.ceil(until / 1000) * 1000 : null;
+    const clock = { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" } as const;
+    const time = retryAt && formatDateTime(retryAt, { month: "short", day: "numeric", ...clock });
+    return {
+      kind: "retry",
+      label: retryAt
+        ? t("browse.viewerRetryAt", { time: formatDateTime(retryAt, clock) })
+        : t("browse.viewerNextFailed"),
+      detail: time ? t("browse.retryAt", { reason, time }) : reason,
+      action: t("browse.viewerRetry"),
+      run: retryAt ? undefined : status.retry,
+    };
+  }
+  if (status.resume) return { kind: "more", label: t("browse.loadMore"), run: status.resume };
+  if (status.done && !status.loading) return { kind: "end", label: t("browse.viewerEnd") };
+  // 临近末尾自动预读，包括展示本地缓存、等待第一页返回的阶段。
+  return { kind: "loading", label: t("browse.viewerNextLoading") };
 }

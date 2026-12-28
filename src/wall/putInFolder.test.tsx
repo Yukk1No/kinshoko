@@ -94,3 +94,54 @@ it("全选的图分批移走，合成一条提示，一次撤销全部放回", a
   await waitFor(() => expect(fake.calls("workspace_undo_move_to_folder")).toHaveLength(1));
   expect(fake.calls("workspace_undo_move_to_folder")[0]!.args.targets).toHaveLength(600);
 });
+
+it("图集有一页来自异库时，写入入口也不会只移动其余页", async () => {
+  const pages = [
+    workspaceCard({ id: "a", width: 1, height: 1 }),
+    workspaceCard({ id: "b", width: 1, height: 1 }, "L2"),
+  ];
+  const stack = { ...pages[0], set: { key: "pixiv:1", pages } };
+  backend.on("workspace_move_to_folder", []);
+  render(<Harness />);
+  await act(async () => api.putInFolder([stack], put));
+  expect(calls("workspace_move_to_folder")).toEqual([]);
+});
+
+it("全选后读取一批时换了范围，不能用新范围的许可继续旧写入或清掉新选择", async () => {
+  const cards = [workspaceCard({ id: "a", width: 1, height: 1 })];
+  const fixture = frozenFixture(() => cards);
+  const pending = Promise.withResolvers<void>();
+  const fake = fakeBackend.typed({
+    ...fixture,
+    workspace_selection_action_chunk: async (args) => {
+      await pending.promise;
+      return fixture.workspace_selection_action_chunk(args);
+    },
+    workspace_move_to_folder: [],
+  });
+  const owner = new FrozenSelection();
+  await owner.freeze(
+    {
+      scope: { kind: "all" },
+      conditions: { conditions: [] },
+      cursor: null,
+      knownPlaceholders: [],
+      limit: 500,
+      stackSets: false,
+    },
+    false,
+    () => [],
+    () => true,
+  );
+  let current = true;
+  const clear = vi.fn();
+  const view = render(<Harness frozen={owner} selectionIsCurrent={() => current} onClearSelection={clear} />);
+  act(() => api.putInFolder([], put));
+  await waitFor(() => expect(fake.calls("workspace_selection_action_chunk")).toHaveLength(1));
+  current = false;
+  view.rerender(<Harness frozen={owner} onClearSelection={clear} />);
+  await act(async () => pending.resolve());
+  expect(fake.calls("workspace_move_to_folder")).toEqual([]);
+  expect(clear).not.toHaveBeenCalled();
+  expect(screen.queryByText("已经在「场景」里")).toBeNull();
+});

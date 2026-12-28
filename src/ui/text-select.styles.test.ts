@@ -26,6 +26,7 @@ describe("文字选取（#224）", () => {
     "textarea",
     '[contenteditable]:not([contenteditable="false"])',
     ".insp-file-name",
+    ".pw-insp-name",
     ".insp-links",
     ".import-report-path",
     ".import-report-reason",

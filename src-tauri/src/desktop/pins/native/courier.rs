@@ -26,6 +26,7 @@ pub enum WatchStep {
 type Retry = Box<dyn Fn(WatchStep) -> bool + Send>;
 
 pub enum Job {
+    Barrier(Sender<()>),
     LayoutReady,
     Watch(Retry),
     Hook(HookEvent),
@@ -58,6 +59,9 @@ pub fn send(app: &AppHandle, job: Job) {
                         None => rx.recv().map_err(|_| RecvTimeoutError::Disconnected),
                     };
                     match job {
+                        Ok(Job::Barrier(done)) => {
+                            let _ = done.send(());
+                        }
                         Ok(Job::LayoutReady) => crate::desktop::groups::changed(&app),
                         Ok(Job::Watch(retry)) => timers.watch(retry, Instant::now()),
                         Ok(Job::Deadline(at, inbox)) => {
@@ -94,6 +98,21 @@ pub fn send(app: &AppHandle, job: Job) {
         tx
     });
     let _ = tx.send(job);
+}
+
+// Saved effects apply synchronously on this FIFO. Never wait indefinitely on the UI
+// thread: an earlier job may itself be waiting for the message loop.
+pub(super) fn drain_for_exit() {
+    if let Some(tx) = COURIER.get()
+        && !drained(tx, Duration::from_secs(1))
+    {
+        crate::run_log::warn("pin shutdown", "writeback queue did not drain");
+    }
+}
+
+fn drained(tx: &Sender<Job>, timeout: Duration) -> bool {
+    let (done, receipt) = channel();
+    tx.send(Job::Barrier(done)).is_ok() && receipt.recv_timeout(timeout).is_ok()
 }
 
 #[derive(Default)]
@@ -225,6 +244,22 @@ mod tests {
     use super::*;
     use crate::desktop::pins::native::host::release_check;
     use crate::desktop::pins::native::inbox::Event;
+
+    #[test]
+    fn exit_waits_for_a_fifo_receipt_but_not_a_stalled_courier() {
+        let (tx, rx) = channel();
+        assert!(!drained(&tx, Duration::ZERO));
+        let worker = std::thread::spawn(move || {
+            for _ in 0..2 {
+                let Job::Barrier(done) = rx.recv().unwrap() else {
+                    panic!()
+                };
+                let _ = done.send(());
+            }
+        });
+        assert!(drained(&tx, Duration::from_secs(2)));
+        worker.join().unwrap();
+    }
 
     #[test]
     fn teardown_retries_are_independent_and_stop_when_the_owner_retires() {

@@ -141,7 +141,10 @@ export async function closeDesktopMenu(generation: number): Promise<void> {
   await commands.desktop.closeDesktopMenu({ generation });
 }
 
-/** 选了钉图菜单里的一项：先收起菜单窗口，再对钉图做这件事。返回要在钉图上提示什么。 */
+/**
+ * 选了钉图菜单里的一项。翻转、旋转与透明度做完菜单窗口仍开着，其余的先收起菜单窗口再做。
+ * 不是此刻打开着的那一次菜单时不做。返回要在钉图上提示什么。
+ */
 export function pinMenuAction(pin: string, action: PinMenuAction, generation: number): Promise<PinNotice | null> {
   return commands.pins.pinMenuAction({ pin, action, generation });
 }

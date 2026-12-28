@@ -4,7 +4,7 @@
 //! 不启动 Tauri；资料库是临时目录里的真库。
 
 use kinshoko_core::library::{FactSource, ImportOutcome, SourceTag, TagNamespace, TagRef};
-use kinshoko_core::reference_groups::ReferenceGroups;
+use kinshoko_core::reference_groups::{ReferenceGroups, ReferenceSource};
 use kinshoko_core::search::Search;
 use serde_json::{Value, json};
 use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
@@ -352,12 +352,9 @@ fn creating_an_unopened_library_waits_for_the_transition() {
         .unwrap();
 }
 
-/// 恢复出的资料库全部登记或一个也不登记（#888）：第 2 个位置不可用时登记表不变，盘上也没有。
+/// 恢复出的资料库里有一个位置不可用：另一个照样登记，不可用的连同原因交回；再登记一次不重复。
 #[test]
-fn restoring_registers_none_when_the_second_library_is_unavailable() {
-    use crate::app_notice::AppNotices;
-    use tauri::test::{MockRuntime, mock_builder, mock_context, noop_assets};
-
+fn restoring_registers_the_available_library_and_reports_the_other() {
     let (dir, state) = state();
     let device_dir = state.device_dir().to_path_buf();
     let restored = Library::create(&dir.path().join("restored"), "restored").unwrap();
@@ -367,19 +364,139 @@ fn restoring_registers_none_when_the_second_library_is_unavailable() {
         .manage(AppNotices::<MockRuntime>::new(vec![]))
         .build(mock_context(noop_assets()))
         .unwrap();
+    let locations = [
+        kinshoko_core::RestoredLocation {
+            id: restored.id.clone(),
+            root: restored.root.clone(),
+        },
+        kinshoko_core::RestoredLocation {
+            id: "missing".to_owned(),
+            root: dir.path().join("missing"),
+        },
+    ];
 
-    let roots = [restored.root.clone(), dir.path().join("missing")];
-    assert!(register_restored(app.handle(), &roots).is_err());
-    assert!(registered(app.handle()).unwrap().is_empty());
-    assert!(
-        DeviceRegistry::open(&device_dir)
-            .unwrap()
-            .libraries()
-            .is_empty()
+    let groups = ReferenceGroups::open(&device_dir.join("reference-groups")).unwrap();
+    let batch = write_pending(&device_dir, &locations);
+    for _ in 0..2 {
+        let failed = register_restored(app.handle(), &groups, &batch);
+        assert_eq!(failed.len(), 1);
+        assert_eq!(failed[0].0, locations[1]);
+        assert_eq!(registered(app.handle()).unwrap().len(), 1);
+    }
+    assert_eq!(
+        DeviceRegistry::open(&device_dir).unwrap().libraries()[0].id,
+        restored.id
     );
+}
 
-    register_restored(app.handle(), &roots[..1]).unwrap();
-    assert_eq!(registered(app.handle()).unwrap().len(), 1);
+/// 恢复好但没登记的图库在下次启动时补登记，备份已经不在也可以；补上后待办清空。
+#[test]
+fn a_restored_library_left_unregistered_is_registered_at_the_next_start() {
+    use kinshoko_core::backup::{
+        BackupSource, BackupSources, BackupTarget, RestoreRequest, ScopeSelection, Stamp,
+        compute_scope, pending_restores,
+    };
+
+    let (dir, state) = state();
+    let source = Library::create(&dir.path().join("source"), "主库").unwrap();
+    let registry = [kinshoko_core::RegisteredLibrary {
+        id: source.info().id.clone(),
+        name: source.info().name.clone(),
+        root: source.info().root.clone(),
+    }];
+    let groups = ReferenceGroups::open(&dir.path().join("groups")).unwrap();
+    let originals = ReferenceGroups::open(&dir.path().join("originals")).unwrap();
+    std::fs::write(
+        dir.path().join("originals/g1.json"),
+        br#"{"format":"kinshoko.reference-group","formatVersion":1,"id":"g1","name":"rain","createdAt":1,"updatedAt":1,"members":[]}"#,
+    )
+    .unwrap();
+    let backup = dir.path().join("backup");
+    std::fs::create_dir(&backup).unwrap();
+    let target = BackupTarget::new(&backup);
+    let at = Stamp::new(1_791_158_400_000, 480);
+    let saved = target
+        .run(
+            &compute_scope(&registry, &originals.list().unwrap(), &ScopeSelection::All),
+            &BackupSources {
+                libraries: &registry,
+                groups: &originals,
+            },
+            at,
+            &mut |_| {},
+        )
+        .unwrap();
+    let catalog = kinshoko_core::tag_catalog::TagCatalog::open(&dir.path().join("catalog"))
+        .unwrap()
+        .inspect()
+        .unwrap();
+    let batch = BackupSource::Folder(target)
+        .restore(RestoreRequest::new(
+            &saved.snapshot_id,
+            &dir.path().join("restored"),
+            &groups,
+            at,
+            &catalog,
+        ))
+        .unwrap();
+    assert_eq!(batch.groups.len(), 1);
+    std::fs::remove_dir_all(&backup).unwrap();
+
+    let state_dir = state.device_dir().to_path_buf();
+    let app = mock_builder()
+        .manage(state)
+        .manage(AppNotices::<MockRuntime>::new(vec![]))
+        .build(mock_context(noop_assets()))
+        .unwrap();
+    // 登记表写不进去：报告里列出没登记的，待办留着。
+    let blocker = state_dir.join("device.json.tmp");
+    std::fs::create_dir_all(&blocker).unwrap();
+    let (_, failed) = crate::backup::register_pending(app.handle(), &groups).unwrap();
+    assert_eq!(failed.len(), 1);
+    assert_eq!(failed[0].restore_id, batch.id);
+    assert_eq!(failed[0].libraries[0].id, batch.libraries[0].library.id);
+    assert_eq!(
+        failed[0].libraries[0].reason.kind,
+        ErrorKind::RestoreRegistrationPending
+    );
+    let pending = pending_restores(&groups).unwrap();
+    assert_eq!(pending.len(), 1);
+    let into = dir.path().join("restored");
+    let blocked = crate::backup::check_pending_copy(&pending, &saved.snapshot_id, &into, None);
+    assert_eq!(
+        blocked.unwrap_err().kind(),
+        &ErrorKind::RestoreRegistrationPending
+    );
+    crate::backup::check_pending_copy(&pending, "other", &into, None).unwrap();
+    let expected = std::slice::from_ref(&failed[0].libraries[0].id);
+    assert!(pending[0].matches_retry(&failed[0].restore_id, expected));
+
+    // 模拟重启：只剩设备目录和恢复日志，不再有原备份或内存里的名单。
+    drop(app);
+    let app = mock_builder()
+        .manage(LibraryState::new(state_dir, SafeMode::from(true)))
+        .manage(AppNotices::<MockRuntime>::new(vec![]))
+        .build(mock_context(noop_assets()))
+        .unwrap();
+
+    std::fs::remove_dir(&blocker).unwrap();
+    let damaged = dir
+        .path()
+        .join("groups/restore-transactions/truncated.json");
+    std::fs::write(&damaged, "{").unwrap();
+    let (_, failed) = crate::backup::register_pending(app.handle(), &groups).unwrap();
+    assert!(failed.is_empty());
+    let (again, _) = crate::backup::register_pending(app.handle(), &groups).unwrap();
+    assert!(again.is_empty());
+    assert_eq!(std::fs::read_dir(into).unwrap().count(), 1);
+    let restored_groups = groups.list().unwrap();
+    assert_eq!(restored_groups.len(), 1);
+    assert_eq!(restored_groups[0].id, batch.groups[0].id);
+    let registered = registered(app.handle()).unwrap();
+    assert_eq!(registered.len(), 1);
+    assert_eq!(registered[0].id, batch.libraries[0].library.id);
+    assert_eq!(std::fs::read_to_string(damaged).unwrap(), "{");
+    assert!(pending_restores(&groups).unwrap().is_empty());
 }
 
 #[test]
@@ -514,4 +631,287 @@ fn a_view_lens_is_joined_with_the_saved_safe_mode() {
     for view in [false, true] {
         assert!(effective_safe_mode(bare.handle(), view).on);
     }
+}
+
+#[test]
+fn prepared_image_actions_recheck_generation_rating_and_registration() {
+    use kinshoko_core::library::ContentRating;
+    for change in ["generation", "rating", "unregister"] {
+        let f = command_fixture(true, &[10]);
+        let writer = f.writer();
+        f.app.state::<LibraryState>().configure_library(&writer);
+        let app = f.handle();
+        let id = f.library_id.clone();
+        let other = f._dir.path().join("B");
+        let (prepared, receipt) = std::sync::mpsc::channel();
+        let result = run(commit_image(
+            f.handle(),
+            f.library_id.clone(),
+            f.image_id.clone(),
+            move |library, image| {
+                let path = library.reveal_original(image)?;
+                let session = workspace_session(&app);
+                match change {
+                    "generation" => session
+                        .visibility()
+                        .try_commit_safe_mode(|_| {}, |_| Ok::<_, ()>(()))
+                        .unwrap(),
+                    "rating" => {
+                        writer.set_safe_mode(false);
+                        writer
+                            .edit(
+                                &[image.to_owned()],
+                                &[ImageEdit::SetRating {
+                                    rating: ContentRating::Explicit,
+                                }],
+                            )
+                            .unwrap();
+                    }
+                    _ => {
+                        session
+                            .with_libraries(|device| device.create(&other, "B"))
+                            .unwrap();
+                        assert!(with_references(&app, |refs| refs.image(&id, image)).is_ok());
+                        session
+                            .with_libraries(|device| device.unregister(&id))
+                            .unwrap();
+                        assert!(with_references(&app, |refs| refs.image(&id, image)).is_err());
+                    }
+                }
+                prepared.send(()).unwrap();
+                Ok(path)
+            },
+            |_, path| Ok(path),
+        ));
+        receipt.try_recv().unwrap();
+        let expected = if change == "generation" {
+            ErrorKind::LensChanged
+        } else {
+            ErrorKind::UnknownImage
+        };
+        assert_eq!(result.unwrap_err().kind(), &expected, "{change}");
+    }
+}
+
+#[test]
+fn switching_writers_keeps_copy_and_crop_bound_to_the_registered_source() {
+    use kinshoko_core::desktop::{Placement, Region, SavedPin};
+    let f = command_fixture(false, &[10]);
+    let app = f.handle();
+    let id = f.library_id.clone();
+    let other = f._dir.path().join("B");
+    let crop = Region {
+        x: 1,
+        y: 0,
+        width: 2,
+        height: 3,
+    };
+    let pin = run(commit_image(
+        f.handle(),
+        f.library_id.clone(),
+        f.image_id.clone(),
+        move |library, image| {
+            let pixels = library.clipboard_pixels(image)?;
+            let source = with_references(&app, |refs| refs.image(&id, image)).unwrap();
+            let pin = SavedPin::reference("pin", &id, &source, Some(crop), Placement::default())?;
+            workspace_session(&app)
+                .with_libraries(|device| device.create(&other, "B"))
+                .unwrap();
+            Ok((pixels, pin))
+        },
+        |_, (pixels, pin)| {
+            assert_eq!(pixels.get_pixel(0, 0)[0], 10);
+            Ok(pin)
+        },
+    ))
+    .unwrap();
+    assert_eq!(pin.crop, Some(crop));
+    assert!(
+        matches!(pin.content, kinshoko_core::desktop::PinContent::Reference { library_id, image_id, .. } if library_id == f.library_id && image_id == f.image_id)
+    );
+}
+
+#[test]
+fn share_publish_never_replaces_a_concurrent_destination() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("new");
+    for nonempty in [false, true] {
+        let result = share_package::stage_import(
+            &root,
+            "new",
+            &std::sync::atomic::AtomicBool::new(false),
+            |_| {
+                std::fs::create_dir(&root).unwrap();
+                if nonempty {
+                    std::fs::write(root.join("other"), b"keep").unwrap();
+                }
+                Ok(())
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+        if nonempty {
+            assert_eq!(std::fs::read(root.join("other")).unwrap(), b"keep");
+        } else {
+            std::fs::remove_dir(&root).unwrap();
+        }
+    }
+}
+
+#[test]
+fn share_cancel_before_publication_leaves_nothing_to_register() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("new");
+    let cancel = AtomicBool::new(false);
+    let result = share_package::stage_import(&root, "new", &cancel, |library| {
+        let source = tempfile::tempdir().unwrap();
+        import_image(library, source.path(), 23);
+        cancel.store(true, Ordering::Relaxed);
+        Ok(())
+    });
+    assert!(result.is_err());
+    assert_eq!(dir.path().read_dir().unwrap().count(), 0);
+}
+
+#[test]
+fn share_progress_bounds_events_without_throttling_cancel() {
+    use kinshoko_core::library::ShareProgress;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let cancel = AtomicBool::new(false);
+    let mut events = Vec::new();
+    {
+        let mut report = share_package::coalesce(&cancel, |p| events.push(p));
+        let mut p = ShareProgress {
+            total_bytes: 10000,
+            total_files: 10000,
+            done_bytes: 0,
+            done_files: 0,
+        };
+        for i in 0..=10000 {
+            p.done_bytes = i;
+            p.done_files = i;
+            report(p).unwrap();
+            report(p).unwrap();
+        }
+        cancel.store(true, Ordering::Relaxed);
+        assert!(matches!(
+            report(p),
+            Err(kinshoko_core::package::PackageError::Cancelled)
+        ));
+    }
+    assert_eq!(events.len(), 101);
+    assert_eq!(events.last().unwrap().done_bytes, 10000);
+}
+
+#[test]
+fn share_cleanup_refuses_foreign_files_in_the_private_stage() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("new");
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let mut other = PathBuf::new();
+    let result = share_package::stage_import(&root, "new", &cancel, |library| {
+        other = library.info().root.join("other");
+        std::fs::write(&other, b"keep").unwrap();
+        Err(CommandError::system("stop"))
+    });
+    assert!(result.is_err());
+    assert!(!root.exists());
+    assert_eq!(std::fs::read(other).unwrap(), b"keep");
+}
+
+fn write_pending(
+    device: &Path,
+    locations: &[kinshoko_core::RestoredLocation],
+) -> kinshoko_core::backup::PendingRestore {
+    let ledger = device.join("reference-groups/restore-transactions");
+    std::fs::create_dir_all(&ledger).unwrap();
+    let id = "a".repeat(32);
+    let parent = locations[0].root.parent().unwrap();
+    let entries: Vec<_> = locations
+        .iter()
+        .map(|l| json!({"id": l.id, "old_id": "source", "root": l.root}))
+        .collect();
+    std::fs::write(
+        ledger.join(format!("{id}.json")),
+        json!({
+            "version": 2, "id": id, "backupId": "backup",
+            "stage": parent.join(format!(".kinshoko-restore-{id}.incomplete")),
+            "libraries": entries,
+            "groups": []
+        })
+        .to_string(),
+    )
+    .unwrap();
+    kinshoko_core::backup::PendingRestore {
+        id,
+        libraries: locations.to_vec(),
+    }
+}
+
+#[test]
+fn unregister_cancels_even_a_restored_library_already_inspected_for_registration() {
+    use kinshoko_core::backup::pending_restores;
+    use std::fs;
+    use tauri::async_runtime::block_on;
+
+    let (dir, state) = state();
+    let device = state.device_dir().to_path_buf();
+    let groups = ReferenceGroups::open(&device.join("reference-groups")).unwrap();
+    let restored = Library::create(&dir.path().join("copy"), "copy").unwrap();
+    let info = restored.info().clone();
+    drop(restored);
+    let batch = write_pending(
+        &device,
+        &[kinshoko_core::RestoredLocation {
+            id: info.id.clone(),
+            root: info.root.clone(),
+        }],
+    );
+    let path = device
+        .join("reference-groups/restore-transactions")
+        .join(format!("{}.json", batch.id));
+    let build = |state| {
+        mock_builder()
+            .manage(state)
+            .manage(AppNotices::<MockRuntime>::new(vec![]))
+            .build(mock_context(noop_assets()))
+            .unwrap()
+    };
+    let app = build(state);
+    let handle = app.handle();
+    let mut stale = pending_restores(&groups).unwrap().remove(0);
+    let (inspected, failures) = DeviceLibraries::inspect_restored(&[], &stale.libraries);
+    assert!(failures.is_empty());
+
+    // 网络盘核对已经完成，提交前画师自行登记。日志拒写时先保留登记，允许重试。
+    let manual_register = |app: &AppHandle<MockRuntime>| {
+        workspace_session(app)
+            .with_libraries(|libraries| libraries.register(&info.root))
+            .unwrap();
+    };
+    manual_register(handle);
+    let blocker = path.with_extension("json.tmp");
+    fs::create_dir(&blocker).unwrap();
+    crate::backup::register_pending(handle, &groups).unwrap();
+    assert!(block_on(unregister_library(handle.clone(), info.id.clone())).is_err());
+    assert_eq!(registered(handle).unwrap()[0].id, info.id);
+    assert_eq!(pending_restores(&groups).unwrap(), [stale.clone()]);
+    fs::remove_dir(blocker).unwrap();
+    block_on(unregister_library(handle.clone(), info.id.clone())).unwrap();
+    assert!(pending_restores(&groups).unwrap().is_empty());
+    assert!(
+        commit_restored(handle, &groups, &mut stale, inspected)
+            .unwrap()
+            .is_none()
+    );
+    assert!(registered(handle).unwrap().is_empty());
+    drop(app);
+
+    let restarted = build(LibraryState::new(device, SafeMode::from(true)));
+    let handle = restarted.handle();
+    crate::backup::register_pending(handle, &groups).unwrap();
+    assert!(registered(handle).unwrap().is_empty());
+    manual_register(handle);
+    assert_eq!(registered(handle).unwrap()[0].id, info.id);
 }

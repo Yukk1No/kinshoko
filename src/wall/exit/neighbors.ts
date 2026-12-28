@@ -1,7 +1,8 @@
 // Peel 邻居呼应（#181）：揭离期向贴纸方向轻拉 `6px * k`（按 `1 / |d|` 衰减），
 // `0.62s` 脱离瞬间弹性回弹 `exp(-7 * dt) * cos(26 * dt)`；
-// 改用独立 CSS `translate` 属性同步作用于卡片与 `[data-wall-badge]` 兄弟角标，
+// 改用独立 CSS `translate` 属性同步作用于卡片与 `[data-wall-badge]` 角标，
 // 与 `useWallReflow` 的 WAAPI `transform` 延迟 FLIP 动画天然正交叠加，结束彻底清零。
+import { wallBadges } from "../core";
 import { peelScale } from "./geometry";
 import { NEIGHBOR_PULL_PX, PEEL_RELEASE_MS, PEEL_TOTAL_MS, type NeighborCandidate } from "./types";
 
@@ -20,24 +21,10 @@ type TrackedNeighbor = {
   prevTop: string;
   /** 是否曾写入过内联 `translate`，用于退出或取消时精准清理。 */
   applied: boolean;
-  /** 同步叠加了 `translate` 的 `[data-wall-badge]` 兄弟角标，确保结束/取消时零残留。 */
+  /** 同步叠加了 `translate` 的 `[data-wall-badge]` 角标，确保结束/取消时零残留。 */
   appliedBadges: Set<HTMLElement>;
   influences: NeighborInfluence[];
 };
-
-function collectCardBadges(el: HTMLElement): HTMLElement[] {
-  const badges: HTMLElement[] = [];
-  for (
-    let sibling = el.nextElementSibling;
-    sibling instanceof HTMLElement && sibling.dataset.wallItem === undefined;
-    sibling = sibling.nextElementSibling
-  ) {
-    if (sibling.dataset.wallBadge !== undefined) {
-      badges.push(sibling);
-    }
-  }
-  return badges;
-}
 
 function hasActiveFlip(el: HTMLElement): boolean {
   return (
@@ -47,7 +34,7 @@ function hasActiveFlip(el: HTMLElement): boolean {
 }
 
 function applyEntryTranslate(entry: TrackedNeighbor, value: string): void {
-  const currentBadges = collectCardBadges(entry.el);
+  const currentBadges = wallBadges(entry.el);
   const currentSet = new Set(currentBadges);
   for (const oldBadge of entry.appliedBadges) {
     if (!currentSet.has(oldBadge) && oldBadge.isConnected) {
@@ -70,7 +57,7 @@ function clearEntryTranslate(entry: TrackedNeighbor): void {
     if (badge.isConnected) badge.style.removeProperty("translate");
   }
   if (entry.applied && entry.el.isConnected) {
-    for (const badge of collectCardBadges(entry.el)) {
+    for (const badge of wallBadges(entry.el)) {
       badge.style.removeProperty("translate");
     }
   }

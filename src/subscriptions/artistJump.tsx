@@ -1,26 +1,34 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
+import type { PixivWork } from "../bindings/PixivWork";
 import type { SubscriptionStatus } from "../bindings/SubscriptionStatus";
 import type { WorkspaceSource } from "../bindings/WorkspaceSource";
-import type { ImageTags } from "../bindings/ImageTags";
-import { CommandFailure, isErrorCode } from "../ipc/commandError";
-import { subscriptionResolveImageArtist } from "../ipc/pixivBrowse";
 import type { Section } from "../shell/Rail";
 import { imageDetailKey, imageDetailMirror } from "../state/library";
-import { Tip } from "../ui/Tip";
 import { useToast } from "../ui/Toast";
+import type { TileAnchor } from "../viewer/tileAnchor";
+import { BookmarkMemory, useBookmarkMemory } from "./bookmarkMemory";
 
-type ImageKey = { libraryId: string; imageId: string; expectedWorkId: string };
-type From = ImageKey & { cardId: string; viewerId?: string };
-type Visit = { visitId: number; ownerUserId: string; artist: Artist; from: From };
+export type ImageKey = { libraryId: string; imageId: string; expectedWorkId: string };
+/** 从哪个按钮去的：画师页或作品，回来时焦点回到它。 */
+export type JumpKind = "artist" | "work";
+export type From = ImageKey & { via: JumpKind; cardId: string; viewerId?: string };
+/** `work`：画师点的是“pixiv 作品”，到了订阅页先打开这件作品，下面是它的画师页。 */
+type Visit = { visitId: number; ownerUserId: string; artist: Artist; work?: PixivWork; from: From };
 type Origin = Pick<From, "cardId" | "viewerId"> & {
   viewKey: string;
   current: () => boolean;
   sources?: WorkspaceSource[];
+  /** 这张图在图片墙上的格子；不在视口里、被查看器盖着时为 null。 */
+  tile?: () => TileAnchor | null;
 };
-type FocusTargets = { origin: Origin | null; button: HTMLButtonElement | null; moved: boolean };
-const Targets = createContext<FocusTargets | null>(null);
+type FocusTargets = {
+  origin: Origin | null;
+  buttons: Partial<Record<JumpKind, HTMLButtonElement | null>>;
+  moved: boolean;
+};
+export const Targets = createContext<FocusTargets | null>(null);
 export function useArtistReturnTarget(origin: Origin | null) {
   const targets = useContext(Targets);
   useLayoutEffect(() => {
@@ -32,16 +40,28 @@ export function useArtistReturnTarget(origin: Origin | null) {
   }, [targets, origin]);
 }
 export const ArtistOrigin = createContext<Origin | null>(null);
-export const ArtistVisit = createContext<(Visit & { back: () => void }) | null>(null);
+/** `tile`：来时那张图此刻在图片墙上的格子，作品的查看器从它飞出、飞回。 */
+type Visiting = Visit & { back: (over?: boolean) => void; tile: () => TileAnchor | null };
+export const ArtistVisit = createContext<Visiting | null>(null);
 export const useArtistVisit = () => useContext(ArtistVisit);
-const Entry = createContext<{
+type EntryValue = {
+  /** 设置里打开了订阅。 */
+  enabled: boolean;
+  /** 登录着的账号；没登录或登录过期时是空字符串。 */
   ownerUserId: string;
   expired: boolean;
   safeMode: boolean;
   generation: number;
+  /** 去登录：打开订阅页。 */
   login: () => void;
-  open: (artist: Artist, from: From) => void;
-} | null>(null);
+  /** 去打开订阅：设置 › 订阅。 */
+  settings: () => void;
+  /** 正在换到订阅页：来源行还看得见，原样留着，但不再接收操作。 */
+  away?: boolean;
+  open: (artist: Artist, from: From, work?: PixivWork) => void;
+};
+/** 图库页能不能去 pixiv：不在图库页、还没读到订阅状态时为 null。 */
+export const Entry = createContext<EntryValue | null>(null);
 
 export function ArtistJump({
   section,
@@ -49,26 +69,35 @@ export function ArtistJump({
   status,
   safe,
   generation,
+  entering = false,
   leaving = false,
+  onOpenSettings,
+  onArriveOver,
   children,
 }: {
   section: Section;
   navigate: (next: Section) => void;
+  onOpenSettings: () => void;
   status: SubscriptionStatus | null;
   safe: boolean;
   generation: number;
+  /** 正在换到订阅页，图库页还看得见。 */
+  entering?: boolean;
   leaving?: boolean;
+  /** 接下来这次换页由作品的图片飞行说明去向，两页不翻（usePageSwap）。 */
+  onArriveOver?: () => void;
   children: ReactNode;
 }) {
   const toast = useToast();
   const { t } = useTranslation("inspector");
-  const targets = useRef<FocusTargets>({ origin: null, button: null, moved: false }).current;
+  const targets = useRef<FocusTargets>({ origin: null, buttons: {}, moved: false }).current;
   const serial = useRef(0);
   const [visit, setVisit] = useState<Visit | null>(null);
   const [restore, setRestore] = useState<From | null>(null);
   const login = status?.login;
   const accountId = status?.enabled && login && login.state !== "loggedOut" ? login.account.userId : "";
   const ownerUserId = login?.state === "loggedIn" ? accountId : "";
+  const memory = useBookmarkMemory(accountId, ownerUserId, safe, generation);
   const active = section === "subscriptions";
   // Keep the departing page intact during its slide, but never replay a visit on re-entry.
   const departing = useRef<Visit | null>(null);
@@ -78,8 +107,9 @@ export function ArtistJump({
     if (visit && (!active || visit.ownerUserId !== accountId)) setVisit(null);
   }, [visit, active, accountId, leaving]);
   const displayed = leaving ? departing.current : active && visit?.ownerUserId === accountId ? visit : null;
-  const back = () => {
+  const back = (over = false) => {
     if (!active || !displayed) return;
+    if (over) onArriveOver?.();
     targets.moved = false;
     setRestore(displayed.from);
     navigate("browse");
@@ -105,32 +135,44 @@ export function ArtistJump({
       if (missing) toast.show({ title: t("artistJump.missing") });
     });
   }, [section, leaving, restore, targets, t, toast]);
-  return (
-    <ArtistVisit value={displayed && { ...displayed, back }}>
-      <Entry
-        value={
-          section === "browse" && status?.enabled
-            ? {
-                ownerUserId,
-                expired: login?.state === "expired",
-                safeMode: safe,
-                generation,
-                login: () => navigate("subscriptions"),
-                open: (artist, from) => {
-                  setVisit({ visitId: ++serial.current, ownerUserId, artist, from });
-                  navigate("subscriptions");
-                },
-              }
-            : null
+  const entry: EntryValue | null =
+    section === "browse" && status
+      ? {
+          enabled: status.enabled,
+          ownerUserId,
+          expired: login?.state === "expired",
+          safeMode: safe,
+          generation,
+          login: () => navigate("subscriptions"),
+          settings: onOpenSettings,
+          open: (artist, from, work) => {
+            if (work) onArriveOver?.();
+            setVisit({ visitId: ++serial.current, ownerUserId, artist, work, from });
+            navigate("subscriptions");
+          },
         }
-      >
-        <Targets value={targets}>{children}</Targets>
+      : null;
+  /** 去订阅页之前那一页的样子，换页途中照着留。 */
+  const lastEntry = useRef<EntryValue | null>(null);
+  if (!active) lastEntry.current = entry;
+  const shownEntry = entry ?? (active && entering && lastEntry.current ? { ...lastEntry.current, away: true } : null);
+  return (
+    <ArtistVisit value={displayed && { ...displayed, back, tile: () => tileOf(displayed.from, targets.origin) }}>
+      <Entry value={shownEntry}>
+        <BookmarkMemory value={memory}>
+          <Targets value={targets}>{children}</Targets>
+        </BookmarkMemory>
       </Entry>
     </ArtistVisit>
   );
 }
 
-function sameSource(from: ImageKey, source: WorkspaceSource) {
+/** 图片页的选择还停在来时那张图上，才有起落的格子。 */
+function tileOf(from: From, origin: Origin | null) {
+  return origin && origin.cardId === from.cardId ? (origin.tile?.() ?? null) : null;
+}
+
+export function sameSource(from: ImageKey, source: WorkspaceSource) {
   return (
     from.libraryId === source.libraryId && from.imageId === source.imageId && !source.deleted && !source.unavailable
   );
@@ -150,14 +192,15 @@ function restoreFocus(from: From, targets: FocusTargets, done: (missing: boolean
   let frames = 0;
   const locate = () => {
     frames++;
-    const { origin, button } = targets;
+    const { origin } = targets;
+    const button = targets.buttons[from.via];
     const detail = imageDetailMirror.snapshot(imageDetailKey(from.libraryId, from.imageId));
     const valid =
       !detail.error &&
       detail.value?.deletedAt == null &&
       origin?.cardId === from.cardId &&
       origin.sources?.some((source) => sameSource(from, source));
-    const ready = valid && button?.dataset.artistFrom === sourceKey(from) && !button.closest("[inert],[hidden]");
+    const ready = valid && button?.dataset.jumpFrom === sourceKey(from) && !button.closest("[inert],[hidden]");
     const waiting = frames < RESTORE_WAIT_FRAMES || performance.now() - started < RESTORE_WAIT_MS;
     if (!ready && waiting) {
       frame = requestAnimationFrame(locate);
@@ -177,112 +220,6 @@ function restoreFocus(from: From, targets: FocusTargets, done: (missing: boolean
   return () => cancelAnimationFrame(frame);
 }
 
-function sourceKey(image: ImageKey) {
+export function sourceKey(image: ImageKey) {
   return JSON.stringify([image.libraryId, image.imageId, image.expectedWorkId]);
-}
-
-export function besideArtist(tags: ImageTags | null, workId?: string) {
-  const authors = tags?.tags.filter((entry) => entry.tag.namespace === "artist");
-  return (
-    !!workId &&
-    authors?.length === 1 &&
-    !tags?.rejected.some((tag) => tag.namespace === "artist") &&
-    authors[0]!.origins.some((origin) => origin.kind === "source" && origin.source === "pixiv:" + workId)
-  );
-}
-
-export function ArtistButton(image: ImageKey) {
-  const entry = useContext(Entry);
-  const origin = useContext(ArtistOrigin);
-  if (!entry || !origin) return null;
-  if (origin.sources && !origin.sources.some((source) => sameSource(image, source))) return null;
-  const { cardId, viewerId, viewKey } = origin;
-  const from = { ...image, cardId, viewerId };
-  const key = JSON.stringify([viewKey, from, entry.ownerUserId, entry.expired, entry.safeMode, entry.generation]);
-  return <Request key={key} from={from} current={origin.current} entry={entry} />;
-}
-
-function Request({
-  from,
-  current,
-  entry,
-}: {
-  from: From;
-  current: () => boolean;
-  entry: NonNullable<React.ContextType<typeof Entry>>;
-}) {
-  const { t } = useTranslation("inspector", { keyPrefix: "artistJump" });
-  const [state, setState] = useState<"idle" | "busy" | "network" | "required" | "unavailable">("idle");
-  const targets = useContext(Targets);
-  const sequence = useRef(0);
-  useLayoutEffect(
-    () => () => {
-      sequence.current++;
-    },
-    [],
-  );
-  const run = async () => {
-    if (state === "busy" || entry.expired || !current()) return;
-    const { ownerUserId, safeMode } = entry;
-    if (!ownerUserId) {
-      setState("required");
-      return;
-    }
-    const request = ++sequence.current;
-    setState("busy");
-    const { libraryId, imageId, expectedWorkId } = from;
-    try {
-      const artist = await subscriptionResolveImageArtist({
-        libraryId,
-        imageId,
-        expectedWorkId,
-        ownerUserId,
-        safeMode,
-      });
-      if (request !== sequence.current) return;
-      if (!current()) {
-        setState("idle");
-        return;
-      }
-      if (artist) entry.open(artist, from);
-      else setState("unavailable");
-    } catch (error) {
-      if (request !== sequence.current) return;
-      const failure = error instanceof CommandFailure ? error.error : null;
-      const reason = failure && isErrorCode(failure, "subscriptionSource") ? failure.reason.code : null;
-      if (!current() || reason === "cancelled" || reason === "loginExpired") setState("idle");
-      else setState(reason === "network" ? "network" : reason === "loginRequired" ? "required" : "unavailable");
-    }
-  };
-  return (
-    <div className="artist-jump">
-      <Tip label={t("tip")}>
-        <button
-          type="button"
-          className="k-btn is-quiet is-xs"
-          ref={(node) => {
-            if (targets) targets.button = node;
-          }}
-          data-artist-from={sourceKey(from)}
-          aria-label={t("tip")}
-          aria-busy={state === "busy"}
-          disabled={state === "busy"}
-          onClick={run}
-        >
-          {t("label")}
-        </button>
-      </Tip>
-      {state !== "idle" && state !== "busy" && <span role="status">{t(state)}</span>}
-      {state === "network" && (
-        <button type="button" className="k-btn is-quiet is-xs" onClick={run}>
-          {t("retry")}
-        </button>
-      )}
-      {state === "required" && (
-        <button type="button" className="k-btn is-quiet is-xs" onClick={entry.login}>
-          {t("login")}
-        </button>
-      )}
-    </div>
-  );
 }

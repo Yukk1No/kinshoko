@@ -1,20 +1,21 @@
 import { InspectorDetails } from "../shell/InspectorDetails";
 import { useTranslation } from "react-i18next";
-import { useUiLang } from "../i18n";
-import { useBackendMirror, useMirrorErrorReport } from "../ipc/useBackendMirror";
-import { imageSetTagsMirror } from "../state/library";
-import { TagMarks, tagName } from "../search/SearchBox";
 import { ArtistOrigin, useArtistReturnTarget } from "../subscriptions/artistJump";
 import { useMemo, useRef, useState } from "react";
+import type { LocateTile } from "../viewer/tileAnchor";
 import type { SafeModeScope } from "../bindings/SafeModeScope";
 import type { WorkspaceStatus } from "../bindings/WorkspaceStatus";
+import { ImageSetTags } from "../library/ImageSetTags";
 import { SelectionPanel } from "../library/SelectionPanel";
+import { ManyHeading } from "../library/SharedDetails";
 import { WorkspaceSources } from "../library/WorkspacePane";
 import { InspectorFrame } from "../shell/InspectorFrame";
 import { sameInspectorContent, type InspectorContent, type WorkspaceInspectorState } from "./useWorkspaceInspector";
 import { TagPanel } from "../library/TagPanel";
 import { tagFrozen, useFrozenOwner } from "./frozenConsumers";
-import { InspectorEmpty } from "./InspectorEmpty";
+import { InspectorAcross } from "./InspectorAcross";
+import { InspectorIdle, type InspectorIdleProps } from "./InspectorIdle";
+import { type InspectorActions, InspectorActionsContext } from "../library/inspectorActions";
 import { FolderJumpContext, type FolderJump } from "../library/FolderDirectory";
 import { TagSearchContext, type TagSearch } from "../library/tagSearch";
 import { createInspectorNoteDrafts, InspectorNoteDraftsContext } from "../library/inspectorNoteDrafts";
@@ -33,6 +34,8 @@ type PanelProps = {
   onError: (error: unknown) => void;
   onInspectorWidth: (width: number) => void;
   onRestoreFocus: () => void;
+  /** 没有选中图片时显示的内容。 */
+  idle: InspectorIdleProps;
 };
 
 export function WorkspaceInspector({
@@ -41,13 +44,20 @@ export function WorkspaceInspector({
   viewerId,
   folderJump,
   tagSearch,
+  wallActions,
+  onPickGroup,
+  locate,
   ...props
 }: PanelProps & {
+  /** 图片墙上的格子在哪：去看 pixiv 作品时，大图从这一格飞出。 */
+  locate: LocateTile;
   hidden: boolean;
   viewKey: string;
   viewerId?: string;
   folderJump: FolderJump;
   tagSearch: TagSearch;
+  wallActions: InspectorActions["wall"];
+  onPickGroup: InspectorActions["onPickGroup"];
 }) {
   // 切到订阅时卸载正在看的详情，草稿随仍挂载的图库工作区保留。
   const [drafts] = useState(createInspectorNoteDrafts);
@@ -61,22 +71,33 @@ export function WorkspaceInspector({
   const card = inspected ?? selectedCards[0];
   if (choice && choice.cardId !== inspected?.id) setChoice(null);
   const origin = card
-    ? { cardId: card.id, viewerId, viewKey, current: props.selectionIsCurrent, sources: card.sources }
+    ? {
+        cardId: card.id,
+        viewerId,
+        viewKey,
+        current: props.selectionIsCurrent,
+        sources: card.sources,
+        // 查看器开着时格子被盖住，不从它起飞。
+        tile: () => (viewerId === undefined ? locate(card.id) : null),
+      }
     : null;
   useArtistReturnTarget(origin);
   if (hidden) return null;
+  const actions = card ? { card, viewing: viewerId !== undefined, wall: wallActions, onPickGroup } : null;
   return (
     <FolderJumpContext value={folderJump}>
       <TagSearchContext value={tagSearch}>
         <InspectorNoteDraftsContext value={noteContext}>
           <ArtistOrigin value={inspectorOpen ? origin : null}>
-            <WorkspaceInspectorPanel
-              {...props}
-              picked={choice?.source}
-              pick={(source) => {
-                if (inspected) setChoice({ cardId: inspected.id, source });
-              }}
-            />
+            <InspectorActionsContext value={actions}>
+              <WorkspaceInspectorPanel
+                {...props}
+                picked={choice?.source}
+                pick={(source) => {
+                  if (inspected) setChoice({ cardId: inspected.id, source });
+                }}
+              />
+            </InspectorActionsContext>
           </ArtistOrigin>
         </InspectorNoteDraftsContext>
       </TagSearchContext>
@@ -100,7 +121,9 @@ function WorkspaceInspectorPanel({
   floating,
   picked,
   pick,
+  idle,
 }: PanelProps & { picked?: string; pick: (source: string) => void }) {
+  const { t } = useTranslation("inspector");
   const owner = useFrozenOwner();
   const {
     setInspectorElement,
@@ -153,6 +176,7 @@ function WorkspaceInspectorPanel({
           <TagPanel
             libraryId={selectionLibrary}
             ids={[]}
+            lead={<ManyHeading count={inspector.frozen.count} note={t("shared.uncounted")} />}
             frozen={{
               count: inspector.frozen.count,
               revision: inspector.frozen.revision,
@@ -163,8 +187,10 @@ function WorkspaceInspectorPanel({
             onError={onError}
           />
         </InspectorDetails>
+      ) : inspector.across ? (
+        <InspectorAcross {...inspector.across} safe={safe} onKeep={inspector.keepShare} />
       ) : panelIds.length === 0 ? (
-        <InspectorEmpty />
+        <InspectorIdle {...idle} safe={safe} onError={onError} />
       ) : (
         eligible && (
           <SelectionPanel
@@ -180,39 +206,5 @@ function WorkspaceInspectorPanel({
         )
       )}
     </InspectorFrame>
-  );
-}
-
-function ImageSetTags({
-  libraryId,
-  setKey,
-  safe,
-  safeModeScope,
-  onError,
-}: Pick<PanelProps, "safe" | "safeModeScope" | "onError"> & {
-  libraryId: string;
-  setKey: string;
-}) {
-  const { t } = useTranslation("inspector");
-  const lang = useUiLang();
-  const key = JSON.stringify([libraryId, setKey, lang, safe, safeModeScope]);
-  const { value, error, loading } = useBackendMirror(imageSetTagsMirror, key);
-  useMirrorErrorReport(error, onError);
-  return (
-    <InspectorDetails
-      tags={{
-        loading,
-        items: (value ?? []).map((tag) => ({
-          key: tag.id,
-          label: (
-            <>
-              {tagName(tag)}
-              <TagMarks tag={tag} />
-            </>
-          ),
-        })),
-        empty: value?.length === 0 ? t("selection.noCommonTags") : undefined,
-      }}
-    />
   );
 }

@@ -1,0 +1,23 @@
+import { useEffect, useState } from "react";
+import { SPRING_OPEN_MS, useFolderTarget } from "./fileDrag";
+
+const NONE: ReadonlySet<string> = new Set();
+
+/**
+ * 拖着文件经过一个图库的文件夹树：`into` 是松手会放进的那一行，`hovered` 表示指针正停在它上面。
+ * 停在折起的文件夹上 SPRING_OPEN_MS 后它临时展开（`sprung`），这次拖动结束就回到原样，不写进折起的记录。
+ */
+export function useSpringFolders(libraryId: string, folded: ReadonlySet<string>) {
+  const target = useFolderTarget(libraryId);
+  const [sprung, setSprung] = useState(NONE);
+  if (!target && sprung.size > 0) setSprung(NONE);
+  const into = target?.into ?? null;
+  const hovered = target?.hovered ?? false;
+  const waiting = into !== null && hovered && folded.has(into) && !sprung.has(into) ? into : null;
+  useEffect(() => {
+    if (waiting === null) return;
+    const timer = setTimeout(() => setSprung((open) => new Set(open).add(waiting)), SPRING_OPEN_MS);
+    return () => clearTimeout(timer);
+  }, [waiting]);
+  return { into, hovered, sprung, count: target?.count };
+}

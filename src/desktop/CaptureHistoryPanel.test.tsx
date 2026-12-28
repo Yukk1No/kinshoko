@@ -1,9 +1,10 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { CaptureEntry } from "../bindings/CaptureEntry";
+import { resize, setMedia } from "../test/platform";
 import { tipText } from "../test/tip";
 import { CAPTURE_SHORTCUT_KEY, captureShortcutMirror } from "../state/settings";
-import { card, entry, ipc, now, settle, shortcutView, tile } from "./CaptureHistoryPanel.fixtures";
+import { card, deleteReceipt, entry, ipc, now, settle, shortcutView, tile } from "./CaptureHistoryPanel.fixtures";
 
 // 截图侧栏的单列画廊（#149）：渲染、画幅、点卡片钉住与缺图。动作与收藏另见 .actions / .collect。
 vi.mock("../ipc", async () => (await import("./CaptureHistoryPanel.fixtures")).ipcModule);
@@ -14,7 +15,7 @@ vi.mock(
 );
 
 import { CaptureHistoryPanel } from "./CaptureHistoryPanel";
-import { dayAt } from "./captureGallery";
+import * as gallery from "./captureGallery";
 import { retryCaptureHistory } from "./desktopMirrors";
 
 beforeEach(() => {
@@ -23,6 +24,8 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
   vi.clearAllMocks();
   vi.useRealTimers();
 });
@@ -92,6 +95,21 @@ describe("截图侧栏：单列画廊", () => {
     expect(tip).toBe("框选屏幕CtrlShiftA");
   });
 
+  it("F1 被占用时不提示快捷键，仍可点按钮框选屏幕", async () => {
+    vi.useRealTimers();
+    const view = shortcutView("F1");
+    view.shortcuts[0].problem = { kind: "taken" };
+    ipc.settings.mockResolvedValueOnce(view);
+    await show([]);
+    expect(document.querySelector(".capture-empty-shortcut")).toBeNull();
+    const start = screen.getByRole("button", { name: "框选屏幕" });
+    expect(await tipText(start)).toBe("框选屏幕");
+    await act(async () => {
+      fireEvent.click(start);
+    });
+    expect(ipc.start).toHaveBeenCalledTimes(1);
+  });
+
   it("快捷键被清掉了：不写“按 … 随时开始”，悬停提示也不带键", async () => {
     vi.useRealTimers();
     ipc.settings.mockResolvedValueOnce(shortcutView(null));
@@ -155,6 +173,53 @@ describe("截图侧栏：单列画廊", () => {
     expect(tile("wide").querySelector("img")!.getAttribute("src")).toMatch(/^capture:\/\/wide\/thumb\?w=\d+$/);
   });
 
+  it("拖宽时 Dock 立即切换，缩略图等最后一次变化满 120ms 才更新", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.stubGlobal("devicePixelRatio", 1);
+    await show([entry("a", 1)]);
+    fireEvent.click(within(tile("a")).getByRole("checkbox"));
+    const pane = screen.getByRole("region", { name: "截图" });
+    const drag = (width: number) => {
+      Object.defineProperty(pane, "clientWidth", { configurable: true, value: width });
+      act(() => resize(pane));
+    };
+    const src = () => tile("a").querySelector("img")!.getAttribute("src");
+    const initial = src();
+    const renderCard = vi.spyOn(gallery, "captureRatio");
+    drag(190);
+    expect(screen.getByRole("toolbar").textContent).not.toContain("已选 1");
+    act(() => vi.advanceTimersByTime(90));
+    drag(260);
+    expect(screen.getByRole("toolbar").textContent).toContain("已选 1");
+    act(() => vi.advanceTimersByTime(119));
+    expect(src()).toBe(initial);
+    expect(renderCard).not.toHaveBeenCalled();
+    act(() => vi.advanceTimersByTime(1));
+    expect(src()).toBe("capture://a/thumb?w=234");
+  });
+
+  it("只变显示器缩放也更新缩略图设备宽度", async () => {
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    vi.stubGlobal("devicePixelRatio", 1);
+    await show([entry("a", 1)]);
+    vi.stubGlobal("devicePixelRatio", 2);
+    act(() => setMedia("(resolution: 1dppx)", true));
+    act(() => vi.advanceTimersByTime(120));
+    expect(tile("a").querySelector("img")!.getAttribute("src")).toBe("capture://a/thumb?w=444");
+  });
+
+  it("多选中切换一张只重画这一张，沿用按天分组，后续操作读最新选择", async () => {
+    await show([entry("a", 1), entry("b", 2), entry("c", 3)]);
+    fireEvent.click(within(tile("a")).getByRole("checkbox"));
+    const group = vi.spyOn(gallery, "captureDays");
+    const renderCard = vi.spyOn(gallery, "captureRatio");
+    fireEvent.click(card("b"), { detail: 1 });
+    expect(renderCard).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "b" }));
+    expect(group).not.toHaveBeenCalled();
+    fireEvent.click(card("c"), { detail: 1 });
+    expect(screen.getByRole("toolbar").textContent).toContain("已选 3");
+  });
+
   it("全在同一天不画分段头；跨天时写“今天”“昨天”", async () => {
     await show([entry("a", 3), entry("b", 30)]);
     expect(document.querySelector(".capture-day-head")).toBeNull();
@@ -172,12 +237,12 @@ describe("截图侧栏：单列画廊", () => {
     const [today, yesterday] = pane.querySelectorAll<HTMLElement>(".capture-day");
     vi.spyOn(today, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 40, 200, 300));
     vi.spyOn(yesterday, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 356, 200, 300));
-    expect(dayAt(pane, 20)).toBe("今天");
-    expect(dayAt(pane, 200)).toBe("今天");
-    expect(dayAt(pane, 356)).toBe("昨天");
+    expect(gallery.dayAt(pane, 20)).toBe("今天");
+    expect(gallery.dayAt(pane, 200)).toBe("今天");
+    expect(gallery.dayAt(pane, 356)).toBe("昨天");
     cleanup();
     await show([entry("a", 3), entry("b", 30)]);
-    expect(dayAt(document.querySelector<HTMLElement>(".capture-history")!, 200)).toBeNull();
+    expect(gallery.dayAt(document.querySelector<HTMLElement>(".capture-history")!, 200)).toBeNull();
   });
 
   it("卡片的读屏名称写时间、尺寸与状态；卡片上不再重复写“截图”", async () => {
@@ -204,7 +269,7 @@ describe("截图侧栏：单列画廊", () => {
     expect(text).toMatch(/分钟前/);
   });
 
-  it("四角与底条的按钮只给指针用：每张卡片只占一个 Tab 位", async () => {
+  it("四角的按钮只给指针用：每张卡片只占一个 Tab 位", async () => {
     await show([entry("s1", 3)]);
     const buttons = [...tile("s1").querySelectorAll("button")];
     expect(buttons.filter((b) => b.tabIndex !== -1)).toEqual([card("s1")]);
@@ -212,9 +277,9 @@ describe("截图侧栏：单列画廊", () => {
       `${clock(3)}，1600 × 900`,
       "选择",
       `删除 ${clock(3)}`,
+      "查看大图",
       "复制",
       "收藏",
-      "查看大图",
     ]);
   });
 
@@ -266,11 +331,47 @@ describe("截图侧栏：单列画廊", () => {
     expect(ipc.remove).toHaveBeenCalledWith(["s1"]);
   });
 
-  it("删掉的卡片卸载后，焦点落到下一张，不掉回 body", async () => {
+  it("缩略图原地重试：只重挂这一张，再失败仍能重试，读成功才恢复动作", async () => {
+    await show([entry("a", 1), entry("b", 2)]);
+    const image = () => tile("a").querySelector("img")!;
+    const first = image();
+    const other = tile("b").querySelector("img");
+    fireEvent.error(first);
+    const retry = () => fireEvent.click(within(tile("a")).getByRole("button", { name: "重试" }));
+    retry();
+    expect(image()).not.toBe(first);
+    expect(image().src).toBe(first.src);
+    expect(document.activeElement).toBe(card("a"));
+    fireEvent.keyDown(card("a"), { key: "Enter" });
+    expect(ipc.pin).not.toHaveBeenCalled();
+    fireEvent.error(image());
+    retry();
+    fireEvent.load(image());
+    expect(tile("b").querySelector("img")).toBe(other);
+    expect(within(tile("a")).queryByRole("button", { name: "重试" })).toBeNull();
+    for (const name of ["复制", "收藏", "查看大图"])
+      expect(within(tile("a")).getByRole("button", { name }).hasAttribute("aria-disabled")).toBe(false);
+    fireEvent.click(card("a"), { detail: 1 });
+    expect(ipc.pin).toHaveBeenCalledExactlyOnceWith("a", "recallOrPin");
+  });
+
+  it("缺图卡片也可以从右键菜单重试", async () => {
+    await show([entry("a", 1)]);
+    fireEvent.error(tile("a").querySelector("img")!);
+    fireEvent.contextMenu(card("a"));
+    const menu = await screen.findByRole("menu", { name: "截图菜单" });
+    fireEvent.click(within(menu).getByRole("menuitem", { name: "重试" }));
+    fireEvent.load(tile("a").querySelector("img")!);
+    fireEvent.keyDown(card("a"), { key: "Enter" });
+    expect(ipc.pin).toHaveBeenCalledExactlyOnceWith("a", "recallOrPin");
+  });
+
+  it.each(["Delete", "Backspace"])("按住 %s 删除后焦点落到下一张，不连删，原来那张仍可撤销", async (key) => {
     await show([entry("s1", 1), entry("s2", 2), entry("s3", 3)]);
+    ipc.remove.mockResolvedValueOnce(deleteReceipt(["s2"], "tok-s2"));
     card("s2").focus();
     await act(async () => {
-      fireEvent.keyDown(card("s2"), { key: "Delete" });
+      fireEvent.keyDown(card("s2"), { key });
     });
     expect(ipc.remove).toHaveBeenCalledWith(["s2"]);
     // 后端删完发出变化，列表重读。
@@ -283,5 +384,15 @@ describe("截图侧栏：单列画廊", () => {
       await new Promise((resolve) => requestAnimationFrame(resolve));
     });
     expect(document.activeElement).toBe(card("s3"));
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement!, { key, repeat: true });
+    });
+    expect(ipc.remove).toHaveBeenCalledExactlyOnceWith(["s2"]);
+    expect(ipc.forget).not.toHaveBeenCalled();
+    fireEvent.keyUp(card("s3"), { key });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "撤销" }));
+    });
+    expect(ipc.undo).toHaveBeenCalledExactlyOnceWith("tok-s2");
   });
 });

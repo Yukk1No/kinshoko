@@ -35,6 +35,7 @@
 }
 /* 图片大小浮岛（#102 方案 C3）：半透明 --surface、背景模糊、全圆角；两端小图 / 大图。 */
 .k-density-slot {
+  --density-slider-w: 214px;
   --density-gap: 10px;
   --density-pad: 14px;
   position: relative;
@@ -124,7 +125,7 @@
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 214px;
+  width: var(--density-slider-w);
   height: var(--density-rise);
 }
 .k-wall-badge {
@@ -164,7 +165,7 @@
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--ink) 8%, transparent);
 }
 /* 打标图标（#144、#372）：与浮岛同材质的小圆钮。外圈进度环随下载字节或这一轮的张数前进，加载时没有进度，
-   整圈强调色慢慢明暗；大星不动，右上角的小星慢慢明暗（只动不透明度：Kubai 自己的动作写在 transform 属性里，不去碰）。暂停时环停在原处变灰，图标换成暂停。
+   整圈强调色慢慢明暗，弧停着等比例时只有弧明暗；大星不动，右上角的小星慢慢明暗（只动不透明度：Kubai 自己的动作写在 transform 属性里，不去碰）。暂停时环停在原处变灰，图标换成暂停。
    减少动态效果时不闪不明暗，进度环本身表示“进行中”。 */
 .k-tagging-activity {
   position: relative;
@@ -224,10 +225,14 @@
 [data-activity="paused"] .k-tagging-arc {
   stroke: var(--ink-3);
 }
-[data-activity="busy"][data-pending] .k-tagging-track {
+/* 比例暂时未知：还没有弧时整圈明暗；有弧时底圈不变、弧自己明暗，底圈也用强调色就看不出弧了。 */
+[data-activity="busy"][data-pending] .k-tagging-track:only-child {
   stroke: var(--accent);
   opacity: 0.55;
   animation: k-tagging-breathe 2.4s ease-in-out infinite;
+}
+[data-activity="busy"][data-pending] .k-tagging-arc {
+  animation: k-tagging-arc-breathe 2.4s ease-in-out infinite;
 }
 .k-tagging-now .kubai-icon-sparkles [data-l="small"] {
   animation: k-tagging-twinkle 2.8s ease-in-out infinite;
@@ -239,6 +244,15 @@
   }
   50% {
     opacity: 0.8;
+  }
+}
+@keyframes k-tagging-arc-breathe {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.5;
   }
 }
 @keyframes k-tagging-twinkle {
@@ -352,40 +366,6 @@
   }
 }
 
-/* ---- Wall source chip: every card with sources; "N 处" when an image lives in two or more libraries.
-   A sibling of the card option (no focusable children inside an option), pinned to the card's bottom-right.
-   Its left edge sits at the card's right edge, so shrink-to-fit would only get the gap to the canvas edge (#124):
-   size it to its content and keep icon, count and "处" on one line. ---- */
-.wall-canvas > .card-sources,
-.wall-exit-track > .card-sources {
-  position: absolute;
-  z-index: 1;
-  transform: translate(-100%, -100%);
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 7px;
-  border: 0;
-  box-sizing: border-box;
-  width: max-content;
-  white-space: nowrap;
-  line-height: 1;
-  border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--surface) 92%, transparent);
-  color: var(--ink);
-  font-size: 12px;
-  font-weight: 600;
-  box-shadow: var(--shadow-raise);
-}
-.wall-canvas > .card-sources > svg,
-.wall-exit-track > .card-sources > svg {
-  flex: none;
-}
-.wall-canvas > .card-sources:hover {
-  background: var(--surface);
-}
-
 /* ---- Floating multi-select bar ---- */
 /* 多选悬浮栏（#180）：查看器同款 Dock，水平位置由 selectionBarPlacement 算出（transform）。 */
 .selbar-float {
@@ -469,6 +449,7 @@
     bottom: 16px;
   }
   .k-density-slot {
+    --density-slider-w: 166px;
     --density-gap: 8px;
     --density-pad: 12px;
   }

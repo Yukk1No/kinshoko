@@ -1,3 +1,4 @@
+import type { TFunction } from "i18next";
 import type { RefObject } from "react";
 import { useTranslation } from "react-i18next";
 import { Pin } from "kubai-icons-react/line";
@@ -9,6 +10,16 @@ import { visibleWallItem } from "./core";
 import { PIN_LIMIT } from "./useWallActions";
 import { selectedWallCards } from "./imageSets";
 import type { BrowserCard, WallHandle } from "./wallShared";
+
+export function pinSummary(cards: readonly BrowserCard[], frozenCount?: number) {
+  return { count: frozenCount ?? cards.length, covers: frozenCount === undefined && cards.some((card) => !!card.set) };
+}
+
+export function selectionPinLabel(t: TFunction<"wall">, pin: ReturnType<typeof pinSummary>) {
+  const count = Math.min(pin.count, PIN_LIMIT);
+  const action = pin.count > count ? t("menu.pinFirst", { count }) : t("menu.pinCount", { count });
+  return pin.covers ? t("menu.pinCovers", { action }) : action;
+}
 
 export function selectionPin(
   {
@@ -32,8 +43,7 @@ export function selectionPin(
   if (frozenCount === undefined && (!cards.length || cards.length !== selected.size)) return;
   return {
     inGroups,
-    count: frozenCount ?? cards.length,
-    covers: cards.some((c) => !!c.set),
+    ...pinSummary(cards, frozenCount),
     run: () => {
       const root = wall.current?.scroller();
       if (!root) return;
@@ -54,11 +64,9 @@ export function useSelectionPinItem(pin: SelectionPin, onError: (error: unknown)
   // ReferenceGroups already reports the same read when it owns the sidebar.
   useMirrorErrorReport(desk.error, onError, () => !!pin?.inGroups);
   if (!pin) return;
-  const count = Math.min(pin.count, PIN_LIMIT);
-  const action = pin.count > count ? t("menu.pinFirst", { count }) : t("menu.pinCount", { count });
   return {
     id: "pin",
-    label: pin.covers ? t("menu.pinCovers", { action }) : action,
+    label: selectionPinLabel(t, pin),
     shortcut: "P",
     note: destination ? t(destination.onDesk ? "menu.pinCurrent" : "menu.pinNew") : undefined,
     icon: (

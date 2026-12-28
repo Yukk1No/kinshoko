@@ -290,7 +290,7 @@ impl Library {
 
     /// 从快照恢复出一个新的资料库：放在 `root`（不存在或空文件夹），新的资料库身份、名称 `name`，
     /// 参考图身份不变，记下恢复来源。原文件由 `fetch(文件, 目标位置)` 写到资料库指定的位置，
-    /// 写好后在这里核对哈希。失败时删掉已写的部分。
+    /// 写好后在这里核对哈希；`fetch` 给出 `InvalidData` 是内容与记下的大小不符。失败时删掉已写的部分。
     pub fn restore_at(
         database: &Path,
         root: &Path,
@@ -317,9 +317,13 @@ impl Library {
                 if let Some(dir) = dep.source.parent() {
                     std::fs::create_dir_all(dir)?;
                 }
-                fetch(&dep.file, &dep.source)?;
+                let mismatch = || Error::RestoredOriginalMismatch(dep.file.key.clone());
+                match fetch(&dep.file, &dep.source) {
+                    Err(e) if e.kind() == std::io::ErrorKind::InvalidData => return Err(mismatch()),
+                    fetched => fetched?,
+                }
                 if hash_file(&dep.source)? != dep.file.sha256 {
-                    return Err(Error::RestoredOriginalMismatch(dep.file.key.clone()));
+                    return Err(mismatch());
                 }
             }
             // Old content snapshots can still contain the former per-library settings.

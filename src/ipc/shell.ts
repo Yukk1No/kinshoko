@@ -6,7 +6,7 @@ import type { BackupPreview } from "../bindings/BackupPreview";
 import type { BackupStatus } from "../bindings/BackupStatus";
 import type { RestoreReport } from "../bindings/RestoreReport";
 import type { ScopeSelection } from "../bindings/ScopeSelection";
-import type { SnapshotSummary } from "../bindings/SnapshotSummary";
+import type { SnapshotList } from "../bindings/SnapshotList";
 import type { OpenedPackage } from "../bindings/OpenedPackage";
 import type { PackageExportReport } from "../bindings/PackageExportReport";
 import type { RestoreSelection } from "../bindings/RestoreSelection";
@@ -20,6 +20,7 @@ import type { ShortcutAction } from "../bindings/ShortcutAction";
 import type { TaggingSnapshot } from "../bindings/TaggingSnapshot";
 import type { UpdateProgress } from "../bindings/UpdateProgress";
 import type { UpdateChannel } from "../bindings/UpdateChannel";
+import type { UnregisteredRestore } from "../bindings/UnregisteredRestore";
 import type { UpdateStatus } from "../bindings/UpdateStatus";
 import { testPick } from "./plugins";
 
@@ -185,7 +186,8 @@ export async function startBackup(): Promise<void> {
   await commands.backup.startBackup();
 }
 
-export function backupSnapshots(): Promise<SnapshotSummary[]> {
+/** 备份位置里的日期，新的在前；读不了的日期另列。 */
+export function backupSnapshots(): Promise<SnapshotList> {
   return commands.backup.backupSnapshots();
 }
 
@@ -194,8 +196,8 @@ export function restoreBackup(snapshotId: string, into: string): Promise<Restore
   return commands.backup.restoreBackup({ snapshotId, into });
 }
 
-/** 导入时认出的备份（备份文件夹，或手动压成 ZIP 的备份文件夹）里的完整快照，新的在前。 */
-export function backupSourceSnapshots(source: string): Promise<SnapshotSummary[]> {
+/** 导入时认出的备份（备份文件夹，或手动压成 ZIP 的备份文件夹）里的日期，新的在前；读不了的日期另列。 */
+export function backupSourceSnapshots(source: string): Promise<SnapshotList> {
   return commands.backup.backupSourceSnapshots({ source });
 }
 
@@ -222,6 +224,16 @@ export async function cancelBackupFileExport(): Promise<void> {
 /** 取消正在进行的恢复；恢复命令随后以 `restoreCancelled` 结束，写下的内容已撤回。 */
 export async function cancelRestore(): Promise<void> {
   await commands.backup.cancelRestore();
+}
+
+/** 把恢复好、还没登记的图库重新登记，返回仍没登记上的；不读备份，不会重新解包。 */
+export function retryRestoreRegistration(restoreId: string, libraryIds: string[]): Promise<UnregisteredRestore | null> {
+  return commands.backup.retryRestoreRegistration({ restoreId, libraryIds });
+}
+
+/** 把一个恢复好、还没登记的图库从列表移除；恢复出的文件夹不删。 */
+export async function forgetRestoreRegistration(restoreId: string, libraryId: string): Promise<void> {
+  await commands.backup.forgetRestoreRegistration({ restoreId, libraryId });
 }
 
 /** 打开 Kinshoko 文件：按根清单分成备份文件（包里有什么、本机已有的副本、偏好设置默认勾不勾）与图库文件。 */
@@ -268,9 +280,9 @@ export function setUpdateChannel(channel: UpdateChannel): Promise<ShellSettingsV
   return commands.updater.setUpdateChannel({ channel });
 }
 
-/** 下载并安装新版本；成功时 Kinshoko 退出、装好后重新启动。 */
-export async function installUpdate(): Promise<void> {
-  await commands.updater.installUpdate();
+/** 下载并安装画师确认的 `version`；此刻查到的已不是它时后端拒绝。成功时 Kinshoko 退出、装好后重新启动。 */
+export async function installUpdate(version: string): Promise<void> {
+  await commands.updater.installUpdate({ version });
 }
 
 export function onUpdateProgress(handler: (progress: UpdateProgress) => void): Promise<UnlistenFn> {

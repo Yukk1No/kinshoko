@@ -106,28 +106,37 @@ pub(super) async fn restore_application_settings<R: Runtime>(
         // 先读好字节，读备份文件不占着切换、可见性许可与目录锁。
         let bytes = package_bytes(&source)?;
         let state = app.state::<LibraryState>();
-        let _transition = state.session.transition();
-        state
+        let transition = state.session.transition();
+        let result = state
             .session
             .with_visibility(|permit| -> Result<_, CommandError> {
                 // Invalidate before waiting for catalog readers; keep final sends/copies excluded
                 // through the replacement and desktop reset, even when the mode stays the same.
                 permit.revoke();
-                let (view, safe) = with_shell_catalog(&app, |shell, catalog| {
+                let (view, safe, old_login) = with_shell_catalog(&app, |shell, catalog| {
                     let previous = shell.settings.clone();
-                    ApplicationSettingsBackup::restore_checked(
+                    let old_login = crate::subscription::commit_settings(
+                        &app,
                         &mut shell.settings,
-                        catalog,
-                        &bytes,
-                        &fingerprint,
+                        |settings| {
+                            ApplicationSettingsBackup::restore_checked(
+                                settings,
+                                catalog,
+                                &bytes,
+                                &fingerprint,
+                            )
+                        },
                     )?;
-                    crate::subscription::synchronize_enabled(&app, shell.settings.subscriptions());
                     permit.replace_safe_mode(SafeMode::new(
                         shell.settings.safe_mode(),
                         shell.settings.safe_mode_scope(),
                     ));
                     shell.shortcuts.reload(&previous, &shell.settings);
-                    Ok::<_, SettingsBackupError>((shell.view(), shell.settings.safe_mode()))
+                    Ok::<_, SettingsBackupError>((
+                        shell.view(),
+                        shell.settings.safe_mode(),
+                        old_login,
+                    ))
                 })??;
                 let mut problems = Vec::new();
                 state.search().invalidate();
@@ -165,12 +174,17 @@ pub(super) async fn restore_application_settings<R: Runtime>(
                         cause,
                     }));
                 }
-                Ok(ApplicationSettingsRestored {
+                let restored = ApplicationSettingsRestored {
                     settings: view,
                     safe_mode: safe,
                     problems,
-                })
-            })
+                };
+                Ok((restored, old_login))
+            });
+        drop(transition);
+        let (restored, old_login) = result?;
+        old_login.close(&app);
+        Ok(restored)
     })
     .await
 }

@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use kinshoko_core::desktop::ScreenRect;
@@ -30,6 +30,7 @@ pub enum Key {
 pub struct PinKeys {
     keys: BTreeSet<Key>,
     menu: Option<MenuKeyGate>,
+    game: Option<GameInFront>,
 }
 
 impl PinKeys {
@@ -41,7 +42,7 @@ impl PinKeys {
     pub fn new(keys: impl IntoIterator<Item = Key>) -> PinKeys {
         PinKeys {
             keys: keys.into_iter().collect(),
-            menu: None,
+            ..PinKeys::default()
         }
     }
 
@@ -50,12 +51,23 @@ impl PinKeys {
         self
     }
 
+    /// 游戏在前台时一个键也不拦。
+    pub fn yielding_to(mut self, game: GameInFront) -> Self {
+        self.game = Some(game);
+        self
+    }
+
     pub fn contains(&self, key: Key) -> bool {
-        !self.menu_open() && self.keys.contains(&key)
+        !self.menu_open() && !self.yielded() && self.keys.contains(&key)
     }
 
     pub fn is_empty(&self) -> bool {
-        self.menu_open() || self.keys.is_empty()
+        self.menu_open() || self.yielded() || self.keys.is_empty()
+    }
+
+    /// 游戏在前台，按键都归它。
+    pub(crate) fn yielded(&self) -> bool {
+        self.game.as_ref().is_some_and(GameInFront::get)
     }
 
     pub(crate) fn stamp(&self, at: Instant) -> KeyStamp {
@@ -66,6 +78,29 @@ impl PinKeys {
         self.menu.as_ref().is_some_and(MenuKeyGate::is_open)
     }
 }
+
+/// 前台此刻是不是游戏，由应用壳判断（ADR 0027）。各份共用同一个状态，改了立即对钩子生效，不用
+/// 重新发布表。
+#[derive(Debug, Clone, Default)]
+pub struct GameInFront(Arc<AtomicBool>);
+
+impl GameInFront {
+    pub fn set(&self, in_front: bool) {
+        self.0.store(in_front, Ordering::Release);
+    }
+
+    pub fn get(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+}
+
+impl PartialEq for GameInFront {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+impl Eq for GameInFront {}
 
 /// 菜单请求与键盘钩子共用的状态。关菜单只释放当前代次，无需投递恢复拦键的消息。
 #[derive(Debug, Default)]
@@ -86,11 +121,12 @@ impl PartialEq for MenuKeyGate {
 
 impl Eq for MenuKeyGate {}
 
-/// A shortcut keeps its original deadline through both queues and the courier.
+/// Only a successfully posted, non-repeating Escape belongs to a fixed target.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct KeyStamp {
     expires: Instant,
     revision: u64,
+    posted_escape: Option<PinId>,
 }
 
 impl KeyStamp {
@@ -101,11 +137,32 @@ impl KeyStamp {
         } else {
             at + Duration::from_millis(u64::from(LATE_MS))
         };
-        Self { expires, revision }
+        Self {
+            expires,
+            revision,
+            posted_escape: None,
+        }
+    }
+
+    pub(crate) fn posted(mut self, captured: Captured) -> Self {
+        if captured.key == Key::Escape && !captured.repeat {
+            self.posted_escape = Some(captured.pin);
+        }
+        self
+    }
+
+    pub(crate) fn can_post(self, now: Instant) -> bool {
+        self.posted_escape.is_none() && now < self.expires
     }
 
     pub(crate) fn expired(self, now: Instant) -> bool {
-        now >= self.expires
+        self.posted_escape.is_none() && now >= self.expires
+    }
+
+    pub fn valid_for(self, pin: PinId, key: Key, gate: &MenuKeyGate, now: Instant) -> bool {
+        self.posted_escape
+            .is_none_or(|target| key == Key::Escape && pin == target)
+            && self.valid(gate, now)
     }
 
     pub fn valid(self, gate: &MenuKeyGate, now: Instant) -> bool {
@@ -196,7 +253,7 @@ impl HitTable {
 
     pub fn hit(&self, key: Key, at: Option<(i32, i32)>) -> KeyHit {
         let menu_open = self.keys.menu_open();
-        let enabled = !menu_open && self.keys.keys.contains(&key);
+        let enabled = self.keys.contains(key);
         KeyHit {
             pin: at
                 .filter(|_| enabled || matches!(key, Key::Escape | Key::Letter('R')))
@@ -375,9 +432,10 @@ impl KeyGate {
         let repeat = self.repeating(key);
         let slot = &mut self.held[key.slot()];
         let now = Instant::now();
+        let shifted_flip = mods.shift && matches!(key, Key::Letter('H' | 'V'));
         let press = slot.get_or_insert(Press {
             key,
-            owner: pin.filter(|_| !(mods.ctrl || mods.alt || mods.win)),
+            owner: pin.filter(|_| !(mods.ctrl || mods.alt || mods.win || shifted_flip)),
             last: now,
         });
         press.last = now;
@@ -521,6 +579,34 @@ mod tests {
             shift: true,
             ..Mods::default()
         }
+    }
+
+    #[test]
+    fn shifted_flips_stay_with_the_foreground_for_the_whole_press() {
+        let mut g = KeyGate::default();
+        let mut t = table();
+        let v = Key::Letter('V');
+        t.keys = PinKeys::new([H, v, R]);
+        let at = (10, 10);
+        for key in [H, v] {
+            assert_eq!(g.down(&t, Some(key), at, shift()), Verdict::Pass);
+            assert_eq!(g.down(&t, Some(key), at, Mods::default()), Verdict::Pass);
+            assert_eq!(g.up(Some(key)), Verdict::Pass);
+
+            assert!(matches!(
+                g.down(&t, Some(key), at, Mods::default()),
+                Verdict::Swallow(Some(_))
+            ));
+            assert!(matches!(
+                g.down(&t, Some(key), at, shift()),
+                Verdict::Swallow(_)
+            ));
+            assert_eq!(g.up(Some(key)), Verdict::Swallow(None));
+        }
+        assert!(matches!(
+            g.down(&t, Some(R), at, shift()),
+            Verdict::Swallow(Some(Captured { shift: true, .. }))
+        ));
     }
 
     #[test]
@@ -704,6 +790,43 @@ mod tests {
     }
 
     #[test]
+    fn only_posted_escape_outlives_the_deadline_and_only_for_its_target() {
+        let gate = MenuKeyGate::default();
+        let at = Instant::now();
+        let stamp = gate.stamp(at);
+        let esc = Captured {
+            pin: PinId(1),
+            key: Key::Escape,
+            shift: false,
+            repeat: false,
+        };
+        let posted = stamp.posted(esc);
+        for ms in [199, 200, 201] {
+            let now = at + Duration::from_millis(ms);
+            assert_eq!(stamp.can_post(now), ms < 200);
+            assert!(!posted.can_post(now));
+            assert_eq!(stamp.valid(&gate, now), ms < 200);
+            let rotate = stamp.posted(Captured { key: R, ..esc });
+            assert_eq!(rotate.valid(&gate, now), ms < 200);
+            let repeat = stamp.posted(Captured {
+                repeat: true,
+                ..esc
+            });
+            assert_eq!(repeat.valid(&gate, now), ms < 200);
+            assert!(posted.valid_for(esc.pin, esc.key, &gate, now));
+            assert!(!posted.valid_for(PinId(2), esc.key, &gate, now));
+            assert!(!posted.valid_for(esc.pin, R, &gate, now));
+        }
+        let menu = gate.open();
+        assert!(!posted.valid(&gate, at));
+        drop(menu);
+        assert!(!posted.valid(&gate, at));
+        let posted = gate.stamp(at).posted(esc);
+        gate.invalidate();
+        assert!(!posted.valid(&gate, at));
+    }
+
+    #[test]
     fn desk_change_revokes_pending_popup_and_old_keys_even_after_repin() {
         let gate = MenuKeyGate::default();
         let now = Instant::now();
@@ -717,6 +840,78 @@ mod tests {
         drop(pending);
         assert!(fresh.valid(&gate, now));
         assert!(!fresh.valid(&gate, now + Duration::from_millis(200)));
+    }
+
+    const PIN_KEYS: [Key; 6] = [
+        Key::Escape,
+        R,
+        H,
+        Key::Delete,
+        Key::BracketLeft,
+        Key::Digit(5),
+    ];
+
+    /// 光标一直停在钉图上；`game` 是前台此刻是不是游戏。
+    fn hovered(game: &GameInFront) -> impl Fn(&mut KeyGate, Key) -> Verdict {
+        let table = HitTable {
+            keys: PinKeys::new(PIN_KEYS).yielding_to(game.clone()),
+            ..table()
+        };
+        move |gate, key| gate.down(&table, Some(key), (60, 10), Mods::default())
+    }
+
+    fn acts(verdict: Verdict) -> bool {
+        matches!(verdict, Verdict::Swallow(Some(_)))
+    }
+
+    #[test]
+    fn a_game_in_front_gets_the_whole_press_even_with_the_cursor_on_a_pin() {
+        let game = GameInFront::default();
+        let down = hovered(&game);
+        let mut g = KeyGate::default();
+        for key in PIN_KEYS {
+            game.set(true);
+            assert_eq!(down(&mut g, key), Verdict::Pass, "{key:?}");
+            assert_eq!(down(&mut g, key), Verdict::Pass, "{key:?} 按住");
+            assert_eq!(g.up(Some(key)), Verdict::Pass, "{key:?} 松开");
+            // 离开游戏后钉图操作立即恢复。
+            game.set(false);
+            assert!(acts(down(&mut g, key)), "{key:?} 离开游戏后");
+            assert_eq!(g.up(Some(key)), Verdict::Swallow(None));
+        }
+    }
+
+    #[test]
+    fn a_key_held_when_leaving_the_game_stays_with_the_foreground_until_released() {
+        let game = GameInFront::default();
+        let down = hovered(&game);
+        let mut g = KeyGate::default();
+        for key in PIN_KEYS {
+            game.set(true);
+            assert_eq!(down(&mut g, key), Verdict::Pass, "{key:?}");
+            game.set(false);
+            assert_eq!(down(&mut g, key), Verdict::Pass, "{key:?} 仍按着");
+            assert_eq!(g.up(Some(key)), Verdict::Pass);
+            assert!(acts(down(&mut g, key)), "{key:?} 重新按下");
+            g.up(Some(key));
+        }
+    }
+
+    #[test]
+    fn a_key_held_for_a_pin_does_nothing_more_once_a_game_comes_to_the_front() {
+        let game = GameInFront::default();
+        let down = hovered(&game);
+        let mut g = KeyGate::default();
+        for key in PIN_KEYS {
+            game.set(false);
+            assert!(acts(down(&mut g, key)), "{key:?}");
+            game.set(true);
+            // 游戏没收到按下，也就不该收到这次的重复和松开。
+            assert_eq!(down(&mut g, key), Verdict::Swallow(None), "{key:?} 仍按着");
+            assert_eq!(g.up(Some(key)), Verdict::Swallow(None));
+            assert_eq!(down(&mut g, key), Verdict::Pass, "{key:?} 重新按下");
+            assert_eq!(g.up(Some(key)), Verdict::Pass);
+        }
     }
 
     #[test]
@@ -796,7 +991,11 @@ mod tests {
         let esc = Some(Key::Escape);
         for refresh in [false, true] {
             let mut g = KeyGate::default();
-            g.down(&t, esc, (10, 10), Mods::default());
+            let Verdict::Swallow(Some(first)) = g.down(&t, esc, (10, 10), Mods::default()) else {
+                panic!("expected initial capture");
+            };
+            let gate = MenuKeyGate::default();
+            let posted = gate.stamp(Instant::now()).posted(first);
             let later = g.last_capture().unwrap() + PRESS_TIMEOUT + Duration::from_secs(1);
             if refresh {
                 g.forget_released(later, |_| false);
@@ -805,6 +1004,8 @@ mod tests {
             g.expire(Key::Escape, later);
             let other = g.down(&t, esc, (60, 10), Mods::default());
             assert_eq!(other, Verdict::Pass);
+            assert!(posted.valid_for(PinId(2), Key::Escape, &gate, later));
+            assert!(!posted.valid_for(PinId(1), Key::Escape, &gate, later));
             assert_eq!(g.last_capture(), None);
             assert_eq!(g.up(esc), Verdict::Pass);
             assert!(matches!(

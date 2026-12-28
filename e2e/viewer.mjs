@@ -1,5 +1,5 @@
 // #47 原生 WebView2 冒烟：真实双击、两条显示路径、DPI、字体、重排、返回焦点。
-// #179：查看器只盖住图片墙，详情侧栏在旁边并排；双击按第一下的图判定，单击已选中的那张即查看。
+// #179：查看器占用主区顶行与图片墙，详情侧栏在旁边并排；双击按第一下的图判定，单击已选中的那张即查看。
 // 用法：node e2e/viewer.mjs <kinshoko.exe> <msedgedriver.exe> [tauri-driver.exe]
 // 本地并行测试宜以独立 identifier 构建；默认使用 4447 / 4448，不占用 #44 的端口。
 import { spawn } from "node:child_process";
@@ -122,13 +122,13 @@ try {
     ],
   });
   const fitted = await until("真实双击打开查看器", image);
-  // #179：查看器挂在图片墙所在的区域；左栏、顶栏、详情侧栏可用，侧栏显示正在看的这张。
+  // #179：查看器顶行接替查找与导入，左栏与详情侧栏可用，侧栏显示正在看的这张。
   const layout = await until("详情侧栏展开", () =>
     exec(`const v = document.querySelector('.viewer'), pane = document.querySelector('.sidebar-slot'), insp = document.querySelector('aside.inspector');
     if (!insp || insp.dataset.collapsed !== 'false' || insp.getAnimations().some(a => a.playState === 'running')) return null;
     const r = v.getBoundingClientRect(), p = pane.getBoundingClientRect(), i = insp.getBoundingClientRect(), top = document.querySelector('.topbar').getBoundingClientRect();
     return { inHost: !!v.closest('.wall-host'), inert: !!document.querySelector('.rail-slot[inert], .sidebar-slot[inert], .topbar [inert], aside.inspector[inert]'),
-      left: r.left, paneRight: p.right, right: r.right, inspectorLeft: i.left, top: r.top, topbarBottom: top.bottom, selection: insp.dataset.selection, density: !!document.querySelector('[aria-label=图片大小]'),
+      left: r.left, paneRight: p.right, right: r.right, inspectorLeft: i.left, top: r.top, topbarTop: top.top, stageTop: v.querySelector(".viewer-stage").getBoundingClientRect().top, topbarBottom: top.bottom, searchHidden: getComputedStyle(document.querySelector(".topbar")).visibility === "hidden", selection: insp.dataset.selection, density: !!document.querySelector('[aria-label=图片大小]'),
       info: !!document.querySelector('[aria-label=图片信息]') };`),
   );
   const cardId = await exec("return arguments[0].dataset.id", [card]);
@@ -137,8 +137,10 @@ try {
       !layout.inert &&
       layout.left >= layout.paneRight - 0.5 &&
       layout.right <= layout.inspectorLeft + 0.5 &&
-      layout.top >= layout.topbarBottom - 0.5,
-    "查看器只占图片墙所在的区域，左栏、顶栏与详情侧栏可用",
+      layout.searchHidden &&
+      Math.abs(layout.top - layout.topbarTop) < 0.5 &&
+      Math.abs(layout.stageTop - layout.topbarBottom) < 0.5,
+    "查看器接替原顶栏，舞台从顶行下方开始，左栏与详情侧栏可用",
   );
   check(
     layout.selection === cardId && !layout.density && !layout.info,

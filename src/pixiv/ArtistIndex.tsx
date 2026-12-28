@@ -1,9 +1,12 @@
 import { Users } from "kubai-icons-react/line";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { DirectoryArtist } from "../bindings/DirectoryArtist";
 import type { Subscription } from "../bindings/Subscription";
 import { clickSelection, emptySelectionModel, selectAllSelection, type SelectionModel } from "../ui/selectionModel";
+import { takeFocus } from "./paperFlight";
+import { useViewReady } from "./HeldViews";
+import { WallActiveContext } from "./PixivInspector";
 import { usePixivDensity } from "./density";
 import { TARGET } from "../wall/wallShared";
 import { noOverlayOpen } from "../keymap/overlay";
@@ -12,7 +15,9 @@ import { CreateLibraryDialog } from "../library/CreateLibrary";
 import { sharedLibrary } from "./LibraryMenu";
 import { useSubscriptionsContext } from "./useSubscriptions";
 import { pixivArtistKey } from "../subscriptions/pixivArtistId";
-import { usePixivSelectionContext } from "./selectionReporting";
+import { useInspectorSlot, useSlotOwner } from "../wall/kit/inspectorSlot";
+import type { CompassSelection } from "./compass/types";
+import { usePixivSelectionReport } from "./selectionReporting";
 import type { ArtistDirectoryControl } from "./useArtistDirectoryControl";
 import type { ArtistDirectoryView } from "./useArtistDirectoryView";
 import { ArtistDirectoryCard } from "./ArtistDirectoryCard";
@@ -25,31 +30,29 @@ const LIST_ROW = 48;
 const OVERSCAN = 2;
 const SELECT_ALL_KEYS = ["wall.selectAll"] as const;
 
-function useVirtualDirectory(count: number, mode: "grid" | "list", density: number) {
+function useVirtualDirectory(ids: readonly string[], mode: "grid" | "list", density: number) {
   const [element, setElement] = useState<HTMLUListElement | null>(null);
   const ref = useCallback((node: HTMLUListElement | null) => setElement(node), []);
-  const [box, setBox] = useState({ width: 0, height: 0, top: 0, scrollTop: 0 });
+  const [box, setBox] = useState({ width: 0, height: 0, top: 0 });
+  const scrollTop = useRef(0);
+  const [range, setRange] = useState({ first: 0, last: OVERSCAN });
+  const currentRange = useRef(range);
   useLayoutEffect(() => {
     if (!element) return;
     const measure = () => {
       const style = getComputedStyle(element);
-      setBox((prev) => ({
-        ...prev,
-        width: element.clientWidth,
-        height: element.clientHeight,
-        top: Number.parseFloat(style.paddingTop) || 0,
-        scrollTop: element.scrollTop,
-      }));
+      const width = element.clientWidth;
+      const height = element.clientHeight;
+      const top = Number.parseFloat(style.paddingTop) || 0;
+      setBox((prev) =>
+        prev.width === width && prev.height === height && prev.top === top ? prev : { width, height, top },
+      );
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(element);
     return () => observer.disconnect();
   }, [element]);
-  const onScroll = () => {
-    if (element)
-      setBox((prev) => (prev.scrollTop === element.scrollTop ? prev : { ...prev, scrollTop: element.scrollTop }));
-  };
   const padX = 32;
   let columns = 1;
   let rowHeight = LIST_ROW + LIST_GAP;
@@ -62,20 +65,64 @@ function useVirtualDirectory(count: number, mode: "grid" | "list", density: numb
     cardHeight = Math.ceil((thumbWidth * 4) / 3 + 109);
     rowHeight = cardHeight + GRID_GAP;
   }
-  const rows = Math.ceil(count / columns);
-  const visibleTop = Math.max(0, box.scrollTop - box.top);
-  const first = Math.max(0, Math.floor(visibleTop / rowHeight) - OVERSCAN);
-  const last = Math.min(rows - 1, Math.ceil((visibleTop + box.height) / rowHeight) + OVERSCAN);
+  const rows = Math.ceil(ids.length / columns);
+  // 同一排可能有好几位。只有实际滚动才改记排头，换排法写回的 scroll 事件不能覆盖原来的 ID。
+  const anchor = useRef<{ id: string; index: number } | null>(null);
+  const layout = useRef({ columns, rowHeight });
+  // 逐像素记录实际位置，只有窗口上沿或下沿换行才重建卡片。
+  const updateWindow = useCallback(
+    (offset: number) => {
+      scrollTop.current = offset;
+      const visibleTop = Math.max(0, offset - box.top);
+      const first = Math.max(0, Math.floor(visibleTop / rowHeight) - OVERSCAN);
+      const last = Math.min(rows - 1, Math.ceil((visibleTop + box.height) / rowHeight) + OVERSCAN);
+      if (currentRange.current.first === first && currentRange.current.last === last) return;
+      currentRange.current = { first, last };
+      setRange(currentRange.current);
+    },
+    [box, rowHeight, rows],
+  );
+  const onScroll = () => {
+    if (!element || element.scrollTop === scrollTop.current) return;
+    const offset = element.scrollTop;
+    // 还露着一点的那行也算，容许浏览器把位置舍入到最近的像素。
+    const index = Math.floor((offset + 1) / rowHeight) * columns;
+    anchor.current = ids[index] ? { id: ids[index], index } : null;
+    updateWindow(offset);
+  };
+  useLayoutEffect(() => {
+    const before = layout.current;
+    layout.current = { columns, rowHeight };
+    const saved = anchor.current;
+    if (!element || !ids.length) {
+      anchor.current = null;
+      updateWindow(0);
+      return;
+    }
+    if (saved) {
+      const found = ids[saved.index] === saved.id ? saved.index : ids.indexOf(saved.id);
+      // 原画师已移除时接着看原位的下一位，末尾则退一位。
+      const index = found >= 0 ? found : Math.min(saved.index, ids.length - 1);
+      anchor.current = { id: ids[index], index };
+      if (found !== saved.index || before.columns !== columns || before.rowHeight !== rowHeight) {
+        element.scrollTop = Math.floor(index / columns) * rowHeight;
+      }
+    }
+    updateWindow(element.scrollTop);
+  }, [element, ids, columns, rowHeight, updateWindow]);
   return {
     ref,
     element,
     onScroll,
+    anchor,
+    remember(id: string) {
+      anchor.current = { id, index: ids.indexOf(id) };
+    },
     columns,
     rowHeight,
     cardHeight,
     rows,
-    first,
-    last,
+    ...range,
     totalHeight: rows > 0 ? rows * rowHeight - (mode === "grid" ? GRID_GAP : LIST_GAP) : 0,
     scrollToRow(row: number) {
       if (!element) return;
@@ -110,40 +157,41 @@ export function ArtistIndex({
     model: emptySelectionModel,
     selected: new Set(),
   });
-  const owner = useRef<object>({});
-  const reportSelection = usePixivSelectionContext()?.report;
+  const owner = useSlotOwner();
+  const reportSelection = usePixivSelectionReport();
   const subs = useSubscriptionsContext();
   const [creatingLibrary, setCreatingLibrary] = useState<null | "subscribe" | "library">(null);
+  /** 换到别处、只是还留着没退场时不接快捷键。 */
+  const active = useContext(WallActiveContext);
+  useViewReady(!!subs?.failed || !!control.rows || !!control.directory.error);
   const now = Date.now();
-  const virtual = useVirtualDirectory(rows.length, view.mode, density);
+  const virtual = useVirtualDirectory(ids, view.mode, density);
+  const opened = useRef<string | null>(null);
   const focusNext = useRef<string | null>(null);
   const activeArtist = useRef<string | null>(null);
   const keyboardEntry = useRef(false);
 
   usePageKeymap(SELECT_ALL_KEYS, () => setSelection((current) => selectAllSelection(current.model, ids)), {
-    when: () => view.selecting && noOverlayOpen(),
+    when: () => active && view.selecting && noOverlayOpen(),
   });
 
   useEffect(() => {
-    if (!view.selecting) {
+    // 名录去过就一直挂着：换到别处时照旧放下选中的画师。
+    if (!active || !view.selecting) {
       setSelection({ model: emptySelectionModel, selected: new Set() });
-      reportSelection?.(owner.current, null);
     }
-  }, [view.selecting, reportSelection]);
+  }, [active, view.selecting]);
 
   const selectedRows = useMemo(
     () => rows.filter((row) => selection.selected.has(row.userId)),
     [rows, selection.selected],
   );
 
-  useEffect(() => {
-    if (!view.selecting || selection.selected.size === 0) {
-      reportSelection?.(owner.current, null);
-      return;
-    }
+  const compass = useMemo<CompassSelection | null>(() => {
+    if (!active || !view.selecting || !selectedRows.length || subs?.failed) return null;
     const subscribedRows = selectedRows.filter((row) => row.subscription);
     const subscriptions = subscribedRows.map((row) => row.subscription!);
-    reportSelection?.(owner.current, {
+    return {
       kind: "artists",
       count: selectedRows.length,
       busy: control.busy || !control.ready || !!subs?.pending("library"),
@@ -157,26 +205,36 @@ export function ArtistIndex({
       onCreateLibrary: () => setCreatingLibrary("library"),
       onUnsubscribe: () => void control.unsubscribeMany(subscribedRows),
       onClear: () => view.setSelecting(false),
-    });
-  }, [view, selection.selected.size, selectedRows, control, reportSelection, subs]);
-
-  useEffect(
-    () => () => {
-      reportSelection?.(owner.current, null);
-    },
-    [reportSelection],
-  );
+    };
+  }, [active, view.selecting, view.setSelecting, selectedRows, control, subs]);
+  useInspectorSlot(reportSelection, owner, compass, null);
 
   useLayoutEffect(() => {
+    if (!active) {
+      focusNext.current = null;
+      return;
+    }
+    const returning = opened.current;
+    opened.current = null;
+    // 原卡片的焦点由 ArtistCardFlight 交还；被删时才交给近邻。
+    const neighbor = virtual.anchor.current?.id;
+    if (returning && neighbor && returning !== neighbor && !ids.includes(returning)) {
+      takeFocus(virtual.element?.querySelector<HTMLElement>(`[data-user-id="${neighbor}"]`));
+    }
     const id = focusNext.current;
     if (!id) return;
     focusNext.current = null;
-    virtual.element?.querySelector<HTMLElement>(`[data-user-id="${id}"]`)?.focus();
+    if (
+      keyboardEntry.current &&
+      (document.activeElement === document.body || virtual.element?.contains(document.activeElement))
+    ) {
+      virtual.element?.querySelector<HTMLElement>(`[data-user-id="${id}"]`)?.focus();
+    }
   });
 
   useLayoutEffect(() => {
     const element = virtual.element;
-    if (!element || !keyboardEntry.current || element.contains(document.activeElement)) return;
+    if (!active || !element || !keyboardEntry.current || document.activeElement !== document.body) return;
     if (!activeArtist.current || element.querySelector(`[data-user-id="${activeArtist.current}"]`)) return;
     element.focus();
   });
@@ -252,6 +310,8 @@ export function ArtistIndex({
 
   const choose = (row: DirectoryArtist, modifiers: Parameters<typeof clickSelection>[4] = {}) => {
     if (!view.selecting) {
+      opened.current = row.userId;
+      virtual.remember(row.userId);
       onOpenArtist(row);
       return;
     }
@@ -352,7 +412,7 @@ export function ArtistIndex({
                     }
                     moveBusy={!!subs?.pending("library")}
                     now={now}
-                    onOpen={() => onOpenArtist(row)}
+                    onOpen={() => choose(row)}
                     onToggleSelect={(modifiers) => choose(row, modifiers)}
                     onSubscribe={() => void control.subscribeRows([row], { notify: true })}
                     onMoveOld={() => row.subscription && void subs?.moveOld([row.subscription])}

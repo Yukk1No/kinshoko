@@ -38,6 +38,8 @@ type InspectorContextValue = {
   holdReflow: boolean;
   /** 墙报告自己的选择；`null` 表示这面墙不再提供（卸载了）。 */
   report: (owner: object, report: InspectorReport | null) => void;
+  /** 直达作品报告自己（它不在墙上，也不改墙上的选择）：报着时面板显示它，交还后就是墙这时的选择。 */
+  reportDirect: (owner: object, report: InspectorReport | null) => void;
   /** 有一面墙开着查看器（#735）：右下角的头像圆钮让开，I 键交给查看器。 */
   viewerOpen: boolean;
   /** 墙报告自己的查看器开着没有；卸载时报 false。 */
@@ -95,6 +97,11 @@ export function PixivInspectorProvider({
   const report = useCallback((owner: object, next: InspectorReport | null) => {
     setCurrent((prev) => (next ? { owner, report: next } : prev?.owner === owner ? null : prev));
   }, []);
+  // 单独一格，不占墙那一格：墙的选择没变就不会再报一次，占了便还不回来。
+  const [direct, setDirect] = useState<{ owner: object; report: InspectorReport } | null>(null);
+  const reportDirect = useCallback((owner: object, next: InspectorReport | null) => {
+    setDirect((prev) => (next ? { owner, report: next } : prev?.owner === owner ? null : prev));
+  }, []);
   const [viewerOwner, setViewerOwner] = useState<object | null>(null);
   const reportViewer = useCallback((owner: object, open: boolean) => {
     setViewerOwner((prev) => (open ? owner : prev === owner ? null : prev));
@@ -124,14 +131,15 @@ export function PixivInspectorProvider({
       settle,
       holdReflow: drag.resizing,
       report,
+      reportDirect,
       viewerOpen,
       reportViewer,
       panelElement: element,
       panelFloating: floating,
     }),
-    [shown, toggle, settle, drag.resizing, report, viewerOpen, reportViewer, element, floating],
+    [shown, toggle, settle, drag.resizing, report, reportDirect, viewerOpen, reportViewer, element, floating],
   );
-  const { works, pages, onArtist } = current?.report ?? NO_REPORT;
+  const { works, pages, onArtist } = (direct ?? current)?.report ?? NO_REPORT;
 
   const panel = (
     <InspectorFrame

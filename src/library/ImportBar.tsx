@@ -1,10 +1,11 @@
 import { SealedImportPreview } from "./SealedImportPreview";
 import type { SaveDestination } from "../bindings/SaveDestination";
-import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState } from "react";
+import { useEffect, useEffectEvent, useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { formatNumber, percentOf } from "../i18n/format";
 import { useToast } from "../ui/Toast";
+import { FileDragTracker } from "./fileDrag";
 import { ScrollArea } from "../ui/ScrollArea";
 import { Download } from "kubai-icons-react/line";
 import { SealLock } from "../ui/SealLock";
@@ -23,6 +24,7 @@ import {
   pickFiles,
   pickFolder,
   startImport,
+  type DropPrefill,
   type FileDrop,
 } from "../ipc";
 import { EagleLibrariesDialog, ImportPlanDialog, ImportResultCard, type ImportPlan } from "./ImportBarParts";
@@ -31,23 +33,29 @@ import type { Props } from "./importBarTypes";
 export type { FinishedImport, ImportActions, RunningImport } from "./importBarTypes";
 import { chooseSharePackage, openPackages } from "../backup/kinshokoFile";
 import { useImportNotices } from "./useImportNotices";
+import { useImportUndo } from "./useImportUndo";
 import { useImportRecovery } from "./useImportRecovery";
 import { errorText } from "../ipc/commandError";
 
 /**
- * 导入（#98）：选择文件或文件夹，或把它们拖进主窗口；先在对话框里选图库和文件夹（Eagle 另问删过的图），
+ * 导入（#98）：选择文件或文件夹，或把它们拖进主窗口；先在对话框里选图库和文件夹（Eagle 另问删过的图）。
+ * 拖着图片松手时指明了普通文件夹（正在看的或侧栏里指着的），就直接放进去，不再问。
  * 进度是右下角的卡片，可取消或后台进行。结束、出错、上次中断与封印项重复走轻提示（#388）；结束的提示带“查看”，
  * 打开结果回执卡：列出没有进来的文件并可只重试读取失败的项。
  */
 export function ImportBar({
   previewContextKey,
-  dropBlocked = false,
+  inTrash = false,
   enabled,
   libraryId,
   libraryName,
   destination,
   destinationReady = true,
+  viewedFolder = null,
+  filtered = false,
+  folderAt,
   running,
+  receiptsBusy = running !== null,
   finished,
   completions,
   onStarted,
@@ -77,9 +85,8 @@ export function ImportBar({
     setPreviewFor(previewScope);
     setPreview(null);
   }
-  const [hovering, setHovering] = useState(false);
-  // 停用时不显示拖入的高亮。
-  if (!enabled && hovering) setHovering(false);
+  /** 正拖着能接收的文件；件数可能读不到。 */
+  const [hovering, setHovering] = useState<{ count?: number } | null>(null);
   const { recovery, dismiss: dismissRecovery } = useImportRecovery();
   const [eagleLibraries, setEagleLibraries] = useState<EagleLibraryCandidate[] | null>(null);
   const [lookingForEagle, setLookingForEagle] = useState(false);
@@ -87,31 +94,45 @@ export function ImportBar({
   const [preparing, setPreparing] = useState(false);
   const [plan, setPlan] = useState<ImportPlan | null>(null);
   const optionsByTask = useRef(new Map<string, ImportOptions>());
-  const busy = !!running || preparing || plan !== null;
+  const occupied = receiptsBusy || plan !== null;
+  const busy = occupied || preparing;
+  const allowNew = enabled && !inTrash && !occupied;
+  if (hovering && (!allowNew || preparing)) setHovering(null);
   /**
    * 从 Eagle 迁入的任务 id；它结束后进入“标签的外部对应”一步。结束事件可能先于启动命令的
    * 响应到达，所以按 task id 把来源与终态对上，哪个先到都只打开一次（#77 UI-E）。
    */
   const [eagleTasks, setEagleTasks] = useState<ReadonlySet<string>>(() => new Set());
+  /** 松手后没有再问就开始的任务 id：它们结束时的提示能撤销。 */
+  const [directTasks, setDirectTasks] = useState<ReadonlySet<string>>(() => new Set());
   const stepShown = useRef(new Set<string>());
   const [tagStep, setTagStep] = useState(false);
   // 已确认过的搬家提议，不再重复询问。
   const [confirmed, setConfirmed] = useState<string[]>([]);
   // 选中的路径里认出的备份：不当散图导入，等画师选恢复到哪里。
   const [backups, setBackups] = useState<string[]>([]);
-  // 切换资料库后旧工作区已卸下；新建表单打开时工作区只是隐藏，不接受导入。
-  const alive = useRef(true);
-  const enabledRef = useRef(enabled);
-  enabledRef.current = enabled;
-  useEffect(() => {
-    alive.current = true;
+  // 异步选取和预检都读已提交的界面状态。回执重试只要求工作区仍在且可用（ADR-0016）。
+  const latest = useRef<{ enabled: boolean; allowNew: boolean } | null>(null);
+  useLayoutEffect(() => {
+    latest.current = { enabled, allowNew };
     return () => {
-      alive.current = false;
+      latest.current = null;
     };
-  }, []);
+  }, [enabled, allowNew]);
+  // 两份路径可能在下次渲染前一起返回，拿到路径时立即占用预检。
+  const inspecting = useRef<object | null>(null);
+  const canContinue = () => latest.current?.allowNew === true;
+  const canRequest = () => canContinue() && inspecting.current === null;
+  const reportInspectionError = (error: unknown) => toast.error(t("failed.inspect", { error: errorText(error) }));
 
-  const start = async (paths: string[], fromEagle = false, options?: ImportOptions, fixed?: SaveDestination) => {
-    if (!alive.current || !enabledRef.current || !paths.length) return;
+  const start = async (
+    paths: string[],
+    fromEagle = false,
+    options?: ImportOptions,
+    fixed?: SaveDestination,
+    direct = false,
+  ) => {
+    if (!latest.current?.enabled || !paths.length) return;
     try {
       setTagStep(false);
       const taskId = await startImport(
@@ -120,74 +141,93 @@ export function ImportBar({
         options,
         fixed ?? destination ?? undefined,
       );
-      if (!alive.current) return;
+      if (!latest.current) return;
       if (options) optionsByTask.current.set(taskId, options);
       if (fromEagle) setEagleTasks((tasks) => new Set(tasks).add(taskId));
+      if (direct) setDirectTasks((tasks) => new Set(tasks).add(taskId));
       onStarted(taskId, fixed ?? destination ?? { libraryId, folderId: null });
       setPlan(null);
       setEagleLibraries(null);
     } catch (error) {
-      if (alive.current) toast.error(t("failed.start", { error: errorText(error) }));
+      if (latest.current) toast.error(t("failed.start", { error: errorText(error) }));
     }
   };
   // 手选、拖入、恢复中断与失败重试都经过同一只读预检；取消选择不会启动任务或写入来源。
-  const begin = async (paths: string[], fromEagle = false, options?: ImportOptions, fixed?: SaveDestination) => {
-    if (!alive.current || !enabledRef.current || !paths.length) return;
-    if (fixed) onRetryDestination?.(fixed);
+  // direct：松手时已指明文件夹。来源里有 Eagle 库或备份时仍要画师决定，照常打开对话框。
+  const begin = async (
+    origin: "new" | "retry",
+    paths: string[],
+    fromEagle = false,
+    options?: ImportOptions,
+    fixed?: SaveDestination,
+    direct = false,
+  ) => {
+    if (!paths.length || !(origin === "new" ? canRequest() : latest.current?.enabled)) return;
+    // 中断提示的“重新导入”可以接手。旧预检返回后不能覆盖计划，也不能替它解除忙态。
+    const request = {};
+    inspecting.current = request;
+    const allowed = () =>
+      inspecting.current === request && (origin === "new" ? canContinue() : latest.current?.enabled === true);
     setPreparing(true);
     try {
       const found = fromEagle ? [] : await importBackups(paths);
-      if (!alive.current || !enabledRef.current) return;
+      if (!allowed()) return;
       // Kinshoko 文件（备份文件、图库文件）按根清单打开各自的对话框，不当散图导入；
       // 旧格式的备份文件夹与压缩包仍用询问卡。
-      const folders = await openPackages(found, (error) =>
-        toast.error(t("failed.inspect", { error: errorText(error) })),
-      );
-      if (!alive.current || !enabledRef.current) return;
+      const folders = await openPackages(found, reportInspectionError, allowed);
+      if (!allowed()) return;
       if (folders.length) setBackups((shown) => [...shown, ...folders.filter((path) => !shown.includes(path))]);
       const images = paths.filter((path) => !found.includes(path));
       if (!images.length) return;
       const isEagle = fromEagle || (await importContainsEagle(images));
-      if (!alive.current || !enabledRef.current) return;
-      if (isEagle || destination !== undefined) {
+      if (!allowed()) return;
+      if (direct && !isEagle && !found.length) {
+        await start(images, false, { eagleDeletedContent: "skipDeleted" }, fixed, true);
+      } else if (isEagle || destination !== undefined) {
+        if (fixed) onRetryDestination?.(fixed);
         setPlan({ paths: images, options: options ?? { eagleDeletedContent: "skipDeleted" }, eagle: isEagle });
       } else {
         await start(images, false, options, fixed);
       }
     } catch (error) {
-      if (alive.current) toast.error(t("failed.inspect", { error: errorText(error) }));
+      if (allowed()) reportInspectionError(error);
     } finally {
-      if (alive.current) setPreparing(false);
+      if (inspecting.current === request) {
+        inspecting.current = null;
+        if (latest.current) setPreparing(false);
+      }
     }
   };
   const startPlan = async () => {
-    if (!plan || running || preparing || !destinationReady) return;
+    if (!plan || receiptsBusy || preparing || !destinationReady) return;
     setPreparing(true);
     await start(plan.paths, plan.eagle, plan.options, destination ?? undefined);
-    if (alive.current) setPreparing(false);
+    if (latest.current) setPreparing(false);
   };
-  const importFiles = async () => begin(await pickFiles());
+  const importFiles = async () => begin("new", await pickFiles());
   const importFolder = async (fromEagle = false) => {
     const folder = await pickFolder();
-    await begin(folder ? [folder] : [], fromEagle);
+    await begin("new", folder ? [folder] : [], fromEagle);
   };
 
   useImperativeHandle(actionsRef, () => ({
     files: () => {
-      if (!busy) void importFiles();
+      if (canRequest()) void importFiles();
     },
     folder: () => {
-      if (!busy) void importFolder();
+      if (canRequest()) void importFolder();
     },
     eagle: () => {
-      if (!busy && !lookingForEagle) void findEagle();
+      if (canRequest() && !lookingForEagle) void findEagle();
     },
     sharePackage: () => {
-      if (!busy)
-        void chooseSharePackage().catch((error) => toast.error(t("failed.inspect", { error: errorText(error) })));
+      if (!canRequest()) return;
+      void chooseSharePackage(canRequest).catch((error) => {
+        if (canRequest()) reportInspectionError(error);
+      });
     },
     paths: (paths) => {
-      if (!busy) void begin(paths);
+      void begin("new", paths);
     },
     showTasks: () => {
       setBackground(null);
@@ -214,64 +254,74 @@ export function ImportBar({
     setLookingForEagle(true);
     try {
       const found = await discoverEagleLibraries();
-      if (alive.current) setEagleLibraries(found);
+      if (canRequest()) setEagleLibraries(found);
     } catch (error) {
-      if (alive.current) toast.error(t("failed.findEagle", { error: errorText(error) }));
+      if (canRequest()) toast.error(t("failed.findEagle", { error: errorText(error) }));
     } finally {
-      if (alive.current) setLookingForEagle(false);
+      if (latest.current) setLookingForEagle(false);
     }
   };
 
-  // 拖放的回调只注册一次，处理时读这次渲染的状态。
+  // 回收站只接收拖放提示。进出回收站或切页要作废旧回信，切换普通文件夹则保留。
+  const inView = (target: SaveDestination) =>
+    viewedFolder?.libraryId === target.libraryId && viewedFolder.folderId === target.folderId;
+  const dropPrefill = useEffectEvent((): DropPrefill | undefined =>
+    destinationReady && destination ? { destination, direct: inView(destination) } : undefined,
+  );
+  // 连拖两批，第一批已打开导入计划时，第二批的回信只提示忙，不接收路径。
+  const onBlockedReply = useEffectEvent(() => {
+    if (plan && !inTrash) toast.show({ title: t("drop.busy") });
+  });
   const handleDrop = useEffectEvent((drop: FileDrop) => {
-    if (!alive.current || !enabled) return;
+    if (!latest.current?.enabled) return;
     switch (drop.kind) {
       case "error":
-        setHovering(false);
+        setHovering(null);
         toast.error(t("failed.drop", { error: errorText(drop.error) }));
         break;
       case "enter":
-        setHovering(!busy && !dropBlocked);
+        setHovering(canRequest() ? { count: drop.count } : null);
         break;
       case "drop":
-        setHovering(false);
-        if (dropBlocked) toast.show({ title: t("drop.inTrash") });
+        setHovering(null);
+        if (inTrash) toast.show({ title: t("drop.inTrash") });
         // 正在导入时拖进来的不排队：说一声，免得松手后什么都没发生。
-        else if (busy) toast.show({ title: t("drop.busy") });
-        else void begin(drop.paths, false, undefined, drop.destination);
+        else if (!canRequest()) toast.show({ title: t("drop.busy") });
+        else void begin("new", drop.paths, false, undefined, drop.destination, drop.direct);
         break;
       case "leave":
-        setHovering(false);
+        setHovering(null);
         break;
     }
   });
-  useEffect(() => {
-    const unlisten = onFileDrop(handleDrop);
-    return () => {
-      void unlisten.then((stop) => stop());
-    };
-  }, []);
+  useLayoutEffect(() => {
+    if (!enabled) return;
+    const owner = new AbortController();
+    void onFileDrop(handleDrop, owner, inTrash ? undefined : dropPrefill, onBlockedReply);
+    return () => owner.abort();
+  }, [enabled, inTrash]);
 
   const { done = 0, total = 0 } = running?.progress ?? {};
   const relocations = (report?.eagleRelocations ?? []).filter((r) => !confirmed.includes(r.to));
   const confirm = async (relocation: EagleRelocation, choice: EagleLocationChoice) => {
     try {
       await confirmEagleLocation(finished?.libraryId ?? libraryId, relocation.to, choice);
-      if (!alive.current) return;
+      if (!latest.current) return;
       setConfirmed((done) => [...done, relocation.to]);
       await begin(
+        "retry",
         [relocation.to],
         true,
         finished ? optionsByTask.current.get(finished.taskId) : undefined,
         finished?.destination,
       );
     } catch (error) {
-      if (alive.current) toast.error(t("failed.confirmEagle", { error: errorText(error) }));
+      if (latest.current) toast.error(t("failed.confirmEagle", { error: errorText(error) }));
     }
   };
   const dismissBackup = (path: string) => setBackups((shown) => shown.filter((p) => p !== path));
   const reimport = (paths: string[], library: string) =>
-    begin(paths, false, undefined, { libraryId: library, folderId: null });
+    begin("retry", paths, false, undefined, { libraryId: library, folderId: null });
 
   const minimized = running !== null && background === (running.taskId ?? "");
   const owner =
@@ -285,6 +335,7 @@ export function ImportBar({
   const percent = percentOf(done, total);
   const sealed = report?.sealedDuplicates && finished;
 
+  const { undo, unavailable } = useImportUndo(onDismissReport);
   const { receiptOpen, setReceipt, closeReceipt } = useImportNotices({
     finished,
     completions,
@@ -292,6 +343,10 @@ export function ImportBar({
     warnings,
     onSelectTask,
     onShowDestination,
+    directTasks,
+    // 图就落在眼前时不用再去看；加了查找条件或停在别的页时不一定看得到。
+    inView: (target) => enabled && !filtered && inView(target),
+    undo,
     recovery,
     dismissRecovery,
     reimport: (paths, library) => void reimport(paths, library),
@@ -341,7 +396,7 @@ export function ImportBar({
               onClick={() =>
                 running.taskId &&
                 cancelImport(running.libraryId ?? libraryId, running.taskId).catch(
-                  (e) => alive.current && toast.error(t("failed.cancel", { error: errorText(e) })),
+                  (e) => latest.current && toast.error(t("failed.cancel", { error: errorText(e) })),
                 )
               }
             >
@@ -361,10 +416,22 @@ export function ImportBar({
           taskSwitcher={taskSwitcher}
           cardNotes={cardNotes}
           busy={busy}
-          begin={begin}
+          begin={(paths, eagle, options, fixed) => begin("retry", paths, eagle, options, fixed)}
           optionsByTask={optionsByTask}
           libraryId={libraryId}
           onOpenTrash={onOpenTrash}
+          onUndo={
+            finished &&
+            !unavailable.has(finished.taskId) &&
+            !completions?.some((entry) => entry.taskId === finished.taskId && !entry.settled)
+              ? (ownerId) => {
+                  // 从菜单打开时原提示可能还在。收起它，保留卡片直到撤销全部成功。
+                  closeReceipt(finished.taskId);
+                  setReceipt(true);
+                  undo(ownerId, finished.taskId);
+                }
+              : undefined
+          }
           onDismissReport={() => {
             closeReceipt(finished?.taskId);
             onDismissReport();
@@ -402,7 +469,7 @@ export function ImportBar({
         plan={plan}
         setPlan={setPlan}
         preparing={preparing}
-        running={running}
+        receiptsBusy={receiptsBusy}
         destinationReady={destinationReady}
         startPlan={startPlan}
         picker={picker}
@@ -411,19 +478,16 @@ export function ImportBar({
         eagleLibraries={eagleLibraries}
         setEagleLibraries={setEagleLibraries}
         busy={busy}
-        begin={begin}
+        begin={(paths, eagle) => begin("new", paths, eagle)}
         importFolder={importFolder}
       />
       {hovering && (
-        <div className="k-drop-hint" aria-live="polite">
-          <span
-            className="k-drop-hint-icon"
-            role="img"
-            aria-label={destination === null ? t("drop.choose") : t("drop.into", { library: libraryName })}
-          >
-            <Download size={32} strokeWidth={1.75} aria-hidden="true" trigger="none" />
-          </span>
-        </div>
+        <FileDragTracker
+          count={hovering.count}
+          viewed={viewedFolder}
+          library={destinationReady && destination ? libraryName : null}
+          folderAt={folderAt}
+        />
       )}
       {finished && preview?.taskId === finished.taskId && preview.contextKey === contextKey && enabled && (
         <SealedImportPreview

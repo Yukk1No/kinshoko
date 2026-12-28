@@ -4,9 +4,7 @@ export default {
     label: "画师页",
     tip: "在订阅页查看这位画师",
     unavailable: "无法查看这位画师",
-    network: "无法连接 pixiv",
     retry: "重试",
-    required: "请先登录 pixiv",
     login: "去登录",
     missing: "无法定位这张图",
   },
@@ -40,23 +38,46 @@ export default {
     unreadable: "无法读取这张图",
     crashed: "处理这张图时出错",
   },
-  /** 分级（#518）：星标在模型给的那一档上；画师改过之后，点带星的那一档改回自动。 */
+  /** 选中的这张图的主色（一笔色卡）。 */
+  hero: {
+    palette: "这张图的颜色",
+    copyColor: "复制 {{color}}",
+    values: "看明度",
+    value: "明度 {{value}}",
+    /** 尺寸行里的短句；复制了什么由读屏那一句说全。 */
+    copiedShort: "已复制",
+    copied: "已复制 {{color}}",
+    copyAll: "复制整组配色",
+    copiedAll_other: "已复制 {{count, number}} 个颜色",
+    copyFailed: "无法复制：{{error}}",
+  },
+  /** 选中几张时。 */
+  shared: {
+    title_other: "{{count, number}} 张一起整理",
+    uncounted: "全选时不统计每个标签有几张。",
+  },
+  /** 分级（#518）：模型给的那一档写“自动”；画师改过之后，选它就是改回自动。 */
   rating: {
     label: "内容分级",
     title: "分级",
-    revert: "改回自动",
-    /** 带星那一档的读屏名：分级是自动的 / 画师改过，点它改回自动。 */
-    autoOption: "{{rating}}，自动",
-    revertOption: "{{rating}}，改回自动",
+    auto: "自动",
+    autoTip: "AI 自动分级",
+    none: "未分级",
+    mixed: "不一样",
   },
   file: {
-    collectedAt: "{{at}} 收进",
+    size: "尺寸",
+    collected: "收进",
+    collectedAt: "收进于 {{moment}}",
+    info: "文件与详情",
+    name: "文件",
     newVersion: "新版本：Eagle 中这张图的内容变了，旧版本仍保留在图库里",
     oldVersion: "旧版本：Eagle 中这张图的内容后来变了，新版本另存为一张图",
   },
   folders: {
     label: "所在文件夹",
     title: "文件夹",
+    place: "位置",
     readFailed: "无法读取文件夹位置：{{error}}",
   },
   note: {
@@ -73,7 +94,19 @@ export default {
     revertEmptyTitle: "来源没有提供备注，改回后备注为空",
     revert: "改回来源备注",
   },
-  links: "来源链接",
+  links: {
+    title: "来源",
+    label: "来源链接",
+    pixiv: "pixiv.net",
+    work: "pixiv 作品",
+    workTip: "在订阅页查看这件作品",
+    outside: "在浏览器打开",
+    unavailable: "无法查看这件作品",
+    disabled: "启用订阅后可以在这里看",
+    settings: "去设置",
+    required: "登录 pixiv 后可以在这里看",
+    expired: "pixiv 登录已失效",
+  },
   sources: {
     label: "图库来源",
     picker: "所在图库",

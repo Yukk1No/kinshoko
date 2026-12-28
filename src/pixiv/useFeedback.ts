@@ -1,10 +1,12 @@
-import { createContext, useCallback, useContext, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Artist } from "../bindings/Artist";
+import type { FollowState } from "../bindings/FollowState";
 import type { PixivWork } from "../bindings/PixivWork";
 import { errorText } from "../ipc";
 import { subscriptionSetBookmark, subscriptionSetFollow } from "../ipc/pixivBrowse";
 import { useOptionalToast } from "../ui/Toast";
+import { BookmarkMemory, useBookmarkSession } from "../subscriptions/bookmarkMemory";
 import type { Subscriptions } from "./useSubscriptions";
 
 /** 单件写 pixiv 的选项。批量处理自己汇总失败时用 `quiet`，免得几件失败叠几条轻提示。 */
@@ -12,7 +14,7 @@ export type FeedbackWriteOptions = {
   quiet?: boolean;
   /** 静默写入仍把失败原因交给调用方汇总。 */
   onError?: (error: unknown) => void;
-  /** 收藏成公开还是非公开；不给时 R-18 作品收成非公开，其余公开。 */
+  /** 收藏或关注是否非公开；默认仅 R-18 收藏非公开。 */
   private?: boolean;
   /**
    * 关注成功后对还没订阅的画师给带“订阅”的轻提示；默认给。画师页名片旁边就有“订阅”，传假不给。
@@ -36,9 +38,16 @@ function restore(map: ReadonlyMap<string, boolean>, key: string, before: boolean
  * 关注与订阅各管各的（订阅页补充件 D3）：关注只写 pixiv，订阅只记在本机，谁也不顺带改另一个。给了订阅名单（`subs`）时，
  * 关注成功后对还没订阅的画师给一条轻提示，上面的“订阅”一下就能订上（`suggestSubscribe` 为假时不给）。
  */
-export function useFeedback(subs: Subscriptions | null = null) {
+export function useFeedback(subs: Subscriptions | null = null, expired = false) {
   const { t } = useTranslation("subscriptions");
   const toast = useOptionalToast();
+  // 改成了的收藏也记进会话记忆，图库的详情面板据此显示心形。
+  const memory = useContext(BookmarkMemory);
+  const remember = memory?.remember;
+  const session = memory?.writeSession;
+  const local = useBookmarkSession();
+  const visibility = memory?.visibility ?? local.visibility;
+  const undo = memory?.undo ?? local.undo;
   const [bookmarks, setBookmarks] = useState<ReadonlyMap<string, boolean>>(new Map());
   const [follows, setFollows] = useState<ReadonlyMap<string, boolean>>(new Map());
   /** 读回来的作品里带着的关注状态，画师页顶上的“关注”用它。 */
@@ -67,6 +76,36 @@ export function useFeedback(subs: Subscriptions | null = null) {
     });
   }, []);
 
+  // 收藏状态与可见性共用序号：写入中、写成前发出的读取、比已接纳的页更早的读取都不能覆盖结果。
+  const sequence = useRef(0);
+  const lastChange = useRef(new Map<string, number>());
+  const beginBookmarkRead = useCallback(() => {
+    const read = ++sequence.current;
+    return (works: readonly PixivWork[], isPrivate?: boolean) => {
+      const updates = new Map<string, boolean>();
+      for (const work of works) {
+        const last = lastChange.current.get(work.id);
+        if (read <= (last ?? 0) || writing.current.has(`w:${work.id}`)) continue;
+        lastChange.current.set(work.id, read);
+        if (work.bookmarked) {
+          undo.delete(work.id);
+          if (isPrivate !== undefined) visibility.current.set(work.id, isPrivate);
+        } else visibility.current.delete(work.id);
+        updates.set(work.id, work.bookmarked);
+      }
+      if (updates.size)
+        setBookmarks((before) => {
+          // 只同步本页写过的覆盖值，普通的未收藏作品不能算作刚取消过收藏。
+          let next: Map<string, boolean> | undefined;
+          for (const [id, on] of updates) {
+            if (!before.has(id) || before.get(id) === on) continue;
+            next ??= new Map(before);
+            next.set(id, on);
+          }
+          return next ?? before;
+        });
+    };
+  }, [undo, visibility]);
   const bookmarked = useCallback((work: PixivWork) => bookmarks.get(work.id) ?? work.bookmarked, [bookmarks]);
   /** 关注了没有；还不知道时为空。 */
   const followed = useCallback(
@@ -79,13 +118,26 @@ export function useFeedback(subs: Subscriptions | null = null) {
    * 正在写时再点不算，也为假。
    */
   const setBookmark = useCallback(
-    async (work: PixivWork, on: boolean, options: FeedbackWriteOptions = {}): Promise<boolean> => {
+    async (work: PixivWork, on: boolean, options: FeedbackWriteOptions & { undo?: symbol } = {}): Promise<boolean> => {
+      if (expired) {
+        if (!options.quiet) toast?.error(t("reason.loginExpired"));
+        return false;
+      }
+      if (session && !session.current()) return false;
       const key = `w:${work.id}`;
       if (!begin(key)) return false;
+      // 在发出写入前就让旧撤销失效，包含从另一张图或另一个入口发起的写入。
+      if (options.undo) undo.set(work.id, options.undo);
+      else undo.delete(work.id);
       const before = bookmarks.get(work.id);
       setBookmarks((map) => new Map(map).set(work.id, on));
+      const isPrivate = options.private ?? (work.explicit || (on && visibility.current.get(work.id) === true));
       try {
-        await subscriptionSetBookmark(work.id, on, options.private ?? work.explicit);
+        await subscriptionSetBookmark(work.id, on, isPrivate, session?.ownerUserId);
+        if (on) visibility.current.set(work.id, isPrivate);
+        else visibility.current.delete(work.id);
+        lastChange.current.set(work.id, ++sequence.current);
+        remember?.(work, on);
         return true;
       } catch (error) {
         setBookmarks((map) => restore(map, work.id, before));
@@ -97,22 +149,35 @@ export function useFeedback(subs: Subscriptions | null = null) {
         end(key);
       }
     },
-    [t, begin, end, bookmarks, toast],
+    [t, begin, end, bookmarks, toast, expired, remember, visibility, undo, session],
   );
 
   /** 轻提示上的“订阅”晚些才点：用那时的订阅名单。 */
   const latestSubs = useRef(subs);
   latestSubs.current = subs;
 
+  const followUndo = useRef(new Map<string, symbol>());
+  useEffect(() => {
+    const tokens = followUndo.current;
+    return () => tokens.clear();
+  }, []);
   const setFollow = useCallback(
-    async (artist: Artist, on: boolean, options: FeedbackWriteOptions = {}) => {
+    async (artist: Artist, on: boolean, options: FeedbackWriteOptions & { undo?: symbol } = {}) => {
+      if (expired) {
+        if (!options.quiet) toast?.error(t("reason.loginExpired"));
+        return false;
+      }
+      if (session && !session.current()) return false;
       const key = `a:${artist.userId}`;
       if (!begin(key)) return false;
+      // 任一入口再次写这位画师时，旧提示都不能再改关注。
+      if (options.undo) followUndo.current.set(artist.userId, options.undo);
+      else followUndo.current.delete(artist.userId);
       const before = follows.get(artist.userId);
       setFollows((map) => new Map(map).set(artist.userId, on));
       try {
         try {
-          await subscriptionSetFollow(artist.userId, on);
+          await subscriptionSetFollow(artist.userId, on, options.private ?? false, session?.ownerUserId);
         } catch (error) {
           setFollows((map) => restore(map, artist.userId, before));
           options.onError?.(error);
@@ -120,13 +185,16 @@ export function useFeedback(subs: Subscriptions | null = null) {
             toast?.error(t(on ? "browse.followFailed" : "browse.unfollowFailed", { error: errorText(error) }));
           return false;
         }
+        if (session && !session.current()) return true;
         const suggest = options.suggestSubscribe ?? true;
         if (on && suggest && !options.quiet && subs?.ready && !subs.artist(artist.userId))
           toast?.show({
             title: t("browse.followedArtist", { name: artist.name }),
             action: {
               label: t("browse.subscribe"),
-              onClick: () => void latestSubs.current?.subscribeArtist(artist),
+              onClick: () => {
+                if (!session || session.current()) void latestSubs.current?.subscribeArtist(artist);
+              },
             },
           });
         return true;
@@ -134,46 +202,88 @@ export function useFeedback(subs: Subscriptions | null = null) {
         end(key);
       }
     },
-    [t, begin, end, follows, subs, toast],
+    [t, begin, end, follows, subs, toast, expired, session],
   );
 
-  /** 在我的收藏里读到的作品是公开还是非公开收藏的：撤销取消收藏时按原样收回去。 */
-  const visibility = useRef(new Map<string, boolean>());
-  const learnVisibility = useCallback((works: PixivWork[], isPrivate: boolean) => {
-    for (const work of works) visibility.current.set(work.id, isPrivate);
-  }, []);
+  const setFollowRef = useRef(setFollow);
+  setFollowRef.current = setFollow;
+  const unfollow = useCallback(
+    async (artist: Artist, previous: FollowState) => {
+      const token = Symbol();
+      const tokens = followUndo.current;
+      const release = () => tokens.get(artist.userId) === token && tokens.delete(artist.userId);
+      const removed = await setFollow(artist, false, { undo: token });
+      if (!removed || !toast || (session && !session.current()) || tokens.get(artist.userId) !== token) {
+        release();
+        return;
+      }
+      toast.show({
+        title: t("browse.unfollowedArtist", { name: artist.name }),
+        onClose: release,
+        action: {
+          kind: "undo",
+          onClick: () => {
+            // 只知道已关注时，不能推断原来是公开关注。
+            if (release() && (!session || session.current()))
+              void setFollowRef.current(artist, true, { private: previous !== "public" });
+          },
+        },
+      });
+    },
+    [setFollow, toast, t, session],
+  );
+
   const setBookmarkRef = useRef(setBookmark);
   setBookmarkRef.current = setBookmark;
   /**
-   * 取消 pixiv 收藏（卡片上点实心心形、右键菜单与详情面板）：不先确认，做完给带“撤销”的轻提示；收进图库的图不动。
-   * 撤销时按那时最新的状态重新收藏。
+   * 所有入口按取消前的可见性恢复。pixiv 只告诉我们已收藏时，撤销收成非公开并说明。
    */
   const unbookmark = useCallback(
     async (work: PixivWork) => {
-      if (!(await setBookmark(work, false))) return false;
-      toast?.show({
+      const wasPrivate = visibility.current.get(work.id);
+      const token = Symbol();
+      const release = () => {
+        if (undo.get(work.id) !== token) return false;
+        return undo.delete(work.id);
+      };
+      const removed = await setBookmark(work, false, { undo: token });
+      if (!removed || !toast || (session && !session.current()) || undo.get(work.id) !== token) {
+        release();
+        return removed;
+      }
+      const restoreBookmark = async () => {
+        if (!release() || (session && !session.current())) return;
+        const done = await setBookmarkRef.current(work, true, { private: wasPrivate ?? true });
+        if (done && wasPrivate === undefined) toast.show({ title: t("browse.restoredPrivate"), tone: "success" });
+      };
+      toast.show({
         title: t("browse.unbookmarked"),
+        onClose: release,
         action: {
           kind: "undo",
-          onClick: () => void setBookmarkRef.current(work, true, { private: visibility.current.get(work.id) }),
+          onClick: () => void restoreBookmark(),
         },
       });
       return true;
     },
-    [setBookmark, t, toast],
+    [setBookmark, t, toast, visibility, undo, session],
   );
 
   const bookmarkPending = useCallback((workId: string) => pending.has(`w:${workId}`), [pending]);
-  const followPending = useCallback((userId: string) => pending.has(`a:${userId}`), [pending]);
+  const followPending = useCallback((userId: string) => expired || pending.has(`a:${userId}`), [expired, pending]);
 
   return {
+    expired,
+    beginBookmarkRead,
+    // 取消后再点心形只恢复 pixiv 收藏。
+    removedBookmark: (id: string) => bookmarks.get(id) === false,
     bookmarked,
     followed,
     learn,
-    learnVisibility,
     setBookmark,
     unbookmark,
     setFollow,
+    unfollow,
     bookmarkPending,
     followPending,
   };

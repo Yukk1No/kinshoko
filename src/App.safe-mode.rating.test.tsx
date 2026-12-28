@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ContentRating } from "./bindings/ContentRating";
 import type { SafeModeScope } from "./bindings/SafeModeScope";
 import { App } from "./App";
 import { library, clean, detail, backend, sent, selectionPanel } from "./App.fixtures";
 import { cardOf } from "./App.safe-mode.fixtures";
 import type { Args } from "./test/backend";
+import { chooseValue } from "./test/select";
 import { frozenFixture } from "./workspace/frozenSelection.fixtures";
 import { workspaceCard } from "./test/workspacePage";
 
@@ -67,9 +68,10 @@ describe("安全模式", () => {
         });
         render(<App />);
         await waitFor(() => expect(cardOf("p0")).toBeTruthy());
-        fireEvent.click(cardOf("p0")!);
-        const rating = await screen.findByRole("group", { name: "内容分级" });
-        fireEvent.click(within(rating).getByRole("button", { name: "轻度" }));
+        // 带上位置：jsdom 里不写坐标的点击都落在 (0, 0)，紧接着选分级会被当成在图上双击。
+        fireEvent.click(cardOf("p0")!, { clientX: 40, clientY: 40 });
+        const rating = await screen.findByRole("combobox", { name: "内容分级" });
+        await chooseValue(rating, "sensitive");
         await waitFor(() => expect(sent("edit")).toHaveLength(1));
         fireEvent.keyDown(cardOf("p0")!, { key: "a", ctrlKey: true });
         await waitFor(() => expect(sent("workspace_selection_freeze")).toHaveLength(1));
@@ -87,8 +89,8 @@ describe("安全模式", () => {
       await waitFor(() => expect(sent("shell_settings").length).toBeGreaterThan(0));
       fireEvent.keyDown(cardOf("a")!, { key: " " });
 
-      const rating = await screen.findByRole("group", { name: "内容分级" });
-      fireEvent.click(within(rating).getByRole("button", { name: "轻度" }));
+      const rating = await screen.findByRole("combobox", { name: "内容分级" });
+      await chooseValue(rating, "sensitive");
 
       await waitFor(() => expect(selectionPanel()).toBeNull());
     });
@@ -100,12 +102,10 @@ describe("安全模式", () => {
       await waitFor(() => expect(sent("shell_settings").length).toBeGreaterThan(0));
       fireEvent.keyDown(cardOf("a")!, { key: " " });
 
-      const rating = await screen.findByRole("group", { name: "内容分级" });
-      fireEvent.click(within(rating).getByRole("button", { name: "敏感" }));
+      const rating = await screen.findByRole("combobox", { name: "内容分级" });
+      await chooseValue(rating, "questionable");
 
-      await waitFor(() =>
-        expect(within(rating).getByRole("button", { name: "敏感" }).getAttribute("aria-pressed")).toBe("true"),
-      );
+      await waitFor(() => expect(rating.getAttribute("data-value")).toBe("questionable"));
       expect(selectionPanel()).toBeTruthy();
     });
   });

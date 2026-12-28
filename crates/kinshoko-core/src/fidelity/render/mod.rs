@@ -135,31 +135,47 @@ pub fn render_sdr(
     downscale: Downscale,
 ) -> Result<SdrDerivative, String> {
     let inspection = inspect(bytes)?.ok_or("不支持的格式")?;
-    let permit = budget::reserve_decode(&inspection, None).expect("不可取消的等待总会占到");
-    render_sdr_widths(&permit, bytes, &inspection, &[max_width], downscale)?
+    let required =
+        budget::render_estimate(&inspection, max_width, downscale == Downscale::EncodedValue);
+    let permit = budget::reserve_render(required, None).expect("不可取消的等待总会占到");
+    render_sdr_widths(&permit, bytes, &inspection, &[max_width], downscale)
+        .map_err(|e| e.to_string())?
         .pop()
         .expect("一个宽度一份结果")
 }
 
 /// 解码一次，按每个宽度各出一份 `sdr` 派生图：导入时校验像素、生成占位图与网格缩略图共用这一次解码
 /// （#120、#123）。每一份与单独调用 [`render_sdr`] 的结果逐字节相同。
-/// 调用方先为这张图占好整图解码预算（`_permit`）。
+/// 调用方先为这张图占好整图解码预算（`permit`）。
 /// 外层错误是解码失败，文件头有效、压缩像素却损坏的原图在这里失败，导入在暂存与发布之前据此拒绝；
 /// 内层是解码之后某一份的缩放或编码失败，导入照常进行，只是这张图暂时缺这一份派生图。
 pub(crate) fn render_sdr_widths(
-    _permit: &budget::DecodePermit,
+    permit: &budget::DecodePermit,
     bytes: &[u8],
     inspection: &Inspection,
     max_widths: &[u32],
     downscale: Downscale,
-) -> Result<Vec<Result<SdrDerivative, String>>, String> {
-    let _rendering = budget::rendering(budget::estimate(inspection));
+) -> Result<Vec<Result<SdrDerivative, String>>, budget::RenderError> {
+    let available = permit.available();
+    let required = max_widths
+        .iter()
+        .map(|&width| {
+            budget::render_estimate(inspection, width, downscale == Downscale::EncodedValue)
+        })
+        .max()
+        .unwrap_or_else(|| budget::estimate(inspection));
+    if let Err(error) = budget::check(required, available) {
+        // Never keep full rows or retry a failed stream via the float decoder.
+        return stripes::render_bounded(bytes, inspection, max_widths, downscale, available, error);
+    }
+    let _rendering = budget::rendering(required);
     let Ok(stripes::Rendered {
         outputs: fast,
         rows,
     }) = stripes::render(bytes, inspection, max_widths, downscale)
     else {
-        return render_float(bytes, inspection, max_widths, downscale);
+        return render_float(bytes, inspection, max_widths, downscale)
+            .map_err(budget::RenderError::Decode);
     };
     let missing: Vec<_> = max_widths
         .iter()
@@ -177,7 +193,7 @@ pub(crate) fn render_sdr_widths(
         }),
         None => render_float(bytes, inspection, &missing, downscale),
     };
-    let mut fallback = fallback?.into_iter();
+    let mut fallback = fallback.map_err(budget::RenderError::Decode)?.into_iter();
     Ok(fast
         .into_iter()
         .map(|image| image.unwrap_or_else(|| fallback.next().expect("one output per width")))
@@ -251,10 +267,14 @@ fn render_linear(
 
 /// 解码一张图，按来源色彩声明（与派生图同一套规则）转到线性光 `working`，转正方向；不缩放。
 /// 钉图上传用（`desktop::pin_colour`）。先等整图解码预算。
-pub(crate) fn decode_upright(bytes: &[u8], working: &ColorProfile) -> Result<Rgba32FImage, String> {
-    let inspection = inspect(bytes)?.ok_or("不支持的格式")?;
-    let _permit = budget::reserve_decode(&inspection, None).expect("不可取消的等待总会占到");
-    let (w, h, linear) = decode_linear(bytes, &inspection, working)?;
+pub(crate) fn decode_upright(
+    bytes: &[u8],
+    inspection: &Inspection,
+    working: &ColorProfile,
+    crop: Option<UprightCrop>,
+) -> Result<Rgba32FImage, String> {
+    let _permit = budget::reserve_decode(inspection, None).expect("不可取消的等待总会占到");
+    let (w, h, linear) = decode_linear_crop(bytes, inspection, working, crop)?;
     let mut upright =
         DynamicImage::ImageRgba32F(Rgba32FImage::from_raw(w, h, linear).ok_or("像素缓冲尺寸不符")?);
     upright.apply_orientation(inspection.orientation);

@@ -51,7 +51,7 @@ describe("详情面板的文件夹目录（#519）", () => {
 
     await waitFor(() => expect(scopes(app).at(-1)).toEqual(inFolder("L2", "RH")));
     await waitFor(() => expect(tile("sha-target")?.getAttribute("aria-selected")).toBe("true"));
-    expect(document.querySelector(".insp-file-name")?.textContent).toBe("L2/j9");
+    expect(document.querySelector(".insp-file-name, .insp-file-original")?.textContent).toBe("L2/j9");
     // 正在看的文件夹不再占一行。
     await waitFor(() => expect(rows()).toEqual(["人物 / 发型"]));
     const tree = await screen.findByRole("tree");
@@ -154,7 +154,7 @@ describe("详情面板的文件夹目录（#519）", () => {
 
     await waitFor(() => expect(tile("sha-target")?.getAttribute("aria-selected")).toBe("true"));
     expect(tile("sha-cover").getAttribute("aria-selected")).toBe("false");
-    expect(document.querySelector(".insp-file-name")?.textContent).toBe("L2/j9");
+    expect(document.querySelector(".insp-file-name, .insp-file-original")?.textContent).toBe("L2/j9");
   });
 
   it("只在正在看的文件夹里时整块不出现", async () => {
@@ -235,7 +235,7 @@ describe("详情面板的文件夹目录（#519）", () => {
     fireEvent.click(await row("参考 / 发型"));
 
     await screen.findByText("无法定位这张图：它已不在这个文件夹里");
-    await waitFor(() => expect(document.querySelector(".insp-file-name")).toBeNull());
+    await waitFor(() => expect(document.querySelector(".insp-file-name, .insp-file-original")).toBeNull());
     expect(cursors).toEqual([null, "2", "4"]);
     expect(document.querySelector('[data-wall-item][aria-selected="true"]')).toBeNull();
     // 记给墙的位置要拿掉，否则以后每次进这个文件夹都会为这张图翻到末页。

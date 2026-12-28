@@ -19,6 +19,7 @@ export const KEYMAP_ENTRIES = [
     labelKey: "settings:keys.safeMode",
     bindings: [key("s", { mod: true, shift: true })],
     editable: "allow",
+    ignoreRepeat: true,
     settings: { group: "main", hintKey: "settings:keys.fixedHint" },
   },
   {
@@ -64,7 +65,7 @@ export const KEYMAP_ENTRIES = [
   {
     scope: "main",
     action: "main.importImages",
-    labelKey: "wall:menu.importFiles",
+    labelKey: "importing:plan.title",
     bindings: [key("o", { mod: true, shift: false })],
     editable: "allow",
   },
@@ -122,6 +123,7 @@ export const KEYMAP_ENTRIES = [
     action: "wall.trash",
     labelKey: "common:image.trash",
     bindings: [key("Delete")],
+    ignoreRepeat: true,
   },
   {
     scope: "wall",
@@ -170,6 +172,7 @@ export const KEYMAP_ENTRIES = [
     // 仅在系统未占用 F1、按键送达页面时生效，不能作为固定快捷键展示。
     labelKey: "viewer:tools.crop",
     bindings: [key("F1")],
+    ignoreRepeat: true,
   },
   {
     scope: "viewer",
@@ -204,6 +207,7 @@ export const KEYMAP_ENTRIES = [
     action: "viewer.pin",
     labelKey: "settings:keys.viewer.pin",
     bindings: [key("p")],
+    ignoreRepeat: true,
     settings: { group: "viewer" },
   },
   {
@@ -211,6 +215,7 @@ export const KEYMAP_ENTRIES = [
     action: "viewer.details",
     labelKey: "settings:keys.viewer.details",
     bindings: [key("i")],
+    ignoreRepeat: true,
     settings: { group: "viewer" },
   },
   {
@@ -218,6 +223,7 @@ export const KEYMAP_ENTRIES = [
     action: "viewer.back",
     labelKey: "settings:keys.viewer.back",
     bindings: [key("Escape", { mod: "any", alt: "any" })],
+    ignoreRepeat: true,
     settings: { group: "viewer" },
   },
 
@@ -227,6 +233,15 @@ export const KEYMAP_ENTRIES = [
     action: "viewer.flip",
     labelKey: "viewer:tools.flipHorizontal",
     bindings: [key("h")],
+    ignoreRepeat: true,
+  },
+  {
+    scope: "viewer",
+    action: "viewer.focus",
+    labelKey: "settings:keys.viewer.focus",
+    bindings: [key("f", { shift: false })],
+    ignoreRepeat: true,
+    settings: { group: "viewer" },
   },
   {
     scope: "viewer",
@@ -258,6 +273,7 @@ export const KEYMAP_ENTRIES = [
     action: "viewer.pinCrop",
     labelKey: "common:image.pinPart",
     bindings: [key("Enter", { mod: "any", alt: "any" })],
+    ignoreRepeat: true,
   },
   {
     scope: "viewer",
@@ -319,12 +335,14 @@ export const KEYMAP_ENTRIES = [
     action: "captures.open",
     labelKey: "desktop:history.pin",
     bindings: [key("Enter")],
+    ignoreRepeat: true,
   },
   {
     scope: "captures",
     action: "captures.preview",
     labelKey: "desktop:history.preview",
     bindings: [key(" ", { display: "Space" })],
+    ignoreRepeat: true,
   },
   {
     scope: "captures",
@@ -337,6 +355,8 @@ export const KEYMAP_ENTRIES = [
     action: "captures.delete",
     labelKey: "desktop:history.delete",
     bindings: [key("Delete"), key("Backspace")],
+    // 删后焦点交给邻卡，长按不能再删一批、顶掉刚才的撤销。
+    ignoreRepeat: true,
   },
   {
     scope: "captures",
@@ -349,6 +369,7 @@ export const KEYMAP_ENTRIES = [
     action: "captures.stopSelecting",
     labelKey: "desktop:history.stopSelecting",
     bindings: [key("Escape")],
+    ignoreRepeat: true,
   },
   {
     scope: "captures",
@@ -359,6 +380,14 @@ export const KEYMAP_ENTRIES = [
     scope: "captures",
     action: "captures.next",
     bindings: [key("ArrowDown", { shift: "any" })],
+  },
+
+  // 参考组侧栏的“按天分开”：焦点在侧栏里时才响应（DeskGroupsPanel）。
+  {
+    scope: "groups",
+    action: "groups.back",
+    labelKey: "desktop:deskPanel.back",
+    bindings: [key("Escape")],
   },
 
   // 详情里的备注框。

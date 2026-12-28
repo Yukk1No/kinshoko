@@ -13,13 +13,10 @@ export type FolderPut = { libraryId: string; folderId: string; name: string; fro
 /** 归属变了的一份来源。 */
 export type FolderChange = { target: WorkspaceSourceTarget; move: FolderMove };
 
-/** 卡片在这个图库里的那一份；没有时不在内。 */
-export function targetsIn(cards: readonly BrowserCard[], libraryId: string): WorkspaceSourceTarget[] {
-  return cards.flatMap((card) => {
-    const source =
-      card.libraryId === libraryId ? card : card.sources?.find((s) => s.libraryId === libraryId && !s.unavailable);
-    return source ? [{ libraryId, imageId: source.imageId, contentId: card.id }] : [];
-  });
+/** 只整理墙上显示的那份来源。整摞的每一页都要在同一个图库，不能改写别的副本。 */
+export function folderLibraryOf(pages: readonly BrowserCard[]): string | null {
+  const libraryId = pages[0]?.libraryId;
+  return libraryId && pages.every((page) => page.libraryId === libraryId) ? libraryId : null;
 }
 
 /** 写入一批，返回归属变了的那些。 */

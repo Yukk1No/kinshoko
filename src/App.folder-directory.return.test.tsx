@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { App } from "./App";
 import { emit } from "@tauri-apps/api/event";
+import { pushStateChanged } from "./test/stateChanged";
 import type { ImageDetail } from "./bindings/ImageDetail";
 import type { SearchInput } from "./bindings/SearchInput";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
@@ -303,7 +304,10 @@ describe("返回查找和词表变更（#519）", () => {
   it("词表变更已通知：旧返回入口失效，不拿已保存的词表查找", async () => {
     const { app } = await searchedJump();
     const action = offer() as HTMLElement;
-    await act(() => emit("library-event", { kind: "vocabularyChanged", libraryId: "L2", revision: 9 }));
+    await act(async () => {
+      await pushStateChanged(["vocabulary", "vocabulary:L2", "library:L2"]);
+      await emit("library-event", { kind: "vocabularyChanged", libraryId: "L2", revision: 9 });
+    });
     expect(offer()).toBeNull();
     fireEvent.click(action);
     expect(lastQuery(app)).toMatchObject({ scope: { kind: "library" } });
@@ -380,7 +384,7 @@ describe("普通备注和词表变更的返回入口（#519）", () => {
           rating: { imageId: "j9", suggested: null, manual: null, effective: null },
         },
       ]);
-      await emit("state-changed", { topics: ["workspace"] });
+      await pushStateChanged(["workspace"]);
       await emit("workspace-changed", { ...status, revision: "r2" });
     });
     const action = offer() as HTMLElement;
@@ -399,7 +403,7 @@ describe("普通备注和词表变更的返回入口（#519）", () => {
     await select("sha-target");
     const resolves = app.calls("workspace_resolve").length;
     app.on("workspace_resolve", () => new Promise<never>(() => {}));
-    await act(() => emit("state-changed", { topics: ["vocabulary", "vocabulary:L2", "library:L2"] }));
+    await act(() => pushStateChanged(["vocabulary", "vocabulary:L2", "library:L2"]));
     await waitFor(() => expect(app.calls("workspace_resolve")).toHaveLength(resolves + 1));
     await act(() => emit("library-event", { kind: "vocabularyChanged", libraryId: "L2", revision: 9 }));
     expect(app.calls("workspace_resolve")).toHaveLength(resolves + 1);

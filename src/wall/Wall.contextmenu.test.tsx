@@ -167,6 +167,25 @@ it("Ctrl+V 从剪贴板导入：主窗口里不在输入框时都可用，查看
   expect(onPaste).toHaveBeenCalledTimes(2);
 });
 
+it.each(["menu", "dialog", "alertdialog"])("Ctrl+V 不穿透 %s，关闭后立即恢复导入", async (role) => {
+  const onPaste = vi.fn();
+  render(<Harness onPaste={onPaste} />);
+  await screen.findAllByRole("img");
+  const overlay = render(
+    <div role={role}>
+      <input />
+    </div>,
+  );
+  const paste = { key: "v", ctrlKey: true };
+  expect(fireEvent.keyDown(overlay.getByRole("textbox"), paste)).toBe(true);
+  fireEvent.keyDown(document.body, paste);
+  expect(onPaste).not.toHaveBeenCalled();
+
+  overlay.unmount();
+  fireEvent.keyDown(document.body, paste);
+  expect(onPaste).toHaveBeenCalledTimes(1);
+});
+
 it("Ctrl+A 与 selectAll 也选中未加载的图，Del 作用于完整选择", async () => {
   const ids = Array.from({ length: 501 }, (_, i) => String(i));
   const page = workspacePage(ids.map((id) => ({ id, width: 100, height: 100 })));

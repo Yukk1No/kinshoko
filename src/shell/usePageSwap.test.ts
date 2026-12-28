@@ -9,7 +9,7 @@ beforeEach(() => {
   document.documentElement.style.setProperty("--t-slow", "260ms");
 });
 afterEach(() => {
-  for (const name of ["--t-fast", "--t-slow"]) document.documentElement.style.removeProperty(name);
+  for (const name of ["--t-fast", "--t-slow", "--t-calm"]) document.documentElement.style.removeProperty(name);
   vi.useRealTimers();
   setMedia("(prefers-reduced-motion: reduce)", false);
 });
@@ -92,12 +92,35 @@ describe("图片页与订阅页之间的过渡（上下翻）", () => {
     expect(pageSwapMs()).toBe(120);
   });
 
-  it("减弱动效时直接换", () => {
+  it("带着作品换页只管紧接着的一次：两页不翻，多留 --t-fast 等图片落定", () => {
+    vi.useFakeTimers();
+    const { result, rerender } = track(false);
+    act(() => result.current.arriveOver());
+    expect(result.current.over).toBe(false);
+    rerender({ shown: true });
+    expect(result.current.over).toBe(true);
+    act(() => vi.advanceTimersByTime(499));
+    expect(result.current).toMatchObject({ phase: "in", over: true });
+    act(() => vi.advanceTimersByTime(1));
+    expect(result.current).toMatchObject({ phase: null, over: false });
+    rerender({ shown: false });
+    expect(result.current).toMatchObject({ phase: "out", over: false });
+  });
+
+  it("减弱动效时只短短淡过去：两页都在，过 --t-calm 就结束", () => {
+    vi.useFakeTimers();
+    document.documentElement.style.setProperty("--t-calm", "150ms");
     setMedia("(prefers-reduced-motion: reduce)", true);
     const { result, rerender } = track(false);
-    rerender({ shown: true });
-    expect(result.current.phase).toBeNull();
-    rerender({ shown: false });
-    expect(result.current.phase).toBeNull();
+    for (const [shown, phase] of [
+      [true, "in"],
+      [false, "out"],
+    ] as const) {
+      rerender({ shown });
+      act(() => vi.advanceTimersByTime(149));
+      expect(result.current.phase).toBe(phase);
+      act(() => vi.advanceTimersByTime(1));
+      expect(result.current.phase).toBeNull();
+    }
   });
 });

@@ -10,7 +10,7 @@ import { pickerNames, pickValue } from "../test/picker";
 import type { Sidebar } from "../bindings/Sidebar";
 import type { BrowseScope } from "../bindings/BrowseScope";
 
-// 没有名称的参考组写新建时间，跨年后会带上年份：日期固定在参考组新建后两天的正午。
+// 没有名称的参考组写“未命名”加新建时间，跨年后会带上年份：日期固定在参考组新建后两天的正午。
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: new Date(2026, 10, 20, 12) });
 });
@@ -174,6 +174,21 @@ it("单张：各项调用对应的动作", () => {
   expect(third.a.edit).toHaveBeenCalledWith([one], [{ kind: "delete" }], true);
 });
 
+it.each([
+  [20, "钉住 20 张P"],
+  [30, "钉住前 20 张P"],
+] as const)("右键选中 %i 张时钉住数量与 Dock 一致，移到回收站仍算全部", (count, label) => {
+  const cards = Array.from({ length: count }, (_, i) => card(String(i)));
+  const { rows } = show({ kind: "cards", cards, point });
+  expect(rows()).toContain(label);
+  expect(rows()).toContain(`移到回收站（${count} 张）Del`);
+});
+
+it("冻结选择按总数提示只钉前 20 张", () => {
+  const { rows } = show({ kind: "cards", cards: [], count: 30, point });
+  expect(rows()).toContain("钉住前 20 张P");
+});
+
 it("多张：钉住 N 张、复制禁用（原因只在悬停时出现，不撑宽菜单），回收站项带张数", () => {
   const cards = [card("1"), card("2"), card("3")];
   const { menu, rows, a } = show({ kind: "cards", cards, point });
@@ -229,10 +244,10 @@ it("空白处：剪贴板没有图片时从剪贴板导入禁用", async () => {
   expect(a.importClipboard).not.toHaveBeenCalled();
 });
 
-it("单张右键不再提供移到文件夹", () => {
+it("未提供文件夹浮层时右键不显示文件夹入口", () => {
   const one = card("1");
   show({ kind: "cards", cards: [one], point });
-  expect(screen.queryByRole("menuitem", { name: /移到文件夹/ })).toBeNull();
+  expect(screen.queryByRole("menuitem", { name: /移到文件夹|加入文件夹/ })).toBeNull();
 });
 
 it("子菜单：内容分级与加入参考组", async () => {
@@ -244,8 +259,8 @@ it("子菜单：内容分级与加入参考组", async () => {
   cleanup();
   const again = show({ kind: "cards", cards: [one], point });
   fireEvent.click(screen.getByRole("menuitem", { name: "加入参考组" }));
-  // 没有名称的参考组写新建时间，与侧栏相同。
-  expect(await screen.findByRole("menuitem", { name: /^11月18日/ })).toBeTruthy();
+  // 没有名称的参考组写“未命名”加新建时间，几个未命名的分得清。
+  expect(await screen.findByRole("menuitem", { name: /^未命名 11月18日/ })).toBeTruthy();
   // 同一层里图标全员齐配：“新参考组”与各组都带。
   const level = screen.getByRole("menuitem", { name: "新参考组" }).closest<HTMLElement>("[role=menu]")!;
   const rows = levelRows(level);
@@ -267,7 +282,7 @@ it("加入参考组里可以直接新建一组，一组都没有时也可以", a
 
 it("多张来自不同图库时也没有移到文件夹", () => {
   const { menu } = show({ kind: "cards", cards: [card("1"), card("2", { libraryId: "L2" })], point });
-  expect(within(menu).queryByRole("menuitem", { name: /移到文件夹/ })).toBeNull();
+  expect(within(menu).queryByRole("menuitem", { name: /移到文件夹|加入文件夹/ })).toBeNull();
 });
 
 it("图片大小子菜单：几档预设，当前一档打勾，选中即提交", async () => {
@@ -532,10 +547,12 @@ it.each([
     sidebar.resolve({ all: 1, trash: 0, folders: [{ id: "F1", name: "人物", count: 1, children: [] }] }),
   );
   expect(screen.queryByRole("option")).toBeNull();
+  expect(a.putInFolder).not.toHaveBeenCalled();
 });
 
 it("一摞图里有别的图库的页时，不能只移走一部分：这一项禁用并说明", async () => {
-  const pages = [card("1"), card("2", { libraryId: "L2", sources: [] })];
+  // 即使异库页在封面所属的图库里另有副本，也不能改写那份副本。
+  const pages = [card("1"), card("2", { libraryId: "L2", imageId: "other" })];
   const stack = card("1", { set: { key: "pixiv:1", pages } } as Partial<BrowserCard>);
   render(<Page a={actions()} target={stack} />);
   fireEvent.contextMenu(screen.getByTestId("card"));

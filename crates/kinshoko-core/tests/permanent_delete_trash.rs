@@ -2,6 +2,37 @@
 
 use super::*;
 
+#[test]
+fn deleting_folder_decisions_uses_an_image_index_on_new_and_reopened_libraries() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("lib");
+    let library = Library::create(&root, "test").unwrap();
+    let connect = || rusqlite::Connection::open(root.join("library.sqlite")).unwrap();
+    let check_plan = |stage: &str| {
+        // EXPLAIN can use a stale schema if another connection just recreated the index.
+        let plan: String = connect()
+            .query_row(
+                "EXPLAIN QUERY PLAN DELETE FROM folder_decision WHERE image_id = ?1",
+                ["image"],
+                |row| row.get(3),
+            )
+            .unwrap();
+        assert!(
+            plan.contains("SEARCH folder_decision") && plan.contains("image_id=?"),
+            "{stage}: {plan}"
+        );
+    };
+    check_plan("fresh");
+    drop(library);
+    connect()
+        .execute_batch("DROP INDEX folder_decision_by_image")
+        .unwrap();
+    drop(Library::open(&root).unwrap());
+    check_plan("upgraded");
+    drop(Library::open(&root).unwrap());
+    check_plan("reopened");
+}
+
 /// Eagle 来源的图：绑定、区域评论随图删除；删掉被取代的旧版本后新版本不再指向它，重导也不会把
 /// 旧内容带回来。
 #[test]
@@ -209,6 +240,14 @@ fn a_crash_after_commit_finishes_removing_the_originals_on_reopen() {
     library.thumbnail(&ids[0], 128).unwrap();
     let files = originals(&library, &ids);
     let root = library.info().root.clone();
+    let outstanding = || {
+        rusqlite::Connection::open(root.join("library.sqlite"))
+            .unwrap()
+            .query_row("SELECT count(*) FROM original_removal", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap()
+    };
     drop(library);
 
     let status = std::process::Command::new(std::env::current_exe().unwrap())
@@ -220,7 +259,9 @@ fn a_crash_after_commit_finishes_removing_the_originals_on_reopen() {
     assert_eq!(status.code(), Some(99), "子进程应在注入点崩溃");
     assert!(files[0].exists(), "崩溃时原文件还没清除");
 
+    assert_eq!(outstanding(), 2);
     let library = Library::open(&root).unwrap();
+    assert_eq!(outstanding(), 0);
     assert!(browse(&library, BrowseScope::Trash).is_empty());
     assert!(!files[0].exists() && !files[1].exists());
     assert!(files[2].exists());

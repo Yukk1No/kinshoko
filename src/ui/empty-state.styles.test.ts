@@ -139,6 +139,7 @@ describe("空状态", () => {
     expect(cssRule(sheets["./empty-state.css"], ".k-empty.is-list")["text-wrap"]).toBe("pretty");
     // 详情面板没选图时的一句不在 EmptyState 里，直接带这个类。
     expect(sources["../workspace/InspectorEmpty.tsx"]).toContain("insp-empty-text k-phrases");
+    expect(sources["../workspace/InspectorIdle.tsx"]).toContain('className="k-description k-phrases" role="note"');
   });
 
   it("可搜索下拉保留行高和名称左边距，不改空状态字形", () => {

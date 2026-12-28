@@ -19,7 +19,7 @@ const scripts = import.meta.glob<string>("../../{scripts,e2e}/**/*.mjs", {
 // 还没换成 Kubai 的旧文件。新文件不能再从 lucide-react 引入；换完一个就从这里删一个。
 const LUCIDE_ALLOWLIST = new Set<string>([
   // kubai-icons-react 到 0.31.1 都没有水平、垂直翻转（虚线中轴的一对三角）；待 Kubai 技能补绘或升包。
-  "src/desktop/PinMenu.tsx",
+  "src/desktop/PinMenuSlot.tsx",
   // kubai-icons-react 到 0.31.1 都没有 ArchiveRestore 或对应别名；待 Kubai 技能补绘或升包。
   "src/library/ImportCards.tsx",
   // kubai-icons-react 到 0.31.1 都没有水平翻转（虚线中轴的一对三角）；待 Kubai 技能补绘或升包。
@@ -29,22 +29,18 @@ const LUCIDE_ALLOWLIST = new Set<string>([
 // 星形只表示智能功能（自动标签、模型给的标签），这几处长期保留；“新”“推荐”用别的图标。
 const SPARKLES: Record<string, string> = {
   "src/library/TagPanel.tsx": "“自动标签”分组标题前",
+  "src/library/RatingSelect.tsx": "详情面板的分级：打标模型给的那一档，“自动”前",
   "src/tags/TagChip.tsx": "标签浮层里打标模型那一行前",
   "src/settings/AutoTaggingSettings.tsx": "设置里自动标签的模型一行",
   "src/settings/settingsTabs.tsx": "设置导栏的“自动标签”",
   "src/tagging/TaggingActivity.tsx": "右下角打标圆钮：打标、加载和核对时",
 };
-// 过渡：#1295 重做详情面板时会拿掉这一处，先后合入都不该让这条检查失败，所以不查过期；#1295 合入后删掉这一条。
-const SPARKLES_LEAVING = new Set(["src/library/SelectionPanel.tsx"]);
 
 // 0.31 起 `X` 和尖角箭头比以前大约三成（多数图标只大一成），放在控件里抢眼：叉号一律用 `XSmall`，箭头最大 13 px。
 const CHEVRON_MAX = 13;
 
 // 线宽不在 1.75 / 2 两档里的既有图标，各写理由。
-const STROKE_ALLOWLIST: Record<string, string> = {
-  "src/pixiv/PixivCardCorners.tsx: Check 2.5":
-    "已收角标里 12 px 的勾，比 2 粗一档以便在缩略图上看清（既有设计，改动需负责人看图）",
-};
+const STROKE_ALLOWLIST: Record<string, string> = {};
 
 // 同目录的文件键以 `./` 开头，其余以 `../` 开头；统一成仓库里的路径。
 const srcPath = (key: string) =>
@@ -180,7 +176,7 @@ describe("图标护栏", () => {
       .filter(([, source]) => usesSparkles(source))
       .map(([key]) => srcPath(key));
     expect({
-      unlisted: found.filter((file) => !(file in SPARKLES) && !SPARKLES_LEAVING.has(file)),
+      unlisted: found.filter((file) => !(file in SPARKLES)),
       stale: Object.keys(SPARKLES).filter((file) => !found.includes(file)),
     }).toEqual({ unlisted: [], stale: [] });
     expect(usesSparkles('import { Clock, Sparkles as New } from "kubai-icons-react/line";')).toBe(true);

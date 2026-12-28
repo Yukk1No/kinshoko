@@ -33,7 +33,7 @@ impl MonitorWake {
         self.condvar.notify_all();
     }
 
-    fn snapshot(&self) -> u64 {
+    pub(super) fn snapshot(&self) -> u64 {
         *lock(&self.seq)
     }
 
@@ -64,6 +64,7 @@ pub(crate) fn wake_on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice)
         ) | AppNotice::WritableLibraryChanged(_)
             | AppNotice::RegistryChanged
             | AppNotice::LibraryWriteCommitted
+            | AppNotice::CaptureCollectionCommitted
             | AppNotice::TagGroupsChanged
             | AppNotice::PersonalApproxChanged
             | AppNotice::CatalogLabelsChanged(_)
@@ -478,6 +479,45 @@ pub(super) async fn image_set_tags<R: Runtime>(
             })
             .map_err(CommandError::from)
     })
+    .await
+}
+
+/// 详情面板选中几张时的汇总：标签、文件夹与分级各有几张。
+#[tauri::command]
+pub(super) async fn selection_overview<R: Runtime>(
+    app: AppHandle<R>,
+    library_id: String,
+    image_ids: Vec<String>,
+    lang: String,
+) -> Result<kinshoko_core::workspace::SelectionOverview, CommandError> {
+    blocking::command(move || {
+        let state = app.state::<LibraryState>();
+        state
+            .session
+            .with_workspace_resources(|w, d, c| {
+                w.selection_overview(d, c, state.safe_mode(), &library_id, &image_ids, &lang)
+            })
+            .map_err(CommandError::from)
+    })
+    .await
+}
+
+/// 全部图片里张数最多的一般标签：详情面板没有选中图片时列出。
+#[tauri::command]
+pub(super) async fn workspace_top_tags<R: Runtime>(
+    app: AppHandle<R>,
+    lang: String,
+    limit: usize,
+    safe_mode: bool,
+) -> Result<Vec<kinshoko_core::workspace::TagTally>, CommandError> {
+    verbs::lens(
+        app,
+        safe_mode,
+        Hold::Stable,
+        move |workspace, device, catalog| {
+            workspace.top_tags(device, catalog, &lang, limit, safe_mode)
+        },
+    )
     .await
 }
 

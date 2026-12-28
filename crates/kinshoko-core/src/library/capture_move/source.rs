@@ -86,7 +86,7 @@ impl Library {
                     None => false,
                 };
             if removed {
-                remove_moved_image(tx, &row.image_id)?;
+                crate::library::permanent_delete::remove_image(tx, &row.image_id, false)?;
             }
             // 这次收藏已经改到目标库：原库的放置记录不再代表它。
             tx.execute(
@@ -161,37 +161,6 @@ fn exclusive(conn: &Connection, p: &PlacementRecord, operation: &str) -> Result<
         )
         .optional()?
         .unwrap_or(false))
-}
-
-/// 删掉换走的那张图的记录与全部整理结果，记下待清除的原文件。不同于永久删除：不记“这份内容
-/// 被画师删过”，同一内容以后照常可以再收进来。
-fn remove_moved_image(tx: &Transaction, id: &str) -> Result<(), Error> {
-    let (rel_path, sha): (String, String) = tx
-        .query_row(
-            "SELECT rel_path, sha256 FROM image WHERE id = ?1",
-            [id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .optional()?
-        .ok_or(Error::UnknownImage)?;
-    tx.execute(
-        "INSERT OR IGNORE INTO original_removal (rel_path, sha256) VALUES (?1, ?2)",
-        params![rel_path, sha],
-    )?;
-    for sql in [
-        "DELETE FROM image_source WHERE image_id = ?1",
-        "DELETE FROM image_colour WHERE image_id = ?1",
-        "DELETE FROM folder_member WHERE image_id = ?1",
-        "DELETE FROM folder_decision WHERE image_id = ?1",
-        "DELETE FROM rating_fact WHERE image_id = ?1",
-        "DELETE FROM tagging_state WHERE image_id = ?1",
-        "DELETE FROM tag_fact WHERE image_id = ?1",
-        "DELETE FROM tag_decision WHERE image_id = ?1",
-        "DELETE FROM image WHERE id = ?1",
-    ] {
-        tx.prepare_cached(sql)?.execute([id])?;
-    }
-    Ok(())
 }
 
 fn source_facts(conn: &Connection, p: &PlacementRecord) -> Result<MovedSource, Error> {

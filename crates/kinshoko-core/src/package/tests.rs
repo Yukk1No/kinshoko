@@ -281,3 +281,76 @@ fn volume_limits_are_checked_before_writing() {
     ));
     assert!(VolumeLimits::default().check(u64::MAX, u64::MAX).is_ok());
 }
+
+#[test]
+fn copy_to_removes_target_file_on_overflow() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.ksk");
+    let m = serde_json::to_vec(&manifest(&[], Vec::new())).unwrap();
+    let payload = vec![b'x'; 4096];
+    raw_zip(&path, &[(ROOT_MANIFEST, &m), ("data.bin", &payload)]);
+
+    let reader = PackageReader::open(&path).unwrap();
+    let target = dir.path().join("out.bin");
+    let err = reader.copy_to("data.bin", &target, 1024).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert!(!target.exists(), "overflowed target file must be removed");
+}
+
+/// 记下读了多少字节的来源。
+struct Counted<R> {
+    inner: R,
+    read: u64,
+}
+
+impl<R: std::io::Read> std::io::Read for Counted<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.read += n as u64;
+        Ok(n)
+    }
+}
+
+#[test]
+fn reading_gives_exactly_the_recorded_size_or_fails() {
+    use std::io::Read;
+    for (size, recorded, read) in [
+        (0, 0, Some(0)),
+        (4096, 4096, Some(4096)),
+        // 多出来：多读一字节就停。
+        (4097, 4096, None),
+        (1, 0, None),
+        (u64::MAX, 100_000, None),
+        // 不够。
+        (4095, 4096, None),
+        (0, 1, None),
+        (4096, u64::MAX, None),
+    ] {
+        let mut source = Counted {
+            inner: std::io::repeat(7).take(size),
+            read: 0,
+        };
+        let mut out = Vec::new();
+        let result = std::io::copy(&mut Exactly::new(&mut source, recorded), &mut out);
+        assert_eq!(out.len() as u64, size.min(recorded), "多出来的不写出");
+        assert_eq!(source.read, size.min(recorded.saturating_add(1)));
+        match read {
+            Some(read) => assert_eq!(result.unwrap(), read),
+            None => assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::InvalidData),
+        }
+    }
+}
+
+#[test]
+fn copy_to_removes_a_file_shorter_than_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("p.ksk");
+    let m = serde_json::to_vec(&manifest(&[], Vec::new())).unwrap();
+    raw_zip(&path, &[(ROOT_MANIFEST, &m), ("data.bin", &[b'x'; 4096])]);
+    let reader = PackageReader::open(&path).unwrap();
+    let target = dir.path().join("out.bin");
+    let err = reader.copy_to("data.bin", &target, 4097).unwrap_err();
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert!(!target.exists());
+    assert_eq!(reader.copy_to("data.bin", &target, 4096).unwrap(), 4096);
+}

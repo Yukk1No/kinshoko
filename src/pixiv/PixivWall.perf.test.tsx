@@ -156,13 +156,13 @@ describe("PixivWall 滚动性能与边沿触发", () => {
 
     const view = render(<PixivWall sections={sections} safe={false} onCollect={firstCollect} />);
     const cardNode = document.querySelector<HTMLElement>('.pw-card[data-work="1"]')!;
-    const buttonBefore = screen.getByRole("button", { name: "收藏“作品1”" });
+    const buttonBefore = screen.getByRole("button", { name: "在 pixiv 收藏并收图“作品1”" });
 
     view.rerender(<PixivWall sections={sections} safe={false} onCollect={secondCollect} />);
     expect(document.querySelector<HTMLElement>('.pw-card[data-work="1"]')).toBe(cardNode);
-    expect(screen.getByRole("button", { name: "收藏“作品1”" })).toBe(buttonBefore);
+    expect(screen.getByRole("button", { name: "在 pixiv 收藏并收图“作品1”" })).toBe(buttonBefore);
 
-    fireEvent.click(screen.getByRole("button", { name: "收藏“作品1”" }));
+    fireEvent.click(screen.getByRole("button", { name: "在 pixiv 收藏并收图“作品1”" }));
     expect(firstCollect).not.toHaveBeenCalled();
     expect(secondCollect).toHaveBeenCalledTimes(1);
     expect(secondCollect.mock.calls[0]?.[0]?.id).toBe("1");

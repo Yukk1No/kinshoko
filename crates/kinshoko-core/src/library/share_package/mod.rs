@@ -50,6 +50,9 @@ impl Default for ShareExportOptions {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct SharePackagePreview {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub package_id: Option<String>,
     pub library_name: String,
     #[ts(type = "number")]
     pub image_count: u64,
@@ -95,6 +98,7 @@ pub enum SharePackageError {
     Catalog(CatalogError),
     /// 内容清单或包内数据不符合分享包格式。
     Damaged(String),
+    ContentTooLarge,
     /// 导出期间原图内容变了。
     OriginalChanged {
         path: PathBuf,
@@ -114,6 +118,7 @@ impl fmt::Display for SharePackageError {
             Self::Package(e) => e.fmt(f),
             Self::Library(e) => e.fmt(f),
             Self::Catalog(e) => e.fmt(f),
+            Self::ContentTooLarge => write!(f, "内容清单超过单个分享包的上限"),
             Self::Damaged(detail) => write!(f, "分享包已损坏：{detail}"),
             Self::OriginalChanged { path } => {
                 write!(f, "导出期间原图内容变了：{}", path.display())
@@ -144,6 +149,18 @@ impl From<CatalogError> for SharePackageError {
 impl From<io::Error> for SharePackageError {
     fn from(error: io::Error) -> Self {
         Self::Io(error)
+    }
+}
+
+fn entry_error(name: &str, error: io::Error) -> SharePackageError {
+    // PackageReader synthesizes NotFound for a missing entry and InvalidData
+    // for size/CRC errors. Deflate reports malformed streams as InvalidInput.
+    use io::ErrorKind::{InvalidData, InvalidInput, NotFound, UnexpectedEof};
+    match error.kind() {
+        InvalidData | InvalidInput | NotFound | UnexpectedEof if error.raw_os_error().is_none() => {
+            damaged(format!("{name}: {error}"))
+        }
+        _ => SharePackageError::Io(error),
     }
 }
 
@@ -200,7 +217,7 @@ fn read_content(reader: &PackageReader) -> Result<ReadContent, SharePackageError
     let mut skipped = reader.manifest().unknown_optional_sections(&SECTIONS);
     let bytes = reader
         .read(CONTENT, CONTENT_LIMIT)
-        .map_err(|e| damaged(format!("{CONTENT}: {e}")))?;
+        .map_err(|e| entry_error(CONTENT, e))?;
     let content: ShareContent =
         serde_json::from_slice(&bytes).map_err(|e| damaged(format!("{CONTENT}: {e}")))?;
     if content.content_version > CONTENT_VERSION {

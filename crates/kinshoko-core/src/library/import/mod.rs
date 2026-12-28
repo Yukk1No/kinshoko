@@ -158,7 +158,7 @@ pub(super) fn start_to(
 ) -> ImportTask {
     // 任务开始前登记保存文件夹，结束（含中途出错）时撤下：期间删除这个文件夹会被拒绝。
     let receiving = ReceivingFolder::enter(&inner, destination.folder_id.clone());
-    spawn(inner, source, options, destination, receiving, None)
+    spawn(inner, source, options, destination, receiving, None, false)
 }
 
 /// 先核对保存位置再开始：核对与登记在删除文件夹用的同一把锁里一起做（见 `folders::delete`），
@@ -168,9 +168,21 @@ pub(super) fn start_validated(
     source: ImportSource,
     options: ImportOptions,
     destination: SaveDestination,
+    track: bool,
 ) -> Result<ImportTask, Error> {
     let receiving = ReceivingFolder::enter_validated(&inner, &destination)?;
-    Ok(spawn(inner, source, options, destination, receiving, None))
+    if track {
+        inner.writer.run(super::import_undo::install)?;
+    }
+    Ok(spawn(
+        inner,
+        source,
+        options,
+        destination,
+        receiving,
+        None,
+        track,
+    ))
 }
 
 /// 截图收藏（#149）：同 [`start_validated`]，并在提交事务里登记每项的放置。
@@ -188,6 +200,7 @@ pub(super) fn start_placed(
         destination,
         receiving,
         Some(Arc::new(placement)),
+        false,
     ))
 }
 
@@ -198,6 +211,7 @@ fn spawn(
     destination: SaveDestination,
     receiving: ReceivingFolder,
     placement: Option<Arc<CollectPlacement>>,
+    track: bool,
 ) -> ImportTask {
     let id = uuid::Uuid::new_v4().simple().to_string();
     let cancel = Arc::new(AtomicBool::new(false));
@@ -215,7 +229,7 @@ fn spawn(
                     &id,
                     &source,
                     options,
-                    (&destination, placement),
+                    (&destination, placement, track),
                     &cancel,
                     &progress,
                 );
@@ -238,7 +252,7 @@ fn run(
     task_id: &str,
     source: &ImportSource,
     options: ImportOptions,
-    (destination, placement): (&SaveDestination, Option<Arc<CollectPlacement>>),
+    (destination, placement, track): (&SaveDestination, Option<Arc<CollectPlacement>>, bool),
     cancel: &Arc<AtomicBool>,
     shared: &Mutex<ImportProgress>,
 ) -> ImportReport {
@@ -263,6 +277,8 @@ fn run(
         },
     );
 
+    // Only direct file selections are eligible. Keep source I/O on the scan thread.
+    let track = track && !report.from_eagle && !source.paths.iter().any(|path| path.is_dir());
     let mut progress = ImportProgress {
         done: report.items.len() as u32,
         total: (report.items.len() + files.len()) as u32,
@@ -351,7 +367,9 @@ fn run(
                 }
                 break;
             }
-            for (outcome, list_changed) in complete_batch(inner, batch) {
+            for (outcome, list_changed) in
+                complete_tracked_batch(inner, batch, track.then_some(task_id))
+            {
                 stale |= list_changed;
                 report.items.push(ImportItem {
                     path: files[committed].clone(),

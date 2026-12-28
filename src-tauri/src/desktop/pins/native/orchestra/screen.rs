@@ -5,12 +5,14 @@
 //! - 换窗：备用槽 `stage` 之后画它，画完才 `swap`；`Swapped` 之前不往两个槽里画，画面不会倒退；
 //! - 重画看得见的槽时不平移它：平移会先于还没 Present 的那一帧生效，露出一帧没提交过的画面。
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+const SWAP_TIMEOUT: Duration = Duration::from_millis(250);
 
 use kinshoko_core::desktop::frame::{
     APPEAR_MS, RectF, Step, appear_ring, plan, veil_left, window_for,
 };
-use kinshoko_core::desktop::{ScreenRect, pin_area};
+use kinshoko_core::desktop::{DeskPin, ScreenRect, pin_area};
 use pin_shell::{PinId, PinShell};
 
 use super::super::caption::Caption;
@@ -30,9 +32,12 @@ pub(super) enum Pending {
         window: ScreenRect,
         content: ScreenRect,
         then: Then,
+        frame: pin_shell::Presented,
     },
     /// 已 `swap`，等 `Swapped`。
     Swap {
+        ticket: u64,
+        deadline: Instant,
         window: ScreenRect,
         content: ScreenRect,
         lock: Option<ScreenRect>,
@@ -43,6 +48,8 @@ pub(super) enum Pending {
 pub(super) enum Then {
     /// 第一次显示。
     Show,
+    /// Re-enter without another appearance animation or opening receipt.
+    Resume,
     /// 画的是备用槽：换上。
     Swap,
     /// 画的是看得见的槽：完了。
@@ -122,10 +129,41 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     /// 按钉图现在的状态走一次 [`plan`]。路上有事时先记下。
     pub(super) fn update(&mut self, pin: PinId, gesture: bool) {
         let (now, at) = (self.now, self.ms(self.now));
-        let monitors: Vec<ScreenRect> = self.screens.iter().map(|s| s.rect).collect();
         let Some(live) = self.pins.get_mut(&pin).filter(|l| !l.closing) else {
             return;
         };
+        if let Some(Pending::Swap {
+            deadline,
+            ticket,
+            content,
+            ..
+        }) = live.pending
+        {
+            if now >= deadline {
+                // The clock message and even the application wake can be lost independently.
+                let replay = live.dirty.take().is_some()
+                    || !live.fresh
+                    || live.motion.at(at).snap() != content
+                    || live.animating(at);
+                if self.shell.swap_committed(pin, ticket) {
+                    self.swapped(pin);
+                } else {
+                    self.shell.cancel_swap(pin);
+                    live.pending = None;
+                    live.fresh = false;
+                    self.effects.push(Effect::Warn(
+                        "pin swap",
+                        format!("unconfirmed ticket {ticket}"),
+                    ));
+                }
+                if replay {
+                    self.update(pin, gesture);
+                }
+                return;
+            }
+            // Gesture settlement or an animation tick may have consumed frame_due.
+            live.frame_due = Some(live.frame_due.map_or(deadline, |t| t.min(deadline)));
+        }
         if live.pending.is_some() {
             // 只留最新的：停手之后的更新要盖掉路上记下的“手势中”。
             live.dirty = Some(gesture);
@@ -137,10 +175,25 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let content = live.motion.at(at).snap();
         let mut veil = live.veil(at);
         live.frame_due = live.animating(at).then(|| now + ANIM_FRAME);
-        let screen = screen_at(&self.screens, content);
+        let home = live.pin.rect();
+        if live.tucked
+            && !live.click_through
+            && !live.peeking
+            && live.target == home
+            && live.motion.done(at)
+        {
+            live.tucked = false;
+        }
+        // A sliding pin stays on its home display even when its centre crosses the seam.
+        let screen = screen_at(&self.screens, if live.tucked { home } else { content });
+        let monitors: Vec<_> = if live.tucked {
+            screen.into_iter().map(|s| s.rect).collect()
+        } else {
+            self.screens.iter().map(|s| s.rect).collect()
+        };
         let profile = screen.and_then(|s| s.profile.clone());
         let display_scale = screen.map_or(1.0, |s| s.scale);
-        if profile != live.profile {
+        if profile != live.profile || display_scale != live.display_scale {
             live.fresh = false;
         }
         // 遮蔽在淡出、提示框在渐隐：每一帧都要重画。
@@ -152,7 +205,8 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             }
         }
         // 还没显示：第一帧按提示框最浓画好（设备丢失后重新显示的除外）。
-        let mut appear = if live.window.is_none() && live.restoring.is_none() {
+        let returning = live.window.is_none() && self.shell.offscreen(pin);
+        let mut appear = if live.window.is_none() && live.restoring.is_none() && !returning {
             1.0
         } else {
             live.appear(at)
@@ -172,12 +226,16 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         let visible = self.shell.visible_slot(pin);
         let (slot, window, then) = match live.window {
             None => match window_for(content, &monitors) {
+                Some(w) if returning => (visible, w, Then::Resume),
                 Some(w) => (visible, w, Then::Show),
                 None => return,
             },
             Some(window) => match plan(window, live.drawn, content, &monitors, gesture) {
                 Step::Hidden => {
-                    self.shell.set_key_area(pin, visible, None);
+                    self.shell.hide_preserving_order(pin);
+                    live.window = None;
+                    live.drawn_lock = None;
+                    live.fresh = false;
                     return;
                 }
                 Step::Redraw if live.fresh && live.drawn == content => {
@@ -217,7 +275,15 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         }
         live.fresh = true;
         live.profile.clone_from(&profile);
+        live.display_scale = display_scale;
+        let placement = live.pin.placement;
         live.pending = Some(Pending::Draw {
+            frame: pin_shell::Presented {
+                generation: super::Look::next_version(),
+                flip_h: placement.flip_h,
+                flip_v: placement.flip_v,
+                rotation: placement.rotation,
+            },
             window,
             content,
             then,
@@ -260,19 +326,24 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             return;
         }
         let Some(Pending::Draw {
+            frame,
             window,
             content,
             then,
-        }) = live.pending.take()
+        }) = live.pending
         else {
             return;
         };
+        live.pending = None;
         let lock = match result {
             Ok(lock) => lock,
             Err(e) => {
                 // 没画上：窗口不动，下一次更新重来。
                 live.fresh = false;
                 self.effects.push(Effect::Warn("原生钉图画不上", e));
+                if then == Then::Swap && !live.closing {
+                    self.shell.cancel_swap(pin);
+                }
                 if then == Then::Keep && !live.closing {
                     let slot = self.shell.visible_slot(pin);
                     self.shell
@@ -289,17 +360,35 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
         if live.closing {
             return;
         }
+        // Never expose a superseded first frame (especially after a veil change).
+        if matches!(then, Then::Show | Then::Resume)
+            && live.dirty.is_some()
+            && (!live.fresh || live.motion.at(self_ms).snap() != content)
+        {
+            self.replay(pin);
+            return;
+        }
         let visible = self.shell.visible_slot(pin);
         let slot = match then {
             Then::Swap => 1 - visible,
-            Then::Show | Then::Keep => visible,
+            Then::Show | Then::Resume | Then::Keep => visible,
         };
+        self.shell.record_frame(pin, slot, frame);
         self.shell.set_key_area(pin, slot, Some(pin_area(content)));
         match then {
-            Then::Show => {
+            Then::Show | Then::Resume => {
+                if !self.shell.show(pin, window) {
+                    live.fresh = false;
+                    self.give_up_unshown(pin);
+                    return;
+                }
                 live.window = Some(window);
                 live.drawn = content;
                 live.drawn_lock = lock;
+                if then == Then::Resume {
+                    self.replay(pin);
+                    return;
+                }
                 // 出现提示框从显示出来的这一刻起渐隐（第一帧按 1 画好了）。
                 if let Some(lost) = live.restoring.take() {
                     let ms = now.saturating_duration_since(lost).as_millis();
@@ -312,16 +401,19 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
                     live.frame_due = Some(now + ANIM_FRAME);
                 }
                 let key = live.key.clone();
-                self.shell.show(pin, window);
                 self.effects.push(Effect::Shown(key));
             }
             Then::Swap => {
+                let ticket = self.shell.swap(pin);
+                let deadline = now + SWAP_TIMEOUT;
+                live.frame_due = Some(live.frame_due.map_or(deadline, |t| t.min(deadline)));
                 live.pending = Some(Pending::Swap {
+                    ticket,
+                    deadline,
                     window,
                     content,
                     lock,
                 });
-                self.shell.swap(pin);
                 return;
             }
             Then::Keep => {
@@ -350,11 +442,17 @@ impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
             return;
         };
         if let Some(Pending::Swap {
+            ticket,
+            deadline,
             window,
             content,
             lock,
         }) = live.pending
+            && self.shell.swap_committed(pin, ticket)
         {
+            if live.frame_due == Some(deadline) {
+                live.frame_due = None;
+            }
             live.pending = None;
             live.window = Some(window);
             live.drawn = content;
@@ -382,22 +480,9 @@ fn submit(pin: PinId, live: &Live, content: ScreenRect, window: ScreenRect) -> S
     }
 }
 
-/// 钉图中心所在的显示器；中心不在任何显示器上时取第一台碰到的。
 fn screen_at(screens: &[Screen], content: ScreenRect) -> Option<&Screen> {
-    let centre = ScreenRect {
-        x: content.x.saturating_add((content.width / 2) as i32),
-        y: content.y.saturating_add((content.height / 2) as i32),
-        width: 1,
-        height: 1,
-    };
-    screens
-        .iter()
-        .find(|s| s.rect.contains(&centre))
-        .or_else(|| {
-            screens
-                .iter()
-                .find(|s| s.rect.intersect(&content).is_some())
-        })
+    let owner = DeskPin::monitor_for(content, screens.iter().map(|s| s.rect))?;
+    screens.iter().find(|s| s.rect == owner)
 }
 
 /// 测试用：内容此刻的位置。
@@ -405,5 +490,189 @@ fn screen_at(screens: &[Screen], content: ScreenRect) -> Option<&Screen> {
 impl<S: PinShell, R: RenderPort> Orchestra<S, R> {
     pub(super) fn shown(&self, pin: PinId, now: std::time::Instant) -> ScreenRect {
         self.pins[&pin].motion.at(self.ms(now)).snap()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::super::render::LoadReceipts;
+    use super::super::{Frame, Look, RenderEvent};
+    use super::*;
+    use kinshoko_core::desktop::frame::SourceSize;
+    use kinshoko_core::desktop::{Placement, SavedPin, Turn};
+    use pin_shell::{Display, fake::FakeShell};
+
+    struct Renderer;
+    impl RenderPort for Renderer {
+        fn attach(&mut self, _: PinId, _: [wgpu::SurfaceTargetUnsafe; 2]) {}
+        fn load(&mut self, _: PinId, _: &SavedPin, _: SourceSize) {}
+        fn draw(&mut self, _: DrawJob) {}
+        fn detach(&mut self, _: PinId) -> bool {
+            true
+        }
+    }
+    impl LoadReceipts for Renderer {
+        fn forget_source(&mut self, _: PinId) {}
+        fn accept_load(&mut self, _: PinId) -> bool {
+            true
+        }
+    }
+
+    const ID: PinId = PinId(1);
+    fn shown() -> (Orchestra<FakeShell, Renderer>, SavedPin, Instant) {
+        let pin = SavedPin::reference(
+            "pin",
+            "lib",
+            &kinshoko_core::library::ReferenceImage {
+                id: "image".into(),
+                width: 400,
+                height: 200,
+                sealed: false,
+            },
+            None,
+            Placement {
+                x: 300,
+                y: 300,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let mut o = Orchestra::new(
+            FakeShell::new(vec![Display {
+                id: "display".into(),
+                rect: ScreenRect {
+                    x: 0,
+                    y: 0,
+                    width: 1920,
+                    height: 1080,
+                },
+                scale: 1.0,
+                profile: None,
+            }]),
+            Renderer,
+        );
+        let now = Instant::now();
+        o.open(Frame::at_home(pin.clone(), Look::default()), now)
+            .unwrap();
+        let size = o.pins[&ID].requested;
+        o.render_event(RenderEvent::Loaded { pin: ID, size }, now);
+        o.drawn(ID, Ok(None));
+        let now = now + Duration::from_secs(1);
+        o.tick(now);
+        o.drawn(ID, Ok(None));
+        (o, pin, now)
+    }
+
+    #[test]
+    fn staggered_screens_use_visible_area_when_centre_and_origin_are_in_gaps() {
+        let content = ScreenRect {
+            x: 100,
+            y: 100,
+            width: 500,
+            height: 750,
+        };
+        let mut screens = [
+            Screen {
+                rect: ScreenRect {
+                    x: 0,
+                    y: 200,
+                    width: 200,
+                    height: 900,
+                },
+                scale: 1.0,
+                profile: Some(vec![1].into()),
+            },
+            Screen {
+                rect: ScreenRect {
+                    x: 200,
+                    y: 500,
+                    width: 1000,
+                    height: 1000,
+                },
+                scale: 1.5,
+                profile: Some(vec![2].into()),
+            },
+        ];
+        for _ in 0..2 {
+            let screen = screen_at(&screens, content).unwrap();
+            assert_eq!(screen.profile.as_deref(), Some(&[2][..]));
+            assert_eq!(screen.scale, 1.5);
+            screens.reverse();
+        }
+    }
+
+    #[test]
+    fn failed_draw_or_commit_withdraws_standby_and_next_frame_can_swap() {
+        for draw_failed in [true, false] {
+            let (mut o, mut pin, now) = shown();
+            let old = o.shell.window(ID);
+            pin.turn(Turn::RotateClockwise);
+            o.frame(Frame::at_home(pin.clone(), Look::default()), now);
+            if draw_failed {
+                o.drawn(ID, Err("draw".into()));
+            } else {
+                o.shell.fail_commit = true;
+                o.drawn(ID, Ok(None));
+                o.pump(now);
+            }
+            assert_eq!(o.shell.window(ID), old);
+            assert_eq!(o.shell.slot_rect(ID, 1), None);
+            assert_eq!(o.shell.pointer_target(500, 220), None);
+            o.tick(now + SWAP_TIMEOUT);
+            assert!(!o.views(now + SWAP_TIMEOUT)[0].still);
+            o.shell.fail_commit = false;
+            o.frame(Frame::at_home(pin, Look::default()), now + SWAP_TIMEOUT);
+            o.drawn(ID, Ok(None));
+            o.pump(now + SWAP_TIMEOUT);
+            assert_eq!(o.shell.visible_slot(ID), 1);
+        }
+    }
+
+    #[test]
+    fn lost_wake_reconciles_commit_and_late_wake_cannot_complete_next_ticket() {
+        let (mut o, mut pin, now) = shown();
+        pin.turn(Turn::RotateClockwise);
+        o.frame(Frame::at_home(pin.clone(), Look::default()), now);
+        o.drawn(ID, Ok(None));
+        let wake = o.shell.pump().pop().unwrap();
+        o.tick(now + SWAP_TIMEOUT);
+        assert_eq!(o.pins[&ID].window, o.shell.window(ID));
+        pin.turn(Turn::RotateClockwise);
+        pin.placement.x += 900; // outside the previous gesture envelope
+        o.frame(
+            Frame::at_home(pin.clone(), Look::default()),
+            now + SWAP_TIMEOUT,
+        );
+        o.drawn(ID, Ok(None));
+        o.input(wake, now + SWAP_TIMEOUT);
+        assert!(o.shell.swap_pending(ID));
+        o.frame(Frame::at_home(pin, Look::default()), now + SWAP_TIMEOUT);
+        o.tick(now + SWAP_TIMEOUT * 2);
+        assert!(matches!(o.pins[&ID].pending, Some(Pending::Draw { .. })));
+        o.drawn(ID, Ok(None));
+        o.pump(now + SWAP_TIMEOUT * 2);
+        assert_eq!(o.shell.visible_slot(ID), 0);
+    }
+
+    #[test]
+    fn left_half_uses_the_presented_flip_while_writeback_is_blocked() {
+        let (mut o, saved, now) = shown();
+        let shown = saved.rect();
+        let left = ScreenRect {
+            width: shown.width / 2,
+            ..shown
+        };
+        let mut flipped = saved.clone();
+        flipped.turn(Turn::FlipHorizontal);
+        o.frame(Frame::at_home(flipped, Look::default()), now);
+        assert!(!o.views(now)[0].still);
+        o.drawn(ID, Ok(None));
+        let (_, presented) = o.presented_pin(ID).unwrap();
+        assert_eq!(saved.reference_region(shown, left).unwrap().x, 0);
+        assert_eq!(presented.reference_region(shown, left).unwrap().x, 200);
+        o.frame(Frame::at_home(saved, Look::default()), now);
+        o.drawn(ID, Err("draw".into()));
+        assert!(!o.views(now)[0].still);
+        assert!(o.presented_pin(ID).is_none());
     }
 }

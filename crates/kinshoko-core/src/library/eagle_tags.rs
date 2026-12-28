@@ -303,15 +303,18 @@ pub(super) fn map_eagle_tags(
     let outcomes = inner.commit(move |tx, effects| {
         let mut outcomes = HashMap::new();
         let mut changed = Vec::new();
-        for tag_id in eagle_tag_ids(tx)? {
-            if has_external(tx, &tag_id)? {
-                continue;
+        // 并入只会改动已有外部对应的目标；待匹配标签可整批记下原名，写入仍按原顺序逐个决定归属。
+        for ids in eagle_tag_ids(tx)?.chunks(tags::TAG_BATCH) {
+            let before = tags::load_tags(tx, ids.iter().cloned())?;
+            for tag_id in ids {
+                let row = &before[tag_id];
+                if !row.external.is_empty() {
+                    continue;
+                }
+                let label = tags::label(tag_id, row, &shown_lang);
+                let outcome = match_tag(tx, &vocabulary, tag_id, &mut changed)?;
+                outcomes.insert(tag_id.clone(), (outcome, label));
             }
-            // 并入后这个标签就不在了：先记下它原来的样子。
-            let before = tags::load_tags(tx, [tag_id.clone()])?;
-            let label = tags::label(&tag_id, &before[&tag_id], &shown_lang);
-            let outcome = match_tag(tx, &vocabulary, &tag_id, &mut changed)?;
-            outcomes.insert(tag_id, (outcome, label));
         }
         effects.images(changed);
         effects.vocabulary();

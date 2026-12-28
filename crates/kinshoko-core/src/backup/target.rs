@@ -143,6 +143,9 @@ struct ManifestLibrary {
     #[serde(default = "legacy_database_key")]
     database_key: PathBuf,
     database_sha256: String,
+    /// 数据库快照的字节数；早期的清单没有记，从 ZIP 恢复时以目录记下的为准。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    database_size: Option<u64>,
     originals: Vec<OriginalFile>,
     curation: Vec<TableDigest>,
 }
@@ -184,8 +187,8 @@ impl BackupTarget {
         Ok(self.dir.join(ROOT))
     }
 
-    fn stored(&self, root: &Path, sha: &str) -> PathBuf {
-        root.join(STORE).join(&sha[..2.min(sha.len())]).join(sha)
+    fn stored(&self, root: &Path, sha: &str) -> Option<PathBuf> {
+        valid_sha256(sha).then(|| root.join(STORE).join(&sha[..2]).join(sha))
     }
 
     /// 执行前的容量估计：范围内的全部内容，以及备份目标里还没有、这次要复制的部分。
@@ -227,8 +230,8 @@ impl BackupTarget {
                     continue;
                 }
                 let have = root.as_ref().is_some_and(|r| {
-                    fs::metadata(self.stored(r, &dep.file.sha256))
-                        .is_ok_and(|m| m.len() == dep.file.size)
+                    self.stored(r, &dep.file.sha256)
+                        .is_some_and(|p| fs::metadata(p).is_ok_and(|m| m.len() == dep.file.size))
                 });
                 if !have {
                     est.new_originals += 1;
@@ -286,11 +289,11 @@ impl BackupTarget {
         let snapshots = root.join(SNAPSHOTS);
         fs::create_dir_all(&snapshots).map_err(BackupError::TargetWrite)?;
         fs::create_dir_all(root.join(STORE)).map_err(BackupError::TargetWrite)?;
-        remove_incomplete(&snapshots);
+        remove_incomplete(&root);
 
         let id = snapshot_id(at);
         let work = snapshots.join(format!("{id}{INCOMPLETE}"));
-        fs::create_dir_all(&work).map_err(BackupError::TargetWrite)?;
+        fs::create_dir(&work).map_err(BackupError::TargetWrite)?;
         let mut report = BackupReport {
             snapshot_id: id.clone(),
             complete: false,
@@ -330,7 +333,25 @@ impl BackupTarget {
         // 整次备份都持有各资料库的原文件租约（`snaps` 活到函数结束）。
         for snap in &snaps {
             for dep in &snap.originals {
-                let target = self.stored(&root, &dep.file.sha256);
+                let Some(target) = self.stored(&root, &dep.file.sha256) else {
+                    report.problems.push(BackupProblem::caused_by(
+                        StoreProblem::Changed,
+                        |cause| ErrorKind::BackupOriginalProblem {
+                            name: snap.library.name.clone(),
+                            file: dep.file.key.clone(),
+                            cause,
+                        },
+                        |why| {
+                            format!(
+                                "资料库“{}”的原图 {}：{why}",
+                                snap.library.name, dep.file.key
+                            )
+                        },
+                    ));
+                    done += 1;
+                    progress(BackupProgress { done, total });
+                    continue;
+                };
                 if verified.contains(&dep.file.sha256) || holds(&target, &dep.file) {
                     report.reused += 1;
                     verified.insert(dep.file.sha256.clone());
@@ -368,11 +389,12 @@ impl BackupTarget {
             return Ok(report);
         }
         manifest.skipped = report.skipped.clone();
-        let bytes = serde_json::to_vec_pretty(&manifest).map_err(std::io::Error::other)?;
+        let bytes =
+            snapshot::manifest_bytes(&manifest, zipped::MANIFEST_LIMIT, serde_json::to_vec_pretty)?;
         write_synced(&work.join(MANIFEST), &bytes).map_err(BackupError::TargetWrite)?;
         fs::rename(&work, snapshots.join(&id)).map_err(BackupError::TargetWrite)?;
         report.complete = true;
-        report.removed_snapshots = self.prune(&root)?;
+        report.removed_snapshots = self.prune(&root, &manifest)?;
         Ok(report)
     }
 }

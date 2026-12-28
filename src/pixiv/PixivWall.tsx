@@ -18,10 +18,11 @@ import { menuTarget, WorkMenu } from "./PixivWallParts";
 import type { CollectedPages, CollectManyOptions, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
 import { usePixivSeal } from "./usePixivSeal";
-import { usePixivSelectionContext } from "./selectionReporting";
+import { usePixivSelectionReport } from "./selectionReporting";
 import { usePixivTray } from "./usePixivTray";
 import { usePixivViewing, type ViewedPage } from "./usePixivViewing";
 import { type BatchMode, pageCollected } from "./workState";
+import type { WallStatus } from "./WallView";
 import type { FeedInteraction } from "./usePixivFeed";
 
 export { FollowButton } from "./FollowButton";
@@ -55,6 +56,9 @@ export function PixivWall({
   onCollect,
   onCollectMany,
   batching = false,
+  collectDisabled = false,
+  batchDisabled = false,
+  status,
   onNearEnd,
   onArtist,
   header,
@@ -72,6 +76,11 @@ export function PixivWall({
   onCollectMany?: (works: PixivWork[], mode: BatchMode, options?: CollectManyOptions) => void;
   /** 一次批量处理还没做完。 */
   batching?: boolean;
+  /** 单件与按页收图现在不能点（`useCollect`）；浏览和选择照常。 */
+  collectDisabled?: boolean;
+  /** 几件一起收现在不能点（`useCollect`）；浏览和选择照常。 */
+  batchDisabled?: boolean;
+  status?: WallStatus;
   onNearEnd?: () => void;
   onArtist?: (artist: Artist) => void;
   /** 墙头：作品上方、作品列表之外的一块（共用墙的墙头插槽）。 */
@@ -102,7 +111,12 @@ export function PixivWall({
   const shown = useMemo(() => withoutExplicit(sections, seal.hideExplicit), [sections, seal.hideExplicit]);
   const viewable = useMemo(() => withoutExplicit(sections, safe), [sections, safe]);
 
-  const { measuring, wallSections, itemById, openTray, trayConfig } = usePixivTray({ shown, wallRef, setSelected });
+  const { measuring, wallSections, itemById, openTray, trayConfig } = usePixivTray({
+    shown,
+    safe,
+    wallRef,
+    setSelected,
+  });
   const owner = useSlotOwner();
   const trayId = useRef<string | null>(null);
   trayId.current = trayConfig?.hostId ?? null;
@@ -111,6 +125,8 @@ export function PixivWall({
   const source = useMemo(() => explicitSelection(selected), [selected]);
   const picked = useWallSelection(source, wallSections, itemById);
   const liveSelected = picked.source.ids;
+  // 第 1 页和封面共用 id。即使起飞前就关掉安全模式，也不恢复旧选区。
+  if (safe && liveSelected !== selected) setSelected(liveSelected);
 
   // 选中的都是托盘里的页时，详情面板按页显示；否则按作品（托盘外的格子或一摞代表整件作品）。
   const selection = useMemo(() => {
@@ -147,7 +163,7 @@ export function PixivWall({
   const locate = useMemo(() => wallTiles(() => frame.current), []);
 
   // 罗盘 Dock 的多选（#959）：作品选了两件及以上才接管；托盘里的页即使只选一页，也把按页收图交给它。
-  const selectionContext = usePixivSelectionContext();
+  const reportSelection = usePixivSelectionReport();
   const compass = useMemo<CompassSelection | null>(() => {
     if (!active) return null;
     const clear = () => setSelected(new Set());
@@ -159,7 +175,7 @@ export function PixivWall({
       return {
         kind: "pages",
         count: pages.length,
-        busy: batching || busy.has(work.id),
+        disabled: collectDisabled || batching || busy.has(work.id),
         allCollected,
         onCollect: () => onCollect?.(work, { pages, again: allCollected }),
         onCollectElsewhere: () => onCollect?.(work, { pages, choose: true }),
@@ -171,7 +187,7 @@ export function PixivWall({
       return {
         kind: "works",
         count: works.length,
-        busy: batching,
+        disabled: batchDisabled,
         onFavorite: () => onCollectMany?.(works, "favorite"),
         onCollect: () => onCollectMany?.(works, "collect"),
         onCollectElsewhere: () => onCollectMany?.(works, "collect", { choose: true }),
@@ -179,8 +195,8 @@ export function PixivWall({
       };
     }
     return null;
-  }, [active, selection, collected, batching, busy, onCollect, onCollectMany]);
-  useInspectorSlot(selectionContext?.report, owner, compass, null);
+  }, [active, selection, collected, batching, collectDisabled, batchDisabled, busy, onCollect, onCollectMany]);
+  useInspectorSlot(reportSelection, owner, compass, null);
 
   // 详情面板显示画师眼下看着的那面墙的选择。在绘制之前报：换了安全模式时面板不会先画一帧已经藏起的作品。
   const details = useMemo<InspectorReport | null>(
@@ -196,14 +212,20 @@ export function PixivWall({
     [],
   );
 
+  // 和释放时一样隐藏原卡与角标，仍能量到它的位置。退场只画模糊的影子。
+  const hiddenCovers = useMemo(() => {
+    if (!safe || seal.hideExplicit) return seal.arriving;
+    return new Set(shown.flatMap((section) => section.works.filter((work) => work.explicit).map((work) => work.id)));
+  }, [safe, seal.hideExplicit, seal.arriving, shown]);
   const cardAdapter = pixivCardAdapter({
     collected,
     busy,
     feedback,
     canCollect: !!onCollect,
+    collectDisabled,
     onCollect: collectViaRef,
     measuring,
-    arriving: seal.arriving,
+    arriving: hiddenCovers,
     openTray,
   });
 
@@ -241,6 +263,7 @@ export function PixivWall({
           selected: liveSelected,
           onSelectionChange: setSelected,
           onActivate: (item) => {
+            if (safe && item.work.explicit) return;
             // 一摞：开托盘（同图片墙的图集）；托盘里的页与单页作品：看大图。
             if (item.page === null && stackable(item.work)) {
               openTray(item.id, item.work);
@@ -263,7 +286,15 @@ export function PixivWall({
         afterCanvas={
           <>
             {tail}
-            {createPortal(<div className="fx-layer" ref={seal.fxHost} aria-hidden="true" />, document.body)}
+            {createPortal(
+              <div
+                className="fx-layer"
+                ref={seal.fxHost}
+                aria-hidden="true"
+                style={{ filter: safe ? "blur(14px)" : undefined }}
+              />,
+              document.body,
+            )}
           </>
         }
         role="listbox"
@@ -283,7 +314,8 @@ export function PixivWall({
           onOpen={openWork}
           onCollect={onCollect}
           onCollectMany={onCollectMany}
-          batching={batching}
+          collectDisabled={collectDisabled}
+          batchDisabled={batchDisabled}
           onArtist={onArtist}
           onSelectAll={() => wallRef.current?.selectAll()}
           onClose={menu.close}
@@ -295,10 +327,12 @@ export function PixivWall({
             work={page.work}
             page={page.page}
             position={viewing.position}
+            status={viewing.atEnd ? status : undefined}
             onStep={viewing.step}
             onBack={viewing.close}
             collected={collected.get(page.work.id)}
             busy={busy.has(page.work.id)}
+            collectDisabled={collectDisabled}
             onCollect={onCollect}
             onArtist={onArtist}
             inspectorOpen={inspector?.open ?? false}

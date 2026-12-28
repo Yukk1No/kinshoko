@@ -17,6 +17,34 @@ import {
 import "./test/settingsPanel";
 
 describe("主窗口", () => {
+  it("打开普通图片文件夹时引导先建图库再导入，提示里的按钮直接进入建库表单", async () => {
+    const root = "D:/参考图";
+    backend(null, clean, {
+      register_library: () =>
+        Promise.reject({ code: "libraryUnavailable", root, reason: { code: "notALibrary", path: root } }),
+    });
+    render(<App />);
+    window.__KINSHOKO_TEST_PICKS__ = [root];
+    fireEvent.click(await screen.findByRole("button", { name: "打开图库" }));
+    const hint = await screen.findByText("这里没有 Kinshoko 图库。要整理已有图片，请先新建图库，再导入文件夹。");
+    expect(screen.queryByText(/请确认移动盘/)).toBeNull();
+    fireEvent.click(within(hint.closest<HTMLElement>(".k-toast")!).getByText("新建图库", { selector: "button" }));
+    expect(await screen.findByLabelText("图库名称")).toBeTruthy();
+    expect(sent("create_library")).toEqual([]);
+  });
+
+  it("打开断开的图库仍提示检查移动盘", async () => {
+    const root = "E:/图库";
+    backend(null, clean, {
+      register_library: () =>
+        Promise.reject({ code: "libraryUnavailable", root, reason: { code: "io", detail: "offline" } }),
+    });
+    render(<App />);
+    window.__KINSHOKO_TEST_PICKS__ = [root];
+    fireEvent.click(await screen.findByRole("button", { name: "打开图库" }));
+    expect(await screen.findByText(/请确认移动盘/)).toBeTruthy();
+  });
+
   it("只有待升级的图库时，图片墙直接给升级入口，不说没有图片，也不重复弹提示", async () => {
     backend(null, clean, {
       registered_libraries: [
@@ -224,7 +252,7 @@ describe("主窗口", () => {
   it("未连接的图库在侧栏只占一行并可就地重新连接，管理图库里显示原因（#113）", async () => {
     const other = { id: "L2", name: "移动盘参考", root: "E:\\移动盘参考" };
     const reason = "图库暂时无法连接：E:\\移动盘参考。请确认移动盘已连接，搬家后重新登记。";
-    const unavailable = { code: "system" as const, detail: reason };
+    const unavailable = { code: "message" as const, message: reason };
     backend(library, clean, {
       registered_libraries: () => [
         { library, unavailable: null },
@@ -262,7 +290,7 @@ describe("主窗口", () => {
     await screen.findAllByRole("img");
     fireEvent.click(screen.getByRole("button", { name: "设置" }));
     const dialog = await screen.findByRole("dialog", { name: "程序设置" });
-    expect((await within(dialog).findByRole("alert")).textContent).toContain("设置文件被占用");
+    expect((await within(dialog).findByRole("alert")).textContent).toContain("读写文件失败");
     expect(within(dialog).getByRole("button", { name: "重试" })).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "关闭设置" }));
     await waitFor(() => expect(screen.queryByRole("dialog", { name: "程序设置" })).toBeNull());

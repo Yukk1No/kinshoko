@@ -8,7 +8,7 @@ export default {
   activity: {
     downloading: "正在下载自动标签模型 {{percent}}%",
     starting: "正在加载自动标签模型",
-    preparing: "正在校验自动标签模型",
+    preparing: "正在核对自动标签模型",
     remaining_other: "还剩 {{count, number}} 张",
     /** 这一轮还在收图、总量未知时（#175），第二段写已完成几张。 */
     working: "正在自动加标签",
@@ -78,6 +78,7 @@ export default {
     autoFallback: "自动：显卡不可用，改用 CPU",
     autoDefault: "自动：有独显时用显卡",
     packageImported: "模型包已导入",
+    modelReadFailed: "无法读取模型设置：{{error}}",
     modelGroup: "模型",
     model: "模型",
     modelHint: "给导入的图加上标签建议",
@@ -85,7 +86,7 @@ export default {
     auto: "自动",
     package: "模型包",
     packageHint: "没网时从文件导入",
-    importing: "正在导入并校验…",
+    importing: "正在导入并核对…",
     importPackage: "导入模型包…",
     status: "状态",
     noLibrary: "添加图库后开始",
@@ -95,6 +96,7 @@ export default {
     running_other: "已完成 {{count, number}} 张，还剩 {{remaining, number}} 张（{{device}}）",
     paused: "已暂停",
     resume: "继续",
+    pausedTagged_other: "已暂停，已完成 {{count, number}} 张",
     pausedRemaining_other: "已暂停，还剩 {{count, number}} 张",
     yielded: "因全屏程序或演示模式暂停，回到桌面后自动继续",
     idle: "已全部完成",

@@ -33,7 +33,7 @@ pub(super) async fn workspace_edit_sources<R: Runtime>(
                         &batch.targets,
                         safe_mode,
                         &writer,
-                        |library, ids| library.edit(ids, &edits).map(|_| ()),
+                        |library, ids| library.edit_batch(ids, &edits),
                     )
                 })
                 .map_err(CommandError::from)
@@ -102,8 +102,10 @@ pub(super) async fn workspace_undo_move_to_folder<R: Runtime>(
             Location::caller(),
             |w, d, c| {
                 w.write_sources_with(d, c, &targets, safe_mode, &writer, |library, ids| {
-                    let mut moves = moves;
-                    moves.retain(|moved| ids.contains(&moved.image_id));
+                    // 来源和回执一一对应，不能只撤销其中一部分却报告整批成功。
+                    if !ids.iter().eq(moves.iter().map(|moved| &moved.image_id)) {
+                        return Err(kinshoko_core::library::Error::SourceChanged);
+                    }
                     library.undo_folder_move(&moves)
                 })
             },
@@ -178,11 +180,8 @@ fn join_group_chunk<R: Runtime>(
                 let mut failures = Vec::<LibraryBatchFailure<_>>::new();
                 let mut pins = Vec::new();
                 let mut centres = Vec::new();
-                for (i, target) in targets.iter().enumerate() {
-                    if failures.iter().any(|f| f.library_id == target.library_id) {
-                        continue;
-                    }
-                    match w.source_reference(d, c, target, safe) {
+                for (i, result) in w.source_references(d, c, &targets, safe) {
+                    match result {
                         Ok(pin) => {
                             pins.push(pin);
                             centres.push(origin.zip(shown.get(i)).map(|((x, y), r)| {
@@ -192,9 +191,9 @@ fn join_group_chunk<R: Runtime>(
                                 )
                             }));
                         }
-                        Err(e) => failures.push(LibraryBatchFailure {
-                            library_id: target.library_id.clone(),
-                            error: kinshoko_core::error_projection::Failure::project(e),
+                        Err(error) => failures.push(LibraryBatchFailure {
+                            library_id: targets[i].library_id.clone(),
+                            error,
                         }),
                     }
                 }
@@ -473,6 +472,17 @@ mod tests {
         let moves = run(a.clone()).unwrap();
         assert_eq!(moves.len(), 1);
         assert_eq!(moves[0].image_id, a.image_id);
+        assert_eq!(fixture.writes(), before + 1);
+
+        let mismatch = tauri::async_runtime::block_on(workspace_undo_move_to_folder(
+            fixture.handle(),
+            a.library_id.clone(),
+            vec![a.clone()],
+            true,
+            Vec::new(),
+        ))
+        .unwrap_err();
+        assert_eq!(rejected(&mismatch).0, json!({ "code": "sourceChanged" }));
         assert_eq!(fixture.writes(), before + 1);
 
         let undo = |target: WorkspaceSourceTarget| {

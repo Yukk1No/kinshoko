@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { formatBytes, formatMoment, formatPercent, percentOf } from "./format";
+import { formatBytes, formatDayRange, formatMoment, formatPercent, percentOf } from "./format";
+import { i18n } from "./instance";
 
 describe("字节数", () => {
   it.each([
@@ -32,5 +33,25 @@ describe("日期时间", () => {
   });
   it("按记录时的时区偏移", () => {
     expect(formatMoment(Date.UTC(2026, 9, 5, 0, 0), { now, offsetMinutes: 480 })).toBe("10月5日 08:00");
+  });
+});
+
+describe("一段日期", () => {
+  const now = new Date(2026, 9, 10, 14, 40).getTime();
+  const at = (y: number, m: number, d: number) => new Date(y, m - 1, d, 9).getTime();
+  it.each([
+    [at(2026, 3, 5), at(2026, 3, 5), "3月5日"],
+    [at(2026, 3, 5), at(2026, 3, 9), "3月5日 – 9日"],
+    [at(2026, 3, 30), at(2026, 4, 2), "3月30日 – 4月2日"],
+    [at(2025, 3, 5), at(2025, 3, 9), "2025年3月5日 – 9日"],
+    [at(2025, 12, 30), at(2026, 1, 2), "2025年12月30日 – 1月2日"],
+  ])("同一天只写一次，同月只写日，往年带年份：%#", (from, to, text) => {
+    expect(formatDayRange(from, to, { now })).toBe(text);
+  });
+  it("英文界面照英文的写法", async () => {
+    await i18n.changeLanguage("en");
+    const text = formatDayRange(at(2026, 3, 5), at(2026, 3, 9), { now });
+    await i18n.changeLanguage("zh-CN");
+    expect(text.replace(/\s/g, " ")).toBe("Mar 5 – 9");
   });
 });

@@ -21,11 +21,12 @@ import { MenuCheckboxItem, MenuItem, MenuSeparator, PointerMenu } from "../ui/Me
 import type { ContextTarget } from "../wall/core";
 import { type CommandSpec, type ResolvedCommand, useWallCommands } from "../wall/kit";
 import { pageTarget, useOpenCollectedContext, workTarget } from "./openCollected";
+import { stackable } from "./PixivStack";
 import { usePixivInspectorContext } from "./PixivInspector";
 import { dedupe, type PixivWallItem } from "./pixivWallItems";
 import type { CollectedPages, CollectManyOptions, CollectOptions } from "./useCollect";
 import { useFeedbackContext } from "./useFeedback";
-import { type BatchMode, pageCollected, type WorkReceipt, type WorkState, workState } from "./workState";
+import { type BatchMode, heartAction, pageCollected, type WorkReceipt, type WorkState, workState } from "./workState";
 
 /**
  * 右键菜单的对象：一件或几件作品（右键的作品不在选择里时只是它），托盘里同一件作品的一页或几页（#734），
@@ -73,6 +74,7 @@ type RowOptions<Target> = Pick<CommandSpec<Target>, "group" | "kbd" | "when" | "
 
 /** 一件作品与托盘页共用的菜单状态：打开、收图与在 pixiv 打开的行都从这一份真相画。 */
 type SharedWorkMenuTarget = MenuWorkTarget & {
+  collectDisabled: boolean;
   open: (() => void) | null;
   openCollected: (() => void) | null;
   collectable: boolean;
@@ -92,10 +94,13 @@ const pixivRow = <Target,>(
   options: RowOptions<Target> = {},
 ): PixivCommand<Target> => ({ id, label, icon: rowIcon, run, ...options });
 
-const openRows = <Target extends SharedWorkMenuTarget>(t: TFunction<"subscriptions">): PixivCommand<Target>[] => [
+const openRows = <Target extends SharedWorkMenuTarget>(
+  t: TFunction<"subscriptions">,
+  enterOpens: boolean,
+): PixivCommand<Target>[] => [
   pixivRow("open", t("browse.open"), icon(Maximize), (x) => x.open?.(), {
     group: "open",
-    kbd: "Enter",
+    kbd: enterOpens ? "Enter" : undefined,
     when: (x) => x.open !== null,
   }),
   pixivRow("openCollected", t("browse.openCollected"), icon(Images), (x) => x.openCollected?.(), {
@@ -112,17 +117,17 @@ const collectRows = <Target extends SharedWorkMenuTarget>(
   pixivRow("collect", target.collectLabel, icon(ArrowDownToLine), (x) => x.collect(x.collectOptions), {
     group: "collect",
     when: (x) => x.collectable && !x.allCollected,
-    disabled: (x) => x.busy,
+    disabled: (x) => x.busy || x.collectDisabled,
   }),
   pixivRow("collectAgain", t("browse.collectAgain"), icon(RotateCw), (x) => x.collect({ again: true }), {
     group: "collect",
     when: (x) => x.collectable && (x.allCollected || x.unverified),
-    disabled: (x) => x.busy,
+    disabled: (x) => x.busy || x.collectDisabled,
   }),
   pixivRow("collectElsewhere", t("browse.collectElsewhere"), icon(FolderInput), (x) => x.collect({ choose: true }), {
     group: "collect",
     when: (x) => x.collectable,
-    disabled: (x) => x.busy,
+    disabled: (x) => x.busy || x.collectDisabled,
   }),
 ];
 
@@ -169,7 +174,8 @@ export function WorkMenu({
   onOpen,
   onCollect,
   onCollectMany,
-  batching = false,
+  collectDisabled = false,
+  batchDisabled = false,
   onArtist,
   onSelectAll,
   onClose,
@@ -180,8 +186,10 @@ export function WorkMenu({
   onOpen: (work: PixivWork, page?: number) => void;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onCollectMany?: (works: PixivWork[], mode: BatchMode, options?: CollectManyOptions) => void;
-  /** 一次批量处理还没做完：批量处理都先不能点。 */
-  batching?: boolean;
+  /** 单件与按页收图现在不能点（`useCollect`）。 */
+  collectDisabled?: boolean;
+  /** 几件一起收现在不能点（`useCollect`）。 */
+  batchDisabled?: boolean;
   onArtist?: (artist: Artist) => void;
   onSelectAll: () => void;
   onClose: () => void;
@@ -211,6 +219,7 @@ export function WorkMenu({
         point={target.point}
         collected={collected.get(target.work.id)}
         busy={busy.has(target.work.id)}
+        collectDisabled={collectDisabled}
         onOpen={onOpen}
         onCollect={onCollect}
         onClose={onClose}
@@ -222,7 +231,13 @@ export function WorkMenu({
   const { works } = target;
   if (works.length > 1) {
     return (
-      <WorksMenu works={works} point={target.point} batching={batching} onCollectMany={onCollectMany} onClose={onClose}>
+      <WorksMenu
+        works={works}
+        point={target.point}
+        disabled={batchDisabled}
+        onCollectMany={onCollectMany}
+        onClose={onClose}
+      >
         {details}
       </WorksMenu>
     );
@@ -233,6 +248,7 @@ export function WorkMenu({
       point={target.point}
       collected={collected.get(works[0].id)}
       busy={busy.has(works[0].id)}
+      collectDisabled={collectDisabled}
       onOpen={onOpen}
       onCollect={onCollect}
       onArtist={onArtist}
@@ -267,27 +283,27 @@ function BlankMenu({
   );
 }
 
-/** 几件作品：三种批量处理，一次批量处理没做完时都先不能点。 */
+/** 几件作品：三种批量处理，`disabled` 时都不能点。 */
 function WorksMenu({
   works,
   point,
-  batching,
+  disabled,
   onCollectMany,
   onClose,
   children,
 }: {
   works: PixivWork[];
   point: Point;
-  batching: boolean;
+  disabled: boolean;
   onCollectMany?: (works: PixivWork[], mode: BatchMode, options?: CollectManyOptions) => void;
   onClose: () => void;
   children?: ReactNode;
 }) {
   const { t } = useTranslation("subscriptions");
   const can = () => !!onCollectMany;
-  const locked = () => batching;
+  const locked = () => disabled;
   const table: PixivCommand<PixivWork[]>[] = [
-    pixivRow("favorite", t("browse.favorite"), icon(Heart), (target) => onCollectMany?.(target, "favorite"), {
+    pixivRow("favorite", t("browse.bothShort"), icon(Heart), (target) => onCollectMany?.(target, "favorite"), {
       when: can,
       disabled: locked,
     }),
@@ -329,6 +345,7 @@ function SingleWorkMenu({
   point,
   collected,
   busy,
+  collectDisabled,
   onOpen,
   onCollect,
   onArtist,
@@ -339,6 +356,7 @@ function SingleWorkMenu({
   point: Point;
   collected: WorkReceipt | undefined;
   busy: boolean;
+  collectDisabled: boolean;
   onOpen: (work: PixivWork) => void;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onArtist?: (artist: Artist) => void;
@@ -356,7 +374,8 @@ function SingleWorkMenu({
     work,
     state,
     busy,
-    bookmarking: feedback?.bookmarkPending(work.id) ?? false,
+    collectDisabled,
+    bookmarking: feedback?.expired || feedback?.bookmarkPending(work.id) || false,
     following,
     followLocked: !feedback || feedback.followPending(work.artist.userId),
     open: () => onOpen(work),
@@ -370,18 +389,19 @@ function SingleWorkMenu({
     collectOptions: { missing: state.partial },
     collect: (options) => onCollect?.(work, { ...options, from: card() }),
   };
-  const done = (x: WorkMenuTarget) => x.state.allCollected && x.state.bookmarked;
+  const heart = heartAction(state, !!feedback, feedback?.removedBookmark(work.id));
+  const bookmarkOnly = heart === "bookmark";
   const table: PixivCommand<WorkMenuTarget>[] = [
-    ...openRows<WorkMenuTarget>(t),
+    ...openRows<WorkMenuTarget>(t, !stackable(work)),
     pixivRow<WorkMenuTarget>(
       "favorite",
-      done(target) ? t("browse.favorited") : t("browse.favorite"),
+      bookmarkOnly ? t("browse.bookmark") : t("browse.favoriteAndCollect"),
       icon(Heart),
-      (x) => x.collect({ bookmark: true }),
+      (x) => x.collect({ bookmark: bookmarkOnly ? "only" : true }),
       {
         group: "collect",
-        when: (x) => x.collectable,
-        disabled: (x) => x.busy || done(x) || x.bookmarking,
+        when: (x) => bookmarkOnly || (heart === "favorite" && x.collectable),
+        disabled: (x) => x.busy || x.bookmarking || x.collectDisabled,
       },
     ),
     ...collectRows(t, target),
@@ -392,7 +412,7 @@ function SingleWorkMenu({
       (x) => void feedback?.unbookmark(x.work),
       {
         group: "collect",
-        when: (x) => x.collectable && !!feedback && x.state.bookmarked,
+        when: (x) => !!feedback && x.state.bookmarked,
         disabled: (x) => x.bookmarking,
       },
     ),
@@ -435,6 +455,7 @@ function PageMenu({
   point,
   collected,
   busy,
+  collectDisabled,
   onOpen,
   onCollect,
   onClose,
@@ -445,6 +466,7 @@ function PageMenu({
   point: Point;
   collected: WorkReceipt | undefined;
   busy: boolean;
+  collectDisabled: boolean;
   onOpen: (work: PixivWork, page?: number) => void;
   onCollect?: (work: PixivWork, options?: CollectOptions) => void;
   onClose: () => void;
@@ -464,6 +486,7 @@ function PageMenu({
     work,
     pages,
     busy,
+    collectDisabled,
     allCollected,
     open: single ? () => onOpen(work, pages[0]) : null,
     openCollected: openCollected && single && allCollected ? () => openCollected?.(pageTarget(work, pages[0])) : null,
@@ -474,7 +497,7 @@ function PageMenu({
     collect: (options) => onCollect?.(work, { pages, ...options, from: from() }),
   };
   const table: PixivCommand<PageMenuTarget>[] = [
-    ...openRows<PageMenuTarget>(t),
+    ...openRows<PageMenuTarget>(t, true),
     ...collectRows(t, target),
     openOnPixivRow<PageMenuTarget>(t),
   ];

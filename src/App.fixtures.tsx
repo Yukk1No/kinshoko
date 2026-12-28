@@ -1,3 +1,4 @@
+import { empty } from "./settings/Backup.fixtures";
 import { useEffect, useState } from "react";
 import { SearchBox } from "./search/SearchBox";
 import { useUiLang } from "./i18n";
@@ -22,7 +23,9 @@ import type { LibraryRegistration } from "./bindings/LibraryRegistration";
 import type { WorkspaceDirectories } from "./bindings/WorkspaceDirectories";
 import type { WorkspacePage } from "./bindings/WorkspacePage";
 import type { WorkspaceStatus } from "./bindings/WorkspaceStatus";
+import type { StateTopic } from "./ipc/stateEvents";
 import { pickValue } from "./test/picker";
+import { pushStateChanged } from "./test/stateChanged";
 import { fakeBackend, type Args, type FakeBackend, type Replies } from "./test/backend";
 import { wallPage as toWallPage } from "./test/workspacePage";
 
@@ -213,7 +216,10 @@ export function backend(
   /** 登记变化后后端推送的通知：界面靠它重读，不靠“换了资料库”。 */
   const registrationChanged = () => {
     revision++;
-    void status().then((next) => emit("workspace-changed", next));
+    void status().then(async (next) => {
+      await pushStateChanged(["workspace"]);
+      await emit("workspace-changed", next);
+    });
   };
   const replies: Record<string, (args: Args) => unknown> = {
     take_collection_request: appStartup.take_collection_request,
@@ -228,6 +234,7 @@ export function backend(
       return null;
     },
     workspace_status: () => status(),
+    backup_status: () => empty,
     workspace_directories: () =>
       Promise.resolve(answer("registered_libraries")).then(async (value) => {
         const libraries = (value ?? []) as LibraryRegistration[];
@@ -257,6 +264,9 @@ export function backend(
     },
     workspace_sidebar: () => side,
     workspace_tag_groups: () => [],
+    selection_overview: () => ({ tags: [], folders: [], ratings: [] }),
+    workspace_top_tags: () => [],
+    reference_groups: () => [],
     workspace_local_tags: (args) => args.ids,
     rating_candidates: () => [],
     safe_mode: () => safeOn,
@@ -391,6 +401,9 @@ export function LocalSearchFixture() {
 }
 
 export const sent = (command: string) => fake.calls(command).map((call) => call.args);
+/** 图片墙发出的浏览。没选图时详情里的“最近收进”也走这条命令，每次只读 6 张，不算在内。 */
+export const wallBrowses = () =>
+  sent("workspace_browse").filter((args) => (args.query as { limit?: number }).limit !== 6);
 /** 最后一次发出 `command` 之后，图片墙又浏览过。 */
 export const browsedAfter = (command: string) => {
   const order = fake.calls().map((call) => call.command);
@@ -400,7 +413,25 @@ export const browsedAfter = (command: string) => {
 export const selectionPanel = () => screen.queryByLabelText("已选参考图");
 /** 多选悬浮栏（#180）：只在选了两张及以上时出现。 */
 export const selectionBar = () => screen.queryByRole("toolbar", { name: "已选参考图操作" });
-export const push = (event: LibraryEvent) => act(() => emit("library-event", event));
+const libraryKindTopic: Record<
+  LibraryEvent["kind"],
+  "library-list" | "library-images" | "vocabulary" | "library-safe-mode" | "task-progress" | "task-finished"
+> = {
+  listStale: "library-list",
+  imagesChanged: "library-images",
+  vocabularyChanged: "vocabulary",
+  safeModeChanged: "library-safe-mode",
+  taskProgress: "task-progress",
+  taskFinished: "task-finished",
+};
+
+export const push = (event: LibraryEvent) =>
+  act(async () => {
+    const kind = libraryKindTopic[event.kind];
+    const topics: StateTopic[] = [kind, `${kind}:${event.libraryId}`, `library:${event.libraryId}`];
+    await pushStateChanged(topics);
+    await emit("library-event", event);
+  });
 /**
  * 顶栏的导入按钮（设计系统 v2）：一个按钮打开菜单，图片、文件夹与 Eagle 都是菜单项。
  * 打开菜单并返回要点击的那一项。

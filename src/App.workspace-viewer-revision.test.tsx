@@ -1,4 +1,5 @@
 // #98: the real App and Wall must agree which public workspace snapshot authorized a card.
+import { empty } from "./settings/Backup.fixtures";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
@@ -51,6 +52,7 @@ function workspace(initialReply?: Promise<WorkspaceStatus>, statusReply?: () => 
     current_library: libraries[0].library,
     registered_libraries: libraries,
     workspace_status: () => statusReply?.() ?? initialReply ?? status(state.initialRevision),
+    backup_status: empty,
     workspace_directories: () => ({
       status: status(state.wallRevision),
       registrationOrder: [],
@@ -388,7 +390,7 @@ it.each(["explicit", "selected"])("列表失效时 %s 详情面板保留，重�
     await act(async () => {
       rejectBrowse({ code: "message", message: "资料库暂不可读" } as never);
     });
-    await screen.findByText("资料库暂不可读");
+    await screen.findByText("无法读取图片：资料库暂不可读");
     expect(screen.getByLabelText("详情", { selector: "aside" })).toBe(inspector);
     expect(within(inspector).queryByRole("img")).toBeNull();
   } finally {
@@ -435,6 +437,7 @@ it("从真实的图片墙飞进查看器；返回时查看器留到落地，图�
   render(<App />);
   const image = await screen.findByRole("img", { name: "参考图" });
   const card = image.closest<HTMLElement>('[role="option"]')!;
+  Object.defineProperties(image, { naturalWidth: { value: 100 }, naturalHeight: { value: 80 } });
   doubleClick(card);
   const viewer = await screen.findByRole("region", { name: "原图查看器" });
   const flier = () => document.querySelector<HTMLElement>(".viewer-flier");

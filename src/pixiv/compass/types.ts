@@ -64,6 +64,7 @@ export type ArtistControls = {
   count: number;
   tray: readonly TrayArtist[];
   onPick: (artist: CompassArtist) => void;
+  onBackToSearch?: () => void;
   onBackToLibrary?: () => void;
   onOpenDirectory: () => void;
   /** 单画师页的卷首名片还露在顶行下面；不给时按露着算。 */
@@ -89,7 +90,8 @@ export type CompassSelection =
   | {
       kind: "works";
       count: number;
-      busy?: boolean;
+      /** 收图的几格不能点；退出选择照常。 */
+      disabled?: boolean;
       onFavorite: () => void;
       onCollect: () => void;
       onCollectElsewhere: () => void;
@@ -98,7 +100,8 @@ export type CompassSelection =
   | {
       kind: "pages";
       count: number;
-      busy?: boolean;
+      /** 收图的几格不能点；退出选择照常。 */
+      disabled?: boolean;
       /** 选中的页都已收：主操作改为再收一次。 */
       allCollected?: boolean;
       onCollect: () => void;

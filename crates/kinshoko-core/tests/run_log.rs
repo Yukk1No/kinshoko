@@ -177,31 +177,32 @@ fn a_restart_prunes_old_days_and_keeps_appending_today() {
 fn the_log_never_takes_more_than_twenty_megabytes_and_keeps_the_newest_events() {
     let dir = tempfile::tempdir().unwrap();
     let clock = TestClock::at(OCT_21_AFTERNOON);
-    let log = open(dir.path(), &clock);
-    let detail = Detail::new("x".repeat(900));
-    for day in 0..3 {
-        for n in 0..12_000u32 {
-            log.record(LogEvent::Problem {
-                level: kinshoko_core::diagnostics::Level::Warn,
-                site: "测试",
-                detail: detail.clone(),
-            });
-            if n == 0 && day == 2 {
-                log.record(LogEvent::ImportStarted {
-                    library: None,
-                    paths: 424_242,
-                });
-            }
-        }
-        clock.advance(DAY_MS);
+    // 脱敏后 detail 长度固定。预置写满的分卷，确保仍实际触发大小上限和换卷。
+    for n in 1..=6 {
+        std::fs::File::create(dir.path().join(format!("run-2026-10-20-{n:04}.jsonl")))
+            .unwrap()
+            .set_len(4 * 1024 * 1024)
+            .unwrap();
     }
+    std::fs::File::create(dir.path().join("run-2026-10-21.jsonl"))
+        .unwrap()
+        .set_len(4 * 1024 * 1024)
+        .unwrap();
+    let log = open(dir.path(), &clock);
+    log.record(LogEvent::CaptureStarted);
+    log.record(LogEvent::ImportStarted {
+        library: None,
+        paths: 424_242,
+    });
+    assert!(dir.path().join("run-2026-10-21-0001.jsonl").exists());
+    assert!(!dir.path().join("run-2026-10-20-0001.jsonl").exists());
 
     let size: u64 = std::fs::read_dir(dir.path())
         .unwrap()
         .map(|e| e.unwrap().metadata().unwrap().len())
         .sum();
     assert!(size <= 20 * 1024 * 1024, "日志占用 {size} 字节");
-    let bundle = dir.path().join("..").join("bundle-size.zip");
+    let bundle = dir.path().join("bundle-size.zip");
     log.export(&bundle, "诊断").unwrap();
     let text = unzip_logs(&bundle);
     assert!(text.contains("424242"), "最新一天的事件还在");
@@ -279,8 +280,197 @@ fn error_details_lose_paths_and_file_names_before_they_reach_the_disk() {
     assert!(!text.contains("tauri.localhost"), "{text}");
     let lines = lines(&dir.path().join("run-2026-10-21.jsonl"));
     assert_eq!(lines[0]["level"], "error");
-    assert_eq!(lines[0]["site"], "钉剪贴板");
-    assert_eq!(lines[0]["detail"], "无法打开 <路径>");
+    assert!(lines[0].get("site").is_none());
+    assert_eq!(lines[0]["detail"], "redacted");
+}
+
+#[test]
+fn disk_and_export_keep_only_structured_fields_even_for_old_or_broken_lines() {
+    use kinshoko_core::diagnostics::{Level, LibraryNo};
+    use std::io::Read as _;
+    const PRIVATE: &str = r"画师小林-项目A 用户名 小林 标签 委托 私稿.kinshoko-settings C:\Users\artist\秘密 草图.png";
+    let dir = tempfile::tempdir().unwrap();
+    let log = open(dir.path(), &TestClock::at(OCT_21_AFTERNOON));
+    log.record(LogEvent::Problem {
+        level: Level::Warn,
+        site: PRIVATE,
+        detail: Detail::new(PRIVATE),
+    });
+    log.record(LogEvent::Frontend {
+        level: Level::Error,
+        detail: Detail::frontend("pinClosed"),
+    });
+    log.record(LogEvent::Frontend {
+        level: Level::Error,
+        detail: Detail::frontend("privateClientName"),
+    });
+    log.record(LogEvent::Took {
+        step: PRIVATE,
+        ms: 85,
+        count: None,
+    });
+    log.record(LogEvent::ImportStarted {
+        library: Some(LibraryNo::from_index(2)),
+        paths: 1,
+    });
+    log.set_enabled(false);
+    let disk = std::fs::read_to_string(dir.path().join("run-2026-10-21.jsonl")).unwrap();
+    let old = serde_json::json!({
+        "at":"2026-10-21T14:03:05.123+08:00", "level":"warn", "event":"problem",
+        "detail":PRIVATE, "site":PRIVATE, "unknown":{PRIVATE:PRIVATE}
+    });
+    let mut forged = old.clone();
+    forged["at"] = PRIVATE.into();
+    let mut timing = old.clone();
+    timing["event"] = "took".into();
+    timing["step"] = "浏览：一页".into();
+    timing["ms"] = 731.into();
+    std::fs::write(
+        dir.path().join("run-2026-10-21-0001.jsonl"),
+        format!("{old}\n{forged}\n{timing}\n{PRIVATE}\n"),
+    )
+    .unwrap();
+    let bundle = dir.path().join("export.zip");
+    let report = kinshoko_core::diagnostics::report(
+        &kinshoko_core::diagnostics::AppFacts {
+            version: "1.3.0-rc.1".into(),
+            force_srgb: false,
+            force_srgb_in_effect: false,
+            run_log: false,
+            data_migration_problem: Some(PRIVATE.into()),
+        },
+        &kinshoko_core::diagnostics::SystemFacts {
+            windows: PRIVATE.into(),
+            cpu: PRIVATE.into(),
+            memory_bytes: 0,
+            gpus: vec![PRIVATE.into()],
+            webview2: Some("154.0.4258.53".into()),
+            displays: vec![],
+        },
+        0,
+    );
+    log.export(&bundle, &report).unwrap();
+    let mut zip = zip::ZipArchive::new(std::fs::File::open(&bundle).unwrap()).unwrap();
+    let mut exported = String::new();
+    for i in 0..zip.len() {
+        zip.by_index(i)
+            .unwrap()
+            .read_to_string(&mut exported)
+            .unwrap();
+    }
+    assert!(exported.contains("1.3.0-rc.1"));
+    assert!(
+        exported.contains("731") && exported.contains("浏览：一页"),
+        "{exported}"
+    );
+    for text in [&disk, &exported] {
+        for secret in [
+            "画师",
+            "小林",
+            "项目A",
+            "委托",
+            "私稿",
+            "Users",
+            "artist",
+            "草图",
+            "privateClientName",
+            "unknown",
+        ] {
+            assert!(!text.contains(secret), "{text}");
+        }
+        assert!(
+            text.contains("资料库 #3") && text.contains("pinClosed") && text.contains("85"),
+            "{text}"
+        );
+    }
+    log.clear().unwrap();
+    assert_eq!(files(dir.path()), ["export.zip"]);
+}
+
+/// 领域错误的 `Display` 只进日志：名称与位置从来源就不写，留下的是原因。
+#[test]
+fn domain_errors_name_their_cause_but_no_file_library_group_or_tag() {
+    use kinshoko_core::DeviceLibraryError;
+    use kinshoko_core::error_projection::{ErrorKind, Failure};
+    use kinshoko_core::library::Error;
+    use kinshoko_core::reference_groups::{GroupError, UnavailableReason};
+    let root = || std::path::PathBuf::from(r"D:\虚构画师\秘密 图库");
+    let samples = [
+        (Error::NotEmpty(root()).to_string(), "所选位置不是空文件夹"),
+        (
+            Error::OriginalMissing(root()).to_string(),
+            "原文件不在了，可能被移走或删除",
+        ),
+        (
+            Error::AmbiguousTag("秘密 标签".into()).to_string(),
+            "有多个同名标签，请从候选中选择",
+        ),
+        (
+            Error::DuplicateTagName("秘密 标签".into()).to_string(),
+            "同一命名空间里已有同名标签",
+        ),
+        (
+            Error::ExternalTaken("秘密 标签".into()).to_string(),
+            "外部名称已对应到另一个标签",
+        ),
+        (
+            DeviceLibraryError::IdentityChanged { root: root() }.to_string(),
+            "登记的位置已是另一个资料库，请选择正确位置重新登记",
+        ),
+        (
+            DeviceLibraryError::Unavailable {
+                root: root(),
+                reason: Error::NotALibrary(root()),
+            }
+            .to_string(),
+            "资料库暂时不可用。请确认移动盘已连接；资料库搬家后请选择新位置重新登记。原因：这里没有 Kinshoko 资料库",
+        ),
+        (
+            UnavailableReason::LibraryMissing {
+                root: r"D:\虚构画师\秘密 图库".into(),
+            }
+            .to_string(),
+            "登记的位置没有这个资料库（移动盘没插，或资料库搬了家）",
+        ),
+        (
+            UnavailableReason::LibraryUnavailable {
+                cause: Box::new(ErrorKind::NotALibrary {
+                    path: r"D:\虚构画师\秘密 图库".into(),
+                }),
+            }
+            .to_string(),
+            "资料库暂时不可用：notALibrary",
+        ),
+        (
+            GroupError::Unreadable {
+                name: "秘密 参考组".into(),
+                cause: Box::new(Failure::system("EOF")),
+            }
+            .to_string(),
+            "参考组文件已损坏：无法核对其中一个参考组：EOF",
+        ),
+    ];
+    for (text, expected) in samples {
+        assert_eq!(text, expected);
+        assert_eq!(
+            serde_json::to_value(Detail::new(&text)).unwrap(),
+            serde_json::json!("redacted")
+        );
+    }
+}
+
+#[test]
+fn even_ordinary_text_is_discarded() {
+    for text in [
+        "TypeError: Cannot read properties of undefined (reading 'id').",
+        "版本 1.4.0-rc.1，耗时 12.5 ms。",
+        r#"图库 "工作参考" 已打开"#,
+    ] {
+        assert_eq!(
+            serde_json::to_value(Detail::new(text)).unwrap(),
+            serde_json::json!("redacted")
+        );
+    }
 }
 
 #[test]
@@ -334,7 +524,7 @@ fn capture(event: LogEvent) {
     CAPTURED.lock().unwrap().push(event);
 }
 
-/// 等锁、持锁 100 毫秒以上各记一条，带取锁处的源文件名（不含目录）与行号；短的不记（#337）。
+/// 等锁、持锁 100 毫秒以上各记一条，只带取锁处的行号；短的不记（#337）。
 #[test]
 fn long_lock_waits_and_holds_are_recorded_with_where_the_lock_was_taken() {
     use kinshoko_core::diagnostics::{HeldLock, set_timing_sink};
@@ -364,19 +554,26 @@ fn long_lock_waits_and_holds_are_recorded_with_where_the_lock_was_taken() {
         .lock()
         .unwrap()
         .iter()
-        .map(|e| serde_json::to_value(e).unwrap())
         .filter(|e| {
-            e["lock"]
-                .as_str()
-                .is_some_and(|lock| lock.starts_with("测试锁"))
+            matches!(
+                e,
+                LogEvent::LockWaited {
+                    lock: "测试锁：长",
+                    ..
+                } | LogEvent::LockHeld {
+                    lock: "测试锁：长",
+                    ..
+                }
+            )
         })
+        .map(|e| serde_json::to_value(e).unwrap())
         .collect();
     assert_eq!(events.len(), 2, "{events:?}");
     assert_eq!(events[0]["event"], "lockWaited");
     assert_eq!(events[1]["event"], "lockHeld");
     for event in &events {
-        assert_eq!(event["lock"], "测试锁：长");
-        assert_eq!(event["source"], "run_log");
+        assert!(event.get("lock").is_none());
+        assert!(event.get("source").is_none());
         assert_eq!(event["line"], site.line());
         assert!(event["ms"].as_u64().unwrap() >= 100, "{event}");
     }
@@ -400,6 +597,6 @@ fn a_lock_event_in_the_file_keeps_its_timestamp() {
     assert_eq!(text.matches("\"at\"").count(), 1, "{text}");
     let lines = lines(&dir.path().join("run-2026-10-21.jsonl"));
     assert_eq!(lines[0]["at"], "2026-10-21T14:03:05.123+08:00");
-    assert_eq!(lines[0]["source"], "workspace");
+    assert!(lines[0].get("source").is_none());
     assert_eq!(lines[0]["line"], 212);
 }

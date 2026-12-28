@@ -11,6 +11,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use image::{ExtendedColorType, ImageEncoder, RgbaImage, codecs::png::PngEncoder};
 
 use super::{Error, Library};
+use crate::desktop::Region;
+use crate::fidelity::render::{self, UprightCrop};
 
 /// 暂存的剪贴板图片保留多久：导入（含失败重试）早已读完它。
 const STAGED_KEEP: Duration = Duration::from_secs(24 * 60 * 60);
@@ -19,10 +21,37 @@ impl Library {
     /// 复制图片：原图的像素，原尺寸、按方向转正，转换为不带配置文件的 sRGB RGBA8（剪贴板图片
     /// 不能携带 ICC），与钉图“复制”同一条显示管线。动图取首帧，HDR 经色调映射。
     pub fn clipboard_pixels(&self, image_id: &str) -> Result<RgbaImage, Error> {
+        let bytes = self.clipboard_source(image_id)?;
+        render::clipboard_rgba(&bytes).map_err(Error::Undecodable)
+    }
+
+    /// Copy a pin in upright source coordinates. The renderer checks the saved size
+    /// before decoding and crops ordinary SDR pixels before float conversion.
+    pub fn clipboard_pixels_crop(
+        &self,
+        image_id: &str,
+        source_size: (u32, u32),
+        crop: Region,
+    ) -> Result<RgbaImage, Error> {
+        let bytes = self.clipboard_source(image_id)?;
+        render::clipboard_rgba_crop(
+            &bytes,
+            source_size,
+            UprightCrop {
+                x: crop.x,
+                y: crop.y,
+                width: crop.width,
+                height: crop.height,
+            },
+        )
+        .map_err(Error::Undecodable)?
+        .ok_or(Error::SourceChanged)
+    }
+
+    fn clipboard_source(&self, image_id: &str) -> Result<Vec<u8>, Error> {
         let original = self.reveal_original(image_id)?;
         let display = self.display(image_id)?;
-        let bytes = std::fs::read(&display.path).map_err(|e| missing_or(e, &original))?;
-        crate::fidelity::render::clipboard_rgba(&bytes).map_err(Error::Undecodable)
+        std::fs::read(&display.path).map_err(|e| missing_or(e, &original))
     }
 
     /// 在资源管理器中显示：原文件的位置。文件已不在（被移走或删除）时为

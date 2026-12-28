@@ -7,11 +7,12 @@
 
 use super::source::{SnapshotSource, too_large};
 use super::*;
+use crate::package::{Exactly, buffer};
 use std::io::{BufReader, Read};
 use std::sync::{Mutex, MutexGuard};
 
 /// 清单的上限；认备份时只读这么多。
-const MANIFEST_LIMIT: u64 = 64 << 20;
+pub(super) const MANIFEST_LIMIT: u64 = 64 << 20;
 
 type Archive = zip::ZipArchive<BufReader<fs::File>>;
 
@@ -20,6 +21,8 @@ pub struct ZippedBackupFolder {
     archive: Mutex<Archive>,
     /// 外层文件夹下的相对路径（`/` 分隔）→ 条目序号。
     entries: HashMap<String, usize>,
+    /// `snapshots/` 下的文件夹名，包括里面什么都没有的。
+    dates: BTreeSet<String>,
 }
 
 /// `path` 是手动压成 ZIP 的备份文件夹。读不了或不是备份时为 `false`，不报错。
@@ -58,6 +61,13 @@ fn manifest_entry(name: &str) -> Option<(&str, &str)> {
     valid_id(id).then_some((prefix, id))
 }
 
+/// `snapshots/` 下的条目（文件夹自己的，或它里面的）在哪个文件夹。
+fn date_folder(rel: &str) -> Option<&str> {
+    let rest = rel.strip_prefix(SNAPSHOTS)?.strip_prefix('/')?;
+    let (date, _) = rest.split_once('/')?;
+    (!date.is_empty()).then_some(date)
+}
+
 impl ZippedBackupFolder {
     /// 打开并认出 ZIP 里的备份；不是 ZIP 或里面没有 Kinshoko 备份时是
     /// [`RestoreProblem::NotABackup`]。
@@ -81,22 +91,27 @@ impl ZippedBackupFolder {
         let mut zipped = ZippedBackupFolder {
             archive: Mutex::new(archive),
             entries: HashMap::new(),
+            dates: BTreeSet::new(),
         };
         // 一个 ZIP 里有几份备份时用外层最浅的那份。
         for prefix in prefixes {
-            zipped.entries = names
-                .iter()
-                .enumerate()
-                .filter(|(_, n)| !n.ends_with('/'))
-                .filter_map(|(i, n)| {
-                    let rel = if prefix.is_empty() {
-                        Some(n.as_str())
-                    } else {
-                        n.strip_prefix(prefix).and_then(|r| r.strip_prefix('/'))
-                    };
-                    rel.map(|r| (r.to_string(), i))
-                })
-                .collect();
+            zipped.entries.clear();
+            zipped.dates.clear();
+            for (i, name) in names.iter().enumerate() {
+                let rel = if prefix.is_empty() {
+                    Some(name.as_str())
+                } else {
+                    name.strip_prefix(prefix).and_then(|r| r.strip_prefix('/'))
+                };
+                let Some(rel) = rel else { continue };
+                if let Some(date) = date_folder(rel) {
+                    zipped.dates.insert(date.to_string());
+                }
+                // 以 `/` 结尾的是文件夹自己的条目，没有内容。
+                if !rel.ends_with('/') {
+                    zipped.entries.insert(rel.to_string(), i);
+                }
+            }
             if zipped.ids().any(|id| zipped.marked_as_backup(&id)) {
                 return Ok(zipped);
             }
@@ -139,36 +154,51 @@ impl ZippedBackupFolder {
         let index = self.index(rel)?;
         let mut archive = self.lock();
         let entry = archive.by_index(index).map_err(zip_error)?;
-        if entry.size() > limit {
+        let size = entry.size();
+        if size > limit {
             return Err(too_large());
         }
-        let mut out = Vec::with_capacity(entry.size() as usize);
-        entry.take(limit + 1).read_to_end(&mut out)?;
-        if out.len() as u64 > limit {
-            return Err(too_large());
-        }
+        let mut out = buffer(size);
+        Exactly::new(entry, size).read_to_end(&mut out)?;
         Ok(out)
     }
 
-    /// 把一个条目流式写到 `target`，只写记录的 `size` 字节；多出来时出错。
+    /// 目录记下的条目字节数。
+    fn size(&self, rel: &str) -> std::io::Result<u64> {
+        let index = self.index(rel)?;
+        let mut archive = self.lock();
+        let entry = archive.by_index_raw(index).map_err(zip_error)?;
+        Ok(entry.size())
+    }
+
+    /// 把一个条目流式写到 `target`，正好写记录的 `size` 字节，多出来或不够时出错；出错时删掉写了一半的文件。
     fn copy(&self, rel: &str, target: &Path, size: u64) -> std::io::Result<()> {
         let index = self.index(rel)?;
         let mut archive = self.lock();
         let entry = archive.by_index(index).map_err(zip_error)?;
         let mut out = fs::File::create(target)?;
-        let written = std::io::copy(&mut entry.take(size + 1), &mut out)?;
-        if written > size {
-            return Err(too_large());
+        let result = std::io::copy(&mut Exactly::new(entry, size), &mut out);
+        if result.is_err() {
+            drop(out);
+            let _ = fs::remove_file(target);
         }
-        Ok(())
+        result.map(|_| ())
     }
 }
 
 impl SnapshotSource for ZippedBackupFolder {
-    fn manifests(&self) -> Result<Vec<Manifest>, BackupError> {
+    fn snapshot_ids(&self) -> Result<Vec<String>, BackupError> {
         Ok(self
-            .ids()
-            .filter_map(|id| self.manifest(&id).ok())
+            .dates
+            .iter()
+            .filter(|id| !id.ends_with(INCOMPLETE))
+            .filter(|id| {
+                valid_id(id)
+                    || self
+                        .entries
+                        .contains_key(&format!("{SNAPSHOTS}/{id}/{MANIFEST}"))
+            })
+            .cloned()
             .collect())
     }
 
@@ -179,19 +209,22 @@ impl SnapshotSource for ZippedBackupFolder {
         if !valid_id(snapshot_id) {
             return Err(BackupError::UnknownSnapshot);
         }
-        let rel = format!("{SNAPSHOTS}/{snapshot_id}/{MANIFEST}");
-        if !self.entries.contains_key(&rel) {
-            let unfinished = format!("{SNAPSHOTS}/{snapshot_id}{INCOMPLETE}/");
-            return if self.entries.keys().any(|k| k.starts_with(&unfinished)) {
+        if !self.dates.contains(snapshot_id) {
+            return if self.dates.contains(&format!("{snapshot_id}{INCOMPLETE}")) {
                 Err(RestoreProblem::Unfinished.into())
             } else {
                 Err(BackupError::UnknownSnapshot)
             };
         }
+        let rel = format!("{SNAPSHOTS}/{snapshot_id}/{MANIFEST}");
         let bytes = self
             .read(&rel, MANIFEST_LIMIT)
             .map_err(RestoreProblem::ManifestUnreadable)?;
-        Ok(parse_manifest(&bytes)?)
+        let manifest = parse_manifest(&bytes)?;
+        if manifest.id != snapshot_id {
+            return Err(RestoreProblem::ManifestIdMismatch.into());
+        }
+        Ok(manifest)
     }
 
     fn database(
@@ -200,7 +233,7 @@ impl SnapshotSource for ZippedBackupFolder {
         lib: &ManifestLibrary,
         scratch: &Path,
     ) -> Result<PathBuf, BackupError> {
-        let rel = lib.database_path();
+        let rel = lib.database_path()?;
         let target = scratch.join(&rel);
         fs::create_dir_all(target.parent().expect("数据库快照有上级目录"))?;
         let name = rel
@@ -208,11 +241,8 @@ impl SnapshotSource for ZippedBackupFolder {
             .map(|c| c.as_os_str().to_string_lossy())
             .collect::<Vec<_>>()
             .join("/");
-        self.copy(
-            &format!("{SNAPSHOTS}/{snapshot_id}/{name}"),
-            &target,
-            u64::MAX - 1,
-        )?;
+        let entry = format!("{SNAPSHOTS}/{snapshot_id}/{name}");
+        lib.copy_database(self.size(&entry)?, |size| self.copy(&entry, &target, size))?;
         Ok(target)
     }
 
@@ -221,17 +251,13 @@ impl SnapshotSource for ZippedBackupFolder {
     }
 
     fn has_original(&self, file: &OriginalFile) -> bool {
-        self.entries.contains_key(&stored_name(&file.sha256))
+        original_entry(&file.sha256).is_some_and(|name| self.entries.contains_key(&name))
     }
 
     fn fetch_original(&self, file: &OriginalFile, target: &Path) -> std::io::Result<()> {
-        self.copy(&stored_name(&file.sha256), target, file.size)
+        let name = original_entry(&file.sha256).ok_or(std::io::ErrorKind::InvalidInput)?;
+        self.copy(&name, target, file.size)
     }
-}
-
-/// 原图区里的条目名，与 [`BackupTarget::stored`] 的布局一致。
-fn stored_name(sha: &str) -> String {
-    format!("{STORE}/{}/{sha}", &sha[..2.min(sha.len())])
 }
 
 #[cfg(test)]

@@ -1,8 +1,8 @@
 import type { PixivWork } from "../bindings/PixivWork";
-import type { MirrorSnapshot, Unlisten } from "../ipc/backendMirror";
-import { batchWorks, collectedLedger, type Ledger } from "../state/subscriptions";
+import type { MirrorSnapshot } from "../ipc/backendMirror";
+import { collectedLedger, type Ledger } from "../state/subscriptions";
 
-export { batchWorks, collectedLedger, type Ledger };
+export { collectedLedger, type Ledger };
 
 /**
  * 订阅页的“已收”账本（#956）：后端 `subscription_collected` 的镜像，按订阅墙读回来的每一页作品各持有一个键。
@@ -17,10 +17,6 @@ export function batchKey(works: readonly PixivWork[]): string {
   return JSON.stringify(works.map((work) => [work.id, work.pageCount]));
 }
 
-export function batchHas(key: string, workIds: ReadonlySet<string>): boolean {
-  return batchWorks(key).some((work) => workIds.has(work.workId));
-}
-
 /** 镜像快照译成一份读取：重读中的旧结果仍是 `pending`，但显示时照用 `snapshot.value`。 */
 export function reading(snapshot: MirrorSnapshot<Ledger>): Reading<Ledger> {
   // 镜像在重读时保留上次的失败（`error`），读成了才清掉；这里重读中一律算 `pending`。
@@ -32,23 +28,4 @@ export function reading(snapshot: MirrorSnapshot<Ledger>): Reading<Ledger> {
 /** 改收进的库时搬移已收的图、撤销搬移之后：仍在墙上的各页全部重读。 */
 export function invalidateCollected(): void {
   collectedLedger.invalidate();
-}
-
-/** 等这些键的重读都落定（不在读了）；键不再被订阅时立刻落定。 */
-export function ledgerSettled(keys: readonly string[]): Promise<void> {
-  if (!keys.length) return Promise.resolve();
-  return new Promise((resolve) => {
-    const stops: Unlisten[] = [];
-    let done = false;
-    const check = () => {
-      if (done || keys.some((key) => collectedLedger.snapshot(key).refreshing)) return;
-      done = true;
-      queueMicrotask(() => {
-        for (const stop of stops) stop();
-      });
-      resolve();
-    };
-    for (const key of keys) stops.push(collectedLedger.subscribe(key, check));
-    check();
-  });
 }

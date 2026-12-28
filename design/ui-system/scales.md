@@ -10,11 +10,15 @@
 
 | 档 | 用在哪里 |
 | --- | --- |
-| 16 | 页面与对话框标题、侧栏标题 |
+| 16 | 页面与对话框标题、侧栏标题、详情文件名、画师头像首字、滚动条位置气泡 |
 | 13 | 正文、控件文字、菜单行 |
 | 12 | 分组名、说明、角标、快捷键提示 |
 
 菜单行与下拉候选都是 13 px，菜单标题与分组名共用 `.k-section-label`（12 px），没有字号例外。
+
+## 字重
+
+界面只用 400（常规，含 `normal`）、500（中等）、600（半粗）。`@font-face` 中的范围描述可变字体支持的字重。详情文件名和标题用 16 px、600 字重、24 px 行高，与行尾按钮对齐。
 
 ## 圆角
 
@@ -73,6 +77,8 @@
 | `--page-subbar-h` | 48 | 顶栏下面可选的次栏；没有次栏的页面不占这一行 |
 
 这两个值只写在 `PageFrame` 与需要对齐顶栏的窗口框架里，功能样式不再写 56 / 48 px。
+
+单画师页卷首名片最小高度为 80 px，容器宽度不超过 359 px 时为 108 px。按钮换行时名片随内容增高，作品墙从名片下方开始。
 
 ## 对话框间距
 
@@ -133,7 +139,7 @@
 
 ## 动效
 
-时长与曲线不另写数值，只用下面这些。系统开启减弱动效时，样式里的时长令牌都归零，脚本里的过渡读 `src/ui/reducedMotion.ts` 直接到终态。
+时长与曲线不另写数值，只用下面这些。系统开启减弱动效时，样式里的时长令牌都归零（只留 `--t-calm`），脚本里的过渡读 `src/ui/reducedMotion.ts` 直接到终态。
 
 **样式表令牌**（`tokens.css`）
 
@@ -156,6 +162,7 @@
 | `--t-indicator` | 360 ms | 左栏选中短条滑动（`src/library/useIndicatorSlide.ts`） |
 | `--t-stagger` | 18 ms | 侧栏目录展开时各行依次落下，每行晚这么多（`src/shell/sidebar.css`） |
 | `--t-toast` | 400 ms | 轻提示叠放与展开时的位移（`src/ui/toast.css`） |
+| `--t-calm` | 150 ms | 减弱动效时留下的短淡入淡出，只有这一项不归零（图片页与订阅页互换，`src/shell/page-swap.css`） |
 | `--t-splash` | 360 ms | 启动画面退场时标志与文字淡出（`src/shell/startup-splash.css`） |
 | `--t-splash-hold` | 250 ms | 启动画面退场前标志多停的一会儿（同上） |
 | `--t-exit-settle` | 520 ms | 图片墙删除离场（Peel）后空位弹簧收拢的时长（`src/wall/exit/`） |
@@ -208,6 +215,7 @@
 | 侧栏行 | `.k-row`（30 高，图标、名字、张数；选中是指示条） | `src/ui/row.css` |
 | Dock | `Dock`（`.k-dock`） | `src/ui/ui-dock.css` |
 | 计数角标 | `.k-badge`（图标按钮右上角的墨色数字，图标轨与 Dock 共用） | `src/ui/ui-dock.css` |
+| 图片四角的标记 | `CardMarks`、`CardCheck`、`MediaCardFrame` 的 `corners`（`.k-mark` 22 高，动作条 `.k-mark-bar` 28 高、按钮 `.k-mark-act` 24），见 [corner-marks.md](corner-marks.md) | `src/ui/CardMarks.tsx`、`src/ui/card-marks.css` |
 | 16 px 标题 | `.k-title`（页面、侧栏、对话框、设置页的标题；外边距与对齐由所在区域另写） | `src/ui/ui.css` |
 | 12 px 分组名 | `.k-section-label`（菜单、字段、浮层里的分组名；菜单里加 `.is-menu` 与选项文字对齐） | `src/ui/ui.css` |
 | 说明文字 | `.k-description`（12 / 18，次要墨色；段前间距加 `.is-spaced`；正文档加 `.is-body`，13 px、行高继承） | `src/ui/ui.css` |
@@ -217,7 +225,7 @@
 | 标签块与块内操作 | `.k-token`（24 / 26 / 28 px、圆角与底色修饰类）、`.k-token-action`（16 / 18 / 20 px） | `src/ui/token.css` |
 | 转圈 | `.k-spinner`（颜色继承，强调色加 `.is-accent`；尺寸沿用图标） | `src/ui/spinner.css` |
 
-详情面板一级标签使用 `.is-inspector.is-primary-tag`：最小 28 px、横向内边距 10 px、纵向 4 px、13 px 字与 20 px 名称行高；一般标签最小 26 px、内边距 `4px 8px`、12 px 字与 18 px 名称行高。一级修饰类的优先级高于一般档，避免一般规则覆盖。
+详情面板一级标签使用 `.is-inspector.is-primary-tag`：没有底和内边距，13 px 字与 20 px 名称行高；作者另加 `.is-title`，16 px、600、24 px 行高；一般标签最小 26 px、内边距 `4px 8px`、12 px 字与 18 px 名称行高。一级修饰类的优先级高于一般档，避免一般规则覆盖。
 
 ## 样式写在哪里
 
@@ -235,7 +243,7 @@
   - `src/shell/sidebar-base.css` 早于 `src/ui/row.css`，`src/shell/sidebar.css` 排在 `src/shell/frame.css`、`topbar.css` 之后：侧栏的行也带 `.k-row`，前者要让 `.k-row` 盖过，后者要盖过共用类。
 - `:focus-visible` 的全局默认在 `ui` 层；`feature` 层的局部焦点例外能按层覆盖它，例外仍只准写令牌、`0` 或 `none`，`src/styles/focus.styles.test.ts` 会挡住。
 - 新规则写进组件旁边的样式表，不往 `src/styles/` 里加；新样式表同时写进用到它的样式入口与 `src/styles/layers.styles.test.ts` 的归层表。只给辅助窗口用的样式表（如 `src/desktop/capture.css`）不进主窗口入口，在归层表的 `NOT_IN_MAIN` 里写明理由。
-- 卡片、侧栏里的块随自己的宽度换列数或把文字按钮收成图标时，用容器查询（`container-type: inline-size` 加 `@container`），不按窗口宽度写媒体查询；断点写在那块的样式表里并说明按什么宽度算。例：参考组活动卡片（`src/desktop/desk-groups.css`）。
+- 卡片、侧栏里的块随自己的宽度换列数或把文字按钮收成图标时，用容器查询（`container-type: inline-size` 加 `@container`），不按窗口宽度写媒体查询；断点写在那块的样式表里并说明按什么宽度算。要按宽度算出每张图的位置时，用 `ResizeObserver` 量容器（参考组页的图，`src/desktop/MemberPlates.tsx`）。
 
 ### 挡住回退的测试
 
@@ -245,7 +253,7 @@
 - `src/styles/focus.styles.test.ts`：焦点环以外的焦点写法；去掉焦点环又没有别的焦点提示
 - `src/ui/popup.styles.test.ts`：浮层外形
 - `src/styles/motion.styles.test.ts`：令牌文件以外的 `transition`、`animation` 里写死的时长
-- `src/styles/scales.styles.test.ts`：10 以上的 `z-index` 数字、不可用规则里写死的透明度、写死的 `backdrop-filter`、写成数值的圆角
+- `src/styles/scales.styles.test.ts`：超出三档的字号和字重（含 `font` 简写）、10 以上的 `z-index` 数字、不可用规则里写死的透明度、写死的 `backdrop-filter`、写成数值的圆角
 - `src/ui/headings.styles.test.ts`：`.k-title`、`.k-section-label` 以外另写的标题、分组名字形，以及收掉的旧类名
 - `src/ui/note-error.styles.test.ts`：`.k-description`、`.k-error-text` 以外另写的说明、报错字形，以及收掉的旧类名
 - `src/ui/scrollArea.styles.test.ts`：没登记成滚动区视口的竖向滚动、自己写的滚动条样式
@@ -256,6 +264,7 @@
 - `src/ui/emptyState.guard.test.ts`：扫描生产 TSX 与 CSS，挡住名单空着时直接画的原生元素、另起的 `xxx-empty` 类，以及借 `className` 改 `EmptyState` 字形、颜色、间距的规则
 - `src/ui/retryNotice.guard.test.ts`：扫描生产 TSX 与 CSS，挡住手写的“报错文字加重试按钮”，以及在别处改 `.k-retry` 的规则
 - `src/ui/token.styles.test.ts`：挡住标签块旧类名与区域字形、颜色、尺寸覆盖；锁住共用档位、一级标签 28 px 与可信度三档
+- `src/ui/card-marks.styles.test.ts`：图片四角标记的材质、分工、显隐与跟随
 - `src/ui/l1-primitives.styles.test.ts`：业务模块直接拼底层对话框、手写底部操作区、重写顶栏 / 次栏高度数字、复制卡片选中描边
 - `src/styles/layers.styles.test.ts`：每份样式入口的层声明、每份样式表的归层与次序、各入口之间次序一致，以及生产 TS 绕过入口直接导入部件样式
 - `src/styles/single-base-rule.styles.test.ts`：一个类的基础规则写在两份样式表里；`src/styles.css` 不先导入 `tokens.css`

@@ -48,8 +48,10 @@
       }
     ],
     "windows": {
+      "minimumWebview2Version": "131.0.0.0",
       "webviewInstallMode": {
-        "type": "downloadBootstrapper"
+        "type": "downloadBootstrapper",
+        "silent": true
       },
       "nsis": {
         "installMode": "currentUser",

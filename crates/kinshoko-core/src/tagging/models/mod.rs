@@ -388,10 +388,6 @@ fn tags_match(spec: &ModelSpec, path: &Path) -> bool {
     sha256_file(path).is_ok_and(|sha| sha == spec.tags_sha256)
 }
 
-fn sha256_bytes(bytes: &[u8]) -> String {
-    format!("{:x}", Sha256::digest(bytes))
-}
-
 fn sha256_file(path: &Path) -> std::io::Result<String> {
     copy_hashing(&mut fs::File::open(path)?, &mut std::io::sink())
 }

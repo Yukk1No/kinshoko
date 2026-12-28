@@ -29,6 +29,7 @@ pub struct TaggingWave {
     pub input_open: bool,
     #[ts(type = "number")]
     pub tagged: u64,
+    /// 这一轮的比例。`input_open` 时按最近一次数到的张数算，新图进来会变小；收图结束后重新数过才再给出。
     pub progress: Option<f64>,
 }
 
@@ -64,7 +65,10 @@ struct ActiveWave {
     id: String,
     start: u32,
     tagged: u32,
-    remaining: Option<u32>,
+    /// 最近一次数到的、还没打的张数。
+    remaining: u32,
+    /// `remaining` 是最近一次收图或控制变化之后数的。
+    counted: bool,
 }
 
 // A scan that began before the deadline cannot certify silence, even if it finishes late.
@@ -90,10 +94,9 @@ impl Round {
         let input_open = self.active_inputs != 0;
         let wave = self.wave.as_ref().map(|w| {
             let tagged = u64::from(w.tagged - w.start);
-            let progress = w
-                .remaining
-                .filter(|&n| !input_open && n > 0)
-                .map(|n| tagged as f64 / (tagged + u64::from(n)) as f64);
+            // 收图期间总数本来就会变，用已知的；收完之后不能把旧的总数当作最终的。
+            let progress = (w.remaining > 0 && (input_open || w.counted))
+                .then(|| tagged as f64 / (tagged + u64::from(w.remaining)) as f64);
             TaggingWave {
                 id: w.id.clone(),
                 input_open,
@@ -157,7 +160,7 @@ impl Round {
         self.input_generation += 1;
         self.candidate = None;
         if let Some(w) = &mut self.wave {
-            w.remaining = None;
+            w.counted = false;
         }
     }
 
@@ -172,7 +175,7 @@ impl Round {
         }
     }
 
-    pub(super) fn work(&mut self, tagged: u32, remaining: Option<u32>) {
+    pub(super) fn work(&mut self, tagged: u32, remaining: u32, counted: bool) {
         self.update(|r| {
             r.candidate = None;
             let w = r.wave.get_or_insert_with(|| ActiveWave {
@@ -180,8 +183,10 @@ impl Round {
                 start: tagged,
                 tagged,
                 remaining,
+                counted,
             });
             w.remaining = remaining;
+            w.counted = counted;
         });
     }
 
@@ -189,7 +194,7 @@ impl Round {
         self.update(|r| {
             if let Some(w) = &mut r.wave {
                 w.tagged = tagged;
-                w.remaining = w.remaining.map(|n| n.saturating_sub(1));
+                w.remaining = w.remaining.saturating_sub(1);
             }
         });
     }
@@ -200,7 +205,7 @@ impl Round {
         }
         let Some(since) = self.candidate else {
             self.candidate = Some(now);
-            self.update(|r| r.wave.as_mut().unwrap().remaining = None);
+            self.update(|r| r.wave.as_mut().unwrap().remaining = 0);
             return;
         };
         if scan.started.duration_since(since) < quiet {
@@ -313,23 +318,26 @@ mod tests {
     use super::*;
 
     #[test]
-    fn progress_requires_a_closed_input_and_a_known_nonempty_remainder() {
+    fn progress_uses_the_known_total_during_input_and_a_fresh_count_after_it() {
         let mut r = Round::default();
-        r.work(7, Some(4));
+        let progress = |r: &Round| r.feedback().wave.unwrap().progress;
+        r.work(7, 4, true);
         r.committed(8);
-        assert_eq!(r.feedback().wave.unwrap().progress, Some(0.25));
+        assert_eq!(progress(&r), Some(0.25));
         r.input(true);
-        assert_eq!(r.feedback().wave.unwrap().progress, None);
+        assert_eq!(progress(&r), Some(0.25));
         let rev = r.feedback().revision;
         r.input(true);
         r.input(false);
         assert_eq!(r.feedback().revision, rev);
         r.input(false);
-        r.work(8, None);
-        assert_eq!(r.feedback().wave.unwrap().progress, None);
-        r.work(8, Some(1));
+        assert_eq!(progress(&r), None);
+        r.work(8, 3, false);
+        assert_eq!(progress(&r), None);
+        r.work(8, 1, true);
+        assert_eq!(progress(&r), Some(0.5));
         r.committed(9);
-        assert_eq!(r.feedback().wave.unwrap().progress, None);
+        assert_eq!(progress(&r), None);
     }
 
     #[test]
@@ -338,7 +346,7 @@ mod tests {
         let now = Instant::now();
         r.input(true);
         assert!(r.feedback().wave.is_none());
-        r.work(10, Some(3));
+        r.work(10, 3, true);
         let id = r.feedback().wave.unwrap().id;
         r.input(true);
         r.input(false);
@@ -359,7 +367,7 @@ mod tests {
         r.input(false);
         r.empty(stale, end + quiet, quiet, false);
         assert!(r.feedback().last.is_none());
-        r.work(13, Some(1));
+        r.work(13, 1, true);
         r.committed(14);
         let start = end + quiet;
         r.empty(r.scan(start), start, quiet, false);
@@ -374,7 +382,7 @@ mod tests {
         r.empty(r.scan(late), late, quiet, true);
         let last = r.feedback().last.unwrap();
         assert_eq!((last.id.clone(), last.count, last.partial), (id, 4, true));
-        r.work(14, None);
+        r.work(14, 1, false);
         assert!(r.feedback().wave.unwrap().progress.is_none());
         r.empty(r.scan(late), late, quiet, false);
         r.empty(r.scan(late + quiet), late + quiet, quiet, false);

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefCallback } from "react";
 import { AnimatePresence, LayoutGroup, motion } from "motion/react";
 import { useTranslation } from "react-i18next";
+import { escapeKey } from "../keymap/escape";
 import { Keys } from "./Keys";
 import { Menu, MenuPopup } from "./Menu";
 import { useReducedMotion } from "./reducedMotion";
@@ -128,6 +129,8 @@ export function Dock({
     }
   };
   const keys = (item: DockEntry) => (e: KeyboardEvent) => {
+    if (open && entries.some((entry) => entry.id === open && entry.tray) && escapeKey(e, e.currentTarget))
+      setOpen(null);
     const enabled = entries.filter((entry) => !entry.disabled);
     const at = enabled.findIndex((entry) => entry.id === item.id);
     const move = (to: number) => {
@@ -152,13 +155,6 @@ export function Dock({
         if (item.tray) {
           e.preventDefault();
           setOpen(item.id);
-        }
-        break;
-      case "Escape":
-        if (open) {
-          e.preventDefault();
-          e.stopPropagation();
-          setOpen(null);
         }
         break;
     }
@@ -251,8 +247,7 @@ export function Dock({
                     exit={reduced ? { opacity: 0, transition: instant } : { ...trayRest, transition: arcSpring.snappy }}
                     transition={reduced ? instant : arcSpring.smooth}
                     onKeyDown={(e) => {
-                      if (e.key === "Escape") {
-                        e.stopPropagation();
+                      if (escapeKey(e, e.currentTarget)) {
                         setOpen(null);
                         focusItem(item.id);
                       }
@@ -286,14 +281,14 @@ export function Dock({
           {tip && open !== tip.id && trayShown !== tip.id && !tip.expanded && (
             <motion.div
               ref={tipRef}
-              layoutId="k-dock-tip"
+              layoutId={reduced ? undefined : "k-dock-tip"}
               className="k-dock-tip"
               aria-hidden="true"
               style={{ left: tipX, x: "-50%" }}
-              initial={{ opacity: 0, y: reduced ? 0 : 4 }}
+              initial={reduced ? false : { opacity: 0, y: 4 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0 }}
-              transition={reduced ? { duration: 0.1 } : arcSpring.snappy}
+              transition={reduced ? instant : arcSpring.snappy}
             >
               {tip.label}
               {tip.shortcut && <Keys accelerator={tip.shortcut} />}

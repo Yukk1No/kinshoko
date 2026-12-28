@@ -1,13 +1,13 @@
-import { Check } from "kubai-icons-react/line";
+import { Library } from "kubai-icons-react/line";
 import type { TFunction } from "i18next";
 import type { MouseEvent, ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { Tip } from "../ui/Tip";
 import type { WorkReceipt, WorkState } from "./workState";
 
-// 订阅墙卡片角上的东西（#955）：左下的图库角标，与叠在卡片角上的按钮（心形、收图箭头、托盘页的“只收这一页”）。
+// 订阅墙卡片角上的东西（#955）：左下的图库标记，与右下动作条里的按钮（心形、收图箭头、托盘页的“只收这一页”）。
 
-/** 悬停在已收角标上时写的：收进了哪些图库（名字），已从列表移除的只说有几个。 */
+/** 悬停在图库标记上时写的：收进了哪些图库（名字），已从列表移除的只说有几个。 */
 export function collectedWhere(t: TFunction<"subscriptions">, receipt: WorkReceipt | undefined): string {
   const names = receipt?.names ?? [];
   const removed = receipt?.removed ?? 0;
@@ -29,9 +29,12 @@ export function collectedPlaces(t: TFunction<"subscriptions">, receipt: WorkRece
   return null;
 }
 
+/** 页数按字数分三档，窄卡片上先收长的（card-marks.css）：1/3、12/48、120/200。 */
+const charsOf = (pages: string) => (pages.length > 5 ? "long" : pages.length > 3 ? "mid" : undefined);
+
 /**
- * 左下的图库角标：正在收时写“正在收”；收齐了是一个圆形的勾，收了几页是“✓ 已收页 / 总页”，旧版多页记录只知道收过时
- * 是一个不带页数的勾。悬停时写收进了哪些图库。角标在卡片（选项）里面，不能聚焦；读屏从卡片的名字与详情面板读状态。
+ * 左下的图库标记：正在收时写“正在收”；收齐了只有图库图标，收了几页时后面写“已收页/总页”，旧版多页记录只知道收过时
+ * 也不带页数。悬停时写收进了哪些图库。标记在卡片（选项）里面，不能聚焦；读屏从卡片的名字与详情面板读状态。
  */
 export function CollectedBadge({
   busy,
@@ -43,47 +46,53 @@ export function CollectedBadge({
   receipt: WorkReceipt | undefined;
 }) {
   const { t } = useTranslation("subscriptions");
-  if (busy) return <span className="pw-collected">{t("browse.collecting")}</span>;
-  const where = collectedWhere(t, receipt);
-  if (state.allCollected) {
+  if (busy)
     return (
-      <Tip label={where} side="top">
-        <span className="pw-collected is-all" role="img" aria-label={t("browse.collected")}>
-          <Check size={12} strokeWidth={2.5} trigger="none" />
-        </span>
-      </Tip>
+      <span className="k-mark pw-collected">
+        <span className="k-mark-text">{t("browse.collecting")}</span>
+      </span>
     );
-  }
-  if (state.unverified) {
+  const icon = <Library size={12} strokeWidth={2} trigger="none" aria-hidden="true" />;
+  if (state.allCollected || state.unverified) {
     return (
-      <Tip label={where} side="top">
-        <span className="pw-collected" role="img" aria-label={t("browse.collected")}>
-          <Check size={12} strokeWidth={2.5} trigger="none" />
+      <Tip label={collectedWhere(t, receipt)} side="top">
+        <span
+          className={`k-mark pw-collected${state.allCollected ? " is-all" : ""}`}
+          role="img"
+          aria-label={t("browse.collected")}
+        >
+          {icon}
         </span>
       </Tip>
     );
   }
   if (state.collectedPages <= 0) return null;
+  const pages = `${state.collectedPages}/${state.pages}`;
   return (
-    <Tip label={where} side="top">
-      <span className="pw-collected">
-        <Check size={12} strokeWidth={2.5} trigger="none" />
-        {state.collectedPages}/{state.pages}
+    <Tip label={collectedWhere(t, receipt)} side="top">
+      <span className="k-mark pw-collected is-pages" data-chars={charsOf(pages)}>
+        {icon}
+        <span className="k-mark-text">{pages}</span>
       </span>
     </Tip>
   );
 }
 
-/**
- * 叠在卡片右下角的按钮：卡片的兄弟元素（选项里不放可聚焦的子元素），只给指针用，不进 Tab 顺序；键盘走右键菜单与详情面板。
- * `at` 是卡片右下角往里 8 px 的那一点，按钮的右下角对着它（收图箭头再往左让出一个心形，见 pixiv-card.css）。
- */
+/** 右下的动作条：最常用的贴着角，别的往左排。底板也算这一格的东西，点到按钮之间的缝不会清掉选择。 */
+export function ActionBar({ control, children }: { control: string | undefined; children: ReactNode }) {
+  return (
+    <div className="k-mark-bar" data-wall-control={control}>
+      {children}
+    </div>
+  );
+}
+
+/** 动作条里的按钮，只给指针用，不进 Tab 顺序；键盘走右键菜单与详情面板。 */
 export function CornerButton({
   className,
   control,
   tip,
   label,
-  at,
   disabled = false,
   onClick,
   children,
@@ -93,7 +102,6 @@ export function CornerButton({
   control: string | undefined;
   tip: string;
   label: string;
-  at: { left: number; top: number };
   disabled?: boolean;
   onClick: (e: MouseEvent<HTMLButtonElement>) => void;
   children: ReactNode;
@@ -102,13 +110,12 @@ export function CornerButton({
     <Tip label={tip} side="top" focus={false}>
       <button
         type="button"
-        className={`pw-corner ${className}`}
+        className={`k-mark-act ${className}`}
         data-kubai-trigger
         data-wall-control={control}
         tabIndex={-1}
         aria-label={label}
         disabled={disabled}
-        style={at}
         onClick={(e) => {
           e.stopPropagation();
           onClick(e);
@@ -121,9 +128,7 @@ export function CornerButton({
   );
 }
 
-/** 按钮前面的那张卡片：中间可能隔着张数按钮与别的角上按钮。收好的图从它飞出去。 */
-export function cardBefore(button: Element): Element | null {
-  let node = button.previousElementSibling;
-  while (node && !node.classList.contains("pw-card")) node = node.previousElementSibling;
-  return node;
+/** 按钮所在标记层前面的那张卡片：收好的图从它飞出去。 */
+export function cardOf(button: Element): Element | null {
+  return button.closest(".k-marks")?.previousElementSibling ?? null;
 }

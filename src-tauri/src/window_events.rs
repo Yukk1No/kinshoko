@@ -6,6 +6,8 @@ use serde::Serialize;
 use tauri::{AppHandle, Emitter, Runtime};
 
 use crate::app_notice::{AppNotice, VocabularyRevision};
+#[cfg(windows)]
+use crate::command_error::CommandError;
 
 const LIBRARY_EVENT: &str = "library-event";
 /// One event for every state change a window mirror re-reads on (#147 S12-b).
@@ -14,8 +16,8 @@ const STATE_CHANGED_EVENT: &str = "state-changed";
 pub(crate) const FILE_DROP_EVENT: &str = "kinshoko-file-drop";
 
 pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
-    // Sent before the per-notice event: once a window has seen `state-changed`, its bridge
-    // stops deriving topics from the per-notice events, so each change invalidates once.
+    // Sent before the per-notice event. Mirrors re-read on these topics only; the per-notice
+    // event goes to the listeners that use its payload, so each change invalidates once.
     let topics = state_topics(notice);
     if !topics.is_empty() {
         let _ = app.emit(STATE_CHANGED_EVENT, StateChanged { topics });
@@ -54,7 +56,9 @@ pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
             },
         ),
         // Legacy stub: no payload; windows re-read the reconciled list.
-        AppNotice::CaptureHistoryChanged => app.emit("capture-history", ()),
+        AppNotice::CaptureHistoryChanged | AppNotice::CaptureCollectionCommitted => {
+            app.emit("capture-history", ())
+        }
         AppNotice::OpenInKinshokoRequested => app.emit("open-in-kinshoko", ()),
         AppNotice::OpenFilesRequested => app.emit("open-files", ()),
         AppNotice::CaptureCollectionRequested => app.emit("capture-collection-request", ()),
@@ -66,6 +70,7 @@ pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
         AppNotice::UpdateChannelChanged => app.emit("update-channel-changed", ()),
         AppNotice::UpdateProgress(progress) => app.emit("update-progress", progress),
         AppNotice::RegistryChanged
+        | AppNotice::ShortcutProblemsChanged
         | AppNotice::LibraryWriteCommitted
         | AppNotice::TagGroupsChanged
         | AppNotice::PersonalApproxChanged
@@ -79,8 +84,7 @@ struct StateChanged {
     topics: Vec<String>,
 }
 
-/// Topics of a state change. Keep in step with `LEGACY_TOPICS` in `src/ipc/stateEvents.ts`,
-/// which derives the same topics from the per-notice events.
+/// Topics of a state change. Keep in step with `StateTopic` in `src/ipc/stateEvents.ts`.
 fn state_topics(notice: &AppNotice) -> Vec<String> {
     match notice {
         AppNotice::Library(event) => library_topics(event),
@@ -94,7 +98,9 @@ fn state_topics(notice: &AppNotice) -> Vec<String> {
         AppNotice::ApplicationSettingsRestored(_) => fixed(&["settings-restored", "safe-mode"]),
         AppNotice::ReferenceGroupsChanged => fixed(&["reference-groups"]),
         AppNotice::DeskChanged => fixed(&["desk"]),
-        AppNotice::CaptureHistoryChanged => fixed(&["capture-history"]),
+        AppNotice::CaptureHistoryChanged | AppNotice::CaptureCollectionCommitted => {
+            fixed(&["capture-history"])
+        }
         // Registry and library commits change what a capture's collection points at; the list
         // re-reads once per commit. High-frequency task progress never reaches it.
         AppNotice::RegistryChanged | AppNotice::LibraryWriteCommitted => {
@@ -106,6 +112,7 @@ fn state_topics(notice: &AppNotice) -> Vec<String> {
         AppNotice::ArtistDirectoryChanged(_) => fixed(&["artist-directory"]),
         AppNotice::TaggingStatus(_) => fixed(&["tagging"]),
         AppNotice::UpdateChannelChanged => fixed(&["update-channel"]),
+        AppNotice::ShortcutProblemsChanged => fixed(&["shortcuts"]),
         AppNotice::UpdateProgress(_) => fixed(&["update-progress"]),
         // Requests to one window and notices no window listens to are not state changes.
         AppNotice::DeskGroupStarted { .. }
@@ -159,7 +166,7 @@ pub(crate) enum WindowRequest<'a> {
     },
     DesktopMenu(&'a PinMenuOpen),
     #[cfg(windows)]
-    FileDrop(Vec<String>),
+    FileDrop(FileDropReply),
 }
 
 pub(crate) fn send<R: Runtime>(
@@ -179,10 +186,26 @@ pub(crate) fn send<R: Runtime>(
             app.emit_to(crate::desktop::MENU_WINDOW, "desktop-menu", menu)
         }
         #[cfg(windows)]
-        WindowRequest::FileDrop(paths) => {
-            app.emit_to(crate::shell::MAIN_WINDOW, FILE_DROP_EVENT, paths)
+        WindowRequest::FileDrop(reply) => {
+            app.emit_to(crate::shell::MAIN_WINDOW, FILE_DROP_EVENT, reply)
         }
     }
+}
+
+/// The reply to one drop. `request` is the page's own id for it, so replies that overlap
+/// or go missing never pair a drop with another drop's folder.
+#[cfg(windows)]
+#[derive(Clone, Serialize)]
+#[serde(untagged)]
+pub(crate) enum FileDropReply {
+    Paths {
+        request: String,
+        paths: Vec<String>,
+    },
+    Failed {
+        request: String,
+        error: CommandError,
+    },
 }
 
 #[derive(Clone, Serialize)]
@@ -249,6 +272,7 @@ mod tests {
             }),
         );
         publish(app, AppNotice::ReferenceGroupsChanged);
+        publish(app, AppNotice::ShortcutProblemsChanged);
         publish(
             app,
             AppNotice::ApplicationSettingsRestored(SafeMode::new(false, Default::default())),
@@ -289,6 +313,7 @@ mod tests {
                 ),
                 ("state-changed", json!({"topics": ["reference-groups"]})),
                 ("reference-groups", Value::Null),
+                ("state-changed", json!({"topics": ["shortcuts"]})),
                 (
                     "state-changed",
                     json!({"topics": ["settings-restored", "safe-mode"]})
@@ -346,6 +371,32 @@ mod tests {
                 .iter()
                 .all(|(_, value)| !value.to_string().contains("capture-history")),
             "任务进度不让截图历史重读"
+        );
+    }
+
+    #[test]
+    fn combined_collection_commit_emits_one_capture_history_topic_and_legacy_event() {
+        let app = mock_builder()
+            .manage(AppNotices::<MockRuntime>::new(vec![on_notice]))
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        let app = app.handle();
+        let (sender, receiver) = mpsc::channel();
+        for name in ["state-changed", "capture-history"] {
+            let sender = sender.clone();
+            app.listen(name, move |event| {
+                let value = serde_json::from_str::<Value>(event.payload()).unwrap();
+                sender.send((name, value)).unwrap();
+            });
+        }
+        publish(app, AppNotice::CaptureCollectionCommitted);
+
+        assert_eq!(
+            receiver.try_iter().collect::<Vec<_>>(),
+            [
+                ("state-changed", json!({"topics": ["capture-history"]})),
+                ("capture-history", Value::Null),
+            ],
         );
     }
 }

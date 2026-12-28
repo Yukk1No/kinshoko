@@ -6,8 +6,8 @@ import type { NewSubscription } from "../bindings/NewSubscription";
 import type { OldImages } from "../bindings/OldImages";
 import type { RankingPeriod } from "../bindings/RankingPeriod";
 import type { Subscription } from "../bindings/Subscription";
-import type { SubscriptionPreview } from "../bindings/SubscriptionPreview";
 import { errorText } from "../ipc";
+import { isErrorCode } from "../ipc/commandError";
 import { subscriptionMoveOld, subscriptionUndoMove } from "../ipc/subscriptions";
 import { useMirrorErrorReport } from "../ipc/useBackendMirror";
 import { useSaveDestination } from "../library/SaveDestination";
@@ -20,7 +20,7 @@ import {
   restoreLocalSubscriptions,
   useLocalSubscriptions,
 } from "../subscriptions/subscriptionListMirror";
-import { useSubscriptionOldImages, useSubscriptionPreviews } from "../subscriptions/subscriptionPreviewsMirror";
+import { useSubscriptionOldImages } from "../subscriptions/subscriptionPreviewsMirror";
 import { displayName, rankingName } from "../subscriptions/rankingNames";
 import { applyLocalLibraryWrites, type WriteLibrary } from "./libraryWrites";
 import { pixivArtistKey, samePixivArtistId } from "../subscriptions/pixivArtistId";
@@ -31,7 +31,6 @@ import { usePendingKeyAction } from "./usePendingKeyAction";
 /** 就地打开榜单开关时收前几名；和“订阅榜单”对话框的默认一样。 */
 export const RANKING_TOP = 50;
 
-const NO_PREVIEWS: ReadonlyMap<string, SubscriptionPreview> = new Map();
 const NO_OLD: ReadonlyMap<string, OldImages[]> = new Map();
 
 const findArtist = (list: readonly Subscription[] | null, userId: string) =>
@@ -44,17 +43,18 @@ const findArtist = (list: readonly Subscription[] | null, userId: string) =>
  * 就地订阅不弹对话框，资料库按这个顺序挑：订阅设置里选的“新订阅收进” → 同类订阅已经在用的 → 应用内浏览上次亲手选的
  * 收图目标 → 第一个可用的资料库。
  *
- * `safe` 是安全模式：卡片上的缩略图按它过滤。`received` 是后台收图的信号（订阅状态里的新图数、是否在检查），变了就重读收图概况。
+ * `received` 是后台收图的信号（订阅状态里的新图数、是否在检查），变了就重读旧库图。`safe`（安全模式）、`received` 与
+ * `moves` 也原样交出去：画师目录在登录失效时按它们读收图概况（`useArtistDirectoryControl`），这里不读。
  */
 export function useSubscriptions(safe = false, received: unknown = null) {
-  const { t, toast, pendingKeys: pending, write, noLibrary, undoToast } = usePendingKeyAction();
+  const { t, toast, pendingKeys: pending, run, fail, write, noLibrary, undoToast } = usePendingKeyAction();
   const { memory } = useSaveDestination();
   const libraries = useLibraryOptions();
   const { value: list, error } = useLocalSubscriptions();
   // 有旧名单时后台重读失败不打断浏览；只有第一份就读不到时才把整页换成失败状态（与迁移前一致）。
   const failed = list ? null : error;
   const [creatingLibrary, setCreatingLibrary] = useState(false);
-  /** 移过图、撤销过移图：再读一次概况与旧库图。 */
+  /** 移过图、撤销过移图：再读一次旧库图（与收图概况）。 */
   const [moves, setMoves] = useState(0);
   /** 名单的最新一份：撤销提示之类晚些才跑的回调拿到的 `artist` 可能是旧的，订阅前按这一份再看一次。 */
   const latest = useRef(list);
@@ -69,10 +69,6 @@ export function useSubscriptions(safe = false, received: unknown = null) {
   );
   // 第一份读不到时整页已有失败状态；有旧名单后后台重读失败才用轻提示报一次。
   useMirrorErrorReport(list ? error : null, reportMirrorError);
-
-  // 名单里的订阅变了（多了、少了）、后台又收了图（`received` 变了）时再读一次概况；只是改了设置不用重读。
-  const ids = list?.map((s) => s.id).join(",") ?? null;
-  const previews = useSubscriptionPreviews(safe, ids, received, moves).value ?? NO_PREVIEWS;
 
   // 旧库图以 `订阅 id:资料库 id` 串为键：改了收进的库会换键重读，移过图、后台又收了图时同一键失效。
   const targets = list?.map((s) => `${s.id}:${s.libraryId}`).join(",") ?? null;
@@ -113,11 +109,17 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       const library = libraryFor(kind);
       if (!library) {
         noLibrary(openLibraryCreate);
-        return false;
+        return null;
       }
-      return write(key, async () => void (await addLocalSubscriptions([make(library)])), "browse.subscribeFailed");
+      try {
+        const added = await run(key, () => addLocalSubscriptions([make(library)]));
+        return added?.[0] ?? null;
+      } catch (error) {
+        fail(error, "browse.subscribeFailed");
+        return null;
+      }
     },
-    [libraryFor, write, openLibraryCreate, noLibrary],
+    [libraryFor, run, fail, openLibraryCreate, noLibrary],
   );
 
   /** 按原来的资料库和收取范围重新订阅（撤销退订）：只收之后的新作，不把退订期间的旧作补回来。已经重新订阅了的跳过。 */
@@ -142,7 +144,12 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       write(
         sub.id,
         async () => {
-          await removeLocalSubscription(sub);
+          try {
+            await removeLocalSubscription(sub);
+          } catch (error) {
+            if (isErrorCode(error, "subscriptionUnknown")) invalidateLocalSubscriptions();
+            throw error;
+          }
         },
         "browse.unsubscribeFailed",
       ),
@@ -280,7 +287,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
   const subscribeArtist = useCallback(
     async (who: Artist) => {
       if (findArtist(latest.current, who.userId)) return true;
-      const done = await subscribe(pixivArtistKey(who.userId), (libraryId) => ({
+      const added = await subscribe(pixivArtistKey(who.userId), (libraryId) => ({
         target: { kind: "pixivArtist", userId: who.userId },
         name: who.name,
         libraryId,
@@ -288,13 +295,9 @@ export function useSubscriptions(safe = false, received: unknown = null) {
         includeManga: false,
         backlog: { kind: "newOnly" },
       }));
-      if (done)
-        undoToast(t("browse.subscribedArtist", { name: who.name }), () => {
-          // 撤销晚些才点，名单可能已经变了：按最新一份找。
-          const sub = findArtist(latest.current, who.userId);
-          if (sub) void drop(sub);
-        });
-      return done;
+      // 撤销只针对这次新增的记录，原图库和收取范围由后端一起校验。
+      if (added) undoToast(t("browse.subscribedArtist", { name: who.name }), () => void drop(added));
+      return added !== null;
     },
     [subscribe, drop, undoToast, t],
   );
@@ -305,7 +308,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       const sub = ranking(period);
       if (!on) return sub ? unsubscribe(sub) : true;
       if (sub) return true;
-      return subscribe(`ranking:${period}`, (libraryId) => ({
+      const added = await subscribe(`ranking:${period}`, (libraryId) => ({
         target: { kind: "pixivRanking", period, top: RANKING_TOP, explicit: false },
         name: rankingName(t, period, false, RANKING_TOP),
         libraryId,
@@ -313,6 +316,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
         includeManga: false,
         backlog: { kind: "all" },
       }));
+      return added !== null;
     },
     [ranking, unsubscribe, subscribe, t],
   );
@@ -323,7 +327,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
       const sub = bookmarks();
       if (!on) return sub ? unsubscribe(sub) : true;
       if (sub) return true;
-      return subscribe("bookmarks", (libraryId) => ({
+      const added = await subscribe("bookmarks", (libraryId) => ({
         target: { kind: "pixivBookmarks" },
         name: "",
         libraryId,
@@ -332,6 +336,7 @@ export function useSubscriptions(safe = false, received: unknown = null) {
         backlog: { kind: "newOnly" },
         privateBacklog: { kind: "newOnly" },
       }));
+      return added !== null;
     },
     [bookmarks, unsubscribe, subscribe],
   );
@@ -353,7 +358,9 @@ export function useSubscriptions(safe = false, received: unknown = null) {
     ranking,
     bookmarks,
     saved,
-    previews,
+    safe,
+    received,
+    moves,
     old,
     moveOld,
     setLibrary,

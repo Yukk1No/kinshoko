@@ -134,10 +134,10 @@ struct LibraryState {
 
 impl LibraryState {
     fn new(device_dir: PathBuf, safe_mode: SafeMode) -> LibraryState {
-        let translations = bundled_translations();
+        let translations = TagTranslations::prepare_bundled();
         let search = CatalogSearch::new(
             device_dir.clone(),
-            translations.clone(),
+            bundled_translations(),
             BuiltinApproxTable::bundled(),
         );
         LibraryState {
@@ -148,7 +148,7 @@ impl LibraryState {
             workspace_wake: workspace::MonitorWake::default(),
             reference: Mutex::new(None),
             detached: DetachedLenses::default(),
-            translations: Arc::new(translations),
+            translations,
             external_vocabulary: Mutex::new(None),
         }
     }
@@ -173,7 +173,7 @@ impl LibraryState {
     /// safe mode switch (#932). Every writable handle is assembled here; call it under the
     /// transition lock.
     fn configure_library(&self, library: &Library) {
-        library.use_translations_for_new_tags((*self.translations).clone());
+        library.use_bundled_translations_for_new_tags();
         self.session.configure_library(library);
     }
 
@@ -196,6 +196,11 @@ impl LibraryState {
 #[cfg(test)]
 pub(crate) fn manage_library_state_for_test<R: Runtime>(app: &AppHandle<R>, device_dir: PathBuf) {
     app.manage(LibraryState::new(device_dir, SafeMode::from(false)));
+}
+
+#[cfg(test)]
+pub(crate) fn workspace_wake_count_for_test<R: Runtime>(app: &AppHandle<R>) -> u64 {
+    app.state::<LibraryState>().workspace_wake.snapshot()
 }
 
 #[cfg(test)]

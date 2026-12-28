@@ -94,7 +94,7 @@ fn folders(root: &Path) -> Vec<String> {
         .collect()
 }
 
-fn registered(report: &kinshoko_core::backup::RestoreReport) -> Vec<RegisteredLibrary> {
+fn registered(report: &kinshoko_core::backup::RestoredBatch) -> Vec<RegisteredLibrary> {
     report
         .libraries
         .iter()
@@ -208,6 +208,21 @@ fn a_backup_file_restores_on_another_machine_without_the_original() {
     let copies = restored_copies(&registered(&report), &groups, &snapshot_id);
     assert_eq!(copies.libraries.len(), 2);
     assert_eq!(copies.groups.len(), 2);
+    let waiting = kinshoko_core::backup::UnregisteredRestore {
+        restore_id: "batch".into(),
+        libraries: vec![kinshoko_core::backup::UnregisteredLibrary {
+            id: main.library.id.clone(),
+            name: main.library.name.clone(),
+            root: main.library.root.clone(),
+            reason: kinshoko_core::error_projection::Failure::system("read-only"),
+        }],
+    };
+    let mut preview = restored_copies(&[], &groups, &snapshot_id);
+    preview.include_waiting(vec![waiting.clone()], &snapshot_id);
+    assert!(preview.libraries.is_empty());
+    assert_eq!(preview.waiting, std::slice::from_ref(&waiting));
+    preview.include_waiting(vec![waiting], "other");
+    assert!(preview.waiting.is_empty());
     assert!(restored_copies(&registered(&report), &groups, "别的恢复点").is_empty());
 }
 
@@ -252,6 +267,40 @@ fn cancelling_leaves_no_file_and_keeps_an_existing_one() {
     ));
     assert_eq!(names(out.path()), vec!["备份.ksk"]);
     assert_eq!(std::fs::read(&file).unwrap(), b"old");
+}
+
+/// 恢复读不回的内容在导出时就拒绝，原有的同名文件逐字节不变。
+#[test]
+fn an_export_a_restore_could_not_read_keeps_the_existing_file() {
+    let device = Device::new();
+    device.curate();
+    let out = tempfile::tempdir().unwrap();
+    let file = out.path().join("备份.ksk");
+    export(&device, &file, VolumeLimits::default()).unwrap();
+    let previous = std::fs::read(&file).unwrap();
+
+    let settings = vec![b' '; (64 << 20) + 1];
+    let registry = device.registry();
+    let error = export_backup_package(
+        &PackageExport {
+            scope: &compute_scope(&registry, &[], &ScopeSelection::All),
+            sources: &BackupSources {
+                libraries: &registry,
+                groups: &device.groups,
+            },
+            catalog: None,
+            settings: Some(&settings),
+            at: at(0, 2),
+            volume: VolumeLimits::default(),
+        },
+        &file,
+        &|| false,
+        &mut |_| {},
+    )
+    .unwrap_err();
+    assert!(matches!(error, BackupError::TargetWrite(_)), "{error:?}");
+    assert_eq!(names(out.path()), vec!["备份.ksk"]);
+    assert!(std::fs::read(&file).unwrap() == previous);
 }
 
 #[test]

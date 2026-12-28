@@ -3,25 +3,20 @@ import { Archive, RotateCcw } from "kubai-icons-react/line";
 import { useTranslation } from "react-i18next";
 import type { LibraryRegistration } from "../bindings/LibraryRegistration";
 import type { Uncovered } from "../bindings/Uncovered";
-import {
-  backupSourceSnapshots,
-  cancelBackupFileExport,
-  errorText,
-  exportBackupFile,
-  pickBackupFile,
-  pickFolder,
-  registeredLibraries,
-  restoreBackupSource,
-} from "../ipc";
+import { cancelBackupFileExport, errorText, exportBackupFile, pickBackupFile, registeredLibraries } from "../ipc";
 import { isErrorCode } from "../ipc/commandError";
 import { formatBytes } from "../i18n/format";
 import { chooseBackupFile } from "../backup/kinshokoFile";
 import { CheckItem, CheckList } from "../ui/Checkbox";
 import { DialogShell } from "../ui/DialogShell";
 import { SettingsGroup, SettingsRow } from "../ui/SettingsList";
-import { useToast } from "../ui/Toast";
-import { uncoveredText, useBackupStatus } from "./Backup";
+import { type ToastApi, useToast } from "../ui/Toast";
+import { useBackupStatus } from "../state/settings";
+import { uncoveredText } from "./Backup";
 import { useSnapshotRestore } from "./SnapshotRestore";
+
+// 进入恢复子页会卸载备份页，通知仍由同一个 ToastProvider 管理。
+const lastSaveNotice = new WeakMap<ToastApi, string>();
 
 /** 今天的日期，用在建议的文件名里，例如 2026-12-09。 */
 function today(): string {
@@ -36,7 +31,7 @@ function today(): string {
  */
 export function BackupFileSettings() {
   const { t } = useTranslation("backup", { keyPrefix: "file" });
-  const [status] = useBackupStatus();
+  const { status } = useBackupStatus();
   const toast = useToast();
   const [error, setError] = useState<string | null>(null);
   /**
@@ -51,7 +46,7 @@ export function BackupFileSettings() {
   /** 上次存的文件里没包含的内容（读不懂的参考组、引用的图库不在本机）。 */
   const [leftOut, setLeftOut] = useState<Uncovered[]>([]);
   const fail = (e: unknown) => setError(errorText(e));
-  const folder = useSnapshotRestore(fail);
+  const folder = useSnapshotRestore("folder", fail);
   const progress = status?.packageExport ?? null;
   const exporting = progress !== null || starting;
 
@@ -61,10 +56,15 @@ export function BackupFileSettings() {
     if (!path) return;
     setStarting(true);
     setError(null);
-    setLeftOut([]);
     try {
       const report = await exportBackupFile(path, libraries);
-      toast.show({ title: t("saved", { size: formatBytes(report.bytes) }), tone: "success" });
+      // 离开设置页后也要能看到遗漏，直到画师关闭提示或下一份备份保存完成。
+      const previous = lastSaveNotice.get(toast);
+      if (previous) toast.close(previous);
+      const notice = report.uncovered.length
+        ? toast.show({ title: t("partialSave"), tone: "alert", timeout: 0 })
+        : toast.show({ title: t("saved", { size: formatBytes(report.bytes) }), tone: "success" });
+      lastSaveNotice.set(toast, notice);
       setLeftOut(report.uncovered);
     } catch (e) {
       if (!isErrorCode(e, "fileExportCancelled")) fail(e);
@@ -87,14 +87,9 @@ export function BackupFileSettings() {
     }
   };
 
-  const openFolder = async () => {
+  const chooseFolder = () => {
     setError(null);
-    const source = await pickFolder();
-    if (!source) return;
-    await folder.open({
-      list: () => backupSourceSnapshots(source),
-      restore: (snapshotId, into) => restoreBackupSource(source, snapshotId, into),
-    });
+    void folder.open();
   };
 
   return (
@@ -150,12 +145,7 @@ export function BackupFileSettings() {
           >
             <span className="k-label">{t("chooseFile")}</span>
           </button>
-          <button
-            type="button"
-            className="k-btn is-sm"
-            disabled={folder.busy}
-            onClick={() => void openFolder().catch(fail)}
-          >
+          <button type="button" className="k-btn is-sm" disabled={folder.busy} onClick={chooseFolder}>
             <span className="k-label">{t("chooseFolder")}</span>
           </button>
         </SettingsRow>
@@ -204,15 +194,10 @@ function LibraryChooser({
       footer={
         <>
           <span className="k-grow" />
-          <button type="button" className="k-btn" onClick={onCancel}>
+          <button type="button" className="k-btn is-quiet" onClick={onCancel}>
             <span className="k-label">{t("cancel")}</span>
           </button>
-          <button
-            type="button"
-            className="k-btn is-primary"
-            disabled={chosen.size === 0}
-            onClick={() => onChoose([...chosen])}
-          >
+          <button type="button" className="k-btn" disabled={chosen.size === 0} onClick={() => onChoose([...chosen])}>
             <span className="k-label">{t("next")}</span>
           </button>
         </>

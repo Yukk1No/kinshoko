@@ -1,6 +1,7 @@
 /* 图标轨（Rail、RailIcons）：品牌、各按钮与悬停动效、封印书签（SealBookToggle）、角标。 */
 
 .brand {
+  flex: none;
   height: 44px;
   display: grid;
   place-items: center;
@@ -11,8 +12,17 @@
   fill: var(--ink);
 }
 
+/* 只有中段可缩。视口上下各留出焦点环，外框抵回这段距离，常规高度的按钮位置不动。 */
+.rail-nav {
+  flex: 0 1 auto;
+  width: 100%;
+  margin-block: -4px;
+}
+
 .rail-items {
   position: relative;
+  padding-block: 4px;
+  scroll-padding-block: 4px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -33,6 +43,7 @@
 }
 
 .rail-btn {
+  flex: none;
   position: relative;
   width: var(--h-lg);
   height: var(--h-lg);
@@ -192,6 +203,7 @@
 }
 
 .rail-foot {
+  flex: none;
   margin-top: auto;
   display: flex;
   flex-direction: column;
@@ -229,4 +241,32 @@
   box-sizing: border-box;
   height: 44px;
   padding-top: 6px;
+}
+
+/* 六个常规按钮、品牌和间距合计 324 px。再矮先收紧，仍放不下时仅中段滚动。 */
+@media (max-height: 340px) {
+  .rail {
+    padding-block: 4px;
+    gap: 4px;
+  }
+
+  .rail .brand {
+    height: var(--h);
+    padding-top: 0;
+    margin-bottom: 0;
+  }
+
+  .rail-btn {
+    width: var(--h);
+    height: var(--h);
+  }
+
+  :is(.rail-items, .rail-foot) {
+    gap: 2px;
+  }
+
+  /* 轨内宽 55 px，32 px 按钮居中后右侧只有 11.5 px；向左移 5 px 让出滑块命中区。 */
+  .rail-nav[data-overflow] > .rail-items {
+    padding-right: 10px;
+  }
 }

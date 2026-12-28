@@ -118,6 +118,7 @@ pub struct DeleteImpact {
 pub struct FrozenDeleteLibrary {
     pub library_id: String,
     pub count: usize,
+    pub sample_ids: Vec<String>,
     pub groups: Vec<DeleteImpact>,
     pub token: Option<String>,
     #[ts(as = "Option<crate::error_projection::ErrorKind>")]

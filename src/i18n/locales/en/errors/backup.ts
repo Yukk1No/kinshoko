@@ -2,6 +2,7 @@
 export default {
   problemSeparator: "; ",
   backupFolderRequired: "Original images are missing. Select the complete backup folder",
+  restoreIntoBackup: "Choose a location outside the automatic backup folder",
   snapshotManifestMismatch: "The backup record doesn't match the selected date",
   restorePendingRollback:
     "The last library restore hasn't been rolled back yet: {{cause}}. It will be rolled back again when you retry the restore",
@@ -14,17 +15,20 @@ export default {
   backupOriginalProblem: "Original {{file}} in library “{{name}}”: {{cause}}",
   backupOriginalChanged:
     "The original doesn't match the library's record (it may have been changed outside Kinshoko), so this backup is incomplete",
-  backupOriginalUnreadable: "Couldn't read the original: {{detail}}",
+  backupOriginalUnreadable: "Couldn't read the original",
   backupTargetDiskFull: "Not enough space on the backup drive",
   notAKinshokoFile: "This isn't a Kinshoko file",
   fileNeedsUpdate: "Can't open this file: update Kinshoko",
-  fileDamaged: "The file is damaged: {{detail}}",
+  fileDamaged: "The file is damaged. Get another copy and try again.",
   fileNoSpace: "Can't save: {{missing}} more space needed",
-  fileTooLargeForDrive: "This drive can't hold files over 4 GB. Choose another location",
+  fileTooLargeForDrive: "The file exceeds this drive's file size limit. Choose another location",
+  fileSizeLimit: "The file exceeds this drive's file size limit (about {{limit}}). Choose another location",
   fileExportCancelled: "Cancelled",
-  fileWriteFailed: "Couldn't write the file: {{detail}}",
+  fileWriteFailed: "Couldn't write the file. Try another location.",
   restoreGroupNeedsLibrary: "Reference group “{{group}}” also needs library “{{library}}”",
   restoreLibraryNameTaken: "A library named “{{name}}” already exists",
+  restoreRegistrationPending:
+    "The copy was restored locally but hasn’t been added to your library list. Try adding it again or reopen the app.",
   restoreCancelled: "Cancelled",
   backupTargetWriteFailed: "Couldn't write to the backup drive",
   backupOriginalsNotBackedUp_one: "{{count, number}} original not backed up: {{reason}}",
@@ -42,11 +46,9 @@ export default {
   checkCaptureMismatch: "The screenshot of member {{member}} in reference group “{{name}}” doesn't match the snapshot",
   checkOriginalMissing: "Original {{file}} is missing",
   checkOriginalMismatch: "Original {{file}} doesn't match",
-  checkOriginalUnreadable: "Couldn't read original {{file}}: {{detail}}",
+  checkOriginalUnreadable: "Couldn't read original {{file}}",
   checkOriginalCount:
     "The number of originals doesn't match: {{snapshot, number}} in the snapshot, {{restored, number}} after restoring",
-  checkTableRowCount:
-    "Table {{table}}: {{snapshot, number}} rows in the snapshot, {{restored, number}} after restoring; the contents match",
-  checkTableMismatch:
-    "Table {{table}}: {{snapshot, number}} rows in the snapshot, {{restored, number}} after restoring; the contents differ",
+  checkTableRowCount: "The counts differ, but the contents match.",
+  checkTableMismatch: "The contents don't match.",
 };

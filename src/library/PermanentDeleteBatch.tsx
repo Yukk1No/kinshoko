@@ -1,3 +1,4 @@
+import { DeleteActions, DeletePreview } from "./DeletePreview";
 import { CheckItem, CheckList } from "../ui/Checkbox";
 import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -49,7 +50,10 @@ type Props = {
 
 export function PermanentDeleteBatchConfirm(props: Props) {
   return (
-    <DeletePreviewBoundary targetView={props.emptyTrash?.view ?? String(props.safeMode)} onDismiss={props.onCancel}>
+    <DeletePreviewBoundary
+      targetView={JSON.stringify([props.safeMode, props.emptyTrash?.view])}
+      onDismiss={props.onCancel}
+    >
       <BatchPreview {...props} />
     </DeletePreviewBoundary>
   );
@@ -117,15 +121,6 @@ function BatchPreview({
   const ready = available.filter((p) => !excluded.has(p.libraryId));
   const unavailable = previews?.filter((p) => p.error !== null) ?? [];
   const total = ready.reduce((sum, p) => sum + p.preview!.imageIds.length, 0);
-  // 同一个参考组可能同时用到几个图库里的图：合成一行。
-  const groups = ready
-    .flatMap((p) => p.preview!.groups)
-    .reduce<{ groupId: string; name: string; count: number }[]>((all, group) => {
-      const found = all.find((g) => g.groupId === group.groupId);
-      if (found) found.count += group.imageIds.length;
-      else all.push({ groupId: group.groupId, name: group.name, count: group.imageIds.length });
-      return all;
-    }, []);
   const count = (libraryId: string) => pending.filter((target) => target.libraryId === libraryId).length;
 
   const confirm = () => {
@@ -199,20 +194,13 @@ function BatchPreview({
       className="permanent-delete"
       cancelRef={cancelButton}
       footer={
-        <>
-          <span className="k-grow" />
-          <button ref={cancelButton} type="button" className="k-btn" disabled={busy} onClick={cancel}>
-            <span className="k-label">{t("cancel")}</span>
-          </button>
-          <button
-            type="button"
-            className="k-btn is-danger"
-            disabled={busy || !previews || total === 0}
-            onClick={confirm}
-          >
-            <span className="k-label">{t(emptyTrash ? "emptyTrash" : "confirm")}</span>
-          </button>
-        </>
+        <DeleteActions
+          cancelRef={cancelButton}
+          count={previews ? total : undefined}
+          busy={busy}
+          cancel={cancel}
+          confirm={confirm}
+        />
       }
     >
       {!previews ? (
@@ -221,6 +209,10 @@ function BatchPreview({
         </p>
       ) : (
         <>
+          <DeletePreview
+            libraries={ready.map(({ libraryId, preview }) => ({ libraryId, ...preview! }))}
+            total={total}
+          />
           {emptyTrash && available.length > 0 && (
             <CheckList disabled={busy} label={t("chooseLibraries")}>
               {available.map(({ libraryId, preview }) => (
@@ -250,23 +242,15 @@ function BatchPreview({
           )}
           {unavailable.map((p) => (
             <p key={p.libraryId} className="k-description is-spaced" role="status">
-              {t("libraryUnavailable", {
-                library: libraryName(p.libraryId),
-                count: count(p.libraryId),
-                reason: p.error ? describeCommandError(p.error) : "",
-              })}
+              {emptyTrash
+                ? libraryFailures([p], libraryName)
+                : t("libraryUnavailable", {
+                    library: libraryName(p.libraryId),
+                    count: count(p.libraryId),
+                    reason: p.error ? describeCommandError(p.error) : "",
+                  })}
             </p>
           ))}
-          {groups.length > 0 && (
-            <>
-              <p className="k-dialog-desc">{t("groupsIntro")}</p>
-              <ul className="permanent-delete-groups" aria-label={t("groupsLabel")}>
-                {groups.map((g) => (
-                  <li key={g.groupId}>{t("groupCount", { name: g.name, count: g.count })}</li>
-                ))}
-              </ul>
-            </>
-          )}
         </>
       )}
     </AlertDialog>

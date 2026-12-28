@@ -3,6 +3,7 @@ import type { Point } from "./crop";
 import { useViewerViewport } from "./useViewerViewport";
 
 export type ViewerMode = "fit" | "pixels" | "zoom";
+type View = { mode: ViewerMode; zoomScale: number; offset: Point };
 
 /**
  * 查看器舞台上这张图怎么摆（#735 从 Viewer.tsx 移出，图片页与订阅页的查看器共用）：适合窗口、100%、滚轮与按键缩放、
@@ -10,20 +11,21 @@ export type ViewerMode = "fit" | "pixels" | "zoom";
  */
 export function useViewerGeometry(stage: RefObject<HTMLDivElement | null>, natural: { width: number; height: number }) {
   const { viewport, dpr } = useViewerViewport(stage);
-  const [mode, setMode] = useState<ViewerMode>("fit");
-  const [zoomScale, setZoomScale] = useState(1);
-  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [view, setView] = useState<View>({ mode: "fit", zoomScale: 1, offset: { x: 0, y: 0 } });
+  const { mode, offset } = view;
+  const setOffset = (offset: Point) => setView((prev) => ({ ...prev, offset }));
   const [flipped, setFlipped] = useState(false);
   const fitWidth = Math.min(
     natural.width,
     Math.floor(viewport.width * dpr),
     Math.floor((Math.floor(viewport.height * dpr) * natural.width) / natural.height),
   );
-  const physicalWidth = Math.max(
-    1,
-    mode === "fit" ? fitWidth : Math.round(natural.width * (mode === "pixels" ? 1 : zoomScale)),
-  );
-  const physicalHeight = Math.max(1, Math.round((natural.height * physicalWidth) / natural.width));
+  const logicalScale = (v: View) => (v.mode === "fit" ? Math.max(1, fitWidth) / natural.width : v.zoomScale);
+  const pixels = (scale: number) => {
+    const width = Math.max(1, Math.round(natural.width * scale));
+    return { width, height: Math.max(1, Math.round((natural.height * width) / natural.width)) };
+  };
+  const { width: physicalWidth, height: physicalHeight } = pixels(logicalScale(view));
   const width = physicalWidth / dpr;
   const height = physicalHeight / dpr;
   // 工具栏本身可落在部分设备像素上，起点必须相对整个窗口对齐，再换回观察层坐标。
@@ -31,18 +33,24 @@ export function useViewerGeometry(stage: RefObject<HTMLDivElement | null>, natur
   const top = Math.round((viewport.top + (viewport.height - height) / 2 + offset.y) * dpr) / dpr - viewport.top;
   const scale = physicalWidth / natural.width;
   const reset = (next: "fit" | "pixels") => {
-    setMode(next);
-    setOffset({ x: 0, y: 0 });
+    setView({ mode: next, zoomScale: 1, offset: { x: 0, y: 0 } });
+  };
+  // 用实际显示的宽高保持指针锚点，但保留相对舞台中心的亚像素偏移，不把已对齐的 left/top 带入下一步。
+  const anchored = (prev: View, next: number, x: number, y: number) => {
+    const from = pixels(logicalScale(prev));
+    const to = pixels(next);
+    const dx = x - viewport.width / 2;
+    const dy = y - viewport.height / 2;
+    return {
+      x: dx + (prev.offset.x - dx) * (to.width / from.width),
+      y: dy + (prev.offset.y - dy) * (to.height / from.height),
+    };
   };
   const zoomAt = (factor: number, x = viewport.width / 2, y = viewport.height / 2) => {
-    const next = Math.min(32, Math.max(1 / natural.width, scale * factor));
-    const nextWidth = Math.max(1, Math.round(natural.width * next));
-    const nextHeight = Math.max(1, Math.round((natural.height * nextWidth) / natural.width));
-    setMode("zoom");
-    setZoomScale(next);
-    setOffset({
-      x: x - ((x - left) / width) * (nextWidth / dpr) - (viewport.width - nextWidth / dpr) / 2,
-      y: y - ((y - top) / height) * (nextHeight / dpr) - (viewport.height - nextHeight / dpr) / 2,
+    // 一帧里也可能收到多次微滚，每次都从上一次未取整的倍率继续。
+    setView((prev) => {
+      const next = Math.min(32, Math.max(1 / natural.width, logicalScale(prev) * factor));
+      return { mode: "zoom", zoomScale: next, offset: anchored(prev, next, x, y) };
     });
   };
   const onWheel = useEffectEvent((event: WheelEvent) => {
@@ -66,13 +74,7 @@ export function useViewerGeometry(stage: RefObject<HTMLDivElement | null>, natur
   /** 双击：适合窗口时以双击点为中心换成 100%，否则回到适合窗口。 */
   const toggleFitPixelsAt = (point: Point) => {
     if (mode === "fit") {
-      const nextWidth = natural.width;
-      const nextHeight = natural.height;
-      setMode("pixels");
-      setOffset({
-        x: point.x - ((point.x - left) / width) * (nextWidth / dpr) - (viewport.width - nextWidth / dpr) / 2,
-        y: point.y - ((point.y - top) / height) * (nextHeight / dpr) - (viewport.height - nextHeight / dpr) / 2,
-      });
+      setView({ mode: "pixels", zoomScale: 1, offset: anchored(view, 1, point.x, point.y) });
     } else {
       reset("fit");
     }

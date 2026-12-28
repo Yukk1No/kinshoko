@@ -1,3 +1,4 @@
+import { emit } from "@tauri-apps/api/event";
 import { expect, it } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App } from "./App";
@@ -79,8 +80,52 @@ it("整摞只读共同标签，托盘单页恢复自己的标签", async () => {
   await waitFor(() => expect(card("p1")).toBeTruthy());
   fireEvent.click(card("p1"));
   expect(await panel.findByText("单页")).toBeTruthy();
-  expect(sidebar.querySelector("img, .pw-insp-preview")).toBeNull();
+  expect(sidebar.querySelector(".insp-size")?.textContent).toMatch(/\d+ × \d+/);
   expect(panel.queryByText("共同")).toBeNull();
+});
+
+it("整摞的共同标签和单图同一套排法：作者是标题，标签只写名称，仍然只读", async () => {
+  const pages = ["cover", "p1"].map((id) => workspaceCard({ id, width: 100, height: 100 }));
+  const label = (namespace: string, name: string) => ({
+    id: name,
+    name,
+    namespace,
+    untranslated: false,
+    hasExternal: true,
+  });
+  const names = [label("artist", "画师甲"), label("character", "角色乙"), label("work", "作品丙")];
+  let common = [label("general", "共同"), ...names];
+  backend(library, clean, {
+    workspace_browse: () => ({
+      cards: [{ ...pages[0], set: { key: "pixiv:42", pages } }],
+      total: 1,
+      images: 2,
+      nextCursor: null,
+      status: { revision: "fixture-0", libraries: [] },
+    }),
+    image_set_tags: () => common,
+  });
+  render(<App />);
+  await waitFor(() => expect(card("cover")).toBeTruthy());
+  fireEvent.click(card("cover"));
+  const sidebar = screen.getByRole("complementary", { name: "详情" });
+  const list = (name: string) => within(sidebar).getByRole("list", { name });
+  await waitFor(() => expect(list("作者").textContent).toBe("画师甲"));
+  expect(list("作者").querySelector(".is-title")).toBeTruthy();
+  expect(list("角色").textContent).toBe("角色乙");
+  expect(list("作品").textContent).toBe("作品丙");
+  expect(list("每张都有").textContent).toBe("共同");
+  // 只读：没有按钮、输入框和可聚焦的标签；也没有单图才有的尺寸、来源、备注与文件信息。
+  expect(
+    sidebar.querySelector(".selection :is(button, input, textarea, [tabindex], img, dl.is-tray, details)"),
+  ).toBeNull();
+
+  // 只有作者、角色、作品是共同的：上面已经写了，不再说没有共同标签。
+  common = names;
+  await emit("state-changed", { topics: ["library-images"] });
+  await waitFor(() => expect(within(sidebar).queryByText("共同")).toBeNull());
+  expect(list("作者").textContent).toBe("画师甲");
+  expect(within(sidebar).queryByText("暂无共同标签")).toBeNull();
 });
 
 it("切换图集时忽略迟到的共同标签，空交集显示空状态", async () => {
@@ -147,4 +192,39 @@ it("参考组多时，右键“加入参考组…”打开可查找的名单，�
   );
   expect(screen.queryByRole("combobox", { name: "查找参考组" })).toBeNull();
   expect(document.activeElement).toBe(card("a"));
+});
+
+it.each(["outside", "topbar", "switch", "stack"])("收起后只删除图集第 1 页和旁边选中的图片（%s）", async (close) => {
+  const makeCard = (id: string) => workspaceCard({ id, width: 100, height: 100 });
+  const pages = ["cover", "p1", "p2"].map(makeCard);
+  const second = ["second", "last"].map(makeCard);
+  const cards = [
+    { ...pages[0], set: { key: "first", pages } },
+    makeCard("other"),
+    { ...second[0], set: { key: "second", pages: second } },
+  ];
+  backend(library, clean, {
+    workspace_browse: () => ({
+      cards,
+      total: cards.length,
+      images: 6,
+      nextCursor: null,
+      status: { revision: "fixture-0", libraries: [] },
+    }),
+  });
+  render(<App />);
+  const badge = await screen.findByRole("button", { name: "3 张" });
+  const adjacent = close === "stack" ? "second" : "other";
+  if (close !== "outside") fireEvent.keyDown(card(adjacent), { key: " " });
+  fireEvent.click(badge);
+  await waitFor(() => expect(card("p1")).toBeTruthy());
+  fireEvent.click(card("cover"), { ctrlKey: close !== "outside" });
+  if (close === "outside") fireEvent.click(card("other"), { ctrlKey: true });
+  else if (close === "switch") fireEvent.click(screen.getByRole("button", { name: "2 张" }));
+  else fireEvent.pointerDown(document.querySelector(".topbar")!, { clientX: 400 });
+  await waitFor(() => expect(card("p1")).toBeNull());
+  fireEvent.click(within(await bar()).getByRole("button", { name: "移到回收站，Del" }));
+  await waitFor(() => expect(sent("edit")).toHaveLength(1));
+  const ids = close === "stack" ? ["cover", "second", "last"] : ["cover", "other"];
+  expect(sent("edit")[0]).toMatchObject({ ids, edits: [{ kind: "delete" }] });
 });

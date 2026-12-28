@@ -90,6 +90,7 @@ pub(super) struct OwnedImport {
     folder_name: Option<String>,
     // Taken only to move the task or report into the next phase.
     phase: Option<ImportPhase>,
+    undo_writer: Option<std::sync::Weak<Library>>,
 }
 
 enum ImportPhase {
@@ -330,14 +331,19 @@ impl DeviceLibraries {
         };
         self.writers
             .insert(destination.library_id.clone(), library.clone());
+        let undo_writer = destination
+            .folder_id
+            .as_ref()
+            .map(|_| Arc::downgrade(&library));
         let task = library
-            .import_to(source, options, &destination)
+            .import_owned(source, options, &destination)
             .map_err(DeviceLibraryError::Library)?;
         let id = task.id().to_owned();
         self.tasks.insert(
             id.clone(),
             OwnedImport {
                 task_id: id.clone(),
+                undo_writer,
                 destination,
                 library_name: library.info().name.clone(),
                 folder_name,
@@ -349,6 +355,50 @@ impl DeviceLibraries {
             },
         );
         Ok(id)
+    }
+
+    /// Consume a completed receipt once. Only the original registered writer
+    /// has the transaction-local evidence needed to reverse its contributions.
+    pub(crate) fn undo_import_batch(
+        &mut self,
+        library_id: &str,
+        task_id: &str,
+        groups: &dyn crate::reference_groups::ReferenceGroupUsage,
+        visible: impl Fn(&str) -> bool + Send + 'static,
+    ) -> Result<crate::library::ImportUndoResult, DeviceLibraryError> {
+        let task = self
+            .tasks
+            .get_mut(task_id)
+            .ok_or(DeviceLibraryError::StaleLibrary)?;
+        task.check_owner(library_id)?;
+        task.settle(false);
+        let ImportPhase::Complete { content, .. } = task.phase() else {
+            return Err(DeviceLibraryError::StaleLibrary);
+        };
+        let writer = task
+            .undo_writer
+            .as_ref()
+            .and_then(std::sync::Weak::upgrade)
+            .ok_or(DeviceLibraryError::StaleLibrary)?;
+        let ids: Vec<_> = content
+            .report
+            .items
+            .iter()
+            .filter_map(|item| item.outcome.image_id().map(str::to_owned))
+            .collect();
+        let destination = task.destination.clone();
+        if !Arc::ptr_eq(&writer, &self.write(library_id)?) {
+            return Err(DeviceLibraryError::StaleLibrary);
+        }
+        let used = groups
+            .groups_using(library_id, &ids)
+            .map_err(|e| DeviceLibraryError::Library(crate::library::Error::reference_groups(e)))?
+            .into_iter()
+            .flat_map(|g| g.image_ids)
+            .collect();
+        writer
+            .undo_import(&destination, task_id.to_owned(), used, visible)
+            .map_err(DeviceLibraryError::Library)
     }
 
     pub fn cancel_import(&self, library_id: &str, task_id: &str) -> Result<(), DeviceLibraryError> {
@@ -388,6 +438,11 @@ impl DeviceLibraries {
         if let Some(task) = self.tasks.get_mut(task_id) {
             task.check_owner(library_id)?;
             task.check_dismissible()?;
+            if let Some(writer) = task.undo_writer.as_ref().and_then(std::sync::Weak::upgrade) {
+                writer
+                    .forget_import(task_id.to_owned())
+                    .map_err(DeviceLibraryError::Library)?;
+            }
         }
         if self
             .import_preview

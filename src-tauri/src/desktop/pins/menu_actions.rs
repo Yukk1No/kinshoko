@@ -4,6 +4,7 @@ use super::*;
 use kinshoko_core::desktop::PinNotice;
 
 use crate::blocking;
+use crate::desktop::clipboard::CopyRequest;
 
 pub(super) const ACTION_FLIP_H: &str = "flipH";
 pub(super) const ACTION_FLIP_V: &str = "flipV";
@@ -68,7 +69,17 @@ pub(super) fn native_menu(
     });
 }
 
-/// 选了钉图菜单里的一项：先收起菜单窗口（焦点交回钉图），再在别的线程上做这件事。
+/// 做完菜单仍开着的几项：菜单顶部凹槽里的翻转、旋转与透明度，画师看着钉图接着调。
+/// 与页面 `src/desktop/pinMenuQueue.ts` 的 `keepsMenuOpen` 一致。
+fn keeps_menu_open(action: &str) -> bool {
+    matches!(
+        action,
+        ACTION_FLIP_H | ACTION_FLIP_V | ACTION_ROTATE_CW | ACTION_ROTATE_CCW
+    ) || action.starts_with(ACTION_OPACITY)
+}
+
+/// 选了钉图菜单里的一项，在别的线程上做这件事。翻转、旋转与透明度不动菜单窗口（[`keeps_menu_open`]）；
+/// 其余的先收起菜单窗口（焦点交回打开菜单之前的程序）。
 /// 不是此刻打开着的那一次菜单（已经关掉、又开了新的）时不做。返回要在钉图上提示什么，
 /// 菜单页面按界面语言写好后经 [`show_pin_notice`] 交回。
 #[tauri::command]
@@ -78,8 +89,33 @@ pub async fn pin_menu_action(
     action: String,
     generation: u32,
 ) -> Result<Option<PinNotice>, CommandError> {
-    if super::super::menu::close(&app, generation).as_deref() != Some(pin.as_str()) {
+    let menu_pin = if keeps_menu_open(&action) {
+        super::super::menu::current(&app)
+            .filter(|open| open.generation == generation)
+            .map(|open| open.menu.pin)
+    } else {
+        super::super::menu::close(&app, generation)
+    };
+    if menu_pin.as_deref() != Some(pin.as_str()) {
         return Ok(None);
+    }
+    if action == ACTION_COPY {
+        // A pin copy supersedes pending image copies before any worker can run.
+        let request = CopyRequest::begin();
+        return blocking::command(move || {
+            let capture_id = lock(&state(&app).pins)
+                .get(&pin)
+                .and_then(|r| r.capture_id.clone());
+            let copied = match capture_id {
+                Some(capture_id) => copy_capture_image(&app, &capture_id, request),
+                None => copy_reference_pin(&app, &pin, request),
+            };
+            Ok(Some(match copied {
+                Ok(()) => PinNotice::Copied,
+                Err(e) => e.into(),
+            }))
+        })
+        .await;
     }
     let trace = if action == ACTION_CLOSE {
         pin_shell::trace::Trace::menu_close()
@@ -158,19 +194,6 @@ pub(super) fn menu_action(app: &AppHandle, pin: &str, action: &str) -> Option<Pi
             request_collection(app, &capture_id);
             Some(PinNotice::ChooseSaveLocation)
         }
-        ACTION_COPY => {
-            let capture_id = lock(&state(app).pins)
-                .get(pin)
-                .and_then(|r| r.capture_id.clone());
-            let copied = match capture_id {
-                Some(capture_id) => copy_capture_image(app, &capture_id),
-                None => copy_reference_pin(app, pin),
-            };
-            Some(match copied {
-                Ok(()) => PinNotice::Copied,
-                Err(e) => e.into(),
-            })
-        }
         _ => None,
     }
 }
@@ -189,19 +212,25 @@ fn open_pin_request(saved: &SavedPin, copy_blocked: bool) -> Result<OpenInKinsho
 pub(in crate::desktop) fn copy_capture_image(
     app: &AppHandle,
     capture_id: &str,
+    request: CopyRequest<'_>,
 ) -> Result<(), CommandError> {
     let lease = lock(&state(app).history)
         .lease(capture_id)
         .ok_or_else(pin_capture_gone)?;
-    let image = image::open(lease.path())
+    let image = kinshoko_core::desktop::Screenshot::read_png(lease.path())
         .map_err(CommandError::system)?
-        .to_rgba8();
-    copy_to_clipboard(app, &image)
+        .into_srgb()
+        .map_err(kinshoko_core::desktop::CaptureError::from)?;
+    copy_to_clipboard(app, &image, request)
 }
 
 /// 复制资料库钉图（#289）：钉图显示的那一块原图像素（局部钉图只取局部，不带翻转旋转）。经浏览视角：
 /// 被封印、原文件不在时报错，剪贴板保持原样。会读文件。
-fn copy_reference_pin(app: &AppHandle, pin: &str) -> Result<(), CommandError> {
+fn copy_reference_pin(
+    app: &AppHandle,
+    pin: &str,
+    request: CopyRequest<'_>,
+) -> Result<(), CommandError> {
     let saved = lock(&state(app).store)
         .get(pin)
         .cloned()
@@ -209,7 +238,8 @@ fn copy_reference_pin(app: &AppHandle, pin: &str) -> Result<(), CommandError> {
     let PinContent::Reference {
         library_id,
         image_id,
-        ..
+        source_width,
+        source_height,
     } = &saved.content
     else {
         return Err(pin_closed());
@@ -226,16 +256,15 @@ fn copy_reference_pin(app: &AppHandle, pin: &str) -> Result<(), CommandError> {
         library_id,
         image_id,
         |source| {
-            let pixels = source.clipboard_pixels(image_id)?;
             let pixels = match saved.crop {
-                Some(c) => {
-                    image::imageops::crop_imm(&pixels, c.x, c.y, c.width, c.height).to_image()
+                Some(crop) => {
+                    source.clipboard_pixels_crop(image_id, (*source_width, *source_height), crop)?
                 }
-                None => pixels,
+                None => source.clipboard_pixels(image_id)?,
             };
             super::super::clipboard::PreparedImage::prepare(&pixels)
         },
-        |_, prepared| prepared.commit(app),
+        |_, prepared| prepared.commit_for(app, request),
     )
 }
 
@@ -243,6 +272,32 @@ fn copy_reference_pin(app: &AppHandle, pin: &str) -> Result<(), CommandError> {
 mod tests {
     use super::*;
     use kinshoko_core::desktop::{PinVeils, Placement};
+
+    #[test]
+    fn only_turning_and_opacity_keep_the_menu_open() {
+        for action in [
+            ACTION_FLIP_H,
+            ACTION_FLIP_V,
+            ACTION_ROTATE_CW,
+            ACTION_ROTATE_CCW,
+            "opacity:40",
+        ] {
+            assert!(keeps_menu_open(action), "{action}");
+        }
+        for action in [
+            ACTION_LOCK,
+            ACTION_ACTUAL_SIZE,
+            ACTION_COLLECT,
+            ACTION_COPY,
+            ACTION_CLOSE,
+            ACTION_REVEAL,
+            ACTION_OPEN,
+            ACTION_EDGE_HIDE,
+            ACTION_GROUP_MOVE,
+        ] {
+            assert!(!keeps_menu_open(action), "{action}");
+        }
+    }
 
     #[test]
     fn stale_open_dispatch_rejects_a_reference_pin_that_safe_mode_blocks() {

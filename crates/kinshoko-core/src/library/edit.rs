@@ -1,6 +1,8 @@
 //! 整理参考图：一次批量编辑若干张图，返回重新计算后的详情（#42 `edit(ids, 编辑列表)`）；
 //! 以及查看单张时的详情 `image(id)`。
 
+use std::collections::HashSet;
+
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -48,16 +50,14 @@ pub struct FolderMove {
     pub before: Vec<FolderPlace>,
 }
 
-/// 一张图与一个文件夹的关系。
+/// 一张图与一个文件夹的关系。没有放入时刻表示不在里面，没有人工决定表示归属跟随 Eagle 重导。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct FolderPlace {
     pub folder_id: String,
-    /// 放进来的时刻；不在里面时为空。
     #[ts(type = "number | null")]
     pub added_at: Option<i64>,
-    /// 画师决定过的归属；为空时归属跟随 Eagle 重导。
     pub decided: Option<bool>,
 }
 
@@ -140,19 +140,34 @@ pub(super) fn edit(
     ids: &[String],
     edits: &[ImageEdit],
 ) -> Result<Vec<ImageDetail>, Error> {
-    edit_in(inner, ids, edits, false)
+    edit_with(inner, ids, edits, false, |tx, lens, ids| {
+        ids.iter().map(|id| detail(tx, lens, id)).collect()
+    })
 }
 
-/// 同 [`edit`]；`unscoped` 时不经浏览视角，安全模式下被封印的图也能改（订阅移图用，#461）。
+/// 同 [`edit`]，但不回读详情；`unscoped` 时不经浏览视角，安全模式下被封印的图也能改（订阅移图用，#461）。
 pub(super) fn edit_in(
     inner: &Inner,
     ids: &[String],
     edits: &[ImageEdit],
     unscoped: bool,
-) -> Result<Vec<ImageDetail>, Error> {
-    let mut ids = ids.to_vec();
+) -> Result<(), Error> {
+    edit_with(inner, ids, edits, unscoped, |_, _, _| Ok(()))
+}
+
+fn edit_with<T: Send + 'static>(
+    inner: &Inner,
+    ids: &[String],
+    edits: &[ImageEdit],
+    unscoped: bool,
+    finish: impl FnOnce(&Connection, &str, &[String]) -> Result<T, Error> + Send + 'static,
+) -> Result<T, Error> {
     let mut seen = std::collections::HashSet::new();
-    ids.retain(|id| seen.insert(id.clone()));
+    let ids: Vec<_> = ids
+        .iter()
+        .filter(|id| seen.insert(id.as_str()))
+        .cloned()
+        .collect();
     let edits = edits.to_vec();
     // 删除与恢复改变标签计数：词表修订号随之前进。人工分级跨过安全模式范围时，安全模式下
     // 可见的词表也变了，同样前进（见下方 `resealed`）。
@@ -186,9 +201,7 @@ pub(super) fn edit_in(
         if resealed {
             effects.resealed();
         }
-        ids.iter()
-            .map(|id| detail(tx, &lens, id))
-            .collect::<Result<Vec<_>, _>>()
+        finish(tx, &lens, &ids)
     })
 }
 
@@ -200,7 +213,8 @@ fn record_folder_decision(
     member: bool,
 ) -> Result<(), Error> {
     let mut stmt = conn.prepare_cached(
-        "INSERT INTO folder_decision (folder_id, image_id, member) VALUES (?1, ?2, ?3)
+        "INSERT INTO folder_decision (folder_id, image_id, member)
+         SELECT ?1, id, ?3 FROM image WHERE id = ?2 AND (?3 = 0 OR deleted_at IS NULL)
          ON CONFLICT (folder_id, image_id) DO UPDATE SET member = excluded.member",
     )?;
     for id in ids {
@@ -217,14 +231,18 @@ pub(super) fn move_to_folder(
     folder_id: &str,
     from: Option<&str>,
 ) -> Result<Vec<FolderMove>, Error> {
-    let mut ids = ids.to_vec();
-    let mut seen = std::collections::HashSet::new();
-    ids.retain(|id| seen.insert(id.clone()));
+    let mut seen = HashSet::new();
+    let ids: Vec<_> = ids
+        .iter()
+        .filter(|id| seen.insert(id.as_str()))
+        .cloned()
+        .collect();
     let folder_id = folder_id.to_owned();
     let from = from.map(str::to_owned);
     let changed = ids.clone();
     let mode = inner.safe();
-    let lens = lens::lens_filter(mode);
+    // 加入文件夹不接收回收站里的图，移出原归属前要在同一事务里核对整批。
+    let lens = format!("image.deleted_at IS NULL AND ({})", lens::lens_filter(mode));
     inner.commit(move |tx, effects| {
         effects.list_stale();
         effects.images(changed);
@@ -233,16 +251,22 @@ pub(super) fn move_to_folder(
         }
         super::capture_move::require_unreserved(tx, &ids)?;
         folders::ensure_folder(tx, &folder_id)?;
+        // 整批只展开一次，目标在这一支里时保留它。
+        let mut branch = HashSet::new();
         if let Some(from) = &from {
             folders::ensure_folder(tx, from)?;
+            let mut stmt = tx.prepare_cached(
+                "WITH RECURSIVE subtree(id) AS (
+                    SELECT ?1 UNION ALL SELECT f.id FROM folder f JOIN subtree s ON f.parent_id = s.id
+                 ) SELECT id FROM subtree WHERE id <> ?2",
+            )?;
+            branch = stmt.query_map(params![from, folder_id], |row| row.get(0))?
+                .collect::<Result<HashSet<String>, _>>()?;
         }
         let mut moves = Vec::new();
         for id in &ids {
             let target = place(tx, &folder_id, id)?;
-            let mut before = match &from {
-                Some(from) => leaving(tx, from, id, &folder_id)?,
-                None => Vec::new(),
-            };
+            let mut before = leaving(tx, &branch, id)?;
             let image = std::slice::from_ref(id);
             for left in &before {
                 let edit = ImageEdit::RemoveFromFolder {
@@ -283,28 +307,33 @@ fn place(conn: &Connection, folder_id: &str, image_id: &str) -> Result<FolderPla
     })?)
 }
 
-/// 这张图在 `from` 那一支里、除 `keep` 以外的归属。
+/// 只看这张图已有的归属，连同原来的人工决定一起读出。
 fn leaving(
     conn: &Connection,
-    from: &str,
+    branch: &HashSet<String>,
     image_id: &str,
-    keep: &str,
 ) -> Result<Vec<FolderPlace>, Error> {
+    if branch.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut stmt = conn.prepare_cached(
-        "WITH RECURSIVE subtree(id) AS (
-            SELECT ?1 UNION ALL SELECT f.id FROM folder f JOIN subtree s ON f.parent_id = s.id
-         )
-         SELECT folder_id FROM folder_member
-         WHERE image_id = ?2 AND folder_id <> ?3 AND folder_id IN (SELECT id FROM subtree)
-         ORDER BY folder_id",
+        "SELECT m.folder_id, m.added_at, d.member FROM folder_member m
+         LEFT JOIN folder_decision d USING (folder_id, image_id)
+         WHERE m.image_id = ?1 ORDER BY m.folder_id",
     )?;
-    let folders = stmt
-        .query_map(params![from, image_id, keep], |row| row.get(0))?
-        .collect::<Result<Vec<String>, _>>()?;
-    folders
-        .iter()
-        .map(|folder_id| place(conn, folder_id, image_id))
-        .collect()
+    let mut rows = stmt.query([image_id])?;
+    let mut before = Vec::new();
+    while let Some(row) = rows.next()? {
+        let folder_id: String = row.get(0)?;
+        if branch.contains(&folder_id) {
+            before.push(FolderPlace {
+                folder_id,
+                added_at: row.get(1)?,
+                decided: row.get(2)?,
+            });
+        }
+    }
+    Ok(before)
 }
 
 /// 撤销 [`move_to_folder`]：动过的归属连同放入时刻和“画师决定过”的记录都回到之前的样子，
@@ -359,7 +388,7 @@ fn apply(
             folders::ensure_folder(conn, folder_id)?;
             let mut stmt = conn.prepare_cached(
                 "INSERT OR IGNORE INTO folder_member (folder_id, image_id, added_at)
-                 VALUES (?1, ?2, ?3)",
+                 SELECT ?1, id, ?3 FROM image WHERE id = ?2 AND deleted_at IS NULL",
             )?;
             let now = now_ms();
             for id in ids {
@@ -502,4 +531,92 @@ pub(super) fn detail(conn: &Connection, lens: &str, id: &str) -> Result<ImageDet
         versions: ImageVersions { previous, newer },
         tagging_failure: tagging_state::failure_of(conn, id)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn batch_edit_skips_detail_but_commits_the_same_effects() {
+        use crate::library::{Library, LibraryEvent};
+        let dir = tempfile::tempdir().unwrap();
+        let library = Library::create(&dir.path().join("lib"), "test").unwrap();
+        // Shadow the detail-only source table on the writer connection.
+        library.inner.commit(|tx, _| {
+            tx.execute_batch("INSERT INTO image
+                (id, sha256, size, format, rel_path, width, height, orientation, original_name, imported_at)
+                VALUES ('a', 'hash', 1, 'png', 'a.png', 1, 1, 1, 'a.png', 0);
+                CREATE TEMP TABLE image_source (image_id TEXT)")?;
+            Ok(())
+        }).unwrap();
+        let events = library.events();
+        let revision = library.vocabulary_revision().unwrap();
+        let ids = ["a".to_owned(), "a".to_owned()];
+        assert!(library.edit(&ids, &[ImageEdit::Delete]).is_err());
+        assert_eq!(library.sidebar().unwrap().trash, 0);
+        assert!(events.try_recv().is_err());
+        assert!(
+            library
+                .edit_batch(
+                    &ids,
+                    &[
+                        ImageEdit::Delete,
+                        ImageEdit::AddToFolder {
+                            folder_id: "missing".into()
+                        },
+                    ]
+                )
+                .is_err()
+        );
+        assert_eq!(library.sidebar().unwrap().trash, 0);
+        assert_eq!(library.vocabulary_revision().unwrap(), revision);
+        assert!(events.try_recv().is_err());
+        library.edit_batch(&ids, &[ImageEdit::Delete]).unwrap();
+        assert_eq!(library.sidebar().unwrap().trash, 1);
+        assert_eq!(library.vocabulary_revision().unwrap(), revision + 1);
+        assert!(matches!(
+            events.try_recv(),
+            Ok(LibraryEvent::ListStale { .. })
+        ));
+        assert!(
+            matches!(events.try_recv(), Ok(LibraryEvent::ImagesChanged { image_ids, .. }) if image_ids == ["a"])
+        );
+        assert!(
+            matches!(events.try_recv(), Ok(LibraryEvent::VocabularyChanged { revision: r, .. }) if r == revision + 1)
+        );
+        assert!(events.try_recv().is_err());
+    }
+
+    #[test]
+    fn add_to_folder_rechecks_trash_before_writing_membership_and_decision() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch(
+            "CREATE TABLE folder (id TEXT PRIMARY KEY);
+             CREATE TABLE image (id TEXT PRIMARY KEY, deleted_at INTEGER, eagle_initial_trash INTEGER);
+             CREATE TABLE folder_member (folder_id TEXT, image_id TEXT, added_at INTEGER);
+             INSERT INTO folder VALUES ('f');
+             INSERT INTO image (id) VALUES ('a'), ('b');",
+        )
+        .unwrap();
+        db.execute_batch(include_str!("migrations/0077_folder_decision.sql"))
+            .unwrap();
+        let ids = ["a".to_owned(), "b".to_owned()];
+        let edit = |ids: &[String], edit| {
+            apply(&db, ids, &edit, SafeModeScope::default()).unwrap();
+        };
+        edit(&ids[..1], ImageEdit::Delete);
+        edit(
+            &ids,
+            ImageEdit::AddToFolder {
+                folder_id: "f".into(),
+            },
+        );
+        edit(&ids[..1], ImageEdit::Restore);
+        for table in ["folder_member", "folder_decision"] {
+            let sql = format!("SELECT group_concat(image_id) FROM {table}");
+            let written: String = db.query_row(&sql, [], |r| r.get(0)).unwrap();
+            assert_eq!(written, "b");
+        }
+    }
 }

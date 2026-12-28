@@ -33,6 +33,32 @@ it("Ctrl+A 后移到回收站，涵盖图片墙还未加载的图片", async () 
   await waitFor(() => expect(frozenTrash()).toEqual(ids));
 });
 
+it("全选后候选读取失败，回车不读取整批目标也不改标签", async () => {
+  const cards = Array.from({ length: 501 }, (_, i) => workspaceCard({ id: `p${i}`, width: 100, height: 100 }));
+  backend(library, clean, {
+    workspace_browse: () => ({
+      cards: cards.slice(0, 500),
+      total: cards.length,
+      nextCursor: "next",
+      status: { revision: "fixture-0", libraries: [] },
+    }),
+    ...frozenFixture(() => cards),
+    workspace_library_candidates: () => Promise.reject({ code: "libraryMoveBusy" }),
+    edit_tags: null,
+  });
+  render(<App />);
+  await screen.findAllByRole("img");
+  fireEvent.keyDown(card("p0"), { key: "a", ctrlKey: true });
+  await screen.findByText("全选时不统计每个标签有几张。");
+  const input = screen.getByRole("combobox", { name: "标签名" });
+  fireEvent.change(input, { target: { value: "猫" } });
+  await screen.findByText(/无法读取标签/);
+  fireEvent.keyDown(input, { key: "Enter" });
+  await act(async () => {});
+  expect(sent("workspace_selection_action_chunk")).toEqual([]);
+  expect(sent("edit_tags")).toEqual([]);
+});
+
 it("浏览结果刷新后保留仍匹配的未加载选择，不选中新加入的图", async () => {
   const ids = Array.from({ length: 502 }, (_, i) => `p${i}`);
   let visible = ids;
@@ -349,3 +375,36 @@ const bar = () =>
     if (!toolbar) throw new Error("多选悬浮栏不在");
     return toolbar;
   });
+
+it("范围选中 1,600 张后滚到选区外，点空白清空整个选区", async () => {
+  const cards = Array.from({ length: 4000 }, (_, i) => workspaceCard({ id: `p${i}`, width: 100, height: 100 }));
+  backend(library, clean, {
+    workspace_browse: () => ({
+      cards,
+      total: cards.length,
+      nextCursor: null,
+      status: { revision: "fixture-0", libraries: [] },
+    }),
+    ...frozenFixture(() => cards),
+  });
+  render(<App />);
+  await waitFor(() => expect(card("p0")).toBeTruthy());
+  const wall = document.querySelector<HTMLElement>(".wall")!;
+  const canvas = wall.querySelector<HTMLElement>(".wall-canvas")!;
+  const scrollTo = (index: number) => {
+    wall.scrollTop = (parseFloat(canvas.style.height) * index) / cards.length;
+    fireEvent.scroll(wall);
+  };
+  pick("p0");
+  scrollTo(1599);
+  fireEvent.click(card("p1599"), { shiftKey: true });
+  expect(await within(await bar()).findByText("已选 1,600 张")).toBeTruthy();
+  await act(async () => scrollTo(3600));
+  expect(card("p3600")).toBeTruthy();
+  expect(canvas.querySelector('[aria-selected="true"]')).toBeNull();
+  fireEvent.click(canvas, { ctrlKey: true });
+  expect(within(await bar()).getByText("已选 1,600 张")).toBeTruthy();
+  fireEvent.click(canvas);
+  expect(sent("workspace_selection_release")).toHaveLength(1);
+  await waitFor(() => expect(selectionBar()).toBeNull());
+});

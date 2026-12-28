@@ -95,10 +95,13 @@ export type WallCardAdapter<T extends WallItem> = {
 
 export type WallSelectionConfig<T extends WallItem> = {
   selected: ReadonlySet<string>;
+  /** Total across all items when selected only contains the current window. */
+  selectedCount?: number;
   onSelectionChange: (next: Set<string>) => void;
   /** Return true to handle a contiguous span before the local selection is expanded. */
   onSpan?: (first: number, last: number, edit: "replace" | "include" | "exclude" | "toggle") => boolean;
-  preserveTraySelection?: boolean;
+  /** Resolve the selection while tray items are still distinct. An outside click supplies its new selection. */
+  onTrayCloseSelection?: (next?: Set<string>) => void;
   onSelectAll?: () => boolean;
   canActOnSelection?: () => boolean;
   onActivate: (item: T) => void;
@@ -168,6 +171,12 @@ export type MasonryWallProps<T extends WallItem> = {
   gap?: number;
   pad?: number;
   capRatio?: number | null;
+  /**
+   * Leave the top-left cell empty at this height-to-width ratio (see `LayoutOptions.lead`), for something the caller draws there.
+   * Single-section walls only. The items make room with the usual reflow motion. A wall already scrolled down keeps its
+   * layout, so the pictures in view do not move.
+   */
+  lead?: number | null;
   overscan?: number;
   /** Fetch a distant landing's visible cards first, then fill its normal scroll buffer. */
   prioritizeScrollLanding?: boolean;

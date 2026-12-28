@@ -21,11 +21,14 @@ import {
 } from "../ipc";
 import { CheckAction, CheckItem, CheckList } from "../ui/Checkbox";
 import { AlertDialog, DialogShell } from "../ui/DialogShell";
+import { nameEditKey } from "../ui/NameInput";
+import { RetryNotice } from "../ui/RetryNotice";
 import { SettingsSubpage } from "../ui/SettingsList";
 import { WarnIcon } from "../ui/WarnIcon";
-import { stampText } from "../settings/SnapshotRestore";
+import { stampText, useRestoreRegistration } from "../settings/SnapshotRestore";
 import { rememberViewerBackground } from "../viewer/background";
-import { DoneView, ReplacePreview, type Done, type SettingsOutcome } from "./BackupFileResult";
+import { ReplacePreview, type Done } from "./BackupFileResult";
+import { RestoreOutcome, type SettingsOutcome } from "./RestoreOutcome";
 import { OpenRestoredCopy } from "./OpenRestoredCopy";
 import { RestoreProgress } from "./RestoreProgress";
 import { isErrorCode } from "../ipc/commandError";
@@ -54,7 +57,8 @@ export function BackupFileRestore({
 }) {
   const { t } = useTranslation("backup", { keyPrefix: "file" });
   const ids = useId();
-  const { preview, copies } = view;
+  const { preview } = view;
+  const [copies, setCopies] = useState(view.copies);
   const { snapshot } = preview;
   // 设置里的这一页是自己关的（返回、取消、完成）：焦点回到进来的“选文件”按钮。切到别的分页不经过这里，焦点跟着分页走。
   const onClose = () => {
@@ -62,10 +66,14 @@ export function BackupFileRestore({
     flushSync(props.onClose);
     document.querySelector<HTMLElement>('[data-subpage-entry="backupFile"]')?.focus();
   };
-  const [askCopies, setAskCopies] = useState(copies.libraries.length + copies.groups.length > 0);
+  const existing = [...copies.libraries, ...copies.waiting.flatMap((r) => r.libraries), ...copies.groups];
+  const pendingCopy = copies.waiting[0];
+  const [askCopies, setAskCopies] = useState(existing.length > 0);
   // `name` 是画师改的名字，空字符串表示用默认名。
   const [libraries, setLibraries] = useState(() =>
-    Object.fromEntries(snapshot.libraries.map((l) => [l.id, { on: true, name: "", editing: false }])),
+    Object.fromEntries(
+      snapshot.libraries.map((l) => [l.id, { on: true, name: "", beforeEdit: null as string | null }]),
+    ),
   );
   const [groups, setGroups] = useState(() => Object.fromEntries(snapshot.groups.map((g) => [g.id, true])));
   const [settings, setSettings] = useState(preview.settings && view.settingsDefault);
@@ -101,30 +109,44 @@ export function BackupFileRestore({
     into,
     chosenLibraries.map((l) => ({ id: l.id, name: l.name, chosen: libraries[l.id].name.trim() || null })),
   ]);
-  const [plan, setPlan] = useState<{ request: string; names: Map<string, PlannedName> } | null>(null);
+  const [retry, setRetry] = useState(0);
+  // 即使改回同一个名字，也只认这一轮核对的结果。
+  const request = useMemo(() => ({ key: nameRequest, retry }), [nameRequest, retry]);
+  const [plan, setPlan] = useState<{
+    request: typeof request;
+    names?: Map<string, PlannedName>;
+    error?: string;
+  } | null>(null);
+  const editingName = useEffectEvent(() => Object.values(libraries).some((l) => l.beforeEdit !== null));
   const planSeq = useRef(0);
   useEffect(() => {
     if (done) return;
+    const [dir, requests] = JSON.parse(request.key);
+    if (!requests.length) return;
     const seq = ++planSeq.current;
-    const [dir, requests] = JSON.parse(nameRequest);
-    planRestoreNames(dir, requests).then(
-      (names) => {
-        if (seq === planSeq.current) setPlan({ request: nameRequest, names: new Map(names.map((n) => [n.id, n])) });
-      },
-      (e) => {
-        if (seq === planSeq.current) setError(errorText(e));
-      },
-    );
-  }, [nameRequest, done]);
+    const check = async () => {
+      try {
+        const names = await planRestoreNames(dir, requests);
+        if (seq === planSeq.current) setPlan({ request, names: new Map(names.map((n) => [n.id, n])) });
+      } catch (e) {
+        if (seq === planSeq.current) setPlan({ request, error: errorText(e) });
+      }
+    };
+    const timer = editingName() ? window.setTimeout(check, 200) : undefined;
+    if (timer === undefined) void check();
+    return () => {
+      window.clearTimeout(timer);
+      planSeq.current++;
+    };
+  }, [request, done]);
   const reportBusy = useEffectEvent((now: boolean) => onBusyChange?.(now));
   useEffect(() => {
     reportBusy(busy);
     return () => reportBusy(false);
   }, [busy]);
-  const planned = (id: string) => plan?.names.get(id);
-  const namesReady =
-    chosenLibraries.length === 0 ||
-    (plan?.request === nameRequest && chosenLibraries.every((l) => !planned(l.id)?.taken));
+  const currentPlan = plan?.request === request ? plan : null;
+  const planned = (id: string) => currentPlan?.names?.get(id);
+  const namesReady = chosenLibraries.length === 0 || chosenLibraries.every((l) => planned(l.id)?.taken === false);
   const ready = !busy && missing.size === 0 && (content || settings) && (!content || into !== null) && namesReady;
   const setLibrary = (id: string, change: Partial<(typeof libraries)[string]>) =>
     setLibraries((all) => ({ ...all, [id]: { ...all[id], ...change } }));
@@ -167,8 +189,9 @@ export function BackupFileRestore({
     }
   };
 
+  const needsConfirmation = settings && !view.settingsDefault;
   const restore = async () => {
-    if (!settings || view.settingsDefault) return run(settings);
+    if (!needsConfirmation) return run(settings);
     // 本机改过偏好：先读出包里的偏好，列出替换后的结果再确认。
     setBusy(true);
     setError(null);
@@ -205,41 +228,95 @@ export function BackupFileRestore({
     }
   };
 
+  const waiting = pendingCopy ?? done?.report?.unregistered ?? null;
+  const joining = useRestoreRegistration(
+    waiting,
+    (unregistered) => {
+      if (pendingCopy) {
+        // 重开备份时也按批次补登记。只把这次加入的移到可打开的副本里。
+        const added = pendingCopy.libraries.filter((l) => !unregistered?.libraries.some((left) => left.id === l.id));
+        setCopies({
+          ...copies,
+          libraries: [...added, ...copies.libraries],
+          waiting: [...(unregistered ? [unregistered] : []), ...copies.waiting.slice(1)],
+        });
+      } else {
+        setDone((d) => d && { ...d, report: d.report && { ...d.report, unregistered } });
+      }
+    },
+    (e) => setError(errorText(e)),
+  );
+  const settingsFailed = done?.settings?.ok === false;
+  const next = waiting
+    ? { label: t(joining.busy ? "adding" : "addToList"), run: () => void joining.run() }
+    : settingsFailed
+      ? { label: t("retrySettings"), run: () => void retrySettings() }
+      : null;
   const footer = done ? (
     <>
       <span className="k-grow" />
-      {/* “恢复”按钮恢复时被禁用、完成后被换掉，焦点交给下一步；key 让它新挂载而不是复用“取消”的节点。 */}
-      <button key="done" type="button" className="k-btn is-primary" disabled={busy} onClick={onClose} autoFocus>
-        <span className="k-label">{t("done")}</span>
+      {/* 还差一步时，那一步是主按钮；图库没加入列表的可以留到以后，侧栏里一直有它。
+          “恢复”按钮恢复时被禁用、完成后被换掉，焦点交给下一步；key 让每一步的按钮新挂载，焦点跟着走。 */}
+      {next && (
+        <button key="close" type="button" className="k-btn is-quiet" disabled={busy || joining.busy} onClick={onClose}>
+          <span className="k-label">{t(waiting ? "later" : "done")}</span>
+        </button>
+      )}
+      {/* 两步都没做完时各有各的按钮：图库一直加不进列表，也不挡住重试设置（ADR 0021）。 */}
+      {waiting && settingsFailed && (
+        <button type="button" className="k-btn" disabled={busy || joining.busy} onClick={() => void retrySettings()}>
+          <span className="k-label">{t("retrySettings")}</span>
+        </button>
+      )}
+      <button
+        key={waiting ? (settingsFailed ? "add" : "add-only") : next ? "settings" : "done"}
+        type="button"
+        className={next ? "k-btn is-primary" : "k-btn is-quiet"}
+        disabled={busy || joining.busy}
+        onClick={next?.run ?? onClose}
+        autoFocus
+      >
+        <span className="k-label">{next?.label ?? t("done")}</span>
       </button>
     </>
   ) : askCopies ? (
     <>
       <span className="k-grow" />
-      <button type="button" className="k-btn" onClick={onClose}>
+      <button type="button" className="k-btn is-quiet" onClick={onClose}>
         <span className="k-label">{t("cancel")}</span>
       </button>
-      <OpenRestoredCopy libraries={copies.libraries} onClose={onClose} onError={setError} />
-      <button
-        type="button"
-        className="k-btn is-primary"
-        onClick={(e) => {
-          // 这个按钮会被换掉，下一步先选存放位置；只恢复偏好设置时直接勾选。
-          const dialog = e.currentTarget.closest<HTMLElement>(".k-dialog");
-          flushSync(() => setAskCopies(false));
-          (chooser.current ?? dialog?.querySelector<HTMLElement>('[role="checkbox"]'))?.focus();
-        }}
-      >
-        <span className="k-label">{t("newCopy")}</span>
-      </button>
+      {copies.libraries.length > 0 && <OpenRestoredCopy copies={copies} onClose={onClose} onError={setError} />}
+      {pendingCopy ? (
+        <button type="button" className="k-btn is-primary" disabled={joining.busy} onClick={() => void joining.run()}>
+          <span className="k-label">{t(joining.busy ? "adding" : "addToList")}</span>
+        </button>
+      ) : (
+        <button
+          type="button"
+          className="k-btn"
+          onClick={(e) => {
+            // 这个按钮会被换掉，下一步先选存放位置；只恢复偏好设置时直接勾选。
+            const dialog = e.currentTarget.closest<HTMLElement>(".k-dialog");
+            flushSync(() => setAskCopies(false));
+            (chooser.current ?? dialog?.querySelector<HTMLElement>('[role="checkbox"]'))?.focus();
+          }}
+        >
+          <span className="k-label">{t("newCopy")}</span>
+        </button>
+      )}
     </>
   ) : (
     <>
       <span className="k-grow" />
-      <button type="button" className="k-btn" disabled={busy} onClick={onClose}>
+      <button type="button" className="k-btn is-quiet" disabled={busy} onClick={onClose}>
         <span className="k-label">{t("cancel")}</span>
       </button>
-      <button type="button" className="k-btn is-primary" disabled={!ready} onClick={() => void restore()}>
+      <button
+        type="button"
+        className={needsConfirmation ? "k-btn" : "k-btn is-primary"}
+        disabled={!ready}
+        onClick={() => void restore()}
+      >
         <span className="k-label">{t("restore")}</span>
       </button>
     </>
@@ -249,11 +326,14 @@ export function BackupFileRestore({
   const body = (
     <>
       {done ? (
-        <DoneView done={done} busy={busy} onRetrySettings={() => void retrySettings()} />
+        <RestoreOutcome report={done.report} settings={done.settings} reason={joining.reason} again={joining.again} />
       ) : askCopies ? (
-        <p className="backup-file-copies">
-          {t("copies", { names: [...copies.libraries, ...copies.groups].map((c) => c.name).join(t("separator")) })}
-        </p>
+        <>
+          <p className="backup-file-copies">
+            {t("copies", { names: existing.map((c) => c.name).join(t("separator")) })}
+          </p>
+          {joining.reason && <p className="k-list-desc is-warn">{joining.reason}</p>}
+        </>
       ) : (
         <>
           {content && (
@@ -277,7 +357,7 @@ export function BackupFileRestore({
                     below={
                       state.on && (
                         <>
-                          {state.editing ? (
+                          {state.beforeEdit !== null ? (
                             <input
                               className="k-input"
                               aria-label={t("rename", { name: l.name })}
@@ -286,7 +366,15 @@ export function BackupFileRestore({
                               value={state.name}
                               autoFocus
                               onChange={(e) => setLibrary(l.id, { name: e.currentTarget.value })}
-                              onBlur={() => setLibrary(l.id, { editing: false })}
+                              onBlur={() => setLibrary(l.id, { beforeEdit: null })}
+                              onKeyDown={(e) => {
+                                const action = nameEditKey(e);
+                                if (!action) return;
+                                const row = e.currentTarget.parentElement;
+                                const name = action === "cancel" ? state.beforeEdit! : state.name;
+                                flushSync(() => setLibrary(l.id, { beforeEdit: null, name }));
+                                row?.querySelector("button")?.focus();
+                              }}
                             />
                           ) : (
                             <>
@@ -298,7 +386,10 @@ export function BackupFileRestore({
                                 tip={t("renameShort")}
                                 label={t("rename", { name: l.name })}
                                 onClick={() =>
-                                  setLibrary(l.id, { editing: true, name: state.name || (planned(l.id)?.name ?? "") })
+                                  setLibrary(l.id, {
+                                    beforeEdit: state.name,
+                                    name: state.name || (planned(l.id)?.name ?? ""),
+                                  })
                                 }
                               />
                             </>
@@ -322,6 +413,19 @@ export function BackupFileRestore({
                 );
               })}
             </CheckList>
+          )}
+          {chosenLibraries.length > 0 && !currentPlan && (
+            <p className="k-description" role="status">
+              {t("checkingNames")}
+            </p>
+          )}
+          {currentPlan?.error && (
+            <RetryNotice
+              variant="inline"
+              reason={currentPlan.error}
+              label={t("retryNames")}
+              onRetry={() => setRetry((n) => n + 1)}
+            />
           )}
           {snapshot.groups.length > 0 && (
             <CheckList className="backup-file-secondary" label={t("groups")} disabled={busy}>
@@ -410,10 +514,11 @@ export function BackupFileRestore({
       </AlertDialog>
     </>
   );
+  const title = done?.report?.groups.length && !done.report.libraries.length ? t("groupsTitle") : t("title");
   if (inSettings)
     return (
       <SettingsSubpage
-        title={t("title")}
+        title={title}
         description={description}
         back={t("backToBackup")}
         busy={busy}
@@ -429,7 +534,7 @@ export function BackupFileRestore({
       open
       purpose="form"
       busy={busy}
-      title={t("title")}
+      title={title}
       description={description}
       onOpenChange={(open) => {
         if (!open) onClose();

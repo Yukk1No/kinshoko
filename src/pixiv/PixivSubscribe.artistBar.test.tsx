@@ -99,7 +99,8 @@ describe("单画师页卷首名片", () => {
     await openYamada();
 
     expect(screen.getByRole("option", { name: "作品20，山田" })).toBeTruthy();
-    expect(hero()).toBeTruthy();
+    expect(hero().querySelector(".pw-identity[data-size=hero] .pw-avatar")?.textContent).toBe("山");
+    expect(hero().querySelector(".pw-dir-meta")?.textContent).toBeTruthy();
     expect(hero().textContent).toContain("山田");
     expect(hero().textContent).not.toContain("山田 太郎");
 
@@ -359,7 +360,7 @@ describe("单画师页卷首名片", () => {
     fireEvent.click(within(hero()).getByRole("button", { name: "关注" }));
     const followed = await within(hero()).findByRole("button", { name: "已关注" });
     await waitFor(() => expect(followed).toHaveProperty("disabled", false));
-    expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "77", on: true });
+    expect(fake.calls("subscription_set_follow")[0].args).toEqual({ userId: "77", on: true, private: false });
     expect(screen.queryByText("已关注「小林」")).toBeNull();
     expect(within(hero()).getByRole("button", { name: "订阅" })).toBeTruthy();
   });

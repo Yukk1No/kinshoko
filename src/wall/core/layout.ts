@@ -29,6 +29,11 @@ export type LayoutOptions = {
   padEnd?: number;
   /** Max height-to-width aspect ratio; null means uncapped. */
   capRatio: number | null;
+  /**
+   * Height-to-width ratio of a cell left empty in the top-left corner; the items flow around it and keep their indices.
+   * A single column reserves nothing: the whole wall would only move down.
+   */
+  lead?: number | null;
 };
 
 type PlacementOptions = Omit<LayoutOptions, "target"> & { columns: number };
@@ -85,7 +90,8 @@ function sameOptions(a: PlacementOptions, b: PlacementOptions): boolean {
     a.gap === b.gap &&
     a.pad === b.pad &&
     a.padEnd === b.padEnd &&
-    a.capRatio === b.capRatio
+    a.capRatio === b.capRatio &&
+    (a.lead ?? null) === (b.lead ?? null)
   );
 }
 
@@ -208,6 +214,7 @@ function placeMasonry(
   const columns = o.columns;
   const columnWidth = (inner - o.gap * (columns - 1)) / columns;
   const heights = new Array<number>(columns).fill(o.pad);
+  if (o.lead && columns > 1) heights[0] += columnWidth * o.lead + o.gap;
   const lanes: number[][] = Array.from({ length: columns }, () => []);
   const boxes: Box[] = new Array(items.length);
   const sizes = new Float64Array(items.length * 3);

@@ -1,50 +1,47 @@
-import type { ReactNode } from "react";
 import { Tags } from "kubai-icons-react/line";
+import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
+import { InspectorFit } from "../library/InspectorFit";
 
-type ReadOnlyTags = {
-  items: readonly { key: string; label: ReactNode }[];
-  loading?: boolean;
-  empty?: string;
-};
+const UNFIT = Symbol();
 
-/** 两面墙的详情正文。操作与可编辑属性由各页提供，只读标签始终使用同一列表。 */
+/**
+ * 同类对象详情的共用正文外壳：图库单图、图集、多选、全选与订阅页作品共用。
+ * 默认继承标本卡整体节奏（宽松 24 px、空间不足先收紧到 16 px、撑满纸底）。
+ * 传入 `fit` 时自动按内容变化重算高度；单图与多选由 `TagPanel` 内的 `useTagFold` 一并计算标签折档，不重复包裹。
+ */
 export function InspectorDetails({
   label,
+  fit = UNFIT,
   children,
-  tags,
 }: {
   label?: string;
+  fit?: unknown;
   children?: ReactNode;
-  tags?: ReadOnlyTags;
 }) {
   return (
-    <div className="selection" aria-label={label}>
-      {children}
-      {tags && (tags.loading || tags.items.length > 0 || tags.empty) && (
-        <InspectorTags busy={tags.loading}>
-          {tags.items.length > 0 ? (
-            <ul className="insp-chips">
-              {tags.items.map(({ key, label }) => (
-                <li key={key} className="insp-chip">
-                  {label}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            tags.empty && <p className="insp-file-meta">{tags.empty}</p>
-          )}
-        </InspectorTags>
-      )}
+    <div className="selection is-specimen" aria-label={label}>
+      {fit !== UNFIT ? <InspectorFit content={fit}>{children}</InspectorFit> : children}
     </div>
   );
 }
 
+/** 最上面的名字一栏：单图是作者或文件名，图集是共同的作者，选中几张时是张数，订阅作品是画师与作品名。`actions` 排在行尾。 */
+export function InspectorName({ actions, children }: { actions?: ReactNode; children: ReactNode }) {
+  return (
+    <header className="insp-name">
+      <div>{children}</div>
+      {actions}
+    </header>
+  );
+}
+
+/** 标签区。标题只给读屏：标签自己看得出是什么。 */
 export function InspectorTags({ busy = false, children }: { busy?: boolean; children: ReactNode }) {
   const { t } = useTranslation("tags");
   return (
     <section className="tag-panel insp-sec k-tags" aria-label={t("panel.label")} aria-busy={busy}>
-      <h4>
+      <h4 className="sr-only">
         <Tags size={13} aria-hidden="true" trigger="none" strokeWidth={2} />
         {t("panel.title")}
       </h4>
@@ -53,12 +50,10 @@ export function InspectorTags({ busy = false, children }: { busy?: boolean; chil
   );
 }
 
-/** 低频文件信息用原生披露控件，保留键盘开合与可访问的展开状态。 */
-export function InspectorMetadata({ summary, children }: { summary: ReactNode; children: ReactNode }) {
-  return (
-    <details className="insp-file-meta">
-      <summary>{summary}</summary>
-      {children}
-    </details>
-  );
+/**
+ * 浅暖沙事实托盘：图库单图与订阅作品（来源、位置、分级）、图库多选（文件夹、分级）与订阅多选（位置、分级）共用。
+ * 与一行内容直接相关的动作是行尾的 24 px 图标（`.insp-source-acts`），例如来源行尾的 pixiv 收藏与浏览器。
+ */
+export function InspectorTray({ children }: { children: ReactNode }) {
+  return <dl className="insp-facts is-tray">{children}</dl>;
 }

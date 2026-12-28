@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { foldIntoPrevious, onDeskGroupStarted, referenceGroup } from "../ipc";
 import { errorText } from "../ipc/commandError";
+import { listenGroup } from "../ipc/stateEvents";
 import { useToast } from "../ui/Toast";
 import { groupLabel } from "./groupLabel";
 
@@ -14,15 +15,16 @@ export function useDeskGroupStarted() {
   const { t } = useTranslation("desktop");
   const toast = useToast();
   useEffect(() => {
-    let live = true;
-    const unlisten = onDeskGroupStarted(({ groupId, previousId }) => {
-      void referenceGroup(previousId)
-        .then(
-          (view) => view.group,
-          () => null,
-        )
-        .then((previous) => {
-          if (!live) return;
+    // 挂接完成前也可能收到事件，挂接失败和卸载都要作废在途的读取。
+    const controller = new AbortController();
+    const release = listenGroup(
+      (add) => {
+        add(onDeskGroupStarted, async ({ groupId, previousId }) => {
+          const previous = await referenceGroup(previousId).then(
+            (view) => view.group,
+            () => null,
+          );
+          if (controller.signal.aborted) return;
           toast.show({
             title: t("deskPanel.started"),
             action: previous
@@ -33,10 +35,12 @@ export function useDeskGroupStarted() {
               : undefined,
           });
         });
-    });
+      },
+      () => controller.abort(),
+    );
     return () => {
-      live = false;
-      void unlisten.then((stop) => stop());
+      controller.abort();
+      release();
     };
   }, [t, toast]);
 }

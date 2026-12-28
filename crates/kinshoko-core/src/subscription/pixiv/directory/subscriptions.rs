@@ -187,6 +187,7 @@ impl ArtistDirectory {
         epoch: RequestEpoch,
         user_id: &str,
         on: bool,
+        private: bool,
         now: i64,
     ) -> Result<(), DirectoryError> {
         let user_id =
@@ -195,13 +196,20 @@ impl ArtistDirectory {
         self.transaction(epoch, |tx| {
             Self::ensure_owner(tx, &owner)?;
             let revision = Self::bump(tx)?;
+            let followed = if !on {
+                rows::UNFOLLOWED
+            } else if private {
+                rows::PRIVATE
+            } else {
+                rows::PUBLIC
+            };
             tx.execute(
                 "INSERT INTO pixiv_follow_write (owner_user_id, artist_id, followed, revision, written_at)
                  VALUES (?1, ?2, ?3, ?4, ?5)
                  ON CONFLICT (owner_user_id, artist_id) DO UPDATE SET
                     followed = excluded.followed, revision = excluded.revision,
                     written_at = excluded.written_at",
-                params![owner, user_id, on, revision, now],
+                params![owner, user_id, followed, revision, now],
             )?;
             Ok(())
         })

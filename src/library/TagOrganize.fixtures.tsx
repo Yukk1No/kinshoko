@@ -19,6 +19,7 @@ import type { TagRef } from "../bindings/TagRef";
 import type { Vocabulary } from "../bindings/Vocabulary";
 import type { WorkspaceDirectories } from "../bindings/WorkspaceDirectories";
 import { fakeBackend, shellSettings, type Known } from "../test/backend";
+import { pushStateChanged } from "../test/stateChanged";
 import { wallPage } from "../test/workspacePage";
 
 // 标签整理测试共用的后端模拟与操作步骤。
@@ -211,7 +212,15 @@ export function announce(images: string[]) {
   if (images.length) events.push({ kind: "imagesChanged", libraryId: "L1", imageIds: images });
   events.push({ kind: "vocabularyChanged", libraryId: "L1", revision: fake.revision });
   notification = new Promise((resolve) => {
-    setTimeout(() => resolve(Promise.all(events.map((e) => emit("library-event", e)))), 0);
+    // 与后端相同：每条事件先发 state-changed，发完一条再发下一条。
+    const send = async () => {
+      for (const e of events) {
+        const kind = e.kind === "imagesChanged" ? "library-images" : "vocabulary";
+        await pushStateChanged([kind, `${kind}:${e.libraryId}`, `library:${e.libraryId}`]);
+        await emit("library-event", e);
+      }
+    };
+    setTimeout(() => resolve(send()), 0);
   });
 }
 
