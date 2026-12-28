@@ -305,6 +305,20 @@ describe("返回", () => {
     expect(flier()?.style.height).toBe("80px");
   });
 
+  it("reads each return box once and skips unrelated scrolls", () => {
+    render(<Harness initial={cards.a} />);
+    const wall = screen.getByTestId("wall");
+    const tile = wall.querySelector<HTMLElement>('[data-wall-item="a"]')!;
+    const layer = document.querySelector<HTMLElement>(".viewer-flight")!;
+    const spy = vi.mocked(HTMLElement.prototype.getBoundingClientRect).mockClear();
+    const reads = () => [wall, tile, layer].map((el) => spy.mock.contexts.filter((node) => node === el).length);
+    press("close");
+    fireEvent.scroll(viewer()!);
+    expect(reads()).toEqual([1, 1, 1]);
+    fireEvent.scroll(wall);
+    expect(reads()).toEqual([2, 2, 2]);
+  });
+
   it("飞回途中目标变为遮蔽，立即移除原图", async () => {
     render(<Harness initial={cards.a} />);
     await loadOriginal();
@@ -718,5 +732,39 @@ describe("安全模式", () => {
     host.appendChild(wall);
     expect(findCardElement(host, weirdId)).toBe(card);
     expect(wallTiles(() => host)(weirdId)?.el).toBe(card);
+  });
+});
+
+describe("wallTiles", () => {
+  it("reuses mounted cards across returns and rechecks their geometry and identity", () => {
+    const wall = document.createElement("div");
+    wall.dataset.wallScroller = "";
+    wall.innerHTML = Array.from({ length: 1000 }, (_, id) => `<div data-wall-item="${id}"><img></div>`).join("");
+    const last = wall.lastElementChild as HTMLElement;
+    const scan = vi.spyOn(wall, "querySelectorAll");
+    const locate = wallTiles(() => wall);
+    for (const span of [1, 120]) {
+      for (let i = 0; i < 120; i++) {
+        const id = String(999 - (i % span));
+        expect(locate(id)?.el.dataset.wallItem).toBe(id);
+      }
+    }
+    expect(scan.mock.calls.length).toBe(1);
+    last.dataset.rect = "30,40,100,80";
+    expect(locate("999")?.rect.x).toBe(30);
+    last.dataset.veiled = "true";
+    expect(locate("999")?.veiled).toBe(true);
+    last.dataset.leaving = "true";
+    expect(locate("999")).toBeNull();
+    delete last.dataset.leaving;
+    last.dataset.wallItem = "new";
+    expect(locate("999")).toBeNull();
+    const replacement = last.cloneNode(true) as HTMLElement;
+    replacement.dataset.wallItem = "999";
+    wall.append(replacement);
+    expect(locate("999")?.el).toBe(replacement);
+    const otherWall = wall.cloneNode(false) as HTMLElement;
+    otherWall.append(replacement);
+    expect(locate("999")).toBeNull();
   });
 });
