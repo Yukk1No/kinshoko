@@ -317,6 +317,10 @@
   .topbar[data-finding] .search-icon {
     display: none;
   }
+  /* 放大镜让开、又没有条件时，提示文字离槽边 12 px，和圆角错开。 */
+  .topbar[data-finding] > .search > .search-chips:empty ~ .search-field {
+    padding-left: 8px;
+  }
   .topbar[data-finding] > .search[data-summary] .search-field:focus-within {
     min-width: 0;
   }
@@ -360,4 +364,16 @@
   font-weight: 500;
   line-height: 20px;
   text-align: center;
+}
+/* 主区很窄时有没有条件都是 40 px 见方：个数去掉底色，挨着放大镜写，拖窗的空白不变窄。 */
+@container main (width < 400px) {
+  .search-find {
+    gap: 2px;
+    padding: 0 4px;
+  }
+  .search-find-count {
+    min-width: 0;
+    padding: 0;
+    background: none;
+  }
 }

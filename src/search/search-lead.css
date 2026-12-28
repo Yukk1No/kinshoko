@@ -125,6 +125,11 @@
   visibility: hidden;
 }
 
+/* 查找框收成钮后连一颗图标也放不下时整段让开，留出拖窗的空白（useFoldedSearch.ts）。 */
+.search-lead[data-away] {
+  display: none;
+}
+
 /* 范围不可用是提醒，未连接只是现状：一暖一灰，都不浮起。描边和浮起的纸签一样是半像素。 */
 .search-lead[data-state-tone="invalid"] {
   background: var(--warn-soft);

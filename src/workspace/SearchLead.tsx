@@ -40,7 +40,7 @@ function useLeadFit(room: number, state: boolean, onFit: () => void, content: st
   // biome-ignore lint/correctness/useExhaustiveDependencies(content): 名字、范围、条件或语言换了，各段要重新认领、重新量
   useLayoutEffect(() => {
     const el = lead.current;
-    if (!el || held) return;
+    if (!el || held || room === 0) return;
     const width = (selector: string) => el.querySelector<HTMLElement>(selector)?.offsetWidth ?? 0;
     const terms = [...el.querySelectorAll<HTMLElement>(".smart-folder-query > span")];
     const measure = () => {
@@ -175,7 +175,7 @@ function SmartFolderCard({
   );
 }
 
-/** 智能文件夹的纸签。`room` 是它最多能占的宽度。 */
+/** 智能文件夹的纸签。`room` 是它最多能占的宽度；0 表示连图标都放不下，整段让开，在侧栏里看。 */
 export const SmartFolderLead = memo(function SmartFolderLead({
   current,
   memory,
@@ -202,6 +202,9 @@ export const SmartFolderLead = memo(function SmartFolderLead({
   const total = folder.query.conditions.length;
   const content = JSON.stringify([folder.name, scope, folder.query, lang]);
   const { lead, fit } = useLeadFit(room, !!state, onFit, content, open);
+  const away = room === 0;
+  // 纸签让开时，挂在它下面的卡片一起关上。
+  if (away && open) setOpen(false);
   useLayoutEffect(() => {
     const trigger = lead.current;
     if (!memory || !trigger) return;
@@ -224,7 +227,8 @@ export const SmartFolderLead = memo(function SmartFolderLead({
         className="search-lead"
         data-state-tone={state}
         data-bare={fit.name || saved ? undefined : ""}
-        style={{ maxWidth: Number.isFinite(room) ? Math.max(room, 32) : undefined }}
+        data-away={away || undefined}
+        style={{ maxWidth: Number.isFinite(room) ? room : undefined }}
         aria-label={[folder.name, scope].filter(Boolean).join(" ")}
         data-kubai-trigger
       >

@@ -124,6 +124,19 @@ it("只剩图标时内边距归零，再量一次名字也不会只露出一个�
   expect(written()).toEqual(["横图"]);
 });
 
+it("连图标都放不下时整段让开，开着的卡片一起关上；放宽后原样回来", async () => {
+  const view = at({ folder, libraryId: "L1" });
+  const { rerender } = render(view(280));
+  fireEvent.click(lead());
+  await screen.findByRole("dialog", { name: "横图" });
+  rerender(view(0));
+  expect(lead().dataset.away).toBe("true");
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "横图" })).toBeNull());
+  rerender(view(280));
+  expect(lead().dataset.away).toBeUndefined();
+  expect(written()).toEqual(["横图", "整个图库", "“横”", "“天空”"]);
+});
+
 it("写着的几段没变、字变宽了，也让查找框重新排条件", () => {
   render(at({ folder, libraryId: "L1" })(900));
   const before = written();
