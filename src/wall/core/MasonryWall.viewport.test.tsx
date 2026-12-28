@@ -428,3 +428,23 @@ it.each([false, true])("改列时按排版推导 FLIP，普通格子不实测，
   expect(reads.flatMap((read) => read.mock.calls)).toHaveLength(0);
   expect(nodes[0].getAnimations()).toHaveLength(reduced ? 0 : 1);
 });
+
+it("让出第一格时侧栏正在滑开，格子仍从原位置滑过去", () => {
+  const ref = createRef<MasonryWallHandle>();
+  const items = makeItems(20);
+  const view = (lead: number | null) => (
+    <MasonryWall
+      ref={ref}
+      items={items}
+      density={240}
+      lead={lead}
+      cardAdapter={{ renderCard: ({ item, itemProps }) => <div key={item.id} {...itemProps} /> }}
+    />
+  );
+  const { rerender } = render(view(null));
+  const wall = ref.current!.scroller()!;
+  const first = wall.querySelector<HTMLElement>("[data-wall-item]")!;
+  Object.assign(wall.animate([], { duration: 260 }), { transitionProperty: "translate" });
+  rerender(view(4 / 3));
+  expect(first.getAnimations()).toHaveLength(1);
+});

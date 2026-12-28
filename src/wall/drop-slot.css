@@ -1,36 +1,52 @@
 /* 从窗口外拖着文件、正看着普通文件夹时的图片墙（src/library/DropGuide.tsx）：其余图只压暗，第一格放一叠白纸，写明放到哪里。
-   第一格的位置由排版让出来（core/layout.ts 的 lead）。盖在浮件（6）之上，不接指针，松手仍落在图片墙上。 */
+   第一格的位置由排版让出来（core/layout.ts 的 lead）。盖在浮件（6）之上，不接指针，松手仍落在图片墙上。
+   先后：压暗与侧栏的行当下就到；原来的第一张滑开一半后这一格才显出来，纸一张张落下，写字的一张最后到。
+   离开时留一个副本淡出（data-leaving），纸比压暗先走完，不挡住滑回来的图。 */
 .wall-drop {
+  --drop-wait: calc(var(--t-fast) / 2);
   position: absolute;
   inset: 0;
   z-index: 6;
   overflow: clip;
   pointer-events: none;
   background: var(--drop-dim);
-  animation: wall-drop-in var(--t) var(--ease);
+  animation: wall-drop-in var(--motion-standard);
 }
 @keyframes wall-drop-in {
   from {
     opacity: 0;
   }
 }
+.wall-drop[data-leaving],
+.wall-drop[data-leaving] * {
+  animation: none;
+}
 
-/* 拖动时借出的侧栏（WorkspaceDesk）：图片墙保持原来的宽度，只整块平移，右边多出的部分由主区裁掉。
-   压暗与虚位跟着图片一起移。 */
+/* 主区滑开、收回时，压暗与虚位和图片一起移（写法同 shell/sidebar.css 的 .wall-area > .wall）。 */
+.main-clip .wall-drop {
+  left: calc(-1 * var(--sidebar-offset));
+  right: var(--sidebar-offset);
+  translate: var(--sidebar-offset);
+  transition: translate var(--motion-slide);
+}
+/* 副本不走自己的过渡，照抄图片墙的那段滑动（DropGuide 的 slideWithWall）。 */
+.main-clip .wall-drop[data-leaving] {
+  transition: none;
+}
+/* 拖动时借出的侧栏（WorkspaceDesk）：图片墙保持原来的宽度，只整块平移，右边多出的部分由主区裁掉。 */
 .main-clip[data-borrowed] .wall-area {
   margin-right: calc(-1 * var(--sidebar-offset));
 }
 .main-clip[data-borrowed] .wall-drop {
-  left: calc(-1 * var(--sidebar-offset));
-  translate: var(--sidebar-offset);
-  transition: translate var(--t-slow) var(--ease);
+  right: 0;
 }
 @starting-style {
-  .main-clip[data-borrowed] .wall-drop {
+  .main-clip[data-borrowed] .wall-drop:not([data-leaving]) {
     translate: 0;
   }
 }
 
+/* 里面的尺寸都按格子宽度算（cqw）：图片调大调小，纸边露出的比例不变，纸角不出格子。 */
 .wall-drop-slot {
   position: absolute;
   container-type: inline-size;
@@ -38,42 +54,54 @@
   background: var(--wall);
   color: var(--ink);
   box-shadow: var(--selection-ring);
-}
-.wall-drop-slot::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  box-shadow: var(--drop-well);
+  animation: wall-drop-in var(--motion-quick) var(--drop-wait) backwards;
 }
 
-.wall-drop-sheet {
+/* 摆法同图片墙上的一摞（stackPaper.ts）：整摞朝一边歪，越往下歪得越多，中间一张反过来。 */
+.wall-drop-sheet,
+.wall-drop-cover {
   position: absolute;
-  inset: 22px 24px;
+  inset: 9cqw 10cqw 11cqw;
   border-radius: var(--r-s);
+  animation: wall-drop-land var(--motion-glide) calc(var(--drop-wait) + var(--i) * var(--t-stagger)) backwards;
+}
+@keyframes wall-drop-land {
+  from {
+    opacity: 0;
+    translate: 0 -12px;
+    rotate: 0deg;
+  }
+}
+.wall-drop-sheet {
+  --i: 0;
   background: var(--drop-sheet-1);
-  box-shadow: var(--drop-sheet-lift);
-  rotate: -7deg;
+  box-shadow: var(--drop-sheet-lift), var(--drop-contact);
+  translate: 0.9cqw 1.4cqw;
+  rotate: 4.2deg;
 }
 .wall-drop-sheet:nth-of-type(2) {
+  --i: 1;
   background: var(--drop-sheet-2);
-  rotate: 5.5deg;
+  box-shadow: var(--drop-sheet-lift);
+  translate: -0.6cqw 0.9cqw;
+  rotate: -2.6deg;
 }
 .wall-drop-sheet:nth-of-type(3) {
+  --i: 2;
   background: var(--drop-sheet-3);
-  rotate: -2.4deg;
+  box-shadow: var(--drop-sheet-lift);
+  translate: 0.3cqw 0.4cqw;
+  rotate: 1.5deg;
 }
 
 .wall-drop-cover {
-  position: absolute;
-  inset: 20px 24px 24px;
+  --i: 3;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 12px;
+  padding: 8px 12px max(8px, 4cqw);
   overflow: hidden;
-  border-radius: var(--r-s);
   background: linear-gradient(var(--drop-cover-top), var(--drop-cover-bottom));
   box-shadow: var(--drop-cover-lift);
   text-align: center;
@@ -81,48 +109,28 @@
 .wall-drop-icon {
   flex: none;
   display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  margin-bottom: 14px;
-  border-radius: var(--r-l);
-  background: var(--accent-soft);
+  margin-bottom: 12px;
   color: var(--accent-strong);
 }
 .wall-drop-cover > .k-name {
   max-width: 100%;
 }
+/* 文件夹名是这张纸上最要紧的字，纸上又有地方：放不下时先折成两行再省略。 */
 .wall-drop-name {
-  line-height: 22px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  white-space: normal;
 }
 .wall-drop-count {
   flex: none;
-  margin-top: 10px;
-  padding: 0 10px;
-  border-radius: var(--r-pill);
-  background: var(--accent-soft);
+  margin-top: 6px;
   color: var(--accent-strong);
   font-size: 13px;
-  font-weight: 600;
-  line-height: 24px;
+  font-weight: 500;
+  line-height: 20px;
   font-variant-numeric: tabular-nums;
-}
-
-/* 图片调得很小时，一格不到 200 px。 */
-@container (max-width: 199px) {
-  .wall-drop-sheet {
-    inset: 14px 16px;
-  }
-  .wall-drop-cover {
-    inset: 14px 16px 16px;
-    padding: 8px;
-  }
-  .wall-drop-icon {
-    width: 40px;
-    height: 40px;
-    margin-bottom: 8px;
-  }
-  .wall-drop-count {
-    margin-top: 6px;
-  }
 }
