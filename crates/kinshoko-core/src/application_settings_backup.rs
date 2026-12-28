@@ -451,6 +451,133 @@ mod tests {
         assert!(raw["taggingDevice"].is_null());
     }
 
+    fn retry_after_settings_move(confirmed: bool) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut settings = AppSettings::open(root).unwrap();
+        let mut catalog = TagCatalog::open(root).unwrap();
+        settings.set_tagging_device(Some(Device::DirectMl)).unwrap();
+        settings.set_show_approx_source(true).unwrap();
+        let bytes = ApplicationSettingsBackup::export_bytes(&settings, &catalog).unwrap();
+        let preview = ApplicationSettingsBackup::inspect(&bytes).unwrap();
+        let fingerprint = if confirmed {
+            preview.fingerprint.as_str()
+        } else {
+            "stale"
+        };
+        settings.set_show_approx_source(false).unwrap();
+        leave_journal(&settings, &catalog);
+        settings.set_autostart(false).unwrap();
+        let cpu = Some(Device::Cpu);
+        settings.set_tagging_device(cpu).unwrap();
+        assert_eq!(AppSettings::open(root).unwrap().tagging_device(), cpu);
+        fs::rename(root.join("settings.json"), root.join("moved.json")).unwrap();
+
+        let blocked = root.join("settings.json.tmp");
+        fs::create_dir(&blocked).unwrap();
+        let failed = ApplicationSettingsBackup::restore_checked(
+            &mut settings,
+            &mut catalog,
+            &bytes,
+            fingerprint,
+        );
+        assert!(matches!(
+            failed,
+            Err(SettingsBackupError::Settings(SettingsError::Io(_)))
+        ));
+        assert!(root.join(JOURNAL).is_file());
+        assert_eq!(settings.tagging_device(), cpu);
+        fs::remove_dir(blocked).unwrap();
+
+        let result = ApplicationSettingsBackup::restore_checked(
+            &mut settings,
+            &mut catalog,
+            &bytes,
+            fingerprint,
+        );
+        if confirmed {
+            result.unwrap();
+        } else {
+            assert!(matches!(result, Err(SettingsBackupError::Changed)));
+        }
+        assert!(!root.join(JOURNAL).exists());
+        let reopened = AppSettings::open(root).unwrap();
+        for current in [&settings, &reopened] {
+            assert!(current.autostart());
+            assert_eq!(current.show_approx_source(), confirmed);
+        }
+        let actual = (settings.tagging_device(), reopened.tagging_device());
+        assert_eq!(actual, (cpu, cpu));
+    }
+
+    #[test]
+    fn confirmed_retry_keeps_saved_cpu_after_settings_move() {
+        retry_after_settings_move(true);
+    }
+
+    #[test]
+    fn stale_retry_keeps_saved_cpu_after_settings_move() {
+        retry_after_settings_move(false);
+    }
+
+    #[test]
+    fn never_saved_defaults_and_explicit_auto_differ_after_settings_move() {
+        for explicit in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let root = dir.path();
+            let path = root.join("settings.json");
+            let mut catalog = TagCatalog::open(root).unwrap();
+            let legacy = r#"{"taggingModel":"pixai-v1.0-fp16-chunked"}"#;
+            fs::write(&path, legacy).unwrap();
+            let original = AppSettings::open(root).unwrap();
+            let bytes = ApplicationSettingsBackup::export_bytes(&original, &catalog).unwrap();
+            leave_journal(&original, &catalog);
+            fs::remove_file(&path).unwrap();
+            let mut settings = AppSettings::open(root).unwrap();
+            if explicit {
+                settings.set_tagging_device(None).unwrap();
+                fs::rename(&path, root.join("moved.json")).unwrap();
+            }
+            let result = ApplicationSettingsBackup::restore_checked(
+                &mut settings,
+                &mut catalog,
+                &bytes,
+                "stale",
+            );
+            assert!(matches!(result, Err(SettingsBackupError::Changed)));
+            let expected = (!explicit).then_some(Device::DirectMl);
+            assert_eq!(settings.tagging_device(), expected);
+            assert_eq!(AppSettings::open(root).unwrap().tagging_device(), expected);
+        }
+    }
+
+    #[test]
+    fn retry_preserves_loaded_legacy_keys_after_settings_move() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join("settings.json");
+        let mut catalog = TagCatalog::open(root).unwrap();
+        let original = AppSettings::open(root).unwrap();
+        let bytes = ApplicationSettingsBackup::export_bytes(&original, &catalog).unwrap();
+        leave_journal(&original, &catalog);
+        let legacy = "pixai-v1.0-fp32-chunked";
+        let file = serde_json::json!({ "taggingModel": legacy });
+        fs::write(&path, file.to_string()).unwrap();
+        let mut settings = AppSettings::open(root).unwrap();
+        fs::rename(&path, root.join("moved.json")).unwrap();
+        let result = ApplicationSettingsBackup::restore_checked(
+            &mut settings,
+            &mut catalog,
+            &bytes,
+            "stale",
+        );
+        assert!(matches!(result, Err(SettingsBackupError::Changed)));
+        assert_eq!(settings.tagging_device(), Some(Device::Cpu));
+        let raw: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        assert_eq!(raw["taggingModel"], legacy);
+        assert!(raw["taggingDevice"].is_null());
+    }
+
     #[test]
     fn damaged_settings_do_not_replace_a_journal_choice_with_defaults() {
         let dir = tempfile::tempdir().unwrap();

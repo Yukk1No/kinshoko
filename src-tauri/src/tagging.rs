@@ -425,17 +425,14 @@ mod tests {
         app
     }
 
-    #[test]
-    fn only_a_saved_choice_reaches_the_scheduler() {
-        use kinshoko_core::tagging::{InMemoryTagger, TaggingStatus};
+    fn gated_worker(root: &Path) -> (TaggingState, impl Fn() -> std::sync::mpsc::Sender<()>) {
+        use kinshoko_core::tagging::InMemoryTagger;
         use std::sync::mpsc;
 
-        let dir = tempfile::tempdir().unwrap();
-        let mut settings = AppSettings::open(dir.path()).unwrap();
         let mut cpu = catalog().remove(0);
         cpu.device = Device::Cpu;
         cpu.ram_need = 0;
-        let mut config = TaggingConfig::new(dir.path().into(), vec![cpu]);
+        let mut config = TaggingConfig::new(root.into(), vec![cpu]);
         // Hold each pass before device selection. No model is installed or downloaded.
         let (ready, passes) = mpsc::channel();
         config.foreground = Some(ForegroundCheck::new(move || {
@@ -446,10 +443,63 @@ mod tests {
         let libraries = Arc::new(Vec::<Arc<Library>>::new());
         let worker = Tagging::start(libraries, tagger, config);
         let state = TaggingState {
-            models: ModelStore::new(dir.path().into(), HUGGING_FACE),
+            models: ModelStore::new(root.into(), HUGGING_FACE),
             tagging: Some(Arc::new(worker)),
         };
         let next = move || passes.recv_timeout(Duration::from_secs(10)).unwrap();
+        (state, next)
+    }
+
+    #[test]
+    fn retry_after_settings_move_keeps_model_choice_in_step_with_the_worker() {
+        use kinshoko_core::application_settings_backup::{
+            ApplicationSettingsBackup, SettingsBackupError,
+        };
+        use kinshoko_core::tag_catalog::TagCatalog;
+        use kinshoko_core::tagging::TaggingStatus;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut settings = AppSettings::open(root).unwrap();
+        let mut catalog = TagCatalog::open(root).unwrap();
+        let (state, next) = gated_worker(root);
+        let first = next();
+        let gpu = Some(Device::DirectMl);
+        state.select_device(&mut settings, gpu).unwrap();
+        let previous = ApplicationSettingsBackup::export_bytes(&settings, &catalog).unwrap();
+        std::fs::write(root.join("application-settings-restore.json"), &previous).unwrap();
+        first.send(()).unwrap();
+        let second = next();
+        let worker = state.tagging().unwrap();
+        assert!(matches!(worker.status(), TaggingStatus::NoDevice { .. }));
+
+        let cpu = Some(Device::Cpu);
+        state.select_device(&mut settings, cpu).unwrap();
+        std::fs::rename(root.join("settings.json"), root.join("moved.json")).unwrap();
+        let result = ApplicationSettingsBackup::restore_checked(
+            &mut settings,
+            &mut catalog,
+            &previous,
+            "stale",
+        );
+        assert!(matches!(result, Err(SettingsBackupError::Changed)));
+        second.send(()).unwrap();
+        let _third = next();
+        assert!(matches!(
+            worker.status(),
+            TaggingStatus::NeedsDownload { .. }
+        ));
+        assert_eq!(state.choice(settings.tagging_device()).selected, cpu);
+        assert_eq!(AppSettings::open(root).unwrap().tagging_device(), cpu);
+    }
+
+    #[test]
+    fn only_a_saved_choice_reaches_the_scheduler() {
+        use kinshoko_core::tagging::TaggingStatus;
+
+        let dir = tempfile::tempdir().unwrap();
+        let mut settings = AppSettings::open(dir.path()).unwrap();
+        let (state, next) = gated_worker(dir.path());
         let worker = state.tagging().unwrap();
         let first = next();
         let blocked = dir.path().join("settings.json");
