@@ -485,6 +485,7 @@ mod tests {
         let previous = ApplicationSettingsBackup::export_bytes(&settings, &catalog).unwrap();
         let journal = dir.path().join("application-settings-restore.json");
         std::fs::write(journal, &previous).unwrap();
+        settings.set_show_approx_source(true).unwrap();
         let app = model_app(dir.path(), None);
         let state = app.state::<TaggingState>();
         let cpu = Some(Device::Cpu);
@@ -500,8 +501,11 @@ mod tests {
             "stale",
         );
         assert!(matches!(result, Err(SettingsBackupError::Changed)));
-        assert_eq!(settings.tagging_device(), None);
-        assert_eq!(saved(), None);
+        let reopened = AppSettings::open(dir.path()).unwrap();
+        assert!(!reopened.show_approx_source());
+        assert!(!settings.show_approx_source());
+        assert_eq!(reopened.tagging_device(), cpu);
+        assert_eq!(settings.tagging_device(), cpu);
         let models = tagging_models(app.handle().clone());
         let choice = tauri::async_runtime::block_on(models).unwrap();
         assert_eq!(choice.selected, cpu);

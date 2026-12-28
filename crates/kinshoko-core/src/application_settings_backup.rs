@@ -345,3 +345,112 @@ impl ApplicationSettingsBackup {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tagging::Device;
+
+    fn leave_journal(settings: &AppSettings, catalog: &TagCatalog) {
+        let previous = Package {
+            format: FORMAT.into(),
+            version: 1,
+            settings: settings.snapshot(),
+            catalog: catalog.settings_snapshot().unwrap(),
+        };
+        write(&catalog.directory().join(JOURNAL), &previous).unwrap();
+    }
+
+    #[test]
+    fn startup_retries_an_interrupted_rollback_without_undoing_a_later_cpu_choice() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut settings = AppSettings::open(root).unwrap();
+        leave_journal(&settings, &TagCatalog::open(root).unwrap());
+        settings.set_show_approx_source(true).unwrap();
+        settings.set_tagging_device(Some(Device::Cpu)).unwrap();
+
+        let blocked = root.join("settings.json.tmp");
+        fs::create_dir(&blocked).unwrap();
+        assert!(ApplicationSettingsBackup::recover(root, root).is_err());
+        assert!(root.join(JOURNAL).is_file());
+        assert!(AppSettings::open(root).unwrap().show_approx_source());
+        fs::remove_dir(blocked).unwrap();
+
+        assert!(ApplicationSettingsBackup::recover(root, root).unwrap());
+        let saved = AppSettings::open(root).unwrap();
+        assert!(!saved.show_approx_source());
+        assert_eq!(saved.tagging_device(), Some(Device::Cpu));
+        assert!(!ApplicationSettingsBackup::recover(root, root).unwrap());
+    }
+
+    #[test]
+    fn a_confirmed_retry_applies_portable_preferences_and_keeps_cpu() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut settings = AppSettings::open(dir.path()).unwrap();
+        let mut catalog = TagCatalog::open(dir.path()).unwrap();
+        settings.set_show_approx_source(true).unwrap();
+        let bytes = ApplicationSettingsBackup::export_bytes(&settings, &catalog).unwrap();
+        let preview = ApplicationSettingsBackup::inspect(&bytes).unwrap();
+        settings.set_show_approx_source(false).unwrap();
+        leave_journal(&settings, &catalog);
+        settings.set_tagging_device(Some(Device::Cpu)).unwrap();
+        ApplicationSettingsBackup::restore_checked(
+            &mut settings,
+            &mut catalog,
+            &bytes,
+            &preview.fingerprint,
+        )
+        .unwrap();
+        let saved = AppSettings::open(dir.path()).unwrap();
+        for current in [&settings, &saved] {
+            assert!(current.show_approx_source());
+            assert_eq!(current.tagging_device(), Some(Device::Cpu));
+        }
+    }
+
+    #[test]
+    fn replay_preserves_both_device_keys_and_an_explicit_return_to_automatic() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join("settings.json");
+        let legacy = "pixai-v1.0-fp16-chunked";
+        let catalog = TagCatalog::open(root).unwrap();
+        for (device, expected) in [(None, Device::DirectMl), (Some("cpu"), Device::Cpu)] {
+            leave_journal(&AppSettings::open(root).unwrap(), &catalog);
+            let file = serde_json::json!({
+                "version": 1, "taggingModel": legacy, "taggingDevice": device
+            });
+            fs::write(&path, file.to_string()).unwrap();
+            assert!(ApplicationSettingsBackup::recover(root, root).unwrap());
+            let saved = AppSettings::open(root).unwrap();
+            assert_eq!(saved.tagging_device(), Some(expected));
+            let raw = serde_json::to_value(saved.snapshot()).unwrap();
+            assert_eq!(raw["taggingModel"], legacy);
+            assert_eq!(raw["taggingDevice"], file["taggingDevice"]);
+        }
+        let mut settings = AppSettings::open(root).unwrap();
+        leave_journal(&settings, &catalog);
+        settings.set_tagging_device(None).unwrap();
+        assert!(ApplicationSettingsBackup::recover(root, root).unwrap());
+        assert_eq!(AppSettings::open(root).unwrap().tagging_device(), None);
+    }
+
+    #[test]
+    fn unreadable_settings_leave_recovery_pending_and_missing_settings_use_the_journal() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let mut settings = AppSettings::open(root).unwrap();
+        settings.set_tagging_device(Some(Device::Cpu)).unwrap();
+        leave_journal(&settings, &TagCatalog::open(root).unwrap());
+        let path = root.join("settings.json");
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(ApplicationSettingsBackup::recover(root, root).is_err());
+        assert!(root.join(JOURNAL).is_file());
+        fs::remove_dir(path).unwrap();
+        assert!(ApplicationSettingsBackup::recover(root, root).unwrap());
+        let saved = AppSettings::open(root).unwrap();
+        assert_eq!(saved.tagging_device(), Some(Device::Cpu));
+    }
+}
