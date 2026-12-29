@@ -302,6 +302,7 @@ export function SelectionBar({
           anchor={currentPicker.anchor}
           folders={folders}
           libraryId={folderLibrary}
+          safe={safeMode}
           providers={directories?.providers}
           onClose={closePicker}
           onChoose={(folderId, name) => {

@@ -134,6 +134,39 @@ describe("多选加入文件夹", () => {
   });
 
   it.each([
+    ["Home", "西岸", "west"],
+    ["End", "东岸", "east"],
+  ])("共同的长名称不挤掉区分去处的%s目标", async (key, shore, folderId) => {
+    const fog = "清晨薄雾" + "早春海港与雾中的灯塔色调研究".repeat(8) + "外景写生";
+    const glow = "水面微光" + "雨后云层与远处城市灯光氛围参考".repeat(8) + "分镜终稿";
+    const { input, edits } = await openPicker([
+      ...destinations,
+      node("w", "西岸", [node("w-fog", fog, [node("west", glow)])]),
+      node("e", "东岸", [node("e-fog", fog, [node("east", glow)])]),
+    ]);
+    fireEvent.change(input, { target: { value: "水面微光" } });
+    fireEvent.keyDown(input, { key });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(edits[0]).toMatchObject({ folderId, name: `${shore} / 清晨薄雾…外景写生 / 水面微光…分镜终稿` });
+  });
+
+  it.each([
+    ["Home", "literal", "写生 / 四季"],
+    ["End", "nested", "写生 › 四季"],
+  ])("斜杠是名字的一部分时仍能认出%s选中的去处", async (key, folderId, name) => {
+    const { input, edits } = await openPicker([
+      ...destinations,
+      node("literal", "写生 / 四季"),
+      node("sketch", "写生", [node("nested", "四季")]),
+      node("indoor", "室内", [node("another", "四季")]),
+    ]);
+    fireEvent.change(input, { target: { value: "写生 / 四季" } });
+    fireEvent.keyDown(input, { key });
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(edits[0]).toMatchObject({ folderId, name });
+  });
+
+  it.each([
     ["Home", "z"],
     ["End", "a"],
   ])("完整路径相同，%s 选中的对象独立，提示只写真实路径", async (key, folderId) => {

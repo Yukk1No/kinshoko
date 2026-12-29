@@ -139,6 +139,41 @@ describe("整理", () => {
     expect(title.textContent).toBe("已加入「工作参考 / 街景 / 逆光」");
   });
 
+  it.each([
+    ["延迟", "F2", "工作参考 / 发型"],
+    ["过期", "F2", "工作参考 / 发型"],
+    ["延迟", "literal", "工作参考 / 写生 / 四季"],
+    ["延迟", "nested", "工作参考 › 写生 › 四季"],
+  ])("目录未到时用已有图库名，不等待读取或另行取数（%s，%s）", async (state, folderId, name) => {
+    const other = { ...library, id: "L2", name: "私人收藏", root: "SYNTHETIC-B" };
+    const folders = [
+      ...side.folders,
+      node("literal", "写生 / 四季"),
+      node("sketch", "写生", [node("nested", "四季")]),
+      node("indoor", "室内", [node("another", "四季")]),
+    ];
+    const pending = Promise.withResolvers<never>();
+    backend(library, clean, {
+      registered_libraries: () => [library, other].map((library) => ({ library, unavailable: null })),
+      workspace_directories: () => (state === "延迟" ? pending.promise : Promise.reject({ code: "cursorExpired" })),
+      workspace_sidebar: { ...side, folders },
+    });
+    render(<App />);
+    await screen.findAllByRole("img");
+    const reads = sent("workspace_status").length;
+    fireEvent.contextMenu(card("a"));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "加入文件夹…" }));
+    const list = await screen.findByRole("listbox", { name: "加入文件夹" });
+    fireEvent.click(
+      within(list)
+        .getAllByRole("option")
+        .find((el) => el.dataset.value === folderId)!,
+    );
+    expect((await screen.findByText(/^已加入「/)).textContent).toBe(`已加入「${name}」`);
+    expect(sent("workspace_move_to_folder")).toMatchObject([{ libraryId: "L1", folderId }]);
+    expect(sent("workspace_status")).toHaveLength(reads);
+  });
+
   it("核对文件夹成员期间改为单选另一张，旧悬浮栏不能再移出或清空选择", async () => {
     const items = [...page.cards, { ...page.cards[0], id: "c" }];
     const fake = backend(library, clean, {

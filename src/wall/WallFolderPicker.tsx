@@ -40,6 +40,7 @@ export function WallFolderPicker({
           moving={pick.from !== null}
           folders={folders ?? []}
           libraryId={pick.libraryId}
+          safe={safe}
           providers={directories?.providers}
           onClose={close}
           onChoose={(folderId, name) => {
