@@ -804,6 +804,16 @@ section + section:has(> .k-set-group > .k-section-label) {
   gap: 4px 16px;
   align-items: baseline;
 }
+/* 放大后列宽不足时，让跨年日期也能折行，给图库名留出可读的宽度。 */
+@container settings-row (width < 280px) {
+  .k-settings .backup-points ul {
+    grid-template-columns: minmax(0, max-content) fit-content(50%);
+    column-gap: 10px;
+  }
+  .k-settings .backup-points li > :last-child {
+    text-wrap: balance;
+  }
+}
 .k-settings .backup-points li {
   display: contents;
 }

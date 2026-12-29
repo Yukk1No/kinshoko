@@ -902,7 +902,7 @@ describe("设置恢复回执", () => {
     unregistered: null,
   };
   const oldDate = /^恢复 .*10月5日 08:00 的备份$/;
-  const restored = /^恢复自 .*10月5日 08:00 的备份$/;
+  const restored = /^所选备份：.*10月5日 08:00$/;
   const status = {
     ...withTarget,
     plan: { ...withTarget.plan, target: source, lastSuccess: latest.createdAt, lastSnapshot: latest.id },
@@ -919,6 +919,26 @@ describe("设置恢复回执", () => {
     fireEvent.click(choose);
     return { page, choose };
   }
+
+  it("同编号回执没有时间，只标明选择时列表中的日期，跨年同月同日可区分", async () => {
+    const previous = { ...point, id: "previous", createdAt: { ...at, unixMs: Date.UTC(2025, 9, 5) } };
+    const fake = backend({
+      backup_status: empty,
+      backup_source_snapshots: listed([point, previous]),
+      restore_backup_source: { ...report, check: { ...report.check, originals: { checked: 5, problems: [] } } },
+    });
+    chooseFolder([source, into]);
+    const selected = await screen.findByRole("button", { name: /^恢复 (2026年)?10月5日 08:00 的备份$/ });
+    expect(screen.getByRole("button", { name: "恢复 2025年10月5日 08:00 的备份" })).not.toBe(selected);
+    // 列出后同一编号的清单时间改变。成功回执只有编号，无法核实磁盘上的新时间。
+    fake.on("backup_source_snapshots", listed([{ ...point, createdAt: { ...at, unixMs: Date.UTC(2026, 9, 8) } }]));
+    fireEvent.click(selected);
+    await screen.findByText("已恢复 1 个图库");
+    expect(screen.getByText(/^所选备份：(2026年)?10月5日 08:00$/)).toBeTruthy();
+    expect(fake.calls("backup_source_snapshots")).toHaveLength(1);
+    expect(screen.queryByText(/恢复自|10月8日/)).toBeNull();
+    expect(fake.calls("restore_backup_source").map((c) => c.args)).toEqual([{ source, snapshotId: point.id, into }]);
+  });
 
   it.each(["选文件夹", "历史"])("%s：同一天改选位置恢复成功后，收起上次的位置错误", async (entry) => {
     const folder = entry === "选文件夹";
@@ -954,7 +974,7 @@ describe("设置恢复回执", () => {
     fireEvent.click(screen.getByRole("button", { name: /^恢复 .*10月6日 08:00 的备份$/ }));
     await screen.findByText("无法读写备份");
     expect(document.body.textContent).not.toContain("G:/离线");
-    expect(screen.queryByText(/^恢复自/)).toBeNull();
+    expect(screen.queryByText(/^所选备份：/)).toBeNull();
     fireEvent.click(date);
     await screen.findByText("已恢复 1 个图库");
     const extra = folder ? { source } : {};
@@ -995,7 +1015,7 @@ describe("设置恢复回执", () => {
       fireEvent.click(await screen.findByRole("button", { name: oldDate }));
     await screen.findByText("已恢复 1 个图库");
     expect(screen.getByRole("region", { name: "恢复结果" }).textContent).toContain("主库（恢复）");
-    expect(screen.queryByText(/^恢复自/)).toBeNull();
+    expect(screen.queryByText(/^所选备份：/)).toBeNull();
   });
 
   it("换来源时旧读取失败迟到，不冲掉新来源同编号的正确日期", async () => {
@@ -1035,7 +1055,7 @@ describe("设置恢复回执", () => {
       outcome === "成功" ? pending.resolve(report) : pending.reject({ code: "restoreIntoBackup" }),
     );
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.queryByText(/^(已恢复|恢复自)/)).toBeNull();
+    expect(screen.queryByText(/^(已恢复|所选备份：)/)).toBeNull();
     expect(screen.getByRole("listitem", { name: "备份位置" }).textContent).toContain("H:/新来源");
   });
 
@@ -1058,7 +1078,7 @@ describe("设置恢复回执", () => {
     await screen.findByText(/已恢复为新图库/);
     await act(async () => pending.reject({ code: "restoreIntoBackup" }));
     expect(done).toHaveBeenCalledWith("H:/导入卡");
-    expect(screen.queryByText(/恢复自|请选择自动备份文件夹/)).toBeNull();
+    expect(screen.queryByText(/所选备份：|请选择自动备份文件夹/)).toBeNull();
     expect(fake.calls("restore_backup_source").map((c) => c.args)).toEqual([
       { source: "H:/导入卡", snapshotId: point.id, into },
     ]);

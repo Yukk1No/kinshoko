@@ -62,8 +62,8 @@ async function chooseFolder(): Promise<SnapshotSource<string> | null> {
   return path ? folderSnapshotSource(path) : null;
 }
 
-// 回执只有编号。只认本次来源里唯一且与所选日期一致的记录，不从目录名或最近一次备份猜时间。
-function restoredAt(list: SnapshotList, selected: string, report: RestoreReport): Stamp | undefined {
+// 成功回执只确认编号。时间来自选择时的列表，无法确认磁盘清单里的时间后来是否改变。
+function selectedBackupAt(list: SnapshotList, selected: string, report: RestoreReport): Stamp | undefined {
   if (report.snapshotId !== selected || typeof selected !== "string" || !/^[a-zA-Z0-9_-]+$/.test(selected)) return;
   const matches = list.snapshots.filter((s) => s.id === selected);
   if (matches.length !== 1 || list.unreadable.some((s) => s.id === selected)) return;
@@ -79,7 +79,7 @@ function restoredAt(list: SnapshotList, selected: string, report: RestoreReport)
 
 type RestoreView<K> =
   | { kind: "dates"; source: SnapshotSource<K>; list: SnapshotList }
-  | { kind: "done"; source: SnapshotSource<K>; report: RestoreReport; createdAt?: Stamp };
+  | { kind: "done"; source: SnapshotSource<K>; report: RestoreReport; selectedBackupAt?: Stamp };
 
 type SessionActivity<K> = { kind: "opening"; key: K | null } | { kind: "picking"; key: K };
 
@@ -200,7 +200,7 @@ export function useSnapshotRestoreSession<K = string>(options: SnapshotRestoreSe
         setSourceKeySync(null);
         optionsRef.current.onRestored(report, source);
       } else {
-        setResultSync({ kind: "done", source, report, createdAt: restoredAt(list, snapshotId, report) });
+        setResultSync({ kind: "done", source, report, selectedBackupAt: selectedBackupAt(list, snapshotId, report) });
       }
     } catch (error) {
       if (!active.current()) return;
@@ -411,8 +411,8 @@ export function useSnapshotRestore(
         </p>
       )}
       {busy && <SettingsRestoreProgress busyText={t("busy")} />}
-      {result?.kind === "done" && result.createdAt && (
-        <p className="k-description">{t("restoredFrom", { at: stampText(result.createdAt) })}</p>
+      {result?.kind === "done" && result.selectedBackupAt && (
+        <p className="k-description">{t("restoredFrom", { at: stampText(result.selectedBackupAt) })}</p>
       )}
       {result?.kind === "done" && (
         <RestoreResult

@@ -49,7 +49,7 @@ const backup: Translation<typeof zh> = {
   },
   restore: {
     empty: "No complete backup in the backup location yet.",
-    restoredFrom: "Restored from the {{at}} backup",
+    restoredFrom: "Selected backup: {{at}}",
     snapshotLabel: "Restore the backup from {{at}}",
     snapshot_one: "Libraries {{libraries}}, {{count, number}} reference group",
     snapshot_other: "Libraries {{libraries}}, {{count, number}} reference groups",
