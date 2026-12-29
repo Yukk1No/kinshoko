@@ -1,9 +1,8 @@
 //! 分组查询用原始 OKLab 明度 L。取色与旧距离用的 L_r 会改变十格的边界。
 use std::ops::Range;
-use std::sync::LazyLock;
 
 use super::super::{SLOTS, WHOLE};
-use super::{ColorTolerance, CompactPaletteRow};
+use super::{ColorTolerance, CompactPaletteRow, LINEAR};
 
 const GREY: f64 = 0.03;
 const MUTED: f64 = 0.066;
@@ -39,17 +38,7 @@ struct Lch {
 impl Lch {
     // 48 字节色卡已经是 sRGB。以原型的精度换算，不再舍入到样图的小数位。
     fn from_rgb(rgb: [u8; 3]) -> Self {
-        static LINEAR: LazyLock<[f64; 256]> = LazyLock::new(|| {
-            std::array::from_fn(|i| {
-                let v = i as f64 / 255.0;
-                if v <= 0.04045 {
-                    v / 12.92
-                } else {
-                    ((v + 0.055) / 1.055).powf(2.4)
-                }
-            })
-        });
-        let [r, g, b] = rgb.map(|v| LINEAR[usize::from(v)]);
+        let [r, g, b] = rgb.map(|v| LINEAR[usize::from(v)].grouped);
         let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
         let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
         let s = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();

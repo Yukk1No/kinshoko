@@ -5,10 +5,33 @@
 mod grouped;
 
 use std::fmt;
+use std::sync::LazyLock;
 
 use super::oklab::Oklab;
 use super::{APART, ImagePalette, SLOTS, separation};
+use crate::fidelity::profiles::srgb_eotf;
 use grouped::Reach;
+
+// 同一张表保留两种查询各自的计算精度。直接把 f64 转为 f32 会改变旧色差的定点舍入。
+struct LinearChannel {
+    grouped: f64,
+    distance: f32,
+}
+
+static LINEAR: LazyLock<[LinearChannel; 256]> = LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let v = i as f64 / 255.0;
+        let grouped = if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        };
+        LinearChannel {
+            grouped,
+            distance: srgb_eotf(i as f32 / 255.0),
+        }
+    })
+});
 
 /// 查找颜色的容差。各档具体放多宽由评分决定。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -254,8 +277,10 @@ fn distance_score(targets: &[Target], row: &CompactPaletteRow) -> Option<f32> {
         return None;
     }
     let labs: [_; SLOTS] = std::array::from_fn(|i| {
-        (row.searchable & (1 << i) != 0)
-            .then(|| Oklab::from_fixed(Oklab::from_rgb(row.rgb[i]).fixed()))
+        (row.searchable & (1 << i) != 0).then(|| {
+            let linear = row.rgb[i].map(|v| LINEAR[usize::from(v)].distance);
+            Oklab::from_fixed(Oklab::from_linear(linear).fixed())
+        })
     });
     // 每种颜色先整行算完；大多数图在第一种颜色就落空，到不了后面的分配。
     let mut worths = [[0f32; SLOTS]; SLOTS];

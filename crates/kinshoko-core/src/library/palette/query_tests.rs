@@ -693,3 +693,13 @@ fn grouped_family_keeps_each_query_floor_when_bands_overlap() {
         );
     }
 }
+
+#[test]
+fn legacy_exact_match_keeps_the_original_channel_precision() {
+    // 直接把同表的 f64 线性值转成 f32 时，这个蓝色的定点 a 会从 -113 变成 -112。
+    let blue = [0, 8, 65];
+    let on = card(&[blue]);
+    for level in LEVELS {
+        assert_eq!(score(&query(&[blue], level), &on), Some(200.0 / 255.0));
+    }
+}
