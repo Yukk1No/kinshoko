@@ -190,3 +190,34 @@ fn only_canonical_provider_hashes_can_name_an_original() {
         assert!(PaletteKey::from_sha256(&bad).is_none());
     }
 }
+
+#[test]
+fn a_misplaced_device_root_cannot_create_files_inside_a_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let library = dir.path().join("existing");
+    std::fs::create_dir(&library).unwrap();
+    let old = library.join("library.sqlite");
+    std::fs::write(&old, b"synthetic old database").unwrap();
+    for root in [library.clone(), library.join("nested")] {
+        let dirs = DataDirs::resolve(dir.path(), Some(root));
+        assert!(matches!(PaletteCache::open(&dirs), Err(CacheError::Open)));
+    }
+    assert_eq!(std::fs::read(&old).unwrap(), b"synthetic old database");
+    assert_eq!(std::fs::read_dir(&library).unwrap().count(), 1);
+}
+
+#[test]
+fn an_existing_unrelated_database_is_not_repurposed_as_a_cache() {
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = DataDirs::resolve(dir.path(), None);
+    std::fs::create_dir(dirs.device()).unwrap();
+    let old = dir.path().join("unrelated.sqlite");
+    Connection::open(&old)
+        .unwrap()
+        .execute_batch("CREATE TABLE library(id TEXT);")
+        .unwrap();
+    let before = std::fs::read(&old).unwrap();
+    std::fs::hard_link(&old, dirs.device().join(FILE)).unwrap();
+    assert!(matches!(PaletteCache::open(&dirs), Err(CacheError::Open)));
+    assert_eq!(std::fs::read(old).unwrap(), before);
+}

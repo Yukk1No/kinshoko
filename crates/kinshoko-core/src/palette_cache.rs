@@ -4,13 +4,33 @@
 //! the workspace's all-source veto and final visibility permit.
 
 use crate::data_dirs::DataDirs;
-use crate::library::{
-    ENCODED_PALETTE_LEN, ImagePalette, PaletteError, extract_palette, sqlite_path,
-};
-
 use crate::fidelity::{Downscale, thumbnail_pipeline};
+use crate::library::{
+    DB_FILE, ENCODED_PALETTE_LEN, ImagePalette, PaletteError, extract_palette, sqlite_path,
+};
 use rusqlite::{Connection, OptionalExtension};
 use sha2::{Digest, Sha256};
+
+const BATCH: usize = 512;
+const FILE: &str = "palettes-v1.sqlite";
+
+// Check before creating even a missing device directory. Resolve existing
+// ancestors so a link to a library cannot put a new database in it.
+fn cache_path(dirs: &DataDirs) -> std::io::Result<std::path::PathBuf> {
+    let root = std::path::absolute(dirs.device())?;
+    for parent in root.ancestors() {
+        if parent.try_exists()? {
+            for dir in parent.canonicalize()?.ancestors() {
+                if dir.join(DB_FILE).try_exists()? {
+                    return Err(std::io::ErrorKind::InvalidInput.into());
+                }
+            }
+            break;
+        }
+    }
+    std::fs::create_dir_all(&root)?;
+    sqlite_path(&root.join(FILE))
+}
 
 // Original bytes only, through extract_palette. Bump this domain for a new
 // pixel source or extraction policy. The card itself includes its codec version.
@@ -54,8 +74,6 @@ impl PreparedPalette {
         })
     }
 }
-const BATCH: usize = 512;
-const FILE: &str = "palettes-v1.sqlite";
 
 /// Parse the original's provider SHA-256 once when preparing the visible pages.
 /// A file name, image id or workspace copy id is not a content identity.
@@ -68,7 +86,7 @@ impl PaletteKey {
             return None;
         }
         let mut key = [0; 32];
-        for (byte, pair) in key.iter_mut().zip(sha.as_bytes().chunks_exact(2)) {
+        for (byte, pair) in key.iter_mut().zip(sha.as_bytes().as_chunks::<2>().0) {
             *byte = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
         }
         Some(Self(key))
@@ -99,9 +117,32 @@ pub struct PaletteCache(Connection);
 
 impl PaletteCache {
     pub fn open(dirs: &DataDirs) -> Result<Self, CacheError> {
-        std::fs::create_dir_all(dirs.device()).map_err(|_| CacheError::Open)?;
-        let path = sqlite_path(&dirs.device().join(FILE)).map_err(|_| CacheError::Open)?;
-        let db = crate::sqlite::open(path).map_err(|_| CacheError::Open)?;
+        let path = cache_path(dirs).map_err(|_| CacheError::Open)?;
+        // Do not even change journal mode on a misplaced database. A newly
+        // created file may still be empty when a second process opens it.
+        let db = match path.symlink_metadata() {
+            Ok(meta) if meta.is_file() => {
+                let db = crate::sqlite::open_existing(path).map_err(|_| CacheError::Open)?;
+                let foreign: bool = db
+                    .query_row(
+                        "SELECT EXISTS(SELECT 1 FROM sqlite_schema
+                     WHERE name NOT IN ('palette','palette_expiry') AND name NOT GLOB 'sqlite_*')",
+                        [],
+                        |r| r.get(0),
+                    )
+                    .map_err(|_| CacheError::Open)?;
+                if foreign {
+                    return Err(CacheError::Open);
+                }
+                db.pragma_update(None, "journal_mode", "WAL")
+                    .map_err(|_| CacheError::Open)?;
+                db
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                crate::sqlite::open(path).map_err(|_| CacheError::Open)?
+            }
+            _ => return Err(CacheError::Open),
+        };
         db.execute_batch(
             "CREATE TABLE IF NOT EXISTS palette (
                 sha BLOB PRIMARY KEY, card BLOB NOT NULL, proof BLOB NOT NULL,
