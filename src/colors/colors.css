@@ -404,7 +404,7 @@
 /* 字从自己那一段的左边写起；右边写不下时，前面的空当先让，整句仍在面板里。 */
 .find-line {
   position: absolute;
-  top: 10px;
+  top: 9px;
   display: flex;
   pointer-events: none;
 }
@@ -416,10 +416,10 @@
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 16px;
-  /* 左右让出一点给焦点环，字仍对着自己那一段 */
-  margin-inline: -4px;
-  padding-inline: 4px;
+  height: 18px;
+  /* 左右让出一点给焦点环，字仍对着自己那一段；环画在里面，不碰墨和标签 */
+  margin-inline: -5px;
+  padding-inline: 5px;
   border-radius: var(--r-xs);
   pointer-events: auto;
 }
@@ -445,7 +445,7 @@ b.find-after {
 }
 .find-row > button:focus-visible .find-label {
   outline: var(--focus-ring);
-  outline-offset: 0;
+  outline-offset: var(--focus-inset);
 }
 /* 面板最窄时只写点了剩几张；整个图库有几张，指着颜料时已经写过。 */
 @container insp-selection (width < 230px) {
