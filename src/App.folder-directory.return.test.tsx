@@ -4,11 +4,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-libra
 import { mockConvertFileSrc } from "@tauri-apps/api/mocks";
 import { App } from "./App";
 import { emit } from "@tauri-apps/api/event";
+import { colorReplies, openPanel, preset, rgb, stubRulerLayout } from "./colors/colors.fixtures";
 import { pushStateChanged } from "./test/stateChanged";
 import type { ImageDetail } from "./bindings/ImageDetail";
 import type { SearchInput } from "./bindings/SearchInput";
 import type { WorkspaceCard } from "./bindings/WorkspaceCard";
 import type { WorkspacePage } from "./bindings/WorkspacePage";
+import type { WorkspaceQuery } from "./bindings/WorkspaceQuery";
 import {
   backend,
   card,
@@ -32,6 +34,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 const offer = () => screen.queryByRole("button", { name: "返回查找" });
@@ -100,6 +103,27 @@ describe("跳进文件夹后返回查找（#519）", () => {
     // 上面的解析可能来自缓存：改一下精确查找，发给后端的新输入里条件还是原来那些。
     fireEvent.click(screen.getByRole("button", { name: "精确查找" }));
     await waitFor(() => expect(resolved()).toEqual({ ...before.input, exact: false }));
+  });
+
+  it("正在找的颜色跳过去时清掉，返回时放回", async () => {
+    const app = backend();
+    for (const command of ["color_counts", "color_spread", "palette_fill_status"] as const)
+      app.on(command, colorReplies[command] as never);
+    const asked = () => (app.calls("workspace_browse").at(-1)!.args.query as WorkspaceQuery).colors;
+    stubRulerLayout();
+    render(<App />);
+    await select("sha-target");
+    await openPanel();
+    fireEvent.click(preset("greyPurple"));
+    const painted = { all: [rgb("greyPurple")], any: [], tolerance: "medium" };
+    await waitFor(() => expect(asked()).toEqual(painted));
+
+    fireEvent.click(await row("参考 / 发型"));
+    await waitFor(() => expect(offer()).toBeTruthy());
+    await waitFor(() => expect(asked()).toBeUndefined());
+
+    fireEvent.click(offer() as HTMLElement);
+    await waitFor(() => expect(asked()).toEqual(painted));
   });
 
   it("没在查找时跳转：不提示", async () => {

@@ -115,6 +115,7 @@
   border: 0;
   border-radius: var(--r-xs);
   background: none;
+  color: inherit;
   font-weight: 500;
   white-space: nowrap;
   touch-action: none;
@@ -625,6 +626,7 @@
   border: 0;
   border-radius: var(--r-xs);
   background: none;
+  color: inherit;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;

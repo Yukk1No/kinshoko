@@ -218,6 +218,47 @@ describe("顶栏让位", () => {
   });
 });
 
+describe("从墙上的图取色", () => {
+  it("点图是取色，不选图；Esc 先放下吸管，再收起选色区", async () => {
+    await start();
+    const image = document.querySelector<HTMLImageElement>("[data-wall-item] img")!;
+    image.setAttribute("data-loaded", "");
+    vi.spyOn(image, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 100, 100));
+    for (const side of ["naturalWidth", "naturalHeight"]) Object.defineProperty(image, side, { value: 100 });
+    // 图上到处是同一种粉。
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockImplementation(((_: string, options?: object) =>
+      options
+        ? {
+            clearRect: () => {},
+            drawImage: () => {},
+            getImageData: () => ({
+              data: new Uint8ClampedArray(Array.from({ length: 9 }, () => [236, 159, 169, 255]).flat()),
+            }),
+          }
+        : null) as never);
+    const dropper = () => screen.getByRole("button", { name: "从图上取色" });
+    const point = { clientX: 40, clientY: 40, button: 0 };
+
+    fireEvent.click(dropper());
+    expect(dropper().getAttribute("aria-pressed")).toBe("true");
+    fireEvent.pointerMove(image, point);
+    await rest();
+    expect(document.querySelector(".drop-live")?.textContent).toContain("#EC9FA9");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(dropper().getAttribute("aria-pressed")).toBe("false"));
+    expect(asked()).toBeUndefined();
+
+    fireEvent.click(dropper());
+    fireEvent.click(image, point);
+    await waitFor(() => expect(asked()?.all).toEqual([[236, 159, 169]]));
+    expect(dropper().getAttribute("aria-pressed")).toBe("false");
+    expect(document.querySelector('[data-wall-item][aria-selected="true"]')).toBeNull();
+
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("region", { name: "按颜色找" })).toBeNull());
+  });
+});
+
 describe("只是临时筛一筛", () => {
   it("颜色不进查找条件，也不写进任何智能文件夹；带着颜色时没有“存为”", async () => {
     await start();

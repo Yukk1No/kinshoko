@@ -190,7 +190,8 @@ export function useFolderJump({
     const previous = loadStoredAnchor(key);
     const written = { id: card.id, delta: -TARGET_HEADROOM };
     saveStoredAnchor(key, written);
-    const adopt = keep.hold();
+    // 只按颜色找时没有要放回的树，照样给返回；什么都没在找就不给。
+    const adopt = search.conditions.length > 0 ? keep.hold() : colors.list.length > 0 ? () => {} : null;
     openReference(null);
     setSources(null);
     const cleared = search.conditions.length ? { conditions: [], exact: search.exact } : search;
