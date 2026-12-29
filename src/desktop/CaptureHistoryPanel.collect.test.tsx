@@ -353,6 +353,39 @@ describe("截图侧栏：收藏", () => {
     expect(screen.getByRole("alert").textContent).toContain("第二批失败");
   });
 
+  it("连点同一条重试只提交一次，部分失败只显示和播报一条结果", async () => {
+    ipc.collect.mockRejectedValueOnce({ code: "message", message: "写不进" });
+    await show([entry("s1", 1), entry("s2", 2)]);
+    fireEvent.keyDown(card("s1"), { key: "a", ctrlKey: true });
+    await saveSelected();
+    const retry = toastAction("重试");
+    const requestId = ipc.collect.mock.calls[0][2];
+    const receipt = collectReceipt(["s1"], {
+      requestId,
+      items: [
+        ...collectReceipt(["s1"]).items,
+        { status: "failed", captureId: "s2", error: { code: "message", message: "写不进" } },
+      ],
+    });
+    const pending = Promise.withResolvers<typeof receipt>();
+    ipc.collect.mockReturnValueOnce(pending.promise);
+    await screen.findByRole("alert");
+    await act(async () => {
+      retry.click();
+      retry.click();
+    });
+    expect(ipc.collect).toHaveBeenCalledTimes(2);
+    expect(ipc.collect).toHaveBeenLastCalledWith(["s1", "s2"], null, requestId);
+    await waitFor(() => expect(document.querySelectorAll(".k-toast")).toHaveLength(0));
+    await act(async () => pending.resolve(receipt));
+    expect(await toast("已收藏 1 张，1 张没存下")).toBeTruthy();
+    expect(document.querySelectorAll(".k-toast")).toHaveLength(1);
+    expect((await screen.findByRole("alert")).textContent).toContain("已收藏 1 张，1 张没存下");
+    expect(tile("s2").dataset.selected).toBe("true");
+    await saveSelected();
+    expect(ipc.collect).toHaveBeenLastCalledWith(["s2"], null, expect.any(String));
+  });
+
   it("成批直存失败后点“重试”：重试的结果也更新选中（成功的退出选择）", async () => {
     ipc.collect.mockRejectedValueOnce({ code: "message", message: "写不进" });
     ipc.collect.mockResolvedValueOnce(

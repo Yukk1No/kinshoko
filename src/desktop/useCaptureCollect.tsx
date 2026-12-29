@@ -85,10 +85,10 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
       const id = toast.error(t("partlyCollected", { saved: done.length, remaining: failed.length }), {
         onClose: () => notices.delete(id),
         description: (
-          <>
-            {failure && <span className="k-toast-line">{errorText(failure.error)}</span>}
-            {place && <span className="k-toast-line">{place}</span>}
-          </>
+          <span className="k-parts">
+            {failure && <span>{errorText(failure.error)}</span>}
+            {place && <span>{place}</span>}
+          </span>
         ),
       });
       notices.set(id, { destination, pending: new Set(failedIds) });
@@ -122,7 +122,14 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
         const failed = settle(await collectCaptures(ids, null, requestId), true, sync);
         onDone?.(failed);
       } catch (error) {
-        toast.error(errorText(error), { action: { label: t("retry"), onClick: () => void attempt() } });
+        // 退场中的按钮还能收到第二次点击。每条失败提示只发起一次重试。
+        let retried = false;
+        const retry = () => {
+          if (retried) return;
+          retried = true;
+          void attempt();
+        };
+        toast.error(errorText(error), { action: { label: t("retry"), onClick: retry } });
       } finally {
         sync.cancel();
       }
