@@ -1,0 +1,15 @@
+captures content 547 xy bounds inclusive 326 1464 449 1543
+feed-640-dark right edge 924 xy bounds inclusive 1250 22 1257 137
+library-1280-dark content 2554 xy bounds inclusive 1435 1432 1638 1543
+library-1280-light content 3727 xy bounds inclusive 1425 1432 1633 1543
+set-1280-dark content 1015 xy bounds inclusive 1437 1439 1631 1543
+set-1280-dark right edge 4620 xy bounds inclusive 2530 134 2537 711
+set-1280-light content 1459 xy bounds inclusive 1434 1433 1637 1543
+set-640-dark content 1390 xy bounds inclusive 1152 832 1231 911
+set-640-light content 1880 xy bounds inclusive 1152 832 1231 911
+summary {'pairs': 28, 'changed': 46161, 'outside': 18116, 'checked': 0, 'delta': 0}
+all viewport mark observations including hidden and repeated {('true', '1', 'auto', True): 37, ('false', '1', 'auto', True): 145, ('false', '0', 'none', False): 127, ('false', '1', 'auto', False): 11}
+baseline repeat Counter({True: 19, False: 1})
+console Counter({('before', 'error'): 4})
+page / http / blocked / missing art Counter()
+missing IPC 0

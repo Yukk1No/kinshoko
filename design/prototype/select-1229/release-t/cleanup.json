@@ -1,0 +1,49 @@
+{
+  "purpose": "Cloud release T cleanup",
+  "current": {
+    "4349": null,
+    "4378": null,
+    "4385": null,
+    "4412": null,
+    "4414": null,
+    "4397": null,
+    "4417": null,
+    "4418": null,
+    "4441": null,
+    "4456": null,
+    "4492": null,
+    "4503": null,
+    "4505": null,
+    "4438": null
+  },
+  "previous": {
+    "3272": null,
+    "3588": null,
+    "3606": [
+      "Z",
+      "1"
+    ],
+    "3624": [
+      "Z",
+      "1"
+    ],
+    "3627": [
+      "Z",
+      "1"
+    ],
+    "3652": null,
+    "3667": null,
+    "3702": null,
+    "3713": null,
+    "3715": [
+      "Z",
+      "1"
+    ],
+    "3649": null
+  },
+  "tempDirExists": {
+    "/tmp/release-t-e5lltrpw": false,
+    "/tmp/release-t-ji_jtcvw": false
+  },
+  "port14630Listening": false
+}

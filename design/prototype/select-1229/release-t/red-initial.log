@@ -1,0 +1,37 @@
+
+> kinshoko@1.3.0 check
+> node scripts/check.mjs src/ui/CardMarks.test.tsx
+
+FAIL vitest (6.8s) - exit code 1; 1 failed | 3 passed (4)
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  src/ui/CardMarks.test.tsx > 右上角未选时显示空圈，选中才显示勾，取消后恢复空圈
+AssertionError: expected undefined to be 'true' // Object.is equality
+
+- Expected:
+"true"
+
++ Received:
+undefined
+
+ ❯ expectMark src/ui/CardMarks.test.tsx:40:89
+     38|     const button = screen.getByRole("checkbox", { name: "选择", checked …
+     39|     expect(button.querySelectorAll("svg")).toHaveLength(1);
+     40|     expect(button.querySelector(`svg.kubai-icon-${icon}`)?.getAttribut…
+       |                                                                                         ^
+     41|   }
+     42|   expectMark(false, "circle");
+ ❯ src/ui/CardMarks.test.tsx:42:3
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 3 passed (4)
+   Start at  18:11:06
+   Duration  5.82s (setup 49%, environment 24%, transform 17%, tests 9%)
+
+check: FAIL 1/1 failed (filtered run, other checks did not run, Rust not checked (add --rust)), logs: /tmp/kinshoko-check-gUhdCr
+
+exit=1
