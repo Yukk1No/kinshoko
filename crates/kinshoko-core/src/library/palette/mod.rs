@@ -3,7 +3,8 @@
 //! ```text
 //! extract_palette(原图字节)            → ImagePalette（至多 5 主色 + 1 点缀色）
 //! ImagePalette::encode / decode        ↔ 48 字节
-//! ColorQuery::new(颜色, 容差)           → 去重、校验过的查找颜色
+//! ColorQuery::grouped(all, any, 容差)   → 按分组和面积筛选，保留重复
+//! ColorQuery::new(颜色, 容差)           → 原有的近色去重、色差与权重评分
 //!   .score(&ImagePalette)              → 一张图的评分
 //!   .scan(&[CompactPaletteRow])        → 成批扫描，评分与上面逐位相同
 //! ```
