@@ -9,7 +9,7 @@ import { destinationLabel, SaveDestinationDialog, useSaveDestination } from "../
 import { capturePrefill } from "../library/savePrefill";
 import { beginCaptureMemorySync, type CaptureMemorySync } from "../library/workspaceDirectoriesMirror";
 import { ObjectSummary } from "../ui/ObjectSummary";
-import { useToast } from "../ui/Toast";
+import { type ToastApi, useToast } from "../ui/Toast";
 import { captureTime, placeLabel } from "./captureGallery";
 
 type Dialog =
@@ -33,6 +33,10 @@ function useDialogRequestIds() {
   };
 }
 
+// 切到别的侧栏会卸载截图面板，常驻提示仍归同一窗口的 ToastProvider 管理。
+type PartialNotices = Map<string, { destination: string; pending: Set<string> }>;
+const partialByWindow = new WeakMap<ToastApi, PartialNotices>();
+
 const destinationKey = (d: SaveDestination | null) => (d ? `${d.libraryId}/${d.folderId ?? ""}` : "direct");
 
 /**
@@ -45,7 +49,6 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
   const saving = useSaveDestination();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const requests = useDialogRequestIds();
-  const partialNotices = useRef(new Map<string, { destination: string; pending: Set<string> }>());
   const open = (next: Dialog) => {
     requests.reset();
     setDialog(next);
@@ -68,7 +71,8 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
 
     // 只收起已在原目标补完的那一批，避免新提示退场后又露出旧失败。
     const destination = destinationKey(receipt.destination);
-    for (const [id, notice] of partialNotices.current) {
+    const notices: PartialNotices = partialByWindow.get(toast) ?? new Map();
+    for (const [id, notice] of notices) {
       if (notice.destination !== destination) continue;
       for (const item of done) notice.pending.delete(item.captureId);
       if (notice.pending.size === 0) toast.close(id);
@@ -79,7 +83,7 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
     } else if (failed.length) {
       // 同一批只提示一次。等待时可能改选，张数以回执为准。
       const id = toast.error(t("partlyCollected", { saved: done.length, remaining: failed.length }), {
-        onClose: () => partialNotices.current.delete(id),
+        onClose: () => notices.delete(id),
         description: (
           <>
             {failure && <span className="k-toast-line">{errorText(failure.error)}</span>}
@@ -87,7 +91,8 @@ export function useCaptureCollect(entries: readonly CaptureEntry[] | null) {
           </>
         ),
       });
-      partialNotices.current.set(id, { destination, pending: new Set(failedIds) });
+      notices.set(id, { destination, pending: new Set(failedIds) });
+      partialByWindow.set(toast, notices);
     } else {
       const single = done.length === 1 ? done[0] : null;
       const placement = single && "placementId" in single ? single.placementId : null;

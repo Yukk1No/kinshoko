@@ -323,8 +323,8 @@ describe("截图侧栏：收藏", () => {
     expect(screen.getByRole("alert").textContent).toContain("缩略图稍后补上");
   });
 
-  it("同一位置有两批没存完，补完第一批后仍能读到第二批的失败", async () => {
-    await show([entry("s1", 1), entry("s2", 2), entry("s3", 3), entry("s4", 4)]);
+  it("切走再回到截图，同一位置补完第一批后仍能读到第二批的失败", async () => {
+    const view = await show([entry("s1", 1), entry("s2", 2), entry("s3", 3), entry("s4", 4)]);
     for (const [saved, captureId, message] of [
       ["s1", "s2", "第一批失败"],
       ["s3", "s4", "第二批失败"],
@@ -342,11 +342,15 @@ describe("截图侧栏：收藏", () => {
       await saveSelected();
       fireEvent.keyDown(card(captureId), { key: "Escape" });
     }
+    view.rerender(<></>);
     expect(screen.getAllByRole("alert")).toHaveLength(2);
+    view.rerender(<CaptureHistoryPanel />);
+    await settle();
     await act(async () => {
       fireEvent.click(collectButton("s2"));
     });
-    await waitFor(() => expect(screen.getByRole("alert").textContent).toContain("第二批失败"));
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(1));
+    expect(screen.getByRole("alert").textContent).toContain("第二批失败");
   });
 
   it("成批直存失败后点“重试”：重试的结果也更新选中（成功的退出选择）", async () => {
