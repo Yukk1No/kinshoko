@@ -14,8 +14,11 @@ export default {
   r18: "R18",
   conditions: "查找条件",
   hiddenConditions_other: "还有 {{count, number}} 个条件",
+  matchAll: "各条件需同时符合",
+  includeSimilar: "含相近标签",
+  excludeSimilar: "也排除相近标签",
   collapsedConditions: "收起的查找条件",
-  /** 三项以上任一的条件（#516）：收起按钮与“+n”浮层开头写项数与含义；排除时另一句，不与“任一”拼接。 */
+  /** 收起按钮从三项起写项数与含义（#516），顶栏浮层里的两项标签也写。排除时另写一句。 */
   anyOf_other: "{{count, number}} 项任一",
   noneOf_other: "已排除 {{count, number}} 项",
   anyShort: "任一",

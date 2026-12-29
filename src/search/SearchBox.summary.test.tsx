@@ -51,16 +51,19 @@ afterEach(async () => {
   await act(() => i18n.changeLanguage("zh-CN"));
 });
 
-const box = (conditions: SearchInput["conditions"]) => {
+const box = (
+  conditions: SearchInput["conditions"],
+  { exact = false, tree = treeOf({ conditions, exact }) }: { exact?: boolean; tree?: ConditionTree | null } = {},
+) => {
   const onChange = vi.fn();
-  const input = { conditions, exact: false };
+  const input = { conditions, exact };
   render(
     <SearchBox
       libraryId="L1"
       safe={false}
       generation={0}
       input={input}
-      tree={treeOf(input)}
+      tree={tree}
       showSource={false}
       onChange={onChange}
       onError={() => {}}
@@ -125,7 +128,62 @@ it("还有别的收起条件时另写 +n，读屏也读出来", () => {
 
 it("两项任一仍是“+n”", () => {
   box([anyOf(2)]);
-  expect(screen.getByRole("button", { name: "还有 1 个条件" }).textContent).toBe("+1");
+  const more = screen.getByRole("button", { name: "还有 1 个条件" });
+  expect(more.textContent).toBe("+1");
+  fireEvent.click(more);
+  const item = within(screen.getByRole("dialog")).getByRole("listitem");
+  expect(item.textContent).toContain("2 项任一");
+  expect(item.textContent).not.toMatch(/相近标签|精确查找/);
+});
+
+it("精确查找只在展开的标签组里写明，文字条件不跟着写", async () => {
+  await act(() => i18n.changeLanguage("en"));
+  box([anyOf(12), sky], { exact: true });
+  fireEvent.click(screen.getByRole("button", { name: /^Any of 12/ }));
+  const popup = within(screen.getByRole("dialog"));
+  const [tags, text] = popup.getAllByRole("listitem");
+  expect(tags.textContent).toContain("Any of 12 Exact search");
+  expect(text.textContent).not.toContain("Exact search");
+});
+
+it("只数已解析的可见项，按各自的相近标签说明排除范围，打开不改条件", () => {
+  const conditions: SearchInput["conditions"] = [anyOf(3, true), anyOf(12)];
+  const tree = treeOf({ conditions, exact: false });
+  tree.conditions[0].any.pop();
+  conditions[0].any.push({ kind: "rating", ratings: ["general"] });
+  const term = tree.conditions[0].any[1];
+  if (term.kind !== "tag") throw new Error("Expected tag");
+  term.similar.push({ tag: { ...term.tag, id: "extra", name: "相近瞳" }, of: ["t1"], source: "builtin" });
+  const onChange = box(conditions, { tree });
+  fireEvent.click(screen.getByRole("button", { name: /^12 项任一/ }));
+  const popup = screen.getByRole("dialog", { description: "各条件需同时符合" });
+  const [excluded, included] = within(popup).getAllByRole("listitem");
+  expect(excluded.textContent).toContain("已排除 2 项");
+  expect(excluded.textContent).toContain("也排除相近标签");
+  expect(excluded.textContent).not.toMatch(/任一|橙瞳|相近瞳|分级/);
+  expect(included.textContent).not.toMatch(/相近标签|精确查找/);
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+it("还有条件留在顶栏时，浮层不说已经列全", () => {
+  searchWidth = 390;
+  box([anyOf(12), anyOf(3), sky]);
+  fireEvent.click(screen.getByRole("button", { name: /^3 项任一/ }));
+  const popup = within(screen.getByRole("dialog"));
+  expect(popup.getAllByRole("listitem")).toHaveLength(2);
+  expect(popup.queryByText("各条件需同时符合")).toBeNull();
+});
+
+it("只有文字的查找不加标签查找的说明", () => {
+  box([sky, { ...sky, negate: true }]);
+  fireEvent.click(screen.getByRole("button", { name: "还有 2 个条件" }));
+  expect(screen.getByRole("dialog").textContent).not.toContain("各条件需同时符合");
+});
+
+it("尚未解析时不说明范围", () => {
+  box([anyOf(12), anyOf(2)], { exact: true, tree: null });
+  fireEvent.click(screen.getByRole("button", { name: "还有 2 个条件" }));
+  expect(screen.getByRole("dialog").textContent).not.toMatch(/同时符合|任一|相近标签|精确查找/);
 });
 
 it("放得下时照旧完整列出", () => {
@@ -197,6 +255,11 @@ it("相近标签不算进项数和名字；单项带很多相近标签仍是“+
   const view = render(show({ conditions: [anyOf(12)], exact: false }));
   const more = view.getByRole("button", { name: `12 项任一：${spoken}` });
   expect(more.textContent).not.toContain("相近瞳");
+  expect(screen.queryByText("含相近标签")).toBeNull();
+  fireEvent.click(more);
+  const item = within(screen.getByRole("dialog")).getByRole("listitem");
+  expect(within(item).getByText("含相近标签")).toBeTruthy();
+  expect(item.textContent).not.toContain("相近瞳");
   view.rerender(show({ conditions: [anyOf(1)], exact: false }));
   expect(view.getByRole("button", { name: "还有 1 个条件" }).textContent).toBe("+1");
 });
