@@ -3,14 +3,20 @@
 
 #[path = "grouped.rs"]
 mod grouped;
+#[path = "spread.rs"]
+mod spread;
 
 use std::fmt;
 use std::sync::LazyLock;
+
+use serde::{Deserialize, Serialize};
+use ts_rs::TS;
 
 use super::oklab::Oklab;
 use super::{APART, ImagePalette, SLOTS, separation};
 use crate::fidelity::profiles::srgb_eotf;
 use grouped::Reach;
+pub use spread::{PaletteSpread, SPREAD_GREYS, SPREAD_HUES};
 
 // 同一张表保留两种查询各自的计算精度。直接把 f64 转为 f32 会改变旧色差的定点舍入。
 struct LinearChannel {
@@ -34,9 +40,12 @@ static LINEAR: LazyLock<[LinearChannel; 256]> = LazyLock::new(|| {
 });
 
 /// 查找颜色的容差。各档具体放多宽由评分决定。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
 pub enum ColorTolerance {
     Tight,
+    #[default]
     Medium,
     Broad,
 }
@@ -63,7 +72,7 @@ pub enum ColorQueryError {
     TooMany { given: usize, limit: usize },
 }
 
-// 不上界面：还没有接到入口；接入时投影成错误代码（error_projection），Display 只进日志
+// 不上界面：界面按错误代码显示（error_projection），Display 只进日志
 impl fmt::Display for ColorQueryError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

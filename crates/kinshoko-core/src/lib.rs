@@ -21,6 +21,7 @@ pub mod library;
 pub mod library_batch;
 pub mod package;
 pub mod palette_cache;
+mod palette_table;
 pub mod portable_tags;
 pub mod reference_groups;
 pub mod safe_mode;

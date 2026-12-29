@@ -64,6 +64,15 @@ pub(super) struct Matches {
     pub(super) key: String,
     pub(super) rows: std::sync::Arc<BrowseResult>,
     pub(super) cache_on_confirm: bool,
+    /// 有颜色条件时，这个位置的色卡算完了多少。
+    pub(super) palettes: Option<PaletteCoverage>,
+}
+
+/// 认清了的位置：智能文件夹的条件已展开，跟踪的匹配项已读出，都算在键里。
+pub(super) struct Place<'q> {
+    pub(super) query: Cow<'q, WorkspaceQuery>,
+    pub(super) filters: TrackedFilters,
+    pub(super) key: String,
 }
 
 fn query_key(
@@ -159,12 +168,63 @@ impl Workspace {
     pub(super) fn matching_rows(
         &mut self,
         device: &DeviceLibraries,
-        catalog: &TagCatalog,
+        catalog: &mut TagCatalog,
         snapshot: &std::sync::Arc<Snapshot>,
         revision: &str,
         query: &WorkspaceQuery,
         safe: bool,
     ) -> Result<Matches, CatalogError> {
+        if let Some(filter) = &query.colors
+            && let Some(colors) = color_query(filter)?
+        {
+            return self.colored_rows(device, catalog, snapshot, query, filter, &colors, safe);
+        }
+        let Place {
+            query,
+            filters,
+            key,
+        } = self.resolve_place(device, catalog, snapshot, revision, query, safe)?;
+        let query = query.as_ref();
+        let offset = match &query.cursor {
+            None => 0,
+            Some(cursor) => {
+                let (revision, offset) = cursor.split_once(':').ok_or(Error::InvalidCursor)?;
+                if revision != key {
+                    return Err(Error::CursorExpired.into());
+                }
+                offset.parse::<usize>().map_err(|_| Error::InvalidCursor)?
+            }
+        };
+        let cached = self.browse_cache.get(&key);
+        let hit = cached.is_some();
+        let collecting = std::time::Instant::now();
+        let rows = match cached {
+            Some(rows) => rows,
+            None => {
+                let rows = self.sorted_rows(device, snapshot, revision, query, safe, &filters)?;
+                crate::diagnostics::took("浏览：排出结果", collecting, Some(rows.len()));
+                rows
+            }
+        };
+        Ok(Matches {
+            offset,
+            key,
+            rows,
+            cache_on_confirm: !hit,
+            filters,
+            palettes: None,
+        })
+    }
+
+    pub(super) fn resolve_place<'q>(
+        &mut self,
+        device: &DeviceLibraries,
+        catalog: &TagCatalog,
+        snapshot: &std::sync::Arc<Snapshot>,
+        revision: &str,
+        query: &'q WorkspaceQuery,
+        safe: bool,
+    ) -> Result<Place<'q>, CatalogError> {
         let addressed = query
             .scope
             .library_id()
@@ -180,7 +240,6 @@ impl Workspace {
         } else {
             (Cow::Borrowed(query), None, None)
         };
-        let query = query.as_ref();
         let mut key = query_key(revision, &query.scope, &query.conditions, query.stack_sets)?;
         if let Some(day) = day {
             key = digest(&serde_json::to_vec(&(key, day))?);
@@ -233,37 +292,14 @@ impl Workspace {
                 .collect();
             key = digest(&serde_json::to_vec(&(key, versions))?);
         }
-        let offset = match &query.cursor {
-            None => 0,
-            Some(cursor) => {
-                let (revision, offset) = cursor.split_once(':').ok_or(Error::InvalidCursor)?;
-                if revision != key {
-                    return Err(Error::CursorExpired.into());
-                }
-                offset.parse::<usize>().map_err(|_| Error::InvalidCursor)?
-            }
-        };
-        let cached = self.browse_cache.get(&key);
-        let hit = cached.is_some();
-        let collecting = std::time::Instant::now();
-        let rows = match cached {
-            Some(rows) => rows,
-            None => {
-                let rows = self.sorted_rows(device, snapshot, revision, query, safe, &filters)?;
-                crate::diagnostics::took("浏览：排出结果", collecting, Some(rows.len()));
-                rows
-            }
-        };
-        Ok(Matches {
-            offset,
-            key,
-            rows,
-            cache_on_confirm: !hit,
+        Ok(Place {
+            query,
             filters,
+            key,
         })
     }
 
-    fn sorted_rows(
+    pub(super) fn sorted_rows(
         &mut self,
         device: &DeviceLibraries,
         snapshot: &Arc<Snapshot>,

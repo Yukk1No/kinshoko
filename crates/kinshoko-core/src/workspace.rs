@@ -9,8 +9,9 @@ mod source;
 pub use source::{WorkspaceSourceBatch, WorkspaceSourceTarget, group_sources};
 mod browse;
 use crate::search::fast_hash::FastMap;
-use browse::BrowseCache;
 pub use browse::PendingPage;
+use browse::{BrowseCache, ColorPlaces};
+pub(crate) use browse::{ColorPool, color_query};
 mod gate;
 mod image_read;
 pub use gate::ImageGate;
@@ -165,6 +166,7 @@ pub struct Workspace {
     offline_version: Option<i64>,
     cache: Option<std::sync::Arc<Snapshot>>,
     browse_cache: BrowseCache,
+    colors: ColorPlaces,
     smart_folders: smart_folders::SmartFolderState,
     selections: selection::SelectionStore,
     gate: std::sync::Arc<ImageGate>,
@@ -198,6 +200,7 @@ impl Workspace {
             offline_version: None,
             cache: None,
             browse_cache: BrowseCache::default(),
+            colors: ColorPlaces::default(),
             smart_folders: smart_folders::SmartFolderState::default(),
             selections: Default::default(),
             gate,

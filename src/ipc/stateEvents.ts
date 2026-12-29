@@ -43,6 +43,7 @@ export type StateTopic =
   | "tagging"
   | "update-channel"
   | "update-progress"
+  | "palette-fill"
   | LibraryTopic
   | `${LibraryTopic}:${string}`
   | `${LibraryScope}:${string}`;

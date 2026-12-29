@@ -75,7 +75,8 @@ pub(crate) fn on_notice<R: Runtime>(app: &AppHandle<R>, notice: &AppNotice) {
         | AppNotice::TagGroupsChanged
         | AppNotice::PersonalApproxChanged
         | AppNotice::CatalogLabelsChanged(None)
-        | AppNotice::MainWindowActivated => return,
+        | AppNotice::MainWindowActivated
+        | AppNotice::PaletteFillChanged => return,
     };
 }
 
@@ -114,6 +115,7 @@ fn state_topics(notice: &AppNotice) -> Vec<String> {
         AppNotice::UpdateChannelChanged => fixed(&["update-channel"]),
         AppNotice::ShortcutProblemsChanged => fixed(&["shortcuts"]),
         AppNotice::UpdateProgress(_) => fixed(&["update-progress"]),
+        AppNotice::PaletteFillChanged => fixed(&["palette-fill"]),
         // Requests to one window and notices no window listens to are not state changes.
         AppNotice::DeskGroupStarted { .. }
         | AppNotice::OpenInKinshokoRequested

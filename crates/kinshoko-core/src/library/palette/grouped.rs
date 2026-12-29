@@ -4,7 +4,7 @@ use std::ops::Range;
 use super::super::{SLOTS, WHOLE};
 use super::{ColorTolerance, CompactPaletteRow, LINEAR};
 
-const GREY: f64 = 0.03;
+pub(super) const GREY: f64 = 0.03;
 const MUTED: f64 = 0.066;
 const VIVID_MIN: f64 = 0.056;
 const MUTED_END: f64 = 0.082;
@@ -29,15 +29,15 @@ pub(super) fn bin(rgb: [u8; 3], area: u16) -> (u8, u16) {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct Lch {
+pub(super) struct Lch {
     l: f64,
-    c: f64,
-    h: f64,
+    pub(super) c: f64,
+    pub(super) h: f64,
 }
 
 impl Lch {
     // 48 字节色卡已经是 sRGB。以原型的精度换算，不再舍入到样图的小数位。
-    fn from_rgb(rgb: [u8; 3]) -> Self {
+    pub(super) fn from_rgb(rgb: [u8; 3]) -> Self {
         let [r, g, b] = rgb.map(|v| LINEAR[usize::from(v)].grouped);
         let l = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
         let m = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
@@ -51,7 +51,7 @@ impl Lch {
         }
     }
 
-    fn step(self) -> u8 {
+    pub(super) fn step(self) -> u8 {
         ((116.0 * self.l - 16.0) / 10.0).floor().clamp(0.0, 9.0) as u8
     }
 }

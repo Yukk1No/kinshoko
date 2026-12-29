@@ -28,6 +28,8 @@ export default {
   invalidCursor: "浏览位置无效",
   cursorExpired: "浏览结果已变化，请从头重新浏览",
   invalidDisplaySize: "显示尺寸必须大于零",
+  tooManyColors: "最多同时找 {{limit}} 种颜色",
+  palettesUnavailable: "暂时不能按颜色找图，请重试",
   unknownTag: "图库中没有这个标签",
   unknownTagGroup: "图库中没有这个标签分组",
   invalidTagName: "标签名称不能为空",

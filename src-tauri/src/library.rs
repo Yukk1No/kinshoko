@@ -16,6 +16,8 @@ use crate::command_error::CommandError;
 use kinshoko_core::error_projection::ErrorKind;
 
 mod approx;
+mod colors;
+pub(crate) use colors::stop_palettes;
 mod groups;
 mod import_preview;
 mod name_migration;

@@ -9,11 +9,15 @@ pub(super) fn byte_id(id: &str) -> &str {
     id.split_once(':').map_or(id, |(sha, _)| sha)
 }
 
+mod colors;
 mod common_tags;
 mod matches;
 mod pack;
 mod page;
+pub(in crate::workspace) use colors::ColorPlaces;
+pub(crate) use colors::{ColorPool, color_query};
 use matches::{Matches, TrackedFilters};
+use page::PageProof;
 pub use page::PendingPage;
 
 mod result;
@@ -70,7 +74,7 @@ impl Workspace {
         catalog: &mut TagCatalog,
         query: &WorkspaceQuery,
         safe: bool,
-    ) -> Result<(selection::FrozenSelection, Generation), CatalogError> {
+    ) -> Result<(selection::FrozenSelection, Generation, Option<u32>), CatalogError> {
         let snapshot = self.snapshot(device, catalog)?;
         let matched = self.matching_rows(
             device,
@@ -88,7 +92,8 @@ impl Workspace {
         if matched.cache_on_confirm {
             self.browse_cache.put(matched.key, matched.rows);
         }
-        Ok((frozen, snapshot.generation.clone()))
+        let version = matched.palettes.map(|palettes| palettes.version);
+        Ok((frozen, snapshot.generation.clone(), version))
     }
 
     /// 浏览结果重算了几次（#288）：同一组结果的翻页与重读不该增加它。只供测试观察。

@@ -185,6 +185,12 @@ impl SelectionStore {
             .expect("position in selection store"))
     }
 
+    /// 冻结时的墙带着颜色条件时，它的查找。
+    fn colored(&self, handle: SelectionHandle) -> Option<WorkspaceQuery> {
+        let entry = self.0.iter().find(|e| e.frozen.handle == handle)?;
+        entry.query.colors.is_some().then(|| entry.query.clone())
+    }
+
     fn put(&mut self, entry: Entry) {
         self.0.push_front(entry);
         self.0.truncate(Self::CAPACITY);
@@ -207,18 +213,19 @@ impl WorkspaceSession {
         query: &WorkspaceQuery,
         seed: SelectionSeed,
     ) -> Result<SelectionSummary, WorkspaceLensError> {
+        self.prepare_colors(grant.on(), query)?;
         VisibilityPermit::commit_with(
             self,
             grant,
             || {
-                let (mut frozen, generation) =
+                let (mut frozen, generation, version) =
                     self.with_workspace_resources(|ws, device, catalog| {
                         ws.freeze_rows(device, catalog, query, grant.on())
                     })?;
                 frozen.seed(seed).map_err(CatalogError::from)?;
-                Ok((frozen, generation))
+                Ok((frozen, generation, version))
             },
-            |_, (mut frozen, generation)| {
+            |_, (mut frozen, generation, version)| {
                 self.with_workspace_resources(|ws, device, catalog| {
                     let snapshot = ws.snapshot(device, catalog)?;
                     if self.safe_mode().current().scope != snapshot.scope {
@@ -232,6 +239,7 @@ impl WorkspaceSession {
                         query: WorkspaceQuery {
                             cursor: None,
                             known_placeholders: vec![],
+                            palette_version: version,
                             ..query.clone()
                         },
                         grant,
@@ -333,6 +341,12 @@ impl WorkspaceSession {
         grant: Grant,
         handle: SelectionHandle,
     ) -> Result<SelectionSummary, WorkspaceLensError> {
+        // 换了安全模式，这面墙上会有没查过色卡的图；读缓存要在进门之前。
+        let colored =
+            self.with_workspace_resources(|ws, _, _| Ok(ws.selections.colored(handle)))?;
+        if let Some(query) = colored {
+            self.prepare_colors(grant.on(), &query)?;
+        }
         let permit = self.visibility();
         permit.confirm(&grant)?;
         self.with_workspace_resources(|ws, device, catalog| {
@@ -341,7 +355,7 @@ impl WorkspaceSession {
                 return Err(Error::LensChanged.into());
             }
             let mut entry = ws.selections.take(handle)?;
-            let (matched, _) = match ws.freeze_rows(device, catalog, &entry.query, grant.on()) {
+            let (matched, ..) = match ws.freeze_rows(device, catalog, &entry.query, grant.on()) {
                 Ok(rows) => rows,
                 Err(e) => {
                     ws.selections.put(entry);
